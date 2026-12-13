@@ -1515,6 +1515,7 @@ cc_library(
     srcs = ["dir_cache_fs.cc"],
     hdrs = ["dir_cache_fs.h"],
     deps = [
+      ":written_files",
       ":interruption_point",
       ":protocol_events",
       ":escape",

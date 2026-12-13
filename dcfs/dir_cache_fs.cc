@@ -20,7 +20,6 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -172,12 +171,15 @@ absl::Status CreatedButNotCompleted(InodeId parent, std::string_view name,
 }  // namespace
 
 DirCacheFS::DirCacheFS(Context &ctx, const Options &opts)
-    : ctx_(ctx), opts_(opts), last_sync_(ctx.clock->TimeNow()) {
+    : ctx_(ctx),
+      opts_(opts),
+      last_sync_(ctx.clock->TimeNow()),
+      written_(MaxHeldFds(opts).first) {
   ctx_.open_for_write = &open_for_write_;
   ctx_.open_files = &open_files_held_;
-  std::string source;
-  std::tie(max_held_fds_, source) = MaxHeldFds(opts);
-  if (max_held_fds_ == 0) {
+  size_t max_held_fds = written_.max_held();
+  std::string source = MaxHeldFds(opts).second;
+  if (max_held_fds == 0) {
     // See design.md "mmap after close" (held-fd workaround).
     LOG(WARNING) << "holding no descriptors on written files (from " << source
                  << "): the last FORGET of a file written during this run "
@@ -186,18 +188,11 @@ DirCacheFS::DirCacheFS(Context &ctx, const Options &opts)
                     "re-reads them from the backing disk (raise the "
                     "descriptor limit past 16384 to hold some)";
   } else {
-    LOG(INFO) << "holding at most " << max_held_fds_
+    LOG(INFO) << "holding at most " << max_held_fds
               << " descriptors on written files until their last FORGET "
                  "(from "
               << source << ")";
   }
-}
-
-std::optional<FileDescriptor> DirCacheFS::TakeWritten(InodeId id) {
-  auto node = written_.extract(id);
-  if (node.empty()) return std::nullopt;
-  if (node.mapped().has_value()) --held_fds_;
-  return std::move(node.mapped());
 }
 
 DirCacheFS::~DirCacheFS() {
@@ -358,8 +353,8 @@ absl::Status DirCacheFS::Destroy() {
   // In batches, each one phase 1 (a transaction) for those that need it.
   constexpr size_t kBatch = 4096;
   std::vector<InodeId> written;
-  written.reserve(written_.size());
-  for (const auto &[id, fd] : written_) written.push_back(id);
+  written.reserve(written_.entries());
+  written_.ForEach([&](InodeId id, bool) { written.push_back(id); });
   for (size_t i = 0; i < written.size(); i += kBatch) {
     ReconcileWritten(std::span<const InodeId>(written).subspan(
         i, std::min(kBatch, written.size() - i)));
@@ -367,8 +362,7 @@ absl::Status DirCacheFS::Destroy() {
   removed_.clear();
   lookups_.clear();
   bad_time_warned_.clear();
-  written_.clear();
-  held_fds_ = 0;
+  written_.Clear();
   // The lifetime model's Destroy (formal/lifetime.tla).
   ctx_.events->Destroyed(ctx_);
   return absl::OkStatus();
@@ -465,7 +459,7 @@ absl::Status DirCacheFS::RetireRemoved(InodeId id,
   tmpfiles_.erase(id);
   // Its held descriptor would keep the unlinked file's space allocated
   // (design.md "mmap after close"); the removed record, if any, holds one.
-  TakeWritten(id);
+  written_.Take(id);
   absl::StatusOr<cache::CachedAttr> row = cache::GetAttr(ctx_, id);
   if (!row.ok() && !absl::IsNotFound(row.status())) return row.status();
   RETURN_IF_ERROR(ForgetRemoved(id));
@@ -658,7 +652,7 @@ absl::Status DirCacheFS::BeginWriting(InodeId id) {
   if (removed_.contains(id)) return absl::OkStatus();
   // Its last FORGET looks at it again (see ReconcileWritten); the held
   // descriptor comes at its last close.
-  written_.try_emplace(id);
+  written_.Add(id);
   // Ends right away: for as long as the open lasts, open_for_write_ (not an
   // in-flight mutation) is what keeps the attributes unknown (see
   // backing::RefreshAttrs), and the kernel itself removes
@@ -1141,8 +1135,8 @@ void DirCacheFS::ReconcileWritten(std::span<const InodeId> ids) {
   };
   std::vector<Changed> changed;
   for (InodeId id : ids) {
-    if (!written_.contains(id)) continue;
-    std::optional<FileDescriptor> held = TakeWritten(id);
+    if (!written_.Contains(id)) continue;
+    std::optional<FileDescriptor> held = written_.Take(id);
     // Still open (the kernel cannot have forgotten it then, but DESTROY
     // comes regardless): its attributes are unknown and served from its
     // shared descriptor, and the last release records them.
@@ -1262,7 +1256,7 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
     if (DropLookups(lookups_, id, forget.nlookup)) {
       removed_.erase(id);
       dropped.push_back(id);
-      if (written_.contains(id)) forgotten.push_back(id);
+      if (written_.Contains(id)) forgotten.push_back(id);
     }
   }
   ReconcileWritten(forgotten);
@@ -2413,18 +2407,17 @@ absl::Status DirCacheFS::Release(FuseRequest &req, fuse_ino_t ino,
   // keeps an O_PATH descriptor until its last FORGET, which pins the
   // backing inode for the reconciliation there. O_PATH: no open file the
   // backing filesystem would see (no writer, no lease), only a reference.
-  // At most max_held_fds_ of them (review M-1): beyond that the file holds
-  // none, and its FORGET is the phase 1 alone. One held since an earlier
+  // At most written_.max_held() of them (review M-1): beyond that the file
+  // holds none, and its FORGET is the phase 1 alone. One held since an earlier
   // close is the same object (it pins it) and stays: no reopen, and none
   // lost to EMFILE.
-  if (auto written = written_.find(id); written != written_.end() &&
-                                        !delete_row &&
-                                        !written->second.has_value()) {
-    if (held_fds_ >= max_held_fds_) {
+  if (written_.Contains(id) && !delete_row && !written_.Holds(id)) {
+    if (!written_.HasRoom()) {
       // At cap 0 the constructor said so already.
-      if (!held_cap_logged_ && max_held_fds_ > 0) {
+      if (!held_cap_logged_ && written_.max_held() > 0) {
         held_cap_logged_ = true;
-        LOG(WARNING) << "Release: " << held_fds_ << " written files already "
+        LOG(WARNING) << "Release: " << written_.held()
+                     << " written files already "
                      << "hold a descriptor (the cap); files written from now "
                         "on hold none until some are forgotten, and their "
                         "last FORGET marks their attributes unknown instead";
@@ -2434,8 +2427,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, fuse_ino_t ino,
       absl::StatusOr<FileDescriptor> path_fd =
           backing::ReopenFd(backing_file.fd, O_PATH | O_CLOEXEC);
       if (path_fd.ok()) {
-        written->second = *std::move(path_fd);
-        ++held_fds_;
+        RETURN_IF_ERROR(written_.Hold(id, *std::move(path_fd)));
       } else {
         LOG(WARNING) << "Release: could not hold written inode " << id
                      << " until its FORGET (its reconciliation there will "
@@ -3650,7 +3642,7 @@ absl::Status DirCacheFS::Tmpfile(FuseRequest &req, fuse_ino_t parent_ino,
     backing_files_.erase(child.id);
     open_files_held_.erase(child.id);
     tmpfiles_.erase(child.id);
-    TakeWritten(child.id);
+    written_.Take(child.id);
     // The file goes with its only descriptor; so does its row (review L5).
     LogPhase3Failure("Tmpfile undo", ForgetRemoved(child.id));
   };
@@ -3716,9 +3708,9 @@ events::Lifetime DirCacheFS::LifetimeOf(InodeId id) const {
     kept.lookups = it->second;
   }
   kept.removed = removed_.contains(id);
-  if (auto it = written_.find(id); it != written_.end()) {
-    kept.written = it->second.has_value() ? events::Lifetime::Written::kHeld
-                                          : events::Lifetime::Written::kNoFd;
+  if (written_.Contains(id)) {
+    kept.written = written_.Holds(id) ? events::Lifetime::Written::kHeld
+                                      : events::Lifetime::Written::kNoFd;
   }
   if (auto it = backing_files_.find(id); it != backing_files_.end()) {
     kept.refs = it->second.refs;
@@ -3745,7 +3737,7 @@ void DirCacheFS::ForEachLookup(
 
 void DirCacheFS::ForEachWritten(
     absl::FunctionRef<void(events::Ino, bool)> each) const {
-  for (const auto &[id, fd] : written_) each(id, fd.has_value());
+  written_.ForEach(each);
 }
 
 void DirCacheFS::ForEachOpenForWrite(

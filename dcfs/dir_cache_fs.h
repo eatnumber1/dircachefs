@@ -33,6 +33,7 @@
 #include "dcfs/mount_options.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/protocol_events.h"
+#include "dcfs/written_files.h"
 #include "fuse_lowlevel.h"
 
 namespace dcfs {
@@ -302,13 +303,13 @@ class DirCacheFS : private events::Bookkeeping {
   void ForEachLookup(
       absl::FunctionRef<void(events::Ino, uint64_t)> each) const override;
   bool IsWritten(events::Ino id) const override {
-    return written_.contains(id);
+    return written_.Contains(id);
   }
-  size_t WrittenEntries() const override { return written_.size(); }
+  size_t WrittenEntries() const override { return written_.entries(); }
   void ForEachWritten(
       absl::FunctionRef<void(events::Ino, bool)> each) const override;
-  size_t HeldFdCount() const override { return held_fds_; }
-  size_t HeldFdLimit() const override { return max_held_fds_; }
+  size_t HeldFdCount() const override { return written_.held(); }
+  size_t HeldFdLimit() const override { return written_.max_held(); }
   bool IsOpenForWrite(events::Ino id) const override {
     return open_for_write_.contains(id);
   }
@@ -571,10 +572,6 @@ class DirCacheFS : private events::Bookkeeping {
   // ones that need a phase 1 share one (review M-1), so a FORGET batch or
   // DESTROY costs one durable transaction, not one per file.
   void ReconcileWritten(std::span<const InodeId> ids);
-
-  // Removes `id` from written_ and returns the descriptor it held, if any,
-  // keeping held_fds_ in step.
-  std::optional<FileDescriptor> TakeWritten(InodeId id);
 
   // The other end: the last writable open of `id` is going away (Release,
   // or an open or create that fails after BeginWriting). Tells the fill
@@ -866,18 +863,16 @@ class DirCacheFS : private events::Bookkeeping {
   // FORGET has not come since (see ReconcileWritten), each with an O_PATH
   // descriptor held from its last close (Release) until then: it pins the
   // backing inode in memory so that the reconciliation reads no disk.
-  // nullopt while the file is still open, once max_held_fds_ files hold
-  // one (review M-1), or if no descriptor could be opened (EMFILE: main.cc
-  // raises RLIMIT_NOFILE for these). Bounded by the kernel's inode cache,
-  // as lookups_ is, and its descriptors by max_held_fds_. A file whose row
-  // is retired (its last link gone: RetireRemoved) leaves it (the removed
-  // record, if the kernel still holds the nodeid, holds its own descriptor
-  // until the last FORGET). Only TakeWritten removes an entry that may
-  // hold one, and only Release stores one, so held_fds_ stays the number
-  // of entries holding one.
-  absl::flat_hash_map<InodeId, std::optional<FileDescriptor>> written_;
-  size_t held_fds_ = 0;
-  size_t max_held_fds_ = 0;  // Set once, by the constructor.
+  // None while the file is still open, once the cap (written_.max_held(),
+  // set once, by the constructor) of files hold one (review M-1), or if no
+  // descriptor could be opened (EMFILE: main.cc raises RLIMIT_NOFILE for
+  // these). Bounded by the kernel's inode cache, as lookups_ is, and its
+  // descriptors by the cap. A file whose row is retired (its last link
+  // gone: RetireRemoved) leaves it (the removed record, if the kernel still
+  // holds the nodeid, holds its own descriptor until the last FORGET). The
+  // entries and the count of the ones holding a descriptor change together,
+  // in WrittenFiles' operations alone.
+  WrittenFiles written_;
   bool held_cap_logged_ = false;
 
   // The stubs whose refusal RefuseStub has logged in this run.
