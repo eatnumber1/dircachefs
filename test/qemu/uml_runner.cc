@@ -6,8 +6,8 @@
 // run-qemu.sh's (vdb is made as ubdb). --guest-init is guest/init (run as
 // /init.qemu), --guest-wrapper uml_guest (/init and /bin/reboot); --label,
 // --needs, --provides refuse a test with a row in test_needs.txt for a need
-// that uml_provides.txt lacks. No time limit: the guest powers itself off and
-// the run ends by its exit; Bazel's timeout is the only guard against a hang.
+// that uml_provides.txt lacks. --time-travel adds the kernel's `time-travel`.
+// No time limit: the guest powers itself off; Bazel's timeout guards a hang.
 #include <fcntl.h>
 #include <signal.h>
 #include <sys/prctl.h>
@@ -43,6 +43,7 @@ struct Options {
   std::string guest_init, guest_wrapper;
   std::string label, needs_file, provides_file;
   std::string kernel, initramfs, e2e_script, rootfs, append, cpu_budgets;
+  bool time_travel = false;
   std::vector<std::string> disk_specs;
 };
 
@@ -63,6 +64,10 @@ bool ParseArguments(int argc, char **argv, Options *options) {
   std::vector<std::string> positional;
   for (int index = 1; index < argc; ++index) {
     const std::string argument = argv[index];
+    if (argument == "--time-travel") {
+      options->time_travel = true;
+      continue;
+    }
     std::string *value = nullptr;
     if (argument == "--mke2fs") value = &options->mke2fs;
     if (argument == "--mke2fs-conf") value = &options->mke2fs_conf;
@@ -124,6 +129,9 @@ bool CheckNeeds(const Options &options) {
   std::string refusal = dcfs::uml::NeedsRefusal(options.label, needs, provides);
   if (refusal.empty()) {
     refusal = dcfs::uml::CpuBudgetRefusal(options.label, cpu_budgets);
+  }
+  if (refusal.empty() && options.time_travel) {
+    refusal = dcfs::uml::TimeTravelRefusal(options.label, needs);
   }
   return refusal.empty() || Fail(refusal);
 }
@@ -339,6 +347,9 @@ int main(int argc, char **argv) {
       "rdinit=/init", "con0=fd:0,fd:1",
       "con=null",     "loglevel=3",
       "panic=-1",     "dcfs_accel=uml"};
+  for (std::string &word : dcfs::uml::KernelWords(options.time_travel)) {
+    command.push_back(std::move(word));
+  }
   for (std::string &word : dcfs::uml::GuestWords(
            options.e2e_script, rootfs_letter, options.append)) {
     command.push_back(std::move(word));

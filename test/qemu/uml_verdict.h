@@ -73,6 +73,18 @@ std::string CpuBudgetRefusal(std::string_view label,
 std::string NeedsRefusal(std::string_view label, std::string_view needs_text,
                          std::string_view provides_text);
 
+// "" when the rows of test_needs.txt for `label` do not name real_time, else
+// why not: under `time-travel` the guest's clock is not the host's, which is
+// what real_time says a test's verdict needs. `needs_text` is the file's
+// contents.
+std::string TimeTravelRefusal(std::string_view label,
+                              std::string_view needs_text);
+
+// The words a test adds to the UML kernel's own command line: `time-travel`
+// (plain mode: the clock jumps over idle time, and CPU time is real) when
+// `time_travel` is set, else none.
+std::vector<std::string> KernelWords(bool time_travel);
+
 // "" when none of the environment knobs that run-qemu.sh turns into guest
 // behaviour (DCFS_NOISY, DCFS_SEED, DCFS_FORCE_CPUS, DCFS_MEM,
 // DCFS_WALFRAMES) is set, else the one that is: this runner does not honour

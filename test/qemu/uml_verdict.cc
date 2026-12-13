@@ -235,6 +235,23 @@ std::string NeedsRefusal(std::string_view label, std::string_view needs_text,
   return refusal;
 }
 
+std::string TimeTravelRefusal(std::string_view label,
+                              std::string_view needs_text) {
+  for (const auto &row : Rows(needs_text)) {
+    if (row.size() >= 2 && row[0] == label && row[1] == "real_time") {
+      return absl::StrCat(label,
+                          " needs real_time, which a guest booted with "
+                          "time-travel does not provide");
+    }
+  }
+  return "";
+}
+
+std::vector<std::string> KernelWords(bool time_travel) {
+  return time_travel ? std::vector<std::string>{"time-travel"}
+                     : std::vector<std::string>{};
+}
+
 std::string UnsupportedKnob(
     const std::function<std::optional<std::string>(std::string_view)> &get) {
   // DCFS_NOISY and DCFS_WALFRAMES are off at 0 (run-qemu.sh); the others are
