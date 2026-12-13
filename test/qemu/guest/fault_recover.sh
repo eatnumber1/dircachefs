@@ -394,7 +394,7 @@ run_mode() {
 	M=$MNT/$R
 	FSTYPE=$(backing_fstype "$SRC")
 	WRITE_BYTES=4096
-	FILL_ERRORS=0
+	FILL_ERRORS=0 MEETS=fail
 	DATA_FSYNC_FAILED=0
 	# testutil readdir-ino, not ls or find: busybox ls ends a listing at a
 	# readdir error without saying so, and busybox find ignores ESTALE.
@@ -459,14 +459,21 @@ b$S"
 	# aborted takes them into its journal: they may succeed, and then the
 	# record must say what the backing filesystem now holds (the next sync
 	# meets the error).
-	SETATTR_OK=0
-	SETXATTR_OK=0
-	PRE_MODE=644
-	may_succeed "$MODE-setattr" "chmod 600 $M/sa/ch$S" && SETATTR_OK=1
-	[ "$SETATTR_OK" = 1 ] && PRE_MODE=600
-	fill_fails "$MODE-getattr-fails" "stat -c %a $M/sa/ch$S" "$PRE_MODE" fail
+	SETATTR_OK=0 SETXATTR_OK=0 PRE_MODE=644
+	may_succeed "$MODE-setattr" "chmod 600 $M/sa/ch$S" && SETATTR_OK=1 PRE_MODE=600
+	# Its target is answered from the row, the answer a pass whether or not a
+	# read reached the device (the next cell is the getattr that must).
+	fill_fails "$MODE-getattr-record" "stat -c %a $M/sa/ch$S" "$PRE_MODE" pass
 	may_succeed "$MODE-setxattr" "$TESTUTIL setxattr $M/sx/xa$S user.k v" && SETXATTR_OK=1
 	fails "$MODE-link-fails" "ln $M/ln/target$S $M/ln/hard$S"
+	# The failed link left the target's attributes unknown (phase 1) and its
+	# refresh could not read them if reads fail: with the caches dropped, a
+	# stat of it must reach the device and get the error, not ENOENT or
+	# ESTALE. Where reads work (error-writes) or the inode is pinned (btrfs:
+	# a failed inode read warns) the refresh succeeded: it answers, a pass.
+	echo 3 >/proc/sys/vm/drop_caches
+	case $MODE$FSTYPE$PIN in error-writes* | *btrfs1) MEETS=pass ;; esac
+	fill_fails "$MODE-getattr-fails" "stat -c %s $M/ln/target$S" 7 "$MEETS"
 	fails "$MODE-symlink-fails" "ln -s target$S $M/sy/sym$S"
 	# Write-through data: the writer's page is dirty. fsync of the file through
 	# dcfs must say so where writes fail; where only reads fail it may still

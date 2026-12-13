@@ -1041,7 +1041,7 @@ error-reads) a partial one, and 57 were gaps; all 60 now have checks (names
 | Operation | Covered before 11.3 | Checks of `fault_recover.sh` | Cell outcome |
 |---|---|---|---|
 | lookup fill | `fault_backing:lookup-read-error-replied`, `lookup-after-heal-present` (error-reads only; now `fault_lookup_test`) | `lookup-fails`, `lookup-not-recorded-absent`, `lookup-after-recovery` | truth-only: pass on an error; SKIP if answered without a device read |
-| getattr fill | gap | `getattr-fails` (a stat of the chmod's target), `setattr-name-not-recorded-absent`, `getattr-after-recovery` | truth-only (it follows a chmod that may have worked) |
+| getattr fill | gap | `getattr-fails` (a stat of the link's target after the failed link and a cache drop: its attributes are unknown, so it must reach the device and get EIO, never ENOENT or ESTALE; where reads work or btrfs pins the inode it answers, a pass), `getattr-record` (a stat of the chmod's target: the truth, from the row), `setattr-name-not-recorded-absent`, `getattr-after-recovery` | asserted (the first), truth-only (the second: it follows a chmod that may have worked) |
 | readdir fill | `fault_backing:listing-after-heal` (error-reads only, after the heal; now `fault_lookup_test`) | `readdir-fails`, `readdir-not-marked-complete`, `listed-names-not-recorded-absent`, `readdir-after-recovery` | truth-only; the first readdir after a failing read replies EIO (ESTALE before 11.3b) |
 | create | `fault_backing:create-error-replied`, `-name-not-present`, `-listing`, `restart-recovers-dirty` (error-writes only) | `create-fails`, `create-not-recorded-present`, `create-after-recovery` | asserted |
 | mkdir | gap | `mkdir-fails`, `mkdir-not-recorded-present`, `mkdir-after-recovery` | asserted |
