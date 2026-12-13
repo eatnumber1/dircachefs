@@ -4867,6 +4867,31 @@ cc_test(
 # test it started; and the shard of a test is a hash of its name.
 _BUSYBOX = "@alpine_busybox//:root/bin/busybox.static"
 
+# The helpers of the idle tests (guest/lib.sh disk_kernel_name and
+# blocked_in_kernel, guest/idle.sh io_counts) over canned files, run by the
+# guest's own busybox.
+cc_test(
+    name = "idle_helpers_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["idle_helpers_test.cc"],
+    data = [
+        "guest/idle.sh",
+        "guest/lib.sh",
+        _BUSYBOX,
+    ],
+    env = {
+        "IDLE_HELPERS_BUSYBOX": "$(location %s)" % _BUSYBOX,
+        "IDLE_HELPERS_IDLE": "$(location guest/idle.sh)",
+        "IDLE_HELPERS_LIB": "$(location guest/lib.sh)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The cells of guest/fault_recover.sh fail by name when a command does not
 # return (guest/lib.sh `cell`), and guest/fault_shutdown.sh's must_fail
 # refuses a command that did not run or died by a signal, run by the guest's
