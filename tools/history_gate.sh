@@ -56,13 +56,20 @@
 #     with a code commit that lacks it and no test and no
 #     `Fixes-test:
 #     //pkg:target` (repeatable, comma lists allowed, any commit of the
-#     range) is refused at once, before any Bazel run; the named existing
-#     tests run on BASE with the range's own, and each must fail. The
-#     commits may come in any order, and none need build or pass alone;
-#   - AFTER: at TIP, `bazel test --keep_going` of the targets BEFORE ran,
-#     the test roots (tools/test_roots.bzl) and the checks of AFTER_EXTRA:
-#     every test passes, and a result Bazel serves from its cache counts
-#     (russ, 2026-12-12: "Also, cached passes count"), except for a test a
+#     range) is refused at once, before any Bazel run, naming each such
+#     commit and the files that make it code (a ratchet list or a row is
+#     evidence, no test); when another commit has a test file, that test may
+#     be the range's red, and a note names the code commits with none. The
+#     named existing tests run on BASE with the range's own, and each must
+#     fail. The commits may come in any order, and none need build or pass
+#     alone;
+#   - the named checks of AFTER_EXTRA, at TIP, right after the cheap checks
+#     and before BEFORE: they need no build of the product, and one that
+#     fails refuses the range, with all their failures, before BEFORE starts;
+#   - AFTER: at TIP, `bazel test --keep_going` of the targets BEFORE ran and
+#     the test roots (tools/test_roots.bzl): every test passes, and a result
+#     Bazel serves from its cache counts (russ, 2026-12-12: "Also, cached
+#     passes count"), except for a test a
 #     Fixes-test: names, which runs uncached at TIP. A test BEFORE ran that is
 #     skipped, has no status or is not reported is no pass. The gate is
 #     only as green as main (russ, 2026-12-12: "I'll take your
@@ -129,8 +136,8 @@ readonly DEFERRED=Local-tests-deferred
 # vocabulary, spelled here because the list may not be in the tree yet).
 readonly DEFERRED_NEEDS='no-remote-exec|smp|held_budgets|real_time|'\
 'stable_timing|cpus_faster'
-# What AFTER runs besides the test roots (and the range's own tests): the
-# checks that read the whole tree, named so that they run even if TIP tags them
+# What the gate runs at TIP before BEFORE, and not again: the checks that read
+# the whole tree, named so that they run even if TIP tags them
 # manual, and without the tag filter of a deferred range (they are all tagged
 # no-remote-exec). The roots leave out the PyPI lock check, whose unpinned
 # numpy moves with PyPI, not with the range. A refusal is a verdict too: they
@@ -577,6 +584,7 @@ range_tests=""
 code_tests=""
 fixes_all=""
 unwaived=""
+unwaived_commits=""
 all_commits=0
 deferred_commits=0
 deferred_reasons=""
@@ -627,22 +635,42 @@ for commit in "${commits[@]}"; do
       "commit that changes no behaviour fixes no failing test"
     continue
   fi
-  if [[ -z ${waived} && -z ${unwaived} ]]; then
-    unwaived="${short}: changes behaviour ($(paste -sd' ' <<<"${behaviour}"))"
+  if [[ -z ${waived} ]]; then
+    unwaived+="${unwaived:+; }${short}: changes behaviour ("
+    unwaived+="$(paste -sd' ' <<<"${behaviour}"))"
+    unwaived_commits+="${unwaived_commits:+, }${short}"
   fi
 done
 # The tests the range leaves in the tree, as TIP has them (one it deletes is
 # absent): a test a commit adds and a later one removes is no test of the
 # range.
 fixes_all=$(tr ',' '\n' <<<"${fixes_all}" | sed '/^$/d' | sort -u | paste -sd,)
+differing=$(git -c core.quotePath=false diff --name-only --no-renames \
+  "${base}" "${tip}" | sort)
 range_tests=$(comm -12 <(sed '/^$/d' <<<"${range_tests}" | sort -u) \
-  <(git -c core.quotePath=false diff --name-only --no-renames "${base}" \
-    "${tip}" | sort))
+  <(echo "${differing}"))
+code_tests=$(comm -12 <(sed '/^$/d' <<<"${code_tests}" | sort -u) \
+  <(echo "${differing}"))
 tests_only=$(comm -23 <(sed '/^$/d' <<<"${range_tests}" | sort -u) \
   <(sed '/^$/d' <<<"${code_tests}" | sort -u))
-if [[ -n ${unwaived} && -z ${range_tests} && -z ${fixes_all} ]]; then
-  collect "${unwaived} with no test of its own: add a test, a ${WAIVER}" \
-    "trailer, or name the failing test with ${FIXES}:"
+# BEFORE is due when a code commit lacks the waiver. The range cannot pass it
+# when its unwaived code commits own no test file and no other commit has one
+# (a ratchet list or a row is evidence, no test), nor a Fixes-test: names one:
+# refused here, not after BEFORE has run for minutes. When another commit has
+# a test file, that test may be the range's red, and a note says whose are
+# missing.
+without_evidence() { grep -Ev "${EVIDENCE_RE}" <<<"$1" | sed '/^$/d' || true; }
+if [[ -n ${unwaived} && -z ${fixes_all} \
+  && -z $(without_evidence "${code_tests}") ]]; then
+  if [[ -z $(without_evidence "${range_tests}") ]]; then
+    collect "${unwaived} with no test of its own: add a test, a ${WAIVER}" \
+      "trailer, or name the failing test with ${FIXES}: Two ways out: a test" \
+      "in that commit that fails on BASE, or a ${WAIVER} trailer if it" \
+      "changes no behaviour"
+  else
+    echo "history gate: note: ${unwaived_commits}: the code commits own no" \
+      "test file; the range's red comes from the tests of its other commits"
+  fi
 fi
 # A refused range reads no tags: it is refused whatever they say.
 if ((all_commits > 0 && all_commits == deferred_commits)) \
@@ -698,21 +726,6 @@ tests_line() {
     "from Bazel's cache"
 }
 
-# BEFORE: unless every code commit says it changes no behaviour, the tests the
-# range adds or changes (and those Fixes-test: names), as TIP has them, run on
-# BASE's code, and they must fail there. The order of the commits does not
-# matter, and none need build or pass alone.
-if [[ -n ${unwaived} ]]; then
-  stage_start=${SECONDS}
-  judge_before "${range_tests}"
-  stage_time BEFORE $((SECONDS - stage_start))
-  tests_line BEFORE "${scratch}/test_first_tool.err"
-  ((${#refusals[@]} == 0)) || flush_refusals
-else
-  echo "history gate: BEFORE: not run (no code commit lacks a ${WAIVER}:" \
-    "trailer)"
-fi
-
 # AFTER: at TIP, every test of the tree's test roots passes, and so does each
 # test BEFORE ran (a root leaves out the manual tests and skips incompatible
 # ones, so they are named); a result Bazel serves from its cache is a pass
@@ -722,11 +735,13 @@ fi
 # FAILED in 1.2s`; any other failure is no verdict. Every run keeps going, so
 # one attempt caches every pass and names every failure. A summary line this
 # cannot read can only refuse, never pass.
-git checkout -q --detach "${tip}" || die "cannot check out ${tip}"
-# A judged run's leftovers would be read in place of TIP's tree.
-[[ -z $(git status --porcelain) ]] \
-  || die "the checkout ${wt} is not clean at ${tip:0:12}"
-read_roots
+at_tip() {
+  git checkout -q --detach "${tip}" || die "cannot check out ${tip}"
+  # A judged run's leftovers would be read in place of TIP's tree.
+  [[ -z $(git status --porcelain) ]] \
+    || die "the checkout ${wt} is not clean at ${tip:0:12}"
+  read_roots
+}
 SHOWN_RE='^(ERROR|FAIL|Executed|INFO: Build)|^//[^ ]+ +(FAILED|TIMEOUT|FLAKY'
 SHOWN_RE+='|NO STATUS|SKIPPED|INCOMPLETE)|(Missing API key|is incompatible)'
 failures=()
@@ -888,7 +903,6 @@ report_times() {
       tests_line "AFTER local part" "${scratch}/roots.out"
     fi
   fi
-  stage_time "tree checks" "${secs_checks}"
   slow_tests() {
     local file
     for file; do
@@ -904,10 +918,31 @@ refuse_failures() {
   mapfile -t refusals < <(printf '%s\n' "${failures[@]}" | awk '!seen[$0]++')
   flush_refusals
 }
-# The named tree checks come first: they take a minute or so, and one that
-# fails refuses the range before the whole-tree run starts.
+# The named tree checks need no build of the product, and they take a minute or
+# so: they run at TIP before BEFORE (a comment-block or line-length refusal
+# should not wait for the tests), and one that fails refuses the range, with
+# all their failures, before BEFORE starts.
+at_tip
 after_run checks plain unnamed checks "${AFTER_EXTRA[@]}"
+stage_time "tree checks" "${secs_checks}"
 ((${#failures[@]} == 0)) || refuse_failures
+
+# BEFORE: unless every code commit says it changes no behaviour, the tests the
+# range adds or changes (and those Fixes-test: names), as TIP has them, run on
+# BASE's code, and they must fail there. The order of the commits does not
+# matter, and none need build or pass alone.
+if [[ -n ${unwaived} ]]; then
+  stage_start=${SECONDS}
+  judge_before "${range_tests}"
+  stage_time BEFORE $((SECONDS - stage_start))
+  tests_line BEFORE "${scratch}/test_first_tool.err"
+  ((${#refusals[@]} == 0)) || flush_refusals
+else
+  echo "history gate: BEFORE: not run (no code commit lacks a ${WAIVER}:" \
+    "trailer)"
+fi
+
+at_tip
 if [[ -n ${before_ran} ]]; then
   own=()
   fixed=()

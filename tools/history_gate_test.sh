@@ -92,6 +92,9 @@ with open(os.environ["TREE_LOG"], "a") as log:
     log.write("%s %s %s %s\n" % (
         git("rev-parse", "HEAD"), git("rev-parse", "HEAD^{tree}"),
         os.environ.get("BAZELISK_SKIP_WRAPPER"), " ".join(sys.argv[3:])))
+# The order of the stages, with the stub's BEFORE: the first target of each run.
+with open(os.environ["TREE_LOG"] + ".order", "a") as order:
+    order.write("bazel %s\n" % sys.argv[sys.argv.index("--") + 1])
 # Tag filters, as Bazel applies them (to the targets named too): FAKE_NRE are
 # the labels tagged no-remote-exec. `-no-remote-exec` leaves them out, and
 # `no-remote-exec` leaves nothing else, with exit 4 if nothing is left.
@@ -312,6 +315,7 @@ for arg; do
 done
 echo "\${last:-none} \${flagsline:-}" >>"${root}/flags_log"
 echo "\${DCFS_BAZEL_GATE_LANDING:-unset}" >>"${root}/before_env"
+echo BEFORE >>"${TREE_LOG}.order"
 # With stub_hang the tool never ends: it tells the test its pid and sleeps.
 if [[ -e "${root}/stub_hang" ]]; then
   echo "\$\$" >"${root}/stub_fifo"
@@ -501,6 +505,36 @@ want+=$'\n'"last-tree $(git rev-parse 'HEAD^{tree}')"
 [[ $(grep -c every_test "${TREE_LOG}") == 2 ]] \
   || fail "a stack was not one AFTER run: $(cat "${TREE_LOG}")"
 
+# The named tree checks need no build of the product: they run at TIP before
+# BEFORE, once, and one that fails refuses the range before BEFORE starts, so a
+# comment-block or line-length refusal does not wait for the tests.
+git checkout -q -b checks_first "${base}"
+change "fix with its test" sh -c 'sed -i "s/return 1/return 2/" lib.py
+  echo "    assert value() == 2" >>lib_test.py'
+rm -f "${root}/log" "${root}/flags_log" "${TREE_LOG}" "${TREE_LOG}.order"
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+want=$'bazel //tools:repo_shape_test\nBEFORE\nbazel //x:own_test'
+want+=$'\nbazel //x:own_test\nbazel //x:every_test\nbazel //x:every_test'
+[[ $(cat "${TREE_LOG}.order") == "${want}" ]] \
+  || fail "the tree checks did not run once, before BEFORE: $(
+    cat "${TREE_LOG}.order")"
+[[ $(grep -c -- ' -- //tools:repo_shape_test' "${TREE_LOG}") \
+  == 1 ]] || fail "the tree checks did not run once: $(cat "${TREE_LOG}")"
+rm -f "${root}/log" "${root}/flags_log" "${TREE_LOG}" "${TREE_LOG}.order"
+out=$(TREE_FAIL="//tools:repo_shape_test //tools:format_test" TREE_STATUS=3 \
+  HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  && fail "a failing tree check passed: ${out}"
+[[ ${out} == *"//tools:repo_shape_test fails at"* \
+  && ${out} == *"//tools:format_test fails at"* \
+  && ${out} != *"history gate: time: BEFORE "* ]] \
+  || fail "a failing tree check did not refuse before BEFORE: ${out}"
+[[ ! -e ${root}/flags_log && ! -e ${root}/log ]] \
+  || fail "BEFORE ran after a failing tree check"
+! grep -q every_test "${TREE_LOG}" \
+  || fail "the whole tree ran after a failing tree check: $(cat "${TREE_LOG}")"
+[[ ${out} =~ history\ gate:\ time:\ tree\ checks\ [0-9]+\ s ]] \
+  || fail "no time line for the tree checks: ${out}"
+
 # A commit in the middle need not build or pass: the tests come first, a
 # commit breaks the build, the next mends it; only BASE-with-tests and TIP are
 # judged. The tests need not come first in the order either.
@@ -543,6 +577,62 @@ want="first-parent ${base}"$'\n'"first-files two_test.py"
 want+=$'\n'"last-tree $(git rev-parse 'HEAD^{tree}')"
 [[ $(cat "${root}/log") == "${want}" ]] \
   || fail "a waived and a tested commit: $(cat "${root}/log")"
+# The test files a code commit added and a later commit deleted are no test of
+# the range: it is refused at once, before the tree checks.
+git checkout -q -b test_deleted "${base}"
+change "change behaviour, a test" sh -c 'sed -i "s/return 1/return 2/" lib.py
+  echo "# nothing" >gone_test.py'
+change "drop the test" git rm -q gone_test.py
+rm -f "${root}/log" "${root}/flags_log" "${TREE_LOG}"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  && fail "a range whose test was deleted passed: ${out}"
+[[ ${out} == *"with no test of its own"* && ! -e ${TREE_LOG} ]] \
+  || fail "a deleted test was not refused at once: ${out}"
+# A range that cannot pass BEFORE is refused before it runs anything: its
+# unwaived code commits own no test file (a ratchet list or a row is evidence,
+# no test), the range has no test file besides, and no Fixes-test: names one.
+# Every such commit is named with the files that make it code, and the way out.
+git checkout -q -b two_untested "${base}"
+change "change behaviour once" sed -i 's/return 1/return 2/' lib.py
+change "change behaviour twice" sh -c 'echo "x = 1" >util.py
+  echo "1 shell line" >tools/repo_shape_guest_shell_lines.txt'
+one=$(git rev-parse --short=12 HEAD~1)
+two=$(git rev-parse --short=12 HEAD)
+rm -f "${root}/log" "${root}/flags_log" "${TREE_LOG}"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  && fail "a range of code with no test passed: ${out}"
+for want in "${one}: changes behaviour (lib.py)" \
+  "${two}: changes behaviour (util.py)" "with no test of its own" \
+  "Two ways out: a test in that commit that fails on BASE, or a" \
+  "No-behaviour-change trailer if it changes no behaviour"; do
+  [[ ${out} == *"${want}"* ]] || fail "no '${want}' in the refusal: ${out}"
+done
+[[ ! -e ${root}/flags_log && ! -e ${TREE_LOG} ]] \
+  || fail "a stage ran after a range with no test was refused"
+# Another commit's test file is the range's red: no refusal, and a note names
+# the code commits that own none.
+git checkout -q -b tests_elsewhere "${base}"
+change "the test" sh -c \
+  'printf "def test_two(self):\n    assert value() == 2\n" >two_test.py'
+change "the fix" sed -i 's/return 1/return 2/' lib.py
+fix=$(git rev-parse --short=12 HEAD)
+rm -f "${root}/log"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "tests in another commit were refused: ${out}"
+[[ ${out} == *"history gate: note: "*"${fix}"*"own no test file"* \
+  && -s ${root}/log ]] \
+  || fail "no note for a code commit with no test of its own: ${out}"
+# A code commit with a test of its own, and a range of waived commits, need
+# no note.
+git checkout -q stack
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a code commit with its test was refused: ${out}"
+[[ ${out} != *"history gate: note: "* ]] || fail "a note for a tested commit"
+git checkout -q clean
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a waived range was refused: ${out}"
+[[ ${out} != *"history gate: note: "* ]] || fail "a note for a waived range"
+
 # A Fixes-test: of any commit counts for the whole range.
 git checkout -q -b fixes_in_one "${base}"
 rm -f "${root}/log"
@@ -637,7 +727,8 @@ HISTORY_GATE_TOOLS="${stub}" expect 1 REFUSED "${base}" HEAD
 rm "${root}/stub_exit"
 [[ $(grep -c '^first-parent' "${root}/log") == 1 ]] \
   || fail "the gate judged on after a refusal: $(cat "${root}/log")"
-[[ ! -e ${TREE_LOG} ]] \
+# (The named tree checks ran before BEFORE; the whole tree did not.)
+! grep -q every_test "${TREE_LOG}" \
   || fail "the gate ran on after a refusal: $(cat "${TREE_LOG}")"
 
 # A split refused with its BUILD files and accepted without them passes, and
@@ -1371,7 +1462,8 @@ rm -f "${TREE_LOG}"
 out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) || true
 rm "${root}/stub_exit"
 [[ ${out} == *"history gate: time: BEFORE "* \
-  && ${out} == *"history gate: time: total "* && ! -e ${TREE_LOG} ]] \
+  && ${out} == *"history gate: time: total "* ]] \
+  && ! grep -q every_test "${TREE_LOG}" \
   || fail "a refused BEFORE: ${out}"
 
 # One line per stage, `history gate: time: STAGE SECONDS s`, and the count of
