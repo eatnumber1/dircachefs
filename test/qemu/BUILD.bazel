@@ -526,7 +526,8 @@ qemu_cc_test(
 
 # What a disk's counters say about 100 known direct reads
 # (guest/disk_counters_test.cc): /sys/block/<disk>/stat and the io.stat of the
-# test's cgroup, in a QEMU guest and a UML guest (row F1503).
+# test's cgroup, in a QEMU guest and a UML guest (row F1503); its
+# io_counters row says what it needs, and UML provides it.
 qemu_cc_test(
     name = "disk_counters_test",
     size = "small",
@@ -535,7 +536,6 @@ qemu_cc_test(
         ("vdb", "ext4", "64M"),
         ("vdc", "ext4", "16M"),
     ],
-    tags = ["manual"],
     uml = True,
     deps = [
         "//dcfs:backing_syscalls",

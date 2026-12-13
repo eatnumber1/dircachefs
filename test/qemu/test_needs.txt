@@ -189,6 +189,7 @@
 //test/qemu:cthon04_tlock1_ext4_nfs4 | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:cthon04_tlock1_ext4_nfs4 | nfs_server | the modules bundle has nfsd
 //test/qemu:destroy_test | io_counters | guest/destroy.sh:125 compares the disk's sectors-read counter for a verdict
+//test/qemu:disk_counters_test | io_counters | guest/disk_counters_test.cc reads /sys/block/<disk>/stat and /sys/fs/cgroup/dcfs/io.stat for its verdict
 //test/qemu:enospc_backing_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:enospc_backing_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:enospc_backing_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey

@@ -157,7 +157,8 @@ refused with that need named (CPU budgets are context only and need none).
 
 Two things a `uml = True` test does not tell. A module a test uses without
 declaring it fails under QEMU (guest/init's modprobe trap names it), and
-passes under UML, where everything is built in. And no need word says that a
-test reads `/sys` by a disk's `vd` name (UML's disk is `ubd`) or reads the
-cgroup's I/O counters, so such a test, if it is made `uml = True`, fails there
-until a need is written for it.
+passes under UML, where everything is built in. And a test that names a disk
+by its `vd` name in `/sys` (`virtio_disk_names`) fails there, since UML's disk
+is `ubd`; reading the disk's counters (`io_counters`) works, UML counting a
+known workload as QEMU does (`disk_counters_test`: 100 reads, 12800 sectors,
+6553600 bytes in both).
