@@ -24,7 +24,10 @@ using ::testing::Not;
 
 std::vector<std::string> Lines() {
   const char *path = std::getenv("UML_TOOLENV");
-  EXPECT_NE(path, nullptr);
+  if (path == nullptr) {
+    ADD_FAILURE() << "UML_TOOLENV is not set";
+    return {};
+  }
   std::ifstream in(path);
   EXPECT_TRUE(in) << path;
   std::vector<std::string> lines;
