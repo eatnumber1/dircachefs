@@ -2391,9 +2391,11 @@ ext4, xfs and btrfs.
   an explicit `exportfs -f` after the restart to pick up the new mount --
   ordinary NFS administration, not a dcfs workaround); a write through NFS
   landing on the backing file and reading back correctly (step 4.4); and
-  wiping the cache database yielding ESTALE for the pre-wipe handle
-  (with zero backing I/O, i.e. caught before ever reaching the backing
-  file) followed by a working fresh mount. Also step 4.8's runtime
+  wiping the cache database failing a read on the held pre-wipe file
+  after the client's forced state recovery (SETCLIENTID_CONFIRM up by one,
+  the client's `error = -116` ESTALE line, no READ sent; ESTALE if the
+  read revalidated with a GETATTR, EBADF if not; zero backing I/O)
+  followed by a working fresh mount. Also step 4.8's runtime
   submount refusal (amendment 12), using vdc as a second filesystem
   mounted below the source: the boundary is refused locally before it is
   ever exported (`boundary-*`), and `exportfs`'s `crossmnt` option --
@@ -2881,7 +2883,7 @@ way any admin would:
   against a cold daemon.
 - **The NFS client's own attribute/dentry cache** can just as easily hide
   what a check is trying to prove -- both the "warm metadata" pass and the
-  db-wipe-ESTALE check need an explicit `drop_caches` (same mechanism used
+  db-wipe check need an explicit `drop_caches` (same mechanism used
   everywhere else in this repo) immediately before the check, or they can
   pass for the wrong reason (served from the client's cache, never reaching
   the server at all).

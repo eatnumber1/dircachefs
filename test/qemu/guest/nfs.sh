@@ -643,8 +643,11 @@ umount "$EXPORT_BIND" 2>/dev/null || true
 
 # --- nfs-db-wipe-estale: the one case that does NOT survive -----------------
 
+nfs_op_count() { awk -v op="$1:" -v mnt=" on $NFS " '/^device /{f=index($0,mnt)}
+	f && $1 == op {print $2}' /proc/self/mountstats; }
 exec 3<"$NFS/a.txt"
 FD3_OPEN=1
+confirms=$(nfs_op_count SETCLIENTID_CONFIRM)
 
 kill -TERM "$DAEMON_PID" 2>/dev/null || true
 wait "$DAEMON_PID" 2>/dev/null || true
@@ -688,27 +691,32 @@ if [ "$MOUNTED" -eq 1 ]; then
 	# server would have to re-resolve against the (now cold) daemon --
 	# which would hide exactly the property this check exists to
 	# demonstrate. Dropping it forces a real round trip.
+
+	# A failed reclaim of a.txt leaves its open context bad; the read then
+	# fails ESTALE if it revalidates with a GETATTR, else EBADF
+	# (fs/nfs/inode.c __nfs_revalidate_inode, pagelist.c nfs_page_create).
+	# Opening a file never opened here (file_0.txt) waits for the state
+	# manager, so recovery is done: nfs4_do_open ->
+	# nfs4_client_recover_expired_lease -> nfs4_wait_clnt_recover
+	# (fs/nfs/nfs4state.c). The ESTALE is required as error = -116.
 	drop_caches
-	before_stale_vdb=$(sectors_read vdb)
-	stale_out=$(cat <&3 2>/tmp/stale.err)
-	stale_rc=$?
-	after_stale_vdb=$(sectors_read vdb)
-	exec 3<&-
-	FD3_OPEN=0
-	if [ "$stale_rc" -ne 0 ]; then
-		if [ "$after_stale_vdb" != "$before_stale_vdb" ]; then
-			fail nfs-db-wipe-no-backing-io "sectors_read(vdb) $before_stale_vdb -> $after_stale_vdb (ESTALE should be caught before any backing read)"
-		else
-			pass nfs-db-wipe-no-backing-io
-		fi
-		if grep -qi stale /tmp/stale.err; then
-			pass nfs-db-wipe-estale
-		else
-			fail nfs-db-wipe-estale "failed as expected but not with ESTALE: $(cat /tmp/stale.err)"
-		fi
-	else
-		fail nfs-db-wipe-estale "read after db wipe unexpectedly succeeded: '$stale_out'"
-	fi
+	cat "$NFS/file_0.txt" >/dev/null 2>&1
+	confirms=$(($(nfs_op_count SETCLIENTID_CONFIRM) - confirms))
+	reads=$(nfs_op_count READ) io=$(sectors_read vdb) broken=
+	getattrs=$(nfs_op_count GETATTR)
+	cat <&3 2>/tmp/stale.err
+	exec 3<&-; FD3_OPEN=0
+	[ "$confirms" -eq 1 ] || broken="$broken confirms+$confirms(want 1)"
+	dmesg | grep -q "recovery failed for open file /a.txt, error = -116" ||
+		broken="$broken no-error=-116-line"
+	grep -q "$([ "$(nfs_op_count GETATTR)" -gt "$getattrs" ] &&
+		echo Stale || echo Bad)" /tmp/stale.err ||
+		broken="$broken wrong-errno"
+	[ "$(nfs_op_count READ)" -eq "$reads" ] || broken="$broken READ-sent"
+	[ -z "$broken" ] && pass nfs-db-wipe-estale ||
+		fail nfs-db-wipe-estale "not held:$broken ($(cat /tmp/stale.err))"
+	[ "$(sectors_read vdb)" = "$io" ] && pass nfs-db-wipe-no-backing-io ||
+		fail nfs-db-wipe-no-backing-io "vdb sectors read changed"
 
 	umount "$NFS" 2>/dev/null || true
 	NFS_MOUNTED=0

@@ -617,7 +617,12 @@ The restart order for a bind-mounted export must be:
 7. Flush the export cache (`sudo exportfs -f`).
 
 If the cache database is deleted, handles held by NFS clients become stale
-(`ESTALE`); they never resolve to a different file.
+(`ESTALE`); they never resolve to a different file. A client that holds the
+file open and has run its state recovery logs
+`state recovery failed for open file ..., error = -116` (the `ESTALE`);
+its next read then fails `ESTALE` if it revalidates the file first and
+`EBADF` if not (the Linux NFS client's answer to an open whose reclaim
+failed). A read that comes before the recovery gets `ESTALE`.
 
 ### Shutdown, crashes and restarts
 
@@ -713,7 +718,8 @@ sudo mount /data/sub
 
 The next start has a cold cache: the first listing of each directory reads
 the backing disk again. Nothing is lost on the backing filesystem. NFS
-clients holding handles from before the wipe get `ESTALE`, never a
+clients holding handles from before the wipe get `ESTALE` (`EBADF`
+from a held-open file once their state recovery has run), never a
 different file; after the mount run `sudo exportfs -f` if the instance is
 exported. A running instance holds its database open and locked, so wipe it
 only while it is unmounted.
