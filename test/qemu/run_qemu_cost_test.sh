@@ -40,6 +40,12 @@ E
 for t in mke2fs mkfs-xfs mkfs-btrfs; do
   printf '#!/bin/sh\nexit 0\n' >"$WORK/bin/$t"
 done
+# A fake taskset (fake_taskset.cc), named by DCFS_TASKSET in run(), records the
+# pinning run-qemu.sh asks for and runs the command: what it ASKS for is the
+# test, whatever cores the host's scheduler allows (an executor's cpuset may
+# be 4-6 and refuse 0,2).
+cp "$FAKE_TASKSET" "$WORK/bin/taskset"
+export TASKSET_ARGS="$WORK/taskset.args"
 chmod +x "$WORK"/bin/*
 # kvm stands for /dev/kvm (DCFS_KVM_DEVICE in run()): run-qemu.sh holds a run
 # to its budgets only under KVM, which the host of this test need not have.
@@ -89,8 +95,8 @@ run() {
   r_target=$1
   shift
   RC=0
-  rm -f "$WORK/out/serial.log"
-  env -u DCFS_NOISY -u DCFS_FORCE_TCG -u DCFS_PIN_NON_SMT DCFS_KVM_DEVICE="$WORK/kvm" DCFS_PRESSURE_FILE="$WORK/quiet-psi" DCFS_TASKSET="$(command -v taskset || :)" TEST_TARGET="$r_target" "$@" TEST_TMPDIR="$WORK" TEST_UNDECLARED_OUTPUTS_DIR="$WORK/out" \
+  rm -f "$WORK/out/serial.log" "$TASKSET_ARGS"
+  env -u DCFS_NOISY -u DCFS_FORCE_TCG -u DCFS_PIN_NON_SMT DCFS_KVM_DEVICE="$WORK/kvm" DCFS_PRESSURE_FILE="$WORK/quiet-psi" DCFS_TASKSET="$WORK/bin/taskset" TEST_TARGET="$r_target" "$@" TEST_TMPDIR="$WORK" TEST_UNDECLARED_OUTPUTS_DIR="$WORK/out" \
     sh "$RUN_QEMU" --unit --qemu "$WORK/bin/qemu" --qboot "$WORK/qboot.rom" \
     --mke2fs "$WORK/bin/mke2fs" --mke2fs-conf "$WORK/mke2fs.conf" \
     --mkfs-xfs "$WORK/bin/mkfs-xfs" --mkfs-btrfs "$WORK/bin/mkfs-btrfs" \
@@ -378,24 +384,20 @@ grep -q "run-qemu.sh: CPU affinity: unpinned" "$WORK/out/serial.log" ||
 # DCFS_PIN_NON_SMT=1 pins QEMU to one logical CPU per physical core.
 run //t:x DCFS_PIN_NON_SMT=1
 [ "$RC" -eq 0 ] || fail "a pinned run failed: $(cat "$WORK/stdout")"
-if command -v taskset >/dev/null 2>&1 && [ -d /sys/devices/system/cpu ]; then
-  grep -q "run-qemu.sh: CPU affinity: pinned to non-SMT cores" "$WORK/out/serial.log" ||
-    fail "affinity not logged as pinned with DCFS_PIN_NON_SMT=1: $(cat "$WORK/out/serial.log")"
-fi
+cores=$(sed -n 's/^.* cores (\(.*\))$/\1/p' "$WORK/out/serial.log")
+[ "$(cat "$TASKSET_ARGS")" = "-c $cores" ] ||
+  fail "taskset was asked for '$(cat "$TASKSET_ARGS")', the log names '$cores'"
 
 # Synthetic sysfs parsing with DCFS_PIN_NON_SMT=1: thread siblings 0-1 and 2-3 yield 0,2.
-mkdir -p "$WORK/fake_cpu/cpu0/topology" "$WORK/fake_cpu/cpu1/topology" \
-  "$WORK/fake_cpu/cpu2/topology" "$WORK/fake_cpu/cpu3/topology"
-printf "0-1\n" >"$WORK/fake_cpu/cpu0/topology/thread_siblings_list"
-printf "0-1\n" >"$WORK/fake_cpu/cpu1/topology/thread_siblings_list"
-printf "2-3\n" >"$WORK/fake_cpu/cpu2/topology/thread_siblings_list"
-printf "2-3\n" >"$WORK/fake_cpu/cpu3/topology/thread_siblings_list"
+for i in 0 1 2 3; do
+  d="$WORK/fake_cpu/cpu$i/topology"
+  mkdir -p "$d"
+  printf '%s-%s\n' $((i / 2 * 2)) $((i / 2 * 2 + 1)) >"$d/thread_siblings_list"
+done
 run //t:x DCFS_PIN_NON_SMT=1 DCFS_CPU_SYSFS="$WORK/fake_cpu"
 [ "$RC" -eq 0 ] || fail "a synthetic sysfs run failed: $(cat "$WORK/stdout")"
-if command -v taskset >/dev/null 2>&1; then
-  grep -q "run-qemu.sh: CPU affinity: pinned to non-SMT cores (0,2)" "$WORK/out/serial.log" ||
-    fail "synthetic affinity not logged as pinned to 0,2: $(cat "$WORK/out/serial.log")"
-fi
+[ "$(cat "$TASKSET_ARGS")" = "-c 0,2" ] ||
+  fail "taskset was asked for '$(cat "$TASKSET_ARGS")', not '-c 0,2'"
 echo "PASS: non-SMT pinning is off by default, enabled by DCFS_PIN_NON_SMT=1"
 
 # The checked-in budgets: every line is OP KIND MAX with a number, the kind a

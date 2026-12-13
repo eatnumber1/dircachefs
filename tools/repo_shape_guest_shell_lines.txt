@@ -100,7 +100,7 @@ test/qemu/identity_oracle_test.sh 95
 test/qemu/kernel_mode_test.sh 76
 test/qemu/mkinitramfs_test.sh 108
 test/qemu/ram_disks_lib_test.sh 46
-test/qemu/run_qemu_cost_test.sh 305
+test/qemu/run_qemu_cost_test.sh 303
 test/qemu/run_qemu_mkfs_test.sh 193
 test/qemu/run_qemu_ram_disks_test.sh 107
 test/qemu/run_qemu_verdict_test.sh 440

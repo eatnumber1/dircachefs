@@ -32,7 +32,6 @@ no-remote-exec | //test/qemu:fault_ace_a_test | timing: its disk counts move wit
 no-remote-exec | //test/qemu:fault_ace_b_test | timing: its disk counts move with the timing of the periodic sync; emulated runs went 2.6% past the budgets | F1494
 no-remote-exec | //test/qemu:fault_ace_mixed_test_ext4 | timing: its disk counts move with the timing of the periodic sync; emulated runs went 2.6% past the budgets | F1494
 no-remote-exec | //test/qemu:kvm_boot_test | kvm_boot_test.cc skips under dcfs_accel=tcg, so it would pass having checked nothing | F1494
-no-remote-exec | //test/qemu:run_qemu_cost_test | its pinning case pins to cores 0 and 2 of a made-up topology, which an executor may not have | F1494
 no-remote-exec | //test/qemu:run_qemu_verdict_cc_test | it sets run-qemu.sh's accelerator switches (DCFS_FORCE_TCG, DCFS_KVM_DEVICE) for the runner it drives | F317
 no-remote-exec | //test/qemu:stress_random_test_btrfs | needs two vCPUs at once (needs = [smp]): race tests require KVM | F1494
 no-remote-exec | //test/qemu:stress_random_test_ext4 | needs two vCPUs at once (needs = [smp]): race tests require KVM | F1494

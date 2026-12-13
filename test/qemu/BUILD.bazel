@@ -1582,9 +1582,11 @@ sh_test(
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_CLOCK": "$(rootpath :fake_clock)",
+        "FAKE_TASKSET": "$(rootpath :fake_taskset)",
     },
     data = [
         ":fake_clock",
+        ":fake_taskset",
         ":host_tools",
         ":pressure_probe",
         "guest/cpu_budgets.txt",
@@ -1592,9 +1594,6 @@ sh_test(
         "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
-    # no-remote-exec: its pinning case pins to cores 0 and 2 of a made-up
-    # topology, which an executor may not have (it failed there, 2026-12-12).
-    tags = ["no-remote-exec"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
@@ -3755,6 +3754,13 @@ cc_binary(
     name = "fake_tool",
     testonly = 1,
     srcs = ["fake_tool.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+cc_binary(
+    name = "fake_taskset",
+    testonly = 1,
+    srcs = ["fake_taskset.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
