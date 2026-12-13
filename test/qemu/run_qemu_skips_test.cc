@@ -211,6 +211,37 @@ TEST_F(RunQemuSkipsTest, ALineSayingSkippedIsNotASkip) {
 }
 
 // A power cut's parent compares over both boots of every scenario.
+// A unit guest that ends at its kill marker (qemu_cc_test's kill_on) is one
+// boot with no parent: its pass compares too.
+TEST_F(RunQemuSkipsTest, ARunKilledAtItsMarkerComparesItsSkips) {
+  env_ = "FAKE_QEMU_STAYS_AT=console=ttyS0 ";
+  flags_ = "--kill-on KILL-NOW ";
+  int status = -1;
+  const std::string unlisted =
+      RunWith("", "TEST one SKIP (r)\nKILL-NOW\n", &status);
+  EXPECT_NE(status, 0) << unlisted;
+  EXPECT_TRUE(absl::StrContains(
+      unlisted, "run-qemu.sh: skipped but not in expected_skips: one (r)"))
+      << unlisted;
+  flags_ = "--kill-on KILL-NOW ";
+  const std::string listed =
+      RunWith("one", "TEST one SKIP (r)\nKILL-NOW\n", &status);
+  EXPECT_EQ(status, 0) << listed;
+  EXPECT_TRUE(absl::StrContains(listed, "PASS (killed at the cut)")) << listed;
+}
+
+// A control sequence that is not a colour (an erase-line) before a skip's
+// line hides nothing of it.
+TEST_F(RunQemuSkipsTest, ASkipAfterAnEraseLineSequenceIsSeen) {
+  int status = -1;
+  const std::string out = RunWith(
+      "", absl::StrCat("\x1b[KTEST mount-t SKIP (r)\n", kPassed), &status);
+  EXPECT_NE(status, 0) << out;
+  EXPECT_TRUE(absl::StrContains(
+      out, "run-qemu.sh: skipped but not in expected_skips: mount-t (r)"))
+      << out;
+}
+
 TEST_F(RunQemuSkipsTest, ASkipInThePowerCutsSecondBootFailsWhenNotListed) {
   std::ofstream(work_ / "canned.2") << "TEST one SKIP (r)\n" << kPassed;
   env_ = "FAKE_QEMU_STAYS_AT=dcfs_boot=1 ";

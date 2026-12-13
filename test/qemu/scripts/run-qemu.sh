@@ -1169,8 +1169,7 @@ if [ -n "$KILL_ON" ]; then
 		fi
 		flight_check || { result "FAIL (flight check; see $LOG)"; exit 1; }
 		echo "run-qemu.sh: QEMU killed at '$KILL_ON'"
-		result "PASS (killed at the cut)"
-		exit 0
+		passed "PASS (killed at the cut)"
 	fi
 	if [ -e "$WORKDIR/timed-out" ] && ! grep -q -a -E "$TEST_FAILURE_RE" "$LOG"; then
 		# F317: the watchdog killed the boot before the marker; the verdict

@@ -219,6 +219,12 @@ TEST_F(PressureRunTest, AHostWithoutPressureFilesSaysNotAvailable) {
 // unless DCFS_PIN_NON_SMT=1, needs a taskset on PATH and a sysfs directory,
 // and takes the first CPU of each thread_siblings_list, sorted numerically,
 // each once.
+// What the fixture's cpuinfo makes the log's first line, and the next line
+// of an unpinned run.
+constexpr char kHostCpu[] =
+    "run-qemu.sh: host CPU: Fake 9000 64-Core (2 listed)\n";
+constexpr char kUnpinned[] = "run-qemu.sh: CPU affinity: unpinned\n";
+
 class TasksetTest : public PressureProbeTest {
  protected:
   void SetUp() override {
@@ -231,11 +237,16 @@ class TasksetTest : public PressureProbeTest {
     sysfs_ = work_ / "cpu";
     log_ = work_ / "log";
     setenv("DCFS_PIN_NON_SMT", "1", 1);
+    std::ofstream(work_ / "cpuinfo")
+        << "processor\t: 0\nmodel name\t: Fake 9000 64-Core\n\n"
+        << "processor\t: 1\nmodel name\t: Fake 9000 64-Core\n";
+    setenv("DCFS_CPUINFO", (work_ / "cpuinfo").c_str(), 1);
   }
 
   void TearDown() override {
     setenv("PATH", saved_path_.c_str(), 1);
     unsetenv("DCFS_PIN_NON_SMT");
+    unsetenv("DCFS_CPUINFO");
     PressureProbeTest::TearDown();
   }
 
@@ -267,7 +278,9 @@ TEST_F(TasksetTest, PinsToTheFirstCpuOfEachSiblingGroup) {
   EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
   EXPECT_EQ(outcome.out, "taskset -c 0,2\n");
   EXPECT_EQ(Log(),
-            "run-qemu.sh: CPU affinity: pinned to non-SMT cores (0,2)\n");
+            absl::StrCat(
+                kHostCpu,
+                "run-qemu.sh: CPU affinity: pinned to non-SMT cores (0,2)\n"));
 }
 
 TEST_F(TasksetTest, SortsNumericallyAndUniquely) {
@@ -284,38 +297,47 @@ TEST_F(TasksetTest, IsOffUnlessAskedFor) {
     setenv("DCFS_PIN_NON_SMT", value, 1);
     fs::remove(log_);
     EXPECT_EQ(Taskset().out, "") << value;
-    EXPECT_EQ(Log(), "run-qemu.sh: CPU affinity: unpinned\n") << value;
+    EXPECT_EQ(Log(), absl::StrCat(kHostCpu, kUnpinned)) << value;
   }
   unsetenv("DCFS_PIN_NON_SMT");
   fs::remove(log_);
   EXPECT_EQ(Taskset().out, "");
-  EXPECT_EQ(Log(), "run-qemu.sh: CPU affinity: unpinned\n");
+  EXPECT_EQ(Log(), absl::StrCat(kHostCpu, kUnpinned));
+}
+
+TEST_F(TasksetTest, ACpuinfoThatCannotBeReadIsAnUnknownHostCpu) {
+  setenv("DCFS_CPUINFO", (work_ / "absent").c_str(), 1);
+  unsetenv("DCFS_PIN_NON_SMT");
+  EXPECT_EQ(Taskset().exit_code, 0);
+  EXPECT_EQ(Log(), absl::StrCat("run-qemu.sh: host CPU: unknown (0 listed)\n",
+                                kUnpinned));
 }
 
 TEST_F(TasksetTest, IsUnpinnedWithoutATasksetOrASysfsOrAnyCpu) {
   Cpu("cpu0", "0-1");
   fs::remove(work_ / "bin" / "taskset");
   EXPECT_EQ(Taskset().out, "");
-  EXPECT_EQ(Log(), "run-qemu.sh: CPU affinity: unpinned\n");
+  EXPECT_EQ(Log(), absl::StrCat(kHostCpu, kUnpinned));
   std::ofstream(work_ / "bin" / "taskset") << "taskset";
   fs::permissions(work_ / "bin" / "taskset", fs::perms::owner_all);
   fs::remove(log_);
   EXPECT_EQ(Probe({"--taskset", work_ / "nowhere", log_}).out, "");
-  EXPECT_EQ(Log(), "run-qemu.sh: CPU affinity: unpinned\n");
+  EXPECT_EQ(Log(), absl::StrCat(kHostCpu, kUnpinned));
   fs::remove_all(sysfs_);
   fs::create_directories(sysfs_);
   fs::remove(log_);
   EXPECT_EQ(Taskset().out, "");
-  EXPECT_EQ(Log(), "run-qemu.sh: CPU affinity: unpinned\n");
+  EXPECT_EQ(Log(), absl::StrCat(kHostCpu, kUnpinned));
 }
 
 TEST_F(TasksetTest, AppendsToTheLog) {
   std::ofstream(log_) << "earlier line\n";
   Cpu("cpu0", "0-1");
   Taskset();
-  EXPECT_EQ(Log(),
-            "earlier line\nrun-qemu.sh: CPU affinity: pinned to non-SMT "
-            "cores (0)\n");
+  EXPECT_EQ(
+      Log(),
+      absl::StrCat("earlier line\n", kHostCpu,
+                   "run-qemu.sh: CPU affinity: pinned to non-SMT cores (0)\n"));
 }
 
 TEST_F(TasksetTest, SkipsWhatIsNotACpuOrNotANumber) {
@@ -333,7 +355,7 @@ TEST_F(TasksetTest, ANonExecutableTasksetIsNoTaskset) {
   Cpu("cpu0", "0-1");
   fs::permissions(work_ / "bin" / "taskset", fs::perms::owner_read);
   EXPECT_EQ(Taskset().out, "");
-  EXPECT_EQ(Log(), "run-qemu.sh: CPU affinity: unpinned\n");
+  EXPECT_EQ(Log(), absl::StrCat(kHostCpu, kUnpinned));
 }
 
 TEST_F(TasksetTest, AnEmptyPathElementIsTheCurrentDirectory) {
@@ -341,7 +363,7 @@ TEST_F(TasksetTest, AnEmptyPathElementIsTheCurrentDirectory) {
   fs::remove(work_ / "bin" / "taskset");
   setenv("PATH", ":/nonexistent", 1);
   EXPECT_EQ(Taskset().out, "");
-  EXPECT_EQ(Log(), "run-qemu.sh: CPU affinity: unpinned\n");
+  EXPECT_EQ(Log(), absl::StrCat(kHostCpu, kUnpinned));
 }
 
 }  // namespace

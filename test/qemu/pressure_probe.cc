@@ -220,9 +220,30 @@ std::vector<int> NonSmtCpus(const std::string &sysfs) {
   return cpus;
 }
 
+// The host's CPU, for the run's log: the first "model name" of the file
+// DCFS_CPUINFO names (/proc/cpuinfo), and how many CPUs it lists. An emulated
+// guest ran at under half speed in one run of eight on the executors with no
+// CPU pressure (docs/plan/notes/test-times-2026-12-12.md); the machines
+// differ, and a slow run could not say which it had.
+std::string HostCpu() {
+  const char *path = std::getenv("DCFS_CPUINFO");
+  std::ifstream in(path != nullptr ? path : "/proc/cpuinfo");
+  std::string model = "unknown";
+  int cpus = 0;
+  for (std::string line; std::getline(in, line);) {
+    if (!absl::StartsWith(line, "model name")) continue;
+    const size_t colon = line.find(':');
+    if (cpus++ == 0 && colon != line.npos) {
+      model = std::string(absl::StripAsciiWhitespace(line.substr(colon + 1)));
+    }
+  }
+  return absl::StrCat(model, " (", cpus, " listed)");
+}
+
 // --taskset SYSFS LOG: the prefix that pins QEMU to non-SMT cores (nothing
 // unless DCFS_PIN_NON_SMT=1, taskset is on PATH and SYSFS is a directory),
-// and the line the run's serial log gets about it, appended to LOG.
+// and the lines the run's serial log gets, appended to LOG: the host's CPU
+// and the pinning.
 int Taskset(const std::string &sysfs, const std::string &log) {
   std::vector<int> cpus;
   const char *pin = std::getenv("DCFS_PIN_NON_SMT");
@@ -231,6 +252,7 @@ int Taskset(const std::string &sysfs, const std::string &log) {
     cpus = NonSmtCpus(sysfs);
   }
   std::ofstream out(log, std::ios::app);
+  out << "run-qemu.sh: host CPU: " << HostCpu() << "\n";
   if (cpus.empty()) {
     out << "run-qemu.sh: CPU affinity: unpinned\n";
     return 0;
@@ -242,14 +264,17 @@ int Taskset(const std::string &sysfs, const std::string &log) {
   return 0;
 }
 
-// `line` without its ANSI colour sequences (ESC [ ... m), CRs and all: gtest
-// colours its lines when the guest's console is a terminal.
+// `line` without its ANSI control sequences (ESC [ ... and a final byte: the
+// colours gtest gives its lines when the guest's console is a terminal, an
+// erase-line) and without CRs.
 std::string PlainLine(std::string_view line) {
   std::string plain;
   for (size_t i = 0; i < line.size(); ++i) {
     if (line[i] == '\x1b' && i + 1 < line.size() && line[i + 1] == '[') {
-      const size_t end = line.find('m', i);
-      if (end != line.npos) {
+      // A control sequence ends at its first byte from '@' to '~'.
+      size_t end = i + 2;
+      while (end < line.size() && (line[end] < '@' || line[end] > '~')) ++end;
+      if (end < line.size()) {
         i = end;
         continue;
       }
