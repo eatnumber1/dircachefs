@@ -22,7 +22,7 @@ test/qemu/guest/bench_write.sh 14
 test/qemu/guest/boot.sh 220
 test/qemu/guest/boundary.sh 195
 test/qemu/guest/cache_permissions.sh 324
-test/qemu/guest/cancel.sh 132
+test/qemu/guest/cancel.sh 127
 test/qemu/guest/cancel_inventory.sh 136
 test/qemu/guest/casefold_tune_oops.sh 43
 test/qemu/guest/copy.sh 178

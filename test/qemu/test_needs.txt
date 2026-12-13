@@ -151,9 +151,8 @@
 //test/qemu:caller_capabilities_test | module_xfs | the modules bundle has xfs
 //test/qemu:caller_capabilities_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:cancel_inventory_test | module_dm_delay | the modules bundle has dm_delay
-//test/qemu:cancel_test | kvm | reads the accelerator: test/qemu/guest/cancel.sh reads DCFS_ACCEL
+//test/qemu:cancel_test | io_counters | guest/cancel.sh:63 reads a block device's stat file
 //test/qemu:cancel_test | module_dm_delay | the modules bundle has dm_delay
-//test/qemu:cancel_test | real_time | the interrupted request must return within BOUND_MS of the signal (guest/cancel.sh)
 //test/qemu:casefold_tune_oops_test | kernel_min_6_18 | EXT4_IOC_SET_TUNE_SB_PARAM exists from Linux 6.18 (guest/casefold_tune_oops.sh)
 //test/qemu:casefold_tune_oops_test | unicode | EXT4_IOC_SET_TUNE_SB_PARAM turns the casefold feature on, which needs the UTF-8 tables (guest/casefold_tune_oops.sh)
 //test/qemu:copy_test_btrfs | io_counters | guest/copy.sh:251 compares the disk's sectors-read counter for a verdict

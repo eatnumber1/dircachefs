@@ -292,7 +292,8 @@ std::map<std::string, std::string> Derived(
       {"the disk's sectors read", {"$(sectors_read"}},
       {"the cost self-check", {"$(cost_selfcheck"}},
       {"the cost cgroup's io.stat", {"CostCgroupReadRequests(", "ASSIGN"}},
-      {"the kernel's /proc/diskstats", {"/proc/diskstats"}}};
+      {"the kernel's /proc/diskstats", {"/proc/diskstats"}},
+      {"a block device's stat file", {"/sys/block/", "/stat"}}};
   // One pass over each file for all the switches; the name of the switch
   // that matched says which need it shows.
   static const auto *const kSwitches = [&] {

@@ -9,10 +9,11 @@
 # kernel waits for dcfs's reply even for a SIGKILLed caller, so without
 # interruption points an interrupted `ls` waits for the whole population.
 #
-#   - `timeout -s INT 1 ls` of it returns within BOUND_MS of the signal;
+#   - `timeout -s INT 1 ls` of it returns having read a small part of the
+#     directory;
 #   - `kill -9` of a `find` blocked in another such directory (k/big, so
 #     the first one's population, complete when interruption points are
-#     missing, cannot make it pass) returns within BOUND_MS;
+#     missing, cannot make it pass) returns after a small part more;
 #   - dcfs serves a stat elsewhere afterwards;
 #   - a full listing then completes, and equals the backing directory's
 #     (an interrupted population recorded nothing wrong).
@@ -25,17 +26,11 @@ DCFS=/bin/dcfs
 BENCH=/bin/dcfs_bench
 DELAY_MS=${DELAY_MS:-10}
 BIG=${BIG:-20000}
-# Under KVM the interrupted paths take 0.7-1.0 s. TCG runs the guest 2-12x
-# slower (Phase 5.1 measured 2-9x), so the bound scales by 4 there: 8 s
-# (1.2 s and 0.8 s measured under TCG on 2026-10-07, much of the wait being
-# DELAY_MS per I/O, which TCG does not lengthen) still fails a run without
-# interruption points, whose wait is the rest of the population (12.1 s after
-# the signal under KVM).
-if [ "${DCFS_ACCEL:-kvm}" = tcg ]; then
-	BOUND_MS=${BOUND_MS:-8000}
-else
-	BOUND_MS=${BOUND_MS:-2000}
-fi
+# "Small" is counted, not timed: every read of the delay device takes
+# DELAY_MS, so the reads it has completed say how far a population got,
+# whatever the clock, the load or the accelerator. An interrupted call must
+# do less than a quarter of the reads the complete listing then does (FULL);
+# with no interruption points it does them all.
 
 SRC=/src
 MNT=/mnt
@@ -63,23 +58,23 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# uptime_ms: milliseconds since boot (busybox date has no %N), 10 ms steps.
-uptime_ms() {
-	read -r up _ </proc/uptime
-	echo "${up%.*}${up#*.}0"
+# slow_reads: the reads the delay device has completed.
+slow_reads() {
+	read -r reads _ <"/sys/block/$(basename "$(readlink -f "$slow_dev")")/stat"
+	echo "$reads"
 }
 
-# within NAME MS: passes if MS <= BOUND_MS.
-within() {
-	echo "cancel.sh: $1 took $2 ms"
-	if [ "$2" -le "$BOUND_MS" ]; then
+# small NAME READS: passes if READS is under a quarter of FULL.
+small() {
+	echo "cancel.sh: $1 did $2 reads of the delay device; the full listing $FULL"
+	if [ $(($2 * 4)) -lt "$FULL" ]; then
 		pass "$1"
 	else
-		fail "$1" "took $2 ms, more than $BOUND_MS"
+		fail "$1" "did $2 reads, a quarter or more of the full listing's $FULL"
 	fi
 }
 
-echo "cancel.sh: kernel $(uname -r), accel ${DCFS_ACCEL:-kvm}, DELAY_MS=$DELAY_MS BIG=$BIG BOUND_MS=$BOUND_MS"
+echo "cancel.sh: kernel $(uname -r), DELAY_MS=$DELAY_MS BIG=$BIG"
 mkdir -p /prep "$SRC" "$MNT" /cache
 mount /dev/vdb /cache || {
 	fail mount-cache "could not mount /dev/vdb"
@@ -112,17 +107,16 @@ fi
 
 # SIGINT during the population: the signal comes at 1 s.
 drop_caches
-t0=$(uptime_ms)
+r0=$(slow_reads)
 timeout -s INT 1 ls "$MNT/big" >/dev/null 2>/tmp/ls.err
 rc=$?
-t1=$(uptime_ms)
+LS_READS=$(($(slow_reads) - r0))
 echo "cancel.sh: ls exited $rc: $(cat /tmp/ls.err)"
 if [ "$rc" -ne 0 ]; then
 	pass ls-interrupted
 else
 	fail ls-interrupted "ls finished the listing within the 1 s timeout (rc 0)"
 fi
-within ls-sigint $((t1 - t0 - 1000))
 # An interrupted request is no error of dcfs's, so it is not logged at any
 # default level: --v=2 shows the request with its reply.
 if grep -q " -> .*Interrupted before" "$LOG"; then
@@ -132,14 +126,11 @@ else
 fi
 
 # dcfs serves other requests afterwards.
-t0=$(uptime_ms)
 if stat "$MNT/t/000/00/f00" >/dev/null; then
 	pass stat-after
 else
 	fail stat-after "stat of another directory's file failed"
 fi
-t1=$(uptime_ms)
-echo "cancel.sh: stat elsewhere took $((t1 - t0)) ms"
 
 # SIGKILL of a find blocked in another directory's population.
 drop_caches
@@ -147,18 +138,22 @@ find "$MNT/k/big" >/dev/null 2>&1 &
 FIND_PID=$!
 sleep 1
 if kill -0 "$FIND_PID" 2>/dev/null; then
-	t0=$(uptime_ms)
+	r0=$(slow_reads)
 	kill -9 "$FIND_PID"
 	wait "$FIND_PID" 2>/dev/null
-	t1=$(uptime_ms)
+	FIND_READS=$(($(slow_reads) - r0))
 	FIND_PID=""
-	within find-sigkill $((t1 - t0))
 else
 	fail find-sigkill "find finished within 1 s: nothing to interrupt"
 fi
 
 # Uninterrupted, the listing completes, and equals the backing directory's.
+drop_caches
+r0=$(slow_reads)
 ls "$MNT/big" | sort >/tmp/mnt.txt
+FULL=$(($(slow_reads) - r0))
+small ls-sigint "$LS_READS"
+[ -z "${FIND_READS:-}" ] || small find-sigkill "$FIND_READS"
 ls "$SRC/big" | sort >/tmp/src.txt
 n=$(wc -l </tmp/mnt.txt)
 if [ "$n" -eq "$BIG" ] && cmp -s /tmp/mnt.txt /tmp/src.txt; then

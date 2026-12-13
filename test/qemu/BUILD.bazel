@@ -3081,9 +3081,6 @@ sh_test(
 # listing is then complete and right.
 qemu_test(
     name = "cancel_test",
-    # no-remote-exec: cancel.sh loosens BOUND_MS from 2000 to 8000 under TCG,
-    # and the bound is the test's point.
-    tags = ["no-remote-exec"],
     disks = [
         ("vdb", "ext4", "320M"),
         ("vdc", "ext4", "320M"),

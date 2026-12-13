@@ -395,8 +395,9 @@ TEST_F(RealTreeTest, WithNoTagsItFindsTheTestsThatReadTheAccelerator) {
                        "//test/qemu:kvm_boot_test lacks the tag "
                        "no-remote-exec: test/qemu/guest/kvm_boot_test.cc:"),
                    ::testing::HasSubstr(
-                       "//test/qemu:cancel_test lacks the tag "
-                       "no-remote-exec: test/qemu/guest/cancel.sh:")}));
+                       "//test/qemu:run_qemu_verdict_cc_test lacks the tag "
+                       "no-remote-exec: "
+                       "test/qemu/run_qemu_verdict_cc_test.cc:")}));
 }
 
 }  // namespace
