@@ -446,6 +446,32 @@ TEST_F(XfstestsShardTest, TheAioStressCaseHasAGuestOfItsOwn) {
   EXPECT_TRUE(absl::c_linear_search(ids, "generic/551"));
 }
 
+// The slow cases that have a guest of their own on the UML kernel
+// (XFSTESTS_UML_OWN) are what the slow shards are told to leave out, and each
+// has the QEMU row-bearer and the `_uml` guest on every file system.
+TEST_F(XfstestsShardTest, TheSlowShardsAreToldTheUmlOwnCases) {
+  const char *own = getenv("XFSTESTS_UML_OWN");
+  ASSERT_NE(own, nullptr);
+  ASSERT_NE(std::string(own), "");
+  EXPECT_TRUE(absl::StrContains(getenv("XFSTESTS_SLOW_SHARD_CMDLINE"),
+                                absl::StrCat("xfstests_heavy=", own)));
+  const std::vector<std::string> targets = absl::StrSplit(
+      getenv("XFSTESTS_UML_OWN_TARGETS"), ' ', absl::SkipEmpty());
+  size_t expected = 0;
+  for (std::string_view id : absl::StrSplit(own, ',')) {
+    ASSERT_TRUE(absl::StartsWith(id, "generic/")) << id;
+    for (std::string_view fstype : {"ext4", "xfs", "btrfs"}) {
+      const std::string target =
+          absl::StrCat("xfstests_slow_", absl::StrReplaceAll(id, {{"/", "_"}}),
+                       "_test_", fstype);
+      EXPECT_TRUE(absl::c_linear_search(targets, target)) << target;
+      EXPECT_TRUE(absl::c_linear_search(targets, target + "_uml")) << target;
+      expected += 2;
+    }
+  }
+  EXPECT_EQ(targets.size(), expected) << "a guest of a case that is not own";
+}
+
 // A reason listed once for each environment (`qemu: R1 || uml: R2`) is judged
 // by the guest's own: generic/001 is skipped where dax is the reason and kept
 // where the huge page size is; a line that does not start with a prefix is one

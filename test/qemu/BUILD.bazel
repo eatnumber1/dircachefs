@@ -4802,6 +4802,22 @@ XFSTESTS_SLOW_SHARDS = {
     "btrfs": 20,
 }
 
+# The slow cases that cannot finish inside a shared slow shard on the emulated
+# executors (the guest's one hour, each still working at the limit: 476, 750,
+# 707, 089 and 642 measured 2026-12-13), and have a guest of their own on the
+# User-Mode Linux kernel instead, on every file system: 336 to 948 s at full
+# length, with one CPU where the shards have two (README, "UML own guests"). A
+# shard leaves them out and keeps every other test's position
+# (guest/xfstests.shard.awk).
+XFSTESTS_UML_OWN = [
+    "generic/089",
+    "generic/476",
+    "generic/642",
+    "generic/707",
+    "generic/750",
+]
+_XFSTESTS_UML_OWN_FLAG = " xfstests_heavy=" + ",".join(XFSTESTS_UML_OWN)
+
 # Postsubmit (russ, 2026-12-12: "xfstests_3_test_xfs should move into
 # postsubmit"): a landing does not wait for these. `manual` keeps them out
 # of //...; Main runs the targets tagged `postsubmit` on main after landings.
@@ -4865,12 +4881,25 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
     cmdline = "xfstests_set=slow xfstests_shard=%d xfstests_shards=%d" % (
         shard,
         XFSTESTS_SLOW_SHARDS[fstype],
-    ),
+    ) + _XFSTESTS_UML_OWN_FLAG,
     fstype = fstype,
     guest_script = "guest/xfstests.sh",
     tags = ["manual", "xfstests-slow"],
 ) for fstype in XFSTESTS_SLOW_SHARDS
  for shard in range(1, XFSTESTS_SLOW_SHARDS[fstype] + 1)]
+
+# A slow case of its own: the QEMU target is the row-bearer of test_needs.txt
+# (its modules bundle is what the needs are derived from) and is in no run
+# (daily_manual_tests leaves it out); the guest that runs is `<name>_uml`.
+[xfstests_test(
+    name = "xfstests_slow_%s_test_%s" % (test_id.replace("/", "_"), fstype),
+    cmdline = "xfstests_set=slow xfstests_one=" + test_id +
+              _XFSTESTS_UML_OWN_FLAG,
+    fstype = fstype,
+    guest_script = "guest/xfstests.sh",
+    tags = ["manual"],
+    uml = True,
+) for test_id in XFSTESTS_UML_OWN for fstype in XFSTESTS_SLOW_SHARDS]
 
 # The same shards on the native file system, without dcfs: what the backing
 # answers, for triage (guest/xfstests.sh, xfstests_native=1). No gate.
@@ -4909,6 +4938,9 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
     tests = [
         ":xfstests_slow_%d_test_%s" % (shard, fstype)
         for shard in range(1, XFSTESTS_SLOW_SHARDS[fstype] + 1)
+    ] + [
+        ":xfstests_slow_%s_test_%s_uml" % (test_id.replace("/", "_"), fstype)
+        for test_id in XFSTESTS_UML_OWN
     ],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
@@ -5027,6 +5059,15 @@ cc_test(
         "XFSTESTS_LIB": "$(location guest/lib.sh)",
         "XFSTESTS_SHARD_AWK": "$(location guest/xfstests.shard.awk)",
         "XFSTESTS_HEAVY": ",".join(XFSTESTS_HEAVY),
+        "XFSTESTS_UML_OWN": ",".join(XFSTESTS_UML_OWN),
+        "XFSTESTS_UML_OWN_TARGETS": " ".join(sorted([
+            name
+            for name in existing_rules()
+            if name.startswith("xfstests_slow_generic_")
+        ])),
+        "XFSTESTS_SLOW_SHARD_CMDLINE": str(
+            existing_rules()["xfstests_slow_1_test_ext4"]["args"],
+        ).replace("$", "$$"),
         "XFSTESTS_HEAVY_ABSENT": " ".join([
             "%s:%s" % pair
             for pair in _XFSTESTS_HEAVY_ABSENT
@@ -6488,6 +6529,14 @@ daily_manual_tests_suite(
         "stress_random_test_btrfs": "a search with a fresh seed, hours long",
         "stress_random_test_ext4": "a search with a fresh seed, hours long",
         "stress_random_test_xfs": "a search with a fresh seed, hours long",
+    } | {
+        "xfstests_slow_%s_test_%s" % (
+            test_id.replace("/", "_"),
+            fstype,
+        ): "the row-bearer of a UML own guest (`_uml` runs): QEMU " +
+           "would time out by the executor's speed"
+        for test_id in XFSTESTS_UML_OWN
+        for fstype in XFSTESTS_SLOW_SHARDS
     },
 )
 
