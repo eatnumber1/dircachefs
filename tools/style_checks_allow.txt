@@ -564,7 +564,6 @@ dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|const_local_value|
 dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|misc-unused-parameters|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::SeeEveryDirtyDelete|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::Seen|bugprone-return-const-ref-from-parameter|1
-dcfs/testonly/invariant_checker.cc|NoneDirtyUnlessAny|capturing_mutating_lambda|1
 dcfs/testonly/main_recorder.cc|MainProtocolEvents|concurrency-mt-unsafe|2
 dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|const_local_value|1
 dcfs/testonly/status_wire_test.cc|TEST|const_local_value|1

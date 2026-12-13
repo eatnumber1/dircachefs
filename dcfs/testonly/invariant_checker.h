@@ -66,7 +66,10 @@
 //   identity  only the root has FUSE generation 0.
 //   dirty-set  as above; an inode in Context::dirty.durable has its dirty
 //       row (phase 1's fast path skips the insert for those); if
-//       Context::dirty.any is false the table is empty; a dirty row that
+//       Context::dirty.any is false the table has no mutation's row, and
+//       if .atime is false no atime-only row (two counts the update hook
+//       keeps in step, read whole at the first request's end and at each
+//       full check: a request does not read the table); a dirty row that
 //       went (only a sync point or recovery deletes one) was not of an
 //       inode with a mutation in flight, open for writing, or durable.
 //   writable-open  an inode open for writing (Context::open_for_write) has
@@ -110,6 +113,7 @@
 //
 // Not thread-safe: dcfs serves one request at a time.
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -298,6 +302,15 @@ class InvariantChecker final : public ProtocolEvents {
 
   // Points the update hook at ctx.db if it is not there yet.
   void Attach(Context &ctx);
+  // dirty-set (see dirty_rows_): reads every dirty row; folds in the rows
+  // `changed` (or reads every row, if none were read yet); and checks that
+  // Context::dirty.any and .atime, when false, have no row of their kind.
+  absl::Status ReadDirtyRows(Context &ctx);
+  absl::Status SeeDirtyChanges(Context &ctx,
+                               const absl::flat_hash_set<int64_t> &changed);
+  void NoteDirtyRow(int64_t inode, bool atime_only);
+  void ForgetDirtyRow(int64_t inode);
+  absl::Status DirtyFlagsHold(const Context &ctx) const;
   static void OnUpdate(void *self, int op, const char *db, const char *table,
                        sqlite3_int64 rowid);
   // "in request LOOKUP nodeid 1, inside ...", "in DESTROY" or "outside
@@ -340,6 +353,16 @@ class InvariantChecker final : public ProtocolEvents {
   absl::flat_hash_set<int64_t> xattrs_;
   absl::flat_hash_set<int64_t> directories_;
   absl::flat_hash_set<int64_t> symlinks_;
+  // dirty-set: the dirty table as the checker last saw it, each row's
+  // atime_only by rowid (its inode), and how many rows have atime_only 0 and
+  // 1. Read whole once (ReadDirtyRows: at the first request's end and at
+  // every full check), then kept in step from dirty_, the rows the update
+  // hook saw change, so that a request's end compares the flags with two
+  // counts and reads no table. Not known until the first read, and again
+  // after the connection changes (Attach).
+  absl::flat_hash_map<int64_t, bool> dirty_rows_;
+  std::array<int64_t, 2> dirty_counts_ = {0, 0};
+  bool dirty_rows_known_ = false;
 };
 
 }  // namespace dcfs::testonly

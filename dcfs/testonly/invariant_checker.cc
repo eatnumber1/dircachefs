@@ -2,6 +2,7 @@
 #include "dcfs/testonly/invariant_checker.h"
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
@@ -10,10 +11,11 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <tuple>
 #include <utility>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
@@ -188,34 +190,6 @@ absl::Status InFlightAreDirty(Context &ctx) {
   return absl::OkStatus();
 }
 
-// dirty-set: Context::dirty.any false means the table has no row that is
-// not atime_only, and Context::dirty.atime false that it has no atime_only
-// row (step 23.8).
-absl::Status NoneDirtyUnlessAny(Context &ctx) {
-  for (const auto &[flag, atime_only, what] :
-       {std::tuple{ctx.dirty.any, 0,
-                   "any is false but the dirty table has rows"},
-        std::tuple{ctx.dirty.atime, 1,
-                   "atime is false but the dirty table has atime-only rows"}}) {
-    if (flag) continue;
-    ASSIGN_OR_RETURN(
-        sqlite3::Statement * stmt,
-        ctx.db.Prepared(
-            kCheckerSql +
-            FixedString("SELECT 1 FROM dirty WHERE atime_only = ? LIMIT 1")));
-    RETURN_IF_ERROR(stmt->Bind(1, atime_only));
-    bool found = false;
-    RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &) {
-      found = true;
-      return absl::OkStatus();
-    }));
-    if (found) {
-      return Violation(kDirtySet, "Context::dirty.", what);
-    }
-  }
-  return absl::OkStatus();
-}
-
 }  // namespace
 
 std::string_view OpName(events::Op op) {
@@ -312,6 +286,7 @@ InvariantChecker::~InvariantChecker() {
 void InvariantChecker::Attach(Context &ctx) {
   ::sqlite3 *db = ctx.db.Get();
   if (db == db_ || db == nullptr) return;
+  dirty_rows_known_ = false;
   if (db_ != nullptr) sqlite3_update_hook(db_, nullptr, nullptr);
   db_ = db;
   sqlite3_update_hook(db_, &InvariantChecker::OnUpdate, this);
@@ -337,6 +312,67 @@ void InvariantChecker::OnUpdate(void *self, int op, const char *db,
   } else if (name == "symlinks") {
     checker->symlinks_.insert(rowid);
   }
+}
+
+void InvariantChecker::NoteDirtyRow(int64_t inode, bool atime_only) {
+  dirty_rows_[inode] = atime_only;
+  ++dirty_counts_[atime_only ? 1 : 0];
+}
+
+void InvariantChecker::ForgetDirtyRow(int64_t inode) {
+  auto row = dirty_rows_.find(inode);
+  if (row == dirty_rows_.end()) return;
+  --dirty_counts_[row->second ? 1 : 0];
+  dirty_rows_.erase(row);
+}
+
+absl::Status InvariantChecker::ReadDirtyRows(Context &ctx) {
+  dirty_rows_.clear();
+  dirty_counts_ = {0, 0};
+  ASSIGN_OR_RETURN(
+      sqlite3::Statement * stmt,
+      ctx.db.Prepared(kCheckerSql +
+                      FixedString("SELECT inode, atime_only FROM dirty")));
+  absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
+  while (true) {
+    ASSIGN_OR_RETURN(bool has_row, stmt->Step());
+    if (!has_row) break;
+    NoteDirtyRow(stmt->Column<int64_t>(0), stmt->Column<int64_t>(1) != 0);
+  }
+  dirty_rows_known_ = true;
+  return absl::OkStatus();
+}
+
+absl::Status InvariantChecker::SeeDirtyChanges(
+    Context &ctx, const absl::flat_hash_set<int64_t> &changed) {
+  if (!dirty_rows_known_) return ReadDirtyRows(ctx);
+  for (int64_t inode : changed) {
+    ForgetDirtyRow(inode);
+    ASSIGN_OR_RETURN(sqlite3::Statement * stmt,
+                     ctx.db.Prepared(kCheckerSql +
+                                     FixedString("SELECT atime_only FROM dirty "
+                                                 "WHERE rowid = ?")));
+    absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
+    RETURN_IF_ERROR(stmt->Bind(1, inode));
+    ASSIGN_OR_RETURN(bool has_row, stmt->Step());
+    if (has_row) NoteDirtyRow(inode, stmt->Column<int64_t>(0) != 0);
+  }
+  return absl::OkStatus();
+}
+
+// dirty-set: Context::dirty.any false means the table has no row that is
+// not atime_only, and Context::dirty.atime false that it has no atime_only
+// row (step 23.8).
+absl::Status InvariantChecker::DirtyFlagsHold(const Context &ctx) const {
+  if (!ctx.dirty.any && dirty_counts_[0] > 0) {
+    return Violation(kDirtySet, "Context::dirty.",
+                     "any is false but the dirty table has rows");
+  }
+  if (!ctx.dirty.atime && dirty_counts_[1] > 0) {
+    return Violation(kDirtySet, "Context::dirty.",
+                     "atime is false but the dirty table has atime-only rows");
+  }
+  return absl::OkStatus();
 }
 
 std::string InvariantChecker::Where() const {
@@ -619,10 +655,11 @@ absl::Status InvariantChecker::CheckChanged(Context &ctx,
   absl::flat_hash_set<int64_t> xattrs = std::exchange(xattrs_, {});
   absl::flat_hash_set<int64_t> directories = std::exchange(directories_, {});
   absl::flat_hash_set<int64_t> symlinks = std::exchange(symlinks_, {});
+  RETURN_IF_ERROR(SeeDirtyChanges(ctx, dirty));
 
   ForgetReleasedStaleOpens(ctx);
   RETURN_IF_ERROR(InFlightAreDirty(ctx));
-  RETURN_IF_ERROR(NoneDirtyUnlessAny(ctx));
+  RETURN_IF_ERROR(DirtyFlagsHold(ctx));
 
   // The inodes to look at: those the request named, and every inode whose
   // rows (its own, a dentry in it or naming it, its xattrs, directory,
@@ -675,7 +712,8 @@ absl::Status InvariantChecker::CheckEverything(Context &ctx,
   symlinks_.clear();
   ForgetReleasedStaleOpens(ctx);
   RETURN_IF_ERROR(InFlightAreDirty(ctx));
-  RETURN_IF_ERROR(NoneDirtyUnlessAny(ctx));
+  RETURN_IF_ERROR(ReadDirtyRows(ctx));
+  RETURN_IF_ERROR(DirtyFlagsHold(ctx));
 
   // Every inode row's own columns.
   {

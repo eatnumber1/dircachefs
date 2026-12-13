@@ -310,6 +310,7 @@ cc_library(
         "//dcfs:sqlite",
         "//dcfs:status",
         "//dcfs:syscalls",
+        "@absl//absl/cleanup",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:any_invocable",
