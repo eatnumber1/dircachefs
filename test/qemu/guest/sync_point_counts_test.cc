@@ -203,6 +203,45 @@ TEST(SyncTraceTest, ParsesCompleteWindowAndScopesWritebackToBackingBdi) {
   EXPECT_EQ(result->bios.fua, 1);
 }
 
+// The window ends at the sync_end marker: tracing is stopped by a write of
+// its own after it, whose delay (microseconds under KVM, milliseconds
+// emulated) has no bound, so what lands in that gap is whatever a timer
+// happened to run (KFENCE's allocation gate, writeback's bandwidth estimate,
+// a filesystem's periodic worker) and says nothing about the sync, whose
+// calls return only once their I/O is done. An event after the marker is
+// neither judged nor counted, whatever it is.
+TEST(SyncTraceTest, EventsAfterTheWindowAreNeitherJudgedNorCounted) {
+  auto spec = Case(SyncFilesystem::kExt4, kDirectories);
+  std::string window =
+      "run-100 [000] .... 1: tracing_mark_write: sync_begin\n"
+      "run-100 [000] .... 2: jbd2_start_commit: dev 254,16\n"
+      "run-100 [000] .... 3: block_bio_queue: 254,16 FWFM 0 + 8 [run]\n"
+      "run-100 [000] .... 4: tracing_mark_write: first_done\n"
+      "run-100 [000] .... 5: tracing_mark_write: sync_end\n";
+  auto alone = ParseSyncTrace(window, spec, "254:16");
+  ASSERT_THAT(alone, IsOk());
+  for (std::string_view event :
+       {"run-100 [000] .... 6: block_bio_queue: 254,16 W 0 + 8 [run]",
+        "run-100 [000] .... 6: jbd2_start_commit: dev 254,16",
+        "kworker/u4:8-381 [000] ..... 6: workqueue_execute_start: work "
+        "struct 0000: function toggle_allocation_gate",
+        "kworker/u4:8-381 [000] ..... 6: workqueue_execute_start: work "
+        "struct 0000: function wb_update_bandwidth_workfn",
+        "kworker/u4:8-381 [000] ..... 6: workqueue_execute_start: work "
+        "struct 0000: function ext4_discard_work",
+        "worker-20 [000] .... 6: writeback_single_inode: bdi 254:16: "
+        "ino=12 wrote=7"}) {
+    auto result =
+        ParseSyncTrace(absl::StrCat(window, event, "\n"), spec, "254:16");
+    EXPECT_THAT(result, IsOk()) << event;
+    if (result.ok() && alone.ok()) {
+      EXPECT_EQ(result->commits, alone->commits) << event;
+      EXPECT_EQ(result->pages, alone->pages) << event;
+      EXPECT_EQ(result->bios, alone->bios) << event;
+    }
+  }
+}
+
 TEST(SyncTraceTest, RejectsNonSyncWritebackAndMalformedWrote) {
   auto spec = Case(SyncFilesystem::kExt4, 1, SyncArm::kSyncfs);
   for (std::string_view reason : {"background", "periodic"}) {
@@ -710,7 +749,6 @@ TEST(JudgeTrippedCellsTest, AKnownCellThatDoesNotTripFailsAndIsNamed) {
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        AllOf(HasSubstr("no longer"), HasSubstr("b"))));
 }
-
 
 }  // namespace
 }  // namespace dcfs::testonly
