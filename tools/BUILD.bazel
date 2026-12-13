@@ -1862,6 +1862,29 @@ cc_test(
     ],
 )
 
+# A guest test boots the scripts it runs and no others (row F1479): the lists
+# of what each test's scripts archive holds, against guest_test_graph's own
+# files of the test.
+cc_test(
+    name = "guest_script_closure_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest_script_closure_test.cc"],
+    data = [
+        ":test_graph",
+        "//test/qemu:guest_script_lists",
+        "//test/qemu:guest_scripts",
+    ],
+    env = {"TEST_GRAPH": "$(rootpath :test_graph)"},
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":guest_test_graph",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What cache_trust_test judges: the tests, their tags, args and env, from
 # //tools:test_graph, and the allowlist of the tags that need a reason.
 cc_library(

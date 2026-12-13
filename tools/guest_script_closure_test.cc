@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// A guest test boots the scripts it runs and no others (row F1479). Its
+// qemu_test has an archive of those scripts and a list file of what the
+// archive's closure holds, built beside it; a change to guest/cancel.sh must
+// reach the tests that run or source it and no other. So: every script
+// guest_test_graph reads as a test's own file (its script and what it
+// sources) is in the test's list, which may hold more (the scripts it only
+// names); and guest/cancel.sh is in the lists of the tests that run it and
+// of none else. Reads //tools:test_graph, and the lists and the scripts as
+// data.
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <map>
+#include <set>
+#include <sstream>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "tools/guest_test_graph.h"
+
+namespace {
+
+namespace fs = std::filesystem;
+using guest_graph::ReadGraph;
+using guest_graph::Rule;
+
+constexpr std::string_view kGuest = "//test/qemu:guest/";
+constexpr std::string_view kArchive = "//test/qemu:scripts_";
+
+std::string Slurp(const fs::path &path) {
+  std::ifstream in(path);
+  EXPECT_TRUE(in.is_open()) << path;
+  std::stringstream text;
+  text << in.rdbuf();
+  return text.str();
+}
+
+// The archive a qemu_test boots its scripts from, or "".
+std::string ArchiveOf(const Rule &rule) {
+  for (const std::string &data : rule.data) {
+    if (absl::StartsWith(data, kArchive) && absl::EndsWith(data, ".cpio.gz")) {
+      return data;
+    }
+  }
+  return "";
+}
+
+// The file names in the list beside an archive.
+std::set<std::string> ListOf(const std::string &archive, const fs::path &root) {
+  std::string path = archive.substr(2, archive.size() - 2 - 8);  // ".cpio.gz"
+  path.replace(path.find(':'), 1, "/");
+  std::set<std::string> names;
+  for (std::string_view line :
+       absl::StrSplit(Slurp(root / absl::StrCat(path, ".list")), '\n')) {
+    if (!line.empty()) names.insert(std::string(line));
+  }
+  return names;
+}
+
+class GuestScriptClosure : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    root_ =
+        fs::path(std::getenv("TEST_SRCDIR")) / std::getenv("TEST_WORKSPACE");
+    rules_ = ReadGraph(Slurp(std::getenv("TEST_GRAPH")));
+    for (const auto &[label, rule] : rules_) {
+      if (rule.kind == "sh_test" && guest_graph::IsGuestTest(rule) &&
+          !absl::c_linear_search(rule.args, "--unit")) {
+        tests_.push_back(label);
+      }
+    }
+  }
+
+  fs::path root_;
+  std::map<std::string, Rule> rules_;
+  std::vector<std::string> tests_;
+};
+
+TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
+  ASSERT_GT(tests_.size(), 100u) << "the graph holds few guest tests";
+  std::vector<std::string> wrong;
+  for (const std::string &label : tests_) {
+    const std::string archive = ArchiveOf(rules_.at(label));
+    if (archive.empty()) {
+      wrong.push_back(absl::StrCat(label, ": no scripts archive in its data"));
+      continue;
+    }
+    const std::set<std::string> list = ListOf(archive, root_);
+    std::vector<std::string> missing;
+    for (const std::string &own : guest_graph::OwnFiles(label, rules_, root_)) {
+      if (!absl::StartsWith(own, kGuest) || !absl::EndsWith(own, ".sh")) {
+        continue;
+      }
+      const std::string name = own.substr(kGuest.size());
+      if (!list.contains(name)) missing.push_back(name);
+    }
+    if (!missing.empty()) {
+      wrong.push_back(absl::StrCat(label, ": its list lacks ",
+                                   absl::StrJoin(missing, " ")));
+    }
+  }
+  if (wrong.size() > 5) wrong.resize(5);
+  EXPECT_THAT(wrong, ::testing::IsEmpty())
+      << "guest tests (the first five of those) whose archive would lack a"
+      << " script of their own";
+}
+
+// One script of few users: guest/cancel.sh is in the lists of the tests that
+// run it, whichever file system they boot, and of no other test.
+TEST_F(GuestScriptClosure, OnlyTheTestsThatRunCancelHoldIt) {
+  std::set<std::string> holders, runners;
+  for (const std::string &label : tests_) {
+    const std::string archive = ArchiveOf(rules_.at(label));
+    if (!archive.empty() && ListOf(archive, root_).contains("cancel.sh")) {
+      holders.insert(label);
+    }
+    if (absl::c_linear_search(rules_.at(label).args, "cancel.sh")) {
+      runners.insert(label);
+    }
+  }
+  EXPECT_THAT(runners, ::testing::Not(::testing::IsEmpty()));
+  EXPECT_EQ(holders, runners);
+}
+
+}  // namespace

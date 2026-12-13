@@ -25,6 +25,14 @@ GUEST_SHELL_SCRIPTS = ["guest/init"] + glob(["guest/*.sh"]) + [
     "//tools/kernel_bugs/ext4_casefold_tune:reproduce.sh",
 ]
 
+# The guest scripts as data, for //tools:guest_script_closure_test.
+filegroup(
+    name = "guest_scripts",
+    testonly = 1,
+    srcs = GUEST_SHELL_SCRIPTS,
+    visibility = ["//tools:__pkg__"],
+)
+
 # Guest memory classes (step 6.2), in MiB; the measurements behind each are in
 # README.md "Guest memory" (a test with neither mem= nor asan_mem= gets
 # qemu_test.bzl's E2E_MEM/E2E_ASAN_MEM). Plain-build allowances are peak +
@@ -5409,5 +5417,19 @@ qemu_cc_test(
 # the targets declared above it (tools/test_needs_test checks the order).
 manual_guest_tests_suite(
     name = "every_manual_test",
+    visibility = ["//tools:__pkg__"],
+)
+
+# The list of the scripts each guest test's archive holds (qemu_test.bzl,
+# scripts_cpio), for //tools:guest_script_closure_test. Last: it reads only the
+# targets declared above it.
+filegroup(
+    name = "guest_script_lists",
+    testonly = 1,
+    srcs = [
+        ":" + rule["name"][:-len("_cpio")] + ".list"
+        for rule in existing_rules().values()
+        if rule["name"].startswith("scripts_") and rule["name"].endswith("_cpio")
+    ],
     visibility = ["//tools:__pkg__"],
 )
