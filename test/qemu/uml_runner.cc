@@ -30,6 +30,7 @@
 
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "test/qemu/cpio_newc.h"
 #include "test/qemu/uml_verdict.h"
 
 namespace {
@@ -43,6 +44,7 @@ struct Options {
   std::string guest_init, guest_wrapper;
   std::string label, needs_file, provides_file;
   std::string kernel, initramfs, e2e_script, rootfs, append, cpu_budgets;
+  std::string scripts;
   bool time_travel = false;
   std::vector<std::string> disk_specs;
 };
@@ -81,6 +83,7 @@ bool ParseArguments(int argc, char **argv, Options *options) {
     if (argument == "--rootfs") value = &options->rootfs;
     if (argument == "--cpu-budgets") value = &options->cpu_budgets;
     if (argument == "--append") value = &options->append;
+    if (argument == "--scripts") value = &options->scripts;
     if (argument == "--needs") value = &options->needs_file;
     if (argument == "--provides") value = &options->provides_file;
     if (value == nullptr) {
@@ -184,21 +187,6 @@ bool MakeImage(const Options &options, const Disk &disk,
     return Run({options.mkfs_xfs, "-q", "-f", path}, {});
   }
   return Fail(absl::StrCat("unknown fstype '", disk.fstype, "'"));
-}
-
-// One entry of a newc cpio archive (the format the kernel unpacks).
-void AddEntry(std::string *archive, const std::string &name, unsigned mode,
-              const std::string &data) {
-  static std::uint32_t inode = 0x7e000000;
-  absl::StrAppendFormat(archive,
-                        "070701%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x"
-                        "%08x%08x",
-                        ++inode, mode, 0, 0, 1, 0, data.size(), 0, 0, 0, 0,
-                        name.size() + 1, 0);
-  archive->append(name).push_back('\0');
-  archive->append((4 - archive->size() % 4) % 4, '\0');
-  archive->append(data);
-  archive->append((4 - archive->size() % 4) % 4, '\0');
 }
 
 // Runs UML with the console on a pipe, copies it to standard output as it
@@ -313,19 +301,22 @@ int main(int argc, char **argv) {
     ubds.push_back(absl::StrCat("ubd", rootfs_letter - 'a', "=", image));
   }
 
-  // The QEMU initramfs, then an archive that puts the wrapper over /init and
-  // /bin/reboot and the guest's own init beside them (a later entry replaces
-  // an earlier one; the kernel unpacks concatenated archives in turn).
-  std::string initramfs, wrapper, guest_init, overlay;
+  // The QEMU initramfs, the archive of the test's guest scripts (--scripts,
+  // as run-qemu.sh appends it), then an archive that puts the wrapper over
+  // /init and /bin/reboot and the guest's own init beside them (a later entry
+  // replaces an earlier one; the kernel unpacks concatenated archives in
+  // turn).
+  std::string initramfs, scripts, wrapper, guest_init, overlay;
   if (!ReadFile(options.initramfs, &initramfs) ||
+      (!options.scripts.empty() && !ReadFile(options.scripts, &scripts)) ||
       !ReadFile(options.guest_wrapper, &wrapper) ||
       !ReadFile(options.guest_init, &guest_init)) {
     return 2;
   }
-  AddEntry(&overlay, "init", 0100755, wrapper);
-  AddEntry(&overlay, "init.qemu", 0100755, guest_init);
-  AddEntry(&overlay, "bin/reboot", 0100755, wrapper);
-  AddEntry(&overlay, "TRAILER!!!", 0, "");
+  dcfs::cpio::AddEntry(&overlay, "init", 0100755, wrapper);
+  dcfs::cpio::AddEntry(&overlay, "init.qemu", 0100755, guest_init);
+  dcfs::cpio::AddEntry(&overlay, "bin/reboot", 0100755, wrapper);
+  dcfs::cpio::AddTrailer(&overlay);
   const std::string initrd = absl::StrCat(work, "/initrd.cpio.gz");
   {
     std::ofstream out(initrd, std::ios::binary);
@@ -333,7 +324,8 @@ int main(int argc, char **argv) {
     // after a compressed one only where it starts 4-byte aligned; zeros
     // between the two are skipped.
     initramfs.append((4 - initramfs.size() % 4) % 4, '\0');
-    out << initramfs << overlay;
+    scripts.append((4 - scripts.size() % 4) % 4, '\0');
+    out << initramfs << scripts << overlay;
     if (!out) return Fail(absl::StrCat("cannot write ", initrd)), 2;
   }
 

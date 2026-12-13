@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Shared helpers for the dcfs QEMU guest test scripts (test/qemu/guest/*.sh).
 #
-# Installed at /tests/lib.sh alongside every guest script (it matches the
-# same guest/*.sh glob in test/qemu/BUILD.bazel's :initramfs genrule), but
-# has no qemu_test target of its own, so it is never picked up as a test to
-# run by itself; guest/init only ever runs the script named by dcfs_test=.
+# Installed at /tests/lib.sh beside each guest script that names it (the
+# archive of that test's scripts: qemu_test.bzl, scripts_cpio), but has no
+# qemu_test target of its own, so it is never picked up as a test to run by
+# itself; guest/init only ever runs the script named by dcfs_test=.
 #
 # Every guest script runs as /tests/<name>.sh (see guest/init), so
 #   . "$(dirname "$0")/lib.sh"

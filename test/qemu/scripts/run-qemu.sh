@@ -12,7 +12,9 @@
 # --mkfs-btrfs, in front of the other flags. The kernel is Alpine's
 # linux-virt, whose drivers are modules: --modules <cpio.gz> (step 24.2), the
 # archive mkmodules.py builds for the test, is appended to the shared
-# initramfs, and guest/init loads what it lists.
+# initramfs, and guest/init loads what it lists. So is --scripts <cpio.gz>
+# (row F1479), the guest scripts of the one test (qemu_test.bzl, scripts_cpio):
+# the shared initramfs holds none, and a test's inputs hold its own scripts.
 # Two modes:
 #
 #   run-qemu.sh --unit --qemu <qemu-system-x86_64> --qboot <qboot.rom> \
@@ -221,7 +223,10 @@ MEM_OVERRIDE=""
 CPUS_OVERRIDE=""
 # --modules <cpio.gz>: the kernel modules this test declared (step 24.2),
 # appended to the initramfs given below (the kernel unpacks concatenated
-# archives into one).
+# archives into one). --scripts <cpio.gz> (row F1479): the guest scripts this
+# test runs, appended the same way, in the order the flags came: the
+# initramfs holds none, so that a script's change is a change to the inputs of
+# the tests that use it. MODULES holds the paths, each after a space.
 MODULES=""
 # --ram-disks <cpio.gz> (step 26.17): the disk-specs name disks in the guest's
 # RAM instead of image files on the host: no drive is attached, the guest makes
@@ -421,8 +426,8 @@ while :; do
 		CPUS_OVERRIDE=$2
 		shift 2
 		;;
-	--modules)
-		MODULES=$2
+	--modules | --scripts)
+		MODULES="$MODULES $2"
 		shift 2
 		;;
 	--ram-disks)
@@ -594,7 +599,8 @@ fi
 
 BASE_INITRD=$INITRD
 if [ -n "$MODULES" ] || [ -n "$RAM_DISKS" ]; then
-	cat "$INITRD" ${MODULES:+"$MODULES"} ${RAM_DISKS:+"$RAM_DISKS"} >"$WORKDIR/initramfs-with-modules.cpio.gz"
+	# shellcheck disable=SC2086 # the archives are paths without spaces
+	cat "$INITRD" $MODULES ${RAM_DISKS:+"$RAM_DISKS"} >"$WORKDIR/initramfs-with-modules.cpio.gz"
 	INITRD="$WORKDIR/initramfs-with-modules.cpio.gz"
 fi
 
@@ -606,8 +612,9 @@ fi
 # file that cannot be read is "unavailable", never a digest.
 printf 'run-qemu.sh: %s: %s\n' mke2fs "$MKE2FS_BIN" mke2fs.conf "$MKE2FS_CONF" \
 	mkfs.xfs "$MKFS_XFS_BIN" mkfs.btrfs "$MKFS_BTRFS_BIN" >>"$LOG"
+# shellcheck disable=SC2046,SC2086 # one word for each archive
 for artifact in kernel:"$KERNEL" initramfs-base:"$BASE_INITRD" \
-	modules:"$MODULES" ram-disks:"$RAM_DISKS" initramfs:"$INITRD"; do
+	$(printf 'modules:%s ' $MODULES) ram-disks:"$RAM_DISKS" initramfs:"$INITRD"; do
 	[ -n "${artifact#*:}" ] || continue
 	sum=$(sha256sum <"${artifact#*:}" 2>/dev/null) || sum=unavailable
 	echo "run-qemu.sh: sha256 ${artifact%%:*} ${sum%% *} ${artifact#*:}"

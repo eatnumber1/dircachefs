@@ -325,13 +325,43 @@ def device_refusal(label, devices, known):
 def scripts_cpio_name(script, ram_disks, systemd):
     """The name of the archive of a test's guest scripts (qemu_test.bzl).
 
-    Not yet: the name is the script's.
+    A double underscore, which no script's name holds, sets off each
+    variation, so that two tests whose scripts and variations differ never
+    get one name (a systemd test of mount_dcfs.sh and a plain test of
+    mount_dcfs_systemd.sh).
+
+    Args:
+        script: the guest script's file name, e.g. "cancel.sh".
+        ram_disks: whether the test's disks are the guest's RAM.
+        systemd: whether the test boots a systemd image.
+
+    Returns:
+        The rule's name, without the `_cpio`.
     """
-    return script
+    return "scripts_" + script[:-len(".sh")] + (
+        "__ram" if ram_disks else ""
+    ) + ("__systemd" if systemd else "")
 
 def scripts_cpio_refusal(script, existing_cmd, cmd):
     """Why qemu_test refuses to share an archive rule, or None.
 
-    Not yet: it refuses nothing.
+    Args:
+        script: the guest script's file name.
+        existing_cmd: the cmd of the rule of that name already declared, or
+            None.
+        cmd: the cmd this test computes for it.
+
+    Returns:
+        The message for fail(), or None.
     """
+    if not script.endswith(".sh") or "__" in script:
+        return ("guest_script %s: a guest script's name ends .sh and " +
+                "holds no __") % script
+    if existing_cmd != None and existing_cmd != cmd:
+        return ("the archive of %s is declared with another command: " +
+                "%s != %s") % (
+            script,
+            existing_cmd,
+            cmd,
+        )
     return None

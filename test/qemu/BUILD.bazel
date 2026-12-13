@@ -11,15 +11,16 @@ load(":manual_tests.bzl", "manual_guest_tests_suite")
 load(":memory_test.bzl", "memory_test")
 load(":modules.bzl", "modules_cpio", "test_modules")
 load(":qemu_cc_test.bzl", "qemu_cc_test")
-load(":qemu_test.bzl", "qemu_test", "qemu_test_matrix")
+load(":qemu_test.bzl", "IMAGE_SCRIPTS", "qemu_test", "qemu_test_matrix")
 load(":refusals_test.bzl", "refusals_test_suite")
 load(":xfstests.bzl", "xfstests_shard_of", "xfstests_test")
 load("//third_party/xfstests:helpers.bzl", "XFSTESTS_HELPERS", "XFSTESTS_VFS_HELPERS")
 load("//tools:style_checks.bzl", "style_findings_here")
 
-# Every shell script the guests run (the initramfs installs guest/*.sh as
-# /tests/, guest/init as the init and the kernel-bug reproducers under
-# /kernel_bugs/), for :initramfs and guest_syntax_test.
+# Every shell script the guests run (guest/*.sh, installed as /tests/ by the
+# image (cost_lib.sh) or by the archive of the test that runs it, guest/init
+# as the init and the kernel-bug reproducers under /kernel_bugs/), for
+# guest_syntax_test.
 GUEST_SHELL_SCRIPTS = ["guest/init"] + glob(["guest/*.sh"]) + [
     "//tools/kernel_bugs/btrfs_failed_inode_read:reproduce.sh",
     "//tools/kernel_bugs/ext4_casefold_tune:reproduce.sh",
@@ -32,6 +33,14 @@ filegroup(
     srcs = GUEST_SHELL_SCRIPTS,
     visibility = ["//tools:__pkg__"],
 )
+
+# What the images hold of the guest scripts: guest/init, the script every guest
+# sources and the kernel-bug reproducers. Not the tests' scripts: each test
+# gets those as an archive of its own (qemu_test.bzl, scripts_cpio).
+GUEST_IMAGE_SCRIPTS = ["guest/init"] + ["guest/" + f for f in IMAGE_SCRIPTS] + [
+    "//tools/kernel_bugs/btrfs_failed_inode_read:reproduce.sh",
+    "//tools/kernel_bugs/ext4_casefold_tune:reproduce.sh",
+]
 
 # Guest memory classes (step 6.2), in MiB; the measurements behind each are in
 # README.md "Guest memory" (a test with neither mem= nor asan_mem= gets
@@ -161,7 +170,7 @@ config_setting(
         ":cost_bpf_vfs_read_return.bin",
         ":cost_bpf_vfs_write_return.bin",
     ] if name == "initramfs_read_attribution" else []) +
-           GUEST_SHELL_SCRIPTS + glob(["guest/pjdfstest.*_failures"]) +
+           GUEST_IMAGE_SCRIPTS + glob(["guest/pjdfstest.*_failures"]) +
            ["guest/pjdfstest.checks"] +
            glob(["guest/sibylfs.*_divergences"]) + [
         "guest/fault_ace_mixed.expected_failures",  # step 26.14e
@@ -5211,6 +5220,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -5237,6 +5247,20 @@ cc_library(
     deps = [
         ":cpio_newc",
         "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The archive of one test's guest scripts, uncompressed on standard output,
+# and the list of what they need (qemu_test.bzl, scripts_cpio).
+cc_binary(
+    name = "make_scripts_archive",
+    testonly = 1,
+    srcs = ["make_scripts_archive.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":guest_closure",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
@@ -5378,6 +5402,7 @@ cc_library(
     alwayslink = True,
     visibility = ["//visibility:public"],
     deps = [
+        ":cpio_newc",
         ":uml_verdict_lib",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -5510,13 +5535,6 @@ qemu_cc_test(
     ],
 )
 
-# The manual guest tests, for //tools:manual_test_graph. Last: it reads only
-# the targets declared above it (tools/test_needs_test checks the order).
-manual_guest_tests_suite(
-    name = "every_manual_test",
-    visibility = ["//tools:__pkg__"],
-)
-
 # The list of the scripts each guest test's archive holds (qemu_test.bzl,
 # scripts_cpio), for //tools:guest_script_closure_test. Last: it reads only the
 # targets declared above it.
@@ -5528,5 +5546,12 @@ filegroup(
         for rule in existing_rules().values()
         if rule["name"].startswith("scripts_") and rule["name"].endswith("_cpio")
     ],
+    visibility = ["//tools:__pkg__"],
+)
+
+# The manual guest tests, for //tools:manual_test_graph. Last: it reads only
+# the targets declared above it (tools/test_needs_test checks the order).
+manual_guest_tests_suite(
+    name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )

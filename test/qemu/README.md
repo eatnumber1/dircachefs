@@ -2427,9 +2427,18 @@ variable isn't set (e.g. running `scripts/run-qemu.sh` by hand).
 
 ### Adding a new e2e test
 
-Add a `guest/<name>.sh` script (picked up automatically by the
-`glob(["guest/*.sh"])` in the `:initramfs` genrule) and wire it up in
-`test/qemu/BUILD.bazel`, either as a single-filesystem test:
+Add a `guest/<name>.sh` script and wire it up in `test/qemu/BUILD.bazel`.
+The test's guest gets that script, and the scripts it names (`. lib.sh`, or
+any other mention of a script's file name that is not in a comment), as an
+archive of its own appended to the image (`scripts_cpio` in `qemu_test.bzl`).
+The action that builds it reads every guest script and works out the closure
+itself, so there is no list to keep; Bazel keys the test on the archive, so a
+change to a script reruns only the tests that use it (row F1479). The list of
+what the archive holds is `scripts_<name>.list` beside it. A script that
+needs a file the archive lacks (a name made up at run time) stops at the `.`
+with sh's "can't open"; `//test/qemu:missing_source_test` pins that, and
+`//tools:guest_script_closure_test` names the scripts a test's list lacks. A
+test is either a single-filesystem test:
 
 ```
 qemu_test(

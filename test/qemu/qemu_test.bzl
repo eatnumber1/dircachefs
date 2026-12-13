@@ -6,7 +6,8 @@ medium tiers, :initramfs for large and enormous; see initramfs_for) and test ker
 (//third_party/linux:vmlinuz, Alpine's linux-virt) under the pinned, Bazel-built
 @alpine_qemu//:qemu_system_x86_64 (step 4.4), telling guest/init (via
 the dcfs_test= kernel command-line parameter) to run the given guest_script,
-found inside the initramfs at /tests/<basename of guest_script>. See
+found at /tests/<basename of guest_script>, in the archive of that script and
+the scripts it needs that the guest gets after the initramfs (scripts_cpio). See
 test/qemu/scripts/run-qemu.sh for the boot/verdict mechanics and
 test/qemu/guest/init for the guest side.
 """
@@ -27,6 +28,8 @@ load(
     "needs_refusal",
     "qemu_test_matrix_refusal",
     "qemu_test_refusal",
+    "scripts_cpio_name",
+    "scripts_cpio_refusal",
     "uml_qemu_test_refusal",
     "virtio_devices",
 )
@@ -106,6 +109,62 @@ def initramfs_for(
         return ":initramfs_checked"
     return ":initramfs_checked" if size in ("small", "medium") else ":initramfs"
 
+# Row F1479: the image holds guest/init and the script every guest sources,
+# and no test script; the scripts a test runs are an archive of their own,
+# appended to the image (run-qemu.sh --scripts), so that a change to one
+# script is a change to the inputs of the tests that use it. guest/init names
+# three scripts: the image's own, and one for each guest it prepares further
+# (scripts_cpio checks that it names no other).
+IMAGE_SCRIPTS = ["cost_lib.sh"]
+
+def scripts_cpio(script, ram_disks, systemd):
+    """Declares (once per package) the archive of a test's guest scripts.
+
+    The action takes every guest script and works out the test's: its script,
+    the scripts that one names and those name in turn, and what guest/init
+    adds for RAM disks and a systemd image, less what the image holds
+    (make_scripts_archive, test/qemu/guest_closure.h). Bazel keys a test on
+    the archive's digest, so a change to a script the test does not need
+    runs this action and no test. Beside the archive, `<name>.list` holds
+    the file names the closure comprises.
+
+    Args:
+        script: the guest script's file name, e.g. "cancel.sh".
+        ram_disks: whether the test's disks are the guest's RAM.
+        systemd: whether the test boots a systemd image.
+
+    Returns:
+        The label of the archive, relative to the calling package.
+    """
+    name = scripts_cpio_name(script, ram_disks, systemd)
+    cmd = " ".join([
+        "$(location //test/qemu:make_scripts_archive)",
+        "--script=" + script,
+        "--list=$(location :" + name + ".list)",
+    ] + ["--image=" + f for f in IMAGE_SCRIPTS] + (
+        ["--ram-disks"] if ram_disks else []
+    ) + (["--systemd"] if systemd else []) + [
+        "$(SRCS) | gzip -n -1 >$(location :" + name + ".cpio.gz)",
+    ])
+    existing = native.existing_rule(name + "_cpio")
+    refusal = scripts_cpio_refusal(
+        script,
+        existing["cmd"] if existing else None,
+        cmd,
+    )
+    if refusal:
+        fail(refusal)
+    if not existing:
+        native.genrule(
+            name = name + "_cpio",
+            testonly = 1,
+            srcs = ["//test/qemu:guest/init"] + native.glob(["guest/*.sh"]),
+            outs = [name + ".cpio.gz", name + ".list"],
+            cmd = cmd,
+            tools = ["//test/qemu:make_scripts_archive"],
+        )
+    return ":" + name + ".cpio.gz"
+
 def mem_args_for(mem, asan_mem, cov_extra = 256, plain_cov_extra = 128):
     """run-qemu.sh's --mem flag for the build configuration (a select())."""
     sanitizer_args = ["--mem", str(asan_mem)]
@@ -170,6 +229,7 @@ def uml_test_target(
         asan_mem,
         disks,
         tags,
+        scripts = None,
         e2e_script = None,
         rootfs = None,
         cmdline = "",
@@ -194,6 +254,8 @@ def uml_test_target(
         asan_mem: guest RAM for the sanitizer builds.
         disks: the disk tuples of the QEMU target.
         tags: the QEMU target's tags.
+        scripts: the label of the archive of a shell-driven test's guest
+            scripts.
         e2e_script: the guest script's basename, for a shell-driven test.
         rootfs: the label of the rootfs image, for a shell-driven test.
         cmdline: extra kernel command-line words, a shell-driven test's.
@@ -209,6 +271,10 @@ def uml_test_target(
     e2e_args = ["--e2e", e2e_script] if e2e_script else []
     rootfs_args = ["--rootfs", "$(rootpath " + rootfs + ")"] if rootfs else []
     append_args = ["--append", "'" + cmdline + "'"] if cmdline else []
+    scripts_args = [
+        "--scripts",
+        "$(rootpath " + scripts + ")",
+    ] if scripts else []
     cc_test(
         name = label_name + "_uml",
         size = size,
@@ -222,7 +288,7 @@ def uml_test_target(
             "//test/qemu:test_needs.txt",
             "//test/qemu:uml_provides.txt",
             "//test/qemu:guest/cpu_budgets.txt",
-        ] + ([rootfs] if rootfs else []),
+        ] + ([rootfs] if rootfs else []) + ([scripts] if scripts else []),
         args = [
             "--mke2fs",
             "$(rootpath @alpine_fstools//:mke2fs)",
@@ -245,6 +311,7 @@ def uml_test_target(
             "--cpu-budgets",
             "$(rootpath //test/qemu:guest/cpu_budgets.txt)",
         ] + time_travel_args + e2e_args + rootfs_args + append_args +
+        scripts_args +
         mem_args_for(
             mem,
             asan_mem,
@@ -292,8 +359,8 @@ def qemu_test(
     Args:
         name: the test target's name.
         guest_script: label of the guest/*.sh script to run inside the
-            guest (must already be baked into :initramfs, i.e. matched by
-            the guest/*.sh glob in this package's initramfs genrule).
+            guest. The guest gets it, and the scripts it needs, as an archive
+            appended to the image (scripts_cpio).
         read_attribution: report per-file ext4 reads without changing budgets.
             Always boots the checked daemon, overriding tier, plain_dcfs and
             checked_dcfs selection with :initramfs_read_attribution.
@@ -462,10 +529,21 @@ def qemu_test(
     # vmlinuz. Its drivers are modules; the initramfs gets the archive of the
     # ones this test needs (modules.bzl), which run-qemu.sh appends.
     modules_archive = modules_cpio(test_modules(disks, modules + (["loop"] if ram_disks else []), rootfs != None or systemd_image != None))
-    kernel_data = ["//third_party/linux:vmlinuz", modules_archive]
+    scripts_archive = scripts_cpio(
+        guest_script_basename,
+        ram_disks,
+        systemd_image != None,
+    )
+    kernel_data = [
+        "//third_party/linux:vmlinuz",
+        modules_archive,
+        scripts_archive,
+    ]
     kernel_args = [
         "--modules",
         "$(location " + modules_archive + ")",
+        "--scripts",
+        "$(location " + scripts_archive + ")",
         "$(location //third_party/linux:vmlinuz)",
     ]
 
@@ -560,6 +638,7 @@ def qemu_test(
             asan_mem,
             disks,
             uml_tags,
+            scripts = scripts_archive,
             e2e_script = guest_script_basename,
             rootfs = rootfs,
             cmdline = cmdline,
