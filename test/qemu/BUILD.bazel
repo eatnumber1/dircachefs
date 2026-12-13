@@ -2747,15 +2747,30 @@ qemu_test_matrix(
     other_size = "medium",  # 13 to 22 s four at a time (f304-sizing-2026-10-31.md)
 )
 
-# A 1/40 sample of the generated scripts, every directory of the suite in it.
-qemu_test(
-    name = "sibylfs_sample_test",
-    cmdline = "dcfs_sibylfs=0/40",
+# A 1/40 sample of the generated scripts, every directory of the suite in it,
+# in four guests: the eight residues of 320 that are multiples of 40, two to
+# a guest, are every 40th script, the same 526 one guest ran in 730 s under
+# emulation (2026-12-12; dcfs's own CPU is half of that). The 96 the model
+# rejects on ext4 are all at 40 of 160, so 40 and 200 of 320 go to different
+# guests: each must have the model accept half its scripts (suite-sane).
+[qemu_test(
+    name = "sibylfs_sample_%d_test" % part,
+    cmdline = "dcfs_sibylfs=" + spec,
     disks = [("vdb", "ext4", "512M")],
     guest_script = "guest/sibylfs.sh",
     mem = 320,
     asan_mem = 1152,
-    size = "medium",  # 117 s four at a time (f304-sizing-2026-10-31.md)
+    size = "medium",
+) for part, spec in enumerate([
+    "0/320,40/320",
+    "80/320,200/320",
+    "120/320,160/320",
+    "240/320,280/320",
+])]
+
+test_suite(
+    name = "sibylfs_sample_test",
+    tests = [":sibylfs_sample_%d_test" % part for part in range(4)],
 )
 
 # Every generated script, in 16 shards of about 1,300 scripts: manual (run by
