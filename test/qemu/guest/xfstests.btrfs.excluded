@@ -1,2 +1,3 @@
 # Tests of the generic group that guest/xfstests.sh does not run on btrfs only,
 # each with the reason ("generic/NNN <reason>"); xfstests.excluded has the rest.
+generic/208 intermittent on btrfs through dcfs only: the async write returns ENOSPC (2 of about 24 runs of xfstests_3_test_btrfs, 0 of 28 natively, 0 alone) while dcfs's periodic syncfs of the 1G backing btrfs answers ENOSPC. Product's row F1527
