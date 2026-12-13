@@ -189,9 +189,12 @@ def stage_xfstests(root, files, helpers):
         name = os.path.basename(path)
         if name.startswith('helper_vfs_'):
             dest = 'xfstests/src/vfs/' + name[len('helper_vfs_'):]
+        elif name.startswith('helper_aio-dio-regress_'):
+            dest = ('xfstests/src/aio-dio-regress/' +
+                    name[len('helper_aio-dio-regress_'):])
         elif name.startswith('helper_'):
             dest = 'xfstests/src/' + name[len('helper_'):]
-        elif name in ('fsstress', 'fsx'):
+        elif name in ('fsstress', 'fsx', 'aio-stress'):
             dest = 'xfstests/ltp/' + name
         else:
             raise RootfsError('%s: not a helper program' % path)

@@ -27,7 +27,11 @@ What is here:
   `check` writes the OOM score, in its two places, with `printf`, not `echo`
   (the guest's bash is musl's, whose `echo` makes two `write` calls, the
   second of a newline, which `/proc/<pid>/oom_score_adj` answers with EINVAL
-  and bash reports on the test's stderr).
+  and bash reports on the test's stderr); and `ltp/fsstress.c` prints the
+  result of an `aread` or `awrite` as `(res=N)` in its brackets, as the
+  io_uring operations do (a failed libaio operation has a negative `res` and
+  a `res2` of 0, so the number it printed read as success;
+  `guest/stress_lib.sh` takes the errno from `res`).
 - `shim/glibc_strerror.c`: an `LD_PRELOAD` library giving the guest's musl
   programs glibc's error messages (`strerror`, `strerror_r`, `perror`) for the
   eleven errors on which the two differ. xfstests matches the glibc text

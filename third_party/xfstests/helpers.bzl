@@ -7,9 +7,8 @@
 # ioctls our shim does not declare; xfsctl, bstat, bulkstat_*, stale_handle,
 # attr-list-by-handle-cursor-test, t_immutable's libacl and libhandle,
 # test-nextquota, loggen, xfsfind), those that need libuuid (fake-dump-rootino,
-# uuid_ioctl), libaio (t_mmap_dio), liburing (uring_read_fault,
-# btrfs_encoded_*), OpenSSL (fscrypt-crypt-util), gdbm (dbtest) and
-# libbtrfsutil (t_snapshot_deleted_subvolume, t_btrfs_received_uuid_ioctl).
+# uuid_ioctl), liburing and btrfs headers (btrfs_encoded_*), OpenSSL
+# (fscrypt-crypt-util), gdbm (dbtest) and libbtrfsutil (t_snapshot_deleted_subvolume, t_btrfs_received_uuid_ioctl).
 # src/vfs/ is built too (XFSTESTS_VFS_HELPERS below), without libcap.
 XFSTESTS_HELPERS = [
     "af_unix", "allocstale", "append_reader", "append_writer",
@@ -33,13 +32,26 @@ XFSTESTS_HELPERS = [
     "t_dir_offset", "t_dir_offset2", "t_dir_type", "t_encrypted_d_revalidate",
     "t_enospc", "t_ext4_dax_inline_corruption", "t_ext4_dax_journal_corruption",
     "t_futimens", "t_get_file_time", "t_getcwd", "t_holes", "t_mmap_collision",
+    "t_mmap_dio",
     "t_mmap_cow_memory_failure", "t_mmap_cow_race", "t_mmap_fallocate",
     "t_mmap_stale_pmd", "t_mmap_write_ro", "t_mmap_writev",
     "t_mmap_writev_overlap", "t_mtab", "t_ofd_locks",
     "t_readdir_1", "t_readdir_2", "t_readdir_3", "t_reflink_read_race",
     "t_rename_overwrite", "t_stripealign", "t_truncate_cmtime", "testx",
     "trunc", "truncate", "truncfile", "unlink-fsync", "unwritten_mmap",
+    "uring_read_fault",
     "usemem", "writemod", "writev_on_pagefault", "file_attr",
+]
+
+# The programs of src/aio-dio-regress/ (they need libaio), installed there.
+XFSTESTS_AIO_DIO_REGRESS = [
+    "aio-dio-append-write-fallocate-race", "aio-dio-append-write-read-race",
+    "aio-dio-cow-race", "aio-dio-cycle-write", "aio-dio-eof-race",
+    "aio-dio-extend-stat", "aio-dio-fcntl-race", "aio-dio-hole-filling-race",
+    "aio-dio-invalidate-failure", "aio-dio-invalidate-readahead",
+    "aio-dio-subblock-eof-read", "aio-dio-write-verify",
+    "aio-io-setup-with-nonwritable-context-pointer",
+    "aio-last-ref-held-by-io", "aiocp", "aiodio_sparse2",
 ]
 
 # And the two programs of src/vfs/ (BUILD.xfstests), installed in src/vfs/.

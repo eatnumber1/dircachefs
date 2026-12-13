@@ -39,3 +39,25 @@ diff -u -r a/common/rc b/common/rc
  }
  
  # return the FS mount options of a mounted device
+diff -u -r a/ltp/fsstress.c b/ltp/fsstress.c
+--- a/ltp/fsstress.c
++++ b/ltp/fsstress.c
+@@ -2336,10 +2336,16 @@
+ 	}
+ 
+ 	e = event.res != len ? event.res2 : 0;
++	/*
++	 * dcfs (step 17.1): a failed operation has a negative event.res and
++	 * res2 0 for file I/O, so e alone reads as success; the result is
++	 * printed as the io_uring operations print theirs, for the test's
++	 * verdict (guest/stress_lib.sh).
++	 */
+ 	if (v)
+-		printf("%d/%lld: %s %s%s [%lld,%d] %d\n",
++		printf("%d/%lld: %s %s%s [%lld,%d(res=%ld)] %d\n",
+ 		       procid, opno, iswrite ? "awrite" : "aread",
+-		       f.path, st, (long long)off, (int)len, e);
++		       f.path, st, (long long)off, (int)len, (long)event.res, e);
+  aio_out:
+ 	if (buf)
+ 		free(buf);

@@ -8,14 +8,14 @@
 # host, the only target this project builds for.
 #
 # Turned off, and what that loses (README.md has the same list):
-#   - AIO and URING (libaio, liburing): fsstress's aio ops and fsx's -A and
-#     -U modes; neither library is in the guest and none is added.
+#   - btrfs_encoded_read and btrfs_encoded_write (liburing and btrfs
+#     headers): not built.
 #   - libbtrfsutil: fsstress's btrfs subvolume and snapshot operations.
 #   - xfsprogs' headers: replaced by //third_party/xfstests:xfs_shim; the
 #     XFS-only ioctls fsstress issues fail on dcfs (it has no ioctl).
 #   - libattr: not needed (fsstress's xattr operations use <sys/xattr.h>).
 
-load("@dircachefs//third_party/xfstests:helpers.bzl", "XFSTESTS_HELPERS")
+load("@dircachefs//third_party/xfstests:helpers.bzl", "XFSTESTS_AIO_DIO_REGRESS", "XFSTESTS_HELPERS")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 
 genrule(
@@ -55,6 +55,8 @@ genrule(
 #define HAVE_RENAMEAT2 1
 #define HAVE_STRUCT_MOUNT_ATTR 1
 #define HAVE_XFS_XQM_H 1
+#define HAVE_LIBAIO_H 1
+#define HAVE_LIBURING 1
 #endif
 EOF
 """,
@@ -106,11 +108,21 @@ _STATIC = select({
     "//conditions:default": ["fully_static_link"],
 })
 
+# The asynchronous operations of fsstress and fsx (aread, awrite, afsync,
+# uring_*; fsx -A and -U): libaio and liburing from the Bazel registry,
+# linked statically into these test-only programs.
+_ASYNC_COPTS = ["-DAIO", "-DURING"]
+
+_ASYNC_DEPS = [
+    "@libaio//:aio",
+    "@liburing//:uring",
+]
+
 cc_binary(
     name = "fsstress",
     testonly = 1,
     srcs = ["ltp/fsstress.c"],
-    copts = _COMMON_COPTS + _NO_SAN,
+    copts = _COMMON_COPTS + _NO_SAN + _ASYNC_COPTS,
     features = _STATIC,
     linkopts = ["-lm"],
     linkstatic = True,
@@ -119,14 +131,14 @@ cc_binary(
         ":config",
         ":headers",
         "@dircachefs//third_party/xfstests:xfs_shim",
-    ],
+    ] + _ASYNC_DEPS,
 )
 
 cc_binary(
     name = "fsx",
     testonly = 1,
     srcs = ["ltp/fsx.c"],
-    copts = _COMMON_COPTS + _NO_SAN,
+    copts = _COMMON_COPTS + _NO_SAN + _ASYNC_COPTS,
     features = _STATIC,
     linkopts = ["-lm"],
     linkstatic = True,
@@ -135,7 +147,7 @@ cc_binary(
         ":config",
         ":headers",
         "@dircachefs//third_party/xfstests:xfs_shim",
-    ],
+    ] + _ASYNC_DEPS,
 )
 
 # src/log-writes/replay-log (step 12.14): replays a dm-log-writes log onto a
@@ -192,6 +204,14 @@ _HELPER_COPTS = {
     "preallo_rw_pattern_writer": ["-include", "stdio.h"],
 }
 
+# The helpers that need libaio or liburing (feature asks both what the kernel
+# supports; the others are the tests' own asynchronous I/O).
+_HELPER_ASYNC_DEPS = {
+    "feature": _ASYNC_DEPS,
+    "t_mmap_dio": ["@libaio//:aio"],
+    "uring_read_fault": ["@liburing//:uring"],
+}
+
 [cc_binary(
     name = "helper_" + name,
     testonly = 1,
@@ -206,8 +226,45 @@ _HELPER_COPTS = {
         ":headers",
         ":libtest",
         "@dircachefs//third_party/xfstests:xfs_shim",
-    ],
+    ] + _HELPER_ASYNC_DEPS.get(name, []),
 ) for name in XFSTESTS_HELPERS]
+
+# src/aio-dio-regress/ and ltp/aio-stress: the asynchronous I/O tests and
+# their programs, which need libaio.
+[cc_binary(
+    name = "helper_aio-dio-regress_" + name,
+    testonly = 1,
+    srcs = ["src/aio-dio-regress/%s.c" % name],
+    copts = _COMMON_COPTS + _NO_SAN + ["-DHAVE_FALLOCATE"],
+    features = _STATIC,
+    linkopts = ["-lm", "-lpthread", "-lrt"],
+    linkstatic = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":config",
+        ":headers",
+        ":libtest",
+        "@dircachefs//third_party/xfstests:xfs_shim",
+        "@libaio//:aio",
+    ],
+) for name in XFSTESTS_AIO_DIO_REGRESS]
+
+cc_binary(
+    name = "aio-stress",
+    testonly = 1,
+    srcs = ["ltp/aio-stress.c"],
+    copts = _COMMON_COPTS + _NO_SAN + _ASYNC_COPTS,
+    features = _STATIC,
+    linkopts = ["-lm", "-lpthread", "-lrt"],
+    linkstatic = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        ":config",
+        ":headers",
+        "@dircachefs//third_party/xfstests:xfs_shim",
+        "@libaio//:aio",
+    ],
+)
 
 cc_binary(
     name = "helper_fssum",
@@ -252,7 +309,8 @@ filegroup(
 # src/vfs/: the VFS tester (generic/633 and the other tests of the "idmapped"
 # and "perms" families run its --test-core) and the mount-idmapped tool.
 # libcap is not built (HAVE_LIBCAP is unset); the testers' own tests of
-# capabilities then skip what needs it.
+# capabilities then skip what needs it. liburing is linked because config.h
+# sets HAVE_LIBURING (utils.h includes it).
 [cc_binary(
     name = "helper_vfs_" + name,
     testonly = 1,
@@ -266,6 +324,7 @@ filegroup(
         ":config",
         ":headers",
         "@dircachefs//third_party/xfstests:xfs_shim",
+        "@liburing//:uring",
     ],
 ) for name, srcs in {
     "vfstest": [
