@@ -506,11 +506,12 @@ qemu_cc_test(
     name = "time_travel_iowait_test",
     size = "small",
     srcs = ["guest/time_travel_iowait_test.cc"],
-    disks = [("vdb", "ext4", "64M")],
+    disks = [("vdb", "ext4", "2G")],
     tags = ["manual"],
     uml = True,
     deps = [
         "//dcfs:backing_syscalls",
+        "//dcfs:proc_file",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status",

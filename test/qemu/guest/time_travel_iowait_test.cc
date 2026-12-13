@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What UML's `time-travel` does with a guest that waits for a disk (row
-// F1503). Each round starts a direct read of 4 MiB (a request to the ubd I/O
-// thread, a host thread) and, at once, sleeps one second on CLOCK_MONOTONIC:
-// does a process in I/O wait hold the clock, or does it jump to the timer?
-// The verdict holds either way (every round ends, the read returns its bytes,
-// the sleep lasted a second of guest time); the answer is the TT- lines. Host
+// What UML's `time-travel` does with a guest that waits (row F1503); it runs
+// only on a guest started with `time-travel` and skips on any other. Host
 // time is the time-stamp counter, which no kernel moves; its rate is measured
 // over a busy interval, where the guest never idles and does not jump.
+//  - A thirty-second sleep must cost few timer interrupts: an idle guest
+//    jumps from event to event, and a background process (guest/init's memory
+//    sampler once ran a hundred a second) keeps the tick alive.
+//  - A direct read of 4 MiB, and of 1 GiB, each raced against a one-second
+//    sleep: which ends first and the guest and host time of each are
+//    reported (the TT- lines), not asserted. They are measurements: the clock
+//    jumps while the host's I/O thread is still reading, so no order holds.
 // Run: bazel test //test/qemu:time_travel_iowait_test_uml
 //      --test_arg=--time-travel --test_output=all
 #include <bits/time.h>
@@ -15,21 +18,26 @@
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
-#include <cstdio>
 #include <cstdlib>
 #include <ctime>
 #include <memory>
 #include <string>
 #include <thread>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/proc_file.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -43,6 +51,8 @@ using ::absl_testing::IsOk;
 constexpr size_t kBytes = size_t{4} << 20;
 constexpr size_t kAlignment = 4096;
 constexpr int kRounds = 20;
+constexpr size_t kSlowChunk = size_t{64} << 20;
+constexpr int kSlowChunks = 16;
 constexpr size_t kPatternPeriod = 251;
 constexpr int64_t kNsPerSecond = 1'000'000'000;
 constexpr double kNsPerMs = 1e6;
@@ -50,10 +60,14 @@ constexpr double kMsPerSecond = 1e3;
 constexpr double kNsPerSecondDouble = 1e9;
 constexpr time_t kLongSleepSeconds = 30;
 constexpr int64_t kCalibrationNs = 300'000'000;
+// An idle guest takes about one timer interrupt a guest second (28 and 29
+// were counted); with a background process waking it a hundred times a second
+// it takes 50 to 100 a second, 1,500 to 2,900 over the sleep.
+constexpr int64_t kMaxSleepInterrupts = 300;
 
 struct Stamp {
-  int64_t guest_ns;  // CLOCK_MONOTONIC
-  uint64_t ticks;    // the time-stamp counter, host time
+  int64_t guest_ns = 0;  // CLOCK_MONOTONIC
+  uint64_t ticks = 0;    // the time-stamp counter, host time
 };
 
 Stamp Now() {
@@ -101,28 +115,61 @@ absl::StatusOr<double> TicksPerSecond() {
 // One round's read, run on its own thread; `finished` ranks it against the
 // timer.
 struct Read {
-  const FileDescriptor *file;
-  std::byte *buffer;
-  std::atomic<int> *finished;
+  const FileDescriptor *file = nullptr;
+  std::byte *buffer = nullptr;
+  size_t chunk = 0;
+  int chunks = 0;
+  std::atomic<int> *finished = nullptr;
   size_t bytes = 0;
   int rank = 0;
   Stamp end{};
 };
 
 void ReadOnce(Read *read) {
-  absl::StatusOr<size_t> got =
-      backing::Pread(*read->file, read->buffer, kBytes, 0);
+  // The chunks are read one after the other, as one long read.
+  size_t total = 0;
+  for (int index = 0; index < read->chunks; ++index) {
+    absl::StatusOr<size_t> got =
+        backing::Pread(*read->file, read->buffer, read->chunk,
+                       static_cast<off_t>(index * read->chunk));
+    if (!got.ok()) break;
+    total += *got;
+  }
   read->end = Now();
   read->rank = ++*read->finished;
-  read->bytes = got.ok() ? *got : 0;
+  read->bytes = total;
+}
+
+// The hr timer's interrupt count in /proc/interrupts (UML's tick and timers).
+int64_t TimerInterrupts() {
+  absl::StatusOr<std::string> text = ReadProcFile("/proc/interrupts");
+  if (!text.ok()) return -1;
+  for (std::string_view line : absl::StrSplit(*text, '\n')) {
+    if (!absl::StrContains(line, "hr timer")) continue;
+    std::vector<std::string_view> fields =
+        absl::StrSplit(line, ' ', absl::SkipEmpty());
+    int64_t count = -1;
+    if (fields.size() > 1 && absl::SimpleAtoi(fields[1], &count)) return count;
+  }
+  return -1;
 }
 
 class TimeTravelIowaitTest : public ::testing::Test {
+ public:
+  double HostMs(const Stamp &from, const Stamp &to) const {
+    return static_cast<double>(to.ticks - from.ticks) / ticks_per_second_ *
+           kMsPerSecond;
+  }
+
  protected:
   void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(std::string cmdline, ReadProcFile("/proc/cmdline"));
+    if (!absl::StrContains(cmdline, "time-travel")) {
+      GTEST_SKIP() << "the guest was not started with time-travel";
+    }
     ASSERT_OK_AND_ASSIGN(double rate, TicksPerSecond());
     ticks_per_second_ = rate;
-    std::printf("TT-CALIBRATION ticks_per_host_second=%.0f\n", rate);
+    absl::PrintF("TT-CALIBRATION ticks_per_host_second=%.0f\n", rate);
     // A file of a few megabytes written straight to the disk, so that reading
     // it back in a round is a request to the disk and not a hit in the page
     // cache.
@@ -142,12 +189,7 @@ class TimeTravelIowaitTest : public ::testing::Test {
     ASSERT_THAT(backing::Fsync(file), IsOk());
   }
 
-  double HostMs(const Stamp &from, const Stamp &to) const {
-    return static_cast<double>(to.ticks - from.ticks) / ticks_per_second_ *
-           kMsPerSecond;
-  }
-
-  double ticks_per_second_ = 0;
+  double ticks_per_second_ = 0.0;
   std::unique_ptr<std::byte, Free> buffer_;
 };
 
@@ -161,11 +203,16 @@ struct Round {
   Stamp timer_end{};
 };
 
-absl::StatusOr<Round> RunRound(std::byte *buffer) {
+absl::StatusOr<Round> RunRound(const std::string &path, std::byte *buffer,
+                               size_t chunk, int chunks) {
   ASSIGN_OR_RETURN(FileDescriptor file,
-                   syscalls::open(DataPath(), O_RDONLY | O_DIRECT));
+                   syscalls::open(path, O_RDONLY | O_DIRECT));
   std::atomic<int> finished{0};
-  Read read{.file = &file, .buffer = buffer, .finished = &finished};
+  Read read{.file = &file,
+            .buffer = buffer,
+            .chunk = chunk,
+            .chunks = chunks,
+            .finished = &finished};
   Round round;
   round.start = Now();
   std::thread reader(ReadOnce, &read);
@@ -179,14 +226,18 @@ absl::StatusOr<Round> RunRound(std::byte *buffer) {
   return round;
 }
 
-TEST_F(TimeTravelIowaitTest, ADirectReadRacedAgainstAOneSecondTimer) {
+// `rounds` races of a read of `chunks` times `chunk` bytes of `path` against
+// a one-second sleep; prints each and how many the read won.
+void RaceRounds(std::string_view name, const std::string &path,
+                std::byte *buffer, size_t chunk, int chunks,
+                const TimeTravelIowaitTest &test) {
   int read_first = 0;
   int timer_first = 0;
   Stamp run_start = Now();
   for (int index = 1; index <= kRounds; ++index) {
-    ASSERT_OK_AND_ASSIGN(Round round, RunRound(buffer_.get()));
+    ASSERT_OK_AND_ASSIGN(Round round, RunRound(path, buffer, chunk, chunks));
     ASSERT_THAT(round.slept, IsOk());
-    EXPECT_EQ(round.bytes, kBytes);
+    EXPECT_EQ(round.bytes, chunk * chunks);
     EXPECT_GE(GuestMs(round.start, round.timer_end), kMsPerSecond);
     // The ranks are 1 and 2 in some order.
     EXPECT_EQ(round.read_rank + round.timer_rank, 3);
@@ -195,33 +246,64 @@ TEST_F(TimeTravelIowaitTest, ADirectReadRacedAgainstAOneSecondTimer) {
     } else {
       ++timer_first;
     }
-    std::printf(
-        "TT-ROUND %d first=%s read_guest_ms=%.1f read_host_ms=%.1f "
+    absl::PrintF(
+        "TT-ROUND %s %d first=%s read_guest_ms=%.1f read_host_ms=%.1f "
         "timer_guest_ms=%.1f timer_host_ms=%.1f\n",
-        index, round.read_rank == 1 ? "read" : "timer",
+        name, index, round.read_rank == 1 ? "read" : "timer",
         GuestMs(round.start, round.read_end),
-        HostMs(round.start, round.read_end),
+        test.HostMs(round.start, round.read_end),
         GuestMs(round.start, round.timer_end),
-        HostMs(round.start, round.timer_end));
+        test.HostMs(round.start, round.timer_end));
   }
   Stamp run_end = Now();
-  std::printf(
-      "TT-SUMMARY rounds=%d read_first=%d timer_first=%d guest_s=%.1f "
+  absl::PrintF(
+      "TT-SUMMARY %s rounds=%d read_first=%d timer_first=%d guest_s=%.1f "
       "host_s=%.1f\n",
-      kRounds, read_first, timer_first,
+      name, kRounds, read_first, timer_first,
       GuestMs(run_start, run_end) / kMsPerSecond,
-      HostMs(run_start, run_end) / kMsPerSecond);
+      test.HostMs(run_start, run_end) / kMsPerSecond);
 }
 
-TEST_F(TimeTravelIowaitTest, AThirtySecondSleepAndWhatItCostsOnTheHost) {
+TEST_F(TimeTravelIowaitTest, ADirectReadRacedAgainstAOneSecondTimer) {
+  RaceRounds("small", DataPath(), buffer_.get(), kBytes, 1, *this);
+}
+
+// A read that takes the host longer than a guest second costs it: a gibibyte
+// in 64 MiB direct reads, written first.
+TEST_F(TimeTravelIowaitTest, ASlowReadRacedAgainstAOneSecondTimer) {
+  std::unique_ptr<std::byte, Free> big(
+      static_cast<std::byte *>(std::aligned_alloc(kAlignment, kSlowChunk)));
+  ASSERT_NE(big, nullptr);
+  std::string path = absl::StrCat(DataPath(), "_slow");
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor file,
+      syscalls::open(path, O_RDWR | O_CREAT | O_TRUNC | O_DIRECT, 0644));
+  for (int index = 0; index < kSlowChunks; ++index) {
+    ASSERT_OK_AND_ASSIGN(
+        size_t written,
+        backing::Pwrite(file, big.get(), kSlowChunk,
+                        static_cast<off_t>(index * kSlowChunk)));
+    ASSERT_EQ(written, kSlowChunk);
+  }
+  ASSERT_THAT(backing::Fsync(file), IsOk());
+  RaceRounds("slow", path, big.get(), kSlowChunk, kSlowChunks, *this);
+}
+
+// The guest idles for thirty seconds of its own clock: the clock jumps from
+// timer to timer, so few timers fire. Counted in interrupts, not in host time,
+// which depends on the machine.
+TEST_F(TimeTravelIowaitTest, AThirtySecondSleepCostsFewTimerInterrupts) {
+  int64_t before = TimerInterrupts();
   Stamp start = Now();
   ASSERT_THAT(syscalls::nanosleep({.tv_sec = kLongSleepSeconds, .tv_nsec = 0}),
               IsOk());
   Stamp end = Now();
+  int64_t interrupts = TimerInterrupts() - before;
+  absl::PrintF("TT-SLEEP guest_s=%.1f host_s=%.3f timer_interrupts=%d\n",
+               GuestMs(start, end) / kMsPerSecond,
+               HostMs(start, end) / kMsPerSecond, interrupts);
   EXPECT_GE(GuestMs(start, end), kLongSleepSeconds * kMsPerSecond);
-  std::printf("TT-SLEEP guest_s=%.1f host_s=%.3f\n",
-              GuestMs(start, end) / kMsPerSecond,
-              HostMs(start, end) / kMsPerSecond);
+  EXPECT_LT(interrupts, kMaxSleepInterrupts);
 }
 
 }  // namespace

@@ -2990,3 +2990,17 @@ e.g. `vdb:ext4:256M` (options for ext4 only); disks are attached in `<letter>` o
 unformatted filler drive for any skipped letter, so the guest kernel
 enumerates the requested disk at exactly `/dev/vd<letter>`. A spec named
 `sd<letter>` is a SCSI disk found by its LUN; see "SCSI disks".
+
+## A UML guest with time travel
+
+`uml_runner --time-travel` boots the guest with the kernel's plain
+`time-travel` (`third_party/linux/README.md`, "User-Mode Linux"), and
+`guest/init` then runs no memory sampler (it takes one sample at the end),
+because a background process that wakes the guest a hundred times a second
+keeps its clock from jumping. Under time travel a wait on time may end while
+host-side I/O is still outstanding: an idle guest jumps to its next timer
+without waiting for the ubd I/O thread, and the clock may jump far (the 1 GiB
+race of `time_travel_iowait_test` ended with the guest at 20 days of uptime).
+So a test waits on the event it needs (the read's completion, the file's
+appearance), never on a time bound, and a test whose verdict needs real time
+carries the `real_time` need and is refused under the flag.
