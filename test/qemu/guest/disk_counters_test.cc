@@ -97,8 +97,8 @@ TEST(DiskCountersTest, KnownDirectReadsAreCounted) {
   ASSERT_OK_AND_ASSIGN(std::string path, syscalls::realpath("/dev/vdc"));
   std::string name = path.substr(path.rfind('/') + 1);
   ASSERT_OK_AND_ASSIGN(struct stat node, syscalls::stat(path));
-  std::unique_ptr<std::byte, Free> buffer(static_cast<std::byte *>(
-      std::aligned_alloc(kAlignment, kReadBytes)));
+  std::unique_ptr<std::byte, Free> buffer(
+      static_cast<std::byte *>(std::aligned_alloc(kAlignment, kReadBytes)));
   ASSERT_NE(buffer, nullptr);
   ASSERT_OK_AND_ASSIGN(FileDescriptor disk,
                        syscalls::open(path, O_RDONLY | O_DIRECT));

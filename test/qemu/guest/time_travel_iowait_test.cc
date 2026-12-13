@@ -1,17 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What UML's `time-travel` does with a guest that waits (row F1503); it runs
-// only on a guest started with `time-travel` and skips on any other. Host
-// time is the time-stamp counter, which no kernel moves; its rate is measured
-// over a busy interval, where the guest never idles and does not jump.
-//  - A thirty-second sleep must cost few timer interrupts: an idle guest
-//    jumps from event to event, and a background process (guest/init's memory
-//    sampler once ran a hundred a second) keeps the tick alive.
-//  - A direct read of 4 MiB, and of 1 GiB, each raced against a one-second
-//    sleep: which ends first and the guest and host time of each are
-//    reported (the TT- lines), not asserted. They are measurements: the clock
-//    jumps while the host's I/O thread is still reading, so no order holds.
-// Run: bazel test //test/qemu:time_travel_iowait_test_uml
-//      --test_arg=--time-travel --test_output=all
+// What UML's `time-travel` does with a guest that waits (row F1503); skips on
+// a guest started without it. Host time is the time-stamp counter, which no
+// kernel moves, at a rate measured over a busy interval. A 30 s sleep must
+// cost few timer interrupts (a background process keeps the tick alive); a
+// 4 MiB and a 1 GiB direct read, each raced against a one-second sleep, are
+// reported (TT- lines), not asserted: the clock jumps while the I/O thread
+// still reads, so no order holds. Run the _uml target with
+// --test_arg=--time-travel.
 #include <bits/time.h>
 #include <fcntl.h>
 
