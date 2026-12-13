@@ -139,6 +139,16 @@ _HOST_TOOLS = [
     "xz",
 ]
 
+# The tools the kernel build runs: each must resolve to a declared input of
+# the action (a path under external/), never to the executor image's.
+_USED = [
+    "ar", "as", "awk", "basename", "cat", "chmod", "clang", "cmp", "cp", "cut",
+    "date", "dirname", "env", "expr", "find", "flex", "getconf", "grep",
+    "gzip", "head", "ld", "ln", "ls", "make", "mkdir", "mktemp", "mv", "nm",
+    "nproc", "objcopy", "perl", "readlink", "rm", "sed", "sha1sum", "sort",
+    "tail", "tar", "touch", "tr", "uname", "uniq", "wc", "xargs", "xz",
+]
+
 # Tools of the executor's image that no kernel action may reach. Each is one
 # the 6.18 build adapts to silently, or one that would make the bytes depend
 # on the image: binutils and compilers beside the one declared (cc, c++, g++,
@@ -216,13 +226,19 @@ def uml_kernel(name, tarball, config_fragments, visibility = None):
         srcs = [kbuild_root],
         outs = [name + ".toolenv"],
         cmd = (env +
+               '{\n' +
+               'for tool in %s; do\n' % " ".join(_USED) +
+               '  echo "used $$tool $$(readlink -f "$$(command -v "$$tool")" ||\n' +
+               '      true)"\n' +
+               'done\n' +
                'for tool in %s; do\n' % " ".join(_ABSENT) +
                '  if command -v "$$tool" >/dev/null; then\n' +
-               '    echo "$$tool: found"\n' +
+               '    echo "absent $$tool found"\n' +
                '  else\n' +
-               '    echo "$$tool: absent"\n' +
+               '    echo "absent $$tool absent"\n' +
                '  fi\n' +
-               'done >$@\n'),
+               'done\n' +
+               '} >$@\n'),
         tools = tools,
         visibility = visibility,
     )

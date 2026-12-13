@@ -102,7 +102,10 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     data = [":uml_6_18_toolenv"],
     env = {"UML_TOOLENV": "$(rootpath :uml_6_18_toolenv)"},
-    deps = ["@googletest//:gtest_main"],
+    deps = [
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The smoke guest's first process: static, the only file of its root.
@@ -131,6 +134,11 @@ cc_test(
         ":uml_smoke_init",
     ],
     env = {
+        # The pinned compiler's own version string (third_party/llvm/
+        # README.md, "Pin": the release tag's upstream commit).
+        "UML_COMPILER": "clang version 22.1.8 " +
+                        "(https://github.com/llvm/llvm-project " +
+                        "ca7933e47d3a3451d81e72ac174dcb5aa28b59d1)",
         "UML_INIT": "$(rootpath :uml_smoke_init)",
         "UML_KERNEL": "$(rootpath :uml_6_18)",
         "UML_RELEASE": "6.18.55",

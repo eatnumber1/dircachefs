@@ -165,6 +165,7 @@ TEST(UmlSmoke, BootsTheKernelAndItsGuestSeesFuse) {
   const fs::path kernel = fs::absolute(Variable("UML_KERNEL"));
   const fs::path init = fs::absolute(Variable("UML_INIT"));
   const std::string release = Variable("UML_RELEASE");
+  const std::string compiler = Variable("UML_COMPILER");
 
   // A kernel that asks for a dynamic loader runs only where the builder's
   // glibc is (this test runs where it was built, so it could not notice).
@@ -206,6 +207,10 @@ TEST(UmlSmoke, BootsTheKernelAndItsGuestSeesFuse) {
   EXPECT_THAT(run.output,
               HasSubstr(absl::StrCat("UML-SMOKE-BEGIN /proc/version\n",
                                      "Linux version ", release, " ")));
+  // The banner names the compiler and linker that built the kernel: the
+  // repository's pinned clang (third_party/llvm/README.md) and the GNU ld of
+  // the declared binutils, not whatever the executor's image had (uml.bzl).
+  EXPECT_THAT(run.output, HasSubstr(absl::StrCat("(", compiler, ", GNU ld ")));
   // The file systems of the guest tests' needs (uml/needs.config,
   // uml/filesystems.config) are built in, not modules.
   EXPECT_THAT(WordsOf(run.output, "/proc/filesystems"),
