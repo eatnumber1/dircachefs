@@ -9,10 +9,7 @@
 # the guest ships, and by //test/qemu:coverage_pipeline_test.
 set -eu
 
-profdata=$1
-cov=$2
-raw=$3
-out=$4
+profdata=$1 cov=$2 raw=$3 out=$4
 shift 4
 
 if ! ls "$raw"/*.profraw >/dev/null 2>&1; then
@@ -45,10 +42,13 @@ done
 # The compiler records the paths relative to the execroot under
 # /proc/self/cwd (Bazel's compilation directory); the lcov files of the
 # source tree say `dcfs/status.cc`.
+# The export goes to a file first: in a pipe to sed only sed's status counts
+# (no pipefail in sh), and a failed llvm-cov left an empty lcov and exit 0.
 # shellcheck disable=SC2086 # objects is a list of -object= words
 "$cov" export -format=lcov -instr-profile="$merged" \
-	-ignore-filename-regex='(^|/)external/|_test\.cc$|/testonly/' $objects "$first" |
-	sed 's|^SF:/proc/self/cwd/|SF:|' >"$out"
+	-ignore-filename-regex='(^|/)external/|_test\.cc$|/testonly/' $objects "$first" \
+	>"$raw/export.lcov"
+sed 's|^SF:/proc/self/cwd/|SF:|' "$raw/export.lcov" >"$out"
 
 # A count of 2^31 or more is not a count but a negative difference of region
 # counters (docs/coverage.md, "Known coverage artifacts"): a branch is printed

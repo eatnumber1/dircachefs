@@ -11,17 +11,16 @@
 #       <llvm-cov> <fixture> <fork-fixture>
 set -eu
 
-cov_lcov=$1
-check=$2
-profdata=$3
-llvm_cov=$4
-fixture=$5
-fork_fixture=$6
+cov_lcov=$1 check=$2 profdata=$3 llvm_cov=$4 fixture=$5 fork_fixture=$6
 
 dir="${TEST_TMPDIR:-$(mktemp -d)}/prof"
 mkdir -p "$dir"
 LLVM_PROFILE_FILE="$dir/%m.profraw" "$fixture" >/dev/null
 "$cov_lcov" "$profdata" "$llvm_cov" "$dir" "$dir/out.lcov" "$fixture"
+# An llvm-cov that fails (here false(1), which prints nothing) fails the step:
+# an empty lcov is not what a failed export leaves behind to be taken for good.
+"$cov_lcov" "$profdata" "$(command -v false)" "$dir" "$dir/f.lcov" "$fixture" \
+	2>/dev/null && { echo "FAIL: a failing llvm-cov was accepted" >&2; exit 1; }
 
 src=$(sed -n 's|^SF:.*\(test/qemu/testdata/cov_fixture\.cc\)$|\1|p' "$dir/out.lcov" | head -n 1)
 if [ -z "$src" ]; then

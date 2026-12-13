@@ -12,7 +12,7 @@
 # goes on this list. FORMAT: path count
 
 test/qemu/cost_report_test.sh 70
-test/qemu/coverage_pipeline_test.sh 70
+test/qemu/coverage_pipeline_test.sh 67
 test/qemu/guest/atime.sh 145
 test/qemu/guest/bench.sh 37
 test/qemu/guest/bench_full.sh 2
@@ -105,7 +105,7 @@ test/qemu/run_qemu_mkfs_test.sh 193
 test/qemu/run_qemu_ram_disks_test.sh 107
 test/qemu/run_qemu_verdict_test.sh 440
 test/qemu/scripts/check-lcov.sh 37
-test/qemu/scripts/cov-lcov.sh 45
+test/qemu/scripts/cov-lcov.sh 43
 test/qemu/scripts/mkinitramfs.sh 215
 test/qemu/scripts/run-qemu.sh 881
 test/qemu/scripts/xfstests-notrun.sh 4
