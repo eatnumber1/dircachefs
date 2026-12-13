@@ -428,7 +428,6 @@
 //test/qemu:ram_disks_test | module_xfs | the modules bundle has xfs
 //test/qemu:ram_disks_test | virtio_disk_names | guest/ram_disks.sh:73 names a disk by its kernel name in sysfs
 //test/qemu:readdir_boundary_test | held_budgets | has lines in test/qemu/guest/io_budgets.txt
-//test/qemu:readdir_boundary_test | stable_timing | the verdict is a ratio of the daemon's CPU ticks at N and 4N (guest/readdir_boundary.sh)
 //test/qemu:readonly_test_btrfs | io_counters | guest/readonly.sh:218 compares the disk's sectors-read counter for a verdict
 //test/qemu:readonly_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:readonly_test_ext4 | io_counters | guest/readonly.sh:218 compares the disk's sectors-read counter for a verdict

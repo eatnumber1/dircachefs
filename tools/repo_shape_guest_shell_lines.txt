@@ -71,7 +71,7 @@ test/qemu/guest/quiet_kernel.sh 55
 test/qemu/guest/ram_disks.sh 98
 test/qemu/guest/ram_disks_lib.sh 47
 test/qemu/guest/ramdisk_lib.sh 65
-test/qemu/guest/readdir_boundary.sh 117
+test/qemu/guest/readdir_boundary.sh 104
 test/qemu/guest/readonly.sh 197
 test/qemu/guest/release_leak.sh 103
 test/qemu/guest/rename.sh 416

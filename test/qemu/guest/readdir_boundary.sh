@@ -15,16 +15,15 @@
 # itself (mkdir/touch), then a full listing is taken both through dcfs and
 # directly against the backing filesystem and compared byte for byte after
 # sorting -- any entry silently dropped, duplicated, or corrupted at a
-# reply-buffer boundary shows up as a mismatch. The listing's cost is checked
-# too, as a RATIO of the daemon's own CPU ticks (/proc/PID/stat) listing 4N
-# entries against N entries, both already cached: a buffer-bounded listing
-# costs time linear in the entries (about 4x), whereas 49a9b9c's pre-fix
-# behavior (pulling every remaining entry from the cache on every READDIR
-# call) is quadratic (about 16x). A ratio tolerates a uniformly slow or
-# loaded host, which an absolute wall-clock budget (2.5 s) did not: it
-# failed at 3.2, 2.98 and 3.04 s under load. The deterministic form of the
-# same check is the harness's step counting (dir_cache_fs_test.cc,
-# ReaddirWorkTest).
+# reply-buffer boundary shows up as a mismatch.
+#
+# The listing's COST is not checked here: a ratio of the daemon's CPU ticks
+# listing 4N entries against N was noise under emulation (180 ticks for 1500
+# entries, 131 for 6000). That the warm listing's work is linear in the
+# entries, which 49a9b9c's pre-fix behavior (pulling every remaining entry
+# from the cache on every READDIR call) was not, is counted by the harness's
+# SQLite step counts (dir_cache_fs_test.cc, ReaddirWorkTest: warm READDIR and
+# READDIRPLUS listings of 100 and of 1000 entries through 4096-byte replies).
 #
 # Uses only busybox applets/options (verified against the exact busybox
 # baked into the initramfs).
@@ -101,7 +100,7 @@ fi
 # 6.2). The names are file-00000-the-quick-brown-fox-jumped and so on.
 mkdir "$MNT/many"
 "$TESTUTIL" mkfiles "$MNT/many" file- -the-quick-brown-fox-jumped "$N"
-# A quarter of it, for the ratio below.
+# A quarter of it, listed too (the disk budgets were measured with both).
 mkdir "$MNT/quarter"
 "$TESTUTIL" mkfiles "$MNT/quarter" file- -the-quick-brown-fox-jumped "$((N / 4))"
 # A failed create is reported, not skipped.
@@ -143,45 +142,27 @@ else
 	fail no-duplicate-entries "duplicated across reply-buffer boundaries: $dupes"
 fi
 
-# --- warm-listing cost: quadratic (pre-fix) vs. linear (fixed) ------------
+# --- a find through dcfs sees every entry, cold in the kernel ----------------
 
-# The daemon's CPU ticks (1/100 s) for one `find` of directory $1 with the
-# kernel's caches dropped; sets TICKS and COUNT.
-list_cost() {
+# The entries `find` of directory $1 prints, with the kernel's caches dropped;
+# sets COUNT.
+list_all() {
 	sync
 	# Quiesced: the sync point owed for the files created above must not
-	# land inside the measured window.
+	# land inside the listing.
 	drop_caches_quiesced
-	t0=$(cpu_ticks "$DAEMON_PID")
 	find "$1" -mindepth 1 >/tmp/find_pass.txt
-	t1=$(cpu_ticks "$DAEMON_PID")
-	TICKS=$((t1 - t0))
 	COUNT=$(wc -l </tmp/find_pass.txt)
 }
 
-list_cost "$MNT/quarter"
-quarter_ticks=$TICKS
+list_all "$MNT/quarter"
 quarter_count=$COUNT
-list_cost "$MNT/many"
-many_ticks=$TICKS
-count=$COUNT
-echo "readdir_boundary.sh: warm find pass: $quarter_count entries ${quarter_ticks} ticks, $count entries ${many_ticks} ticks of daemon CPU"
-if [ "$count" = "$N" ]; then
+list_all "$MNT/many"
+echo "readdir_boundary.sh: warm find pass: $quarter_count and $COUNT entries"
+if [ "$COUNT" = "$N" ] && [ "$quarter_count" = "$((N / 4))" ]; then
 	pass find-sees-all-entries
 else
-	fail find-sees-all-entries "find saw $count entries, want $N"
-fi
-# Linear is about 4x for 4x the entries; quadratic about 16x (10x measured
-# with a listing that rescans from the start on every reply: 23 and 246
-# ticks). A tick is 10 ms and the small listing now takes a few of them, so
-# a floor of 5 ticks on the small side keeps one tick of noise from making
-# the ratio meaningless (linear measured 4 and 28 ticks: 7x without it).
-small=$quarter_ticks
-[ "$small" -lt 5 ] && small=5
-if [ "$many_ticks" -le $((small * 8)) ]; then
-	pass warm-listing-is-not-quadratic
-else
-	fail warm-listing-is-not-quadratic "$count entries cost ${many_ticks} ticks against ${quarter_ticks} for $quarter_count: more than 8x for 4x the entries, looks quadratic, not buffer-bounded"
+	fail find-sees-all-entries "find saw $quarter_count and $COUNT entries, want $((N / 4)) and $N"
 fi
 
 # --- "." and ".." inode numbers ---------------------------------------------
