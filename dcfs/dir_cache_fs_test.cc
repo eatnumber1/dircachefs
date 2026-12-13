@@ -65,6 +65,7 @@
 #include <cstring>
 #include <ctime>
 #include <deque>
+#include <functional>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -72,10 +73,12 @@
 #include <memory>
 #include <optional>
 #include <random>
+#include <set>
 #include <span>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <tuple>
 #include <type_traits>
 #include <utility>
 #include <vector>
@@ -101,6 +104,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -13242,6 +13246,1016 @@ TEST(SlopeTest, AnExtraCostPerOperationIsCaught) {
   EXPECT_NONFATAL_FAILURE(within = WithinBounds(kSlopeBounds[0], 100, s),
                           "create n=100: steps 7803 > 76 * n + 3");
   EXPECT_FALSE(within);
+}
+
+// --- Transactions per request -------------------------------------------
+//
+// The ratchet russ asked for (2026-12-13: "make sure there's a ratchet that
+// prevents more transactions being added"): every operation dcfs serves
+// (each handler dcfs/fuse_ops.cc:MakeFuseOps sets), in each case that takes
+// a path of its own, begins exactly the transactions and makes exactly the
+// commits dcfs/transaction_counts.txt gives the case. Its transactions are
+// the outermost sqlite3::Connection::Transaction calls (CostCounter's
+// count), each a BEGIN IMMEDIATE and a COMMIT or ROLLBACK. Its commits are
+// those of every write transaction, counted through sqlite3_commit_hook,
+// which SQLite calls at each (sqlite3.c:vdbeCommit, SQLite 3.53.4): a BEGIN
+// IMMEDIATE's, and a write statement's run outside any transaction, which
+// commits on its own and which the first count does not see. The numbers
+// live in that file, not here, so that //tools:gated_files_tool can refuse
+// a range of commits that raises one or drops a case without russ's
+// approval (tools/gated_files.h); lowering one needs none. Each case runs
+// in a fresh fixture, and only its last request is counted.
+
+// What one case measured.
+struct MeasuredCount {
+  int64_t transactions = 0;
+  int64_t commits = 0;
+  int measured = 0;  // how many times the case called Measured: once
+};
+
+class TransactionRun;
+
+// A case: its line in dcfs/transaction_counts.txt, the handler of
+// fuse_lowlevel_ops it reaches (its offset there), and what it does.
+struct TransactionCase {
+  std::string_view name;
+  size_t handler;
+  void (*run)(TransactionRun &r);
+};
+
+class TransactionRun : public DirCacheFSTest {
+ public:
+  // `c` in a fresh fixture: its setup, then its measured request.
+  MeasuredCount Count(const TransactionCase &c) {
+    SetUp();
+    count_ = {};
+    c.run(*this);
+    TearDown();
+    return count_;
+  }
+
+  // Every case, in the order of the groups below.
+  static std::span<const TransactionCase> Cases();
+
+ private:
+  static std::span<const TransactionCase> AttributeAndLifetimeCases();
+  static std::span<const TransactionCase> NameCases();
+  static std::span<const TransactionCase> OpenFileCases();
+  static std::span<const TransactionCase> XattrIoctlAndCreateCases();
+
+  void TestBody() override {}
+
+  // Runs `request` with the counters zeroed, keeps what it cost, and
+  // returns what it returns.
+  template <typename Request>
+  auto Measured(Request request) {
+    counter_.Reset();
+    commits_ = 0;
+    sqlite3_commit_hook(
+        HarnessDb(),
+        [](void *commits) {
+          ++*static_cast<int64_t *>(commits);
+          return 0;  // the commit goes ahead
+        },
+        &commits_);
+    absl::Cleanup measured = [this] {
+      sqlite3_commit_hook(HarnessDb(), nullptr, nullptr);
+      count_.transactions = counter_.counts().transactions;
+      count_.commits = commits_;
+      ++count_.measured;
+    };
+    return request();
+  }
+
+  // The nodeid a LOOKUP of `name` in `parent` gives, as the kernel takes it
+  // before any request on the object.
+  InodeId Looked(InodeId parent, std::string_view name) {
+    auto [reply, entry] = Lookup(parent, name);
+    EXPECT_EQ(reply.error, 0) << name;
+    return static_cast<InodeId>(entry.nodeid);
+  }
+
+  // `f` written through a writable open and released, then changed behind
+  // dcfs's back (the stores of a shared mapping after the close): its last
+  // FORGET, or the DESTROY, reconciles it (DirCacheFS::ReconcileWritten).
+  void WrittenThenStored(InodeId f, const std::string &rel) {
+    auto [open, fh] = Open(f, O_RDWR);
+    EXPECT_EQ(open.error, 0);
+    EXPECT_EQ(Release(f, fh).error, 0);
+    AppendToFile(Path(rel), "stored");
+  }
+
+  // A SETATTR of `f`'s size to 0, as truncate(2) sends it.
+  Reply Truncate(InodeId f) {
+    struct fuse_setattr_in in = {};
+    in.valid = FATTR_SIZE;
+    std::string body;
+    AppendBytes(body, in);
+    return Send(FUSE_SETATTR, static_cast<uint64_t>(f), body);
+  }
+
+  // A SETXATTR of `name` with XATTR_CREATE, which the backing refuses for a
+  // name `f` has: phase 1 has made the name unknown, and it stays so.
+  void FailedCreateOfXattr(InodeId f, std::string_view name) {
+    struct fuse_setxattr_in in = {};
+    in.size = 1;
+    in.flags = XATTR_CREATE;
+    std::string body(reinterpret_cast<const char *>(&in),
+                     FUSE_COMPAT_SETXATTR_IN_SIZE);
+    body.append(name);
+    body.push_back('\0');
+    body.append("1");
+    EXPECT_EQ(Send(FUSE_SETXATTR, static_cast<uint64_t>(f), body).error,
+              -EEXIST);
+  }
+
+  // A READ of the open `fh` of `f`.
+  Reply ReadOf(InodeId f, uint64_t fh) {
+    // chosen: more than any case's file holds.
+    constexpr uint32_t kReadSize = 4096;
+    struct fuse_read_in in = {};
+    in.fh = fh;
+    in.size = kReadSize;
+    std::string body;
+    AppendBytes(body, in);
+    return Send(FUSE_READ, static_cast<uint64_t>(f), body);
+  }
+
+  // Gives the backing file at `rel` the xattr user.a, behind dcfs's back.
+  void XattrOnBacking(const std::string &rel) {
+    uint8_t value[] = {'1'};
+    ASSERT_THAT(backing::Setxattr(Path(rel), "user.a", value, 0), IsOk());
+  }
+
+  // A RELEASEDIR of a handle OPENDIR gave (dcfs keeps none: 0).
+  Reply Releasedir(InodeId d) {
+    struct fuse_release_in in = {};
+    std::string body;
+    AppendBytes(body, in);
+    return Send(FUSE_RELEASEDIR, static_cast<uint64_t>(d), body);
+  }
+
+  // The ioctl `get`'s answer about `f`, as the bytes `set` takes back.
+  std::string Got(InodeId f, unsigned int get, size_t size) {
+    Reply reply = Ioctl(f, get, "", static_cast<uint32_t>(size));
+    EXPECT_EQ(reply.error, 0);
+    return reply.payload.size() < sizeof(struct fuse_ioctl_out)
+               ? std::string(size, '\0')
+               : reply.payload.substr(sizeof(struct fuse_ioctl_out));
+  }
+
+  MeasuredCount count_;
+  int64_t commits_ = 0;  // what the commit hook counts
+};
+
+// The requests that change no name: the start and end of a session, lookups,
+// forgets, getattr, setattr and readlink.
+std::span<const TransactionCase> TransactionRun::AttributeAndLifetimeCases() {
+  static const TransactionCase kCases[] = {
+      {.name = "init",
+       .handler = offsetof(fuse_lowlevel_ops, init),
+       .run =
+           [](TransactionRun &r) {
+             r.Start();
+             // A second session's, served by a DirCacheFS of its own over the
+             // same cache: Start's INIT comes with the start's transactions.
+             MountFds mounts;
+             Context ctx{.db = r.db_, .mounts = mounts, .rng = r.bitgen_};
+             DirCacheFS other(ctx, r.options_);
+             struct fuse_session *se = r.NewSession(&other, {});
+             ASSERT_NE(se, nullptr);
+             struct fuse_init_in in = {};
+             in.major = FUSE_KERNEL_VERSION;
+             in.minor = FUSE_KERNEL_MINOR_VERSION;
+             // What DirCacheFS::Init requires.
+             in.flags =
+                 FUSE_POSIX_ACL | FUSE_DONT_MASK | FUSE_HANDLE_KILLPRIV_V2;
+             std::string body;
+             AppendBytes(body, in);
+             r.Measured(
+                 [&] { EXPECT_EQ(r.SendOn(se, FUSE_INIT, 0, body).error, 0); });
+             fuse_session_destroy(se);
+           }},
+      {.name = "destroy",
+       .handler = offsetof(fuse_lowlevel_ops, destroy),
+       .run =
+           [](TransactionRun &r) {
+             r.Start();
+             r.Measured(
+                 [&] { EXPECT_EQ(r.Send(FUSE_DESTROY, 0, "").error, 0); });
+           }},
+      {.name = "destroy-reconciles-written",
+       .handler = offsetof(fuse_lowlevel_ops, destroy),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             r.WrittenThenStored(r.Looked(kRootInode, "f"), "f");
+             r.Measured(
+                 [&] { EXPECT_EQ(r.Send(FUSE_DESTROY, 0, "").error, 0); });
+           }},
+      {.name = "lookup-cold",
+       .handler = offsetof(fuse_lowlevel_ops, lookup),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             r.Measured([&] { r.Looked(kRootInode, "f"); });
+           }},
+      {.name = "lookup-warm",
+       .handler = offsetof(fuse_lowlevel_ops, lookup),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             r.Looked(kRootInode, "f");
+             r.Measured([&] { r.Looked(kRootInode, "f"); });
+           }},
+      {.name = "forget",
+       .handler = offsetof(fuse_lowlevel_ops, forget),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.Measured([&] { r.Forget(f, 1); });
+           }},
+      {.name = "forget-reconciles-written",
+       .handler = offsetof(fuse_lowlevel_ops, forget),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.WrittenThenStored(f, "f");
+             r.Measured([&] { r.Forget(f, 1); });
+           }},
+      {.name = "batch-forget",
+       .handler = offsetof(fuse_lowlevel_ops, forget_multi),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.Measured([&] { r.BatchForget({{f, 1}}); });
+           }},
+      {.name = "batch-forget-reconciles-written",
+       .handler = offsetof(fuse_lowlevel_ops, forget_multi),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.WrittenThenStored(f, "f");
+             r.Measured([&] { r.BatchForget({{f, 1}}); });
+           }},
+      {.name = "getattr",
+       .handler = offsetof(fuse_lowlevel_ops, getattr),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.Measured([&] { EXPECT_EQ(r.Getattr(f).first.error, 0); });
+           }},
+      {.name = "getattr-open-for-writing",
+       .handler = offsetof(fuse_lowlevel_ops, getattr),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDWR);
+             EXPECT_EQ(open.error, 0);
+             r.Measured([&] { EXPECT_EQ(r.Getattr(f).first.error, 0); });
+             EXPECT_EQ(r.Release(f, fh).error, 0);
+           }},
+      {.name = "setattr-mode",
+       .handler = offsetof(fuse_lowlevel_ops, setattr),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.Measured([&] { EXPECT_EQ(r.Chmod(f, 0600).error, 0); });
+           }},
+      {.name = "setattr-size",
+       .handler = offsetof(fuse_lowlevel_ops, setattr),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"), "data");
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.Measured([&] { EXPECT_EQ(r.Truncate(f).error, 0); });
+           }},
+      {.name = "setattr-atime",
+       .handler = offsetof(fuse_lowlevel_ops, setattr),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.Measured([&] {
+               EXPECT_EQ(r.SetAtime(f, absl::FromUnixSeconds(1000000)).error,
+                         0);
+             });
+           }},
+      {.name = "readlink-cold",
+       .handler = offsetof(fuse_lowlevel_ops, readlink),
+       .run =
+           [](TransactionRun &r) {
+             ASSERT_THAT(
+                 backing::Symlinkat("target", DirFd::Cwd(), r.Path("s")),
+                 IsOk());
+             r.Start();
+             InodeId s = r.Looked(kRootInode, "s");
+             r.Measured([&] {
+               EXPECT_EQ(
+                   r.Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error,
+                   0);
+             });
+           }},
+      {.name = "readlink-cached",
+       .handler = offsetof(fuse_lowlevel_ops, readlink),
+       .run =
+           [](TransactionRun &r) {
+             ASSERT_THAT(
+                 backing::Symlinkat("target", DirFd::Cwd(), r.Path("s")),
+                 IsOk());
+             r.Start();
+             InodeId s = r.Looked(kRootInode, "s");
+             EXPECT_EQ(
+                 r.Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error, 0);
+             r.Measured([&] {
+               EXPECT_EQ(
+                   r.Send(FUSE_READLINK, static_cast<uint64_t>(s), "").error,
+                   0);
+             });
+           }},
+  };
+  return kCases;
+}
+
+// The requests that change a name.
+std::span<const TransactionCase> TransactionRun::NameCases() {
+  static const TransactionCase kCases[] = {
+      {.name = "mknod",
+       .handler = offsetof(fuse_lowlevel_ops, mknod),
+       .run =
+           [](TransactionRun &r) {
+             r.Start();
+             r.Measured([&] {
+               EXPECT_EQ(r.Send(FUSE_MKNOD, kRootInode, MknodBody("p")).error,
+                         0);
+             });
+           }},
+      {.name = "mkdir",
+       .handler = offsetof(fuse_lowlevel_ops, mkdir),
+       .run =
+           [](TransactionRun &r) {
+             r.Start();
+             r.Measured(
+                 [&] { EXPECT_EQ(r.Mkdir(kRootInode, "d").first.error, 0); });
+           }},
+      {.name = "unlink",
+       .handler = offsetof(fuse_lowlevel_ops, unlink),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             r.Looked(kRootInode, "f");
+             r.Measured([&] { EXPECT_EQ(r.Unlink(kRootInode, "f").error, 0); });
+           }},
+      {.name = "unlink-open",
+       .handler = offsetof(fuse_lowlevel_ops, unlink),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDONLY);
+             EXPECT_EQ(open.error, 0);
+             r.Measured([&] { EXPECT_EQ(r.Unlink(kRootInode, "f").error, 0); });
+             EXPECT_EQ(r.Release(f, fh).error, 0);
+           }},
+      {.name = "unlink-with-another-link",
+       .handler = offsetof(fuse_lowlevel_ops, unlink),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             ASSERT_THAT(backing::Linkat(DirFd::Cwd(), r.Path("f"),
+                                         DirFd::Cwd(), r.Path("g"), 0),
+                         IsOk());
+             r.Start();
+             r.Looked(kRootInode, "f");
+             r.Measured([&] { EXPECT_EQ(r.Unlink(kRootInode, "f").error, 0); });
+           }},
+      {.name = "rmdir",
+       .handler = offsetof(fuse_lowlevel_ops, rmdir),
+       .run =
+           [](TransactionRun &r) {
+             ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+                         IsOk());
+             r.Start();
+             r.Looked(kRootInode, "d");
+             r.Measured([&] {
+               EXPECT_EQ(r.Send(FUSE_RMDIR, kRootInode, NameBody("d")).error,
+                         0);
+             });
+           }},
+      {.name = "symlink",
+       .handler = offsetof(fuse_lowlevel_ops, symlink),
+       .run =
+           [](TransactionRun &r) {
+             r.Start();
+             r.Measured([&] {
+               EXPECT_EQ(r.Send(FUSE_SYMLINK, kRootInode,
+                                NameBody("s") + NameBody("target"))
+                             .error,
+                         0);
+             });
+           }},
+      {.name = "rename",
+       .handler = offsetof(fuse_lowlevel_ops, rename),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             r.Looked(kRootInode, "f");
+             r.Measured([&] {
+               EXPECT_EQ(r.Rename(kRootInode, "f", kRootInode, "g").error, 0);
+             });
+           }},
+      {.name = "rename-over-a-file",
+       .handler = offsetof(fuse_lowlevel_ops, rename),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             WriteFile(r.Path("g"));
+             r.Start();
+             r.Looked(kRootInode, "f");
+             r.Looked(kRootInode, "g");
+             r.Measured([&] {
+               EXPECT_EQ(r.Rename(kRootInode, "f", kRootInode, "g").error, 0);
+             });
+           }},
+      {.name = "rename-into-another-directory",
+       .handler = offsetof(fuse_lowlevel_ops, rename),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+                         IsOk());
+             r.Start();
+             r.Looked(kRootInode, "f");
+             InodeId d = r.Looked(kRootInode, "d");
+             r.Measured([&] {
+               EXPECT_EQ(r.Rename(kRootInode, "f", d, "f").error, 0);
+             });
+           }},
+      {.name = "rename-exchange",
+       .handler = offsetof(fuse_lowlevel_ops, rename),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             WriteFile(r.Path("g"));
+             r.Start();
+             r.Looked(kRootInode, "f");
+             r.Looked(kRootInode, "g");
+             r.Measured([&] {
+               EXPECT_EQ(
+                   r.Rename2(kRootInode, "f", kRootInode, "g", RENAME_EXCHANGE)
+                       .error,
+                   0);
+             });
+           }},
+      {.name = "rename-whiteout",
+       .handler = offsetof(fuse_lowlevel_ops, rename),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             r.Looked(kRootInode, "f");
+             r.Measured([&] {
+               EXPECT_EQ(
+                   r.Rename2(kRootInode, "f", kRootInode, "g", RENAME_WHITEOUT)
+                       .error,
+                   0);
+             });
+           }},
+      {.name = "link",
+       .handler = offsetof(fuse_lowlevel_ops, link),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.Measured(
+                 [&] { EXPECT_EQ(r.Link(f, kRootInode, "g").error, 0); });
+           }},
+      {.name = "link-of-an-unnamed-tmpfile",
+       .handler = offsetof(fuse_lowlevel_ops, link),
+       .run =
+           [](TransactionRun &r) {
+             r.Start();
+             Created tmp = r.Tmpfile(kRootInode, O_RDWR);
+             EXPECT_EQ(tmp.reply.error, 0);
+             r.Measured(
+                 [&] { EXPECT_EQ(r.Link(tmp.id, kRootInode, "g").error, 0); });
+             EXPECT_EQ(r.Release(tmp.id, tmp.fh).error, 0);
+           }},
+  };
+  return kCases;
+}
+
+// The requests on open files and directories.
+std::span<const TransactionCase> TransactionRun::OpenFileCases() {
+  static const TransactionCase kCases[] = {
+      {.name = "open-for-reading",
+       .handler = offsetof(fuse_lowlevel_ops, open),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Measured([&] { return r.Open(f, O_RDONLY); });
+             EXPECT_EQ(open.error, 0);
+             EXPECT_EQ(r.Release(f, fh).error, 0);
+           }},
+      {.name = "open-for-writing",
+       .handler = offsetof(fuse_lowlevel_ops, open),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Measured([&] { return r.Open(f, O_WRONLY); });
+             EXPECT_EQ(open.error, 0);
+             EXPECT_EQ(r.Release(f, fh).error, 0);
+           }},
+      {.name = "read",
+       .handler = offsetof(fuse_lowlevel_ops, read),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"), "data");
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDONLY);
+             EXPECT_EQ(open.error, 0);
+             r.Measured([&] { EXPECT_EQ(r.ReadOf(f, fh).error, 0); });
+             EXPECT_EQ(r.Release(f, fh).error, 0);
+           }},
+      {.name = "write",
+       .handler = offsetof(fuse_lowlevel_ops, write),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDWR);
+             EXPECT_EQ(open.error, 0);
+             r.Measured([&] { EXPECT_EQ(r.Write(f, fh, "data", 0).error, 0); });
+             EXPECT_EQ(r.Release(f, fh).error, 0);
+           }},
+      {.name = "flush-after-reading",
+       .handler = offsetof(fuse_lowlevel_ops, flush),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"), "data");
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDONLY);
+             EXPECT_EQ(open.error, 0);
+             EXPECT_EQ(r.ReadOf(f, fh).error, 0);
+             r.Measured([&] { EXPECT_EQ(r.Flush(f, fh).error, 0); });
+             EXPECT_EQ(r.Release(f, fh).error, 0);
+           }},
+      {.name = "flush-after-writing",
+       .handler = offsetof(fuse_lowlevel_ops, flush),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDWR);
+             EXPECT_EQ(open.error, 0);
+             EXPECT_EQ(r.Write(f, fh, "data", 0).error, 0);
+             r.Measured([&] { EXPECT_EQ(r.Flush(f, fh).error, 0); });
+             EXPECT_EQ(r.Release(f, fh).error, 0);
+           }},
+      {.name = "release-after-reading",
+       .handler = offsetof(fuse_lowlevel_ops, release),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"), "data");
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDONLY);
+             EXPECT_EQ(open.error, 0);
+             EXPECT_EQ(r.ReadOf(f, fh).error, 0);
+             r.Measured([&] { EXPECT_EQ(r.Release(f, fh).error, 0); });
+           }},
+      {.name = "release-after-writing",
+       .handler = offsetof(fuse_lowlevel_ops, release),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDWR);
+             EXPECT_EQ(open.error, 0);
+             EXPECT_EQ(r.Write(f, fh, "data", 0).error, 0);
+             r.Measured([&] { EXPECT_EQ(r.Release(f, fh).error, 0); });
+           }},
+      {.name = "release-of-an-unlinked-file",
+       .handler = offsetof(fuse_lowlevel_ops, release),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDWR);
+             EXPECT_EQ(open.error, 0);
+             EXPECT_EQ(r.Unlink(kRootInode, "f").error, 0);
+             r.Measured([&] { EXPECT_EQ(r.Release(f, fh).error, 0); });
+           }},
+      {.name = "fsync",
+       .handler = offsetof(fuse_lowlevel_ops, fsync),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDWR);
+             EXPECT_EQ(open.error, 0);
+             EXPECT_EQ(r.Write(f, fh, "data", 0).error, 0);
+             r.Measured([&] { EXPECT_EQ(r.Fsync(f, fh).error, 0); });
+             EXPECT_EQ(r.Release(f, fh).error, 0);
+           }},
+      {.name = "opendir",
+       .handler = offsetof(fuse_lowlevel_ops, opendir),
+       .run =
+           [](TransactionRun &r) {
+             ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+                         IsOk());
+             r.Start();
+             InodeId d = r.Looked(kRootInode, "d");
+             r.Measured([&] { EXPECT_EQ(r.Opendir(d).error, 0); });
+           }},
+      {.name = "readdir-cold",
+       .handler = offsetof(fuse_lowlevel_ops, readdir),
+       .run =
+           [](TransactionRun &r) {
+             ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+                         IsOk());
+             WriteFile(r.Path("d/f"));
+             r.Start();
+             InodeId d = r.Looked(kRootInode, "d");
+             r.Measured(
+                 [&] { EXPECT_THAT(r.List(d, /*plus=*/false), IsOk()); });
+           }},
+      {.name = "readdir-warm",
+       .handler = offsetof(fuse_lowlevel_ops, readdir),
+       .run =
+           [](TransactionRun &r) {
+             ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+                         IsOk());
+             WriteFile(r.Path("d/f"));
+             r.Start();
+             InodeId d = r.Looked(kRootInode, "d");
+             EXPECT_THAT(r.List(d, /*plus=*/false), IsOk());
+             r.Measured(
+                 [&] { EXPECT_THAT(r.List(d, /*plus=*/false), IsOk()); });
+           }},
+      {.name = "readdirplus-cold",
+       .handler = offsetof(fuse_lowlevel_ops, readdirplus),
+       .run =
+           [](TransactionRun &r) {
+             ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+                         IsOk());
+             WriteFile(r.Path("d/f"));
+             r.Start();
+             InodeId d = r.Looked(kRootInode, "d");
+             r.Measured([&] { EXPECT_THAT(r.List(d, /*plus=*/true), IsOk()); });
+           }},
+      {.name = "readdirplus-warm",
+       .handler = offsetof(fuse_lowlevel_ops, readdirplus),
+       .run =
+           [](TransactionRun &r) {
+             ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+                         IsOk());
+             WriteFile(r.Path("d/f"));
+             r.Start();
+             InodeId d = r.Looked(kRootInode, "d");
+             EXPECT_THAT(r.List(d, /*plus=*/true), IsOk());
+             r.Measured([&] { EXPECT_THAT(r.List(d, /*plus=*/true), IsOk()); });
+           }},
+      {.name = "releasedir",
+       .handler = offsetof(fuse_lowlevel_ops, releasedir),
+       .run =
+           [](TransactionRun &r) {
+             ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), r.Path("d"), 0755),
+                         IsOk());
+             r.Start();
+             InodeId d = r.Looked(kRootInode, "d");
+             EXPECT_EQ(r.Opendir(d).error, 0);
+             r.Measured([&] { EXPECT_EQ(r.Releasedir(d).error, 0); });
+           }},
+      {.name = "fsyncdir",
+       .handler = offsetof(fuse_lowlevel_ops, fsyncdir),
+       .run =
+           [](TransactionRun &r) {
+             r.Start();
+             EXPECT_EQ(r.Mkdir(kRootInode, "d").first.error, 0);
+             r.Measured([&] { EXPECT_EQ(r.Fsyncdir(kRootInode).error, 0); });
+           }},
+      {.name = "statfs",
+       .handler = offsetof(fuse_lowlevel_ops, statfs),
+       .run =
+           [](TransactionRun &r) {
+             r.Start();
+             r.Measured([&] {
+               EXPECT_EQ(r.Send(FUSE_STATFS, kRootInode, "").error, 0);
+             });
+           }},
+  };
+  return kCases;
+}
+
+// Xattrs, ioctls, access, and the creates that open.
+std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
+  static const TransactionCase kCases[] = {
+      {.name = "setxattr",
+       .handler = offsetof(fuse_lowlevel_ops, setxattr),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.Measured(
+                 [&] { EXPECT_EQ(r.Setxattr(f, "user.a", "1").error, 0); });
+           }},
+      {.name = "getxattr",
+       .handler = offsetof(fuse_lowlevel_ops, getxattr),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.XattrOnBacking("f");
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.Measured([&] { EXPECT_EQ(r.Getxattr(f, "user.a").error, 0); });
+           }},
+      {.name = "getxattr-unknown",
+       .handler = offsetof(fuse_lowlevel_ops, getxattr),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.XattrOnBacking("f");
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.FailedCreateOfXattr(f, "user.a");
+             r.Measured([&] { EXPECT_EQ(r.Getxattr(f, "user.a").error, 0); });
+           }},
+      {.name = "listxattr",
+       .handler = offsetof(fuse_lowlevel_ops, listxattr),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.XattrOnBacking("f");
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.Measured([&] { EXPECT_EQ(r.Listxattr(f).error, 0); });
+           }},
+      {.name = "listxattr-unknown",
+       .handler = offsetof(fuse_lowlevel_ops, listxattr),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.XattrOnBacking("f");
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.FailedCreateOfXattr(f, "user.a");
+             r.Measured([&] { EXPECT_EQ(r.Listxattr(f).error, 0); });
+           }},
+      {.name = "removexattr",
+       .handler = offsetof(fuse_lowlevel_ops, removexattr),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.XattrOnBacking("f");
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.Measured(
+                 [&] { EXPECT_EQ(r.Removexattr(f, "user.a").error, 0); });
+           }},
+      {.name = "access",
+       .handler = offsetof(fuse_lowlevel_ops, access),
+       .run =
+           [](TransactionRun &r) {
+             r.Start();
+             struct fuse_access_in in = {};
+             in.mask = R_OK;
+             std::string body;
+             AppendBytes(body, in);
+             r.Measured([&] {
+               EXPECT_EQ(r.Send(FUSE_ACCESS, kRootInode, body).error, -EACCES);
+             });
+           }},
+      {.name = "create",
+       .handler = offsetof(fuse_lowlevel_ops, create),
+       .run =
+           [](TransactionRun &r) {
+             r.Start();
+             Created c = r.Measured(
+                 [&] { return r.Create(kRootInode, "f", O_WRONLY); });
+             EXPECT_EQ(c.reply.error, 0);
+             EXPECT_EQ(r.Release(c.id, c.fh).error, 0);
+           }},
+      {.name = "fallocate",
+       .handler = offsetof(fuse_lowlevel_ops, fallocate),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDWR);
+             EXPECT_EQ(open.error, 0);
+             r.Measured(
+                 [&] { EXPECT_EQ(r.Fallocate(f, fh, 0, 0, 4096).error, 0); });
+             EXPECT_EQ(r.Release(f, fh).error, 0);
+           }},
+      {.name = "copy-file-range",
+       .handler = offsetof(fuse_lowlevel_ops, copy_file_range),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"), "data");
+             WriteFile(r.Path("g"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             InodeId g = r.Looked(kRootInode, "g");
+             auto [in, in_fh] = r.Open(f, O_RDONLY);
+             auto [out, out_fh] = r.Open(g, O_RDWR);
+             EXPECT_EQ(in.error, 0);
+             EXPECT_EQ(out.error, 0);
+             r.Measured([&] {
+               EXPECT_EQ(r.CopyFileRange(f, in_fh, g, out_fh, 4), 4);
+             });
+             EXPECT_EQ(r.Release(f, in_fh).error, 0);
+             EXPECT_EQ(r.Release(g, out_fh).error, 0);
+           }},
+      {.name = "lseek",
+       .handler = offsetof(fuse_lowlevel_ops, lseek),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"), "data");
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDONLY);
+             EXPECT_EQ(open.error, 0);
+             r.Measured([&] { EXPECT_EQ(r.Lseek(f, fh, 0, SEEK_DATA), 0); });
+             EXPECT_EQ(r.Release(f, fh).error, 0);
+           }},
+      {.name = "ioctl-reading-the-object",
+       .handler = offsetof(fuse_lowlevel_ops, ioctl),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             r.Measured([&] { r.Got(f, FS_IOC_GETFLAGS, sizeof(int)); });
+           }},
+      {.name = "ioctl-setflags",
+       .handler = offsetof(fuse_lowlevel_ops, ioctl),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             std::string flags = r.Got(f, FS_IOC_GETFLAGS, sizeof(int));
+             r.Measured([&] {
+               EXPECT_EQ(r.Ioctl(f, FS_IOC_SETFLAGS, flags, 0).error, 0);
+             });
+           }},
+      {.name = "ioctl-fssetxattr",
+       .handler = offsetof(fuse_lowlevel_ops, ioctl),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             std::string fsx =
+                 r.Got(f, FS_IOC_FSGETXATTR, sizeof(struct fsxattr));
+             r.Measured([&] {
+               EXPECT_EQ(r.Ioctl(f, FS_IOC_FSSETXATTR, fsx, 0).error, 0);
+             });
+           }},
+      {.name = "ioctl-addressing-the-filesystem",
+       .handler = offsetof(fuse_lowlevel_ops, ioctl),
+       .run =
+           [](TransactionRun &r) {
+             r.Start();
+             r.Measured(
+                 [&] { r.Got(kRootInode, FS_IOC_GETFSLABEL, FSLABEL_MAX); });
+           }},
+      {.name = "tmpfile",
+       .handler = offsetof(fuse_lowlevel_ops, tmpfile),
+       .run =
+           [](TransactionRun &r) {
+             r.Start();
+             Created tmp =
+                 r.Measured([&] { return r.Tmpfile(kRootInode, O_RDWR); });
+             EXPECT_EQ(tmp.reply.error, 0);
+             EXPECT_EQ(r.Release(tmp.id, tmp.fh).error, 0);
+           }},
+  };
+  return kCases;
+}
+
+std::span<const TransactionCase> TransactionRun::Cases() {
+  static absl::NoDestructor<std::vector<TransactionCase>> all([] {
+    std::vector<TransactionCase> cases;
+    for (auto group : {AttributeAndLifetimeCases(), NameCases(),
+                       OpenFileCases(), XattrIoctlAndCreateCases()}) {
+      cases.insert(cases.end(), group.begin(), group.end());
+    }
+    return cases;
+  }());
+  return *all;
+}
+
+// dcfs/transaction_counts.txt (a data file of the test, in the guest's
+// /test/data/), as case -> {transactions, commits}; '#' starts a comment
+// line. An error names the line that is not `case transactions commits`
+// or names a case twice (//tools:gated_files_tool reads the same form:
+// tools/gated_files.h:ParseTransactionCounts).
+absl::StatusOr<std::map<std::string, std::pair<int64_t, int64_t>, std::less<>>>
+ReadTransactionCounts() {
+  ASSIGN_OR_RETURN(std::string text, testonly::ReadFileToString(
+                                         "/test/data/transaction_counts.txt"));
+  constexpr size_t kWords = 3;  // the case and its two counts
+  std::map<std::string, std::pair<int64_t, int64_t>, std::less<>> counts;
+  for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+    if (line.starts_with('#')) continue;
+    std::vector<std::string_view> words = absl::StrSplit(line, ' ');
+    std::pair<int64_t, int64_t> count;
+    if (words.size() != kWords || !absl::SimpleAtoi(words[1], &count.first) ||
+        !absl::SimpleAtoi(words[2], &count.second) ||
+        !counts.emplace(words[0], count).second) {
+      return InvalidArgumentErrorBuilder()
+             << "transaction_counts.txt: `" << line
+             << "` is not `case transactions commits`, or a case named twice";
+    }
+  }
+  return counts;
+}
+
+TEST(TransactionCountTest, EachRequestBeginsTheTransactionsItsCaseCounts) {
+  ASSERT_OK_AND_ASSIGN(auto counts, ReadTransactionCounts());
+  std::set<std::string_view> names;
+  for (const TransactionCase &c : TransactionRun::Cases()) {
+    EXPECT_TRUE(names.insert(c.name).second) << c.name << " twice";
+    TransactionRun run;
+    MeasuredCount count = run.Count(c);
+    EXPECT_EQ(count.measured, 1) << c.name;
+    auto pinned = counts.find(c.name);
+    if (pinned == counts.end()) {
+      ADD_FAILURE() << c.name << " " << count.transactions << " "
+                    << count.commits
+                    << ": a case without counts in transaction_counts.txt";
+      continue;
+    }
+    EXPECT_EQ(count.transactions, pinned->second.first)
+        << c.name << " transactions";
+    EXPECT_EQ(count.commits, pinned->second.second) << c.name << " commits";
+  }
+  for (const auto &[name, count] : counts) {
+    EXPECT_TRUE(names.contains(name))
+        << name << ": counted in transaction_counts.txt, but no case";
+  }
+}
+
+// Every handler MakeFuseOps sets has a case, so that an operation added to
+// the table without a count fails here. Every member of fuse_lowlevel_ops
+// is a function pointer (libfuse's fuse_lowlevel.h), so a handler is a
+// pointer-sized slot of the struct.
+TEST(TransactionCountTest, EveryHandlerMakeFuseOpsSetsHasACase) {
+  using Handler = void (*)();
+  static_assert(sizeof(fuse_lowlevel_ops) % sizeof(Handler) == 0);
+  fuse_lowlevel_ops ops = MakeFuseOps();
+  std::vector<Handler> slots(sizeof(ops) / sizeof(Handler));
+  std::memcpy(static_cast<void *>(slots.data()), &ops, sizeof(ops));
+  std::set<size_t> cased;
+  for (const TransactionCase &c : TransactionRun::Cases()) {
+    size_t slot = c.handler / sizeof(Handler);
+    EXPECT_NE(slots[slot], nullptr)
+        << c.name << ": a case of a handler MakeFuseOps does not set";
+    cased.insert(slot);
+  }
+  for (size_t slot = 0; slot < slots.size(); ++slot) {
+    EXPECT_TRUE(slots[slot] == nullptr || cased.contains(slot))
+        << "the handler at offset " << slot * sizeof(Handler)
+        << " of fuse_lowlevel_ops has no case in TransactionRun::Cases";
+  }
 }
 
 // Without passthrough for a file (the harness's passthrough_open fails:
