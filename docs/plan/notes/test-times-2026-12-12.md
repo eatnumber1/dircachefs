@@ -118,11 +118,20 @@ gives the larger of the two where the wait is known from the script.
 About 2,100 s of waiting in all, 5% of the 44,344 s of every test, but it
 holds two of the five longest tests.
 
-Cannot use it: the nine tests whose rows in `test/qemu/test_needs.txt`
-name `real_time` (`fault_freeze_test` and `fault_recover_test` cells,
-`fault_selftest_test`, `cancel_test`). They give something a real
-duration to finish in. That is a verdict on a time bound, which the
-no-timers rule already wants gone; once it is, they can move too.
+Untested: the nine tests whose rows in `test/qemu/test_needs.txt` name
+`real_time` (`fault_freeze_test` and `fault_recover_test` cells,
+`fault_selftest_test`, `cancel_test`). The label was written by hand and
+nobody has run them under time travel. A sleep until an uptime, or a fixed
+interval, is what time travel is for: it becomes a jump (russ). What may
+differ is a wait that races a clock against disk I/O: upstream's
+`arch/um/kernel/time.c` moves an idle guest's clock to the next timer
+event and `ubd_kern.c` has no time-travel handling, so Main reads it as
+the clock moving while a host read is outstanding; russ expects a process
+in I/O wait to hold the clock. The first test on the time-travel kernel
+decides it (row F1503): a direct read from a ubd disk raced against a
+one-second timer. If the read holds the clock the label goes; if not,
+those tests wait on their events instead, which the no-timers rule wants
+anyway.
 
 What is missing before any of them moves:
 
@@ -138,3 +147,36 @@ What is missing before any of them moves:
 
 First step (row F1503): the time-travel kernel and `idle_long_test` on
 it, which shows the saving on the test russ named; then the NFS tests.
+
+## Where the time goes (measured 2026-12-12, evening)
+
+- **Every guest test is emulated.** All 333 guest logs in lane 68 say
+  "using tcg": the executors have no `/dev/kvm`, and the remote build
+  service offers none (russ). Bazel's time for them is 32,109 s, of which
+  31,915 s is inside the guest and 30,496 s is the emulator's CPU. dcfs's
+  own CPU, as the guest counts it, is 7,325 s (23%). Tests do not move to
+  the local machine (russ).
+- **The emulator's settings are not a lever.** Two runs each, remote,
+  uncached: `xfstests_1_test_ext4` 126.0 and 124.9 s as today, 132.6 and
+  127.1 with `mitigations=off`, 128.2 and 105.4 with `-cpu qemu64`;
+  `pjdfstest_chown_test_ext4` 324.0 and 243.5, 318.4 and 249.6, 309.0 and
+  230.6. Two runs of one setting differ by more than the settings do: the
+  executors differ in speed by about a third.
+- **Work that does not depend on dcfs ran on every dcfs change.** The nine
+  pjdfstest targets spent 37% of their time (1,433 of 3,904 s) running
+  the suite on the backing with no dcfs. Since 2026-12-12 that run is
+  `pjdfstest_<shard>_native_test_<fstype>` on `:initramfs_no_dcfs`
+  (`qemu_test`'s `no_dcfs`), cached across dcfs changes. Same shape, not
+  yet split: `sibylfs_sample_test` (526 scripts, each through dcfs and on
+  the backing, 719 s), `setid_diff_test` (24 cells, 736 cases each, 62 to
+  369 s a cell), the SQLite durability tests, `caller_capabilities_test`.
+- **xfstests spends as long on tests that do not run as on tests that
+  pass.** Over the shard logs: 469 passing runs take 7,363 s; 1,712 runs
+  end "notrun" after 4.0 s each, 6,870 s, about 15% of all test time.
+  They are the about 574 tests a file system that
+  `guest/xfstests.<fstype>.notrun` already lists with their reasons
+  (reflink, a block-disk scratch device, missing tools, encryption), run
+  only to see that they still do not run. Proposed to russ: the shards
+  skip them and a postsubmit target per file system runs exactly those.
+- **One test of one shard:** `generic/014` on xfs takes 318 s, 150 s of it
+  dcfs's own CPU (row F1475 is the like case for unlink).
