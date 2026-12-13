@@ -108,10 +108,16 @@ def qemu_cc_test(
         rootfs = None,
         uml = False,
         time_travel = False,
+        expected_skips = {},
+        expected_skips_asan = {},
         **kwargs):
     """Declares a dcfs unit test that boots the QEMU guest to run it.
 
     Args:
+        expected_skips: the guest checks that may skip, each with its
+            reason. Accepted and not yet read (row F1518): the comparison
+            lands next.
+        expected_skips_asan: as expected_skips, under the ASan build.
         name: the test target's name.
         srcs: cc_binary srcs for the test.
         deps: cc_binary deps for the test.

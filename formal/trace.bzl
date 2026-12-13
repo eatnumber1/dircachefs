@@ -150,6 +150,10 @@ _tla_trace_test = rule(
           "against formal/Trace.tla or formal/RevalTrace.tla (see " +
           "formal/trace_validate.sh).",
     attrs = {
+        "expected_skips": attr.string_dict(
+            doc = "The guest checks that may skip, each with its reason. " +
+                  "Accepted and not yet read (row F1518).",
+        ),
         "initramfs": attr.label(
             allow_single_file = True,
             mandatory = True,

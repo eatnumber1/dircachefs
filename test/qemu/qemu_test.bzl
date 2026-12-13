@@ -353,10 +353,16 @@ def qemu_test(
         ram_disks = False,
         target_compatible_with = [],
         read_attribution = False,
-        uml = False):
+        uml = False,
+        expected_skips = {},
+        expected_skips_asan = {}):
     """Declares a QEMU end-to-end test.
 
     Args:
+        expected_skips: the guest checks that may skip, each with its
+            reason. Accepted and not yet read (row F1518): the comparison
+            lands next.
+        expected_skips_asan: as expected_skips, under the ASan build.
         name: the test target's name.
         guest_script: label of the guest/*.sh script to run inside the
             guest. The guest gets it, and the scripts it needs, as an archive
@@ -682,10 +688,18 @@ def qemu_test_matrix(
         cpus = E2E_CPUS,
         needs = [],
         ram_disks = False,
-        read_attribution = False):
+        read_attribution = False,
+        expected_skips = {},
+        expected_skips_by_fstype = {},
+        expected_skips_asan = {}):
     """Declares one qemu_test per backing filesystem in `fstypes`.
 
     Args:
+        expected_skips: the guest checks that may skip, each with its
+            reason. Accepted and not yet read (row F1518): the comparison
+            lands next.
+        expected_skips_by_fstype: as expected_skips, for one file system.
+        expected_skips_asan: as expected_skips, under the ASan build.
         name: the base name; generates "<name>_<fstype>" per fstypes entry
             plus a plain "<name>" alias to the first (ext4) variant.
         guest_script: same as qemu_test.
