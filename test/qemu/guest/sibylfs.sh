@@ -31,7 +31,6 @@ FAILED=0
 require_commands addgroup adduser awk deluser delgroup find grep id mkdir rm \
   sed sort tar uname wc
 
-DCFS_WORK=/mnt/dcfs-work
 SRC=/src
 MNT=/mnt
 DB=/cache/dcfs.db
@@ -55,28 +54,24 @@ trap 'daemon_cleanup "$LOG"' EXIT
 run_one() {
   ro_n=$1
   ro_rel=${2#*/test-suite/}
-  sibylfs_run "$SUITE/$2" "$DCFS_WORK/d$ro_n" "$OUT/d$ro_n.trace"
+  sibylfs_run "$SUITE/$2" "$WORK/w$ro_n" "$OUT/w$ro_n.trace"
   sibylfs_forget_accounts
-  sibylfs_check "$OUT/d$ro_n.trace" "$OUT/d$ro_n.check"
+  sibylfs_check "$OUT/w$ro_n.trace" "$OUT/w$ro_n.check"
   ro_d=$?
-  sibylfs_run "$SUITE/$2" "$BACKING_WORK/b$ro_n" "$OUT/b$ro_n.trace"
-  sibylfs_forget_accounts
-  sibylfs_check "$OUT/b$ro_n.trace" "$OUT/b$ro_n.check"
-  ro_b=$?
-  rm -rf "$DCFS_WORK/d$ro_n" "$BACKING_WORK/b$ro_n"
+  rm -rf "$WORK/w$ro_n"
+  # The backing's verdict: this run's own on the backing, else the listed one.
+  ro_b=$ro_d
+  [ "$NATIVE" = 1 ] || ro_b=$(grep -cxF "$ro_rel" "$OUT/listed")
   if [ "$ro_d" -ne 0 ] && [ "$ro_b" -ne 0 ]; then
-    grep -m1 -A1 'unexpected results' "$OUT/b$ro_n.check" | tr '\n' ' ' \
+    grep -m1 -A1 'unexpected results' "$OUT/w$ro_n.check" | tr '\n' ' ' \
       >>"$OUT/reasons.txt"
     echo >>"$OUT/reasons.txt"
   fi
   if [ "$ro_d" -eq "$ro_b" ] || [ "$ro_b" -ne 0 ]; then
-    rm -f "$OUT/d$ro_n.trace" "$OUT/d$ro_n.check" \
-      "$OUT/b$ro_n.trace" "$OUT/b$ro_n.check"
+    rm -f "$OUT/w$ro_n.trace" "$OUT/w$ro_n.check"
   fi
   echo "$ro_rel $ro_d $ro_b"
 }
-
-up() { cut -d' ' -f1 /proc/uptime; }
 
 main() {
   echo "sibylfs.sh: kernel $(uname -r)"
@@ -96,11 +91,20 @@ not a comma-separated list of 'adhoc' and K/N with K below N"
   FSTYPE=$(backing_fstype "$SRC")
   echo "sibylfs.sh: $SRC is $FSTYPE"
 
-  if start_daemon "$LOG"; then
+  # What the model says of the backing with no dcfs is listed, per file
+  # system: sibylfs.<fstype>.backing_divergences, the scripts it rejects
+  # there. A guest booted with dcfs_sibylfs_native=1 (the sibylfs_*_native
+  # targets, whose image holds no dcfs) runs the scripts on the backing alone
+  # and passes if the model rejects exactly the listed ones; it runs again
+  # only when the kernel or the suite changes. Every other guest runs them
+  # through dcfs alone and reads the list.
+  NATIVE=$(sed -n 's/.*\bdcfs_sibylfs_native=\([^ ]*\).*/\1/p' /proc/cmdline)
+  grep '^[a-z]' "/sibylfs/sibylfs.$FSTYPE.backing_divergences" >"$OUT/listed"
+  WORK="$SRC/$FSTYPE-work"
+  if [ "$NATIVE" != 1 ]; then
+    WORK=/mnt/dcfs-work
+    start_daemon "$LOG" || { fail mount "daemon did not mount"; return; }
     pass mount
-  else
-    fail mount "daemon did not mount within 10s"
-    return
   fi
 
   tar -tzf /sibylfs/test-suite.tar.gz | sibylfs_scripts "$SPEC" \
@@ -113,19 +117,23 @@ not a comma-separated list of 'adhoc' and K/N with K below N"
   fi
   tar -xzf /sibylfs/test-suite.tar.gz -C "$SUITE" -T "$OUT/scripts.txt"
 
-  BACKING_WORK="$SRC/$FSTYPE-work"
-  mkdir -p "$DCFS_WORK" "$BACKING_WORK"
+  mkdir -p "$WORK"
   : >"$OUT/reasons.txt"
 
-  t0=$(up)
   n=0
   while IFS= read -r script; do
     run_one "$n" "$script"
     n=$((n + 1))
   done <"$OUT/scripts.txt" >"$OUT/verdicts.txt"
-  t1=$(up)
-  echo "sibylfs.sh: $n scripts took \
-$(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.0f", b - a }') s"
+  awk '{ print $1 }' "$OUT/verdicts.txt" | sort >"$OUT/ran.txt"
+  if [ "$NATIVE" = 1 ]; then
+    sibylfs_suite_sane "$FSTYPE" "$OUT/verdicts.txt" || return
+    awk '$2 != 0 { print $1 }' "$OUT/verdicts.txt" | sort >"$OUT/live"
+    sibylfs_in "$OUT/ran.txt" "$OUT/listed" >"$OUT/want"
+    cmp -s "$OUT/live" "$OUT/want" && pass sibylfs-backing-as-listed && return
+    sed 's/^/backing-rejected: /' "$OUT/live"
+    fail sibylfs-backing-as-listed "not the listed rejections"; return
+  fi
 
   sibylfs_regressions "$OUT/verdicts.txt" | sort >"$OUT/regressions.txt"
   echo "sibylfs.sh: SUMMARY fstype=$FSTYPE scripts=$total" \
@@ -153,7 +161,6 @@ $(awk -v a="$t0" -v b="$t1" 'BEGIN { printf "%.0f", b - a }') s"
   sibylfs_not_in "$OUT/expected.txt" "$OUT/regressions.txt" \
     >"$OUT/new_regressions.txt"
   # An entry for a script of another shard says nothing about this run.
-  awk '{ print $1 }' "$OUT/verdicts.txt" | sort >"$OUT/ran.txt"
   sibylfs_in "$OUT/ran.txt" "$OUT/expected.txt" >"$OUT/expected_ran.txt"
   sibylfs_not_in "$OUT/regressions.txt" "$OUT/expected_ran.txt" \
     >"$OUT/now_accepted.txt"

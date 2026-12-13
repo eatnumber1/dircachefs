@@ -2674,10 +2674,46 @@ qemu_test(
     tags = ["manual"],
 ) for shard in range(16)]
 
+# What the model says of the backing with no dcfs (guest/sibylfs.sh,
+# dcfs_sibylfs_native=1): it rejects exactly the scripts that
+# guest/sibylfs.<fstype>.backing_divergences lists. The image holds no dcfs,
+# so these run again when the kernel or the suite changes, not when dcfs does.
+[qemu_test(
+    name = "sibylfs_native_test_" + fstype,
+    cmdline = "dcfs_sibylfs=adhoc dcfs_sibylfs_native=1",
+    disks = [("vdb", fstype, "512M")],
+    guest_script = "guest/sibylfs.sh",
+    mem = 320,
+    no_dcfs = True,
+    size = "medium",
+) for fstype in ["ext4", "xfs", "btrfs"]]
+
+qemu_test(
+    name = "sibylfs_sample_native_test",
+    cmdline = "dcfs_sibylfs=0/40 dcfs_sibylfs_native=1",
+    disks = [("vdb", "ext4", "512M")],
+    guest_script = "guest/sibylfs.sh",
+    mem = 320,
+    no_dcfs = True,
+    size = "medium",
+)
+
+[qemu_test(
+    name = "sibylfs_full_%d_native_test" % shard,
+    cmdline = "dcfs_sibylfs=%d/16 dcfs_sibylfs_native=1" % shard,
+    disks = [("vdb", "ext4", "512M")],
+    guest_script = "guest/sibylfs.sh",
+    mem = 320,
+    no_dcfs = True,
+    size = "enormous",
+    tags = ["manual"],
+) for shard in range(16)]
+
 test_suite(
     name = "sibylfs_full_test",
     tags = ["manual"],
-    tests = [":sibylfs_full_%d_test" % shard for shard in range(16)],
+    tests = [":sibylfs_full_%d_test" % shard for shard in range(16)] +
+            [":sibylfs_full_%d_native_test" % shard for shard in range(16)],
 )
 
 # The differential test's own logic over canned input, under the guest's

@@ -1,0 +1,16 @@
+# The SibylFS scripts whose trace the model rejects on xfs itself, with
+# no dcfs (guest/sibylfs.sh): the 2015 model against today's kernel. One
+# per line, sorted as the guest's sort does. sibylfs_*_native tests fail
+# unless a run on the backing gives exactly these; the tests of dcfs read
+# the list to tell a rejection that is the backing's from one that is
+# dcfs's. An entry added here is a changed expectation.
+adhoc_destroy_process-int.trace
+file_descriptors/adhoc_lseek_test_SEEK_DATA-int.trace
+file_descriptors/adhoc_lseek_test_SEEK_HOLE-int.trace
+file_descriptors/adhoc_lseek_tests-int.trace
+file_descriptors/adhoc_open_directory-int.trace
+file_descriptors/adhoc_pwrite_tests-int.trace
+mkdir/adhoc_mkdir_link_count-int.trace
+permissions/adhoc_create_owner-int.trace
+rmdir/adhoc_rmdir_cwd-int.trace
+rmdir/adhoc_rmdir_root-int.trace
