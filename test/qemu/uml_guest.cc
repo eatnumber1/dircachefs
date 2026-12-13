@@ -9,6 +9,7 @@
 #include <fcntl.h>
 #include <sys/mount.h>
 #include <sys/reboot.h>
+#include <termios.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -22,6 +23,15 @@
 namespace {
 
 int PowerOff() {
+  // The console's write may have met a full host pipe (EAGAIN): UML keeps
+  // those bytes in the line's buffer (arch/um/drivers/line.c, line_write) and
+  // writes them when the pipe is writable again, and powering off drops what
+  // is still there (kernel/reboot.c runs the exit calls, which close the
+  // channels without flushing the line). tcdrain waits for the tty's own
+  // count of unsent bytes (line_chars_in_buffer) to reach zero, woken by that
+  // write interrupt: an event, which a sleep under time travel is not (it
+  // jumps over its time without waiting for the host). Not a tty: no wait.
+  tcdrain(STDOUT_FILENO);
   sync();
   reboot(RB_POWER_OFF);
   std::perror("reboot");
