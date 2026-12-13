@@ -375,4 +375,113 @@ TEST(XfstestsHangPolicyTest, NoTestIsNamedAfterCheckIsDone) {
   EXPECT_LT(done, first);
 }
 
+// The gate (guest/xfstests_lib.sh: xfstests_gate) over canned results and
+// lists, as the guest's sh and gawk run it. XFSTESTS_LIB is guest/lib.sh and
+// XFSTESTS_GATE_LIB guest/xfstests_lib.sh.
+class XfstestsGateTest : public GuestToolsTest {
+ protected:
+  void SetUp() override {
+    GuestToolsTest::SetUp();
+    for (const char *applet : {"cat", "cut", "grep", "sed", "tr", "wc"}) {
+      fs::create_symlink(fs::absolute(getenv("XFSTESTS_BUSYBOX")),
+                         work_ / applet);
+    }
+  }
+
+  // Writes `content` to the fixture `name` and returns its path.
+  std::string Fixture(const std::string &name, const std::string &content) {
+    std::ofstream(work_ / name) << content;
+    return (work_ / name).string();
+  }
+
+  // What the gate prints (its verdict line, and "rc=<status>") for a shard of
+  // the tests `shard` (one id a line) with `results` ("id status seconds
+  // [reason]" lines), the expected failures `expected` and the not-run
+  // reasons `notrun`. An empty list file name is a file that is not there.
+  std::string Gate(const std::string &results, const std::string &expected,
+                   const std::string &shard, const std::string &notrun) {
+    const std::string results_file = Fixture("results", results);
+    const std::string expected_file = expected.empty()
+                                          ? (work_ / "no_such_list").string()
+                                          : Fixture("expected", expected);
+    const std::string shard_file = Fixture("shard", shard);
+    const std::string notrun_file = Fixture("notrun", notrun);
+    return Run(absl::StrCat(
+        "FAILED=0\n. ", getenv("XFSTESTS_LIB"), " >/dev/null 2>&1 || true\n. ",
+        getenv("XFSTESTS_GATE_LIB"), "\nFAILED=0\nxfstests_gate ", results_file,
+        " ", expected_file, " ", shard_file, " ", notrun_file, "\necho rc=$?"));
+  }
+
+  // What xfstests_lists_valid prints (its verdict line and "rc=<status>") for
+  // the notrun list `notrun`, over a group list and a set that name
+  // generic/001 only. An empty `excluded` is a file that is not there.
+  std::string ListsValid(const std::string &notrun,
+                         const std::string &excluded = "#\n") {
+    const std::string expected_file = Fixture("expected", "#\n");
+    const std::string excluded_file = excluded.empty()
+                                          ? (work_ / "no_such_list").string()
+                                          : Fixture("excluded", excluded);
+    const std::string group_file = Fixture("group", "generic/001 auto\n");
+    const std::string notrun_file = Fixture("notrun", notrun);
+    const std::string selected_file = Fixture("selected", "generic/001\n");
+    return Run(absl::StrCat(
+        "FAILED=0\n. ", getenv("XFSTESTS_LIB"), " >/dev/null 2>&1 || true\n. ",
+        getenv("XFSTESTS_GATE_LIB"), "\nFAILED=0\nxfstests_lists_valid ",
+        expected_file, " ", excluded_file, " ", group_file, " ", notrun_file,
+        " ", selected_file, "\necho rc=$?"));
+  }
+
+  // Makes the guest's awk `body` (a shell command line that runs the real one
+  // as "$GAWK") in place of the plain wrapper.
+  void ReplaceAwk(const std::string &body) {
+    std::ofstream(work_ / "awk")
+        << "#!" << (work_ / "sh").string()
+        << "\nGAWK=" << fs::absolute(getenv("XFSTESTS_GAWK")).string() << "\n"
+        << body << "\n";
+  }
+};
+
+// awk that cannot read a list says so, with a status of 2 and nothing on the
+// standard output: the gate must not take that for a clean run.
+TEST_F(XfstestsGateTest, AnAwkThatCannotReadAFileFailsTheGate) {
+  const std::string got =
+      Gate("generic/001 pass 3\n", "", "generic/001\n", "#\n");
+  EXPECT_THAT(got, testing::HasSubstr("TEST xfstests-expected-failures FAIL"));
+  EXPECT_THAT(got, testing::HasSubstr("awk"));
+  EXPECT_THAT(got, testing::HasSubstr("no_such_list"));
+  EXPECT_THAT(got, testing::EndsWith("rc=1\n"));
+}
+
+// awk that prints a complaint and then succeeds (a warning is only a line on
+// stderr).
+TEST_F(XfstestsGateTest, AnythingAwkSaysOnStderrFailsTheGate) {
+  ReplaceAwk(
+      "echo 'awk: warning: something is wrong' >&2\nexec \"$GAWK\" \"$@\"");
+  const std::string got =
+      Gate("generic/001 pass 3\n", "#\n", "generic/001\n", "#\n");
+  EXPECT_THAT(got, testing::HasSubstr("TEST xfstests-expected-failures FAIL"));
+  EXPECT_THAT(got, testing::HasSubstr("something is wrong"));
+  EXPECT_THAT(got, testing::EndsWith("rc=1\n"));
+}
+
+// awk that exits with a status and says nothing is a failure of awk too.
+TEST_F(XfstestsGateTest, AnAwkThatExitsWithAStatusFailsTheGate) {
+  ReplaceAwk("\"$GAWK\" \"$@\"\nexit 3");
+  const std::string got =
+      Gate("generic/001 pass 3\n", "#\n", "generic/001\n", "#\n");
+  EXPECT_THAT(got, testing::HasSubstr("TEST xfstests-expected-failures FAIL"));
+  EXPECT_THAT(got, testing::HasSubstr("awk failed"));
+  EXPECT_THAT(got, testing::EndsWith("rc=1\n"));
+}
+
+// The same for the check of the list files: an awk that cannot read one is not
+// a clean list.
+TEST_F(XfstestsGateTest, AnAwkThatCannotReadAFileFailsTheListsCheck) {
+  const std::string got = ListsValid("generic/001 a reason\n", "");
+  EXPECT_THAT(got, testing::HasSubstr("TEST xfstests-lists FAIL"));
+  EXPECT_THAT(got, testing::HasSubstr("awk"));
+  EXPECT_THAT(got, testing::HasSubstr("no_such_list"));
+  EXPECT_THAT(got, testing::EndsWith("rc=1\n"));
+}
+
 }  // namespace

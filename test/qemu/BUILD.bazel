@@ -3850,15 +3850,19 @@ cc_test(
     srcs = ["xfstests_script_test.cc"],
     data = [
         "BUILD.bazel",
+        "guest/lib.sh",
         "guest/xfstests.shard.awk",
         "guest/xfstests.sh",
+        "guest/xfstests_lib.sh",
         _BUSYBOX,
         "@alpine_gawk//:gawk",
     ],
     env = {
         "XFSTESTS_BUILD": "$(location BUILD.bazel)",
         "XFSTESTS_BUSYBOX": "$(location %s)" % _BUSYBOX,
+        "XFSTESTS_GATE_LIB": "$(location guest/xfstests_lib.sh)",
         "XFSTESTS_GAWK": "$(location @alpine_gawk//:gawk)",
+        "XFSTESTS_LIB": "$(location guest/lib.sh)",
         "XFSTESTS_SHARD_AWK": "$(location guest/xfstests.shard.awk)",
         "XFSTESTS_SHARD_COUNT": str(len(XFSTESTS_SHARDS)),
         "XFSTESTS_STARLARK_SHARDS": " ".join([
