@@ -117,11 +117,6 @@ sh_test(
         "@alpine_fstools//:mkfs_xfs",
         "@alpine_qemu//:qemu_system_x86_64",
     ],
-    tags = [
-        # QEMU with KVM: a BuildBuddy executor has no /dev/kvm.
-        "no-remote-exec",
-        "no-sandbox",
-    ],
 )
 
 # What the guest needs of its busybox (busybox_check.h): the applets the guest
