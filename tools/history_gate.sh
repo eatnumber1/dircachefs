@@ -31,7 +31,26 @@
 #     expected value carries a `Weakens: REASON` trailer;
 #   - BEFORE: the test files the range adds or changes (and one it deletes is
 #     absent), as TIP has them, are put on BASE's code, and
-#     //tools:test_first_tool runs the tests they own there: they must fail.
+#     //tools:test_first_tool runs the tests they own there. Each test target
+#     is judged by its own outcome, whatever happened to the others (russ,
+#     2026-12-12): a case that failed, or a build that failed (below), is
+#     red; one that passed
+#     is judged by the cases its own test.xml says it ran (a target that ran
+#     none the range adds or changes passes honestly, as a file whose only
+#     change is a deleted case); one that timed out, had no status or was not
+#     run is refused. A build failure is red for a target only when its
+#     summary line says FAILED TO BUILD and an error names a changed file the
+#     target itself reads, its label or its lines of a BUILD file; another
+#     target's error never makes it red, a flaky, skipped or missing line is
+#     refused. The range is accepted when no target is refused and at least
+#     one own target of the range is red; when the code commits change test
+#     files of their own, each of those must be red or pass honestly. A test
+#     file that only commits changing no code (tests-only commits) touch is
+#     not required to fail, and runs here and in AFTER all the same; a test
+#     that reads a file a code commit changes, or a file a code commit also
+#     changes, is required. A refusal prints each refused target's summary
+#     line of Bazel's output, which is kept, with AFTER's, in the log file the
+#     gate names.
 #     It runs unless EVERY code commit (one that changes more than tests and
 #     docs: *.md, docs/) carries `No-behaviour-change: REASON`. A range
 #     with a code commit that lacks it and no test and no
@@ -50,10 +69,12 @@
 #     recommendation."): a test that fails intermittently on main is a red
 #     test on main and is fixed first.
 # Known limits, which stacking widens (F1491): a build failure on BASE is
-# accepted as red when its error names a file or target of the range, and
-# under a stack any API change of the range makes its users' test files red
-# without a case failing; the BUILD-file retry can turn a refusal into an
-# acceptance when dropping the BUILD file makes the test fail to compile.
+# accepted as red for a target when its error names a file of the range or the
+# target, and under a stack any API change of the range makes its users' test
+# files red without a case failing; the BUILD-file retry can turn a refusal
+# into an acceptance when dropping the BUILD file makes the test fail to
+# compile. A target is judged by its own outcome, so one that did not build
+# no longer refuses the ones that did; the error is not tied to one target.
 # Every refusal that needs no test run is found in one pass and printed
 # together (the commit messages, the two tools above, the deferred range's
 # conditions, the code with no test): if there is one, the gate stops there,
@@ -393,17 +414,39 @@ commit_with() {
 # the tests on stdin) and they must fail there; LAST is TIP's tree on FIRST,
 # which the tool does not run (AFTER does).
 judge_split() {
-  local tests=$1 first last
-  local fixes_arg=()
+  local tests=$1 first last only
+  local fixes_arg=() only_arg=()
   [[ -z ${fixes_all} ]] || fixes_arg=(--fixes_test="${fixes_all}")
+  # The files only commits that change no code touch: their tests run but
+  # need not each fail (the range needs one red test).
+  only=$(comm -12 <(sed '/^$/d' <<<"${tests}" | sort -u) \
+    <(sed '/^$/d' <<<"${tests_only}" | sort -u) | paste -sd,)
+  [[ -z ${only} ]] || only_arg=(--tests_only_files="${only}")
   first=$(commit_with <<<"${tests}") || die "cannot split ${base}..${tip}"
   last=$(echo "${base}..${tip}" | git commit-tree "${tip}^{tree}" \
     -p "${first}") || die "cannot split ${base}..${tip}"
-  local status=0
-  run_tool test_first_tool "${judge[@]}" "${fixes_arg[@]}" \
-    --first="${first}" --last="${last}" >"${scratch}/split.out" || status=$?
+  local status=0 out="${scratch}/before_bazel.out"
+  : >"${out}"
+  run_tool test_first_tool "${judge[@]}" "${fixes_arg[@]}" "${only_arg[@]}" \
+    --bazel_log="${out}" --first="${first}" --last="${last}" \
+    >"${scratch}/split.out" || status=$?
   cat "${scratch}/split.out"
+  # Bazel's whole output of the run is kept with AFTER's.
+  cat "${out}" >>"${gate_log}"
   return "${status}"
+}
+
+# What each target the tool refused did in the BEFORE run, by Bazel's summary
+# line for it (`//x:y  FAILED TO BUILD`), from the last run's output.
+show_verdicts() {
+  local target line
+  while read -r target; do
+    line=$(awk -v t="${target}" '$1 == t { print; exit }' \
+      "${scratch}/before_bazel.out")
+    echo "history gate: BEFORE: ${target}: ${line:-no summary line (not run)}" \
+      >&2
+  done < <(sed -n 's#^rejected: \(//[^ ]*\) .*#\1#p' \
+    "${scratch}/split.out" | sort -u)
 }
 
 # The range's own tests must fail on BASE's code. A BUILD file that changes a
@@ -420,7 +463,11 @@ judge_before() {
   untested+=" ${FIXES}: trailer names, must fail there)"
   no_build=$(grep -v '\(^\|/\)BUILD\.bazel$' <<<"${tests}" || true)
   if [[ -z ${no_build} || ${no_build} == "${tests}" ]]; then
-    judge_split "${tests}" || { collect "${untested}"; return 0; }
+    judge_split "${tests}" || {
+      collect "${untested}"
+      show_verdicts
+      return 0
+    }
   elif judge_split "${tests}" >"${scratch}/first_try"; then
     cat "${scratch}/first_try"
   else
@@ -428,7 +475,11 @@ judge_before() {
       "judged again without them"
     sed -e 's/^test-first: REJECTED$/test-first: not accepted/' \
       -e 's/^/  note: /' "${scratch}/first_try"
-    judge_split "${no_build}" || { collect "${untested}"; return 0; }
+    judge_split "${no_build}" || {
+      collect "${untested}"
+      show_verdicts
+      return 0
+    }
   fi
   # The targets BEFORE ran: AFTER has each pass at TIP.
   before_ran=$(sed -n 's/^ran: //p' "${scratch}/split.out" | tail -n1)
@@ -516,6 +567,7 @@ fi
 # commit carries `Local-tests-deferred:`. The tests come from the commits
 # that are not waived code commits.
 range_tests=""
+code_tests=""
 fixes_all=""
 unwaived=""
 all_commits=0
@@ -554,8 +606,13 @@ for commit in "${commits[@]}"; do
   fi
   # A commit that says it changes no behaviour is no source of the range's
   # tests: its test update, failing on BASE because of what it renames, would
-  # stand in for the test an untested behaviour commit lacks.
+  # not be taken as the test an untested behaviour commit lacks. (Only the
+  # range's test files are put on BASE: its code, docs and a waived commit's
+  # code are not, so a test can fail on BASE for what they would have given.)
   [[ -n ${behaviour} && -n ${waived} ]] || range_tests+="${tests}"$'\n'
+  # The tests of a code commit that does not say it changes no behaviour: a
+  # file only the others change is no test the code must have failed.
+  [[ -z ${behaviour} || -n ${waived} ]] || code_tests+="${tests}"$'\n'
   [[ -z ${fixes} ]] || fixes_all+="${fixes_all:+,}${fixes}"
   [[ -n ${behaviour} ]] || continue
   if [[ -n ${waived} && -n ${fixes} ]]; then
@@ -574,6 +631,8 @@ fixes_all=$(tr ',' '\n' <<<"${fixes_all}" | sed '/^$/d' | sort -u | paste -sd,)
 range_tests=$(comm -12 <(sed '/^$/d' <<<"${range_tests}" | sort -u) \
   <(git -c core.quotePath=false diff --name-only --no-renames "${base}" \
     "${tip}" | sort))
+tests_only=$(comm -23 <(sed '/^$/d' <<<"${range_tests}" | sort -u) \
+  <(sed '/^$/d' <<<"${code_tests}" | sort -u))
 if [[ -n ${unwaived} && -z ${range_tests} && -z ${fixes_all} ]]; then
   collect "${unwaived} with no test of its own: add a test, a ${WAIVER}" \
     "trailer, or name the failing test with ${FIXES}:"
@@ -596,6 +655,11 @@ flush_refusals() {
 ((${#refusals[@]} == 0)) || flush_refusals
 judge=("${judge_base[@]}")
 before_ran=""
+# Bazel's output is long (an action line each): all of BEFORE's and AFTER's
+# goes to a log file the gate names, and only what a reader needs to find a
+# refusal is shown (the errors, the tests that did not pass, the counts).
+gate_log=$(mktemp "${TMPDIR:-/tmp}/history_gate.XXXXXX")
+echo "history gate: Bazel's whole output is in ${gate_log}"
 
 # The Bazel summary line of the tests a run executed (`Executed 11 out of 1453
 # tests: ...`) as `RUN TOTAL`, from the files given, summed; the rest of TOTAL
@@ -655,11 +719,6 @@ git checkout -q --detach "${tip}" || die "cannot check out ${tip}"
 [[ -z $(git status --porcelain) ]] \
   || die "the checkout ${wt} is not clean at ${tip:0:12}"
 read_roots
-# Bazel's output is long (an action line each): all of it goes to a log file
-# the gate names, and only what a reader needs to find a refusal is shown (the
-# errors, the tests that did not pass, the counts).
-gate_log=$(mktemp "${TMPDIR:-/tmp}/history_gate.XXXXXX")
-echo "history gate: Bazel's whole output is in ${gate_log}"
 SHOWN_RE='^(ERROR|FAIL|Executed|INFO: Build)|^//[^ ]+ +(FAILED|TIMEOUT|FLAKY'
 SHOWN_RE+='|NO STATUS|SKIPPED|INCOMPLETE)|(Missing API key|is incompatible)'
 failures=()

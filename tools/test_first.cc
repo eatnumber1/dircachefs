@@ -285,6 +285,22 @@ std::vector<std::string> ParseFailedTargets(std::string_view output) {
   return names;
 }
 
+// The targets whose summary line says `first second` after the name: "FAILED
+// TO BUILD", "NO STATUS", or `first` alone (second empty) as "TIMEOUT".
+std::vector<std::string> TargetsWithVerdict(std::string_view output,
+                                            std::string_view first,
+                                            std::string_view second) {
+  std::vector<std::string> names;
+  for (std::string_view line : absl::StrSplit(output, '\n')) {
+    std::vector<std::string_view> words = SummaryWords(line);
+    if (words.size() > 1 && words[1] == first &&
+        (second.empty() || (words.size() > 2 && words[2] == second))) {
+      names.emplace_back(words[0]);
+    }
+  }
+  return names;
+}
+
 // The target a line names as incompatible, in either prefix (the platforms page
 // prints the notice with `ERROR:`); empty for another line or a name that is no
 // label.
@@ -361,13 +377,19 @@ absl::StatusOr<Stage> Test(CommandRunner &runner, const std::string &commit,
   argv.insert(argv.end(), targets.begin(), targets.end());
   ASSIGN_OR_RETURN(CommandResult result, runner.Run(argv));
   ASSIGN_OR_RETURN(Outcome outcome, OutcomeOf(result));
-  Stage stage = {.commit = commit,
-                 .outcome = outcome,
-                 .failing = ParseFailures(result.output),
-                 .passed = ParsePassed(result.output),
-                 .failed = ParseFailedTargets(result.output),
-                 .skipped = ParseIncompatible(result.output),
-                 .errors = ErrorLines(result.output)};
+  Stage stage = {
+      .commit = commit,
+      .outcome = outcome,
+      .failing = ParseFailures(result.output),
+      .passed = ParsePassed(result.output),
+      .failed = ParseFailedTargets(result.output),
+      .failed_to_build = TargetsWithVerdict(result.output, "FAILED", "TO"),
+      .unfinished = TargetsWithVerdict(result.output, "TIMEOUT", ""),
+      .skipped = ParseIncompatible(result.output),
+      .errors = ErrorLines(result.output),
+      .output = result.output};
+  absl::c_move(TargetsWithVerdict(result.output, "NO", "STATUS"),
+               std::back_inserter(stage.unfinished));
   if (stage.skipped.empty()) return stage;
   // The notice makes the build fail (exit 1) though nothing else did: judge
   // what is left. An error of another reason stays, and with it the failure.
@@ -596,6 +618,11 @@ struct BuildChanges {
   // The names of every statement of each package's BUILD file at the first
   // commit, touched or not.
   absl::flat_hash_map<std::string, absl::flat_hash_set<std::string>> statements;
+  // The names of the statements of each package's BUILD file that are new or
+  // whose text differs from the parent's, in any slice (`touched` is only read
+  // for a Starlark one). The statement's own name: a target a macro makes is
+  // not among them.
+  absl::flat_hash_map<std::string, absl::flat_hash_set<std::string>> changed;
 };
 
 // The label that `entry`, a value of an attribute of a rule in `package`,
@@ -1016,6 +1043,11 @@ absl::StatusOr<BuildChanges> BuildFileViolations(
     if (evaluated) evaluate.push_back(package);
     for (const BuildRule &rule : is.rules) {
       changes.statements[package].insert(rule.name);
+      if (!absl::c_any_of(was.rules, [&](const BuildRule &old) {
+            return old.name == rule.name && old.text == rule.text;
+          })) {
+        changes.changed[package].insert(rule.name);
+      }
     }
   }
   RETURN_IF_ERROR(JudgeUnnamedCalls(runner, options, first, evaluate, at_parent,
@@ -1065,6 +1097,13 @@ struct Owners {
   // New test targets main's graph lacks, that own a file of the slice.
   std::vector<std::string> added;
   std::vector<std::string> loading;  // packages that load a Starlark test file
+  // The own and added targets that only tests-only commits' files make own
+  // (Options::tests_only_files): they run, and need not fail. The files, too.
+  std::vector<std::string> lenient;
+  std::vector<std::string> lenient_files;
+  // The changed test files each test reads (any depth), by target: an error of
+  // the build names a target's own files, not another target's.
+  absl::flat_hash_map<std::string, std::vector<std::string>> files_read;
 };
 
 // Records in the `non_test_users` of each filegroup of `after` that is new
@@ -1350,14 +1389,48 @@ std::vector<std::string> SliceTargets(const Changes &changes,
   return targets;
 }
 
-// A reason for each of the slice's targets that timed out, failed to build,
-// had no status or was not run at the first commit (one that passed is refused
-// by its own reason): every target of the slice must fail there, not only one.
+// The lines Bazel reports an error in the new test `test` at, by the absolute
+// path of the BUILD file.
+std::vector<std::string> SitesOf(const AddedTest &test,
+                                 const BuildChanges &build);
+
+// Whether `target` is red at the first commit by its own outcome of the build:
+// its summary line says "FAILED TO BUILD" (Bazel prints it for every test
+// target whose build failed under --keep_going; a missing or other line is not
+// that), and an error of the run names a changed file the target itself reads
+// (Owners::files_read), its label or its lines of a BUILD file (as
+// NewTestFailed does for a new test). A target that timed out, had no status,
+// was flaky or skipped is not, nor one whose tests ran (they are judged by
+// their cases). Each target is judged by itself: another target's error does
+// not make it red.
+bool RedByBuild(const std::string &target, const Owners &owners,
+                const BuildChanges &build, const Stage &stage) {
+  if (!absl::c_linear_search(stage.failed_to_build, target)) return false;
+  std::vector<std::string> files;
+  if (auto read = owners.files_read.find(target);
+      read != owners.files_read.end()) {
+    files = read->second;
+  }
+  std::vector<std::string> sites;
+  for (const AddedTest &test : build.added) {
+    if (test.label == target) sites = SitesOf(test, build);
+  }
+  return NamesSomethingOf(stage.errors, files, {target}, sites);
+}
+
+// A reason for each of the slice's targets that timed out, had no status, was
+// not run or failed to build without an error that names it at the first
+// commit (one that passed is refused by its own reason): every target of the
+// slice must fail there, not only one. A `lenient` target need not.
 void RefuseTargetsThatDidNotFail(const std::vector<std::string> &targets,
-                                 const Stage &stage, Report &report) {
+                                 const BuildChanges &build,
+                                 const Owners &owners, const Stage &stage,
+                                 Report &report) {
   for (const std::string &target : targets) {
     if (absl::c_linear_search(stage.failed, target) ||
-        absl::c_linear_search(stage.passed, target)) {
+        absl::c_linear_search(stage.passed, target) ||
+        absl::c_linear_search(owners.lenient, target) ||
+        RedByBuild(target, owners, build, stage)) {
       continue;
     }
     report.reasons.push_back(absl::StrCat(
@@ -1426,6 +1499,7 @@ bool JudgeAddedTests(const Changes &changes, const Owners &owners,
   bool passed = false;
   for (const AddedTest &test : build.added) {
     if (!absl::c_linear_search(owners.added, test.label) ||
+        absl::c_linear_search(owners.lenient, test.label) ||
         (!changes.starlark_files.empty() &&
          AddedByTheSlice(test.label, owners, build))) {
       continue;
@@ -1462,6 +1536,9 @@ struct CaseEvidence {
   // Why the cases are unknown, by target ("" for the slice's own cases): said
   // in the refusal, so that the strict rule never applies in silence.
   absl::btree_map<std::string, std::string> unknown;
+  // The changed cases of the files whose own target failed to build, with an
+  // error that names it: they are red by the build, and need no failing case.
+  CaseSet red_by_build;
 };
 
 // "Suite.Case" of a Google Test name as a run prints it: a value-parameterised
@@ -1684,20 +1761,23 @@ std::optional<CaseSet> ChangedCasesOf(CommandRunner &runner,
 }
 
 // The cases the first commit adds or changes (those whose header, name or body
-// the diff touches) in the test sources it changes; none if a diff or a file
-// cannot be read, or the diff touches no case.
-std::optional<CaseSet> ChangedCases(CommandRunner &runner,
-                                    const Changes &changes,
-                                    const std::string &first,
-                                    std::string &why) {
+// the diff touches) in the test sources it changes, and by file in `by_file`;
+// none if a diff or a file cannot be read, or the diff touches no case.
+std::optional<CaseSet> ChangedCases(
+    CommandRunner &runner, const Changes &changes, const Owners &owners,
+    const std::string &first, std::string &why,
+    absl::btree_map<std::string, CaseSet> &by_file) {
   CaseSet cases;
   for (const std::string &file : changes.files) {
+    // A file only tests-only commits change need not have its cases fail.
     if (!IsCaseSource(file) ||
-        absl::c_linear_search(changes.starlark_files, file)) {
+        absl::c_linear_search(changes.starlark_files, file) ||
+        absl::c_linear_search(owners.lenient_files, file)) {
       continue;
     }
     std::optional<CaseSet> of_file = ChangedCasesOf(runner, first, file, why);
     if (!of_file.has_value()) return std::nullopt;
+    by_file[file] = *of_file;
     cases.merge(*of_file);
   }
   if (cases.empty()) {
@@ -1828,13 +1908,35 @@ std::optional<CaseSet> RanCases(CommandRunner &runner,
   return cases;
 }
 
+// The changed cases of the files that have a target red by the build
+// (RedByBuild): they need no failing case. The files are in the order of their
+// labels (no Starlark file here).
+CaseSet CasesRedByBuild(const TestGraph &graph, const Changes &changes,
+                        const Owners &owners, const BuildChanges &build,
+                        const Stage &stage,
+                        const absl::btree_map<std::string, CaseSet> &by_file) {
+  CaseSet red;
+  for (size_t at = 0; at < changes.files.size(); ++at) {
+    auto of_file = by_file.find(changes.files[at]);
+    if (of_file == by_file.end()) continue;
+    std::vector<std::string> targets =
+        graph.TestsWithSource({changes.labels[at]});
+    if (absl::c_any_of(targets, [&](const std::string &target) {
+          return RedByBuild(target, owners, build, stage);
+        })) {
+      red.insert(of_file->second.begin(), of_file->second.end());
+    }
+  }
+  return red;
+}
+
 // What the first commit's cases and the passing own targets' runs say, read
 // only when a passing own target needs it (JudgeFirst).
-CaseEvidence GatherCases(CommandRunner &runner,
+CaseEvidence GatherCases(CommandRunner &runner, const TestGraph &graph,
                          const std::optional<std::string> &testlogs,
                          const std::string &testlogs_why,
                          const Changes &changes, const Owners &owners,
-                         const Report &report) {
+                         const BuildChanges &build, const Report &report) {
   CaseEvidence evidence;
   std::vector<std::string> passed;
   for (const std::string &target : owners.own) {
@@ -1843,12 +1945,15 @@ CaseEvidence GatherCases(CommandRunner &runner,
     }
   }
   if (passed.empty()) return evidence;
-  if (report.at_first.outcome != Outcome::kTestsFailed ||
-      !changes.starlark_files.empty()) {
-    evidence.unknown[""] =
-        report.at_first.outcome != Outcome::kTestsFailed
-            ? "the first run ended in a build failure, not failing tests"
-            : "the slice changes a Starlark test file";
+  // A target's own test.xml says which cases it ran, whatever the others did:
+  // a run that ended in a build failure (some other target) has it too.
+  if (report.at_first.outcome != Outcome::kTestsFailed &&
+      report.at_first.outcome != Outcome::kBuildFailed) {
+    evidence.unknown[""] = "the first run passed, with no failing tests";
+    return evidence;
+  }
+  if (!changes.starlark_files.empty()) {
+    evidence.unknown[""] = "the slice changes a Starlark test file";
     return evidence;
   }
   if (!testlogs.has_value()) {
@@ -1856,11 +1961,15 @@ CaseEvidence GatherCases(CommandRunner &runner,
     return evidence;
   }
   std::string why;
-  evidence.changed = ChangedCases(runner, changes, report.first, why);
+  absl::btree_map<std::string, CaseSet> by_file;
+  evidence.changed =
+      ChangedCases(runner, changes, owners, report.first, why, by_file);
   if (!evidence.changed.has_value()) {
     evidence.unknown[""] = why;
     return evidence;
   }
+  evidence.red_by_build =
+      CasesRedByBuild(graph, changes, owners, build, report.at_first, by_file);
   for (const std::string &target : passed) {
     if (std::optional<CaseSet> ran = RanCases(runner, *testlogs, target, why)) {
       evidence.ran.emplace(target, *std::move(ran));
@@ -1890,14 +1999,15 @@ std::optional<std::vector<std::string>> ChangedCasesRun(
 }
 
 // A reason for each changed case that failed in no target at the first commit.
-void RefuseCasesThatDidNotFail(const CaseSet &changed, const Stage &stage,
-                               Report &report) {
+void RefuseCasesThatDidNotFail(const CaseSet &changed, const CaseSet &built,
+                               const Stage &stage, Report &report) {
   CaseSet failed;
   for (const std::string &name : stage.failing) {
     failed.insert(BaseCase(name));
   }
   for (const std::string &name : changed) {
-    if (absl::c_any_of(failed, [&](const std::string &failed_name) {
+    if (built.contains(name) ||
+        absl::c_any_of(failed, [&](const std::string &failed_name) {
           return IsCase(failed_name, name);
         })) {
       continue;
@@ -1930,7 +2040,10 @@ bool JudgeOwnsThatPassed(const Owners &owners, const CaseEvidence &evidence,
   bool refused = false;
   bool selects_other_cases = false;
   for (const std::string &target : owners.own) {
-    if (!absl::c_linear_search(stage.passed, target)) continue;
+    if (!absl::c_linear_search(stage.passed, target) ||
+        absl::c_linear_search(owners.lenient, target)) {
+      continue;
+    }
     std::optional<std::vector<std::string>> run =
         ChangedCasesRun(evidence, target);
     if (run.has_value() && run->empty()) {
@@ -1948,9 +2061,69 @@ bool JudgeOwnsThatPassed(const Owners &owners, const CaseEvidence &evidence,
         " (it must fail there)"));
   }
   if (selects_other_cases && evidence.changed.has_value()) {
-    RefuseCasesThatDidNotFail(*evidence.changed, stage, report);
+    RefuseCasesThatDidNotFail(*evidence.changed, evidence.red_by_build, stage,
+                              report);
   }
   return refused;
+}
+
+// A build failure is no verdict by itself: unless a test failed, one own
+// target must have failed to build with an error that names it or a test file
+// of the slice.
+void RefuseWhenNothingIsRed(const Changes &changes, const Owners &owners,
+                            const BuildChanges &build, Report &report) {
+  const Stage &stage = report.at_first;
+  if (!stage.failed.empty()) return;
+  if (absl::c_any_of(owners.own, [&](const std::string &target) {
+        return RedByBuild(target, owners, build, stage);
+      })) {
+    return;
+  }
+  for (const AddedTest &test : build.added) {
+    if (absl::c_linear_search(owners.added, test.label) &&
+        NewTestFailed(test, changes, build, stage)) {
+      return;
+    }
+  }
+  report.reasons.emplace_back(
+      "no test of the slice failed at the first commit: none failed to build "
+      "with an error that names it or a test file of the slice (a test must "
+      "fail there)");
+}
+
+// What the first stage says against a Starlark slice's targets: the tests the
+// statements of its BUILD files add or change.
+void JudgeStarlarkTargets(const Changes &changes, const Owners &owners,
+                          const BuildChanges &build, Report &report) {
+  const Stage &stage = report.at_first;
+  // A Starlark test file is owned by every test of the packages that load it,
+  // so a failure of one the slice did not add (it may fail already, or from
+  // the file's change alone) proves nothing about the slice's tests.
+  for (const std::string &target : stage.passed) {
+    if (!AddedByTheSlice(target, owners, build)) continue;
+    report.reasons.push_back(
+        absl::StrCat(target,
+                     " passed at the first commit, though the slice adds or "
+                     "changes it (it must fail there)"));
+  }
+  RefuseTargetsThatDidNotFail(SliceTargets(changes, owners, build), build,
+                              owners, stage, report);
+  // Credit goes to a target, not a case, and only to one whose tests ran and
+  // failed, or that failed to build with an error that names it or a test file
+  // of the slice.
+  if (!absl::c_any_of(owners.all,
+                      [&](const std::string &label) {
+                        return AddedOrGeneratedBySlice(label, owners, build) &&
+                               (absl::c_linear_search(stage.failed, label) ||
+                                RedByBuild(label, owners, build, stage));
+                      }) &&
+      !absl::c_any_of(stage.failed, [&](const std::string &label) {
+        return AddedOrGeneratedBySlice(label, owners, build);
+      })) {
+    report.reasons.emplace_back(
+        "no test the slice adds fails at the first commit (a test the "
+        "statements of its BUILD files add or change must fail there)");
+  }
 }
 
 // What the first stage says against the slice.
@@ -1958,10 +2131,11 @@ void JudgeFirst(const Changes &changes, const Owners &owners,
                 const BuildChanges &build, const CaseEvidence &evidence,
                 Report &report) {
   const Stage &stage = report.at_first;
-  if (stage.outcome == Outcome::kBuildFailed &&
+  bool names_nothing =
+      stage.outcome == Outcome::kBuildFailed &&
       !NamesSomethingOf(stage.errors, changes.files,
-                        SliceTargets(changes, owners, build),
-                        AllSites(build))) {
+                        SliceTargets(changes, owners, build), AllSites(build));
+  if (names_nothing) {
     report.reasons.emplace_back(
         "the build failed at the first commit with errors that name no test "
         "file or target of the slice");
@@ -1972,34 +2146,21 @@ void JudgeFirst(const Changes &changes, const Owners &owners,
     report.reasons.emplace_back(
         "every test passed at the first commit (one must fail there)");
   }
-  // A build failure naming the slice's test file is the accepted red; a run
-  // that ended in failing tests must show each own owner failing (a Starlark
-  // slice's targets are refused below).
-  if (stage.outcome == Outcome::kTestsFailed &&
+  // Each own target is judged by its own outcome, whatever the others did: it
+  // failed (a case, or the build, with an error naming a test file of the
+  // slice or it), or it passed and ran none of the cases the slice adds or
+  // changes (above). A Starlark slice's targets are refused below.
+  bool ended_badly = stage.outcome == Outcome::kTestsFailed ||
+                     (stage.outcome == Outcome::kBuildFailed && !names_nothing);
+  if (ended_badly && changes.starlark_files.empty()) {
+    RefuseTargetsThatDidNotFail(owners.own, build, owners, stage, report);
+  }
+  if (stage.outcome == Outcome::kBuildFailed && !names_nothing &&
       changes.starlark_files.empty()) {
-    RefuseTargetsThatDidNotFail(owners.own, stage, report);
+    RefuseWhenNothingIsRed(changes, owners, build, report);
   }
-  // A Starlark test file is owned by every test of the packages that load it,
-  // so a failure of one the slice did not add (it may fail already, or from
-  // the file's change alone) proves nothing about the slice's tests.
-  if (changes.starlark_files.empty()) return;
-  for (const std::string &target : stage.passed) {
-    if (!AddedByTheSlice(target, owners, build)) continue;
-    report.reasons.push_back(
-        absl::StrCat(target,
-                     " passed at the first commit, though the slice adds or "
-                     "changes it (it must fail there)"));
-  }
-  RefuseTargetsThatDidNotFail(SliceTargets(changes, owners, build), stage,
-                              report);
-  // Credit goes to a target, not a case, and only to one whose tests ran and
-  // failed.
-  if (!absl::c_any_of(stage.failed, [&](const std::string &label) {
-        return AddedOrGeneratedBySlice(label, owners, build);
-      })) {
-    report.reasons.emplace_back(
-        "no test the slice adds fails at the first commit (a test the "
-        "statements of its BUILD files add or change must fail there)");
+  if (!changes.starlark_files.empty()) {
+    JudgeStarlarkTargets(changes, owners, build, report);
   }
 }
 
@@ -2029,6 +2190,10 @@ bool DropSkippedOwners(const Changes &changes, const BuildChanges &build,
                                      ? owners.own
                                      : SliceTargets(changes, owners, build);
   own.insert(own.end(), owners.added.begin(), owners.added.end());
+  // A tests-only target need not fail, so skipping it refuses nothing.
+  std::erase_if(own, [&](const std::string &target) {
+    return absl::c_linear_search(owners.lenient, target);
+  });
   DropSkipped(skipped, owners, report.targets);
   if (report.targets.empty()) {
     // No stage ran a test: leave it "not run" rather than "passed".
@@ -2154,6 +2319,128 @@ void RequireNamesFailed(const Options &options, Report &report) {
   }
 }
 
+// The targets that read the changed file `label`: those of BASE's graph, or,
+// for a file the range adds that no test of BASE reads, the own targets whose
+// BUILD statement the range changes (the statement is what attaches it), in its
+// package. A new test's own file is that test's, not another target's. An error
+// naming the file makes them red by build; a statement the range leaves alone,
+// or another package's target, is not.
+std::vector<std::string> ReadersOf(const TestGraph &graph,
+                                   const std::string &label,
+                                   const Owners &owners,
+                                   const BuildChanges &build) {
+  std::vector<std::string> readers = graph.TestsReading({label});
+  if (!readers.empty()) return readers;
+  std::string_view package;
+  std::string_view name;
+  if (!SplitLabel(label, package, name) ||
+      absl::c_any_of(build.added, [&](const AddedTest &test) {
+        return absl::c_linear_search(test.reads, label);
+      })) {
+    return readers;
+  }
+  auto changed = build.changed.find(std::string(package));
+  if (changed == build.changed.end()) return readers;
+  for (const std::string &target : owners.own) {
+    std::string_view target_package;
+    std::string_view target_name;
+    if (SplitLabel(target, target_package, target_name) &&
+        target_package == package && changed->second.contains(target_name)) {
+      readers.push_back(target);
+    }
+  }
+  return readers;
+}
+
+// Records in `owners.files_read` the changed files each target reads: those of
+// the test graph, a new test's own reads, and a Starlark file for every owner.
+void FillFilesRead(const TestGraph &graph, const Changes &changes,
+                   const BuildChanges &build, Owners &owners) {
+  size_t label = 0;
+  for (const std::string &file : changes.files) {
+    if (absl::c_linear_search(changes.starlark_files, file)) {
+      for (const std::string &target : owners.all) {
+        owners.files_read[target].push_back(file);
+      }
+      continue;
+    }
+    for (const std::string &target :
+         ReadersOf(graph, changes.labels[label++], owners, build)) {
+      owners.files_read[target].push_back(file);
+    }
+  }
+  for (const AddedTest &test : build.added) {
+    absl::c_move(FilesRead(test, changes),
+                 std::back_inserter(owners.files_read[test.label]));
+  }
+}
+
+// Splits the changed files into the tests-only ones, recorded in `owners`, and
+// the labels (and the test sources among them) of the required ones.
+void SplitRequired(const Options &options, const Changes &changes,
+                   Owners &owners, std::vector<std::string> &sources,
+                   std::vector<std::string> &labels) {
+  for (size_t at = 0; at < changes.files.size(); ++at) {
+    if (absl::c_linear_search(options.tests_only_files, changes.files[at])) {
+      owners.lenient_files.push_back(changes.files[at]);
+      continue;
+    }
+    labels.push_back(changes.labels[at]);
+    if (absl::c_linear_search(changes.source_labels, changes.labels[at])) {
+      sources.push_back(changes.labels[at]);
+    }
+  }
+}
+
+// Whether the new test `test` has its BUILD file changed only by tests-only
+// commits and reads no file of `required_labels`.
+bool IsTestsOnlyAddition(const AddedTest &test, const Options &options,
+                         const std::vector<std::string> &required_labels) {
+  std::string_view package;
+  std::string_view name;
+  if (!SplitLabel(test.label, package, name)) return false;
+  std::string build_file = package.empty()
+                               ? std::string(kBuildFile)
+                               : absl::StrCat(package, "/", kBuildFile);
+  return absl::c_linear_search(options.tests_only_files, build_file) &&
+         !absl::c_any_of(test.reads, [&](const std::string &label) {
+           return absl::c_linear_search(required_labels, label);
+         });
+}
+
+// Marks in `owners` the own and added targets, and the files, that only
+// tests-only commits change (Options::tests_only_files): a test there need not
+// fail. A target any other file makes own stays required, and so does one
+// whose BUILD file a code commit changes. A Starlark slice marks none.
+void FindLenient(const TestGraph &graph, const Options &options,
+                 const Changes &changes, const BuildChanges &build,
+                 Owners &owners) {
+  if (options.tests_only_files.empty() || !changes.starlark_files.empty()) {
+    return;
+  }
+  std::vector<std::string> required_sources;
+  std::vector<std::string> required_labels;
+  SplitRequired(options, changes, owners, required_sources, required_labels);
+  // A target stays required when a required file is its own source or any
+  // file it reads (data, a helper, a guest library), as a new test does.
+  std::vector<std::string> required = graph.TestsWithSource(required_sources);
+  for (const std::string &label : required_labels) {
+    absl::c_move(ReadersOf(graph, label, owners, build),
+                 std::back_inserter(required));
+  }
+  for (const std::string &target : owners.own) {
+    if (!absl::c_linear_search(required, target)) {
+      owners.lenient.push_back(target);
+    }
+  }
+  for (const AddedTest &test : build.added) {
+    if (absl::c_linear_search(owners.added, test.label) &&
+        IsTestsOnlyAddition(test, options, required_labels)) {
+      owners.lenient.push_back(test.label);
+    }
+  }
+}
+
 // The one stage of a slice that changes no test file (Options::fixes_test
 // names the tests): they run alone at the first commit, and each must fail
 // there. Leaves the reasons in `report`.
@@ -2191,6 +2478,8 @@ absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
         "no test target owns the test files of the first commit");
     return absl::OkStatus();
   }
+  FindLenient(graph, options, changes, build, owners);
+  FillFilesRead(graph, changes, build, owners);
   std::vector<std::string> own = OwnTargets(changes, owners, build);
   // The cases an own target ran are read from its test.xml: the old ones go.
   std::string testlogs_why = "the slice changes a Starlark test file";
@@ -2226,10 +2515,10 @@ absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
       report.ran.push_back(target);
     }
   }
-  JudgeFirst(
-      changes, owners, build,
-      GatherCases(runner, testlogs, testlogs_why, changes, owners, report),
-      report);
+  JudgeFirst(changes, owners, build,
+             GatherCases(runner, graph, testlogs, testlogs_why, changes, owners,
+                         build, report),
+             report);
   if (report.at_first.errors.size() > kErrorsQuoted) {
     report.at_first.errors.resize(kErrorsQuoted);
   }

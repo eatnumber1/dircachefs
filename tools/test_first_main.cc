@@ -55,6 +55,13 @@ ABSL_FLAG(std::vector<std::string>, fixes_test, {},
           "The existing tests a `Fixes-test:` trailer names, comma-separated; "
           "they run at --first with the tests it changes (alone, if it "
           "changes none) and each must fail there.");
+ABSL_FLAG(std::vector<std::string>, tests_only_files, {},
+          "The test files of --first that only commits changing no code "
+          "touch, comma-separated: their tests run but need not each fail "
+          "(the range needs one failing test, and every test that ran an "
+          "added or changed case must fail).");
+ABSL_FLAG(std::string, bazel_log, "",
+          "A file to append Bazel's whole output of the run at --first to.");
 ABSL_FLAG(bool, non_test_files, false,
           "Print the files --first changes that are neither tests nor their "
           "evidence, one per line, and check nothing (tools/history_gate.sh "
@@ -96,6 +103,8 @@ int main(int argc, char **argv, char **envp) {
       .test_list = absl::GetFlag(FLAGS_test_list),
       .bazel_gate = absl::GetFlag(FLAGS_bazel_gate),
       .fixes_test = absl::GetFlag(FLAGS_fixes_test),
+      .tests_only_files = absl::GetFlag(FLAGS_tests_only_files),
+      .bazel_log = absl::GetFlag(FLAGS_bazel_log),
       .non_test_files = absl::GetFlag(FLAGS_non_test_files)};
   if (args.workspace.empty()) {
     args.workspace = Env(envp, "BUILD_WORKSPACE_DIRECTORY");

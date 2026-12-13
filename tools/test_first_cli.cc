@@ -2,6 +2,8 @@
 #include "tools/test_first_cli.h"
 
 #include <cstddef>
+#include <fstream>
+#include <ios>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -83,6 +85,15 @@ ToolResult ListNonTestFiles(const ToolArgs &args, CommandRunner &runner) {
   return {.out = std::move(out)};
 }
 
+// Appends `text` to the file `path` (nothing if `path` is empty).
+absl::Status KeepLog(const std::string &path, const std::string &text) {
+  if (path.empty()) return absl::OkStatus();
+  std::ofstream log(path, std::ios::app);
+  log << text;
+  if (!log) return InternalErrorBuilder() << "cannot write " << path;
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
@@ -121,9 +132,14 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
                      .buildozer = std::move(buildozer),
                      .test_graph = std::move((*texts)[0]),
                      .test_list = std::move((*texts)[1]),
-                     .fixes_test = args.fixes_test};
+                     .fixes_test = args.fixes_test,
+                     .tests_only_files = args.tests_only_files};
   absl::StatusOr<Report> report = Check(runner, options);
   if (!report.ok()) return NoVerdict(report.status().ToString());
+  if (absl::Status kept = KeepLog(args.bazel_log, report->at_first.output);
+      !kept.ok()) {
+    return NoVerdict(kept.ToString());
+  }
   return {.exit_code = report->Accepted() ? 0 : kExitRejected,
           .out = FormatReport(*report)};
 }

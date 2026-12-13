@@ -31,6 +31,11 @@ struct ToolArgs {
   // The tests a `Fixes-test:` trailer names, which must fail at `first`
   // (Options::fixes_test).
   std::vector<std::string> fixes_test;
+  // The test files only tests-only commits change (Options::tests_only_files).
+  std::vector<std::string> tests_only_files;
+  // A file Bazel's whole output of the first run is appended to, so that a
+  // refusal can be read (the history gate keeps it); empty: not kept.
+  std::string bazel_log;
   // Prints the files `first` changes that are no tests (NonTestFiles), one per
   // line, instead of checking a slice; needs neither `last` nor the files.
   bool non_test_files = false;
@@ -46,7 +51,8 @@ struct ToolResult {
 inline constexpr char kUsage[] =
     "usage: test_first_tool --first=REV --last=REV "
     "--test_graph=FILE --test_list=FILE --bazel_gate=FILE "
-    "[--fixes_test=LABEL[,LABEL...]] "
+    "[--fixes_test=LABEL[,LABEL...]] [--tests_only_files=PATH[,PATH...]] "
+    "[--bazel_log=FILE] "
     "[--bazel_flag=FLAG[,FLAG...]] [--workspace=DIR] [--buildozer=PROGRAM]\n"
     "       test_first_tool --non_test_files --first=REV [--workspace=DIR]\n";
 

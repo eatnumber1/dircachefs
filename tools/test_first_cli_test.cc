@@ -74,7 +74,7 @@ class SliceRunner : public CommandRunner {
     if (argv[0] == "cat") {
       if (unreadable) return CommandResult{.exit_code = 1, .output = "EIO"};
       return CommandResult{.output =
-                               argv[1].ends_with("graph.xml") ? graph : kList};
+                               argv[1].ends_with("graph.xml") ? graph : list};
     }
     return CommandResult{};  // merge-base, cat-file
   }
@@ -117,12 +117,14 @@ class SliceRunner : public CommandRunner {
       return CommandResult{.output = "//dcfs:x_test PASSED in 1s\n"};
     }
     return CommandResult{.exit_code = kBazelTestsFailed,
-                         .output = "//dcfs:x_test FAILED in 1s\n"};
+                         .output = first_output};
   }
 
   std::string touched = "A\tdcfs/x_test.cc\n";
   std::string code;  // what `git diff` of the commits after the first lists
   std::string graph = kGraph;
+  std::string list = kList;
+  std::string first_output = "//dcfs:x_test FAILED in 1s\n";
   bool unreadable = false;  // `cat` of the graph files fails
   std::string head;
   std::vector<std::string> calls;
@@ -147,6 +149,55 @@ TEST(RunToolTest, AnAcceptedSliceExitsZeroAndPrintsTheReport) {
   EXPECT_THAT(result.out, HasSubstr("test-first: ACCEPTED"));
   EXPECT_THAT(result.out, HasSubstr("  failing: //dcfs:x_test"));
   EXPECT_THAT(result.err, IsEmpty());
+}
+
+// A slice with a second test, //dcfs:y_test, that passes at the first commit
+// beside x_test, which fails.
+SliceRunner TwoTestSlice() {
+  SliceRunner runner;
+  runner.touched = "A\tdcfs/x_test.cc\nA\tdcfs/y_test.cc\n";
+  runner.graph = absl::StrCat(
+      kGraph,
+      "    <rule class=\"x\" location=\"l\" name=\"//dcfs:y_test\">\n"
+      "        <list name=\"srcs\">\n"
+      "            <label value=\"//dcfs:y_test.cc\"/>\n"
+      "        </list>\n"
+      "        <rule-input name=\"//dcfs:y_test.cc\"/>\n"
+      "    </rule>\n");
+  runner.list = "//dcfs:x_test\n//dcfs:y_test\n";
+  runner.first_output =
+      "//dcfs:x_test FAILED in 1s\n//dcfs:y_test PASSED in 1s\n";
+  return runner;
+}
+
+TEST(RunToolTest, TestsOnlyFilesReachTheCheckAndNeedNotFail) {
+  SliceRunner refused_runner = TwoTestSlice();
+  EXPECT_EQ(RunTool(Slice(), refused_runner).exit_code, 3);
+  SliceRunner runner = TwoTestSlice();
+  ToolArgs args = Slice();
+  args.tests_only_files = {"dcfs/y_test.cc"};
+  ToolResult result = RunTool(args, runner);
+  EXPECT_EQ(result.exit_code, 0) << result.out << result.err;
+}
+
+TEST(RunToolTest, BazelsOutputOfTheFirstRunIsAppendedToTheLog) {
+  SliceRunner runner;
+  ToolArgs args = Slice();
+  args.bazel_log = absl::StrCat(args.test_list, ".log");
+  ASSERT_EQ(RunTool(args, runner).exit_code, 0);
+  ASSERT_EQ(RunTool(args, runner).exit_code, 0);
+  ASSERT_OK_AND_ASSIGN(std::string log,
+                       testonly::ReadFileToString(args.bazel_log));
+  EXPECT_EQ(log, "//dcfs:x_test FAILED in 1s\n//dcfs:x_test FAILED in 1s\n");
+}
+
+TEST(RunToolTest, ALogThatCannotBeWrittenIsNoVerdict) {
+  SliceRunner runner;
+  ToolArgs args = Slice();
+  args.bazel_log = "/nonexistent-directory/bazel.log";
+  ToolResult result = RunTool(args, runner);
+  EXPECT_EQ(result.exit_code, 2);
+  EXPECT_THAT(result.err, HasSubstr("cannot write /nonexistent-directory"));
 }
 
 TEST(RunToolTest, FixesTestsOfASliceWithNoTestFileRunAloneAtTheFirstCommit) {

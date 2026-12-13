@@ -848,7 +848,9 @@ TEST(CheckTest, AFixesTestThatIsTheSlicesOwnTestIsRefused) {
 TEST(CheckTest, ABuildFailureAtTheFirstCommitCountsAsFailingAndIsLabelled) {
   ScriptedRunner runner = HappyRunner();
   runner.test_results[kFirstSha] =
-      Exit(1, "ERROR: dcfs/foo_test.cc: no member 'Bar'\n");
+      Exit(1,
+           "ERROR: dcfs/foo_test.cc: no member 'Bar'\n"
+           "//dcfs:foo_test                FAILED TO BUILD\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted());
   EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
@@ -1112,9 +1114,14 @@ TEST(CheckTest, EachReasonTheCasesAreUnknownIsSaid) {
   runner.test_results[kFirstSha] =
       Exit(1,
            "ERROR: dcfs/foo_test.cc: no member 'Bar'\n"
+           "//dcfs:foo_test                FAILED TO BUILD\n"
            "//dcfs:foo_b_test              PASSED in 1s\n");
-  EXPECT_THAT(reasons(runner),
-              Contains(Unknown("the first run ended in a build failure")));
+  // The run ended in a build failure, but foo_b_test's own test.xml says it ran
+  // FooTest.Old, none of the changed cases: the cases are known and it passes
+  // honestly beside foo_test, which failed to build.
+  EXPECT_THAT(reasons(runner), IsEmpty());
+  runner.written_by_test.clear();
+  EXPECT_THAT(reasons(runner), Contains(Unknown("no test.xml for")));
 }
 
 TEST(CheckTest, ABazelInfoThatFailsMakesTheCasesUnknown) {
@@ -1293,7 +1300,10 @@ TEST(CheckTest, ADecoratedAsyncTestMethodIsACaseOfItsDecorators) {
 TEST(CheckTest, ABuildFailureNamingTheTestFileAcceptsEveryOwner) {
   ScriptedRunner runner = TwoOwnersRunner();
   runner.test_results[kFirstSha] =
-      Exit(1, "ERROR: dcfs/foo_test.cc: no member 'Bar'\n");
+      Exit(1,
+           "ERROR: dcfs/foo_test.cc: no member 'Bar'\n"
+           "//dcfs:foo_test                FAILED TO BUILD\n"
+           "//dcfs:foo_b_test              FAILED TO BUILD\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
   EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
@@ -2547,7 +2557,10 @@ TEST(CheckTest, ABuildErrorNamingAnotherTargetWithTheSamePrefixIsRefused) {
   for (const char *error : {"ERROR: no such target '//dcfs:foo_test'\n",
                             "ERROR: could not build //dcfs:foo_test.\n"}) {
     ScriptedRunner named = HappyRunner();
-    named.test_results[kFirstSha] = Exit(1, error);
+    named.test_results[kFirstSha] =
+        Exit(1, absl::StrCat(error,
+                             "//dcfs:foo_test                FAILED TO "
+                             "BUILD\n"));
     ASSERT_OK_AND_ASSIGN(Report found, Check(named, OptionsOf(named)));
     EXPECT_TRUE(found.Accepted()) << error;
   }
@@ -4224,13 +4237,26 @@ TEST(CheckTest, AFailureToBuildDoesNotCreditATest) {
   runner.test_results[kFirstSha] =
       Exit(1,
            "ERROR: /w/dcfs/BUILD.bazel:20:1: Analysis of target "
-           "'//dcfs:foo_analysis_test' failed\n"
+           "'//dcfs:unrelated_test' failed\n"
            "//dcfs:foo_analysis_test       FAILED TO BUILD\n"
            "//dcfs:old_test                NO STATUS\n");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons,
               Contains(HasSubstr("no test the slice adds fails at the first")));
+}
+
+TEST(CheckTest,
+     AFailureToBuildWithAnErrorNamingItCreditsATestOfAStarlarkSlice) {
+  ScriptedRunner runner = BzlRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: /w/dcfs/BUILD.bazel:20:1: Analysis of target "
+           "'//dcfs:foo_analysis_test' failed\n"
+           "//dcfs:foo_analysis_test       FAILED TO BUILD\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              Not(Contains(HasSubstr("no test the slice adds fails"))));
 }
 
 TEST(CheckTest, ADeletedStarlarkTestFileIsRefused) {
@@ -4539,6 +4565,484 @@ TEST(FormatReportTest, QuotesTheFailingNamesForTheMergeRecord) {
   EXPECT_THAT(text, HasSubstr("at first (111111111111): tests failed"));
   EXPECT_THAT(text, HasSubstr("  failing: FooTest.Works"));
   EXPECT_THAT(text, Not(HasSubstr("at last")));
+}
+
+// A slice whose first commit adds the case FooTest.New to dcfs/foo_test.cc
+// (target //dcfs:foo_test) and only deletes the case BarTest.Gone from
+// dcfs/bar_test.cc (target //dcfs:bar_test, whose own test.xml says it ran
+// BarTest.Kept), and a run in which each target has its own outcome.
+constexpr char kBarXml[] = "/out/k8-fastbuild/testlogs/dcfs/bar_test/test.xml";
+
+ScriptedRunner TwoFilesRunner(std::string_view run_output, int exit_code = 1) {
+  ScriptedRunner r = HappyRunner();
+  r.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+                        "--no-renames --root ") +
+            kFirstSha] = Exit(0,
+                              "A\tdcfs/foo_test.cc\n"
+                              "M\tdcfs/bar_test.cc\n"
+                              "M\tdcfs/BUILD.bazel\n");
+  r.graph = {TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"}),
+             TestRule("//dcfs:bar_test", {"//dcfs:bar_test.cc"})};
+  r.test_results[kFirstSha] = Exit(exit_code, std::string(run_output));
+  r.test_results[kLastSha] =
+      Exit(0,
+           "//dcfs:foo_test                PASSED in 1s\n"
+           "//dcfs:bar_test                PASSED in 1s\n");
+  auto diff = [&](std::string_view file, std::string_view hunk) {
+    r.answers[absl::StrCat(
+        "git diff-tree -p -U0 --no-commit-id --no-renames "
+        "--root ",
+        kFirstSha, " -- ", file)] =
+        Exit(0, absl::StrCat("diff --git a/", file, " b/", file, "\n", hunk));
+  };
+  diff("dcfs/foo_test.cc", kNewCaseHunk);
+  r.answers[absl::StrCat("git show ", kFirstSha, ":dcfs/foo_test.cc")] =
+      Exit(0, std::string(kCaseSource));
+  // Only the header of FooTest-like BarTest.Gone goes: no case stays changed.
+  diff("dcfs/bar_test.cc", "@@ -3,3 +2,0 @@\n-TEST(BarTest, Gone) {\n-}\n-\n");
+  r.answers[absl::StrCat("git show ", kFirstSha, ":dcfs/bar_test.cc")] =
+      Exit(0, "TEST(BarTest, Kept) {\n}\n");
+  r.answers["bazel info bazel-testlogs"] =
+      Exit(0, "/out/k8-fastbuild/testlogs\n");
+  r.files[kBarXml] = CaseXml("BarTest.Stale");
+  r.written_by_test[kBarXml] = CaseXml("BarTest.Kept");
+  return r;
+}
+
+constexpr char kFooDoesNotBuild[] =
+    "ERROR: /ws/dcfs/BUILD.bazel:3:1: Compiling dcfs/foo_test.cc failed\n"
+    "//dcfs:foo_test                FAILED TO BUILD\n"
+    "//dcfs:bar_test                PASSED in 1s\n";
+
+TEST(CheckTest, EachTargetIsJudgedByItsOwnOutcomeWhenAnotherDidNotBuild) {
+  // foo_test does not compile with an error that names its file: red. bar_test
+  // built, passed, and its own test.xml says it ran no changed case: honest.
+  ScriptedRunner runner = TwoFilesRunner(kFooDoesNotBuild);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_EQ(report.at_first.outcome, Outcome::kBuildFailed);
+}
+
+TEST(CheckTest, ATargetThatRanAChangedCaseAndPassedIsRefusedBesideARedOne) {
+  ScriptedRunner runner = TwoFilesRunner(kFooDoesNotBuild);
+  // bar_test ran FooTest.New, a case the slice adds, and passed.
+  runner.written_by_test[kBarXml] = CaseXml("FooTest.New");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(AllOf(HasSubstr("//dcfs:bar_test passed at the first "
+                                          "commit"),
+                                HasSubstr("it ran FooTest.New"))));
+}
+
+TEST(CheckTest, ABuildFailureThatNamesNothingOfTheSliceIsNoVerdictWithTargets) {
+  ScriptedRunner runner = TwoFilesRunner(
+      "ERROR: Lost inputs no longer available remotely: bazel-out/x\n"
+      "//dcfs:foo_test                FAILED TO BUILD\n"
+      "//dcfs:bar_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("name no test file or target")));
+}
+
+TEST(CheckTest,
+     ARangeWhoseTargetsAllPassedOrTimedOutIsRefusedBesideABuildFailure) {
+  // Nothing of the slice failed or failed to build with its name: bar_test
+  // passed, foo_test has no status.
+  ScriptedRunner runner = TwoFilesRunner(
+      "ERROR: /ws/dcfs/BUILD.bazel:3:1: Compiling dcfs/foo_test.cc failed\n"
+      "//dcfs:foo_test                NO STATUS\n"
+      "//dcfs:bar_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("//dcfs:foo_test did not fail")));
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no test of the slice failed")));
+}
+
+TEST(CheckTest, ATimeoutBesideARedTargetIsRefused) {
+  ScriptedRunner runner = TwoFilesRunner(
+      "ERROR: /ws/dcfs/BUILD.bazel:3:1: Compiling dcfs/foo_test.cc failed\n"
+      "//dcfs:foo_test                FAILED TO BUILD\n"
+      "//dcfs:bar_test                TIMEOUT in 60.0s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("//dcfs:bar_test did not fail")));
+}
+
+// The options of TwoFilesRunner's slice where dcfs/bar_test.cc is changed only
+// by tests-only commits.
+Options BarIsTestsOnly(const ScriptedRunner &runner) {
+  Options options = OptionsOf(runner);
+  options.tests_only_files = {"dcfs/bar_test.cc"};
+  return options;
+}
+
+// Both targets failed to build, but the one error names bar_test.cc only:
+// foo_test's own error is not in it, so foo_test is not red, whether or not
+// bar_test.cc is a tests-only file (a lenient file's error is no red for a
+// required target).
+constexpr char kOnlyBarDoesNotBuild[] =
+    "ERROR: /ws/dcfs/BUILD.bazel:3:1: Compiling dcfs/bar_test.cc failed\n"
+    "//dcfs:foo_test                FAILED TO BUILD\n"
+    "//dcfs:bar_test                FAILED TO BUILD\n";
+
+TEST(CheckTest, ATargetIsRedByBuildOnlyWhenAnErrorNamesItsOwnFiles) {
+  ScriptedRunner runner = TwoFilesRunner(kOnlyBarDoesNotBuild);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("//dcfs:foo_test did not fail")));
+  ScriptedRunner lenient = TwoFilesRunner(kOnlyBarDoesNotBuild);
+  ASSERT_OK_AND_ASSIGN(Report tests_only,
+                       Check(lenient, BarIsTestsOnly(lenient)));
+  EXPECT_THAT(tests_only.reasons,
+              ElementsAre(HasSubstr("//dcfs:foo_test did not fail")));
+}
+
+TEST(CheckTest, ATargetWithAnotherLineThanFailedToBuildIsNotRedByBuild) {
+  // foo_test was flaky (it passed on its retry) and bar_test did not build:
+  // foo_test is not red because it printed no FAILED TO BUILD line.
+  for (std::string_view line :
+       {"//dcfs:foo_test                FLAKY, failed in 1 out of 2 in 3.0s\n",
+        "//dcfs:foo_test                SKIPPED\n", ""}) {
+    ScriptedRunner runner = TwoFilesRunner(absl::StrCat(
+        "ERROR: /ws/dcfs/BUILD.bazel:3:1: Compiling dcfs/bar_test.cc failed\n"
+        "//dcfs:bar_test                FAILED TO BUILD\n",
+        line));
+    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+    EXPECT_THAT(report.reasons,
+                Contains(HasSubstr("//dcfs:foo_test did not fail")))
+        << line;
+  }
+}
+
+TEST(CheckTest, AFixesTestThatPassedIsRefusedBesideARedBuildFailure) {
+  ScriptedRunner runner = TwoFilesRunner(
+      "ERROR: /ws/dcfs/BUILD.bazel:3:1: Compiling dcfs/foo_test.cc failed\n"
+      "//dcfs:foo_test                FAILED TO BUILD\n"
+      "//dcfs:bar_test                PASSED in 1s\n"
+      "//dcfs:baz_test                PASSED in 1s\n");
+  runner.graph.push_back(
+      TestRule("//dcfs:baz_test", {"//dcfs:baz_test.cc"}, {"//dcfs:foo.cc"}));
+  ASSERT_OK_AND_ASSIGN(
+      Report report, Check(runner, FixesOptions(runner, {"//dcfs:baz_test"})));
+  EXPECT_THAT(report.reasons, Contains(AllOf(HasSubstr("//dcfs:baz_test"),
+                                             HasSubstr("must fail"))));
+}
+
+TEST(CheckTest, ATestsOnlyFileNeedNotFailButARequiredOneMust) {
+  // foo_test fails to build; bar_test passes and ran the changed case. With
+  // bar_test.cc a tests-only file it is not required to fail.
+  ScriptedRunner runner = TwoFilesRunner(kFooDoesNotBuild);
+  runner
+      .answers[absl::StrCat("git diff-tree -p -U0 --no-commit-id "
+                            "--no-renames --root ",
+                            kFirstSha, " -- dcfs/bar_test.cc")] =
+      Exit(0,
+           "diff --git a/dcfs/bar_test.cc b/dcfs/bar_test.cc\n"
+           "@@ -1,0 +2,2 @@\n+TEST(BarTest, Added) {\n+}\n");
+  runner.answers[absl::StrCat("git show ", kFirstSha, ":dcfs/bar_test.cc")] =
+      Exit(0, "TEST(BarTest, Kept) {\n}\nTEST(BarTest, Added) {\n}\n");
+  runner.written_by_test[kBarXml] = CaseXml("BarTest.Added");
+  ASSERT_OK_AND_ASSIGN(Report refused, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(refused.reasons,
+              Contains(HasSubstr("//dcfs:bar_test passed at the first")));
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, BarIsTestsOnly(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+TEST(CheckTest, ATestsOnlyFileDoesNotStandInForTheRequiredOnesRed) {
+  // Only the tests-only file's target is red; the required target passed and
+  // ran its new case: refused.
+  ScriptedRunner runner = TwoFilesRunner(
+      "ERROR: /ws/dcfs/BUILD.bazel:3:1: Compiling dcfs/bar_test.cc failed\n"
+      "//dcfs:bar_test                FAILED TO BUILD\n"
+      "//dcfs:foo_test                PASSED in 1s\n");
+  runner.files["/out/k8-fastbuild/testlogs/dcfs/foo_test/test.xml"] =
+      CaseXml("FooTest.Old");
+  runner.written_by_test["/out/k8-fastbuild/testlogs/dcfs/foo_test/test.xml"] =
+      CaseXml("FooTest.New");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, BarIsTestsOnly(runner)));
+  EXPECT_THAT(report.reasons,
+              Contains(AllOf(HasSubstr("//dcfs:foo_test passed at the first"),
+                             HasSubstr("FooTest.New"))));
+}
+
+TEST(CheckTest, TestsOnlyFilesThatAllPassLeaveTheSliceRefused) {
+  ScriptedRunner runner = TwoFilesRunner(
+      "//dcfs:foo_test                PASSED in 1s\n"
+      "//dcfs:bar_test                PASSED in 1s\n",
+      0);
+  Options options = OptionsOf(runner);
+  options.tests_only_files = {"dcfs/foo_test.cc", "dcfs/bar_test.cc"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_THAT(report.reasons, Contains(HasSubstr("every test passed")));
+}
+
+TEST(CheckTest, TheBazelOutputOfTheFirstRunIsKept) {
+  ScriptedRunner runner = TwoFilesRunner(kFooDoesNotBuild);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.at_first.output, HasSubstr("FAILED TO BUILD"));
+}
+
+// The tests-only variants of other runners.
+TEST(CheckTest, AnOwnTargetThatReadsARequiredFileStaysRequired) {
+  // foo_test.cc is tests-only, but foo_test also reads testdata/case.txt, a
+  // file a code commit changes: foo_test is required, and passed. It reads the
+  // file directly, or through a library (what TestsReading adds over a source).
+  for (bool through_library : {false, true}) {
+    ScriptedRunner runner = HappyRunner();
+    runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+                               "--no-renames --root ") +
+                   kFirstSha] = Exit(0,
+                                     "A\tdcfs/foo_test.cc\n"
+                                     "A\tdcfs/g_test.cc\n"
+                                     "A\tdcfs/testdata/case.txt\n"
+                                     "M\tdcfs/BUILD.bazel\n");
+    runner.graph = {TestRule("//dcfs:g_test", {"//dcfs:g_test.cc"})};
+    if (through_library) {
+      runner.graph.push_back(TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"},
+                                      {"//dcfs:golden_lib"}));
+      runner.graph.push_back({.name = "//dcfs:golden_lib",
+                              .inputs = {"//dcfs:testdata/case.txt"},
+                              .is_test = false});
+    } else {
+      runner.graph.push_back(TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"},
+                                      {"//dcfs:testdata/case.txt"}));
+    }
+    runner.test_results[kFirstSha] =
+        Exit(kBazelTestsFailed,
+             "//dcfs:foo_test                PASSED in 1s\n"
+             "//dcfs:g_test                  FAILED in 1s\n");
+    Options options = OptionsOf(runner);
+    options.tests_only_files = {"dcfs/foo_test.cc", "dcfs/g_test.cc"};
+    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+    EXPECT_THAT(report.reasons,
+                Contains(HasSubstr("//dcfs:foo_test passed at the first")))
+        << through_library;
+    // Reading no required file, it is lenient and the range passes.
+    options.tests_only_files = {"dcfs/foo_test.cc", "dcfs/g_test.cc",
+                                "dcfs/testdata/case.txt"};
+    ASSERT_OK_AND_ASSIGN(Report lenient, Check(runner, options));
+    EXPECT_TRUE(lenient.Accepted()) << FormatReport(lenient);
+  }
+}
+
+// Where the second statement of the BUILD file the tests below script starts.
+constexpr int kLaterRuleLine = 20;
+
+// The range changes dcfs/foo_test.cc and dcfs/z_test.cc and adds
+// dcfs/testdata/x_helper.cc, which BASE's graph has no reader of. In
+// dcfs/BUILD.bazel, foo_test and z_test are cc_tests with their own sources;
+// the range's BUILD edit adds the helper to foo_test's srcs when
+// `attach_to_foo`, and changes nothing else.
+ScriptedRunner AttachRunner(bool attach_to_foo) {
+  ScriptedRunner r = HappyRunner();
+  r.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+                        "--no-renames --root ") +
+            kFirstSha] = Exit(0,
+                              "M\tdcfs/foo_test.cc\n"
+                              "M\tdcfs/z_test.cc\n"
+                              "A\tdcfs/testdata/x_helper.cc\n"
+                              "M\tdcfs/BUILD.bazel\n");
+  r.graph = {TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"}),
+             TestRule("//dcfs:z_test", {"//dcfs:z_test.cc"})};
+  FileRule foo = {.kind = "cc_test",
+                  .name = "foo_test",
+                  .srcs = std::vector<std::string>{"foo_test.cc"},
+                  .line = 1};
+  FileRule z = {.kind = "cc_test",
+                .name = "z_test",
+                .srcs = std::vector<std::string>{"z_test.cc"},
+                .line = kLaterRuleLine};
+  ScriptBuildFile(r, kParentSha, "dcfs", {foo, z});
+  if (attach_to_foo) {
+    foo.srcs = std::vector<std::string>{"foo_test.cc", "testdata/x_helper.cc"};
+  }
+  ScriptBuildFile(r, kFirstSha, "dcfs", {foo, z});
+  r.test_results[kFirstSha] = Exit(
+      1,
+      "ERROR: /ws/dcfs/BUILD.bazel:3:1: Compiling dcfs/testdata/x_helper.cc "
+      "failed\n"
+      "//dcfs:foo_test                FAILED TO BUILD\n"
+      "//dcfs:z_test                  FAILED TO BUILD\n");
+  return r;
+}
+
+TEST(CheckTest, AFileTheRangeAttachesToATargetIsRedOnlyForThatTarget) {
+  // The BUILD edit touches only foo_test's statement: foo_test is red by the
+  // helper's error, z_test, of the same package, is not.
+  ScriptedRunner runner = AttachRunner(true);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("//dcfs:z_test did not fail")));
+  // With z_test failing on its own, the range is accepted.
+  runner = AttachRunner(true);
+  runner.test_results[kFirstSha] = Exit(
+      1,
+      "ERROR: /ws/dcfs/BUILD.bazel:3:1: Compiling dcfs/testdata/x_helper.cc "
+      "failed\n//dcfs:foo_test                FAILED TO BUILD\n"
+      "//dcfs:z_test                  FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report accepted, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(accepted.Accepted()) << FormatReport(accepted);
+}
+
+TEST(CheckTest, AFileNoBuildStatementAttachesIsNoTargetsOwn) {
+  ScriptedRunner runner = AttachRunner(false);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("//dcfs:foo_test did not fail")));
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("//dcfs:z_test did not fail")));
+}
+
+TEST(CheckTest, ANewTestsOwnFileIsNoOtherTargetsOwn) {
+  // foo_test's statement changes (it takes the helper), and a new test,
+  // //dcfs:new_test, has its own source dcfs/testdata/x2.cc; the only error
+  // names x2.cc, which is new_test's, not foo_test's.
+  ScriptedRunner runner = AttachRunner(true);
+  runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+                             "--no-renames --root ") +
+                 kFirstSha] = Exit(0,
+                                   "M\tdcfs/foo_test.cc\n"
+                                   "A\tdcfs/testdata/x_helper.cc\n"
+                                   "A\tdcfs/testdata/x2.cc\n"
+                                   "M\tdcfs/BUILD.bazel\n");
+  runner.graph.pop_back();
+  FileRule foo = {.kind = "cc_test",
+                  .name = "foo_test",
+                  .srcs = std::vector<std::string>{"foo_test.cc"},
+                  .line = 1};
+  ScriptBuildFile(runner, kParentSha, "dcfs", {foo});
+  foo.srcs = std::vector<std::string>{"foo_test.cc", "testdata/x_helper.cc"};
+  ScriptBuildFile(runner, kFirstSha, "dcfs",
+                  {foo,
+                   {.kind = "cc_test",
+                    .name = "new_test",
+                    .srcs = std::vector<std::string>{"testdata/x2.cc"},
+                    .line = kLaterRuleLine}});
+  runner.test_results[kFirstSha] = Exit(
+      1,
+      "ERROR: /ws/dcfs/BUILD.bazel:3:1: Compiling dcfs/testdata/x2.cc failed\n"
+      "//dcfs:foo_test                FAILED TO BUILD\n"
+      "//dcfs:new_test                FAILED TO BUILD\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("//dcfs:foo_test did not fail")));
+}
+
+TEST(CheckTest, ATargetARequiredFileIsAttachedToStaysRequired) {
+  // A code commit adds x_helper.cc and attaches it to foo_test in the BUILD
+  // file; tests-only commits change foo_test.cc and g_test.cc. foo_test reads
+  // the required helper, so it must fail: it passed.
+  ScriptedRunner runner = AttachRunner(true);
+  runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+                             "--no-renames --root ") +
+                 kFirstSha] = Exit(0,
+                                   "M\tdcfs/foo_test.cc\n"
+                                   "M\tdcfs/z_test.cc\n"
+                                   "A\tdcfs/testdata/x_helper.cc\n"
+                                   "M\tdcfs/BUILD.bazel\n");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_test                PASSED in 1s\n"
+           "//dcfs:z_test                  FAILED in 1s\n");
+  Options options = OptionsOf(runner);
+  options.tests_only_files = {"dcfs/foo_test.cc", "dcfs/z_test.cc"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("//dcfs:foo_test passed at the first")));
+}
+
+// A code commit that changes no test file of its own; the tests-only commit
+// adds g1_test and g2_test.
+ScriptedRunner CodeOnlyRunner(std::string_view first_run, int exit_code) {
+  ScriptedRunner r = HappyRunner();
+  r.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+                        "--no-renames --root ") +
+            kFirstSha] = Exit(0,
+                              "A\tdcfs/g1_test.cc\n"
+                              "A\tdcfs/g2_test.cc\n"
+                              "M\tdcfs/BUILD.bazel\n");
+  r.graph = {TestRule("//dcfs:g1_test", {"//dcfs:g1_test.cc"}),
+             TestRule("//dcfs:g2_test", {"//dcfs:g2_test.cc"})};
+  r.test_results[kFirstSha] = Exit(exit_code, std::string(first_run));
+  return r;
+}
+
+TEST(CheckTest, ARangeOfTestsOnlyFilesNeedsOneRedTestAndNoMore) {
+  Options options;
+  {
+    ScriptedRunner runner = CodeOnlyRunner(
+        "//dcfs:g1_test                 FAILED in 1s\n"
+        "//dcfs:g2_test                 PASSED in 1s\n",
+        kBazelTestsFailed);
+    options = OptionsOf(runner);
+    options.tests_only_files = {"dcfs/g1_test.cc", "dcfs/g2_test.cc"};
+    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+    EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  }
+  ScriptedRunner none = CodeOnlyRunner(
+      "//dcfs:g1_test                 PASSED in 1s\n"
+      "//dcfs:g2_test                 PASSED in 1s\n",
+      0);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(none, options));
+  EXPECT_THAT(report.reasons, Contains(HasSubstr("every test passed")));
+}
+
+TEST(CheckTest, ASkippedTestsOnlyTargetRefusesNothing) {
+  // bar_test.cc is tests-only and its target is incompatible with the
+  // configuration; foo_test fails.
+  ScriptedRunner runner =
+      TwoFilesRunner(IncompatibleNotice("//dcfs:bar_test") +
+                     "//dcfs:foo_test                FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report refused, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(refused.reasons,
+              Contains(AllOf(HasSubstr("//dcfs:bar_test"),
+                             HasSubstr("run it under its config"))));
+  ScriptedRunner lenient =
+      TwoFilesRunner(IncompatibleNotice("//dcfs:bar_test") +
+                     "//dcfs:foo_test                FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(lenient, BarIsTestsOnly(lenient)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+// A slice that adds dcfs/foo_test.cc (foo_test, which fails) and, in
+// dcfs/BUILD.bazel, //dcfs:new_test, which reads dcfs/testdata/new_case.cfg
+// and passes.
+ScriptedRunner NewPassingTargetRunner() {
+  ScriptedRunner r = NewTargetRunner();
+  r.answers[DiffTree()] = Exit(0,
+                               "A\tdcfs/foo_test.cc\n"
+                               "A\tdcfs/testdata/new_case.cfg\n"
+                               "M\tdcfs/BUILD.bazel\n");
+  r.graph.push_back(TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"}));
+  r.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_test                FAILED in 1s\n"
+           "//dcfs:new_test                PASSED in 1s\n");
+  return r;
+}
+
+TEST(CheckTest, ANewTestOfATestsOnlyBuildFileNeedNotFail) {
+  ScriptedRunner runner = NewPassingTargetRunner();
+  ASSERT_OK_AND_ASSIGN(Report refused, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(refused.reasons,
+              Contains(HasSubstr("//dcfs:new_test passed at the first")));
+  Options options = OptionsOf(runner);
+  options.tests_only_files = {"dcfs/BUILD.bazel", "dcfs/testdata/new_case.cfg"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+TEST(CheckTest, ANewTestThatReadsARequiredFileStaysRequired) {
+  // The BUILD file is tests-only, but new_case.cfg is changed by a code
+  // commit: new_test reads it, so it must fail.
+  ScriptedRunner runner = NewPassingTargetRunner();
+  Options options = OptionsOf(runner);
+  options.tests_only_files = {"dcfs/BUILD.bazel"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("//dcfs:new_test passed at the first")));
 }
 
 TEST(FormatReportTest, NamesTheReasonsOfARejection) {

@@ -291,6 +291,8 @@ for arg; do
       fi
       exec "${tools}/test_first_tool" "\$@" ;;
     --fixes_test=*) fixes=\${arg#*=} ;;
+    --tests_only_files=*) echo "\${arg#*=}" >>"${root}/lenient_log" ;;
+    --bazel_log=*) bazel_log=\${arg#*=} ;;
     --first=*) first=\${arg#*=} ;;
     --last=*) last=\${arg#*=} ;;
     # Like the real flag: comma-separated, and the last occurrence wins.
@@ -316,6 +318,10 @@ fi
 ran=\$(cat "${root}/stub_ran" 2>/dev/null || echo //x:own_test)
 [[ -z \${fixes:-} ]] || ran+=" \${fixes//,/ }"
 [[ ! -e "${root}/stub_litter" ]] || touch litter
+# What Bazel printed in the run (stub_bazel_out), as the real tool appends it.
+if [[ -e "${root}/stub_bazel_out" && -n \${bazel_log:-} ]]; then
+  cat "${root}/stub_bazel_out" >>"\${bazel_log}"
+fi
 # With stub_build_refused, a split whose tests carry a BUILD file is refused,
 # as a BUILD file that changes a library beside the test is.
 if [[ -e "${root}/stub_build_refused" ]] \
@@ -333,6 +339,7 @@ fi
 status=\$(cat "${root}/stub_exit" 2>/dev/null || echo 0)
 if [[ \${status} == 3 ]]; then
   echo "test-first: REJECTED"
+  [[ ! -e "${root}/stub_rejected" ]] || cat "${root}/stub_rejected"
 else
   echo "test-first: ACCEPTED"
 fi
@@ -1077,6 +1084,54 @@ change "its test" sh -c \
 HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
 [[ $(sed -n 2p "${root}/log") == "first-files two_test.py" ]] \
   || fail "BEFORE took a waived commit's test: $(cat "${root}/log")"
+
+# A test file only commits that change no code touch (a tests-only commit) need
+# not fail: the tool is told which. One a code commit also changes is not
+# named, and a range with no such file names none.
+git checkout -q -b tests_only_file "${base}"
+rm -f "${root}/log" "${root}/lenient_log"
+change "fix with its test" sh -c 'sed -i "s/return 1/return 2/" lib.py
+  echo "    assert value() == 2" >>lib_test.py'
+change "a test of its own" sh -c \
+  'printf "def test_two(self):\n    pass\n" >two_test.py'
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+[[ $(cat "${root}/lenient_log") == two_test.py ]] \
+  || fail "the tests-only file was not named: $(cat "${root}/lenient_log")"
+rm -f "${root}/lenient_log"
+change "tests-only edit of the code commit's test" sh -c \
+  'echo "    assert True" >>lib_test.py'
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+[[ $(cat "${root}/lenient_log") == two_test.py ]] \
+  || fail "a file a code commit changes was named: $(cat "${root}/lenient_log")"
+# A range of a code commit's tests alone names none.
+git checkout -q -b no_tests_only "${base}"
+rm -f "${root}/lenient_log"
+change "fix with its test" sh -c 'sed -i "s/return 1/return 2/" lib.py
+  echo "    assert value() == 2" >>lib_test.py'
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+[[ ! -e ${root}/lenient_log ]] \
+  || fail "no file was tests-only: $(cat "${root}/lenient_log")"
+
+# A refused BEFORE keeps Bazel's output of the run in the log file the gate
+# names, and prints each refused target's own summary line.
+git checkout -q tests_only_file
+printf '%s\n' "INFO: Build completed" \
+  "//x:own_test                            FAILED TO BUILD" \
+  "//x:other_test                          PASSED in 1.0s" \
+  >"${root}/stub_bazel_out"
+printf '%s\n' "rejected: //x:other_test passed at the first commit" \
+  >"${root}/stub_rejected"
+echo 3 >"${root}/stub_exit"
+status=0
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) || status=$?
+rm -f "${root}/stub_exit" "${root}/stub_rejected" "${root}/stub_bazel_out"
+((status == 1)) || fail "a refused BEFORE exited ${status}: ${out}"
+[[ ${out} == *"BEFORE: //x:other_test: //x:other_test"*"PASSED in 1.0s"* ]] \
+  || fail "the refused target's verdict line was not printed: ${out}"
+kept=$(sed -n "s/^history gate: Bazel's whole output is in //p" <<<"${out}")
+[[ -n ${kept} ]] && grep -qF "//x:own_test " "${kept}" \
+  || fail "BEFORE's Bazel output was not kept in ${kept}: ${out}"
+rm -f "${kept}"
 
 # The roots are read as test_scope_test reads them: whitespace stripped.
 git checkout -q -b roots_spaced "${base}"

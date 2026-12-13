@@ -191,6 +191,17 @@ TEST_F(MainTest, BazelFlagsArriveAsSeparateArguments) {
   EXPECT_THAT(Calls(), Not(HasSubstr("bazel query")));
 }
 
+TEST_F(MainTest, TestsOnlyFilesAndTheBazelLogAreFlagsOfTheTool) {
+  constexpr char kLog[] = "/tmp/fake-bazel-log";
+  ASSERT_OK_AND_ASSIGN(
+      CommandResult result,
+      Tool({"--first=A", "--last=B", "--tests_only_files=dcfs/y_test.cc",
+            absl::StrCat("--bazel_log=", kLog)}));
+  EXPECT_EQ(result.exit_code, 0) << result.output;
+  ASSERT_OK_AND_ASSIGN(std::string log, ReadFile(kLog));
+  EXPECT_THAT(log, HasSubstr("//dcfs:x_test FAILED in 1s"));
+}
+
 TEST_F(MainTest, TheWorkspaceDefaultsToBuildWorkspaceDirectory) {
   ASSERT_OK_AND_ASSIGN(CommandResult result, Tool({"--first=A", "--last=B"}));
   EXPECT_EQ(result.exit_code, 0) << result.output;

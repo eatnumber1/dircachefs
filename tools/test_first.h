@@ -140,6 +140,10 @@ struct Options {
   // no test, or is a test of the slice's own, is refused). With no test file
   // in `first` they are the only tests run.
   std::vector<std::string> fixes_test;
+  // The test files of the slice that only commits changing no code touch
+  // (tests-only commits): their targets run with the rest but are not each
+  // required to fail; a file also changed by a code commit is not listed.
+  std::vector<std::string> tests_only_files;
 };
 
 enum class Outcome { kNotRun, kPassed, kTestsFailed, kBuildFailed };
@@ -151,10 +155,15 @@ struct Stage {
   std::vector<std::string> failing;
   std::vector<std::string> passed;  // targets that passed (a mixed run)
   std::vector<std::string> failed;  // targets whose tests ran and failed
+  // Targets Bazel's summary says failed to build, and those that timed out or
+  // had no status: each judged by its own line, whatever the others did.
+  std::vector<std::string> failed_to_build;
+  std::vector<std::string> unfinished;
   // Targets Bazel skipped as incompatible with the configuration (see
   // ParseIncompatible in test_first.cc): neither passed nor failed.
   std::vector<std::string> skipped;
   std::vector<std::string> errors;  // the first of Bazel's ERROR: lines
+  std::string output;               // all of Bazel's output of the run(s)
 };
 
 struct Report {
