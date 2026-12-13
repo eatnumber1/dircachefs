@@ -74,6 +74,7 @@
 
 # the guest helper of nfs_backing.sh (step 25.201): it writes the control files of a tracefs instance (openat, write, mkdirat, unlinkat) and mounts tracefs
 //tools:nfs_stock_trace
+//test/qemu:disk_counters_test_bin
 
 # tests
 //test/qemu:cthon04_failure_test_bin
@@ -93,6 +94,8 @@
 //test/qemu:cthon04_tlock1_ext4_local_bin
 //test/qemu:cthon04_tlock1_ext4_nfs3_bin
 //test/qemu:cthon04_tlock1_ext4_nfs4_bin
+//test/qemu:mem_sampler_lib
+//test/qemu:mem_sampler_test_bin
 //test/qemu:fault_disk
 //test/qemu:kernel_facts_trim_label_lib
 //test/qemu:fault_lookup_test_btrfs_bin
@@ -123,6 +126,7 @@
 //test/qemu:trim_label_test_btrfs_bin
 //test/qemu:trim_label_test_ext4_bin
 //test/qemu:trim_label_test_xfs_bin
+//test/qemu:time_travel_iowait_test_bin
 //test/qemu:sparse_copy_test_btrfs_bin
 //test/qemu:sparse_copy_test_ext4_bin
 //test/qemu:sparse_copy_test_xfs_bin

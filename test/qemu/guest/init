@@ -231,7 +231,7 @@ mem_report() {
   # empty). A test that ends within the first sample's time (a unit test of
   # a few milliseconds on a slow-starting sampler) still gets its line: wait
   # for a sample, for up to two seconds.
-  [ -n "$ONE_SAMPLE" ] && /bin/mem_sampler --once "$MEMSTAT" 0
+  [ -n "${ONE_SAMPLE:-}" ] && /bin/mem_sampler --once "$MEMSTAT" 0
   waited=0
   while [ "$waited" -lt 20 ]; do
     memline=$(cat "$MEMSTAT" 2>/dev/null)
