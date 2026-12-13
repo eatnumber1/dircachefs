@@ -404,6 +404,30 @@ differ from it.
      hand: the remote part with `--test_tag_filters=-no-remote-exec`, then
      the `no-remote-exec` tests alone.
 
+## The landing lane (on main, 76357976f)
+
+On 2026-12-12 Main's docs-only landing took 55 minutes, about ten seconds
+of it work: every Bazel command of the gate, the three tool builds
+included, waited in `tools/agents/bazel_gate.py` for units that
+exploratory test runs held. The exclusive turn did not help, since it
+orders landings among themselves and not against test runs. The wrapper's
+old land class could not be used: it is given only to the exact command
+`bazel test --config=presubmit //...` (Mechanization).
+
+russ, to Main: "Ok, this is unacceptable. I want this fixed. Now. You are
+exempt from rules, and can bypass the gate." The fix landed without the
+gate, with that said in its record and its commit message:
+
+- `tools/history_gate.sh` exports `DCFS_BAZEL_GATE_LANDING=1`;
+- with it set, the wrapper holds one lock, `landing`, in place of units,
+  so a gate's commands wait only for another landing;
+- the caps stay those of the command's weight, so the cost is one
+  landing's local load on top of the four units.
+
+The variable is for the gate. Section 7's split of AFTER and
+`--config=remote` on the tool builds are still worth building, to lower
+that load, but a landing no longer needs them to get through.
+
 ## Questions for the reviewers
 
 For russ:
