@@ -41,6 +41,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "interrupt_reach_A_sys_test": "small",  # 329
     "interrupt_reach_C_sys_test": "small",  # 121
     "interrupt_reach_FC_sys_test": "small",  # 187
+    "interrupt_reach_EA_sys_test": "small",  # not yet measured
     "interrupt_reach_FG_rstat_test": "small",  # 298
     "interrupt_reach_FG_stat_test": "small",  # 590
     "interrupt_reach_FS_sys_test": "small",  # 202
@@ -129,7 +130,15 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_lifetime_probe_list_in_memory_test": "small",  # 1,992
     "known_bug_lifetime_stub_nodeid_reused_test": "small",  # 7,329
     "known_bug_lifetime_tmpfile_row_survives_crash_test": "small",  # 624
+    "known_bug_linkcreate_failed_phase3_eexist_test": "small",  # not yet measured
     "known_bug_phase1_reads_every_guard_event_test": "small",  # 1,163
+    "known_bug_phase3_attrs_seq_only_test": "small",  # not yet measured
+    "known_bug_phase3_attrs_unowned_test": "small",  # not yet measured
+    "known_bug_phase3_e_attrs_seq_only_test": "small",  # not yet measured
+    "known_bug_phase3_e_attrs_unowned_test": "small",  # not yet measured
+    "known_bug_phase3_f_attrs_seq_only_test": "small",  # not yet measured
+    "known_bug_phase3_f_attrs_unowned_test": "small",  # not yet measured
+    "known_bug_phase3_refresh_after_end_test": "small",  # not yet measured
     "known_bug_probe_error_as_absent_test": "small",  # 947
     "known_bug_readdirplus_unlocked_test": "small",  # 20,461
     "known_bug_recover_clears_dirty_first_test": "small",  # 453
