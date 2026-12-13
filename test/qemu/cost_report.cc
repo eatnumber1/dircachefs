@@ -25,6 +25,7 @@
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
 #include "test/qemu/cost_attribution.h"
+#include "test/qemu/cost_cpu_stat.h"
 
 namespace {
 
@@ -188,16 +189,10 @@ absl::Status Run(int argc, char **argv) {
   if (disks_known) disk_counts = counts;
   ASSIGN_OR_RETURN(auto cpu, dcfs::testonly::ReadFileToString(
                                  absl::StrCat(argv[2], "/cpu.stat")));
-  uint64_t usage = 0;
-  bool found = false;
-  for (std::string_view line : absl::StrSplit(cpu, '\n')) {
-    if (absl::ConsumePrefix(&line, "usage_usec ")) {
-      ASSIGN_OR_RETURN(usage, Number(line));
-      found = true;
-    }
-  }
-  if (!found)
-    return dcfs::InvalidArgumentErrorBuilder() << "missing usage_usec";
+  ASSIGN_OR_RETURN(auto cpu_stat, dcfs::cost::ParseCpuStat(cpu));
+  uint64_t usage = cpu_stat.usage_usec;
+  std::string split = dcfs::cost::CostCpuLine(cpu_stat);
+  if (!split.empty()) absl::FPrintF(stderr, "%s\n", split);
   absl::PrintF(
       "%s\n",
       dcfs::cost::FormatCostLine(
