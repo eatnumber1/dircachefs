@@ -19,12 +19,15 @@ load(
     "qemu_cc_test_refusal",
     "qemu_test_matrix_refusal",
     "qemu_test_refusal",
+    "qemu_test_targets",
     "scripts_cpio_name",
     "scripts_cpio_refusal",
     "shard_refusal",
     "time_travel_refusal",
+    "uml_sanitizers_refusal",
     "uml_qemu_test_refusal",
     "uml_refusal",
+    "uml_time_travel_args",
     "virtio_devices",
 )
 
@@ -461,6 +464,59 @@ def _time_travel_impl(ctx):
         "guest has no time travel)",
         time_travel_refusal("c", False, True),
     )
+
+    # qemu_test names itself in the message.
+    asserts.equals(
+        env,
+        None,
+        time_travel_refusal("q", True, True, "qemu_test"),
+    )
+    asserts.equals(
+        env,
+        "qemu_test(q): time_travel = True needs uml = True (the QEMU " +
+        "guest has no time travel)",
+        time_travel_refusal("q", False, True, "qemu_test"),
+    )
+    return unittest.end(env)
+
+def _qemu_test_targets_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # What qemu_test declares: the QEMU target `<name>` and, for uml = True,
+    # `<name>_uml`; a time-travel test is UML's alone, and its UML guest gets
+    # the runner's --time-travel.
+    asserts.equals(
+        env,
+        {"qemu": True, "uml": False},
+        qemu_test_targets(False, False),
+    )
+    asserts.equals(
+        env,
+        {"qemu": True, "uml": True},
+        qemu_test_targets(True, False),
+    )
+    asserts.equals(
+        env,
+        {"qemu": False, "uml": True},
+        qemu_test_targets(True, True),
+    )
+    asserts.equals(env, ["--time-travel"], uml_time_travel_args(True))
+    asserts.equals(env, [], uml_time_travel_args(False))
+    return unittest.end(env)
+
+def _uml_sanitizers_impl(ctx):
+    env = unittest.begin(ctx)
+
+    # A UML target may run in the sanitizer builds when the test says so.
+    asserts.equals(env, None, uml_sanitizers_refusal("q", True, True))
+    asserts.equals(env, None, uml_sanitizers_refusal("q", True, False))
+    asserts.equals(env, None, uml_sanitizers_refusal("q", False, False))
+    asserts.equals(
+        env,
+        "qemu_test(q): uml_sanitizers = True needs uml = True (it says " +
+        "the UML target runs in the sanitizer builds)",
+        uml_sanitizers_refusal("q", False, True),
+    )
     return unittest.end(env)
 
 def _shard_impl(ctx):
@@ -564,6 +620,8 @@ _needs_test = unittest.make(_needs_impl)
 _uml_test = unittest.make(_uml_impl)
 _time_travel_test = unittest.make(_time_travel_impl)
 _shard_test = unittest.make(_shard_impl)
+_qemu_test_targets_test = unittest.make(_qemu_test_targets_impl)
+_uml_sanitizers_test = unittest.make(_uml_sanitizers_impl)
 _uml_qemu_test_test = unittest.make(_uml_qemu_test_impl)
 _devices_test = unittest.make(_devices_impl)
 _device_limit_test = unittest.make(_device_limit_impl)
@@ -596,6 +654,8 @@ _TESTS = {
     "uml": _uml_test,
     "shard": _shard_test,
     "time_travel": _time_travel_test,
+    "qemu_test_targets": _qemu_test_targets_test,
+    "uml_sanitizers": _uml_sanitizers_test,
     "uml_qemu_test": _uml_qemu_test_test,
     "devices": _devices_test,
     "device_limit": _device_limit_test,
