@@ -117,9 +117,22 @@ source would be the same macro with another architecture and defconfig; none
 exists yet (the QEMU tests use Alpine's, above).
 
 **What the build uses of the host.** The executor's own `bash`, `gcc`,
-`make`, `perl`, `xz`, `tar` and coreutils, binutils and `sed`/`grep`; flex,
+`make`, `perl`, `xz`, `tar` and coreutils, binutils (`ar`, `as`, `ld`, `nm`,
+`objcopy`), `getconf`, `sha1sum` and `sed`/`grep`, and nothing else: the
+action's PATH is Alpine's directory and a directory of links to exactly the
+tools in `_HOST_TOOLS` (`uml.bzl`), which a remote build measured on
+2026-12-13 with a logging stub in front of every executable of the image
+(`uml_host_links` makes the links and fails naming a missing tool). Another
+host tool is "not found": `uml_toolenv_test` fails if one of git, python3,
+a second linker or compiler, pahole, rustc or bindgen is on it. git and
+python3 are run by the build (scripts/setlocalversion, a Kconfig probe) and
+kept out on purpose, so the answer is fixed. flex,
 bison, bc and m4 are Alpine's (`@alpine_kbuild`), which the executor image
-lacks. The action asks for 16 CPUs (`EstimatedCPU`). The kernel is linked
+lacks. What is not yet declared: the compiler, binutils and the glibc
+`libc.a` the static link needs are the image's (`.bazelrc` names its
+container as `rbe-ubuntu24-04:latest`), so the kernel's bytes and its banner
+(`/proc/version`) follow the image (gcc 13.3 and binutils 2.42 when measured).
+The action asks for 16 CPUs (`EstimatedCPU`). The kernel is linked
 statically (`CONFIG_STATIC_LINK`, which needs the builder's `libc.a`), so a
 cached copy runs on a host with another glibc; the smoke test checks that the
 ELF has no `PT_INTERP`. Two uncached remote builds of the same inputs gave

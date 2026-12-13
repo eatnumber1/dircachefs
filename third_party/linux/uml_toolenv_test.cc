@@ -15,12 +15,12 @@
 namespace {
 
 using ::testing::Each;
+using ::testing::EndsWith;
 using ::testing::IsEmpty;
 using ::testing::Not;
-using ::testing::EndsWith;
 
 TEST(UmlToolenv, NoUndeclaredHostToolIsOnThePath) {
-  const char* path = std::getenv("UML_TOOLENV");
+  const char *path = std::getenv("UML_TOOLENV");
   ASSERT_NE(path, nullptr);
   std::ifstream in(path);
   ASSERT_TRUE(in) << path;

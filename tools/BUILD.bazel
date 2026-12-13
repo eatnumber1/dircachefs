@@ -415,6 +415,7 @@ SHIPPED_BINARIES = [
     "//dcfs:main",
     "//dcfs:main_static",
     "//test/qemu:pressure_probe",
+    "//third_party/linux:uml_host_links",
     "//tools:atime_results",
     "//tools:banned_symbols_fixture",
     "//tools:fhtest",

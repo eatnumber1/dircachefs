@@ -74,6 +74,25 @@ uml_kernel(
     visibility = ["//visibility:public"],
 )
 
+# Links the host tools of uml.bzl's _HOST_TOOLS into the directory that is
+# the PATH of a kernel action, and fails naming a tool the host lacks.
+cc_binary(
+    name = "uml_host_links",
+    srcs = ["uml_host_links.cc"],
+    deps = ["@absl//absl/strings"],
+)
+
+cc_test(
+    name = "uml_host_links_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["uml_host_links_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    data = [":uml_host_links"],
+    env = {"UML_HOST_LINKS": "$(rootpath :uml_host_links)"},
+    deps = ["@googletest//:gtest_main"],
+)
+
 # The kernel build's PATH holds no host tool outside uml.bzl's list.
 cc_test(
     name = "uml_toolenv_test",

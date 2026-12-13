@@ -12,11 +12,12 @@
 
 A second kernel (another release, another fragment list) is one more call.
 
-The build runs on the executor's own gcc, make, perl, xz, tar and coreutils
-(README.md, "User-Mode Linux"); flex, bison, bc and m4 come from
-@alpine_kbuild, which the executors' image lacks. The kernel's tools are
-found by the PATH the action sets: the wrappers directory of that package
-holds one executable per tool, named for it.
+The build runs on the executor's own gcc, binutils, make, perl, xz, tar and
+coreutils (README.md, "User-Mode Linux"), but only those in `_HOST_TOOLS`:
+the action's PATH is the wrappers directory of @alpine_kbuild (flex, bison,
+bc and m4, which the executors' image lacks; one executable per tool, named
+for it) and a directory of links to exactly those host tools. Any other host
+tool is "not found", which `:NAME_toolenv` (a testonly target) records.
 """
 
 # Every action starts here: a scratch directory, the pinned build identity
@@ -31,7 +32,9 @@ trap 'rm -rf "$$work"' EXIT
 export KBUILD_BUILD_TIMESTAMP='Thu Jan  1 00:00:00 UTC 1970'
 export KBUILD_BUILD_USER=dcfs KBUILD_BUILD_HOST=dcfs KBUILD_BUILD_VERSION=1
 tools=$$exec_root/$$(dirname $(execpath @alpine_kbuild//:flex))
-export PATH="$$tools:$$PATH" M4="$$tools/m4"
+mkdir "$$work/hostbin"
+"$$exec_root/$(execpath :uml_host_links)" "$$work/hostbin" __HOSTS__
+export PATH="$$tools:$$work/hostbin" M4="$$tools/m4"
 export BISON_PKGDATADIR="$$tools/../root/usr/share/bison"
 """
 
@@ -40,8 +43,6 @@ _UNPACK = """
 tar -xJf $(location {tarball}) -C "$$work"
 src=$$(echo "$$work"/linux-*)
 """
-
-_PROLOGUE = _ENV + _UNPACK
 
 # check_fragments CONFIG FRAGMENT...: a line is `CONFIG_X=value` or `#
 # CONFIG_X is not set`, and CONFIG must hold exactly that line. Kconfig
@@ -120,6 +121,24 @@ make -s -C "$$src" O="$$work/build" ARCH=um olddefconfig
 check_fragments "$$work/build/.config" __FRAGMENTS__
 """
 
+# The host's tools the build uses, measured on a remote build (2026-12-13)
+# with a logging stub in front of every executable of the image's /usr/bin
+# and /bin, in both actions. Each is linked into the PATH directory of the
+# action, which holds nothing else of the host (uml_host_links.cc fails the
+# action when one is missing). Kept out on purpose, the build runs them and
+# gets "not found": git (scripts/setlocalversion, in a tree with no
+# repository: the answer is fixed) and python3 (a Kconfig probe of
+# drivers/gpu/drm/msm/Kconfig for a symbol UML cannot have). The compiler's
+# own helpers (cc1, collect2) are found by gcc by its path, not by PATH.
+_HOST_TOOLS = [
+    "ar", "as", "awk", "basename", "bash", "cat", "chmod", "cmp", "cp", "cut",
+    "date", "dirname", "env", "expr", "find", "gcc", "getconf", "grep",
+    "gzip", "head", "ld", "ln", "ls", "make", "mkdir", "mktemp", "mv", "nm",
+    "nproc", "objcopy", "perl", "readlink", "rm", "sed", "sh", "sha1sum",
+    "sort", "tail", "tar", "touch", "tr", "uname", "uniq", "wc", "xargs",
+    "xz",
+]
+
 # Tools of the executor's image that no kernel action may reach. Each is one
 # the 6.18 build adapts to silently, or one that would make the bytes depend
 # on the image: binutils and compilers beside the one declared (cc, c++, g++,
@@ -145,7 +164,12 @@ def uml_kernel(name, tarball, config_fragments, visibility = None):
         ARCH=um defconfig. No option is set by two of them.
       visibility: of both targets.
     """
+    # The environment of every action: what its PATH reaches is exactly the
+    # Alpine directory and the links to _HOST_TOOLS.
+    env = _ENV.replace("__HOSTS__", " ".join(_HOST_TOOLS))
+    prologue = env + _UNPACK.format(tarball = tarball)
     tools = [
+        ":uml_host_links",
         "@alpine_kbuild//:bc",
         "@alpine_kbuild//:bison",
         "@alpine_kbuild//:flex",
@@ -158,7 +182,7 @@ def uml_kernel(name, tarball, config_fragments, visibility = None):
         name = name + "_config",
         srcs = [tarball, kbuild_root] + config_fragments,
         outs = [name + ".config"],
-        cmd = (_PROLOGUE.format(tarball = tarball) + _CHECK +
+        cmd = (prologue + _CHECK +
                _CONFIGURE.replace("__FRAGMENTS__", fragments) +
                'cp "$$work/build/.config" $@\n'),
         tools = tools,
@@ -169,7 +193,7 @@ def uml_kernel(name, tarball, config_fragments, visibility = None):
         srcs = [tarball, kbuild_root, ":" + name + "_config"] +
                config_fragments,
         outs = [name + ".linux"],
-        cmd = (_PROLOGUE.format(tarball = tarball) + _CHECK +
+        cmd = (prologue + _CHECK +
                'mkdir "$$work/build"\n' +
                'cp $(location :%s_config) "$$work/build/.config"\n' % name +
                'make -s -C "$$src" O="$$work/build" ARCH=um olddefconfig\n' +
@@ -191,7 +215,7 @@ def uml_kernel(name, tarball, config_fragments, visibility = None):
         testonly = 1,
         srcs = [kbuild_root],
         outs = [name + ".toolenv"],
-        cmd = (_ENV +
+        cmd = (env +
                'for tool in %s; do\n' % " ".join(_ABSENT) +
                '  if command -v "$$tool" >/dev/null; then\n' +
                '    echo "$$tool: found"\n' +
