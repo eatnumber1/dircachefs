@@ -54,6 +54,8 @@
 #                     uses it yet.
 #   quota             disk quotas (CONFIG_QUOTA and the per-filesystem options).
 #                     No test uses them yet.
+#   compaction        memory compaction (CONFIG_COMPACTION): xfstests' generic/750
+#                     triggers it through /proc/sys/vm/compact_memory.
 #   aio               POSIX AIO (CONFIG_AIO): the xfstests guests (fsstress,
 #                     fsx, the aio-dio programs and src/feature -A) and the
 #                     stress tests (every fsstress worker calls io_setup).
@@ -1499,11 +1501,14 @@
 //test/qemu:xfstests_slow_generic_707_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:xfstests_slow_generic_707_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:xfstests_slow_generic_707_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_generic_750_test_btrfs | compaction | generic/750 requires memory compaction (_require_compaction), which it triggers through /proc/sys/vm/compact_memory
 //test/qemu:xfstests_slow_generic_750_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:xfstests_slow_generic_750_test_btrfs | module_loop | the modules bundle has loop
 //test/qemu:xfstests_slow_generic_750_test_btrfs | module_overlay | the modules bundle has overlay
+//test/qemu:xfstests_slow_generic_750_test_ext4 | compaction | generic/750 requires memory compaction (_require_compaction), which it triggers through /proc/sys/vm/compact_memory
 //test/qemu:xfstests_slow_generic_750_test_ext4 | module_loop | the modules bundle has loop
 //test/qemu:xfstests_slow_generic_750_test_ext4 | module_overlay | the modules bundle has overlay
+//test/qemu:xfstests_slow_generic_750_test_xfs | compaction | generic/750 requires memory compaction (_require_compaction), which it triggers through /proc/sys/vm/compact_memory
 //test/qemu:xfstests_slow_generic_750_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:xfstests_slow_generic_750_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:xfstests_slow_generic_750_test_xfs | module_xfs | the modules bundle has xfs

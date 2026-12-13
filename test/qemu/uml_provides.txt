@@ -14,6 +14,7 @@ kernel_min_6_18 | the kernel is 6.18
 aio | CONFIG_AIO=y (third_party/linux/uml/baseline.config)
 io_counters | /sys/block/ubdX/stat and the cgroup io.stat count a known workload as a QEMU guest's vdX does (disk_counters_test: 100 reads, 12800 sectors, 6553600 bytes in both)
 real_time | no time travel: the guest's clock is the host's
+compaction | CONFIG_COMPACTION=y
 module_btrfs | CONFIG_BTRFS_FS=y
 module_xfs | CONFIG_XFS_FS=y
 module_overlay | CONFIG_OVERLAY_FS=y

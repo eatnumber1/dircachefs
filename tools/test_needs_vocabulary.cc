@@ -37,6 +37,7 @@ std::string Probes() { return absl::StrCat("k", "probes"); }
 const std::set<std::string> &Vocabulary() {
   static const auto *const kNeeds = [] {
     auto *needs = new std::set<std::string>{"aio",
+                                            "compaction",
                                             "cpus_faster",
                                             "fscrypt",
                                             "fuse_io_uring",

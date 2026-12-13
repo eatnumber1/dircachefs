@@ -1834,7 +1834,7 @@ std::map<std::string, std::set<std::string>> OptionsOf(
 TEST_F(RealTreeTest, TheOptionNeedsAreInTheVocabularyAndTheTable) {
   EXPECT_THAT(Vocabulary(),
               ::testing::IsSupersetOf({"unicode", "fscrypt", "quota", "aio",
-                                       "fuse_io_uring", "rseq"}));
+                                       "fuse_io_uring", "rseq", "compaction"}));
   const auto options = OptionsOf(Slurp("NEED_KERNEL_CONFIG"));
   EXPECT_THAT(options.at("unicode"), ElementsAre("CONFIG_UNICODE=y"));
   EXPECT_THAT(options.at("fscrypt"), ElementsAre("CONFIG_FS_ENCRYPTION=y"));
@@ -1842,6 +1842,7 @@ TEST_F(RealTreeTest, TheOptionNeedsAreInTheVocabularyAndTheTable) {
               ::testing::IsSupersetOf({"CONFIG_QUOTA=y", "CONFIG_QFMT_V2=y",
                                        "CONFIG_XFS_QUOTA=y"}));
   EXPECT_THAT(options.at("aio"), ElementsAre("CONFIG_AIO=y"));
+  EXPECT_THAT(options.at("compaction"), ElementsAre("CONFIG_COMPACTION=y"));
   EXPECT_THAT(options.at("fuse_io_uring"),
               ElementsAre("CONFIG_FUSE_IO_URING=y"));
   EXPECT_THAT(options.at("systemd_image"),
