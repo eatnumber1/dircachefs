@@ -1185,6 +1185,62 @@ sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# The file sets of @llvm_toolchain's cc_toolchain that run a tool (the
+# archiver, strip, objcopy, dwp and the assembler have no extra-files hook in
+# toolchains_llvm: llvm.bzl adds the libraries to their filegroups; the
+# compiler and linker get them through clang_cfg; all_files is what
+# coverage_files defaults to) each reach every file of @dcfs_llvm's
+# runtime_libs. The probe cannot show it: a genrule takes the toolchain's
+# all_files, which holds them through the linker's.
+TOOLCHAIN_FILE_SETS = [
+    "all",
+    "archiver",
+    "assembler",
+    "compiler",
+    "dwp",
+    "linker",
+    "objcopy",
+    "strip",
+]
+
+[
+    genquery(
+        name = "toolchain_files_" + name,
+        expression = "deps(@llvm_toolchain//:%s-files-x86_64-linux)" % name,
+        opts = [
+            "--output=label",
+            "--noimplicit_deps",
+        ],
+        scope = ["@llvm_toolchain//:%s-files-x86_64-linux" % name],
+    )
+    for name in TOOLCHAIN_FILE_SETS
+]
+
+genquery(
+    name = "toolchain_runtime_libs",
+    expression = "deps(@dcfs_llvm//:runtime_libs)",
+    opts = [
+        "--output=label",
+        "--noimplicit_deps",
+    ],
+    scope = ["@dcfs_llvm//:runtime_libs"],
+)
+
+sh_test(
+    name = "toolchain_libs_declared_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["toolchain_hermetic_test.sh"],
+    args = ["--declared", "$(location :toolchain_runtime_libs)"] + [
+        "%s=$(location :toolchain_files_%s)" % (name, name)
+        for name in TOOLCHAIN_FILE_SETS
+    ],
+    data = [":toolchain_runtime_libs"] + [
+        ":toolchain_files_" + name
+        for name in TOOLCHAIN_FILE_SETS
+    ],
+)
+
 # Self-check of toolchain_test: it must reject a host gcc and a clang of
 # another version (tools/toolchain_fixtures/; the version one moves with the pin).
 sh_test(
