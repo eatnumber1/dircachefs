@@ -469,6 +469,31 @@ class RemoteWeightTest(unittest.TestCase):
                      "-//dcfs:x", "--remote_executor="],
                     local_check=lambda targets: False), 0, command)
 
+    def test_a_remote_pattern_file_is_read_for_its_targets(self):
+        # 2026-12-12: a remote run of a list of tests held a full slot for
+        # 22 minutes because the gate did not read the list.
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        path = pathlib.Path(tmp.name) / "targets"
+        path.write_text("# a list\n//dcfs:a_test\n\n -//dcfs:b_test\n"
+                        "//test/qemu:c_test\n", encoding="utf-8")
+        asked = []
+
+        def check(targets):
+            asked.append(targets)
+            return False
+
+        self.assertEqual(self.gate.weight(
+            ["test", "--config=remote", "--keep_going",
+             "--target_pattern_file=%s" % path, "//tools:d_test"],
+            local_check=check), 0)
+        self.assertEqual(
+            asked, [["//dcfs:a_test", "//test/qemu:c_test", "//tools:d_test"]])
+        # A local test in the file still reserves a full slot.
+        self.assertEqual(self.gate.weight(
+            ["test", "--config=remote", "--target_pattern_file=%s" % path],
+            local_check=lambda targets: True), 2)
+
     def test_repeated_and_presubmit_remote_runs_reserve_nothing(self):
         # What a batch of repeated runs passes (2026-12-12: such a batch
         # held half the machine for an hour while it ran on the executors).

@@ -423,15 +423,27 @@ def uses_remote(args):
 
 def selected_targets(args):
     """The target patterns of a command's `args`, skipping flags and the
-    values of the options in OPTION_VALUES; None when a pattern file names
-    them (this does not read it). A negative pattern is skipped as a flag,
-    which only widens a selection."""
+    values of the options in OPTION_VALUES, and the patterns of a
+    --target_pattern_file=FILE (one a line, `#` comments, as `bazel help
+    build` describes it); None when that file cannot be read. A negative
+    pattern is skipped as a flag, which only widens a selection."""
     targets = []
     i = 0
     while i < len(args):
         arg = args[i]
-        if arg.split("=", 1)[0] == "--target_pattern_file":
-            return None
+        name, equals, value = arg.partition("=")
+        if name == "--target_pattern_file":
+            try:
+                with open(value, encoding="utf-8") as patterns:
+                    lines = [line.strip() for line in patterns]
+            except (OSError, UnicodeDecodeError):
+                return None
+            if not equals:
+                return None
+            targets.extend(line for line in lines
+                           if line and not line.startswith(("#", "-")))
+            i += 1
+            continue
         if arg in OPTION_VALUES:
             i += 2
             continue
@@ -455,7 +467,8 @@ FREE_FLAGS = frozenset((
 FREE_VALUE_FLAGS = frozenset((
     "--test_output", "--test_filter", "--test_tag_filters",
     "--test_size_filters", "--test_arg", "--test_env", "--color", "--curses",
-    "--remote_download_regex", "--runs_per_test", "--profile"))
+    "--remote_download_regex", "--runs_per_test", "--profile",
+    "--target_pattern_file"))
 # .bazelrc: fast and presubmit are each one --test_size_filters line.
 FREE_CONFIGS = frozenset(("remote", "fast", "presubmit"))
 
