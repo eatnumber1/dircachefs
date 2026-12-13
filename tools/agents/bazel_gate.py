@@ -468,7 +468,7 @@ FREE_VALUE_FLAGS = frozenset((
     "--test_output", "--test_filter", "--test_tag_filters",
     "--test_size_filters", "--test_arg", "--test_env", "--color", "--curses",
     "--remote_download_regex", "--runs_per_test", "--profile",
-    "--target_pattern_file"))
+    "--target_pattern_file", "--test_summary"))
 # .bazelrc: fast and presubmit are each one --test_size_filters line.
 FREE_CONFIGS = frozenset(("remote", "fast", "presubmit"))
 

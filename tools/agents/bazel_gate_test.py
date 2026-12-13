@@ -461,7 +461,8 @@ class RemoteWeightTest(unittest.TestCase):
                  "--test_size_filters=small", "--build_tests_only",
                  "--nocache_test_results", "--test_arg=--remote_executor=",
                  "--test_arg", "--spawn_strategy=local", "--test_env=A=b",
-                 "--remote_download_regex=.*/test[.]xml$"]
+                 "--remote_download_regex=.*/test[.]xml$",
+                 "--test_summary=short", "--test_summary", "terse"]
         for command in ("build", "test", "coverage"):
             for lead in (["--config=remote"], ["--config", "remote"]):
                 self.assertEqual(self.gate.weight(
