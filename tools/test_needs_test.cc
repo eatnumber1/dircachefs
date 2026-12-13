@@ -283,7 +283,11 @@ std::map<std::string, std::string> Derived(
       {"a CPU's online file",
        {"/online"},
        R"((>|tee)[^|;&]*/system/cpu/cpu[^/ ]*/online)"},
-      {"a CPU's online file", {"/system/cpu/cpu", "/online", "Write"}}};
+      {"a CPU's online file", {"/system/cpu/cpu", "/online", "Write"}},
+      // A test that counts the online CPUs or pins a thread to one of them
+      // needs the second to exist, not two running at once.
+      {"the count of online CPUs", {"_SC_NPROCESSORS_ONLN"}},
+      {"a thread pinned to a chosen CPU", {"CPU_SET(cpu,"}}};
   static const auto *const kCounters = new std::vector<guest_graph::Switch>{
       {"the disk's sectors read", {"$(sectors_read"}},
       {"the cost self-check", {"$(cost_selfcheck"}},

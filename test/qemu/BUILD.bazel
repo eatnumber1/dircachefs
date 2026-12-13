@@ -490,7 +490,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "cpus_test",
     cpus = 2,
-    needs = ["smp"],
     size = "small",
     srcs = ["guest/cpus_test.cc"],
     deps = [
@@ -505,7 +504,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "flight_pages_test",
     cpus = 2,
-    needs = ["smp"],
     size = "small",
     srcs = ["guest/flight_pages_test.cc"],
     deps = [
@@ -749,7 +747,6 @@ cc_library(
 qemu_cc_test(
     name = "flight_reader_test",
     cpus = 2,
-    needs = ["smp"],
     size = "small",
     srcs = ["guest/flight_reader_test.cc"],
     deps = [
@@ -1018,7 +1015,6 @@ qemu_cc_test(
 qemu_cc_test(
     name = "flight_recorder_test",
     cpus = 2,
-    needs = ["smp"],
     size = "small",
     srcs = ["guest/flight_recorder_test.cc"],
     flight_check = ":flight_recorder_markers_check",

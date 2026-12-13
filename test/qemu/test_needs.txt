@@ -165,7 +165,7 @@
 //test/qemu:cost_attribution_test | kprobes | opens a kprobe: test/qemu/cost_attribution.cc reads a kprobe
 //test/qemu:cost_collection_test | kprobes | BPF cost attribution reaches the guest through //test/qemu:cost_attribution
 //test/qemu:cost_collection_test | virtio_disk_names | cost_collection_test.cc:101 names a disk by its kernel name in sysfs
-//test/qemu:cpus_test | smp | the test is that the guest reports 2 online CPUs
+//test/qemu:cpus_test | second_cpu | the test is that the guest reports 2 online CPUs
 //test/qemu:crash_test_btrfs | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
 //test/qemu:crash_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:crash_test_ext4 | io_counters | guest/crash.sh:234 compares the disk's sectors-read counter for a verdict
@@ -318,12 +318,12 @@
 //test/qemu:fault_shutdown_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:flight_channel_kill_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:flight_channel_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
-//test/qemu:flight_pages_test | smp | pins a writer to each CPU (sched_setaffinity) and reads per_cpu/cpuN/trace_pipe_raw
+//test/qemu:flight_pages_test | second_cpu | pins a writer to each CPU (sched_setaffinity) and reads per_cpu/cpuN/trace_pipe_raw
 //test/qemu:flight_probe_test | kprobes | opens a kprobe: test/qemu/guest/flight_probe_test.cc reads a kprobe
-//test/qemu:flight_reader_test | smp | pins a writer to each CPU (sched_setaffinity) and checks per-CPU frame counts
+//test/qemu:flight_reader_test | second_cpu | pins a writer to each CPU (sched_setaffinity) and checks per-CPU frame counts
 //test/qemu:flight_recorder_failed_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:flight_recorder_kill_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
-//test/qemu:flight_recorder_test | smp | pins a writer to each CPU (sched_setaffinity) and reads each CPU's buffer
+//test/qemu:flight_recorder_test | second_cpu | pins a writer to each CPU (sched_setaffinity) and reads each CPU's buffer
 //test/qemu:flight_recorder_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:handles_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:handles_test_xfs | module_xfs | the modules bundle has xfs
