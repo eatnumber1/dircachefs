@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// scripts/run-qemu.sh's time limit for a test of several boots (--boots,
+// --power-cut): the boots have Bazel's one limit between them, each taking
+// what is left of it. They once had a share each, so a slow boot was killed
+// while the test had most of its time left (row F1500): a verdict on a time
+// bound the test never had. The limit is a hang guard, so nothing here waits
+// for it: the test reads the limit each boot says it was given.
+#include <cstdlib>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "gtest/gtest.h"
+#include "test/qemu/run_qemu_fake.h"
+
+namespace dcfs::testonly {
+namespace {
+
+class RunQemuLimitTest : public RunQemuFake {};
+
+constexpr std::string_view kPassed =
+    "MEM total=268435456 min_avail=200000000 peak_used=50000000 "
+    "peak_shmem=1000000\nALL-TESTS-PASSED\n";
+
+// The limits of the "run-qemu.sh: guest timeout N s" lines of `out`.
+std::vector<int> Limits(std::string_view out) {
+  std::vector<int> limits;
+  for (std::string_view line : absl::StrSplit(out, '\n')) {
+    if (!absl::ConsumePrefix(&line, "run-qemu.sh: guest timeout ")) continue;
+    int seconds = 0;
+    if (absl::SimpleAtoi(line.substr(0, line.find(' ')), &seconds)) {
+      limits.push_back(seconds);
+    }
+  }
+  return limits;
+}
+
+// Bazel's limit less the minute for teardown, as one boot has it.
+constexpr int kWholeLimit = 3540;
+
+TEST_F(RunQemuLimitTest, OneBootHasTheWholeLimit) {
+  env_ = "TEST_TIMEOUT=3600 ";
+  int status = -1;
+  const std::string out = Run("boot.sh", kPassed, &status);
+  EXPECT_EQ(status, 0) << out;
+  EXPECT_EQ(Limits(out), std::vector<int>{kWholeLimit}) << out;
+}
+
+TEST_F(RunQemuLimitTest, EachOfTwoBootsHasWhatIsLeftNotAHalf) {
+  env_ = "TEST_TIMEOUT=3600 ";
+  flags_ = "--boots 2 ";
+  int status = -1;
+  const std::string out = Run("boot.sh", kPassed, &status);
+  EXPECT_EQ(status, 0) << out;
+  const std::vector<int> limits = Limits(out);
+  ASSERT_EQ(limits.size(), 2u) << out;
+  // Each boot here takes well under a second, so each has all but a little
+  // of the limit; a share would be half of it, 1770 s.
+  for (int limit : limits) {
+    EXPECT_LE(limit, kWholeLimit) << out;
+    EXPECT_GT(limit, kWholeLimit / 2) << out;
+  }
+}
+
+// A power cut's boots (one killed at the cut and one for the checks, for each
+// scenario) have the one limit between them too.
+TEST_F(RunQemuLimitTest, APowerCutsBootsHaveWhatIsLeft) {
+  env_ = "TEST_TIMEOUT=3600 FAKE_QEMU_STAYS_AT=dcfs_boot=1 ";
+  flags_ = "--power-cut a,b ";
+  int status = -1;
+  const std::string out =
+      Run("boot.sh", absl::StrCat("DCFS-POWER-CUT-NOW\n", kPassed), &status);
+  EXPECT_EQ(status, 0) << out;
+  const std::vector<int> limits = Limits(out);
+  ASSERT_EQ(limits.size(), 4u) << out;
+  for (int limit : limits) {
+    EXPECT_LE(limit, kWholeLimit) << out;
+    EXPECT_GT(limit, kWholeLimit / 2) << out;  // a share would be 885 s
+  }
+}
+
+// With none of the guests' time left (here a limit of one second, half of
+// which is none), no boot is started: the test is a suspected hang and says
+// so itself, where a boot with no time would have been killed saying nothing
+// of its own.
+TEST_F(RunQemuLimitTest, NoBootIsStartedWithTheLimitUsedUp) {
+  env_ = "TEST_TIMEOUT=1 ";
+  flags_ = "--boots 2 ";
+  int status = -1;
+  std::string out = Run("boot.sh", kPassed, &status);
+  EXPECT_NE(status, 0) << out;
+  EXPECT_TRUE(absl::StrContains(
+      out, "== RESULT: HANG-SUSPECTED (no time for boot 1 of 2) =="))
+      << out;
+  EXPECT_TRUE(Limits(out).empty()) << out;
+  flags_ = "--power-cut a,b ";
+  out = Run("boot.sh", absl::StrCat("DCFS-POWER-CUT-NOW\n", kPassed), &status);
+  EXPECT_NE(status, 0) << out;
+  EXPECT_TRUE(absl::StrContains(out, "== RESULT: HANG-SUSPECTED")) << out;
+  EXPECT_TRUE(Limits(out).empty()) << out;
+}
+
+// A boot whose limit has run out still has a limit: timeout(1) reads 0 as
+// none at all.
+TEST_F(RunQemuLimitTest, ALimitIsNeverNone) {
+  env_ = "TEST_TIMEOUT=3600 DCFS_RUN_DEADLINE=1 ";
+  int status = -1;
+  const std::string out = Run("boot.sh", kPassed, &status);
+  EXPECT_EQ(Limits(out), std::vector<int>{1}) << out;
+}
+
+// An explicit TIMEOUT is each boot's own, as before.
+TEST_F(RunQemuLimitTest, AnExplicitTimeoutIsEachBoots) {
+  env_ = "TEST_TIMEOUT=3600 TIMEOUT=77 ";
+  flags_ = "--boots 2 ";
+  int status = -1;
+  const std::string out = Run("boot.sh", kPassed, &status);
+  EXPECT_EQ(status, 0) << out;
+  EXPECT_EQ(Limits(out), (std::vector<int>{77, 77})) << out;
+}
+
+}  // namespace
+}  // namespace dcfs::testonly

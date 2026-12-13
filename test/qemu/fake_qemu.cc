@@ -4,9 +4,12 @@
 // the file FAKE_QEMU_SERIAL names to its standard output, byte for byte, as
 // the guest's serial console would, and ends as a guest that powered off.
 // With no FAKE_QEMU_SERIAL it does nothing and succeeds: the same binary
-// stands for the mkfs tools, which run-qemu.sh wants as built paths.
+// stands for the mkfs tools, which run-qemu.sh wants as built paths. A guest
+// whose command line has the word FAKE_QEMU_STAYS_AT names (dcfs_boot=1, the
+// boot a power cut kills) goes on running after its last line, until killed.
 #include <cstdio>
 #include <cstdlib>
+#include <future>
 #include <string_view>
 
 int main(int argc, char **argv) {
@@ -23,5 +26,12 @@ int main(int argc, char **argv) {
     std::fwrite(buffer, 1, got, stdout);
   }
   std::fclose(serial);
+  std::fflush(stdout);
+  const char *stays_at = std::getenv("FAKE_QEMU_STAYS_AT");
+  for (int i = 1; stays_at != nullptr && i < argc; ++i) {
+    if (std::string_view(argv[i]).find(stays_at) != std::string_view::npos) {
+      std::promise<void>().get_future().wait();  // until the harness kills it
+    }
+  }
   return 0;
 }

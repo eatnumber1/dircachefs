@@ -275,7 +275,8 @@ they measure what ships (`test/qemu/README.md`, "Which dcfs a guest runs").
 load; time appears only as a hang guard. The rule is not yet fully met; the
 exceptions are listed after the mechanisms. The mechanisms:
 
-- A guest is stopped after `TEST_TIMEOUT` less 60 s, which is the hang guard
+- A guest is stopped after `TEST_TIMEOUT` less 60 s (a later boot of a test
+  of several, after what is left of it), which is the hang guard
   (`test/qemu/README.md`, "Guest timeout"); xfstests adds a per-test limit
   ("xfstests (Phase 17)").
 - Every guest test has the same one-hour time limit; one that fires is

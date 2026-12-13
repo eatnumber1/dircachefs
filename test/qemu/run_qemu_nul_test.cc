@@ -19,56 +19,12 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "gtest/gtest.h"
+#include "test/qemu/run_qemu_fake.h"
 
+namespace dcfs::testonly {
 namespace {
 
-namespace fs = std::filesystem;
-
-class RunQemuNulTest : public testing::Test {
- protected:
-  void SetUp() override {
-    work_ = fs::path(getenv("TEST_TMPDIR")) / "nul";
-    fs::remove_all(work_);
-    fs::create_directories(work_ / "out");
-    for (const char *file : {"kernel", "initrd", "qboot.rom", "mke2fs.conf"}) {
-      std::ofstream(work_ / file) << "";
-    }
-  }
-
-  // Runs run-qemu.sh (with --unit, or a guest script's name) over `log` as
-  // the guest's serial output; returns what it printed and sets `status`.
-  std::string Run(std::string_view mode, std::string_view log, int *status) {
-    std::ofstream(work_ / "canned", std::ios::binary) << log;
-    // run-qemu.sh appends to the serial log: each run starts without one.
-    fs::remove(work_ / "out" / "serial.log");
-    const std::string w = work_.string();
-    // The mkfs tools are never run here (a guest with no disks): the fake
-    // stands for them, since run-qemu.sh refuses a host's path.
-    const std::string fake = fs::absolute(getenv("FAKE_QEMU")).string();
-    const std::string command = absl::StrCat(
-        "FAKE_QEMU_SERIAL=", w, "/canned TEST_TMPDIR=", w,
-        " TEST_UNDECLARED_OUTPUTS_DIR=", w, "/out sh ",
-        fs::absolute(getenv("RUN_QEMU")).string(), " ",
-        mode == "--unit" ? "--unit " : "", "--qemu ", fake, " --qboot ", w,
-        "/qboot.rom --mke2fs ", fake, " --mke2fs-conf ", w,
-        "/mke2fs.conf --mkfs-xfs ", fake, " --mkfs-btrfs ", fake, " ", w,
-        "/kernel ", w, "/initrd ", mode == "--unit" ? "" : mode, " 2>&1");
-    FILE *pipe = popen(command.c_str(), "r");
-    if (pipe == nullptr) {
-      ADD_FAILURE() << "popen failed";
-      return "";
-    }
-    std::string output;
-    char buffer[4096];
-    while (size_t got = fread(buffer, 1, sizeof buffer, pipe)) {
-      output.append(buffer, got);
-    }
-    *status = pclose(pipe);
-    return output;
-  }
-
-  fs::path work_;
-};
+class RunQemuNulTest : public RunQemuFake {};
 
 constexpr std::string_view kMem =
     "MEM total=268435456 min_avail=200000000 peak_used=50000000 "
@@ -135,3 +91,4 @@ TEST_F(RunQemuNulTest, AFailLineIsReadInALogWithANul) {
 }
 
 }  // namespace
+}  // namespace dcfs::testonly

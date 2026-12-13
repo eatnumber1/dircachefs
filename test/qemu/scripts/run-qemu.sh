@@ -290,6 +290,24 @@ case " $* " in
 	fi
 	;;
 esac
+# The boots of one test have one limit between them, not a share each (row
+# F1500: a share failed a slow boot while the test had time left): the parent
+# says when the guests' time ends (Bazel's limit less the teardown's, as for
+# one boot below), and each boot takes what is left of it.
+run_deadline() {
+	case "${TEST_TIMEOUT:-}" in
+	'' | *[!0-9]*) unset DCFS_RUN_DEADLINE && return ;;
+	esac
+	run_left=$((TEST_TIMEOUT > 120 ? TEST_TIMEOUT - 60 : TEST_TIMEOUT / 2))
+	DCFS_RUN_DEADLINE=$(($(date +%s) + run_left))
+	export DCFS_RUN_DEADLINE
+}
+# Whether none of it is left: no boot is started then. An earlier boot used
+# the time, so the test is a suspected hang and says so while it still can.
+run_out_of_time() {
+	[ -n "${DCFS_RUN_DEADLINE:-}" ] &&
+		[ $((DCFS_RUN_DEADLINE - $(date +%s))) -le 0 ]
+}
 if [ "$BOOTS" -gt 1 ] && [ -n "$CUT_SCENARIOS" ]; then
 	echo "run-qemu.sh: --boots and --power-cut exclude each other" >&2
 	exit 1
@@ -297,25 +315,17 @@ fi
 if [ "$BOOTS" -gt 1 ]; then
 	# N boots over one set of disk images (see the usage above). Each child
 	# is a complete run, so each has the verdict, memory and kernel checks
-	# of any boot; the N boots share Bazel's time limit like a power cut's.
+	# of any boot; the N boots have Bazel's time limit between them.
 	boots_dir="${TEST_TMPDIR:-$(mktemp -d)}/boots-disks"
 	rm -rf "$boots_dir"
 	mkdir -p "$boots_dir"
-	case "${TEST_TIMEOUT:-}" in
-	'' | *[!0-9]*) ;;
-	*)
-		boots_share=$(((TEST_TIMEOUT > 120 ? TEST_TIMEOUT - 60 : TEST_TIMEOUT / 2) / BOOTS))
-		if [ "$boots_share" -gt 60 ]; then
-			TEST_TIMEOUT=$((boots_share + 60))
-		else
-			TEST_TIMEOUT=$((boots_share * 2))
-		fi
-		export TEST_TIMEOUT
-		echo "run-qemu.sh: $BOOTS boots, $boots_share s each"
-		;;
-	esac
+	run_deadline
 	boots_k=1
 	while [ "$boots_k" -le "$BOOTS" ]; do
+		if run_out_of_time; then
+			echo "== RESULT: HANG-SUSPECTED (no time for boot $boots_k of $BOOTS) =="
+			exit 1
+		fi
 		echo "run-qemu.sh: boot $boots_k of $BOOTS"
 		if ! "$0" --keep-disks "$boots_dir" --log-name "boot$boots_k.log" \
 			--cmdline "dcfs_boot=$boots_k dcfs_boots=$BOOTS" "$@"; then
@@ -334,32 +344,22 @@ if [ -n "$CUT_SCENARIOS" ]; then
 	cut_dir="${TEST_TMPDIR:-$(mktemp -d)}/cut-disks"
 	cut_rc=0
 	cut_verdict=HANG-SUSPECTED
-	# The 2n boots share Bazel's time limit: each gets 1/(2n) of what each
-	# child would take alone (TEST_TIMEOUT less 60 s; the children work that out
-	# from TEST_TIMEOUT again, so the share is turned back into one).
-	cut_boots=$(($(echo "$CUT_SCENARIOS" | tr , ' ' | wc -w) * 2))
-	case "${TEST_TIMEOUT:-}" in
-	'' | *[!0-9]*) ;;
-	*)
-		cut_share=$(((TEST_TIMEOUT > 120 ? TEST_TIMEOUT - 60 : TEST_TIMEOUT / 2) / cut_boots))
-		if [ "$cut_share" -gt 60 ]; then
-			TEST_TIMEOUT=$((cut_share + 60))
-		else
-			TEST_TIMEOUT=$((cut_share * 2))
-		fi
-		export TEST_TIMEOUT
-		echo "run-qemu.sh: $cut_boots boots, $cut_share s each"
-		;;
-	esac
+	run_deadline
 	for cut_s in $(echo "$CUT_SCENARIOS" | tr , ' '); do
 		rm -rf "$cut_dir"
 		mkdir -p "$cut_dir"
 		echo "run-qemu.sh: power cut '$cut_s': boot 1, killed at the cut"
-		if "$0" --keep-disks "$cut_dir" --log-name "boot1-$cut_s.log" \
+		if run_out_of_time; then
+			echo "run-qemu.sh: power cut '$cut_s': HANG-SUSPECTED (no time left)"
+			cut_rc=1
+		elif "$0" --keep-disks "$cut_dir" --log-name "boot1-$cut_s.log" \
 			--kill-on DCFS-POWER-CUT-NOW \
 			--cmdline "dcfs_cut=kill dcfs_scenario=$cut_s dcfs_boot=1" "$@"; then
 			echo "run-qemu.sh: power cut '$cut_s': boot 2, the checks"
-			if "$0" --keep-disks "$cut_dir" --log-name "boot2-$cut_s.log" \
+			if run_out_of_time; then
+				echo "run-qemu.sh: power cut '$cut_s': HANG-SUSPECTED (no time left)"
+				cut_rc=1
+			elif "$0" --keep-disks "$cut_dir" --log-name "boot2-$cut_s.log" \
 				--cmdline "dcfs_cut=kill dcfs_scenario=$cut_s dcfs_boot=2" "$@"; then
 				echo "run-qemu.sh: power cut '$cut_s': PASS"
 			elif [ -e "$cut_dir/hang-suspected" ]; then
@@ -870,13 +870,17 @@ fi
 # test and every accelerator: Bazel's TEST_TIMEOUT (seconds, from the target's
 # `timeout`, which the macros set to "eternal", 3600) less 60 s for the
 # teardown and the log collection (half of it, if that is under 60 s); the
-# same 3540 s when Bazel did not set it (a manual run). An explicit TIMEOUT
-# beats both (the harness's own tests).
+# same 3540 s when Bazel did not set it (a manual run). A boot of several
+# has what is left of the one limit (run_deadline). An explicit TIMEOUT beats
+# all (the harness's own tests).
 TIMEOUT_SECS=3540
 case "${TEST_TIMEOUT:-}" in
 '' | *[!0-9]*) ;;
 *) TIMEOUT_SECS=$((TEST_TIMEOUT > 120 ? TEST_TIMEOUT - 60 : TEST_TIMEOUT / 2)) ;;
 esac
+[ -z "${DCFS_RUN_DEADLINE:-}" ] ||
+	TIMEOUT_SECS=$((DCFS_RUN_DEADLINE - $(date +%s)))
+[ "$TIMEOUT_SECS" -gt 0 ] || TIMEOUT_SECS=1 # timeout(1) takes 0 for no limit
 TIMEOUT_SECS="${TIMEOUT:-$TIMEOUT_SECS}"
 echo "run-qemu.sh: guest timeout $TIMEOUT_SECS s (TEST_TIMEOUT ${TEST_TIMEOUT:-unset}, TIMEOUT ${TIMEOUT:-unset})"
 

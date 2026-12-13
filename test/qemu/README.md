@@ -451,8 +451,10 @@ per-test tuning and no factor for KVM against TCG. The macros set Bazel's
 `timeout` to `eternal` (3600 s) and refuse a call that sets its own.
 `run-qemu.sh` stops the guest (`timeout`) after `TEST_TIMEOUT` less 60 s
 (3540 s; the same when Bazel set none, a manual run), so Bazel never kills
-the run before the guest's log is collected. `TIMEOUT=<seconds>` in the
-environment overrides that (the harness's own tests).
+the run before the guest's log is collected. A boot of a test of several
+(`--boots`, `--power-cut`) has what is left of that one limit.
+`TIMEOUT=<seconds>` in the environment overrides that (the harness's own
+tests).
 
 A guest that the limit killed before it printed a test's failure has the
 verdict `== RESULT: HANG-SUSPECTED (guest limit N s; ...) ==` and not
@@ -1129,8 +1131,10 @@ Step 11.2 added three things:
   marker and been killed by us, not by the time limit), and the `before`
   scenario is the witness that the kill keeps what the guest synced and loses
   what it did not: a file fsynced on the backing filesystem must be there in
-  boot 2, one written afterwards must not. The 2n boots of a test share its
-  time limit equally. Coverage of each boot 2 is written under its own name.
+  boot 2, one written afterwards must not. The 2n boots of a test have its
+  one time limit between them: each takes what is left of it, and none is
+  started with only the teardown's minute left. Coverage of each boot 2 is
+  written under its own name.
   the model. The `ahead` scenario needs no drop on the backing disk here: the
   journal's commit interval is made long (`-o commit=600` where the
   filesystem takes it) so the creates are still in its running transaction.
