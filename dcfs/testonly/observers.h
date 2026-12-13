@@ -259,6 +259,9 @@ class Observers final : public ProtocolEvents {
   void CheckRunStarted(Context &ctx) override {
     for (ProtocolEvents *o : observers_) o->CheckRunStarted(ctx);
   }
+  void CheckDestroying(Context &ctx, const events::Bookkeeping &fs) override {
+    for (ProtocolEvents *o : observers_) o->CheckDestroying(ctx, fs);
+  }
   void CheckDestroyed(Context &ctx, const events::Bookkeeping &fs) override {
     for (ProtocolEvents *o : observers_) o->CheckDestroyed(ctx, fs);
   }

@@ -613,6 +613,17 @@ void InvariantChecker::ForgetReleasedStaleOpens(const Context &ctx) {
   });
 }
 
+void InvariantChecker::CheckDestroying(Context &ctx,
+                                       const events::Bookkeeping &fs) {
+  Attach(ctx);
+  frames_.push_back(Frame{.label = "DESTROY"});
+  std::optional<FakeBookkeeping> tampered;
+  // The whole bookkeeping, counted again: after Destroy it is empty.
+  FailIfNotOk(CheckBookkeeping(ctx, Seen(fs, tampered), nullptr,
+                               /*destroyed=*/false));
+  frames_.pop_back();
+}
+
 void InvariantChecker::CheckDestroyed(Context &ctx,
                                       const events::Bookkeeping &fs) {
   Attach(ctx);
@@ -996,7 +1007,9 @@ absl::Status InvariantChecker::CheckBookkeeping(
     return Violation(kHeldFds, "held_fds_ is ", held, ", above max_held_fds_ ",
                      fs.HeldFdLimit());
   }
-  if (interest == nullptr || fs.WrittenEntries() <= kRecountLimit) {
+  // A property of WrittenFiles (the count and the entries change together:
+  // its own tests prove it), counted again only by the whole check.
+  if (interest == nullptr) {
     size_t holding = 0;
     fs.ForEachWritten(
         [&](events::Ino, bool holds) { holding += holds ? 1 : 0; });

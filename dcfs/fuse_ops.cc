@@ -112,6 +112,7 @@ void Init(void *userdata, fuse_conn_info *conn) {
 
 void Destroy(void *userdata) {
   auto *fs = static_cast<DirCacheFS *>(userdata);
+  fs->context().events->CheckDestroying(fs->context(), fs->bookkeeping());
   absl::Status s = fs->Destroy();
   LOG_IF(ERROR, !s.ok()) << s;
   fs->context().events->CheckDestroyed(fs->context(), fs->bookkeeping());

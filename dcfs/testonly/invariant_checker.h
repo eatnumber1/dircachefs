@@ -80,14 +80,17 @@
 //   lookup-count  DirCacheFS::lookups_ holds only positive counts, and a
 //       FORGET never drops more lookups than were counted (checked when it
 //       arrives: Forgetting).
-//   held-fds  DirCacheFS::held_fds_ is the number of written_ entries that
-//       hold a descriptor, and at most max_held_fds_.
+//   held-fds  at most max_held_fds_ entries of DirCacheFS::written_ hold a
+//       descriptor. That the count is the number of entries that hold one
+//       is a property of WrittenFiles (dcfs/written_files.h), proved by its
+//       own tests; the whole check counts them again, and DESTROY's
+//       (CheckDestroying, before Destroy empties them) does.
 //   removed-record  a removed record (DirCacheFS::removed_) exists only
 //       while the kernel holds a lookup of its nodeid, and never beside a
 //       written_ entry (RetireRemoved takes it).
-//  The DirCacheFS-wide counts are recounted while written_, removed_ and
-//  the open files hold at most kRecountLimit entries; above that only the
-//  request's own inodes are checked (DESTROY's full check still recounts).
+//  The DirCacheFS-wide counts are recounted while removed_ and the open
+//  files hold at most kRecountLimit entries; above that only the
+//  request's own inodes are checked (DESTROY's check still recounts).
 //  The limit keeps a request's check from growing with the files written
 //  in the run (readdir_boundary_test's 6000 created files made its warm
 //  listing quadratic at 16384).
@@ -173,6 +176,7 @@ class InvariantChecker final : public ProtocolEvents {
                        uint64_t ino, uint64_t nlookup) override;
   void CheckRunStarting(Context &ctx) override;
   void CheckRunStarted(Context &ctx) override;
+  void CheckDestroying(Context &ctx, const events::Bookkeeping &fs) override;
   void CheckDestroyed(Context &ctx, const events::Bookkeeping &fs) override;
   void ChildRowRecorded(Context &ctx, events::Ino dir, events::Ino child,
                         bool filled, bool created) override;

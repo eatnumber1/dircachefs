@@ -782,6 +782,11 @@ class ProtocolEvents {
   // will see.
   virtual void CheckRunStarted(Context &ctx) {}
 
+  // fuse_ops.cc: DESTROY is about to call DirCacheFS::Destroy, which
+  // reconciles and empties the written files, the lookups and the removed
+  // records: the last moment the bookkeeping is as the run left it.
+  virtual void CheckDestroying(Context &ctx, const events::Bookkeeping &fs) {}
+
   // fuse_ops.cc: DESTROY's DirCacheFS::Destroy has returned (the kernel
   // holds no nodeid any more).
   virtual void CheckDestroyed(Context &ctx, const events::Bookkeeping &fs) {}
