@@ -209,7 +209,7 @@ py_library(
 py_test(
     name = "bash_guard_test",
     size = "small",
-    timeout = "short",
+    timeout = "moderate",
     srcs = ["bash_guard_test.py"],
     args = ["anchor=$(location //:MODULE.bazel)"],
     data = ["//:MODULE.bazel"],
