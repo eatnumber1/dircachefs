@@ -1,0 +1,1 @@
+F1500	2026-12-12	Main	after F1499	run-qemu.sh gives each boot of a --power-cut or --boots test a share of the time limit (lines 297-316 and 336-355 at 0bfd0190d; 160 s for fault_power_kill): a verdict that rests on a time bound (found by Product's investigator). Make it one limit for the whole test, each boot's wait ending on its event.	open
