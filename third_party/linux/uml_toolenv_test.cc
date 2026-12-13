@@ -1,16 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The tools a UML kernel build may reach (uml.bzl). The file named by
-// UML_TOOLENV was written by an action with the PATH the kernel's actions
-// have. Its `used TOOL PATH` lines say where each tool the build runs
-// resolves to: it must be a declared input (a path under external/), not a
-// file of the executor's image. Its `absent TOOL found|absent` lines say
-// whether a tool the build must not reach is on the PATH. Its `path DIR`
-// lines are the entries of that PATH, resolved: each must be a declared
-// input. Its `loaded EXE OBJECT` lines are the objects ld.so loaded for the
-// clang and ld.lld the build runs (LD_DEBUG=libs): glibc's own come from the
-// host (below), the rest must be declared inputs, because when a library of
-// clang's lib/ is missing from the action's inputs ld.so falls back to the
-// image's directories without a word.
+// What a UML kernel build may reach (uml.bzl): UML_TOOLENV was written by an
+// action with the actions' own PATH. `used TOOL PATH` lines: where each tool
+// the build runs resolves to; `path DIR`: the entries of that PATH;
+// `loaded EXE OBJECT`: what ld.so loaded for clang and ld.lld. All must be
+// declared inputs (under external/), except glibc's (below). `absent TOOL
+// found|absent`: a tool the build must not reach. A library missing from
+// clang's inputs would load from the image's directories without a word.
 #include <cstdlib>
 #include <fstream>
 #include <string>
