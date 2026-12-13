@@ -249,17 +249,57 @@ TEST_F(MemSamplerTest, TheProgramAnnouncesAfterItsFirstLine) {
 
 TEST_F(MemSamplerTest, AWrongCommandLineIsRefused) {
   // The second has --announce and no RAMDISKS: not a plain command line
-  // whose OUT is "--announce".
+  // whose OUT is "--announce". --once comes after --announce and each flag
+  // once: any other order or repeat, or an unknown flag, leaves the count of
+  // words wrong.
+  std::string out = proc_ + "/o";
   for (const std::vector<std::string> &argv :
        {std::vector<std::string>{"mem_sampler"},
-        std::vector<std::string>{"mem_sampler", "--announce", proc_ + "/o"}}) {
+        std::vector<std::string>{"mem_sampler", "--announce", out},
+        std::vector<std::string>{"mem_sampler", "--once", out},
+        std::vector<std::string>{"mem_sampler", "--announce", "--once", out},
+        std::vector<std::string>{"mem_sampler", "--once", "--announce", out,
+                                 "0"},
+        std::vector<std::string>{"mem_sampler", "--once", "--once", out, "0"},
+        std::vector<std::string>{"mem_sampler", "--announce", "--announce", out,
+                                 "0"},
+        std::vector<std::string>{"mem_sampler", "--twice", out, "0"}}) {
     absl::StatusOr<ProgramRun> run =
         RunProgram(kProgram, argv, Capture::kOutput);
     ASSERT_TRUE(run.ok()) << run.status();
     EXPECT_TRUE(WIFEXITED(run->wait_status));
     EXPECT_EQ(WEXITSTATUS(run->wait_status), kUsageStatus);
-    EXPECT_EQ(run->output, "usage: mem_sampler [--announce] OUT RAMDISKS\n");
+    EXPECT_EQ(run->output,
+              "usage: mem_sampler [--announce] [--once] OUT RAMDISKS\n");
   }
+}
+
+// --once: one sample, one line, and the program ends by itself with status 0.
+TEST_F(MemSamplerTest, OnceTakesOneSampleAndReturns) {
+  std::string out = proc_ + "/memstat";
+  absl::StatusOr<ProgramRun> run = RunProgram(
+      kProgram, std::vector<std::string>{"mem_sampler", "--once", out, "0"},
+      Capture::kOutput);
+  ASSERT_TRUE(run.ok()) << run.status();
+  EXPECT_TRUE(WIFEXITED(run->wait_status));
+  EXPECT_EQ(WEXITSTATUS(run->wait_status), 0);
+  EXPECT_EQ(run->output, "");
+  std::string text = ReadText(out);
+  EXPECT_EQ(text.rfind("MEM total=", 0), 0u) << text;
+  EXPECT_NE(text.find(" samples=1 "), std::string::npos) << text;
+}
+
+TEST_F(MemSamplerTest, OnceAfterAnnounceAnnouncesAndReturns) {
+  std::string out = proc_ + "/memstat";
+  absl::StatusOr<ProgramRun> run = RunProgram(
+      kProgram,
+      std::vector<std::string>{"mem_sampler", "--announce", "--once", out, "0"},
+      Capture::kOutput);
+  ASSERT_TRUE(run.ok()) << run.status();
+  EXPECT_TRUE(WIFEXITED(run->wait_status));
+  EXPECT_EQ(WEXITSTATUS(run->wait_status), 0);
+  EXPECT_EQ(run->output, "first\n");
+  EXPECT_NE(ReadText(out).find(" samples=1 "), std::string::npos);
 }
 
 // T1: each of the two names counts by itself.
