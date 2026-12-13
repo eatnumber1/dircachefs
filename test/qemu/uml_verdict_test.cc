@@ -530,6 +530,31 @@ TEST(UmlNeedsTest, AnotherTestsRowsAreNotThisTests) {
   EXPECT_THAT(NeedsRefusal("//a:t", "//a:tt | scsi | y\n", ""), IsEmpty());
 }
 
+TEST(UmlTimeTravelTest, ATestThatNeedsRealTimeIsRefusedAndNamed) {
+  const std::string refusal = TimeTravelRefusal(
+      "//a:t", "//a:t | module_xfs | x\n//a:t | real_time | y\n");
+  EXPECT_THAT(refusal, HasSubstr("//a:t needs real_time"));
+  EXPECT_THAT(refusal, HasSubstr("time-travel"));
+}
+
+TEST(UmlTimeTravelTest, ATestWithOtherNeedsOnlyIsAccepted) {
+  EXPECT_THAT(TimeTravelRefusal("//a:t", "//a:t | module_xfs | x\n"),
+              IsEmpty());
+  EXPECT_THAT(TimeTravelRefusal("//a:t", ""), IsEmpty());
+}
+
+TEST(UmlTimeTravelTest, AnotherTestsRealTimeRowIsNotThisTests) {
+  EXPECT_THAT(TimeTravelRefusal("//a:t", "//a:tt | real_time | y\n"),
+              IsEmpty());
+}
+
+TEST(UmlTimeTravelTest, TheKernelGetsPlainTimeTravelOnlyWhenAsked) {
+  // Plain `time-travel`, not `=inf-cpu` or `=ext:`: the guest's CPU time is
+  // real, and nothing outside the guest schedules it.
+  EXPECT_THAT(KernelWords(true), ::testing::ElementsAre("time-travel"));
+  EXPECT_THAT(KernelWords(false), IsEmpty());
+}
+
 std::optional<std::string> Env(
     const std::vector<std::pair<std::string, std::string>> &set,
     std::string_view name) {
