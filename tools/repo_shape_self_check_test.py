@@ -5830,8 +5830,10 @@ def main():
     rest = []
     for arg in sys.argv[1:]:
         if arg.startswith("anchor="):
+            # Not realpath: the declared files are beside the anchor in the
+            # runfiles, and its real path is the checkout.
             REAL["root"] = os.path.dirname(
-                os.path.realpath(arg[len("anchor="):]))
+                os.path.abspath(arg[len("anchor="):]))
         elif arg.startswith("settings_fixture="):
             REAL["settings_fixture"] = arg[len("settings_fixture="):]
         elif arg.startswith("kernel_layer_fixture="):

@@ -37,6 +37,16 @@ filegroup(
     visibility = ["//tools:__pkg__"],
 )
 
+# Every file of guest/: the scripts and lists the checks of the guest tests
+# read (//tools:guest_test_sources). //tools:tree_files_test compares it with
+# `git ls-files test/qemu/guest`.
+filegroup(
+    name = "tree_guest",
+    testonly = 1,
+    srcs = glob(["guest/**"]),
+    visibility = ["//tools:__pkg__"],
+)
+
 # What the images hold of the guest scripts: guest/init, the script every guest
 # sources and the kernel-bug reproducers. Not the tests' scripts: each test
 # gets those as an archive of its own (qemu_test.bzl, scripts_cpio).

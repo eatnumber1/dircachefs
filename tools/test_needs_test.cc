@@ -6,8 +6,9 @@
 // or load a kernel module without declaring it; a need that only a reader can
 // judge (smp, real_time) is listed by hand with its evidence, and every test
 // with two or more CPUs is accounted for by `smp` or `cpus_faster`.
-// Reads //tools:test_graph and test/qemu/guest/io_budgets.txt, and the real
-// tree through MODULE.bazel.
+// Reads //tools:test_graph and test/qemu/guest/io_budgets.txt, and the
+// tree's sources and BUILD files from the runfiles
+// (//tools:guest_test_sources, //tools:all_build_files).
 #include <algorithm>
 #include <cstdlib>
 #include <filesystem>
@@ -139,7 +140,7 @@ std::vector<std::string> ListIds(const fs::path &path, const fs::path &root,
   std::ifstream in(path);
   if (!in) {
     problems->push_back(absl::StrCat(label, ": cannot read the list ",
-                                     fs::relative(path, root).string()));
+                                     path.lexically_relative(root).string()));
     return ids;
   }
   std::string line;
@@ -257,10 +258,17 @@ std::map<std::string, std::string> Derived(
     const fs::path &xfstests_tests, std::vector<std::string> *problems) {
   const Rule &rule = rules.at(label);
   std::map<std::string, std::string> needs;
+  // Every own file is read, here and below; one that is missing is a
+  // problem (once), also for a test that forces TCG.
+  const std::vector<std::string> own =
+      guest_graph::ExistingOwnFiles(label, rules, root, problems);
   if (!rule.env_names.contains(std::string(guest_graph::kForceTcg))) {
-    const std::vector<std::string> reads =
-        guest_graph::AcceleratorReads(label, rules, root, problems);
-    if (!reads.empty()) needs["kvm"] = reads.front();
+    for (const std::string &file : own) {
+      const std::vector<std::string> reads = guest_graph::Reads(
+          guest_graph::PathOf(file, root), root, guest_graph::Switches());
+      if (!reads.empty() && !needs.contains("kvm"))
+        needs["kvm"] = reads.front();
+    }
   }
   if (budgeted.contains(label)) needs["held_budgets"] = "io_budgets.txt";
   static const auto *const kKprobes = new std::vector<guest_graph::Switch>{
@@ -316,12 +324,8 @@ std::map<std::string, std::string> Derived(
     }
     return "";
   };
-  for (const std::string &file : guest_graph::OwnFiles(label, rules, root)) {
+  for (const std::string &file : own) {
     const fs::path path = guest_graph::PathOf(file, root);
-    if (!absl::StartsWith(file, "//") || rules.contains(file) ||
-        !fs::exists(path)) {
-      continue;
-    }
     for (const std::string &read : guest_graph::Reads(path, root, *kSwitches)) {
       needs.emplace(need_of(read), read);
     }
@@ -701,6 +705,24 @@ TEST_F(FixtureTest, ATestThatForcesTcgNeedsNoKvm) {
   Guest guest;
   guest.env = "DCFS_FORCE_TCG";
   EXPECT_THAT(Check({guest}, {{"a.sh", "[ -w /dev/kvm ]\n"}}, ""), IsEmpty());
+}
+
+TEST_F(FixtureTest, AnOwnFileOfATestThatForcesTcgIsStillRequired) {
+  Guest guest;
+  guest.env = "DCFS_FORCE_TCG";
+  EXPECT_THAT(Check({guest}, {}, ""),
+              ElementsAre("//t:a_test: its own file //t:a.sh does not exist"));
+}
+
+TEST_F(FixtureTest, AnOwnFileThatDoesNotExistIsAProblem) {
+  EXPECT_THAT(Check({Guest{}}, {}, ""),
+              ElementsAre("//t:a_test: its own file //t:a.sh does not exist"));
+}
+
+TEST_F(FixtureTest, ASourcedFileThatDoesNotExistIsAProblem) {
+  EXPECT_THAT(Check({Guest{}}, {{"a.sh", ". lib_gone.sh\n"}}, ""),
+              ElementsAre("//t:a_test: //t:a.sh sources lib_gone.sh, which "
+                          "is no file of the tree"));
 }
 
 TEST_F(FixtureTest, ABudgetedTestWithNoRowFails) {
@@ -1669,9 +1691,11 @@ fs::path XfstestsTests() {
 class RealTreeTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    const char *anchor = std::getenv("MODULE_BAZEL");
+    // The root of the runfiles, where Bazel declared the tree's files; not
+    // canonical, which would leave them for the real checkout.
+    const char *anchor = std::getenv("TREE_ANCHOR");
     ASSERT_NE(anchor, nullptr);
-    root_ = fs::canonical(anchor).parent_path();
+    root_ = fs::absolute(anchor).parent_path();
     rules_ = guest_graph::ReadGraph(
         absl::StrCat(Slurp("TEST_GRAPH"), Slurp("MANUAL_TEST_GRAPH")));
     for (std::string_view line : absl::StrSplit(Slurp("IO_BUDGETS"), '\n')) {

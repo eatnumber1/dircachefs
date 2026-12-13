@@ -40,13 +40,17 @@ def wanted(path):
     return True
 
 
-def tracked_files(root):
-    """The formatter's files: `git ls-files` under `root`, filtered."""
-    out = subprocess.run(
-        ["git", "ls-files", "--", "*.c", "*.cc", "*.h"],
-        cwd=root, capture_output=True, text=True, check=True).stdout
+def tracked_files(root, listed=None):
+    """The formatter's files: `listed` or else `git ls-files` under `root`,
+    filtered. A check that runs where there is no git (Bazel's runfiles) is
+    handed the list of C and C++ files it was declared."""
+    if listed is None:
+        listed = subprocess.run(
+            ["git", "ls-files", "--", "*.c", "*.cc", "*.h"],
+            cwd=root, capture_output=True, text=True,
+            check=True).stdout.splitlines()
     carried = repo_shape.unmodified_copies(root)
-    return [path for path in out.splitlines()
+    return [path for path in listed
             if wanted(path) and path not in carried]
 
 

@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Every tracked C and C++ file is formatted (plan step 7.6a).
 
-The check runs over the real source tree (found through MODULE.bazel's
-symlink, as repo_shape_test does), so it sees the files `bazel run
-//tools:format` sees. The test is tagged `external`: it is never served from
-the test cache.
+The check runs over the C and C++ files Bazel declares as its data
+(//tools:all_cpp_files, in the CPP_FILES environment variable) and not over
+the real checkout, so it is cached and runs on a remote executor.
+//tools:tree_files_test says the declared files are the ones git tracks, so
+the files are the ones `bazel run //tools:format` sees. argv:
+`anchor=<the root's BUILD.bazel>`, `clang_format=` and `style=`, then
+unittest's.
 """
 
 import os
@@ -18,10 +21,16 @@ import format
 ROOT = {}
 
 
+def declared_cpp_files():
+    """The C and C++ files of the tree, as Bazel declared them."""
+    return [path[2:] if path.startswith("./") else path
+            for path in os.environ["CPP_FILES"].split()]
+
+
 class FormatTest(unittest.TestCase):
 
     def test_every_tracked_c_and_cxx_file_is_formatted(self):
-        files = format.tracked_files(ROOT["root"])
+        files = format.tracked_files(ROOT["root"], declared_cpp_files())
         self.assertTrue(files)
         rc, bad, diagnostics = format.check(
             ROOT["clang_format"], ROOT["style"], ROOT["root"], files)
@@ -93,8 +102,10 @@ def main():
     rest = []
     for arg in sys.argv[1:]:
         if arg.startswith("anchor="):
+            # Not realpath: a local run's runfiles are links into the
+            # checkout, and the declared files are beside the anchor.
             ROOT["root"] = os.path.dirname(
-                os.path.realpath(arg[len("anchor="):]))
+                os.path.abspath(arg[len("anchor="):]))
         elif arg.startswith("clang_format="):
             ROOT["clang_format"] = os.path.abspath(
                 arg[len("clang_format="):])

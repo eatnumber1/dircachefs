@@ -3,7 +3,9 @@
 // lists (tools/tree_files.bzl) against `git ls-files` of the real checkout, so
 // a package missing from them or an untracked file in a glob fails. The one
 // check that asks git: `external` and local. The lists are the environment
-// variables BUILD_FILES, CPP_FILES, RULE_FILES and DOC_FILES.
+// variables BUILD_FILES, CPP_FILES, GUEST_FILES (everything under
+// test/qemu/guest), PROTO_FILES, QUERY_FILES (tools/style_matchers/*.query),
+// RULE_FILES and DOC_FILES.
 #include <array>
 #include <cstdio>
 #include <cstdlib>
@@ -27,6 +29,9 @@ using ::testing::IsEmpty;
 
 constexpr size_t kReadSize = 4096;
 constexpr std::string_view kRulesDirectory = "docs/rules/";
+constexpr std::string_view kGuestDirectory = "test/qemu/guest/";
+constexpr std::string_view kMatcherDirectory = "tools/style_matchers/";
+constexpr std::string_view kFormatIgnore = ".clang-format-ignore";
 
 std::string Env(const char *name) {
   const char *value = std::getenv(name);
@@ -52,6 +57,21 @@ bool IsBuildFile(std::string_view path) {
 bool IsCppFile(std::string_view path) {
   return absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".h") ||
          absl::EndsWith(path, ".c");
+}
+
+// A matcher's query file: *.query directly in tools/style_matchers.
+bool IsQueryFile(std::string_view path) {
+  return absl::ConsumePrefix(&path, kMatcherDirectory) &&
+         absl::EndsWith(path, ".query") && !absl::StrContains(path, '/');
+}
+
+bool IsFormatIgnoreFile(std::string_view path) {
+  return path == kFormatIgnore ||
+         absl::EndsWith(path, absl::StrCat("/", kFormatIgnore));
+}
+
+bool IsProtoFile(std::string_view path) {
+  return absl::EndsWith(path, ".proto");
 }
 
 // The differences between a declared list and the tracked files it should
@@ -140,6 +160,31 @@ TEST_F(TreeFilesTest, EveryBuildFileIsDeclared) {
 TEST_F(TreeFilesTest, EveryCppFileIsDeclared) {
   EXPECT_THAT(Differences(Declared("CPP_FILES"), Tracked(IsCppFile)),
               IsEmpty());
+}
+
+TEST_F(TreeFilesTest, EveryProtoFileIsDeclared) {
+  EXPECT_THAT(Differences(Declared("PROTO_FILES"), Tracked(IsProtoFile)),
+              IsEmpty());
+}
+
+TEST_F(TreeFilesTest, EveryStyleMatcherQueryIsDeclared) {
+  EXPECT_THAT(Differences(Declared("QUERY_FILES"), Tracked(IsQueryFile)),
+              IsEmpty());
+}
+
+// clang-format reads a .clang-format-ignore file of the directories above each
+// file, and //tools:format_test is handed the C and C++ files and no such
+// file: one would make `bazel run //tools:format` and the test disagree.
+TEST_F(TreeFilesTest, NoTrackedFileTellsClangFormatToIgnoreFiles) {
+  EXPECT_THAT(Tracked(IsFormatIgnoreFile), IsEmpty());
+}
+
+TEST_F(TreeFilesTest, EveryGuestFileIsDeclared) {
+  EXPECT_THAT(
+      Differences(Declared("GUEST_FILES"), Tracked([](const std::string &path) {
+                    return absl::StartsWith(path, kGuestDirectory);
+                  })),
+      IsEmpty());
 }
 
 TEST_F(TreeFilesTest, EveryRuleFileIsDeclared) {

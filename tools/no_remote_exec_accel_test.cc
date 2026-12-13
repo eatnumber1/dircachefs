@@ -6,7 +6,8 @@
 // guest script, a qemu_cc_test's binary srcs; a helper that defines a switch
 // is not a read of it. A test that sets DCFS_FORCE_TCG runs under TCG
 // everywhere, so it needs no tag. Reads //tools:test_graph and
-// //tools:no_remote_exec_tests, and the real tree through MODULE.bazel.
+// //tools:no_remote_exec_tests, and the tree's sources from the runfiles
+// (//tools:guest_test_sources).
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
@@ -47,8 +48,11 @@ std::vector<std::string> UntaggedReaders(
     const std::set<std::string> &tagged, const fs::path &root) {
   std::vector<std::string> problems;
   for (const auto &[label, rule] : rules) {
-    if (!guest_graph::RunsQemu(rule) || tagged.contains(label) ||
+    if (!guest_graph::RunsQemu(rule)) continue;
+    if (tagged.contains(label) ||
         rule.env_names.contains(std::string(kForceTcg))) {
+      // Nothing to read, but the files are still the check's to find.
+      guest_graph::ExistingOwnFiles(label, rules, root, &problems);
       continue;
     }
     for (const std::string &read :
@@ -326,6 +330,34 @@ TEST_F(FixtureTest, AnOwnFileThatDoesNotExistIsAProblem) {
               ElementsAre("//t:a_test: its own file //t:a.sh does not exist"));
 }
 
+// An own file that is not in the runfiles is a problem for a test that sets
+// DCFS_FORCE_TCG too: it reads nothing, but its files are still the check's.
+TEST_F(FixtureTest, AnOwnFileOfATestThatForcesTcgIsStillRequired) {
+  EXPECT_THAT(Check({}, ShTest("a_test", {"a.sh"}, "a.sh", "DCFS_FORCE_TCG")),
+              ElementsAre("//t:a_test: its own file //t:a.sh does not exist"));
+}
+
+// A script that sources a file the tree does not have is a problem, not a
+// script that reads less.
+TEST_F(FixtureTest, ASourcedFileThatDoesNotExistIsAProblem) {
+  EXPECT_THAT(Check({{"a.sh", ". lib_gone.sh\n"}}, ShCase()),
+              ElementsAre("//t:a_test: //t:a.sh sources lib_gone.sh, which "
+                          "is no file of the tree"));
+}
+
+// On a local run the runfiles are symlinks into the checkout: a read is named
+// by its path under the root, not by where the link leads.
+TEST_F(FixtureTest, ASymlinkedFileIsNamedByItsPathUnderTheRoot) {
+  const fs::path checkout = root_.parent_path() / "checkout_elsewhere";
+  fs::create_directories(checkout);
+  std::ofstream(checkout / "a.sh") << "[ -n \"$DCFS_FORCE_TCG\" ]\n";
+  fs::remove(root_ / "t" / "a.sh");
+  fs::create_symlink(checkout / "a.sh", root_ / "t" / "a.sh");
+  EXPECT_THAT(UntaggedReaders(ReadGraph(ShCase()), {}, root_),
+              ElementsAre("//t:a_test lacks the tag no-remote-exec: "
+                          "t/a.sh:1 reads DCFS_FORCE_TCG"));
+}
+
 // One line for each switch of the table, so that removing one fails.
 TEST_F(FixtureTest, EachSwitchIsFound) {
   const std::vector<std::pair<std::string, std::string>> cases = {
@@ -364,9 +396,11 @@ std::string Slurp(const char *variable) {
 class RealTreeTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    const char *anchor = std::getenv("MODULE_BAZEL");
+    // The root of the runfiles, where Bazel declared the tree's files; not
+    // canonical, which would leave them for the real checkout.
+    const char *anchor = std::getenv("TREE_ANCHOR");
     ASSERT_NE(anchor, nullptr);
-    root_ = fs::canonical(anchor).parent_path();
+    root_ = fs::absolute(anchor).parent_path();
     for (std::string_view line : absl::StrSplit(Slurp("TAGGED_TESTS"), '\n')) {
       if (!line.empty()) tagged_.insert(std::string(line));
     }

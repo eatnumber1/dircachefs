@@ -179,7 +179,8 @@ std::string Sourced(std::string_view raw) {
 // the files in its `data` that the script sources, as far as they go.
 std::vector<std::string> OwnFiles(const std::string &label,
                                   const std::map<std::string, Rule> &rules,
-                                  const fs::path &root) {
+                                  const fs::path &root,
+                                  std::vector<std::string> *problems) {
   const Rule &test = rules.at(label);
   const std::string package = label.substr(0, label.find(':') + 1);
   std::vector<std::string> files;
@@ -257,11 +258,19 @@ std::vector<std::string> OwnFiles(const std::string &label,
           file.substr(0, file.find(':') + 1),
           slash == std::string::npos ? "" : colon_path.substr(0, slash + 1),
           name);
+      bool found = false;
       for (const std::string &candidate :
            {absl::StrCat("//test/qemu:guest/", name), beside}) {
-        if (!DefinesSwitch(candidate) && fs::exists(PathOf(candidate, root))) {
+        if (DefinesSwitch(candidate)) {
+          found = true;
+        } else if (fs::exists(PathOf(candidate, root))) {
+          found = true;
           pending.push_back(candidate);
         }
+      }
+      if (!found && problems != nullptr) {
+        problems->push_back(absl::StrCat(label, ": ", file, " sources ", name,
+                                         ", which is no file of the tree"));
       }
     }
   }
@@ -311,8 +320,8 @@ std::vector<std::string> Reads(const fs::path &path, const fs::path &root,
           (s.regex.empty() ||
            std::regex_search(std::string(line),
                              std::regex(std::string(s.regex))))) {
-        reads.push_back(absl::StrCat(fs::relative(path, root).string(), ":",
-                                     number, " reads ", s.name));
+        reads.push_back(absl::StrCat(path.lexically_relative(root).string(),
+                                     ":", number, " reads ", s.name));
       }
     }
   }
@@ -374,20 +383,30 @@ int Cpus(const Rule &rule) {
   return 1;
 }
 
+std::vector<std::string> ExistingOwnFiles(
+    const std::string &label, const std::map<std::string, Rule> &rules,
+    const fs::path &root, std::vector<std::string> *problems) {
+  std::vector<std::string> existing;
+  for (const std::string &file : OwnFiles(label, rules, root, problems)) {
+    // A label that is a rule is a generated file: not a source to read.
+    if (!absl::StartsWith(file, "//") || rules.contains(file)) continue;
+    if (fs::exists(PathOf(file, root))) {
+      existing.push_back(file);
+    } else {
+      problems->push_back(
+          absl::StrCat(label, ": its own file ", file, " does not exist"));
+    }
+  }
+  return existing;
+}
+
 std::vector<std::string> AcceleratorReads(
     const std::string &label, const std::map<std::string, Rule> &rules,
     const fs::path &root, std::vector<std::string> *problems) {
   std::vector<std::string> reads;
-  for (const std::string &file : OwnFiles(label, rules, root)) {
-    // A label that is a rule is a generated file: not a source to read.
-    if (!absl::StartsWith(file, "//") || rules.contains(file)) continue;
-    const fs::path path = PathOf(file, root);
-    if (!fs::exists(path)) {
-      problems->push_back(
-          absl::StrCat(label, ": its own file ", file, " does not exist"));
-      continue;
-    }
-    for (std::string &read : Reads(path, root, Switches())) {
+  for (const std::string &file :
+       ExistingOwnFiles(label, rules, root, problems)) {
+    for (std::string &read : Reads(PathOf(file, root), root, Switches())) {
       reads.push_back(std::move(read));
     }
   }

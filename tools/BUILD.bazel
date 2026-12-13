@@ -225,30 +225,28 @@ py_binary(
     deps = [":format_lib"],
 )
 
-# Every tracked C and C++ file is formatted. The tree is read through the real
-# path of MODULE.bazel, as repo_shape_test does, because the list is git's
-# (the same as the run's): a filegroup of the packages' sources would miss
-# the subpackages' files. Tagged `external`, never cached.
+# Every tracked C and C++ file is formatted. The files are the test's declared
+# data (:all_cpp_files, the tracked ones: //tools:tree_files_test says so), and
+# so is the manifest of carried copies, the one other file the list reads.
 py_test(
     name = "format_test",
     size = "small",
     timeout = "moderate",
     srcs = ["format_test.py"],
     args = [
-        "anchor=$(location //:MODULE.bazel)",
+        "anchor=$(location //:tree_build)",
         "clang_format=$(rootpath @dcfs_llvm//:bin/clang-format)",
         "style=$(rootpath //:.clang-format)",
     ],
     data = [
+        ":all_cpp_files",
+        ":carried_copies.txt",
         "//:.clang-format",
-        "//:MODULE.bazel",
+        "//:tree_build",
         "@dcfs_llvm//:bin/clang-format",
     ],
+    env = {"CPP_FILES": "$(rootpaths :all_cpp_files)"},
     main = "format_test.py",
-    tags = [
-        "external",
-        "no-remote-exec",
-    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":format_lib"],
 )
@@ -703,8 +701,10 @@ py_test(
 
 # Self-check of the repo_shape checks, and of its command line, over fixture
 # trees (26.1, 25.51). Its error messages are checked against the rule
-# anchors of the real docs (25.68), so it reads the workspace like
-# repo_shape_test does: `external`, never cached.
+# anchors of the real docs (25.68), and some checks run over the real lists:
+# the files it reads of the workspace are its declared data (the lists and
+# pins below, //:rule_files, the two headers of the path wrappers), found
+# through the anchor //:tree_build.
 py_test(
     name = "repo_shape_self_check_test",
     size = "small",
@@ -717,20 +717,33 @@ py_test(
     timeout = "moderate",
     srcs = ["repo_shape_self_check_test.py"],
     args = [
-        "anchor=$(location //:MODULE.bazel)",
+        "anchor=$(location //:tree_build)",
         "settings_fixture=$(rootpath :approved_settings_fixture_sources)",
         "kernel_layer_fixture=$(rootpath :host_kernel_layer_fixture_graph)",
     ],
     data = [
-        "//:MODULE.bazel",
+        ":approved_settings.txt",
         ":approved_settings_fixture_sources",
         ":host_kernel_layer_fixture_graph",
+        ":host_tests_kernel_layer.txt",
+        ":repo_shape_bazel_clients.txt",
+        ":repo_shape_fds_never_paths.txt",
+        ":repo_shape_libraries.txt",
+        ":repo_shape_models.txt",
+        ":repo_shape_one_copy.txt",
+        "//:MODULE.bazel",
+        "//:MODULE.bazel.lock",
+        "//:rule_files",
+        "//:tree_build",
+        "//dcfs:backing_syscalls.h",
+        "//dcfs:shipped_deps.txt",
+        "//dcfs:syscalls.h",
+        "//third_party/debian:debs.lock",
+        "//tools/sbom:debian_sources.tsv",
+        "//tools/sbom:pins.json",
+        "//tools/style_matchers:matchers",
     ],
     deps = [":repo_shape_lib"],
-    tags = [
-        "external",
-        "no-remote-exec",
-    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
@@ -1722,12 +1735,18 @@ cc_test(
         "//:MODULE.bazel",
         "//:docs_for_totw",
         "//:rule_files",
+        "//dcfs/testonly:status_wire.proto",
+        "//test/qemu:tree_guest",
+        "//tools/style_matchers:matchers",
     ],
     env = {
         "BUILD_FILES": "$(rootpaths :all_build_files)",
         "CPP_FILES": "$(rootpaths :all_cpp_files)",
         "DOC_FILES": "$(rootpaths //:docs_for_totw) $(rootpath //:.claude/settings.json)",
+        "GUEST_FILES": "$(rootpaths //test/qemu:tree_guest)",
         "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
+        "PROTO_FILES": "$(rootpath //dcfs/testonly:status_wire.proto)",
+        "QUERY_FILES": "$(rootpaths //tools/style_matchers:matchers)",
         "RULE_FILES": "$(rootpaths //:rule_files)",
     },
     tags = [
@@ -1869,30 +1888,41 @@ cc_library(
     ],
 )
 
+# The files the checks of the guest tests read as the tests' own sources: every
+# C and C++ file, the one .proto file and everything under test/qemu/guest
+# (scripts, lists, init). //tools:tree_files_test compares each part with
+# `git ls-files`.
+filegroup(
+    name = "guest_test_sources",
+    testonly = True,
+    srcs = [
+        ":all_cpp_files",
+        "//dcfs/testonly:status_wire.proto",
+        "//test/qemu:tree_guest",
+    ],
+)
+
 # A guest test whose own script or source reads the accelerator (DCFS_FORCE_TCG,
 # dcfs_accel, /dev/kvm, the CPUID hypervisor signature: the test lists them)
 # takes another branch without KVM, so on an executor's TCG it could pass
-# without testing what it claims: it carries no-remote-exec. Reads the files
-# through MODULE.bazel's real path, so it is `external` (never cached).
+# without testing what it claims: it carries no-remote-exec. Reads the tests'
+# sources from its runfiles (:guest_test_sources).
 cc_test(
     name = "no_remote_exec_accel_test",
     size = "small",
     timeout = "moderate",
     srcs = ["no_remote_exec_accel_test.cc"],
     data = [
+        ":guest_test_sources",
         ":no_remote_exec_tests",
         ":test_graph",
-        "//:MODULE.bazel",
+        "//:tree_build",
     ],
     env = {
-        "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
         "TAGGED_TESTS": "$(rootpath :no_remote_exec_tests)",
         "TEST_GRAPH": "$(rootpath :test_graph)",
+        "TREE_ANCHOR": "$(rootpath //:tree_build)",
     },
-    tags = [
-        "external",
-        "no-remote-exec",
-    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":guest_test_graph",
@@ -2024,8 +2054,8 @@ genrule(
 # test/qemu/test_needs.txt says what each guest test needs of the machine it
 # runs on. This derives what the sources, the runner flags, the modules bundle
 # and io_budgets.txt show and requires a row for it, and it accounts for every
-# test with two or more CPUs. Reads the files through MODULE.bazel's real
-# path, so it is `external` (never cached).
+# test with two or more CPUs. Reads the tests' sources (:guest_test_sources)
+# and the BUILD files (:all_build_files) from its runfiles.
 cc_test(
     name = "test_needs_test",
     size = "small",
@@ -2035,11 +2065,13 @@ cc_test(
         "@xfstests//:scripts",
         "@alpine_gawk//:gawk",
         "//test/qemu:guest/xfstests.shard.awk",
+        ":all_build_files",
+        ":guest_test_sources",
         ":guest_tests_without_needs.txt",
         ":test_needs_fit",
         ":manual_test_graph",
         ":test_graph",
-        "//:MODULE.bazel",
+        "//:tree_build",
         ":test_roots.bzl",
         "//test/qemu:guest/io_budgets.txt",
         "//test/qemu:need_kernel_config.txt",
@@ -2049,20 +2081,16 @@ cc_test(
         "FIT_FILE": "$(rootpath :guest_tests_without_needs.txt)",
         "IO_BUDGETS": "$(rootpath //test/qemu:guest/io_budgets.txt)",
         "MANUAL_TEST_GRAPH": "$(rootpath :manual_test_graph)",
-        "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
         "NEED_KERNEL_CONFIG": "$(rootpath //test/qemu:need_kernel_config.txt)",
         "TEST_ROOTS_BZL": "$(rootpath :test_roots.bzl)",
         "TEST_GRAPH": "$(rootpath :test_graph)",
         "TEST_NEEDS": "$(rootpath //test/qemu:test_needs.txt)",
         "TEST_NEEDS_FIT": "$(rootpath :test_needs_fit)",
+        "TREE_ANCHOR": "$(rootpath //:tree_build)",
         "XFSTESTS_GAWK": "$(rootpath @alpine_gawk//:gawk)",
         "XFSTESTS_SCRIPTS": "$(rootpaths @xfstests//:scripts)",
         "XFSTESTS_SHARD_AWK": "$(rootpath //test/qemu:guest/xfstests.shard.awk)",
     },
-    tags = [
-        "external",
-        "no-remote-exec",
-    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":guest_test_graph",

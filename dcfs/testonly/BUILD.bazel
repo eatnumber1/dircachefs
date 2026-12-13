@@ -195,6 +195,11 @@ qemu_cc_test(
     ],
 )
 
+# The one .proto file of the tree: a source of a guest test, which
+# //tools:guest_test_sources hands to the checks that read it.
+# //tools:tree_files_test says it is the only tracked .proto file.
+exports_files(["status_wire.proto"])
+
 proto_library(
     name = "status_wire_proto",
     srcs = ["status_wire.proto"],

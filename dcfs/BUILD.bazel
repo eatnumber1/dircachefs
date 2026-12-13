@@ -2094,10 +2094,12 @@ qemu_cc_test(
 )
 
 exports_files([
+    "backing_syscalls.h",  # //tools:repo_shape_self_check_test
     "main.cc",
     "mount_dcfs.cc",  # man/flags_consistency_test.py
     "schema.sql",
     "shipped_deps.txt",  # the golden of //tools:shipped_deps_test (step 26.9)
+    "syscalls.h",  # //tools:repo_shape_self_check_test
     "version.h",
 ])
 

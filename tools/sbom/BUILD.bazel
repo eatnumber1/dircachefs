@@ -10,7 +10,10 @@ tree_files()
 
 # //third_party/llvm:source_overlay_test ties the SBOM's llvm-project pin to
 # the source archive's tag.
-exports_files(["pins.json"])
+exports_files([
+    "debian_sources.tsv",
+    "pins.json",
+])
 
 # SBOMs of the pins, for OSV-Scanner (plan step 5.3; README.md here): the
 # shipped one gates, the test-only one is informational.

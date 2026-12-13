@@ -66,10 +66,21 @@ std::filesystem::path PathOf(const std::string &label,
 
 // The labels of the sources of one guest test: a qemu_cc_test's binary and
 // the repository libraries it links, a qemu_test's guest script and the files
-// it sources.
+// it sources. A file a script sources that is in none of the places the guest
+// finds it is dropped (by the callers that pass no `problems`:
+// guest_script_closure_test) or, with `problems`, added to it as a line.
 std::vector<std::string> OwnFiles(const std::string &label,
                                   const std::map<std::string, Rule> &rules,
-                                  const std::filesystem::path &root);
+                                  const std::filesystem::path &root,
+                                  std::vector<std::string> *problems = nullptr);
+
+// The own files of a guest test that are files of the tree (a label that is a
+// rule is generated: not one), each as its label. One that is not under the
+// root, and a sourced file that is not, add a line to problems: a check never
+// skips a file it cannot read.
+std::vector<std::string> ExistingOwnFiles(
+    const std::string &label, const std::map<std::string, Rule> &rules,
+    const std::filesystem::path &root, std::vector<std::string> *problems);
 
 // "file:line: reads SWITCH" for each code line of the file that reads one of
 // the switches; a comment is not a read.

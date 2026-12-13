@@ -19,15 +19,12 @@
 # source file, or BUILD_WORKSPACE_DIRECTORY, and so reaches the tree without
 # being handed //:MODULE.bazel.
 external | //tools/diff_coverage:no_input_dir_test | reads the files git tracks or would, through MODULE.bazel's real path | F318
-external | //tools:format_test | reads every tracked C and C++ file through MODULE.bazel's real path (the list is git's) | F1494
-external | //tools:no_remote_exec_accel_test | reads the guest tests' files through MODULE.bazel's real path | F1494
-external | //tools:repo_shape_self_check_test | reads the workspace to check its messages against the rule anchors of the real docs | F996
 external | //tools:repo_shape_test | walks the tree through MODULE.bazel's symlink: Bazel cannot declare every directory of third_party as inputs | F996
-external | //tools:test_needs_test | reads the files through MODULE.bazel's real path | F1494
 external | //tools:tree_files_test | compares the declared file lists with `git ls-files` of the real checkout | F1494
 module-file | //third_party/alpine:fresh_index_test | reads only that file | F1494
 module-file | //third_party/llvm:source_overlay_test | reads only that file | F1494
 module-file | //tools/sbom:sbom_test | reads only that file | F1494
+module-file | //tools:repo_shape_self_check_test | reads MODULE.bazel and its lock as declared data, with the pins the one-copy check reads | F1494
 no-sandbox | //third_party/alpine:tools_test | the Alpine host tools run on this glibc host through musl's loader | F1494
 no-sandbox | //tools/embeddings:requirements.test | added by rules_python's compile_pip_requirements | F1494
 no-remote-exec | //test/qemu:bench_full_test | timing: under TCG the guest failed after 1740 s; needs two vCPUs at once | F1494
@@ -48,11 +45,7 @@ no-remote-exec | //third_party/alpine:tools_test | QEMU with KVM: a BuildBuddy e
 no-remote-exec | //tools/diff_coverage:no_input_dir_test | reads the tree by its real path (see its external line) | F318
 no-remote-exec | //tools/embeddings:requirements.test | no reason recorded | F1494
 no-remote-exec | //tools:cc_toolchain_probe | the lib/ files of @dcfs_llvm are no inputs of the toolchain's actions, so a remote executor's compiler loads the image's libz, libstdc++, libgcc_s and libxml2 instead of its own | F1494
-no-remote-exec | //tools:format_test | reads the tree by its real path (see its external line) | F1494
-no-remote-exec | //tools:no_remote_exec_accel_test | reads the tree by its real path (see its external line) | F1494
-no-remote-exec | //tools:repo_shape_self_check_test | reads the tree by its real path (see its external line) | F996
 no-remote-exec | //tools:repo_shape_test | reads the tree by its real path (see its external line) | F996
-no-remote-exec | //tools:test_needs_test | reads the tree by its real path (see its external line) | F1494
 no-remote-exec | //tools:tree_files_test | reads the tree by its real path (see its external line) | F1494
 no-remote-exec | //tools:toolchain_hermetic_test | reads the output of //tools:cc_toolchain_probe, which is tagged no-remote-exec for the toolchain's undeclared lib/ files | F1494
 requires-network | //tools/embeddings:requirements.test | added by rules_python's compile_pip_requirements | F1494
