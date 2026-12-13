@@ -7,6 +7,7 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
+load(":guest_margin.bzl", "guest_margin_test")
 load(":manual_tests.bzl", "daily_manual_tests_suite", "manual_guest_tests_suite")
 load(":memory_test.bzl", "memory_test")
 load(":modules.bzl", "modules_cpio", "test_modules")
@@ -17,6 +18,12 @@ load(":xfstests.bzl", "xfstests_shard_of", "xfstests_test")
 load("//third_party/xfstests:helpers.bzl", "XFSTESTS_HELPERS", "XFSTESTS_VFS_HELPERS")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
+
+# The memory of the guests whose module sets are big: the xfs, NFS and pynfs
+# ones unpack 12 to 13 MB of modules on top of the 73 MB image, which left
+# them 7 to 9 MB of room at 256 MiB (guest_margin_test), too near a floor of
+# 8 MB for an image that grows. 288 MiB gives them 24 to 26 MB.
+MEM_BIG_MODULES = 288
 
 tree_files()
 
@@ -1600,6 +1607,7 @@ qemu_test_matrix(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/fault_power.sh",
+    mem = MEM_BIG_MODULES,
     modules = ["dm_flakey"],
     power_cut = [
         "before",
@@ -1974,6 +1982,7 @@ qemu_test_matrix(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/enospc_backing.sh",
+    mem = MEM_BIG_MODULES,
     # Step 11.4c: ASan peak 486 MiB on btrfs, 286-314 on ext4/xfs.
     asan_mem = 832,
     modules = ["dm_flakey"],
@@ -2022,6 +2031,7 @@ qemu_test_matrix(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/readonly.sh",
+    mem = MEM_BIG_MODULES,
     size = "small",
     other_size = "medium",
 )
@@ -2525,16 +2535,14 @@ qemu_test(
         ("sdc", "btrfs", "320M"),
     ],
     guest_script = "guest/mount_dcfs_systemd.sh",
+    # The image and 17 MB of modules left this guest 0 MB of room at 256 MiB
+    # (guest_margin_test) and 3 MB more in the image broke it (row F1519);
+    # 320 leaves it about 25 MB.
+    mem = 320,
     # peak_used 61-81 MiB plain (the default 256 MiB), 368-457 MiB under ASan
     # (five daemons through the sanitizer's loader, step 15.6, 2026-10-09):
     # 457 + 53 reserved, times 1.5, rounded up to 64.
     asan_mem = 768,
-    # The shared image is unpacked in RAM, and this guest also unpacks the SCSI
-    # modules and boots a Debian image: with bin/sibylfs_report (2.9 MB)
-    # :initramfs_checked unpacks to 76,464,644 bytes, 3,226,556 more than
-    # the 73,238,088 of main (measured 2026-12-13), which left 256 MiB
-    # under 3 MB of what it can unpack.
-    mem = 320,
     systemd_image = "//third_party/debian_cloud:image",
     size = "medium",
 )
@@ -2554,6 +2562,7 @@ qemu_test_matrix(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/handles.sh",
+    mem = MEM_BIG_MODULES,
     size = "small",
     other_size = "medium",
 )
@@ -2577,6 +2586,7 @@ qemu_test_matrix(
             "btrfs-subvol-listed-as-stub": "needs btrfs subvolumes",
         },
     },
+    mem = MEM_BIG_MODULES,
     size = "small",
     other_size = "medium",
 )
@@ -2588,6 +2598,7 @@ qemu_test_matrix(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/rename.sh",
+    mem = MEM_BIG_MODULES,
     size = "small",
     other_size = "medium",
 )
@@ -2681,6 +2692,7 @@ qemu_test(
         ("vdc", "ext4", "64M"),
     ],
     guest_script = "guest/nfs.sh",
+    mem = MEM_BIG_MODULES,
     # The NFSv4 client and server (and, as their dependencies, sunrpc,
     # lockd and the rest); the Debian userland only mounts and exports.
     modules = [
@@ -2708,6 +2720,7 @@ qemu_test(
         ("sdb", "ext4", "64M"),
     ],
     guest_script = "guest/nfs_backing.sh",
+    mem = MEM_BIG_MODULES,
     modules = [
         "nfsd",
         "nfsv4",
@@ -2777,8 +2790,9 @@ PYNFS_SHARDS = [
         "nfsv4",
     ],
     rootfs = "//third_party/debian:rootfs_pynfs",
-    # mem is qemu_test's default: the guest's MEM line reports
-    # peak_used=162980 KB, under the default's 256 MiB.
+    # The guest's MEM line reports peak_used=162980 KB, under 256 MiB; the
+    # image and modules are what the allowance is for (MEM_BIG_MODULES).
+    mem = MEM_BIG_MODULES,
     # 668.5 s in that run: over large's `long` (900 s) once the factor of
     # two a loaded host gives (docs/plan/notes/f304-sizing-2026-10-31.md,
     # "Load") is applied, so enormous and `eternal`.
@@ -3243,6 +3257,7 @@ qemu_test_matrix(
             ),
         },
     },
+    mem = MEM_BIG_MODULES,
     size = "small",
     other_size = "medium",
 )
@@ -5920,6 +5935,125 @@ filegroup(
         if rule["name"].startswith("scripts_") and rule["name"].endswith("_cpio")
     ],
     visibility = ["//tools:__pkg__"],
+)
+
+# How near each e2e guest is to the memory its initramfs needs (row F1519): the
+# gzip members' unpacked size, which guest_margin_test reads for each archive.
+cc_library(
+    name = "gzip_unpacked_size_lib",
+    testonly = 1,
+    srcs = ["gzip_unpacked_size.cc"],
+    hdrs = ["gzip_unpacked_size.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@zlib",
+    ],
+)
+
+# The pages of the root tmpfs that unpacking a cpio archive takes.
+cc_library(
+    name = "tmpfs_pages",
+    testonly = 1,
+    srcs = ["tmpfs_pages.cc"],
+    hdrs = ["tmpfs_pages.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "tmpfs_pages_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tmpfs_pages_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":cpio_newc",
+        ":tmpfs_pages",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "gzip_unpacked_size",
+    testonly = 1,
+    srcs = ["gzip_unpacked_size_main.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":gzip_unpacked_size_lib",
+        ":tmpfs_pages",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "gzip_unpacked_size_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["gzip_unpacked_size_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":gzip_unpacked_size_lib",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+        "@zlib",
+    ],
+)
+
+# The margin of a guest from the sizes and the table (guest_margin.bzl).
+cc_library(
+    name = "guest_margin",
+    testonly = 1,
+    srcs = ["guest_margin.cc"],
+    hdrs = ["guest_margin.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":tmpfs_pages",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "guest_margin_unit_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest_margin_unit_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":guest_margin",
+        ":tmpfs_pages",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Last but the manual suite: it reads only the targets declared above it. The
+# floor is 8 MB of pages the root tmpfs could still take (README.md, "Guest
+# image margin"): an image that gains a 3 MB binary leaves a guest above it
+# the room it had, and a guest at it, one the image can still grow in.
+guest_margin_test(
+    name = "guest_margin_test",
+    floor_mb = 8.0,
+    pins = [
+        "//test/qemu:boot_test\t256\t1\tinitramfs_checked\t" +
+        "modules_ext4_fuse_sd_mod_virtio_blk_virtio_scsi.cpio.gz\t" +
+        "scripts_boot.cpio.gz\t-",
+        "//test/qemu:trace_power_test\t256\t1\tinitramfs_traced\t" +
+        "modules_ext4_fuse_virtio_blk.cpio.gz\t-\t-",
+    ],
 )
 
 # The manual tests that run nowhere else, as one label for a daily run on the

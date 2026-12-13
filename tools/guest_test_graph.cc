@@ -105,6 +105,8 @@ std::map<std::string, Rule> ReadGraph(const std::string &xml) {
       if (!absl::c_linear_search(rule->tags, "local")) {
         rule->tags.push_back("local");
       }
+    } else if (line == "<boolean name=\"unit\" value=\"true\"/>") {
+      rule->unit = true;
     } else if (absl::StartsWith(line, "<label name=\"modules\"")) {
       rule->modules = Attribute(line, "value");
     } else if (absl::StartsWith(line, "<label name=\"initramfs\"")) {

@@ -31,6 +31,7 @@ filegroup(
 genrule(
     name = "config",
     srcs = [":package"],
+    visibility = ["//test/qemu:__pkg__"],
     outs = ["kernel_config"],
     cmd = """
         for f in $(locations :package); do

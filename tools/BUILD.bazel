@@ -2171,11 +2171,13 @@ cc_test(
         "//:tree_build",
         ":test_roots.bzl",
         "//test/qemu:guest/io_budgets.txt",
+        "//test/qemu:guest_margin_test_table",
         "//test/qemu:need_kernel_config.txt",
         "//test/qemu:test_needs.txt",
     ],
     env = {
         "FIT_FILE": "$(rootpath :guest_tests_without_needs.txt)",
+        "GUEST_MARGIN_TABLE": "$(rootpath //test/qemu:guest_margin_test_table)",
         "IO_BUDGETS": "$(rootpath //test/qemu:guest/io_budgets.txt)",
         "MANUAL_TEST_GRAPH": "$(rootpath :manual_test_graph)",
         "NEED_KERNEL_CONFIG": "$(rootpath //test/qemu:need_kernel_config.txt)",

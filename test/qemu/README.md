@@ -526,6 +526,56 @@ images and the runtime budget are below.
 Raise `E2E_ASAN_MEM` (`qemu_test.bzl`), not one test's `asan_mem`, when the
 shared initramfs grows again: all of them share it.
 
+### Guest image margin (row F1519)
+
+The kernel unpacks the image and the archives appended to it into the root
+tmpfs, whose size limit is half of the memory the kernel has at that moment,
+and a guest that exceeds it dies at boot with "Initramfs unpacking failed:
+write error". `guest_margin_test` computes, for every e2e guest, the pages
+the unpacking takes of the root (a page for each page of each file's data,
+the way the kernel counts them: `tmpfs_pages.h`) against what the root may
+hold, before any guest boots, prints the table nearest first, and fails for a
+guest with less than 8 MB of room, naming it. The limit, as the kernel
+computes it (Linux v6.18: `init/do_mounts.c` `init_rootfs`, `mm/shmem.c`
+`shmem_default_max_blocks`, `init/initramfs.c` `do_copy`,
+`arch/x86/kernel/setup.c` `reserve_initrd`; the formula and what is read and
+what measured follow):
+
+    file pages <= (mem pages - overhead(mem, cpus) - packed archive pages) / 2
+
+Read from the source: the divisor of two, that the packed initrd stays
+reserved until unpacking is done, and a page for each page of a file's data.
+Measured: the overhead, the kernel's own reservations, which is no formula:
+the memmap is allocated a 128 MiB section (512 pages) at a time, even a
+partly present one (`mm/sparse.c:sparse_buffer_init`, Linux v6.18), the
+hash tables are sized from
+the memory, and each CPU takes 57 pages. `kOverheads` (`guest_margin.h`) has
+it for each memory and CPU count that a guest of the tree has, read from the
+`Memory:` line of a guest booted with `ignore_loglevel`, less the pages of
+the initrd it frees: 11506 pages at 256 MiB with one CPU, 12018 at 288 and
+320, 12114 at 384, 12627 at 448, up to 14923 at 1024 MiB with two CPUs. A
+guest with a memory or CPU count not in it fails the test, to be measured; so
+does another kernel release than the 6.18.67 they were measured on. Checked
+with guests that only boot, padded by a file of zeros to 100 pages (0.4 MB)
+under and over the limit that overhead gives: the guest under booted and the
+guest over died with "write error", at 256, 384 and 448 MiB with one CPU (the
+remote executors, TCG, Linux 6.18.67). KVM was not measured: the limit is
+arithmetic on page counts the guest kernel does. The eight points of row
+F1519 (208 to 256 MiB) agree for the guests at 256, given the image's
+compression ratio (0.38), their packed sizes not having been recorded.
+
+The table is read from the guests' own `args` (guest_margin.bzl), so a new
+`qemu_test` in `test/qemu` is in it, and an e2e rule of a kind the macro does
+not read stops the package from loading. The `tla_trace_test` guests are in it
+(their image is `:initramfs_traced`). Left out: the unit guests of
+`qemu_cc_test`, which boot an initramfs of their own (the test binary and the
+tools, a different image for each test, so reading its size means building
+every unit test), the UML targets, and the sanitizer and coverage builds,
+whose images and `--mem` are other branches of the `select()` and cannot be
+built by a host test of the plain build. The call reads only the guests
+declared above it; `//tools:test_needs_test` fails for an e2e guest of
+`test/qemu` that is not in the table, wherever it is declared.
+
 ### Sanitizer memory budget
 
 The sanitizer defaults include the allocator's delayed frees, not just a

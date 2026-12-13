@@ -292,6 +292,16 @@ TEST_F(FixtureTest, ATlaTraceTestReadsThroughItsInitramfsBinary) {
               IsEmpty());
 }
 
+TEST(ReadGraph, ATlaTraceTestIsAUnitGuestOnlyWhereUnitIsTrue) {
+  const auto unit =
+      ReadGraph(TraceRule("<boolean name=\"unit\" value=\"true\"/>\n"));
+  EXPECT_TRUE(unit.at(Label("a_test")).unit);
+  const auto e2e =
+      ReadGraph(TraceRule("<boolean name=\"unit\" value=\"false\"/>\n"));
+  EXPECT_FALSE(e2e.at(Label("a_test")).unit);
+  EXPECT_FALSE(ReadGraph(TraceRule("")).at(Label("a_test")).unit);
+}
+
 TEST_F(FixtureTest, ATlaTraceTestDoesNotReadTheBinariesEveryTracedGuestHas) {
   const std::string base =
       "<rule class=\"genrule\" location=\"t:5:1\" "

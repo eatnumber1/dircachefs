@@ -50,6 +50,7 @@ struct Rule {
   std::string modules;       // the `modules` label attribute, if any
   std::string initramfs;     // a _tla_trace_test's initramfs label
   std::string guest_script;  // a _tla_trace_test's guest_script, if any
+  bool unit = false;         // a _tla_trace_test's `unit = True`
   std::vector<std::string> outs;
   std::vector<std::string> tags;
   std::vector<std::string> inputs;  // every <rule-input>

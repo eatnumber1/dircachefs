@@ -1684,6 +1684,35 @@ TEST_F(RealTreeTest, EveryTestPackageEndsWithTheManualSuite) {
   EXPECT_THAT(ManualSuiteProblems(root_, packages), IsEmpty());
 }
 
+// guest_margin_test reads the guests declared above its call
+// (test/qemu/guest_margin.bzl): one declared after it would go unchecked, so
+// every e2e guest of the package must be a row of its table. A trace test with
+// `unit = True` is a unit guest, which the table leaves out, as the macro does.
+TEST_F(RealTreeTest, EveryE2eGuestOfTestQemuIsInTheGuestMarginTable) {
+  std::set<std::string> table;
+  for (std::string_view line :
+       absl::StrSplit(Slurp("GUEST_MARGIN_TABLE"), '\n', absl::SkipEmpty())) {
+    table.insert(std::string(*absl::StrSplit(line, '\t').begin()));
+  }
+  ASSERT_GT(table.size(), 100u);
+  int guests = 0;
+  for (const auto &[label, rule] : rules_) {
+    if (!absl::StartsWith(label, "//test/qemu:") ||
+        !guest_graph::IsGuestTest(rule) ||
+        !absl::c_linear_search(rule.tags, "e2e")) {
+      continue;
+    }
+    if (rule.kind == "_tla_trace_test" && rule.unit) {
+      continue;
+    }
+    ++guests;
+    EXPECT_TRUE(table.contains(label))
+        << label << " is not in guest_margin_test's table: declare it above "
+        << "the guest_margin_test call in test/qemu/BUILD.bazel";
+  }
+  EXPECT_GT(guests, 100);
+}
+
 // A test tagged manual is in no test_suite a wildcard expands, so the graph of
 // every_test leaves it out: it has a graph of its own.
 TEST_F(RealTreeTest, TheManualGuestTestsAreInTheGraph) {
