@@ -2765,6 +2765,47 @@ class ExecLoopTest(unittest.TestCase):
 
 # Sharding keeps each shard's time (about 100 subprocess tests, F1109) inside
 # the limit without raising it.
+class LandingLaneTest(unittest.TestCase):
+    """A landing (LANDING_ENV, set by tools/history_gate.sh) takes the
+    landing lock and no unit."""
+
+    def setUp(self):
+        self.gate = importlib.import_module("bazel_gate")
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.directory = pathlib.Path(tmp.name) / "slots"
+        self.directory.mkdir()
+        self.enterContext(mock.patch.dict(
+            os.environ, {self.gate.LANDING_ENV: "1"}))
+        os.environ.pop(self.gate.TRACE_ENV, None)
+        os.environ.pop(self.gate.CLAIM_ENV, None)
+
+    def hold_every_unit(self):
+        for unit in range(self.gate.UNITS):
+            lock = open(self.directory / ("unit-%d" % unit), "a",
+                        encoding="utf-8")
+            self.addCleanup(lock.close)
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_a_landing_runs_while_every_unit_is_held(self):
+        self.hold_every_unit()
+        # A full-weight command: without the lane it would wait for units.
+        with mock.patch.object(self.gate.subprocess, "Popen") as popen:
+            popen.return_value.__enter__.return_value.wait.return_value = 0
+            status = self.gate.main(
+                ["bazel", "test", "//dcfs/..."], directory=self.directory)
+        self.assertEqual(status, 0)
+        self.assertTrue(popen.called)
+
+    def test_the_lane_holds_the_landing_lock_and_lets_it_go(self):
+        probe = open(self.directory / "landing", "a", encoding="utf-8")
+        self.addCleanup(probe.close)
+        with self.gate.landing_lane(self.directory):
+            with self.assertRaises(BlockingIOError):
+                fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        fcntl.flock(probe, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
 load_tests = test_shards.load_tests
 
 

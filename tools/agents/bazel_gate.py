@@ -733,6 +733,29 @@ def reserve(directory, units, flock=fcntl.flock, actor=None, marker=None,
             trace(actor, "released")
 
 
+# A landing (tools/history_gate.sh sets LANDING_ENV for every Bazel command
+# under it) takes no unit: it holds the one landing lock instead, so it never
+# waits behind a test run, only behind another landing. On 2026-12-12 a
+# docs-only landing waited 55 minutes for units that exploratory runs held
+# (russ: "this is unacceptable. I want this fixed. Now."). The cost is one
+# landing's load on top of the units': its caps are those of its weight.
+LANDING_ENV = "DCFS_BAZEL_GATE_LANDING"
+
+
+@contextlib.contextmanager
+def landing_lane(directory, flock=fcntl.flock, actor=None):
+    """Holds the landing lock for the client's lifetime. flock(2): the lock
+    goes with the last close, so a killed landing leaves nothing held."""
+    directory.mkdir(parents=True, exist_ok=True)
+    with open(directory / "landing", "a", encoding="utf-8") as lock:
+        flock(lock.fileno(), fcntl.LOCK_EX)
+        trace(actor, "take", f="landing")
+        try:
+            yield
+        finally:
+            trace(actor, "released")
+
+
 @contextlib.contextmanager
 def _claim(directory, units, flock, actor, land=False):
     """The claim of reserve, held until its caller leaves the with block."""
@@ -1089,8 +1112,13 @@ def main(argv, directory=LOCK_DIRECTORY):
                 script = pathlib.Path(handlers.enter_context(
                     tempfile.TemporaryDirectory(prefix="bazel_gate_"))
                                       ) / "run.sh"
-            with reserve(directory, units, actor=actor, land=recorded,
-                         **({"marker": marker} if marker != "unset" else {})):
+            if os.environ.get(LANDING_ENV):
+                claim = landing_lane(directory, actor=actor)
+            else:
+                claim = reserve(
+                    directory, units, actor=actor, land=recorded,
+                    **({"marker": marker} if marker != "unset" else {}))
+            with claim:
                 # Python open's CLOEXEC default and Popen's close_fds keep
                 # server lifetimes out of flock ownership (flock(2), README).
                 # Unlike exec plus forced batch, this permits run tools'

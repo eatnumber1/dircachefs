@@ -100,6 +100,10 @@ export GIT_COMMITTER_EMAIL=history-gate@localhost
 # add one. Its .bazelrc and .bazelversion, which also shape the query, are
 # gated files (tools/gated_files.txt).
 export BAZELISK_SKIP_WRAPPER=1
+# The gate's Bazel commands take the landing lane of
+# tools/agents/bazel_gate.py: they wait for another landing, never for a
+# test run's units.
+export DCFS_BAZEL_GATE_LANDING=1
 
 usage="usage: tools/history_gate.sh [--local] [--record-in REPO]"
 usage+=" [--pushed|--pull-request] BASE TIP"
