@@ -3,11 +3,11 @@
 
 Unit tests run the check over fixture trees; the real-tree test runs it over
 the repository's own documents and C++ against the pinned archive's index.
-argv: `anchor=<MODULE.bazel>` and `index=<index.tsv>`, then unittest's.
+argv: `anchor=<the root's BUILD.bazel>` and `index=<index.tsv>`, then
+unittest's.
 """
 
 import os
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -21,7 +21,7 @@ PUBLISHED = {42, 103, 122}
 class CitationsTest(unittest.TestCase):
 
     def make_tree(self, files):
-        """A git repository holding `files` (path -> text); returns its root."""
+        """A directory holding `files` (path -> text); returns its root."""
         temp_dir = tempfile.TemporaryDirectory()
         self.addCleanup(temp_dir.cleanup)
         root = temp_dir.name
@@ -30,8 +30,6 @@ class CitationsTest(unittest.TestCase):
             os.makedirs(os.path.dirname(full), exist_ok=True)
             with open(full, "w", encoding="utf-8") as f:
                 f.write(text)
-        subprocess.run(["git", "init", "-q"], cwd=root, check=True)
-        subprocess.run(["git", "add", "-A"], cwd=root, check=True)
         return root
 
     def test_a_cited_tip_that_does_not_exist_is_a_finding(self):
@@ -113,7 +111,7 @@ def main():
     for arg in sys.argv[1:]:
         if arg.startswith("anchor="):
             CONFIG["root"] = os.path.dirname(
-                os.path.realpath(arg[len("anchor="):]))
+                os.path.abspath(arg[len("anchor="):]))
         elif arg.startswith("index="):
             CONFIG["index"] = arg[len("index="):]
         else:

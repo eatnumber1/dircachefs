@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 # `bazel run //third_party/act -- <act arguments>`: nektos/act with this
 # repository's pins (runner image digest, KVM device, container label); see

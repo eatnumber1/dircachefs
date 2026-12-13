@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("//third_party/pynfs:parser_boundary_test.bzl", "parser_boundary_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 parser_boundary_test(
     name = "parser_boundary_test",

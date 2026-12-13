@@ -2,6 +2,9 @@
 load("@bazel_skylib//rules:build_test.bzl", "build_test")
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 exports_files([
     "BUILD.ltp",

@@ -7,6 +7,9 @@ load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 # The checks: constants every configuration assigns, complete frames, no
 # orphaned properties. Run with //third_party/tlaplus:sany_dump.

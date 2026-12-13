@@ -2,6 +2,9 @@
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools/dedup:ir.bzl", "ir_modules")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 # Phase 10: the benchmark suite. One statically linked binary, installed in
 # the QEMU guest initramfs as /bin/dcfs_bench (see //test/qemu:initramfs and

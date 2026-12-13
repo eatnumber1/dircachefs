@@ -92,7 +92,7 @@ def main():
             binary, _, path = value.partition("|")
             ARGS.setdefault("inputs", []).append((binary, path))
         elif sep and key == "anchor":
-            ROOT["root"] = os.path.dirname(os.path.realpath(value))
+            ROOT["root"] = os.path.dirname(os.path.abspath(value))
         else:
             rest.append(arg)
     unittest.main(argv=[sys.argv[0]] + rest)

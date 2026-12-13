@@ -2,6 +2,9 @@
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 # dcfs(8), generated from README.md by the pinned pandoc (step 15.0;
 # third_party/pandoc/README.md). tools/man/extract_sections.py fails the

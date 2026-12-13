@@ -1,4 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
+
 # The SibylFS pins (README.md), as testonly targets: the checker and the suite
 # are licensed for nothing but our tests' use (README.md, "Licences"), so no
 # target that is not testonly may depend on them; the source is a reading

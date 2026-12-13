@@ -16,6 +16,9 @@ load(":refusals_test.bzl", "refusals_test_suite")
 load(":xfstests.bzl", "xfstests_shard_of", "xfstests_test")
 load("//third_party/xfstests:helpers.bzl", "XFSTESTS_HELPERS", "XFSTESTS_VFS_HELPERS")
 load("//tools:style_checks.bzl", "style_findings_here")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 # Every shell script the guests run (guest/*.sh, installed as /tests/ by the
 # image (cost_lib.sh) or by the archive of the test that runs it, guest/init

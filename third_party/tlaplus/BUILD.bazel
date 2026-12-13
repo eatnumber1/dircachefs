@@ -34,6 +34,9 @@ tlc_classes_test(name = "tlc_classes_test")
 # README.md.
 load(":tlc.bzl", "tla_java_tool", "tlc_overrides_jar")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 tlc_overrides_jar(
     name = "tlc_overrides",

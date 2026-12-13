@@ -1,4 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
+
 # The follow-up rows, for //tools:cache_trust_test (a row named in
 # tools/cache_trust_allow.txt has a file).
 exports_files(

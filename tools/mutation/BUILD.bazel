@@ -4,6 +4,9 @@ load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//third_party/tlaplus:tlc.bzl", "tlc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 # Steps 26.5 and 26.5d: the mutation tester (README.md). `bazel run
 # //tools/mutation:mutate -- generate --out mutants.json`, then `-- run

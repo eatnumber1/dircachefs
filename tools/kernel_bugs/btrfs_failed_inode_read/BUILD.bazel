@@ -6,6 +6,9 @@
 # //test/qemu:kernel_bug_btrfs_failed_inode_read_test.
 
 load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 cc_binary(
     name = "handle_helper",

@@ -1,4 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
+
 # Step 15.6: the released Debian cloud image the systemd guest boots
 # (test/qemu:mount_dcfs_systemd_test). The pin and how to move it are in
 # README.md; the download itself is the http_file in MODULE.bazel.

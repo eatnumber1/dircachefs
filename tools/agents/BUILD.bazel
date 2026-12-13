@@ -5,6 +5,9 @@ load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 # The gate and the module it imports, run as `python3 -I bazel_gate.py bazel
 # ...` by //tools:test_first_tool, which has them as data: the gate it runs is
@@ -204,18 +207,19 @@ py_library(
     deps = [":bazel_gate_lib"],
 )
 
-# `external` keeps Bazel from caching the verdict: the test reads the rule
-# files and .claude/settings.json of the workspace.
+# The test reads the rule files and .claude/settings.json of the workspace:
+# they are its declared data, and the root is the directory of the root
+# BUILD.bazel in its runfiles.
 py_test(
     name = "bash_guard_test",
     size = "small",
     timeout = "moderate",
     srcs = ["bash_guard_test.py"],
-    args = ["anchor=$(location //:MODULE.bazel)"],
-    data = ["//:MODULE.bazel"],
-    tags = [
-        "external",
-        "no-remote-exec",
+    args = ["anchor=$(location //:tree_build)"],
+    data = [
+        "//:.claude/settings.json",
+        "//:rule_files",
+        "//:tree_build",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":bash_guard_lib"],

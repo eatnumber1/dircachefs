@@ -4,10 +4,13 @@
 // suite, which is the genquery's scope. A package with tests that is in
 // neither would fall outside the graph test_first_tool reads.
 //
-// Run on the host, over the tracked BUILD files, as format_test is: the
-// workspace is the real path of MODULE.bazel and the tests are what the pinned
-// buildozer reports as a `*_test` or a `test_suite`.
+// Run over the BUILD files of //tools:all_build_files, which Bazel puts in
+// the runfiles tree (the working directory) and nothing else: no git and no
+// real checkout. //tools:tree_files_test says they are the tracked ones. The
+// tests are what the pinned buildozer reports as a `*_test` or a
+// `test_suite`.
 #include <cstdlib>
+#include <filesystem>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,7 +18,6 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/status/status.h"
-#include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
@@ -32,7 +34,6 @@
 namespace dcfs::test_first {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::testing::IsEmpty;
 
 constexpr std::string_view kRootsFile = "tools/test_roots.bzl";
@@ -90,33 +91,42 @@ bool DefinesTests(std::string_view printed) {
   return false;
 }
 
+// The BUILD.bazel files under the working directory, as `pkg/BUILD.bazel`,
+// sorted.
+std::vector<std::string> BuildFiles() {
+  std::vector<std::string> found;
+  for (const std::filesystem::directory_entry &entry :
+       std::filesystem::recursive_directory_iterator(".")) {
+    if (entry.path().filename() == "BUILD.bazel") {
+      found.push_back(entry.path().lexically_normal().string());
+    }
+  }
+  absl::c_sort(found);
+  return found;
+}
+
 TEST(TestScopeTest, EveryPackageWithTestsIsATestRoot) {
   ProcessRunner runner(Env("PATH"));
-  ASSERT_OK_AND_ASSIGN(std::string workspace,
-                       syscalls::realpath(Env("MODULE_BAZEL")));
-  workspace = std::string(absl::StripSuffix(workspace, "/MODULE.bazel"));
   ASSERT_OK_AND_ASSIGN(std::string buildozer,
                        syscalls::realpath(Env("BUILDOZER")));
-  ASSERT_THAT(syscalls::chdir(workspace), IsOk());
 
   ASSERT_OK_AND_ASSIGN(std::string bzl,
                        Capture(runner, {"cat", std::string(kRootsFile)}));
   std::vector<std::string> roots = RootPackages(bzl);
   ASSERT_FALSE(roots.empty()) << kRootsFile << " lists no TEST_ROOT_PACKAGES";
-  ASSERT_OK_AND_ASSIGN(std::string tracked,
-                       Capture(runner, {"git", "ls-files", "--", "BUILD.bazel",
-                                        "*/BUILD.bazel"}));
+  std::vector<std::string> builds = BuildFiles();
+  ASSERT_FALSE(builds.empty()) << "no BUILD.bazel file in the runfiles";
 
   std::vector<std::string> failures;
-  for (std::string_view build :
-       absl::StrSplit(tracked, '\n', absl::SkipEmpty())) {
+  for (const std::string &build : builds) {
     std::string package(absl::StripSuffix(build, "BUILD.bazel"));
     package = std::string(absl::StripSuffix(package, "/"));
     // A BUILD file buildozer cannot read is a failure, not a package with no
     // tests: the check would pass on a package it never examined.
     absl::StatusOr<std::string> printed = Capture(
         runner,
-        {buildozer, "print kind label", absl::StrCat("//", package, ":*")});
+        {buildozer, "-root_dir", std::filesystem::current_path().string(),
+         "print kind label", absl::StrCat("//", package, ":*")});
     if (!printed.ok()) {
       failures.push_back(absl::StrCat(build, ": ", printed.status().message()));
     } else if (!DefinesTests(*printed)) {
@@ -135,13 +145,13 @@ TEST(TestScopeTest, EveryPackageWithTestsIsATestRoot) {
     }
   }
   for (const std::string &root : roots) {
-    absl::StatusOr<std::string> build = Capture(
-        runner,
-        {"git", "ls-files", "--error-unmatch", "--",
-         root.empty() ? "BUILD.bazel" : absl::StrCat(root, "/BUILD.bazel")});
-    if (!build.ok()) {
-      failures.push_back(absl::StrCat("TEST_ROOT_PACKAGES lists ", root,
-                                      ", which has no BUILD.bazel"));
+    if (!absl::c_linear_search(
+            builds, root.empty() ? "BUILD.bazel"
+                                 : absl::StrCat(root, "/BUILD.bazel"))) {
+      failures.push_back(
+          absl::StrCat("TEST_ROOT_PACKAGES lists ", root,
+                       ", whose BUILD.bazel is not among the declared "
+                       "ones (TREE_PACKAGES, tools/tree_files.bzl)"));
     }
   }
   EXPECT_THAT(failures, IsEmpty());

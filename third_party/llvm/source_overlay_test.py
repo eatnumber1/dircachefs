@@ -221,7 +221,7 @@ class StubTest(unittest.TestCase):
                         "includes, defines or copts")
 
     def test_the_stub_directory_holds_only_its_readme(self):
-        directory = os.path.dirname(os.path.realpath(FILES["stub"]))
+        directory = os.path.dirname(os.path.abspath(FILES["stub"]))
         self.assertTrue(directory.endswith("/" + STUB_PATH), directory)
         self.assertEqual(["README.md"], os.listdir(directory))
 

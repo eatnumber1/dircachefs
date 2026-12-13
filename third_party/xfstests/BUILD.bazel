@@ -1,5 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 exports_files([
     "BUILD.xfstests",

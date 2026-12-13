@@ -5,6 +5,9 @@
 # //test/qemu:kernel_bug_ext4_casefold_tune_test.
 
 load("@rules_cc//cc:defs.bzl", "cc_binary")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 cc_binary(
     name = "casefold_helper",

@@ -3160,6 +3160,9 @@ py_test(
 # with a known bug as the model: each must reject the test that shows it.
 load(":trace.bzl", "tla_gate_trace_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 # trace_gate_test: the unit tests' traces and the traces of real runs
 # (testdata/gate_recorded_real_*.jsonl) in one check, so that the model's

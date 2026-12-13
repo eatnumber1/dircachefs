@@ -11,7 +11,11 @@ load("//tools:first_party_objects.bzl", "linked_objects")
 load("//tools:shipped_sources.bzl", "shipped_sources")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:test_roots.bzl", "MANUAL_TEST_ROOTS", "TEST_ROOTS")
+load("//tools:tree_files.bzl", "TREE_BUILD_FILES", "TREE_CPP_FILES")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 # File-handle test client (name_to_handle_at / open_by_handle_at /
 # FS_IOC_GETVERSION). Used by the QEMU suite (see
@@ -481,8 +485,7 @@ _PER_BINARY_INPUTS = {
 # licence in :licenses.json, and no declared AGPL id, and no GPL or LGPL
 # link the ledger does not list, is linked; and
 # SHIPPED_BINARIES matches the cc_binary rules that are not testonly (a walk
-# of the BUILD files; the tree is found through the real path of
-# MODULE.bazel, never cached, as repo_shape_test is).
+# of the BUILD files, which are the test's declared data: :all_build_files).
 py_test(
     name = "gpl_link_test",
     size = "small",
@@ -491,7 +494,7 @@ py_test(
     args = [
         "table=$(location //tools:licenses.json)",
         "build_binaries=" + ",".join(SHIPPED_BINARIES),
-        "anchor=$(location //:MODULE.bazel)",
+        "anchor=$(location //:tree_build)",
         "ledger=$(location //tools:licenses_violations.txt)",
     ] + [
         "inputs=%s|$(location :%s)" % (b, name)
@@ -500,14 +503,11 @@ py_test(
     data = [
         "//tools:licenses.json",
         "//tools:licenses_violations.txt",
-        "//:MODULE.bazel",
+        ":all_build_files",
+        "//:tree_build",
     ] + [":" + name for name in _PER_BINARY_INPUTS.values()],
     deps = [":gpl_link_lib"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    tags = [
-        "external",
-        "no-remote-exec",
-    ],
 )
 
 # Self-check of the GPL-no-linking walk (26.1): the resolver against the real
@@ -838,25 +838,22 @@ py_test(
 
 # The stubs under docs/rules/google/ are what `google_stubs --write` makes of
 # the pinned guides: no section is missing a stub and no stub is stale. It
-# reads the workspace like repo_shape_test does, so it is `external`.
+# reads docs/rules/ as declared data (//:rule_files).
 py_test(
     name = "google_stubs_current_test",
     size = "small",
     timeout = "moderate",
     srcs = ["google_stubs_current_test.py"],
     args = [
-        "anchor=$(location //:MODULE.bazel)",
+        "anchor=$(location //:tree_build)",
         "pinned=$(rootpath @google_styleguide//:cppguide.html)",
     ],
     data = [
-        "//:MODULE.bazel",
+        "//:rule_files",
+        "//:tree_build",
         "@google_styleguide//:cppguide.html",
         "@google_styleguide//:pyguide.md",
         "@google_styleguide//:shellguide.md",
-    ],
-    tags = [
-        "external",
-        "no-remote-exec",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":google_stubs_lib"],
@@ -1695,26 +1692,69 @@ qemu_cc_test(
     ],
 )
 
+# The BUILD files and the C and C++ files of every package, as the checks of
+# the tree read them (tree_files.bzl): one filegroup per package gathered here.
+filegroup(
+    name = "all_build_files",
+    testonly = True,
+    srcs = TREE_BUILD_FILES,
+)
+
+filegroup(
+    name = "all_cpp_files",
+    testonly = True,
+    srcs = TREE_CPP_FILES,
+)
+
+# The check of the lists above (and of //:rule_files and //:docs_for_totw)
+# against `git ls-files`: a package missing from TREE_PACKAGES, or a file in a
+# glob that git does not track, fails it. The one place that asks git, so it
+# is `external` (never cached) and runs on this machine.
+cc_test(
+    name = "tree_files_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tree_files_test.cc"],
+    data = [
+        ":all_build_files",
+        ":all_cpp_files",
+        "//:.claude/settings.json",
+        "//:MODULE.bazel",
+        "//:docs_for_totw",
+        "//:rule_files",
+    ],
+    env = {
+        "BUILD_FILES": "$(rootpaths :all_build_files)",
+        "CPP_FILES": "$(rootpaths :all_cpp_files)",
+        "DOC_FILES": "$(rootpaths //:docs_for_totw) $(rootpath //:.claude/settings.json)",
+        "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
+        "RULE_FILES": "$(rootpaths //:rule_files)",
+    },
+    tags = [
+        "external",
+        "no-remote-exec",
+    ],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Every package with tests is a test root of the genquery that feeds
-# test_first_tool. It reads the tracked BUILD files through MODULE.bazel's real
-# path like format_test, so it is a host test and `external` (never cached).
+# test_first_tool. It reads the BUILD files of :all_build_files from its
+# runfiles; //tools:tree_files_test says they are all the tracked ones.
 cc_test(
     name = "test_scope_test",
     size = "small",
     timeout = "moderate",
     srcs = ["test_scope_test.cc"],
     data = [
-        "//:MODULE.bazel",
+        "test_roots.bzl",
+        ":all_build_files",
         "//third_party/buildozer",
     ],
-    env = {
-        "BUILDOZER": "$(rootpath //third_party/buildozer)",
-        "MODULE_BAZEL": "$(rootpath //:MODULE.bazel)",
-    },
-    tags = [
-        "external",
-        "no-remote-exec",
-    ],
+    env = {"BUILDOZER": "$(rootpath //third_party/buildozer)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":process_runner",
@@ -2540,25 +2580,22 @@ py_library(
 
 # Every TotW number cited in docs/style.md, docs/abseil-utilities.md,
 # docs/design.md and the C++ is a published tip of the pinned archive
-# (third_party/abseil_tips), and the check's unit tests. The tree is read
-# through MODULE.bazel's real path like repo_shape_test, so it is `external`
-# (never cached).
+# (third_party/abseil_tips), and the check's unit tests. The documents and
+# the C and C++ files are the test's declared data (:all_cpp_files).
 py_test(
     name = "totw_citations_test",
     size = "small",
     timeout = "moderate",
     srcs = ["totw_citations_test.py"],
     args = [
-        "anchor=$(location //:MODULE.bazel)",
+        "anchor=$(location //:tree_build)",
         "index=$(location //third_party/abseil_tips:index.tsv)",
     ],
     data = [
-        "//:MODULE.bazel",
+        ":all_cpp_files",
+        "//:docs_for_totw",
+        "//:tree_build",
         "//third_party/abseil_tips:index.tsv",
-    ],
-    tags = [
-        "external",
-        "no-remote-exec",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":totw_citations_lib"],

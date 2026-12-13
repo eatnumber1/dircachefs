@@ -8,6 +8,9 @@ load("//tools/dedup:ir.bzl", "ir_modules", "ir_modules_here")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools/warnings:flags_test.bzl", "flags_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 # Shared by :main, :main_static (the QEMU-initramfs copy, see below),
 # :main_static_traced and :main_static_checked so their dependency lists

@@ -1907,7 +1907,7 @@ def main():
     for arg in sys.argv[1:]:
         if arg.startswith("anchor="):
             REAL["root"] = os.path.dirname(
-                os.path.realpath(arg[len("anchor="):]))
+                os.path.abspath(arg[len("anchor="):]))
         else:
             rest.append(arg)
     unittest.main(argv=[sys.argv[0]] + rest)

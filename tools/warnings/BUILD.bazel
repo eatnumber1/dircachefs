@@ -3,6 +3,9 @@ load("@rules_cc//cc:cc_library.bzl", "cc_library")
 load(":flags_test.bzl", "flags_test")
 load(":no_exceptions_test.bzl", "no_exceptions_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 # Manual: this deliberately invalid library is compiled only by the check,
 # which captures the diagnostic instead of failing the build action.

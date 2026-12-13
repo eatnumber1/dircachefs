@@ -5,6 +5,9 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load(":overlay.bzl", "llvm_library")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:tree_files.bzl", "tree_files")
+
+tree_files()
 
 # See README.md. The repository is @dcfs_llvm (llvm.bzl, MODULE.bazel).
 exports_files([
@@ -34,8 +37,8 @@ py_test(
 
 # The pinned llvm-project source is the toolchain's release, by tag, and the
 # overlay's dependency stubs are empty (README.md, "The source overlay").
-# Reads the workspace's stub directory through the real path of its README, so
-# it is `external` like //tools:repo_shape_test: never cached.
+# The stub directory is declared whole (every file under stub/), and the test
+# lists it in the runfiles: a file added there is an input that fails it.
 py_test(
     name = "source_overlay_test",
     size = "small",
@@ -48,19 +51,14 @@ py_test(
         "stub=$(location stub/README.md)",
         "support_test=$(location support_test.cc)",
     ],
-    data = [
+    data = glob(["stub/**"]) + [
         "overlay.bzl",
-        "stub/README.md",
         "support_test.cc",
         "//:.bazelrc",
         "//:MODULE.bazel",
         "//tools/sbom:pins.json",
     ],
     main = "source_overlay_test.py",
-    tags = [
-        "external",
-        "no-remote-exec",
-    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
