@@ -148,13 +148,16 @@ void SampleMemory(std::string_view proc, int64_t ramdisks_kib,
 void ScanProcess(std::string_view proc, const std::string &pid, bool full,
                  MemPeaks *absl_nonnull peaks) {
   std::map<std::string, std::string> status = Fields(
-      absl::StrCat(proc, "/", pid, "/status"), {"Name:", "State:", "VmHWM:"});
+      absl::StrCat(proc, "/", pid, "/status"), {"Name:", "Kthread:", "VmHWM:"});
   auto name = status.find("Name:");
   if (name == status.end()) return;  // it exited meanwhile
   if (!status.contains("VmHWM:")) {
-    auto state = status.find("State:");
-    bool zombie = state != status.end() && state->second == "Z";
-    if (full && !zombie) peaks->kernel_threads.insert(pid);
+    // No memory of its own: a kernel thread, which the kernel marks (Kthread,
+    // PF_KTHREAD: fs/proc/array.c), or a process that is exiting or a
+    // zombie, whose pid a process may take next and which is read again.
+    auto kthread = status.find("Kthread:");
+    bool kernel = kthread != status.end() && kthread->second == "1";
+    if (full && kernel) peaks->kernel_threads.insert(pid);
     return;
   }
   int64_t hwm = Number(status, "VmHWM:");
@@ -219,6 +222,72 @@ int64_t RamdisksKib(std::string_view root, std::string_view ramdisks) {
   if (!fs.ok()) return 0;
   return static_cast<int64_t>(fs->f_blocks - fs->f_bfree) *
          static_cast<int64_t>(fs->f_frsize) / kBytesPerKib;
+}
+
+namespace {
+
+// The words of `line`, split at its spaces.
+std::vector<std::string_view> Words(std::string_view line) {
+  return absl::StrSplit(line, ' ', absl::SkipEmpty());
+}
+
+// The number after `name` on its line of `stat` (/proc/stat's "ctxt 123"),
+// or 0 where there is none.
+int64_t StatCount(std::string_view stat, std::string_view name) {
+  for (std::string_view line : absl::StrSplit(stat, '\n')) {
+    std::vector<std::string_view> words = Words(line);
+    int64_t count = 0;
+    if (words.size() >= 2 && words[0] == name &&
+        absl::SimpleAtoi(words[1], &count)) {
+      return count;
+    }
+  }
+  return 0;
+}
+
+// The reads and writes completed by each device of `diskstats`: the fourth
+// and eighth words of a line (major, minor, name, reads, three more, writes).
+std::map<std::string, int64_t> DiskRequests(std::string_view diskstats) {
+  constexpr size_t kName = 2;
+  constexpr size_t kReads = 3;
+  constexpr size_t kWrites = 7;
+  std::map<std::string, int64_t> requests;
+  for (std::string_view line : absl::StrSplit(diskstats, '\n')) {
+    std::vector<std::string_view> words = Words(line);
+    int64_t reads = 0;
+    int64_t writes = 0;
+    if (words.size() > kWrites && absl::SimpleAtoi(words[kReads], &reads) &&
+        absl::SimpleAtoi(words[kWrites], &writes)) {
+      requests[std::string(words[kName])] = reads + writes;
+    }
+  }
+  return requests;
+}
+
+}  // namespace
+
+Activity ReadActivity(std::string_view proc) {
+  std::string stat = ReadFile(absl::StrCat(proc, "/stat"));
+  return Activity{
+      .switches = StatCount(stat, "ctxt"),
+      .forks = StatCount(stat, "processes"),
+      .requests = DiskRequests(ReadFile(absl::StrCat(proc, "/diskstats"))),
+  };
+}
+
+std::string ActivityLine(std::string_view up, const Activity &before,
+                         const Activity &now) {
+  int64_t requests = 0;
+  for (const auto &[device, count] : now.requests) {
+    auto was = before.requests.find(device);
+    // A device that was not there before did all of its count since; one
+    // that was replaced by a new one of its name starts again from nothing.
+    int64_t base = was == before.requests.end() ? 0 : was->second;
+    requests += count >= base ? count - base : count;
+  }
+  return absl::StrFormat(
+      "ACTIVITY up=%s switches=+%d forks=+%d disk_requests=+%d\n", up,
+      now.switches - before.switches, now.forks - before.forks, requests);
 }
 
 void Publish(std::string_view out, std::string_view line) {

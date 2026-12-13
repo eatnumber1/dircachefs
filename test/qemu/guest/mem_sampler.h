@@ -3,6 +3,7 @@
 #define TEST_QEMU_GUEST_MEM_SAMPLER_H_
 
 #include <cstdint>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -28,10 +29,11 @@ struct MemPeaks {
   std::string top_name;  // name:pid of the process with top_hwm
   int64_t samples = 0;
   std::string up;  // the uptime at the last sample, as /proc/uptime has it
-  // The pids whose status had no VmHWM at the last full scan and that were
-  // no zombie (which has none either, and whose pid a process may take
-  // next): kernel threads, most of a guest's processes, which nine samples
-  // in ten leave unread.
+  // The pids the kernel marked as kernel threads (Kthread: 1 in their
+  // status) at the last full scan: most of a guest's processes, which nine
+  // samples in ten leave unread. A process with no VmHWM that is not marked
+  // (exiting, or a zombie) is not among them: its pid may go to a process
+  // next.
   std::set<std::string> kernel_threads;
 };
 
@@ -52,6 +54,31 @@ std::string MemLine(const MemPeaks &peaks);
 // RAM disks), or 0 where it is no mount of its own: not there, or on the
 // file system `root` is on.
 int64_t RamdisksKib(std::string_view root, std::string_view ramdisks);
+
+// What a guest has done since it booted, as its kernel counts it: context
+// switches and forks (/proc/stat's ctxt and processes) and, by block device,
+// the reads and writes completed (/proc/diskstats). A partition is a device
+// there beside its disk, and a loop or dm device beside what it sits on, so
+// one request can count more than once: the sum says whether the guest did
+// I/O, not how much.
+struct Activity {
+  int64_t switches = 0;
+  int64_t forks = 0;
+  std::map<std::string, int64_t> requests;  // by device name
+};
+
+// The counts under `proc` now; a file that cannot be read counts nothing.
+Activity ReadActivity(std::string_view proc);
+
+// The ACTIVITY line, with its newline: at `up` (as /proc/uptime has it) what
+// the guest did since `before`. A device that went away meanwhile (a loop
+// device detached) counts nothing, and one that came counts all it did. A run
+// killed at its limit ends with a guest that was working (generic/476 through
+// dcfs, emulated, 2026-12-13: an hour of fsstress and still going) or one that
+// had stopped, and nothing in its log said which: the sampler prints this once
+// a minute. It is a report; no verdict reads it.
+std::string ActivityLine(std::string_view up, const Activity &before,
+                         const Activity &now);
 
 // Puts `line` at `out` as a new file: written beside it and renamed over it,
 // so a reader opens the line before or this one and never an empty file,

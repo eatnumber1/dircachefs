@@ -13,6 +13,7 @@
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <utility>
 #include <vector>
@@ -160,7 +161,8 @@ TEST_F(MemSamplerTest, ReadsTheProcessesHighWaterMarks) {
   Write("7/status", "Name:\tbusybox\nPid:\t7\nVmHWM:\t   900 kB\n");
   Write("8/status", "Name:\tdcfs\nPid:\t8\nVmHWM:\t   500 kB\n");
   Write("9/status", "Name:\tmount.dcfs\nPid:\t9\nVmHWM:\t   700 kB\n");
-  Write("10/status", "Name:\tkworker/0:1\nPid:\t10\n");  // a kernel thread
+  // A kernel thread, as the kernel marks one.
+  Write("10/status", "Name:\tkworker/0:1\nPid:\t10\nKthread:\t1\n");
   Write("11/status", "Name:\tdcfsnot\nPid:\t11\nVmHWM:\t   800 kB\n");
   Write("self/status", "Name:\tignored\nPid:\t99\nVmHWM:\t 9999 kB\n");
   Sample(proc_, 0, &peaks);
@@ -182,7 +184,7 @@ TEST_F(MemSamplerTest, AKernelThreadIsReadAgainOnlyEveryTenthSample) {
   MemPeaks peaks;
   Write("uptime", "1.00 1.00\n");
   Meminfo(kIdleFigures);
-  Write("5/status", "Name:\tkthreadd\nPid:\t5\n");
+  Write("5/status", "Name:\tkthreadd\nPid:\t5\nKthread:\t1\n");
   Write("7/status", "Name:\tbusybox\nPid:\t7\nVmHWM:\t   100 kB\n");
   Sample(proc_, 0, &peaks);
   // Pid 5 goes to a process; a process's own growth is seen at once.
@@ -204,6 +206,21 @@ TEST_F(MemSamplerTest, AZombieIsNotTakenForAKernelThread) {
   Write("5/status", "Name:\tgone\nState:\tZ (zombie)\nPid:\t5\n");
   Sample(proc_, 0, &peaks);
   // The pid goes to a process, which the very next sample reads.
+  Write("5/status", "Name:\tbig\nState:\tR (running)\nVmHWM:\t 900 kB\n");
+  Sample(proc_, 0, &peaks);
+  EXPECT_EQ(peaks.top_name, "big:5");
+}
+
+// A process on its way out has given up its memory, so its status has no
+// VmHWM, and is no zombie yet: only the kernel's own mark, Kthread, tells it
+// from a kernel thread. Taken for one, its pid would go unread for nine
+// samples after another process got it.
+TEST_F(MemSamplerTest, AnExitingProcessIsNotTakenForAKernelThread) {
+  MemPeaks peaks;
+  Write("uptime", "1.00 1.00\n");
+  Meminfo(kIdleFigures);
+  Write("5/status", "Name:\tgoing\nState:\tR (running)\nKthread:\t0\n");
+  Sample(proc_, 0, &peaks);
   Write("5/status", "Name:\tbig\nState:\tR (running)\nVmHWM:\t 900 kB\n");
   Sample(proc_, 0, &peaks);
   EXPECT_EQ(peaks.top_name, "big:5");
@@ -324,6 +341,68 @@ TEST_F(MemSamplerTest, EachLineIsANewWholeFile) {
   EXPECT_EQ(*line, "first\n");  // not truncated under the reader
   EXPECT_EQ(ReadText(out), "second\n");
   EXPECT_FALSE(backing::Fstatat(DirFd::Cwd(), out + ".new").ok());
+}
+
+// The tests' made-up counts of a guest at one minute and at the next.
+constexpr int64_t kSwitches = 5000;
+constexpr int64_t kForks = 40;
+constexpr int64_t kVdaRequests = 14;  // 10 reads and 4 writes
+constexpr int64_t kVdbRequests = 3;   // 1 read and 2 writes
+constexpr int64_t kLaterSwitches = 9000;
+constexpr int64_t kLaterForks = 41;
+constexpr int64_t kLaterVdaRequests = 314;
+
+TEST_F(MemSamplerTest, ActivityIsTheKernelsCountsOfSwitchesForksAndRequests) {
+  Write("stat", "cpu  1 2 3\nctxt 5000\nbtime 7\nprocesses 40\n");
+  Write("diskstats",
+        " 254 0 vda 10 0 80 5 4 0 32 9 0 1 2\n"
+        " 254 16 vdb 1 0 8 1 2 0 16 1 0 0 0\n");
+  Activity activity = ReadActivity(proc_);
+  EXPECT_EQ(activity.switches, kSwitches);
+  EXPECT_EQ(activity.forks, kForks);
+  EXPECT_EQ(activity.requests, (std::map<std::string, int64_t>{
+                                   {"vda", kVdaRequests},
+                                   {"vdb", kVdbRequests},
+                               }));
+}
+
+TEST_F(MemSamplerTest, ActivityOfAProcWithNoCountsIsNothing) {
+  Activity activity = ReadActivity(proc_ + "/absent");
+  EXPECT_EQ(activity.switches, 0);
+  EXPECT_EQ(activity.forks, 0);
+  EXPECT_TRUE(activity.requests.empty());
+}
+
+TEST_F(MemSamplerTest, TheActivityLineSaysWhatWasDoneSinceTheLastOne) {
+  Activity before{.switches = kSwitches,
+                  .forks = kForks,
+                  .requests = {{"vda", kVdaRequests}}};
+  Activity working{.switches = kLaterSwitches,
+                   .forks = kLaterForks,
+                   .requests = {{"vda", kLaterVdaRequests}}};
+  EXPECT_EQ(ActivityLine("120.50", before, working),
+            "ACTIVITY up=120.50 switches=+4000 forks=+1 "
+            "disk_requests=+300\n");
+  // A guest that has stopped: the same counts a minute later.
+  EXPECT_EQ(ActivityLine("180.50", working, working),
+            "ACTIVITY up=180.50 switches=+0 forks=+0 disk_requests=+0\n");
+}
+
+// A loop device detached between two lines takes its count away, and one
+// attached brings a new count: neither makes the sum negative or hides what
+// the other devices did.
+TEST_F(MemSamplerTest, ADeviceThatWentOrCameDoesNotSpoilTheRequests) {
+  Activity first{
+      .requests = {{"loop0", kLaterVdaRequests}, {"vda", kVdaRequests}}};
+  Activity second{
+      .requests = {{"loop1", kVdbRequests}, {"vda", kLaterVdaRequests}}};
+  // vda did 300, loop1 all of its 3; loop0 is gone and counts nothing.
+  EXPECT_EQ(ActivityLine("60.00", first, second),
+            "ACTIVITY up=60.00 switches=+0 forks=+0 disk_requests=+303\n");
+  // A device of an old name that starts again from a lower count.
+  Activity third{.requests = {{"vda", kVdbRequests}}};
+  EXPECT_EQ(ActivityLine("120.00", second, third),
+            "ACTIVITY up=120.00 switches=+0 forks=+0 disk_requests=+3\n");
 }
 
 TEST_F(MemSamplerTest, AProcWithNothingToReadStillCounts) {
