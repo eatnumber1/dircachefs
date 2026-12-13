@@ -4083,8 +4083,11 @@ XFSTESTS_SHARDS = range(1, 24)
 # counted to the test after it. generic/014 is 147 s and generic/446 233 s on
 # xfs. Without them shard 3 is 84 s on ext4 and 128 s on xfs (they were 686 s
 # and 1612 s), and shard 17 on xfs 259 s (598 s).
+# generic/251 (its ENOSPC fixed by lseek, row F1483) is 294 to 394 s on the
+# three file systems, 126 to 152 s of it dcfs's own CPU.
 XFSTESTS_HEAVY = [
     "generic/014",
+    "generic/251",
     "generic/446",
     "generic/585",
 ]
@@ -4094,8 +4097,8 @@ _XFSTESTS_NATIVE_SHARD_FLAGS = (
 )
 _XFSTESTS_SHARD_FLAGS = _XFSTESTS_NATIVE_SHARD_FLAGS + _XFSTESTS_HEAVY_FLAG
 
-# generic/585 is excluded on btrfs (guest/xfstests.btrfs.excluded).
-_XFSTESTS_HEAVY_ABSENT = [("generic/585", "btrfs")]
+# A heavy test that a file system's excluded list leaves out has no guest.
+_XFSTESTS_HEAVY_ABSENT = []
 
 # The shard that runs generic/650, which hot-plugs CPU 1 and is notrun on one
 # vCPU: it keeps two CPUs. (//tools:test_needs_test derives the same shard from
@@ -4122,7 +4125,10 @@ XFSTESTS_SLOW_SHARDS = {
 # what made it long was generic/585, now a guest of its own, which is what
 # stays in postsubmit on xfs; the shard is back before a landing.
 _XFSTESTS_POSTSUBMIT = []
-_XFSTESTS_HEAVY_POSTSUBMIT = [("generic/585", "xfs")]
+_XFSTESTS_HEAVY_POSTSUBMIT = [
+    ("generic/585", "btrfs"),
+    ("generic/585", "xfs"),
+]
 _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
 
 # xfstests.bzl: every xfstests target is made by xfstests_test, which gives it

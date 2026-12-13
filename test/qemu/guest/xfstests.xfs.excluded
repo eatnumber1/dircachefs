@@ -1,3 +1,2 @@
 # Tests of the generic group that guest/xfstests.sh does not run on xfs only,
 # each with the reason ("generic/NNN <reason>"); xfstests.excluded has the rest.
-generic/251 stalls through dcfs in some runs (the one limit): row F1483
