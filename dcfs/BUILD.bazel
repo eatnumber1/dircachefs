@@ -1689,8 +1689,6 @@ qemu_cc_test(
     args = ["--gtest_filter=SlopeTest.*"],
     disks = [("vdb", "ext4", "32M")],
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
-    # no-remote-exec: under TCG it hit its 300 s timeout.
-    tags = ["no-remote-exec"],
     deps = DIR_CACHE_FS_TEST_DEPS,
 )
 
