@@ -228,6 +228,7 @@ cc_library(
     srcs = ["guest/sync_point_counts.cc"],
     hdrs = ["guest/sync_point_counts.h"],
     deps = [
+        "@absl//absl/algorithm:container",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:files",

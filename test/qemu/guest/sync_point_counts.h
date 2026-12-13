@@ -7,6 +7,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -61,6 +62,13 @@ struct SyncCase {
   SyncArm arm;
   bool unlink_rename;
 };
+
+// The matrix cells that tripped a fail-closed check, judged against the cells
+// known to trip: OK if they are the same cells (in any order), else a
+// FailedPrecondition naming each cell that is not in `expected` and each that
+// is in `expected` and did not trip.
+absl::Status JudgeTrippedCells(const std::vector<std::string> &tripped,
+                               const std::vector<std::string> &expected);
 
 absl::Status CheckSyncCounts(const SyncCase &spec, const SyncCounts &counts);
 absl::Status EqualExactSyncCounts(const SyncCase &spec, const SyncCounts &a,

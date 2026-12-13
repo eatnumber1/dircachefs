@@ -9,12 +9,14 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
@@ -257,9 +259,13 @@ class Window {
   absl::Status Consume(const Event &event, const SyncCase &spec,
                        std::string_view bdi) {
     if (event.name == "tracing_mark_write") return Marker(event.payload);
-    if (stage_ == Stage::kEnded) {
-      return FailedPreconditionErrorBuilder() << "event after window";
-    }
+    // Nothing after the sync_end marker is judged or counted. Tracing is
+    // stopped by a write of its own after the marker, whose delay has no
+    // bound, so what lands in that gap is whatever a timer ran (KFENCE's
+    // allocation gate, writeback's bandwidth estimate, a periodic worker) and
+    // says nothing about the sync: its calls return only once their I/O is
+    // done (fsync, syncfs, BTRFS_IOC_WAIT_SYNC).
+    if (stage_ == Stage::kEnded) return absl::OkStatus();
     if (stage_ == Stage::kSetup) return CheckSetup(event);
     RETURN_IF_ERROR(CheckBackground(event, spec));
     RETURN_IF_ERROR(CheckWorker(event, spec));
@@ -500,6 +506,28 @@ absl::Status CheckSyncCounts(const SyncCase &spec, const SyncCounts &counts) {
       return CheckBtrfs(spec, counts);
   }
   return InvalidArgumentErrorBuilder() << "unknown filesystem";
+}
+
+absl::Status JudgeTrippedCells(const std::vector<std::string> &tripped,
+                               const std::vector<std::string> &expected) {
+  std::vector<std::string> unexpected;
+  std::vector<std::string> missing;
+  for (const std::string &cell : tripped) {
+    if (!absl::c_linear_search(expected, cell)) {
+      unexpected.push_back(cell);
+    }
+  }
+  for (const std::string &cell : expected) {
+    if (!absl::c_linear_search(tripped, cell)) {
+      missing.push_back(cell);
+    }
+  }
+  if (unexpected.empty() && missing.empty()) return absl::OkStatus();
+  return FailedPreconditionErrorBuilder()
+         << "cells that tripped a fail-closed guard (no count was taken; not "
+            "a mismatch between runs) differ from the known ones; unexpected: ["
+         << absl::StrJoin(unexpected, "; ") << "]; no longer tripped: ["
+         << absl::StrJoin(missing, "; ") << "]";
 }
 
 absl::Status EqualExactSyncCounts(const SyncCase &spec, const SyncCounts &a,
