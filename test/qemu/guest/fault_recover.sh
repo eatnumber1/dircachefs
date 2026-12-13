@@ -200,13 +200,12 @@ error_cell() {
 
 # fails NAME CMD: CMD, through dcfs, must return an error.
 fails() {
-	f_out=$(timeout 30 sh -c "$2" 2>&1)
-	f_rc=$?
-	if [ "$f_rc" -ne 0 ]; then
-		error_cell "$1" "$f_rc" "$f_out"
+	cell "$1" "$2" || return 1
+	if [ "$CELL_RC" -ne 0 ]; then
+		error_cell "$1" "$CELL_RC" "$CELL_OUT"
 		return 0
 	fi
-	fail "$1" "succeeded ($f_out) with the backing filesystem failing"
+	fail "$1" "succeeded ($CELL_OUT) with the backing filesystem failing"
 	return 1
 }
 
@@ -214,14 +213,13 @@ fails() {
 # reply) or works (a skip: it needed no device I/O, so the failure was not
 # met; the record checks still run); returns 0 if it worked.
 may_succeed() {
-	ms_out=$(timeout 30 sh -c "$2" 2>&1)
-	ms_rc=$?
-	if [ "$ms_rc" -eq 0 ]; then
+	cell "$1" "$2" || return 1
+	if [ "$CELL_RC" -eq 0 ]; then
 		skip "$1" "succeeded: it needed no device I/O, so no failure was met"
 		echo "fault_recover: $MODE: $1: succeeded"
 		return 0
 	fi
-	error_cell "$1" "$ms_rc" "$ms_out"
+	error_cell "$1" "$CELL_RC" "$CELL_OUT"
 	return 1
 }
 
@@ -236,43 +234,41 @@ fill_fails() {
 	ff_name=$1
 	FILL_OK=0
 	ff_before=$(sectors_read "$(fault_dev "$FD_BACK")")
-	ff_out=$(timeout 30 sh -c "$2" 2>&1)
-	ff_rc=$?
+	cell "$ff_name" "$2" || return 1
 	ff_after=$(sectors_read "$(fault_dev "$FD_BACK")")
-	if [ "$ff_rc" -ne 0 ]; then
+	if [ "$CELL_RC" -ne 0 ]; then
 		FILL_ERRORS=$((FILL_ERRORS + 1))
-		error_cell "$ff_name" "$ff_rc" "$ff_out"
-	elif [ "$ff_out" = "$3" ]; then
+		error_cell "$ff_name" "$CELL_RC" "$CELL_OUT"
+	elif [ "$CELL_OUT" = "$3" ]; then
 		FILL_OK=1
-		echo "fault_recover: $MODE: $ff_name: answered the truth: $ff_out"
+		echo "fault_recover: $MODE: $ff_name: truth: $CELL_OUT"
 		if [ "$ff_after" = "$ff_before" ]; then
 			skip "$ff_name" "answered from caches, no read reached the device"
 		else
 			pass "$ff_name"
 		fi
 	else
-		fail "$ff_name" "answered '$ff_out', the backing filesystem holds '$3'"
+		fail "$ff_name" "answered '$CELL_OUT', backing has '$3'"
 	fi
 }
 
 # succeeds NAME CMD: CMD, through dcfs, must work.
 succeeds() {
-	s_out=$(timeout 30 sh -c "$2" 2>&1)
-	s_rc=$?
-	if [ "$s_rc" -eq 0 ]; then
+	cell "$1" "$2" || return 1
+	if [ "$CELL_RC" -eq 0 ]; then
 		pass "$1"
 	else
-		fail "$1" "failed (rc $s_rc): $s_out"
+		fail "$1" "failed (rc $CELL_RC): $CELL_OUT"
 	fi
 }
 
 # answers NAME CMD TRUTH: CMD, through dcfs, must answer TRUTH.
 answers() {
-	a_out=$(timeout 30 sh -c "$2" 2>&1)
-	if [ "$a_out" = "$3" ]; then
+	cell "$1" "$2" || return 1
+	if [ "$CELL_OUT" = "$3" ]; then
 		pass "$1"
 	else
-		fail "$1" "answered '$a_out', want '$3'"
+		fail "$1" "answered '$CELL_OUT', want '$3'"
 	fi
 }
 

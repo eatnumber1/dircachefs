@@ -128,11 +128,8 @@ disabled() {
 	d_name=$1
 	d_reason=$2
 	shift 2
-	if d_detail=$("$@" 2>&1); then
-		d_verdict="would PASS"
-	else
-		d_verdict="would FAIL"
-	fi
+	d_verdict="would FAIL"
+	d_detail=$("$@" 2>&1) && d_verdict="would PASS"
 	echo "TEST DISABLED_$d_name DISABLED ($d_reason)"
 	echo "  $d_verdict${d_detail:+ ($d_detail)}"
 }
@@ -162,9 +159,7 @@ daemon_cleanup() {
 		echo "--- dcfs stderr ---"
 		cat "$1" 2>/dev/null
 	fi
-	if [ "$MOUNTED" -eq 1 ]; then
-		umount "$MNT" 2>/dev/null || true
-	fi
+	[ "$MOUNTED" -eq 1 ] && umount "$MNT" 2>/dev/null || true
 	if [ -n "$DAEMON_PID" ] && kill -0 "$DAEMON_PID" 2>/dev/null; then
 		kill "$DAEMON_PID" 2>/dev/null || true
 		wait "$DAEMON_PID" 2>/dev/null || true
@@ -215,10 +210,8 @@ backing_fstype() {
 # under /dev/mapper (no udev makes a symlink to dm-N here). Fails if there is
 # none.
 block_sysfs() {
-	case "$1" in
-	/*) bs_node=$1 ;;
-	*) bs_node=/dev/$1 ;;
-	esac
+	bs_node=/dev/$1
+	case "$1" in /*) bs_node=$1 ;; esac
 	bs_mm=$(printf '%d:%d' "0x$(stat -L -c %t "$bs_node")" "0x$(stat -L -c %T "$bs_node")") &&
 		[ -d "/sys/dev/block/$bs_mm" ] && echo "/sys/dev/block/$bs_mm"
 }
@@ -367,8 +360,20 @@ justified_sleep() {
 # a daemon that failed to start or was killed, which umount.fuse.dcfs cannot
 # wait for.
 wait_exit() {
-	[ "$#" -eq 0 ] && return 0
-	testutil waitexit "$@"
+	[ "$#" -eq 0 ] || testutil waitexit "$@"
+}
+
+# cell NAME CMD: runs CMD (sh -c) with a limit of $CELL_LIMIT seconds (30) as
+# a hang guard, not a verdict on time: sets CELL_OUT (its output) and CELL_RC
+# (its status), and FAILs NAME, returning 1, when CMD did not return in time.
+# The limit is timeout's: busybox's exits 143 (TERM) on expiry, coreutils'
+# 124, and no command of a cell ends by TERM or 124 of its own accord.
+cell() {
+	CELL_OUT=$(timeout "${CELL_LIMIT:-30}" sh -c "$2" 2>&1)
+	CELL_RC=$?
+	case $CELL_RC in
+	124 | 143) fail "$1" "did not return (rc $CELL_RC)"; return 1 ;;
+	esac
 }
 
 # quiesce_daemon PID: waits (up to 10s) until the daemon has had no wakeup
