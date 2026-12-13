@@ -3373,6 +3373,47 @@ cc_test(
     ],
 )
 
+# The archives run-qemu.sh appends to the initramfs: --modules and --scripts
+# (row F1479), all of them, in the order given.
+cc_test(
+    name = "run_qemu_archives_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["run_qemu_archives_test.cc"],
+    data = [
+        ":fake_qemu",
+        ":pressure_probe",
+        "guest/strace_lib.sh",
+        "scripts/run-qemu.sh",
+    ],
+    env = {
+        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+        "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":run_qemu_fake",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What the guest does when a script's archive lacks a library it sources.
+cc_test(
+    name = "missing_source_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["missing_source_test.cc"],
+    data = ["@alpine_busybox//:root/bin/busybox.static"],
+    env = {"BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)"},
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The boots of one test have one time limit between them (row F1500).
 cc_test(
     name = "run_qemu_limit_test",
@@ -5159,6 +5200,62 @@ filegroup(
 )
 
 style_findings_here()
+
+# A test's guest scripts as a cpio archive of their own (row F1479), and the
+# newc entries uml_runner.cc makes its overlay of.
+cc_library(
+    name = "cpio_newc",
+    testonly = 1,
+    srcs = ["cpio_newc.cc"],
+    hdrs = ["cpio_newc.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "cpio_newc_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["cpio_newc_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":cpio_newc",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Which guest scripts a guest script needs, and the archive of a test's.
+cc_library(
+    name = "guest_closure",
+    testonly = 1,
+    srcs = ["guest_closure.cc"],
+    hdrs = ["guest_closure.h"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":cpio_newc",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "guest_closure_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest_closure_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":cpio_newc",
+        ":guest_closure",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
 
 # Every refusal of qemu_test, qemu_test_matrix and qemu_cc_test (step 25.56).
 refusals_test_suite(

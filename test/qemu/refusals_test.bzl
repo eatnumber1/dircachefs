@@ -16,6 +16,8 @@ load(
     "qemu_cc_test_refusal",
     "qemu_test_matrix_refusal",
     "qemu_test_refusal",
+    "scripts_cpio_name",
+    "scripts_cpio_refusal",
     "time_travel_refusal",
     "uml_qemu_test_refusal",
     "uml_refusal",
@@ -422,7 +424,36 @@ def _uml_qemu_test_impl(ctx):
         )
     return unittest.end(env)
 
+def _scripts_cpio_names_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, "scripts_cancel", scripts_cpio_name("cancel.sh", False, False))
+    asserts.equals(env, "scripts_idle__ram", scripts_cpio_name("idle.sh", True, False))
+    systemd_of_mount = scripts_cpio_name("mount_dcfs.sh", False, True)
+    plain_of_systemd_mount = scripts_cpio_name("mount_dcfs_systemd.sh", False, False)
+    asserts.equals(env, "scripts_mount_dcfs__systemd", systemd_of_mount)
+    asserts.equals(env, "scripts_mount_dcfs_systemd", plain_of_systemd_mount)
+    asserts.false(env, systemd_of_mount == plain_of_systemd_mount)
+    return unittest.end(env)
+
+def _scripts_cpio_refusals_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, None, scripts_cpio_refusal("cancel.sh", None, "a"))
+    asserts.equals(env, None, scripts_cpio_refusal("cancel.sh", "a", "a"))
+    asserts.equals(
+        env,
+        "the archive of cancel.sh is declared with another command: a != b",
+        scripts_cpio_refusal("cancel.sh", "a", "b"),
+    )
+    asserts.equals(
+        env,
+        "guest_script a__b.sh: a guest script's name ends .sh and holds no __",
+        scripts_cpio_refusal("a__b.sh", None, "a"),
+    )
+    return unittest.end(env)
+
 # unittest.make calls rule(), which only works at the top of a .bzl.
+_scripts_cpio_names_test = unittest.make(_scripts_cpio_names_impl)
+_scripts_cpio_refusals_test = unittest.make(_scripts_cpio_refusals_impl)
 _accepts_plain_call_test = unittest.make(_accepts_plain_call_impl)
 _accepts_ram_disk_call_test = unittest.make(_accepts_ram_disk_call_impl)
 _size_required_test = unittest.make(_size_required_impl)
@@ -451,6 +482,8 @@ _device_limit_test = unittest.make(_device_limit_impl)
 
 _TESTS = {
     "accepts_plain_call": _accepts_plain_call_test,
+    "scripts_cpio_names": _scripts_cpio_names_test,
+    "scripts_cpio_refusals": _scripts_cpio_refusals_test,
     "accepts_ram_disk_call": _accepts_ram_disk_call_test,
     "size_required": _size_required_test,
     "timeout_refused": _timeout_refused_test,

@@ -321,3 +321,17 @@ def device_refusal(label, devices, known):
             "list (test/qemu/device_limit.bzl) allows it: the list only shrinks"
         ) % (label, count, allowed)
     return None
+
+def scripts_cpio_name(script, ram_disks, systemd):
+    """The name of the archive of a test's guest scripts (qemu_test.bzl).
+
+    Not yet: the name is the script's.
+    """
+    return script
+
+def scripts_cpio_refusal(script, existing_cmd, cmd):
+    """Why qemu_test refuses to share an archive rule, or None.
+
+    Not yet: it refuses nothing.
+    """
+    return None
