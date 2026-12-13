@@ -469,6 +469,65 @@ class RemoteWeightTest(unittest.TestCase):
                      "-//dcfs:x", "--remote_executor="],
                     local_check=lambda targets: False), 0, command)
 
+    def test_repeated_and_presubmit_remote_runs_reserve_nothing(self):
+        # What a batch of repeated runs passes (2026-12-12: such a batch
+        # held half the machine for an hour while it ran on the executors).
+        self.assertEqual(self.gate.weight(
+            ["coverage", "--config=remote", "--config=presubmit",
+             "--nocache_test_results", "--runs_per_test=60",
+             "--test_output=errors", "--profile=/tmp/p.gz", "//test/qemu:x"],
+            local_check=lambda targets: False), 0)
+
+    def test_a_run_that_filters_out_local_tests_is_asked_about_the_rest(self):
+        asked = []
+
+        def unfiltered(targets):
+            asked.append("unfiltered")
+            return True
+
+        def filtered(targets):
+            asked.append("filtered")
+            return False
+
+        for command in ("test", "coverage"):
+            for flag in (["--test_tag_filters=-no-remote-exec"],
+                         ["--test_tag_filters", "-x,-no-remote-exec"],
+                         ["--test_tag_filters=x",
+                          "--test_tag_filters=-no-remote-exec"]):
+                self.assertEqual(self.gate.weight(
+                    [command, "--config=remote", *flag, "--", "//tools/..."],
+                    local_check=unfiltered, filtered_check=filtered), 0, flag)
+        self.assertEqual(asked, ["filtered"] * 6)
+        # A filter that keeps the local tests, a later one that drops the
+        # exclusion, and a build (which no test filter narrows) are asked
+        # about the whole selection.
+        for argv in (["test", "--config=remote", "--test_tag_filters=-x",
+                      "//tools/..."],
+                     ["test", "--config=remote",
+                      "--test_tag_filters=-no-remote-exec",
+                      "--test_tag_filters=x", "//tools/..."],
+                     ["test", "--config=remote",
+                      "--test_tag_filters=no-remote-exec", "//tools/..."],
+                     ["build", "--config=remote",
+                      "--test_tag_filters=-no-remote-exec", "//tools/..."]):
+            self.assertEqual(self.gate.weight(
+                argv, local_check=unfiltered, filtered_check=filtered),
+                2, argv)
+
+    def test_the_filtered_query_drops_only_no_remote_exec_tests(self):
+        seen = []
+
+        def run(command, **kwargs):
+            seen.append(command[-1])
+            return subprocess.CompletedProcess(command, 0, stdout="", stderr="")
+
+        self.assertFalse(self.gate.selection_runs_locally(
+            "bazel", [], ["//tools/..."], run=run, filtered=True))
+        self.assertIn("except attr(tags,", seen[0])
+        self.assertIn("no-remote-exec", seen[0].split("except")[1])
+        self.assertNotIn("exclusive", seen[0].split("except")[1])
+        self.assertTrue(seen[0].startswith("let selected = tests(set("))
+
     def test_a_remote_selection_with_a_local_test_reserves_a_full_slot(self):
         for command in ("build", "test", "coverage"):
             self.assertEqual(self.gate.weight(

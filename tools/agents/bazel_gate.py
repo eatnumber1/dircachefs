@@ -455,8 +455,9 @@ FREE_FLAGS = frozenset((
 FREE_VALUE_FLAGS = frozenset((
     "--test_output", "--test_filter", "--test_tag_filters",
     "--test_size_filters", "--test_arg", "--test_env", "--color", "--curses",
-    "--remote_download_regex"))
-FREE_CONFIGS = frozenset(("remote", "fast"))
+    "--remote_download_regex", "--runs_per_test", "--profile"))
+# .bazelrc: fast and presubmit are each one --test_size_filters line.
+FREE_CONFIGS = frozenset(("remote", "fast", "presubmit"))
 
 
 def only_free_flags(args):
@@ -482,7 +483,7 @@ def only_free_flags(args):
     return True
 
 
-def weight(argv, guest_check=None, local_check=None):
+def weight(argv, guest_check=None, local_check=None, filtered_check=None):
     """Classifies conservatively from argv, without loading a Bazel graph.
 
     `local_check(targets)` says whether a remote selection reaches anything
@@ -497,6 +498,8 @@ def weight(argv, guest_check=None, local_check=None):
         return FULL
     if command != "run" and uses_remote(args):
         targets = selected_targets(args)
+        if filtered_check is not None and filters_out_local(argv):
+            local_check = filtered_check
         if (local_check is None or not targets or not only_free_flags(args)
                 or local_check(targets)):
             return REMOTE
@@ -569,18 +572,51 @@ def tools_have_guests(executable, startup, targets, run=subprocess.run):
 # that genrule runs its small action unmetered. A tag list prints "[a, b]".
 LOCAL_TAGS = ("(^|[^-a-z_:])(no-remote-exec|no-remote|local|exclusive)"
               "([^-a-z_:]|$)")
+FILTERED_TAG = "(^|[^-a-z_:])no-remote-exec([^-a-z_:]|$)"
 
 
-def selection_runs_locally(executable, startup, targets, run=subprocess.run):
+def filters_out_local(argv):
+    """Whether argv is a test or coverage whose last --test_tag_filters
+    leaves out the tests tagged no-remote-exec: they are the tests that run
+    here, so what is left of a remote selection runs on the executors. On
+    2026-12-12 `bazel test --config=remote --test_tag_filters=-no-remote-exec
+    -- //tools/...` waited 16 minutes for a full slot it had no use for."""
+    command, args = command_parts(argv)
+    if command not in ("test", "coverage"):
+        return False
+    value = None
+    i = 0
+    while i < len(args) and args[i] != "--":
+        name, equals, rest = args[i].partition("=")
+        if name == "--test_tag_filters":
+            if not equals:
+                i += 1
+                rest = args[i] if i < len(args) else ""
+            value = rest
+        i += 1
+    return value is not None and "-no-remote-exec" in value.split(",")
+
+
+def selection_runs_locally(executable, startup, targets, run=subprocess.run,
+                           filtered=False):
     """Whether `targets` hold a test or a target tagged to execute here, by
     one unconfigured query over the selection and its tests (no deps
     traversal). A failed query says yes: the gate fails closed.
+    `filtered`: the run leaves out the tests tagged no-remote-exec
+    (filters_out_local), so only a test that carries another of the tags
+    counts.
     Query language: https://bazel.build/query/language#attr"""
     patterns = " ".join('"%s"' % t.replace("\\", "\\\\").replace('"', '\\"')
                         for t in targets)
-    expression = ('let selected = set(%s) in '
-                  'attr(tags, "%s", tests($selected) + $selected)'
-                  % (patterns, LOCAL_TAGS))
+    if filtered:
+        expression = ('let selected = tests(set(%s)) in '
+                      'attr(tags, "%s", $selected) except '
+                      'attr(tags, "%s", $selected)'
+                      % (patterns, LOCAL_TAGS, FILTERED_TAG))
+    else:
+        expression = ('let selected = set(%s) in '
+                      'attr(tags, "%s", tests($selected) + $selected)'
+                      % (patterns, LOCAL_TAGS))
     done = run([executable] + startup + [
         "query", "--output=label", "--noshow_progress", expression],
                capture_output=True, text=True, check=False)
@@ -1027,7 +1063,9 @@ def main(argv, directory=LOCK_DIRECTORY):
                 bazel_args, guest_check=lambda targets: tools_have_guests(
                     executable, startup, targets),
                 local_check=lambda targets: selection_runs_locally(
-                    executable, startup, targets))
+                    executable, startup, targets),
+                filtered_check=lambda targets: selection_runs_locally(
+                    executable, startup, targets, filtered=True))
         if units > 0:
             refusal = space_refusal(OUTPUT_ROOT)
             if refusal:
