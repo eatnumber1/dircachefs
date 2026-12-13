@@ -236,4 +236,21 @@ Tests over 300 s in the whole-tree gate run at a3c312e28: `idle_long_test`
 The remote part of that gate was 858 s for 444 tests run, the local part
 678 s.
 
+After the checker's fix and the pjdfstest split (gate at 355e8d541): three
+tests over 300 s, `idle_long_test` 744 s, `xfstests_generic_585_test_ext4`
+466 s and `setid_diff_test_xfs_copy_file_range` 313 s; the remote part 814 s,
+the local part 564 s (it was 815 s the gate before: `destroy_test`).
+
+- **`setid_diff_test` is the checking daemon's CPU.** Its slowest cell is
+  241 s of daemon CPU for 1,107 cases. Product, with KVM: about 40 FUSE
+  requests a case at 0.65 to 0.69 ms each, 38% of the daemon's samples in
+  the invariant checker, of which the part that grows is a recount of held
+  descriptors at each request's end. Product is making that recount
+  proportional to what a request changed. A native split would not help:
+  the backing half is the small part.
+- **The stress tests pass on the executors** with their `smp` need lifted
+  (row F1510 has the times): host CPU is 1.15 to 1.32 times the guest's
+  wall, so an emulated guest's two CPUs do run in parallel part of the
+  time.
+
 What bounds the remote part now is in row F1509.
