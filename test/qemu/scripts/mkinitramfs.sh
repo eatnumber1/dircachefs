@@ -22,7 +22,7 @@
 #       fsx and replay-log, //test/qemu:crash_states and
 #       //test/qemu:flight_recorder (guest/init runs its start and stop),
 #       //test/qemu:kernel_oops (guest/init and lib.sh print its report) go
-#       to /bin.
+#       to /bin, as is //test/qemu:sibylfs_report.
 #       Step 12.18b: SibylFS's fs_test_posix and fs_test_check (with their
 #       glibc) go to /sibylfs/bin and its test suite tarball to
 #       /sibylfs/test-suite.tar.gz.
@@ -306,7 +306,7 @@ else
     *xfstests*/fsstress | *xfstests*/fsx | *xfstests*/replay-log | \
     */test/qemu/crash_states | */test/qemu/cost_report | */qemu/mem_sampler | \
     */qemu/flight_recorder | */qemu/kernel_oops | */golden_expand | */test/qemu/cost_bpf_*.bin | \
-    */cost_attribution/cost_attribution)
+    */cost_attribution/cost_attribution | */qemu/sibylfs_report)
       # step 11.2b: xfstests' fsstress and fsx (//third_party/xfstests);
       # step 12.14: its replay-log and our crash_states; our golden_expand
       # (guest/golden.h); cost_report, cost_bpf_*.bin and cost_attribution.

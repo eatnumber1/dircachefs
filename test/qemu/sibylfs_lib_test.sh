@@ -11,13 +11,10 @@
 # - the script chooser picks the hand-written scripts and shard K of N of the
 #   generated ones from the member names of the suite's tarball, and leaves
 #   out the checker-only scripts and the .tmpl copies;
-# - the regressions are the scripts the model allows on the backing file system
-#   and rejects (or cannot judge) through dcfs;
-# - sibylfs_suite_sane passes a healthy run and fails an empty one, a run with
-#   a trace without a verdict on either side, and one in which the model
-#   allows less than half of the backing file system's traces (exactly half
-#   passes);
 # - no_out_of_band fails on a dcfs log with an out-of-band warning.
+#
+# The verdicts of a run, and the lists, are guest/sibylfs_report.h, tested by
+# sibylfs_report_test.
 #
 # What needs the real tools (the wrapper's exit statuses, a real run) is
 # guest/sibylfs_selftest.sh, in a guest.
@@ -113,61 +110,6 @@ open/g2-int.trace open/g3-int.trace open/g4-int.trace open/g5-int.trace rc=0 "
 expect "adhoc and a shard" "$(chosen adhoc,2/3)" "adhoc_c-int.trace \
 open/adhoc_a-int.trace open/adhoc_b-int.trace open/g2-int.trace \
 open/g5-int.trace rc=0 "
-
-# --- sibylfs_regressions, sibylfs_in, sibylfs_not_in -------------------------
-
-printf '%s\n' 'a 0 0' 'b 1 0' 'c 1 1' 'd 2 0' 'e 0 1' 'f 2 2' \
-  >"${WORK}/verdicts"
-got=$(run_fn sibylfs_regressions "${WORK}/verdicts" | tr '\n' ' ')
-expect "the regressions are rejected through dcfs, allowed on the backing" \
-  "${got}" "b d rc=0 "
-
-printf '%s\n' a b c >"${WORK}/file"
-printf '%s\n' b c d >"${WORK}/list"
-: >"${WORK}/nothing"
-expect "in keeps the listed" \
-  "$(run_fn sibylfs_in "${WORK}/list" "${WORK}/file" | tr '\n' ' ')" "b c rc=0 "
-expect "not-in keeps the unlisted" \
-  "$(run_fn sibylfs_not_in "${WORK}/list" "${WORK}/file" | tr '\n' ' ')" \
-  "a rc=0 "
-expect "not-in a list that does not exist keeps all" \
-  "$(run_fn sibylfs_not_in "${WORK}/none" "${WORK}/file" | tr '\n' ' ')" \
-  "a b c rc=0 "
-expect "not-in an empty list keeps all" \
-  "$(run_fn sibylfs_not_in "${WORK}/nothing" "${WORK}/file" | tr '\n' ' ')" \
-  "a b c rc=0 "
-
-# --- sibylfs_suite_sane ------------------------------------------------------
-
-# sane NAME WANT_RC FILE: the gate's status on the verdicts in FILE.
-sane() {
-  local got
-  got=$(run_fn sibylfs_suite_sane ext4 "$3")
-  expect "$1" "${got}" "rc=$2"
-  if [[ "$2" == 1 ]]; then
-    [[ "${got}" == *"TEST sibylfs-suite-sane FAIL ("* ]] ||
-      fail "$1: no FAIL line in '${got}'"
-  else
-    [[ "${got}" == *"TEST sibylfs-suite-sane PASS"* ]] ||
-      fail "$1: no PASS line in '${got}'"
-  fi
-}
-lines() { awk -v n="$1" -v d="$2" -v b="$3" -v p="$4" \
-  'BEGIN { for (i = 0; i < n; i++) print p i, d, b }'; }
-: >"${WORK}/empty"
-sane "an empty run fails" 1 "${WORK}/empty"
-lines 20 0 0 s >"${WORK}/all"
-sane "a run the model allows throughout passes" 0 "${WORK}/all"
-{ lines 20 0 0 s; echo "t 0 2"; } >"${WORK}/backing_unjudged"
-sane "a trace without a verdict on the backing file system fails" 1 \
-  "${WORK}/backing_unjudged"
-{ lines 20 0 0 s; echo "t 2 0"; } >"${WORK}/dcfs_unjudged"
-sane "a trace without a verdict through dcfs fails" 1 "${WORK}/dcfs_unjudged"
-{ lines 10 1 1 s; lines 10 0 0 t; } >"${WORK}/half"
-sane "exactly half of the backing file system's traces allowed passes" 0 \
-  "${WORK}/half"
-{ lines 11 1 1 s; lines 9 0 0 t; } >"${WORK}/under_half"
-sane "under half allowed fails" 1 "${WORK}/under_half"
 
 # --- no_out_of_band ----------------------------------------------------------
 

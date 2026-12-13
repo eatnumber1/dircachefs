@@ -78,8 +78,8 @@ test/qemu/guest/rename.sh 416
 test/qemu/guest/request_counts.sh 83
 test/qemu/guest/request_lib.sh 9
 test/qemu/guest/setattr.sh 277
-test/qemu/guest/sibylfs.sh 123
-test/qemu/guest/sibylfs_lib.sh 114
+test/qemu/guest/sibylfs.sh 89
+test/qemu/guest/sibylfs_lib.sh 85
 test/qemu/guest/sibylfs_selftest.sh 80
 test/qemu/guest/sqlite_durability.sh 671
 test/qemu/guest/sqlite_durability_lib.sh 64
@@ -111,7 +111,7 @@ test/qemu/scripts/cov-lcov.sh 45
 test/qemu/scripts/mkinitramfs.sh 215
 test/qemu/scripts/run-qemu.sh 882
 test/qemu/scripts/xfstests-notrun.sh 4
-test/qemu/sibylfs_lib_test.sh 136
+test/qemu/sibylfs_lib_test.sh 89
 test/qemu/sqlite_durability_lib_test.sh 62
 test/qemu/strace_lib_test.sh 194
 test/qemu/stress_checks_test.sh 148

@@ -29,7 +29,7 @@ FAILED=0
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/sibylfs_lib.sh"
 require_commands addgroup adduser awk deluser delgroup find grep id mkdir rm \
-  sed sort tar uname wc
+  sed sort sibylfs_report tar uname uniq wc
 
 SRC=/src
 MNT=/mnt
@@ -99,7 +99,8 @@ not a comma-separated list of 'adhoc' and K/N with K below N"
   # only when the kernel or the suite changes. Every other guest runs them
   # through dcfs alone and reads the list.
   NATIVE=$(sed -n 's/.*\bdcfs_sibylfs_native=\([^ ]*\).*/\1/p' /proc/cmdline)
-  grep '^[a-z]' "/sibylfs/sibylfs.$FSTYPE.backing_divergences" >"$OUT/listed"
+  sibylfs_report listed "/sibylfs/sibylfs.$FSTYPE.backing_divergences" \
+    >"$OUT/listed"
   WORK="$SRC/$FSTYPE-work"
   if [ "$NATIVE" != 1 ]; then
     WORK=/mnt/dcfs-work
@@ -125,25 +126,8 @@ not a comma-separated list of 'adhoc' and K/N with K below N"
     run_one "$n" "$script"
     n=$((n + 1))
   done <"$OUT/scripts.txt" >"$OUT/verdicts.txt"
-  awk '{ print $1 }' "$OUT/verdicts.txt" | sort >"$OUT/ran.txt"
-  if [ "$NATIVE" = 1 ]; then
-    sibylfs_suite_sane "$FSTYPE" "$OUT/verdicts.txt" || return
-    awk '$2 != 0 { print $1 }' "$OUT/verdicts.txt" | sort >"$OUT/live"
-    sibylfs_in "$OUT/ran.txt" "$OUT/listed" >"$OUT/want"
-    cmp -s "$OUT/live" "$OUT/want" && pass sibylfs-backing-as-listed && return
-    sed 's/^/backing-rejected: /' "$OUT/live"
-    fail sibylfs-backing-as-listed "not the listed rejections"; return
-  fi
-
-  sibylfs_regressions "$OUT/verdicts.txt" | sort >"$OUT/regressions.txt"
-  echo "sibylfs.sh: SUMMARY fstype=$FSTYPE scripts=$total" \
-    "dcfs_accepted=$(awk '$2 == 0' "$OUT/verdicts.txt" | wc -l)" \
-    "backing_accepted=$(awk '$3 == 0' "$OUT/verdicts.txt" | wc -l)" \
-    "both_rejected=$(awk '$2 != 0 && $3 != 0' "$OUT/verdicts.txt" | wc -l)" \
-    "accepted_only_through_dcfs=$(awk '$2 == 0 && $3 != 0' \
-      "$OUT/verdicts.txt" | wc -l)" \
-    "rejected_only_through_dcfs=$(wc -l <"$OUT/regressions.txt")"
-
+  MODE=dcfs
+  [ "$NATIVE" != 1 ] || MODE=native
   # What the model objects to on the backing file system, the 2015 model
   # against today's kernel (and the suite's own known failures): the first
   # complaint of each script both reject, counted. Its numbers and names are
@@ -151,36 +135,14 @@ not a comma-separated list of 'adhoc' and K/N with K below N"
   sed '/^ *$/d; s/[0-9][0-9]*/N/g' "$OUT/reasons.txt" | sort | uniq -c |
     sort -rn | head -n 12 | sed 's/^/sibylfs.sh: rejected on both: /'
 
-  if ! sibylfs_suite_sane "$FSTYPE" "$OUT/verdicts.txt"; then
-    head -n 20 "$SIBYLFS_LOG"
-  fi
-
-  EXPECTED="/sibylfs/sibylfs.$FSTYPE.expected_divergences"
-  grep -v '^#' "$EXPECTED" 2>/dev/null | grep -v '^$' | sort -u \
-    >"$OUT/expected.txt"
-  sibylfs_not_in "$OUT/expected.txt" "$OUT/regressions.txt" \
-    >"$OUT/new_regressions.txt"
-  # An entry for a script of another shard says nothing about this run.
-  sibylfs_in "$OUT/ran.txt" "$OUT/expected.txt" >"$OUT/expected_ran.txt"
-  sibylfs_not_in "$OUT/regressions.txt" "$OUT/expected_ran.txt" \
-    >"$OUT/now_accepted.txt"
-
-  while IFS= read -r rel; do
-    echo "info: $rel is no longer rejected through dcfs; consider removing it" \
-      "from $EXPECTED"
-  done <"$OUT/now_accepted.txt"
-
-  if [ -s "$OUT/new_regressions.txt" ]; then
-    echo "sibylfs.sh: rejected through dcfs, accepted on $FSTYPE, and not in" \
-      "$EXPECTED:"
-    while IFS= read -r rel; do
-      echo "dcfs-rejected: $rel"
-    done <"$OUT/new_regressions.txt"
-    fail sibylfs-no-regressions \
-      "$(wc -l <"$OUT/new_regressions.txt") script(s), see above"
-  else
-    pass sibylfs-no-regressions
-  fi
+  # The checks over the verdicts, and the lists, are sibylfs_report's
+  # (guest/sibylfs_report.h): exit status 2 is a run that proves nothing.
+  sibylfs_report report "$MODE" "$FSTYPE" "$OUT/verdicts.txt" "$OUT/listed" \
+    "/sibylfs/sibylfs.$FSTYPE.expected_divergences"
+  report_status=$?
+  [ "$report_status" -eq 0 ] || FAILED=1
+  [ "$NATIVE" != 1 ] || return
+  [ "$report_status" -ne 2 ] || head -n 20 "$SIBYLFS_LOG"
 
   # Only the dcfs runs go through the mount, in a directory of their own, and
   # the backing runs are in a name dcfs has no row for: dcfs has seen no change

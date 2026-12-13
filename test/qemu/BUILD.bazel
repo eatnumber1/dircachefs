@@ -171,6 +171,7 @@ config_setting(
         "@alpine_busybox//:root/bin/busybox.static",
         "@alpine_strace//:root",  # step 26.3: /usr/bin/strace and musl
         "@alpine_dmsetup//:root",  # step 11.1: /sbin/dmsetup and libdevmapper
+        ":sibylfs_report",  # guest/sibylfs.sh's verdicts
         "//third_party/sibylfs:fs_test_check",  # step 12.18b
         "//third_party/sibylfs:fs_test_posix",
         "//third_party/sibylfs:test_suite",
@@ -1009,6 +1010,85 @@ cc_test(
         ":kernel_oops_report",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
+    ],
+)
+
+# What guest/sibylfs.sh says of a run once every script is checked
+# (guest/sibylfs_report.h): a pure function of the verdicts and the lists.
+cc_library(
+    name = "sibylfs_report_lib",
+    testonly = 1,
+    srcs = ["guest/sibylfs_report.cc"],
+    hdrs = ["guest/sibylfs_report.h"],
+    deps = [
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# Its files, read through the syscalls:: wrappers.
+cc_library(
+    name = "sibylfs_report_files",
+    testonly = 1,
+    srcs = ["guest/sibylfs_report_files.cc"],
+    hdrs = ["guest/sibylfs_report_files.h"],
+    deps = [
+        ":sibylfs_report_lib",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+qemu_cc_test(
+    name = "sibylfs_report_files_test",
+    size = "small",
+    srcs = ["guest/sibylfs_report_files_test.cc"],
+    deps = [
+        ":sibylfs_report_files",
+        ":sibylfs_report_lib",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "sibylfs_report_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/sibylfs_report_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":sibylfs_report_lib",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The program guest/sibylfs.sh runs after its loop (/bin/sibylfs_report),
+# statically linked as :mem_sampler is. It is in the shared images, as the
+# SibylFS tools are.
+cc_binary(
+    name = "sibylfs_report",
+    testonly = 1,
+    visibility = ["//visibility:public"],
+    srcs = ["guest/sibylfs_report_main.cc"],
+    features = select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkopts = ["-Wl,--strip-all"],
+    deps = [
+        ":sibylfs_report_files",
+        ":sibylfs_report_lib",
+        "@absl//absl/status:statusor",
     ],
 )
 

@@ -11,7 +11,8 @@
 # sibylfs_check turns that line into an exit status.
 #
 # A verdicts file has one "<script> <dcfs> <backing>" line per script, each
-# verdict a sibylfs_check status: 0 accepted, 1 rejected, 2 no verdict.
+# verdict a sibylfs_check status: 0 accepted, 1 rejected, 2 no verdict. What is
+# said of them is guest/sibylfs_report.h's.
 
 # sibylfs_check TRACE OUT: checks TRACE against the model (Linux flags, process
 # 1 a superuser, as fs_test_posix runs it) and keeps what the checker said in
@@ -136,52 +137,4 @@ sibylfs_scripts() {
           }
         }
       }'
-}
-
-# sibylfs_regressions VERDICTS: the scripts the model allows on the backing
-# file system and rejects (or cannot judge) through dcfs, one per line: what
-# dcfs does differently from the file system under it. A script rejected on
-# both is the 2015 model against today's kernel, not dcfs.
-sibylfs_regressions() {
-  awk '$2 != 0 && $3 == 0 { print $1 }' "$1"
-}
-
-# sibylfs_in LIST FILE and sibylfs_not_in LIST FILE: the lines of FILE that are
-# lines of LIST, and those that are not, in FILE's order (LIST may be empty:
-# the usual awk and grep idioms for this print nothing then).
-sibylfs_in() {
-  sibylfs_select "$1" "$2" 1
-}
-sibylfs_not_in() {
-  sibylfs_select "$1" "$2" 0
-}
-sibylfs_select() {
-  awk -v list="$1" -v want="$3" '
-    BEGIN { while ((getline line < list) > 0) listed[line] = 1 }
-    ($0 in listed) == want' "$2"
-}
-
-# sibylfs_suite_sane FSTYPE VERDICTS: the sibylfs-suite-sane check. A run in
-# which the checker rejects or cannot judge most traces of the backing file
-# system proves nothing, as pjdfstest once showed: every dcfs rejection is
-# then a backing rejection too. Fails if no script ran, if any trace got no
-# verdict (a fs_test_posix that died before it wrote a trace leaves an empty
-# file, which the checker cannot parse), or if the model allows fewer than half
-# of the backing file system's traces (it allows 82% of ext4's: 901 of 1,102
-# scripts, run once with dcfs_sibylfs=adhoc,0/20 on 2026-10-17; the rest are
-# the 2015 model against today's kernel).
-sibylfs_suite_sane() {
-  ss_total=$(wc -l <"$2")
-  ss_unjudged=$(awk '$2 == 2 || $3 == 2' "$2" | wc -l)
-  ss_accepted=$(awk '$3 == 0' "$2" | wc -l)
-  if [ "$ss_total" -gt 0 ] && [ "$ss_unjudged" -eq 0 ] &&
-    [ $((ss_accepted * 2)) -ge "$ss_total" ]; then
-    pass sibylfs-suite-sane
-  else
-    fail sibylfs-suite-sane "the model allowed $ss_accepted of $ss_total \
-traces of $1 directly ($ss_unjudged without a verdict): the tooling in the \
-guest is broken, so no dcfs rejection can be told apart from it (see \
-\$SIBYLFS_LOG)"
-    return 1
-  fi
 }
