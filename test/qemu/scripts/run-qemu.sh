@@ -717,7 +717,12 @@ make_image() {
 	esac
 }
 
-drive_args=""
+# event_idx=off on every virtio-blk disk below: with it on, a disk of an
+# emulated guest sometimes stopped completing I/O (requests in flight, its
+# interrupt count still). Product, 2026-12-12, 60 remote runs each: off, 0 of
+# fault_power_kill_test_ext4 and 0 of cancel_inventory_test hung; on, 2 and 8
+# (QEMU 11.0.5, Linux 6.18.67; F1499 has the cause still to find).
+VBLK=virtio-blk-device,event_idx=off drive_args=""
 idx=0
 while [ "$idx" -le "$max_index" ]; do
 	line=$(grep "^$idx:" "$specs_file" || true)
@@ -733,7 +738,7 @@ while [ "$idx" -le "$max_index" ]; do
 		img="$IMGDIR/filler-$idx.img"
 		[ -n "$KEEP_DISKS" ] && [ -f "$img" ] || truncate -s 1M "$img"
 	fi
-	drive_args="$drive_args -drive id=$dev,file=$img,format=raw,if=none -device virtio-blk-device,drive=$dev"
+	drive_args="$drive_args -drive id=$dev,file=$img,format=raw,if=none -device $VBLK,drive=$dev"
 	idx=$((idx + 1))
 done
 
@@ -771,7 +776,7 @@ if [ -n "$ROOTFS" ]; then
 	# "Permission denied" opening it.
 	cp "$ROOTFS" "$rootfs_img"
 	chmod u+w "$rootfs_img"
-	drive_args="$drive_args -drive id=$rootfs_dev,file=$rootfs_img,format=raw,if=none -device virtio-blk-device,drive=$rootfs_dev"
+	drive_args="$drive_args -drive id=$rootfs_dev,file=$rootfs_img,format=raw,if=none -device $VBLK,drive=$rootfs_dev"
 	rootfs_append=" dcfs_rootfs=/dev/$rootfs_dev"
 fi
 
@@ -805,7 +810,7 @@ if [ -n "$SYSTEMD_IMAGE" ]; then
 				exit 1
 			}
 	fi
-	drive_args="$drive_args -drive id=sysd,file=$sysd_overlay,format=qcow2,if=none -device virtio-blk-device,drive=sysd"
+	drive_args="$drive_args -drive id=sysd,file=$sysd_overlay,format=qcow2,if=none -device $VBLK,drive=sysd"
 	sysd_append=" dcfs_systemd=/dev/vd${sysd_letter}1"
 	echo "run-qemu.sh: systemd image: $SYSTEMD_IMAGE (overlay $sysd_overlay)" >>"$LOG"
 fi
@@ -825,7 +830,7 @@ if [ -n "${COVERAGE_DIR:-}" ] && [ -n "$COV_OBJECTS" ] &&
 	cov_letter=$(awk -v i="$cov_index" 'BEGIN{printf "%c", 97+i}')
 	COVDISK_IMG="$WORKDIR/coverage.img"
 	truncate -s 256M "$COVDISK_IMG"
-	drive_args="$drive_args -drive id=covdisk,file=$COVDISK_IMG,format=raw,if=none -device virtio-blk-device,drive=covdisk"
+	drive_args="$drive_args -drive id=covdisk,file=$COVDISK_IMG,format=raw,if=none -device $VBLK,drive=covdisk"
 	cov_append=" dcfs_cov=/dev/vd$cov_letter"
 fi
 
