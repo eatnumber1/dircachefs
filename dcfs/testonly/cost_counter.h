@@ -74,6 +74,9 @@ class CostCounter final : public ProtocolEvents {
   // its request's end (DirCacheFS::FinishSyncPoint), and the next request's
   // reply would otherwise go out before its count is written.
   void CacheMadeDurable(Context &ctx) override;
+  // DESTROY is no request: its backing calls (the reconciliation of the
+  // written files) are written when it ends, for guest/destroy.sh.
+  void Destroyed(Context &ctx) override;
   void CheckRequestBegin(Context &ctx, const events::Bookkeeping &fs,
                          const events::Request &request) override;
   void CheckRequestEnd(Context &ctx, const events::Bookkeeping &fs,

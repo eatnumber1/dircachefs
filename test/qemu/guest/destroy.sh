@@ -7,9 +7,12 @@
 # after close"): one statx through the descriptor dcfs holds on each, which
 # touches no disk, before FinishRun's sync point. This writes ENTRIES files
 # through dcfs (20000 by default), checks dcfs holds about that many
-# descriptors, stops it with SIGTERM, and requires the shutdown to finish
-# within BOUND_SECS and to be recorded clean (the next start recovers
-# nothing). The time and the descriptor count are printed.
+# descriptors, stops it with SIGTERM, and requires the shutdown to finish,
+# to have made exactly one backing call (the statx) per written file, and to
+# be recorded clean (the next start recovers nothing). What bounded the
+# reconciliation was never a clock: it is the count of those calls, which
+# the checking daemon's cost counter ($DCFS_COUNTERS_FILE) gives. The
+# descriptor counts are printed, as context.
 #
 # Before the SIGTERM, a holder keeps every written file's dcfs inode (so
 # the kernel sends no FORGET and DESTROY has them all to reconcile) and
@@ -42,7 +45,9 @@ DB=/cache/dcfs.db
 LOG1=/tmp/dcfs-1.log
 LOG2=/tmp/dcfs-2.log
 ENTRIES=${ENTRIES:-20000}
-BOUND_SECS=${BOUND_SECS:-60}
+# The checking daemon's cost counter (dcfs/testonly/cost_counter.h) writes its
+# counts here after every request and at the end of DESTROY's sync point.
+export DCFS_COUNTERS_FILE=/cache/counters
 
 DAEMON_PID=""
 HOLD_PID=""
@@ -71,7 +76,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-echo "destroy.sh: kernel $(uname -r), ENTRIES=$ENTRIES BOUND_SECS=$BOUND_SECS"
+echo "destroy.sh: kernel $(uname -r), ENTRIES=$ENTRIES"
 mount /dev/vdb /src
 mkdir -p /cache /mnt
 if start_daemon "$LOG1"; then
@@ -123,12 +128,12 @@ else
 fi
 
 r0=$(sectors_read "$DEV")
-t2=$(uptime_ms)
+calls0=$(awk '$1 == "backing_calls" { print $2 }' "$DCFS_COUNTERS_FILE")
 kill -TERM "$DAEMON_PID"
 wait "$DAEMON_PID"
 rc=$?
-t3=$(uptime_ms)
 r1=$(sectors_read "$DEV")
+calls1=$(awk '$1 == "backing_calls" { print $2 }' "$DCFS_COUNTERS_FILE")
 DAEMON_PID=""
 kill "$HOLD_PID" 2>/dev/null || true
 wait "$HOLD_PID" 2>/dev/null || true
@@ -139,17 +144,18 @@ if [ "$r1" -eq "$r0" ]; then
 else
 	fail shutdown-reads-nothing "$((r1 - r0)) sectors read from $DEV between SIGTERM and exit"
 fi
-ms=$((t3 - t2))
-echo "destroy.sh: SIGTERM to exit: $ms ms for $ENTRIES written files"
 if [ "$rc" -eq 0 ]; then
 	pass clean-exit
 else
 	fail clean-exit "dcfs exited $rc"
 fi
-if [ "$ms" -le $((BOUND_SECS * 1000)) ]; then
-	pass shutdown-bounded
+# One statx through the held descriptor of each written file: the ENTRIES
+# files and the one at the bottom of deep/ (the holder's READY count).
+echo "destroy.sh: $((calls1 - calls0)) backing calls, SIGTERM to exit"
+if [ "$((calls1 - calls0))" -eq $((ENTRIES + 1)) ]; then
+	pass shutdown-reconciles-each-file-once
 else
-	fail shutdown-bounded "shutdown took $ms ms (bound ${BOUND_SECS}s)"
+	fail shutdown-reconciles-each-file-once "$((calls1 - calls0)) calls, want $((ENTRIES + 1))"
 fi
 
 if start_daemon "$LOG2"; then

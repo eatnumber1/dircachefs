@@ -3499,11 +3499,12 @@ qemu_test_matrix(
 )
 
 # Step 23.7 (review M2): DESTROY's reconciliation of 20000 written files
-# (one statx through a held descriptor each) is bounded, and the shutdown
-# is recorded clean -- see guest/destroy.sh. Writing the files through dcfs took
-# minutes on a busy machine (step 6.4b: 100000 files was 500 s on the CI runner
-# at about 5 ms per create, 20000 keeps every assertion: exact held counts,
-# zero reads after SIGTERM, the bounded shutdown, no reclaim); four tests at a
+# is one statx through a held descriptor each (counted, not timed), and the
+# shutdown is recorded clean -- see guest/destroy.sh. Writing the files
+# through dcfs took minutes on a busy machine (step 6.4b: 100000 files was
+# 500 s on the CI runner at about 5 ms per create, 20000 keeps every
+# assertion: exact held counts, zero reads after SIGTERM, one backing call
+# per file at shutdown, no reclaim); four tests at a
 # time on 2026-10-31 it took 80 to 113 s
 # (docs/plan/notes/f304-sizing-2026-10-31.md), so it is medium.
 qemu_test(
@@ -3521,9 +3522,6 @@ qemu_test(
     mem = 384,
     asan_mem = 1344,
     guest_script = "guest/destroy.sh",
-    # no-remote-exec: under TCG it passed in 2562 s of the one limit's 3600
-    # (2026-12-11), and executors differ in speed by about three times.
-    tags = ["no-remote-exec"],
     size = "medium",
 )
 

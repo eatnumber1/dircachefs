@@ -29,7 +29,6 @@ no-sandbox | //tools/embeddings:requirements.test | added by rules_python's comp
 no-remote-exec | //test/qemu:bench_full_test | timing: under TCG the guest failed after 1740 s; needs two vCPUs at once | F1494
 no-remote-exec | //test/qemu:bench_readdir_test | needs two vCPUs at once (needs = [smp]): race tests require KVM | F1494
 no-remote-exec | //test/qemu:bench_write_test | needs two vCPUs at once (needs = [smp]): race tests require KVM | F1494
-no-remote-exec | //test/qemu:destroy_test | timing: under TCG it passed in 2562 s of the 3600 s limit, and executors differ in speed by about three times | F1494
 no-remote-exec | //test/qemu:fault_ace_a_test | timing: its disk counts move with the timing of the periodic sync; emulated runs went 2.6% past the budgets | F1494
 no-remote-exec | //test/qemu:fault_ace_b_test | timing: its disk counts move with the timing of the periodic sync; emulated runs went 2.6% past the budgets | F1494
 no-remote-exec | //test/qemu:fault_ace_mixed_test_ext4 | timing: its disk counts move with the timing of the periodic sync; emulated runs went 2.6% past the budgets | F1494

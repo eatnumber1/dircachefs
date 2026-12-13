@@ -51,6 +51,8 @@ void CostCounter::CheckRequestEnd(Context &ctx, const events::Bookkeeping &fs,
 
 void CostCounter::CheckRunStarted(Context &ctx) { Write(); }
 
+void CostCounter::Destroyed(Context & /*ctx*/) { Write(); }
+
 void CostCounter::Write() const {
   // Best effort: a failure leaves the readers the last text.
   Publish().IgnoreError();
