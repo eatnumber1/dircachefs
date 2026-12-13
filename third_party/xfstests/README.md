@@ -117,7 +117,10 @@ F1356 owns choosing the upstream.
 ## What is left out, and the tests it turns into "not run"
 
 The first column is how many of the 738 tests that run were "not run" for the
-reason, on the xfs run (the other backing file systems differ by a few). Most
+reason, on the xfs run (the other backing file systems differ by a few). The
+count was taken before libaio and liburing were built: 20 of its tests now run and pass on every backing file system, and 9 more now stop at
+another reason (a scratch device that must be a block disk, a block size, and
+the like), listed in `xfstests.<fstype>.notrun` with it. Most
 are xfstests' own checks that the file system does not support something
 (reflinks and dedupe: FUSE cannot forward the ioctls; fiemap; fcollapse and
 the other fallocate modes; encryption, verity, shutdown, freezing, swap files,
@@ -129,7 +132,6 @@ quotas, idmapped mounts: README.md's limitations); the rest is the runtime:
 | 32 | `src/godown` is not built (it uses XFS ioctls our shim does not declare) | nothing: dcfs has no shutdown ioctl |
 | 31 | quota tools (`quota`, `setquota`) | `quota-tools` from Alpine; dcfs has no quotas, so they would be "not run" anyway |
 | 19 | xfstests cannot make a sized scratch file system for `FSTYP=fuse` (`_scratch_mkfs_sized`) | nothing in this repository |
-| 26 | libaio and liburing are not built: 15 programs of `src/aio-dio-regress/` ("not built"), `src/feature -A` (7 tests: "kernel does not support asynchronous I/O") and `-R` (4: io_uring) | the two libraries as Bazel builds |
 | 11 | `fsverity` | the tool; dcfs has no verity |
 | 3 | `duperemove` | the tool; dcfs has no dedupe |
 | 4 | `t_open_tmpfiles`, `t_immutable` (libacl and libhandle), `dbtest` (gdbm): not built; `dbench` (1) | the libraries and the tool as Bazel builds |
@@ -142,8 +144,14 @@ run on a FUSE file system anyway) use it.
 
 ## What is turned off, and the coverage it loses
 
-- AIO and io_uring (libaio, liburing, not in the guest): fsstress's `aread`,
-  `awrite`, `afsync` and `uring_*` operations, fsx's `-A` and `-U` modes.
+libaio (the registry module, 0.3.113.bcr.2, LGPL-2.1-or-later) and liburing
+(2.14, MIT) are built, statically, into the test-only programs that need
+them: the 16 programs of `src/aio-dio-regress/`, `ltp/aio-stress`,
+`t_mmap_dio`, `uring_read_fault`, `src/feature` (-A, -R), fsstress (`aread`,
+`awrite`, `afsync`, `uring_*`) and fsx (`-A`, `-U`), and `src/vfs/`. They are
+never linked into dcfs. `btrfs_encoded_read` and `btrfs_encoded_write`
+(liburing and btrfs headers) are still not built.
+
 - libbtrfsutil: fsstress's btrfs subvolume and snapshot operations
   (`subvol_create`, `subvol_delete`, `snapshot`).
 - xfsprogs' real headers: the XFS-only ioctls (bulkstat, resvsp, unresvsp,

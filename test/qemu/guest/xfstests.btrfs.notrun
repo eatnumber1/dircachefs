@@ -18,7 +18,6 @@ generic/027 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/031 xfs_io fcollapse failed (old kernel/wrong fs?)
 generic/032 xfs_io fiemap failed (old kernel/wrong fs?)
 generic/034 require /backing/scratch/fs to be valid block disk
-generic/036 /xfstests/src/aio-dio-regress/aio-dio-fcntl-race not built
 generic/038 This test requires at least NGB free on /mnt/scratch to run
 generic/039 require /backing/scratch/fs to be valid block disk
 generic/040 require /backing/scratch/fs to be valid block disk
@@ -60,7 +59,6 @@ generic/085 require /backing/scratch/fs to be valid block disk
 generic/090 require /backing/scratch/fs to be valid block disk
 generic/092 xfs_io fiemap failed (old kernel/wrong fs?)
 generic/094 xfs_io fiemap failed (old kernel/wrong fs?)
-generic/095 kernel does not support asynchronous I/O
 generic/096 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/101 require /backing/scratch/fs to be valid block disk
 generic/102 Filesystem fuse not supported in _scratch_mkfs_sized
@@ -70,9 +68,7 @@ generic/107 require /backing/scratch/fs to be valid block disk
 generic/108 require /backing/scratch/fs to be valid block disk
 generic/110 Reflink not supported by test filesystem type: fuse
 generic/111 Reflink not supported by test filesystem type: fuse
-generic/112 kernel does not support asynchronous I/O
-generic/113 kernel does not support asynchronous I/O
-generic/114 /xfstests/src/aio-dio-regress/aio-dio-eof-race not built
+generic/114 device block size: N greater than N
 generic/115 Reflink not supported by test filesystem type: fuse
 generic/116 Reflink not supported by test filesystem type: fuse
 generic/118 Reflink not supported by test filesystem type: fuse
@@ -137,7 +133,6 @@ generic/194 Reflink not supported by scratch filesystem type: fuse
 generic/195 Reflink not supported by scratch filesystem type: fuse
 generic/196 Reflink not supported by scratch filesystem type: fuse
 generic/197 Reflink not supported by scratch filesystem type: fuse
-generic/198 /xfstests/src/aio-dio-regress/aiodio_sparseN not built
 generic/199 Reflink not supported by scratch filesystem type: fuse
 generic/200 Reflink not supported by scratch filesystem type: fuse
 generic/201 Reflink not supported by scratch filesystem type: fuse
@@ -146,12 +141,7 @@ generic/203 Reflink not supported by scratch filesystem type: fuse
 generic/204 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/205 Reflink not supported by scratch filesystem type: fuse
 generic/206 Reflink not supported by scratch filesystem type: fuse
-generic/207 /xfstests/src/aio-dio-regress/aio-dio-extend-stat not built
-generic/208 /xfstests/src/aio-dio-regress/aio-dio-invalidate-failure not built
-generic/209 /xfstests/src/aio-dio-regress/aio-dio-invalidate-readahead not built
-generic/210 /xfstests/src/aio-dio-regress/aio-dio-subblock-eof-read not built
 generic/211 Filesystem fuse not supported in _scratch_mkfs_sized
-generic/212 /xfstests/src/aio-dio-regress/aio-io-setup-with-nonwritable-context-pointer not built
 generic/213 Test device is too small (N KiB)
 generic/216 Reflink not supported by scratch filesystem type: fuse
 generic/217 Reflink not supported by scratch filesystem type: fuse
@@ -172,8 +162,7 @@ generic/233 Quota user tools not installed
 generic/234 Quota user tools not installed
 generic/235 Quota user tools not installed
 generic/238 Reflink not supported by scratch filesystem type: fuse
-generic/239 /xfstests/src/aio-dio-regress/aio-dio-hole-filling-race not built
-generic/240 /xfstests/src/aio-dio-regress/aiodio_sparseN not built
+generic/240 fs block size must be larger than the device block size. fs block size: N, device block size: N
 generic/241 dbench not found
 generic/242 Reflink not supported by scratch filesystem type: fuse
 generic/243 Reflink not supported by scratch filesystem type: fuse
@@ -217,8 +206,8 @@ generic/295 Reflink not supported by scratch filesystem type: fuse
 generic/296 Reflink not supported by scratch filesystem type: fuse
 generic/297 Reflink not supported by scratch filesystem type: fuse
 generic/298 Reflink not supported by scratch filesystem type: fuse
-generic/299 kernel does not support asynchronous I/O
-generic/300 kernel does not support asynchronous I/O
+generic/299 require /backing/scratch/fs to be valid block disk
+generic/300 require /backing/scratch/fs to be valid block disk
 generic/301 Reflink not supported by scratch filesystem type: fuse
 generic/302 Reflink not supported by scratch filesystem type: fuse
 generic/303 Reflink not supported by test filesystem type: fuse
@@ -232,7 +221,6 @@ generic/318 userns not supported by this kernel
 generic/320 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/321 require /backing/scratch/fs to be valid block disk
 generic/322 require /backing/scratch/fs to be valid block disk
-generic/323 /xfstests/src/aio-dio-regress/aio-last-ref-held-by-io not built
 generic/324 defragmentation not supported for fstype "fuse"
 generic/325 require /backing/scratch/fs to be valid block disk
 generic/326 Reflink not supported by scratch filesystem type: fuse
@@ -260,7 +248,6 @@ generic/358 Reflink not supported by scratch filesystem type: fuse
 generic/359 Reflink not supported by scratch filesystem type: fuse
 generic/361 require /backing/scratch/fs to be valid block disk
 generic/365 xfs_io fsmap support is missing
-generic/366 kernel does not support asynchronous I/O
 generic/368 filesystem doesn't support -o inlinecrypt
 generic/369 filesystem doesn't support -o inlinecrypt
 generic/370 swapfiles are not supported
@@ -301,7 +288,7 @@ generic/417 src/godown executable not found
 generic/419 No encryption support for fuse
 generic/421 No encryption support for fuse
 generic/425 xfs_io fiemap -a failed (old kernel/wrong fs?)
-generic/427 /xfstests/src/aio-dio-regress/aio-dio-eof-race not built
+generic/427 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/429 No encryption support for fuse
 generic/435 No encryption support for fuse
 generic/440 No encryption support for fuse
@@ -309,7 +296,6 @@ generic/441 require /backing/scratch/fs to be valid block disk
 generic/447 Reflink not supported by scratch filesystem type: fuse
 generic/449 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/450 Only test on sector size < half of block size
-generic/451 /xfstests/src/aio-dio-regress/aio-dio-cycle-write not built
 generic/453 fuse does not allow unrestricted byte streams for names
 generic/454 fuse does not allow unrestricted byte streams for names
 generic/455 This test requires a valid $LOGWRITES_DEV
@@ -321,7 +307,6 @@ generic/460 This test requires at least NGB free on /mnt/scratch to run
 generic/461 src/godown executable not found
 generic/462 mount /backing/scratch/fs with dax failed
 generic/463 Reflink not supported by test filesystem type: fuse
-generic/465 /xfstests/src/aio-dio-regress/aio-dio-append-write-read-race not built
 generic/466 require /backing/scratch/fs to be valid block disk
 generic/468 src/godown executable not found
 generic/470 This test requires a valid $LOGWRITES_DEV
@@ -374,7 +359,7 @@ generic/531 /xfstests/src/t_open_tmpfiles not built
 generic/534 require /backing/scratch/fs to be valid block disk
 generic/535 require /backing/scratch/fs to be valid block disk
 generic/536 src/godown executable not found
-generic/538 /xfstests/src/aio-dio-regress/aio-dio-write-verify not built
+generic/538 Need device logical block size(N) < fs block size(N)
 generic/540 Reflink not supported by scratch filesystem type: fuse
 generic/541 Reflink not supported by scratch filesystem type: fuse
 generic/542 Reflink not supported by scratch filesystem type: fuse
@@ -385,7 +370,6 @@ generic/547 require /backing/scratch/fs to be valid block disk
 generic/548 No encryption support for fuse
 generic/549 No encryption support for fuse
 generic/550 No encryption support for fuse
-generic/551 /xfstests/src/aio-dio-regress/aio-dio-write-verify not built
 generic/552 require /backing/scratch/fs to be valid block disk
 generic/554 swapfiles are not supported
 generic/556 fuse does not support casefold feature
@@ -411,7 +395,6 @@ generic/581 No encryption support for fuse
 generic/582 No encryption support for fuse
 generic/583 No encryption support for fuse
 generic/584 No encryption support for fuse
-generic/586 /xfstests/src/aio-dio-regress/aio-dio-append-write-fallocate-race not built
 generic/587 Quota user tools not installed
 generic/588 Reflink not supported by scratch filesystem type: fuse
 generic/589 require /backing/scratch/fs to be local device
@@ -433,8 +416,6 @@ generic/608 mount /backing/scratch/fs with dax=always failed
 generic/612 Reflink not supported by test filesystem type: fuse
 generic/613 No encryption support for fuse
 generic/614 test requires delayed allocation buffered writes
-generic/616 kernel does not support IO_URING
-generic/617 kernel does not support IO_URING
 generic/619 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/620 require /backing/scratch/fs to be valid block disk
 generic/621 No encryption support for fuse
@@ -443,7 +424,7 @@ generic/623 xfs_io shutdown failed (old kernel/wrong fs?)
 generic/624 fsverity utility required, skipped this test
 generic/625 fsverity utility required, skipped this test
 generic/626 Filesystem fuse not supported in _scratch_mkfs_sized
-generic/627 kernel does not support asynchronous I/O
+generic/627 require /backing/scratch/fs to be valid block disk
 generic/628 Reflink not supported by scratch filesystem type: fuse
 generic/629 require /backing/scratch/fs to be valid block disk
 generic/630 Dedupe not supported by scratch filesystem type: fuse
@@ -483,7 +464,6 @@ generic/673 Reflink not supported by scratch filesystem type: fuse
 generic/674 Dedupe not supported by scratch filesystem type: fuse
 generic/675 Reflink not supported by scratch filesystem type: fuse
 generic/677 require /backing/scratch/fs to be valid block disk
-generic/678 kernel does not support IO_URING
 generic/679 xfs_io fiemap failed (old kernel/wrong fs?)
 generic/681 Quota user tools not installed
 generic/682 Quota user tools not installed
@@ -501,7 +481,7 @@ generic/699 idmapped mounts not support by fuse
 generic/700 Require selinux to be enabled
 generic/701 This test requires at least NGB free on /mnt/test to run
 generic/702 Reflink not supported by scratch filesystem type: fuse
-generic/703 kernel does not support IO_URING
+generic/703 require /backing/scratch/fs to be valid block disk
 generic/704 scsi_debug module not found
 generic/705 src/godown executable not found
 generic/709 xfs_io exchangerange not supported on fuse
@@ -542,7 +522,7 @@ generic/747 Filesystem fuse not supported in _scratch_mkfs_sized
 generic/751 Cannot find debugfs on /sys/kernel/debug
 generic/752 xfs_io exchangerange not supported on fuse
 generic/753 require /backing/scratch/fs to be valid block disk
-generic/757 aio-dio utilities required
+generic/757 This test requires a valid $LOGWRITES_DEV
 generic/762 Quota user tools not installed
 generic/764 require /backing/scratch/fs to be valid block disk
 generic/765 write atomic not supported by this block device
