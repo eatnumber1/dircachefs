@@ -89,11 +89,17 @@ QEMU_OVERHEAD_MB = 100
 # the large and enormous tiers the plain build that ships (:initramfs).
 # //test/qemu:invariant_checks_on_test checks that a small test gets the
 # checked one.
-def initramfs_for(size, plain_dcfs = False, checked_dcfs = False):
+def initramfs_for(
+        size,
+        plain_dcfs = False,
+        checked_dcfs = False,
+        no_dcfs = False):
     """The initramfs label a qemu_test of tier `size` boots."""
-    refusal = initramfs_refusal(plain_dcfs, checked_dcfs)
+    refusal = initramfs_refusal(plain_dcfs, checked_dcfs, no_dcfs)
     if refusal:
         fail(refusal)
+    if no_dcfs:
+        return ":initramfs_no_dcfs"
     if plain_dcfs:
         return ":initramfs"
     if checked_dcfs:
@@ -266,6 +272,7 @@ def qemu_test(
         power_cut = [],
         cmdline = "",
         checked_dcfs = False,
+        no_dcfs = False,
         tags = [],
         cpus = E2E_CPUS,
         needs = [],
@@ -343,6 +350,10 @@ def qemu_test(
         checked_dcfs: boot the checking build of dcfs (:initramfs_checked)
             although the tier is large, for a large test that exercises what
             the invariant checks watch (the ACE sequences' recoveries).
+        no_dcfs: boot the image with a stand-in for dcfs
+            (:initramfs_no_dcfs), for a test that runs on the backing file
+            system alone: a change to dcfs then leaves its inputs as they
+            were, and Bazel serves it from the cache.
         cmdline: extra words for the guest's kernel command line (run-qemu.sh
             --cmdline), which the guest script reads from /proc/cmdline.
         systemd_image: optional label of a released Debian cloud image
@@ -495,7 +506,7 @@ def qemu_test(
         if "no-remote-exec" not in tags:
             concurrency_tags.append("no-remote-exec")
 
-    initramfs = initramfs_for(size, plain_dcfs, checked_dcfs)
+    initramfs = initramfs_for(size, plain_dcfs, checked_dcfs, no_dcfs)
     if read_attribution:
         initramfs = ":initramfs_read_attribution"
     # Under `bazel coverage`, the dcfs that wrote the profiles: the one this
@@ -506,6 +517,9 @@ def qemu_test(
          if o == "//dcfs:main_static" and initramfs in checked_initramfs
          else o)
         for o in E2E_COVERAGE_OBJECTS
+        # A guest with no dcfs writes no profile of it, and must not depend
+        # on it.
+        if not (no_dcfs and o == "//dcfs:main_static")
     ]
     sh_test(
         name = name,

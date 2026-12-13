@@ -173,7 +173,22 @@ config_setting(
     ("initramfs", "//dcfs:main_static"),
     ("initramfs_checked", "//dcfs:main_static_checked"),
     ("initramfs_read_attribution", "//dcfs:main_static_checked"),
+    ("initramfs_no_dcfs", ":no_dcfs"),
 ]]
+
+# The stand-in for dcfs in :initramfs_no_dcfs (qemu_test's no_dcfs): the image
+# of a test that runs on the backing alone does not change when dcfs does.
+cc_binary(
+    name = "no_dcfs",
+    testonly = 1,
+    srcs = ["no_dcfs.cc"],
+    features = select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+)
 
 cc_library(
     name = "sync_point_counts",
@@ -3719,6 +3734,7 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
     cmdline = "xfstests_native=1 " + _XFSTESTS_SHARD_FLAGS % shard,
     fstype = fstype,
     guest_script = "guest/xfstests.sh",
+    no_dcfs = True,
     tags = ["manual"],
 ) for shard in XFSTESTS_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
 
@@ -3749,6 +3765,7 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
     cmdline = "xfstests_run=generic/001,generic/002 xfstests_native=1",
     fstype = fstype,
     guest_script = "guest/xfstests.sh",
+    no_dcfs = True,
     tags = ["manual"],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 

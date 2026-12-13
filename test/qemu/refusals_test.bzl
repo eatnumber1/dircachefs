@@ -168,6 +168,13 @@ def _initramfs_impl(ctx):
     asserts.equals(env, None, initramfs_refusal(True, False))
     asserts.equals(env, None, initramfs_refusal(False, True))
     asserts.equals(env, None, initramfs_refusal(False, False))
+    for plain, checked in [(True, False), (False, True)]:
+        asserts.equals(
+            env,
+            "no_dcfs excludes plain_dcfs and checked_dcfs",
+            initramfs_refusal(plain, checked, True),
+        )
+    asserts.equals(env, None, initramfs_refusal(False, False, True))
     return unittest.end(env)
 
 def _mem_impl(ctx):

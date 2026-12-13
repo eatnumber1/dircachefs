@@ -7,10 +7,12 @@ analysis tests, but a function that returns the message can be called from a
 skylib unit test (test/qemu/refusals_test.bzl), which pins every message.
 """
 
-def initramfs_refusal(plain_dcfs, checked_dcfs):
+def initramfs_refusal(plain_dcfs, checked_dcfs, no_dcfs = False):
     """Why initramfs_for refuses these arguments, or None."""
     if plain_dcfs and checked_dcfs:
         return "plain_dcfs and checked_dcfs exclude each other"
+    if no_dcfs and (plain_dcfs or checked_dcfs):
+        return "no_dcfs excludes plain_dcfs and checked_dcfs"
     return None
 
 def mem_refusal(mem, asan_mem):
