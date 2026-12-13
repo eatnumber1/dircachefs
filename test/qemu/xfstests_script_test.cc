@@ -380,9 +380,22 @@ TEST_F(XfstestsShardTest, AHeavyTestRunsAloneAndInNoShard) {
   EXPECT_NE(status, 0);
   EXPECT_EQ(one("generic/999", "-v heavy=generic/999", &status), "");
   EXPECT_NE(status, 0);
-  // The "not run" guests (only=1) and the slow set take no notice of it.
-  EXPECT_EQ(shards("-v by=slow -v heavy=" + heavy).size(), ids_.size());
+  // The "not run" guests (only=1) take no notice of it.
   EXPECT_EQ(shards("-v only=1 -v heavy=" + heavy).size(), ids_.size());
+  // The slow set leaves the heavy tests out and keeps every other position:
+  // its shards pair the test at position n with the one at n + k, and a
+  // test that has a guest of its own must not move another.
+  std::map<std::string, int> slow = shards("-v by=slow");
+  std::map<std::string, int> slow_light =
+      shards("-v by=slow -v heavy=" + heavy);
+  EXPECT_EQ(slow_light.count("generic/003"), 0u);
+  EXPECT_EQ(slow_light.count("generic/007"), 0u);
+  slow.erase("generic/003");
+  slow.erase("generic/007");
+  EXPECT_EQ(slow_light, slow);
+  // And it is the whole of the slow set's guest of its own.
+  EXPECT_EQ(one("generic/007", "-v by=slow", &status), "generic/007\n");
+  EXPECT_EQ(status, 0);
 }
 
 // The heavy ids of BUILD (XFSTESTS_HEAVY) are what the shards are told.

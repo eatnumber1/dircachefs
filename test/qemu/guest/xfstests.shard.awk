@@ -27,13 +27,15 @@
 # the machine's /proc/cpuinfo (-v cpuinfo=FILE names another) says User Mode
 # Linux or not, as the gate of xfstests_lib.sh reads it.
 #
-# -v heavy=ID,ID (the normal set only, and not with only=1): those tests are
-# in no shard; -v one=ID is the guest of one of them, which is all it keeps
-# (n and k are not read). An ID that is not heavy, or not on stdin, is
-# refused as a bad id is: a guest that ran nothing must not pass.
+# -v heavy=ID,ID (not with only=1): those tests are in no shard; -v one=ID is
+# the guest of one of them, which is all it keeps (n and k are not read). In
+# the slow set the others keep their positions, so a shard's pairing of the
+# test at n with the one at n + k stays what the file's order made it. An ID
+# that is not heavy, or not on stdin, is refused as a bad id is: a guest that
+# ran nothing must not pass.
 BEGIN {
 	for (i = 32; i < 127; i++) ord[sprintf("%c", i)] = i
-	if (by != "slow" && only != 1) {
+	if (only != 1) {
 		heavies = split(heavy, id, ",")
 		for (i = 1; i <= heavies; i++) is_heavy[id[i]] = 1
 	}
