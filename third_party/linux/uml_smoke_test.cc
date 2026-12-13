@@ -210,7 +210,11 @@ TEST(UmlSmoke, BootsTheKernelAndItsGuestSeesFuse) {
   // The banner names the compiler and linker that built the kernel: the
   // repository's pinned clang (third_party/llvm/README.md) and the GNU ld of
   // the declared binutils, not whatever the executor's image had (uml.bzl).
-  EXPECT_THAT(run.output, HasSubstr(absl::StrCat("(", compiler, ", GNU ld ")));
+  // The image's linker reads "GNU ld (GNU Binutils for Ubuntu)". The text is
+  // that of `$(LD) -v`, the same wrapper that links (uml.bzl); the binary
+  // carries no note of its linker (.comment names clang only).
+  EXPECT_THAT(run.output, HasSubstr(absl::StrCat("(", compiler,
+                                                 ", GNU ld (GNU Binutils) ")));
   // The file systems of the guest tests' needs (uml/needs.config,
   // uml/filesystems.config) are built in, not modules.
   EXPECT_THAT(WordsOf(run.output, "/proc/filesystems"),

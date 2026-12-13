@@ -270,6 +270,13 @@ def uml_kernel(name, tarball, config_fragments, visibility = None):
                '  echo "used $$tool $$(readlink -f ' +
                '"$$(type -P "$$tool")" || true)"\n' +
                'done\n' +
+               '(IFS=:; for dir in $$PATH; do\n' +
+               '  echo "path $$(readlink -f "$$dir")"\n' +
+               'done)\n' +
+               'for exe in clang ld.lld; do\n' +
+               '  LD_DEBUG=libs "$$llvm/$$exe" --version 2>&1 >/dev/null |\n' +
+               '    sed -n "s|.*calling init: \\(/.*\\)|loaded $$exe \\1|p"\n' +
+               'done\n' +
                'for tool in %s; do\n' % " ".join(_ABSENT) +
                '  if command -v "$$tool" >/dev/null; then\n' +
                '    echo "absent $$tool found"\n' +
