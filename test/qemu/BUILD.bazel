@@ -3108,7 +3108,13 @@ qemu_test(
     ],
     guest_script = "guest/bench_full.sh",
     # no-remote-exec: under TCG the guest failed after 1740 s.
-    tags = ["no-remote-exec"],
+    # Postsubmit (russ, 2026-12-12): it prints numbers and has no verdict, so
+    # no landing waits for it; bench_smoke_test is the check that it runs.
+    tags = [
+        "manual",
+        "no-remote-exec",
+        "postsubmit",
+    ],
     mem = 896,  # peak 569 MiB (slab 426)
     # Measured 2026-10-09 (step 6.5) at 4096 and 8192 MiB: peak_used 2697 and
     # 2592 MiB, 2867 with the kernel's reservation at 4096, reclaim_scans=0.
@@ -3143,6 +3149,11 @@ qemu_test(
     modules = ["dm_delay"],
     plain_dcfs = True,
     size = "small",
+    # Postsubmit, as bench_full_test: numbers, no verdict.
+    tags = [
+        "manual",
+        "postsubmit",
+    ],
 )
 
 # Step 17.2c: just the Write and SetidWrite benchmarks, with the request log on
