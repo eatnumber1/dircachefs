@@ -12782,38 +12782,69 @@ class SlopeRun : public DirCacheFSTest {
   void TestBody() override {}
 
   // `extra`, if given, runs after each operation (the self-check's added
-  // cost).
+  // cost). `op` with the suffix "-sub" is that operation in a subdirectory
+  // of the root rather than in the root itself: the root is reached
+  // through its mount descriptor, every other directory by its handle.
   Slope Measure(std::string_view op, int n,
                 absl::AnyInvocable<void(SlopeRun &)> extra = {}) {
     SetUp();
-    const bool existing = op != "create" && op != "mkdir";
+    constexpr std::string_view kSub = "-sub";
+    bool in_sub = op.ends_with(kSub);
+    if (in_sub) op.remove_suffix(kSub.size());
+    std::string prefix = in_sub ? "sub/" : "";
+    if (in_sub) {
+      EXPECT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("sub"), 0755), IsOk());
+    }
+    const bool existing = op != "create" && op != "mkdir" && op != "release";
     if (existing) {
-      for (int i = 0; i < n; ++i) WriteFile(Path(absl::StrCat("f", i)));
+      for (int i = 0; i < n; ++i) {
+        WriteFile(Path(absl::StrCat(prefix, "f", i)));
+      }
     }
     Start();
+    absl::StatusOr<InodeId> sub =
+        in_sub ? Id("sub") : absl::StatusOr<InodeId>(kRootInode);
+    EXPECT_THAT(sub, IsOk());
+    InodeId parent = sub.value_or(kRootInode);
+    std::vector<InodeId> ids;
+    std::vector<uint64_t> handles;
     if (existing && op != "cold-lookup") {
-      for (int i = 0; i < n; ++i) Lookup(kRootInode, absl::StrCat("f", i));
+      for (int i = 0; i < n; ++i) {
+        auto [lookup, entry] = Lookup(parent, absl::StrCat("f", i));
+        ids.push_back(static_cast<InodeId>(entry.nodeid));
+      }
+    }
+    if (op == "release") {
+      for (int i = 0; i < n; ++i) {
+        Created c = Create(parent, absl::StrCat("f", i), O_WRONLY);
+        EXPECT_EQ(c.reply.error, 0) << i;
+        ids.push_back(c.id);
+        handles.push_back(c.fh);
+      }
     }
     counter_.Reset();
     WrappedCalls() = 0;
     for (int i = 0; i < n; ++i) {
       const std::string name = absl::StrCat("f", i);
       if (op == "create") {
-        Created c = Create(kRootInode, name, O_WRONLY);
+        Created c = Create(parent, name, O_WRONLY);
         EXPECT_EQ(c.reply.error, 0) << name;
         Release(c.id, c.fh);
       } else if (op == "mkdir") {
-        EXPECT_EQ(Mkdir(kRootInode, name).first.error, 0) << name;
+        EXPECT_EQ(Mkdir(parent, name).first.error, 0) << name;
       } else if (op == "unlink") {
-        EXPECT_EQ(Unlink(kRootInode, name).error, 0) << name;
+        EXPECT_EQ(Unlink(parent, name).error, 0) << name;
       } else if (op == "rename") {
-        EXPECT_EQ(
-            Rename(kRootInode, name, kRootInode, absl::StrCat("r", i)).error, 0)
+        EXPECT_EQ(Rename(parent, name, parent, absl::StrCat("r", i)).error, 0)
             << name;
-      } else if (op == "cold-lookup") {
-        EXPECT_EQ(Lookup(kRootInode, name).first.error, 0) << name;
+      } else if (op == "cold-lookup" || op == "warm-lookup") {
+        EXPECT_EQ(Lookup(parent, name).first.error, 0) << name;
+      } else if (op == "getattr") {
+        EXPECT_EQ(Getattr(ids[i]).first.error, 0) << name;
+      } else if (op == "release") {
+        EXPECT_EQ(Release(ids[i], handles[i]).error, 0) << name;
       } else if (op == "setattr") {
-        auto [lookup, entry] = Lookup(kRootInode, name);
+        auto [lookup, entry] = Lookup(parent, name);
         EXPECT_EQ(Chmod(static_cast<InodeId>(entry.nodeid), 0600).error, 0)
             << name;
       }
@@ -12825,7 +12856,8 @@ class SlopeRun : public DirCacheFSTest {
                       .durable = c.durable_transactions,
                       .backing = WrappedCalls()};
     TearDown();
-    std::cout << "SLOPE " << op << " n=" << n << " steps=" << slope.steps
+    std::cout << "SLOPE " << op << (in_sub ? "-sub" : "") << " n=" << n
+              << " steps=" << slope.steps
               << " transactions=" << slope.transactions
               << " durable=" << slope.durable << " backing=" << slope.backing
               << '\n';
@@ -12854,10 +12886,22 @@ class SlopeRun : public DirCacheFSTest {
 // skips its insert into the dirty table and the synced commit's two
 // PRAGMA synchronous statements: 3 steps fewer per create (82 before).
 //
+// The "-sub" rows are the same operations in a subdirectory of the root,
+// whose row is reached by its handle (the root through its mount
+// descriptor): most of a real tree's operations. "release", "warm-lookup"
+// and "getattr" pin the requests the cache answers, or settles, with the
+// fewest statements: one statement for a getattr, two for a cached lookup.
+// A request reads a row once and passes it on: the source device is read
+// once per run (Context::source_device), a row's attributes and handle in
+// one statement (cache::GetAttrAndHandle), and a create's parent device is
+// not read again after the create (backing::RecordNewChild).
+//
 // The steps of a cold lookup's listing: one more per listing since step
-// 23.11 (b 16, now 17), the read of the directory's mutation mark that
+// 23.11 (b 16 to 17), the read of the directory's mutation mark that
 // decides whether the rows it inserts are born dirty (once per transaction,
 // at its first insert); under a clean directory (as here) nothing else.
+// And one fewer again (b 16) since the root's source device is read once
+// at startup, not by each open of the root.
 struct SlopeBound {
   const char *op;
   int64_t steps_a, steps_b;
@@ -12867,7 +12911,7 @@ struct SlopeBound {
 };
 constexpr SlopeBound kSlopeBounds[] = {
     {.op = "create",
-     .steps_a = 79,
+     .steps_a = 76,
      .steps_b = 3,
      .transactions_a = 7,
      .transactions_b = 0,
@@ -12876,7 +12920,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 14,
      .backing_b = 64},
     {.op = "mkdir",
-     .steps_a = 48,
+     .steps_a = 46,
      .steps_b = 3,
      .transactions_a = 3,
      .transactions_b = 0,
@@ -12885,7 +12929,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 8,
      .backing_b = 0},
     {.op = "unlink",
-     .steps_a = 38,
+     .steps_a = 35,
      .steps_b = 0,
      .transactions_a = 4,
      .transactions_b = 0,
@@ -12894,7 +12938,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 8,
      .backing_b = 0},
     {.op = "rename",
-     .steps_a = 59,
+     .steps_a = 55,
      .steps_b = 0,
      .transactions_a = 4,
      .transactions_b = 0,
@@ -12904,7 +12948,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_b = 0},
     {.op = "cold-lookup",
      .steps_a = 20,
-     .steps_b = 17,
+     .steps_b = 16,
      .transactions_a = 0,
      .transactions_b = 1,
      .durable_a = 0,
@@ -12912,13 +12956,94 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 5,
      .backing_b = 2},
     {.op = "setattr",
-     .steps_a = 35,
+     .steps_a = 32,
      .steps_b = 0,
      .transactions_a = 3,
      .transactions_b = 0,
      .durable_a = 1,
      .durable_b = 0,
      .backing_a = 13,
+     .backing_b = 0},
+    {.op = "create-sub",
+     .steps_a = 77,
+     .steps_b = 3,
+     .transactions_a = 7,
+     .transactions_b = 0,
+     .durable_a = 0,
+     .durable_b = 1,
+     .backing_a = 16,
+     .backing_b = 64},
+    {.op = "mkdir-sub",
+     .steps_a = 47,
+     .steps_b = 3,
+     .transactions_a = 3,
+     .transactions_b = 0,
+     .durable_a = 0,
+     .durable_b = 1,
+     .backing_a = 10,
+     .backing_b = 0},
+    {.op = "unlink-sub",
+     .steps_a = 37,
+     .steps_b = 0,
+     .transactions_a = 4,
+     .transactions_b = 0,
+     .durable_a = 1,
+     .durable_b = 0,
+     .backing_a = 12,
+     .backing_b = 0},
+    {.op = "rename-sub",
+     .steps_a = 58,
+     .steps_b = 0,
+     .transactions_a = 4,
+     .transactions_b = 0,
+     .durable_a = 1,
+     .durable_b = 0,
+     .backing_a = 15,
+     .backing_b = 0},
+    {.op = "setattr-sub",
+     .steps_a = 32,
+     .steps_b = 0,
+     .transactions_a = 3,
+     .transactions_b = 0,
+     .durable_a = 1,
+     .durable_b = 0,
+     .backing_a = 13,
+     .backing_b = 0},
+    {.op = "release",
+     .steps_a = 14,
+     .steps_b = 0,
+     .transactions_a = 2,
+     .transactions_b = 0,
+     .durable_a = 0,
+     .durable_b = 0,
+     .backing_a = 2,
+     .backing_b = 64},
+    {.op = "release-sub",
+     .steps_a = 14,
+     .steps_b = 0,
+     .transactions_a = 2,
+     .transactions_b = 0,
+     .durable_a = 0,
+     .durable_b = 0,
+     .backing_a = 2,
+     .backing_b = 64},
+    {.op = "warm-lookup",
+     .steps_a = 2,
+     .steps_b = 0,
+     .transactions_a = 0,
+     .transactions_b = 0,
+     .durable_a = 0,
+     .durable_b = 0,
+     .backing_a = 0,
+     .backing_b = 0},
+    {.op = "getattr",
+     .steps_a = 1,
+     .steps_b = 0,
+     .transactions_a = 0,
+     .transactions_b = 0,
+     .durable_a = 0,
+     .durable_b = 0,
+     .backing_a = 0,
      .backing_b = 0},
 };
 
@@ -12957,7 +13082,7 @@ TEST(SlopeTest, AnExtraCostPerOperationIsCaught) {
       run.Measure("create", 100, [](SlopeRun &r) { r.ExtraStep(); });
   bool within = true;
   EXPECT_NONFATAL_FAILURE(within = WithinBounds(kSlopeBounds[0], 100, s),
-                          "create n=100: steps 8103 > 79 * n + 3");
+                          "create n=100: steps 7803 > 76 * n + 3");
   EXPECT_FALSE(within);
 }
 
