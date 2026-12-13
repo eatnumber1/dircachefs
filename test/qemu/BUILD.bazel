@@ -498,16 +498,17 @@ qemu_cc_test(
     ],
 )
 
-# What UML's `time-travel` does with a guest that waits for a disk
-# (guest/time_travel_iowait_test.cc): twenty direct reads raced against a
-# one-second sleep, and a thirty-second sleep. It reports; run it by name on
-# the UML target with `--test_arg=--time-travel` (row F1503), so it is manual.
+# What UML's `time-travel` does with a guest that waits
+# (guest/time_travel_iowait_test.cc): a thirty-second sleep must cost few timer
+# interrupts, and reads raced against a one-second sleep are reported. UML
+# only: `time_travel` declares no QEMU target and boots the guest with the
+# kernel's `time-travel` (row F1503).
 qemu_cc_test(
     name = "time_travel_iowait_test",
     size = "small",
     srcs = ["guest/time_travel_iowait_test.cc"],
     disks = [("vdb", "ext4", "2G")],
-    tags = ["manual"],
+    time_travel = True,
     uml = True,
     deps = [
         "//dcfs:backing_syscalls",
@@ -519,7 +520,7 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
-        "@googletest//:gtest_main",
+        "@googletest//:gtest",
     ],
 )
 

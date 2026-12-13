@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What UML's `time-travel` does with a guest that waits (row F1503); skips on
-// a guest started without it. Host time is the time-stamp counter, which no
-// kernel moves, at a rate measured over a busy interval. A 30 s sleep must
-// cost few timer interrupts (a background process keeps the tick alive); a
-// 4 MiB and a 1 GiB direct read, each raced against a one-second sleep, are
-// reported (TT- lines), not asserted: the clock jumps while the I/O thread
-// still reads, so no order holds. Run the _uml target with
-// --test_arg=--time-travel.
+// What UML's `time-travel` does with a guest that waits (row F1503). Host
+// time is the time-stamp counter, which no kernel moves, at a rate measured
+// over a busy interval. A 30 s sleep must cost few timer interrupts (a
+// background process keeps the tick alive); a 4 MiB and a 1 GiB direct read,
+// each raced against a one-second sleep, are reported (TT- lines), not
+// asserted: the clock jumps while the I/O thread still reads, so no order
+// holds. The target (qemu_cc_test's time_travel) boots the guest with
+// `time-travel` and passes `--time-travel` here: without the word the test
+// fails; without the argument it skips.
 #include <bits/time.h>
 #include <fcntl.h>
 
@@ -135,19 +136,26 @@ void ReadOnce(Read *read) {
   read->bytes = total;
 }
 
-// The hr timer's interrupt count in /proc/interrupts (UML's tick and timers).
-int64_t TimerInterrupts() {
-  absl::StatusOr<std::string> text = ReadProcFile("/proc/interrupts");
-  if (!text.ok()) return -1;
-  for (std::string_view line : absl::StrSplit(*text, '\n')) {
+// The hr timer's interrupt count in /proc/interrupts (UML's tick and timers);
+// an error when the file or the line is missing, so a renamed irq action fails
+// the test instead of counting nothing.
+absl::StatusOr<int64_t> TimerInterrupts() {
+  ASSIGN_OR_RETURN(std::string text, ReadProcFile("/proc/interrupts"));
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
     if (!absl::StrContains(line, "hr timer")) continue;
     std::vector<std::string_view> fields =
         absl::StrSplit(line, ' ', absl::SkipEmpty());
-    int64_t count = -1;
+    int64_t count = 0;
     if (fields.size() > 1 && absl::SimpleAtoi(fields[1], &count)) return count;
+    return absl::InternalError(absl::StrCat("unreadable irq line: ", line));
   }
-  return -1;
+  return absl::NotFoundError("no 'hr timer' line in /proc/interrupts");
 }
+
+// Whether the target was built for time travel (qemu_cc_test's time_travel
+// passes `--time-travel` to the test): then a guest without the word is a
+// failure, not a skip.
+bool built_for_time_travel = false;
 
 class TimeTravelIowaitTest : public ::testing::Test {
  public:
@@ -160,7 +168,8 @@ class TimeTravelIowaitTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(std::string cmdline, ReadProcFile("/proc/cmdline"));
     if (!absl::StrContains(cmdline, "time-travel")) {
-      GTEST_SKIP() << "the guest was not started with time-travel";
+      if (!built_for_time_travel) GTEST_SKIP() << "not a time-travel target";
+      FAIL() << "built for time travel, but /proc/cmdline has no time-travel";
     }
     ASSERT_OK_AND_ASSIGN(double rate, TicksPerSecond());
     ticks_per_second_ = rate;
@@ -288,12 +297,13 @@ TEST_F(TimeTravelIowaitTest, ASlowReadRacedAgainstAOneSecondTimer) {
 // timer to timer, so few timers fire. Counted in interrupts, not in host time,
 // which depends on the machine.
 TEST_F(TimeTravelIowaitTest, AThirtySecondSleepCostsFewTimerInterrupts) {
-  int64_t before = TimerInterrupts();
+  ASSERT_OK_AND_ASSIGN(int64_t before, TimerInterrupts());
   Stamp start = Now();
   ASSERT_THAT(syscalls::nanosleep({.tv_sec = kLongSleepSeconds, .tv_nsec = 0}),
               IsOk());
   Stamp end = Now();
-  int64_t interrupts = TimerInterrupts() - before;
+  ASSERT_OK_AND_ASSIGN(int64_t after, TimerInterrupts());
+  int64_t interrupts = after - before;
   absl::PrintF("TT-SLEEP guest_s=%.1f host_s=%.3f timer_interrupts=%d\n",
                GuestMs(start, end) / kMsPerSecond,
                HostMs(start, end) / kMsPerSecond, interrupts);
@@ -303,3 +313,13 @@ TEST_F(TimeTravelIowaitTest, AThirtySecondSleepCostsFewTimerInterrupts) {
 
 }  // namespace
 }  // namespace dcfs
+
+int main(int argc, char **argv) {
+  ::testing::InitGoogleTest(&argc, argv);
+  for (int index = 1; index < argc; ++index) {
+    if (std::string_view(argv[index]) == "--time-travel") {
+      dcfs::built_for_time_travel = true;
+    }
+  }
+  return RUN_ALL_TESTS();
+}
