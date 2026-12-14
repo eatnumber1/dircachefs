@@ -317,6 +317,11 @@ absl::StatusOr<DaemonCounts> SumDaemonCounters(
         // count.
         if (name == "FORGET" || name == "BATCH_FORGET" || value == 0) continue;
         key = absl::StrCat("daemon_requests_", name);
+      } else if (absl::StartsWith(name, "ended.") && name.size() > 6) {
+        // When the daemon is quiet, not what it cost.
+        continue;
+      } else if (name == "lookup_nodes") {
+        continue;
       } else if (name == "steps" || name == "transactions" ||
                  name == "durable_transactions" || name == "backing_calls" ||
                  name == "cache_durable_points") {

@@ -36,19 +36,16 @@ namespace dcfs::testonly {
 void CostCounter::SqliteStep(std::string_view sql) {
   if (sql.starts_with(InvariantChecker::kSqlMarker)) return;
   ++counts_.steps;
-  dirty_ = true;
 }
 
 void CostCounter::SqliteTransaction(bool durable) {
   ++counts_.transactions;
   if (durable) ++counts_.durable_transactions;
-  dirty_ = true;
 }
 
 void CostCounter::BackingCall(Context &ctx, std::string_view what,
                               absl::SourceLocation site) {
   ++counts_.backing_calls;
-  dirty_ = true;
 }
 
 void CostCounter::CacheMadeDurable(Context & /*ctx*/) {
@@ -59,7 +56,7 @@ void CostCounter::CacheMadeDurable(Context & /*ctx*/) {
 void CostCounter::CheckRequestBegin(Context &ctx, const events::Bookkeeping &fs,
                                     const events::Request &request) {
   ++counts_.requests[std::string(OpName(request.op))];
-  dirty_ = true;
+  in_request_ = &fs;
 }
 
 void CostCounter::Replied(Context & /*ctx*/, int /*errnum*/) {
@@ -68,12 +65,19 @@ void CostCounter::Replied(Context & /*ctx*/, int /*errnum*/) {
 
 void CostCounter::CheckRequestEnd(Context &ctx, const events::Bookkeeping &fs,
                                   const events::Request &request) {
-  if (publishing_ == Publishing::kEveryRequest && dirty_) Write();
+  ++counts_.ended[std::string(OpName(request.op))];
+  lookup_nodes_ = static_cast<int64_t>(fs.LookupEntries());
+  in_request_ = nullptr;
+  if (publishing_ == Publishing::kEveryRequest) Write();
 }
 
 void CostCounter::CheckRunStarted(Context &ctx) { Write(); }
 
-void CostCounter::Destroyed(Context & /*ctx*/) { Write(); }
+void CostCounter::CheckDestroyed(Context & /*ctx*/,
+                                 const events::Bookkeeping &fs) {
+  lookup_nodes_ = static_cast<int64_t>(fs.LookupEntries());
+  Write();
+}
 
 void CostCounter::Write() const {
   // Best effort: a failure leaves the readers the last text.
@@ -106,8 +110,13 @@ absl::Status CostCounter::Publish() const {
     backing::Unlinkat(*dir_, temp_name_, 0).IgnoreError();
     return published;
   }
-  dirty_ = false;
   return absl::OkStatus();
+}
+
+int64_t CostCounter::LookupNodes() const {
+  return in_request_ != nullptr
+             ? static_cast<int64_t>(in_request_->LookupEntries())
+             : lookup_nodes_;
 }
 
 std::string CostCounter::Text() const {
@@ -116,10 +125,13 @@ std::string CostCounter::Text() const {
   // reader's awk or $(( )) takes them (a leading zero would be octal to the
   // shell). Each write is a whole new file, so no reader sees a stale tail.
   std::map<std::string, int64_t> requests;
+  std::map<std::string, int64_t> ended;
   for (int op = 0; op < static_cast<int>(events::Op::kCount); ++op) {
     requests[std::string(OpName(static_cast<events::Op>(op)))] = 0;
+    ended[std::string(OpName(static_cast<events::Op>(op)))] = 0;
   }
   for (const auto &[op, n] : counts_.requests) requests[op] = n;
+  for (const auto &[op, n] : counts_.ended) ended[op] = n;
   std::string text = absl::StrFormat(
       "steps %d\ntransactions %d\ndurable_transactions %d\n"
       "backing_calls %d\ncache_durable_points %d\n",
@@ -128,6 +140,10 @@ std::string CostCounter::Text() const {
   for (const auto &[op, n] : requests) {
     absl::StrAppendFormat(&text, "request.%s %d\n", op, n);
   }
+  for (const auto &[op, n] : ended) {
+    absl::StrAppendFormat(&text, "ended.%s %d\n", op, n);
+  }
+  absl::StrAppendFormat(&text, "lookup_nodes %d\n", LookupNodes());
   return text;
 }
 

@@ -10,14 +10,23 @@
 // verbosity to raise.
 //
 // The forged-request harness reads them directly (counts()); the testonly
-// checking daemon writes them, at each request's reply, and at its end if the
-// counts changed since (work after the reply), to $DCFS_COUNTERS_FILE when that
+// checking daemon writes them, at each request's reply and at its end (the
+// work after the reply, and ended.<OP>), to $DCFS_COUNTERS_FILE when that
 // is set, or to a file of its own in $DCFS_COUNTERS_DIR
 // (dcfs/testonly/checking_observers.cc), for the guest scripts:
 // guest/syscall_traces.sh's statement budgets, guest/ request_counts.sh's
 // request budgets. A request is in the file by its reply, not by its end: a
 // request ends after its reply, and a daemon killed right after replying (a
 // test's SIGKILL) would lose the whole request.
+//
+// Two kinds of line let a guest wait on the daemon instead of guessing it
+// idle: "ended.<OP> <n>", the requests of an opcode whose CheckRequestEnd
+// has run (request.<OP> counts them at their begin), and "lookup_nodes <n>",
+// the inodes the daemon holds a kernel lookup for (Bookkeeping::
+// LookupEntries: an entry leaves lookups_ with its last lookup). The count is
+// the bookkeeping's at the moment of the write: read live within a request
+// (its reply is written after the handler made its lookups) and as the last
+// end left it between requests. An end always writes: it changed ended.<OP>.
 //
 // The invariant checker's own statements (InvariantChecker::kSqlMarker) are
 // left out: what is counted is what the daemon itself costs.
@@ -61,14 +70,17 @@ class CostCounter final : public ProtocolEvents {
     int64_t backing_calls = 0;         // ProtocolEvents::BackingCall hooks
     int64_t cache_durable_points = 0;  // ProtocolEvents::CacheMadeDurable hooks
     std::map<std::string, int64_t> requests;  // FUSE requests, by opcode
+    // ... of them, the ones whose CheckRequestEnd has run, by opcode: a
+    // request is counted in `requests` at its begin and here after its work.
+    std::map<std::string, int64_t> ended;
   };
 
   // When it writes. kEveryRequest (a file a test named, read by guest
-  // scripts while the daemon runs): at each request's reply and, if the counts
-  // changed since, its end. kDurablePoints (the daemon's own file in
-  // $DCFS_COUNTERS_DIR, which only cost_report reads at the end of the
-  // guest): never per request, a report; a killed daemon leaves the counts of
-  // its last durable point. Both write at startup, CacheMadeDurable, Destroyed.
+  // scripts while the daemon runs): at each request's reply and its end.
+  // kDurablePoints (the daemon's own file in $DCFS_COUNTERS_DIR, which only
+  // cost_report reads at the end of the guest): never per request, a report; a
+  // killed daemon leaves the counts of its last durable point. Both write at
+  // startup, CacheMadeDurable, CheckDestroyed.
   enum class Publishing { kEveryRequest, kDurablePoints };
 
   // `dir` (not owned; none to write nowhere) and `name`: the counts are
@@ -101,8 +113,10 @@ class CostCounter final : public ProtocolEvents {
   // reply would otherwise go out before its count is written.
   void CacheMadeDurable(Context &ctx) override;
   // DESTROY is no request: its backing calls (the reconciliation of the
-  // written files) are written when it ends, for guest/destroy.sh.
-  void Destroyed(Context &ctx) override;
+  // written files) are written when it ends, for guest/destroy.sh. That is
+  // here, not at Destroyed, which comes before DirCacheFS::Destroy returns:
+  // its lookups are emptied by now, and lookup_nodes must say so.
+  void CheckDestroyed(Context &ctx, const events::Bookkeeping &fs) override;
   // The reply was sent: the request's counts are written now, not at its end,
   // which comes after the reply (a test that kills the daemon right after it
   // replied would lose the request).
@@ -122,14 +136,18 @@ class CostCounter final : public ProtocolEvents {
 
  private:
   void Write() const;
+  // The inodes with a kernel lookup now (see the top of this file).
+  int64_t LookupNodes() const;
 
   absl::optional_ref<const FileDescriptor> dir_;
   std::string name_;
   std::string temp_name_;
   Publishing publishing_;
   Counts counts_;
-  // Counts changed since the last write that was published.
-  mutable bool dirty_ = false;
+  // The bookkeeping of the request in progress (between CheckRequestBegin
+  // and CheckRequestEnd; null otherwise), and the count its last end saw.
+  const events::Bookkeeping *in_request_ = nullptr;
+  int64_t lookup_nodes_ = 0;
 };
 
 // The cost counter for the counters file `path` (empty: none, a counter that
