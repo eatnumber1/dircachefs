@@ -88,6 +88,11 @@ absl::Status Install(std::string_view path, bool guard_main,
   RETURN_IF_ERROR(Run(path, {"cp", "-R", "tools/githooks/.", hooks + "/"}));
   RETURN_IF_ERROR(Install(path, absl::StrCat(tools, "/history_gate"),
                           absl::StrCat(hooks, "/history_gate")));
+  // The shell gate this binary replaced: a copy left here would still run for
+  // whoever types its old path.
+  absl::Status removed =
+      syscalls::unlink(absl::StrCat(hooks, "/history_gate.sh"));
+  if (!removed.ok() && !absl::IsNotFound(removed)) return removed;
   RETURN_IF_ERROR(Run(path, {"git", "config", "--local", "--type=bool",
                              "dcfs.guardMain", "true"}));
   // pack-refs (which `git gc` runs) prunes main's loose ref in a transaction

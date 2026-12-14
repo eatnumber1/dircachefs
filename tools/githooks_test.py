@@ -270,6 +270,22 @@ class GitHooksTest(unittest.TestCase):
         self.assertEqual(
             self.git("rev-parse", "main", check=True).stdout.strip(), new)
 
+    def test_a_guarded_install_removes_the_old_shell_gate(self):
+        # The shell gate is gone from the tree: a copy left in the hooks
+        # would run the old script for whoever still types its path.
+        common = self.git("rev-parse", "--path-format=absolute",
+                          "--git-common-dir", check=True).stdout.strip()
+        old = os.path.join(common, "hooks", "history_gate.sh")
+        os.makedirs(os.path.dirname(old), exist_ok=True)
+        with open(old, "w") as stale:
+            stale.write("")
+        subprocess.run([self.installer, "--guard-main"], cwd=self.repo,
+                       env=self.environ, check=True)
+        self.assertFalse(os.path.exists(old))
+        # Installing again, with nothing to remove, still succeeds.
+        subprocess.run([self.installer, "--guard-main"], cwd=self.repo,
+                       env=self.environ, check=True)
+
     def assert_installer_fails_outside_a_checkout(self):
         # git does not search above GIT_CEILING_DIRECTORIES (git(1),
         # "Environment Variables", https://git-scm.com/docs/git), so a
