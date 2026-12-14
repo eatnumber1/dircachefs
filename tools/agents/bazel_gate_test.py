@@ -474,6 +474,29 @@ class RemoteWeightTest(unittest.TestCase):
                 ["test", "--config=remote", *flag, "//dcfs/..."],
                 local_check=lambda targets: False), 2, flag)
 
+    def test_a_flag_off_the_deny_list_leaves_a_remote_selection_free(self):
+        # russ, 2026-12-14: "Invert to a deny list": a flag nobody listed
+        # reserves nothing unless it can move execution here.
+        for flag in (["--ui_event_filters=-info"], ["--build_event_json_file",
+                     "/tmp/b.json"], ["--verbose_failures"],
+                     ["--noremote_accept_cached"], ["--explain=/tmp/e"]):
+            self.assertEqual(self.gate.weight(
+                ["test", "--config=remote", *flag, "//dcfs/..."],
+                local_check=lambda targets: False), 0, flag)
+
+    def test_every_flag_of_the_deny_list_reserves_a_full_slot(self):
+        for flag in (["--strategy_regexp=X=local"], ["--genrule_strategy=local"],
+                     ["--test_strategy=exclusive"], ["--local_cpu_resources=8"],
+                     ["--local_test_jobs", "4"], ["--remote_local_fallback"],
+                     ["--remote_local_fallback_strategy=local"],
+                     ["--modify_execution_info=.*=+no-remote"],
+                     ["--dynamic_local_strategy=local"],
+                     ["--internal_spawn_scheduler"], ["--worker_max_instances=4"],
+                     ["-j", "8"]):
+            self.assertEqual(self.gate.weight(
+                ["test", "--config=remote", *flag, "//dcfs/..."],
+                local_check=lambda targets: False), 2, flag)
+
     def test_the_flags_agents_pass_leave_a_remote_selection_free(self):
         # What tools/history_gate.sh and test_first pass, and the flags that
         # only filter or report.

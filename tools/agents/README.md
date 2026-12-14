@@ -398,14 +398,13 @@ tests to BuildBuddy) is classified by one unconfigured query,
 `selection_runs_locally`, over its targets and their tests: does any carry
 a tag that keeps it off an executor (`no-remote-exec`, which is the only one
 the repo sets, in `BUILD` files, `qemu_test.bzl` and `formal/trace.bzl`; also
-`no-remote`, `local` and `exclusive`)? If none does, and every flag is a
-selecting, filtering or reporting one (`FREE_FLAGS`: `--config=remote`,
-`--config=fast`, `--keep_going`, `--build_tests_only`, `--nocache_test_results`,
-`--noshow_progress`, `--test_output`, `--test_filter`, `--test_tag_filters`,
-`--test_size_filters`, `--test_arg`, `--test_env`, `--color`, `--curses`,
-`--remote_download_regex`, the flags the history gate and `test_first` pass),
-it **reserves nothing**, as `query` does. Any other flag (`--remote_executor=`,
-`--spawn_strategy`, `--strategy`, another `--config`, `--jobs`) may undo remote
+`no-remote`, `local` and `exclusive`)? If none does, and no flag is on the
+deny list (`DENIED_FLAGS`, `DENIED_PREFIXES`: the strategies, the remote
+executor and its local fallback, `--modify_execution_info`, workers,
+`--jobs` and the `--local_*` resources, from Bazel's command-line reference)
+and every `--config` is `remote`, `fast` or `presubmit`, it **reserves
+nothing**, as `query` does (russ, 2026-12-14: "Invert to a deny list"; a
+new harmless flag needs no edit here). A flag on the list may undo remote
 execution, so the selection reserves a full slot. So does one with a local
 tag, a failed query, or a selection that cannot be read (no targets,
 `--target_pattern_file`): **two units**, as a local test run, and it fails

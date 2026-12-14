@@ -454,28 +454,36 @@ def selected_targets(args):
     return targets
 
 
-# The flags a remote selection may carry and still reserve nothing: they
-# select, filter or report, and cannot move an action or test onto this
-# machine. They are what tools/history_gate.sh and test_first (--keep_going,
-# --test_output=errors, --color=no, --curses=no, --remote_download_regex)
-# and agents pass. Any other flag (--remote_executor=, --spawn_strategy,
-# --strategy, another --config, --jobs, ...) can undo remote execution, so
-# the selection reserves a full slot (REMOTE).
-FREE_FLAGS = frozenset((
-    "--keep_going", "-k", "--nokeep_going", "--build_tests_only",
-    "--nobuild_tests_only", "--nocache_test_results", "--noshow_progress",
-    "--show_progress"))
-FREE_VALUE_FLAGS = frozenset((
-    "--test_output", "--test_filter", "--test_tag_filters",
-    "--test_size_filters", "--test_arg", "--test_env", "--color", "--curses",
-    "--remote_download_regex", "--runs_per_test", "--profile",
-    "--target_pattern_file", "--test_summary", "--script_path"))
+# The flags that can move an action or a test onto this machine, from
+# Bazel's command-line reference: strategies, the remote executor and its
+# local fallback, rewritten execution tags, the local scheduler, workers,
+# jobs and resources; and a --config not in FREE_CONFIGS. Any other flag is
+# free (russ, 2026-12-14: "Invert to a deny list"); capped_args bounds the
+# local CPU of what is read as remote either way.
+DENIED_FLAGS = frozenset((
+    "--spawn_strategy", "--genrule_strategy", "--test_strategy",
+    "--remote_executor", "--noremote_executor", "--remote_local_fallback",
+    "--remote_local_fallback_strategy", "--modify_execution_info",
+    "--internal_spawn_scheduler", "--jobs", "-j"))
+DENIED_PREFIXES = ("--strategy", "--dynamic_", "--worker_", "--local_")
+# Options whose value may follow as a separate argument, so that a value
+# such as `--test_arg --spawn_strategy=local` is not read as a flag.
+SEPARATE_VALUES = OPTION_VALUES | frozenset((
+    "--test_output", "--color", "--curses", "--remote_download_regex",
+    "--runs_per_test", "--profile", "--target_pattern_file", "--test_summary",
+    "--build_event_json_file", "--ui_event_filters", "--explain"))
 # .bazelrc: fast and presubmit are each one --test_size_filters line.
 FREE_CONFIGS = frozenset(("remote", "fast", "presubmit"))
 
 
+def denied(name):
+    """Whether the flag `name` is on the deny list."""
+    return name in DENIED_FLAGS or name.startswith(DENIED_PREFIXES)
+
+
 def only_free_flags(args):
-    """Whether every flag of `args` (before a `--`) is on the lists above."""
+    """Whether no flag of `args` (before a `--`) is on the deny list, and
+    every --config is in FREE_CONFIGS."""
     i = 0
     while i < len(args):
         arg = args[i]
@@ -488,11 +496,10 @@ def only_free_flags(args):
                 value = args[i] if i < len(args) else ""
             if value not in FREE_CONFIGS:
                 return False
-        elif name in FREE_VALUE_FLAGS:
-            if not equals:
-                i += 1
-        elif arg.startswith("-") and arg not in FREE_FLAGS:
+        elif arg.startswith("-") and denied(name):
             return False
+        elif name in SEPARATE_VALUES and not equals:
+            i += 1
         i += 1
     return True
 
