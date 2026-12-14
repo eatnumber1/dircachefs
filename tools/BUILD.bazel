@@ -1139,9 +1139,9 @@ bin=$$(dirname $(AR))
   echo '== tools'
   cat $$tmp/tools.txt
   echo '== linker'
-  bash $(location :toolchain_hermetic_test.sh) --filter < $$tmp/link_debug.txt
+  $(location :toolchain_hermetic_filter) < $$tmp/link_debug.txt
   echo '== loaded'
-  bash $(location :toolchain_hermetic_test.sh) --filter < $$tmp/ld_debug.txt
+  $(location :toolchain_hermetic_filter) < $$tmp/ld_debug.txt
   echo '== link'
   if [ -x $$tmp/probe.out ]; then echo LINK-OK; fi
   echo '== end'
@@ -1149,15 +1149,15 @@ bin=$$(dirname $(AR))
 rm -rf $$tmp
 """ % (" ".join(TOOLCHAIN_BIN_TOOLS), " ".join(DCFS_LLVM_BIN_TOOLS)),
     toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
-    tools = [":toolchain_hermetic_test.sh"],
+    testonly = True,
+    tools = [":toolchain_hermetic_filter"],
 )
 
 sh_test(
     name = "toolchain_hermetic_test",
     size = "small",
     timeout = "short",
-    srcs = ["toolchain_hermetic_test.sh"],
-    args = ["$(location :cc_toolchain_probe)"] + PROBE_TOOLS,
+    srcs = ["toolchain_hermetic_test.cc"],
     data = [":cc_toolchain_probe"],
 )
 
@@ -1167,18 +1167,10 @@ sh_test(
     name = "toolchain_hermetic_self_check_test",
     size = "small",
     timeout = "short",
-    srcs = ["toolchain_hermetic_self_check_test.sh"],
-    args = [
-        "$(location :toolchain_hermetic_test.sh)",
-        "tools/toolchain_fixtures",
-        "clang",
-        "ld.lld",
-        "llvm-ar",
-    ],
+    srcs = ["toolchain_hermetic_self_check_test.cc"],
     data = [
         "toolchain_fixtures/ld_debug_expected.txt",
         "toolchain_fixtures/ld_debug_sample.txt",
-        "toolchain_hermetic_test.sh",
     ] + glob([
         "toolchain_fixtures/probe_*.txt",
     ]),
@@ -1226,24 +1218,55 @@ genquery(
     scope = ["@dcfs_llvm//:runtime_libs"],
 )
 
-sh_test(
+# The checks of the probe (toolchain_hermetic.h) and the filter the probe's
+# genrule runs over the loader's output.
+cc_library(
+    name = "toolchain_hermetic",
+    srcs = ["toolchain_hermetic.cc"],
+    hdrs = ["toolchain_hermetic.h"],
+    testonly = True,
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+    env = {
+        "PROBE": "$(rootpath :cc_toolchain_probe)",
+        "PROBE_TOOLS": " ".join(PROBE_TOOLS),
+    },
+    deps = [
+        ":toolchain_hermetic",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_binary(
+    name = "toolchain_hermetic_filter",
+    srcs = ["toolchain_hermetic_filter.cc"],
+    testonly = True,
+    deps = [":toolchain_hermetic"],
+)
+
+cc_test(
     name = "toolchain_libs_declared_test",
     size = "small",
     timeout = "short",
-    srcs = ["toolchain_hermetic_test.sh"],
-    args = ["--declared", "$(location :toolchain_runtime_libs)"] + [
-        "%s=$(location :toolchain_files_%s)" % (name, name)
-        for name in TOOLCHAIN_FILE_SETS
-    ],
+    srcs = ["toolchain_libs_declared_test.cc"],
     data = [":toolchain_runtime_libs"] + [
         ":toolchain_files_" + name
         for name in TOOLCHAIN_FILE_SETS
     ],
 )
+    env = {"FIXTURES": "tools/toolchain_fixtures"},
 
+    deps = [
+        ":toolchain_hermetic",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 # Self-check of toolchain_test: it must reject a host gcc and a clang of
 # another version (tools/toolchain_fixtures/; the version one moves with the pin).
-sh_test(
+cc_test(
     name = "toolchain_self_check_test",
     size = "small",
     timeout = "short",
@@ -1297,6 +1320,18 @@ cc_binary(
         "repro_date_fixture.cc",
         ":repro_date_stamp",
     ],
+    env = {
+        "FILE_SETS": " ".join([
+            "%s=$(rootpath :toolchain_files_%s)" % (name, name)
+            for name in TOOLCHAIN_FILE_SETS
+        ]),
+        "RUNTIME": "$(rootpath :toolchain_runtime_libs)",
+    },
+    deps = [
+        ":toolchain_hermetic",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Self-check (26.1 rule): the comparison accepts identical files and rejects
@@ -1319,7 +1354,7 @@ py_test(
 # canned lcovs below, equal to, within tolerance of and above a canned baseline.
 exports_files(["coverage_gate.sh"])
 
-sh_test(
+cc_test(
     name = "coverage_gate_self_check_test",
     size = "small",
     timeout = "short",
