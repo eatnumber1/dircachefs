@@ -4213,24 +4213,32 @@ cc_test(
 
 # Step 11.2b: self-check of the fsstress/fsx test's checks: the real
 # guest/stress_lib.sh functions over trees and logs damaged on purpose.
-sh_test(
+cc_test(
     name = "stress_checks_test",
     size = "small",
     timeout = "short",
-    srcs = ["stress_checks_test.sh"],
-    args = [
-        "$(location guest/lib.sh)",
-        "$(location guest/stress_lib.sh)",
-        "$(location //tools:testutil)",
-        "$(location @alpine_busybox//:root/bin/busybox.static)",
-    ],
+    srcs = ["stress_checks_test.cc"],
     data = [
         "guest/lib.sh",
         "guest/stress_lib.sh",
         "//tools:testutil",
         "@alpine_busybox//:root/bin/busybox.static",
     ],
+    env = {
+        "BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)",
+        "LIB_SH": "$(rootpath guest/lib.sh)",
+        "STRESS_LIB": "$(rootpath guest/stress_lib.sh)",
+        "TESTUTIL": "$(rootpath //tools:testutil)",
+    },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":busybox_shell",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 py_test(

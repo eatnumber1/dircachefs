@@ -1,0 +1,345 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Self-check of the fsstress/fsx test's checks: sources the real guest/lib.sh
+// and guest/stress_lib.sh (the functions guest/stress.sh calls) and runs them
+// over trees and logs that are damaged on purpose. A tree that differs from
+// its twin in one byte of a file, in a mode, by an extra name or by being
+// empty, an fsx log that does not say A-OK (or says it for another number of
+// operations) and an fsstress log with too few operations must each be
+// rejected with the check's own FAIL line; identical trees and good logs
+// pass. The functions run under the guest's busybox (applets first on PATH).
+// Environment, from BUILD.bazel: BUSYBOX, LIB_SH, STRESS_LIB, TESTUTIL.
+#include <stdlib.h>
+#include <sys/wait.h>
+
+#include <filesystem>
+#include <optional>
+#include <regex>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/busybox_shell.h"
+
+namespace dcfs {
+namespace {
+
+namespace fs = std::filesystem;
+
+using ::testing::Eq;
+using ::testing::StartsWith;
+
+// Two trees made here differ in ctime (the time they were made), which no
+// test can set, so `stat` answers the format stress_digest asks for with the
+// mtime in both places; the fixtures set the mtimes. (A ctime difference is
+// found by the same line as an mtime one; the guest run compares real
+// ctimes.)
+constexpr char kStat[] = R"(
+stat() {
+  [ "$1 $2" = "-c %n mtime=%Y ctime=%Z" ] ||
+    { echo "stat: unexpected arguments: $*" >&2; return 1; }
+  busybox stat -c '%n mtime=%Y ctime=%Y' "$3"
+}
+)";
+
+// The tree every fixture starts from: a file, a directory with a file of mode
+// 640 and a nested file, and a symlink, all with the mtime 1700000000.
+constexpr char kMakeTree[] = R"(
+set -e
+dir=$1
+mkdir -p "$dir/d/e"
+printf 'hello\n' >"$dir/f"
+printf 'world\n' >"$dir/d/g"
+ln -s f "$dir/l"
+printf 'x' >"$dir/d/e/h"
+chmod 640 "$dir/d/g"
+find "$dir" -exec touch -h -d @1700000000 {} +
+)";
+
+// After a mutation that writes, adds or removes an entry: every mtime back to
+// kMakeTree's, so the case differs from tree `a` in what it names alone.
+constexpr char kSameMtimes[] =
+    "\nfind \"$dir\" -exec touch -h -d @1700000000 {} +";
+
+class StressChecksTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(
+        testonly::BusyboxShell shell,
+        testonly::BusyboxShell::Create(
+            {"awk",    "basename", "cat",  "chmod", "cut",    "diff",
+             "find",   "grep",     "head", "ln",    "md5sum", "mkdir",
+             "mkfifo", "rm",       "sed",  "seq",   "sh",     "sort",
+             "tail",   "touch",    "tr",   "uniq",  "wc"}));
+    shell_.emplace(std::move(shell));
+  }
+
+  // Makes the work directory's tree `name` as kMakeTree does, then runs
+  // `mutation` on it (as $dir); a failing script fails
+  // the test.
+  void Tree(const std::string &name, const std::string &mutation = "") {
+    absl::StatusOr<testonly::ShellRun> run =
+        shell_->Sh(absl::StrCat(kMakeTree, mutation), {shell_->Path(name)},
+                   testonly::ShellCapture::kOutput);
+    ASSERT_THAT(run, absl_testing::IsOk());
+    ASSERT_TRUE(WIFEXITED(run->wait_status) &&
+                WEXITSTATUS(run->wait_status) == 0)
+        << "tree " << name << ": " << run->output;
+  }
+
+  std::string P(const std::string &name) { return shell_->Path(name); }
+
+  // The verdict lines ("TEST <name> PASS|FAIL ...") of the check `command`
+  // run with the real libraries.
+  std::string Verdict(const std::vector<std::string> &command) {
+    std::vector<std::string> args = {getenv("LIB_SH"), getenv("STRESS_LIB")};
+    args.insert(args.end(), command.begin(), command.end());
+    absl::StatusOr<std::string> out =
+        shell_->Output(absl::StrCat(kStat, R"(
+FAILED=0
+. "$1" >/dev/null 2>&1 || true
+. "$2"
+shift 2
+"$@" 2>&1 | grep "^TEST " || true
+)"),
+                       args,
+                       {{"TESTUTIL", fs::absolute(getenv("TESTUTIL")).string()},
+                        {"TMPDIR", shell_->work()}});
+    EXPECT_THAT(out, absl_testing::IsOk());
+    return out.ok() ? *out : "";
+  }
+
+  void ExpectPass(const std::string &name,
+                  const std::vector<std::string> &command) {
+    EXPECT_THAT(Verdict(command),
+                StartsWith(absl::StrCat("TEST ", name, " PASS")))
+        << name << ": want PASS";
+  }
+
+  void ExpectReject(const std::string &name, const std::string &what,
+                    const std::vector<std::string> &command) {
+    EXPECT_THAT(Verdict(command),
+                StartsWith(absl::StrCat("TEST ", name, " FAIL (")))
+        << what << ": want " << name << " FAIL";
+  }
+
+  void Write(const std::string &name, const std::string &contents) {
+    ASSERT_THAT(shell_->WriteFile(name, contents), absl_testing::IsOk());
+  }
+
+  // Compares tree "a" with the tree `name`, which differs from it by
+  // `mutation` (a script that sees the tree as $dir).
+  void ExpectTreeRejected(const std::string &name, const std::string &what,
+                          const std::string &mutation) {
+    Tree("a");
+    Tree(name, mutation);
+    ExpectReject("same", what, {"stress_same_tree", "same", P("a"), P(name)});
+  }
+
+  std::optional<testonly::BusyboxShell> shell_;
+};
+
+TEST_F(StressChecksTest, IdenticalTreesPass) {
+  Tree("a");
+  Tree("b");
+  ExpectPass("same", {"stress_same_tree", "same", P("a"), P("b")});
+}
+
+TEST_F(StressChecksTest, AFileDifferingInOneByteIsRejected) {
+  // One byte of one file, the size unchanged.
+  ExpectTreeRejected(
+      "bytes", "a file differing in one byte",
+      absl::StrCat("printf 'hellp\\n' >\"$dir/f\"", kSameMtimes));
+}
+
+TEST_F(StressChecksTest, ADifferingModeIsRejected) {
+  ExpectTreeRejected("mode", "a differing mode", "chmod 600 \"$dir/d/g\"");
+}
+
+TEST_F(StressChecksTest, AnExtraNameIsRejected) {
+  ExpectTreeRejected("extra", "an extra name",
+                     absl::StrCat(": >\"$dir/d/e/extra\"", kSameMtimes));
+}
+
+TEST_F(StressChecksTest, AMissingNameIsRejected) {
+  ExpectTreeRejected("missing", "a missing name",
+                     absl::StrCat("rm \"$dir/d/g\"", kSameMtimes));
+}
+
+TEST_F(StressChecksTest, ADifferingSymlinkTargetIsRejected) {
+  ExpectTreeRejected("link", "a differing symlink target",
+                     absl::StrCat("ln -sf d \"$dir/l\"", kSameMtimes));
+}
+
+TEST_F(StressChecksTest, ADifferingMtimeIsRejected) {
+  ExpectTreeRejected("mtime", "a differing mtime",
+                     "touch -d @1700000001 \"$dir/d/g\"");
+}
+
+TEST_F(StressChecksTest, AFileWithAnExtraXattrIsRejected) {
+  Tree("a");
+  Tree("xattr");
+  absl::StatusOr<testonly::ShellRun> set =
+      shell_->Sh("\"$1\" setxattr \"$2/f\" user.k v",
+                 {fs::absolute(getenv("TESTUTIL")), P("xattr")},
+                 testonly::ShellCapture::kOutput);
+  ASSERT_THAT(set, absl_testing::IsOk());
+  ASSERT_TRUE(WIFEXITED(set->wait_status) && WEXITSTATUS(set->wait_status) == 0)
+      << "this test's temporary directory does not take user xattrs: the "
+         "xattr fixture cannot run: "
+      << set->output;
+  absl::StatusOr<testonly::ShellRun> touched =
+      shell_->Sh("find \"$1\" -exec touch -h -d @1700000000 {} +", {P("xattr")},
+                 testonly::ShellCapture::kOutput);
+  ASSERT_THAT(touched, absl_testing::IsOk());
+  ASSERT_TRUE(WIFEXITED(touched->wait_status) &&
+              WEXITSTATUS(touched->wait_status) == 0)
+      << touched->output;
+  ExpectReject("same", "a file with an extra xattr",
+               {"stress_same_tree", "same", P("a"), P("xattr")});
+}
+
+TEST_F(StressChecksTest, AFifoWhereAFileWasIsRejected) {
+  ExpectTreeRejected("fifo", "a fifo where a file was",
+                     "rm \"$dir/d/e/h\"\nmkfifo \"$dir/d/e/h\"\n"
+                     "find \"$dir\" -exec touch -h -d @1700000000 {} +");
+}
+
+TEST_F(StressChecksTest, TwoEmptyTreesAreRejected) {
+  absl::StatusOr<testonly::ShellRun> made =
+      shell_->Sh("mkdir \"$1\" \"$2\"", {P("empty1"), P("empty2")},
+                 testonly::ShellCapture::kOutput);
+  ASSERT_THAT(made, absl_testing::IsOk());
+  ASSERT_TRUE(WIFEXITED(made->wait_status) &&
+              WEXITSTATUS(made->wait_status) == 0)
+      << made->output;
+  ExpectReject("same", "two empty trees",
+               {"stress_same_tree", "same", P("empty1"), P("empty2")});
+}
+
+TEST_F(StressChecksTest, FsxVerdicts) {
+  Write("fsx_good", "Seed set to 1\nAll 2500 operations completed A-OK!\n");
+  Write("fsx_bad",
+        "Seed set to 1\nmapped read: BAD DATA\nREAD BAD DATA: offset = 0x0\n");
+  Write("fsx_short", "Seed set to 1\nAll 100 operations completed A-OK!\n");
+  Write("fsx_empty", "");
+  ExpectPass("fsx", {"fsx_verdict", "fsx", P("fsx_good"), "2500"});
+  ExpectReject("fsx", "an fsx run that found bad data",
+               {"fsx_verdict", "fsx", P("fsx_bad"), "2500"});
+  ExpectReject("fsx", "an fsx run of fewer operations",
+               {"fsx_verdict", "fsx", P("fsx_short"), "2500"});
+  ExpectReject("fsx", "an empty fsx log",
+               {"fsx_verdict", "fsx", P("fsx_empty"), "2500"});
+}
+
+// The fsstress -v lines of 100 operations of each of seven kinds, each line
+// made by `line(i, op)`.
+template <typename Line>
+std::string StressLog(Line line) {
+  std::string log;
+  for (int i = 1; i <= 100; ++i) {
+    for (const char *op :
+         {"creat", "mkdir", "link", "symlink", "rename", "unlink", "write"}) {
+      absl::StrAppend(&log, line(i, op), "\n");
+    }
+  }
+  return log;
+}
+
+TEST_F(StressChecksTest, FsstressVerdicts) {
+  std::string good = StressLog([](int i, const char *op) {
+    return absl::StrCat("0/", i, ": ", op, " f", i, " 0");
+  });
+  Write("ss_good", good);
+  Write("ss_bad", "fsstress: out of memory\n");
+  ExpectPass("ss", {"fsstress_verdict", "ss", P("ss_good"), "80"});
+  ExpectReject("ss", "an fsstress log with too few operations",
+               {"fsstress_verdict", "ss", P("ss_good"), "101"});
+  ExpectReject("ss", "an fsstress log with no operations",
+               {"fsstress_verdict", "ss", P("ss_bad"), "1"});
+
+  // A log of operations that all failed (ENOENT), the shape of a run whose
+  // operations never worked, and one with an EIO among good ones.
+  Write("ss_allfail", StressLog([](int i, const char *op) {
+          return std::string(op) == "creat"
+                     ? absl::StrCat("0/", i, ": creat f", i, " x:0 2 0")
+                     : absl::StrCat("0/", i, ": ", op, " f", i, " 2");
+        }));
+  ExpectReject("ss", "an fsstress log where every operation failed",
+               {"fsstress_verdict", "ss", P("ss_allfail"), "1"});
+  std::string eio = good;
+  for (const char *op :
+       {"creat", "mkdir", "link", "symlink", "rename", "unlink"}) {
+    absl::StrAppend(&eio, "0/200: ", op, " f 0\n");
+  }
+  absl::StrAppend(&eio, "0/201: write f1 [0,5] 5\n");
+  Write("ss_eio", eio);
+  ExpectReject("ss", "an fsstress log with an EIO",
+               {"fsstress_verdict", "ss", P("ss_eio"), "1"});
+}
+
+TEST_F(StressChecksTest, FsstressResultsClassifiesTheLinesOfALog) {
+  // Every kind of line fsstress -v prints is classified as a result, a
+  // failure or left out.
+  Write("ss_mixed",
+        "1/0: writev - no filename\n"
+        "1/4: mknod c0 0\n"
+        "1/4: mknod add id=0,parent=-1\n"
+        "1/9: creat f1 x:0 0 0\n"
+        "1/9: creat add id=1,parent=-1\n"
+        "1/10: creat f2 x:0 17 0\n"
+        "1/14: clonerange f1[1 2] [0,1] -> f1[1 2] [2,1] error 95\n"
+        "1/18: rename(NOREPLACE) f2 to f3 0\n"
+        "1/18: rename source entry: id=2,parent=-1\n"
+        "1/26: copyrange f3[1] [0,0] -> f3[1] [2,0]\n"
+        "1/28: read - f3[1 2] zero size\n"
+        "1/29: setxattr c0 3 -1\n");
+  absl::StatusOr<std::string> got =
+      shell_->Output(". \"$1\"; fsstress_results \"$2\" | tr '\\n' ';'",
+                     {getenv("STRESS_LIB"), P("ss_mixed")});
+  ASSERT_THAT(got, absl_testing::IsOk());
+  EXPECT_THAT(*got, Eq("clonerange 95 1;copyrange 0 1;creat 0 1;creat 17 1;"
+                       "mknod 0 1;rename 0 1;setxattr -1 1;"));
+}
+
+TEST_F(StressChecksTest, TheSeedOfTheRandomModeIsANumber) {
+  // A UUID's first hex digits, not its dash.
+  std::regex number("[0-9]+\n?");
+  for (int i = 0; i < 3; ++i) {
+    absl::StatusOr<std::string> got =
+        shell_->Output(". \"$1\"; stress_seed", {getenv("STRESS_LIB")});
+    ASSERT_THAT(got, absl_testing::IsOk());
+    EXPECT_TRUE(std::regex_match(*got, number))
+        << "stress_seed: got '" << *got << "'";
+  }
+}
+
+TEST_F(StressChecksTest, TheFeaturesFsxDisabledMustBeTheExpectedOnes) {
+  auto disabled = [](std::vector<std::string> features) {
+    std::string log = "Seed set to 1\n";
+    for (const std::string &feature : features) {
+      absl::StrAppend(&log, "fsx: main: filesystem does not support ", feature,
+                      ", disabling!\n");
+    }
+    return log;
+  };
+  Write("exp",
+        "filesystem does not support clone range\n"
+        "filesystem does not support dedupe range\n");
+  Write("fsx_two", disabled({"dedupe range", "clone range"}));
+  Write("fsx_three", disabled({"clone range", "dedupe range", "dontcache IO"}));
+  Write("fsx_one", disabled({"clone range"}));
+  ExpectPass("dis", {"fsx_disabled_verdict", "dis", P("fsx_two"), P("exp")});
+  ExpectReject("dis", "a feature fsx newly disabled",
+               {"fsx_disabled_verdict", "dis", P("fsx_three"), P("exp")});
+  ExpectReject("dis", "a feature fsx no longer disables",
+               {"fsx_disabled_verdict", "dis", P("fsx_one"), P("exp")});
+}
+
+}  // namespace
+}  // namespace dcfs
