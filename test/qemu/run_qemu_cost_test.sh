@@ -63,11 +63,13 @@ EOT
 # given ("" for none) and the daemon's counts line if one is.
 canned() {
   {
-    echo "TEST first PASS"
-    [ -z "$1" ] || echo "$1"
-    [ -z "${2:-}" ] || echo "$2"
-    echo "MEM total=268435456 min_avail=200000000 peak_used=50000000 peak_shmem=1000000"
-    echo "DCFS-TEST-EXIT=0"
+    # The console ends its lines with a carriage return, and the serial log
+    # keeps it.
+    printf 'TEST first PASS\r\n'
+    if [ -n "$1" ]; then printf '%s\n' "$1" | while IFS= read -r l; do printf '%s\r\n' "$l"; done; fi
+    if [ -n "${2:-}" ]; then printf '%s\n' "$2" | while IFS= read -r l; do printf '%s\r\n' "$l"; done; fi
+    printf 'MEM total=268435456 min_avail=200000000 peak_used=50000000 peak_shmem=1000000\r\n'
+    printf 'DCFS-TEST-EXIT=0\r\n'
   } >"$WORK/canned"
 }
 
@@ -210,18 +212,14 @@ run //t:unlisted
 if grep -q "^run-qemu.sh: cost: \(disk I/O\|daemon\)" "$WORK/stdout"; then fail "a report line was printed for counts that were not measured: $(cat "$WORK/stdout")"; fi
 echo "PASS: no run fails on the disks' counts or the daemon's, however large, zero or missing"
 
-# What does fail is a measurement that measured nothing, which is not a count
-# (the check that "no I/O counted" was, without its budget): the disks' counts
-# printed ? for a disk the test names (the counters found no such disk), and
-# counters files in the guest that the log has no COST-DAEMON line for.
+# What does fail is a measurement that measured nothing, which is not a count:
+# the disks' counts printed ? for a disk the test names (the counters found no
+# such disk). The daemon's counters are checked by guest_test, which fails a
+# daemon that counted no request.
 canned "COST cpu_us=1 reads=? writes=? sectors_read=? sectors_written=? flushes=?"
 run //t:unlisted
 [ "$RC" -ne 0 ] || fail "disk counts that were not measured passed: $(cat "$WORK/stdout")"
 grep -q "== RESULT: FAIL (disk counts not measured" "$WORK/stdout" || fail "no verdict for the disk counts that were not measured: $(cat "$WORK/stdout")"
-canned "COST cpu_us=1 $BLOCK_OK" "COST-DAEMON-FILES n=2"
-run //t:unlisted
-[ "$RC" -ne 0 ] || fail "counters files without a COST-DAEMON line passed: $(cat "$WORK/stdout")"
-grep -q "== RESULT: FAIL (daemon counts not measured" "$WORK/stdout" || fail "no verdict for the daemon counts that were not measured: $(cat "$WORK/stdout")"
 canned "COST cpu_us=1 $BLOCK_OK" "COST-DAEMON-FILES n=2
 COST-DAEMON daemon_steps=3
 COST-DAEMON-UNREADABLE file=daemon.2"
@@ -232,7 +230,7 @@ COST-DAEMON
 COST-DAEMON-UNREADABLE file=daemon.1"
 run //t:unlisted
 [ "$RC" -eq 0 ] || fail "only unreadable counters files, said so, failed: $(cat "$WORK/stdout")"
-echo "PASS: counts that measured nothing fail, counts that are merely unreadable do not"
+echo "PASS: disk counts that measured nothing fail, counters files that are merely unreadable do not"
 
 # Two cost_report runs print two COST-DAEMON lines of each kind: the last of
 # each is the report, as the COST line's is.

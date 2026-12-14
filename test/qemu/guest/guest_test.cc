@@ -23,6 +23,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -276,9 +277,19 @@ TEST(DcfsMountTest, EachDaemonWritesItsCostCountersToAFileOfItsOwn) {
   ASSERT_EQ(after.size(), before.size() + 2);
   for (const std::string &name : after) {
     if (absl::c_linear_search(before, name)) continue;
-    EXPECT_THAT(testonly::ReadFileToString(absl::StrCat(kDirectory, "/", name)),
-                IsOkAndHolds(HasSubstr("request.LOOKUP")))
-        << name;
+    // Every opcode has its line from the start: it is its value, above 0, that
+    // says the daemon counted (a daemon that counts nothing fails here).
+    ASSERT_OK_AND_ASSIGN(
+        std::string text,
+        testonly::ReadFileToString(absl::StrCat(kDirectory, "/", name)));
+    constexpr std::string_view kLine = "request.LOOKUP ";
+    const size_t at = text.find(kLine);
+    ASSERT_NE(at, std::string::npos) << name;
+    std::string_view value = std::string_view(text).substr(at + kLine.size());
+    value = value.substr(0, value.find('\n'));
+    uint64_t looked_up = 0;
+    ASSERT_TRUE(absl::SimpleAtoi(value, &looked_up)) << name << ": " << value;
+    EXPECT_GT(looked_up, 0u) << name;
   }
 }
 

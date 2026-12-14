@@ -8751,7 +8751,16 @@ TEST_F(DirCacheFSTest, CostCounterTextIsAlwaysTheSameLength) {
   std::string empty = counter.Text();
   EXPECT_THAT(empty, HasSubstr("request.LOOKUP 00000000000000000000\n"));
   EXPECT_THAT(empty, HasSubstr("request.FORGET 00000000000000000000\n"));
+  // Every opcode the enum has, up to its sentinel, whatever is added to it:
+  // the length never depends on which have come.
+  testonly::CostCounter every;
   events::Request request{.op = events::Op::kLookup};
+  for (int op = 0; op < static_cast<int>(events::Op::kCount); ++op) {
+    request.op = static_cast<events::Op>(op);
+    every.CheckRequestBegin(ctx_, *Book(), request);
+    EXPECT_EQ(every.Text().size(), empty.size()) << request.op;
+  }
+  request.op = events::Op::kLookup;
   constexpr int kRequests = 12;
   constexpr size_t kDigits = 20;  // a uint64's width
   for (int i = 0; i < kRequests; ++i) {
@@ -8772,14 +8781,28 @@ TEST_F(DirCacheFSTest, CostCounterTextIsAlwaysTheSameLength) {
   }
 }
 
-// A daemon's file is named by its pid and its start: a pid that comes round
-// again in a long guest must not open (O_TRUNC) the counts of an earlier
-// daemon.
+// A daemon's file is named by its pid and the process's own start time (field
+// 22 of /proc/<pid>/stat, in clock ticks since boot: an attribute of the
+// process, not a reading of the clock; a pid that comes round again in a long
+// guest starts later): it must not open the counts of an earlier daemon.
 TEST_F(DirCacheFSTest, CostCounterFileOfAReusedPidHasAnotherName) {
   EXPECT_EQ(testonly::CountersFileIn("/tmp/c", 516, 1000),
             "/tmp/c/daemon.516.1000");
   EXPECT_NE(testonly::CountersFileIn("/tmp/c", 516, 1000),
             testonly::CountersFileIn("/tmp/c", 516, 2000));
+}
+
+// proc(5): the command name is in parentheses and may hold spaces and
+// parentheses, so the fields are counted from the last ")": state is field 3,
+// starttime field 22.
+TEST_F(DirCacheFSTest, ProcessStartTicksIsField22OfProcStat) {
+  std::string stat = "123 (ev il) x) S";
+  for (int field = 4; field <= 21; ++field) absl::StrAppend(&stat, " ", field);
+  absl::StrAppend(&stat, " 98765 99 100\n");
+  EXPECT_THAT(testonly::ProcessStartTicks(stat),
+              testing::Optional(int64_t{98765}));
+  EXPECT_EQ(testonly::ProcessStartTicks("123 (x) S 1 2\n"), std::nullopt);
+  EXPECT_EQ(testonly::ProcessStartTicks("no parenthesis"), std::nullopt);
 }
 
 // What step 26.6 calls after an injected fault: the checks as a status.
