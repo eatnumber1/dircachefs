@@ -22,8 +22,9 @@ bazel test //tools/embeddings:all             # unit tests, lock check
 - `common.py`: paths and small helpers shared by the above.
 - `requirements.in` and `requirements_lock.txt`: numpy, the one pip package
   these tools import, hashed. `bazel run //tools/embeddings:requirements.update`
-  regenerates the lock; `bazel test //tools/embeddings:requirements.test` fails
-  when it no longer matches `requirements.in`. They are read through
+  regenerates the lock. No test checks it: the check resolves against the live
+  package index, so its verdict could change with no change in the tree (a
+  scheduled job is to report the drift, F1537). They are read through
   `pip.parse` in `MODULE.bazel` (`embeddings_pip`).
 - The inputs the tools commit are in the note's `data/`; the note's
   `README.md` says what each is.
