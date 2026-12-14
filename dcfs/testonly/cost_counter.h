@@ -63,18 +63,27 @@ class CostCounter final : public ProtocolEvents {
     std::map<std::string, int64_t> requests;  // FUSE requests, by opcode
   };
 
+  // When it writes. kEveryRequest (a file a test named, read by guest
+  // scripts while the daemon runs): at each request's reply and, if the counts
+  // changed since, its end. kDurablePoints (the daemon's own file in
+  // $DCFS_COUNTERS_DIR, which only cost_report reads at the end of the
+  // guest): never per request, a report; a killed daemon leaves the counts of
+  // its last durable point. Both write at startup, CacheMadeDurable, Destroyed.
+  enum class Publishing { kEveryRequest, kDurablePoints };
+
   // `dir` (not owned; none to write nowhere) and `name`: the counts are
-  // written at every count and at Startup's end, as "<name> <value>"
-  // lines, to `name` in `dir`. Each write is a whole new file ("<name>.tmp")
-  // renamed over `name`, never an in-place rewrite: a reader's read(2) is not
-  // atomic against a concurrent pwrite, and could pair the new prefix with
-  // the old tail, one key with another's value. A reader sees one complete
-  // Text() of some write (or none yet), and one that keeps `name` open keeps
-  // the file it opened.
+  // lines "<name> <value>" in `name` in `dir`. Each write is a whole new file
+  // ("<name>.tmp") renamed over `name`: a read(2) is not atomic against a
+  // concurrent pwrite, so a reader sees one complete Text() (or none yet), and
+  // one that keeps `name` open keeps the file it opened.
   explicit CostCounter(
       absl::optional_ref<const FileDescriptor> dir = std::nullopt,
-      std::string_view name = "")
-      : dir_(dir), name_(name), temp_name_(absl::StrCat(name, ".tmp")) {}
+      std::string_view name = "",
+      Publishing publishing = Publishing::kEveryRequest)
+      : dir_(dir),
+        name_(name),
+        temp_name_(absl::StrCat(name, ".tmp")),
+        publishing_(publishing) {}
 
   // Writes the counts now: a new file in the directory, renamed over `name`.
   // Not OK if the file cannot be published (nothing is then left behind); OK
@@ -117,6 +126,7 @@ class CostCounter final : public ProtocolEvents {
   absl::optional_ref<const FileDescriptor> dir_;
   std::string name_;
   std::string temp_name_;
+  Publishing publishing_;
   Counts counts_;
   // Counts changed since the last write that was published.
   mutable bool dirty_ = false;

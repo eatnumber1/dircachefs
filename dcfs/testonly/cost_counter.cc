@@ -62,11 +62,13 @@ void CostCounter::CheckRequestBegin(Context &ctx, const events::Bookkeeping &fs,
   dirty_ = true;
 }
 
-void CostCounter::Replied(Context & /*ctx*/, int /*errnum*/) { Write(); }
+void CostCounter::Replied(Context & /*ctx*/, int /*errnum*/) {
+  if (publishing_ == Publishing::kEveryRequest) Write();
+}
 
 void CostCounter::CheckRequestEnd(Context &ctx, const events::Bookkeeping &fs,
                                   const events::Request &request) {
-  if (dirty_) Write();
+  if (publishing_ == Publishing::kEveryRequest && dirty_) Write();
 }
 
 void CostCounter::CheckRunStarted(Context &ctx) { Write(); }
@@ -171,7 +173,9 @@ std::unique_ptr<CostCounter> MakeCostCounter(const std::string &path,
   // must not leave the directory open.
   auto dir_fd = std::make_unique<FileDescriptor>(std::move(*opened));
   auto counter = std::make_unique<CostCounter>(
-      absl::optional_ref<const FileDescriptor>(*dir_fd), name);
+      absl::optional_ref<const FileDescriptor>(*dir_fd), name,
+      named ? CostCounter::Publishing::kEveryRequest
+            : CostCounter::Publishing::kDurablePoints);
   // The file exists from the start, with zero counts, whatever an earlier
   // run left; a directory we cannot write, or a path ending in '/', stops
   // a daemon whose file a test named here.

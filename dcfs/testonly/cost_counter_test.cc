@@ -220,6 +220,59 @@ TEST_F(CostCounterTest, AStepAfterTheReplyIsWrittenAtTheRequestsEnd) {
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("steps 1\n"));
 }
 
+// A report file (the daemon's own file in $DCFS_COUNTERS_DIR) is written at
+// the durable points only, never per request: a request, with work after its
+// reply, makes no CREATE or MOVED_TO; the next durable point makes one pair,
+// and the file then has the request and its work.
+TEST_F(CostCounterTest, ADurablePointsCounterWritesNothingForARequest) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor inotify,
+                       syscalls::inotify_init1(IN_NONBLOCK));
+  CostCounter counter(dir_, "c", CostCounter::Publishing::kDurablePoints);
+  ASSERT_THAT(counter.Publish(), IsOk());
+  ASSERT_THAT(
+      syscalls::inotify_add_watch(inotify, dir_path_, IN_CREATE | IN_MOVED_TO),
+      IsOk());
+  Request(counter, events::Op::kLookup,
+          [&counter] { counter.SqliteStep("SELECT 1"); });
+  // Nothing is queued: the non-blocking read fails with EAGAIN.
+  EXPECT_THAT(DirectoryEvents(inotify), Not(IsOk()));
+  counter.CacheMadeDurable(ctx_);
+  EXPECT_THAT(
+      DirectoryEvents(inotify),
+      ::absl_testing::IsOkAndHolds(ElementsAre(
+          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"))));
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(counter.Text()));
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("request.LOOKUP 1\n"));
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("steps 1\n"));
+}
+
+TEST_F(CostCounterTest, ADaemonsDestroyIsWrittenInEveryMode) {
+  CostCounter counter(dir_, "c", CostCounter::Publishing::kDurablePoints);
+  Request(counter, events::Op::kLookup);
+  counter.Destroyed(ctx_);
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(counter.Text()));
+}
+
+// MakeCostCounter picks the mode: a file a test named is read while the daemon
+// runs (every request), the daemon's own report file is not.
+TEST_F(CostCounterTest, AnUnnamedFileIsAReportWrittenAtDurablePoints) {
+  std::unique_ptr<CostCounter> counter =
+      MakeCostCounter(CountersPath(), /*named=*/false);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor inotify,
+                       syscalls::inotify_init1(IN_NONBLOCK));
+  ASSERT_THAT(
+      syscalls::inotify_add_watch(inotify, dir_path_, IN_CREATE | IN_MOVED_TO),
+      IsOk());
+  Request(*counter, events::Op::kLookup);
+  // Nothing is queued: the non-blocking read fails with EAGAIN.
+  EXPECT_THAT(DirectoryEvents(inotify), Not(IsOk()));
+  counter->CacheMadeDurable(ctx_);
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(counter->Text()));
+}
+
 // A daemon that cannot publish its first counts (here the temporary name is
 // a directory; a full /tmp does the same) runs without counters, and the
 // directory it opened is closed again: nothing is written, nothing is held.
