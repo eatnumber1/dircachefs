@@ -217,6 +217,7 @@ strace_op() {
   so_name=$1
   shift
   mkdir -p "$STRACE_DIR"
+  # F1536 slice 2: FORGET (forget-written, and the drop_caches before an op)
   quiesce_daemon "$DAEMON_PID"
   rm -f "$STRACE_DIR/$so_name.raw"
   if [ -n "${STRACE_COUNTERS:-}" ]; then
@@ -238,6 +239,7 @@ strace_op() {
   else
     so_rc=$?
   fi
+  # F1536 slice 2: FORGET (forget-written's command is a drop_caches)
   quiesce_daemon "$DAEMON_PID"
   kill -TERM "$so_pid" 2>/dev/null || true
   wait "$so_pid" 2>/dev/null || true

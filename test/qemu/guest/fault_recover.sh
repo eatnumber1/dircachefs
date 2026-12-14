@@ -123,6 +123,7 @@ sleep_until() {
 # that the next request for a name reaches the daemon.
 quiet() {
 	echo 3 >/proc/sys/vm/drop_caches
+	# F1536 slice 2: FORGET
 	quiesce_daemon "$DAEMON_PID"
 }
 
@@ -520,6 +521,9 @@ b$S"
 		fi
 	fi
 	# 4. what the database says, while the daemon is idle.
+	# F1536 slice 2: FORGET (the caches were dropped), and the RELEASEs of
+	# the CREATEs and failed OPENs above, which release_settled's
+	# ended.RELEASE == request.OPEN does not count.
 	quiesce_daemon "$DAEMON_PID"
 	daemon_ok "$MODE-daemon-alive-after-errors"
 	# Every name the failed operations touched exists on the backing

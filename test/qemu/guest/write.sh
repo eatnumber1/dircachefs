@@ -59,6 +59,11 @@ LOG2=/tmp/dcfs-2.log
 DAEMON_PID=""
 MOUNTED=0
 
+# The checking daemon's counters: write-large-passthrough-requests counts its
+# WRITEs.
+DCFS_COUNTERS_FILE=/cache/counters
+export DCFS_COUNTERS_FILE
+
 # See readonly.sh for why every cleanup command here is `|| true`-guarded.
 cleanup() {
 	rc=$?
@@ -290,9 +295,10 @@ WRITER_PID=$!
 if ! "$TESTUTIL" waitline /tmp/bw.ready ready "$WRITER_PID"; then
 	fail write-large-tool "writer never opened $MNT/big"
 fi
-quiesce_daemon "$DAEMON_PID"
-daemon_wakeups "$DAEMON_PID"
-before_wakeups=$WAKEUPS
+# The window counts the WRITE requests the checking daemon replied (its
+# counters file), not its wakeups: no other request lands in the count, so
+# the daemon need not be quiet first.
+before_writes=$(testutil count "$DCFS_COUNTERS_FILE" request.WRITE)
 before_ticks=$(cpu_ticks "$DAEMON_PID")
 echo go >/tmp/bw.go
 # Without passthrough dd can finish while dcfs is still working through the
@@ -300,11 +306,10 @@ echo go >/tmp/bw.go
 # waits for all of them, so the window ends when the writer has exited.
 wait "$WRITER_PID"
 after_ticks=$(cpu_ticks "$DAEMON_PID")
-daemon_wakeups "$DAEMON_PID"
-after_wakeups=$WAKEUPS
+after_writes=$(testutil count "$DCFS_COUNTERS_FILE" request.WRITE)
+write_delta=$((after_writes - before_writes))
 rc=$(cat /tmp/bw.done 2>/dev/null || echo 1)
 tick_delta=$((after_ticks - before_ticks))
-wakeup_delta=$((after_wakeups - before_wakeups))
 
 if [ "$rc" -eq 0 ]; then
 	pass write-large-tool
@@ -312,14 +317,14 @@ else
 	fail write-large-tool "dd rc=$rc"
 fi
 # Under 64 MiB / 1 MiB = 64 WRITEs would be needed without passthrough; half
-# of that leaves room for the handful of other requests and for load.
-if [ "$wakeup_delta" -lt 32 ]; then
+# of that is the limit.
+if [ "$write_delta" -lt 32 ]; then
 	pass write-large-passthrough-requests
 else
 	fail write-large-passthrough-requests \
-		"dcfs woke $wakeup_delta times during the 64 MiB write (want < 32); passthrough is not active?"
+		"$write_delta WRITEs in the 64 MiB write (want < 32): passthrough off?"
 fi
-echo "write.sh: info: 64 MiB write: dcfs wakeups=$wakeup_delta cpu ticks=$tick_delta"
+echo "write.sh: info: 64 MiB write: WRITEs=$write_delta ticks=$tick_delta"
 check_src write-large-content "[ \"\$(md5sum /src/big | cut -d' ' -f1)\" = \"$src_want_md5\" ]"
 mnt_md5=$(md5sum "$MNT/big" | cut -d' ' -f1)
 if [ "$mnt_md5" = "$src_want_md5" ]; then
@@ -691,6 +696,7 @@ kill -USR1 "$MM_PID"
 kill "$MM_PID" 2>/dev/null || true
 wait "$MM_PID" 2>/dev/null || true
 echo 2 >/proc/sys/vm/drop_caches
+# F1536 slice 2: FORGET
 quiesce_daemon "$DAEMON_PID"
 mm_src=$(stat -c %Y "$SRC/mm2")
 mm_mnt=$(stat -c %Y "$MNT/mm2")

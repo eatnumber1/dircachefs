@@ -152,6 +152,7 @@ wait "$HOLD_PID" 2>/dev/null || true
 # inode's eviction.
 echo 2 >/proc/sys/vm/drop_caches
 echo 2 >/proc/sys/vm/drop_caches
+# F1536 slice 2: FORGET (written-forgotten reads the FORGET's effect)
 quiesce_daemon "$DAEMON_PID"
 fds_forgotten=$(daemon_fd_count)
 if [ "$fds_forgotten" -eq $((fds_held - 1)) ]; then

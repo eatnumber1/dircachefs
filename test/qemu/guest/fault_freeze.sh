@@ -86,6 +86,7 @@ start() {
 # request for a name reaches the daemon and is not answered by the kernel.
 quiet() {
 	echo 3 >/proc/sys/vm/drop_caches
+	# F1536 slice 2: FORGET
 	quiesce_daemon "$DAEMON_PID"
 }
 

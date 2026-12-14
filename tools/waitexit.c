@@ -145,6 +145,60 @@ static int pred_holds(const char *text, const struct count_pred *p) {
   return p->at_least ? v >= p->n : v == p->n;
 }
 
+/* The text of the counters file `path` into `text` (empty if it is not
+ * there: every key is then 0). */
+static void read_counters(const char *path, char *text, size_t size) {
+  size_t used = 0;
+  int fd = open(path, O_RDONLY | O_CLOEXEC);
+  ssize_t n;
+
+  if (fd != -1) {
+    while (used < size - 1 && (n = read(fd, text + used, size - 1 - used)) > 0)
+      used += (size_t)n;
+    close(fd);
+  }
+  text[used] = '\0';
+}
+
+/* count: prints the value of one counter of the file (0 if missing). */
+int cmd_count(char *const args[], int count) {
+  static char contents[1 << 20];
+
+  if (count != 2) {
+    fprintf(stderr, "testutil count: usage: count FILE KEY\n");
+    return 2;
+  }
+  read_counters(args[0], contents, sizeof(contents));
+  printf("%lld\n", counter_value(contents, args[1]));
+  return 0;
+}
+
+/* waitreleased: waits until every OPEN and OPENDIR the daemon replied since
+ * the counters file BEFORE has its RELEASE and RELEASEDIR ended. */
+int cmd_waitreleased(char *const args[], int count) {
+  static char before[1 << 20];
+  char file_pred[2][96];
+  char *wait_args[3];
+
+  if (count != 2) {
+    fprintf(stderr, "testutil waitreleased: usage: waitreleased FILE BEFORE\n");
+    return 2;
+  }
+  read_counters(args[1], before, sizeof(before));
+  snprintf(file_pred[0], sizeof(file_pred[0]),
+           "ended.RELEASE-%lld==request.OPEN-%lld",
+           counter_value(before, "ended.RELEASE"),
+           counter_value(before, "request.OPEN"));
+  snprintf(file_pred[1], sizeof(file_pred[1]),
+           "ended.RELEASEDIR-%lld==request.OPENDIR-%lld",
+           counter_value(before, "ended.RELEASEDIR"),
+           counter_value(before, "request.OPENDIR"));
+  wait_args[0] = args[0];
+  wait_args[1] = file_pred[0];
+  wait_args[2] = file_pred[1];
+  return cmd_waitcount(wait_args, 3);
+}
+
 int cmd_waitcount(char *const args[], int count) {
   static char contents[1 << 20];
   struct count_pred *preds;

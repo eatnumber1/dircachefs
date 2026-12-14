@@ -20,6 +20,8 @@
 
 // tools/testutil.h declares it for C only (a char * parameter).
 extern "C" int cmd_waitcount(char *const args[], int count);
+extern "C" int cmd_count(char *const args[], int count);
+extern "C" int cmd_waitreleased(char *const args[], int count);
 extern "C" int __real_pidfd_open(pid_t pid, unsigned int flags);
 extern "C" int __real_poll(struct pollfd *fds, nfds_t nfds, int timeout);
 
@@ -181,18 +183,23 @@ TEST(WaitexitTest, PollEintrRetries) {
 // A waitcount in a child process, its stderr on a pipe.
 class Waiter {
  public:
-  explicit Waiter(const std::vector<std::string> &args) {
+  // `command` is a testutil subcommand of this file's tools: waitcount, count
+  // or waitreleased. Its stdout is on the pipe too (Stderr()).
+  explicit Waiter(const std::vector<std::string> &args,
+                  int (*command)(char *const[], int) = cmd_waitcount) {
     int fds[2];
     EXPECT_EQ(pipe(fds), 0);
     pid_ = fork();
     if (pid_ == 0) {
-      dup2(fds[1], 2);
+      for (const int target : {1, 2}) dup2(fds[1], target);
       close(fds[0]);
       close(fds[1]);
       std::vector<char *> argv;
       for (const std::string &a : args)
         argv.push_back(const_cast<char *>(a.c_str()));
-      _exit(cmd_waitcount(argv.data(), static_cast<int>(argv.size())));
+      const int rc = command(argv.data(), static_cast<int>(argv.size()));
+      fflush(stdout);
+      _exit(rc);
     }
     close(fds[1]);
     err_ = fds[0];
@@ -240,7 +247,8 @@ class WaitcountTest : public testing::Test {
     file_ = dir_ + "/counters";
   }
   void TearDown() override {
-    unlink(file_.c_str());
+    for (const char *name : {"/counters", "/before"})
+      unlink((dir_ + name).c_str());
     rmdir(dir_.c_str());
   }
   // Rewrites the counters file in place, as the counter does.
@@ -340,6 +348,81 @@ TEST_F(WaitcountTest, MalformedPredicateExitsTwo) {
 
 TEST_F(WaitcountTest, NoPredicateExitsTwo) {
   Waiter w({file_});
+  EXPECT_EQ(w.Exit(), 2);
+}
+
+// testutil count: the value of one counter, 0 for a key or a file not there.
+TEST_F(WaitcountTest, CountPrintsTheCounterOrZero) {
+  Write("request.READ 9\nrequest.WRITE 2\n");
+  Waiter present({file_, "request.READ"}, cmd_count);
+  EXPECT_EQ(present.Exit(), 0);
+  EXPECT_EQ(present.Stderr(), "9\n");
+  Waiter missing({file_, "request.OPEN"}, cmd_count);
+  EXPECT_EQ(missing.Exit(), 0);
+  EXPECT_EQ(missing.Stderr(), "0\n");
+  Waiter no_file({dir_ + "/none", "request.READ"}, cmd_count);
+  EXPECT_EQ(no_file.Exit(), 0);
+  EXPECT_EQ(no_file.Stderr(), "0\n");
+}
+
+TEST_F(WaitcountTest, CountWithoutAKeyExitsTwo) {
+  Waiter w({file_}, cmd_count);
+  EXPECT_EQ(w.Exit(), 2);
+}
+
+// testutil waitreleased COUNTERS BEFORE: waits until every OPEN and OPENDIR
+// replied since BEFORE has its RELEASE and RELEASEDIR ended.
+class WaitreleasedTest : public WaitcountTest {
+ protected:
+  void SetUp() override {
+    WaitcountTest::SetUp();
+    before_ = dir_ + "/before";
+  }
+  void WriteBefore(const std::string &text) {
+    std::string keep = file_;
+    file_ = before_;
+    Write(text);
+    file_ = keep;
+  }
+  std::string before_;
+};
+
+TEST_F(WaitreleasedTest, ComparesTheChangeSinceBefore) {
+  WriteBefore(
+      "request.OPEN 5\nended.RELEASE 3\nrequest.OPENDIR 2\n"
+      "ended.RELEASEDIR 1\n");
+  Write(
+      "request.OPEN 7\nended.RELEASE 5\nrequest.OPENDIR 3\n"
+      "ended.RELEASEDIR 2\n");
+  Waiter w({file_, before_}, cmd_waitreleased);
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaitreleasedTest, EndsOnlyWhenBothPairsAreSettled) {
+  WriteBefore("request.OPEN 1\n");
+  Write(
+      "request.OPEN 3\nended.RELEASE 0\nrequest.OPENDIR 1\n"
+      "ended.RELEASEDIR 0\n");
+  Waiter w({file_, before_}, cmd_waitreleased);
+  w.AwaitWaitingLine();
+  Write(
+      "request.OPEN 3\nended.RELEASE 2\nrequest.OPENDIR 1\n"
+      "ended.RELEASEDIR 0\n");
+  EXPECT_TRUE(w.Running());
+  Write(
+      "request.OPEN 3\nended.RELEASE 2\nrequest.OPENDIR 1\n"
+      "ended.RELEASEDIR 1\n");
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaitreleasedTest, AMissingBeforeFileIsAllZero) {
+  Write("request.OPEN 0\n");
+  Waiter w({file_, dir_ + "/none"}, cmd_waitreleased);
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaitreleasedTest, WithoutBeforeExitsTwo) {
+  Waiter w({file_}, cmd_waitreleased);
   EXPECT_EQ(w.Exit(), 2);
 }
 

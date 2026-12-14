@@ -134,7 +134,6 @@ test/qemu/guest/names_random.sh 2
 test/qemu/guest/nfs_backing.sh 3
 test/qemu/guest/nfs.sh 3
 test/qemu/guest/noisy_kernel.sh 1
-test/qemu/guest/passthrough.sh 1
 test/qemu/guest/pjdfstest.sh 2
 test/qemu/guest/power.sh 1
 test/qemu/guest/quiet_kernel.sh 4
@@ -153,7 +152,7 @@ test/qemu/guest/strace_lib.sh 8
 test/qemu/guest/stress_lib.sh 1
 test/qemu/guest/stress.sh 6
 test/qemu/guest/systemd_run.sh 1
-test/qemu/guest/write.sh 8
+test/qemu/guest/write.sh 7
 test/qemu/guest/xfstests_lib.sh 4
 test/qemu/guest/xfstests.sh 15
 test/qemu/identity_oracle_test.sh 11

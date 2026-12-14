@@ -43,6 +43,10 @@ SMALL_CONTENT="dcfs passthrough test file"
 DAEMON_PID=""
 MOUNTED=0
 
+# The checking daemon's counters: passthrough-active counts its READs.
+DCFS_COUNTERS_FILE=/cache/counters
+export DCFS_COUNTERS_FILE
+
 # See readonly.sh for why every command here is `|| true`-guarded: this
 # must run to completion (and dump both daemon logs on any failure)
 # whether the script is exiting via a tracked fail() or via `set -e`
@@ -164,21 +168,25 @@ fi
 # its blocking read of /dev/fuse, and the count of those wakeups (voluntary
 # context switches in /proc/PID/status) does not depend on host load or on
 # KVM vs TCG. The CPU ticks are only printed.
+#
+# The count is now the READ requests the checking daemon replied (its
+# counters file, request.READ), not its wakeups: a FORGET or any other
+# request that lands in the window no longer counts, so the daemon need not
+# be quiet first, and a READ is exactly what passthrough removes. The dd's
+# reads are counted when they return.
 drop_caches
-quiesce_daemon "$DAEMON_PID"
-daemon_wakeups "$DAEMON_PID"
-before_wakeups=$WAKEUPS
+before_reads=$(testutil count "$DCFS_COUNTERS_FILE" request.READ)
 before_ticks=$(cpu_ticks "$DAEMON_PID")
 dd if="$MNT/big.bin" of=/dev/null bs=1M 2>/dev/null
 after_ticks=$(cpu_ticks "$DAEMON_PID")
-daemon_wakeups "$DAEMON_PID"
-wakeup_delta=$((WAKEUPS - before_wakeups))
+after_reads=$(testutil count "$DCFS_COUNTERS_FILE" request.READ)
+read_delta=$((after_reads - before_reads))
 tick_delta=$((after_ticks - before_ticks))
-echo "passthrough.sh: info: 64 MiB read: dcfs wakeups=$wakeup_delta cpu ticks=$tick_delta"
-if [ "$wakeup_delta" -lt 32 ]; then
+echo "passthrough.sh: info: 64 MiB read: READs=$read_delta ticks=$tick_delta"
+if [ "$read_delta" -lt 32 ]; then
 	pass passthrough-active
 else
-	fail passthrough-active "dcfs woke $wakeup_delta times during the 64 MiB read (want < 32); passthrough is not active?"
+	fail passthrough-active "$read_delta READs, want < 32: passthrough off?"
 fi
 
 # --- step 4.4: writes are now allowed -- a non-read-only open must SUCCEED

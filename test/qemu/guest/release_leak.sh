@@ -165,6 +165,7 @@ fi
 # chance), so the count compares the leaked backing file alone.
 echo 2 >/proc/sys/vm/drop_caches
 echo 2 >/proc/sys/vm/drop_caches
+# F1536 slice 2: FORGET (the O_PATH descriptor goes with the FORGET)
 quiesce_daemon "$DAEMON_PID"
 after_release=$(daemon_fd_count)
 if [ "$after_release" -eq "$before_open" ]; then

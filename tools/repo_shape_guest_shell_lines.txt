@@ -92,7 +92,7 @@ test/qemu/guest/stress_short.sh 2
 test/qemu/guest/syscall_traces.sh 287
 test/qemu/guest/systemd_install.sh 48
 test/qemu/guest/systemd_run.sh 31
-test/qemu/guest/write.sh 555
+test/qemu/guest/write.sh 554
 test/qemu/guest/xfstests.sh 338
 test/qemu/guest/xfstests_lib.sh 100
 test/qemu/guest_syntax_test.sh 16

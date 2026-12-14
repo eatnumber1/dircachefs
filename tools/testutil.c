@@ -245,6 +245,18 @@
  *       the file's creation or replacement by rename; it says what it waits
  *       for on stderr before its first wait. Exits 2 on a malformed
  *       predicate or an unwatchable directory.
+ *   testutil count <file> <key>
+ *       Prints the value of the counter <key> of the counters file <file>
+ *       (0 for a key or a file that is not there): a delta of it over the
+ *       test's own syscalls needs no wait, their replies being counted when
+ *       they return (guest/passthrough.sh, guest/write.sh).
+ *   testutil waitreleased <file> <before>
+ *       Waits, as waitcount does, until the daemon has ended a RELEASE for
+ *       every OPEN and a RELEASEDIR for every OPENDIR it replied since
+ *       <before>, an earlier copy of the counters file (the kernel sends
+ *       them after the close, asynchronously): ended.RELEASE less its value
+ *       in <before> equals request.OPEN less its value there, and the
+ *       same for the directory pair (guest/request_counts.sh).
  *   testutil opath-hold <path>
  *       open(2)s <path> O_PATH, prints "READY", and sleeps forever with it
  *       open, until killed: on a dcfs mount the kernel then keeps the
@@ -2912,6 +2924,9 @@ int main(int argc, char *argv[]) {
     return cmd_waitexit(argv + 2, argc - 2);
   if (argc >= 3 && strcmp(argv[1], "waitcount") == 0)
     return cmd_waitcount(argv + 2, argc - 2);
+  if (strcmp(argv[1], "count") == 0) return cmd_count(argv + 2, argc - 2);
+  if (strcmp(argv[1], "waitreleased") == 0)
+    return cmd_waitreleased(argv + 2, argc - 2);
   if (argc == 3 && strcmp(argv[1], "fsync") == 0) return cmd_fsync(argv[2]);
   if (argc == 3 && strcmp(argv[1], "syncfs") == 0) return cmd_syncfs(argv[2]);
   if (argc == 4 && strcmp(argv[1], "fsfreeze") == 0)
@@ -3015,6 +3030,8 @@ int main(int argc, char *argv[]) {
       "       testutil waitpath <path> [pid]\n"
       "       testutil waitexit <pid>...\n"
       "       testutil waitcount <file> <predicate>...\n"
+      "       testutil count <file> <key>\n"
+      "       testutil waitreleased <file> <before>\n"
       "       testutil fsync <path>\n"
       "       testutil nfs-trace <arm|freeze|dump|verify|disarm>\n"
       "       testutil syncfs <path>\n"
