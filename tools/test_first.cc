@@ -1268,6 +1268,7 @@ bool IsRunSummary(std::string_view line) {
   return absl::StrContains(line, "Build did NOT complete successfully") ||
          absl::StrContains(line, "command succeeded, but there were errors") ||
          absl::StrContains(line, "command succeeded, but not all targets") ||
+         absl::StrContains(line, "Couldn't start the build") ||
          absl::StrContains(line, "contains an error and its package is in") ||
          absl::StrContains(line, "No test targets were found");
 }
@@ -1330,7 +1331,7 @@ FailureKind ClassifyAction(const FailedAction &action) {
       "Exec failed due to IOException",
       "Killed",
       "PERMISSION_DENIED"};
-  constexpr std::array<std::string_view, 10> kTree = {
+  constexpr std::array<std::string_view, 15> kTree = {
       "error loading package",
       "package contains errors",
       "no such package",
@@ -1340,7 +1341,12 @@ FailureKind ClassifyAction(const FailedAction &action) {
       "missing input file",
       "Traceback",
       "Error in ",
-      "does not contain symbol"};
+      "does not contain symbol",
+      "cannot load",
+      "Every .bzl file must have a corresponding package",
+      "is invalid because",
+      "is not a package",
+      "Unable to find package"};
   std::string_view line = action.line;
   constexpr std::string_view kFailedMarker = " failed: ";
   size_t failed = line.find(kFailedMarker);

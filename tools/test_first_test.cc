@@ -4766,6 +4766,61 @@ TEST(QuestionTest, AHarnessTestThatOnlyReadsAProductCommitsBzlStillCounts) {
       << FormatReport(report);
 }
 
+// The harness question put back a .bzl the range adds, so the tip's BUILD file
+// loads a file that is not there. Bazel's text (verbatim for the first line, a
+// real run of 2026-12-14), with the summary lines that follow it, is a load
+// failure of the tree: red by build for a test the range adds, and not counted
+// for one that holds no case of the range.
+constexpr char kRealLoadFailure[] =
+    "ERROR: error loading package 'test/qemu': cannot load "
+    "'//test/qemu:host_tools.bzl': no such file\n"
+    "ERROR: Couldn't start the build. Unable to run tests\n"
+    "FAILED: Build did NOT complete successfully (0 packages loaded)\n";
+
+TEST(QuestionTest, ALoadFailureOfAPutBackFileIsRedByBuildForAnAddedTest) {
+  for (std::string_view run :
+       {kRealLoadFailure,
+        "ERROR: /ws/test/qemu/BUILD.bazel:1:6: Label "
+        "'//test/qemu:host_tools.bzl' is invalid because 'test/qemu' is not a "
+        "package\n"
+        "ERROR: Every .bzl file must have a corresponding package, but "
+        "'//test/qemu:host_tools.bzl' does not have one\n"
+        "ERROR: Couldn't start the build. Unable to run tests\n",
+        // Reconstructed from the format of Bazel 9's load error (its server jar
+        // holds `Traceback (most recent call last):`, `\tFile "%s", line %d,
+        // column %d, in %s` and `Error in %s: %s`), not copied from a run: a
+        // BUILD file calling a macro with an argument the put-back .bzl lacks.
+        "ERROR: Traceback (most recent call last):\n"
+        "\tFile \"/ws/test/qemu/BUILD.bazel\", line 7, column 14, in "
+        "<toplevel>\n"
+        "\tFile \"/ws/test/qemu/qemu_test.bzl\", line 30, column 5, in "
+        "qemu_test\n"
+        "Error in qemu_test: unexpected keyword argument 'idle_budget'\n"
+        "ERROR: /ws/test/qemu/BUILD.bazel: no such target "
+        "'//test/qemu:t_test'\n"
+        "ERROR: error loading package 'test/qemu': package contains errors\n"
+        "ERROR: Couldn't start the build. Unable to run tests\n"}) {
+    ScriptedRunner runner = QuestionRunner();
+    runner.test_results[kFirstSha] = Exit(1, std::string(run));
+    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+    EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+    EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+  }
+}
+
+TEST(QuestionTest, ALoadFailureIsNotCountedForATestHoldingNoCase) {
+  ScriptedRunner runner = EditedTestRunner("dcfs/foo_test.cc", "foo_test");
+  ScriptEdit(runner, "dcfs/foo_test.cc", "@@ -1 +1 @@\n-// old\n+// new\n",
+             "// new\nTEST(FooTest, Old) {\n}\n",
+             "// old\nTEST(FooTest, Old) {\n}\n");
+  runner.test_results[kFirstSha] = Exit(1, kRealLoadFailure);
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Check(runner, EditedTestOptions(runner, "dcfs/foo_test.cc")));
+  EXPECT_FALSE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_uncounted, ElementsAre("//dcfs:foo_test"));
+}
+
 TEST(QuestionTest, ARealCompilerErrorOfTheTreeIsRed) {
   ScriptedRunner runner = QuestionRunner();
   runner.test_results[kFirstSha] = Exit(
