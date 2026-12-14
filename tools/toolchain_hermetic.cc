@@ -15,6 +15,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/functional/function_ref.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -27,6 +28,8 @@ namespace {
 
 constexpr std::string_view kCallingInit = "calling init: ";
 constexpr std::string_view kInitializeProgram = "initialize program: ";
+// The line the probe's filter prints after each library or program it keeps.
+constexpr std::string_view kRealPrefix = "real: ";
 // How many lines of the link step's record a finding quotes.
 constexpr size_t kQuotedLines = 3;
 
@@ -111,61 +114,40 @@ void CheckConfig(std::string_view probe, std::vector<std::string> &found) {
   }
 }
 
-// Where the probe ran: the exec root and the real directory of @dcfs_llvm
-// there. The loader prints a library's path as the RUNPATH gives it:
-// `external/...` relative to the exec root when $ORIGIN came from the path the
-// program was started with, and an absolute one when it came from
-// /proc/self/exe, which resolves the symlinks of a local sandbox into the
-// output base (the repository's real directory) and shows the executor's
-// exec root remotely. An absolute path is the repository's own only under one
-// of these prefixes, never because it contains the component somewhere.
+// Where the toolchain really is: the real directories (symlinks resolved,
+// as the probe's genrule and filter see them) of the repository's lib/ and
+// bin/. A local sandbox, a remote executor and an output base each show the
+// same files by different paths, but all resolve a library or a program of
+// @dcfs_llvm into these two directories.
 struct Roots {
-  std::string exec_root;
-  std::string repo_dir;
+  std::string lib_real;
+  std::string bin_real;
 };
 
-// The output base's copy of the repository. An exec root is
-// OUTPUT_BASE/execroot/_main, or in a local sandbox
-// OUTPUT_BASE/sandbox/STRATEGY/N/execroot/_main, and Bazel keeps external
-// repositories in OUTPUT_BASE/external. A local run (a GitHub runner's too)
-// loads the toolchain's libraries from there: /proc/self/exe resolves the
-// sandbox's symlinks into the output base. Empty for an exec root of another
-// shape.
-std::string OutputBaseRepo(const Roots &roots) {
-  static const std::regex kExecRoot(
-      R"(^(/.+?)(/sandbox/[^/]+/[0-9]+)?/execroot/_main$)");
-  std::smatch match;
-  if (!std::regex_match(roots.exec_root, match, kExecRoot)) return "";
-  return absl::StrCat(match[1].str(), "/external/+llvm_distribution+dcfs_llvm");
+// The directory part of `path`.
+std::string_view DirName(std::string_view path) {
+  return path.substr(
+      0, path.rfind('/') == std::string_view::npos ? 0 : path.rfind('/'));
 }
 
-bool IsOwnLibraryBelow(std::string_view path, std::string_view prefix) {
-  static const std::regex kLibrary("^(bin/\\.\\./)?lib/[^/]+$");
-  std::string with_slash = absl::StrCat(prefix, "/");
-  if (!absl::ConsumePrefix(&path, with_slash)) return false;
-  return std::regex_match(std::string(path), kLibrary);
+// The real path the filter printed after line `at` of `lines` (`real: PATH`),
+// or "" if there is none or the path did not resolve.
+std::string RealAfter(const std::vector<std::string_view> &lines, size_t at) {
+  if (at + 1 >= lines.size()) return "";
+  std::string_view next = lines[at + 1];
+  return absl::ConsumePrefix(&next, kRealPrefix) ? std::string(next) : "";
 }
 
-bool IsOwnLibrary(std::string_view path, const Roots &roots) {
-  static const std::regex kRelative(
-      R"(^external/\+llvm_distribution\+dcfs_llvm/(bin/\.\./)?lib/[^/]+$)");
-  if (std::regex_match(std::string(path), kRelative)) return true;
-  return IsOwnLibraryBelow(
-             path, absl::StrCat(roots.exec_root,
-                                "/external/+llvm_distribution+dcfs_llvm")) ||
-         IsOwnLibraryBelow(path, roots.repo_dir) ||
-         (!OutputBaseRepo(roots).empty() &&
-          IsOwnLibraryBelow(path, OutputBaseRepo(roots)));
+// A library of the repository's own lib/: its real directory is the real lib/
+// of the repository, whatever path the loader printed.
+bool IsOwnLibrary(std::string_view real, const Roots &roots) {
+  return !roots.lib_real.empty() && DirName(real) == roots.lib_real;
 }
 
-// A program of the toolchain: under external/ of the exec root, or of the
-// repository's real directory.
-bool IsToolchainPath(std::string_view path, const Roots &roots) {
-  return absl::StartsWith(path, "external/") ||
-         absl::StartsWith(path, absl::StrCat(roots.exec_root, "/external/")) ||
-         absl::StartsWith(path, absl::StrCat(roots.repo_dir, "/")) ||
-         (!OutputBaseRepo(roots).empty() &&
-          absl::StartsWith(path, absl::StrCat(OutputBaseRepo(roots), "/")));
+// A program of the toolchain: its real directory is the repository's real
+// bin/.
+bool IsToolchainProgram(std::string_view real, const Roots &roots) {
+  return !roots.bin_real.empty() && DirName(real) == roots.bin_real;
 }
 
 bool IsGlibcLibrary(const std::string &path) {
@@ -190,25 +172,30 @@ void CheckLinked(std::string_view probe, std::vector<std::string> &found) {
 // `calling init: <path>` is ld.so's LD_DEBUG=libs line for each library it
 // initializes, for the processes of the link step and of the tools (the
 // probe's filter drops only the wrapper's shell). Every library is one of
-// glibc's, from the image's library directories, or one of the repository's
-// own lib/ of @dcfs_llvm (the RUNPATHs of its binaries): a path anywhere else,
-// or one that is neither absolute nor under external/, is a finding.
+// glibc's, from the image's library directories, or one whose real path is in
+// the real lib/ of @dcfs_llvm (the RUNPATHs of its binaries): a library
+// anywhere else, or one that resolves outside it, is a finding.
 void CheckLoaded(std::string_view probe, const Roots &roots,
                  std::vector<std::string> &found) {
-  if (roots.exec_root.empty() || roots.repo_dir.empty()) {
-    found.emplace_back("the probe does not say where it ran");
+  if (roots.lib_real.empty() || roots.bin_real.empty()) {
+    found.emplace_back("the probe does not say where the toolchain is");
   }
-  for (std::string_view line :
-       Joined(Section(probe, "linker"), Section(probe, "loaded"))) {
+  std::vector<std::string_view> lines =
+      Joined(Section(probe, "linker"), Section(probe, "loaded"));
+  for (size_t i = 0; i < lines.size(); ++i) {
+    std::string_view line = lines[i];
     if (!absl::StrContains(line, "calling init:")) continue;
     size_t at = line.find(kCallingInit);
     std::string path(at == std::string_view::npos
                          ? line
                          : line.substr(at + kCallingInit.size()));
-    if (!IsGlibcLibrary(path) && !IsOwnLibrary(path, roots)) {
-      found.push_back(absl::StrCat("the compiler or linker loads ", path,
-                                   ", neither glibc's nor the repository's "
-                                   "lib/"));
+    if (IsGlibcLibrary(path)) continue;
+    std::string real = RealAfter(lines, i);
+    if (!IsOwnLibrary(real, roots)) {
+      found.push_back(
+          absl::StrCat("the compiler or linker loads ", path, " (",
+                       real.empty() ? "unresolved" : real,
+                       "), neither glibc's nor the repository's lib/"));
     }
   }
   CheckLinked(probe, found);
@@ -227,22 +214,21 @@ bool InitializedProgram(std::string_view line, std::string_view *program) {
 // one clang found on the image's PATH.
 void CheckLinker(std::string_view probe, const Roots &roots,
                  std::vector<std::string> &found) {
-  std::vector<std::string_view> programs;
+  std::vector<std::string_view> lines = Section(probe, "linker");
+  bool recorded = false;
   std::string_view program;
-  for (std::string_view line : Section(probe, "linker")) {
-    if (InitializedProgram(line, &program)) programs.push_back(program);
-  }
-  if (!absl::c_any_of(programs, [](std::string_view path) {
-        return absl::EndsWith(path, "/ld.lld");
-      })) {
-    found.emplace_back("no record of the linker of the link step");
-  }
-  for (std::string_view path : programs) {
-    if (absl::EndsWith(path, "/ld.lld") && !IsToolchainPath(path, roots)) {
-      found.push_back(absl::StrCat("the link step ran ", path,
+  for (size_t i = 0; i < lines.size(); ++i) {
+    if (!InitializedProgram(lines[i], &program) ||
+        !absl::EndsWith(program, "/ld.lld")) {
+      continue;
+    }
+    recorded = true;
+    if (!IsToolchainProgram(RealAfter(lines, i), roots)) {
+      found.push_back(absl::StrCat("the link step ran ", program,
                                    ", not the toolchain's linker"));
     }
   }
+  if (!recorded) found.emplace_back("no record of the linker of the link step");
 }
 
 // Whether a line of `lines` is `initialize program: <anything>/tool`.
@@ -305,8 +291,8 @@ std::vector<std::string> CheckProbe(std::string_view probe,
   std::vector<std::string> found;
   Roots roots;
   std::vector<std::string_view> root_lines = Section(probe, "roots");
-  roots.exec_root = ValueOf(root_lines, "exec_root");
-  roots.repo_dir = ValueOf(root_lines, "repo");
+  roots.lib_real = ValueOf(root_lines, "lib_real");
+  roots.bin_real = ValueOf(root_lines, "bin_real");
   CheckIncludes(probe, found);
   CheckFiles(probe, found);
   CheckConfig(probe, found);
@@ -357,6 +343,25 @@ std::string FilterToolchainProcesses(std::string_view ld_debug) {
     if (!wrappers.contains(PidOf(line))) absl::StrAppend(&kept, line, "\n");
   }
   return kept;
+}
+
+std::string AddRealPaths(
+    std::string_view filtered,
+    absl::FunctionRef<std::string(std::string_view)> resolve) {
+  std::string out;
+  for (std::string_view line : absl::StrSplit(filtered, '\n')) {
+    if (line.empty()) continue;
+    absl::StrAppend(&out, line, "\n");
+    std::string_view program;
+    size_t at = line.find(kCallingInit);
+    if (at != std::string_view::npos) {
+      program = line.substr(at + kCallingInit.size());
+    } else if (!InitializedProgram(line, &program)) {
+      continue;
+    }
+    absl::StrAppend(&out, kRealPrefix, resolve(program), "\n");
+  }
+  return out;
 }
 
 std::string EnvOrEmpty(std::string_view name) {

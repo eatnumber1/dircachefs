@@ -3,10 +3,13 @@
 // must pass a probe of the pinned toolchain and fail each of the host's
 // leaks: a host include directory, a host C library file, a library loaded by
 // the compiler from the host or from anywhere but glibc's directories and the
-// repository's lib/ (/nix/store, /app), and a configuration file of the
-// host's; and a tool the probe ran without a zero exit or without a record.
-// The fixtures are in tools/toolchain_fixtures/ (probe_*.txt), FIXTURES.
+// repository's lib/ (/nix/store, /app), a library that looks like the
+// repository's and resolves to the host's (a symlink), and a configuration file
+// of the host's; and a tool the probe ran without a zero exit or without a
+// record. The fixtures are in tools/toolchain_fixtures/ (probe_*.txt),
+// FIXTURES.
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -45,14 +48,28 @@ TEST(ToolchainHermeticSelfCheckTest, TheFilterKeepsEveryProcessButTheWrappers) {
   EXPECT_EQ(FilterToolchainProcesses(sample), expected);
 }
 
+// Each library and program line is followed by what the resolver says of its
+// path, and a path that does not resolve by an empty `real:`.
+TEST(ToolchainHermeticSelfCheckTest, TheRealPathFollowsEachFileLine) {
+  std::string filtered =
+      "  5:\tcalling init: /a/../lib/x.so\n  5:\tinitialize program: /a/p\n"
+      "  5:\tsomething else\n";
+  std::string with_real = AddRealPaths(filtered, [](std::string_view path) {
+    return path == "/a/p" ? std::string() : absl::StrCat("/r", path);
+  });
+  EXPECT_EQ(with_real,
+            "  5:\tcalling init: /a/../lib/x.so\nreal: /r/a/../lib/x.so\n"
+            "  5:\tinitialize program: /a/p\nreal: \n"
+            "  5:\tsomething else\n");
+}
+
 TEST(ToolchainHermeticSelfCheckTest, TheGoodProbeIsAccepted) {
   std::string probe = Fixture("probe_good.txt");
   EXPECT_THAT(CheckProbe(probe, Tools()), IsEmpty());
 }
 
-// On a GitHub runner the toolchain runs from the output base's external/
-// (exec_root's ../../external), and the repository's real directory is
-// elsewhere, in Bazel's repository contents cache.
+// On a GitHub runner the toolchain runs from the output base's external/,
+// and its libraries resolve there too.
 TEST(ToolchainHermeticSelfCheckTest, AToolchainLoadedFromTheOutputBaseIsOwn) {
   std::string probe = Fixture("probe_good_output_base.txt");
   EXPECT_THAT(CheckProbe(probe, Tools()), IsEmpty());
@@ -60,7 +77,7 @@ TEST(ToolchainHermeticSelfCheckTest, AToolchainLoadedFromTheOutputBaseIsOwn) {
 
 // A local run (a GitHub runner's) probes from a sandbox: its exec root is
 // OUTPUT_BASE/sandbox/linux-sandbox/N/execroot/_main, and the toolchain's
-// libraries load from OUTPUT_BASE/external.
+// libraries resolve into OUTPUT_BASE/external.
 TEST(ToolchainHermeticSelfCheckTest, AToolchainLoadedFromASandboxsBaseIsOwn) {
   std::string probe = Fixture("probe_good_sandbox.txt");
   EXPECT_THAT(CheckProbe(probe, Tools()), IsEmpty());
@@ -81,7 +98,7 @@ INSTANTIATE_TEST_SUITE_P(
                       "loaded_lookalike", "loaded_relative", "linker_host",
                       "config", "tool_missing", "tool_rc", "tool_unrecorded",
                       "output_base_other", "output_base_depth",
-                      "loaded_root_lib", "linker_host_only"));
+                      "loaded_root_lib", "linker_host_only", "loaded_symlink"));
 
 }  // namespace
 }  // namespace dcfs::toolchain

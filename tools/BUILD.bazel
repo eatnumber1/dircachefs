@@ -1225,7 +1225,8 @@ sh_test(
 # action uses, with its exit code. The checker's --filter drops the wrapper's
 # shell. toolchain_hermetic_test requires a record of every tool and only
 # glibc's from the image and the repository's own lib/ (third_party/llvm/
-# README.md). The probe program lives in a temporary directory.
+# README.md). The probe program lives in a temporary directory. Each file the
+# filter keeps is followed by its real path: where a file is is judged by it.
 genrule(
     name = "cc_toolchain_probe",
     srcs = ["@dcfs_llvm//:bin/%s" % tool for tool in DCFS_LLVM_BIN_TOOLS],
@@ -1247,8 +1248,14 @@ bin=$$(dirname $(AR))
   $(CC) -v -x c++ -fsyntax-only /dev/null 2>&1 |
     sed -n 's/^Configuration file: //p'
   echo '== roots'
-  echo "exec_root=$$PWD"
-  echo "repo=$$(readlink -f external/+llvm_distribution+dcfs_llvm)"
+  # The real directories of the repository's lib/ and bin/ (symlinks
+  # resolved), which the checker compares each loaded file's real path to.
+  # libz.so.1 is a file of lib/ that the toolchain's own binaries always
+  # load, so lib/ is never empty of it; clang is the compiler.
+  echo "lib_real=$$(dirname $$(readlink -f \\
+    external/+llvm_distribution+dcfs_llvm/lib/libz.so.1))"
+  echo "bin_real=$$(dirname $$(readlink -f \\
+    external/+llvm_distribution+dcfs_llvm/bin/clang))"
   printf 'int main(void) { return 0; }\\n' > $$tmp/probe.c
   LD_DEBUG=libs $(CC) -fuse-ld=lld -rtlib=compiler-rt $$tmp/probe.c \\
     -o $$tmp/probe.out > $$tmp/link_debug.txt 2>&1
@@ -1288,6 +1295,7 @@ cc_library(
     testonly = True,
     deps = [
         "@absl//absl/algorithm:container",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
     ],
 )
@@ -1296,7 +1304,11 @@ cc_binary(
     name = "toolchain_hermetic_filter",
     srcs = ["toolchain_hermetic_filter.cc"],
     testonly = True,
-    deps = [":toolchain_hermetic"],
+    deps = [
+        ":toolchain_hermetic",
+        "//dcfs:syscalls",
+        "@absl//absl/status:statusor",
+    ],
 )
 
 cc_test(

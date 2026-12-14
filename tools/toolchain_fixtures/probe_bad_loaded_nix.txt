@@ -10,22 +10,30 @@ crt1.o=/work/external/+llvm_distribution+dcfs_llvm/bin/../sysroot/usr/lib/x86_64
 == config
 /work/external/+llvm_distribution+dcfs_llvm/bin/clang.cfg
 == roots
-exec_root=/work
-repo=/cache/base/external/+llvm_distribution+dcfs_llvm
+lib_real=/cache/base/external/+llvm_distribution+dcfs_llvm/lib
+bin_real=/cache/base/external/+llvm_distribution+dcfs_llvm/bin
 == tools
 clang rc=0
 ld.lld rc=0
 llvm-ar rc=0
 == linker
         57:	calling init: /work/external/+llvm_distribution+dcfs_llvm/bin/../lib/libz.so.1
+real: /cache/base/external/+llvm_distribution+dcfs_llvm/lib/libz.so.1
         57:	calling init: /work/external/+llvm_distribution+dcfs_llvm/bin/../lib/libstdc++.so.6
+real: /cache/base/external/+llvm_distribution+dcfs_llvm/lib/libstdc++.so.6
         57:	calling init: /lib/x86_64-linux-gnu/libm.so.6
+real: /lib/x86_64-linux-gnu/libm.so.6
         57:	initialize program: /work/external/+llvm_distribution+dcfs_llvm/bin/clang
+real: /cache/base/external/+llvm_distribution+dcfs_llvm/bin/clang
         58:	calling init: /nix/store/abc-libxml2/lib/libxml2.so.2
+real: /nix/store/abc-libxml2/lib/libxml2.so.2
         58:	initialize program: /work/external/+llvm_distribution+dcfs_llvm/bin/ld.lld
+real: /cache/base/external/+llvm_distribution+dcfs_llvm/bin/ld.lld
 == loaded
         59:	calling init: external/+llvm_distribution+dcfs_llvm/lib/libz.so.1
+real: /cache/base/external/+llvm_distribution+dcfs_llvm/lib/libz.so.1
         59:	initialize program: external/toolchains_llvm++llvm+llvm_toolchain/bin/llvm-ar
+real: /work/external/toolchains_llvm++llvm+llvm_toolchain/bin/llvm-ar
 == link
 LINK-OK
 == end

@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
+
 namespace dcfs::toolchain {
 
 // What tools/cc_toolchain_probe.txt, which the genrule of that name makes with
@@ -39,6 +41,16 @@ std::vector<std::string> CheckDeclared(
 // program the toolchain itself starts from the image (clang's link resolving
 // `ld.lld` through PATH to /usr/bin/ld.lld) stays and is judged.
 std::string FilterToolchainProcesses(std::string_view ld_debug);
+
+// `filtered` (FilterToolchainProcesses' output) with a line `real: PATH` after
+// each `calling init:` and `initialize program:` line: `resolve` of the path
+// the line names, the path with its symlinks resolved, or `real: ` alone if
+// it does not resolve. The checker judges where a file is by this path, not
+// by the path the loader printed, which differs between a local sandbox, an
+// output base and a remote executor.
+std::string AddRealPaths(
+    std::string_view filtered,
+    absl::FunctionRef<std::string(std::string_view)> resolve);
 
 // The environment variable `name`, or "" if it is not set.
 std::string EnvOrEmpty(std::string_view name);
