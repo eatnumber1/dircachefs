@@ -50,6 +50,14 @@ TEST(ToolchainHermeticSelfCheckTest, TheGoodProbeIsAccepted) {
   EXPECT_THAT(CheckProbe(probe, Tools()), IsEmpty());
 }
 
+// On a GitHub runner the toolchain runs from the output base's external/
+// (exec_root's ../../external), and the repository's real directory is
+// elsewhere, in Bazel's repository contents cache.
+TEST(ToolchainHermeticSelfCheckTest, AToolchainLoadedFromTheOutputBaseIsOwn) {
+  std::string probe = Fixture("probe_good_output_base.txt");
+  EXPECT_THAT(CheckProbe(probe, Tools()), IsEmpty());
+}
+
 class BadProbeTest : public ::testing::TestWithParam<std::string> {};
 
 TEST_P(BadProbeTest, IsRejectedWithAReason) {
@@ -63,7 +71,9 @@ INSTANTIATE_TEST_SUITE_P(
     EveryLeak, BadProbeTest,
     ::testing::Values("include", "files", "loaded", "loaded_nix", "loaded_app",
                       "loaded_lookalike", "loaded_relative", "linker_host",
-                      "config", "tool_missing", "tool_rc", "tool_unrecorded"));
+                      "config", "tool_missing", "tool_rc", "tool_unrecorded",
+                      "output_base_other", "output_base_depth",
+                      "loaded_root_lib", "linker_host_only"));
 
 }  // namespace
 }  // namespace dcfs::toolchain

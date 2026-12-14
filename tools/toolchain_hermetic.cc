@@ -118,11 +118,22 @@ void CheckConfig(std::string_view probe, std::vector<std::string> &found) {
 // /proc/self/exe, which resolves the symlinks of a local sandbox into the
 // output base (the repository's real directory) and shows the executor's
 // exec root remotely. An absolute path is the repository's own only under one
-// of these two prefixes, never because it contains the component somewhere.
+// of these prefixes, never because it contains the component somewhere.
 struct Roots {
   std::string exec_root;
   std::string repo_dir;
 };
+
+// The output base's copy of the repository: an exec root is
+// OUTPUT_BASE/execroot/_main, and Bazel keeps external repositories in
+// OUTPUT_BASE/external. A GitHub runner runs the toolchain from there while
+// repo_dir, its real directory, is in the repository contents cache. Empty
+// for an exec root of another shape.
+std::string OutputBaseRepo(const Roots &roots) {
+  std::string_view exec_root = roots.exec_root;
+  if (!absl::ConsumeSuffix(&exec_root, "/execroot/_main")) return "";
+  return absl::StrCat(exec_root, "/external/+llvm_distribution+dcfs_llvm");
+}
 
 bool IsOwnLibraryBelow(std::string_view path, std::string_view prefix) {
   static const std::regex kLibrary("^(bin/\\.\\./)?lib/[^/]+$");
@@ -138,7 +149,9 @@ bool IsOwnLibrary(std::string_view path, const Roots &roots) {
   return IsOwnLibraryBelow(
              path, absl::StrCat(roots.exec_root,
                                 "/external/+llvm_distribution+dcfs_llvm")) ||
-         IsOwnLibraryBelow(path, roots.repo_dir);
+         IsOwnLibraryBelow(path, roots.repo_dir) ||
+         (!OutputBaseRepo(roots).empty() &&
+          IsOwnLibraryBelow(path, OutputBaseRepo(roots)));
 }
 
 // A program of the toolchain: under external/ of the exec root, or of the
@@ -146,7 +159,9 @@ bool IsOwnLibrary(std::string_view path, const Roots &roots) {
 bool IsToolchainPath(std::string_view path, const Roots &roots) {
   return absl::StartsWith(path, "external/") ||
          absl::StartsWith(path, absl::StrCat(roots.exec_root, "/external/")) ||
-         absl::StartsWith(path, absl::StrCat(roots.repo_dir, "/"));
+         absl::StartsWith(path, absl::StrCat(roots.repo_dir, "/")) ||
+         (!OutputBaseRepo(roots).empty() &&
+          absl::StartsWith(path, absl::StrCat(OutputBaseRepo(roots), "/")));
 }
 
 bool IsGlibcLibrary(const std::string &path) {
