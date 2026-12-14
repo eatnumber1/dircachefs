@@ -59,14 +59,14 @@ SRC=/src
 MNT=/mnt
 DB=$CACHE_DIR/dcfs.db
 DAEMON_PID="" MOUNTED=0 RUN=0 LOGS="" WRITER_PID="" PIN_PIDS=""
+export DCFS_COUNTERS_FILE=/tmp/counters
 # dcfs_pin=0 on the kernel command line: btrfs unpinned (the reproducer of the
 # kernel warning, //test/qemu:fault_recover_btrfs_unpinned_test).
 PIN=1
 grep -q 'dcfs_pin=0' /proc/cmdline && PIN=0
 MODES="error-reads window error-writes error-io dead"
 # The window: up for UP seconds from the table switch, then down for DOWN.
-WINDOW_UP=6
-WINDOW_DOWN=20
+WINDOW_UP=6 WINDOW_DOWN=20
 
 cleanup() {
 	rc=$?
@@ -120,11 +120,13 @@ sleep_until() {
 
 # quiet: the kernel's caches dropped without a sync (a sync would wait on, or
 # fail with, the failed disk) and the daemon past the FORGETs that sent, so
-# that the next request for a name reaches the daemon.
+# that the next request for a name reaches the daemon. Its argument is the
+# number of dcfs inodes this script holds then, which the kernel does not
+# forget: the daemon's lookup_nodes settles at it. The pins of
+# pin_inodes are on the backing filesystem, not on dcfs.
 quiet() {
 	echo 3 >/proc/sys/vm/drop_caches
-	# F1536 slice 2: FORGET
-	quiesce_daemon "$DAEMON_PID"
+	"$TESTUTIL" waitcount "$DCFS_COUNTERS_FILE" "lookup_nodes==$1"
 }
 
 # stop_writer: ends the process holding a file open for writing.
@@ -427,7 +429,8 @@ run_mode() {
 	fi
 	# The writer's page stays dirty: the failure must meet it.
 	[ "$FSTYPE" = btrfs ] && [ "$PIN" = 1 ] && pin_inodes
-	quiet
+	# Held: the writer's file, its directory wd and the mode's tree $R.
+	quiet 3
 	# 2. inject. A mode that fails writes needs the filesystem's journal to
 	# meet the errors: a change and a sync (as guest/fault_backing.sh).
 	if inject; then
@@ -477,7 +480,8 @@ b$S"
 	# the cell meets nothing and fails. Where reads work (error-writes) or
 	# the inode is pinned (btrfs: a failed inode read warns) it answers: a pass.
 	sh -c 'cd "$1" && exec tail -f /dev/null' h "$M/ln" & PIN_PIDS="$PIN_PIDS $!"
-	quiet
+	# Held: the three of the writer, and ln, the working directory of tail.
+	quiet 4
 	ga_valid=$(sql "SELECT attrs_valid FROM inodes WHERE backing_ino = $ino_ta")
 	echo "fault_recover: $MODE: getattr-fails: attrs_valid=$ga_valid"
 	case $MODE$FSTYPE$PIN in error-writes* | *btrfs1) NR=pass ;; esac
@@ -605,8 +609,9 @@ b$S"
 		check_not "$MODE-failed-write-inode-still-dirty" "$(sql "SELECT count(*) FROM dirty WHERE inode = (SELECT id FROM inodes WHERE backing_ino = $ino_wd)")" '0;'
 	fi
 	daemon_ok "$MODE-daemon-alive-after-recovery"
-	# 6. the same operations, now.
-	quiet
+	# 6. the same operations, now. Nothing is held: the writer and tail ended
+	# at step 5.
+	quiet 0
 	answers "$MODE-lookup-after-recovery" "stat -c %s $M/lk/known$S" 6
 	answers "$MODE-readdir-after-recovery" "$LISTRD" "a$S
 b$S"
@@ -631,7 +636,7 @@ b$S"
 		# EUCLEAN until the filesystem is mounted again.
 		echo "fault_recover: $MODE: ext4 still refuses to allocate in the group it could not read (EUCLEAN): remounting"
 		remount_backing
-		quiet
+		quiet 0
 		if data_write; then
 			pass "$MODE-data-after-remount"
 		else

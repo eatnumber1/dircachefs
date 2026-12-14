@@ -43,8 +43,9 @@ LOG=/tmp/dcfs.log
 
 DAEMON_PID=""
 MOUNTED=0
-HOLD_PID=""
-LOCK_PID=""
+HOLD_PID="" LOCK_PID=""
+# The checking daemon's counters, which the wait for its FORGETs reads.
+export DCFS_COUNTERS_FILE=/tmp/counters
 
 # See readonly.sh for why every cleanup command here is `|| true`-guarded.
 cleanup() {
@@ -165,8 +166,10 @@ fi
 # chance), so the count compares the leaked backing file alone.
 echo 2 >/proc/sys/vm/drop_caches
 echo 2 >/proc/sys/vm/drop_caches
-# F1536 slice 2: FORGET (the O_PATH descriptor goes with the FORGET)
-quiesce_daemon "$DAEMON_PID"
+# The O_PATH descriptor goes with the FORGET. The script holds no dcfs inode
+# now (the writer is dead, no working directory on $MNT), so every node the
+# daemon had is forgotten, the root's too.
+"$TESTUTIL" waitcount "$DCFS_COUNTERS_FILE" lookup_nodes==0
 after_release=$(daemon_fd_count)
 if [ "$after_release" -eq "$before_open" ]; then
 	pass no-fd-leak

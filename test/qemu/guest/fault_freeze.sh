@@ -42,8 +42,10 @@ DB=$CACHE_DIR/dcfs.db
 DAEMON_PID=""
 MOUNTED=0
 PENDING=""
-RUN=0
-LOGS=""
+RUN=0 LOGS=""
+# The checking daemon's counters, on the guest's own memory: neither disk of
+# the test is the one a failure is injected into. quiet() waits on them.
+export DCFS_COUNTERS_FILE=/tmp/counters
 
 cleanup() {
 	rc=$?
@@ -86,8 +88,9 @@ start() {
 # request for a name reaches the daemon and is not answered by the kernel.
 quiet() {
 	echo 3 >/proc/sys/vm/drop_caches
-	# F1536 slice 2: FORGET
-	quiesce_daemon "$DAEMON_PID"
+	# Nothing of dcfs is held here (no open descriptor, no working directory
+	# on $MNT): every inode the kernel cached is forgotten, the root's too.
+	"$TESTUTIL" waitcount "$DCFS_COUNTERS_FILE" lookup_nodes==0
 }
 
 # probe NAME CMD...: CMD in the background; sets PROBE to answered (it ended

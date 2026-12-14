@@ -55,8 +55,9 @@ IDLE_SECS=${IDLE_SECS:-60}
 ENTRIES=${ENTRIES:-2000}
 BIG=${BIG:-500}
 
-DAEMON_PID=""
-MOUNTED=0
+DAEMON_PID="" MOUNTED=0
+# The checking daemon's counters, which the wait for its FORGETs reads.
+export DCFS_COUNTERS_FILE=/tmp/counters
 
 cleanup() {
 	rc=$?
@@ -136,8 +137,7 @@ sync
 
 drop_caches_quiesced
 set -- $(io_counts /proc/diskstats)
-r0=$1
-w0=$2
+r0=$1 w0=$2
 echo "idle.sh: counters after warm-up: reads=$r0 writes=$w0 up_ms=$(uptime_ms)"
 
 # Inside the window: let go of the written file; the kernel forgets it.
@@ -152,8 +152,14 @@ wait "$HOLD_PID" 2>/dev/null || true
 # inode's eviction.
 echo 2 >/proc/sys/vm/drop_caches
 echo 2 >/proc/sys/vm/drop_caches
-# F1536 slice 2: FORGET (written-forgotten reads the FORGET's effect)
-quiesce_daemon "$DAEMON_PID"
+# written-forgotten reads the FORGET's effect. The script holds no dcfs inode
+# now (the O_PATH holder is dead, no working directory on $MNT), so every node
+# the daemon had is forgotten, the root's too. Only the checking daemon
+# publishes the counters file (at its start).
+# F1536: the production daemon writes no counters
+if [ -e "$DCFS_COUNTERS_FILE" ]; then
+	"$TESTUTIL" waitcount "$DCFS_COUNTERS_FILE" lookup_nodes==0
+else quiesce_daemon "$DAEMON_PID"; fi
 fds_forgotten=$(daemon_fd_count)
 if [ "$fds_forgotten" -eq $((fds_held - 1)) ]; then
 	pass written-forgotten
@@ -172,8 +178,7 @@ while [ "$elapsed" -lt "$IDLE_SECS" ]; do
 done
 
 set -- $(io_counts /proc/diskstats)
-r1=$1
-w1=$2
+r1=$1 w1=$2
 up1=$(uptime_ms)
 echo "idle.sh: counters after ${elapsed}s: reads=$r1 writes=$w1 up_ms=$up1"
 if [ "$r1" -eq "$r0" ] && [ "$w1" -eq "$w0" ]; then

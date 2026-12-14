@@ -696,8 +696,10 @@ kill -USR1 "$MM_PID"
 kill "$MM_PID" 2>/dev/null || true
 wait "$MM_PID" 2>/dev/null || true
 echo 2 >/proc/sys/vm/drop_caches
-# F1536 slice 2: FORGET
-quiesce_daemon "$DAEMON_PID"
+# The script holds no dcfs inode now (the mapping's process is dead, the
+# descriptors are closed, no working directory on $MNT), so every node the
+# daemon had is forgotten, the root's too.
+"$TESTUTIL" waitcount "$DCFS_COUNTERS_FILE" lookup_nodes==0
 mm_src=$(stat -c %Y "$SRC/mm2")
 mm_mnt=$(stat -c %Y "$MNT/mm2")
 if [ "$mm_src" != 1000000000 ] && [ "$mm_mnt" = "$mm_src" ]; then
