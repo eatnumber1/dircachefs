@@ -12,8 +12,11 @@
 #include <string>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
 #include "absl/random/random.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
@@ -51,11 +54,17 @@ class CostCounterTest : public ::testing::Test {
 
   std::string CountersPath() const { return absl::StrCat(dir_path_, "/c"); }
 
-  // One FUSE request of `op`, as the daemon sees it.
-  void Request(CostCounter &counter, events::Op op) {
+  // One FUSE request of `op`, as the daemon sees it, with `after_reply`
+  // called between its reply and its end (the work a request does after it
+  // replied).
+  void Request(
+      CostCounter &counter, events::Op op,
+      absl::FunctionRef<void()> after_reply = [] {}) {
     FakeBookkeeping fs;
     events::Request request{.op = op};
     counter.CheckRequestBegin(ctx_, fs, request);
+    counter.Replied(ctx_, 0);
+    after_reply();
     counter.CheckRequestEnd(ctx_, fs, request);
   }
 
@@ -154,12 +163,26 @@ TEST_F(CostCounterTest, ATemporaryNameThatCannotBeOpenedPublishesNothing) {
 // moment with no file. The kernel queues the events inside the calls, so a
 // read after the write returns finds them. IN_CREATE is watched too: it
 // comes between two renames, which keeps them from merging (inotify folds
-// identical events queued back to back), so a doubled publish in one write
-// shows as four events. A request is written at its begin and at its end (and
-// at its reply, which Request() does not make): two writes, so two such pairs,
-// in order.
-TEST_F(CostCounterTest,
-       EachRequestIsTwoWritesOfACreateThenOneMovedToOfTheCountersName) {
+// identical events queued back to back), so a doubled publish shows as four
+// events. A request is written at its reply, and at its end only if something
+// changed since: one with no work after its reply is one such pair.
+absl::StatusOr<std::vector<std::string>> DirectoryEvents(
+    const FileDescriptor &inotify) {
+  // chosen: room for more events than the ones expected, so that extra ones
+  // show up in the read instead of staying queued.
+  constexpr size_t kEventBufferBytes = 4096;
+  alignas(inotify_event) char buf[kEventBufferBytes];
+  ASSIGN_OR_RETURN(size_t n, backing::Read(inotify, buf, sizeof(buf)));
+  std::vector<std::string> events;
+  for (size_t at = 0; at < n;) {
+    const auto *event = reinterpret_cast<const inotify_event *>(buf + at);
+    events.push_back(absl::StrCat(event->mask, " ", event->name));
+    at += sizeof(inotify_event) + event->len;
+  }
+  return events;
+}
+
+TEST_F(CostCounterTest, ARequestWithNoWorkAfterItsReplyIsOneWrite) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor inotify,
                        syscalls::inotify_init1(IN_NONBLOCK));
   ASSERT_THAT(
@@ -170,23 +193,31 @@ TEST_F(CostCounterTest,
   // the next's.
   for (int request = 0; request < 2; ++request) {
     Request(counter, events::Op::kLookup);
-    // chosen: room for more events than the two expected, so that extra ones
-    // show up in the read instead of staying queued.
-    constexpr size_t kEventBufferBytes = 4096;
-    alignas(inotify_event) char buf[kEventBufferBytes];
-    ASSERT_OK_AND_ASSIGN(size_t n, backing::Read(inotify, buf, sizeof(buf)));
-    std::vector<std::string> events;
-    for (size_t at = 0; at < n;) {
-      const auto *event = reinterpret_cast<const inotify_event *>(buf + at);
-      events.push_back(absl::StrCat(event->mask, " ", event->name));
-      at += sizeof(inotify_event) + event->len;
-    }
-    EXPECT_THAT(events, ElementsAre(absl::StrCat(IN_CREATE, " c.tmp"),
-                                    absl::StrCat(IN_MOVED_TO, " c"),
-                                    absl::StrCat(IN_CREATE, " c.tmp"),
-                                    absl::StrCat(IN_MOVED_TO, " c")))
+    EXPECT_THAT(DirectoryEvents(inotify),
+                ::absl_testing::IsOkAndHolds(
+                    ElementsAre(absl::StrCat(IN_CREATE, " c.tmp"),
+                                absl::StrCat(IN_MOVED_TO, " c"))))
         << "request " << request;
   }
+}
+
+TEST_F(CostCounterTest, AStepAfterTheReplyIsWrittenAtTheRequestsEnd) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor inotify,
+                       syscalls::inotify_init1(IN_NONBLOCK));
+  ASSERT_THAT(
+      syscalls::inotify_add_watch(inotify, dir_path_, IN_CREATE | IN_MOVED_TO),
+      IsOk());
+  CostCounter counter(dir_, "c");
+  Request(counter, events::Op::kLookup,
+          [&counter] { counter.SqliteStep("SELECT 1"); });
+  EXPECT_THAT(
+      DirectoryEvents(inotify),
+      ::absl_testing::IsOkAndHolds(ElementsAre(
+          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"),
+          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"))));
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(counter.Text()));
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("steps 1\n"));
 }
 
 // A daemon that cannot publish its first counts (here the temporary name is

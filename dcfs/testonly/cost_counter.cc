@@ -34,17 +34,21 @@
 namespace dcfs::testonly {
 
 void CostCounter::SqliteStep(std::string_view sql) {
-  if (!sql.starts_with(InvariantChecker::kSqlMarker)) ++counts_.steps;
+  if (sql.starts_with(InvariantChecker::kSqlMarker)) return;
+  ++counts_.steps;
+  dirty_ = true;
 }
 
 void CostCounter::SqliteTransaction(bool durable) {
   ++counts_.transactions;
   if (durable) ++counts_.durable_transactions;
+  dirty_ = true;
 }
 
 void CostCounter::BackingCall(Context &ctx, std::string_view what,
                               absl::SourceLocation site) {
   ++counts_.backing_calls;
+  dirty_ = true;
 }
 
 void CostCounter::CacheMadeDurable(Context & /*ctx*/) {
@@ -55,14 +59,14 @@ void CostCounter::CacheMadeDurable(Context & /*ctx*/) {
 void CostCounter::CheckRequestBegin(Context &ctx, const events::Bookkeeping &fs,
                                     const events::Request &request) {
   ++counts_.requests[std::string(OpName(request.op))];
-  Write();
+  dirty_ = true;
 }
 
 void CostCounter::Replied(Context & /*ctx*/, int /*errnum*/) { Write(); }
 
 void CostCounter::CheckRequestEnd(Context &ctx, const events::Bookkeeping &fs,
                                   const events::Request &request) {
-  Write();
+  if (dirty_) Write();
 }
 
 void CostCounter::CheckRunStarted(Context &ctx) { Write(); }
@@ -100,6 +104,7 @@ absl::Status CostCounter::Publish() const {
     backing::Unlinkat(*dir_, temp_name_, 0).IgnoreError();
     return published;
   }
+  dirty_ = false;
   return absl::OkStatus();
 }
 

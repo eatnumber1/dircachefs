@@ -10,13 +10,14 @@
 // verbosity to raise.
 //
 // The forged-request harness reads them directly (counts()); the testonly
-// checking daemon writes them, at each request's begin and reply and end, to
-// $DCFS_COUNTERS_FILE when that is set, or to a file of its own in
-// $DCFS_COUNTERS_DIR (dcfs/testonly/checking_observers.cc), for the guest
-// scripts: guest/syscall_traces.sh's statement budgets, guest/
-// request_counts.sh's request budgets. A request is in the file by its reply,
-// not by its end: a request ends after its reply, and a daemon killed right
-// after replying (a test's SIGKILL) would lose the whole request.
+// checking daemon writes them, at each request's reply, and at its end if the
+// counts changed since (work after the reply), to $DCFS_COUNTERS_FILE when that
+// is set, or to a file of its own in $DCFS_COUNTERS_DIR
+// (dcfs/testonly/checking_observers.cc), for the guest scripts:
+// guest/syscall_traces.sh's statement budgets, guest/ request_counts.sh's
+// request budgets. A request is in the file by its reply, not by its end: a
+// request ends after its reply, and a daemon killed right after replying (a
+// test's SIGKILL) would lose the whole request.
 //
 // The invariant checker's own statements (InvariantChecker::kSqlMarker) are
 // left out: what is counted is what the daemon itself costs.
@@ -117,6 +118,8 @@ class CostCounter final : public ProtocolEvents {
   std::string name_;
   std::string temp_name_;
   Counts counts_;
+  // Counts changed since the last write that was published.
+  mutable bool dirty_ = false;
 };
 
 // The cost counter for the counters file `path` (empty: none, a counter that

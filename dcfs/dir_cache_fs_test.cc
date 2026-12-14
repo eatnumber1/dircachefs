@@ -8724,8 +8724,6 @@ TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
   testonly::CostCounter killed(dir, "cost-counters");
   events::Request request{.op = events::Op::kLookup};
   killed.CheckRequestBegin(ctx_, *Book(), request);
-  ASSERT_OK_AND_ASSIGN(std::string begun, testonly::ReadFileToString(counters));
-  EXPECT_THAT(begun, HasSubstr("request.LOOKUP 1\n"));
   killed.SqliteStep("SELECT 1");
   killed.SqliteTransaction(/*durable=*/true);
   killed.BackingCall(ctx_, "StatFd", absl::SourceLocation::current());
