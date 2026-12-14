@@ -4829,10 +4829,16 @@ _XFSTESTS_UML_OWN_FLAG = " xfstests_heavy=" + ",".join(XFSTESTS_UML_OWN)
 # Shard 3 on xfs ran 1612 s then (docs/plan/notes/test-times-2026-12-12.md):
 # what made it long was generic/585, now a guest of its own, which is what
 # stays in postsubmit on xfs; the shard is back before a landing.
+# generic/551 on btrfs and generic/616 stay here until dcfs's slowness on
+# them is fixed (russ, 2026-12-14).
 _XFSTESTS_POSTSUBMIT = []
 _XFSTESTS_HEAVY_POSTSUBMIT = [
+    ("generic/551", "btrfs"),
     ("generic/585", "btrfs"),
     ("generic/585", "xfs"),
+    ("generic/616", "btrfs"),
+    ("generic/616", "ext4"),
+    ("generic/616", "xfs"),
 ]
 _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
 
