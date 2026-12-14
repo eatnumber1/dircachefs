@@ -21,4 +21,7 @@ hooks="$(git rev-parse --path-format=absolute --git-common-dir)/hooks"
 mkdir -p "${hooks}"
 cp tools/githooks/* tools/history_gate.sh "${hooks}/"
 git config --local --type=bool dcfs.guardMain true
+# pack-refs (which `git gc` runs) prunes main's loose ref in a transaction
+# the hook cannot tell from main's deletion, so this checkout packs no refs.
+git config --local --type=bool gc.packRefs false
 exec git config --local core.hooksPath "${hooks}"

@@ -206,6 +206,25 @@ class GitHooksTest(unittest.TestCase):
         self.assertEqual(self.git("config", "--local", "core.hooksPath",
                                   check=True).stdout.strip(), "tools/githooks")
 
+    def test_git_gc_in_the_guarded_checkout_does_not_trip_the_guard(self):
+        # pack-refs, which `git gc` runs, prunes main's loose ref in a
+        # transaction the hook reads as main's deletion (new all zeros); at
+        # "prepared" it cannot tell that from `git branch -D main`, so the
+        # guarded checkout packs no refs (gc.packRefs false).
+        _, new = self.main_with_a_passed_branch()
+        # The installer only copies the gate beside the hooks: an empty file
+        # will do.
+        (self.repo / "tools/history_gate.sh").touch()
+        subprocess.run([str(self.repo / "tools/install_hooks.sh"),
+                        "--guard-main"], cwd=self.repo, env=self.environ,
+                       check=True)
+        self.git("merge", "--ff-only", "feature", check=True)
+        result = self.git("gc", "--quiet")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("refused", result.stderr)
+        self.assertEqual(
+            self.git("rev-parse", "main", check=True).stdout.strip(), new)
+
     def assert_installer_fails_outside_a_checkout(self):
         # git does not search above GIT_CEILING_DIRECTORIES (git(1),
         # "Environment Variables", https://git-scm.com/docs/git), so a
