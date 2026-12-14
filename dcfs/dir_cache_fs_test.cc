@@ -112,6 +112,7 @@
 #include "absl/synchronization/notification.h"
 #include "absl/time/simulated_clock.h"
 #include "absl/time/time.h"
+#include "absl/types/source_location.h"
 #include "absl/types/span.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_door.h"
@@ -8707,6 +8708,36 @@ TEST_F(DirCacheFSTest, CostCounterCountsRequestsStepsAndTransactions) {
   // The checker's statements are left out.
   ASSERT_THAT(checker_->CheckAll(ctx_, Book()), IsOk());
   EXPECT_EQ(counter_.counts().steps, counts.steps);
+}
+
+// A daemon killed right after it replied has no chance to run the end of its
+// request: what the counters file says must not depend on whether it did. The
+// request is in the file by its reply (Replied), not by its end, which comes
+// after it: the file read here is that of a daemon killed after replying, with
+// no CheckRequestEnd, and a request that began is counted before it replies.
+TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
+  Start();
+  std::string counters = Path("cost-counters");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       backing::Openat(DirFd::Cwd(), counters,
+                                       O_WRONLY | O_CREAT | O_TRUNC, 0644));
+  testonly::CostCounter killed(fd);
+  events::Request request{.op = events::Op::kLookup};
+  killed.CheckRequestBegin(ctx_, *Book(), request);
+  ASSERT_OK_AND_ASSIGN(std::string begun, testonly::ReadFileToString(counters));
+  EXPECT_THAT(begun, HasSubstr("request.LOOKUP 1\n"));
+  killed.SqliteStep("SELECT 1");
+  killed.SqliteTransaction(/*durable=*/true);
+  killed.BackingCall(ctx_, "StatFd", absl::SourceLocation::current());
+  killed.SqliteStep("SELECT 2");
+  killed.Replied(ctx_, 0);
+  // No CheckRequestEnd: the daemon is gone.
+  ASSERT_OK_AND_ASSIGN(std::string text, testonly::ReadFileToString(counters));
+  EXPECT_EQ(text, killed.Text());
+  EXPECT_THAT(text, HasSubstr("steps 2\n"));
+  EXPECT_THAT(text, HasSubstr("transactions 1\n"));
+  EXPECT_THAT(text, HasSubstr("durable_transactions 1\n"));
+  EXPECT_THAT(text, HasSubstr("backing_calls 1\n"));
 }
 
 // What step 26.6 calls after an injected fault: the checks as a status.
