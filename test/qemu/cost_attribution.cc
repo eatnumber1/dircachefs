@@ -14,6 +14,7 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -291,6 +292,79 @@ absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger) {
   ASSIGN_OR_RETURN(result.raw_bytes, Number(lines[0]));
   ASSIGN_OR_RETURN(result.excluded_bytes, Number(lines[1]));
   return result;
+}
+
+absl::StatusOr<DaemonCounts> SumDaemonCounters(
+    const std::vector<std::string> &files) {
+  DaemonCounts result;
+  for (const std::string &file : files) {
+    for (std::string_view line :
+         absl::StrSplit(file, '\n', absl::SkipEmpty())) {
+      std::vector<std::string_view> words = absl::StrSplit(line, ' ');
+      if (words.size() != 2)
+        return InvalidArgumentErrorBuilder()
+               << "invalid counter line: " << line;
+      ASSIGN_OR_RETURN(uint64_t value, Number(words[1]));
+      std::string_view name = words[0];
+      std::string key;
+      if (absl::ConsumePrefix(&name, "request.")) {
+        if (name.empty())
+          return InvalidArgumentErrorBuilder()
+                 << "invalid counter line: " << line;
+        if (name == "FORGET" || name == "BATCH_FORGET") continue;
+        key = absl::StrCat("daemon_requests_", name);
+      } else if (name == "steps" || name == "transactions" ||
+                 name == "durable_transactions" || name == "backing_calls" ||
+                 name == "cache_durable_points") {
+        key = absl::StrCat("daemon_", name);
+      } else {
+        return InvalidArgumentErrorBuilder() << "unknown counter: " << name;
+      }
+      result[key] += value;
+    }
+  }
+  return result;
+}
+
+absl::StatusOr<DaemonCounts> SumVfsFiles(std::string_view vfs_file) {
+  DaemonCounts result;
+  std::vector<std::string_view> lines =
+      absl::StrSplit(vfs_file, '\n', absl::SkipEmpty());
+  // The first line is the meter's totals (ReadVfsCounts).
+  for (size_t i = 1; i < lines.size(); ++i) {
+    std::string_view line = lines[i];
+    bool read = absl::ConsumePrefix(&line, "COST-FILE-VFS-READ file=");
+    if (!read && !absl::ConsumePrefix(&line, "COST-FILE-VFS-WRITE file=")) {
+      return InvalidArgumentErrorBuilder() << "invalid VFS row: " << line;
+    }
+    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+    if (fields.size() != 3 || !absl::ConsumePrefix(&fields[1], "bytes=") ||
+        !absl::ConsumePrefix(&fields[2], "count="))
+      return InvalidArgumentErrorBuilder() << "invalid VFS row: " << line;
+    // <major>:<minor>/<inode>/<generation>/<name>
+    std::vector<std::string_view> label =
+        absl::StrSplit(fields[0], absl::MaxSplits('/', 3));
+    if (label.size() != 4)
+      return InvalidArgumentErrorBuilder() << "invalid VFS row: " << line;
+    ASSIGN_OR_RETURN(uint64_t bytes, Number(fields[1]));
+    ASSIGN_OR_RETURN(uint64_t count, Number(fields[2]));
+    if (absl::StartsWith(label[0], "0:")) continue;
+    std::string name(label[3]);
+    for (char &c : name) {
+      if (!absl::ascii_isalnum(c) && c != '.' && c != '-' && c != '+') c = '_';
+    }
+    const char *kind = read ? "read" : "write";
+    result[absl::StrCat("daemon_vfs_", kind, "_calls.", name)] += count;
+    result[absl::StrCat("daemon_vfs_", kind, "_bytes.", name)] += bytes;
+  }
+  return result;
+}
+
+std::string FormatDaemonCounts(const DaemonCounts &counts) {
+  std::string line = "COST-DAEMON";
+  for (const auto &[key, value] : counts)
+    absl::StrAppend(&line, " ", key, "=", value);
+  return line;
 }
 
 absl::StatusOr<VfsCounts> ReadVfsCounts(std::string_view vfs) {

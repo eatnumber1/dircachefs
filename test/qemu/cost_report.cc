@@ -82,6 +82,28 @@ absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> Counters(
   return result;
 }
 
+// The counters files of the checked daemons the test started, one each
+// (guest/lib.sh's start_daemon points $DCFS_COUNTERS_FILE into this directory,
+// guest/init makes it), summed and printed as the daemon's own counts, a
+// report. A guest with none (no checked daemon) prints nothing.
+constexpr char kCountersDirectory[] = "/tmp/cost-counters";
+
+absl::Status PrintDaemonCounts() {
+  auto names = dcfs::testonly::ListDirectory(kCountersDirectory);
+  if (!names.ok() && absl::IsNotFound(names.status())) return absl::OkStatus();
+  if (!names.ok()) return names.status();
+  std::vector<std::string> files;
+  for (const auto &name : *names) {
+    ASSIGN_OR_RETURN(auto text, dcfs::testonly::ReadFileToString(absl::StrCat(
+                                    kCountersDirectory, "/", name)));
+    files.push_back(std::move(text));
+  }
+  if (files.empty()) return absl::OkStatus();
+  ASSIGN_OR_RETURN(auto counts, dcfs::cost::SumDaemonCounters(files));
+  absl::PrintF("%s\n", dcfs::cost::FormatDaemonCounts(counts));
+  return absl::OkStatus();
+}
+
 absl::Status Run(int argc, char **argv) {
   if (argc < 5 || (std::string_view(argv[1]) != "counts" &&
                    std::string_view(argv[1]) != "report")) {
@@ -145,6 +167,7 @@ absl::Status Run(int argc, char **argv) {
     return dcfs::InvalidArgumentErrorBuilder() << "report needs baseline";
   }
   dcfs::syscalls::sync();
+  RETURN_IF_ERROR(PrintDaemonCounts());
   ASSIGN_OR_RETURN(auto io, Counters(argv[2], devices));
   uint64_t excluded = 0;
   // Absent (nullopt) when attribution is off: the meter's keys print ?, not 0.
@@ -172,6 +195,8 @@ absl::Status Run(int argc, char **argv) {
                      dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
     ASSIGN_OR_RETURN(vfs, dcfs::cost::ReadVfsCounts(vfs_file));
     absl::FPrintF(stderr, "%s", vfs_file);
+    ASSIGN_OR_RETURN(auto vfs_files, dcfs::cost::SumVfsFiles(vfs_file));
+    absl::PrintF("%s\n", dcfs::cost::FormatDaemonCounts(vfs_files));
     absl::FPrintF(stderr, "COST-READ-CGROUP bytes=%u count=%u\n", io["rbytes"],
                   io["rios"]);
   }

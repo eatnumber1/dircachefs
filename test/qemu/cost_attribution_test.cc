@@ -334,8 +334,7 @@ TEST(CostReportTest, UnknownDiskCountersPrintAQuestionMark) {
 // The daemon's own counts, summed over the counters files of every daemon the
 // guest started (dcfs/testonly/cost_counter.h writes one file per daemon), by
 // the COST key a budget names. FORGET and BATCH_FORGET are left out: the kernel
-// chooses how it groups them (6 or 8 of them in identical runs). The checker's
-// cache_durable_points is the durable transactions again (one event).
+// chooses how it groups them (6 or 8 of them in identical runs).
 TEST(DaemonCountsTest, SumsTheCountersOfEveryDaemonAndLeavesTheForgetsOut) {
   ASSERT_OK_AND_ASSIGN(
       auto counts,
@@ -346,18 +345,19 @@ TEST(DaemonCountsTest, SumsTheCountersOfEveryDaemonAndLeavesTheForgetsOut) {
            "steps 5\ntransactions 1\ndurable_transactions 1\n"
            "backing_calls 1\ncache_durable_points 1\nrequest.LOOKUP 2\n"
            "request.READDIRPLUS 9\nrequest.FORGET 8\n"}));
-  EXPECT_THAT(counts,
-              testing::UnorderedElementsAre(
-                  testing::Pair("daemon_steps", 15),
-                  testing::Pair("daemon_transactions", 4),
-                  testing::Pair("daemon_durable_transactions", 3),
-                  testing::Pair("daemon_backing_calls", 8),
-                  testing::Pair("daemon_requests_LOOKUP", 6),
-                  testing::Pair("daemon_requests_READDIRPLUS", 9)));
+  EXPECT_THAT(counts, testing::UnorderedElementsAre(
+                          testing::Pair("daemon_steps", 15),
+                          testing::Pair("daemon_transactions", 4),
+                          testing::Pair("daemon_durable_transactions", 3),
+                          testing::Pair("daemon_cache_durable_points", 3),
+                          testing::Pair("daemon_backing_calls", 8),
+                          testing::Pair("daemon_requests_LOOKUP", 6),
+                          testing::Pair("daemon_requests_READDIRPLUS", 9)));
 }
 
 TEST(DaemonCountsTest, ARequestCountOfAnyOtherKernelGroupingIsLeftOut) {
-  ASSERT_OK_AND_ASSIGN(auto counts, SumDaemonCounters({"steps 1\nrequest.FORGET 3\n"}));
+  ASSERT_OK_AND_ASSIGN(auto counts,
+                       SumDaemonCounters({"steps 1\nrequest.FORGET 3\n"}));
   EXPECT_THAT(counts, testing::ElementsAre(testing::Pair("daemon_steps", 1)));
   ASSERT_OK_AND_ASSIGN(auto none, SumDaemonCounters({}));
   EXPECT_THAT(none, IsEmpty());
@@ -365,8 +365,7 @@ TEST(DaemonCountsTest, ARequestCountOfAnyOtherKernelGroupingIsLeftOut) {
 
 TEST(DaemonCountsTest, ACountersFileThatIsNotACountersFileFails) {
   for (std::string_view invalid :
-       {"steps\n", "steps x\n", "unknown 3\n", "request. 3\n",
-        "steps 1 2\n"})
+       {"steps\n", "steps x\n", "unknown 3\n", "request. 3\n", "steps 1 2\n"})
     EXPECT_THAT(SumDaemonCounters({std::string(invalid)}),
                 StatusIs(absl::StatusCode::kInvalidArgument))
         << invalid;
@@ -428,8 +427,9 @@ TEST(DaemonCountsTest, AMalformedVfsRowFails) {
 }
 
 TEST(DaemonCountsTest, FormatsTheCountsInKeyOrderOnOneLine) {
-  EXPECT_EQ(FormatDaemonCounts({{"daemon_steps", 15}, {"daemon_backing_calls", 8}}),
-            "COST-DAEMON daemon_backing_calls=8 daemon_steps=15");
+  EXPECT_EQ(
+      FormatDaemonCounts({{"daemon_steps", 15}, {"daemon_backing_calls", 8}}),
+      "COST-DAEMON daemon_backing_calls=8 daemon_steps=15");
 }
 
 }  // namespace

@@ -319,9 +319,12 @@ finish() {
 # cost_report prints the COST line before the verdict.
 COST_CGROUP=/sys/fs/cgroup/dcfs
 COST_EXEC=/tests/cost_exec.sh
-export COST_CGROUP COST_EXEC
+# Every checked daemon of the guest writes its cost counters to a file of its
+# own in $DCFS_COUNTERS_DIR (dcfs/testonly/checking_observers.cc); cost_report
+# sums them into the COST-DAEMON line.
+export COST_CGROUP COST_EXEC DCFS_COUNTERS_DIR=/tmp/cost-counters
 
-mkdir -p /sys/fs/cgroup /tests
+mkdir -p /sys/fs/cgroup /tests "$DCFS_COUNTERS_DIR"
 . /tests/cost_lib.sh
 if ! mount -t cgroup2 none /sys/fs/cgroup || ! echo +io >/sys/fs/cgroup/cgroup.subtree_control || ! mkdir "$COST_CGROUP"; then
   echo "init: could not make the cgroup $COST_CGROUP that the cost of the test is read from"

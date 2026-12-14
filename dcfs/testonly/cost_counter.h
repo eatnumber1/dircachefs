@@ -11,7 +11,8 @@
 //
 // The forged-request harness reads them directly (counts()); the testonly
 // checking daemon writes them, at each request's begin and reply and end, to
-// $DCFS_COUNTERS_FILE when that is set, for the guest
+// $DCFS_COUNTERS_FILE when that is set, or to a file of its own in
+// $DCFS_COUNTERS_DIR (dcfs/testonly/checking_observers.cc), for the guest
 // scripts: guest/syscall_traces.sh's statement budgets, guest/
 // request_counts.sh's request budgets. A request is in the file by its reply,
 // not by its end: a request ends after its reply, and a daemon killed right

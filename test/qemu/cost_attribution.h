@@ -5,6 +5,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -101,6 +102,35 @@ std::string CostShardWord(std::string_view total, std::string_view index);
 
 // CostShardWord of the process's GTEST_TOTAL_SHARDS and GTEST_SHARD_INDEX.
 std::string CostShardWordFromEnvironment();
+
+// The daemon's own counts, by the COST-DAEMON key they are reported under:
+// what the daemon did, unlike the block layer's counts of the same run, which
+// the kernel's caches and writeback move. They are reports, held to nothing:
+// the requests the kernel sends the daemon vary between identical runs.
+using DaemonCounts = std::map<std::string, uint64_t>;
+
+// The texts of the counters files of every daemon a test started
+// (dcfs/testonly/cost_counter.h writes "<name> <value>" lines, one file per
+// daemon), summed, under the keys daemon_steps, daemon_transactions,
+// daemon_durable_transactions, daemon_backing_calls,
+// daemon_cache_durable_points and daemon_requests_<OP>. Left out: FORGET and
+// BATCH_FORGET, whose grouping the kernel chooses (6 or 8 of them in identical
+// runs). A line it does not know is an error: a counter added to the daemon
+// must be decided about here, not ignored.
+absl::StatusOr<DaemonCounts> SumDaemonCounters(
+    const std::vector<std::string> &files);
+
+// The VFS meter's per-file rows (the text ReadVfsCounts reads), summed by the
+// file's name: daemon_vfs_{read,write}_{calls,bytes}.<name>, the read and write
+// syscalls the daemon issued to it and the bytes they returned. Rows of a
+// file system with no block device (device major 0: /proc, whose byte counts
+// move by a byte or two between identical runs, /sys, and the guest's RAM)
+// are left out. A character of a name that cannot be in a key is `_`.
+absl::StatusOr<DaemonCounts> SumVfsFiles(std::string_view vfs_file);
+
+// "COST-DAEMON key=value ..." in key order: run-qemu.sh reads the line beside
+// the COST line.
+std::string FormatDaemonCounts(const DaemonCounts &counts);
 
 absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger);
 absl::StatusOr<VfsCounts> ReadVfsCounts(std::string_view vfs);
