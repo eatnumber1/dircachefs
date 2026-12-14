@@ -2305,6 +2305,9 @@ struct CaseEvidence {
   absl::btree_set<std::string> failed_outside;
   // The cases each failed target's test.xml names as failed (if it has one).
   absl::btree_map<std::string, CaseSet> failed_cases;
+  // The cases each failed target's test.xml shows running (when it has one): a
+  // case that ran and passed there is not made red by that target's failure.
+  absl::btree_map<std::string, CaseSet> failed_ran;
 };
 
 // "Suite.Case" of a Google Test name as a run prints it: a value-parameterised
@@ -2996,6 +2999,7 @@ void ReadFailedTargets(CommandRunner &runner, const std::string &testlogs,
     if (!path.has_value()) continue;
     std::optional<std::string> xml = Output(runner, {"cat", *path});
     if (!xml.has_value()) continue;
+    evidence.failed_ran[target] = CasesInXml(*xml);
     CaseSet cases = FailedCasesInXml(*xml);
     bool marked = absl::StrContains(*xml, "<failure") ||
                   absl::StrContains(*xml, "<error");
@@ -3453,9 +3457,31 @@ bool IsAddedTest(const std::string &target, const Owners &owners,
 }
 
 // Whether `target` holds a case of the range: it reads a file that holds one.
+// Whether a failure of `target` as a whole (outside its cases, or naming none)
+// satisfies the changed case `name`: the cases its test.xml shows RAN (a
+// "[ RUN ]" line, whatever the result), or every one when it lists none or
+// there is none. It satisfies none it never ran (a filtered target).
+bool WholeFailureSatisfies(const CaseEvidence &evidence,
+                           const std::string &target, const std::string &name) {
+  auto ran = evidence.failed_ran.find(target);
+  if (ran == evidence.failed_ran.end() || ran->second.empty()) return true;
+  return absl::c_any_of(ran->second, [&](const std::string &ran_case) {
+    return IsCase(ran_case, name);
+  });
+}
+
+// Whether `target` holds a change of the range that its whole failure makes
+// red: a changed case it ran (WholeFailureSatisfies), or another change a
+// file holds (a new file, a Starlark file, a shell script's code).
 bool HoldsCase(const std::string &target, const Owners &owners,
                const Changes &changes, const CaseEvidence &evidence) {
   return absl::c_any_of(FilesOf(target, owners), [&](const std::string &file) {
+    auto cases = evidence.by_file.find(file);
+    if (cases != evidence.by_file.end() && !cases->second.empty()) {
+      return absl::c_any_of(cases->second, [&](const std::string &name) {
+        return WholeFailureSatisfies(evidence, target, name);
+      });
+    }
     return FileHoldsCase(file, changes, evidence);
   });
 }
@@ -3652,13 +3678,15 @@ bool JudgeRequired(const std::string &target, const Options &options,
   return false;
 }
 
-// Adds to `red` the changed cases of the files `files` that the question ran.
-void InsertCasesOfFiles(const std::vector<std::string> &files,
+// Adds to `red` the changed cases of the files of `target`, which failed as a
+// whole (outside its cases, or naming none), that the failure satisfies.
+void InsertCasesOfFiles(const std::string &target, const Owners &owners,
                         const CaseEvidence &evidence, CaseSet &red) {
-  for (const std::string &file : files) {
-    if (auto cases = evidence.by_file.find(file);
-        cases != evidence.by_file.end()) {
-      red.insert(cases->second.begin(), cases->second.end());
+  for (const std::string &file : FilesOf(target, owners)) {
+    auto cases = evidence.by_file.find(file);
+    if (cases == evidence.by_file.end()) continue;
+    for (const std::string &name : cases->second) {
+      if (WholeFailureSatisfies(evidence, target, name)) red.insert(name);
     }
   }
 }
@@ -3683,7 +3711,7 @@ CaseSet CasesRedInQuestion(const Owners &owners, const CaseEvidence &evidence,
         }
       }
     } else {
-      InsertCasesOfFiles(FilesOf(target, owners), evidence, red);
+      InsertCasesOfFiles(target, owners, evidence, red);
     }
   }
   return red;
@@ -3799,6 +3827,13 @@ bool DropSkippedOwners(const Changes &changes, const BuildChanges &build,
   return !report.reasons.empty();
 }
 
+bool IsChangedCaseSource(const Changes &changes, const std::string &file) {
+  auto at = absl::c_find(changes.files, file);
+  return at != changes.files.end() && IsCaseSource(file) &&
+         absl::c_linear_search(changes.source_labels,
+                               changes.file_labels[at - changes.files.begin()]);
+}
+
 // The tests the slice adds or changes, in the order of `owners.all`: those
 // whose own source it changes, the new ones, and, for a Starlark test file,
 // the targets its statements add or change. The other owners read a file the
@@ -3812,6 +3847,20 @@ std::vector<std::string> OwnTargets(const Changes &changes,
   own.insert(own.end(), owners.added.begin(), owners.added.end());
   if (!changes.starlark_files.empty()) {
     absl::c_move(SliceTargets(changes, owners, build), std::back_inserter(own));
+  }
+  if (build.tip_tree) {
+    // A test that RUNS a changed test source without listing it (a trace test
+    // over an initramfs that embeds the binary built from it) judges its cases
+    // too: it reads the source through its inputs.
+    // Only a changed case source that is a test's own source counts, not a
+    // helper or a script every guest test shares (lib.sh in an initramfs).
+    for (const auto &[target, files] : owners.files_read) {
+      if (absl::c_any_of(files, [&](const std::string &file) {
+            return IsChangedCaseSource(changes, file);
+          })) {
+        own.push_back(target);
+      }
+    }
   }
   std::vector<std::string> targets;
   for (const std::string &target : owners.all) {

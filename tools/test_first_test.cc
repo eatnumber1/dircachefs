@@ -5686,6 +5686,167 @@ TEST(QuestionTest, ACaseOfAnotherTargetsLogIsNotThisTargetsFailure) {
   EXPECT_THAT(report->at_first.failing, Not(Contains("FooTest.New")));
 }
 
+// A question over foo_test.cc (A) with a variant that runs only the old case, a
+// trace test that RUNS foo_test.cc through its data without listing it, and the
+// runs `results` give.
+ScriptedRunner TraceOwnerRunner(std::string_view results) {
+  ScriptedRunner r = CaseVariantRunner(kNewCaseHunk, "", "FooTest.Old");
+  r.graph.push_back(
+      TestRule("//dcfs:foo_trace_test", {}, {"//dcfs:foo_test.cc"}));
+  r.answers[kQueryDcfs] = Exit(0, "");
+  r.test_results[kFirstSha] = Exit(kBazelTestsFailed, std::string(results));
+  return r;
+}
+
+Options TraceOwnerOptions(const ScriptedRunner &runner) {
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.cc", "dcfs/BUILD.bazel"};
+  return options;
+}
+
+constexpr char kTraceOwnerResults[] =
+    "//dcfs:foo_test                PASSED in 1s\n"
+    "//dcfs:foo_b_test              PASSED in 1s\n"
+    "//dcfs:foo_trace_test          FAILED in 1s\n";
+
+// A test that runs the changed test source through its inputs (the trace test
+// over an initramfs embedding the binary) is judged too, and its failure as a
+// whole satisfies the case it holds: the case is red in the question.
+TEST(QuestionTest, ATestThatRunsAChangedSourceThroughItsInputsIsJudged) {
+  ScriptedRunner runner = TraceOwnerRunner(kTraceOwnerResults);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, TraceOwnerOptions(runner)));
+  EXPECT_THAT(report.ran, Contains("//dcfs:foo_trace_test"))
+      << FormatReport(report);
+  EXPECT_THAT(report.cases_red, Contains("FooTest.New"))
+      << FormatReport(report);
+  EXPECT_THAT(report.cases_not_failed, IsEmpty()) << FormatReport(report);
+}
+
+// ... and so does its failure as a whole when its test.xml shows the case RAN
+// there, whatever the result: a crash in the case leaves no failure line.
+TEST(QuestionTest, AWholeFailureSatisfiesACaseItsTestXmlShowsRan) {
+  ScriptedRunner runner = TraceOwnerRunner(kTraceOwnerResults);
+  constexpr char kXml[] =
+      "/out/k8-fastbuild/testlogs/dcfs/foo_trace_test/test.xml";
+  runner.files[kXml] = "stale";
+  runner.written_by_test[kXml] =
+      CaseXml("FooTest.New\n[       OK ] FooTest.New");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, TraceOwnerOptions(runner)));
+  EXPECT_THAT(report.cases_red, Contains("FooTest.New"))
+      << FormatReport(report);
+  EXPECT_THAT(report.cases_not_failed, IsEmpty()) << FormatReport(report);
+}
+
+// An own target filtered to one case (gtest_filter=FooTest.Old) that fails
+// outside its cases ran nothing of the range: it is not the question's red.
+TEST(QuestionTest, AFilteredOwnTargetThatNeverRanTheChangedCaseIsNotCounted) {
+  ScriptedRunner runner = CaseVariantRunner(kNewCaseHunk, "", "FooTest.Old");
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  runner.graph = {TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"})};
+  runner.answers[DiffTree()] =
+      Exit(0, "M\tdcfs/foo_test.cc\nM\tdcfs/BUILD.bazel\n");
+  runner.written_by_test.erase(kVariantXml);
+  runner.files.erase(kVariantXml);
+  constexpr char kXml[] = "/out/k8-fastbuild/testlogs/dcfs/foo_test/test.xml";
+  runner.files[kXml] = "stale";
+  runner.written_by_test[kXml] = CaseXml("FooTest.Old");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:foo_test                FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, TraceOwnerOptions(runner)));
+  EXPECT_FALSE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_outside_cases, IsEmpty()) << FormatReport(report);
+}
+
+// A crash in the changed case: Bazel's generated test.xml has the "[ RUN ]"
+// line in its system-out and a failure, but no "[  FAILED  ]" line: the case
+// ran, so the failure is red by case.
+TEST(QuestionTest, ACrashInTheChangedCaseIsRed) {
+  ScriptedRunner runner = CaseVariantRunner(kNewCaseHunk, "", "FooTest.Old");
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  runner.graph = {TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"})};
+  runner.answers[DiffTree()] =
+      Exit(0, "M\tdcfs/foo_test.cc\nM\tdcfs/BUILD.bazel\n");
+  runner.written_by_test.erase(kVariantXml);
+  runner.files.erase(kVariantXml);
+  constexpr char kXml[] = "/out/k8-fastbuild/testlogs/dcfs/foo_test/test.xml";
+  runner.files[kXml] = "stale";
+  runner.written_by_test[kXml] =
+      "<testsuites><testsuite name=\"dcfs/foo_test\"><testcase "
+      "name=\"dcfs/foo_test\" status=\"run\"><failure message=\"crash\"/>"
+      "</testcase><system-out>\n[ RUN      ] FooTest.New\n</system-out>"
+      "</testsuite></testsuites>\n";
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:foo_test                FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, TraceOwnerOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.cases_red, Contains("FooTest.New"))
+      << FormatReport(report);
+}
+
+// A changed .cc that is no test source (a helper under testdata) makes no
+// target own: the target that only reads it through its data is no judge of
+// the range's cases.
+TEST(QuestionTest, AChangedNonTestSourceMakesNoTargetOwn) {
+  ScriptedRunner runner = TraceOwnerRunner(kTraceOwnerResults);
+  runner.graph.push_back(
+      TestRule("//dcfs:helper_user_test", {}, {"//dcfs:testdata/helper.cc"}));
+  runner.answers[DiffTree()] = Exit(0,
+                                    "A\tdcfs/foo_test.cc\n"
+                                    "M\tdcfs/testdata/helper.cc\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           absl::StrCat(kTraceOwnerResults,
+                        "//dcfs:helper_user_test        PASSED in 1s\n"));
+  Options options = TraceOwnerOptions(runner);
+  options.required_files = {"dcfs/foo_test.cc", "dcfs/testdata/helper.cc",
+                            "dcfs/BUILD.bazel"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_THAT(report.ran, Not(Contains("//dcfs:helper_user_test")))
+      << FormatReport(report);
+}
+
+// A filtered target (gtest_filter to one case) that fails as a whole has run
+// only the cases its test.xml lists: a changed case it does not list never ran
+// there, and the failure does not make it red.
+TEST(QuestionTest, AWholeFailureOfAFilteredTargetSatisfiesNoCaseItNeverRan) {
+  ScriptedRunner runner = TraceOwnerRunner(kTraceOwnerResults);
+  constexpr char kXml[] =
+      "/out/k8-fastbuild/testlogs/dcfs/foo_trace_test/test.xml";
+  runner.files[kXml] = "stale";
+  runner.written_by_test[kXml] = CaseXml("FooTest.Old");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, TraceOwnerOptions(runner)));
+  EXPECT_THAT(report.cases_red, Not(Contains("FooTest.New")))
+      << FormatReport(report);
+  EXPECT_THAT(report.cases_not_failed, Contains("FooTest.New"))
+      << FormatReport(report);
+}
+
+// A script every guest test shares (lib.sh in the initramfs) is no test's own
+// source: a range that changes it does not make every guest test own and
+// required, each passing one refused.
+TEST(QuestionTest, ASharedGuestScriptDoesNotMakeEveryGuestTestOwn) {
+  ScriptedRunner runner = TraceOwnerRunner(
+      "//dcfs:foo_test                PASSED in 1s\n"
+      "//dcfs:foo_b_test              PASSED in 1s\n"
+      "//dcfs:foo_trace_test          FAILED in 1s\n"
+      "//dcfs:guest_test              PASSED in 1s\n");
+  runner.graph.push_back(TestRule("//dcfs:guest_test", {}, {"//dcfs:lib.sh"}));
+  runner.answers[DiffTree()] = Exit(0,
+                                    "A\tdcfs/foo_test.cc\n"
+                                    "M\tdcfs/lib.sh\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  Options options = TraceOwnerOptions(runner);
+  options.required_files = {"dcfs/foo_test.cc", "dcfs/lib.sh",
+                            "dcfs/BUILD.bazel"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_THAT(report.passed_with_cases, Not(Contains("//dcfs:guest_test")))
+      << FormatReport(report);
+  EXPECT_THAT(report.ran, Not(Contains("//dcfs:guest_test")))
+      << FormatReport(report);
+}
+
 TEST(QuestionTest, ARealCompilerErrorOfTheTreeIsRed) {
   ScriptedRunner runner = QuestionRunner();
   runner.test_results[kFirstSha] = Exit(
