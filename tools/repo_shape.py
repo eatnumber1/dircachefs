@@ -182,8 +182,7 @@ Each function takes the root of a source tree and returns a list of problems
   daemon holds no path). It needs the manifest too: //tools:repo_shape_test
   runs it, and the command line with --shipped-sources;
 - host_tests_kernel_layer: a host test (one whose script is not
-  run-qemu.sh) does not link //dcfs:syscalls, //dcfs:backing_syscalls or
-  libfuse through `deps` or `implementation_deps` unless
+  run-qemu.sh) does not link libfuse through `deps` or `implementation_deps` unless
   tools/host_tests_kernel_layer.txt lists it (target | approver and date |
   reason), and every row names such a test: the list only shrinks
   (docs/rules/style/tests-in-qemu.md). It reads //tools:test_graph, so it
@@ -3219,11 +3218,12 @@ def fds_never_paths(root, sources):
 
 HOST_KERNEL_LIST = ("tools", "host_tests_kernel_layer.txt")
 TESTS_IN_QEMU_RULE = "docs/rules/style/tests-in-qemu.md"
-# The kernel layer: the thin syscall layer, the backing filesystem's calls
-# and libfuse, as a `bazel query --output=xml` graph spells them (an
-# external repository by its canonical name).
-KERNEL_LAYER = (
-    "//dcfs:backing_syscalls", "//dcfs:syscalls", "@@libfuse+//:libfuse")
+# The kernel layer: libfuse, as a `bazel query --output=xml` graph spells
+# it (an external repository by its canonical name). A FUSE mount needs root
+# and /dev/fuse; //dcfs:syscalls and //dcfs:backing_syscalls are not in it,
+# for a wrapper call that needs a privilege fails visibly with EPERM (russ,
+# 2026-12-14).
+KERNEL_LAYER = ("@@libfuse+//:libfuse",)
 # A QEMU guest test (qemu_test, qemu_cc_test in test/qemu/) is an sh_test
 # whose script is run-qemu.sh; every other test runs on the host.
 QEMU_RUNNER = "//test/qemu:scripts/run-qemu.sh"

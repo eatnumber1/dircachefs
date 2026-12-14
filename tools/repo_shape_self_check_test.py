@@ -5155,9 +5155,11 @@ def graph_rule(name, rule_class, **lists):
 
 class HostTestsKernelLayerTest(unittest.TestCase):
     """repo_shape.host_tests_kernel_layer: a test that does not run in a
-    QEMU guest links neither //dcfs:syscalls, //dcfs:backing_syscalls nor
-    libfuse unless tools/host_tests_kernel_layer.txt lists it; the list
-    only shrinks (docs/rules/style/tests-in-qemu.md)."""
+    QEMU guest does not link libfuse unless
+    tools/host_tests_kernel_layer.txt lists it; the list only shrinks
+    (docs/rules/style/tests-in-qemu.md). //dcfs:syscalls and
+    //dcfs:backing_syscalls are not the kernel layer: a call that needs a
+    privilege fails with EPERM (russ, 2026-12-14)."""
 
     def setUp(self):
         self._dir = tempfile.TemporaryDirectory()
@@ -5171,48 +5173,55 @@ class HostTestsKernelLayerTest(unittest.TestCase):
         graph = repo_shape.query_graph(os.path.join(self.root, "graph.xml"))
         return repo_shape.host_tests_kernel_layer(self.root, graph)
 
-    # A host test that links the thin layer through a library of ours.
+    # A host test that links libfuse through a library of ours.
     LINKS = [
         graph_rule("//t:host_test", "cc_test", deps=["//t:lib"]),
         graph_rule("//t:lib", "cc_library",
-                   implementation_deps=["//dcfs:syscalls"]),
-        graph_rule("//dcfs:syscalls", "cc_library"),
+                   implementation_deps=["@@libfuse+//:libfuse"]),
     ]
 
     def test_a_host_test_that_links_the_kernel_layer_is_refused(self):
         problems = self.problems(self.LINKS)
         self.assertEqual(1, len(problems), problems)
         self.assertIn("//t:host_test: is a host test and links "
-                      "//dcfs:syscalls", problems[0])
+                      "@@libfuse+//:libfuse", problems[0])
         self.assertIn("docs/rules/style/tests-in-qemu.md", problems[0])
 
-    def test_each_kernel_library_is_refused(self):
-        for layer in ("//dcfs:backing_syscalls", "@@libfuse+//:libfuse"):
+    def test_a_host_test_that_links_only_the_syscall_wrappers_passes(self):
+        for layer in ("//dcfs:syscalls", "//dcfs:backing_syscalls"):
             with self.subTest(layer=layer):
-                problems = self.problems(
-                    [graph_rule("//t:host_test", "py_test", deps=[layer])])
-                self.assertEqual(1, len(problems), problems)
-                self.assertIn("links " + layer, problems[0])
+                self.assertEqual([], self.problems([
+                    graph_rule("//t:host_test", "cc_test", deps=["//t:lib"]),
+                    graph_rule("//t:lib", "cc_library", deps=[layer]),
+                ]))
+
+    def test_libfuse_beside_the_syscall_wrappers_is_refused(self):
+        problems = self.problems([graph_rule(
+            "//t:host_test", "cc_test",
+            deps=["//dcfs:syscalls", "@@libfuse+//:libfuse"])])
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("links @@libfuse+//:libfuse", problems[0])
 
     def test_a_host_sh_test_that_links_the_kernel_layer_is_refused(self):
         # Only run-qemu.sh makes an sh_test a guest test.
         problems = self.problems([
             graph_rule("//t:host_test", "sh_test", srcs=["//t:run.sh"],
                        deps=["//t:lib"]),
-            graph_rule("//t:lib", "cc_library", deps=["//dcfs:syscalls"]),
+            graph_rule("//t:lib", "cc_library",
+                       deps=["@@libfuse+//:libfuse"]),
         ])
         self.assertEqual(1, len(problems), problems)
         self.assertIn("//t:host_test: is a host test and links "
-                      "//dcfs:syscalls", problems[0])
+                      "@@libfuse+//:libfuse", problems[0])
 
     def test_an_alias_of_a_kernel_library_is_followed(self):
         problems = self.problems([
             graph_rule("//t:host_test", "cc_test", deps=["//t:sys"]),
-            graph_rule("//t:sys", "alias", actual="//dcfs:backing_syscalls"),
+            graph_rule("//t:sys", "alias", actual="@@libfuse+//:libfuse"),
         ])
         self.assertEqual(1, len(problems), problems)
         self.assertIn("//t:host_test: is a host test and links "
-                      "//dcfs:backing_syscalls", problems[0])
+                      "@@libfuse+//:libfuse", problems[0])
 
     def test_a_listed_host_test_passes(self):
         self.assertEqual([], self.problems(
@@ -5223,14 +5232,16 @@ class HostTestsKernelLayerTest(unittest.TestCase):
         self.assertEqual([], self.problems([
             graph_rule("//t:guest_test", "sh_test",
                        srcs=["//test/qemu:scripts/run-qemu.sh"],
-                       deps=["//dcfs:syscalls"], data=["//t:bin"]),
-            graph_rule("//t:bin", "cc_binary", deps=["//dcfs:syscalls"]),
+                       deps=["@@libfuse+//:libfuse"], data=["//t:bin"]),
+            graph_rule("//t:bin", "cc_binary",
+                       deps=["@@libfuse+//:libfuse"]),
         ]))
 
     def test_data_and_non_tests_are_not_links(self):
         self.assertEqual([], self.problems([
             graph_rule("//t:host_test", "sh_test", data=["//t:bin"]),
-            graph_rule("//t:bin", "cc_binary", deps=["//dcfs:syscalls"]),
+            graph_rule("//t:bin", "cc_binary",
+                       deps=["@@libfuse+//:libfuse"]),
         ]))
 
     def test_a_row_for_a_test_that_no_longer_links_is_stale(self):
@@ -5273,8 +5284,8 @@ class HostTestsKernelLayerTest(unittest.TestCase):
         refused = [p for p in problems if ": is a host test" in p]
         self.assertEqual(1, len(refused), refused)
         self.assertIn("//t:host_test: is a host test and links "
-                      "//dcfs:backing_syscalls, //dcfs:syscalls, "
                       "@@libfuse+//:libfuse", refused[0])
+        self.assertNotIn("//dcfs:syscalls", refused[0])
 
 
 def mechanized_rule_file(mechanized):
