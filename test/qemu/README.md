@@ -929,7 +929,7 @@ gate is disabled.
 | the script selection (a misspelled, empty or out-of-range one is refused; the shards cover the suite) and `no_out_of_band` (the shared out-of-band check of `guest/lib.sh`) | `//test/qemu:sibylfs_lib_test` (the real `guest/sibylfs_lib.sh` and `guest/lib.sh` under the guest's busybox over canned input) |
 | the SibylFS wrapper's verdicts (accepted, rejected, no verdict), the tools end to end (a real run accepted, the same trace doctored rejected) and the account commands `fs_test_posix` runs (12.18b) | `//test/qemu:sibylfs_selftest_test` (a guest: the real tools need root) |
 | kernel_config_test (required kernel options) | `//third_party/linux:kernel_config_test` (BuiltinTest, CheckerTest) |
-| busybox_test (required applets present) | `//third_party/alpine:busybox_test_self_check` (runs the real `busybox_test.sh` over a fake busybox) |
+| busybox_test (required applets present) | `//third_party/alpine:busybox_test_self_check` (the applet check over a list without `find`) |
 | signature_test (Alpine package signatures) | `//third_party/alpine:signature_test` (TestKey, tampered packages) |
 | tools_test (wrapper-outside-tree detection) | `//third_party/alpine:tools_test` (lines 50-54) |
 | mkmodules_test (unknown module rejection) | `//third_party/alpine:mkmodules_test` (test_unknown_module_is_refused) |

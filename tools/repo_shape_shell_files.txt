@@ -18,8 +18,6 @@
 .github/ci/trim-disk-cache.sh
 formal/trace_validate.sh
 third_party/act/act.sh.tpl
-third_party/alpine/busybox_test.sh
-third_party/alpine/busybox_test_self_check.sh
 third_party/alpine/tools_test.sh
 third_party/debian/scripts/lock_debs.sh
 third_party/debian/scripts/ownership_test.sh

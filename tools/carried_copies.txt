@@ -42,3 +42,7 @@ third_party/pynfs/pynfs_parser_test.cc | ours | - | - | -
 third_party/sqlite_src/source_id.c | ours | - | - | -
 third_party/llvm/support_test.cc | ours | - | - | -
 third_party/ltp/pkg_config_stub.cc | ours | - | - | -
+third_party/alpine/busybox_check.cc | ours | - | - | -
+third_party/alpine/busybox_check.h | ours | - | - | -
+third_party/alpine/busybox_test.cc | ours | - | - | -
+third_party/alpine/busybox_test_self_check.cc | ours | - | - | -

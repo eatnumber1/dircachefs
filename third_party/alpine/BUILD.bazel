@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
@@ -122,27 +123,55 @@ sh_test(
     ],
 )
 
-# The guest's busybox is Alpine's busybox-static: statically linked, every
-# applet the guest scripts use, and the features they rely on.
-sh_test(
-    name = "busybox_test",
-    size = "small",
-    srcs = ["busybox_test.sh"],
-    args = ["$(location @alpine_busybox//:root/bin/busybox.static)"],
-    data = ["@alpine_busybox//:root/bin/busybox.static"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+# What the guest needs of its busybox (busybox_check.h): the applets the guest
+# scripts use, and static linking.
+cc_library(
+    name = "busybox_check",
+    testonly = True,
+    srcs = ["busybox_check.cc"],
+    hdrs = ["busybox_check.h"],
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
 )
 
-# Step 26.1: self-check of busybox_test: drives the real busybox_test.sh with
-# a fake busybox whose --list lacks an applet.
-sh_test(
+# The guest's busybox is Alpine's busybox-static: statically linked, every
+# applet the guest scripts use, and the features they rely on.
+cc_test(
+    name = "busybox_test",
+    size = "small",
+    srcs = ["busybox_test.cc"],
+    data = ["@alpine_busybox//:root/bin/busybox.static"],
+    env = {"BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)"},
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":busybox_check",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Step 26.1: self-check of busybox_test: the applet check over a list that
+# lacks an applet.
+cc_test(
     name = "busybox_test_self_check",
     size = "small",
     timeout = "short",
-    srcs = ["busybox_test_self_check.sh"],
-    args = ["$(location busybox_test.sh)"],
-    data = ["busybox_test.sh"],
+    srcs = ["busybox_test_self_check.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":busybox_check",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).

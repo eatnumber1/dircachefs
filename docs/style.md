@@ -2635,9 +2635,9 @@ spaces."). A tab-indented file is converted, in one commit, by
 `shfmt -i 2` in 7.6b. Our additions and narrowings:
 
 - **Host-side scripts are bash**: `#!/bin/bash`, then `set -euo pipefail`
-  (our narrowing; the guide only says to use `set` flags sparingly). 8 do
+  (our narrowing; the guide only says to use `set` flags sparingly). 7 do
   today (`.github/ci/*`, `formal/trace_validate.sh`,
-  `third_party/alpine/tools_test.sh`, `third_party/alpine/busybox_test.sh`).
+  `third_party/alpine/tools_test.sh`).
   Lines are wrapped at 80 columns.
 - **One documented deviation: scripts that run inside the busybox guest**
   (`test/qemu/guest/*`, `guest/init`) are POSIX `sh` (`#!/bin/sh`: no
