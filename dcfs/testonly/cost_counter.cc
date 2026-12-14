@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/testonly/cost_counter.h"
 
+#include <fcntl.h>
+#include <sys/types.h>
+
+#include <cstddef>
 #include <string>
 #include <string_view>
 
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/strings/str_cat.h"
 #include "absl/types/source_location.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
+#include "dcfs/fd.h"
 #include "dcfs/protocol_events.h"
 #include "dcfs/testonly/invariant_checker.h"
 
@@ -45,10 +52,37 @@ void CostCounter::CheckRequestEnd(Context &ctx, const events::Bookkeeping &fs,
 void CostCounter::CheckRunStarted(Context &ctx) { Write(); }
 
 void CostCounter::Write() const {
-  if (!fd_.has_value()) return;
-  const std::string text = Text();
-  // Best effort: a reader sees the last complete write.
-  (void)backing::Pwrite(*fd_, text.data(), text.size(), 0);
+  // Best effort: a failure leaves the readers the last text.
+  Publish().IgnoreError();
+}
+
+absl::Status CostCounter::Publish() const {
+  if (!dir_.has_value()) return absl::OkStatus();
+  std::string text = Text();
+  // chosen: 0644 (rw for the root daemon, r for others), a test record that
+  // the guests read back (test/qemu/guest/strace_lib.sh counter_value).
+  constexpr mode_t kCountersMode = 0644;
+  ASSIGN_OR_RETURN(
+      FileDescriptor temp,
+      backing::Openat(*dir_, temp_name_,
+                      O_WRONLY | O_CREAT | O_TRUNC | O_NOCTTY, kCountersMode));
+  absl::Status published = [&]() -> absl::Status {
+    ASSIGN_OR_RETURN(size_t written,
+                     backing::Pwrite(temp, text.data(), text.size(), 0));
+    // Short only when the cache's filesystem is full (ENOSPC, EDQUOT): a
+    // partial text must never be published.
+    if (written != text.size()) {
+      return absl::ResourceExhaustedError("short write of the counters");
+    }
+    return backing::Renameat2(*dir_, temp_name_, *dir_, name_, 0);
+  }();
+  if (!published.ok()) {
+    // Best effort: the failure being returned is the one to report, and a
+    // temporary left behind is replaced by the next write.
+    backing::Unlinkat(*dir_, temp_name_, 0).IgnoreError();
+    return published;
+  }
+  return absl::OkStatus();
 }
 
 std::string CostCounter::Text() const {

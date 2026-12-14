@@ -26,6 +26,8 @@
 #include <string>
 #include <string_view>
 
+#include "absl/status/status.h"
+#include "absl/strings/str_cat.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/context.h"
 #include "dcfs/fd.h"
@@ -44,13 +46,25 @@ class CostCounter final : public ProtocolEvents {
     std::map<std::string, int64_t> requests;  // FUSE requests, by opcode
   };
 
-  // `fd` (not owned; none to write nowhere): where the counts are written after
-  // every request and at Startup's end, as "<name> <value>" lines from offset 0
-  // (the counts only grow, so a write never leaves a longer earlier one's tail
-  // behind).
+  // `dir` (not owned; none to write nowhere) and `name`: the counts are
+  // written after every request and at Startup's end, as "<name> <value>"
+  // lines, to `name` in `dir`. Each write is a whole new file ("<name>.tmp")
+  // renamed over `name`, never an in-place rewrite: a reader's read(2) is not
+  // atomic against a concurrent pwrite, and could pair the new prefix with
+  // the old tail, one key with another's value. A reader sees one complete
+  // Text() of some write (or none yet), and one that keeps `name` open keeps
+  // the file it opened.
   explicit CostCounter(
-      absl::optional_ref<const FileDescriptor> fd = std::nullopt)
-      : fd_(fd) {}
+      absl::optional_ref<const FileDescriptor> dir = std::nullopt,
+      std::string_view name = "")
+      : dir_(dir), name_(name), temp_name_(absl::StrCat(name, ".tmp")) {}
+
+  // Writes the counts now: a new file in the directory, renamed over `name`.
+  // Not OK if the file cannot be published (nothing is then left behind); OK
+  // when there is no directory. The daemon calls it once at startup, so that
+  // a bad $DCFS_COUNTERS_FILE stops it there and an earlier run's file is
+  // replaced; Write() calls it after that, ignoring the status.
+  absl::Status Publish() const;
 
   void SqliteStep(std::string_view sql) override;
   void SqliteTransaction(bool durable) override;
@@ -70,13 +84,15 @@ class CostCounter final : public ProtocolEvents {
 
   const Counts &counts() const { return counts_; }
   void Reset() { counts_ = Counts(); }
-  // The counts as the lines written to `fd`.
+  // The counts as the lines written to the file.
   std::string Text() const;
 
  private:
   void Write() const;
 
-  absl::optional_ref<const FileDescriptor> fd_;
+  absl::optional_ref<const FileDescriptor> dir_;
+  std::string name_;
+  std::string temp_name_;
   Counts counts_;
 };
 

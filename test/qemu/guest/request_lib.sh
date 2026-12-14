@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # shellcheck shell=sh
 # Step 26.4b: FUSE requests per user-level operation, from the testonly
-# checking daemon's cost counter (dcfs/testonly/cost_counter.h: it rewrites
+# checking daemon's cost counter (dcfs/testonly/cost_counter.h: it replaces
 # $DCFS_COUNTERS_FILE after every request, "request.<OPCODE> <n>" lines),
 # budgeted like the syscall budgets (guest/request_budgets.txt, compared by
 # strace_lib.sh's strace_budget_compare). Sourced by guest/request_counts.sh
