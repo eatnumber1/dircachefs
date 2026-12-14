@@ -489,6 +489,21 @@ TEST_F(XfstestsShardTest, TheQemuRowBearerOfAnOwnCaseIsNeverRunnable) {
   EXPECT_FALSE(absl::StrContains(uml, always)) << uml;
 }
 
+// The cases measured over 120 s of a shard on some file system (cached
+// results at main c30e70b5a, 2026-12-14) have a guest of their own:
+// generic/616 (761 to 1,731 s), 208 (about 203 s), 112 (130 to 186 s), 617
+// (141 to 177 s) and 323 (122 to 123 s).
+TEST_F(XfstestsShardTest, TheCasesOverTwoMinutesHaveAGuestOfTheirOwn) {
+  const char *heavy = getenv("XFSTESTS_HEAVY");
+  ASSERT_NE(heavy, nullptr);
+  const std::vector<std::string> ids =
+      absl::StrSplit(heavy, ',', absl::SkipEmpty());
+  for (const char *id : {"generic/112", "generic/208", "generic/323",
+                         "generic/616", "generic/617"}) {
+    EXPECT_TRUE(absl::c_linear_search(ids, id)) << id;
+  }
+}
+
 // A reason listed once for each environment (`qemu: R1 || uml: R2`) is judged
 // by the guest's own: generic/001 is skipped where dax is the reason and kept
 // where the huge page size is; a line that does not start with a prefix is one
