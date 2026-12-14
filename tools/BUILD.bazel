@@ -1064,14 +1064,28 @@ py_test(
     deps = ["//tools/diff_coverage:diff_coverage_lib"],
 )
 
+# The C++ of .github/ci/shard.sh: the same arguments, output and exit statuses.
+cc_binary(
+    name = "shard",
+    testonly = True,
+    srcs = ["shard.cc"],
+    deps = ["@absl//absl/strings"],
+)
+
 # Self-check of .github/ci/shard.sh (step 7.4b), which deals the suite's test
 # targets out to the CI shards: a partition, stable, size-balanced.
 cc_test(
     name = "shard_test",
     size = "small",
     srcs = ["shard_test.cc"],
-    data = ["//:.github/ci/shard.sh"],
-    env = {"SHARD_SH": "$(rootpath //:.github/ci/shard.sh)"},
+    data = [
+        ":shard",
+        "//:.github/ci/shard.sh",
+    ],
+    env = {
+        "SHARD": "$(rootpath :shard)",
+        "SHARD_SH": "$(rootpath //:.github/ci/shard.sh)",
+    },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs:status",

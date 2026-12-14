@@ -13,7 +13,8 @@
 # Usage: shard.sh I N < size-label-lines     (0 <= I < N)
 set -euo pipefail
 
-if [[ $# -ne 2 ]] || ! [[ $1 =~ ^[0-9]+$ && $2 =~ ^[0-9]+$ ]] ||
+if [[ $# -ne 2 ]] ||
+  ! [[ $1 =~ ^(0|[1-9][0-9]*)$ && $2 =~ ^(0|[1-9][0-9]*)$ ]] ||
   [[ $2 -lt 1 || $1 -ge $2 ]]; then
   echo "usage: $0 I N   (0 <= I < N, N >= 1)" >&2
   exit 2
