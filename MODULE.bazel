@@ -764,6 +764,14 @@ cc_library(name = "pfm_system", visibility = ["//visibility:public"])
     path = "third_party/llvm/stub",
 )
 
+# toolchains_llvm: see third_party/toolchains_llvm/README.md.
+single_version_override(
+    module_name = "toolchains_llvm",
+    patch_strip = 1,
+    patches = ["//third_party/toolchains_llvm:0001-umbrella-only-directories.patch"],
+    version = "1.11.1",
+)
+
 # liburing (libfuse's dependency): see third_party/liburing/README.md.
 single_version_override(
     module_name = "liburing",

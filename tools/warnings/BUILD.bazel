@@ -16,6 +16,17 @@ cc_library(
     tags = ["manual"],
 )
 
+# Compiled with layering_check, so with the toolchain's module map, and with
+# -Wincomplete-umbrella an error: the build fails if the map lists a file as
+# an `umbrella` (third_party/toolchains_llvm/README.md).
+cc_library(
+    name = "umbrella_fixture",
+    testonly = True,
+    srcs = ["testonly/umbrella.cc"],
+    copts = ["-Werror=incomplete-umbrella"],
+    features = ["layering_check"],
+)
+
 no_exceptions_test(
     name = "no_exceptions_test",
     size = "small",
