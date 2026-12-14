@@ -394,6 +394,9 @@ std::vector<std::string> Problems(const std::map<std::string, Rule> &rules,
 }
 
 constexpr std::string_view kManualSuite = "manual_guest_tests_suite(";
+// The call that ends a BUILD file after the suite (tools/repo_shape.py,
+// style_findings_last): it declares no test, so the suite misses nothing.
+constexpr std::string_view kStyleCall = "style_findings_here()";
 
 // The parentheses of one BUILD line, outside strings and comments, applied to
 // `depth`. Sets `closed` when the depth returns to zero and `code_after` when
@@ -455,7 +458,10 @@ std::vector<std::string> ManualSuiteProblems(
         in_call = true;
         depth = 0;
       } else if (!in_call) {
-        if (calls > 0 && !line.empty() && line.front() != '#') after = true;
+        if (calls > 0 && !line.empty() && line.front() != '#' &&
+            line != kStyleCall) {
+          after = true;
+        }
         continue;
       }
       const LineScan scan = Scan(line, depth);
@@ -1552,6 +1558,14 @@ TEST_F(ManualSuiteTest, ACallAtTheEndPasses) {
               IsEmpty());
   EXPECT_THAT(Check(absl::StrCat(kCall, "\n# a trailing comment\n\n")),
               IsEmpty());
+}
+
+TEST_F(ManualSuiteTest, TheStyleCallMayFollowTheSuite) {
+  EXPECT_THAT(Check(absl::StrCat(kCall, "\nstyle_findings_here()\n")),
+              IsEmpty());
+  EXPECT_THAT(Check(absl::StrCat(kCall, "\nstyle_findings_here()\n",
+                                 "qemu_test(name = \"late\")\n")),
+              SizeIs(1));
 }
 
 TEST_F(ManualSuiteTest, ATargetAfterTheCallFails) {

@@ -2834,8 +2834,6 @@ flags_test(
     target_under_test = ":status_test_bin",
 )
 
-style_findings_here()
-
 # The IR of the production sources, for //tools/dedup:ir_dups (docs/plan/notes/ir-dups-2026-11-02.md).
 ir_modules_here()
 
@@ -2865,3 +2863,5 @@ manual_guest_tests_suite(
     name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )
+
+style_findings_here()

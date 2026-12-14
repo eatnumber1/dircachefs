@@ -2663,8 +2663,6 @@ qemu_cc_test(
     ],
 )
 
-style_findings_here()
-
 # ---- Step 25.32: Abseil Tip of the Week citations -----------------------
 
 py_library(
@@ -2705,3 +2703,5 @@ manual_guest_tests_suite(
     name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )
+
+style_findings_here()

@@ -6055,8 +6055,6 @@ filegroup(
     visibility = ["//tools:__pkg__"],
 )
 
-style_findings_here()
-
 # A test's guest scripts as a cpio archive of their own (row F1479), and the
 # newc entries uml_runner.cc makes its overlay of.
 cc_library(
@@ -6570,3 +6568,5 @@ manual_guest_tests_suite(
     name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )
+
+style_findings_here()

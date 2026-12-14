@@ -620,8 +620,6 @@ cc_library(
     ],
 )
 
-style_findings_here()
-
 # Every C++ source of this package, for //tools:approved_macros_test (the
 # scan of macro definitions); tools/repo_shape.py checks that no package
 # with C++ lacks this group.
@@ -638,3 +636,5 @@ manual_guest_tests_suite(
     name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )
+
+style_findings_here()
