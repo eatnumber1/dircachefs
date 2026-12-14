@@ -8725,7 +8725,7 @@ TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
   events::Request request{.op = events::Op::kLookup};
   killed.CheckRequestBegin(ctx_, *Book(), request);
   ASSERT_OK_AND_ASSIGN(std::string begun, testonly::ReadFileToString(counters));
-  EXPECT_THAT(begun, HasSubstr("request.LOOKUP 1\n"));
+  EXPECT_THAT(begun, HasSubstr("request.LOOKUP 00000000000000000001\n"));
   killed.SqliteStep("SELECT 1");
   killed.SqliteTransaction(/*durable=*/true);
   killed.BackingCall(ctx_, "StatFd", absl::SourceLocation::current());
@@ -8734,10 +8734,10 @@ TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
   // No CheckRequestEnd: the daemon is gone.
   ASSERT_OK_AND_ASSIGN(std::string text, testonly::ReadFileToString(counters));
   EXPECT_EQ(text, killed.Text());
-  EXPECT_THAT(text, HasSubstr("steps 2\n"));
-  EXPECT_THAT(text, HasSubstr("transactions 1\n"));
-  EXPECT_THAT(text, HasSubstr("durable_transactions 1\n"));
-  EXPECT_THAT(text, HasSubstr("backing_calls 1\n"));
+  EXPECT_THAT(text, HasSubstr("steps 00000000000000000002\n"));
+  EXPECT_THAT(text, HasSubstr("transactions 00000000000000000001\n"));
+  EXPECT_THAT(text, HasSubstr("durable_transactions 00000000000000000001\n"));
+  EXPECT_THAT(text, HasSubstr("backing_calls 00000000000000000001\n"));
 }
 
 // The counters file is rewritten in place at offset 0 while a reader may be
@@ -8748,32 +8748,36 @@ TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
 TEST_F(DirCacheFSTest, CostCounterTextIsAlwaysTheSameLength) {
   Start();
   testonly::CostCounter counter;
-  const std::string empty = counter.Text();
+  std::string empty = counter.Text();
   EXPECT_THAT(empty, HasSubstr("request.LOOKUP 00000000000000000000\n"));
   EXPECT_THAT(empty, HasSubstr("request.FORGET 00000000000000000000\n"));
   events::Request request{.op = events::Op::kLookup};
-  for (int i = 0; i < 12; ++i) {
+  constexpr int kRequests = 12;
+  constexpr size_t kDigits = 20;  // a uint64's width
+  for (int i = 0; i < kRequests; ++i) {
     counter.CheckRequestBegin(ctx_, *Book(), request);
     counter.SqliteStep("SELECT 1");
   }
   request.op = events::Op::kReaddirplus;
   counter.CheckRequestBegin(ctx_, *Book(), request);
-  const std::string later = counter.Text();
+  std::string later = counter.Text();
   EXPECT_EQ(later.size(), empty.size());
   EXPECT_THAT(later, HasSubstr("request.LOOKUP 00000000000000000012\n"));
   EXPECT_THAT(later, HasSubstr("request.READDIRPLUS 00000000000000000001\n"));
   EXPECT_THAT(later, HasSubstr("steps 00000000000000000012\n"));
   for (std::string_view line : absl::StrSplit(later, '\n', absl::SkipEmpty())) {
-    const size_t space = line.rfind(' ');
+    size_t space = line.rfind(' ');
     ASSERT_NE(space, std::string_view::npos) << line;
-    EXPECT_EQ(line.size() - space - 1, 20u) << line;
+    EXPECT_EQ(line.size() - space - 1, kDigits) << line;
   }
 }
 
 // A daemon's file is named by its pid and its start: a pid that comes round
-// again in a long guest must not open (O_TRUNC) the counts of an earlier daemon.
+// again in a long guest must not open (O_TRUNC) the counts of an earlier
+// daemon.
 TEST_F(DirCacheFSTest, CostCounterFileOfAReusedPidHasAnotherName) {
-  EXPECT_EQ(testonly::CountersFileIn("/tmp/c", 516, 1000), "/tmp/c/daemon.516.1000");
+  EXPECT_EQ(testonly::CountersFileIn("/tmp/c", 516, 1000),
+            "/tmp/c/daemon.516.1000");
   EXPECT_NE(testonly::CountersFileIn("/tmp/c", 516, 1000),
             testonly::CountersFileIn("/tmp/c", 516, 2000));
 }

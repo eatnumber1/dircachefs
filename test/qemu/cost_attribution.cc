@@ -7,6 +7,7 @@
 #include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -311,7 +312,9 @@ absl::StatusOr<DaemonCounts> SumDaemonCounters(
         if (name.empty())
           return InvalidArgumentErrorBuilder()
                  << "invalid counter line: " << line;
-        if (name == "FORGET" || name == "BATCH_FORGET") continue;
+        // The file has a line for every opcode: one that never came is no
+        // count.
+        if (name == "FORGET" || name == "BATCH_FORGET" || value == 0) continue;
         key = absl::StrCat("daemon_requests_", name);
       } else if (name == "steps" || name == "transactions" ||
                  name == "durable_transactions" || name == "backing_calls" ||
@@ -358,6 +361,42 @@ absl::StatusOr<DaemonCounts> SumVfsFiles(std::string_view vfs_file) {
     result[absl::StrCat("daemon_vfs_", kind, "_bytes.", name)] += bytes;
   }
   return result;
+}
+
+std::vector<std::string> DaemonCountersFileNames(
+    const std::vector<std::string> &names) {
+  std::vector<std::string> files;
+  for (const std::string &name : names) {
+    if (!absl::EndsWith(name, ".tmp")) files.push_back(name);
+  }
+  return files;
+}
+
+std::string DaemonCountsReport(
+    const std::vector<std::pair<std::string, std::string>> &files,
+    std::string_view shard_word) {
+  if (files.empty()) return "";
+  std::vector<std::string> readable;
+  std::vector<std::string_view> unreadable;
+  for (const auto &[name, text] : files) {
+    if (SumDaemonCounters({text}).ok()) {
+      readable.push_back(text);
+    } else {
+      unreadable.push_back(name);
+    }
+  }
+  // Every file in `readable` was just read, so the sum cannot fail.
+  DaemonCounts counts;
+  if (absl::StatusOr<DaemonCounts> sum = SumDaemonCounters(readable);
+      sum.ok()) {
+    counts = *std::move(sum);
+  }
+  std::string report = absl::StrCat("COST-DAEMON-FILES n=", files.size(), "\n",
+                                    FormatDaemonCounts(counts), shard_word);
+  for (std::string_view name : unreadable) {
+    absl::StrAppend(&report, "\nCOST-DAEMON-UNREADABLE file=", name);
+  }
+  return report;
 }
 
 std::string FormatDaemonCounts(const DaemonCounts &counts) {

@@ -9,6 +9,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
@@ -131,6 +132,24 @@ absl::StatusOr<DaemonCounts> SumVfsFiles(std::string_view vfs_file);
 // "COST-DAEMON key=value ..." in key order: run-qemu.sh reads the line beside
 // the COST line.
 std::string FormatDaemonCounts(const DaemonCounts &counts);
+
+// Of the names in the counters directory, those of the daemons' counters
+// files: not the "<name>.tmp" a daemon writes each new text to before it
+// renames it over the file (dcfs/testonly/cost_counter.h). A daemon killed
+// between the two leaves its temporary behind, possibly cut short, and one
+// that is alive may be about to rename it away: neither is a file to read.
+std::vector<std::string> DaemonCountersFileNames(
+    const std::vector<std::string> &names);
+
+// What cost_report prints for the counters files (name, text) of the daemons
+// of the guest, and never an error: "COST-DAEMON-FILES n=<files>", the
+// COST-DAEMON line of the sum of the files that can be read (with `shard_word`,
+// the COST line's), and a "COST-DAEMON-UNREADABLE file=<name>" line for each
+// that cannot (a reader that caught a writer mid-rewrite): a report is not a
+// verdict and must not fail the guest. Empty for no files.
+std::string DaemonCountsReport(
+    const std::vector<std::pair<std::string, std::string>> &files,
+    std::string_view shard_word);
 
 absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger);
 absl::StatusOr<VfsCounts> ReadVfsCounts(std::string_view vfs);

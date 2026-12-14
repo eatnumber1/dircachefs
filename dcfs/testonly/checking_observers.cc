@@ -4,6 +4,7 @@
 #include <fcntl.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <cstdlib>
 #include <optional>
 #include <string>
@@ -14,7 +15,7 @@
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/str_cat.h"
+#include "absl/time/clock.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -29,9 +30,9 @@ namespace {
 // Where the counters go: `file` if it is set, else a file of the daemon's own
 // in `directory` if that is set, else nowhere (empty).
 std::string CountersPath(std::string file, std::string_view directory,
-                         pid_t pid) {
+                         pid_t pid, int64_t start_ns) {
   if (!file.empty() || directory.empty()) return file;
-  return absl::StrCat(directory, "/daemon.", pid);
+  return CountersFileIn(directory, pid, start_ns);
 }
 
 // The cost counter for the counters file `path` (empty: none). The file is
@@ -99,8 +100,9 @@ Observers &CheckingObservers() {
       return std::string(value == nullptr ? "" : value);
     };
     std::string file = environment("DCFS_COUNTERS_FILE");
-    std::string path = CountersPath(file, environment("DCFS_COUNTERS_DIR"),
-                                    syscalls::getpid());
+    std::string path =
+        CountersPath(file, environment("DCFS_COUNTERS_DIR"), syscalls::getpid(),
+                     absl::GetCurrentTimeNanos());
     return new Observers({checker, MakeCounter(path, /*named=*/!file.empty())});
   }();
   return *observers;

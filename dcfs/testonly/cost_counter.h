@@ -38,6 +38,12 @@
 
 namespace dcfs::testonly {
 
+// The file a daemon with this pid, started at `start_ns`, writes its counts to
+// in `directory`: a pid that comes round again in a long guest is another
+// daemon and must not wipe the counts of the earlier one.
+std::string CountersFileIn(std::string_view directory, int pid,
+                           int64_t start_ns);
+
 class CostCounter final : public ProtocolEvents {
  public:
   struct Counts {

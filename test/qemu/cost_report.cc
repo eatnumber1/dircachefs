@@ -93,16 +93,15 @@ absl::Status PrintDaemonCounts() {
   auto names = dcfs::testonly::ListDirectory(kCountersDirectory);
   if (!names.ok() && absl::IsNotFound(names.status())) return absl::OkStatus();
   if (!names.ok()) return names.status();
-  std::vector<std::string> files;
-  for (const auto &name : *names) {
+  std::vector<std::pair<std::string, std::string>> files;
+  for (const auto &name : dcfs::cost::DaemonCountersFileNames(*names)) {
     ASSIGN_OR_RETURN(auto text, dcfs::testonly::ReadFileToString(absl::StrCat(
                                     kCountersDirectory, "/", name)));
-    files.push_back(std::move(text));
+    files.emplace_back(name, std::move(text));
   }
-  if (files.empty()) return absl::OkStatus();
-  ASSIGN_OR_RETURN(auto counts, dcfs::cost::SumDaemonCounters(files));
-  absl::PrintF("%s%s\n", dcfs::cost::FormatDaemonCounts(counts),
-               dcfs::cost::CostShardWordFromEnvironment());
+  const std::string report = dcfs::cost::DaemonCountsReport(
+      files, dcfs::cost::CostShardWordFromEnvironment());
+  if (!report.empty()) absl::PrintF("%s\n", report);
   return absl::OkStatus();
 }
 
@@ -197,9 +196,12 @@ absl::Status Run(int argc, char **argv) {
                      dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
     ASSIGN_OR_RETURN(vfs, dcfs::cost::ReadVfsCounts(vfs_file));
     absl::FPrintF(stderr, "%s", vfs_file);
-    ASSIGN_OR_RETURN(auto vfs_files, dcfs::cost::SumVfsFiles(vfs_file));
-    absl::PrintF("%s%s\n", dcfs::cost::FormatDaemonCounts(vfs_files),
-                 dcfs::cost::CostShardWordFromEnvironment());
+    if (auto vfs_files = dcfs::cost::SumVfsFiles(vfs_file); vfs_files.ok()) {
+      absl::PrintF("%s%s\n", dcfs::cost::FormatDaemonCounts(*vfs_files),
+                   dcfs::cost::CostShardWordFromEnvironment());
+    } else {
+      absl::PrintF("COST-DAEMON-UNREADABLE file=/tmp/cost-file-vfs\n");
+    }
     absl::FPrintF(stderr, "COST-READ-CGROUP bytes=%u count=%u\n", io["rbytes"],
                   io["rios"]);
   }

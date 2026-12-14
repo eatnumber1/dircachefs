@@ -1238,10 +1238,18 @@ echo "run-qemu.sh: time: guest wall $(awk "BEGIN{printf \"%.1f\", $end-$start}")
 # docs/rules/style/deciding-measures.md forbid a
 # CPU-time verdict, regardless of the pressure diagnostic.
 COST_LINE=$(grep -a '^COST ' "$LOG" | tail -n 1 | tr -d '\r')
-# The daemon's own counts, the ones the I/O budgets hold (guest/cost_lib.sh,
-# cost_report): lines of "COST-DAEMON key=value...", one for the checked daemon's
-# counters and one for the VFS meter's per-file rows.
-COST_DAEMON_LINES=$(grep -a '^COST-DAEMON ' "$LOG" | tr -d '\r')
+# The daemon's own counts (guest/cost_lib.sh, cost_report): lines of
+# "COST-DAEMON key=value...", one for the checked daemon's counters and one for
+# the VFS meter's per-file rows; of each kind the last, as the COST line is (a
+# second cost_report run prints them again).
+COST_DAEMON_LINES=$(grep -a '^COST-DAEMON\( \|$\)' "$LOG" | tr -d '\r' | awk '
+	{ kind = "other" }
+	/ daemon_vfs_/ { kind = "vfs" }
+	/ daemon_steps=/ { kind = "counters" }
+	{ last[kind] = $0 }
+	END { for (kind in last) print last[kind] }')
+COST_DAEMON_FILES=$(grep -a '^COST-DAEMON-FILES n=' "$LOG" | tail -n 1 | tr -d '\r')
+COST_DAEMON_FILES=${COST_DAEMON_FILES#*n=}
 COST_FAIL=""
 COST_VERDICT=""
 {
@@ -1282,6 +1290,20 @@ if [ "$(cost_count reads)" != "?" ]; then
 fi
 if [ "$(cost_count daemon_steps)" != "?" ]; then
 	echo "run-qemu.sh: cost: daemon (reported, not held) $(cost_count daemon_steps) SQLite steps, $(cost_count daemon_transactions) transactions ($(cost_count daemon_durable_transactions) durable), $(cost_count daemon_backing_calls) backing calls"
+fi
+# A report that measured nothing is a failure of the measurement, not a count
+# (the budgets' "no I/O counted" check, without a budget): the disks' counts
+# printed ? for a disk the test names, or counters files in the guest that the
+# log has no COST-DAEMON line for.
+if printf '%s\n' "$COST_LINE" | grep -q ' reads=?'; then
+	COST_VERDICT="disk counts not measured"
+	COST_FAIL="${COST_FAIL:+$COST_FAIL
+}the COST line has no disk counts (reads=?) for a test that names a disk: the counters found none (test/qemu/cost_report.cc)"
+fi
+if [ "${COST_DAEMON_FILES:-0}" -gt 0 ] && [ -z "$COST_DAEMON_LINES" ]; then
+	COST_VERDICT="daemon counts not measured"
+	COST_FAIL="${COST_FAIL:+$COST_FAIL
+}the guest had $COST_DAEMON_FILES counters files of the daemons and the log has no COST-DAEMON line (test/qemu/cost_report.cc)"
 fi
 # Step 6.2: a guest that ran out of memory says so, whatever else failed: the
 # OOM killer's lines (guest/init's mem_report prints them as MEM-OOM:) or a
