@@ -1,0 +1,49 @@
+args: [--shard=1/2] [--sizes=large] [--define=k=v]
+DCFS_CI_KVM: 1
+DCFS_CI_PROFILE: unset
+exit status: 4
+profile directory made: none
+== standard output ==
+bazel test ran
+== standard output and error, in the order written ==
+test.sh: shard 1/2 of sizes large: 3 test targets
+test.sh: listed large //t:large_b
+test.sh: listed large //test/qemu:pjdfstest_test_xfs
+test.sh: listed large //test/qemu:pjdfstest_chown_test_ext4
+bazel test ran
+bazel test said so
+== calls ==
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [attr(size, \'^large$\', tests(//...)) except attr(tags, \'manual|xfstests\', tests(//...))]
+  [--output=label]
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [cquery]
+  [--define=k=v]
+  [--query_file=QUERY_FILE]
+  [--output=starlark]
+  [--starlark:expr=\'\' if \'IncompatiblePlatformProvider\' in str(providers(target)) else str(target.label)]
+  query file: set(//t:large_c\n//t:large_a\n//t:large_b\n//test/qemu:pjdfstest_test_xfs\n//test/qemu:pjdfstest_test_ext4\n//test/qemu:idle_long_test\n//test/qemu:pjdfstest_chown_test_ext4)\n
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [test]
+  [--keep_going]
+  [--define=k=v]
+  [--]
+  [//t:large_b]
+  [//test/qemu:pjdfstest_chown_test_ext4]
+  [//test/qemu:pjdfstest_test_xfs]
+call:
+  [./.github/ci/collect-logs.sh]
+  [__shard_1_2___sizes_large___define_k_v]

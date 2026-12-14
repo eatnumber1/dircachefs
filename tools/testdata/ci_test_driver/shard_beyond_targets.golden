@@ -1,0 +1,28 @@
+args: [--shard=4/5] [--sizes=small]
+DCFS_CI_KVM: 1
+DCFS_CI_PROFILE: unset
+exit status: 0
+profile directory made: none
+== standard output ==
+== standard output and error, in the order written ==
+test.sh: shard 4/5 of sizes small: 0 test targets
+test.sh: nothing to test in this shard
+== calls ==
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [attr(size, \'^small$\', tests(//...)) except attr(tags, \'manual|xfstests\', tests(//...))]
+  [--output=label]
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [cquery]
+  [--query_file=QUERY_FILE]
+  [--output=starlark]
+  [--starlark:expr=\'\' if \'IncompatiblePlatformProvider\' in str(providers(target)) else str(target.label)]
+  query file: set(//a:small_1\n//a:small_2)\n

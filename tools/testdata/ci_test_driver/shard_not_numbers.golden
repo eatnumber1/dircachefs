@@ -1,0 +1,81 @@
+args: [--shard=a/b]
+DCFS_CI_KVM: 1
+DCFS_CI_PROFILE: unset
+exit status: 2
+profile directory made: none
+== standard output ==
+== standard output and error, in the order written ==
+usage: ./.github/ci/shard.sh I N   (0 <= I < N, N >= 1)
+== calls ==
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [attr(size, \'^small$\', tests(//...)) except attr(tags, \'manual|xfstests\', tests(//...))]
+  [--output=label]
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [cquery]
+  [--query_file=QUERY_FILE]
+  [--output=starlark]
+  [--starlark:expr=\'\' if \'IncompatiblePlatformProvider\' in str(providers(target)) else str(target.label)]
+  query file: set(//a:small_1\n//a:small_2)\n
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [attr(size, \'^medium$\', tests(//...)) except attr(tags, \'manual|xfstests\', tests(//...))]
+  [--output=label]
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [cquery]
+  [--query_file=QUERY_FILE]
+  [--output=starlark]
+  [--starlark:expr=\'\' if \'IncompatiblePlatformProvider\' in str(providers(target)) else str(target.label)]
+  query file: set(//m:medium_1)\n
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [attr(size, \'^large$\', tests(//...)) except attr(tags, \'manual|xfstests\', tests(//...))]
+  [--output=label]
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [cquery]
+  [--query_file=QUERY_FILE]
+  [--output=starlark]
+  [--starlark:expr=\'\' if \'IncompatiblePlatformProvider\' in str(providers(target)) else str(target.label)]
+  query file: set(//t:large_c\n//t:large_a\n//t:large_b\n//test/qemu:pjdfstest_test_xfs\n//test/qemu:pjdfstest_test_ext4\n//test/qemu:idle_long_test\n//test/qemu:pjdfstest_chown_test_ext4)\n
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [attr(size, \'^enormous$\', tests(//...)) except attr(tags, \'manual|xfstests\', tests(//...))]
+  [--output=label]
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [cquery]
+  [--query_file=QUERY_FILE]
+  [--output=starlark]
+  [--starlark:expr=\'\' if \'IncompatiblePlatformProvider\' in str(providers(target)) else str(target.label)]
+  query file: set(//e:enormous_a\n//test/qemu:pjdfstest_rest_test_btrfs\n//test/qemu:bench_full_test)\n

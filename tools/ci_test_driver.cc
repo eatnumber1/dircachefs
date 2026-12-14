@@ -1,0 +1,494 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+#include "tools/ci_test_driver.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <cstdint>
+#include <filesystem>
+#include <iterator>
+#include <optional>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "dcfs/status.h"
+
+namespace dcfs::ci {
+namespace {
+
+// The exit status of a shell that could not run a command (bash(1), "Exit
+// Status": 127 when a command is not found).
+constexpr int kCommandNotRun = 127;
+
+// A line of the driver's log that tools/agents/large_tier.py and the job logs
+// read as evidence keeps the name of the script this replaced.
+constexpr std::string_view kLogPrefix = "test.sh: ";
+
+// The Bazel client: every one goes through the gate, which is always on.
+constexpr std::string_view kGate[] = {"python3", "-I",
+                                      "tools/agents/bazel_gate.py", "bazel"};
+
+constexpr std::string_view kCollectLogs = "./.github/ci/collect-logs.sh";
+constexpr std::string_view kShardScript = "./.github/ci/shard.sh";
+
+// In 28 CI runs these sanitizer runs never caught a bug and cost about 150
+// busy minutes per run: the weekly workflow runs them (--weekly).
+constexpr std::string_view kSanitizerWeeklyTests[] = {
+    "//test/qemu:idle_long_test",
+    "//test/qemu:bench_full_test",
+    "//test/qemu:pjdfstest_chown_test_ext4",
+    "//test/qemu:pjdfstest_chown_test_xfs",
+    "//test/qemu:pjdfstest_chown_test_btrfs",
+    "//test/qemu:pjdfstest_rename_test_ext4",
+    "//test/qemu:pjdfstest_rename_test_xfs",
+    "//test/qemu:pjdfstest_rename_test_btrfs",
+    "//test/qemu:pjdfstest_rename2_test_ext4",
+    "//test/qemu:pjdfstest_rename2_test_xfs",
+    "//test/qemu:pjdfstest_rename2_test_btrfs",
+    "//test/qemu:pjdfstest_rest_test_ext4",
+    "//test/qemu:pjdfstest_rest_test_xfs",
+    "//test/qemu:pjdfstest_rest_test_btrfs",
+};
+
+// Without KVM pjdfstest runs on ext4 only: under TCG it takes about 3500 s per
+// file system (Phase 5.1), so all three would not fit a job.
+constexpr std::string_view kWithoutKvmExcluded[] = {
+    "//test/qemu:pjdfstest_test_xfs",
+    "//test/qemu:pjdfstest_test_btrfs",
+    "//test/qemu:pjdfstest_chown_test_xfs",
+    "//test/qemu:pjdfstest_chown_test_btrfs",
+    "//test/qemu:pjdfstest_rename_test_xfs",
+    "//test/qemu:pjdfstest_rename_test_btrfs",
+    "//test/qemu:pjdfstest_rename2_test_xfs",
+    "//test/qemu:pjdfstest_rename2_test_btrfs",
+    "//test/qemu:pjdfstest_rest_test_xfs",
+    "//test/qemu:pjdfstest_rest_test_btrfs",
+};
+
+// The rank of each size in a shard's order, `bazel`'s `size` attribute.
+constexpr std::string_view kSizeRanks[] = {"small", "medium", "large",
+                                           "enormous"};
+
+struct Options {
+  std::string shard;
+  std::string tag;
+  std::string sizes = "small,medium,large,enormous";
+  bool print_queries = false;
+  bool list = false;
+  bool weekly = false;
+  std::vector<std::string> bazel_args;
+  std::vector<std::string> config_args;  // the build options among them
+};
+
+// The driver's own arguments are consumed; every other one goes to Bazel, and
+// the build options among those (--config=, --define=) go to cquery too: it
+// takes the build options but not the test options (--test_timeout, ...).
+Options ParseOptions(std::span<const std::string> args) {
+  Options options;
+  for (const std::string &arg : args) {
+    std::string_view value = arg;
+    if (absl::ConsumePrefix(&value, "--shard=")) {
+      options.shard = value;
+    } else if (absl::ConsumePrefix(&value, "--sizes=")) {
+      options.sizes = value;
+    } else if (absl::ConsumePrefix(&value, "--tag=")) {
+      options.tag = value;
+    } else if (arg == "--list") {
+      options.list = true;
+    } else if (arg == "--print-queries") {
+      options.print_queries = true;
+    } else if (arg == "--weekly") {
+      options.weekly = true;
+    } else {
+      options.bazel_args.push_back(arg);
+      if (absl::StartsWith(arg, "--config=") ||
+          absl::StartsWith(arg, "--define=")) {
+        options.config_args.push_back(arg);
+      }
+    }
+  }
+  return options;
+}
+
+std::vector<std::string> SizeList(const Options &options) {
+  return absl::StrSplit(options.sizes, absl::ByAnyChar(", \t\n"),
+                        absl::SkipEmpty());
+}
+
+// The cquery expression of the tests of `size` this invocation may run. Tests
+// tagged `manual` run only when asked for by name (the
+// stress_random_test_*): `bazel test //...` skips them, and so must this. With
+// --tag only the tests with that tag; without, none tagged `xfstests` (they
+// are the `xfstests` job's).
+std::string Query(const Options &options, std::string_view size) {
+  if (!options.tag.empty()) {
+    return absl::StrCat("attr(size, '^", size, "$', attr(tags, '", options.tag,
+                        "', tests(//...))) except attr(tags, 'manual', "
+                        "tests(//...))");
+  }
+  return absl::StrCat("attr(size, '^", size,
+                      "$', tests(//...)) except attr(tags, "
+                      "'manual|xfstests', tests(//...))");
+}
+
+struct SuiteTest {
+  std::string size;
+  std::string label;
+};
+
+bool IsSanitizer(const Options &options) {
+  return std::ranges::any_of(options.config_args, [](const std::string &arg) {
+    return arg == "--config=asan" || arg == "--config=ubsan";
+  });
+}
+
+// In the order the lists give them, a label in both twice: it is the order of
+// the `-LABEL` arguments of `bazel test`.
+std::vector<std::string> ExcludedLabels(const Options &options,
+                                        const Environment &environment) {
+  std::vector<std::string> excluded;
+  if (!environment.kvm) {
+    excluded.insert(excluded.end(), std::begin(kWithoutKvmExcluded),
+                    std::end(kWithoutKvmExcluded));
+  }
+  if (IsSanitizer(options) && !options.weekly) {
+    excluded.insert(excluded.end(), std::begin(kSanitizerWeeklyTests),
+                    std::end(kSanitizerWeeklyTests));
+  }
+  return excluded;
+}
+
+std::vector<std::string> Argv(std::span<const std::string_view> prefix,
+                              std::vector<std::string> rest) {
+  std::vector<std::string> argv(prefix.begin(), prefix.end());
+  argv.insert(argv.end(), std::make_move_iterator(rest.begin()),
+              std::make_move_iterator(rest.end()));
+  return argv;
+}
+
+// The output of a Bazel command of the listing, or why it failed. A command
+// that ran and failed is Aborted: Bazel said why on standard error.
+absl::StatusOr<std::string> Capture(Host &host,
+                                    std::vector<std::string> command) {
+  ASSIGN_OR_RETURN(ProcessResult result,
+                   host.Run(Argv(kGate, std::move(command)), true));
+  if (result.exit_code != 0) {
+    return AbortedErrorBuilder() << "exit " << result.exit_code;
+  }
+  return std::move(result.output);
+}
+
+// The `SIZE LABEL` pairs of one size the configuration can build: the labels
+// `bazel query` lists, less the ones `bazel cquery` of exactly those labels
+// finds incompatible.
+absl::Status ListSize(const Options &options, std::string_view size, Host &host,
+                      std::vector<SuiteTest> &listing) {
+  ASSIGN_OR_RETURN(
+      std::string output,
+      Capture(host, {"query", Query(options, size), "--output=label"}));
+  std::string_view names = output;
+  while (absl::ConsumeSuffix(&names, "\n")) {
+  }
+  if (names.empty()) return absl::OkStatus();
+  // One label per line: query takes any white space between them.
+  // --query_file: `bazel help cquery --long` says "query will read the
+  // query from the file named here"; a command line holds fewer labels.
+  ASSIGN_OR_RETURN(std::string path,
+                   host.WriteTemporaryFile(absl::StrCat("set(", names, ")\n")));
+  std::vector<std::string> cquery = {"cquery"};
+  cquery.insert(cquery.end(), options.config_args.begin(),
+                options.config_args.end());
+  cquery.emplace_back(absl::StrCat("--query_file=", path));
+  cquery.emplace_back("--output=starlark");
+  cquery.emplace_back(
+      "--starlark:expr='' if 'IncompatiblePlatformProvider' in "
+      "str(providers(target)) else str(target.label)");
+  absl::StatusOr<std::string> compatible = Capture(host, std::move(cquery));
+  host.RemoveFile(path);
+  if (!compatible.ok()) return compatible.status();
+  for (std::string_view line : absl::StrSplit(*compatible, '\n')) {
+    std::vector<std::string_view> fields =
+        absl::StrSplit(line, absl::ByAnyChar(" \t\r\f\v"), absl::SkipEmpty());
+    if (fields.empty()) continue;
+    std::string_view label = fields.front();
+    absl::ConsumePrefix(&label, "@@");
+    listing.push_back({.size = std::string(size), .label = std::string(label)});
+  }
+  return absl::OkStatus();
+}
+
+// The `SIZE LABEL` pairs the tests this invocation may run, before sharding.
+// `bazel query` lists the set without analysing it, so the `manual` fixture
+// //third_party/tlaplus:tlc_classes_test_unknown_fixture, which fails analysis
+// by design, is only named and dropped by `except`; cquery of the expression
+// would analyse `tests(//...)` and fail. Either failing fails the listing (no
+// --keep_going: a test whose analysis breaks must not drop out).
+absl::StatusOr<std::vector<SuiteTest>> ListSuite(const Options &options,
+                                                 Host &host) {
+  std::vector<SuiteTest> listing;
+  for (const std::string &size : SizeList(options)) {
+    RETURN_IF_ERROR(ListSize(options, size, host, listing));
+  }
+  return listing;
+}
+
+// Whether `text` is all decimal digits (and not empty).
+bool IsNumber(std::string_view text) {
+  return !text.empty() && std::ranges::all_of(text, absl::ascii_isdigit);
+}
+
+// The labels of shard `index` of `count`, dealt out as .github/ci/shard.sh
+// dealt them: sorted (small, medium, large, enormous, then by label, without
+// duplicates) and dealt by position modulo `count`, so every target is in
+// exactly one shard, the order is stable, and each size is spread evenly.
+// The exit status of a command that cannot deal (2 for a `shard` that is no
+// I/N, 1 for an unknown size), with the reason written, else 0.
+int Deal(std::string_view shard, const std::vector<SuiteTest> &listing,
+         Host &host, std::vector<std::string> &targets) {
+  std::string_view index_text = shard.substr(0, shard.rfind('/'));
+  std::string_view count_text = shard.substr(shard.find('/') + 1);
+  uint64_t index = 0;
+  uint64_t count = 0;
+  if (!IsNumber(index_text) || !IsNumber(count_text) ||
+      !absl::SimpleAtoi(index_text, &index) ||
+      !absl::SimpleAtoi(count_text, &count) || count < 1 || index >= count) {
+    host.Err(
+        absl::StrCat("usage: ", kShardScript, " I N   (0 <= I < N, N >= 1)\n"));
+    return 2;
+  }
+  std::set<std::pair<size_t, std::string>> sorted;
+  bool unknown = false;
+  for (const SuiteTest &test : listing) {
+    const auto *rank = std::ranges::find(kSizeRanks, test.size);
+    if (rank == std::end(kSizeRanks)) {
+      host.Err(absl::StrCat("shard.sh: unknown size \"", test.size, "\" for ",
+                            test.label, "\n"));
+      unknown = true;
+    } else {
+      sorted.emplace(static_cast<size_t>(rank - std::begin(kSizeRanks)),
+                     test.label);
+    }
+  }
+  if (unknown) return 1;
+  uint64_t position = 0;
+  for (const auto &entry : sorted) {
+    if (position++ % count == index) targets.push_back(entry.second);
+  }
+  return 0;
+}
+
+// What the listing keeps: with --weekly only the weekly deferred tests, and
+// never one of `excluded`.
+void Filter(const Options &options, const std::vector<std::string> &excluded,
+            std::vector<SuiteTest> &listing) {
+  if (options.weekly) {
+    std::erase_if(listing, [](const SuiteTest &test) {
+      return std::ranges::find(kSanitizerWeeklyTests, test.label) ==
+             std::end(kSanitizerWeeklyTests);
+    });
+  }
+  std::set<std::string> dropped(excluded.begin(), excluded.end());
+  std::erase_if(listing, [&dropped](const SuiteTest &test) {
+    return dropped.contains(test.label);
+  });
+}
+
+// The listing failed: say so, and why where Bazel did not.
+int ListingFailed(const Options &options, const absl::Status &failed,
+                  Host &host) {
+  if (!absl::IsAborted(failed)) {
+    host.Err(absl::StrCat(kLogPrefix, failed.ToString(), "\n"));
+  }
+  host.Err(absl::StrCat(
+      kLogPrefix, "the listing of the tests failed (sizes ", options.sizes,
+      "): a failed listing is no answer, not an empty one\n"));
+  return 1;
+}
+
+// Chooses the targets of shard `shard` into `targets`. The exit status of a
+// run that goes no further, or none to go on with `targets`.
+std::optional<int> ChooseShard(const Options &options, std::string_view shard,
+                               const std::vector<std::string> &excluded,
+                               Host &host, std::vector<std::string> &targets) {
+  absl::StatusOr<std::vector<SuiteTest>> listing = ListSuite(options, host);
+  if (!listing.ok()) return ListingFailed(options, listing.status(), host);
+  Filter(options, excluded, *listing);
+  if (listing->empty()) {
+    host.Err(absl::StrCat(
+        kLogPrefix, "the listing is empty (sizes ", options.sizes,
+        options.tag.empty() ? "" : absl::StrCat(", tag ", options.tag),
+        "): a run that tests nothing is no answer\n"));
+    return 1;
+  }
+  std::vector<std::string> dealt;
+  if (int failed = Deal(shard, *listing, host, dealt); failed != 0) {
+    return failed;
+  }
+  host.Err(absl::StrCat(kLogPrefix, "shard ", shard, " of sizes ",
+                        options.sizes, ": ", dealt.size(), " test targets\n"));
+  // The evidence of a large-tier pass is this log (tools/agents/large_tier.py):
+  // Bazel's summary names neither the tests the run was to test nor their
+  // sizes.
+  std::set<std::string> kept(dealt.begin(), dealt.end());
+  for (const SuiteTest &test : *listing) {
+    if (kept.contains(test.label)) {
+      host.Err(absl::StrCat(kLogPrefix, "listed ", test.size, " ", test.label,
+                            "\n"));
+    }
+  }
+  if (dealt.empty()) {
+    // Only a shard of N dealt out of fewer than N targets: the listing is
+    // not empty (above).
+    host.Err(absl::StrCat(kLogPrefix, "nothing to test in this shard\n"));
+    return 0;
+  }
+  targets = std::move(dealt);
+  return std::nullopt;
+}
+
+// The options of `bazel test` that write the profile: where CI wants it.
+// Fails when the directory of the profile cannot be made.
+absl::StatusOr<std::vector<std::string>> ProfileArgs(std::string_view profile,
+                                                     Host &host) {
+  std::string directory = std::filesystem::path(profile).parent_path().string();
+  RETURN_IF_ERROR(host.MakeDirectories(directory.empty() ? "." : directory));
+  // The label and primary output let tools/ci_profile.py tell a third-party
+  // action from ours. The compact execution log (zstd; 0.9 MB for a fast-tier
+  // run) shows what each spawn ran and whether it hit the cache.
+  std::string_view base = profile;
+  absl::ConsumeSuffix(&base, ".json.gz");
+  return std::vector<std::string>{
+      absl::StrCat("--profile=", profile), "--generate_json_trace_profile",
+      "--experimental_profile_include_target_label",
+      "--experimental_profile_include_primary_output",
+      absl::StrCat("--execution_log_compact_file=", base, ".execlog.zst")};
+}
+
+// The name of the directory that keeps a failed run's logs: the arguments
+// with every character but a letter, a digit or a newline an underscore (the
+// shell's `tr -c 'A-Za-z0-9\n' _`), or "all" without arguments.
+std::string LogLabel(std::span<const std::string> args) {
+  std::string joined = absl::StrJoin(args, " ");
+  if (joined.empty()) joined = "all";
+  for (char &c : joined) {
+    if (!absl::ascii_isalnum(static_cast<unsigned char>(c)) && c != '\n') {
+      c = '_';
+    }
+  }
+  std::string_view label = joined;
+  while (absl::ConsumeSuffix(&label, "\n")) {
+  }
+  return std::string(label);
+}
+
+// `bazel test` of `targets`, and when it fails the logs of the run kept.
+int RunTest(std::span<const std::string> args, const Options &options,
+            const Environment &environment,
+            const std::vector<std::string> &targets, Host &host) {
+  std::vector<std::string> test = {"test", "--keep_going"};
+  if (!environment.profile.empty()) {
+    absl::StatusOr<std::vector<std::string>> profile =
+        ProfileArgs(environment.profile, host);
+    if (!profile.ok()) {
+      host.Err(absl::StrCat(kLogPrefix, profile.status().ToString(), "\n"));
+      return 1;
+    }
+    test.insert(test.end(), profile->begin(), profile->end());
+  }
+  test.insert(test.end(), options.bazel_args.begin(), options.bazel_args.end());
+  test.emplace_back("--");
+  test.insert(test.end(), targets.begin(), targets.end());
+  absl::StatusOr<ProcessResult> ran = host.Run(Argv(kGate, test), false);
+  int status = kCommandNotRun;
+  if (ran.ok()) {
+    status = ran->exit_code;
+  } else {
+    host.Err(absl::StrCat(kLogPrefix, ran.status().ToString(), "\n"));
+  }
+  if (status != 0) {
+    // Keep the logs of this invocation (the next one may use another
+    // configuration, and bazel-testlogs only follows the latest). A `bazel
+    // test` that could not start counts: the logs of an earlier run of the
+    // job are still there.
+    host.Run(
+            std::vector<std::string>{std::string(kCollectLogs), LogLabel(args)},
+            false)
+        .IgnoreError();
+  }
+  return status;
+}
+
+// Whether the xfstests shards (--tag=xfstests...) test nothing here. They need
+// KVM: under TCG one takes hours (the generic tests are file system work for
+// the guest's own CPU) and a backing file system's six would not fit a job.
+// Says so in the log.
+bool SkipsXfstests(const Options &options, const Environment &environment,
+                   Host &host) {
+  if (!absl::StartsWith(options.tag, "xfstests") || options.list ||
+      options.print_queries || environment.kvm) {
+    return false;
+  }
+  host.Err(absl::StrCat(kLogPrefix,
+                        "no KVM on this runner: the xfstests shards (--tag=",
+                        options.tag, ") are not run\n"));
+  return true;
+}
+
+// Everything, less the tests `excluded`.
+std::vector<std::string> WholeSuite(const std::vector<std::string> &excluded) {
+  std::vector<std::string> targets = {"//..."};
+  for (const std::string &label : excluded) {
+    targets.emplace_back(absl::StrCat("-", label));
+  }
+  return targets;
+}
+
+}  // namespace
+
+int Drive(std::span<const std::string> args, const Environment &environment,
+          Host &host) {
+  Options options = ParseOptions(args);
+  if (SkipsXfstests(options, environment, host)) return 0;
+  if (options.print_queries) {
+    for (const std::string &size : SizeList(options)) {
+      host.Out(absl::StrCat(Query(options, size), "\n"));
+    }
+    return 0;
+  }
+
+  std::vector<std::string> excluded = ExcludedLabels(options, environment);
+  std::vector<std::string> targets;
+  // A tag or --weekly selects test targets, which only the shard path lists.
+  std::string shard = options.shard;
+  if (shard.empty() && (!options.tag.empty() || options.weekly)) {
+    shard = "0/1";
+  }
+  if (shard.empty()) {
+    targets = WholeSuite(excluded);
+  } else if (std::optional<int> done =
+                 ChooseShard(options, shard, excluded, host, targets)) {
+    return *done;
+  }
+  if (options.list) {
+    for (const std::string &target : targets) {
+      host.Out(absl::StrCat(target, "\n"));
+    }
+    return 0;
+  }
+  return RunTest(args, options, environment, targets, host);
+}
+
+}  // namespace dcfs::ci

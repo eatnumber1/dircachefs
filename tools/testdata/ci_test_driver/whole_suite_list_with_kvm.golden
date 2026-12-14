@@ -1,0 +1,10 @@
+args: [--list]
+DCFS_CI_KVM: 1
+DCFS_CI_PROFILE: unset
+exit status: 0
+profile directory made: none
+== standard output ==
+//...
+== standard output and error, in the order written ==
+//...
+== calls ==

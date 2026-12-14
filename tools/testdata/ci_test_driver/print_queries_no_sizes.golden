@@ -1,0 +1,8 @@
+args: [--print-queries] [--sizes=]
+DCFS_CI_KVM: unset
+DCFS_CI_PROFILE: unset
+exit status: 0
+profile directory made: none
+== standard output ==
+== standard output and error, in the order written ==
+== calls ==

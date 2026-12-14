@@ -427,6 +427,7 @@ SHIPPED_BINARIES = [
     "//test/qemu:pressure_probe",
     "//tools:atime_results",
     "//tools:banned_symbols_fixture",
+    "//tools:ci_test_driver",
     "//tools:fhtest",
     "//tools:gated_files_tool",
     "//tools:repro_date_fixture",
@@ -1111,6 +1112,92 @@ cc_test(
     deps = [
         "//dcfs/testonly:assert_ok_and_assign",
         ":script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# CI's test driver (it was .github/ci/test.sh): what it does is the driver
+# library's, over a Host; the system's host and the binary come after.
+cc_library(
+    name = "ci_driver",
+    srcs = ["ci_test_driver.cc"],
+    hdrs = ["ci_test_driver.h"],
+    deps = [
+        "//dcfs:status",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "ci_system_host",
+    srcs = ["ci_system_host.cc"],
+    hdrs = ["ci_system_host.h"],
+    deps = [
+        ":ci_driver",
+        ":process_runner",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# From the checkout:
+#   python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver
+#       -- --config=fast
+cc_binary(
+    name = "ci_test_driver",
+    srcs = ["ci_test_driver_main.cc"],
+    deps = [
+        ":ci_system_host",
+        ":ci_driver",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The cases that pin the driver and the stand-in for the Bazel gate they run
+# against; goldens in testdata/ci_test_driver/.
+cc_library(
+    name = "ci_driver_cases",
+    testonly = True,
+    srcs = ["ci_driver_cases.cc"],
+    hdrs = ["ci_driver_cases.h"],
+    deps = [
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The driver's cases and goldens, over a scripted Host.
+qemu_cc_test(
+    name = "ci_test_driver_test",
+    size = "small",
+    srcs = ["ci_test_driver_test.cc"],
+    data = glob(["testdata/ci_test_driver/*.golden"]),
+    deps = [
+        ":ci_driver",
+        ":ci_driver_cases",
+        ":ci_system_host",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

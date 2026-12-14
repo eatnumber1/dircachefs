@@ -1,0 +1,25 @@
+args: [--config=fast] [--test_output=errors]
+DCFS_CI_KVM: 1
+DCFS_CI_PROFILE: unset
+exit status: 3
+profile directory made: none
+== standard output ==
+bazel test ran
+== standard output and error, in the order written ==
+bazel test ran
+bazel test said so
+== calls ==
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [test]
+  [--keep_going]
+  [--config=fast]
+  [--test_output=errors]
+  [--]
+  [//...]
+call:
+  [./.github/ci/collect-logs.sh]
+  [__config_fast___test_output_errors]

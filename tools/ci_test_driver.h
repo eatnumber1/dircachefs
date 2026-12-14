@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// CI's test driver (it was .github/ci/test.sh): `bazel test` of the suite or
+// of one shard of it, through the Bazel gate. The arguments are Bazel's, bar
+// the ones named in kUsage, which the driver consumes. The effects (running
+// programs, files, output) are a Host's, so a test scripts them.
+#ifndef DCFS_TOOLS_CI_TEST_DRIVER_H_
+#define DCFS_TOOLS_CI_TEST_DRIVER_H_
+
+#include <span>
+#include <string>
+#include <string_view>
+
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+
+namespace dcfs::ci {
+
+struct ProcessResult {
+  int exit_code = 0;
+  std::string output;  // the standard output, when it was asked for
+};
+
+class Host {
+ public:
+  Host() = default;
+  Host(const Host &) = delete;
+  Host &operator=(const Host &) = delete;
+  Host(Host &&) = delete;
+  Host &operator=(Host &&) = delete;
+  virtual ~Host() = default;
+
+  // Runs `argv` to its end; argv[0] is looked up in PATH unless it has a '/'.
+  // The child's standard error is the caller's. Its standard output is
+  // returned when `capture_stdout`, else the caller's. A child that dies of
+  // a signal has exit code 128 plus the signal, as a shell reports it.
+  virtual absl::StatusOr<ProcessResult> Run(std::span<const std::string> argv,
+                                            bool capture_stdout) = 0;
+  // mkdir -p.
+  virtual absl::Status MakeDirectories(std::string_view path) = 0;
+  // A new file holding `contents`; its path.
+  virtual absl::StatusOr<std::string> WriteTemporaryFile(
+      std::string_view contents) = 0;
+  virtual void RemoveFile(std::string_view path) = 0;
+  // Standard output and standard error, written at once.
+  virtual void Out(std::string_view text) = 0;
+  virtual void Err(std::string_view text) = 0;
+};
+
+// The environment variables the driver reads.
+struct Environment {
+  bool kvm = false;     // DCFS_CI_KVM is 1
+  std::string profile;  // DCFS_CI_PROFILE, or empty
+};
+
+// Runs the driver on `args` (the command line without the program's name);
+// the exit status of the command.
+int Drive(std::span<const std::string> args, const Environment &environment,
+          Host &host);
+
+}  // namespace dcfs::ci
+
+#endif  // DCFS_TOOLS_CI_TEST_DRIVER_H_

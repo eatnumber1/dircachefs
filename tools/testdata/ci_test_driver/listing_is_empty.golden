@@ -1,0 +1,17 @@
+args: [--shard=0/1] [--sizes=medium]
+DCFS_CI_KVM: 1
+DCFS_CI_PROFILE: unset
+exit status: 1
+profile directory made: none
+== standard output ==
+== standard output and error, in the order written ==
+test.sh: the listing is empty (sizes medium): a run that tests nothing is no answer
+== calls ==
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [query]
+  [attr(size, \'^medium$\', tests(//...)) except attr(tags, \'manual|xfstests\', tests(//...))]
+  [--output=label]

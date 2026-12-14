@@ -1,0 +1,26 @@
+args: [--config=fast]
+DCFS_CI_KVM: 1
+DCFS_CI_PROFILE: job.json.gz
+exit status: 0
+profile directory made: .
+== standard output ==
+bazel test ran
+== standard output and error, in the order written ==
+bazel test ran
+bazel test said so
+== calls ==
+call:
+  [python3]
+  [-I]
+  [tools/agents/bazel_gate.py]
+  [bazel]
+  [test]
+  [--keep_going]
+  [--profile=job.json.gz]
+  [--generate_json_trace_profile]
+  [--experimental_profile_include_target_label]
+  [--experimental_profile_include_primary_output]
+  [--execution_log_compact_file=job.execlog.zst]
+  [--config=fast]
+  [--]
+  [//...]

@@ -1,0 +1,9 @@
+args: [--tag=xfstests-ext4] [--sizes=large]
+DCFS_CI_KVM: unset
+DCFS_CI_PROFILE: unset
+exit status: 0
+profile directory made: none
+== standard output ==
+== standard output and error, in the order written ==
+test.sh: no KVM on this runner: the xfstests shards (--tag=xfstests-ext4) are not run
+== calls ==
