@@ -34,7 +34,8 @@ TEST(NoRemoteExecBudgetsTest, EverySmpTestIsTagged) {
     tagged.insert(line);
   }
   const std::vector<std::string> smp = ReadLines("NEEDS_SMP_TESTS");
-  ASSERT_FALSE(smp.empty()) << "no test is tagged needs-smp";
+  // No test declares the need since 2026-12-13 (row F1510): the list may be
+  // empty, and the check holds for the next test that does.
   std::vector<std::string> untagged;
   for (const std::string &label : smp) {
     if (!tagged.contains(label)) {

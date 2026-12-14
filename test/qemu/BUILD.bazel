@@ -3367,12 +3367,16 @@ qemu_test_matrix(
 [qemu_test(
     name = "stress_random_test_" + fstype,
     cpus = 2,
-    needs = ["smp"],
+    # fsstress -p 8. Not `needs = ["smp"]` (row F1510, russ 2026-12-13).
     disks = [("vdb", fstype, "512M")],
     guest_script = "guest/stress_random.sh",
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "enormous",
-    tags = ["manual"],
+    # Emulated on an executor, 3468 s (ext4) of the 3600 s limit on 2026-12-13,
+    # 1489 s (xfs) and 1810 s (btrfs): the executors are of two speeds, the
+    # slower about 1.9 times, and on it ext4 would time out. So ext4 stays on
+    # this machine (no-remote-exec, row F1510).
+    tags = ["manual"] + (["no-remote-exec"] if fstype == "ext4" else []),
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
 # Step 23.5: a mount point or btrfs subvolume below the source is a stub
@@ -4082,18 +4086,15 @@ qemu_test(
 qemu_test(
     name = "bench_full_test",
     cpus = 2,
-    needs = ["smp"],  # the client and the daemon overlap
     disks = [
         ("vdb", "ext4", "4G"),
         ("vdc", "ext4", "320M"),
     ],
     guest_script = "guest/bench_full.sh",
-    # no-remote-exec: under TCG the guest failed after 1740 s.
     # Postsubmit (russ, 2026-12-12): it prints numbers and has no verdict, so
     # no landing waits for it; bench_smoke_test is the check that it runs.
     tags = [
         "manual",
-        "no-remote-exec",
         "postsubmit",
     ],
     mem = 896,  # peak 569 MiB (slab 426)
@@ -4119,7 +4120,6 @@ qemu_test(
 qemu_test(
     name = "bench_readdir_test",
     cpus = 2,
-    needs = ["smp"],  # the client and the daemon overlap
     disks = [
         ("vdb", "ext4", "1G"),
         ("vdc", "ext4", "320M"),
@@ -4143,7 +4143,6 @@ qemu_test(
 qemu_test(
     name = "bench_write_test",
     cpus = 2,
-    needs = ["smp"],
     disks = [
         ("vdb", "ext4", "320M"),
         ("vdc", "ext4", "320M"),
@@ -6202,20 +6201,6 @@ test_suite(
         "//dcfs:__pkg__",
         "//tools:__pkg__",
     ],
-)
-
-# The manual tests that declare needs = ["smp"], which every_test leaves out,
-# for //tools:needs_smp_tests: a new manual test with the need is added here.
-test_suite(
-    name = "manual_smp_tests",
-    tags = ["manual"],
-    tests = [
-        ":bench_write_test",
-        ":stress_random_test_btrfs",
-        ":stress_random_test_ext4",
-        ":stress_random_test_xfs",
-    ],
-    visibility = ["//tools:__pkg__"],
 )
 
 # The commands run-qemu.sh runs on the host, links to the declared busybox

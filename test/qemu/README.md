@@ -781,16 +781,21 @@ tag and a comment naming why:
   when an untagged test's own script or source reads the accelerator:
   `DCFS_FORCE_TCG`, `DCFS_ACCEL`, `dcfs_accel`, `/dev/kvm`, the CPUID
   hypervisor signature);
-- it needs two vCPUs running at the same time: race tests require KVM
-  (QEMU's TCG runs vCPUs as threads too, but the interleavings a race test
-  looks for are the hardware's). It declares `needs = ["smp"]` (`qemu_test`,
-  `qemu_test_matrix` and `qemu_cc_test`; `needs_refusal` in `refusals.bzl`
-  refuses any other need, and `smp` with fewer than two `cpus`), and the
-  macro adds `no-remote-exec` and a marker, `needs-smp`;
+- it needs two vCPUs running at the same time, which is a claim about the
+  accelerator: `needs = ["smp"]` (`qemu_test`, `qemu_test_matrix` and
+  `qemu_cc_test`; `needs_refusal` in `refusals.bzl` refuses any other need,
+  and `smp` with fewer than two `cpus`) makes the macro add
+  `no-remote-exec` and a marker, `needs-smp`;
   `//tools:no_remote_exec_budgets_test` fails when a `needs-smp` test lacks
-  the tag. The sixteen: `cpus_test`, the three flight tests, the six
-  `stress_short` and `stress_long` tests, the three `stress_random` tests,
-  `bench_full_test`, `bench_readdir_test` and `bench_write_test`.
+  the tag. russ's rule was "race tests require KVM: the interleavings they
+  look for are the hardware's", and he lifted it on 2026-12-13 (row F1510)
+  for the six `stress_short` and `stress_long` tests ("1. Yes.") and, the
+  same day, for `stress_random_test_xfs` and `_btrfs`, `bench_full_test`,
+  `bench_readdir_test` and `bench_write_test` ("Yes"; `stress_random_test_ext4`
+  took 3468 s of its 3600 s emulated and keeps the tag): an executor gives a
+  test three CPUs, and QEMU's TCG runs each vCPU on a host thread of its
+  own. Nobody has measured whether emulation finds the races KVM does.
+  No test declares the need today.
 
 A test with two vCPUs and no `smp` need runs remotely like any other: two
 vCPUs are for speed, not for parallelism the verdict depends on.

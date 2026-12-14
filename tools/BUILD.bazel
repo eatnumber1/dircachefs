@@ -1986,28 +1986,27 @@ genquery(
     scope = MANUAL_TEST_ROOTS,
 )
 
-# The tests tagged no-remote-exec, for no_remote_exec_budgets_test (and the
-# manual ones that declare the smp need, which the package suites leave out).
+# The tests tagged no-remote-exec, for no_remote_exec_budgets_test.
 genquery(
     name = "no_remote_exec_tests",
     expression = "attr(tags, 'no-remote-exec', tests(set(%s)))" % (
-        " ".join(TEST_ROOTS + ["//test/qemu:manual_smp_tests"])
+        " ".join(TEST_ROOTS)
     ),
     opts = ["--output=label"],
-    scope = TEST_ROOTS + ["//test/qemu:manual_smp_tests"],
+    scope = TEST_ROOTS,
 )
 
 # The tests that declare needs = ["smp"] (the macros add the tag needs-smp),
 # for no_remote_exec_budgets_test: each must carry no-remote-exec.
 genquery(
     name = "needs_smp_tests",
-    # The package suites leave out manual tests, so the manual ones that
-    # declare the need are listed in //test/qemu:manual_smp_tests.
+    # No test declares the need today (row F1510, russ 2026-12-13); the scope
+    # takes the manual tests too, so a manual race test is seen.
     expression = "attr(tags, 'needs-smp', tests(set(%s)))" % (
-        " ".join(TEST_ROOTS + ["//test/qemu:manual_smp_tests"])
+        " ".join(TEST_ROOTS + MANUAL_TEST_ROOTS)
     ),
     opts = ["--output=label"],
-    scope = TEST_ROOTS + ["//test/qemu:manual_smp_tests"],
+    scope = TEST_ROOTS + MANUAL_TEST_ROOTS,
 )
 
 # A test that declares the smp need carries no-remote-exec: race tests
