@@ -113,14 +113,17 @@ class SliceRunner : public CommandRunner {
     constexpr size_t kBazelArg = 3;
     constexpr size_t kCommandArg = 4;
     if (argv.size() <= kCommandArg || argv[0] != "python3" || argv[1] != "-I" ||
-        argv[kBazelArg] != "bazel" || argv[kCommandArg] != "test") {
+        argv[kBazelArg] != "bazel" ||
+        (argv[kCommandArg] != "test" && argv[kCommandArg] != "query")) {
       return std::nullopt;
+    }
+    if (argv[kCommandArg] == "query") {
+      return CommandResult{.exit_code = query_exit, .output = query_output};
     }
     if (head != "aaaa") {
       return CommandResult{.output = "//dcfs:x_test PASSED in 1s\n"};
     }
-    return CommandResult{.exit_code = kBazelTestsFailed,
-                         .output = first_output};
+    return CommandResult{.exit_code = first_exit, .output = first_output};
   }
 
   std::string touched = "A\tdcfs/x_test.cc\n";
@@ -128,11 +131,21 @@ class SliceRunner : public CommandRunner {
   std::string graph = kGraph;
   std::string list = kList;
   std::string first_output = "//dcfs:x_test FAILED in 1s\n";
-  bool unreadable = false;  // `cat` of the graph files fails
+  int query_exit = 0;  // of a `bazel query`, which prints query_output
+  std::string query_output;
+  int first_exit = kBazelTestsFailed;  // of Bazel's run at the first commit
+  bool unreadable = false;             // `cat` of the graph files fails
   std::string head;
   std::vector<std::string> calls;
   std::string cwd_at_first_call;
 };
+
+constexpr int kQueryFailed = 7;  // Bazel's exit of a failed query
+
+// The line the log puts over the output of the `bazel test` the check runs.
+constexpr char kTestCommand[] =
+    "$ bazel test --keep_going --test_output=errors --color=no --curses=no "
+    "//dcfs:x_test\n";
 
 ToolArgs Slice() {
   absl::StatusOr<std::string> directory =
@@ -191,7 +204,61 @@ TEST(RunToolTest, BazelsOutputOfTheFirstRunIsAppendedToTheLog) {
   ASSERT_EQ(RunTool(args, runner).exit_code, 0);
   ASSERT_OK_AND_ASSIGN(std::string log,
                        testonly::ReadFileToString(args.bazel_log));
-  EXPECT_EQ(log, "//dcfs:x_test FAILED in 1s\n//dcfs:x_test FAILED in 1s\n");
+  std::string once = absl::StrCat(kTestCommand, "//dcfs:x_test FAILED in 1s\n");
+  EXPECT_EQ(log, absl::StrCat(once, once));
+}
+
+TEST(RunToolTest, BazelsOutputIsKeptWhenTheRunEndsWithNoVerdict) {
+  SliceRunner runner;
+  // The build fails, no target has a line, and the one failed action says
+  // nothing of the tree: the question has no verdict, after Bazel ran.
+  runner.first_exit = 1;
+  runner.first_output =
+      "ERROR: /ws/dcfs/BUILD:1:1: Executing genrule //dcfs:g failed: "
+      "(Exit 1): bash failed: boom\n";
+  ToolArgs args = Slice();
+  args.question_mode = true;
+  args.required_files = {"dcfs/x_test.cc"};
+  args.bazel_log = absl::StrCat(args.test_list, ".log");
+  ToolResult result = RunTool(args, runner);
+  EXPECT_EQ(result.exit_code, 2) << result.out << result.err;
+  EXPECT_THAT(result.err, HasSubstr("left without a verdict"));
+  EXPECT_THAT(testonly::ReadFileToString(args.bazel_log),
+              absl_testing::IsOkAndHolds(
+                  absl::StrCat(kTestCommand, runner.first_output)));
+}
+
+TEST(RunToolTest, TheFullOutputOfAFailedQueryIsKeptWhenItEndsWithNoVerdict) {
+  SliceRunner runner;
+  runner.query_exit = kQueryFailed;
+  runner.query_output =
+      "WARNING: a harmless warning\nERROR: the query broke\ndetail line\n";
+  ToolArgs args = Slice();
+  args.question_mode = true;
+  args.required_files = {"dcfs/x_test.cc"};
+  args.bazel_log = absl::StrCat(args.test_list, ".log");
+  ToolResult result = RunTool(args, runner);
+  EXPECT_EQ(result.exit_code, 2) << result.out << result.err;
+  EXPECT_THAT(result.err, HasSubstr("bazel query"));
+  EXPECT_THAT(testonly::ReadFileToString(args.bazel_log),
+              absl_testing::IsOkAndHolds(HasSubstr(runner.query_output)));
+}
+
+TEST(RunToolTest, ACheckFailureAndAnUnwritableLogAreBothReported) {
+  SliceRunner runner;
+  runner.first_exit = 1;
+  runner.first_output =
+      "ERROR: /ws/dcfs/BUILD:1:1: Executing genrule //dcfs:g failed: "
+      "(Exit 1): bash failed: boom\n";
+  ToolArgs args = Slice();
+  args.question_mode = true;
+  args.required_files = {"dcfs/x_test.cc"};
+  args.bazel_log = "/nonexistent-directory/bazel.log";
+  ToolResult result = RunTool(args, runner);
+  EXPECT_EQ(result.exit_code, 2);
+  EXPECT_THAT(result.err,
+              testing::ContainsRegex("left without a verdict.*cannot write "
+                                     "/nonexistent-directory"));
 }
 
 TEST(RunToolTest, ALogThatCannotBeWrittenIsNoVerdict) {

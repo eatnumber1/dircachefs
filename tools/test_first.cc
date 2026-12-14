@@ -4876,7 +4876,42 @@ absl::StatusOr<std::optional<Changes>> ClassifyForCheck(CommandRunner &runner,
 
 }  // namespace
 
-absl::StatusOr<Report> Check(CommandRunner &runner, const Options &options) {
+namespace {
+
+// Runs the commands of another runner and appends the output of each Bazel
+// command (one that starts with `bazel`, the query and info ones too) to
+// `kept`, in the order run, under a line naming it.
+class KeepingRunner : public CommandRunner {
+ public:
+  KeepingRunner(CommandRunner &inner, const std::vector<std::string> &bazel,
+                std::string &kept)
+      : inner_(inner), bazel_(bazel), kept_(kept) {}
+
+  absl::StatusOr<CommandResult> Run(
+      std::span<const std::string> argv) override {
+    absl::StatusOr<CommandResult> result = inner_.Run(argv);
+    if (result.ok() && !result->output.empty() && !bazel_.empty() &&
+        argv.size() >= bazel_.size() &&
+        std::ranges::equal(bazel_, argv.first(bazel_.size()))) {
+      absl::StrAppend(
+          &kept_, "$ ", absl::StrJoin(argv.subspan(bazel_.size() - 1), " "),
+          "\n", result->output, result->output.ends_with('\n') ? "" : "\n");
+    }
+    return result;
+  }
+
+ private:
+  CommandRunner &inner_;
+  const std::vector<std::string> &bazel_;
+  std::string &kept_;
+};
+
+}  // namespace
+
+absl::StatusOr<Report> Check(CommandRunner &base, const Options &options,
+                             std::string &bazel_output) {
+  bazel_output.clear();
+  KeepingRunner runner(base, options.bazel, bazel_output);
   // Nothing to default to: the plain `bazel` that an empty command would mean
   // is the ungated client (docs/rules/process/parallelism-and-budget.md), and
   // an empty argv would run `test` itself as the program.
@@ -4927,6 +4962,11 @@ absl::StatusOr<Report> Check(CommandRunner &runner, const Options &options) {
   }
   RETURN_IF_ERROR(restored);
   return report;
+}
+
+absl::StatusOr<Report> Check(CommandRunner &runner, const Options &options) {
+  std::string bazel_output;
+  return Check(runner, options, bazel_output);
 }
 
 namespace {

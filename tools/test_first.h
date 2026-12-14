@@ -293,6 +293,12 @@ absl::StatusOr<std::vector<FileSide>> FileSides(CommandRunner &runner,
 // could not be made; a slice that fails it is a Report that is rejected.
 absl::StatusOr<Report> Check(CommandRunner &runner, const Options &options);
 
+// As above, and fills `bazel_output` with the output of the Bazel run the
+// check made, whether it succeeds or fails: an error after Bazel ran leaves
+// the output behind here.
+absl::StatusOr<Report> Check(CommandRunner &base, const Options &options,
+                             std::string &bazel_output);
+
 // The report as the text a merge record quotes.
 std::string FormatReport(const Report &report);
 

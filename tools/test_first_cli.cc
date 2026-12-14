@@ -112,6 +112,14 @@ absl::Status KeepLog(const std::string &path, const std::string &text) {
   return absl::OkStatus();
 }
 
+// Why there is no verdict when the log could not be written: the check's
+// cause first (if it failed), then the log's.
+std::string WithLogFailure(const absl::Status &check,
+                           const absl::Status &kept) {
+  if (check.ok()) return kept.ToString();
+  return absl::StrCat(check.ToString(), "; and ", kept.ToString());
+}
+
 }  // namespace
 
 ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
@@ -156,12 +164,12 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
                      .uncounted_files = args.uncounted_files,
                      .question_mode = args.question_mode,
                      .required_files = args.required_files};
-  absl::StatusOr<Report> report = Check(runner, options);
-  if (!report.ok()) return NoVerdict(report.status().ToString());
-  if (absl::Status kept = KeepLog(args.bazel_log, report->at_first.output);
-      !kept.ok()) {
-    return NoVerdict(kept.ToString());
+  std::string bazel_output;
+  absl::StatusOr<Report> report = Check(runner, options, bazel_output);
+  if (absl::Status kept = KeepLog(args.bazel_log, bazel_output); !kept.ok()) {
+    return NoVerdict(WithLogFailure(report.status(), kept));
   }
+  if (!report.ok()) return NoVerdict(report.status().ToString());
   return {.exit_code = report->Accepted() ? 0 : kExitRejected,
           .out = FormatReport(*report)};
 }
