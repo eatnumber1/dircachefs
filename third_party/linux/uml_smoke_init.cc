@@ -12,10 +12,17 @@
 
 #include <cerrno>
 #include <cstdio>
-#include <cstring>
 #include <string>
+#include <system_error>
 
 namespace {
+
+constexpr std::size_t kReadSize = 4096;
+
+// The text of errno `error` (strerror(3) is not thread-safe).
+std::string ErrorText(int error) {
+  return std::generic_category().message(error);
+}
 
 // Writes the file at `path` to standard output between marker lines, or the
 // reason it could not, so that the test's failure names it.
@@ -25,12 +32,13 @@ void Dump(const std::string &path) {
   if (file == nullptr) {
     std::perror(path.c_str());
   } else {
-    char buffer[4096];
-    std::size_t count;
-    while ((count = std::fread(buffer, 1, sizeof buffer, file)) > 0) {
-      std::fwrite(buffer, 1, count, stdout);
+    char buffer[kReadSize];
+    std::size_t count = std::fread(buffer, 1, sizeof buffer, file);
+    while (count > 0) {
+      (void)std::fwrite(buffer, 1, count, stdout);
+      count = std::fread(buffer, 1, sizeof buffer, file);
     }
-    std::fclose(file);
+    (void)std::fclose(file);
   }
   std::printf("UML-SMOKE-END %s\n", path.c_str());
 }
@@ -40,20 +48,20 @@ void Dump(const std::string &path) {
 // pid 1 keeps its own namespaces.
 void ProbeNamespaces() {
   std::printf("UML-SMOKE-BEGIN unshare\n");
-  std::fflush(stdout);
-  const pid_t child = fork();
+  (void)std::fflush(stdout);
+  pid_t child = fork();
   if (child == 0) {
     if (unshare(CLONE_NEWUSER | CLONE_NEWPID) != 0) {
-      std::printf("%s\n", std::strerror(errno));
+      std::printf("%s\n", ErrorText(errno).c_str());
     } else {
       std::printf("ok\n");
     }
-    std::fflush(stdout);
+    (void)std::fflush(stdout);
     _exit(0);
   }
   int status = 0;
   if (child < 0 || waitpid(child, &status, 0) != child) {
-    std::printf("fork or wait failed: %s\n", std::strerror(errno));
+    std::printf("fork or wait failed: %s\n", ErrorText(errno).c_str());
   }
   std::printf("UML-SMOKE-END unshare\n");
 }
@@ -68,7 +76,7 @@ int main() {
   Dump("/proc/filesystems");
   Dump("/proc/misc");
   ProbeNamespaces();
-  std::fflush(stdout);
+  (void)std::fflush(stdout);
   sync();
   // reboot(2) with POWER_OFF ends the UML process with status 0; pid 1
   // returning would panic the guest instead.

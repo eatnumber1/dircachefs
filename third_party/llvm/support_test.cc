@@ -10,7 +10,7 @@
 
 #include "gtest/gtest.h"
 #include "llvm/ADT/StringRef.h"
-#include "llvm/Config/llvm-config.h"
+#include "llvm/Config/llvm-config.h"  // IWYU pragma: keep (version macros)
 #include "llvm/Support/Compression.h"
 
 namespace {

@@ -54,7 +54,7 @@ import re
 
 import approved_macros
 
-OURS = re.compile(r"^(dcfs|tools|bench|test/qemu/guest)/")
+OURS = re.compile(r"^(dcfs|tools|bench|test/qemu/guest|third_party/(alpine|linux|llvm|ltp|pynfs|xfstests))/")
 FILE_SCOPE = "<file scope>"
 FUNCTION_RULE = "function"
 THIN_TWIN_RULE = "thin_syscall_twin"

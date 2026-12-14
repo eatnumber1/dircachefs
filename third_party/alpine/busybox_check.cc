@@ -66,7 +66,7 @@ absl::StatusOr<bool> IsStaticallyLinked(std::string_view path) {
   }
   for (size_t i = 0; i < header.e_phnum; ++i) {
     Elf64_Phdr program;
-    size_t at = header.e_phoff + i * header.e_phentsize;
+    size_t at = header.e_phoff + (i * header.e_phentsize);
     if (contents.size() < at + sizeof(program)) {
       return absl::InvalidArgumentError("program headers past the file's end");
     }
