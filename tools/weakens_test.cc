@@ -2022,6 +2022,71 @@ TEST(WeakensBuild, ASrcsElementAddedIsNoFinding) {
       IsEmpty());
 }
 
+// The findings of the commit that changes a BUILD file from `before` to
+// `after`, whose `git diff -U0` is `hunks`.
+std::vector<Finding> SuiteChange(const std::string &before,
+                                 const std::string &after,
+                                 const std::string &hunks) {
+  std::string diff =
+      "diff --git a/t/BUILD.bazel b/t/BUILD.bazel\n"
+      "--- a/t/BUILD.bazel\n"
+      "+++ b/t/BUILD.bazel\n" +
+      hunks;
+  ScriptedRunner runner = TwoCommits(diff, "1.1: change\n");
+  runner.answers[ShowFile(true, "t/BUILD.bazel")] = Exit(0, before);
+  runner.answers[ShowFile(false, "t/BUILD.bazel")] = Exit(0, after);
+  absl::StatusOr<Report> report = Check(runner, MakeOptions());
+  EXPECT_TRUE(report.ok()) << report.status();
+  if (!report.ok() || report->commits.empty()) return {};
+  return report->commits[0].findings;
+}
+
+constexpr char kSuiteOne[] =
+    "test_suite(\n"
+    "    name = 'daily',\n"
+    "    tests = [\n"
+    "        ':a_test',\n"
+    "    ],\n"
+    ")\n";
+constexpr char kSuiteTwo[] =
+    "test_suite(\n"
+    "    name = 'daily',\n"
+    "    tests = [\n"
+    "        ':a_test',\n"
+    "        ':b_test',\n"
+    "    ],\n"
+    ")\n";
+constexpr char kSuiteSwapped[] =
+    "test_suite(\n"
+    "    name = 'daily',\n"
+    "    tests = [\n"
+    "        ':b_test',\n"
+    "        ':a_test',\n"
+    "    ],\n"
+    ")\n";
+
+TEST(WeakensBuild, AnEntryRemovedFromATestSuiteIsAFinding) {
+  std::vector<Finding> findings =
+      SuiteChange(kSuiteTwo, kSuiteOne, "@@ -5 +4,0 @@\n-        ':b_test',\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].kind, FindingKind::kChangedValue);
+  EXPECT_EQ(findings[0].file, "t/BUILD.bazel");
+}
+
+TEST(WeakensBuild, AnEntryAddedToATestSuiteIsNoFinding) {
+  EXPECT_THAT(
+      SuiteChange(kSuiteOne, kSuiteTwo, "@@ -4,0 +5 @@\n+        ':b_test',\n"),
+      IsEmpty());
+}
+
+TEST(WeakensBuild, AReorderedTestSuiteIsNoFinding) {
+  EXPECT_THAT(SuiteChange(kSuiteTwo, kSuiteSwapped,
+                          "@@ -4,2 +4,2 @@\n-        ':a_test',\n"
+                          "-        ':b_test',\n+        ':b_test',\n"
+                          "+        ':a_test',\n"),
+              IsEmpty());
+}
+
 TEST(WeakensBuild, AnArgumentValueChangedIsAFinding) {
   EXPECT_THAT(BuildChange(TargetWith("--n=1", "--n=2"),
                           "@@ -10 +10 @@\n-        '--n=1',\n"

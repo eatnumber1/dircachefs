@@ -143,6 +143,13 @@ bool IsTestRule(const Place &place,
   return place.macro.ends_with("_test") || macros.contains(place.macro);
 }
 
+// Whether the line is an element of the `tests` of a `test_suite` call: a
+// schedule, not a test rule. A macro that wraps `test_suite` is not seen: it
+// builds the list from names, not quoted elements of a BUILD call.
+bool IsSuiteTests(const Place &place) {
+  return place.macro == "test_suite" && place.attribute == "tests";
+}
+
 bool Contains(const std::vector<std::string> &strings, std::string_view s) {
   return absl::c_linear_search(strings, s);
 }
@@ -180,6 +187,23 @@ bool IsJudgedRemoval(std::string_view attribute, const std::string &literal,
          (attribute == "srcs" || attribute == "data");
 }
 
+// Whether a line at `place` is judged: in a test rule, or a removal from a
+// test suite's `tests` (an addition there is not).
+bool IsJudgedPlace(const Place &place,
+                   const absl::flat_hash_set<std::string> &macros,
+                   bool is_added) {
+  if (IsSuiteTests(place)) return !is_added;
+  return IsTestRule(place, macros);
+}
+
+// Whether the removed `literal` of `place`, with `added` the literals added
+// to the file, drops a case, data or a scheduled test.
+bool IsJudgedRemovalAt(const Place &place, const std::string &literal,
+                       const std::vector<std::string> &added) {
+  if (IsSuiteTests(place)) return !Contains(added, literal);
+  return IsJudgedRemoval(place.attribute, literal, added);
+}
+
 // The findings of the changed line `line`; `other` holds the literals of the
 // diff's other side (added back, or removed).
 void LineFindings(const FileDiff &file, const HunkLine &line,
@@ -190,13 +214,13 @@ void LineFindings(const FileDiff &file, const HunkLine &line,
   int number = is_added ? line.new_line : line.old_line;
   Place place =
       PlaceOf(is_added ? file.new_contents : file.old_contents, number);
-  if (!IsTestRule(place, macros)) return;
+  if (!IsJudgedPlace(place, macros, is_added)) return;
   std::vector<std::string> literals = Strip(line.text).strings;
   if (place.attribute == "shard_count") literals = {""};
   for (const std::string &literal : literals) {
     if (place.attribute != "shard_count" &&
         !(is_added ? IsJudgedAddition(place.attribute, literal, other)
-                   : IsJudgedRemoval(place.attribute, literal, other))) {
+                   : IsJudgedRemovalAt(place, literal, other))) {
       continue;
     }
     findings.push_back(Finding{
