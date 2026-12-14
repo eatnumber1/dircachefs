@@ -933,13 +933,21 @@ cc_library(
 
 # Self-check of .github/ci/commit_subjects.sh (the fourth rule, which needs
 # git and therefore runs in CI's fast job) over canned subject lists.
-sh_test(
+cc_test(
     name = "commit_subjects_test",
     size = "small",
-    srcs = ["commit_subjects_test.sh"],
-    args = ["$(location //:.github/ci/commit_subjects.sh)"],
+    srcs = ["commit_subjects_test.cc"],
     data = ["//:.github/ci/commit_subjects.sh"],
+    env = {"COMMIT_SUBJECTS_SH": "$(rootpath //:.github/ci/commit_subjects.sh)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//dcfs/testonly:assert_ok_and_assign",
+        ":script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Self-check of the history gate and the hook that guards main, in a scratch

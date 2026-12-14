@@ -1,0 +1,360 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Self-check of .github/ci/commit_subjects.sh (COMMIT_SUBJECTS_SH): canned
+// subjects and messages, one accepted and one rejected per rule that is left.
+#include <filesystem>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "tools/script_test.h"
+
+namespace dcfs::script_test {
+namespace {
+
+namespace fs = std::filesystem;
+
+using ::absl_testing::IsOk;
+using ::testing::HasSubstr;
+using ::testing::Not;
+
+// A string of N ASCII letters: N columns.
+std::string Filler(size_t n) { return std::string(n, 'x'); }
+
+constexpr std::string_view kNoCoAuthor = "Co-Authored-By: N/A";
+constexpr std::string_view kClaude =
+    "Co-Authored-By: Claude Haiku 5.5 <noreply@anthropic.com>";
+constexpr std::string_view kSession =
+    "Claude-Session: https://claude.ai/code/session_x";
+
+class CommitSubjectsTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    script_ = PathFromEnv("COMMIT_SUBJECTS_SH");
+    ASSERT_OK_AND_ASSIGN(work_, NewDirectory("work"));
+  }
+
+  // The script with `mode` over `input`, its output and errors together.
+  Outcome RunOver(std::string_view mode, std::string_view input,
+                  std::vector<std::pair<std::string, std::string>> env = {}) {
+    std::string path = absl::StrCat(work_, "/input");
+    EXPECT_THAT(WriteFile(path, input), IsOk());
+    absl::StatusOr<Outcome> run = RunScript(
+        script_, {std::string(mode)}, {.stdin_file = path, .environment = env});
+    EXPECT_THAT(run, IsOk());
+    return *run;
+  }
+
+  void Accepts(std::string_view subject) {
+    Outcome run = RunOver("--stdin", absl::StrCat(subject, "\n"));
+    EXPECT_EQ(run.exit_code, 0)
+        << "rejected a good subject: " << subject << "\n"
+        << run.output;
+  }
+
+  void Rejects(std::string_view subject) {
+    Outcome run = RunOver("--stdin", absl::StrCat(subject, "\n"));
+    EXPECT_NE(run.exit_code, 0) << "accepted a bad subject: " << subject;
+    EXPECT_THAT(run.output, HasSubstr(subject))
+        << "the failure does not name the subject";
+  }
+
+  // `HASH<TAB>SUBJECT`, a newline and the body, NUL-terminated (as
+  // `git log -z --format='%h%x09%B'`).
+  static std::string Message(std::string_view subject, std::string_view body) {
+    return absl::StrCat("abc1234\t", subject, "\n", body, "\n",
+                        std::string(1, '\0'));
+  }
+
+  void AcceptsMessage(
+      std::string_view subject, std::string_view body,
+      std::vector<std::pair<std::string, std::string>> env = {}) {
+    Outcome run = RunOver("--stdin-messages", Message(subject, body), env);
+    EXPECT_EQ(run.exit_code, 0)
+        << "rejected a good message: " << subject << "\n"
+        << run.output;
+  }
+
+  void RejectsMessage(
+      std::string_view subject, std::string_view body, std::string_view reason,
+      std::vector<std::pair<std::string, std::string>> env = {}) {
+    Outcome run = RunOver("--stdin-messages", Message(subject, body), env);
+    EXPECT_NE(run.exit_code, 0) << "accepted a bad message: " << subject;
+    EXPECT_THAT(run.output, HasSubstr(reason))
+        << "wrong failure for " << subject;
+  }
+
+  std::string script_;
+  std::string work_;
+};
+
+TEST_F(CommitSubjectsTest, ASubjectIsAtMost72Columns) {
+  Accepts(Filler(72));
+  Accepts("Fix the thing");
+  Rejects(Filler(73));
+}
+
+// An empty range (no commits) passes.
+TEST_F(CommitSubjectsTest, NoSubjectsPass) {
+  EXPECT_EQ(RunOver("--stdin", "").exit_code, 0);
+}
+
+// A list with one bad subject among good ones fails and names only it.
+TEST_F(CommitSubjectsTest, AMixedListNamesOnlyTheBadSubject) {
+  Outcome run = RunOver(
+      "--stdin", absl::StrCat("26.8: fine\n", Filler(73), "\nplan: fine\n"));
+  EXPECT_NE(run.exit_code, 0) << "a mixed list passed";
+  EXPECT_THAT(run.output, HasSubstr(absl::StrCat(" ", Filler(73))));
+  EXPECT_THAT(run.output, Not(HasSubstr("26.8")));
+}
+
+// --stdin-log carries a hash per subject, and the failure names the hash of
+// the offending commit and only that one.
+TEST_F(CommitSubjectsTest, ALogNamesTheHashOfTheBadCommitOnly) {
+  Outcome run = RunOver(
+      "--stdin-log", absl::StrCat("abc1234\t26.8: fine\ndef5678\t", Filler(73),
+                                  "\n0a1b2c3\tplan: fine\n"));
+  EXPECT_NE(run.exit_code, 0) << "a bad subject in a log passed";
+  EXPECT_THAT(run.output, HasSubstr("def5678"));
+  EXPECT_THAT(run.output, HasSubstr(Filler(73)));
+  EXPECT_THAT(run.output, Not(HasSubstr("abc1234")));
+  EXPECT_THAT(run.output, Not(HasSubstr("0a1b2c3")));
+  EXPECT_EQ(RunOver("--stdin-log", "abc1234\t26.8: fine\n").exit_code, 0);
+}
+
+// A 72-column subject passes, a 73-column one fails and is named.
+TEST_F(CommitSubjectsTest, AMessagesSubjectIsAtMost72Columns) {
+  std::string trailer = absl::StrCat("Plain body.\n\n", kNoCoAuthor);
+  AcceptsMessage(absl::StrCat("26.13: ", Filler(65)), trailer);
+  RejectsMessage(absl::StrCat("26.13: ", Filler(66)), trailer,
+                 absl::StrCat("subject is 73 columns (max 72): abc1234 26.13: ",
+                              Filler(66)));
+}
+
+// A 73-column body line fails and is named by its number; the same width is
+// fine at 72.
+TEST_F(CommitSubjectsTest, ABodyLineIsAtMost72Columns) {
+  AcceptsMessage("26.13: short",
+                 absl::StrCat("Para one.\n", Filler(72), "\n\n", kNoCoAuthor));
+  RejectsMessage(
+      "26.13: short",
+      absl::StrCat("Para one.\n", Filler(73), "\n\n", kNoCoAuthor),
+      absl::StrCat("body line 2 is 73 columns (max 72): abc1234 ", Filler(73)));
+}
+
+// Exempt body lines: a URL, a quote, an indented block, a tab block.
+TEST_F(CommitSubjectsTest, SomeLongBodyLinesAreExempt) {
+  AcceptsMessage(
+      "26.13: short",
+      absl::StrCat("See https://example.com/", Filler(80),
+                   " for it.\n> quoted ", Filler(80), "\nExample:\n\n    ",
+                   Filler(90), "\n\t", Filler(90), "\n\n", kNoCoAuthor));
+}
+
+// A known trailer key that starts a line outside the final trailer block is
+// refused, naming the key: the gate reads these keys from the last paragraph
+// only (git interpret-trailers --parse), so one elsewhere would be ignored.
+TEST_F(CommitSubjectsTest, AKnownKeyOutsideTheFinalTrailerBlockIsRefused) {
+  for (std::string_view key :
+       {"No-behaviour-change", "Weakens", "Russ-approved", "Fixes-test",
+        "Local-tests-deferred"}) {
+    RejectsMessage(
+        "26.13: short",
+        absl::StrCat("Did the work.\n\n", key, ": a value\n\nMore text.\n\n",
+                     kNoCoAuthor),
+        absl::StrCat(key,
+                     ": starts a line outside the final trailer block; move "
+                     "it into the last paragraph: abc1234 26.13: short"));
+    AcceptsMessage("26.13: short",
+                   absl::StrCat("Did the work.\n\nMore text.\n\n", key,
+                                ": a value\n", kNoCoAuthor));
+  }
+}
+
+// git accepts a space before the colon, `Key : value`: a stray one is
+// refused, and a stray `Key: v` is not hidden by one in the final block.
+TEST_F(CommitSubjectsTest, ASpaceBeforeTheColonDoesNotHideAKey) {
+  RejectsMessage(
+      "26.13: short",
+      absl::StrCat("Did the work.\n\nWeakens : a value\n\n", kNoCoAuthor),
+      "Weakens: starts a line outside the final trailer block");
+  RejectsMessage("26.13: short",
+                 absl::StrCat("Did the work.\n\nFixes-test: //a:b\n\nMore "
+                              "text.\n\nFixes-test : //c:d\n",
+                              kNoCoAuthor),
+                 "Fixes-test: starts a line outside the final trailer block");
+  AcceptsMessage("26.13: short",
+                 absl::StrCat("Did the work.\n\nMore text.\n\nWeakens : a "
+                              "value\n",
+                              kNoCoAuthor));
+}
+
+// Case does not matter to git, so it does not to the check.
+TEST_F(CommitSubjectsTest, CaseOfAKeyDoesNotMatter) {
+  RejectsMessage(
+      "26.13: short",
+      absl::StrCat("Did the work.\n\nweakens: a value\n\n", kNoCoAuthor),
+      "starts a line outside the final trailer block");
+}
+
+// Co-Authored-By is one of the keys.
+TEST_F(CommitSubjectsTest, CoAuthoredByIsOneOfTheKeys) {
+  RejectsMessage("26.13: short",
+                 absl::StrCat("Did the work.\n\n", kClaude,
+                              "\n\nReviewed-By: someone\n", kNoCoAuthor),
+                 "Co-Authored-By: starts a line outside the final trailer "
+                 "block");
+}
+
+// A key inside a line, or an indented one, is prose.
+TEST_F(CommitSubjectsTest, AKeyInsideALineOrIndentedIsProse) {
+  AcceptsMessage("26.13: short",
+                 absl::StrCat("Names the Weakens: trailer mid-line, and\n"
+                              "  Fixes-test: //a:b indented.\n\n",
+                              kNoCoAuthor));
+}
+
+// A missing Co-Authored-By trailer fails on an agent commit (a Claude-Session
+// line or an agents: subject) and is fine once the trailer is there.
+TEST_F(CommitSubjectsTest, AMissingCoAuthorTrailerFailsOnAnAgentCommit) {
+  RejectsMessage("26.13: short", absl::StrCat("Did the work.\n\n", kSession),
+                 "missing Co-Authored-By trailer in the final trailer block: "
+                 "abc1234 26.13: short");
+  AcceptsMessage("26.13: short",
+                 absl::StrCat("Did the work.\n\n", kClaude, "\n", kSession));
+}
+
+// Other trailers may share the final block, before or after Co-Authored-By.
+TEST_F(CommitSubjectsTest, OtherTrailersMayShareTheFinalBlock) {
+  AcceptsMessage(
+      "26.13: short",
+      absl::StrCat("Did the work.\n\nReported-By: Hamming\n", kClaude,
+                   "\nReviewed-By: claude-opus-5-5 (dcfs-reviewer, MERGE)\n",
+                   kSession));
+}
+
+// The Co-Authored-By trailer is in the final trailer block: one in an earlier
+// paragraph does not count.
+TEST_F(CommitSubjectsTest, ACoAuthorInAnEarlierParagraphDoesNotCount) {
+  RejectsMessage("26.13: short",
+                 absl::StrCat("Did the work.\n\n", kClaude,
+                              "\n\nMore text after it.\n\n", kSession),
+                 "missing Co-Authored-By trailer in the final trailer block: "
+                 "abc1234 26.13: short");
+}
+
+// git reads a paragraph that mixes prose and trailers as a trailer block only
+// if one of the trailers is git-generated or configured
+// (git-interpret-trailers(1)); neither of these is, so neither counts.
+TEST_F(CommitSubjectsTest, AParagraphOfProseAndTrailersIsNotATrailerBlock) {
+  RejectsMessage(
+      "26.13: short",
+      absl::StrCat("Did the work.\n\nSee the log.\n", kClaude, "\n", kSession),
+      "missing Co-Authored-By trailer in the final trailer block: "
+      "abc1234 26.13: short");
+}
+
+// Being a trailer exempts only Co-Authored-By and Claude-Session from 72
+// columns.
+TEST_F(CommitSubjectsTest, OnlyTwoTrailersAreExemptFromTheWidth) {
+  RejectsMessage(
+      "26.13: short",
+      absl::StrCat("Did the work.\n\nReported-By: ", Filler(61), "\n", kClaude),
+      "body line 3 is 74 columns (max 72)");
+  RejectsMessage("agents: short", "Did the work.",
+                 "missing Co-Authored-By trailer in the final trailer block: "
+                 "abc1234 agents: short");
+  AcceptsMessage("agents: F985: an agent instruction edit",
+                 absl::StrCat("Did the work.\n\n", kClaude));
+}
+
+// Every commit names its co-author: a human commit with no trailer is
+// refused, and N/A is the value for no co-author.
+TEST_F(CommitSubjectsTest, EveryCommitNamesItsCoAuthor) {
+  RejectsMessage("26.13: short", "Did the work.",
+                 "missing Co-Authored-By trailer in the final trailer block: "
+                 "abc1234 26.13: short");
+  AcceptsMessage("26.13: short",
+                 absl::StrCat("Did the work.\n\n", kNoCoAuthor));
+  AcceptsMessage("26.13: short",
+                 "Did the work.\n\nCo-Authored-By: Jane Doe "
+                 "<jane@example.invalid>");
+}
+
+// A value that is neither N/A nor Name <address> is refused and named.
+TEST_F(CommitSubjectsTest, AMalformedCoAuthorValueIsRefused) {
+  constexpr std::string_view kReason =
+      "malformed Co-Authored-By value: abc1234 26.13: short";
+  RejectsMessage("26.13: short", "Did the work.\n\nCo-Authored-By: Jane Doe",
+                 kReason);
+  RejectsMessage("26.13: short", "Did the work.\n\nCo-Authored-By: N/A (human)",
+                 kReason);
+  RejectsMessage("26.13: short",
+                 "Did the work.\n\nCo-Authored-By: <jane@example.invalid>",
+                 kReason);
+  RejectsMessage("26.13: short",
+                 "Did the work.\n\nCo-Authored-By: Jane Doe "
+                 "<jane@example.invalid>\nCo-Authored-By: Jane Doe <",
+                 kReason);
+}
+
+// Git matches the key without regard to case, so the check does too, and
+// judges every line that matches.
+TEST_F(CommitSubjectsTest, TheKeyOfACoAuthorMatchesInAnyCase) {
+  AcceptsMessage("26.13: short", "Did the work.\n\nCo-authored-by: N/A");
+  RejectsMessage(
+      "26.13: short",
+      absl::StrCat("Did the work.\n\n", kNoCoAuthor, "\nco-authored-by: junk"),
+      "malformed Co-Authored-By value: abc1234 26.13: short");
+}
+
+// A trailer under a bad spelling is refused on an agent commit too.
+TEST_F(CommitSubjectsTest, ABadCoAuthorIsRefusedOnAnAgentCommitToo) {
+  RejectsMessage("agents: short",
+                 "Did the work.\n\nCo-Authored-By: Claude Haiku 5.5",
+                 "malformed Co-Authored-By value: abc1234 agents: short");
+}
+
+// Subject-only input (--stdin, --stdin-log) carries no body, so the trailer is
+// judged only on messages.
+TEST_F(CommitSubjectsTest, SubjectOnlyInputIsNotJudgedOnTrailers) {
+  EXPECT_EQ(RunOver("--stdin", "26.13: short\n").exit_code, 0);
+}
+
+// A Co-Authored-By line right under the subject is in the title paragraph, no
+// trailer block to git (git-interpret-trailers(1)).
+TEST_F(CommitSubjectsTest, ALineRightUnderTheSubjectIsNoTrailerBlock) {
+  RejectsMessage("agents: short", kClaude,
+                 "missing Co-Authored-By trailer in the final trailer block: "
+                 "abc1234 agents: short");
+}
+
+// A `---` line in a body does not end the message (--no-divider,
+// git-interpret-trailers(1)), so the trailers after it still count.
+TEST_F(CommitSubjectsTest, ADividerLineDoesNotEndTheMessage) {
+  AcceptsMessage("agents: short",
+                 absl::StrCat("Did the work.\n\n---\n\n", kClaude));
+}
+
+// A git that fails is reported as such, not as a missing trailer: false(1)
+// under git's name, so no script is written.
+TEST_F(CommitSubjectsTest, AFailingGitIsReportedAsSuch) {
+  std::string fake_bin = absl::StrCat(work_, "/fake-git-bin");
+  fs::create_directories(fake_bin);
+  fs::create_symlink("/bin/false", absl::StrCat(fake_bin, "/git"));
+  // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread.
+  std::string path = absl::StrCat(fake_bin, ":", std::getenv("PATH"));
+  RejectsMessage("agents: short", absl::StrCat("Did the work.\n\n", kClaude),
+                 "git interpret-trailers failed: abc1234 agents: short",
+                 {{"PATH", path}});
+}
+
+}  // namespace
+}  // namespace dcfs::script_test

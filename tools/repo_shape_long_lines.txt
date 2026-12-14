@@ -183,7 +183,6 @@ tools/BUILD.bazel 1
 tools/ci_profile.py 2
 tools/ci_profile_testdata/expected.md 1
 tools/ci_profile_test.py 6
-tools/commit_subjects_test.sh 1
 tools/coverage_diff.py 1
 tools/coverage_gate_self_check_test.sh 1
 tools/coverage_gate.sh 10
