@@ -6095,6 +6095,43 @@ TEST_F(ClockTest, AFailedAtimeSetKeepsTheStamp) {
   ASSERT_THAT(backing::Ioctl(fd, FS_IOC_SETFLAGS, &flags), IsOk());
 }
 
+// Row F1513 (review D1): an explicit access time drops the cached stamp
+// even when another mutation of the directory overlaps the setattr's phase 3
+// (Mutation::Owns false: its attributes are not recorded). A kept stamp would
+// win over the backing's earlier time at the next fill (kAttrAssignments'
+// kKeepStamp, dcfs/sql_statements.h), serving an access time the backing
+// does not have. The overlap begins and ends at the setattr's phase-3 statx,
+// the first statx after the backing took the new time.
+TEST_F(ClockTest, AnOverlappedAtimeSetStillDropsTheStamp) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(List(d, false), IsOk());
+  ASSERT_EQ(RowAtime(d), clock_.TimeNow());
+  constexpr int64_t kSetSeconds = 1'000'000'000;
+  absl::Time set = absl::FromUnixSeconds(kSetSeconds);
+  auto overlapped = std::make_shared<bool>(false);
+  auto overlap = std::make_shared<absl::AnyInvocable<void()>>();
+  *overlap = [&, overlap, overlapped] {
+    if (BackingAtime(Path("d")) != set) {  // Before the setattr's syscall.
+      StatxHook() = [overlap] { (*overlap)(); };
+      return;
+    }
+    absl::StatusOr<cache::Mutation> other = cache::BeginAttrChange(ctx_, d);
+    ASSERT_THAT(other, IsOk());
+    other->End();
+    *overlapped = true;
+  };
+  StatxHook() = [overlap] { (*overlap)(); };
+  ASSERT_EQ(SetAtime(d, set).error, 0);
+  StatxHook() = {};
+  ASSERT_TRUE(*overlapped) << "the hook did not run after the syscall";
+  auto [getattr, attr] = Getattr(d);
+  ASSERT_EQ(getattr.error, 0);
+  EXPECT_EQ(attr.atime, static_cast<uint64_t>(kSetSeconds));
+  EXPECT_EQ(RowAtime(d), set);
+}
+
 // Step 23.8: a crash while a file is open and has been read, before dcfs
 // looked at it again: the cold open's dirty row makes the restart forget the
 // access time it had before the read.
@@ -7529,6 +7566,166 @@ TEST_F(DirCacheFSTest, ARowAFillInsertsAfterACrashBeforePhase3IsBornDirty) {
   ASSERT_THAT(Restart("another boot"), IsOk());
   EXPECT_THAT(cache::GetAttr(ctx_, id).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
+}
+
+// --- Phase 3 as one transaction (row F1513) ------------------------------
+//
+// A mutation's phase 3 records what it read (the names, its directories'
+// attributes, a removed file's row) in one transaction, each record in a
+// savepoint of its own. The trigger below stands for a record the cache
+// refuses: RAISE(ABORT) undoes the one statement, as a failing write does;
+// RAISE(ROLLBACK) undoes the whole transaction, as SQLite does for a full
+// disk or an I/O error (https://sqlite.org/lang_transaction.html, "Response
+// To Errors Within A Transaction"). Phase 3 failing whole is the model's
+// CRecFailed and U3Failed (formal/dcfs_ns_mutations.tla), and what a crash
+// right after the syscall leaves: the names and attributes stay unknown, as
+// phase 1 left them. In-memory bookkeeping that mirrors a record (a removed
+// file's record, Context::dirty.durable for a born-dirty row) changes only
+// once the record is committed; the invariant checker's removed-record and
+// dirty-set checks, at the request's end, refuse it otherwise.
+
+// The trigger that refuses recording the root's attributes as valid, with
+// `action` (ABORT or ROLLBACK).
+std::string RefuseRootAttrs(std::string_view action) {
+  return absl::StrCat(
+      "CREATE TEMP TRIGGER refuse_root_attrs BEFORE UPDATE ON inodes WHEN "
+      "NEW.id = ",
+      kRootInode, " AND NEW.attrs_valid = 1 BEGIN SELECT RAISE(", action,
+      ", 'refused'); END");
+}
+
+// One record of an unlink's phase 3 refused (the parent's attributes):
+// logged, it alone is undone; the name is still recorded absent and the
+// removed file's row deleted.
+TEST_F(DirCacheFSTest, APhase3RecordThatFailsIsUndoneAlone) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_THAT(db_.Exec(RefuseRootAttrs("ABORT")), IsOk());
+  AllLogCapture capture;
+  EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_root_attrs"), IsOk());
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kError,
+                          "recording it in the cache failed"),
+            1)
+      << capture.Dump();
+  EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
+  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
+              StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr root,
+                       cache::GetAttr(ctx_, kRootInode));
+  EXPECT_FALSE(root.valid);
+}
+
+// A removed file's row that cannot be deleted (a refused record of an
+// unlink's phase 3) stays, with no removed record standing for it (the
+// checker's removed-record check); the name is still recorded absent.
+TEST_F(DirCacheFSTest, AnUnlinkedRowThatCannotBeDeletedStays) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_delete BEFORE DELETE ON inodes "
+                       "BEGIN SELECT RAISE(ABORT, 'no deletes'); END"),
+              IsOk());
+  AllLogCapture capture;
+  EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER no_delete"), IsOk());
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kError,
+                          "recording it in the cache failed"),
+            1)
+      << capture.Dump();
+  EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
+  EXPECT_THAT(cache::GetAttr(ctx_, f), IsOk());
+  // Leave the cache as the checker expects it.
+  ASSERT_THAT(cache::DeleteInode(ctx_, f), IsOk());
+}
+
+// A link whose new name cannot be recorded (a refused record of its phase
+// 3) still replies 0 with the linked file's entry, not EEXIST: the link
+// names an object the cache has a row for (the model's CRecFailedReply).
+// The name stays unknown; the rest of phase 3 is recorded.
+TEST_F(DirCacheFSTest, ALinkWhoseNameCannotBeRecordedRepliesItsEntry) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_present BEFORE INSERT ON "
+                       "dentries WHEN NEW.state = 'present' BEGIN SELECT "
+                       "RAISE(ABORT, 'refused'); END"),
+              IsOk());
+  AllLogCapture capture;
+  auto [link, linked] =
+      LinkEntry(static_cast<InodeId>(entry.nodeid), kRootInode, "g");
+  ASSERT_THAT(db_.Exec("DROP TRIGGER no_present"), IsOk());
+  EXPECT_EQ(link.error, 0);
+  EXPECT_EQ(linked.nodeid, entry.nodeid);
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kError,
+                          "recording it in the cache failed"),
+            1)
+      << capture.Dump();
+  EXPECT_EQ(Cached(kRootInode, "g").first, LookupResult::Kind::kUnknown);
+}
+
+// Row F1513 (review): a removed file neither open nor held is read by its
+// handle in phase 3 (backing::ReadRemovedAttrs). A handle that no longer
+// decodes, with the row's last link removed, retires the row ...
+TEST_F(DirCacheFSTest, AnUnlinkedFileWhoseHandleIsStaleIsForgotten) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  OpenByHandleFailures().push_back(ESTALE);
+  EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty()) << "no open by handle";
+  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
+}
+
+// ... but with another link known (the row's link count above 1), ESTALE
+// is no evidence the object is gone (xfs and btrfs answer it for an inode
+// they cannot read, as OpenNode says): the row stays, its attributes
+// unknown.
+TEST_F(DirCacheFSTest, AnUnlinkedFileWithAnotherLinkKeepsItsRowOnEstale) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(
+      backing::Linkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
+      IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  OpenByHandleFailures().push_back(ESTALE);
+  EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty()) << "no open by handle";
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr row, cache::GetAttr(ctx_, f));
+  EXPECT_FALSE(row.valid);
+  EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
+}
+
+// A stale handle whose row is kept (another link known) says nothing to the
+// identity model: its stale_handle resolve makes the row go next
+// (formal/IdentTrace.tla's T_IdResolve), so the kept row's next line, the
+// entry reply of its other name, would be refused (review F1 of row F1513).
+// Its identity trace runs through //dcfs:dir_cache_fs_trace_test.
+TEST_F(DirCacheFSTest, AStaleHandleOfAKeptRowLeavesItsIdentityTrace) {
+  WriteFile(Path("f"));
+  ASSERT_THAT(
+      backing::Linkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
+      IsOk());
+  Start();
+  StartTrace(/*identities_only=*/true);
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  Forget(f, 1);  // Not held: phase 3 reads it by its handle.
+  OpenByHandleFailures().push_back(ESTALE);
+  EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty()) << "no open by handle";
+  auto [again, again_entry] = Lookup(kRootInode, "g");
+  ASSERT_EQ(again.error, 0);
+  EXPECT_EQ(again_entry.nodeid, entry.nodeid);
 }
 
 // Step 23.11, rule 1: only a row that the create's phase 3 itself inserts

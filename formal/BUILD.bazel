@@ -1047,6 +1047,11 @@ PREMISES = {
         "Action property QuietStepsUncounted is violated",
     ),
     "born_dirty": ("borndirty_two_commits", "Invariant BornDirty is violated"),
+    # Row F1513: a phase 3 in two commits breaks Phase3OneCommit.
+    "phase3_one_commit": (
+        "borndirty_two_commits",
+        "Action property Phase3OneCommit is violated",
+    ),
     "lost_row_probed": (
         "borndirty_two_commits",
         "Invariant LostRowProbed is violated",
