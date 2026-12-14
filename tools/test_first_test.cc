@@ -5101,26 +5101,37 @@ TEST(QuestionTest, ASelectKeysOrReferencedByLineNamesTheFailingTarget) {
 
 // A visibility error of the put-back (a target's visibility as main has it,
 // against the tip's BUILD file) fails the analysis of the target that depends
-// on it: the tree's, attributed to the target the line names ("in <kind> rule
-// <label>:"). Bazel's format of 9.x (the text after "Visibility error:" is
-// reconstructed from its message, not copied from a run).
+// on it: the tree's, attributed to the target the ERROR line names ("in <kind>
+// rule <label>:"). Bazel's own text, paths shortened; the message is on lines
+// of its own, so only the "Visibility error" of the first line marks it.
 constexpr char kVisibilityRun[] =
-    "ERROR: /ws/dcfs/BUILD.bazel:2358:13: in sh_test rule //dcfs:foo_test: "
-    "Visibility error:\n"
-    "target '//dcfs:helper' is not visible from target '//dcfs:foo_test'. "
-    "Check the visibility declaration of the former target if you think the "
-    "dependency is legitimate\n"
-    "ERROR: Analysis of target '//dcfs:foo_test' failed; build aborted\n"
+    "ERROR: /ws/tools/BUILD.bazel:2358:13: in sh_test rule "
+    "//tools:weakens_test: Visibility error:\n"
+    "target '//test/qemu:guest/io_budgets.txt' is not visible from\n"
+    "target '//tools:weakens_test'\n"
+    "Recommendation: modify the visibility declaration if you think the "
+    "dependency is legitimate. For more info see "
+    "https://bazel.build/concepts/visibility. To set the visibility of that "
+    "source file target, use the exports_files() function\n"
+    "ERROR: /ws/tools/BUILD.bazel:2358:13: Analysis of target "
+    "'//tools:weakens_test' (config: 4da8f7e) failed\n"
+    "WARNING: errors encountered while analyzing target "
+    "'//tools:weakens_test', it will not be built.\n"
+    "ERROR: command succeeded, but not all targets were analyzed\n"
     "ERROR: Build did NOT complete successfully\n";
 
 TEST(QuestionTest, AVisibilityErrorOfThePutBackIsRedByBuildForItsTarget) {
   ScriptedRunner runner = QuestionRunner();
+  runner.graph = {TestRule("//tools:weakens_test", {"//dcfs:foo_test.cc"})};
+  runner.answers
+      ["bazel query --output=build --noshow_progress "
+       "kind(rule, //tools:*)"] = Exit(0, "");
   runner.test_results[kFirstSha] = Exit(1, kVisibilityRun);
   absl::StatusOr<Report> checked = Check(runner, QuestionOptions(runner));
   ASSERT_TRUE(checked.ok()) << checked.status();
   Report report = *std::move(checked);
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
-  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report.red_by_build, ElementsAre("//tools:weakens_test"));
 }
 
 TEST(QuestionTest, ALoadFailureIsNotCountedForATestHoldingNoCase) {
