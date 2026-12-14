@@ -6,6 +6,7 @@ load("@rules_python//python:py_test.bzl", "py_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE", "NOT_COVERAGE_COMPATIBLE")
+load(":block_size_env_test.bzl", "block_size_env_test")
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":guest_margin.bzl", "guest_margin_test")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
@@ -6193,6 +6194,27 @@ cc_test(
         "@absl//absl/status:statusor",
         "@googletest//:gtest_main",
     ],
+)
+
+# block_size reaches run-qemu.sh as DCFS_BLOCK_SIZE, from both macros: the
+# native btrfs shards and dio_alignment_test ask for 4096, the ext4 shards
+# and the dcfs ones do not.
+block_size_env_test(
+    name = "block_size_env_qemu_test",
+    block_size = "4096",
+    target = ":xfstests_21_native_test_btrfs",
+)
+
+block_size_env_test(
+    name = "block_size_env_qemu_cc_test",
+    block_size = "4096",
+    target = ":dio_alignment_test",
+)
+
+block_size_env_test(
+    name = "block_size_env_absent_test",
+    block_size = "",
+    target = ":xfstests_21_native_test_ext4",
 )
 
 # Every refusal of qemu_test, qemu_test_matrix and qemu_cc_test (step 25.56).

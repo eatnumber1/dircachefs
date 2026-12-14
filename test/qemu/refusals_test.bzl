@@ -8,6 +8,7 @@ One skylib unit test per refusal, each asserting the exact message
 load("@bazel_skylib//lib:unittest.bzl", "asserts", "unittest")
 load(
     "//test/qemu:refusals.bzl",
+    "block_size_refusal",
     "cpus_refusal",
     "device_refusal",
     "expected_skips_args",
@@ -565,6 +566,24 @@ def _uml_qemu_test_impl(ctx):
         )
     return unittest.end(env)
 
+def _block_size_impl(ctx):
+    env = unittest.begin(ctx)
+    btrfs = [("vda", "btrfs", "1G"), ("vdb", "btrfs", "1G")]
+    asserts.equals(env, None, block_size_refusal("m", "t", None, [_VDB], True, True))
+    asserts.equals(env, None, block_size_refusal("m", "t", 4096, btrfs, False, False))
+    for what, disks, uml, ram_disks in [
+        ("uml = True", btrfs, True, False),
+        ("ram_disks", btrfs, False, True),
+        ("a disk that is not btrfs", btrfs + [_VDB], False, False),
+        ("a disk that is not btrfs", [("vdb", "xfs", "1G")], False, False),
+    ]:
+        asserts.equals(
+            env,
+            "m(t): block_size does not work with %s" % what,
+            block_size_refusal("m", "t", 4096, disks, uml, ram_disks),
+        )
+    return unittest.end(env)
+
 def _scripts_cpio_names_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(env, "scripts_cancel", scripts_cpio_name("cancel.sh", False, False))
@@ -625,6 +644,7 @@ _uml_sanitizers_test = unittest.make(_uml_sanitizers_impl)
 _uml_qemu_test_test = unittest.make(_uml_qemu_test_impl)
 _devices_test = unittest.make(_devices_impl)
 _device_limit_test = unittest.make(_device_limit_impl)
+_block_size_test = unittest.make(_block_size_impl)
 
 _TESTS = {
     "accepts_plain_call": _accepts_plain_call_test,
@@ -657,6 +677,7 @@ _TESTS = {
     "qemu_test_targets": _qemu_test_targets_test,
     "uml_sanitizers": _uml_sanitizers_test,
     "uml_qemu_test": _uml_qemu_test_test,
+    "block_size": _block_size_test,
     "devices": _devices_test,
     "device_limit": _device_limit_test,
 }

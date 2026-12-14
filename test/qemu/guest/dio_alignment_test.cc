@@ -49,28 +49,62 @@ using ::testing::Le;
 
 constexpr mode_t kFileMode = 0600;
 constexpr std::string_view kDisk = "/dev/vdb";
-constexpr size_t kOpBytes = size_t{16} << 20;
 constexpr size_t kMiB = size_t{1} << 20;
-constexpr size_t kOpMiB = kOpBytes / kMiB;
-// chosen: the file's length in MiB, the last offset below plus an op.
-constexpr size_t kFileMiB = 60 + kOpMiB;
+constexpr size_t kSectorBytes = 512;
+// generic/551's shape: every op's size and offset is an odd multiple of the
+// alignment, so it is aligned for direct I/O and a MiB-aligned op never is
+// (the 512-byte disk of a native run without block_size makes them 512-odd:
+// btrfs does those buffered). An op is a base size and offset in MiB and an
+// odd number of alignment units added to each: the sizes' extras cancel, so
+// the job writes 96 MiB, and the second op lies inside the first, the fifth
+// beside the fourth, as 551's random ones overlap.
+struct Op {
+  size_t offset_mib;
+  size_t size_mib;
+  int extra_size_units;
+  size_t extra_offset_units;
+};
+constexpr std::array<Op, 6> kOps = {{{.offset_mib = 0,
+                                      .size_mib = 16,
+                                      .extra_size_units = 1,
+                                      .extra_offset_units = 1},
+                                     {.offset_mib = 8,
+                                      .size_mib = 16,
+                                      .extra_size_units = -1,
+                                      .extra_offset_units = 3},
+                                     {.offset_mib = 40,
+                                      .size_mib = 16,
+                                      .extra_size_units = 3,
+                                      .extra_offset_units = 5},
+                                     {.offset_mib = 3,
+                                      .size_mib = 16,
+                                      .extra_size_units = -3,
+                                      .extra_offset_units = 7},
+                                     {.offset_mib = 24,
+                                      .size_mib = 16,
+                                      .extra_size_units = 5,
+                                      .extra_offset_units = 9},
+                                     {.offset_mib = 60,
+                                      .size_mib = 16,
+                                      .extra_size_units = -5,
+                                      .extra_offset_units = 11}}};
+constexpr size_t kJobBytes = 96 * kMiB;
+constexpr size_t kUnionBytesLeast = 70 * kMiB;
 // chosen: any step that is not a multiple of the 26 letters, so the ops
-// differ page by page.
+// differ sector by sector.
 constexpr size_t kPatternStride = 7;
 constexpr size_t kLetters = 26;
-// Where the six writes start, in MiB: scattered, the second inside the first
-// and the fifth beside the fourth, as generic/551's random ones overlap.
-constexpr std::array<size_t, 6> kOffsetsMiB = {0, 8, 40, 3, 24, 60};
 // /sys/block/<disk>/stat, field 3 (sectors read) and 7 (sectors written),
 // counted from 1 (Documentation/block/stat.rst).
 constexpr size_t kStatSectorsRead = 2;
 constexpr size_t kStatSectorsWritten = 6;
-constexpr uint64_t kSectorBytes = 512;
 // The sectors a job's counters may differ by between the two sides: btrfs's
 // own metadata for a file (its extent items, checksum tree and a transaction
 // commit) is not the same bytes for two files that are made and rewritten at
-// different times. 1 MiB is 1/96 of the 96 MiB the job writes; a dcfs that did
-// not do direct I/O would differ by the job's size, 96 MiB.
+// different times. Measured over six runs of this job the two sides differed
+// by 160 to 320 sectors read and 0 to 1360 written, at most 0.67 MiB (a
+// MiB-aligned job gave at most 704); 1 MiB is 1/96 of the 96 MiB the job
+// writes, and a dcfs that did not do direct I/O would differ by 72 MiB or more.
 constexpr uint64_t kToleranceSectors = 1 * kMiB / kSectorBytes;
 
 struct Sectors {
@@ -125,72 +159,91 @@ uint32_t MinDioAlignment(std::string_view mount, std::string_view device) {
   return logical.ok() ? *logical : kPage;
 }
 
-// The byte of page `page` that op `op` writes: it differs between the ops, so
-// a write that landed at the wrong place or not at all is seen.
-char Pattern(size_t op, size_t page) {
-  return static_cast<char>('a' + (((op * kPatternStride) + page) % kLetters));
+// The byte of sector `sector` that op `op` writes: it differs between the
+// ops, so a write that landed at the wrong place or not at all is seen.
+char Pattern(size_t op, size_t sector) {
+  return static_cast<char>('a' + (((op * kPatternStride) + sector) % kLetters));
 }
 
-// The last op that wrote each MiB of the file, or -1 for a hole, and the
-// file's length in MiB.
-struct Layout {
-  std::vector<int> last_op = std::vector<int>(kFileMiB, -1);
-  size_t end_mib = 0;
+// Where op `op` is for the alignment `alignment`: byte offset and length.
+struct Placed {
+  size_t offset;
+  size_t length;
 };
 
-// Writes the six ops to `fd`, O_DIRECT.
-absl::StatusOr<Layout> WriteOps(const FileDescriptor &fd) {
-  AlignedBuffer buf = MakeAlignedBuffer(kOpBytes);
+Placed Place(const Op &op, size_t alignment) {
+  size_t units_per_mib = kMiB / alignment;
+  size_t size_units =
+      (op.size_mib * units_per_mib) + static_cast<size_t>(op.extra_size_units);
+  size_t offset_units = (op.offset_mib * units_per_mib) + op.extra_offset_units;
+  return {.offset = offset_units * alignment, .length = size_units * alignment};
+}
+
+// The last op that wrote each sector of the file, or -1 for a hole, and the
+// file's length in bytes.
+struct Layout {
+  std::vector<int> last_op;
+  size_t length = 0;
+};
+
+// Writes the ops to `fd`, O_DIRECT.
+absl::StatusOr<Layout> WriteOps(const FileDescriptor &fd, size_t alignment) {
   Layout layout;
-  for (size_t op = 0; op < kOffsetsMiB.size(); ++op) {
-    size_t first_mib = kOffsetsMiB[op];
-    for (size_t at = 0; at < kOpBytes; ++at) {
-      buf.get()[at] = Pattern(op, ((first_mib * kMiB) + at) / kPage);
+  size_t longest = 0;
+  for (const Op &op : kOps) {
+    Placed placed = Place(op, alignment);
+    layout.length = std::max(layout.length, placed.offset + placed.length);
+    longest = std::max(longest, placed.length);
+  }
+  layout.last_op.assign(layout.length / kSectorBytes, -1);
+  AlignedBuffer buf = MakeAlignedBuffer(longest);
+  for (size_t index = 0; index < kOps.size(); ++index) {
+    Placed placed = Place(kOps[index], alignment);
+    for (size_t at = 0; at < placed.length; at += kSectorBytes) {
+      size_t sector = (placed.offset + at) / kSectorBytes;
+      std::fill_n(buf.get() + at, kSectorBytes, Pattern(index, sector));
+      layout.last_op[sector] = static_cast<int>(index);
     }
     ASSIGN_OR_RETURN(size_t put,
-                     backing::Pwrite(fd, buf.get(), kOpBytes,
-                                     static_cast<off_t>(first_mib * kMiB)));
-    if (put != kOpBytes) return absl::InternalError("short direct write");
-    for (size_t mib = first_mib; mib < first_mib + kOpMiB; ++mib) {
-      layout.last_op[mib] = static_cast<int>(op);
-    }
-    layout.end_mib = std::max(layout.end_mib, first_mib + kOpMiB);
+                     backing::Pwrite(fd, buf.get(), placed.length,
+                                     static_cast<off_t>(placed.offset)));
+    if (put != placed.length) return absl::InternalError("short direct write");
   }
   return layout;
 }
 
 // Reads the file back, O_DIRECT, and checks the first and last byte of every
-// page against the op that last wrote it.
+// sector against the op that last wrote it.
 absl::Status VerifyOps(const FileDescriptor &fd, const Layout &layout) {
   AlignedBuffer buf = MakeAlignedBuffer(kMiB);
-  for (size_t mib = 0; mib < layout.end_mib; ++mib) {
-    ASSIGN_OR_RETURN(
-        size_t got,
-        backing::Pread(fd, buf.get(), kMiB, static_cast<off_t>(mib * kMiB)));
-    if (got != kMiB) return absl::InternalError("short direct read");
-    for (size_t at = 0; at < kMiB; at += kPage) {
-      char want = layout.last_op[mib] < 0
-                      ? '\0'
-                      : Pattern(static_cast<size_t>(layout.last_op[mib]),
-                                ((mib * kMiB) + at) / kPage);
-      if (buf.get()[at] != want || buf.get()[at + kPage - 1] != want) {
+  for (size_t pos = 0; pos < layout.length; pos += kMiB) {
+    size_t want_bytes = std::min(kMiB, layout.length - pos);
+    ASSIGN_OR_RETURN(size_t got, backing::Pread(fd, buf.get(), want_bytes,
+                                                static_cast<off_t>(pos)));
+    if (got != want_bytes) return absl::InternalError("short direct read");
+    for (size_t at = 0; at < want_bytes; at += kSectorBytes) {
+      size_t sector = (pos + at) / kSectorBytes;
+      int op = layout.last_op[sector];
+      char want = op < 0 ? '\0' : Pattern(static_cast<size_t>(op), sector);
+      if (buf.get()[at] != want || buf.get()[at + kSectorBytes - 1] != want) {
         return absl::DataLossError(
-            absl::StrCat("read back differs at ", (mib * kMiB) + at));
+            absl::StrCat("read back differs at ", pos + at));
       }
     }
   }
   return absl::OkStatus();
 }
 
-// The job on `file`, which it creates, in operations of `alignment` bytes.
+// The job on `file`, which it creates: ops sized and placed by `alignment`,
+// as the test of generic/551 sizes its own by min_dio_alignment.
 absl::Status Job(std::string_view file, uint32_t alignment) {
-  if (alignment == 0 || kPage % alignment != 0) {
+  if (alignment == 0 || kMiB % alignment != 0) {
     return absl::InternalError(absl::StrCat("alignment ", alignment));
   }
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
       syscalls::open(file, O_CREAT | O_EXCL | O_RDWR | O_DIRECT, kFileMode));
-  ASSIGN_OR_RETURN(Layout layout, WriteOps(fd));
+  ASSIGN_OR_RETURN(Layout layout, WriteOps(fd, alignment));
   return VerifyOps(fd, layout);
 }
 
@@ -247,8 +300,12 @@ TEST(DioAlignmentTest, DcfsDoesTheSameDirectIoAsTheBackingOnBtrfs) {
   EXPECT_THAT(distance(natively.read, served.read), Le(kToleranceSectors));
   EXPECT_THAT(distance(natively.written, served.written),
               Le(kToleranceSectors));
-  // The job was real direct I/O at all: its 96 MiB of writes reached the disk.
-  EXPECT_GE(natively.written, 6 * kOpBytes / kSectorBytes / 2);
+  // The job was direct I/O at all. btrfs writes every op afresh (copy on
+  // write), so the disk wrote at least the job's 96 MiB. The read-back came
+  // off the disk, the 72 MiB of the ops' union less 2 MiB for layout; run
+  // buffered the same job read 48 MiB, the rest from the page cache.
+  EXPECT_GE(natively.written, kJobBytes / kSectorBytes);
+  EXPECT_GE(natively.read, kUnionBytesLeast / kSectorBytes);
   ASSERT_THAT(mount->Unmount(), IsOk());
 }
 

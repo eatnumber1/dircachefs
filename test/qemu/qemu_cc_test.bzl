@@ -43,6 +43,7 @@ load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
 load(
     "//test/qemu:refusals.bzl",
     "ONE_LIMIT",
+    "block_size_refusal",
     "cpus_refusal",
     "device_refusal",
     "needs_refusal",
@@ -183,7 +184,8 @@ def qemu_cc_test(
         block_size: the logical and physical block size, in bytes, of the
             virtio-blk disks of `disks` (run-qemu.sh $DCFS_BLOCK_SIZE), which a
             guest reads as the disk's direct I/O alignment; None leaves
-            QEMU's 512. Refused with `uml`.
+            QEMU's 512. Refused unless every disk is btrfs, and with `uml`
+            (block_size_refusal).
         cpus: the guest's vCPU count (run-qemu.sh --cpus; the test's
             `cpu:N` tag reserves as many host CPUs). The flight recorder's
             per-CPU page test needs two.
@@ -414,8 +416,9 @@ def qemu_cc_test(
             "dcfs_flight_recorder=" + flight_recorder,
         ]
     cpus_args = ["--cpus", str(cpus)] if cpus > 1 else []
-    if block_size and uml:
-        fail("qemu_cc_test(%s): block_size does not work with uml" % name)
+    refusal = block_size_refusal("qemu_cc_test", name, block_size, disks, uml, False)
+    if refusal:
+        fail(refusal)
     block_env = {"DCFS_BLOCK_SIZE": str(block_size)} if block_size else {}
     cpu_tag = "cpu:%d" % cpus
     smp_tags = []

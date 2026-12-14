@@ -21,6 +21,7 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE", "NOT_COVERAGE_COMPATIB
 load(
     "//test/qemu:refusals.bzl",
     "ONE_LIMIT",
+    "block_size_refusal",
     "cpus_refusal",
     "device_refusal",
     "expected_skips_args",
@@ -429,8 +430,8 @@ def qemu_test(
         block_size: the logical and physical block size, in bytes, of the
             virtio-blk disks of `disks` (run-qemu.sh $DCFS_BLOCK_SIZE), which a
             guest reads as the disk's direct I/O alignment; None leaves
-            QEMU's 512. Refused with `uml` (UML's ubd disks have no such
-            setting) and with `ram_disks`.
+            QEMU's 512. Refused unless every disk is btrfs, and with `uml`
+            and `ram_disks` (block_size_refusal).
         mem: guest RAM in MiB for the plain build (run-qemu.sh's --mem;
             default E2E_MEM), also the basis of the Bazel resource tag.
         asan_mem: guest RAM in MiB for --config=asan/ubsan builds (default:
@@ -532,8 +533,9 @@ def qemu_test(
     refusal = qemu_test_refusal(name, size, timeout, kernel_failure, systemd_image, rootfs, boots, power_cut, ram_disks, mem, disks)
     if refusal:
         fail(refusal)
-    if block_size and (uml or ram_disks):
-        fail("qemu_test(%s): block_size, not with uml or ram_disks" % name)
+    refusal = block_size_refusal("qemu_test", name, block_size, disks, uml, ram_disks)
+    if refusal:
+        fail(refusal)
     refusal = cpus_refusal("qemu_test", name, cpus)
     if refusal:
         fail(refusal)

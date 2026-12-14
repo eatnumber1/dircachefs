@@ -239,6 +239,31 @@ def uml_refusal(
             )
     return None
 
+def block_size_refusal(macro, name, block_size, disks, uml, ram_disks):
+    """Why macro(name, block_size = ...) refuses this call, or None.
+
+    block_size sets the logical block size of the virtio-blk disks of `disks`
+    (run-qemu.sh $DCFS_BLOCK_SIZE). run-qemu.sh formats those images on the
+    host: mkfs.xfs with 512-byte sectors and mke2fs with 1 KiB blocks on a
+    small image do not mount on a 4096-byte logical device, so only btrfs
+    disks may ask. UML's ubd disks have no such setting, and RAM disks are
+    not virtio-blk images.
+    """
+    if not block_size:
+        return None
+    for what, given in [
+        ("uml = True", uml),
+        ("ram_disks", ram_disks),
+        ("a disk that is not btrfs", [d for d in disks if d[1] != "btrfs"]),
+    ]:
+        if given:
+            return "%s(%s): block_size does not work with %s" % (
+                macro,
+                name,
+                what,
+            )
+    return None
+
 def shard_refusal(name, shard_count, uml):
     """Why qemu_cc_test(name, shard_count = ...) refuses this call, or None.
 
