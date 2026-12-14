@@ -761,9 +761,9 @@ absl::StatusOr<bool> HunkLevel(std::string_view line,
 
 // What the commit `id` does to the tests and the expectation files: the test
 // sources' findings, then the files' (weakens_lists.h). The test-source checks
-// look at the commit's test files only (test_first::IsTestFile): a reworded
-// string in production code is no changed expectation. The expectation files
-// are read whatever their directory.
+// look at the commit's test area only (test_first::IsWeakensTestFile): a
+// reworded string in production code is no changed expectation. The expectation
+// files are read whatever their directory.
 absl::StatusOr<std::vector<Finding>> CommitFindings(
     test_first::CommandRunner &runner, const std::string &id) {
   ASSIGN_OR_RETURN(
@@ -774,7 +774,7 @@ absl::StatusOr<std::vector<Finding>> CommitFindings(
   std::vector<FileDiff> tests;
   std::vector<Finding> loosened;
   for (FileDiff &file : files) {
-    bool is_test = test_first::IsTestFile(file.path);
+    bool is_test = test_first::IsWeakensTestFile(file.path);
     bool is_list = IsListFile(file.path);
     bool is_skips = IsSkipFile(file.path);
     if (!is_test && !is_list && !is_skips) continue;

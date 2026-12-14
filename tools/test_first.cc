@@ -53,6 +53,12 @@ constexpr std::array<std::string_view, 2> kTestDirectories = {"testdata",
 // the TLA+ configurations of known bugs and limitations.
 constexpr std::array<std::string_view, 3> kTestTrees = {
     "test/", "formal/known_bugs/", "formal/limitations/"};
+// What the weakens check calls test code (IsWeakensTestFile): the set it had
+// before the gate split test code from harness, kept exactly.
+constexpr std::array<std::string_view, 2> kWeakensDirectories = {"testdata",
+                                                                 "testonly"};
+constexpr std::array<std::string_view, 3> kWeakensTrees = {
+    "test/", "formal/known_bugs/", "formal/limitations/"};
 // The fixtures of the clang-query matchers and of clang-tidy
 // (tools/style_matchers/BUILD.bazel globs every .cc there as input of the style
 // checks' tests): `*_bad.cc`, `*_good.cc` and `tidy_*.cc`. The `.query` files
@@ -2992,6 +2998,19 @@ bool IsTestFile(std::string_view path) {
                           return HasDirectory(path, directory);
                         }) ||
          absl::c_any_of(kTestTrees, [&](std::string_view tree) {
+           return path.starts_with(tree);
+         });
+}
+
+bool IsWeakensTestFile(std::string_view path) {
+  return IsBuildFile(path) || IsTestSource(path) || IsStarlarkTest(path) ||
+         (path.starts_with("formal/MC_") && path.ends_with(".cfg")) ||
+         (path.starts_with(kFixtureTree) && path.ends_with(kFixtureSuffix)) ||
+         absl::c_any_of(kWeakensDirectories,
+                        [&](std::string_view directory) {
+                          return HasDirectory(path, directory);
+                        }) ||
+         absl::c_any_of(kWeakensTrees, [&](std::string_view tree) {
            return path.starts_with(tree);
          });
 }

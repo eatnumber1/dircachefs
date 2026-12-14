@@ -46,6 +46,11 @@ class CommandRunner {
 // may also carry evidence, which is no test file (test_first.cc, IsEvidence).
 bool IsTestFile(std::string_view path);
 
+// The files the weakens check reads for a deleted case or a changed expected
+// value: the set IsTestFile named before the gate split test code from harness,
+// unchanged (a MODULE.bazel or lock bump is no expectation).
+bool IsWeakensTestFile(std::string_view path);
+
 // The failing tests named in the output of `bazel test --test_output=errors`:
 // Google Test cases, unittest cases and Bazel's own summary lines (a target
 // that failed, timed out or did not build), each once, in output order.

@@ -1215,6 +1215,30 @@ std::vector<std::string> Loosened(const std::string &path,
   return names;
 }
 
+// A version bump of the module and a quoted line of the formal harness are no
+// expected value of a test: the weakens check reads main's set of test files.
+TEST(Weakens, AModuleBumpAndAFormalHarnessStringAreNoFinding) {
+  std::string diff =
+      "diff --git a/MODULE.bazel b/MODULE.bazel\n"
+      "--- a/MODULE.bazel\n"
+      "+++ b/MODULE.bazel\n"
+      "@@ -10,1 +10,1 @@\n"
+      "-    \"1.0\",\n"
+      "+    \"1.1\",\n"
+      "diff --git a/formal/trace_validate.sh b/formal/trace_validate.sh\n"
+      "--- a/formal/trace_validate.sh\n"
+      "+++ b/formal/trace_validate.sh\n"
+      "@@ -3,1 +3,1 @@\n"
+      "-\"x\"\n"
+      "+\"y\"\n";
+  ScriptedRunner runner = TwoCommits(diff, "1.1: bump\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  EXPECT_TRUE(report.Accepted());
+  for (const Commit &commit : report.commits) {
+    EXPECT_THAT(commit.findings, IsEmpty());
+  }
+}
+
 constexpr char kNeeds[] = "test/qemu/test_needs.txt";
 constexpr char kIoBudgets[] = "test/qemu/guest/io_budgets.txt";
 constexpr char kSyscallBudgets[] = "test/qemu/guest/syscall_budgets.txt";
