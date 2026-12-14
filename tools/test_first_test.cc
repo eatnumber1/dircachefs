@@ -4979,6 +4979,39 @@ TEST(QuestionTest, APathOfAnotherWorkspaceIsNotThePackage) {
       "ERROR: Build did NOT complete successfully\n");
 }
 
+// A test target of the same name whose kind changes and whose sources are
+// replaced (sh_test of a .sh to cc_test of a .cc): in BASE's graph it reads the
+// deleted .sh, so nothing there owns the new .cc, but on the question's tree
+// its statement reads it. The deleted .sh needs no owner.
+TEST(QuestionTest, ATestOfTheSameNameWhoseKindChangesOwnsTheNewSources) {
+  ScriptedRunner runner = NewTargetRunner();
+  runner.answers[DiffTree()] = Exit(0,
+                                    "D\tdcfs/old_test.sh\n"
+                                    "A\tdcfs/old_test.cc\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  runner.graph = {TestRule("//dcfs:old_test", {"//dcfs:old_test.sh"})};
+  FileRule rewritten = {.kind = "cc_test",
+                        .name = "old_test",
+                        .srcs = std::vector<std::string>{"old_test.cc"}};
+  FileRule before = {.kind = "sh_test",
+                     .name = "old_test",
+                     .srcs = std::vector<std::string>{"old_test.sh"}};
+  ScriptBuildFile(runner, kParentSha, "dcfs", {before});
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {rewritten});
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:old_test                FAILED in 1s\n");
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/old_test.cc", "dcfs/BUILD.bazel"};
+  absl::StatusOr<Report> checked = Check(runner, options);
+  ASSERT_TRUE(checked.ok()) << checked.status();
+  Report report = *std::move(checked);
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_case, ElementsAre("//dcfs:old_test"))
+      << FormatReport(report);
+}
+
 TEST(QuestionTest, ALoadFailureIsNotCountedForATestHoldingNoCase) {
   ScriptedRunner runner = EditedTestRunner("dcfs/foo_test.cc", "foo_test");
   ScriptEdit(runner, "dcfs/foo_test.cc", "@@ -1 +1 @@\n-// old\n+// new\n",

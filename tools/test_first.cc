@@ -943,6 +943,10 @@ struct AddedTest {
   std::vector<std::string> sites;
   // The labels its attributes name (srcs, data, a macro's config ...).
   std::vector<std::string> reads;
+  // The target existed before with another kind (an sh_test of a .sh that is a
+  // cc_test of a .cc): BASE's graph knows it by what it read then, so it is
+  // read as a new test, from its statement.
+  bool kind_changed = false;
 };
 
 // What the build files of the packages that changed say in the first commit.
@@ -1045,13 +1049,14 @@ absl::Status AddedTests(CommandRunner &runner, const std::string &buildozer,
                         const std::vector<std::string> &source_labels,
                         BuildChanges &changes) {
   for (const BuildRule &rule : after) {
-    if (!rule.kind.ends_with("_test") ||
-        absl::c_any_of(before, [&](const BuildRule &old) {
-          return old.name == rule.name;
-        })) {
-      continue;
-    }
-    AddedTest added = {.label = absl::StrCat("//", package, ":", rule.name)};
+    if (!rule.kind.ends_with("_test")) continue;
+    auto old = absl::c_find_if(before, [&](const BuildRule &candidate) {
+      return candidate.name == rule.name;
+    });
+    bool kind_changed = old != before.end() && old->kind != rule.kind;
+    if (old != before.end() && !kind_changed) continue;
+    AddedTest added = {.label = absl::StrCat("//", package, ":", rule.name),
+                       .kind_changed = kind_changed};
     bool manual = false;
     RETURN_IF_ERROR(
         ReadAddedTest(runner, buildozer, rule, package, added, manual));
@@ -1871,12 +1876,14 @@ absl::StatusOr<Owners> FindOwners(CommandRunner &runner, const TestGraph &graph,
     bool reads = absl::c_any_of(test.reads, [&](const std::string &label) {
       return absl::c_linear_search(changes.labels, label);
     });
-    if (absl::c_linear_search(owners.all, test.label) ||
+    if ((absl::c_linear_search(owners.all, test.label) && !test.kind_changed) ||
         (!reads && !AddedByTheSlice(test.label, owners, build))) {
       continue;
     }
     owners.added.push_back(test.label);
-    owners.all.push_back(test.label);
+    if (!absl::c_linear_search(owners.all, test.label)) {
+      owners.all.push_back(test.label);
+    }
   }
   absl::c_sort(owners.all);
   return owners;
