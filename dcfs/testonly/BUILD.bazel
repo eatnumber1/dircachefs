@@ -365,6 +365,29 @@ cc_library(
     ],
 )
 
+qemu_cc_test(
+    name = "cost_counter_test",
+    size = "small",
+    srcs = ["cost_counter_test.cc"],
+    deps = [
+        ":assert_ok_and_assign",
+        ":cost_counter",
+        ":fake_bookkeeping",
+        ":files",
+        "//dcfs:backing_syscalls",
+        "//dcfs:context",
+        "//dcfs:mount_fds",
+        "//dcfs:protocol_events",
+        "//dcfs:sqlite",
+        "//dcfs:syscalls",
+        "@absl//absl/random",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The testonly daemon's checker and counter (checking_observers.h).
 cc_library(
     name = "checking_observers",

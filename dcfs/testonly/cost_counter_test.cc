@@ -1,0 +1,187 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The counters file of the testonly daemon (cost_counter.h): what a guest
+// script reads while the daemon keeps writing.
+#include "dcfs/testonly/cost_counter.h"
+
+#include <fcntl.h>
+#include <sys/inotify.h>
+#include <sys/stat.h>
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+#include "absl/random/random.h"
+#include "absl/status/status_matchers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/strip.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/context.h"
+#include "dcfs/fd.h"
+#include "dcfs/mount_fds.h"
+#include "dcfs/protocol_events.h"
+#include "dcfs/sqlite.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/fake_bookkeeping.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace dcfs::testonly {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::testing::ElementsAre;
+using ::testing::Not;
+
+class CostCounterTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(db_,
+                         sqlite3::ConnectionFactory{.path = ":memory:"}.Open());
+    ASSERT_OK_AND_ASSIGN(
+        dir_path_,
+        syscalls::mkdtemp(absl::StrCat(
+            absl::StripSuffix(::testing::TempDir(), "/"), "/counters.XXXXXX")));
+    ASSERT_OK_AND_ASSIGN(
+        dir_, backing::Openat(DirFd::Cwd(), dir_path_, O_RDONLY | O_DIRECTORY));
+  }
+
+  std::string CountersPath() const { return absl::StrCat(dir_path_, "/c"); }
+
+  // One FUSE request of `op`, as the daemon sees it.
+  void Request(CostCounter &counter, events::Op op) {
+    FakeBookkeeping fs;
+    events::Request request{.op = op};
+    counter.CheckRequestBegin(ctx_, fs, request);
+    counter.CheckRequestEnd(ctx_, fs, request);
+  }
+
+  sqlite3::Connection db_;
+  MountFds mounts_;
+  absl::BitGen bitgen_;
+  Context ctx_{.db = db_, .mounts = mounts_, .rng = bitgen_};
+  std::string dir_path_;
+  FileDescriptor dir_;
+};
+
+TEST_F(CostCounterTest, TheFileReadsBackAsTextAfterEveryWrite) {
+  CostCounter counter(dir_, "c");
+  counter.CheckRunStarted(ctx_);
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(counter.Text()));
+  // A new request key shifts the lines after it.
+  Request(counter, events::Op::kLookup);
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(counter.Text()));
+  Request(counter, events::Op::kGetattr);
+  counter.CacheMadeDurable(ctx_);
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(counter.Text()));
+}
+
+// A read() of a file that a writer changes in place can return the new
+// bytes of its prefix and the old ones of its tail. A reader that has the
+// file open must see one complete earlier text, however many writes follow.
+TEST_F(CostCounterTest, AnOpenReaderKeepsOneCompleteEarlierText) {
+  CostCounter counter(dir_, "c");
+  Request(counter, events::Op::kLookup);
+  std::string before = counter.Text();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
+                       backing::Openat(DirFd::Cwd(), CountersPath(), O_RDONLY));
+  Request(counter, events::Op::kGetattr);
+  Request(counter, events::Op::kLookup);
+  ASSERT_NE(before, counter.Text());
+  EXPECT_THAT(ReadAll(reader), ::absl_testing::IsOkAndHolds(before));
+}
+
+TEST_F(CostCounterTest, NoTemporaryFileIsLeftBehind) {
+  CostCounter counter(dir_, "c");
+  counter.CheckRunStarted(ctx_);
+  Request(counter, events::Op::kLookup);
+  Request(counter, events::Op::kGetattr);
+  // The counters file is the directory's only entry.
+  EXPECT_THAT(ListDirectory(dir_path_),
+              ::absl_testing::IsOkAndHolds(::testing::ElementsAre("c")));
+}
+
+TEST_F(CostCounterTest, ConstructingAndPublishingReplacesAStaleFile) {
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor stale,
+                         backing::Openat(DirFd::Cwd(), CountersPath(),
+                                         O_WRONLY | O_CREAT | O_TRUNC, 0644));
+    std::string other = "request.LOOKUP 99\nsteps 12345\n";
+    ASSERT_THAT(backing::Pwrite(stale, other.data(), other.size(), 0), IsOk());
+  }
+  CostCounter counter(dir_, "c");
+  ASSERT_THAT(counter.Publish(), IsOk());
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(counter.Text()));
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(CostCounter().Text()));
+}
+
+// The file's name is a directory: the rename of the new file over it fails,
+// and the new file must not be left behind.
+TEST_F(CostCounterTest, ARenameThatFailsLeavesNoTemporaryFile) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), CountersPath(), 0700), IsOk());
+  CostCounter counter(dir_, "c");
+  EXPECT_THAT(counter.Publish(), Not(IsOk()));
+  Request(counter, events::Op::kLookup);
+  EXPECT_THAT(ListDirectory(dir_path_),
+              ::absl_testing::IsOkAndHolds(ElementsAre("c")));
+  ASSERT_OK_AND_ASSIGN(struct stat st,
+                       backing::Fstatat(DirFd::Cwd(), CountersPath()));
+  EXPECT_TRUE(S_ISDIR(st.st_mode));
+}
+
+// The temporary name is a directory: it cannot be opened for writing, and
+// nothing is published.
+TEST_F(CostCounterTest, ATemporaryNameThatCannotBeOpenedPublishesNothing) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), CountersPath() + ".tmp", 0700),
+              IsOk());
+  CostCounter counter(dir_, "c");
+  EXPECT_THAT(counter.Publish(), Not(IsOk()));
+  Request(counter, events::Op::kLookup);
+  EXPECT_THAT(ListDirectory(dir_path_),
+              ::absl_testing::IsOkAndHolds(ElementsAre("c.tmp")));
+}
+
+// Replacing the file by rename is what a watcher of the directory sees as
+// IN_MOVED_TO; an unlink and a create would give it none, and readers a
+// moment with no file. The kernel queues the events inside the calls, so a
+// read after the write returns finds them. IN_CREATE is watched too: it
+// comes between two renames, which keeps them from merging (inotify folds
+// identical events queued back to back), so a doubled publish in one write
+// shows as four events.
+TEST_F(CostCounterTest, EachWriteIsACreateThenOneMovedToOfTheCountersName) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor inotify,
+                       syscalls::inotify_init1(IN_NONBLOCK));
+  ASSERT_THAT(
+      syscalls::inotify_add_watch(inotify, dir_path_, IN_CREATE | IN_MOVED_TO),
+      IsOk());
+  CostCounter counter(dir_, "c");
+  // Read after each write, so that one write's events are not mixed with the
+  // next's.
+  for (int write = 0; write < 2; ++write) {
+    Request(counter, events::Op::kLookup);
+    // chosen: room for more events than the two expected, so that extra ones
+    // show up in the read instead of staying queued.
+    constexpr size_t kEventBufferBytes = 4096;
+    alignas(inotify_event) char buf[kEventBufferBytes];
+    ASSERT_OK_AND_ASSIGN(size_t n, backing::Read(inotify, buf, sizeof(buf)));
+    std::vector<std::string> events;
+    for (size_t at = 0; at < n;) {
+      const auto *event = reinterpret_cast<const inotify_event *>(buf + at);
+      events.push_back(absl::StrCat(event->mask, " ", event->name));
+      at += sizeof(inotify_event) + event->len;
+    }
+    EXPECT_THAT(events, ElementsAre(absl::StrCat(IN_CREATE, " c.tmp"),
+                                    absl::StrCat(IN_MOVED_TO, " c")))
+        << "write " << write;
+  }
+}
+
+}  // namespace
+}  // namespace dcfs::testonly
