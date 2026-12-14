@@ -387,6 +387,7 @@ def qemu_test(
         expected_skips = {},
         expected_skips_asan = {},
         uml = False,
+        uml_only = False,
         time_travel = False,
         uml_sanitizers = False):
     """Declares a QEMU end-to-end test.
@@ -499,6 +500,11 @@ def qemu_test(
             constantly), "medium" (presubmit), "large"/"enormous" (CI).
             See README.md's "Test tiers".
         timeout: refused: every guest test has the one limit, ONE_LIMIT.
+        uml_only: the QEMU target is the row-bearer of test_needs.txt and is
+            never run: it is incompatible with every platform, so naming it
+            fails at once and a wildcard skips it. For a case that cannot
+            finish in a QEMU guest (needs uml = True: the `_uml` target is
+            what runs).
         uml: also declare `<name>_uml`, the same guest on the User-Mode Linux
             kernel (uml_runner.cc; test/qemu/README.md). What the runner does
             not carry is refused (uml_qemu_test_refusal): more than one vCPU,
@@ -542,6 +548,8 @@ def qemu_test(
     )
     if refusal:
         fail(refusal)
+    if uml_only and not uml:
+        fail("qemu_test(%s): uml_only = True needs uml = True" % name)
     if uml:
         refusal = uml_qemu_test_refusal(
             name,
@@ -712,7 +720,12 @@ def qemu_test(
         },
         size = size,
         timeout = ONE_LIMIT,
-        target_compatible_with = target_compatible_with,
+        # uml_only: no platform runs the QEMU target, so a by-name run fails at
+        # once ("incompatible") and a wildcard skips it; the UML guest below
+        # keeps the caller's constraints.
+        target_compatible_with = target_compatible_with + (
+            ["@platforms//:incompatible"] if uml_only else []
+        ),
     )
 
 # Step 5.2: dcfs's own README/plan promise ext4, xfs and btrfs, but every

@@ -4899,6 +4899,7 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
     guest_script = "guest/xfstests.sh",
     tags = ["manual"],
     uml = True,
+    uml_only = True,
 ) for test_id in XFSTESTS_UML_OWN for fstype in XFSTESTS_SLOW_SHARDS]
 
 # The same shards on the native file system, without dcfs: what the backing
