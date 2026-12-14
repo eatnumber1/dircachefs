@@ -18,7 +18,7 @@ forget-reconciles-written 2 2
 batch-forget 0 0
 batch-forget-reconciles-written 2 2
 getattr 0 0
-getattr-open-for-writing 1 1
+getattr-open-for-writing 0 0
 setattr-mode 2 2
 setattr-size 2 2
 setattr-atime 2 2
@@ -37,7 +37,7 @@ rename-into-another-directory 3 3
 rename-exchange 2 2
 rename-whiteout 2 2
 link 2 2
-link-of-an-unnamed-tmpfile 3 3
+link-of-an-unnamed-tmpfile 2 2
 open-for-reading 1 1
 open-for-writing 1 1
 read 0 0
@@ -63,7 +63,7 @@ listxattr 0 0
 listxattr-unknown 1 1
 removexattr 2 2
 access 0 0
-create 4 4
+create 3 3
 fallocate 2 2
 copy-file-range 2 2
 lseek 0 0
@@ -71,4 +71,4 @@ ioctl-reading-the-object 0 0
 ioctl-setflags 2 2
 ioctl-fssetxattr 2 2
 ioctl-addressing-the-filesystem 0 0
-tmpfile 3 3
+tmpfile 2 2

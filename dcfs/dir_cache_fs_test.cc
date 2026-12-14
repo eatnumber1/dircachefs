@@ -13467,6 +13467,9 @@ class SlopeRun : public DirCacheFSTest {
 // create cost one (100 creates: 101 WAL fsyncs, now 1). That phase 1 also
 // skips its insert into the dirty table and the synced commit's two
 // PRAGMA synchronous statements: 3 steps fewer per create (82 before).
+// And the create's reply entry, a read of a file open for writing, records
+// nothing (formal/dcfs_atime.tla, "Writable opens"): one transaction and
+// 10 steps fewer per create (74 and 4 before).
 //
 // The "-sub" rows are the same operations in a subdirectory of the root,
 // whose row is reached by its handle (the root through its mount
@@ -13503,7 +13506,7 @@ struct SlopeBound {
 };
 constexpr SlopeBound kSlopeBounds[] = {
     {.op = "create",
-     .steps_a = 74,
+     .steps_a = 64,
      .steps_b = 3,
      .transaction_cases = "create+release-after-writing",
      .transactions_b = 0,
@@ -13557,7 +13560,7 @@ constexpr SlopeBound kSlopeBounds[] = {
      .backing_a = 13,
      .backing_b = 0},
     {.op = "create-sub",
-     .steps_a = 75,
+     .steps_a = 65,
      .steps_b = 3,
      .transaction_cases = "create+release-after-writing",
      .transactions_b = 0,
@@ -13702,7 +13705,7 @@ TEST(SlopeTest, AnExtraCostPerOperationIsCaught) {
       run.Measure("create", 100, [](SlopeRun &r) { r.ExtraStep(); });
   bool within = true;
   EXPECT_NONFATAL_FAILURE(within = WithinBounds(kSlopeBounds[0], 100, s),
-                          "create n=100: steps 7603 > 74 * n + 3");
+                          "create n=100: steps 6603 > 64 * n + 3");
   EXPECT_FALSE(within);
 }
 
