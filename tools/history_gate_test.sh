@@ -293,12 +293,6 @@ refuses "weakens_tool refused"
 
 git checkout -q -b untested "${base}"
 change "change behaviour" sed -i 's/return 1/return 2/' lib.py
-refuses "changes behaviour (lib.py) with no test"
-# A commit that changes code and has no test of its own is refused at once,
-# before any Bazel run, and the refusal says what would let it through.
-msg="add a test, a No-behaviour-change trailer,"
-msg+=" or name the failing test with Fixes-test:"
-refuses "${msg}"
 
 # The split and the pair reach test_first_tool; a stub stands in for its run,
 # which needs Bazel, and logs what it was given.
@@ -405,6 +399,12 @@ echo "ran: \${ran}"
 exit "\${status}"
 EOF
 chmod +x "${stub}/test_first_tool"
+
+# russ, 2026-12-14: "Delete it now": test-first is a review question, not the
+# gate's. A range whose only commit changes product code with no test and no
+# trailer is accepted on AFTER alone.
+git checkout -q untested
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
 
 git checkout -q -b clean "${base}"
 change "docs" sh -c 'echo more >>README.md'
