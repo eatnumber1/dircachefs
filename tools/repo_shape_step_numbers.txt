@@ -136,7 +136,6 @@ test/qemu/modules.bzl 1
 test/qemu/qemu_cc_test.bzl 2
 test/qemu/qemu_test.bzl 9
 test/qemu/ram_disks_lib_test.sh 1
-test/qemu/request_lib_test.sh 1
 test/qemu/run_qemu_mkfs_test.sh 4
 test/qemu/run_qemu_ram_disks_test.sh 1
 test/qemu/run_qemu_verdict_test.sh 13

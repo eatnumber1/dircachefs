@@ -4376,18 +4376,28 @@ qemu_test(
 # Step 26.4b: self-check of the request-count gate: the real
 # guest/request_lib.sh delta over canned counter snapshots, and the budget
 # comparison (strace_lib.sh's) failing a count above its budget.
-sh_test(
+cc_test(
     name = "request_lib_test",
     size = "small",
     timeout = "short",
-    srcs = ["request_lib_test.sh"],
-    args = [
-        "$(location guest/strace_lib.sh)",
-        "$(location guest/request_lib.sh)",
-    ],
+    srcs = ["request_lib_test.cc"],
     data = [
         "guest/request_lib.sh",
         "guest/strace_lib.sh",
+        "@alpine_busybox//:root/bin/busybox.static",
+    ],
+    env = {
+        "BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)",
+        "REQUEST_LIB": "$(rootpath guest/request_lib.sh)",
+        "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
+    },
+    deps = [
+        ":busybox_shell",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
 

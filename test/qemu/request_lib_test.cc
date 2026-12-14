@@ -1,0 +1,89 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Self-check of the request-count gate: the real
+// guest/request_lib.sh delta over canned cost-counter snapshots
+// (dcfs/testonly/cost_counter.h's format), and strace_lib.sh's budget
+// comparison failing a request count above its budget, naming the budgets
+// file. Without this, a delta that read nothing would pass every budget.
+// Environment, from BUILD.bazel: BUSYBOX, STRACE_LIB, REQUEST_LIB.
+#include <stdlib.h>
+
+#include <optional>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/busybox_shell.h"
+
+namespace dcfs {
+namespace {
+
+using ::testing::Eq;
+
+class RequestLibTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(
+        testonly::BusyboxShell shell,
+        testonly::BusyboxShell::Create({"awk", "cat", "grep", "tr"}));
+    shell_.emplace(std::move(shell));
+    ASSERT_THAT(shell_->WriteFile(
+                    "before",
+                    "steps 10\ntransactions 1\ndurable_transactions 0\n"
+                    "backing_calls 3\nrequest.GETATTR 4\nrequest.LOOKUP 2\n"),
+                absl_testing::IsOk());
+    ASSERT_THAT(shell_->WriteFile(
+                    "after",
+                    "steps 50\ntransactions 2\ndurable_transactions 0\n"
+                    "backing_calls 9\nrequest.GETATTR 5\nrequest.LOOKUP 12\n"
+                    "request.READDIRPLUS 3\n"),
+                absl_testing::IsOk());
+  }
+
+  // Sources both libraries (positional parameters 1 and 2), runs `body` in
+  // the work directory's files by their names and prints its output.
+  std::string Run(const std::string &body) {
+    absl::StatusOr<std::string> out = shell_->Output(
+        absl::StrCat(". \"$1\"\n. \"$2\"\ncd \"$3\"\n", body),
+        {getenv("STRACE_LIB"), getenv("REQUEST_LIB"), shell_->work()});
+    EXPECT_THAT(out, absl_testing::IsOk());
+    return out.ok() ? *out : "";
+  }
+
+  std::optional<testonly::BusyboxShell> shell_;
+};
+
+TEST_F(RequestLibTest, TheDeltaOfEachOpcodeBetweenTwoSnapshots) {
+  EXPECT_THAT(Run("request_delta before after"),
+              Eq("LOOKUP 10\nGETATTR 1\nREADDIRPLUS 3\nREADDIR 0\n"
+                 "OPENDIR 0\nOPEN 0\n"));
+}
+
+TEST_F(RequestLibTest, CountsEqualToTheBudgetsAreAccepted) {
+  ASSERT_THAT(shell_->WriteFile(
+                  "budgets", "op LOOKUP 10\nop GETATTR 1\nop READDIRPLUS 3\n"),
+              absl_testing::IsOk());
+  EXPECT_THAT(Run(R"(request_delta before after >counts
+strace_budget_compare budgets counts op request_budgets.txt
+echo "status=$?")"),
+              Eq("status=0\n"));
+}
+
+TEST_F(RequestLibTest, ACountAboveItsBudgetFailsNamingTheFile) {
+  ASSERT_THAT(shell_->WriteFile("tight", "op LOOKUP 9\nop GETATTR 1\n"),
+              absl_testing::IsOk());
+  EXPECT_THAT(Run(R"(request_delta before after >counts
+strace_budget_compare tight counts op request_budgets.txt
+echo "status=$?")"),
+              Eq("op LOOKUP: count rose from 9 to 10; raising a budget is a "
+                 "deliberate edit of request_budgets.txt whose commit says "
+                 "why\nstatus=1\n"));
+}
+
+}  // namespace
+}  // namespace dcfs
