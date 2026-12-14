@@ -42,7 +42,10 @@ void CostCounter::CacheMadeDurable(Context & /*ctx*/) {
 void CostCounter::CheckRequestBegin(Context &ctx, const events::Bookkeeping &fs,
                                     const events::Request &request) {
   ++counts_.requests[std::string(OpName(request.op))];
+  Write();
 }
+
+void CostCounter::Replied(Context & /*ctx*/, int /*errnum*/) { Write(); }
 
 void CostCounter::CheckRequestEnd(Context &ctx, const events::Bookkeeping &fs,
                                   const events::Request &request) {

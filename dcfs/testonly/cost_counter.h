@@ -10,10 +10,12 @@
 // verbosity to raise.
 //
 // The forged-request harness reads them directly (counts()); the testonly
-// checking daemon writes them, after every request, to $DCFS_COUNTERS_FILE
-// when that is set (dcfs/testonly/main_invariant_checker.cc), for the guest
+// checking daemon writes them, at each request's begin and reply and end, to
+// $DCFS_COUNTERS_FILE when that is set, for the guest
 // scripts: guest/syscall_traces.sh's statement budgets, guest/
-// request_counts.sh's request budgets.
+// request_counts.sh's request budgets. A request is in the file by its reply,
+// not by its end: a request ends after its reply, and a daemon killed right
+// after replying (a test's SIGKILL) would lose the whole request.
 //
 // The invariant checker's own statements (InvariantChecker::kSqlMarker) are
 // left out: what is counted is what the daemon itself costs.
@@ -47,7 +49,7 @@ class CostCounter final : public ProtocolEvents {
   };
 
   // `dir` (not owned; none to write nowhere) and `name`: the counts are
-  // written after every request and at Startup's end, as "<name> <value>"
+  // written at every count and at Startup's end, as "<name> <value>"
   // lines, to `name` in `dir`. Each write is a whole new file ("<name>.tmp")
   // renamed over `name`, never an in-place rewrite: a reader's read(2) is not
   // atomic against a concurrent pwrite, and could pair the new prefix with
@@ -77,6 +79,10 @@ class CostCounter final : public ProtocolEvents {
   // DESTROY is no request: its backing calls (the reconciliation of the
   // written files) are written when it ends, for guest/destroy.sh.
   void Destroyed(Context &ctx) override;
+  // The reply was sent: the request's counts are written now, not at its end,
+  // which comes after the reply (a test that kills the daemon right after it
+  // replied would lose the request).
+  void Replied(Context &ctx, int errnum) override;
   void CheckRequestBegin(Context &ctx, const events::Bookkeeping &fs,
                          const events::Request &request) override;
   void CheckRequestEnd(Context &ctx, const events::Bookkeeping &fs,
