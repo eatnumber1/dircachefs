@@ -58,6 +58,14 @@ TEST(ToolchainHermeticSelfCheckTest, AToolchainLoadedFromTheOutputBaseIsOwn) {
   EXPECT_THAT(CheckProbe(probe, Tools()), IsEmpty());
 }
 
+// A local run (a GitHub runner's) probes from a sandbox: its exec root is
+// OUTPUT_BASE/sandbox/linux-sandbox/N/execroot/_main, and the toolchain's
+// libraries load from OUTPUT_BASE/external.
+TEST(ToolchainHermeticSelfCheckTest, AToolchainLoadedFromASandboxsBaseIsOwn) {
+  std::string probe = Fixture("probe_good_sandbox.txt");
+  EXPECT_THAT(CheckProbe(probe, Tools()), IsEmpty());
+}
+
 class BadProbeTest : public ::testing::TestWithParam<std::string> {};
 
 TEST_P(BadProbeTest, IsRejectedWithAReason) {

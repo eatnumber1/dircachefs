@@ -124,15 +124,19 @@ struct Roots {
   std::string repo_dir;
 };
 
-// The output base's copy of the repository: an exec root is
-// OUTPUT_BASE/execroot/_main, and Bazel keeps external repositories in
-// OUTPUT_BASE/external. A GitHub runner runs the toolchain from there while
-// repo_dir, its real directory, is in the repository contents cache. Empty
-// for an exec root of another shape.
+// The output base's copy of the repository. An exec root is
+// OUTPUT_BASE/execroot/_main, or in a local sandbox
+// OUTPUT_BASE/sandbox/STRATEGY/N/execroot/_main, and Bazel keeps external
+// repositories in OUTPUT_BASE/external. A local run (a GitHub runner's too)
+// loads the toolchain's libraries from there: /proc/self/exe resolves the
+// sandbox's symlinks into the output base. Empty for an exec root of another
+// shape.
 std::string OutputBaseRepo(const Roots &roots) {
-  std::string_view exec_root = roots.exec_root;
-  if (!absl::ConsumeSuffix(&exec_root, "/execroot/_main")) return "";
-  return absl::StrCat(exec_root, "/external/+llvm_distribution+dcfs_llvm");
+  static const std::regex kExecRoot(
+      R"(^(/.+?)(/sandbox/[^/]+/[0-9]+)?/execroot/_main$)");
+  std::smatch match;
+  if (!std::regex_match(roots.exec_root, match, kExecRoot)) return "";
+  return absl::StrCat(match[1].str(), "/external/+llvm_distribution+dcfs_llvm");
 }
 
 bool IsOwnLibraryBelow(std::string_view path, std::string_view prefix) {
