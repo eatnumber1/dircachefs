@@ -1039,10 +1039,6 @@ struct AddedTest {
   std::vector<std::string> sites;
   // The labels its attributes name (srcs, data, a macro's config ...).
   std::vector<std::string> reads;
-  // The target existed before with another kind (an sh_test of a .sh that is a
-  // cc_test of a .cc): BASE's graph knows it by what it read then, so it is
-  // read as a new test, from its statement.
-  bool kind_changed = false;
 };
 
 // What the build files of the packages that changed say in the first commit.
@@ -1063,6 +1059,9 @@ struct BuildChanges {
   // no test source of the slice. The test graph is main's, so it has no entry
   // for them.
   std::vector<AddedTest> added;
+  // The `*_test` rules the BUILD files change (they existed with another
+  // statement): FindOwners moves into `added` those that gain a changed file.
+  std::vector<AddedTest> changed_tests;
   // The checkout's top directory, set when the build failed: Bazel reports a
   // BUILD file's lines by its absolute path.
   std::string toplevel;
@@ -1136,6 +1135,17 @@ absl::Status ReadAddedTest(CommandRunner &runner, const std::string &buildozer,
   return absl::OkStatus();
 }
 
+// What `rule` was before: absent (new), the same text (left alone) or changed.
+enum class Was { kAbsent, kSame, kChanged };
+
+Was WasRule(std::span<const BuildRule> before, const BuildRule &rule) {
+  auto old = absl::c_find_if(before, [&](const BuildRule &candidate) {
+    return candidate.name == rule.name;
+  });
+  if (old == before.end()) return Was::kAbsent;
+  return old->text == rule.text ? Was::kSame : Was::kChanged;
+}
+
 // Records in `changes` the test targets of `after` that are new against
 // `before`, and where Bazel reports an error in each.
 absl::Status AddedTests(CommandRunner &runner, const std::string &buildozer,
@@ -1146,13 +1156,9 @@ absl::Status AddedTests(CommandRunner &runner, const std::string &buildozer,
                         BuildChanges &changes) {
   for (const BuildRule &rule : after) {
     if (!rule.kind.ends_with("_test")) continue;
-    auto old = absl::c_find_if(before, [&](const BuildRule &candidate) {
-      return candidate.name == rule.name;
-    });
-    bool kind_changed = old != before.end() && old->kind != rule.kind;
-    if (old != before.end() && !kind_changed) continue;
-    AddedTest added = {.label = absl::StrCat("//", package, ":", rule.name),
-                       .kind_changed = kind_changed};
+    Was was = WasRule(before, rule);
+    if (was == Was::kSame) continue;
+    AddedTest added = {.label = absl::StrCat("//", package, ":", rule.name)};
     bool manual = false;
     RETURN_IF_ERROR(
         ReadAddedTest(runner, buildozer, rule, package, added, manual));
@@ -1167,7 +1173,8 @@ absl::Status AddedTests(CommandRunner &runner, const std::string &buildozer,
           absl::StrCat(package.empty() ? "" : absl::StrCat(package, "/"),
                        kBuildFile, ":", line));
     }
-    changes.added.push_back(std::move(added));
+    (was == Was::kChanged ? changes.changed_tests : changes.added)
+        .push_back(std::move(added));
   }
   return absl::OkStatus();
 }
@@ -1940,6 +1947,44 @@ absl::StatusOr<std::vector<std::string>> LoadingPackages(
 bool AddedByTheSlice(const std::string &label, const Owners &owners,
                      const BuildChanges &build);
 
+// The tests of `build.added` that own a changed file or are the slice's, and
+// every test of `build.changed_tests` (the range changes its statement) that
+// reads a changed test source at the tip: by its statement at the tip, not by
+// what BASE's graph credited to it (a cc_test gaining a new .cc, an sh_test
+// whose srcs switch to a new script, even if it keeps a changed data file the
+// graph credits). A rule the range leaves alone is the graph's.
+void OwnAddedTests(const Changes &changes, const BuildChanges &build,
+                   Owners &owners) {
+  for (const AddedTest &test : build.added) {
+    bool reads = absl::c_any_of(test.reads, [&](const std::string &label) {
+      return absl::c_linear_search(changes.labels, label);
+    });
+    if (absl::c_linear_search(owners.all, test.label) ||
+        (!reads && !AddedByTheSlice(test.label, owners, build))) {
+      continue;
+    }
+    owners.added.push_back(test.label);
+    owners.all.push_back(test.label);
+  }
+  for (const AddedTest &test : build.changed_tests) {
+    // Whatever changed file it reads at the tip makes it an owner; a changed
+    // test source makes it an own target.
+    auto reads = [&](const std::vector<std::string> &labels) {
+      return absl::c_any_of(test.reads, [&](const std::string &label) {
+        return absl::c_linear_search(labels, label);
+      });
+    };
+    if (!reads(changes.labels)) continue;
+    if (!absl::c_linear_search(owners.all, test.label)) {
+      owners.all.push_back(test.label);
+    }
+    if (reads(changes.source_labels) &&
+        !absl::c_linear_search(owners.own, test.label)) {
+      owners.own.push_back(test.label);
+    }
+  }
+}
+
 // The owners of the test files. For a `*_test.bzl`, every test of every
 // package that loads it: no target reads a .bzl file, so they cannot be
 // narrowed to the tests that use what it defines, and which of them the slice
@@ -1965,19 +2010,7 @@ absl::StatusOr<Owners> FindOwners(CommandRunner &runner, const TestGraph &graph,
   }
   absl::c_sort(owners.all);
   owners.own = graph.TestsWithSource(changes.source_labels);
-  for (const AddedTest &test : build.added) {
-    bool reads = absl::c_any_of(test.reads, [&](const std::string &label) {
-      return absl::c_linear_search(changes.labels, label);
-    });
-    if ((absl::c_linear_search(owners.all, test.label) && !test.kind_changed) ||
-        (!reads && !AddedByTheSlice(test.label, owners, build))) {
-      continue;
-    }
-    owners.added.push_back(test.label);
-    if (!absl::c_linear_search(owners.all, test.label)) {
-      owners.all.push_back(test.label);
-    }
-  }
+  OwnAddedTests(changes, build, owners);
   absl::c_sort(owners.all);
   return owners;
 }
@@ -3805,6 +3838,16 @@ std::vector<std::string> RedTargets(const TestGraph &graph,
     }
   }
   if (red.empty()) red = graph.TestsListing(changes.labels);
+  if (red.empty()) {
+    // A statement the range changes lists the changed files it reads itself.
+    for (const AddedTest &test : build.changed_tests) {
+      if (absl::c_any_of(test.reads, [&](const std::string &label) {
+            return absl::c_linear_search(changes.labels, label);
+          })) {
+        red.push_back(test.label);
+      }
+    }
+  }
   return red;
 }
 
@@ -3880,10 +3923,15 @@ std::vector<std::string> ReadersOf(const TestGraph &graph,
   if (!readers.empty()) return readers;
   std::string_view package;
   std::string_view name;
-  if (!SplitLabel(label, package, name) ||
-      absl::c_any_of(build.added, [&](const AddedTest &test) {
-        return absl::c_linear_search(test.reads, label);
-      })) {
+  auto reads = [&](const AddedTest &test) {
+    return absl::c_linear_search(test.reads, label);
+  };
+  // A statement the range changes reads exactly what it says at the tip.
+  for (const AddedTest &test : build.changed_tests) {
+    if (reads(test)) readers.push_back(test.label);
+  }
+  if (!readers.empty() || !SplitLabel(label, package, name) ||
+      absl::c_any_of(build.added, reads)) {
     return readers;
   }
   auto changed = build.changed.find(std::string(package));
@@ -3901,6 +3949,18 @@ std::vector<std::string> ReadersOf(const TestGraph &graph,
 
 // Records in `owners.files_read` the changed files each target reads: those of
 // the test graph, a new test's own reads, and a Starlark file for every owner.
+// A statement the range changes reads at the tip what its statement says.
+void FillFilesReadOfChanged(const Changes &changes, const BuildChanges &build,
+                            Owners &owners) {
+  for (const AddedTest &test : build.changed_tests) {
+    if (!absl::c_linear_search(owners.all, test.label)) continue;
+    std::vector<std::string> &read = owners.files_read[test.label];
+    for (std::string &file : FilesRead(test, changes)) {
+      if (!absl::c_linear_search(read, file)) read.push_back(std::move(file));
+    }
+  }
+}
+
 void FillFilesRead(const TestGraph &graph, const Changes &changes,
                    const BuildChanges &build, Owners &owners) {
   size_t label = 0;
@@ -3920,6 +3980,7 @@ void FillFilesRead(const TestGraph &graph, const Changes &changes,
     absl::c_move(FilesRead(test, changes),
                  std::back_inserter(owners.files_read[test.label]));
   }
+  FillFilesReadOfChanged(changes, build, owners);
 }
 
 // Splits the changed files into the tests-only ones, recorded in `owners`, and

@@ -5023,6 +5023,126 @@ TEST(QuestionTest, ATestOfTheSameNameWhoseKindChangesOwnsTheNewSources) {
       << FormatReport(report);
 }
 
+// A test statement the range changes owns the files it reads at the tip, not
+// only those BASE's graph credits to it: a cc_test that gains a new .cc, an
+// sh_test whose srcs switch to a new script.
+ScriptedRunner ChangedStatementRunner(const FileRule &before,
+                                      const FileRule &after,
+                                      std::string_view diff) {
+  ScriptedRunner runner = NewTargetRunner();
+  runner.answers[DiffTree()] = Exit(0, std::string(diff));
+  runner.graph = {TestRule("//dcfs:old_test", {"//dcfs:old_test.cc"})};
+  ScriptBuildFile(runner, kParentSha, "dcfs", {before});
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {after});
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:old_test                FAILED in 1s\n");
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  return runner;
+}
+
+Options ChangedStatementOptions(const ScriptedRunner &runner,
+                                std::string_view source) {
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {std::string(source), "dcfs/BUILD.bazel"};
+  return options;
+}
+
+// ... also when BASE's graph already credits it with another changed file: an
+// cc_test with data golden.txt, which the range edits, whose srcs switch to a
+// new source holding a case.
+TEST(QuestionTest, ATestKeepingAChangedDataFileStillOwnsItsNewSource) {
+  ScriptedRunner runner = CaseVariantRunner(kNewCaseHunk, "", "FooTest.Old",
+                                            kCaseSource, "dcfs/new_test.cc");
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  runner.answers[DiffTree()] = Exit(0,
+                                    "D\tdcfs/old_test.cc\n"
+                                    "A\tdcfs/new_test.cc\n"
+                                    "M\tdcfs/golden.txt\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  runner.graph = {TestRule("//dcfs:old_test", {"//dcfs:old_test.cc"},
+                           {"//dcfs:golden.txt"})};
+  FileRule before = {.kind = "cc_test",
+                     .name = "old_test",
+                     .srcs = std::vector<std::string>{"old_test.cc"},
+                     .others = {{"data", "[\"golden.txt\"]", "[golden.txt]"}}};
+  FileRule after = before;
+  after.srcs = std::vector<std::string>{"new_test.cc"};
+  ScriptBuildFile(runner, kParentSha, "dcfs", {before});
+  ScriptBuildFile(runner, kFirstSha, "dcfs", {after});
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:old_test                FAILED in 1s\n");
+  Options options = ChangedStatementOptions(runner, "dcfs/new_test.cc");
+  options.required_files = {"dcfs/new_test.cc", "dcfs/golden.txt",
+                            "dcfs/BUILD.bazel"};
+  absl::StatusOr<Report> checked = Check(runner, options);
+  ASSERT_TRUE(checked.ok()) << checked.status();
+  Report report = *std::move(checked);
+  EXPECT_THAT(report.cases_red, Contains("FooTest.New"))
+      << FormatReport(report);
+}
+
+// A changed rule owns the changed files it reads of any kind, not only test
+// sources: an sh_test that becomes a qemu_sh_test (its script unchanged) and
+// gains a data file the range adds.
+TEST(QuestionTest, AChangedTestOwnsANewDataFileItGains) {
+  ScriptedRunner runner = ChangedStatementRunner(
+      {.kind = "sh_test",
+       .name = "old_test",
+       .srcs = std::vector<std::string>{"old_test.sh"}},
+      {.kind = "qemu_sh_test",
+       .name = "old_test",
+       .srcs = std::vector<std::string>{"old_test.sh"},
+       .others = {{"data", "[\"testdata/new.txt\"]", "[testdata/new.txt]"}}},
+      "A\tdcfs/testdata/new.txt\nM\tdcfs/BUILD.bazel\n");
+  runner.graph = {TestRule("//dcfs:old_test", {"//dcfs:old_test.sh"})};
+  Options options = ChangedStatementOptions(runner, "dcfs/testdata/new.txt");
+  absl::StatusOr<Report> checked = Check(runner, options);
+  ASSERT_TRUE(checked.ok()) << checked.status();
+  Report report = *std::move(checked);
+  // It is an owner and runs; a data file holds no case, so its failure is
+  // judged like any other that holds none (not counted), not as "no owner".
+  EXPECT_THAT(report.targets, Contains("//dcfs:old_test"))
+      << FormatReport(report);
+  EXPECT_THAT(report.ran, Contains("//dcfs:old_test")) << FormatReport(report);
+}
+
+TEST(QuestionTest, ATestThatGainsANewSourceOwnsIt) {
+  ScriptedRunner runner = ChangedStatementRunner(
+      {.kind = "cc_test",
+       .name = "old_test",
+       .srcs = std::vector<std::string>{"old_test.cc"}},
+      {.kind = "cc_test",
+       .name = "old_test",
+       .srcs = std::vector<std::string>{"old_test.cc", "new_test.cc"}},
+      "A\tdcfs/new_test.cc\nM\tdcfs/BUILD.bazel\n");
+  Options options = ChangedStatementOptions(runner, "dcfs/new_test.cc");
+  absl::StatusOr<Report> checked = Check(runner, options);
+  ASSERT_TRUE(checked.ok()) << checked.status();
+  Report report = *std::move(checked);
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_case, ElementsAre("//dcfs:old_test"))
+      << FormatReport(report);
+}
+
+TEST(QuestionTest, AShellTestWhoseSrcsSwitchToANewScriptOwnsIt) {
+  ScriptedRunner runner = ChangedStatementRunner(
+      {.kind = "sh_test",
+       .name = "old_test",
+       .srcs = std::vector<std::string>{"old_test.cc"}},
+      {.kind = "sh_test",
+       .name = "old_test",
+       .srcs = std::vector<std::string>{"new_test.sh"}},
+      "D\tdcfs/old_test.cc\nA\tdcfs/new_test.sh\nM\tdcfs/BUILD.bazel\n");
+  Options options = ChangedStatementOptions(runner, "dcfs/new_test.sh");
+  absl::StatusOr<Report> checked = Check(runner, options);
+  ASSERT_TRUE(checked.ok()) << checked.status();
+  Report report = *std::move(checked);
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_case, ElementsAre("//dcfs:old_test"))
+      << FormatReport(report);
+}
+
 // What Bazel printed for the C++ rewrite of toolchain_hermetic under the
 // product question (its new files put back = deleted; a real run, 2026-12-14,
 // paths shortened): every compile action fails for want of its input files,
