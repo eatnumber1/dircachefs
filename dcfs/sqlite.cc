@@ -528,6 +528,12 @@ namespace {
 
 // Undoes the transaction (depth 0) or savepoint (deeper) a failure left open.
 absl::Status RollBack(Connection &db, int depth) {
+  // A failure SQLite answers by rolling the whole transaction back
+  // (SQLITE_FULL, an I/O error, a trigger's RAISE(ROLLBACK):
+  // https://sqlite.org/lang_transaction.html, "Response To Errors Within A
+  // Transaction") has undone it, savepoints included: nothing is left to
+  // undo, at any depth.
+  if (!db.InTransaction()) return absl::OkStatus();
   if (depth == 0) return db.Exec("ROLLBACK");
   RETURN_IF_ERROR(db.Exec(absl::StrCat("ROLLBACK TO SAVEPOINT sp_", depth)));
   // ROLLBACK TO leaves the savepoint on the stack (so further statements

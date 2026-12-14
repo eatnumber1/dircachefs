@@ -455,20 +455,162 @@ absl::Status DirCacheFS::RetireRemoved(InodeId id,
                                        std::optional<FileDescriptor> held) {
   RET_CHECK(!HasOpenFiles(id))
       << "retiring inode " << id << " with an open file";
+  Removal removal{.id = id};
+  RETURN_IF_ERROR(DeleteRemovedRow(id, removal));
+  RetiredInMemory(id, removal.retired_row, std::move(held));
+  return absl::OkStatus();
+}
+
+absl::Status DirCacheFS::DeleteRemovedRow(InodeId id, Removal &removal) {
+  absl::StatusOr<cache::CachedAttr> row = cache::GetAttr(ctx_, id);
+  if (!row.ok() && !absl::IsNotFound(row.status())) return row.status();
+  // Model: for a stale handle, the identity model's stale reopen, which
+  // makes the row go next (formal/IdentTrace.tla's T_IdResolve), as OpenNode
+  // sends it right before ForgetStale: only once the delete has happened
+  // (it may be refused alone, a step of phase 3, and the row then stays),
+  // and before the "gone" line its InodeForgotten writes.
+  auto stale_resolve = [&] {
+    if (!removal.stale || !row.ok()) return;
+    ctx_.events->IdentityResolved(
+        ctx_, id,
+        {.outcome = events::IdentityCheck::Outcome::kStaleHandle,
+         .row_ino = row->backing_ino,
+         .row_gen = row->backing_gen,
+         .row_btime_known = row->btime.has_value(),
+         .row_btime_sec = cache::BtimeOrZero(*row).tv_sec,
+         .row_btime_nsec = cache::BtimeOrZero(*row).tv_nsec});
+  };
+  // Already gone is fine, as in ForgetRemoved: nothing else can be relying
+  // on the row.
+  if (absl::Status deleted = cache::DeleteInode(ctx_, id, stale_resolve);
+      !deleted.ok() && !absl::IsNotFound(deleted)) {
+    return deleted;
+  }
+  removal.retired = true;
+  if (row.ok()) removal.retired_row = *std::move(row);
+  return absl::OkStatus();
+}
+
+void DirCacheFS::RetiredInMemory(InodeId id,
+                                 const std::optional<cache::CachedAttr> &row,
+                                 std::optional<FileDescriptor> held) {
   // An unnamed file that was never linked goes this way too.
   tmpfiles_.erase(id);
   // Its held descriptor would keep the unlinked file's space allocated
   // (design.md "mmap after close"); the removed record, if any, holds one.
   written_.Take(id);
-  absl::StatusOr<cache::CachedAttr> row = cache::GetAttr(ctx_, id);
-  if (!row.ok() && !absl::IsNotFound(row.status())) return row.status();
-  RETURN_IF_ERROR(ForgetRemoved(id));
   // A row that was already gone (invalidated meanwhile) leaves nothing to
   // answer from.
-  if (held.has_value() && row.ok() && lookups_.contains(id)) {
+  if (held.has_value() && row.has_value() && lookups_.contains(id)) {
     removed_.insert_or_assign(id, Removed{.row = *row, .fd = *std::move(held)});
   }
+}
+
+bool DirCacheFS::KnownLastLink(InodeId id) {
+  if (lookups_.contains(id) || OpenFdOf(id).has_value()) return false;
+  absl::StatusOr<cache::CachedAttr> attr = cache::GetAttr(ctx_, id);
+  return attr.ok() && attr->valid && attr->st.st_nlink <= 1;
+}
+
+void DirCacheFS::ReadAttrs(InodeId id,
+                           absl::optional_ref<const FileDescriptor> fd,
+                           std::string_view op, std::vector<AttrsRead> &reads) {
+  absl::StatusOr<struct statx> stx = backing::ReadPhase3Attrs(ctx_, id, fd);
+  if (!stx.ok()) {
+    LogPhase3Failure(op, stx.status());
+    return;
+  }
+  reads.push_back({.id = id, .stx = *stx});
+}
+
+absl::Status DirCacheFS::RecordAttrs(const cache::Mutation &mutation,
+                                     std::span<const AttrsRead> reads,
+                                     std::string_view op) {
+  for (const AttrsRead &read : reads) {
+    RETURN_IF_ERROR(backing::Phase3Step(ctx_, op, [&] {
+      return backing::RecordPhase3Attrs(ctx_, mutation, read.id, read.stx);
+    }));
+  }
   return absl::OkStatus();
+}
+
+namespace {
+
+// A removed object's attributes read through `fd`, a descriptor on it
+// (ReadRemoval's: an open's, or the one held across the removal).
+absl::StatusOr<backing::RemovedRead> ReadThrough(Context &ctx, InodeId id,
+                                                 const FileDescriptor &fd) {
+  ASSIGN_OR_RETURN(struct statx stx, backing::ReadPhase3Attrs(ctx, id, fd));
+  return backing::RemovedRead{.stx = stx};
+}
+
+}  // namespace
+
+void DirCacheFS::ReadRemoval(Removal &removal, bool is_dir,
+                             std::string_view op) {
+  // A directory has exactly one link that matters here and no open-file
+  // state in dcfs (Opendir keeps nothing), so the backing rmdir removed it
+  // for good; its (necessarily empty) children cascade away with it.
+  if (is_dir) {
+    removal.fate = Removal::Fate::kRetire;
+    return;
+  }
+  // While dcfs has the file open, that fd is the reliable way to stat it
+  // (the kernel and NFS clients may keep using the nodeid, and passthrough
+  // keeps the backing file alive), and the row stays.
+  absl::optional_ref<const FileDescriptor> open_fd = OpenFdOf(removal.id);
+  bool open = open_fd.has_value();
+  // Else the descriptor held across the removal still reaches the object,
+  // whether or not links remain; else its handle, unless it is gone.
+  absl::optional_ref<const FileDescriptor> fd =
+      open ? open_fd : absl::optional_ref<const FileDescriptor>(removal.held);
+  absl::StatusOr<backing::RemovedRead> read =
+      fd.has_value() ? ReadThrough(ctx_, removal.id, *fd)
+                     : backing::ReadRemovedAttrs(ctx_, removal.id);
+  if (!read.ok()) {
+    LogPhase3Failure(op, read.status());
+    return;
+  }
+  // Gone (its handle no longer decodes, and the removed name was its last
+  // known link), or not open with no link left (gone but for a held
+  // descriptor; or something outside dcfs pins the inode, but nothing
+  // reaches it through dcfs any more): the row is retired.
+  removal.stale = read->stale;
+  if ((read->stale && removal.last_link) ||
+      (!open && read->stx.has_value() && read->stx->stx_nlink == 0)) {
+    removal.fate = Removal::Fate::kRetire;
+    return;
+  }
+  // A stale handle with other links possible (known, or the count unknown
+  // before phase 1): no evidence the object is gone (xfs and btrfs answer
+  // ESTALE for an inode they cannot read). Unknown, as phase 1 left it.
+  if (!read->stx.has_value()) return;
+  // An open object: the attributes kept unknown while its link count is 0
+  // (WriteAttrs), the row kept until its last release.
+  removal.fate = Removal::Fate::kAttrs;
+  removal.stx = *read->stx;
+}
+
+absl::Status DirCacheFS::RecordRemoval(const cache::Mutation &mutation,
+                                       Removal &removal, std::string_view op) {
+  switch (removal.fate) {
+    case Removal::Fate::kRetire:
+      return backing::Phase3Step(
+          ctx_, op, [&] { return DeleteRemovedRow(removal.id, removal); });
+    case Removal::Fate::kAttrs:
+      return backing::Phase3Step(ctx_, op, [&] {
+        return backing::RecordPhase3Attrs(ctx_, mutation, removal.id,
+                                          removal.stx);
+      });
+    case Removal::Fate::kNothing:
+      return absl::OkStatus();
+  }
+  return absl::OkStatus();
+}
+
+void DirCacheFS::SettleRemoval(Removal &removal) {
+  if (!removal.retired) return;
+  RetiredInMemory(removal.id, removal.retired_row, std::move(removal.held));
 }
 
 absl::StatusOr<fuse_entry_param> DirCacheFS::StubEntry(InodeId id) {
@@ -557,10 +699,7 @@ absl::Status DirCacheFS::RefreshAttrsOf(InodeId id, struct statx *fetched) {
 
 void DirCacheFS::LogPhase3Failure(std::string_view op,
                                   const absl::Status &status) {
-  // NotFound: the row is gone (invalidated meanwhile); nothing to record.
-  if (status.ok() || absl::IsNotFound(status)) return;
-  LOG(ERROR) << op << ": the backing change happened, but recording it "
-             << "in the cache failed; leaving it unknown: " << status;
+  backing::LogPhase3Failure(op, status);
 }
 
 absl::StatusOr<fuse_entry_param> DirCacheFS::EntryAfterPhase2(
@@ -695,20 +834,74 @@ void NoteXattrRace(std::string_view op, InodeId id, std::string_view name) {
 
 }  // namespace
 
+namespace {
+
+// Logs a side-effect xattr's read (or refresh) that failed, leaving it
+// unknown: at ERROR, but for a race with a writer (NoteXattrRace) and a
+// row gone (NotFound: invalidated meanwhile; nothing to record).
+void NoteXattrReadFailure(std::string_view op, InodeId id,
+                          std::string_view name, const absl::Status &status) {
+  if (IsXattrRace(status)) {
+    NoteXattrRace(op, id, name);
+  } else if (!status.ok() && !absl::IsNotFound(status)) {
+    LOG(ERROR) << op << ": could not read xattr " << EscapeBytes(name)
+               << " of inode " << id << " back, leaving it unknown: " << status;
+  }
+}
+
+// A side-effect xattr phase 3 read: its name, and its value (nullopt:
+// absent).
+struct XattrRead {
+  std::string_view name;
+  std::optional<std::string> value;
+};
+
+}  // namespace
+
 void DirCacheFS::ResolveSideEffectXattrs(
     InodeId id, std::span<const std::string_view> names,
     absl::optional_ref<const FileDescriptor> fd, std::string_view op) {
   for (std::string_view name : names) {
-    absl::Status status = backing::RefreshXattr(ctx_, id, name, fd).status();
-    // NotFound: the row is gone (invalidated meanwhile); nothing to record.
-    if (IsXattrRace(status)) {
-      NoteXattrRace(op, id, name);
-    } else if (!status.ok() && !absl::IsNotFound(status)) {
-      LOG(ERROR) << op << ": could not read xattr " << EscapeBytes(name)
-                 << " of inode " << id
-                 << " back, leaving it unknown: " << status;
-    }
+    NoteXattrReadFailure(op, id, name,
+                         backing::RefreshXattr(ctx_, id, name, fd).status());
   }
+}
+
+struct statx DirCacheFS::AttrChangePhase3(
+    cache::Mutation &mutation, InodeId id,
+    absl::optional_ref<const FileDescriptor> fd,
+    std::span<const std::string_view> xattrs, std::string_view op,
+    absl::FunctionRef<absl::Status()> own) {
+  // The reads, with the mutation in flight (the model's A_dstat).
+  std::vector<AttrsRead> reads;
+  ReadAttrs(id, fd, op, reads);
+  std::vector<XattrRead> values;
+  for (std::string_view name : xattrs) {
+    absl::StatusOr<std::optional<std::string>> value =
+        backing::ReadPhase3Xattr(ctx_, id, name, fd);
+    if (!value.ok()) {
+      NoteXattrReadFailure(op, id, name, value.status());
+      continue;
+    }
+    values.push_back({.name = name, .value = *std::move(value)});
+  }
+  // One transaction (the model's A3; A3Failed if it fails whole).
+  absl::Status recorded = ctx_.db.Transaction([&]() -> absl::Status {
+    RETURN_IF_ERROR(backing::Phase3Step(ctx_, op, own));
+    RETURN_IF_ERROR(RecordAttrs(mutation, reads, op));
+    for (const XattrRead &read : values) {
+      RETURN_IF_ERROR(backing::Phase3Step(ctx_, op, [&] {
+        return backing::RecordPhase3Xattr(ctx_, mutation, id, read.name,
+                                          read.value);
+      }));
+    }
+    return absl::OkStatus();
+  });
+  LogPhase3Failure(op, recorded);
+  mutation.End();
+  // Nothing read: stx_mask 0.
+  if (reads.empty()) return {};
+  return reads.front().stx;
 }
 
 bool DirCacheFS::SyncDue(absl::Time now) const {
@@ -821,14 +1014,13 @@ absl::StatusOr<backing::NewChild> DirCacheFS::CreateChild(
     return created;
   }
 
-  // Phase 3: probe and record the new child. Its dentry only if no other
-  // mutation of `parent` overlapped this one (cache::Mutation::Owns);
-  // otherwise `name` stays unknown.
-  //
-  // The object now exists, but the reply must name it by a row, so a
-  // failure to record it is the one phase-3 failure still replied: as
-  // EEXIST (CreatedButNotCompleted; the name stays unknown, and the next
-  // lookup finds the object).
+  // Phase 3, one transaction (row F1513; backing::RecordNewChild): the new
+  // child and `parent`'s attributes, the dentry and the attributes only if
+  // this mutation Owns `parent`. The object now exists, but the reply must
+  // name it by a row, so a failure to record it is the one phase-3 failure
+  // still replied: as EEXIST (CreatedButNotCompleted; the name stays
+  // unknown, and the next lookup finds the object). A failure of the
+  // parent's attributes alone is logged, not replied (audit-races F7).
   bool probed = false;
   absl::StatusOr<backing::NewChild> child =
       backing::RecordNewChild(ctx_, mutation, parent, parent_attr.device,
@@ -847,13 +1039,6 @@ absl::StatusOr<backing::NewChild> DirCacheFS::CreateChild(
     }
     return CreatedButNotCompleted(parent, name, child.status());
   }
-  // Creating `name` changed `parent` itself too (mtime/ctime always; nlink
-  // as well, if `name` is a new subdirectory -- its own ".." bumps
-  // parent's link count), so its cached attributes are now stale. `fd` is
-  // already open on it, so this is a free-standing statx, not a reopen.
-  // From here on, failures are logged, not replied (audit-races F7).
-  LogPhase3Failure("create",
-                   backing::RefreshAttrsFromFd(ctx_, parent, parent_fd));
   return child;
 }
 
@@ -997,11 +1182,29 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
   // access -- rather than ever reporting stale data as current.
   const std::vector<std::string_view> side_effects =
       XattrsChangedBySetattr(to_set);
-  ASSIGN_OR_RETURN(cache::Mutation mutation,
-                   cache::BeginAttrChange(ctx_, id, side_effects));
   // An explicit access time on a directory or symlink replaces the stamp
-  // dcfs keeps in the cache for it (step 23.8), earlier or not: drop it, so
-  // the refresh below records the backing filesystem's.
+  // dcfs keeps in the cache for it, earlier or not: phase 1 drops it with
+  // the attributes it makes unknown (BeginAtimeSet), so that whatever phase
+  // 3 does (it may roll back), the next record of the attributes is the
+  // backing filesystem's (a kept stamp would win over an earlier explicit
+  // time: kKeepStamp). Where the backing did not change (the syscall
+  // failed, or never ran), restore_stamp puts it back.
+  bool sets_atime =
+      (to_set & (FUSE_SET_ATTR_ATIME | FUSE_SET_ATTR_ATIME_NOW)) != 0;
+  ASSIGN_OR_RETURN(cache::Mutation mutation,
+                   sets_atime ? cache::BeginAtimeSet(ctx_, id, side_effects)
+                              : cache::BeginAttrChange(ctx_, id, side_effects));
+  // The stamp put back after a set that changed nothing (`current`: the
+  // row before phase 1). Best effort, as the refresh it comes with: if it
+  // fails, the row records the backing's earlier access time, an advance
+  // dcfs had recorded lost, never a later time than the backing's. A crash
+  // after phase 1's durable drop, before the syscall, loses it the same
+  // way, as a power loss loses any cache-only stamp.
+  auto restore_stamp = [&] {
+    if (!sets_atime || !current.times.has_value()) return;
+    NoteBestEffort("restore of the access-time stamp after a failed set",
+                   cache::RestoreAtimeStamp(ctx_, id, current.times->atime));
+  };
   // An interruption point before the backing syscall
   // (dcfs/interruption_point.h; formal/dcfs.tla's Interrupt): interrupted,
   // phase 1's unknown records stay.
@@ -1009,6 +1212,7 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
           CheckInterrupted(ctx_, InterruptionPoint("a setattr's syscall"));
       !interrupted.ok()) {
     mutation.End();
+    restore_stamp();
     return interrupted;
   }
 
@@ -1017,32 +1221,24 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
   absl::Status set_status = backing::SetAttr(ctx_, caller, id, *attr, to_set);
   // Model: AttrChangeSyscall.
   ctx_.events->MutationSyscall(ctx_, set_status);
-  // Phase 3 is refreshes only, which run as ordinary fills.
-  mutation.End();
   if (!set_status.ok()) {
+    mutation.End();
     // Best effort: refresh right away rather than leaving the row
     // "unknown" until whatever the next access happens to be, but a
     // failure here must never shadow `set_status`, which is what actually
     // gets reported below.
     // (A side-effect xattr stays unknown, for its next reader.)
+    restore_stamp();
     NoteBestEffort("refresh after a failed set",
                    backing::RefreshAttrs(ctx_, id));
     return set_status;
   }
 
-  // Phase 3: write the new state, then reply with it. The change has
-  // happened: a failure from here on is logged, never replied
-  // (audit-races F7).
-  // An explicit access time on a directory or symlink replaces the stamp
-  // dcfs keeps in the cache for it (step 23.8), earlier or not: dropped,
-  // now that the backing filesystem took it, so that the refresh below
-  // records the backing filesystem's (the row is unknown since phase 1).
-  if (to_set & (FUSE_SET_ATTR_ATIME | FUSE_SET_ATTR_ATIME_NOW)) {
-    LogPhase3Failure("Setattr", cache::DropAtimeStamp(ctx_, id));
-  }
-  struct statx stx{};
-  LogPhase3Failure("Setattr", backing::RefreshAttrs(ctx_, id, &stx));
-  ResolveSideEffectXattrs(id, side_effects, OpenFdOf(id), "Setattr");
+  // Phase 3, one transaction (row F1513; AttrChangePhase3), then the reply;
+  // a failure is logged, never replied (audit-races F7).
+  struct statx stx =
+      AttrChangePhase3(mutation, id, OpenFdOf(id), side_effects, "Setattr",
+                       [] { return absl::OkStatus(); });
   ASSIGN_OR_RETURN(fuse_entry_param entry, EntryAfterPhase2(id, stx));
   return req.ReplyAttr(entry.attr, absl::Seconds(entry.attr_timeout));
 }
@@ -1384,6 +1580,7 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
   RET_CHECK_EQ(child.kind, cache::LookupResult::Kind::kFound);
   std::vector<std::string> names = {std::string(name)};
 
+  bool last_link = KnownLastLink(child.id);
   // Phase 1: mark (parent, name) unknown and mark the attributes that are
   // about to change (the parent's mtime/ctime/nlink, the child's
   // nlink/ctime) unknown, in one transaction.
@@ -1417,24 +1614,31 @@ absl::Status DirCacheFS::RemoveChild(FuseRequest &req, InodeId parent,
     return unlinked;
   }
 
-  // Phase 3. The unlink has happened: from here on each failure is logged
-  // and leaves what it did not record unknown, never replied
-  // (audit-races F7). The name is now known absent -- unless another
-  // mutation of `parent` overlapped this one (then it stays unknown).
-  if (mutation.Owns(parent)) {
-    LogPhase3Failure("Unlink/Rmdir", cache::SetNegative(ctx_, parent, name));
-  }
-  mutation.End();
-  LogPhase3Failure("Unlink/Rmdir", backing::RefreshAttrs(ctx_, parent));
+  // Phase 3, one transaction (row F1513; see Removal). The unlink has
+  // happened: from here on each failure is logged and leaves what it did
+  // not record unknown, never replied (audit-races F7). The reads first,
+  // with the mutation in flight: the parent's statx (the model's U_dstat),
+  // then what the child's row becomes. Then the name absent, the parent's
+  // attributes and the child's fate, each only if no other mutation of its
+  // object overlapped this one (Mutation::Owns; else it stays unknown).
+  constexpr std::string_view kOp = "Unlink/Rmdir";
+  std::vector<AttrsRead> reads;
+  ReadAttrs(parent, std::nullopt, kOp, reads);
   bool was_held = held.has_value();
-  if (is_dir) {
-    // A directory has exactly one link that matters here and no open-file
-    // state in dcfs (Opendir keeps nothing), so the backing rmdir removed
-    // it for good; its (necessarily empty) children cascade away with it.
-    LogPhase3Failure("Rmdir", RetireRemoved(child.id, std::move(held)));
-  } else {
-    LogPhase3Failure("Unlink", SettleUnlinkedFile(child.id, std::move(held)));
-  }
+  Removal removal{
+      .id = child.id, .held = std::move(held), .last_link = last_link};
+  ReadRemoval(removal, is_dir, kOp);
+  absl::Status recorded = ctx_.db.Transaction([&]() -> absl::Status {
+    if (mutation.Owns(parent)) {
+      RETURN_IF_ERROR(backing::Phase3Step(
+          ctx_, kOp, [&] { return cache::SetNegative(ctx_, parent, name); }));
+    }
+    RETURN_IF_ERROR(RecordAttrs(mutation, reads, kOp));
+    return RecordRemoval(mutation, removal, kOp);
+  });
+  LogPhase3Failure(kOp, recorded);
+  mutation.End();
+  if (recorded.ok()) SettleRemoval(removal);
   // The lifetime model's Remove and Settle (formal/lifetime.tla).
   NoteLifetime(child.id, events::LifetimeStep::kRemoved, was_held ? 1 : 0);
   return req.ReplyErrno(0);
@@ -1527,6 +1731,8 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,
   std::vector<std::string> names = {std::string(name)};
   std::vector<std::string> newnames = {std::string(newname)};
 
+  bool dst_last_link =
+      dst_exists && !same_inode && !exchange && KnownLastLink(dst.id);
   // Phase 1, one transaction: mark both names unknown, and every attribute
   // set the rename changes unknown.
   ASSIGN_OR_RETURN(
@@ -1569,72 +1775,65 @@ absl::Status DirCacheFS::Rename(FuseRequest &req, fuse_ino_t parent_ino,
 
   // The rename has happened: from here on each failure is logged and
   // leaves what it did not record unknown, never replied (audit-races F7).
-  //
-  // Phase 3, one transaction: the dentries as they now are. Moving a
-  // directory moves only its own dentry; its cached subtree hangs off its
-  // (unchanged) id and so stays valid as is. Each parent's dentry only if
-  // no other mutation of it overlapped this one (cache::Mutation::Owns);
-  // otherwise that name stays unknown. src and dst are what the names held
-  // when renameat2 ran (the kernel's lock, above), so linking them is right
-  // whether or not the objects have other links.
-  LogPhase3Failure("Rename", ctx_.db.Transaction([&]() -> absl::Status {
-    bool own_parent = mutation.Owns(parent);
-    bool own_newparent = mutation.Owns(newparent);
-    if (own_newparent) {
-      RETURN_IF_ERROR(cache::LinkDentry(ctx_, newparent, newname, src.id));
+  // Phase 3, one transaction (row F1513; see Removal): the reads first,
+  // with the mutation in flight (both parents' statx, the model's R_dstat
+  // and R_estat; src's; an exchanged dst's; a replaced dst's fate), then
+  // the dentries as they now are and what was read, each under Owns of its
+  // object. A moved directory's cached subtree hangs off its unchanged id.
+  // src and dst are what the names held when renameat2 ran (the kernel's
+  // lock, above), whatever other links the objects have.
+  constexpr std::string_view kOp = "Rename";
+  std::vector<AttrsRead> reads;
+  ReadAttrs(parent, std::nullopt, kOp, reads);
+  if (newparent != parent) ReadAttrs(newparent, std::nullopt, kOp, reads);
+  ReadAttrs(src.id, std::nullopt, kOp, reads);
+  bool replaced = dst_exists && !same_inode && !exchange;
+  if (dst_exists && !same_inode && exchange) {
+    ReadAttrs(dst.id, std::nullopt, kOp, reads);
+  }
+  bool dst_was_held = held_dst.has_value();
+  Removal removal{
+      .id = dst.id, .held = std::move(held_dst), .last_link = dst_last_link};
+  if (replaced) {
+    // A replaced directory can only have been empty, and is gone for good;
+    // a file follows Unlink's row-lifetime rule.
+    if (absl::StatusOr<cache::CachedAttr> dst_attr = RequireAttr(dst.id);
+        !dst_attr.ok()) {
+      LogPhase3Failure(kOp, dst_attr.status());
+    } else {
+      ReadRemoval(removal, S_ISDIR(dst_attr->st.st_mode), kOp);
     }
-    if (own_parent) {
-      if (exchange || same_inode) {
-        RETURN_IF_ERROR(cache::LinkDentry(ctx_, parent, name, dst.id));
-      } else if (!whiteout) {
-        RETURN_IF_ERROR(cache::SetNegative(ctx_, parent, name));
-      }
+  }
+  absl::Status recorded = ctx_.db.Transaction([&]() -> absl::Status {
+    if (mutation.Owns(newparent)) {
+      RETURN_IF_ERROR(backing::Phase3Step(ctx_, kOp, [&] {
+        return cache::LinkDentry(ctx_, newparent, newname, src.id);
+      }));
+    }
+    if (mutation.Owns(parent)) {
       // A whiteout is a new object at `name` that the transaction did not
       // see: the name stays unknown, as phase 1 left it (the model's
       // WhiteoutEntry).
-    }
-    return absl::OkStatus();
-  }));
-  mutation.End();
-
-  RefreshAfterRename(parent, newparent, src, dst, dst_exists, same_inode,
-                     exchange, std::move(held_dst));
-  return req.ReplyErrno(0);
-}
-
-void DirCacheFS::RefreshAfterRename(InodeId parent, InodeId newparent,
-                                    cache::LookupResult src,
-                                    cache::LookupResult dst, bool dst_exists,
-                                    bool same_inode, bool exchange,
-                                    std::optional<FileDescriptor> held_dst) {
-  // These need syscalls: both parents' mtime (and nlink, when a directory
-  // moved between them), and the ctime of every inode the rename touched.
-  LogPhase3Failure("Rename", backing::RefreshAttrs(ctx_, parent));
-  if (newparent != parent) {
-    LogPhase3Failure("Rename", backing::RefreshAttrs(ctx_, newparent));
-  }
-  LogPhase3Failure("Rename", backing::RefreshAttrs(ctx_, src.id));
-  if (dst_exists && !same_inode) {
-    if (exchange) {
-      LogPhase3Failure("Rename", backing::RefreshAttrs(ctx_, dst.id));
-    } else if (absl::StatusOr<cache::CachedAttr> dst_attr = RequireAttr(dst.id);
-               !dst_attr.ok()) {
-      LogPhase3Failure("Rename", dst_attr.status());
-    } else {
-      const bool was_held = held_dst.has_value();
-      if (S_ISDIR(dst_attr->st.st_mode)) {
-        // Replaced. A directory can only have been replaced if it was
-        // empty, and is gone for good; a file follows Unlink's row-lifetime
-        // rule.
-        LogPhase3Failure("Rename", RetireRemoved(dst.id, std::move(held_dst)));
-      } else {
-        LogPhase3Failure("Rename",
-                         SettleUnlinkedFile(dst.id, std::move(held_dst)));
+      if (exchange || same_inode) {
+        RETURN_IF_ERROR(backing::Phase3Step(ctx_, kOp, [&] {
+          return cache::LinkDentry(ctx_, parent, name, dst.id);
+        }));
+      } else if (!whiteout) {
+        RETURN_IF_ERROR(backing::Phase3Step(
+            ctx_, kOp, [&] { return cache::SetNegative(ctx_, parent, name); }));
       }
-      // The lifetime model's Remove and Settle (formal/lifetime.tla).
-      NoteLifetime(dst.id, events::LifetimeStep::kRemoved, was_held ? 1 : 0);
     }
+    RETURN_IF_ERROR(RecordAttrs(mutation, reads, kOp));
+    return RecordRemoval(mutation, removal, kOp);
+  });
+  LogPhase3Failure(kOp, recorded);
+  mutation.End();
+  if (recorded.ok()) SettleRemoval(removal);
+  if (replaced) {
+    // The lifetime model's Remove and Settle (formal/lifetime.tla).
+    NoteLifetime(dst.id, events::LifetimeStep::kRemoved, dst_was_held ? 1 : 0);
   }
+  return req.ReplyErrno(0);
 }
 
 absl::Status DirCacheFS::ReresolveAfterFailure(
@@ -1668,36 +1867,6 @@ absl::Status DirCacheFS::ForgetRemoved(InodeId id) {
   // Already gone is fine: nothing else can be relying on the row.
   if (absl::IsNotFound(status)) return absl::OkStatus();
   return status;
-}
-
-absl::Status DirCacheFS::SettleUnlinkedFile(
-    InodeId id, std::optional<FileDescriptor> held) {
-  // Row lifetime: a row is deleted once its backing nlink reaches 0 AND
-  // dcfs holds no open file on it. While dcfs has one open, its fd is the
-  // reliable way to stat the object (the kernel and NFS clients may keep
-  // using the nodeid, and passthrough keeps the backing file alive); Release
-  // retires the row when the last open closes with nlink 0.
-  if (absl::optional_ref<const FileDescriptor> fd = OpenFdOf(id);
-      fd.has_value()) {
-    return backing::RefreshAttrsFromFd(ctx_, id, *fd);
-  }
-  if (held.has_value()) {
-    // The descriptor held across the unlink still reaches the object
-    // whether or not links remain.
-    BackingCall("StatFd");
-    ASSIGN_OR_RETURN(struct statx stx, backing::StatFd(*held));
-    if (stx.stx_nlink == 0) return RetireRemoved(id, std::move(held));
-    return backing::RefreshAttrsFromFd(ctx_, id, *held);
-  }
-  ASSIGN_OR_RETURN(std::optional<uint64_t> nlink,
-                   backing::BackingNlink(ctx_, id));
-  // nullopt: the last link went and nothing held it open, so the handle no
-  // longer decodes and BackingNlink has already invalidated the row.
-  if (!nlink.has_value()) return absl::OkStatus();
-  // 0 with no dcfs open: something outside dcfs still pins the backing
-  // inode, but nothing can reach it through dcfs any more.
-  if (*nlink == 0) return RetireRemoved(id, std::nullopt);
-  return backing::RefreshAttrs(ctx_, id);
 }
 
 absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
@@ -1735,8 +1904,9 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
     backing::RefreshAttrs(ctx_, newparent).IgnoreError();
     return linked;
   }
-  // Phase 3: the object's row back under its nodeid, the name linked to
-  // it, the row dirty (RecordRelinked). The link exists: from here on a
+  // Phase 3, one transaction (row F1513): the object's row back under its
+  // nodeid, the name linked to it, the row dirty, newparent's attributes
+  // (RecordRelinked). The link exists: from here on a
   // failure is logged, never replied (audit-races F7), save one interim
   // exception (row F1358, below: a row with no times whose RecordRelinked
   // failed), and there is no interruption point.
@@ -1750,7 +1920,6 @@ absl::Status DirCacheFS::LinkRemoved(FuseRequest &req, InodeId src,
     removed_.erase(removed);
     tmpfiles_.erase(src);
   }
-  LogPhase3Failure("Link", backing::RefreshAttrs(ctx_, newparent));
   // What the relink's statx read (its probe), or the row's last known
   // attributes when it read nothing usable: a failed RecordRelinked answers
   // from the row with no timeout, rather than failing a link that happened. A
@@ -1827,22 +1996,20 @@ absl::Status DirCacheFS::Link(FuseRequest &req, fuse_ino_t ino,
     return status;
   }
 
-  // Phase 3: record the new dentry and the bumped nlink together. The link
-  // exists: failures from here on are logged, never replied
-  // (audit-races F7), save one interim exception (row F1358): when no read
-  // of src's attributes succeeds and its row has no times, EntryAfterPhase2
-  // returns the read's error. An unnamed file (Tmpfile) has its first name
-  // now.
+  // Phase 3, one transaction (row F1513): the new dentry, the bumped nlink
+  // and newparent's attributes (its mtime and ctime, and on some
+  // filesystems its size), read first with the mutation in flight
+  // (RecordNewLink). The link exists: failures from here on are logged,
+  // never replied (audit-races F7), a phase 3 that fails whole included
+  // (the reply is the linked file's entry: the model's CRecFailedReply),
+  // save one interim exception (row F1358): when no read of src's
+  // attributes succeeds and its row has no times, EntryAfterPhase2 returns
+  // the read's error. An unnamed file (Tmpfile) has its first name now.
   tmpfiles_.erase(src);
   LogPhase3Failure(
       "Link",
       backing::RecordNewLink(ctx_, mutation, src, newparent, newname).status());
   mutation.End();
-  // Adding a dentry changed newparent's own mtime/ctime (and, on some
-  // filesystems, its on-disk size); no fd on it is already open here (only
-  // LinkAt, inside backing.cc, opened one, and briefly), so this is a full
-  // reopen+statx rather than the fd-based refresh CreateChild uses.
-  LogPhase3Failure("Link", backing::RefreshAttrs(ctx_, newparent));
 
   ASSIGN_OR_RETURN(fuse_entry_param entry, EntryAfterPhase2(src));
   return ReplyEntry(req, entry);
@@ -2358,7 +2525,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, fuse_ino_t ino,
     return req.ReplyErrno(0);
   }
 
-  // Row lifetime (see SettleUnlinkedFile): the last dcfs open of a file
+  // Row lifetime (see ReadRemoval): the last dcfs open of a file
   // whose last link is gone takes the row with it. A row whose attributes
   // are current has nlink > 0 (backing::WriteAttrs never marks nlink 0
   // current), so only an unknown one needs a look: its attributes are
@@ -2856,28 +3023,18 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, fuse_ino_t ino,
     return stored.status();
   }
 
-  // Phase 3: what the backing filesystem actually stored, read back right
-  // after the set -- not `value`, which it may have stored differently or
-  // not at all (see backing::XattrReadBack) -- and the ctime (and, for an
-  // ACL, mode) change setxattr(2) causes (phase 1 marked the attributes
-  // unknown for it, above). If the read-back failed, `name` stays unknown.
-  // Also left unknown if another mutation of `id` overlapped this one.
-  if (IsXattrRace(stored->status())) {
-    NoteXattrRace("Setxattr", id, name);
-  } else if (!stored->ok()) {
-    LOG(ERROR) << "Setxattr: could not read xattr " << EscapeBytes(name)
-               << " of inode " << id
-               << " back, leaving it unknown: " << stored->status();
-  } else if (!mutation.Owns(id)) {
-    VLOG(1) << "Setxattr: inode " << id << " changed concurrently, leaving "
-            << EscapeBytes(name) << " unknown";
-  } else if ((*stored)->has_value()) {
-    LogPhase3Failure("Setxattr", cache::SetXattr(ctx_, id, name, ***stored));
-  } else {
-    LogPhase3Failure("Setxattr", cache::RemoveXattr(ctx_, id, name));
-  }
-  mutation.End();
-  LogPhase3Failure("Setxattr", backing::RefreshAttrs(ctx_, id));
+  // Phase 3, one transaction (row F1513; AttrChangePhase3): what the
+  // backing filesystem actually stored, read back right after the set --
+  // not `value`, which it may have stored differently or not at all (see
+  // backing::XattrReadBack) -- and the ctime (and, for an ACL, mode) change
+  // setxattr(2) causes (phase 1 marked the attributes unknown for it,
+  // above). If the read-back failed, `name` stays unknown. Also left
+  // unknown if another mutation of `id` overlapped this one.
+  NoteXattrReadFailure("Setxattr", id, name, stored->status());
+  AttrChangePhase3(mutation, id, std::nullopt, {}, "Setxattr", [&] {
+    if (!stored->ok()) return absl::OkStatus();
+    return backing::RecordPhase3Xattr(ctx_, mutation, id, name, **stored);
+  });
   return req.ReplyErrno(0);
 }
 
@@ -3136,14 +3293,13 @@ absl::Status DirCacheFS::Removexattr(FuseRequest &req, fuse_ino_t ino,
   }
   NoteXattrRemoved(id, name);
 
-  // Phase 3 (unless another mutation of `id` overlapped this one: then
-  // `name` stays unknown). Failures are logged, never replied
-  // (audit-races F7).
-  if (mutation.Owns(id)) {
-    LogPhase3Failure("Removexattr", cache::RemoveXattr(ctx_, id, name));
-  }
-  mutation.End();
-  LogPhase3Failure("Removexattr", backing::RefreshAttrs(ctx_, id));
+  // Phase 3, one transaction (row F1513; AttrChangePhase3): `name` absent
+  // and the attributes (removexattr(2) bumps ctime), unless another
+  // mutation of `id` overlapped this one: then they stay unknown. Failures
+  // are logged, never replied (audit-races F7).
+  AttrChangePhase3(mutation, id, std::nullopt, {}, "Removexattr", [&] {
+    return backing::RecordPhase3Xattr(ctx_, mutation, id, name, std::nullopt);
+  });
   return req.ReplyErrno(0);
 }
 
@@ -3280,22 +3436,24 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, fuse_ino_t ino, int mode,
   // read-only fd -- no special-casing needed here.
   BackingCall("FallocateFd");
   absl::Status status = backing::FallocateFd(caller, fd, mode, offset, length);
-  // Phase 3 is refreshes only, which run as ordinary fills: after End(), the
-  // failure's refresh included (hence status is carried across it).
-  if (mutation.has_value()) mutation->End();
   if (removed) {
     RETURN_IF_ERROR(status);
     return req.ReplyErrno(0);
   }
   if (!status.ok()) {
+    // A failure's refresh runs as an ordinary fill, after End() (hence
+    // status is carried across it).
+    mutation->End();
     NoteBestEffort("refresh after a failed fallocate",
                    backing::RefreshAttrsFromFd(ctx_, id, fd));
     return status;
   }
 
-  // Phase 3. Failures are logged, never replied (audit-races F7).
-  LogPhase3Failure("Fallocate", backing::RefreshAttrsFromFd(ctx_, id, fd));
-  ResolveSideEffectXattrs(id, kXattrsChangedByWrite, fd, "Fallocate");
+  // Phase 3, one transaction (row F1513; AttrChangePhase3): the attributes
+  // and the xattrs a write removes, read through `fd`. Failures are logged,
+  // never replied (audit-races F7).
+  AttrChangePhase3(*mutation, id, fd, kXattrsChangedByWrite, "Fallocate",
+                   [] { return absl::OkStatus(); });
   return req.ReplyErrno(0);
 }
 
@@ -3382,19 +3540,22 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, fuse_ino_t ino_in,
   absl::StatusOr<size_t> copied =
       backing::CopyFileRangeFd(caller, in_backing->second.fd, off_in, out_fd,
                                off_out, len, static_cast<unsigned int>(flags));
-  if (mutation.has_value()) mutation->End();
   if (removed) {
     RETURN_IF_ERROR(copied.status());
     return req.ReplyWrite(*copied);
   }
   if (!copied.ok()) {
+    mutation->End();
     NoteBestEffort("refresh after a failed copy_file_range",
                    backing::RefreshAttrsFromFd(ctx_, out, out_fd));
     return copied.status();
   }
-  // Phase 3: refreshes, as fills. Failures are logged, never replied.
-  RecordWrittenAttrs(out, out_fd, "CopyFileRange");
-  ResolveSideEffectXattrs(out, kXattrsChangedByWrite, out_fd, "CopyFileRange");
+  // Phase 3, one transaction (row F1513; AttrChangePhase3): the
+  // destination's attributes (kept unknown while it is open for writing)
+  // and the xattrs a write removes, read through `out_fd`. Failures are
+  // logged, never replied.
+  AttrChangePhase3(*mutation, out, out_fd, kXattrsChangedByWrite,
+                   "CopyFileRange", [] { return absl::OkStatus(); });
   return req.ReplyWrite(*copied);
 }
 
@@ -3583,11 +3744,16 @@ absl::Status DirCacheFS::Ioctl(FuseRequest &req, fuse_ino_t ino,
                  : backing::IoctlFd(caller, fd, cmd, in, out_size);
   // Model: AttrChangeSyscall (of a mutation; none for a removed object).
   if (mutation.has_value()) ctx_.events->MutationSyscall(ctx_, out.status());
-  if (mutation.has_value()) mutation->End();
-  if (!removed) {
-    // Phase 3 (or, after a failure, best effort): refreshes, as fills.
-    absl::Status refreshed = backing::RefreshAttrsFromFd(ctx_, id, fd);
-    if (out.ok()) LogPhase3Failure("Ioctl", refreshed);
+  if (mutation.has_value() && out.ok()) {
+    // Phase 3, one transaction (row F1513; AttrChangePhase3): the
+    // attributes, read through `fd`. Failures are logged, never replied.
+    AttrChangePhase3(*mutation, id, fd, {}, "Ioctl",
+                     [] { return absl::OkStatus(); });
+  } else if (mutation.has_value()) {
+    // After a failure, best effort: a refresh, as a fill, after End().
+    mutation->End();
+    NoteBestEffort("refresh after a failed ioctl",
+                   backing::RefreshAttrsFromFd(ctx_, id, fd));
   }
   RETURN_IF_ERROR(out.status());
   // The kernel keeps the attributes it cached of `ino` after a fileattr set

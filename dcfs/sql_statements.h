@@ -331,6 +331,14 @@ inline constexpr std::string_view kSqlDropAtimeStamp =
     "WHERE id = ? AND attrs_valid = 0 AND (mode & ?) IN (?, ?) "
     "AND atime_s IS NOT NULL";
 
+// RestoreAtimeStamp: a directory's or symlink's dropped stamp put back, on
+// a row still unknown that holds the drop's marker (kSqlDropAtimeStamp's
+// atime_s): only what phase 1 dropped, untouched since.
+inline constexpr std::string_view kSqlRestoreAtimeStamp =
+    "UPDATE inodes SET atime_s = ?, atime_ns = ? "
+    "WHERE id = ? AND attrs_valid = 0 AND (mode & ?) IN (?, ?) "
+    "AND atime_s = ?";
+
 inline constexpr std::string_view kSqlSelectTimesForTouchAtime =
     "SELECT attrs_valid, atime_s, atime_ns, mtime_s, mtime_ns, "
     "ctime_s, ctime_ns FROM inodes WHERE id = ?";
@@ -551,6 +559,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlInvalidateAttr,
     kSqlUpdateAttr,
     kSqlDropAtimeStamp,
+    kSqlRestoreAtimeStamp,
     kSqlSelectTimesForTouchAtime,
     kSqlUpdateAtime,
     kSqlUpsertSymlink,

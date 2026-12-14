@@ -85,7 +85,7 @@ Today it holds the 11 `End()` deletions on a path that returns at once after
 a refused interruption point (`if (interrupted) { mutation.End(); return
 interrupted; }`): the destructor ends the mutation at the return and nothing
 runs between the two. (The `End()` before phase-3 refreshes is not
-equivalent: see the `...EndsItsMutationBeforeItsRefreshes` tests.) It also
+equivalent: see the `...ReadsItsAttributesInFlightThenEnds` tests.) It also
 holds the equivalents of `formal/dcfs.tla` that the P6-S1 and P6-S7 runs
 found, each with its reason. To add one: copy the `SURVIVOR` line's
 function and text, find `nth` with `generate --all` (always give it: an

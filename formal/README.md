@@ -487,26 +487,28 @@ prints. A request's first step runs inside `Arrive`.
 | `GetattrStat`, `GetattrFill` | Getattr of D with unknown attributes: statx, fill if `CanFill(D)`; reply what was read (a getattr with valid attributes is served in `Arrive`) | Concurrency (fill guards) | `DirCacheFS::Getattr`, `EntryFor`, `backing::RefreshAttrs`, `FillAttrs` |
 | (create, first step) | Phase 1: the name and D's attributes unknown, D dirty, committed kSync unless D is durably dirty (fast path) | The write-through protocol: Phase 1 | `DirCacheFS::CreateChild`, `cache::BeginCreate`, `BeginMutation` |
 | `CreateSyscall` | Phase 2: mkdirat/openat(O_CREAT)... (a linkcreate: linkat of the unnamed file, which is new to D, and its phase 3 comes next, knowing it); `EEXIST` if the name exists | Phase 2 | `backing::MkdirAt` etc.; `backing::LinkAt` |
-| `CreateProbe` | Probe the new name (not a linkcreate's) | Phase 3 | `backing::RecordNewChild` phase A |
-| `CreatePhase3` | Record the dentry if `Owns(D)`; `Mutation::End`; fill snapshot for D's refresh | Phase 3, Concurrency (`Owns`) | `RecordNewChild` phase B (a linkcreate: `backing::RecordNewLink`), `Mutation::Owns`, `End` |
-| `CreateStat`, `CreateFill` | Refresh D's attributes as a fill, reply | Phase 3 | `backing::RefreshAttrsFromFd` |
+| `CreateProbe` | Probe the new name (not a linkcreate's); nothing found goes straight to `CreatePhase3`'s failure | Phase 3 | `backing::RecordNewChild` phase A |
+| `CreateDirStat` | Row F1513: D's statx, with the mutation in flight | Phase 3 | `backing::ReadPhase3Attrs` |
+| `CreatePhase3` (`...Owned`, `...NotOwned`) | One transaction: the dentry and D's attributes if `Owns(D)`; `Mutation::End`; the reply | Phase 3, Concurrency (`Owns`) | `RecordNewChild` phase B (a linkcreate: `backing::RecordRelinked`), `RecordPhase3Attrs`, `Mutation::Owns`, `End` |
+| `CreatePhase3Failed` | With `Phase3CanFail`: the transaction fails; nothing recorded, `End`, EEXIST (a linkcreate: 0) | Phase 3 | `CreatedButNotCompleted` |
 | `CreateFailed` | Failed phase 2: `End`, re-resolve the name, reply the error | Phase 2 | `ReresolveAfterFailure` |
 | (attrchange, first step) | Phase 1: D's attributes unknown, D dirty (kSync unless durably dirty) | The write-through protocol: Phase 1 | `DirCacheFS::Setattr`, `Setxattr`, `Removexattr`, `Ioctl` (SETFLAGS, FSSETXATTR); `cache::BeginAttrChange`, `BeginXattrChange` |
 | `AttrChangeSyscall` | Phase 2: the syscall changes D's attributes (never fails in the model) | Phase 2 | `backing::SetAttr`, `SetXattr`, `RemoveXattr`, `IoctlFd` |
-| `AttrChangePhase3` | `Mutation::End` (`AttrChangeEnd`; no record of its own), then the refresh's fill snapshot | Phase 3 (refreshes only) | `Mutation::End` |
-| `AttrChangeStat`, `AttrChangeFill` | The refresh of D's attributes as a fill, then the reply | Phase 3 | `backing::RefreshAttrs`, `RefreshAttrsFromFd` |
+| `AttrChangeDirStat` | Row F1513: D's statx, with the mutation in flight | Phase 3 | `backing::ReadPhase3Attrs` |
+| `AttrChangePhase3` (`...Owned`, `...NotOwned`, `...Failed`) | D's attributes if `Owns(D)`; `Mutation::End` (`AttrChangeEnd`); the reply | Phase 3 | `RecordPhase3Attrs`, `Mutation::End` |
 | `UnlinkPhase1` | After resolving the name: `ENOENT`, or phase 1 (name and D's attributes unknown, D dirty). Without the kernel's lock only, if a change of D's entries began or ended since the request arrived (`rsnap`, of `eseq`) or is in flight (`Phase1Verifies` fails), it writes nothing and waits (`U_wait`); the code has no such branch | Phase 1 | `DirCacheFS::RemoveChild`, `cache::BeginRemove` |
 | `UnlinkWait`, `RenameWait` | Once no change of D's entries is in flight, resolve the (first) name again with a fresh snapshot, and go on to phase 1 again: the retry without bound a multi-threaded dcfs needs (P6-S1) | Concurrency ("waiting or ... retrying without bound") | none: the code relies on the kernel's lock |
 | `UnlinkSyscall` | unlinkat; `ENOENT` if gone | Phase 2 | `backing::UnlinkAt` |
-| `UnlinkPhase3` | Name absent if `Owns(D)`; `End` | Phase 3 | `cache::SetNegative`, `Mutation::Owns` |
-| `UnlinkStat`, `UnlinkFill`, `UnlinkFailed` | As for create | | `backing::RefreshAttrs`, `ReresolveAfterFailure` |
+| `UnlinkDirStat` | Row F1513: D's statx, with the mutation in flight | Phase 3 | `backing::ReadPhase3Attrs` |
+| `UnlinkPhase3` (`...Owned`, `...NotOwned`, `...Failed`) | One transaction: name absent and D's attributes if `Owns(D)`; `End`; the reply | Phase 3 | `cache::SetNegative`, `RecordPhase3Attrs`, `Mutation::Owns` |
+| `UnlinkFailed` | As for create | | `ReresolveAfterFailure` |
 | `RenameResolveDst` | After resolving the source: `ENOENT`, or resolve the destination. A rename arrives with flags `fl` (`RenameFlags`: `"none"`, or in the rename configurations also `"noreplace"`, `"exchange"` and `"whiteout"`) | | `DirCacheFS::Rename` |
 | `RenamePhase1` | A `RENAME_EXCHANGE` whose destination resolved absent replies `ENOENT`. Else both names and D's attributes unknown, D dirty (`RenameMarks`); an exchange keeps the destination (`dst`). Without the kernel's lock only, where `Phase1Verifies` fails, it waits (`R_wait`), as in `UnlinkPhase1` (`BugRenameStaleSource`: never) | Phase 1 | `cache::BeginRename`, `DirCacheFS::Rename` |
 | `RenameSyscall` | renameat2 on what the names hold now (`RenamedNames`): `ENOENT` if the source is gone, or the destination for an exchange; `EEXIST` if the destination exists for `RENAME_NOREPLACE`; with `RenameCanRefuse`, `"EREFUSED"` (every other error, changing nothing). P6-S7: `ENOTDIR` or `EISDIR` if the destination exists and is not of the source's type (not for an exchange); the kernel answers those itself before FUSE (`vfs_rename`'s `may_delete_dentry`), here the backing does after phase 1, which is more than the code does. A rename across D and E changes E's attributes too | Phase 2 | `backing::RenameAt` |
 | `RenamePhase3` | If `Owns(D)`: destination -> the resolved (and verified) source, source name absent (an exchange: the resolved destination; a whiteout: left unknown, `WhiteoutEntry`); `End`. P6-S7: each name on its own directory's guard (`R3Owns`: E's name on `OwnsE`), and `End` of E's guard too for a rename across D and E (`EndMutationOf`) | Phase 3 | `Rename`'s phase-3 transaction |
-| `RenamePhase3Failed` | With `Phase3CanFail`: phase 3's transaction fails; nothing is recorded, `End`, the refresh, and the reply is 0 | Phase 3 | `LogPhase3Failure` in `DirCacheFS::Rename` |
-| `RenameStat`, `RenameFill`, `RenameFailed`, `RenameFailed2` | As for create (a failure re-resolves both names) | | `RefreshAfterRename`, `ReresolveAfterFailure` |
-| `RenameStatE`, `RenameFillE` | P6-S7: after a rename across D and E, D's fill (`RenameFill`) takes E's fill snapshot (of E's own guard `ge`), then E's statx and E's attributes recorded if `CanFillE`, then the reply | Phase 3 (refreshes only) | `RefreshAfterRename` (`cache::BeginFill` of E, `backing::FillAttrs`) |
+| `RenamePhase3Failed` | With `Phase3CanFail`: phase 3's transaction fails; nothing is recorded, `End`, and the reply is 0 | Phase 3 | `LogPhase3Failure` in `DirCacheFS::Rename` |
+| `RenameDirStat`, `RenameDirStatE` | Row F1513: D's statx, then (across D and E) E's, with the mutation in flight; the phase-3 transaction records each directory's attributes on its own guard | Phase 3 | `backing::ReadPhase3Attrs` |
+| `RenameFailed`, `RenameFailed2` | As for create (a failure re-resolves both names) | | `ReresolveAfterFailure` |
 | (sync, syncfs, ffsync, first step) | The periodic sync point, or (step 25.28f) a client's `FUSE_SYNCFS` or `FSYNC` of F: snapshot of the fill guards' clock, then the backing steps (`SyncSteps`): syncfs, every backing write so far durable (`SyncBarrier`), or step 25.28f's arm A or C, each step able to fail (`SyncCanFail`), what succeeded persisted (`StepsPersist`) | Sync points | `backing::SyncBacking`, `cache::BeginSync` |
 | `SyncClearDirty` | Clear D's dirty row (normal durability) unless no step that persists it succeeded (`CoversD`, `DoneSteps`), or a mutation of D began or ended since the snapshot or is in flight; likewise E's and F's rows; forget `dirty.durable`; a client's request commits as the durable point and replies; a failed step's sync point replies `EIO` | Sync points | `cache::ClearDirty` |
 | `CacheDurable` | Step 25.28b: the periodic sync point's durable point of the cache (an fsync of its WAL): every commit so far is durable (`dbOpts` becomes `{dbCur}`). At any moment no request is between two syscalls, which covers where the code runs it: after the reply of the request whose start ran the sync point, before the next request is read | Sync points (the cache's durable point) | `DirCacheFS::MakeCacheDurable`, `FinishSyncPoint`, `sqlite3::Connection::MakeDurable` |
@@ -705,8 +707,8 @@ What it does not reach: a file's attribute change. `dcfs.tla` has one
 inode, D, and the 8.2 survivors themselves (`CopyFileRange`, `Fallocate`,
 a file's `Setattr`) change a file, which no directory's trace sees; their
 missing End stays visible only to the harness tests 8.2 added
-(`CopyFileRangeEndsItsMutationBeforeItsRefreshes`,
-`FallocateEndsItsMutationBeforeItsRefreshes`). Reaching them needs a
+(`CopyFileRangeReadsItsAttributesInFlightThenEnds`,
+`FallocateReadsItsAttributesInFlightThenEnds`). Reaching them needs a
 trace of each file's attributes against this model (a file as an inode
 with no names), not only of each directory's.
 
@@ -1138,7 +1140,7 @@ alone) does it for `MC_rename_nolock.cfg`, where a rename's syscall fails
 is in `nolock_small`'s report). `rename2_small_nolock_coverage_test` and
 `rename2_small_coverage_test` (P6-S7, 3 min 08 s and 1 min 07 s alone)
 do it for the two small two-directory configurations: the refresh of E
-after a rename across D and E (`RenameStatE`, `RenameFillE`) and a
+in a rename's phase 3 across D and E (`RenameDirStatE`) and a
 rename's failures, with lookups overlapping it in the first and E's sync
 point and recovery in the second. The reports list the actions taken by
 no step and why: F's actions, interrupts and crashes where the
@@ -1228,7 +1230,7 @@ FALSE in the real configurations.
 | `rename_e_not_dirty` | not historical (P6-S7): phase 1 of a rename across D and E makes E's attributes unknown but does not mark E dirty (`MarkUnknownE <- MarkUnknownNotDirtyE`), in `MC_rename2.cfg`'s bounds with listings (`RenameRequests`) | `CrashSafe` | a rename of `a` to E's `c`: phase 1, renameat2, phase 3 (`c` -> `o1` in E); a power loss may keep phase 3 and lose the renameat2, and recovery keeps E's clean row |
 | `rename_end_keeps_e` | not historical (P6-S7): `Mutation::End` of a rename across D and E releases D's guard and not E's (`EndMutationOf <- EndKeepsE`), in `MC_rename2_nolock.cfg`'s bounds | `GuardsBalanced` | a rename of `a` to E's `c` runs phase 3 and ends; E's guard still counts it in flight |
 | `rename_end_releases_e` | not historical (P6-S7, from the mutation run): `Mutation::End` releases E's guard after every mutation, also a rename within D that never raised it (`EndMutationOf <- EndReleasesE`), in `MC_rename2_nolock.cfg`'s bounds with renames alone, one slot and one rename | `TypeOK` | a rename of `a` to `b` within D runs phase 1, renameat2 and phase 3; its end leaves E's guard at -1 in flight (`FillGuards::inflight[E]` would wrap) |
-| `rename_e_fill_unguarded` | not historical (P6-S7): the refresh after a rename records E's attributes without testing E's guard (`EFillAllowed <- AnyEFill`), in `MC_rename2_nolock.cfg`'s bounds with renames alone, all plain | `CacheNeverWrong` | a rename of `a` to E's `c` stats E; a rename of `c` back to `a` runs phase 1; the first records E's attributes; the second's renameat2 changes E |
+| `phase3_e_attrs_unowned`, `phase3_e_attrs_seq_only` | not historical (row F1513; they replace P6-S7's `rename_e_fill_unguarded`, the refresh after a rename recording E's attributes unguarded): a rename's phase 3 records E's attributes without `EAttrsOwned`, or with its `ge.seq = emseq` half alone, in `MC_rename2_erename.cfg`'s bounds | `CacheNeverWrong` | a rename of `a` to E's `c` stats E; a rename of E within its parent (`erename`) runs phase 1 and its syscall; the first records what it read |
 | `rename_sync_clears_e` | `sync_during_mutation` for E (`SyncClearsE <- AlwaysClearsE`), in `MC_rename2.cfg`'s bounds with listings (`RenameRequests`) | `ClearOnlyAfterSync` | a rename of `a` to E's `c` runs phase 1 (E dirty); a sync point clears E's row while the rename is in flight |
 | `rename_recover_keeps_e` | not historical (P6-S7): recovery forgets a dirty D's rows and keeps a dirty E's (`RecoverE <- RecoverKeepsE`), in `MC_rename2.cfg`'s bounds with listings (`RenameRequests`) | `DotDotFollows` | a rename moves the directory `o1` from `a` to E's `c`: phase 1, renameat2, phase 3; a power loss may keep phase 3 and lose the renameat2 (`o1` stays in D), and recovery keeps `c` -> `o1` in E: `o1`'s `..` would answer E |
 | `attr_change_end_skipped` | 8.2's mutation survivors (step 12.11): a deleted `Mutation::End` after an attribute change (`AttrChangeEnd <- AttrChangeEndSkipped`) | `GuardsBalanced` | an attribute change of D: phase 1, its syscall; its end leaves `FillGuards::inflight` raised with no request in flight (its refresh, and every later fill of D, is then refused) |
@@ -1462,8 +1464,8 @@ right after the code the model's step stands for, with no backing syscall
 | `PopulateStarted`, `PopulateRead` | `PopulateDirectory`: after its snapshot and epoch; after phase A | `populate_read` (placed at `PopulateStarted`) | `PopulateRead` | Population policy |
 | `PopulateCommitted` | `PopulateDirectory`, after phase B | `populate_commit`; then its `child_fill` lines | `PopulateCommit` | Population policy; Concurrency (completeness epoch) |
 | `ListChecked` | `DirCacheFS::ListCached`, after `IsDirComplete` | `list_check` | `ReaddirStep`, or the `Arrive` of a readdir (`RDFrom`) | Population policy (Readdir) |
-| `AttrsStatted` | `RefreshAttrs*`, after the statx; `bad` says the statx has a time that is no time | `stat` (`bad`) | `GetattrStat`, `ReaddirplusStat`, `CreateStat`, `UnlinkStat`, `RenameStat` | Phase 3 |
-| `AttrsFilled` | `backing::FillAttrs`, after its transaction | `fill` | `GetattrFill`, `ReaddirplusFill`, `CreateFill`, `UnlinkFill`, `RenameFill` | Concurrency (fill guards) |
+| `AttrsStatted` | `RefreshAttrs*` and `ReadPhase3Attrs`, after the statx; `bad` says the statx has a time that is no time | `stat` (`bad`) | `GetattrStat`, `ReaddirplusStat`, `CreateDirStat`, `UnlinkDirStat`, `RenameDirStat`, `AttrChangeDirStat` | Phase 3 |
+| `AttrsFilled` | `backing::FillAttrs`, after its transaction | `fill` | `GetattrFill`, `ReaddirplusFill` | Concurrency (fill guards) |
 | `ParentLookupStarted` | `backing::ParentOf`, after its fill snapshot | | (where `T_GetattrWhole`'s snapshot is) | Population policy |
 | `ParentRecorded` | `backing::ParentOf`, after recording the parent row, with the code's decision `filled` | `child_fill`, or `unexplained` if it filled against the guard's rule | `T_GetattrWhole` | Population policy |
 | `RootRecorded` | `backing::InitRoot`, with the code's decision `filled` (false for a statx time that is no time) | `child_fill` | `T_GetattrWhole` | Startup |
@@ -1839,10 +1841,10 @@ the run of 2026-10-06). `Arrive` is split by request kind.
 | `ReaddirStep` (including the EAGAIN case) | harness, crash, power, rename, create |
 | `ReaddirplusStat`, `ReaddirplusFill` | harness |
 | `GetattrStat`, `GetattrFill` | harness, crash |
-| `CreateSyscall`, `CreateProbe`, `CreatePhase3`, `CreateStat`, `CreateFill` | harness, crash, power, create |
+| `CreateSyscall`, `CreateProbe`, `CreateDirStat`, `CreatePhase3` | harness, crash, power, create |
 | `CreateFailed` | harness |
-| `UnlinkPhase1` (begin, retry, EAGAIN, ENOENT), `UnlinkSyscall`, `UnlinkPhase3`, `UnlinkStat`, `UnlinkFill` | harness, power, rename |
-| `RenameResolveDst`, `RenamePhase1` (begin, retry, EAGAIN), `RenameSyscall`, `RenamePhase3`, `RenameStat`, `RenameFill` | harness, power |
+| `UnlinkPhase1` (begin, retry, EAGAIN, ENOENT), `UnlinkSyscall`, `UnlinkDirStat`, `UnlinkPhase3` | harness, power, rename |
+| `RenameResolveDst`, `RenamePhase1` (begin, retry, EAGAIN), `RenameSyscall`, `RenameDirStat`, `RenamePhase3` | harness, power |
 | `SyncClearDirty` | harness, power, rename |
 | `CacheDurable` (step 25.28b; run of 2026-10-17) | harness, power, rename |
 | `Crash`, `Restart`, `Recover`, `StartRun` | crash, power (`Restart`, `Recover`, `StartRun` also rename, create) |

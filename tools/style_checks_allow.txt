@@ -154,7 +154,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Readdirplus|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Readlink|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::ReconcileWritten|bugprone-unchecked-optional-access|1
 dcfs/dir_cache_fs.cc|DirCacheFS::ReconcileWritten|readability-function-cognitive-complexity|1
-dcfs/dir_cache_fs.cc|DirCacheFS::RefreshAfterRename|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Release|misc-unused-parameters|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Release|readability-function-cognitive-complexity|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Releasedir|misc-unused-parameters|2
@@ -162,8 +161,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Releasedir|readability-convert-member-functions
 dcfs/dir_cache_fs.cc|DirCacheFS::Rename|readability-function-cognitive-complexity|1
 dcfs/dir_cache_fs.cc|DirCacheFS::RequireAttr|misc-include-cleaner|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Setattr|const_local_value|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Setattr|readability-implicit-bool-conversion|1
-dcfs/dir_cache_fs.cc|DirCacheFS::Setxattr|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::SharedFdOf|readability-avoid-nested-conditional-operator|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Tmpfile|const_local_value|2
 dcfs/dir_cache_fs.cc|DirCacheFS::Write|misc-unused-parameters|1

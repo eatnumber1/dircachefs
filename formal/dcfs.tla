@@ -287,10 +287,9 @@ OutOfSlotFill == FALSE
 CommitStep ==
     \/ \E p \in Procs :
          \/ ResolveCommit(p) \/ PopulateCommit(p) \/ ReaddirplusFill(p)
-         \/ GetattrFill(p) \/ CreatePhase3(p) \/ CreateFill(p)
-         \/ UnlinkPhase3(p) \/ UnlinkFill(p) \/ RenamePhase3(p)
-         \/ RenameFill(p) \/ RenameFillE(p) \/ AttrChangePhase3(p)
-         \/ AttrChangeFill(p) \/ EAttrChangePhase3(p) \/ FileCreatePhase3(p)
+         \/ GetattrFill(p) \/ CreatePhase3(p) \/ UnlinkPhase3(p)
+         \/ RenamePhase3(p) \/ AttrChangePhase3(p) \/ EAttrChangePhase3(p)
+         \/ FileCreatePhase3(p)
     \/ OutOfSlotFill
 
 Serving == mode = "up" /\ mode' = "up"
@@ -325,9 +324,9 @@ CacheLearnsAtCommit ==
 \* F1513: "make sure there's a ratchet that prevents more transactions
 \* being added"): from its syscall to its reply, a step of the mutation's
 \* own that commits ends that stretch. Phase3Pcs are the pcs from a
-\* successful syscall to the reply, the refresh after the End included
-\* (RefreshAfterEnd, which breaks this: known_bugs/
-\* phase3_refresh_after_end). Not a failed syscall's pcs (C_fail, U_fail,
+\* successful syscall to the reply (a phase 3 in two transactions breaks
+\* this: known_bugs/borndirty_two_commits, premise_phase3_one_commit).
+\* Not a failed syscall's pcs (C_fail, U_fail,
 \* R_fail, R_fail2): a failed mutation Ends and re-resolves its names, a
 \* fill of its own, as before row F1513. Two limits: a commit is seen only
 \* when it changes the cache (dbCur' # dbCur), so one that writes nothing
@@ -341,11 +340,8 @@ CacheLearnsAtCommit ==
 \* same step as the reply, but a field of every slot and a write in
 \* every commit step: not added.)
 Phase3Pcs ==
-    {"C_probe", "C_dstat", "C_rec", "C_stat", "C_fill",
-     "U_dstat", "U3", "U_stat", "U_fill",
-     "R_dstat", "R_estat", "R3", "R_stat", "R_fill", "RE_stat", "RE_fill",
-     "A_dstat", "A3", "A_stat", "A_fill",
-     "FS_pstat", "FS_end", "FS_stat", "FS_fill", "EA_stat", "EA3",
+    {"C_probe", "C_dstat", "C_rec", "U_dstat", "U3", "R_dstat", "R_estat",
+     "R3", "A_dstat", "A3", "FS_pstat", "FS_end", "EA_stat", "EA3",
      "FC_probe", "FC_dstat", "FC_rec", "FC_mark"}
 Phase3OneCommit ==
     [][Serving =>

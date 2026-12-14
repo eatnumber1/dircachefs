@@ -437,19 +437,17 @@ StatBad == ps'[P].rdBad = (IF Has(E, "bad") THEN E.bad ELSE FALSE)
 T_ReaddirplusStat ==
     Ev("stat") /\ ReaddirplusStat(P) /\ StatBad /\ Matches(E, {})
 T_GetattrStat == Ev("stat") /\ GetattrStat(P) /\ StatBad /\ Matches(E, {})
-T_CreateStat == Ev("stat") /\ CreateStat(P) /\ StatBad /\ Matches(E, {})
-T_UnlinkStat == Ev("stat") /\ UnlinkStat(P) /\ StatBad /\ Matches(E, {})
-T_RenameStat == Ev("stat") /\ RenameStat(P) /\ StatBad /\ Matches(E, {})
+\* A mutation's statx of the directory in its phase 3, with the mutation in
+\* flight (row F1513).
+T_CreateStat == Ev("stat") /\ CreateDirStat(P) /\ StatBad /\ Matches(E, {})
+T_UnlinkStat == Ev("stat") /\ UnlinkDirStat(P) /\ StatBad /\ Matches(E, {})
+T_RenameStat == Ev("stat") /\ RenameDirStat(P) /\ StatBad /\ Matches(E, {})
 T_AttrChangeStat ==
-    Ev("stat") /\ AttrChangeStat(P) /\ StatBad /\ Matches(E, {})
+    Ev("stat") /\ AttrChangeDirStat(P) /\ StatBad /\ Matches(E, {})
 
 FillOK == Ev("fill") /\ E.recorded = (CanFill(ps[P].snap) /\ ~ps[P].rdBad)
 T_ReaddirplusFill == FillOK /\ ReaddirplusFill(P) /\ Matches(E, {})
 T_GetattrFill     == FillOK /\ GetattrFill(P)     /\ Matches(E, {})
-T_CreateFill      == FillOK /\ CreateFill(P)      /\ Matches(E, {})
-T_UnlinkFill      == FillOK /\ UnlinkFill(P)      /\ Matches(E, {})
-T_RenameFill      == FillOK /\ RenameFill(P)      /\ Matches(E, {})
-T_AttrChangeFill  == FillOK /\ AttrChangeFill(P)  /\ Matches(E, {})
 
 \* A fill of the directory's attributes outside its own requests (see
 \* GetattrWhole); `filled` is the code's own decision. Valid attributes
@@ -529,13 +527,13 @@ T_RenameResolveDst ==
     /\ Matches(E, {})
 
 SyscallOK(okpc) == E.errno = 0 <=> ps'[P].pc = okpc
-\* (A linkcreate has no probe: its phase 3 is next.)
+\* (A linkcreate has no probe: its statx of D is next.)
 T_CreateSyscall ==
     /\ Ev("syscall") /\ CreateSyscall(P)
-    /\ SyscallOK(IF ps[P].kind = "linkcreate" THEN "C_rec" ELSE "C_probe")
+    /\ SyscallOK(IF ps[P].kind = "linkcreate" THEN "C_dstat" ELSE "C_probe")
     /\ Matches(E, {})
 T_UnlinkSyscall ==
-    /\ Ev("syscall") /\ UnlinkSyscall(P) /\ SyscallOK("U3")
+    /\ Ev("syscall") /\ UnlinkSyscall(P) /\ SyscallOK("U_dstat")
     /\ Matches(E, {})
 \* renameat2's errno as the model's outcome (RSys): ENOENT, EEXIST for a
 \* RENAME_NOREPLACE (without it, EEXIST is rename(2)'s "a non-empty
@@ -545,7 +543,7 @@ RenameEff(n, fl) ==
       [] n = 17 /\ fl = "noreplace" -> "EEXIST"
       [] OTHER -> "EREFUSED"
 T_RenameSyscall ==
-    /\ Ev("syscall") /\ RenameSyscall(P) /\ SyscallOK("R3")
+    /\ Ev("syscall") /\ RenameSyscall(P) /\ SyscallOK("R_dstat")
     /\ ps'[P].eff = RenameEff(E.errno, ps[P].fl)
     /\ Matches(E, {})
 
@@ -571,9 +569,10 @@ T_UnlinkPhase3 ==
     /\ Ev("end") /\ OwnedOK /\ UnlinkPhase3(P) /\ Matches(E, {})
 T_RenamePhase3 ==
     /\ Ev("end") /\ OwnedOK /\ RenamePhase3(P) /\ Matches(E, {})
-\* The end of an attribute change (its Mutation::End; no record of its
-\* own, so Owns is not asked).
-T_AttrChangePhase3 == Ev("end") /\ AttrChangePhase3(P) /\ Matches(E, {})
+\* The end of an attribute change: its phase 3 records D's attributes if
+\* Mutation::Owns says so (row F1513), then its Mutation::End.
+T_AttrChangePhase3 ==
+    Ev("end") /\ OwnedOK /\ AttrChangePhase3(P) /\ Matches(E, {})
 T_CreateFailed == Ev("end") /\ CreateFailed(P) /\ Matches(E, {})
 T_UnlinkFailed == Ev("end") /\ UnlinkFailed(P) /\ Matches(E, {})
 T_RenameFailed == Ev("end") /\ RenameFailed(P) /\ Matches(E, {})
@@ -704,8 +703,7 @@ TraceNext ==
     \/ T_ArriveGetattr
     \/ T_ReaddirplusStat \/ T_GetattrStat \/ T_CreateStat \/ T_UnlinkStat
     \/ T_RenameStat \/ T_AttrChangeStat
-    \/ T_ReaddirplusFill \/ T_GetattrFill \/ T_CreateFill \/ T_UnlinkFill
-    \/ T_RenameFill \/ T_AttrChangeFill
+    \/ T_ReaddirplusFill \/ T_GetattrFill
     \/ T_GetattrWhole
     \/ T_ArriveCreate \/ T_UnlinkPhase1 \/ T_RenamePhase1 \/ T_ArriveAttrChange
     \/ T_UnlinkPhase1Absent \/ T_UnlinkResolved \/ T_RenameResolveDst

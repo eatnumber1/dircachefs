@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/types/optional_ref.h"
@@ -140,7 +141,7 @@ absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id);
 // followed by cache::UpdateAttr). Called when CachedAttr.valid is false.
 // If `id` is in ctx.open_for_write (a writable open is outstanding), the
 // fresh values are stored but stay marked unknown, in the same transaction
-// (true of RefreshAttrsFromFd, RecordNewLink and PopulateDirectory too).
+// (true of RefreshAttrsFromFd, RecordPhase3Attrs and PopulateDirectory too).
 //
 // A fill (see cache::CanFill): if a mutation of `id` began, ended or is in
 // flight while the statx was under way, nothing is recorded. Either way,
@@ -157,6 +158,63 @@ absl::Status RefreshAttrs(Context &ctx, InodeId id,
 absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id,
                                 const FileDescriptor &fd,
                                 struct statx *fetched = nullptr);
+
+// --- A mutation's phase 3 (row F1513) ----------------------------------------
+//
+// A mutation's phase 3 is one transaction (russ, 2026-12-13, row F1513;
+// formal/dcfs.tla's Phase3OneCommit). Every backing read it needs comes
+// first, with the mutation in flight, so that no write of another request
+// can come between a read and its record unseen; then one transaction
+// records the names and, under Mutation::Owns, what was read, each record
+// a step of its own (Phase3Step); then the caller ends the mutation, and
+// changes its in-memory state only once the transaction has committed.
+
+// The statx of `id` for its mutation's phase 3, with the mutation in
+// flight: through `fd` if given (any descriptor on `id`, O_PATH included),
+// else StatNode. Records nothing (RecordPhase3Attrs does). Model: the
+// mutations' DirStat steps (C_dstat, U_dstat, R_dstat, R_estat, A_dstat).
+absl::StatusOr<struct statx> ReadPhase3Attrs(
+    Context &ctx, InodeId id,
+    absl::optional_ref<const FileDescriptor> fd = std::nullopt);
+
+// Inside a mutation's phase-3 transaction: `stx` (ReadPhase3Attrs') as
+// `id`'s attributes, if `mutation` Owns `id` (as WriteAttrs: kept unknown
+// while open for writing, or with no link left); else nothing, and they
+// stay unknown, as phase 1 left them (another mutation of `id` overlapped
+// this one, and `stx` may predate its change). Model: Phase3DAttrs under
+// Owned.
+absl::Status RecordPhase3Attrs(Context &ctx, const cache::Mutation &mutation,
+                               InodeId id, const struct statx &stx);
+
+// Xattr `name` of `id` for its mutation's phase 3, with the mutation in
+// flight, as RefreshXattr reads it (through `open_fd` if given), recording
+// nothing: its value, or nullopt if it does not exist. ERANGE: it changed
+// between its sizing and its read.
+absl::StatusOr<std::optional<std::string>> ReadPhase3Xattr(
+    Context &ctx, InodeId id, std::string_view name,
+    absl::optional_ref<const FileDescriptor> open_fd = std::nullopt);
+
+// Inside a mutation's phase-3 transaction: `value` (ReadPhase3Xattr's) as
+// xattr `name` of `id`, present or absent, if `mutation` Owns `id`.
+absl::Status RecordPhase3Xattr(Context &ctx, const cache::Mutation &mutation,
+                               InodeId id, std::string_view name,
+                               const std::optional<std::string> &value);
+
+// Logs a failure to record a backing change that happened (`op` names the
+// request): the record stays unknown. NotFound (the row is gone,
+// invalidated meanwhile: nothing to record) is not logged.
+void LogPhase3Failure(std::string_view op, const absl::Status &status);
+
+// One step of a mutation's phase-3 transaction (inside it): a failure is
+// undone alone and logged (LogPhase3Failure), and OK returned. `step` must
+// be atomic: one statement, or one call whose writes run in a Transaction
+// of their own (a savepoint here), as every cache:: write does. A failure
+// that rolled the whole transaction back (SQLITE_FULL, an I/O error,
+// RAISE(ROLLBACK): https://sqlite.org/lang_transaction.html, "Response To
+// Errors Within A Transaction") is returned, not logged: phase 3 stops and
+// records nothing (the model's CRecFailed, U3Failed, R3Failed, A3Failed).
+absl::Status Phase3Step(Context &ctx, std::string_view op,
+                        absl::FunctionRef<absl::Status()> step);
 
 // Step 23.8, a held fill: `id`'s attributes from `fd`, a descriptor dcfs
 // holds for it (a passthrough open's shared backing fd, or a written file's
@@ -532,7 +590,9 @@ absl::StatusOr<cache::LookupResult> ResolveName(Context &ctx, InodeId parent,
 //
 // `mutation` is the create's (from cache::BeginCreate): the dentry is
 // linked only if it Owns(parent); the new row's own state is a fill (see
-// cache::CanFill).
+// cache::CanFill). The create's whole phase 3 (row F1513): after the probe,
+// `parent`'s statx through `parent_fd` (ReadPhase3Attrs), recorded in the
+// same transaction if it Owns(parent) (RecordPhase3Attrs, a Phase3Step).
 //
 // `probed` (if given) is set once the probe has found the object, before
 // anything is recorded: a failure with it set is a failure to record an
@@ -602,7 +662,10 @@ absl::Status LinkFd(Context &ctx, const FileDescriptor &fd, InodeId newparent,
 // nodeid `id` and FUSE generation `fuse_gen` (cache::ReinstateInode, from a
 // statx and probe of `fd`), newname links to it if `mutation` still Owns
 // newparent, and the row is dirty, all in one transaction, as
-// RecordNewChild records a created object. Returns the statx.
+// RecordNewChild records a created object, with newparent's attributes
+// (its statx read before, with the mutation in flight; recorded if
+// `mutation` Owns newparent). The name and newparent's attributes are each
+// a Phase3Step. Returns the statx.
 absl::StatusOr<struct statx> RecordRelinked(Context &ctx,
                                             const cache::Mutation &mutation,
                                             InodeId id, uint32_t fuse_gen,
@@ -610,12 +673,13 @@ absl::StatusOr<struct statx> RecordRelinked(Context &ctx,
                                             InodeId newparent,
                                             std::string_view newname);
 
-// After LinkAt(src, newparent, newname) has succeeded: re-statx's `src`
-// (I/O, no transaction -- its nlink just changed) and then, in one
-// transaction, LinkDentry(newparent, newname, src) followed by
-// UpdateAttr(src, <the fresh statx>), so the new dentry and the bumped
-// nlink land together -- each only if `mutation` (the link's, from
-// cache::BeginLink) Owns the inode it writes. Returns the fresh attributes.
+// After LinkAt(src, newparent, newname) has succeeded, the link's phase 3
+// (row F1513): the statx of `src` (its nlink just changed) and of
+// `newparent`, with the mutation in flight (ReadPhase3Attrs), and then, in
+// one transaction, LinkDentry(newparent, newname, src) and the attributes
+// of both (RecordPhase3Attrs), each a Phase3Step, so the new dentry and the
+// bumped nlink land together -- each only if `mutation` (the link's, from
+// cache::BeginLink) Owns the inode it writes. Returns src's statx.
 absl::StatusOr<struct statx> RecordNewLink(Context &ctx,
                                            const cache::Mutation &mutation,
                                            InodeId src, InodeId newparent,
@@ -653,6 +717,23 @@ absl::Status RenameAt(Context &ctx, const Credentials &caller, InodeId parent,
 // for ESTALE, here for ENOENT), so the caller must not touch it again.
 // Does not update the cache otherwise.
 absl::StatusOr<std::optional<uint64_t>> BackingNlink(Context &ctx, InodeId id);
+
+// What ReadRemovedAttrs learned: the attributes, if the handle decoded;
+// `stale` if it did not.
+struct RemovedRead {
+  std::optional<struct statx> stx;
+  bool stale = false;
+};
+
+// Row F1513: for the phase 3 of a backing unlink or rename that removed a
+// name of `id`, its attributes read by its handle, with the mutation in
+// flight, writing nothing and telling nothing (as ReadPhase3Attrs), or that
+// the handle no longer decodes (ESTALE, ENOENT). What a stale handle means
+// is the caller's to decide: xfs and btrfs also answer ESTALE for an inode
+// they cannot read (see OpenNode). Unlike OpenNode no name is asked whether
+// it still holds the object (its name is gone, and the kernel holds the
+// parent's lock until the reply).
+absl::StatusOr<RemovedRead> ReadRemovedAttrs(Context &ctx, InodeId id);
 
 // --- Removed objects the kernel still references --------------------------
 //

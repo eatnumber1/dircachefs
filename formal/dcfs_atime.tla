@@ -181,8 +181,6 @@ FGRFill(p) ==
 \* (FS_pstat), then phase 3: F's attributes if the mutation still Owns F
 \* (FAttrsOwned: no held fill or other mutation of F since phase 1, its
 \* snapshot `fsnap` taken there) and Mutation::End, in one step.
-\* (RefreshAfterEnd: the syscall, Mutation::End, then the refresh by
-\* handle as an ordinary fill.)
 \* (Step 23.11: F counts as durably dirty also from its born-dirty create
 \* on, fm.durable; FSetSync is the rule, which
 \* known_bugs/borndirty_trusts_any_row overrides.)
@@ -212,12 +210,10 @@ FSSys(p) ==
     /\ BWrite([bCur EXCEPT !.f = stamp, !.fs = stamp,
                            !.fw = IF ps[p].wr THEN stamp ELSE @])
     /\ stamp' = stamp + 1
-    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = IF RefreshInPhase3 THEN "FS_pstat"
-                                            ELSE "FS_end",
-                                     !.wr = FALSE])
+    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "FS_pstat", !.wr = FALSE])
     /\ fm' = Written(fm)
     /\ UnchangedDB /\ UnchangedD /\ UNCHANGED servedWrong
-\* F's statx in phase 3 (RefreshInPhase3): its stamp, keeping the slot's
+\* F's statx in phase 3: its stamp, keeping the slot's
 \* snapshot from phase 1.
 FSPStat(p) ==
     /\ At(p, "FS_pstat")
@@ -228,33 +224,23 @@ FSPStat(p) ==
     /\ UNCHANGED <<servedWrong, stamp>>
 \* Mutation::Owns for F: no other guard event of F since phase 1.
 FAttrsOwned(r) == fm.inflight = 1 /\ fm.seq = r.fsnap
-\* Phase 3 (RefreshInPhase3): F's attributes if FAttrsOwned (the row stays
-\* a mutation's: a recorded statx of F while it is held marks it dirty,
-\* atime only, which a mutation's row already is), Mutation::End, the
-\* reply. (RefreshAfterEnd: Mutation::End, then the refresh by handle.)
+\* Phase 3: F's attributes if FAttrsOwned (the row stays a mutation's: a
+\* recorded statx of F while it is held marks it dirty, atime only, which
+\* a mutation's row already is), Mutation::End, the reply.
 FSEnd(p) ==
     /\ At(p, "FS_end")
     /\ LET r == ps[p] IN
-       IF RefreshInPhase3
-       THEN /\ IF FAttrsOwned(r)
-               THEN /\ Commit([FAttrs(dbCur, r, TimeRecordable(r))
-                                   EXCEPT !.fDirty = IF fm.held > 0
-                                                     THEN AtimeDirty(dbCur)
-                                                     ELSE dbCur.fDirty],
-                               FALSE)
-                    /\ fm' = [fm EXCEPT !.seq = @ + 1, !.inflight = @ - 1,
-                                        !.lost = FALSE]
-               ELSE UnchangedDB /\ FEndMutation
-            /\ UNCHANGED <<seq, inflight, eseq, durableD, ge>>
-            /\ FReply(p, r)
-       ELSE /\ FEndMutation
-            /\ Syscall(p, [r EXCEPT !.pc = "FS_stat"])
-            /\ UnchangedDB
+       /\ IF FAttrsOwned(r)
+          THEN /\ Commit([FAttrs(dbCur, r, TimeRecordable(r))
+                              EXCEPT !.fDirty = IF fm.held > 0
+                                                THEN AtimeDirty(dbCur)
+                                                ELSE dbCur.fDirty],
+                          FALSE)
+               /\ fm' = [fm EXCEPT !.seq = @ + 1, !.inflight = @ - 1,
+                                   !.lost = FALSE]
+          ELSE UnchangedDB /\ FEndMutation
+       /\ UNCHANGED <<seq, inflight, eseq, durableD, ge>>
+       /\ FReply(p, r)
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
-FSFill(p) ==
-    /\ At(p, "FS_fill")
-    /\ FillF(ps[p])
-    /\ FReply(p, ps[p])
-    /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
 
 =============================================================================

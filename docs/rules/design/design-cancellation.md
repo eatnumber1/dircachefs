@@ -102,9 +102,10 @@ interrupt arrives at any moment of a request (`InterruptArrives`), and at
 an interruption point an interrupted request can only reply `EINTR`. It
 then proves a bound per kind of request on the backing syscalls it takes
 after the arrival (`InterruptBound`): two for a create whose syscall was
-done (the probe of its new name, then, after phase 3, the refresh of the
-parent's attributes), one for any other mutation past its syscall (its
-refresh after phase 3) and for a readdirplus (its first entry's refresh),
+done (the probe of its new name, then the parent's statx before phase 3's
+transaction), one for any other mutation past its syscall (its statx
+before phase 3's transaction) and for a readdirplus (its first entry's
+refresh),
 none for a lookup, a readdir, a getattr or a sync point; and none before
 an interruption point it reaches (`InterruptPrompt`). And that an
 interrupted request eventually replies, `EINTR` if it reaches an

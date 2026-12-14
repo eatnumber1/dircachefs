@@ -22,9 +22,9 @@ Every mutation runs in three phases:
                |
  phase 2   the backing syscall(s), as the caller where it matters
                |
- phase 3   short transactions recording the new state, then refreshes
-           (attributes, side-effect xattrs) as ordinary guarded fills;
-           then the reply
+ phase 3   the backing reads (attributes, side-effect xattrs), with
+           the mutation in flight; one transaction recording the new
+           state; the mutation's end; then the reply
 ```
 
 ### Phase 1
@@ -63,14 +63,24 @@ after re-resolving the names phase 1 made unknown (one probe each).
 
 ### Phase 3
 
-Short transactions record the outcome: the new dentry state (present or
-absent), the new child's row (made dirty too, in the same transaction), a
-read-back xattr value. Phase-3 writes that are not fills themselves are
-made only if the mutation still `Owns()` the inode, meaning no other
-mutation of it began since this one's phase 1 and none is in flight (see
-[Concurrency](#concurrency-today-and-with-coroutines)); otherwise the
-record stays `unknown`. Attribute refreshes after that run as ordinary
-guarded fills.
+One transaction records the outcome (row F1513; russ, 2026-12-13: "I
+agree. Do it, and make sure there's a ratchet that prevents more
+transactions being added"; the model's `Phase3OneCommit`): the new dentry
+state (present or absent), the new child's row (made dirty too), a
+read-back xattr value, and the attributes of every object the mutation
+changed, read before the transaction by a `statx` with the mutation still
+in flight. Its writes that are not fills themselves are made only if the
+mutation still `Owns()` the object, each under its own guard, meaning no
+other mutation of it began since this one's phase 1 and none is in flight
+(see [Concurrency](#concurrency-today-and-with-coroutines)); otherwise the
+record stays `unknown`. Each record is a step that fails alone
+(`backing::Phase3Step`): it is undone and logged, and the rest is
+recorded. A failure SQLite answers by rolling the whole transaction back
+(a full disk, an I/O error) records nothing, as a crash right after the
+syscall would. The mutation ends after the commit, and memory that mirrors
+a record (the removed-object records, `Context::dirty.durable`) changes
+only once it committed. `dcfs/transaction_counts.txt` holds the
+transactions each request makes, which only fall without russ.
 
 **Once phase 2 has succeeded, nothing is replied as a failure.** A
 phase-3 error is logged at WARNING and leaves what it did not record
@@ -186,9 +196,10 @@ operations it forwards (`fuse_dir_changed`, `fuse_update_ctime`,
 
 Removing a dentry never deletes an inode row by itself, because the number
 of cached dentries is not the link count (only some links may be cached).
-After an unlink or a rename over an existing file, `SettleUnlinkedFile`
-applies the rule: if dcfs holds an open of the file, its attributes are
-refreshed from that descriptor and the row is kept until the last release,
+After an unlink or a rename over an existing file, phase 3 applies the rule
+(`DirCacheFS::ReadRemoval`): if dcfs holds an open of the file, its
+attributes are read from that descriptor and the row is kept until the
+last release,
 which deletes it if the link count is then 0; otherwise the row is deleted
 if the backing object is gone or has no links left. A removed directory's
 row is deleted at once. Attributes with `nlink` 0 are never recorded as

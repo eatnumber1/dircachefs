@@ -68,13 +68,11 @@ FCSys(p) ==
     /\ UnchangedDB /\ UnchangedD /\ UNCHANGED servedWrong
 
 \* RecordNewChild's snapshot and probe (one step, as ResolveProbe). Then
-\* D's statx (FC_dstat; RefreshInPhase3), with the mutation in flight.
+\* D's statx (FC_dstat), with the mutation in flight.
 FCProbe(p) ==
     /\ At(p, "FC_probe")
     /\ \E bad \in BadTimeChoices :
-         AfterSyscall(p, [ps[p] EXCEPT !.pc = IF RefreshInPhase3 THEN "FC_dstat"
-                                                ELSE "FC_rec",
-                                       !.fsnap = fm.seq,
+         AfterSyscall(p, [ps[p] EXCEPT !.pc = "FC_dstat", !.fsnap = fm.seq,
                                        !.rdVer = bCur.f, !.rdBad = bad])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
@@ -87,12 +85,10 @@ FCDStat(p) ==
                                        !.rdDBad = bad])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
-\* D's attributes as the create's phase 3 records them (RefreshInPhase3:
-\* Phase3DAttrs of what FC_dstat read), or d's.
+\* D's attributes as the create's phase 3 records them: Phase3DAttrs of
+\* what FC_dstat read.
 FCDAttrs(d, r) ==
-    IF RefreshInPhase3
-    THEN Phase3DAttrs(d, [r EXCEPT !.rdVer = r.rdDVer, !.rdBad = r.rdDBad])
-    ELSE d
+    Phase3DAttrs(d, [r EXCEPT !.rdVer = r.rdDVer, !.rdBad = r.rdDBad])
 \* Phase 3 (RecordNewChild's transaction): the row (upserted: a fill may
 \* have inserted it), its attributes if F's guard allows, the dentry if
 \* Owns(D), D's attributes as its statx read them if Owns(D) (FCDAttrs),

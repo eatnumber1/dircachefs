@@ -286,7 +286,7 @@ class DirCacheFS : private events::Bookkeeping {
 
   // Whether any Open()/Create() handle for `id` is still outstanding (has
   // not gone through Release()). A file whose last link is removed keeps
-  // its row while this is true (see SettleUnlinkedFile).
+  // its row while this is true (see ReadRemoval).
   bool HasOpenFiles(InodeId id) const;
 
   // The in-memory bookkeeping (lookup counts, written files, held
@@ -388,9 +388,9 @@ class DirCacheFS : private events::Bookkeeping {
 
   // The row-lifetime rule's last step, for an object known to be gone from
   // the backing filesystem (nlink 0, or its directory removed) with no dcfs
-  // open on it: deletes its row (ForgetRemoved). If the kernel still holds
-  // its nodeid and `held` is a descriptor on it, the object becomes a
-  // removed_ record, kept until the kernel's last FORGET.
+  // open on it: deletes its row (DeleteRemovedRow). If the kernel still
+  // holds its nodeid and `held` is a descriptor on it, the object becomes a
+  // removed_ record, kept until the kernel's last FORGET (RetiredInMemory).
   absl::Status RetireRemoved(InodeId id, std::optional<FileDescriptor> held);
 
   // An O_PATH descriptor on `id` to hold across its removal, if the kernel
@@ -519,12 +519,12 @@ class DirCacheFS : private events::Bookkeeping {
   // it, recorded in the cache only (cache::TouchAtime). A failure is logged.
   void StampAtime(InodeId id);
 
-  // Phase 3 for writes to `id` by any descriptor, called by Flush, Fsync,
-  // Release and CopyFileRange: backing::RefreshAttrsFromFd through `fd`.
+  // Phase 3 for writes to `id` by any descriptor, called by Flush, Fsync
+  // and Release: backing::RefreshAttrsFromFd through `fd`.
   // A failure is logged at ERROR and the attributes are left (re-marked)
   // unknown, never returned: none of those ops may skip its bookkeeping, or
-  // fail the caller's close(2)/fsync(2)/copy_file_range(2), over a cache
-  // refresh. `op` names the caller in the log line.
+  // fail the caller's close(2)/fsync(2), over a cache refresh. `op` names
+  // the caller in the log line.
   void RecordWrittenAttrs(InodeId id, const FileDescriptor &fd,
                           std::string_view op);
 
@@ -630,29 +630,96 @@ class DirCacheFS : private events::Bookkeeping {
   // For an object known to be gone from the backing filesystem.
   absl::Status ForgetRemoved(InodeId id);
 
-  // After a backing unlink or rename-over removed one link to non-directory
-  // `id`: applies the row-lifetime rule. With a dcfs open on it, refreshes
-  // its attributes from that fd and keeps the row (Release retires it once
-  // the last open closes with nlink 0); otherwise retires it
-  // (RetireRemoved) if the backing object is gone or has nlink 0, and
-  // refreshes it if links remain. `held` is HoldForRemoval's descriptor,
-  // taken before the backing syscall.
-  absl::Status SettleUnlinkedFile(InodeId id,
-                                  std::optional<FileDescriptor> held);
+  // --- A mutation's phase 3, one transaction (row F1513) -----------------
+  //
+  // As backing.h's "A mutation's phase 3" says: every backing read first,
+  // with the mutation in flight; then one transaction recording, each
+  // record a backing::Phase3Step, the names and, under Mutation::Owns, what
+  // was read (each object under its own guard); then Mutation::End; then
+  // the in-memory state that mirrors a record (removed_, written_,
+  // tmpfiles_), only if the transaction committed. A transaction that
+  // fails whole records nothing, as a crash right after the syscall would
+  // leave the cache: what phase 1 made unknown stays unknown. Failures are
+  // logged, never replied (audit-races F7), but for a create's (EEXIST:
+  // CreatedButNotCompleted).
 
-  // Phase 3's post-syscall cleanup for Rename, once the backing renameat2
-  // has already succeeded: refreshes both parents' (and, if different,
-  // src's and a same-inode/exchange dst's) attributes, and applies the
-  // replaced object's row-lifetime rule when one was overwritten (not
-  // exchanged, not the same inode as src). Every failure here is logged
-  // and otherwise ignored -- see Rename's own comment on why (audit-races
-  // F7): the rename has already happened, so these are best-effort cache
-  // refreshes, not something the FUSE reply still depends on.
-  // `held_dst` is HoldForRemoval's descriptor on a replaced dst.
-  void RefreshAfterRename(InodeId parent, InodeId newparent,
-                          cache::LookupResult src, cache::LookupResult dst,
-                          bool dst_exists, bool same_inode, bool exchange,
-                          std::optional<FileDescriptor> held_dst);
+  // The attributes phase 3 read of one object (backing::ReadPhase3Attrs).
+  struct AttrsRead {
+    InodeId id = 0;
+    struct statx stx{};
+  };
+  // Reads `id`'s attributes into `reads` (through `fd` if given); a failed
+  // read is logged, and its attributes stay unknown.
+  void ReadAttrs(InodeId id, absl::optional_ref<const FileDescriptor> fd,
+                 std::string_view op, std::vector<AttrsRead> &reads);
+  // Inside phase 3's transaction: each of `reads`, a Phase3Step each.
+  absl::Status RecordAttrs(const cache::Mutation &mutation,
+                           std::span<const AttrsRead> reads,
+                           std::string_view op);
+
+  // What phase 3 makes of an object one of whose names a backing unlink or
+  // rename-over removed (the row-lifetime rule), read before the
+  // transaction (ReadRemoval): nothing (its read failed), its row retired
+  // (a directory, or a file gone or with nlink 0 and no dcfs open), or its
+  // attributes recorded (a dcfs open keeps the row until Release retires
+  // it once the last open closes with nlink 0; or links remain).
+  struct Removal {
+    enum class Fate { kNothing, kRetire, kAttrs };
+    InodeId id = 0;
+    Fate fate = Fate::kNothing;
+    struct statx stx{};  // kAttrs
+    // HoldForRemoval's descriptor, taken before the backing syscall.
+    std::optional<FileDescriptor> held;
+    // Set inside the transaction when the row was deleted, with the row it
+    // had (nullopt: already gone): for the removed record, after the commit.
+    bool retired = false;
+    std::optional<cache::CachedAttr> retired_row;
+    // Whether the row knew, before phase 1 made its attributes unknown,
+    // that the removed name was the object's last link (KnownLastLink).
+    bool last_link = false;
+    // Whether its handle no longer decoded (ReadRemovedAttrs).
+    bool stale = false;
+  };
+  // Whether `id`'s row knows it has one link left (valid attributes,
+  // nlink 1), read before a removal's phase 1: what lets a stale handle in
+  // its phase 3 retire the row. Read only where phase 3 will read the
+  // object by its handle: neither held (the kernel holds no nodeid of it)
+  // nor open. A nodeid the kernel holds whose HoldForRemoval failed (its
+  // OpenNode, logged) also reaches ReadRemovedAttrs, with this false: the
+  // conservative side, a stale handle then leaves the row unknown.
+  bool KnownLastLink(InodeId id);
+  // Decides `removal`'s fate from its reads, with the mutation in flight.
+  // A failed read is logged and leaves kNothing.
+  void ReadRemoval(Removal &removal, bool is_dir, std::string_view op);
+  // Inside phase 3's transaction: the row deleted or its attributes
+  // recorded, as `removal` says (a Phase3Step).
+  absl::Status RecordRemoval(const cache::Mutation &mutation, Removal &removal,
+                             std::string_view op);
+  // After phase 3 committed: a retired row's in-memory state
+  // (RetiredInMemory).
+  void SettleRemoval(Removal &removal);
+
+  // RetireRemoved's two halves. In the cache: `id`'s row deleted, with the
+  // row it had (nullopt: already gone) in `removal`.
+  absl::Status DeleteRemovedRow(InodeId id, Removal &removal);
+  // In memory, once that deletion committed: `id` is no unnamed file and
+  // no written file, and becomes a removed record if `held` and `row` and
+  // the kernel still holds its nodeid.
+  void RetiredInMemory(InodeId id, const std::optional<cache::CachedAttr> &row,
+                       std::optional<FileDescriptor> held);
+
+  // Phase 3 of a change of `id`'s attributes (Setattr, Setxattr,
+  // Removexattr, Fallocate, CopyFileRange, Ioctl), after a syscall that
+  // succeeded: reads first (the statx of `id`, through `fd` if given, and
+  // each xattr of `xattrs`, the side-effect ones), then one transaction
+  // recording, under Owns(id), `own` (the request's own records, run first,
+  // as a Phase3Step), the attributes and the xattrs; then End. Returns the
+  // statx read (stx_mask 0 if it failed), for the reply.
+  struct statx AttrChangePhase3(cache::Mutation &mutation, InodeId id,
+                                absl::optional_ref<const FileDescriptor> fd,
+                                std::span<const std::string_view> xattrs,
+                                std::string_view op,
+                                absl::FunctionRef<absl::Status()> own);
 
   // Step 23.9: LINK of removed object `src` (its record holds a
   // descriptor) as (newparent, newname): the backing filesystem's answer;

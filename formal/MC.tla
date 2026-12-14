@@ -125,7 +125,7 @@ CrashImage(s) ==
 \* of those successors TLC reached depended on which state it had kept,
 \* and the distinct-state count on the number of workers (MC_atime.cfg:
 \* 263,723 with one worker, 263,890, 263,796 and 263,848 with four).
-FSnapPcs == {"S2", "FR_fill", "FG_fill", "FG_rfill", "FS_fill",
+FSnapPcs == {"S2", "FR_fill", "FG_fill", "FG_rfill",
              "FC_dstat", "FC_rec", "FL_commit", "FS_sys", "FS_pstat",
              "FS_end"}
 FSnapView(r) ==

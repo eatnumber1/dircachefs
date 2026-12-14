@@ -797,10 +797,8 @@ KNOWN_BUGS = {
     # mutation survivors).
     "attr_change_end_skipped": "Invariant GuardsBalanced is violated",
     # Row F1513 (not historical): phase 3 as one transaction. D's attributes
-    # recorded without Owns(D), and the refresh after the End (the protocol
-    # before), a second commit.
+    # recorded without Owns(D).
     "phase3_attrs_unowned": "Invariant CacheNeverWrong is violated",
-    "phase3_refresh_after_end": "Action property Phase3OneCommit is violated",
     # ... E's attributes without Owns(E) (a rename against a rename of E in
     # its parent),
     # and F's without Owns(F) (two setattrs of F).
@@ -893,7 +891,6 @@ KNOWN_BUGS = {
     "rename_end_keeps_e": "Invariant GuardsBalanced is violated",
     # E's guard's type (TypeOK's `ge` conjunct, the S7 mutation run).
     "rename_end_releases_e": "Invariant TypeOK is violated",
-    "rename_e_fill_unguarded": "Invariant CacheNeverWrong is violated",
     "rename_sync_clears_e": "Action property ClearOnlyAfterSync is violated",
     "rename_recover_keeps_e": "Invariant DotDotFollows is violated",
 }
@@ -2468,11 +2465,11 @@ TRACE_TESTS = {
     # its own: valid ...
     "attr_change": None,
     # ... and without its end line (a Mutation::End skipped) rejected at
-    # the refresh's statx that follows.
-    "attr_change_end_skipped": "\"ev\":\"stat\"",
+    # the reply that follows its phase-3 statx.
+    "attr_change_end_skipped": "\"ev\":\"reply\"",
     # Step 12.12a (the audit's G10): each guard decision the recorder
-    # reports is compared, not trusted. A fill whose guard allows it but
-    # that says it did not record (FillOK) ...
+    # reports is compared, not trusted. A getattr's fill whose guard allows
+    # it but that says it did not record (FillOK) ...
     "fill_not_recorded": "\"ev\":\"fill\"",
     # ... a phase 1 of a directory not durably dirty that says it committed
     # without a WAL fsync (SyncedOK) ...

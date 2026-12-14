@@ -1180,8 +1180,12 @@ void TraceRecorder::ListChecked(Context &ctx, Ino dir, bool complete) {
 
 void TraceRecorder::AttrsStatted(Context &ctx, Ino id, bool bad) {
   Enter("AttrsStatted");
-  CHECK(!frames_.empty() && frames_.back().kind == Frame::Kind::kRefresh &&
-        frames_.back().id == id);
+  if (frames_.empty() || frames_.back().kind != Frame::Kind::kRefresh ||
+      frames_.back().id != id) {
+    MutationStatted(ctx, id, bad);
+    After(ctx);
+    return;
+  }
   if (Traced(id) && !frames_.back().silent) {
     Req *req = Find(id);
     if (req == nullptr) {
@@ -1191,6 +1195,20 @@ void TraceRecorder::AttrsStatted(Context &ctx, Ino id, bool bad) {
     }
   }
   After(ctx);
+}
+
+// Row F1513: a mutation's phase-3 statx (backing::ReadPhase3Attrs), with
+// the mutation in flight, after its syscall: its "stat" line, before its
+// end line (the model's CreateDirStat, UnlinkDirStat, RenameDirStat,
+// AttrChangeDirStat).
+void TraceRecorder::MutationStatted(Context &ctx, Ino id, bool bad) {
+  if (!Traced(id)) return;
+  Req *req = RequestReq(id);
+  if (req == nullptr || !IsMutation(req->kind) || !req->syscall_ok) {
+    Unexplained(ctx, id, "a phase-3 statx outside its mutation");
+    return;
+  }
+  Emit(ctx, id, req, "stat", bad ? ",\"bad\":true" : ",\"bad\":false");
 }
 
 void TraceRecorder::AttrsFilled(Context &ctx, Ino id, bool recorded) {
@@ -1232,11 +1250,10 @@ void TraceRecorder::AttrsFilled(Context &ctx, Ino id, bool recorded) {
   After(ctx);
 }
 
-// The refresh's WriteAttrs came from RecordNewLink, whose AttrsWritten
-// followed the transaction's commit: the same "refresh" line AttrsFilled
-// writes for the fills. Like MutationEnding, no check of the directories
-// here: the caller's phase 3 has just committed, and its line is
-// MutationEnded's.
+// A mutation's phase 3 wrote the attributes (backing::RecordPhase3Attrs,
+// inside its transaction): the same "refresh" line AttrsFilled writes for
+// the fills. Like MutationEnding, no check of the directories here: the
+// caller's phase 3 has not committed yet, and its line is MutationEnded's.
 void TraceRecorder::AttrsWritten(Context &ctx, Ino id) {
   Enter("AttrsWritten");
   if (idents_.contains(id)) IdentLine(ctx, id, "AttrsWritten", "refresh");
@@ -1467,7 +1484,9 @@ void TraceRecorder::MutationEnded(Context &ctx, events::IdsFn ids) {
     }
     Emit(ctx, dir, &req, "end", absl::StrCat(",\"owned\":", Bool(req.owned)));
     MutationLine(dir, /*begun=*/false);
-    if (req.syscall_ok && !req.probe_absent) req.expects_refresh = true;
+    // Row F1513: its phase 3 read and recorded before the end; the reply
+    // is next, and nothing of the model's request remains.
+    if (req.syscall_ok && !req.probe_absent) req.terminal = true;
   }
   After(ctx);
 }

@@ -914,9 +914,8 @@ EAttrs(d, r, ok) ==
 FAttrs(d, r, ok) ==
     [d EXCEPT !.fValid = ok, !.fAttr = IF ok THEN r.rdVer ELSE 0,
               !.fattrBad = ok /\ r.rdBad]
-\* The row a fill of D's (or E's) attributes writes.
+\* The row a fill of D's attributes writes.
 DFillRow(r) == DAttrs(dbCur, r, TimeRecordable(r))
-EFillRow(r) == EAttrs(dbCur, r, TimeRecordable(r))
 BadTimeChoices == IF BadTimeMayBeChosen THEN BOOLEAN ELSE {FALSE}
 \* For the configurations: the overrides of BadTimeMayBeChosen and of
 \* BadTimeRecorded.

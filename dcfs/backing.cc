@@ -42,6 +42,7 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
+#include "absl/log/vlog_is_on.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -1312,6 +1313,62 @@ absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id,
   }());
 }
 
+absl::StatusOr<struct statx> ReadPhase3Attrs(
+    Context &ctx, InodeId id, absl::optional_ref<const FileDescriptor> fd) {
+  struct statx stx{};
+  if (fd.has_value()) {
+    BackingCall(ctx, "statx");
+    ASSIGN_OR_RETURN(stx, Statx(*fd, "", AT_EMPTY_PATH, kAttrMask));
+  } else {
+    ASSIGN_OR_RETURN(stx, StatNode(ctx, id));
+  }
+  // Model: the mutation's DirStat step (rdBad).
+  ctx.events->AttrsStatted(ctx, id, !cache::StatxTimesAreTimes(stx));
+  return stx;
+}
+
+absl::Status RecordPhase3Attrs(Context &ctx, const cache::Mutation &mutation,
+                               InodeId id, const struct statx &stx) {
+  if (!mutation.Owns(id)) {
+    // A VLOG_IS_ON guard on LOG(INFO), not VLOG(1): the style check counts
+    // a VLOG as a const local (tools/style_checks_allow.txt).
+    if (VLOG_IS_ON(1)) {
+      LOG(INFO) << "inode " << id
+                << ": not recording attributes read while another mutation "
+                   "of it overlapped this one";
+    }
+    return absl::OkStatus();
+  }
+  RETURN_IF_ERROR(WriteAttrs(ctx, id, stx));
+  // Reported from inside the transaction, as AttrsFilled is on the listing
+  // and resolve paths: if a later step rolls the transaction back whole,
+  // the identity trace's line is one a later refresh may contradict, which
+  // can at worst be falsely rejected (the btime note's section 3.5).
+  ctx.events->AttrsWritten(ctx, id);
+  return absl::OkStatus();
+}
+
+void LogPhase3Failure(std::string_view op, const absl::Status &status) {
+  // NotFound: the row is gone (invalidated meanwhile); nothing to record.
+  if (status.ok() || absl::IsNotFound(status)) return;
+  LOG(ERROR) << op << ": the backing change happened, but recording it "
+             << "in the cache failed; leaving it unknown: " << status;
+}
+
+absl::Status Phase3Step(Context &ctx, std::string_view op,
+                        absl::FunctionRef<absl::Status()> step) {
+  RET_CHECK(ctx.db.InTransaction()) << op << ": a phase-3 step outside "
+                                    << "phase 3's transaction";
+  // No savepoint of its own: `step` is atomic already (see the header),
+  // and its own savepoint or statement undoes it alone, at no added cost.
+  absl::Status status = step();
+  // The failure ended the whole transaction: no statement may run after
+  // it (one would run on its own, outside any transaction).
+  if (!status.ok() && !ctx.db.InTransaction()) return status;
+  LogPhase3Failure(op, status);
+  return absl::OkStatus();
+}
+
 namespace {
 
 // A held fill whose statx failed: what the reads since the last
@@ -1673,6 +1730,31 @@ absl::StatusOr<std::optional<std::string>> RefreshXattr(
             << " read concurrently with a mutation of it";
   }
   return value;
+}
+
+absl::StatusOr<std::optional<std::string>> ReadPhase3Xattr(
+    Context &ctx, InodeId id, std::string_view name,
+    absl::optional_ref<const FileDescriptor> open_fd) {
+  std::optional<FileDescriptor> opened;
+  ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
+                   XattrFdOf(ctx, id, open_fd, opened));
+  BackingCall(ctx, "XattrOf");
+  return XattrOf(*fd, name);
+}
+
+absl::Status RecordPhase3Xattr(Context &ctx, const cache::Mutation &mutation,
+                               InodeId id, std::string_view name,
+                               const std::optional<std::string> &value) {
+  if (!mutation.Owns(id)) {
+    if (VLOG_IS_ON(1)) {  // As in RecordPhase3Attrs.
+      LOG(INFO) << "inode " << id << ": not recording xattr "
+                << EscapeBytes(name)
+                << " read while another mutation of it overlapped this one";
+    }
+    return absl::OkStatus();
+  }
+  if (value.has_value()) return cache::SetXattr(ctx, id, name, *value);
+  return cache::RemoveXattr(ctx, id, name);
 }
 
 absl::StatusOr<std::optional<XattrBytes>> ReadXattrSized(
@@ -2310,8 +2392,20 @@ absl::StatusOr<NewChild> RecordNewChild(
   BackingCall(ctx, "ProbeObject");
   ASSIGN_OR_RETURN(ChildRecord record,
                    ProbeObject(*child_fd, name, parent_device, stx));
+  // Done with the probe's descriptor: closed before the parent's statx, as
+  // it was before row F1513 (the order test/qemu's syscall_traces goldens
+  // pin). Its close fails only for a descriptor that is not open.
+  RETURN_IF_ERROR(child_fd->Close());
+  // The create changed `parent` too (mtime and ctime; nlink for a new
+  // subdirectory): its statx, through `parent_fd`, with the mutation in
+  // flight (the model's C_dstat). A failed one leaves its attributes
+  // unknown, as phase 1 left them.
+  absl::StatusOr<struct statx> parent_stx =
+      ReadPhase3Attrs(ctx, parent, parent_fd);
+  LogPhase3Failure("create", parent_stx.status());
 
-  // Phase B: one transaction, no syscalls.
+  // Phase B: one transaction, no syscalls: the create's phase 3 (row
+  // F1513). Its failure records nothing (the model's CRecFailed).
   NewChild result;
   bool created = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
@@ -2356,6 +2450,15 @@ absl::StatusOr<NewChild> RecordNewChild(
     }
     result =
         NewChild{.id = row.id, .fuse_gen = row.fuse_gen, .stx = record.stx};
+    // The child's records above are the create's own: without them it
+    // cannot name the object, so their failure fails phase 3 (EEXIST, step
+    // 11.4). The parent's attributes are a step that may fail alone.
+    // A failed statx (logged above) leaves the attributes unknown.
+    if (parent_stx.ok()) {
+      return Phase3Step(ctx, "create", [&] {
+        return RecordPhase3Attrs(ctx, mutation, parent, *parent_stx);
+      });
+    }
     return absl::OkStatus();
   }));
   // Born dirty (step 23.11, rule 1; the model's BornHere): a row this
@@ -2474,17 +2577,31 @@ absl::StatusOr<struct statx> RecordRelinked(Context &ctx,
   BackingCall(ctx, "ProbeObject");
   ASSIGN_OR_RETURN(ChildRecord record,
                    ProbeObject(fd, "", parent_attr.device, stx));
+  // The link changed `newparent` too: its statx, with the mutation in
+  // flight (the model's C_dstat of a linkcreate). A failed one leaves its
+  // attributes unknown.
+  absl::StatusOr<struct statx> parent_stx = ReadPhase3Attrs(ctx, newparent);
+  LogPhase3Failure("Link", parent_stx.status());
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(cache::ReinstateInode(ctx, id, fuse_gen, record.handle,
                                           record.stx, record.backing_gen));
     RETURN_IF_ERROR(RecordXattrs(ctx, id, record));
-    if (mutation.Owns(newparent)) {
-      RETURN_IF_ERROR(cache::LinkDentry(ctx, newparent, newname, id));
-    }
     // Dirty as a created row is (RecordNewChild): a power loss that keeps
     // this transaction and loses the link must not serve the row.
     const InodeId ids[] = {id};
-    return cache::MarkDirty(ctx, ids);
+    RETURN_IF_ERROR(cache::MarkDirty(ctx, ids));
+    if (mutation.Owns(newparent)) {
+      RETURN_IF_ERROR(Phase3Step(ctx, "Link", [&] {
+        return cache::LinkDentry(ctx, newparent, newname, id);
+      }));
+    }
+    // A failed statx (logged above) leaves the attributes unknown.
+    if (parent_stx.ok()) {
+      return Phase3Step(ctx, "Link", [&] {
+        return RecordPhase3Attrs(ctx, mutation, newparent, *parent_stx);
+      });
+    }
+    return absl::OkStatus();
   }));
   return record.stx;
 }
@@ -2493,22 +2610,30 @@ absl::StatusOr<struct statx> RecordNewLink(Context &ctx,
                                            const cache::Mutation &mutation,
                                            InodeId src, InodeId newparent,
                                            std::string_view newname) {
-  ASSIGN_OR_RETURN(struct statx stx, StatNode(ctx, src));
+  // Both reads first, with the mutation in flight: `src` (its nlink and
+  // ctime changed), then `newparent` (the model's C_dstat). The source's
+  // statx is the reply's, so its failure is returned; the parent's leaves
+  // its attributes unknown.
+  ASSIGN_OR_RETURN(struct statx stx, ReadPhase3Attrs(ctx, src));
+  absl::StatusOr<struct statx> parent_stx = ReadPhase3Attrs(ctx, newparent);
+  LogPhase3Failure("Link", parent_stx.status());
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     if (mutation.Owns(newparent)) {
-      RETURN_IF_ERROR(cache::LinkDentry(ctx, newparent, newname, src));
+      RETURN_IF_ERROR(Phase3Step(ctx, "Link", [&] {
+        return cache::LinkDentry(ctx, newparent, newname, src);
+      }));
     }
-    if (mutation.Owns(src)) return WriteAttrs(ctx, src, stx);
+    RETURN_IF_ERROR(Phase3Step(ctx, "Link", [&] {
+      return RecordPhase3Attrs(ctx, mutation, src, stx);
+    }));
+    // A failed statx (logged above) leaves the attributes unknown.
+    if (parent_stx.ok()) {
+      return Phase3Step(ctx, "Link", [&] {
+        return RecordPhase3Attrs(ctx, mutation, newparent, *parent_stx);
+      });
+    }
     return absl::OkStatus();
   }));
-  // A committed WriteAttrs of the link source, reported after its commit
-  // like a fill's AttrsFilled (the btime note's section 3.5; it ran inside
-  // this transaction, which has committed now). The transaction wrote the
-  // source's attributes exactly when Owns(src) held there; nothing ended
-  // the mutation in between (its End is the caller's, after this
-  // returns), so re-reading it here is that condition, without a lambda
-  // mutating a capture (docs/maintainability.md, "capturing_mutating_lambda").
-  if (mutation.Owns(src)) ctx.events->AttrsWritten(ctx, src);
   return stx;
 }
 
@@ -2551,6 +2676,20 @@ absl::StatusOr<std::optional<uint64_t>> BackingNlink(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(struct statx stx,
                    Statx(*fd, "", AT_EMPTY_PATH, STATX_NLINK));
   return static_cast<uint64_t>(stx.stx_nlink);
+}
+
+absl::StatusOr<RemovedRead> ReadRemovedAttrs(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(cache::AttrAndHandle row, cache::GetAttrAndHandle(ctx, id));
+  BackingCall(ctx, "open_by_handle_at");
+  absl::StatusOr<FileDescriptor> fd =
+      row.handle.Open(ctx.mounts, O_PATH | O_NOFOLLOW);
+  if (!fd.ok()) {
+    int err = ErrnoOf(fd.status());
+    if (err != ESTALE && err != ENOENT) return fd.status();
+    return RemovedRead{.stale = true};
+  }
+  ASSIGN_OR_RETURN(struct statx stx, ReadPhase3Attrs(ctx, id, *fd));
+  return RemovedRead{.stx = stx};
 }
 
 absl::StatusOr<struct statx> StatFd(const FileDescriptor &fd) {

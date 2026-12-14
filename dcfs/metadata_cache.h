@@ -453,9 +453,10 @@ absl::Status UnlinkDentry(Context &ctx, InodeId parent, std::string_view name);
 //
 // No production caller: DirCacheFS's own Rename composes LinkDentry and
 // SetNegative/LinkDentry directly, since it already knows the exact
-// post-rename state of both names (see RefreshAfterRename) rather than
-// just "moved, with the old name now unknown". Kept as the cache-level
-// rename primitive, exercised by its own test (RenameAcrossParents).
+// post-rename state of both names (see DirCacheFS::Rename's phase 3)
+// rather than just "moved, with the old name now unknown". Kept as the
+// cache-level rename primitive, exercised by its own test
+// (RenameAcrossParents).
 absl::Status RenameDentry(Context &ctx, InodeId parent, std::string_view name,
                           InodeId newparent, std::string_view newname);
 
@@ -519,12 +520,18 @@ absl::Status MarkAttrsUnknown(Context &ctx, InodeId id);
 // the backing filesystem has not written back yet.
 absl::Status UpdateAttr(Context &ctx, InodeId id, const struct statx &stx);
 
-// For an explicit access time set on a directory or symlink (a SETATTR,
-// after its phase 1, which made the attributes unknown): drops the cached
-// stamp, so that the refresh that follows records the backing filesystem's
-// value even if it is the earlier one. No-op for any other row, and for a
-// row that holds no times (CachedAttr::times nullopt).
+// For an explicit access time set on a directory or symlink (a SETATTR's
+// phase 1, BeginAtimeSet, after the attributes are unknown): drops the
+// cached stamp, so that the refresh that follows records the backing
+// filesystem's value even if it is the earlier one. No-op for any other
+// row, and for a row that holds no times (CachedAttr::times nullopt).
 absl::Status DropAtimeStamp(Context &ctx, InodeId id);
+
+// After that SETATTR's syscall failed (nothing changed on the backing):
+// puts the stamp phase 1 dropped back, `stamp` being the row's access time
+// read before phase 1, on a row still unknown that holds the drop's marker
+// (nothing recorded since). The same rows as DropAtimeStamp.
+absl::Status RestoreAtimeStamp(Context &ctx, InodeId id, absl::Time stamp);
 
 // Step 23.8: directory or symlink `id` is read from the cache at `now` (a
 // READDIR, READDIRPLUS or READLINK). This records in the cache, in one
@@ -582,6 +589,12 @@ absl::Status InvalidateInode(Context &ctx, InodeId id);
 // effect is identical to InvalidateInode(); this name exists so that the
 // FUSE layer's call sites say which situation they are handling.
 absl::Status DeleteInode(Context &ctx, InodeId id);
+// DeleteInode that runs `deleted` once the delete has succeeded (its own
+// Transaction, a savepoint inside the caller's, released), before the
+// InodeForgotten event: for an event that must follow only a delete that
+// happened, and come before the "gone" line InodeForgotten writes.
+absl::Status DeleteInode(Context &ctx, InodeId id,
+                         absl::FunctionRef<void()> deleted);
 
 // Step 23.9: puts back the row of a removed object (DeleteInode'd, its
 // nodeid `id` and FUSE generation `fuse_gen` still held by the kernel) that
@@ -751,6 +764,12 @@ absl::StatusOr<Mutation> BeginRename(Context &ctx, InodeId parent,
 // attributes of newparent and src unknown. Dirty: newparent, src.
 absl::StatusOr<Mutation> BeginLink(Context &ctx, InodeId src, InodeId newparent,
                                    std::string_view newname);
+// A SETATTR that sets the access time of `id`: BeginAttrChange, with the
+// stamp dropped (DropAtimeStamp) in the same phase 1, once the attributes
+// are unknown: a make-unknown write, which then holds whatever phase 3
+// does (row F1513, review F3: a drop in phase 3 rolls back with it).
+absl::StatusOr<Mutation> BeginAtimeSet(
+    Context &ctx, InodeId id, std::span<const std::string_view> xattrs = {});
 // Setattr, a writable open (DirCacheFS::BeginWriting), fallback Write and
 // Fallocate of `id`: marks its attributes unknown, and ForgetXattr()s each
 // of `xattrs` (the ones the backing filesystem may change as a side effect:

@@ -546,22 +546,21 @@ class ProtocolEvents {
   // right after. Model: ReaddirStep (or the Arrive of a readdir).
   virtual void ListChecked(Context &ctx, events::Ino dir, bool complete) {}
 
-  // A refresh's statx of `id` returned; `bad` if one of its times is no
-  // time (cache::StatxTimesAreTimes is false), which no fill records.
-  // Model: GetattrStat, ReaddirplusStat, CreateStat, UnlinkStat, RenameStat
-  // (rdBad).
+  // A refresh's statx of `id` returned, or (row F1513) a mutation's
+  // phase-3 statx, with the mutation in flight (backing::ReadPhase3Attrs);
+  // `bad` if one of its times is no time (cache::StatxTimesAreTimes is
+  // false), which nothing records. Model: GetattrStat, ReaddirplusStat,
+  // CreateDirStat, UnlinkDirStat, RenameDirStat, AttrChangeDirStat (rdBad).
   virtual void AttrsStatted(Context &ctx, events::Ino id, bool bad) {}
 
   // backing::FillAttrs committed; the attributes were recorded iff
-  // `recorded` (CanFill). Model: GetattrFill, ReaddirplusFill, CreateFill,
-  // UnlinkFill, RenameFill.
+  // `recorded` (CanFill). Model: GetattrFill, ReaddirplusFill.
   virtual void AttrsFilled(Context &ctx, events::Ino id, bool recorded) {}
 
-  // backing::RecordNewLink committed the attributes of the link's source
-  // `id` (its own WriteAttrs, which the mutation owned), after that commit:
-  // a committed attribute write reported after its commit, as AttrsFilled
-  // is (the btime note's section 3.5; WriteAttrs runs inside the caller's
-  // transaction, so the event cannot come from there). Model: Refresh.
+  // backing::RecordPhase3Attrs wrote `id`'s attributes (a WriteAttrs the
+  // mutation owned), inside its mutation's phase-3 transaction, reported
+  // there as AttrsFilled is on the listing and resolve paths (the btime
+  // note's section 3.5). Model: Refresh.
   virtual void AttrsWritten(Context &ctx, events::Ino id) {}
 
   // backing::ParentOf(dir) took the fill snapshot for the parent row it is

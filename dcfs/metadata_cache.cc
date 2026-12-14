@@ -276,7 +276,8 @@ absl::StatusOr<absl::Time> ReadTime(Statement &row, int first) {
 // place): nullopt if any of the six columns is NULL. BindAttrs writes all
 // three pairs together, NULL until first set and for a statx whose times
 // were not times; the atime-only statements (kSqlDropAtimeStamp,
-// kSqlUpdateAtime) write only into a row whose atime pair is already set.
+// kSqlRestoreAtimeStamp, kSqlUpdateAtime) write only into a row whose atime
+// pair is already set.
 // So a row holds all three or none.
 absl::StatusOr<std::optional<StatxTimeSet>> ReadTimes(Statement &row,
                                                       int first) {
@@ -1268,6 +1269,22 @@ absl::Status DropAtimeStamp(Context &ctx, InodeId id) {
       .status();
 }
 
+absl::Status RestoreAtimeStamp(Context &ctx, InodeId id, absl::Time stamp) {
+  timespec ts = absl::ToTimespec(stamp);
+  int64_t sec = ts.tv_sec;
+  int64_t nsec = ts.tv_nsec;
+  // Only over the drop's marker. With one serving thread nothing writes an
+  // unknown row's access time between the drop and this (TouchAtime skips
+  // an unknown row, and every fill makes it known), so the condition is a
+  // precondition, not a branch a test can take: it keeps the restore from
+  // ever overwriting a time recorded since.
+  return Execute(ctx, kSqlRestoreAtimeStamp, sec, nsec, id,
+                 static_cast<int64_t>(S_IFMT), static_cast<int64_t>(S_IFDIR),
+                 static_cast<int64_t>(S_IFLNK),
+                 std::numeric_limits<int64_t>::min())
+      .status();
+}
+
 absl::StatusOr<bool> TouchAtime(Context &ctx, InodeId id,
                                 const struct timespec &now) {
   // Read first, outside any transaction: almost every listing or readlink
@@ -1387,7 +1404,12 @@ absl::Status MarkXattrsUnknown(Context &ctx, InodeId id) {
   });
 }
 
-absl::Status InvalidateInode(Context &ctx, InodeId id) {
+namespace {
+
+// InvalidateInode, running `deleted` between the delete's success and
+// InodeForgotten (DeleteInode's second form).
+absl::Status InvalidateInodeThen(Context &ctx, InodeId id,
+                                 absl::FunctionRef<void()> deleted) {
   RET_CHECK_NE(id, kRootInode) << "the root inode cannot be invalidated";
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, id));
@@ -1396,13 +1418,25 @@ absl::Status InvalidateInode(Context &ctx, InodeId id) {
     // pointed at it unknown; its own dentries (if a directory) cascade.
     return Execute(ctx, kSqlDeleteInode, id).status();
   }));
+  deleted();
   // Not a step of the protocol model: see ProtocolEvents::InodeForgotten.
   ctx.events->InodeForgotten(ctx, id);
   return absl::OkStatus();
 }
 
+}  // namespace
+
+absl::Status InvalidateInode(Context &ctx, InodeId id) {
+  return InvalidateInodeThen(ctx, id, [] {});
+}
+
 absl::Status DeleteInode(Context &ctx, InodeId id) {
   return InvalidateInode(ctx, id);
+}
+
+absl::Status DeleteInode(Context &ctx, InodeId id,
+                         absl::FunctionRef<void()> deleted) {
+  return InvalidateInodeThen(ctx, id, deleted);
 }
 
 absl::Status AddFilesystem(Context &ctx, const DeviceId &device, int64_t fstype,
@@ -1725,6 +1759,18 @@ absl::StatusOr<Mutation> BeginAttrChange(
       RETURN_IF_ERROR(ForgetXattr(ctx, id, name));
     }
     return MarkAttrsUnknown(ctx, id);
+  });
+}
+
+absl::StatusOr<Mutation> BeginAtimeSet(
+    Context &ctx, InodeId id, std::span<const std::string_view> xattrs) {
+  InodeId ids[] = {id};
+  return BeginMutation(ctx, ids, [&]() -> absl::Status {
+    for (std::string_view name : xattrs) {
+      RETURN_IF_ERROR(ForgetXattr(ctx, id, name));
+    }
+    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
+    return DropAtimeStamp(ctx, id);
   });
 }
 
