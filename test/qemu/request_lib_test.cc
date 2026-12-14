@@ -5,8 +5,7 @@
 // comparison failing a request count above its budget, naming the budgets
 // file. Without this, a delta that read nothing would pass every budget.
 // Environment, from BUILD.bazel: BUSYBOX, STRACE_LIB, REQUEST_LIB.
-#include <stdlib.h>
-
+#include <cstdlib>
 #include <optional>
 #include <string>
 #include <utility>

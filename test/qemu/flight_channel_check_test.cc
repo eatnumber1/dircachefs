@@ -5,11 +5,15 @@
 // on every file that is not exactly the pattern, or a test built on it would
 // pass whatever the channel did, and each boot of a multi-boot test must get a
 // file of its own, or QEMU's truncate-on-open would lose the first boot's.
+// WIFEXITED and WEXITSTATUS, and mkdtemp: misc-include-cleaner attributes
+// them to this C header (docs/style.md, "A POSIX macro").
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <stdlib.h>
-#include <sys/wait.h>
 
 #include <filesystem>
 #include <fstream>
+#include <ios>
+#include <iterator>
 #include <string>
 #include <vector>
 
@@ -17,7 +21,6 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/subprocess.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/flight_channel_pattern.h"
@@ -28,6 +31,11 @@ namespace {
 namespace fs = std::filesystem;
 
 using ::testing::HasSubstr;
+
+// The byte the flipped-byte case damages: chosen, in the middle of the first
+// 64 KiB and on no boundary of a 256-byte block, so the check must say the
+// exact offset.
+constexpr size_t kFlippedByte = 12345;
 
 class FlightChannelCheckTest : public testing::Test {
  protected:
@@ -63,10 +71,10 @@ class FlightChannelCheckTest : public testing::Test {
   // The exit status of `--check LOG`, with its standard error in `err`.
   int Check(const std::string &log_name, std::string *err) {
     std::string err_path = work_ / "err";
+    // $0 is the file for standard error, "$@" the command.
     std::vector<std::string> argv = {
-        "sh",   "-c",      "exec \"$0\" \"$@\" 2>\"$ERR\"",
+        "sh",   "-c",      R"(exec "$@" 2>"$0")",      err_path,
         check_, "--check", (work_ / log_name).string()};
-    setenv("ERR", err_path.c_str(), 1);
     absl::StatusOr<ProgramRun> run =
         RunProgram("/bin/sh", argv, Capture::kStdout);
     EXPECT_THAT(run, absl_testing::IsOk());
@@ -124,11 +132,12 @@ TEST_F(FlightChannelCheckTest, RefusesALongFile) {
 
 TEST_F(FlightChannelCheckTest, RefusesOneFlippedByteAndSaysWhere) {
   std::string pattern = Pattern();
-  pattern[12345] = static_cast<char>(pattern[12345] ^ 0xff);
+  pattern[kFlippedByte] = static_cast<char>(~pattern[kFlippedByte]);
   WriteFile("flight.raw", pattern);
   std::string err;
   EXPECT_EQ(Check("serial.log", &err), 1);
-  EXPECT_THAT(err, HasSubstr("first difference at byte 12345"));
+  EXPECT_THAT(
+      err, HasSubstr(absl::StrCat("first difference at byte ", kFlippedByte)));
 }
 
 TEST_F(FlightChannelCheckTest, QemuArgsNameTheFileInTheDirectory) {

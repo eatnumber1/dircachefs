@@ -2,7 +2,13 @@
 #include "test/qemu/uml_verdict.h"
 
 #include <fcntl.h>
-#include <sys/wait.h>
+// WIFEXITED, WIFSIGNALED, WEXITSTATUS and WTERMSIG: misc-include-cleaner
+// attributes the POSIX macros to this C header (docs/style.md, "A POSIX
+// macro").
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <stdlib.h>
+#include <sys/stat.h>
+#include <sys/types.h>
 #include <unistd.h>
 
 #include <algorithm>
@@ -15,6 +21,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
@@ -24,9 +31,32 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "test/qemu/uml_boot_marker.h"
 
 namespace dcfs::uml {
 namespace {
+
+// The shifts of the suffixes of a size: K, M and G are 1024, 1024^2 and 1024^3
+// (truncate(1), "SIZE may also be prefixed by one of the following
+// multiplicative suffixes: K=1024, M=1024*1024, G=1024*1024*1024").
+constexpr int kKibibyteShift = 10;
+constexpr int kMebibyteShift = 20;
+constexpr int kGibibyteShift = 30;
+
+// A disk-spec has at most four fields (<device>:<fstype>:<size>[:<mkfs
+// options>]), of which the first three are required, and a device is "vd"
+// and a letter.
+constexpr std::size_t kDiskSpecFields = 4;
+constexpr std::size_t kDiskSpecRequiredFields = 3;
+constexpr std::size_t kDeviceNameLength = 3;
+
+// The mode of the copy of a disk image: read and write for the owner, read
+// for everyone else (what 0644 spells; open(2), "mode").
+constexpr mode_t kImageMode = S_IRUSR | S_IWUSR | S_IRGRP | S_IROTH;
+
+// The size of the reads that copy a disk image: 64 KiB, the default capacity
+// of a pipe (pipe(7)), a size at which read(2) and write(2) calls are few.
+constexpr std::size_t kCopyBufferBytes = 65536;
 
 // run-qemu.sh's KERNEL_FAIL_RE: a line that starts with KERNEL-OOPS:, or has
 // one of the kernel's failure words at its start or after a space or a closing
@@ -67,26 +97,73 @@ std::vector<std::vector<std::string>> Rows(std::string_view text) {
   return rows;
 }
 
+// Writes all of `count` bytes of `buffer` to `out`; 0, or the errno that
+// stopped it.
+int WriteAll(int out, const char *buffer, ssize_t count) {
+  int code = 0;
+  for (ssize_t done = 0; done < count && code == 0;) {
+    const ssize_t written = write(out, buffer + done, count - done);
+    if (written < 0 && errno != EINTR) code = errno;
+    if (written > 0) done += written;
+  }
+  return code;
+}
+
+// Copies `in` to `out` to the end of `in`; 0, or the errno that stopped it.
+int CopyBytes(int in, int out) {
+  char buffer[kCopyBufferBytes];
+  for (;;) {
+    const ssize_t count = read(in, buffer, sizeof buffer);
+    if (count == 0) return 0;
+    if (count < 0) {
+      if (errno == EINTR) continue;
+      return errno;
+    }
+    const int code = WriteAll(out, buffer, count);
+    if (code != 0) return code;
+  }
+}
+
+// Why UML's end, `wait_status` (from waitpid), is no pass; "" when it is one.
+std::string WaitStatusFailure(int wait_status) {
+  if (wait_status < 0) return "UML could not be waited for";
+  if (WIFSIGNALED(wait_status)) {
+    return absl::StrCat("UML died of signal ", WTERMSIG(wait_status));
+  }
+  if (!WIFEXITED(wait_status) || WEXITSTATUS(wait_status) != 0) {
+    return absl::StrCat("UML exited with status ", WEXITSTATUS(wait_status));
+  }
+  return "";
+}
+
 }  // namespace
 
 std::optional<std::uint64_t> ParseSize(std::string_view text) {
   std::uint64_t unit = 1;
-  if (!text.empty() &&
-      std::string_view("KMG").find(text.back()) != std::string_view::npos) {
-    unit = text.back() == 'K'   ? 1ull << 10
-           : text.back() == 'M' ? 1ull << 20
-                                : 1ull << 30;
+  if (!text.empty() && absl::StrContains("KMG", text.back())) {
+    switch (text.back()) {
+      case 'K':
+        unit = 1ull << kKibibyteShift;
+        break;
+      case 'M':
+        unit = 1ull << kMebibyteShift;
+        break;
+      default:
+        unit = 1ull << kGibibyteShift;
+        break;
+    }
     text.remove_suffix(1);
   }
-  std::uint64_t count;
+  std::uint64_t count = 0;
   if (!absl::SimpleAtoi(text, &count) || count == 0) return std::nullopt;
   return count * unit;
 }
 
 bool ParseDisk(std::string_view spec, Disk *disk, std::string *error) {
   const std::vector<std::string> fields =
-      absl::StrSplit(spec, absl::MaxSplits(':', 3));
-  if (fields.size() < 3 || fields[0].size() != 3 ||
+      absl::StrSplit(spec, absl::MaxSplits(':', kDiskSpecFields - 1));
+  if (fields.size() < kDiskSpecRequiredFields ||
+      fields[0].size() != kDeviceNameLength ||
       !absl::StartsWith(fields[0], "vd") || fields[0][2] < 'a' ||
       fields[0][2] > 'z') {
     *error = absl::StrCat("'", spec, "' is not a disk (vd<letter>)");
@@ -100,25 +177,26 @@ bool ParseDisk(std::string_view spec, Disk *disk, std::string *error) {
     return false;
   }
   disk->bytes = *bytes;
-  if (fields.size() == 4) {
+  if (fields.size() == kDiskSpecFields) {
     if (disk->fstype != "ext4") {
       *error = absl::StrCat("mkfs options are for ext4 only: ", spec);
       return false;
     }
-    disk->mkfs_options = absl::StrSplit(fields[3], ' ', absl::SkipEmpty());
+    disk->mkfs_options =
+        absl::StrSplit(fields[kDiskSpecFields - 1], ' ', absl::SkipEmpty());
   }
   return true;
 }
 
 bool RootfsLetter(const std::vector<Disk> &disks, char *letter,
                   std::string *error) {
-  char highest = 'a' - 1;
+  char highest = static_cast<char>('a' - 1);
   for (const Disk &disk : disks) highest = std::max(highest, disk.letter);
   if (highest >= 'z') {
     *error = "no disk letter is left for the rootfs (the disks reach vdz)";
     return false;
   }
-  *letter = highest + 1;
+  *letter = static_cast<char>(highest + 1);
   return true;
 }
 
@@ -147,35 +225,20 @@ std::vector<std::string> GuestWords(std::string_view script, char rootfs_letter,
 bool CopyDiskImage(const std::string &from, const std::string &to,
                    std::string *error) {
   const auto fail = [&](std::string_view what, int code) {
-    *error = absl::StrCat("cannot copy the rootfs ", from, " to ", to, ": ",
-                          what, ": ", std::strerror(code));
+    *error = absl::StrCat(
+        "cannot copy the rootfs ", from, " to ", to, ": ", what, ": ",
+        std::error_code(code, std::generic_category()).message());
     return false;
   };
   const int in = open(from.c_str(), O_RDONLY);
   if (in < 0) return fail("open the source", errno);
-  const int out = open(to.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  const int out = open(to.c_str(), O_WRONLY | O_CREAT | O_TRUNC, kImageMode);
   if (out < 0) {
     const int code = errno;
     close(in);
     return fail("create the copy", code);
   }
-  char buffer[1 << 16];
-  int code = 0;
-  for (;;) {
-    const ssize_t count = read(in, buffer, sizeof buffer);
-    if (count == 0) break;
-    if (count < 0) {
-      if (errno == EINTR) continue;
-      code = errno;
-      break;
-    }
-    for (ssize_t done = 0; done < count && code == 0;) {
-      const ssize_t written = write(out, buffer + done, count - done);
-      if (written < 0 && errno != EINTR) code = errno;
-      if (written > 0) done += written;
-    }
-    if (code != 0) break;
-  }
+  int code = CopyBytes(in, out);
   close(in);
   if (close(out) != 0 && code == 0) code = errno;
   return code == 0 || fail("copy the bytes", code);
@@ -238,8 +301,8 @@ std::string TimeTravelRefusal(std::string_view label,
 
 std::vector<std::string> KernelWords(bool time_travel, bool noisy) {
   std::vector<std::string> words;
-  if (time_travel) words.push_back("time-travel");
-  if (noisy) words.push_back("dcfs_noisy=1");
+  if (time_travel) words.emplace_back("time-travel");
+  if (noisy) words.emplace_back("dcfs_noisy=1");
   return words;
 }
 
@@ -297,13 +360,8 @@ std::string Verdict::FailureReason(int wait_status) const {
   if (!invariant_.empty()) {
     return absl::StrCat("dcfs invariant violated: ", invariant_);
   }
-  if (wait_status < 0) return "UML could not be waited for";
-  if (WIFSIGNALED(wait_status)) {
-    return absl::StrCat("UML died of signal ", WTERMSIG(wait_status));
-  }
-  if (!WIFEXITED(wait_status) || WEXITSTATUS(wait_status) != 0) {
-    return absl::StrCat("UML exited with status ", WEXITSTATUS(wait_status));
-  }
+  std::string ended = WaitStatusFailure(wait_status);
+  if (!ended.empty()) return ended;
   // run-qemu.sh without --unit: `grep -q ^ALL-TESTS-PASSED && ! grep -q
   // ^TEST-FAILED`.
   if (mode_ == Mode::kShell) {

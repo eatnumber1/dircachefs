@@ -50,12 +50,13 @@ class BusyboxShell {
   std::string Path(std::string_view name) const;
 
   // Writes `contents` to the file `name` below the work directory.
-  absl::Status WriteFile(std::string_view name, std::string_view contents);
+  absl::Status WriteFile(std::string_view name,
+                         std::string_view contents) const;
 
   // Adds the command `name` to the PATH: an executable file with `body` (no
   // interpreter line, so busybox sh runs it) that the shell finds as it finds
   // an applet.
-  absl::Status AddCommand(std::string_view name, std::string_view body);
+  absl::Status AddCommand(std::string_view name, std::string_view body) const;
 
   // Defines the shell function `name` with `body` at the start of every
   // script Sh runs: for a command that must be a function of the shell, as

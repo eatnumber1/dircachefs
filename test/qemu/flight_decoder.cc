@@ -6,6 +6,7 @@
 #include <cstring>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -42,6 +43,10 @@ constexpr size_t kAlignment = 4;
 constexpr int kTsShift = 27;
 constexpr int kTimeDeltaShift = 5;  // time_delta is bits 5..31 of the header
 constexpr uint64_t kTsMsb = 0xf8ULL << 56;  // TS_MSB, ring_buffer.c:45
+// An absolute time stamp is 59 bits, the 64 less the 5 bits of TS_MSB.
+constexpr int kAbsoluteStampBits = 59;
+// The bits in a byte (CHAR_BIT, 8 on x86_64, the only target of the decoder).
+constexpr int kBitsPerByte = 8;
 
 uint32_t U32(std::string_view s, size_t at) {
   uint32_t v = 0;
@@ -61,10 +66,111 @@ uint64_t FixAbsoluteStamp(uint64_t abs, uint64_t running) {
   if ((running & kTsMsb) != 0) {
     abs |= running & kTsMsb;
     if (abs < running) {
-      abs += 1ULL << 59;
+      abs += 1ULL << kAbsoluteStampBits;
     }
   }
   return abs;
+}
+
+// The value DecodeRecord returns for the padding that ends the page: no
+// record is 0 bytes long.
+constexpr size_t kEndOfPage = 0;
+
+// The length of the padding record at `pos`, or kEndOfPage for the padding
+// with no time delta that ends the page.
+absl::StatusOr<size_t> PaddingLength(std::string_view data, size_t pos,
+                                     uint32_t delta) {
+  if (delta == 0) {
+    return kEndOfPage;  // the rest of the page (ring_buffer.c:192-195,
+                        // 226-228); a trace_pipe_raw commit never counts it
+                        // (real_end, 3617), so only a hand-built page
+                        // reaches this
+  }
+  if (pos + kTimeEventBytes > data.size()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("padding is cut at byte ", pos));
+  }
+  const size_t total = kEventHeaderBytes + U32(data, pos + kEventHeaderBytes);
+  if (pos + total > data.size()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("padding runs past the page at byte ", pos));
+  }
+  return total;
+}
+
+// A TIME_EXTEND or TIME_STAMP record at `pos`: moves `stamp`, no event.
+absl::StatusOr<size_t> TimeRecord(std::string_view data, size_t pos,
+                                  uint32_t type_len, uint32_t delta,
+                                  uint64_t &stamp) {
+  if (pos + kTimeEventBytes > data.size()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("a time record is cut at byte ", pos));
+  }
+  const uint64_t value =
+      (static_cast<uint64_t>(U32(data, pos + kEventHeaderBytes)) << kTsShift) +
+      delta;
+  stamp = type_len == kTypeTimeExtend ? stamp + value
+                                      : FixAbsoluteStamp(value, stamp);
+  return kTimeEventBytes;
+}
+
+// A record with the length in its own word (type_len 0) at `pos`.
+absl::StatusOr<size_t> LongRecord(std::string_view data, size_t pos,
+                                  uint32_t delta, uint64_t &stamp,
+                                  std::vector<FlightEvent> &events) {
+  if (pos + kTimeEventBytes > data.size()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("a long record is cut at byte ", pos));
+  }
+  const size_t total = kEventHeaderBytes + U32(data, pos + kEventHeaderBytes);
+  if (total < kTimeEventBytes || pos + total > data.size()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("a long record runs past the page at byte ", pos));
+  }
+  stamp += delta;
+  events.push_back({.timestamp = stamp,
+                    .payload = std::string(data.substr(
+                        pos + kTimeEventBytes, total - kTimeEventBytes))});
+  return total;
+}
+
+// A record whose length type_len gives, in words, at `pos`.
+absl::StatusOr<size_t> ShortRecord(std::string_view data, size_t pos,
+                                   uint32_t type_len, uint32_t delta,
+                                   uint64_t &stamp,
+                                   std::vector<FlightEvent> &events) {
+  const size_t total =
+      kEventHeaderBytes + (static_cast<size_t>(type_len) * kAlignment);
+  if (pos + total > data.size()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("a record runs past the page at byte ", pos));
+  }
+  stamp += delta;
+  events.push_back({.timestamp = stamp,
+                    .payload = std::string(data.substr(
+                        pos + kEventHeaderBytes, total - kEventHeaderBytes))});
+  return total;
+}
+
+// The length of the record at `pos` of `data`, after adding its event, if it
+// has one, to `events` and moving `stamp`; kEndOfPage for the padding that
+// ends the page.
+absl::StatusOr<size_t> DecodeRecord(std::string_view data, size_t pos,
+                                    uint64_t &stamp,
+                                    std::vector<FlightEvent> &events) {
+  if (pos + kEventHeaderBytes > data.size()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("a record header is cut at byte ", pos));
+  }
+  const uint32_t header = U32(data, pos);
+  const uint32_t type_len = header & kTypeLenMask;
+  const uint32_t delta = header >> kTimeDeltaShift;
+  if (type_len == kTypePadding) return PaddingLength(data, pos, delta);
+  if (type_len == kTypeTimeExtend || type_len == kTypeTimeStamp) {
+    return TimeRecord(data, pos, type_len, delta, stamp);
+  }
+  if (type_len == 0) return LongRecord(data, pos, delta, stamp, events);
+  return ShortRecord(data, pos, type_len, delta, stamp, events);
 }
 
 }  // namespace
@@ -99,74 +205,17 @@ absl::StatusOr<FlightPage> DecodeFlightPage(std::string_view page) {
   uint64_t stamp = out.time_stamp;
   size_t pos = 0;
   while (pos < data.size()) {
-    if (pos + kEventHeaderBytes > data.size()) {
-      return absl::InvalidArgumentError(
-          absl::StrCat("a record header is cut at byte ", pos));
-    }
-    const uint32_t header = U32(data, pos);
-    const uint32_t type_len = header & kTypeLenMask;
-    const uint32_t delta = header >> kTimeDeltaShift;
-    size_t total = 0;
-    if (type_len == kTypePadding) {
-      if (delta == 0) {
-        break;  // the rest of the page (ring_buffer.c:192-195, 226-228); a
-                // trace_pipe_raw commit never counts it (real_end, 3617), so
-                // only a hand-built page reaches this
-      }
-      if (pos + kTimeEventBytes > data.size()) {
-        return absl::InvalidArgumentError(
-            absl::StrCat("padding is cut at byte ", pos));
-      }
-      total = kEventHeaderBytes + U32(data, pos + kEventHeaderBytes);
-      if (pos + total > data.size()) {
-        return absl::InvalidArgumentError(
-            absl::StrCat("padding runs past the page at byte ", pos));
-      }
-    } else if (type_len == kTypeTimeExtend || type_len == kTypeTimeStamp) {
-      if (pos + kTimeEventBytes > data.size()) {
-        return absl::InvalidArgumentError(
-            absl::StrCat("a time record is cut at byte ", pos));
-      }
-      const uint64_t value =
-          (static_cast<uint64_t>(U32(data, pos + kEventHeaderBytes))
-           << kTsShift) +
-          delta;
-      stamp = type_len == kTypeTimeExtend ? stamp + value
-                                          : FixAbsoluteStamp(value, stamp);
-      total = kTimeEventBytes;
-    } else if (type_len == 0) {
-      if (pos + kTimeEventBytes > data.size()) {
-        return absl::InvalidArgumentError(
-            absl::StrCat("a long record is cut at byte ", pos));
-      }
-      total = kEventHeaderBytes + U32(data, pos + kEventHeaderBytes);
-      if (total < kTimeEventBytes || pos + total > data.size()) {
-        return absl::InvalidArgumentError(
-            absl::StrCat("a long record runs past the page at byte ", pos));
-      }
-      stamp += delta;
-      out.events.push_back(
-          {stamp, std::string(data.substr(pos + kTimeEventBytes,
-                                          total - kTimeEventBytes))});
-    } else {
-      total = kEventHeaderBytes + static_cast<size_t>(type_len) * kAlignment;
-      if (pos + total > data.size()) {
-        return absl::InvalidArgumentError(
-            absl::StrCat("a record runs past the page at byte ", pos));
-      }
-      stamp += delta;
-      out.events.push_back(
-          {stamp, std::string(data.substr(pos + kEventHeaderBytes,
-                                          total - kEventHeaderBytes))});
-    }
-    pos += total;
+    absl::StatusOr<size_t> total = DecodeRecord(data, pos, stamp, out.events);
+    if (!total.ok()) return total.status();
+    if (*total == kEndOfPage) break;
+    pos += *total;
   }
   return out;
 }
 
 void AppendLittleEndian(std::string &out, uint64_t value, size_t width) {
   for (size_t i = 0; i < width; ++i) {
-    out.push_back(static_cast<char>((value >> (8 * i)) & 0xff));
+    out.push_back(static_cast<char>(value >> (kBitsPerByte * i)));
   }
 }
 

@@ -19,6 +19,19 @@ namespace dcfs::testonly {
 // channel in a fraction of a second at the speeds the note expects.
 inline constexpr size_t kFlightPatternBytes = 300000;
 
+// The multiplier of the mix below: odd, so i * 167 mod 256 is a bijection on
+// each run of 256 (chosen; any odd multiplier would do, this one is not a
+// power of two nor near one).
+inline constexpr size_t kPatternMultiplier = 167;
+
+// The mix adds the block number (i >> 8, a block being 256 bytes: one run of
+// the bijection) and the 64 KiB block number (i >> 16).
+inline constexpr int kBlockShift = 8;
+inline constexpr int kLargeBlockShift = 16;
+
+// The low byte of the mix is the byte sent.
+inline constexpr size_t kByteMask = 0xff;
+
 // Byte i is a mix of i that visits all 256 values (the multiplier is odd, so
 // i * 167 mod 256 is a bijection on each run of 256) and shifts by the block
 // number and by the 64 KiB block number, so two blocks of 256 bytes differ and
@@ -26,7 +39,10 @@ inline constexpr size_t kFlightPatternBytes = 300000;
 inline std::string FlightPattern(size_t bytes) {
   std::string pattern(bytes, '\0');
   for (size_t i = 0; i < bytes; ++i) {
-    pattern[i] = static_cast<char>((i * 167 + (i >> 8) + (i >> 16)) & 0xff);
+    pattern[i] =
+        static_cast<char>(((i * kPatternMultiplier) + (i >> kBlockShift) +
+                           (i >> kLargeBlockShift)) &
+                          kByteMask);
   }
   return pattern;
 }

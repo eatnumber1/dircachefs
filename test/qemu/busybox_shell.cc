@@ -1,10 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/busybox_shell.h"
 
+// mkdtemp: misc-include-cleaner attributes it to this C header, not <cstdlib>
+// (docs/style.md, "A POSIX macro" gives the same for the macros).
+// NOLINTNEXTLINE(modernize-deprecated-headers): mkdtemp is declared here.
 #include <stdlib.h>
 
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -64,7 +68,7 @@ std::string BusyboxShell::Path(std::string_view name) const {
 }
 
 absl::Status BusyboxShell::WriteFile(std::string_view name,
-                                     std::string_view contents) {
+                                     std::string_view contents) const {
   const fs::path path = Path(name);
   std::error_code error;
   fs::create_directories(path.parent_path(), error);
@@ -77,7 +81,7 @@ absl::Status BusyboxShell::WriteFile(std::string_view name,
 }
 
 absl::Status BusyboxShell::AddCommand(std::string_view name,
-                                      std::string_view body) {
+                                      std::string_view body) const {
   const std::string relative = absl::StrCat("bin/", name);
   absl::Status written = WriteFile(relative, body);
   if (!written.ok()) return written;
@@ -131,8 +135,9 @@ absl::StatusOr<std::string> BusyboxShell::RunFunction(
   for (const std::string &lib : libs) {
     absl::StrAppend(&script, ". '", lib, "'\nFAILED=0\n");
   }
-  if (!stdin_path.empty())
+  if (!stdin_path.empty()) {
     absl::StrAppend(&script, "exec <'", stdin_path, "'\n");
+  }
   absl::StrAppend(&script, "rc=0\n\"$@\" || rc=$?\necho \"rc=${rc}\"\n");
   std::vector<std::string> argv = {std::string(function)};
   argv.insert(argv.end(), args.begin(), args.end());

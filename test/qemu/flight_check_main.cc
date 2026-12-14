@@ -3,6 +3,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <iterator>
 #include <optional>
 #include <string>
@@ -17,6 +18,9 @@ namespace dcfs::testonly {
 namespace {
 
 constexpr int kUsageError = 2;
+
+// The arguments of a well-formed call: the program, the mode and the log.
+constexpr int kWellFormedArgc = 3;
 
 // The file name of the boot named `log_name`, or nullopt for a name with no
 // stem.
@@ -43,9 +47,11 @@ std::optional<std::string> BootFileName(std::string_view log_name) {
 
 int RunFlightCheck(std::string_view program, int argc, char **argv,
                    FlightFileCheck check) {
-  bool qemu_args = argc == 3 && std::string_view(argv[1]) == "--qemu-args";
-  bool check_mode = argc == 3 && std::string_view(argv[1]) == "--check";
-  std::filesystem::path log = argc == 3 ? argv[2] : "";
+  bool qemu_args =
+      argc == kWellFormedArgc && std::string_view(argv[1]) == "--qemu-args";
+  bool check_mode =
+      argc == kWellFormedArgc && std::string_view(argv[1]) == "--check";
+  std::filesystem::path log = argc == kWellFormedArgc ? argv[2] : "";
   std::optional<std::string> name = BootFileName(log.filename().string());
   if ((!qemu_args && !check_mode) || !name.has_value()) {
     absl::FPrintF(stderr, "usage: %s --qemu-args LOG | --check LOG\n", program);

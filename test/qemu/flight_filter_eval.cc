@@ -3,7 +3,6 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
@@ -12,7 +11,6 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/status.h"
 
 namespace dcfs::testonly {
 namespace {
@@ -71,6 +69,11 @@ class Evaluator {
       if (!Eat(")")) return Error("expected )");
       return inner;
     }
+    return Comparison();
+  }
+
+  // `field == value` or `field != value`.
+  absl::StatusOr<bool> Comparison() {
     SkipSpace();
     size_t start = pos_;
     while (pos_ < text_.size() &&
@@ -85,29 +88,44 @@ class Evaluator {
       return Error("expected == or !=");
     }
     SkipSpace();
-    bool matches = false;
+    absl::StatusOr<bool> matches = Matches(field);
+    if (!matches.ok()) return matches;
+    return *matches == equal;
+  }
+
+  // Whether the value that follows, for `field`, is the event's.
+  absl::StatusOr<bool> Matches(std::string_view field) {
     if (field == "prev_pid" || field == "next_pid") {
-      size_t number_start = pos_;
-      while (pos_ < text_.size() && absl::ascii_isdigit(text_[pos_])) ++pos_;
-      int64_t number = 0;
-      if (!absl::SimpleAtoi(text_.substr(number_start, pos_ - number_start),
-                            &number)) {
-        return Error("expected a number");
-      }
-      matches =
-          (field == "prev_pid" ? event_.prev_pid : event_.next_pid) == number;
-    } else if (field == "prev_comm" || field == "next_comm") {
-      if (!Eat("\"")) return Error("expected a quoted string");
-      size_t end = text_.find('"', pos_);
-      if (end == std::string_view::npos) return Error("unterminated string");
-      std::string_view value = text_.substr(pos_, end - pos_);
-      pos_ = end + 1;
-      matches =
-          (field == "prev_comm" ? event_.prev_comm : event_.next_comm) == value;
-    } else {
-      return Error(absl::StrCat("unknown field ", field));
+      return PidMatches(field == "prev_pid" ? event_.prev_pid
+                                            : event_.next_pid);
     }
-    return matches == equal;
+    if (field == "prev_comm" || field == "next_comm") {
+      return CommMatches(field == "prev_comm" ? event_.prev_comm
+                                              : event_.next_comm);
+    }
+    return Error(absl::StrCat("unknown field ", field));
+  }
+
+  // Whether the number that follows is `pid`.
+  absl::StatusOr<bool> PidMatches(int64_t pid) {
+    size_t number_start = pos_;
+    while (pos_ < text_.size() && absl::ascii_isdigit(text_[pos_])) ++pos_;
+    int64_t number = 0;
+    if (!absl::SimpleAtoi(text_.substr(number_start, pos_ - number_start),
+                          &number)) {
+      return Error("expected a number");
+    }
+    return pid == number;
+  }
+
+  // Whether the quoted string that follows is `comm`.
+  absl::StatusOr<bool> CommMatches(std::string_view comm) {
+    if (!Eat("\"")) return Error("expected a quoted string");
+    size_t end = text_.find('"', pos_);
+    if (end == std::string_view::npos) return Error("unterminated string");
+    std::string_view value = text_.substr(pos_, end - pos_);
+    pos_ = end + 1;
+    return comm == value;
   }
 
   std::string_view text_;

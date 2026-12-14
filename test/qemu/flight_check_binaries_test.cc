@@ -7,11 +7,11 @@
 // to this C header (docs/style.md, "A POSIX macro").
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <stdlib.h>
-#include <sys/wait.h>
 
 #include <cstdint>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <iterator>
 #include <string>
 #include <string_view>
@@ -62,13 +62,13 @@ class FlightRecorderCheckBinaryTest : public testing::Test {
              const std::string &log_name) {
     const fs::path path = fs::path(getenv("TEST_SRCDIR")) / program;
     const std::string err_path = work_ / "err";
-    std::vector<std::string> argv = {"sh", "-c",
-                                     "exec \"$0\" \"$@\" 2>\"$ERR\"", path};
+    // $0 is the file for standard error, "$@" the command.
+    std::vector<std::string> argv = {"sh", "-c", R"(exec "$@" 2>"$0")",
+                                     err_path, path};
     if (!mode.empty()) {
       argv.push_back(mode);
       argv.push_back((work_ / log_name).string());
     }
-    setenv("ERR", err_path.c_str(), 1);
     absl::StatusOr<ProgramRun> run =
         RunProgram("/bin/sh", argv, Capture::kStdout);
     EXPECT_THAT(run, absl_testing::IsOk());
@@ -86,6 +86,18 @@ class FlightRecorderCheckBinaryTest : public testing::Test {
   fs::path work_;
 };
 
+// The time stamps (in the units of the trace clock; only their order matters
+// to the check) of the pages of the streams below, chosen: each CPU's first
+// page, the next page's step, and a time stamp later than the previous
+// page's, as a ring buffer's pages are.
+constexpr uint64_t kCpu0PageTime = 10;
+constexpr uint64_t kCpu1PageTime = 11;
+constexpr uint64_t kPageTimeStep = 1000;
+
+// The bytes cut from the end of a stream to cut its stats record: chosen,
+// fewer than the record holds.
+constexpr size_t kCutBytes = 10;
+
 // A stream like the one a two-CPU guest sends: a setup record, one page of
 // events for each CPU, and the stats record.
 std::string GoodStream() {
@@ -93,9 +105,11 @@ std::string GoodStream() {
                                       "uname=6.18.55-0-virt\ncpus=2\n")
              .value() +
          testonly::EncodeFlightFrame(
-             0, testonly::Page(10, testonly::PrintEvent(0, "aaaaaaaa"))) +
+             0, testonly::Page(kCpu0PageTime,
+                               testonly::PrintEvent(0, "aaaaaaaa"))) +
          testonly::EncodeFlightFrame(
-             1, testonly::Page(11, testonly::PrintEvent(0, "bbbbbbbb"))) +
+             1, testonly::Page(kCpu1PageTime,
+                               testonly::PrintEvent(0, "bbbbbbbb"))) +
          testonly::EncodeFlightRecord(testonly::FlightRecordKind::kStats,
                                       "cpu0 read_events=1 dropped=0 overrun=0 "
                                       "commit_overrun=0 entries=0\n"
@@ -113,7 +127,7 @@ TEST_F(FlightRecorderCheckBinaryTest, AcceptsAStreamThatIsAnAnswer) {
 
 TEST_F(FlightRecorderCheckBinaryTest, SaysWhatIsWrongWithAStreamThatIsNot) {
   std::string stream = GoodStream();
-  stream.resize(stream.size() - 10);  // cuts the stats record
+  stream.resize(stream.size() - kCutBytes);  // cuts the stats record
   WriteFile("flight.raw", stream);
   Result result = Run("flight_recorder_check", "--check", "serial.log");
   EXPECT_EQ(result.status, 1);
@@ -145,7 +159,7 @@ TEST_F(FlightRecorderCheckBinaryTest, QemuArgsNameTheBootsFile) {
 std::string MarkerStream(int per_cpu) {
   constexpr int kMarkersPerPage = 90;
   std::string pages;
-  uint64_t time_stamp = 10;
+  uint64_t time_stamp = kCpu0PageTime;
   for (int first = 0; first < per_cpu; first += kMarkersPerPage) {
     for (int cpu = 0; cpu < testonly::kFlightMarkerCpus; ++cpu) {
       std::string records;
@@ -155,7 +169,7 @@ std::string MarkerStream(int per_cpu) {
       pages +=
           testonly::EncodeFlightFrame(cpu, testonly::Page(time_stamp, records));
     }
-    time_stamp += 1000;
+    time_stamp += kPageTimeStep;
   }
   return testonly::EncodeFlightRecord(testonly::FlightRecordKind::kSetup,
                                       "uname=6.18.55-0-virt\ncpus=2\n")
