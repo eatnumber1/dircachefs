@@ -4835,6 +4835,49 @@ TEST(QuestionTest, ATracebackOfAFailedPackageQueryIsRedByBuild) {
   EXPECT_THAT(BazelTests(runner), IsEmpty());
 }
 
+// What the package query printed for Main's async-io range under the product
+// question (its stderr, no credential lines): a harmless warning first, then
+// the tree's own load error.
+constexpr int kQueryFailed = 7;  // Bazel's exit of a failed query
+
+constexpr char kRealQueryStderr[] =
+    "WARNING: For repository 'platforms', the root module requires module "
+    "version platforms@1.0.0, but got platforms@1.1.0 in the resolved "
+    "dependency graph.\n"
+    "ERROR: Traceback (most recent call last):\n"
+    "Error: file '//third_party/xfstests:helpers.bzl' does not contain symbol "
+    "'XFSTESTS_AIO_DIO_REGRESS'\n"
+    "ERROR: package contains errors: test/qemu: Traceback (most recent call "
+    "last):\n"
+    "Error: file '//third_party/xfstests:helpers.bzl' does not contain symbol "
+    "'XFSTESTS_AIO_DIO_REGRESS'\n"
+    "ERROR: Evaluation of query \"//test/qemu:*\" failed\n";
+
+TEST(QuestionTest, ARealFailedOwnerQueryIsRedByBuildForThePackage) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.answers[kQueryDcfs] = Exit(kQueryFailed, kRealQueryStderr);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(FormatReport(report), HasSubstr("XFSTESTS_AIO_DIO_REGRESS"));
+}
+
+// An infrastructure failure of the query is no verdict, and the status quotes
+// the first ERROR line, not the harmless warning that came first.
+TEST(QuestionTest, ANoVerdictOfAQueryQuotesTheFirstErrorLine) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.answers[kQueryDcfs] = Exit(
+      kQueryFailed,
+      "WARNING: For repository 'platforms', the root module requires module "
+      "version platforms@1.0.0\n"
+      "ERROR: Remote Execution Failure: UNAVAILABLE\n");
+  absl::StatusOr<Report> report = Check(runner, QuestionOptions(runner));
+  ASSERT_FALSE(report.ok());
+  EXPECT_THAT(report.status(), StatusIs(absl::StatusCode::kInternal,
+                                        AllOf(HasSubstr("UNAVAILABLE"),
+                                              Not(HasSubstr("platforms")))));
+}
+
 TEST(QuestionTest, ALoadFailureIsNotCountedForATestHoldingNoCase) {
   ScriptedRunner runner = EditedTestRunner("dcfs/foo_test.cc", "foo_test");
   ScriptEdit(runner, "dcfs/foo_test.cc", "@@ -1 +1 @@\n-// old\n+// new\n",

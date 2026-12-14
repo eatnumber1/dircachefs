@@ -1418,7 +1418,7 @@ absl::StatusOr<std::vector<EvaluatedRule>> EvaluateBuildFile(
     }
     return InternalErrorBuilder()
            << "bazel query of //" << package << ":* failed, exit "
-           << queried.exit_code << ": " << queried.output;
+           << queried.exit_code << ": " << FirstErrorLine(queried.output);
   }
   return ParseEvaluatedRules(
       absl::StripTrailingAsciiWhitespace(queried.output));
