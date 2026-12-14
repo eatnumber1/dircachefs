@@ -149,6 +149,17 @@ std::string TestList(const std::vector<GraphRule> &rules) {
 // moves `head`. `bazel test` answers by the commit checked out.
 class ScriptedRunner : public CommandRunner {
  public:
+  // The answer to a command no test scripted: a Starlark test file loads
+  // skylib's unittest (the tool reads it to tell a test from a macro named like
+  // one), and anything else is an error.
+  static absl::StatusOr<CommandResult> Unscripted(const std::string &line) {
+    if (line.starts_with("git show ") && line.ends_with("_test.bzl")) {
+      return Exit(0,
+                  "load(\"@bazel_skylib//lib:unittest.bzl\", \"asserts\")\n");
+    }
+    return InternalErrorBuilder() << "unscripted command: " << line;
+  }
+
   absl::StatusOr<CommandResult> Run(
       std::span<const std::string> argv) override {
     const std::string line = absl::StrJoin(argv, " ");
@@ -180,9 +191,7 @@ class ScriptedRunner : public CommandRunner {
       return found->second;
     }
     auto found = answers.find(line);
-    if (found == answers.end()) {
-      return InternalErrorBuilder() << "unscripted command: " << line;
-    }
+    if (found == answers.end()) return Unscripted(line);
     return found->second;
   }
 
@@ -262,7 +271,8 @@ ScriptedRunner HappyRunner() {
   r.answers["git rev-parse --verify LAST^{commit}"] = Exit(0, kLastSha);
   r.answers[std::string("git merge-base --is-ancestor ") + kFirstSha + " " +
             kLastSha] = Exit(0, "");
-  r.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+  r.answers[std::string("git -c core.quotePath=false diff-tree --no-commit-id "
+                        "--name-status -r "
                         "--no-renames --root ") +
             kFirstSha] = Exit(0,
                               "A\tdcfs/foo_test.cc\n"
@@ -475,7 +485,7 @@ TEST(IsTestFileTest, RecognisesTests) {
   EXPECT_TRUE(IsTestFile("test/qemu/guest/xattr.sh"));
   EXPECT_TRUE(IsTestFile("test/qemu/foo_test.sh"));
   EXPECT_TRUE(IsTestFile("tools/testdata/a/b.txt"));
-  EXPECT_TRUE(IsTestFile("dcfs/testonly/files.cc"));
+  EXPECT_TRUE(IsTestFile("dcfs/testonly/files_test.cc"));
   EXPECT_TRUE(IsTestFile("formal/known_bugs/atime.cfg"));
   EXPECT_TRUE(IsTestFile("formal/limitations/x.cfg"));
   EXPECT_TRUE(IsTestFile("dcfs/BUILD.bazel"));
@@ -486,7 +496,7 @@ TEST(IsTestFileTest, RecognisesTests) {
 TEST(IsTestFileTest, RecognisesStarlarkTestsAndNothingElseStarlark) {
   EXPECT_TRUE(IsTestFile("tools/warnings/flags_test.bzl"));
   EXPECT_TRUE(IsTestFile("flags_test.bzl"));
-  EXPECT_TRUE(IsTestFile("dcfs/testonly/helpers.bzl"));
+  EXPECT_FALSE(IsTestFile("dcfs/testonly/helpers.bzl"));
   EXPECT_FALSE(IsTestFile("tools/warnings/flags.bzl"));
   EXPECT_FALSE(IsTestFile("tools/warnings/contest.bzl"));
   EXPECT_FALSE(IsTestFile("tools/warnings/flags_test.bzl.orig"));
@@ -512,6 +522,91 @@ TEST(IsTestFileTest, RecognisesFormalModelCheckConfigurationsOnly) {
   EXPECT_FALSE(IsTestFile("formal/MC_foreman.tla"));
   EXPECT_FALSE(IsTestFile("formal/MC_foreman.cfg.orig"));
   EXPECT_FALSE(IsTestFile("tools/MC_foreman.cfg"));
+}
+
+// The code that gives verdicts about the product is code even where it lives
+// under test/ or testonly/ (russ, 2026-12-13: "I thought we were a TDD
+// project. What have you been doing if not tests first?"): BEFORE leaves it on
+// BASE, and a commit that changes it needs a test that fails first.
+TEST(IsTestFileTest, HelpersAndHarnessUnderTestAndTestonlyAreCode) {
+  for (std::string_view path : {"dcfs/testonly/invariant_checker.cc",
+                                "dcfs/testonly/invariant_checker.h",
+                                "dcfs/testonly/files.cc",
+                                "test/qemu/scripts/run-qemu.sh",
+                                "test/qemu/scripts/mkfstools.py",
+                                "test/qemu/uml_verdict.cc",
+                                "test/qemu/uml_verdict.h",
+                                "test/qemu/fake_qemu.cc",
+                                "test/qemu/xfstests.bzl",
+                                "test/qemu/guest/lib.sh",
+                                "test/qemu/guest/init",
+                                "test/qemu/guest/xfstests_lib.sh",
+                                "test/qemu/guest/fault_lib.sh",
+                                "test/qemu/guest/xfstests.shard.awk",
+                                "test/qemu/guest/guest.cc",
+                                "test/qemu/guest/golden.h",
+                                "test/qemu/uml_provides.txt",
+                                "test/qemu/need_kernel_config.txt",
+                                "test/qemu/README.md",
+                                "tools/testonly/pinned_guides_fixture.py"}) {
+    EXPECT_FALSE(IsTestFile(path)) << path;
+  }
+}
+
+TEST(IsTestFileTest, TestSourcesAndTheirDataAreTests) {
+  for (std::string_view path :
+       {"dcfs/testonly/files_test.cc",
+        "test/qemu/guest/atime.sh",
+        "test/qemu/guest/caller_capabilities_test.cc",
+        "test/qemu/run_qemu_verdict_test.sh",
+        "test/qemu/refusals_test.bzl",
+        "test/qemu/testdata/cov_fixture.cc",
+        "test/qemu/guest/xfstests.ext4.notrun",
+        "test/qemu/guest/xfstests.slow.xfs.expected_failures",
+        "test/qemu/guest/pjdfstest.btrfs.backing_failures",
+        "test/qemu/guest/sibylfs.ext4.backing_divergences",
+        "test/qemu/guest/sibylfs.xfs.expected_divergences",
+        "test/qemu/guest/xfstests.ext4.excluded",
+        "test/qemu/guest/xfstests.btrfs.slow",
+        "test/qemu/guest/xfstests.skipped_reasons",
+        "test/qemu/guest/pjdfstest.checks",
+        "test/qemu/guest/io_budgets.txt",
+        "test/qemu/guest/cpu_budgets.txt",
+        "test/qemu/guest/request_budgets.txt",
+        "test/qemu/guest/syscall_budgets.txt",
+        "test/qemu/test_needs.txt",
+        "test/qemu/guest/sync_point.golden",
+        "formal/MC_dcfs.cfg",
+        "formal/known_bugs/atime.cfg"}) {
+    EXPECT_TRUE(IsTestFile(path)) << path;
+  }
+  // The data's names mean it only under test/.
+  EXPECT_FALSE(IsTestFile("dcfs/io_budgets.txt"));
+  EXPECT_FALSE(IsTestFile("third_party/pynfs/locking_tests.txt"));
+  EXPECT_FALSE(IsTestFile("formal/trace_tests/gate_actions.txt"));
+  EXPECT_FALSE(IsTestFile("tools/foo.notrun"));
+}
+
+// The weakens check reads the whole area, code of it included.
+TEST(IsTestFileTest, TheTestAreaIsTheTestFilesAndWhatSitsBesideThem) {
+  EXPECT_TRUE(IsTestArea("test/qemu/scripts/run-qemu.sh"));
+  EXPECT_TRUE(IsTestArea("dcfs/testonly/invariant_checker.cc"));
+  EXPECT_TRUE(IsTestArea("dcfs/foo_test.cc"));
+  EXPECT_FALSE(IsTestArea("dcfs/foo.cc"));
+  EXPECT_FALSE(IsTestArea("tools/test_first.cc"));
+}
+
+// The trace tests' macros and launcher glue are harness, as the QEMU macros
+// are.
+TEST(IsTestFileTest, TheFormalMacrosAndLauncherAreHarnessNotProduct) {
+  for (std::string_view path : {"formal/trace.bzl", "formal/tlc_classes.bzl",
+                                "formal/trace_validate.sh"}) {
+    EXPECT_FALSE(IsTestFile(path)) << path;
+    EXPECT_TRUE(IsTestArea(path)) << path;
+  }
+  // Not the specs themselves, and not a .bzl of a subdirectory.
+  EXPECT_FALSE(IsTestArea("formal/dcfs.tla"));
+  EXPECT_FALSE(IsTestArea("formal/spec_check/x.bzl"));
 }
 
 TEST(IsTestFileTest, RefusesCode) {
@@ -631,7 +726,8 @@ TEST(CheckTest, TheFirstStageRunsOnlyTheTestsTheSliceAddsOrChanges) {
 ScriptedRunner DataOnlyRunner() {
   ScriptedRunner r = HappyRunner();
   r.answers[absl::StrCat(
-      "git diff-tree --no-commit-id --name-status -r --no-renames --root ",
+      "git -c core.quotePath=false diff-tree --no-commit-id --name-status -r "
+      "--no-renames --root ",
       kFirstSha)] = Exit(0, "M\tdcfs/testdata/case.txt\n");
   r.answers[absl::StrCat("git diff --name-status --no-renames ", kFirstSha, " ",
                          kLastSha)] = Exit(0, "M\tdcfs/foo.cc\n");
@@ -737,7 +833,8 @@ ScriptedRunner FixesRunner() {
   r.answers["git rev-parse --verify LAST^{commit}"] = Exit(0, kLastSha);
   r.answers[std::string("git merge-base --is-ancestor ") + kFirstSha + " " +
             kLastSha] = Exit(0, "");
-  r.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+  r.answers[std::string("git -c core.quotePath=false diff-tree --no-commit-id "
+                        "--name-status -r "
                         "--no-renames --root ") +
             kFirstSha] = Exit(0, "");
   r.graph = {
@@ -943,10 +1040,10 @@ ScriptedRunner CaseVariantRunner(std::string_view hunk,
       absl::StrCat("//dcfs:", file.substr(file.rfind('/') + 1));
   r.graph = {TestRule("//dcfs:foo_test", {source_label}),
              TestRule("//dcfs:foo_b_test", {source_label})};
-  r
-      .answers[absl::StrCat("git diff-tree --no-commit-id --name-status -r "
-                            "--no-renames --root ",
-                            kFirstSha)] =
+  r.answers[absl::StrCat(
+      "git -c core.quotePath=false diff-tree --no-commit-id --name-status -r "
+      "--no-renames --root ",
+      kFirstSha)] =
       Exit(0, absl::StrCat("A\t", file, "\nM\tdcfs/BUILD.bazel\n"));
   r.test_results[kFirstSha] = Exit(
       kBazelTestsFailed,
@@ -954,7 +1051,8 @@ ScriptedRunner CaseVariantRunner(std::string_view hunk,
                    "\n"
                    "//dcfs:foo_b_test              PASSED in 1s\n"));
   r
-      .answers[absl::StrCat("git diff-tree -p -U0 --no-commit-id --no-renames "
+      .answers[absl::StrCat("git -c core.quotePath=false diff-tree -p -U0 "
+                            "--no-commit-id --no-renames "
                             "--root ",
                             kFirstSha, " -- ", file)] =
       Exit(0, absl::StrCat("diff --git a/", file, " b/", file, "\n", hunk));
@@ -1074,9 +1172,10 @@ Matcher<std::string> Unknown(std::string_view why) {
 }
 
 TEST(CheckTest, EachReasonTheCasesAreUnknownIsSaid) {
-  std::string diff =
-      absl::StrCat("git diff-tree -p -U0 --no-commit-id --no-renames --root ",
-                   kFirstSha, " -- dcfs/foo_test.cc");
+  std::string diff = absl::StrCat(
+      "git -c core.quotePath=false diff-tree -p -U0 --no-commit-id "
+      "--no-renames --root ",
+      kFirstSha, " -- dcfs/foo_test.cc");
   std::string show = absl::StrCat("git show ", kFirstSha, ":dcfs/foo_test.cc");
   auto variant = [] {
     return CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"),
@@ -1194,9 +1293,10 @@ TEST(CheckTest, ASliceThatChangesNoCaseKeepsTheStrictRule) {
 }
 
 TEST(CheckTest, AFailingDiffOrShowMakesTheCasesUnknown) {
-  std::string diff =
-      absl::StrCat("git diff-tree -p -U0 --no-commit-id --no-renames --root ",
-                   kFirstSha, " -- dcfs/foo_test.cc");
+  std::string diff = absl::StrCat(
+      "git -c core.quotePath=false diff-tree -p -U0 --no-commit-id "
+      "--no-renames --root ",
+      kFirstSha, " -- dcfs/foo_test.cc");
   std::string show = absl::StrCat("git show ", kFirstSha, ":dcfs/foo_test.cc");
   for (const std::string &line : {diff, show}) {
     ScriptedRunner runner =
@@ -1311,7 +1411,8 @@ TEST(CheckTest, ABuildFailureNamingTheTestFileAcceptsEveryOwner) {
 
 TEST(CheckTest, RejectsAFirstCommitThatTouchesCode) {
   ScriptedRunner runner = HappyRunner();
-  runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+  runner.answers[std::string("git -c core.quotePath=false diff-tree "
+                             "--no-commit-id --name-status -r "
                              "--no-renames --root ") +
                  kFirstSha] = Exit(0,
                                    "A\tdcfs/foo_test.cc\n"
@@ -1336,12 +1437,13 @@ std::string CaptureText(int exit_status) {
 }
 
 // HappyRunner whose first commit, with the subject `subject`, also adds
-// `extra` (lines of `git diff-tree --name-status`), and whose capture
-// docs/plan/notes/F12/captures/red.log records `exit_status`.
+// `extra` (lines of `git -c core.quotePath=false diff-tree --name-status`), and
+// whose capture docs/plan/notes/F12/captures/red.log records `exit_status`.
 ScriptedRunner EvidenceRunner(std::string_view extra, int exit_status,
                               std::string_view subject = "F12: dcfs: tests") {
   ScriptedRunner runner = HappyRunner();
-  runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+  runner.answers[std::string("git -c core.quotePath=false diff-tree "
+                             "--no-commit-id --name-status -r "
                              "--no-renames --root ") +
                  kFirstSha] = Exit(0, absl::StrCat("A\tdcfs/foo_test.cc\n"
                                                    "A\tdcfs/testdata/case.txt\n"
@@ -1516,6 +1618,424 @@ TEST(NonTestFilesTest, NeedsNoCleanTreeAndRunsNoBazel) {
   EXPECT_THAT(runner.calls, Not(Contains(StartsWith("git checkout "))));
 }
 
+// The grep of the tree `rev` for the guest scripts that tests name, as the tool
+// asks for it, and its answer: the lines of the BUILD files and macros that
+// name one.
+std::string NamedGrepLine(std::string_view rev) {
+  return absl::StrCat(
+      "git grep -h -o -E (guest_script|e2e_script)[[:space:]]*=[[:space:]]*\""
+      "[A-Za-z0-9_./"
+      "-]+\\.sh\"|^[[:space:]]*\"[a-z0-9_]+\":[[:space:]]*dict\\( ",
+      rev, " -- :(glob)test/**/BUILD.bazel :(glob)test/**/*.bzl");
+}
+
+constexpr char kNamedByTests[] =
+    "guest_script = \"guest/idle_long.sh\"\n"
+    "guest_script = \"guest/idle_short.sh\"\n"
+    "guest_script = \"guest/bench_full.sh\"\n"
+    "guest_script = \"guest/atime.sh\"\n"
+    "guest_script = \"guest/xbench.sh\"\n"
+    "e2e_script = \"cancel.sh\"\n"
+    "    \"crash\": dict(\n";
+
+// A runner whose first commit changes `changed` (lines of `git -c
+// core.quotePath=false diff-tree
+// --name-status`), and whose tests name atime.sh, xbench.sh, cancel.sh and
+// crash.sh at the tip `kTipSha` and nothing at the base.
+constexpr char kTipSha[] = "3333333333333333333333333333333333333333";
+
+// The grep of the guest scripts of `rev`, for the bodies of tests, and the
+// lines it answers with: idle.sh is sourced by two tests' scripts only;
+// bench.sh by a test's script and a library; systemd_install.sh by the image's
+// init.
+std::string BodiesGrepLine(std::string_view rev) {
+  return absl::StrCat("git grep -I --no-color -e  ", rev,
+                      " -- :(glob)test/qemu/guest/*.sh test/qemu/guest/init");
+}
+
+std::string GuestSourcing(std::string_view rev) {
+  std::string at = absl::StrCat(rev, ":test/qemu/guest/");
+  return absl::StrCat(at, "idle_long.sh:. \"${DIR}/idle.sh\"\n", at,
+                      "idle_short.sh:. \"${DIR}/idle.sh\"\n", at,
+                      "idle.sh:. \"${DIR}/lib.sh\"\n", at,
+                      "bench_full.sh:. \"${DIR}/bench.sh\"\n", at,
+                      "fault_lib.sh:. \"${DIR}/bench.sh\"\n", at,
+                      "lib.sh:# idle.sh is named in no line of code here\n", at,
+                      "init:/tests/systemd_install.sh\n", at,
+                      "systemd_install.sh:true\n", at, "helper.sh:true\n");
+}
+
+ScriptedRunner CodeRunner(std::string_view changed) {
+  ScriptedRunner runner = HappyRunner();
+  runner.answers[std::string("git -c core.quotePath=false diff-tree "
+                             "--no-commit-id --name-status -r "
+                             "--no-renames --root ") +
+                 kFirstSha] = Exit(0, std::string(changed));
+  runner.answers[NamedGrepLine(kTipSha)] = Exit(0, kNamedByTests);
+  runner.answers[NamedGrepLine(absl::StrCat(kFirstSha, "^"))] = Exit(1, "");
+  runner.answers[BodiesGrepLine(kTipSha)] = Exit(0, GuestSourcing(kTipSha));
+  runner.answers[BodiesGrepLine(absl::StrCat(kFirstSha, "^"))] = Exit(1, "");
+  return runner;
+}
+
+std::vector<std::string> Lines(const std::vector<FileSide> &sides) {
+  std::vector<std::string> lines;
+  lines.reserve(sides.size());
+  for (const FileSide &side : sides) {
+    lines.emplace_back(absl::StrCat(side.side, ": ", side.path));
+  }
+  return lines;
+}
+
+// A `*_test.bzl` is a Starlark test only when it loads a test framework: the
+// QEMU suite's macros are named like tests and are code.
+TEST(NonTestFilesTest, AStarlarkMacroNamedLikeATestIsCode) {
+  ScriptedRunner runner = CodeRunner(
+      "M\ttest/qemu/qemu_test.bzl\n"
+      "M\ttest/qemu/refusals_test.bzl\n"
+      "M\ttools/warnings/no_exceptions_test.bzl\n");
+  runner.answers[absl::StrCat("git show ", kFirstSha,
+                              ":test/qemu/qemu_test.bzl")] =
+      Exit(0, "def qemu_test(name):\n    native.sh_test(name = name)\n");
+  runner.answers[absl::StrCat("git show ", kFirstSha,
+                              ":tools/warnings/no_exceptions_test.bzl")] =
+      Exit(0, "load(\"@bazel_skylib//rules:diff_test.bzl\", \"diff_test\")\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> files,
+                       NonTestFiles(runner, kFirstSha));
+  EXPECT_THAT(files, ElementsAre("test/qemu/qemu_test.bzl"));
+}
+
+// A `*_test.bzl` is a test by a real `load(` of the testing framework: a label
+// a comment or a docstring names is nothing.
+TEST(NonTestFilesTest, AStarlarkTestFileIsOneThatLoadsTheTestFramework) {
+  ScriptedRunner runner = CodeRunner(
+      "M\ttools/warnings/commented_test.bzl\n"
+      "M\ttools/warnings/documented_test.bzl\n"
+      "M\ttools/warnings/wrapped_test.bzl\n");
+  runner.answers[absl::StrCat("git show ", kFirstSha,
+                              ":tools/warnings/commented_test.bzl")] =
+      Exit(0,
+           "# load(\"@bazel_skylib//lib:unittest.bzl\", \"unittest\")\n"
+           "def macro(name):\n    pass\n");
+  runner.answers[absl::StrCat("git show ", kFirstSha,
+                              ":tools/warnings/documented_test.bzl")] =
+      Exit(0,
+           "\"\"\"Uses @bazel_skylib//lib:unittest.bzl, loads it not.\"\"\"\n"
+           "def macro(name):\n    pass\n");
+  runner.answers[absl::StrCat("git show ", kFirstSha,
+                              ":tools/warnings/wrapped_test.bzl")] =
+      Exit(0,
+           "load(\n    \"@bazel_skylib//lib:unittest.bzl\",\n"
+           "    \"unittest\",\n)\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> files,
+                       NonTestFiles(runner, kFirstSha));
+  EXPECT_THAT(files, ElementsAre("tools/warnings/commented_test.bzl",
+                                 "tools/warnings/documented_test.bzl"));
+}
+
+// Helpers and harness under test/ and testonly/ are code: BEFORE leaves them
+// on BASE (russ, 2026-12-13).
+TEST(NonTestFilesTest, HelpersAndHarnessUnderTestAndTestonlyAreCode) {
+  ScriptedRunner runner = CodeRunner(
+      "M\tdcfs/testonly/invariant_checker.cc\n"
+      "M\tdcfs/dir_cache_fs_test.cc\n"
+      "M\ttest/qemu/scripts/run-qemu.sh\n"
+      "M\ttest/qemu/uml_verdict.cc\n"
+      "M\ttest/qemu/qemu_test.bzl\n"
+      "M\ttest/qemu/guest/lib.sh\n"
+      "M\ttest/qemu/guest/init\n"
+      "M\ttest/qemu/guest/xfstests_lib.sh\n"
+      "M\ttest/qemu/guest/xfstests.shard.awk\n"
+      "M\ttest/qemu/guest/bench.sh\n"
+      "M\tdcfs/BUILD.bazel\n");
+  runner.answers[absl::StrCat("git show ", kFirstSha,
+                              ":test/qemu/qemu_test.bzl")] =
+      Exit(0, "def qemu_test(name):\n    native.sh_test(name = name)\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> files,
+                       NonTestFiles(runner, kFirstSha, kTipSha));
+  EXPECT_THAT(
+      files,
+      ElementsAre("dcfs/testonly/invariant_checker.cc",
+                  "test/qemu/scripts/run-qemu.sh", "test/qemu/uml_verdict.cc",
+                  "test/qemu/qemu_test.bzl", "test/qemu/guest/lib.sh",
+                  "test/qemu/guest/init", "test/qemu/guest/xfstests_lib.sh",
+                  "test/qemu/guest/xfstests.shard.awk",
+                  "test/qemu/guest/bench.sh"));
+}
+
+// A guest script is a test's own only if a test names it: by `guest_script`,
+// by `e2e_script`, or as a key of a dict of scripts the BUILD file runs.
+// Whole names only: xbench.sh is named, so bench.sh is not.
+TEST(NonTestFilesTest, AGuestScriptIsATestsOwnOnlyIfATestNamesIt) {
+  ScriptedRunner runner = CodeRunner(
+      "M\ttest/qemu/guest/atime.sh\n"
+      "M\ttest/qemu/guest/cancel.sh\n"
+      "M\ttest/qemu/guest/crash.sh\n"
+      "M\ttest/qemu/guest/xbench.sh\n"
+      "M\ttest/qemu/guest/bench.sh\n"
+      "M\ttest/qemu/guest/bench.sh.orig\n"
+      "M\ttest/qemu/guest/xfstests.ext4.notrun\n"
+      "M\ttest/qemu/guest/io_budgets.txt\n"
+      "M\ttest/qemu/testdata/cov_fixture.cc\n"
+      "M\ttest/qemu/guest/caller_capabilities_test.cc\n"
+      "M\tthird_party/pynfs/baseline.txt\n"
+      "M\tformal/trace_tests/attr_change.log\n"
+      "M\tformal/trace_tests/gate_hold_across_wait.cfg\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> files,
+                       NonTestFiles(runner, kFirstSha, kTipSha));
+  EXPECT_THAT(files, ElementsAre("test/qemu/guest/bench.sh",
+                                 "test/qemu/guest/bench.sh.orig"));
+}
+
+// A guest script that no test names but that only tests' scripts source is the
+// body of those tests, and a test source: idle.sh. One that a library or the
+// image also sources is a helper (bench.sh, systemd_install.sh), and one that
+// nothing sources is code.
+TEST(NonTestFilesTest, AGuestScriptOnlyTestsSourceIsThatTestsBody) {
+  ScriptedRunner runner = CodeRunner(
+      "M\ttest/qemu/guest/idle.sh\n"
+      "M\ttest/qemu/guest/bench.sh\n"
+      "M\ttest/qemu/guest/systemd_install.sh\n"
+      "M\ttest/qemu/guest/helper.sh\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> files,
+                       NonTestFiles(runner, kFirstSha, kTipSha));
+  EXPECT_THAT(files, ElementsAre("test/qemu/guest/bench.sh",
+                                 "test/qemu/guest/systemd_install.sh",
+                                 "test/qemu/guest/helper.sh"));
+}
+
+// The side is decided once, on the tip's tree: a commit that adds a helper
+// nothing names yet, and one that names a script a later commit adds, split
+// the range no differently from a single commit.
+TEST(NonTestFilesTest, AGuestScriptsSideIsThatOfTheTipNotOfTheCommit) {
+  ScriptedRunner runner = CodeRunner(
+      "A\ttest/qemu/guest/helper.sh\n"
+      "A\ttest/qemu/guest/atime.sh\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> files,
+                       NonTestFiles(runner, kFirstSha, kTipSha));
+  EXPECT_THAT(files, ElementsAre("test/qemu/guest/helper.sh"));
+  EXPECT_THAT(runner.calls, Contains(NamedGrepLine(kTipSha)));
+  EXPECT_THAT(runner.calls, Not(Contains(NamedGrepLine(kFirstSha))));
+}
+
+// A commit that changes a test's script and deletes a helper reads the tip's
+// tree for the one and the base's for the other, each once.
+TEST(NonTestFilesTest,
+     ADeletedGuestScriptIsJudgedByTheBaseTreeAndTheRestByTheTip) {
+  ScriptedRunner runner = CodeRunner(
+      "M\ttest/qemu/guest/atime.sh\n"
+      "D\ttest/qemu/guest/bench.sh\n"
+      "D\ttest/qemu/guest/old_test_script.sh\n"
+      "M\ttest/qemu/guest/cancel.sh\n");
+  constexpr char kBaseSha[] = "4444444444444444444444444444444444444444";
+  runner.answers[NamedGrepLine(kBaseSha)] =
+      Exit(0, "guest_script = \"guest/old_test_script.sh\"\n");
+  runner.answers[BodiesGrepLine(kBaseSha)] = Exit(1, "");
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> files,
+                       NonTestFiles(runner, kFirstSha, kTipSha, kBaseSha));
+  EXPECT_THAT(files, ElementsAre("test/qemu/guest/bench.sh"));
+  EXPECT_EQ(absl::c_count(runner.calls, NamedGrepLine(kTipSha)), 1);
+  EXPECT_EQ(absl::c_count(runner.calls, NamedGrepLine(kBaseSha)), 1);
+  EXPECT_EQ(absl::c_count(runner.calls, BodiesGrepLine(kBaseSha)), 1);
+}
+
+TEST(NonTestFilesTest, NoGuestScriptChangedReadsNoGuestScript) {
+  ScriptedRunner runner = CodeRunner("M\tdcfs/testonly/process.cc\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> files,
+                       NonTestFiles(runner, kFirstSha));
+  EXPECT_THAT(files, ElementsAre("dcfs/testonly/process.cc"));
+  EXPECT_THAT(runner.calls, Not(Contains(StartsWith("git grep"))));
+}
+
+// A path with a space and a byte outside ASCII is read as it is, not as git
+// quotes it: the command is told not to quote.
+TEST(FileSidesTest, APathWithASpaceAndANonAsciiByteIsReadAsItIs) {
+  ScriptedRunner runner = CodeRunner("M\tdcfs/caf\xc3\xa9 menu.cc\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<FileSide> sides,
+                       FileSides(runner, kFirstSha, kTipSha));
+  EXPECT_THAT(Lines(sides),
+              ElementsAre("product code: dcfs/caf\xc3\xa9 menu.cc"));
+  EXPECT_THAT(runner.calls, Contains(HasSubstr("core.quotePath=false")));
+}
+
+TEST(FileSidesTest, SaysWhichSideEachFileOfACommitIsCountedOn) {
+  ScriptedRunner runner = CodeRunner(
+      "M\ttest/qemu/scripts/run-qemu.sh\n"
+      "M\ttest/qemu/guest/atime.sh\n"
+      "M\ttest/qemu/guest/lib.sh\n"
+      "M\tformal/trace.bzl\n"
+      "M\ttest/qemu/guest/xfstests.ext4.notrun\n"
+      "M\tdcfs/dir_cache_fs_test.cc\n"
+      "M\tdcfs/BUILD.bazel\n"
+      "M\tdcfs/foo.cc\n"
+      "M\tREADME.md\n"
+      "A\ttools/repo_shape_long_lines.txt\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<FileSide> sides,
+                       FileSides(runner, kFirstSha, kTipSha));
+  EXPECT_THAT(Lines(sides),
+              ElementsAre("harness code: test/qemu/scripts/run-qemu.sh",
+                          "test source: test/qemu/guest/atime.sh",
+                          "harness code: test/qemu/guest/lib.sh",
+                          "harness code: formal/trace.bzl",
+                          "test data: test/qemu/guest/xfstests.ext4.notrun",
+                          "test source: dcfs/dir_cache_fs_test.cc",
+                          "build file: dcfs/BUILD.bazel",
+                          "product code: dcfs/foo.cc", "docs: README.md",
+                          "evidence: tools/repo_shape_long_lines.txt"));
+}
+
+// The workspace's own build files (the module, the flags, the Bazel version)
+// are product code: they change what is built, so a commit that changes them
+// needs a test that fails first, and the product question puts them back.
+TEST(FileSidesTest, AWorkspaceFileIsProductCode) {
+  ScriptedRunner runner = CodeRunner(
+      "M\tMODULE.bazel\n"
+      "M\tMODULE.bazel.lock\n"
+      "M\t.bazelrc\n"
+      "M\t.bazelversion\n"
+      "M\tWORKSPACE.bazel\n");
+  ASSERT_OK_AND_ASSIGN(std::vector<FileSide> sides,
+                       FileSides(runner, kFirstSha, kTipSha));
+  EXPECT_THAT(Lines(sides), ElementsAre("product code: MODULE.bazel",
+                                        "product code: MODULE.bazel.lock",
+                                        "product code: .bazelrc",
+                                        "product code: .bazelversion",
+                                        "product code: WORKSPACE.bazel"));
+  EXPECT_FALSE(IsTestFile("MODULE.bazel"));
+  EXPECT_FALSE(IsTestFile(".bazelrc"));
+}
+
+// A filegroup may gain a test file in its srcs, by the same reading of what a
+// test file is: a guest helper no test names is code there too.
+TEST(BuildRuleViolationsTest, AFilegroupEntryIsATestByTheCallersReading) {
+  auto rule = [](std::vector<std::string> srcs) {
+    BuildRule r;
+    r.kind = "filegroup";
+    r.name = "guest_scripts";
+    r.srcs = std::move(srcs);
+    r.text = absl::StrJoin(*r.srcs, ",");
+    return r;
+  };
+  std::vector<BuildRule> before = {rule({"guest/atime.sh"})};
+  std::vector<BuildRule> after = {rule({"guest/atime.sh", "guest/bench.sh"})};
+  EXPECT_THAT(BuildRuleViolations(before, after, "test/qemu"), IsEmpty());
+  EXPECT_THAT(BuildRuleViolations(before, after, "test/qemu",
+                                  [](std::string_view path) {
+                                    return path != "test/qemu/guest/bench.sh";
+                                  }),
+              Not(IsEmpty()));
+}
+
+// A range's test only: the tool reports each case that failed as red by case.
+TEST(CheckTest, ACaseThatFailsOnBasesHelperIsRedByTheCase) {
+  ScriptedRunner runner = HappyRunner();
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_case, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report.red_by_build, IsEmpty());
+  EXPECT_THAT(FormatReport(report), HasSubstr("red by case: //dcfs:foo_test"));
+}
+
+// The same range where the new case passes on BASE: refused.
+TEST(CheckTest, ACaseThatPassesOnBasesHelperIsRefused) {
+  ScriptedRunner runner = HappyRunner();
+  runner.test_results[kFirstSha] =
+      Exit(0, "//dcfs:foo_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.red_by_case, IsEmpty());
+  EXPECT_THAT(FormatReport(report), Not(HasSubstr("red by")));
+}
+
+// A test that needs the range's helper, which stays on BASE, fails to build
+// there with an error that names the test's own file: red, but by the build,
+// which the report says.
+TEST(CheckTest, ATestThatNeedsTheRangesHelperIsRedByBuildAndSaysSo) {
+  ScriptedRunner runner = HappyRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: /ws/dcfs/foo_test.cc:3:10: fatal error: "
+           "dcfs/testonly/new_helper.h: No such file\n"
+           "//dcfs:foo_test                FAILED TO BUILD\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report.red_by_case, IsEmpty());
+  EXPECT_THAT(FormatReport(report), HasSubstr("red by build: //dcfs:foo_test"));
+}
+
+// A Fixes-test target that fails is red too, and counted.
+TEST(CheckTest, AFixesTestTargetThatFailsIsCountedAsRed) {
+  ScriptedRunner runner = HappyRunner();
+  runner.graph.push_back(
+      TestRule("//dcfs:other_test", {"//dcfs:other_test.cc"}));
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_test                FAILED in 9s\n"
+           "//dcfs:other_test              FAILED in 9s\n"
+           "[  FAILED  ] FooTest.Works (0 ms)\n"
+           "[  FAILED  ] 1 test, listed below:\n"
+           "[  FAILED  ] FooTest.Works\n");
+  Options options = OptionsOf(runner);
+  options.fixes_test = {"//dcfs:other_test"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_case,
+              UnorderedElementsAre("//dcfs:foo_test", "//dcfs:other_test"));
+}
+
+// An error that names no file of the target is no red, helper or not.
+TEST(CheckTest, ABuildErrorThatNamesNoFileOfTheTargetIsNotRedByBuild) {
+  ScriptedRunner runner = HappyRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: /ws/dcfs/other.cc:3:10: no such file\n"
+           "//dcfs:foo_test                FAILED TO BUILD\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.red_by_build, IsEmpty());
+}
+
+// A target with two changed cases, one that fails on BASE and one that calls
+// nothing new and passes, is red by its own outcome. What the tool does with
+// the passing case depends on what it can read: with a passed target beside it,
+// whose test.xml it reads for the cases that ran, every changed case must have
+// failed somewhere and the passing one is refused by name; with no target that
+// passed it reads no case file, and the red target is all there is.
+TEST(CheckTest,
+     ARedTargetWithAPassingChangedCaseIsRefusedWhenAnotherTargetPassed) {
+  std::string hunk =
+      "@@ -3,0 +4,8 @@\n+\n+TEST(FooTest, New) {\n+  EXPECT_TRUE(false);\n+}\n"
+      "+\n+TEST(FooTest, Also) {\n+  EXPECT_TRUE(true);\n+}\n";
+  std::string source = absl::StrCat(
+      kCaseSource, "\nTEST(FooTest, Also) {\n  EXPECT_TRUE(true);\n}\n");
+  ScriptedRunner runner =
+      CaseVariantRunner(hunk, Failed("FooTest.New"), "FooTest.Old", source);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("FooTest.Also did not fail at the first "
+                                    "commit in any target that ran it")));
+  EXPECT_THAT(report.red_by_case, Contains("//dcfs:foo_test"));
+}
+
+// A target that fails only in a case the range does not change is no red of the
+// range's: the report says so, and the changed case that passed is refused.
+TEST(CheckTest, ATargetThatFailedOnlyInUnchangedCasesIsSaidSo) {
+  ScriptedRunner runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.Old"), "FooTest.Old");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_THAT(report.red_in_unchanged_cases, Contains("//dcfs:foo_test"));
+  EXPECT_THAT(report.red_by_case, IsEmpty());
+  EXPECT_FALSE(report.Accepted());
+}
+
+TEST(CheckTest, ARedTargetWithAPassingChangedCaseAloneIsRed) {
+  ScriptedRunner runner = HappyRunner();
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_case, ElementsAre("//dcfs:foo_test"));
+}
+
 TEST(CheckTest, RejectsARowWhenTheSubjectNamesNone) {
   ScriptedRunner runner =
       EvidenceRunner("A\tdocs/plan/followups/F12.tsv\n", kBazelTestsFailed,
@@ -1590,7 +2110,8 @@ TEST(CheckTest, RejectsADeletedCaptureAndADeletedRow) {
 
 TEST(CheckTest, RejectsAFirstCommitOfEvidenceAlone) {
   ScriptedRunner runner = EvidenceRunner("", kBazelTestsFailed);
-  runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+  runner.answers[std::string("git -c core.quotePath=false diff-tree "
+                             "--no-commit-id --name-status -r "
                              "--no-renames --root ") +
                  kFirstSha] = Exit(0,
                                    "A\tdocs/plan/notes/F12/captures/red.log\n"
@@ -1603,7 +2124,8 @@ TEST(CheckTest, RejectsAFirstCommitOfEvidenceAlone) {
 
 TEST(CheckTest, RejectsAFirstCommitWithNoFiles) {
   ScriptedRunner runner = HappyRunner();
-  runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+  runner.answers[std::string("git -c core.quotePath=false diff-tree "
+                             "--no-commit-id --name-status -r "
                              "--no-renames --root ") +
                  kFirstSha] = Exit(0, "");
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
@@ -1622,7 +2144,8 @@ TEST(CheckTest, RejectsTestFilesNoTestTargetOwns) {
 
 TEST(CheckTest, TestFilesAtTheRepositoryRootAreInPackageRoot) {
   ScriptedRunner runner = HappyRunner();
-  runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+  runner.answers[std::string("git -c core.quotePath=false diff-tree "
+                             "--no-commit-id --name-status -r "
                              "--no-renames --root ") +
                  kFirstSha] = Exit(0, "A\tx_test.py\n");
   runner.answers[std::string("git cat-file -e ") + kFirstSha + ":BUILD.bazel"] =
@@ -1680,7 +2203,8 @@ TEST(CheckTest, RestoresTheStartingBranchWhenBazelItselfBreaks) {
 
 std::string DiffTree() {
   return absl::StrCat(
-      "git diff-tree --no-commit-id --name-status -r --no-renames --root ",
+      "git -c core.quotePath=false diff-tree --no-commit-id --name-status -r "
+      "--no-renames --root ",
       kFirstSha);
 }
 
@@ -2659,13 +3183,15 @@ std::string ReplacedHunk(int first,
   return text;
 }
 
-// What `git diff-tree -p -U0` prints for dcfs/BUILD.bazel in the first commit:
-// the hunks, which say which lines of the file the commit touched.
+// What `git -c core.quotePath=false diff-tree -p -U0` prints for
+// dcfs/BUILD.bazel in the first commit: the hunks, which say which lines of the
+// file the commit touched.
 void ScriptDcfsHunks(ScriptedRunner &runner,
                      std::initializer_list<std::string> hunks) {
-  runner.answers[absl::StrCat(
-      "git diff-tree -p -U0 --no-commit-id --no-renames --root ", kFirstSha,
-      " -- dcfs/BUILD.bazel")] =
+  runner
+      .answers[absl::StrCat("git -c core.quotePath=false diff-tree -p -U0 "
+                            "--no-commit-id --no-renames --root ",
+                            kFirstSha, " -- dcfs/BUILD.bazel")] =
       Exit(0, absl::StrCat("diff --git a/dcfs/BUILD.bazel b/dcfs/BUILD.bazel\n"
                            "--- a/dcfs/BUILD.bazel\n+++ b/dcfs/BUILD.bazel\n",
                            absl::StrJoin(hunks, "")));
@@ -2792,6 +3318,30 @@ TEST(CheckTest, ASliceWithAStarlarkTestFileSaysItsCasesAreUnknown) {
 }
 
 constexpr int kNewTargetLine = 40;  // past old_test's statement
+
+// A new test target that exists only at the tip: its BUILD statement is laid
+// over BASE, so it exists in BEFORE. It is red only by failing or by failing to
+// build with an error naming its own files or lines, not for being new.
+TEST(CheckTest, ANewTargetIsRedByBuildOnlyWhenTheErrorNamesItsLines) {
+  ScriptedRunner runner = NewTargetRunner();
+  ScriptBuildFile(runner, kFirstSha, "dcfs",
+                  {OldTest(), NewTest("new_test", kNewTargetLine)});
+  runner.test_results[kFirstSha] = Exit(
+      1, absl::StrCat("ERROR: /ws/dcfs/BUILD.bazel:", kNewTargetLine + 1,
+                      ":8: RunfilesTree dcfs/new_test.runfiles failed: "
+                      "missing input file '//dcfs:elsewhere/new_case.cfg'\n"
+                      "//dcfs:new_test                FAILED TO BUILD\n"));
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:new_test"));
+}
+
+TEST(CheckTest, ANewTargetThatFailsIsRedByTheCase) {
+  ScriptedRunner runner = NewTargetRunner();
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_case, ElementsAre("//dcfs:new_test"));
+}
 
 // Bazel reports a missing input of a new target at its place in the BUILD file
 // (BUILD.bazel:LINE:COLUMN), by the runfiles' path and by files it names with
@@ -3349,18 +3899,1058 @@ TEST(CheckTest, ANewBuildFileWithALoopIsEvaluatedAtTheFirstCommitAlone) {
   EXPECT_EQ(absl::c_count(runner.calls, kQueryDcfs), 1);
 }
 
-// A package that Bazel cannot load at either commit has no evaluation: no
-// verdict, and the branch is restored.
-TEST(CheckErrorsTest, AQueryOfALoopThatFailsIsNoVerdict) {
+// The question mode (Options::required_files): the first commit is the tip's
+// tree with one kind of the range's code put back as BASE has it, and the
+// required files are the ones it asks about. What else differs from BASE (docs,
+// other code, waived commits' files) is at the tip, and no concern of the
+// check.
+ScriptedRunner QuestionRunner() {
+  ScriptedRunner r = HappyRunner();
+  r.answers[DiffTree()] = Exit(0,
+                               "M\tdocs/plan/followups/F1.tsv\n"
+                               "A\tdcfs/foo_test.cc\n"
+                               "M\tdcfs/core.cc\n"
+                               "A\tdcfs/testdata/case.txt\n"
+                               "M\tdcfs/BUILD.bazel\n");
+  // The package of the target the question runs loads.
+  r.answers[kQueryDcfs] = Exit(0, "");
+  return r;
+}
+
+Options QuestionOptions(const ScriptedRunner &runner) {
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.cc", "dcfs/testdata/case.txt",
+                            "dcfs/BUILD.bazel"};
+  return options;
+}
+
+TEST(QuestionTest, OnlyTheRequiredFilesAreJudgedTheRestIsAtTheTip) {
+  ScriptedRunner runner = QuestionRunner();
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.targets, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report.red_by_case, ElementsAre("//dcfs:foo_test"));
+  // The check of a slice of tests refuses the same commit: dcfs/core.cc is no
+  // test file.
+  ScriptedRunner slice = QuestionRunner();
+  slice.answers[DiffTree()] = Exit(0,
+                                   "A\tdcfs/foo_test.cc\n"
+                                   "M\tdcfs/core.cc\n"
+                                   "M\tdcfs/BUILD.bazel\n");
+  ASSERT_OK_AND_ASSIGN(Report refused, Check(slice, OptionsOf(slice)));
+  EXPECT_THAT(refused.reasons,
+              Contains(HasSubstr("dcfs/core.cc, which is not a test file")));
+}
+
+// The tree is the tip's with code put back, and the tip builds: a target that
+// does not build there fails for want of the code put back, whatever the error
+// names; the report says the first error.
+TEST(QuestionTest, ATargetThatFailsToBuildIsRedByBuildWhateverTheErrorNames) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: /ws/dcfs/other.cc:3:10: Compiling dcfs/other.cc failed: "
+           "(Exit 1): clang failed\n"
+           "dcfs/other.cc:3:10: error: no member named 'Bar' in 'Foo'\n"
+           "//dcfs:foo_test                FAILED TO BUILD\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(FormatReport(report),
+              HasSubstr("red by build: //dcfs:foo_test: ERROR: "
+                        "/ws/dcfs/other.cc:3:10: Compiling dcfs/other.cc"));
+  // A slice of tests wants the error to name something of its own.
+  ScriptedRunner slice = HappyRunner();
+  slice.test_results[kFirstSha] = runner.test_results[kFirstSha];
+  ASSERT_OK_AND_ASSIGN(Report named, Check(slice, OptionsOf(slice)));
+  EXPECT_FALSE(named.Accepted());
+}
+
+// Shapes the BUILD file of a slice of tests may not have are the tip's own in a
+// question: a new rule that is no test, an edited rule, a new test, with no
+// refusal and no retry without BUILD files.
+// A test whose only change is an attribute in its BUILD statement (no case
+// added or changed) holds nothing of the range: the question does not run it,
+// so it is neither counted as a red nor refused.
+TEST(QuestionTest, ATestWhoseOnlyChangeIsABuildAttributeIsNotRunNorJudged) {
+  ScriptedRunner runner = NewTargetRunner();
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  FileRule edited = OldTest();
+  edited.others = {{"size", "\"small\"", "[small]"}};
+  ScriptBuildFile(runner, kParentSha, "dcfs", {OldTest()});
+  ScriptBuildFile(runner, kFirstSha, "dcfs",
+                  {edited, NewTest("new_test", kThirdSliceLine)});
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:new_test                FAILED in 1s\n"
+           "//dcfs:old_test                PASSED in 1s\n");
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/testdata/new_case.cfg", "dcfs/BUILD.bazel"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  // It is not even run: nothing of the range is in it to be shown failing.
+  EXPECT_THAT(report.ran, ElementsAre("//dcfs:new_test"));
+  EXPECT_THAT(report.red_by_case, ElementsAre("//dcfs:new_test"));
+  EXPECT_THAT(report.reasons, IsEmpty());
+  EXPECT_THAT(report.passed_with_cases, IsEmpty());
+  EXPECT_THAT(report.red_uncounted, IsEmpty());
+}
+
+TEST(QuestionTest, ABuildFileIsAtTheTipWhateverItAddsOrEdits) {
+  ScriptedRunner runner = NewTargetRunner();
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  FileRule lib = {.kind = "cc_library",
+                  .name = "lib",
+                  .others = {{"copts", "[\"-O2\"]", "[-O2]"}},
+                  .line = kSliceLine};
+  FileRule edited = lib;
+  edited.others = {{"copts", "[\"-O0\"]", "[-O0]"}};
+  FileRule added = {
+      .kind = "cc_binary", .name = "tool", .line = kLaterSliceLine};
+  ScriptBuildFile(runner, kParentSha, "dcfs", {OldTest(), lib});
+  ScriptBuildFile(
+      runner, kFirstSha, "dcfs",
+      {OldTest(), edited, added, NewTest("new_test", kThirdSliceLine)});
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: no such target '//dcfs:tool.cc'\n"
+           "//dcfs:new_test                FAILED TO BUILD\n");
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/testdata/new_case.cfg", "dcfs/BUILD.bazel"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:new_test"));
+  // The check of a slice refuses the edited rule.
+  ScriptedRunner slice = NewTargetRunner();
+  ScriptBuildFile(slice, kParentSha, "dcfs", {OldTest(), lib});
+  ScriptBuildFile(slice, kFirstSha, "dcfs", {OldTest(), edited, NewTest()});
+  ASSERT_OK_AND_ASSIGN(Report refused, Check(slice, OptionsOf(slice)));
+  EXPECT_THAT(refused.reasons,
+              Contains(HasSubstr("//dcfs:lib (cc_library) is changed")));
+}
+
+// What Bazel printed for a package that does not load on the tree of lane 68's
+// range with its macros put back (a real run, 2026-12-13, package renamed).
+constexpr char kRealLoadError[] =
+    "ERROR: Traceback (most recent call last):\n"
+    "\tFile \"/ws/dcfs/refusals_test.bzl\", line 13, column 6, in <toplevel>\n"
+    "\t\t\"expected_skips_args\",\n"
+    "Error: file '//dcfs:refusals.bzl' does not contain symbol "
+    "'expected_skips_args'\n"
+    "ERROR: error loading package 'dcfs': initialization of module "
+    "'dcfs/refusals_test.bzl' failed\n";
+
+// A package that does not load on the tree fails for want of the code put back,
+// as a compile error does: its required targets are red by build, with the line
+// of the error and not the traceback header, and nothing is run for them.
+TEST(QuestionTest, APackageThatDoesNotLoadIsRedByBuildNotARefusal) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.answers[kQueryDcfs] = Exit(1, kRealLoadError);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(FormatReport(report),
+              HasSubstr("red by build: //dcfs:foo_test: Error: file "
+                        "'//dcfs:refusals.bzl' does not contain symbol "
+                        "'expected_skips_args'"));
+  EXPECT_THAT(BazelTests(runner), IsEmpty());
+  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+}
+
+// A failure of the query that says nothing of the tree (the admission tool, a
+// key, a server that died) is no verdict, not a red and not a refusal.
+TEST(QuestionTest, AQueryThatFailsForAnotherReasonIsNoVerdict) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.answers[kQueryDcfs] =
+      Exit(1, "ERROR: PERMISSION_DENIED: Missing API key\n");
+  EXPECT_THAT(Check(runner, QuestionOptions(runner)),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("bazel query")));
+  EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+}
+
+// What Bazel printed when lane 69's range had MODULE.bazel put back: a build
+// that fails in analysis, with no "FAILED TO BUILD" line for any target (the
+// gate's own log of that run, 2026-12-13, under --keep_going, verbatim).
+constexpr char kRealAnalysisError[] =
+    "ERROR: no such package '@@[unknown repo 'zlib' requested from @@]//': The "
+    "repository '@@[unknown repo 'zlib' requested from @@]' could not be "
+    "resolved: No repository visible as '@zlib' from main repository\n"
+    "ERROR: "
+    "/home/russ/Sources/dircachefs/lanes/lane-29/tools/BUILD.bazel:1800:9: in "
+    "genquery rule //tools:test_graph: errors were encountered while computing "
+    "transitive closure of the scope: no such package '@@[unknown repo 'zlib' "
+    "requested from @@]//': The repository '@@[unknown repo 'zlib' requested "
+    "from @@]' could not be resolved: No repository visible as '@zlib' from "
+    "main repository\n"
+    "ERROR: "
+    "/home/russ/Sources/dircachefs/lanes/lane-29/tools/BUILD.bazel:1800:9: "
+    "Analysis of target '//tools:test_graph' (config: 91fa2f2) failed\n"
+    "ERROR: "
+    "/home/russ/Sources/dircachefs/lanes/lane-29/test/qemu/"
+    "BUILD.bazel:5644:11: no such package '@@[unknown repo 'zlib' requested "
+    "from @@]//': The repository '@@[unknown repo 'zlib' requested from @@]' "
+    "could not be resolved: No repository visible as '@zlib' from main "
+    "repository and referenced by '//test/qemu:gzip_unpacked_size_lib'\n"
+    "ERROR: "
+    "/home/russ/Sources/dircachefs/lanes/lane-29/test/qemu/BUILD.bazel:5700:8: "
+    "no such package '@@[unknown repo 'zlib' requested from @@]//': The "
+    "repository '@@[unknown repo 'zlib' requested from @@]' could not be "
+    "resolved: No repository visible as '@zlib' from main repository and "
+    "referenced by '//test/qemu:gzip_unpacked_size_test'\n";
+
+TEST(QuestionTest, ATargetWhoseAnalysisFailsIsRedByBuild) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.test_results[kFirstSha] = Exit(1, kRealAnalysisError);
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+}
+
+TEST(QuestionTest, ABuildThatFailsForAnotherReasonIsNoVerdict) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1, "ERROR: PERMISSION_DENIED: Missing API key\n");
+  EXPECT_THAT(Check(runner, QuestionOptions(runner)),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("verdict")));
+}
+
+// With the macro landed first the package loads on the tree, and the range is
+// judged.
+TEST(QuestionTest, ThePackageLoadingOnTheTreeTheRangeIsJudged) {
+  ScriptedRunner runner = QuestionRunner();
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_FALSE(report.judged_nothing);
+  EXPECT_THAT(runner.calls, Contains(kQueryDcfs));
+}
+
+// A required file no target on the tree owns: the question judged nothing.
+TEST(QuestionTest, ARequiredFileNoTargetOwnsJudgesNothing) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.graph = {TestRule("//dcfs:old_test")};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_TRUE(report.judged_nothing);
+  EXPECT_THAT(report.reasons,
+              ElementsAre(HasSubstr("no test target owns the test files")));
+}
+
+// A test whose run passes on the tree is no red of the code put back.
+TEST(QuestionTest, ATargetThatPassesIsRefused) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.test_results[kFirstSha] =
+      Exit(0, "//dcfs:foo_test                PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_FALSE(report.Accepted());
+}
+
+// A Starlark test file in the range: the targets it makes have cases it may
+// change, and the others are judged by their own. foo_b_test passes beside the
+// Starlark file having run only an unchanged case: it passes honestly. (A slice
+// of tests says its cases are unknown, and refuses.)
+ScriptedRunner StarlarkBesideTestsRunner() {
+  ScriptedRunner r =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.New"), "FooTest.Old");
+  r.answers[DiffTree()] = Exit(0,
+                               "A\tdcfs/foo_test.cc\n"
+                               "A\tdcfs/foo_test.bzl\n"
+                               "M\tdcfs/BUILD.bazel\n");
+  ScriptLoads(r, {"dcfs/foo_test.bzl"}, {"dcfs"});
+  r.graph.push_back(TestRule("//dcfs:foo_analysis_test"));
+  r.graph.push_back(TestRule("//dcfs:old_test"));
+  ScriptDcfsRules(r, {OldTest()}, {OldTest(), FooAnalysisTest()});
+  ScriptDcfsHunks(r, {Hunk(kSliceLine, kSliceLines)});
+  r.answers[absl::StrCat("git show ", kFirstSha, ":dcfs/foo_test.bzl")] =
+      Exit(0,
+           "load(\"@bazel_skylib//lib:unittest.bzl\", \"unittest\")\n"
+           "foo_test = unittest.make(_impl)\n");
+  r.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_test                FAILED in 1s\n"
+           "[  FAILED  ] FooTest.New (0 ms)\n"
+           "//dcfs:foo_analysis_test       FAILED in 1s\n"
+           "//dcfs:foo_b_test              PASSED in 1s\n");
+  return r;
+}
+
+TEST(QuestionTest, AStarlarkTestFileLeavesTheOtherTargetsToTheirOwnCases) {
+  ScriptedRunner runner = StarlarkBesideTestsRunner();
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.cc", "dcfs/foo_test.bzl",
+                            "dcfs/BUILD.bazel"};
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  ScriptedRunner slice = StarlarkBesideTestsRunner();
+  ASSERT_OK_AND_ASSIGN(Report refused, Check(slice, OptionsOf(slice)));
+  EXPECT_THAT(refused.reasons,
+              Contains(HasSubstr("the slice changes a Starlark test file")));
+}
+
+// A Starlark test file among the required files has no label: the files and
+// their labels stay together, so a .bzl before a test source does not shift
+// the labels (it indexed past the end of them).
+TEST(QuestionTest, AStarlarkFileBeforeATestSourceKeepsItsLabel) {
+  ScriptedRunner runner = StarlarkBesideTestsRunner();
+  runner.answers[DiffTree()] = Exit(0,
+                                    "A\tdcfs/foo_test.bzl\n"
+                                    "A\tdcfs/foo_test.cc\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_test                FAILED TO BUILD\n"
+           "//dcfs:foo_analysis_test       FAILED in 1s\n"
+           "//dcfs:foo_b_test              PASSED in 1s\n");
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.bzl", "dcfs/foo_test.cc",
+                            "dcfs/BUILD.bazel"};
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, Contains("//dcfs:foo_test"));
+}
+
+// A Starlark file in the middle of four required files: the files after it
+// keep their own labels (the one before and the two after).
+TEST(QuestionTest, AStarlarkFileInTheMiddleOfFourRequiredFilesKeepsTheLabels) {
+  ScriptedRunner runner = StarlarkBesideTestsRunner();
+  runner.answers[DiffTree()] = Exit(0,
+                                    "A\tdcfs/foo_test.cc\n"
+                                    "A\tdcfs/foo_test.bzl\n"
+                                    "A\tdcfs/testdata/new_case.cfg\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_test                FAILED TO BUILD\n"
+           "//dcfs:foo_analysis_test       FAILED in 1s\n"
+           "//dcfs:foo_b_test              PASSED in 1s\n");
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.cc", "dcfs/foo_test.bzl",
+                            "dcfs/testdata/new_case.cfg", "dcfs/BUILD.bazel"};
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, Contains("//dcfs:foo_test"));
+}
+
+// dcfs/foo_test.cc of QuestionRunner as the range changes it: `hunk` of its
+// diff, over `source`.
+void ScriptFooTestCases(ScriptedRunner &runner, std::string_view hunk,
+                        std::string_view source) {
+  runner.answers[DiffTree()] = Exit(0,
+                                    "M\tdcfs/foo_test.cc\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  runner
+      .answers[absl::StrCat("git -c core.quotePath=false diff-tree -p -U0 "
+                            "--no-commit-id --no-renames --root ",
+                            kFirstSha, " -- dcfs/foo_test.cc")] =
+      Exit(0, absl::StrCat("diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n",
+                           hunk));
+  runner.answers[absl::StrCat("git show ", kFirstSha, ":dcfs/foo_test.cc")] =
+      Exit(0, std::string(source));
+}
+
+// A test file the range edits, as `git diff-tree -p` and `git show` print it.
+void ScriptEdit(ScriptedRunner &runner, std::string_view file,
+                std::string_view hunk, std::string_view source,
+                std::string_view before = "") {
+  if (!before.empty()) {
+    runner.answers[absl::StrCat("git show ", kFirstSha, "^:", file)] =
+        Exit(0, std::string(before));
+  }
+  runner.answers[absl::StrCat(
+      "git -c core.quotePath=false diff-tree -p -U0 --no-commit-id "
+      "--no-renames --root ",
+      kFirstSha, " -- ", file)] =
+      Exit(0, absl::StrCat("diff --git a/", file, " b/", file, "\n", hunk));
+  runner.answers[absl::StrCat("git show ", kFirstSha, ":", file)] =
+      Exit(0, std::string(source));
+}
+
+// A question over `file`, an existing test of target `name` that only another
+// package's new source (a dependency) keeps from building.
+ScriptedRunner EditedTestRunner(std::string_view file, std::string_view name,
+                                bool names_target = false) {
+  ScriptedRunner r = QuestionRunner();
+  r.answers[DiffTree()] =
+      Exit(0, absl::StrCat("M\t", file, "\nM\tdcfs/BUILD.bazel\n"));
+  r.graph = {
+      TestRule(absl::StrCat("//dcfs:", name),
+               {absl::StrCat("//dcfs:", file.substr(file.rfind('/') + 1))})};
+  // An error of the library only, or one that also names the test's own file.
+  r.test_results[kFirstSha] = Exit(
+      1, absl::StrCat("ERROR: /ws/dcfs/BUILD.bazel:3:1: no such target "
+                      "'//dcfs:new.cc': target 'new.cc' not declared in "
+                      "package 'dcfs'\n",
+                      names_target ? absl::StrCat("ERROR: /ws/", file,
+                                                  ":1:1: Compiling ", file,
+                                                  " failed: (Exit 1): clang\n",
+                                                  file, ":1:1: error: boom\n")
+                                   : "",
+                      "//dcfs:", name, "                FAILED TO BUILD\n"));
+  return r;
+}
+
+Options EditedTestOptions(const ScriptedRunner &runner, std::string_view file) {
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {std::string(file), "dcfs/BUILD.bazel"};
+  return options;
+}
+
+// (a) A shell test whose only edit is a comment holds no case of the range: it
+// cannot build because a library lacks a new source, which is no red of it.
+TEST(QuestionTest, ACommentEditOfAShellTestIsAChange) {
+  // A shell file is compared byte for byte: a `#` line may be data (a heredoc).
+  ScriptedRunner runner = EditedTestRunner("dcfs/x_test.sh", "x_test", true);
+  ScriptEdit(runner, "dcfs/x_test.sh", "@@ -2 +2 @@\n-# old\n+# new\n",
+             "# first\n# new\necho hi\n", "# first\n# old\necho hi\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Check(runner, EditedTestOptions(runner, "dcfs/x_test.sh")));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:x_test"));
+}
+
+// ... a line of code of it, edited, is held; with an error of a dependency
+// alone it is red only through that dependency: not counted either.
+TEST(QuestionTest, ACodeEditOfAShellTestHeldButThroughADependencyIsNotCounted) {
+  ScriptedRunner runner = EditedTestRunner("dcfs/x_test.sh", "x_test");
+  ScriptEdit(runner, "dcfs/x_test.sh", "@@ -3 +3 @@\n-echo hi\n+echo ho\n",
+             "# first\n# old\necho ho\n", "# first\n# old\necho hi\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Check(runner, EditedTestOptions(runner, "dcfs/x_test.sh")));
+  EXPECT_FALSE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_uncounted, ElementsAre("//dcfs:x_test"));
+  EXPECT_THAT(FormatReport(report),
+              HasSubstr("red by build, but it is red through the error of a "
+                        "dependency: not counted: //dcfs:x_test: through: "
+                        "ERROR: /ws/dcfs/BUILD.bazel:3:1: no such target"));
+}
+
+// A code line of the shell test edited, with an error that names the test: red.
+TEST(QuestionTest, ACodeEditOfAShellTestWhoseErrorNamesItIsCounted) {
+  ScriptedRunner runner = EditedTestRunner("dcfs/x_test.sh", "x_test", true);
+  ScriptEdit(runner, "dcfs/x_test.sh", "@@ -3 +3 @@\n-echo hi\n+echo ho\n",
+             "# first\n# old\necho ho\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Check(runner, EditedTestOptions(runner, "dcfs/x_test.sh")));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:x_test"));
+}
+
+// A tests-only commit changes a case, and the error names its test: the case
+// the range changes makes the build red, though the file need not fail.
+TEST(QuestionTest, AChangedCaseInATestsOnlyCommitMakesItsBuildRed) {
+  ScriptedRunner runner =
+      EditedTestRunner("dcfs/foo_test.cc", "foo_test", true);
+  ScriptEdit(runner, "dcfs/foo_test.cc",
+             "@@ -2 +2 @@\n-  Call(1);\n+  Call(2);\n",
+             "TEST(FooTest, Old) {\n  Call(2);\n}\n");
+  Options options = EditedTestOptions(runner, "dcfs/foo_test.cc");
+  options.tests_only_files = {"dcfs/foo_test.cc"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+}
+
+// (b) A tests-only commit edits a comment of a test source: that holds no case.
+TEST(QuestionTest, ACommentEditInATestsOnlyCommitIsNoRed) {
+  ScriptedRunner runner =
+      EditedTestRunner("dcfs/foo_test.cc", "foo_test", true);
+  ScriptEdit(runner, "dcfs/foo_test.cc", "@@ -1 +1 @@\n-// old\n+// new\n",
+             "// new\nTEST(FooTest, Old) {\n}\n");
+  Options options = EditedTestOptions(runner, "dcfs/foo_test.cc");
+  options.tests_only_files = {"dcfs/foo_test.cc"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_FALSE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, IsEmpty());
+}
+
+// A case the range changes, but an error that names only a dependency: the test
+// is red through it, not counted, and the line says so.
+TEST(QuestionTest, AChangedCaseThroughADependencysErrorIsNotCounted) {
+  ScriptedRunner runner = EditedTestRunner("dcfs/foo_test.cc", "foo_test");
+  ScriptEdit(runner, "dcfs/foo_test.cc",
+             "@@ -2 +2 @@\n-  Call(1);\n+  Call(2);\n",
+             "TEST(FooTest, Old) {\n  Call(2);\n}\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Check(runner, EditedTestOptions(runner, "dcfs/foo_test.cc")));
+  EXPECT_FALSE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_uncounted, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(FormatReport(report),
+              HasSubstr("through: ERROR: /ws/dcfs/BUILD"));
+}
+
+// A Fixes-test target holds a case by its trailer, but the same naming rule
+// applies: an error of a dependency alone does not make it red.
+TEST(QuestionTest, AFixesTestThatOnlyAFailingDependencyBreaksIsRefused) {
+  ScriptedRunner runner = EditedTestRunner("dcfs/foo_test.cc", "other_test");
+  runner.answers[DiffTree()] = Exit(0, "M\tdcfs/BUILD.bazel\n");
+  Options options = EditedTestOptions(runner, "dcfs/BUILD.bazel");
+  options.fixes_test = {"//dcfs:other_test"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_FALSE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("//dcfs:other_test did not fail at the first "
+                                 "commit, though Fixes-test: names it")));
+}
+
+// With other changed files the Fixes-test target is judged with them: it holds
+// a case by its trailer, but an error of a dependency alone does not make it
+// red.
+TEST(QuestionTest, AFixesTestBesideChangedFilesNeedsAnErrorThatNamesIt) {
+  ScriptedRunner runner = EditedTestRunner("dcfs/foo_test.cc", "foo_test");
+  ScriptEdit(runner, "dcfs/foo_test.cc", "@@ -1 +1 @@\n-// old\n+// new\n",
+             "// new\nTEST(FooTest, Old) {\n}\n");
+  runner.graph.push_back(
+      TestRule("//dcfs:other_test", {"//dcfs:other_test.cc"}));
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: /ws/dcfs/BUILD.bazel:3:1: no such target '//dcfs:new.cc'\n"
+           "//dcfs:foo_test                FAILED TO BUILD\n"
+           "//dcfs:other_test              FAILED TO BUILD\n");
+  Options options = EditedTestOptions(runner, "dcfs/foo_test.cc");
+  options.fixes_test = {"//dcfs:other_test"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_FALSE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_uncounted, Contains("//dcfs:other_test"))
+      << FormatReport(report);
+  // The same with an error that names it: its trailer makes it hold a case.
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: /ws/dcfs/BUILD.bazel:7:1: Compiling dcfs/other_test.cc "
+           "failed: (Exit 1): clang failed: //dcfs:other_test\n"
+           "dcfs/other_test.cc:1:1: error: expected a declaration\n"
+           "//dcfs:foo_test                FAILED TO BUILD\n"
+           "//dcfs:other_test              FAILED TO BUILD\n");
+  ASSERT_OK_AND_ASSIGN(Report named, Check(runner, options));
+  EXPECT_THAT(named.red_by_build, Contains("//dcfs:other_test"))
+      << FormatReport(named);
+}
+
+// An added test counts through a dependency's error: a new test of new code
+// cannot build without it.
+TEST(QuestionTest, AnAddedTestThroughADependencysErrorIsCounted) {
+  ScriptedRunner runner = EditedTestRunner("dcfs/foo_test.cc", "foo_test");
+  runner.answers[DiffTree()] =
+      Exit(0, "A\tdcfs/foo_test.cc\nM\tdcfs/BUILD.bazel\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Check(runner, EditedTestOptions(runner, "dcfs/foo_test.cc")));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+}
+
+// The line printed is the error that names the target or its files, not the
+// run's first error.
+TEST(QuestionTest, TheErrorPrintedIsTheOneThatNamesTheTarget) {
+  ScriptedRunner runner = QuestionRunner();
+  ScriptFooTestCases(runner, "@@ -2 +2 @@\n-  Call(1);\n+  Call(2);\n",
+                     "TEST(FooTest, Old) {\n  Call(2);\n}\n");
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: /ws/other/BUILD.bazel:1:1: Compiling other/x.cc failed: "
+           "(Exit 1): clang failed\n"
+           "other/x.cc:1:1: error: unknown type name 'Y'\n"
+           "ERROR: /ws/dcfs/foo_test.cc:2:3: Compiling dcfs/foo_test.cc "
+           "failed: (Exit 1): clang failed\n"
+           "dcfs/foo_test.cc:2:3: error: use of undeclared identifier 'Call'\n"
+           "//dcfs:foo_test                FAILED TO BUILD\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(FormatReport(report),
+              HasSubstr("red by build: //dcfs:foo_test: ERROR: "
+                        "/ws/dcfs/foo_test.cc:2:3"));
+}
+
+// A target a tag filter excluded is not run: it is not named passed, and the
+// refusal says so.
+TEST(QuestionTest, ATargetTheTagFilterExcludedIsNotRunNotPassed) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.test_results[kFirstSha] =
+      Exit(0, "Executed 0 out of 1 test: 1 test passes.\n");
+  Options options = QuestionOptions(runner);
+  options.bazel_flags = {"--test_tag_filters=-no-remote-exec"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.at_first.passed, IsEmpty());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("//dcfs:foo_test was not run (excluded by "
+                                 "the run's tag filter)")));
+}
+
+// A build that fails for the infrastructure (the executor), whatever the
+// summary says, is no verdict: no dependent is red for it.
+TEST(QuestionTest, AnInfrastructureFailureWithSummaryLinesIsNoVerdict) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: /ws/dcfs/BUILD.bazel:9:1: Executing genrule //dcfs:g "
+           "failed: remote executor unavailable\n"
+           "//dcfs:foo_test                FAILED TO BUILD\n");
+  EXPECT_THAT(Check(runner, QuestionOptions(runner)),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("verdict")));
+}
+
+// What a real clang run prints for a compile error of the tree.
+constexpr char kClangError[] =
+    "ERROR: /ws/dcfs/BUILD.bazel:5:8: Compiling dcfs/foo_test.cc failed: "
+    "(Exit 1): clang failed: error executing CppCompile command\n"
+    "dcfs/foo_test.cc:3:10: error: no member named 'Bar' in 'Foo'\n";
+
+// A failed action says nothing of the tree when its reason is the
+// infrastructure's: "Compiling ... failed" is how Bazel words any failed
+// action.
+TEST(QuestionTest, AFailedActionOfTheInfrastructureIsNoVerdict) {
+  for (std::string_view reason :
+       {"(Exit 34): Remote Execution Failure: UNAVAILABLE",
+        "(Exit 34): DEADLINE_EXCEEDED", "RESOURCE_EXHAUSTED: disk",
+        "Lost inputs: remote cache", "Exec failed due to IOException", "Killed",
+        "(Exit 1): sandbox: mount failed"}) {
+    ScriptedRunner runner = QuestionRunner();
+    runner.test_results[kFirstSha] = Exit(
+        1, absl::StrCat("ERROR: /ws/dcfs/BUILD.bazel:5:8: Compiling "
+                        "dcfs/foo_test.cc failed: ",
+                        reason, "\n//dcfs:foo_test        FAILED TO BUILD\n"));
+    EXPECT_THAT(Check(runner, QuestionOptions(runner)),
+                StatusIs(absl::StatusCode::kInternal, HasSubstr("verdict")))
+        << reason;
+  }
+}
+
+// A tree error beside a failed action of the infrastructure: no verdict (the
+// failed action's dependents are red for the infrastructure, not the tree).
+TEST(QuestionTest, ATreeErrorBesideAnInfrastructureFailureIsNoVerdict) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.test_results[kFirstSha] = Exit(
+      1, absl::StrCat(kClangError,
+                      "ERROR: /ws/dcfs/BUILD.bazel:9:8: Compiling dcfs/b.cc "
+                      "failed: (Exit 34): Remote Execution Failure: "
+                      "UNAVAILABLE\n//dcfs:foo_test        FAILED TO BUILD\n"));
+  EXPECT_THAT(Check(runner, QuestionOptions(runner)),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("verdict")));
+}
+
+// The tree-or-infrastructure verdict is per failed action: an action that
+// fails for an unknown reason is no verdict, though a failing test's log
+// prints a Traceback.
+TEST(QuestionTest, AnUnknownActionFailureBesideATestLogTracebackIsNoVerdict) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: /ws/dcfs/BUILD.bazel:5:8: Compiling dcfs/foo_test.cc "
+           "failed: (Exit 1): sandbox: mount failed\n"
+           "//dcfs:foo_test                FAILED TO BUILD\n"
+           "FAIL: //dcfs:py_test (Exit 1) (see /ws/test.log)\n"
+           "==================== Test output for //dcfs:py_test:\n"
+           "Traceback (most recent call last):\n"
+           "  File \"/ws/dcfs/py_test.py\", line 3, in test_a\n"
+           "AssertionError\n"
+           "================================================================"
+           "================\n");
+  EXPECT_THAT(Check(runner, QuestionOptions(runner)),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("verdict")));
+}
+
+// A real compiler error is the tree's even when a failing test's log prints
+// words of the infrastructure (a gtest name with "Killed", an absl status).
+TEST(QuestionTest, ACompilerErrorBesideAFailingTestLogOfKilledIsRed) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.test_results[kFirstSha] = Exit(
+      1, absl::StrCat(
+             kClangError, "//dcfs:foo_test                FAILED TO BUILD\n",
+             "FAIL: //dcfs:fsck_test (Exit 1) (see /ws/test.log)\n"
+             "==================== Test output for //dcfs:fsck_test:\n"
+             "[ RUN      ] FsckMainTest.AFindmntKilledBySignalIsNotTrusted\n"
+             "dcfs/fsck_test.cc:40: Failure\n"
+             "ERROR: findmnt failed: UNAVAILABLE: no mount table\n"
+             "[  FAILED  ] FsckMainTest.AFindmntKilledBySignalIsNotTrusted\n"
+             "================================================================"
+             "================\n"));
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+}
+
+// What Bazel printed for the whole analysis failure of the B range (a real run,
+// 2026-12-13): the ERROR lines, the warnings and its summary lines.
+constexpr char kRealAnalysisRun[] =
+    "ERROR: no such package '@@[unknown repo 'zlib' requested from @@]//': The "
+    "repository '@@[unknown repo 'zlib' requested from @@]' could not be "
+    "resolved: No repository visible as '@zlib' from main repository\n"
+    "ERROR: /ws/tools/BUILD.bazel:1800:9: in genquery rule //tools:test_graph: "
+    "errors were encountered while computing transitive closure of the scope: "
+    "no such package '@@[unknown repo 'zlib' requested from @@]//': The "
+    "repository '@@[unknown repo 'zlib' requested from @@]' could not be "
+    "resolved: No repository visible as '@zlib' from main repository\n"
+    "ERROR: /ws/tools/BUILD.bazel:1800:9: Analysis of target "
+    "'//tools:test_graph' (config: 91fa2f2) failed\n"
+    "ERROR: /ws/test/qemu/BUILD.bazel:5644:11: no such package '@@[unknown "
+    "repo 'zlib' requested from @@]//': The repository '@@[unknown repo 'zlib' "
+    "requested from @@]' could not be resolved: No repository visible as "
+    "'@zlib' from main repository and referenced by "
+    "'//test/qemu:gzip_unpacked_size_lib'\n"
+    "ERROR: /ws/test/qemu/BUILD.bazel:5700:8: no such package '@@[unknown repo "
+    "'zlib' requested from @@]//': The repository '@@[unknown repo 'zlib' "
+    "requested from @@]' could not be resolved: No repository visible as "
+    "'@zlib' from main repository and referenced by "
+    "'//test/qemu:gzip_unpacked_size_test'\n"
+    "ERROR: /ws/tools/BUILD.bazel:1821:9: in genquery rule "
+    "//tools:manual_test_graph: errors were encountered while computing "
+    "transitive closure of the scope: no such package '@@[unknown repo 'zlib' "
+    "requested from @@]//': The repository '@@[unknown repo 'zlib' requested "
+    "from @@]' could not be resolved: No repository visible as '@zlib' from "
+    "main repository\n"
+    "ERROR: /ws/tools/BUILD.bazel:1821:9: Analysis of target "
+    "'//tools:manual_test_graph' (config: 91fa2f2) failed\n"
+    "WARNING: errors encountered while analyzing target "
+    "'//test/qemu:gzip_unpacked_size_test', it will not be built.\n"
+    "Analysis failed\n"
+    "WARNING: errors encountered while analyzing target "
+    "'//tools:test_needs_test', it will not be built.\n"
+    "Analysis failed\n"
+    "ERROR: command succeeded, but not all targets were analyzed\n"
+    "ERROR: Build did NOT complete successfully\n";
+
+// What Bazel printed for a package that does not load: the Skipping error and
+// the summary lines (a real run, 2026-12-13).
+constexpr char kRealLoadRun[] =
+    "ERROR: Traceback (most recent call last):\n"
+    "	File \"/ws/test/qemu/refusals_test.bzl\", line 13, column 6, in "
+    "<toplevel>\n"
+    "		\"expected_skips_args\",\n"
+    "Error: file '//test/qemu:refusals.bzl' does not contain symbol "
+    "'expected_skips_args'\n"
+    "WARNING: Target pattern parsing failed.\n"
+    "ERROR: Skipping '//test/qemu:run_qemu_skips_test': error loading package "
+    "'test/qemu': initialization of module 'test/qemu/refusals_test.bzl' "
+    "failed\n"
+    "ERROR: command succeeded, but there were errors parsing the target "
+    "pattern\n"
+    "ERROR: Build did NOT complete successfully\n"
+    "ERROR: No test targets were found, yet testing was requested\n";
+
+// The summary and secondary lines of Bazel are no failed action: an analysis
+// failure and a package that does not load are the tree's, so a test whose
+// build they stop is red, not "no verdict".
+TEST(QuestionTest, TheSummaryLinesOfARealAnalysisFailureAreNoAction) {
+  for (std::string_view run : {kRealAnalysisRun, kRealLoadRun}) {
+    ScriptedRunner runner = QuestionRunner();
+    runner.test_results[kFirstSha] = Exit(1, std::string(run));
+    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+    EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+    EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+  }
+}
+
+constexpr size_t kUnittestRule = 70;
+constexpr size_t kBazelRule = 80;
+
+// Python's unittest prints 70 equal signs before each failure it reports inside
+// a test log: only Bazel's line of exactly 80 closes the log, so the log's
+// `ERROR: test_x (mod.Case.test_x)` starts no failed action.
+TEST(QuestionTest, AUnittestFailureInsideATestLogIsNoAction) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.test_results[kFirstSha] = Exit(
+      1, absl::StrCat(kClangError,
+                      "//dcfs:foo_test                FAILED TO BUILD\n",
+                      "FAIL: //dcfs:py_test (Exit 1) (see /ws/test.log)\n"
+                      "==================== Test output for //dcfs:py_test:\n"
+                      "F\n",
+                      std::string(kUnittestRule, '='),
+                      "\nERROR: test_x (mod.Case.test_x)\n",
+                      std::string(kUnittestRule, '-'),
+                      "\nAssertionError: 1 != 2\n\nRan 1 test in 0.001s\n\n"
+                      "FAILED (failures=1)\n",
+                      std::string(kBazelRule, '='), "\n"));
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+}
+
+// A `#` inside a shell word starts no comment: `echo a#b one` changes with
+// `echo a#b two`.
+TEST(QuestionTest, AHashInsideAShellWordIsCode) {
+  ScriptedRunner runner = EditedTestRunner("dcfs/x_test.sh", "x_test", true);
+  ScriptEdit(runner, "dcfs/x_test.sh",
+             "@@ -1 +1 @@\n-echo a#b one\n+echo a#b two\n", "echo a#b two\n",
+             "echo a#b one\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Check(runner, EditedTestOptions(runner, "dcfs/x_test.sh")));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+// Bazel's own wording of the secondary line after a package error is no failed
+// action either.
+TEST(QuestionTest, ThePackageInErrorLineIsNoAction) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.test_results[kFirstSha] = Exit(
+      1,
+      "ERROR: /ws/dcfs/BUILD.bazel:3:1: no such target '//dcfs:new.cc': "
+      "target 'new.cc' not declared in package 'dcfs'\n"
+      "ERROR: Target '//dcfs:foo_test' contains an error and its package is "
+      "in error\n"
+      "//dcfs:foo_test                FAILED TO BUILD\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+}
+
+// The other way: foo_test.cc is the product commit's test, and foo_test.bzl a
+// harness commit's. //dcfs:foo_test reads both (every owner of the package
+// reads the .bzl), but the .bzl is the case source of the targets of its own
+// rule alone: foo_test's case source is foo_test.cc, uncounted, so its red is
+// not counted, and a rule that took the .bzl for its source would count it.
+TEST(QuestionTest, AProductCommitsCcTestReadingAHarnessBzlIsStillNotCounted) {
+  ScriptedRunner runner = StarlarkBesideTestsRunner();
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_analysis_test       FAILED in 1s\n"
+           "//dcfs:foo_test                FAILED in 1s\n"
+           "[  FAILED  ] FooTest.New (0 ms)\n");
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.bzl", "dcfs/foo_test.cc",
+                            "dcfs/BUILD.bazel"};
+  options.tests_only_files = {"dcfs/foo_test.cc"};
+  options.uncounted_files = {"dcfs/foo_test.cc"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_THAT(report.red_uncounted, Contains("//dcfs:foo_test"))
+      << FormatReport(report);
+  EXPECT_THAT(report.red_by_case, Not(Contains("//dcfs:foo_test")))
+      << FormatReport(report);
+  EXPECT_THAT(report.red_uncounted, Not(Contains("//dcfs:foo_analysis_test")))
+      << FormatReport(report);
+}
+
+// A Starlark test file is the case source of the targets of the rules it
+// defines only: a harness test that merely reads it (every owner does) still
+// counts when it fails, though the *_test.bzl is a product commit's.
+TEST(QuestionTest, AHarnessTestThatOnlyReadsAProductCommitsBzlStillCounts) {
+  ScriptedRunner runner = StarlarkBesideTestsRunner();
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_analysis_test       FAILED in 1s\n"
+           "//dcfs:old_test                FAILED in 1s\n"
+           "//dcfs:foo_test                FAILED in 1s\n"
+           "[  FAILED  ] FooTest.New (0 ms)\n");
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  // dcfs/foo_test.cc is a harness commit's test source; every owner reads the
+  // product commit's foo_test.bzl, which is the case source of the targets of
+  // its own rule alone.
+  options.required_files = {"dcfs/foo_test.bzl", "dcfs/foo_test.cc",
+                            "dcfs/BUILD.bazel"};
+  options.tests_only_files = {"dcfs/foo_test.bzl"};
+  options.uncounted_files = {"dcfs/foo_test.bzl"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_THAT(report.red_uncounted, Contains("//dcfs:foo_analysis_test"));
+  EXPECT_THAT(report.red_by_case, Contains("//dcfs:foo_test"))
+      << FormatReport(report);
+  // //dcfs:old_test is no dependent of the rule: a question does not even run
+  // it (its only changed read is the .bzl), so nothing of it is judged.
+  EXPECT_THAT(report.ran, Not(Contains("//dcfs:old_test")));
+  EXPECT_THAT(report.red_uncounted, Not(Contains("//dcfs:old_test")))
+      << FormatReport(report);
+}
+
+TEST(QuestionTest, ARealCompilerErrorOfTheTreeIsRed) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.test_results[kFirstSha] = Exit(
+      1, absl::StrCat(kClangError, "//dcfs:foo_test        FAILED TO BUILD\n"));
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+}
+
+TEST(QuestionTest, ALinkerErrorAndAMissingInputAreRed) {
+  for (std::string_view text :
+       {"ERROR: /ws/dcfs/BUILD.bazel:5:8: Linking dcfs/foo_test failed: "
+        "(Exit 1): clang failed\n"
+        "ld.lld: error: undefined symbol: Foo\n",
+        "ERROR: /ws/dcfs/BUILD.bazel:5:8: Compiling dcfs/foo_test.cc failed: "
+        "missing input file '//dcfs:new.cc'\n"}) {
+    ScriptedRunner runner = QuestionRunner();
+    runner.test_results[kFirstSha] =
+        Exit(1, absl::StrCat(text, "//dcfs:foo_test        FAILED TO BUILD\n"));
+    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+    EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  }
+}
+
+// An existing test whose analysis fails with the real text of a missing
+// repository (MODULE.bazel put back), the error naming only a library: red
+// through a dependency, not counted. An added test counts.
+TEST(QuestionTest, AnAnalysisFailureNamingOnlyADependencyIsNotCountedForATest) {
+  ScriptedRunner runner = EditedTestRunner("dcfs/foo_test.cc", "foo_test");
+  ScriptEdit(runner, "dcfs/foo_test.cc",
+             "@@ -2 +2 @@\n-  Call(1);\n+  Call(2);\n",
+             "TEST(FooTest, Old) {\n  Call(2);\n}\n");
+  runner.test_results[kFirstSha] = Exit(1, kRealAnalysisError);
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Check(runner, EditedTestOptions(runner, "dcfs/foo_test.cc")));
+  EXPECT_FALSE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_uncounted, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report.reasons, Not(Contains(HasSubstr("did not finish"))));
+}
+
+// A target that cannot build and holds no case of the range (U adds a source to
+// a library, untested, and a comment to foo_test.cc) is red by build but not
+// counted: it does not satisfy the question, which is refused as it was on
+// main.
+TEST(QuestionTest, ATargetThatCannotBuildButHoldsNoCaseOfTheRangeIsNotCounted) {
+  ScriptedRunner runner = QuestionRunner();
+  ScriptFooTestCases(runner, "@@ -1 +1 @@\n-// old\n+// new\n",
+                     "// new\nTEST(FooTest, Old) {\n}\n");
+  runner.test_results[kFirstSha] =
+      Exit(1,
+           "ERROR: /ws/dcfs/BUILD.bazel:3:1: no such target "
+           "'//dcfs:new_feature.cc'\n"
+           "//dcfs:foo_test                FAILED TO BUILD\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.red_uncounted, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report.red_by_build, IsEmpty());
+  EXPECT_THAT(FormatReport(report),
+              HasSubstr("red by build, but it holds no case of the range: not "
+                        "counted: //dcfs:foo_test"));
+}
+
+// U changes a signature and updates a call inside a test case: the target holds
+// a changed case, and is counted (as on main).
+TEST(QuestionTest, ATargetThatCannotBuildAndHoldsAChangedCaseIsCounted) {
+  ScriptedRunner runner = QuestionRunner();
+  ScriptFooTestCases(runner, "@@ -2 +2 @@\n-  Call(1);\n+  Call(1, true);\n",
+                     "TEST(FooTest, Old) {\n  Call(1, true);\n}\n");
+  runner.test_results[kFirstSha] = Exit(
+      1,
+      "ERROR: /ws/dcfs/foo_test.cc:2:3: Compiling dcfs/foo_test.cc failed: "
+      "(Exit 1): clang failed\n"
+      "dcfs/foo_test.cc:2:3: error: no matching function for call to 'Call'\n"
+      "//dcfs:foo_test                FAILED TO BUILD\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report.red_uncounted, IsEmpty());
+}
+
+// A failure of a case the range does not change is said so, though every target
+// failed (nothing passed to make the changed cases known).
+TEST(QuestionTest, AFailureOfOnlyUnchangedCasesIsSaidSoWhenEveryTargetFails) {
+  ScriptedRunner runner = QuestionRunner();
+  ScriptFooTestCases(
+      runner, "@@ -3,0 +4,4 @@\n+\n+TEST(FooTest, New) {\n+  Call();\n+}\n",
+      "TEST(FooTest, Old) {\n  Call();\n}\n\nTEST(FooTest, New) {\n  "
+      "Call();\n}\n");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_test                FAILED in 1s\n"
+           "[  FAILED  ] FooTest.Old (0 ms)\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_in_unchanged_cases, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report.red_by_case, IsEmpty());
+}
+
+// A target that passed having run a case the range adds is not refused by the
+// question: the history gate decides with the other questions' verdicts.
+TEST(QuestionTest, ATargetThatPassedHavingRunACaseIsListedNotRefused) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.graph.push_back(TestRule("//dcfs:foo_b_test", {"//dcfs:foo_test.cc"}));
+  ScriptFooTestCases(
+      runner, "@@ -3,0 +4,4 @@\n+\n+TEST(FooTest, New) {\n+  Call();\n+}\n",
+      "TEST(FooTest, Old) {\n  Call();\n}\n\nTEST(FooTest, New) {\n  "
+      "Call();\n}\n");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_test                FAILED in 1s\n"
+           "[  FAILED  ] FooTest.New (0 ms)\n"
+           "//dcfs:foo_b_test              PASSED in 1s\n");
+  runner.test_results[kLastSha] =
+      Exit(0, "//dcfs:foo_test PASSED in 1s\n//dcfs:foo_b_test PASSED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_THAT(report.red_by_case, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report.reasons, Not(Contains(HasSubstr("foo_b_test"))));
+}
+
+// P (foo.cc and a case of foo_test.cc) and H (a .bzl and its *_test.bzl): the
+// harness question has foo_test.cc only as the files another commit changes, so
+// foo_test runs lenient and is not listed, though the Starlark file is first
+// among the required ones.
+TEST(QuestionTest, AStarlarkFileDoesNotTakeTheLenientTargetsBack) {
+  ScriptedRunner runner = StarlarkBesideTestsRunner();
+  runner.answers[DiffTree()] = Exit(0,
+                                    "A\tdcfs/foo_test.bzl\n"
+                                    "A\tdcfs/foo_test.cc\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           "//dcfs:foo_analysis_test       FAILED in 1s\n"
+           "//dcfs:foo_test                PASSED in 1s\n"
+           "//dcfs:foo_b_test              PASSED in 1s\n");
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.bzl", "dcfs/foo_test.cc",
+                            "dcfs/BUILD.bazel"};
+  options.tests_only_files = {"dcfs/foo_test.cc"};
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.passed_with_cases, IsEmpty());
+  EXPECT_THAT(report.red_by_case, Contains("//dcfs:foo_analysis_test"));
+}
+
+// A package that Bazel cannot load at either commit has no evaluation: the
+// range is refused, not given no verdict, naming the package and the error and
+// saying what to do (a BUILD file that uses what only the range's own macro or
+// rule change adds does not load on the tree of the question), and the branch
+// is restored.
+TEST(CheckErrorsTest, AQueryOfALoopThatFailsIsARefusalNamingThePackage) {
+  for (std::string_view sha : {kParentSha, kFirstSha}) {
+    ScriptedRunner runner = LoopRunner();
+    ScriptQuery(runner, kParentSha, {QueriedOldTest()});
+    ScriptQuery(runner, kFirstSha, {QueriedOldTest()});
+    runner.query_at_head[absl::StrCat(sha, "|", kQueryDcfs)] = Exit(
+        1,
+        "ERROR: /ws/dcfs/BUILD.bazel:5:1: no such attribute 'expected_skips' "
+        "in '_tla_trace_test' rule\nERROR: package contains errors: dcfs\n");
+    ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
+    EXPECT_THAT(
+        report.reasons,
+        ElementsAre(AllOf(
+            HasSubstr("the BUILD file of package dcfs does not load"),
+            HasSubstr("no such attribute 'expected_skips'"),
+            HasSubstr("land that macro or rule change first, by itself"))))
+        << sha;
+    EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
+  }
+}
+
+// A query of a loop's package that fails for a reason that is not the tree's
+// (the admission tool refusing, a key) is no verdict.
+TEST(CheckErrorsTest, AQueryOfALoopThatFailsForAnotherReasonIsNoVerdict) {
   for (std::string_view sha : {kParentSha, kFirstSha}) {
     ScriptedRunner runner = LoopRunner();
     ScriptQuery(runner, kParentSha, {QueriedOldTest()});
     ScriptQuery(runner, kFirstSha, {QueriedOldTest()});
     runner.query_at_head[absl::StrCat(sha, "|", kQueryDcfs)] =
-        Exit(1, "ERROR: no such package 'dcfs'\n");
+        Exit(1, "ERROR: PERMISSION_DENIED: Missing API key\n");
     EXPECT_THAT(
         Check(runner, OptionsOf(runner)),
-        StatusIs(absl::StatusCode::kInternal, HasSubstr("no such package")))
+        StatusIs(absl::StatusCode::kInternal, HasSubstr("Missing API key")))
         << sha;
     EXPECT_EQ(LastCheckout(runner), "git checkout -q step-x");
   }
@@ -3802,12 +5392,13 @@ TEST(CheckTest, StarlarkAndOtherTestFilesAreOwnedTogether) {
 }
 
 TEST(CheckTest, AnyStarlarkFileThatIsATestFileIsOwnedByItsLoaders) {
-  // A .bzl under testonly/ is a test file, and no target, like a *_test.bzl.
+  // A *_test.bzl under testonly/ is a test file and no target. (A .bzl there
+  // that is no *_test.bzl is a helper, code: BEFORE leaves it on BASE.)
   ScriptedRunner runner = BzlRunner();
   runner.answers[DiffTree()] = Exit(0,
-                                    "A\tdcfs/testonly/helpers.bzl\n"
+                                    "A\tdcfs/testonly/helpers_test.bzl\n"
                                     "M\tdcfs/BUILD.bazel\n");
-  ScriptLoads(runner, {"dcfs/testonly/helpers.bzl"}, {"dcfs"});
+  ScriptLoads(runner, {"dcfs/testonly/helpers_test.bzl"}, {"dcfs"});
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, OptionsOf(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
   EXPECT_THAT(report.targets,
@@ -4370,9 +5961,11 @@ TEST(CheckTest, AMixedSliceCreditsANewDataReaderOutsideTheLoadingPackages) {
                     .name = "data_test",
                     .others = {{"data", "[\"//dcfs:testdata/new_case.cfg\"]",
                                 "[//dcfs:testdata/new_case.cfg]"}}}});
-  runner.answers[absl::StrCat(
-      "git diff-tree -p -U0 --no-commit-id --no-renames --root ", kFirstSha,
-      " -- tools/BUILD.bazel")] = Exit(0, Hunk(kDefaultStartLine, kSliceLines));
+  runner
+      .answers[absl::StrCat("git -c core.quotePath=false diff-tree -p -U0 "
+                            "--no-commit-id --no-renames --root ",
+                            kFirstSha, " -- tools/BUILD.bazel")] =
+      Exit(0, Hunk(kDefaultStartLine, kSliceLines));
   runner.test_results[kFirstSha] =
       Exit(1,
            "ERROR: dcfs/testdata/new_case.cfg: missing input\n"
@@ -4575,7 +6168,8 @@ constexpr char kBarXml[] = "/out/k8-fastbuild/testlogs/dcfs/bar_test/test.xml";
 
 ScriptedRunner TwoFilesRunner(std::string_view run_output, int exit_code = 1) {
   ScriptedRunner r = HappyRunner();
-  r.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+  r.answers[std::string("git -c core.quotePath=false diff-tree --no-commit-id "
+                        "--name-status -r "
                         "--no-renames --root ") +
             kFirstSha] = Exit(0,
                               "A\tdcfs/foo_test.cc\n"
@@ -4589,10 +6183,11 @@ ScriptedRunner TwoFilesRunner(std::string_view run_output, int exit_code = 1) {
            "//dcfs:foo_test                PASSED in 1s\n"
            "//dcfs:bar_test                PASSED in 1s\n");
   auto diff = [&](std::string_view file, std::string_view hunk) {
-    r.answers[absl::StrCat(
-        "git diff-tree -p -U0 --no-commit-id --no-renames "
-        "--root ",
-        kFirstSha, " -- ", file)] =
+    r
+        .answers[absl::StrCat("git -c core.quotePath=false diff-tree -p -U0 "
+                              "--no-commit-id --no-renames "
+                              "--root ",
+                              kFirstSha, " -- ", file)] =
         Exit(0, absl::StrCat("diff --git a/", file, " b/", file, "\n", hunk));
   };
   diff("dcfs/foo_test.cc", kNewCaseHunk);
@@ -4733,10 +6328,10 @@ TEST(CheckTest, ATestsOnlyFileNeedNotFailButARequiredOneMust) {
   // foo_test fails to build; bar_test passes and ran the changed case. With
   // bar_test.cc a tests-only file it is not required to fail.
   ScriptedRunner runner = TwoFilesRunner(kFooDoesNotBuild);
-  runner
-      .answers[absl::StrCat("git diff-tree -p -U0 --no-commit-id "
-                            "--no-renames --root ",
-                            kFirstSha, " -- dcfs/bar_test.cc")] =
+  runner.answers[absl::StrCat(
+      "git -c core.quotePath=false diff-tree -p -U0 --no-commit-id "
+      "--no-renames --root ",
+      kFirstSha, " -- dcfs/bar_test.cc")] =
       Exit(0,
            "diff --git a/dcfs/bar_test.cc b/dcfs/bar_test.cc\n"
            "@@ -1,0 +2,2 @@\n+TEST(BarTest, Added) {\n+}\n");
@@ -4791,7 +6386,8 @@ TEST(CheckTest, AnOwnTargetThatReadsARequiredFileStaysRequired) {
   // file directly, or through a library (what TestsReading adds over a source).
   for (bool through_library : {false, true}) {
     ScriptedRunner runner = HappyRunner();
-    runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+    runner.answers[std::string("git -c core.quotePath=false diff-tree "
+                               "--no-commit-id --name-status -r "
                                "--no-renames --root ") +
                    kFirstSha] = Exit(0,
                                      "A\tdcfs/foo_test.cc\n"
@@ -4837,7 +6433,8 @@ constexpr int kLaterRuleLine = 20;
 // `attach_to_foo`, and changes nothing else.
 ScriptedRunner AttachRunner(bool attach_to_foo) {
   ScriptedRunner r = HappyRunner();
-  r.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+  r.answers[std::string("git -c core.quotePath=false diff-tree --no-commit-id "
+                        "--name-status -r "
                         "--no-renames --root ") +
             kFirstSha] = Exit(0,
                               "M\tdcfs/foo_test.cc\n"
@@ -4900,7 +6497,8 @@ TEST(CheckTest, ANewTestsOwnFileIsNoOtherTargetsOwn) {
   // //dcfs:new_test, has its own source dcfs/testdata/x2.cc; the only error
   // names x2.cc, which is new_test's, not foo_test's.
   ScriptedRunner runner = AttachRunner(true);
-  runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+  runner.answers[std::string("git -c core.quotePath=false diff-tree "
+                             "--no-commit-id --name-status -r "
                              "--no-renames --root ") +
                  kFirstSha] = Exit(0,
                                    "M\tdcfs/foo_test.cc\n"
@@ -4935,7 +6533,8 @@ TEST(CheckTest, ATargetARequiredFileIsAttachedToStaysRequired) {
   // file; tests-only commits change foo_test.cc and g_test.cc. foo_test reads
   // the required helper, so it must fail: it passed.
   ScriptedRunner runner = AttachRunner(true);
-  runner.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+  runner.answers[std::string("git -c core.quotePath=false diff-tree "
+                             "--no-commit-id --name-status -r "
                              "--no-renames --root ") +
                  kFirstSha] = Exit(0,
                                    "M\tdcfs/foo_test.cc\n"
@@ -4957,7 +6556,8 @@ TEST(CheckTest, ATargetARequiredFileIsAttachedToStaysRequired) {
 // adds g1_test and g2_test.
 ScriptedRunner CodeOnlyRunner(std::string_view first_run, int exit_code) {
   ScriptedRunner r = HappyRunner();
-  r.answers[std::string("git diff-tree --no-commit-id --name-status -r "
+  r.answers[std::string("git -c core.quotePath=false diff-tree --no-commit-id "
+                        "--name-status -r "
                         "--no-renames --root ") +
             kFirstSha] = Exit(0,
                               "A\tdcfs/g1_test.cc\n"
@@ -4967,6 +6567,279 @@ ScriptedRunner CodeOnlyRunner(std::string_view first_run, int exit_code) {
              TestRule("//dcfs:g2_test", {"//dcfs:g2_test.cc"})};
   r.test_results[kFirstSha] = Exit(exit_code, std::string(first_run));
   return r;
+}
+
+// A harness commit and a tests-only commit that adds the tests: the tests need
+// not fail (passing is no refusal), but one that fails is the question's red,
+// by case or by build, and a question whose lenient tests all pass has none.
+Options TestsOnlyQuestion(const ScriptedRunner &runner) {
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/g1_test.cc", "dcfs/g2_test.cc",
+                            "dcfs/BUILD.bazel"};
+  options.tests_only_files = {"dcfs/g1_test.cc", "dcfs/g2_test.cc"};
+  return options;
+}
+
+// Whether the question counts a red by build of a test whose file the commit
+// changes from `before` to `after` (`hunk` is the diff of it): it does iff a
+// case's code changed (a case is compared with the case of that name before,
+// comments and whitespace apart).
+bool CaseCodeHeld(std::string_view file, std::string_view before,
+                  std::string_view after, std::string_view hunk);
+
+// The same for a shell test (compared byte for byte).
+bool CaseHeldInShell(std::string_view before, std::string_view after,
+                     std::string_view hunk) {
+  return CaseCodeHeld("dcfs/t_test.sh", before, after, hunk);
+}
+
+bool CaseCodeHeld(std::string_view file, std::string_view before,
+                  std::string_view after, std::string_view hunk) {
+  ScriptedRunner runner = EditedTestRunner(file, "t_test", true);
+  ScriptEdit(runner, file, hunk, after, before);
+  absl::StatusOr<Report> report =
+      Check(runner, EditedTestOptions(runner, file));
+  if (!report.ok()) {
+    ADD_FAILURE() << report.status();
+    return false;
+  }
+  // Not held: the target is red by build, listed as not counted, and the
+  // question is refused for it.
+  if (!report->Accepted()) {
+    EXPECT_THAT(report->red_uncounted, ElementsAre("//dcfs:t_test"))
+        << FormatReport(*report);
+    EXPECT_THAT(report->red_by_build, IsEmpty());
+  }
+  return report->Accepted();
+}
+
+TEST(CaseCodeTest, ACodeChangeAfterACommentNamingAGlobIsChanged) {
+  // dcfs/device_id_test.cc: a `//` comment with `fs/btrfs/*.c` opens no block.
+  EXPECT_TRUE(CaseCodeHeld(
+      "dcfs/t_test.cc",
+      "// the btrfs code is fs/btrfs/*.c\nTEST(A, B) {\n  Call(1);\n}\n",
+      "// the btrfs code is fs/btrfs/*.c\nTEST(A, B) {\n  Call(2);\n}\n",
+      "@@ -3 +3 @@\n-  Call(1);\n+  Call(2);\n"));
+}
+
+TEST(CaseCodeTest, ACodeChangeAfterAStringHoldingASlashStarIsChanged) {
+  EXPECT_TRUE(CaseCodeHeld(
+      "dcfs/t_test.cc", "TEST(A, B) {\n  Use(R\"(a\"/*)\");\n  Call(1);\n}\n",
+      "TEST(A, B) {\n  Use(R\"(a\"/*)\");\n  Call(2);\n}\n",
+      "@@ -3 +3 @@\n-  Call(1);\n+  Call(2);\n"));
+  EXPECT_TRUE(CaseCodeHeld("dcfs/t_test.cc",
+                           "TEST(A, B) {\n  Use(\"a/*\");\n  Call(1);\n}\n",
+                           "TEST(A, B) {\n  Use(\"a/*\");\n  Call(2);\n}\n",
+                           "@@ -3 +3 @@\n-  Call(1);\n+  Call(2);\n"));
+}
+
+TEST(CaseCodeTest, CodeAfterTheEndOfABlockCommentOnItsLineIsChanged) {
+  EXPECT_TRUE(CaseCodeHeld("dcfs/t_test.cc",
+                           "TEST(A, B) {\n  /* c\n  */ Call(3);\n}\n",
+                           "TEST(A, B) {\n  /* c\n  */ Call(4);\n}\n",
+                           "@@ -3 +3 @@\n-  */ Call(3);\n+  */ Call(4);\n"));
+}
+
+TEST(CaseCodeTest, CommentingOutOrDeletingACodeLineIsChanged) {
+  EXPECT_TRUE(CaseCodeHeld("dcfs/t_test.cc", "TEST(A, B) {\n  Call(1);\n}\n",
+                           "TEST(A, B) {\n  // Call(1);\n}\n",
+                           "@@ -2 +2 @@\n-  Call(1);\n+  // Call(1);\n"));
+  EXPECT_TRUE(CaseCodeHeld(
+      "dcfs/t_test.cc", "TEST(A, B) {\n  Call(1);\n  Call(2);\n}\n",
+      "TEST(A, B) {\n  Call(1);\n}\n", "@@ -3 +2,0 @@\n-  Call(2);\n"));
+}
+
+TEST(CaseCodeTest, ADereferenceIsCode) {
+  EXPECT_TRUE(CaseCodeHeld("dcfs/t_test.cc", "TEST(A, B) {\n  *out = 1;\n}\n",
+                           "TEST(A, B) {\n  *out = 2;\n}\n",
+                           "@@ -2 +2 @@\n-  *out = 1;\n+  *out = 2;\n"));
+}
+
+TEST(CaseCodeTest, AnEditOfCommentsInsideABodyIsNotAChange) {
+  // `//`, `/* */` (several lines, with a `*` continuation) and a moved comment.
+  EXPECT_FALSE(CaseCodeHeld("dcfs/t_test.cc",
+                            "TEST(A, B) {\n  // old\n  Call(1);\n}\n",
+                            "TEST(A, B) {\n  // new\n  Call(1);\n}\n",
+                            "@@ -2 +2 @@\n-  // old\n+  // new\n"));
+  EXPECT_FALSE(CaseCodeHeld(
+      "dcfs/t_test.cc", "TEST(A, B) {\n  /* old\n   * text */\n  Call(1);\n}\n",
+      "TEST(A, B) {\n  /* new\n   * text */\n  Call(1);\n}\n",
+      "@@ -2,2 +2,2 @@\n-  /* old\n-   * text */\n+  /* new\n+   * text */\n"));
+  EXPECT_FALSE(CaseCodeHeld(
+      "dcfs/t_test.cc", "TEST(A, B) {\n  // note\n  Call(1);\n}\n",
+      "TEST(A, B) {\n  Call(1);\n  // note\n}\n",
+      "@@ -2,2 +2,2 @@\n-  // note\n-  Call(1);\n+  Call(1);\n+  // note\n"));
+}
+
+TEST(CaseCodeTest, APythonCaseIsComparedByteForByte) {
+  // Indentation is syntax: `g()` moved out of a `with` block.
+  EXPECT_TRUE(CaseCodeHeld(
+      "dcfs/x_test.py",
+      "class T(unittest.TestCase):\n  def test_a(self):\n    with a:\n"
+      "        f()\n        g()\n",
+      "class T(unittest.TestCase):\n  def test_a(self):\n    with a:\n"
+      "        f()\n    g()\n",
+      "@@ -5 +5 @@\n-        g()\n+    g()\n"));
+  // A comment, a docstring and a string are all text of the case.
+  EXPECT_TRUE(CaseCodeHeld(
+      "dcfs/x_test.py",
+      "class T(unittest.TestCase):\n  def test_a(self):\n    # old\n"
+      "    pass\n",
+      "class T(unittest.TestCase):\n  def test_a(self):\n    # new\n"
+      "    pass\n",
+      "@@ -3 +3 @@\n-    # old\n+    # new\n"));
+}
+
+TEST(CaseCodeTest, AShellFileIsComparedByteForByte) {
+  EXPECT_TRUE(
+      CaseHeldInShell("a\nb\n", "a b\n", "@@ -1,2 +1 @@\n-a\n-b\n+a b\n"));
+  EXPECT_TRUE(CaseHeldInShell("cat <<EOF\n# data 1\nEOF\n",
+                              "cat <<EOF\n# data 2\nEOF\n",
+                              "@@ -2 +2 @@\n-# data 1\n+# data 2\n"));
+  EXPECT_TRUE(CaseHeldInShell("cat <<EOF\nit's\nEOF\necho 1\n",
+                              "cat <<EOF\nit's\nEOF\necho 2\n",
+                              "@@ -4 +4 @@\n-echo 1\n+echo 2\n"));
+}
+
+TEST(CaseCodeTest, ALiteralOfACaseIsComparedByteForByte) {
+  // Whitespace and a `//` or `/*` inside a literal is its text.
+  EXPECT_TRUE(CaseCodeHeld("dcfs/t_test.cc",
+                           "TEST(A, B) {\n  f(\"a  b\");\n}\n",
+                           "TEST(A, B) {\n  f(\"a b\");\n}\n",
+                           "@@ -2 +2 @@\n-  f(\"a  b\");\n+  f(\"a b\");\n"));
+  // L'"' is a character literal (not a digit separator after a letter): the
+  // `//` of the string after it starts no comment, and g(2) is a change.
+  EXPECT_TRUE(CaseCodeHeld("dcfs/t_test.cc",
+                           "TEST(A, B) {\n  f(L'\"', \"http://x\"); g(1);\n}\n",
+                           "TEST(A, B) {\n  f(L'\"', \"http://x\"); g(2);\n}\n",
+                           "@@ -2 +2 @@\n-  f(L'\"', \"http://x\"); g(1);\n"
+                           "+  f(L'\"', \"http://x\"); g(2);\n"));
+  // A digit separator is one only inside a number.
+  EXPECT_TRUE(CaseCodeHeld("dcfs/t_test.cc",
+                           "TEST(A, B) {\n  f(1'000); // c\n  g(1);\n}\n",
+                           "TEST(A, B) {\n  f(1'000); // c\n  g(2);\n}\n",
+                           "@@ -3 +3 @@\n-  g(1);\n+  g(2);\n"));
+  // A comment after a number with a separator is no change.
+  EXPECT_FALSE(CaseCodeHeld(
+      "dcfs/t_test.cc", "TEST(A, B) {\n  f(1'000); // c\n  g(1);\n}\n",
+      "TEST(A, B) {\n  f(1'000); // d\n  g(1);\n}\n",
+      "@@ -2 +2 @@\n-  f(1'000); // c\n+  f(1'000); // d\n"));
+  // Whitespace between tokens is no change.
+  EXPECT_FALSE(CaseCodeHeld("dcfs/t_test.cc", "TEST(A, B) {\n  f(1, 2);\n}\n",
+                            "TEST(A, B) {\n  f(1,    2);\n}\n",
+                            "@@ -2 +2 @@\n-  f(1, 2);\n+  f(1,    2);\n"));
+}
+
+// A product commit's test, run in the harness question, may fail there and not
+// count: the product question must show it.
+TEST(QuestionTest, AProductCommitsTestThatFailsHereIsNotCounted) {
+  ScriptedRunner runner = CodeOnlyRunner(
+      "//dcfs:g1_test FAILED in 1s\n"
+      "//dcfs:g2_test PASSED in 1s\n",
+      kBazelTestsFailed);
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  Options options = TestsOnlyQuestion(runner);
+  options.uncounted_files = {"dcfs/g1_test.cc"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_FALSE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_uncounted, ElementsAre("//dcfs:g1_test"));
+  EXPECT_THAT(report.red_by_case, IsEmpty());
+}
+
+// A product commit's test that also reads a file a tests-only commit changes
+// (a data file) is still a product commit's test: its case source decides.
+TEST(QuestionTest, AProductCommitsTestReadingAnotherCommitsDataIsNotCounted) {
+  ScriptedRunner runner = CodeOnlyRunner(
+      "//dcfs:g1_test FAILED in 1s\n"
+      "//dcfs:g2_test PASSED in 1s\n",
+      kBazelTestsFailed);
+  runner.answers[DiffTree()] = Exit(0,
+                                    "A\tdcfs/g1_test.cc\n"
+                                    "A\tdcfs/g2_test.cc\n"
+                                    "A\tdcfs/testdata/d.txt\n"
+                                    "M\tdcfs/BUILD.bazel\n");
+  runner.graph = {TestRule("//dcfs:g1_test", {"//dcfs:g1_test.cc"},
+                           {"//dcfs:testdata/d.txt"}),
+                  TestRule("//dcfs:g2_test", {"//dcfs:g2_test.cc"})};
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  Options options = TestsOnlyQuestion(runner);
+  options.required_files.emplace_back("dcfs/testdata/d.txt");
+  options.tests_only_files.emplace_back("dcfs/testdata/d.txt");
+  options.uncounted_files = {"dcfs/g1_test.cc"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_FALSE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_uncounted, ElementsAre("//dcfs:g1_test"));
+  EXPECT_THAT(report.red_by_case, IsEmpty());
+}
+
+// A Starlark test source is a case source: a target of a product commit's
+// *_test.bzl is uncounted in the harness question like one of a .cc.
+TEST(QuestionTest, AProductCommitsStarlarkTestIsNotCountedHere) {
+  ScriptedRunner runner = StarlarkBesideTestsRunner();
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.bzl", "dcfs/BUILD.bazel"};
+  options.tests_only_files = {"dcfs/foo_test.bzl"};
+  options.uncounted_files = {"dcfs/foo_test.bzl"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_FALSE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_uncounted, Contains("//dcfs:foo_analysis_test"));
+  EXPECT_THAT(report.red_by_case, IsEmpty());
+}
+
+TEST(QuestionTest, ALenientTestThatFailsIsTheQuestionsRed) {
+  ScriptedRunner runner = CodeOnlyRunner(
+      "//dcfs:g1_test FAILED in 1s\n"
+      "//dcfs:g2_test PASSED in 1s\n",
+      kBazelTestsFailed);
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, TestsOnlyQuestion(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_case, ElementsAre("//dcfs:g1_test"));
+  EXPECT_THAT(report.reasons, IsEmpty());
+}
+
+TEST(QuestionTest, ALenientTestThatCannotBuildIsTheQuestionsRedByBuild) {
+  ScriptedRunner runner = CodeOnlyRunner(
+      "ERROR: /ws/dcfs/g1_test.cc:1:1: Compiling dcfs/g1_test.cc failed: "
+      "(Exit 1): clang failed\n"
+      "dcfs/g1_test.cc:1:1: error: unknown type name 'Foo'\n"
+      "//dcfs:g1_test FAILED TO BUILD\n"
+      "//dcfs:g2_test PASSED in 1s\n",
+      1);
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, TestsOnlyQuestion(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:g1_test"));
+}
+
+// What Bazel printed for E's harness question (a real run, 2026-12-13): every
+// result was up to date, so it listed no target, only "Executed 0 out of 2
+// tests: 2 tests pass." The targets passed: they were not left unfinished.
+TEST(QuestionTest, ARunThatListsNoTargetAndExitsZeroPassedThem) {
+  ScriptedRunner runner =
+      CodeOnlyRunner("Executed 0 out of 2 tests: 2 tests pass.\n", 0);
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  Options options = TestsOnlyQuestion(runner);
+  options.tests_only_files.clear();
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_THAT(report.at_first.passed,
+              UnorderedElementsAre("//dcfs:g1_test", "//dcfs:g2_test"));
+  EXPECT_THAT(report.reasons, Not(Contains(HasSubstr("did not finish"))));
+}
+
+TEST(QuestionTest, LenientTestsThatAllPassGiveTheQuestionNoRed) {
+  ScriptedRunner runner = CodeOnlyRunner(
+      "//dcfs:g1_test PASSED in 1s\n"
+      "//dcfs:g2_test PASSED in 1s\n",
+      0);
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, TestsOnlyQuestion(runner)));
+  EXPECT_FALSE(report.Accepted());
+  EXPECT_THAT(report.reasons,
+              Contains(HasSubstr("no required target of the question is red")));
 }
 
 TEST(CheckTest, ARangeOfTestsOnlyFilesNeedsOneRedTestAndNoMore) {

@@ -33,12 +33,24 @@ struct ToolArgs {
   std::vector<std::string> fixes_test;
   // The test files only tests-only commits change (Options::tests_only_files).
   std::vector<std::string> tests_only_files;
+  // The tests-only files whose red does not count in this question.
+  std::vector<std::string> uncounted_files;
+  // The files the question judges (Options::required_files).
+  bool question_mode = false;
+  std::vector<std::string> required_files;
+  // The trees `--non_test_files` and `--file_sides` judge the guest scripts by
+  // (empty: the commit and its parent): the range's TIP, and BASE.
+  std::string tip;
+  std::string base;
   // A file Bazel's whole output of the first run is appended to, so that a
   // refusal can be read (the history gate keeps it); empty: not kept.
   std::string bazel_log;
   // Prints the files `first` changes that are no tests (NonTestFiles), one per
   // line, instead of checking a slice; needs neither `last` nor the files.
   bool non_test_files = false;
+  // Prints each file `first` changes with its side (FileSides), `SIDE<TAB>PATH`
+  // per line, for a refusal to show why a commit is code.
+  bool file_sides = false;
 };
 
 // What the command writes and returns.
@@ -52,9 +64,15 @@ inline constexpr char kUsage[] =
     "usage: test_first_tool --first=REV --last=REV "
     "--test_graph=FILE --test_list=FILE --bazel_gate=FILE "
     "[--fixes_test=LABEL[,LABEL...]] [--tests_only_files=PATH[,PATH...]] "
+    "[--uncounted_files=PATH[,PATH...]] "
+    "[--question_mode] [--required_files=PATH[,PATH...]] "
     "[--bazel_log=FILE] "
     "[--bazel_flag=FLAG[,FLAG...]] [--workspace=DIR] [--buildozer=PROGRAM]\n"
-    "       test_first_tool --non_test_files --first=REV [--workspace=DIR]\n";
+    "       test_first_tool --non_test_files --first=REV [--tip=REV] "
+    "[--base=REV] "
+    "[--workspace=DIR]\n"
+    "       test_first_tool --file_sides --first=REV [--tip=REV] [--base=REV] "
+    "[--workspace=DIR]\n";
 
 ToolResult RunTool(const ToolArgs &args, CommandRunner &runner);
 

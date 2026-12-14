@@ -78,10 +78,28 @@ ToolResult ListNonTestFiles(const ToolArgs &args, CommandRunner &runner) {
     }
   }
   absl::StatusOr<std::vector<std::string>> files =
-      NonTestFiles(runner, args.first);
+      NonTestFiles(runner, args.first, args.tip, args.base);
   if (!files.ok()) return NoVerdict(files.status().ToString());
   std::string out;
   for (const std::string &file : *files) absl::StrAppend(&out, file, "\n");
+  return {.out = std::move(out)};
+}
+
+// The sides of `--file_sides` (ToolArgs::file_sides).
+ToolResult ListFileSides(const ToolArgs &args, CommandRunner &runner) {
+  if (args.first.empty()) return {.exit_code = 2, .err = kUsage};
+  if (!args.workspace.empty()) {
+    if (absl::Status moved = syscalls::chdir(args.workspace); !moved.ok()) {
+      return NoVerdict(absl::StrCat(args.workspace, ": ", moved.ToString()));
+    }
+  }
+  absl::StatusOr<std::vector<FileSide>> sides =
+      FileSides(runner, args.first, args.tip, args.base);
+  if (!sides.ok()) return NoVerdict(sides.status().ToString());
+  std::string out;
+  for (const FileSide &side : *sides) {
+    absl::StrAppend(&out, side.side, "\t", side.path, "\n");
+  }
   return {.out = std::move(out)};
 }
 
@@ -98,6 +116,7 @@ absl::Status KeepLog(const std::string &path, const std::string &text) {
 
 ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
   if (args.non_test_files) return ListNonTestFiles(args, runner);
+  if (args.file_sides) return ListFileSides(args, runner);
   if (args.first.empty() || args.last.empty() || args.test_graph.empty() ||
       args.test_list.empty() || args.bazel_gate.empty()) {
     return {.exit_code = 2, .err = kUsage};
@@ -133,7 +152,10 @@ ToolResult RunTool(const ToolArgs &args, CommandRunner &runner) {
                      .test_graph = std::move((*texts)[0]),
                      .test_list = std::move((*texts)[1]),
                      .fixes_test = args.fixes_test,
-                     .tests_only_files = args.tests_only_files};
+                     .tests_only_files = args.tests_only_files,
+                     .uncounted_files = args.uncounted_files,
+                     .question_mode = args.question_mode,
+                     .required_files = args.required_files};
   absl::StatusOr<Report> report = Check(runner, options);
   if (!report.ok()) return NoVerdict(report.status().ToString());
   if (absl::Status kept = KeepLog(args.bazel_log, report->at_first.output);

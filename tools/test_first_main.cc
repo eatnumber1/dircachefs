@@ -55,17 +55,40 @@ ABSL_FLAG(std::vector<std::string>, fixes_test, {},
           "The existing tests a `Fixes-test:` trailer names, comma-separated; "
           "they run at --first with the tests it changes (alone, if it "
           "changes none) and each must fail there.");
+ABSL_FLAG(std::vector<std::string>, uncounted_files, {},
+          "The --tests_only_files whose red does not count in this question "
+          "(a product commit's tests, run in the harness question).");
 ABSL_FLAG(std::vector<std::string>, tests_only_files, {},
           "The test files of --first that only commits changing no code "
           "touch, comma-separated: their tests run but need not each fail "
           "(the range needs one failing test, and every test that ran an "
           "added or changed case must fail).");
+ABSL_FLAG(bool, question_mode, false,
+          "--first is the tip's tree with one kind of the range's code put "
+          "back as the base has it (the history gate's question); see "
+          "--required_files.");
+ABSL_FLAG(std::vector<std::string>, required_files, {},
+          "The question mode: --first is the tip's tree with one kind of the "
+          "range's code put back as the base has it, and these are the files "
+          "(tests, their data, BUILD files) it judges; a target that cannot "
+          "build there is red, a package that does not load is refused.");
+ABSL_FLAG(std::string, tip, "",
+          "With --non_test_files or --file_sides: the range's TIP, whose tree "
+          "says which guest scripts a test names (default: --first).");
+ABSL_FLAG(std::string, base, "",
+          "With --non_test_files or --file_sides: the range's BASE, whose tree "
+          "says it for a guest script the range deletes (default: the parent "
+          "of --first).");
 ABSL_FLAG(std::string, bazel_log, "",
           "A file to append Bazel's whole output of the run at --first to.");
 ABSL_FLAG(bool, non_test_files, false,
           "Print the files --first changes that are neither tests nor their "
           "evidence, one per line, and check nothing (tools/history_gate.sh "
           "splits a commit by them).");
+ABSL_FLAG(bool, file_sides, false,
+          "Print each file --first changes with the side it is counted on "
+          "(code, test source, test data, ...), `SIDE<TAB>PATH` per line, and "
+          "check nothing (tools/history_gate.sh shows it in a refusal).");
 // NOLINTEND(misc-use-internal-linkage)
 
 namespace {
@@ -104,8 +127,14 @@ int main(int argc, char **argv, char **envp) {
       .bazel_gate = absl::GetFlag(FLAGS_bazel_gate),
       .fixes_test = absl::GetFlag(FLAGS_fixes_test),
       .tests_only_files = absl::GetFlag(FLAGS_tests_only_files),
+      .uncounted_files = absl::GetFlag(FLAGS_uncounted_files),
+      .question_mode = absl::GetFlag(FLAGS_question_mode),
+      .required_files = absl::GetFlag(FLAGS_required_files),
+      .tip = absl::GetFlag(FLAGS_tip),
+      .base = absl::GetFlag(FLAGS_base),
       .bazel_log = absl::GetFlag(FLAGS_bazel_log),
-      .non_test_files = absl::GetFlag(FLAGS_non_test_files)};
+      .non_test_files = absl::GetFlag(FLAGS_non_test_files),
+      .file_sides = absl::GetFlag(FLAGS_file_sides)};
   if (args.workspace.empty()) {
     args.workspace = Env(envp, "BUILD_WORKSPACE_DIRECTORY");
   }

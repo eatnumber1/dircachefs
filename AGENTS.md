@@ -75,9 +75,41 @@ code, not as rules. Each item below links the rule files it replaces.
 
    It judges the range once, not each commit (russ, 2026-12-12: "I want
    to change how the gate works. A full stack should be tests-first, not
-   each commit"; and "Also, cached passes count"). BEFORE: the tests the
-   range adds or changes are put on MAIN's code and must fail there; the
-   commits may come in any order, and none need build or pass alone.
+   each commit"; and "Also, cached passes count"). BEFORE: each question
+   runs the range's tests on the tip with one kind of the range's code put
+   back as the base has it; a test that fails or cannot build there is
+   red. The commits may come in any order, and none need build or pass
+   alone. A test is a test source (`*_test.*`, a guest test's own script,
+   the `formal/` known-bug and limitation specs and `MC_*.cfg`), the data
+   it reads (`testdata/`; under `test/`, the expected-outcome lists and
+   budgets; the pynfs baseline and `formal/trace_tests/` logs and `.cfg`
+   files) or a BUILD file; a guest script is a test's own if a test names
+   it, or only tests' scripts source it (idle.sh), in the TIP's tree.
+   Everything else is code: product code, and harness code under `test/`
+   and `testonly/` (the invariant checker, the runners, the guest
+   libraries, the macros, `formal/*.bzl`, `formal/trace_validate.sh`),
+   which needs a test that fails first (russ, 2026-12-13: "I thought we
+   were a TDD project. What have you been doing if not tests first?").
+   The product question puts back the product files of unwaived commits,
+   the harness question their harness files; nothing else differs from
+   the tip (tests, data, BUILD files, docs, the other kind of code and
+   every file of a commit that declares no behaviour change), so a target
+   that fails there, or cannot build, fails for want of that code; a red
+   by build may be no more than the test needing the new helper, and
+   counts only for a target that holds a case the range adds or changes
+   (else it is said not to count). A package that does not load, or a
+   target that does not analyse, there is red by build too, with the
+   hint to land the macro or rule change first, by itself. Each question
+   needs one counted red, and a target that passed having run a case of
+   the range must be red in another question, or the range is refused.
+   A file that a waived and an unwaived commit both change refuses the
+   range: land the waived commit first. The workspace files
+   (`MODULE.bazel`, `.bazelrc`, `.bazelversion`, `WORKSPACE`) are product
+   code. Limit (F1506): a BUILD change that alters a rule that is no test
+   (MAIN_DEPS, a dep, copts) is never put back, so a behaviour change
+   made only there is judged by AFTER alone. A change of the pynfs
+   baseline or `formal/trace_tests/` alone is tests-only (the weakens
+   check, row F1520, guards the lists).
    AFTER: at TIP, the whole tree's tests run through Bazel, with
    `--keep_going`, and a result Bazel serves from its cache is a pass. So
    the gate is only as green as main: a test that fails intermittently on

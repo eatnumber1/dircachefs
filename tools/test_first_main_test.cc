@@ -71,7 +71,10 @@ echo "git $* (in $(pwd))" >> /tmp/fake-calls
 case "$1 $2" in
   "rev-parse --abbrev-ref") echo main ;;
   "rev-parse --verify") echo aaaa ;;
-  "diff-tree --no-commit-id") printf 'A\tdcfs/x_test.cc\n' ;;
+  "-c core.quotePath=false")
+    case "$3 $4" in
+      "diff-tree --no-commit-id") printf 'A\tdcfs/x_test.cc\n' ;;
+    esac ;;
 esac
 )sh";
 constexpr char kFakeBazel[] = R"sh(#!/bin/sh

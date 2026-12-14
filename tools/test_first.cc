@@ -17,6 +17,7 @@
 #include "absl/container/btree_set.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
@@ -46,19 +47,58 @@ constexpr std::array<std::string_view, 3> kTestSuffixes = {
 // it (`rbuildfiles`), where `rdeps` reports an error (a .bzl file is no
 // target, "not declared in package").
 constexpr std::string_view kStarlarkTestSuffix = "_test.bzl";
-// Directories that hold only tests, their data or test-only helpers.
-constexpr std::array<std::string_view, 2> kTestDirectories = {"testdata",
-                                                              "testonly"};
-// Trees that are tests throughout: the QEMU suite and its guest scripts, and
-// the TLA+ configurations of known bugs and limitations.
-constexpr std::array<std::string_view, 3> kTestTrees = {
-    "test/", "formal/known_bugs/", "formal/limitations/"};
+// Directories that hold only test data (russ, 2026-12-13: "I thought we were a
+// TDD project. What have you been doing if not tests first?"): the code that
+// gives a verdict, test infrastructure under test/ and testonly/ included, is
+// code, and BEFORE leaves it on BASE.
+constexpr std::string_view kDataDirectory = "testdata";
+// The trees whose files are the test itself: the TLA+ configurations of known
+// bugs and limitations.
+constexpr std::array<std::string_view, 2> kSpecTrees = {"formal/known_bugs/",
+                                                        "formal/limitations/"};
+// The QEMU suite's tree and its guest scripts.
+constexpr std::string_view kQemuTree = "test/";
 // What the weakens check calls test code (IsWeakensTestFile): the set it had
 // before the gate split test code from harness, kept exactly.
 constexpr std::array<std::string_view, 2> kWeakensDirectories = {"testdata",
                                                                  "testonly"};
 constexpr std::array<std::string_view, 3> kWeakensTrees = {
     "test/", "formal/known_bugs/", "formal/limitations/"};
+constexpr std::string_view kGuestTree = "test/qemu/guest/";
+constexpr std::string_view kShellSuffix = ".sh";
+// What a Starlark test file loads: skylib's unit and analysis testing
+// (lib/unittest.bzl) or its diff_test. A `*_test.bzl` that loads neither is a
+// macro that makes tests (test/qemu/qemu_test.bzl), which is code.
+constexpr std::string_view kUnittestLoad = "@bazel_skylib//lib:unittest.bzl";
+constexpr std::string_view kDiffTestLoad = "@bazel_skylib//rules:diff_test.bzl";
+// Expectation tables outside test/ that tests read and nothing else does: the
+// pynfs baseline of expected failures, and the traces and model-check
+// configurations of formal/trace_tests/.
+constexpr std::string_view kPynfsBaseline = "third_party/pynfs/baseline.txt";
+constexpr std::string_view kTraceTests = "formal/trace_tests/";
+constexpr std::string_view kFormalTree = "formal/";
+constexpr std::string_view kTraceValidate = "formal/trace_validate.sh";
+// The scripts every guest script sources, and the image's own.
+constexpr std::string_view kGuestLibrary = "lib.sh";
+constexpr std::string_view kGuestLibrarySuffix = "_lib.sh";
+constexpr std::string_view kGuestInit = "init";
+// The expected-outcome lists and budgets the QEMU tests read, by suffix and by
+// file name, under test/: test data, which the weakens check reads for a
+// loosened entry (F1520).
+constexpr std::array<std::string_view, 10> kDataSuffixes = {
+    ".expected_failures",
+    ".notrun",
+    ".backing_failures",
+    ".backing_divergences",
+    ".expected_divergences",
+    ".excluded",
+    ".slow",
+    ".skipped_reasons",
+    ".checks",
+    ".golden"};
+constexpr std::array<std::string_view, 5> kDataNames = {
+    "io_budgets.txt", "cpu_budgets.txt", "request_budgets.txt",
+    "syscall_budgets.txt", "test_needs.txt"};
 // The fixtures of the clang-query matchers and of clang-tidy
 // (tools/style_matchers/BUILD.bazel globs every .cc there as input of the style
 // checks' tests): `*_bad.cc`, `*_good.cc` and `tidy_*.cc`. The `.query` files
@@ -95,7 +135,8 @@ bool IsStarlarkTest(std::string_view path) {
   return path.ends_with(kStarlarkTestSuffix);
 }
 
-// A test's own source, as against its data and helpers.
+// A test's own source, as against its data and helpers: a file whose own
+// content is the test.
 bool IsTestSource(std::string_view path) {
   return absl::c_any_of(kTestSuffixes, [&](std::string_view suffix) {
     return path.ends_with(suffix);
@@ -105,6 +146,38 @@ bool IsTestSource(std::string_view path) {
 bool HasDirectory(std::string_view path, std::string_view directory) {
   return absl::StrContains(absl::StrCat("/", path),
                            absl::StrCat("/", directory, "/"));
+}
+
+bool IsGuestScriptCandidate(std::string_view path) {
+  if (!path.starts_with(kGuestTree) || !path.ends_with(kShellSuffix)) {
+    return false;
+  }
+  std::string_view name = path.substr(kGuestTree.size());
+  return !absl::StrContains(name, '/') && name != kGuestLibrary &&
+         !name.ends_with(kGuestLibrarySuffix) && name != kGuestInit;
+}
+
+bool IsTestData(std::string_view path) {
+  if (HasDirectory(path, kDataDirectory) || path == kPynfsBaseline) return true;
+  if (path.starts_with(kTraceTests)) {
+    return path.ends_with(".log") || path.ends_with(".cfg");
+  }
+  if (!path.starts_with(kQemuTree)) return false;
+  std::string_view name = path.substr(path.rfind('/') + 1);
+  return absl::c_linear_search(kDataNames, name) ||
+         absl::c_any_of(kDataSuffixes, [&](std::string_view suffix) {
+           return name.ends_with(suffix);
+         });
+}
+
+// The macros and launcher glue of the trace tests of formal/ (formal/trace.bzl
+// defines the tla_trace_test rule, formal/trace_validate.sh runs the check):
+// harness code, as test/qemu/qemu_test.bzl is, not product.
+bool IsFormalHarness(std::string_view path) {
+  if (!path.starts_with(kFormalTree)) return false;
+  std::string_view rest = path.substr(kFormalTree.size());
+  return (rest.ends_with(".bzl") && !absl::StrContains(rest, '/')) ||
+         path == kTraceValidate;
 }
 
 // A character that can continue a name; a dot continues it only when a name
@@ -163,10 +236,14 @@ struct Change {
 
 // The test files of a first commit.
 struct Changes {
-  std::vector<std::string> files;           // paths
-  std::vector<std::string> labels;          // their Bazel labels
+  std::vector<std::string> files;   // paths
+  std::vector<std::string> labels;  // their Bazel labels
+  // The label of each file of `files`, in step with it: empty for a Starlark
+  // test file, which has none.
+  std::vector<std::string> file_labels;
   std::vector<std::string> source_labels;   // the labels of the test sources
   std::vector<std::string> starlark_files;  // Starlark test files, no label
+  std::vector<std::string> added_files;     // the files the commit adds
   std::vector<std::string>
       build_packages;  // packages whose BUILD.bazel changed
 };
@@ -189,10 +266,247 @@ absl::StatusOr<std::vector<Change>> ChangedFiles(CommandRunner &runner,
                                                  const std::string &commit) {
   ASSIGN_OR_RETURN(
       std::string text,
-      Capture(runner, {"git", "diff-tree", "--no-commit-id", "--name-status",
-                       "-r", "--no-renames", "--root", commit}));
+      Capture(runner, {"git", "-c", "core.quotePath=false", "diff-tree",
+                       "--no-commit-id", "--name-status", "-r", "--no-renames",
+                       "--root", commit}));
   return ParseChanges(text);
 }
+
+// The names (basenames) of the guest scripts that a test positively names at
+// the tree `rev`: `guest_script = "guest/NAME.sh"` and `e2e_script = "NAME.sh"`
+// of the BUILD files and macros under test/, and the keys of a dict of scripts
+// the BUILD file runs (TRACED_GUEST_SCRIPTS). Nothing else makes a guest script
+// a test's own: a helper that no test names is code, however it is sourced.
+absl::StatusOr<absl::btree_set<std::string>> NamedGuestScripts(
+    CommandRunner &runner, const std::string &rev) {
+  std::string pattern = absl::StrCat(
+      R"((guest_script|e2e_script)[[:space:]]*=[[:space:]]*"[A-Za-z0-9_./-]+)",
+      R"(\.sh"|^[[:space:]]*"[a-z0-9_]+":[[:space:]]*dict\()");
+  std::vector<std::string> argv = {"git",
+                                   "grep",
+                                   "-h",
+                                   "-o",
+                                   "-E",
+                                   pattern,
+                                   rev,
+                                   "--",
+                                   ":(glob)test/**/BUILD.bazel",
+                                   ":(glob)test/**/*.bzl"};
+  ASSIGN_OR_RETURN(CommandResult grep, runner.Run(argv));
+  // Exit 1 is no line at all.
+  if (grep.exit_code > 1) {
+    return InternalErrorBuilder()
+           << "git grep of the guest tests failed: " << grep.output;
+  }
+  absl::btree_set<std::string> names;
+  for (std::string_view line : absl::StrSplit(grep.output, '\n')) {
+    size_t close = line.rfind('"');
+    if (close == std::string_view::npos || close == 0) continue;
+    size_t open = line.rfind('"', close - 1);
+    if (open == std::string_view::npos) continue;
+    std::string_view quoted = line.substr(open + 1, close - open - 1);
+    quoted = quoted.substr(quoted.rfind('/') + 1);
+    names.insert(quoted.ends_with(kShellSuffix)
+                     ? std::string(quoted)
+                     : absl::StrCat(quoted, kShellSuffix));
+  }
+  return names;
+}
+
+// A character a file name does not start after or end before: the word the
+// name is in would be another one (my_lib.sh, xfstests.shard.awk). The same
+// reading as test/qemu/guest_closure.cc's NamesHere.
+bool InScriptWord(char c) {
+  return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '_' ||
+         c == '.' || c == '-';
+}
+
+bool LineNamesScript(std::string_view line, std::string_view name) {
+  for (size_t at = line.find(name); at != std::string_view::npos;
+       at = line.find(name, at + 1)) {
+    size_t end = at + name.size();
+    if ((at == 0 || !InScriptWord(line[at - 1])) &&
+        (end == line.size() || !InScriptWord(line[end]))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The guest scripts of the tree `rev` that are only the bodies of tests: named
+// by no test, but named (in a line that is not a comment) by scripts that are
+// all tests' own and by nothing else (not guest/lib.sh, guest/init or a
+// *_lib.sh): idle.sh is what idle_long.sh and idle_short.sh source. Applied
+// once, over the scripts `named` tests name. One that a library or the image
+// also names is a helper (systemd_install.sh, which init names).
+struct Sourcing {
+  absl::btree_set<std::string> files;
+  // The scripts that name each script in a line that is not a comment.
+  absl::btree_map<std::string, absl::btree_set<std::string>> namers;
+};
+
+// Reads the output of `git grep -e ""` of the guest scripts at `prefix`.
+Sourcing ReadSourcing(std::string_view output, std::string_view prefix) {
+  Sourcing sourcing;
+  std::vector<std::pair<std::string, std::string>> lines;
+  for (std::string_view line : absl::StrSplit(output, '\n')) {
+    if (!absl::ConsumePrefix(&line, prefix)) continue;
+    size_t colon = line.find(':');
+    if (colon == std::string_view::npos) continue;
+    std::string file(line.substr(0, colon));
+    std::string_view text =
+        absl::StripLeadingAsciiWhitespace(line.substr(colon + 1));
+    sourcing.files.insert(file);
+    if (!text.starts_with("#")) lines.emplace_back(file, std::string(text));
+  }
+  for (const auto &[from, text] : lines) {
+    for (const std::string &name : sourcing.files) {
+      if (name != from && name != kGuestInit && LineNamesScript(text, name)) {
+        sourcing.namers[name].insert(from);
+      }
+    }
+  }
+  return sourcing;
+}
+
+absl::StatusOr<absl::btree_set<std::string>> GuestScriptBodies(
+    CommandRunner &runner, const std::string &rev,
+    const absl::btree_set<std::string> &named) {
+  std::vector<std::string> argv = {"git",
+                                   "grep",
+                                   "-I",
+                                   "--no-color",
+                                   "-e",
+                                   "",
+                                   rev,
+                                   "--",
+                                   ":(glob)test/qemu/guest/*.sh",
+                                   "test/qemu/guest/init"};
+  ASSIGN_OR_RETURN(CommandResult grep, runner.Run(argv));
+  if (grep.exit_code > 1) {
+    return InternalErrorBuilder()
+           << "git grep of the guest scripts failed: " << grep.output;
+  }
+  Sourcing sourcing =
+      ReadSourcing(grep.output, absl::StrCat(rev, ":", kGuestTree));
+  absl::btree_set<std::string> bodies;
+  for (const auto &[name, from] : sourcing.namers) {
+    bool library = name == kGuestLibrary || name.ends_with(kGuestLibrarySuffix);
+    if (named.contains(name) || library) continue;
+    if (absl::c_all_of(from, [&](const std::string &namer) {
+          return named.contains(namer);
+        })) {
+      bodies.insert(name);
+    }
+  }
+  return bodies;
+}
+
+// Whether `text` has a `load(` statement whose first argument is `label`: a
+// label named in a comment or a docstring is no load.
+bool LoadsLabel(std::string_view text, std::string_view label) {
+  constexpr std::string_view kLoad = "load(";
+  for (size_t pos = 0; pos < text.size();) {
+    size_t end = text.find('\n', pos);
+    if (end == std::string_view::npos) end = text.size();
+    std::string_view line = text.substr(pos, end - pos);
+    size_t indent = line.find_first_not_of(" \t");
+    if (indent != std::string_view::npos &&
+        line.substr(indent).starts_with(kLoad)) {
+      std::string_view rest = absl::StripLeadingAsciiWhitespace(
+          text.substr(pos + indent + kLoad.size()));
+      if (!rest.empty() && (rest[0] == '"' || rest[0] == '\'')) {
+        char quote = rest[0];
+        rest.remove_prefix(1);
+        if (rest.substr(0, rest.find(quote)) == label) return true;
+      }
+    }
+    pos = end + 1;
+  }
+  return false;
+}
+
+// The trees a classification reads: the range's TIP, where a script is named by
+// a test or is not, and BASE, for a file the range deletes. Decided once for
+// the whole range, so that how the commits split it picks no side.
+struct Trees {
+  std::string tip;
+  std::string base;
+};
+
+// Which side of the test-first rule each file of a commit is on. Pure
+// classification is IsTestFile's; two things only the tree can say refine it:
+// a `*_test.bzl` is a test only if it loads a test framework (the QEMU
+// suite's macros are named like tests), and a guest script is a test's own
+// only if a test names it (NamedGuestScripts) in the tree of the TIP, or of
+// BASE when the range deletes it. The tree is read lazily, once.
+class SideJudge {
+ public:
+  SideJudge(CommandRunner &runner, std::string commit, Trees trees)
+      : runner_(runner), commit_(std::move(commit)), trees_(std::move(trees)) {}
+
+  absl::StatusOr<bool> IsTest(const Change &change) {
+    if (!IsTestFile(change.path)) return false;
+    if (IsStarlarkTest(change.path)) {
+      // The macros of the QEMU suite are named like tests (qemu_test.bzl):
+      // only a file that loads a test framework is a test.
+      ASSIGN_OR_RETURN(
+          std::string text,
+          Capture(runner_,
+                  {"git", "show",
+                   absl::StrCat(commit_, change.status == 'D' ? "^" : "", ":",
+                                change.path)}));
+      return LoadsLabel(text, kUnittestLoad) || LoadsLabel(text, kDiffTestLoad);
+    }
+    if (!IsGuestScriptCandidate(change.path) || IsTestSource(change.path)) {
+      return true;
+    }
+    return IsNamedGuestScript(change.path, change.status == 'D');
+  }
+
+  // Whether the guest script `path` is some test's own, at the tree of the TIP
+  // (of BASE for a deleted one).
+  absl::StatusOr<bool> IsNamedGuestScript(std::string_view path, bool deleted) {
+    const std::string &tree = deleted ? trees_.base : trees_.tip;
+    std::optional<absl::btree_set<std::string>> &named =
+        deleted ? at_base_ : at_tip_;
+    if (!named.has_value()) {
+      ASSIGN_OR_RETURN(named, NamedGuestScripts(runner_, tree));
+    }
+    std::string name(path.substr(kGuestTree.size()));
+    if (named->contains(name)) return true;
+    // Not named by a test: still a test's own if it is only the body of some.
+    std::optional<absl::btree_set<std::string>> &bodies =
+        deleted ? bodies_base_ : bodies_tip_;
+    if (!bodies.has_value()) {
+      ASSIGN_OR_RETURN(bodies, GuestScriptBodies(runner_, tree, *named));
+    }
+    return bodies->contains(name);
+  }
+
+  // IsTest for a path alone, for the callers that list files without a status;
+  // an error of the tree is kept and returned by `status()`.
+  bool IsTestPath(std::string_view path) {
+    absl::StatusOr<bool> is_test =
+        IsTest({.status = 'M', .path = std::string(path)});
+    if (!is_test.ok()) {
+      if (status_.ok()) status_ = is_test.status();
+      return false;
+    }
+    return *is_test;
+  }
+  absl::Status status() const { return status_; }
+
+ private:
+  CommandRunner &runner_;
+  std::string commit_;
+  Trees trees_;
+  std::optional<absl::btree_set<std::string>> at_tip_;
+  std::optional<absl::btree_set<std::string>> at_base_;
+  std::optional<absl::btree_set<std::string>> bodies_tip_;
+  std::optional<absl::btree_set<std::string>> bodies_base_;
+  absl::Status status_;
+};
 
 // The Bazel label of `path` in `commit`: the package is the nearest directory
 // with a BUILD.bazel.
@@ -371,6 +685,21 @@ absl::Status Detach(CommandRunner &runner, const std::string &commit) {
       .status();
 }
 
+// A run that exits 0 passed every target it was given, though Bazel prints no
+// line for one it did not execute (it ends "Executed 0 out of 2 tests: 2 tests
+// pass."): name those as passed.
+void NameUnlistedAsPassed(const std::vector<std::string> &targets,
+                          bool tag_filtered, Stage &stage) {
+  for (const std::string &target : targets) {
+    bool listed = absl::c_linear_search(stage.passed, target) ||
+                  absl::c_linear_search(stage.skipped, target) ||
+                  absl::c_linear_search(stage.unfinished, target);
+    if (listed) continue;
+    // Under a tag filter an unlisted target may be one the filter excluded.
+    (tag_filtered ? stage.excluded : stage.passed).push_back(target);
+  }
+}
+
 // `bazel test` of `targets` at the commit checked out.
 absl::StatusOr<Stage> Test(CommandRunner &runner, const std::string &commit,
                            const Options &options,
@@ -396,6 +725,13 @@ absl::StatusOr<Stage> Test(CommandRunner &runner, const std::string &commit,
       .output = result.output};
   absl::c_move(TargetsWithVerdict(result.output, "NO", "STATUS"),
                std::back_inserter(stage.unfinished));
+  if (outcome == Outcome::kPassed) {
+    bool tag_filtered =
+        absl::c_any_of(options.bazel_flags, [](const auto &flag) {
+          return absl::StrContains(flag, "--test_tag_filters");
+        });
+    NameUnlistedAsPassed(targets, tag_filtered, stage);
+  }
   if (stage.skipped.empty()) return stage;
   // The notice makes the build fail (exit 1) though nothing else did: judge
   // what is left. An error of another reason stays, and with it the failure.
@@ -612,6 +948,17 @@ struct AddedTest {
 // What the build files of the packages that changed say in the first commit.
 struct BuildChanges {
   std::vector<std::string> reasons;  // a rule that may not change there
+  // The packages whose BUILD file does not load on the tree, by package, with
+  // the line of the error: in a question their targets are red for want of the
+  // code put back; for a slice of tests the range is refused (`reasons`).
+  absl::flat_hash_map<std::string, std::string> unloadable;
+  // The targets of those packages the question holds, by label, with the line.
+  absl::flat_hash_map<std::string, std::string> unloadable_targets;
+  // The question mode (Options::required_files): the tree is the tip's.
+  bool tip_tree = false;
+  // The kind of each named statement of the BUILD files at the first commit,
+  // by label: which targets a Starlark test file's symbols make.
+  absl::flat_hash_map<std::string, std::string> kinds;
   // The `*_test` rules the BUILD files add, but not the manual helpers that run
   // no test source of the slice. The test graph is main's, so it has no entry
   // for them.
@@ -724,6 +1071,17 @@ absl::Status AddedTests(CommandRunner &runner, const std::string &buildozer,
   return absl::OkStatus();
 }
 
+// The double-quoted strings of a printed value or a statement: a string, a list
+// or a select.
+std::vector<std::string> QuotedStrings(std::string_view value) {
+  std::vector<std::string> strings;
+  std::vector<std::string_view> parts = absl::StrSplit(value, '"');
+  for (size_t i = 1; i < parts.size(); i += 2) {
+    strings.emplace_back(parts[i]);
+  }
+  return strings;
+}
+
 // What the first commit's diff of the BUILD file of `package` says: the
 // targets it adds or changes when `want_touched`, and whether the rules it
 // makes must be read from Bazel's evaluation of the file: it has calls
@@ -743,8 +1101,9 @@ absl::StatusOr<bool> ReadBuildDiff(CommandRunner &runner,
   // The diff of the first commit is against its parent.
   ASSIGN_OR_RETURN(
       std::string diff,
-      Capture(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
-                       "--no-renames", "--root", first, "--", path}));
+      Capture(runner,
+              {"git", "-c", "core.quotePath=false", "diff-tree", "-p", "-U0",
+               "--no-commit-id", "--no-renames", "--root", first, "--", path}));
   ASSIGN_OR_RETURN(std::vector<Hunk> hunks, ParseHunks(diff));
   bool evaluate = unnamed && !CodeOutsideRules(hunks, was, is, path).empty();
   if (want_touched) {
@@ -777,16 +1136,6 @@ struct EvaluatedRule {
   // absolute as Bazel prints them.
   std::vector<std::string> reads;
 };
-
-// The double-quoted strings of a printed value: a string, a list or a select.
-std::vector<std::string> QuotedStrings(std::string_view value) {
-  std::vector<std::string> strings;
-  std::vector<std::string_view> parts = absl::StrSplit(value, '"');
-  for (size_t i = 1; i < parts.size(); i += 2) {
-    strings.emplace_back(parts[i]);
-  }
-  return strings;
-}
 
 // The parts of `PATH:LINE:COLUMN` split at its colons, at least.
 constexpr size_t kLocationParts = 3;
@@ -875,6 +1224,175 @@ absl::StatusOr<std::vector<EvaluatedRule>> ParseEvaluatedRules(
   return rules;
 }
 
+// Whether the text of a failed Bazel command says what is wrong with the tree:
+// a package that does not load, a target that does not analyse, a compile or
+// link error. Anything else (the admission tool refusing, a server that died,
+// a key, a timeout) is no fact about the tree: no verdict.
+// Whether a line carries a compiler or linker diagnostic of the tree: a
+// `file:line:col: error:` of a compiler, an `undefined reference`, or the
+// linker's own `ld.lld: error:`.
+bool HasDiagnostic(std::string_view text) {
+  if (absl::StrContains(text, "undefined reference") ||
+      absl::StrContains(text, "ld.lld: error:")) {
+    return true;
+  }
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    for (size_t at = line.find(": error:"); at != std::string_view::npos;
+         at = line.find(": error:", at + 1)) {
+      // `path:12:3: error:`: digits before the colon, after another colon.
+      if (at > 0 &&
+          absl::ascii_isdigit(static_cast<unsigned char>(line[at - 1]))) {
+        return true;
+      }
+    }
+    if (absl::StrContains(line, "fatal error:") &&
+        absl::StrContains(line, ".h")) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// One action (or load, or analysis) that failed, as Bazel prints it: an
+// `ERROR: <where>: <what> failed: <why>` line and the lines of the action's own
+// output after it (its diagnostics), up to the next ERROR, INFO, summary or
+// test log.
+struct FailedAction {
+  std::string line;
+  std::string diagnostics;
+  bool open = true;
+};
+
+// The ERROR lines of Bazel that end a run and say nothing of any action.
+bool IsRunSummary(std::string_view line) {
+  return absl::StrContains(line, "Build did NOT complete successfully") ||
+         absl::StrContains(line, "command succeeded, but there were errors") ||
+         absl::StrContains(line, "command succeeded, but not all targets") ||
+         absl::StrContains(line, "contains an error and its package is in") ||
+         absl::StrContains(line, "No test targets were found");
+}
+
+bool EndsActionOutput(std::string_view line) {
+  return line.starts_with("INFO:") || line.starts_with("WARNING:") ||
+         line.starts_with("FAIL:") || line.starts_with("//") ||
+         line.starts_with("Executed ") || line.starts_with("There were ") ||
+         line.starts_with("Target ") || line.starts_with("FAILED:");
+}
+
+// The failed actions of a run's output. The logs of failing tests (the blocks
+// between "==== Test output for" and a line of equal signs) are no action's:
+// they are never read for markers of the tree or of the infrastructure.
+// The line of exactly 80 equal signs that closes a test log.
+bool ClosesTestLog(std::string_view line) {
+  // Bazel's footer is exactly 80 equal signs; Python's unittest prints 70
+  // before each failure it reports, inside the log.
+  constexpr size_t kRuleWidth = 80;
+  return line.size() == kRuleWidth &&
+         line.find_first_not_of('=') == std::string_view::npos;
+}
+
+std::vector<FailedAction> FailedActions(std::string_view output) {
+  std::vector<FailedAction> actions;
+  bool in_test_log = false;
+  for (std::string_view line : absl::StrSplit(output, '\n')) {
+    if (in_test_log) {
+      in_test_log = !ClosesTestLog(line);
+    } else if (line.starts_with("==================== Test output for")) {
+      in_test_log = true;
+    } else if (line.starts_with("ERROR: ")) {
+      if (!IsRunSummary(line)) actions.push_back({.line = std::string(line)});
+    } else if (!actions.empty() && actions.back().open) {
+      if (EndsActionOutput(line)) {
+        actions.back().open = false;
+      } else {
+        absl::StrAppend(&actions.back().diagnostics, line, "\n");
+      }
+    }
+  }
+  return actions;
+}
+
+enum class FailureKind { kTree, kInfrastructure, kUnknown };
+
+// What one failed action says: of the infrastructure when its own reason (the
+// text after "failed:") is one (the executor, a lost input, a kill, a
+// deadline); of the tree when it is a package that does not load, a target that
+// does not analyse, a missing input, or its own output carries a compiler or
+// linker diagnostic; anything else says nothing.
+FailureKind ClassifyAction(const FailedAction &action) {
+  constexpr std::array<std::string_view, 9> kInfrastructure = {
+      "(Exit 34)",
+      "Remote Execution Failure",
+      "UNAVAILABLE",
+      "DEADLINE_EXCEEDED",
+      "RESOURCE_EXHAUSTED",
+      "Lost inputs",
+      "Exec failed due to IOException",
+      "Killed",
+      "PERMISSION_DENIED"};
+  constexpr std::array<std::string_view, 10> kTree = {
+      "error loading package",
+      "package contains errors",
+      "no such package",
+      "no such target",
+      "no such attribute",
+      "Analysis of target",
+      "missing input file",
+      "Traceback",
+      "Error in ",
+      "does not contain symbol"};
+  std::string_view line = action.line;
+  constexpr std::string_view kFailedMarker = " failed: ";
+  size_t failed = line.find(kFailedMarker);
+  std::string_view reason = failed == std::string_view::npos
+                                ? line
+                                : line.substr(failed + kFailedMarker.size());
+  if (absl::c_any_of(kInfrastructure, [&](std::string_view marker) {
+        return absl::StrContains(reason, marker);
+      })) {
+    return FailureKind::kInfrastructure;
+  }
+  std::string text = absl::StrCat(action.line, "\n", action.diagnostics);
+  if (HasDiagnostic(action.diagnostics) || HasDiagnostic(action.line) ||
+      absl::c_any_of(kTree, [&](std::string_view marker) {
+        return absl::StrContains(text, marker);
+      })) {
+    return FailureKind::kTree;
+  }
+  return FailureKind::kUnknown;
+}
+
+// Whether the output of a failed Bazel command says, action by action, that the
+// tree is wrong: there is a failed action and each is of the tree. Anything
+// else (the admission tool, a server, a key, an action whose reason is not
+// known) is no verdict.
+bool IsTreeError(std::string_view text) {
+  std::vector<FailedAction> actions = FailedActions(text);
+  return !actions.empty() &&
+         absl::c_all_of(actions, [](const FailedAction &action) {
+           return ClassifyAction(action) == FailureKind::kTree;
+         });
+}
+
+// The line of Bazel's text that says what is wrong: a Starlark error's own
+// line ("Error: file ... does not contain symbol ..."), else the first
+// "ERROR:" line that is no traceback header, else the first line.
+std::string FirstErrorLine(std::string_view text) {
+  std::string_view first_error;
+  std::string_view first_line;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    line = absl::StripAsciiWhitespace(line);
+    if (line.empty()) continue;
+    if (first_line.empty()) first_line = line;
+    if (line.starts_with("Error: ")) return std::string(line);
+    if (first_error.empty() && line.starts_with("ERROR: ") &&
+        !absl::StrContains(line, "Traceback")) {
+      first_error = line;
+    }
+  }
+  return std::string(first_error.empty() ? first_line : first_error);
+}
+
 // The rules Bazel evaluates the BUILD file of `package` to, in the tree
 // checked out, through the caller's command for Bazel (the gate admits a
 // query without waiting: tools/agents/bazel_gate.py, LIGHT). An error Status
@@ -884,8 +1402,41 @@ absl::StatusOr<std::vector<EvaluatedRule>> EvaluateBuildFile(
   std::vector<std::string> argv = options.bazel;
   argv.insert(argv.end(), {"query", "--output=build", "--noshow_progress",
                            absl::StrCat("kind(rule, //", package, ":*)")});
-  ASSIGN_OR_RETURN(std::string output, Capture(runner, std::move(argv)));
-  return ParseEvaluatedRules(output);
+  ASSIGN_OR_RETURN(CommandResult queried, runner.Run(argv));
+  if (queried.exit_code != 0) {
+    // The package does not load on this tree: a fact about the range. Any other
+    // failure of the query is no verdict.
+    if (IsTreeError(queried.output)) {
+      return absl::FailedPreconditionError(queried.output);
+    }
+    return InternalErrorBuilder()
+           << "bazel query of //" << package << ":* failed, exit "
+           << queried.exit_code << ": " << queried.output;
+  }
+  return ParseEvaluatedRules(
+      absl::StripTrailingAsciiWhitespace(queried.output));
+}
+
+// The refusal for a package whose BUILD file does not load on the tree the
+// question holds, with the error line: the range's BUILD file uses something
+// that only its own macro or rule change adds, which that tree lacks.
+// The text of Bazel's failure a FAILED_PRECONDITION status of EvaluateBuildFile
+// carries, without the name of the code.
+std::string BazelText(const absl::Status &status) {
+  std::string text = status.ToString();
+  std::string_view view = text;
+  absl::ConsumePrefix(&view, "FAILED_PRECONDITION: ");
+  return std::string(view);
+}
+
+std::string BuildDoesNotLoad(std::string_view package, std::string_view error) {
+  return absl::StrCat(
+      "the BUILD file of package ", package,
+      " does not load on the tree of the question (", FirstErrorLine(error),
+      "): the range uses in a BUILD file something its own macro or rule "
+      "change adds; land that macro or rule change first, by itself "
+      "(No-behaviour-change if it has a default that changes nothing), then "
+      "this range");
 }
 
 // The rules of `evaluated` that no named statement of `file`, the BUILD file
@@ -968,12 +1519,13 @@ void JudgeEvaluated(std::string_view package, const PackageFile &was,
                     const PackageFile &is, std::vector<EvaluatedRule> then,
                     std::vector<EvaluatedRule> now, bool want_touched,
                     const std::vector<std::string> &source_labels,
+                    absl::FunctionRef<bool(std::string_view)> is_test,
                     BuildChanges &changes) {
   then = UnnamedRules(std::move(then), was);
   now = UnnamedRules(std::move(now), is);
-  absl::c_move(
-      BuildRuleViolations(AsBuildRules(then), AsBuildRules(now), package),
-      std::back_inserter(changes.reasons));
+  absl::c_move(BuildRuleViolations(AsBuildRules(then), AsBuildRules(now),
+                                   package, is_test),
+               std::back_inserter(changes.reasons));
   if (want_touched) {
     for (std::string &name : ChangedRules(then, now)) {
       changes.touched[std::string(package)].insert(std::move(name));
@@ -1006,13 +1558,25 @@ void JudgeEvaluated(std::string_view package, const PackageFile &was,
 // name may add, change or remove rules, as the first commit changes code
 // outside their named rules. A package Bazel cannot load is an error (no
 // verdict). `at_parent` are the packages with a BUILD file at the parent.
+// A package that does not load: in a question its targets are red for want of
+// the code put back; for a slice of tests the range is refused.
+void NoteUnloadable(const Options &options, const std::string &package,
+                    const absl::Status &status, BuildChanges &changes) {
+  if (options.question_mode) {
+    changes.unloadable[package] = FirstErrorLine(BazelText(status));
+  } else {
+    changes.reasons.push_back(BuildDoesNotLoad(package, BazelText(status)));
+  }
+}
+
 absl::Status JudgeUnnamedCalls(
     CommandRunner &runner, const Options &options, const std::string &first,
     const std::vector<std::string> &evaluate,
     const absl::flat_hash_set<std::string> &at_parent,
     absl::flat_hash_map<std::string, PackageFile> &before,
     absl::flat_hash_map<std::string, PackageFile> &after, bool want_touched,
-    const std::vector<std::string> &source_labels, BuildChanges &changes);
+    const std::vector<std::string> &source_labels,
+    absl::FunctionRef<bool(std::string_view)> is_test, BuildChanges &changes);
 
 // What the build files of `packages` say in the first commit against its
 // parent: a reason for each rule that may not change in a tests-only commit,
@@ -1026,6 +1590,9 @@ absl::StatusOr<BuildChanges> BuildFileViolations(
     const std::string &first, const std::vector<std::string> &packages,
     const std::vector<std::string> &source_labels, bool want_touched) {
   BuildChanges changes;
+  SideJudge judge(runner, first,
+                  {.tip = options.last, .base = absl::StrCat(first, "^")});
+  auto is_test = [&](std::string_view path) { return judge.IsTestPath(path); };
   absl::flat_hash_map<std::string, PackageFile> after;
   for (const std::string &package : packages) {
     ASSIGN_OR_RETURN(after[package],
@@ -1040,7 +1607,7 @@ absl::StatusOr<BuildChanges> BuildFileViolations(
     const PackageFile &was = before[package];
     PackageFile &is = after[package];
     ReadFilegroupUsers(graph, package, was.rules, is.rules);
-    absl::c_move(BuildRuleViolations(was.rules, is.rules, package),
+    absl::c_move(BuildRuleViolations(was.rules, is.rules, package, is_test),
                  std::back_inserter(changes.reasons));
     RETURN_IF_ERROR(AddedTests(runner, options.buildozer, was.rules, is.rules,
                                package, source_labels, changes));
@@ -1049,6 +1616,7 @@ absl::StatusOr<BuildChanges> BuildFileViolations(
     if (evaluated) evaluate.push_back(package);
     for (const BuildRule &rule : is.rules) {
       changes.statements[package].insert(rule.name);
+      changes.kinds[absl::StrCat("//", package, ":", rule.name)] = rule.kind;
       if (!absl::c_any_of(was.rules, [&](const BuildRule &old) {
             return old.name == rule.name && old.text == rule.text;
           })) {
@@ -1058,7 +1626,8 @@ absl::StatusOr<BuildChanges> BuildFileViolations(
   }
   RETURN_IF_ERROR(JudgeUnnamedCalls(runner, options, first, evaluate, at_parent,
                                     before, after, want_touched, source_labels,
-                                    changes));
+                                    is_test, changes));
+  RETURN_IF_ERROR(judge.status());
   return changes;
 }
 
@@ -1068,14 +1637,21 @@ absl::Status JudgeUnnamedCalls(
     const absl::flat_hash_set<std::string> &at_parent,
     absl::flat_hash_map<std::string, PackageFile> &before,
     absl::flat_hash_map<std::string, PackageFile> &after, bool want_touched,
-    const std::vector<std::string> &source_labels, BuildChanges &changes) {
+    const std::vector<std::string> &source_labels,
+    absl::FunctionRef<bool(std::string_view)> is_test, BuildChanges &changes) {
   if (evaluate.empty()) return absl::OkStatus();
   // One query of each package at the first commit, and one at the parent of
   // each that had its BUILD file there.
   absl::flat_hash_map<std::string, std::vector<EvaluatedRule>> now;
   absl::flat_hash_map<std::string, std::vector<EvaluatedRule>> then;
   for (const std::string &package : evaluate) {
-    ASSIGN_OR_RETURN(now[package], EvaluateBuildFile(runner, options, package));
+    absl::StatusOr<std::vector<EvaluatedRule>> evaluated =
+        EvaluateBuildFile(runner, options, package);
+    if (absl::IsFailedPrecondition(evaluated.status())) {
+      NoteUnloadable(options, package, evaluated.status(), changes);
+      return absl::OkStatus();
+    }
+    ASSIGN_OR_RETURN(now[package], std::move(evaluated));
   }
   if (absl::c_any_of(evaluate, [&](const std::string &package) {
         return at_parent.contains(package);
@@ -1084,15 +1660,21 @@ absl::Status JudgeUnnamedCalls(
     RETURN_IF_ERROR(Detach(runner, parent));
     for (const std::string &package : evaluate) {
       if (!at_parent.contains(package)) continue;
-      ASSIGN_OR_RETURN(then[package],
-                       EvaluateBuildFile(runner, options, package));
+      absl::StatusOr<std::vector<EvaluatedRule>> evaluated =
+          EvaluateBuildFile(runner, options, package);
+      if (absl::IsFailedPrecondition(evaluated.status())) {
+        NoteUnloadable(options, package, evaluated.status(), changes);
+        RETURN_IF_ERROR(Detach(runner, first));
+        return absl::OkStatus();
+      }
+      ASSIGN_OR_RETURN(then[package], std::move(evaluated));
     }
     RETURN_IF_ERROR(Detach(runner, first));
   }
   for (const std::string &package : evaluate) {
     JudgeEvaluated(package, before[package], after[package],
                    std::move(then[package]), std::move(now[package]),
-                   want_touched, source_labels, changes);
+                   want_touched, source_labels, is_test, changes);
   }
   return absl::OkStatus();
 }
@@ -1110,6 +1692,9 @@ struct Owners {
   // The changed test files each test reads (any depth), by target: an error of
   // the build names a target's own files, not another target's.
   absl::flat_hash_map<std::string, std::vector<std::string>> files_read;
+  // The targets whose rule kind a changed Starlark test file defines: it is the
+  // case source of those alone (it is read by every owner).
+  std::vector<std::string> starlark_dependents;
 };
 
 // Records in the `non_test_users` of each filegroup of `after` that is new
@@ -1400,6 +1985,28 @@ std::vector<std::string> SliceTargets(const Changes &changes,
 std::vector<std::string> SitesOf(const AddedTest &test,
                                  const BuildChanges &build);
 
+// Whether `target` has a line in Bazel's summary: it passed, failed, did not
+// build, timed out or was skipped.
+bool HasSummaryLine(const std::string &target, const Stage &stage) {
+  return absl::c_linear_search(stage.passed, target) ||
+         absl::c_linear_search(stage.failed, target) ||
+         absl::c_linear_search(stage.failed_to_build, target) ||
+         absl::c_linear_search(stage.unfinished, target) ||
+         absl::c_linear_search(stage.skipped, target);
+}
+
+// Whether `target` could not be built on a question's tree: its package does
+// not load, it failed to build, or the build failed in analysis without a line
+// for it. (Only the question mode asks: the tip builds, so this is for want of
+// the code put back.)
+bool BuildBroke(const std::string &target, const BuildChanges &build,
+                const Stage &stage) {
+  if (build.unloadable_targets.contains(target)) return true;
+  if (absl::c_linear_search(stage.failed_to_build, target)) return true;
+  return stage.outcome == Outcome::kBuildFailed &&
+         !HasSummaryLine(target, stage);
+}
+
 // Whether `target` is red at the first commit by its own outcome of the build:
 // its summary line says "FAILED TO BUILD" (Bazel prints it for every test
 // target whose build failed under --keep_going; a missing or other line is not
@@ -1411,6 +2018,9 @@ std::vector<std::string> SitesOf(const AddedTest &test,
 // not make it red.
 bool RedByBuild(const std::string &target, const Owners &owners,
                 const BuildChanges &build, const Stage &stage) {
+  // The tree is the tip's with some code put back: the tip builds, so what does
+  // not build here fails for want of that code, whatever the error names.
+  if (build.tip_tree) return BuildBroke(target, build, stage);
   if (!absl::c_linear_search(stage.failed_to_build, target)) return false;
   std::vector<std::string> files;
   if (auto read = owners.files_read.find(target);
@@ -1545,6 +2155,12 @@ struct CaseEvidence {
   // The changed cases of the files whose own target failed to build, with an
   // error that names it: they are red by the build, and need no failing case.
   CaseSet red_by_build;
+  // The changed cases of each changed case source, by file; a file the check
+  // could not read is absent (the question mode fills it for every target).
+  absl::btree_map<std::string, CaseSet> by_file;
+  // The changed shell files whose code (not a comment or a blank line) the
+  // commit changes, or that it adds.
+  absl::btree_set<std::string> shell_code;
 };
 
 // "Suite.Case" of a Google Test name as a run prints it: a value-parameterised
@@ -1739,14 +2355,197 @@ bool IsCaseSource(std::string_view path) {
 
 // The names of the cases of `file` at the first commit that its diff touches;
 // none if the diff or the file cannot be read.
+constexpr size_t kPrefixAndQuote = 2;
+constexpr size_t kLongestRawDelimiter = 16;
+
+// The end of the C++ string, character or raw-string literal that starts at
+// `at` (its quote).
+size_t CppLiteralEnd(std::string_view text, size_t at) {
+  char quote = text[at];
+  if (quote == '"' && at > 0 && text[at - 1] == 'R') {
+    // R"delim( ... )delim"
+    size_t open = text.find('(', at);
+    if (open != std::string_view::npos &&
+        open - at <= kLongestRawDelimiter + 1) {
+      std::string close =
+          absl::StrCat(")", text.substr(at + 1, open - at - 1), "\"");
+      size_t end = text.find(close, open);
+      if (end != std::string_view::npos) return end + close.size();
+    }
+  }
+  size_t i = at + 1;
+  while (i < text.size() && text[i] != quote && text[i] != '\n') {
+    i += text[i] == '\\' ? kPrefixAndQuote : 1;
+  }
+  return std::min(i + 1, text.size());
+}
+
+size_t LineEnd(std::string_view text, size_t at) {
+  return std::min(text.find('\n', at), text.size());
+}
+
+bool IsIdentifierChar(char c) {
+  return absl::ascii_isalnum(static_cast<unsigned char>(c)) || c == '_';
+}
+
+// The end of the preprocessing number that starts at `at` (a digit): its
+// letters, digits and dots, `'` between digits (a digit separator, 1'000) and a
+// sign after an exponent (1e+5). Only inside such a number is `'` a separator.
+size_t PpNumberEnd(std::string_view text, size_t at) {
+  size_t i = at;
+  while (i < text.size()) {
+    char c = text[i];
+    bool separator =
+        c == '\'' && i + 1 < text.size() &&
+        absl::ascii_isalnum(static_cast<unsigned char>(text[i + 1]));
+    bool exponent_sign = (c == '+' || c == '-') && i > at &&
+                         absl::StrContains("eEpP", text[i - 1]);
+    if (IsIdentifierChar(c) || c == '.' || exponent_sign) {
+      ++i;
+    } else if (separator) {
+      i += kPrefixAndQuote;
+    } else {
+      break;
+    }
+  }
+  return i;
+}
+
+// Whether a number starts at `at`: a digit that is no part of an identifier.
+bool StartsNumber(std::string_view text, size_t at) {
+  if (!absl::ascii_isdigit(static_cast<unsigned char>(text[at]))) return false;
+  return at == 0 || !IsIdentifierChar(text[at - 1]);
+}
+
+// What starts at `at` in C++: a comment (dropped), a literal or number (kept
+// byte for byte), or neither (`end` is `at`).
+enum class TokenKind { kNone, kComment, kLiteral };
+
+struct Token {
+  size_t end = 0;
+  TokenKind kind = TokenKind::kNone;
+};
+
+Token CppTokenAt(std::string_view text, size_t at) {
+  char c = text[at];
+  if (text.substr(at, kPrefixAndQuote) == "//") {
+    return {.end = LineEnd(text, at), .kind = TokenKind::kComment};
+  }
+  if (text.substr(at, kPrefixAndQuote) == "/*") {
+    size_t end = text.find("*/", at + kPrefixAndQuote);
+    return {.end = end == std::string_view::npos ? text.size()
+                                                 : end + kPrefixAndQuote,
+            .kind = TokenKind::kComment};
+  }
+  if (c == '"' || c == '\'') {
+    return {.end = CppLiteralEnd(text, at), .kind = TokenKind::kLiteral};
+  }
+  if (StartsNumber(text, at)) {
+    return {.end = PpNumberEnd(text, at), .kind = TokenKind::kLiteral};
+  }
+  return {.end = at, .kind = TokenKind::kNone};
+}
+
+// Puts the one space a skipped run of whitespace or comment stands for.
+void AppendPendingSpace(std::string &code, bool &pending_space) {
+  if (pending_space && !code.empty()) code.push_back(' ');
+  pending_space = false;
+}
+
+// C++ `text` without its comments, every run of whitespace outside a literal
+// one space (a string, character or raw-string literal is kept byte for byte,
+// a comment inside one is no comment): what the code of a case says, as a
+// comparison of two versions sees it.
+std::string CppCodeOf(std::string_view text) {
+  std::string code;
+  bool pending_space = false;
+  size_t at = 0;
+  while (at < text.size()) {
+    Token token = CppTokenAt(text, at);
+    if (token.kind == TokenKind::kNone) {
+      if (absl::ascii_isspace(static_cast<unsigned char>(text[at]))) {
+        pending_space = true;
+      } else {
+        AppendPendingSpace(code, pending_space);
+        code.push_back(text[at]);
+      }
+      ++at;
+    } else if (token.kind == TokenKind::kComment) {
+      pending_space = true;
+      at = token.end;
+    } else {
+      AppendPendingSpace(code, pending_space);
+      code.append(text.substr(at, token.end - at));
+      at = token.end;
+    }
+  }
+  return code;
+}
+
+// The text of the lines first..last (1-based) of `lines`.
+std::string LinesText(const std::vector<std::string_view> &lines, int first,
+                      int last) {
+  std::vector<std::string_view> body;
+  size_t until = std::min(static_cast<size_t>(std::max(last, 0)), lines.size());
+  for (size_t at = static_cast<size_t>(std::max(first, 1)); at <= until; ++at) {
+    body.push_back(lines[at - 1]);
+  }
+  return absl::StrJoin(body, "\n");
+}
+
+// Whether the case `now` has other code than the case of that name in
+// `old_ranges` (none: it is new). Comments, blank lines and whitespace apart, a
+// case changed iff its text differs from the old one.
+bool CaseCodeChanged(const CaseRange &now,
+                     const std::vector<std::string_view> &lines,
+                     const std::vector<CaseRange> &old_ranges,
+                     const std::vector<std::string_view> &old_lines,
+                     bool python) {
+  auto old = absl::c_find_if(old_ranges, [&](const CaseRange &range) {
+    return range.name == now.name;
+  });
+  if (old == old_ranges.end()) return true;
+  std::string text = LinesText(lines, now.first, now.last);
+  std::string before = LinesText(old_lines, old->first, old->last);
+  // Python is compared byte for byte (indentation is syntax); C++ with its
+  // comments and the whitespace between tokens left out.
+  return python ? text != before : CppCodeOf(text) != CppCodeOf(before);
+}
+
+// The cases of `file` (as `lines`) that `ranges` of the diff touch and whose
+// code changed against the file before the commit (`before`; none: all do).
+CaseSet TouchedCasesWithNewCode(const std::vector<std::pair<int, int>> &changed,
+                                const std::vector<std::string_view> &lines,
+                                const std::optional<std::string> &before,
+                                bool python) {
+  auto ranges_of = [&](const std::vector<std::string_view> &text) {
+    return python ? UnittestRanges(text) : GoogleTestRanges(text);
+  };
+  std::vector<std::string_view> old_lines;
+  if (before.has_value()) old_lines = absl::StrSplit(*before, '\n');
+  std::vector<CaseRange> ranges = ranges_of(lines);
+  std::vector<CaseRange> old_ranges =
+      before.has_value() ? ranges_of(old_lines) : std::vector<CaseRange>{};
+  CaseSet cases;
+  for (const auto &[from, to] : changed) {
+    for (const CaseRange &range : ranges) {
+      if (range.first <= to && from <= range.last &&
+          CaseCodeChanged(range, lines, old_ranges, old_lines, python)) {
+        cases.insert(range.name);
+      }
+    }
+  }
+  return cases;
+}
+
 std::optional<CaseSet> ChangedCasesOf(CommandRunner &runner,
                                       const std::string &first,
                                       const std::string &file,
                                       std::string &why) {
   bool python = file.ends_with(".py");
-  std::optional<std::string> diff =
-      Output(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
-                      "--no-renames", "--root", first, "--", file});
+  std::optional<std::string> diff = Output(
+      runner, {"git", "-c", "core.quotePath=false", "diff-tree", "-p", "-U0",
+               "--no-commit-id", "--no-renames", "--root", first, "--", file});
   std::optional<std::string> content =
       Output(runner, {"git", "show", absl::StrCat(first, ":", file)});
   if (!diff.has_value() || !content.has_value()) {
@@ -1754,16 +2553,13 @@ std::optional<CaseSet> ChangedCasesOf(CommandRunner &runner,
                        file, " failed");
     return std::nullopt;
   }
+  // The file before the commit: none for a file the commit adds, which has
+  // every case changed.
+  std::optional<std::string> before =
+      Output(runner, {"git", "show", absl::StrCat(first, "^:", file)});
   std::vector<std::string_view> lines = absl::StrSplit(*content, '\n');
-  std::vector<CaseRange> ranges =
-      python ? UnittestRanges(lines) : GoogleTestRanges(lines);
-  CaseSet cases;
-  for (const auto &[from, to] : ChangedRanges(*diff, python)) {
-    for (const CaseRange &range : ranges) {
-      if (range.first <= to && from <= range.last) cases.insert(range.name);
-    }
-  }
-  return cases;
+  return TouchedCasesWithNewCode(ChangedRanges(*diff, python), lines, before,
+                                 python);
 }
 
 // The cases the first commit adds or changes (those whose header, name or body
@@ -1772,13 +2568,14 @@ std::optional<CaseSet> ChangedCasesOf(CommandRunner &runner,
 std::optional<CaseSet> ChangedCases(
     CommandRunner &runner, const Changes &changes, const Owners &owners,
     const std::string &first, std::string &why,
-    absl::btree_map<std::string, CaseSet> &by_file) {
+    absl::btree_map<std::string, CaseSet> &by_file, bool with_lenient) {
   CaseSet cases;
   for (const std::string &file : changes.files) {
-    // A file only tests-only commits change need not have its cases fail.
+    // A file only tests-only commits change need not have its cases fail (a
+    // question still asks which cases it changes: they make a build red).
     if (!IsCaseSource(file) ||
         absl::c_linear_search(changes.starlark_files, file) ||
-        absl::c_linear_search(owners.lenient_files, file)) {
+        (!with_lenient && absl::c_linear_search(owners.lenient_files, file))) {
       continue;
     }
     std::optional<CaseSet> of_file = ChangedCasesOf(runner, first, file, why);
@@ -1925,8 +2722,9 @@ CaseSet CasesRedByBuild(const TestGraph &graph, const Changes &changes,
   for (size_t at = 0; at < changes.files.size(); ++at) {
     auto of_file = by_file.find(changes.files[at]);
     if (of_file == by_file.end()) continue;
+    if (changes.file_labels[at].empty()) continue;
     std::vector<std::string> targets =
-        graph.TestsWithSource({changes.labels[at]});
+        graph.TestsWithSource({changes.file_labels[at]});
     if (absl::c_any_of(targets, [&](const std::string &target) {
           return RedByBuild(target, owners, build, stage);
         })) {
@@ -1938,18 +2736,113 @@ CaseSet CasesRedByBuild(const TestGraph &graph, const Changes &changes,
 
 // What the first commit's cases and the passing own targets' runs say, read
 // only when a passing own target needs it (JudgeFirst).
-CaseEvidence GatherCases(CommandRunner &runner, const TestGraph &graph,
-                         const std::optional<std::string> &testlogs,
-                         const std::string &testlogs_why,
-                         const Changes &changes, const Owners &owners,
-                         const BuildChanges &build, const Report &report) {
-  CaseEvidence evidence;
+// The names a Starlark file defines at its top level, without a leading
+// underscore: the functions and rules its loaders may call.
+std::vector<std::string> StarlarkSymbols(std::string_view text) {
+  std::vector<std::string> symbols;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    if (absl::ConsumePrefix(&line, "def ")) {
+      line = line.substr(0, line.find('('));
+    } else {
+      size_t equals = line.find(" = ");
+      if (equals == std::string_view::npos || line.empty() ||
+          !absl::ascii_isalpha(static_cast<unsigned char>(line[0]))) {
+        continue;
+      }
+      line = line.substr(0, equals);
+    }
+    if (!line.empty() && line[0] != '_' && !absl::StrContains(line, ' ')) {
+      symbols.emplace_back(line);
+    }
+  }
+  return symbols;
+}
+
+// The targets whose statement calls a symbol one of the Starlark test files of
+// the slice defines.
+std::vector<std::string> DependentsOfStarlark(CommandRunner &runner,
+                                              const Changes &changes,
+                                              const BuildChanges &build,
+                                              const std::string &first) {
+  std::vector<std::string> symbols;
+  for (const std::string &file : changes.starlark_files) {
+    absl::StatusOr<std::string> text =
+        Capture(runner, {"git", "show", absl::StrCat(first, ":", file)});
+    if (text.ok()) {
+      absl::c_move(StarlarkSymbols(*text), std::back_inserter(symbols));
+    }
+  }
+  std::vector<std::string> dependents;
+  for (const auto &[label, kind] : build.kinds) {
+    if (absl::c_linear_search(symbols, kind)) dependents.push_back(label);
+  }
+  return dependents;
+}
+
+// Only the targets a Starlark test file makes have cases that file may change:
+// those are set aside as unknown, and the others are judged by their own.
+void SetAsideStarlarkTargets(CommandRunner &runner, const Changes &changes,
+                             const BuildChanges &build,
+                             const std::string &first,
+                             std::vector<std::string> &passed,
+                             CaseEvidence &evidence) {
+  std::vector<std::string> dependents =
+      DependentsOfStarlark(runner, changes, build, first);
+  std::erase_if(passed, [&](const std::string &target) {
+    if (!absl::c_linear_search(dependents, target)) return false;
+    evidence.unknown[target] = "the slice changes a Starlark test file";
+    return true;
+  });
+}
+
+// The own targets that passed at the first commit.
+std::vector<std::string> PassedOwners(const Owners &owners,
+                                      const Report &report) {
   std::vector<std::string> passed;
   for (const std::string &target : owners.own) {
     if (absl::c_linear_search(report.at_first.passed, target)) {
       passed.push_back(target);
     }
   }
+  return passed;
+}
+
+// The shell tests among the changed files that the commit changes (a shell
+// file is compared byte for byte: a heredoc or a quote may make a comment
+// data), and those it adds.
+absl::btree_set<std::string> ShellFilesWithCodeChanged(
+    CommandRunner &runner, const Changes &changes, const std::string &first) {
+  absl::btree_set<std::string> code;
+  for (const std::string &file : changes.files) {
+    if (!file.ends_with(".sh")) continue;
+    std::optional<std::string> before =
+        Output(runner, {"git", "show", absl::StrCat(first, "^:", file)});
+    std::optional<std::string> now =
+        Output(runner, {"git", "show", absl::StrCat(first, ":", file)});
+    if (absl::c_linear_search(changes.added_files, file) ||
+        !before.has_value() || !now.has_value() || *before != *now) {
+      code.insert(file);
+    }
+  }
+  return code;
+}
+
+CaseEvidence GatherCases(CommandRunner &runner, const TestGraph &graph,
+                         const std::optional<std::string> &testlogs,
+                         const std::string &testlogs_why,
+                         const Changes &changes, const Owners &owners,
+                         const BuildChanges &build, const Report &report) {
+  CaseEvidence evidence;
+  if (build.tip_tree) {
+    // A question needs to know which targets hold a case of the range whether
+    // they passed or not.
+    std::string why;
+    evidence.changed = ChangedCases(runner, changes, owners, report.first, why,
+                                    evidence.by_file, true);
+    evidence.shell_code =
+        ShellFilesWithCodeChanged(runner, changes, report.first);
+  }
+  std::vector<std::string> passed = PassedOwners(owners, report);
   if (passed.empty()) return evidence;
   // A target's own test.xml says which cases it ran, whatever the others did:
   // a run that ended in a build failure (some other target) has it too.
@@ -1958,9 +2851,14 @@ CaseEvidence GatherCases(CommandRunner &runner, const TestGraph &graph,
     evidence.unknown[""] = "the first run passed, with no failing tests";
     return evidence;
   }
-  if (!changes.starlark_files.empty()) {
+  if (!changes.starlark_files.empty() && !build.tip_tree) {
     evidence.unknown[""] = "the slice changes a Starlark test file";
     return evidence;
+  }
+  if (!changes.starlark_files.empty()) {
+    SetAsideStarlarkTargets(runner, changes, build, report.first, passed,
+                            evidence);
+    if (passed.empty()) return evidence;
   }
   if (!testlogs.has_value()) {
     evidence.unknown[""] = testlogs_why;
@@ -1969,7 +2867,7 @@ CaseEvidence GatherCases(CommandRunner &runner, const TestGraph &graph,
   std::string why;
   absl::btree_map<std::string, CaseSet> by_file;
   evidence.changed =
-      ChangedCases(runner, changes, owners, report.first, why, by_file);
+      ChangedCases(runner, changes, owners, report.first, why, by_file, false);
   if (!evidence.changed.has_value()) {
     evidence.unknown[""] = why;
     return evidence;
@@ -2138,7 +3036,7 @@ void JudgeFirst(const Changes &changes, const Owners &owners,
                 Report &report) {
   const Stage &stage = report.at_first;
   bool names_nothing =
-      stage.outcome == Outcome::kBuildFailed &&
+      stage.outcome == Outcome::kBuildFailed && !build.tip_tree &&
       !NamesSomethingOf(stage.errors, changes.files,
                         SliceTargets(changes, owners, build), AllSites(build));
   if (names_nothing) {
@@ -2167,6 +3065,305 @@ void JudgeFirst(const Changes &changes, const Owners &owners,
   }
   if (!changes.starlark_files.empty()) {
     JudgeStarlarkTargets(changes, owners, build, report);
+  }
+}
+
+// Records how each own target that ran is red: by a case that failed, or by
+// the build (RedByBuild), which proves less, since any name the base lacks
+// fails a build. The gate prints both (Report::red_by_build).
+void NoteHowRed(const Owners &owners, const BuildChanges &build,
+                const CaseEvidence &evidence, Report &report) {
+  const Stage &stage = report.at_first;
+  // When the cases the slice changes are known, a failure of no case it
+  // changes is not the slice's red: it is said so, not counted as one.
+  bool changed_failed = true;
+  if (evidence.changed.has_value()) {
+    changed_failed =
+        absl::c_any_of(stage.failing, [&](const std::string &name) {
+          return !name.starts_with("//") &&
+                 absl::c_any_of(*evidence.changed,
+                                [&](const std::string &changed) {
+                                  return IsCase(name, changed);
+                                });
+        });
+  }
+  for (const std::string &target : report.ran) {
+    if (absl::c_linear_search(stage.failed, target)) {
+      (changed_failed ? report.red_by_case : report.red_in_unchanged_cases)
+          .push_back(target);
+    } else if (RedByBuild(target, owners, build, stage)) {
+      report.red_by_build.push_back(target);
+    }
+  }
+}
+
+// The files a question's run read for `target`, as paths.
+std::vector<std::string> FilesOf(const std::string &target,
+                                 const Owners &owners) {
+  auto read = owners.files_read.find(target);
+  return read == owners.files_read.end() ? std::vector<std::string>{}
+                                         : read->second;
+}
+
+// The names an error of the build may call `target` by: its label, its path
+// (`pkg/name`, as in "RunfilesTree pkg/name.runfiles") and the labels of the
+// files it reads.
+std::vector<std::string> NamesOf(const std::string &target,
+                                 const std::vector<std::string> &files) {
+  std::vector<std::string> names = {target};
+  std::string_view package;
+  std::string_view name;
+  if (SplitLabel(target, package, name)) {
+    names.push_back(absl::StrCat(package, "/", name, ".runfiles"));
+    names.push_back(absl::StrCat(package, "/", name));
+  }
+  for (const std::string &file : files) {
+    size_t slash = file.rfind('/');
+    if (slash != std::string::npos) {
+      names.push_back(absl::StrCat("//", file.substr(0, slash), ":",
+                                   file.substr(slash + 1)));
+    }
+  }
+  return names;
+}
+
+// The first error of the run that names `target`, a file it reads or one of its
+// BUILD lines; "" when none does (it fails through a dependency).
+std::string NamingError(const std::string &target, const Owners &owners,
+                        const BuildChanges &build, const Stage &stage) {
+  if (auto at = build.unloadable_targets.find(target);
+      at != build.unloadable_targets.end()) {
+    return at->second;
+  }
+  std::vector<std::string> files = FilesOf(target, owners);
+  std::vector<std::string> names = NamesOf(target, files);
+  for (const std::string &error : stage.errors) {
+    if (NamesSomethingOf({error}, files, names, {})) return error;
+  }
+  return "";
+}
+
+// Whether the failure to build `target` is its own: its package did not load,
+// or an error of the run names it, one of its files or its package (see
+// NamingError). An analysis failure that names other targets is a dependency's.
+bool BrokeByItself(const std::string &target, const Owners &owners,
+                   const BuildChanges &build, const Stage &stage) {
+  return !NamingError(target, owners, build, stage).empty();
+}
+
+// Whether `file` holds a case the range adds or changes: it is added, or a case
+// in it is added or changed, or (a shell test, whose cases cannot be read) its
+// code is. A comment-only edit holds none.
+bool FileHoldsCase(const std::string &file, const Changes &changes,
+                   const CaseEvidence &evidence) {
+  if (absl::c_linear_search(changes.added_files, file)) return true;
+  if (auto cases = evidence.by_file.find(file);
+      cases != evidence.by_file.end()) {
+    return !cases->second.empty();
+  }
+  return evidence.shell_code.contains(file);
+}
+
+// Whether `target` is a test the range adds: a new target, or one whose test
+// sources the range all adds (a new test of new code cannot build without it).
+bool IsAddedTest(const std::string &target, const Owners &owners,
+                 const Changes &changes) {
+  if (absl::c_linear_search(owners.added, target)) return true;
+  bool any = false;
+  for (const std::string &file : FilesOf(target, owners)) {
+    if (!IsCaseSource(file) && !file.ends_with(".sh")) continue;
+    if (!absl::c_linear_search(changes.added_files, file)) return false;
+    any = true;
+  }
+  return any;
+}
+
+// Whether `target` holds a case of the range: it reads a file that holds one.
+bool HoldsCase(const std::string &target, const Owners &owners,
+               const Changes &changes, const CaseEvidence &evidence) {
+  return absl::c_any_of(FilesOf(target, owners), [&](const std::string &file) {
+    return FileHoldsCase(file, changes, evidence);
+  });
+}
+
+// Whether a failure of a case in `stage` is of one the range changes (or the
+// changed cases are unknown).
+bool ChangedCaseFailed(const CaseEvidence &evidence, const Stage &stage) {
+  if (!evidence.changed.has_value()) return true;
+  return absl::c_any_of(stage.failing, [&](const std::string &name) {
+    return !name.starts_with("//") &&
+           absl::c_any_of(*evidence.changed, [&](const std::string &changed) {
+             return IsCase(name, changed);
+           });
+  });
+}
+
+// The targets a question requires to be red: the own targets that are not
+// lenient, the tests the range adds, and those a Fixes-test names.
+std::vector<std::string> RequiredTargets(const Options &options,
+                                         const Owners &owners,
+                                         const std::vector<std::string> &own) {
+  std::vector<std::string> required = own;
+  absl::c_copy(owners.added, std::back_inserter(required));
+  std::erase_if(required, [&](const std::string &target) {
+    return absl::c_linear_search(owners.lenient, target);
+  });
+  absl::c_sort(required);
+  required.erase(std::ranges::unique(required).begin(), required.end());
+  for (const std::string &name : options.fixes_test) {
+    if (!absl::c_linear_search(required, name)) required.push_back(name);
+  }
+  return required;
+}
+
+// A target that could not build: counted as a red by build only if it is an
+// added test, or it holds a case of the range and its own error names it; else
+// it is listed as not counted, with why.
+bool JudgeUnbuilt(const std::string &target, const Options &options,
+                  const Owners &owners, const Changes &changes,
+                  const BuildChanges &build, const CaseEvidence &evidence,
+                  Report &report) {
+  const Stage &stage = report.at_first;
+  std::string naming = NamingError(target, owners, build, stage);
+  bool added = IsAddedTest(target, owners, changes);
+  bool fixes = absl::c_linear_search(options.fixes_test, target);
+  bool holds = added || fixes || HoldsCase(target, owners, changes, evidence);
+  bool own = added || BrokeByItself(target, owners, build, stage);
+  if (holds && own) {
+    std::string first = stage.errors.empty() ? "" : stage.errors.front();
+    report.build_errors[target] = naming.empty() ? first : naming;
+    report.red_by_build.push_back(target);
+    return true;
+  }
+  report.red_uncounted.push_back(target);
+  if (!holds) {
+    report.uncounted_why[target] = "it holds no case of the range";
+    report.build_errors[target] = naming;
+  } else {
+    report.uncounted_why[target] =
+        "it is red through the error of a dependency";
+    report.build_errors[target] =
+        stage.errors.empty() ? ""
+                             : absl::StrCat("through: ", stage.errors.front());
+  }
+  return false;
+}
+
+// Whether `target` is a product commit's test: its case sources (the test files
+// it reads that hold cases) are among the product commits' tests, whatever else
+// it reads (its BUILD rule, a data file another commit changes).
+bool ReadsOnlyUncountedFiles(const std::string &target, const Owners &owners,
+                             const Options &options) {
+  std::vector<std::string> sources;
+  for (const std::string &file : FilesOf(target, owners)) {
+    // A Starlark test file is a case source of the targets of the rules it
+    // defines only; every owner reads it.
+    bool starlark_source =
+        file.ends_with(".bzl") &&
+        absl::c_linear_search(owners.starlark_dependents, target);
+    if (IsCaseSource(file) || file.ends_with(".sh") || starlark_source) {
+      sources.push_back(file);
+    }
+  }
+  return !sources.empty() &&
+         absl::c_all_of(sources, [&](const std::string &file) {
+           return absl::c_linear_search(options.uncounted_files, file);
+         });
+}
+
+// What a question says of one required target (see JudgeQuestion); true when
+// the target is a counted red, and `selects_other_cases` is set when it passed
+// without a case of the range.
+bool JudgeRequired(const std::string &target, const Options &options,
+                   const Owners &owners, const Changes &changes,
+                   const BuildChanges &build, const CaseEvidence &evidence,
+                   bool changed_failed, bool lenient, bool &selects_other_cases,
+                   Report &report) {
+  const Stage &stage = report.at_first;
+  if (ReadsOnlyUncountedFiles(target, owners, options) &&
+      (absl::c_linear_search(stage.failed, target) ||
+       BuildBroke(target, build, stage))) {
+    // A product commit's test: whatever fails it here, the product question
+    // must show its changed case fail for want of the product.
+    report.red_uncounted.push_back(target);
+    report.uncounted_why[target] =
+        "it is a product commit's test: the product question must show it fail";
+    return false;
+  }
+  if (absl::c_linear_search(stage.failed, target)) {
+    (changed_failed ? report.red_by_case : report.red_in_unchanged_cases)
+        .push_back(target);
+    return true;
+  }
+  if (BuildBroke(target, build, stage)) {
+    return JudgeUnbuilt(target, options, owners, changes, build, evidence,
+                        report);
+  }
+  if (lenient) return false;  // it need not fail: passing is no refusal
+  if (absl::c_linear_search(stage.excluded, target)) {
+    report.reasons.push_back(
+        absl::StrCat(target,
+                     " was not run (excluded by the run's tag filter); it must "
+                     "fail at the first commit"));
+  } else if (!absl::c_linear_search(stage.passed, target)) {
+    report.reasons.push_back(absl::StrCat(
+        target,
+        " did not finish at the first commit (it timed out, had no status "
+        "or was not run; it must fail there)"));
+  } else if (absl::c_linear_search(options.fixes_test, target)) {
+    report.reasons.push_back(absl::StrCat(
+        target, " passed at the first commit, though Fixes-test: names it",
+        " (it must fail there)"));
+  } else if (ChangedCasesRun(evidence, target)
+                 .value_or(std::vector<std::string>{""})
+                 .empty() &&
+             !absl::c_linear_search(owners.added, target)) {
+    selects_other_cases = true;
+  } else {
+    report.passed_with_cases.push_back(target);
+  }
+  return false;
+}
+
+// What a question says of each target it judges. A required target that failed
+// is red; one that could not build is red by build, counted only if it holds a
+// case of the range; one that passed having run such a case is not refused here
+// (another question may make it red: the history gate decides). The question
+// needs one counted red, or a Fixes-test target failing.
+void JudgeQuestion(const Options &options, const Owners &owners,
+                   const Changes &changes, const std::vector<std::string> &own,
+                   const BuildChanges &build, const CaseEvidence &evidence,
+                   Report &report) {
+  const Stage &stage = report.at_first;
+  bool changed_failed = ChangedCaseFailed(evidence, stage);
+  bool counted = false;
+  bool selects_other_cases = false;
+  std::vector<std::string> targets = RequiredTargets(options, owners, own);
+  size_t required = targets.size();
+  // A target that need not fail (a tests-only commit's) still counts when it
+  // does: lenient means only that passing is no refusal.
+  for (const std::string &target : own) {
+    if (absl::c_linear_search(owners.lenient, target) &&
+        !absl::c_linear_search(targets, target)) {
+      targets.push_back(target);
+    }
+  }
+  for (size_t at = 0; at < targets.size(); ++at) {
+    counted = JudgeRequired(targets[at], options, owners, changes, build,
+                            evidence, changed_failed, at >= required,
+                            selects_other_cases, report) ||
+              counted;
+  }
+  if (selects_other_cases && evidence.changed.has_value()) {
+    RefuseCasesThatDidNotFail(*evidence.changed, evidence.red_by_build, stage,
+                              report);
+  }
+  if (!counted && report.reasons.empty()) {
+    report.reasons.emplace_back(absl::StrCat(
+        "no required target of the question is red: none failed, and none "
+        "that could not build holds a case the range adds or changes (",
+        report.red_uncounted.size(), " red by build but not counted, ",
+        report.passed_with_cases.size(), " passed having run such a case)"));
   }
 }
 
@@ -2391,9 +3588,10 @@ void SplitRequired(const Options &options, const Changes &changes,
       owners.lenient_files.push_back(changes.files[at]);
       continue;
     }
-    labels.push_back(changes.labels[at]);
-    if (absl::c_linear_search(changes.source_labels, changes.labels[at])) {
-      sources.push_back(changes.labels[at]);
+    if (changes.file_labels[at].empty()) continue;
+    labels.push_back(changes.file_labels[at]);
+    if (absl::c_linear_search(changes.source_labels, changes.file_labels[at])) {
+      sources.push_back(changes.file_labels[at]);
     }
   }
 }
@@ -2421,7 +3619,10 @@ bool IsTestsOnlyAddition(const AddedTest &test, const Options &options,
 void FindLenient(const TestGraph &graph, const Options &options,
                  const Changes &changes, const BuildChanges &build,
                  Owners &owners) {
-  if (options.tests_only_files.empty() || !changes.starlark_files.empty()) {
+  // (A Starlark test file of the range leaves a slice of tests no lenient
+  // target, but a question has the files only other commits change.)
+  if (options.tests_only_files.empty() ||
+      (!changes.starlark_files.empty() && !options.question_mode)) {
     return;
   }
   std::vector<std::string> required_sources;
@@ -2466,6 +3667,134 @@ absl::Status RunFixesOnly(CommandRunner &runner, const TestGraph &graph,
 // with the tests Options::fixes_test names; the report is filled in as far as
 // it got. Nothing runs at the last commit: the history gate runs the whole
 // tree there (tools/history_gate.sh, AFTER).
+// The packages of the targets the question runs that do not load on its tree,
+// with the line of the error: the targets of such a package cannot run, and are
+// red for want of the code put back, like a compile error. An error that says
+// nothing of the tree is no verdict.
+absl::StatusOr<absl::btree_map<std::string, std::string>> UnloadablePackages(
+    CommandRunner &runner, const Options &options,
+    const std::vector<std::string> &targets) {
+  absl::btree_set<std::string> packages;
+  for (const std::string &target : targets) {
+    std::string_view package;
+    std::string_view name;
+    if (SplitLabel(target, package, name)) packages.emplace(package);
+  }
+  absl::btree_map<std::string, std::string> unloadable;
+  for (const std::string &package : packages) {
+    absl::StatusOr<std::vector<EvaluatedRule>> loaded =
+        EvaluateBuildFile(runner, options, package);
+    if (absl::IsFailedPrecondition(loaded.status())) {
+      unloadable[package] = FirstErrorLine(BazelText(loaded.status()));
+    } else if (!loaded.ok()) {
+      return loaded.status();
+    }
+  }
+  return unloadable;
+}
+
+// Refuses with `reason`; in the question mode the question judged nothing.
+void RefuseJudgingNothing(std::string reason, const BuildChanges &build,
+                          Report &report) {
+  report.reasons.push_back(std::move(reason));
+  report.judged_nothing = build.tip_tree;
+}
+
+// Sets the question mode from the options and moves into the report what the
+// BUILD files say against the slice: every refusal for a slice of tests, only a
+// package that does not load for a question.
+void TakeBuildReasons(const Options &options, BuildChanges &build,
+                      Report &report) {
+  build.tip_tree = options.question_mode;
+  if (!build.tip_tree) report.reasons = std::move(build.reasons);
+}
+
+// The targets of `red` that can run on the question's tree: those of a package
+// that does not load cannot, and are recorded in `build` as red for want of the
+// code put back, with the line of the error.
+absl::StatusOr<std::vector<std::string>> HoldUnloadable(
+    CommandRunner &runner, const Options &options,
+    const std::vector<std::string> &red, BuildChanges &build) {
+  ASSIGN_OR_RETURN(auto unloadable, UnloadablePackages(runner, options, red));
+  for (const auto &[package, line] : build.unloadable) {
+    unloadable.emplace(package, line);
+  }
+  std::vector<std::string> run;
+  for (const std::string &target : red) {
+    std::string_view package;
+    std::string_view name;
+    auto at = SplitLabel(target, package, name)
+                  ? unloadable.find(std::string(package))
+                  : unloadable.end();
+    if (at == unloadable.end()) {
+      run.push_back(target);
+    } else {
+      build.unloadable_targets[target] = at->second;
+    }
+  }
+  return run;
+}
+
+absl::Status CheckTreeFailure(const std::vector<std::string> &run,
+                              const Stage &stage) {
+  if (stage.outcome != Outcome::kBuildFailed) return absl::OkStatus();
+  // A target left without a line (its analysis failed) or one that "failed to
+  // build" may have failed for a dependency's action: every failed action of
+  // the run must be the tree's, each by its own reason and diagnostics (a
+  // failing test's log is read for neither).
+  bool unexplained = absl::c_any_of(run, [&](const std::string &target) {
+    return !HasSummaryLine(target, stage) ||
+           absl::c_linear_search(stage.failed_to_build, target);
+  });
+  if (unexplained && !IsTreeError(stage.output)) {
+    return InternalErrorBuilder()
+           << "the build failed with a target left without a verdict, and "
+              "no failed action of it is of the tree: "
+           << (stage.errors.empty() ? "no error line" : stage.errors.front());
+  }
+  return absl::OkStatus();
+}
+
+// The verdict on the first commit's run: a question's, or a slice's.
+void JudgeAtFirst(const Options &options, const Changes &changes,
+                  const Owners &owners, const std::vector<std::string> &own,
+                  const BuildChanges &build, const CaseEvidence &evidence,
+                  Report &report) {
+  if (build.tip_tree) {
+    JudgeQuestion(options, owners, changes, own, build, evidence, report);
+  } else {
+    JudgeFirst(changes, owners, build, evidence, report);
+    NoteHowRed(owners, build, evidence, report);
+  }
+  if (!report.at_first.errors.empty()) {
+    report.first_error = report.at_first.errors.front();
+  }
+  if (report.at_first.errors.size() > kErrorsQuoted) {
+    report.at_first.errors.resize(kErrorsQuoted);
+  }
+  if (!build.tip_tree) RequireNamesFailed(options, report);
+}
+
+// Runs `red` at the first commit, into `report.at_first`. A question holds
+// back the targets of a package that does not load (red for want of the code
+// put back) and refuses to judge a failure that says nothing of the tree.
+absl::Status RunTests(CommandRunner &runner, const Options &options,
+                      const std::vector<std::string> &red, BuildChanges &build,
+                      Report &report) {
+  std::vector<std::string> run = red;
+  if (build.tip_tree) {
+    ASSIGN_OR_RETURN(run, HoldUnloadable(runner, options, red, build));
+  }
+  if (run.empty()) {
+    // Every target is of a package that does not load: nothing to run.
+    report.at_first.commit = report.first;
+    return absl::OkStatus();
+  }
+  ASSIGN_OR_RETURN(report.at_first, Test(runner, report.first, options, run));
+  if (build.tip_tree) return CheckTreeFailure(run, report.at_first);
+  return absl::OkStatus();
+}
+
 absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
                        const Options &options, const Changes &changes,
                        Report &report) {
@@ -2475,22 +3804,29 @@ absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
       BuildFileViolations(runner, graph, options, report.first,
                           changes.build_packages, changes.source_labels,
                           !changes.starlark_files.empty()));
-  report.reasons = std::move(build.reasons);
+  // The question mode judges by the tests alone: the rules of a BUILD file are
+  // at the tip as they are, and only a package that does not load is refused.
+  TakeBuildReasons(options, build, report);
   if (!report.reasons.empty()) return absl::OkStatus();
   ASSIGN_OR_RETURN(Owners owners, FindOwners(runner, graph, changes, build));
   report.targets = owners.all;
   if (report.targets.empty()) {
-    report.reasons.emplace_back(
-        "no test target owns the test files of the first commit");
+    RefuseJudgingNothing(
+        "no test target owns the test files of the first commit", build,
+        report);
     return absl::OkStatus();
   }
   FindLenient(graph, options, changes, build, owners);
   FillFilesRead(graph, changes, build, owners);
+  if (!changes.starlark_files.empty()) {
+    owners.starlark_dependents =
+        DependentsOfStarlark(runner, changes, build, report.first);
+  }
   std::vector<std::string> own = OwnTargets(changes, owners, build);
   // The cases an own target ran are read from its test.xml: the old ones go.
   std::string testlogs_why = "the slice changes a Starlark test file";
   std::optional<std::string> testlogs =
-      changes.starlark_files.empty()
+      changes.starlark_files.empty() || build.tip_tree
           ? ClearTestXml(runner, options, own, testlogs_why)
           : std::nullopt;
   RefuseNamesOfNoTest(graph, options, report);
@@ -2499,15 +3835,16 @@ absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
   std::vector<std::string> red = RedTargets(graph, changes, owners, build, own);
   AddTargets(red, options.fixes_test);
   if (red.empty()) {
-    report.reasons.emplace_back(
+    RefuseJudgingNothing(
         "no test target holds a case or a test the first commit adds or "
         "changes, and no test lists a file it changes itself (a macro, a "
         "helper or a file its tests reach only through others): add a test, "
         "a No-behaviour-change trailer, or name the failing test with "
-        "Fixes-test:");
+        "Fixes-test:",
+        build, report);
     return absl::OkStatus();
   }
-  ASSIGN_OR_RETURN(report.at_first, Test(runner, report.first, options, red));
+  RETURN_IF_ERROR(RunTests(runner, options, red, build, report));
   if (report.at_first.outcome == Outcome::kBuildFailed) {
     ASSIGN_OR_RETURN(build.toplevel,
                      Capture(runner, {"git", "rev-parse", "--show-toplevel"}));
@@ -2521,14 +3858,9 @@ absl::Status RunStages(CommandRunner &runner, const TestGraph &graph,
       report.ran.push_back(target);
     }
   }
-  JudgeFirst(changes, owners, build,
-             GatherCases(runner, graph, testlogs, testlogs_why, changes, owners,
-                         build, report),
-             report);
-  if (report.at_first.errors.size() > kErrorsQuoted) {
-    report.at_first.errors.resize(kErrorsQuoted);
-  }
-  RequireNamesFailed(options, report);
+  CaseEvidence evidence = GatherCases(runner, graph, testlogs, testlogs_why,
+                                      changes, owners, build, report);
+  JudgeAtFirst(options, changes, owners, own, build, evidence, report);
   return absl::OkStatus();
 }
 
@@ -2628,10 +3960,15 @@ absl::StatusOr<bool> IsEvidence(CommandRunner &runner, const std::string &first,
 
 // Records one changed file of the first commit in `changes`, or a reason in
 // `report` when it may not change there.
-absl::Status AddChange(CommandRunner &runner, const Change &change,
-                       Changes &changes, Report &report) {
+absl::Status AddChange(CommandRunner &runner, SideJudge &judge, bool judged,
+                       const Change &change, Changes &changes, Report &report) {
   const bool starlark = change.path.ends_with(".bzl");
-  if (!IsTestFile(change.path)) {
+  // In the question mode the files are the ones the gate asks about: tests.
+  bool is_test = judged;
+  if (!judged) {
+    ASSIGN_OR_RETURN(is_test, judge.IsTest(change));
+  }
+  if (!is_test) {
     ASSIGN_OR_RETURN(bool evidence, IsEvidence(runner, report.first, change));
     if (!evidence) {
       report.reasons.push_back(absl::StrCat(
@@ -2647,18 +3984,20 @@ absl::Status AddChange(CommandRunner &runner, const Change &change,
   } else if (change.status == 'D') {
     // A deleted file has no target to query.
   } else if (starlark) {
-    // Any .bzl file here is a test file (a `*_test.bzl`, or one under
-    // testonly/) and no target.
+    // Any .bzl file here is a `*_test.bzl` test file and no target.
     changes.starlark_files.push_back(change.path);
     changes.files.push_back(change.path);
+    changes.file_labels.emplace_back();
   } else if (IsBuildFile(change.path)) {
     changes.build_packages.push_back(PackageOfBuildFile(change.path));
   } else {
     ASSIGN_OR_RETURN(std::string label,
                      LabelOf(runner, report.first, change.path));
     if (IsTestSource(change.path)) changes.source_labels.push_back(label);
+    changes.file_labels.push_back(label);
     changes.labels.push_back(std::move(label));
     changes.files.push_back(change.path);
+    if (change.status == 'A') changes.added_files.push_back(change.path);
   }
   return absl::OkStatus();
 }
@@ -2666,16 +4005,36 @@ absl::Status AddChange(CommandRunner &runner, const Change &change,
 // What the first commit touches: a reason in `report` for each file that is
 // neither a test file nor evidence (IsEvidence), or for no file at all, and the
 // test files a target can own.
+// The files of the first commit the check judges: those it changes (against
+// BASE), and in the question mode only the required ones; the rest of what
+// differs from BASE is at the tip, as the question holds it.
+absl::StatusOr<std::vector<Change>> JudgedChanges(CommandRunner &runner,
+                                                  const Options &options,
+                                                  const std::string &first) {
+  ASSIGN_OR_RETURN(std::vector<Change> changed, ChangedFiles(runner, first));
+  if (!options.question_mode) return changed;
+  std::erase_if(changed, [&](const Change &change) {
+    return !absl::c_linear_search(options.required_files, change.path);
+  });
+  return changed;
+}
+
 absl::StatusOr<Changes> ClassifyFirstCommit(CommandRunner &runner,
+                                            const Options &options,
                                             Report &report) {
   ASSIGN_OR_RETURN(std::vector<Change> changed,
-                   ChangedFiles(runner, report.first));
+                   JudgedChanges(runner, options, report.first));
   if (changed.empty()) {
     report.reasons.emplace_back("the first commit touches no file");
+    report.judged_nothing = options.question_mode;
   }
   Changes changes;
+  SideJudge judge(
+      runner, report.first,
+      {.tip = report.last, .base = absl::StrCat(report.first, "^")});
   for (const Change &change : changed) {
-    RETURN_IF_ERROR(AddChange(runner, change, changes, report));
+    RETURN_IF_ERROR(AddChange(runner, judge, options.question_mode, change,
+                              changes, report));
   }
   return changes;
 }
@@ -2809,8 +4168,9 @@ std::string SrcPath(std::string_view entry, std::string_view package) {
 // Whether two filegroups differ only in srcs entries that are test files (a
 // list of sources gains or loses a test file with the commit that adds or
 // removes it). Both srcs are plain lists and every other attribute is the same.
-bool OnlyTestFileEntriesDiffer(const BuildRule &was, const BuildRule &is,
-                               std::string_view package) {
+bool OnlyTestFileEntriesDiffer(
+    const BuildRule &was, const BuildRule &is, std::string_view package,
+    absl::FunctionRef<bool(std::string_view)> is_test) {
   if (!was.srcs.has_value() || !is.srcs.has_value() ||
       was.other_attributes != is.other_attributes) {
     return false;
@@ -2819,7 +4179,7 @@ bool OnlyTestFileEntriesDiffer(const BuildRule &was, const BuildRule &is,
   for (const std::string &entry : *was.srcs) --changes[entry];
   for (const std::string &entry : *is.srcs) ++changes[entry];
   return absl::c_all_of(changes, [&](const auto &change) {
-    return change.second == 0 || IsTestFile(SrcPath(change.first, package));
+    return change.second == 0 || is_test(SrcPath(change.first, package));
   });
 }
 
@@ -2831,14 +4191,15 @@ std::string_view ChangeOf(bool was, bool is) {
 // Why a changed rule is not allowed in a tests-only commit, or empty: `was`
 // and `is` are the rule before and after (null when it is new or removed).
 std::string RuleViolation(const std::string &label, const BuildRule *was,
-                          const BuildRule *is, std::string_view package) {
+                          const BuildRule *is, std::string_view package,
+                          absl::FunctionRef<bool(std::string_view)> is_test) {
   const BuildRule &rule = is != nullptr ? *is : *was;
   const bool in_both = was != nullptr && is != nullptr;
   if (in_both && was->visibility != is->visibility) {
     return absl::StrCat(label, " changes visibility");
   }
   if (in_both && is->kind == kFilegroup && was->kind == is->kind &&
-      OnlyTestFileEntriesDiffer(*was, *is, package)) {
+      OnlyTestFileEntriesDiffer(*was, *is, package, is_test)) {
     return "";
   }
   const bool test_data = was == nullptr && rule.kind == kFilegroup &&
@@ -2991,13 +4352,10 @@ std::vector<std::string> TouchedTargets(std::span<const BuildRule> before,
 
 bool IsTestFile(std::string_view path) {
   return IsBuildFile(path) || IsTestSource(path) || IsStarlarkTest(path) ||
+         IsGuestScriptCandidate(path) || IsTestData(path) ||
          (path.starts_with("formal/MC_") && path.ends_with(".cfg")) ||
          (path.starts_with(kFixtureTree) && path.ends_with(kFixtureSuffix)) ||
-         absl::c_any_of(kTestDirectories,
-                        [&](std::string_view directory) {
-                          return HasDirectory(path, directory);
-                        }) ||
-         absl::c_any_of(kTestTrees, [&](std::string_view tree) {
+         absl::c_any_of(kSpecTrees, [&](std::string_view tree) {
            return path.starts_with(tree);
          });
 }
@@ -3013,6 +4371,11 @@ bool IsWeakensTestFile(std::string_view path) {
          absl::c_any_of(kWeakensTrees, [&](std::string_view tree) {
            return path.starts_with(tree);
          });
+}
+
+bool IsTestArea(std::string_view path) {
+  return IsTestFile(path) || path.starts_with(kQemuTree) ||
+         HasDirectory(path, "testonly") || IsFormalHarness(path);
 }
 
 std::vector<std::string> ParseFailures(std::string_view output) {
@@ -3113,9 +4476,10 @@ absl::StatusOr<std::vector<UnnamedCall>> ReadUnnamedCalls(
   return unnamed;
 }
 
-std::vector<std::string> BuildRuleViolations(std::span<const BuildRule> before,
-                                             std::span<const BuildRule> after,
-                                             std::string_view package) {
+std::vector<std::string> BuildRuleViolations(
+    std::span<const BuildRule> before, std::span<const BuildRule> after,
+    std::string_view package,
+    absl::FunctionRef<bool(std::string_view)> is_test) {
   const absl::btree_map<std::string_view, const BuildRule *> old_rules =
       ByName(before);
   const absl::btree_map<std::string_view, const BuildRule *> new_rules =
@@ -3137,7 +4501,7 @@ std::vector<std::string> BuildRuleViolations(std::span<const BuildRule> before,
                                   ? std::string(name)
                                   : absl::StrCat("//", package, ":", name);
     if (std::string violation =
-            RuleViolation(label, old_rule, new_rule, package);
+            RuleViolation(label, old_rule, new_rule, package, is_test);
         !violation.empty()) {
       violations.push_back(std::move(violation));
     }
@@ -3154,16 +4518,65 @@ std::vector<std::string> ParsePassed(std::string_view output) {
   return names;
 }
 
-absl::StatusOr<std::vector<std::string>> NonTestFiles(
-    CommandRunner &runner, const std::string &commit) {
+absl::StatusOr<std::vector<std::string>> NonTestFiles(CommandRunner &runner,
+                                                      const std::string &commit,
+                                                      const std::string &tip,
+                                                      const std::string &base) {
   ASSIGN_OR_RETURN(std::vector<Change> changed, ChangedFiles(runner, commit));
   std::vector<std::string> files;
+  SideJudge judge(runner, commit,
+                  {.tip = tip.empty() ? commit : tip,
+                   .base = base.empty() ? absl::StrCat(commit, "^") : base});
   for (const Change &change : changed) {
-    if (IsTestFile(change.path)) continue;
+    ASSIGN_OR_RETURN(bool is_test, judge.IsTest(change));
+    if (is_test) continue;
     ASSIGN_OR_RETURN(bool evidence, IsEvidence(runner, commit, change));
     if (!evidence) files.push_back(change.path);
   }
   return files;
+}
+
+namespace {
+
+// The side of a file that is no test and no BUILD file: evidence, docs,
+// harness code or product code.
+absl::StatusOr<std::string_view> SideOfCode(CommandRunner &runner,
+                                            const std::string &commit,
+                                            const Change &change) {
+  ASSIGN_OR_RETURN(bool evidence, IsEvidence(runner, commit, change));
+  if (evidence) return "evidence";
+  if (change.path.ends_with(".md") || change.path.starts_with("docs/")) {
+    return "docs";
+  }
+  return IsTestArea(change.path) ? "harness code" : "product code";
+}
+
+}  // namespace
+
+absl::StatusOr<std::vector<FileSide>> FileSides(CommandRunner &runner,
+                                                const std::string &commit,
+                                                const std::string &tip,
+                                                const std::string &base) {
+  ASSIGN_OR_RETURN(std::vector<Change> changed, ChangedFiles(runner, commit));
+  std::vector<FileSide> sides;
+  SideJudge judge(runner, commit,
+                  {.tip = tip.empty() ? commit : tip,
+                   .base = base.empty() ? absl::StrCat(commit, "^") : base});
+  for (const Change &change : changed) {
+    std::string_view side = "product code";
+    ASSIGN_OR_RETURN(bool is_test, judge.IsTest(change));
+    if (IsBuildFile(change.path)) {
+      side = "build file";
+    } else if (is_test && IsTestData(change.path)) {
+      side = "test data";
+    } else if (is_test) {
+      side = "test source";
+    } else {
+      ASSIGN_OR_RETURN(side, SideOfCode(runner, commit, change));
+    }
+    sides.push_back({.side = std::string(side), .path = change.path});
+  }
+  return sides;
 }
 
 namespace {
@@ -3177,16 +4590,18 @@ absl::StatusOr<std::optional<Changes>> ClassifyForCheck(CommandRunner &runner,
   if (!options.fixes_test.empty()) {
     // A slice that changes nothing runs the named tests alone.
     ASSIGN_OR_RETURN(std::vector<Change> changed,
-                     ChangedFiles(runner, report.first));
+                     JudgedChanges(runner, options, report.first));
     if (changed.empty()) return Changes{};
   }
-  ASSIGN_OR_RETURN(Changes changes, ClassifyFirstCommit(runner, report));
+  ASSIGN_OR_RETURN(Changes changes,
+                   ClassifyFirstCommit(runner, options, report));
   if (!report.reasons.empty()) return std::nullopt;
   if (changes.labels.empty() && changes.starlark_files.empty() &&
       options.fixes_test.empty()) {
     report.reasons.emplace_back(
         "the first commit changes no test file (only build files, deletions "
         "or evidence)");
+    report.judged_nothing = options.question_mode;
     return std::nullopt;
   }
   return changes;
@@ -3247,6 +4662,45 @@ absl::StatusOr<Report> Check(CommandRunner &runner, const Options &options) {
   return report;
 }
 
+namespace {
+
+// The line of the error that says why `target` did not build, as ": LINE".
+std::string WhyNotBuilt(const Report &report, const std::string &target,
+                        bool fall_back_to_first) {
+  if (auto why = report.build_errors.find(target);
+      why != report.build_errors.end() && !why->second.empty()) {
+    return absl::StrCat(": ", why->second);
+  }
+  if (fall_back_to_first && !report.first_error.empty()) {
+    return absl::StrCat(": ", report.first_error);
+  }
+  return "";
+}
+
+// The targets red by build (when accepted), those red by build that do not
+// count, and those that passed having run a case of the range.
+void AppendBuildReds(std::string &text, const Report &report) {
+  if (report.Accepted()) {
+    for (const std::string &target : report.red_by_build) {
+      absl::StrAppend(&text, "red by build: ", target,
+                      WhyNotBuilt(report, target, true), "\n");
+    }
+  }
+  for (const std::string &target : report.red_uncounted) {
+    auto why = report.uncounted_why.find(target);
+    absl::StrAppend(
+        &text, "red by build, but ",
+        why == report.uncounted_why.end() ? "it holds no case of the range"
+                                          : why->second,
+        ": not counted: ", target, WhyNotBuilt(report, target, false), "\n");
+  }
+  for (const std::string &target : report.passed_with_cases) {
+    absl::StrAppend(&text, "passed with a case of the range: ", target, "\n");
+  }
+}
+
+}  // namespace
+
 std::string FormatReport(const Report &report) {
   std::string text = absl::StrCat(
       "test-first: ", report.Accepted() ? "ACCEPTED" : "REJECTED",
@@ -3261,6 +4715,22 @@ std::string FormatReport(const Report &report) {
   AppendStage(text, "first", report.at_first);
   for (const std::string &reason : report.reasons) {
     absl::StrAppend(&text, "rejected: ", reason, "\n");
+  }
+  if (report.Accepted()) {
+    for (const std::string &target : report.red_by_case) {
+      absl::StrAppend(&text, "red by case: ", target, "\n");
+    }
+    for (const std::string &target : report.red_in_unchanged_cases) {
+      absl::StrAppend(&text,
+                      "red by case, but only in cases the range does not "
+                      "change: ",
+                      target, "\n");
+    }
+  }
+  AppendBuildReds(text, report);
+  if (report.judged_nothing) {
+    absl::StrAppend(&text, "judged nothing: the question had no target to ",
+                    "judge\n");
   }
   return text;
 }

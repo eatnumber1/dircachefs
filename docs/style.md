@@ -2132,10 +2132,42 @@ necessary, but if you think one is necessary, come to me."
   **A stack is judged once** (russ, 2026-12-12: "I want to change how the
   gate works. A full stack should be tests-first, not each commit"; and
   "Also, cached passes count"). The history gate (`tools/history_gate.sh`)
-  judges a range BASE..TIP once: BEFORE, the test files the range adds or
-  changes, as TIP has them, are put on BASE's code and the tests they own
-  must fail there; AFTER, at TIP, the whole tree's tests run through Bazel
-  and all pass, a result Bazel serves from its cache counting as a pass.
+  judges a range BASE..TIP once: BEFORE, each question runs the range's tests
+  on the tip with one kind of the range's code put back as the base has it; a
+  test that fails or cannot build there is red. A test is a test source
+  (`*_test.cc`, `*_test.py`, `*_test.sh`, a `*_test.bzl` that loads skylib's
+  test framework by a `load(` statement, a guest test's own script, the
+  known-bug and limitation specs and `MC_*.cfg` of `formal/`), its data
+  (`testdata/`; under `test/`, the expected-outcome lists and budgets; the
+  pynfs baseline and the logs and `.cfg` files of `formal/trace_tests/`) or
+  a BUILD file. A guest script is a test's own if a test names it, or only
+  tests' scripts source it, in TIP's tree, decided once for the range.
+  Everything else is code: product code, and harness code, helpers and
+  harness under `test/` or a `testonly/` directory (the invariant checker, the
+  QEMU and UML runners, `guest/lib.sh`, the `*_lib.sh` files, the `.bzl`
+  macros, `formal/*.bzl` and `formal/trace_validate.sh`); a commit that
+  changes it needs a test that fails first or `No-behaviour-change:` (russ,
+  2026-12-13: "I thought we were a TDD project. What have you been doing if
+  not tests first?"). The product question puts back the product files of
+  unwaived commits and the harness question their harness files; nothing
+  else differs from the tip (tests, data, BUILD files, docs, the other kind
+  of code, and every file of a commit that declares no behaviour change), so
+  a target that fails there, or cannot build, fails for want of that code,
+  and a red by build may be no more than the test needing the new helper. A
+  range with both kinds asks both. A red by build counts only for a target
+  that holds a case the range adds or changes (else it is said not to count);
+  a package that does not load, or a target that does not analyse, is red by
+  build, with the hint to land the macro or rule change first, by itself. Each
+  question needs one counted red, and a target that passed having run a case of
+  the range must be red in another question, or the range is refused. A file
+  that a waived and an unwaived commit both change refuses the range: land the
+  waived commit first, as its own range. The workspace files (`MODULE.bazel`,
+  `.bazelrc`, `.bazelversion`, `WORKSPACE`) are product code. A change in a
+  BUILD file that alters a rule that is no test (a variable such as MAIN_DEPS,
+  a dep, copts) is never put back, so a behaviour change made only there is
+  judged by AFTER alone (F1506). AFTER, at TIP, the whole tree's tests run
+  through Bazel and all pass, a result Bazel serves from its cache counting as a
+  pass. The weakens check (row F1520) guards the lists.
   The commits may come in any order and none need build or pass alone.
   BEFORE is skipped only if every code commit carries
   `No-behaviour-change:`; `Fixes-test:` and `Weakens:`

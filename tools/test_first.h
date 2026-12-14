@@ -15,6 +15,8 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/container/btree_map.h"
+#include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 
 namespace dcfs::test_first {
@@ -40,11 +42,22 @@ class CommandRunner {
       std::span<const std::string> argv) = 0;
 };
 
-// Whether `path` is a test file: a test, its data, its fixture (the
-// clang-query and clang-tidy fixtures of tools/style_matchers/ included) or its
-// Bazel target. The one list of what counts is in test_first.cc. A first commit
+// Whether `path` is a test file: a test source (`*_test.{cc,py,sh,bzl}`, a
+// guest test's own script, a model checker's known-bug or limitation spec), its
+// data (testdata/, the expected-outcome lists and budgets the QEMU tests read,
+// the clang-query and clang-tidy fixtures of tools/style_matchers/) or its
+// Bazel target. Everything else is code, including the helpers and harness
+// under test/ and testonly/ (russ, 2026-12-13: "I thought we were a TDD
+// project. What have you been doing if not tests first?"). The one list of what
+// counts is in test_first.cc; a guest script is taken for a test here, and a
+// helper when another script names it (FileSides, NonTestFiles). A first commit
 // may also carry evidence, which is no test file (test_first.cc, IsEvidence).
 bool IsTestFile(std::string_view path);
+
+// Whether `path` is in the test area: a test file, or anything else under
+// test/ or a testonly/ directory (the helpers and harness, which are code for
+// the history gate's BEFORE stage).
+bool IsTestArea(std::string_view path);
 
 // The files the weakens check reads for a deleted case or a changed expected
 // value: the set IsTestFile named before the gate split test code from harness,
@@ -115,12 +128,13 @@ absl::StatusOr<std::vector<UnnamedCall>> ReadUnnamedCalls(
 // Why the build file's rules before and after a commit may not change in a
 // tests-only commit: a rule that is new, changed or removed and is neither a
 // *_test, a test_suite nor testonly, and any rule whose visibility changed. A
-// filegroup may gain or lose test files in its srcs, and a new one whose
-// `non_test_users` is empty is test data. `package` qualifies the rule names in
-// the reasons.
-std::vector<std::string> BuildRuleViolations(std::span<const BuildRule> before,
-                                             std::span<const BuildRule> after,
-                                             std::string_view package = "");
+// filegroup may gain or lose test files in its srcs (as `is_test` says;
+// IsTestFile by default), and a new one whose `non_test_users` is empty is test
+// data. `package` qualifies the rule names in the reasons.
+std::vector<std::string> BuildRuleViolations(
+    std::span<const BuildRule> before, std::span<const BuildRule> after,
+    std::string_view package = "",
+    absl::FunctionRef<bool(std::string_view)> is_test = IsTestFile);
 
 struct Options {
   std::string first;  // the slice's first commit (any revision git resolves)
@@ -149,6 +163,21 @@ struct Options {
   // (tests-only commits): their targets run with the rest but are not each
   // required to fail; a file also changed by a code commit is not listed.
   std::vector<std::string> tests_only_files;
+  // Of the tests-only files, those a product commit's tests are (the harness
+  // question runs them): a target that reads only these and is red there does
+  // not count as the question's red; the product question must show it.
+  std::vector<std::string> uncounted_files;
+  // The question mode of the history gate: the first commit is the tip's tree
+  // with one kind of the range's code put back as BASE has it. `required_files`
+  // are the files the question judges (the tests, their data and BUILD files
+  // the range adds or changes; none, for a range that only fixes named tests):
+  // the other files that differ from BASE are at the tip and no concern of the
+  // check; a target that cannot build there, or whose package does not load,
+  // is red for want of the code put back (counted only if it holds a case the
+  // range adds or changes, or is a test the range adds). Not in question mode:
+  // the check of a slice of tests (tests-first by hand).
+  bool question_mode = false;
+  std::vector<std::string> required_files;
 };
 
 enum class Outcome { kNotRun, kPassed, kTestsFailed, kBuildFailed };
@@ -164,6 +193,9 @@ struct Stage {
   // had no status: each judged by its own line, whatever the others did.
   std::vector<std::string> failed_to_build;
   std::vector<std::string> unfinished;
+  // Targets a run that exited 0 did not list while a tag filter was set: not
+  // run (excluded by the filter), never named passed.
+  std::vector<std::string> excluded;
   // Targets Bazel skipped as incompatible with the configuration (see
   // ParseIncompatible in test_first.cc): neither passed nor failed.
   std::vector<std::string> skipped;
@@ -181,6 +213,31 @@ struct Report {
   // the tip and requires it to pass there.
   std::vector<std::string> ran;
   Stage at_first;
+  // How each own target that ran is red at the first commit: by a case that
+  // failed, or only by the build (summary line FAILED TO BUILD and an error
+  // that names its own files), which proves less: any name BASE lacks does it.
+  std::vector<std::string> red_by_case;
+  std::vector<std::string> red_by_build;
+  // Targets that could not build and hold no case of the range: red, but not
+  // counted, they do not satisfy the question.
+  std::vector<std::string> red_uncounted;
+  // Why each of them does not count ("it holds no case of the range", "it is
+  // red through the error of a dependency").
+  absl::btree_map<std::string, std::string> uncounted_why;
+  // Targets that passed having run a case the range adds or changes (or are a
+  // test the range adds): a question does not refuse them, the history gate
+  // does when no question made them red.
+  std::vector<std::string> passed_with_cases;
+  // The first error of the build, and the line that says why each target did
+  // not build.
+  std::string first_error;
+  absl::btree_map<std::string, std::string> build_errors;
+  // The question could not judge anything: no target owns a file it asks about,
+  // none holds a case the range adds, or a package does not load.
+  bool judged_nothing = false;
+  // Targets that failed, when the cases the slice changes are known and none of
+  // them failed: red, but not by anything the range changed.
+  std::vector<std::string> red_in_unchanged_cases;
 
   bool Accepted() const { return reasons.empty(); }
 };
@@ -200,7 +257,25 @@ inline constexpr std::size_t kShortIdLength = 12;
 // order git lists them: what tools/history_gate.sh keeps out of the tests-only
 // half when it splits a commit. Runs only git and needs no clean work tree.
 absl::StatusOr<std::vector<std::string>> NonTestFiles(
-    CommandRunner &runner, const std::string &commit);
+    CommandRunner &runner, const std::string &commit,
+    const std::string &tip = "", const std::string &base = "");
+
+// The side each file `commit` changes is on, for a refusal to show: "product
+// code", "harness code" (code under test/ or a testonly/ directory,
+// formal/*.bzl and formal/trace_validate.sh: helpers, runners, macros), "test
+// source", "test data", "build file", "evidence" or "docs" (the gate treats
+// *.md and docs/ as no behaviour). The side of a test file is IsTestFile's, a
+// guest script that no test names (and only tests' scripts source) excepted (it
+// is code). `tip` and `base` are the trees the guest scripts are judged by,
+// once for a whole range; they default to `commit` and its parent.
+struct FileSide {
+  std::string side;
+  std::string path;
+};
+absl::StatusOr<std::vector<FileSide>> FileSides(CommandRunner &runner,
+                                                const std::string &commit,
+                                                const std::string &tip = "",
+                                                const std::string &base = "");
 
 // Checks the slice from the first commit to the last. Needs a clean work tree
 // and leaves it on the commit it started on. An error Status means the check

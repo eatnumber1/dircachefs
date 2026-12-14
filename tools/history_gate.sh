@@ -30,25 +30,70 @@
 #     it");
 #   - //tools:weakens_tool: a commit that deletes a test case or changes an
 #     expected value carries a `Weakens: REASON` trailer;
-#   - BEFORE: the test files the range adds or changes (and one it deletes is
-#     absent), as TIP has them, are put on BASE's code, and
-#     //tools:test_first_tool runs the tests they own there. Each test target
-#     is judged by its own outcome, whatever happened to the others (russ,
-#     2026-12-12): a case that failed, or a build that failed (below), is
-#     red; one that passed
-#     is judged by the cases its own test.xml says it ran (a target that ran
-#     none the range adds or changes passes honestly, as a file whose only
-#     change is a deleted case); one that timed out, had no status or was not
-#     run is refused. A build failure is red for a target only when its
-#     summary line says FAILED TO BUILD and an error names a changed file the
-#     target itself reads, its label or its lines of a BUILD file; another
-#     target's error never makes it red, a flaky, skipped or missing line is
-#     refused. The range is accepted when no target is refused and at least
-#     one own target of the range is red; when the code commits change test
-#     files of their own, each of those must be red or pass honestly. A test
-#     file that only commits changing no code (tests-only commits) touch is
-#     not required to fail, and runs here and in AFTER all the same; a test
-#     that reads a file a code commit changes, or a file a code commit also
+#   - BEFORE: each question runs the range's tests on the tip with one kind of
+#     the range's code put back as the base has it; a test that fails or cannot
+#     build there is red (russ, 2026-12-13: "I thought we were a TDD project.
+#     What have you been doing if not tests first?"). What is code: product
+#     code, and harness code, the helpers, runners and macros under test/ and
+#     testonly/, formal/*.bzl and formal/trace_validate.sh. What is a test: a
+#     test source (*_test.{cc,py,sh}, a *_test.bzl that loads skylib's test
+#     framework by a load( statement, a guest test's own script, the formal/
+#     known-bug and limitation specs and MC_*.cfg) or the data tests read
+#     (testdata/; under test/ only, the expected-outcome lists and budgets by
+#     suffix and name; third_party/pynfs/baseline.txt; the logs and .cfg files
+#     of formal/trace_tests/) or a BUILD file. A guest script is a test's own
+#     if a test names it (guest_script, e2e_script or a dict of scripts), or
+#     only tests' scripts source it (idle.sh), in TIP's tree (BASE's for one
+#     the range deletes): decided once for the range. A commit that changes
+#     code needs a test that fails first or No-behaviour-change:.
+#       product question, for an unwaived commit that changes product code: the
+#         files of those commits are put back as BASE has them (a file the
+#         range added is removed, one it deleted restored).
+#       harness question, for an unwaived commit that changes harness code:
+#         likewise, the harness files of those commits.
+#     Nothing else differs from the tip: every test, data and BUILD file, every
+#     doc, the other kind of code and every file of a commit that declares no
+#     behaviour change is as the tip has it. AFTER proves the tip builds and
+#     passes, so on that tree any failure of a target, to build or to run, is
+#     for want of the code put back: a target that fails to build is red by
+#     build (the first error is printed), one that fails is red by case. A
+#     red by build proves less than a failing case, as a harness change's red
+#     may be no more than its test needing the helper: it counts only for a
+#     target that holds a case the range adds or changes (or is a test it
+#     adds), else it is printed as not counted. A package that does not load
+#     on the tree, or a target that does not analyse, is red by build too,
+#     with the hint to land that macro or rule change first, by itself. A
+#     failure that says nothing of the tree (the admission tool, a key, a
+#     server) is no verdict. Each question needs one counted red (or a
+#     Fixes-test: target failing), and a target that passed having run a case
+#     of the range must be red in another question, or the range is refused.
+#     A range with both kinds of commit asks both questions; a waiver, a
+#     Fixes-test: (both questions for a commit with both kinds) and the
+#     tests-only leniency apply to the question their commit calls for. In
+#     the harness question the tests of a commit that changes only product code
+#     run and need not fail. A file that a waived and an unwaived commit both
+#     change refuses the range: land the waived commit first. The workspace
+#     files (MODULE.bazel, .bazelrc, .bazelversion, WORKSPACE) are product code.
+#     Known limit: a change in a BUILD file that alters a rule that is no test
+#     (a variable such as MAIN_DEPS, a dep, copts) is never put back, so a
+#     behaviour change made only there is judged by AFTER alone (F1506). A
+#     refusal of the test-first rule lists each changed file with the side it
+#     was counted on (test_first_tool --file_sides).
+#     test_first_tool runs the tests the question judges there. Each test
+#     target is judged by its own outcome, whatever happened to the others
+#     (russ, 2026-12-12): a case that failed, or a build that failed, is red;
+#     one that passed is judged by the cases its own test.xml says it ran (a
+#     target that ran none the range adds or changes passes honestly, as a file
+#     whose only change is a deleted case; the cases of a target a Starlark
+#     test file of the range makes are unknown, the others' are read); one that
+#     timed out, had no status or was not run is refused. The range is accepted
+#     when no target is refused and at least one own target of the range is
+#     red; when the code commits change test files of their own, each of those
+#     must be red or pass honestly. A test file that only commits changing no
+#     code (tests-only commits) touch is not required to fail, and runs here
+#     and in AFTER all the same; a test that reads a file a code commit
+#     changes, or a file a code commit also
+#     changes, is required. A refusal prints each refused target's summary
 #     changes, is required. A refusal prints each refused target's summary
 #     line of Bazel's output, which is kept, with AFTER's, in the log file the
 #     gate names.
@@ -76,13 +121,9 @@
 #     only as green as main (russ, 2026-12-12: "I'll take your
 #     recommendation."): a test that fails intermittently on main is a red
 #     test on main and is fixed first.
-# Known limits, which stacking widens (F1491): a build failure on BASE is
-# accepted as red for a target when its error names a file of the range or the
-# target, and under a stack any API change of the range makes its users' test
-# files red without a case failing; the BUILD-file retry can turn a refusal
-# into an acceptance when dropping the BUILD file makes the test fail to
-# compile. A target is judged by its own outcome, so one that did not build
-# no longer refuses the ones that did; the error is not tied to one target.
+# Known limit, which stacking widens (F1491): a red by build proves less than
+# a failing case (the tip's code is put back, and any test that needs it fails
+# to build); a target is judged by its own outcome.
 # Every refusal that needs no test run is found in one pass and printed
 # together (the commit messages, the two tools above, the deferred range's
 # conditions, the code with no test): if there is one, the gate stops there,
@@ -401,15 +442,16 @@ if [[ -z ${local_run} ]]; then
 fi
 judge_base=("${judge[@]}")
 
-# A commit on BASE whose tree carries TIP's version of each path on stdin (a
-# path TIP lacks is absent): BASE's code with the range's tests.
-commit_with() {
+# A commit on BASE whose tree is TIP's with each path on stdin put back as BASE
+# has it (a path BASE lacks is removed): the tree one question runs its tests
+# on, so that nothing differs from the tip but the code it asks about.
+commit_reverting() {
   local path mode sha rest tree
   export GIT_INDEX_FILE="${scratch}/index"
-  git read-tree "${base}" || die "cannot read ${base}"
+  git read-tree "${tip}" || die "cannot read ${tip}"
   while IFS= read -r path; do
     [[ -n ${path} ]] || continue
-    rest=$(git ls-tree "${tip}" -- "${path}")
+    rest=$(git ls-tree "${base}" -- "${path}")
     if [[ -z ${rest} ]]; then
       git update-index --force-remove -- "${path}" || die "cannot drop ${path}"
     else
@@ -418,36 +460,114 @@ commit_with() {
         || die "cannot add ${path}"
     fi
   done
-  tree=$(git write-tree) || die "cannot write the tree of the tests"
+  tree=$(git write-tree) || die "cannot write the tree of the question"
   unset GIT_INDEX_FILE
-  echo "the tests of ${base}..${tip} on ${base}" \
+  echo "${base}..${tip} with its code put back" \
     | git commit-tree "${tree}" -p "${base}"
 }
 
-# BEFORE: test_first_tool runs the range's tests on BASE's code (FIRST, from
-# the tests on stdin) and they must fail there; LAST is TIP's tree on FIRST,
-# which the tool does not run (AFTER does).
+# BEFORE: test_first_tool runs the range's tests on a tree that is the tip's
+# with the files on stdin put back as BASE has them (FIRST, a commit on BASE
+# with that tree) and they must fail, or fail to build, there; LAST is TIP's
+# tree on FIRST, which the tool does not run (AFTER does). $1 the tests the
+# question judges, $2 those of them that need not fail, $3 the tests a
+# Fixes-test: names, $4 the files put back.
 judge_split() {
-  local tests=$1 first last only
-  local fixes_arg=() only_arg=()
-  [[ -z ${fixes_all} ]] || fixes_arg=(--fixes_test="${fixes_all}")
-  # The files only commits that change no code touch: their tests run but
-  # need not each fail (the range needs one red test).
+  local tests=$1 only_files=$2 fixes=$3 revert=$4 uncounted=${5:-}
+  local first last only required fixes_arg=() only_arg=() uncounted_arg=()
+  [[ -z ${uncounted} ]] \
+    || uncounted_arg=(--uncounted_files="$(sed '/^$/d' <<<"${uncounted}" \
+      | sort -u | paste -sd,)")
+  [[ -z ${fixes} ]] || fixes_arg=(--fixes_test="${fixes}")
   only=$(comm -12 <(sed '/^$/d' <<<"${tests}" | sort -u) \
-    <(sed '/^$/d' <<<"${tests_only}" | sort -u) | paste -sd,)
+    <(sed '/^$/d' <<<"${only_files}" | sort -u) | paste -sd,)
   [[ -z ${only} ]] || only_arg=(--tests_only_files="${only}")
-  first=$(commit_with <<<"${tests}") || die "cannot split ${base}..${tip}"
+  required=$(sed '/^$/d' <<<"${tests}" | sort -u | paste -sd,)
+  first=$(commit_reverting <<<"${revert}") \
+    || die "cannot split ${base}..${tip}"
   last=$(echo "${base}..${tip}" | git commit-tree "${tip}^{tree}" \
     -p "${first}") || die "cannot split ${base}..${tip}"
   local status=0 out="${scratch}/before_bazel.out"
   : >"${out}"
   run_tool test_first_tool "${judge[@]}" "${fixes_arg[@]}" "${only_arg[@]}" \
+    "${uncounted_arg[@]}" --question_mode --required_files="${required}" \
     --bazel_log="${out}" --first="${first}" --last="${last}" \
     >"${scratch}/split.out" || status=$?
   cat "${scratch}/split.out"
   # Bazel's whole output of the run is kept with AFTER's.
   cat "${out}" >>"${gate_log}"
   return "${status}"
+}
+
+# The side each file of the range's commits is counted on (test_first_tool
+# --file_sides), grouped by commit and side, for a refusal of the test-first
+# rule: the author sees from the message alone why a commit is a code commit.
+# Only test sources and test data are put on BASE (russ, 2026-12-13: "I thought
+# we were a TDD project. What have you been doing if not tests first?"): a
+# helper or harness under test/ or testonly/ is code.
+sides_text() {
+  local commit listed
+  echo "the files of ${base:0:12}..${tip:0:12} by the side each is counted"
+  echo "  on (test sources and test data are tests; product code and harness"
+  echo "  code (helpers, runners and macros under test/ and testonly/) are"
+  echo "  code, which needs a test that fails first or ${WAIVER}):"
+  for commit in "${commits[@]}"; do
+    listed=$(run_tool test_first_tool --file_sides --first="${commit}" \
+      --tip="${tip}" --base="${base}" \
+      | sort -t$'\t' -k1,1 -s \
+      | awk -F'\t' '$1 != side { side = $1; print "      " side ":" }
+        { print "        " $2 }' || true)
+    echo "    ${commit:0:12}:"
+    echo "${listed}"
+  done
+}
+
+# How each target was red, from the tool's `red by case:` and `red by build:`
+# lines: red by build proves less than a failing case (any name BASE lacks
+# fails a build), so a reader should see which it was. $1 the question.
+show_how_red() {
+  local by_case by_build unchanged target
+  by_case=$(sed -n 's/^red by case: //p' "${scratch}/split.out")
+  by_build=$(sed -n 's/^red by build: //p' "${scratch}/split.out")
+  unchanged=$(sed -n \
+    's/^red by case, but only in cases the range does not change: //p' \
+    "${scratch}/split.out")
+  while read -r target; do
+    [[ -z ${target} ]] || echo "history gate: BEFORE: red by case: ${target}"
+  done <<<"${by_case}"
+  while read -r target; do
+    [[ -z ${target} ]] || echo "history gate: BEFORE: red by case, but only" \
+      "in cases the range does not change: ${target}"
+  done <<<"${unchanged}"
+  while read -r target; do
+    [[ -z ${target} ]] || echo "history gate: BEFORE: red by build: ${target}"
+  done <<<"${by_build}"
+  sed -n 's/^red by build, but //p' "${scratch}/split.out" \
+    | while read -r line; do
+      echo "history gate: BEFORE: red by build, but ${line}"
+    done
+  sed -n 's/^passed with a case of the range: //p' "${scratch}/split.out" \
+    | while read -r target; do
+      echo "history gate: BEFORE: passed with a case of the range:" \
+        "${target} ($1 question)"
+    done
+  # (The target ends at a space; "target:" before an error loses its colon.)
+  sed -n 's/^red by \(case\|build\): \(\/\/[^ ]*\).*/\2/p' \
+    "${scratch}/split.out" \
+    | sed 's/:$//' >>"${scratch}/counted.txt"
+  sed -n 's/^passed with a case of the range: //p' "${scratch}/split.out" \
+    >>"${scratch}/passed_with_case.txt"
+  echo "history gate: BEFORE: red by a failing case:" \
+    "$(grep -c . <<<"${by_case}" || true), red by build only:" \
+    "$(grep -c . <<<"${by_build}" || true) ($1 question)"
+  if [[ $1 == harness && -n ${by_build} ]]; then
+    echo "history gate: BEFORE: a harness change's red by build may be no" \
+      "more than its test needing the helper the range adds"
+  fi
+  if [[ -n ${by_build} && -z ${by_case} ]]; then
+    echo "history gate: BEFORE: weak red ($1 question): stronger: land the" \
+      "macro or rule change first, by itself, so the test can run and fail"
+  fi
 }
 
 # What each target the tool refused did in the BEFORE run, by Bazel's summary
@@ -463,41 +583,59 @@ show_verdicts() {
     "${scratch}/split.out" | sort -u)
 }
 
-# The range's own tests must fail on BASE's code. A BUILD file that changes a
-# library beside the test refuses the split; without the BUILD files, the tests
-# of existing targets may still show the red. Then the first try's verdict is
-# not the range's: it is printed as a note, so that a range that passes prints
-# no REJECTED. (A BUILD file that loads a symbol a .bzl file of the range adds
-# cannot load on BASE's code: that is a build failure naming the BUILD file,
-# which the tool judges as it judges any, not a verdict of its own.)
+# The range's tests must fail, or fail to build, on the question's tree: the
+# tip's with the question's kind of code put back as BASE has it. $1 the
+# question (product or harness), then judge_split's arguments.
+# A Fixes-test: of a commit that changes product and harness code goes to both
+# questions; when it fails in only one, the commit is to split.
+mixed_fix_hint() {
+  local name
+  for name in $(tr ',' ' ' <<<"$1"); do
+    if tr ',' '\n' <<<"${fixes_mixed}" | grep -qxF "${name}"; then
+      untested+=$'\n'"(the ${FIXES}: test ${name} names a commit that changes"
+      untested+=" both product and harness code, and must fail in both"
+      untested+=" questions: split the commit: put the half the test does not"
+      untested+=" need in its own commit)"
+      return 0
+    fi
+  done
+}
 judge_before() {
-  local tests=$1 untested no_build
-  untested="BEFORE: the tests of ${base}..${tip} do not fail on the code of"
-  untested+=" ${base:0:12} (the tests the range adds or changes, and those a"
-  untested+=" ${FIXES}: trailer names, must fail there)"
-  no_build=$(grep -v '\(^\|/\)BUILD\.bazel$' <<<"${tests}" || true)
-  if [[ -z ${no_build} || ${no_build} == "${tests}" ]]; then
-    judge_split "${tests}" || {
-      collect "${untested}"
-      show_verdicts
-      return 0
-    }
-  elif judge_split "${tests}" >"${scratch}/first_try"; then
-    cat "${scratch}/first_try"
-  else
-    echo "history gate: BEFORE: note: not accepted with its BUILD files;" \
-      "judged again without them"
-    sed -e 's/^test-first: REJECTED$/test-first: not accepted/' \
-      -e 's/^/  note: /' "${scratch}/first_try"
-    judge_split "${no_build}" || {
-      collect "${untested}"
-      show_verdicts
-      return 0
-    }
-  fi
+  local question=$1 tests=$2 only_files=$3 fixes=$4 revert=$5 uncounted=${6:-}
+  local untested
+  echo "history gate: BEFORE: ${question} question: the tip with the" \
+    "$(grep -c . <<<"${revert}" || true) ${question} files of the range put" \
+    "back as ${base:0:12} has them, $(grep -c . <<<"${tests}" || true) test" \
+    "files judged"
+  judge_split "${tests}" "${only_files}" "${fixes}" "${revert}" \
+    "${uncounted}" || {
+    if grep -q '^judged nothing' "${scratch}/split.out"; then
+      untested="BEFORE (${question} question): nothing was judged on the tip"
+      untested+=" with the ${question} code of ${base:0:12}..${tip:0:12} put"
+      untested+=" back: $(sed -n 's/^rejected: //p' "${scratch}/split.out" \
+        | paste -sd';')"
+    elif grep -q 'no required target of the question is red' \
+      "${scratch}/split.out"; then
+      untested="BEFORE (${question} question): no test of the range fails for"
+      untested+=" want of these files, put back as ${base:0:12} has them:"
+      untested+=" $(paste -sd' ' <<<"${revert}"): add one, or put their"
+      untested+=" change in a commit that declares ${WAIVER} if it changes none"
+    else
+      untested="BEFORE (${question} question): the tests of ${base}..${tip} do"
+      untested+=" not fail on the tip with the ${question} code of"
+      untested+=" ${base:0:12} put back (the tests the range adds or changes,"
+      untested+=" and those a ${FIXES}: trailer names, must fail there)"
+    fi
+    mixed_fix_hint "${fixes}"
+    collect "${untested}"$'\n'"$(sides_text)"
+    show_verdicts
+    return 0
+  }
   # The targets BEFORE ran: AFTER has each pass at TIP.
-  before_ran=$(sed -n 's/^ran: //p' "${scratch}/split.out" | tail -n1)
-  echo "history gate: BEFORE: ACCEPTED ${base:0:12}..${tip:0:12}"
+  before_ran+=" $(sed -n 's/^ran: //p' "${scratch}/split.out" | tail -n1)"
+  echo "history gate: BEFORE: ACCEPTED ${base:0:12}..${tip:0:12}" \
+    "(${question} question)"
+  show_how_red "${question}"
 }
 
 # Known limits of `Local-tests-deferred:`: any commit that touches test/qemu
@@ -580,29 +718,67 @@ fi
 # names, whether a code commit lacks `No-behaviour-change:`, and whether every
 # commit carries `Local-tests-deferred:`. The tests come from the commits
 # that are not waived code commits.
-range_tests=""
-code_tests=""
+
+# BEFORE asks two questions (russ, 2026-12-13), each on the tip's tree with
+# one kind of the range's code put back as BASE has it: product code for a
+# commit that changes code outside the test area, harness code (helpers,
+# runners, macros) for one that changes it. Nothing else differs from the tip,
+# so a test that fails or cannot build there is red for want of that code. A
+# range with both kinds asks both; a waiver, a Fixes-test: and the tests-only
+# leniency apply to the question their commit calls for.
+tests_i=""      # product question: the tests it judges
+code_tests_i="" # ... of the unwaived product commits (they must be red)
+tests_ii=""     # harness question: the same
+code_tests_ii="" # ... of the unwaived harness commits
+product_only=""  # the tests of unwaived product commits that change no harness
+product_unw=""  # the product files of unwaived commits: put back by the
+                # product question
+harness_unw=""  # the harness files of unwaived commits: by the harness one
 fixes_all=""
-unwaived=""
-unwaived_commits=""
+fixes_i=""
+fixes_ii=""
+fixes_free=""
+fixes_mixed=""
+unwaived_p=""
+unwaived_p_commits=""
+unwaived_h=""
+unwaived_h_commits=""
+declare -A waived_by=() unwaived_by=()
 all_commits=0
 deferred_commits=0
 deferred_reasons=""
 for commit in "${commits[@]}"; do
   short=${commit:0:12}
   status=0
-  non_test=$(run_tool test_first_tool --non_test_files --first="${commit}") \
-    || status=$?
+  # The side of each file, decided once for the range on TIP's tree (a guest
+  # script is a test's own if a test names it there).
+  sides=$(run_tool test_first_tool --file_sides --first="${commit}" \
+    --tip="${tip}" --base="${base}") || status=$?
   if ((status == 1)); then
     collect "${short}: test_first_tool would not list its files (see above)"
     continue
   fi
   ((status == 0)) || exit "${status}"
+  side_paths() {
+    awk -F'\t' -v want="$1" '$1 == want { print $2 }' <<<"${sides}"
+  }
   changed=$(git -c core.quotePath=false diff-tree --no-commit-id \
     --name-only -r --no-renames "${commit}")
-  tests=$(comm -23 <(sort <<<"${changed}") <(sort <<<"${non_test}") \
-    | sed '/^$/d')
-  behaviour=$(grep -Ev "${DOCS_RE}" <<<"${non_test}" || true)
+  # Evidence (a row, a capture, a ratchet list) is no test and no code.
+  tests=$({
+    side_paths "test source"
+    side_paths "test data"
+    side_paths "build file"
+    side_paths "evidence"
+  } | sed '/^$/d')
+  real=$({
+    side_paths "test source"
+    side_paths "test data"
+    side_paths "build file"
+  } | sed '/^$/d')
+  product=$(side_paths "product code")
+  harness=$(side_paths "harness code")
+  behaviour=$(sed '/^$/d' <<<"${product}"$'\n'"${harness}")
   waived=$(git log -1 --format="%(trailers:key=${WAIVER},valueonly)" \
     "${commit}")
   fixes=$(git log -1 --format="%(trailers:key=${FIXES},valueonly,unfold)" \
@@ -614,64 +790,136 @@ for commit in "${commits[@]}"; do
   if [[ -n ${deferred} ]]; then
     deferred_commits=$((deferred_commits + 1))
     deferred_reasons+="${deferred_reasons:+; }${deferred}"
-    # Evidence (a row, a capture, a ratchet list) is no test: tests holds it
-    # too, since the tool lists it as neither a test nor code.
+    # Evidence is no test: tests holds it too.
     deferred_commit "${commit}" "${deferred}" "${changed}" "${behaviour}$(
       grep -Ev "${EVIDENCE_RE}" <<<"${tests}" || true)"
   fi
   # A commit that says it changes no behaviour is no source of the range's
   # tests: its test update, failing on BASE because of what it renames, would
-  # not be taken as the test an untested behaviour commit lacks. (Only the
-  # range's test files are put on BASE: its code, docs and a waived commit's
-  # code are not, so a test can fail on BASE for what they would have given.)
-  [[ -n ${behaviour} && -n ${waived} ]] || range_tests+="${tests}"$'\n'
-  # The tests of a code commit that does not say it changes no behaviour: a
-  # file only the others change is no test the code must have failed.
-  [[ -z ${behaviour} || -n ${waived} ]] || code_tests+="${tests}"$'\n'
-  [[ -z ${fixes} ]] || fixes_all+="${fixes_all:+,}${fixes}"
+  # not be taken as the test an untested behaviour commit lacks. Its files are
+  # at the tip in both questions, as everything else is.
+  if [[ -z ${behaviour} || -z ${waived} ]]; then
+    tests_i+="${real}"$'\n'
+  fi
+  # Who changes each product or harness file, by waiver: a file both a waived
+  # and an unwaived commit change cannot be put back for the one only.
+  while read -r file; do
+    [[ -z ${file} ]] || if [[ -n ${waived} ]]; then
+      waived_by[${file}]+="${short} "
+    else
+      unwaived_by[${file}]+="${short} "
+    fi
+  done <<<"${behaviour}"
+  if [[ -n ${product} && -z ${waived} ]]; then
+    product_unw+="${product}"$'\n'
+    code_tests_i+="${real}"$'\n'
+    [[ -n ${harness} ]] || product_only+="${real}"$'\n'
+  fi
+  if [[ -n ${harness} && -z ${waived} ]]; then
+    harness_unw+="${harness}"$'\n'
+    code_tests_ii+="${real}"$'\n'
+  fi
+  # The harness question's tests: those of commits that change no code, and of
+  # the unwaived commits that change harness code.
+  if [[ -z ${behaviour} ]] \
+    || { [[ -n ${harness} && -z ${waived} ]]; }; then
+    tests_ii+="${real}"$'\n'
+  fi
+  # A Fixes-test: goes to each question its commit calls for.
+  if [[ -n ${fixes} ]]; then
+    fixes_all+="${fixes_all:+,}${fixes}"
+    [[ -z ${product} ]] || fixes_i+="${fixes_i:+,}${fixes}"
+    [[ -z ${harness} ]] || fixes_ii+="${fixes_ii:+,}${fixes}"
+    [[ -z ${product} || -z ${harness} ]] \
+      || fixes_mixed+="${fixes_mixed:+,}${fixes}"
+    [[ -n ${product}${harness} ]] || fixes_free+="${fixes_free:+,}${fixes}"
+  fi
   [[ -n ${behaviour} ]] || continue
   if [[ -n ${waived} && -n ${fixes} ]]; then
     collect "${short}: carries both a ${WAIVER}: and a ${FIXES}: trailer; a" \
       "commit that changes no behaviour fixes no failing test"
     continue
   fi
-  if [[ -z ${waived} ]]; then
-    unwaived+="${unwaived:+; }${short}: changes behaviour ("
-    unwaived+="$(paste -sd' ' <<<"${behaviour}"))"
-    unwaived_commits+="${unwaived_commits:+, }${short}"
+  if [[ -z ${waived} && -n ${product} ]]; then
+    unwaived_p+="${unwaived_p:+; }${short}: changes behaviour ("
+    unwaived_p+="$(paste -sd' ' <<<"${product}"))"
+    unwaived_p_commits+="${unwaived_p_commits:+, }${short}"
+  fi
+  if [[ -z ${waived} && -n ${harness} ]]; then
+    unwaived_h+="${unwaived_h:+; }${short}: changes behaviour ("
+    unwaived_h+="$(paste -sd' ' <<<"${harness}"))"
+    unwaived_h_commits+="${unwaived_h_commits:+, }${short}"
   fi
 done
+for file in "${!unwaived_by[@]}"; do
+  [[ -n ${waived_by[${file}]:-} ]] || continue
+  collect "${file} is changed by ${waived_by[${file}]% } (${WAIVER}) and by" \
+    "${unwaived_by[${file}]% } (not): the question puts back only the" \
+    "files of commits that change behaviour, and cannot split a file between" \
+    "them; land the ${WAIVER} commit first, as its own range"
+done
+# A Fixes-test: on a commit that changes no code belongs to a question that
+# runs: the product one, else the harness one.
+if [[ -n ${fixes_free} ]]; then
+  if [[ -n ${unwaived_p} ]]; then
+    fixes_i+="${fixes_i:+,}${fixes_free}"
+  else
+    fixes_ii+="${fixes_ii:+,}${fixes_free}"
+  fi
+fi
+unwaived="${unwaived_p}${unwaived_h}"
+uniq_csv() { tr ',' '\n' <<<"$1" | sed '/^$/d' | sort -u | paste -sd,; }
+fixes_all=$(uniq_csv "${fixes_all}")
+fixes_i=$(uniq_csv "${fixes_i}")
+fixes_ii=$(uniq_csv "${fixes_ii}")
 # The tests the range leaves in the tree, as TIP has them (one it deletes is
 # absent): a test a commit adds and a later one removes is no test of the
 # range.
-fixes_all=$(tr ',' '\n' <<<"${fixes_all}" | sed '/^$/d' | sort -u | paste -sd,)
 differing=$(git -c core.quotePath=false diff --name-only --no-renames \
   "${base}" "${tip}" | sort)
-range_tests=$(comm -12 <(sed '/^$/d' <<<"${range_tests}" | sort -u) \
-  <(echo "${differing}"))
-code_tests=$(comm -12 <(sed '/^$/d' <<<"${code_tests}" | sort -u) \
-  <(echo "${differing}"))
-tests_only=$(comm -23 <(sed '/^$/d' <<<"${range_tests}" | sort -u) \
-  <(sed '/^$/d' <<<"${code_tests}" | sort -u))
-# BEFORE is due when a code commit lacks the waiver. The range cannot pass it
-# when its unwaived code commits own no test file and no other commit has one
-# (a ratchet list or a row is evidence, no test), nor a Fixes-test: names one:
-# refused here, not after BEFORE has run for minutes. When another commit has
-# a test file, that test may be the range's red, and a note says whose are
-# missing.
+still() { comm -12 <(sed '/^$/d' <<<"$1" | sort -u) <(echo "${differing}"); }
+tests_i=$(still "${tests_i}")
+code_tests_i=$(still "${code_tests_i}")
+product_unw=$(still "${product_unw}")
+harness_unw=$(still "${harness_unw}")
+tests_ii=$(still "${tests_ii}")
+code_tests_ii=$(still "${code_tests_ii}")
+product_only=$(still "${product_only}")
+only_of() {
+  comm -23 <(sed '/^$/d' <<<"$1" | sort -u) <(sed '/^$/d' <<<"$2" | sort -u)
+}
+# What each question runs: the tests it judges, and those of them that need not
+# fail (a commit of the other kind's, or a tests-only commit's). In the harness
+# question the tests of a commit that changes only product code run too, and
+# are lenient: they pass or fail for the product, which is at the tip.
+tests_ii=$(sed '/^$/d' <<<"${tests_ii}"$'\n'"${product_only}" | sort -u)
+tests_only_i=$(only_of "${tests_i}" "${code_tests_i}")
+tests_only_ii=$(only_of "${tests_ii}" "${code_tests_ii}")
+# A question is due when a code commit it calls for lacks the waiver. The range
+# cannot pass it when those commits own no test file and no other commit of the
+# question has one (a ratchet list or a row is evidence, no test), nor a
+# Fixes-test: names one: refused here, not after BEFORE has run for minutes.
+# When another commit has a test file, that test may be the range's red, and a
+# note says whose are missing.
 without_evidence() { grep -Ev "${EVIDENCE_RE}" <<<"$1" | sed '/^$/d' || true; }
-if [[ -n ${unwaived} && -z ${fixes_all} \
-  && -z $(without_evidence "${code_tests}") ]]; then
-  if [[ -z $(without_evidence "${range_tests}") ]]; then
-    collect "${unwaived} with no test of its own: add a test, a ${WAIVER}" \
+refuse_untested() { # WHAT COMMITS FIXES OWN_TESTS RANGE_TESTS HINT
+  [[ -n $1 && -z $3 && -z $(without_evidence "$4") ]] || return 0
+  if [[ -z $(without_evidence "$5") ]]; then
+    collect "$1 with no test of its own: add a test, a ${WAIVER}" \
       "trailer, or name the failing test with ${FIXES}: Two ways out: a test" \
       "in that commit that fails on BASE, or a ${WAIVER} trailer if it" \
-      "changes no behaviour"
+      "changes no behaviour$6"$'\n'"$(sides_text)"
   else
-    echo "history gate: note: ${unwaived_commits}: the code commits own no" \
-      "test file; the range's red comes from the tests of its other commits"
+    echo "history gate: note: $2: the code commits own no test file; the" \
+      "range's red comes from the tests of its other commits"
   fi
-fi
+}
+refuse_untested "${unwaived_p}" "${unwaived_p_commits}" "${fixes_i}" \
+  "${code_tests_i}" "${tests_i}" ""
+hint=" (a helper or harness file under test/ or testonly/ is code, not a"
+hint+=" test: only *_test.* sources and test data are)"
+refuse_untested "${unwaived_h}" "${unwaived_h_commits}" "${fixes_ii}" \
+  "${code_tests_ii}" "$(only_of "${tests_ii}" "${product_only}")" "${hint}"
 # A refused range reads no tags: it is refused whatever they say.
 if ((all_commits > 0 && all_commits == deferred_commits)) \
   && ((${#refusals[@]} == 0)); then
@@ -689,6 +937,8 @@ flush_refusals() {
 }
 ((${#refusals[@]} == 0)) || flush_refusals
 judge=("${judge_base[@]}")
+: >"${scratch}/counted.txt"
+: >"${scratch}/passed_with_case.txt"
 export DCFS_BAZEL_GATE_LANDING=1
 before_ran=""
 # Bazel's output is long (an action line each): all of BEFORE's and AFTER's
@@ -931,9 +1181,37 @@ stage_time "tree checks" "${secs_checks}"
 # range adds or changes (and those Fixes-test: names), as TIP has them, run on
 # BASE's code, and they must fail there. The order of the commits does not
 # matter, and none need build or pass alone.
-if [[ -n ${unwaived} ]]; then
+if [[ -n ${unwaived_p}${unwaived_h} ]]; then
   stage_start=${SECONDS}
-  judge_before "${range_tests}"
+  # Each question holds everything at TIP except the kind of code it asks
+  # about: the product question the harness, the harness question the product,
+  # and both the files of commits that declare no behaviour change.
+  # (A file an unwaived commit of the kind asked about also changes stays at
+  # BASE: its change is the one to show.)
+  [[ -z ${unwaived_p} ]] || judge_before product "${tests_i}" \
+    "${tests_only_i}" "${fixes_i}" "${product_unw}"
+  if [[ -n ${unwaived_h} ]]; then
+    ((${#refusals[@]} == 0)) || flush_refusals
+    # (A product commit's tests, run here, count in the product question.)
+    judge_before harness "${tests_ii}" "${tests_only_ii}" "${fixes_ii}" \
+      "${harness_unw}" "${product_only}"
+  fi
+  # A required target that passed having run a case of the range must be
+  # red, counted, in some question: else nothing shows its case failing.
+  if ((${#refusals[@]} == 0)); then
+    while read -r target; do
+      [[ -z ${target} ]] \
+        || grep -qxF "${target}" "${scratch}/counted.txt" \
+        || collect "BEFORE: ${target} passed having run a case of the range" \
+          "in every question that ran it, and was red in none: make the" \
+          "case fail without the range's code, or, if it tests nothing the" \
+          "range changes, put its edit in a tests-only commit"
+    done < <(sort -u "${scratch}/passed_with_case.txt")
+    if ((${#refusals[@]} == 0)); then
+      echo "history gate: BEFORE: combined verdict: every question has a" \
+        "counted red, and no target passed with a case of the range in all"
+    fi
+  fi
   stage_time BEFORE $((SECONDS - stage_start))
   tests_line BEFORE "${scratch}/test_first_tool.err"
   ((${#refusals[@]} == 0)) || flush_refusals
@@ -943,10 +1221,11 @@ else
 fi
 
 at_tip
-if [[ -n ${before_ran} ]]; then
+before_targets=$(tr ' ' '\n' <<<"${before_ran}" | sed '/^$/d' | sort -u)
+if [[ -n ${before_targets} ]]; then
   own=()
   fixed=()
-  for target in ${before_ran}; do
+  for target in ${before_targets}; do
     # A deferred range leaves the tagged tests out of both runs.
     if ((${#filter_flags[@]} > 0)) && grep -qxF "${target}" \
       "${scratch}/tagged.out"; then

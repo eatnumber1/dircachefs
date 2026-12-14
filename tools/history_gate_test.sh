@@ -60,9 +60,32 @@ printf 'lines 90.00\nbranches 80.00\n' >dcfs/coverage_baseline.txt
 printf 'def value():\n    return 1\n' >lib.py
 printf 'def test_value(self):\n    self.assertEqual(value(), 1)\n' >lib_test.py
 echo docs >README.md
-mkdir -p test/qemu/guest
+# The QEMU suite's guest scripts: a test's own (atime.sh), the library it
+# sources, and the data its tests read.
+mkdir -p test/qemu/guest test/qemu/scripts
+printf 'log() { :; }\n. "${DIR}/shared.sh"\n' >test/qemu/guest/lib.sh
+printf '. "${DIR}/lib.sh"\n. "${DIR}/shared.sh"\nrun 1\n' \
+  >test/qemu/guest/atime.sh
+printf 'shared() { :; }\n' >test/qemu/guest/shared.sh
+# idle.sh is the body of two tests: only their scripts source it.
+printf 'idle() { :; }\n' >test/qemu/guest/idle.sh
+printf '. "${DIR}/idle.sh"\nidle long\n' >test/qemu/guest/idle_long.sh
+printf '. "${DIR}/idle.sh"\nidle short\n' >test/qemu/guest/idle_short.sh
+printf 'generic/001\n' >test/qemu/guest/xfstests.ext4.notrun
 printf '# header\ngeneric/001 a reason\n' \
   >test/qemu/guest/xfstests.ext4.expected_failures
+printf 'write 100\n' >test/qemu/guest/io_budgets.txt
+printf 'echo run\n' >test/qemu/scripts/run-qemu.sh
+# The tests that run the scripts (a script is a test's own if a test names it).
+{
+  for script in atime idle_long idle_short; do
+    printf 'qemu_test(\n    name = "%s_test",\n' "${script}"
+    printf '    guest_script = "guest/%s.sh",\n)\n' "${script}"
+  done
+} >test/qemu/BUILD.bazel
+mkdir -p dcfs/testonly
+printf '// checker\n' >dcfs/testonly/invariant_checker.cc
+printf 'TEST(Dir, Old) {}\n' >dcfs/dir_cache_fs_test.cc
 # BASE's Bazel gate, through which the gate runs the tree-wide checks at TIP:
 # a fake that logs the commit, tree, Bazel wrapper and arguments it ran with
 # and exits TREE_STATUS (3: Bazel's tests failed), printing Bazel's summary
@@ -308,7 +331,7 @@ cat >"${stub}/test_first_tool" <<EOF
 #!/bin/bash
 for arg; do
   case \${arg} in
-    --non_test_files)
+    --file_sides | --non_test_files)
       if [[ -e "${root}/stub_nt" ]]; then
         echo "stub: it will not list" >&2
         exit "\$(cat "${root}/stub_nt")"
@@ -316,6 +339,7 @@ for arg; do
       exec "${tools}/test_first_tool" "\$@" ;;
     --fixes_test=*) fixes=\${arg#*=} ;;
     --tests_only_files=*) echo "\${arg#*=}" >>"${root}/lenient_log" ;;
+    --required_files=*) required=\${arg#*=} ;;
     --bazel_log=*) bazel_log=\${arg#*=} ;;
     --first=*) first=\${arg#*=} ;;
     --last=*) last=\${arg#*=} ;;
@@ -324,6 +348,18 @@ for arg; do
       flagsline=\${arg#*=} ;;
   esac
 done
+# Which judged call this is (the gate asks up to two questions), and the names
+# of the flags it gave, for a test that pins what BEFORE hands the tool.
+call=\$((\$(cat "${root}/stub_calls" 2>/dev/null || echo 0) + 1))
+echo "\${call}" >"${root}/stub_calls"
+printf '%s\n' "\$@" | sed 's/=.*//' | sort | paste -sd' ' \
+  >>"${root}/args_log"
+# What the call is told to do: stub_exit.N, then stub_exit; the same for the
+# lines it prints (stub_rejected, stub_red).
+per_call() { # NAME
+  if [[ -e "${root}/\$1.\${call}" ]]; then echo "${root}/\$1.\${call}"
+  else echo "${root}/\$1"; fi
+}
 echo "\${last:-none} \${flagsline:-}" >>"${root}/flags_log"
 echo "\${DCFS_BAZEL_GATE_LANDING:-unset}" >>"${root}/before_env"
 echo BEFORE >>"${TREE_LOG}.order"
@@ -334,11 +370,14 @@ if [[ -e "${root}/stub_hang" ]]; then
 fi
 {
   echo "first-parent \$(git rev-parse "\${first}^")"
-  echo "first-files \$(git diff-tree --no-commit-id --name-only -r \
-    "\${first}" | paste -sd' ')"
+  echo "first-files \${required//,/ }"
   echo "last-tree \$(git rev-parse "\${last}^{tree}")"
   [[ -z \${fixes:-} ]] || echo "fixes \${fixes}"
 } >>"${root}/log"
+# The files the question put back as BASE has them: where its tree differs
+# from the tip's.
+git diff --name-only "\${first}" "\${last}" | paste -sd' ' \
+  >>"${root}/reverts_log"
 # The targets it ran at FIRST (the real tool's "ran:" line): its own, and the
 # named ones.
 ran=\$(cat "${root}/stub_ran" 2>/dev/null || echo //x:own_test)
@@ -348,26 +387,19 @@ ran=\$(cat "${root}/stub_ran" 2>/dev/null || echo //x:own_test)
 if [[ -e "${root}/stub_bazel_out" && -n \${bazel_log:-} ]]; then
   cat "${root}/stub_bazel_out" >>"\${bazel_log}"
 fi
-# With stub_build_refused, a split whose tests carry a BUILD file is refused,
-# as a BUILD file that changes a library beside the test is.
-if [[ -e "${root}/stub_build_refused" ]] \
-  && git diff-tree --no-commit-id --name-only -r "\${first}" \
-    | grep -q BUILD.bazel; then
-  printf 'test-first: REJECTED\nrejected: a BUILD file\n'
-  exit 3
-fi
 if [[ -e "${root}/stub_nokey" ]]; then
   echo "ERROR: PERMISSION_DENIED: Missing API key" >&2
   exit "\$(cat "${root}/stub_nokey")"
 fi
 # Bazel's summary line, as the real tool passes it on (STUB_EXECUTED).
 [[ -z \${STUB_EXECUTED:-} ]] || echo "Executed \${STUB_EXECUTED}" >&2
-status=\$(cat "${root}/stub_exit" 2>/dev/null || echo 0)
+status=\$(cat "\$(per_call stub_exit)" 2>/dev/null || echo 0)
 if [[ \${status} == 3 ]]; then
   echo "test-first: REJECTED"
-  [[ ! -e "${root}/stub_rejected" ]] || cat "${root}/stub_rejected"
+  [[ ! -e "\$(per_call stub_rejected)" ]] || cat "\$(per_call stub_rejected)"
 else
   echo "test-first: ACCEPTED"
+  [[ ! -e "\$(per_call stub_red)" ]] || cat "\$(per_call stub_red)"
 fi
 echo "ran: \${ran}"
 exit "\${status}"
@@ -440,10 +472,11 @@ expect 2 "no record" --record-in "${root}/main" "${base}" HEAD
 # and one that removes a test from it needs none. The real tool judges.
 git checkout -q -b listed "${base}"
 change "add an expected failure" sh -c \
-  'echo "generic/002 now fails" >>test/qemu/guest/xfstests.ext4.expected_failures'
+  'echo "generic/002 now fails" \
+   >>test/qemu/guest/xfstests.ext4.expected_failures'
 refuses "weakens_tool refused"
 out=$("${gate}" "${base}" HEAD 2>&1) || true
-[[ ${out} == *"loosened expectation at"*"xfstests.ext4.expected_failures:3"* ]] \
+[[ ${out} == *"loosened expectation at"*"expected_failures:3"* ]] \
   || fail "the refusal does not name the added entry: ${out}"
 git commit -q --amend -m "add an expected failure" -m \
   "Weakens: the test fails through dcfs until row F999
@@ -506,6 +539,566 @@ Weakens: b needs a device the guest lacks
 Co-Authored-By: N/A"
 out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
   || fail "an added skip with a Weakens trailer was refused: ${out}"
+
+# What counts as a test (russ, 2026-12-13: "I thought we were a TDD project.
+# What have you been doing if not tests first?"): test sources and their data
+# are tests; the helpers and the harness, under test/ and testonly/ too, are
+# code, and a commit that changes them needs a test that fails first. BEFORE
+# asks two questions, each on the tip with one kind of the range's code put
+# back as BASE has it: the product files of unwaived commits, or their harness
+# files. The stub records what the gate handed the tool: the files the tree
+# differs from the tip in (reverts_log), the files it judges (first-files) and
+# those of them that need not fail (lenient_log).
+fresh() {
+  local name
+  for name in log stub_calls args_log reverts_log lenient_log stub_exit \
+    stub_rejected stub_red stub_red.1 stub_red.2 \
+    stub_exit.1 stub_exit.2 stub_rejected.1 stub_rejected.2; do
+    rm -f "${root}/${name}"
+  done
+}
+calls() { cat "${root}/stub_calls" 2>/dev/null || echo 0; }
+# The files the question put back as BASE has them, of the Nth call.
+reverts() { sed -n "$1p" "${root}/reverts_log"; }
+# 1. The invariant checker changes beside a new case: a harness-only range. The
+#    checker stays on BASE, only the test is put there, and only the harness
+#    question runs.
+fresh
+git checkout -q -b checker_with_case "${base}"
+change "change the checker and add a case" sh -c \
+  'echo "// stricter" >>dcfs/testonly/invariant_checker.cc
+   echo "TEST(Dir, New) {}" >>dcfs/dir_cache_fs_test.cc'
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a harness range with a test was refused: ${out}"
+[[ $(sed -n 2p "${root}/log") == "first-files dcfs/dir_cache_fs_test.cc" \
+  && $(reverts 1) == "dcfs/testonly/invariant_checker.cc" ]] \
+  || fail "the harness question put back the wrong files: $(
+    cat "${root}/log" "${root}/reverts_log")"
+[[ $(calls) == 1 && ${out} == *"harness question"* \
+  && ${out} != *"product question"* ]] \
+  || fail "a harness-only range asked the wrong questions: ${out}"
+# 2. The new case passes on BASE: BEFORE refuses, and the refusal lists the
+#    files by side.
+fresh
+echo 3 >"${root}/stub_exit"
+printf 'rejected: //x:own_test passed at the first commit\n' \
+  >"${root}/stub_rejected"
+HISTORY_GATE_TOOLS="${stub}" expect 1 \
+  "        dcfs/testonly/invariant_checker.cc" "${base}" HEAD
+HISTORY_GATE_TOOLS="${stub}" expect 1 "      harness code:" "${base}" HEAD
+HISTORY_GATE_TOOLS="${stub}" expect 1 "harness question): the tests" \
+  "${base}" HEAD
+fresh
+# 3. A change to the QEMU runner alone has no test: refused at once, naming the
+#    script as the file that makes the commit code and listing it as harness
+#    code; with the waiver, BEFORE is skipped.
+git checkout -q -b runner_only "${base}"
+change "change the runner" sh -c \
+  'echo "echo more" >>test/qemu/scripts/run-qemu.sh'
+refuses "changes behaviour (test/qemu/scripts/run-qemu.sh) with no test"
+refuses "is code, not a test"
+refuses "      harness code:
+        test/qemu/scripts/run-qemu.sh"
+git commit -q --amend -m "change the runner" -m "No-behaviour-change: a comment
+Co-Authored-By: N/A"
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+[[ ! -e "${root}/log" ]] || fail "BEFORE ran for a waived change"
+# 4. The runner changes with a new test that needs a helper the range adds: the
+#    helper is code and stays off BASE, the test fails to build there, and the
+#    gate says it is red by build, the weak kind of red of a harness change.
+fresh
+git checkout -q -b runner_with_helper "${base}"
+change "change the runner and add a test" sh -c \
+  'echo "echo more" >>test/qemu/scripts/run-qemu.sh
+   echo "int h();" >test/qemu/helper.h
+   echo "#include \"test/qemu/helper.h\"" >test/qemu/helped_test.cc'
+printf 'red by build: //x:own_test\n' >"${root}/stub_red"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a test red by build was refused: ${out}"
+[[ $(sed -n 2p "${root}/log") == "first-files test/qemu/helped_test.cc" \
+  && $(reverts 1) == "test/qemu/helper.h test/qemu/scripts/run-qemu.sh" ]] \
+  || fail "the harness files were not put back: $(
+    cat "${root}/log" "${root}/reverts_log")"
+[[ ${out} == *"BEFORE: red by build: //x:own_test"* \
+  && ${out} == *"red by a failing case: 0, red by build only: 1"* \
+  && ${out} == *"may be no more than its test needing the helper"* ]] \
+  || fail "the gate did not say it was red by build: ${out}"
+# 5. A guest test's own script (named by a test) is a test, so a change to it
+#    alone is tests-only (BEFORE is not run); the guest library is harness
+#    code, and needs a test.
+fresh
+git checkout -q -b guest_test_only "${base}"
+change "change a guest test" sh -c 'echo "run 2" >>test/qemu/guest/atime.sh'
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+[[ ! -e "${root}/log" ]] || fail "BEFORE ran for a tests-only change"
+git checkout -q -b guest_library "${base}"
+change "change the guest library" sh -c \
+  'echo "log2() { :; }" >>test/qemu/guest/lib.sh'
+refuses "changes behaviour (test/qemu/guest/lib.sh) with no test"
+# 6. Expected-outcome data changed alone is tests-only.
+git checkout -q -b data_only "${base}"
+change "shrink the notrun list" sh -c \
+  ': >test/qemu/guest/xfstests.ext4.notrun'
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+[[ ! -e "${root}/log" ]] || fail "BEFORE ran for a data-only change"
+# 7. A product-only range: one call, on the tip with the product files put back
+#    as BASE has them, judging the tests and nothing else.
+fresh
+git checkout -q -b product_only "${base}"
+change "change behaviour with a test" sh -c \
+  'sed -i "s/return 1/return 2/" lib.py
+   printf "def test_two(self):\n    pass\n" >>lib_test.py'
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a product range with a test was refused: ${out}"
+[[ $(calls) == 1 && $(cat "${root}/args_log") \
+  == "--bazel_flag --bazel_log --first --last --question_mode \
+--required_files --workspace" \
+  && $(sed -n 2p "${root}/log") == "first-files lib_test.py" \
+  && $(reverts 1) == "lib.py" \
+  && ${out} == *"product question"* && ${out} != *"harness question"* ]] \
+  || fail "a product-only range changed BEFORE's call: $(
+    cat "${root}/args_log")"
+# 8. A range that changes the product and the guest library, and a guest test
+#    that calls a helper the range adds: both questions run, each on the tip
+#    with its own kind of code put back, and both must be red.
+fresh
+git checkout -q -b product_and_helper "${base}"
+change "change behaviour and the guest library" sh -c \
+  'sed -i "s/return 1/return 2/" lib.py
+   echo "check_new() { :; }" >>test/qemu/guest/lib.sh
+   echo "check_new" >>test/qemu/guest/atime.sh'
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a range red under both questions was refused: ${out}"
+[[ $(calls) == 2 \
+  && $(sed -n 2p "${root}/log") == "first-files test/qemu/guest/atime.sh" \
+  && $(sed -n 5p "${root}/log") == "first-files test/qemu/guest/atime.sh" \
+  && $(reverts 1) == "lib.py" \
+  && $(reverts 2) == "test/qemu/guest/lib.sh" \
+  && ${out} == *"(product question)"* && ${out} == *"(harness question)"* ]] \
+  || fail "the two questions put back the wrong code: $(
+    cat "${root}/log" "${root}/reverts_log")"
+# The guest test passes with the product put back: refused by
+# the product question, and the harness question does not run.
+fresh
+echo 3 >"${root}/stub_exit.1"
+printf 'rejected: //x:own_test passed at the first commit\n' \
+  >"${root}/stub_rejected.1"
+HISTORY_GATE_TOOLS="${stub}" expect 1 "(product question): the tests" \
+  "${base}" HEAD
+[[ $(calls) == 1 ]] || fail "the harness question ran after a refusal"
+# It is red under the product question but passes with the harness put back: the
+# harness question refuses.
+fresh
+echo 3 >"${root}/stub_exit.2"
+printf 'rejected: //x:own_test passed at the first commit\n' \
+  >"${root}/stub_rejected.2"
+HISTORY_GATE_TOOLS="${stub}" expect 1 "(harness question): the tests" \
+  "${base}" HEAD
+[[ $(calls) == 2 ]] || fail "the harness question did not run"
+# 9. A waiver applies to the question its commit calls for: the product commit
+#    waived, the harness commit not (only the harness question runs), and the
+#    other way round.
+fresh
+git checkout -q -b waived_product "${base}"
+change "change behaviour" sh -c 'sed -i "s/return 1/return 2/" lib.py'
+git commit -q --amend -m "change behaviour" -m "No-behaviour-change: a rename
+Co-Authored-By: N/A"
+change "change the checker with a test" sh -c \
+  'echo "// stricter" >>dcfs/testonly/invariant_checker.cc
+   echo "TEST(Dir, New) {}" >>dcfs/dir_cache_fs_test.cc'
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a waived product commit beside a harness commit failed: ${out}"
+[[ $(calls) == 1 && ${out} == *"harness question"* \
+  && ${out} != *"product question"* ]] \
+  || fail "a waived product commit still asked its question: ${out}"
+fresh
+git checkout -q -b waived_harness "${base}"
+change "change the checker" sh -c \
+  'echo "// x" >>dcfs/testonly/invariant_checker.cc'
+git commit -q --amend -m "change the checker" -m "No-behaviour-change: a comment
+Co-Authored-By: N/A"
+change "change behaviour with a test" sh -c \
+  'sed -i "s/return 1/return 2/" lib.py
+   printf "def test_two(self):\n    pass\n" >>lib_test.py'
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a waived harness commit beside a product commit failed: ${out}"
+[[ $(calls) == 1 && ${out} == *"product question"* \
+  && ${out} != *"harness question"* ]] \
+  || fail "a waived harness commit still asked its question: ${out}"
+# 10. A Fixes-test: belongs to the question of its commit: a product commit's
+#     goes to the product question, and not to the harness one.
+fresh
+git checkout -q -b fixes_product "${base}"
+change "fix behaviour" sh -c 'sed -i "s/return 1/return 2/" lib.py'
+git commit -q --amend -m "fix behaviour" -m "Fixes-test: //x:fixed_test
+Co-Authored-By: N/A"
+change "change the checker with a test" sh -c \
+  'echo "// stricter" >>dcfs/testonly/invariant_checker.cc
+   echo "TEST(Dir, Newer) {}" >>dcfs/dir_cache_fs_test.cc'
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+[[ $(grep -c '^fixes' "${root}/log") == 1 \
+  && $(sed -n 4p "${root}/log") == "fixes //x:fixed_test" ]] \
+  || fail "a Fixes-test: was given to the wrong question: $(cat "${root}/log")"
+
+# 11. The side of a guest script is decided once, on TIP's tree: a commit that
+#     adds a script that nothing names yet is not a code commit if a later
+#     commit makes a test name it, however the range is split.
+fresh
+git checkout -q -b split_range "${base}"
+change "add a guest script" sh -c 'echo "run 3" >test/qemu/guest/new.sh'
+change "a test that runs it" sh -c \
+  'printf "qemu_test(\n    guest_script = \"guest/new.sh\",\n)\n" \
+    >>test/qemu/BUILD.bazel'
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+[[ ! -e "${root}/log" ]] || fail "BEFORE ran for a range of tests only"
+
+# 12. The questions are symmetric: each puts back one kind of code and holds
+#     everything else at the tip. A harness commit with no test, a product
+#     commit, and a tests-only commit: the harness question puts back the
+#     checker and not lib.py, so that the test is red there only for want of
+#     the harness change; the product question puts back lib.py and not the
+#     checker. The test is the tests-only commit's: it need not fail in either
+#     (the range needs a red), and the gate says so.
+fresh
+git checkout -q -b symmetric "${base}"
+change "change the checker" sh -c \
+  'echo "// stricter" >>dcfs/testonly/invariant_checker.cc'
+change "change behaviour" sh -c 'sed -i "s/return 1/return 2/" lib.py'
+change "add a test" sh -c \
+  'printf "def test_two(self):\n    pass\n" >>lib_test.py'
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a symmetric range with a test was refused: ${out}"
+[[ $(calls) == 2 \
+  && $(sed -n 2p "${root}/log") == "first-files lib_test.py" \
+  && $(sed -n 5p "${root}/log") == "first-files lib_test.py" \
+  && $(reverts 1) == "lib.py" \
+  && $(reverts 2) == "dcfs/testonly/invariant_checker.cc" \
+  && $(cat "${root}/lenient_log") == "lib_test.py"$'\n'"lib_test.py" ]] \
+  || fail "the questions did not put back one kind each: $(
+    cat "${root}/log" "${root}/reverts_log")"
+# 13. A commit that declares no behaviour change is at the tip in both
+#     questions: its rename puts nothing back, so its fallout makes nothing
+#     red for the others, and what the other commit puts back is its own.
+fresh
+git checkout -q -b waived_context "${base}"
+change "rename in the helper and the product" sh -c \
+  'echo "// renamed" >>dcfs/testonly/invariant_checker.cc
+   sed -i "s/value/the_value/g" lib.py'
+git commit -q --amend -m "rename" -m "No-behaviour-change: a rename only
+Co-Authored-By: N/A"
+change "change other behaviour with a test" sh -c \
+  'echo "def other(): return 1" >other.py
+   printf "def test_other(self):\n    pass\n" >other_test.py'
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a range with a waived commit was refused: ${out}"
+[[ $(calls) == 1 \
+  && $(sed -n 2p "${root}/log") == "first-files other_test.py" \
+  && $(reverts 1) == "other.py" ]] \
+  || fail "the waived commit's files were put back: $(
+    cat "${root}/log" "${root}/reverts_log")"
+# 14. The body of tests' scripts is a test, and a script a library also sources
+#     is not: a change to idle.sh alone is tests-only, one to shared.sh needs a
+#     test.
+fresh
+git checkout -q -b idle_body "${base}"
+change "change the body of idle" sh -c \
+  'echo "idle more" >>test/qemu/guest/idle.sh'
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+[[ ! -e "${root}/log" ]] || fail "BEFORE ran for a change to a tests' body"
+git checkout -q -b shared_helper "${base}"
+change "change the shared helper" sh -c \
+  'echo "shared more" >>test/qemu/guest/shared.sh'
+refuses "changes behaviour (test/qemu/guest/shared.sh) with no test"
+# 15. A harness file in an unwaived commit of its own, beside a product commit
+#     with a test: the product question judges both commits' tests (the
+#     harness commit's need not fail) and puts back the product; the harness
+#     question judges the harness commit's test, runs the product commit's
+#     as lenient, and puts back the harness.
+fresh
+git checkout -q -b separate_harness "${base}"
+change "change behaviour with a test" sh -c \
+  'sed -i "s/return 1/return 2/" lib.py
+   printf "def test_two(self):\n    pass\n" >>lib_test.py'
+change "change the guest library with a test" sh -c \
+  'echo "check_new() { :; }" >>test/qemu/guest/lib.sh
+   echo "check_new" >>test/qemu/guest/atime.sh'
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a product and a harness commit were refused: ${out}"
+[[ $(calls) == 2 \
+  && $(sed -n 2p "${root}/log") \
+    == "first-files lib_test.py test/qemu/guest/atime.sh" \
+  && $(sed -n 5p "${root}/log") \
+    == "first-files lib_test.py test/qemu/guest/atime.sh" \
+  && $(reverts 1) == "lib.py" \
+  && $(reverts 2) == "test/qemu/guest/lib.sh" \
+  && $(sed -n 1p "${root}/lenient_log") == "test/qemu/guest/atime.sh" \
+  && $(sed -n 2p "${root}/lenient_log") == "lib_test.py" ]] \
+  || fail "the questions judged the wrong tests: $(
+    cat "${root}/log" "${root}/reverts_log" "${root}/lenient_log")"
+# 16. A Fixes-test: on a commit that changes product and harness code goes to
+#     both questions: each must see it fail on its own tree.
+fresh
+git checkout -q -b fixes_mixed "${base}"
+change "fix both" sh -c \
+  'sed -i "s/return 1/return 2/" lib.py
+   echo "// stricter" >>dcfs/testonly/invariant_checker.cc'
+git commit -q --amend -m "fix both" -m "Fixes-test: //x:fixed_test
+Co-Authored-By: N/A"
+HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
+[[ $(grep -c '^fixes //x:fixed_test' "${root}/log") == 2 ]] \
+  || fail "a mixed commit's Fixes-test: did not reach both: $(
+    cat "${root}/log")"
+
+# 17. U (unwaived product) changes dcfs code with no test of it and touches a
+#     line of a test that reads a list W (waived) renamed in: the product
+#     question puts back U's code only; W's rename, the list and the test are
+#     at the tip, so nothing is red for W's change.
+fresh
+git checkout -q -b reviewer_one "${base}"
+change "rename a check in the list and in the product" sh -c \
+  'echo "generic/001 renamed" >test/qemu/guest/xfstests.ext4.expected_failures
+   echo "# renamed" >>lib.py'
+git commit -q --amend -m "rename a check" -m "No-behaviour-change: a rename
+Co-Authored-By: N/A"
+change "change the core, touch a line of a test" sh -c \
+  'echo "def core(): return 1" >core.py
+   echo "# a comment" >>lib_test.py'
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "the reviewer's first range was refused before Bazel: ${out}"
+[[ $(sed -n 2p "${root}/log") == "first-files lib_test.py" \
+  && $(reverts 1) == "core.py" ]] \
+  || fail "W's files were put back, or U's were not: $(
+    cat "${root}/log" "${root}/reverts_log")"
+# 18. P (unwaived product) fixes a case and removes it from a list with its own
+#     test; H (unwaived harness) changes the runner untested and touches a
+#     comment in a guest test script: the harness question puts back the runner
+#     alone, judges H's script and runs P's test and list as lenient.
+fresh
+git checkout -q -b reviewer_two "${base}"
+change "fix a case, remove it from the list" sh -c \
+  'echo "def fixed(): return 1" >fixed.py
+   : >test/qemu/guest/xfstests.ext4.expected_failures
+   printf "def test_fixed(self):\n    pass\n" >fixed_test.py'
+change "change the runner, touch a guest test" sh -c \
+  'echo "echo more" >>test/qemu/scripts/run-qemu.sh
+   echo "# a comment" >>test/qemu/guest/atime.sh'
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "the reviewer's second range was refused before Bazel: ${out}"
+[[ $(calls) == 2 \
+  && $(reverts 1) == "fixed.py" \
+  && $(reverts 2) == "test/qemu/scripts/run-qemu.sh" \
+  && $(sed -n 5p "${root}/log") == "first-files fixed_test.py \
+test/qemu/guest/atime.sh test/qemu/guest/xfstests.ext4.expected_failures" \
+  && $(sed -n 2p "${root}/lenient_log") \
+    == "fixed_test.py,test/qemu/guest/xfstests.ext4.expected_failures" ]] \
+  || fail "the second range's questions were wrong: $(
+    cat "${root}/log" "${root}/reverts_log" "${root}/lenient_log")"
+# 19. One commit: a new harness file, a new test of it, a BUILD edit and a new
+#     non-test rule, and a module file (product code: the product question
+#     puts it back): both questions run, and nothing refuses it or retries.
+fresh
+git checkout -q -b wide_commit "${base}"
+change "everything at once" sh -c \
+  'echo "int h();" >test/qemu/helper.h
+   echo "#include \"test/qemu/helper.h\"" >test/qemu/helped_test.cc
+   printf "cc_binary(name = \"tool\")\n" >>test/qemu/BUILD.bazel
+   echo "module(name = \"x\")" >MODULE.bazel'
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "the wide commit was refused: ${out}"
+[[ $(calls) == 2 \
+  && $(reverts 1) == "MODULE.bazel" \
+  && $(reverts 2) == "test/qemu/helper.h" \
+  && $(sed -n 2p "${root}/log") \
+    == "first-files test/qemu/BUILD.bazel test/qemu/helped_test.cc" \
+  && ${out} != *"judged again without them"* ]] \
+  || fail "the wide commit was not judged at the tip: $(
+    cat "${root}/log" "${root}/reverts_log")"
+# 20. The macro landed first (waived) is at the tip, and a question that judged
+#     nothing says so, not that the tests do not fail.
+fresh
+git checkout -q -b macro_first "${base}"
+change "land the macro" sh -c 'echo "# macro" >>test/qemu/qemu_test.bzl'
+git commit -q --amend -m "land the macro" -m "No-behaviour-change: a default
+Co-Authored-By: N/A"
+change "change the runner with a test" sh -c \
+  'echo "echo more" >>test/qemu/scripts/run-qemu.sh
+   printf "int h();\n" >test/qemu/helped_test.cc'
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a range after its macro was refused: ${out}"
+[[ $(reverts 1) == "test/qemu/scripts/run-qemu.sh" ]] \
+  || fail "the landed macro was put back: $(cat "${root}/reverts_log")"
+fresh
+echo 3 >"${root}/stub_exit"
+printf 'rejected: the BUILD file of package test/qemu does not load\n' \
+  >"${root}/stub_rejected"
+printf 'judged nothing: x\n' >>"${root}/stub_rejected"
+HISTORY_GATE_TOOLS="${stub}" expect 1 "nothing was judged on the tip" \
+  "${base}" HEAD
+HISTORY_GATE_TOOLS="${stub}" expect 1 "does not load" "${base}" HEAD
+fresh
+
+# 21. A Fixes-test: range with a row commit, a README commit and the fix: the
+#     question has no required file, stays a question (the Fixes target must
+#     fail on its tree), and nothing else is judged.
+fresh
+git checkout -q -b fixes_beside_docs "${base}"
+change "a row" sh -c 'echo "row" >notes_row.tsv'
+change "a readme" sh -c 'echo more >>README.md'
+change "the fix" sh -c 'sed -i "s/return 1/return 2/" lib.py'
+git commit -q --amend -m "the fix" -m "Fixes-test: //x:fixed_test
+Co-Authored-By: N/A"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a Fixes-test: range beside rows and docs was refused: ${out}"
+[[ $(calls) == 1 && $(grep -c '^fixes //x:fixed_test' "${root}/log") == 1 \
+  && $(sed -n 2p "${root}/log") == "first-files " \
+  && $(cat "${root}/args_log") == *--question_mode* \
+  && ${out} != *"first commit touches"* ]] \
+  || fail "the Fixes-test: question was not a question: $(
+    cat "${root}/log" "${root}/args_log")"
+
+# 22. A product file both a waived and an unwaived commit change cannot be put
+#     back for the one only: refused up front, naming the file and both.
+fresh
+git checkout -q -b shared_file "${base}"
+change "a rename" sh -c 'sed -i "s/value/the_value/g" lib.py'
+git commit -q --amend -m "rename" -m "No-behaviour-change: a rename only
+Co-Authored-By: N/A"
+change "change behaviour with a test" sh -c \
+  'sed -i "s/return 1/return 2/" lib.py
+   printf "def test_two(self):\n    pass\n" >>lib_test.py'
+HISTORY_GATE_TOOLS="${stub}" expect 1 "land the No-behaviour-change commit" \
+  "${base}" HEAD
+[[ $(calls) == 0 ]] || fail "a shared file was judged"
+
+# 23. Two questions, one commit: each needs a counted red of its own, and a
+#     target that passed with a case of the range in one must be red in the
+#     other.
+fresh
+git checkout -q -b two_questions "${base}"
+change "change behaviour and the guest library" sh -c \
+  'sed -i "s/return 1/return 2/" lib.py
+   echo "check_new() { :; }" >>test/qemu/guest/lib.sh
+   echo "check_new" >>test/qemu/guest/atime.sh'
+printf 'red by case: //x:p_test\n' >"${root}/stub_red.1"
+printf 'passed with a case of the range: //x:h_test\n' >>"${root}/stub_red.1"
+printf 'red by case: //x:h_test\n' >"${root}/stub_red.2"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "each target red in some question was refused: ${out}"
+[[ ${out} == *"combined verdict"* ]] || fail "no combined verdict: ${out}"
+fresh
+printf 'red by case: //x:p_test\n' >"${root}/stub_red.1"
+printf 'passed with a case of the range: //x:h_test\n' >>"${root}/stub_red.1"
+printf 'red by build, but it holds no case of the range: %s\n' \
+  'not counted: //x:h_test' >"${root}/stub_red.2"
+HISTORY_GATE_TOOLS="${stub}" expect 1 "make the case fail without the \
+range's code, or, if it tests nothing the range changes, put its edit in a \
+tests-only commit" "${base}" HEAD
+# A question with no counted red of its own is refused by that question.
+fresh
+echo 3 >"${root}/stub_exit.2"
+printf 'rejected: no required target of the question is red\n' \
+  >"${root}/stub_rejected.2"
+HISTORY_GATE_TOOLS="${stub}" expect 1 "(harness question)" "${base}" HEAD
+
+# 24. A question with no red names its question and the files put back, and
+#     says what to do: add a test, or declare no behaviour change.
+fresh
+git checkout -q -b no_red "${base}"
+change "change the guest library with a test" sh -c \
+  'echo "check_new() { :; }" >>test/qemu/guest/lib.sh
+   echo "check_new" >>test/qemu/guest/atime.sh'
+echo 3 >"${root}/stub_exit"
+printf 'rejected: no required target of the question is red: none failed\n' \
+  >"${root}/stub_rejected"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  && fail "a question with no red was accepted: ${out}"
+[[ ${out} == *"(harness question): no test of the range fails for want of \
+these files, put back as"*"test/qemu/guest/lib.sh: add one, or put their \
+change in a commit that declares No-behaviour-change if it changes none"* ]] \
+  || fail "the no-red refusal does not say what to do: ${out}"
+fresh
+
+# 25. The weak-red note appears when every counted red is by build, and is
+#     absent when one is by a failing case.
+fresh
+git checkout -q -b weak_red "${base}"
+change "change behaviour with a test" sh -c \
+  'sed -i "s/return 1/return 2/" lib.py
+   printf "def test_two(self):\n    pass\n" >>lib_test.py'
+printf 'red by build: //x:own_test: ERROR: x\n' >"${root}/stub_red.1"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a weak red was refused: ${out}"
+[[ ${out} == *"weak red (product question): stronger: land the macro"* ]] \
+  || fail "no weak-red note for a red by build only: ${out}"
+fresh
+printf 'red by case: //x:a_test\nred by build: //x:own_test: ERROR: x\n' \
+  >"${root}/stub_red.1"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a red by case was refused: ${out}"
+[[ ${out} != *"weak red"* ]] \
+  || fail "a weak-red note beside a red by a failing case: ${out}"
+fresh
+
+# 26. A commit that changes only MODULE.bazel (or .bazelrc) is product code: it
+#     needs a test or a waiver, and with a test the product question puts it
+#     back.
+fresh
+git checkout -q -b module_only "${base}"
+change "pin a patch" sh -c 'echo "# patch" >>MODULE.bazel'
+HISTORY_GATE_TOOLS="${stub}" expect 1 "with no test of its own" "${base}" HEAD
+change "its test" sh -c \
+  'printf "def test_mod(self):\n    pass\n" >mod_test.py'
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a module change with a test was refused: ${out}"
+[[ $(reverts 1) == "MODULE.bazel" ]] \
+  || fail "the module file was not put back: $(cat "${root}/reverts_log")"
+fresh
+git checkout -q -b bazelrc_only "${base}"
+change "a flag" sh -c 'echo "build --copt=-DNDEBUG" >.bazelrc'
+HISTORY_GATE_TOOLS="${stub}" expect 1 "with no test of its own" "${base}" HEAD
+
+# 27. A product commit's tests run in the harness question as tests the
+#     question does not count (the product question must show them).
+fresh
+git checkout -q -b product_then_harness "${base}"
+change "change behaviour with a test" sh -c \
+  'sed -i "s/return 1/return 2/" lib.py
+   printf "def test_two(self):\n    pass\n" >>lib_test.py'
+change "change the guest library with a test" sh -c \
+  'echo "check_new() { :; }" >>test/qemu/guest/lib.sh
+   echo "check_new" >>test/qemu/guest/atime.sh'
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a product and a harness commit were refused: ${out}"
+[[ $(sed -n 1p "${root}/args_log") != *--uncounted_files* \
+  && $(sed -n 2p "${root}/args_log") == *--uncounted_files* ]] \
+  || fail "the product commit's tests count in the harness question: $(
+    tr '\n' '|' <"${root}/args_log") $(cat "${root}/reverts_log")"
+
+# 28. Only a plain "red by case:" or a counted "red by build:" counts: a red in
+#     cases the range does not change is no red of the range's.
+fresh
+printf 'red by case: //x:p_test\n' >"${root}/stub_red.1"
+printf 'passed with a case of the range: //x:h_test\n' >>"${root}/stub_red.1"
+printf 'red by case, but only in cases the range does not change: %s\n' \
+  '//x:h_test' >"${root}/stub_red.2"
+HISTORY_GATE_TOOLS="${stub}" expect 1 "make the case fail without the \
+range's code" "${base}" HEAD
+
+# 29. A Fixes-test: of a commit that changes product and harness code must fail
+#     in both questions; failing in one only says to split the commit.
+fresh
+git checkout -q -b fixes_mixed_split "${base}"
+change "fix both" sh -c \
+  'sed -i "s/return 1/return 2/" lib.py
+   echo "// stricter" >>dcfs/testonly/invariant_checker.cc'
+git commit -q --amend -m "fix both" -m "Fixes-test: //x:fixed_test
+Co-Authored-By: N/A"
+echo 3 >"${root}/stub_exit.2"
+printf 'rejected: //x:fixed_test passed at the first commit\n' \
+  >"${root}/stub_rejected.2"
+HISTORY_GATE_TOOLS="${stub}" expect 1 "split the commit: put the half the \
+test does not need in its own commit" "${base}" HEAD
+fresh
 
 # The gate that judges is BASE's, not the copy started, which may be TIP's:
 # a TIP whose gate never refuses is still refused.
@@ -642,13 +1235,16 @@ HISTORY_GATE_TOOLS="${stub}" expect 0 PASSED "${base}" HEAD
 # The range's tests failing to fail on BASE refuse it; and a range with a
 # behaviour commit and no test in any of its commits is refused at once.
 echo 3 >"${root}/stub_exit"
-HISTORY_GATE_TOOLS="${stub}" expect 1 "BEFORE: the tests of" "${base}" HEAD
+HISTORY_GATE_TOOLS="${stub}" expect 1 \
+  "BEFORE (product question): the tests of" "${base}" HEAD
 rm "${root}/stub_exit"
 git checkout -q -b waived_and_untested "${base}"
 change "a rename" sed -i 's/value/the_value/g' lib.py
 git commit -q --amend -m "a rename" -m "No-behaviour-change: a rename only
 Co-Authored-By: N/A"
-change "change behaviour" sed -i 's/return 1/return 2/' lib.py
+# (Another file than the rename's: a file both a waived and an unwaived commit
+# change is refused up front, case 22.)
+change "change behaviour" sh -c 'echo "def other(): return 1" >other.py'
 rm -f "${root}/log"
 HISTORY_GATE_TOOLS="${stub}" expect 1 "with no test of its own" "${base}" HEAD
 [[ ! -e ${root}/log ]] || fail "a refusal at once ran BEFORE"
@@ -814,23 +1410,6 @@ rm "${root}/stub_exit"
 ! grep -q every_test "${TREE_LOG}" \
   || fail "the gate ran on after a refusal: $(cat "${TREE_LOG}")"
 
-# A split refused with its BUILD files and accepted without them passes, and
-# a passing range prints no REJECTED: the first try is a note.
-rm -f "${root}/log"
-git checkout -q -b build_retry "${base}"
-change "fix with test and target" sh -c 'sed -i "s/return 1/return 2/" lib.py
-  echo "    self.assertTrue(value() == 2)" >>lib_test.py
-  echo "# the target" >BUILD.bazel'
-touch "${root}/stub_build_refused"
-status=0
-out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) || status=$?
-rm "${root}/stub_build_refused"
-((status == 0)) && [[ ${out} == *PASSED* ]] \
-  || fail "the split without its BUILD files did not pass: ${out}"
-[[ $(grep -c '^first-files' "${root}/log") == 2 ]] \
-  || fail "no retry without the BUILD files: $(cat "${root}/log")"
-[[ ${out} != *REJECTED* ]] || fail "a passing range printed REJECTED: ${out}"
-
 # A merge in the range, and a tip that does not descend from the base.
 git checkout -q -b side "${base}"
 change "side docs" sh -c 'echo side >side.md'
@@ -937,7 +1516,7 @@ mark=base
 graph=none
 for arg; do
   case \${arg} in
-    --non_test_files) exec "${tools}/test_first_tool" "\$@" ;;
+    --non_test_files | --file_sides) exec "${tools}/test_first_tool" "\$@" ;;
   esac
 done
 echo "\${mark} \${graph}" >>"${root}/marks"
@@ -1108,8 +1687,11 @@ out=$(gate_out) || fail "a deferred then an ordinary commit: ${out}"
   && grep -qF -- '--test_tag_filters=no-remote-exec -- //x:every_test' \
     "${TREE_LOG}" && [[ ${out} != *"not run for this range"* ]] \
   || fail "the filter reached a range with an ordinary commit: ${out}"
-[[ $(wc -l <"${root}/flags_log") == 1 ]] \
-  || fail "the range ran BEFORE more than once: $(cat "${root}/flags_log")"
+# The deferred commit changes the runner (harness code) and lib.py (product):
+# BEFORE asks both questions, once each.
+[[ $(wc -l <"${root}/flags_log") == 2 ]] \
+  || fail "the range did not ask BEFORE's two questions: $(
+    cat "${root}/flags_log")"
 # Two deferred commits that touch tests: one deferred range.
 git checkout -q -b two_deferred "${dbase}"
 for n in 1 2; do
@@ -1122,7 +1704,8 @@ Co-Authored-By: N/A"
 done
 rm -f "${root}/flags_log" "${TREE_LOG}"
 out=$(gate_out) || fail "two deferred commits were refused: ${out}"
-[[ $(grep -c test_tag_filters "${root}/flags_log") == 1 \
+# (BEFORE's two questions, product and harness, each leave the tests out.)
+[[ $(grep -c test_tag_filters "${root}/flags_log") == 2 \
   && $(grep -c test_tag_filters "${TREE_LOG}") == 2 ]] \
   || fail "a deferred range did not leave the tests out on both runs: ${out}"
 # Run with --local the trailer leaves the tagged tests out all the same.
@@ -1283,7 +1866,7 @@ change "a rename and its test" sh -c 'sed -i "s/value/the_value/g" lib.py
 git commit -q --amend -m "a rename and its test" \
   -m "No-behaviour-change: a rename
 Co-Authored-By: N/A"
-change "change behaviour" sed -i 's/return 1/return 2/' lib.py
+change "change behaviour" sh -c 'echo "def other(): return 1" >other.py'
 HISTORY_GATE_TOOLS="${stub}" expect 1 "with no test of its own" "${base}" HEAD
 # A waived commit's test passing on BASE does not get a good range refused:
 # BEFORE runs on the unwaived commit's tests alone.

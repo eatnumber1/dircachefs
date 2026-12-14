@@ -82,7 +82,10 @@ class SliceRunner : public CommandRunner {
   // The answer of git to `argv`, or none for a command it does not answer.
   std::optional<CommandResult> Git(std::span<const std::string> argv) {
     if (argv[0] != "git") return std::nullopt;
-    const std::string &verb = argv[1];
+    // `git -c key=value VERB`: the verb follows the setting.
+    constexpr size_t kVerbAfterSetting = 3;
+    const std::string &verb =
+        argv[1] == "-c" ? argv[kVerbAfterSetting] : argv[1];
     if (verb == "status") return CommandResult{};
     if (verb == "rev-parse" && argv[2] == "--abbrev-ref") {
       return CommandResult{.output = "main\n"};
@@ -366,6 +369,55 @@ TEST(RunToolTest, NonTestFilesPrintsThemAndNeedsNoGraphNorLast) {
   EXPECT_EQ(result.out, "dcfs/x.cc\nREADME.md\n");
   EXPECT_THAT(runner.calls,
               testing::Not(testing::Contains(testing::StartsWith("python3 "))));
+}
+
+TEST(RunToolTest, FileSidesPrintsTheSideAndPathOfEachFileAndRunsNoBazel) {
+  SliceRunner runner;
+  runner.touched = "A\tdcfs/x_test.cc\nM\ttest/qemu/scripts/run-qemu.sh\n";
+  ToolResult result = RunTool({.first = "A", .file_sides = true}, runner);
+  EXPECT_EQ(result.exit_code, 0) << result.err;
+  EXPECT_EQ(result.out,
+            "test source\tdcfs/x_test.cc\n"
+            "harness code\ttest/qemu/scripts/run-qemu.sh\n");
+  EXPECT_THAT(runner.calls,
+              testing::Not(testing::Contains(testing::StartsWith("python3 "))));
+}
+
+// The trees a guest script is judged by are the range's: the tip and the base.
+TEST(RunToolTest, FileSidesReadsTheTreesItIsGiven) {
+  SliceRunner runner;
+  runner.touched = "M\ttest/qemu/guest/atime.sh\nD\ttest/qemu/guest/old.sh\n";
+  ToolResult result = RunTool(
+      {.first = "A", .tip = "TIPREV", .base = "BASEREV", .file_sides = true},
+      runner);
+  EXPECT_EQ(result.exit_code, 0) << result.err;
+  EXPECT_THAT(runner.calls,
+              testing::Contains(testing::HasSubstr(" TIPREV -- ")));
+  EXPECT_THAT(runner.calls,
+              testing::Contains(testing::HasSubstr(" BASEREV -- ")));
+}
+
+// The question mode: only the required files are judged, the rest is the tip's.
+TEST(RunToolTest, RequiredFilesAreTheOnlyFilesJudged) {
+  SliceRunner without;
+  without.touched = "M\tdcfs/x_test.cc\nM\tdcfs/foo.cc\n";
+  EXPECT_THAT(RunTool(Slice(), without).out,
+              testing::HasSubstr("dcfs/foo.cc, which is not a test file"));
+  SliceRunner with;
+  with.touched = without.touched;
+  ToolArgs args = Slice();
+  args.question_mode = true;
+  args.required_files = {"dcfs/x_test.cc"};
+  EXPECT_THAT(RunTool(args, with).out,
+              testing::Not(testing::HasSubstr("not a test file")));
+}
+
+TEST(RunToolTest, FileSidesWithoutFirstIsAUsageError) {
+  SliceRunner runner;
+  ToolResult result = RunTool({.file_sides = true}, runner);
+  EXPECT_EQ(result.exit_code, 2);
+  EXPECT_THAT(result.err, HasSubstr("usage: test_first_tool"));
+  EXPECT_THAT(runner.calls, IsEmpty());
 }
 
 TEST(RunToolTest, NonTestFilesWithoutFirstIsAUsageError) {
