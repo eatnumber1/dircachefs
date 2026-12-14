@@ -4,8 +4,8 @@
 // this file alone, as the test does). The awk
 // program counts a `?` (a count that was not measured: the COST line prints it
 // for a disk it found no device of) as 0, which is under every budget, so a
-// budgeted field that was not measured must fail it. The shell tests of the
-// library (strace_lib_test.sh) are at their line ratchet, so this one is C++.
+// budgeted field that was not measured must fail it. The library's other
+// functions are tested by strace_lib_test.cc.
 #include <fcntl.h>
 #include <sys/wait.h>
 #include <unistd.h>

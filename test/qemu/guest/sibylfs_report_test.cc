@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The SibylFS run's report (guest/sibylfs_report.h) over made-up verdicts: the
 // cases guest/sibylfs.sh's shell had no test for, and those that
-// test/qemu/sibylfs_lib_test.sh held for the checks that moved here.
+// test/qemu/sibylfs_lib_test.cc held for the checks that moved here.
 #include "test/qemu/guest/sibylfs_report.h"
 
 #include <string>
