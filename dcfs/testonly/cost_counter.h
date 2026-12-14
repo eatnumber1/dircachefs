@@ -38,11 +38,17 @@
 
 namespace dcfs::testonly {
 
-// The file a daemon with this pid, started at `start_ns`, writes its counts to
-// in `directory`: a pid that comes round again in a long guest is another
-// daemon and must not wipe the counts of the earlier one.
+// The start time, in clock ticks since boot, of the process whose
+// /proc/<pid>/stat is `stat` (its field 22: an attribute of the process, which
+// a pid that comes round again does not share); nullopt if `stat` is not one.
+std::optional<int64_t> ProcessStartTicks(std::string_view stat);
+
+// The file a daemon with this pid, started at `start_ticks`
+// (ProcessStartTicks), writes its counts to in `directory`: a pid that comes
+// round again in a long guest is another daemon and must not wipe the counts
+// of the earlier one.
 std::string CountersFileIn(std::string_view directory, int pid,
-                           int64_t start_ns);
+                           int64_t start_ticks);
 
 class CostCounter final : public ProtocolEvents {
  public:

@@ -8758,7 +8758,7 @@ TEST_F(DirCacheFSTest, CostCounterTextIsAlwaysTheSameLength) {
   for (int op = 0; op < static_cast<int>(events::Op::kCount); ++op) {
     request.op = static_cast<events::Op>(op);
     every.CheckRequestBegin(ctx_, *Book(), request);
-    EXPECT_EQ(every.Text().size(), empty.size()) << request.op;
+    EXPECT_EQ(every.Text().size(), empty.size()) << absl::StrCat(request.op);
   }
   request.op = events::Op::kLookup;
   constexpr int kRequests = 12;
@@ -8796,11 +8796,15 @@ TEST_F(DirCacheFSTest, CostCounterFileOfAReusedPidHasAnotherName) {
 // parentheses, so the fields are counted from the last ")": state is field 3,
 // starttime field 22.
 TEST_F(DirCacheFSTest, ProcessStartTicksIsField22OfProcStat) {
+  constexpr int kFirstUnused = 4;  // state is field 3
+  constexpr int kLastUnused = 21;
+  constexpr int64_t kStart = 98765;
   std::string stat = "123 (ev il) x) S";
-  for (int field = 4; field <= 21; ++field) absl::StrAppend(&stat, " ", field);
-  absl::StrAppend(&stat, " 98765 99 100\n");
-  EXPECT_THAT(testonly::ProcessStartTicks(stat),
-              testing::Optional(int64_t{98765}));
+  for (int field = kFirstUnused; field <= kLastUnused; ++field) {
+    absl::StrAppend(&stat, " ", field);
+  }
+  absl::StrAppend(&stat, " ", kStart, " 99 100\n");
+  EXPECT_THAT(testonly::ProcessStartTicks(stat), testing::Optional(kStart));
   EXPECT_EQ(testonly::ProcessStartTicks("123 (x) S 1 2\n"), std::nullopt);
   EXPECT_EQ(testonly::ProcessStartTicks("no parenthesis"), std::nullopt);
 }

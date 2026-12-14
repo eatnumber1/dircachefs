@@ -376,20 +376,15 @@ std::string DaemonCountsReport(
     const std::vector<std::pair<std::string, std::string>> &files,
     std::string_view shard_word) {
   if (files.empty()) return "";
-  std::vector<std::string> readable;
   std::vector<std::string_view> unreadable;
-  for (const auto &[name, text] : files) {
-    if (SumDaemonCounters({text}).ok()) {
-      readable.push_back(text);
-    } else {
-      unreadable.push_back(name);
-    }
-  }
-  // Every file in `readable` was just read, so the sum cannot fail.
   DaemonCounts counts;
-  if (absl::StatusOr<DaemonCounts> sum = SumDaemonCounters(readable);
-      sum.ok()) {
-    counts = *std::move(sum);
+  for (const auto &[name, text] : files) {
+    absl::StatusOr<DaemonCounts> one = SumDaemonCounters({text});
+    if (!one.ok()) {
+      unreadable.push_back(name);
+      continue;
+    }
+    for (const auto &[key, value] : *one) counts[key] += value;
   }
   std::string report = absl::StrCat("COST-DAEMON-FILES n=", files.size(), "\n",
                                     FormatDaemonCounts(counts), shard_word);

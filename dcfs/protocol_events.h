@@ -109,6 +109,9 @@ enum class Op {
   // request frames (CheckRequestBegin) name them.
   kForget,
   kBatchForget,
+  // Not an operation: the number of them, for code that visits every one (the
+  // cost counter's fixed-width file). Keep it last.
+  kCount,
 };
 
 template <typename Sink>
@@ -228,6 +231,8 @@ void AbslStringify(Sink &sink, Op op) {
     case Op::kBatchForget:
       sink.Append("BatchForget");
       return;
+    case Op::kCount:
+      break;
   }
   sink.Append("Other");
 }

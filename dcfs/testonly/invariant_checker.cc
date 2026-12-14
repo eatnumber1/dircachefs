@@ -271,6 +271,8 @@ std::string_view OpName(events::Op op) {
       return "FORGET";
     case Op::kBatchForget:
       return "BATCH_FORGET";
+    case Op::kCount:
+      break;
   }
   return "?";
 }

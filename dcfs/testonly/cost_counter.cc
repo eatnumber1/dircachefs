@@ -7,13 +7,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
+#include "absl/strings/str_split.h"
 #include "absl/types/source_location.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
@@ -97,8 +101,7 @@ std::string CostCounter::Text() const {
   // The same shape at every write (every opcode has its line from the start,
   // every value 20 digits, a uint64's width).
   std::map<std::string, int64_t> requests;
-  constexpr int kLastOp = static_cast<int>(events::Op::kBatchForget);
-  for (int op = 0; op <= kLastOp; ++op) {
+  for (int op = 0; op < static_cast<int>(events::Op::kCount); ++op) {
     requests[std::string(OpName(static_cast<events::Op>(op)))] = 0;
   }
   for (const auto &[op, n] : counts_.requests) requests[op] = n;
@@ -113,9 +116,26 @@ std::string CostCounter::Text() const {
   return text;
 }
 
+std::optional<int64_t> ProcessStartTicks(std::string_view stat) {
+  // proc(5): "pid (comm) state ppid ...", comm may hold spaces and
+  // parentheses, so the fields are counted from the last ")": state is field
+  // 3 (the first after it) and starttime field 22.
+  constexpr int kStarttimeAfterComm = 22 - 3;
+  size_t comm_end = stat.rfind(')');
+  if (comm_end == std::string_view::npos) return std::nullopt;
+  std::vector<std::string_view> fields = absl::StrSplit(
+      stat.substr(comm_end + 1), absl::ByAsciiWhitespace(), absl::SkipEmpty());
+  int64_t ticks = 0;
+  if (fields.size() <= kStarttimeAfterComm ||
+      !absl::SimpleAtoi(fields[kStarttimeAfterComm], &ticks)) {
+    return std::nullopt;
+  }
+  return ticks;
+}
+
 std::string CountersFileIn(std::string_view directory, int pid,
-                           int64_t start_ns) {
-  return absl::StrCat(directory, "/daemon.", pid, ".", start_ns);
+                           int64_t start_ticks) {
+  return absl::StrCat(directory, "/daemon.", pid, ".", start_ticks);
 }
 
 }  // namespace dcfs::testonly

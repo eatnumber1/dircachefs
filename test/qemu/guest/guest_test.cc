@@ -10,6 +10,7 @@
 #include <stdlib.h>
 
 #include <cerrno>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -283,7 +284,7 @@ TEST(DcfsMountTest, EachDaemonWritesItsCostCountersToAFileOfItsOwn) {
         std::string text,
         testonly::ReadFileToString(absl::StrCat(kDirectory, "/", name)));
     constexpr std::string_view kLine = "request.LOOKUP ";
-    const size_t at = text.find(kLine);
+    size_t at = text.find(kLine);
     ASSERT_NE(at, std::string::npos) << name;
     std::string_view value = std::string_view(text).substr(at + kLine.size());
     value = value.substr(0, value.find('\n'));

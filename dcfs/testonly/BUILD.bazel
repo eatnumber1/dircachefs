@@ -399,6 +399,7 @@ cc_library(
     hdrs = ["checking_observers.h"],
     deps = [
         ":cost_counter",
+        ":files",
         ":invariant_checker",
         ":observers",
         "//dcfs:backing_syscalls",
@@ -406,7 +407,6 @@ cc_library(
         "@absl//absl/log",
         "@absl//absl/log:check",
         "@absl//absl/status:statusor",
-        "@absl//absl/time",
         "@absl//absl/types:optional_ref",
     ],
 )

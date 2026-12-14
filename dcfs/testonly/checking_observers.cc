@@ -2,6 +2,7 @@
 #include "dcfs/testonly/checking_observers.h"
 
 #include <fcntl.h>
+#include <sys/types.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -15,12 +16,12 @@
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
-#include "absl/time/clock.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/cost_counter.h"
+#include "dcfs/testonly/files.h"
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/observers.h"
 
@@ -30,9 +31,9 @@ namespace {
 // Where the counters go: `file` if it is set, else a file of the daemon's own
 // in `directory` if that is set, else nowhere (empty).
 std::string CountersPath(std::string file, std::string_view directory,
-                         pid_t pid, int64_t start_ns) {
+                         pid_t pid, int64_t start_ticks) {
   if (!file.empty() || directory.empty()) return file;
-  return CountersFileIn(directory, pid, start_ns);
+  return CountersFileIn(directory, pid, start_ticks);
 }
 
 // The cost counter for the counters file `path` (empty: none). The file is
@@ -92,7 +93,8 @@ Observers &CheckingObservers() {
             ? std::nullopt
             : absl::optional_ref<const FileDescriptor>(*console_fd));
     // $DCFS_COUNTERS_FILE names the file; failing that, $DCFS_COUNTERS_DIR a
-    // directory in which this daemon makes one of its own, "daemon.<pid>": a
+    // directory in which this daemon makes one of its own,
+    // "daemon.<pid>.<start ticks>" (its start time from /proc/self/stat): a
     // guest that starts and kills daemons keeps the counts of each, and the
     // guest's cost report sums them.
     auto environment = [](const std::string &name) {
@@ -100,9 +102,13 @@ Observers &CheckingObservers() {
       return std::string(value == nullptr ? "" : value);
     };
     std::string file = environment("DCFS_COUNTERS_FILE");
-    std::string path =
-        CountersPath(file, environment("DCFS_COUNTERS_DIR"), syscalls::getpid(),
-                     absl::GetCurrentTimeNanos());
+    // The process's own start time, which a pid that comes round again does
+    // not share (0 if /proc has none: the name then repeats).
+    absl::StatusOr<std::string> stat =
+        testonly::ReadFileToString("/proc/self/stat");
+    std::string path = CountersPath(
+        file, environment("DCFS_COUNTERS_DIR"), syscalls::getpid(),
+        (stat.ok() ? ProcessStartTicks(*stat) : std::nullopt).value_or(0));
     return new Observers({checker, MakeCounter(path, /*named=*/!file.empty())});
   }();
   return *observers;

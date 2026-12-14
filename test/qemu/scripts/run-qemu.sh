@@ -1242,14 +1242,12 @@ COST_LINE=$(grep -a '^COST ' "$LOG" | tail -n 1 | tr -d '\r')
 # "COST-DAEMON key=value...", one for the checked daemon's counters and one for
 # the VFS meter's per-file rows; of each kind the last, as the COST line is (a
 # second cost_report run prints them again).
-COST_DAEMON_LINES=$(grep -a '^COST-DAEMON\( \|$\)' "$LOG" | tr -d '\r' | awk '
+COST_DAEMON_LINES=$(tr -d '\r' <"$LOG" | grep -a '^COST-DAEMON\( \|$\)' | awk '
 	{ kind = "other" }
 	/ daemon_vfs_/ { kind = "vfs" }
 	/ daemon_steps=/ { kind = "counters" }
 	{ last[kind] = $0 }
 	END { for (kind in last) print last[kind] }')
-COST_DAEMON_FILES=$(grep -a '^COST-DAEMON-FILES n=' "$LOG" | tail -n 1 | tr -d '\r')
-COST_DAEMON_FILES=${COST_DAEMON_FILES#*n=}
 COST_FAIL=""
 COST_VERDICT=""
 {
@@ -1293,17 +1291,12 @@ if [ "$(cost_count daemon_steps)" != "?" ]; then
 fi
 # A report that measured nothing is a failure of the measurement, not a count
 # (the budgets' "no I/O counted" check, without a budget): the disks' counts
-# printed ? for a disk the test names, or counters files in the guest that the
-# log has no COST-DAEMON line for.
+# printed ? for a disk the test names. (The daemon's counters are checked by
+# guest_test, which fails a daemon that counted no request.)
 if printf '%s\n' "$COST_LINE" | grep -q ' reads=?'; then
 	COST_VERDICT="disk counts not measured"
 	COST_FAIL="${COST_FAIL:+$COST_FAIL
 }the COST line has no disk counts (reads=?) for a test that names a disk: the counters found none (test/qemu/cost_report.cc)"
-fi
-if [ "${COST_DAEMON_FILES:-0}" -gt 0 ] && [ -z "$COST_DAEMON_LINES" ]; then
-	COST_VERDICT="daemon counts not measured"
-	COST_FAIL="${COST_FAIL:+$COST_FAIL
-}the guest had $COST_DAEMON_FILES counters files of the daemons and the log has no COST-DAEMON line (test/qemu/cost_report.cc)"
 fi
 # Step 6.2: a guest that ran out of memory says so, whatever else failed: the
 # OOM killer's lines (guest/init's mem_report prints them as MEM-OOM:) or a
