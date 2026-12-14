@@ -346,6 +346,13 @@ FNameDurable(r, done) == CoversD(done) \/ ~r.ddirty
 \* for: it must not drive further sync points). SyncKeepsHeld(r) is the
 \* test; known_bugs/atime_sync_clears_held overrides it.
 SyncKeepsHeld(r) == r.fheld \/ fm.held > 0
+\* A row of F open for writing stays whole (cache::ClearDirty keeps every
+\* inode of SyncSnapshot::open_for_write): the kernel may have written to
+\* F after the syncfs began. The code reads BeginSync's snapshot; the model
+\* reads `writers` now, the same rows: a writable open since BeginSync
+\* (FOpenW) or a last writable release since (FReleaseFrom) is a guard
+\* event of F's, which leaves the row uncovered anyway.
+SyncKeepsWriting == fm.writers > 0
 \* Context::dirty.durable is cleared at every sync point (step 23.11:
 \* known_bugs/borndirty_sync_keeps_durable overrides it with TRUE).
 SyncKeepsDurable == FALSE
@@ -374,7 +381,7 @@ S2(p) ==
            coveredF == /\ CoversF(r, done) \/ SyncTrustsClock(r)
                        /\ r.fdirty /\ fm.inflight = 0 /\ fm.seq <= r.fsnap
                        /\ fd = "mut" => FNameDurable(r, done)
-           nf == IF ~coveredF THEN fd
+           nf == IF ~coveredF \/ SyncKeepsWriting THEN fd
                  ELSE IF ~SyncKeepsHeld(r) THEN "no"
                  ELSE IF fd = "mut" THEN "atime" ELSE fd
        IN Commit([dbCur EXCEPT !.dirty = IF clear THEN FALSE ELSE dbCur.dirty,

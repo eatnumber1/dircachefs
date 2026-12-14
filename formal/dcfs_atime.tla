@@ -144,8 +144,16 @@ FStat(p, label, next) ==
 
 \* DirCacheFS::Release of F (one open): the kernel's file is gone; the held
 \* fill, through the descriptor dcfs still holds; then the hold ends.
+\* (Writable opens, below: the release of a writable one, `w`, also ends
+\* its writes; the last such is EndWriting, cache::EndWrites's guard event,
+\* before the held fill, so that a fill that read while F was written
+\* cannot record after it.)
 FReleaseFrom(p, r) ==
-    /\ fm' = [fm EXCEPT !.opens = @ - 1]
+    /\ \E w \in BOOLEAN :
+         /\ IF w THEN fm.writers > 0 ELSE fm.opens > fm.writers
+         /\ fm' = [fm EXCEPT !.opens = @ - 1,
+                             !.writers = IF w THEN @ - 1 ELSE @,
+                             !.seq = IF w /\ fm.writers = 1 THEN @ + 1 ELSE @]
     /\ Syscall(p, [r EXCEPT !.pc = "FR_stat", !.frel = 1])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedD
     /\ UNCHANGED <<servedWrong, stamp>>
@@ -155,10 +163,17 @@ FRFill(p) ==
     /\ FReply(p, ps[p])
     /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
 
-\* DirCacheFS::Getattr of F: while held, a held fill, answered from its
-\* statx; else from the cache if valid; else a refresh by handle (a fill).
+\* DirCacheFS::Getattr of F: while F is open for writing, from the cache
+\* if valid (never: WritableOpenUnknown), else a read of the shared
+\* descriptor that records nothing ("Writable opens", below); while held,
+\* a held fill, answered from its statx; else from the cache if valid;
+\* else a refresh by handle (a fill).
 FGetattrFrom(p, r) ==
-    /\ IF fm.held > 0
+    /\ IF fm.writers > 0
+       THEN IF dbCur.fValid
+            THEN ServeF(dbCur.fAttr) /\ FReply(p, r)
+            ELSE NoServe /\ Syscall(p, [r EXCEPT !.pc = "FG_wstat"])
+       ELSE IF fm.held > 0
        THEN NoServe /\ Syscall(p, [r EXCEPT !.pc = "FG_stat"])
        ELSE IF dbCur.fValid
        THEN ServeF(dbCur.fAttr) /\ FReply(p, r)
@@ -242,5 +257,55 @@ FSEnd(p) ==
        /\ UNCHANGED <<seq, inflight, eseq, durableD, ge>>
        /\ FReply(p, r)
     /\ UnchangedBacking /\ UNCHANGED <<servedWrong, stamp>>
+
+(***************************************************************************)
+(* Writable opens (docs/design.md, "Attributes while a file is open for    *)
+(* writing"). With passthrough dcfs never sees the writes, so a writable   *)
+(* open is phase 1 of them (DirCacheFS::BeginWriting): F's attributes      *)
+(* unknown and its row a mutation's, with the written bit, committed kSync *)
+(* unless F is durably dirty; a mutation begun and ended at once (one      *)
+(* guard event here). F is in Context::open_for_write while `writers` is   *)
+(* above 0, and every record of its attributes then keeps them unknown     *)
+(* (FAttrs). A getattr reads the shared descriptor and records nothing     *)
+(* (WritingFill). The last writable release ends the writes              *)
+(* (FReleaseFrom) and its held fill records them current.                  *)
+(***************************************************************************)
+
+\* DirCacheFS::Open of F for writing. The kernel's file holds F, as a
+\* read-only open's does.
+FOpenW(p, r) ==
+    /\ LET sync == FSetSync IN
+       /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
+                               !.fDirty = "mut", !.fWritten = TRUE],
+                 sync)
+       /\ fm' = [fm EXCEPT !.opens = @ + 1, !.held = @ + 1,
+                           !.writers = @ + 1, !.durable = @ \/ sync,
+                           !.seq = @ + 1, !.lost = FALSE]
+    /\ FReply(p, r)
+    /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
+
+\* A write through one of the kernel's writable files of F (passthrough):
+\* the backing filesystem changes F's attributes and data, in memory; dcfs
+\* sees nothing of it.
+FPWrite ==
+    /\ mode = "up" /\ running = None /\ fm.writers > 0 /\ muts < MaxMutations
+    /\ BWrite([bCur EXCEPT !.f = stamp, !.fs = stamp, !.fw = stamp])
+    /\ stamp' = stamp + 1 /\ muts' = muts + 1
+    /\ fm' = Written(fm)
+    /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge,
+                   running, ps, servedWrong, crashes>>
+
+\* The getattr's read while F is open for writing (DirCacheFS::FreshAttr,
+\* backing::ReadAttrsFromFd): the reply is the statx; the row, unknown
+\* since the open's phase 1 and kept so until the last writable release,
+\* is not written (WritingFillCode). known_bugs/
+\* fgetattr_while_writing_records_current overrides it.
+WritingFillCode(r) == UnchangedDB /\ UNCHANGED fm
+WritingFill(r) == WritingFillCode(r)
+FGWFill(p) ==
+    /\ At(p, "FG_wfill")
+    /\ WritingFill(ps[p])
+    /\ FReply(p, ps[p])
+    /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
 
 =============================================================================

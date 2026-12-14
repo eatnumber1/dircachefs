@@ -127,6 +127,12 @@ FileExact ==
 FileExactStrict ==
     (mode = "up" /\ fm.held = 0) => (dbCur.fValid => dbCur.fAttr = bCur.f)
 
+\* F's attributes are unknown while F is open for writing (the invariant
+\* checker's writable-open): the open's phase 1 marks them, and no record
+\* makes them current before the last writable release. Its known bug:
+\* known_bugs/fgetattr_while_writing_records_current.
+WritableOpenUnknown == fm.writers > 0 => ~dbCur.fValid
+
 \* The fill guards are balanced: a mutation is in flight on D (inflight)
 \* exactly while some request is between its phase 1 and its End
 \* (Mutation::End releases it on every path, an interrupt's included).
@@ -306,10 +312,12 @@ EffectAtSyscall ==
 \* ... and the backing filesystem changes only there (while serving; a
 \* crash may undo unsynced changes, which is no request's effect).
 \* (F's backing attributes change at its setattr's syscall and at the
-\* kernel's reads, FRead: the effect points of those.)
+\* kernel's reads and passthrough writes, FRead and FPWrite: the effect
+\* points of those.)
 BackingAtSyscall ==
     [][(Serving /\ bCur' # bCur)
-         => SyscallStep \/ FRead \/ \E p \in Procs : FileSetSyscall(p)]_vars
+         => SyscallStep \/ FRead \/ FPWrite
+            \/ \E p \in Procs : FileSetSyscall(p)]_vars
 
 \* The cache learns (a name it did not know, or D's attributes) only at a
 \* commit of what a request read; that changes nothing anyone sees

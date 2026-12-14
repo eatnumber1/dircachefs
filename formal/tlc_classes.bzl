@@ -44,6 +44,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "interrupt_reach_EA_sys_test": "small",  # not yet measured
     "interrupt_reach_FG_rstat_test": "small",  # 298
     "interrupt_reach_FG_stat_test": "small",  # 590
+    "interrupt_reach_FG_wstat_test": "small",  # not yet measured
     "interrupt_reach_FS_sys_test": "small",  # 202
     "interrupt_reach_GA_stat_test": "small",  # 274
     "interrupt_reach_PD_commit_test": "small",  # 215
@@ -78,6 +79,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_durability_sync_point_skips_checkpoint_test": "small",  # 429
     "known_bug_effect_after_syscall_test": "small",  # 314
     "known_bug_effect_before_syscall_test": "small",  # 144
+    "known_bug_fgetattr_while_writing_records_current_test": "small",  # not yet measured
     "known_bug_file_setattr_end_skipped_test": "small",  # 24
     "known_bug_fsync_skips_durable_point_test": "small",  # 456
     "known_bug_ident_btime_overwrite_test": "small",  # 37

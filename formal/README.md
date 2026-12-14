@@ -330,23 +330,22 @@ on the detail:
 - `clean_shutdown` is modelled but changes nothing: `StartRun` runs
   `RecoverDirty` whatever it says, and `RecoverDirty` with an empty dirty
   set does nothing.
-- Writable opens are not modelled (`open_for_write`, which keeps a file's
-  attributes unknown while the kernel writes to it through passthrough,
-  the last release that records them, and its guard event
-  `cache::EndWrites`; the sync point keeps the dirty row of an inode open
-  for writing at any moment between its snapshot and its clear). D is a
-  directory and cannot be opened for writing, so modelling them needs a
-  file object with its own attributes, `attrValid`, dirty row and durable
-  flag, an open/released state, and writes that change its backing
-  attributes; and since `bSeq` and `dbOpts` hold whole disk states, every
-  one of those multiplies the states a crash may leave. That is
-  a second inode's worth of state in every configuration, for a rule that
-  is the same as for D's mutations (a phase 1 before, a guard event at the
-  end, a sync point keeps what was in flight). The review of R4 (finding 1)
-  found the gap by reading; `dir_cache_fs_test` checks the release during
-  a sync point's `syncfs`, the writable create's window and the fill that
-  read before the release, and `metadata_cache_test` each half of the sync
-  point's protection.
+- Writable opens are modelled for the file F only (`dcfs_atime.tla`,
+  "Writable opens"; `MC_atime_writable.cfg`): the open's phase 1
+  (`BeginWriting`), the kernel's passthrough writes (`FPWrite`), a getattr
+  that reads the shared descriptor and records nothing, every record of
+  F's attributes kept unknown while it is open for writing
+  (`WritableOpenUnknown`), the last writable release's guard event
+  (`cache::EndWrites`) before its held fill, and the sync point keeping the
+  row whole. Its known bug is a getattr that records what it read as
+  current (`known_bugs/fgetattr_while_writing_records_current`). Not
+  modelled: a writable open of an object of D's (D is a directory; the
+  rule is the same as for D's mutations) and the writable create (its
+  window is `dir_cache_fs_test`'s, with the fill that read before the
+  release, and `metadata_cache_test` checks each half of the sync point's
+  protection). The model reads `writers` at the sync point's clear where
+  the code reads its snapshot (`SyncKeepsWriting` says why that is the
+  same rows).
 - R13 across directories is not modelled: E's listing is never complete or
   populated (`formal/dcfs_base.tla:ENames`), so E staying complete after a
   rename across D and E, and a negative answer that comes from E being

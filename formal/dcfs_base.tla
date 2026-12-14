@@ -67,9 +67,11 @@ AllKinds == {"lookup", "readdir", "readdirplus", "getattr",
 \* The requests of a regular file F (step 23.8; "Access times of a file"
 \* below). Not in AllKinds: the configurations that leave them out keep
 \* F's state constant, and their state counts.
-FileKinds == {"fopen", "frelease", "fgetattr", "fset", "fcreate", "flookup"}
+FileKinds == {"fopen", "fopenw", "frelease", "fgetattr", "fset", "fcreate",
+              "flookup"}
 \* (Step 23.11: "fcreate", the create of F under its name in D, and
-\* "flookup", a lookup of that name: "Born-dirty create" below.)
+\* "flookup", a lookup of that name: "Born-dirty create" below.
+\* "fopenw", a writable open of F: dcfs_atime.tla, "Writable opens".)
 \* The requests that touch a file's data or make it durable (step 12.8): a
 \* write to the file a name holds, through a writable open (passthrough),
 \* the kernel's FSYNC of it, and its FSYNCDIR of D (step 25.28b). No record
@@ -316,10 +318,12 @@ NoE == [seq |-> 0, inflight |-> 0, durable |-> FALSE]
 \* (dcfs_sync.tla's clock, KernelWriteback; FALSE unless WritebackClock).
 \* `clk`, a ghost of the reach witnesses (dcfs_sync.tla's ClockWitness;
 \* "none" without it): the last of the kernel's writeback and the
-\* periodic sync points since the run began.
+\* periodic sync points since the run began. `writers`, how many of
+\* `opens` are writable (Context::open_for_write holds F while it is above
+\* 0; dcfs_atime.tla, "Writable opens").
 NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
          durable |-> FALSE, lost |-> FALSE, expired |-> FALSE,
-         young |-> FALSE, clk |-> "none"]
+         young |-> FALSE, clk |-> "none", writers |-> 0]
 
 \* A request slot's local state. `pc` is where its code is; `locked` whether
 \* it holds the kernel's lock on D; `lk`/`cont` are the name and the
@@ -383,8 +387,9 @@ TypeOK ==
     /\ servedWrong \in BOOLEAN
     /\ fm \in [opens : Nat, held : Nat, seq : Nat, inflight : Nat,
               durable : BOOLEAN, lost : BOOLEAN, expired : BOOLEAN,
-              young : BOOLEAN, clk : {"none", "kw", "point", "ypoint"}]
-    /\ fm.opens <= fm.held
+              young : BOOLEAN, clk : {"none", "kw", "point", "ypoint"},
+              writers : Nat]
+    /\ fm.opens <= fm.held /\ fm.writers <= fm.opens
     /\ stamp \in 1..(MaxStamp + 1) /\ muts \in 0..MaxMutations
     /\ crashes \in 0..MaxCrashes
     /\ ge \in [seq : Nat, inflight : Nat, durable : BOOLEAN]
@@ -742,11 +747,13 @@ Free(p) == running \in {None, p}
 \* or population (a readdir's too), between the population's probe
 \* batches, a mutation's syscall, a getattr's refresh; F's (step 22.5): its
 \* create's, setattr's and write's syscall, its getattr's held fill or
-\* refresh. Not a readdirplus's refresh of "." (RDP_stat): a listing
-\* builds its first entry whatever comes, as the kernel's getdents does.
+\* refresh, or its read while F is open for writing (FG_wstat: the same
+\* interruption point, "a getattr's refresh"). Not a readdirplus's refresh
+\* of "." (RDP_stat): a listing builds its first entry whatever comes, as
+\* the kernel's getdents does.
 InterruptPcs == {"RN_probe", "PD_read", "PD_commit", "C_sys", "U_sys", "R_sys",
                  "A_sys", "GA_stat", "FC_sys", "FS_sys", "W_sys", "FG_stat",
-                 "FG_rstat", "EA_sys"}
+                 "FG_rstat", "FG_wstat", "EA_sys"}
 \* Whether the interruption points see request r's interrupt: once it has
 \* arrived (Interrupts::Interrupted). known_bugs/interrupt_ignored
 \* overrides it.
@@ -911,9 +918,16 @@ DAttrs(d, r, ok) ==
 EAttrs(d, r, ok) ==
     [d EXCEPT !.eattrValid = ok, !.eattr = IF ok THEN r.rdVer ELSE 0,
               !.eattrBad = ok /\ r.rdBad]
+\* F's row is never recorded current while F is open for writing
+\* (backing::WriteAttrs keeps an inode of Context::open_for_write unknown:
+\* the kernel may write to it through passthrough at any moment). Unknown
+\* attributes hold no value here, so storing what a statx read while
+\* keeping it unknown, as WriteAttrs does, is the same row as storing
+\* nothing.
 FAttrs(d, r, ok) ==
-    [d EXCEPT !.fValid = ok, !.fAttr = IF ok THEN r.rdVer ELSE 0,
-              !.fattrBad = ok /\ r.rdBad]
+    LET k == ok /\ fm.writers = 0 IN
+    [d EXCEPT !.fValid = k, !.fAttr = IF k THEN r.rdVer ELSE 0,
+              !.fattrBad = k /\ r.rdBad]
 \* The row a fill of D's attributes writes.
 DFillRow(r) == DAttrs(dbCur, r, TimeRecordable(r))
 BadTimeChoices == IF BadTimeMayBeChosen THEN BOOLEAN ELSE {FALSE}

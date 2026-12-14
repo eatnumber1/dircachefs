@@ -141,6 +141,10 @@ Arrive(p) ==
           /\ dbCur.fRow /\ bCur.fn
           /\ FOpen(p, NewReq("fopen", None, None, None, None, None, FALSE))
           /\ UNCHANGED muts
+       \/ /\ "fopenw" \in Requests /\ fm.opens < Cardinality(Procs)
+          /\ dbCur.fRow /\ bCur.fn
+          /\ FOpenW(p, NewReq("fopenw", None, None, None, None, None, FALSE))
+          /\ UNCHANGED muts
        \/ /\ "frelease" \in Requests /\ fm.opens > 0
           /\ FReleaseFrom(p, NewReq("frelease", None, None, None, None, None,
                                     FALSE))
@@ -231,6 +235,8 @@ FileGetattrStat(p) == FStat(p, "FG_stat", "FG_fill") /\ F
 FileGetattrFill(p) == FGFill(p) /\ F
 FileRefreshStat(p) == FStat(p, "FG_rstat", "FG_rfill") /\ F
 FileRefreshFill(p) == FGRFill(p) /\ F
+FileWritingStat(p) == FStat(p, "FG_wstat", "FG_wfill") /\ F
+FileWritingFill(p) == FGWFill(p) /\ F
 FileSetSyscall(p)  == FSSys(p) /\ F
 FileSetPhase3Stat(p) == FSPStat(p) /\ F
 FileSetEnd(p)      == FSEnd(p) /\ F
@@ -555,6 +561,7 @@ RequestStep(p) ==
     \/ FileReleaseStat(p) \/ FileReleaseFill(p)
     \/ FileGetattrStat(p) \/ FileGetattrFill(p)
     \/ FileRefreshStat(p) \/ FileRefreshFill(p)
+    \/ FileWritingStat(p) \/ FileWritingFill(p)
     \/ FileSetSyscall(p) \/ FileSetPhase3Stat(p) \/ FileSetEnd(p)
     \/ FileCreateSyscall(p) \/ FileCreateProbe(p) \/ FileCreateDirStat(p)
     \/ FileCreatePhase3(p)
@@ -563,7 +570,7 @@ RequestStep(p) ==
 
 Next ==
     \/ \E p \in Procs : Arrive(p) \/ RequestStep(p) \/ InterruptArrives(p)
-    \/ FRead \/ AtimeExpiry \/ CacheDurable \/ Prune \/ KernelWriteback
+    \/ FRead \/ FPWrite \/ AtimeExpiry \/ CacheDurable \/ Prune \/ KernelWriteback
     \/ CrashServing \/ CrashRecovering \/ CrashStopping
     \/ Restart \/ Recover \/ StartRun \/ ProbesDone
     \/ BeginShutdown \/ StopSync \/ StopClear \/ StopCkpt \/ StopFlag
