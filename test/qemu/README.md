@@ -776,8 +776,8 @@ tag and a comment naming why:
 - its guest reached its own time limit under TCG (timeouts are the
   targets' own and are never raised for a remote run);
 - its script or source takes another branch under TCG, skipping a check,
-  loosening a bound or shrinking the workload (`kvm_boot_test`,
-  `cancel_test`, `memory_test`; `//tools:no_remote_exec_accel_test` fails
+  loosening a bound or shrinking the workload (`cancel_test`,
+  `memory_test`; `//tools:no_remote_exec_accel_test` fails
   when an untagged test's own script or source reads the accelerator:
   `DCFS_FORCE_TCG`, `DCFS_ACCEL`, `dcfs_accel`, `/dev/kvm`, the CPUID
   hypervisor signature);

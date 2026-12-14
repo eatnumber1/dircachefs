@@ -434,14 +434,10 @@ TEST_F(RealTreeTest, EveryTestThatReadsTheAcceleratorIsTagged) {
 // clean run above is not a check that reads nothing.
 TEST_F(RealTreeTest, WithNoTagsItFindsTheTestsThatReadTheAccelerator) {
   EXPECT_THAT(UntaggedReaders(rules_, {}, root_),
-              ::testing::IsSupersetOf(
-                  {::testing::HasSubstr(
-                       "//test/qemu:kvm_boot_test lacks the tag "
-                       "no-remote-exec: test/qemu/guest/kvm_boot_test.cc:"),
-                   ::testing::HasSubstr(
-                       "//test/qemu:run_qemu_verdict_cc_test lacks the tag "
-                       "no-remote-exec: "
-                       "test/qemu/run_qemu_verdict_cc_test.cc:")}));
+              ::testing::IsSupersetOf({::testing::HasSubstr(
+                  "//test/qemu:run_qemu_verdict_cc_test lacks the tag "
+                  "no-remote-exec: "
+                  "test/qemu/run_qemu_verdict_cc_test.cc:")}));
 }
 
 }  // namespace

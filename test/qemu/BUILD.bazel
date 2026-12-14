@@ -1370,25 +1370,6 @@ cc_test(
     ],
 )
 
-# Step 26.44: the same signature under the default accelerator is KVM's
-# (guest/kvm_boot_test.cc), so the TCG test's check tells them apart; failing
-# where run-qemu.sh fell back to TCG.
-qemu_cc_test(
-    name = "kvm_boot_test",
-    # no-remote-exec: the executors have no KVM, and kvm_boot_test.cc fails
-    # under dcfs_accel=tcg.
-    tags = ["no-remote-exec"],
-    size = "small",
-    srcs = ["guest/kvm_boot_test.cc"],
-    deps = [
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
-        "//dcfs/testonly:hypervisor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # Step 5.18: disks behind the one virtio-scsi controller (a disk-spec named
 # sd<letter>) are found by LUN (/dev/dcfs-scsi/sd<letter>: the kernel's own
 # names are in probe order) with the sizes the spec gave, and the first is the
@@ -3954,6 +3935,35 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["run_qemu_disks_test.cc"],
+    data = [
+        ":fake_qemu",
+        ":host_tools",
+        ":pressure_probe",
+        "guest/strace_lib.sh",
+        "scripts/run-qemu.sh",
+    ],
+    env = {
+        "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
+        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+        "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":run_qemu_fake",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# run-qemu.sh picks KVM when the KVM device is usable and TCG, saying so,
+# otherwise (what the deleted kvm_boot_test showed from inside a guest, on a
+# KVM host only).
+cc_test(
+    name = "run_qemu_accel_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["run_qemu_accel_test.cc"],
     data = [
         ":fake_qemu",
         ":host_tools",

@@ -60,7 +60,7 @@ it and the paragraph after the list) are Church's reading, not russ's words
   [kernel facts weekly](/docs/rules/style/kernel-facts-weekly.md)),
   `sync_point_cost_test.cc` (an opt-in measurement of the backing file
   systems, on fresh formats with no dcfs mounted), `cpus_test.cc`,
-  `kvm_boot_test.cc`, `tcg_boot_test.cc`, `scsi_disks_test.cc`, `pmu.sh`,
+  `tcg_boot_test.cc`, `scsi_disks_test.cc`, `pmu.sh`,
   `quiet_kernel.sh`, `noisy_kernel.sh`, and the tests of helpers
   (`guest_test.cc`, `golden_test.cc`, `sqlite_verdict_test.cc`,
   `sync_point_counts_test.cc`). These exceptions narrow russ's "the guest

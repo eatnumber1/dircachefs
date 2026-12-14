@@ -1900,7 +1900,8 @@ TEST_F(RealTreeTest, WithNoRowsItFindsTheNeeds) {
   EXPECT_THAT(
       Problems(rules_, "", budgeted_, root_, XfstestsTests()),
       ::testing::IsSupersetOf(
-          {::testing::HasSubstr("//test/qemu:kvm_boot_test lacks need kvm"),
+          {::testing::HasSubstr(
+               "//test/qemu:run_qemu_verdict_cc_test lacks need kvm"),
            ::testing::HasSubstr("//dcfs:backing_test lacks need held_budgets"),
            ::testing::HasSubstr(
                "//test/qemu:flight_probe_test lacks need kprobes"),
