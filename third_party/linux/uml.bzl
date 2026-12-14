@@ -192,7 +192,8 @@ _USED = [
     "ar", "as", "awk", "basename", "cat", "chmod", "clang", "cmp", "cp", "cut",
     "date", "dirname", "echo", "env", "expr", "false", "find", "flex",
     "getconf", "grep", "gzip", "head", "ld", "ln", "ls", "make", "mkdir",
-    "mktemp", "mv", "nm", "nproc", "objcopy", "perl", "printf", "readlink",
+    "mktemp", "mv", "nm", "nproc", "objcopy", "patch", "perl", "printf",
+    "readlink",
     "rm", "rmdir", "sed", "sha1sum", "sort", "tail", "tar", "tee", "test",
     "touch", "tr", "true", "uname", "uniq", "wc", "xargs", "xz",
 ]
@@ -214,14 +215,22 @@ _ABSENT = [
     "pahole", "python3", "ranlib", "readelf", "rustc", "strip",
 ]
 
-def uml_kernel(name, tarball, config_fragments, visibility = None):
+def uml_kernel(
+        name,
+        tarball,
+        config_fragments,
+        patches = [],
+        visibility = None):
     """Builds the `linux` executable of one UML configuration.
 
     Args:
-      name: the target of the executable (`:NAME_config` is its .config).
+      name: the target of the executable (`:NAME_config` is its .config;
+        `:NAME_stub_exe` is the stub executable the build embeds in it).
       tarball: label of the kernel.org tar.xz release.
       config_fragments: labels of the Kconfig fragments merged over the
         ARCH=um defconfig. No option is set by two of them.
+      patches: labels of patches (`patch -p1`, from the source's root) applied
+        to the unpacked source before the build, in this order.
       visibility: of both targets.
     """
     # The environment of every action: what its PATH reaches is exactly the
@@ -247,20 +256,37 @@ def uml_kernel(name, tarball, config_fragments, visibility = None):
         visibility = visibility,
     )
     native.genrule(
-        name = name,
+        name = name + "_build",
         srcs = [tarball, kbuild_root, ":" + name + "_config"] +
-               llvm_inputs + config_fragments,
-        outs = [name + ".linux"],
+               llvm_inputs + config_fragments + patches,
+        outs = [name + ".linux", name + ".stub_exe"],
         cmd = (prologue + _CHECK +
+               "".join([
+                   'patch -p1 -d "$$src" -i "$$exec_root/$(location %s)"\n' % p
+                   for p in patches
+               ]) +
                'mkdir "$$work/build"\n' +
                'cp $(location :%s_config) "$$work/build/.config"\n' % name +
                _MAKE + 'olddefconfig\n' +
                'check_fragments "$$work/build/.config" %s\n' % fragments +
                _MAKE + '-j"$$(nproc)" linux\n' +
-               'cp "$$work/build/linux" $@\n'),
+               'cp "$$work/build/linux" $(location :%s.linux)\n' % name +
+               'cp "$$work/build/arch/um/kernel/skas/stub_exe" ' +
+               '$(location :%s.stub_exe)\n' % name),
         # The kernel's make is parallel: ask the executor for the cores.
         exec_properties = {"EstimatedCPU": "16"},
         tools = tools,
+        visibility = visibility,
+    )
+    native.filegroup(
+        name = name,
+        srcs = [":" + name + ".linux"],
+        visibility = visibility,
+    )
+    native.filegroup(
+        name = name + "_stub_exe",
+        srcs = [":" + name + ".stub_exe"],
+        testonly = 1,
         visibility = visibility,
     )
 
