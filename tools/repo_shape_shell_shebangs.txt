@@ -13,7 +13,6 @@ test/qemu/guest/sibylfs_lib.sh 1
 test/qemu/guest/xfstests.sh 1
 test/qemu/identity_oracle_test.sh 1
 test/qemu/mkinitramfs_test.sh 4
-test/qemu/require_commands_test.sh 1
 test/qemu/run_qemu_cost_test.sh 3
 test/qemu/run_qemu_mkfs_test.sh 4
 test/qemu/run_qemu_ram_disks_test.sh 2

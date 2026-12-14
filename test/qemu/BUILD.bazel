@@ -4135,16 +4135,44 @@ genrule(
     visibility = ["//visibility:public"],
 )
 
+# The declared busybox with a directory of applet links as the whole PATH, for
+# the host tests of the guest's shell libraries (they run under the guest's
+# own shell and tools, not the executor's).
+cc_library(
+    name = "busybox_shell",
+    testonly = 1,
+    srcs = ["busybox_shell.cc"],
+    hdrs = ["busybox_shell.h"],
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 # Step 26.1: self-check of the require_commands gate: sources the real
 # guest/lib.sh and calls the real function with a missing name.
-sh_test(
+cc_test(
     name = "require_commands_test",
     size = "small",
     timeout = "short",
-    srcs = ["require_commands_test.sh"],
-    args = ["$(location guest/lib.sh)"],
-    data = ["guest/lib.sh"],
+    srcs = ["require_commands_test.cc"],
+    data = [
+        "guest/lib.sh",
+        "@alpine_busybox//:root/bin/busybox.static",
+    ],
+    env = {
+        "BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)",
+        "LIB_SH": "$(rootpath guest/lib.sh)",
+    },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":busybox_shell",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 12.14: self-check of the crash states sqlite_durability_test replays:

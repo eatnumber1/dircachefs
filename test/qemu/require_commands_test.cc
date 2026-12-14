@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Self-check of guest/lib.sh's require_commands gate: sources the
+// real lib.sh and calls the real require_commands with one name that is not a
+// command, then with names that all are. It must report the missing name in
+// the exact `TEST guest-commands FAIL` line and set FAILED=1 (the guest's
+// exit status). Environment, from BUILD.bazel: BUSYBOX, LIB_SH.
+#include <stdlib.h>
+
+#include <optional>
+#include <string>
+#include <vector>
+
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/busybox_shell.h"
+
+namespace dcfs {
+namespace {
+
+using ::testing::Eq;
+
+class RequireCommandsTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    // No applets: the PATH holds two commands that exist and nothing else.
+    ASSERT_OK_AND_ASSIGN(testonly::BusyboxShell shell,
+                         testonly::BusyboxShell::Create({}));
+    shell_.emplace(std::move(shell));
+    ASSERT_THAT(shell_->AddCommand("present-a", "exit 0\n"),
+                absl_testing::IsOk());
+    ASSERT_THAT(shell_->AddCommand("present-b", "exit 0\n"),
+                absl_testing::IsOk());
+  }
+
+  // Runs require_commands NAME... from the real lib.sh in a fresh sh whose
+  // PATH is only the work directory's bin; its output and "FAILED=<n>".
+  std::string Run(const std::vector<std::string> &names) {
+    std::vector<std::string> args = {getenv("LIB_SH")};
+    args.insert(args.end(), names.begin(), names.end());
+    absl::StatusOr<std::string> out = shell_->Output(R"(
+    FAILED=0
+    . "$1" >/dev/null 2>&1 || true
+    FAILED=0
+    shift
+    require_commands "$@"
+    echo "FAILED=${FAILED}"
+  )",
+                                                     args);
+    EXPECT_THAT(out, absl_testing::IsOk());
+    return out.ok() ? *out : "";
+  }
+
+  std::optional<testonly::BusyboxShell> shell_;
+};
+
+TEST_F(RequireCommandsTest, MissingCommandsAreNamedAndFailTheRun) {
+  EXPECT_THAT(Run({"present-a", "no-such-one", "present-b", "no-such-two"}),
+              Eq("TEST guest-commands FAIL (not in this guest: no-such-one "
+                 "no-such-two)\nFAILED=1\n"));
+}
+
+TEST_F(RequireCommandsTest, PresentCommandsAreAccepted) {
+  EXPECT_THAT(Run({"present-a", "present-b"}), Eq("FAILED=0\n"));
+}
+
+}  // namespace
+}  // namespace dcfs
