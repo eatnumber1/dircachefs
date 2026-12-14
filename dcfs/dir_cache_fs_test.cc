@@ -8777,6 +8777,51 @@ TEST_F(DirCacheFSTest, CostCounterValuesHaveNoLeadingZero) {
   }
 }
 
+// lookup_nodes is the number of inodes the daemon holds a kernel lookup for
+// (nlookup > 0), exact after each request: it rises with the LOOKUP that
+// hands out a node, and falls with the FORGET that drops its last lookup.
+TEST_F(DirCacheFSTest, CostCounterLookupNodesFollowsLookupsAndForgets) {
+  WriteFile(Path("f"));
+  Start();
+  size_t before = Book()->LookupEntries();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_EQ(Book()->LookupEntries(), before + 1);
+  EXPECT_THAT(counter_.Text(),
+              HasSubstr(absl::StrCat("lookup_nodes ", before + 1, "\n")));
+  // A second lookup of the same node is one more lookup, not one more node.
+  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
+  EXPECT_THAT(counter_.Text(),
+              HasSubstr(absl::StrCat("lookup_nodes ", before + 1, "\n")));
+  Forget(f, 1);
+  EXPECT_THAT(counter_.Text(),
+              HasSubstr(absl::StrCat("lookup_nodes ", before + 1, "\n")));
+  Forget(f, 1);
+  ASSERT_EQ(Book()->LookupEntries(), before);
+  EXPECT_THAT(counter_.Text(),
+              HasSubstr(absl::StrCat("lookup_nodes ", before, "\n")));
+}
+
+// A request is counted when it begins (request.) and again when its work is
+// over (ended.): a waiter compares a RELEASE's two with its OPEN's.
+TEST_F(DirCacheFSTest, CostCounterEndedCountsCompletedRequests) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  counter_.Reset();
+  auto [opened, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(opened.error, 0);
+  EXPECT_THAT(counter_.Text(), HasSubstr("request.OPEN 1\n"));
+  EXPECT_THAT(counter_.Text(), HasSubstr("ended.OPEN 1\n"));
+  EXPECT_THAT(counter_.Text(), HasSubstr("ended.RELEASE 0\n"));
+  ASSERT_EQ(Release(f, fh).error, 0);
+  EXPECT_THAT(counter_.Text(), HasSubstr("request.RELEASE 1\n"));
+  EXPECT_THAT(counter_.Text(), HasSubstr("ended.RELEASE 1\n"));
+}
+
 // The sentinel of the enum has no name.
 TEST(OpNameTest, TheSentinelHasNoName) {
   EXPECT_EQ(testonly::OpName(events::Op::kCount), "?");

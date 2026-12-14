@@ -381,6 +381,7 @@ qemu_cc_test(
         ":cost_counter",
         ":fake_bookkeeping",
         ":files",
+        ":invariant_checker",
         "//dcfs:backing_syscalls",
         "//dcfs:context",
         "//dcfs:mount_fds",

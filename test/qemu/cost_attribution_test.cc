@@ -367,6 +367,21 @@ TEST(DaemonCountsTest, ARequestCountOfAnyOtherKernelGroupingIsLeftOut) {
   EXPECT_THAT(none, IsEmpty());
 }
 
+// The lines guests wait on (ended.<OP>, lookup_nodes) say when the daemon is
+// quiet, not what it cost: COST-DAEMON keeps its keys.
+TEST(DaemonCountsTest, TheLinesGuestsWaitOnAreNotACost) {
+  ASSERT_OK_AND_ASSIGN(
+      auto counts, SumDaemonCounters({"steps 2\nrequest.OPEN 3\nended.OPEN 3\n"
+                                      "ended.RELEASE 0\nlookup_nodes 5\n"}));
+  EXPECT_THAT(counts, testing::UnorderedElementsAre(
+                          testing::Pair("daemon_steps", 2),
+                          testing::Pair("daemon_requests_OPEN", 3)));
+  for (std::string_view invalid : {"ended. 3\n", "lookup_nodes\n"})
+    EXPECT_THAT(SumDaemonCounters({std::string(invalid)}),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << invalid;
+}
+
 TEST(DaemonCountsTest, ACountersFileThatIsNotACountersFileFails) {
   for (std::string_view invalid :
        {"steps\n", "steps x\n", "unknown 3\n", "request. 3\n", "steps 1 2\n"})

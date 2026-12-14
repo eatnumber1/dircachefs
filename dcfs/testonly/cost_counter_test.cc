@@ -30,6 +30,7 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/fake_bookkeeping.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/invariant_checker.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -183,7 +184,9 @@ absl::StatusOr<std::vector<std::string>> DirectoryEvents(
   return events;
 }
 
-TEST_F(CostCounterTest, ARequestWithNoWorkAfterItsReplyIsOneWrite) {
+// The reply writes the request's counts; its end writes again, whatever else
+// changed, because the request is then ended (ended.<OP>).
+TEST_F(CostCounterTest, ARequestIsWrittenAtItsReplyAndItsEnd) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor inotify,
                        syscalls::inotify_init1(IN_NONBLOCK));
   ASSERT_THAT(
@@ -194,10 +197,12 @@ TEST_F(CostCounterTest, ARequestWithNoWorkAfterItsReplyIsOneWrite) {
   // the next's.
   for (int request = 0; request < 2; ++request) {
     Request(counter, events::Op::kLookup);
-    EXPECT_THAT(DirectoryEvents(inotify),
-                ::absl_testing::IsOkAndHolds(
-                    ElementsAre(absl::StrCat(IN_CREATE, " c.tmp"),
-                                absl::StrCat(IN_MOVED_TO, " c"))))
+    EXPECT_THAT(
+        DirectoryEvents(inotify),
+        ::absl_testing::IsOkAndHolds(ElementsAre(
+            absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"),
+            absl::StrCat(IN_CREATE, " c.tmp"),
+            absl::StrCat(IN_MOVED_TO, " c"))))
         << "request " << request;
   }
 }
@@ -285,8 +290,93 @@ TEST_F(CostCounterTest, ARequestWithNoReplyIsWrittenAtItsEnd) {
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("request.FORGET 1\n"));
 }
 
-// A publish that fails leaves the counts changed: the next end writes them.
-TEST_F(CostCounterTest, AFailedWriteIsMadeUpAtTheNextEnd) {
+// Every opcode has its ended line from the start, as its request line, and
+// a value is a plain decimal.
+TEST_F(CostCounterTest, EveryOpcodeHasItsEndedLineFromTheStart) {
+  std::string text = CostCounter().Text();
+  EXPECT_THAT(text, ::testing::HasSubstr("lookup_nodes 0\n"));
+  for (int op = 0; op < static_cast<int>(events::Op::kCount); ++op) {
+    EXPECT_THAT(text,
+                ::testing::HasSubstr(absl::StrCat(
+                    "ended.", OpName(static_cast<events::Op>(op)), " 0\n")));
+  }
+}
+
+// ended.<OP> changes at the request's end, after its work: at its begin and
+// its reply, request.<OP> counts it and ended.<OP> does not yet.
+TEST_F(CostCounterTest, ARequestIsEndedAtItsEndNotItsBegin) {
+  CostCounter counter(dir_, "c");
+  FakeBookkeeping fs;
+  events::Request request{.op = events::Op::kRelease};
+  counter.CheckRequestBegin(ctx_, fs, request);
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("request.RELEASE 1\n"));
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ended.RELEASE 0\n"));
+  counter.Replied(ctx_, 0);
+  EXPECT_THAT(
+      ReadFileToString(CountersPath()),
+      ::absl_testing::IsOkAndHolds(::testing::HasSubstr("ended.RELEASE 0\n")));
+  counter.CheckRequestEnd(ctx_, fs, request);
+  EXPECT_THAT(
+      ReadFileToString(CountersPath()),
+      ::absl_testing::IsOkAndHolds(::testing::HasSubstr("ended.RELEASE 1\n")));
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(counter.Text()));
+}
+
+// The counts of the ended requests are by opcode, and Reset starts them
+// over with the rest.
+TEST_F(CostCounterTest, EndedCountsAreByOpcode) {
+  CostCounter counter(dir_, "c");
+  Request(counter, events::Op::kOpendir);
+  Request(counter, events::Op::kOpen);
+  Request(counter, events::Op::kOpen);
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ended.OPEN 2\n"));
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ended.OPENDIR 1\n"));
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ended.RELEASE 0\n"));
+  counter.Reset();
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ended.OPEN 0\n"));
+}
+
+// lookup_nodes is what the bookkeeping holds at the moment of each write: a
+// lookup the request made is in the reply's write, a FORGET's drop in its
+// end's, and a write outside a request (a durable point) has the last end's.
+TEST_F(CostCounterTest, LookupNodesIsTheBookkeepingsCountAtEachWrite) {
+  CostCounter counter(dir_, "c");
+  FakeBookkeeping fs;
+  constexpr events::Ino kFirst = 2;
+  constexpr events::Ino kSecond = 3;
+  fs.lookups[kFirst] = 1;
+  events::Request lookup{.op = events::Op::kLookup};
+  counter.CheckRequestBegin(ctx_, fs, lookup);
+  fs.lookups[kSecond] = 1;
+  counter.Replied(ctx_, 0);
+  EXPECT_THAT(
+      ReadFileToString(CountersPath()),
+      ::absl_testing::IsOkAndHolds(::testing::HasSubstr("lookup_nodes 2\n")));
+  counter.CheckRequestEnd(ctx_, fs, lookup);
+  EXPECT_THAT(
+      ReadFileToString(CountersPath()),
+      ::absl_testing::IsOkAndHolds(::testing::HasSubstr("lookup_nodes 2\n")));
+  events::Request forget{.op = events::Op::kForget};
+  counter.CheckRequestBegin(ctx_, fs, forget);
+  fs.lookups.erase(kFirst);
+  counter.CheckRequestEnd(ctx_, fs, forget);
+  EXPECT_THAT(
+      ReadFileToString(CountersPath()),
+      ::absl_testing::IsOkAndHolds(::testing::HasSubstr("lookup_nodes 1\n")));
+  counter.CacheMadeDurable(ctx_);
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("lookup_nodes 1\n"));
+  // DirCacheFS::Destroy clears its lookups; the write at its end has none.
+  fs.lookups.clear();
+  counter.CheckDestroyed(ctx_, fs);
+  EXPECT_THAT(
+      ReadFileToString(CountersPath()),
+      ::absl_testing::IsOkAndHolds(::testing::HasSubstr("lookup_nodes 0\n")));
+}
+
+// A publish that fails leaves no file; the next end's write puts the step in
+// it.
+TEST_F(CostCounterTest, AFailedPublishLeavesNoFileAndTheNextEndWritesTheStep) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), CountersPath() + ".tmp", 0700),
               IsOk());
   CostCounter counter(dir_, "c");
@@ -336,7 +426,8 @@ TEST_F(CostCounterTest, ADurablePointsCounterWritesNothingForARequest) {
 TEST_F(CostCounterTest, ADaemonsDestroyIsWrittenInEveryMode) {
   CostCounter counter(dir_, "c", CostCounter::Publishing::kDurablePoints);
   Request(counter, events::Op::kLookup);
-  counter.Destroyed(ctx_);
+  FakeBookkeeping fs;
+  counter.CheckDestroyed(ctx_, fs);
   EXPECT_THAT(ReadFileToString(CountersPath()),
               ::absl_testing::IsOkAndHolds(counter.Text()));
 }
