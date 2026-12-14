@@ -170,32 +170,6 @@ py_test(
     ],
 )
 
-# The listing of .github/ci/test.sh: run against a stand-in `bazel`.
-py_test(
-    name = "test_sh_listing_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["test_sh_listing_test.py"],
-    args = [
-        "test=$(rootpath //:.github/ci/test.sh)",
-        "shard=$(rootpath //:.github/ci/shard.sh)",
-        "gate=$(rootpath bazel_gate.py)",
-        "premerge=$(rootpath premerge.py)",
-        "queue=$(rootpath gate_queue.py)",
-        "graph=$(rootpath test_graph.py)",
-    ],
-    data = [
-        "bazel_gate.py",
-        "gate_queue.py",
-        "premerge.py",
-        "test_graph.py",
-        "//:.github/ci/shard.sh",
-        "//:.github/ci/test.sh",
-    ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [":python_script"],
-)
-
 # PreToolUse hook on Bash and Monitor that refuses the commands our process
 # rules forbid.
 # See README.md in this directory.

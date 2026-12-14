@@ -37,8 +37,6 @@ using ::testing::Not;
 constexpr char kGoldens[] = "/test/data/testdata/ci_test_driver";
 constexpr char kFakeQueryFile[] = "/fake/query-file";
 constexpr size_t kTooLarge = 1 << 16;  // more than the 4 KiB tmpfs holds
-constexpr int kChildStatus = 7;     // what kTrapScript exits with on its trap
-constexpr int kReleasedStatus = 9;  // and when it is released without one
 // Where the gate command is in the argv of a call: python3 -I GATE bazel CMD.
 constexpr size_t kCommandIndex = 4;
 

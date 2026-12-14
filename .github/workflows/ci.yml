@@ -2,12 +2,12 @@
 # CI: the whole test suite, in three jobs of increasing size (the tiers of
 # test/qemu/README.md) and two sanitizer suites (`asan`, `ubsan`) that run in
 # parallel with the last tier, `full`; those three jobs are matrices of three
-# shards each (.github/ci/test.sh --shard=I/3). The xfstests generic tests
+# shards each (//tools:ci_test_driver --shard=I/3). The xfstests generic tests
 # (step 17.1) are a job of their own, `xfstests`, one runner per backing file
 # system, and are left out of those three. Every dcfs test, unit tests included,
 # boots the project's own kernel under QEMU as root; KVM is used when the runner has
 # it (public repositories' standard Linux runners do) and TCG otherwise
-# (.github/ci/prepare.sh, .github/ci/test.sh). Bazel builds everything the
+# (.github/ci/prepare.sh, //tools:ci_test_driver). Bazel builds everything the
 # tests need: the kernel, QEMU, busybox, the mkfs tools and the Debian image.
 #
 # Profiles (step 26.16): every job that runs Bazel writes its JSON trace profile
@@ -218,7 +218,7 @@ jobs:
           df -h /
           du -sh "$(dirname "$DCFS_BAZEL_EXTERNAL")" "$DCFS_BAZEL_EXTERNAL/+llvm_distribution+dcfs_llvm" "$HOME/.cache/bazel-disk-cache" "$HOME/.cache/bazel-repo-cache" "$HOME/.cache/bazel-repo-contents" 2>&1 || true
       - name: Test
-        run: ./.github/ci/test.sh --config=fast
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=fast
       - name: Report disk use after the test
         if: ${{ !cancelled() }}
         run: |
@@ -325,7 +325,7 @@ jobs:
             bazel-disk-v2-presubmit-
             bazel-disk-v2-
       - name: Test
-        run: ./.github/ci/test.sh --config=presubmit
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=presubmit
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
@@ -755,7 +755,7 @@ jobs:
 
   full:
     # The large and enormous tiers (small and medium ran in `presubmit`), in three shards
-    # (.github/ci/test.sh --shard=I/3: a deterministic partition of the suite's
+    # (//tools:ci_test_driver --shard=I/3: a deterministic partition of the suite's
     # test targets; the jobs run in parallel with each other and with the
     # other suites).
     runs-on: ubuntu-24.04
@@ -809,7 +809,7 @@ jobs:
             bazel-disk-v2-full-
             bazel-disk-v2-
       - name: Test (shard ${{ matrix.shard }} of 3)
-        run: ./.github/ci/test.sh --sizes=large,enormous --shard=${{ matrix.shard }}/3
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --sizes=large,enormous --shard=${{ matrix.shard }}/3
       - name: Badge (TLC states, step 26.28; shard 0 holds //formal:large_test)
         continue-on-error: true  # a badge never fails CI (step 26.28)
         # The test's log is the only place TLC's summary is printed (a passing
@@ -881,7 +881,7 @@ jobs:
 
   xfstests:
     # Step 17.1: xfstests' generic tests against dcfs, one runner per backing
-    # file system (.github/ci/test.sh --tag=xfstests-<fstype>): the 23
+    # file system (//tools:ci_test_driver --tag=xfstests-<fstype>): the 23
     # shards of a file system (chosen by a hash of each test's name) on the
     # runner's four vCPUs. Their own job because sixty-nine shards would roughly
     # double `full` (test.sh leaves the tag out of its
@@ -930,7 +930,7 @@ jobs:
             bazel-disk-v2-full-
             bazel-disk-v2-
       - name: Test (${{ matrix.backing }})
-        run: ./.github/ci/test.sh --tag=xfstests-${{ matrix.backing }}
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --tag=xfstests-${{ matrix.backing }}
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
@@ -974,7 +974,7 @@ jobs:
 
   asan:
     # Every tier under AddressSanitizer, in three shards
-    # (.github/ci/test.sh --shard=I/3: a deterministic partition of the suite's
+    # (//tools:ci_test_driver --shard=I/3: a deterministic partition of the suite's
     # test targets; the jobs run in parallel with each other and with the
     # other suites).
     # In 28 CI runs these sanitizer runs never caught a bug and cost about 150
@@ -1031,7 +1031,7 @@ jobs:
             bazel-disk-v2-asan-
             bazel-disk-v2-
       - name: Test (shard ${{ matrix.shard }} of 3)
-        run: ./.github/ci/test.sh --config=asan --shard=${{ matrix.shard }}/3
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=asan --shard=${{ matrix.shard }}/3
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
@@ -1083,7 +1083,7 @@ jobs:
 
   ubsan:
     # Every tier under UndefinedBehaviorSanitizer, in three shards
-    # (.github/ci/test.sh --shard=I/3: a deterministic partition of the suite's
+    # (//tools:ci_test_driver --shard=I/3: a deterministic partition of the suite's
     # test targets; the jobs run in parallel with each other and with the
     # other suites).
     # In 28 CI runs these sanitizer runs never caught a bug and cost about 150
@@ -1140,7 +1140,7 @@ jobs:
             bazel-disk-v2-ubsan-
             bazel-disk-v2-
       - name: Test (shard ${{ matrix.shard }} of 3)
-        run: ./.github/ci/test.sh --config=ubsan --shard=${{ matrix.shard }}/3
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=ubsan --shard=${{ matrix.shard }}/3
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
@@ -1373,7 +1373,7 @@ jobs:
     # mixed-fault sequences (fault_ace_mixed_long_test_<fs>, seeded with the
     # run number so each week draws another sample); or the ASan share of the
     # small and medium tiers, three runs each. Sharded like the full suite
-    # (.github/ci/test.sh --shard=I/3).
+    # (//tools:ci_test_driver --shard=I/3).
     #
     # A failure here is a finding, not a red push: nothing `needs` this job, it
     # is not part of the push gate, and .github/ci/noisy.sh exits 0 when tests
@@ -1530,7 +1530,7 @@ jobs:
 
   sanitizers-weekly:
     # Step 5.13: ASan and UBSan runs of idle_long_test, pjdfstest and
-    # bench_full_test deferred from per-push CI (.github/ci/test.sh --weekly).
+    # bench_full_test deferred from per-push CI (//tools:ci_test_driver --weekly).
     # In 28 CI runs these sanitizer runs never caught a bug and cost about 150
     # busy minutes per run.
     if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.weekly) }}
@@ -1576,7 +1576,7 @@ jobs:
             bazel-disk-v2-${{ matrix.config }}-
             bazel-disk-v2-
       - name: Test (${{ matrix.config }})
-        run: ./.github/ci/test.sh --config=${{ matrix.config }} --weekly
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --weekly
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh

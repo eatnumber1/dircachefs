@@ -51,9 +51,9 @@ range does not start at the merge base of main and the tip
 of (`no_lcov_record`), uncovered changed lines (`uncovered`), a tool or run
 error (`coverage_error`) and deferred coverage, which has no verifier yet
 (`coverage_deferred`). Its refusal message names this file and the shape. One
-more exists. test.sh (`.github/ci/test.sh`) exits 1 when the listing of a shard
-fails or is empty, and never runs `bazel test` on it
-(`tools/agents/test_sh_listing_test.py`). And `merge_lane --check` and a merge
+more exists. The CI test driver (`//tools:ci_test_driver`) exits 1 when the
+listing of a shard fails or is empty, and never runs `bazel test` on it
+(`listing_is_empty` and `query_fails` in `tools/ci_driver_cases.cc`). And `merge_lane --check` and a merge
 refuse when they cannot compare their own `merge_lane.py` and `premerge.py` with
 main's (no `main` ref, no file there, a file they cannot read), each with its
 own test in `merge_lane_test` (`check_gate_source`). The planned check

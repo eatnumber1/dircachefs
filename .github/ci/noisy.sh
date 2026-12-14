@@ -2,9 +2,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Step 26.14e: one `bazel test` of the noisy job, reported as findings.
 #
-#   noisy.sh NAME [--targets=LABEL,LABEL...] [test.sh or bazel arguments...]
+#   noisy.sh NAME [--targets=LABEL,LABEL...] [driver or bazel arguments...]
 #
-# Runs the suite (through test.sh, so its --shard and --sizes work) or the
+# Runs the suite (through the test driver, so its --shard and --sizes work) or
+# the
 # named targets, with the noisy knob (--test_env=DCFS_NOISY=1: run-qemu.sh
 # leaves the quiet-kernel sysctls at the kernel's defaults and gives every
 # guest two vCPUs; README.md, "A noisy run") and without the tests that are
@@ -55,7 +56,8 @@ if [ -n "$targets" ]; then
 	"${BAZEL[@]}" test --keep_going "${profile_args[@]}" "${common[@]}" \
 		"${args[@]}" -- ${targets//,/ } || status=$?
 else
-	./.github/ci/test.sh "${common[@]}" "${args[@]}" || status=$?
+	python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver \
+		-- "${common[@]}" "${args[@]}" || status=$?
 fi
 
 # Nothing was tested (a shard with nothing in it): no event file, no report.

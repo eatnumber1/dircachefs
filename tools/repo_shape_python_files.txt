@@ -61,7 +61,6 @@ tools/agents/gate_queue_test.py
 tools/agents/premerge.py
 tools/agents/premerge_set_test.py
 tools/agents/premerge_test.py
-tools/agents/test_sh_listing_test.py
 tools/agents/testonly/python_script.py
 tools/agents/testonly/python_script_test.py
 tools/approved_macros.py
