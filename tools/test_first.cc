@@ -563,6 +563,91 @@ absl::StatusOr<Outcome> OutcomeOf(const CommandResult &result) {
   }
 }
 
+// The opening line of a failing test's log in `bazel test --test_output=errors`
+// and the line of exactly 80 equal signs that closes it.
+constexpr std::string_view kTestLogOpening =
+    "==================== Test output for ";
+
+std::vector<std::string_view> SplitLines(std::string_view text) {
+  return absl::StrSplit(text, '\n');
+}
+
+// Whether `lines[at]` ends a test log: exactly 80 equal signs (Python's
+// unittest prints 70 inside a log), then a line of Bazel's own or the end,
+// and no other such line before the next log opens or the output ends. A log
+// may print Bazel-shaped text, footers included (this tool's tests do), so
+// only the last footer before the next log or the end closes the block. Known
+// limit until F1534 (the Build Event Protocol): a log that contains an opening
+// line ("==== Test output for ...") is not told apart, whether after a Bazel
+// tail or before its own block.
+bool ClosesTestLog(const std::vector<std::string_view> &lines, size_t at) {
+  constexpr size_t kRuleWidth = 80;
+  auto is_footer = [&](std::string_view line) {
+    return line.size() == kRuleWidth &&
+           line.find_first_not_of('=') == std::string_view::npos;
+  };
+  if (!is_footer(lines[at])) return false;
+  bool first = true;
+  for (size_t next = at + 1; next < lines.size(); ++next) {
+    std::string_view line = lines[next];
+    if (line.starts_with(kTestLogOpening)) break;
+    if (is_footer(line)) return false;
+    if (first && !absl::StripAsciiWhitespace(line).empty()) {
+      first = false;
+      // Between two failing logs Bazel prints the verdict line of the next
+      // ("FAIL: //pkg:b (Exit 1) (see .../test.log)").
+      constexpr std::array<std::string_view, 9> kBazelLines = {
+          "INFO: ",   "ERROR: ",  "WARNING: ", "Executed ",  "Target ",
+          "FAIL: //", "PASS: //", "FLAKY: //", "TIMEOUT: //"};
+      if (!absl::c_any_of(kBazelLines,
+                          [&](std::string_view prefix) {
+                            return line.starts_with(prefix);
+                          }) &&
+          !(line.starts_with("[") && absl::StrContains(line, " / "))) {
+        return false;
+      }
+    }
+  }
+  return true;
+}
+
+std::string StripTestLogs(std::string_view output) {
+  std::string outside;
+  bool in_log = false;
+  std::vector<std::string_view> lines = SplitLines(output);
+  for (size_t at = 0; at < lines.size(); ++at) {
+    if (in_log) {
+      in_log = !ClosesTestLog(lines, at);
+    } else if (lines[at].starts_with(kTestLogOpening)) {
+      in_log = true;
+    } else {
+      absl::StrAppend(&outside, lines[at], "\n");
+    }
+  }
+  return outside;
+}
+
+// The log `bazel test` printed for `target`: the lines between its opening and
+// its closing line, of each shard when it ran sharded ("Test output for //t
+// (shard 1 of 2):"); empty when it printed none. A shard's own test.xml is not
+// read: a known limit until F1534.
+std::string TestLogOf(std::string_view output, const std::string &target) {
+  std::string opening = absl::StrCat(kTestLogOpening, target);
+  std::string log;
+  std::vector<std::string_view> lines = SplitLines(output);
+  for (size_t at = 0; at < lines.size(); ++at) {
+    std::string_view rest = lines[at];
+    if (!absl::ConsumePrefix(&rest, opening) ||
+        !(rest.starts_with(":") || rest.starts_with(" (shard "))) {
+      continue;
+    }
+    for (++at; at < lines.size() && !ClosesTestLog(lines, at); ++at) {
+      absl::StrAppend(&log, lines[at], "\n");
+    }
+  }
+  return log;
+}
+
 // Bazel's "ERROR: ..." lines.
 std::vector<std::string> ErrorLines(std::string_view output) {
   std::vector<std::string> errors;
@@ -712,18 +797,29 @@ absl::StatusOr<Stage> Test(CommandRunner &runner, const std::string &commit,
   argv.insert(argv.end(), targets.begin(), targets.end());
   ASSIGN_OR_RETURN(CommandResult result, runner.Run(argv));
   ASSIGN_OR_RETURN(Outcome outcome, OutcomeOf(result));
-  Stage stage = {
-      .commit = commit,
-      .outcome = outcome,
-      .failing = ParseFailures(result.output),
-      .passed = ParsePassed(result.output),
-      .failed = ParseFailedTargets(result.output),
-      .failed_to_build = TargetsWithVerdict(result.output, "FAILED", "TO"),
-      .unfinished = TargetsWithVerdict(result.output, "TIMEOUT", ""),
-      .skipped = ParseIncompatible(result.output),
-      .errors = ErrorLines(result.output),
-      .output = result.output};
-  absl::c_move(TargetsWithVerdict(result.output, "NO", "STATUS"),
+  // Bazel's own lines decide which targets passed and failed; the cases a
+  // failed target failed come from its own log alone.
+  std::string outside = StripTestLogs(result.output);
+  Stage stage = {.commit = commit,
+                 .outcome = outcome,
+                 .failing = ParseFailures(outside),
+                 .passed = ParsePassed(outside),
+                 .failed = ParseFailedTargets(outside),
+                 .failed_to_build = TargetsWithVerdict(outside, "FAILED", "TO"),
+                 .unfinished = TargetsWithVerdict(outside, "TIMEOUT", ""),
+                 .skipped = ParseIncompatible(outside),
+                 .errors = ErrorLines(outside),
+                 .output = result.output};
+  for (const std::string &target : stage.failed) {
+    for (const std::string &name :
+         ParseFailures(TestLogOf(result.output, target))) {
+      if (!name.starts_with("//") &&
+          !absl::c_linear_search(stage.failing, name)) {
+        stage.failing.push_back(name);
+      }
+    }
+  }
+  absl::c_move(TargetsWithVerdict(outside, "NO", "STATUS"),
                std::back_inserter(stage.unfinished));
   if (outcome == Outcome::kPassed) {
     bool tag_filtered =
@@ -1289,21 +1385,15 @@ bool EndsActionOutput(std::string_view line) {
 // The failed actions of a run's output. The logs of failing tests (the blocks
 // between "==== Test output for" and a line of equal signs) are no action's:
 // they are never read for markers of the tree or of the infrastructure.
-// The line of exactly 80 equal signs that closes a test log.
-bool ClosesTestLog(std::string_view line) {
-  // Bazel's footer is exactly 80 equal signs; Python's unittest prints 70
-  // before each failure it reports, inside the log.
-  constexpr size_t kRuleWidth = 80;
-  return line.size() == kRuleWidth &&
-         line.find_first_not_of('=') == std::string_view::npos;
-}
 
 std::vector<FailedAction> FailedActions(std::string_view output) {
   std::vector<FailedAction> actions;
   bool in_test_log = false;
-  for (std::string_view line : absl::StrSplit(output, '\n')) {
+  std::vector<std::string_view> lines = SplitLines(output);
+  for (size_t at = 0; at < lines.size(); ++at) {
+    std::string_view line = lines[at];
     if (in_test_log) {
-      in_test_log = !ClosesTestLog(line);
+      in_test_log = !ClosesTestLog(lines, at);
     } else if (line.starts_with("==================== Test output for")) {
       in_test_log = true;
     } else if (line.starts_with("ERROR: ")) {
@@ -3132,27 +3222,51 @@ void JudgeFirst(const Changes &changes, const Owners &owners,
   }
 }
 
+// The cases `target` failed: those its own test.xml names; else those its own
+// log in the run's output names (none for a shell test, or when the log was not
+// printed). Never the cases of the run: another target's failures are not its.
+std::vector<std::string> FailedCaseNames(const CaseEvidence &evidence,
+                                         const Stage &stage,
+                                         const std::string &target) {
+  std::vector<std::string> names;
+  if (auto own = evidence.failed_cases.find(target);
+      own != evidence.failed_cases.end()) {
+    names.assign(own->second.begin(), own->second.end());
+  }
+  if (names.empty()) {
+    for (const std::string &name :
+         ParseFailures(TestLogOf(stage.output, target))) {
+      if (!name.starts_with("//")) names.push_back(name);
+    }
+  }
+  return names;
+}
+
+// Whether a case of the failed `names` is one the range adds or changes.
+bool ChangedCaseFailed(const CaseEvidence &evidence,
+                       const std::vector<std::string> &names) {
+  if (!evidence.changed.has_value()) return true;
+  return absl::c_any_of(names, [&](const std::string &name) {
+    return absl::c_any_of(*evidence.changed, [&](const std::string &changed) {
+      return IsCase(name, changed);
+    });
+  });
+}
+
 // Records how each own target that ran is red: by a case that failed, or by
 // the build (RedByBuild), which proves less, since any name the base lacks
 // fails a build. The gate prints both (Report::red_by_build).
 void NoteHowRed(const Owners &owners, const BuildChanges &build,
                 const CaseEvidence &evidence, Report &report) {
   const Stage &stage = report.at_first;
-  // When the cases the slice changes are known, a failure of no case it
-  // changes is not the slice's red: it is said so, not counted as one.
-  bool changed_failed = true;
-  if (evidence.changed.has_value()) {
-    changed_failed =
-        absl::c_any_of(stage.failing, [&](const std::string &name) {
-          return !name.starts_with("//") &&
-                 absl::c_any_of(*evidence.changed,
-                                [&](const std::string &changed) {
-                                  return IsCase(name, changed);
-                                });
-        });
-  }
   for (const std::string &target : report.ran) {
     if (absl::c_linear_search(stage.failed, target)) {
+      // When the cases the slice changes are known, a failure of cases it does
+      // not change is not the slice's red: it is said so, not counted as one.
+      // Only the target's own cases count; one that names none (a shell test)
+      // is red by case.
+      std::vector<std::string> names = FailedCaseNames(evidence, stage, target);
+      bool changed_failed = names.empty() || ChangedCaseFailed(evidence, names);
       (changed_failed ? report.red_by_case : report.red_in_unchanged_cases)
           .push_back(target);
     } else if (RedByBuild(target, owners, build, stage)) {
@@ -3313,37 +3427,6 @@ bool HoldsCase(const std::string &target, const Owners &owners,
   });
 }
 
-// Whether a failure of a case in `stage` is of one the range changes (or the
-// changed cases are unknown).
-// The cases `target` failed: those its own test.xml names; else those the run's
-// output names (none for a shell test, or when the log was not printed).
-std::vector<std::string> FailedCaseNames(const CaseEvidence &evidence,
-                                         const Stage &stage,
-                                         const std::string &target) {
-  std::vector<std::string> names;
-  if (auto own = evidence.failed_cases.find(target);
-      own != evidence.failed_cases.end()) {
-    names.assign(own->second.begin(), own->second.end());
-  }
-  if (names.empty()) {
-    for (const std::string &name : stage.failing) {
-      if (!name.starts_with("//")) names.push_back(name);
-    }
-  }
-  return names;
-}
-
-// Whether a case of the failed `names` is one the range adds or changes.
-bool ChangedCaseFailed(const CaseEvidence &evidence,
-                       const std::vector<std::string> &names) {
-  if (!evidence.changed.has_value()) return true;
-  return absl::c_any_of(names, [&](const std::string &name) {
-    return absl::c_any_of(*evidence.changed, [&](const std::string &changed) {
-      return IsCase(name, changed);
-    });
-  });
-}
-
 // The targets a question requires to be red: the own targets that are not
 // lenient, the tests the range adds, and those a Fixes-test names.
 std::vector<std::string> RequiredTargets(const Options &options,
@@ -3421,14 +3504,9 @@ bool ReadsOnlyUncountedFiles(const std::string &target, const Owners &owners,
 // failed: an "INVALID:" line, else the first non-blank one; "" without a log.
 std::string FirstFailureLine(std::string_view output,
                              const std::string &target) {
-  std::string header =
-      absl::StrCat("==================== Test output for ", target, ":");
-  size_t at = output.find(header);
-  if (at == std::string_view::npos) return "";
   std::string_view first;
-  for (std::string_view line :
-       absl::StrSplit(output.substr(at + header.size()), '\n')) {
-    if (ClosesTestLog(line)) break;
+  std::string log = TestLogOf(output, target);
+  for (std::string_view line : SplitLines(log)) {
     if (absl::StrContains(line, "INVALID:")) return std::string(line);
     if (first.empty() && !absl::StripAsciiWhitespace(line).empty()) {
       first = line;

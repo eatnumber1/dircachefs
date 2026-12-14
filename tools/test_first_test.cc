@@ -1030,6 +1030,17 @@ std::string CaseXml(std::string_view ran, std::string_view prefix = "?[0;32m") {
       "\n</system-out></testsuite></testsuites>\n");
 }
 
+// The width of the line that closes a failing test's log in Bazel's output.
+constexpr size_t kBazelRule = 80;
+
+// The log `bazel test --test_output=errors` prints for a failing `target`: its
+// opening line, `body`, the line of equal signs, and Bazel's next line.
+std::string LogOf(std::string_view target, std::string_view body) {
+  return absl::StrCat("==================== Test output for ", target, ":\n",
+                      body, "\n", std::string(kBazelRule, '='),
+                      "\nINFO: Build completed, 1 test FAILED\n");
+}
+
 ScriptedRunner CaseVariantRunner(std::string_view hunk,
                                  std::string_view failed_case,
                                  std::string_view variant_ran,
@@ -1045,11 +1056,12 @@ ScriptedRunner CaseVariantRunner(std::string_view hunk,
       "--no-renames --root ",
       kFirstSha)] =
       Exit(0, absl::StrCat("A\t", file, "\nM\tdcfs/BUILD.bazel\n"));
-  r.test_results[kFirstSha] = Exit(
-      kBazelTestsFailed,
-      absl::StrCat("//dcfs:foo_test                FAILED in 1s\n", failed_case,
-                   "\n"
-                   "//dcfs:foo_b_test              PASSED in 1s\n"));
+  r.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           absl::StrCat(
+               failed_case.empty() ? "" : LogOf("//dcfs:foo_test", failed_case),
+               "//dcfs:foo_test                FAILED in 1s\n"
+               "//dcfs:foo_b_test              PASSED in 1s\n"));
   r
       .answers[absl::StrCat("git -c core.quotePath=false diff-tree -p -U0 "
                             "--no-commit-id --no-renames "
@@ -4654,7 +4666,6 @@ TEST(QuestionTest, TheSummaryLinesOfARealAnalysisFailureAreNoAction) {
 }
 
 constexpr size_t kUnittestRule = 70;
-constexpr size_t kBazelRule = 80;
 
 // Python's unittest prints 70 equal signs before each failure it reports inside
 // a test log: only Bazel's line of exactly 80 closes the log, so the log's
@@ -5331,6 +5342,180 @@ TEST(QuestionTest, NoCaseIsReportedNotFailedWhenNoTargetSelectsOtherCases) {
   EXPECT_THAT(report->cases_not_failed, IsEmpty()) << FormatReport(*report);
 }
 
+// A test that prints Bazel's summary lines as fixtures (as the tool's own CLI
+// test does) fakes nothing: its log is read for its own failed cases only,
+// never for another target's verdict or for the cases of another target's log.
+TEST(QuestionTest, TheLogOfATestIsNotReadAsBazelsSummary) {
+  ScriptedRunner runner = CaseVariantRunner(kNewCaseHunk, "", "FooTest.Old");
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  runner.test_results[kFirstSha] = Exit(
+      kBazelTestsFailed,
+      absl::StrCat("//dcfs:foo_test                FAILED in 1s\n",
+                   "//dcfs:foo_b_test              PASSED in 1s\n",
+                   "==================== Test output for //dcfs:foo_test:\n",
+                   "//dcfs:foo_b_test FAILED in 1s\n",
+                   "[  FAILED  ] Other.Fixture (0 ms)\n",
+                   "[  FAILED  ] FooTest.New (0 ms)\n",
+                   std::string(kBazelRule, '='), "\n"));
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.cc", "dcfs/BUILD.bazel"};
+  absl::StatusOr<Report> report = Check(runner, options);
+  ASSERT_TRUE(report.ok()) << report.status();
+  EXPECT_THAT(report->at_first.failed, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report->at_first.passed, Contains("//dcfs:foo_b_test"));
+  EXPECT_THAT(report->at_first.failing, Not(Contains("//dcfs:foo_b_test")));
+  // The cases of its own log are its failed cases.
+  EXPECT_THAT(report->at_first.failing, Contains("FooTest.New"));
+}
+
+// A log may print a line of 80 equal signs itself (this tool's tests print
+// Bazel-shaped fixtures, footers included, in their failure messages): only one
+// followed by a line of Bazel's own closes it.
+TEST(QuestionTest, ALogThatPrintsAFooterOfItsOwnIsReadToItsRealEnd) {
+  ScriptedRunner runner = CaseVariantRunner(kNewCaseHunk, "", "FooTest.Old");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           absl::StrCat(
+               "==================== Test output for //dcfs:foo_test:\n",
+               std::string(kBazelRule, '='), "\n",
+               "//dcfs:foo_b_test FAILED in 1s\n",
+               "[  FAILED  ] Late.Case (0 ms)\n", std::string(kBazelRule, '='),
+               "\n", "INFO: Build completed, 1 test FAILED\n",
+               "//dcfs:foo_test                FAILED in 1s\n",
+               "//dcfs:foo_b_test              PASSED in 1s\n"));
+  absl::StatusOr<Report> report = Check(runner, OptionsOf(runner));
+  ASSERT_TRUE(report.ok()) << report.status();
+  EXPECT_THAT(report->at_first.failed, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report->at_first.failing, Contains("Late.Case"));
+  EXPECT_THAT(report->at_first.passed, Contains("//dcfs:foo_b_test"));
+}
+
+// The cases of the run are not the cases of every target of it: one failing
+// target names a case the range does not change (here a gtest), another names
+// none (a shell test holding a change): that one is red by case, counted.
+TEST(QuestionTest, ACaseOfAnotherTargetsFailureIsNotAttributedToAShellTest) {
+  ScriptedRunner runner = CaseVariantRunner(kNewCaseHunk, "", "FooTest.Old");
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  // The shell test leaves no test.xml of cases.
+  runner.written_by_test.erase(kVariantXml);
+  runner.files.erase(kVariantXml);
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           absl::StrCat(LogOf("//dcfs:foo_test", Failed("FooTest.Old")),
+                        "//dcfs:foo_test                FAILED in 1s\n"
+                        "//dcfs:foo_b_test              FAILED in 1s\n"));
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.cc", "dcfs/BUILD.bazel"};
+  absl::StatusOr<Report> report = Check(runner, options);
+  ASSERT_TRUE(report.ok()) << report.status();
+  EXPECT_THAT(report->red_in_unchanged_cases, ElementsAre("//dcfs:foo_test"))
+      << FormatReport(*report);
+  EXPECT_THAT(report->red_by_case, ElementsAre("//dcfs:foo_b_test"))
+      << FormatReport(*report);
+}
+
+// The likeliest forger is this tool's own tests: a failing EXPECT message
+// prints a whole Bazel tail as a fixture, footer and summary lines included,
+// before the log's real footer. Only the last footer before the next log or the
+// end closes the block (a known limit until F1534, the Build Event Protocol,
+// replaces the text parse: a log whose tail is not followed by a footer of its
+// own is not told apart).
+TEST(QuestionTest, ALogThatPrintsABazelTailIsReadToItsRealEnd) {
+  ScriptedRunner runner = CaseVariantRunner(kNewCaseHunk, "", "FooTest.Old");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           absl::StrCat(
+               "==================== Test output for //dcfs:foo_test:\n",
+               std::string(kBazelRule, '='), "\n",
+               "INFO: Build completed successfully, 2 total actions\n",
+               "//dcfs:foo_b_test              FAILED in 1s\n",
+               "[  FAILED  ] Late.Case (0 ms)\n", std::string(kBazelRule, '='),
+               "\n", "INFO: Build completed, 1 test FAILED, 2 total actions\n",
+               "//dcfs:foo_test                FAILED in 1s\n",
+               "//dcfs:foo_b_test              PASSED in 1s\n"));
+  absl::StatusOr<Report> report = Check(runner, OptionsOf(runner));
+  ASSERT_TRUE(report.ok()) << report.status();
+  EXPECT_THAT(report->at_first.failed, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report->at_first.passed, Contains("//dcfs:foo_b_test"));
+  EXPECT_THAT(report->at_first.failing, Contains("Late.Case"));
+}
+
+// Between two failing logs Bazel prints the verdict line of the next ("FAIL:
+// //pkg:b (Exit 1) (see ...)"): the first log ends at its footer, and takes
+// none of the next one's cases. A shell test holding the change fails with no
+// case named; a gtest then fails in a case the range does not change.
+TEST(QuestionTest, TwoFailingLogsInARowAreReadEachToItsOwnEnd) {
+  ScriptedRunner runner = CaseVariantRunner(kNewCaseHunk, "", "FooTest.Old");
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  runner.written_by_test.erase(kVariantXml);
+  runner.files.erase(kVariantXml);
+  std::string rule(kBazelRule, '=');
+  runner.test_results[kFirstSha] = Exit(
+      kBazelTestsFailed,
+      absl::StrCat(
+          "FAIL: //dcfs:foo_test (Exit 1) (see /ws/foo_test/test.log)\n",
+          "==================== Test output for //dcfs:foo_test:\n",
+          "the shell script failed\n", rule, "\n",
+          "FAIL: //dcfs:foo_b_test (Exit 1) (see /ws/foo_b_test/test.log)\n",
+          "==================== Test output for //dcfs:foo_b_test:\n",
+          Failed("FooTest.Old"), "\n", rule, "\n",
+          "INFO: Build completed, 2 tests FAILED, 3 total actions\n",
+          "//dcfs:foo_test                FAILED in 1s\n",
+          "//dcfs:foo_b_test              FAILED in 1s\n"));
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.cc", "dcfs/BUILD.bazel"};
+  absl::StatusOr<Report> report = Check(runner, options);
+  ASSERT_TRUE(report.ok()) << report.status();
+  EXPECT_THAT(report->red_by_case, ElementsAre("//dcfs:foo_test"))
+      << FormatReport(*report);
+  EXPECT_THAT(report->red_in_unchanged_cases, ElementsAre("//dcfs:foo_b_test"))
+      << FormatReport(*report);
+}
+
+// A sharded test prints a log per shard ("Test output for //t (shard 1 of 2):")
+// and the cases of each are its failures (here one the range does not change).
+TEST(QuestionTest, TheLogsOfAShardedTestAreItsOwn) {
+  ScriptedRunner runner = CaseVariantRunner(kNewCaseHunk, "", "FooTest.Old");
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  runner.written_by_test.erase(kVariantXml);
+  runner.files.erase(kVariantXml);
+  std::string rule(kBazelRule, '=');
+  runner.test_results[kFirstSha] = Exit(
+      kBazelTestsFailed,
+      absl::StrCat("==================== Test output for //dcfs:foo_test "
+                   "(shard 2 of 2):\n",
+                   Failed("FooTest.Old"), "\n", rule, "\n",
+                   "INFO: Build completed, 1 test FAILED, 2 total actions\n",
+                   "//dcfs:foo_test                FAILED in 1s\n"));
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.cc", "dcfs/BUILD.bazel"};
+  absl::StatusOr<Report> report = Check(runner, options);
+  ASSERT_TRUE(report.ok()) << report.status();
+  EXPECT_THAT(report->red_in_unchanged_cases, Contains("//dcfs:foo_test"))
+      << FormatReport(*report);
+}
+
+// ... and the log of another failed target gives no case to this one.
+TEST(QuestionTest, ACaseOfAnotherTargetsLogIsNotThisTargetsFailure) {
+  ScriptedRunner runner = CaseVariantRunner(kNewCaseHunk, "", "FooTest.Old");
+  runner.test_results[kFirstSha] = Exit(
+      kBazelTestsFailed,
+      absl::StrCat("//dcfs:foo_test                FAILED in 1s\n",
+                   "//dcfs:foo_b_test              FAILED in 1s\n",
+                   "==================== Test output for //dcfs:foo_b_test:\n",
+                   "[  FAILED  ] Unrelated.Case (0 ms)\n",
+                   std::string(kBazelRule, '='), "\n"));
+  absl::StatusOr<Report> report = Check(runner, OptionsOf(runner));
+  ASSERT_TRUE(report.ok()) << report.status();
+  // foo_test printed no log: only foo_b_test's own case names are failing.
+  EXPECT_THAT(report->at_first.failing, Contains("Unrelated.Case"));
+  EXPECT_THAT(report->at_first.failing, Not(Contains("FooTest.New")));
+}
+
 TEST(QuestionTest, ARealCompilerErrorOfTheTreeIsRed) {
   ScriptedRunner runner = QuestionRunner();
   runner.test_results[kFirstSha] = Exit(
@@ -5422,8 +5607,8 @@ TEST(QuestionTest, AFailureOfOnlyUnchangedCasesIsSaidSoWhenEveryTargetFails) {
       "Call();\n}\n");
   runner.test_results[kFirstSha] =
       Exit(kBazelTestsFailed,
-           "//dcfs:foo_test                FAILED in 1s\n"
-           "[  FAILED  ] FooTest.Old (0 ms)\n");
+           absl::StrCat(LogOf("//dcfs:foo_test", Failed("FooTest.Old")),
+                        "//dcfs:foo_test                FAILED in 1s\n"));
   ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
   EXPECT_THAT(report.red_in_unchanged_cases, ElementsAre("//dcfs:foo_test"));
