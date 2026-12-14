@@ -19,7 +19,7 @@ call:
   [--config=ubsan]
   [--]
   [//...]
-  [-//test/qemu:idle_long_test]
+  [-//test/qemu:idle_long_test_uml]
   [-//test/qemu:bench_full_test]
   [-//test/qemu:pjdfstest_chown_test_ext4]
   [-//test/qemu:pjdfstest_chown_test_xfs]
