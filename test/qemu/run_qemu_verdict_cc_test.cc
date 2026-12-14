@@ -407,9 +407,10 @@ TEST_F(RunQemuVerdictTest, ThePowerCutDriverTellsAHangFromAFailure) {
 }
 
 // The disks' counts of a COST line are a report, on KVM as on a noisy kernel:
-// measured, they are printed; printed ? (not measured: no disk found) or 0,
-// they are not, and no run fails on them (russ, 2026-12-14: per-request costs
-// stay the gate and the guests' totals are reports).
+// measured, they are printed, and no run fails on a count of any size or on 0
+// (russ, 2026-12-14: per-request costs stay the gate and the guests' totals are
+// reports); printed ? (the counters found no disk the test names), nothing was
+// measured, and that fails.
 TEST_F(RunQemuVerdictTest, TheDisksCountsAreReportedAndHoldNothing) {
   Write("kvm", "", false);
   env_ = env_.With("DCFS_KVM_DEVICE", (work_ / "kvm").string());
@@ -436,12 +437,17 @@ TEST_F(RunQemuVerdictTest, TheDisksCountsAreReportedAndHoldNothing) {
   EXPECT_THAT(measured.output,
               testing::HasSubstr("disk I/O (reported, not held) 3 reads"))
       << measured.output;
-  for (std::string_view reads : {"0", "?"}) {
-    const Outcome outcome = run_with_reads(reads);
-    EXPECT_EQ(outcome.exit_code, 0) << reads << outcome.output;
-    EXPECT_FALSE(absl::StartsWith(Verdict(outcome), "== RESULT: FAIL"))
-        << reads << outcome.output;
-  }
+  const Outcome none = run_with_reads("0");
+  EXPECT_EQ(none.exit_code, 0) << none.output;
+  EXPECT_FALSE(absl::StartsWith(Verdict(none), "== RESULT: FAIL"))
+      << none.output;
+  // Printed ?: the counters found no disk the test names. Nothing was
+  // measured, which is a failure of the measurement, not a count.
+  const Outcome unmeasured = run_with_reads("?");
+  EXPECT_NE(unmeasured.exit_code, 0) << unmeasured.output;
+  EXPECT_THAT(Verdict(unmeasured),
+              testing::StartsWith("== RESULT: FAIL (disk counts not measured"))
+      << unmeasured.output;
 }
 
 // A coverage run whose every profile was written passes (the fakes above are

@@ -8740,6 +8740,44 @@ TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
   EXPECT_THAT(text, HasSubstr("backing_calls 1\n"));
 }
 
+// The counters file is rewritten in place at offset 0 while a reader may be
+// reading it: a text whose length changed (a digit rolling over, a new
+// request.<OP> line shifting the lines after it) could be read cut in the
+// middle of a line. Its length never changes: every opcode has its line from
+// the start, and every value is the same width.
+TEST_F(DirCacheFSTest, CostCounterTextIsAlwaysTheSameLength) {
+  Start();
+  testonly::CostCounter counter;
+  const std::string empty = counter.Text();
+  EXPECT_THAT(empty, HasSubstr("request.LOOKUP 00000000000000000000\n"));
+  EXPECT_THAT(empty, HasSubstr("request.FORGET 00000000000000000000\n"));
+  events::Request request{.op = events::Op::kLookup};
+  for (int i = 0; i < 12; ++i) {
+    counter.CheckRequestBegin(ctx_, *Book(), request);
+    counter.SqliteStep("SELECT 1");
+  }
+  request.op = events::Op::kReaddirplus;
+  counter.CheckRequestBegin(ctx_, *Book(), request);
+  const std::string later = counter.Text();
+  EXPECT_EQ(later.size(), empty.size());
+  EXPECT_THAT(later, HasSubstr("request.LOOKUP 00000000000000000012\n"));
+  EXPECT_THAT(later, HasSubstr("request.READDIRPLUS 00000000000000000001\n"));
+  EXPECT_THAT(later, HasSubstr("steps 00000000000000000012\n"));
+  for (std::string_view line : absl::StrSplit(later, '\n', absl::SkipEmpty())) {
+    const size_t space = line.rfind(' ');
+    ASSERT_NE(space, std::string_view::npos) << line;
+    EXPECT_EQ(line.size() - space - 1, 20u) << line;
+  }
+}
+
+// A daemon's file is named by its pid and its start: a pid that comes round
+// again in a long guest must not open (O_TRUNC) the counts of an earlier daemon.
+TEST_F(DirCacheFSTest, CostCounterFileOfAReusedPidHasAnotherName) {
+  EXPECT_EQ(testonly::CountersFileIn("/tmp/c", 516, 1000), "/tmp/c/daemon.516.1000");
+  EXPECT_NE(testonly::CountersFileIn("/tmp/c", 516, 1000),
+            testonly::CountersFileIn("/tmp/c", 516, 2000));
+}
+
 // What step 26.6 calls after an injected fault: the checks as a status.
 TEST_F(DirCacheFSTest, InvariantChecksReportAsAStatus) {
   WriteFile(Path("f"));

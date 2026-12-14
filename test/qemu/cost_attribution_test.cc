@@ -426,6 +426,33 @@ TEST(DaemonCountsTest, AMalformedVfsRowFails) {
         << invalid;
 }
 
+// The report of the counters files never fails: a file that cannot be read as
+// counters (a reader that caught the writer in the middle of a rewrite saw a
+// line cut short) is one more line of the report, and the files that can be
+// read are summed. A fixed-width file, as the daemon writes it, is read as it
+// is; a request that never came is no count.
+TEST(DaemonCountsTest, AFileThatCannotBeReadIsReportedAndTheRestAreSummed) {
+  EXPECT_EQ(
+      DaemonCountsReport(
+          {{"daemon.1", "steps 00000000000000000010\n"
+                        "request.LOOKUP 00000000000000000004\n"
+                        "request.READDIR 00000000000000000000\n"},
+           {"daemon.2", "steps 00000000000000000005\nrequest.READDIR "},
+           {"daemon.3", "steps 00000000000000000001\n"}},
+          " shard=1/2"),
+      "COST-DAEMON-FILES n=3\n"
+      "COST-DAEMON daemon_requests_LOOKUP=4 daemon_steps=11 shard=1/2\n"
+      "COST-DAEMON-UNREADABLE file=daemon.2");
+}
+
+TEST(DaemonCountsTest, NoFilesIsNoReportAndOnlyUnreadableFilesStillSayWhat) {
+  EXPECT_EQ(DaemonCountsReport({}, ""), "");
+  EXPECT_EQ(DaemonCountsReport({{"daemon.9", "steps"}}, ""),
+            "COST-DAEMON-FILES n=1\n"
+            "COST-DAEMON\n"
+            "COST-DAEMON-UNREADABLE file=daemon.9");
+}
+
 TEST(DaemonCountsTest, FormatsTheCountsInKeyOrderOnOneLine) {
   EXPECT_EQ(
       FormatDaemonCounts({{"daemon_steps", 15}, {"daemon_backing_calls", 8}}),

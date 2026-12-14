@@ -208,10 +208,43 @@ canned "COST cpu_us=400000"
 run //t:unlisted
 [ "$RC" -eq 0 ] || fail "a COST line without the counts failed a run: $(cat "$WORK/stdout")"
 if grep -q "^run-qemu.sh: cost: \(disk I/O\|daemon\)" "$WORK/stdout"; then fail "a report line was printed for counts that were not measured: $(cat "$WORK/stdout")"; fi
-canned "COST cpu_us=1 reads=? writes=? sectors_read=? sectors_written=? flushes=?" "COST-DAEMON"
-run //t:unlisted
-[ "$RC" -eq 0 ] || fail "counts that were not measured failed a run: $(cat "$WORK/stdout")"
 echo "PASS: no run fails on the disks' counts or the daemon's, however large, zero or missing"
+
+# What does fail is a measurement that measured nothing, which is not a count
+# (the check that "no I/O counted" was, without its budget): the disks' counts
+# printed ? for a disk the test names (the counters found no such disk), and
+# counters files in the guest that the log has no COST-DAEMON line for.
+canned "COST cpu_us=1 reads=? writes=? sectors_read=? sectors_written=? flushes=?"
+run //t:unlisted
+[ "$RC" -ne 0 ] || fail "disk counts that were not measured passed: $(cat "$WORK/stdout")"
+grep -q "== RESULT: FAIL (disk counts not measured" "$WORK/stdout" || fail "no verdict for the disk counts that were not measured: $(cat "$WORK/stdout")"
+canned "COST cpu_us=1 $BLOCK_OK" "COST-DAEMON-FILES n=2"
+run //t:unlisted
+[ "$RC" -ne 0 ] || fail "counters files without a COST-DAEMON line passed: $(cat "$WORK/stdout")"
+grep -q "== RESULT: FAIL (daemon counts not measured" "$WORK/stdout" || fail "no verdict for the daemon counts that were not measured: $(cat "$WORK/stdout")"
+canned "COST cpu_us=1 $BLOCK_OK" "COST-DAEMON-FILES n=2
+COST-DAEMON daemon_steps=3
+COST-DAEMON-UNREADABLE file=daemon.2"
+run //t:unlisted
+[ "$RC" -eq 0 ] || fail "counters files with their COST-DAEMON line failed: $(cat "$WORK/stdout")"
+canned "COST cpu_us=1 $BLOCK_OK" "COST-DAEMON-FILES n=1
+COST-DAEMON
+COST-DAEMON-UNREADABLE file=daemon.1"
+run //t:unlisted
+[ "$RC" -eq 0 ] || fail "only unreadable counters files, said so, failed: $(cat "$WORK/stdout")"
+echo "PASS: counts that measured nothing fail, counts that are merely unreadable do not"
+
+# Two cost_report runs print two COST-DAEMON lines of each kind: the last of
+# each is the report, as the COST line's is.
+canned "COST cpu_us=1 $BLOCK_OK" "COST-DAEMON daemon_steps=1 daemon_transactions=1 daemon_durable_transactions=0 daemon_backing_calls=1
+COST-DAEMON daemon_vfs_read_calls.a=9
+COST-DAEMON daemon_steps=7 daemon_transactions=2 daemon_durable_transactions=0 daemon_backing_calls=3
+COST-DAEMON daemon_vfs_read_calls.a=10"
+run //t:unlisted
+[ "$RC" -eq 0 ] || fail "two COST-DAEMON lines of a kind failed a run: $(cat "$WORK/stdout")"
+grep -q "daemon (reported, not held) 7 SQLite steps, 2 transactions (0 durable), 3 backing calls$" "$WORK/stdout" ||
+  fail "the report is not the last COST-DAEMON line: $(cat "$WORK/stdout")"
+echo "PASS: the last COST-DAEMON line of each kind is the report"
 
 # A target with a CPU budget still needs its COST line (a missing measurement
 # is not a comparison), and the CPU count beside its budget stays context.
