@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/busybox_shell.h"
 
-#include <fcntl.h>
-#include <spawn.h>
 #include <stdlib.h>
-#include <sys/wait.h>
-#include <unistd.h>
 
-#include <cerrno>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -19,6 +14,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "test/qemu/spawn.h"
 
 namespace dcfs::testonly {
 namespace {
@@ -28,10 +24,6 @@ namespace fs = std::filesystem;
 absl::Status FromError(std::string_view what, const std::error_code &error) {
   if (!error) return absl::OkStatus();
   return absl::InternalError(absl::StrCat(what, ": ", error.message()));
-}
-
-absl::Status ErrnoStatus(std::string_view what) {
-  return FromError(what, std::error_code(errno, std::generic_category()));
 }
 
 }  // namespace
@@ -106,63 +98,17 @@ absl::StatusOr<ShellRun> BusyboxShell::Sh(
   std::vector<std::string> argv_text = {"sh", "-c",
                                         absl::StrCat(functions_, script), "sh"};
   argv_text.insert(argv_text.end(), args.begin(), args.end());
-  std::vector<std::string> env_text;
-  for (const auto &[name, value] : environment) {
-    env_text.push_back(absl::StrCat(name, "=", value));
-  }
-  env_text.push_back(absl::StrCat("PATH=", Path("bin")));
-  auto pointers = [](std::vector<std::string> &text) {
-    std::vector<char *> out;
-    for (std::string &item : text) out.push_back(item.data());
-    out.push_back(nullptr);
-    return out;
-  };
-  std::vector<char *> argv = pointers(argv_text);
-  std::vector<char *> envp = pointers(env_text);
-
-  int pipe_fds[2];
-  if (pipe2(pipe_fds, O_CLOEXEC) != 0) return ErrnoStatus("pipe2");
-  posix_spawn_file_actions_t actions;
-  posix_spawn_file_actions_init(&actions);
-  posix_spawn_file_actions_addopen(&actions, STDIN_FILENO, "/dev/null",
-                                   O_RDONLY, 0);
-  posix_spawn_file_actions_adddup2(&actions, pipe_fds[1], STDOUT_FILENO);
-  if (capture == ShellCapture::kOutput) {
-    posix_spawn_file_actions_adddup2(&actions, pipe_fds[1], STDERR_FILENO);
-  }
-  pid_t pid = 0;
-  const std::string busybox = Path("bin/busybox");
-  int spawned = posix_spawn(&pid, busybox.c_str(), &actions, nullptr,
-                            argv.data(), envp.data());
-  posix_spawn_file_actions_destroy(&actions);
-  close(pipe_fds[1]);
-  if (spawned != 0) {
-    close(pipe_fds[0]);
-    return FromError("spawn busybox",
-                     std::error_code(spawned, std::generic_category()));
-  }
-  ShellRun run;
-  // chosen: 4 KiB, one page; the output read does not depend on it.
-  constexpr size_t kChunkBytes = 4096;
-  char buffer[kChunkBytes];
-  ssize_t got = 0;
-  while ((got = read(pipe_fds[0], buffer, sizeof(buffer))) != 0) {
-    if (got < 0) {
-      if (errno == EINTR) continue;
-      break;
-    }
-    run.output.append(buffer, static_cast<size_t>(got));
-  }
-  const int read_error = got < 0 ? errno : 0;
-  close(pipe_fds[0]);
-  while (waitpid(pid, &run.wait_status, 0) < 0) {
-    if (errno != EINTR) return ErrnoStatus("waitpid");
-  }
-  if (read_error != 0) {
-    return FromError("read output",
-                     std::error_code(read_error, std::generic_category()));
-  }
-  return run;
+  std::vector<std::pair<std::string, std::string>> env = environment;
+  env.emplace_back("PATH", Path("bin"));
+  absl::StatusOr<SpawnResult> spawned = Spawn(
+      Path("bin/busybox"), argv_text,
+      {.capture = capture == ShellCapture::kOutput ? SpawnCapture::kOutput
+                                                   : SpawnCapture::kStdout,
+       .environment = env,
+       .replace_environment = true});
+  if (!spawned.ok()) return spawned.status();
+  return ShellRun{.wait_status = spawned->wait_status,
+                  .output = std::move(spawned->output)};
 }
 
 absl::StatusOr<std::string> BusyboxShell::Output(

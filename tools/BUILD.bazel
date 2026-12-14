@@ -913,6 +913,24 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# What the tests of the host scripts share: running a script as a subprocess
+# and reading what it exits with and prints (script_test.h).
+cc_library(
+    name = "script_test",
+    testonly = True,
+    srcs = ["script_test.cc"],
+    hdrs = ["script_test.h"],
+    visibility = ["//third_party/alpine:__pkg__"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 # Self-check of .github/ci/commit_subjects.sh (the fourth rule, which needs
 # git and therefore runs in CI's fast job) over canned subject lists.
 sh_test(
@@ -1015,8 +1033,7 @@ py_test(
 sh_test(
     name = "shard_test",
     size = "small",
-    srcs = ["shard_test.sh"],
-    args = ["$(location //:.github/ci/shard.sh)"],
+    srcs = ["shard_test.cc"],
     data = ["//:.github/ci/shard.sh"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
@@ -1024,7 +1041,7 @@ sh_test(
 # Self-check of the test selection of .github/ci/test.sh (step 17.1): without
 # --tag the tests tagged xfstests (the `xfstests` job's) and manual are left
 # out of every size, with --tag only the tagged ones are selected.
-sh_test(
+cc_test(
     name = "test_sh_test",
     size = "small",
     srcs = ["test_sh_test.sh"],
@@ -1042,7 +1059,16 @@ sh_test(
 py_test(
     name = "raw_syscalls_finder_test",
     size = "small",
+    env = {"SHARD_SH": "$(rootpath //:.github/ci/shard.sh)"},
     timeout = "short",
+    deps = [
+        "//dcfs/testonly:assert_ok_and_assign",
+        ":script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
     srcs = ["raw_syscalls_test.py"],
     main = "raw_syscalls_test.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,

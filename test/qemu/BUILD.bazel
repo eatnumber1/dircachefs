@@ -4278,6 +4278,24 @@ cc_library(
     srcs = ["busybox_shell.cc"],
     hdrs = ["busybox_shell.h"],
     deps = [
+        ":spawn",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# Runs a program as a child of a host test and collects its output and status
+# with posix_spawn(3): the one spawner of the host tests that link none of the
+# kernel layer (//tools:repo_shape_test). busybox_shell and
+# //tools:script_test use it.
+cc_library(
+    name = "spawn",
+    testonly = 1,
+    srcs = ["spawn.cc"],
+    hdrs = ["spawn.h"],
+    visibility = ["//tools:__pkg__"],
+    deps = [
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
