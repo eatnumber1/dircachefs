@@ -6,7 +6,7 @@
 # written during the run that the kernel still caches (design.md, "mmap
 # after close"): one statx through the descriptor dcfs holds on each, which
 # touches no disk, before FinishRun's sync point. This writes ENTRIES files
-# through dcfs (20000 by default), checks dcfs holds about that many
+# through dcfs (2000 by default), checks dcfs holds about that many
 # descriptors, stops it with SIGTERM, and requires the shutdown to finish,
 # to have made exactly one backing call (the statx) per written file, and to
 # be recorded clean (the next start recovers nothing). What bounded the
@@ -21,7 +21,7 @@
 # the backing device (review L-d): the no-disk claim itself, not only the
 # time.
 #
-# The guest must hold all of this in memory: 20000 pinned inodes (dcfs's
+# The guest must hold all of this in memory: 2000 pinned inodes (dcfs's
 # and the backing filesystem's, with their dentries) and the written files'
 # page cache cost about 9 KiB each, and once MemFree reaches the kernel's
 # low watermark kswapd evicts the inodes nothing pins yet (all of them
@@ -44,7 +44,10 @@ MNT=/mnt
 DB=/cache/dcfs.db
 LOG1=/tmp/dcfs-1.log
 LOG2=/tmp/dcfs-2.log
-ENTRIES=${ENTRIES:-20000}
+# 2000, not 20000: the count claim holds at any number of files, and on
+# the executors' emulators 20000 took 1007 to 1760 s (russ, 2026-12-14,
+# chose "Lower to 2000 remote").
+ENTRIES=${ENTRIES:-2000}
 # The checking daemon's cost counter (dcfs/testonly/cost_counter.h) writes its
 # counts here after every request and at the end of DESTROY's sync point.
 export DCFS_COUNTERS_FILE=/cache/counters

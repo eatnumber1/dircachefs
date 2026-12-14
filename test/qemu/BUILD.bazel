@@ -3476,15 +3476,14 @@ qemu_test_matrix(
     other_size = "medium",
 )
 
-# Step 23.7 (review M2): DESTROY's reconciliation of 20000 written files
+# Step 23.7 (review M2): DESTROY's reconciliation of 2000 written files
 # is one statx through a held descriptor each (counted, not timed), and the
 # shutdown is recorded clean -- see guest/destroy.sh. Writing the files
 # through dcfs took minutes on a busy machine (step 6.4b: 100000 files was
-# 500 s on the CI runner at about 5 ms per create, 20000 keeps every
+# 500 s on the CI runner at about 5 ms per create, 2000 keeps every
 # assertion: exact held counts, zero reads after SIGTERM, one backing call
-# per file at shutdown, no reclaim); four tests at a
-# time on 2026-10-31 it took 80 to 113 s
-# (docs/plan/notes/f304-sizing-2026-10-31.md), so it is medium.
+# per file at shutdown, no reclaim). On the executors' emulators, four fresh
+# runs on 2026-12-14 took 106 to 229 s, so it is medium.
 qemu_test(
     name = "destroy_test",
     disks = [("vdb", "ext4", "2G")],
