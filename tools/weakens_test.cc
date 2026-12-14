@@ -2087,6 +2087,53 @@ TEST(WeakensBuild, AReorderedTestSuiteIsNoFinding) {
               IsEmpty());
 }
 
+constexpr char kDailyOne[] =
+    "daily_manual_tests_suite(\n"
+    "    name = 'daily',\n"
+    "    not_daily = {\n"
+    "        'a_test': 'why',\n"
+    "    },\n"
+    ")\n";
+constexpr char kDailyTwo[] =
+    "daily_manual_tests_suite(\n"
+    "    name = 'daily',\n"
+    "    not_daily = {\n"
+    "        'a_test': 'why',\n"
+    "        'b_test': 'why',\n"
+    "    },\n"
+    ")\n";
+constexpr char kDailySwapped[] =
+    "daily_manual_tests_suite(\n"
+    "    name = 'daily',\n"
+    "    not_daily = {\n"
+    "        'b_test': 'why',\n"
+    "        'a_test': 'why',\n"
+    "    },\n"
+    ")\n";
+
+TEST(WeakensBuild, ANameAddedToNotDailyIsAFinding) {
+  std::vector<Finding> findings = SuiteChange(
+      kDailyOne, kDailyTwo, "@@ -4,0 +5 @@\n+        'b_test': 'why',\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].kind, FindingKind::kChangedValue);
+  EXPECT_EQ(findings[0].file, "t/BUILD.bazel");
+}
+
+TEST(WeakensBuild, ANameRemovedFromNotDailyIsNoFinding) {
+  EXPECT_THAT(SuiteChange(kDailyTwo, kDailyOne,
+                          "@@ -5 +4,0 @@\n-        'b_test': 'why',\n"),
+              IsEmpty());
+}
+
+TEST(WeakensBuild, ANotDailyNameMovedIsNoFinding) {
+  EXPECT_THAT(SuiteChange(kDailyTwo, kDailySwapped,
+                          "@@ -4,2 +4,2 @@\n-        'a_test': 'why',\n"
+                          "-        'b_test': 'why',\n"
+                          "+        'b_test': 'why',\n"
+                          "+        'a_test': 'why',\n"),
+              IsEmpty());
+}
+
 TEST(WeakensBuild, AnArgumentValueChangedIsAFinding) {
   EXPECT_THAT(BuildChange(TargetWith("--n=1", "--n=2"),
                           "@@ -10 +10 @@\n-        '--n=1',\n"

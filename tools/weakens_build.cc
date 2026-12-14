@@ -168,12 +168,24 @@ std::vector<std::string> LiteralsOf(const FileDiff &file, char marker) {
   return all;
 }
 
+// Whether `place` is an exclusion list of a suite macro: a name in it is a
+// test that leaves a schedule. The list is explicit, from the `.bzl` defs of
+// the tree, where only `daily_manual_tests_suite` has one (`not_daily`, a
+// dict whose keys are the names); no other suite macro has a skip or
+// exclude argument.
+bool IsExclusionList(const Place &place) {
+  return place.macro == "daily_manual_tests_suite" &&
+         place.attribute == "not_daily";
+}
+
 // Whether `literal`, added to `attribute` of a test rule and not removed
 // from the file, narrows what the test runs or checks, or takes it out of the
 // gate.
-bool IsJudgedAddition(std::string_view attribute, const std::string &literal,
+bool IsJudgedAddition(const Place &place, const std::string &literal,
                       const std::vector<std::string> &removed) {
+  std::string_view attribute = place.attribute;
   if (Contains(removed, literal)) return false;
+  if (IsExclusionList(place)) return true;
   return attribute == "tags" || attribute == "target_compatible_with" ||
          attribute == "exec_compatible_with" || attribute == "args" ||
          attribute == "env" || attribute == "copts" || attribute == "defines";
@@ -193,6 +205,7 @@ bool IsJudgedPlace(const Place &place,
                    const absl::flat_hash_set<std::string> &macros,
                    bool is_added) {
   if (IsSuiteTests(place)) return !is_added;
+  if (IsExclusionList(place)) return is_added;
   return IsTestRule(place, macros);
 }
 
@@ -202,6 +215,21 @@ bool IsJudgedRemovalAt(const Place &place, const std::string &literal,
                        const std::vector<std::string> &added) {
   if (IsSuiteTests(place)) return !Contains(added, literal);
   return IsJudgedRemoval(place.attribute, literal, added);
+}
+
+// The literals of `text`, a line at `place`, that are judged: all, but of an
+// exclusion list only the dict key (a name), not a reason or its
+// continuation.
+std::vector<std::string> LineLiterals(const Place &place,
+                                      std::string_view text) {
+  Code code = Strip(text);
+  if (!IsExclusionList(place)) return code.strings;
+  if (!absl::StartsWith(absl::StripLeadingAsciiWhitespace(code.text),
+                        "\"\":")) {
+    return {};
+  }
+  code.strings.resize(1);
+  return code.strings;
 }
 
 // The findings of the changed line `line`; `other` holds the literals of the
@@ -215,11 +243,11 @@ void LineFindings(const FileDiff &file, const HunkLine &line,
   Place place =
       PlaceOf(is_added ? file.new_contents : file.old_contents, number);
   if (!IsJudgedPlace(place, macros, is_added)) return;
-  std::vector<std::string> literals = Strip(line.text).strings;
+  std::vector<std::string> literals = LineLiterals(place, line.text);
   if (place.attribute == "shard_count") literals = {""};
   for (const std::string &literal : literals) {
     if (place.attribute != "shard_count" &&
-        !(is_added ? IsJudgedAddition(place.attribute, literal, other)
+        !(is_added ? IsJudgedAddition(place, literal, other)
                    : IsJudgedRemovalAt(place, literal, other))) {
       continue;
     }
