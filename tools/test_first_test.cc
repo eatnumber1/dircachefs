@@ -21,7 +21,6 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
-#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -5059,9 +5058,9 @@ constexpr char kRealMissingInputsRun[] =
 constexpr char kRealSelectKeysRun[] =
     "ERROR: error loading package 'dcfs': cannot load '//dcfs:host_tools.bzl': "
     "no such file\n"
-    "ERROR: /ws/tools/BUILD.bazel:124:13: error loading package 'dcfs': cannot "
-    "load '//dcfs:host_tools.bzl': no such file and referenced by "
-    "'//other:foo_test'\n"
+    "ERROR: /ws/tools/BUILD.bazel:124:13: error loading package 'test/qemu': "
+    "cannot load '//test/qemu:host_tools.bzl': no such file and referenced by "
+    "'//tools:modules_fuse_virtio_blk_cpio'\n"
     "ERROR: /ws/tools/sbom/BUILD.bazel:9:10: errors encountered resolving "
     "select() keys for //tools/sbom:sbom_test\n"
     "ERROR: Build did NOT complete successfully\n";
@@ -5080,13 +5079,17 @@ TEST(QuestionTest, TheMissingInputsOfARealCompileRunAreTheTrees) {
 // "error loading package ... and referenced by" line, is red by build: the
 // package it depends on is the one that does not load.
 TEST(QuestionTest, ASelectKeysOrReferencedByLineNamesTheFailingTarget) {
-  for (std::string_view label : {"//dcfs:sbom_test", "//dcfs:foo_test"}) {
+  for (std::string_view label :
+       {"//tools/sbom:sbom_test", "//tools:modules_fuse_virtio_blk_cpio"}) {
     ScriptedRunner runner = QuestionRunner();
     runner.graph = {TestRule(std::string(label), {"//dcfs:foo_test.cc"})};
-    runner.test_results[kFirstSha] =
-        Exit(1, absl::StrReplaceAll(kRealSelectKeysRun,
-                                    {{"//tools/sbom:sbom_test", label},
-                                     {"//other:foo_test", label}}));
+    runner.answers
+        ["bazel query --output=build --noshow_progress "
+         "kind(rule, //tools:*)"] = Exit(0, "");
+    runner.answers
+        ["bazel query --output=build --noshow_progress "
+         "kind(rule, //tools/sbom:*)"] = Exit(0, "");
+    runner.test_results[kFirstSha] = Exit(1, kRealSelectKeysRun);
     absl::StatusOr<Report> checked = Check(runner, QuestionOptions(runner));
     ASSERT_TRUE(checked.ok()) << checked.status();
     Report report = *std::move(checked);
