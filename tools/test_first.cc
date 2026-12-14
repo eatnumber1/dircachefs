@@ -2169,6 +2169,8 @@ struct CaseEvidence {
   absl::btree_set<std::string> shell_code;
   // The failed targets whose test.xml shows no case failing.
   absl::btree_set<std::string> failed_outside;
+  // The cases each failed target's test.xml names as failed (if it has one).
+  absl::btree_map<std::string, CaseSet> failed_cases;
 };
 
 // "Suite.Case" of a Google Test name as a run prints it: a value-parameterised
@@ -2835,26 +2837,37 @@ absl::btree_set<std::string> ShellFilesWithCodeChanged(
   return code;
 }
 
-// Whether `target` failed although its test.xml shows every case it ran
-// passing: a step after the cases (a trace check) failed it.
-bool FailedOutsideItsCases(CommandRunner &runner, const std::string &testlogs,
-                           const std::string &target) {
-  std::optional<std::string> path = TestXmlPath(testlogs, target);
-  if (!path.has_value()) return false;
-  std::optional<std::string> xml = Output(runner, {"cat", *path});
-  return xml.has_value() && !absl::StrContains(*xml, "[  FAILED  ]") &&
-         !absl::StrContains(*xml, "<failure") &&
-         !absl::StrContains(*xml, "<error");
+// The names of the cases a test.xml shows failing: the `[  FAILED  ]
+// Suite.Case` lines of its log (not the summary's "1 test, listed below:").
+CaseSet FailedCasesInXml(std::string_view xml) {
+  CaseSet cases;
+  constexpr std::string_view kFailed = "[  FAILED  ] ";
+  for (size_t at = xml.find(kFailed); at != std::string_view::npos;
+       at = xml.find(kFailed, at + 1)) {
+    std::string_view rest = xml.substr(at + kFailed.size());
+    rest = rest.substr(0, rest.find_first_of(" \t\r\n\x1b<"));
+    if (absl::StrContains(rest, '.')) cases.insert(BaseCase(rest));
+  }
+  return cases;
 }
 
-absl::btree_set<std::string> FailedOutsideCases(
-    CommandRunner &runner, const std::string &testlogs,
-    const std::vector<std::string> &failed) {
-  absl::btree_set<std::string> outside;
+// What the test.xml of each failed target says: which cases failed (for the
+// attribution of the failure to the range's cases), and, when none did while
+// the target failed, that a step after its cases (a trace check) failed it.
+void ReadFailedTargets(CommandRunner &runner, const std::string &testlogs,
+                       const std::vector<std::string> &failed,
+                       CaseEvidence &evidence) {
   for (const std::string &target : failed) {
-    if (FailedOutsideItsCases(runner, testlogs, target)) outside.insert(target);
+    std::optional<std::string> path = TestXmlPath(testlogs, target);
+    if (!path.has_value()) continue;
+    std::optional<std::string> xml = Output(runner, {"cat", *path});
+    if (!xml.has_value()) continue;
+    CaseSet cases = FailedCasesInXml(*xml);
+    bool marked = absl::StrContains(*xml, "<failure") ||
+                  absl::StrContains(*xml, "<error");
+    if (cases.empty() && !marked) evidence.failed_outside.insert(target);
+    if (!cases.empty()) evidence.failed_cases[target] = std::move(cases);
   }
-  return outside;
 }
 
 // What a question needs whether its targets passed or not: which targets hold
@@ -2869,8 +2882,7 @@ void GatherQuestionEvidence(CommandRunner &runner,
   evidence.shell_code =
       ShellFilesWithCodeChanged(runner, changes, report.first);
   if (testlogs.has_value()) {
-    evidence.failed_outside =
-        FailedOutsideCases(runner, *testlogs, report.at_first.failed);
+    ReadFailedTargets(runner, *testlogs, report.at_first.failed, evidence);
   }
 }
 
@@ -3198,6 +3210,8 @@ bool BrokeByItself(const std::string &target, const Owners &owners,
 bool FileHoldsCase(const std::string &file, const Changes &changes,
                    const CaseEvidence &evidence) {
   if (absl::c_linear_search(changes.added_files, file)) return true;
+  // A Starlark test file has no cases to compare: any change of it holds one.
+  if (absl::c_linear_search(changes.starlark_files, file)) return true;
   if (auto cases = evidence.by_file.find(file);
       cases != evidence.by_file.end()) {
     return !cases->second.empty();
@@ -3229,13 +3243,32 @@ bool HoldsCase(const std::string &target, const Owners &owners,
 
 // Whether a failure of a case in `stage` is of one the range changes (or the
 // changed cases are unknown).
-bool ChangedCaseFailed(const CaseEvidence &evidence, const Stage &stage) {
+// The cases `target` failed: those its own test.xml names; else those the run's
+// output names (none for a shell test, or when the log was not printed).
+std::vector<std::string> FailedCaseNames(const CaseEvidence &evidence,
+                                         const Stage &stage,
+                                         const std::string &target) {
+  std::vector<std::string> names;
+  if (auto own = evidence.failed_cases.find(target);
+      own != evidence.failed_cases.end()) {
+    names.assign(own->second.begin(), own->second.end());
+  }
+  if (names.empty()) {
+    for (const std::string &name : stage.failing) {
+      if (!name.starts_with("//")) names.push_back(name);
+    }
+  }
+  return names;
+}
+
+// Whether a case of the failed `names` is one the range adds or changes.
+bool ChangedCaseFailed(const CaseEvidence &evidence,
+                       const std::vector<std::string> &names) {
   if (!evidence.changed.has_value()) return true;
-  return absl::c_any_of(stage.failing, [&](const std::string &name) {
-    return !name.starts_with("//") &&
-           absl::c_any_of(*evidence.changed, [&](const std::string &changed) {
-             return IsCase(name, changed);
-           });
+  return absl::c_any_of(names, [&](const std::string &name) {
+    return absl::c_any_of(*evidence.changed, [&](const std::string &changed) {
+      return IsCase(name, changed);
+    });
   });
 }
 
@@ -3358,13 +3391,29 @@ bool JudgeFailedOutsideItsCases(const std::string &target,
 // JudgeFailedOutsideItsCases.
 bool JudgeFailed(const std::string &target, const Options &options,
                  const Owners &owners, const Changes &changes,
-                 const CaseEvidence &evidence, bool changed_failed,
-                 Report &report) {
+                 const CaseEvidence &evidence, Report &report) {
   if (evidence.failed_outside.contains(target)) {
     return JudgeFailedOutsideItsCases(target, options, owners, changes,
                                       evidence, report);
   }
-  (changed_failed ? report.red_by_case : report.red_in_unchanged_cases)
+  std::vector<std::string> names =
+      FailedCaseNames(evidence, report.at_first, target);
+  if (names.empty()) {
+    // Which cases failed is unknown (a shell test, or no log): the failure is
+    // red by case if the target holds a change of the range, else not counted.
+    bool holds = IsAddedTest(target, owners, changes) ||
+                 absl::c_linear_search(options.fixes_test, target) ||
+                 HoldsCase(target, owners, changes, evidence);
+    if (!holds) {
+      report.red_uncounted.push_back(target);
+      report.uncounted_why[target] = "it holds no case of the range";
+      return false;
+    }
+    report.red_by_case.push_back(target);
+    return true;
+  }
+  (ChangedCaseFailed(evidence, names) ? report.red_by_case
+                                      : report.red_in_unchanged_cases)
       .push_back(target);
   return true;
 }
@@ -3375,8 +3424,7 @@ bool JudgeFailed(const std::string &target, const Options &options,
 bool JudgeRequired(const std::string &target, const Options &options,
                    const Owners &owners, const Changes &changes,
                    const BuildChanges &build, const CaseEvidence &evidence,
-                   bool changed_failed, bool lenient, bool &selects_other_cases,
-                   Report &report) {
+                   bool lenient, bool &selects_other_cases, Report &report) {
   const Stage &stage = report.at_first;
   if (ReadsOnlyUncountedFiles(target, owners, options) &&
       (absl::c_linear_search(stage.failed, target) ||
@@ -3389,8 +3437,7 @@ bool JudgeRequired(const std::string &target, const Options &options,
     return false;
   }
   if (absl::c_linear_search(stage.failed, target)) {
-    return JudgeFailed(target, options, owners, changes, evidence,
-                       changed_failed, report);
+    return JudgeFailed(target, options, owners, changes, evidence, report);
   }
   if (BuildBroke(target, build, stage)) {
     return JudgeUnbuilt(target, options, owners, changes, build, evidence,
@@ -3432,7 +3479,6 @@ void JudgeQuestion(const Options &options, const Owners &owners,
                    const BuildChanges &build, const CaseEvidence &evidence,
                    Report &report) {
   const Stage &stage = report.at_first;
-  bool changed_failed = ChangedCaseFailed(evidence, stage);
   bool counted = false;
   bool selects_other_cases = false;
   std::vector<std::string> targets = RequiredTargets(options, owners, own);
@@ -3446,10 +3492,10 @@ void JudgeQuestion(const Options &options, const Owners &owners,
     }
   }
   for (size_t at = 0; at < targets.size(); ++at) {
-    counted = JudgeRequired(targets[at], options, owners, changes, build,
-                            evidence, changed_failed, at >= required,
-                            selects_other_cases, report) ||
-              counted;
+    counted =
+        JudgeRequired(targets[at], options, owners, changes, build, evidence,
+                      at >= required, selects_other_cases, report) ||
+        counted;
   }
   if (selects_other_cases && evidence.changed.has_value()) {
     RefuseCasesThatDidNotFail(*evidence.changed, evidence.red_by_build, stage,

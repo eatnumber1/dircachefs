@@ -526,7 +526,7 @@ sides_text() {
 # lines: red by build proves less than a failing case (any name BASE lacks
 # fails a build), so a reader should see which it was. $1 the question.
 show_how_red() {
-  local by_case by_build unchanged target
+  local by_case by_build unchanged target counted_now
   by_case=$(sed -n 's/^red by case: //p' "${scratch}/split.out")
   by_build=$(sed -n 's/^red by build: //p' "${scratch}/split.out")
   unchanged=$(sed -n \
@@ -557,9 +557,15 @@ show_how_red() {
         "${target} ($1 question)"
     done
   # (The target ends at a space; "target:" before an error loses its colon.)
-  sed -n 's/^red by \(case\|build\)\( ([^)]*)\)\?: \(\/\/[^ ]*\).*/\3/p' \
-    "${scratch}/split.out" \
-    | sed 's/:$//' >>"${scratch}/counted.txt"
+  counted_now=$(sed -n \
+    's/^red by \(case\|build\)\( ([^)]*)\)\?: \(\/\/[^ ]*\).*/\3/p' \
+    "${scratch}/split.out" | sed 's/:$//' | tee -a "${scratch}/counted.txt" \
+    | grep -c . || true)
+  if ((counted_now == 0)); then
+    weak_questions+="${weak_questions:+, }$1"
+    echo "history gate: BEFORE: ${1} question: accepted on red in unchanged" \
+      "cases only (weak)"
+  fi
   sed -n 's/^passed with a case of the range: //p' "${scratch}/split.out" \
     >>"${scratch}/passed_with_case.txt"
   echo "history gate: BEFORE: red by a failing case:" \
@@ -945,6 +951,7 @@ flush_refusals() {
 ((${#refusals[@]} == 0)) || flush_refusals
 judge=("${judge_base[@]}")
 : >"${scratch}/counted.txt"
+weak_questions=""
 : >"${scratch}/passed_with_case.txt"
 export DCFS_BAZEL_GATE_LANDING=1
 before_ran=""
@@ -1215,8 +1222,14 @@ if [[ -n ${unwaived_p}${unwaived_h} ]]; then
           "range changes, put its edit in a tests-only commit"
     done < <(sort -u "${scratch}/passed_with_case.txt")
     if ((${#refusals[@]} == 0)); then
-      echo "history gate: BEFORE: combined verdict: every question has a" \
-        "counted red, and no target passed with a case of the range in all"
+      if [[ -n ${weak_questions} ]]; then
+        echo "history gate: BEFORE: combined verdict: the ${weak_questions}" \
+          "question accepted on red in unchanged cases only (weak); no" \
+          "target passed with a case of the range in all"
+      else
+        echo "history gate: BEFORE: combined verdict: every question has a" \
+          "counted red, and no target passed with a case of the range in all"
+      fi
     fi
   fi
   stage_time BEFORE $((SECONDS - stage_start))

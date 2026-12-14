@@ -4876,6 +4876,86 @@ TEST(QuestionTest, ATargetThatFailedOutsideItsCasesHoldingNoCaseIsNotCounted) {
   EXPECT_THAT(report.red_outside_cases, IsEmpty());
 }
 
+// A failure that names no case (the log was not printed, or the test is a shell
+// script with no cases) cannot be said to be in cases the range does not
+// change: it is red by case.
+TEST(QuestionTest, AFailureNamingNoCaseIsRedByCase) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:foo_test                FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_case, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report.red_in_unchanged_cases, IsEmpty());
+}
+
+// ... but only if the target holds a change of the range: a nameless failure of
+// a test the range does not touch is not the range's red.
+TEST(QuestionTest, AFailureNamingNoCaseOfATestHoldingNoChangeIsNotCounted) {
+  ScriptedRunner runner = QuestionRunner();
+  // dcfs/foo_test.cc: only a comment above the cases changes.
+  runner.answers[DiffTree()] =
+      Exit(0, "M\tdcfs/foo_test.cc\nM\tdcfs/BUILD.bazel\n");
+  ScriptEdit(runner, "dcfs/foo_test.cc", "@@ -1 +1 @@\n-// old\n+// new\n",
+             "// new\nTEST(FooTest, Old) {\n}\n",
+             "// old\nTEST(FooTest, Old) {\n}\n");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:foo_test                FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_FALSE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_uncounted, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report.red_by_case, IsEmpty());
+}
+
+TEST(QuestionTest, AFailingShellTestHoldingAChangeIsRedByCase) {
+  ScriptedRunner runner = EditedTestRunner("dcfs/x_test.sh", "x_test");
+  ScriptEdit(runner, "dcfs/x_test.sh", "@@ -3 +3 @@\n-echo hi\n+echo ho\n",
+             "# first\n# old\necho ho\n", "# first\n# old\necho hi\n");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:x_test                  FAILED in 1s\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Check(runner, EditedTestOptions(runner, "dcfs/x_test.sh")));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_case, ElementsAre("//dcfs:x_test"));
+  EXPECT_THAT(report.red_in_unchanged_cases, IsEmpty());
+}
+
+// The cases a failed target's own test.xml names decide which cases failed when
+// the run's output names none: a changed one is red by case, an unchanged one
+// is said so.
+ScriptedRunner FailedCaseXmlRunner(std::string_view failed_case) {
+  constexpr char kXml[] = "/out/k8-fastbuild/testlogs/dcfs/foo_test/test.xml";
+  ScriptedRunner runner = QuestionRunner();
+  ScriptFooTestCases(runner, "@@ -5,0 +6,3 @@\n+TEST(FooTest, New) {\n+}\n",
+                     "TEST(FooTest, Old) {\n}\n\nTEST(FooTest, Mid) {\n}\n\n"
+                     "TEST(FooTest, New) {\n}\n");
+  runner.answers["bazel info bazel-testlogs"] =
+      Exit(0, "/out/k8-fastbuild/testlogs\n");
+  runner.files[kXml] = "stale";
+  runner.written_by_test[kXml] = absl::StrCat(
+      "<testsuites><testsuite name=\"dcfs/foo_test\"><testcase "
+      "name=\"dcfs/foo_test\" status=\"run\"></testcase><system-out>\n"
+      "[ RUN      ] ",
+      failed_case, "\n[  FAILED  ] ", failed_case,
+      " (0 ms)\n</system-out></testsuite></testsuites>\n");
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed, "//dcfs:foo_test                FAILED in 1s\n");
+  return runner;
+}
+
+TEST(QuestionTest, TheFailedCasesOfATestXmlDecideChangedOrNot) {
+  ScriptedRunner changed = FailedCaseXmlRunner("FooTest.New");
+  ASSERT_OK_AND_ASSIGN(Report red, Check(changed, QuestionOptions(changed)));
+  EXPECT_THAT(red.red_by_case, ElementsAre("//dcfs:foo_test"))
+      << FormatReport(red);
+  ScriptedRunner unchanged = FailedCaseXmlRunner("FooTest.Old");
+  ASSERT_OK_AND_ASSIGN(Report weak,
+                       Check(unchanged, QuestionOptions(unchanged)));
+  EXPECT_THAT(weak.red_in_unchanged_cases, ElementsAre("//dcfs:foo_test"))
+      << FormatReport(weak);
+}
+
 TEST(QuestionTest, ARealCompilerErrorOfTheTreeIsRed) {
   ScriptedRunner runner = QuestionRunner();
   runner.test_results[kFirstSha] = Exit(

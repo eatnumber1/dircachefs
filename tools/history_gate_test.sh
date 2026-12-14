@@ -1120,6 +1120,26 @@ out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
   || fail "the outside-cases red was not shown, or called weak: ${out}"
 fresh
 
+# 31. A question accepted on red in unchanged cases only is named as weak, and
+#     the combined line does not say every question has a counted red.
+fresh
+git checkout -q -b unchanged_only "${base}"
+change "change behaviour and the guest library" sh -c \
+  'sed -i "s/return 1/return 2/" lib.py
+   echo "check_new() { :; }" >>test/qemu/guest/lib.sh
+   echo "check_new" >>test/qemu/guest/atime.sh'
+printf 'red by case, but only in cases the range does not %s\n' \
+  'change: //x:p_test' >"${root}/stub_red.1"
+printf 'red by case: //x:h_test\n' >"${root}/stub_red.2"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a question accepted on unchanged cases was refused: ${out}"
+[[ ${out} == *"product question: accepted on red in unchanged cases only \
+(weak)"* && ${out} != *"every question has a counted red"* \
+  && ${out} == *"combined verdict: the product question accepted on red in \
+unchanged cases only (weak)"* ]] \
+  || fail "the weak question was not named: ${out}"
+fresh
+
 # The gate that judges is BASE's, not the copy started, which may be TIP's:
 # a TIP whose gate never refuses is still refused.
 git checkout -q -b selfserve "${base}"
