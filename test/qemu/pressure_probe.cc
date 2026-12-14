@@ -31,8 +31,11 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "test/qemu/environment.h"
 
 namespace {
+
+using ::dcfs::testonly::Environment;
 
 constexpr double kStarvedPercent = 20;
 
@@ -42,17 +45,17 @@ int NoAnswer(const std::string &path, const std::string &reason) {
   return 2;
 }
 
-std::string FileOr(const char *env, const char *fallback) {
-  const char *value = std::getenv(env);
-  return value != nullptr ? value : fallback;
+std::string FileOr(const Environment &env, std::string_view name,
+                   const char *fallback) {
+  return env.Get(name).value_or(fallback);
 }
 
-std::string CpuFile() {
-  return FileOr("DCFS_PRESSURE_FILE", "/proc/pressure/cpu");
+std::string CpuFile(const Environment &env) {
+  return FileOr(env, "DCFS_PRESSURE_FILE", "/proc/pressure/cpu");
 }
 
-std::string IoFile() {
-  return FileOr("DCFS_IO_PRESSURE_FILE", "/proc/pressure/io");
+std::string IoFile(const Environment &env) {
+  return FileOr(env, "DCFS_IO_PRESSURE_FILE", "/proc/pressure/io");
 }
 
 // The "some" total of `path` in microseconds, or nothing: the file cannot be
@@ -139,27 +142,27 @@ std::string Note(const char *label, const std::string &path,
                          *share);
 }
 
-int Begin(const std::string &state) {
+int Begin(const Environment &env, const std::string &state) {
   std::error_code ignored;
   std::filesystem::remove(state + ".notes", ignored);
   std::ofstream out(state);
-  for (const std::string &path : {CpuFile(), IoFile()}) {
+  for (const std::string &path : {CpuFile(env), IoFile(env)}) {
     const std::optional<int64_t> total = ReadTotal(path);
     out << (total ? absl::StrCat(*total) : "") << "\n";
   }
   return out ? 0 : NoAnswer(state, "cannot be written");
 }
 
-int End(const std::string &state, double start, double end,
-        const std::string &log) {
+int End(const Environment &env, const std::string &state, double start,
+        double end, const std::string &log) {
   const std::vector<std::optional<int64_t>> before = Totals(state);
   const double wall = end - start;
   double cpu_share = 0;
   double io_share = 0;
   const std::string cpu =
-      Note("host CPU pressure", CpuFile(), before[0], wall, &cpu_share);
+      Note("host CPU pressure", CpuFile(env), before[0], wall, &cpu_share);
   const std::string io =
-      Note("IO pressure", IoFile(), before[1], wall, &io_share);
+      Note("IO pressure", IoFile(env), before[1], wall, &io_share);
   const bool starved = cpu_share >= kStarvedPercent;
   const std::string tag = starved ? " [load-starved]" : "";
   std::ofstream(state + ".notes") << cpu << "\n" << io << "\n" << tag << "\n";
@@ -187,18 +190,17 @@ struct Shard {
 };
 
 // TEST_TOTAL_SHARDS, or 0 for a run that is not sharded.
-int TotalShards() {
-  const char *text = std::getenv("TEST_TOTAL_SHARDS");
+int TotalShards(const Environment &env) {
+  const std::optional<std::string> text = env.Get("TEST_TOTAL_SHARDS");
   int total = 0;
-  return text != nullptr && absl::SimpleAtoi(text, &total) && total > 0 ? total
-                                                                        : 0;
+  return text && absl::SimpleAtoi(*text, &total) && total > 0 ? total : 0;
 }
 
-std::optional<Shard> ShardOfEnv() {
-  Shard shard{TotalShards(), 0};
+std::optional<Shard> ShardOfEnv(const Environment &env) {
+  Shard shard{TotalShards(env), 0};
   if (shard.total == 0) return std::nullopt;
-  const char *index_text = std::getenv("TEST_SHARD_INDEX");
-  if (index_text == nullptr || !absl::SimpleAtoi(index_text, &shard.index) ||
+  const std::optional<std::string> index_text = env.Get("TEST_SHARD_INDEX");
+  if (!index_text || !absl::SimpleAtoi(*index_text, &shard.index) ||
       shard.index < 0 || shard.index >= shard.total) {
     return std::nullopt;
   }
@@ -224,28 +226,31 @@ bool HasLineFor(const std::string &budgets, std::string_view target) {
 // target that has a line in a budgets file (an empty name: no such file): a
 // budget is for the whole target, and a shard does a share of its work.
 // Bazel's own values that are not a shard (an index out of the count) fail.
-int ShardWords(const std::string &cpu_budgets, const std::string &io_budgets) {
-  if (TotalShards() == 0) return 0;
+int ShardWords(const Environment &env, const std::string &cpu_budgets,
+               const std::string &io_budgets) {
+  if (TotalShards(env) == 0) return 0;
   // Touched before any refusal, so that Bazel reports the refusal and not
   // that the runner does not support sharding.
-  if (const char *status = std::getenv("TEST_SHARD_STATUS_FILE")) {
-    std::ofstream(status, std::ios::app);
+  if (const std::optional<std::string> status =
+          env.Get("TEST_SHARD_STATUS_FILE")) {
+    std::ofstream(*status, std::ios::app);
   }
-  const std::optional<Shard> shard = ShardOfEnv();
+  const std::optional<Shard> shard = ShardOfEnv(env);
   if (!shard) {
     std::fprintf(stderr,
                  "run-qemu.sh: TEST_SHARD_INDEX is not a shard of "
                  "TEST_TOTAL_SHARDS=%d\n",
-                 TotalShards());
+                 TotalShards(env));
     return 1;
   }
-  const char *target = std::getenv("TEST_TARGET");
+  const std::optional<std::string> target = env.Get("TEST_TARGET");
   for (const std::string &file : {cpu_budgets, io_budgets}) {
-    if (target != nullptr && !file.empty() && HasLineFor(file, target)) {
+    if (target && !file.empty() && HasLineFor(file, *target)) {
       std::fprintf(stderr,
                    "run-qemu.sh: %s has budget lines in %s and shard_count: "
                    "a budget is for the whole target, not for a shard of it\n",
-                   target, std::filesystem::path(file).filename().c_str());
+                   target->c_str(),
+                   std::filesystem::path(file).filename().c_str());
       return 1;
     }
   }
@@ -254,7 +259,8 @@ int ShardWords(const std::string &cpu_budgets, const std::string &io_budgets) {
   return 0;
 }
 
-int Verdict(const std::string &state, std::string text) {
+int Verdict(const Environment &env, const std::string &state,
+            std::string text) {
   const std::vector<std::string> notes = Lines(state + ".notes");
   std::string_view body = text;
   const bool not_passed = absl::StartsWith(body, "FAIL") ||
@@ -268,7 +274,7 @@ int Verdict(const std::string &state, std::string text) {
   }
   // A shard's verdict says which, so that the verdicts of one target are not
   // read as one run.
-  const std::optional<Shard> shard = ShardOfEnv();
+  const std::optional<Shard> shard = ShardOfEnv(env);
   const std::string which =
       shard ? absl::StrCat(" [shard ", shard->Label(), "]") : "";
   std::printf("%s%s%s\n", text.c_str(), which.c_str(), notes[2].c_str());
@@ -283,12 +289,12 @@ bool IsExecutableFile(const std::string &candidate) {
 
 // Whether `program` is an executable file in a directory of $PATH, as the
 // shell's `command -v` finds it (an empty element is the current directory).
-bool OnPath(std::string_view program) {
-  const char *path = std::getenv("PATH");
-  if (path == nullptr) {
+bool OnPath(const Environment &env, std::string_view program) {
+  const std::optional<std::string> path = env.Get("PATH");
+  if (!path) {
     return false;
   }
-  for (std::string_view dir : absl::StrSplit(path, ':')) {
+  for (std::string_view dir : absl::StrSplit(*path, ':')) {
     if (IsExecutableFile(absl::StrCat(dir.empty() ? "." : dir, "/", program))) {
       return true;
     }
@@ -299,12 +305,12 @@ bool OnPath(std::string_view program) {
 // The taskset to pin with: the file $DCFS_TASKSET names (run-qemu.sh's PATH
 // is a directory of the declared busybox's applets, which has no taskset), or
 // "taskset" when $PATH has one; empty when there is none.
-std::string TasksetProgram() {
-  const char *named = std::getenv("DCFS_TASKSET");
-  if (named != nullptr && named[0] != '\0') {
-    return IsExecutableFile(named) ? named : "";
+std::string TasksetProgram(const Environment &env) {
+  const std::optional<std::string> named = env.Get("DCFS_TASKSET");
+  if (named && !named->empty()) {
+    return IsExecutableFile(*named) ? *named : "";
   }
-  return OnPath("taskset") ? "taskset" : "";
+  return OnPath(env, "taskset") ? "taskset" : "";
 }
 
 // The first CPU of each thread_siblings_list under `sysfs` (cpu<N>/topology/),
@@ -343,9 +349,8 @@ std::vector<int> NonSmtCpus(const std::string &sysfs) {
 // guest ran at under half speed in one run of eight on the executors with no
 // CPU pressure (docs/plan/notes/test-times-2026-12-12.md); the machines
 // differ, and a slow run could not say which it had.
-std::string HostCpu() {
-  const char *path = std::getenv("DCFS_CPUINFO");
-  std::ifstream in(path != nullptr ? path : "/proc/cpuinfo");
+std::string HostCpu(const Environment &env) {
+  std::ifstream in(env.Get("DCFS_CPUINFO").value_or("/proc/cpuinfo"));
   std::string model = "unknown";
   int cpus = 0;
   for (std::string line; std::getline(in, line);) {
@@ -363,16 +368,16 @@ std::string HostCpu() {
 // a directory),
 // and the lines the run's serial log gets, appended to LOG: the host's CPU
 // and the pinning.
-int Taskset(const std::string &sysfs, const std::string &log) {
+int Taskset(const Environment &env, const std::string &sysfs,
+            const std::string &log) {
   std::vector<int> cpus;
-  const std::string taskset = TasksetProgram();
-  const char *pin = std::getenv("DCFS_PIN_NON_SMT");
-  if (pin != nullptr && std::string_view(pin) == "1" && !taskset.empty() &&
-      std::filesystem::is_directory(sysfs)) {
+  const std::string taskset = TasksetProgram(env);
+  const std::optional<std::string> pin = env.Get("DCFS_PIN_NON_SMT");
+  if (pin == "1" && !taskset.empty() && std::filesystem::is_directory(sysfs)) {
     cpus = NonSmtCpus(sysfs);
   }
   std::ofstream out(log, std::ios::app);
-  out << "run-qemu.sh: host CPU: " << HostCpu() << "\n";
+  out << "run-qemu.sh: host CPU: " << HostCpu(env) << "\n";
   if (cpus.empty()) {
     out << "run-qemu.sh: CPU affinity: unpinned\n";
     return 0;
@@ -443,7 +448,8 @@ std::string_view RanCase(std::string_view line) {
 // another is skipped. The child of a run of several boots (it has --log-name)
 // is not compared: its parent compares over all the boots. A log can hold NUL
 // bytes, CRs and colours. A shard's run is held to its own cases (below).
-int Skips(const std::string &args, std::vector<std::string> logs) {
+int Skips(const Environment &env, const std::string &args,
+          std::vector<std::string> logs) {
   std::string list;
   for (std::string_view word : absl::StrSplit(args, ' ', absl::SkipEmpty())) {
     if (word == "--log-name") return 0;
@@ -482,7 +488,7 @@ int Skips(const std::string &args, std::vector<std::string> logs) {
   // In a sharded run (TEST_TOTAL_SHARDS) a listed name with no "[ RUN      ]"
   // line in the logs is another shard's case: it did not start here, so it is
   // not held to skip here.
-  const bool sharded = TotalShards() > 0;
+  const bool sharded = TotalShards(env) > 0;
   auto ours = [&](const std::string &name) {
     return !sharded || absl::c_linear_search(ran, name);
   };
@@ -636,31 +642,36 @@ int Now(bool whole) {
 // DCFS_PIN_NON_SMT=1 asks for it, and its line in LOG. --shard,
 // --skips and --boot-check: see ShardWords, Skips and BootCheck above. --now
 // and --epoch: the wall clock (see Now).
-int main(int argc, char **argv) {
+int main(int argc, char **argv, char **envp) {
+  std::vector<std::string_view> assignments;
+  for (char **entry = envp; *entry != nullptr; ++entry) {
+    assignments.emplace_back(*entry);
+  }
+  const Environment env = Environment::FromAssignments(assignments);
   const std::string mode = argc > 1 ? argv[1] : "";
   if ((mode == "--now" || mode == "--epoch") && argc == 2) {
     return Now(mode == "--epoch");
   }
   if (mode == "--begin" && argc == 3) {
-    return Begin(argv[2]);
+    return Begin(env, argv[2]);
   }
   double start = 0;
   double end = 0;
   if (mode == "--end" && argc == 6 && absl::SimpleAtod(argv[3], &start) &&
       absl::SimpleAtod(argv[4], &end)) {
-    return End(argv[2], start, end, argv[5]);
+    return End(env, argv[2], start, end, argv[5]);
   }
   if (mode == "--verdict" && argc == 4) {
-    return Verdict(argv[2], argv[3]);
+    return Verdict(env, argv[2], argv[3]);
   }
   if (mode == "--taskset" && argc == 4) {
-    return Taskset(argv[2], argv[3]);
+    return Taskset(env, argv[2], argv[3]);
   }
   if (mode == "--shard" && argc == 4) {
-    return ShardWords(argv[2], argv[3]);
+    return ShardWords(env, argv[2], argv[3]);
   }
   if (mode == "--skips" && argc >= 3) {
-    return Skips(argv[2], std::vector<std::string>(argv + 3, argv + argc));
+    return Skips(env, argv[2], std::vector<std::string>(argv + 3, argv + argc));
   }
   if (mode == "--boot-check" && argc == 4) {
     return BootCheck(argv[2], argv[3]);

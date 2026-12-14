@@ -9,6 +9,7 @@
 #include <fstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status_matchers.h"
@@ -19,6 +20,8 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace dcfs {
 namespace {
@@ -28,17 +31,15 @@ namespace fs = std::filesystem;
 class PressureProbeTest : public testing::Test {
  protected:
   void SetUp() override {
-    probe_ = fs::path(getenv("TEST_SRCDIR")) / "pressure_probe";
-    std::string pattern = absl::StrCat(getenv("TEST_TMPDIR"), "/probe.XXXXXX");
+    ASSERT_OK_AND_ASSIGN(env_, testonly::EnvironmentOfThisProcess());
+    probe_ = fs::path(env_.Get("TEST_SRCDIR").value()) / "pressure_probe";
+    std::string pattern =
+        absl::StrCat(env_.Get("TEST_TMPDIR").value(), "/probe.XXXXXX");
     ASSERT_NE(mkdtemp(pattern.data()), nullptr);
     work_ = pattern;
   }
 
-  void TearDown() override {
-    unsetenv("DCFS_PRESSURE_FILE");
-    unsetenv("DCFS_IO_PRESSURE_FILE");
-    fs::remove_all(work_);
-  }
+  void TearDown() override { fs::remove_all(work_); }
 
   std::string Write(std::string_view content, std::string_view name = "psi") {
     const fs::path path = work_ / name;
@@ -59,9 +60,11 @@ class PressureProbeTest : public testing::Test {
     std::vector<std::string> argv = {"sh", "-c",
                                      "exec \"$0\" \"$@\" 2>\"$ERR\"", probe_};
     argv.insert(argv.end(), args.begin(), args.end());
-    setenv("ERR", err_path.c_str(), 1);
+    const std::vector<std::pair<std::string, std::string>> variables =
+        env_.With("ERR", err_path).Entries();
     absl::StatusOr<ProgramRun> run =
-        RunProgram("/bin/sh", argv, Capture::kStdout);
+        RunProgram("/bin/sh", argv, Capture::kStdout,
+                   {.environment = variables, .replace_environment = true});
     EXPECT_THAT(run, absl_testing::IsOk());
     if (!run.ok()) {
       return {};
@@ -75,6 +78,8 @@ class PressureProbeTest : public testing::Test {
 
   fs::path work_;
   std::string probe_;
+  // What the probe runs with: this process's own, less what a test changes.
+  testonly::Environment env_;
 };
 
 std::string Psi(std::string_view total) {
@@ -90,8 +95,8 @@ class PressureRunTest : public PressureProbeTest {
  protected:
   void SetUp() override {
     PressureProbeTest::SetUp();
-    setenv("DCFS_PRESSURE_FILE", Write(Psi("100"), "cpu").c_str(), 1);
-    setenv("DCFS_IO_PRESSURE_FILE", Write(Psi("50"), "io").c_str(), 1);
+    env_ = env_.With("DCFS_PRESSURE_FILE", Write(Psi("100"), "cpu"));
+    env_ = env_.With("DCFS_IO_PRESSURE_FILE", Write(Psi("50"), "io"));
     state_ = work_ / "state";
   }
 
@@ -279,7 +284,7 @@ TEST_F(PressureRunTest, WithoutAnEndAVerdictIsTheTextAlone) {
 }
 
 TEST_F(PressureRunTest, AHostWithoutPressureFilesSaysNotAvailable) {
-  setenv("DCFS_PRESSURE_FILE", (work_ / "none").c_str(), 1);
+  env_ = env_.With("DCFS_PRESSURE_FILE", (work_ / "none").string());
   EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
   const Outcome outcome =
       Probe({"--end", state_, "1000", "1010", work_ / "log"});
@@ -305,26 +310,17 @@ class TasksetTest : public PressureProbeTest {
  protected:
   void SetUp() override {
     PressureProbeTest::SetUp();
-    saved_path_ = getenv("PATH") != nullptr ? getenv("PATH") : "";
     fs::create_directories(work_ / "bin");
     std::ofstream(work_ / "bin" / "taskset") << "taskset";
     fs::permissions(work_ / "bin" / "taskset", fs::perms::owner_all);
-    setenv("PATH", (work_ / "bin").c_str(), 1);
+    env_ = env_.With("PATH", (work_ / "bin").string());
     sysfs_ = work_ / "cpu";
     log_ = work_ / "log";
-    setenv("DCFS_PIN_NON_SMT", "1", 1);
+    env_ = env_.With("DCFS_PIN_NON_SMT", "1");
     std::ofstream(work_ / "cpuinfo")
         << "processor\t: 0\nmodel name\t: Fake 9000 64-Core\n\n"
         << "processor\t: 1\nmodel name\t: Fake 9000 64-Core\n";
-    setenv("DCFS_CPUINFO", (work_ / "cpuinfo").c_str(), 1);
-  }
-
-  void TearDown() override {
-    setenv("PATH", saved_path_.c_str(), 1);
-    unsetenv("DCFS_PIN_NON_SMT");
-    unsetenv("DCFS_TASKSET");
-    unsetenv("DCFS_CPUINFO");
-    PressureProbeTest::TearDown();
+    env_ = env_.With("DCFS_CPUINFO", (work_ / "cpuinfo").string());
   }
 
   void Cpu(std::string_view name, std::string_view siblings) {
@@ -343,7 +339,6 @@ class TasksetTest : public PressureProbeTest {
 
   fs::path sysfs_;
   fs::path log_;
-  std::string saved_path_;
 };
 
 TEST_F(TasksetTest, PinsToTheFirstCpuOfEachSiblingGroup) {
@@ -371,20 +366,20 @@ TEST_F(TasksetTest, SortsNumericallyAndUniquely) {
 TEST_F(TasksetTest, IsOffUnlessAskedFor) {
   Cpu("cpu0", "0-1");
   for (const char *value : {"0", "", "yes"}) {
-    setenv("DCFS_PIN_NON_SMT", value, 1);
+    env_ = env_.With("DCFS_PIN_NON_SMT", value);
     fs::remove(log_);
     EXPECT_EQ(Taskset().out, "") << value;
     EXPECT_EQ(Log(), absl::StrCat(kHostCpu, kUnpinned)) << value;
   }
-  unsetenv("DCFS_PIN_NON_SMT");
+  env_ = env_.Without("DCFS_PIN_NON_SMT");
   fs::remove(log_);
   EXPECT_EQ(Taskset().out, "");
   EXPECT_EQ(Log(), absl::StrCat(kHostCpu, kUnpinned));
 }
 
 TEST_F(TasksetTest, ACpuinfoThatCannotBeReadIsAnUnknownHostCpu) {
-  setenv("DCFS_CPUINFO", (work_ / "absent").c_str(), 1);
-  unsetenv("DCFS_PIN_NON_SMT");
+  env_ = env_.With("DCFS_CPUINFO", (work_ / "absent").string());
+  env_ = env_.Without("DCFS_PIN_NON_SMT");
   EXPECT_EQ(Taskset().exit_code, 0);
   EXPECT_EQ(Log(), absl::StrCat("run-qemu.sh: host CPU: unknown (0 listed)\n",
                                 kUnpinned));
@@ -443,13 +438,13 @@ TEST_F(TasksetTest, ANamedTasksetNeedsNoPath) {
   const fs::path named = work_ / "named-taskset";
   std::ofstream(named) << "taskset";
   fs::permissions(named, fs::perms::owner_all);
-  setenv("DCFS_TASKSET", named.c_str(), 1);
+  env_ = env_.With("DCFS_TASKSET", named.string());
   EXPECT_EQ(Taskset().out, absl::StrCat(named.string(), " -c 0\n"));
 }
 
 TEST_F(TasksetTest, ANamedTasksetThatCannotRunIsNoTaskset) {
   Cpu("cpu0", "0-1");
-  setenv("DCFS_TASKSET", (work_ / "absent").c_str(), 1);
+  env_ = env_.With("DCFS_TASKSET", (work_ / "absent").string());
   EXPECT_EQ(Taskset().out, "");
   EXPECT_EQ(Log(), absl::StrCat(kHostCpu, kUnpinned));
 }
@@ -457,7 +452,7 @@ TEST_F(TasksetTest, ANamedTasksetThatCannotRunIsNoTaskset) {
 TEST_F(TasksetTest, AnEmptyPathElementIsTheCurrentDirectory) {
   Cpu("cpu0", "0-1");
   fs::remove(work_ / "bin" / "taskset");
-  setenv("PATH", ":/nonexistent", 1);
+  env_ = env_.With("PATH", ":/nonexistent");
   EXPECT_EQ(Taskset().out, "");
   EXPECT_EQ(Log(), absl::StrCat(kHostCpu, kUnpinned));
 }
