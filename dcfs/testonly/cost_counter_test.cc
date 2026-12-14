@@ -220,6 +220,91 @@ TEST_F(CostCounterTest, AStepAfterTheReplyIsWrittenAtTheRequestsEnd) {
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("steps 1\n"));
 }
 
+// Every kind of change after the reply is what the end writes: a transaction,
+// and a backing call, as a step.
+TEST_F(CostCounterTest, ATransactionAfterTheReplyIsWrittenAtTheRequestsEnd) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor inotify,
+                       syscalls::inotify_init1(IN_NONBLOCK));
+  ASSERT_THAT(
+      syscalls::inotify_add_watch(inotify, dir_path_, IN_CREATE | IN_MOVED_TO),
+      IsOk());
+  CostCounter counter(dir_, "c");
+  Request(counter, events::Op::kLookup,
+          [&counter] { counter.SqliteTransaction(/*durable=*/false); });
+  EXPECT_THAT(
+      DirectoryEvents(inotify),
+      ::absl_testing::IsOkAndHolds(ElementsAre(
+          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"),
+          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"))));
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(counter.Text()));
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("transactions 1\n"));
+}
+
+TEST_F(CostCounterTest, ABackingCallAfterTheReplyIsWrittenAtTheRequestsEnd) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor inotify,
+                       syscalls::inotify_init1(IN_NONBLOCK));
+  ASSERT_THAT(
+      syscalls::inotify_add_watch(inotify, dir_path_, IN_CREATE | IN_MOVED_TO),
+      IsOk());
+  CostCounter counter(dir_, "c");
+  Request(counter, events::Op::kLookup, [this, &counter] {
+    counter.BackingCall(ctx_, "StatFd", absl::SourceLocation::current());
+  });
+  EXPECT_THAT(
+      DirectoryEvents(inotify),
+      ::absl_testing::IsOkAndHolds(ElementsAre(
+          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"),
+          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"))));
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(counter.Text()));
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("backing_calls 1\n"));
+}
+
+// A request that never replies through the checked path (fuse_ops.cc's
+// Forget: FUSE has no reply for it) is begun and ended, and its end is the
+// one write it gets.
+TEST_F(CostCounterTest, ARequestWithNoReplyIsWrittenAtItsEnd) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor inotify,
+                       syscalls::inotify_init1(IN_NONBLOCK));
+  ASSERT_THAT(
+      syscalls::inotify_add_watch(inotify, dir_path_, IN_CREATE | IN_MOVED_TO),
+      IsOk());
+  CostCounter counter(dir_, "c");
+  FakeBookkeeping fs;
+  events::Request request{.op = events::Op::kForget};
+  counter.CheckRequestBegin(ctx_, fs, request);
+  counter.CheckRequestEnd(ctx_, fs, request);
+  EXPECT_THAT(
+      DirectoryEvents(inotify),
+      ::absl_testing::IsOkAndHolds(ElementsAre(
+          absl::StrCat(IN_CREATE, " c.tmp"), absl::StrCat(IN_MOVED_TO, " c"))));
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(counter.Text()));
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("request.FORGET 1\n"));
+}
+
+// A publish that fails leaves the counts changed: the next end writes them.
+TEST_F(CostCounterTest, AFailedWriteIsMadeUpAtTheNextEnd) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), CountersPath() + ".tmp", 0700),
+              IsOk());
+  CostCounter counter(dir_, "c");
+  FakeBookkeeping fs;
+  events::Request request{.op = events::Op::kLookup};
+  counter.CheckRequestBegin(ctx_, fs, request);
+  counter.Replied(ctx_, 0);
+  counter.SqliteStep("SELECT 1");
+  counter.CheckRequestEnd(ctx_, fs, request);
+  EXPECT_THAT(ReadFileToString(CountersPath()), Not(::absl_testing::IsOk()));
+  ASSERT_THAT(
+      backing::Unlinkat(DirFd::Cwd(), CountersPath() + ".tmp", AT_REMOVEDIR),
+      IsOk());
+  counter.CheckRequestEnd(ctx_, fs, request);
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(counter.Text()));
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("steps 1\n"));
+}
+
 // A report file (the daemon's own file in $DCFS_COUNTERS_DIR) is written at
 // the durable points only, never per request: a request, with work after its
 // reply, makes no CREATE or MOVED_TO; the next durable point makes one pair,
