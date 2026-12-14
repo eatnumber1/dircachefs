@@ -423,6 +423,16 @@ TEST_F(XfstestsShardTest, TheShardsAreToldTheHeavyTestsOfTheBuild) {
   EXPECT_EQ(targets.size(), expected) << "a guest of a test that is not heavy";
 }
 
+// generic/551 (aio direct-I/O stress) takes minutes on every file system
+// (1,457 s of btrfs's shard 21): it has a guest of its own and is in no shard.
+TEST_F(XfstestsShardTest, TheAioStressCaseHasAGuestOfItsOwn) {
+  const char *heavy = getenv("XFSTESTS_HEAVY");
+  ASSERT_NE(heavy, nullptr);
+  const std::vector<std::string> ids =
+      absl::StrSplit(heavy, ',', absl::SkipEmpty());
+  EXPECT_TRUE(absl::c_linear_search(ids, "generic/551"));
+}
+
 // A reason listed once for each environment (`qemu: R1 || uml: R2`) is judged
 // by the guest's own: generic/001 is skipped where dax is the reason and kept
 // where the huge page size is; a line that does not start with a prefix is one
