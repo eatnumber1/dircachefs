@@ -5499,6 +5499,56 @@ TEST(QuestionTest, TheLogsOfAShardedTestAreItsOwn) {
       << FormatReport(*report);
 }
 
+// Labels that share a prefix (//dcfs:foo_test and //dcfs:foo_test_b) each read
+// only their own log.
+TEST(QuestionTest, TargetsWhoseLabelsShareAPrefixEachReadTheirOwnLog) {
+  ScriptedRunner runner = CaseVariantRunner(kNewCaseHunk, "", "FooTest.Old");
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  runner.graph = {TestRule("//dcfs:foo_test", {"//dcfs:foo_test.cc"}),
+                  TestRule("//dcfs:foo_test_b", {"//dcfs:foo_test.cc"})};
+  runner.written_by_test.erase(kVariantXml);
+  runner.files.erase(kVariantXml);
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           absl::StrCat(LogOf("//dcfs:foo_test_b", Failed("FooTest.New")),
+                        LogOf("//dcfs:foo_test", Failed("FooTest.Old")),
+                        "//dcfs:foo_test                FAILED in 1s\n"
+                        "//dcfs:foo_test_b              FAILED in 1s\n"));
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.cc", "dcfs/BUILD.bazel"};
+  absl::StatusOr<Report> report = Check(runner, options);
+  ASSERT_TRUE(report.ok()) << report.status();
+  EXPECT_THAT(report->red_by_case, ElementsAre("//dcfs:foo_test_b"))
+      << FormatReport(*report);
+  EXPECT_THAT(report->red_in_unchanged_cases, ElementsAre("//dcfs:foo_test"))
+      << FormatReport(*report);
+}
+
+// A sharded target prints a log per shard: the changed case may fail in the
+// second, so reading only the first block would miss it.
+TEST(QuestionTest, EveryShardBlockOfAShardedTargetIsRead) {
+  ScriptedRunner runner = CaseVariantRunner(kNewCaseHunk, "", "FooTest.Old");
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  runner.written_by_test.erase(kVariantXml);
+  runner.files.erase(kVariantXml);
+  runner.test_results[kFirstSha] =
+      Exit(kBazelTestsFailed,
+           absl::StrCat(
+               LogOf("//dcfs:foo_test (shard 1 of 2)", Failed("FooTest.Old")),
+               LogOf("//dcfs:foo_test (shard 2 of 2)", Failed("FooTest.New")),
+               "//dcfs:foo_test                FAILED in 1s\n"));
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.cc", "dcfs/BUILD.bazel"};
+  absl::StatusOr<Report> report = Check(runner, options);
+  ASSERT_TRUE(report.ok()) << report.status();
+  EXPECT_THAT(report->red_by_case, Contains("//dcfs:foo_test"))
+      << FormatReport(*report);
+  EXPECT_THAT(report->red_in_unchanged_cases, IsEmpty())
+      << FormatReport(*report);
+}
+
 // ... and the log of another failed target gives no case to this one.
 TEST(QuestionTest, ACaseOfAnotherTargetsLogIsNotThisTargetsFailure) {
   ScriptedRunner runner = CaseVariantRunner(kNewCaseHunk, "", "FooTest.Old");
