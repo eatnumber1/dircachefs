@@ -39,6 +39,7 @@ enum CostOffset {
   kMappingHost,
   kInodeMode,
   kPageHead,
+  kSbMagic,
   kOffsetCount
 };
 

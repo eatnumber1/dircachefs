@@ -107,16 +107,31 @@ bool UnderCachePrefix(int fd) {
   return target.ok() && target->starts_with(prefix);
 }
 
+// Whether `dir` is $DCFS_COUNTERS_DIR: the testonly daemon's counters files
+// (dcfs/testonly/cost_counter.cc) are made there by renames of their own, at
+// every request, which are not the daemon's protocol: a hold stops at the
+// renames of the daemon's own files, not at its bookkeeping.
+bool IsCountersDir(DirFd dir) {
+  const FileDescriptor *fd = dir.descriptor();
+  std::string counters = Env("DCFS_COUNTERS_DIR");
+  if (fd == nullptr || counters.empty()) return false;
+  absl::StatusOr<struct stat> held = backing::Fstat(*fd);
+  absl::StatusOr<struct stat> named = backing::Fstatat(DirFd::Cwd(), counters);
+  return held.ok() && named.ok() && held->st_dev == named->st_dev &&
+         held->st_ino == named->st_ino;
+}
+
 }  // namespace
 
 absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,
                            DirFd newdirfd, std::string_view newpath,
                            unsigned int flags) {
-  if (Armed()) Hold('R');
+  bool bookkeeping = IsCountersDir(newdirfd);
+  if (!bookkeeping && Armed()) Hold('R');
   absl::Status renamed =
       RealRenameat2(olddirfd, oldpath, newdirfd, newpath, flags);
   std::string after = HoldPath("after_rename");
-  if (Armed() && syscalls::stat(after).ok()) Hold('r');
+  if (!bookkeeping && Armed() && syscalls::stat(after).ok()) Hold('r');
   return renamed;
 }
 

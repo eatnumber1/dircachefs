@@ -241,7 +241,7 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
       "ext4_io_end.inode",   "bio.bi_io_vec",
       "bio_vec.bv_page",     "page.mapping",
       "address_space.host",  "inode.i_mode",
-      "page.compound_head"};
+      "page.compound_head",  "super_block.s_magic"};
   for (size_t i = 0; i < fields.size(); ++i) {
     if (!layout.contains(fields[i]))
       return dcfs::InvalidArgumentErrorBuilder()

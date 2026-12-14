@@ -477,6 +477,65 @@ TEST(CostCollectionGuestTest, PipeWritesDoNotFillThePerFileRows) {
   ExpectHeaderAtLeast(report, 0, 0, 200, 200);
 }
 
+// A file on tmpfs (the guest's /tmp) is one the reports never keep a row for
+// (SumVfsFiles: it has no device of its own), and
+// the testonly daemon makes a new one at each write of its counters file
+// (dcfs/testonly/cost_counter.cc), tens of thousands in a long guest: a name
+// and a per-file row for each would fill any map. The total counts every
+// write. 200 files exceed the 64 rows the map holds.
+TEST(CostCollectionGuestTest, WritesToTmpfsFilesDoNotFillThePerFileRows) {
+  ASSERT_OK_AND_ASSIGN(auto device,
+                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+  ASSERT_OK_AND_ASSIGN(
+      auto st,
+      dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), std::getenv("COST_CGROUP")));
+  ASSERT_THAT(
+      dcfs::testonly::RunCommand(
+          {kHelper, "start", std::string(absl::StripAsciiWhitespace(device)),
+           absl::StrCat(st.st_ino), "8192", "64"}),
+      IsOk());
+  auto finish = absl::Cleanup([] {
+    EXPECT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
+  });
+  for (int i = 0; i < 200; ++i) {
+    ASSERT_THAT(dcfs::testonly::WriteStringToFile(
+                    absl::StrCat("/tmp/no-device-", i), "x"),
+                IsOk());
+  }
+  std::move(finish).Invoke();
+  ASSERT_OK_AND_ASSIGN(auto report,
+                       dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+  ExpectHeaderAtLeast(report, 0, 0, 200, 200);
+}
+
+// Only tmpfs is left out: a file of another filesystem with an anonymous
+// device number (btrfs is one; procfs is the one every guest has) keeps its
+// per-file row, with its name.
+TEST(CostCollectionGuestTest,
+     WritesToAnAnonymousDeviceFileOtherThanTmpfsHaveARow) {
+  ASSERT_OK_AND_ASSIGN(auto device,
+                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+  ASSERT_OK_AND_ASSIGN(
+      auto st,
+      dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), std::getenv("COST_CGROUP")));
+  ASSERT_THAT(
+      dcfs::testonly::RunCommand(
+          {kHelper, "start", std::string(absl::StripAsciiWhitespace(device)),
+           absl::StrCat(st.st_ino), "8192", "64"}),
+      IsOk());
+  auto finish = absl::Cleanup([] {
+    EXPECT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
+  });
+  WriteControl("/proc/sys/vm/drop_caches", "1");
+  std::move(finish).Invoke();
+  ASSERT_OK_AND_ASSIGN(auto report,
+                       dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+  EXPECT_THAT(absl::StrSplit(report, '\n'),
+              Contains(AllOf(HasSubstr("COST-FILE-VFS-WRITE file=0:"),
+                             HasSubstr("/drop_caches bytes=1 count=1"))))
+      << report;
+}
+
 TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
   const char *cgroup = std::getenv("COST_CGROUP");
   ASSERT_NE(cgroup, nullptr);

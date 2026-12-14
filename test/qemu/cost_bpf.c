@@ -122,6 +122,18 @@ INLINE struct CostKey identity(u64 inode, const struct CostConfig *c) {
   return key;
 }
 
+// A file on tmpfs has neither a name nor a per-file row: the reports drop its
+// rows (SumVfsFiles: tmpfs has no device of its own), no bio is its own, and a
+// harness that makes a new file at every write (the testonly daemon's
+// counters, dcfs/testonly/cost_counter.cc) would otherwise fill the maps. The
+// VFS meter's total still counts its calls. Only tmpfs: btrfs and the other
+// filesystems of an anonymous device number keep both.
+// include/uapi/linux/magic.h: TMPFS_MAGIC.
+INLINE int on_tmpfs(u64 inode, const struct CostConfig *c) {
+  return pointer(pointer(inode, c->offsets[kInodeSb]), c->offsets[kSbMagic]) ==
+         0x01021994;
+}
+
 __attribute__((section("file_open"))) int on_file_open(u64 *regs) {
   struct CostConfig *c = config();
   if (!c) {
@@ -131,7 +143,9 @@ __attribute__((section("file_open"))) int on_file_open(u64 *regs) {
   // Linux arch/x86/include/asm/ptrace.h, pt_regs: di is the 15th u64.
   u64 file = regs[14];
   if (current_cgroup() != c->cgroup) return 0;
-  struct CostKey key = identity(pointer(file, c->offsets[kFileInode]), c);
+  u64 inode = pointer(file, c->offsets[kFileInode]);
+  if (on_tmpfs(inode, c)) return 0;
+  struct CostKey key = identity(inode, c);
   u64 name = pointer(file, c->offsets[kFileDentry]) + c->offsets[kDentryName];
   u32 length = word(name, c->offsets[kNameLength]);
   // Four literal bytes in SQLite's '-shm' suffix, independent of filename
@@ -277,10 +291,12 @@ __attribute__((section("vfs_entry"))) int on_vfs_entry(u64 *regs) {
     lost();
   struct CostTask task = {};
   if ((mode & 0170000) == 0100000) {
-    struct CostKey key = identity(inode, c);
-    task.dev = key.dev;
-    task.inode = key.inode;
-    task.generation = key.generation;
+    if (!on_tmpfs(inode, c)) {
+      struct CostKey key = identity(inode, c);
+      task.dev = key.dev;
+      task.inode = key.inode;
+      task.generation = key.generation;
+    }
   }
   u64 pid = current_pid_tgid() & kPidMask;
   if (update((void *)kCostMapPerTask, &pid, &task, 0)) lost();  // BPF_ANY
