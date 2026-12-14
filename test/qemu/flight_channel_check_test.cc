@@ -21,12 +21,18 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/subprocess.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 #include "test/qemu/flight_channel_pattern.h"
 
 namespace dcfs {
 namespace {
+
+using ::dcfs::testonly::Environment;
+using ::dcfs::testonly::EnvironmentOfThisProcess;
 
 namespace fs = std::filesystem;
 
@@ -40,8 +46,12 @@ constexpr size_t kFlippedByte = 12345;
 class FlightChannelCheckTest : public testing::Test {
  protected:
   void SetUp() override {
-    check_ = fs::path(getenv("TEST_SRCDIR")) / "flight_channel_check";
-    std::string pattern = absl::StrCat(getenv("TEST_TMPDIR"), "/flight.XXXXXX");
+    ASSERT_OK_AND_ASSIGN(const Environment environment,
+                         EnvironmentOfThisProcess());
+    check_ = fs::path(environment.Get("TEST_SRCDIR").value_or("")) /
+             "flight_channel_check";
+    std::string pattern = absl::StrCat(
+        environment.Get("TEST_TMPDIR").value_or(""), "/flight.XXXXXX");
     ASSERT_NE(mkdtemp(pattern.data()), nullptr);
     work_ = pattern;
   }

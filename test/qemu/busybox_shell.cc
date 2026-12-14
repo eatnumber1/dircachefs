@@ -9,6 +9,7 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -16,8 +17,11 @@
 #include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 #include "test/qemu/spawn.h"
 
 namespace dcfs::testonly {
@@ -34,12 +38,13 @@ absl::Status FromError(std::string_view what, const std::error_code &error) {
 
 absl::StatusOr<BusyboxShell> BusyboxShell::Create(
     const std::vector<std::string> &applets) {
-  const char *busybox = getenv("BUSYBOX");
-  const char *tmp = getenv("TEST_TMPDIR");
-  if (busybox == nullptr || tmp == nullptr) {
+  ASSIGN_OR_RETURN(Environment environment, EnvironmentOfThisProcess());
+  const std::optional<std::string> busybox = environment.Get("BUSYBOX");
+  const std::optional<std::string> tmp = environment.Get("TEST_TMPDIR");
+  if (!busybox || !tmp) {
     return absl::FailedPreconditionError("BUSYBOX and TEST_TMPDIR are unset");
   }
-  std::string pattern = absl::StrCat(tmp, "/shell.XXXXXX");
+  std::string pattern = absl::StrCat(*tmp, "/shell.XXXXXX");
   if (mkdtemp(pattern.data()) == nullptr) {
     return absl::InternalError(absl::StrCat("mkdtemp ", pattern));
   }
@@ -47,7 +52,7 @@ absl::StatusOr<BusyboxShell> BusyboxShell::Create(
   std::error_code error;
   fs::create_directory(shell.Path("bin"), error);
   if (error) return FromError("mkdir bin", error);
-  fs::copy_file(fs::absolute(busybox), shell.Path("bin/busybox"), error);
+  fs::copy_file(fs::absolute(*busybox), shell.Path("bin/busybox"), error);
   if (error) return FromError("copy busybox", error);
   for (const std::string &applet : applets) {
     fs::create_symlink("busybox", shell.Path(absl::StrCat("bin/", applet)),

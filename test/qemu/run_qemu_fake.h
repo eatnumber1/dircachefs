@@ -16,25 +16,21 @@
 #include <utility>
 #include <vector>
 
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "gtest/gtest.h"
 #include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace dcfs::testonly {
 
 class RunQemuFake : public testing::Test {
  protected:
   void SetUp() override {
-    // Read here and not through EnvironmentOfThisProcess: a host test may not
-    // link the syscalls wrappers that one reads with.
-    std::ifstream in("/proc/self/environ", std::ios::binary);
-    const std::string text((std::istreambuf_iterator<char>(in)),
-                           std::istreambuf_iterator<char>());
-    ASSERT_FALSE(text.empty()) << "cannot read /proc/self/environ";
-    const std::vector<std::string_view> assignments =
-        absl::StrSplit(text, '\0', absl::SkipEmpty());
-    environment_ = Environment::FromAssignments(assignments);
+    absl::StatusOr<Environment> environment = EnvironmentOfThisProcess();
+    ASSERT_TRUE(environment.ok()) << environment.status();
+    environment_ = *std::move(environment);
     work_ = std::filesystem::path(Variable("TEST_TMPDIR")) / "nul";
     std::filesystem::remove_all(work_);
     std::filesystem::create_directories(work_ / "out");

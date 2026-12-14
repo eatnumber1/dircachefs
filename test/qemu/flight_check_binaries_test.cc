@@ -21,14 +21,20 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/subprocess.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 #include "test/qemu/flight_decoder_test_helpers.h"
 #include "test/qemu/flight_stream.h"
 #include "test/qemu/guest/flight_recorder.h"
 
 namespace dcfs {
 namespace {
+
+using ::dcfs::testonly::Environment;
+using ::dcfs::testonly::EnvironmentOfThisProcess;
 
 namespace fs = std::filesystem;
 
@@ -45,7 +51,11 @@ struct Result {
 class FlightRecorderCheckBinaryTest : public testing::Test {
  protected:
   void SetUp() override {
-    std::string pattern = absl::StrCat(getenv("TEST_TMPDIR"), "/flight.XXXXXX");
+    ASSERT_OK_AND_ASSIGN(const Environment environment,
+                         EnvironmentOfThisProcess());
+    srcdir_ = environment.Get("TEST_SRCDIR").value_or("");
+    std::string pattern = absl::StrCat(
+        environment.Get("TEST_TMPDIR").value_or(""), "/flight.XXXXXX");
     ASSERT_NE(mkdtemp(pattern.data()), nullptr);
     work_ = pattern;
   }
@@ -60,7 +70,7 @@ class FlightRecorderCheckBinaryTest : public testing::Test {
   // arguments at all if `mode` is empty).
   Result Run(const char *program, const std::string &mode,
              const std::string &log_name) {
-    const fs::path path = fs::path(getenv("TEST_SRCDIR")) / program;
+    const fs::path path = fs::path(srcdir_) / program;
     const std::string err_path = work_ / "err";
     // $0 is the file for standard error, "$@" the command.
     std::vector<std::string> argv = {"sh", "-c", R"(exec "$@" 2>"$0")",
@@ -84,6 +94,7 @@ class FlightRecorderCheckBinaryTest : public testing::Test {
   }
 
   fs::path work_;
+  std::string srcdir_;  // TEST_SRCDIR
 };
 
 // The time stamps (in the units of the trace clock; only their order matters

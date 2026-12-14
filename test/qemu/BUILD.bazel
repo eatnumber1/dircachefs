@@ -731,6 +731,8 @@ qemu_cc_test(
     srcs = ["flight_channel_check_test.cc"],
     data = [":flight_channel_check"],
     deps = [
+        ":environment",
+        ":environment_of_this_process",
         ":flight_channel_pattern",
         "//dcfs:subprocess",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -1041,10 +1043,13 @@ qemu_cc_test(
         ":flight_recorder_markers_check",
     ],
     deps = [
+        ":environment",
+        ":environment_of_this_process",
         ":flight_decoder_test_helpers",
         ":flight_recorder_names",
         ":flight_stream",
         "//dcfs:subprocess",
+        "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -3771,6 +3776,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":environment",
+        ":environment_of_this_process",
         "@absl//absl/strings",
         "@googletest//:gtest",
     ],
@@ -4370,8 +4376,12 @@ cc_library(
     srcs = ["busybox_shell.cc"],
     hdrs = ["busybox_shell.h"],
     deps = [
+        ":environment",
+        ":environment_of_this_process",
         ":spawn",
+        "//dcfs:status",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
@@ -6240,8 +6250,7 @@ cc_library(
     hdrs = ["environment_of_this_process.h"],
     deps = [
         ":environment",
-        "//dcfs/testonly:files",
-        "@absl//absl/status:status_macros",
+        "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
