@@ -1152,11 +1152,12 @@ qemu_cc_test(
 )
 
 # Every syscall goes through dcfs/syscalls.h (docs/style.md 1.5): no raw libc
-# call outside dcfs/syscalls.cc in any C++ file. The finder's own unit tests
-# are one target; the scan of the tree (dcfs/, dcfs/testonly/, bench/) fails
-# on any raw call.
-# tools/*.c are C programs run in the guest and are not scanned; a C++ file
-# added to tools/ needs a filegroup like the other packages' cxx_sources.
+# call outside dcfs/syscalls.cc in any C++ file of ours. The finder's own
+# unit tests are one target; the scan of the tree fails on a raw call beyond
+# the per-file counts of raw_syscalls_known.txt, which only shrink.
+# tools/*.c are C programs run in the guest and are not scanned; a package
+# with C++ needs an all_cxx_sources filegroup (repo_shape checks) and a line
+# here.
 py_test(
     name = "raw_syscalls_finder_test",
     size = "small",
@@ -1166,6 +1167,19 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+RAW_SYSCALLS_SOURCES = [
+    ":all_cxx_sources",
+    "//bench:all_cxx_sources",
+    "//dcfs:all_cxx_sources",
+    "//dcfs/testonly:all_cxx_sources",
+    "//test/qemu:all_cxx_sources",
+    "//tools/agents:all_cxx_sources",
+    "//tools/dedup:all_cxx_sources",
+    "//tools/mutation:all_cxx_sources",
+    "//tools/style_matchers:cxx_sources",
+    "//tools/warnings:all_cxx_sources",
+]
+
 py_test(
     name = "raw_syscalls_test",
     size = "small",
@@ -1174,18 +1188,12 @@ py_test(
     args = [
         "--scan",
         "$(location raw_syscalls_names.txt)",
-        "$(locations //dcfs:cxx_sources)",
-        "$(locations //dcfs/testonly:cxx_sources)",
-        "$(locations //test/qemu:cxx_sources)",
-        "$(locations //bench:cxx_sources)",
-    ],
+        "$(location raw_syscalls_known.txt)",
+    ] + ["$(locations %s)" % s for s in RAW_SYSCALLS_SOURCES],
     data = [
+        "raw_syscalls_known.txt",
         "raw_syscalls_names.txt",
-        "//bench:cxx_sources",
-        "//dcfs:cxx_sources",
-        "//dcfs/testonly:cxx_sources",
-        "//test/qemu:cxx_sources",
-    ],
+    ] + RAW_SYSCALLS_SOURCES,
     main = "raw_syscalls_test.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )

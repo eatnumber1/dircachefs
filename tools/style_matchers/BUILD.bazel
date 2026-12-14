@@ -81,3 +81,11 @@ style_findings(
     targets = [":tidy_fixtures"],
     visibility = ["//tools:__pkg__"],
 )
+
+# Every C++ file of the package, fixtures included, for
+# //tools:raw_syscalls_test (the fixtures' raw calls are on its list).
+filegroup(
+    name = "cxx_sources",
+    srcs = glob(["**/*.cc"]),
+    visibility = ["//tools:__pkg__"],
+)

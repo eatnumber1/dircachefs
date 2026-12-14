@@ -22,11 +22,24 @@ without `std::` (a using-declaration), a raw string literal containing a
 quote, and a call whose name is a local function or lambda of the same
 spelling (a false positive: rename it).
 
-Scanned: the C++ of dcfs/, dcfs/testonly/, bench/ and test/qemu/guest/.
+Scanned: all our C++ (every package outside third_party/): dcfs/,
+dcfs/testonly/, bench/, test/qemu/ (with guest/ and testdata/), tools/ and
+tools/agents, dedup, mutation, style_matchers and warnings.
 Excluded: dcfs/syscalls.cc, dcfs/syscalls_process.cc and dcfs/syscalls_flock.cc
 (the wrappers) and their headers.
 Not scanned: tools/fhtest.c and tools/testutil.c (C programs run in the
 guest) and tools/banned_symbols_fixture.cc (it has banned calls on purpose).
+
+The findings of a file that predates the widening are counted in
+tools/raw_syscalls_known.txt (`path count`, sorted): a file fails when it
+has more findings than its count, when it is not on the list and has any,
+and when its count is higher than its findings. The list only shrinks: lower
+a count as findings go, and remove the row at zero. Migrate to
+//dcfs/testonly:files (ReadFileToString, WriteStringToFile, ListDirectory,
+ListTree, RemoveAll, FileSize, MakeTempDirectory) for file and directory
+use, and to dcfs::syscalls for the rest
+(russ, 2026-12-14: everything goes through //dcfs:syscalls; a non-production
+wrapper belongs in //dcfs/testonly:files).
 """
 
 import re
@@ -40,7 +53,14 @@ EXCLUDED = (
     "dcfs/syscalls_process.h",
     "dcfs/syscalls_flock.cc",
     "dcfs/syscalls_flock.h",
+    "tools/banned_symbols_fixture.cc",
 )
+
+KNOWN_LIST = "tools/raw_syscalls_known.txt"
+MIGRATE = ("use //dcfs/testonly:files (read: ReadFileToString; write: "
+           "WriteStringToFile; list: ListDirectory/ListTree; remove: "
+           "RemoveAll; size: FileSize; temp dir: MakeTempDirectory) or "
+           "dcfs::syscalls (the rest)")
 
 
 def load_names(path):
@@ -192,26 +212,84 @@ class FinderTest(unittest.TestCase):
         self.assertEqual(found("clock_->TimeNow(); ctx.clock->TimeNow();"), [])
         self.assertEqual(found("// absl::Now()"), [])
 
+    def test_a_file_with_more_findings_than_its_count_fails(self):
+        problems = judge({"a.cc": [(1, "open"), (2, "close")]}, {"a.cc": 1})
+        self.assertEqual(3, len(problems), problems)
+        self.assertIn("a.cc: 2 raw calls, 1 known", problems[2])
+        self.assertIn("//dcfs/testonly:files", problems[2])
+        self.assertIn("dcfs::syscalls", problems[2])
+
+    def test_a_file_off_the_list_with_findings_fails(self):
+        problems = judge({"a.cc": [(1, "open")]}, {})
+        self.assertEqual(2, len(problems), problems)
+        self.assertIn("not on tools/raw_syscalls_known.txt", problems[1])
+
+    def test_a_count_higher_than_the_findings_fails(self):
+        problems = judge({"a.cc": [(1, "open")]}, {"a.cc": 3})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("lower the count to 1", problems[0])
+        problems = judge({"a.cc": []}, {"a.cc": 1, "gone.cc": 2})
+        self.assertEqual(2, len(problems), problems)
+        self.assertIn("remove its row", problems[0])
+        self.assertIn("gone.cc at 2", problems[1])
+
+    def test_an_exact_count_and_a_clean_file_pass(self):
+        self.assertEqual([], judge(
+            {"a.cc": [(1, "open")], "b.cc": []}, {"a.cc": 1}))
+
     def test_reports_the_line(self):
         self.assertEqual(find_raw_calls("a;\n\nclose(1);", self.pat),
                          [(3, "close")])
 
 
+def load_known(path):
+    """{file: count} of a list of `path count` lines (# comments)."""
+    known = {}
+    for line in load_names(path):
+        name, count = line.split()
+        known[name] = int(count)
+    return known
+
+
+def judge(found, known):
+    """The problems of {file: [(line, name)]} against the known counts:
+    more findings than the count (or any, off the list) and a count higher
+    than the findings (or a row for a file with none or not scanned)."""
+    problems = []
+    for path in sorted(found):
+        hits = found[path]
+        allowed = known.get(path, 0)
+        if len(hits) > allowed:
+            where = ("%d known" % allowed) if path in known else (
+                "not on %s" % KNOWN_LIST)
+            problems += ["%s:%d: raw %s" % (path, l, n) for l, n in hits]
+            problems.append(
+                "%s: %d raw calls, %s: %s (docs/style.md 1.5)" % (
+                    path, len(hits), where, MIGRATE))
+    for path in sorted(known):
+        n = len(found.get(path, []))
+        if n < known[path]:
+            problems.append(
+                "%s: lists %s at %d but it has %d raw calls: %s" % (
+                    KNOWN_LIST, path, known[path], n,
+                    "lower the count to %d" % n if n else
+                    "remove its row"))
+    return problems
+
+
 def main(argv):
-    names_file, files = argv[0], argv[1:]
+    names_file, known_file, files = argv[0], argv[1], argv[2:]
     pat = pattern(load_names(names_file))
-    lines = []
+    known = load_known(known_file)
+    found = {}
     for path in sorted(files):
         if path.endswith(EXCLUDED):
             continue
         with open(path) as f:
-            hits = find_raw_calls(f.read(), pat)
-        lines += ["%s:%d: raw %s: use the syscalls:: wrappers" % (path, l, n)
-                  for l, n in hits]
-    if lines:
-        print("\n".join(lines))
-        print("%d raw syscall calls: use the dcfs::syscalls wrappers "
-              "(docs/style.md 1.5)" % len(lines))
+            found[path] = find_raw_calls(f.read(), pat)
+    problems = judge(found, known)
+    if problems:
+        print("\n".join(problems))
         return 1
     return 0
 
