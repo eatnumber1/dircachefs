@@ -1044,8 +1044,7 @@ sh_test(
 cc_test(
     name = "test_sh_test",
     size = "small",
-    srcs = ["test_sh_test.sh"],
-    args = ["$(location //:.github/ci/test.sh)"],
+    srcs = ["test_sh_test.cc"],
     data = ["//:.github/ci/test.sh"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
@@ -1080,7 +1079,16 @@ py_test(
     timeout = "short",
     srcs = ["raw_syscalls_test.py"],
     args = [
+    env = {"TEST_SH": "$(rootpath //:.github/ci/test.sh)"},
         "--scan",
+    deps = [
+        "//dcfs/testonly:assert_ok_and_assign",
+        ":script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
         "$(location raw_syscalls_names.txt)",
         "$(locations //dcfs:cxx_sources)",
         "$(locations //dcfs/testonly:cxx_sources)",

@@ -179,7 +179,6 @@ tools/reproducible_build.sh 3
 tools/sbom/BUILD.bazel 1
 tools/smoke_readonly.sh 1
 tools/test_first.h 1
-tools/test_sh_test.sh 1
 tools/testutil.c 11
 tools/toolchain_self_check_test.sh 1
 tools/toolchain_test.sh 1
