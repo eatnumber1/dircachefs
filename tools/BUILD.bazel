@@ -602,6 +602,8 @@ py_library(
     deps = [
         ":rules_gen_lib",
         ":shipped_deps_lib",
+        # style_findings_last reads style_checks.OURS, the paths it judges.
+        ":style_checks_lib",
         "//tools/agents:followups_lib",
         # one_copy_of_each_library reads the pins with the SBOM's parsers.
         "//tools/sbom:sbom_lib",
@@ -1622,6 +1624,7 @@ py_test(
         "$(rootpaths //dcfs:style_findings)",
         "$(rootpaths //dcfs/testonly:style_findings)",
         "$(rootpaths //test/qemu:style_findings)",
+        "$(rootpaths //test/qemu/cost_attribution:style_findings)",
         "$(rootpaths //bench:style_findings)",
         "$(rootpaths //tools/agents:style_findings)",
         "$(rootpaths :style_findings)",
@@ -1636,6 +1639,7 @@ py_test(
         "//dcfs:style_findings",
         "//dcfs/testonly:style_findings",
         "//test/qemu:style_findings",
+        "//test/qemu/cost_attribution:style_findings",
         "//tools/agents:style_findings",
         ":style_findings",
     ],

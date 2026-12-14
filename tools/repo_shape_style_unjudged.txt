@@ -1,0 +1,7 @@
+# Packages that call style_findings_here() and are read by
+# //tools:style_checks_test, but whose C++ files lie outside style_checks.OURS
+# (tools/style_checks.py), so their findings are analysed and then dropped
+# (tools/repo_shape.py, style_findings_last). A package leaves the list when
+# OURS covers its files, so the list only shrinks. FORMAT: package, then a
+# sentence naming the followup row (F123) that owns the gap.
+test/qemu our harness, 889 findings in 29 of its 95 top-level files (row F1533)

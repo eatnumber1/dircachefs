@@ -158,7 +158,18 @@ def good_tree(root):
           '          size = "small")\n'
           'qemu_test(name = "l", guest_script = "guest/legacy.sh",\n'
           '          size = "small")\n'
-          'XFSTESTS_SLOW_SHARDS = {"ext4": 1, "xfs": 1, "btrfs": 1}\n')
+          'XFSTESTS_SLOW_SHARDS = {"ext4": 1, "xfs": 1, "btrfs": 1}\n'
+          'style_findings_here()\n')
+    write(root, "tools/BUILD.bazel",
+          'py_test(\n    name = "style_checks_test",\n'
+          '    size = "small",\n    timeout = "short",\n'
+          '    args = ["$(rootpaths //test/qemu:style_findings)"],\n'
+          '    data = ["//test/qemu:style_findings"],\n)\n'
+          'py_test(\n    name = "approved_macros_test",\n'
+          '    size = "small",\n    timeout = "short",\n'
+          '    data = [":all_cxx_sources"],\n)\n'
+          'filegroup(name = "all_cxx_sources", srcs = glob(["**/*.cc", '
+          '"**/*.h"]))\n')
     write(root, "test/qemu/guest/xfstests.slow", "generic/476 heavy\n")
     for fstype in ("ext4", "xfs", "btrfs"):
         write(root, "test/qemu/guest/xfstests.%s.slow" % fstype, "# empty\n")
@@ -3035,6 +3046,306 @@ class TestTierTest(unittest.TestCase):
         self.assertIn("see docs/rules/style/test-tiers.md", problems[0])
 
 
+class StyleFindingsLastTest(unittest.TestCase):
+    """style_findings_last: style_findings_here() reads only the targets
+    above it, so it is the last statement of a BUILD file that declares C++
+    targets, or the package is listed."""
+
+    CC = 'cc_test(name = "a", srcs = ["a.cc"])\n'
+    CALL = "style_findings_here()\n"
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.root = self.dir.name
+
+    def problems(self, files, listed="", ours=None):
+        write(self.root, "tools/repo_shape_style_uncovered.txt",
+              "# known\n" + listed)
+        write(self.root, "docs/plan/followups/F1.tsv", "F1\tx\n")
+        files = dict(files)
+        if "tools/BUILD.bazel" not in files:
+            # The test reads every package that calls the macro.
+            called = ["//" + path[:-len("/BUILD.bazel")]
+                      for path, text in sorted(files.items())
+                      if path.endswith("/BUILD.bazel") and
+                      "style_findings_here()" in text]
+            files["tools/BUILD.bazel"] = self.style_test_build(
+                called + [""])
+        for path, text in files.items():
+            write(self.root, path, text)
+        return repo_shape.style_findings_last(
+            self.root, tracked=sorted(files),
+            ours=ours or self.OURS)
+
+    def test_the_call_after_the_targets_is_accepted(self):
+        self.assertEqual([], self.problems({
+            "dcfs/BUILD.bazel": self.CC + self.CALL}))
+
+    def test_a_target_after_the_call_is_reported(self):
+        problems = self.problems({
+            "dcfs/BUILD.bazel": self.CC + self.CALL + self.CC})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/BUILD.bazel: style_findings_here() is not the "
+                      "last statement", problems[0])
+
+    def test_a_macro_named_like_a_cc_rule_counts_as_a_target(self):
+        problems = self.problems({
+            "t/BUILD.bazel": 'qemu_cc_test(name = "a")\n' + self.CALL +
+            'filegroup(name = "f")\n'})
+        self.assertIn("is not the last statement", problems[0])
+
+    def test_cc_targets_and_no_call_are_reported_unless_listed(self):
+        files = {"tools/w/BUILD.bazel": self.CC}
+        problems = self.problems(files)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("calls no style_findings_here()", problems[0])
+        self.assertEqual([], self.problems(
+            files, "tools/w/BUILD.bazel carried third-party code\n"))
+
+    def test_a_package_without_targets_needs_no_call(self):
+        self.assertEqual([], self.problems({
+            "m/BUILD.bazel": 'filegroup(name = "f")\n'}))
+
+    def test_a_stale_listed_package_is_reported(self):
+        for text, why in ((self.CC + self.CALL, "has the call"),
+                          ('filegroup(name = "f")\n',
+                           "declares no C++ target")):
+            problems = self.problems({"w/BUILD.bazel": text},
+                                     "w/BUILD.bazel carried third-party code\n")
+            self.assertEqual(1, len(problems), problems)
+            self.assertIn("lists w/BUILD.bazel, which " + why, problems[0])
+        problems = self.problems({}, "w/BUILD.bazel carried third-party code\n")
+        self.assertIn("not a tracked BUILD file", problems[0])
+
+    BZL = ('load("@rules_cc//cc:defs.bzl", "cc_test")\n'
+           'def my_test(name):\n    cc_test(name = name)\n')
+
+    def test_a_macro_of_a_bzl_that_declares_a_cc_test_counts(self):
+        problems = self.problems({
+            "t/my.bzl": self.BZL,
+            "t/BUILD.bazel": 'load(":my.bzl", "my_test")\nmy_test(name = "a")\n'})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("t/BUILD.bazel: declares C++ targets and calls no "
+                      "style_findings_here()", problems[0])
+
+    def test_a_macro_reaching_a_cc_rule_through_other_defs_counts(self):
+        problems = self.problems({
+            "t/my.bzl": self.BZL + 'def outer(name):\n    my_test(name)\n',
+            "t/BUILD.bazel": 'load(":my.bzl", "outer")\nouter(name = "a")\n'})
+        self.assertIn("declares C++ targets", problems[0])
+
+    def test_a_cc_rule_in_a_def_through_native_counts(self):
+        problems = self.problems({
+            "t/my.bzl": 'def my_test(name):\n    native.cc_test(name = name)\n',
+            "t/BUILD.bazel": 'load(":my.bzl", "my_test")\nmy_test(name = "a")\n'})
+        self.assertIn("declares C++ targets", problems[0])
+
+    def test_a_load_alias_of_a_cc_rule_or_such_a_macro_counts(self):
+        for text in ('load("@rules_cc//cc:defs.bzl", mine = "cc_test")\n'
+                     'mine(name = "a")\n',
+                     'load(":my.bzl", mine = "my_test")\nmine(name = "a")\n'):
+            with self.subTest(text=text):
+                problems = self.problems({
+                    "t/my.bzl": self.BZL, "t/BUILD.bazel": text})
+                self.assertIn("declares C++ targets", problems[0])
+
+    def test_native_cc_test_in_a_build_file_counts(self):
+        problems = self.problems({
+            "t/BUILD.bazel": 'native.cc_test(name = "a")\n'})
+        self.assertIn("declares C++ targets", problems[0])
+
+    def test_a_macro_with_no_cc_rule_does_not_count(self):
+        self.assertEqual([], self.problems({
+            "t/my.bzl": 'def my_rule(name):\n    native.filegroup(name = name)\n',
+            "t/BUILD.bazel": 'load(":my.bzl", "my_rule")\nmy_rule(name = "a")\n'}))
+
+    def test_a_file_that_does_not_parse_is_reported(self):
+        problems = self.problems({"dcfs/BUILD.bazel": "cc_test(name = \n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/BUILD.bazel: does not parse", problems[0])
+
+    C_ONLY = "w/BUILD.bazel C sources only; the style aspect reads C++\n"
+
+    def test_a_c_only_package_with_c_plus_plus_of_ours_is_reported(self):
+        problems = self.problems({
+            "w/BUILD.bazel": self.CC, "w/a.cc": "int a;\n"}, self.C_ONLY)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("w/a.cc is C++ of ours", problems[0])
+        self.assertEqual([], self.problems({
+            "w/BUILD.bazel": self.CC, "w/a.c": "int a;\n"}, self.C_ONLY))
+
+    def test_c_only_ignores_carried_copies_and_packages_below(self):
+        write(self.root, "tools/third_party_files.txt",
+              "# rows\nw/b.h | MIT | build | upstream\n")
+        write(self.root, "tools/carried_copies.txt",
+              "w/c.h | unmodified | x | y | " + "0" * 64 + "\n")
+        self.assertEqual([], self.problems({
+            "w/BUILD.bazel": self.CC, "w/b.h": "", "w/c.h": "",
+            "w/sub/BUILD.bazel": 'filegroup(name = "f")\n',
+            "w/sub/d.cc": "int d;\n"}, self.C_ONLY))
+
+    @staticmethod
+    def style_test_build(data, args=None):
+        """tools/BUILD.bazel with //tools:style_checks_test over the
+        packages `data` lists in its data and `args` (default: the same) in
+        its args, and the call itself."""
+        args = data if args is None else args
+        return (
+            'py_test(\n    name = "style_checks_test",\n    args = [\n' +
+            "".join('        "$(rootpaths %s:style_findings)",\n' % p
+                    for p in args) + '    ],\n    data = [\n' +
+            "".join('        "%s:style_findings",\n' % p for p in data) +
+            '    ],\n)\nstyle_findings_here()\n')
+
+    def test_a_package_with_the_call_must_be_in_the_test_data_and_args(self):
+        files = {"tools/BUILD.bazel": self.style_test_build(["//dcfs", ""]),
+                 "dcfs/BUILD.bazel": self.CC + self.CALL}
+        self.assertEqual([], self.problems(files))
+        files["bench/BUILD.bazel"] = self.CC + self.CALL
+        problems = self.problems(files)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("bench/BUILD.bazel: calls style_findings_here(), but "
+                      "//tools:style_checks_test does not read", problems[0])
+        del files["bench/BUILD.bazel"]
+        del files["dcfs/BUILD.bazel"]
+        problems = self.problems(files)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("reads //dcfs:style_findings, which has no call",
+                      problems[0])
+
+    def test_the_test_reads_args_so_data_alone_does_not_count(self):
+        files = {"tools/BUILD.bazel": self.style_test_build(["//dcfs", ""], [""]),
+                 "dcfs/BUILD.bazel": self.CC + self.CALL}
+        problems = self.problems(files)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/BUILD.bazel: calls style_findings_here(), but",
+                      problems[0])
+        files["tools/BUILD.bazel"] = self.style_test_build([""], ["//dcfs", ""])
+        problems = self.problems(files)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("reads //dcfs:style_findings in its args but not in "
+                      "its data", problems[0])
+
+    def test_a_missing_unparsable_or_testless_tools_build_is_a_problem(self):
+        for tools_build in (None, "py_test(name = \n",
+                            'py_test(name = "other_test")\n'):
+            with self.subTest(tools_build=tools_build):
+                files = {"dcfs/BUILD.bazel": self.CC + self.CALL}
+                if tools_build is not None:
+                    files["tools/BUILD.bazel"] = tools_build
+                else:
+                    # No file to write: the check is told it is not tracked.
+                    write(self.root, "tools/repo_shape_style_uncovered.txt",
+                          "# known\n")
+                    write(self.root, "dcfs/BUILD.bazel", files[
+                        "dcfs/BUILD.bazel"])
+                    problems = repo_shape.style_findings_last(
+                        self.root, tracked=["dcfs/BUILD.bazel"])
+                    self.assertEqual(1, len(problems), problems)
+                    self.assertIn("cannot read //tools:style_checks_test",
+                                  problems[0])
+                    continue
+                problems = self.problems(files)
+                self.assertIn("cannot read //tools:style_checks_test",
+                              problems[-1])
+
+    def test_known_bad_fixtures_are_accepted_for_two_packages_only(self):
+        for path, ok in (("tools/style_matchers/BUILD.bazel", True),
+                         ("tools/warnings/BUILD.bazel", True),
+                         ("w/BUILD.bazel", False)):
+            with self.subTest(path=path):
+                problems = self.problems({path: self.CC},
+                                         path + " known-bad fixtures\n")
+                self.assertEqual([] if ok else 1,
+                                 problems if ok else len(problems), problems)
+
+    def test_a_row_of_ours_in_third_party_files_is_our_cpp(self):
+        write(self.root, "tools/third_party_files.txt",
+              "# rows\nw/b.h | MIT | build | upstream\n"
+              "w/c.h | MIT | test-only | ours, kept under MIT\n")
+        problems = self.problems({
+            "w/BUILD.bazel": self.CC, "w/b.h": "", "w/c.h": ""},
+            "w/BUILD.bazel carried third-party code\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("w/c.h is C++ of ours", problems[0])
+
+    def test_a_reason_must_be_a_known_form_or_name_an_existing_row(self):
+        files = {"w/BUILD.bazel": self.CC}
+        problems = self.problems(files, "w/BUILD.bazel because\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("with a reason that is none of", problems[0])
+        problems = self.problems(files, "w/BUILD.bazel gap (row F7)\n")
+        self.assertIn("names F7, which is no file of", problems[0])
+        self.assertEqual([], self.problems(files, "w/BUILD.bazel gap (F1)\n"))
+        self.assertEqual([], self.problems(
+            files, "w/BUILD.bazel carried third-party code\n"))
+
+    def test_a_carried_package_with_c_plus_plus_of_ours_is_reported(self):
+        problems = self.problems({
+            "w/BUILD.bazel": self.CC, "w/a.cc": "int a;\n"},
+            "w/BUILD.bazel carried third-party code\n")
+        self.assertIn("w/a.cc is C++ of ours", problems[0])
+
+    def unjudged(self, files, listed=""):
+        files = dict(files)
+        files["tools/BUILD.bazel"] = self.style_test_build(["//test/qemu", ""])
+        files.setdefault("test/qemu/BUILD.bazel", self.CC + self.CALL)
+        write(self.root, "tools/repo_shape_style_unjudged.txt",
+              "# known\n" + listed)
+        return self.problems(files)
+
+    # The scope these fixtures judge by, not the live style_checks.OURS, so
+    # that widening the live one changes no fixture.
+    OURS = re.compile(r"^(dcfs|tools|bench|test/qemu/guest)/")
+
+    def test_a_covered_package_with_files_outside_ours_is_reported(self):
+        problems = self.unjudged({"test/qemu/x.cc": "int x;\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("test/qemu/BUILD.bazel: calls style_findings_here() "
+                      "and is read by //tools:style_checks_test, but "
+                      "style_checks.OURS drops the findings of 1 file(s), "
+                      "test/qemu/x.cc", problems[0])
+        self.assertEqual([], self.unjudged(
+            {"test/qemu/guest/x.cc": "int x;\n"}))
+
+    def test_a_stale_unjudged_line_is_reported_when_no_package_has_a_call(self):
+        write(self.root, "tools/repo_shape_style_unjudged.txt",
+              "# known\ntest/qemu gap (F1)\n")
+        write(self.root, "tools/repo_shape_style_uncovered.txt", "# known\n")
+        write(self.root, "docs/plan/followups/F1.tsv", "F1\tx\n")
+        write(self.root, "test/qemu/BUILD.bazel", 'filegroup(name = "f")\n')
+        problems = repo_shape.style_findings_last(
+            self.root, tracked=["test/qemu/BUILD.bazel"], ours=self.OURS)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("lists test/qemu, which has no C++ file outside "
+                      "style_checks.OURS", problems[0])
+
+    def test_a_comment_after_the_call_is_still_the_last_statement(self):
+        self.assertEqual([], self.problems({
+            "dcfs/BUILD.bazel": self.CC + self.CALL + "# the end\n\n"
+                                "# of the file\n"}))
+
+    def test_an_unjudged_package_needs_a_row_and_must_not_be_stale(self):
+        files = {"test/qemu/x.cc": "int x;\n"}
+        self.assertEqual([], self.unjudged(files, "test/qemu gap (F1)\n"))
+        for reason in ("carried third-party code (F1)",
+                       "C sources only (F1)", "known-bad fixtures (F1)"):
+            problems = self.unjudged(files, "test/qemu %s\n" % reason)
+            self.assertIn("is a form of the uncovered list", problems[0])
+        problems = self.unjudged(files, "test/qemu carried third-party "
+                                        "code (F9999)\n")
+        self.assertIn("is a form of the uncovered list", problems[0])
+        problems = self.unjudged(files, "test/qemu a gap\n")
+        self.assertIn("names no followup row", problems[0])
+        problems = self.unjudged(files, "test/qemu gap (F9)\n")
+        self.assertIn("names F9, which is no file of", problems[0])
+        problems = self.unjudged({"test/qemu/guest/x.cc": ""},
+                                 "test/qemu gap (F1)\n")
+        self.assertIn("has no C++ file outside style_checks.OURS",
+                      problems[0])
+
+
 class PythonFrozenTest(unittest.TestCase):
     """python_frozen: the Python in the repository is frozen (russ,
     2026-10-25, F187): a new .py file is a test of, or a module imported by,
@@ -3505,6 +3816,8 @@ class CliFixture:
         write(self.root, "tools/repo_shape_split_spans.txt", "# known\n")
         for name in NEW_LISTS:
             write(self.root, "tools/" + name, "# known\n")
+        write(self.root, "tools/repo_shape_style_uncovered.txt",
+              "# known\nthird_party/ltp/BUILD.bazel gap owned by row F1\n")
         write(self.root, "tools/licenses_allowed.txt", OURS + "\n")
         write(self.root, "tools/third_party_files.txt", "# none\n")
         write(self.root, "tools/approved_binaries.txt", "# none\n")
@@ -3638,7 +3951,15 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
     def test_a_new_test_without_a_timeout_fails(self):
         write(self.root, "tools/BUILD.bazel",
               "# " + SPDX + "\n"
-              'sh_test(name = "a", size = "small")\n')
+              'sh_test(name = "a", size = "small")\n'
+              'py_test(name = "style_checks_test", size = "small",\n'
+              '        timeout = "short",\n'
+              '        args = ["$(rootpaths //test/qemu:style_findings)"],\n'
+              '        data = ["//test/qemu:style_findings"])\n'
+              'py_test(name = "approved_macros_test", size = "small",\n'
+              '        timeout = "short", data = [":all_cxx_sources"])\n'
+              'filegroup(name = "all_cxx_sources", '
+              'srcs = glob(["**/*.cc"]))\n')
         code, out = self.run_cli()
         self.assertEqual((1, [
             "tools/BUILD.bazel: has 1 test target(s) with no explicit size "
@@ -4527,6 +4848,10 @@ MUTATIONS = {
         root, "dcfs/cite.cc", "// fs/ext4/namei.c:1768\n"),
     "explicit_test_tier": lambda root: write(
         root, "tools/BUILD.bazel", 'sh_test(name = "a", size = "small")\n'),
+    "style_findings_last": lambda root: write(
+        root, "dcfs/BUILD.bazel",
+        'cc_library(name = "a")\nstyle_findings_here()\n'
+        'cc_library(name = "b")\n'),
     "python_frozen": lambda root: write(
         root, "tools/agents/new_tool.py", "print(1)\n"),
     "repo_line_citations": lambda root: write(

@@ -1,0 +1,15 @@
+# BUILD files that declare C or C++ targets and call no
+# style_findings_here() (tools/repo_shape.py, style_findings_last;
+# docs/rules/style/structural-style-checks.md). A package leaves the list
+# when it gets the call, so the list only shrinks. FORMAT: path, then the
+# reason: "C sources only ...", "carried third-party code" (both: no .cc or
+# .h of ours in the package, the style aspect reads C++), "known-bad
+# fixtures ..." or a sentence naming the followup row (F123, a file of
+# docs/plan/followups/) that owns the gap.
+third_party/pynfs/BUILD.bazel our code; 56 findings not yet fixed (row F1531)
+third_party/sqlite_src/BUILD.bazel C sources only; the style aspect reads C++
+third_party/xfstests/BUILD.bazel our stand-in headers xfs.h and xqm.h must keep xfsprogs' API names; 36 findings, 27 of them naming (row F1532)
+tools/kernel_bugs/btrfs_failed_inode_read/BUILD.bazel C sources only; the style aspect reads C++
+tools/kernel_bugs/ext4_casefold_tune/BUILD.bazel C sources only; the style aspect reads C++
+tools/style_matchers/BUILD.bazel known-bad fixtures of the matchers
+tools/warnings/BUILD.bazel known-bad fixtures of the warnings

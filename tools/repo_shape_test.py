@@ -28,7 +28,7 @@ class RepoShapeTest(unittest.TestCase):
         for check in repo_shape.CHECKS:
             with self.subTest(check=check.__name__):
                 problems = check(ROOT["root"])
-                self.assertEqual([], problems)
+                self.assertEqual([], problems, "\n".join(problems))
 
     def test_every_setting_is_approved(self):
         sources = repo_shape.shipped_sources(ROOT["shipped_sources"])

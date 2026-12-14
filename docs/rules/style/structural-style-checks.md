@@ -1,7 +1,7 @@
 ---
 id: rule-structural-style-checks
 kind: local
-mechanized: [//tools:style_checks_test, //tools:style_matchers_test]
+mechanized: [//tools:style_checks_test, //tools:style_matchers_test, repo_shape:style_findings_last]
 audience: [author, style-review]
 strength: rule
 section: 1.1
@@ -36,6 +36,11 @@ the check in parentheses with the reason beside it, on the same line or in
 the comment directly above (russ, 2026-10-17: it is an apology for
 breaking the guide, and it stays at the site). A bare `NOLINT`, a wildcard
 and a check name with no reason fail `//tools:style_checks_test`. The
-allowlist is legacy backlog only: it shrinks and never gains a line. The edit
-loop's scoped run of the same checks is
+allowlist is legacy backlog only: it shrinks and never gains a line. Every
+BUILD file that declares C or C++ targets ends with `style_findings_here()`
+(it reads only the targets above it); `repo_shape:style_findings_last` fails otherwise, and the packages with
+no call are listed in `tools/repo_shape_style_uncovered.txt`, which only
+shrinks. A package with the call is also read by the test and inside
+`tools/style_checks.py`'s `OURS`, or listed in
+`tools/repo_shape_style_unjudged.txt` with a followup row. The edit loop's scoped run of the same checks is
 [`rule-quiet-output`](/docs/rules/process/quiet-output.md).

@@ -51,7 +51,7 @@
 | [No test peers](/docs/rules/style/no-test-peers.md) | `repo_shape:no_testonly_friends` |
 | [One copy of each library](/docs/rules/style/one-copy-of-each-library.md) | `repo_shape:one_copy_of_each_library` |
 | [A Status is never dropped from a message](/docs/rules/style/status-never-dropped.md) | `style_matcher:status_dropped` |
-| [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `//tools:style_matchers_test` |
+| [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `//tools:style_matchers_test`, `repo_shape:style_findings_last` |
 | [Test first](/docs/rules/style/test-first.md) | `//tools:history_gate_test` |
 | [Every test runs in a QEMU guest](/docs/rules/style/tests-in-qemu.md) | `repo_shape:host_tests_kernel_layer` |
 | [dcfs names are not qualified inside dcfs](/docs/rules/style/unqualified-dcfs-names.md) | `style_matcher:dcfs_qualified_inside_dcfs` |

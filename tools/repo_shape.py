@@ -93,6 +93,21 @@ Each function takes the root of a source tree and returns a list of problems
   tools/repo_shape_test_tiers.txt, a list that only shrinks. A BUILD call
   of a macro that takes no size is not read (the test inside the macro
   is). Whether the tier fits the measured duration is not checked;
+- style_findings_last: a BUILD file that declares a cc_library, cc_binary or
+  cc_test, or a macro of a .bzl file that calls one (directly or through other
+  macros, a load() alias or native.cc_test included), ends with
+  `style_findings_here()`, as its last top-level statement, since the macro reads only the targets
+  above it (tools/style_checks.bzl); a package of such targets with no call
+  is listed in tools/repo_shape_style_uncovered.txt with its reason, a list
+  that only shrinks (a listed package that has a call, or no such target, is
+  stale; one listed as "C sources only" or "carried third-party code" has
+  no C++ file of ours; the reason is one of those, "known-bad fixtures" or
+  a sentence naming an existing followup row F123, and "known-bad
+  fixtures" only for tools/style_matchers and tools/warnings), and every
+  package with the call is in the args and data of //tools:style_checks_test
+  and lies inside style_checks.OURS (the paths whose findings it judges),
+  or is listed in tools/repo_shape_style_unjudged.txt with a followup row;
+  a missing or unreadable test is a problem;
 - repo_line_citations: prose, a comment or a docstring that cites a tracked
   file of this repository as path:LINE (a range, or a tail of the path too)
   is reported (docs/rules/style/cite-by-symbol.md), except the known lines
@@ -218,6 +233,7 @@ sys.path.insert(0, os.path.join(
 sys.path.insert(0, os.path.join(
     os.path.dirname(os.path.realpath(__file__)), "sbom"))
 import followups  # noqa: E402
+import style_checks  # noqa: E402
 import rules_gen  # noqa: E402
 import sbom  # noqa: E402
 import shipped_deps  # noqa: E402
@@ -1994,6 +2010,354 @@ def explicit_test_tier(root, tracked=None):
         "set size and timeout on the test, the tier picked from its "
         "measured duration",
         lambda path: "docs/rules/style/test-tiers.md", root)
+
+
+STYLE_UNCOVERED_LIST = ("tools", "repo_shape_style_uncovered.txt")
+STYLE_RULE = "docs/rules/style/structural-style-checks.md"
+STYLE_C_ONLY = "C sources only"
+STYLE_CARRIED = "carried third-party code"
+STYLE_FIXTURES = "known-bad fixtures"
+FOLLOWUP_RE = re.compile(r"\bF\d+\b")
+STYLE_TEST_TARGET = "style_checks_test"
+CC_RULE_RE = re.compile(r"(cc_library|cc_binary|cc_test)$")
+
+
+def style_call_name(func):
+    """The name a call's function is known by: `f` of `f(...)` and the
+    attribute `f` of `native.f(...)`, else None."""
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return None
+
+
+def load_aliases(tree):
+    """{alias: original name} of the load() statements of a parsed file."""
+    aliases = {}
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Call) and
+                isinstance(node.func, ast.Name) and node.func.id == "load"):
+            for keyword in node.keywords:
+                if (keyword.arg and isinstance(keyword.value, ast.Constant)
+                        and isinstance(keyword.value.value, str)):
+                    aliases[keyword.arg] = keyword.value.value
+    return aliases
+
+
+def cc_declaring_defs(root, tracked):
+    """The names of the defs of the tree's .bzl files that declare a C++
+    target: one whose body calls a cc_library, cc_binary or cc_test rule
+    (a name ending so, `native.cc_test` and a load() alias included), or a
+    def already in the set, to a fixed point. Read from the text; a .bzl file
+    that does not parse is left out (explicit_test_tier reports it). A rule
+    reached through a value, not a name (`rule = cc_test` then `rule(...)`, a
+    rule passed as a macro's parameter, a dict of rules), is not seen."""
+    calls = {}
+    exempt = unmodified_copies(root)
+    for path in tracked:
+        if not path.endswith(".bzl") or path in exempt:
+            continue
+        try:
+            tree = ast.parse(read_bytes_text(root, path))
+        except (OSError, SyntaxError, ValueError):
+            continue
+        aliases = load_aliases(tree)
+        for node in tree.body:
+            if isinstance(node, ast.FunctionDef):
+                names = {aliases.get(name, name) for name in (
+                    style_call_name(call.func) for call in ast.walk(node)
+                    if isinstance(call, ast.Call)) if name}
+                calls.setdefault(node.name, set()).update(names)
+    declaring = set()
+    changed = True
+    while changed:
+        changed = False
+        for name, called in calls.items():
+            if name not in declaring and any(
+                    CC_RULE_RE.search(c) or c in declaring for c in called):
+                declaring.add(name)
+                changed = True
+    return declaring
+
+
+def style_call_state(tree, declaring=frozenset()):
+    """(declares C++ targets, has the call, the call is the last statement)
+    of a parsed BUILD file. A call declares one if its name, or the name a
+    load() alias resolves to, is a cc rule or in `declaring` (the defs of
+    cc_declaring_defs), or it is an attribute call whose attribute is."""
+    aliases = load_aliases(tree)
+    declares = False
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            name = style_call_name(node.func)
+            name = aliases.get(name, name)
+            if name and (CC_RULE_RE.search(name) or name in declaring):
+                declares = True
+    calls = [
+        index for index, statement in enumerate(tree.body)
+        if isinstance(statement, ast.Expr) and
+        isinstance(statement.value, ast.Call) and
+        isinstance(statement.value.func, ast.Name) and
+        statement.value.func.id == "style_findings_here"]
+    return declares, bool(calls), calls == [len(tree.body) - 1]
+
+
+STYLE_ARG_RE = re.compile(r"\$\(rootpaths? (//[^:)]*)?:style_findings\)")
+
+
+def style_test_packages(root):
+    """(args, data): the packages whose `style_findings` target
+    //tools:style_checks_test names in its args and in its data, read from
+    tools/BUILD.bazel; None if the file does not parse or the test is not
+    there. The test itself reads its args (style_checks_test.py)."""
+    try:
+        tree = ast.parse(read_bytes_text(root, "tools/BUILD.bazel"))
+    except (OSError, SyntaxError, ValueError):
+        return None
+    for node in ast.walk(tree):
+        if not (isinstance(node, ast.Call) and
+                isinstance(node.func, ast.Name) and
+                node.func.id == "py_test"):
+            continue
+        keywords = {k.arg: k.value for k in node.keywords}
+        name = keywords.get("name")
+        if not (isinstance(name, ast.Constant) and
+                name.value == STYLE_TEST_TARGET):
+            continue
+        args, data = set(), set()
+        for item in ast.walk(keywords.get("args", ast.Constant(None))):
+            match = (STYLE_ARG_RE.fullmatch(item.value)
+                     if isinstance(item, ast.Constant) and
+                     isinstance(item.value, str) else None)
+            if match:
+                args.add(match.group(1)[2:] if match.group(1) else "tools")
+        for item in ast.walk(keywords.get("data", ast.Constant(None))):
+            if isinstance(item, ast.Constant) and isinstance(
+                    item.value, str) and item.value.endswith(
+                        ":style_findings"):
+                label = item.value[:-len(":style_findings")]
+                data.add(label[2:] if label.startswith("//") else "tools")
+        return args, data
+    return None
+
+
+def own_cpp_files(root, path, tracked):
+    """The tracked .cc and .h files of the package of BUILD file `path`
+    that are ours: not in a package below it, not an unmodified carried
+    copy and not a row of tools/third_party_files.txt, except a row whose
+    provenance says it is ours ("ours, kept under ...")."""
+    directory = os.path.dirname(path) + "/"
+    below = {os.path.dirname(p) + "/" for p in tracked
+             if os.path.basename(p) == "BUILD.bazel" and p != path and
+             os.path.dirname(p) + "/" != directory}
+    carried = set(unmodified_copies(root))
+    if os.path.exists(os.path.join(root, *THIRD_PARTY_LIST)):
+        carried |= {row[0] for row in table_rows(root, THIRD_PARTY_LIST)
+                    if not (row[3:] and row[3].startswith("ours"))}
+    return sorted(
+        p for p in tracked
+        if p.startswith(directory) and p.endswith((".cc", ".h")) and
+        p not in carried and
+        not any(p.startswith(b) for b in below if b.startswith(directory)))
+
+
+STYLE_FIXTURE_PACKAGES = frozenset({
+    "tools/style_matchers/BUILD.bazel", "tools/warnings/BUILD.bazel"})
+STYLE_UNJUDGED_LIST = ("tools", "repo_shape_style_unjudged.txt")
+
+
+def style_reason_problem(root, reason, path=None):
+    """Why `reason` of a line of tools/repo_shape_style_uncovered.txt is not
+    accepted, or None. It begins "C sources only", "carried third-party
+    code" or "known-bad fixtures", or is a sentence naming a followup row
+    (F123) that exists in docs/plan/followups/, so a gap stays owned.
+    "known-bad fixtures" is accepted for STYLE_FIXTURE_PACKAGES only."""
+    if reason.startswith(STYLE_FIXTURES) and path in STYLE_FIXTURE_PACKAGES:
+        return None
+    if reason.startswith((STYLE_C_ONLY, STYLE_CARRIED)):
+        return None
+    rows = FOLLOWUP_RE.findall(reason)
+    if not rows:
+        return ("is none of '%s', '%s', '%s' or a sentence naming a "
+                "followup row" % (STYLE_C_ONLY, STYLE_CARRIED,
+                                  STYLE_FIXTURES))
+    for row in rows:
+        if not os.path.exists(os.path.join(
+                root, "docs", "plan", "followups", row + ".tsv")):
+            return "names %s, which is no file of docs/plan/followups/" % row
+    return None
+
+
+def style_read_problems(root, tracked, with_call, ours):
+    """The packages with the call are the ones //tools:style_checks_test
+    reads (its args, and its data so that the files exist), and each lies
+    inside style_checks.OURS, the paths whose findings it judges, apart from
+    the packages tools/repo_shape_style_unjudged.txt lists with a followup
+    row."""
+    test = (style_test_packages(root)
+            if "tools/BUILD.bazel" in tracked else None)
+    if test is None and not with_call:
+        test = (set(), set())
+    if test is None:
+        return [problem(
+            "tools/BUILD.bazel",
+            "cannot read //tools:%s (the file is missing or does not parse, "
+            "or has no py_test of that name), so the packages with the call "
+            "cannot be matched against it" % STYLE_TEST_TARGET,
+            "restore the test", STYLE_RULE)]
+    args, data = test
+    problems = []
+    for package in sorted(with_call - args):
+        problems.append(problem(
+            "%s/BUILD.bazel" % package,
+            "calls style_findings_here(), but //tools:%s does not read "
+            "its style_findings in its args, so no test reads the findings" %
+            STYLE_TEST_TARGET,
+            "add //%s:style_findings to the data and the args of "
+            "//tools:%s" % (package, STYLE_TEST_TARGET), STYLE_RULE))
+    for package in sorted(with_call & args - data):
+        problems.append(problem(
+            "tools/BUILD.bazel",
+            "//tools:%s reads //%s:style_findings in its args but not in "
+            "its data" % (STYLE_TEST_TARGET, package),
+            "add it to the data", STYLE_RULE))
+    for package in sorted((args | data) - with_call):
+        problems.append(problem(
+            "tools/BUILD.bazel",
+            "//tools:%s reads //%s:style_findings, which has no call" %
+            (STYLE_TEST_TARGET, package),
+            "take it off the data and args, or add the call", STYLE_RULE))
+    unjudged = {}
+    if os.path.exists(os.path.join(root, *STYLE_UNJUDGED_LIST)):
+        for line in read(root, *STYLE_UNJUDGED_LIST).splitlines():
+            line = line.strip()
+            if line and not line.startswith("#"):
+                package, _, reason = line.partition(" ")
+                unjudged[package] = reason.strip()
+    out_of_scope = {}
+    for package in sorted(with_call & args):
+        build = "%s/BUILD.bazel" % package
+        files = [f for f in own_cpp_files(root, build, tracked)
+                 if not ours.match(f)]
+        if files:
+            out_of_scope[package] = files
+    for package, files in sorted(out_of_scope.items()):
+        if package not in unjudged:
+            problems.append(problem(
+                "%s/BUILD.bazel" % package,
+                "calls style_findings_here() and is read by //tools:%s, but "
+                "style_checks.OURS drops the findings of %d file(s), %s" %
+                (STYLE_TEST_TARGET, len(files), files[0]),
+                "widen OURS (tools/style_checks.py, the matchers, "
+                ".clang-tidy), or list the package in "
+                "tools/repo_shape_style_unjudged.txt with a followup row",
+                STYLE_RULE))
+    for package, reason in sorted(unjudged.items()):
+        rows = FOLLOWUP_RE.findall(reason)
+        if reason.startswith((STYLE_C_ONLY, STYLE_CARRIED, STYLE_FIXTURES)):
+            why = ("is a form of the uncovered list; this list takes a "
+                   "sentence naming a followup row")
+        elif rows:
+            why = style_reason_problem(root, reason, None)
+        else:
+            why = "names no followup row"
+        if why:
+            problems.append(problem(
+                "tools/repo_shape_style_unjudged.txt",
+                "lists %s with a reason that %s" % (package, why),
+                "name the followup row that owns the gap", STYLE_RULE))
+        if package not in out_of_scope:
+            problems.append(problem(
+                "tools/repo_shape_style_unjudged.txt",
+                "lists %s, which has no C++ file outside style_checks.OURS "
+                "(the list only shrinks)" % package,
+                "take the entry off", STYLE_RULE))
+    return problems
+
+
+def style_findings_last(root, tracked=None, ours=style_checks.OURS):
+    """Every C++ target is covered by the style checks
+    (docs/rules/style/structural-style-checks.md): style_findings_here()
+    reads only the targets declared above it, so a BUILD file with such
+    targets ends with the call; a package with the call is one of the data
+    of //tools:style_checks_test (read from tools/BUILD.bazel), or its
+    findings are read by no test; and one with no call is listed in
+    tools/repo_shape_style_uncovered.txt (a list that only shrinks), with
+    its reason (see style_reason_problem). A package listed as "C sources only" has no .cc or .h file
+    of ours: the aspect reads C++. The text is read: a target a macro
+    declares counts only if the macro's name ends in cc_library, cc_binary
+    or cc_test, or is a def of a .bzl file that calls such a rule directly
+    or through other defs (cc_declaring_defs), under a load() alias or as an
+    attribute call (native.cc_test); a rule a macro makes some other way is
+    not seen. A file that does not parse is a problem; unmodified carried
+    copies are not read."""
+    tracked = tracked_files(root, tracked)
+    exempt = unmodified_copies(root)
+    declaring = cc_declaring_defs(root, tracked)
+    listed = {}
+    for line in read(root, *STYLE_UNCOVERED_LIST).splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            path, _, reason = line.partition(" ")
+            listed[path] = reason.strip()
+    problems, seen, with_call = [], set(), set()
+    for path in tracked:
+        if path in exempt or os.path.basename(path) != "BUILD.bazel":
+            continue
+        try:
+            tree = ast.parse(read_bytes_text(root, path))
+        except (SyntaxError, ValueError):
+            problems.append(problem(
+                path, "does not parse, so its C++ targets cannot be read",
+                "make it valid Starlark", STYLE_RULE))
+            continue
+        declares, has_call, is_last = style_call_state(tree, declaring)
+        if has_call:
+            with_call.add(os.path.dirname(path) or ".")
+        if path in listed:
+            seen.add(path)
+            why = style_reason_problem(root, listed[path], path)
+            if why:
+                problems.append(problem(
+                    "tools/repo_shape_style_uncovered.txt",
+                    "lists %s with a reason that %s" % (path, why),
+                    "give the reason as one of the accepted forms",
+                    STYLE_RULE))
+            if has_call or not declares:
+                problems.append(problem(
+                    "tools/repo_shape_style_uncovered.txt",
+                    "lists %s, which %s (the list only shrinks)" % (
+                        path, "has the call" if has_call
+                        else "declares no C++ target"),
+                    "take the entry off", STYLE_RULE))
+            elif listed[path].startswith((STYLE_C_ONLY, STYLE_CARRIED)):
+                for cpp in own_cpp_files(root, path, tracked):
+                    problems.append(problem(
+                        "tools/repo_shape_style_uncovered.txt",
+                        "lists %s as C sources only, but %s is C++ of ours" %
+                        (path, cpp),
+                        "end %s with style_findings_here() and take the "
+                        "entry off" % path, STYLE_RULE))
+            continue
+        if has_call and not is_last:
+            problems.append(problem(
+                path, "style_findings_here() is not the last statement, so "
+                "the targets declared after it get no style checks",
+                "move the call to the end of the file", STYLE_RULE))
+        elif declares and not has_call:
+            problems.append(problem(
+                path, "declares C++ targets and calls no "
+                "style_findings_here()",
+                "end the file with style_findings_here() and add the "
+                "package to //tools:style_checks_test", STYLE_RULE))
+    for path in sorted(set(listed) - seen):
+        problems.append(problem(
+            "tools/repo_shape_style_uncovered.txt",
+            "lists %s, which is not a tracked BUILD file" % path,
+            "take the entry off", STYLE_RULE))
+    problems += style_read_problems(root, tracked, with_call, ours)
+    return problems
 
 
 # A review or a report describes one commit, so it keeps file:line
@@ -5014,7 +5378,8 @@ CHECKS = (
     no_testonly_friends, spdx_licenses, long_lines, split_code_spans,
     markdown_form, scan_covers_cxx, approved_binaries, carried_copies,
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
-    ascii_only, kernel_citation_form, explicit_test_tier, repo_line_citations,
+    ascii_only, kernel_citation_form, explicit_test_tier, style_findings_last,
+    repo_line_citations,
     xfstests_slow_shards, gate_trace_timeout, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,
     python_frozen, agents_md_links, waiting_loops, rule_indexes_stale)
