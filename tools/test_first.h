@@ -221,6 +221,12 @@ struct Report {
   // Targets that could not build and hold no case of the range: red, but not
   // counted, they do not satisfy the question.
   std::vector<std::string> red_uncounted;
+  // Targets that failed while their test.xml shows every case passing (a step
+  // after the cases, such as a trace check, failed): on a question's tree that
+  // is for want of the code put back, so they are red by case, with the first
+  // line of their output that says why, when there is one.
+  std::vector<std::string> red_outside_cases;
+  absl::btree_map<std::string, std::string> outside_line;
   // Why each of them does not count ("it holds no case of the range", "it is
   // red through the error of a dependency").
   absl::btree_map<std::string, std::string> uncounted_why;

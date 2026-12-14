@@ -1100,6 +1100,26 @@ HISTORY_GATE_TOOLS="${stub}" expect 1 "split the commit: put the half the \
 test does not need in its own commit" "${base}" HEAD
 fresh
 
+# 30. A target that failed outside its cases (its trace check, after the
+#     cases passed) is a counted red by case, and no weak-red note follows.
+fresh
+git checkout -q -b outside_cases "${base}"
+change "change behaviour and the guest library" sh -c \
+  'sed -i "s/return 1/return 2/" lib.py
+   echo "check_new() { :; }" >>test/qemu/guest/lib.sh
+   echo "check_new" >>test/qemu/guest/atime.sh'
+printf 'red by case: //x:p_test\n' >"${root}/stub_red.1"
+printf 'passed with a case of the range: //x:h_test\n' >>"${root}/stub_red.1"
+printf 'red by build: //x:h_other: ERROR: x\n' >"${root}/stub_red.2"
+printf 'red by case (the target failed outside its cases): //x:h_test: %s\n' \
+  'INVALID: ident@2: the model explains 3 of 5 events' >>"${root}/stub_red.2"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a target red outside its cases was not counted: ${out}"
+[[ ${out} == *"BEFORE: red by case (the target failed outside its cases): \
+//x:h_test"* && ${out} != *"weak red (harness question)"* ]] \
+  || fail "the outside-cases red was not shown, or called weak: ${out}"
+fresh
+
 # The gate that judges is BASE's, not the copy started, which may be TIP's:
 # a TIP whose gate never refuses is still refused.
 git checkout -q -b selfserve "${base}"

@@ -4821,6 +4821,61 @@ TEST(QuestionTest, ALoadFailureIsNotCountedForATestHoldingNoCase) {
   EXPECT_THAT(report.red_uncounted, ElementsAre("//dcfs:foo_test"));
 }
 
+// What a target that runs its cases and then checks their traces prints when
+// the check fails: the gtest cases pass (test.xml), the target FAILED.
+constexpr char kTraceCheckXml[] =
+    "<testsuites><testsuite name=\"dcfs/foo_test\"><testcase "
+    "name=\"dcfs/foo_test\" status=\"run\"></testcase><system-out>\n"
+    "[ RUN      ] FooTest.New\n[       OK ] FooTest.New (0 ms)\n"
+    "INVALID: ident/FooTest.New@2: the model explains 3 of 5 events\n"
+    "</system-out></testsuite></testsuites>\n";
+
+ScriptedRunner TraceCheckRunner(ScriptedRunner runner) {
+  constexpr char kXml[] = "/out/k8-fastbuild/testlogs/dcfs/foo_test/test.xml";
+  runner.answers["bazel info bazel-testlogs"] =
+      Exit(0, "/out/k8-fastbuild/testlogs\n");
+  runner.files[kXml] = "stale";
+  runner.written_by_test[kXml] = kTraceCheckXml;
+  runner.test_results[kFirstSha] = Exit(
+      kBazelTestsFailed,
+      absl::StrCat("//dcfs:foo_test                FAILED in 1s\n"
+                   "==================== Test output for //dcfs:foo_test:\n"
+                   "[ RUN      ] FooTest.New\n"
+                   "[       OK ] FooTest.New (0 ms)\n"
+                   "INVALID: ident/FooTest.New@2: the model explains 3 of "
+                   "5 events\n",
+                   std::string(kBazelRule, '='), "\n"));
+  return runner;
+}
+
+// A target whose verdict comes from a step after its cases is red by case, not
+// "only in cases the range does not change", when it holds a case of the range.
+TEST(QuestionTest, ATargetThatFailedOutsideItsCasesIsRedByCase) {
+  ScriptedRunner runner = TraceCheckRunner(QuestionRunner());
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_outside_cases, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report.red_in_unchanged_cases, IsEmpty());
+  EXPECT_THAT(FormatReport(report),
+              HasSubstr("red by case (the target failed outside its cases): "
+                        "//dcfs:foo_test: INVALID: ident/FooTest.New@2: the "
+                        "model explains 3 of 5 events"));
+}
+
+TEST(QuestionTest, ATargetThatFailedOutsideItsCasesHoldingNoCaseIsNotCounted) {
+  ScriptedRunner runner =
+      TraceCheckRunner(EditedTestRunner("dcfs/foo_test.cc", "foo_test"));
+  ScriptEdit(runner, "dcfs/foo_test.cc", "@@ -1 +1 @@\n-// old\n+// new\n",
+             "// new\nTEST(FooTest, Old) {\n}\n",
+             "// old\nTEST(FooTest, Old) {\n}\n");
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Check(runner, EditedTestOptions(runner, "dcfs/foo_test.cc")));
+  EXPECT_FALSE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_uncounted, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(report.red_outside_cases, IsEmpty());
+}
+
 TEST(QuestionTest, ARealCompilerErrorOfTheTreeIsRed) {
   ScriptedRunner runner = QuestionRunner();
   runner.test_results[kFirstSha] = Exit(

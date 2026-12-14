@@ -2167,6 +2167,8 @@ struct CaseEvidence {
   // The changed shell files whose code (not a comment or a blank line) the
   // commit changes, or that it adds.
   absl::btree_set<std::string> shell_code;
+  // The failed targets whose test.xml shows no case failing.
+  absl::btree_set<std::string> failed_outside;
 };
 
 // "Suite.Case" of a Google Test name as a run prints it: a value-parameterised
@@ -2833,6 +2835,45 @@ absl::btree_set<std::string> ShellFilesWithCodeChanged(
   return code;
 }
 
+// Whether `target` failed although its test.xml shows every case it ran
+// passing: a step after the cases (a trace check) failed it.
+bool FailedOutsideItsCases(CommandRunner &runner, const std::string &testlogs,
+                           const std::string &target) {
+  std::optional<std::string> path = TestXmlPath(testlogs, target);
+  if (!path.has_value()) return false;
+  std::optional<std::string> xml = Output(runner, {"cat", *path});
+  return xml.has_value() && !absl::StrContains(*xml, "[  FAILED  ]") &&
+         !absl::StrContains(*xml, "<failure") &&
+         !absl::StrContains(*xml, "<error");
+}
+
+absl::btree_set<std::string> FailedOutsideCases(
+    CommandRunner &runner, const std::string &testlogs,
+    const std::vector<std::string> &failed) {
+  absl::btree_set<std::string> outside;
+  for (const std::string &target : failed) {
+    if (FailedOutsideItsCases(runner, testlogs, target)) outside.insert(target);
+  }
+  return outside;
+}
+
+// What a question needs whether its targets passed or not: which targets hold
+// a case of the range, and which failed outside their cases.
+void GatherQuestionEvidence(CommandRunner &runner,
+                            const std::optional<std::string> &testlogs,
+                            const Changes &changes, const Owners &owners,
+                            const Report &report, CaseEvidence &evidence) {
+  std::string why;
+  evidence.changed = ChangedCases(runner, changes, owners, report.first, why,
+                                  evidence.by_file, true);
+  evidence.shell_code =
+      ShellFilesWithCodeChanged(runner, changes, report.first);
+  if (testlogs.has_value()) {
+    evidence.failed_outside =
+        FailedOutsideCases(runner, *testlogs, report.at_first.failed);
+  }
+}
+
 CaseEvidence GatherCases(CommandRunner &runner, const TestGraph &graph,
                          const std::optional<std::string> &testlogs,
                          const std::string &testlogs_why,
@@ -2840,13 +2881,7 @@ CaseEvidence GatherCases(CommandRunner &runner, const TestGraph &graph,
                          const BuildChanges &build, const Report &report) {
   CaseEvidence evidence;
   if (build.tip_tree) {
-    // A question needs to know which targets hold a case of the range whether
-    // they passed or not.
-    std::string why;
-    evidence.changed = ChangedCases(runner, changes, owners, report.first, why,
-                                    evidence.by_file, true);
-    evidence.shell_code =
-        ShellFilesWithCodeChanged(runner, changes, report.first);
+    GatherQuestionEvidence(runner, testlogs, changes, owners, report, evidence);
   }
   std::vector<std::string> passed = PassedOwners(owners, report);
   if (passed.empty()) return evidence;
@@ -3277,6 +3312,63 @@ bool ReadsOnlyUncountedFiles(const std::string &target, const Owners &owners,
          });
 }
 
+// The first line of `target`'s own test log in `output` that says why it
+// failed: an "INVALID:" line, else the first non-blank one; "" without a log.
+std::string FirstFailureLine(std::string_view output,
+                             const std::string &target) {
+  std::string header =
+      absl::StrCat("==================== Test output for ", target, ":");
+  size_t at = output.find(header);
+  if (at == std::string_view::npos) return "";
+  std::string_view first;
+  for (std::string_view line :
+       absl::StrSplit(output.substr(at + header.size()), '\n')) {
+    if (ClosesTestLog(line)) break;
+    if (absl::StrContains(line, "INVALID:")) return std::string(line);
+    if (first.empty() && !absl::StripAsciiWhitespace(line).empty()) {
+      first = line;
+    }
+  }
+  return std::string(first);
+}
+
+// A target that failed while its test.xml shows every case passing: on a
+// question's tree that is for want of the code put back (the tip passes), so it
+// is red by case if it holds a case of the range, and not counted if not.
+bool JudgeFailedOutsideItsCases(const std::string &target,
+                                const Options &options, const Owners &owners,
+                                const Changes &changes,
+                                const CaseEvidence &evidence, Report &report) {
+  bool holds = IsAddedTest(target, owners, changes) ||
+               absl::c_linear_search(options.fixes_test, target) ||
+               HoldsCase(target, owners, changes, evidence);
+  if (holds) {
+    report.red_outside_cases.push_back(target);
+    report.outside_line[target] =
+        FirstFailureLine(report.at_first.output, target);
+    return true;
+  }
+  report.red_uncounted.push_back(target);
+  report.uncounted_why[target] = "it holds no case of the range";
+  return false;
+}
+
+// A target that failed: red by case (a failing case of the range's, or only of
+// cases it does not change), or, if its cases passed, see
+// JudgeFailedOutsideItsCases.
+bool JudgeFailed(const std::string &target, const Options &options,
+                 const Owners &owners, const Changes &changes,
+                 const CaseEvidence &evidence, bool changed_failed,
+                 Report &report) {
+  if (evidence.failed_outside.contains(target)) {
+    return JudgeFailedOutsideItsCases(target, options, owners, changes,
+                                      evidence, report);
+  }
+  (changed_failed ? report.red_by_case : report.red_in_unchanged_cases)
+      .push_back(target);
+  return true;
+}
+
 // What a question says of one required target (see JudgeQuestion); true when
 // the target is a counted red, and `selects_other_cases` is set when it passed
 // without a case of the range.
@@ -3297,9 +3389,8 @@ bool JudgeRequired(const std::string &target, const Options &options,
     return false;
   }
   if (absl::c_linear_search(stage.failed, target)) {
-    (changed_failed ? report.red_by_case : report.red_in_unchanged_cases)
-        .push_back(target);
-    return true;
+    return JudgeFailed(target, options, owners, changes, evidence,
+                       changed_failed, report);
   }
   if (BuildBroke(target, build, stage)) {
     return JudgeUnbuilt(target, options, owners, changes, build, evidence,
@@ -4699,6 +4790,15 @@ void AppendBuildReds(std::string &text, const Report &report) {
         why == report.uncounted_why.end() ? "it holds no case of the range"
                                           : why->second,
         ": not counted: ", target, WhyNotBuilt(report, target, false), "\n");
+  }
+  for (const std::string &target : report.red_outside_cases) {
+    auto line = report.outside_line.find(target);
+    absl::StrAppend(
+        &text, "red by case (the target failed outside its cases): ", target,
+        line == report.outside_line.end() || line->second.empty()
+            ? ""
+            : absl::StrCat(": ", line->second),
+        "\n");
   }
   for (const std::string &target : report.passed_with_cases) {
     absl::StrAppend(&text, "passed with a case of the range: ", target, "\n");

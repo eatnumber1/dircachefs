@@ -542,6 +542,11 @@ show_how_red() {
   while read -r target; do
     [[ -z ${target} ]] || echo "history gate: BEFORE: red by build: ${target}"
   done <<<"${by_build}"
+  sed -n 's/^red by case (the target failed outside its cases): //p' \
+    "${scratch}/split.out" | while read -r target; do
+    echo "history gate: BEFORE: red by case (the target failed outside its" \
+      "cases): ${target}"
+  done
   sed -n 's/^red by build, but //p' "${scratch}/split.out" \
     | while read -r line; do
       echo "history gate: BEFORE: red by build, but ${line}"
@@ -552,7 +557,7 @@ show_how_red() {
         "${target} ($1 question)"
     done
   # (The target ends at a space; "target:" before an error loses its colon.)
-  sed -n 's/^red by \(case\|build\): \(\/\/[^ ]*\).*/\2/p' \
+  sed -n 's/^red by \(case\|build\)\( ([^)]*)\)\?: \(\/\/[^ ]*\).*/\3/p' \
     "${scratch}/split.out" \
     | sed 's/:$//' >>"${scratch}/counted.txt"
   sed -n 's/^passed with a case of the range: //p' "${scratch}/split.out" \
@@ -564,7 +569,9 @@ show_how_red() {
     echo "history gate: BEFORE: a harness change's red by build may be no" \
       "more than its test needing the helper the range adds"
   fi
-  if [[ -n ${by_build} && -z ${by_case} ]]; then
+  if [[ -n ${by_build} && -z ${by_case} ]] \
+    && ! grep -q '^red by case (the target failed outside' \
+      "${scratch}/split.out"; then
     echo "history gate: BEFORE: weak red ($1 question): stronger: land the" \
       "macro or rule change first, by itself, so the test can run and fail"
   fi
