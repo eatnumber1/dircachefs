@@ -138,14 +138,12 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_phase3_e_attrs_unowned_test": "small",  # not yet measured
     "known_bug_phase3_f_attrs_seq_only_test": "small",  # not yet measured
     "known_bug_phase3_f_attrs_unowned_test": "small",  # not yet measured
-    "known_bug_phase3_refresh_after_end_test": "small",  # not yet measured
     "known_bug_probe_error_as_absent_test": "small",  # 947
     "known_bug_readdirplus_unlocked_test": "small",  # 20,461
     "known_bug_recover_clears_dirty_first_test": "small",  # 453
     "known_bug_recovery_clears_dirty_test": "small",  # 804
     "known_bug_rename_cross_fast_path_test": "default",  # 221,483
     "known_bug_rename_drops_dst_early_test": "small",  # 4,206
-    "known_bug_rename_e_fill_unguarded_test": "small",  # 96,181
     "known_bug_rename_e_not_dirty_test": "small",  # 29,347
     "known_bug_rename_end_keeps_e_test": "default",  # 270,460
     "known_bug_rename_end_releases_e_test": "small",  # 952
