@@ -511,7 +511,7 @@ mixed_event_sync() { sync_point_dcfs; }
 # mixed_lookup_names: a lookup (by name) of every name the sequences use, those
 # that are not there included.
 mixed_lookup_names() {
-	for me_n in t t/a t/b t/n t/m t/l t/r t/e t/z t/e/a t/e/x t/f3 t/c3; do
+	for me_n in t t/a t/b t/n t/m t/l t/r t/e t/z t/e/a t/e/x t/f3 t/g t/h t/c3; do
 		stat "$MNT/$me_n" >/dev/null 2>&1 || true
 	done
 }
@@ -535,9 +535,14 @@ mixed_event_listing() {
 # guest/enospc_cache.sh's "phase 3 cannot commit". The create happened on the
 # backing filesystem; dcfs replies EEXIST.
 mixed_event_fail3() {
+	# The first of t/f3, t/g, t/h the backing filesystem does not have: the
+	# object an earlier fail3 of the sequence left there would turn this
+	# touch into an open of an existing file, which replies 0 and has no
+	# phase 3 to fail.
+	for F3_NAME in t/f3 t/g t/h; do [ -e "$SRC/$F3_NAME" ] || break; done
 	ls "$MNT/t" >/dev/null 2>&1
 	mixed_freeze_backing
-	touch "$MNT/t/f3" 2>/tmp/f3.err &
+	touch "$MNT/$F3_NAME" 2>/tmp/f3.err &
 	BG_PID=$!
 	if ! fd_blocked "$DAEMON_PID" "$SRC"; then
 		fail ace-fail3 "$MIXED_SEQ: the daemon never blocked on the frozen backing filesystem"
@@ -545,8 +550,7 @@ mixed_event_fail3() {
 	mkdir -p "$FILL"
 	fd_fill "$FILL" >/dev/null
 	fd_thaw back || fail ace-fail3 "FITHAW of the backing filesystem failed"
-	wait "$BG_PID"
-	f3_rc=$?
+	wait "$BG_PID"; f3_rc=$?
 	BG_PID=""
 	# The create happened and cannot be recorded, so it is replied as EEXIST (as
 	# guest/enospc_cache.sh asserts); another reply is a different fault than
@@ -554,7 +558,7 @@ mixed_event_fail3() {
 	if [ "$f3_rc" -eq 0 ] || ! grep -q "File exists" /tmp/f3.err; then
 		fail ace-fail3 "$MIXED_SEQ: the create whose phase 3 failed was replied rc=$f3_rc $(cat /tmp/f3.err)"
 	fi
-	[ -e "$SRC/t/f3" ] || fail ace-fail3 "$MIXED_SEQ: t/f3 is not on the backing filesystem: phase 2 did not run"
+	[ -e "$SRC/$F3_NAME" ] || fail ace-fail3 "$MIXED_SEQ: $F3_NAME is not on the backing filesystem: phase 2 did not run"
 	rm -rf "$FILL"
 	# Only the cache filesystem: a global sync would commit the create on the
 	# backing filesystem and close the very window this event opens.
