@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Self-check of the xfstests tag: .github/ci/test.sh leaves out of
+// Self-check of the xfstests tag: the CI test driver leaves out of
 // the full, asan and ubsan shards every test tagged `xfstests`, so a target
 // that runs xfstests and lacks the tag would run in those jobs too (and
 // twice as much CI as intended). The tags come from the xfstests_test macro

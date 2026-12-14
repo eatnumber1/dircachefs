@@ -13,8 +13,6 @@
 .github/ci/osv.sh
 .github/ci/prepare.sh
 .github/ci/profile.sh
-.github/ci/shard.sh
-.github/ci/test.sh
 .github/ci/trim-disk-cache.sh
 formal/trace_validate.sh
 third_party/act/act.sh.tpl

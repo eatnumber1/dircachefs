@@ -4815,7 +4815,7 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
 
 # xfstests.bzl: every xfstests target is made by xfstests_test, which gives it
 # the tags `xfstests` and `xfstests-<fstype>` (the `xfstests` job of the
-# workflow runs them, `test.sh --tag=xfstests-<fstype>`; test.sh leaves them
+# workflow runs them, `ci_test_driver --tag=xfstests-<fstype>`; it leaves them
 # out of the full, asan and ubsan shards), one vCPU and the incompatibility
 # with the sanitizer configurations. The shard of generic/650 keeps two: it
 # hot-plugs CPU 1 and is notrun on one vCPU (test_needs.txt).
@@ -4928,9 +4928,10 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
 # Step 17.1: every xfstests target is made by xfstests_test (xfstests.bzl), which
-# gives it the `xfstests` tag that .github/ci/test.sh leaves out of the full, asan
-# and ubsan shards (//tools:test_sh_test checks that selection). The test reads
-# this file: no qemu_test of an xfstests guest script may bypass the macro.
+# gives it the `xfstests` tag that the CI test driver leaves out of the full,
+# asan and ubsan shards (//tools:ci_test_driver_test checks that selection). The
+# test reads this file: no qemu_test of an xfstests guest script may bypass the
+# macro.
 cc_test(
     name = "xfstests_tags_test",
     size = "small",

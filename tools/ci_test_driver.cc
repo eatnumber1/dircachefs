@@ -42,7 +42,6 @@ constexpr std::string_view kGate[] = {"python3", "-I",
                                       "tools/agents/bazel_gate.py", "bazel"};
 
 constexpr std::string_view kCollectLogs = "./.github/ci/collect-logs.sh";
-constexpr std::string_view kShardScript = "./.github/ci/shard.sh";
 
 // In 28 CI runs these sanitizer runs never caught a bug and cost about 150
 // busy minutes per run: the weekly workflow runs them (--weekly).
@@ -250,7 +249,7 @@ bool IsNumber(std::string_view text) {
   return !text.empty() && std::ranges::all_of(text, absl::ascii_isdigit);
 }
 
-// The labels of shard `index` of `count`, dealt out as .github/ci/shard.sh
+// The labels of shard `index` of `count`, dealt out as the script it replaced
 // dealt them: sorted (small, medium, large, enormous, then by label, without
 // duplicates) and dealt by position modulo `count`, so every target is in
 // exactly one shard, the order is stable, and each size is spread evenly.
@@ -265,8 +264,7 @@ int Deal(std::string_view shard, const std::vector<SuiteTest> &listing,
   if (!IsNumber(index_text) || !IsNumber(count_text) ||
       !absl::SimpleAtoi(index_text, &index) ||
       !absl::SimpleAtoi(count_text, &count) || count < 1 || index >= count) {
-    host.Err(
-        absl::StrCat("usage: ", kShardScript, " I N   (0 <= I < N, N >= 1)\n"));
+    host.Err("usage: --shard=I/N   (0 <= I < N, N >= 1)\n");
     return 2;
   }
   std::set<std::pair<size_t, std::string>> sorted;
@@ -274,7 +272,7 @@ int Deal(std::string_view shard, const std::vector<SuiteTest> &listing,
   for (const SuiteTest &test : listing) {
     const auto *rank = std::ranges::find(kSizeRanks, test.size);
     if (rank == std::end(kSizeRanks)) {
-      host.Err(absl::StrCat("shard.sh: unknown size \"", test.size, "\" for ",
+      host.Err(absl::StrCat("shard: unknown size \"", test.size, "\" for ",
                             test.label, "\n"));
       unknown = true;
     } else {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The C++ of .github/ci/shard.sh: deals the suite's test targets out to CI
+// Deals the suite's test targets out to CI
 // shards. Reads `SIZE LABEL` lines on standard input (any order, duplicates
 // allowed) and prints the labels of shard I of N, one per line: the unique
 // lines sorted by size (small, medium, large, enormous), then label, dealt out
@@ -34,7 +34,7 @@ int SizeRank(std::string_view size) {
 
 // The shard index and count from the arguments, if they are `I N` with
 // 0 <= I < N and N >= 1, both decimal digits only and with no leading zero
-// (shard.sh refuses them too: bash would read 010 as octal).
+// (the script it replaced refused them too: bash read 010 as octal).
 bool ParseArguments(const std::vector<std::string_view> &args, size_t *index,
                     size_t *count) {
   constexpr size_t kArguments = 2;
@@ -61,7 +61,7 @@ bool ReadTargets(std::set<std::pair<int, std::string>> *targets) {
     std::string_view label = fields.size() < 2 ? "" : fields[1];
     int rank = SizeRank(size);
     if (rank == 0) {
-      std::cerr << "shard.sh: unknown size \"" << size << "\" for " << label
+      std::cerr << "shard: unknown size \"" << size << "\" for " << label
                 << "\n";
       all_known = false;
       continue;

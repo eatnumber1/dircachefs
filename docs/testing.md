@@ -189,8 +189,8 @@ and run only when named (below; the query of 2026-12-01 finds 340). The
 | CI `coverage` | `bazel coverage --config=presubmit`, the coverage gate, the diff-coverage check | `ci.yml:384` |
 | CI `reproducible` | two builds in two output bases, byte-identical | `ci.yml:523` |
 | CI `mutation-changed` | mutants of the functions a push touches (at most 30) and, when `formal/` changes, of the model (at most 10); survivors are reported, not failed | `ci.yml:592` |
-| CI `full` | large and enormous, three shards (`test.sh --sizes=large,enormous --shard=I/3`) | `ci.yml:688` |
-| CI `xfstests` | xfstests shards, one runner per backing filesystem; skipped on runners without KVM (test.sh:66-76); it would run under TCG but takes hours | `ci.yml:814` |
+| CI `full` | large and enormous, three shards (`ci_test_driver --sizes=large,enormous --shard=I/3`) | `ci.yml:688` |
+| CI `xfstests` | xfstests shards, one runner per backing filesystem; skipped on runners without KVM (the CI test driver); it would run under TCG but takes hours | `ci.yml:814` |
 | CI `asan`, `ubsan` | every tier under each sanitizer, three shards each | `ci.yml:907`, `:1016` |
 | CI `osv` | dependency vulnerability scan | `ci.yml:1125` |
 | Weekly `noisy` | the suite with the quiet kernel's determinism removed, `fault_ace_mixed_long_test_<fs>` seeded by run number, `kernel_facts_test_<fs>` and, on btrfs, `kernel_facts_btrfs_commit_test`; six runners; a report of findings, not a gate | `ci.yml:1292` |
@@ -1268,7 +1268,8 @@ bazel test //test/qemu:kernel_facts_test_ext4 \
            //test/qemu:kernel_facts_test_xfs //test/qemu:kernel_facts_test_btrfs
 # manual, btrfs only, weekly: the btrfs commit facts
 bazel test //test/qemu:kernel_facts_btrfs_commit_test
-.github/ci/test.sh --tag=xfstests-ext4      # slow; CI runs it per backing fs
+# slow; CI runs it per backing fs
+bazel run //tools:ci_test_driver -- --tag=xfstests-ext4
 
 # Crash and fault tests
 bazel test //test/qemu:fault_ace_a_test //test/qemu:fault_power_kill_test_ext4 \

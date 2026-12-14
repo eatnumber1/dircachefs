@@ -813,7 +813,7 @@ derives what the sources show and fails on a missing, stale or unsorted row.
 
 `.github/workflows/ci.yml` runs the three tiers as three jobs (`fast`,
 `presubmit`, `full`) plus the sanitizer suites as two more, parallel to `full`
-(`asan`, `ubsan`; each of the three is a matrix of three shards, `test.sh
+(`asan`, `ubsan`; each of the three is a matrix of three shards, `ci_test_driver
 --shard=I/3`; the top-level README's "Continuous integration"
 section has the whole story, with the shard each large test lands in and the
 expected time per shard) with the same scripts and the same timeouts as
@@ -823,7 +823,7 @@ a development machine:
   installs the host tools (README.md, "Host requirements"). Tests that run
   under TCG are visible in the log: `run-qemu.sh` prints `using tcg` and
   `.github/ci/accelerator.sh` counts them.
-- Without KVM `.github/ci/test.sh` raises Bazel's timeouts (short, moderate,
+- Without KVM `ci_test_driver` raises Bazel's timeouts (short, moderate,
   long, eternal: 300, 1800, 3600, 7200 s) and drops pjdfstest on xfs and
   btrfs: Phase 5.1 measured pjdfstest on ext4 at 3502 s under TCG against the
   3600 s `eternal` limit, and each filesystem costs that again.
@@ -925,7 +925,7 @@ gate is disabled.
 | a test's disks are RAM disks (26.17: loop device over the capped tmpfs, size, filesystem, rotational, ext4 inode tables marked zeroed and the checked-in profile used, `sectors_read` and `device_sectors` by device) | `//test/qemu:ram_disks_test` in the guest; `//test/qemu:ram_disks_lib_test` runs the real verdicts (`guest/ram_disks_lib.sh`) over canned values, each check failing alone for the value it judges |
 | require_commands (missing applets in guest) | `//test/qemu:require_commands_test` (sources the real `guest/lib.sh`) |
 | xfstests-expected-failures (an unlisted failure, a listed test that passes, does not run or times out, an unlisted timeout, a "not run" test that is not on the notrun list or whose reason changed, a listed "not run" test that runs, a test with no result, a run in which fewer than an eighth of the tests ran) and xfstests-lists (reasons, duplicates, unknown tests, a test in two lists or in a list but not run by the set) | `//test/qemu:xfstests_gate_test` (sources the real `guest/xfstests_lib.sh`, which `xfstests.sh` calls, under the pinned busybox ash and gawk) |
-| the xfstests tag (a target of the shards that lacks it would run in the full and sanitizer jobs too) and the test selection that leaves it out | `//test/qemu:xfstests_tags_test`, `//tools:test_sh_test` |
+| the xfstests tag (a target of the shards that lacks it would run in the full and sanitizer jobs too) and the test selection that leaves it out | `//test/qemu:xfstests_tags_test`, `//tools:ci_test_driver_test` |
 | the xfstests runtime has every library its programs need and every program `common/config` makes fatal | `//test/qemu:xfstests_runtime_test` (it also checks a bash without its readline and a missing program) |
 | pjdfstest tooling health (the tail -1 lesson) | `//test/qemu:pjdfstest_<shard>_native_test_<fstype>`: a run on the backing must give exactly the listed failures and the check counts of `guest/pjdfstest.checks` |
 | sibylfs-suite-sane (the checker allows at least half of the backing file system's traces and gave every trace a verdict) and the regressions of the differential test (12.18b), with the exit statuses of `sibylfs_report` that `guest/sibylfs.sh` reads | `//test/qemu:sibylfs_report_test` (made-up verdicts and files on the host; exactly half passes, one less fails, a trace without a verdict fails on either side, and a failed check, an insane run and a malformed input map to 1, 2 and 3) |
@@ -2186,7 +2186,7 @@ the checking build, which aborts on a broken invariant, so its survival is a
 check. `stress_short_test_<fstype>` is medium on all three;
 `stress_long_test_<fstype>` is large (112 to 386 s on 2026-10-31);
 `stress_random_test_<fstype>`
-is `manual` (name it on the command line; CI's sharded `test.sh` skips it
+is `manual` (name it on the command line; CI's sharded `ci_test_driver` skips it
 too) and seeds both tools from the kernel's random pool and prints the seeds.
 To resize or replay it, give the target `cmdline = "stress_ops=N
 stress_fsx_ops=N stress_seed=S stress_fsx_seed=S"` (any subset). What is not
@@ -2817,10 +2817,10 @@ in it, what was left out and which tests that turns into "not run".
   them the daemon spent computing, and the writes and flushes (fsyncs, at the
   device) it added.
 - **CI**: the shards are not in the `full`, `asan` and `ubsan` partitions
-  (`.github/ci/test.sh` leaves out the tag; `//tools:test_sh_test` and
+  (`ci_test_driver` leaves out the tag; `//tools:ci_test_driver_test` and
   `//test/qemu:xfstests_tags_test` check it). The `xfstests` job of
-  `.github/workflows/ci.yml` runs `test.sh --tag=xfstests-<fstype>` on one
-  runner per backing file system, and does nothing without KVM.
+  `.github/workflows/ci.yml` runs `ci_test_driver --tag=xfstests-<fstype>` on
+  one runner per backing file system, and does nothing without KVM.
 - **Sanitizers**: the shards are `target_compatible_with`-incompatible under
   `--config=asan` and `--config=ubsan` (the 6.4a pattern). Under a sanitizer
   the helper programs are linked dynamically against glibc, which the musl

@@ -6,7 +6,7 @@
 
 One markdown table per profile (CI appends them to the job summary), made
 with `bazel build --profile=FILE --experimental_profile_include_target_label
---experimental_profile_include_primary_output` (.github/ci/test.sh does):
+--experimental_profile_include_primary_output` (the CI test driver does):
 
   Total wall         from the start of the Bazel client to "Complete build"
   Repository fetches "Fetching repository" events, every repository but:

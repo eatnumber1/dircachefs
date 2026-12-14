@@ -9,13 +9,13 @@
 # dcfs/coverage_baseline.txt (not below it, and not 0.1 or more above it).
 set -euo pipefail
 # Every Bazel client goes through the gate (tools/agents/README.md,
-# "bazel_gate"; test.sh says why it runs on a CI runner).
+# "bazel_gate"; ci_test_driver says why it runs on a CI runner).
 BAZEL=(python3 -I tools/agents/bazel_gate.py bazel)
 targets=(//...)
 if [ "${DCFS_CI_KVM:-0}" != 1 ]; then
 	targets+=(-//test/qemu:pjdfstest_test_xfs -//test/qemu:pjdfstest_test_btrfs)
 fi
-# Step 26.16: the JSON trace profile, as in test.sh.
+# Step 26.16: the JSON trace profile, as in ci_test_driver.
 profile_args=()
 if [ -n "${DCFS_CI_PROFILE:-}" ]; then
 	mkdir -p "$(dirname "$DCFS_CI_PROFILE")"

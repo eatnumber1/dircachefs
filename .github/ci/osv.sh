@@ -16,7 +16,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # Every Bazel client goes through the gate (tools/agents/README.md,
-# "bazel_gate"; test.sh says why it runs on a CI runner).
+# "bazel_gate"; ci_test_driver says why it runs on a CI runner).
 BAZEL=(python3 -I tools/agents/bazel_gate.py bazel)
 python3 tools/sbom/sbom.py check-ignores --config osv-scanner.toml
 python3 tools/sbom/sbom.py verify-commits
@@ -25,7 +25,8 @@ mkdir -p osv
 alpine=()
 output_base=$("${BAZEL[@]}" info output_base)
 # One fetch of every Alpine repository (step 26.16: a profile of it when
-# DCFS_CI_PROFILE is set, as in test.sh; the job summary shows the table).
+# DCFS_CI_PROFILE is set, as in ci_test_driver; the job summary shows the
+# table).
 fetch=()
 if [[ -n ${DCFS_CI_PROFILE:-} ]]; then
   mkdir -p "$(dirname "$DCFS_CI_PROFILE")"

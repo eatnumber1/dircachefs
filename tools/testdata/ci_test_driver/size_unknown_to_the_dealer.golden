@@ -5,7 +5,7 @@ exit status: 1
 profile directory made: none
 == standard output ==
 == standard output and error, in the order written ==
-shard.sh: unknown size "sm.*" for //a:small_1
+shard: unknown size "sm.*" for //a:small_1
 == calls ==
 call:
   [python3]

@@ -1,7 +1,7 @@
 #!/bin/bash
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Step 26.16: puts the table of tools/ci_profile.py for the job's Bazel
-# profiles (ci-profile/*.json.gz, written by test.sh, coverage.sh and
+# profiles (ci-profile/*.json.gz, written by ci_test_driver, coverage.sh and
 # tools/reproducible_build.sh when DCFS_CI_PROFILE is set) in the job summary
 # ($GITHUB_STEP_SUMMARY; standard output when unset, as under `act` without
 # it). The tool runs through Bazel's hermetic interpreter (`bazel run`), so
@@ -16,7 +16,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 # Every Bazel client goes through the gate (tools/agents/README.md,
-# "bazel_gate"; test.sh says why it runs on a CI runner).
+# "bazel_gate"; ci_test_driver says why it runs on a CI runner).
 BAZEL=(python3 -I tools/agents/bazel_gate.py bazel)
 shopt -s nullglob
 profiles=(ci-profile/*.json.gz ci-profile/*.json)

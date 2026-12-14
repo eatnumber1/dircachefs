@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The cases that pin what CI's test driver does (tools/ci_test_driver.h), and
 // the stand-in for the Bazel gate they run against. The same cases ran against
-// the script the driver replaced, .github/ci/test.sh, and their goldens
+// the bash script the driver replaced, and their goldens
 // (tools/testdata/ci_test_driver/) are what that script did.
 #ifndef DCFS_TOOLS_CI_DRIVER_CASES_H_
 #define DCFS_TOOLS_CI_DRIVER_CASES_H_

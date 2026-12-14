@@ -20,7 +20,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 # Every Bazel client goes through the gate (tools/agents/README.md,
-# "bazel_gate"; test.sh says why it runs on a CI runner).
+# "bazel_gate"; ci_test_driver says why it runs on a CI runner).
 BAZEL=(python3 -I tools/agents/bazel_gate.py bazel)
 
 name=$1
@@ -38,8 +38,8 @@ mkdir -p noisy-report
 bep="$PWD/noisy-report/$name.bep.json"
 common=(--test_env=DCFS_NOISY=1 --test_tag_filters=-quiet-only
 	--local_test_jobs=2 --runs_per_test_detects_flakes "--build_event_json_file=$bep")
-# One profile per invocation (test.sh writes DCFS_CI_PROFILE; this job calls it
-# more than once).
+# One profile per invocation (ci_test_driver writes DCFS_CI_PROFILE; this job
+# calls it more than once).
 if [ -n "${DCFS_CI_PROFILE:-}" ]; then
 	DCFS_CI_PROFILE="${DCFS_CI_PROFILE%.json.gz}-$name.json.gz"
 	export DCFS_CI_PROFILE

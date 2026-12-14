@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Self-check of .github/ci/shard.sh: over a canned target list,
+// Self-check of //tools:shard: over a canned target list,
 // every target is in exactly one shard, the partition is stable (the same for
 // any input order and with duplicates), and each size is spread over the
-// shards. The programs are SHARD_SH, the script, and SHARD, its C++.
+// shards. The program is SHARD.
 #include <algorithm>
 #include <cstddef>
 #include <string>
@@ -42,10 +42,10 @@ std::vector<std::string> Input() {
           "enormous //e:enormous_c"};
 }
 
-class ShardTest : public ::testing::TestWithParam<const char *> {
+class ShardTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    script_ = PathFromEnv(GetParam());
+    script_ = PathFromEnv("SHARD");
     ASSERT_OK_AND_ASSIGN(dir_, NewDirectory("shard"));
   }
 
@@ -78,7 +78,7 @@ class ShardTest : public ::testing::TestWithParam<const char *> {
 
 // Each shard is not empty and has one of the four large tests: the sizes are
 // dealt out in turn.
-TEST_P(ShardTest, EveryShardHasOneOfTheLargeTests) {
+TEST_F(ShardTest, EveryShardHasOneOfTheLargeTests) {
   for (size_t i = 0; i < kShards; ++i) {
     ASSERT_OK_AND_ASSIGN(std::vector<std::string> shard,
                          Shard(Input(), i, kShards));
@@ -93,7 +93,7 @@ TEST_P(ShardTest, EveryShardHasOneOfTheLargeTests) {
   }
 }
 
-TEST_P(ShardTest, TheShardsAreAPartitionOfTheTargets) {
+TEST_F(ShardTest, TheShardsAreAPartitionOfTheTargets) {
   std::vector<std::string> all;
   for (size_t i = 0; i < kShards; ++i) {
     ASSERT_OK_AND_ASSIGN(std::vector<std::string> shard,
@@ -109,7 +109,7 @@ TEST_P(ShardTest, TheShardsAreAPartitionOfTheTargets) {
   EXPECT_THAT(all, ElementsAreArray(expected));
 }
 
-TEST_P(ShardTest, ReversedAndDuplicatedInputGivesTheSameShards) {
+TEST_F(ShardTest, ReversedAndDuplicatedInputGivesTheSameShards) {
   std::vector<std::string> input = Input();
   std::vector<std::string> changed(input.rbegin(), input.rend());
   changed.insert(changed.end(), input.begin(), input.end());
@@ -122,7 +122,7 @@ TEST_P(ShardTest, ReversedAndDuplicatedInputGivesTheSameShards) {
   }
 }
 
-TEST_P(ShardTest, OneShardIsEverythingInSizeThenLabelOrder) {
+TEST_F(ShardTest, OneShardIsEverythingInSizeThenLabelOrder) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> one, Shard(Input(), 0, 1));
   ASSERT_FALSE(one.empty());
   EXPECT_EQ(one.front(), "//a:small_1");
@@ -133,7 +133,7 @@ TEST_P(ShardTest, OneShardIsEverythingInSizeThenLabelOrder) {
 // The order is the bytes' (LC_ALL=C), not the locale's: an uppercase label
 // before a lowercase one, `_` between them, a label before the longer label it
 // is a prefix of; the sizes first. Whole shards are compared.
-TEST_P(ShardTest, TheOrderIsTheBytesOrderOfSizeThenLabel) {
+TEST_F(ShardTest, TheOrderIsTheBytesOrderOfSizeThenLabel) {
   std::vector<std::string> input = {
       "small //a:xy", "small //a:a", "small //a:Z", "small //a:x",
       "medium //a:1", "small //a:_", "small //a:xy"};
@@ -148,8 +148,8 @@ TEST_P(ShardTest, TheOrderIsTheBytesOrderOfSizeThenLabel) {
 
 // Misuse is refused with exit status 2 and the usage on standard error, not
 // silently a different partition. An argument with a leading zero is refused
-// too (the script's `[[ -lt ]]` would read 010 as octal and fail on 08).
-TEST_P(ShardTest, MisuseIsRefusedWithStatus2AndTheUsage) {
+// too (bash read 010 as octal and failed on 08).
+TEST_F(ShardTest, MisuseIsRefusedWithStatus2AndTheUsage) {
   for (const std::vector<std::string> &args :
        std::vector<std::vector<std::string>>{{"4", "4"},
                                              {"x", "3"},
@@ -170,19 +170,16 @@ TEST_P(ShardTest, MisuseIsRefusedWithStatus2AndTheUsage) {
 
 // A line with an unknown size is named on standard error and the status is 1,
 // and the other lines are still dealt out.
-TEST_P(ShardTest, AnUnknownSizeIsNamedAndTheOthersAreStillDealt) {
+TEST_F(ShardTest, AnUnknownSizeIsNamedAndTheOthersAreStillDealt) {
   std::vector<std::string> input = {"small //a:1", "huge //x:y", "large //b:2"};
   ASSERT_OK_AND_ASSIGN(Outcome both, Run(input, {"0", "1"}));
   EXPECT_EQ(both.exit_code, 1);
   EXPECT_THAT(both.output,
-              HasSubstr("shard.sh: unknown size \"huge\" for //x:y\n"));
+              HasSubstr("shard: unknown size \"huge\" for //x:y\n"));
   ASSERT_OK_AND_ASSIGN(Outcome out, Run(input, {"0", "1"}, Capture::kStdout));
   EXPECT_EQ(out.exit_code, 1);
   EXPECT_EQ(out.output, "//a:1\n//b:2\n");
 }
-
-INSTANTIATE_TEST_SUITE_P(TheScriptAndItsCpp, ShardTest,
-                         ::testing::Values("SHARD_SH", "SHARD"));
 
 }  // namespace
 }  // namespace dcfs::script_test

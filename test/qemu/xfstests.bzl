@@ -2,7 +2,7 @@
 """xfstests_test: a QEMU test of the xfstests generic tests (step 17.1).
 
 Every target that runs xfstests goes through this macro, so that it always has
-the tags .github/ci/test.sh keys on (the `xfstests` job runs them, the full,
+the tags the CI test driver keys on (the `xfstests` job runs them, the full,
 asan and ubsan partitions leave them out), one vCPU (two for the shard of
 generic/650, see cpus) and the incompatibility with the sanitizer configurations
 (test/qemu/README.md, "xfstests (Phase 17)").

@@ -1000,27 +1000,30 @@ the two sanitizer suites:
 | `reproducible` | two builds of the shipped outputs in two output bases are byte-identical | `fast` |
 | `mutation-changed` | mutation testing of the protocol functions the push touched (at most 30 mutants); survivors are reported as findings, and only a tooling error fails the job | `fast` |
 | `full` | the large and enormous tests (pjdfstest on all three filesystems), in 3 shards | `presubmit` |
-| `xfstests` | xfstests' generic tests against dcfs (`.github/ci/test.sh --tag=xfstests-<fstype>`), one runner per backing file system (3 runners); not in `full`, `asan` or `ubsan` | `presubmit` |
+| `xfstests` | xfstests' generic tests against dcfs (`bazel run //tools:ci_test_driver -- --tag=xfstests-<fstype>`), one runner per backing file system (3 runners); not in `full`, `asan` or `ubsan` | `presubmit` |
 | `asan` | `bazel test --config=asan` over every tier, in 3 shards | `presubmit` |
 | `ubsan` | `bazel test --config=ubsan` over every tier, in 3 shards | `presubmit` |
 | `noisy` | weekly (and `workflow_dispatch` with `noisy`): the suite with the quiet kernel's sysctls at the kernel's defaults and two vCPUs per guest, small and medium tests three times each, plus the mixed-fault sequences' long tail; failures are findings in the job summary, not a red run (`test/qemu/README.md`, "A noisy run") | |
 
 `full`, `asan` and `ubsan` run in parallel, nine runners in all (and the three
 of `xfstests`, whose six shards per file system, 11 to 21 minutes each on the
-loaded development host, would roughly double them: `test.sh` leaves the tag
+loaded development host, would roughly double them: `ci_test_driver` leaves
+the tag
 `xfstests` out of their partitions, and the shards are incompatible with the
 sanitizers; test/qemu/README.md, "xfstests (Phase 17)"), each with its
 own cache key and a time limit (180 minutes; `asan` 240), so no suite's length bounds the others.
 A shard is a deterministic partition of the suite's test targets
-(`.github/ci/test.sh --shard=I/N`, dealt out by `.github/ci/shard.sh` over
+(`bazel run //tools:ci_test_driver -- --shard=I/N`, dealt out over
 the sorted list, size by size, so each shard gets its share of the slow
-tests; `//tools:shard_test`), passed to Bazel as explicit targets, so the
+tests; `//tools:shard_test`, `//tools:ci_test_driver_test`), passed to Bazel
+as explicit targets, so the
 test-result cache applies per shard. The sanitizer shards skip the host-only
 tests (`HOST_ONLY_COMPATIBLE`, `test/qemu/README.md`), which leaves 215 test
-targets (2026-10-17: `.github/ci/test.sh --config=asan --shard=I/3 --list`), 72,
+targets (2026-10-17:
+`bazel run //tools:ci_test_driver -- --config=asan --shard=I/3 --list`), 72,
 72 and 71 per shard. `full`'s 56 large and enormous targets are 19, 19 and 18
-per shard (small and medium are `presubmit`'s). `.github/ci/test.sh
---shard=I/3 --list` prints which targets a shard holds.
+per shard (small and medium are `presubmit`'s). The same command without
+`--config=asan` prints which targets a shard holds.
 
 Expected wall time per shard (2026-10-08, for the shards as dealt then: the serial sum of the targets'
 measured times on a shared 4-core machine at two test jobs, divided by 1.5 for
@@ -1081,7 +1084,7 @@ than another shard; neither is done until a `cold` run measures the shards.
   pjdfstest on ext4 at 3502 s of the default 3600 s) and pjdfstest runs on
   ext4 only (about 3500 s per filesystem under TCG, and xfs and btrfs have
   the other tests' variants); `.github/ci/prepare.sh` sets the timeouts and
-  `.github/ci/test.sh` leaves those two out.
+  `ci_test_driver` leaves those two out.
 - **Failures** upload every test's `test.log`, `test.xml` and `test.outputs/`
   (the guest's serial console) as the `test-logs-<job>` artifact.
 - **Kernel matrix: not yet.** Every test boots Alpine's `linux-virt` of the

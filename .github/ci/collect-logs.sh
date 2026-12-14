@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Copies every test's log, result and guest console (test.outputs/) out of
 # bazel-testlogs, a symlink into the output base that actions/upload-artifact
-# would not follow, into ./ci-test-logs/<label>. Called by test.sh right
+# would not follow, into ./ci-test-logs/<label>. Called by ci_test_driver right
 # after a failed `bazel test`, because bazel-testlogs points at the latest
 # invocation's configuration only. Bazel leaves the outputs read-only (files
 # 0444 in directories 0555), so each file is made with `cat` (our own mode)

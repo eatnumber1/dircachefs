@@ -5,7 +5,7 @@ exit status: 2
 profile directory made: none
 == standard output ==
 == standard output and error, in the order written ==
-usage: ./.github/ci/shard.sh I N   (0 <= I < N, N >= 1)
+usage: --shard=I/N   (0 <= I < N, N >= 1)
 == calls ==
 call:
   [python3]

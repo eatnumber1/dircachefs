@@ -12,8 +12,6 @@
 .github/ci/osv.sh 2
 .github/ci/prepare.sh 2
 .github/ci/profile.sh 1
-.github/ci/shard.sh 1
-.github/ci/test.sh 6
 dcfs/BUILD.bazel 39
 dcfs/asan_runtime_test.cc 1
 dcfs/backing.cc 14
@@ -155,7 +153,7 @@ third_party/llvm/extract_test.py 1
 third_party/tlaplus/BUILD.bazel 1
 third_party/tlaplus/tlc.bzl 2
 third_party/xfstests/shim/glibc_strerror.c 1
-tools/BUILD.bazel 25
+tools/BUILD.bazel 24
 tools/badges/BUILD.bazel 1
 tools/banned_symbols_fixture.cc 2
 tools/coverage_gate.sh 1

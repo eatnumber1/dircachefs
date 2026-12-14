@@ -2,7 +2,7 @@
 // What CI's test driver does, case by case (tools/ci_driver_cases.h), against
 // the goldens of tools/testdata/ci_test_driver/: the commands it gives the
 // gate, what it writes to standard output and error, and its exit status.
-// Those goldens are what the script it replaced, .github/ci/test.sh, did
+// Those goldens are what the bash script it replaced did
 // (the goldens were written by running that script over the same cases).
 #include "tools/ci_test_driver.h"
 

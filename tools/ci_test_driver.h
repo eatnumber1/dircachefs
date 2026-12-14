@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// CI's test driver (it was .github/ci/test.sh): `bazel test` of the suite or
+// CI's test driver (it was a bash script): `bazel test` of the suite or
 // of one shard of it, through the Bazel gate. The arguments are Bazel's, bar
 // the ones named in kUsage, which the driver consumes. The effects (running
 // programs, files, output) are a Host's, so a test scripts them.
