@@ -164,7 +164,6 @@ def good_tree(root):
         write(root, "test/qemu/guest/xfstests.%s.slow" % fstype, "# empty\n")
     write(root, "test/qemu/guest/lib.sh",
           'disabled() { :; }\n'
-          'justified_sleep() {\n\tsleep "$1"\n}\n'
           '# a comment about sleep 5 is not a sleep\n'
           'require_commands sleep sort\n')
     write(root, "tools/repo_shape_sleeps.txt",
@@ -183,7 +182,7 @@ def good_tree(root):
           "test/qemu/guest/shard_one.sh\ntest/qemu/wrapper_test.sh\n")
     write(root, "tools/repo_shape_guest_shell_lines.txt",
           "# known\n"
-          "test/qemu/guest/lib.sh 5\n"
+          "test/qemu/guest/lib.sh 2\n"
           "test/qemu/guest/legacy.sh 2\n"
           "test/qemu/guest/a.sh 2\n"
           "test/qemu/guest/helper.sh 0\n"
@@ -977,6 +976,14 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
         self.assertIn("a.sh: has 1 bare sleep", problems[0])
         self.assertIn("rules/style/no-timers.md", problems[0])
 
+    def test_a_sleep_inside_a_function_named_justified_sleep_is_counted(self):
+        write(self.root, "test/qemu/guest/a.sh",
+              '. "$(dirname "$0")/helper.sh"\ndisabled kernel-bug "why" check\n'
+              'justified_sleep() {\n\tsleep "$1"\n}\n')
+        problems = repo_shape.guest_sleeps(self.root)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("a.sh: has 1 bare sleep", problems[0])
+
     def test_more_sleeps_than_the_list_knows_are_reported(self):
         write(self.root, "test/qemu/guest/legacy.sh",
               "sleep 1\nsleep 2\nsleep \"$n\"\n")
@@ -992,7 +999,7 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
                       problems[0])
 
     def test_sleep_as_a_word_a_comment_or_the_helper_is_not_a_sleep(self):
-        # lib.sh of the good tree has all three and reports nothing.
+        # lib.sh of the good tree has a word and a comment and reports nothing.
         self.assertEqual([], repo_shape.guest_sleeps(self.root))
         self.assertEqual(
             0, repo_shape.count_sleeps(

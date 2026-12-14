@@ -344,19 +344,6 @@ uptime_ms() {
 	uptime_ms_of "$up"
 }
 
-# justified_sleep SECONDS REASON: the one sleep a guest script may use
-# (tools/repo_shape.py refuses every other: docs/style.md, "No timers"), for a
-# test whose subject is time itself (an interval that has to elapse, a
-# timestamp that must differ), never to wait for another process or the
-# kernel. REASON names what has to elapse and why no event says it has.
-justified_sleep() {
-	if [ "$#" -lt 2 ]; then
-		echo "justified_sleep: SECONDS and the REASON are required" >&2
-		return 1
-	fi
-	sleep "$1"
-}
-
 # wait_exit PID...: blocks until each process has exited, on its pidfd
 # (testutil waitexit; a process that is gone already counts): an event, not a
 # poll, and no timeout of its own: a hung daemon is bounded by the test's

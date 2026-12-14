@@ -11,8 +11,8 @@ Each function takes the root of a source tree and returns a list of problems
   by `init` and by the systemd guest's unit, not by a test target), or
   another guest script sources it (a helper library);
 - guest_sleeps: a bare `sleep` in a test/qemu/guest script waits for a
-  timer, not for the event it is after (docs/style.md, "No timers"): none
-  outside `justified_sleep` in lib.sh, except the known ones counted per file
+  timer, not for the event it is after (docs/style.md, "No timers"): none,
+  except the known ones counted per file
   in tools/repo_shape_sleeps.txt, a list that only shrinks (a count there
   that is higher than the file's, or lower, is a problem: new sleeps are
   refused, removed ones must be taken off);
@@ -300,17 +300,10 @@ SLEEP_RE = re.compile(r'(^|[\s;&|(`])sleep\s+["$0-9]')
 
 
 def count_sleeps(text):
-    """The bare sleeps of a shell script: not comments, not justified_sleep."""
+    """The bare sleeps of a shell script: not those in comments."""
     count = 0
-    in_helper = False
     for line in text.splitlines():
-        stripped = line.strip()
-        if stripped.startswith("justified_sleep()"):
-            in_helper = True
-        elif in_helper and line.startswith("}"):
-            in_helper = False
-            continue
-        if in_helper or stripped.startswith("#"):
+        if line.strip().startswith("#"):
             continue
         if SLEEP_RE.search(line.split(" #", 1)[0]):
             count += 1
