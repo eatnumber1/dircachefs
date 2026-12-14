@@ -922,9 +922,8 @@ cc_library(
     hdrs = ["script_test.h"],
     visibility = ["//third_party/alpine:__pkg__"],
     deps = [
-        "//dcfs:backing_syscalls",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
+        "//dcfs:status",
+        "//test/qemu:spawn",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -984,12 +983,28 @@ sh_test(
 
 # Self-check of .github/ci/collect-logs.sh (step 26.22) over a tree shaped like
 # bazel-testlogs, whose outputs Bazel leaves read-only.
-sh_test(
+cc_test(
     name = "collect_logs_test",
     size = "small",
     srcs = ["collect_logs_test.cc"],
     data = ["//:.github/ci/collect-logs.sh"],
+    env = {"COLLECT_LOGS_SH": "$(rootpath //:.github/ci/collect-logs.sh)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//dcfs/testonly:assert_ok_and_assign",
+        ":script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A program that exits 1, for a test that needs a tool that fails.
+cc_binary(
+    name = "failing_program",
+    testonly = True,
+    srcs = ["failing_program.cc"],
 )
 
 # Self-check of .github/ci/trim-disk-cache.sh, which keeps the CI disk cache
@@ -999,8 +1014,23 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["trim_disk_cache_test.cc"],
-    data = ["//:.github/ci/trim-disk-cache.sh"],
+    data = [
+        ":failing_program",
+        "//:.github/ci/trim-disk-cache.sh",
+    ],
+    env = {
+        "FAILING_PROGRAM": "$(rootpath :failing_program)",
+        "TRIM_SH": "$(rootpath //:.github/ci/trim-disk-cache.sh)",
+    },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//dcfs/testonly:assert_ok_and_assign",
+        ":script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The disk-cache steps of the CI workflows: trimmed before every save, all keys
@@ -1017,16 +1047,7 @@ py_test(
     ],
     data = [
         "//:.github/ci/prepare.sh",
-    env = {"TRIM_SH": "$(rootpath //:.github/ci/trim-disk-cache.sh)"},
         "//:.github/workflows/ci.yml",
-    deps = [
-        "//dcfs/testonly:assert_ok_and_assign",
-        ":script_test",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
         "//:.github/workflows/mutation.yml",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -1045,12 +1066,22 @@ py_test(
 
 # Self-check of .github/ci/shard.sh (step 7.4b), which deals the suite's test
 # targets out to the CI shards: a partition, stable, size-balanced.
-sh_test(
+cc_test(
     name = "shard_test",
     size = "small",
     srcs = ["shard_test.cc"],
     data = ["//:.github/ci/shard.sh"],
+    env = {"SHARD_SH": "$(rootpath //:.github/ci/shard.sh)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//dcfs:status",
+        "//dcfs/testonly:assert_ok_and_assign",
+        ":script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Self-check of the test selection of .github/ci/test.sh (step 17.1): without
@@ -1061,7 +1092,16 @@ cc_test(
     size = "small",
     srcs = ["test_sh_test.cc"],
     data = ["//:.github/ci/test.sh"],
+    env = {"TEST_SH": "$(rootpath //:.github/ci/test.sh)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//dcfs/testonly:assert_ok_and_assign",
+        ":script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Every syscall goes through dcfs/syscalls.h (docs/style.md 1.5): no raw libc
@@ -1073,16 +1113,7 @@ cc_test(
 py_test(
     name = "raw_syscalls_finder_test",
     size = "small",
-    env = {"SHARD_SH": "$(rootpath //:.github/ci/shard.sh)"},
     timeout = "short",
-    deps = [
-        "//dcfs/testonly:assert_ok_and_assign",
-        ":script_test",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
     srcs = ["raw_syscalls_test.py"],
     main = "raw_syscalls_test.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -1094,16 +1125,7 @@ py_test(
     timeout = "short",
     srcs = ["raw_syscalls_test.py"],
     args = [
-    env = {"TEST_SH": "$(rootpath //:.github/ci/test.sh)"},
         "--scan",
-    deps = [
-        "//dcfs/testonly:assert_ok_and_assign",
-        ":script_test",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
         "$(location raw_syscalls_names.txt)",
         "$(locations //dcfs:cxx_sources)",
         "$(locations //dcfs/testonly:cxx_sources)",
@@ -1202,17 +1224,46 @@ rm -rf $$tmp
     tools = [":toolchain_hermetic_filter"],
 )
 
-sh_test(
+# The checks of the probe (toolchain_hermetic.h) and the filter the probe's
+# genrule runs over the loader's output.
+cc_library(
+    name = "toolchain_hermetic",
+    srcs = ["toolchain_hermetic.cc"],
+    hdrs = ["toolchain_hermetic.h"],
+    testonly = True,
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "toolchain_hermetic_filter",
+    srcs = ["toolchain_hermetic_filter.cc"],
+    testonly = True,
+    deps = [":toolchain_hermetic"],
+)
+
+cc_test(
     name = "toolchain_hermetic_test",
     size = "small",
     timeout = "short",
     srcs = ["toolchain_hermetic_test.cc"],
     data = [":cc_toolchain_probe"],
+    env = {
+        "PROBE": "$(rootpath :cc_toolchain_probe)",
+        "PROBE_TOOLS": " ".join(PROBE_TOOLS),
+    },
+    deps = [
+        ":toolchain_hermetic",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Self-check of toolchain_hermetic_test: the real checker over a good probe
 # and over one probe per leak (tools/toolchain_fixtures/probe_*.txt).
-sh_test(
+cc_test(
     name = "toolchain_hermetic_self_check_test",
     size = "small",
     timeout = "short",
@@ -1223,7 +1274,13 @@ sh_test(
     ] + glob([
         "toolchain_fixtures/probe_*.txt",
     ]),
+    env = {"FIXTURES": "tools/toolchain_fixtures"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":toolchain_hermetic",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The file sets of @llvm_toolchain's cc_toolchain that run a tool (the
@@ -1267,35 +1324,6 @@ genquery(
     scope = ["@dcfs_llvm//:runtime_libs"],
 )
 
-# The checks of the probe (toolchain_hermetic.h) and the filter the probe's
-# genrule runs over the loader's output.
-cc_library(
-    name = "toolchain_hermetic",
-    srcs = ["toolchain_hermetic.cc"],
-    hdrs = ["toolchain_hermetic.h"],
-    testonly = True,
-    deps = [
-        "@absl//absl/algorithm:container",
-        "@absl//absl/strings",
-    ],
-    env = {
-        "PROBE": "$(rootpath :cc_toolchain_probe)",
-        "PROBE_TOOLS": " ".join(PROBE_TOOLS),
-    },
-    deps = [
-        ":toolchain_hermetic",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
-cc_binary(
-    name = "toolchain_hermetic_filter",
-    srcs = ["toolchain_hermetic_filter.cc"],
-    testonly = True,
-    deps = [":toolchain_hermetic"],
-)
-
 cc_test(
     name = "toolchain_libs_declared_test",
     size = "small",
@@ -1305,17 +1333,23 @@ cc_test(
         ":toolchain_files_" + name
         for name in TOOLCHAIN_FILE_SETS
     ],
-)
-    env = {"FIXTURES": "tools/toolchain_fixtures"},
-
+    env = {
+        "FILE_SETS": " ".join([
+            "%s=$(rootpath :toolchain_files_%s)" % (name, name)
+            for name in TOOLCHAIN_FILE_SETS
+        ]),
+        "RUNTIME": "$(rootpath :toolchain_runtime_libs)",
+    },
     deps = [
         ":toolchain_hermetic",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
+)
+
 # Self-check of toolchain_test: it must reject a host gcc and a clang of
 # another version (tools/toolchain_fixtures/; the version one moves with the pin).
-cc_test(
+sh_test(
     name = "toolchain_self_check_test",
     size = "small",
     timeout = "short",
@@ -1369,18 +1403,6 @@ cc_binary(
         "repro_date_fixture.cc",
         ":repro_date_stamp",
     ],
-    env = {
-        "FILE_SETS": " ".join([
-            "%s=$(rootpath :toolchain_files_%s)" % (name, name)
-            for name in TOOLCHAIN_FILE_SETS
-        ]),
-        "RUNTIME": "$(rootpath :toolchain_runtime_libs)",
-    },
-    deps = [
-        ":toolchain_hermetic",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
 )
 
 # Self-check (26.1 rule): the comparison accepts identical files and rejects
@@ -1403,7 +1425,7 @@ py_test(
 # canned lcovs below, equal to, within tolerance of and above a canned baseline.
 exports_files(["coverage_gate.sh"])
 
-cc_test(
+sh_test(
     name = "coverage_gate_self_check_test",
     size = "small",
     timeout = "short",
