@@ -14,6 +14,7 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
@@ -143,6 +144,30 @@ inline void RemoveAll(std::string_view path) {
 inline absl::StatusOr<off_t> FileSize(std::string_view path) {
   ASSIGN_OR_RETURN(struct stat st, backing::Fstatat(DirFd::Cwd(), path));
   return st.st_size;
+}
+
+// Replaces the file at `path` with `text`: created 0644 if missing,
+// truncated, then written whole (a short write is retried from where it
+// stopped).
+inline absl::Status WriteStringToFile(std::string_view path,
+                                      std::string_view text) {
+  // chosen: rw-r--r--, as a file a test writes for others to read.
+  constexpr mode_t kMode = 0644;
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, kMode));
+  while (!text.empty()) {
+    ASSIGN_OR_RETURN(size_t n, backing::Write(fd, text.data(), text.size()));
+    text.remove_prefix(n);
+  }
+  return absl::OkStatus();
+}
+
+// A new, empty directory in `parent` whose name starts with `prefix`
+// (mkdtemp(3): six random characters follow); returns its path.
+inline absl::StatusOr<std::string> MakeTempDirectory(std::string_view parent,
+                                                     std::string_view prefix) {
+  return syscalls::mkdtemp(absl::StrCat(parent, "/", prefix, "XXXXXX"));
 }
 
 }  // namespace dcfs::testonly
