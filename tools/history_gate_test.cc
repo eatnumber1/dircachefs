@@ -446,6 +446,34 @@ TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate) {
   EXPECT_EQ(Count(Git({"worktree", "list"}), "\n"), 1u);
 }
 
+// `bazel run --script_path` makes a script that enters the gate's runfiles
+// first and names the invoking checkout in BUILD_WORKING_DIRECTORY: CI and a
+// landing run the gate so, and it judges that checkout.
+TEST_F(HistoryGateTest, BazelRunJudgesTheInvokingCheckout) {
+  Branch("docs", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  std::string head = Head();
+  std::string bin = absl::StrCat(root_, "/bin");
+  std::string runfiles = absl::StrCat(bin, "/history_gate.runfiles/_main");
+  Run("mkdir", {"-p", runfiles});
+  Run("cp", {gate_, absl::StrCat(bin, "/history_gate")});
+  Result run = Exec(absl::StrCat(bin, "/history_gate"), {base_, "HEAD"},
+                    {{"BUILD_WORKING_DIRECTORY", repo_}}, runfiles);
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("PASSED"));
+  EXPECT_EQ(Head(), head) << "HEAD was not put back";
+}
+
+// BUILD_WORKING_DIRECTORY is inherited: a gate started in a checkout under an
+// outer `bazel run` judges that checkout, not the outer run's.
+TEST_F(HistoryGateTest, AnInheritedWorkingDirectoryIsNotJudged) {
+  Branch("docs", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  std::string other = absl::StrCat(root_, "/other");
+  Run("git", {"init", "-q", other});
+  Passes({{"BUILD_WORKING_DIRECTORY", other}});
+}
+
 TEST_F(HistoryGateTest, CachedPassesAreCountedAndFailuresRefuse) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
