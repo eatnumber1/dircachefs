@@ -5065,6 +5065,18 @@ cc_test(
             for name in existing_rules()
             if name.startswith("xfstests_slow_generic_")
         ])),
+        # target_compatible_with of an own case's QEMU target and of its UML
+        # guest (a select shows whole).
+        "XFSTESTS_UML_OWN_QEMU_COMPATIBLE": str(
+            existing_rules()["xfstests_slow_generic_476_test_ext4"][
+                "target_compatible_with"
+            ],
+        ),
+        "XFSTESTS_UML_OWN_UML_COMPATIBLE": str(
+            existing_rules()["xfstests_slow_generic_476_test_ext4_uml"][
+                "target_compatible_with"
+            ],
+        ),
         "XFSTESTS_SLOW_SHARD_CMDLINE": str(
             existing_rules()["xfstests_slow_1_test_ext4"]["args"],
         ).replace("$", "$$"),

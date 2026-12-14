@@ -472,6 +472,23 @@ TEST_F(XfstestsShardTest, TheSlowShardsAreToldTheUmlOwnCases) {
   EXPECT_EQ(targets.size(), expected) << "a guest of a case that is not own";
 }
 
+// The QEMU target of an own case is the row-bearer of test_needs.txt, not a
+// way to run it: the case cannot finish in a QEMU guest, so a by-name run of
+// that target must fail at once (Bazel: incompatible with the platform), and
+// a wildcard skips it. The UML guest stays as it was.
+TEST_F(XfstestsShardTest, TheQemuRowBearerOfAnOwnCaseIsNeverRunnable) {
+  // Bazel shows a list as an unconditional select: the constraint with no
+  // condition is the one the row-bearer alone has (the others name it behind
+  // sanitizer and coverage conditions).
+  const std::string always =
+      "select({Label(\"//conditions:default\"): "
+      "(\"@@platforms//:incompatible\",)})";
+  const std::string qemu = getenv("XFSTESTS_UML_OWN_QEMU_COMPATIBLE");
+  const std::string uml = getenv("XFSTESTS_UML_OWN_UML_COMPATIBLE");
+  EXPECT_TRUE(absl::StrContains(qemu, always)) << qemu;
+  EXPECT_FALSE(absl::StrContains(uml, always)) << uml;
+}
+
 // A reason listed once for each environment (`qemu: R1 || uml: R2`) is judged
 // by the guest's own: generic/001 is skipped where dax is the reason and kept
 // where the huge page size is; a line that does not start with a prefix is one
