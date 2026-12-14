@@ -107,6 +107,7 @@ def qemu_cc_test(
         flight_recorder = None,
         kill_on = None,
         cpus = 1,
+        block_size = None,
         needs = [],
         rootfs = None,
         uml = False,
@@ -179,6 +180,10 @@ def qemu_cc_test(
             gtest EXPECT failure is not a TEST line, so the checks before
             the marker must be ASSERTs); the flight_check still runs on what
             the channel kept.
+        block_size: the logical and physical block size, in bytes, of the
+            virtio-blk disks of `disks` (run-qemu.sh $DCFS_BLOCK_SIZE), which a
+            guest reads as the disk's direct I/O alignment; None leaves
+            QEMU's 512. Refused with `uml`.
         cpus: the guest's vCPU count (run-qemu.sh --cpus; the test's
             `cpu:N` tag reserves as many host CPUs). The flight recorder's
             per-CPU page test needs two.
@@ -409,6 +414,9 @@ def qemu_cc_test(
             "dcfs_flight_recorder=" + flight_recorder,
         ]
     cpus_args = ["--cpus", str(cpus)] if cpus > 1 else []
+    if block_size and uml:
+        fail("qemu_cc_test(%s): block_size does not work with uml" % name)
+    block_env = {"DCFS_BLOCK_SIZE": str(block_size)} if block_size else {}
     cpu_tag = "cpu:%d" % cpus
     smp_tags = []
     if "smp" in needs:
@@ -447,6 +455,7 @@ def qemu_cc_test(
                 env,
                 DCFS_HOST_TOOLS = "$(rootpath //test/qemu:host_tools)",
                 DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)",
+                **block_env
             ),
             size = size,
             timeout = ONE_LIMIT,

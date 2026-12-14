@@ -3972,7 +3972,11 @@ cc_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":run_qemu_fake",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )
@@ -4855,14 +4859,14 @@ XFSTESTS_UML_OWN = [
 ]
 _XFSTESTS_UML_OWN_FLAG = " xfstests_heavy=" + ",".join(XFSTESTS_UML_OWN)
 
-# Postsubmit (russ, 2026-12-12: "xfstests_3_test_xfs should move into
-# postsubmit"): a landing does not wait for these. `manual` keeps them out
-# of //...; Main runs the targets tagged `postsubmit` on main after landings.
-# Shard 3 on xfs ran 1612 s then (docs/plan/notes/test-times-2026-12-12.md):
-# what made it long was generic/585, now a guest of its own, which is what
-# stays in postsubmit on xfs; the shard is back before a landing.
-# generic/551 on btrfs and generic/616 stay here until dcfs's slowness on
-# them is fixed (russ, 2026-12-14).
+# Postsubmit (russ, 2026-12-12): a landing does not wait for these. `manual`
+# keeps them out of //...; Main runs the `postsubmit` ones on main. Shard 3 on
+# xfs is back before a landing; generic/585, a guest of its own, stays here.
+# generic/616 stays until dcfs's slowness on it is fixed (russ, 2026-12-14).
+# generic/551 on btrfs stays for its cost, not a dcfs defect: btrfs does real
+# direct I/O only at its 4096-byte sector size, and under emulation that is
+# slow. FUSE's statx reports no alignment, so through dcfs the test gets
+# 4096, where a 512-byte QEMU disk made the native run buffered I/O.
 _XFSTESTS_POSTSUBMIT = []
 _XFSTESTS_HEAVY_POSTSUBMIT = [
     ("generic/551", "btrfs"),
@@ -4954,6 +4958,9 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
     # Without the heavy word: natively no test is heavy, and the shards
     # keep them all.
     cmdline = "xfstests_native=1 " + _XFSTESTS_NATIVE_SHARD_FLAGS % shard,
+    # Direct I/O is real only at btrfs's 4096-byte sector size, which is what
+    # generic/551 gets through dcfs (see _XFSTESTS_HEAVY_POSTSUBMIT).
+    block_size = 4096 if fstype == "btrfs" else None,
     fstype = fstype,
     guest_script = "guest/xfstests.sh",
     no_dcfs = True,
@@ -6009,6 +6016,34 @@ qemu_cc_test(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What dcfs's direct I/O costs the disk against the backing's own, on btrfs,
+# at the 4096-byte block size where btrfs does real direct I/O
+# (guest/dio_alignment_test.cc): the gate's check of what generic/551's
+# postsubmit run does at length.
+qemu_cc_test(
+    name = "dio_alignment_test",
+    size = "medium",
+    srcs = ["guest/dio_alignment_test.cc"],
+    block_size = 4096,
+    dcfs = True,
+    disks = [("vdb", "btrfs", "512M")],
+    deps = [
+        ":backing_probes",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:proc_file",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],

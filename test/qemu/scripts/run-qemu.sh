@@ -130,6 +130,12 @@
 #       fails the run when the file is not what the guest sent. The device
 #       takes one of the microvm's four virtio-mmio slots (see "SCSI disks").
 #
+# $DCFS_BLOCK_SIZE (the macros' block_size): the virtio-blk disks of the specs
+#       (not the fillers between them, nor the root file system) get logical
+#       and physical block size of that many bytes, which a guest reads as the
+#       disk's direct I/O alignment. QEMU's default is 512, where btrfs
+#       (4096-byte sectors) turns direct I/O into buffered I/O.
+#
 # Each disk-spec is <device>:<fstype>:<size>[:<mkfs options>], e.g.
 # vdb:ext4:256M, where <device> is a /dev/vd<letter> name. The optional
 # fourth field (ext4 only; step 23.7) is words handed to mke2fs after
@@ -757,7 +763,7 @@ while [ "$idx" -le "$max_index" ]; do
 		img="$IMGDIR/filler-$idx.img"
 		[ -n "$KEEP_DISKS" ] && [ -f "$img" ] || truncate -s 1M "$img"
 	fi
-	drive_args="$drive_args -drive id=$dev,file=$img,format=raw,if=none -device $VBLK,drive=$dev"
+	drive_args="$drive_args -drive id=$dev,file=$img,format=raw,if=none -device $VBLK,drive=$dev${line:+${DCFS_BLOCK_SIZE:+,logical_block_size=$DCFS_BLOCK_SIZE,physical_block_size=$DCFS_BLOCK_SIZE}}"
 	idx=$((idx + 1))
 done
 
