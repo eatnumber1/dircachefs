@@ -8725,7 +8725,7 @@ TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
   events::Request request{.op = events::Op::kLookup};
   killed.CheckRequestBegin(ctx_, *Book(), request);
   ASSERT_OK_AND_ASSIGN(std::string begun, testonly::ReadFileToString(counters));
-  EXPECT_THAT(begun, HasSubstr("request.LOOKUP 00000000000000000001\n"));
+  EXPECT_THAT(begun, HasSubstr("request.LOOKUP 1\n"));
   killed.SqliteStep("SELECT 1");
   killed.SqliteTransaction(/*durable=*/true);
   killed.BackingCall(ctx_, "StatFd", absl::SourceLocation::current());
@@ -8734,34 +8734,26 @@ TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
   // No CheckRequestEnd: the daemon is gone.
   ASSERT_OK_AND_ASSIGN(std::string text, testonly::ReadFileToString(counters));
   EXPECT_EQ(text, killed.Text());
-  EXPECT_THAT(text, HasSubstr("steps 00000000000000000002\n"));
-  EXPECT_THAT(text, HasSubstr("transactions 00000000000000000001\n"));
-  EXPECT_THAT(text, HasSubstr("durable_transactions 00000000000000000001\n"));
-  EXPECT_THAT(text, HasSubstr("backing_calls 00000000000000000001\n"));
+  EXPECT_THAT(text, HasSubstr("steps 2\n"));
+  EXPECT_THAT(text, HasSubstr("transactions 1\n"));
+  EXPECT_THAT(text, HasSubstr("durable_transactions 1\n"));
+  EXPECT_THAT(text, HasSubstr("backing_calls 1\n"));
 }
 
-// The counters text has one shape at every write: its length never changes,
-// whatever a digit rolling over or a new request.<OP> line would do to it,
-// because every opcode has its line from the start and every value is the
-// same width.
-TEST_F(DirCacheFSTest, CostCounterTextIsAlwaysTheSameLength) {
+// A value is a plain decimal, never padded with zeros: the guest scripts do
+// arithmetic on them in the shell ($(( ))), where 08 is an error and 010 is
+// eight (destroy.sh's backing_calls difference). Every opcode still has its
+// line from the start, so a line that is there says nothing of whether its
+// request came.
+TEST_F(DirCacheFSTest, CostCounterValuesHaveNoLeadingZero) {
   Start();
   testonly::CostCounter counter;
   std::string empty = counter.Text();
-  EXPECT_THAT(empty, HasSubstr("request.LOOKUP 00000000000000000000\n"));
-  EXPECT_THAT(empty, HasSubstr("request.FORGET 00000000000000000000\n"));
-  // Every opcode the enum has, up to its sentinel, whatever is added to it:
-  // the length never depends on which have come.
-  testonly::CostCounter every;
+  EXPECT_THAT(empty, HasSubstr("request.LOOKUP 0\n"));
+  EXPECT_THAT(empty, HasSubstr("request.FORGET 0\n"));
+  EXPECT_THAT(empty, HasSubstr("steps 0\n"));
   events::Request request{.op = events::Op::kLookup};
-  for (int op = 0; op < static_cast<int>(events::Op::kCount); ++op) {
-    request.op = static_cast<events::Op>(op);
-    every.CheckRequestBegin(ctx_, *Book(), request);
-    EXPECT_EQ(every.Text().size(), empty.size()) << absl::StrCat(request.op);
-  }
-  request.op = events::Op::kLookup;
   constexpr int kRequests = 12;
-  constexpr size_t kDigits = 20;  // a uint64's width
   for (int i = 0; i < kRequests; ++i) {
     counter.CheckRequestBegin(ctx_, *Book(), request);
     counter.SqliteStep("SELECT 1");
@@ -8769,14 +8761,21 @@ TEST_F(DirCacheFSTest, CostCounterTextIsAlwaysTheSameLength) {
   request.op = events::Op::kReaddirplus;
   counter.CheckRequestBegin(ctx_, *Book(), request);
   std::string later = counter.Text();
-  EXPECT_EQ(later.size(), empty.size());
-  EXPECT_THAT(later, HasSubstr("request.LOOKUP 00000000000000000012\n"));
-  EXPECT_THAT(later, HasSubstr("request.READDIRPLUS 00000000000000000001\n"));
-  EXPECT_THAT(later, HasSubstr("steps 00000000000000000012\n"));
+  EXPECT_THAT(later, HasSubstr("request.LOOKUP 12\n"));
+  EXPECT_THAT(later, HasSubstr("request.READDIRPLUS 1\n"));
+  EXPECT_THAT(later, HasSubstr("steps 12\n"));
+  // Every opcode up to the sentinel has its line.
+  for (int op = 0; op < static_cast<int>(events::Op::kCount); ++op) {
+    EXPECT_THAT(empty,
+                HasSubstr(absl::StrCat(
+                    "request.", testonly::OpName(static_cast<events::Op>(op)),
+                    " 0\n")));
+  }
   for (std::string_view line : absl::StrSplit(later, '\n', absl::SkipEmpty())) {
     size_t space = line.rfind(' ');
     ASSERT_NE(space, std::string_view::npos) << line;
-    EXPECT_EQ(line.size() - space - 1, kDigits) << line;
+    std::string_view value = line.substr(space + 1);
+    EXPECT_TRUE(value == "0" || !value.starts_with('0')) << line;
   }
 }
 

@@ -104,20 +104,22 @@ absl::Status CostCounter::Publish() const {
 }
 
 std::string CostCounter::Text() const {
-  // The same shape at every write (every opcode has its line from the start,
-  // every value 20 digits, a uint64's width).
+  // Every opcode has its line from the start: a line that is there says
+  // nothing of whether its request came. Values are plain decimals, as any
+  // reader's awk or $(( )) takes them (a leading zero would be octal to the
+  // shell). Each write is a whole new file, so no reader sees a stale tail.
   std::map<std::string, int64_t> requests;
   for (int op = 0; op < static_cast<int>(events::Op::kCount); ++op) {
     requests[std::string(OpName(static_cast<events::Op>(op)))] = 0;
   }
   for (const auto &[op, n] : counts_.requests) requests[op] = n;
   std::string text = absl::StrFormat(
-      "steps %020d\ntransactions %020d\ndurable_transactions %020d\n"
-      "backing_calls %020d\ncache_durable_points %020d\n",
+      "steps %d\ntransactions %d\ndurable_transactions %d\n"
+      "backing_calls %d\ncache_durable_points %d\n",
       counts_.steps, counts_.transactions, counts_.durable_transactions,
       counts_.backing_calls, counts_.cache_durable_points);
   for (const auto &[op, n] : requests) {
-    absl::StrAppendFormat(&text, "request.%s %020d\n", op, n);
+    absl::StrAppendFormat(&text, "request.%s %d\n", op, n);
   }
   return text;
 }

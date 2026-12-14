@@ -110,7 +110,7 @@ enum class Op {
   kForget,
   kBatchForget,
   // Not an operation: the number of them, for code that visits every one (the
-  // cost counter's fixed-width file). Keep it last.
+  // cost counter's line for each). Keep it last.
   kCount,
 };
 

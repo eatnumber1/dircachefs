@@ -433,17 +433,15 @@ TEST(DaemonCountsTest, AMalformedVfsRowFails) {
 // The report of the counters files never fails: a file that cannot be read as
 // counters (a reader that caught the writer in the middle of a rewrite saw a
 // line cut short) is one more line of the report, and the files that can be
-// read are summed. A fixed-width file, as the daemon writes it, is read as it
-// is; a request that never came is no count.
+// read are summed. A request that never came is no count.
 TEST(DaemonCountsTest, AFileThatCannotBeReadIsReportedAndTheRestAreSummed) {
-  EXPECT_EQ(DaemonCountsReport(
-                {{"daemon.1",
-                  "steps 00000000000000000010\n"
-                  "request.LOOKUP 00000000000000000004\n"
-                  "request.READDIR 00000000000000000000\n"},
-                 {"daemon.2", "steps 00000000000000000005\nrequest.READDIR "},
-                 {"daemon.3", "steps 00000000000000000001\n"}},
-                " shard=1/2"),
+  EXPECT_EQ(DaemonCountsReport({{"daemon.1",
+                                 "steps 10\n"
+                                 "request.LOOKUP 4\n"
+                                 "request.READDIR 0\n"},
+                                {"daemon.2", "steps 5\nrequest.READDIR "},
+                                {"daemon.3", "steps 1\n"}},
+                               " shard=1/2"),
             "COST-DAEMON-FILES n=3\n"
             "COST-DAEMON daemon_requests_LOOKUP=4 daemon_steps=11 shard=1/2\n"
             "COST-DAEMON-UNREADABLE file=daemon.2");
@@ -466,7 +464,7 @@ TEST(DaemonCountsTest, ADaemonsTemporaryFileIsNotRead) {
       std::string directory,
       syscalls::mkdtemp(absl::StrCat(
           absl::StripSuffix(::testing::TempDir(), "/"), "/counters.XXXXXX")));
-  const std::string text = "steps 00000000000000000003\n";
+  const std::string text = "steps 3\n";
   ASSERT_THAT(testonly::WriteStringToFile(directory + "/daemon.1.1", text),
               IsOk());
   ASSERT_THAT(testonly::MakeDirectory(directory + "/daemon.1.1.tmp"), IsOk());
