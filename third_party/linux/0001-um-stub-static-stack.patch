@@ -1,0 +1,56 @@
+--- a/arch/um/kernel/skas/stub_exe.c
++++ b/arch/um/kernel/skas/stub_exe.c
+@@ -10,6 +10,15 @@
+ 
+ void _start(void);
+ 
++/*
++ * The stack real_init() runs on. It is in the stub's own image (a fixed low
++ * address: the stub is a static, non-PIE executable), so it can never lie in
++ * the range that real_init() maps over at STUB_START. The stack exec() gives
++ * the stub is placed at random when the host randomizes its address space,
++ * and then may lie anywhere, that range included.
++ */
++char stub_init_stack[8192] __attribute__((aligned(16), used, section(".lbss")));
++
+ noinline static void real_init(void)
+ {
+ 	struct stub_init_data init_data;
+@@ -217,14 +226,13 @@
+ __attribute__((naked)) void _start(void)
+ {
+ 	/*
+-	 * Since the stack after exec() starts at the top-most address,
+-	 * but that's exactly where we also want to map the stub data
+-	 * and code, this must:
+-	 *  - push the stack by 1 code and STUB_DATA_PAGES data pages
++	 * The stack exec() gives the stub may lie where we also want to map
++	 * the stub data and code (it does at random when the host randomizes
++	 * its address space), so this must:
++	 *  - switch to stub_init_stack, in the stub's own image
+ 	 *  - call real_init()
+-	 * This way, real_init() can use the stack normally, while the
+-	 * original stack further down (higher address) will become
+-	 * inaccessible after the mmap() calls above.
++	 * This way, real_init() can use the stack normally, and the mmap()
++	 * calls above cannot replace it.
+ 	 */
+ 	stub_start(real_init);
+ }
+--- a/arch/x86/um/shared/sysdep/stub_64.h
++++ b/arch/x86/um/shared/sysdep/stub_64.h
+@@ -130,11 +130,10 @@
+ 
+ #define stub_start(fn)							\
+ 	asm volatile (							\
+-		"subq %0,%%rsp ;"					\
+-		"movq %1,%%rax ;"					\
++		"leaq stub_init_stack+8192(%%rip),%%rsp ;"		\
++		"movq %0,%%rax ;"					\
+ 		"call *%%rax ;"						\
+-		:: "i" (STUB_SIZE),					\
+-		   "i" (&fn))
++		:: "i" (&fn))
+ 
+ static __always_inline void
+ stub_seccomp_restore_state(struct stub_data_arch *arch)
