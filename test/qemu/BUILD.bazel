@@ -2888,6 +2888,41 @@ PYNFS_SHARDS = [
     target_compatible_with = PYNFS_COMPATIBLE,
 ) for shard, codes in enumerate(PYNFS_SHARDS)]
 
+# The patched pynfs clients (third_party/pynfs/0001-no-rpc-timeout.patch):
+# probes of their RPC timeouts, run with the python3 of the image that carries
+# the patched tree, chrooted in it; see guest/pynfs_rpc_timeout_probes.h. The
+# CALL-thread probe is a target of its own: where the close waits for a CALL
+# it does not end, and the Bazel limit would hide the other probes' results.
+[qemu_cc_test(
+    name = name,
+    size = "small",
+    srcs = ["guest/%s.cc" % name],
+    rootfs = "//third_party/debian:rootfs_pynfs",
+    deps = [
+        ":pynfs_rpc_timeout_probes",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+) for name in [
+    "pynfs_rpc_timeout_test",
+    "pynfs_rpc_timeout_call_thread_test",
+]]
+
+cc_library(
+    name = "pynfs_rpc_timeout_probes",
+    testonly = 1,
+    hdrs = ["guest/pynfs_rpc_timeout_probes.h"],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+    ],
+)
+
 test_suite(
     name = "pynfs_test",
     tests = [":pynfs_%d_test" % shard for shard in range(len(PYNFS_SHARDS))],

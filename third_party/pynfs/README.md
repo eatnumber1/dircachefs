@@ -19,10 +19,47 @@ http_archive(
     name = "pynfs",
     build_file = "//third_party/pynfs:BUILD.pynfs",
     integrity = "sha256-DjpKAhA5ou36tIxCqvjpc+MtoG9m9FCL+gi81Kjj8Lg=",
+    patch_args = ["-p1"],
+    patches = ["//third_party/pynfs:0001-no-rpc-timeout.patch"],
     strip_prefix = "pynfs-pynfs-0.5",
     url = "https://github.com/linux-nfs/pynfs/archive/refs/tags/pynfs-0.5.tar.gz",
 )
 ```
+
+The one patch, 0001-no-rpc-timeout.patch, takes the clients' timeouts off: the
+NFSv4.0 client's 15 second socket timeout (RPCClient's `timeout` default,
+nfs4.0/lib/rpc/rpc.py; the suite's NFS4Client passes none) and the 4.1
+client's two 300 second bounds that the selected tests reach
+(NFS4Client.listen in nfs4.1/nfs4client.py, which every COMPOUND waits
+through, and DeferredData.wait in rpc/rpc.py, which connect() waits with).
+With it a reply is an event: a server that answers late no longer fails a
+test with "TimeoutError: timed out" or RPCTimeout, on either export, and a
+server that never answers ends at the Bazel test timeout of the shard
+(//test/qemu:pynfs_N_test: `eternal`, Bazel's 3600 s, the one limit of every
+guest test). The runner runs testserver.py --verbose and python -u, so the
+log then names the code that was started last.
+
+Without a timeout the close of a 4.1 connection is what ends the waits of the
+calls in flight on it (ConnectionHandler._event_close, on a thread of its own
+that first joins the threads handling the replies already read, not those of
+CALLs, which may wait for a reply of their own, fills the unanswered ones
+with an RPCError; 4.0's read raises on the closed socket and
+its listen reconnects). A send on a closed pipe raises to its caller, and the
+polling thread does not put the descriptor of a pipe it closed on its write
+list (it used to, and select failed and ended the thread). The bounds
+the selected tests do not reach are left alone: make_call_function (only the
+RPCSEC_GSS environment calls it), NFS4Client.control's 30 s (no test calls
+it) and the 10 s and 5 s of the server stubs.
+//test/qemu:pynfs_rpc_timeout_test asks the patched clients, with the image's
+python3 chrooted in it in a guest (the image is //third_party/debian:
+rootfs_pynfs, which carries the patched tree): the 4.0 sockets' timeout; what
+the 4.1 handshake wait receives; what a call in flight is told when the
+connection closes, and a send on the closed pipe; and the timeout
+NFS4Client.listen and compound pass (NFS4Client is taken out of
+nfs4client.py's syntax tree, which needs the generated nfs4 modules to
+import). //test/qemu:pynfs_rpc_timeout_call_thread_test, a target of its own
+because it does not end where the close waits for a CALL, probes that the
+close does not wait for the thread of a backchannel CALL.
 
 The archive's sha256 is
 0e3a4a021039a2edfab48c42aaf8e973e32da06f66f4508bfa08bcd4a8e3f0b8 (the

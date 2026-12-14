@@ -444,10 +444,16 @@ absl::StatusOr<std::vector<PynfsResult>> RunSuite(
   std::string_view id = PynfsSuiteId(suite.suite);
   std::string prefix = absl::StrCat(kWork, "/", phase, "-", id);
   std::string pickle = absl::StrCat(prefix, ".pickle");
+  // -u and --verbose: testmod prints each test as it starts only under
+  // --verbose, and python buffers stdout unless run with -u, so a run that
+  // stops answering and is ended by the guest's limit leaves the code it
+  // was in the log.
   std::vector<std::string> argv = {
       tools.python3,
+      "-u",
       "testserver.py",
       "127.0.0.1:/",
+      "--verbose",
       "--maketree",
       // testserver's own dependency runner: the locking tests depend on
       // st_open.testOpen (CODE: MKFILE, "Any test that uses create_confirm

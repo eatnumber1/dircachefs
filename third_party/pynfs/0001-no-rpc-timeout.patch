@@ -1,0 +1,132 @@
+The NFSv4.0 and 4.1 clients wait for a reply without a timeout.
+
+pynfs-0.5's 4.0 RPCClient gives every socket a 15 second timeout
+(settimeout in getsocket and reconnect), and a reply after it fails the
+test with "TimeoutError: timed out"; the 4.1 client waits at most 300
+seconds (NFS4Client.listen, which every COMPOUND waits through, and
+DeferredData.wait, which connect() waits with for the polling thread)
+and then raises RPCTimeout. Whether a server answers within a bound is
+a time bound, and the differential's verdict may not rest on one
+(AGENTS.md, "What protects the product", 6): a reply is an event, and
+the hang guard is the Bazel test timeout. The 4.0 NFS4Client
+(nfs4lib.py) passes no timeout, so the default is the whole client's.
+
+Without a timeout nothing but a reply ends a wait, so in 4.1 the close
+of the connection is made the event that ends the waits of the calls in
+flight on it (4.0 already fails them: its read raises on the closed
+socket). The polling thread does it on a thread of its own that first
+joins the threads handling the replies already read from the pipe, so
+a reply read before the close is not overtaken by the error (the
+thread of a CALL is not joined: it may wait for a reply of its own,
+which only the close can give). A send on the closed pipe raises to
+its caller, and the polling thread does not put the descriptor of a
+pipe it closed after the record was queued on its write list (select
+would fail on it and end the thread).
+
+diff -u a/nfs4.0/lib/rpc/rpc.py b/nfs4.0/lib/rpc/rpc.py
+--- a/nfs4.0/lib/rpc/rpc.py
++++ b/nfs4.0/lib/rpc/rpc.py
+@@ -188,7 +188,7 @@
+ 
+ class RPCClient(object):
+     def __init__(self, host='localhost', port=51423,
+-                 program=None, version=None, sec_list=None, timeout=15.0,
++                 program=None, version=None, sec_list=None, timeout=None,
+                  uselowport=False):
+         self.debug = 0
+         t = threading.currentThread()
+diff -u a/nfs4.1/nfs4client.py b/nfs4.1/nfs4client.py
+--- a/nfs4.1/nfs4client.py
++++ b/nfs4.1/nfs4client.py
+@@ -100,7 +100,7 @@
+                 nfsstat4[res.status])
+         return res
+ 
+-    def listen(self, xid, pipe=None, timeout=300):
++    def listen(self, xid, pipe=None, timeout=None):
+         if pipe is None:
+             pipe = self.c1
+         header, data = pipe.listen(xid, timeout)
+diff -u a/rpc/rpc.py b/rpc/rpc.py
+--- a/rpc/rpc.py
++++ b/rpc/rpc.py
+@@ -145,7 +145,7 @@
+         self._exception = None
+         self.msg = msg # Data that thread calling fill might need
+ 
+-    def wait(self, timeout=300):
++    def wait(self, timeout=None):
+         """Wait for data to be filled in"""
+         self._filled.wait(timeout)
+         if not self._filled.isSet():
+@@ -351,6 +351,7 @@
+     def __init__(self, *args, **kwargs):
+         Pipe.__init__(self, *args, **kwargs)
+         self._pending = {} # {xid:defer}
++        self._record_threads = [] # Handling the replies read, for the close
+         self._lock = threading.Lock() # Protects fields below
+         self._xid = random.randint(0, 0x7fffffff)
+         self.set_active()
+@@ -379,6 +380,9 @@
+ 
+     def rpc_send(self, rpc_msg, data=b''):
+         """Send raw data over pipe using given rpc_msg"""
++        if not self.is_active():
++            # Closed by the polling thread: the record would never be sent.
++            raise RPCError("connection closed")
+         p = FancyRPCPacker()
+         p.pack_rpc_msg(rpc_msg)
+         header = p.get_buffer()
+@@ -478,6 +482,10 @@
+     def _buzz_write_ready(self, pipe):
+         """Pipe has data ready to be sent out"""
+         pipe.pop_record(self.wsize)
++        if not pipe.is_active():
++            # Closed by this thread since the record was queued: its
++            # descriptor is gone, and select would fail on it.
++            return
+         self.writelist.add(pipe.fileno())
+ 
+     def _buzz_new_socket(self, data):
+@@ -578,9 +586,25 @@
+         self.writelist -= temp
+         self.readlist -= temp
+         self.errlist -= temp
+-        self.sockets[fd].clear_active()
+-        self.sockets[fd].close()
++        pipe = self.sockets[fd]
++        pipe.clear_active()
++        pipe.close()
+         del self.sockets[fd]
++        # A call in flight on the pipe will get no reply, and its caller
++        # waits for one without a timeout: tell it, once every reply already
++        # read from the pipe has been handled (it is filled by its own
++        # thread), without holding up the polling thread. Nothing is added
++        # to _pending after this: a send on the inactive pipe raises.
++        handled = list(getattr(pipe, '_record_threads', []))
++        def tell_unanswered_calls():
++            for thread in handled:
++                thread.join()
++            for deferred in list(getattr(pipe, '_pending', {}).values()):
++                if not deferred._filled.is_set():
++                    deferred.fill(None, RPCError("connection closed"))
++        t = threading.Thread(target=tell_unanswered_calls)
++        t.setDaemon(True)
++        t.start()
+ 
+     def _event_write(self, fd):
+         """Data is waiting to be written."""
+@@ -599,6 +623,13 @@
+             log_p.log(2, repr(r))
+             t = threading.Thread(target=self._event_rpc_record, args=(r, s))
+             t.setDaemon(True)
++            # Only a reply can fill a pending call, and its handling never
++            # blocks; a CALL (a callback) may wait for a reply of its own.
++            # Only this thread touches the list.
++            if len(r) >= 8 and struct.unpack('>L', r[4:8])[0] == REPLY:
++                s._record_threads = [x for x in s._record_threads
++                                     if x.is_alive()]
++                s._record_threads.append(t)
+             t.start()
+ 
+     def _event_rpc_record(self, record, pipe):

@@ -41,6 +41,7 @@
 namespace dcfs::testonly {
 namespace {
 
+using ::testing::Contains;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
@@ -77,6 +78,8 @@ struct FakeGuest {
   // reader's lines, and how testserver.py and the reader ended.
   std::map<std::string, std::string> results;
   std::map<std::string, int> testserver_statuses;
+  // The command line of every testserver.py run.
+  std::vector<std::vector<std::string>> testserver_argvs;
   std::map<std::string, int> reader_statuses;
 
   static std::string Pickle(std::string_view phase, std::string_view suite) {
@@ -214,6 +217,7 @@ absl::StatusOr<ProgramRun> WrapRunProgram(std::string_view,
     if (absl::StartsWith(arg, "--outfile=")) pickle = arg.substr(10);
   }
   guest->trace.push_back(absl::StrCat("testserver ", pickle));
+  guest->testserver_argvs.emplace_back(argv.begin(), argv.end());
   auto status = guest->testserver_statuses.find(pickle);
   if (status != guest->testserver_statuses.end()) {
     return ProgramRun{.wait_status = status->second};
@@ -729,6 +733,22 @@ TEST(RunnerVerdict, FailsARequestedCodeNeitherExportRan) {
               HasSubstr("TEST 40-LOCK2 FAIL (requested, but neither export "
                         "ran it)"));
   EXPECT_THAT(result.output, HasSubstr(Summary(3, 3, 0, 0, 1)));
+}
+
+// A run that stops answering is ended by the guest's limit, and the log then
+// has to say which code was started last: testmod prints each test as it
+// starts only under --verbose, and python buffers stdout unless it is run
+// with -u, so the serial log would lose the lines a kill leaves in its buffer.
+TEST(RunnerTestserver, IsRunVerboseAndUnbuffered) {
+  FakeGuest fake;
+  EXPECT_EQ(RunRunner(fake).exit, 0);
+  ASSERT_FALSE(fake.testserver_argvs.empty());
+  for (const std::vector<std::string> &argv : fake.testserver_argvs) {
+    EXPECT_THAT(argv, Contains("--verbose"));
+    ASSERT_GE(argv.size(), 3u);
+    EXPECT_EQ(argv[1], "-u");
+    EXPECT_EQ(argv[2], "testserver.py");
+  }
 }
 
 // A request naming codes of one suite only leaves the other suite nothing to
