@@ -75,8 +75,7 @@ idle 256 core supercomputer to a 1 core raspberry pi under 40 loadavg."
   immediate, clear error: one daemon owns a cache database (the `flock`
   `main.cc` takes), so a conflict is that check or a bug, never something to
   retry. `tools/repo_shape.py` refuses a bare `sleep` in a `test/qemu/guest`
-  script (`//tools:repo_shape_test`), except `justified_sleep` in `lib.sh`
-  for a test whose subject is time itself, and the ones still listed in
+  script (`//tools:repo_shape_test`), except the ones still listed in
   `tools/repo_shape_sleeps.txt`, a list that only shrinks (plan step 6.5
   removes them). A guest script waits for a process with `wait`, a fifo read, a
   lock (`flock FILE true`) or a pidfd, not a loop of `sleep 0.1`.

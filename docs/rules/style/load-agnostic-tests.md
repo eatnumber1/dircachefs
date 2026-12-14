@@ -27,8 +27,9 @@ be held on a loaded host (CPU time) is not held on a run `run-qemu.sh` marks
 load-starved; it prints the number and says so
 (`test/qemu/README.md`, "Load starvation"). A test whose subject is time
 itself (a clock that must pass a second boundary, an interval that must
-elapse) may wait for time to pass, as `justified_sleep` says why; only a
-lower bound that load can lengthen and never shorten. The wall-clock
+elapse) may wait for time to pass, as its reason in
+`tools/repo_shape_sleeps.txt` says; only a lower bound that load can
+lengthen and never shorten. The wall-clock
 allowance `run-qemu.sh` derives from a target's budgets stays as the hang
 guard until the tests that need it are replaced by ones that do not depend
 on load (russ, 2026-10-17: "Keep it until we replace with non-load-sensitive

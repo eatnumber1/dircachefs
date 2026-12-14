@@ -1965,8 +1965,7 @@ idle 256 core supercomputer to a 1 core raspberry pi under 40 loadavg."
   immediate, clear error: one daemon owns a cache database (the `flock`
   `main.cc` takes), so a conflict is that check or a bug, never something to
   retry. `tools/repo_shape.py` refuses a bare `sleep` in a `test/qemu/guest`
-  script (`//tools:repo_shape_test`), except `justified_sleep` in `lib.sh`
-  for a test whose subject is time itself, and the ones still listed in
+  script (`//tools:repo_shape_test`), except the ones still listed in
   `tools/repo_shape_sleeps.txt`, a list that only shrinks (plan step 6.5
   removes them). A guest script waits for a process with `wait`, a fifo read, a
   lock (`flock FILE true`) or a pidfd, not a loop of `sleep 0.1`.
@@ -2334,8 +2333,9 @@ necessary, but if you think one is necessary, come to me."
   load-starved; it prints the number and says so
   (`test/qemu/README.md`, "Load starvation"). A test whose subject is time
   itself (a clock that must pass a second boundary, an interval that must
-  elapse) may wait for time to pass, as `justified_sleep` says why; only a
-  lower bound that load can lengthen and never shorten. The wall-clock
+  elapse) may wait for time to pass, as its reason in
+  `tools/repo_shape_sleeps.txt` says; only a lower bound that load can
+  lengthen and never shorten. The wall-clock
   allowance `run-qemu.sh` derives from a target's budgets stays as the hang
   guard until the tests that need it are replaced by ones that do not depend
   on load (russ, 2026-10-17: "Keep it until we replace with non-load-sensitive
