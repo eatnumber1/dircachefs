@@ -94,6 +94,14 @@ std::string FormatCostLine(uint64_t usage,
                            uint64_t excluded,
                            absl::optional_ref<const VfsCounts> vfs);
 
+// " shard=I/N" (I from 1) for shard I-1 of N, as gtest's variables
+// GTEST_TOTAL_SHARDS and GTEST_SHARD_INDEX give them, to follow the COST line
+// of a shard; empty for a run that is not one.
+std::string CostShardWord(std::string_view total, std::string_view index);
+
+// CostShardWord of the process's GTEST_TOTAL_SHARDS and GTEST_SHARD_INDEX.
+std::string CostShardWordFromEnvironment();
+
 absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger);
 absl::StatusOr<VfsCounts> ReadVfsCounts(std::string_view vfs);
 absl::Status CheckAggregationErrors(uint64_t errors);

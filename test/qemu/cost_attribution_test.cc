@@ -2,6 +2,7 @@
 #include "test/qemu/cost_attribution.h"
 
 #include <cstdint>
+#include <cstdlib>
 #include <initializer_list>
 #include <optional>
 #include <string>
@@ -256,6 +257,28 @@ TEST(CostReportTest, FormatCostLineReadsWithoutInserting) {
             "dcfs_write_bytes=0 dcfs_vfs_reads=3 dcfs_vfs_read_bytes=12288 "
             "dcfs_vfs_writes=2 dcfs_vfs_write_bytes=8192");
   EXPECT_THAT(io, IsEmpty());
+}
+
+// A shard's COST line says which shard it is of (gtest's own variables, which
+// run-qemu.sh gives the guest), counted from 1 as the verdict is, so that the
+// lines of one target's shards are not summed as one run's.
+TEST(CostReportTest, ShardWordNamesTheShardOrIsEmpty) {
+  EXPECT_EQ(CostShardWord("5", "0"), " shard=1/5");
+  EXPECT_EQ(CostShardWord("5", "4"), " shard=5/5");
+  EXPECT_EQ(CostShardWord("", ""), "");
+  EXPECT_EQ(CostShardWord("0", "0"), "");
+  EXPECT_EQ(CostShardWord("5", "5"), "");
+  EXPECT_EQ(CostShardWord("x", "0"), "");
+}
+
+// What cost_report prints: the word of the guest's own GTEST variables.
+TEST(CostReportTest, ShardWordFromEnvironmentReadsGtestsVariables) {
+  ASSERT_EQ(setenv("GTEST_TOTAL_SHARDS", "5", 1), 0);
+  ASSERT_EQ(setenv("GTEST_SHARD_INDEX", "2", 1), 0);
+  EXPECT_EQ(CostShardWordFromEnvironment(), " shard=3/5");
+  ASSERT_EQ(unsetenv("GTEST_TOTAL_SHARDS"), 0);
+  ASSERT_EQ(unsetenv("GTEST_SHARD_INDEX"), 0);
+  EXPECT_EQ(CostShardWordFromEnvironment(), "");
 }
 
 // The disk of a User-Mode Linux guest is ubd<letter>, not vd<letter>: its

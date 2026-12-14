@@ -48,6 +48,7 @@ load(
     "needs_refusal",
     "expected_skips_refusal",
     "qemu_cc_test_refusal",
+    "shard_refusal",
     "time_travel_refusal",
     "uml_refusal",
     "virtio_devices",
@@ -112,6 +113,7 @@ def qemu_cc_test(
         time_travel = False,
         expected_skips = {},
         expected_skips_asan = {},
+        shard_count = None,
         **kwargs):
     """Declares a dcfs unit test that boots the QEMU guest to run it.
 
@@ -212,6 +214,15 @@ def qemu_cc_test(
             --expected-skips, always passed; a run whose skipped checks are
             not exactly these fails.
         expected_skips_asan: more expected skips under the ASan build only.
+        shard_count: run the test as that many Bazel shards, in guests of
+            their own at once. run-qemu.sh touches TEST_SHARD_STATUS_FILE
+            and gives the guest GTEST_TOTAL_SHARDS and GTEST_SHARD_INDEX,
+            so gtest runs its share of the cases; a shard with none passes,
+            and its verdict and COST line name the shard. Expected skips are
+            compared for the cases the shard ran. A target with lines in
+            guest/io_budgets.txt or cpu_budgets.txt is refused when run: a
+            budget is for the whole target. Not with uml = True. None (the
+            default): one run of every case.
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
             copts).
     """
@@ -222,6 +233,9 @@ def qemu_cc_test(
     if refusal:
         fail(refusal)
     refusal = cpus_refusal("qemu_cc_test", name, cpus)
+    if refusal:
+        fail(refusal)
+    refusal = shard_refusal(name, shard_count, uml)
     if refusal:
         fail(refusal)
     refusal = time_travel_refusal(name, uml, time_travel)
@@ -432,6 +446,7 @@ def qemu_cc_test(
             env = dict(env, DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)"),
             size = size,
             timeout = ONE_LIMIT,
+            shard_count = shard_count,
         )
 
     if uml:

@@ -3,6 +3,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <limits>
 #include <string>
 #include <string_view>
@@ -345,6 +346,23 @@ bool DiskCountersKnown(std::string_view named_disk,
     return false;
   }
   return is_counted(device);
+}
+
+std::string CostShardWord(std::string_view total, std::string_view index) {
+  int shards = 0;
+  int shard = 0;
+  if (!absl::SimpleAtoi(total, &shards) || !absl::SimpleAtoi(index, &shard) ||
+      shards < 1 || shard < 0 || shard >= shards) {
+    return "";
+  }
+  return absl::StrCat(" shard=", shard + 1, "/", shards);
+}
+
+std::string CostShardWordFromEnvironment() {
+  const char *total = std::getenv("GTEST_TOTAL_SHARDS");
+  const char *index = std::getenv("GTEST_SHARD_INDEX");
+  return CostShardWord(total == nullptr ? "" : total,
+                       index == nullptr ? "" : index);
 }
 
 std::string FormatCostLine(uint64_t usage,

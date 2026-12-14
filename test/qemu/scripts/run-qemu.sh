@@ -200,7 +200,7 @@ QEMU_BIN=""
 QBOOT=""
 # F317: //test/qemu:pressure_probe, which reads the PSI files (usage above),
 # named in $DCFS_PRESSURE_PROBE.
-PRESSURE_PROBE=${DCFS_PRESSURE_PROBE:-}
+PRESSURE_PROBE=${DCFS_PRESSURE_PROBE:?must be set}
 
 # R3 (L5): the scratch disks are formatted by the pinned, Bazel-built mkfs
 # tools (//third_party/{e2fsprogs,xfsprogs,btrfs-progs}) passed in explicitly,
@@ -930,7 +930,12 @@ SMP="${DCFS_FORCE_CPUS:-${CPUS_OVERRIDE:-$SMP}}"
 # every guest (a guest that already has more keeps them; DCFS_FORCE_CPUS still
 # wins). Bazel puts --test_env in the test action's key, so a result of one
 # mode is never served for the other. Unset or 0: the quiet default.
-NOISY_APPEND=""
+
+# NOISY_APPEND starts with the words of a Bazel test shard (qemu_cc_test
+# shard_count): the probe touches TEST_SHARD_STATUS_FILE and prints GTEST_*
+# variables, which the kernel hands to init and so to the guest's gtest. It
+# refuses a sharded target that has budget lines.
+NOISY_APPEND=$("$PRESSURE_PROBE" --shard "$CPU_BUDGETS" "$IO_BUDGETS")
 # DCFS_SEED=<n> (bazel test --test_env=DCFS_SEED=n): the seed of a seeded guest
 # test (guest/fault_ace.sh's mixed sample), as dcfs_seed=<n> on the kernel
 # command line; unset, the test uses the seed its target names. The scheduled
@@ -940,7 +945,7 @@ case "${DCFS_SEED:-}" in
 *[!0-9]*)
 	echo "run-qemu.sh: DCFS_SEED='$DCFS_SEED' is not a number" >&2
 	exit 1 ;;
-*) NOISY_APPEND=" dcfs_seed=$DCFS_SEED" ;;
+*) NOISY_APPEND="$NOISY_APPEND dcfs_seed=$DCFS_SEED" ;;
 esac
 if [ "${DCFS_NOISY:-0}" = 1 ]; then
 	NOISY_APPEND="$NOISY_APPEND dcfs_noisy=1"
@@ -1037,7 +1042,7 @@ failed() {
 load_report() {
 	eval "$("$PRESSURE_PROBE" --end "$WORKDIR/pressure" "$start" "$end" "$LOG")"
 }
-"${PRESSURE_PROBE:?run-qemu.sh: DCFS_PRESSURE_PROBE is required}" --begin "$WORKDIR/pressure"
+"$PRESSURE_PROBE" --begin "$WORKDIR/pressure"
 # Step 26.17: pin QEMU to non-SMT cores (one logical CPU per physical core from
 # /sys/devices/system/cpu/cpu*/topology/thread_siblings_list, e.g. 0,2,4,6) to
 # eliminate SMT sibling contention / noise. Off by default; a person sets

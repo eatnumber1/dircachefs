@@ -240,6 +240,29 @@ def uml_refusal(
             )
     return None
 
+def shard_refusal(name, shard_count, uml):
+    """Why qemu_cc_test(name, shard_count = ...) refuses this call, or None.
+
+    Bazel runs the test once per shard; the guest's gtest takes its share of
+    the cases (run-qemu.sh carries the shard in). The UML runner carries
+    nothing of it, so every shard would run every case. A target with lines in
+    guest/io_budgets.txt or cpu_budgets.txt is refused when it runs, not here:
+    a macro cannot read the files (pressure_probe.cc, ShardOrRefuse).
+    """
+    if shard_count == None:
+        return None
+    if type(shard_count) != "int" or shard_count < 2:
+        return (
+            "qemu_cc_test(%s): shard_count must be an integer of 2 or more, " +
+            "or None, got %s"
+        ) % (name, repr(shard_count))
+    if uml:
+        return (
+            "qemu_cc_test(%s): shard_count does not work with uml = True " +
+            "(the UML runner runs the whole test in every shard)"
+        ) % name
+    return None
+
 def time_travel_refusal(name, uml, time_travel):
     """Why qemu_cc_test(name, time_travel = True) refuses this call, or None.
 

@@ -177,6 +177,82 @@ int End(const std::string &state, double start, double end,
   return 0;
 }
 
+// The Bazel test shard of this run (TEST_TOTAL_SHARDS, TEST_SHARD_INDEX), or
+// nothing: Bazel gives an unsharded test no count or a count of 0.
+struct Shard {
+  int total;
+  int index;  // from 0
+  std::string Label() const { return absl::StrCat(index + 1, "/", total); }
+};
+
+// TEST_TOTAL_SHARDS, or 0 for a run that is not sharded.
+int TotalShards() {
+  const char *text = std::getenv("TEST_TOTAL_SHARDS");
+  int total = 0;
+  return text != nullptr && absl::SimpleAtoi(text, &total) && total > 0 ? total
+                                                                        : 0;
+}
+
+std::optional<Shard> ShardOfEnv() {
+  Shard shard{TotalShards(), 0};
+  if (shard.total == 0) return std::nullopt;
+  const char *index_text = std::getenv("TEST_SHARD_INDEX");
+  if (index_text == nullptr || !absl::SimpleAtoi(index_text, &shard.index) ||
+      shard.index < 0 || shard.index >= shard.total) {
+    return std::nullopt;
+  }
+  return shard;
+}
+
+// Whether `budgets` (a file of lines that begin with a target) has a line for
+// `target`.
+bool HasLineFor(const std::string &budgets, std::string_view target) {
+  std::ifstream in(budgets);
+  std::string line;
+  while (std::getline(in, line)) {
+    if (absl::StartsWith(line, absl::StrCat(target, " "))) return true;
+  }
+  return false;
+}
+
+// --shard CPU_BUDGETS IO_BUDGETS: for a sharded run (the file Bazel names in
+// TEST_SHARD_STATUS_FILE is touched first, which says the runner supports
+// sharding),
+// the kernel command-line words that give the guest's gtest its shard; for any
+// other, nothing. Status 1 and the reason on standard error for a run of a
+// target that has a line in a budgets file (an empty name: no such file): a
+// budget is for the whole target, and a shard does a share of its work.
+// Bazel's own values that are not a shard (an index out of the count) fail.
+int ShardWords(const std::string &cpu_budgets, const std::string &io_budgets) {
+  if (TotalShards() == 0) return 0;
+  // Touched before any refusal, so that Bazel reports the refusal and not
+  // that the runner does not support sharding.
+  if (const char *status = std::getenv("TEST_SHARD_STATUS_FILE")) {
+    std::ofstream(status, std::ios::app);
+  }
+  const std::optional<Shard> shard = ShardOfEnv();
+  if (!shard) {
+    std::fprintf(stderr,
+                 "run-qemu.sh: TEST_SHARD_INDEX is not a shard of "
+                 "TEST_TOTAL_SHARDS=%d\n",
+                 TotalShards());
+    return 1;
+  }
+  const char *target = std::getenv("TEST_TARGET");
+  for (const std::string &file : {cpu_budgets, io_budgets}) {
+    if (target != nullptr && !file.empty() && HasLineFor(file, target)) {
+      std::fprintf(stderr,
+                   "run-qemu.sh: %s has budget lines in %s and shard_count: "
+                   "a budget is for the whole target, not for a shard of it\n",
+                   target, std::filesystem::path(file).filename().c_str());
+      return 1;
+    }
+  }
+  std::printf(" GTEST_TOTAL_SHARDS=%d GTEST_SHARD_INDEX=%d", shard->total,
+              shard->index);
+  return 0;
+}
+
 int Verdict(const std::string &state, std::string text) {
   const std::vector<std::string> notes = Lines(state + ".notes");
   std::string_view body = text;
@@ -189,7 +265,12 @@ int Verdict(const std::string &state, std::string text) {
                         activity.empty() ? "" : "; last guest activity ",
                         activity, ")");
   }
-  std::printf("%s%s\n", text.c_str(), notes[2].c_str());
+  // A shard's verdict says which, so that the verdicts of one target are not
+  // read as one run.
+  const std::optional<Shard> shard = ShardOfEnv();
+  const std::string which =
+      shard ? absl::StrCat(" [shard ", shard->Label(), "]") : "";
+  std::printf("%s%s%s\n", text.c_str(), which.c_str(), notes[2].c_str());
   return 0;
 }
 
@@ -332,6 +413,11 @@ std::optional<std::pair<std::string, std::string>> SkippedCheck(
                         std::string(absl::StripPrefix(after, " ")));
 }
 
+// The gtest case a log line says started ("[ RUN      ] Suite.Test"), or "".
+std::string_view RanCase(std::string_view line) {
+  return absl::ConsumePrefix(&line, "[ RUN      ] ") ? line : "";
+}
+
 // --skips ARGS LOG|DIR...: whether the checks the logs say they skipped (see
 // SkippedCheck) are the names run-qemu.sh's own arguments, ARGS, give in
 // `--expected-skips=A,B` (none if absent; a "?A" may also not skip, which
@@ -340,7 +426,7 @@ std::optional<std::pair<std::string, std::string>> SkippedCheck(
 // guest's reason for a skip. A check that skips in one boot and passes in
 // another is skipped. The child of a run of several boots (it has --log-name)
 // is not compared: its parent compares over all the boots. A log can hold NUL
-// bytes, CRs and colours.
+// bytes, CRs and colours. A shard's run is held to its own cases (below).
 int Skips(const std::string &args, std::vector<std::string> logs) {
   std::string list;
   for (std::string_view word : absl::StrSplit(args, ' ', absl::SkipEmpty())) {
@@ -364,15 +450,26 @@ int Skips(const std::string &args, std::vector<std::string> logs) {
     absl::c_sort(files);
   }
   std::vector<std::pair<std::string, std::string>> seen;  // name, reason
+  std::vector<std::string> ran;
   for (const std::string &file : files) {
     std::ifstream in(file, std::ios::binary);
     std::string line;
     while (std::getline(in, line)) {
-      if (auto skipped = SkippedCheck(PlainLine(line))) {
+      const std::string plain = PlainLine(line);
+      if (auto skipped = SkippedCheck(plain)) {
         seen.push_back(*std::move(skipped));
+      } else if (const std::string_view name = RanCase(plain); !name.empty()) {
+        ran.emplace_back(name);
       }
     }
   }
+  // In a sharded run (TEST_TOTAL_SHARDS) a listed name with no "[ RUN      ]"
+  // line in the logs is another shard's case: it did not start here, so it is
+  // not held to skip here.
+  const bool sharded = TotalShards() > 0;
+  auto ours = [&](const std::string &name) {
+    return !sharded || absl::c_linear_search(ran, name);
+  };
   std::vector<std::string> expected;
   std::vector<std::string> may_pass;  // "?NAME": may skip or pass
   for (std::string_view name : absl::StrSplit(list, ',', absl::SkipEmpty())) {
@@ -397,7 +494,8 @@ int Skips(const std::string &args, std::vector<std::string> logs) {
                  name.c_str(), reason.c_str());
   }
   for (const std::string &name : expected) {
-    if (absl::c_any_of(seen, [&](const auto &s) { return s.first == name; })) {
+    if (absl::c_any_of(seen, [&](const auto &s) { return s.first == name; }) ||
+        !ours(name)) {
       continue;
     }
     matches = false;
@@ -405,7 +503,8 @@ int Skips(const std::string &args, std::vector<std::string> logs) {
                  name.c_str());
   }
   for (const std::string &name : may_pass) {
-    if (absl::c_none_of(seen, [&](const auto &s) { return s.first == name; })) {
+    if (ours(name) &&
+        absl::c_none_of(seen, [&](const auto &s) { return s.first == name; })) {
       std::fprintf(stderr,
                    "run-qemu.sh: listed as may pass, and did not skip: %s\n",
                    name.c_str());
@@ -500,8 +599,8 @@ int BootCheck(const std::string &mem, const std::string &log) {
 // LOG. --verdict STATE TEXT: TEXT with the notes in a FAIL's or a
 // HANG-SUSPECTED's parentheses and the tag at its end. --taskset SYSFS LOG: the
 // `taskset -c LIST` prefix that pins QEMU to non-SMT cores, if
-// DCFS_PIN_NON_SMT=1 asks for it, and its line in LOG. --skips and
-// --boot-check: see Skips and BootCheck above.
+// DCFS_PIN_NON_SMT=1 asks for it, and its line in LOG. --shard,
+// --skips and --boot-check: see ShardWords, Skips and BootCheck above.
 int main(int argc, char **argv) {
   const std::string mode = argc > 1 ? argv[1] : "";
   if (mode == "--begin" && argc == 3) {
@@ -519,6 +618,9 @@ int main(int argc, char **argv) {
   if (mode == "--taskset" && argc == 4) {
     return Taskset(argv[2], argv[3]);
   }
+  if (mode == "--shard" && argc == 4) {
+    return ShardWords(argv[2], argv[3]);
+  }
   if (mode == "--skips" && argc >= 3) {
     return Skips(argv[2], std::vector<std::string>(argv + 3, argv + argc));
   }
@@ -528,6 +630,6 @@ int main(int argc, char **argv) {
   return NoAnswer(
       mode,
       "usage: --begin STATE | --end STATE START END LOG | --verdict "
-      "STATE TEXT | --taskset SYSFS LOG | --skips ARGS LOG... | --boot-check "
-      "MEM LOG");
+      "STATE TEXT | --taskset SYSFS LOG | --shard CPU_BUDGETS IO_BUDGETS | "
+      "--skips ARGS LOG... | --boot-check MEM LOG");
 }

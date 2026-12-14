@@ -578,6 +578,22 @@ qemu_cc_test(
     ],
 )
 
+# qemu_cc_test's shard_count through a real guest (guest/shard_test.cc): two
+# Bazel shards of three cases, each in a guest of its own.
+qemu_cc_test(
+    name = "shard_test",
+    size = "small",
+    srcs = ["guest/shard_test.cc"],
+    shard_count = 2,
+    deps = [
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What UML's `time-travel` does with a guest that waits
 # (guest/time_travel_iowait_test.cc): a thirty-second sleep must cost few timer
 # interrupts, and reads raced against a one-second sleep are reported. UML
@@ -3689,6 +3705,32 @@ cc_test(
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":run_qemu_fake",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Bazel test sharding (qemu_cc_test shard_count) in the runner.
+cc_test(
+    name = "run_qemu_shards_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["run_qemu_shards_test.cc"],
+    data = [
+        ":fake_qemu",
+        ":pressure_probe",
+        "guest/strace_lib.sh",
+        "scripts/run-qemu.sh",
+    ],
+    env = {
+        "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
+        "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "RUN_QEMU": "$(location scripts/run-qemu.sh)",
+        "STRACE_LIB": "$(location guest/strace_lib.sh)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [

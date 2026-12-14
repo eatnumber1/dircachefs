@@ -21,6 +21,7 @@ load(
     "qemu_test_refusal",
     "scripts_cpio_name",
     "scripts_cpio_refusal",
+    "shard_refusal",
     "time_travel_refusal",
     "uml_qemu_test_refusal",
     "uml_refusal",
@@ -462,6 +463,26 @@ def _time_travel_impl(ctx):
     )
     return unittest.end(env)
 
+def _shard_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, None, shard_refusal("c", None, False))
+    asserts.equals(env, None, shard_refusal("c", 3, False))
+    asserts.equals(env, None, shard_refusal("c", None, True))
+    for bad in [0, 1, -1, "2", 1.5, True]:
+        asserts.equals(
+            env,
+            "qemu_cc_test(c): shard_count must be an integer of 2 or more, " +
+            "or None, got %s" % repr(bad),
+            shard_refusal("c", bad, False),
+        )
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): shard_count does not work with uml = True (the " +
+        "UML runner runs the whole test in every shard)",
+        shard_refusal("c", 2, True),
+    )
+    return unittest.end(env)
+
 def _uml_qemu_test_impl(ctx):
     env = unittest.begin(ctx)
     disks = [("vda", "ext4", "1G")]
@@ -542,6 +563,7 @@ _cpus_test = unittest.make(_cpus_impl)
 _needs_test = unittest.make(_needs_impl)
 _uml_test = unittest.make(_uml_impl)
 _time_travel_test = unittest.make(_time_travel_impl)
+_shard_test = unittest.make(_shard_impl)
 _uml_qemu_test_test = unittest.make(_uml_qemu_test_impl)
 _devices_test = unittest.make(_devices_impl)
 _device_limit_test = unittest.make(_device_limit_impl)
@@ -572,6 +594,7 @@ _TESTS = {
     "cpus": _cpus_test,
     "needs": _needs_test,
     "uml": _uml_test,
+    "shard": _shard_test,
     "time_travel": _time_travel_test,
     "uml_qemu_test": _uml_qemu_test_test,
     "devices": _devices_test,

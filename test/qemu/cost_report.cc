@@ -194,10 +194,11 @@ absl::Status Run(int argc, char **argv) {
   std::string split = dcfs::cost::CostCpuLine(cpu_stat);
   if (!split.empty()) absl::FPrintF(stderr, "%s\n", split);
   absl::PrintF(
-      "%s\n",
+      "%s%s\n",
       dcfs::cost::FormatCostLine(
           usage, absl::optional_ref<const DiskCounts>(disk_counts), io,
-          excluded, absl::optional_ref<const dcfs::cost::VfsCounts>(vfs)));
+          excluded, absl::optional_ref<const dcfs::cost::VfsCounts>(vfs)),
+      dcfs::cost::CostShardWordFromEnvironment());
   return absl::OkStatus();
 }
 
