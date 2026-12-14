@@ -39,7 +39,6 @@ compaction | CONFIG_COMPACTION=y | mm/Kconfig:COMPACTION (depends on MMU, select
 cpus_faster | not a kernel option: not a need, it marks a test that keeps two CPUs because that is faster | test/qemu/test_needs.txt header
 fscrypt | CONFIG_FS_ENCRYPTION=y | fs/crypto/Kconfig:FS_ENCRYPTION (ext4 selects its algorithms when it is on)
 fuse_io_uring | CONFIG_FUSE_IO_URING=y | fs/fuse/Kconfig:FUSE_IO_URING (depends on FUSE_FS and IO_URING; Linux 6.14 or later), init/Kconfig:IO_URING
-held_budgets | not a kernel option: run-qemu.sh holds I/O budgets in a plain build on QEMU | test/qemu/test_needs.txt header
 io_counters | not a kernel option: the I/O counters a verdict reads (the disk's sectors read, the cost cgroup's io.stat) are the machine's to keep, as the runner counts devices | test/qemu/test_needs.txt header
 kernel_min_6_18 | not a kernel option: a kernel version fact (Linux 6.18 or later), not a symbol | test/qemu/test_needs.txt header
 killable_machine | not a kernel option: the runner kills the machine process (--power-cut) | test/qemu/test_needs.txt header

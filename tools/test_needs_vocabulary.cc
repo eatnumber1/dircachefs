@@ -41,7 +41,6 @@ const std::set<std::string> &Vocabulary() {
                                             "cpus_faster",
                                             "fscrypt",
                                             "fuse_io_uring",
-                                            "held_budgets",
                                             "io_counters",
                                             "kernel_min_6_18",
                                             "killable_machine",
@@ -68,11 +67,16 @@ const std::set<std::string> &Vocabulary() {
 }
 
 bool IsDerivedBothWays(const std::string &need) {
-  static const auto *const kNeeds = new std::set<std::string>{
-      "held_budgets",     "io_counters",   "killable_machine",
-      Probes(),           "nfs_server",    "scsi",
-      "second_cpu",       "systemd_image", "virtio_devices",
-      "virtio_disk_names"};
+  static const auto *const kNeeds =
+      new std::set<std::string>{"io_counters",
+                                "killable_machine",
+                                Probes(),
+                                "nfs_server",
+                                "scsi",
+                                "second_cpu",
+                                "systemd_image",
+                                "virtio_devices",
+                                "virtio_disk_names"};
   return kNeeds->contains(need) || absl::StartsWith(need, "module_");
 }
 

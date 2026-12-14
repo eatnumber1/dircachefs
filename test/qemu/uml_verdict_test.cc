@@ -498,14 +498,6 @@ TEST(UmlCpuBudgetTest, ACpuBudgetRowIsRefused) {
   EXPECT_THAT(CpuBudgetRefusal("//a:b2", kBudgets), IsEmpty());
 }
 
-TEST(UmlNeedsTest, AHeldBudgetsRowIsRefused) {
-  // The rows of held_budgets are derived from the lines of
-  // guest/io_budgets.txt, and the runner holds no budget.
-  EXPECT_THAT(NeedsRefusal("//a:t", "//a:t | held_budgets | io_budgets\n",
-                           "module_xfs | z\n"),
-              HasSubstr("held_budgets"));
-}
-
 TEST(UmlNeedsTest, ATestWithNoRowNeedsNothing) {
   EXPECT_THAT(NeedsRefusal("//a:t", "//b:u | smp | x\n", "kernel_min_6_18 | y"),
               IsEmpty());

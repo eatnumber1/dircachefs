@@ -51,21 +51,20 @@
 #       anything else an error) ignores the option: the same test on image
 #       files.
 #
-#   --budget-lib <strace_lib.sh> --cpu-budgets <cpu_budgets.txt> --io-budgets
-#       <io_budgets.txt> (step 26.17): the guest prints one COST line (guest/
-#       init's cost_report): the CPU time of the processes that run dcfs's code,
-#       exact (cpu_us), the I/O of its disks (reads, writes, sectors, flushes)
-#       and what dcfs itself caused (dcfs_reads, ...). CPU time and its budget
-#       are context on every run, never a verdict
-#       (docs/rules/style/load-agnostic-tests.md and
-#       docs/rules/style/deciding-measures.md). I/O budgets are held by
-#       strace_budget_compare only in a plain build with the quiet kernel,
-#       on KVM or emulated; sanitizer, coverage and noisy-kernel runs say why
-#       they are not held. The load-starved mark is diagnostic only; it changes
-#       neither CPU reporting nor I/O enforcement.
-#       A target with no line in a file is reported, not held; a budgeted one
-#       whose guest printed no COST line fails, and so does one with a budget
-#       for reads that counted no read (it counted nothing).
+#   --budget-lib <strace_lib.sh> --cpu-budgets <cpu_budgets.txt> (step 26.17):
+#       the guest prints one COST line (guest/init's cost_report): the CPU time
+#       of the processes that run dcfs's code, exact (cpu_us), the I/O of its
+#       disks (reads, writes, sectors, flushes) and what dcfs itself caused
+#       (dcfs_reads, ...), and COST-DAEMON lines (what the daemon did: its
+#       counters and the syscalls it issued to each file). Every count is a
+#       report line, never a verdict (docs/rules/style/load-agnostic-tests.md
+#       and docs/rules/style/deciding-measures.md; russ, 2026-12-14, on the
+#       recommendation that per-request costs stay the gate and the guests'
+#       totals be reports: "Your recommendation"): the disk's counts move with
+#       what the kernel had cached and written back, the daemon's with the
+#       kernel's asynchronous requests. CPU time beside its budget is context;
+#       a target with a CPU budget whose guest printed no COST line fails (a
+#       missing measurement). The load-starved mark is diagnostic only.
 #
 #   Load (step 26.17, F317): the host's CPU pressure (the time some task of the
 #       host waited for a CPU, /proc/pressure/cpu, or $DCFS_PRESSURE_FILE: a
@@ -243,9 +242,9 @@ MODULES=""
 # each disk (guest/init) and formats it with the tools in the archive, which is
 # appended to the initramfs like the modules'. See the usage above.
 RAM_DISKS=""
-# --budget-lib / --cpu-budgets / --io-budgets (step 26.17): see the usage above,
-# and the cost check below.
-BUDGET_LIB="" CPU_BUDGETS="" IO_BUDGETS=""
+# --budget-lib / --cpu-budgets (step 26.17): see the usage above, and the cost
+# report below.
+BUDGET_LIB="" CPU_BUDGETS=""
 # --expect-kernel-failure <script>: see the kernel-failure check below.
 EXPECT_KERNEL_FAILURE=""
 # Step 7.2, coverage (only under `bazel coverage`, which sets COVERAGE_DIR;
@@ -455,10 +454,6 @@ while :; do
 		;;
 	--cpu-budgets)
 		CPU_BUDGETS=$2
-		shift 2
-		;;
-	--io-budgets)
-		IO_BUDGETS=$2
 		shift 2
 		;;
 	--expect-kernel-failure)
@@ -931,8 +926,8 @@ SMP="${DCFS_FORCE_CPUS:-${CPUS_OVERRIDE:-$SMP}}"
 # NOISY_APPEND starts with the words of a Bazel test shard (qemu_cc_test
 # shard_count): the probe touches TEST_SHARD_STATUS_FILE and prints GTEST_*
 # variables, which the kernel hands to init and so to the guest's gtest. It
-# refuses a sharded target that has budget lines.
-NOISY_APPEND=$("$PRESSURE_PROBE" --shard "$CPU_BUDGETS" "$IO_BUDGETS")
+# refuses a sharded target that has a CPU budget line.
+NOISY_APPEND=$("$PRESSURE_PROBE" --shard "$CPU_BUDGETS")
 # DCFS_SEED=<n> (bazel test --test_env=DCFS_SEED=n): the seed of a seeded guest
 # test (guest/fault_ace.sh's mixed sample), as dcfs_seed=<n> on the kernel
 # command line; unset, the test uses the seed its target names. The scheduled
@@ -1243,38 +1238,21 @@ echo "run-qemu.sh: time: guest wall $(awk "BEGIN{printf \"%.1f\", $end-$start}")
 # docs/rules/style/deciding-measures.md forbid a
 # CPU-time verdict, regardless of the pressure diagnostic.
 COST_LINE=$(grep -a '^COST ' "$LOG" | tail -n 1 | tr -d '\r')
+# The daemon's own counts, the ones the I/O budgets hold (guest/cost_lib.sh,
+# cost_report): lines of "COST-DAEMON key=value...", one for the checked daemon's
+# counters and one for the VFS meter's per-file rows.
+COST_DAEMON_LINES=$(grep -a '^COST-DAEMON ' "$LOG" | tr -d '\r')
 COST_FAIL=""
 COST_VERDICT=""
-printf '%s\n' "$COST_LINE" | awk '{ for (i = 2; i <= NF; i++) { split($i, kv, "="); print kv[1], kv[2] } }' >"$WORKDIR/cost-counts"
+{
+	printf '%s\n' "$COST_LINE"
+	printf '%s\n' "$COST_DAEMON_LINES"
+} | awk '{ for (i = 2; i <= NF; i++) { split($i, kv, "="); print kv[1], kv[2] } }' >"$WORKDIR/cost-counts"
 cost_count() { awk -v k="$1" '$1 == k { found = 1; print $2 } END { if (!found) print "?" }' "$WORKDIR/cost-counts"; }
 cost_secs() { awk "BEGIN{printf \"%.3f\", $1/1000000}"; }
 
-# cost_hold BUDGETS TOLERANCE REASON: the COST line against the lines of this
-# target in BUDGETS, unless REASON (non-empty) says why this run is not held to
-# them; sets COST_NOTE to what to say beside the numbers, and adds a failure to
-# COST_FAIL.
-cost_hold() {
-	ch_name=$(basename "$1")
-	if ! grep -q "^$COST_TARGET " "$1"; then
-		COST_NOTE="no line for ${COST_TARGET:-this run (no TEST_TARGET)} in $ch_name"
-	elif [ -n "$3" ]; then
-		COST_NOTE="not held to the budgets: $3"
-	elif [ -z "$COST_LINE" ]; then
-		COST_NOTE="no COST line"
-		COST_VERDICT="no COST line"
-		COST_FAIL="no COST line in the serial log (guest/init's cost_report): $COST_TARGET has budgets in $ch_name, and nothing was measured"
-	elif ch_out=$(strace_budget_compare "$1" "$WORKDIR/cost-counts" "$COST_TARGET" "$ch_name" "$2"); then
-		COST_NOTE="within the budgets in $ch_name"
-	else
-		COST_NOTE="past the budgets in $ch_name"
-		COST_VERDICT="over its cost budget"
-		COST_FAIL="${COST_FAIL:+$COST_FAIL
-}$ch_out"
-	fi
-}
-
 COST_TARGET=${TEST_TARGET:-}
-if [ -n "$CPU_BUDGETS$IO_BUDGETS" ]; then
+if [ -n "$CPU_BUDGETS" ]; then
 	. "$BUDGET_LIB"
 	COST_REASON=$(budget_unheld_reason "$append")
 fi
@@ -1297,20 +1275,13 @@ if [ -n "$CPU_BUDGETS" ]; then
 		echo "run-qemu.sh: cost: dcfs CPU $(cost_secs "$(cost_count cpu_us)") s ($COST_NOTE)"
 	fi
 fi
-if [ -n "$IO_BUDGETS" ]; then
-	cost_hold "$IO_BUDGETS" 0 "$COST_REASON"
+# The reports of what the test cost, read by no verdict: the disks' counts
+# and the daemon's own.
+if [ "$(cost_count reads)" != "?" ]; then
+	echo "run-qemu.sh: cost: disk I/O (reported, not held) $(cost_count reads) reads, $(cost_count writes) writes, $(cost_count sectors_read) sectors read, $(cost_count sectors_written) sectors written, $(cost_count flushes) flushes; dcfs caused $(cost_count dcfs_reads) reads ($(cost_count dcfs_read_bytes) bytes), $(cost_count dcfs_writes) writes ($(cost_count dcfs_write_bytes) bytes)"
 fi
-if [ -n "$IO_BUDGETS" ] && [ "$(cost_count reads)" != "?" ]; then
-	echo "run-qemu.sh: cost: disk I/O $(cost_count reads) reads, $(cost_count writes) writes, $(cost_count sectors_read) sectors read, $(cost_count sectors_written) sectors written, $(cost_count flushes) flushes; dcfs caused $(cost_count dcfs_reads) reads ($(cost_count dcfs_read_bytes) bytes), $(cost_count dcfs_writes) writes ($(cost_count dcfs_write_bytes) bytes) ($COST_NOTE)"
-fi
-# A target whose budget says it reads (mounting a disk reads it) and whose guest
-# counted no read: the counters read nothing, and a count below its budget always
-# passes, zero below every budget.
-if [ -n "$IO_BUDGETS" ] && [ -n "$COST_LINE" ] && { [ "$(cost_count reads)" = 0 ] || [ "$(cost_count reads)" = "?" ]; } &&
-	[ "$(awk -v t="$COST_TARGET" '$1 == t && $2 == "reads" { r = $3 + 0 } END { print r + 0 }' "$IO_BUDGETS")" -gt 0 ]; then
-	COST_VERDICT="no I/O counted"
-	COST_FAIL="${COST_FAIL:+$COST_FAIL
-}$COST_TARGET reads (its budget in $(basename "$IO_BUDGETS") is more than 0) and reads is 0 or was not measured (guest/cost_lib.sh): the I/O counts are not measuring"
+if [ "$(cost_count daemon_steps)" != "?" ]; then
+	echo "run-qemu.sh: cost: daemon (reported, not held) $(cost_count daemon_steps) SQLite steps, $(cost_count daemon_transactions) transactions ($(cost_count daemon_durable_transactions) durable), $(cost_count daemon_backing_calls) backing calls"
 fi
 # Step 6.2: a guest that ran out of memory says so, whatever else failed: the
 # OOM killer's lines (guest/init's mem_report prints them as MEM-OOM:) or a

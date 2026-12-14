@@ -200,9 +200,7 @@ def qemu_cc_test(
             (uml_refusal); not built under a sanitizer or coverage (so
             `cov_objects` has nothing to carry). `modules` are checked, not
             refused: each is a module_<name> row of test_needs.txt, which the
-            runner holds to uml_provides.txt; so is a budget line in
-            guest/io_budgets.txt (a held_budgets row), which the runner does
-            not hold.
+            runner holds to uml_provides.txt.
         time_travel: a UML-only test: declares `<name>_uml` and no QEMU
             target, and runs the guest with the UML kernel's `time-travel`
             (uml_runner --time-travel, which refuses a test with a real_time
@@ -221,7 +219,7 @@ def qemu_cc_test(
             so gtest runs its share of the cases; a shard with none passes,
             and its verdict and COST line name the shard. Expected skips are
             compared for the cases the shard ran. A target with lines in
-            guest/io_budgets.txt or cpu_budgets.txt is refused when run: a
+            guest/cpu_budgets.txt is refused when run: a
             budget is for the whole target. Not with uml = True. None (the
             default): one run of every case.
         **kwargs: forwarded to the underlying cc_binary (e.g. extra

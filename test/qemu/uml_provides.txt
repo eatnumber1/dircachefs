@@ -2,7 +2,7 @@
 # each line: `need | why`. uml_runner refuses a test whose rows name a need
 # that is not here. A need that UML cannot provide stays off the list, so a
 # test with it runs on KVM: smp (6.18's NR_CPUS is 1), kvm, kprobes, scsi,
-# virtio_devices, held_budgets, systemd_image, stable_timing, and the
+# virtio_devices, systemd_image, stable_timing, and the
 # module_sd_mod and module_virtio_scsi that scsi brings
 # (third_party/linux/uml/needs.config says why for each).
 #

@@ -185,21 +185,18 @@ def mem_args_for(mem, asan_mem, cov_extra = 256, plain_cov_extra = 128):
         "//conditions:default": ["--mem", str(mem)],
     })
 
-# Step 26.17: what run-qemu.sh holds a run to (README.md, "Budgets in three
-# parts"): the budget comparison it shares with the guest scripts, and the CPU
-# and I/O budgets. Every qemu_test and qemu_cc_test gets them.
+# Step 26.17: what run-qemu.sh reads to report a run's cost (README.md,
+# "Budgets in three parts"): the library of the unheld-run reasons, and the CPU
+# budgets (context). Every qemu_test and qemu_cc_test gets them.
 BUDGET_DATA = [
     "//test/qemu:guest/strace_lib.sh",
     "//test/qemu:guest/cpu_budgets.txt",
-    "//test/qemu:guest/io_budgets.txt",
 ]
 BUDGET_ARGS = [
     "--budget-lib",
     "$(location //test/qemu:guest/strace_lib.sh)",
     "--cpu-budgets",
     "$(location //test/qemu:guest/cpu_budgets.txt)",
-    "--io-budgets",
-    "$(location //test/qemu:guest/io_budgets.txt)",
 ]
 
 def sanitizer_args():

@@ -277,28 +277,15 @@ strace_golden() {
 # sql_stmts, sql_txns). A count above its budget fails; below it passes
 # (lowering a budget is an edit too, but nothing fails for an improvement).
 
-# Interim headroom (russ, 2026-10-18: "Count something
-# deterministic. But until that's done, add a small headroom right now"): the
-# disk-request counts of io_budgets.txt move with writeback and readahead
-# timing, so with the host's load (CI counted 753 for a budget of 752). Those
-# kinds may exceed their budget by this percentage, rounded up, and by at
-# least 1; flushes, the byte counts and every other count stay exact. It is
-# removed when the I/O budgets move to the VFS meter's counts.
-COST_DISK_COUNT_HEADROOM_PCT=2
-COST_DISK_COUNT_HEADROOM_KINDS="reads writes sectors_read sectors_written dcfs_reads dcfs_writes"
-
 # strace_budget_compare BUDGETS COUNTS OP [NAME [TOLERANCE]]: 0 when every
 # budgeted count of OP in the COUNTS file is within its budget; else prints one
 # line per violation and returns 1. An OP with no budget line, or a budgeted
 # kind the counts lack, is a violation. NAME is the budgets file's name in the
 # message (syscall_budgets.txt by default). TOLERANCE (step 26.17; 0 by
 # default, an exact count) is the percentage of a budget a count may exceed it
-# by: CPU time is deterministic to a few percent, not exact. The kinds in
-# COST_DISK_COUNT_HEADROOM_KINDS also get the headroom above.
+# by: CPU time is deterministic to a few percent, not exact.
 strace_budget_compare() {
-  awk -v op="$3" -v file="${4:-syscall_budgets.txt}" -v tol="${5:-0}" \
-    -v hp="$COST_DISK_COUNT_HEADROOM_PCT" \
-    -v hk="$COST_DISK_COUNT_HEADROOM_KINDS" '
+  awk -v op="$3" -v file="${4:-syscall_budgets.txt}" -v tol="${5:-0}" '
   FNR == NR {
     if ($1 == op && $1 !~ /^#/) { want[$2] = $3; n++ }
     next
@@ -306,8 +293,6 @@ strace_budget_compare() {
   { got[$1] = $2 }
   END {
     bad = 0
-    nh = split(hk, hkinds, " ")
-    for (i = 1; i <= nh; i++) headroom[hkinds[i]] = 1
     if (n == 0) {
       print op ": no budget line in the budgets file"
       exit 1
@@ -318,14 +303,8 @@ strace_budget_compare() {
         print op " " k ": no such count (not measured)" shown
         bad = 1; continue
       }
-      slack = 0
-      if (k in headroom) {
-        slack = int((want[k] * hp + 99) / 100)
-        if (slack < 1) slack = 1
-      }
-      if (got[k] * 100 > want[k] * (100 + tol) + slack * 100) {
+      if (got[k] * 100 > want[k] * (100 + tol)) {
         past = (tol > 0) ? ", past the " tol "% tolerance" : ""
-        if (k in headroom) past = past ", past the " hp "% headroom (at least 1)"
         print op " " k ": count rose from " want[k] " to " got[k] past "; raising a budget is a deliberate edit of " file " whose commit says why"
         bad = 1
       }
@@ -348,7 +327,7 @@ strace_budget_compare() {
 # measurements).
 
 # budget_unheld_reason CMDLINE: why a run with this kernel command line is not
-# held to the I/O budgets nor asked for a COST line (empty if it is). The
+# held to its CPU budget nor asked for a COST line (empty if it is). The
 # budgets are for the plain build and the quiet kernel, on KVM or emulated;
 # the others count differently (the noisy run's spontaneous writeback changes
 # the I/O counts; a sanitizer or the coverage counters change the timing).

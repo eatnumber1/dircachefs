@@ -218,7 +218,7 @@ bool HasLineFor(const std::string &budgets, std::string_view target) {
   return false;
 }
 
-// --shard CPU_BUDGETS IO_BUDGETS: for a sharded run (the file Bazel names in
+// --shard CPU_BUDGETS: for a sharded run (the file Bazel names in
 // TEST_SHARD_STATUS_FILE is touched first, which says the runner supports
 // sharding),
 // the kernel command-line words that give the guest's gtest its shard; for any
@@ -226,8 +226,7 @@ bool HasLineFor(const std::string &budgets, std::string_view target) {
 // target that has a line in a budgets file (an empty name: no such file): a
 // budget is for the whole target, and a shard does a share of its work.
 // Bazel's own values that are not a shard (an index out of the count) fail.
-int ShardWords(const Environment &env, const std::string &cpu_budgets,
-               const std::string &io_budgets) {
+int ShardWords(const Environment &env, const std::string &cpu_budgets) {
   if (TotalShards(env) == 0) return 0;
   // Touched before any refusal, so that Bazel reports the refusal and not
   // that the runner does not support sharding.
@@ -244,15 +243,13 @@ int ShardWords(const Environment &env, const std::string &cpu_budgets,
     return 1;
   }
   const std::optional<std::string> target = env.Get("TEST_TARGET");
-  for (const std::string &file : {cpu_budgets, io_budgets}) {
-    if (target && !file.empty() && HasLineFor(file, *target)) {
-      std::fprintf(stderr,
-                   "run-qemu.sh: %s has budget lines in %s and shard_count: "
-                   "a budget is for the whole target, not for a shard of it\n",
-                   target->c_str(),
-                   std::filesystem::path(file).filename().c_str());
-      return 1;
-    }
+  if (target && !cpu_budgets.empty() && HasLineFor(cpu_budgets, *target)) {
+    std::fprintf(stderr,
+                 "run-qemu.sh: %s has budget lines in %s and shard_count: "
+                 "a budget is for the whole target, not for a shard of it\n",
+                 target->c_str(),
+                 std::filesystem::path(cpu_budgets).filename().c_str());
+    return 1;
   }
   std::printf(" GTEST_TOTAL_SHARDS=%d GTEST_SHARD_INDEX=%d", shard->total,
               shard->index);
@@ -667,8 +664,8 @@ int main(int argc, char **argv, char **envp) {
   if (mode == "--taskset" && argc == 4) {
     return Taskset(env, argv[2], argv[3]);
   }
-  if (mode == "--shard" && argc == 4) {
-    return ShardWords(env, argv[2], argv[3]);
+  if (mode == "--shard" && argc == 3) {
+    return ShardWords(env, argv[2]);
   }
   if (mode == "--skips" && argc >= 3) {
     return Skips(env, argv[2], std::vector<std::string>(argv + 3, argv + argc));
@@ -679,6 +676,6 @@ int main(int argc, char **argv, char **envp) {
   return NoAnswer(
       mode,
       "usage: --begin STATE | --end STATE START END LOG | --verdict "
-      "STATE TEXT | --taskset SYSFS LOG | --shard CPU_BUDGETS IO_BUDGETS | "
+      "STATE TEXT | --taskset SYSFS LOG | --shard CPU_BUDGETS | "
       "--skips ARGS LOG... | --boot-check MEM LOG | --now | --epoch");
 }

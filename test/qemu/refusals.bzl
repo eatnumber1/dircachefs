@@ -221,8 +221,7 @@ def uml_refusal(
     bundle is a `module_<name>` row of test_needs.txt, which the runner checks
     against uml_provides.txt (a module the UML kernel does not build in
     refuses the run). `dmsetup` needs nothing carried: the same initramfs
-    holds it. Budgets: a test with lines in guest/io_budgets.txt has a
-    held_budgets row, which the runner refuses the same way.
+    holds it.
     """
     for what, given in [
         ("cpus > 1", cpus > 1),
@@ -246,7 +245,7 @@ def shard_refusal(name, shard_count, uml):
     Bazel runs the test once per shard; the guest's gtest takes its share of
     the cases (run-qemu.sh carries the shard in). The UML runner carries
     nothing of it, so every shard would run every case. A target with lines in
-    guest/io_budgets.txt or cpu_budgets.txt is refused when it runs, not here:
+    guest/cpu_budgets.txt is refused when it runs, not here:
     a macro cannot read the files (pressure_probe.cc, ShardOrRefuse).
     """
     if shard_count == None:

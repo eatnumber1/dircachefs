@@ -406,13 +406,12 @@ TEST_F(RunQemuVerdictTest, ThePowerCutDriverTellsAHangFromAFailure) {
   EXPECT_EQ(LastVerdict(no_marker), "== RESULT: FAIL ==") << no_marker.output;
 }
 
-// A budgeted run on KVM (the fake kvm device) whose COST line has a count that
-// was not measured, printed ?, fails: strace_budget_compare reads it as not a
-// number (a ? read as 0 is under every budget). The same line with the count
-// measured passes, so the run is held to its budgets here.
-TEST_F(RunQemuVerdictTest, AHeldBudgetedCountThatWasNotMeasuredFails) {
+// The disks' counts of a COST line are a report, on KVM as on a noisy kernel:
+// measured, they are printed; printed ? (not measured: no disk found) or 0,
+// they are not, and no run fails on them (russ, 2026-12-14: per-request costs
+// stay the gate and the guests' totals are reports).
+TEST_F(RunQemuVerdictTest, TheDisksCountsAreReportedAndHoldNothing) {
   Write("kvm", "", false);
-  Write("io_budgets.txt", "//t:io reads 50\n//t:io writes 7\n", false);
   env_ = env_.With("DCFS_KVM_DEVICE", (work_ / "kvm").string());
   env_ = env_.With("TEST_TARGET", "//t:io");
   env_ = env_.Without("DCFS_NOISY");
@@ -429,66 +428,18 @@ TEST_F(RunQemuVerdictTest, AHeldBudgetedCountThatWasNotMeasuredFails) {
           false);
     fs::remove(work_ / "out" / "serial.log");
     PointPressureAtCannedFiles();
-    return RunQemu({"--unit", "--budget-lib", strace_lib, "--io-budgets",
-                    work_ / "io_budgets.txt"},
+    return RunQemu({"--unit", "--budget-lib", strace_lib},
                    {work_ / "kernel", work_ / "initrd"});
   };
   const Outcome measured = run_with_reads("3");
   EXPECT_EQ(measured.exit_code, 0) << measured.output;
   EXPECT_THAT(measured.output,
-              testing::HasSubstr("within the budgets in io_budgets.txt"))
-      << measured.output;
-  const Outcome unmeasured = run_with_reads("?");
-  EXPECT_NE(unmeasured.exit_code, 0) << unmeasured.output;
-  EXPECT_THAT(unmeasured.output,
-              testing::HasSubstr("//t:io reads: no such count (not measured)"))
-      << unmeasured.output;
-  EXPECT_TRUE(absl::StartsWith(Verdict(unmeasured), "== RESULT: FAIL ("))
-      << unmeasured.output;
-}
-
-// The same run when its budgets are not held (a noisy-kernel run:
-// budget_unheld_reason)
-// is not compared with them, but a budgeted target whose reads were not
-// measured still fails: the counters measured nothing (run-qemu.sh's no-I/O
-// check), with a text that is true for ? as it is for 0.
-TEST_F(RunQemuVerdictTest, AnUnheldBudgetedCountThatWasNotMeasuredFails) {
-  Write("kvm", "", false);
-  Write("io_budgets.txt", "//t:io reads 50\n", false);
-  env_ = env_.With("DCFS_KVM_DEVICE", (work_ / "kvm").string());
-  env_ = env_.With("DCFS_FORCE_TCG", "1");
-  env_ = env_.With("TEST_TARGET", "//t:io");
-  env_ = env_.With("DCFS_NOISY", "1");
-  const std::string strace_lib =
-      (fs::path(env_.Get("TEST_SRCDIR").value()) / "guest/strace_lib.sh")
-          .string();
-  auto run_with_reads = [&](std::string_view reads) {
-    Write("canned",
-          absl::StrCat("TEST first PASS\nCOST cpu_us=1 reads=", reads,
-                       " writes=0 sectors_read=0 sectors_written=0 flushes=0 "
-                       "dcfs_reads=0 dcfs_writes=0 dcfs_read_bytes=0 "
-                       "dcfs_write_bytes=0\n",
-                       kMemLine, "DCFS-TEST-EXIT=0\n"),
-          false);
-    fs::remove(work_ / "out" / "serial.log");
-    PointPressureAtCannedFiles();
-    return RunQemu({"--unit", "--budget-lib", strace_lib, "--io-budgets",
-                    work_ / "io_budgets.txt"},
-                   {work_ / "kernel", work_ / "initrd"});
-  };
-  const Outcome measured = run_with_reads("3");
-  EXPECT_EQ(measured.exit_code, 0) << measured.output;
-  EXPECT_THAT(measured.output,
-              testing::HasSubstr("not held to the budgets: noisy kernel"))
+              testing::HasSubstr("disk I/O (reported, not held) 3 reads"))
       << measured.output;
   for (std::string_view reads : {"0", "?"}) {
     const Outcome outcome = run_with_reads(reads);
-    EXPECT_NE(outcome.exit_code, 0) << reads << outcome.output;
-    EXPECT_TRUE(
-        absl::StartsWith(Verdict(outcome), "== RESULT: FAIL (no I/O counted"))
-        << reads << outcome.output;
-    EXPECT_THAT(outcome.output,
-                testing::HasSubstr("reads is 0 or was not measured"))
+    EXPECT_EQ(outcome.exit_code, 0) << reads << outcome.output;
+    EXPECT_FALSE(absl::StartsWith(Verdict(outcome), "== RESULT: FAIL"))
         << reads << outcome.output;
   }
 }

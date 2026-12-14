@@ -10,4 +10,4 @@ docs/design.md 3
 docs/licenses.md 8
 docs/maintainability.md 6
 docs/style.md 20
-docs/testing.md 2
+docs/testing.md 1

@@ -15,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/log_severity.h"
 #include "absl/log/scoped_mock_log.h"
 #include "absl/status/status.h"
@@ -255,27 +256,27 @@ TEST(DcfsMountTest, ServesTheBackingAndUnmountsCleanly) {
               IsOkAndHolds(IsEmpty()));
 }
 
-// The checked daemon's cost counters: each daemon of the guest gets a file of
-// its own in $COST_COUNTERS_DIR (guest/init), which cost_report sums into the
-// COST-DAEMON line that fault_lookup_test's budgets are held to; a restart is
-// a daemon with a file of its own.
+// The checked daemon's cost counters: each daemon of the guest writes them to a
+// file of its own in the directory guest/init exports as $DCFS_COUNTERS_DIR
+// (/tmp/cost-counters), which cost_report sums into the COST-DAEMON line that
+// every guest prints; a restart is a daemon with a file of its own.
 TEST(DcfsMountTest, EachDaemonWritesItsCostCountersToAFileOfItsOwn) {
+  constexpr std::string_view kDirectory = "/tmp/cost-counters";
   ASSERT_OK_AND_ASSIGN(MountSpec spec, NewSpec("counters"));
-  const std::string directory = absl::StrCat(TestTmp(), "/counters");
-  ASSERT_THAT(Mkdir(directory), IsOk());
-  ASSERT_EQ(::setenv("COST_COUNTERS_DIR", directory.c_str(), 1), 0);
-  ASSERT_EQ(::unsetenv("DCFS_COUNTERS_FILE"), 0);
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> before,
+                       testonly::ListDirectory(kDirectory));
   for (int daemon = 0; daemon < 2; ++daemon) {
     absl::StatusOr<std::unique_ptr<DcfsMount>> mount = DcfsMount::Start(spec);
     ASSERT_THAT(mount, IsOk());
     ASSERT_THAT(WriteFile(absl::StrCat(spec.mountpoint, "/f"), "x"), IsOk());
     EXPECT_THAT((*mount)->Unmount(), IsOk());
   }
-  ::unsetenv("COST_COUNTERS_DIR");
-  EXPECT_THAT(testonly::ListDirectory(directory),
-              IsOkAndHolds(ElementsAre("daemon.0", "daemon.1")));
-  for (const char *name : {"daemon.0", "daemon.1"}) {
-    EXPECT_THAT(testonly::ReadFileToString(absl::StrCat(directory, "/", name)),
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> after,
+                       testonly::ListDirectory(kDirectory));
+  ASSERT_EQ(after.size(), before.size() + 2);
+  for (const std::string &name : after) {
+    if (absl::c_linear_search(before, name)) continue;
+    EXPECT_THAT(testonly::ReadFileToString(absl::StrCat(kDirectory, "/", name)),
                 IsOkAndHolds(HasSubstr("request.LOOKUP")))
         << name;
   }

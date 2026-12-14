@@ -982,23 +982,18 @@ through `strace_budget_compare` (`guest/strace_lib.sh`), each with a self-check
 |---|---|---:|---|---|
 | Backing syscalls, procfd syscalls, syncs, SQL statements and transactions per operation | `syscall_budgets.txt`; `syscall_traces_test`, plus ordered goldens | 80 budgets | counts from `strace` and the checking daemon's cost counter | none; below passes |
 | FUSE requests by opcode per user-level operation | `request_budgets.txt`; `request_counts_test` | 24 budgets | e.g. `ls -l` of 100 entries | none |
-| Disk I/O | `io_budgets.txt` | 89 budgets, 11 targets | reads, writes, sectors, flushes of the test's disks; the daemon's own I/O from the cgroup's `io.stat` | budget is the highest count seen plus the spread seen; since 26.17c the disk-request kinds may exceed it by 2% (at least 1), see below |
+| Guest cost totals | none (reports on the COST and COST-DAEMON lines) | none | the disks' counts, the checked daemon's counters and the daemon's syscalls per file | none held: the request stream the kernel sends varies between identical runs; per-request costs are pinned exactly by `dcfs/transaction_counts.txt` |
 | CPU time of dcfs | `cpu_budgets.txt` | 12 budgets | the cgroup's `usage_usec` of the processes running dcfs's code, printed beside its budget as context, never a verdict | none held |
 | Slopes | `//dcfs:dir_cache_fs_slope_test` | 6 operation classes | SQLite statement steps, transactions, durable WAL fsyncs and backing syscalls at N = 100 and 1000 bounded by `a*N + b` (create: 79N+3 statement steps, 7N transactions) | the bound |
 
 Reading the table honestly:
 
-- Counts of syscalls, requests and statement steps are exact. The I/O budgets
-  are counts of requests, which vary with writeback timing on the write side
-  (ext4 commits its journal by guest time) and were measured over 8 quiet and 7
-  loaded runs per target; reads are mostly exact. `write_test_ext4` wrote 329 to
-  336 requests against a budget of 325 at host load about 50 (step 26.36
-  follow-up I, not resolved); a target whose writes move with the host's speed
-  has only read-side lines.
-- A count below its budget passes, so a counter that read nothing would pass
-  everything; `run-qemu.sh` fails a target whose `reads` budget is above zero if
-  the guest counted none, and `boot_test` and `ram_disks_test` fail if a direct
-  1 MiB write does not show in the counters.
+- Counts of syscalls, requests and statement steps per operation are exact.
+  A guest's totals (the disks' counts, the daemon's counters and syscalls) are
+  reports on the COST and COST-DAEMON lines, held to nothing (russ, 2026-12-13
+  and 2026-12-14: "Gate on the daemon's own counts."; "Your recommendation."):
+  they depend on the kernel's asynchronous requests and on what it had cached.
+  What a request costs is pinned by `dcfs/transaction_counts.txt`.
 - CPU time is time, not a count, so it never decides
   (`docs/rules/style/load-agnostic-tests.md`,
   `docs/rules/style/deciding-measures.md`): `run-qemu.sh` prints it beside its
@@ -1009,18 +1004,6 @@ Reading the table honestly:
   re-baseline them.
 - Step 26.43 now owns `write_test_ext4`'s load-sensitive write count and the
   26.36 follow-ups.
-
-**Interim headroom (step 26.17c, russ, 2026-10-18).** The disk-request counts of
-`io_budgets.txt` (`reads`, `writes`, `sectors_read`, `sectors_written`,
-`dcfs_reads`, `dcfs_writes`) may exceed their budget by 2%, rounded up, and by
-at least 1 (`COST_DISK_COUNT_HEADROOM_PCT` and `_KINDS` in
-`test/qemu/guest/strace_lib.sh`; `test/qemu/README.md`, "I/O of the disks");
-`flushes`, the byte counts and every other count stay exact. The cause was CI
-run 39157612253, in which `fault_ace_mixed_test_ext4`'s `dcfs_reads` was 753
-against a budget of 752 under load (the full run on `9d6468d3` went red on it).
-It is a stopgap: steps 26.41 item 6 and 26.43 ("Load-agnostic to zero") remove
-it by counting something deterministic. Until then, a regression in those counts
-smaller than the budget's spread plus 2% is not caught.
 
 **Planned.** Step 26.41 (queued) makes the primary bumpers exact counts by
 backing-operation kind with zero tolerance, replaces the two-point slope check
@@ -1191,8 +1174,6 @@ or unmodelled and the planned step that would address it, if there is one.
 - Tests whose verdicts still depend on time are listed under "Verdicts should
   be made of events" above; step 26.43 ("Load-agnostic to zero", queued, M2)
   owns the rest.
-- The disk-request budgets carry the interim 2% headroom described under
-  "Cost and I/O budgets" until step 26.41 item 6 removes it.
 - ASan and non-KVM runs differ from the default: some tests are
   incompatible with sanitizers, and without KVM, in CI, the xfstests and the xfs and
   btrfs pjdfstest runs are skipped.

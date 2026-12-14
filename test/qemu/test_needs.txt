@@ -17,12 +17,11 @@
 #   - a need that the sources or the arguments of the test show and no row
 #     declares: kvm (an own source reads the accelerator, as the accelerator
 #     check defines it), kprobes (an own source opens a kprobe, or the BPF cost
-#     attribution is in the test's initramfs), held_budgets (lines in
-#     guest/io_budgets.txt), module_<name> for each module of the modules
+#     attribution is in the test's initramfs), module_<name> for each module of the modules
 #     bundle beyond the baseline, scsi (virtio_scsi in the bundle), nfs_server
 #     (nfsd in the bundle), virtio_devices (--flight-check), killable_machine
 #     (--power-cut), systemd_image (--systemd-image);
-#   - a row of held_budgets, kprobes, module_*, scsi, nfs_server,
+#   - a row of kprobes, module_*, scsi, nfs_server,
 #     virtio_devices, killable_machine or systemd_image that nothing in the
 #     test shows (they are derived both ways);
 #   - a guest test with no modules bundle (a guest test is an sh_test that
@@ -34,8 +33,6 @@
 # The needs:
 #   smp               two or more CPUs with real parallelism (hand-listed).
 #   kvm               reads the accelerator.
-#   held_budgets      has I/O budget lines, which run-qemu.sh holds in a
-#                     plain build on QEMU, with KVM or emulated.
 #   kprobes           BPF kprobes (the flight probe, the cost attribution).
 #   virtio_devices    a QEMU-specific device beyond the virtio-blk disks every
 #                     guest test has (the virtio-serial flight channel).
@@ -71,9 +68,7 @@
 #                     line that holds both /sys/fs/ and /dev/vd is taken for
 #                     a sysfs name.
 #   io_counters       the test reads the disk's sectors-read counter or the
-#                     cost cgroup's io.stat for a verdict. held_budgets is
-#                     different: a budget line holds the COST line of the
-#                     run, in a plain build, whatever the script reads.
+#                     cost cgroup's io.stat for a verdict.
 #   second_cpu        a second CPU must exist, though nothing needs it to run in
 #                     parallel (so it is not smp, and no local execution
 #                     follows): the xfstests guest that runs generic/650,
@@ -118,7 +113,6 @@
 # detail), the filesystem modules of the baseline, and sleeps that wait for
 # time to pass (tools/repo_shape_sleeps.txt: a verdict that holds however
 # long the wait takes is not real_time).
-//dcfs:backing_test | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //dcfs:backing_test | kprobes | BPF cost attribution reaches the guest through //test/qemu:cost_attribution
 //dcfs:backing_test | virtio_disk_names | dcfs/backing_test.cc:1304 names a disk by its kernel name in sysfs
 //dcfs:device_id_test | module_btrfs | the modules bundle has btrfs
@@ -175,7 +169,6 @@
 //test/qemu:crash_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:create_test_btrfs | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
 //test/qemu:create_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:create_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //test/qemu:create_test_ext4 | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
 //test/qemu:create_test_xfs | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
 //test/qemu:create_test_xfs | module_xfs | the modules bundle has xfs
@@ -199,10 +192,8 @@
 //test/qemu:enospc_backing_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:enospc_backing_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:enospc_cache_test | module_dm_flakey | the modules bundle has dm_flakey
-//test/qemu:fault_ace_a_test | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //test/qemu:fault_ace_a_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_ace_a_test | module_loop | the modules bundle has loop
-//test/qemu:fault_ace_b_test | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //test/qemu:fault_ace_b_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_ace_b_test | module_loop | the modules bundle has loop
 //test/qemu:fault_ace_fs_test_btrfs | module_btrfs | the modules bundle has btrfs
@@ -222,7 +213,6 @@
 //test/qemu:fault_ace_mixed_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_ace_mixed_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_ace_mixed_test_btrfs | module_loop | the modules bundle has loop
-//test/qemu:fault_ace_mixed_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //test/qemu:fault_ace_mixed_test_ext4 | kprobes | BPF cost attribution reaches the guest through //test/qemu:initramfs_read_attribution
 //test/qemu:fault_ace_mixed_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_ace_mixed_test_ext4 | module_loop | the modules bundle has loop
@@ -232,7 +222,6 @@
 //test/qemu:fault_backing_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_backing_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_backing_test_btrfs | module_loop | the modules bundle has loop
-//test/qemu:fault_backing_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //test/qemu:fault_backing_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_backing_test_ext4 | module_loop | the modules bundle has loop
 //test/qemu:fault_backing_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
@@ -241,7 +230,6 @@
 //test/qemu:fault_cache_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:fault_cache_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_cache_test_btrfs | module_loop | the modules bundle has loop
-//test/qemu:fault_cache_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //test/qemu:fault_cache_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_cache_test_ext4 | module_loop | the modules bundle has loop
 //test/qemu:fault_cache_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
@@ -263,7 +251,6 @@
 //test/qemu:fault_lookup_test_btrfs | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:fault_lookup_test_btrfs | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:fault_lookup_test_btrfs | scsi | the modules bundle has virtio_scsi
-//test/qemu:fault_lookup_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //test/qemu:fault_lookup_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_lookup_test_ext4 | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:fault_lookup_test_ext4 | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -426,7 +413,6 @@
 //test/qemu:ram_disks_test | module_loop | the modules bundle has loop
 //test/qemu:ram_disks_test | module_xfs | the modules bundle has xfs
 //test/qemu:ram_disks_test | virtio_disk_names | guest/ram_disks.sh:73 names a disk by its kernel name in sysfs
-//test/qemu:readdir_boundary_test | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //test/qemu:readonly_test_btrfs | io_counters | guest/readonly.sh:218 compares the disk's sectors-read counter for a verdict
 //test/qemu:readonly_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:readonly_test_ext4 | io_counters | guest/readonly.sh:218 compares the disk's sectors-read counter for a verdict
@@ -450,7 +436,6 @@
 //test/qemu:rename_test_ext4 | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
 //test/qemu:rename_test_xfs | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
 //test/qemu:rename_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:request_counts_test | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //test/qemu:run_qemu_verdict_cc_test | kvm | reads the accelerator: test/qemu/run_qemu_verdict_cc_test.cc reads DCFS_FORCE_TCG
 //test/qemu:scsi_disks_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:scsi_disks_test | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -541,7 +526,6 @@
 //test/qemu:trim_label_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:write_test_btrfs | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
 //test/qemu:write_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:write_test_ext4 | held_budgets | has lines in test/qemu/guest/io_budgets.txt
 //test/qemu:write_test_ext4 | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
 //test/qemu:write_test_xfs | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
 //test/qemu:write_test_xfs | module_xfs | the modules bundle has xfs

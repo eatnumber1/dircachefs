@@ -2225,8 +2225,8 @@ genrule(
 )
 
 # test/qemu/test_needs.txt says what each guest test needs of the machine it
-# runs on. This derives what the sources, the runner flags, the modules bundle
-# and io_budgets.txt show and requires a row for it, and it accounts for every
+# runs on. This derives what the sources, the runner flags and the modules
+# bundle show and requires a row for it, and it accounts for every
 # test with two or more CPUs. Reads the tests' sources (:guest_test_sources)
 # and the BUILD files (:all_build_files) from its runfiles.
 cc_test(
@@ -2246,7 +2246,6 @@ cc_test(
         ":test_graph",
         "//:tree_build",
         ":test_roots.bzl",
-        "//test/qemu:guest/io_budgets.txt",
         "//test/qemu:guest_margin_test_table",
         "//test/qemu:need_kernel_config.txt",
         "//test/qemu:test_needs.txt",
@@ -2254,7 +2253,6 @@ cc_test(
     env = {
         "FIT_FILE": "$(rootpath :guest_tests_without_needs.txt)",
         "GUEST_MARGIN_TABLE": "$(rootpath //test/qemu:guest_margin_test_table)",
-        "IO_BUDGETS": "$(rootpath //test/qemu:guest/io_budgets.txt)",
         "MANUAL_TEST_GRAPH": "$(rootpath :manual_test_graph)",
         "NEED_KERNEL_CONFIG": "$(rootpath //test/qemu:need_kernel_config.txt)",
         "TEST_ROOTS_BZL": "$(rootpath :test_roots.bzl)",

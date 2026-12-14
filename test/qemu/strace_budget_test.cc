@@ -23,7 +23,6 @@ namespace {
 
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
-using ::testing::Not;
 
 struct Result {
   int exit_status = -1;
@@ -40,17 +39,14 @@ void Write(const std::string &path, const std::string &text) {
 }
 
 // Runs strace_budget_compare over `budgets` and `counts` (their contents) for
-// the operation "//t:io", as run-qemu.sh's cost_hold does; `report_only` is the
-// words of the kinds it passes as not to be compared.
-Result Compare(const std::string &budgets, const std::string &counts,
-               const std::string &report_only = "") {
+// the operation "//t:io", as run-qemu.sh's cost_hold does.
+Result Compare(const std::string &budgets, const std::string &counts) {
   const std::string dir = Path("TEST_TMPDIR");
   Write(dir + "/budgets", budgets);
   Write(dir + "/counts", counts);
   const std::string script =
       absl::StrCat(". ", Path("STRACE_LIB"), " && strace_budget_compare ", dir,
-                   "/budgets ", dir, "/counts //t:io io_budgets.txt 0 '", report_only,
-                   "'");
+                   "/budgets ", dir, "/counts //t:io io_budgets.txt 0");
   int pipe_fds[2];
   EXPECT_EQ(pipe(pipe_fds), 0);
   const pid_t pid = fork();
@@ -110,31 +106,6 @@ TEST(StraceBudgetTest, ABudgetedCountThatIsNotANumberFails) {
   const Result result = Compare("//t:io reads 10\n", "reads x1\n");
   EXPECT_EQ(result.exit_status, 1);
   EXPECT_THAT(result.output, HasSubstr("not measured"));
-}
-
-TEST(StraceBudgetTest, AReportOnlyKindIsNotComparedWhateverItsLine) {
-  const Result result =
-      Compare("//t:io reads 10\n//t:io daemon_steps 5\n",
-              "reads 5000\ndaemon_steps 5\n", "reads writes");
-  EXPECT_EQ(result.exit_status, 0) << result.output;
-  EXPECT_THAT(result.output, IsEmpty());
-}
-
-TEST(StraceBudgetTest, AReportOnlyKindThatWasNotMeasuredIsNotRequired) {
-  const Result result =
-      Compare("//t:io reads 10\n//t:io daemon_steps 5\n",
-              "reads ?\ndaemon_steps 5\n", "reads writes");
-  EXPECT_EQ(result.exit_status, 0) << result.output;
-}
-
-TEST(StraceBudgetTest, ACountBesideReportOnlyKindsIsStillHeldExactly) {
-  const Result result =
-      Compare("//t:io reads 10\n//t:io daemon_steps 5\n",
-              "reads 5000\ndaemon_steps 6\n", "reads writes");
-  EXPECT_EQ(result.exit_status, 1);
-  EXPECT_THAT(result.output,
-              HasSubstr("//t:io daemon_steps: count rose from 5 to 6"));
-  EXPECT_THAT(result.output, Not(HasSubstr("reads")));
 }
 
 }  // namespace

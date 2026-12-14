@@ -983,7 +983,7 @@ gate is disabled.
 | the load-starvation flag (26.17: the host's CPU pressure over the run's wall time, 20%) | `//test/qemu:run_qemu_cost_test` (a fake clock and a pressure file moved by the fake qemu: 30% and 20% flag a run in the time line and the verdict, 19% does not, a failing run and one without a MEM line carry it, a host without the file has none and says so) and `//test/qemu:run_qemu_verdict_test` (the first boot of a power cut carries it) |
 | the xfstests cost lines (26.17: the daemon's CPU and the disks' I/O per test; the comparison with the native run; the notrun list read from them) | `//test/qemu:xfstests_costs_test` (canned dcfs and native logs: the numbers of a line, the order, extra time and how much of it is CPU, a test native did not run, a log from before the lines refused; the command line) and `//test/qemu:xfstests_notrun_test` (a log of the new form gives the list, the old form gives nothing); the guest script itself is run by the `xfstests` job, and by `xfstests_dev_test_<fstype>` (`manual`) |
 | the disks' I/O is counted (26.17: `cost_disk_counts` and `cost_cgroup_io`, which no budget could notice failing, since a count below its budget passes) | `//test/qemu:boot_test` and `//test/qemu:ram_disks_test` (`cost_selfcheck`: a direct write of 1 MiB must show in the counters of a virtio disk, a SCSI disk (`boot_test`'s) and a RAM disk and in the cgroup's `io.stat`; with the disks' glob pointing at nothing both fail, saying `disks reads=0 writes=0 ...`), `//test/qemu:cost_report_test` (the sums, the difference of two readings and the cgroup's counts over canned files, other devices left out) and `//test/qemu:run_qemu_cost_test` (a target with a budget for reads whose guest counted none fails) |
-| CPU time is context and I/O budgets stay held (`guest/cpu_budgets.txt`, `guest/io_budgets.txt`); missing measurements still fail | `//test/qemu:run_qemu_cost_test` (fake qemu and canned serial logs through the real `run-qemu.sh`: CPU far over budget with I/O within budget passes without a load-starved mark; zero CPU budgets and the former tolerance boundary are context; CPU context includes the budget on noisy, TCG, ASan, UBSan, coverage and load-starved runs; missing COST lines or budgeted fields fail; I/O failures and exemptions stay) and `//test/qemu:strace_lib_test` (the hang-guard tolerance arithmetic and `budget_unheld_reason`) |
+| CPU time is context and the disks' and the daemon's counts are reports (`guest/cpu_budgets.txt`); a missing CPU measurement still fails | `//test/qemu:run_qemu_cost_test` (fake qemu and canned serial logs through the real `run-qemu.sh`: CPU far over budget with I/O within budget passes without a load-starved mark; zero CPU budgets and the former tolerance boundary are context; CPU context includes the budget on noisy, TCG, ASan, UBSan, coverage and load-starved runs; missing COST lines or CPU fields fail; the disks' and the daemon's counts are printed as reports and fail nothing) and `//test/qemu:strace_lib_test` (the hang-guard tolerance arithmetic and `budget_unheld_reason`) |
 | the TLA+ model passes its mechanical checks (12.27a: every constant a configuration needs assigned, every action's frame complete, no orphaned property, no undefined name; what the checks cannot read is a finding) | `//formal/spec_check:spec_check_self_check_test` (the real checks over committed known-bad modules, one per failure, with the exact file, line and name each must report, the 22.5 case (a constant of an extended module) included, and known-good ones; a module SANY rejects, a configuration TLC rejects and a recursive action fail closed) |
 | `check_cold` / `quiesce_daemon` (guest helper, not a gate of its own) | a helper whose gate, `quiesce_daemon`'s wait, is exercised by `//test/qemu:release_leak_test` and the `written-forgotten` check of idle (`guest/idle.sh`): both fail if the daemon is not quiesced |
 
@@ -1714,8 +1714,8 @@ does not count the paths that move bytes without one of the four calls:
 `copy_file_range`
 (dcfs implements it), `splice`, `sendfile` and io_uring's read and write;
 mmap'd access (SQLite's `-shm`) is not a read or write call at all and is
-not counted. No target has a line for these keys in `io_budgets.txt` yet,
-so a count that is not budgeted passes everything.
+not counted. The meter's totals are report lines; the per-file rows, summed by
+name, are what the `COST-DAEMON` lines report for the tests that run the meter.
 
 After sync the helper synchronously disables the perf events that run the
 BPF programs, checks the kernel-owned aggregation-error counter and the kprobe
@@ -1761,19 +1761,47 @@ sync for a normal-run measurement gave 593920 minus 32768 = 561152; the
 committed test retains the forced sync. This does not identify the cause of
 the historical unforced extra page or establish invariance of other writes.
 
-`guest/io_budgets.txt` has the same format as the others and no tolerance: the
-counts that are exact are held exactly, and each budget is the highest count
-seen plus the spread seen, so those that move are not flaky. The one exception
-is an interim 2% headroom (at least 1) on the disk-request counts (`reads`,
-`writes`, `sectors_read`, `sectors_written`, `dcfs_reads`, `dcfs_writes`),
-described at `COST_DISK_COUNT_HEADROOM_KINDS` in `guest/strace_lib.sh`; 26.41
-(6) removes it. They are pinned per kernel like the strace goldens: a bump of
-the kernel may re-baseline them in its own commit, with before and after;
-nothing else may. A count below its budget passes, so a counter that read
-nothing would pass everything: `run-qemu.sh` fails a target whose budget for
-`reads` is more than 0 if its guest counted none, and `cost_selfcheck`
-(`boot_test` on a virtio disk, `ram_disks_test` on a RAM disk) fails if a direct
-write of 1 MiB does not show in the disks' counters and the cgroup's.
+The guests' cost lines are reports, and no verdict reads them (russ,
+2026-12-13, to "gate on the daemon's own counts; make block-level numbers
+report-only": "I agree with your recommendation. Gate on the daemon's own
+counts."; then, 2026-12-14, to "per-request costs stay the gate; guest totals
+report-only, with the counter and quiescence fixes": "Your recommendation").
+`run-qemu.sh` prints them: the disks' counts (`reads`, `writes`,
+`sectors_read`, `sectors_written`, `flushes`, and what the cgroup's bios
+caused, `dcfs_reads`, `dcfs_writes`, `dcfs_read_bytes`, `dcfs_write_bytes`)
+beside the CPU context, and the daemon's own counts: the checked daemon's cost
+counters (`dcfs/testonly/cost_counter.h`: `daemon_steps`,
+`daemon_transactions`, `daemon_durable_transactions`,
+`daemon_cache_durable_points`, `daemon_backing_calls` and
+`daemon_requests_<OPCODE>`, summed over the daemons the guest started, one
+counters file each in `/tmp/cost-counters`, which `start_daemon` and
+`DcfsMount::Spawn` make) and, where the VFS meter runs, the read and write
+calls and bytes the daemon issued to each file
+(`daemon_vfs_{read,write}_{calls,bytes}.<name>`; files of a file system with no
+block device, `/proc` among them, are left out), on the guest's
+`COST-DAEMON` lines. FORGET and BATCH_FORGET are not counted: the kernel
+chooses how it groups them (6 or 8 in identical runs).
+
+What a request costs the daemon, in SQLite transactions and commits, is gated
+exactly, by case, in `dcfs/transaction_counts.txt`
+(`dcfs/dir_cache_fs_test.cc:TransactionCountTest`). The guests' totals are not:
+they are the sum of those costs over the requests the kernel happens to send,
+and that stream varies between identical runs (2026-12-14, 10 runs of
+`fault_ace_mixed_test_ext4` and 12 of `fault_cache_test_ext4`,
+`fault_lookup_test_ext4` and `fault_backing_test_ext4`): the order in which
+concurrent processes' requests arrive decides how many GETATTRs follow a
+readdir (each uncached readdir ends with `fuse_invalidate_atime`, so a stat
+after it asks again: fs/fuse/readdir.c, fs/fuse/dir.c:fuse_update_get_attr);
+RELEASE and RELEASEDIR are queued without being waited for, and FORGET is on a
+list of its own that the kernel reads ahead of other requests (fs/fuse/file.c,
+fs/fuse/dev.c); and the disks' counts move with what the kernel had cached and
+had written back (one metadata block of the backing file system after
+`echo 3 > drop_caches`; seven pages at a cut). The counters file is written at
+every count, not at a request's end, so a SIGKILL right after a reply does not
+lose the request.
+
+The table below and the paragraphs after it are the block-level history:
+what moved, and why it was a poor thing to hold.
 
 Measured over 8 quiet runs, 4 with five other guests beside the test and 3 with
 7 or 8 busy loops and a `dsync` writer (the ext4 targets, 1 vCPU). This is step

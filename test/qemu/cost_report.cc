@@ -83,9 +83,10 @@ absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> Counters(
 }
 
 // The counters files of the checked daemons the test started, one each
-// (guest/lib.sh's start_daemon points $DCFS_COUNTERS_FILE into this directory,
-// guest/init makes it), summed and printed as the daemon's own counts, a
-// report. A guest with none (no checked daemon) prints nothing.
+// (each daemon makes its own in the $DCFS_COUNTERS_DIR guest/init exports,
+// dcfs/testonly/checking_observers.cc), summed and printed as the daemon's own
+// counts, a report, with the shard word of the COST line. A guest with none (no
+// checked daemon) prints nothing.
 constexpr char kCountersDirectory[] = "/tmp/cost-counters";
 
 absl::Status PrintDaemonCounts() {
@@ -100,7 +101,8 @@ absl::Status PrintDaemonCounts() {
   }
   if (files.empty()) return absl::OkStatus();
   ASSIGN_OR_RETURN(auto counts, dcfs::cost::SumDaemonCounters(files));
-  absl::PrintF("%s\n", dcfs::cost::FormatDaemonCounts(counts));
+  absl::PrintF("%s%s\n", dcfs::cost::FormatDaemonCounts(counts),
+               dcfs::cost::CostShardWordFromEnvironment());
   return absl::OkStatus();
 }
 
@@ -196,7 +198,8 @@ absl::Status Run(int argc, char **argv) {
     ASSIGN_OR_RETURN(vfs, dcfs::cost::ReadVfsCounts(vfs_file));
     absl::FPrintF(stderr, "%s", vfs_file);
     ASSIGN_OR_RETURN(auto vfs_files, dcfs::cost::SumVfsFiles(vfs_file));
-    absl::PrintF("%s\n", dcfs::cost::FormatDaemonCounts(vfs_files));
+    absl::PrintF("%s%s\n", dcfs::cost::FormatDaemonCounts(vfs_files),
+                 dcfs::cost::CostShardWordFromEnvironment());
     absl::FPrintF(stderr, "COST-READ-CGROUP bytes=%u count=%u\n", io["rbytes"],
                   io["rios"]);
   }

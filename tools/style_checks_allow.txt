@@ -227,7 +227,6 @@ dcfs/dir_cache_fs_test.cc|Start|const_local_value|1
 dcfs/dir_cache_fs_test.cc|Start|misc-include-cleaner|4
 dcfs/dir_cache_fs_test.cc|Start|misc-redundant-expression|1
 dcfs/dir_cache_fs_test.cc|StartTrace|cert-err33-c|1
-dcfs/dir_cache_fs_test.cc|SweepAtHook|misc-include-cleaner|1
 dcfs/dir_cache_fs_test.cc|SweepWorkload|const_local_value|4
 dcfs/dir_cache_fs_test.cc|SweepWorkload|readability-function-cognitive-complexity|1
 dcfs/dir_cache_fs_test.cc|TEST_F|status_dropped|1

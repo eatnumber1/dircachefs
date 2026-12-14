@@ -92,7 +92,7 @@ readonly NO_CODE_RE='(\.md$|^docs/|^tools/repo_shape_[a-z_]+\.txt$)'
 readonly DEFERRED=Local-tests-deferred
 # What a reason names: the tag, or a need of test/qemu/test_needs.txt (its
 # vocabulary, spelled here because the list may not be in the tree yet).
-readonly DEFERRED_NEEDS='no-remote-exec|smp|held_budgets|real_time|'\
+readonly DEFERRED_NEEDS='no-remote-exec|smp|real_time|'\
 'stable_timing|cpus_faster'
 # What the gate runs at TIP before the whole tree, and not again: the checks
 # that read the whole tree, named so that they run even if TIP tags them
