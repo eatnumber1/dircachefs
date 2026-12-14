@@ -1,0 +1,159 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The programs the self-check of the history gate puts in place of its tools
+// (tools/history_gate_test.cc), by the name it is run as:
+
+//   weakens_tool, gated_files_tool, commit_subjects: log the landing variable
+//     it ran with to $FIXTURE_LOG, then run $FIXTURE_DIR/NAME, unless
+//     $FIXTURE_CRASH names it (exit 5, no verdict) or $FIXTURE_HANG does (it
+//     writes its pid to the fifo $FIXTURE_FIFO and never ends);
+//   history_gate: the gate of BASE the started gate hands over to: it logs its
+//     arguments and $HISTORY_GATE_JUDGE to $FIXTURE_LOG and refuses (exit 1);
+//   term GATE ARGS...: runs the gate, sends it SIGTERM once the hanging tool
+//     has written its pid, and prints how the gate ended and whether the tool
+//     is still there.
+
+#include <fcntl.h>
+// WEXITSTATUS and WIFSIGNALED: misc-include-cleaner attributes the POSIX
+// macros to this C header (docs/style.md, "A POSIX macro").
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <stdlib.h>
+// SIGTERM and SIGKILL: misc-include-cleaner attributes them to this C header.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the names are defined here.
+#include <signal.h>
+
+#include <cstddef>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/container/flat_hash_map.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
+#include "tools/environment.h"
+
+namespace {
+
+// The exit codes of the stand-in tools: a tool that gives no verdict, and a
+// program that could not be run (127, as a shell reports it, and 128+N for
+// a death by signal N: bash(1), "Exit Status").
+constexpr int kNoVerdict = 5;
+constexpr int kNotExecuted = 127;
+constexpr int kSignalStatusBase = 128;
+// Where `term` finds the gate in its arguments.
+constexpr size_t kGateArgument = 2;
+
+namespace backing = dcfs::backing;
+namespace syscalls = dcfs::syscalls;
+using Environment = absl::flat_hash_map<std::string, std::string>;
+
+std::string Get(const Environment &environment, const std::string &name,
+                const std::string &fallback = "") {
+  auto found = environment.find(name);
+  return found == environment.end() ? fallback : found->second;
+}
+
+absl::Status Append(const std::string &path, std::string_view text) {
+  ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,
+                   syscalls::open(path, O_WRONLY | O_CREAT | O_APPEND, 0644));
+  return backing::Write(fd, text.data(), text.size()).status();
+}
+
+int Tool(std::string_view name, const Environment &environment,
+         const std::vector<std::string> &argv) {
+  std::string log = Get(environment, "FIXTURE_LOG");
+  if (!log.empty()) {
+    Append(log, absl::StrCat(
+                    name, " ",
+                    Get(environment, "DCFS_BAZEL_GATE_LANDING", "unset"), "\n"))
+        .IgnoreError();
+  }
+  if (Get(environment, "FIXTURE_CRASH") == name) return kNoVerdict;
+  if (Get(environment, "FIXTURE_HANG") == name) {
+    Append(Get(environment, "FIXTURE_FIFO"),
+           absl::StrCat(syscalls::getpid(), "\n"))
+        .IgnoreError();
+    while (true) syscalls::pause().IgnoreError();
+  }
+  std::vector<std::string> real = argv;
+  syscalls::execv(absl::StrCat(Get(environment, "FIXTURE_DIR"), "/", name),
+                  real)
+      .IgnoreError();
+  return kNotExecuted;
+}
+
+int Handover(const Environment &environment,
+             const std::vector<std::string> &argv) {
+  std::string log = Get(environment, "FIXTURE_LOG");
+  Append(log, absl::StrCat(
+                  "history_gate judge=", Get(environment, "HISTORY_GATE_JUDGE"),
+                  " ", absl::StrJoin(argv.begin() + 1, argv.end(), " "), "\n"))
+      .IgnoreError();
+  absl::FPrintF(stderr, "history gate: REFUSED: judged by the gate of %s\n",
+                Get(environment, "HISTORY_GATE_JUDGE"));
+  return 1;
+}
+
+// Runs the gate (argv[2] and the arguments after it), sends it SIGTERM once
+// the hanging tool has written its pid, and says how the gate ended and
+// whether the tool is still there.
+absl::Status Term(const Environment &environment,
+                  const std::vector<std::string> &argv) {
+  std::string fifo = Get(environment, "FIXTURE_FIFO");
+  ASSIGN_OR_RETURN(pid_t gate, syscalls::fork());
+  if (gate == 0) {
+    std::vector<std::string> args(argv.begin() + kGateArgument, argv.end());
+    syscalls::execv(argv[kGateArgument], args).IgnoreError();
+    syscalls::_exit(kNotExecuted);
+  }
+  ASSIGN_OR_RETURN(dcfs::FileDescriptor in, syscalls::open(fifo, O_RDONLY));
+  ASSIGN_OR_RETURN(std::string text, dcfs::ReadAll(in));
+  int tool = 0;
+  if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(text), &tool)) {
+    return absl::InternalError(absl::StrCat("no pid in ", text));
+  }
+  RETURN_IF_ERROR(syscalls::kill(gate, SIGTERM));
+  int status = 0;
+  RETURN_IF_ERROR(syscalls::waitpid(gate, &status, 0).status());
+  bool alive = syscalls::kill(tool, 0).ok();
+  if (alive) RETURN_IF_ERROR(syscalls::kill(tool, SIGKILL));
+  absl::FPrintF(stdout, "gate_exit=%d tool_alive=%d\n",
+                WIFSIGNALED(status) ? kSignalStatusBase + WTERMSIG(status)
+                                    : WEXITSTATUS(status),
+                alive ? 1 : 0);
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+// NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
+int main(int argc, char **argv) {
+  absl::StatusOr<Environment> environment = dcfs::tools::ReadEnvironment();
+  if (!environment.ok()) {
+    absl::FPrintF(stderr, "%s\n", environment.status().ToString());
+    return kNoVerdict;
+  }
+  std::vector<std::string> args(argv, argv + argc);
+  std::string_view full = args.front();
+  std::string_view name = full.substr(full.rfind('/') + 1);
+  if (name == "history_gate") return Handover(*environment, args);
+  if (name == "history_gate_fixture") {
+    if (args.size() <= kGateArgument || args[1] != "term") return kNoVerdict;
+    absl::Status ended = Term(*environment, args);
+    if (!ended.ok()) {
+      absl::FPrintF(stderr, "term: %s\n", ended.ToString());
+    }
+    return ended.ok() ? 0 : kNoVerdict;
+  }
+  return Tool(name, *environment, args);
+}

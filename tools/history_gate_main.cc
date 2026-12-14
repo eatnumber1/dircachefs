@@ -1,0 +1,1276 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The history gate (tools/history_gate.h): the protections of AGENTS.md that
+// compare a change with main, which no hermetic Bazel test can see.
+
+//   history_gate [--local] [--record-in REPO] BASE TIP
+//   history_gate [--local] --pushed BEFORE TIP        (CI, a push)
+//   history_gate [--local] --pull-request BEFORE TIP  (CI, a pull request)
+
+// Bazel runs on BuildBuddy (.bazelrc's --config=remote) unless --local says
+// to run it all here: a runner without a BuildBuddy key (GitHub's) has KVM
+// for the guest tests instead (russ, 2026-12-11). Run remotely with no key,
+// the gate says so (no verdict, exit 2).
+
+// CI's modes pick BASE. A pull request, a new branch (an all-zero BEFORE) or a
+// BEFORE the clone lacks is judged from where TIP left origin/main (`git
+// merge-base`), so that every commit it adds is judged; a push whose BEFORE is
+// no ancestor of TIP rewrote the branch and is refused, since main only
+// fast-forwards (AGENTS.md).
+
+// TIP must descend from BASE with no merge commit between. Over BASE..TIP,
+// once, not once per commit:
+//   - //tools:commit_subjects: every commit names its co-author (a
+//     `Co-Authored-By:` trailer, N/A if none);
+//   - //tools:gated_files_tool: the coverage baseline never drops (a raise
+//     cites a run in a `Coverage-run:` line);
+//   - //tools:weakens_tool: a commit that deletes a test case or changes an
+//     expected value carries a `Weakens: REASON` trailer;
+//   - the conditions of `Local-tests-deferred:` (history_gate.h);
+
+//   - the named checks of kAfterExtra, at TIP, right after the cheap checks:
+//     they need no build of the product, and one that fails refuses the
+//     range, with all their failures, before the whole tree runs;
+//   - AFTER: at TIP, `bazel test --keep_going` of the test roots
+//     (tools/test_roots.bzl): every test passes, and a result Bazel serves
+//     from its cache counts (russ, 2026-12-12: "Also, cached passes count").
+//     The gate is only as green as main (russ, 2026-12-12: "I'll take your
+//     recommendation."): a test that fails intermittently on main is a red
+//     test on main and is fixed first.
+
+// Whether each behaviour change has a test that fails without it is not the
+// gate's to judge (russ, 2026-12-14: "Test-first becomes a review question:
+// one reader checks that each behaviour change has a test that fails without
+// it. Running every test on the tip and the weakening check stay.").
+// Every refusal that needs no test run is found in one pass and printed
+// together; if there is one, the gate stops there, before AFTER. AFTER keeps
+// going and prints every test that failed. A gate with no verdict (exit 2)
+// ends at once.
+
+// AFTER's whole-tree run is two Bazel invocations (russ, 2026-12-12, the
+// design note of that date, section 7): the tests that run on BuildBuddy
+// (--test_tag_filters=-no-remote-exec), a remote run that runs nothing here:
+// the wrapper (tools/agents/bazel_gate.py) gives it weight 0 and a landing
+// command of weight 0 takes no lock, with the landing variable left set; and
+// then the no-remote-exec tests alone, which run here and take a landing
+// lock. With --local, or for a deferred range (which leaves those tests out),
+// there is one invocation. Each stage prints `history gate: time: STAGE N s`;
+// the times are a report: no verdict reads them, and nothing here waits on a
+
+// clock.
+
+// It runs in the checkout it is started in (a lane, or CI's checkout): no new
+// clone or worktree (AGENTS.md), and that checkout's Bazel output base stays
+// warm. The checkout must be clean; the gate checks out other commits there
+// and puts HEAD back when it ends. The gate that judges is BASE's, not the
+// one started, which may be TIP's own: the started gate builds
+// //tools:history_gate at BASE and runs it (a BASE that predates it, with
+// tools/history_gate.sh, is judged by that script). The tools are built at
+// BASE too, so a change cannot loosen its own checker. A pass is recorded as
+// GIT_COMMON_DIR/dcfs-history-gate/passed/BASE..TIP (full ids), and with
+
+// `--record-in REPO` in REPO's too: tools/githooks/reference-transaction reads
+// it in the main checkout before main moves. The self-check
+// (//tools:history_gate_test) sets HISTORY_GATE_TOOLS to a directory holding
+// the tools, so that no Bazel builds them.
+
+// Exit status: 0 passed, 1 refused, 2 no verdict (the gate could not run).
+
+#include <fcntl.h>
+// include-cleaner attributes sigset_t and CLOCK_MONOTONIC to these headers.
+#include <bits/time.h>
+#include <bits/types/sigset_t.h>
+// WEXITSTATUS: misc-include-cleaner attributes the POSIX macro to this C
+// header (docs/style.md, "A POSIX macro").
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macro is defined here.
+#include <stdlib.h>
+// The signal names.
+// NOLINTNEXTLINE(modernize-deprecated-headers): they are defined here.
+#include <signal.h>
+#include <sys/stat.h>
+
+#include <array>
+#include <cstdint>
+#include <cstdio>
+#include <ctime>
+#include <optional>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/container/flat_hash_map.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "absl/time/time.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
+#include "tools/command_runner.h"
+#include "tools/environment.h"
+#include "tools/gate_child.h"
+#include "tools/history_gate.h"
+#include "tools/process_runner.h"
+
+namespace {
+
+using Pairs = std::vector<std::pair<std::string, std::string>>;
+namespace gate = dcfs::gate;
+namespace hg = dcfs::history_gate;
+namespace backing = dcfs::backing;
+namespace syscalls = dcfs::syscalls;
+
+// What the gate runs at TIP before the whole tree, and not again: the checks
+// that read the whole tree, named so that they run even if TIP tags them
+// manual, and without the tag filter of a deferred range (they are all tagged
+// no-remote-exec). The roots leave out the PyPI lock check, whose unpinned
+// numpy moves with PyPI, not with the range. A refusal is a verdict too: they
+// test with the flags of tree_flags.
+constexpr auto kAfterExtra = std::to_array<std::string_view>(
+    {"//tools:repo_shape_test", "//tools:format_test",
+     "//tools:style_checks_test", "//tools:repo_shape_self_check_test",
+     "//tools:gpl_link_test", "//tools:google_stubs_current_test",
+     "//tools:test_scope_test", "//tools:totw_citations_test",
+     "//tools:raw_syscalls_test"});
+// The tools the gate builds at BASE, and the tool of the range checks that
+// refuses with exit 3 (the others refuse with 1).
+constexpr auto kBuiltTools = std::to_array<std::string_view>(
+    {"weakens_tool", "gated_files_tool", "commit_subjects"});
+constexpr int kToolRefusal = 3;
+constexpr int kSubjectsRefusal = 1;
+// What Bazel exits with when a test failed, and when a tag filter left no test
+// to run (`bazel help test`, "Exit codes").
+constexpr int kBazelTestsFailed = 3;
+constexpr int kBazelNoTests = 4;
+// Arguments: `--record-in REPO` is two words, and the range BASE TIP is two.
+constexpr size_t kOptionWithValue = 2;
+constexpr size_t kRangeArguments = 2;
+// The length of `cd ` in Bazel's script.
+constexpr size_t kCdPrefix = 3;
+// Modes of what the gate writes: rwxr-xr-x for a directory or a program,
+// rw-r--r-- for a file, as git creates them.
+constexpr mode_t kExecutableMode = 0755;
+constexpr mode_t kFileMode = 0644;
+// bash(1), "Exit Status": 128+N for a fatal signal N; the gate ends 143 on
+// SIGTERM.
+constexpr int kSigtermStatus = 143;
+// A program that could not be run, as a shell reports it (bash(1), "Exit
+// Status").
+constexpr int kNotRun = 127;
+// The environment variables the gate hands to the gate that judges.
+constexpr char kJudgeVariable[] = "HISTORY_GATE_JUDGE";
+constexpr char kHeadVariable[] = "HISTORY_GATE_HEAD";
+constexpr char kCheckoutVariable[] = "HISTORY_GATE_CHECKOUT";
+constexpr char kStartVariable[] = "HISTORY_GATE_T0";
+constexpr char kToolsVariable[] = "HISTORY_GATE_TOOLS";
+constexpr char kUsage[] =
+    "usage: history_gate [--local] [--record-in REPO]"
+    " [--pushed|--pull-request] BASE TIP";
+
+void Say(std::string_view line) {
+  absl::FPrintF(stdout, "%s\n", line);
+  // A failed flush of standard output has nowhere to be reported.
+  static_cast<void>(std::fflush(stdout));
+}
+
+void Warn(std::string_view line) { absl::FPrintF(stderr, "%s\n", line); }
+
+absl::StatusOr<std::string> ReadFile(std::string_view path) {
+  ASSIGN_OR_RETURN(dcfs::FileDescriptor fd, syscalls::open(path, O_RDONLY));
+  return dcfs::ReadAll(fd);
+}
+
+absl::Status WriteFile(std::string_view path, std::string_view text,
+                       mode_t mode) {
+  ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,
+                   syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, mode));
+  while (!text.empty()) {
+    ASSIGN_OR_RETURN(size_t n, backing::Write(fd, text.data(), text.size()));
+    text.remove_prefix(n);
+  }
+  return syscalls::chmod(path, mode);
+}
+
+// `mkdir -p`.
+void MakeDirectories(std::string_view path) {
+  for (size_t at = path.find('/', 1); at != std::string_view::npos;
+       at = path.find('/', at + 1)) {
+    syscalls::mkdir(path.substr(0, at), kExecutableMode).IgnoreError();
+  }
+  syscalls::mkdir(path, kExecutableMode).IgnoreError();
+}
+
+bool IsExecutable(std::string_view path) {
+  absl::StatusOr<struct stat> found = syscalls::stat(path);
+  // The three execute bits of st_mode (S_IXUSR, S_IXGRP, S_IXOTH: inode(7)).
+  constexpr int kAnyExecute = 0111;
+  return found.ok() && S_ISREG(found->st_mode) &&
+         (found->st_mode & kAnyExecute) != 0;
+}
+
+// The lines of `text`, owned: the text is often a temporary.
+std::vector<std::string> SplitLines(std::string_view text) {
+  std::vector<std::string> lines = absl::StrSplit(text, '\n');
+  if (!lines.empty() && lines.back().empty()) lines.pop_back();
+  return lines;
+}
+
+std::string Trimmed(std::string_view text) {
+  return std::string(absl::StripAsciiWhitespace(text));
+}
+
+// The text of a refusal's reason: a commit's first digits.
+std::string Short(std::string_view id) {
+  return std::string(id.substr(0, dcfs::command::kShortIdLength));
+}
+
+// Seconds of CLOCK_MONOTONIC, for the length of a stage.
+std::int64_t Monotonic() {
+  absl::StatusOr<struct timespec> now =
+      syscalls::clock_gettime(CLOCK_MONOTONIC);
+  return now.ok() ? now->tv_sec : 0;
+}
+
+// Seconds since the epoch, for the time a gate started and a pass was made.
+std::int64_t Realtime() {
+  absl::StatusOr<struct timespec> now = syscalls::clock_gettime(CLOCK_REALTIME);
+  return now.ok() ? now->tv_sec : 0;
+}
+
+void StageTime(std::string_view stage, std::int64_t seconds) {
+  Say(absl::StrCat("history gate: time: ", stage, " ", seconds, " s"));
+}
+
+// The Bazel summary lines of the tests of `outputs`, summed (history_gate.h).
+std::optional<hg::Counts> CountTests(const std::vector<std::string> &outputs) {
+  std::optional<hg::Counts> sum;
+  for (const std::string &output : outputs) {
+    std::optional<hg::Counts> counts = hg::ExecutedCounts(output);
+    if (!counts.has_value()) continue;
+    if (!sum.has_value()) sum = hg::Counts{};
+    sum->run += counts->run;
+    sum->total += counts->total;
+  }
+  return sum;
+}
+
+class Gate {
+ public:
+  Gate(absl::flat_hash_map<std::string, std::string> environment,
+       dcfs::FileDescriptor signals)
+      : environment_(std::move(environment)), signals_(std::move(signals)) {
+    path_ = Env("PATH");
+  }
+  Gate(const Gate &) = delete;
+  Gate &operator=(const Gate &) = delete;
+  Gate(Gate &&) = delete;
+  Gate &operator=(Gate &&) = delete;
+
+  // Ends the run: HEAD back where it was, and the scratch directory removed.
+  ~Gate() {
+    if (!head_.empty()) {
+      std::string_view name = head_;
+      absl::ConsumePrefix(&name, "refs/heads/");
+      if (Git({"checkout", "-q", std::string(name)}).code != 0) {
+        Warn(
+            absl::StrCat("history gate: cannot put ", wt_, " back on ", head_));
+      }
+    }
+    if (!scratch_.empty()) {
+      absl::StatusOr<std::string> rm = dcfs::command::Resolve("rm", path_);
+      if (rm.ok()) {
+        std::vector<std::string> argv = {"rm", "-rf", scratch_};
+        dcfs::RunProgram(*rm, argv, dcfs::Capture::kNothing).IgnoreError();
+      }
+    }
+  }
+
+  int Run(const std::vector<std::string> &args);
+
+ private:
+  struct GitResult {
+    int code = kNotRun;
+    std::string out;
+  };
+
+  std::string Env(std::string_view name) const {
+    auto found = environment_.find(name);
+    return found == environment_.end() ? "" : found->second;
+  }
+
+  // Runs git with the arguments, standard output captured, standard error the
+  // gate's own.
+  GitResult Git(std::vector<std::string> args) const {
+    args.insert(args.begin(), "git");
+    absl::StatusOr<std::string> git = dcfs::command::Resolve("git", path_);
+    absl::StatusOr<dcfs::ProgramRun> run =
+        git.ok() ? dcfs::RunProgram(*git, args, dcfs::Capture::kStdout)
+                 : absl::StatusOr<dcfs::ProgramRun>(git.status());
+    if (run.ok()) {
+      return {.code = WEXITSTATUS(run->wait_status),
+              .out = std::move(run->output)};
+    }
+    return {};
+  }
+
+  std::optional<std::string> RevParse(std::string_view what) const {
+    GitResult run =
+        Git({"rev-parse", "--verify", "--quiet", std::string(what)});
+    if (run.code != 0) return std::nullopt;
+    return Trimmed(run.out);
+  }
+
+  // A refusal that stops the run (exit 1).
+  bool Refuse(std::string_view reason) {
+    Warn(absl::StrCat("history gate: REFUSED: ", reason));
+    exit_ = 1;
+    return false;
+  }
+
+  // No verdict (exit 2): what is found so far is said too.
+  bool Die(std::string_view reason) {
+    Warn(absl::StrCat("history gate: ", reason));
+    for (const std::string &refusal : refusals_) {
+      Warn(absl::StrCat("history gate: also refused: ", refusal));
+    }
+    exit_ = 2;
+    return false;
+  }
+
+  bool Interrupted() {
+    exit_ = kSigtermStatus;
+    return false;
+  }
+
+  // Seconds since the first gate of this run started.
+  std::int64_t SinceStart() const { return Realtime() - start_; }
+
+  bool Parse(const std::vector<std::string> &args);
+  bool ParseRecordIn(const std::vector<std::string> &args, size_t at);
+  void CopyAgents();
+  bool BazelRun(std::string_view name, std::string_view script);
+  bool CopyTool(std::string_view name, const std::string &bin,
+                std::string_view text);
+  bool RunRangeTools();
+  std::string DeferredReason(const std::string &commit) const;
+  std::vector<std::string> BazelTestArguments(
+      std::string_view mode, bool filtered,
+      const std::vector<std::string> &targets) const;
+  void TakeOutput(std::string_view chunk, std::string *output,
+                  std::string *partial);
+  void TakeFailures(const std::string &output);
+  bool CheckRange();
+  bool OpenLog();
+  bool After();
+  std::vector<std::string> Outputs() const;
+  bool Resolve();
+  bool Handover();
+  bool Judge();
+  bool Prepare();
+  bool BuildTool(std::string_view name);
+  bool RunBuiltTool(std::string_view name, std::vector<std::string> args,
+                    int refusal_code, bool *refused);
+  bool Delegate(std::string_view program, std::vector<std::string> args,
+                const std::string &head);
+  bool RunLegacy();
+  bool RangeChecks();
+  bool DeferRange(std::string_view reasons);
+  bool ReadRoots();
+  bool AtTip();
+  bool NoKey(std::string_view output);
+  bool AfterRun(std::string_view mode, bool filtered,
+                const std::vector<std::string> &targets);
+  void FlushRefusals();
+  void ReportTimes();
+  bool RefuseFailures();
+  bool Record();
+  bool Checkout(std::string_view commit);
+  std::vector<std::string> AfterFlags(std::string_view mode,
+                                      bool filtered) const;
+
+  absl::flat_hash_map<std::string, std::string> environment_;
+  dcfs::FileDescriptor signals_;
+  std::string path_;
+  int exit_ = 0;
+  std::vector<std::string> refusals_;
+
+  // The command line.
+  bool local_ = false;
+  std::string record_arg_;
+  std::string record_dir_;
+  std::string mode_;
+  std::string base_arg_;
+  std::string tip_arg_;
+
+  std::string base_;
+  std::string tip_;
+  std::string wt_;
+  std::string common_;
+  std::string head_;
+  std::string scratch_;
+  std::string tools_;
+  bool prepared_ = false;
+  std::vector<std::string> commits_;
+  std::vector<std::string> roots_;
+  std::vector<std::string> tree_flags_;
+  std::vector<std::string> filter_flags_;
+  std::int64_t start_ = 0;
+
+  // AFTER.
+  dcfs::FileDescriptor log_fd_;
+  std::vector<std::string> failures_;
+  std::vector<std::string> outs_remote_;
+  std::vector<std::string> outs_local_;
+  std::int64_t secs_remote_ = 0;
+  std::int64_t secs_local_ = 0;
+  std::int64_t secs_checks_ = 0;
+  bool ran_remote_ = false;
+  bool ran_local_ = false;
+};
+
+// `--record-in REPO`, at `args[at]`: where the pass is recorded besides this
+// repository.
+bool Gate::ParseRecordIn(const std::vector<std::string> &args, size_t at) {
+  if (at + 1 >= args.size()) return Die(kUsage);
+  if (!Env(kToolsVariable).empty()) {
+    return Die(
+        "HISTORY_GATE_TOOLS judges with tools it did not build: no record");
+  }
+  // Absolute: the gate of BASE starts in the checkout, not where this did.
+  absl::StatusOr<std::string> absolute = syscalls::realpath(args[at + 1]);
+  if (!absolute.ok()) {
+    return Die(absl::StrCat("no repository at ", args[at + 1], ": ",
+                            absolute.status().ToString()));
+  }
+  record_arg_ = *std::move(absolute);
+  GitResult common = Git({"-C", record_arg_, "rev-parse",
+                          "--path-format=absolute", "--git-common-dir"});
+  if (common.code != 0) {
+    return Die(absl::StrCat("no repository at ", record_arg_));
+  }
+  record_dir_ = Trimmed(common.out);
+  return true;
+}
+
+bool Gate::Parse(const std::vector<std::string> &args) {
+  size_t at = 0;
+  while (at < args.size() &&
+         (args[at] == "--local" || args[at] == "--record-in")) {
+    if (args[at] == "--local") {
+      local_ = true;
+      ++at;
+      continue;
+    }
+    if (!ParseRecordIn(args, at)) return false;
+    at += kOptionWithValue;
+  }
+  if (at < args.size() &&
+      (args[at] == "--pushed" || args[at] == "--pull-request")) {
+    mode_ = args[at++];
+  }
+  if (args.size() - at != kRangeArguments) return Die(kUsage);
+  base_arg_ = args[at];
+  tip_arg_ = args[at + 1];
+  return true;
+}
+
+// Resolves BASE and TIP, with CI's modes.
+bool Gate::Resolve() {
+  std::optional<std::string> tip = RevParse(tip_arg_ + "^{commit}");
+  if (!tip) return Die(absl::StrCat("no commit ", tip_arg_));
+  tip_ = *tip;
+  if (mode_ == "--pushed") {
+    // A push to main: BEFORE is main's old tip. Main is never created again,
+    // and a BEFORE that is gone or no ancestor means the push rewrote it.
+    if (base_arg_.find_first_not_of('0') == std::string::npos) {
+      return Refuse("the push created main (BEFORE is all zeros)");
+    }
+    if (!RevParse(base_arg_ + "^{commit}")) {
+      return Refuse(
+          absl::StrCat("the push rewrote main (", base_arg_, " is gone)"));
+    }
+    if (Git({"merge-base", "--is-ancestor", base_arg_, tip_}).code != 0) {
+      return Refuse(absl::StrCat("the push rewrote main (", base_arg_,
+                                 " is no ancestor of ", tip_arg_, ")"));
+    }
+  } else if (mode_ == "--pull-request") {
+    // What the branch adds to main, wherever main is now.
+    GitResult before = Git({"merge-base", "origin/main", tip_});
+    if (before.code != 0) {
+      return Die(
+          absl::StrCat("no common ancestor of origin/main and ", tip_arg_));
+    }
+    base_arg_ = Trimmed(before.out);
+    tip_arg_ = tip_;
+  }
+  std::optional<std::string> base = RevParse(base_arg_ + "^{commit}");
+  if (!base) return Die(absl::StrCat("no commit ", base_arg_));
+  base_ = *base;
+  return true;
+}
+
+bool Gate::Checkout(std::string_view commit) {
+  if (Git({"checkout", "-q", "--detach", std::string(commit)}).code != 0) {
+    return Die(absl::StrCat("cannot check out ", commit));
+  }
+  return true;
+}
+
+// BASE's Bazel gate, through which the gate queries and runs the tests at TIP,
+// and how to read the test roots (ReadRoots): its Python, copied out of BASE's
+// tree.
+void Gate::CopyAgents() {
+  MakeDirectories(absl::StrCat(scratch_, "/agents"));
+  GitResult listed = Git({"ls-tree", "--name-only", base_, "tools/agents/"});
+  for (const std::string &name : SplitLines(listed.out)) {
+    if (!absl::EndsWith(name, ".py")) continue;
+    GitResult text = Git({"show", absl::StrCat(base_, ":", name)});
+    if (text.code != 0) continue;
+    std::string file = name.substr(name.rfind('/') + 1);
+    WriteFile(absl::StrCat(scratch_, "/agents/", file), text.out, kFileMode)
+        .IgnoreError();
+  }
+}
+
+// The checkout must be clean: the gate checks out other commits in it. Notes
+// where HEAD was, makes the scratch directory and checks out BASE.
+bool Gate::Prepare() {
+  if (prepared_) return true;
+  GitResult top = Git({"rev-parse", "--show-toplevel"});
+  if (top.code != 0) return Die("no work tree here");
+  wt_ = Trimmed(top.out);
+  if (!syscalls::chdir(wt_).ok()) {
+    return Die(absl::StrCat("cannot enter ", wt_));
+  }
+  if (!Git({"status", "--porcelain"}).out.empty()) {
+    return Die(absl::StrCat("the checkout ", wt_, " is not clean"));
+  }
+  head_ = Env(kHeadVariable);
+  if (head_.empty()) {
+    GitResult symbolic = Git({"symbolic-ref", "-q", "HEAD"});
+    head_ = Trimmed(symbolic.code == 0 ? symbolic.out
+                                       : Git({"rev-parse", "HEAD"}).out);
+  }
+  absl::StatusOr<std::string> scratch =
+      syscalls::mkdtemp("/tmp/history_gate_scratch.XXXXXX");
+  if (!scratch.ok()) {
+    return Die(absl::StrCat("cannot make a scratch directory: ",
+                            scratch.status().ToString()));
+  }
+  scratch_ = *scratch;
+  if (!Checkout(base_)) return false;
+  CopyAgents();
+  tools_ = Env(kToolsVariable);
+  if (tools_.empty()) tools_ = absl::StrCat(scratch_, "/tools");
+  tree_flags_.clear();
+  if (!local_) tree_flags_ = {"--config=remote"};
+  prepared_ = true;
+  return true;
+}
+
+// Runs `bazel run --script_path=SCRIPT //tools:NAME` through BASE's wrapper,
+// its output the gate's own standard error.
+bool Gate::BazelRun(std::string_view name, std::string_view script) {
+  std::string target = absl::StrCat("//tools:", name);
+  std::string failure = absl::StrCat("cannot build ", target, " at ", base_);
+  absl::StatusOr<std::string> python = dcfs::command::Resolve("python3", path_);
+  if (!python.ok()) {
+    return Die(absl::StrCat(failure, ": ", python.status().ToString()));
+  }
+  // Built remotely unless --local: the wrapper admits a remote run that only
+  // builds without a unit, and Bazel still downloads the binary the script
+  // names.
+  std::vector<std::string> argv = {
+      "python3", "-I", "tools/agents/bazel_gate.py", "bazel", "run"};
+  for (const std::string &flag : tree_flags_) argv.push_back(flag);
+  argv.emplace_back(absl::StrCat("--script_path=", script));
+  argv.push_back(target);
+  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
+  absl::StatusOr<gate::ChildResult> run = gate::RunWatched(
+      *python, argv, {.environment = environment, .path = path_}, signals_,
+      [](std::string_view chunk) { absl::FPrintF(stderr, "%s", chunk); });
+  if (run.ok() && run->interrupted) return Interrupted();
+  if (!run.ok() || run->exit_code != 0) return Die(failure);
+  return true;
+}
+
+// The BIN of Bazel's script (`cd BIN/tools/NAME.runfiles/_main && exec env
+// ...`), empty if it has another shape.
+std::string ScriptBin(std::string_view text, std::string_view name) {
+  std::string marker = absl::StrCat("/tools/", name, ".runfiles/_main ");
+  for (const std::string &line : SplitLines(text)) {
+    if (!absl::StartsWith(line, "cd /")) continue;
+    size_t at = line.find(marker);
+    if (at != std::string::npos) return line.substr(kCdPrefix, at - kCdPrefix);
+  }
+  return "";
+}
+
+// Copies the binary of `name` and its runfiles out of `bin`, and writes the
+// script, pointed at the copy, as the tool the gate runs.
+bool Gate::CopyTool(std::string_view name, const std::string &bin,
+                    std::string_view text) {
+  std::string target = absl::StrCat("//tools:", name);
+  std::string copy = absl::StrCat(tools_, "/bin/tools");
+  MakeDirectories(copy);
+  absl::StatusOr<std::string> cp = dcfs::command::Resolve("cp", path_);
+  std::string uncopied = absl::StrCat("cannot copy ", target, " out of ", bin);
+  if (!cp.ok()) {
+    return Die(absl::StrCat(uncopied, ": ", cp.status().ToString()));
+  }
+  std::string binary = absl::StrCat(bin, "/tools/", name);
+  for (const std::vector<std::string> &argv :
+       {std::vector<std::string>{"cp", "-L", binary, copy + "/"},
+        std::vector<std::string>{"cp", "-RL", binary + ".runfiles",
+                                 copy + "/"}}) {
+    absl::StatusOr<dcfs::ProgramRun> copied =
+        dcfs::RunProgram(*cp, argv, dcfs::Capture::kNothing);
+    if (!copied.ok() || copied->wait_status != 0) return Die(uncopied);
+  }
+  std::string pointed = absl::StrReplaceAll(
+      text, {{absl::StrCat(bin, "/"), absl::StrCat(tools_, "/bin/")}});
+  if (!WriteFile(absl::StrCat(tools_, "/", name), pointed, kExecutableMode)
+           .ok()) {
+    return Die(uncopied);
+  }
+  if (absl::StrContains(pointed, absl::StrCat(bin, "/tools/"))) {
+    return Die(
+        absl::StrCat("the script for ", target, " still runs it from ", bin));
+  }
+  return true;
+}
+
+// The tool, built at BASE through the gate. `bazel run --script_path=FILE`
+// writes a script that runs the target with its arguments and runfiles,
+// without Bazel's lock (`bazel help run --long`): with Bazel 9.2.0 it is `cd
+// BIN/tools/NAME.runfiles/_main && exec env ... BIN/tools/NAME ARGS "$@"`, BIN
+// in the worktree's output base. AFTER's `bazel test` of TIP runs in that same
+// output base, which may rebuild the tools there; so each binary and its
+// runfiles are copied out (cp -L follows the runfiles' symlinks) and the
+// script is pointed at the copy. A script of another shape is no verdict.
+bool Gate::BuildTool(std::string_view name) {
+  std::string script = absl::StrCat(scratch_, "/", name, ".bazel");
+  if (!BazelRun(name, script)) return false;
+  absl::StatusOr<std::string> text = ReadFile(script);
+  std::string bin = text.ok() ? ScriptBin(*text, name) : "";
+  if (bin.empty() || !IsExecutable(absl::StrCat(bin, "/tools/", name))) {
+    return Die(
+        absl::StrCat("cannot read the script bazel wrote for //tools:", name));
+  }
+  return CopyTool(name, bin, *text);
+}
+
+// Runs one tool of the range checks (`--workspace` is the checkout, which the
+// tool's own working directory is not); its refusal code is `refusal_code`,
+// any other failure is no verdict. The tool's messages are shown when it ends.
+bool Gate::RunBuiltTool(std::string_view name, std::vector<std::string> args,
+                        int refusal_code, bool *refused) {
+  std::string errors;
+  args.insert(args.begin(), absl::StrCat("--workspace=", wt_));
+  args.insert(args.begin(), absl::StrCat(tools_, "/", name));
+  absl::StatusOr<gate::ChildResult> run = gate::RunWatched(
+      args.front(), args, {.streams = gate::Streams::kStderr, .path = path_},
+      signals_, [&errors](std::string_view chunk) { errors.append(chunk); });
+  if (!run.ok()) {
+    return Die(
+        absl::StrCat(name, " gave no verdict (", run.status().ToString(), ")"));
+  }
+  if (run->interrupted) return Interrupted();
+  absl::FPrintF(stderr, "%s", errors);
+  // Bazel's exit 1 for a failed build can read as a refusal: with no key, the
+  // tool's refusal is no verdict either.
+  if (run->exit_code != 0 && !NoKey(errors)) return false;
+  if (run->exit_code == 0) return true;
+  if (run->exit_code == refusal_code) {
+    *refused = true;
+    return true;
+  }
+  return Die(
+      absl::StrCat(name, " gave no verdict (exit ", run->exit_code, ")"));
+}
+
+// A remote run on a machine with no BuildBuddy key fails every action with
+// "PERMISSION_DENIED: Missing API key" in Bazel's output: say what to do,
+// instead of "no verdict". False once it has said so.
+bool Gate::NoKey(std::string_view output) {
+  if (!local_ && absl::StrContains(output, "Missing API key")) {
+    return Die("no BuildBuddy key: run with --local");
+  }
+  return true;
+}
+
+bool Gate::ReadRoots() {
+  absl::StatusOr<std::string> text = ReadFile("tools/test_roots.bzl");
+  roots_ = text.ok() ? hg::ReadRoots(*text) : std::vector<std::string>();
+  if (roots_.empty()) {
+    return Die(
+        absl::StrCat(Short(tip_), " has no test roots (tools/test_roots.bzl)"));
+  }
+  if (!syscalls::stat(absl::StrCat(scratch_, "/agents/bazel_gate.py")).ok()) {
+    return Die(absl::StrCat(base_, " has no Bazel gate to run the tests with"));
+  }
+  return true;
+}
+
+// A deferred range leaves the tests tagged no-remote-exec out of AFTER and
+// lists them, with the command that runs them after it lands.
+bool Gate::DeferRange(std::string_view reasons) {
+  if (!Checkout(tip_) || !ReadRoots()) return false;
+  absl::StatusOr<std::string> python = dcfs::command::Resolve("python3", path_);
+  std::vector<std::string> argv = {
+      "python3",
+      "-I",
+      absl::StrCat(scratch_, "/agents/bazel_gate.py"),
+      "bazel",
+      "query",
+      "--output=label",
+      absl::StrCat("attr(tags, 'no-remote-exec', tests(set(",
+                   absl::StrJoin(roots_, " "), ")))")};
+  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
+  absl::StatusOr<dcfs::ProgramRun> run =
+      python.ok() ? dcfs::RunProgram(*python, argv, dcfs::Capture::kStdout,
+                                     {.environment = environment})
+                  : absl::StatusOr<dcfs::ProgramRun>(python.status());
+  if (!run.ok() || run->wait_status != 0) {
+    refusals_.push_back(
+        absl::StrCat(hg::kDeferred,
+                     ": the tests tagged no-remote-exec cannot be read at the "
+                     "commit, so none is left out"));
+    return true;
+  }
+  filter_flags_ = {"--test_tag_filters=-no-remote-exec"};
+  std::vector<std::string> tagged;
+  Say(absl::StrCat("history gate: ", hg::kDeferred, ": ", reasons));
+  Say("  not run for this range (tagged no-remote-exec); run those this change "
+      "can affect on main after landing, a red one is fixed first:");
+  for (std::string_view line : SplitLines(run->output)) {
+    Say(absl::StrCat("    ", line));
+    tagged.emplace_back(line);
+  }
+  std::vector<std::string> command = {
+      "python3 -I tools/agents/bazel_gate.py bazel test"};
+  for (const std::string &flag : tree_flags_) command.push_back(flag);
+  command.emplace_back(absl::StrJoin(tagged, " "));
+  Say(absl::StrCat("    ", absl::StrJoin(command, " ")));
+  return true;
+}
+
+// The tools of the range checks over the range: the commit messages, then the
+// baseline and the weakened tests over the commits.
+bool Gate::RunRangeTools() {
+  bool refused = false;
+  if (!RunBuiltTool("commit_subjects", {absl::StrCat(base_, "..", tip_)},
+                    kSubjectsRefusal, &refused)) {
+    return false;
+  }
+  if (refused) {
+    refusals_.push_back(absl::StrCat(
+        base_, "..", tip_, " has a commit that fails commit_subjects"));
+  }
+  if (commits_.empty()) return true;
+  std::vector<std::string> range = {absl::StrCat("--first=", commits_.front()),
+                                    absl::StrCat("--last=", tip_)};
+  for (std::string_view name : {"gated_files_tool", "weakens_tool"}) {
+    refused = false;
+    if (!RunBuiltTool(name, range, kToolRefusal, &refused)) return false;
+    if (refused) {
+      refusals_.push_back(absl::StrCat(name, " refused ", base_, "..", tip_));
+    }
+  }
+  return true;
+}
+
+// The `Local-tests-deferred:` reason of `commit`, empty if it has none.
+std::string Gate::DeferredReason(const std::string &commit) const {
+  std::string reason;
+  GitResult trailers =
+      Git({"log", "-1",
+           absl::StrCat("--format=%(trailers:key=", hg::kDeferred,
+                        ",valueonly,unfold)"),
+           commit});
+  for (const std::string &line : SplitLines(trailers.out)) {
+    if (line.empty()) continue;
+    absl::StrAppend(&reason, reason.empty() ? "" : "\n", line);
+  }
+  return reason;
+}
+
+// The tools' checks and the conditions of `Local-tests-deferred:` over the
+// range.
+bool Gate::RangeChecks() {
+  if (!RunRangeTools()) return false;
+  // Whether every commit carries `Local-tests-deferred:`, and its reason.
+  size_t deferred_commits = 0;
+  std::string reasons;
+  for (const std::string &commit : commits_) {
+    std::string reason = DeferredReason(commit);
+    if (reason.empty()) continue;
+    ++deferred_commits;
+    absl::StrAppend(&reasons, reasons.empty() ? "" : "; ", reason);
+    GitResult names =
+        Git({"-c", "core.quotePath=false", "diff-tree", "--no-commit-id",
+             "--name-only", "-r", "--no-renames", commit});
+    for (std::string &refusal :
+         hg::DeferredRefusals(commit, reason, SplitLines(names.out))) {
+      refusals_.push_back(std::move(refusal));
+    }
+  }
+  // A refused range reads no tags: it is refused whatever they say.
+  if (!commits_.empty() && commits_.size() == deferred_commits &&
+      refusals_.empty()) {
+    return DeferRange(reasons);
+  }
+  return true;
+}
+
+// Every refusal that needs no test run, together, before the expensive
+// stages; the last one ends the run.
+void Gate::FlushRefusals() {
+  for (size_t n = 0; n + 1 < refusals_.size(); ++n) {
+    Warn(absl::StrCat("history gate: REFUSED: ", refusals_[n]));
+  }
+  StageTime("total", SinceStart());
+  Refuse(refusals_.back());
+}
+
+// What the stages took, and the tests of each part that ran for long: a report
+// only, which no verdict reads.
+void Gate::ReportTimes() {
+  auto counts_line = [](std::string_view stage,
+                        const std::vector<std::string> &outputs) {
+    std::optional<hg::Counts> counts = CountTests(outputs);
+    if (!counts.has_value()) return;
+    Say(absl::StrCat("history gate: tests: ", stage, ": ", counts->run,
+                     " run, ", counts->total - counts->run,
+                     " served from Bazel's cache"));
+  };
+  if (ran_remote_) {
+    StageTime("AFTER remote part", secs_remote_);
+    counts_line("AFTER remote part", outs_remote_);
+  }
+  if (ran_local_) {
+    StageTime("AFTER local part", secs_local_);
+    counts_line("AFTER local part", outs_local_);
+  }
+  for (const std::string &slow : hg::SlowTests(Outputs())) {
+    size_t space = slow.find(' ');
+    Say(absl::StrCat("history gate: slow: ", slow.substr(0, space), " ",
+                     slow.substr(space + 1), " s"));
+  }
+}
+
+// The output of every part of AFTER that ran.
+std::vector<std::string> Gate::Outputs() const {
+  std::vector<std::string> all = outs_remote_;
+  all.insert(all.end(), outs_local_.begin(), outs_local_.end());
+  return all;
+}
+
+// A refusal of AFTER: every failure so far, once, after what the stages took.
+bool Gate::RefuseFailures() {
+  ReportTimes();
+  refusals_.clear();
+  for (const std::string &failure : failures_) {
+    if (!absl::c_linear_search(refusals_, failure)) {
+      refusals_.push_back(failure);
+    }
+  }
+  FlushRefusals();
+  return false;
+}
+
+// The flags of one AFTER run. MODE is `whole` (the flags as given, the landing
+// lane), `remote` (only the tests that run on BuildBuddy: weight 0 to the
+// wrapper, so no lock), `local` (only the no-remote-exec tests, which Bazel
+// exits 4 for when there are none: nothing to run) or `checks` (the named
+// tree checks, not timed as a part). A `filtered` run is the one a deferred
+// range's tag filter applies to.
+std::vector<std::string> Gate::AfterFlags(std::string_view mode,
+                                          bool filtered) const {
+  std::vector<std::string> use = tree_flags_;
+  if (mode == "remote") {
+    use.emplace_back("--test_tag_filters=-no-remote-exec");
+  } else if (mode == "local") {
+    use.emplace_back("--test_tag_filters=no-remote-exec");
+  } else if (filtered) {
+    use.insert(use.end(), filter_flags_.begin(), filter_flags_.end());
+  }
+  return use;
+}
+
+// The arguments of `bazel test` through BASE's wrapper for one AFTER run (see
+// AfterFlags).
+std::vector<std::string> Gate::BazelTestArguments(
+    std::string_view mode, bool filtered,
+    const std::vector<std::string> &targets) const {
+  std::vector<std::string> argv = {
+      "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"), "bazel",
+      "test", "--keep_going",
+      // --test_summary=short on every run: a lane's user.bazelrc says terse,
+      // which prints no line for a passing test, and the gate reads PASSED
+      // lines. It also says -info, which drops a failing test's log (an INFO
+      // event, "From Testing") and the BuildBuddy link: +info keeps both in
+      // the whole output.
+      "--test_summary=short", "--test_output=errors",
+      "--ui_event_filters=+info,+error,+warning"};
+  for (std::string &flag : AfterFlags(mode, filtered)) {
+    argv.push_back(std::move(flag));
+  }
+  argv.emplace_back("--");
+  argv.insert(argv.end(), targets.begin(), targets.end());
+  return argv;
+}
+
+// What the gate makes of the output of a Bazel run as it arrives: all of it
+// in the log file and in `output`, and the lines a reader needs on standard
+// error.
+void Gate::TakeOutput(std::string_view chunk, std::string *output,
+                      std::string *partial) {
+  output->append(chunk);
+  if (log_fd_.valid()) {
+    backing::Write(log_fd_, chunk.data(), chunk.size()).IgnoreError();
+  }
+  partial->append(chunk);
+  for (size_t newline = partial->find('\n'); newline != std::string::npos;
+       newline = partial->find('\n')) {
+    std::string_view line = std::string_view(*partial).substr(0, newline);
+    if (hg::IsShownLine(line)) Warn(line);
+    partial->erase(0, newline + 1);
+  }
+}
+
+// The failures of a run that exited 3 (Bazel's tests failed): each target
+// Bazel's summary names, with the run's BuildBuddy link, and the tail of its
+// log.
+void Gate::TakeFailures(const std::string &output) {
+  std::vector<std::string> failed = hg::FailedTargets(output);
+  if (failed.empty()) failed.emplace_back("a test of the tree");
+  std::string link = hg::InvocationLink(output);
+  for (const std::string &target : failed) {
+    failures_.push_back(
+        absl::StrCat("AFTER: ", target, " fails at ", Short(tip_),
+                     link.empty() ? "" : absl::StrCat(" (", link, ")")));
+    std::vector<std::string> tail = hg::LogTail(target, output);
+    if (tail.empty()) continue;
+    Warn(absl::StrCat("history gate: the last lines of the log of ", target,
+                      ":"));
+    for (const std::string &line : tail) Warn(absl::StrCat("  ", line));
+  }
+}
+
+// AFTER: at TIP, every test of the tree's test roots passes. Bazel exits 3
+// when a test failed and names it in its summary, `//x:y FAILED in 1.2s`; any
+// other failure is no verdict. Every run keeps going, so one attempt caches
+// every pass and names every failure. A summary line this cannot read can only
+// refuse, never pass.
+bool Gate::AfterRun(std::string_view mode, bool filtered,
+                    const std::vector<std::string> &targets) {
+  std::int64_t started = Monotonic();
+  std::vector<std::string> argv = BazelTestArguments(mode, filtered, targets);
+  absl::StatusOr<std::string> python = dcfs::command::Resolve("python3", path_);
+  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"},
+                       {"DCFS_BAZEL_GATE_LANDING", "1"}};
+  std::string output;
+  std::string partial;
+  absl::StatusOr<gate::ChildResult> run =
+      python.ok() ? gate::RunWatched(
+                        *python, argv,
+                        {.environment = environment, .path = path_}, signals_,
+                        [&](std::string_view chunk) {
+                          TakeOutput(chunk, &output, &partial);
+                        })
+                  : absl::StatusOr<gate::ChildResult>(python.status());
+  if (!partial.empty() && hg::IsShownLine(partial)) Warn(partial);
+  std::string no_verdict =
+      absl::StrCat("the tests gave no verdict at ", Short(tip_));
+  if (!run.ok()) {
+    return Die(absl::StrCat(no_verdict, " (", run.status().ToString(), ")"));
+  }
+  if (run->interrupted) return Interrupted();
+  std::int64_t seconds = Monotonic() - started;
+  if (mode == "remote") {
+    secs_remote_ += seconds;
+    outs_remote_.push_back(output);
+    ran_remote_ = true;
+  } else if (mode == "checks") {
+    secs_checks_ += seconds;
+  } else {
+    secs_local_ += seconds;
+    outs_local_.push_back(output);
+    ran_local_ = true;
+  }
+  if (run->exit_code == 0) return true;
+  if (run->exit_code == kBazelTestsFailed) {
+    TakeFailures(output);
+    return true;
+  }
+  // No test was left by a filter (Bazel's exit 4): nothing to run in the local
+  // part. The whole-tree roots always hold tests in the remote part.
+  if (run->exit_code == kBazelNoTests && mode == "local") return true;
+  if (!NoKey(output)) return false;
+  return Die(absl::StrCat(no_verdict, " (bazel exit ", run->exit_code, ")"));
+}
+
+bool Gate::AtTip() {
+  if (!Checkout(tip_)) return false;
+  // A judged run's leftovers would be read in place of TIP's tree.
+  if (!Git({"status", "--porcelain"}).out.empty()) {
+    return Die(
+        absl::StrCat("the checkout ", wt_, " is not clean at ", Short(tip_)));
+  }
+  return ReadRoots();
+}
+
+bool Gate::Record() {
+  if (!Env(kToolsVariable).empty()) {
+    Say(absl::StrCat("history gate: PASSED ", base_, "..", tip_,
+                     " (HISTORY_GATE_TOOLS: not recorded)"));
+    return true;
+  }
+  std::string stamp = absl::StrCat(
+      "passed ",
+      absl::FormatTime("%Y-%m-%dT%H:%M:%SZ", absl::FromUnixSeconds(Realtime()),
+                       absl::UTCTimeZone()),
+      "\n");
+  std::vector<std::string> repos = {common_};
+  if (!record_dir_.empty()) repos.push_back(record_dir_);
+  for (const std::string &repo : repos) {
+    std::string dir = absl::StrCat(repo, "/dcfs-history-gate/passed");
+    MakeDirectories(dir);
+    if (!WriteFile(absl::StrCat(dir, "/", base_, "..", tip_), stamp, kFileMode)
+             .ok()) {
+      return Die(absl::StrCat("cannot record the pass in ", dir));
+    }
+  }
+  Say(absl::StrCat("history gate: PASSED ", base_, "..", tip_));
+  return true;
+}
+
+// The refusals that need no history: TIP descends from BASE with no merge
+// commit between. Reads the commits of the range.
+bool Gate::CheckRange() {
+  if (Git({"merge-base", "--is-ancestor", base_, tip_}).code != 0) {
+    return Refuse(absl::StrCat(tip_arg_, " does not descend from ", base_arg_));
+  }
+  std::string range = absl::StrCat(base_, "..", tip_);
+  if (!Git({"rev-list", "--min-parents=2", range}).out.empty()) {
+    return Refuse(absl::StrCat(range, " has a merge commit; rebase on main ",
+                               "(AGENTS.md)"));
+  }
+  commits_ = SplitLines(Git({"rev-list", "--reverse", range}).out);
+  common_ = Trimmed(
+      Git({"rev-parse", "--path-format=absolute", "--git-common-dir"}).out);
+  return true;
+}
+
+// The log file Bazel's whole output goes to: all of it, and only what a reader
+// needs to find a refusal is shown.
+bool Gate::OpenLog() {
+  std::string tmpdir = Env("TMPDIR");
+  std::string pattern =
+      absl::StrCat(tmpdir.empty() ? "/tmp" : tmpdir, "/history_gate.XXXXXX");
+  absl::StatusOr<dcfs::FileDescriptor> log = syscalls::mkstemp(pattern);
+  if (!log.ok()) {
+    return Die(absl::StrCat("cannot make the log of Bazel's output: ",
+                            log.status().ToString()));
+  }
+  log_fd_ = *std::move(log);
+  Say(absl::StrCat("history gate: Bazel's whole output is in ", pattern));
+  return true;
+}
+
+// AFTER: the named tree checks at TIP first, then the test roots as one run,
+// or as the remote and the local part. The gate's AFTER runs take the landing
+// lane of tools/agents/bazel_gate.py: they wait for another landing, never for
+// a test run's units. The tool builds and the cheap checks before them are
+// ordinary wrapper commands with no landing lock, so a cheap refusal never
+// waits for one.
+bool Gate::After() {
+  if (!OpenLog()) return false;
+  // Where the whole-tree run goes (the header): `remote` and `local` are the
+  // two invocations; with --local there is one, and a deferred range leaves
+  // the no-remote-exec tests out, so its one is the remote part.
+  bool split = !local_ && filter_flags_.empty();
+  std::string first_mode = local_ ? "whole" : "remote";
+  // The named tree checks need no build of the product, and they take a
+  // minute or so: they run at TIP first (a comment-block or line-length
+  // refusal should not wait for the tests), and one that fails refuses the
+  // range, with all their failures, before the whole tree runs.
+  if (!AtTip()) return false;
+  std::vector<std::string> extra(kAfterExtra.begin(), kAfterExtra.end());
+  if (!AfterRun("checks", false, extra)) return false;
+  StageTime("tree checks", secs_checks_);
+  if (!failures_.empty()) return RefuseFailures();
+  std::vector<std::string> targets = roots_;
+  targets.emplace_back("-//tools/embeddings:requirements.test");
+  if (!AfterRun(first_mode, true, targets)) return false;
+  if (split && !AfterRun("local", true, targets)) return false;
+  if (!failures_.empty()) return RefuseFailures();
+  ReportTimes();
+  // Bazel's last line says how many of the tests it ran (`Executed 11 out of
+  // 1453 tests: ...`): the rest were served from its cache, or skipped.
+  std::optional<hg::Counts> counts = CountTests(Outputs());
+  if (counts.has_value()) {
+    Say(absl::StrCat("history gate: AFTER: PASSED ", counts->total, " tests, ",
+                     counts->run, " run, ", counts->total - counts->run,
+                     " served from Bazel's cache"));
+  } else {
+    Say("history gate: AFTER: PASSED (Bazel gave no count of the tests it "
+        "ran)");
+  }
+  return true;
+}
+
+// Judges BASE..TIP: this process is BASE's own gate.
+bool Gate::Judge() {
+  if (!CheckRange() || !Prepare()) return false;
+  std::int64_t tools_start = Monotonic();
+  if (Env(kToolsVariable).empty()) {
+    for (std::string_view name : kBuiltTools) {
+      if (!BuildTool(name)) return false;
+    }
+  }
+  StageTime("tools built (with any wait for admission)",
+            Monotonic() - tools_start);
+  std::int64_t range_start = Monotonic();
+  if (!RangeChecks()) return false;
+  StageTime("range checks", Monotonic() - range_start);
+  if (!refusals_.empty()) {
+    FlushRefusals();
+    return false;
+  }
+  if (!After()) return false;
+  StageTime("total", SinceStart());
+  return Record();
+}
+
+// Runs another gate (BASE's) on the same range and ends as it does. `head` is
+// where this checkout was.
+bool Gate::Delegate(std::string_view program, std::vector<std::string> args,
+                    const std::string &head) {
+  Pairs environment = {{kJudgeVariable, base_},
+                       {kStartVariable, absl::StrCat(start_)}};
+  if (!head.empty()) environment.emplace_back(kHeadVariable, head);
+  // Bazel's script runs the gate from the runfiles of its binary.
+  environment.emplace_back(kCheckoutVariable, wt_);
+  args.insert(args.begin(), std::string(program));
+  absl::StatusOr<gate::ChildResult> run = gate::RunWatched(
+      program, args,
+      {.environment = environment,
+       .streams = gate::Streams::kStderr,
+       .path = path_},
+      signals_,
+      [](std::string_view chunk) { absl::FPrintF(stderr, "%s", chunk); });
+  if (!run.ok()) {
+    return Die(
+        absl::StrCat("cannot run ", program, ": ", run.status().ToString()));
+  }
+  if (run->interrupted) return Interrupted();
+  exit_ = run->exit_code;
+  return false;
+}
+
+// A BASE that predates this gate is judged by its own tools/history_gate.sh,
+// which does the rest as it always did.
+bool Gate::RunLegacy() {
+  GitResult script =
+      Git({"show", absl::StrCat(base_, ":tools/history_gate.sh")});
+  if (script.code != 0) {
+    return Die(absl::StrCat(base_,
+                            " has no tools/history_gate.cc nor "
+                            "tools/history_gate.sh to judge with"));
+  }
+  std::string pattern = "/tmp/history_gate_legacy.XXXXXX";
+  absl::StatusOr<dcfs::FileDescriptor> file = syscalls::mkstemp(pattern);
+  absl::StatusOr<std::string> bash = dcfs::command::Resolve("bash", path_);
+  if (!file.ok() || !bash.ok() ||
+      !WriteFile(pattern, script.out, kFileMode).ok()) {
+    return Die("cannot run BASE's tools/history_gate.sh");
+  }
+  std::vector<std::string> args = {"bash", pattern};
+  if (local_) args.emplace_back("--local");
+  if (!record_arg_.empty()) {
+    args.emplace_back("--record-in");
+    args.push_back(record_arg_);
+  }
+  args.push_back(base_);
+  args.push_back(tip_);
+  bool done = Delegate(*bash, {args.begin() + 1, args.end()}, "");
+  syscalls::unlink(pattern).IgnoreError();
+  return done;
+}
+
+// The gate that judges is BASE's, not the one started, which may be TIP's own.
+bool Gate::Handover() {
+  if (Env(kJudgeVariable) == base_) return Judge();
+  std::vector<std::string> args;
+  if (local_) args.emplace_back("--local");
+  if (!record_arg_.empty()) {
+    args.emplace_back("--record-in");
+    args.push_back(record_arg_);
+  }
+  args.push_back(base_);
+  args.push_back(tip_);
+  std::string tools = Env(kToolsVariable);
+  if (!tools.empty()) {
+    // The self-check's own gate of BASE, if it brings one.
+    std::string judge = absl::StrCat(tools, "/history_gate");
+    return IsExecutable(judge) ? Delegate(judge, args, "") : Judge();
+  }
+  if (Git({"cat-file", "-e", absl::StrCat(base_, ":tools/history_gate.cc")})
+          .code != 0) {
+    return RunLegacy();
+  }
+  if (!Prepare() || !BuildTool("history_gate")) return false;
+  return Delegate(absl::StrCat(tools_, "/history_gate"), args, head_);
+}
+
+int Gate::Run(const std::vector<std::string> &args) {
+  if (!absl::SimpleAtoi(Env(kStartVariable), &start_)) start_ = Realtime();
+  std::string checkout = Env(kCheckoutVariable);
+  if (!checkout.empty() && !syscalls::chdir(checkout).ok()) {
+    Die(absl::StrCat("cannot enter ", checkout));
+  } else if (Parse(args) && Resolve()) {
+    Handover();
+  }
+  return exit_;
+}
+
+}  // namespace
+
+// The standard library throws only on allocation failure, which this tool does
+// not handle (no catch: style 1.2).
+// NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
+int main(int argc, char **argv) {
+  absl::StatusOr<absl::flat_hash_map<std::string, std::string>> environment =
+      dcfs::tools::ReadEnvironment();
+  if (!environment.ok()) {
+    absl::FPrintF(stderr, "history_gate: %s\n",
+                  environment.status().ToString());
+    return 2;
+  }
+  // SIGTERM and SIGINT are read from a descriptor while a program runs, so
+  // that its processes are ended before the checkout is put back.
+  sigset_t mask;
+  sigemptyset(&mask);
+  sigaddset(&mask, SIGTERM);
+  sigaddset(&mask, SIGINT);
+  absl::StatusOr<dcfs::FileDescriptor> signals = syscalls::signalfd(mask);
+  if (!signals.ok() || !syscalls::pthread_sigmask(SIG_BLOCK, mask).ok()) {
+    absl::FPrintF(stderr, "history_gate: cannot watch for signals\n");
+    return 2;
+  }
+  Gate gate(*std::move(environment), *std::move(signals));
+  return gate.Run(std::vector<std::string>(argv + 1, argv + argc));
+}

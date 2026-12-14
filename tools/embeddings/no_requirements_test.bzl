@@ -10,7 +10,7 @@ def no_requirements_test(name, **_kwargs):
     rules_python tags it no-remote-exec, no-sandbox and requires-network. The
     macro takes the rule that writes it as its py_test argument; this one
     writes none. The target keeps its name, so that the places that exclude it
-    (tools/history_gate.sh) still name a target. `bazel run
+    (tools/history_gate_main.cc) still name a target. `bazel run
     //tools/embeddings:requirements.update` regenerates the lock; a scheduled
     job reports drift (docs/plan/followups/F1537.tsv).
 

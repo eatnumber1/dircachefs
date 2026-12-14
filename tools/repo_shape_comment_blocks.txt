@@ -4,7 +4,6 @@
 # a file may have no more than its count here, and the count must equal
 # the file's (the list only shrinks). FORMAT: path count
 
-.github/ci/commit_subjects.sh 1
 .github/ci/noisy.sh 1
 .github/ci/osv.sh 1
 .github/ci/prepare.sh 2

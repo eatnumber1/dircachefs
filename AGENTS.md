@@ -70,7 +70,7 @@ code, not as rules. Each item below links the rule files it replaces.
    gate, fast-forward main. The gate runs from the lane at the tip:
 
    ```bash
-   ~/Sources/dircachefs/.git/hooks/history_gate.sh \
+   ~/Sources/dircachefs/.git/hooks/history_gate \
        --record-in ~/Sources/dircachefs MAIN TIP
    ```
 

@@ -149,9 +149,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0  # the commit range below needs the history
-      - name: Commit subjects start with a plan step
+      - name: Prepare the runner (Bazelisk, user.bazelrc)
+        run: ./.github/ci/prepare.sh
+      - name: Commit subjects and trailers
         run: >-
-          ./.github/ci/commit_subjects.sh
+          python3 -I tools/agents/bazel_gate.py bazel run //tools:commit_subjects --
           "${{ github.event_name == 'pull_request'
           && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha)
           || format('{0}..{1}', github.event.before, github.sha) }}"
@@ -674,11 +676,11 @@ jobs:
           if-no-files-found: ignore
 
   history:
-    # The history gate (tools/history_gate.sh) over the pushed range: the
+    # The history gate (tools/history_gate_main.cc) over the pushed range: the
     # coverage baseline never drops and the gated lists change only with
     # russ's approval (gated_files_tool), no test is weakened without a
     # `Weakens:` trailer (weakens_tool), and every test passes at the tip.
-    # The same script runs before main moves on russ's
+    # The same gate runs before main moves on russ's
     # machine (tools/githooks/reference-transaction); this job is the check
     # of what got pushed. A pull request, a new branch (an all-zero `before`)
     # or a `before` this clone lacks is judged from where the tip left main;
@@ -743,14 +745,16 @@ jobs:
           fi
           # On main, origin/main is the tip: never let the tip judge itself.
           [[ $start != "$TIP" ]] || { echo "history: the range starts at its tip" >&2; exit 1; }
-          git show "${start}:tools/history_gate.sh" >"$RUNNER_TEMP/history_gate.sh"
+          # The gate started here is built from this checkout and hands the
+          # range to the gate of the base (a base that predates it is judged
+          # by its own script), so the tip never judges itself.
           # GitHub has KVM and no BuildBuddy key (russ, 2026-12-11), so the
           # gate runs --local: every test here, the guest tests on KVM
-          # (prepare.sh above). The base's copy may predate the option and
-          # would refuse it: pass it only to a copy that knows it.
-          local=()
-          if grep -q -- "--local" "$RUNNER_TEMP/history_gate.sh"; then local=(--local); fi
-          bash "$RUNNER_TEMP/history_gate.sh" "${local[@]}" "$mode" "$BEFORE" "$TIP"
+          # (prepare.sh above).
+          # A script_path run builds it without holding Bazel's lock, which
+          # the gate's own Bazel commands need.
+          python3 -I tools/agents/bazel_gate.py bazel run --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate
+          "$RUNNER_TEMP/history_gate" --local "$mode" "$BEFORE" "$TIP"
 
   full:
     # The large and enormous tiers (small and medium ran in `presubmit`), in three shards

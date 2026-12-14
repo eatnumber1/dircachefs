@@ -6,7 +6,6 @@
 .github/ci/accelerator.sh
 .github/ci/badges.sh
 .github/ci/collect-logs.sh
-.github/ci/commit_subjects.sh
 .github/ci/coverage.sh
 .github/ci/filter_lcov.sh
 .github/ci/noisy.sh
@@ -27,9 +26,6 @@ tools/coverage_gate.sh
 tools/coverage_gate_self_check_test.sh
 tools/githooks/commit-msg
 tools/githooks/reference-transaction
-tools/history_gate.sh
-tools/history_gate_test.sh
-tools/install_hooks.sh
 tools/kernel_bugs/btrfs_failed_inode_read/reproduce.sh
 tools/kernel_bugs/ext4_casefold_tune/reproduce.sh
 tools/reproducible_build.sh

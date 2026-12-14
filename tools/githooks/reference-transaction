@@ -1,6 +1,6 @@
 #!/bin/bash
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# Main moves only over a range the history gate passed (tools/history_gate.sh),
+# Main moves only over a range the history gate passed (tools/history_gate*),
 # in a checkout that opted in: `bazel run //tools:install_hooks -- --guard-main`
 # sets `dcfs.guardMain`, which only the main checkout sets (lanes are clones
 # with configs of their own). Every other ref, and every checkout without it,
@@ -9,10 +9,12 @@
 # There the hooks run from copies in GIT_COMMON_DIR/hooks, not from the work
 # tree: `git merge --ff-only` writes the tip's files before main moves, so a
 # hook read from the work tree would be the tip's own, and a tip could switch
-# the guard off. The gate is copied there too, and the refusal names that
-# copy: a gate started from a lane at TIP would be TIP's own. The copies are
-# refreshed from main's new tree only once main has moved ("committed"), that
-# is over a range the gate passed.
+# the guard off. The gate binary is installed there too (by install_hooks),
+# and the refusal names that copy: a gate started from a lane at TIP would be
+# TIP's own. The hooks are refreshed from main's new tree only once main has
+# moved ("committed"), that is over a range the gate passed; the gate binary
+# is not tracked, and it builds BASE's own gate to judge, so an old copy judges
+# as well as a new one.
 #
 # githooks(5), reference-transaction: git runs the hook with the state
 # ("prepared", "committed", "aborted") and one `OLD NEW REFNAME` line per
@@ -37,8 +39,7 @@ if [[ $1 == committed ]]; then
   [[ ${here} == "$(cd "${common}/hooks" 2>/dev/null && pwd -P)" ]] || exit 0
   while read -r _ new ref; do
     [[ ${ref} == refs/heads/main && ! ${new} =~ ^0+$ ]] || continue
-    for file in $(git ls-tree --name-only "${new}" tools/githooks/ \
-      tools/history_gate.sh); do
+    for file in $(git ls-tree --name-only "${new}" tools/githooks/); do
       git show "${new}:${file}" >"${common}/hooks/.${file##*/}.new" \
         && chmod +x "${common}/hooks/.${file##*/}.new" \
         && mv "${common}/hooks/.${file##*/}.new" "${common}/hooks/${file##*/}"
@@ -74,7 +75,7 @@ while read -r old new ref; do
     || refuse "${new} does not descend from ${old} (main only fast-forwards)"
   [[ -e ${record_dir}/${old}..${new} ]] \
     || refuse "the history gate has not passed ${old}..${new};" \
-      "in a lane at ${new}, run ${common}/hooks/history_gate.sh" \
+      "in a lane at ${new}, run ${common}/hooks/history_gate" \
       "--record-in $(git rev-parse --show-toplevel) ${old} ${new} first"
   # Nothing but the fast-forward is written in the main checkout
   # (rule-main-checkout-never-dirty): a work tree and index that equal NEW

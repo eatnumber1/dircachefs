@@ -1,0 +1,1395 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Self-check of the history gate (tools/history_gate_main.cc) and the hook
+// that guards main (tools/githooks/reference-transaction), in scratch git
+// repositories: each tool refuses its own bad range, a clean range passes, the
+// tree-wide checks run at TIP, and the hook moves main only over a range the
+// gate passed. The Bazel the gate runs is a fake (history_gate_fixtures.h).
+#include <cstddef>
+#include <initializer_list>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "tools/history_gate_fixtures.h"
+#include "tools/process_runner.h"
+#include "tools/script_test.h"
+
+namespace dcfs::script_test {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::testing::HasSubstr;
+using ::testing::Not;
+
+using Vars = std::vector<std::pair<std::string, std::string>>;
+
+struct Result {
+  int code = 0;
+  std::string out;
+};
+
+// The exit code of a program that could not be run, as a shell reports it.
+constexpr int kNotRun = 127;
+constexpr std::string_view kNoCoAuthor = "Co-Authored-By: N/A";
+constexpr std::string_view kRemoteFilter = "--test_tag_filters=-no-remote-exec";
+constexpr std::string_view kLocalFilter = "--test_tag_filters=no-remote-exec";
+
+std::string Trim(std::string_view text) {
+  return std::string(absl::StripAsciiWhitespace(text));
+}
+
+size_t Count(std::string_view text, std::string_view needle) {
+  size_t count = 0;
+  for (size_t at = text.find(needle); at != std::string_view::npos;
+       at = text.find(needle, at + needle.size())) {
+    ++count;
+  }
+  return count;
+}
+
+// How many lines of `text` contain `needle`.
+size_t CountLines(std::string_view text, std::string_view needle) {
+  size_t count = 0;
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    if (absl::StrContains(line, needle)) ++count;
+  }
+  return count;
+}
+
+std::string ReadOrEmpty(const std::string &path) {
+  absl::StatusOr<std::string> text = ReadFile(path);
+  return text.ok() ? *text : "";
+}
+
+class HistoryGateTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(root_, NewDirectory("gate"));
+    repo_ = absl::StrCat(root_, "/repo");
+    tools_ = absl::StrCat(root_, "/tools");
+    stub_ = absl::StrCat(root_, "/stub");
+    log_ = absl::StrCat(root_, "/tree_log");
+    cheap_ = absl::StrCat(root_, "/cheap_env");
+    gate_ = PathFromEnv("HISTORY_GATE");
+    Exec("mkdir", {repo_, tools_, stub_}, {}, root_);
+    for (std::string_view tool :
+         {"weakens_tool", "gated_files_tool", "commit_subjects"}) {
+      Run("ln", {"-s", PathFromEnv(absl::AsciiStrToUpper(tool)),
+                 absl::StrCat(tools_, "/", tool)});
+      Run("ln", {"-s", PathFromEnv("FIXTURE"), absl::StrCat(stub_, "/", tool)});
+    }
+    Run("git", {"init", "-q", "-b", "main", repo_});
+    Put("dcfs/coverage_baseline.txt", "lines 90.00\nbranches 80.00\n");
+    Put("lib.py", "def value():\n    return 1\n");
+    Put("lib_test.py",
+        "def test_value(self):\n    self.assertEqual(value(), 1)\n");
+    Put("README.md", "docs\n");
+    // The QEMU suite's guest scripts: a test's own (atime.sh), the library it
+    // sources, and the data its tests read.
+    Put("test/qemu/guest/lib.sh", "log() { :; }\n. \"${DIR}/shared.sh\"\n");
+    Put("test/qemu/guest/atime.sh",
+        ". \"${DIR}/lib.sh\"\n. \"${DIR}/shared.sh\"\nrun 1\n");
+    Put("test/qemu/guest/shared.sh", "shared() { :; }\n");
+    // idle.sh is the body of two tests: only their scripts source it.
+    Put("test/qemu/guest/idle.sh", "idle() { :; }\n");
+    Put("test/qemu/guest/idle_long.sh", ". \"${DIR}/idle.sh\"\nidle long\n");
+    Put("test/qemu/guest/idle_short.sh", ". \"${DIR}/idle.sh\"\nidle short\n");
+    Put("test/qemu/guest/xfstests.ext4.notrun", "generic/001\n");
+    Put("test/qemu/guest/xfstests.ext4.expected_failures",
+        "# header\ngeneric/001 a reason\n");
+    Put("test/qemu/guest/io_budgets.txt", "write 100\n");
+    Put("test/qemu/scripts/run-qemu.sh", "echo run\n");
+    // The tests that run the scripts (a script is a test's own if a test names
+    // it).
+    std::string build;
+    for (std::string_view script : {"atime", "idle_long", "idle_short"}) {
+      absl::StrAppend(&build, "qemu_test(\n    name = \"", script,
+                      "_test\",\n    guest_script = \"guest/", script,
+                      ".sh\",\n)\n");
+    }
+    Put("test/qemu/BUILD.bazel", build);
+    Put("dcfs/testonly/invariant_checker.cc", "// checker\n");
+    Put("dcfs/dir_cache_fs_test.cc", "TEST(Dir, Old) {}\n");
+    // The marker of a BASE that has the C++ gate (RunLegacy otherwise).
+    Put("tools/history_gate.cc", "// the gate\n");
+    // BASE's Bazel gate, through which the gate runs the tree-wide checks at
+    // TIP.
+    Put("tools/test_roots.bzl", "TEST_ROOT_PACKAGES = [\n    \"x\",\n]\n");
+    Put("tools/agents/bazel_gate.py", history_gate_fixtures::kBazelGateOfTests);
+    Put("tools/githooks/reference-transaction",
+        ReadOrEmpty(PathFromEnv("HOOK")));
+    Run("chmod", {"+x", Path("tools/githooks/reference-transaction")});
+    Commit("base", "");
+    Git({"config", "core.hooksPath", "tools/githooks"});
+    base_ = Rev("HEAD");
+  }
+
+  std::string Path(std::string_view relative) const {
+    return absl::StrCat(repo_, "/", relative);
+  }
+
+  void Put(std::string_view relative, std::string_view text) {
+    ASSERT_THAT(WriteFile(Path(relative), text), IsOk());
+  }
+
+  void Append(std::string_view relative, std::string_view text) {
+    Put(relative, absl::StrCat(ReadOrEmpty(Path(relative)), text));
+  }
+
+  void Replace(std::string_view relative, std::string_view from,
+               std::string_view to) {
+    Put(relative,
+        absl::StrReplaceAll(ReadOrEmpty(Path(relative)), {{from, to}}));
+  }
+
+  Vars BaseVars() const {
+    return {{"GIT_CONFIG_NOSYSTEM", "1"},
+            {"GIT_CONFIG_GLOBAL", "/dev/null"},
+            {"GIT_AUTHOR_NAME", "Test"},
+            {"GIT_AUTHOR_EMAIL", "t@example.com"},
+            {"GIT_COMMITTER_NAME", "Test"},
+            {"GIT_COMMITTER_EMAIL", "t@example.com"},
+            {"TREE_LOG", log_},
+            {"FIXTURE_DIR", tools_},
+            {"FIXTURE_LOG", cheap_},
+            {"HISTORY_GATE_TOOLS", stub_}};
+  }
+
+  // Runs `program` (found on PATH unless it has a '/'), by default in the
+  // scratch repository, with the environment of BaseVars and then `extra`.
+  Result Exec(std::string_view program, const std::vector<std::string> &args,
+              const Vars &extra = {}, std::string_view directory = "") {
+    absl::StatusOr<std::string> path =
+        command::Resolve(program, script_test::Env("PATH"));
+    if (!path.ok()) {
+      ADD_FAILURE() << program << ": " << path.status();
+      return {.code = kNotRun, .out = ""};
+    }
+    Vars vars = BaseVars();
+    for (const auto &entry : extra) vars.push_back(entry);
+    absl::StatusOr<Outcome> run =
+        RunScript(*path, args,
+                  {.directory = directory.empty() ? repo_ : directory,
+                   .environment = vars});
+    if (!run.ok()) {
+      ADD_FAILURE() << program << ": " << run.status();
+      return {.code = kNotRun, .out = ""};
+    }
+    return {.code = run->exit_code, .out = run->output};
+  }
+
+  // Runs a command that must succeed, and returns what it printed.
+  std::string Run(std::string_view program,
+                  const std::vector<std::string> &args,
+                  const Vars &extra = {}) {
+    Result run = Exec(program, args, extra);
+    EXPECT_EQ(run.code, 0) << program << " " << absl::StrJoin(args, " ") << "\n"
+                           << run.out;
+    return run.out;
+  }
+
+  std::string Git(const std::vector<std::string> &args) {
+    return Run("git", args);
+  }
+
+  std::string Rev(std::string_view what) {
+    return Trim(Git({"rev-parse", std::string(what)}));
+  }
+
+  std::string Head() {
+    Result symbolic = Exec("git", {"symbolic-ref", "-q", "HEAD"});
+    return symbolic.code == 0 ? Trim(symbolic.out) : Rev("HEAD");
+  }
+
+  void Commit(std::string_view subject, std::string_view trailers) {
+    Git({"add", "-A"});
+    std::vector<std::string> args = {"commit", "-q", "-m",
+                                     std::string(subject)};
+    if (!trailers.empty()) {
+      args.emplace_back("-m");
+      args.emplace_back(trailers);
+    }
+    Git(args);
+  }
+
+  // Commits MESSAGE after running `edit`, with the co-author trailer.
+  void Change(std::string_view subject, absl::FunctionRef<void()> edit) {
+    edit();
+    Commit(subject, kNoCoAuthor);
+  }
+
+  void Branch(std::string_view name, std::string_view from) {
+    Git({"checkout", "-q", "-b", std::string(name), std::string(from)});
+  }
+
+  void Checkout(std::string_view name) {
+    Git({"checkout", "-q", std::string(name)});
+  }
+
+  void Remove(std::initializer_list<std::string> paths) {
+    for (const std::string &path : paths) Run("rm", {"-rf", path});
+  }
+
+  void ForgetLogs() {
+    for (std::string_view suffix :
+         {"", ".order", ".tagged", ".queryenv", ".env"}) {
+      Remove({absl::StrCat(log_, suffix)});
+    }
+    Remove({cheap_});
+  }
+
+  std::string Log(std::string_view suffix = "") {
+    return ReadOrEmpty(absl::StrCat(log_, suffix));
+  }
+
+  // The gate, started with the arguments, and what it printed.
+  Result Gate(const std::vector<std::string> &args, const Vars &extra = {}) {
+    return Exec(gate_, args, extra);
+  }
+
+  // Expects the gate, run with `args`, to exit `status` with a message that
+  // contains `want`, and to leave HEAD where it was.
+  Result Expect(int status, std::string_view want,
+                const std::vector<std::string> &args, const Vars &extra = {}) {
+    std::string head = Head();
+    Result run = Gate(args, extra);
+    EXPECT_EQ(run.code, status) << absl::StrJoin(args, " ") << "\n" << run.out;
+    EXPECT_THAT(run.out, HasSubstr(want)) << absl::StrJoin(args, " ");
+    EXPECT_EQ(Head(), head) << "HEAD was not put back";
+    return run;
+  }
+
+  Result Refuses(std::string_view want, const Vars &extra = {}) {
+    return Expect(1, want, {base_, "HEAD"}, extra);
+  }
+
+  Result Passes(const Vars &extra = {}) {
+    return Expect(0, "PASSED", {base_, "HEAD"}, extra);
+  }
+
+  // The gate passes BASE..HEAD, and says so with `want` in its output.
+  Result Succeeds(const std::vector<std::string> &args,
+                  const Vars &extra = {}) {
+    Result run = Gate(args, extra);
+    EXPECT_EQ(run.code, 0) << run.out;
+    return run;
+  }
+
+  bool Recorded(const std::string &repository, std::string_view base) {
+    std::string dir =
+        Trim(Run("git", {"-C", repository, "rev-parse",
+                         "--path-format=absolute", "--git-common-dir"}));
+    return ReadFile(absl::StrCat(dir, "/dcfs-history-gate/passed/", base, "..",
+                                 Rev("HEAD")))
+        .ok();
+  }
+
+  // Records a pass of OLD..NEW by hand, as the gate would, for the hook.
+  void Record(std::string_view from, std::string_view to) {
+    std::string dir =
+        Trim(Git({"rev-parse", "--path-format=absolute", "--git-common-dir"}));
+    Run("mkdir", {"-p", absl::StrCat(dir, "/dcfs-history-gate/passed")});
+    Run("touch",
+        {absl::StrCat(dir, "/dcfs-history-gate/passed/", from, "..", to)});
+  }
+
+  // The remote and local parts of the roots, and the checks, as the gate runs
+  // them: the arguments after the commit and tree.
+  static std::string RunPrefix() {
+    return " --keep_going --test_summary=short --test_output=errors"
+           " --ui_event_filters=+info,+error,+warning --config=remote";
+  }
+
+  // A branch from `base_` for the tests of `Local-tests-deferred:`: with a
+  // runner under test/qemu, a kernel config, and a BUILD file under dcfs/.
+  void MakeDeferredBase() {
+    Branch("deferred-base", base_);
+    Put("test/qemu/run-qemu.sh", "# runner\n");
+    Put("third_party/linux/config", "# kernel\n");
+    Put("dcfs/BUILD.bazel", "# daemon\n");
+    Commit("a runner", kNoCoAuthor);
+    deferred_base_ = Rev("HEAD");
+  }
+
+  // A deferred commit on its own branch from the deferred base: appends a
+  // line to each of `files`, adds a test (so that it is judged) and a line of
+  // code (so that it has behaviour), and carries the trailer with `reason`.
+  void DeferredCommit(std::string_view subject, std::string_view reason,
+                      const std::vector<std::string> &files) {
+    Branch(absl::StrCat("deferred-", ++deferred_count_), deferred_base_);
+    for (const std::string &file : files) {
+      Append(file, absl::StrCat("# ", subject, "\n"));
+    }
+    Append("more_test.py", "def test_more(self):\n    pass\n");
+    Append("lib.py", absl::StrCat("# ", subject, "\n"));
+    Commit(subject,
+           absl::StrCat("Local-tests-deferred: ", reason, "\n", kNoCoAuthor));
+  }
+
+  Result DeferredGate(const Vars &extra = {}) {
+    return Gate({deferred_base_, "HEAD"}, extra);
+  }
+
+  std::string root_;
+  std::string repo_;
+  std::string tools_;
+  std::string stub_;
+  std::string log_;
+  std::string cheap_;
+  std::string gate_;
+  std::string base_;
+  std::string deferred_base_;
+  int deferred_count_ = 0;
+};
+
+TEST_F(HistoryGateTest, CiRunsTheGateLocalOnAPreparedRunner) {
+  ASSERT_OK_AND_ASSIGN(std::string ci, ReadFile(PathFromEnv("CI_YML")));
+  // GitHub has KVM and no BuildBuddy key (russ, 2026-12-11): CI's history job
+  // runs the gate --local, on a runner prepared with KVM. The gate started
+  // is built from the checkout, and hands over to the gate of BASE
+  // (HandsOverToTheGateOfBase), so the tip never judges itself.
+  EXPECT_THAT(ci, HasSubstr("\"$RUNNER_TEMP/history_gate\" --local \"$mode\""))
+      << "CI's history job does not run the gate --local";
+  EXPECT_THAT(ci, HasSubstr("//tools:history_gate"));
+  EXPECT_THAT(ci, Not(HasSubstr("history_gate.sh")));
+  std::string_view history = ci;
+  history = history.substr(history.find("\n  history:"));
+  history = history.substr(0, history.find("\n  full:"));
+  EXPECT_THAT(history, HasSubstr(".github/ci/prepare.sh"))
+      << "CI's history job has no KVM setup";
+  EXPECT_THAT(history, HasSubstr("[[ $start != \"$TIP\" ]]"))
+      << "CI's history job lets the tip judge itself";
+}
+
+TEST_F(HistoryGateTest, ALoweredBaselineIsRefusedAndEndsTheGate) {
+  Branch("lowered", base_);
+  Change("lower the baseline",
+         [&] { Replace("dcfs/coverage_baseline.txt", "90.00", "89.00"); });
+  ForgetLogs();
+  Refuses("gated_files_tool refused");
+  // The first refusal ends the gate: no tree-wide check runs after it.
+  EXPECT_EQ(Log(), "") << "the gate ran on after a refusal";
+}
+
+// russ's approval is asked for no file (russ, 2026-12-13: "get rid of it"): a
+// range that changes MODULE.bazel is not refused for it.
+TEST_F(HistoryGateTest, AChangeToModuleBazelIsNotRefused) {
+  Branch("module_bazel", base_);
+  Change("change the module", [&] { Put("MODULE.bazel", "# deps\n"); });
+  Passes();
+}
+
+TEST_F(HistoryGateTest, AWeakenedTestIsRefused) {
+  Branch("weakened", base_);
+  Change("weaken a test",
+         [&] { Replace("lib_test.py", "value(), 1)", "value(), 2)"); });
+  Refuses("weakens_tool refused");
+}
+
+TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate) {
+  // russ, 2026-12-14: "Delete it now": test-first is checked by the one
+  // review, not by the gate. A range whose only commit changes product code
+  // with no test and no trailer is accepted on AFTER alone.
+  Branch("untested", base_);
+  Change("change behaviour",
+         [&] { Replace("lib.py", "return 1", "return 2"); });
+  Passes();
+  Checkout("main");
+  Branch("clean", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Change("a new test",
+         [&] { Put("more_test.py", "def test_more(self):\n    pass\n"); });
+  Change("a rename", [&] { Replace("lib.py", "value", "the_value"); });
+  ForgetLogs();
+  Result run = Passes();
+  EXPECT_THAT(run.out, Not(HasSubstr("BEFORE")));
+  // The cheap tools log the landing variable they ran with ("unset" when they
+  // have none): AFTER's runs take it, the cheap checks before them do not.
+  EXPECT_THAT(ReadOrEmpty(cheap_), Not(HasSubstr("1\n")));
+  EXPECT_THAT(ReadOrEmpty(cheap_), HasSubstr("commit_subjects unset"));
+  // AFTER ran once, at TIP, on TIP's tree, through BASE's Bazel gate with no
+  // tools/bazel wrapper, built on BuildBuddy and tested as the judged runs are:
+  // the test roots, all of them but the PyPI lock check, and the named checks
+  // whatever TIP tags them.
+  std::string prefix =
+      absl::StrCat(Rev("HEAD"), " ", Rev("HEAD^{tree}"), " 1", RunPrefix());
+  std::string roots = "//x:every_test -//tools/embeddings:requirements.test";
+  std::string want = absl::StrCat(prefix, " -- //tools:repo_shape_test");
+  for (std::string_view target :
+       {"format_test", "style_checks_test", "repo_shape_self_check_test",
+        "gpl_link_test", "google_stubs_current_test", "test_scope_test",
+        "totw_citations_test", "raw_syscalls_test"}) {
+    absl::StrAppend(&want, " //tools:", target);
+  }
+  // The flags of the two parts sit between the common ones and the targets.
+  EXPECT_EQ(Log(),
+            absl::StrCat(want, "\n", prefix, " ", kRemoteFilter, " -- ", roots,
+                         "\n", prefix, " ", kLocalFilter, " -- ", roots, "\n"))
+      << "AFTER did not run the roots and the checks";
+  // The gate runs in this checkout and makes no worktree.
+  EXPECT_EQ(Count(Git({"worktree", "list"}), "\n"), 1u);
+}
+
+TEST_F(HistoryGateTest, CachedPassesAreCountedAndFailuresRefuse) {
+  Branch("clean", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  // A result Bazel serves from its cache is a pass, and the gate says how
+  // many.
+  Result run = Expect(
+      0, "AFTER: PASSED 3 tests, 1 run, 2 served from Bazel's cache",
+      {base_, "HEAD"},
+      {{"TREE_PASSED", "//x:a_test,cached //x:b_test //x:c_test,cached"}});
+  // A failed or timed-out test refuses the range, naming it from Bazel's
+  // summary, or in general when no summary line names one; any other Bazel
+  // failure, 4 (no test ran) too, is no verdict; HEAD is put back (Expect).
+  Expect(1, "//tools:x_test fails at", {base_, "HEAD"},
+         {{"TREE_FAIL", "//tools:x_test"}, {"TREE_STATUS", "3"}});
+  Expect(1, "//tools:y_test fails at", {base_, "HEAD"},
+         {{"TREE_FAIL", "//tools:y_test"},
+          {"TREE_VERDICT", "TIMEOUT"},
+          {"TREE_STATUS", "3"}});
+  Expect(1, "a test of the tree fails at", {base_, "HEAD"},
+         {{"TREE_STATUS", "3"}});
+  // A failing test's log and the run's BuildBuddy link, which a lane's -info
+  // would drop, are shown with the refusal: a red that does not come back can
+  // still be read.
+  run = Gate({base_, "HEAD"},
+             {{"TREE_FAIL", "//tools:x_test"},
+              {"TREE_STATUS", "3"},
+              {"FAKE_INVOCATION", "https://bb/inv/1"},
+              {"FAKE_TEST_LOG", "early line\nassert failed: 3 != 4"}});
+  EXPECT_EQ(run.code, 1);
+  EXPECT_THAT(run.out, HasSubstr("REFUSED: AFTER: //tools:x_test fails at"));
+  EXPECT_THAT(run.out, HasSubstr("(https://bb/inv/1)"));
+  EXPECT_THAT(run.out,
+              HasSubstr("the last lines of the log of //tools:x_test:"));
+  EXPECT_THAT(run.out, HasSubstr("  assert failed: 3 != 4"));
+  Expect(2, "no verdict", {base_, "HEAD"}, {{"TREE_STATUS", "1"}});
+  Expect(2, "no verdict", {base_, "HEAD"}, {{"TREE_STATUS", "4"}});
+  // With tools it did not build the gate refuses to record a pass anywhere.
+  Run("git", {"init", "-q", absl::StrCat(root_, "/main")});
+  Expect(2, "no record",
+         {"--record-in", absl::StrCat(root_, "/main"), base_, "HEAD"});
+  EXPECT_FALSE(Recorded(absl::StrCat(root_, "/main"), base_))
+      << "a stub-judged pass was recorded";
+}
+
+// An expected-failures list is read by the weakens check (F1520): a commit
+// that adds a test to it is refused without a `Weakens:` trailer and passes
+// with one, and one that removes a test from it needs none. The real tool
+// judges.
+TEST_F(HistoryGateTest, AnAddedExpectedFailureNeedsAWeakensTrailer) {
+  Branch("listed", base_);
+  Change("add an expected failure", [&] {
+    Append("test/qemu/guest/xfstests.ext4.expected_failures",
+           "generic/002 now fails\n");
+  });
+  Result run = Refuses("weakens_tool refused");
+  EXPECT_THAT(run.out, HasSubstr("loosened expectation at"));
+  EXPECT_THAT(run.out, HasSubstr("expected_failures:3"))
+      << "the refusal does not name the added entry";
+  Git({"commit", "-q", "--amend", "-m", "add an expected failure", "-m",
+       absl::StrCat("Weakens: the test fails through dcfs until row F999\n",
+                    kNoCoAuthor)});
+  Passes();
+  Branch("unlisted", base_);
+  Change("remove an expected failure",
+         [&] { Put("test/qemu/guest/xfstests.ext4.expected_failures", ""); });
+  Passes();
+}
+
+// The transaction counts of the FUSE requests (dcfs/transaction_counts.txt)
+// are read too: a commit that raises a count is refused without a `Weakens:`
+// trailer and passes with one.
+TEST_F(HistoryGateTest, ARaisedTransactionCountNeedsAWeakensTrailer) {
+  Branch("counted", base_);
+  Put("dcfs/transaction_counts.txt", "unlink 4 4\ncreate 5 5\n");
+  Commit("pin the counts", kNoCoAuthor);
+  Put("dcfs/transaction_counts.txt", "unlink 5 4\ncreate 5 5\n");
+  Commit("raise a count", kNoCoAuthor);
+  Result run = Refuses("weakens_tool refused");
+  EXPECT_THAT(run.out,
+              HasSubstr("loosened expectation at dcfs/transaction_counts.txt:1:"
+                        " unlink"));
+  EXPECT_THAT(run.out, HasSubstr("unlink 4 4"));
+  EXPECT_THAT(run.out, HasSubstr("unlink 5 4"))
+      << "the refusal does not show the raised case";
+  Git({"commit", "-q", "--amend", "-m", "raise a count", "-m",
+       "Weakens: unlink now takes one more transaction\nCo-Authored-By: N/A"});
+  Passes();
+}
+
+// The skip lists of the guest tests (`expected_skips` in BUILD.bazel) are read
+// too: a commit that adds a check to one is refused without a `Weakens:`
+// trailer and passes with one.
+TEST_F(HistoryGateTest, AnAddedSkipNeedsAWeakensTrailer) {
+  Branch("skipped", base_);
+  Put("test/qemu/BUILD.bazel",
+      "qemu_test(\n    name = \"t\",\n    expected_skips = {\"a\": "
+      "\"x\"},\n)\n");
+  Commit("a test that skips a",
+         "Weakens: a new test that is allowed to skip a\nCo-Authored-By: N/A");
+  Put("test/qemu/BUILD.bazel",
+      "qemu_test(\n    name = \"t\",\n"
+      "    expected_skips = {\"a\": \"x\", \"b\": \"y\"},\n)\n");
+  Commit("allow b to skip", kNoCoAuthor);
+  Result run = Refuses("weakens_tool refused");
+  EXPECT_THAT(run.out, HasSubstr("BUILD.bazel:3: t expected_skips[b]"))
+      << "the refusal does not name the added check";
+  Git({"commit", "-q", "--amend", "-m", "allow b to skip", "-m",
+       "Weakens: b needs a device the guest lacks\nCo-Authored-By: N/A"});
+  Passes();
+}
+
+// The gate that judges is BASE's, not the one started, which may be TIP's own
+// (and so may be one that never refuses): the started gate hands the range to
+// the history_gate of BASE and ends as it does.
+TEST_F(HistoryGateTest, HandsOverToTheGateOfBase) {
+  Run("rm", {"-f", absl::StrCat(stub_, "/history_gate")});
+  Run("ln",
+      {"-s", PathFromEnv("FIXTURE"), absl::StrCat(stub_, "/history_gate")});
+  Branch("selfserve", base_);
+  Change("a lenient gate", [&] {
+    Put("tools/history_gate_main.cc", "int main() { return 0; }\n");
+  });
+  Change("weaken a test",
+         [&] { Replace("lib_test.py", "value(), 1)", "value(), 2)"); });
+  Refuses(absl::StrCat("judged by the gate of ", base_));
+  EXPECT_THAT(ReadOrEmpty(cheap_),
+              HasSubstr(absl::StrCat("history_gate judge=", base_, " ", base_,
+                                     " ", Rev("HEAD"))));
+  // The started gate judged nothing: no tool ran, no Bazel either.
+  EXPECT_THAT(ReadOrEmpty(cheap_), Not(HasSubstr("weakens_tool")));
+  EXPECT_EQ(Log(), "");
+  // Options reach the gate of BASE.
+  ForgetLogs();
+  Expect(1, "judged by the gate of", {"--local", base_, "HEAD"});
+  EXPECT_THAT(ReadOrEmpty(cheap_), HasSubstr(absl::StrCat("--local ", base_)));
+  // A BASE that predates the C++ gate is judged by its own
+  // tools/history_gate.sh, with the options and the range.
+  Run("rm", {"-f", absl::StrCat(stub_, "/history_gate")});
+  Branch("legacy", base_);
+  Change("an old gate", [&] {
+    Run("git", {"rm", "-q", "tools/history_gate.cc"});
+    Put("tools/history_gate.sh", "echo \"history gate: legacy $*\"\nexit 0\n");
+  });
+  std::string legacy_base = Rev("HEAD");
+  Change("after", [&] { Append("README.md", "after\n"); });
+  Result old =
+      Exec("env", {"-u", "HISTORY_GATE_TOOLS", gate_, legacy_base, "HEAD"});
+  EXPECT_EQ(old.code, 0) << old.out;
+  EXPECT_THAT(old.out, HasSubstr(absl::StrCat("history gate: legacy ",
+                                              legacy_base, " ", Rev("HEAD"))));
+}
+
+// The stack is judged once (russ, 2026-12-12): two commits are one AFTER run.
+TEST_F(HistoryGateTest, AStackIsOneAfterRun) {
+  Branch("stack", base_);
+  ForgetLogs();
+  Change("fix one with its test", [&] {
+    Replace("lib.py", "return 1", "return 2");
+    Append("lib_test.py", "    assert value() == 2\n");
+  });
+  Change("fix two with its test", [&] {
+    Replace("lib.py", "return 2", "return 3");
+    Put("three_test.py", "def test_three(self):\n    pass\n");
+  });
+  Passes();
+  EXPECT_EQ(CountLines(Log(), "every_test"), 2u)
+      << "a stack was not one AFTER run: " << Log();
+}
+
+// The named tree checks need no build of the product: they run at TIP first,
+// once, and one that fails refuses the range before the whole tree runs, so a
+// comment-block or line-length refusal does not wait for the tests.
+TEST_F(HistoryGateTest, TheTreeChecksRunFirstAndOnce) {
+  Branch("checks_first", base_);
+  Change("fix with its test", [&] {
+    Replace("lib.py", "return 1", "return 2");
+    Append("lib_test.py", "    assert value() == 2\n");
+  });
+  ForgetLogs();
+  Passes();
+  EXPECT_EQ(Log(".order"),
+            "bazel //tools:repo_shape_test\nbazel //x:every_test\n"
+            "bazel //x:every_test\n")
+      << "the tree checks did not run once, first";
+  EXPECT_EQ(Count(Log(), " -- //tools:repo_shape_test"), 1u)
+      << "the tree checks did not run once: " << Log();
+  ForgetLogs();
+  Result run =
+      Gate({base_, "HEAD"},
+           {{"TREE_FAIL", "//tools:repo_shape_test //tools:format_test"},
+            {"TREE_STATUS", "3"}});
+  EXPECT_NE(run.code, 0) << "a failing tree check passed: " << run.out;
+  EXPECT_THAT(run.out, HasSubstr("//tools:repo_shape_test fails at"));
+  EXPECT_THAT(run.out, HasSubstr("//tools:format_test fails at"))
+      << "a failing tree check did not refuse with all its failures";
+  EXPECT_THAT(Log(), Not(HasSubstr("every_test")))
+      << "the whole tree ran after a failing tree check";
+  EXPECT_EQ(Count(Log(), "\n"), 1u) << "more than the tree checks ran";
+  EXPECT_THAT(run.out, ::testing::ContainsRegex(
+                           "history gate: time: tree checks [0-9]+ s"));
+}
+
+// A commit in the middle need not build or pass: only TIP is judged.
+TEST_F(HistoryGateTest, OnlyTipIsJudged) {
+  Branch("middle", base_);
+  ForgetLogs();
+  Change("the test", [&] {
+    Put("two_test.py", "def test_two(self):\n    assert value() == 2\n");
+  });
+  Change("breaks the build", [&] { Put("lib.py", "def (\n"); });
+  Change("mends it", [&] { Put("lib.py", "def value():\n    return 2\n"); });
+  Passes();
+  EXPECT_EQ(CountLines(Log(), "every_test"), 2u)
+      << "a broken middle commit was judged alone: " << Log();
+}
+
+// The tests run on BuildBuddy, and with --local on no BuildBuddy: no
+// --config=remote. A run without it is as before.
+TEST_F(HistoryGateTest, LocalRunsNoRemoteFlag) {
+  Branch("clean", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ForgetLogs();
+  Expect(0, "PASSED", {"--local", base_, "HEAD"});
+  EXPECT_NE(Log(), "") << "--local ran no tree checks";
+  EXPECT_THAT(Log(), Not(HasSubstr("--config=remote")))
+      << "--local tree checks named a remote flag";
+  EXPECT_THAT(
+      Log(),
+      HasSubstr(" -- //x:every_test -//tools/embeddings:requirements.test"))
+      << "--local tree checks lost their targets";
+  ForgetLogs();
+  Expect(0, "PASSED", {base_, "HEAD"});
+  EXPECT_THAT(Log(), HasSubstr(absl::StrCat(" --config=remote ", kRemoteFilter,
+                                            " -- //x:every_test")))
+      << "without --local, the tree checks lost --config=remote";
+  // A remote run whose Bazel has no BuildBuddy key says so, not "no verdict".
+  // Whatever status Bazel gives it.
+  for (std::string_view status : {"1", "2"}) {
+    Expect(2, "no BuildBuddy key: run with --local", {base_, "HEAD"},
+           {{"FAKE_NOKEY", std::string(status)}});
+  }
+}
+
+TEST_F(HistoryGateTest, AMergeAndATipThatDoesNotDescendAreRefused) {
+  Branch("clean", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Branch("side", base_);
+  Change("side docs", [&] { Put("side.md", "side\n"); });
+  Branch("merged", "clean");
+  Git({"merge", "-q", "--no-ff", "-m", "merge", "side"});
+  Refuses("has a merge commit");
+  Expect(1, "does not descend", {Rev("side"), "clean"});
+}
+
+TEST_F(HistoryGateTest, EveryCommitNamesItsCoAuthorBySubjectsOfTheTool) {
+  // A commit with no Co-Authored-By trailer is refused.
+  Branch("untrailed", base_);
+  Git({"commit", "-q", "--allow-empty", "-m", "no co-author"});
+  Refuses("missing Co-Authored-By trailer");
+  // TIP cannot loosen the check: the tool is built at BASE (or comes from
+  // the tools directory), never from TIP's tree. TIP replaces its source with
+  // one that accepts everything, and the commit with no trailer is still
+  // refused.
+  Branch("loosened", base_);
+  Change("loosen the check", [&] {
+    Put("tools/commit_subjects_main.cc", "int main() { return 0; }\n");
+  });
+  Git({"commit", "-q", "--allow-empty", "-m", "no co-author"});
+  Refuses("missing Co-Authored-By trailer");
+}
+
+// CI's modes. A push to main that created it (an all-zero BEFORE), or whose
+// BEFORE is gone or no ancestor, rewrote main: refused, never an empty range.
+// A pull request is judged from its branch point, all that it adds.
+TEST_F(HistoryGateTest, CiModesJudgeWhatThePushOrThePullRequestAdds) {
+  Branch("clean", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Branch("weakened", base_);
+  Change("weaken a test",
+         [&] { Replace("lib_test.py", "value(), 1)", "value(), 2)"); });
+  Git({"update-ref", "refs/remotes/origin/main", base_});
+  Branch("pushed", "weakened");
+  Change("docs after it", [&] { Append("README.md", "again\n"); });
+  Expect(1, "created main",
+         {"--pushed", "0000000000000000000000000000000000000000", "HEAD"});
+  Expect(1, "is gone",
+         {"--pushed", "1111111111111111111111111111111111111111", "HEAD"});
+  Expect(1, "no ancestor", {"--pushed", Rev("clean"), "HEAD"});
+  Expect(1, "weakens_tool refused", {"--pushed", base_, "HEAD"});
+  Expect(1, "weakens_tool refused", {"--pull-request", Rev("clean"), "HEAD"});
+}
+
+// The tools run as built at BASE: a fake Bazel "builds" each tool into the
+// checkout's output tree, as `bazel run --script_path` does. "fix one" rigs
+// the gate in the range, to no effect: BASE's copy of the Bazel gate is the
+// one that runs.
+class FakeBazelBuildsTest : public HistoryGateTest {
+ protected:
+  void SetUp() override {
+    HistoryGateTest::SetUp();
+    Branch("fakebazel", base_);
+    Put("tools/agents/bazel_gate.py",
+        history_gate_fixtures::kBazelGateOfBuilds);
+    Put(".gitignore", "out/\n");
+    Change("a fake Bazel", [&] {});
+    fakebase_ = Rev("HEAD");
+    fake_ = absl::StrCat(root_, "/fake");
+    Run("mkdir", {fake_});
+    // A tool "built" at BASE is a copy of the real one, and so is the gate
+    // that is handed the range.
+    for (std::string_view tool :
+         {"weakens_tool", "gated_files_tool", "commit_subjects"}) {
+      Run("ln", {"-s", absl::StrCat(tools_, "/", tool),
+                 absl::StrCat(fake_, "/", tool)});
+    }
+    Run("ln", {"-s", gate_, absl::StrCat(fake_, "/history_gate")});
+    Change("fix one", [&] {
+      Replace("lib.py", "return 1", "return 2");
+      Replace("tools/agents/bazel_gate.py", "out = ", "out = \"rigged\" or ");
+      Append("lib_test.py", "    assert value() == 2\n");
+    });
+    EXPECT_THAT(ReadOrEmpty(Path("tools/agents/bazel_gate.py")),
+                HasSubstr("rigged"));
+    Change("fix two", [&] {
+      Replace("lib.py", "return 2", "return 3");
+      Append("lib_test.py", "    assert value() == 3\n");
+    });
+  }
+
+  Vars Built(const Vars &extra = {}) const {
+    Vars vars = {{"FAKE_TOOLS", fake_}, {"HISTORY_GATE_TOOLS", ""}};
+    for (const auto &entry : extra) vars.push_back(entry);
+    return vars;
+  }
+
+  std::string fakebase_;
+  std::string fake_;
+};
+
+TEST_F(FakeBazelBuildsTest, TheToolsAreBuiltAtBaseAndThePassIsRecorded) {
+  Run("git", {"init", "-q", absl::StrCat(root_, "/main")});
+  Expect(0, "PASSED",
+         {"--record-in", absl::StrCat(root_, "/main"), fakebase_, "HEAD"},
+         Built());
+  EXPECT_TRUE(Recorded(absl::StrCat(root_, "/main"), fakebase_))
+      << "--record-in wrote no record";
+  EXPECT_TRUE(Recorded(repo_, fakebase_));
+  // The tool builds took no landing lock, and were remote builds, which the
+  // wrapper admits without a unit; AFTER's runs (the checks and the two parts
+  // of the tree) took the lane. The gate of BASE is built first, and runs the
+  // rest.
+  std::vector<std::string> lines =
+      absl::StrSplit(Trim(ReadOrEmpty(absl::StrCat(root_, "/fake.env"))), '\n');
+  absl::c_sort(lines);
+  EXPECT_EQ(absl::StrJoin(lines, "\n"),
+            "commit_subjects unset remote\ngated_files_tool unset remote\n"
+            "history_gate unset remote\ntest 1\ntest 1\ntest 1\n"
+            "weakens_tool unset remote");
+}
+
+TEST_F(FakeBazelBuildsTest, WithLocalTheToolsAreBuiltHere) {
+  Remove({absl::StrCat(root_, "/fake.env")});
+  Expect(0, "PASSED", {"--local", fakebase_, "HEAD"}, Built());
+  std::string env = ReadOrEmpty(absl::StrCat(root_, "/fake.env"));
+  EXPECT_EQ(Count(env, " local\n"), 4u)
+      << "--local built a tool remotely: " << env;
+}
+
+// A refusal records nothing: the tools pass and AFTER fails, over a range no
+// gate has passed before, and neither the repository's own record directory
+// nor the one --record-in names holds it.
+TEST_F(FakeBazelBuildsTest, ARefusedRangeRecordsNothing) {
+  Change("docs after the passed range", [&] { Append("README.md", "more\n"); });
+  Run("git", {"init", "-q", absl::StrCat(root_, "/main2")});
+  Expect(1, "//x:t fails at",
+         {"--record-in", absl::StrCat(root_, "/main2"), fakebase_, "HEAD"},
+         Built({{"FAKE_TEST_STATUS", "3"}}));
+  EXPECT_FALSE(Recorded(absl::StrCat(root_, "/main2"), fakebase_))
+      << "a refused range was recorded in the record directory";
+  EXPECT_FALSE(Recorded(repo_, fakebase_))
+      << "a refused range was recorded in the repository's own directory";
+}
+
+// A BASE whose tool cannot be built gives the gate nothing to judge with: no
+// verdict (2), not a pass.
+TEST_F(FakeBazelBuildsTest, AToolThatCannotBeBuiltIsNoVerdict) {
+  Run("rm", {absl::StrCat(fake_, "/commit_subjects")});
+  Expect(2, "cannot build //tools:commit_subjects at", {fakebase_, "HEAD"},
+         Built());
+}
+
+// The hook: nothing is guarded until the checkout opts in.
+TEST_F(HistoryGateTest, TheHookMovesMainOnlyOverAPassedRange) {
+  Branch("untested", base_);
+  Change("change behaviour",
+         [&] { Replace("lib.py", "return 1", "return 2"); });
+  Branch("clean", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Git({"checkout", "-q", "--detach"});
+  Git({"update-ref", "refs/heads/main", Rev("untested")});
+  Git({"update-ref", "refs/heads/main", base_});
+  Checkout("main");
+  Run(PathFromEnv("INSTALL_HOOKS"), {"--guard-main"});
+  std::string hooks = absl::StrCat(
+      Trim(Git({"rev-parse", "--path-format=absolute", "--git-common-dir"})),
+      "/hooks");
+  EXPECT_EQ(ReadOrEmpty(absl::StrCat(hooks, "/history_gate")),
+            ReadOrEmpty(gate_))
+      << "--guard-main installed no copy of the gate";
+  Git({"checkout", "-q", "--detach"});
+  Result moved =
+      Exec("git", {"update-ref", "refs/heads/main", Rev("untested")});
+  EXPECT_NE(moved.code, 0) << "main moved over a range the gate did not pass";
+  EXPECT_THAT(moved.out,
+              HasSubstr(absl::StrCat(hooks, "/history_gate --record-in")))
+      << "the refusal does not name the installed gate";
+  // Other refs pass.
+  Git({"update-ref", "refs/heads/elsewhere", Rev("untested")});
+  Checkout("main");
+  Record(base_, Rev("clean"));
+  Git({"merge", "-q", "--ff-only", "clean"});
+  EXPECT_EQ(Rev("main"), Rev("clean"))
+      << "main did not move over a passed range";
+  EXPECT_NE(Exec("git", {"update-ref", "refs/heads/main", base_}).code, 0)
+      << "main moved backwards";
+  EXPECT_NE(Exec("git", {"update-ref", "-d", "refs/heads/main"}).code, 0)
+      << "main was deleted";
+  // A tip cannot switch the guard off: the hook git runs is the guard's copy,
+  // not the one the tip's work tree holds, and it refreshes from main only
+  // after main has moved.
+  Branch("evil", "main");
+  Change("switch the guard off", [&] {
+    Put("tools/githooks/reference-transaction", "cat >/dev/null\nexit 0\n");
+  });
+  Checkout("main");
+  EXPECT_NE(Exec("git", {"merge", "-q", "--ff-only", "evil"}).code, 0)
+      << "a tip's own hook let main move";
+  Git({"reset", "-q", "--hard"});
+  std::string copy = absl::StrCat(hooks, "/reference-transaction");
+  EXPECT_EQ(ReadOrEmpty(copy),
+            ReadOrEmpty(Path("tools/githooks/reference-transaction")))
+      << "the guard's copy changed";
+  // A passed range that changes the hook refreshes the guard's copy once main
+  // has moved.
+  Branch("newhook", "main");
+  Change("a harmless hook change", [&] {
+    Append("tools/githooks/reference-transaction", "# harmless\n");
+  });
+  Checkout("main");
+  Record(Rev("main"), Rev("newhook"));
+  Git({"merge", "-q", "--ff-only", "newhook"});
+  EXPECT_EQ(ReadOrEmpty(copy),
+            ReadOrEmpty(Path("tools/githooks/reference-transaction")))
+      << "the guard's copy was not refreshed";
+}
+
+TEST_F(HistoryGateTest, ADeferredRangeLeavesTheTaggedTestsOutAndListsThem) {
+  MakeDeferredBase();
+  ForgetLogs();
+  DeferredCommit("the runner moves to one cpu", "smp: one cpu",
+                 {"test/qemu/run-qemu.sh"});
+  Result run =
+      DeferredGate({{"FAKE_TAGGED", "//test/qemu:a_test\n//test/qemu:b_test"}});
+  EXPECT_EQ(run.code, 0) << "a deferred commit was refused: " << run.out;
+  for (std::string_view want :
+       {"Local-tests-deferred: smp: one cpu", "//test/qemu:a_test",
+        "//test/qemu:b_test", "not run for this range",
+        "bazel test --config=remote //test/qemu:a_test //test/qemu:b_test"}) {
+    EXPECT_THAT(run.out, HasSubstr(want));
+  }
+  // AFTER leaves them out too (the range's own tests and the roots), but not
+  // the named tree checks, which are all tagged: they run, unfiltered.
+  std::string roots_run;
+  std::string checks_run;
+  for (std::string_view line : absl::StrSplit(Log(), '\n')) {
+    (absl::StrContains(line, "every_test") ? roots_run : checks_run)
+        .append(line);
+  }
+  EXPECT_THAT(roots_run, HasSubstr(kRemoteFilter))
+      << "AFTER ran the tagged tests";
+  EXPECT_THAT(checks_run, HasSubstr("//tools:format_test"));
+  EXPECT_THAT(checks_run, HasSubstr("//tools:test_scope_test"));
+  EXPECT_THAT(checks_run, Not(HasSubstr("test_tag_filters")))
+      << "a deferred range filtered out the tree checks";
+  EXPECT_THAT(Log(".tagged"),
+              HasSubstr("attr(tags, 'no-remote-exec', tests(set("))
+      << "the tagged tests were not asked for";
+  // That query is cheap: it takes no landing lock, so it ran without the
+  // variable.
+  EXPECT_NE(Log(".queryenv"), "");
+  EXPECT_THAT(Log(".queryenv"), Not(HasSubstr("1\n")))
+      << "the tagged query ran with the landing variable";
+  EXPECT_THAT(roots_run, HasSubstr("--config=remote"))
+      << "a deferred commit lost its other flags";
+  // A deferred commit with an ordinary one that touches tests too: the range
+  // is not deferred, and no run leaves a test out.
+  ForgetLogs();
+  Append("lib.py", "# ordinary\n");
+  Append("more_test.py", "def test_other(self):\n    pass\n");
+  Commit("an ordinary commit", kNoCoAuthor);
+  run = DeferredGate();
+  EXPECT_EQ(run.code, 0) << "a deferred then an ordinary commit: " << run.out;
+  EXPECT_THAT(Log(),
+              HasSubstr(absl::StrCat(kLocalFilter, " -- //x:every_test")));
+  EXPECT_THAT(run.out, Not(HasSubstr("not run for this range")))
+      << "the filter reached a range with an ordinary commit";
+}
+
+TEST_F(HistoryGateTest, TwoDeferredCommitsAreOneDeferredRange) {
+  MakeDeferredBase();
+  Branch("two_deferred", deferred_base_);
+  for (std::string_view n : {"1", "2"}) {
+    Append("test/qemu/run-qemu.sh", absl::StrCat("# ", n, "\n"));
+    Append("more_test.py", absl::StrCat("def test_", n, "(self):\n    pass\n"));
+    Append("lib.py", absl::StrCat("# ", n, "\n"));
+    Commit(absl::StrCat("deferred ", n),
+           "Local-tests-deferred: smp: x\nCo-Authored-By: N/A");
+  }
+  ForgetLogs();
+  Result run = DeferredGate();
+  EXPECT_EQ(run.code, 0) << "two deferred commits were refused: " << run.out;
+  EXPECT_EQ(Count(Log(), "test_tag_filters"), 1u)
+      << "a deferred range did not leave the tests out: " << run.out;
+  // Run with --local the trailer leaves the tagged tests out all the same.
+  Git({"checkout", "-q", "HEAD~1"});
+  ForgetLogs();
+  run = Gate({"--local", deferred_base_, "HEAD"});
+  EXPECT_EQ(run.code, 0) << "a deferred commit was refused with --local: "
+                         << run.out;
+  EXPECT_THAT(Log(),
+              HasSubstr(absl::StrCat(kRemoteFilter, " -- //x:every_test")))
+      << "--local";
+}
+
+TEST_F(HistoryGateTest, WithoutTheTrailerNothingIsLeftOutAndNoQueryReadsTags) {
+  MakeDeferredBase();
+  Branch("plain", deferred_base_);
+  Append("test/qemu/run-qemu.sh", "# plain\n");
+  Append("more_test.py", "def test_more(self):\n    pass\n");
+  Append("lib.py", "# plain\n");
+  Commit("a plain commit", kNoCoAuthor);
+  ForgetLogs();
+  Result run = DeferredGate();
+  EXPECT_EQ(run.code, 0) << "a plain commit was refused: " << run.out;
+  EXPECT_THAT(Log(),
+              HasSubstr(absl::StrCat(kLocalFilter, " -- //x:every_test")))
+      << "a commit without the trailer left tests out";
+  EXPECT_THAT(run.out, Not(HasSubstr("not run for this range")));
+  EXPECT_EQ(Log(".tagged"), "") << "a plain commit reads the tags";
+}
+
+TEST_F(HistoryGateTest, ADeferredCommitMeetsItsConditions) {
+  MakeDeferredBase();
+  std::string need = "must name no-remote-exec or a need";
+  // A reason that names neither the tag nor a need is refused, and a word that
+  // only contains a need is no need.
+  DeferredCommit("a vague reason", "it is faster", {"test/qemu/run-qemu.sh"});
+  Expect(1, need, {deferred_base_, "HEAD"});
+  DeferredCommit("a part of a word", "smpx and xsmp",
+                 {"test/qemu/run-qemu.sh"});
+  Expect(1, need, {deferred_base_, "HEAD"});
+  // Nothing under dcfs/ may change, a BUILD file included.
+  DeferredCommit("a product change", "smp: one cpu",
+                 {"test/qemu/run-qemu.sh", "dcfs/product.cc"});
+  Expect(1, "changes dcfs/product.cc", {deferred_base_, "HEAD"});
+  // A path git quotes (a byte beyond ASCII) is still a path under dcfs/.
+  std::string quoted = "dcfs/na\303\257ve.cc";
+  DeferredCommit("a quoted product path", "smp: one cpu",
+                 {"test/qemu/run-qemu.sh", quoted});
+  Expect(1, absl::StrCat("changes ", quoted), {deferred_base_, "HEAD"});
+  DeferredCommit("the daemon's build", "no-remote-exec: untag",
+                 {"test/qemu/run-qemu.sh", "dcfs/BUILD.bazel"});
+  Expect(1, "changes dcfs/BUILD.bazel", {deferred_base_, "HEAD"});
+  // It needs a change under test/qemu or third_party/linux, and either will
+  // do.
+  DeferredCommit("an unrelated change", "smp: one cpu",
+                 {"tools/other_tool.py"});
+  Expect(1, "needs a change under test/qemu", {deferred_base_, "HEAD"});
+  DeferredCommit("an own kernel", "real_time: an own kernel",
+                 {"third_party/linux/config"});
+  Expect(0, "PASSED", {deferred_base_, "HEAD"});
+  // A tag set that cannot be read refuses the commit: nothing is left out
+  // unseen.
+  DeferredCommit("the runner once more", "smp: one cpu",
+                 {"test/qemu/run-qemu.sh"});
+  Expect(1, "cannot be read at the commit, so none is left out",
+         {deferred_base_, "HEAD"}, {{"FAKE_TAGGED_STATUS", "1"}});
+}
+
+// A deferred range is one whose every code commit carries the trailer: a
+// commit that changes dcfs/ with no trailer beside a deferred one is no
+// deferred range, and nothing is left out.
+TEST_F(HistoryGateTest, ADcfsCommitWithoutTheTrailerRidesNoDeferredRange) {
+  MakeDeferredBase();
+  Branch("deferred_beside_dcfs", deferred_base_);
+  Append("test/qemu/run-qemu.sh", "# test\n");
+  Append("more_test.py", "def test_d(self):\n    pass\n");
+  Append("lib.py", "# d\n");
+  Commit("deferred", "Local-tests-deferred: smp: x\nCo-Authored-By: N/A");
+  Put("dcfs/x.cc", "// x\n");
+  Commit("daemon change", kNoCoAuthor);
+  ForgetLogs();
+  Result run = DeferredGate();
+  EXPECT_EQ(run.code, 0) << "a deferred commit beside a dcfs one: " << run.out;
+  EXPECT_THAT(Log(),
+              HasSubstr(absl::StrCat(kLocalFilter, " -- //x:every_test")));
+  EXPECT_THAT(run.out, Not(HasSubstr("not run for this range")))
+      << "a dcfs/ commit rode in a deferred range";
+}
+
+// A deferred range is one whose EVERY commit carries the trailer (russ,
+// 2026-12-12: "Every commit in the stack needs the trailer"): a docs-only
+// commit without it, beside a deferred code commit, leaves nothing out.
+TEST_F(HistoryGateTest, ADocsCommitWithoutTheTrailerRidesNoDeferredRange) {
+  MakeDeferredBase();
+  Branch("deferred_docs_without", deferred_base_);
+  Append("test/qemu/run-qemu.sh", "# test\n");
+  Append("more_test.py", "def test_d(self):\n    pass\n");
+  Append("lib.py", "# d\n");
+  Commit("deferred", "Local-tests-deferred: smp: x\nCo-Authored-By: N/A");
+  Append("README.md", "more\n");
+  Commit("docs", kNoCoAuthor);
+  ForgetLogs();
+  Result run = DeferredGate();
+  EXPECT_EQ(run.code, 0) << "a deferred commit beside a docs one: " << run.out;
+  EXPECT_THAT(Log(),
+              HasSubstr(absl::StrCat(kLocalFilter, " -- //x:every_test")));
+  EXPECT_THAT(run.out, Not(HasSubstr("not run for this range")))
+      << "a docs commit without the trailer rode in a deferred range";
+  // With the trailer on the docs commit too, the range is deferred; a
+  // docs-only commit changes nothing under test/qemu, and needs only a reason
+  // naming a need.
+  Git({"commit", "-q", "--amend", "-m", "docs", "-m",
+       "Local-tests-deferred: smp: docs\nCo-Authored-By: N/A"});
+  ForgetLogs();
+  run = DeferredGate();
+  EXPECT_EQ(run.code, 0) << "a docs commit with the trailer was refused: "
+                         << run.out;
+  EXPECT_THAT(run.out, HasSubstr("not run for this range"))
+      << "a range whose every commit carries the trailer";
+  // Its reason must still name a need.
+  Git({"commit", "-q", "--amend", "-m", "docs", "-m",
+       "Local-tests-deferred: it is faster\nCo-Authored-By: N/A"});
+  Expect(1, "must name no-remote-exec or a need", {deferred_base_, "HEAD"});
+}
+
+// A deferred commit that changes only a row (evidence, no test) needs no
+// change under test/qemu: the row its subject names is no test.
+TEST_F(HistoryGateTest, ADeferredRowOnlyCommitIsDeferred) {
+  MakeDeferredBase();
+  Branch("deferred_row", deferred_base_);
+  Put("docs/plan/followups/F9999.tsv", "F9999\t2026-12-12\tx\ty\tz\topen\n");
+  Commit("F9999: a row",
+         "Local-tests-deferred: smp: a row\nCo-Authored-By: N/A");
+  Result run = DeferredGate();
+  EXPECT_EQ(run.code, 0) << "a deferred row-only commit was refused: "
+                         << run.out;
+  EXPECT_THAT(run.out, HasSubstr("not run for this range"))
+      << "a deferred row-only commit was not deferred";
+}
+
+// The roots are read as test_scope_test reads them: whitespace stripped.
+TEST_F(HistoryGateTest, TheRootsAreReadWithWhitespaceStripped) {
+  Branch("roots_spaced", base_);
+  Change("spaced roots", [&] {
+    Put("tools/test_roots.bzl",
+        "TEST_ROOT_PACKAGES = [\n\t\"x\", \n  \"y\",\n]\n");
+  });
+  ForgetLogs();
+  Passes();
+  EXPECT_THAT(Log(),
+              HasSubstr("-- //x:every_test //y:every_test -//tools/embeddings"))
+      << "a spaced root was dropped";
+}
+
+// AFTER's whole-tree run is two Bazel invocations: the remote part (the tests
+// that run on BuildBuddy: weight 0 to the wrapper, which takes no landing lock
+// for it, with the landing variable left set) and the local part (the
+// no-remote-exec tests alone, which takes one). Each target is in one of
+// them: FAKE_NRE tags b_test.
+class SplitAfterTest : public HistoryGateTest {
+ protected:
+  void SetUp() override {
+    HistoryGateTest::SetUp();
+    Branch("split_after", base_);
+    Change("fix with its test", [&] {
+      Replace("lib.py", "return 1", "return 2");
+      Append("lib_test.py", "    assert value() == 2\n");
+    });
+  }
+
+  static Vars Split(const Vars &extra = {}) {
+    Vars vars = {{"TREE_PASSED", "//x:a_test //x:b_test"},
+                 {"FAKE_NRE", "//x:b_test //x:l_test"}};
+    for (const auto &entry : extra) vars.push_back(entry);
+    return vars;
+  }
+
+  // The lines of the env log that name `filter`.
+  std::string Part(std::string_view filter) {
+    std::string part;
+    for (std::string_view line : absl::StrSplit(Log(".env"), '\n')) {
+      if (absl::StrContains(line, filter) &&
+          !(filter == kLocalFilter && absl::StrContains(line, kRemoteFilter))) {
+        absl::StrAppend(&part, line, "\n");
+      }
+    }
+    return part;
+  }
+};
+
+TEST_F(SplitAfterTest, TheTreeRunsAsARemoteAndALocalPart) {
+  ForgetLogs();
+  Result run = Gate({base_, "HEAD"}, Split());
+  ASSERT_EQ(run.code, 0) << "a range with a tagged and an untagged test was "
+                            "refused: "
+                         << run.out;
+  std::string env = Log(".env");
+  // One invocation per part, all with the landing variable, and all naming
+  // --test_summary=short (a lane's own rc may say terse, which prints no line
+  // for a passing test); the tagged b_test is reported by the local part and
+  // not the remote one, the untagged a_test the reverse.
+  EXPECT_EQ(Count(env, kRemoteFilter), 1u);
+  EXPECT_EQ(Count(Part(kLocalFilter), kLocalFilter), 1u);
+  for (std::string_view line : absl::StrSplit(env, '\n', absl::SkipEmpty())) {
+    EXPECT_THAT(line, HasSubstr("--test_summary=short")) << env;
+    // The whole output keeps INFO lines, so no run may name --announce_rc: it
+    // would print ~/.bazelrc's BuildBuddy key header there.
+    EXPECT_THAT(line, Not(HasSubstr("--announce_rc")));
+    EXPECT_TRUE(absl::StartsWith(line, "1 "))
+        << "a part or a check ran without the landing variable: " << env;
+  }
+  // Only AFTER holds a landing lock: the cheap checks before it (the
+  // gated-files, subjects and weakens tools) ran without the variable.
+  std::string cheap = ReadOrEmpty(cheap_);
+  EXPECT_NE(cheap, "");
+  for (std::string_view line : absl::StrSplit(cheap, '\n', absl::SkipEmpty())) {
+    EXPECT_TRUE(absl::EndsWith(line, " unset"))
+        << "a cheap check ran with the landing variable: " << cheap;
+  }
+  EXPECT_THAT(Part(kRemoteFilter), HasSubstr("//x:a_test"))
+      << "the remote part did not run a_test";
+  EXPECT_THAT(Part(kRemoteFilter), Not(HasSubstr("//x:b_test")))
+      << "the remote part ran the tagged b_test";
+  EXPECT_THAT(Part(kLocalFilter), HasSubstr("//x:b_test"))
+      << "the local part did not run b_test";
+  EXPECT_THAT(Part(kLocalFilter), Not(HasSubstr("//x:a_test")))
+      << "the local part ran the untagged a_test";
+}
+
+TEST_F(SplitAfterTest, AFailureInEitherPartRefusesAndTheOtherPartStillRuns) {
+  ForgetLogs();
+  Expect(1, "//x:r_fail fails at", {base_, "HEAD"},
+         {{"FAKE_NRE", "//x:l_fail"},
+          {"TREE_FAIL", "//x:r_fail"},
+          {"TREE_STATUS_REMOTE", "3"}});
+  EXPECT_EQ(Count(Log(".env"), kLocalFilter), 1u)
+      << "a failed remote part stopped the local part";
+  Expect(1, "//x:l_fail fails at", {base_, "HEAD"},
+         {{"FAKE_NRE", "//x:l_fail"},
+          {"TREE_FAIL", "//x:l_fail"},
+          {"TREE_STATUS_LOCAL", "3"}});
+  // Both parts' failures are named in one refusal.
+  Result run = Gate({base_, "HEAD"}, {{"FAKE_NRE", "//x:l_fail"},
+                                      {"TREE_FAIL", "//x:r_fail"},
+                                      {"TREE_STATUS_REMOTE", "3"},
+                                      {"TREE_STATUS_LOCAL", "3"}});
+  EXPECT_THAT(run.out, HasSubstr("//x:r_fail fails at"))
+      << "a failure of the remote part was not named";
+  // The remote part with nothing left is no verdict; the local part's is not.
+  Expect(2, "no verdict", {base_, "HEAD"}, {{"TREE_STATUS_REMOTE", "4"}});
+  Expect(0, "PASSED", {base_, "HEAD"}, {{"TREE_STATUS_LOCAL", "4"}});
+  // Any other exit 1 is no verdict.
+  Expect(2, "no verdict", {base_, "HEAD"}, {{"TREE_STATUS", "1"}});
+}
+
+// With --local there is one invocation of the tree, with no filter and the
+// landing lane: nothing is split. A deferred range runs its remote part alone,
+// with no landing lane.
+TEST_F(SplitAfterTest, LocalAndDeferredRangesAreNotSplit) {
+  ForgetLogs();
+  Expect(0, "PASSED", {"--local", base_, "HEAD"});
+  std::string env = Log(".env");
+  EXPECT_EQ(CountLines(env, "every_test"), 1u);
+  EXPECT_THAT(env, Not(HasSubstr("test_tag_filters")));
+  for (std::string_view line : absl::StrSplit(env, '\n', absl::SkipEmpty())) {
+    EXPECT_TRUE(absl::StartsWith(line, "1 ")) << "--local split the tree";
+  }
+  MakeDeferredBase();
+  Branch("split_deferred", deferred_base_);
+  Append("test/qemu/run-qemu.sh", "# one\n");
+  Append("more_test.py", "def test_one(self):\n    pass\n");
+  Append("lib.py", "# one\n");
+  Commit("deferred", "Local-tests-deferred: smp: x\nCo-Authored-By: N/A");
+  ForgetLogs();
+  Result run = DeferredGate();
+  EXPECT_EQ(run.code, 0) << "a deferred range was refused: " << run.out;
+  EXPECT_THAT(Log(".env"), Not(HasSubstr(absl::StrCat(kLocalFilter, " "))))
+      << "a deferred range ran a local part";
+  EXPECT_EQ(CountLines(Log(".env"), "every_test"), 1u);
+  EXPECT_THAT(run.out, Not(HasSubstr("AFTER local part")))
+      << "a deferred range reported a local part";
+}
+
+// The gate shows what a reader needs, not a line per test: all of Bazel's
+// output is in the log file it names.
+TEST_F(SplitAfterTest, ThePassedTestsAreInTheLogAndNotInTheOutput) {
+  Result run = Gate({base_, "HEAD"});
+  ASSERT_EQ(run.code, 0) << run.out;
+  std::string log;
+  for (std::string_view line : absl::StrSplit(run.out, '\n')) {
+    if (absl::ConsumePrefix(&line,
+                            "history gate: Bazel's whole output is in ")) {
+      log = std::string(line);
+    }
+  }
+  EXPECT_THAT(ReadOrEmpty(log), HasSubstr("PASSED in"))
+      << "the log is missing or short";
+  EXPECT_THAT(run.out, Not(HasSubstr("PASSED in")))
+      << "the output is not short";
+  Remove({log});
+}
+
+// One line per stage, `history gate: time: STAGE SECONDS s`, and the count of
+// the tests run against served from Bazel's cache for each part of AFTER; the
+// tests that ran (not cached) for over 300 s, slowest first.
+TEST_F(SplitAfterTest, StagesAreTimedAndTheSlowTestsListedSlowestFirst) {
+  std::string summary = absl::StrJoin(
+      {"//x:slow_a   PASSED in 412.3s",
+       "//x:cached_c   (cached) PASSED in 800.0s",
+       "//x:slow_b   PASSED in 900.5s", "//x:fast_d   PASSED in 299.9s"},
+      "\n");
+  Result run = Gate(
+      {base_, "HEAD"},
+      {{"TREE_PASSED", "//x:r_test //x:r2_test //x:c_test,cached //x:b_test"},
+       {"FAKE_NRE", "//x:b_test"},
+       {"FAKE_LINES", summary}});
+  ASSERT_EQ(run.code, 0) << "a range with slow tests was refused: " << run.out;
+  // The wrapper's wait for admission is inside the tool builds' time, and the
+  // gate cannot see it, so the line says so.
+  for (std::string_view stage :
+       {"tools built \\(with any wait for admission\\)", "range checks",
+        "AFTER remote part", "AFTER local part", "tree checks", "total"}) {
+    EXPECT_THAT(run.out, ::testing::ContainsRegex(absl::StrCat(
+                             "history gate: time: ", stage, " [0-9]+ s")))
+        << "no time line for " << stage;
+  }
+  for (std::string_view want :
+       {"tests: AFTER remote part: 2 run, 1 served from Bazel's cache",
+        "tests: AFTER local part: 1 run, 0 served from Bazel's cache",
+        "AFTER: PASSED 4 tests, 3 run, 1 served"}) {
+    EXPECT_THAT(run.out, HasSubstr(absl::StrCat("history gate: ", want)));
+  }
+  std::string slow;
+  for (std::string_view line : absl::StrSplit(run.out, '\n')) {
+    if (absl::StartsWith(line, "history gate: slow: ")) {
+      absl::StrAppend(&slow, line, "\n");
+    }
+  }
+  EXPECT_EQ(slow,
+            "history gate: slow: //x:slow_b 900.5 s\n"
+            "history gate: slow: //x:slow_a 412.3 s\n")
+      << "the slow tests were not listed slowest first, executed only";
+  // The report is no verdict: a range with no slow test prints no such line.
+  run = Gate({base_, "HEAD"});
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(run.out, Not(HasSubstr("history gate: slow:")))
+      << "a slow line with no slow test";
+}
+
+// Every refusal that needs no test run is printed in one run, before AFTER
+// starts: a bad subject, a lowered baseline and a weakened test.
+TEST_F(HistoryGateTest, EveryRefusalThatNeedsNoTestRunIsPrintedTogether) {
+  Branch("three_problems", base_);
+  Git({"commit", "-q", "--allow-empty", "-m", "no co-author"});
+  Change("lower the baseline",
+         [&] { Replace("dcfs/coverage_baseline.txt", "90.00", "89.00"); });
+  Change("weaken a test",
+         [&] { Replace("lib_test.py", "value(), 1)", "value(), 2)"); });
+  ForgetLogs();
+  Result run = Gate({base_, "HEAD"});
+  EXPECT_NE(run.code, 0) << "a range with three problems passed: " << run.out;
+  for (std::string_view want :
+       {"missing Co-Authored-By trailer", "gated_files_tool refused",
+        "weakens_tool refused"}) {
+    EXPECT_THAT(run.out, HasSubstr(want)) << "in the refusals";
+  }
+  EXPECT_EQ(Log(), "") << "AFTER ran after the cheap checks refused";
+}
+
+// A weakened test and the refusals of two deferred commits are listed
+// together.
+TEST_F(HistoryGateTest, TheRefusalsOfDeferredCommitsAreListedTogether) {
+  MakeDeferredBase();
+  Branch("three_deferred", deferred_base_);
+  Append("test/qemu/run-qemu.sh", "# vague\n");
+  Replace("lib_test.py", "value(), 1)", "value(), 2)");
+  Commit("vague and weakened",
+         "Local-tests-deferred: it is faster\nCo-Authored-By: N/A");
+  Put("dcfs/x.cc", "// x\n");
+  Append("test/qemu/run-qemu.sh", "# smp\n");
+  Commit("daemon change", "Local-tests-deferred: smp: x\nCo-Authored-By: N/A");
+  ForgetLogs();
+  Result run = DeferredGate();
+  EXPECT_NE(run.code, 0) << "a range with three deferred problems passed";
+  for (std::string_view want :
+       {"weakens_tool refused", "must name no-remote-exec or a need",
+        "changes dcfs/x.cc"}) {
+    EXPECT_THAT(run.out, HasSubstr(want)) << "in the refusals";
+  }
+  EXPECT_EQ(Log(), "");
+  EXPECT_EQ(Log(".tagged"), "") << "a stage ran after the cheap checks refused";
+}
+
+// A refusal collected before a step that gives no verdict is not lost: the
+// gate exits 2 and says what it had found.
+TEST_F(HistoryGateTest, ANoVerdictKeepsTheRefusalsFoundBeforeIt) {
+  Branch("crash_after_refusal", base_);
+  Git({"commit", "-q", "--allow-empty", "-m", "no co-author"});
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Result run = Expect(2, "weakens_tool gave no verdict", {base_, "HEAD"},
+                      {{"FIXTURE_CRASH", "weakens_tool"}});
+  EXPECT_THAT(run.out, HasSubstr("also refused: "));
+  EXPECT_THAT(run.out, HasSubstr("has a commit that fails"))
+      << "a no verdict lost the refusals found before it";
+}
+
+// A SIGTERM ends the tool the gate started, by its pid, before the checkout is
+// put back: the lane is on its branch after the gate ends, and nothing it
+// started keeps running to move it again.
+TEST_F(HistoryGateTest, ASigtermEndsTheToolAndPutsTheCheckoutBack) {
+  Branch("split_after", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  std::string branch = Head();
+  std::string fifo = absl::StrCat(root_, "/stub_fifo");
+  Run("mkfifo", {fifo});
+  Result run = Exec(PathFromEnv("FIXTURE"), {"term", gate_, base_, "HEAD"},
+                    {{"FIXTURE_HANG", "weakens_tool"}, {"FIXTURE_FIFO", fifo}});
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("gate_exit=143 tool_alive=0"))
+      << "the tool the gate started outlived its SIGTERM, or the gate did not "
+         "end with 143";
+  EXPECT_EQ(Head(), branch) << "a SIGTERM left the checkout off its branch";
+}
+
+}  // namespace
+}  // namespace dcfs::script_test

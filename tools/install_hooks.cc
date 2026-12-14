@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Enable tracked hooks locally; run with `bazel run //tools:install_hooks`.
+// `-- --guard-main`, in the main checkout only, also makes
+// tools/githooks/reference-transaction refuse to move main over a range the
+// history gate (tools/history_gate_main.cc) has not passed. Then the hooks run
+// from copies in GIT_COMMON_DIR/hooks, which a tip's work tree cannot replace
+// before main moves (the hook's header says why and how they are refreshed),
+// and the gate there is the binary built here: it runs BASE's own gate on a
+// range, so a copy that is older than main is still the right judge.
+
+// The commit-msg hook runs the commit_subjects binary this puts in
+// GIT_COMMON_DIR/dcfs-hooks, in every checkout it installs the hooks in.
+
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
+#include "dcfs/status.h"
+#include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
+#include "tools/environment.h"
+#include "tools/process_runner.h"
+
+namespace {
+
+namespace syscalls = dcfs::syscalls;
+
+constexpr char kUsage[] = "usage: install_hooks [--guard-main]\n";
+
+// Runs `argv` (argv[0] found on `path`) with its output the caller's own.
+absl::Status Run(std::string_view path, const std::vector<std::string> &argv) {
+  ASSIGN_OR_RETURN(std::string program,
+                   dcfs::command::Resolve(argv.front(), path));
+  ASSIGN_OR_RETURN(dcfs::ProgramRun run,
+                   dcfs::RunProgram(program, argv, dcfs::Capture::kNothing));
+  if (run.wait_status != 0) {
+    return dcfs::InternalErrorBuilder() << argv.front() << " failed";
+  }
+  return absl::OkStatus();
+}
+
+// `git ARGS`, standard output captured.
+absl::StatusOr<std::string> Git(std::string_view path,
+                                std::vector<std::string> args) {
+  args.insert(args.begin(), "git");
+  ASSIGN_OR_RETURN(std::string git, dcfs::command::Resolve("git", path));
+  ASSIGN_OR_RETURN(dcfs::ProgramRun run,
+                   dcfs::RunProgram(git, args, dcfs::Capture::kStdout));
+  if (run.wait_status != 0) {
+    return dcfs::InternalErrorBuilder() << "git " << args[1] << " failed";
+  }
+  return std::string(absl::StripAsciiWhitespace(run.output));
+}
+
+// Puts a copy of `from` at `to` in one rename: a gate that is running keeps
+// its own file.
+absl::Status Install(std::string_view path, const std::string &from,
+                     const std::string &to) {
+  std::string staged = absl::StrCat(to, ".new");
+  RETURN_IF_ERROR(Run(path, {"cp", "-L", from, staged}));
+  RETURN_IF_ERROR(syscalls::chmod(staged, 0755));
+  return syscalls::rename(staged, to);
+}
+
+absl::Status Install(std::string_view path, bool guard_main,
+                     const std::string &tools) {
+  if (!guard_main) {
+    // Git's own message says what is wrong outside a checkout.
+    RETURN_IF_ERROR(Run(path, {"git", "config", "--local", "core.hooksPath",
+                               "tools/githooks"}));
+  }
+  ASSIGN_OR_RETURN(
+      std::string common,
+      Git(path, {"rev-parse", "--path-format=absolute", "--git-common-dir"}));
+  std::string private_dir = absl::StrCat(common, "/dcfs-hooks");
+  RETURN_IF_ERROR(Run(path, {"mkdir", "-p", private_dir}));
+  RETURN_IF_ERROR(Install(path, absl::StrCat(tools, "/commit_subjects"),
+                          absl::StrCat(private_dir, "/commit_subjects")));
+  if (!guard_main) return absl::OkStatus();
+  std::string hooks = absl::StrCat(common, "/hooks");
+  RETURN_IF_ERROR(Run(path, {"mkdir", "-p", hooks}));
+  RETURN_IF_ERROR(Run(path, {"cp", "-R", "tools/githooks/.", hooks + "/"}));
+  RETURN_IF_ERROR(Install(path, absl::StrCat(tools, "/history_gate"),
+                          absl::StrCat(hooks, "/history_gate")));
+  RETURN_IF_ERROR(Run(path, {"git", "config", "--local", "--type=bool",
+                             "dcfs.guardMain", "true"}));
+  // pack-refs (which `git gc` runs) prunes main's loose ref in a transaction
+  // the hook cannot tell from main's deletion, so this checkout packs no refs.
+  RETURN_IF_ERROR(Run(path, {"git", "config", "--local", "--type=bool",
+                             "gc.packRefs", "false"}));
+  return Run(path, {"git", "config", "--local", "core.hooksPath", hooks});
+}
+
+}  // namespace
+
+// The standard library throws only on allocation failure, which this tool does
+// not handle (no catch: style 1.2).
+// NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
+int main(int argc, char **argv) {
+  std::string_view option = argc > 1 ? argv[1] : "";
+  if (argc > 2 || (!option.empty() && option != "--guard-main")) {
+    absl::FPrintF(stderr, "%s", kUsage);
+    return 2;
+  }
+  auto environment = dcfs::tools::ReadEnvironment();
+  if (!environment.ok()) {
+    absl::FPrintF(stderr, "install_hooks: %s\n",
+                  environment.status().ToString());
+    return 2;
+  }
+  // The binaries this installs sit beside this one, in the output tree of
+  // `bazel run` and in a test's runfiles.
+  absl::StatusOr<std::string> self = syscalls::readlink("/proc/self/exe");
+  if (!self.ok()) {
+    absl::FPrintF(stderr, "install_hooks: %s\n", self.status().ToString());
+    return 2;
+  }
+  std::string tools = self->substr(0, self->rfind('/'));
+  // Bazel's run command sets BUILD_WORKSPACE_DIRECTORY to the invoking
+  // checkout. git-config(1), core.hooksPath: relative paths use the hook's
+  // working directory.
+  auto workspace = environment->find("BUILD_WORKSPACE_DIRECTORY");
+  if (workspace != environment->end() && !workspace->second.empty()) {
+    if (absl::Status moved = syscalls::chdir(workspace->second); !moved.ok()) {
+      absl::FPrintF(stderr, "install_hooks: %s\n", moved.ToString());
+      return 2;
+    }
+  }
+  absl::Status installed =
+      Install((*environment)["PATH"], option == "--guard-main", tools);
+  if (!installed.ok()) {
+    absl::FPrintF(stderr, "install_hooks: %s\n", installed.ToString());
+    return 1;
+  }
+  return 0;
+}

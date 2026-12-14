@@ -206,7 +206,7 @@ Each function takes the root of a source tree and returns a list of problems
   //tools:repo_shape_test runs it, and the command line with --test-graph;
 `python3 -I tools/repo_shape.py [root]` prints the problems of every check in
 `CHECKS` (the list //tools:repo_shape_test runs) and exits 1 if there are
-any. Commit subjects are checked by .github/ci/commit_subjects.sh, not here.
+any. Commit subjects are checked by tools/commit_subjects.cc, not here.
 """
 
 import argparse

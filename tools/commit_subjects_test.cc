@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Self-check of .github/ci/commit_subjects.sh (COMMIT_SUBJECTS_SH): canned
+// Self-check of //tools:commit_subjects (COMMIT_SUBJECTS): canned
 // subjects and messages, one accepted and one rejected per rule that is left.
 #include <filesystem>
 #include <string>
@@ -37,7 +37,7 @@ constexpr std::string_view kSession =
 class CommitSubjectsTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    script_ = PathFromEnv("COMMIT_SUBJECTS_SH");
+    script_ = PathFromEnv("COMMIT_SUBJECTS");
     ASSERT_OK_AND_ASSIGN(work_, NewDirectory("work"));
   }
 

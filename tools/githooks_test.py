@@ -24,13 +24,16 @@ class GitHooksTest(unittest.TestCase):
                             GIT_COMMITTER_EMAIL="t@example.com")
         self.git("init", "-q", check=True)
         source = Path(__file__).absolute().parent
+        # The installer is a binary, and puts the commit_subjects and
+        # history_gate binaries that sit beside it where the hooks look.
+        self.installer = str(source / "install_hooks")
         for path in ("tools/githooks/commit-msg",
-                     "tools/githooks/reference-transaction",
-                     ".github/ci/commit_subjects.sh", "tools/install_hooks.sh"):
+                     "tools/githooks/reference-transaction"):
             destination = self.repo / path
             destination.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy2(source.parent / path, destination)
-        self.git("config", "--local", "core.hooksPath", "tools/githooks")
+        subprocess.run([self.installer], cwd=self.repo, env=self.environ,
+                       check=True)
 
     def git(self, *args, **kwargs):
         return subprocess.run(
@@ -185,7 +188,7 @@ class GitHooksTest(unittest.TestCase):
         subprocess.run(["git", "init", "-q", str(other)],
                        env=self.environ, check=True)
         for _ in range(2):
-            subprocess.run([str(self.repo / "tools/install_hooks.sh")],
+            subprocess.run([self.installer],
                            cwd=other, env=self.environ, check=True)
         result = subprocess.run(
             ["git", "config", "--local", "--get-all", "core.hooksPath"],
@@ -201,7 +204,7 @@ class GitHooksTest(unittest.TestCase):
             environ = dict(self.environ,
                            BUILD_WORKSPACE_DIRECTORY=str(self.repo))
             subprocess.run(
-                [str(self.repo / "tools/install_hooks.sh")], cwd=runfiles,
+                [self.installer], cwd=runfiles,
                 env=environ, check=True)
         self.assertEqual(self.git("config", "--local", "core.hooksPath",
                                   check=True).stdout.strip(), "tools/githooks")
@@ -212,10 +215,7 @@ class GitHooksTest(unittest.TestCase):
         # "prepared" it cannot tell that from `git branch -D main`, so the
         # guarded checkout packs no refs (gc.packRefs false).
         _, new = self.main_with_a_passed_branch()
-        # The installer only copies the gate beside the hooks: an empty file
-        # will do.
-        (self.repo / "tools/history_gate.sh").touch()
-        subprocess.run([str(self.repo / "tools/install_hooks.sh"),
+        subprocess.run([self.installer,
                         "--guard-main"], cwd=self.repo, env=self.environ,
                        check=True)
         self.git("merge", "--ff-only", "feature", check=True)
@@ -231,7 +231,7 @@ class GitHooksTest(unittest.TestCase):
         # repository above TMPDIR is not found.
         with tempfile.TemporaryDirectory() as outside:
             result = subprocess.run(
-                [str(self.repo / "tools/install_hooks.sh")], cwd=outside,
+                [self.installer], cwd=outside,
                 env=dict(self.environ, BUILD_WORKSPACE_DIRECTORY=outside,
                          GIT_CEILING_DIRECTORIES=os.path.dirname(outside)),
                 text=True, capture_output=True)

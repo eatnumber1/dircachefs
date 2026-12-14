@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The history gate (docs/plan/notes/rule-mechanization/README.md, plan item
+// 1): the protections of AGENTS.md that compare a change with main, which no
+// hermetic Bazel test can see. tools/history_gate_main.cc is its command; the
+// pure parts of it are here.
+#ifndef DCFS_TOOLS_HISTORY_GATE_H_
+#define DCFS_TOOLS_HISTORY_GATE_H_
+
+#include <optional>
+#include <string>
+#include <string_view>
+#include <vector>
+
+namespace dcfs::history_gate {
+
+// The trailer of a commit that moves tests off this machine
+// (`Local-tests-deferred: REASON`, russ, 2026-12-11).
+inline constexpr std::string_view kDeferred = "Local-tests-deferred";
+
+// Whether `path` is no code and no test: docs, the rows of the plan and the
+// ratchet lists. A deferred commit that changes only these needs no change
+// under test/qemu.
+bool IsNoCode(std::string_view path);
+
+// Whether `reason` names no-remote-exec or a need of test/qemu/test_needs.txt
+// as a whole word (a word that only contains a need is no need).
+bool NamesANeed(std::string_view reason);
+
+// The refusals of a `Local-tests-deferred:` commit: `commit` (its id), the
+// `reason` of the trailer, the `changed` paths. Empty when the commit meets
+// the conditions: nothing under dcfs/ changes, the reason names a need, and
+// a commit that changes code or tests changes a path under test/qemu or
+// third_party/linux.
+std::vector<std::string> DeferredRefusals(
+    std::string_view commit, std::string_view reason,
+    const std::vector<std::string> &changed);
+
+// The test roots of `text`, the contents of tools/test_roots.bzl, as Bazel
+// targets (`//PACKAGE:every_test`): the strings of TEST_ROOT_PACKAGES.
+std::vector<std::string> ReadRoots(std::string_view text);
+
+// The Bazel summary line of the tests a run executed (`Executed 11 out of
+// 1453 tests: ...`) in `output`: {run, total}; nothing if it has none.
+struct Counts {
+  int run = 0;
+  int total = 0;
+};
+std::optional<Counts> ExecutedCounts(std::string_view output);
+
+// The targets of `output` that Bazel reports FAILED or TIMEOUT in its summary
+// (`//x:y FAILED in 1.2s`).
+std::vector<std::string> FailedTargets(std::string_view output);
+
+// The BuildBuddy link of the last `INFO: Streaming build results to: URL`
+// line of `output`; empty if it has none.
+std::string InvocationLink(std::string_view output);
+
+// The last 20 lines of the log of `target` (the last attempt) in `output`,
+// between a `Test output for` line and a rule of = signs, as the lines the
+// gate shows; empty if there is none.
+std::vector<std::string> LogTail(std::string_view target,
+                                 std::string_view output);
+
+// Whether a line of Bazel's output is one a reader needs to find a refusal.
+bool IsShownLine(std::string_view line);
+
+// A test that ran for over 300 s in `outputs` (a cached result is not
+// reported), as `LABEL SECONDS`, slowest first.
+std::vector<std::string> SlowTests(const std::vector<std::string> &outputs);
+
+}  // namespace dcfs::history_gate
+
+#endif  // DCFS_TOOLS_HISTORY_GATE_H_

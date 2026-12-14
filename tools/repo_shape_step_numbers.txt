@@ -6,7 +6,6 @@
 
 .github/ci/badges.sh 1
 .github/ci/collect-logs.sh 1
-.github/ci/commit_subjects.sh 1
 .github/ci/coverage.sh 4
 .github/ci/noisy.sh 1
 .github/ci/osv.sh 2

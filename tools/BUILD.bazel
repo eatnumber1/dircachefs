@@ -428,8 +428,11 @@ SHIPPED_BINARIES = [
     "//tools:atime_results",
     "//tools:banned_symbols_fixture",
     "//tools:ci_test_driver",
+    "//tools:commit_subjects",
     "//tools:fhtest",
     "//tools:gated_files_tool",
+    "//tools:history_gate",
+    "//tools:install_hooks",
     "//tools:repro_date_fixture",
     "//tools:weakens_tool",
     "//tools/kernel_bugs/btrfs_failed_inode_read:handle_helper",
@@ -869,10 +872,27 @@ py_test(
     deps = [":rules_gen_lib"],
 )
 
-sh_binary(
+cc_binary(
     name = "install_hooks",
-    srcs = ["install_hooks.sh"],
+    srcs = ["install_hooks.cc"],
+    # The binaries it installs sit beside it.
+    data = [
+        ":commit_subjects",
+        ":history_gate",
+    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":environment",
+        ":process_runner",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
 py_test(
@@ -883,8 +903,9 @@ py_test(
     data = [
         "githooks/commit-msg",
         "githooks/reference-transaction",
-        "install_hooks.sh",
-        "//:.github/ci/commit_subjects.sh",
+        ":commit_subjects",
+        ":history_gate",
+        ":install_hooks",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
@@ -906,14 +927,61 @@ cc_library(
     ],
 )
 
-# Self-check of .github/ci/commit_subjects.sh (the fourth rule, which needs
-# git and therefore runs in CI's fast job) over canned subject lists.
+# The commit-message check (commit_subjects.h) and its command, which the
+# history gate, CI's `subjects` job and the commit-msg hook run.
+cc_library(
+    name = "environment",
+    srcs = ["environment.cc"],
+    hdrs = ["environment.h"],
+    deps = [
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "commit_subjects_lib",
+    srcs = ["commit_subjects.cc"],
+    hdrs = ["commit_subjects.h"],
+    deps = [
+        ":command_runner",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "commit_subjects",
+    srcs = ["commit_subjects_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":commit_subjects_lib",
+        ":environment",
+        ":process_runner",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Self-check of //tools:commit_subjects (the fourth rule, which needs git and
+# therefore runs in CI's fast job) over canned subject lists.
 cc_test(
     name = "commit_subjects_test",
     size = "small",
     srcs = ["commit_subjects_test.cc"],
-    data = ["//:.github/ci/commit_subjects.sh"],
-    env = {"COMMIT_SUBJECTS_SH": "$(rootpath //:.github/ci/commit_subjects.sh)"},
+    data = [":commit_subjects"],
+    env = {"COMMIT_SUBJECTS": "$(rootpath :commit_subjects)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         "//dcfs/testonly:assert_ok_and_assign",
@@ -925,34 +993,134 @@ cc_test(
     ],
 )
 
-# Self-check of the history gate and the hook that guards main, in a scratch
-# git repository (git is on the host only, like commit_subjects_test).
-sh_test(
+# The history gate (history_gate.h, history_gate_main.cc): what its command
+# reads out of the files and of Bazel's output.
+cc_library(
+    name = "history_gate_lib",
+    srcs = ["history_gate.cc"],
+    hdrs = ["history_gate.h"],
+    deps = [
+        ":command_runner",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+)
+
+# A program the gate runs, ended with its processes by a signal.
+cc_library(
+    name = "gate_child",
+    srcs = ["gate_child.cc"],
+    hdrs = ["gate_child.h"],
+    deps = [
+        ":process_runner",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/time",
+    ],
+)
+
+cc_binary(
+    name = "history_gate",
+    srcs = ["history_gate_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":environment",
+        ":gate_child",
+        ":history_gate_lib",
+        ":process_runner",
+        "//dcfs:backing_syscalls",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@absl//absl/time",
+    ],
+)
+
+# The fake Bazel gate the self-check of the history gate commits into its
+# scratch repository (a string: the tree's Python is frozen).
+cc_library(
+    name = "history_gate_fixtures",
+    testonly = True,
+    srcs = ["history_gate_fixtures.cc"],
+    hdrs = ["history_gate_fixtures.h"],
+)
+
+# The tools the self-check of the history gate puts in place of the real ones
+# (history_gate_fixture.cc).
+cc_binary(
+    name = "history_gate_fixture",
+    testonly = True,
+    srcs = ["history_gate_fixture.cc"],
+    deps = [
+        ":environment",
+        "//dcfs:backing_syscalls",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Self-check of the history gate and the hook that guards main, in scratch git
+# repositories (git is on the host only, like commit_subjects_test).
+cc_test(
     name = "history_gate_test",
     size = "small",
-    # A hang guard: 15 s alone, killed at the short limit's 60 s on a loaded
-    # machine (2026-12-12).
+    # A hang guard: the shell test it replaced took 15 s alone, killed at the
+    # short limit's 60 s on a loaded machine (2026-12-12).
     timeout = "moderate",
-    srcs = ["history_gate_test.sh"],
-    args = [
-        "$(rootpath history_gate.sh)",
-        "$(rootpath githooks/reference-transaction)",
-        "$(rootpath install_hooks.sh)",
-        "$(rootpath :weakens_tool)",
-        "$(rootpath :gated_files_tool)",
-        "$(rootpath //:.github/workflows/ci.yml)",
-        "$(rootpath //:.github/ci/commit_subjects.sh)",
-    ],
+    srcs = ["history_gate_test.cc"],
     data = [
-        "//:.github/ci/commit_subjects.sh",
+        ":commit_subjects",
+        ":gated_files_tool",
+        ":history_gate",
+        ":history_gate_fixture",
+        ":install_hooks",
+        ":weakens_tool",
         "//:.github/workflows/ci.yml",
         "githooks/reference-transaction",
-        "history_gate.sh",
-        "install_hooks.sh",
-        ":gated_files_tool",
-        ":weakens_tool",
     ],
+    env = {
+        "CI_YML": "$(rootpath //:.github/workflows/ci.yml)",
+        "COMMIT_SUBJECTS": "$(rootpath :commit_subjects)",
+        "FIXTURE": "$(rootpath :history_gate_fixture)",
+        "GATED_FILES_TOOL": "$(rootpath :gated_files_tool)",
+        "HISTORY_GATE": "$(rootpath :history_gate)",
+        "HOOK": "$(rootpath githooks/reference-transaction)",
+        "INSTALL_HOOKS": "$(rootpath :install_hooks)",
+        "WEAKENS_TOOL": "$(rootpath :weakens_tool)",
+    },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":history_gate_fixtures",
+        ":process_runner",
+        ":script_test",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Self-check of .github/ci/collect-logs.sh (step 26.22) over a tree shaped like
