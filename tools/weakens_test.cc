@@ -11,16 +11,19 @@
 #include <vector>
 
 #include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/command_runner.h"
 #include "tools/test_needs_vocabulary.h"
+#include "tools/weakens_build.h"
 #include "tools/weakens_skips.h"
 
 namespace dcfs::weakens {
@@ -33,6 +36,7 @@ using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
+using ::testing::SizeIs;
 
 // The two commits of the scripted slice: the first (kFirst) is the slice's
 // base commit, the last (kLast) the one under test.
@@ -91,6 +95,7 @@ ScriptedRunner TwoCommits(std::string diff, std::string message) {
       r.answers[ShowFile(false, file.path)] = NoSuchPath(false, file.path);
     }
   }
+  r.answers[absl::StrCat("git ls-tree -r --name-only ", kLast)] = Exit(0, "");
   r.answers["git rev-parse --verify " + std::string(kFirst) + "^{commit}"] =
       Exit(0, kFirst);
   r.answers["git rev-parse --verify " + std::string(kLast) + "^{commit}"] =
@@ -1941,6 +1946,159 @@ TEST(WeakensSkips, TheUnreadableListsAreCounted) {
                                 Target("u", "expected_skips", "SKIPS") +
                                 Target("v", "expected_skips_asan", "f()")),
             2);
+}
+
+// ---- The wiring of a BUILD target (weakens_build.h) -------------------------
+
+// A test target whose `deps`, `srcs`, `tags`, `copts` and `args` the cases
+// below change; the line numbers in their hunks are this text's.
+constexpr char kTargetBefore[] =
+    "qemu_cc_test(\n"
+    "    name = 't',\n"
+    "    deps = [\n"
+    "        '@a',\n"
+    "    ],\n"
+    "    srcs = ['a.cc', 'b.cc'],\n"
+    "    tags = ['x'],\n"
+    "    copts = ['-O2'],\n"
+    "    args = [\n"
+    "        '--n=1',\n"
+    "    ],\n"
+    ")\n";
+
+// The findings of the commit that changes the target to `after`, whose
+// `git diff -U0` is `hunks` (lines of `@@` headers, `-` and `+` lines).
+std::vector<Finding> BuildChange(const std::string &after,
+                                 const std::string &hunks) {
+  std::string diff =
+      "diff --git a/t/BUILD.bazel b/t/BUILD.bazel\n"
+      "--- a/t/BUILD.bazel\n"
+      "+++ b/t/BUILD.bazel\n" +
+      hunks;
+  ScriptedRunner runner = TwoCommits(diff, "1.1: change\n");
+  runner.answers[ShowFile(true, "t/BUILD.bazel")] = Exit(0, kTargetBefore);
+  runner.answers[ShowFile(false, "t/BUILD.bazel")] = Exit(0, after);
+  absl::StatusOr<Report> report = Check(runner, MakeOptions());
+  EXPECT_TRUE(report.ok()) << report.status();
+  if (!report.ok() || report->commits.empty()) return {};
+  return report->commits[0].findings;
+}
+
+std::string TargetWith(std::string_view from, std::string_view to) {
+  return absl::StrReplaceAll(kTargetBefore, {{from, to}});
+}
+
+TEST(WeakensBuild, ADepSwappedForAnotherIsNoFinding) {
+  EXPECT_THAT(BuildChange(TargetWith("'@a'", "':env'"),
+                          "@@ -4 +4 @@\n-        '@a',\n+        ':env',\n"),
+              IsEmpty());
+}
+
+TEST(WeakensBuild, ADepAddedOrDroppedIsNoFinding) {
+  EXPECT_THAT(BuildChange(TargetWith("        '@a',\n",
+                                     "        '@a',\n        ':env',\n"),
+                          "@@ -4,0 +5 @@\n+        ':env',\n"),
+              IsEmpty());
+  EXPECT_THAT(BuildChange(TargetWith("        '@a',\n", ""),
+                          "@@ -4 +3,0 @@\n-        '@a',\n"),
+              IsEmpty());
+}
+
+TEST(WeakensBuild, ASrcsOrDataElementRemovedIsAFinding) {
+  std::vector<Finding> findings =
+      BuildChange(TargetWith("['a.cc', 'b.cc']", "['a.cc']"),
+                  "@@ -6 +6 @@\n-    srcs = ['a.cc', 'b.cc'],\n+    srcs = "
+                  "['a.cc'],\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].kind, FindingKind::kChangedValue);
+  EXPECT_EQ(findings[0].file, "t/BUILD.bazel");
+}
+
+TEST(WeakensBuild, ASrcsElementAddedIsNoFinding) {
+  EXPECT_THAT(
+      BuildChange(TargetWith("['a.cc', 'b.cc']", "['a.cc', 'b.cc', 'c.cc']"),
+                  "@@ -6 +6 @@\n-    srcs = ['a.cc', 'b.cc'],\n"
+                  "+    srcs = ['a.cc', 'b.cc', 'c.cc'],\n"),
+      IsEmpty());
+}
+
+TEST(WeakensBuild, AnArgumentValueChangedIsAFinding) {
+  EXPECT_THAT(BuildChange(TargetWith("--n=1", "--n=2"),
+                          "@@ -10 +10 @@\n-        '--n=1',\n"
+                          "+        '--n=2',\n"),
+              SizeIs(1));
+}
+
+TEST(WeakensBuild, ATagThatTakesTheTestOutOfTheGateIsAFinding) {
+  EXPECT_THAT(BuildChange(TargetWith("['x']", "['x', 'manual']"),
+                          "@@ -7 +7 @@\n-    tags = ['x'],\n"
+                          "+    tags = ['x', 'manual'],\n"),
+              SizeIs(1));
+}
+
+TEST(WeakensBuild, AnArgsElementOrEnvEntryOrAnyCoptAddedIsAFinding) {
+  EXPECT_THAT(BuildChange(TargetWith("--n=1',\n", "--n=1',\n        '--f',\n"),
+                          "@@ -10,0 +11 @@\n+        '--f',\n"),
+              SizeIs(1));
+  EXPECT_THAT(
+      BuildChange(TargetWith("    args", "    env = {'A': 'b'},\n    args"),
+                  "@@ -8,0 +9 @@\n+    env = {'A': 'b'},\n"),
+      SizeIs(1));
+  EXPECT_THAT(BuildChange(TargetWith("['-O2']", "['-O2', '-Wall']"),
+                          "@@ -8 +8 @@\n-    copts = ['-O2'],\n"
+                          "+    copts = ['-O2', '-Wall'],\n"),
+              SizeIs(1));
+}
+
+TEST(WeakensBuild, AChangedShardCountIsAFinding) {
+  EXPECT_THAT(
+      BuildChange(TargetWith("    args", "    shard_count = 4,\n    args"),
+                  "@@ -8,0 +9 @@\n+    shard_count = 4,\n"),
+      SizeIs(1));
+}
+
+TEST(WeakensBuild, AMacroThatCallsATestRuleIsJudgedAsOne) {
+  std::string diff =
+      "diff --git a/t/BUILD.bazel b/t/BUILD.bazel\n"
+      "--- a/t/BUILD.bazel\n+++ b/t/BUILD.bazel\n"
+      "@@ -3 +3 @@\n-    tags = ['x'],\n+    tags = ['x', 'manual'],\n";
+  std::string before = "my_matrix(\n    name = 't',\n    tags = ['x'],\n)\n";
+  std::string after =
+      "my_matrix(\n    name = 't',\n    tags = ['x', 'manual'],\n)\n";
+  ScriptedRunner runner = TwoCommits(diff, "1.1: change\n");
+  runner.answers[ShowFile(true, "t/BUILD.bazel")] = Exit(0, before);
+  runner.answers[ShowFile(false, "t/BUILD.bazel")] = Exit(0, after);
+  runner.answers[absl::StrCat("git ls-tree -r --name-only ", kLast)] =
+      Exit(0, "t/m.bzl\nt/BUILD.bazel\n");
+  runner.answers[absl::StrCat("git show ", kLast, ":t/m.bzl")] =
+      Exit(0,
+           "load('//x:y.bzl', q_test = 'qemu_test')\n"
+           "def helper(name):\n    q_test(name = name)\n"
+           "def my_matrix(name, tags):\n    helper(name)\n"
+           "def other(name):\n    native.cc_library(name = name)\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_EQ(report.commits.size(), 1);
+  EXPECT_THAT(report.commits[0].findings, SizeIs(1));
+}
+
+TEST(WeakensBuild, TheJudgedMacrosAreTheDefsThatReachATestRule) {
+  absl::flat_hash_set<std::string> macros =
+      JudgedMacros({"load('//x:y.bzl', alias = 'sh_test')\n"
+                    "def a(name):\n    native.cc_test(name = name)\n"
+                    "def b(name):\n    a(name)\n    x = 1\n"
+                    "def c(name):\n    alias(name = name)\n"
+                    "def d(name):\n    native.cc_library(name = name)\n"});
+  EXPECT_TRUE(macros.contains("a"));
+  EXPECT_TRUE(macros.contains("b"));
+  EXPECT_TRUE(macros.contains("c"));
+  EXPECT_FALSE(macros.contains("d"));
+}
+
+TEST(WeakensBuild, ANdebugDefineOnATestIsAFinding) {
+  EXPECT_THAT(BuildChange(TargetWith("['-O2']", "['-O2', '-DNDEBUG']"),
+                          "@@ -8 +8 @@\n-    copts = ['-O2'],\n"
+                          "+    copts = ['-O2', '-DNDEBUG'],\n"),
+              SizeIs(1));
 }
 
 }  // namespace

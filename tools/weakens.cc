@@ -29,6 +29,7 @@
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
 #include "tools/command_runner.h"
+#include "tools/weakens_build.h"
 #include "tools/weakens_lists.h"
 #include "tools/weakens_skips.h"
 
@@ -462,7 +463,8 @@ std::optional<Finding> RemovedLineFinding(
         .old_text = line.text,
     };
   }
-  if (IsAssertion(line.text)) {
+  if (IsAssertion(line.text) &&
+      !(IsBuildFile(file.path) && IsWiringLine(file, line))) {
     removed_assertions.push_back({.line = &line, .closer = closer});
   }
   return std::nullopt;
@@ -586,10 +588,25 @@ std::vector<Finding> ChangedValues(std::string_view file,
   return findings;
 }
 
+// Appends the findings of `more` whose added line no finding of `findings`
+// has: a changed value the line pairing found is not reported twice.
+void AppendNew(std::vector<Finding> more, std::vector<Finding> &findings) {
+  size_t known = findings.size();
+  for (Finding &finding : more) {
+    bool seen = std::any_of(
+        findings.begin(), findings.begin() + static_cast<ptrdiff_t>(known),
+        [&](const Finding &f) {
+          return !f.new_text.empty() && f.new_text == finding.new_text;
+        });
+    if (!seen) findings.push_back(std::move(finding));
+  }
+}
+
 // The findings of one file's diff: the test cases it deletes (not re-added
 // with the same identity in the commit) and the expected values it changes.
 std::vector<Finding> FileFindings(
-    const FileDiff &file, const absl::flat_hash_set<std::string> &added) {
+    const FileDiff &file, const absl::flat_hash_set<std::string> &added,
+    const absl::flat_hash_set<std::string> &macros) {
   std::vector<Finding> findings;
   std::vector<HunkSides> hunks;
   for (const Hunk &hunk : file.hunks) {
@@ -620,17 +637,21 @@ std::vector<Finding> FileFindings(
   }
   std::vector<Finding> changed = ChangedValues(file.path, std::move(hunks));
   findings.insert(findings.end(), changed.begin(), changed.end());
+  if (IsBuildFile(file.path)) {
+    AppendNew(BuildFindings(file, macros), findings);
+  }
   return findings;
 }
 
 // What a commit's diff does to the tests: the test cases it deletes (not
 // re-added with the same identity in the commit) and the expected values it
 // changes (ChangedValues).
-std::vector<Finding> Findings(const std::vector<FileDiff> &files) {
+std::vector<Finding> Findings(const std::vector<FileDiff> &files,
+                              const absl::flat_hash_set<std::string> &macros) {
   std::vector<Finding> findings;
   absl::flat_hash_set<std::string> added = AddedIdentities(files);
   for (const FileDiff &file : files) {
-    std::vector<Finding> file_findings = FileFindings(file, added);
+    std::vector<Finding> file_findings = FileFindings(file, added, macros);
     findings.insert(findings.end(), file_findings.begin(), file_findings.end());
   }
   return findings;
@@ -793,6 +814,27 @@ absl::StatusOr<bool> HunkLevel(std::string_view line,
   return HunkLineOf(line, files.back().hunks.back(), added, removed);
 }
 
+// The macros that are test rules at revision `id`, read from its .bzl files
+// (JudgedMacros); empty, and no git call made, when the commit changes no
+// BUILD file.
+absl::StatusOr<absl::flat_hash_set<std::string>> JudgedMacrosAt(
+    command::CommandRunner &runner, const std::string &id,
+    const std::vector<FileDiff> &files) {
+  if (!absl::c_any_of(
+          files, [](const FileDiff &file) { return IsBuildFile(file.path); })) {
+    return absl::flat_hash_set<std::string>();
+  }
+  ASSIGN_OR_RETURN(std::string listing, Capture(runner, {"git", "ls-tree", "-r",
+                                                         "--name-only", id}));
+  std::vector<std::string> texts;
+  for (std::string_view path : absl::StrSplit(listing, '\n')) {
+    if (!path.ends_with(".bzl")) continue;
+    ASSIGN_OR_RETURN(std::string text, FileAt(runner, id, path));
+    texts.push_back(std::move(text));
+  }
+  return JudgedMacros(texts);
+}
+
 // What the commit `id` does to the tests and the expectation files: the test
 // sources' findings, then the files' (weakens_lists.h). The test-source checks
 // look at the commit's test area only (IsTestFile): a
@@ -825,7 +867,9 @@ absl::StatusOr<std::vector<Finding>> CommitFindings(
     }
     if (is_test) tests.push_back(std::move(file));
   }
-  std::vector<Finding> findings = Findings(tests);
+  ASSIGN_OR_RETURN(absl::flat_hash_set<std::string> macros,
+                   JudgedMacrosAt(runner, id, tests));
+  std::vector<Finding> findings = Findings(tests, macros);
   findings.insert(findings.end(), loosened.begin(), loosened.end());
   return findings;
 }

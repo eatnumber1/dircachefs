@@ -2320,11 +2320,13 @@ cc_library(
     name = "weakens",
     srcs = [
         "weakens.cc",
+        "weakens_build.cc",
         "weakens_lists.cc",
         "weakens_skips.cc",
     ],
     hdrs = [
         "weakens.h",
+        "weakens_build.h",
         "weakens_lists.h",
         "weakens_skips.h",
     ],
@@ -2376,6 +2378,7 @@ qemu_cc_test(
         ":weakens",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
