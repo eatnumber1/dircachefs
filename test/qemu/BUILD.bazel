@@ -6378,6 +6378,7 @@ qemu_cc_test(
     deps = [
         ":guest",
         ":sqlite_verdict",
+        "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",

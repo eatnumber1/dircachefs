@@ -9,16 +9,18 @@
 // error dcfs logs while it serves a file is a dcfs failure too, whatever
 // SQLite noticed ("Main's rulings (c)" of the design note).
 
-#include <stdlib.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MS_RDONLY)
 #include <sys/wait.h>
+// include-cleaner attributes CLOCK_MONOTONIC to this header, not <ctime>.
+#include <bits/time.h>
 
-#include <algorithm>
-#include <chrono>
+#include <cstdint>
+#include <ctime>
 #include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -28,8 +30,8 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
-#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -53,23 +55,12 @@ constexpr std::string_view kRoot = "/sqlite_root";
 // guest/init made the mount point and the directory of the cache database.
 constexpr std::string_view kMnt = "/mnt";
 
-// The files this test runs: one of each kind the spec names, chosen by what
-// each reaches in the guest. docs/plan/notes/sqlite-guest-files-2026-11-18.md
-// has the `strace -f -c` of every candidate (run in a directory of an ext4
-// disk of the unit-test guest) and the files left out: select1.test (1342
-// fcntl, 826 pwrite64, 322 pread64), lock.test (318 fcntl, the most of the
-// lock files) and journal2.test (894 pwrite64, 1185 pread64, 14 ftruncate, the
-// only journal file that truncates).
-std::vector<std::string> Files() {
-  return {"select1.test", "lock.test", "journal2.test"};
-}
-
 // The kernel command line's word NAME=VALUE: its VALUE, or nothing if there is
 // no such word.
 absl::StatusOr<std::optional<std::string>> CmdlineValue(std::string_view name) {
   ASSIGN_OR_RETURN(std::string cmdline,
                    testonly::ReadFileToString("/proc/cmdline"));
-  const std::string prefix = absl::StrCat(name, "=");
+  std::string prefix = absl::StrCat(name, "=");
   for (std::string_view word :
        absl::StrSplit(cmdline, absl::ByAnyChar(" \n"), absl::SkipEmpty())) {
     if (absl::StartsWith(word, prefix)) {
@@ -110,18 +101,27 @@ TestfixtureExit ExitOf(int wait_status) {
 // guest's console.
 absl::StatusOr<FileRun> RunFile(std::string_view dir, std::string_view file) {
   RETURN_IF_ERROR(Mkdir(dir));
-  const std::string testfixture = absl::StrCat(kRoot, "/sqlite/testfixture");
-  const std::vector<std::string> argv = {
-      testfixture, absl::StrCat(kRoot, "/sqlite/test/", file)};
-  auto start = std::chrono::steady_clock::now();
-  ASSIGN_OR_RETURN(
-      ProgramRun run,
-      RunProgram(testfixture, argv, Capture::kStdout, {.directory = dir}));
-  std::chrono::duration<double> elapsed =
-      std::chrono::steady_clock::now() - start;
+  std::string testfixture = absl::StrCat(kRoot, "/sqlite/testfixture");
+  std::vector<std::string> argv = {testfixture,
+                                   absl::StrCat(kRoot, "/sqlite/test/", file)};
+  // The library Tcl would find at /usr/lib/tcl8.6 in the image, as the image
+  // is not the root here (tcl_library of mkxfstests_rootfs.py).
+  std::vector<std::pair<std::string, std::string>> environment = {
+      {"TCL_LIBRARY", absl::StrCat(kRoot, "/usr/lib/tcl8.6")}};
+  ASSIGN_OR_RETURN(struct timespec before,
+                   syscalls::clock_gettime(CLOCK_MONOTONIC));
+  ASSIGN_OR_RETURN(ProgramRun run,
+                   RunProgram(testfixture, argv, Capture::kStdout,
+                              {.directory = dir, .environment = environment}));
+  ASSIGN_OR_RETURN(struct timespec after,
+                   syscalls::clock_gettime(CLOCK_MONOTONIC));
+  // 1 s is 1e9 ns (time.h's timespec unit).
+  constexpr int64_t kNanosPerSecond = 1000000000;
+  int64_t nanos = (kNanosPerSecond * (after.tv_sec - before.tv_sec)) +
+                  (after.tv_nsec - before.tv_nsec);
   return FileRun{
       .result = ParseTestfixtureOutput(run.output, ExitOf(run.wait_status)),
-      .seconds = elapsed.count()};
+      .seconds = static_cast<double>(nanos) / kNanosPerSecond};
 }
 
 // The directory of the backing file system that the native runs use, and the
@@ -149,7 +149,7 @@ TEST(ErrorLinesTest, AContinuationLineThatStartsWithEIsNotAnError) {
               ::testing::IsEmpty());
 }
 
-// Mounts the rootfs image and points Tcl at its library.
+// Mounts the rootfs image.
 absl::Status PrepareGuest() {
   ASSIGN_OR_RETURN(std::optional<std::string> device,
                    CmdlineValue("dcfs_rootfs"));
@@ -160,17 +160,11 @@ absl::Status PrepareGuest() {
   }
   RETURN_IF_ERROR(Mkdir(kRoot));
   RETURN_IF_ERROR(
-      syscalls::mount(device->c_str(), kRoot, "ext4", MS_RDONLY, nullptr));
-  // The library Tcl would find at /usr/lib/tcl8.6 in the image, as the image
-  // is not the root here (tcl_library of mkxfstests_rootfs.py).
-  if (::setenv("TCL_LIBRARY", absl::StrCat(kRoot, "/usr/lib/tcl8.6").c_str(),
-               1) != 0) {
-    return absl::InternalError("setenv TCL_LIBRARY failed");
-  }
+      backing::Mount(device->c_str(), kRoot, "ext4", MS_RDONLY, nullptr));
   return Mkdir(NativeDir());
 }
 
-const char *VerdictName(Verdict v) {
+std::string_view VerdictName(Verdict v) {
   switch (v) {
     case Verdict::kSame:
       return "same";
@@ -183,8 +177,8 @@ const char *VerdictName(Verdict v) {
   }
 }
 
-// The rootfs mount and TCL_LIBRARY only have to exist before the first file
-// runs; no test reads them (docs/rules/style/suite-wide-test-state.md).
+// The rootfs mount only has to exist before the first file runs; no test
+// reads it (docs/rules/style/suite-wide-test-state.md).
 class SqliteGuestEnvironment : public ::testing::Environment {
  public:
   void SetUp() override { ASSERT_THAT(PrepareGuest(), IsOk()); }
@@ -193,10 +187,16 @@ class SqliteGuestEnvironment : public ::testing::Environment {
 ::testing::Environment *const kEnvironment =
     ::testing::AddGlobalTestEnvironment(new SqliteGuestEnvironment);
 
-class SqliteFileTest : public ::testing::TestWithParam<std::string> {};
+// Runs `file` natively and through dcfs, and expects the same verdict.
+// The files this test runs: one of each kind the spec names, chosen by what
+// each reaches in the guest. docs/plan/notes/sqlite-guest-files-2026-11-18.md
+// has the `strace -f -c` of every candidate (run in a directory of an ext4
+// disk of the unit-test guest) and the files left out: select1.test (1342
+// fcntl, 826 pwrite64, 322 pread64), lock.test (318 fcntl, the most of the
+// lock files) and journal2.test (894 pwrite64, 1185 pread64, 14 ftruncate, the
+// only journal file that truncates).
 
-TEST_P(SqliteFileTest, DcfsMatchesNative) {
-  const std::string &file = GetParam();
+void ExpectDcfsMatchesNative(const std::string &file) {
   ASSERT_OK_AND_ASSIGN(FileRun native,
                        RunFile(absl::StrCat(NativeDir(), "/", file), file));
   // A mount of its own for each file: the log read below is this file's.
@@ -217,7 +217,7 @@ TEST_P(SqliteFileTest, DcfsMatchesNative) {
       "verdict=%s\n",
       file, native.seconds, absl::StrFormat("%.1f", dcfs.seconds),
       VerdictName(verdict));
-  EXPECT_EQ(std::string_view(VerdictName(verdict)), "same")
+  EXPECT_EQ(VerdictName(verdict), "same")
       << file << ": " << VerdictName(verdict) << ": native "
       << native.result.errors << " errors of " << native.result.tests_run
       << " tests, dcfs " << dcfs.result.errors << " errors of "
@@ -228,11 +228,11 @@ TEST_P(SqliteFileTest, DcfsMatchesNative) {
       << log;
 }
 
-// gtest names are alphanumeric: select1.test is select1_test.
-INSTANTIATE_TEST_SUITE_P(Files, SqliteFileTest, ::testing::ValuesIn(Files()),
-                         [](const ::testing::TestParamInfo<std::string> &info) {
-                           return absl::StrReplaceAll(info.param, {{".", "_"}});
-                         });
+TEST(SqliteFileTest, Select1) { ExpectDcfsMatchesNative("select1.test"); }
+
+TEST(SqliteFileTest, Lock) { ExpectDcfsMatchesNative("lock.test"); }
+
+TEST(SqliteFileTest, Journal2) { ExpectDcfsMatchesNative("journal2.test"); }
 
 }  // namespace
 }  // namespace dcfs

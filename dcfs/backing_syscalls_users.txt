@@ -126,6 +126,7 @@
 //dcfs:dir_cache_fs_fault_swallow_syscall_error_test_bin
 //test/qemu:trim_label_probes
 //test/qemu:trim_label_test_btrfs_bin
+//test/qemu:sqlite_guest_test_bin
 //test/qemu:trim_label_test_ext4_bin
 //test/qemu:trim_label_test_xfs_bin
 //test/qemu:time_travel_iowait_test_bin
