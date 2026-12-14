@@ -4878,6 +4878,107 @@ TEST(QuestionTest, ANoVerdictOfAQueryQuotesTheFirstErrorLine) {
                                               Not(HasSubstr("platforms")))));
 }
 
+// The harness question of the idle-time-travel range, as real Bazel printed it
+// (two runs, 2026-12-14; the package test/qemu is shortened to dcfs): the load
+// of test/qemu fails, each target that Bazel was asked for gets a Skipping line
+// or none at all, and the run ends with its summary lines.
+constexpr char kRealHarnessLoadRun[] =
+    "ERROR: Traceback (most recent call last):\n"
+    "\tFile \"/ws/dcfs/BUILD.bazel\", line 3562, column 10, in "
+    "<toplevel>\n"
+    "\t\tqemu_test(\n"
+    "\tFile \"/ws/dcfs/qemu_test.bzl\", line 342, column 5, in "
+    "qemu_test\n"
+    "\t\tdef qemu_test(\n"
+    "Error: qemu_test() got unexpected keyword arguments: time_travel, "
+    "uml_sanitizers\n"
+    "WARNING: Target pattern parsing failed.\n"
+    "ERROR: Skipping '//dcfs:other_test': no such target "
+    "'//dcfs:other_test': target 'other_test' not declared in package 'dcfs' "
+    "defined by /ws/dcfs/BUILD.bazel\n"
+    "ERROR: command succeeded, but there were errors parsing the target "
+    "pattern\n"
+    "ERROR: Build did NOT complete successfully\n"
+    "ERROR: No test targets were found, yet testing was requested\n";
+
+constexpr char kRealHarnessBzlTraceRun[] =
+    "ERROR: Traceback (most recent call last):\n"
+    "\tFile \"/ws/dcfs/refusals_test.bzl\", line 22, column 6, in <toplevel>\n"
+    "\t\t\"qemu_test_targets\",\n"
+    "Error: file '//dcfs:refusals.bzl' does not contain symbol "
+    "'qemu_test_targets'\n"
+    "WARNING: Target pattern parsing failed.\n"
+    "ERROR: Skipping '//dcfs:other_test': error loading package 'dcfs': cannot "
+    "load '//dcfs:host_tools.bzl': no such file\n"
+    "ERROR: command succeeded, but there were errors parsing the target "
+    "pattern\n"
+    "ERROR: Build did NOT complete successfully\n";
+
+// A target Bazel names no Skipping line for (the one the failing .bzl defines)
+// is still of the package that does not load: red by build.
+TEST(QuestionTest, ARealLoadTracebackIsRedByBuildForEveryTargetOfItsPackage) {
+  for (std::string_view run : {kRealHarnessLoadRun, kRealHarnessBzlTraceRun}) {
+    ScriptedRunner runner = EditedTestRunner("dcfs/foo_test.cc", "foo_test");
+    ScriptEdit(runner, "dcfs/foo_test.cc",
+               "@@ -2 +2 @@\n-  Call(1);\n+  Call(2);\n",
+               "TEST(FooTest, Old) {\n  Call(2);\n}\n");
+    runner.test_results[kFirstSha] = Exit(1, std::string(run));
+    ASSERT_OK_AND_ASSIGN(
+        Report report,
+        Check(runner, EditedTestOptions(runner, "dcfs/foo_test.cc")));
+    EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+    EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+  }
+}
+
+// The load failure of ANOTHER package must not redden a target: a parent of the
+// failing package, the package a callee's frame is in, or a path of another
+// workspace that has the same directory inside. A "through a dependency"
+// failure is not counted, and no target is red by build.
+void ExpectNotReddenedBy(std::string_view run) {
+  ScriptedRunner runner = EditedTestRunner("dcfs/foo_test.cc", "foo_test");
+  ScriptEdit(runner, "dcfs/foo_test.cc",
+             "@@ -2 +2 @@\n-  Call(1);\n+  Call(2);\n",
+             "TEST(FooTest, Old) {\n  Call(2);\n}\n");
+  runner.test_results[kFirstSha] = Exit(1, std::string(run));
+  ASSERT_OK_AND_ASSIGN(
+      Report report,
+      Check(runner, EditedTestOptions(runner, "dcfs/foo_test.cc")));
+  EXPECT_THAT(report.red_by_build, IsEmpty()) << run << FormatReport(report);
+}
+
+TEST(QuestionTest, AFailedChildPackageDoesNotReddenItsParent) {
+  ExpectNotReddenedBy(
+      "ERROR: package contains errors: dcfs/sub: Traceback (most recent call "
+      "last):\n"
+      "Error: file '//dcfs/sub:x.bzl' does not contain symbol 'X'\n"
+      "ERROR: Build did NOT complete successfully\n");
+  ExpectNotReddenedBy(
+      "ERROR: Traceback (most recent call last):\n"
+      "\tFile \"/ws/dcfs/sub/BUILD.bazel\", line 3, column 1, in <toplevel>\n"
+      "Error: boom\n"
+      "ERROR: Build did NOT complete successfully\n");
+}
+
+TEST(QuestionTest, ACalleesPackageIsNotReddenedByItsCallersFailure) {
+  // The BUILD file of other/ fails; its second frame is in dcfs/helpers.bzl,
+  // which loads fine: dcfs is not the package that fails.
+  ExpectNotReddenedBy(
+      "ERROR: Traceback (most recent call last):\n"
+      "\tFile \"/ws/other/BUILD.bazel\", line 3, column 1, in <toplevel>\n"
+      "\tFile \"/ws/dcfs/helpers.bzl\", line 9, column 5, in helper\n"
+      "Error: helper() got unexpected keyword arguments: x\n"
+      "ERROR: Build did NOT complete successfully\n");
+}
+
+TEST(QuestionTest, APathOfAnotherWorkspaceIsNotThePackage) {
+  ExpectNotReddenedBy(
+      "ERROR: Traceback (most recent call last):\n"
+      "\tFile \"/ext/repo/dcfs/BUILD.bazel\", line 3, column 1, in <toplevel>\n"
+      "Error: boom\n"
+      "ERROR: Build did NOT complete successfully\n");
+}
+
 TEST(QuestionTest, ALoadFailureIsNotCountedForATestHoldingNoCase) {
   ScriptedRunner runner = EditedTestRunner("dcfs/foo_test.cc", "foo_test");
   ScriptEdit(runner, "dcfs/foo_test.cc", "@@ -1 +1 @@\n-// old\n+// new\n",

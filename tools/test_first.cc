@@ -3181,6 +3181,67 @@ std::vector<std::string> NamesOf(const std::string &target,
   return names;
 }
 
+// Whether the 1-based `package` of `text` is named exactly: followed by a colon
+// or the end of its line (so "test" is not the "test/qemu" of "package contains
+// errors: test/qemu: ...").
+bool NamesPackageExactly(std::string_view text, std::string_view marker) {
+  for (size_t at = text.find(marker); at != std::string_view::npos;
+       at = text.find(marker, at + 1)) {
+    std::string_view rest = text.substr(at + marker.size());
+    if (rest.empty() || rest.front() == ':' || rest.front() == '\n') {
+      return true;
+    }
+  }
+  return false;
+}
+
+// The path of the first `File "..."` line of a load Traceback in `text`: the
+// file evaluated "in <toplevel>"; the frames below it are its callees'.
+std::string_view FirstTracebackFile(std::string_view text) {
+  constexpr std::string_view kFile = "File \"";
+  size_t at = text.find(kFile);
+  if (at == std::string_view::npos) return {};
+  std::string_view rest = text.substr(at + kFile.size());
+  return rest.substr(0, rest.find('"'));
+}
+
+// Whether `text` says the package `package` fails to load: an error that names
+// the package ("error loading package 'p'", "package contains errors: p"), or a
+// load Traceback whose first File is a BUILD or .bzl file directly in that
+// package of the workspace at `toplevel`.
+bool NamesFailedPackage(std::string_view text, std::string_view package,
+                        std::string_view toplevel) {
+  if (package.empty()) return false;
+  if (absl::StrContains(
+          text, absl::StrCat("error loading package '", package, "'")) ||
+      NamesPackageExactly(text,
+                          absl::StrCat("package contains errors: ", package))) {
+    return true;
+  }
+  if (toplevel.empty() || !absl::StrContains(text, "Traceback")) return false;
+  std::string directory = absl::StrCat(toplevel, "/", package, "/");
+  std::string_view file = FirstTracebackFile(text);
+  if (!file.starts_with(directory)) return false;
+  std::string_view name = file.substr(directory.size());
+  return !absl::StrContains(name, '/') &&
+         (name == "BUILD.bazel" || name.ends_with(".bzl"));
+}
+
+// The first line of the failed action that says the package of `target` does
+// not load (it has no line of its own for every target of that package).
+std::string LoadFailureOfPackage(const std::string &target,
+                                 const BuildChanges &build,
+                                 const Stage &stage) {
+  std::string_view package;
+  std::string_view name;
+  if (!SplitLabel(target, package, name)) return "";
+  for (const FailedAction &action : FailedActions(stage.output)) {
+    std::string text = absl::StrCat(action.line, "\n", action.diagnostics);
+    if (NamesFailedPackage(text, package, build.toplevel)) return action.line;
+  }
+  return "";
+}
+
 // The first error of the run that names `target`, a file it reads or one of its
 // BUILD lines; "" when none does (it fails through a dependency).
 std::string NamingError(const std::string &target, const Owners &owners,
@@ -3194,7 +3255,7 @@ std::string NamingError(const std::string &target, const Owners &owners,
   for (const std::string &error : stage.errors) {
     if (NamesSomethingOf({error}, files, names, {})) return error;
   }
-  return "";
+  return LoadFailureOfPackage(target, build, stage);
 }
 
 // Whether the failure to build `target` is its own: its package did not load,
