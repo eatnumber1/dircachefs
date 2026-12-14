@@ -172,6 +172,20 @@ for label in fails:
     if selected(label):
         print("%-60s %s in 0.1s" % (label,
               os.environ.get("TREE_VERDICT", "FAILED")), file=sys.stderr)
+        # FAKE_TEST_LOG: the failing test's log, as --test_output=errors
+        # prints it, kept only if the run lets INFO events through.
+        if os.environ.get("FAKE_TEST_LOG") and \
+                "--ui_event_filters=+info,+error,+warning" in sys.argv:
+            print("INFO: From Testing %s:" % label, file=sys.stderr)
+            print("==================== Test output for %s:" % label,
+                  file=sys.stderr)
+            print(os.environ["FAKE_TEST_LOG"], file=sys.stderr)
+            print("=" * 80, file=sys.stderr)
+# FAKE_INVOCATION: the BuildBuddy link of the run, an INFO event too.
+if os.environ.get("FAKE_INVOCATION") and \
+        "--ui_event_filters=+info,+error,+warning" in sys.argv:
+    print("INFO: Streaming build results to: " + os.environ["FAKE_INVOCATION"],
+          file=sys.stderr)
 # Raw summary lines (FAKE_LINES, one per line), for the times Bazel reports.
 if os.environ.get("FAKE_LINES"):
     print(os.environ["FAKE_LINES"], file=sys.stderr)
@@ -309,7 +323,8 @@ out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
 # (judged_flags): the test roots, all of them but the PyPI lock check, and the
 # named checks whatever TIP tags them.
 prefix="$(git rev-parse HEAD) $(git rev-parse 'HEAD^{tree}') 1"
-prefix+=" --keep_going --test_summary=short --config=remote"
+prefix+=" --keep_going --test_summary=short --test_output=errors"
+prefix+=" --ui_event_filters=+info,+error,+warning --config=remote"
 roots="//x:every_test -//tools/embeddings:requirements.test"
 want="${prefix} -- //tools:repo_shape_test"
 for target in format_test style_checks_test \
@@ -336,6 +351,19 @@ TREE_FAIL=//tools:x_test TREE_STATUS=3 expect 1 "//tools:x_test fails at" \
 TREE_FAIL=//tools:y_test TREE_VERDICT=TIMEOUT TREE_STATUS=3 \
   expect 1 "//tools:y_test fails at" "${base}" HEAD
 TREE_STATUS=3 expect 1 "a test of the tree fails at" "${base}" HEAD
+# A failing test's log and the run's BuildBuddy link, which a lane's -info
+# would drop, are shown with the refusal: a red that does not come back can
+# still be read.
+status=0
+out=$(TREE_FAIL=//tools:x_test TREE_STATUS=3 FAKE_INVOCATION=https://bb/inv/1 \
+  FAKE_TEST_LOG=$'early line\nassert failed: 3 != 4' \
+  "${gate}" "${base}" HEAD 2>&1) || status=$?
+refused="REFUSED: AFTER: //tools:x_test fails at"
+((status == 1)) \
+  && [[ ${out} == *"${refused}"*"(https://bb/inv/1)"* \
+    && ${out} == *"the last lines of the log of //tools:x_test:"* \
+    && ${out} == *"  assert failed: 3 != 4"* ]] \
+  || fail "the refusal did not show the test's log and link: ${status} ${out}"
 TREE_STATUS=1 expect 2 "no verdict" "${base}" HEAD
 TREE_STATUS=4 expect 2 "no verdict" "${base}" HEAD
 export HISTORY_GATE_TOOLS="${tools}"
@@ -893,6 +921,10 @@ local_runs=$(grep -c -- '--test_tag_filters=no-remote-exec' "${TREE_LOG}.env")
 ! grep -qv -- '--test_summary=short' "${TREE_LOG}.env" \
   || fail "a test run did not name --test_summary=short: $(
     cat "${TREE_LOG}.env")"
+# The whole output keeps INFO lines, so no run may name --announce_rc: it
+# would print ~/.bazelrc's BuildBuddy key header there.
+! grep -q -- '--announce_rc' "${TREE_LOG}.env" \
+  || fail "a test run named --announce_rc: $(cat "${TREE_LOG}.env")"
 ! grep -qv '^1 ' "${TREE_LOG}.env" \
   || fail "a part or a check ran without the landing variable: $(
     cat "${TREE_LOG}.env")"

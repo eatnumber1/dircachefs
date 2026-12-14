@@ -502,6 +502,7 @@ at_tip() {
 }
 SHOWN_RE='^(ERROR|FAIL|Executed|INFO: Build)|^//[^ ]+ +(FAILED|TIMEOUT|FLAKY'
 SHOWN_RE+='|NO STATUS|SKIPPED|INCOMPLETE)|(Missing API key|is incompatible)'
+SHOWN_RE+='|^INFO: Streaming build results to: '
 failures=()
 # Where the whole-tree run goes (the header): `remote` and `local` are the two
 # invocations; with --local there is one, and a deferred range leaves the
@@ -531,8 +532,26 @@ ran_local=""
 # run on BuildBuddy: weight 0 to the wrapper, so no lock), `local` (only the
 # no-remote-exec tests, which Bazel exits 4 for when there are none: nothing to
 # run) or `checks` (the named tree checks, not timed as a part).
+# The last lines of TARGET's log in Bazel's output OUT (--test_output=errors
+# prints each attempt between a "Test output for" line and a rule of = signs),
+# shown so a red that does not come back can still be read.
+log_tail() {
+  local target=$1 out=$2
+  awk -v t="${target}" '
+    index($0, "==================== Test output for " t ":") == 1 \
+      || index($0, "==================== Test output for " t " (") == 1 {
+      inside = 1; n = 0; total = 0; next }
+    inside && /^=+$/ { inside = 0; next }
+    inside { lines[n++ % 20] = $0; total = n }
+    END {
+      if (!total) exit
+      print "history gate: the last lines of the log of " t ":"
+      for (i = (total > 20 ? total - 20 : 0); i < total; i++)
+        print "  " lines[i % 20]
+    }' "${out}" >&2
+}
 after_run() {
-  local name=$1 flags=$2 mode=$3 status=0 target started=${SECONDS}
+  local name=$1 flags=$2 mode=$3 status=0 target link started=${SECONDS}
   shift 3
   local use=("${tree_flags[@]}")
   case ${mode} in
@@ -541,10 +560,13 @@ after_run() {
     *) [[ ${flags} == plain ]] || use+=("${filter_flags[@]}") ;;
   esac
   # --test_summary=short on every run: a lane's user.bazelrc says terse, which
-  # prints no line for a passing test, and the gate reads PASSED lines.
+  # prints no line for a passing test, and the gate reads PASSED lines. It also
+  # says -info, which drops a failing test's log (an INFO event, "From
+  # Testing") and the BuildBuddy link: +info keeps both in the whole output.
   (
     python3 -I "${scratch}/agents/bazel_gate.py" bazel test --keep_going \
-      --test_summary=short "${use[@]}" -- "$@" \
+      --test_summary=short --test_output=errors \
+      --ui_event_filters=+info,+error,+warning "${use[@]}" -- "$@" \
       2>&1 | tee "${scratch}/${name}.out" | tee -a "${gate_log}" \
       | { grep --line-buffered -E "${SHOWN_RE}" || :; } >&2
     exit "${PIPESTATUS[0]}"
@@ -571,8 +593,12 @@ after_run() {
       mapfile -t failed < <(sed -En \
         's#^(//[^ ]+) +(FAILED|TIMEOUT)( .*)?$#\1#p' "${scratch}/${name}.out")
       ((${#failed[@]} > 0)) || failed=("a test of the tree")
+      link=$(sed -En \
+        's#^INFO: Streaming build results to: (https://[^ ]+)$#\1#p' \
+        "${scratch}/${name}.out" | tail -n 1)
       for target in "${failed[@]}"; do
-        failures+=("AFTER: ${target} fails at ${tip:0:12}")
+        failures+=("AFTER: ${target} fails at ${tip:0:12}${link:+ (${link})}")
+        log_tail "${target}" "${scratch}/${name}.out"
       done
       ;;
     4)
