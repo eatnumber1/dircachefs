@@ -578,6 +578,10 @@ show_how_red() {
   fi
   sed -n 's/^passed with a case of the range: //p' "${scratch}/split.out" \
     >>"${scratch}/passed_with_case.txt"
+  sed -n 's/^case red: //p' "${scratch}/split.out" \
+    >>"${scratch}/cases_red.txt"
+  sed -n 's/^case did not fail: //p' "${scratch}/split.out" \
+    >>"${scratch}/cases_not_failed.txt"
   echo "history gate: BEFORE: red by a failing case:" \
     "$(grep -c . <<<"${by_case}" || true), red by build only:" \
     "$(grep -c . <<<"${by_build}" || true) ($1 question)"
@@ -963,6 +967,8 @@ judge=("${judge_base[@]}")
 : >"${scratch}/counted.txt"
 weak_questions=""
 : >"${scratch}/passed_with_case.txt"
+: >"${scratch}/cases_red.txt"
+: >"${scratch}/cases_not_failed.txt"
 export DCFS_BAZEL_GATE_LANDING=1
 before_ran=""
 # Bazel's output is long (an action line each): all of BEFORE's and AFTER's
@@ -1215,10 +1221,20 @@ if [[ -n ${unwaived_p}${unwaived_h} ]]; then
   [[ -z ${unwaived_p} ]] || judge_before product "${tests_i}" \
     "${tests_only_i}" "${fixes_i}" "${product_unw}"
   if [[ -n ${unwaived_h} ]]; then
-    ((${#refusals[@]} == 0)) || flush_refusals
     # (A product commit's tests, run here, count in the product question.)
     judge_before harness "${tests_ii}" "${tests_only_ii}" "${fixes_ii}" \
       "${harness_unw}" "${product_only}"
+  fi
+  # A changed case that failed in no question is refused here, once both
+  # questions ran: it must fail in some question.
+  if ((${#refusals[@]} == 0)); then
+    while read -r name; do
+      [[ -z ${name} ]] \
+        || grep -qxF "${name}" "${scratch}/cases_red.txt" \
+        || collect "BEFORE: ${name} did not fail at the first commit in any" \
+          "target that ran it, though the range adds or changes it (it must" \
+          "fail there)"
+    done < <(sort -u "${scratch}/cases_not_failed.txt")
   fi
   # A required target that passed having run a case of the range must be
   # red, counted, in some question: else nothing shows its case failing.

@@ -677,15 +677,15 @@ out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
   && ${out} == *"(product question)"* && ${out} == *"(harness question)"* ]] \
   || fail "the two questions put back the wrong code: $(
     cat "${root}/log" "${root}/reverts_log")"
-# The guest test passes with the product put back: refused by
-# the product question, and the harness question does not run.
+# The guest test passes with the product put back: refused by the product
+# question; the harness question runs too, and the refusals are decided after.
 fresh
 echo 3 >"${root}/stub_exit.1"
 printf 'rejected: //x:own_test passed at the first commit\n' \
   >"${root}/stub_rejected.1"
 HISTORY_GATE_TOOLS="${stub}" expect 1 "(product question): the tests" \
   "${base}" HEAD
-[[ $(calls) == 1 ]] || fail "the harness question ran after a refusal"
+[[ $(calls) == 2 ]] || fail "the harness question did not run after a refusal"
 # It is red under the product question but passes with the harness put back: the
 # harness question refuses.
 fresh
@@ -1157,6 +1157,30 @@ raw_log=$(sed -n "s/.*Bazel's output of the question is in //p" <<<"${out}" \
   && grep -q RAW-BAZEL-OUTPUT-OF-THE-QUESTION "${raw_log}" \
   || fail "the raw Bazel output of a no-verdict was not kept: ${out}"
 rm -f "${root}/stub_exit" "${root}/stub_bazel_out"
+fresh
+
+# 33. A changed case that passes in the product question and fails in the
+#     harness question is accepted; one that passes in both is refused at the
+#     end, after both questions ran, with the per-case message.
+fresh
+git checkout -q -b case_across "${base}"
+change "change behaviour and the guest library" sh -c \
+  'sed -i "s/return 1/return 2/" lib.py
+   echo "check_new() { :; }" >>test/qemu/guest/lib.sh
+   echo "check_new" >>test/qemu/guest/atime.sh'
+printf 'red by case: //x:p_test\ncase did not fail: FooTest.New\n' \
+  >"${root}/stub_red.1"
+printf 'red by case: //x:h_test\ncase red: FooTest.New\n' >"${root}/stub_red.2"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "a case red in the other question was refused: ${out}"
+fresh
+printf 'red by case: //x:p_test\ncase did not fail: FooTest.New\n' \
+  >"${root}/stub_red.1"
+printf 'red by case: //x:h_test\ncase did not fail: FooTest.New\n' \
+  >"${root}/stub_red.2"
+HISTORY_GATE_TOOLS="${stub}" expect 1 "FooTest.New did not fail at the first \
+commit in any target that ran it" "${base}" HEAD
+[[ $(calls) == 2 ]] || fail "the harness question did not run: $(calls)"
 fresh
 
 # The gate that judges is BASE's, not the copy started, which may be TIP's:

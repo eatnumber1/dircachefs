@@ -3538,6 +3538,50 @@ bool JudgeRequired(const std::string &target, const Options &options,
   return false;
 }
 
+// The changed cases a question saw red: those of files whose target failed to
+// build; those a failed target names among its own failed cases (its test.xml,
+// else the run's output); and those a target holds that failed with no case
+// named (a shell test, no log) or outside its cases (a trace check).
+CaseSet CasesRedInQuestion(const Owners &owners, const CaseEvidence &evidence,
+                           const Report &report) {
+  CaseSet red = evidence.red_by_build;
+  for (const std::string &target : report.at_first.failed) {
+    std::vector<std::string> names =
+        FailedCaseNames(evidence, report.at_first, target);
+    if (!names.empty() && !evidence.failed_outside.contains(target)) {
+      for (const std::string &changed : *evidence.changed) {
+        if (absl::c_any_of(names, [&](const std::string &name) {
+              return IsCase(name, changed);
+            })) {
+          red.insert(changed);
+        }
+      }
+      continue;
+    }
+    for (const std::string &file : FilesOf(target, owners)) {
+      if (auto cases = evidence.by_file.find(file);
+          cases != evidence.by_file.end()) {
+        red.insert(cases->second.begin(), cases->second.end());
+      }
+    }
+  }
+  return red;
+}
+
+// Reports the changed cases that are red in the question, and, when a target
+// passed without running any of them (it selects other cases), those that
+// failed nowhere in it: the history gate decides across questions.
+void ReportChangedCases(const CaseSet &changed, const CaseSet &red,
+                        bool selects_other_cases, Report &report) {
+  for (const std::string &name : changed) {
+    if (red.contains(name)) {
+      report.cases_red.push_back(name);
+    } else if (selects_other_cases) {
+      report.cases_not_failed.push_back(name);
+    }
+  }
+}
+
 // What a question says of each target it judges. A required target that failed
 // is red; one that could not build is red by build, counted only if it holds a
 // case of the range; one that passed having run such a case is not refused here
@@ -3547,7 +3591,6 @@ void JudgeQuestion(const Options &options, const Owners &owners,
                    const Changes &changes, const std::vector<std::string> &own,
                    const BuildChanges &build, const CaseEvidence &evidence,
                    Report &report) {
-  const Stage &stage = report.at_first;
   bool counted = false;
   bool selects_other_cases = false;
   std::vector<std::string> targets = RequiredTargets(options, owners, own);
@@ -3566,9 +3609,10 @@ void JudgeQuestion(const Options &options, const Owners &owners,
                       at >= required, selects_other_cases, report) ||
         counted;
   }
-  if (selects_other_cases && evidence.changed.has_value()) {
-    RefuseCasesThatDidNotFail(*evidence.changed, evidence.red_by_build, stage,
-                              report);
+  if (evidence.changed.has_value()) {
+    ReportChangedCases(*evidence.changed,
+                       CasesRedInQuestion(owners, evidence, report),
+                       selects_other_cases, report);
   }
   if (!counted && report.reasons.empty()) {
     report.reasons.emplace_back(absl::StrCat(
@@ -4917,6 +4961,12 @@ void AppendBuildReds(std::string &text, const Report &report) {
   }
   for (const std::string &target : report.passed_with_cases) {
     absl::StrAppend(&text, "passed with a case of the range: ", target, "\n");
+  }
+  for (const std::string &name : report.cases_red) {
+    absl::StrAppend(&text, "case red: ", name, "\n");
+  }
+  for (const std::string &name : report.cases_not_failed) {
+    absl::StrAppend(&text, "case did not fail: ", name, "\n");
   }
 }
 

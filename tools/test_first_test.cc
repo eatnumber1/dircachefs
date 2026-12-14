@@ -5160,6 +5160,55 @@ TEST(QuestionTest, TheFailedCasesOfATestXmlDecideChangedOrNot) {
       << FormatReport(weak);
 }
 
+// In a question a changed case that failed in no target is no refusal of the
+// question: it is reported, for the history gate to judge across questions.
+TEST(QuestionTest, ACaseThatDidNotFailIsReportedNotRefused) {
+  // foo_test fails only in FooTest.Old; foo_b_test (a variant) passes having
+  // run only the old case: the new case failed nowhere.
+  ScriptedRunner runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.Old"), "FooTest.Old");
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.cc", "dcfs/BUILD.bazel"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_THAT(report.reasons,
+              Not(Contains(HasSubstr("did not fail at the first commit"))))
+      << FormatReport(report);
+  EXPECT_THAT(report.cases_not_failed, Contains("FooTest.New"));
+  EXPECT_THAT(FormatReport(report),
+              HasSubstr("case did not fail: FooTest.New"));
+}
+
+// A changed case whose target failed with no case named (a wrapped guest test,
+// no log) is red in the question: it is not reported as one that did not fail.
+TEST(QuestionTest, ACaseOfATargetThatFailedNamelessIsRedInTheQuestion) {
+  ScriptedRunner runner = CaseVariantRunner(kNewCaseHunk, "", "FooTest.Old");
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.cc", "dcfs/BUILD.bazel"};
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, options));
+  EXPECT_THAT(report.cases_red, Contains("FooTest.New"))
+      << FormatReport(report);
+  EXPECT_THAT(report.cases_not_failed, IsEmpty()) << FormatReport(report);
+}
+
+// Cases that failed nowhere are reported only when a target passed without
+// running any changed case (it selects other cases): else the question is
+// judged by its targets alone.
+TEST(QuestionTest, NoCaseIsReportedNotFailedWhenNoTargetSelectsOtherCases) {
+  ScriptedRunner runner =
+      CaseVariantRunner(kNewCaseHunk, Failed("FooTest.Old"), "FooTest.New");
+  runner.answers[kQueryDcfs] = Exit(0, "");
+  Options options = OptionsOf(runner);
+  options.question_mode = true;
+  options.required_files = {"dcfs/foo_test.cc", "dcfs/BUILD.bazel"};
+  absl::StatusOr<Report> report = Check(runner, options);
+  ASSERT_TRUE(report.ok()) << report.status();
+  EXPECT_THAT(report->cases_not_failed, IsEmpty()) << FormatReport(*report);
+}
+
 TEST(QuestionTest, ARealCompilerErrorOfTheTreeIsRed) {
   ScriptedRunner runner = QuestionRunner();
   runner.test_results[kFirstSha] = Exit(

@@ -226,6 +226,11 @@ struct Report {
   // is for want of the code put back, so they are red by case, with the first
   // line of their output that says why, when there is one.
   std::vector<std::string> red_outside_cases;
+  // The changed cases a question saw red, and those that failed in no target
+  // of it: the history gate judges them across questions (a case must be red in
+  // some question).
+  std::vector<std::string> cases_red;
+  std::vector<std::string> cases_not_failed;
   absl::btree_map<std::string, std::string> outside_line;
   // Why each of them does not count ("it holds no case of the range", "it is
   // red through the error of a dependency").
