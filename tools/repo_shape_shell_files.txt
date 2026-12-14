@@ -27,8 +27,6 @@ third_party/debian/scripts/version_check.sh
 third_party/e2fsprogs/mke2fs_conf_test.sh
 third_party/tlaplus/tla_java_tool.sh.tpl
 third_party/tlaplus/tlc_test_runner.sh.tpl
-tools/collect_logs_test.sh
-tools/commit_subjects_test.sh
 tools/coverage_gate.sh
 tools/coverage_gate_self_check_test.sh
 tools/githooks/commit-msg

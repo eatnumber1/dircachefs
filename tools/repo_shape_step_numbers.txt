@@ -160,7 +160,6 @@ third_party/xfstests/shim/glibc_strerror.c 1
 tools/BUILD.bazel 25
 tools/badges/BUILD.bazel 1
 tools/banned_symbols_fixture.cc 2
-tools/collect_logs_test.sh 1
 tools/coverage_gate.sh 1
 tools/coverage_gate_self_check_test.sh 2
 tools/gated_files.h 1
