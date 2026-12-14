@@ -4767,10 +4767,12 @@ XFSTESTS_SHARDS = range(1, 24)
 # and 1612 s), and shard 17 on xfs 259 s (598 s).
 # generic/251 (its ENOSPC fixed by lseek, row F1483) is 294 to 394 s on the
 # three file systems, 126 to 152 s of it dcfs's own CPU.
+# generic/551 (aio stress) is 1,457 s on btrfs, shard 21 was 265 s without.
 XFSTESTS_HEAVY = [
     "generic/014",
     "generic/251",
     "generic/446",
+    "generic/551",
     "generic/585",
 ]
 _XFSTESTS_HEAVY_FLAG = " xfstests_heavy=" + ",".join(XFSTESTS_HEAVY)
