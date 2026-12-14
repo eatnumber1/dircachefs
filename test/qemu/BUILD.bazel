@@ -1259,6 +1259,7 @@ cc_binary(
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:files",
+        "//tools:waitexit",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -1517,6 +1518,43 @@ sh_test(
         "guest/init",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# The fakes of harness_waits_test: pidof, killall, tar, strace and the like,
+# chosen by the name they are run as.
+cc_binary(
+    name = "fake_tools",
+    testonly = 1,
+    srcs = ["fake_tools.cc"],
+)
+
+# What the guest's strace_op and guest/init wait on (strace's attach line, the
+# instrumented processes' exit before the profiles are read, the root
+# partition's node, the console's drain before the reboot), each run with the
+# event held back until the code is waiting for it.
+cc_test(
+    name = "harness_waits_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["harness_waits_test.cc"],
+    data = [
+        ":fake_tools",
+        ":flight_recorder",
+        "guest/init",
+        "guest/lib.sh",
+        "guest/strace_lib.sh",
+        "//tools:testutil",
+    ],
+    env = {
+        "FAKE_TOOLS": "$(rootpath :fake_tools)",
+        "FLIGHT_RECORDER": "$(rootpath :flight_recorder)",
+        "INIT": "$(rootpath guest/init)",
+        "LIB": "$(rootpath guest/lib.sh)",
+        "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
+        "TESTUTIL": "$(rootpath //tools:testutil)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = ["@googletest//:gtest_main"],
 )
 
 # Step 26.17: run-qemu.sh holds a run to its I/O budgets and prints its CPU time

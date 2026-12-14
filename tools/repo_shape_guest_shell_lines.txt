@@ -48,7 +48,7 @@ test/qemu/guest/help.sh 43
 test/qemu/guest/idle.sh 121
 test/qemu/guest/idle_long.sh 2
 test/qemu/guest/idle_short.sh 2
-test/qemu/guest/init 310
+test/qemu/guest/init 286
 test/qemu/guest/invariant_checks_on.sh 53
 test/qemu/guest/kernel_bug_repro.sh 39
 test/qemu/guest/kernel_mode_lib.sh 39
@@ -83,7 +83,7 @@ test/qemu/guest/sibylfs_lib.sh 85
 test/qemu/guest/sibylfs_selftest.sh 80
 test/qemu/guest/sqlite_durability.sh 671
 test/qemu/guest/sqlite_durability_lib.sh 64
-test/qemu/guest/strace_lib.sh 247
+test/qemu/guest/strace_lib.sh 239
 test/qemu/guest/stress.sh 146
 test/qemu/guest/stress_lib.sh 80
 test/qemu/guest/stress_long.sh 2

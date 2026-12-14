@@ -279,43 +279,17 @@ if [ -n "$COV" ]; then
 fi
 dump_profraw() {
   [ -n "$COV" ] || return 0
-  # A daemon the test left running writes its profile only when it exits.
-  # First give the processes the test already told to stop (its cleanup
-  # SIGTERMs the daemon and does not wait) three seconds to finish: a
-  # second SIGTERM while the daemon writes its profile at exit kills it
-  # mid-write (libfuse puts the default action back once the session loop
-  # ends), which left a truncated profile one test run in three. Then ask
-  # the rest to stop (SIGTERM is the daemon's normal shutdown) and wait
-  # for every instrumented process to be gone before the tar reads /cov.
-  waited=0
-  while pidof dcfs mount.dcfs fhtest testutil dcfs_bench >/dev/null 2>&1 && [ "$waited" -lt 30 ]; do
-    sleep 0.1
-    waited=$((waited + 1))
-  done
-  if pidof dcfs mount.dcfs fhtest testutil dcfs_bench >/dev/null 2>&1; then
-    killall -TERM dcfs mount.dcfs fhtest testutil dcfs_bench 2>/dev/null
-    waited=0
-    while pidof dcfs mount.dcfs fhtest testutil dcfs_bench >/dev/null 2>&1 && [ "$waited" -lt 100 ]; do
-      sleep 0.1
-      waited=$((waited + 1))
-    done
-    if [ "$waited" -ge 100 ]; then
-      echo "init: an instrumented process is still running; its profile is lost"
-    fi
-  fi
-  # pidof does not see a process that has begun to exit, and a daemon the
-  # test unmounted may still be writing its profile (at exit, 2 MB): wait
-  # until /cov stops changing (observed: archives holding a half-written
-  # profile, one test run in three).
-  last=
-  waited=0
-  while [ "$waited" -lt 100 ]; do
-    now=$(ls -l /cov | md5sum)
-    [ "$now" = "$last" ] && break
-    last=$now
-    sleep 0.3
-    waited=$((waited + 1))
-  done
+  # A daemon the test left running writes its profile only when it exits:
+  # ask every instrumented process to stop (SIGTERM is the daemon's normal
+  # shutdown; a second one, for a daemon already stopping, is harmless now
+  # that the profile is continuous) and wait on each one's pidfd
+  # (flight_recorder: every initramfs has it, testutil only the e2e ones).
+  # The profile is written before a process is gone, so the tar below reads
+  # complete files.
+  pids=$(pidof dcfs mount.dcfs fhtest testutil dcfs_bench)
+  echo "init: waiting for the exit of: ${pids:-nothing}"
+  killall -TERM dcfs mount.dcfs fhtest testutil dcfs_bench 2>/dev/null
+  flight_recorder waitexit $pids
   ls -l /cov | sed 's/^/init: cov /'
   if tar -c -C /cov . >"$COV"; then
     echo "init: profiles written to $COV"
@@ -331,16 +305,11 @@ finish() {
   # (test/qemu/guest/flight_recorder.cc).
   flight_recorder stop
   # `sync` flushes the block devices, not the serial console: the line
-  # just echoed (DCFS-TEST-EXIT=.../ALL-TESTS-PASSED/TEST-FAILED, or even
-  # the TEST ...PASS/FAIL line right before it) is still working its way
-  # from the tty layer through QEMU's emulated UART to the host-side
-  # chardev when reboot -f below forces an immediate triple fault --
-  # observed in practice as run-qemu.sh's grep missing the verdict, or a
-  # PASS line arriving with a kernel "reboot: Restarting system" message
-  # spliced into the middle of it. A short sleep gives that last bit of
-  # output time to actually drain before the reboot yanks the console
-  # out from under it.
-  sleep 0.2
+  # just echoed (the verdict) may still be in the tty layer or QEMU's
+  # emulated UART when reboot -f forces an immediate triple fault, which
+  # lost the verdict or spliced the reboot message into it. tcdrain returns
+  # when the console has sent it all.
+  flight_recorder drain
   reboot -f
 }
 
@@ -576,12 +545,9 @@ if [ -n "$SYSTEMD_ROOT" ]; then
   mkdir -p /newroot
   # The kernel finds the disk's partitions after the disk itself (it reads
   # the partition table), and virtio probes the disks as they come: wait
-  # for the root partition's node.
-  i=0
-  while [ ! -b "$SYSTEMD_ROOT" ] && [ "$i" -lt 100 ]; do
-    sleep 0.1
-    i=$((i + 1))
-  done
+  # for the root partition's node (devtmpfs creates it as a block device).
+  echo "init: waiting for $SYSTEMD_ROOT; partitions so far:"; cat /proc/partitions
+  testutil waitpath "$SYSTEMD_ROOT"
   if ! mount -t ext4 "$SYSTEMD_ROOT" /newroot; then
     echo "init: failed to mount $SYSTEMD_ROOT on /newroot"
     cat /proc/partitions

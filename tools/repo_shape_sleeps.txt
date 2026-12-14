@@ -19,7 +19,7 @@ test/qemu/guest/fault_recover.sh 3 | sleep_until for a timed fault window (11.3c
 test/qemu/guest/fault_selftest.sh 2 | a settle after a trigger, sleep_until_uptime for the fault window (11.3c)
 test/qemu/guest/fault_shutdown.sh 3 | a settle after the injected error; waits for sync-interval seconds to pass twice (time is the subject)
 test/qemu/guest/idle.sh 3 | waits out the sync interval before an idle window (time is the subject); polls a helper's READY line; the idle window itself
-test/qemu/guest/init 6 | the memory sampler's cadence (0.1 s between samples is its definition), waits for the sampler's first line, for instrumented processes to exit and /cov to stop changing, for the console to drain before reboot -f
+test/qemu/guest/init 1 | waits for the memory sampler's first line (up to two seconds)
 test/qemu/guest/lib.sh 1 | quiesce_daemon polls the daemon's wakeup counter until it is quiet (no event: the kernel's FORGET queue is not observable); a polling wait loop
 test/qemu/guest/lifecycle.sh 1 | polls for the mount to appear
 test/qemu/guest/memory.sh 3 | settles after drop_caches so RSS is read after the FORGETs are served (same event gap as quiesce_daemon)
@@ -29,4 +29,3 @@ test/qemu/guest/quiet_kernel.sh 1 | ten seconds of idle to show that nothing hap
 test/qemu/guest/release_leak.sh 1 | lets RELEASEs arrive after the sqlite-lock exits (the event is the daemon having served them)
 test/qemu/guest/rename.sh 1 | settles after backgrounding a rename (the event is the rename blocking in its backing syscall)
 test/qemu/guest/setattr.sh 2 | lets a second pass so timestamps differ (time is the subject)
-test/qemu/guest/strace_lib.sh 1 | polls /proc for the tracer's pid to appear (no event; ptrace attach is synchronous: wait on the strace process's own readiness line)

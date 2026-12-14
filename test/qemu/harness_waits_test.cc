@@ -1,0 +1,252 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What the guest harness waits on, with the order of the events the test's to
+// choose: the real strace_op (guest/strace_lib.sh), and dump_profraw, finish
+// and the wait for the root partition's node cut out of guest/init, run under
+// fakes (fake_tools.cc). Each event is released only after the code says it is
+// waiting for it, so a wait that gives up after a count of sleeps (sleep is a
+// no-op here), or that does not wait, goes on before the event and fails.
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/stat.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include <cstdlib>
+#include <fstream>
+#include <map>
+#include <sstream>
+#include <string>
+#include <vector>
+
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace {
+
+using ::testing::HasSubstr;
+
+std::string Absolute(const char *variable) {
+  char *path = realpath(getenv(variable), nullptr);
+  std::string result = path == nullptr ? "" : path;
+  free(path);
+  return result;
+}
+
+std::string Read(const std::string &path) {
+  std::ifstream in(path);
+  std::stringstream text;
+  text << in.rdbuf();
+  return text.str();
+}
+
+void Write(const std::string &path, const std::string &text) {
+  std::ofstream(path) << text;
+}
+
+// Runs `argv` with `env` added, its output in `output` (or discarded).
+pid_t Spawn(const std::vector<std::string> &argv,
+            const std::map<std::string, std::string> &env,
+            const std::string &output = "/dev/null") {
+  pid_t pid = fork();
+  if (pid != 0) return pid;
+  for (const auto &[name, value] : env) setenv(name.c_str(), value.c_str(), 1);
+  int fd = open(output.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+  dup2(fd, 1);
+  dup2(fd, 2);
+  std::vector<char *> args;
+  for (const std::string &arg : argv)
+    args.push_back(const_cast<char *>(arg.c_str()));
+  args.push_back(nullptr);
+  execvp(args[0], args.data());
+  _exit(127);
+}
+
+int Reap(pid_t pid) {
+  int status = 0;
+  waitpid(pid, &status, 0);
+  return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+}
+
+class Waits : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    char pattern[] = "/tmp/waitsXXXXXX";
+    dir_ = mkdtemp(pattern);
+    ASSERT_TRUE(mkdir((dir_ + "/bin").c_str(), 0755) == 0);
+    // The unit guests' initramfs has no testutil: the cases that run where
+    // the e2e guests have it link it themselves.
+    for (const char *name : {"sleep", "sync", "strace", "flight_recorder",
+                             "reboot", "killall", "pidof", "tar"}) {
+      Link(name);
+    }
+    env_ = {{"PATH", dir_ + "/bin:/usr/bin:/bin"},
+            {"WORK", dir_},
+            {"TESTUTIL", Absolute("TESTUTIL")},
+            {"FLIGHT_RECORDER", Absolute("FLIGHT_RECORDER")},
+            {"LIB", Absolute("LIB")},
+            {"STRACE_LIB", Absolute("STRACE_LIB")}};
+  }
+
+  void Link(const char *name) {
+    ASSERT_EQ(symlink(Absolute("FAKE_TOOLS").c_str(),
+                      (dir_ + "/bin/" + name).c_str()),
+              0);
+  }
+
+  void TearDown() override {
+    if (process_ > 0) kill(process_, SIGKILL);
+    system(("rm -rf " + dir_).c_str());
+  }
+
+  // Waits, on the real testutil, until `text` is in waiting.log; false when
+  // `pid` exits first.
+  bool WaitsFor(const std::string &text, pid_t pid) {
+    return Reap(Spawn({Absolute("TESTUTIL"), "waitline", dir_ + "/waiting.log",
+                       "waiting " + text, std::to_string(pid)},
+                      {})) == 0;
+  }
+
+  int Fifo(const std::string &name) {
+    std::string path = dir_ + "/" + name;
+    EXPECT_EQ(mkfifo(path.c_str(), 0600), 0);
+    env_[name] = path;
+    return open(path.c_str(), O_RDWR);
+  }
+
+  // The text of the init function or fragment from `from` to `to` (included
+  // when `inclusive`).
+  std::string Init(const std::string &from, const std::string &to,
+                   bool inclusive) {
+    std::string init = Read(Absolute("INIT"));
+    size_t begin = init.find(from);
+    EXPECT_NE(begin, std::string::npos) << from;
+    size_t end = init.find(to, begin);
+    EXPECT_NE(end, std::string::npos) << to;
+    return init.substr(begin, end - begin + (inclusive ? to.size() : 0));
+  }
+
+  pid_t Bash(const std::string &script,
+             const std::string &output = "/dev/null") {
+    return Spawn({"/bin/bash", "-c", script}, env_, output);
+  }
+
+  std::string dir_;
+  pid_t process_ = 0;
+  std::map<std::string, std::string> env_;
+};
+
+TEST_F(Waits, StraceOpWaitsForTheAttachLine) {
+  Link("testutil");
+  int attach = Fifo("ATTACH_FIFO");
+  int started = Fifo("STARTED_FIFO");
+  Fifo("HOLD_FIFO");
+  env_.insert({{"DAEMON_PID", std::to_string(getpid())},
+               {"SRC", "/src/t"},
+               {"DB", "/cache/dcfs.db"},
+               {"STRACE_TRACE", "all"},
+               {"STRACE_DIR", dir_ + "/ops"}});
+  // quiesce_daemon is not under test; the command checks the attach line.
+  pid_t shell = Bash(
+      ". \"$LIB\" >/dev/null 2>&1; . \"$STRACE_LIB\"; quiesce_daemon() { :; };"
+      " op() { grep -q attached \"$STRACE_DIR/late.err\" &&"
+      " echo yes >\"$WORK/ran\"; }; strace_op late op",
+      dir_ + "/out");
+  char c = 0;
+  ASSERT_EQ(read(started, &c, 1), 1);  // strace started; it has not attached
+  ASSERT_EQ(write(attach, "go\n", 3), 3);
+  EXPECT_EQ(Reap(shell), 0) << Read(dir_ + "/out");
+  EXPECT_EQ(Read(dir_ + "/ran"), "yes\n")
+      << "the command ran before the attach";
+}
+
+TEST_F(Waits, StraceOpSaysWhyStraceCouldNotAttach) {
+  Link("testutil");
+  env_.insert({{"DAEMON_PID", std::to_string(getpid())},
+               {"SRC", "/src/t"},
+               {"DB", "/cache/dcfs.db"},
+               {"STRACE_TRACE", "all"},
+               {"STRACE_DIR", dir_ + "/ops"},
+               {"FAKE_MODE", "refuse"}});
+  pid_t shell = Bash(
+      ". \"$LIB\" >/dev/null 2>&1; . \"$STRACE_LIB\"; quiesce_daemon() { :; };"
+      " strace_op refused true",
+      dir_ + "/out");
+  EXPECT_NE(Reap(shell), 0);
+  EXPECT_THAT(Read(dir_ + "/out"),
+              HasSubstr("strace did not attach: strace: attach: ptrace("));
+}
+
+// The wait itself fails (waitline's own errors): strace, still attached and
+// running, must be stopped, or the wait for it blocks for good.
+TEST_F(Waits, StraceOpStopsStraceWhenItsWaitFails) {
+  Link("testutil");
+  Fifo("ATTACH_FIFO");
+  int started = Fifo("STARTED_FIFO");
+  Fifo("HOLD_FIFO");
+  int fail = Fifo("FAKE_TESTUTIL_FAIL");
+  env_.insert({{"DAEMON_PID", std::to_string(getpid())},
+               {"SRC", "/src/t"},
+               {"DB", "/cache/dcfs.db"},
+               {"STRACE_TRACE", "all"},
+               {"STRACE_DIR", dir_ + "/ops"}});
+  pid_t shell = Bash(
+      ". \"$LIB\" >/dev/null 2>&1; . \"$STRACE_LIB\";"
+      " quiesce_daemon() { :; }; strace_op broken true",
+      dir_ + "/out");
+  char c = 0;
+  ASSERT_EQ(read(started, &c, 1), 1);    // strace runs, and can be stopped
+  ASSERT_EQ(write(fail, "go\n", 3), 3);  // now the wait fails
+  EXPECT_NE(Reap(shell), 0);
+  EXPECT_EQ(access((dir_ + "/terminated").c_str(), F_OK), 0)
+      << "strace was left running";
+}
+
+TEST_F(Waits, DumpProfrawWaitsForTheInstrumentedProcessToExit) {
+  int stop = Fifo("STOP_FIFO");
+  // The instrumented process writes its profile when the test says, and exits.
+  pid_t process = process_ = fork();
+  if (process == 0) {
+    int fd = open(env_["STOP_FIFO"].c_str(), O_RDWR);
+    char c;
+    if (read(fd, &c, 1) == 1) Write(dir_ + "/profile", "profile\n");
+    _exit(0);
+  }
+  Write(dir_ + "/pid", std::to_string(process) + "\n");
+  Write(dir_ + "/dump.sh", Init("dump_profraw() {\n", "\n}\n", true));
+  pid_t shell =
+      Bash("COV=\"$WORK/cov.tar\"; . \"$WORK/dump.sh\"; dump_profraw");
+  ASSERT_TRUE(WaitsFor("waitexit", shell))
+      << "dump_profraw finished with an instrumented process still running";
+  ASSERT_EQ(write(stop, "go\n", 3), 3);
+  EXPECT_EQ(Reap(shell), 0);
+  EXPECT_EQ(Read(dir_ + "/cov.tar"), "complete\n")
+      << "dump_profraw read /cov before the process wrote its profile";
+  EXPECT_EQ(Read(dir_ + "/calls.log"), "killall -TERM\n");
+  Reap(process);
+  process_ = 0;
+}
+
+TEST_F(Waits, InitWaitsForTheRootPartitionNode) {
+  Link("testutil");
+  ASSERT_EQ(mkdir((dir_ + "/dev").c_str(), 0755), 0);
+  env_["SYSTEMD_ROOT"] = dir_ + "/dev/vda1";
+  Write(dir_ + "/root.sh", Init("  # The kernel finds the disk's partitions",
+                                "  if ! mount -t ext4", false));
+  pid_t shell = Bash(
+      ". \"$WORK/root.sh\"; if [ -e \"$SYSTEMD_ROOT\" ]; then echo present;"
+      " else echo absent; fi >\"$WORK/seen\"");
+  ASSERT_TRUE(WaitsFor("waitpath", shell))
+      << "init went on to mount the root partition before its node existed";
+  Write(env_["SYSTEMD_ROOT"], "");
+  EXPECT_EQ(Reap(shell), 0);
+  EXPECT_EQ(Read(dir_ + "/seen"), "present\n");
+}
+
+TEST_F(Waits, FinishDrainsTheConsoleBetweenTheRecorderStopAndTheReboot) {
+  Write(dir_ + "/finish.sh", Init("finish() {\n", "\n}\n", true));
+  EXPECT_EQ(Reap(Bash(". \"$WORK/finish.sh\"; finish")), 0);
+  EXPECT_EQ(Read(dir_ + "/calls.log"),
+            "flight_recorder stop\nflight_recorder drain\nreboot -f\n");
+}
+
+}  // namespace

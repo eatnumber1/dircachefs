@@ -5,9 +5,10 @@
 // port; at SIGUSR1 (`flush`) it sends the pages it holds, drains the port and
 // answers the sender with SIGUSR2, so that a killed run's file ends at a known
 // event. It waits on events only (poll(2) on the pipes and a signalfd): no
-// timeout, retry or thread. guest/init calls `start` and `stop`. A recorder
-// that fails changes no verdict (it only says so on the console); one that
-// hangs at its stop is caught by the test's watchdog, as any hang is.
+// timeout, retry or thread. guest/init calls `start`, `stop`, `drain` and
+// `waitexit`. A recorder that fails changes no verdict (it only says so on the
+// console); one that hangs at its stop is caught by the test's watchdog, as any
+// hang is.
 #include "test/qemu/guest/flight_recorder.h"
 
 // include-cleaner attributes sigset_t to this header, not <signal.h>.
@@ -23,6 +24,7 @@
 #include <sys/socket.h>
 #include <sys/types.h>
 #include <sys/utsname.h>
+#include <unistd.h>
 
 #include <cerrno>
 #include <string>
@@ -49,6 +51,7 @@
 #include "test/qemu/guest/flight_channel_sender.h"
 #include "test/qemu/guest/flight_reader.h"
 #include "test/qemu/guest/tracefs.h"
+#include "tools/testutil.h"
 
 namespace dcfs::testonly {
 namespace {
@@ -316,6 +319,17 @@ int Flush() {
   return 1;
 }
 
+// `flight_recorder drain`: waits until the console on standard output has sent
+// what was written to it (tcdrain(3)), so that guest/init's reboot does not
+// cut the verdict off.
+int Drain() {
+  BorrowedFd console(STDOUT_FILENO);
+  absl::Status status = DrainFlightPort(console.get());
+  if (status.ok()) return 0;
+  absl::FPrintF(stderr, "flight_recorder: %s\n", status.ToString());
+  return 1;
+}
+
 // `flight_recorder stop`.
 int Stop() {
   absl::Status status = StopRecorder();
@@ -329,10 +343,17 @@ int Stop() {
 }  // namespace dcfs::testonly
 
 int main(int argc, char **argv) {
-  std::string_view command = argc == 2 ? argv[1] : "";
+  std::string_view command = argc >= 2 ? argv[1] : "";
+  // testutil waitexit, on each pid's pidfd, for guest/init in the guests
+  // that have no testutil.
+  if (command == "waitexit") return cmd_waitexit(argv + 2, argc - 2);
+  if (argc != 2) command = "";
   if (command == "start") return dcfs::testonly::Start();
   if (command == "stop") return dcfs::testonly::Stop();
   if (command == "flush") return dcfs::testonly::Flush();
-  absl::FPrintF(stderr, "usage: flight_recorder start | stop | flush\n");
+  if (command == "drain") return dcfs::testonly::Drain();
+  absl::FPrintF(stderr,
+                "usage: flight_recorder start | stop | flush | drain | "
+                "waitexit PID...\n");
   return 2;
 }

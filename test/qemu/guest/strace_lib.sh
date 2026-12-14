@@ -223,19 +223,13 @@ strace_op() {
     so_stmts=$(counter_value steps)
     so_txns=$(counter_value transactions)
   fi
-  strace -f -y -qq -e "trace=$STRACE_TRACE" -o "$STRACE_DIR/$so_name.raw" \
+  strace -f -y -e "trace=$STRACE_TRACE" -o "$STRACE_DIR/$so_name.raw" \
     -p "$DAEMON_PID" 2>"$STRACE_DIR/$so_name.err" &
   so_pid=$!
-  so_n=0
-  while [ "$so_n" -lt 100 ]; do
-    so_tracer=$(awk '/^TracerPid:/ {print $2}' "/proc/$DAEMON_PID/status")
-    [ "$so_tracer" = "$so_pid" ] && break
-    sleep 0.1
-    so_n=$((so_n + 1))
-  done
-  if [ "$so_tracer" != "$so_pid" ]; then
-    kill "$so_pid" 2>/dev/null || true
-    wait "$so_pid" 2>/dev/null || true
+  # strace says "attached" once every thread is under ptrace, and exits
+  # without saying it when it cannot attach.
+  if ! testutil waitline "$STRACE_DIR/$so_name.err" attached "$so_pid"; then
+    kill "$so_pid" 2>/dev/null || true; wait "$so_pid" 2>/dev/null || true
     echo "strace_op $so_name: strace did not attach: $(cat "$STRACE_DIR/$so_name.err")"
     return 1
   fi
