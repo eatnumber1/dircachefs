@@ -3511,11 +3511,12 @@ qemu_test(
     # them (destroy.sh fails, saying so, if the kernel does: kswapd would
     # evict the unpinned inodes, the kernel would send their FORGETs and dcfs
     # would drop their held descriptors; MemAvailable counts those caches as
-    # free and cannot show it). At 20000 files, measured 2026-10-08: plain
-    # peak_used 105 MiB, slab 98 MiB, reclaim_scans=0 at 384 (and 512); ASan
-    # (dcfs holds 473 MiB) peak_used 833 MiB, reclaim_scans=0 at 1024,
-    # 161 MiB to spare; asan_mem is the rule's 1.5 times the peak, 64 MiB steps.
-    mem = 384,
+    # free and cannot show it). At 2000 files, 2026-12-14 (-m 384, 1344):
+    # plain peak_used 122 MiB (82 of it the initramfs's tmpfs), slab 19,
+    # reclaim_scans=0; ASan (dcfs holds 418 MiB) peak_used 916, slab 19,
+    # reclaim_scans=0, 367 MiB to spare. mem: peak + 43 reserved + 128, 64
+    # steps; asan_mem stays (1.5 times its peak is 1472; the run had room).
+    mem = 320,
     asan_mem = 1344,
     guest_script = "guest/destroy.sh",
     size = "medium",
