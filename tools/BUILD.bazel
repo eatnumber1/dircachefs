@@ -989,18 +989,8 @@ sh_test(
 cc_test(
     name = "trim_disk_cache_test",
     size = "small",
-    env = {"COLLECT_LOGS_SH": "$(rootpath //:.github/ci/collect-logs.sh)"},
     timeout = "short",
-    deps = [
-        "//dcfs/testonly:assert_ok_and_assign",
-        ":script_test",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-    srcs = ["trim_disk_cache_test.sh"],
-    args = ["$(location //:.github/ci/trim-disk-cache.sh)"],
+    srcs = ["trim_disk_cache_test.cc"],
     data = ["//:.github/ci/trim-disk-cache.sh"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
@@ -1019,7 +1009,16 @@ py_test(
     ],
     data = [
         "//:.github/ci/prepare.sh",
+    env = {"TRIM_SH": "$(rootpath //:.github/ci/trim-disk-cache.sh)"},
         "//:.github/workflows/ci.yml",
+    deps = [
+        "//dcfs/testonly:assert_ok_and_assign",
+        ":script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
         "//:.github/workflows/mutation.yml",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
