@@ -6463,6 +6463,20 @@ guest_margin_test(
     ],
 )
 
+# The UML stub executable (arch/um/kernel/skas/stub_exe.c) under ptrace, with
+# the range it maps over placed on its own stack by construction: the verdict
+# does not depend on the host's address-space randomization.
+cc_test(
+    name = "stub_stack_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["stub_stack_test.cc"],
+    data = ["//third_party/linux:uml_6_18_stub_exe"],
+    env = {"STUB_EXE": "$(rootpath //third_party/linux:uml_6_18_stub_exe)"},
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = ["@googletest//:gtest_main"],
+)
+
 # The manual tests that run nowhere else, as one label for a daily run on the
 # executors (row F1525): `bazel test //test/qemu:daily_manual_tests`.
 daily_manual_tests_suite(
