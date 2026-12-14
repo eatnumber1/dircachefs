@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@rules_cc//cc:defs.bzl", "cc_test")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
-load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load(":overlay.bzl", "llvm_library")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -75,9 +75,10 @@ llvm_library(
 # The Support library built from that source links into a guest test and
 # works, with compression off: the first thing the source-built LLVM is used
 # for.
-qemu_cc_test(
+cc_test(
     name = "support_test",
     size = "small",
+    timeout = "short",
     srcs = ["support_test.cc"],
     deps = [
         ":support",

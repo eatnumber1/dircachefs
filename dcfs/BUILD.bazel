@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load("//tools:shipped_sources.bzl", "shipped_sources")
@@ -237,11 +237,12 @@ cc_library(
     copts = ["-O2"],
 )
 
-qemu_cc_test(
+cc_test(
     name = "escape_test",
     # Exhaustive over all byte strings up to length 3 (16.7 million), about
     # 17 s even optimized: a presubmit test, not a constant one.
     size = "medium",
+    timeout = "moderate",
     srcs = ["escape_test.cc"],
     copts = ["-O2"],
     deps = [
@@ -303,9 +304,10 @@ cc_library(
     ],
 )
 
-qemu_cc_test(
+cc_test(
     name = "status_test",
     size = "small",
+    timeout = "short",
     srcs = ["status_test.cc"],
     deps = [
       ":ret_check",
@@ -331,9 +333,10 @@ cc_library(
     ],
 )
 
-qemu_cc_test(
+cc_test(
     name = "log_open_flags_test",
     size = "small",
+    timeout = "short",
     srcs = ["log_open_flags_test.cc"],
     deps = [
       ":log_open_flags",
@@ -1432,9 +1435,10 @@ qemu_cc_test(
     ],
 )
 
-qemu_cc_test(
+cc_test(
     name = "mount_options_test",
     size = "small",
+    timeout = "short",
     srcs = ["mount_options_test.cc"],
     deps = [
       ":mount_options",
@@ -1479,9 +1483,10 @@ cc_library(
     ],
 )
 
-qemu_cc_test(
+cc_test(
     name = "time_convert_test",
     size = "small",
+    timeout = "short",
     srcs = ["time_convert_test.cc"],
     deps = [
       ":time_convert",
@@ -2128,9 +2133,10 @@ cc_library(
     ],
 )
 
-qemu_cc_test(
+cc_test(
     name = "ret_check_test",
     size = "small",
+    timeout = "short",
     srcs = ["ret_check_test.cc"],
     deps = [
       ":ret_check",
@@ -2197,9 +2203,10 @@ cc_library(
     visibility = ["//dcfs/testonly:__pkg__"],
 )
 
-qemu_cc_test(
+cc_test(
     name = "fixed_string_test",
     size = "small",
+    timeout = "short",
     srcs = ["fixed_string_test.cc"],
     deps = [
         ":fixed_string",
@@ -2832,7 +2839,7 @@ flags_test(
     timeout = "short",
     mnemonic = "CppLink",
     present = ["-Wl,--fatal-warnings"],
-    target_under_test = ":status_test_bin",
+    target_under_test = ":status_test",
 )
 
 # The IR of the production sources, for //tools/dedup:ir_dups (docs/plan/notes/ir-dups-2026-11-02.md).

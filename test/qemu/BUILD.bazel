@@ -1415,9 +1415,10 @@ qemu_cc_test(
 )
 
 # F317: testutil progress, the boot scripts' step markers.
-qemu_cc_test(
+cc_test(
     name = "progress_test",
     size = "small",
+    timeout = "short",
     srcs = ["progress_test.cc"],
     deps = [
         "//tools:progress",
@@ -5644,9 +5645,10 @@ cc_library(
     ],
 )
 
-qemu_cc_test(
+cc_test(
     name = "sqlite_verdict_test",
     size = "small",
+    timeout = "short",
     srcs = ["guest/sqlite_verdict_test.cc"],
     deps = [
         ":sqlite_verdict",

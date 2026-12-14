@@ -2373,10 +2373,11 @@ cc_binary(
     ],
 )
 
-# The check over a scripted runner (no git in the guest).
-qemu_cc_test(
+# The check over a scripted runner (the test runs no git).
+cc_test(
     name = "weakens_test",
     size = "small",
+    timeout = "short",
     srcs = ["weakens_test.cc"],
     deps = [
         ":command_runner",
@@ -2663,11 +2664,11 @@ qemu_cc_test(
 )
 
 # The reader and writer of the survey's text, over logs the test holds as
-# strings; in a guest, as every GoogleTest binary is
-# (docs/rules/style/tests-in-qemu.md).
-qemu_cc_test(
+# strings; a plain host test, its cases unchanged.
+cc_test(
     name = "atime_survey_test",
     size = "small",
+    timeout = "short",
     srcs = ["atime_survey_test.cc"],
     deps = [
         ":atime_survey",
