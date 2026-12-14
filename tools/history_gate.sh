@@ -1057,6 +1057,24 @@ ran_local=""
 # the wrapper, so no lock), `local`
 # (only the no-remote-exec tests, which Bazel exits 4 for when there are none:
 # nothing to run) or `checks` (the named tree checks, not timed as a part).
+# The tests BEFORE ran that the range removes: no target at TIP.
+removed_after=()
+# Whether the first argument is one of the rest.
+member_of() {
+  local want=$1 item
+  shift
+  for item; do
+    [[ ${item} == "${want}" ]] && return 0
+  done
+  return 1
+}
+# Whether a Weakens: trailer of the range names the test TARGET: its name (the
+# part after the colon) as a whole word, so `a_test` is not named by `a_test_b`.
+named_by_weakens() {
+  local name=${1##*:}
+  git log --format="%(trailers:key=Weakens,valueonly,unfold)" \
+    "${base}..${tip}" | grep -qwF -- "${name}"
+}
 after_run() {
   local name=$1 flags=$2 named=$3 mode=$4 status=0 target started=${SECONDS}
   shift 4
@@ -1119,25 +1137,46 @@ after_run() {
       ;;
     1)
       no_key "${scratch}/${name}.out"
-      local found=""
+      local removed="" refused="" kept=()
       if [[ ${named} == named ]]; then
         for target in "$@"; do
           if grep -F "Skipping '${target}'" "${scratch}/${name}.out" \
             | grep -q "no such"; then
-            fail_after "AFTER: ${target}, a test BEFORE ran, is no target at" \
-              "${tip:0:12} (removed or renamed by the range)"
-            found=1
-          elif grep -qF "Target ${target} is incompatible" \
+            # A test the range deletes has nothing to pass at TIP (a renamed
+            # one runs under its new name in the whole-tree part): the range
+            # must say so, a Weakens: trailer naming it, whole word, by its
+            # label or its name. The rest of the list runs again without it.
+            if ! named_by_weakens "${target}"; then
+              fail_after "AFTER: ${target}, a test BEFORE ran, is removed by" \
+                "the range with no Weakens: trailer naming it"
+            elif ! member_of "${target}" \
+              "${removed_after[@]+"${removed_after[@]}"}"; then
+              removed_after+=("${target}")
+              echo "history gate: AFTER: ${target}, a test BEFORE ran, is" \
+                "removed by the range: its removal is judged by the weakens" \
+                "check" >&2
+            fi
+            removed=1
+            continue
+          fi
+          kept+=("${target}")
+          if grep -qF "Target ${target} is incompatible" \
             "${scratch}/${name}.out"; then
             fail_after "AFTER: ${target}, a test BEFORE ran, is incompatible" \
               "with the configuration at ${tip:0:12}: run it under its own" \
               "config"
-            found=1
+            refused=1
           fi
         done
       fi
-      [[ -n ${found} ]] \
-        || die "the tests gave no verdict at ${tip:0:12} (bazel exit 1)"
+      if [[ -n ${refused} ]]; then
+        :
+      elif [[ -n ${removed} ]]; then
+        ((${#kept[@]} == 0)) \
+          || after_run "${name}" "${flags}" "${named}" "${mode}" "${kept[@]}"
+      else
+        die "the tests gave no verdict at ${tip:0:12} (bazel exit 1)"
+      fi
       ;;
     *)
       no_key "${scratch}/${name}.out"
@@ -1290,6 +1329,7 @@ if [[ -n ${before_targets} ]]; then
   for target in "${fixed[@]}" "${own[@]}"; do
     name=own
     [[ ,${fixes_all}, != *",${target},"* ]] || name=fixed
+    member_of "${target}" "${removed_after[@]+"${removed_after[@]}"}" && continue
     reported_passed "${name}" "${target}" && continue
     ((${#failures[@]} > 0)) && continue
     fail_after "AFTER: ${target}, a test BEFORE ran, was not reported" \

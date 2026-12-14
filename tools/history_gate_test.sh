@@ -2021,11 +2021,36 @@ grep -qF -- '-- //x:every_test //y:every_test -//tools/embeddings' \
   "${TREE_LOG}" || fail "a spaced root was dropped: $(cat "${TREE_LOG}")"
 
 # A test BEFORE ran that is no target at TIP (the range removed or renamed it)
-# or is incompatible there is a refusal with its reason, not no verdict.
+# has nothing to pass there: its removal is judged by the weakens check, and
+# the rest of the named tests run again without it. One that is incompatible
+# there is a refusal with its reason, not no verdict.
 git checkout -q own_after
 echo //x:a_test >"${root}/stub_ran"
+# ... but a range that removes a test says so: a Weakens: trailer names it, by
+# label or name, as a whole word (`a_test_b` does not name `a_test`).
 FAKE_NOSUCH=//x:a_test HISTORY_GATE_TOOLS="${stub}" \
-  expect 1 "//x:a_test, a test BEFORE ran, is no target at" "${base}" HEAD
+  expect 1 "//x:a_test, a test BEFORE ran, is removed by the range with no" \
+  "${base}" HEAD
+git checkout -q -b removed_other own_after
+git commit -q --allow-empty -m "drops a_test_b" \
+  -m "Weakens: a_test_b is dropped
+Co-Authored-By: N/A"
+FAKE_NOSUCH=//x:a_test HISTORY_GATE_TOOLS="${stub}" \
+  expect 1 "with no Weakens: trailer naming it" "${base}" HEAD
+git checkout -q -b removed_named own_after
+git commit -q --allow-empty -m "drops a_test" \
+  -m "Weakens: a_test is dropped, its rule goes
+Co-Authored-By: N/A"
+echo //x:a_test >"${root}/stub_ran"
+FAKE_NOSUCH=//x:a_test HISTORY_GATE_TOOLS="${stub}" \
+  expect 0 "//x:a_test, a test BEFORE ran, is removed by the range" \
+  "${base}" HEAD
+echo "//x:a_test //x:b_test" >"${root}/stub_ran"
+rm -f "${TREE_LOG}"
+FAKE_NOSUCH=//x:a_test HISTORY_GATE_TOOLS="${stub}" \
+  expect 0 "its removal is judged by the weakens check" "${base}" HEAD
+git checkout -q own_after
+echo //x:a_test >"${root}/stub_ran"
 FAKE_INCOMPAT=//x:a_test HISTORY_GATE_TOOLS="${stub}" \
   expect 1 "//x:a_test, a test BEFORE ran, is incompatible" "${base}" HEAD
 # Any other exit 1 is still no verdict.
