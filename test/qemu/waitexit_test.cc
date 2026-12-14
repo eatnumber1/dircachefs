@@ -1,18 +1,25 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Unit test of testutil waitexit with link-time fakes of
-// pidfd_open and poll.
+// pidfd_open and poll, and of testutil waitcount, which waits on inotify
+// events that the test makes by writing the counters file step by step.
 
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstdio>
+#include <cstdlib>
+#include <string>
 #include <vector>
 
 #include "gtest/gtest.h"
 #include "tools/testutil.h"
 
+// tools/testutil.h declares it for C only (a char * parameter).
+extern "C" int cmd_waitcount(char *const args[], int count);
 extern "C" int __real_pidfd_open(pid_t pid, unsigned int flags);
 extern "C" int __real_poll(struct pollfd *fds, nfds_t nfds, int timeout);
 
@@ -169,6 +176,176 @@ TEST(WaitexitTest, PollEintrRetries) {
   EXPECT_EQ(g_poll_calls, 2);
 
   ResetFakes();
+}
+
+// A waitcount in a child process, its stderr on a pipe.
+class Waiter {
+ public:
+  explicit Waiter(const std::vector<std::string> &args) {
+    int fds[2];
+    EXPECT_EQ(pipe(fds), 0);
+    pid_ = fork();
+    if (pid_ == 0) {
+      dup2(fds[1], 2);
+      close(fds[0]);
+      close(fds[1]);
+      std::vector<char *> argv;
+      for (const std::string &a : args)
+        argv.push_back(const_cast<char *>(a.c_str()));
+      _exit(cmd_waitcount(argv.data(), static_cast<int>(argv.size())));
+    }
+    close(fds[1]);
+    err_ = fds[0];
+  }
+  ~Waiter() { close(err_); }
+
+  // Blocks until the child says it waits: its watch is in place by then.
+  void AwaitWaitingLine() {
+    char c;
+    std::string line;
+    while (read(err_, &c, 1) == 1 && c != '\n') line += c;
+    EXPECT_NE(line.find("waiting"), std::string::npos) << line;
+  }
+  // True while the child has not exited, without waiting for it.
+  bool Running() {
+    siginfo_t info = {};
+    EXPECT_EQ(waitid(P_PID, pid_, &info, WEXITED | WNOHANG | WNOWAIT), 0);
+    return info.si_pid == 0;
+  }
+  // The exit status; blocks until the child exits.
+  int Exit() {
+    int status = 0;
+    EXPECT_EQ(waitpid(pid_, &status, 0), pid_);
+    return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
+  }
+  std::string Stderr() {
+    std::string text;
+    char buf[256];
+    ssize_t n;
+    while ((n = read(err_, buf, sizeof(buf))) > 0) text.append(buf, n);
+    return text;
+  }
+
+ private:
+  pid_t pid_ = -1;
+  int err_ = -1;
+};
+
+class WaitcountTest : public testing::Test {
+ protected:
+  void SetUp() override {
+    char tmpl[] = "/tmp/waitcount_test.XXXXXX";
+    ASSERT_NE(mkdtemp(tmpl), nullptr);
+    dir_ = tmpl;
+    file_ = dir_ + "/counters";
+  }
+  void TearDown() override {
+    unlink(file_.c_str());
+    rmdir(dir_.c_str());
+  }
+  // Rewrites the counters file in place, as the counter does.
+  void Write(const std::string &text) {
+    int fd = open(file_.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    ASSERT_GE(fd, 0);
+    ASSERT_EQ(write(fd, text.data(), text.size()),
+              static_cast<ssize_t>(text.size()));
+    close(fd);
+  }
+  std::string dir_, file_;
+};
+
+TEST_F(WaitcountTest, AlreadyTrueReturnsAtOnce) {
+  Write("request.OPEN 00000000000000000003\n");
+  Waiter w({file_, "request.OPEN>=3", "request.OPEN==3"});
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaitcountTest, MissingKeyCountsAsZero) {
+  Write("steps 00000000000000000001\n");
+  Waiter w({file_, "request.OPEN==0"});
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaitcountTest, ReturnsOnlyAfterTheSatisfyingWrite) {
+  Write("request.OPEN 00000000000000000001\n");
+  Waiter w({file_, "request.OPEN>=3"});
+  w.AwaitWaitingLine();
+  Write("request.OPEN 00000000000000000002\n");
+  EXPECT_TRUE(w.Running());
+  Write("request.OPEN 00000000000000000003\n");
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaitcountTest, ChangeToAnotherKeyDoesNotSatisfy) {
+  Write("request.OPEN 00000000000000000001\n");
+  Waiter w({file_, "request.OPEN>=3"});
+  w.AwaitWaitingLine();
+  Write(
+      "request.OPEN 00000000000000000001\nrequest.READ 00000000000000000009\n");
+  EXPECT_TRUE(w.Running());
+  Write(
+      "request.OPEN 00000000000000000004\nrequest.READ 00000000000000000009\n");
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaitcountTest, DifferenceForm) {
+  Write(
+      "ended.RELEASE 00000000000000000002\nrequest.OPEN "
+      "00000000000000000005\n");
+  Waiter w({file_, "ended.RELEASE-2==request.OPEN-5"});
+  EXPECT_EQ(w.Exit(), 0);
+
+  Waiter v({file_, "ended.RELEASE-2==request.OPEN-4"});
+  v.AwaitWaitingLine();
+  Write(
+      "ended.RELEASE 00000000000000000002\nrequest.OPEN "
+      "00000000000000000006\n");
+  EXPECT_TRUE(v.Running());
+  Write(
+      "ended.RELEASE 00000000000000000004\nrequest.OPEN "
+      "00000000000000000006\n");
+  EXPECT_EQ(v.Exit(), 0);
+}
+
+TEST_F(WaitcountTest, FileCreatedAfterItStarted) {
+  Waiter w({file_, "request.OPEN==2"});
+  w.AwaitWaitingLine();
+  EXPECT_TRUE(w.Running());
+  Write("request.OPEN 00000000000000000002\n");
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaitcountTest, FileReplacedByRename) {
+  Waiter w({file_, "request.OPEN==2"});
+  w.AwaitWaitingLine();
+  std::string tmp = dir_ + "/counters.tmp";
+  int fd = open(tmp.c_str(), O_WRONLY | O_CREAT, 0644);
+  ASSERT_GE(fd, 0);
+  const char text[] = "request.OPEN 00000000000000000002\n";
+  ASSERT_EQ(write(fd, text, sizeof(text) - 1),
+            static_cast<ssize_t>(sizeof(text) - 1));
+  close(fd);
+  ASSERT_EQ(rename(tmp.c_str(), file_.c_str()), 0);
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaitcountTest, MalformedPredicateExitsTwo) {
+  for (const char *bad : {"request.OPEN", "request.OPEN>=x", "==3", "A-1==5x",
+                          "request.OPEN<=3", "A-x==B-1"}) {
+    Waiter w({file_, bad});
+    EXPECT_EQ(w.Exit(), 2) << bad;
+    EXPECT_NE(w.Stderr().find("waitcount"), std::string::npos) << bad;
+  }
+}
+
+TEST_F(WaitcountTest, NoPredicateExitsTwo) {
+  Waiter w({file_});
+  EXPECT_EQ(w.Exit(), 2);
+}
+
+TEST_F(WaitcountTest, UnreadableDirectoryExitsTwo) {
+  Waiter w({dir_ + "/no-such-dir/counters", "request.OPEN==0"});
+  EXPECT_EQ(w.Exit(), 2);
 }
 
 }  // namespace

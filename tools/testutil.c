@@ -236,6 +236,15 @@
  *       needs). Exits 0 when they have all exited, 2 for an argument that is
  *       not a pid. guest/lib.sh wait_exit: a daemon that failed to start or
  *       was killed, which umount.fuse.dcfs cannot wait for.
+ *   testutil waitcount <file> <predicate>...
+ *       Waits, with no timeout and no polling interval, until every
+ *       predicate holds over <file>, a counters file of lines "<key>
+ *       <decimal>" (a key not in it counts as 0), then exits 0. A predicate
+ *       is KEY>=N, KEY==N or A-a0==B-b0 (A less a0 equals B less b0). An
+ *       inotify watch on the file's directory wakes it at each change, also
+ *       the file's creation or replacement by rename; it says what it waits
+ *       for on stderr before its first wait. Exits 2 on a malformed
+ *       predicate or an unwatchable directory.
  *   testutil opath-hold <path>
  *       open(2)s <path> O_PATH, prints "READY", and sleeps forever with it
  *       open, until killed: on a dcfs mount the kernel then keeps the
@@ -2901,6 +2910,8 @@ int main(int argc, char *argv[]) {
     return cmd_waitpath(argv[2], argc == 4 ? argv[3] : NULL);
   if (argc >= 3 && strcmp(argv[1], "waitexit") == 0)
     return cmd_waitexit(argv + 2, argc - 2);
+  if (argc >= 3 && strcmp(argv[1], "waitcount") == 0)
+    return cmd_waitcount(argv + 2, argc - 2);
   if (argc == 3 && strcmp(argv[1], "fsync") == 0) return cmd_fsync(argv[2]);
   if (argc == 3 && strcmp(argv[1], "syncfs") == 0) return cmd_syncfs(argv[2]);
   if (argc == 4 && strcmp(argv[1], "fsfreeze") == 0)
@@ -3003,6 +3014,7 @@ int main(int argc, char *argv[]) {
       "       testutil waitline <file> <text> [pid]\n"
       "       testutil waitpath <path> [pid]\n"
       "       testutil waitexit <pid>...\n"
+      "       testutil waitcount <file> <predicate>...\n"
       "       testutil fsync <path>\n"
       "       testutil nfs-trace <arm|freeze|dump|verify|disarm>\n"
       "       testutil syncfs <path>\n"
