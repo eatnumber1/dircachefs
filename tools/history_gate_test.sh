@@ -1140,6 +1140,25 @@ unchanged cases only (weak)"* ]] \
   || fail "the weak question was not named: ${out}"
 fresh
 
+# 32. A question that gave no verdict (exit 2) leaves Bazel's output of it in
+#     the gate's own log, and the gate says where.
+fresh
+git checkout -q -b no_verdict_raw "${base}"
+change "change behaviour with a test" sh -c \
+  'sed -i "s/return 1/return 2/" lib.py
+   printf "def test_two(self):\n    pass\n" >>lib_test.py'
+echo 2 >"${root}/stub_exit"
+echo "RAW-BAZEL-OUTPUT-OF-THE-QUESTION" >"${root}/stub_bazel_out"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  && fail "a question with no verdict was accepted: ${out}"
+raw_log=$(sed -n "s/.*Bazel's output of the question is in //p" <<<"${out}" \
+  | head -n1)
+[[ -n ${raw_log} && -f ${raw_log} ]] \
+  && grep -q RAW-BAZEL-OUTPUT-OF-THE-QUESTION "${raw_log}" \
+  || fail "the raw Bazel output of a no-verdict was not kept: ${out}"
+rm -f "${root}/stub_exit" "${root}/stub_bazel_out"
+fresh
+
 # The gate that judges is BASE's, not the copy started, which may be TIP's:
 # a TIP whose gate never refuses is still refused.
 git checkout -q -b selfserve "${base}"

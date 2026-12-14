@@ -4786,26 +4786,53 @@ TEST(QuestionTest, ALoadFailureOfAPutBackFileIsRedByBuildForAnAddedTest) {
         "ERROR: Every .bzl file must have a corresponding package, but "
         "'//test/qemu:host_tools.bzl' does not have one\n"
         "ERROR: Couldn't start the build. Unable to run tests\n",
-        // Reconstructed from the format of Bazel 9's load error (its server jar
-        // holds `Traceback (most recent call last):`, `\tFile "%s", line %d,
-        // column %d, in %s` and `Error in %s: %s`), not copied from a run: a
-        // BUILD file calling a macro with an argument the put-back .bzl lacks.
+        // What Bazel 9 printed for the idle-time-travel range under the
+        // harness question (a real run, 2026-12-14; paths shortened): a BUILD
+        // file calling a macro with arguments the put-back .bzl lacks.
+        "WARNING: For repository 'platforms', the root module requires module "
+        "version platforms@1.0.0, but got platforms@1.1.0 in the resolved "
+        "dependency graph.\n"
         "ERROR: Traceback (most recent call last):\n"
-        "\tFile \"/ws/test/qemu/BUILD.bazel\", line 7, column 14, in "
+        "\tFile \"/ws/test/qemu/BUILD.bazel\", line 3562, column 10, in "
         "<toplevel>\n"
-        "\tFile \"/ws/test/qemu/qemu_test.bzl\", line 30, column 5, in "
+        "\t\tqemu_test(\n"
+        "\tFile \"/ws/test/qemu/qemu_test.bzl\", line 342, column 5, in "
         "qemu_test\n"
-        "Error in qemu_test: unexpected keyword argument 'idle_budget'\n"
-        "ERROR: /ws/test/qemu/BUILD.bazel: no such target "
-        "'//test/qemu:t_test'\n"
-        "ERROR: error loading package 'test/qemu': package contains errors\n"
-        "ERROR: Couldn't start the build. Unable to run tests\n"}) {
+        "\t\tdef qemu_test(\n"
+        "Error: qemu_test() got unexpected keyword arguments: time_travel, "
+        "uml_sanitizers\n"
+        "WARNING: Target pattern parsing failed.\n"
+        "ERROR: Skipping '//test/qemu:idle_long_test_uml': no such target "
+        "'//test/qemu:idle_long_test_uml': target 'idle_long_test_uml' not "
+        "declared in package 'test/qemu' defined by /ws/test/qemu/BUILD.bazel\n"
+        "ERROR: command succeeded, but there were errors parsing the target "
+        "pattern\n"
+        "ERROR: Build did NOT complete successfully\n"}) {
     ScriptedRunner runner = QuestionRunner();
     runner.test_results[kFirstSha] = Exit(1, std::string(run));
     ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
     EXPECT_TRUE(report.Accepted()) << FormatReport(report);
     EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
   }
+}
+
+// The package query of a question's target fails the same way: the Traceback of
+// a macro called with arguments the put-back .bzl lacks, and Bazel's own
+// closing line of the query. The target is red by build, with nothing run.
+TEST(QuestionTest, ATracebackOfAFailedPackageQueryIsRedByBuild) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.answers[kQueryDcfs] = Exit(
+      1,
+      "ERROR: Traceback (most recent call last):\n"
+      "\tFile \"/ws/dcfs/BUILD.bazel\", line 3562, column 10, in <toplevel>\n"
+      "\t\tqemu_test(\n"
+      "Error: qemu_test() got unexpected keyword arguments: time_travel\n"
+      "ERROR: Evaluation of query \"kind(rule, //dcfs:*)\" failed: errors "
+      "were encountered while computing transitive closure\n");
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, QuestionOptions(runner)));
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+  EXPECT_THAT(BazelTests(runner), IsEmpty());
 }
 
 TEST(QuestionTest, ALoadFailureIsNotCountedForATestHoldingNoCase) {

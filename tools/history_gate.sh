@@ -395,6 +395,15 @@ no_key() {
 }
 
 # Runs one tool; exit 3 is its refusal, any other failure is no verdict.
+# A question that gave no verdict leaves Bazel's whole output of it where the
+# gate's own log is, and says where, so that the next no-verdict is diagnosable
+# from the log alone.
+keep_raw_output() {
+  local raw="${scratch}/before_bazel.out"
+  [[ -n ${gate_log:-} && -s ${raw} ]] || return 0
+  cat "${raw}" >>"${gate_log}"
+  echo "history gate: Bazel's output of the question is in ${gate_log}" >&2
+}
 run_tool() {
   local name=$1 status=0 err="${scratch}/${1}.err"
   shift
@@ -413,6 +422,7 @@ run_tool() {
     0) return 0 ;;
     3) return 1 ;;
     *)
+      keep_raw_output
       die "${name} gave no verdict (exit ${status})"
       ;;
   esac

@@ -1269,6 +1269,7 @@ bool IsRunSummary(std::string_view line) {
          absl::StrContains(line, "command succeeded, but there were errors") ||
          absl::StrContains(line, "command succeeded, but not all targets") ||
          absl::StrContains(line, "Couldn't start the build") ||
+         absl::StrContains(line, "Evaluation of query") ||
          absl::StrContains(line, "contains an error and its package is in") ||
          absl::StrContains(line, "No test targets were found");
 }
