@@ -103,5 +103,4 @@ test/qemu/scripts/cov-lcov.sh
 test/qemu/scripts/mkinitramfs.sh
 test/qemu/scripts/run-qemu.sh
 test/qemu/scripts/xfstests-notrun.sh
-test/qemu/strace_lib_test.sh
 test/qemu/xfstests_notrun_test.sh

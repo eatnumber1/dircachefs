@@ -4276,20 +4276,30 @@ qemu_test(
 # Step 26.3: self-check of the syscall-trace gate: the real
 # guest/strace_lib.sh reducer and golden comparison over canned strace
 # output, including a golden that differs.
-sh_test(
+cc_test(
     name = "strace_lib_test",
     size = "small",
     timeout = "short",
-    srcs = ["strace_lib_test.sh"],
-    args = [
-        "$(location guest/lib.sh)",
-        "$(location guest/strace_lib.sh)",
-    ],
+    srcs = ["strace_lib_test.cc"],
     data = [
         "guest/lib.sh",
         "guest/strace_lib.sh",
+        "@alpine_busybox//:root/bin/busybox.static",
     ],
+    env = {
+        "BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)",
+        "LIB_SH": "$(rootpath guest/lib.sh)",
+        "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
+    },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":busybox_shell",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The comparison of a count with its budget (guest/strace_lib.sh's
