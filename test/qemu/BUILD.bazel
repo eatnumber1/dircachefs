@@ -4770,10 +4770,15 @@ XFSTESTS_SHARDS = range(1, 24)
 # generic/551 (aio stress) is 1,457 s on btrfs, shard 21 was 265 s without.
 XFSTESTS_HEAVY = [
     "generic/014",
+    "generic/112",
+    "generic/208",
     "generic/251",
+    "generic/323",
     "generic/446",
     "generic/551",
     "generic/585",
+    "generic/616",
+    "generic/617",
 ]
 _XFSTESTS_HEAVY_FLAG = " xfstests_heavy=" + ",".join(XFSTESTS_HEAVY)
 _XFSTESTS_NATIVE_SHARD_FLAGS = (
@@ -4782,7 +4787,7 @@ _XFSTESTS_NATIVE_SHARD_FLAGS = (
 _XFSTESTS_SHARD_FLAGS = _XFSTESTS_NATIVE_SHARD_FLAGS + _XFSTESTS_HEAVY_FLAG
 
 # A heavy test that a file system's excluded list leaves out has no guest.
-_XFSTESTS_HEAVY_ABSENT = []
+_XFSTESTS_HEAVY_ABSENT = [("generic/208", "btrfs")]
 
 # The shard that runs generic/650, which hot-plugs CPU 1 and is notrun on one
 # vCPU: it keeps two CPUs. (//tools:test_needs_test derives the same shard from
