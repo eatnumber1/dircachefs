@@ -14,10 +14,11 @@
 #
 #
 # The shipped glibc (Debian 13, trixie, 2.41-12+deb13u6; step 7.1c): OSV holds
-# 24 records against it (api.osv.dev, ecosystem Debian:13, package glibc,
-# queried 2026-10-08 and 2026-12-10), none of them fixed in trixie. Each is
-# ignored until 2027-01-06 (90 days after the first query; the three found on
-# 2026-12-10 until 2027-03-10), when it comes back for review: bump the
+# 25 records against it (api.osv.dev, ecosystem Debian:13, package glibc,
+# queried 2026-10-08, 2026-12-10 and 2026-12-14), none of them fixed in
+# trixie. Each is ignored until 2027-01-06 (90 days after the first query;
+# the three found on 2026-12-10 until 2027-03-10, the one found on
+# 2026-12-14 until 2027-03-14), when it comes back for review: bump the
 # sysroot to a trixie glibc that fixes it if one exists, and drop the entry.
 # The reasons say why dcfs's static binaries are not exposed; "fixed in forky"
 # names the Debian release (14) that has a fix, which trixie does not yet.
@@ -141,3 +142,8 @@ reason = "catopen follows a LANG naming a path outside the catalog directory and
 id = "DEBIAN-CVE-2026-146838"
 ignoreUntil = 2027-03-10
 reason = "MB_CUR_MAX is wrong for the CP1255 character set, so wcrtomb or wcsrtombs may overflow a buffer sized with it; CP1255 is used only by the yi_US locale, and dcfs calls neither function and never calls setlocale, so it stays in the C locale. No Debian release fixes it yet."
+
+[[IgnoredVulns]]
+id = "DEBIAN-CVE-2026-148716"
+ignoreUntil = 2027-03-14
+reason = "__res_noaaaa leaves its result length unset on a malformed DNS response when RES_NOAAAA is set, so later parsing may read past the response buffer (worst case a crash); dcfs resolves no names: getaddrinfo is banned from its binaries (tools/banned_symbols.txt) and it calls no res_* function. No Debian release fixes it yet."
