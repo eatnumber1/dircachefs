@@ -295,18 +295,20 @@ quiesce_backing() {
 # drop_caches_quiesced: drop_caches; quiesce_backing; drop_caches. The
 # second drop catches an inode released by the first (FORGET, then dcfs
 # closes a backing fd) whose cleanup would otherwise land after the
-# quiesce, inside the measured window. With a daemon running (DAEMON_PID),
-# it then waits for the daemon to go quiet: the last FORGET of a file
-# written during the run makes dcfs re-read its attributes (step 23.1, a
-# statx that may read the backing device once its caches are dropped), and
-# that must land before a zero-reads baseline, not inside the window.
+# quiesce, inside the measured window. With a daemon running it then waits
+# for the FORGETs (the last one of a written file makes dcfs re-read its
+# attributes, step 23.1) to land before a zero-reads baseline: the checking
+# daemon's lookup_nodes ($DCFS_COUNTERS_FILE) settles at N, the dcfs inodes
+# the script still holds; a wrong N hangs to Bazel's timeout. A production
+# daemon (stress_long, idle_long, readdir_boundary) writes no counters file:
+# its wait is quiesce_daemon's guess.
 drop_caches_quiesced() {
 	drop_caches
 	quiesce_backing
 	drop_caches
-	if [ -n "${DAEMON_PID:-}" ] && kill -0 "$DAEMON_PID" 2>/dev/null; then
-		quiesce_daemon "$DAEMON_PID"
-	fi
+	kill -0 "${DAEMON_PID:-}" 2>/dev/null || return 0
+	[ -e "$DCFS_COUNTERS_FILE" ] || { quiesce_daemon "$DAEMON_PID"; return; }
+	testutil waitcount "$DCFS_COUNTERS_FILE" "lookup_nodes==$1"
 }
 
 # --- daemon activity probes (write.sh, passthrough.sh) -------------------

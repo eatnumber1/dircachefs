@@ -45,8 +45,9 @@ DB=/cache/dcfs.db
 LOG1=/tmp/dcfs-1.log
 LOG2=/tmp/dcfs-2.log
 
-DAEMON_PID=""
-MOUNTED=0
+DAEMON_PID="" MOUNTED=0
+# The checking daemon's counters, which the wait for its FORGETs reads.
+export DCFS_COUNTERS_FILE=/tmp/counters
 HOLDERS=""
 HOLD_N=0
 
@@ -230,7 +231,12 @@ check_same live-closed f
 
 # --- untouched files are still served warm (zero backing reads) -------------
 
-drop_caches_quiesced
+# Held: the mount root, nodeid 1 (measured: 1, still 1 three seconds later).
+# The fhtest open of E_HANDLE after the restart made the kernel reconnect e:
+# fuse_get_parent (fs/fuse/inode.c) sends LOOKUP(e, ".."), dcfs answers with
+# the root (DirCacheFs's Lookup, ".." branch, dir_cache_fs.cc), which counts
+# a lookup of node 1, and the root is never evicted while mounted: no FORGET.
+drop_caches_quiesced 1
 before=$(sectors_read vdb)
 warm_ok=1
 [ "$(stat -c %s "$MNT/d/u1")" = 4 ] || warm_ok=0

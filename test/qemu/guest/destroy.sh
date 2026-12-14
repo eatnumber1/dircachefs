@@ -120,7 +120,14 @@ fi
 fds_held=$(daemon_fd_count)
 echo "destroy.sh: dcfs holds $fds_held descriptors with the holder ready; MemFree $(awk '/^MemFree:/ {print $2}' /proc/meminfo) KiB"
 require_no_reclaim no-reclaim
-drop_caches_quiesced
+# Held: the files the holder opened (opath-hold-tree opens every regular
+# file, no directory) and the directories above them, which their dentries
+# pin. From bench/tree.cc: ENTRIES files and deep/.../leaf (1); 100 entries
+# to a directory (ceiling of ENTRIES/100) and 100 of those to a top
+# directory t/NNN (ceiling of ENTRIES/10000); t; and deep with its six
+# levels (8), so 9 fixed. Not held: big (empty, BIG is 0) and the root.
+# 2030 at 2000 entries (measured too).
+drop_caches_quiesced $((ENTRIES + 9 + (ENTRIES+99)/100 + (ENTRIES+9999)/10000))
 fds_dropped=$(daemon_fd_count)
 echo "destroy.sh: after dropping the caches dcfs holds $fds_dropped descriptors"
 # Every inode is pinned by the holder, so the drop must forget none.

@@ -138,7 +138,7 @@ if ! start_daemon "$LOG2" --sync_interval_sec=1000000; then
 fi
 MOUNTED=1
 ls "$MNT" >/dev/null
-drop_caches_quiesced
+drop_caches_quiesced 0
 
 # Warm: design.md "Population policy", "every lookup and listing in the
 # directory is answered from the cache": no backing syscall, with the
@@ -156,7 +156,7 @@ strace_golden cached-stat cached-stat <<'EOT'
 EOT
 strace_budget budget-cached-stat cached-stat
 
-drop_caches_quiesced
+drop_caches_quiesced 0
 # A complete directory is listed from the cache (design.md "Readdir").
 strace_op warm-readdir ls "$MNT"
 strace_golden warm-readdir warm-readdir <<'EOT'

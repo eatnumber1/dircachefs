@@ -26,8 +26,9 @@ MNT=/mnt
 DB=/cache/dcfs.db
 LOG=/tmp/dcfs.log
 
-DAEMON_PID=""
-MOUNTED=0
+DAEMON_PID="" MOUNTED=0
+# The checking daemon's counters, which the wait for its FORGETs reads.
+export DCFS_COUNTERS_FILE=/tmp/counters
 
 cleanup() {
 	rc=$?
@@ -168,7 +169,7 @@ same_atime lsattr-served lsattr
 # Once the file is closed its stat is answered from the cache, with no
 # backing read.
 cat "$MNT/cached" >/dev/null
-drop_caches_quiesced
+drop_caches_quiesced 0
 sectors_before=$(sectors_read vdb)
 served=$(atime "$MNT/cached")
 expect_eq stat-from-cache "$sectors_before" "$(sectors_read vdb)"

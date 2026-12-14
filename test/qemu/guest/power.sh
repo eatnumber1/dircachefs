@@ -45,8 +45,9 @@ MNT=/mnt
 DB=/cache/dcfs.db
 LOGS=""
 
-DAEMON_PID=""
-MOUNTED=0
+DAEMON_PID="" MOUNTED=0
+# The checking daemon's counters, which the wait for its FORGETs reads.
+export DCFS_COUNTERS_FILE=/tmp/counters
 
 # See readonly.sh for why every cleanup command here is `|| true`-guarded.
 cleanup() {
@@ -119,7 +120,7 @@ must_start() {
 # (none of it touched by a lost mutation) and requires zero backing sectors
 # read.
 warm_check() {
-	drop_caches_quiesced
+	drop_caches_quiesced 0
 	before=$(sectors_read vdb)
 	ok=1
 	[ "$(stat -c %s "$MNT/c/c1")" = 3 ] || ok=0

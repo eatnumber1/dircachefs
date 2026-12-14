@@ -135,7 +135,9 @@ HOLD_PID=$!
 "$TESTUTIL" waitline /tmp/hold.out READY "$HOLD_PID" || true
 sync
 
-drop_caches_quiesced
+# Held: the written file, by the O_PATH holder (measured: 1). The production
+# daemon of idle_long writes no counters file; the wait there is the guess.
+drop_caches_quiesced 1
 set -- $(io_counts /proc/diskstats)
 r0=$1 w0=$2
 echo "idle.sh: counters after warm-up: reads=$r0 writes=$w0 up_ms=$(uptime_ms)"

@@ -45,8 +45,9 @@ DB=/cache/dcfs.db
 LOG1=/tmp/dcfs-1.log
 LOG2=/tmp/dcfs-2.log
 
-DAEMON_PID=""
-MOUNTED=0
+DAEMON_PID="" MOUNTED=0
+# The checking daemon's counters, which the wait for its FORGETs reads.
+export DCFS_COUNTERS_FILE=/tmp/counters
 
 cleanup() {
 	rc=$?
@@ -210,7 +211,7 @@ sync
 
 # The same daemon, the kernel's caches dropped: dcfs's own cache (its
 # database) answers now.
-drop_caches_quiesced
+drop_caches_quiesced 0
 stress_same_tree both-dcfs-cache-matches-backing "$MNT" "$SRC"
 
 # A restart: recovery of the dirty set (a clean stop leaves it empty), then

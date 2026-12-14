@@ -105,7 +105,7 @@ check_src() {
 # must only look at /mnt, metadata only -- no content reads) and requires
 # both that it holds and that neither backing device was read meanwhile.
 check_cold() {
-	drop_caches_quiesced
+	drop_caches_quiesced 0
 	b_vdb=$(sectors_read vdb)
 	b_vdc=$(sectors_read vdc)
 	if eval "$2"; then ok=1; else ok=0; fi
@@ -462,7 +462,7 @@ if [ "$got_src" = v ]; then
 else
 	fail setxattr-matches-src "got '$got_src'"
 fi
-drop_caches_quiesced
+drop_caches_quiesced 0
 before=$(sectors_read vdb)
 got_mnt=$("$TESTUTIL" getxattr "$MNT/xf" user.a)
 after=$(sectors_read vdb)
@@ -631,7 +631,7 @@ if [ "$rc1" -eq 0 ] && [ "$rc2" -ne 0 ]; then
 else
 	fail mkdir-eexist "rc1=$rc1 rc2=$rc2 out2='$out2'"
 fi
-drop_caches_quiesced
+drop_caches_quiesced 0
 b_vdb=$(sectors_read vdb)
 b_vdc=$(sectors_read vdc)
 ok1=0
@@ -735,7 +735,7 @@ fi
 
 # --- warm-after-all ------------------------------------------------------
 
-drop_caches_quiesced
+drop_caches_quiesced 0
 before_vdb=$(sectors_read vdb)
 run_pass "$MNT"
 after_vdb=$(sectors_read vdb)
@@ -768,7 +768,7 @@ else
 	exit "$FAILED"
 fi
 
-drop_caches_quiesced
+drop_caches_quiesced 0
 before_vdb=$(sectors_read vdb)
 run_pass "$MNT"
 after_vdb=$(sectors_read vdb)
@@ -791,7 +791,7 @@ else
 	fail restart-content-value "got '$(cat "$MNT/f")'"
 fi
 
-drop_caches_quiesced
+drop_caches_quiesced 0
 before=$(sectors_read vdb)
 got=$("$TESTUTIL" getxattr "$MNT/xdir" user.d)
 after=$(sectors_read vdb)

@@ -48,8 +48,9 @@ DB=/cache/dcfs.db
 LOG1=/tmp/dcfs-1.log
 LOG2=/tmp/dcfs-2.log
 
-DAEMON_PID=""
-MOUNTED=0
+DAEMON_PID="" MOUNTED=0
+# The checking daemon's counters, which the wait for its FORGETs reads.
+export DCFS_COUNTERS_FILE=/tmp/counters
 
 # See readonly.sh for why every cleanup command here is `|| true`-guarded:
 # this must run to completion (and dump both daemon logs on any failure)
@@ -392,7 +393,7 @@ fi
 # touch either backing device -- RecordNewChild/RecordNewLink already wrote
 # it all into the cache -------------------------------------------------
 
-drop_caches_quiesced
+drop_caches_quiesced 0
 before_vdb=$(sectors_read vdb)
 
 run_pass "$MNT"
@@ -443,7 +444,7 @@ else
 	fail restart-persists "one or more created objects did not survive the restart"
 fi
 
-drop_caches_quiesced
+drop_caches_quiesced 0
 before_vdb=$(sectors_read vdb)
 
 run_pass "$MNT" # metadata only -- no content reads.

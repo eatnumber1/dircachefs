@@ -82,7 +82,7 @@ cat "$MNT/cat.txt" >/dev/null
 request_op() {
 	ro_name=$1
 	shift
-	drop_caches_quiesced
+	drop_caches_quiesced 0
 	cp "$DCFS_COUNTERS_FILE" "$DIR/$ro_name.before"
 	"$@" >/dev/null 2>&1 || fail "$ro_name-runs" "$* failed"
 	# The command's own syscalls are counted by the time they return; its

@@ -46,8 +46,9 @@ DB=/cache/dcfs.db
 LOG1=/tmp/dcfs-1.log
 LOG2=/tmp/dcfs-2.log
 
-DAEMON_PID=""
-MOUNTED=0
+DAEMON_PID="" MOUNTED=0
+# The checking daemon's counters, which the wait for its FORGETs reads.
+export DCFS_COUNTERS_FILE=/tmp/counters
 
 # See readonly.sh for why every cleanup command here is `|| true`-guarded.
 cleanup() {
@@ -89,7 +90,7 @@ check_src() {
 # Reports NAME-mnt.
 check_cold() {
 	quiesce_backing
-	drop_caches_quiesced
+	drop_caches_quiesced 0
 	b_vdb=$(sectors_read vdb)
 	b_vdc=$(sectors_read vdc)
 	if eval "$2"; then ok=1; else ok=0; fi
@@ -474,7 +475,7 @@ fi
 
 # --- warm-after-all ------------------------------------------------------
 
-drop_caches_quiesced
+drop_caches_quiesced 0
 before_vdb=$(sectors_read vdb)
 run_pass "$MNT"
 after_vdb=$(sectors_read vdb)
@@ -507,7 +508,7 @@ else
 	exit "$FAILED"
 fi
 
-drop_caches_quiesced
+drop_caches_quiesced 0
 before_vdb=$(sectors_read vdb)
 run_pass "$MNT"
 after_vdb=$(sectors_read vdb)

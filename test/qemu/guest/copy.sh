@@ -34,8 +34,9 @@ MNT=/mnt
 DB=/cache/dcfs.db
 LOG=/tmp/dcfs.log
 
-DAEMON_PID=""
-MOUNTED=0
+DAEMON_PID="" MOUNTED=0
+# The checking daemon's counters, which the wait for its FORGETs reads.
+export DCFS_COUNTERS_FILE=/tmp/counters
 
 cleanup() {
 	rc=$?
@@ -247,7 +248,7 @@ expect_eq tmpfile-linked-ino "$(stat -c %i /src/dir/t_empty)" \
 # --- warm: a metadata pass over everything above reads nothing ---------------
 
 find "$MNT" -exec stat {} + >/dev/null 2>&1
-drop_caches_quiesced
+drop_caches_quiesced 0
 before=$(sectors_read vdb)
 find "$MNT" -exec stat {} + >/dev/null 2>&1
 after=$(sectors_read vdb)

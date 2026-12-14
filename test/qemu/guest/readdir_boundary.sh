@@ -149,8 +149,9 @@ fi
 list_all() {
 	sync
 	# Quiesced: the sync point owed for the files created above must not
-	# land inside the listing.
-	drop_caches_quiesced
+	# land inside the listing. The plain daemon this test runs (it is timed as
+	# it ships) writes no counters file: the wait is quiesce_daemon's guess.
+	drop_caches_quiesced ""
 	find "$1" -mindepth 1 >/tmp/find_pass.txt
 	COUNT=$(wc -l </tmp/find_pass.txt)
 }

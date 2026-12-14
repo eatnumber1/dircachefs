@@ -48,8 +48,9 @@ LOG1=/tmp/dcfs-1.log
 LOG2=/tmp/dcfs-2.log
 CONTENT="Hello, dcfs setattr test content"
 
-DAEMON_PID=""
-MOUNTED=0
+DAEMON_PID="" MOUNTED=0
+# The checking daemon's counters, which the wait for its FORGETs reads.
+export DCFS_COUNTERS_FILE=/tmp/counters
 
 # See readonly.sh/passthrough.sh for why every command here is
 # `|| true`-guarded: this must run to completion (and dump both daemon
@@ -104,7 +105,7 @@ verify_cached() {
 	path=$2
 	fmt=$3
 	expected=$4
-	drop_caches_quiesced
+	drop_caches_quiesced 0
 	before=$(sectors_read vdb)
 	got=$(stat -c "$fmt" "$path" 2>&1)
 	after=$(sectors_read vdb)
@@ -210,7 +211,7 @@ fi
 verify_immediate truncate-shrink-matches-src "$MNT/f1" "$SRC/f1" '%s'
 verify_cached truncate-shrink-cached "$MNT/f1" '%s' 3
 
-drop_caches_quiesced
+drop_caches_quiesced 0
 before=$(sectors_read vdb)
 shrunk=$(cat "$MNT/f1")
 after=$(sectors_read vdb)

@@ -37,8 +37,9 @@ DB=/cache/dcfs.db
 LOG1=/tmp/dcfs-1.log
 LOG2=/tmp/dcfs-2.log
 
-DAEMON_PID=""
-MOUNTED=0
+DAEMON_PID="" MOUNTED=0
+# The checking daemon's counters, which the wait for its FORGETs reads.
+export DCFS_COUNTERS_FILE=/tmp/counters
 
 # Runs on every exit, including one `set -e` (imposed by init's `sh -e`)
 # triggers on an unguarded failing command -- so every command in here is
@@ -214,7 +215,7 @@ run_pass "$MNT" # pass 1 (cold): populates the cache from the backing tree.
 
 # --- warm pass: dcfs must not touch the backing devices at all ----------
 
-drop_caches_quiesced
+drop_caches_quiesced 0
 before_vdb=$(sectors_read vdb)
 
 run_pass "$MNT" # pass 2: everything above should already be cached.
@@ -296,7 +297,7 @@ else
 	exit "$FAILED"
 fi
 
-drop_caches_quiesced
+drop_caches_quiesced 0
 before_vdb=$(sectors_read vdb)
 
 run_pass "$MNT" # pass 3: same cache db, fresh process -- still cached.
