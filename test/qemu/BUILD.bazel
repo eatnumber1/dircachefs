@@ -3235,10 +3235,15 @@ qemu_test_matrix(
     # and btrfs, so it stays large.
     size = "large",
     other_size = "large",
-    # Emulated, 412 s on xfs and 783 s on btrfs (ext4: 419 s): after a
-    # landing, not before it (russ, 2026-12-13, row F1510).
+    # Emulated, 412 s on xfs, 783 s on btrfs and 542 s on ext4: after a
+    # landing, not before it (russ, 2026-12-13, row F1510). Before it,
+    # stress_short_test runs the same checks on the three file systems.
     tags_by_fstype = {
         "btrfs": [
+            "manual",
+            "postsubmit",
+        ],
+        "ext4": [
             "manual",
             "postsubmit",
         ],
