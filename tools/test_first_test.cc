@@ -5099,6 +5099,30 @@ TEST(QuestionTest, ASelectKeysOrReferencedByLineNamesTheFailingTarget) {
   }
 }
 
+// A visibility error of the put-back (a target's visibility as main has it,
+// against the tip's BUILD file) fails the analysis of the target that depends
+// on it: the tree's, attributed to the target the line names ("in <kind> rule
+// <label>:"). Bazel's format of 9.x (the text after "Visibility error:" is
+// reconstructed from its message, not copied from a run).
+constexpr char kVisibilityRun[] =
+    "ERROR: /ws/dcfs/BUILD.bazel:2358:13: in sh_test rule //dcfs:foo_test: "
+    "Visibility error:\n"
+    "target '//dcfs:helper' is not visible from target '//dcfs:foo_test'. "
+    "Check the visibility declaration of the former target if you think the "
+    "dependency is legitimate\n"
+    "ERROR: Analysis of target '//dcfs:foo_test' failed; build aborted\n"
+    "ERROR: Build did NOT complete successfully\n";
+
+TEST(QuestionTest, AVisibilityErrorOfThePutBackIsRedByBuildForItsTarget) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.test_results[kFirstSha] = Exit(1, kVisibilityRun);
+  absl::StatusOr<Report> checked = Check(runner, QuestionOptions(runner));
+  ASSERT_TRUE(checked.ok()) << checked.status();
+  Report report = *std::move(checked);
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+}
+
 TEST(QuestionTest, ALoadFailureIsNotCountedForATestHoldingNoCase) {
   ScriptedRunner runner = EditedTestRunner("dcfs/foo_test.cc", "foo_test");
   ScriptEdit(runner, "dcfs/foo_test.cc", "@@ -1 +1 @@\n-// old\n+// new\n",

@@ -1337,7 +1337,7 @@ FailureKind ClassifyAction(const FailedAction &action) {
       "Exec failed due to IOException",
       "Killed",
       "PERMISSION_DENIED"};
-  constexpr std::array<std::string_view, 17> kTree = {
+  constexpr std::array<std::string_view, 19> kTree = {
       "error loading package",
       "package contains errors",
       "no such package",
@@ -1354,7 +1354,9 @@ FailureKind ClassifyAction(const FailedAction &action) {
       "is not a package",
       "Unable to find package",
       "input file(s) do not exist",
-      "errors encountered resolving select() keys"};
+      "errors encountered resolving select() keys",
+      "Visibility error",
+      "is not visible from target"};
   std::string_view line = action.line;
   constexpr std::string_view kFailedMarker = " failed: ";
   size_t failed = line.find(kFailedMarker);
