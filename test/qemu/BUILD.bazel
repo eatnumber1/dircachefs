@@ -3162,22 +3162,30 @@ test_suite(
 
 # The differential test's own logic over canned input, under the guest's
 # busybox: the script selection, the regressions and the gates.
-sh_test(
+cc_test(
     name = "sibylfs_lib_test",
     size = "small",
-    srcs = ["sibylfs_lib_test.sh"],
-    args = [
-        "$(location guest/lib.sh)",
-        "$(location guest/sibylfs_lib.sh)",
-        "$(location @alpine_busybox//:root/bin/busybox.static)",
-    ],
+    srcs = ["sibylfs_lib_test.cc"],
     data = [
         "guest/lib.sh",
         "guest/sibylfs_lib.sh",
         "@alpine_busybox//:root/bin/busybox.static",
     ],
+    env = {
+        "BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)",
+        "LIB_SH": "$(rootpath guest/lib.sh)",
+        "SIBYLFS_LIB": "$(rootpath guest/sibylfs_lib.sh)",
+    },
     timeout = "short",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":busybox_shell",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The wrapper, a real run and the account commands, with the real SibylFS

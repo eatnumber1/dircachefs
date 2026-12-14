@@ -95,7 +95,6 @@ test/qemu/qemu_test.bzl 2
 test/qemu/scripts/mkinitramfs.sh 2
 test/qemu/scripts/run-qemu.sh 3
 test/qemu/scripts/xfstests-notrun.sh 1
-test/qemu/sibylfs_lib_test.sh 1
 test/qemu/stress_checks_test.sh 1
 test/qemu/testdata/cov_fork_fixture.cc 1
 test/qemu/xfstests_gate_test.sh 1

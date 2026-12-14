@@ -109,7 +109,6 @@ test/qemu/scripts/cov-lcov.sh 45
 test/qemu/scripts/mkinitramfs.sh 215
 test/qemu/scripts/run-qemu.sh 881
 test/qemu/scripts/xfstests-notrun.sh 4
-test/qemu/sibylfs_lib_test.sh 89
 test/qemu/strace_lib_test.sh 194
 test/qemu/stress_checks_test.sh 148
 test/qemu/xfstests_gate_test.sh 155
