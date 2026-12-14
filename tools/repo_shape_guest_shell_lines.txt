@@ -117,4 +117,3 @@ test/qemu/strace_lib_test.sh 194
 test/qemu/stress_checks_test.sh 148
 test/qemu/xfstests_gate_test.sh 155
 test/qemu/xfstests_notrun_test.sh 28
-test/qemu/xfstests_tags_test.sh 15

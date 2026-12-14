@@ -4610,14 +4610,18 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
 # gives it the `xfstests` tag that .github/ci/test.sh leaves out of the full, asan
 # and ubsan shards (//tools:test_sh_test checks that selection). The test reads
 # this file: no qemu_test of an xfstests guest script may bypass the macro.
-sh_test(
+cc_test(
     name = "xfstests_tags_test",
     size = "small",
     timeout = "short",
-    srcs = ["xfstests_tags_test.sh"],
-    args = ["$(location BUILD.bazel)"],
+    srcs = ["xfstests_tags_test.cc"],
     data = ["BUILD.bazel"],
+    env = {"BUILD_FILE": "$(rootpath BUILD.bazel)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The hang policy: guest/xfstests.sh has no time of its own, and names the

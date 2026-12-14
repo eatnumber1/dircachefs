@@ -184,7 +184,6 @@ test/qemu/stress_checks_test.sh 29
 test/qemu/xfstests_gate_test.sh 23
 test/qemu/xfstests_notrun_test.sh 5
 test/qemu/xfstests_runtime_test.py 1
-test/qemu/xfstests_tags_test.sh 3
 tools/badges/badge_json.py 7
 tools/BUILD.bazel 1
 tools/ci_profile.py 2
