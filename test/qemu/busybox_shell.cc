@@ -95,12 +95,16 @@ absl::Status BusyboxShell::AddCommand(std::string_view name,
   return FromError(absl::StrCat("chmod ", name), error);
 }
 
+void BusyboxShell::AddFunction(std::string_view name, std::string_view body) {
+  absl::StrAppend(&functions_, name, "() {\n", body, "\n}\n");
+}
+
 absl::StatusOr<ShellRun> BusyboxShell::Sh(
     std::string_view script, const std::vector<std::string> &args,
     ShellCapture capture,
     const std::vector<std::pair<std::string, std::string>> &environment) {
   std::vector<std::string> argv_text = {"sh", "-c",
-                                        std::string(script), "sh"};
+                                        absl::StrCat(functions_, script), "sh"};
   argv_text.insert(argv_text.end(), args.begin(), args.end());
   std::vector<std::string> env_text;
   for (const auto &[name, value] : environment) {

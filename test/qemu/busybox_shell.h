@@ -37,7 +37,8 @@ class BusyboxShell {
       const std::vector<std::string> &applets);
 
   BusyboxShell(BusyboxShell &&other) noexcept
-      : work_(std::exchange(other.work_, "")) {}
+      : work_(std::exchange(other.work_, "")),
+        functions_(std::move(other.functions_)) {}
   BusyboxShell(const BusyboxShell &) = delete;
   BusyboxShell &operator=(const BusyboxShell &) = delete;
   BusyboxShell &operator=(BusyboxShell &&) = delete;
@@ -55,6 +56,12 @@ class BusyboxShell {
   // interpreter line, so busybox sh runs it) that the shell finds as it finds
   // an applet.
   absl::Status AddCommand(std::string_view name, std::string_view body);
+
+  // Defines the shell function `name` with `body` at the start of every
+  // script Sh runs: for a command that must be a function of the shell, as
+  // the declared busybox runs a file without an interpreter line only if its
+  // applet does (and a command that is a program of another tree).
+  void AddFunction(std::string_view name, std::string_view body);
 
   // Runs `script` as `sh -c script sh ARGS...` with PATH the applet
   // directory alone, `environment` (name, value) added, and returns what
@@ -86,6 +93,7 @@ class BusyboxShell {
   explicit BusyboxShell(std::string work) : work_(std::move(work)) {}
 
   std::string work_;
+  std::string functions_;
 };
 
 }  // namespace dcfs::testonly

@@ -4790,24 +4790,32 @@ cc_test(
 
 # Step 17.1: self-check of the xfstests gate (guest/xfstests_lib.sh): the real
 # functions over canned results and lists, each kind of breach rejected.
-sh_test(
+cc_test(
     name = "xfstests_gate_test",
     size = "small",
-    srcs = ["xfstests_gate_test.sh"],
-    args = [
-        "$(location guest/lib.sh)",
-        "$(location guest/xfstests_lib.sh)",
-        "$(location @alpine_busybox//:root/bin/busybox.static)",
-        "$(location @alpine_gawk//:gawk)",
-    ],
+    srcs = ["xfstests_gate_test.cc"],
     data = [
         "guest/lib.sh",
         "guest/xfstests_lib.sh",
         "@alpine_busybox//:root/bin/busybox.static",
         "@alpine_gawk//:gawk",
     ],
+    env = {
+        "BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)",
+        "GAWK": "$(rootpath @alpine_gawk//:gawk)",
+        "LIB_SH": "$(rootpath guest/lib.sh)",
+        "XFSTESTS_LIB": "$(rootpath guest/xfstests_lib.sh)",
+    },
     timeout = "short",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":busybox_shell",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 17.1: every library the xfstests runtime's programs need is in it, and

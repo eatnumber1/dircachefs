@@ -146,7 +146,6 @@ test/qemu/scripts/run-qemu.sh 40
 test/qemu/scripts/xfstests-notrun.sh 1
 test/qemu/strace_lib_test.sh 3
 test/qemu/testdata/cov_fork_fixture.cc 1
-test/qemu/xfstests_gate_test.sh 1
 test/qemu/xfstests_notrun_test.sh 2
 third_party/alpine/BUILD.bazel 1
 third_party/alpine/busybox_test.sh 1
