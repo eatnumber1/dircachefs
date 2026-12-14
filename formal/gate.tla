@@ -94,7 +94,7 @@ CONSTANTS
     \* Not the code: a run whose client is its program (BugHoldThroughProgram)
     \* holds Bazel's output-base lock while the program runs, so a nested
     \* client of the same workspace cannot start (the `bazel query` of
-    \* test_first_tool).
+    \* test_first_tool, deleted 2026-12-14, was one).
     BugRunHoldsOutputBase
 
 ASSUME /\ NumUnits \in Nat \ {0}

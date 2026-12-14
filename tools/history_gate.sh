@@ -541,10 +541,7 @@ after_run() {
     *) [[ ${flags} == plain ]] || use+=("${filter_flags[@]}") ;;
   esac
   # --test_summary=short on every run: a lane's user.bazelrc says terse, which
-  # prints no line for a passing test, and the gate reads PASSED lines. Until
-  # the wrapper counts the flag as free (tools/agents/bazel_gate.py,
-  # FREE_VALUE_FLAGS) the remote part is weighed as a local run and takes a
-  # landing lock.
+  # prints no line for a passing test, and the gate reads PASSED lines.
   (
     python3 -I "${scratch}/agents/bazel_gate.py" bazel test --keep_going \
       --test_summary=short "${use[@]}" -- "$@" \
