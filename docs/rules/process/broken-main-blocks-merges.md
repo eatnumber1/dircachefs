@@ -17,7 +17,7 @@ Main moves only over a range whose affected tests pass at its tip. A test
 is affected by a change when it reads one of the change's files through the
 test graph (`bazel query rdeps` from the files, which `//tools:test_graph`
 holds), a docs change included (russ, 2026-11-01: "docs are code"). The
-history gate (`tools/history_gate.sh`) runs them and records the pass, and
+history gate (`//tools:history_gate`) runs them and records the pass, and
 the guard on main (`tools/githooks/reference-transaction`) refuses a
 fast-forward over a range with no record.
 

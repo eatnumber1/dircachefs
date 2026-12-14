@@ -434,7 +434,7 @@ Other repository-level checks, each a `small` Bazel test with a self-check:
 
 | Check | Target | What it holds |
 |---|---|---|
-| Commit subjects | `.github/ci/commit_subjects.sh`, `//tools:commit_subjects_test` | section 11 |
+| Commit subjects | `//tools:commit_subjects`, `//tools:commit_subjects_test` | section 11 |
 | Tips of the Week numbers | `//tools:totw_citations_test` | every `TotW #N` cited in `style.md`, `abseil-utilities.md`, `design.md` and C++ is a published tip, checked against a pinned index (`//third_party/abseil_tips`, step 25.32) |
 | Banned symbols | `//tools:banned_symbols_test` | section 6 |
 | Raw syscalls | `//tools:raw_syscalls_test` | section 8 |
@@ -707,7 +707,7 @@ weight the review of risky code. The dead-code category (5) is why a
 
 - **Subjects start with a plan step or one of the prefixes of [commit
   subject](/docs/rules/style/commit-subject.md).** The rule is
-  `.github/ci/commit_subjects.sh`, run by the CI job `subjects` over each
+  `//tools:commit_subjects`, run by the CI job `subjects` over each
   push's range and by the orchestrator before a merge;
   `//tools:commit_subjects_test` is its self-check. The job
   fails the run's status but gates no test job (nothing `needs` it); the
@@ -722,7 +722,7 @@ weight the review of risky code. The dead-code category (5) is why a
   at the tip. The quote in the body is left to the reviewers.
 - **Commit bodies** wrap at 72, say why, and their final trailer block
   includes a `Co-Authored-By` trailer naming the model that wrote the commit
-  (style 7). `.github/ci/commit_subjects.sh` checks the 72 columns and, in an
+  (style 7). `//tools:commit_subjects` checks the 72 columns and, in an
   agent commit, that the trailer is in the final trailer block, as
   `git interpret-trailers --parse` reads it.
 - **Never push** is an agent rule; the orchestrator merges into `main` by
@@ -951,7 +951,7 @@ bazel test --config=fast //tools/warnings/... //dcfs:warning_flags_compile_test 
   //dcfs:warning_flags_link_test //dcfs:warning_flags_test_link_test
 
 # The commit-subject gate over a range.
-bash .github/ci/commit_subjects.sh origin/main..HEAD
+bazel run //tools:commit_subjects -- origin/main..HEAD
 
 # The compiler flags that apply to our code (section 2).
 grep -n 'copt\|linkopt' .bazelrc | grep -i 'werror\|Wno\|Wl,'
@@ -984,8 +984,8 @@ f;` to a `dcfs/*.cc` file and the `banned_std` matcher fails
 `//tools:style_checks_test`; add a line `sleep 1` to a guest script and
 `//tools:repo_shape_test` fails; call `::mkdir(...)` and
 `//tools:raw_syscalls_test` fails; add a commit with a subject such as
-`fixed a thing` and `commit_subjects.sh` fails. (Such edits are for a working
-tree; nothing in this document asks you to commit them.)
+`fixed a thing` and `//tools:commit_subjects` fails. (Such edits are for a
+working tree; nothing in this document asks you to commit them.)
 
 ## Where `docs/style.md` and other documents run ahead of the tree
 
@@ -1111,8 +1111,8 @@ mechanism is planned (the step is named). A rule with a backlog is still E.
 | 42 | Behave like the backing; cite sources; differential test | review; `docs/testing.md` | V, P (citation checker, 25.39) |
 | 43 | Bounded memory | review | V, P (26.41) |
 | 44 | File names are bytes | review; tests (phase 9) | V |
-| 45 | Commit subject starts with a plan step | `commit_subjects.sh`, CI `subjects` | E |
-| 46 | Commit body, trailer, test-first quote | `commit_subjects.sh` for the columns and an agent commit's trailer; review for the rest | V |
+| 45 | Commit subject starts with a plan step | `//tools:commit_subjects`, CI `subjects` | E |
+| 46 | Commit body, trailer, test-first quote | `//tools:commit_subjects` for the columns and an agent commit's trailer; review for the rest | V |
 | 47 | Tips of the Week numbers are real | `//tools:totw_citations_test` | E |
 | 48 | Licence headers; third-party READMEs | repo_shape rules 12, 1 | E |
 | 49 | What the daemon links is a golden; no known-vulnerable shipped dependency | `shipped_deps_test`, `sbom_test`, CI `osv` | E |

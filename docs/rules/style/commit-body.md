@@ -23,7 +23,7 @@ the wrap, as fenced code is in Markdown
 ([Markdown style](/docs/rules/style/markdown-style.md)), since a byte-exact
 excerpt cannot be wrapped (Main's ruling, 2026-11-28, not russ's words;
 row F1275). Each such line is indented (it starts with a space, a tab or
-`>`), which `.github/ci/commit_subjects.sh` exempts from the 72 columns
+`>`), which `//tools:commit_subjects` exempts from the 72 columns
 (Main, 2026-11-28, row F1275). A commit body's final trailer block
 includes the model's `Co-Authored-By` trailer naming the model that
 actually wrote the commit (russ, 2026-10-18, on the model; the block it
@@ -35,7 +35,7 @@ before or after it, such as the `Claude-Session:` line the harness adds
 after it (row F1364). Every commit, human or agent, has a
 `Co-Authored-By` line in its final trailer block (russ, 2026-12-10); a
 human commit with no co-author writes `Co-Authored-By: N/A`. Its value
-is `N/A` or `Name <address>`. `.github/ci/commit_subjects.sh` checks
+is `N/A` or `Name <address>`. `//tools:commit_subjects` checks
 that line in the final trailer block, as
 `git interpret-trailers --parse` reads it, and accepts other trailers
 beside it, a `Claude-Session:` line at any width and any other within

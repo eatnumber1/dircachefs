@@ -31,7 +31,7 @@ question: russ's
 step is; Brooks, 2026-11-07, reported that row-owned changes to `dcfs/`
 had no form and borrowed `plan:`.)
 
-`//tools:commit_subjects_test` (`.github/ci/commit_subjects.sh`) checks
+`//tools:commit_subjects_test` (`//tools:commit_subjects`) checks
 that the subject starts with a listed step or row prefix (and not a
 finding label such as `N4:`), is at most 72 columns and, in a row `F<n>:`
 subject, does not name `plan:`, `process:`, `notes:` or `agents:` after

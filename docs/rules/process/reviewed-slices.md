@@ -127,7 +127,7 @@ index_text: A step is a series of reviewed slices (about 800 changed lines or on
         allowed, since the merge needs it, and its new tree is reviewed.
       - One rewrite is allowed: a reword of a commit message with the tree
         unchanged, in three cases only: when a history check
-        (`.github/ci/commit_subjects.sh`, `weakens_tool` or
+        (`//tools:commit_subjects`, `weakens_tool` or
         `test_first_tool`) demands it (Main's ruling of 2026-11-27, row
         F1250); when a conflict-resolving rebase has made the message false
         (Main's ruling of 2026-11-27, row F1253, which follows russ's

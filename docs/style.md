@@ -2125,7 +2125,7 @@ necessary, but if you think one is necessary, come to me."
   and its tests). Test-first becomes a review question: one reader checks that
   each behaviour change has a test that fails without it. Running every test on
   the tip and the weakening check stay."). The history gate
-  (`tools/history_gate.sh`) judges a range BASE..TIP once (russ, 2026-12-12: "I
+  (`//tools:history_gate`) judges a range BASE..TIP once (russ, 2026-12-12: "I
   want to change how the gate works. A full stack should be tests-first, not
   each commit"; and "Also, cached passes count"). It runs the range checks
   (commit trailers, the coverage baseline, the weakens check, row F1520), then
@@ -2147,7 +2147,7 @@ necessary, but if you think one is necessary, come to me."
   slow, and we need to fix that ASAP."). The trailer is
   `Local-tests-deferred: <reason>`. It covers only work that moves tests off
   local, and needs no approval of russ's per commit. The history gate
-  (`tools/history_gate.sh`) refuses it on a commit that changes anything
+  (`//tools:history_gate`) refuses it on a commit that changes anything
   under `dcfs/`, whose reason names neither `no-remote-exec` nor a need, or
   that changes nothing under `test/qemu/` or `third_party/linux/`; it leaves
   the tests tagged `no-remote-exec` out of the range's BEFORE and AFTER
@@ -2835,7 +2835,7 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   step is; Brooks, 2026-11-07, reported that row-owned changes to `dcfs/`
   had no form and borrowed `plan:`.)
 
-  `//tools:commit_subjects_test` (`.github/ci/commit_subjects.sh`) checks
+  `//tools:commit_subjects_test` (`//tools:commit_subjects`) checks
   that the subject starts with a listed step or row prefix (and not a
   finding label such as `N4:`), is at most 72 columns and, in a row `F<n>:`
   subject, does not name `plan:`, `process:`, `notes:` or `agents:` after
@@ -2855,7 +2855,7 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   ([Markdown style](/docs/rules/style/markdown-style.md)), since a byte-exact
   excerpt cannot be wrapped (Main's ruling, 2026-11-28, not russ's words;
   row F1275). Each such line is indented (it starts with a space, a tab or
-  `>`), which `.github/ci/commit_subjects.sh` exempts from the 72 columns
+  `>`), which `//tools:commit_subjects` exempts from the 72 columns
   (Main, 2026-11-28, row F1275). A commit body's final trailer block
   includes the model's `Co-Authored-By` trailer naming the model that
   actually wrote the commit (russ, 2026-10-18, on the model; the block it
@@ -2867,7 +2867,7 @@ protocol event (`dcfs/protocol_events.h`) and `Trace.tla` action;
   after it (row F1364). Every commit, human or agent, has a
   `Co-Authored-By` line in its final trailer block (russ, 2026-12-10); a
   human commit with no co-author writes `Co-Authored-By: N/A`. Its value
-  is `N/A` or `Name <address>`. `.github/ci/commit_subjects.sh` checks
+  is `N/A` or `Name <address>`. `//tools:commit_subjects` checks
   that line in the final trailer block, as
   `git interpret-trailers --parse` reads it, and accepts other trailers
   beside it, a `Claude-Session:` line at any width and any other within

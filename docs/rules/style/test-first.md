@@ -24,7 +24,7 @@ faster or pass (`AGENTS.md`).
 and its tests). Test-first becomes a review question: one reader checks that
 each behaviour change has a test that fails without it. Running every test on
 the tip and the weakening check stay."). The history gate
-(`tools/history_gate.sh`) judges a range BASE..TIP once (russ, 2026-12-12: "I
+(`//tools:history_gate`) judges a range BASE..TIP once (russ, 2026-12-12: "I
 want to change how the gate works. A full stack should be tests-first, not
 each commit"; and "Also, cached passes count"). It runs the range checks
 (commit trailers, the coverage baseline, the weakens check, row F1520), then
@@ -46,7 +46,7 @@ gate exemption to work that moves tests off of local. The gate is *WAY* too
 slow, and we need to fix that ASAP."). The trailer is
 `Local-tests-deferred: <reason>`. It covers only work that moves tests off
 local, and needs no approval of russ's per commit. The history gate
-(`tools/history_gate.sh`) refuses it on a commit that changes anything
+(`//tools:history_gate`) refuses it on a commit that changes anything
 under `dcfs/`, whose reason names neither `no-remote-exec` nor a need, or
 that changes nothing under `test/qemu/` or `third_party/linux/`; it leaves
 the tests tagged `no-remote-exec` out of the range's BEFORE and AFTER

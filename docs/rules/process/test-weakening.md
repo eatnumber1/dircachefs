@@ -144,7 +144,7 @@ Church's reading, 2026-11-27), a line
 spaces: the file's path; `reason: ` and the `Weakens:` reason as the
 trailer gives it; then the judge, the date and the judge's words, quoted,
 which the author copies verbatim from the message that sends the judgment.
-`.github/ci/commit_subjects.sh` exempts lines indented by four spaces from
+`//tools:commit_subjects` exempts lines indented by four spaces from
 the body's 72 columns, so a long path, reason or quote needs no wrapping:
 
 ```text
