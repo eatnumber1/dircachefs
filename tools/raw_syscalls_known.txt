@@ -29,7 +29,7 @@ test/qemu/run_qemu_commands_test.cc 1
 test/qemu/run_qemu_disks_test.cc 2
 test/qemu/run_qemu_fake.h 20
 test/qemu/run_qemu_limit_test.cc 10
-test/qemu/run_qemu_shards_test.cc 13
+test/qemu/run_qemu_shards_test.cc 11
 test/qemu/run_qemu_skips_test.cc 4
 test/qemu/run_qemu_verdict_cc_test.cc 3
 test/qemu/spawn.cc 6
