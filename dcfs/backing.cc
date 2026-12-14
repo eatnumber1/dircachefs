@@ -1369,6 +1369,24 @@ absl::Status Phase3Step(Context &ctx, std::string_view op,
   return absl::OkStatus();
 }
 
+absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
+                                             const FileDescriptor &fd) {
+  events::Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
+                      &ProtocolEvents::RefreshEnd, id);
+  // The frame's result is its End's status.
+  return scope.Finish([&]() -> absl::StatusOr<struct statx> {
+    // As FillHeldAttrs: a descriptor dcfs holds, so no disk access, and not
+    // noted as a request reaching the backing filesystem.
+    ctx.events->BackingCall(ctx, "statx", absl::SourceLocation::current());
+    ASSIGN_OR_RETURN(struct statx stx, Statx(fd, "", AT_EMPTY_PATH, kAttrMask));
+    // Model: the read's statx (FG_wstat), then WritingFill, which records
+    // nothing.
+    ctx.events->AttrsStatted(ctx, id, !cache::StatxTimesAreTimes(stx));
+    ctx.events->AttrsFilled(ctx, id, false);
+    return stx;
+  }());
+}
+
 namespace {
 
 // A held fill whose statx failed: what the reads since the last

@@ -216,6 +216,16 @@ void LogPhase3Failure(std::string_view op, const absl::Status &status);
 absl::Status Phase3Step(Context &ctx, std::string_view op,
                         absl::FunctionRef<absl::Status()> step);
 
+// `id`'s attributes from `fd`, the shared backing descriptor of an inode
+// open for writing, recording nothing: its row is unknown
+// from the writable open's phase 1 until the last writable release
+// (DirCacheFS::BeginWriting), so a record would store values marked
+// unknown that nothing reads as current (formal/dcfs_atime.tla,
+// "Writable opens": WritingFill). The inode is pinned, so the statx needs
+// no disk access.
+absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
+                                             const FileDescriptor &fd);
+
 // Step 23.8, a held fill: `id`'s attributes from `fd`, a descriptor dcfs
 // holds for it (a passthrough open's shared backing fd, or a written file's
 // O_PATH one), at FLUSH, at RELEASE and for an attribute request while it

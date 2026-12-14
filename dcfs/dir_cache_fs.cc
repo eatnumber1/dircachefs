@@ -776,7 +776,16 @@ absl::StatusOr<cache::ReplyAttr> DirCacheFS::FreshAttr(
     if (current.attr.valid) return current;
     RETURN_IF_ERROR(stop_if_interrupted());
     struct statx stx{};
-    RETURN_IF_ERROR(RefreshAttrsOf(id, &stx));
+    // Open for writing: the row is unknown (`current` says so, read with no
+    // syscall since) and stays so until the last writable release
+    // (BeginWriting), so the shared descriptor is read and nothing is
+    // recorded (formal/dcfs_atime.tla, "Writable opens").
+    if (absl::optional_ref<const FileDescriptor> fd = OpenFdOf(id);
+        fd.has_value() && open_for_write_.contains(id)) {
+      ASSIGN_OR_RETURN(stx, backing::ReadAttrsFromFd(ctx_, id, *fd));
+    } else {
+      RETURN_IF_ERROR(RefreshAttrsOf(id, &stx));
+    }
     // The row itself (fuse_gen, identity) may have changed meanwhile, e.g.
     // an invalidation by the open's identity check: re-read it.
     ASSIGN_OR_RETURN(cache::CachedAttr row, RequireAttr(id));

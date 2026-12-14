@@ -495,7 +495,9 @@ class DirCacheFS : private events::Bookkeeping {
   // access time) and no writable open is outstanding, an attribute reply
   // (`reply`: GETATTR, LOOKUP, READDIRPLUS entries...) is always a held
   // fill of it (backing::FillHeldAttrs), answered from its statx: the
-  // kernel's reads since the last record moved the access time.
+  // kernel's reads since the last record moved the access time. While a
+  // writable open is outstanding, unknown attributes are read through the
+  // shared descriptor and not recorded (backing::ReadAttrsFromFd).
   // `interruption_point`, if any, is the interruption point
   // (CheckInterrupted, dcfs/interruption_point.h) before either's backing
   // reads, for a request whose refresh is its own work (GETATTR, OPENDIR, a

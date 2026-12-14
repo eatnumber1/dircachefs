@@ -1226,7 +1226,10 @@ released (phase 3), however often they are read meanwhile:
 - every attribute write for an inode in `Context::open_for_write` stores
   the fresh values but keeps them marked unknown, in the same transaction;
 - attribute reads are answered from a `statx` of the shared open
-  descriptor, which costs no reopen and no disk access;
+  descriptor, which costs no reopen and no disk access, and record nothing
+  (`backing::ReadAttrsFromFd`): a record would only store values marked
+  unknown, which nothing reads as current, at the price of a write
+  transaction per GETATTR (`formal/dcfs_atime.tla`, "Writable opens");
 - replies carry an attribute timeout of 0, so the kernel asks again each
   time rather than caching values that writes through a shared mapping
   would not invalidate;
