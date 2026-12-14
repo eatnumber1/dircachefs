@@ -7,12 +7,12 @@
 |---|---|
 | [No pkill self](/docs/rules/agents/no-pkill-self.md) | `//tools/agents:bash_guard_test` |
 | [No polling loops](/docs/rules/agents/no-polling-loops.md) | `repo_shape:waiting_loops`, `//tools:banned_symbols_test`, `//tools/agents:bash_guard_test` |
-| [Test-first](/docs/rules/design/design-test-first.md) | `//tools:history_gate_test`, `//tools:test_first_test` |
+| [Test-first](/docs/rules/design/design-test-first.md) | `//tools:history_gate_test` |
 | [A guest has four virtio devices](/docs/rules/design/design-virtio-device-limit.md) | `//test/qemu:refusals_test_device_limit`, `//test/qemu:refusals_test_devices` |
 | [File descriptors and handles, never paths](/docs/rules/design/fds-never-paths.md) | `repo_shape:fds_never_paths`, `//test/qemu:fds_never_paths_test` |
 | [No AGPL, and no GPL beyond the ledger, is linked](/docs/rules/licenses/gpl-no-linking.md) | `//tools:gpl_link_test` |
 | [SPDX licenses](/docs/rules/licenses/spdx-licenses.md) | `repo_shape:spdx_licenses` |
-| [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md) | `//tools:history_gate_test`, `//tools:test_first_test` |
+| [Broken main blocks merges](/docs/rules/process/broken-main-blocks-merges.md) | `//tools:history_gate_test` |
 | [Coverage baseline](/docs/rules/process/coverage-baseline.md) | `//tools:coverage_gate_self_check_test`, `//tools:gated_files_test`, `//tools:history_gate_test` |
 | [Every Bazel client goes through the gate](/docs/rules/process/every-bazel-client-through-the-gate.md) | `repo_shape:bazel_through_the_gate` |
 | [Model everything stateful or concurrent](/docs/rules/process/formal-model-everything.md) | `repo_shape:formal_model_registry` |
@@ -52,6 +52,6 @@
 | [One copy of each library](/docs/rules/style/one-copy-of-each-library.md) | `repo_shape:one_copy_of_each_library` |
 | [A Status is never dropped from a message](/docs/rules/style/status-never-dropped.md) | `style_matcher:status_dropped` |
 | [Structural style rules are checked by LLVM](/docs/rules/style/structural-style-checks.md) | `//tools:style_checks_test`, `//tools:style_matchers_test` |
-| [Test first](/docs/rules/style/test-first.md) | `//tools:history_gate_test`, `//tools:test_first_test` |
+| [Test first](/docs/rules/style/test-first.md) | `//tools:history_gate_test` |
 | [Every test runs in a QEMU guest](/docs/rules/style/tests-in-qemu.md) | `repo_shape:host_tests_kernel_layer` |
 | [dcfs names are not qualified inside dcfs](/docs/rules/style/unqualified-dcfs-names.md) | `style_matcher:dcfs_qualified_inside_dcfs` |

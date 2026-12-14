@@ -153,7 +153,7 @@ third_party/llvm/extract_test.py 1
 third_party/tlaplus/BUILD.bazel 1
 third_party/tlaplus/tlc.bzl 2
 third_party/xfstests/shim/glibc_strerror.c 1
-tools/BUILD.bazel 24
+tools/BUILD.bazel 22
 tools/badges/BUILD.bazel 1
 tools/banned_symbols_fixture.cc 2
 tools/coverage_gate.sh 1
@@ -173,7 +173,6 @@ tools/repo_shape_self_check_test.py 1
 tools/reproducible_build.sh 3
 tools/sbom/BUILD.bazel 1
 tools/smoke_readonly.sh 1
-tools/test_first.h 1
 tools/testutil.c 11
 tools/toolchain_self_check_test.sh 1
 tools/toolchain_test.sh 1

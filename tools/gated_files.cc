@@ -19,13 +19,13 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
-#include "tools/test_first.h"
+#include "tools/command_runner.h"
 
 namespace dcfs::gated_files {
 namespace {
 
-using ::dcfs::test_first::CommandResult;
-using ::dcfs::test_first::CommandRunner;
+using ::dcfs::command::CommandResult;
+using ::dcfs::command::CommandRunner;
 
 constexpr std::string_view kRunKeyword = "Coverage-run:";
 constexpr std::string_view kRunForm =
@@ -113,9 +113,9 @@ absl::StatusOr<std::vector<std::string>> RangeCommits(CommandRunner &runner,
   return commits;
 }
 
-// The commit id the report prints, at test_first::kShortIdLength.
+// The commit id the report prints, at command::kShortIdLength.
 std::string_view Short(std::string_view commit) {
-  return commit.substr(0, test_first::kShortIdLength);
+  return commit.substr(0, command::kShortIdLength);
 }
 
 // What the commits of a range say and change besides the gated files.

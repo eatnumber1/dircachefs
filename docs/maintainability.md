@@ -717,10 +717,9 @@ weight the review of risky code. The dead-code category (5) is why a
 - **Test-first** is a rule (`AGENTS.md`, "Always"): a behavior change or bug
   fix begins with a test that fails on the current code, and the failure is
   quoted in the commit body under a "Failing first" heading (style 7).
-  `//tools:test_first_tool` checks a slice's test-first evidence at merge: the
-  first commit changes only tests, which fail there and pass at the last
-  commit ([reviewed slices](/docs/rules/process/reviewed-slices.md), 4a). The
-  quote in the body is left to the reviewers.
+  The one review of a change checks that each behaviour change has a test
+  that fails without it (russ, 2026-12-14); the history gate runs every test
+  at the tip. The quote in the body is left to the reviewers.
 - **Commit bodies** wrap at 72, say why, and their final trailer block
   includes a `Co-Authored-By` trailer naming the model that wrote the commit
   (style 7). `.github/ci/commit_subjects.sh` checks the 72 columns and, in an
@@ -1101,7 +1100,7 @@ mechanism is planned (the step is named). A rule with a backlog is still E.
 | 31 | No new guest shell | repo_shape rule 4 | E (124 allowlisted) |
 | 32 | Every guest script and disabled check is accounted for | repo_shape rules 2, 5 | E |
 | 33 | Every gate has a self-check | review | V |
-| 34 | Test first, failure quoted | `//tools:test_first_tool` at merge; review for the quote | V |
+| 34 | Test first, failure quoted | review (that a test fails without the change, and the quote) | V |
 | 35 | Test verdicts do not depend on host load | review; `docs/testing.md` | V |
 | 36 | Pointer, time and sentinel typing (strong types, `absl::Time`) | review | V, P (25.35, 25.36, 25.38, 25.39) |
 | 37 | Comments: why not what, no echo docstrings, length | review | V, P (25.39 in part) |

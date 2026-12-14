@@ -34,8 +34,7 @@ namespace dcfs::ci {
 absl::StatusOr<ProcessResult> SystemHost::Run(std::span<const std::string> argv,
                                               bool capture_stdout) {
   if (argv.empty()) return InvalidArgumentErrorBuilder() << "no program";
-  ASSIGN_OR_RETURN(std::string program,
-                   test_first::Resolve(argv.front(), path_));
+  ASSIGN_OR_RETURN(std::string program, command::Resolve(argv.front(), path_));
   // What this process wrote so far comes before what the child writes; a
   // failed flush loses output no more than a shell's would.
   (void)std::fflush(stdout);

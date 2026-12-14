@@ -3,7 +3,7 @@
 // test cases it deletes and the expected values it changes, and the slice is
 // refused unless each such commit carries a `Weakens:` trailer with a reason
 // for its judge (docs/rules/process/test-weakening.md). The logic only; the
-// git processes are run by a test_first::CommandRunner, so the unit tests
+// git processes are run by a command::CommandRunner, so the unit tests
 // script them.
 #ifndef DCFS_TOOLS_WEAKENS_H_
 #define DCFS_TOOLS_WEAKENS_H_
@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
-#include "tools/test_first.h"
+#include "tools/command_runner.h"
 
 namespace dcfs::weakens {
 
@@ -134,7 +134,7 @@ inline constexpr int kRejected = 3;
 
 // Checks every commit of the slice, from the first (included) to the last
 // (included).
-absl::StatusOr<Report> Check(test_first::CommandRunner &runner,
+absl::StatusOr<Report> Check(command::CommandRunner &runner,
                              const Options &options);
 
 // The report as the text a merge record quotes.

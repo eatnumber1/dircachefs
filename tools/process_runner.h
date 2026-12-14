@@ -8,9 +8,9 @@
 #include <utility>
 
 #include "absl/status/statusor.h"
-#include "tools/test_first.h"
+#include "tools/command_runner.h"
 
-namespace dcfs::test_first {
+namespace dcfs::command {
 
 // The path of the program `name`: itself when it has a '/', else the first
 // executable regular file of that name in a directory of `path` (an empty
@@ -33,6 +33,6 @@ class ProcessRunner : public CommandRunner {
   std::string path_;
 };
 
-}  // namespace dcfs::test_first
+}  // namespace dcfs::command
 
 #endif  // DCFS_TOOLS_PROCESS_RUNNER_H_

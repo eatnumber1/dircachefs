@@ -163,8 +163,7 @@ TEST_F(CommitSubjectsTest, SomeLongBodyLinesAreExempt) {
 // only (git interpret-trailers --parse), so one elsewhere would be ignored.
 TEST_F(CommitSubjectsTest, AKnownKeyOutsideTheFinalTrailerBlockIsRefused) {
   for (std::string_view key :
-       {"No-behaviour-change", "Weakens", "Russ-approved", "Fixes-test",
-        "Local-tests-deferred"}) {
+       {"Weakens", "Russ-approved", "Local-tests-deferred"}) {
     RejectsMessage(
         "26.13: short",
         absl::StrCat("Did the work.\n\n", key, ": a value\n\nMore text.\n\n",
@@ -186,10 +185,11 @@ TEST_F(CommitSubjectsTest, ASpaceBeforeTheColonDoesNotHideAKey) {
       absl::StrCat("Did the work.\n\nWeakens : a value\n\n", kNoCoAuthor),
       "Weakens: starts a line outside the final trailer block");
   RejectsMessage("26.13: short",
-                 absl::StrCat("Did the work.\n\nFixes-test: //a:b\n\nMore "
-                              "text.\n\nFixes-test : //c:d\n",
+                 absl::StrCat("Did the work.\n\nRuss-approved: a\n\nMore "
+                              "text.\n\nRuss-approved : b\n",
                               kNoCoAuthor),
-                 "Fixes-test: starts a line outside the final trailer block");
+                 "Russ-approved: starts a line outside the final trailer "
+                 "block");
   AcceptsMessage("26.13: short",
                  absl::StrCat("Did the work.\n\nMore text.\n\nWeakens : a "
                               "value\n",
@@ -217,7 +217,7 @@ TEST_F(CommitSubjectsTest, CoAuthoredByIsOneOfTheKeys) {
 TEST_F(CommitSubjectsTest, AKeyInsideALineOrIndentedIsProse) {
   AcceptsMessage("26.13: short",
                  absl::StrCat("Names the Weakens: trailer mid-line, and\n"
-                              "  Fixes-test: //a:b indented.\n\n",
+                              "  Russ-approved: a indented.\n\n",
                               kNoCoAuthor));
 }
 

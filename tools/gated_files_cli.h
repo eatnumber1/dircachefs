@@ -6,7 +6,7 @@
 
 #include <string>
 
-#include "tools/test_first.h"
+#include "tools/command_runner.h"
 
 namespace dcfs::gated_files {
 
@@ -26,7 +26,7 @@ struct ToolResult {
 inline constexpr char kUsage[] =
     "usage: gated_files_tool --first=REV --last=REV [--workspace=DIR]\n";
 
-ToolResult RunTool(const ToolArgs &args, test_first::CommandRunner &runner);
+ToolResult RunTool(const ToolArgs &args, command::CommandRunner &runner);
 
 }  // namespace dcfs::gated_files
 

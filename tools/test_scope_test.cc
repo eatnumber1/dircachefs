@@ -2,7 +2,7 @@
 // Every package that defines a test is a test root of //tools:test_graph:
 // listed in TEST_ROOT_PACKAGES (tools/test_roots.bzl) with an `every_test`
 // suite, which is the genquery's scope. A package with tests that is in
-// neither would fall outside the graph test_first_tool reads.
+// neither would fall outside the graph //tools:test_graph reads.
 //
 // Run over the BUILD files of //tools:all_build_files, which Bazel puts in
 // the runfiles tree (the working directory) and nothing else: no git and no
@@ -31,7 +31,7 @@
 #include "gtest/gtest.h"
 #include "tools/process_runner.h"
 
-namespace dcfs::test_first {
+namespace dcfs::command {
 namespace {
 
 using ::testing::IsEmpty;
@@ -158,4 +158,4 @@ TEST(TestScopeTest, EveryPackageWithTestsIsATestRoot) {
 }
 
 }  // namespace
-}  // namespace dcfs::test_first
+}  // namespace dcfs::command

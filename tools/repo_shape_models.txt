@@ -39,11 +39,6 @@ gap: gate_queue | gate_queue.py emits no events a *Trace.tla replays: its waits 
 premerge | tools/agents/premerge.py | - | -
 gap: premerge | no model: no formal/ file mentions premerge, and MergeTrace.tla replays merge_lane.py runs, not the records premerge.py writes
 
-# test_first: the red-then-green verdict over a commit range, its cache of
-# results and the test selection.
-test_first | tools/test_first* | - | -
-gap: test_first | no model: no formal/ file models it, and its verdict state already misled once: a cached 'passed' at a red commit
-
 # The dcfs daemon (dcfs/): the write-through protocol, then what the other
 # models of formal/ cover of the same directory. dcfs.tla's wait and retry of
 # an unlink or rename whose phase 1 does not verify (U_wait, R_wait; P6-S1)

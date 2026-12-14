@@ -10,9 +10,8 @@
 # `Co-Authored-By:` line in its final trailer block, as
 # `git interpret-trailers --parse` reads it (russ, 2026-12-10). Its
 # value is `N/A` (no co-author) or `Name <address>`, one line per
-# co-author. No known trailer key (No-behaviour-change, Weakens,
-# Russ-approved, Fixes-test, Local-tests-deferred, Co-Authored-By) starts a
-# line outside that
+# co-author. No known trailer key (Weakens, Russ-approved,
+# Local-tests-deferred, Co-Authored-By) starts a line outside that
 # block: the gate reads them there only (russ, 2026-12-11). Columns are
 # bytes (LC_ALL=C), which is the same as columns while names and messages
 # are ASCII.
@@ -34,8 +33,8 @@ set -euo pipefail
 readonly MAX_COLUMNS=72
 # The trailer keys the history gate (tools/history_gate.sh) and this check
 # read.
-readonly TRAILER_KEYS=(No-behaviour-change Weakens Russ-approved Fixes-test
-  Local-tests-deferred Co-Authored-By)
+readonly TRAILER_KEYS=(Weakens Russ-approved Local-tests-deferred
+  Co-Authored-By)
 # A co-author's `Name <address>`: a name (no angle brackets, not
 # blank at either end) and an address without spaces or brackets.
 readonly COAUTHOR_RE='^[^[:space:]<>]([^<>]*[^[:space:]<>])?'\
@@ -107,7 +106,7 @@ check_trailers() {
 
 # Checks that no known trailer key starts a line outside the final trailer
 # block of one commit: the history gate reads these keys from that block only
-# (`git log --format=%(trailers)`), so a `Weakens:` or `Fixes-test:` in an
+# (`git log --format=%(trailers)`), so a `Weakens:` or `Local-tests-deferred:` in an
 # earlier paragraph would be ignored, not obeyed. A key counts where a line
 # starts with it, in any case, as git reads it; the lines of the final block
 # are `trailers`, git's own reading of it. Prints each problem and returns 1

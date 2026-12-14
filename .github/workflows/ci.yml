@@ -677,9 +677,8 @@ jobs:
     # The history gate (tools/history_gate.sh) over the pushed range: the
     # coverage baseline never drops and the gated lists change only with
     # russ's approval (gated_files_tool), no test is weakened without a
-    # `Weakens:` trailer (weakens_tool), and every commit that changes
-    # behaviour shows its test failing before and passing after
-    # (test_first_tool). The same script runs before main moves on russ's
+    # `Weakens:` trailer (weakens_tool), and every test passes at the tip.
+    # The same script runs before main moves on russ's
     # machine (tools/githooks/reference-transaction); this job is the check
     # of what got pushed. A pull request, a new branch (an all-zero `before`)
     # or a `before` this clone lacks is judged from where the tip left main;

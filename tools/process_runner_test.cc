@@ -18,9 +18,9 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/test_first.h"
+#include "tools/command_runner.h"
 
-namespace dcfs::test_first {
+namespace dcfs::command {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -149,4 +149,4 @@ TEST_F(ResolveTest, ADirectoryThatDoesNotExistIsSkipped) {
 }
 
 }  // namespace
-}  // namespace dcfs::test_first
+}  // namespace dcfs::command

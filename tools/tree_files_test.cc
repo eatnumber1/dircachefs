@@ -22,7 +22,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::test_first {
+namespace dcfs::command {
 namespace {
 
 using ::testing::IsEmpty;
@@ -204,4 +204,4 @@ TEST_F(TreeFilesTest, TheDocumentsAndSettingsAreTracked) {
 }
 
 }  // namespace
-}  // namespace dcfs::test_first
+}  // namespace dcfs::command

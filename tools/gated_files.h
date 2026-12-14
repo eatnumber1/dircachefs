@@ -15,7 +15,7 @@
 #include <vector>
 
 #include "absl/status/statusor.h"
-#include "tools/test_first.h"
+#include "tools/command_runner.h"
 
 namespace dcfs::gated_files {
 
@@ -84,7 +84,7 @@ struct Report {
 // Checks the commits from `first` to `last`, both included. An error Status
 // means the check could not be made; a range that fails it is a Report that
 // is refused.
-absl::StatusOr<Report> CheckRange(test_first::CommandRunner &runner,
+absl::StatusOr<Report> CheckRange(command::CommandRunner &runner,
                                   const Options &options);
 
 // The report as the text a merge record quotes.

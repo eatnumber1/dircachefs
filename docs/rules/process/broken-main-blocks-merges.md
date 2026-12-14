@@ -1,7 +1,7 @@
 ---
 id: rule-broken-main-blocks-merges
 kind: local
-mechanized: [//tools:history_gate_test, //tools:test_first_test]
+mechanized: [//tools:history_gate_test]
 audience: [orchestrator]
 strength: rule
 section: broken-main-blocks-merges

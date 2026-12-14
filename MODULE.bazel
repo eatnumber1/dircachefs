@@ -292,8 +292,8 @@ http_archive(
     urls = ["https://github.com/jgm/pandoc/releases/download/3.12/pandoc-3.12-linux-amd64.tar.gz"],
 )
 
-# Step 25.83: buildozer, which test_first_tool uses to read the statements of a
-# BUILD file that Bazel cannot load (tools/test_first.cc). The static Linux
+# Step 25.83: buildozer, which //tools:test_scope_test uses to read the
+# statements of a BUILD file that Bazel cannot load. The static Linux
 # release binary, pinned by sha256; see third_party/buildozer/README.md for the
 # update procedure.
 http_file(

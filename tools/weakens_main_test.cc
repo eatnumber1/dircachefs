@@ -19,15 +19,15 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/command_runner.h"
 #include "tools/process_runner.h"
-#include "tools/test_first.h"
 
 namespace dcfs::weakens {
 namespace {
 
 using ::absl_testing::IsOk;
-using test_first::CommandResult;
-using test_first::ProcessRunner;
+using command::CommandResult;
+using command::ProcessRunner;
 using ::testing::HasSubstr;
 using ::testing::Not;
 

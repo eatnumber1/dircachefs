@@ -28,9 +28,7 @@ tools/agents/followups_test.py 1
 tools/agents/premerge_test.py 2
 tools/agents/testonly/py_fake.cc 1
 tools/agents/testonly/python_script_test.py 2
-tools/history_gate_test.sh 1
 tools/mutation/mutate_test.py 2
 tools/mutation/mutate_tla_test.py 1
 tools/repo_shape.py 4
 tools/repo_shape_self_check_test.py 21
-tools/test_first_main_test.cc 3

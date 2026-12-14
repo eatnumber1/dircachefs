@@ -22,9 +22,9 @@
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
-#include "tools/test_first.h"
+#include "tools/command_runner.h"
 
-namespace dcfs::test_first {
+namespace dcfs::command {
 // The path of the program `name`: itself when it has a '/', else the first
 // executable regular file of that name in a directory of `path`.
 absl::StatusOr<std::string> Resolve(std::string_view name,
@@ -60,4 +60,4 @@ absl::StatusOr<CommandResult> ProcessRunner::Run(
       .output = std::move(run.output)};
 }
 
-}  // namespace dcfs::test_first
+}  // namespace dcfs::command

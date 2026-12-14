@@ -95,7 +95,7 @@ int main(int argc, char **argv) {
   }
   absl::StatusOr<std::string> path = EnvValue("PATH");
   if (!path.ok()) return NoVerdict(path.status());
-  dcfs::test_first::ProcessRunner runner(std::move(*path));
+  dcfs::command::ProcessRunner runner(std::move(*path));
   dcfs::weakens::Options options = {.first = absl::GetFlag(FLAGS_first),
                                     .last = absl::GetFlag(FLAGS_last)};
   absl::StatusOr<dcfs::weakens::Report> report =

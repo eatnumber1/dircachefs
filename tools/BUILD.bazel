@@ -431,7 +431,6 @@ SHIPPED_BINARIES = [
     "//tools:fhtest",
     "//tools:gated_files_tool",
     "//tools:repro_date_fixture",
-    "//tools:test_first_tool",
     "//tools:weakens_tool",
     "//tools/kernel_bugs/btrfs_failed_inode_read:handle_helper",
     "//tools/kernel_bugs/ext4_casefold_tune:casefold_helper",
@@ -440,30 +439,7 @@ SHIPPED_BINARIES = [
 # Every label the shipped binaries depend on, one per line: deps() is a
 # conservative superset of the link inputs (it includes the binaries
 # themselves and the headers and sources of the libraries that link).
-#
-# //tools:test_first_tool is expanded to its deps explicitly instead of
-# deps(//tools:test_first_tool): the tool's data carries the :test_graph and
-# :test_list genqueries, whose scope targets are the tool's dependencies, so
-# deps() of the tool reaches every test of the test universe; subtracting the
-# genqueries out would also drop a real link input (//tools:test_first_cli
-# is one). The list is the tool's deps attribute, so the two cannot drift.
-_TEST_FIRST_TOOL_LINK_DEPS = [
-    "//tools:process_runner",
-    "//tools:test_first_cli",
-    "@absl//absl/flags:flag",
-    "@absl//absl/flags:parse",
-    "@absl//absl/flags:usage",
-    "@absl//absl/strings",
-    "@absl//absl/strings:str_format",
-]
-
-# BUILD files cannot define functions, so the per-binary expression is
-# the one comprehension below.
-_LINK_INPUTS_EXPR = {
-    b: " + ".join(["deps(%s)" % dep for dep in _TEST_FIRST_TOOL_LINK_DEPS])
-    if b == "//tools:test_first_tool" else "deps(%s)" % b
-    for b in SHIPPED_BINARIES
-}
+_LINK_INPUTS_EXPR = {b: "deps(%s)" % b for b in SHIPPED_BINARIES}
 
 # One genquery per shipped binary, so that the ledger of static GPL and
 # LGPL linking (licenses_violations.txt) says which binary links which
@@ -482,10 +458,7 @@ _PER_BINARY_INPUTS = {
             "--noimplicit_deps",
             "--consistent_labels",
         ],
-        scope = (
-            _TEST_FIRST_TOOL_LINK_DEPS if b == "//tools:test_first_tool"
-            else [b]
-        ),
+        scope = [b],
     )
     for b, expression in _LINK_INPUTS_EXPR.items()
 ]
@@ -963,7 +936,6 @@ sh_test(
         "$(rootpath history_gate.sh)",
         "$(rootpath githooks/reference-transaction)",
         "$(rootpath install_hooks.sh)",
-        "$(rootpath :test_first_tool)",
         "$(rootpath :weakens_tool)",
         "$(rootpath :gated_files_tool)",
         "$(rootpath //:.github/workflows/ci.yml)",
@@ -976,7 +948,6 @@ sh_test(
         "history_gate.sh",
         "install_hooks.sh",
         ":gated_files_tool",
-        ":test_first_tool",
         ":weakens_tool",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -1880,101 +1851,6 @@ py_test(
     deps = [":style_fix_lib"],
 )
 
-# ---- Step 25.52: the test-first check ------------------------------------
-
-# The check of a slice's first commit and last commit (test_first.h).
-cc_library(
-    name = "test_graph_lib",
-    srcs = ["test_graph.cc"],
-    hdrs = ["test_graph.h"],
-    deps = [
-        "//dcfs:status",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/container:flat_hash_map",
-        "@absl//absl/container:flat_hash_set",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-    ],
-)
-
-cc_library(
-    name = "test_first",
-    srcs = ["test_first.cc"],
-    hdrs = ["test_first.h"],
-    deps = [
-        ":test_graph_lib",
-        "//dcfs:status",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/container:btree",
-        "@absl//absl/container:flat_hash_map",
-        "@absl//absl/container:flat_hash_set",
-        "@absl//absl/functional:function_ref",
-        "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-    ],
-)
-
-# The test graph the check reads (tools/test_graph.h), over XML snippets.
-qemu_cc_test(
-    name = "test_graph_test",
-    size = "small",
-    srcs = ["test_graph_test.cc"],
-    deps = [
-        ":test_graph_lib",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# Logic of //tools:test_first against a scripted runner (no git, no Bazel).
-qemu_cc_test(
-    name = "test_first_test",
-    size = "small",
-    srcs = ["test_first_test.cc"],
-    deps = [
-        ":test_first",
-        "//dcfs:status",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/container:flat_hash_map",
-        "@absl//absl/container:flat_hash_set",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# How the check reads a BUILD file, against the pinned buildozer itself.
-qemu_cc_test(
-    name = "test_first_buildozer_test",
-    size = "small",
-    srcs = ["test_first_buildozer_test.cc"],
-    data = ["//third_party/buildozer:buildozer"],
-    deps = [
-        ":process_runner",
-        ":test_first",
-        "//dcfs:syscalls",
-        "//dcfs:backing_syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
-        "@absl//absl/algorithm:container",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # The BUILD files and the C and C++ files of every package, as the checks of
 # the tree read them (tree_files.bzl): one filegroup per package gathered here.
 filegroup(
@@ -2031,7 +1907,7 @@ cc_test(
 )
 
 # Every package with tests is a test root of the genquery that feeds
-# test_first_tool. It reads the BUILD files of :all_build_files from its
+# //tools:test_graph. It reads the BUILD files of :all_build_files from its
 # runfiles; //tools:tree_files_test says they are all the tracked ones.
 cc_test(
     name = "test_scope_test",
@@ -2059,9 +1935,9 @@ cc_test(
     ],
 )
 
-# What test_first_tool needs to know about the tests, built by Bazel before the
-# tool runs, so the tool queries no test graph of its own (tools/test_graph.h).
-# The scope is the test_suite
+# What the tests of this package and tools/agents need to know about the
+# tests, built by Bazel before they run, so they query no test graph of their
+# own. The scope is the test_suite
 # `every_test` of each package with tests (tools/test_roots.bzl).
 #
 # The first is the targets of the repository that the tests reach (one rule
@@ -2382,61 +2258,25 @@ cc_test(
     ],
 )
 
-# Runs git, Bazel and buildozer as child processes for the test-first check.
+# How the tools that run git start a program, so that their unit tests script
+# the processes.
+cc_library(
+    name = "command_runner",
+    hdrs = ["command_runner.h"],
+    deps = ["@absl//absl/status:statusor"],
+)
+
+# Runs git as a child process for the weakens and gated-files checks.
 cc_library(
     name = "process_runner",
     srcs = ["process_runner.cc"],
     hdrs = ["process_runner.h"],
     deps = [
-        ":test_first",
+        ":command_runner",
         "//dcfs:status",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "@absl//absl/status",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-    ],
-)
-
-# The test-first check of a slice (plan step 25.52), from a lane:
-#   bazel run //tools:test_first_tool -- --first=REV --last=REV
-cc_binary(
-    name = "test_first_tool",
-    srcs = ["test_first_main.cc"],
-    # The pinned buildozer reads the BUILD files of the first commit (a
-    # relative path: the tool makes it absolute before it changes directory).
-    # The gate runs the tool's `bazel test` (tools/agents/README.md,
-    # "bazel_gate"); it imports gate_queue.py, premerge.py and test_graph.py
-    # from its own directory.
-    args = [
-        "--bazel_gate=$(rootpath //tools/agents:bazel_gate.py)",
-        "--buildozer=$(rootpath //third_party/buildozer)",
-        "--test_graph=$(rootpath :test_graph)",
-        "--test_list=$(rootpath :test_list)",
-    ],
-    data = [
-        ":test_graph",
-        ":test_list",
-        "//third_party/buildozer",
-        "//tools/agents:bazel_gate.py",
-        "//tools/agents:gate_queue.py",
-        "//tools/agents:premerge.py",
-        "//tools/agents:test_graph.py",
-    ],
-    deps = _TEST_FIRST_TOOL_LINK_DEPS,
-)
-
-# What the command does with its flags' values (tools/test_first_cli.h).
-cc_library(
-    name = "test_first_cli",
-    srcs = ["test_first_cli.cc"],
-    hdrs = ["test_first_cli.h"],
-    deps = [
-        ":test_first",
-        "//dcfs:status",
-        "//dcfs:syscalls",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
@@ -2449,35 +2289,13 @@ qemu_cc_test(
     srcs = ["process_runner_test.cc"],
     deps = [
         ":process_runner",
-        ":test_first",
+        ":command_runner",
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# The command's behaviour: exit codes, usage, --workspace and its output, over
-# a scripted runner (no git or Bazel in the guest).
-qemu_cc_test(
-    name = "test_first_cli_test",
-    size = "small",
-    srcs = ["test_first_cli_test.cc"],
-    deps = [
-        ":test_first",
-        ":test_first_cli",
-        "//dcfs:status",
-        "//dcfs:syscalls",
-        "//dcfs:backing_syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "//dcfs/testonly:files",
-        "@absl//absl/status",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )
@@ -2500,7 +2318,7 @@ cc_library(
         "weakens_skips.h",
     ],
     deps = [
-        ":test_first",
+        ":command_runner",
         ":test_needs_vocabulary",
         "//dcfs:status",
         "@absl//absl/algorithm:container",
@@ -2542,7 +2360,7 @@ qemu_cc_test(
     size = "small",
     srcs = ["weakens_test.cc"],
     deps = [
-        ":test_first",
+        ":command_runner",
         ":test_needs_vocabulary",
         ":weakens",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -2589,7 +2407,7 @@ qemu_cc_test(
     data = [":weakens_tool_static"],
     deps = [
         ":process_runner",
-        ":test_first",
+        ":command_runner",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
@@ -2604,54 +2422,6 @@ qemu_cc_test(
     ],
 )
 
-# The command linked statically, for //tools:test_first_main_test, which runs it
-# in a guest that has no dynamic loader (same select() as //tools:testutil).
-cc_binary(
-    name = "test_first_tool_static",
-    testonly = 1,
-    srcs = ["test_first_main.cc"],
-    features = select({
-        "//test/qemu:asan_build": [],
-        "//test/qemu:ubsan_build": [],
-        "//conditions:default": ["fully_static_link"],
-    }),
-    linkstatic = True,
-    deps = [
-        ":process_runner",
-        ":test_first_cli",
-        "@absl//absl/flags:flag",
-        "@absl//absl/flags:parse",
-        "@absl//absl/flags:usage",
-        "@absl//absl/strings",
-        "@absl//absl/strings:str_format",
-    ],
-)
-
-# The command itself: flags, exit codes, the environment, over a fake git and
-# bazel on PATH.
-qemu_cc_test(
-    name = "test_first_main_test",
-    size = "small",
-    srcs = ["test_first_main_test.cc"],
-    cov_objects = [":test_first_tool_static"],
-    data = [":test_first_tool_static"],
-    deps = [
-        ":process_runner",
-        ":test_first",
-        "//dcfs:subprocess",
-        "//dcfs:syscalls",
-        "//dcfs:backing_syscalls",
-        "//dcfs/testonly:assert_ok_and_assign",
-        "@absl//absl/cleanup",
-        "@absl//absl/status",
-        "@absl//absl/status:status_macros",
-        "@absl//absl/status:status_matchers",
-        "@absl//absl/status:statusor",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
 # ---- Step 25.62: the check of the russ-gated files ----------------------
 
 # The check of a range of commits (gated_files.h): the baseline never drops.
@@ -2660,7 +2430,7 @@ cc_library(
     srcs = ["gated_files.cc"],
     hdrs = ["gated_files.h"],
     deps = [
-        ":test_first",
+        ":command_runner",
         "//dcfs:status",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
@@ -2677,7 +2447,7 @@ cc_library(
     hdrs = ["gated_files_cli.h"],
     deps = [
         ":gated_files",
-        ":test_first",
+        ":command_runner",
         "//dcfs:syscalls",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -2711,7 +2481,7 @@ qemu_cc_test(
     deps = [
         ":gated_files",
         ":gated_files_cli",
-        ":test_first",
+        ":command_runner",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -2860,7 +2630,7 @@ qemu_cc_test(
     data = [":atime_results_static"],
     deps = [
         ":process_runner",
-        ":test_first",
+        ":command_runner",
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",

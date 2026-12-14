@@ -19,7 +19,7 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "tools/test_first.h"
+#include "tools/command_runner.h"
 #include "tools/test_needs_vocabulary.h"
 #include "tools/weakens_skips.h"
 
@@ -39,23 +39,23 @@ using ::testing::Not;
 constexpr char kFirst[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 constexpr char kLast[] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-test_first::CommandResult Exit(int exit_code, std::string output = "") {
+command::CommandResult Exit(int exit_code, std::string output = "") {
   return {.exit_code = exit_code, .output = std::move(output)};
 }
 
 // A runner that answers the scripted command lines (the argv joined with
 // spaces) and makes every other command an internal error, so a command the
 // check did not expect is a test failure and not a silent pass.
-class ScriptedRunner : public test_first::CommandRunner {
+class ScriptedRunner : public command::CommandRunner {
  public:
-  absl::StatusOr<test_first::CommandResult> Run(
+  absl::StatusOr<command::CommandResult> Run(
       std::span<const std::string> argv) override {
     std::string line = absl::StrJoin(argv, " ");
     if (auto at = answers.find(line); at != answers.end()) return at->second;
     return absl::InternalError("unscripted command: " + line);
   }
 
-  absl::flat_hash_map<std::string, test_first::CommandResult> answers;
+  absl::flat_hash_map<std::string, command::CommandResult> answers;
 };
 
 // The options of a check of kFirst..kLast.
@@ -72,7 +72,7 @@ std::string ShowFile(bool old, std::string_view path) {
 }
 
 // git's answer to ShowFile for a path not in the revision (git 2.43).
-test_first::CommandResult NoSuchPath(bool old, std::string_view path) {
+command::CommandResult NoSuchPath(bool old, std::string_view path) {
   return Exit(kFatal,
               absl::StrCat("fatal: path '", path, "' does not exist in '",
                            kLast, old ? "^" : "", "'\n"));

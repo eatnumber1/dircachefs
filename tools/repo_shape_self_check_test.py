@@ -2829,7 +2829,7 @@ class FormalModelRegistryTest(unittest.TestCase):
 class RealModelRegistryTest(unittest.TestCase):
     """The real registry lists the components the intent names."""
 
-    REQUIRED = ("bazel_gate", "dcfs_protocol", "test_first")
+    REQUIRED = ("bazel_gate", "dcfs_protocol")
 
     def test_the_required_components_are_listed(self):
         text = repo_shape.read(REAL["root"], MODELS_LIST)

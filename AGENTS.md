@@ -60,8 +60,9 @@ code, not as rules. Each item below links the rule files it replaces.
    ([cd into the lane](docs/rules/agents/cd-into-lane.md),
    [stay in your lane](docs/rules/process/stay-in-lane.md)).
 2. A change to code gets one review: one reader reads the diff once and
-   reports defects in behaviour or in tests, nothing else. A fix is read
-   by itself. Commit messages, rows and wording are not reviewed.
+   reports defects in behaviour or in tests, nothing else; the reader also
+   checks that each behaviour change has a test that fails without it. A
+   fix is read by itself. Commit messages, rows and wording are not reviewed.
 3. Docs, the plan and follow-up rows need no review.
 4. Amend and squash freely. A change is one commit on main, with a subject
    that says what it does and a Co-Authored-By trailer.
@@ -75,52 +76,22 @@ code, not as rules. Each item below links the rule files it replaces.
 
    It judges the range once, not each commit (russ, 2026-12-12: "I want
    to change how the gate works. A full stack should be tests-first, not
-   each commit"; and "Also, cached passes count"). BEFORE: each question
-   runs the range's tests on the tip with one kind of the range's code put
-   back as the base has it; a test that fails or cannot build there is
-   red. The commits may come in any order, and none need build or pass
-   alone. A test is a test source (`*_test.*`, a guest test's own script,
-   the `formal/` known-bug and limitation specs and `MC_*.cfg`), the data
-   it reads (`testdata/`; under `test/`, the expected-outcome lists and
-   budgets; the pynfs baseline and `formal/trace_tests/` logs and `.cfg`
-   files) or a BUILD file; a guest script is a test's own if a test names
-   it, or only tests' scripts source it (idle.sh), in the TIP's tree.
-   Everything else is code: product code, and harness code under `test/`
-   and `testonly/` (the invariant checker, the runners, the guest
-   libraries, the macros, `formal/*.bzl`, `formal/trace_validate.sh`),
-   which needs a test that fails first (russ, 2026-12-13: "I thought we
-   were a TDD project. What have you been doing if not tests first?").
-   The product question puts back the product files of unwaived commits,
-   the harness question their harness files; nothing else differs from
-   the tip (tests, data, BUILD files, docs, the other kind of code and
-   every file of a commit that declares no behaviour change), so a target
-   that fails there, or cannot build, fails for want of that code; a red
-   by build may be no more than the test needing the new helper, and
-   counts only for a target that holds a case the range adds or changes
-   (else it is said not to count). A package that does not load, or a
-   target that does not analyse, there is red by build too, with the
-   hint to land the macro or rule change first, by itself. Each question
-   needs one counted red, and a target that passed having run a case of
-   the range must be red in another question, or the range is refused.
-   A file that a waived and an unwaived commit both change refuses the
-   range: land the waived commit first. The workspace files
-   (`MODULE.bazel`, `.bazelrc`, `.bazelversion`, `WORKSPACE`) are product
-   code. Limit (F1506): a BUILD change that alters a rule that is no test
-   (MAIN_DEPS, a dep, copts) is never put back, so a behaviour change
-   made only there is judged by AFTER alone. A change of the pynfs
-   baseline or `formal/trace_tests/` alone is tests-only (the weakens
-   check, row F1520, guards the lists).
-   AFTER: at TIP, the whole tree's tests run through Bazel, with
-   `--keep_going`, and a result Bazel serves from its cache is a pass. So
-   the gate is only as green as main: a test that fails intermittently on
-   main is a red test on main and is fixed first (russ, 2026-12-12, on
-   that: "I'll take your recommendation."). `Local-tests-deferred:` leaves
-   the local tests out only if every commit of the range carries it
-   (russ, 2026-12-12: "Every commit in the stack needs the trailer").
-   It refuses a range with a code commit that lacks `No-behaviour-change:`
-   and no test (BEFORE is skipped only if every code commit carries it;
-   `Fixes-test:` counts wherever in the range it appears), a changed
-   expected value without a `Weakens:` trailer, and a tip that fails a test.
+   each commit"; and "Also, cached passes count"). It runs the range
+   checks and the weakens check (a deleted test case or a changed expected
+   value needs a `Weakens:` trailer), then every test of the tree at TIP
+   through Bazel, with `--keep_going`; a result Bazel serves from its cache
+   is a pass. So the gate is only as green as main: a test that fails
+   intermittently on main is a red test on main and is fixed first (russ,
+   2026-12-12, on that: "I'll take your recommendation.").
+   `Local-tests-deferred:` leaves the local tests out only if every commit
+   of the range carries it (russ, 2026-12-12: "Every commit in the stack
+   needs the trailer"). The gate does not prove test-first: that is the
+   one review's question (item 2), by russ's ruling (2026-12-14, asked "What
+   should happen to the test-first proof?", chose "Delete it now": "Remove
+   the test-first proof outright (thousands of lines and its tests).
+   Test-first becomes a review question: one reader checks that each
+   behaviour change has a test that fails without it. Running every test on
+   the tip and the weakening check stay.").
 
 6. Sessions gate whenever a branch is ready; nobody waits for a turn
    (russ, 2026-12-12: "Yes dropping the exclusive landing turn is

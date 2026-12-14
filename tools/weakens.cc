@@ -28,7 +28,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
-#include "tools/test_first.h"
+#include "tools/command_runner.h"
 #include "tools/weakens_lists.h"
 #include "tools/weakens_skips.h"
 
@@ -36,10 +36,10 @@ namespace dcfs::weakens {
 namespace {
 
 // The output of a command that has to succeed, without the final newline.
-absl::StatusOr<std::string> Capture(test_first::CommandRunner &runner,
+absl::StatusOr<std::string> Capture(command::CommandRunner &runner,
                                     std::vector<std::string> argv) {
   std::string line = absl::StrJoin(argv, " ");
-  ASSIGN_OR_RETURN(test_first::CommandResult result, runner.Run(argv));
+  ASSIGN_OR_RETURN(command::CommandResult result, runner.Run(argv));
   if (result.exit_code != 0) {
     return InternalErrorBuilder() << "`" << line << "` exit "
                                   << result.exit_code << ": " << result.output;
@@ -68,13 +68,13 @@ bool IsAbsentFile(std::string_view output, std::string_view revision,
 // The file `path` at `revision`: empty when it is not there (a root
 // commit's parent, a file the commit adds or deletes). Any other failure of
 // git is an error: the check cannot be made.
-absl::StatusOr<std::string> FileAt(test_first::CommandRunner &runner,
+absl::StatusOr<std::string> FileAt(command::CommandRunner &runner,
                                    std::string_view revision,
                                    std::string_view path) {
   constexpr int kFatal = 128;  // git's exit code for a fatal error
   std::vector<std::string> argv = {"git", "show",
                                    absl::StrCat(revision, ":", path)};
-  ASSIGN_OR_RETURN(test_first::CommandResult result, runner.Run(argv));
+  ASSIGN_OR_RETURN(command::CommandResult result, runner.Run(argv));
   if (result.exit_code == 0) return std::move(result.output);
   if (result.exit_code == kFatal &&
       IsAbsentFile(result.output, revision, path)) {
@@ -142,6 +142,40 @@ std::optional<Hunk> ParseHunkHeader(std::string_view line) {
 bool IsBuildFile(std::string_view path) {
   std::string_view base = path.substr(path.rfind('/') + 1);
   return base == "BUILD.bazel";
+}
+
+// Whether the path has `directory` as one of its directories.
+bool HasDirectory(std::string_view path, std::string_view directory) {
+  return absl::StrContains(absl::StrCat("/", path),
+                           absl::StrCat("/", directory, "/"));
+}
+
+// The files whose changed strings and removed cases the weakens check reads:
+// test sources (`*_test.{cc,py,sh,bzl}`), BUILD files, the fixtures of the
+// style matchers, the model checker's configurations and known-bug and
+// limitation specs, and everything under test/, testdata/ and testonly/. A
+// reworded string in production code is no changed expectation.
+bool IsTestFile(std::string_view path) {
+  static constexpr std::array<std::string_view, 4> kTestSuffixes = {
+      "_test.cc", "_test.py", "_test.sh", "_test.bzl"};
+  static constexpr std::array<std::string_view, 2> kDirectories = {"testdata",
+                                                                   "testonly"};
+  static constexpr std::array<std::string_view, 3> kTrees = {
+      "test/", "formal/known_bugs/", "formal/limitations/"};
+  static constexpr std::string_view kFixtureTree = "tools/style_matchers/";
+  return IsBuildFile(path) ||
+         absl::c_any_of(
+             kTestSuffixes,
+             [&](std::string_view suffix) { return path.ends_with(suffix); }) ||
+         (path.starts_with("formal/MC_") && path.ends_with(".cfg")) ||
+         (path.starts_with(kFixtureTree) && path.ends_with(".cc")) ||
+         absl::c_any_of(kDirectories,
+                        [&](std::string_view directory) {
+                          return HasDirectory(path, directory);
+                        }) ||
+         absl::c_any_of(kTrees, [&](std::string_view tree) {
+           return path.starts_with(tree);
+         });
 }
 
 // The lines of the Starlark call that starts at `lines[i]`: the contiguous
@@ -695,7 +729,7 @@ size_t AppendName(std::string &out, std::string_view text, size_t i) {
 // the test-first check chose).
 std::string ShortId(std::string_view id) {
   return std::string(
-      id.substr(0, std::min(id.size(), test_first::kShortIdLength)));
+      id.substr(0, std::min(id.size(), command::kShortIdLength)));
 }
 
 // The hunk header line, appended to the last file of the diff: an error when
@@ -761,11 +795,11 @@ absl::StatusOr<bool> HunkLevel(std::string_view line,
 
 // What the commit `id` does to the tests and the expectation files: the test
 // sources' findings, then the files' (weakens_lists.h). The test-source checks
-// look at the commit's test area only (test_first::IsWeakensTestFile): a
+// look at the commit's test area only (IsTestFile): a
 // reworded string in production code is no changed expectation. The expectation
 // files are read whatever their directory.
 absl::StatusOr<std::vector<Finding>> CommitFindings(
-    test_first::CommandRunner &runner, const std::string &id) {
+    command::CommandRunner &runner, const std::string &id) {
   ASSIGN_OR_RETURN(
       std::string diff,
       Capture(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
@@ -774,7 +808,7 @@ absl::StatusOr<std::vector<Finding>> CommitFindings(
   std::vector<FileDiff> tests;
   std::vector<Finding> loosened;
   for (FileDiff &file : files) {
-    bool is_test = test_first::IsWeakensTestFile(file.path);
+    bool is_test = IsTestFile(file.path);
     bool is_list = IsListFile(file.path);
     bool is_skips = IsSkipFile(file.path);
     if (!is_test && !is_list && !is_skips) continue;
@@ -977,7 +1011,7 @@ bool Report::Accepted() const {
                         [](const Commit &commit) { return commit.Accepted(); });
 }
 
-absl::StatusOr<Report> Check(test_first::CommandRunner &runner,
+absl::StatusOr<Report> Check(command::CommandRunner &runner,
                              const Options &options) {
   if (options.first.empty() || options.last.empty()) {
     return InvalidArgumentErrorBuilder()

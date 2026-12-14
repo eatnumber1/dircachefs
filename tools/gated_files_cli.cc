@@ -7,8 +7,8 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/syscalls.h"
+#include "tools/command_runner.h"
 #include "tools/gated_files.h"
-#include "tools/test_first.h"
 
 namespace dcfs::gated_files {
 
@@ -21,7 +21,7 @@ constexpr int kExitRefused = 3;
 
 }  // namespace
 
-ToolResult RunTool(const ToolArgs &args, test_first::CommandRunner &runner) {
+ToolResult RunTool(const ToolArgs &args, command::CommandRunner &runner) {
   if (args.first.empty() || args.last.empty()) {
     return {.exit_code = 2, .err = kUsage};
   }

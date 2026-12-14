@@ -20,9 +20,8 @@
 # and there the refs are locked. An all-zero OLD is a forced update or a
 # creation: `git rev-parse` of the ref tells them apart.
 #
-# The hook runs no Bazel. The gate takes minutes (test_first_tool runs `bazel
-# test` twice per commit, in QEMU guests) and git holds main's lock all that
-# while, so another fast-forward fails on the lock instead of waiting. So the
+# The hook runs no Bazel. The gate takes minutes (it runs every test at the
+# tip, some in QEMU guests) and git holds main's lock all that while, so another fast-forward fails on the lock instead of waiting. So the
 # gate runs first, in a lane, outside any transaction, and records its pass
 # here (`--record-in`); the hook only looks for the record of exactly
 # OLD..NEW.

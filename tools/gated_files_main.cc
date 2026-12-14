@@ -63,7 +63,7 @@ int main(int argc, char **argv, char **envp) {
   if (args.workspace.empty()) {
     args.workspace = Env(envp, "BUILD_WORKSPACE_DIRECTORY");
   }
-  dcfs::test_first::ProcessRunner runner(Env(envp, "PATH"));
+  dcfs::command::ProcessRunner runner(Env(envp, "PATH"));
   const dcfs::gated_files::ToolResult result =
       dcfs::gated_files::RunTool(args, runner);
   absl::PrintF("%s", result.out);
