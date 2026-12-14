@@ -207,21 +207,8 @@ TEST_F(RunQemuShardsTest, AMayPassCaseThatRanAndPassedPassesAndIsReported) {
 }
 
 // A target's budget lines are for the whole target; a shard has a share of
-// its work, so the comparison would be wrong in every shard.
-TEST_F(RunQemuShardsTest, AShardedTargetWithABudgetLineIsRefused) {
-  Shard(0, 2);
-  std::ofstream(work_ / "io_budgets.txt") << "//t:io reads 50\n";
-  env_ = absl::StrCat(env_, "TEST_TARGET=//t:io ");
-  flags_ = absl::StrCat("--io-budgets ", work_.string(), "/io_budgets.txt ");
-  int status = -1;
-  const std::string out = Run("--unit", kUnitPassed, &status);
-  EXPECT_NE(status, 0) << out;
-  EXPECT_TRUE(absl::StrContains(out, "//t:io has budget lines")) << out;
-  EXPECT_TRUE(absl::StrContains(out, "shard_count")) << out;
-  // Bazel is told the runner supports sharding, so it reports this refusal.
-  EXPECT_TRUE(std::filesystem::exists(status_file_)) << out;
-}
-
+// its work, so the comparison would be wrong in every shard. (Only the CPU
+// budgets are left: the disks' and the daemon's counts are reports.)
 TEST_F(RunQemuShardsTest, ACpuBudgetLineRefusesAShardedTargetToo) {
   Shard(0, 2);
   std::ofstream(work_ / "cpu_budgets.txt") << "//t:cpu cpu_us 5000\n";
@@ -239,11 +226,11 @@ TEST_F(RunQemuShardsTest, ACpuBudgetLineRefusesAShardedTargetToo) {
 
 TEST_F(RunQemuShardsTest, ARunWithNoTargetNameIsNotRefusedForBudgets) {
   Shard(0, 2);
-  std::ofstream(work_ / "io_budgets.txt") << "//t:io reads 50\n";
+  std::ofstream(work_ / "cpu_budgets.txt") << "//t:cpu cpu_us 5000\n";
   env_ = absl::StrCat(env_, "env -u TEST_TARGET ");
   flags_ = absl::StrCat(
       "--budget-lib ", std::filesystem::absolute(getenv("STRACE_LIB")).string(),
-      " --io-budgets ", work_.string(), "/io_budgets.txt ");
+      " --cpu-budgets ", work_.string(), "/cpu_budgets.txt ");
   int status = -1;
   const std::string out = Run("--unit", kUnitPassed, &status);
   EXPECT_EQ(status, 0) << out;
@@ -271,11 +258,11 @@ TEST_F(RunQemuShardsTest, AMissingProbeIsNamedBeforeTheShardIsAsked) {
 
 TEST_F(RunQemuShardsTest, ABudgetLineOfAnotherTargetDoesNotRefuseAShard) {
   Shard(0, 2);
-  std::ofstream(work_ / "io_budgets.txt") << "//t:io_more reads 50\n";
-  env_ = absl::StrCat(env_, "TEST_TARGET=//t:io ");
+  std::ofstream(work_ / "cpu_budgets.txt") << "//t:cpu_more cpu_us 5000\n";
+  env_ = absl::StrCat(env_, "TEST_TARGET=//t:cpu ");
   flags_ = absl::StrCat(
       "--budget-lib ", std::filesystem::absolute(getenv("STRACE_LIB")).string(),
-      " --io-budgets ", work_.string(), "/io_budgets.txt ");
+      " --cpu-budgets ", work_.string(), "/cpu_budgets.txt ");
   int status = -1;
   const std::string out = Run("--unit", kUnitPassed, &status);
   EXPECT_EQ(status, 0) << out;

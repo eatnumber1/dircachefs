@@ -12,7 +12,10 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/strip.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -20,6 +23,7 @@ namespace dcfs::cost {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -451,6 +455,26 @@ TEST(DaemonCountsTest, NoFilesIsNoReportAndOnlyUnreadableFilesStillSayWhat) {
             "COST-DAEMON-FILES n=1\n"
             "COST-DAEMON\n"
             "COST-DAEMON-UNREADABLE file=daemon.9");
+}
+
+// A daemon writes each new text to "<name>.tmp" and renames it over <name>;
+// one killed in between leaves the temporary, whole or cut short, which would
+// be counted twice or fail to parse. Here it is a directory, which cannot be
+// read as a file at all: the report must not even try.
+TEST(DaemonCountsTest, ADaemonsTemporaryFileIsNotRead) {
+  ASSERT_OK_AND_ASSIGN(
+      std::string directory,
+      syscalls::mkdtemp(absl::StrCat(
+          absl::StripSuffix(::testing::TempDir(), "/"), "/counters.XXXXXX")));
+  const std::string text = "steps 00000000000000000003\n";
+  ASSERT_THAT(testonly::WriteStringToFile(directory + "/daemon.1.1", text),
+              IsOk());
+  ASSERT_THAT(testonly::MakeDirectory(directory + "/daemon.1.1.tmp"), IsOk());
+  EXPECT_THAT(
+      ReadDaemonCountersFiles(directory),
+      IsOkAndHolds(testing::ElementsAre(testing::Pair("daemon.1.1", text))));
+  EXPECT_THAT(ReadDaemonCountersFiles(directory + "/none"),
+              StatusIs(absl::StatusCode::kNotFound));
 }
 
 TEST(DaemonCountsTest, FormatsTheCountsInKeyOrderOnOneLine) {

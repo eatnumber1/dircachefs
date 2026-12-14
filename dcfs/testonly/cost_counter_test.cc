@@ -8,6 +8,7 @@
 #include <sys/stat.h>
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -154,17 +155,20 @@ TEST_F(CostCounterTest, ATemporaryNameThatCannotBeOpenedPublishesNothing) {
 // read after the write returns finds them. IN_CREATE is watched too: it
 // comes between two renames, which keeps them from merging (inotify folds
 // identical events queued back to back), so a doubled publish in one write
-// shows as four events.
-TEST_F(CostCounterTest, EachWriteIsACreateThenOneMovedToOfTheCountersName) {
+// shows as four events. A request is written at its begin and at its end (and
+// at its reply, which Request() does not make): two writes, so two such pairs,
+// in order.
+TEST_F(CostCounterTest,
+       EachRequestIsTwoWritesOfACreateThenOneMovedToOfTheCountersName) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor inotify,
                        syscalls::inotify_init1(IN_NONBLOCK));
   ASSERT_THAT(
       syscalls::inotify_add_watch(inotify, dir_path_, IN_CREATE | IN_MOVED_TO),
       IsOk());
   CostCounter counter(dir_, "c");
-  // Read after each write, so that one write's events are not mixed with the
-  // next's.
-  for (int write = 0; write < 2; ++write) {
+  // Read after each request, so that one request's events are not mixed with
+  // the next's.
+  for (int request = 0; request < 2; ++request) {
     Request(counter, events::Op::kLookup);
     // chosen: room for more events than the two expected, so that extra ones
     // show up in the read instead of staying queued.
@@ -178,9 +182,48 @@ TEST_F(CostCounterTest, EachWriteIsACreateThenOneMovedToOfTheCountersName) {
       at += sizeof(inotify_event) + event->len;
     }
     EXPECT_THAT(events, ElementsAre(absl::StrCat(IN_CREATE, " c.tmp"),
+                                    absl::StrCat(IN_MOVED_TO, " c"),
+                                    absl::StrCat(IN_CREATE, " c.tmp"),
                                     absl::StrCat(IN_MOVED_TO, " c")))
-        << "write " << write;
+        << "request " << request;
   }
+}
+
+// A daemon that cannot publish its first counts (here the temporary name is
+// a directory; a full /tmp does the same) runs without counters, and the
+// directory it opened is closed again: nothing is written, nothing is held.
+TEST_F(CostCounterTest, AnUnnamedFileThatCannotBePublishedRunsWithoutCounters) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), CountersPath() + ".tmp", 0700),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> before,
+                       ListDirectory("/proc/self/fd"));
+  std::unique_ptr<CostCounter> counter =
+      MakeCostCounter(CountersPath(), /*named=*/false);
+  ASSERT_NE(counter, nullptr);
+  EXPECT_THAT(ListDirectory("/proc/self/fd"),
+              ::absl_testing::IsOkAndHolds(before));
+  Request(*counter, events::Op::kLookup);
+  EXPECT_EQ(counter->counts().requests.at("LOOKUP"), 1);
+  EXPECT_THAT(ListDirectory(dir_path_),
+              ::absl_testing::IsOkAndHolds(ElementsAre("c.tmp")));
+}
+
+TEST_F(CostCounterTest, AnUnnamedFileInNoDirectoryRunsWithoutCounters) {
+  std::unique_ptr<CostCounter> counter =
+      MakeCostCounter(dir_path_ + "/none/c", /*named=*/false);
+  ASSERT_NE(counter, nullptr);
+  Request(*counter, events::Op::kLookup);
+  EXPECT_EQ(counter->counts().requests.at("LOOKUP"), 1);
+}
+
+TEST_F(CostCounterTest, ACounterThatCanPublishWritesItsFileFromTheStart) {
+  std::unique_ptr<CostCounter> counter =
+      MakeCostCounter(CountersPath(), /*named=*/true);
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(CostCounter().Text()));
+  Request(*counter, events::Op::kLookup);
+  EXPECT_THAT(ReadFileToString(CountersPath()),
+              ::absl_testing::IsOkAndHolds(counter->Text()));
 }
 
 }  // namespace

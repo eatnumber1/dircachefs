@@ -79,6 +79,12 @@ inline absl::StatusOr<std::string> ReadFileToString(std::string_view path) {
   return testonly::ReadAll(fd);
 }
 
+// A new directory at `path` (mode 0700).
+inline absl::Status MakeDirectory(std::string_view path) {
+  constexpr mode_t kMode = 0700;
+  return backing::Mkdirat(DirFd::Cwd(), path, kMode);
+}
+
 // The names in the directory at `path` (without "." and ".."), sorted, read
 // with getdents64.
 inline absl::StatusOr<std::vector<std::string>> ListDirectory(

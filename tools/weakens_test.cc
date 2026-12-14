@@ -1406,7 +1406,7 @@ TEST(WeakensLists, AnAddedNeedThatNarrowsWhereATestRunsIsAFinding) {
 TEST(WeakensLists, ANeedTheCheckDerivesBothWaysIsNoFinding) {
   EXPECT_THAT(Loosened(kNeeds, "//a:t | smp | two CPUs\n",
                        "//a:t | smp | two CPUs\n//a:t | module_btrfs | b\n"
-                       "//a:t | held_budgets | x\n//a:t | io_counters | y\n"
+                       "//a:t | nfs_server | x\n//a:t | io_counters | y\n"
                        "//a:t | cpus_faster | z\n"),
               IsEmpty());
 }

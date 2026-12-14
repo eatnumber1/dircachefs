@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // test/qemu/test_needs.txt says what each guest test needs of the machine it
 // runs on (the header of the file lists the needs). A need that the test's
-// own sources, its arguments or the budget list show is derived here, so a
-// guest test cannot read the accelerator, hold I/O budgets, use BPF kprobes
-// or load a kernel module without declaring it; a need that only a reader can
+// own sources or its arguments show is derived here, so a guest test cannot
+// read the accelerator, use BPF kprobes or load a kernel module without
+// declaring it; a need that only a reader can
 // judge (smp, real_time) is listed by hand with its evidence, and every test
 // with two or more CPUs is accounted for by `smp` or `cpus_faster`.
-// Reads //tools:test_graph and test/qemu/guest/io_budgets.txt, and the
-// tree's sources and BUILD files from the runfiles
+// Reads //tools:test_graph and the tree's sources and BUILD files from the
+// runfiles
 // (//tools:guest_test_sources, //tools:all_build_files).
 #include <algorithm>
 #include <cstdlib>
@@ -192,8 +192,8 @@ std::string RunsHotPlug(const std::string &label, const Rule &rule,
 // What the sources of a test show it needs: need -> evidence.
 std::map<std::string, std::string> Derived(
     const std::string &label, const std::map<std::string, Rule> &rules,
-    const std::set<std::string> &budgeted, const fs::path &root,
-    const fs::path &xfstests_tests, std::vector<std::string> *problems) {
+    const fs::path &root, const fs::path &xfstests_tests,
+    std::vector<std::string> *problems) {
   const Rule &rule = rules.at(label);
   std::map<std::string, std::string> needs;
   // Every own file is read, here and below; one that is missing is a
@@ -208,7 +208,6 @@ std::map<std::string, std::string> Derived(
         needs["kvm"] = reads.front();
     }
   }
-  if (budgeted.contains(label)) needs["held_budgets"] = "io_budgets.txt";
   static const auto *const kKprobes = new std::vector<guest_graph::Switch>{
       {"a kprobe", {"kprobe"}}, {"the BPF cost attribution", {"cost_bpf"}}};
   // A disk named by the kernel's name in sysfs (UML calls its disks ubdX, not
@@ -321,9 +320,7 @@ std::map<std::string, std::string> Derived(
 
 // One line for each way the file and the tree disagree.
 std::vector<std::string> Problems(const std::map<std::string, Rule> &rules,
-                                  const std::string &text,
-                                  const std::set<std::string> &budgeted,
-                                  const fs::path &root,
+                                  const std::string &text, const fs::path &root,
                                   const fs::path &xfstests_tests) {
   std::vector<std::string> problems;
   const std::vector<Row> rows = ParseRows(text, &problems);
@@ -360,7 +357,7 @@ std::vector<std::string> Problems(const std::map<std::string, Rule> &rules,
     const auto found = declared.find(label);
     const auto &mine = found == declared.end() ? none : found->second;
     const std::map<std::string, std::string> derived =
-        Derived(label, rules, budgeted, root, xfstests_tests, &problems);
+        Derived(label, rules, root, xfstests_tests, &problems);
     for (const auto &[need, evidence] : derived) {
       const auto row = mine.find(need);
       if (row == mine.end()) {
@@ -599,11 +596,10 @@ class FixtureTest : public ::testing::Test {
   }
 
   // The problems of one tree: guests, files (a name without a directory is in
-  // t/), the text of the file, and the budgeted labels.
+  // t/) and the text of the file.
   std::vector<std::string> Check(
       const std::vector<Guest> &guests,
       const std::map<std::string, std::string> &files, const std::string &text,
-      const std::set<std::string> &budgeted = {},
       const std::string &extra_xml = "") {
     for (const auto &[name, content] : files) {
       const fs::path path = name.find('/') == std::string::npos
@@ -614,7 +610,7 @@ class FixtureTest : public ::testing::Test {
     }
     std::string xml = extra_xml;
     for (const Guest &guest : guests) absl::StrAppend(&xml, Xml(guest));
-    return Problems(guest_graph::ReadGraph(xml), text, budgeted, root_,
+    return Problems(guest_graph::ReadGraph(xml), text, root_,
                     root_ / "xfstests/tests");
   }
 
@@ -669,22 +665,9 @@ TEST_F(FixtureTest, ASourcedFileThatDoesNotExistIsAProblem) {
                           "is no file of the tree"));
 }
 
-TEST_F(FixtureTest, ABudgetedTestWithNoRowFails) {
-  EXPECT_THAT(Check({Guest{}}, kQuiet, "", {"//t:a_test"}),
-              ElementsAre("//t:a_test lacks need held_budgets: "
-                          "io_budgets.txt"));
-}
-
-TEST_F(FixtureTest, ABudgetedTestWithItsRowPasses) {
-  EXPECT_THAT(
-      Check({Guest{}}, kQuiet, "//t:a_test | held_budgets | io_budgets.txt\n",
-            {"//t:a_test"}),
-      IsEmpty());
-}
-
 TEST_F(FixtureTest, ARowForNeedsNothingShowsFails) {
-  EXPECT_THAT(Check({Guest{}}, kQuiet, "//t:a_test | held_budgets | x\n"),
-              ElementsAre("line 1: //t:a_test declares held_budgets that "
+  EXPECT_THAT(Check({Guest{}}, kQuiet, "//t:a_test | kprobes | x\n"),
+              ElementsAre("line 1: //t:a_test declares kprobes that "
                           "nothing in it shows"));
 }
 
@@ -708,7 +691,7 @@ TEST_F(FixtureTest, TheCostAttributionBinaryInTheInitramfsNeedsKprobes) {
   const std::string initramfs =
       "<rule class=\"genrule\" location=\"t:1:1\" name=\"//t:a_test_initramfs"
       "\">\n<rule-input name=\"//test/qemu:cost_attribution\"/>\n</rule>\n";
-  EXPECT_THAT(Check({Guest{}}, kQuiet, "", {}, initramfs),
+  EXPECT_THAT(Check({Guest{}}, kQuiet, "", initramfs),
               ElementsAre("//t:a_test lacks need kprobes: input "
                           "//test/qemu:cost_attribution"));
 }
@@ -927,9 +910,9 @@ TEST_F(FixtureTest, AGuestTestWithoutAModulesBundleIsAProblem) {
 // Removing a need from IsDerivedBothWays must fail one of these.
 TEST_F(FixtureTest, ADerivedNeedWithNothingBehindItFails) {
   for (const std::string need :
-       {"held_budgets", "killable_machine", "kprobes", "nfs_server", "scsi",
-        "systemd_image", "virtio_devices", "module_xfs", "virtio_disk_names",
-        "io_counters", "second_cpu"}) {
+       {"killable_machine", "kprobes", "nfs_server", "scsi", "systemd_image",
+        "virtio_devices", "module_xfs", "virtio_disk_names", "io_counters",
+        "second_cpu"}) {
     SCOPED_TRACE(need);
     Guest guest;
     if (need == "second_cpu") guest.cpus = 2;  // or the CPUs are the problem
@@ -953,16 +936,15 @@ TEST_F(FixtureTest, ABinaryNamedForTheTestIsItsOwnWhateverItsGenerator) {
       Check({Guest{}},
             {{"a.sh", "echo hi\n"},
              {"a.cc", "bool k = access(\"/dev/kvm\", 0);\n"}},
-            "", {}, binary),
+            "", binary),
       ElementsAre("//t:a_test lacks need kvm: t/a.cc:1 reads /dev/kvm"));
 }
 
 TEST_F(FixtureTest, ARowForARuleThatIsNotAGuestTestIsStale) {
-  EXPECT_THAT(
-      Check({Guest{}}, {{"a.sh", "echo hi\n"}, {"a.cc", "int x;\n"}},
-            "//t:a_test_bin | kvm | x\n", {}, BinaryXml("a_test", "a.cc")),
-      ElementsAre("line 1: //t:a_test_bin is not a guest test "
-                  "(stale row)"));
+  EXPECT_THAT(Check({Guest{}}, {{"a.sh", "echo hi\n"}, {"a.cc", "int x;\n"}},
+                    "//t:a_test_bin | kvm | x\n", BinaryXml("a_test", "a.cc")),
+              ElementsAre("line 1: //t:a_test_bin is not a guest test "
+                          "(stale row)"));
 }
 
 TEST_F(FixtureTest, ATestWithTwoCpusIsAccountedFor) {
@@ -1650,23 +1632,15 @@ class RealTreeTest : public ::testing::Test {
     root_ = fs::absolute(anchor).parent_path();
     rules_ = guest_graph::ReadGraph(
         absl::StrCat(Slurp("TEST_GRAPH"), Slurp("MANUAL_TEST_GRAPH")));
-    for (std::string_view line : absl::StrSplit(Slurp("IO_BUDGETS"), '\n')) {
-      if (absl::StartsWith(line, "//")) {
-        budgeted_.insert(std::string(*absl::StrSplit(line, ' ').begin()));
-      }
-    }
-    ASSERT_FALSE(budgeted_.empty());
   }
 
   fs::path root_;
   std::map<std::string, Rule> rules_;
-  std::set<std::string> budgeted_;
 };
 
 TEST_F(RealTreeTest, TheNeedsFileMatchesTheTree) {
-  EXPECT_THAT(
-      Problems(rules_, Slurp("TEST_NEEDS"), budgeted_, root_, XfstestsTests()),
-      IsEmpty());
+  EXPECT_THAT(Problems(rules_, Slurp("TEST_NEEDS"), root_, XfstestsTests()),
+              IsEmpty());
 }
 
 TEST_F(RealTreeTest, TheTlaTraceTestsAreGuestTests) {
@@ -1897,17 +1871,15 @@ TEST_F(RealTreeTest, TheTestsOfTheOptionNeedsDeclareThem) {
 // Positive control: the derivation finds what the file is for, so a clean
 // run above is not a check that sees nothing.
 TEST_F(RealTreeTest, WithNoRowsItFindsTheNeeds) {
-  EXPECT_THAT(
-      Problems(rules_, "", budgeted_, root_, XfstestsTests()),
-      ::testing::IsSupersetOf(
-          {::testing::HasSubstr(
-               "//test/qemu:run_qemu_verdict_cc_test lacks need kvm"),
-           ::testing::HasSubstr("//dcfs:backing_test lacks need held_budgets"),
-           ::testing::HasSubstr(
-               "//test/qemu:flight_probe_test lacks need kprobes"),
-           ::testing::HasSubstr(
-               "//test/qemu:cancel_test lacks need module_dm_delay"),
-           ::testing::HasSubstr("//test/qemu:cpus_test has 2 CPUs")}));
+  EXPECT_THAT(Problems(rules_, "", root_, XfstestsTests()),
+              ::testing::IsSupersetOf(
+                  {::testing::HasSubstr(
+                       "//test/qemu:run_qemu_verdict_cc_test lacks need kvm"),
+                   ::testing::HasSubstr(
+                       "//test/qemu:flight_probe_test lacks need kprobes"),
+                   ::testing::HasSubstr(
+                       "//test/qemu:cancel_test lacks need module_dm_delay"),
+                   ::testing::HasSubstr("//test/qemu:cpus_test has 2 CPUs")}));
 }
 
 }  // namespace

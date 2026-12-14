@@ -8718,10 +8718,10 @@ TEST_F(DirCacheFSTest, CostCounterCountsRequestsStepsAndTransactions) {
 TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
   Start();
   std::string counters = Path("cost-counters");
-  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       backing::Openat(DirFd::Cwd(), counters,
-                                       O_WRONLY | O_CREAT | O_TRUNC, 0644));
-  testonly::CostCounter killed(fd);
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor dir,
+      backing::Openat(DirFd::Cwd(), Path("."), O_RDONLY | O_DIRECTORY));
+  testonly::CostCounter killed(dir, "cost-counters");
   events::Request request{.op = events::Op::kLookup};
   killed.CheckRequestBegin(ctx_, *Book(), request);
   ASSERT_OK_AND_ASSIGN(std::string begun, testonly::ReadFileToString(counters));
@@ -8740,11 +8740,10 @@ TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
   EXPECT_THAT(text, HasSubstr("backing_calls 00000000000000000001\n"));
 }
 
-// The counters file is rewritten in place at offset 0 while a reader may be
-// reading it: a text whose length changed (a digit rolling over, a new
-// request.<OP> line shifting the lines after it) could be read cut in the
-// middle of a line. Its length never changes: every opcode has its line from
-// the start, and every value is the same width.
+// The counters text has one shape at every write: its length never changes,
+// whatever a digit rolling over or a new request.<OP> line would do to it,
+// because every opcode has its line from the start and every value is the
+// same width.
 TEST_F(DirCacheFSTest, CostCounterTextIsAlwaysTheSameLength) {
   Start();
   testonly::CostCounter counter;
