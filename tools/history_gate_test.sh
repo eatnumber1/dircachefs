@@ -480,6 +480,33 @@ Co-Authored-By: N/A"
 out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
   || fail "a raised count with a Weakens trailer was refused: ${out}"
 
+# The skip lists of the guest tests (`expected_skips` in BUILD.bazel) are read
+# too: a commit that adds a check to one is refused without a `Weakens:`
+# trailer and passes with one. The real tool judges the refusal.
+git checkout -q -b skipped "${base}"
+mkdir -p test/qemu
+printf '%s\n' 'qemu_test(' '    name = "t",' \
+  '    expected_skips = {"a": "x"},' ')' >test/qemu/BUILD.bazel
+git add -A
+git commit -q -m "a test that skips a" -m "No-behaviour-change: a build file
+Weakens: a new test that is allowed to skip a
+Co-Authored-By: N/A"
+printf '%s\n' 'qemu_test(' '    name = "t",' \
+  '    expected_skips = {"a": "x", "b": "y"},' ')' >test/qemu/BUILD.bazel
+git add -A
+git commit -q -m "allow b to skip" -m "No-behaviour-change: a build file
+Co-Authored-By: N/A"
+refuses "weakens_tool refused"
+out=$("${gate}" "${base}" HEAD 2>&1) || true
+[[ ${out} == *"BUILD.bazel:3: t expected_skips[b]"* ]] \
+  || fail "the refusal does not name the added check: ${out}"
+git commit -q --amend -m "allow b to skip" -m \
+  "No-behaviour-change: a build file
+Weakens: b needs a device the guest lacks
+Co-Authored-By: N/A"
+out=$(HISTORY_GATE_TOOLS="${stub}" "${gate}" "${base}" HEAD 2>&1) \
+  || fail "an added skip with a Weakens trailer was refused: ${out}"
+
 # The gate that judges is BASE's, not the copy started, which may be TIP's:
 # a TIP whose gate never refuses is still refused.
 git checkout -q -b selfserve "${base}"

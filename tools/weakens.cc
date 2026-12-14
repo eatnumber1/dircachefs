@@ -30,6 +30,7 @@
 #include "dcfs/status.h"
 #include "tools/test_first.h"
 #include "tools/weakens_lists.h"
+#include "tools/weakens_skips.h"
 
 namespace dcfs::weakens {
 namespace {
@@ -775,12 +776,17 @@ absl::StatusOr<std::vector<Finding>> CommitFindings(
   for (FileDiff &file : files) {
     bool is_test = test_first::IsTestFile(file.path);
     bool is_list = IsListFile(file.path);
-    if (!is_test && !is_list) continue;
+    bool is_skips = IsSkipFile(file.path);
+    if (!is_test && !is_list && !is_skips) continue;
     ASSIGN_OR_RETURN(file.old_contents,
                      FileAt(runner, absl::StrCat(id, "^"), file.path));
     ASSIGN_OR_RETURN(file.new_contents, FileAt(runner, id, file.path));
     if (is_list) {
       std::vector<Finding> found = ListFindings(file);
+      loosened.insert(loosened.end(), found.begin(), found.end());
+    }
+    if (is_skips) {
+      std::vector<Finding> found = SkipFindings(file);
       loosened.insert(loosened.end(), found.begin(), found.end());
     }
     if (is_test) tests.push_back(std::move(file));

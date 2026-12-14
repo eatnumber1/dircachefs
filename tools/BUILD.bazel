@@ -2311,10 +2311,12 @@ cc_library(
     srcs = [
         "weakens.cc",
         "weakens_lists.cc",
+        "weakens_skips.cc",
     ],
     hdrs = [
         "weakens.h",
         "weakens_lists.h",
+        "weakens_skips.h",
     ],
     deps = [
         ":test_first",

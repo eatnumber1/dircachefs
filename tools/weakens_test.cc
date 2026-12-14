@@ -21,11 +21,14 @@
 #include "gtest/gtest.h"
 #include "tools/test_first.h"
 #include "tools/test_needs_vocabulary.h"
+#include "tools/weakens_skips.h"
 
 namespace dcfs::weakens {
 namespace {
 
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
+using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -1639,6 +1642,281 @@ TEST(WeakensLists, TheReportNamesTheEntryAndTheRule) {
   EXPECT_THAT(text, HasSubstr("a raised budget"));
   EXPECT_THAT(text, HasSubstr("\n    - //t:a reads 43\n"));
   EXPECT_THAT(text, HasSubstr("\n    + //t:a reads 44\n"));
+}
+
+// ---- The skip lists of the guest tests (weakens_skips.h) -------------------
+
+constexpr char kQemuBuild[] = "test/qemu/BUILD.bazel";
+
+// A BUILD file with the target `name` whose `attribute` is the text `value`.
+std::string Target(std::string_view name, std::string_view attribute,
+                   std::string_view value) {
+  return absl::StrCat("qemu_test(\n    name = '", name,
+                      "',\n    guest_script = 'guest/", name, ".sh',\n    ",
+                      attribute, " = ", value, ",\n    size = 'small',\n)\n");
+}
+
+// The names of the findings the change of one BUILD file makes.
+std::vector<std::string> SkipLoosened(const std::string &before,
+                                      const std::string &after,
+                                      const std::string &path = kQemuBuild) {
+  std::vector<std::string> names;
+  for (const Finding &finding : FindingsOfEdits({Edit(path, before, after)})) {
+    EXPECT_EQ(finding.kind, FindingKind::kLoosened);
+    EXPECT_EQ(finding.file, path);
+    EXPECT_THAT(finding.rule, Not(IsEmpty()));
+    names.push_back(finding.name);
+  }
+  return names;
+}
+
+TEST(WeakensSkips, AnAddedKeyIsAFinding) {
+  std::vector<Finding> findings = FindingsOfEdits(
+      {Edit(kQemuBuild, Target("t", "expected_skips", "{'a': 'no disk'}"),
+            Target("t", "expected_skips",
+                   "{\n        'a': 'no disk',\n        'b': 'no "
+                   "btrfs',\n    }"))});
+
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].kind, FindingKind::kLoosened);
+  EXPECT_EQ(findings[0].file, kQemuBuild);
+  EXPECT_THAT(findings[0].name, HasSubstr("t"));
+  EXPECT_THAT(findings[0].name, HasSubstr("expected_skips"));
+  EXPECT_THAT(findings[0].name, HasSubstr("b"));
+  EXPECT_THAT(findings[0].new_text, HasSubstr("no btrfs"));
+  EXPECT_THAT(findings[0].rule, HasSubstr("skip"));
+}
+
+TEST(WeakensSkips, AKeyAddedToAnEmptyDictIsAFinding) {
+  EXPECT_THAT(SkipLoosened(Target("t", "expected_skips", "{}"),
+                           Target("t", "expected_skips", "{'a': 'why'}")),
+              ElementsAre(HasSubstr("a")));
+}
+
+TEST(WeakensSkips, AKeyAddedToAnAttributeThatWasAbsentIsAFinding) {
+  EXPECT_THAT(SkipLoosened(Target("t", "size", "'small'"),
+                           Target("t", "expected_skips", "{'a': 'why'}")),
+              ElementsAre(HasSubstr("a")));
+}
+
+TEST(WeakensSkips, AnAddedByFstypeKeyIsAFinding) {
+  std::string before =
+      Target("m", "expected_skips_by_fstype", "{'btrfs': {'a': 'why'}}");
+  std::string after =
+      Target("m", "expected_skips_by_fstype",
+             "{'btrfs': {'a': 'why', 'b': 'more'}, 'xfs': {'c': "
+             "'x'}}");
+  std::vector<std::string> names = SkipLoosened(before, after);
+  ASSERT_EQ(names.size(), 2);
+  EXPECT_THAT(names, Contains(AllOf(HasSubstr("btrfs"), HasSubstr("b"))));
+  EXPECT_THAT(names, Contains(AllOf(HasSubstr("xfs"), HasSubstr("c"))));
+  for (const std::string &name : names) {
+    EXPECT_THAT(name, HasSubstr("expected_skips_by_fstype"));
+  }
+}
+
+TEST(WeakensSkips, AnAddedAsanKeyIsAFinding) {
+  std::vector<std::string> names =
+      SkipLoosened(Target("m", "expected_skips_asan", "{'a': 'why'}"),
+                   Target("m", "expected_skips_asan",
+                          "{'a': 'why', 'b': 'ASan: allocator'}"));
+  ASSERT_EQ(names.size(), 1);
+  EXPECT_THAT(names[0], HasSubstr("expected_skips_asan"));
+  EXPECT_THAT(names[0], HasSubstr("b"));
+}
+
+TEST(WeakensSkips, AStrictEntryMadeMayPassIsAFinding) {
+  std::vector<Finding> findings = FindingsOfEdits({Edit(
+      kQemuBuild, Target("t", "expected_skips", "{'a': 'no device I/O'}"),
+      Target("t", "expected_skips", "{'a': 'may pass: no device I/O'}"))});
+
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_THAT(findings[0].name, HasSubstr("a"));
+  EXPECT_THAT(findings[0].rule, HasSubstr("may pass"));
+  EXPECT_EQ(findings[0].old_text, "no device I/O");
+  EXPECT_EQ(findings[0].new_text, "may pass: no device I/O");
+}
+
+TEST(WeakensSkips, TheMayPassMarkIsReadThroughConcatenation) {
+  EXPECT_THAT(
+      SkipLoosened(Target("t", "expected_skips",
+                          "{'a': ('no ' +\n            'device')}"),
+                   Target("t", "expected_skips",
+                          "{'a': ('may pass: ' +\n            'no device')}")),
+      ElementsAre(HasSubstr("a")));
+}
+
+TEST(WeakensSkips, AnAddedMayPassKeyIsAFinding) {
+  EXPECT_THAT(
+      SkipLoosened(Target("t", "expected_skips", "{}"),
+                   Target("t", "expected_skips", "{'a': 'may pass: x'}")),
+      ElementsAre(HasSubstr("a")));
+}
+
+TEST(WeakensSkips, ARemovedKeyIsFree) {
+  EXPECT_THAT(
+      SkipLoosened(Target("t", "expected_skips", "{'a': 'x', 'b': 'y'}"),
+                   Target("t", "expected_skips", "{'a': 'x'}")),
+      IsEmpty());
+  EXPECT_THAT(SkipLoosened(Target("t", "expected_skips", "{'a': 'x'}"),
+                           Target("t", "size", "'small'")),
+              IsEmpty());
+}
+
+TEST(WeakensSkips, ARemovedTargetIsFree) {
+  EXPECT_THAT(SkipLoosened(Target("t", "expected_skips", "{'a': 'x'}"), ""),
+              IsEmpty());
+}
+
+TEST(WeakensSkips, AChangedReasonAloneIsFree) {
+  EXPECT_THAT(SkipLoosened(Target("t", "expected_skips", "{'a': 'old'}"),
+                           Target("t", "expected_skips", "{'a': 'new words'}")),
+              IsEmpty());
+  EXPECT_THAT(
+      SkipLoosened(Target("t", "expected_skips", "{'a': 'may pass: old'}"),
+                   Target("t", "expected_skips", "{'a': 'may pass: new'}")),
+      IsEmpty());
+}
+
+TEST(WeakensSkips, AMayPassEntryMadeStrictIsFree) {
+  EXPECT_THAT(
+      SkipLoosened(Target("t", "expected_skips", "{'a': 'may pass: x'}"),
+                   Target("t", "expected_skips", "{'a': 'x'}")),
+      IsEmpty());
+}
+
+TEST(WeakensSkips, AReorderedOrReformattedDictIsFree) {
+  EXPECT_THAT(
+      SkipLoosened(Target("t", "expected_skips", "{'a': 'x', 'b': 'y'}"),
+                   Target("t", "expected_skips",
+                          "{\n        # a note, with 'expected_skips' in it\n"
+                          "        'b': 'y',\n        'a': 'x',\n    }")),
+      IsEmpty());
+}
+
+// A new guest test that ships with skips is a finding for each of its
+// checks: nothing showed those checks running, and the skip is what the
+// commit chose to allow.
+TEST(WeakensSkips, ANewTargetWithASkipListIsAFinding) {
+  std::string before = Target("t", "expected_skips", "{'a': 'x'}");
+  std::string after =
+      before + Target("u", "expected_skips", "{'c': 'x', 'd': 'y'}");
+  std::vector<std::string> names = SkipLoosened(before, after);
+  ASSERT_EQ(names.size(), 2);
+  EXPECT_THAT(names, Contains(AllOf(HasSubstr("u"), HasSubstr("c"))));
+  EXPECT_THAT(names, Contains(AllOf(HasSubstr("u"), HasSubstr("d"))));
+}
+
+TEST(WeakensSkips, ANewTargetWithoutSkipsIsFree) {
+  std::string before = Target("t", "expected_skips", "{'a': 'x'}");
+  EXPECT_THAT(SkipLoosened(before, before + Target("u", "size", "'small'")),
+              IsEmpty());
+  EXPECT_THAT(
+      SkipLoosened(before, before + Target("u", "expected_skips", "{}")),
+      IsEmpty());
+}
+
+TEST(WeakensSkips, AKeyIsJudgedPerTarget) {
+  std::string t = Target("t", "expected_skips", "{'a': 'x'}");
+  std::string u = Target("u", "expected_skips", "{'b': 'x'}");
+  std::string u_with_a = Target("u", "expected_skips", "{'b': 'x', 'a': 'x'}");
+  std::vector<std::string> names = SkipLoosened(t + u, t + u_with_a);
+  ASSERT_EQ(names.size(), 1);
+  EXPECT_THAT(names[0], HasSubstr("u"));
+}
+
+TEST(WeakensSkips, AComprehensionOfTargetsIsReadThroughItsConditional) {
+  std::string before =
+      "[qemu_test(\n    name = 'd_' + fstype,\n    expected_skips = {\n"
+      "        'a': 'cow',\n    } if fstype == 'btrfs' else {},\n"
+      ") for fstype in ['ext4', 'btrfs']]\n";
+  std::string after =
+      "[qemu_test(\n    name = 'd_' + fstype,\n    expected_skips = {\n"
+      "        'a': 'cow',\n        'b': 'more',\n"
+      "    } if fstype == 'btrfs' else {},\n"
+      ") for fstype in ['ext4', 'btrfs']]\n";
+  std::vector<std::string> names = SkipLoosened(before, after);
+  ASSERT_EQ(names.size(), 1);
+  EXPECT_THAT(names[0], HasSubstr("b"));
+  EXPECT_THAT(SkipLoosened(before, before), IsEmpty());
+}
+
+TEST(WeakensSkips, ADictBuiltByAComprehensionCannotBeRead) {
+  std::vector<Finding> findings = FindingsOfEdits(
+      {Edit(kQemuBuild, Target("t", "expected_skips", "{'a': 'x'}"),
+            Target("t", "expected_skips", "{c: 'why' for c in CHECKS}"))});
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].kind, FindingKind::kLoosened);
+  EXPECT_THAT(findings[0].name, HasSubstr("cannot read the skip list of t"));
+}
+
+TEST(WeakensSkips, AVariableOrACallCannotBeRead) {
+  EXPECT_THAT(SkipLoosened(Target("t", "expected_skips", "{}"),
+                           Target("t", "expected_skips", "SKIPS")),
+              ElementsAre(HasSubstr("cannot read the skip list of t")));
+  EXPECT_THAT(SkipLoosened(Target("t", "expected_skips", "{}"),
+                           Target("t", "expected_skips", "{'a': 'x'} | EXTRA")),
+              ElementsAre(HasSubstr("cannot read the skip list of t")));
+  EXPECT_THAT(SkipLoosened(Target("t", "expected_skips", "{}"),
+                           Target("t", "expected_skips", "spec.get('s', {})")),
+              ElementsAre(HasSubstr("cannot read the skip list of t")));
+}
+
+TEST(WeakensSkips, AReasonThatIsNotALiteralCannotBeRead) {
+  EXPECT_THAT(
+      SkipLoosened(Target("t", "expected_skips", "{}"),
+                   Target("t", "expected_skips", "{'a': MAY_PASS + 'x'}")),
+      ElementsAre(HasSubstr("cannot read the skip list of t")));
+}
+
+TEST(WeakensSkips, AnUnreadableListThatDidNotChangeIsFree) {
+  std::string unread = Target("t", "expected_skips", "SKIPS") +
+                       Target("u", "expected_skips", "{'a': 'x'}");
+  EXPECT_THAT(SkipLoosened(unread, unread + Target("v", "size", "'small'")),
+              IsEmpty());
+}
+
+TEST(WeakensSkips, ANamelessDictIsKeyedByTheKeyItIsStoredUnder) {
+  std::string before =
+      "SPECS = {\n    'create': dict(\n        size = 'small',\n"
+      "        expected_skips = {'a': 'x'},\n    ),\n}\n";
+  std::string after =
+      "SPECS = {\n    'create': dict(\n        size = 'small',\n"
+      "        expected_skips = {'a': 'x', 'b': 'y'},\n    ),\n}\n";
+  std::vector<std::string> names = SkipLoosened(before, after);
+  ASSERT_EQ(names.size(), 1);
+  EXPECT_THAT(names[0], HasSubstr("create"));
+  EXPECT_THAT(names[0], HasSubstr("b"));
+}
+
+TEST(WeakensSkips, ABzlFileIsRead) {
+  EXPECT_THAT(SkipLoosened(Target("t", "expected_skips", "{}"),
+                           Target("t", "expected_skips", "{'a': 'x'}"),
+                           "test/qemu/suites.bzl"),
+              ElementsAre(HasSubstr("a")));
+}
+
+TEST(WeakensSkips, ADefaultInADefSignatureIsNotATarget) {
+  std::string def =
+      "def qemu_test(name, expected_skips = {}, **kwargs):\n    pass\n";
+  EXPECT_THAT(
+      SkipLoosened(def, "# a comment\n" + def, "test/qemu/qemu_test.bzl"),
+      IsEmpty());
+}
+
+TEST(WeakensSkips, ABracketInAStringDoesNotEndTheDict) {
+  EXPECT_THAT(
+      SkipLoosened(
+          Target("t", "expected_skips", "{'a': 'closes } early )'}"),
+          Target("t", "expected_skips", "{'a': 'closes } early )', 'b': 'x'}")),
+      ElementsAre(HasSubstr("b")));
+}
+
+TEST(WeakensSkips, TheUnreadableListsAreCounted) {
+  EXPECT_EQ(UnreadableSkipLists(Target("t", "expected_skips", "{'a': 'x'}") +
+                                Target("u", "expected_skips", "SKIPS") +
+                                Target("v", "expected_skips_asan", "f()")),
+            2);
 }
 
 }  // namespace
