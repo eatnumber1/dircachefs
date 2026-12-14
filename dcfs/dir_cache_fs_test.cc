@@ -8781,6 +8781,12 @@ TEST_F(DirCacheFSTest, CostCounterTextIsAlwaysTheSameLength) {
   }
 }
 
+// The sentinel of the enum has no name.
+TEST(OpNameTest, TheSentinelHasNoName) {
+  EXPECT_EQ(testonly::OpName(events::Op::kCount), "?");
+  EXPECT_EQ(testonly::OpName(events::Op::kLookup), "LOOKUP");
+}
+
 // A daemon's file is named by its pid and the process's own start time (field
 // 22 of /proc/<pid>/stat, in clock ticks since boot: an attribute of the
 // process, not a reading of the clock; a pid that comes round again in a long

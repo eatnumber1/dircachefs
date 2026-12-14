@@ -7,17 +7,23 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple>
+#include <utility>
 #include <vector>
 
+#include "absl/log/check.h"
+#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
+#include "absl/types/optional_ref.h"
 #include "absl/types/source_location.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
@@ -136,6 +142,41 @@ std::optional<int64_t> ProcessStartTicks(std::string_view stat) {
 std::string CountersFileIn(std::string_view directory, int pid,
                            int64_t start_ticks) {
   return absl::StrCat(directory, "/daemon.", pid, ".", start_ticks);
+}
+
+std::unique_ptr<CostCounter> MakeCostCounter(const std::string &path,
+                                             bool named) {
+  if (path.empty()) return std::make_unique<CostCounter>();
+  std::string_view full(path);
+  size_t slash = full.rfind('/');
+  std::string_view dir =
+      slash == std::string_view::npos ? "." : full.substr(0, slash + 1);
+  std::string_view name =
+      slash == std::string_view::npos ? full : full.substr(slash + 1);
+  absl::StatusOr<FileDescriptor> opened =
+      backing::Openat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY | O_NOCTTY);
+  if (!opened.ok() && !named) {
+    LOG(WARNING) << "no cost counters: " << opened.status();
+    return std::make_unique<CostCounter>();
+  }
+  CHECK_OK(opened) << "opening the counters file's directory " << dir;
+  // Owned until the counter is known to work: a counter that writes nowhere
+  // must not leave the directory open.
+  auto dir_fd = std::make_unique<FileDescriptor>(std::move(*opened));
+  auto counter = std::make_unique<CostCounter>(
+      absl::optional_ref<const FileDescriptor>(*dir_fd), name);
+  // The file exists from the start, with zero counts, whatever an earlier
+  // run left; a directory we cannot write, or a path ending in '/', stops
+  // a daemon whose file a test named here.
+  absl::Status published = counter->Publish();
+  if (!published.ok() && !named) {
+    LOG(WARNING) << "no cost counters: " << published;
+    return std::make_unique<CostCounter>();
+  }
+  CHECK_OK(published) << "writing the counters file " << path;
+  // Never closed: the counter's directory is held for the life of the process.
+  std::ignore = dir_fd.release();
+  return counter;
 }
 
 }  // namespace dcfs::testonly

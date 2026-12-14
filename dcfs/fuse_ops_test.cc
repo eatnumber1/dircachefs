@@ -64,6 +64,8 @@ TEST(FuseOpsTest, OpAbslStringifyAllOps) {
 TEST(FuseOpsTest, OpAbslStringifyOutOfRange) {
   EXPECT_EQ(absl::StrCat(static_cast<events::Op>(-1)), "Other");
   EXPECT_EQ(absl::StrCat(static_cast<events::Op>(9999)), "Other");
+  // The sentinel is no operation (events::Op::kCount).
+  EXPECT_EQ(absl::StrCat(events::Op::kCount), "Other");
 }
 
 TEST(FuseOpsTest, RequestAbslStringifyWithoutNames) {

@@ -305,6 +305,7 @@ cc_library(
     hdrs = ["cost_attribution.h"],
     deps = [
         "//dcfs:status",
+        "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
@@ -454,7 +455,9 @@ qemu_cc_test(
     srcs = ["cost_attribution_test.cc"],
     deps = [
         ":cost_attribution_lib",
+        "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",

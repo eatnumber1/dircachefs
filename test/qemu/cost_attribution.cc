@@ -24,6 +24,7 @@
 #include "absl/strings/strip.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/status.h"
+#include "dcfs/testonly/files.h"
 
 namespace dcfs::cost {
 namespace {
@@ -363,11 +364,16 @@ absl::StatusOr<DaemonCounts> SumVfsFiles(std::string_view vfs_file) {
   return result;
 }
 
-std::vector<std::string> DaemonCountersFileNames(
-    const std::vector<std::string> &names) {
-  std::vector<std::string> files;
+absl::StatusOr<std::vector<std::pair<std::string, std::string>>>
+ReadDaemonCountersFiles(std::string_view directory) {
+  ASSIGN_OR_RETURN(std::vector<std::string> names,
+                   dcfs::testonly::ListDirectory(directory));
+  std::vector<std::pair<std::string, std::string>> files;
   for (const std::string &name : names) {
-    if (!absl::EndsWith(name, ".tmp")) files.push_back(name);
+    if (absl::EndsWith(name, ".tmp")) continue;
+    ASSIGN_OR_RETURN(std::string text, dcfs::testonly::ReadFileToString(
+                                           absl::StrCat(directory, "/", name)));
+    files.emplace_back(name, std::move(text));
   }
   return files;
 }

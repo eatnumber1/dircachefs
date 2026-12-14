@@ -133,13 +133,14 @@ absl::StatusOr<DaemonCounts> SumVfsFiles(std::string_view vfs_file);
 // the COST line.
 std::string FormatDaemonCounts(const DaemonCounts &counts);
 
-// Of the names in the counters directory, those of the daemons' counters
-// files: not the "<name>.tmp" a daemon writes each new text to before it
+// The (name, text) of each daemon's counters file in `directory`, in name
+// order; not the "<name>.tmp" a daemon writes each new text to before it
 // renames it over the file (dcfs/testonly/cost_counter.h). A daemon killed
 // between the two leaves its temporary behind, possibly cut short, and one
 // that is alive may be about to rename it away: neither is a file to read.
-std::vector<std::string> DaemonCountersFileNames(
-    const std::vector<std::string> &names);
+// NotFound if there is no such directory.
+absl::StatusOr<std::vector<std::pair<std::string, std::string>>>
+ReadDaemonCountersFiles(std::string_view directory);
 
 // What cost_report prints for the counters files (name, text) of the daemons
 // of the guest, and never an error: "COST-DAEMON-FILES n=<files>", the

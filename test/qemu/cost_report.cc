@@ -90,17 +90,11 @@ absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> Counters(
 constexpr char kCountersDirectory[] = "/tmp/cost-counters";
 
 absl::Status PrintDaemonCounts() {
-  auto names = dcfs::testonly::ListDirectory(kCountersDirectory);
-  if (!names.ok() && absl::IsNotFound(names.status())) return absl::OkStatus();
-  if (!names.ok()) return names.status();
-  std::vector<std::pair<std::string, std::string>> files;
-  for (const auto &name : dcfs::cost::DaemonCountersFileNames(*names)) {
-    ASSIGN_OR_RETURN(auto text, dcfs::testonly::ReadFileToString(absl::StrCat(
-                                    kCountersDirectory, "/", name)));
-    files.emplace_back(name, std::move(text));
-  }
+  auto files = dcfs::cost::ReadDaemonCountersFiles(kCountersDirectory);
+  if (!files.ok() && absl::IsNotFound(files.status())) return absl::OkStatus();
+  if (!files.ok()) return files.status();
   const std::string report = dcfs::cost::DaemonCountsReport(
-      files, dcfs::cost::CostShardWordFromEnvironment());
+      *files, dcfs::cost::CostShardWordFromEnvironment());
   if (!report.empty()) absl::PrintF("%s\n", report);
   return absl::OkStatus();
 }

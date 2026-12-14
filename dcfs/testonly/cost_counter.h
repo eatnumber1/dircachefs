@@ -25,6 +25,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -117,6 +118,17 @@ class CostCounter final : public ProtocolEvents {
   std::string temp_name_;
   Counts counts_;
 };
+
+// The cost counter for the counters file `path` (empty: none, a counter that
+// writes nowhere). The file is replaced whole in its directory, which is held
+// open for good (the counter lives as long as the process). One a test named
+// ($DCFS_COUNTERS_FILE, `named`) it needs, so a failure to open its directory
+// or to make the file aborts; one picked from the guest's directory is the
+// cost report's, which a daemon in another root (nfs_test's chroot has no
+// /tmp/cost-counters) has no way to reach, and a full guest /tmp cannot take:
+// that daemon runs with a counter that writes nowhere, and holds nothing open.
+std::unique_ptr<CostCounter> MakeCostCounter(const std::string &path,
+                                             bool named);
 
 }  // namespace dcfs::testonly
 

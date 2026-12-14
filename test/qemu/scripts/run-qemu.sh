@@ -1242,7 +1242,7 @@ COST_LINE=$(grep -a '^COST ' "$LOG" | tail -n 1 | tr -d '\r')
 # "COST-DAEMON key=value...", one for the checked daemon's counters and one for
 # the VFS meter's per-file rows; of each kind the last, as the COST line is (a
 # second cost_report run prints them again).
-COST_DAEMON_LINES=$(tr -d '\r' <"$LOG" | grep -a '^COST-DAEMON\( \|$\)' | awk '
+COST_DAEMON_LINES=$(grep -a '^COST-DAEMON\( \|$\)' "$LOG" | tr -d '\r' | awk '
 	{ kind = "other" }
 	/ daemon_vfs_/ { kind = "vfs" }
 	/ daemon_steps=/ { kind = "counters" }
