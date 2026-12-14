@@ -1747,6 +1747,10 @@ class DirCacheFSTest : public ::testing::Test {
       return -1;
     }
     std::memcpy(&hdr, out.data(), sizeof(hdr));
+    // The reply goes out from inside the handler: what is in flight then is
+    // what the request left in flight when it replied (a Mutation's
+    // destructor would End it only after).
+    in_flight_at_reply_ = ctx_.fills.inflight.size();
     replies_[hdr.unique] =
         Reply{.error = hdr.error, .payload = out.substr(sizeof(hdr))};
     return static_cast<ssize_t>(out.size());
@@ -1755,6 +1759,12 @@ class DirCacheFSTest : public ::testing::Test {
   static inline DirCacheFSTest *current_ = nullptr;
   std::map<uint64_t, Reply> replies_;
   uint64_t next_unique_ = 1;
+
+ protected:
+  // The mutations in flight when the last reply was written (Capture).
+  size_t in_flight_at_reply_ = 0;
+
+ private:
   // Messages "the kernel" queued for the next read of the device
   // (QueueInterrupt), which only SessionLoop's draining does.
   std::deque<std::string> kernel_reads_;
@@ -7619,6 +7629,48 @@ TEST_F(DirCacheFSTest, APhase3RecordThatFailsIsUndoneAlone) {
   EXPECT_FALSE(root.valid);
 }
 
+// An unlink whose phase 3 is rolled back whole records nothing: the name
+// stays unknown and the file's row stays (no removed record stands for it:
+// the checker's removed-record check), as phase 1 left them; the unlink
+// happened, so it replies 0, and the next lookup finds the name gone.
+TEST_F(DirCacheFSTest, AnUnlinkWhosePhase3RollsBackRecordsNothing) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_THAT(db_.Exec(RefuseRootAttrs("ROLLBACK")), IsOk());
+  AllLogCapture capture;
+  EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_root_attrs"), IsOk());
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kError,
+                          "recording it in the cache failed"),
+            1)
+      << capture.Dump();
+  EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr row, cache::GetAttr(ctx_, f));
+  EXPECT_FALSE(row.valid);
+  EXPECT_EQ(Lookup(kRootInode, "f").first.error, 0);  // negative: no error
+  EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
+}
+
+// A create whose phase 3 is rolled back whole cannot name the object it
+// made: it replies EEXIST, as for a row that cannot be inserted
+// (CreateThatCannotBeRecordedRepliesEexist; the model's CRecFailed), the
+// name stays unknown and no row is born dirty (Context::dirty.durable has
+// none: the checker's dirty-set check); once the cache records again a
+// lookup finds the file.
+TEST_F(DirCacheFSTest, ACreateWhosePhase3RollsBackRepliesEexist) {
+  Start();
+  ASSERT_THAT(db_.Exec(RefuseRootAttrs("ROLLBACK")), IsOk());
+  EXPECT_EQ(Create(kRootInode, "new", O_WRONLY).reply.error, -EEXIST);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_root_attrs"), IsOk());
+  EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), Path("new"), AT_SYMLINK_NOFOLLOW),
+              IsOk());
+  EXPECT_EQ(Cached(kRootInode, "new").first, LookupResult::Kind::kUnknown);
+  EXPECT_NE(Lookup(kRootInode, "new").second.nodeid, 0u);
+}
+
 // A removed file's row that cannot be deleted (a refused record of an
 // unlink's phase 3) stays, with no removed record standing for it (the
 // checker's removed-record check); the name is still recorded absent.
@@ -7670,6 +7722,108 @@ TEST_F(DirCacheFSTest, ALinkWhoseNameCannotBeRecordedRepliesItsEntry) {
   EXPECT_EQ(Cached(kRootInode, "g").first, LookupResult::Kind::kUnknown);
 }
 
+// A link whose phase 3 is rolled back whole records nothing (the new name
+// stays unknown) and replies 0 with the linked file's entry, as above.
+TEST_F(DirCacheFSTest, ALinkWhosePhase3RollsBackRepliesItsEntry) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  ASSERT_THAT(db_.Exec(RefuseRootAttrs("ROLLBACK")), IsOk());
+  auto [link, linked] =
+      LinkEntry(static_cast<InodeId>(entry.nodeid), kRootInode, "g");
+  ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_root_attrs"), IsOk());
+  EXPECT_EQ(link.error, 0);
+  EXPECT_EQ(linked.nodeid, entry.nodeid);
+  EXPECT_EQ(Cached(kRootInode, "g").first, LookupResult::Kind::kUnknown);
+}
+
+// Makes the next COMMIT of the cache's connection fail, from the next statx
+// on: a commit hook's nonzero return turns the COMMIT into a ROLLBACK
+// (https://sqlite.org/c3ref/commit_hook.html), as a COMMIT that fails
+// does. Armed at the next statx, which for an unlink or rename of a name
+// the kernel looked up is HoldForRemoval's, after phase 1 committed, so the
+// commit that fails is phase 3's. The caller removes the hook.
+void FailCommitsFromTheNextStatx() {
+  StatxHook() = [] {
+    sqlite3_commit_hook(
+        HarnessDb(), [](void *) { return 1; },  // the commit rolls back
+        nullptr);
+  };
+}
+
+// Row F1513 (review T1): an unlink whose phase 3 reached its last step (the
+// removed file's row deleted) and whose COMMIT then fails records nothing:
+// the row stays, so no removed record stands for it and the descriptor held
+// across the unlink is closed (SettleRemoval runs only after a commit).
+TEST_F(DirCacheFSTest, AnUnlinkWhosePhase3CommitFailsKeepsNoRecord) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  int fds = OpenFdCount();
+  FailCommitsFromTheNextStatx();
+  AllLogCapture capture;
+  EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
+  sqlite3_commit_hook(HarnessDb(), nullptr, nullptr);
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kError,
+                          "recording it in the cache failed"),
+            1)
+      << capture.Dump();
+  EXPECT_THAT(cache::GetAttr(ctx_, f), IsOk());
+  EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
+  EXPECT_EQ(OpenFdCount(), fds) << "the held descriptor is still open";
+}
+
+// ... and so does a rename over a file the kernel looked up.
+TEST_F(DirCacheFSTest, ARenameOverAFileWhosePhase3CommitFailsKeepsNoRecord) {
+  WriteFile(Path("a"));
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_EQ(Lookup(kRootInode, "a").first.error, 0);
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  int fds = OpenFdCount();
+  FailCommitsFromTheNextStatx();
+  AllLogCapture capture;
+  EXPECT_EQ(Rename(kRootInode, "a", kRootInode, "f").error, 0);
+  sqlite3_commit_hook(HarnessDb(), nullptr, nullptr);
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kError,
+                          "recording it in the cache failed"),
+            1)
+      << capture.Dump();
+  EXPECT_THAT(cache::GetAttr(ctx_, f), IsOk());
+  EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
+  EXPECT_EQ(OpenFdCount(), fds) << "the held descriptor is still open";
+}
+
+// Row F1513 (review F3): an explicit access time on a directory whose
+// phase-3 COMMIT fails leaves no stamp behind: the attributes stay unknown,
+// and the next fill records the backing's (earlier) access time, not the
+// stamp a listing left (kKeepStamp would prefer it). The drop is phase 1's,
+// which committed before the syscall.
+TEST_F(ClockTest, AnAtimeSetWhosePhase3CommitFailsLeavesNoStamp) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  ASSERT_THAT(List(d, false), IsOk());
+  ASSERT_EQ(RowAtime(d), clock_.TimeNow());
+  constexpr int64_t kSetSeconds = 1'000'000'000;
+  absl::Time set = absl::FromUnixSeconds(kSetSeconds);
+  FailCommitsFromTheNextStatx();
+  AllLogCapture capture;
+  EXPECT_EQ(SetAtime(d, set).error, 0);
+  sqlite3_commit_hook(HarnessDb(), nullptr, nullptr);
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kError,
+                          "recording it in the cache failed"),
+            1)
+      << capture.Dump();
+  ASSERT_EQ(Getattr(d).first.error, 0);
+  EXPECT_EQ(RowAtime(d), set);
+}
+
 // Row F1513 (review): a removed file neither open nor held is read by its
 // handle in phase 3 (backing::ReadRemovedAttrs). A handle that no longer
 // decodes, with the row's last link removed, retires the row ...
@@ -7704,6 +7858,28 @@ TEST_F(DirCacheFSTest, AnUnlinkedFileWithAnotherLinkKeepsItsRowOnEstale) {
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
 }
 
+// ... and when the row's link count was already unknown before the unlink
+// (a link whose phase 3 never ran: its phase 1 alone, here a mutation of
+// the row begun and ended with nothing recorded), the count it still holds
+// (1) is no evidence either: the row stays (review F2 of row F1513).
+TEST_F(DirCacheFSTest, AnUnlinkedFileWhoseLinkCountWasUnknownKeepsItsRow) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_THAT(
+      backing::Linkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
+      IsOk());
+  {
+    ASSERT_OK_AND_ASSIGN(cache::Mutation link, cache::BeginAttrChange(ctx_, f));
+    link.End();
+  }
+  OpenByHandleFailures().push_back(ESTALE);
+  EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty()) << "no open by handle";
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr row, cache::GetAttr(ctx_, f));
+  EXPECT_FALSE(row.valid);
+}
+
 // A stale handle whose row is kept (another link known) says nothing to the
 // identity model: its stale_handle resolve makes the row go next
 // (formal/IdentTrace.tla's T_IdResolve), so the kept row's next line, the
@@ -7726,6 +7902,40 @@ TEST_F(DirCacheFSTest, AStaleHandleOfAKeptRowLeavesItsIdentityTrace) {
   auto [again, again_entry] = Lookup(kRootInode, "g");
   ASSERT_EQ(again.error, 0);
   EXPECT_EQ(again_entry.nodeid, entry.nodeid);
+}
+
+// The same when the retire runs (the last link known, the handle stale)
+// but the row's delete is refused alone (a step of phase 3 that fails by
+// itself): the row stays, so no stale_handle resolve may be sent for it,
+// or its next identity line (a getattr of the nodeid, whose reopen finds
+// the handle stale) is refused (review D1 of the stale-handle
+// fix). Its identity trace runs through //dcfs:dir_cache_fs_trace_test.
+TEST_F(DirCacheFSTest, ARefusedRetireLeavesTheIdentityTraceWhole) {
+  WriteFile(Path("f"));
+  Start();
+  StartTrace(/*identities_only=*/true);
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  Forget(f, 1);  // Not held: phase 3 reads it by its handle.
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_delete BEFORE DELETE ON inodes "
+                       "BEGIN SELECT RAISE(ABORT, 'no deletes'); END"),
+              IsOk());
+  OpenByHandleFailures().push_back(ESTALE);
+  AllLogCapture capture;
+  EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER no_delete"), IsOk());
+  EXPECT_THAT(OpenByHandleFailures(), IsEmpty()) << "no open by handle";
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kError,
+                          "recording it in the cache failed"),
+            1)
+      << capture.Dump();
+  ASSERT_THAT(cache::GetAttr(ctx_, f), IsOk());
+  // The nodeid again: a getattr of its unknown attributes reopens it by
+  // its handle (OpenNode), which finds the object gone and forgets the row.
+  EXPECT_NE(Getattr(f).first.error, 0);
+  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
+              StatusIs(absl::StatusCode::kNotFound));
 }
 
 // Step 23.11, rule 1: only a row that the create's phase 3 itself inserts
@@ -9147,11 +9357,11 @@ TEST_F(DirCacheFSTest, ReleaseOfAnUnlinkedFileWhoseRowCannotBeDeletedWarns) {
   ASSERT_THAT(cache::DeleteInode(ctx_, f), IsOk());
 }
 
-// A copy_file_range's mutation ends after its backing copy and before its
-// phase-3 refreshes, which run as ordinary fills (a fill is refused while a
-// mutation of the inode is in flight): at the refresh's first backing call
-// nothing is in flight.
-TEST_F(DirCacheFSTest, CopyFileRangeEndsItsMutationBeforeItsRefreshes) {
+// A copy_file_range's phase 3 reads the destination's attributes with its
+// mutation still in flight, and records them in its one transaction (row
+// F1513), under Mutation::Owns, not as a fill after the End; then it Ends:
+// once it has replied nothing is in flight.
+TEST_F(DirCacheFSTest, CopyFileRangeReadsItsAttributesInFlightThenEnds) {
   WriteFile(Path("src"));
   AppendToFile(Path("src"), "0123456789");
   WriteFile(Path("dst"));
@@ -9169,15 +9379,17 @@ TEST_F(DirCacheFSTest, CopyFileRangeEndsItsMutationBeforeItsRefreshes) {
   StatxHook() = [&] { in_flight = ctx_.fills.inflight.size(); };
   EXPECT_EQ(CopyFileRange(src, in_fh, dst, out_fh, 100), 10);
   ASSERT_TRUE(in_flight.has_value()) << "the hook did not run";
-  EXPECT_EQ(*in_flight, 0u) << "the copy's mutation was still in flight when "
-                               "its phase-3 refresh began";
+  EXPECT_EQ(*in_flight, 1u) << "the copy's mutation was not in flight when "
+                               "its phase 3 read the attributes";
+  EXPECT_THAT(ctx_.fills.inflight, IsEmpty()) << "the copy did not End";
+  EXPECT_EQ(in_flight_at_reply_, 0u) << "the copy replied before its End";
   EXPECT_EQ(Release(dst, out_fh).error, 0);
   EXPECT_EQ(Release(src, in_fh).error, 0);
 }
 
-// A removexattr's mutation ends after its backing call and before its
-// phase-3 refreshes (see CopyFileRangeEndsItsMutationBeforeItsRefreshes).
-TEST_F(DirCacheFSTest, RemovexattrEndsItsMutationBeforeItsRefreshes) {
+// A removexattr's phase 3 reads the attributes in flight, then Ends (see
+// CopyFileRangeReadsItsAttributesInFlightThenEnds).
+TEST_F(DirCacheFSTest, RemovexattrReadsItsAttributesInFlightThenEnds) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -9187,7 +9399,7 @@ TEST_F(DirCacheFSTest, RemovexattrEndsItsMutationBeforeItsRefreshes) {
   std::string name = "user.k";
   name.push_back('\0');
   // The backing removexattr reopens the inode (a statx or more, inside the
-  // mutation); the last statx is the refresh's.
+  // mutation); the last statx is phase 3's.
   std::vector<size_t> in_flight;
   auto observe = std::make_shared<absl::AnyInvocable<void()>>();
   *observe = [&, observe] {
@@ -9198,8 +9410,12 @@ TEST_F(DirCacheFSTest, RemovexattrEndsItsMutationBeforeItsRefreshes) {
   EXPECT_EQ(Send(FUSE_REMOVEXATTR, static_cast<uint64_t>(f), name).error, 0);
   StatxHook() = {};
   ASSERT_FALSE(in_flight.empty()) << "the hook did not run";
-  EXPECT_EQ(in_flight.back(), 0u) << "the removexattr's mutation was still in "
-                                     "flight when its phase-3 refresh began";
+  EXPECT_EQ(in_flight.back(), 1u) << "the removexattr's mutation was not in "
+                                     "flight when its phase 3 read the "
+                                     "attributes";
+  EXPECT_THAT(ctx_.fills.inflight, IsEmpty()) << "the removexattr did not End";
+  EXPECT_EQ(in_flight_at_reply_, 0u)
+      << "the removexattr replied before its End";
 }
 
 // Trace validation of a copy_file_range: the files' trace (formal/reval.tla)
@@ -9340,10 +9556,9 @@ TEST_F(DirCacheFSTest,
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
-// A fallocate's mutation, like a copy_file_range's, ends after its backing
-// call and before its phase-3 refreshes (see
-// CopyFileRangeEndsItsMutationBeforeItsRefreshes).
-TEST_F(DirCacheFSTest, FallocateEndsItsMutationBeforeItsRefreshes) {
+// A fallocate's phase 3, like a copy_file_range's, reads the attributes in
+// flight, then Ends (see CopyFileRangeReadsItsAttributesInFlightThenEnds).
+TEST_F(DirCacheFSTest, FallocateReadsItsAttributesInFlightThenEnds) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -9356,13 +9571,15 @@ TEST_F(DirCacheFSTest, FallocateEndsItsMutationBeforeItsRefreshes) {
   falloc.length = 4096;
   std::string body;
   AppendBytes(body, falloc);
-  // Phase 1 and the backing fallocate make no statx: the first is the refresh.
+  // Phase 1 and the backing fallocate make no statx: the first is phase 3's.
   std::optional<size_t> in_flight;
   StatxHook() = [&] { in_flight = ctx_.fills.inflight.size(); };
   EXPECT_EQ(Send(FUSE_FALLOCATE, static_cast<uint64_t>(f), body).error, 0);
   ASSERT_TRUE(in_flight.has_value()) << "the hook did not run";
-  EXPECT_EQ(*in_flight, 0u) << "the fallocate's mutation was still in flight "
-                               "when its phase-3 refresh began";
+  EXPECT_EQ(*in_flight, 1u) << "the fallocate's mutation was not in flight "
+                               "when its phase 3 read the attributes";
+  EXPECT_THAT(ctx_.fills.inflight, IsEmpty()) << "the fallocate did not End";
+  EXPECT_EQ(in_flight_at_reply_, 0u) << "the fallocate replied before its End";
   EXPECT_EQ(Release(f, fh).error, 0);
 }
 
@@ -10540,10 +10757,10 @@ TEST_F(DirCacheFSTest, ReleaseReportsWhetherTheOpenCouldWrite) {
 
 // --- 8.2c: survivors of the second mutation sweep ------------------------
 
-// A setattr's mutation, like a copy_file_range's, ends after its backing
-// syscalls and before its phase-3 refresh. Every statx of the request records
-// what is in flight: the refresh, the request's last, finds nothing.
-TEST_F(DirCacheFSTest, SetattrEndsItsMutationBeforeItsRefresh) {
+// A setattr's phase 3, like a copy_file_range's, reads the attributes in
+// flight, then Ends. Every statx of the request records what is in flight:
+// phase 3's, the request's last, finds the setattr's own mutation.
+TEST_F(DirCacheFSTest, SetattrReadsItsAttributesInFlightThenEnds) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -10556,8 +10773,11 @@ TEST_F(DirCacheFSTest, SetattrEndsItsMutationBeforeItsRefresh) {
   StatxHook() = [observe] { (*observe)(); };
   EXPECT_EQ(Chmod(f, S_IFREG | 0600).error, 0);
   ASSERT_FALSE(in_flight.empty()) << "the hook did not run";
-  EXPECT_EQ(in_flight.back(), 0u) << "the setattr's mutation was still in "
-                                     "flight when its phase-3 refresh began";
+  EXPECT_EQ(in_flight.back(), 1u) << "the setattr's mutation was not in "
+                                     "flight when its phase 3 read the "
+                                     "attributes";
+  EXPECT_THAT(ctx_.fills.inflight, IsEmpty()) << "the setattr did not End";
+  EXPECT_EQ(in_flight_at_reply_, 0u) << "the setattr replied before its End";
 }
 
 // The FORGET reconciliation of a written file whose attributes it would
@@ -13231,6 +13451,9 @@ class SlopeRun : public DirCacheFSTest {
 // The bounds: a per operation and b per run, for steps, transactions, WAL
 // fsyncs and backing syscalls; today's numbers exactly (the counts are
 // deterministic). Raising one is a deliberate edit whose commit says why.
+// The transactions per operation are not given here but read from
+// dcfs/transaction_counts.txt (transaction_cases), which TransactionCountTest
+// pins per request: one number, in one place.
 //
 // The fsyncs: an unlink, a rename and a setattr each cost one WAL fsync,
 // every time, in one directory: the phase 1 of an inode that is not yet
@@ -13261,27 +13484,37 @@ class SlopeRun : public DirCacheFSTest {
 // at its first insert); under a clean directory (as here) nothing else.
 // And one fewer again (b 16) since the root's source device is read once
 // at startup, not by each open of the root.
+//
+// Row F1513, a mutation's phase 3 in one transaction: its records one
+// transaction's statements, their BEGIN and COMMIT once, and each record a
+// savepoint of its own only where its cache function already was one:
+// create 76 to 74, mkdir 46 to 44, rename 55 to 51, setattr 32 to 30 (and
+// the same in a subdirectory); unlink stays 35.
 struct SlopeBound {
   const char *op;
   int64_t steps_a, steps_b;
-  int64_t transactions_a, transactions_b;
+  // The transactions per operation are the counts file's, summed over these
+  // cases ('+' between them; none: 0): what one operation of this class
+  // sends (TransactionCountTest pins each).
+  std::string_view transaction_cases;
+  int64_t transactions_b;
   int64_t durable_a, durable_b;
   int64_t backing_a, backing_b;
 };
 constexpr SlopeBound kSlopeBounds[] = {
     {.op = "create",
-     .steps_a = 76,
+     .steps_a = 74,
      .steps_b = 3,
-     .transactions_a = 7,
+     .transaction_cases = "create+release-after-writing",
      .transactions_b = 0,
      .durable_a = 0,
      .durable_b = 1,
      .backing_a = 14,
      .backing_b = 64},
     {.op = "mkdir",
-     .steps_a = 46,
+     .steps_a = 44,
      .steps_b = 3,
-     .transactions_a = 3,
+     .transaction_cases = "mkdir",
      .transactions_b = 0,
      .durable_a = 0,
      .durable_b = 1,
@@ -13290,16 +13523,16 @@ constexpr SlopeBound kSlopeBounds[] = {
     {.op = "unlink",
      .steps_a = 35,
      .steps_b = 0,
-     .transactions_a = 4,
+     .transaction_cases = "unlink",
      .transactions_b = 0,
      .durable_a = 1,
      .durable_b = 0,
      .backing_a = 8,
      .backing_b = 0},
     {.op = "rename",
-     .steps_a = 55,
+     .steps_a = 51,
      .steps_b = 0,
-     .transactions_a = 4,
+     .transaction_cases = "rename",
      .transactions_b = 0,
      .durable_a = 1,
      .durable_b = 0,
@@ -13308,34 +13541,34 @@ constexpr SlopeBound kSlopeBounds[] = {
     {.op = "cold-lookup",
      .steps_a = 20,
      .steps_b = 16,
-     .transactions_a = 0,
+     .transaction_cases = "",
      .transactions_b = 1,
      .durable_a = 0,
      .durable_b = 0,
      .backing_a = 5,
      .backing_b = 2},
     {.op = "setattr",
-     .steps_a = 32,
+     .steps_a = 30,
      .steps_b = 0,
-     .transactions_a = 3,
+     .transaction_cases = "lookup-warm+setattr-mode",
      .transactions_b = 0,
      .durable_a = 1,
      .durable_b = 0,
      .backing_a = 13,
      .backing_b = 0},
     {.op = "create-sub",
-     .steps_a = 77,
+     .steps_a = 75,
      .steps_b = 3,
-     .transactions_a = 7,
+     .transaction_cases = "create+release-after-writing",
      .transactions_b = 0,
      .durable_a = 0,
      .durable_b = 1,
      .backing_a = 16,
      .backing_b = 64},
     {.op = "mkdir-sub",
-     .steps_a = 47,
+     .steps_a = 45,
      .steps_b = 3,
-     .transactions_a = 3,
+     .transaction_cases = "mkdir",
      .transactions_b = 0,
      .durable_a = 0,
      .durable_b = 1,
@@ -13344,25 +13577,25 @@ constexpr SlopeBound kSlopeBounds[] = {
     {.op = "unlink-sub",
      .steps_a = 37,
      .steps_b = 0,
-     .transactions_a = 4,
+     .transaction_cases = "unlink",
      .transactions_b = 0,
      .durable_a = 1,
      .durable_b = 0,
      .backing_a = 12,
      .backing_b = 0},
     {.op = "rename-sub",
-     .steps_a = 58,
+     .steps_a = 54,
      .steps_b = 0,
-     .transactions_a = 4,
+     .transaction_cases = "rename",
      .transactions_b = 0,
      .durable_a = 1,
      .durable_b = 0,
      .backing_a = 15,
      .backing_b = 0},
     {.op = "setattr-sub",
-     .steps_a = 32,
+     .steps_a = 30,
      .steps_b = 0,
-     .transactions_a = 3,
+     .transaction_cases = "lookup-warm+setattr-mode",
      .transactions_b = 0,
      .durable_a = 1,
      .durable_b = 0,
@@ -13371,7 +13604,7 @@ constexpr SlopeBound kSlopeBounds[] = {
     {.op = "release",
      .steps_a = 14,
      .steps_b = 0,
-     .transactions_a = 2,
+     .transaction_cases = "release-after-writing",
      .transactions_b = 0,
      .durable_a = 0,
      .durable_b = 0,
@@ -13380,7 +13613,7 @@ constexpr SlopeBound kSlopeBounds[] = {
     {.op = "release-sub",
      .steps_a = 14,
      .steps_b = 0,
-     .transactions_a = 2,
+     .transaction_cases = "release-after-writing",
      .transactions_b = 0,
      .durable_a = 0,
      .durable_b = 0,
@@ -13389,7 +13622,7 @@ constexpr SlopeBound kSlopeBounds[] = {
     {.op = "warm-lookup",
      .steps_a = 2,
      .steps_b = 0,
-     .transactions_a = 0,
+     .transaction_cases = "lookup-warm",
      .transactions_b = 0,
      .durable_a = 0,
      .durable_b = 0,
@@ -13398,13 +13631,41 @@ constexpr SlopeBound kSlopeBounds[] = {
     {.op = "getattr",
      .steps_a = 1,
      .steps_b = 0,
-     .transactions_a = 0,
+     .transaction_cases = "getattr",
      .transactions_b = 0,
      .durable_a = 0,
      .durable_b = 0,
      .backing_a = 0,
      .backing_b = 0},
 };
+
+absl::StatusOr<std::map<std::string, std::pair<int64_t, int64_t>, std::less<>>>
+ReadTransactionCounts();
+
+// The transactions one operation of `bound`'s class begins: the counts
+// file's, summed over bound.transaction_cases (an unknown case is a
+// failure).
+int64_t TransactionsPerOperation(const SlopeBound &bound) {
+  absl::StatusOr<
+      std::map<std::string, std::pair<int64_t, int64_t>, std::less<>>>
+      counts = ReadTransactionCounts();
+  if (!counts.ok()) {
+    ADD_FAILURE() << "transaction_counts.txt: " << counts.status();
+    return 0;
+  }
+  int64_t sum = 0;
+  for (std::string_view name :
+       absl::StrSplit(bound.transaction_cases, '+', absl::SkipEmpty())) {
+    auto it = counts->find(name);
+    if (it == counts->end()) {
+      ADD_FAILURE() << bound.op << ": no case " << name
+                    << " in transaction_counts.txt";
+      continue;
+    }
+    sum += it->second.first;
+  }
+  return sum;
+}
 
 // Whether `s`, `bound.op` at N = `n`, is within its bounds (each count
 // failing is reported).
@@ -13417,7 +13678,7 @@ bool WithinBounds(const SlopeBound &bound, int64_t n, const Slope &s) {
                   << " > " << a << " * n + " << b;
   };
   check("steps", s.steps, bound.steps_a, bound.steps_b);
-  check("transactions", s.transactions, bound.transactions_a,
+  check("transactions", s.transactions, TransactionsPerOperation(bound),
         bound.transactions_b);
   check("WAL fsyncs", s.durable, bound.durable_a, bound.durable_b);
   check("backing syscalls", s.backing, bound.backing_a, bound.backing_b);
@@ -13441,7 +13702,7 @@ TEST(SlopeTest, AnExtraCostPerOperationIsCaught) {
       run.Measure("create", 100, [](SlopeRun &r) { r.ExtraStep(); });
   bool within = true;
   EXPECT_NONFATAL_FAILURE(within = WithinBounds(kSlopeBounds[0], 100, s),
-                          "create n=100: steps 7803 > 76 * n + 3");
+                          "create n=100: steps 7603 > 74 * n + 3");
   EXPECT_FALSE(within);
 }
 
@@ -13458,9 +13719,9 @@ TEST(SlopeTest, AnExtraCostPerOperationIsCaught) {
 // which SQLite calls at each (sqlite3.c:vdbeCommit, SQLite 3.53.4): a BEGIN
 // IMMEDIATE's, and a write statement's run outside any transaction, which
 // commits on its own and which the first count does not see. The numbers
-// live in that file, not here, so that //tools:gated_files_tool can refuse
-// a range of commits that raises one or drops a case without russ's
-// approval (tools/gated_files.h); lowering one needs none. Each case runs
+// live in that file, not here, so that the weakens check can take a
+// commit that raises one or drops a case for a weakened test
+// (tools/weakens_lists.cc:CountFindings); lowering one is free. Each case runs
 // in a fresh fixture, and only its last request is counted.
 
 // What one case measured.
@@ -14383,8 +14644,8 @@ std::span<const TransactionCase> TransactionRun::Cases() {
 // dcfs/transaction_counts.txt (a data file of the test, in the guest's
 // /test/data/), as case -> {transactions, commits}; '#' starts a comment
 // line. An error names the line that is not `case transactions commits`
-// or names a case twice (//tools:gated_files_tool reads the same form:
-// tools/gated_files.h:ParseTransactionCounts).
+// or names a case twice (the weakens check reads the same form:
+// tools/weakens_lists.cc:TransactionEntry).
 absl::StatusOr<std::map<std::string, std::pair<int64_t, int64_t>, std::less<>>>
 ReadTransactionCounts() {
   ASSIGN_OR_RETURN(std::string text, testonly::ReadFileToString(

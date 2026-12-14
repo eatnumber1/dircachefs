@@ -1,12 +1,12 @@
 # The SQLite transactions and commits each FUSE request makes, by case:
 # exact counts, which dcfs/dir_cache_fs_test.cc:TransactionCountTest pins
 # (its comment says what each column counts, and every handler
-# dcfs/fuse_ops.cc:MakeFuseOps sets has a case). A count only falls:
-# //tools:gated_files_tool refuses a range of commits that raises one or
-# drops a case unless a commit message of the range carries russ's
-# approval of this file (tools/gated_files.h:kTransactionCounts; russ,
-# 2026-12-13: "make sure there's a ratchet that prevents more transactions
-# being added"). Lowering a count, or adding a case, needs none.
+# dcfs/fuse_ops.cc:MakeFuseOps sets has a case). A count only falls: the
+# weakens check takes a commit that raises one or drops a case for a
+# weakened test, which needs a `Weakens:` trailer
+# (tools/weakens_lists.cc:CountFindings; russ, 2026-12-13: "make sure
+# there's a ratchet that prevents more transactions being added").
+# Lowering a count, or adding a case, needs none.
 # FORMAT: case transactions commits
 init 0 0
 destroy 0 0
@@ -19,25 +19,25 @@ batch-forget 0 0
 batch-forget-reconciles-written 2 2
 getattr 0 0
 getattr-open-for-writing 1 1
-setattr-mode 3 3
-setattr-size 3 3
-setattr-atime 2 3
+setattr-mode 2 2
+setattr-size 2 2
+setattr-atime 2 2
 readlink-cold 1 1
 readlink-cached 0 0
-mknod 3 3
-mkdir 3 3
-unlink 4 4
-unlink-open 4 4
-unlink-with-another-link 4 4
-rmdir 4 4
-symlink 3 3
-rename 4 4
-rename-over-a-file 5 5
-rename-into-another-directory 6 6
-rename-exchange 5 5
-rename-whiteout 4 4
-link 3 3
-link-of-an-unnamed-tmpfile 4 4
+mknod 2 2
+mkdir 2 2
+unlink 2 2
+unlink-open 2 2
+unlink-with-another-link 2 2
+rmdir 2 2
+symlink 2 2
+rename 2 2
+rename-over-a-file 2 2
+rename-into-another-directory 3 3
+rename-exchange 2 2
+rename-whiteout 2 2
+link 2 2
+link-of-an-unnamed-tmpfile 3 3
 open-for-reading 1 1
 open-for-writing 1 1
 read 0 0
@@ -56,16 +56,16 @@ readdirplus-warm 0 0
 releasedir 0 0
 fsyncdir 0 0
 statfs 0 0
-setxattr 3 3
+setxattr 2 2
 getxattr 0 0
 getxattr-unknown 1 1
 listxattr 0 0
 listxattr-unknown 1 1
-removexattr 3 3
+removexattr 2 2
 access 0 0
-create 5 5
-fallocate 3 3
-copy-file-range 3 3
+create 4 4
+fallocate 2 2
+copy-file-range 2 2
 lseek 0 0
 ioctl-reading-the-object 0 0
 ioctl-setflags 2 2
