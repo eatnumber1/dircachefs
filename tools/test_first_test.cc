@@ -21,6 +21,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -5010,6 +5011,89 @@ TEST(QuestionTest, ATestOfTheSameNameWhoseKindChangesOwnsTheNewSources) {
   EXPECT_TRUE(report.Accepted()) << FormatReport(report);
   EXPECT_THAT(report.red_by_case, ElementsAre("//dcfs:old_test"))
       << FormatReport(report);
+}
+
+// What Bazel printed for the C++ rewrite of toolchain_hermetic under the
+// product question (its new files put back = deleted; a real run, 2026-12-14,
+// paths shortened): every compile action fails for want of its input files,
+// closing with "N input file(s) do not exist".
+constexpr char kRealMissingInputsRun[] =
+    "ERROR: /ws/tools/BUILD.bazel:1261:8: Compiling "
+    "tools/toolchain_hermetic_test.cc failed: missing input file "
+    "'//tools:toolchain_hermetic.h'\n"
+    "ERROR: /ws/tools/BUILD.bazel:1243:11: Compiling "
+    "tools/toolchain_hermetic.cc [for tool] failed: missing input file "
+    "'//tools:toolchain_hermetic.cc'\n"
+    "ERROR: /ws/tools/BUILD.bazel:1243:11: Compiling "
+    "tools/toolchain_hermetic.cc [for tool] failed: missing input file "
+    "'//tools:toolchain_hermetic.h'\n"
+    "ERROR: /ws/tools/BUILD.bazel:1243:11: Compiling "
+    "tools/toolchain_hermetic.cc failed: missing input file "
+    "'//tools:toolchain_hermetic.cc'\n"
+    "ERROR: /ws/tools/BUILD.bazel:1243:11: Compiling "
+    "tools/toolchain_hermetic.cc failed: missing input file "
+    "'//tools:toolchain_hermetic.h'\n"
+    "ERROR: /ws/tools/BUILD.bazel:1243:11: Compiling "
+    "tools/toolchain_hermetic.cc [for tool] failed: 2 input file(s) do not "
+    "exist\n"
+    "ERROR: /ws/tools/BUILD.bazel:1243:11: Compiling "
+    "tools/toolchain_hermetic.cc failed: 2 input file(s) do not exist\n"
+    "ERROR: /ws/tools/BUILD.bazel:1254:10: Compiling "
+    "tools/toolchain_hermetic_filter.cc [for tool] failed: missing input file "
+    "'//tools:toolchain_hermetic_filter.cc'\n"
+    "ERROR: /ws/tools/BUILD.bazel:1254:10: Compiling "
+    "tools/toolchain_hermetic_filter.cc [for tool] failed: missing input file "
+    "'//tools:toolchain_hermetic.h'\n"
+    "ERROR: /ws/tools/BUILD.bazel:1254:10: Compiling "
+    "tools/toolchain_hermetic_filter.cc [for tool] failed: 2 input file(s) do "
+    "not exist\n"
+    "ERROR: /ws/tools/BUILD.bazel:1261:8: Compiling "
+    "tools/toolchain_hermetic_test.cc failed: 1 input file(s) do not exist\n"
+    "Use --verbose_failures to see the command lines of failed build steps.\n"
+    "ERROR: Build did NOT complete successfully\n";
+
+// The blocks of Main's stacked range under the harness question (2026-12-14;
+// paths shortened): targets of OTHER packages fail analysis, each named by an
+// "errors encountered resolving select() keys for <label>" line or by a
+// "... error loading package 'p': ... and referenced by '<label>'" line.
+constexpr char kRealSelectKeysRun[] =
+    "ERROR: error loading package 'dcfs': cannot load '//dcfs:host_tools.bzl': "
+    "no such file\n"
+    "ERROR: /ws/tools/BUILD.bazel:124:13: error loading package 'dcfs': cannot "
+    "load '//dcfs:host_tools.bzl': no such file and referenced by "
+    "'//other:foo_test'\n"
+    "ERROR: /ws/tools/sbom/BUILD.bazel:9:10: errors encountered resolving "
+    "select() keys for //tools/sbom:sbom_test\n"
+    "ERROR: Build did NOT complete successfully\n";
+
+TEST(QuestionTest, TheMissingInputsOfARealCompileRunAreTheTrees) {
+  ScriptedRunner runner = QuestionRunner();
+  runner.test_results[kFirstSha] = Exit(1, kRealMissingInputsRun);
+  absl::StatusOr<Report> checked = Check(runner, QuestionOptions(runner));
+  ASSERT_TRUE(checked.ok()) << checked.status();
+  Report report = *std::move(checked);
+  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_THAT(report.red_by_build, ElementsAre("//dcfs:foo_test"));
+}
+
+// A test of another package named by a select() keys line, or by an
+// "error loading package ... and referenced by" line, is red by build: the
+// package it depends on is the one that does not load.
+TEST(QuestionTest, ASelectKeysOrReferencedByLineNamesTheFailingTarget) {
+  for (std::string_view label : {"//dcfs:sbom_test", "//dcfs:foo_test"}) {
+    ScriptedRunner runner = QuestionRunner();
+    runner.graph = {TestRule(std::string(label), {"//dcfs:foo_test.cc"})};
+    runner.test_results[kFirstSha] =
+        Exit(1, absl::StrReplaceAll(kRealSelectKeysRun,
+                                    {{"//tools/sbom:sbom_test", label},
+                                     {"//other:foo_test", label}}));
+    absl::StatusOr<Report> checked = Check(runner, QuestionOptions(runner));
+    ASSERT_TRUE(checked.ok()) << checked.status();
+    Report report = *std::move(checked);
+    EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+    EXPECT_THAT(report.red_by_build, ElementsAre(label))
+        << FormatReport(report);
+  }
 }
 
 TEST(QuestionTest, ALoadFailureIsNotCountedForATestHoldingNoCase) {

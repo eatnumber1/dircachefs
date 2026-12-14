@@ -1337,7 +1337,7 @@ FailureKind ClassifyAction(const FailedAction &action) {
       "Exec failed due to IOException",
       "Killed",
       "PERMISSION_DENIED"};
-  constexpr std::array<std::string_view, 15> kTree = {
+  constexpr std::array<std::string_view, 17> kTree = {
       "error loading package",
       "package contains errors",
       "no such package",
@@ -1352,7 +1352,9 @@ FailureKind ClassifyAction(const FailedAction &action) {
       "Every .bzl file must have a corresponding package",
       "is invalid because",
       "is not a package",
-      "Unable to find package"};
+      "Unable to find package",
+      "input file(s) do not exist",
+      "errors encountered resolving select() keys"};
   std::string_view line = action.line;
   constexpr std::string_view kFailedMarker = " failed: ";
   size_t failed = line.find(kFailedMarker);
@@ -3538,6 +3540,17 @@ bool JudgeRequired(const std::string &target, const Options &options,
   return false;
 }
 
+// Adds to `red` the changed cases of the files `files` that the question ran.
+void InsertCasesOfFiles(const std::vector<std::string> &files,
+                        const CaseEvidence &evidence, CaseSet &red) {
+  for (const std::string &file : files) {
+    if (auto cases = evidence.by_file.find(file);
+        cases != evidence.by_file.end()) {
+      red.insert(cases->second.begin(), cases->second.end());
+    }
+  }
+}
+
 // The changed cases a question saw red: those of files whose target failed to
 // build; those a failed target names among its own failed cases (its test.xml,
 // else the run's output); and those a target holds that failed with no case
@@ -3545,6 +3558,7 @@ bool JudgeRequired(const std::string &target, const Options &options,
 CaseSet CasesRedInQuestion(const Owners &owners, const CaseEvidence &evidence,
                            const Report &report) {
   CaseSet red = evidence.red_by_build;
+  if (!evidence.changed.has_value()) return red;
   for (const std::string &target : report.at_first.failed) {
     std::vector<std::string> names =
         FailedCaseNames(evidence, report.at_first, target);
@@ -3556,13 +3570,8 @@ CaseSet CasesRedInQuestion(const Owners &owners, const CaseEvidence &evidence,
           red.insert(changed);
         }
       }
-      continue;
-    }
-    for (const std::string &file : FilesOf(target, owners)) {
-      if (auto cases = evidence.by_file.find(file);
-          cases != evidence.by_file.end()) {
-        red.insert(cases->second.begin(), cases->second.end());
-      }
+    } else {
+      InsertCasesOfFiles(FilesOf(target, owners), evidence, red);
     }
   }
   return red;
