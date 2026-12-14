@@ -4,6 +4,7 @@
 // repositories: each tool refuses its own bad range, a clean range passes, the
 // tree-wide checks run at TIP, and the hook moves main only over a range the
 // gate passed. The Bazel the gate runs is a fake (history_gate_fixtures.h).
+#include <algorithm>
 #include <cstddef>
 #include <initializer_list>
 #include <string>
@@ -279,8 +280,13 @@ class HistoryGateTest : public ::testing::Test {
     return Expect(1, want, {base_, "HEAD"}, extra);
   }
 
+  // The gate passes BASE..HEAD; judged with HISTORY_GATE_TOOLS (tools it did
+  // not build) it records nothing.
   Result Passes(const Vars &extra = {}) {
-    return Expect(0, "PASSED", {base_, "HEAD"}, extra);
+    Result run = Expect(0, "PASSED", {base_, "HEAD"}, extra);
+    EXPECT_FALSE(Recorded(repo_, base_))
+        << "a pass judged by HISTORY_GATE_TOOLS was recorded";
+    return run;
   }
 
   // The gate passes BASE..HEAD, and says so with `want` in its output.
@@ -358,23 +364,34 @@ class HistoryGateTest : public ::testing::Test {
   int deferred_count_ = 0;
 };
 
+// The history job's step: the shell of ci.yml's `run:`, dedented.
+std::string CiStep() {
+  absl::StatusOr<std::string> ci = ReadFile(PathFromEnv("CI_YML"));
+  if (!ci.ok()) return "";
+  constexpr std::string_view kHeader =
+      "- name: History gate over the pushed range\n        run: |\n";
+  size_t at = ci->find(kHeader);
+  if (at == std::string::npos) return "";
+  std::string step;
+  for (std::string_view line : absl::StrSplit(
+           std::string_view(*ci).substr(at + kHeader.size()), '\n')) {
+    if (!line.empty() && !absl::StartsWith(line, "          ")) break;
+    absl::StrAppend(&step, line.substr(std::min(line.size(), size_t{10})),
+                    "\n");
+  }
+  return step;
+}
+
+// GitHub has KVM and no BuildBuddy key (russ, 2026-12-11): CI's history job
+// runs the gate --local, on a runner prepared with KVM.
 TEST_F(HistoryGateTest, CiRunsTheGateLocalOnAPreparedRunner) {
   ASSERT_OK_AND_ASSIGN(std::string ci, ReadFile(PathFromEnv("CI_YML")));
-  // GitHub has KVM and no BuildBuddy key (russ, 2026-12-11): CI's history job
-  // runs the gate --local, on a runner prepared with KVM. The gate started
-  // is built from the checkout, and hands over to the gate of BASE
-  // (HandsOverToTheGateOfBase), so the tip never judges itself.
-  EXPECT_THAT(ci, HasSubstr("\"$RUNNER_TEMP/history_gate\" --local \"$mode\""))
-      << "CI's history job does not run the gate --local";
-  EXPECT_THAT(ci, HasSubstr("//tools:history_gate"));
-  EXPECT_THAT(ci, Not(HasSubstr("history_gate.sh")));
+  EXPECT_THAT(CiStep(), HasSubstr("--local \"$mode\" \"$BEFORE\" \"$TIP\""));
   std::string_view history = ci;
   history = history.substr(history.find("\n  history:"));
   history = history.substr(0, history.find("\n  full:"));
   EXPECT_THAT(history, HasSubstr(".github/ci/prepare.sh"))
       << "CI's history job has no KVM setup";
-  EXPECT_THAT(history, HasSubstr("[[ $start != \"$TIP\" ]]"))
-      << "CI's history job lets the tip judge itself";
 }
 
 TEST_F(HistoryGateTest, ALoweredBaselineIsRefusedAndEndsTheGate) {
@@ -840,6 +857,77 @@ TEST_F(FakeBazelBuildsTest, WithLocalTheToolsAreBuiltHere) {
   std::string env = ReadOrEmpty(absl::StrCat(root_, "/fake.env"));
   EXPECT_EQ(Count(env, " local\n"), 4u)
       << "--local built a tool remotely: " << env;
+}
+
+// The gate started hands the range to the history_gate built at BASE, and
+// ends as it does: a built gate that refuses is the verdict.
+TEST_F(FakeBazelBuildsTest, TheRangeIsJudgedByTheGateBuiltAtBase) {
+  Run("rm", {"-f", absl::StrCat(fake_, "/history_gate")});
+  Run("ln",
+      {"-s", PathFromEnv("FIXTURE"), absl::StrCat(fake_, "/history_gate")});
+  Expect(1, "judged by the gate of", {fakebase_, "HEAD"}, Built());
+  EXPECT_THAT(ReadOrEmpty(cheap_),
+              HasSubstr(absl::StrCat("judge=", fakebase_, " ", fakebase_, " ",
+                                     Rev("HEAD"))));
+}
+
+// A history_gate that cannot be built at BASE is no verdict, not a gate that
+// judges for itself.
+TEST_F(FakeBazelBuildsTest, AGateThatCannotBeBuiltAtBaseIsNoVerdict) {
+  Run("rm", {absl::StrCat(fake_, "/history_gate")});
+  Expect(2, "cannot build //tools:history_gate at", {fakebase_, "HEAD"},
+         Built());
+}
+
+// CI's history step (ci.yml), run as it is: the gate is built at the start
+// commit, not at the tip, and the tip is checked out again before it runs.
+TEST_F(FakeBazelBuildsTest, TheCiStepBuildsTheGateAtTheStart) {
+  Run("rm", {"-f", absl::StrCat(fake_, "/history_gate")});
+  Run("ln",
+      {"-s", PathFromEnv("FIXTURE"), absl::StrCat(fake_, "/history_gate")});
+  std::string step = absl::StrCat(root_, "/ci_step");
+  ASSERT_THAT(WriteFile(step, CiStep()), IsOk());
+  std::string runner = absl::StrCat(root_, "/runner");
+  Run("mkdir", {runner});
+  std::string tip = Rev("HEAD");
+  Result run = Exec("bash", {"-e", step},
+                    Built({{"BEFORE", fakebase_},
+                           {"TIP", tip},
+                           {"PULL_REQUEST", "false"},
+                           {"RUNNER_TEMP", runner}}));
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("judged by the gate of")) << run.out;
+  EXPECT_EQ(ReadOrEmpty(absl::StrCat(root_, "/fake.head")),
+            absl::StrCat(fakebase_, "\n"))
+      << "the gate was not built at the start commit";
+  EXPECT_THAT(
+      ReadOrEmpty(cheap_),
+      HasSubstr(absl::StrCat("--local --pushed ", fakebase_, " ", tip)));
+  EXPECT_EQ(Rev("HEAD"), tip) << "the tip was not checked out again";
+}
+
+// A start that predates the C++ gate runs its own script.
+TEST_F(FakeBazelBuildsTest, TheCiStepRunsTheScriptOfAnOldStart) {
+  Change("an old gate", [&] {
+    Run("git", {"rm", "-q", "tools/history_gate.cc"});
+    Put("tools/history_gate.sh", "echo \"legacy $*\"\n");
+  });
+  std::string start = Rev("HEAD");
+  Change("after", [&] { Append("README.md", "after\n"); });
+  std::string step = absl::StrCat(root_, "/ci_step");
+  ASSERT_THAT(WriteFile(step, CiStep()), IsOk());
+  std::string runner = absl::StrCat(root_, "/runner");
+  Run("mkdir", {runner});
+  std::string tip = Rev("HEAD");
+  Result run = Exec("bash", {"-e", step},
+                    Built({{"BEFORE", start},
+                           {"TIP", tip},
+                           {"PULL_REQUEST", "false"},
+                           {"RUNNER_TEMP", runner}}));
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("legacy --local --pushed ", start,
+                                              " ", tip)));
+  EXPECT_EQ(Rev("HEAD"), tip) << "the tip was not checked out again";
 }
 
 // A refusal records nothing: the tools pass and AFTER fails, over a range no

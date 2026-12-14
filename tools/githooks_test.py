@@ -49,6 +49,51 @@ class GitHooksTest(unittest.TestCase):
         result = self.commit_message(message)
         self.assertEqual(result.returncode, 0, result.stderr)
 
+    def through_bazel(self):
+        """A fake Bazel wrapper that logs its arguments and runs the checker."""
+        agents = self.repo / "tools/agents"
+        agents.mkdir(parents=True, exist_ok=True)
+        checker = Path(__file__).absolute().parent / "commit_subjects"
+        (agents / "bazel_gate.py").write_text(
+            "import os, sys\n"
+            "open(%r, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+            "os.execv(%r, [%r, '--stdin-messages'])\n"
+            % (str(self.repo / "bazel.log"), str(checker), str(checker)),
+            encoding="utf-8")
+        return self.repo / "bazel.log"
+
+    def installed_checker(self):
+        common = self.git("rev-parse", "--path-format=absolute",
+                          "--git-common-dir", check=True).stdout.strip()
+        return Path(common) / "dcfs-hooks/commit_subjects"
+
+    def test_installed_checker_runs_without_bazel(self):
+        log = self.through_bazel()
+        result = self.commit_message("25.1: good\n\nCo-Authored-By: N/A\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(log.exists())
+
+    def test_missing_checker_runs_through_bazel(self):
+        log = self.through_bazel()
+        self.installed_checker().unlink()
+        result = self.commit_message("25.1: good\n\nCo-Authored-By: N/A\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("//tools:commit_subjects", log.read_text())
+        result = self.commit_message("25.1: bad\n\nBody.\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("missing Co-Authored-By trailer", result.stderr)
+
+    def test_checker_older_than_its_source_runs_through_bazel(self):
+        log = self.through_bazel()
+        source = self.repo / "tools/commit_subjects.cc"
+        source.write_text("// newer than the installed copy\n",
+                          encoding="utf-8")
+        installed = self.installed_checker()
+        os.utime(installed, (1, 1))
+        result = self.commit_message("25.1: good\n\nCo-Authored-By: N/A\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("//tools:commit_subjects", log.read_text())
+
     def test_rejects_message_without_co_author_trailer(self):
         # docs/style.md, Commit body: every commit names its co-author.
         result = self.commit_message(

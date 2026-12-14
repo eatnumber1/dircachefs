@@ -2,21 +2,28 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Check Git's message-file argument with the same rules as CI. Git requires a
 # hook to be an executable file in the hooks directory: this one only feeds
-# the message to //tools:commit_subjects, which `bazel run
-# //tools:install_hooks` copies into GIT_COMMON_DIR/dcfs-hooks.
+# the message to //tools:commit_subjects, the copy `bazel run
+# //tools:install_hooks` puts in GIT_COMMON_DIR/dcfs-hooks. A copy that is
+# missing, or older than the checkout's tools/commit_subjects*, is not trusted:
+# the tool is run through Bazel from the checkout instead.
 # githooks(5): Git runs commit-msg from the worktree root.
 set -euo pipefail
 
 checker="$(git rev-parse --path-format=absolute --git-common-dir)"
 checker+=/dcfs-hooks/commit_subjects
-if [[ ! -x ${checker} ]]; then
-  echo "commit-msg: ${checker} is missing; run" \
-    "\`bazel run //tools:install_hooks\`" >&2
-  exit 1
+if [[ -x ${checker} && -z $(find tools -maxdepth 1 \
+  -name 'commit_subjects*' -newer "${checker}" 2>/dev/null) ]]; then
+  check=("${checker}" --stdin-messages)
+else
+  echo "commit-msg: ${checker} is missing or older than its source;" \
+    "running //tools:commit_subjects through Bazel" \
+    "(\`bazel run //tools:install_hooks\` installs it)" >&2
+  check=(python3 -I tools/agents/bazel_gate.py bazel run --config=remote
+    //tools:commit_subjects -- --stdin-messages)
 fi
 {
   printf 'commit-msg\t'
   # git-stripspace(1): discard editor template comments before CI checks.
   git stripspace --strip-comments < "$1"
   printf '\0'
-} | "${checker}" --stdin-messages
+} | "${check[@]}"

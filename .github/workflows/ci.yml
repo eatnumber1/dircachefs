@@ -734,8 +734,7 @@ jobs:
         run: |
           # --pushed and --pull-request pick the base (the script says how);
           # the gate runs in this checkout, whose output base the caches
-          # above restore. It starts from the base's own copy of the gate,
-          # never the tip's: a tip may not choose what judges it.
+          # above restore.
           if [[ $PULL_REQUEST == true ]]; then mode=--pull-request; else mode=--pushed; fi
           start=$BEFORE
           if [[ $start =~ ^0+$ ]] || ! git cat-file -e "${start}^{commit}" 2>/dev/null; then
@@ -745,16 +744,23 @@ jobs:
           fi
           # On main, origin/main is the tip: never let the tip judge itself.
           [[ $start != "$TIP" ]] || { echo "history: the range starts at its tip" >&2; exit 1; }
-          # The gate started here is built from this checkout and hands the
-          # range to the gate of the base (a base that predates it is judged
-          # by its own script), so the tip never judges itself.
+          # The gate that runs is the start's: built from the start commit
+          # (a start that predates the C++ gate runs its own script), then
+          # the tip is checked out again. A tip may not choose what judges it.
           # GitHub has KVM and no BuildBuddy key (russ, 2026-12-11), so the
           # gate runs --local: every test here, the guest tests on KVM
-          # (prepare.sh above).
-          # A script_path run builds it without holding Bazel's lock, which
-          # the gate's own Bazel commands need.
-          python3 -I tools/agents/bazel_gate.py bazel run --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate
-          "$RUNNER_TEMP/history_gate" --local "$mode" "$BEFORE" "$TIP"
+          # (prepare.sh above). A script_path run builds it without holding
+          # Bazel's lock, which the gate's own Bazel commands need.
+          git checkout -q --detach "$start"
+          if git cat-file -e "$start:tools/history_gate.cc" 2>/dev/null; then
+            python3 -I tools/agents/bazel_gate.py bazel run --script_path="$RUNNER_TEMP/history_gate" //tools:history_gate
+            git checkout -q --detach "$TIP"
+            "$RUNNER_TEMP/history_gate" --local "$mode" "$BEFORE" "$TIP"
+          else
+            git show "$start:tools/history_gate.sh" >"$RUNNER_TEMP/history_gate.sh"
+            git checkout -q --detach "$TIP"
+            bash "$RUNNER_TEMP/history_gate.sh" --local "$mode" "$BEFORE" "$TIP"
+          fi
 
   full:
     # The large and enormous tiers (small and medium ran in `presubmit`), in three shards

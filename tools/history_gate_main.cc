@@ -1267,9 +1267,8 @@ int main(int argc, char **argv) {
   auto invoked = environment->find("BUILD_WORKING_DIRECTORY");
   absl::StatusOr<std::string> self = syscalls::readlink("/proc/self/exe");
   absl::StatusOr<std::string> here = syscalls::getcwd();
-  if (invoked != environment->end() && !invoked->second.empty() &&
-      self.ok() && here.ok() &&
-      *here == absl::StrCat(*self, ".runfiles/_main") &&
+  if (invoked != environment->end() && !invoked->second.empty() && self.ok() &&
+      here.ok() && *here == absl::StrCat(*self, ".runfiles/_main") &&
       !syscalls::chdir(invoked->second).ok()) {
     absl::FPrintF(stderr, "history_gate: cannot enter %s\n", invoked->second);
     return 2;
