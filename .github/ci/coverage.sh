@@ -36,6 +36,8 @@ if [ -s "$report" ]; then
 	# Our code only (dcfs/, bench/, tools/), and nothing that measured no
 	# line (test files and scripts Bazel lists with LF:0).
 	.github/ci/filter_lcov.sh "$report" >ci-coverage/coverage.lcov
+	# status.cc is run only by a plain host cc_test (//dcfs:status_test): hits
+	# here prove host tests' profiles reach the report (.bazelrc, `coverage`).
 	test/qemu/scripts/check-lcov.sh ci-coverage/coverage.lcov dcfs/status.cc
 	test/qemu/scripts/check-lcov.sh ci-coverage/coverage.lcov dcfs/metadata_cache.cc
 	# main.cc runs only in the end-to-end tests: hits here prove the whole

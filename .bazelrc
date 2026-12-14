@@ -148,6 +148,14 @@ build:ubsan --define=dcfs_sanitizer=ubsan
 # the no-exceptions check compiles itself; instrumenting it would build it.
 coverage --instrumentation_filter=^//(dcfs|bench|tools)[/:],-^//tools/warnings[/:]
 coverage --combined_report=lcov
+# Host tests (plain cc_test) measure too: with these two Bazel's native LLVM
+# coverage is on for them. It sets BAZEL_USE_LLVM_NATIVE_COVERAGE and the
+# toolchain's llvm-profdata and llvm-cov (@dcfs_llvm, through the cc toolchain's
+# coverage_files; no host path), and collect_cc_coverage.sh merges the test's
+# .profraw into lcov. Without them Bazel assumed gcov, found no .gcda and
+# reported 0 lines for every host test.
+coverage --experimental_use_llvm_covmap
+coverage --experimental_generate_llvm_lcov
 # Continuous mode (guest/init sets LLVM_PROFILE_FILE with %c): the counters
 # live in the profile file's own mapping, so a process killed mid-exit (a
 # test's cleanup SIGTERMs a daemon that is already writing its profile; the
