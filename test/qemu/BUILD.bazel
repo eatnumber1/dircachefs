@@ -7,6 +7,8 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE", "NOT_COVERAGE_COMPATIBLE")
 load(":block_size_env_test.bzl", "block_size_env_test")
+load(":guest_daemon.bzl", "guest_daemon")
+load(":guest_daemon_test.bzl", "guest_daemon_optimized_test", "guest_daemon_untransitioned_test")
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":guest_margin.bzl", "guest_margin_test")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
@@ -216,11 +218,46 @@ config_setting(
           "$(SRCS)",
     tools = ["scripts/mkinitramfs.sh"] + GUEST_LIBS_TOOLS,
 ) for name, dcfs in [
-    ("initramfs", "//dcfs:main_static"),
-    ("initramfs_checked", "//dcfs:main_static_checked"),
-    ("initramfs_read_attribution", "//dcfs:main_static_checked"),
+    ("initramfs", ":guest_main_static"),
+    ("initramfs_checked", ":guest_main_static_checked"),
+    ("initramfs_read_attribution", ":guest_main_static_checked"),
     ("initramfs_no_dcfs", ":no_dcfs"),
 ]]
+
+# The daemons of the guests, optimized (-O2, asserts kept; guest_daemon.bzl).
+guest_daemon(
+    name = "guest_main_static",
+    testonly = 1,
+    binary = "//dcfs:main_static",
+)
+
+guest_daemon(
+    name = "guest_main_static_checked",
+    testonly = 1,
+    binary = "//dcfs:main_static_checked",
+)
+
+# The guest's daemon is built with -O2 and without -DNDEBUG; the sanitizer
+# builds keep their own flags.
+guest_daemon_optimized_test(
+    name = "guest_daemon_optimized_test",
+    size = "small",
+    timeout = "short",
+    target_compatible_with = select({
+        ":asan_build": ["@platforms//:incompatible"],
+        ":ubsan_build": ["@platforms//:incompatible"],
+        ":coverage_build": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    target_under_test = ":guest_main_static_checked",
+)
+
+guest_daemon_untransitioned_test(
+    name = "guest_daemon_untransitioned_test",
+    size = "small",
+    timeout = "short",
+    target_under_test = ":guest_main_static_checked",
+)
 
 # The stand-in for dcfs in :initramfs_no_dcfs (qemu_test's no_dcfs): the image
 # of a test that runs on the backing alone does not change when dcfs does.

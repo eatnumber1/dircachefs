@@ -37,6 +37,7 @@ sysroot paths, so the dynamic loader finds them with no rpath surgery.
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//test/qemu:coverage.bzl", "coverage_args", "coverage_data")
+load("//test/qemu:guest_daemon.bzl", "guest_daemon")
 load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
@@ -327,6 +328,14 @@ def qemu_cc_test(
             dcfs_label = ["//dcfs:main_static_checked"]
         else:
             dcfs_label = ["//dcfs:main_static"]
+
+        # The guest's copy is optimized (guest_daemon.bzl).
+        guest_daemon(
+            name = name + "_daemon",
+            testonly = 1,
+            binary = dcfs_label[0],
+        )
+        dcfs_label = [":" + name + "_daemon"]
         data_pairs.append("dcfs:$(location %s)" % dcfs_label[0])
 
     native.genrule(

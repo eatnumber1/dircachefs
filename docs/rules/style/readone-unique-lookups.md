@@ -20,5 +20,6 @@ or unique key, an aggregate, or `LIMIT 1`. It stops after the first row
 `test/qemu/guest/syscall_budgets.txt` counts steps), so a second row would
 go unnoticed. A query that could return several and must check uses
 `ForEachRow` with `LIMIT 2` (`ParentOf`). There is no debug-only second
-step: it would restore the step the budgets count in the fastbuild; the
-checking build (26.2) is the place for one.
+step: it would restore the step the budgets count (a count the same in
+any build, the guests' -O2 daemon included); the checking build (26.2)
+is the place for one.
