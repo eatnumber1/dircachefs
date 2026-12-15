@@ -430,6 +430,7 @@ SHIPPED_BINARIES = [
     "//dcfs:main",
     "//dcfs:main_static",
     "//test/qemu:pressure_probe",
+    "//third_party/linux:need_fragment",
     "//tools:atime_results",
     "//tools:banned_symbols_fixture",
     "//tools:ci_test_driver",
@@ -941,6 +942,7 @@ cc_library(
     name = "environment",
     srcs = ["environment.cc"],
     hdrs = ["environment.h"],
+    visibility = ["//third_party/linux:__pkg__"],
     deps = [
         "//dcfs:subprocess",
         "//dcfs:syscalls",

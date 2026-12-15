@@ -22,6 +22,7 @@ cc_library(
         "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
         "//third_party/alpine:__pkg__",
+        "//third_party/linux:__pkg__",
         "//third_party/pynfs:__pkg__",
         "//tools:__pkg__",
     ],

@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_test")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load(":kernel_fragment.bzl", "kernel_fragment")
 load(":uml.bzl", "uml_kernel")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
@@ -78,6 +79,121 @@ uml_kernel(
     patches = ["0001-um-stub-static-stack.patch"],
     tarball = "@linux_6_18_tarball//file",
     visibility = ["//visibility:public"],
+)
+
+# The kernel configuration from the needs a kernel provides
+# (need_fragment.h; kernel_fragment.bzl defines the fragment of a kernel).
+cc_library(
+    name = "need_fragment_lib",
+    srcs = ["need_fragment.cc"],
+    hdrs = ["need_fragment.h"],
+    deps = [
+        "//dcfs:status",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "need_fragment",
+    srcs = ["need_fragment_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":need_fragment_lib",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The User-Mode Linux kernel's fragment, from the needs it provides
+# (test/qemu/uml_provides.txt). uml_6_18 does not use it yet: the test
+# compares it with the fragments that kernel is built from.
+kernel_fragment(
+    name = "uml_need_fragment",
+    provides_file = "//test/qemu:uml_provides.txt",
+)
+
+# A QEMU kernel's fragment, as the test reads it: the runner's options, the
+# baseline, and the options of two needs.
+kernel_fragment(
+    name = "qemu_need_fragment_sample",
+    provides = ["module_loop", "module_xfs"],
+    runner = "qemu/runner.config",
+)
+
+# The command's --check path and exit statuses.
+cc_test(
+    name = "need_fragment_cli_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["need_fragment_cli_test.cc"],
+    data = [":need_fragment"],
+    env = {"NEED_FRAGMENT": "$(rootpath :need_fragment)"},
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "need_fragment_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["need_fragment_test.cc"],
+    data = [
+        "qemu/runner.config",
+        "uml/base.config",
+        "uml/baseline.config",
+        "uml/filesystems.config",
+        "uml/needs.config",
+        ":qemu_need_fragment_sample",
+        ":uml_need_fragment",
+        "//test/qemu:need_kernel_config.txt",
+        "//test/qemu:uml_provides.txt",
+    ],
+    env = {
+        "NEED_TABLE": "$(rootpath //test/qemu:need_kernel_config.txt)",
+        "QEMU_SAMPLE": "$(rootpath :qemu_need_fragment_sample)",
+        "RUNNER_CONFIG": "$(rootpath qemu/runner.config)",
+        "UML_CONFIGS": "$(rootpaths uml/base.config) " +
+                       "$(rootpaths uml/baseline.config) " +
+                       "$(rootpaths uml/filesystems.config) " +
+                       "$(rootpaths uml/needs.config)",
+        "UML_FRAGMENT": "$(rootpath :uml_need_fragment)",
+        "UML_PROVIDES": "$(rootpath //test/qemu:uml_provides.txt)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":need_fragment_lib",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//tools:environment",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The kernel build's PATH holds no host tool outside uml.bzl's list.

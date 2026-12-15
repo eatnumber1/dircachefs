@@ -280,6 +280,7 @@ cc_library(
       ":cost_attribution_fd_package",
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
+      "//third_party/linux:__pkg__",
       "//third_party/pynfs:__pkg__",
       "//tools:__pkg__",
     ],
@@ -372,6 +373,7 @@ cc_library(
       "//bench:__pkg__",
       "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
+      "//third_party/linux:__pkg__",
       "//third_party/pynfs:__pkg__",
       "//tools:__pkg__",
       "//tools/agents:__pkg__",
@@ -468,6 +470,7 @@ cc_library(
     hdrs = ["subprocess.h"],
     visibility = [
       "//test/qemu:__pkg__",
+      "//third_party/linux:__pkg__",
       "//third_party/pynfs:__pkg__",
       "//tools:__pkg__",
     ],
