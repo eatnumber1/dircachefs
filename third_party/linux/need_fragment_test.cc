@@ -29,6 +29,7 @@ namespace dcfs::need_fragment {
 namespace {
 
 using ::absl_testing::StatusIs;
+using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -41,11 +42,27 @@ Setting M(std::string name) { return {.name = std::move(name), .value = 'm'}; }
 constexpr std::string_view kTable = R"(# A comment, then an empty line.
 
 baseline | CONFIG_A=y CONFIG_B=y | the base
+free | not a kernel option: a property of the machine | nothing
 module_x | CONFIG_C=y CONFIG_INET=y | a module
 module_y | CONFIG_C=y CONFIG_D=y | shares C with module_x
 other | CONFIG_INET=y | a need of a bool symbol that module_x also lists
-free | not a kernel option: a property of the machine | nothing
 )";
+
+// A table with the rows of every error case below: each case adds or
+// replaces one row of it.
+constexpr std::string_view kSmallTable =
+    "baseline | CONFIG_EXT4_FS=y | fs/ext4/Kconfig:EXT4_FS\n"
+    "kvm | not a kernel option: the host's accelerator | header\n"
+    "module_xfs | CONFIG_BLOCK=y CONFIG_XFS_FS=m | fs/xfs/Kconfig:XFS_FS\n";
+
+// `kSmallTable` with its `module_xfs` row replaced by `options` (the options
+// field of it).
+std::string SmallTableWithXfsOptions(std::string_view options) {
+  return absl::StrCat(
+      "baseline | CONFIG_EXT4_FS=y | s\nkvm | not a kernel option: host | "
+      "h\nmodule_xfs | ",
+      options, " | s\n");
+}
 
 Table ParseOrDie(std::string_view text) {
   absl::StatusOr<Table> table = ParseTable(text);
@@ -67,9 +84,12 @@ TEST(ParseTableTest, SkipsCommentsAndEmptyLinesAndSplitsTheFields) {
 }
 
 TEST(ParseTableTest, ReadsAModuleOption) {
-  Table table = ParseOrDie("n | CONFIG_A=m | why\n");
-  EXPECT_THAT(table,
-              UnorderedElementsAre(Pair("n", ElementsAre(M("CONFIG_A")))));
+  Table table = ParseOrDie("baseline | CONFIG_B=y | b\nn | CONFIG_A=m | why\n");
+  EXPECT_THAT(table, Contains(Pair("n", ElementsAre(M("CONFIG_A")))));
+}
+
+TEST(ParseTableTest, ACompleteTableParses) {
+  EXPECT_THAT(ParseTable(kSmallTable), ::absl_testing::IsOk());
 }
 
 TEST(ParseTableTest, ARowWithoutThreeFieldsIsAnError) {
@@ -79,11 +99,18 @@ TEST(ParseTableTest, ARowWithoutThreeFieldsIsAnError) {
   EXPECT_THAT(
       ParseTable("n | CONFIG_A=y | a | b\n"),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("three fields")));
+  EXPECT_THAT(
+      ParseTable(absl::StrCat(kSmallTable, "x | CONFIG_A=y\n")),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("three fields")));
+  EXPECT_THAT(
+      ParseTable("baseline | CONFIG_A=y | s | extra\n"),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("three fields")));
 }
 
 TEST(ParseTableTest, ATokenThatIsNoOptionNamesItsNeed) {
-  for (std::string_view token : {"CONFIG_A", "CONFIG_A=n", "CONFIG_A=yes",
-                                 "CONFIG_a=y", "A=y", "CONFIG_=y"}) {
+  for (std::string_view token :
+       {"CONFIG_A", "CONFIG_A=n", "CONFIG_A=yes", "CONFIG_a=y", "A=y",
+        "CONFIG_=y", "CONFIG_X=y,CONFIG_Y=y"}) {
     EXPECT_THAT(
         ParseTable(absl::StrCat("needy | ", token, " | why\n")),
         StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("need needy")))
@@ -91,10 +118,86 @@ TEST(ParseTableTest, ATokenThatIsNoOptionNamesItsNeed) {
   }
 }
 
+TEST(ParseTableTest, OptionsAreSeparatedBySingleSpaces) {
+  EXPECT_THAT(
+      ParseTable(SmallTableWithXfsOptions("CONFIG_X=y  CONFIG_Y=y")),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("module_xfs")));
+}
+
+TEST(ParseTableTest, ARowWithNoOptionsOrNoNeedOrNoSourceIsAnError) {
+  EXPECT_THAT(
+      ParseTable(SmallTableWithXfsOptions("")),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("module_xfs")));
+  EXPECT_THAT(
+      ParseTable(absl::StrCat(kSmallTable, " | CONFIG_Z=y | s\n")),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("no need")));
+  EXPECT_THAT(
+      ParseTable("baseline | CONFIG_A=y | \n"),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("baseline")));
+}
+
+TEST(ParseTableTest, ANotAKernelOptionRowNeedsAReason) {
+  for (std::string_view options :
+       {"not a kernel option",
+        "not a kernel option:", "not a kernel option: "}) {
+    EXPECT_THAT(ParseTable(absl::StrCat(
+                    "baseline | CONFIG_EXT4_FS=y | s\nkvm | ", options,
+                    " | h\nmodule_xfs | CONFIG_XFS_FS=y | s\n")),
+                StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("kvm")))
+        << options;
+  }
+}
+
 TEST(ParseTableTest, ANeedWithTwoRowsIsAnError) {
   EXPECT_THAT(ParseTable("n | CONFIG_A=y | a\nn | CONFIG_B=y | b\n"),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("need n has two rows")));
+  EXPECT_THAT(ParseTable(absl::StrCat(kSmallTable,
+                                      "module_xfs | CONFIG_XFS_FS=y | t\n")),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("module_xfs has two rows")));
+}
+
+TEST(ParseTableTest, RowsOutOfOrderAreAnError) {
+  EXPECT_THAT(ParseTable("baseline | CONFIG_EXT4_FS=y | s\n"
+                         "module_xfs | CONFIG_XFS_FS=y | s\n"
+                         "kvm | not a kernel option: host | h\n"),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       HasSubstr("kvm is out of order")));
+}
+
+TEST(ParseTableTest, OptionsOutOfOrderOrRepeatedAreAnError) {
+  for (std::string_view options :
+       {"CONFIG_XFS_FS=y CONFIG_BLOCK=y", "CONFIG_BLOCK=y CONFIG_BLOCK=y",
+        "CONFIG_BLOCK=m CONFIG_BLOCK=y"}) {
+    EXPECT_THAT(
+        ParseTable(SmallTableWithXfsOptions(options)),
+        StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("module_xfs")))
+        << options;
+  }
+}
+
+TEST(ParseTableTest, ATableWithoutABaselineRowIsAnError) {
+  EXPECT_THAT(
+      ParseTable("kvm | not a kernel option: host | h\n"
+                 "module_xfs | CONFIG_XFS_FS=y | s\n"),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("baseline")));
+  EXPECT_THAT(ParseTable(""), StatusIs(absl::StatusCode::kInvalidArgument,
+                                       HasSubstr("baseline")));
+}
+
+TEST(ParseTableTest, ARowRepeatingABaselineOptionIsAnError) {
+  EXPECT_THAT(
+      ParseTable("baseline | CONFIG_BLOCK=y CONFIG_EXT4_FS=y | s\n"
+                 "kvm | not a kernel option: host | h\n"
+                 "module_xfs | CONFIG_BLOCK=y CONFIG_XFS_FS=y | s\n"),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("CONFIG_BLOCK")));
+  // =m of an option the baseline has as =y is the same option.
+  EXPECT_THAT(
+      ParseTable("baseline | CONFIG_BLOCK=y | s\n"
+                 "kvm | not a kernel option: host | h\n"
+                 "module_xfs | CONFIG_BLOCK=m CONFIG_XFS_FS=y | s\n"),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("CONFIG_BLOCK")));
 }
 
 TEST(ParseNeedListTest, TakesTheFirstFieldOfEachRow) {
@@ -142,12 +245,13 @@ TEST(ExpectedTest, BaselineIsNotANeedToProvide) {
 }
 
 TEST(ExpectedTest, ATableWithoutABaselineIsAnError) {
-  EXPECT_THAT(Expected(ParseOrDie("n | CONFIG_A=y | a\n"), {"n"}, {}),
+  Table table = {{"n", {Y("CONFIG_A")}}};
+  EXPECT_THAT(Expected(table, {"n"}, {}),
               StatusIs(absl::StatusCode::kNotFound, HasSubstr("baseline")));
 }
 
 TEST(ExpectedTest, TwoValuesForOneOptionAreAnError) {
-  Table table = ParseOrDie("baseline | CONFIG_A=y | a\nn | CONFIG_A=m | b\n");
+  Table table = {{"baseline", {Y("CONFIG_A")}}, {"n", {M("CONFIG_A")}}};
   EXPECT_THAT(
       Expected(table, {"n"}, {}),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("CONFIG_A")));

@@ -2606,6 +2606,7 @@ cc_test(
         ":test_needs_rows",
         ":test_needs_vocabulary",
         "//dcfs:subprocess",
+        "//third_party/linux:need_fragment_lib",
         "@absl//absl/algorithm:container",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",

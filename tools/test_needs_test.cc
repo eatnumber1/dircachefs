@@ -18,7 +18,6 @@
 #include <istream>
 #include <map>
 #include <optional>
-#include <regex>
 #include <set>
 #include <sstream>
 #include <string>
@@ -38,6 +37,7 @@
 #include "dcfs/subprocess.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "third_party/linux/need_fragment.h"
 #include "tools/guest_test_graph.h"
 #include "tools/test_environment.h"
 #include "tools/test_needs_rows.h"
@@ -1358,137 +1358,24 @@ TEST(ParseRowsTest, ARowOfThreeFieldsStillNeedsALabelANeedAndEvidence) {
   EXPECT_THAT(problems, IsEmpty());
 }
 
-// `need | options | source`: three fields.
-constexpr size_t kKernelRowFields = 3;
-
-// The options of the baseline row, by name: every kernel has them, so no
-// other row lists one.
-std::set<std::string> BaselineOptions(const std::string &table) {
-  std::set<std::string> baseline;
-  for (std::string_view line : absl::StrSplit(table, '\n')) {
-    if (!absl::ConsumePrefix(&line, "baseline | ")) continue;
-    for (std::string_view option :
-         absl::StrSplit(*absl::StrSplit(line, " | ").begin(), ' ')) {
-      baseline.insert(std::string(option.substr(0, option.find('='))));
-    }
-  }
-  return baseline;
-}
-
-// The problems of the options of one row: each is CONFIG_X=y or =m, they are
-// sorted, none repeats, and none is one the baseline has.
-void OptionProblems(int number, const std::string &need,
-                    const std::string &options,
-                    const std::set<std::string> &baseline,
-                    std::vector<std::string> *problems) {
-  static const std::regex *const kOption =
-      new std::regex("CONFIG_[A-Z0-9_]+=[ym]");
-  std::vector<std::string> parts = absl::StrSplit(options, ' ');
-  if (!absl::c_all_of(parts, [](const std::string &option) {
-        return std::regex_match(option, *kOption);
-      })) {
-    problems->push_back(
-        absl::StrCat("line ", number, ": ", need,
-                     ": options are CONFIG_[A-Z0-9_]+=y or =m separated by "
-                     "single spaces: ",
-                     options));
-    return;
-  }
-  std::set<std::string> names;
-  std::string last;
-  for (const std::string &option : parts) {
-    std::string name = option.substr(0, option.find('='));
-    if (!last.empty() && option < last) {
-      problems->push_back(absl::StrCat("line ", number, ": ", need, ": ",
-                                       option,
-                                       " is out of order: sort the "
-                                       "options"));
-    }
-    last = option;
-    if (!names.insert(name).second) {
-      problems->push_back(
-          absl::StrCat("line ", number, ": ", need, " lists ", name, " twice"));
-    }
-    if (need != "baseline" && baseline.contains(name)) {
-      problems->push_back(absl::StrCat("line ", number, ": ", need, " lists ",
-                                       name, ", which baseline has"));
-    }
-  }
-}
-
-// Checks the rows of the table of kernel options one by one.
-class KernelTableChecker {
- public:
-  KernelTableChecker(const std::string &table,
-                     const std::set<std::string> &needs)
-      : known_(needs), baseline_(BaselineOptions(table)) {
-    known_.insert("baseline");
-  }
-
-  // The problems of the row on line `number`.
-  void Row(int number, std::string_view line) {
-    if (line.empty() || line.front() == '#') return;
-    std::vector<std::string> fields = absl::StrSplit(line, " | ");
-    if (fields.size() != kKernelRowFields || fields[0].empty() ||
-        fields[1].empty() || fields[2].empty()) {
-      problems_.push_back(absl::StrCat(
-          "line ", number, ": not `need | options | source`: ", line));
-      return;
-    }
-    const std::string &need = fields[0];
-    if (!previous_.empty() && line < previous_) {
-      problems_.push_back(absl::StrCat("line ", number, ": ", need,
-                                       " is out of order: sort the rows"));
-    }
-    previous_ = std::string(line);
-    if (!known_.contains(need)) {
-      problems_.push_back(
-          absl::StrCat("line ", number, ": ", need, " is not a need"));
-    }
-    if (!seen_.insert(need).second) {
-      problems_.push_back(
-          absl::StrCat("line ", number, ": ", need, " has two rows"));
-    }
-    constexpr std::string_view kNone = "not a kernel option: ";
-    std::string_view options = fields[1];
-    if (!absl::ConsumePrefix(&options, kNone)) {
-      OptionProblems(number, need, fields[1], baseline_, &problems_);
-    } else if (absl::StripAsciiWhitespace(options).empty()) {
-      problems_.push_back(absl::StrCat("line ", number, ": ", need,
-                                       ": no reason after `not a kernel "
-                                       "option:`"));
-    }
-  }
-
-  // The problems of the rows so far, and a need that has no row.
-  std::vector<std::string> Finish() {
-    for (const std::string &need : known_) {
-      if (!seen_.contains(need)) {
-        problems_.push_back(absl::StrCat(need, " has no row"));
-      }
-    }
-    return std::move(problems_);
-  }
-
- private:
-  std::set<std::string> known_;
-  std::set<std::string> baseline_;
-  std::set<std::string> seen_;
-  std::string previous_;
-  std::vector<std::string> problems_;
-};
-
 // One line for each way the table of kernel options (need_kernel_config.txt)
 // disagrees with the needs: `needs` is the vocabulary, and `baseline` has a
-// row too.
+// row too. The rules that are the file's alone are those of ParseTable.
 std::vector<std::string> KernelConfigProblems(
     const std::string &table, const std::set<std::string> &needs) {
-  KernelTableChecker checker(table, needs);
-  int number = 0;
-  for (std::string_view line : absl::StrSplit(table, '\n')) {
-    checker.Row(++number, line);
+  absl::StatusOr<dcfs::need_fragment::Table> parsed =
+      dcfs::need_fragment::ParseTable(table);
+  if (!parsed.ok()) return {absl::StrCat(parsed.status())};
+  std::set<std::string> known = needs;
+  known.insert("baseline");
+  std::vector<std::string> problems;
+  for (const auto &[need, settings] : *parsed) {
+    if (!known.contains(need)) problems.push_back(need + " is not a need");
   }
-  return checker.Finish();
+  for (const std::string &need : known) {
+    if (!parsed->contains(need)) problems.push_back(need + " has no row");
+  }
+  return problems;
 }
 
 std::string Guests(const std::vector<Guest> &guests) {
@@ -1555,13 +1442,6 @@ TEST(KernelConfigTest, ANeedWithNoRowFails) {
               ElementsAre(::testing::HasSubstr("smp has no row")));
 }
 
-TEST(KernelConfigTest, TheBaselineNeedsARow) {
-  EXPECT_THAT(KernelConfigProblems("kvm | not a kernel option: host | h\n"
-                                   "module_xfs | CONFIG_XFS_FS=y | s\n",
-                                   kSmallNeeds),
-              ElementsAre(::testing::HasSubstr("baseline has no row")));
-}
-
 TEST(KernelConfigTest, ARowForAnUnknownNeedFails) {
   EXPECT_THAT(
       KernelConfigProblems(absl::StrCat(kSmallTable, "zzz | CONFIG_A=y | s\n"),
@@ -1569,90 +1449,11 @@ TEST(KernelConfigTest, ARowForAnUnknownNeedFails) {
       ElementsAre(::testing::HasSubstr("zzz is not a need")));
 }
 
-TEST(KernelConfigTest, ADuplicateNeedFails) {
-  EXPECT_THAT(
-      KernelConfigProblems(
-          absl::StrCat(kSmallTable, "module_xfs | CONFIG_XFS_FS=y | t\n"),
-          kSmallNeeds),
-      ::testing::Contains(::testing::HasSubstr("module_xfs has two rows")));
-}
-
-TEST(KernelConfigTest, RowsOutOfOrderFail) {
-  EXPECT_THAT(KernelConfigProblems("baseline | CONFIG_EXT4_FS=y | s\n"
-                                   "module_xfs | CONFIG_XFS_FS=y | s\n"
-                                   "kvm | not a kernel option: host | h\n",
+// A table the parser rejects is a problem here, whatever the vocabulary.
+TEST(KernelConfigTest, ATableThatDoesNotParseIsAProblem) {
+  EXPECT_THAT(KernelConfigProblems("kvm | not a kernel option: host | h\n",
                                    kSmallNeeds),
-              ElementsAre(::testing::HasSubstr("kvm is out of order")));
-}
-
-TEST(KernelConfigTest, AMalformedOptionFails) {
-  for (std::string_view options :
-       {"CONFIG_foo=y", "CONFIG_X=n", "CONFIG_X", "CONFIG_X=yes", "X=y",
-        "CONFIG_X=y  CONFIG_Y=y", "CONFIG_X=y,CONFIG_Y=y", ""}) {
-    EXPECT_THAT(KernelConfigProblems(
-                    absl::StrCat(
-                        "baseline | ", options, " | s\nkvm | not a kernel ",
-                        "option: host | h\nmodule_xfs | CONFIG_XFS_FS=y | s\n"),
-                    kSmallNeeds),
-                ::testing::Contains(::testing::HasSubstr("line 1")))
-        << options;
-  }
-}
-
-TEST(KernelConfigTest, ANotAKernelOptionRowNeedsAReason) {
-  for (std::string_view options :
-       {"not a kernel option",
-        "not a kernel option:", "not a kernel option: "}) {
-    EXPECT_THAT(
-        KernelConfigProblems(
-            absl::StrCat("baseline | CONFIG_EXT4_FS=y | s\nkvm | ", options,
-                         " | h\nmodule_xfs | CONFIG_XFS_FS=y | s\n"),
-            kSmallNeeds),
-        ElementsAre(::testing::HasSubstr("kvm")))
-        << options;
-  }
-}
-
-TEST(KernelConfigTest, ARowWithoutASourceOrWithAnExtraFieldFails) {
-  EXPECT_THAT(KernelConfigProblems(
-                  absl::StrCat(kSmallTable, "x | CONFIG_A=y\n"), kSmallNeeds),
-              Not(IsEmpty()));
-  EXPECT_THAT(KernelConfigProblems("baseline | CONFIG_A=y | s | extra\n", {}),
-              Not(IsEmpty()));
-}
-
-// The header promises options sorted, with none repeated, and a row that
-// lists an option the baseline has.
-TEST(KernelConfigTest, OptionsOutOfOrderOrRepeatedFail) {
-  for (std::string_view options :
-       {"CONFIG_XFS_FS=y CONFIG_BLOCK=y", "CONFIG_BLOCK=y CONFIG_BLOCK=y",
-        "CONFIG_BLOCK=m CONFIG_BLOCK=y"}) {
-    EXPECT_THAT(
-        KernelConfigProblems(
-            absl::StrCat("baseline | CONFIG_EXT4_FS=y | s\nkvm | not a ",
-                         "kernel option: host | h\nmodule_xfs | ", options,
-                         " | s\n"),
-            kSmallNeeds),
-        ElementsAre(::testing::HasSubstr("module_xfs")))
-        << options;
-  }
-}
-
-TEST(KernelConfigTest, ARowRepeatingABaselineOptionFails) {
-  EXPECT_THAT(
-      KernelConfigProblems(
-          "baseline | CONFIG_BLOCK=y CONFIG_EXT4_FS=y | s\nkvm | not a kernel "
-          "option: host | h\nmodule_xfs | CONFIG_BLOCK=y CONFIG_XFS_FS=y | "
-          "s\n",
-          kSmallNeeds),
-      ElementsAre(::testing::HasSubstr("CONFIG_BLOCK")));
-  // =m of an option the baseline has as =y is the same option.
-  EXPECT_THAT(
-      KernelConfigProblems(
-          "baseline | CONFIG_BLOCK=y | s\nkvm | not a kernel option: host | "
-          "h\nmodule_xfs | CONFIG_BLOCK=m CONFIG_XFS_FS=y | s\n",
-          kSmallNeeds),
-      ElementsAre(::testing::HasSubstr("CONFIG_BLOCK")));
+              ElementsAre(::testing::HasSubstr("baseline")));
 }
 
 // A test that needs a second CPU does not fit anywhere: unlike cpus_faster,
@@ -2020,11 +1821,17 @@ TEST_F(RealTreeTest, TheFitToolRefusesAMissingOrEmptyInput) {
 std::map<std::string, std::set<std::string>> OptionsOf(
     const std::string &table) {
   std::map<std::string, std::set<std::string>> options;
-  for (std::string_view line : absl::StrSplit(table, '\n')) {
-    if (line.empty() || line.front() == '#') continue;
-    std::vector<std::string> fields = absl::StrSplit(line, " | ");
-    for (std::string_view option : absl::StrSplit(fields[1], ' ')) {
-      options[fields[0]].insert(std::string(option));
+  absl::StatusOr<dcfs::need_fragment::Table> parsed =
+      dcfs::need_fragment::ParseTable(table);
+  if (!parsed.ok()) {
+    ADD_FAILURE() << parsed.status();
+    return options;
+  }
+  for (const auto &[need, settings] : *parsed) {
+    options[need];
+    for (const dcfs::need_fragment::Setting &setting : settings) {
+      options[need].insert(
+          absl::StrCat(setting.name, "=", std::string(1, setting.value)));
     }
   }
   return options;

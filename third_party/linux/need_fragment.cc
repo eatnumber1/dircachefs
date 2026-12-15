@@ -103,10 +103,71 @@ absl::StatusOr<std::vector<Setting>> Merge(
   return out;
 }
 
+// The settings of the options field of `need`'s row: either `not a kernel
+// option: <reason>`, which has none, or single-space separated tokens, sorted
+// and each option once.
+absl::StatusOr<std::vector<Setting>> ParseOptions(const std::string &need,
+                                                  std::string_view options) {
+  std::vector<Setting> settings;
+  if (options.starts_with(kNotAnOption)) {
+    options.remove_prefix(kNotAnOption.size());
+    if (!absl::ConsumePrefix(&options, ":") ||
+        absl::StripAsciiWhitespace(options).empty()) {
+      return InvalidArgumentErrorBuilder()
+             << "need " << need
+             << " is not a kernel option and gives no reason: write `not a "
+                "kernel option: <reason>`";
+    }
+    return settings;
+  }
+  std::string_view last;
+  for (std::string_view token : absl::StrSplit(options, ' ')) {
+    ASSIGN_OR_RETURN(Setting setting,
+                     ParseSetting(token, absl::StrCat("need ", need)));
+    if (token < last) {
+      return InvalidArgumentErrorBuilder()
+             << "need " << need << ": " << token
+             << " is out of order: sort the options";
+    }
+    last = token;
+    if (std::ranges::any_of(settings, [&](const Setting &have) {
+          return have.name == setting.name;
+        })) {
+      return InvalidArgumentErrorBuilder()
+             << "need " << need << " lists " << setting.name << " twice";
+    }
+    settings.push_back(std::move(setting));
+  }
+  return settings;
+}
+
+// An error unless the table has a baseline row and no other row lists an
+// option the baseline has.
+absl::Status CheckAgainstBaseline(const Table &table) {
+  auto baseline = table.find(kBaseline);
+  if (baseline == table.end()) {
+    return InvalidArgumentErrorBuilder() << "the table has no baseline row";
+  }
+  for (const auto &[need, settings] : table) {
+    if (need == kBaseline) continue;
+    for (const Setting &setting : settings) {
+      if (std::ranges::any_of(baseline->second, [&](const Setting &base) {
+            return base.name == setting.name;
+          })) {
+        return InvalidArgumentErrorBuilder()
+               << "need " << need << " lists " << setting.name
+               << ", which baseline has";
+      }
+    }
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 absl::StatusOr<Table> ParseTable(std::string_view text) {
   Table table;
+  std::string_view previous;
   for (std::string_view line : DataLines(text)) {
     std::vector<std::string_view> fields = absl::StrSplit(line, '|');
     if (fields.size() != kRowFields) {
@@ -115,20 +176,27 @@ absl::StatusOr<Table> ParseTable(std::string_view text) {
     }
     std::string need(absl::StripAsciiWhitespace(fields[0]));
     std::string_view options = absl::StripAsciiWhitespace(fields[1]);
-    std::vector<Setting> settings;
-    if (!options.starts_with(kNotAnOption)) {
-      for (std::string_view token :
-           absl::StrSplit(options, ' ', absl::SkipEmpty())) {
-        ASSIGN_OR_RETURN(Setting setting,
-                         ParseSetting(token, absl::StrCat("need ", need)));
-        settings.push_back(std::move(setting));
-      }
+    if (need.empty()) {
+      return InvalidArgumentErrorBuilder()
+             << "row \"" << line << "\" has no need";
     }
+    if (options.empty() || absl::StripAsciiWhitespace(fields[2]).empty()) {
+      return InvalidArgumentErrorBuilder()
+             << "need " << need << " has no options or no source";
+    }
+    if (line < previous) {
+      return InvalidArgumentErrorBuilder()
+             << "need " << need << " is out of order: sort the rows";
+    }
+    previous = line;
+    ASSIGN_OR_RETURN(std::vector<Setting> settings,
+                     ParseOptions(need, options));
     if (!table.emplace(need, std::move(settings)).second) {
       return InvalidArgumentErrorBuilder()
              << "need " << need << " has two rows";
     }
   }
+  RETURN_IF_ERROR(CheckAgainstBaseline(table));
   return table;
 }
 

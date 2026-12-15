@@ -29,8 +29,14 @@ struct Setting {
 // "is not a kernel option" has no settings.
 using Table = absl::btree_map<std::string, std::vector<Setting>>;
 
-// The table in `text`. An error for a row that does not have three fields, a
-// token that is not CONFIG_[A-Z0-9_]+=y or =m, or a need named twice.
+// The table in `text`, held to every rule of the file's header that is a
+// property of the file alone (tools/test_needs_test adds the rules that need
+// the vocabulary of needs). An error, naming the need, for a row that does not
+// have three non-empty fields; a token that is not CONFIG_[A-Z0-9_]+=y or =m,
+// or options not separated by single spaces; `not a kernel option` without
+// `: <reason>`; rows or options out of order; a need named twice or an option
+// listed twice; an option of the baseline repeated in another row; or no
+// baseline row.
 absl::StatusOr<Table> ParseTable(std::string_view text);
 
 // The needs of a file of `need | why` rows (test/qemu/uml_provides.txt), in
