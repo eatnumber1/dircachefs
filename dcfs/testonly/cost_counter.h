@@ -23,10 +23,14 @@
 // idle: "ended.<OP> <n>", the requests of an opcode whose CheckRequestEnd
 // has run (request.<OP> counts them at their begin), and "lookup_nodes <n>",
 // the inodes the daemon holds a kernel lookup for (Bookkeeping::
-// LookupEntries: an entry leaves lookups_ with its last lookup). The count is
-// the bookkeeping's at the moment of the write: read live within a request
-// (its reply is written after the handler made its lookups) and as the last
-// end left it between requests. An end always writes: it changed ended.<OP>.
+// LookupEntries: an entry leaves lookups_ with its last lookup); and
+// "root_lookups <n>", the mount root's (nodeid 1) own count there, 0 when it
+// has none: the kernel never forgets the root while mounted, so a LOOKUP of
+// ".." that reached it leaves one that no FORGET ends before the unmount.
+// The counts are the bookkeeping's at the moment of the write: read live within
+// a request (its reply is written after the handler made its lookups) and as
+// the last end left it between requests. An end always writes: it changed
+// ended.<OP>.
 //
 // The invariant checker's own statements (InvariantChecker::kSqlMarker) are
 // left out: what is counted is what the daemon itself costs.
@@ -138,6 +142,8 @@ class CostCounter final : public ProtocolEvents {
   void Write() const;
   // The inodes with a kernel lookup now (see the top of this file).
   int64_t LookupNodes() const;
+  // The root's (nodeid 1) lookup count now, 0 when it has no entry.
+  int64_t RootLookups() const;
 
   absl::optional_ref<const FileDescriptor> dir_;
   std::string name_;
@@ -148,6 +154,7 @@ class CostCounter final : public ProtocolEvents {
   // and CheckRequestEnd; null otherwise), and the count its last end saw.
   const events::Bookkeeping *in_request_ = nullptr;
   int64_t lookup_nodes_ = 0;
+  int64_t root_lookups_ = 0;
 };
 
 // The cost counter for the counters file `path` (empty: none, a counter that

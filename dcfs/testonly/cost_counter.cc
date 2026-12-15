@@ -33,6 +33,17 @@
 
 namespace dcfs::testonly {
 
+namespace {
+
+// FUSE_ROOT_ID: the mount root's nodeid (fuse(4)).
+constexpr events::Ino kRootNodeId = 1;
+
+int64_t RootLookupsOf(const events::Bookkeeping &fs) {
+  return static_cast<int64_t>(fs.Lookups(kRootNodeId).value_or(0));
+}
+
+}  // namespace
+
 void CostCounter::SqliteStep(std::string_view sql) {
   if (sql.starts_with(InvariantChecker::kSqlMarker)) return;
   ++counts_.steps;
@@ -67,6 +78,7 @@ void CostCounter::CheckRequestEnd(Context &ctx, const events::Bookkeeping &fs,
                                   const events::Request &request) {
   ++counts_.ended[std::string(OpName(request.op))];
   lookup_nodes_ = static_cast<int64_t>(fs.LookupEntries());
+  root_lookups_ = RootLookupsOf(fs);
   in_request_ = nullptr;
   if (publishing_ == Publishing::kEveryRequest) Write();
 }
@@ -76,6 +88,7 @@ void CostCounter::CheckRunStarted(Context &ctx) { Write(); }
 void CostCounter::CheckDestroyed(Context & /*ctx*/,
                                  const events::Bookkeeping &fs) {
   lookup_nodes_ = static_cast<int64_t>(fs.LookupEntries());
+  root_lookups_ = RootLookupsOf(fs);
   Write();
 }
 
@@ -119,6 +132,10 @@ int64_t CostCounter::LookupNodes() const {
              : lookup_nodes_;
 }
 
+int64_t CostCounter::RootLookups() const {
+  return in_request_ != nullptr ? RootLookupsOf(*in_request_) : root_lookups_;
+}
+
 std::string CostCounter::Text() const {
   // Every opcode has its line from the start: a line that is there says
   // nothing of whether its request came. Values are plain decimals, as any
@@ -144,6 +161,7 @@ std::string CostCounter::Text() const {
     absl::StrAppendFormat(&text, "ended.%s %d\n", op, n);
   }
   absl::StrAppendFormat(&text, "lookup_nodes %d\n", LookupNodes());
+  absl::StrAppendFormat(&text, "root_lookups %d\n", RootLookups());
   return text;
 }
 
