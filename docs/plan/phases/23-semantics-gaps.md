@@ -734,7 +734,22 @@ its permission rule must come out as they do natively.
 
 Owner: dcfs-implementer, after 25.34 merges.
 
-## 23.13 Stubs for submounts and btrfs subvolumes present at start (russ, 2026-10-17; queued; M2, required for M3)
+## 23.13 Stubs for submounts and btrfs subvolumes present at start (russ, 2026-10-17; superseded 2026-12-15)
+
+**Superseded (russ, 2026-12-15):** "I think we can remove all of that,
+including the mount rejection. Since dcfs is (or will be?) going to make a
+copy of the mount in a namespace, it doesn't matter if there's submounts.
+The only thing that will come with it then is subvolumes (which we should
+test!), and needs to get deterministic stubs (no longer in the database)
+per the plan. Under that model, dcfs just always mounts against a
+filesystem's directory, not a vfs directory. Then the administrator can
+set up bind mounts over dcfs to create whatever hierarchy they want." So
+23.13a, b and c (reconcile at start, or on mount events) are not done.
+The work is design.md's non-recursive clone of SOURCE (F1346; F1446 item
+3): derived subvolume identity, no stubs table, no `RefuseMountsBelow`,
+with tests of subvolumes (cold and warm) and the acceptance test of the
+deployment with the administrator's binds over dcfs. The text below is
+kept as history.
 
 russ (2026-10-17): "I do want stubs for both subvolumes and submounts
 present at start to be supported, as that's my real-world usecase. It's a
