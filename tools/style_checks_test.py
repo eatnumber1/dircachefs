@@ -13,7 +13,9 @@ Arguments: allowlist=PATH thin_allowlist=PATH (the sites of
 thin_syscall_twin, 25.57) tidy_config=PATH macros=PATH (the approved
 macros: an allowance macro-usage no longer reports fails, 25.64), the matcher
 files (*.query; thin_syscall_twin.query's list of names is checked against the
-door functions), then the output files.
+door functions), then the output files and each package's `*.expected.txt`,
+the files every C++ target needs analysed: a target with none (a
+constrained one the aspect never saw) fails by name.
 """
 
 import sys
@@ -21,7 +23,7 @@ import unittest
 
 import style_checks
 
-ARGS = {"outputs": [], "sources": []}
+ARGS = {"outputs": [], "sources": [], "expected": []}
 
 
 class StyleChecksTest(unittest.TestCase):
@@ -41,9 +43,14 @@ class StyleChecksTest(unittest.TestCase):
         for path in ARGS["sources"]:
             with open(path, encoding="utf-8") as f:
                 sources[style_checks.normalize(path)] = f.read()
+        expected = ""
+        for path in ARGS["expected"]:
+            with open(path, encoding="utf-8") as f:
+                expected += f.read()
         problems, report = style_checks.run(ARGS["outputs"], allowlist,
                                             tidy_config, sources, macros,
-                                            thin_allowlist, twin_query)
+                                            thin_allowlist, twin_query,
+                                            expected)
         print("\n".join(report))
         if problems:
             self.fail("\n" + "\n".join(problems))
@@ -62,6 +69,9 @@ def main():
             ARGS["twin_query"] = arg
         elif arg.endswith(".query"):
             continue
+        elif arg.endswith(".expected.txt"):
+            # What each package's style_findings wants analysed (25.21).
+            ARGS["expected"].append(arg)
         elif arg.endswith((".cc", ".h")):
             ARGS["sources"].append(arg)
         elif arg.endswith(".flags.txt"):

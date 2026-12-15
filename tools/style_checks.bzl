@@ -33,6 +33,7 @@ load("@rules_cc//cc:action_names.bzl", "CPP_COMPILE_ACTION_NAME")
 load("@rules_cc//cc:find_cc_toolchain.bzl", "find_cpp_toolchain", "use_cc_toolchain")
 load("@rules_cc//cc/common:cc_common.bzl", "cc_common")
 load("@rules_cc//cc/common:cc_info.bzl", "CcInfo")
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
 
 StyleInfo = provider(
     doc = "The clang-tidy and clang-query outputs of a target.",
@@ -214,7 +215,13 @@ style_aspect = aspect(
 )
 
 def _findings_impl(ctx):
-    outputs = depset(ctx.files.sources, transitive = [t[StyleInfo].outputs for t in ctx.attr.targets])
+    expected = ctx.actions.declare_file(ctx.label.name + ".expected.txt")
+    ctx.actions.write(expected, "".join([l + "\n" for l in ctx.attr.expected]))
+    targets = ctx.attr.targets
+    outputs = depset(
+        ctx.files.sources + [expected],
+        transitive = [t[StyleInfo].outputs for t in targets],
+    )
     return [DefaultInfo(files = outputs, runfiles = ctx.runfiles(transitive_files = outputs))]
 
 style_findings = rule(
@@ -226,6 +233,11 @@ style_findings = rule(
             providers = [CcInfo],
         ),
         "tidy": attr.string(default = "yes", values = ["yes", "no"]),
+        "expected": attr.string_list(
+            doc = "`//pkg:target path` for each file of each C++ target " +
+                  "of the package: tools/style_checks_test.py fails for " +
+                  "one no output covers (25.21).",
+        ),
         "sources": attr.label_list(
             allow_files = [".cc", ".h"],
             doc = "Every source and header of the package, for the NOLINT gate (25.30).",
@@ -234,18 +246,118 @@ style_findings = rule(
     doc = "The clang-tidy and clang-query outputs for each of `targets`, and the sources.",
 )
 
+def _build_of(name, compatible):
+    """The build a target's `target_compatible_with` holds in: "" for the one
+    the checks run in (a plain build, in which every select on the sanitizer
+    and coverage settings takes its default arm), else "asan" or "ubsan".
+    `compatible` is the attribute as existing_rules() returns it: a list, or
+    a select, which prints as
+    select({Label("//test/qemu:asan_build"): (),
+            Label("//conditions:default"): (...)})."""
+    text = str(compatible)
+    if not text.startswith("select("):
+        fail("%s: target_compatible_with %s holds in no build" % (name, text))
+    arms = text.removeprefix("select({").removesuffix("})").split("): ")
+    holds = [
+        arm.split('"')[-2]
+        for i, arm in enumerate(arms[:-1])
+        if arms[i + 1].startswith("()")
+    ]
+    if "//conditions:default" in holds:
+        return ""
+    for key, build in (
+        ("//test/qemu:asan_build", "asan"),
+        ("//test/qemu:ubsan_build", "ubsan"),
+    ):
+        if key in holds:
+            return build
+    fail("%s: target_compatible_with %s holds in no build style_findings " %
+         (name, text) + "knows (plain, asan, ubsan)")
+
+# What --config=asan and --config=ubsan (.bazelrc) pass the compiler: the
+# `build:asan --copt` and `build:ubsan --copt` lines, in order.
+# //tools:style_checks_self_check_test fails if this drifts from .bazelrc.
+_SANITIZER_COPTS = {
+    "asan": [
+        "-fsanitize=address",
+        "-DADDRESS_SANITIZER",
+        "-O1",
+        "-g",
+        "-fno-omit-frame-pointer",
+    ],
+    "ubsan": [
+        "-fsanitize=undefined",
+        "-fsanitize=vptr",
+        "-fno-sanitize-recover=all",
+        "-O1",
+        "-g",
+        "-fno-omit-frame-pointer",
+    ],
+}
+
+# The attributes of a C++ target that decide its compile action's flags and
+# headers; a shadow copies them.
+_SHADOW_ATTRS = (
+    "srcs",
+    "hdrs",
+    "textual_hdrs",
+    "deps",
+    "implementation_deps",
+    "copts",
+    "defines",
+    "local_defines",
+    "includes",
+    "include_prefix",
+    "strip_include_prefix",
+)
+
+def _shadow(r, build):
+    """A cc_library with the sources, dependencies and flags of the target
+    `r` (as existing_rules() returns it) and no `target_compatible_with`: the
+    aspect analyses that instead of the target, which Bazel would refuse to
+    build in a configuration it is incompatible with (asan_runtime_test holds
+    only under --config=asan). Not what the target's own features and linkopts
+    say, which no compile action reads.
+
+    These are analysis shadows for the style checks, not real build targets,
+    but they are cc_libraries like any other: `bazel build //...` and the
+    gate's AFTER compile them in a plain build, with the sanitizer's flags."""
+    name = r["name"] + "_style_shadow"
+    attrs = {a: r[a] for a in _SHADOW_ATTRS if r.get(a)}
+    copts = attrs.get("copts", [])
+    if type(copts) != "select":
+        copts = list(copts)
+    attrs["copts"] = _SANITIZER_COPTS[build] + copts
+    cc_library(name = name, testonly = True, **attrs)
+    return ":" + name
+
+def _path_of(label):
+    """The workspace path of a source label of this package."""
+    label = label.removeprefix(":").lstrip("@")
+    if label.startswith("//"):
+        label = label[2:].replace(":", "/")
+        return label
+    pkg = native.package_name()
+    return pkg + "/" + label if pkg else label
+
 def style_findings_here(name = "style_findings", tidy = "yes"):
     """style_findings over every C++ target declared above this call.
 
     Put it last in a BUILD file: it reads the targets of the package so far,
-    so a target added later in the file is not covered. Left out:
+    so a target added later in the file is not covered. Every target is
+    analysed whatever its `target_compatible_with`: Bazel refuses to build a
+    target that depends on an incompatible one. A target whose constraint holds
+    in the configuration the checks run in (every HOST_ONLY_* of
+    test/qemu/host_only.bzl holds in a plain build) is analysed as it is. One
+    that holds only elsewhere (asan_runtime_test, which needs --config=asan)
+    is analysed through a `<name>_style_shadow` cc_library with its sources,
+    deps and flags, the sanitizer's among them, and no constraint. A
+    constraint of another shape fails the loading of the package. Left out is
+    only:
 
-    - a target with a `target_compatible_with`: Bazel refuses to build a
-      target that depends on one that is incompatible with the configuration
-      (the sanitizer-runtime tests of //dcfs, asan_runtime_test and
-      ubsan_runtime_test, are therefore not analysed);
     - a target with the same `srcs` (the same `hdrs`, if it has no `srcs`)
-      as an earlier one: the fault-injection variants of a test build one
+      as an earlier one (tools/style_checks_test.py checks the outputs cover
+      its files): the fault-injection variants of a test build one
       source against different deps, and
       analysing it again would repeat the findings at the cost of minutes
       (dir_cache_fs_test.cc is 7800 lines, built into four targets).
@@ -253,6 +365,7 @@ def style_findings_here(name = "style_findings", tidy = "yes"):
     seen = {}
     targets = []
     sources = {}
+    expected = []
     for r in native.existing_rules().values():
         if r["kind"] not in _KINDS:
             continue
@@ -262,8 +375,19 @@ def style_findings_here(name = "style_findings", tidy = "yes"):
         for f in list(r.get("srcs") or []) + list(r.get("hdrs") or []):
             if f.endswith((".cc", ".h")):
                 sources[f] = True
+        ccs = [f for f in r.get("srcs") or [] if f.endswith(".cc")]
+        hs = [f for f in r.get("hdrs") or [] if f.endswith(".h")]
+        label = "//%s:%s" % (native.package_name(), r["name"])
+        literal = (".cc", ".h", ".c")
+        if [f for f in r.get("srcs") or [] if not f.endswith(literal)]:
+            # A generated source has no name here: any output of the target.
+            expected.append(label + " *")
+        else:
+            for f in ccs or hs:
+                expected.append("%s %s" % (label, _path_of(f)))
+        build = ""
         if r.get("target_compatible_with"):
-            continue
+            build = _build_of(r["name"], r["target_compatible_with"])
 
         # Header-only libraries all have `srcs = None`: tell them apart by
         # their headers, or only the first of a package is analysed.
@@ -271,12 +395,13 @@ def style_findings_here(name = "style_findings", tidy = "yes"):
         if key in seen:
             continue
         seen[key] = True
-        targets.append(":" + r["name"])
+        targets.append(_shadow(r, build) if build else ":" + r["name"])
     style_findings(
         name = name,
         targets = targets,
         tidy = tidy,
         sources = sorted(sources.keys()),
+        expected = expected,
         testonly = True,
         visibility = ["//tools:__pkg__"],
     )

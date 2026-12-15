@@ -539,5 +539,51 @@ class FixtureTest(unittest.TestCase):
         self.assertFalse([r for r in report if "macro-usage" in r], report)
 
 
+class UnanalysedTargetTest(unittest.TestCase):
+    """A C++ target the aspect never saw fails by name (25.21)."""
+
+    EXPECTED = ("//dcfs:a dcfs/a.cc\n//dcfs:a_variant dcfs/a.cc\n"
+                "//dcfs:ubsan_test dcfs/ubsan_test.cc\n")
+
+    def test_a_target_with_no_output_is_named(self):
+        problems = style_checks.unanalysed_problems(
+            self.EXPECTED, ["dcfs/_style/a/dcfs/a.cc.query.txt"])
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("//dcfs:ubsan_test", problems[0])
+        self.assertIn("dcfs/ubsan_test.cc", problems[0])
+
+    def test_a_target_with_the_sources_of_an_analysed_one_is_covered(self):
+        problems = style_checks.unanalysed_problems(
+            "//dcfs:a dcfs/a.cc\n//dcfs:a_variant dcfs/a.cc\n",
+            ["bazel-out/k8-fastbuild/bin/dcfs/_style/a/dcfs/a.cc.query.txt"])
+        self.assertEqual([], problems)
+
+
+class SanitizerCoptsTest(unittest.TestCase):
+    """The shadows' sanitizer flags are .bazelrc's (style_checks.bzl)."""
+
+    BZL = ('_SANITIZER_COPTS = {"asan": ["-fsanitize=address", "-g"],'
+           ' "ubsan": ["-fsanitize=undefined"]}\n')
+    RC = ("build:asan --copt -fsanitize=address\nbuild:asan --copt -g\n"
+          "build:asan --linkopt -x\nbuild:ubsan --copt -fsanitize=undefined\n")
+
+    def test_matching_lines_pass(self):
+        self.assertEqual([], style_checks.sanitizer_copt_problems(
+            self.BZL, self.RC))
+
+    def test_a_differing_copt_is_named(self):
+        rc = self.RC.replace("-fsanitize=undefined", "-fsanitize=vptr")
+        problems = style_checks.sanitizer_copt_problems(self.BZL, rc)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("ubsan", problems[0])
+
+    def test_the_repository_agrees(self):
+        with open(os.environ["STYLE_BZL"], encoding="utf-8") as f:
+            bzl = f.read()
+        with open(os.environ["BAZELRC"], encoding="utf-8") as f:
+            rc = f.read()
+        self.assertEqual([], style_checks.sanitizer_copt_problems(bzl, rc))
+
+
 if __name__ == "__main__":
     unittest.main()

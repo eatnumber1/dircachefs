@@ -562,13 +562,84 @@ def run_scoped(output_paths, scope, allowlist_text, tidy_config_text, sources,
                     stale_suffixes=(".cc",)))
 
 
+def bazelrc_copts(bazelrc_text, config):
+    """The `build:<config> --copt X` lines of .bazelrc, in order."""
+    prefix = "build:%s --copt " % config
+    return [line[len(prefix):].strip()
+            for line in bazelrc_text.splitlines()
+            if line.startswith(prefix)]
+
+
+def sanitizer_copt_problems(bzl_text, bazelrc_text):
+    """style_checks.bzl's _SANITIZER_COPTS, which the shadows of a target
+    that holds only in a sanitizer build compile with, must be the copt lines
+    of .bazelrc's build:asan and build:ubsan: a drift analyses with stale
+    flags."""
+    import ast
+    table = None
+    for node in ast.parse(bzl_text).body:
+        if (isinstance(node, ast.Assign) and
+                [t.id for t in node.targets if isinstance(t, ast.Name)] ==
+                ["_SANITIZER_COPTS"]):
+            table = ast.literal_eval(node.value)
+    if table is None:
+        return ["style_checks.bzl has no _SANITIZER_COPTS"]
+    return ["style_checks.bzl's _SANITIZER_COPTS[%r] is %s, but .bazelrc's "
+            "build:%s --copt lines are %s" %
+            (config, table.get(config), config,
+             bazelrc_copts(bazelrc_text, config))
+            for config in ("asan", "ubsan")
+            if table.get(config) != bazelrc_copts(bazelrc_text, config)]
+
+
+def analysed_files(output_paths):
+    """The source files that have a clang-query output among `output_paths`
+    (`<package>/_style/<target>/<file>.query.txt`)."""
+    files = set()
+    for path in output_paths:
+        path = normalize(path)
+        marker = "/_style/"
+        if not path.endswith(".query.txt") or marker not in path:
+            continue
+        rest = path.split(marker, 1)[1]
+        if "/" in rest:
+            target, name = rest.split("/", 1)
+            files.add(name[:-len(".query.txt")])
+            files.add("*" + target)
+    return files
+
+
+def unanalysed_problems(expected_text, output_paths):
+    """A problem for each C++ target with a source file that no output covers
+    (25.21): a target the aspect never saw is a gap in the check, however it
+    came about. `expected_text` has a line `//pkg:target path` per file that
+    style_findings_here wants analysed (a .cc file, or the headers of a
+    target with no .cc file; `*` for a target with a generated source, any
+    output of the target); a target built from the same sources as an
+    analysed one is covered by that one's outputs."""
+    have = analysed_files(output_paths)
+    missing = {}
+    for line in expected_text.splitlines():
+        if not line.strip():
+            continue
+        label, _, path = line.partition(" ")
+        if path == "*":
+            path = "*" + label.rpartition(":")[2]
+        if path not in have:
+            missing.setdefault(label, []).append(path)
+    return ["%s is not analysed by the style checks "
+            "(no clang-query output for %s)" % (label, ", ".join(sorted(paths)))
+            for label, paths in sorted(missing.items())]
+
+
 def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text,
-        thin_allowlist_text, twin_query_text=None):
+        thin_allowlist_text, twin_query_text=None, expected_text=""):
     """(problems, report lines). `sources` is {path: text} of our C++;
     `macros_text` is tools/approved_macros.txt (25.64);
     `thin_allowlist_text` is tools/thin_syscall_twin_sites.txt (25.57);
     `twin_query_text`, if given, is thin_syscall_twin.query, whose list of
-    names is checked against the door functions' calls."""
+    names is checked against the door functions' calls; `expected_text` lists
+    the files every C++ target needs analysed (unanalysed_problems)."""
     reported = set()
     for path in output_paths:
         if path.endswith(".macros.txt"):
@@ -584,6 +655,7 @@ def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text,
                 compare(enforced, parse_allowlist(allowlist_text)) +
                 compare(thin, parse_allowlist(thin_allowlist_text),
                         THIN_TWIN_ALLOWLIST, THIN_TWIN_FIX))
+    problems += unanalysed_problems(expected_text, output_paths)
     if twin_query_text is not None:
         problems += twin_list_problems(twin_query_text,
                                        door_called_names(findings))

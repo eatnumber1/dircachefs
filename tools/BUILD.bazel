@@ -2093,6 +2093,14 @@ py_test(
     name = "style_checks_self_check_test",
     size = "small",
     srcs = ["style_checks_self_check_test.py"],
+    data = [
+        "style_checks.bzl",
+        "//:.bazelrc",
+    ],
+    env = {
+        "BAZELRC": "$(rootpath //:.bazelrc)",
+        "STYLE_BZL": "$(rootpath style_checks.bzl)",
+    },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":style_checks_lib"],
 )

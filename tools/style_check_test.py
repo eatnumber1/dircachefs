@@ -411,7 +411,7 @@ def main():
             ARGS[key] = value
         elif arg.endswith((".tidy.txt", ".query.txt")):
             ARGS["outputs"].append(arg)
-        elif arg.endswith((".flags.txt", ".macros.txt")):
+        elif arg.endswith((".flags.txt", ".macros.txt", ".expected.txt")):
             continue
         elif arg.endswith(".cc"):
             ARGS["sources"].append(arg)
