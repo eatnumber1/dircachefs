@@ -40,9 +40,7 @@ constexpr std::string_view kRootsFile = "tools/test_roots.bzl";
 constexpr std::string_view kRootsOpen = "TEST_ROOT_PACKAGES = [";
 constexpr std::string_view kEveryTest = "name = \"every_test\"";
 
-std::string Env(std::string_view name) {
-  return tools::TestVariable(name).value_or("");
-}
+std::string Env(std::string_view name) { return tools::RequiredVariable(name); }
 
 // The output of `argv` when it exits 0; the exit code and output otherwise.
 absl::StatusOr<std::string> Capture(ProcessRunner &runner,

@@ -2453,8 +2453,43 @@ cc_library(
     deps = [
         ":environment",
         "@absl//absl/container:flat_hash_map",
-        "@absl//absl/log",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+    ],
+)
+
+cc_test(
+    name = "test_environment_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["test_environment_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# guest_test_graph on graphs and trees of its own.
+cc_test(
+    name = "guest_test_graph_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest_test_graph_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":guest_test_graph",
+        ":test_environment",
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
 

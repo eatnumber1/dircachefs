@@ -9,11 +9,32 @@
 #include <string>
 #include <string_view>
 
+#include "absl/container/flat_hash_map.h"
+#include "absl/status/statusor.h"
+
 namespace dcfs::tools {
 
+// The value of `name` in `environment` as ReadEnvironment returned it:
+// nullopt if it is not set, an error if the environment could not be read.
+absl::StatusOr<std::optional<std::string>> VariableOf(
+    const absl::StatusOr<absl::flat_hash_map<std::string, std::string>>
+        &environment,
+    std::string_view name);
+
+// `variable` as it is, or nullopt with a test failure if it is an error: an
+// environment that cannot be read is not an unset variable.
+std::optional<std::string> OrFail(
+    const absl::StatusOr<std::optional<std::string>> &variable);
+
 // The value of the variable `name` of this process, or nullopt if it is not
-// set (or the environment cannot be read).
+// set. A test failure if the environment cannot be read. For a variable a
+// test may find unset.
 std::optional<std::string> TestVariable(std::string_view name);
+
+// The value of a variable the test needs: a test failure if it is not set or
+// the environment cannot be read (the value is then empty). A check that
+// reads its input from it cannot pass without it.
+std::string RequiredVariable(std::string_view name);
 
 }  // namespace dcfs::tools
 

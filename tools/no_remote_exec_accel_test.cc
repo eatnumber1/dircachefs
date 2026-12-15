@@ -128,7 +128,7 @@ std::string CcCase(const std::vector<std::string> &deps = {}) {
 class FixtureTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    root_ = fs::path(dcfs::tools::TestVariable("TEST_TMPDIR").value_or("")) /
+    root_ = fs::path(dcfs::tools::RequiredVariable("TEST_TMPDIR")) /
             ::testing::UnitTest::GetInstance()->current_test_info()->name();
     fs::create_directories(root_ / "t");
   }

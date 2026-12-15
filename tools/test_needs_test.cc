@@ -9,6 +9,8 @@
 // Reads //tools:test_graph and the tree's sources and BUILD files from the
 // runfiles
 // (//tools:guest_test_sources, //tools:all_build_files).
+#include <sys/wait.h>
+
 #include <algorithm>
 #include <cstddef>
 #include <filesystem>
@@ -716,7 +718,7 @@ std::string Xml(const Guest &guest) {
 class FixtureTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    root_ = fs::path(dcfs::tools::TestVariable("TEST_TMPDIR").value_or("")) /
+    root_ = fs::path(dcfs::tools::RequiredVariable("TEST_TMPDIR")) /
             ::testing::UnitTest::GetInstance()->current_test_info()->name();
     fs::create_directories(root_ / "t");
   }
@@ -1343,6 +1345,19 @@ TEST_F(FixtureTest, AMalformedRowFails) {
                           "//t:a_test | real_time"));
 }
 
+// Three fields are not enough: the label has to be one, and the need and the
+// evidence have to be said.
+TEST(ParseRowsTest, ARowOfThreeFieldsStillNeedsALabelANeedAndEvidence) {
+  std::vector<std::string> problems;
+  EXPECT_THAT(ParseRows("a_test | real_time | e\n//t:a |  | e\n//t:a | r | \n",
+                        &problems),
+              IsEmpty());
+  EXPECT_THAT(problems, SizeIs(3));
+  problems.clear();
+  EXPECT_THAT(ParseRows("//t:a | real_time | e\n", &problems), SizeIs(1));
+  EXPECT_THAT(problems, IsEmpty());
+}
+
 // `need | options | source`: three fields.
 constexpr size_t kKernelRowFields = 3;
 
@@ -1666,7 +1681,7 @@ TEST(ShardTest, TheShardOfAnIdIsTheGuestsAwk) {
   if (!awk.has_value()) FAIL() << "XFSTESTS_SHARD_AWK is not set";
   if (!gawk.has_value()) FAIL() << "XFSTESTS_GAWK is not set";
   fs::path dir =
-      fs::path(dcfs::tools::TestVariable("TEST_TMPDIR").value_or("")) / "shard";
+      fs::path(dcfs::tools::RequiredVariable("TEST_TMPDIR")) / "shard";
   fs::create_directories(dir);
   for (std::string_view id :
        {"generic/650", "generic/001", "generic/476", "generic/999", "xfs/123",
@@ -1698,7 +1713,7 @@ TEST(ShardTest, TheShardOfAnIdIsTheGuestsAwk) {
 class ManualSuiteTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    root_ = fs::path(dcfs::tools::TestVariable("TEST_TMPDIR").value_or("")) /
+    root_ = fs::path(dcfs::tools::RequiredVariable("TEST_TMPDIR")) /
             ::testing::UnitTest::GetInstance()->current_test_info()->name();
     fs::create_directories(root_ / "p");
   }
@@ -1960,8 +1975,7 @@ TEST_F(RealTreeTest, TheFitToolRefusesAMissingOrEmptyInput) {
   std::optional<std::string> tool = dcfs::tools::TestVariable("TEST_NEEDS_FIT");
   if (!tool.has_value()) FAIL() << "TEST_NEEDS_FIT is not set";
   fs::path dir =
-      fs::path(dcfs::tools::TestVariable("TEST_TMPDIR").value_or("")) /
-      "fit_tool";
+      fs::path(dcfs::tools::RequiredVariable("TEST_TMPDIR")) / "fit_tool";
   fs::create_directories(dir);
   // Small inputs: the tool reads and parses each one on every run.
   std::vector<std::string> inputs = {Guests({Guest{.name = "a"}}),
@@ -1987,6 +2001,13 @@ TEST_F(RealTreeTest, TheFitToolRefusesAMissingOrEmptyInput) {
     return result->wait_status;
   };
   EXPECT_EQ(run(inputs, -1), 0);
+  // Too few arguments: the usage line and exit status 2.
+  absl::StatusOr<dcfs::ProgramRun> usage = dcfs::RunProgram(
+      *tool, std::vector<std::string>{*tool}, dcfs::Capture::kOutput);
+  ASSERT_THAT(usage, absl_testing::IsOk());
+  EXPECT_TRUE(WIFEXITED(usage->wait_status));
+  EXPECT_EQ(WEXITSTATUS(usage->wait_status), 2);
+  EXPECT_THAT(usage->output, ::testing::HasSubstr("usage: test_needs_fit"));
   for (int i = 0; i < kFitInputs; ++i) {
     std::vector<std::string> empty = inputs;
     empty[i] = "";

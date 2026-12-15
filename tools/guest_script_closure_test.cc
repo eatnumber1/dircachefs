@@ -77,10 +77,9 @@ std::set<std::string> ListOf(const std::string &archive, const fs::path &root) {
 class GuestScriptClosure : public ::testing::Test {
  protected:
   void SetUp() override {
-    root_ = fs::path(dcfs::tools::TestVariable("TEST_SRCDIR").value_or("")) /
-            dcfs::tools::TestVariable("TEST_WORKSPACE").value_or("");
-    rules_ =
-        ReadGraph(Slurp(dcfs::tools::TestVariable("TEST_GRAPH").value_or("")));
+    root_ = fs::path(dcfs::tools::RequiredVariable("TEST_SRCDIR")) /
+            dcfs::tools::RequiredVariable("TEST_WORKSPACE");
+    rules_ = ReadGraph(Slurp(dcfs::tools::RequiredVariable("TEST_GRAPH")));
     for (const auto &[label, rule] : rules_) {
       if (rule.kind == "sh_test" && guest_graph::IsGuestTest(rule) &&
           !absl::c_linear_search(rule.args, "--unit")) {
