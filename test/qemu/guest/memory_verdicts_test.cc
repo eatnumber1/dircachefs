@@ -20,6 +20,10 @@ constexpr int64_t kEntries = 50000;
 constexpr int64_t kLimit = 256;
 // A find that adds 3125 KiB over 50000 entries costs 64 bytes an entry.
 constexpr int64_t kGrew = 3125;
+// What kGrew comes to per entry: 3125 KiB * 1024 / 50000.
+constexpr int64_t kBytesPerEntry = 64;
+// find-grows-rss needs more than a hundredth of a KiB per entry.
+constexpr int64_t kEntriesPerKib = 100;
 constexpr int64_t kGrewTooMuch = 20000;
 constexpr int64_t kGrewTooLittle = 500;
 // The first half adds 600 KiB, the second 100 (a sixth).
@@ -65,7 +69,7 @@ TEST(MemoryVerdictsTest, TheVerdictsComeInTheOrderOfTheScript) {
 }
 
 TEST(MemoryVerdictsTest, BytesPerInodeIsWhatTheFindAddedOverTheEntries) {
-  EXPECT_EQ(BytesPerInode(Measures()), 64);
+  EXPECT_EQ(BytesPerInode(Measures()), kBytesPerEntry);
 }
 
 TEST(MemoryVerdictsTest, AHealthyPlainRunPassesEveryVerdict) {
@@ -84,9 +88,9 @@ TEST(MemoryVerdictsTest, FindGrowsRssFailsWhenTheFindAddedNoMemory) {
 
 TEST(MemoryVerdictsTest, FindGrowsRssNeedsMoreThanAHundredthOfAKibPerEntry) {
   MemoryMeasures m = Measures();
-  m.grew_kib = kEntries / 100;
+  m.grew_kib = kEntries / kEntriesPerKib;
   EXPECT_EQ(Named(m, "find-grows-rss").kind, Kind::kFail);
-  m.grew_kib = kEntries / 100 + 1;
+  m.grew_kib = (kEntries / kEntriesPerKib) + 1;
   EXPECT_EQ(Named(m, "find-grows-rss").kind, Kind::kPass);
 }
 
@@ -100,9 +104,9 @@ TEST(MemoryVerdictsTest, BytesPerInodeFailsOverTheLimitInAPlainBuild) {
 
 TEST(MemoryVerdictsTest, BytesPerInodePassesAtTheLimit) {
   MemoryMeasures m = Measures();
-  m.bytes_per_inode_limit = 64;
+  m.bytes_per_inode_limit = kBytesPerEntry;
   EXPECT_EQ(Named(m, "bytes-per-inode").kind, Kind::kPass);
-  m.bytes_per_inode_limit = 63;
+  m.bytes_per_inode_limit = kBytesPerEntry - 1;
   EXPECT_EQ(Named(m, "bytes-per-inode").kind, Kind::kFail);
 }
 

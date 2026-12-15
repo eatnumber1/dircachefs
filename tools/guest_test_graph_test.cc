@@ -3,6 +3,8 @@
 // files it finds for a guest test and the CPUs it counts.
 #include "tools/guest_test_graph.h"
 
+#include <sys/types.h>
+
 #include <map>
 #include <string>
 #include <vector>
@@ -11,6 +13,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"

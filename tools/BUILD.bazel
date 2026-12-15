@@ -2485,6 +2485,7 @@ cc_test(
         ":guest_test_graph",
         ":test_environment",
         "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
         "//dcfs/testonly:files",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
