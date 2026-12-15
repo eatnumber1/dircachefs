@@ -45,9 +45,10 @@ the wording quoted.
   image).
 - **Two package sets for the test guests:** 78 Alpine origin packages (40
   carry a GPL term, 13 are LGPL only, 24 permissive only, 1 offers GPL or a
-  permissive licence) and 150 Debian `.deb`s (132 on disk, 128 with a
-  copyright file: 91 distinct files, 41 GPL, 12 LGPL, 38 permissive by
-  `Files: *`; 22 unread).
+  permissive licence) and 137 Debian trixie `.deb`s (all on disk,
+  132 with a copyright file: 93 distinct files, 41 GPL, 12 LGPL, 40
+  permissive by `Files: *`; the other 5 point at a package that has one;
+  none unread).
 - **7 CI inputs:** the four `actions/*` (MIT), osv-scanner's action and
   Bazelisk (Apache-2.0), the runner images (unverified).
 - **No GPL-only code is linked into dcfs** (only GPL-with-syscall-note
@@ -144,7 +145,7 @@ licence file was read there.
 | Input | Version | Licence as read | Where stated | Use |
 |---|---|---|---|---|
 | LLVM release (clang, lld, clang-tidy, llvm-nm, ...) | 22.1.8 (`LLVM-22.1.8-Linux-X64.tar.xz`) | Apache-2.0 WITH LLVM-exception | the headers carry the SPDX line (section 1); no LICENSE.TXT in the tarball | build tool; the runtime parts it supplies are in section 1 |
-| Toolchain runtime libraries (the `runtime_debs` of `llvm_distribution`, a set of its own, not the rootfs packages of section 4 although some names coincide: libgcc-s1, libstdc++6 12.2.0-14+deb12u1, libicu72, libxml2, liblzma5, zlib1g) | as pinned in `MODULE.bazel` | **unverified**: these debs are not read (libgcc-s1 and libstdc++6 have no `copyright` file of their own; GCC's runtime is GPL-3.0-or-later WITH GCC-exception-3.1 upstream, not read here) | | shared libraries the pinned clang needs to run: build tool only, never linked into dcfs |
+| Toolchain runtime libraries (the `runtime_debs` of `llvm_distribution`, a set of its own, not the trixie rootfs packages of section 4 although some names coincide; they are bookworm `.deb`s and did not move with the rootfs: libgcc-s1 and libstdc++6 12.2.0-14+deb12u1 of gcc-12, libicu72, libxml2, liblzma5, zlib1g) | as pinned in `MODULE.bazel` | **unverified**: these debs are not read (libgcc-s1 and libstdc++6 have no `copyright` file of their own; GCC's runtime is GPL-3.0-or-later WITH GCC-exception-3.1 upstream, not read here) | | shared libraries the pinned clang needs to run: build tool only, never linked into dcfs |
 | Python | 3.12 (python-build-standalone, via rules_python) | PSF-2.0 | `lib/python3.12/LICENSE.txt` ("A. HISTORY OF THE SOFTWARE", the PSF licence); the libraries bundled into the standalone build are **unverified** | build tool and the tests' Python (standard library only: every `import` in `*.py` is the standard library) |
 | JDK (`remotejdk21_linux`) | Azul Zulu 21.0.9+10 (`release`: `IMPLEMENTOR="Azul Systems, Inc."`) | GPL-2.0 WITH Classpath-exception | `legal/java.base/LICENSE` (GPL v2), `ASSEMBLY_EXCEPTION`, `ADDITIONAL_LICENSE_INFO` | runs TLC only; never distributed |
 | bazel_lib tool binaries (uutils coreutils, zstd, bsdtar) | per bazel_lib | uutils coreutils MIT (`coreutils/LICENSE`, "Copyright (c) uutils developers"); zstd and bsdtar **unverified** (the fetched directories hold the binary only) | | build tools |
@@ -261,114 +262,190 @@ closure show the index's newer licence field for the same reason).
 | zlib | 1.3.2-r1 | Zlib | fstools, qemu, qemu-img, strace, xfstests-tools |
 | zstd | 1.5.7-r2 | BSD-3-Clause OR GPL-2.0-or-later | fstools, qemu, qemu-img, strace, xfstests-tools |
 
-Debian (the NFS rootfs, `third_party/debian/debs.lock`: 150 `.deb`s of
-bookworm; 132 were on disk to read, grouped here by identical `copyright`
-file). The licences are the `License:` fields of each package's DEP-5 file;
+Debian (the NFS rootfs, `third_party/debian/debs.lock`: 137 `.deb`s of
+trixie, Debian 13, resolved from the snapshots of 2026-10-06 and, for the
+`trixie-security` packages, 2026-12-10; the bookworm rootfs this replaced
+had 150, see "What changed since bookworm" below). All 137 were fetched by
+the build into this output base (the repositories
+`rules_distroless++apt+trixie*_*`: `control.tar.xz` and `data.tar.xz` of
+each) and 132 carry a `usr/share/doc/<package>/copyright` file, read from
+`data.tar.xz` and grouped here by identical `copyright` file: 93 distinct
+files, 41 GPL, 12 LGPL, 40 permissive by the first licence `Files: *`
+names. The licences are the `License:` fields of each package's DEP-5 file;
 `Files: *` is the licence the package states for the bulk, "others" are
-the other licences the file names (a sample).
+the other licences the file names (a sample, cut at 150 characters where it
+ends in "...").
 
 | Packages | `Files: *` | Others in the file |
 |---|---|---|
 | adduser | GPL-2+ |  |
 | attr, libattr1 | GPL-2+ | LGPL-2+ |
-| base-files | free-form file naming: GNU General Public License, Artistic |  |
+| base-files | GPL-2+ | verbatim (the texts under `/usr/share/common-licenses`: AGPL, GFDL, GPL, LGPL) |
+| base-passwd | GPL-2 | public-domain |
 | bash | GPL-3+ | GPL-3+ with Bison exception; GPL-2+; GFDL-NIV-1.3; Latex2e; BSD-4-clause-UC and MIT-like; BSD-4-clause-UC; MIT-like; permissive |
-| btrfs-progs | GPL-2 | LGPL-2.1+; GPL-2+ |
+| btrfs-progs | GPL-2 | GPL-3+ with Autoconf-2.0~Archive exception; FSFAP; GPL-2+; TLP-4; BSD-2-clause; LGPL-2.1+; LGPL-3+ |
 | coreutils | GPL-3+ | GPL-3+ and BSD-4-clause-UC; BSD-4-clause-UC; GPL-3+ and ISC; ISC; FSFULLR; GFDL-NIV-1.3 |
 | debconf | BSD-2-clause |  |
 | debianutils | GPL-2+ | public-domain; SMAIL-GPL |
-| diffutils | GPL-3+ | FSFULLR; GPL-3+ and FSFULLR; LGPL-2.1+; GPL-3+ with autoconf exception; GPL-3+ with texinfo exception; LGPL-2.0+; GPL-2+; X11; FSFAP; GFDL-N |
+| diffutils | GPL-3+ | FSFULLR; GPL-3+ and FSFULLR; LGPL-2.1+; GPL-3+ with autoconf exception; GPL-3+ with texinfo exception; LGPL-2.0+; GPL-2+; X11; FSFAP; GFDL-NIV-1.3; ... |
 | dmsetup, libdevmapper1.02.1 | GPL-2.0 | LGPL-2.1; BSD-2-Clause; GPL-2.0+ |
-| dpkg | GPL-2+ | GPL-2; BSD-2-clause; public-domain-s-s-d |
-| e2fsprogs, libcom-err2, libext2fs2, libss2, logsave | GPL-2 | LGPL-2; BSD-3-Clause; Apache-2; ISC; GPL or MIT-US-export; Kazlib; Latex2e; GPL-2+ with Texinfo exception |
-| findutils | GFDL-NIV-1.3+ | GPL-3+; FSFAP; GPL-3+ with Autoconf-data exception; FSFULLR; GPL-2+ with Autoconf-data exception; GPL-2+; X11; public-domain; GPL with autom |
-| gcc-12-base | free-form file naming: GNU General Public License, BSD, MIT, public domain, Artistic |  |
+| dpkg | GPL-2+ | public-domain-s-s-d |
+| e2fsprogs, libcom-err2, libext2fs2t64, libss2, logsave | GPL-2 | GPL-2+; 0BSD; Expat; BSD-3-Clause-Variant; BSD-3-Clause; BSD-4-Clause-CMU; LGPL-2; Apache-2; ISC; GPL or MIT-US-export; Kazlib; Latex2e; ... |
+| findutils | GFDL-NIV-1.3+ | GPL-3+; FSFAP; GPL-2+ with Autoconf-data exception; GPL-3+ with Autoconf-data exception; FSFULLR; GPL-2+; X11; public-domain; ... |
+| gcc-14-base | free-form file naming: GNU General Public License, GNU Lesser General Public License, BSD, MIT, Artistic, public domain, GPL-3 |  |
 | grep | GPL-3+ |  |
 | init-system-helpers | BSD-3-clause | GPL-2+ |
 | iproute2 | GPL-2 |  |
 | keyutils, libkeyutils1 | GPL-2+ | LGPL-2+ |
 | libacl1 | GPL-2+ | LGPL-2+ |
 | libapparmor1 | GPL-2+ | BSD-3-clause or GPL-2+; LGPL-2.1+; GPL-2; BSD-3-clause |
-| libargon2-1 | CC0 or Apache-2.0 | CC0; Apache-2.0 |
 | libaudit-common, libaudit1 | GPL-2 | LGPL-2.1 |
-| libblkid1, libfdisk1, libmount1, libsmartcols1, libuuid1, mount, util-linux, util-linux-extra | GPL-2+ | GPL-2; GPL-3+; public-domain; BSD-4-clause; MIT; BSD-3-clause; BSLA; LGPL-2+; LGPL-2.1+; LGPL; LGPL-3+ |
-| libbpf1 | LGPL-2.1 or BSD-2-Clause | GPL-2.0; GPL-2 with Linux-syscall-note exception; GPL-2+; LGPL-2.1; BSD-2-Clause |
-| libbsd0 | BSD-3-clause | BSD-4-clause-Niels-Provos; BSD-3-clause-Regents; BSD-3-clause-Regents and BSD-2-clause-NetBSD; BSD-3-clause-author; BSD-3-clause-John-Birrel |
+| libblkid1, liblastlog2-2, libmount1, libsmartcols1, libuuid1, mount, util-linux | GPL-2+ | GPL-2; GPL-3+; LGPL-2.1+; public-domain; BSD-4-clause; Expat; ISC; BSD-3-clause; BSLA; LGPL-2+; LGPL; BSD-2-clause; LGPL-3+ |
+| libbpf1 | LGPL-2.1 or BSD-2-Clause | GPL-2.0; GPL-2 with Linux-syscall-note exception; GPL-2 with Linux-syscall-note exception OR BSD-3-Clause; GPL-2+; LGPL-2.1; BSD-2-Clause; ... |
+| libbsd0 | BSD-3-clause | BSD-3-clause-Regents; BSD-3-clause-Regents and BSD-2-clause-NetBSD; BSD-3-clause-author; BSD-3-clause-John-Birrell; BSD-5-clause-Peter-Wemm; ... |
 | libbz2-1.0 | BSD-variant | GPL-2 |
-| libc6 | free-form file naming: GNU General Public License, BSD, MIT |  |
+| libc6 | LGPL-2.1+ | LGPL-2+; LGPL-2.1+-with-link-exception; LGPL-3+; GPL-2+; GPL-2+-with-link-exception; LGPL-2.1+ and GPL-2; GPL-3+; FSFAP; Carnegie; ... |
 | libcap-ng0 | LGPL-2.1+ | GPL-2+; GPL-3 |
 | libcap2, libcap2-bin | BSD-3-clause or GPL-2 | BSD-3-clause or GPL-2+; BSD-3-clause; GPL-2; GPL-2+ |
-| libcrypt1 | free-form file naming: BSD, public domain |  |
-| libcryptsetup12 | GPL-2+ with OpenSSL exception | GPL-2+; GPL-3+; LGPL-2.1+; LGPL-2.1+ with OpenSSL exception; CC0 or Apache-2.0; public-domain; CC0; Apache-2.0 |
-| libdb5.3 | Sleepycat and BSD-3-clause | Sleepycat; BSD-3-clause; Ms-PL; GPL or Artistic; X11; MIT-old; TCL-like; BSD-3-clause-fjord; GPL-3; zlib; Artistic or BSD-3-clause; GPL |
-| libdbus-1-3 | GPL-2+ or AFL-2.1, and Expat and Tcl-BSDish | GPL-2+; BSD-3-clause and BSD-3-clause-generic; autoconf-archive-permissive; FSF-unlimited-permission; GPL-2+ with Autoconf exception; LGPL-2 |
+| libcrypt1 | free-form file naming: GNU Lesser General Public License, BSD, public domain |  |
+| libdb5.3t64 | Sleepycat and BSD-3-clause | Sleepycat; BSD-3-clause; Ms-PL; GPL or Artistic; X11; MIT-old; TCL-like; BSD-3-clause-fjord; GPL-3; zlib; Artistic or BSD-3-clause; GPL |
+| libdbus-1-3 | GPL-2+ or AFL-2.1, and Expat and Tcl-BSDish | GPL-2+; BSD-3-clause and BSD-3-clause-generic; LGPL-2.1+; g10-permissive; Expat; Tcl-BSDish; BSD-3-clause; BSD-3-clause-generic; AFL-2.1 |
+| libdebconfclient0 | BSD-2-Clause | GPL-2+; BSD-2-clause |
 | libedit2 | BSD-3-clause |  |
-| libelf1 | GPL-3+ | LGPL-3+ or GPL-2+; BSD-2-clause; GFDL-NIV-1.3; LGPL-2.1+; GPL-3+ with Bison exception |
-| libelogind0 | LGPL-2.1+ | CC0-1.0; Expat |
+| libelf1t64 | GPL-3+ | LGPL-3+ or GPL-2+; BSD-2-clause; GFDL-NIV-1.3; LGPL-2.1+; GPL-3+ with Bison exception |
+| libevent-core-2.1-7t64 | BSD-3-clause | FSFULLR; FSFULLR-No-Warranty; Expat; BSD-2-clause; BSL; FSFUL; GPL-2+; GPL-3+; ISC; curl |
+| libexpat1 | MIT |  |
 | libffi8 | Expat | X11; GPL-2+; GPL-3+; MPL-1.1 or GPL-2+ or LGPL-2.1+; public-domain; GPL |
-| libgdbm-compat4, libgdbm6 | GPL-3+ | GPL-2+; GFDL-NIV-1.3+ |
+| libglib2.0-0t64 | LGPL-2.1+ | old-glib-tests; AFL-2.0 or LGPL-2.1+; Janik-permissive; LGPL-2+; CC0-1.0; FSFULLR; Iconv-PD; CC0-1.0 or Mingw-PD; ... |
 | libgmp10 | GPL-2+ or LGPL-3+ | GPL-3+; GPL-3+ with Bison exception; GPL-2+; LGPL-3+ |
-| libgpg-error0 | LGPL-2.1+ | LGPL-2.1+ or BSD-3-clause; g10-permissive; GPL-3+; BSD-3-clause |
-| libhogweed6, libnettle8 | LGPL-3+ or GPL-2+ | LGPL-2+; Expat; GPL-3+; GPL-2+; GPL-3+ with Autoconf exception; public-domain; GPL-2; GAP; LGPL-3+ |
-| libidn2-0 | GPL-3+ | LGPL-3+ or GPL-2+; Unicode; GPL-2+; LGPL-3+ |
+| libgssapi-krb5-2, libk5crypto3, libkrb5-3, libkrb5support0 | free-form file naming: GNU General Public License, BSD, MIT |  |
+| libicu76 | MIT | GPL-3 (Debian's own `debian/*` files) |
 | libinih1 | BSD-3-Clause |  |
-| libip4tc2, libxtables12 | GPL-2 | Artistic; GPL-2+; custom |
-| libjson-c5 | Expat |  |
-| libkmod2 | LGPL-2.1+ | GPL-2+ |
-| libldap-2.5-0 | OpenLDAP-2.8 | FSF-unlimited and GPL-2+ with Autoconf exception; GPL-3+ with Autoconf exception; FSF-unlimited; GPL-2+ with Libtool exception and GPL-3+ wi |
-| liblz4-1 | BSD-2-clause | GPL-2+; GPL-2+ or BSD-2-clause |
+| libldap2 | OpenLDAP-2.8 | FSF-unlimited and GPL-2+ with Autoconf exception; GPL-3+ with Autoconf exception; FSF-unlimited; ... |
+| liblzma5 | 0BSD | GPL-2+; LGPL-2.1+; FSFULLR; GPL-3.0-or-later-WITH-Autoconf-exception-macro; none; ... (the GPL parts are xz's tools and build files, not liblzma) |
 | liblzo2-2 | GPL-2+ |  |
 | libmd0 | BSD-3-clause | BSD-3-clause-Aaron-D-Gifford; BSD-2-clause; BSD-2-clause-NetBSD; ISC; Beerware; public-domain-md4; public-domain-md5; public-domain-sha1 |
 | libmnl0 | LGPL-2.1 | GPL-2+ |
 | libnfsidmap1, nfs-common, nfs-kernel-server | free-form file naming: GNU General Public License, MIT |  |
 | libnl-3-200, libnl-genl-3-200 | free-form file naming: GNU General Public License, GNU Lesser General Public License, MIT |  |
-| libnsl2 | LGPL-2.1+ | LGPL-2.1; BSD-3-clause; permissive-fsf; permissive-makefile-in; permissive-autoconf-m4-no-warranty; GPL-3+-autoconf-exception; permissive-co |
-| libnumber-compare-perl | Artistic or GPL-1+ | Artistic; GPL-1+ |
-| libp11-kit0 | BSD-3-Clause | permissive-like-automake-output; ISC; ISC+IBM; LGPL-2.1+; Apache-2.0; same-as-rest-of-p11kit |
-| libpam-modules, libpam-modules-bin, libpam0g | BSD-3-clause or GPL | GPL-2; GPL-2+; GPL-3; GPL-3+ with Bison exception; BSD-tcp_wrappers; LGPL-2+; public-domain; Beerware |
+| libpam-modules, libpam-modules-bin, libpam-runtime, libpam0g | BSD-3-clause or GPL | GPL-2; GPL-2+; GPL-3; GPL-3+ with Bison exception; BSD-tcp_wrappers; LGPL-2+; public-domain; Beerware |
+| libpcre2-8-0 | BSD-3-clause-Cambridge with BINARY LIBRARY-LIKE PACKAGES exception | BSD-3-clause; X11; BSD-2-clause; public-domain |
 | libproc2-0, procps | LGPL-2.1+ | LGPL-2.0+; GPL-2.0+ |
 | libpython3-stdlib, python3, python3-minimal | free-form file naming: GNU General Public License, MIT |  |
-| libpython3.11-minimal, python3.11, python3.11-minimal | free-form file naming: GNU General Public License, BSD, MIT |  |
-| libreadline8, readline-common | GPL-3+ | GPL-2+; GFDL-NIV-1.3+; ISC-no-attribution; GPL-3 |
-| libsasl2-2, libsasl2-modules-db | BSD-4-clause | OpenSSL and SSLeay; BSD-3-clause; BSD-2-clause; GPL-3+; GPL-3; BSD-4-clause-UC; RSA-MD; BSD-4-clause and BSD-4-clause-KTH; BSD-4-clause and  |
+| libpython3.13-minimal, python3.13, python3.13-minimal | free-form file naming: GNU General Public License, BSD, MIT |  |
+| libreadline8t64, readline-common | GPL-3+ | GPL-2+; GFDL-NIV-1.3+; ISC-no-attribution; GPL-3 |
+| libreiserfscore0t64 | GPL-2 |  |
+| libsasl2-2, libsasl2-modules-db | BSD-3-Clause-Attribution | BSD-3-clause; BSD-2-clause; GPL-3+; GPL-3; BSD-4-clause-UC; RSA-MD; BSD-3-Clause-Attribution and IBM-as-is; ... |
 | libseccomp2 | LGPL-2.1 |  |
-| libselinux1 | free-form file naming: GNU General Public License, GNU Lesser General Public License, MIT, public domain |  |
-| libsemanage-common, libsemanage2 | free-form file naming: GNU General Public License |  |
+| libselinux1 | public-domain | GPL-2 |
+| libsemanage-common, libsemanage2 | LGPL-2.1+ | GPL-2 |
 | libsepol2 | LGPL-2.1+ | Zlib; GPL-2; GPL-2+ |
 | libsqlite3-0 | public-domain | GPL-2+ |
+| libssl3t64, openssl-provider-legacy | Apache-2.0 | Artistic or GPL-1+; Artistic; GPL-1+ |
 | libsystemd-shared, libsystemd0, libudev1, systemd, systemd-sysv | LGPL-2.1+ | CC0-1.0; GPL-2 with Linux-syscall-note exception; Expat; public-domain; GPL-2+ |
-| libtext-glob-perl | Artistic or GPL-1+ | Artistic; GPL-1+ |
+| libtext-charwidth-perl | Artistic or GPL-1+ | Artistic; GPL-1+ |
+| libtext-wrapi18n-perl | Artistic or GPL-1+ | Artistic; GPL-1+ |
 | libtinfo6 | MIT/X11 | X11; BSD-3-clause |
-| libtirpc-common, libtirpc3 | BSD-3-Clause | GPL-2; __AUTO_PERMISSIVE__; BSD-2-Clause; BSD-4-Clause; LGPL-2.1+; PERMISSIVE |
-| libunistring2 | LGPL-3+ or GPL-2+ | FreeSoftware; GPL-3+ or GFDL-1.2+; GPL-3+; GPL-2+; GPL-2+ with distribution exception; MIT; LGPL-3+; GFDL-1.2+ |
+| libtirpc-common, libtirpc3t64 | BSD-3-Clause | GPL-2; __AUTO_PERMISSIVE__; BSD-2-Clause; BSD-4-Clause; LGPL-2.1+; PERMISSIVE |
 | libunwind8 | Expat | GPL-2+ |
-| liburcu8 | LGPL-2.1+ | GPL-2+; FSFUL; GPL-3+; MIT-MINIMAL; Expat; LGPL-2.1; GPL-2; BSD-2-clause |
+| liburcu8t64 | CC-BY-4.0 or Expat or GPL-2 or LGPL-2.1 | CC-BY-4.0; Expat; GPL-3+; LGPL-2.1+; CC0-1.0; GPL-2; LGPL-2.1; Expat~Boehm; FSFAP; GPL-2+ with Autoconf-2.0~Archive exception; ... |
 | libwrap0 | TCP-wrappers | BSD-3-clause; SSH |
+| libxml2 | MIT-1 | ISC |
+| libxtables12 | GPL-2 | Artistic; GPL-2+; custom |
 | libzstd1 | BSD-3-clause or GPL-2 | zlib; Expat; GPL-2; BSD-3-clause |
-| mawk | GPL-2 | X11; CC-BY-3.0 |
+| login.defs, passwd | BSD-3-clause | GPL-1; GPL-2+ |
+| mawk | GPL-2.0-only | X11; CC-BY-3.0 |
 | media-types | ad-hoc |  |
 | netbase | GPL-2 |  |
-| passwd | BSD-3-clause | GPL-1; GPL-2+; public-domain |
+| perl-base | GPL-1+ or Artistic | Expat; REGCOMP, and GPL-1+ or Artistic; GPL-3+-WITH-BISON-EXCEPTION; Unicode; GPL-1+ or Artistic, and Unicode; BZIP; ZLIB; Artistic; ... |
+| python3-dbus | Expat | GPL-2+ or AFL-2.1, and Expat; AFL-2.1; GPL-2+ |
 | python3-ply | BSD-3-clause |  |
+| python3-pyasyncore | PSFL-2 |  |
+| python3-standard-xdrlib | Python | expat |
 | quota | free-form file naming: GNU General Public License, BSD |  |
 | rpcbind | BSD-3-Clause | MIT; PERMISSIVE; GPL-2.0+; BSD-4-clause; BSD-4-Clause |
 | sensible-utils | GPL-2+ | All-permissive; configure; installsh |
-| strace | free-form file naming: GNU General Public License, GNU Lesser General Public License |  |
-| sysvinit-utils | GPL-2.0+ | GPL-3.0; GPL-2.0 |
-| tar | GPL-3+ | GPL-3+ with Bison exception; LGPL-3+; GPL-2+ |
+| strace | LGPL-2.1+ | GPL-2; Expat; GPL-2.0 with Linux-syscall-note exception; LGPL-2.1+ with Linux-syscall-note exception; BSD-2-Clause; BSD-3-Clause; ISC |
+| tar | GPL-3+ | GPL-3+ with Bison exception; LGPL-2.1+; LGPL-3+; GPL-2+ |
+| tzdata | public-domain |  |
 | ucf | GPL-2 |  |
-| usrmerge | GPL-2+ |  |
 | xfsprogs | GPL-2 | LGPL-2.1; GPL-3+ with autoconf exception |
 | zlib1g | Zlib |  |
 
-Not read: 4 packages had no `copyright` file of their own (libgcc-s1,
-libstdc++6, libncursesw6, libpython3.11-stdlib: they point at their source
-package's directory) and 18 of the 150 `.deb`s were not fetched by the build
-into this output base, so not read (libevent-core, libexpat1,
-libfile-find-rule-perl, libgcrypt20, libgnutls30, libgssapi-krb5-2, libicu72,
-libk5crypto3, libkrb5-3, libkrb5support0, liblzma5, libpcre2-8-0, libperl5.36,
-libssl3, libtasn1-6, perl-base, perl-modules-5.36, perl). Their licences are
-**unverified**.
+Not read: 5 packages have no `copyright` file of their own, because their
+`usr/share/doc/<package>` is a symlink to another package's directory:
+libatomic1, libgcc-s1 and libstdc++6 (to gcc-14-base), libncursesw6 (to
+libtinfo6) and libpython3.13-stdlib (to libpython3.13-minimal). Their
+licences are those of the package they point at (gcc-14-base is read above:
+GPL-3 with the GCC runtime exception, LGPL parts; libtinfo6 is MIT/X11; the
+libpython3.13-minimal group is PSF-licensed Python), which is the Debian
+packager's statement, not read here from each upstream. There is no
+metapackage among the 137, and none is unfetched.
+
+What changed since bookworm (the 150 `.deb`s the bookworm audit counted,
+132 on disk, 18 never fetched):
+
+- **No unfetched packages now.** The 18 packages the bookworm audit could
+  not read (libexpat1, libgssapi-krb5-2, libicu72, libk5crypto3, libkrb5-3,
+  libkrb5support0, liblzma5, libpcre2-8-0, libssl3, perl-base and others) are
+  read for trixie where they are in the rootfs: libexpat1 MIT, libicu76 MIT,
+  liblzma5 0BSD, libpcre2-8-0 BSD-3-clause-Cambridge, libssl3t64
+  Apache-2.0, perl-base GPL-1+ or Artistic, the krb5 libraries a BSD, MIT
+  and GPL free-form file. Nothing in the 137 is **unverified**.
+- **Removed:** libargon2-1, libcryptsetup12, libelogind0, libfdisk1,
+  libgdbm6 and libgdbm-compat4, libgpg-error0, libhogweed6 and libnettle8,
+  libidn2-0, libip4tc2, libjson-c5, libkmod2, liblz4-1, libnsl2,
+  libnumber-compare-perl, libp11-kit0, libtext-glob-perl, libunistring2,
+  sysvinit-utils, usrmerge, util-linux-extra, and the bookworm-only
+  libgcrypt20, libgnutls30, libtasn1-6, libperl5.36, perl, perl-modules-5.36
+  and libfile-find-rule-perl: none is in the trixie `debs.lock`. With them
+  go the LGPL-3+ or GPL-2+ and GPL-3+ libraries nettle, hogweed, idn2,
+  unistring and gnutls.
+- **Renamed (the 64-bit time_t transition, same upstream, same licence):**
+  libdb5.3t64, libelf1t64, libext2fs2t64, libglib2.0-0t64,
+  libreadline8t64, libreiserfscore0t64, libssl3t64, libtirpc3t64,
+  liburcu8t64; libldap-2.5-0 is libldap2; gcc-12-base is gcc-14-base;
+  python3.11 is python3.13.
+- **New:** base-passwd (GPL-2), libdebconfclient0 (BSD-2-Clause),
+  libevent-core-2.1-7t64 (BSD-3-clause), libglib2.0-0t64 (LGPL-2.1+),
+  libicu76 (MIT), libxml2 (MIT-1), liblastlog2-2 (in the util-linux group),
+  libpam-runtime (in the pam group), libtext-charwidth-perl and
+  libtext-wrapi18n-perl (Artistic or GPL-1+), login.defs (BSD-3-clause, the
+  shadow package with passwd), python3-dbus (Expat), python3-pyasyncore
+  (PSFL-2), tzdata (public-domain) and **python3-standard-xdrlib**
+  (3.13.0-5): its `Files: *` is the `Python` licence (the PSF licence of
+  CPython's `xdrlib`, which Python 3.13 removed from the standard library;
+  pynfs's generated XDR code imports it) with an `expat` paragraph for the
+  Debian packaging. It is permissive and needs no review beyond the PSF
+  notice.
+- **Licence statement changed:** libc6 (free-form file naming GPL, BSD, MIT
+  before; now DEP-5 `LGPL-2.1+`, as the `libc6-dev` of the sysroot in
+  section 1 reads), libselinux1 (free-form before; now public-domain with
+  GPL-2 parts), libsemanage (free-form GPL before; now LGPL-2.1+),
+  libsasl2 (BSD-4-clause before; now BSD-3-Clause-Attribution), strace
+  (free-form before; now LGPL-2.1+), libcrypt1 (names LGPL now), base-files
+  (free-form before; now GPL-2+), mawk (GPL-2 before; now GPL-2.0-only),
+  liburcu (LGPL-2.1+ before; now a choice of CC-BY-4.0, Expat, GPL-2 or
+  LGPL-2.1 for the whole), libbsd0 (adds BSD-5-clause-Peter-Wemm).
+  None is stricter than before.
+- **Nothing new that is GPL-3.0-only, AGPL, non-free or unclear.** Every
+  GPL-3 in the table is a `GPL-3` or `GPL-3+` paragraph for one file or for
+  Debian's own packaging (libicu76, libdb5.3t64, libcap-ng0, libsasl2,
+  libreadline8t64), as in bookworm, or for a program whose licence is
+  GPL-3+ and which is not linked into dcfs (bash, coreutils, diffutils,
+  grep, tar, findutils, libelf1t64). The words "AGPL" (base-files: the
+  shipped common-licenses texts) and "non-free" (libdb5.3t64: a removed
+  script; liblzma5: advice) appear in text only, not as a licence of any
+  package. The advertising-clause BSD-4-clause entries (bash, coreutils,
+  rpcbind, util-linux, libtirpc, libsasl2) are the ones that carry a
+  notice duty; all are inherited from bookworm, and libcryptsetup12's
+  OpenSSL exception left with that package.
+
+The toolchain's `runtime_debs` (the `llvm_distribution` pins of
+`MODULE.bazel`: gcc-12's libgcc-s1 and libstdc++6 12.2.0-14+deb12u1, icu's
+libicu72 72.1-3+deb12u1, libxml2 2.9.14+dfsg-1.3~deb12u6, liblzma5
+5.4.1-1+deb12u2 and zlib1g) are bookworm packages and did not move; section
+3 describes them and they stay unread.
 
 ### 5. CI
 
@@ -658,7 +735,7 @@ Pending russ's decision.
    toolchain are ever redistributed the text must be pinned from the upstream
    tag (7.8's plan was `http_file`s of the five `LICENSE.TXT`s).
 2. **Unverified licences** (listed above): five unfetched Bazel modules, the
-   toolchain's runtime `.deb`s, 18 Debian rootfs debs, the Debian cloud
+   toolchain's runtime `.deb`s, the Debian cloud
    image, the bundled libraries of the TLA+ jars and of the standalone Python,
    zstd, bsdtar and uv binaries, pandoc's Haskell libraries, the BCR
    overlay licence of numactl. All are build or test inputs. Reading them
