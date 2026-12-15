@@ -1824,6 +1824,43 @@ TEST_F(MetadataCacheTest, BeginAttrChangesSkipsAVanishedRow) {
               IsOkAndHolds(::testing::IsSupersetOf({a.id, b.id})));
 }
 
+// Phase 1 of a change that can only remove an xattr reads that name's
+// record; a read that fails (here a row of a state the schema forbids,
+// which GetXattr refuses) fails the phase 1 whole, BeginAttrChange's and
+// BeginAtimeSet's alike, recording nothing (no dirty row).
+TEST_F(MetadataCacheTest, APhase1WhoseRemovedXattrCannotBeReadFails) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult g, Make(72));
+  ASSERT_THAT(ForgetXattr(ctx_, g.id, "security.capability"), IsOk());
+  ASSERT_THAT(db_.Exec("PRAGMA ignore_check_constraints = 1"), IsOk());
+  ASSERT_THAT(db_.Exec("UPDATE xattrs SET state = 'bogus'"), IsOk());
+  ASSERT_THAT(db_.Exec("PRAGMA ignore_check_constraints = 0"), IsOk());
+  std::string_view removed[] = {"security.capability"};
+  EXPECT_THAT(BeginAttrChange(ctx_, g.id, SideEffectXattrs{.removed = removed}),
+              StatusIs(absl::StatusCode::kInternal));
+  EXPECT_THAT(BeginAtimeSet(ctx_, g.id, SideEffectXattrs{.removed = removed}),
+              StatusIs(absl::StatusCode::kInternal));
+  EXPECT_THAT(ListDirty(ctx_),
+              IsOkAndHolds(::testing::Not(::testing::Contains(g.id))));
+}
+
+// ... and a forget that the database refuses (a constraint's ABORT: the
+// cache's FAILED_PRECONDITION) fails it too.
+TEST_F(MetadataCacheTest, APhase1WhoseForgetIsRefusedFails) {
+  ASSERT_OK_AND_ASSIGN(UpsertResult g, Make(73));
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_unknown BEFORE INSERT ON "
+                       "xattrs WHEN NEW.state = 'unknown' "
+                       "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
+              IsOk());
+  std::string_view removed[] = {"security.capability"};
+  EXPECT_THAT(BeginAttrChange(ctx_, g.id, SideEffectXattrs{.removed = removed}),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(BeginAtimeSet(ctx_, g.id, SideEffectXattrs{.removed = removed}),
+              StatusIs(absl::StatusCode::kFailedPrecondition));
+  ASSERT_THAT(db_.Exec("DROP TRIGGER no_unknown"), IsOk());
+  EXPECT_THAT(ListDirty(ctx_),
+              IsOkAndHolds(::testing::Not(::testing::Contains(g.id))));
+}
+
 TEST_F(MetadataCacheTest, FuseGenerations) {
   EXPECT_THAT(GetGeneration(ctx_, kRootInode), IsOkAndHolds(0u));
   // Random, so 100 draws of 32 bits collide with probability ~1e-6.

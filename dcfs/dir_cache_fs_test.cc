@@ -3138,6 +3138,46 @@ TEST_F(DirCacheFSTest, CreateWhoseWritesCannotBeginRepliesEexist) {
   EXPECT_NE(Lookup(kRootInode, "w").second.nodeid, 0u);
 }
 
+// Changes of a file open for writing whose phase 1 cannot forget
+// security.capability (the cache refuses the write; the writable open
+// left it unknown, so each forgets it): a fallocate, a copy_file_range
+// into it, dcfs's own write (the declined path) and a SETATTR of its size
+// and access time (BeginAtimeSet) each fail before the backing syscall
+// with the cache's error (a constraint's ABORT is FAILED_PRECONDITION,
+// EBUSY), which leaves the backing file as it was.
+TEST_F(DirCacheFSTest, AChangeWhosePhase1CannotForgetTheCapabilityFails) {
+  WriteFile(Path("f"), "data");
+  WriteFile(Path("g"), "more");
+  Start();
+  // chosen: two pages to allocate; an access time of 1,000,000 s.
+  constexpr off_t kAllocated = 8192;
+  constexpr uint64_t kAtimeSeconds = 1000000;
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  ASSERT_OK_AND_ASSIGN(InodeId g, Id("g"));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  auto [in, in_fh] = Open(g, O_RDONLY);
+  ASSERT_EQ(in.error, 0);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_unknown BEFORE INSERT ON "
+                       "xattrs WHEN NEW.state = 'unknown' "
+                       "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
+              IsOk());
+  EXPECT_EQ(Fallocate(f, fh, 0, 0, kAllocated).error, -EBUSY);
+  EXPECT_EQ(CopyFileRange(g, in_fh, f, fh, 4), -EBUSY);
+  EXPECT_EQ(Write(f, fh, "x", 8).error, -EBUSY);
+  struct fuse_setattr_in set = {};
+  set.valid = FATTR_SIZE | FATTR_ATIME;
+  set.size = 1;
+  set.atime = kAtimeSeconds;
+  std::string body;
+  AppendBytes(body, set);
+  EXPECT_EQ(Send(FUSE_SETATTR, static_cast<uint64_t>(f), body).error, -EBUSY);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER no_unknown"), IsOk());
+  EXPECT_EQ(ReadWholeFile(Path("f")), "data");
+  EXPECT_EQ(Release(g, in_fh).error, 0);
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
 // A create whose reply cannot refresh the new file's attributes (its last
 // statx fails) is replied as done, from the row's last attributes
 // (EntryAfterPhase2), not failed.
