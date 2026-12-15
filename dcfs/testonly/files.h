@@ -7,6 +7,7 @@
 #include <sys/types.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <ranges>
 #include <string>
 #include <string_view>
@@ -52,6 +53,17 @@ inline int DescriptorNumber(const FileDescriptor &fd) {
 inline std::string FuseMountData(const FileDescriptor &fd) {
   return absl::StrCat("fd=", DescriptorNumber(fd),
                       ",rootmode=40000,user_id=0,group_id=0");
+}
+
+// ioctl(2) `request` on `fd` whose argument `args` names the descriptor
+// `named` by number in its `fd` field, which only this file may read: btrfs's
+// BTRFS_IOC_SNAP_CREATE_V2 takes the subvolume to snapshot so
+// (fs/btrfs/ioctl.c:btrfs_ioctl_snap_create_v2, Linux v6.18).
+template <typename Args>
+absl::Status IoctlNamingDescriptor(const FileDescriptor &fd, uint64_t request,
+                                   Args &args, const FileDescriptor &named) {
+  args.fd = DescriptorNumber(named);
+  return backing::Ioctl(fd, request, &args).status();
 }
 
 // The number of a descriptor that something else owns and closes from now on

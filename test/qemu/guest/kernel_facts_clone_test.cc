@@ -20,12 +20,9 @@
 //
 // Nothing here waits for anything: each fact follows from syscalls that have
 // returned. A namespace is entered and left by a thread that ends before the
-// test goes on (std::async, joined by get()).
+// test goes on (test/qemu/guest/source_clone.h).
 
 #include <fcntl.h>
-#include <linux/mount.h>
-#include <linux/stat.h>
-#include <sched.h>
 #include <sys/mount.h>
 #include <sys/statvfs.h>
 #include <sys/utsname.h>
@@ -34,7 +31,6 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
-#include <future>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -58,6 +54,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/source_clone.h"
 
 namespace dcfs {
 namespace {
@@ -81,20 +78,6 @@ int StatErrno(DirFd dir, std::string_view path) {
       backing::Fstatat(dir, path, AT_SYMLINK_NOFOLLOW).status());
 }
 
-// The mount id of `path` under `dir` (`dir` itself for an empty path), the
-// one /proc/self/mountinfo lists first on each line (statx(2), STATX_MNT_ID).
-absl::StatusOr<uint64_t> MountId(DirFd dir, std::string_view path) {
-  ASSIGN_OR_RETURN(
-      struct statx stx,
-      backing::Statx(dir, path,
-                     AT_SYMLINK_NOFOLLOW | (path.empty() ? AT_EMPTY_PATH : 0),
-                     STATX_MNT_ID));
-  if ((stx.stx_mask & STATX_MNT_ID) == 0) {
-    return absl::InternalError("statx gave no mount id");
-  }
-  return stx.stx_mnt_id;
-}
-
 // The mount ids of the calling thread's namespace, from the first field of
 // each line of /proc/thread-self/mountinfo (proc_pid_mountinfo(5)).
 absl::StatusOr<std::vector<uint64_t>> ListedMountIds() {
@@ -110,30 +93,6 @@ absl::StatusOr<std::vector<uint64_t>> ListedMountIds() {
     ids.push_back(id);
   }
   return ids;
-}
-
-// A detached, non-recursive clone of the mount at `path` (with AT_RECURSIVE
-// in `flags`, of the mount and everything mounted below it), made as dcfs
-// makes it: from a descriptor of the path, with AT_EMPTY_PATH.
-absl::StatusOr<FileDescriptor> CloneOf(std::string_view path,
-                                       unsigned int flags = 0) {
-  ASSIGN_OR_RETURN(FileDescriptor at,
-                   backing::Openat(DirFd::Cwd(), path, O_PATH | O_DIRECTORY));
-  return syscalls::open_tree(at, "", OPEN_TREE_CLONE | AT_EMPTY_PATH | flags);
-}
-
-// Makes the clone `clone` private: no peer group, so that no mount
-// propagates to it (mount_setattr(2), MOUNT_ATTR propagation).
-absl::Status MakePrivate(const FileDescriptor &clone) {
-  return syscalls::mount_setattr(clone, "", AT_EMPTY_PATH,
-                                 {.propagation = MS_PRIVATE});
-}
-
-// A directory descriptor of the clone's root, which reads and writes: the
-// clone's own descriptor is O_PATH (CloneFactsTest.TheCloneIsAnOPathDescriptor
-// below).
-absl::StatusOr<FileDescriptor> OpenRoot(const FileDescriptor &clone) {
-  return backing::Openat(clone, ".", O_RDONLY | O_DIRECTORY);
 }
 
 // Mounts a tmpfs on `path` and writes kOnTmpfs in it.
@@ -161,43 +120,6 @@ absl::StatusOr<std::pair<int, int>> KernelSeries() {
     }
   }
   return std::pair(version[0], version[1]);
-}
-
-// A new mount namespace, a copy of the caller's, and with `make_private`
-// every mount of it made private, as dcfs makes its own before it clones
-// (russ, 2026-12-15, Q1): the descriptor of its /proc namespace file, which
-// keeps it alive after the thread that made it has ended
-// (fs/namespace.c:mntns_get takes a reference). The copy's mounts are peers of
-// the caller's shared ones (fs/namespace.c:copy_mnt_ns, copy_tree without
-// CL_PRIVATE) until made private (fs/namespace.c:do_change_type).
-absl::StatusOr<FileDescriptor> NewNamespace(bool make_private) {
-  return std::async(
-             std::launch::async,
-             [make_private]() -> absl::StatusOr<FileDescriptor> {
-               RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
-               if (make_private) {
-                 RETURN_IF_ERROR(backing::Mount(nullptr, "/", nullptr,
-                                                MS_REC | MS_PRIVATE, nullptr));
-               }
-               return backing::Openat(DirFd::Cwd(), "/proc/thread-self/ns/mnt",
-                                      O_RDONLY);
-             })
-      .get();
-}
-
-// Runs `fn` on a thread in the namespace `ns`, and returns what it returned.
-// setns(2) into a mount namespace needs a thread whose filesystem information
-// is its own (fs/namespace.c:mntns_install refuses one whose fs->users is not
-// 1), so the thread unshares CLONE_FS first.
-template <typename Fn>
-auto InNamespace(const FileDescriptor &ns, Fn fn) -> decltype(fn()) {
-  return std::async(std::launch::async,
-                    [&ns, &fn]() -> decltype(fn()) {
-                      RETURN_IF_ERROR(syscalls::unshare(CLONE_FS));
-                      RETURN_IF_ERROR(syscalls::setns(ns, CLONE_NEWNS));
-                      return fn();
-                    })
-      .get();
 }
 
 class CloneFactsTest : public ::testing::Test {

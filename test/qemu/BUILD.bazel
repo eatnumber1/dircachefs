@@ -2611,6 +2611,7 @@ cc_library(
     alwayslink = True,
     deps = [
         ":guest",
+        ":source_clone",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:syscalls",
@@ -2643,6 +2644,67 @@ cc_library(
         "@googletest//:gtest_main",
     ],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
+
+# A clone of a mount made as dcfs will make its clone of SOURCE
+# (guest/source_clone.h), for the kernel facts below and above.
+cc_library(
+    name = "source_clone",
+    testonly = 1,
+    srcs = ["guest/source_clone.cc"],
+    hdrs = ["guest/source_clone.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# What btrfs subvolumes look like through a clone of SOURCE
+# (guest/kernel_facts_btrfs_subvol_test.cc): the facts the derived identity of
+# a subvolume rests on (docs/plan/notes/clone-of-source-plan-2026-12-15.md,
+# slice S2). A library, as kernel_facts_btrfs_commit_lib is.
+cc_library(
+    name = "kernel_facts_btrfs_subvol_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_btrfs_subvol_test.cc"],
+    alwayslink = True,
+    deps = [
+        ":guest",
+        ":source_clone",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+qemu_cc_test(
+    name = "kernel_facts_btrfs_subvol_test",
+    size = "small",
+    srcs = [],
+    # vdc: the btrfs SubvolRemountFactsTest mounts and unmounts itself.
+    disks = [
+        ("vdb", "btrfs", "320M"),
+        ("vdc", "btrfs", "320M"),
+    ],
+    # manual: as the kernel_facts tests.
+    tags = ["manual"],
+    deps = [
+        ":kernel_facts_btrfs_subvol_lib",
+        "@googletest//:gtest_main",
+    ],
+)
 
 # Two kernel facts the daemon's exact waits rest on (guest/kernel_facts_fuse_test.cc):
 # a directory opened by file handle after a restart makes the kernel look up

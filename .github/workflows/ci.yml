@@ -1532,6 +1532,14 @@ jobs:
         run: >-
           ./.github/ci/noisy.sh plain-kernel-facts-dio-${{ matrix.shard }}
           --targets=//test/qemu:kernel_facts_btrfs_dio_test
+      - name: Kernel facts on btrfs subvolumes through a clone
+        # test/qemu/guest/kernel_facts_btrfs_subvol_test.cc: what a subvolume's
+        # identity, info ioctl and handles are through a clone of SOURCE
+        # (docs/plan/notes/clone-of-source-plan-2026-12-15.md).
+        if: ${{ matrix.suite == 'plain' && matrix.fs == 'btrfs' }}
+        run: >-
+          ./.github/ci/noisy.sh plain-kernel-facts-subvol-${{ matrix.shard }}
+          --targets=//test/qemu:kernel_facts_btrfs_subvol_test
       - name: Kernel facts on the mount root's lookup
         # test/qemu/guest/kernel_facts_fuse_test.cc: a directory opened by
         # handle makes the kernel look up the root, which it never forgets.

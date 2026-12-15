@@ -2755,6 +2755,7 @@ USERS_UNIVERSE = [
     "//test/qemu:every_test",
     "//test/qemu:kernel_facts_btrfs_commit_lib",
     "//test/qemu:kernel_facts_btrfs_dio_lib",
+    "//test/qemu:kernel_facts_btrfs_subvol_lib",
     "//test/qemu:kernel_facts_clone_lib",
     "//test/qemu:kernel_facts_lib",
     "//test/qemu:kernel_facts_trim_label_lib",

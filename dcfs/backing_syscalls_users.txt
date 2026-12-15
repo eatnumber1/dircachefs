@@ -52,6 +52,7 @@
 //test/qemu:guest_test_bin
 //test/qemu:kernel_facts_btrfs_commit_lib
 //test/qemu:kernel_facts_btrfs_dio_lib
+//test/qemu:kernel_facts_btrfs_subvol_lib
 //test/qemu:kernel_facts_clone_lib
 //test/qemu:kernel_facts_lib
 //test/qemu:removed_test_lib
@@ -66,6 +67,7 @@
 //test/qemu:setid_diff_lib_write
 //dcfs:syslog_sink_test_bin
 //test/qemu:setid_diff_lib_zero
+//test/qemu:source_clone
 //test/qemu:stacked_backing_test_bin
 //test/qemu:sync_point_counts_test_bin
 //test/qemu:tracefs

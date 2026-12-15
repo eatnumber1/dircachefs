@@ -1,0 +1,858 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What btrfs subvolumes look like through a clone of SOURCE, pinned: the
+// facts dcfs's derived identity of a subvolume rests on (nodeid 2^63 + tree
+// id, a generation from the uuid, the decode's own "below SOURCE" check;
+// docs/plan/notes/clone-of-source-plan-2026-12-15.md, section 2, B1-B9).
+// Each test fails when its fact stops being true.
+//
+// SOURCE is a directory of the test's btrfs (vdb), not its top, so that a
+// subvolume can lie outside it (B5). It is read through a clone made as dcfs
+// will make it (test/qemu/guest/source_clone.h:CloneInPrivateNamespace);
+// subvolumes are made and deleted in the host, through the directory's own
+// path. Subvolumes are not mounts, so the clone shows them all.
+//
+// Kernel citations are path:symbol in Linux v6.18, the guest's kernel. Nothing
+// here waits for anything: each fact follows from syscalls that have returned.
+
+#include <asm-generic/errno.h>
+#include <fcntl.h>
+#include <linux/btrfs.h>
+#include <linux/btrfs_tree.h>
+#include <linux/stat.h>
+#include <sys/stat.h>
+#include <sys/sysmacros.h>
+#include <sys/types.h>
+
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <future>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/container/flat_hash_map.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+#include "test/qemu/guest/source_clone.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::testing::Each;
+using ::testing::Eq;
+using ::testing::Field;
+using ::testing::IsEmpty;
+using ::testing::Not;
+using ::testing::Pair;
+using ::testing::UnorderedElementsAre;
+
+using SubvolInfo = struct btrfs_ioctl_get_subvol_info_args;
+
+// The handle's size is at most MAX_HANDLE_SZ (name_to_handle_at(2)).
+constexpr size_t kMaxHandleBytes = 128;
+// include/linux/exportfs.h:fid_type, which is not UAPI: a btrfs handle of
+// objectid, root objectid and generation, 20 bytes
+// (fs/btrfs/export.c:BTRFS_FID_SIZE_NON_CONNECTABLE, in 32-bit words).
+constexpr int kFileidBtrfsWithoutParent = 0x4d;
+constexpr uint32_t kBtrfsFidBytes = 20;
+// Where fs/btrfs/export.h:struct btrfs_fid (packed) keeps its fields.
+constexpr size_t kFidObjectid = 0;
+constexpr size_t kFidRootObjectid = 8;
+constexpr size_t kFidGeneration = 16;
+// chosen: the kernel's default overflow uid and gid
+// (/proc/sys/kernel/overflowuid), which own nothing here.
+constexpr uid_t kNobody = 65534;
+
+// A file handle of at most kMaxHandleBytes bytes.
+class Handle {
+ public:
+  Handle() { get().handle_bytes = kMaxHandleBytes; }
+
+  // A btrfs handle with no parent, built from its fields: what dcfs will
+  // build from a subvolume nodeid (objectid 256, generation 0).
+  static Handle Btrfs(uint64_t objectid, uint64_t root, uint32_t generation) {
+    Handle handle;
+    handle.get().handle_bytes = kBtrfsFidBytes;
+    handle.get().handle_type = kFileidBtrfsWithoutParent;
+    handle.Put(kFidObjectid, objectid);
+    handle.Put(kFidRootObjectid, root);
+    handle.Put(kFidGeneration, generation);
+    return handle;
+  }
+
+  file_handle &get() {
+    return *reinterpret_cast<file_handle *>(buffer_.data());
+  }
+  const file_handle &get() const {
+    return *reinterpret_cast<const file_handle *>(buffer_.data());
+  }
+  uint64_t objectid() const { return At<uint64_t>(kFidObjectid); }
+  uint64_t root() const { return At<uint64_t>(kFidRootObjectid); }
+  uint32_t generation() const { return At<uint32_t>(kFidGeneration); }
+
+ private:
+  static constexpr size_t kBytesAt = offsetof(file_handle, f_handle);
+
+  template <typename T>
+  T At(size_t offset) const {
+    std::array<unsigned char, sizeof(T)> bytes = {};
+    std::copy_n(buffer_.begin() + kBytesAt + offset, sizeof(T), bytes.begin());
+    return std::bit_cast<T>(bytes);
+  }
+  template <typename T>
+  void Put(size_t offset, T value) {
+    auto bytes = std::bit_cast<std::array<unsigned char, sizeof(T)>>(value);
+    absl::c_copy(bytes, buffer_.begin() + kBytesAt + offset);
+  }
+
+  alignas(file_handle)
+      std::array<unsigned char, sizeof(file_handle) + kMaxHandleBytes> buffer_ =
+          {};
+};
+
+// The handle of `path` under `dir` (name_to_handle_at(2), flags 0).
+absl::StatusOr<Handle> HandleOf(DirFd dir, std::string_view path) {
+  Handle handle;
+  int mount_id = 0;
+  RETURN_IF_ERROR(backing::NameToHandleAt(dir, path, handle.get(), mount_id));
+  return handle;
+}
+
+// The errno of open_by_handle_at(2) of `handle` on `mount`, 0 when it opens.
+int OpenErrno(const FileDescriptor &mount, const Handle &handle) {
+  return StatusToErrno(
+      backing::OpenByHandleAt(mount, handle.get(), O_RDONLY).status());
+}
+
+// The errno of fstatat(2) of `path` under `dir`, 0 when it is there.
+int StatErrno(DirFd dir, std::string_view path) {
+  return StatusToErrno(
+      backing::Fstatat(dir, path, AT_SYMLINK_NOFOLLOW).status());
+}
+
+absl::StatusOr<struct stat> StatAt(DirFd dir, std::string_view path) {
+  return backing::Fstatat(dir, path, AT_SYMLINK_NOFOLLOW);
+}
+
+// BTRFS_IOC_GET_SUBVOL_INFO on `fd`: the subvolume the inode is in
+// (fs/btrfs/ioctl.c:btrfs_ioctl_get_subvol_info).
+absl::StatusOr<SubvolInfo> InfoOf(const FileDescriptor &fd) {
+  SubvolInfo info = {};
+  RETURN_IF_ERROR(
+      backing::Ioctl(fd, BTRFS_IOC_GET_SUBVOL_INFO, &info).status());
+  return info;
+}
+
+absl::StatusOr<SubvolInfo> InfoAt(DirFd dir, std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor fd, backing::Openat(dir, path, O_RDONLY));
+  return InfoOf(fd);
+}
+
+std::array<uint8_t, BTRFS_UUID_SIZE> Uuid(
+    const uint8_t (&uuid)[BTRFS_UUID_SIZE]) {
+  return std::to_array(uuid);
+}
+
+// The tree id statx(2) reports for `path` under `dir`: STATX_SUBVOL, set by
+// fs/btrfs/inode.c:btrfs_getattr to the tree the inode is in.
+absl::StatusOr<uint64_t> SubvolOf(DirFd dir, std::string_view path) {
+  ASSIGN_OR_RETURN(
+      struct statx stx,
+      backing::Statx(dir, path, AT_SYMLINK_NOFOLLOW, STATX_SUBVOL));
+  if ((stx.stx_mask & STATX_SUBVOL) == 0) {
+    return absl::InternalError("statx gave no subvolume");
+  }
+  return stx.stx_subvol;
+}
+
+// Each name in the directory `path` under `dir` (without "." and "..") with
+// the d_ino getdents64(2) gives it.
+absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> DirentInos(
+    DirFd dir, std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   backing::Openat(dir, path, O_RDONLY | O_DIRECTORY));
+  absl::flat_hash_map<std::string, uint64_t> inos;
+  // chosen: room for every entry these tests make in one call; the loop
+  // reads to the end, so any size gives the same map.
+  constexpr size_t kBufferBytes = 4096;
+  std::vector<char> buf(kBufferBytes);
+  while (true) {
+    ASSIGN_OR_RETURN(ssize_t n,
+                     backing::Getdents64(fd, buf.data(), buf.size()));
+    if (n == 0) return inos;
+    for (ssize_t pos = 0; pos < n;) {
+      const auto *entry =
+          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
+      pos += entry->d_reclen;
+      std::string_view name(entry->d_name);
+      if (name != "." && name != "..") inos[name] = entry->d_ino;
+    }
+  }
+}
+
+// The "major:minor" mountinfo gives mount `id` in the calling thread's
+// namespace: the superblock's s_dev (fs/proc_namespace.c:show_mountinfo).
+absl::StatusOr<std::string> MountinfoDevice(uint64_t id) {
+  ASSIGN_OR_RETURN(std::string text,
+                   testonly::ReadFileToString("/proc/thread-self/mountinfo"));
+  std::string prefix = absl::StrCat(id, " ");
+  for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+    if (!absl::StartsWith(line, prefix)) continue;
+    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+    // chosen: the third field (mount id, parent id, major:minor).
+    constexpr size_t kDeviceField = 2;
+    return std::string(fields.at(kDeviceField));
+  }
+  return absl::NotFoundError(absl::StrCat("no mount ", id, " in mountinfo"));
+}
+
+std::string DeviceName(dev_t dev) {
+  return absl::StrCat(major(dev), ":", minor(dev));
+}
+
+// Copies `name` into an ioctl's fixed name field, keeping its last byte the
+// NUL that ends it (the names here are a few bytes long).
+template <typename Args>
+void SetName(Args &args, std::string_view name) {
+  name.copy(args.name, sizeof(args.name) - 1);
+}
+
+absl::StatusOr<FileDescriptor> OpenDirectory(std::string_view path) {
+  return backing::Openat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
+}
+
+// The subvolumes a test made in the host, which it deletes again in TearDown,
+// the last made first, so that a nested one goes before its parent.
+class MadeSubvolumes {
+ public:
+  // An empty subvolume `name` in the directory `dir`
+  // (fs/btrfs/ioctl.c:btrfs_ioctl_snap_create, create_subvol).
+  absl::Status Create(std::string_view dir, std::string_view name) {
+    struct btrfs_ioctl_vol_args args = {};
+    SetName(args, name);
+    ASSIGN_OR_RETURN(FileDescriptor at, OpenDirectory(dir));
+    RETURN_IF_ERROR(
+        backing::Ioctl(at, BTRFS_IOC_SUBVOL_CREATE, &args).status());
+    made_.emplace_back(dir, name);
+    return absl::OkStatus();
+  }
+
+  // A writable snapshot `name` in `dir` of the subvolume at `source`
+  // (fs/btrfs/ioctl.c:btrfs_ioctl_snap_create_v2).
+  absl::Status Snapshot(std::string_view source, std::string_view dir,
+                        std::string_view name) {
+    struct btrfs_ioctl_vol_args_v2 args = {};
+    SetName(args, name);
+    ASSIGN_OR_RETURN(FileDescriptor from, OpenDirectory(source));
+    ASSIGN_OR_RETURN(FileDescriptor at, OpenDirectory(dir));
+    RETURN_IF_ERROR(testonly::IoctlNamingDescriptor(
+        at, BTRFS_IOC_SNAP_CREATE_V2, args, from));
+    made_.emplace_back(dir, name);
+    return absl::OkStatus();
+  }
+
+  // Deletes the subvolume `name` in `dir` (BTRFS_IOC_SNAP_DESTROY,
+  // fs/btrfs/ioctl.c:btrfs_ioctl_snap_destroy), and forgets it.
+  absl::Status Delete(std::string_view dir, std::string_view name) {
+    RETURN_IF_ERROR(Destroy(dir, name));
+    Forget(dir, name);
+    return absl::OkStatus();
+  }
+
+  // Forgets `name` in `dir`, which the test deleted some other way.
+  void Forget(std::string_view dir, std::string_view name) {
+    std::erase(made_, std::pair<std::string, std::string>(dir, name));
+  }
+
+  void DeleteAll() {
+    while (!made_.empty()) {
+      auto [dir, name] = std::move(made_.back());
+      made_.pop_back();
+      EXPECT_THAT(Destroy(dir, name), IsOk()) << dir << "/" << name;
+    }
+  }
+
+ private:
+  static absl::Status Destroy(std::string_view dir, std::string_view name) {
+    struct btrfs_ioctl_vol_args args = {};
+    SetName(args, name);
+    ASSIGN_OR_RETURN(FileDescriptor at, OpenDirectory(dir));
+    return backing::Ioctl(at, BTRFS_IOC_SNAP_DESTROY, &args).status();
+  }
+
+  std::vector<std::pair<std::string, std::string>> made_;
+};
+
+class SubvolFactsTest : public ::testing::Test {
+ protected:
+  // The test's directory on vdb holds src/, SOURCE, read through `root_`.
+  void SetUp() override {
+    base_ = absl::StrCat(
+        TestTmp(), "/",
+        ::testing::UnitTest::GetInstance()->current_test_info()->name());
+    ASSERT_THAT(Mkdir(base_), IsOk());
+    ASSERT_THAT(Mkdir(Src()), IsOk());
+    ASSERT_OK_AND_ASSIGN(clone_, CloneInPrivateNamespace(Src()));
+    ASSERT_OK_AND_ASSIGN(root_, OpenRoot(clone_));
+  }
+
+  // No mount is made below base_, so RemoveAll removes only directories.
+  void TearDown() override {
+    subvolumes_.DeleteAll();
+    testonly::RemoveAll(base_);
+  }
+
+  std::string Src() const { return absl::StrCat(base_, "/src"); }
+  std::string InSrc(std::string_view path) const {
+    return absl::StrCat(Src(), "/", path);
+  }
+
+  // In SOURCE: the subvolume `a` holding a file and the subvolume `b`, and
+  // `snap`, a snapshot of `a`.
+  absl::Status MakeSnapshotOfANest() {
+    RETURN_IF_ERROR(subvolumes_.Create(Src(), "a"));
+    RETURN_IF_ERROR(subvolumes_.Create(InSrc("a"), "b"));
+    RETURN_IF_ERROR(WriteFile(InSrc("a/file")));
+    return subvolumes_.Snapshot(InSrc("a"), Src(), "snap");
+  }
+
+  std::string base_;
+  FileDescriptor clone_;
+  FileDescriptor root_;
+  MadeSubvolumes subvolumes_;
+};
+
+// B1. A subvolume's root is inode BTRFS_FIRST_FREE_OBJECTID (256) of its own
+// tree, and fs/btrfs/inode.c:btrfs_getattr gives it that tree's anonymous
+// device (root->anon_dev) as st_dev; its mount is the parent's, as a
+// subvolume is no mount. A plain directory beside it has its parent's device.
+TEST_F(SubvolFactsTest, ASubvolumeRootIsInode256OnADeviceOfItsOwn) {
+  ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
+  ASSERT_THAT(Mkdir(InSrc("plain")), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::Fstat(root_));
+  ASSERT_OK_AND_ASSIGN(struct stat of_sv, StatAt(root_, "sv"));
+  ASSERT_OK_AND_ASSIGN(struct stat of_plain, StatAt(root_, "plain"));
+  EXPECT_TRUE(S_ISDIR(of_sv.st_mode));
+  EXPECT_EQ(of_sv.st_ino, BTRFS_FIRST_FREE_OBJECTID);
+  EXPECT_NE(of_sv.st_dev, of_root.st_dev);
+  EXPECT_EQ(of_plain.st_dev, of_root.st_dev);
+  ASSERT_OK_AND_ASSIGN(uint64_t root_mount, MountId(root_, ""));
+  EXPECT_THAT(MountId(root_, "sv"), IsOkAndHolds(root_mount));
+}
+
+// B2. The parent's getdents64 gives a subvolume's entry the tree id as d_ino,
+// not 256: fs/btrfs/inode.c:btrfs_real_readdir reports the dir item's
+// location.objectid, which for a subvolume is its ROOT_ITEM key. A plain
+// directory's d_ino is its st_ino.
+TEST_F(SubvolFactsTest, TheParentListsASubvolumeWithItsTreeIdAsDIno) {
+  ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
+  ASSERT_THAT(Mkdir(InSrc("plain")), IsOk());
+  ASSERT_OK_AND_ASSIGN(SubvolInfo info, InfoAt(root_, "sv"));
+  ASSERT_OK_AND_ASSIGN(struct stat of_plain, StatAt(root_, "plain"));
+
+  EXPECT_THAT(DirentInos(root_, "."),
+              IsOkAndHolds(UnorderedElementsAre(
+                  Pair("sv", info.treeid), Pair("plain", of_plain.st_ino))));
+  EXPECT_NE(info.treeid, BTRFS_FIRST_FREE_OBJECTID);
+}
+
+// B3. BTRFS_IOC_GET_SUBVOL_INFO through the clone, on the subvolume's root or
+// any inode in it, answers from its root item and ROOT_BACKREF
+// (fs/btrfs/ioctl.c:btrfs_ioctl_get_subvol_info): the tree id statx gives as
+// stx_subvol, a nonzero uuid (create_subvol: generate_random_guid), no parent
+// uuid for a subvolume that is no snapshot, its otransid, and the tree,
+// directory and name it is linked at.
+TEST_F(SubvolFactsTest, GetSubvolInfoNamesTheTreeUuidAndWhereItIsLinked) {
+  ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
+  ASSERT_THAT(WriteFile(InSrc("sv/file")), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::Fstat(root_));
+  ASSERT_OK_AND_ASSIGN(uint64_t src_tree, SubvolOf(root_, "."));
+
+  ASSERT_OK_AND_ASSIGN(SubvolInfo info, InfoAt(root_, "sv"));
+  EXPECT_THAT(SubvolOf(root_, "sv"), IsOkAndHolds(info.treeid));
+  EXPECT_THAT(SubvolOf(root_, "sv/file"), IsOkAndHolds(info.treeid));
+  EXPECT_THAT(Uuid(info.uuid), Not(Each(0)));
+  EXPECT_THAT(Uuid(info.parent_uuid), Each(0));
+  EXPECT_NE(info.otransid, uint64_t{0});
+  EXPECT_EQ(info.parent_id, src_tree);
+  EXPECT_EQ(info.dirid, of_root.st_ino);
+  EXPECT_EQ(std::string_view(info.name), "sv");
+  ASSERT_OK_AND_ASSIGN(SubvolInfo of_file, InfoAt(root_, "sv/file"));
+  EXPECT_EQ(of_file.treeid, info.treeid);
+  EXPECT_EQ(Uuid(of_file.uuid), Uuid(info.uuid));
+}
+
+// B3. GET_SUBVOL_INFO's `generation` is the root item's
+// (btrfs_root_generation), which a commit that changes the tree moves on
+// (fs/btrfs/transaction.c:commit_fs_roots calls
+// fs/btrfs/root-tree.c:btrfs_set_root_node): no identity can rest on it. The
+// uuid and otransid stay.
+TEST_F(SubvolFactsTest, GetSubvolInfosGenerationMovesButUuidAndOtransidStay) {
+  ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor sv,
+                       backing::Openat(root_, "sv", O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(backing::Syncfs(sv), IsOk());
+  ASSERT_OK_AND_ASSIGN(SubvolInfo before, InfoOf(sv));
+
+  ASSERT_THAT(backing::Openat(sv, "file", O_CREAT | O_EXCL | O_WRONLY, 0644),
+              IsOk());
+  ASSERT_THAT(backing::Syncfs(sv), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(SubvolInfo after, InfoOf(sv));
+  EXPECT_GT(after.generation, before.generation);
+  EXPECT_EQ(Uuid(after.uuid), Uuid(before.uuid));
+  EXPECT_EQ(after.otransid, before.otransid);
+  EXPECT_EQ(after.treeid, before.treeid);
+}
+
+// B3. GET_SUBVOL_INFO checks no capability and no owner
+// (fs/btrfs/ioctl.c:btrfs_ioctl dispatches it with no capable() call): on a
+// descriptor opened through the clone, a thread with no effective capability
+// at the overflow fsuid gets root's answer. The same thread's
+// BTRFS_IOC_TREE_SEARCH, which needs CAP_SYS_ADMIN (btrfs_ioctl_tree_search),
+// is EPERM: the drop took.
+TEST_F(SubvolFactsTest, GetSubvolInfoNeedsNoPrivilege) {
+  ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor sv,
+                       backing::Openat(root_, "sv", O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo as_root, InfoOf(sv));
+
+  absl::StatusOr<std::pair<SubvolInfo, int>> unprivileged =
+      std::async(
+          std::launch::async,
+          [&]() -> absl::StatusOr<std::pair<SubvolInfo, int>> {
+            RETURN_IF_ERROR(syscalls::setfsgid(kNobody));
+            RETURN_IF_ERROR(syscalls::setfsuid(kNobody));
+            ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+            sets.effective = {};
+            RETURN_IF_ERROR(syscalls::capset(sets));
+            ASSIGN_OR_RETURN(SubvolInfo info, InfoOf(sv));
+            struct btrfs_ioctl_search_args search = {};
+            int search_errno = StatusToErrno(
+                backing::Ioctl(sv, BTRFS_IOC_TREE_SEARCH, &search).status());
+            return std::pair(info, search_errno);
+          })
+          .get();
+
+  ASSERT_THAT(unprivileged, IsOk());
+  EXPECT_EQ(unprivileged->first.treeid, as_root.treeid);
+  EXPECT_EQ(Uuid(unprivileged->first.uuid), Uuid(as_root.uuid));
+  EXPECT_EQ(unprivileged->second, EPERM);
+}
+
+// B4. name_to_handle_at(2) of a subvolume root gives a btrfs handle with no
+// parent: objectid 256, the tree id as root objectid, and the root inode's
+// generation (fs/btrfs/export.c:btrfs_encode_fh). It opens on the clone's
+// mount, and so does one built from the tree id alone with generation 0,
+// which fs/btrfs/export.c:btrfs_get_dentry does not check. A wrong nonzero
+// generation, an objectid below 256 or a tree that does not exist is ESTALE
+// (fs/fhandle.c:do_handle_to_path turns every decode error but ENOMEM into it).
+TEST_F(SubvolFactsTest, ASubvolumeRootsHandleIsInode256OfItsTree) {
+  ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
+  ASSERT_OK_AND_ASSIGN(SubvolInfo info, InfoAt(root_, "sv"));
+  ASSERT_OK_AND_ASSIGN(struct stat of_sv, StatAt(root_, "sv"));
+
+  ASSERT_OK_AND_ASSIGN(Handle taken, HandleOf(root_, "sv"));
+  EXPECT_EQ(taken.get().handle_type, kFileidBtrfsWithoutParent);
+  EXPECT_EQ(taken.get().handle_bytes, kBtrfsFidBytes);
+  EXPECT_EQ(taken.objectid(), BTRFS_FIRST_FREE_OBJECTID);
+  EXPECT_EQ(taken.root(), info.treeid);
+  EXPECT_NE(taken.generation(), uint32_t{0});
+
+  for (const Handle &handle :
+       {taken, Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, info.treeid, 0)}) {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor opened,
+        backing::OpenByHandleAt(root_, handle.get(), O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(struct stat of_opened, backing::Fstat(opened));
+    EXPECT_EQ(of_opened.st_dev, of_sv.st_dev);
+    EXPECT_EQ(of_opened.st_ino, of_sv.st_ino);
+  }
+  EXPECT_EQ(
+      OpenErrno(root_, Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, info.treeid,
+                                     taken.generation() + 1)),
+      ESTALE);
+  EXPECT_EQ(OpenErrno(root_, Handle::Btrfs(BTRFS_EMPTY_SUBVOL_DIR_OBJECTID,
+                                           info.treeid, 0)),
+            ESTALE);
+  // The next tree id, which no subvolume has yet (B6).
+  EXPECT_EQ(OpenErrno(root_, Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID,
+                                           info.treeid + 1, 0)),
+            ESTALE);
+}
+
+// B4. A file's handle in a subvolume names its inode and the subvolume's
+// tree (btrfs_encode_fh), and opens through the clone's mount.
+TEST_F(SubvolFactsTest, AFilesHandleInASubvolumeOpensThroughTheClone) {
+  ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
+  ASSERT_THAT(WriteFile(InSrc("sv/file")), IsOk());
+  ASSERT_OK_AND_ASSIGN(SubvolInfo info, InfoAt(root_, "sv"));
+  ASSERT_OK_AND_ASSIGN(struct stat of_file, StatAt(root_, "sv/file"));
+
+  ASSERT_OK_AND_ASSIGN(Handle handle, HandleOf(root_, "sv/file"));
+  EXPECT_EQ(handle.get().handle_type, kFileidBtrfsWithoutParent);
+  EXPECT_EQ(handle.objectid(), of_file.st_ino);
+  EXPECT_EQ(handle.root(), info.treeid);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor opened,
+                       backing::OpenByHandleAt(root_, handle.get(), O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(struct stat of_opened, backing::Fstat(opened));
+  EXPECT_EQ(of_opened.st_dev, of_file.st_dev);
+  EXPECT_EQ(of_opened.st_ino, of_file.st_ino);
+}
+
+// B5. A handle of a subvolume outside the clone's root opens as root on the
+// clone's mount: with CAP_DAC_READ_SEARCH, fs/fhandle.c:may_decode_fh sets no
+// HANDLE_CHECK_SUBTREE, so vfs_dentry_acceptable takes any dentry. Its ".." is
+// ENOENT: fs/namei.c:follow_dotdot refuses a parent that path_connected finds
+// outside the mount's root. Inside, ".." walks up to the clone's root, whose
+// ".." is itself (the clone has no parent mount). dcfs must make the check.
+TEST_F(SubvolFactsTest, ASubvolumeOutsideTheCloneOpensByHandleButHasNoParent) {
+  ASSERT_THAT(subvolumes_.Create(base_, "out"), IsOk());
+  ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
+  std::string out = absl::StrCat(base_, "/out");
+  ASSERT_OK_AND_ASSIGN(struct stat of_out, StatAt(DirFd::Cwd(), out));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo out_info, InfoAt(DirFd::Cwd(), out));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo sv_info, InfoAt(root_, "sv"));
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::Fstat(root_));
+
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor opened_out,
+      backing::OpenByHandleAt(
+          root_,
+          Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, out_info.treeid, 0).get(),
+          O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct stat of_opened_out, backing::Fstat(opened_out));
+  EXPECT_EQ(of_opened_out.st_dev, of_out.st_dev);
+  EXPECT_EQ(of_opened_out.st_ino, of_out.st_ino);
+  EXPECT_EQ(StatErrno(opened_out, ".."), ENOENT);
+
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor opened_sv,
+      backing::OpenByHandleAt(
+          root_,
+          Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, sv_info.treeid, 0).get(),
+          O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct stat of_sv_parent, StatAt(opened_sv, ".."));
+  EXPECT_EQ(of_sv_parent.st_dev, of_root.st_dev);
+  EXPECT_EQ(of_sv_parent.st_ino, of_root.st_ino);
+  ASSERT_OK_AND_ASSIGN(struct stat of_root_parent, StatAt(root_, ".."));
+  EXPECT_EQ(of_root_parent.st_dev, of_root.st_dev);
+  EXPECT_EQ(of_root_parent.st_ino, of_root.st_ino);
+}
+
+// B4 and B5 with no dentry cached, as after a restart: drop_caches drops the
+// unused dentries (fs/drop_caches.c:drop_caches_sysctl_handler), so each
+// decode builds its dentry and fs/exportfs/expfs.c:exportfs_decode_fh_raw
+// reconnects a directory (reconnect_path) on the clone's mount, whose root
+// is not the superblock's. The answers are the warm ones.
+TEST_F(SubvolFactsTest, HandlesDecodeTheSameWithNoDentryCached) {
+  ASSERT_THAT(subvolumes_.Create(base_, "out"), IsOk());
+  ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
+  ASSERT_THAT(WriteFile(InSrc("sv/file")), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::Fstat(root_));
+  ASSERT_OK_AND_ASSIGN(struct stat of_sv, StatAt(root_, "sv"));
+  ASSERT_OK_AND_ASSIGN(struct stat of_file, StatAt(root_, "sv/file"));
+  std::string out = absl::StrCat(base_, "/out");
+  ASSERT_OK_AND_ASSIGN(struct stat of_out, StatAt(DirFd::Cwd(), out));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo sv_info, InfoAt(root_, "sv"));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo out_info, InfoAt(DirFd::Cwd(), out));
+  ASSERT_OK_AND_ASSIGN(Handle file_handle, HandleOf(root_, "sv/file"));
+
+  ASSERT_THAT(DropCaches(Src()), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor opened_sv,
+      backing::OpenByHandleAt(
+          root_,
+          Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, sv_info.treeid, 0).get(),
+          O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct stat of_opened_sv, backing::Fstat(opened_sv));
+  EXPECT_EQ(of_opened_sv.st_dev, of_sv.st_dev);
+  EXPECT_EQ(of_opened_sv.st_ino, of_sv.st_ino);
+  ASSERT_OK_AND_ASSIGN(struct stat of_sv_parent, StatAt(opened_sv, ".."));
+  EXPECT_EQ(of_sv_parent.st_dev, of_root.st_dev);
+  EXPECT_EQ(of_sv_parent.st_ino, of_root.st_ino);
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor opened_file,
+      backing::OpenByHandleAt(root_, file_handle.get(), O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(struct stat of_opened_file, backing::Fstat(opened_file));
+  EXPECT_EQ(of_opened_file.st_dev, of_file.st_dev);
+  EXPECT_EQ(of_opened_file.st_ino, of_file.st_ino);
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor opened_out,
+      backing::OpenByHandleAt(
+          root_,
+          Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, out_info.treeid, 0).get(),
+          O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct stat of_opened_out, backing::Fstat(opened_out));
+  EXPECT_EQ(of_opened_out.st_dev, of_out.st_dev);
+  EXPECT_EQ(StatErrno(opened_out, ".."), ENOENT);
+}
+
+// B6. A subvolume made in the host while the clone is held shows through it
+// at once, as B1-B3 say. Made, deleted and made again under the same name,
+// it gets a higher tree id each time: create_subvol takes the next of the
+// tree root's free_objectid (fs/btrfs/disk-io.c:btrfs_get_free_objectid),
+// which only grows while the filesystem is mounted.
+TEST_F(SubvolFactsTest, ASubvolumeMadeWhileTheCloneIsHeldShowsWithANewTreeId) {
+  ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::Fstat(root_));
+  ASSERT_OK_AND_ASSIGN(struct stat first, StatAt(root_, "sv"));
+  EXPECT_EQ(first.st_ino, BTRFS_FIRST_FREE_OBJECTID);
+  EXPECT_NE(first.st_dev, of_root.st_dev);
+  ASSERT_OK_AND_ASSIGN(SubvolInfo first_info, InfoAt(root_, "sv"));
+  EXPECT_THAT(
+      DirentInos(root_, "."),
+      IsOkAndHolds(UnorderedElementsAre(Pair("sv", first_info.treeid))));
+
+  ASSERT_THAT(subvolumes_.Delete(Src(), "sv"), IsOk());
+  EXPECT_EQ(StatErrno(root_, "sv"), ENOENT);
+  ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(SubvolInfo second_info, InfoAt(root_, "sv"));
+  EXPECT_GT(second_info.treeid, first_info.treeid);
+  EXPECT_NE(Uuid(second_info.uuid), Uuid(first_info.uuid));
+  EXPECT_THAT(
+      DirentInos(root_, "."),
+      IsOkAndHolds(UnorderedElementsAre(Pair("sv", second_info.treeid))));
+}
+
+// B6. A snapshot gets a fresh uuid and a new tree id, and its source's uuid
+// as parent_uuid (fs/btrfs/transaction.c:create_pending_snapshot).
+TEST_F(SubvolFactsTest, ASnapshotHasAFreshUuidAndItsSourcesAsParentUuid) {
+  ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
+  ASSERT_THAT(subvolumes_.Snapshot(InSrc("sv"), Src(), "snap"), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(SubvolInfo sv, InfoAt(root_, "sv"));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo snap, InfoAt(root_, "snap"));
+  EXPECT_GT(snap.treeid, sv.treeid);
+  EXPECT_NE(Uuid(snap.uuid), Uuid(sv.uuid));
+  EXPECT_THAT(Uuid(snap.uuid), Not(Each(0)));
+  EXPECT_EQ(Uuid(snap.parent_uuid), Uuid(sv.uuid));
+}
+
+// B7. A subvolume deleted in the host while the clone is held: its name is
+// gone through the clone. A descriptor held on its root still fstats, but
+// fs/btrfs/inode.c:btrfs_delete_subvolume marked the inode S_DEAD, so
+// getdents is ENOENT (fs/readdir.c:iterate_dir), and it set the root's refs
+// to 0, so GET_SUBVOL_INFO is ENOENT (fs/btrfs/disk-io.c:btrfs_get_root_ref
+// with check_ref). Handles of its root and of a file in it are ESTALE: the
+// same ENOENT from btrfs_get_dentry, which do_handle_to_path turns into it.
+TEST_F(SubvolFactsTest, ASubvolumeDeletedWhileTheCloneIsHeldGoesStale) {
+  ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
+  ASSERT_THAT(WriteFile(InSrc("sv/file")), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       backing::Openat(root_, "sv", O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(Handle root_handle, HandleOf(root_, "sv"));
+  ASSERT_OK_AND_ASSIGN(Handle file_handle, HandleOf(root_, "sv/file"));
+  ASSERT_EQ(OpenErrno(root_, root_handle), 0);
+  ASSERT_EQ(OpenErrno(root_, file_handle), 0);
+
+  ASSERT_THAT(subvolumes_.Delete(Src(), "sv"), IsOk());
+
+  EXPECT_EQ(StatErrno(root_, "sv"), ENOENT);
+  ASSERT_OK_AND_ASSIGN(struct stat of_held, backing::Fstat(held));
+  EXPECT_EQ(of_held.st_ino, BTRFS_FIRST_FREE_OBJECTID);
+  // chosen: room for a record; the call fails before it writes any.
+  constexpr size_t kRecordBytes = 1024;
+  std::array<char, kRecordBytes> buf = {};
+  EXPECT_EQ(
+      StatusToErrno(backing::Getdents64(held, buf.data(), buf.size()).status()),
+      ENOENT);
+  EXPECT_EQ(StatusToErrno(InfoOf(held).status()), ENOENT);
+  EXPECT_EQ(OpenErrno(root_, root_handle), ESTALE);
+  EXPECT_EQ(OpenErrno(root_, file_handle), ESTALE);
+}
+
+// B8. rmdir(2) of an empty subvolume deletes it: fs/btrfs/inode.c:btrfs_rmdir
+// calls btrfs_delete_subvolume for inode 256. One that holds a file is
+// ENOTEMPTY, and stays.
+TEST_F(SubvolFactsTest, RmdirOfAnEmptySubvolumeThroughTheCloneDeletesIt) {
+  ASSERT_THAT(subvolumes_.Create(Src(), "empty"), IsOk());
+  ASSERT_THAT(subvolumes_.Create(Src(), "full"), IsOk());
+  ASSERT_THAT(WriteFile(InSrc("full/file")), IsOk());
+
+  EXPECT_THAT(backing::Unlinkat(root_, "empty", AT_REMOVEDIR), IsOk());
+  subvolumes_.Forget(Src(), "empty");
+  EXPECT_EQ(StatusToErrno(backing::Unlinkat(root_, "full", AT_REMOVEDIR)),
+            ENOTEMPTY);
+
+  EXPECT_EQ(StatErrno(DirFd::Cwd(), InSrc("empty")), ENOENT);
+  EXPECT_EQ(StatErrno(DirFd::Cwd(), InSrc("full")), 0);
+}
+
+// B9. A subvolume inside a subvolume is one of its own as B1-B4 say, relative
+// to its parent: inode 256 on a third device, listed in its parent with its
+// tree id, linked in its parent's tree at the parent's root directory
+// (GET_SUBVOL_INFO's parent_id and dirid), and its handle opens.
+TEST_F(SubvolFactsTest, ANestedSubvolumeIsOneOfItsOwnRelativeToItsParent) {
+  ASSERT_THAT(subvolumes_.Create(Src(), "a"), IsOk());
+  ASSERT_THAT(subvolumes_.Create(InSrc("a"), "b"), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::Fstat(root_));
+  ASSERT_OK_AND_ASSIGN(struct stat of_a, StatAt(root_, "a"));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo a, InfoAt(root_, "a"));
+
+  ASSERT_OK_AND_ASSIGN(struct stat of_b, StatAt(root_, "a/b"));
+  EXPECT_EQ(of_b.st_ino, BTRFS_FIRST_FREE_OBJECTID);
+  EXPECT_NE(of_b.st_dev, of_a.st_dev);
+  EXPECT_NE(of_b.st_dev, of_root.st_dev);
+  ASSERT_OK_AND_ASSIGN(SubvolInfo b, InfoAt(root_, "a/b"));
+  EXPECT_NE(b.treeid, a.treeid);
+  EXPECT_EQ(b.parent_id, a.treeid);
+  EXPECT_EQ(b.dirid, BTRFS_FIRST_FREE_OBJECTID);
+  EXPECT_THAT(DirentInos(root_, "a"),
+              IsOkAndHolds(UnorderedElementsAre(Pair("b", b.treeid))));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor opened,
+      backing::OpenByHandleAt(
+          root_, Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, b.treeid, 0).get(),
+          O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct stat of_opened, backing::Fstat(opened));
+  EXPECT_EQ(of_opened.st_dev, of_b.st_dev);
+}
+
+// B9. A snapshot of `a` shows, where a/b (a subvolume) was, an empty
+// placeholder made by fs/btrfs/inode.c:new_simple_dir: inode 2
+// (BTRFS_EMPTY_SUBVOL_DIR_OBJECTID), mode 0755, with fs/libfs.c's
+// simple_dir_inode_operations and simple_dir_operations. They have no
+// getattr, so its st_dev is the superblock's s_dev
+// (fs/stat.c:generic_fillattr), which differs from its parent's as a
+// subvolume's does, and statx gives no STATX_SUBVOL; and no ioctl, so
+// GET_SUBVOL_INFO is ENOTTY (fs/ioctl.c:vfs_ioctl). Its handle names
+// objectid 2, which does not decode (fs/btrfs/export.c:btrfs_get_dentry).
+TEST_F(SubvolFactsTest, ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume) {
+  ASSERT_THAT(MakeSnapshotOfANest(), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::Fstat(root_));
+  ASSERT_OK_AND_ASSIGN(struct stat of_snap, StatAt(root_, "snap"));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo snap, InfoAt(root_, "snap"));
+  ASSERT_OK_AND_ASSIGN(uint64_t host_mount, MountId(DirFd::Cwd(), Src()));
+
+  ASSERT_OK_AND_ASSIGN(struct stat of_b, StatAt(root_, "snap/b"));
+  EXPECT_EQ(of_b.st_mode, static_cast<mode_t>(S_IFDIR | 0755));
+  EXPECT_EQ(of_b.st_ino, uint64_t{BTRFS_EMPTY_SUBVOL_DIR_OBJECTID});
+  EXPECT_NE(of_b.st_dev, of_snap.st_dev);
+  EXPECT_NE(of_b.st_dev, of_root.st_dev);
+  EXPECT_THAT(MountinfoDevice(host_mount),
+              IsOkAndHolds(DeviceName(of_b.st_dev)));
+  EXPECT_THAT(DirentInos(root_, "snap/b"), IsOkAndHolds(IsEmpty()));
+  ASSERT_OK_AND_ASSIGN(
+      struct statx stx,
+      backing::Statx(root_, "snap/b", AT_SYMLINK_NOFOLLOW, STATX_SUBVOL));
+  EXPECT_EQ(stx.stx_mask & STATX_SUBVOL, 0U);
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor b,
+      backing::Openat(root_, "snap/b", O_RDONLY | O_DIRECTORY));
+  EXPECT_EQ(StatusToErrno(InfoOf(b).status()), ENOTTY);
+
+  ASSERT_OK_AND_ASSIGN(Handle handle, HandleOf(root_, "snap/b"));
+  EXPECT_EQ(handle.objectid(), uint64_t{BTRFS_EMPTY_SUBVOL_DIR_OBJECTID});
+  EXPECT_EQ(handle.root(), snap.treeid);
+  EXPECT_EQ(OpenErrno(root_, handle), ESTALE);
+}
+
+// B9. Nothing can be made in the placeholder: mkdir is EPERM, as
+// simple_dir_inode_operations has no mkdir (fs/namei.c:vfs_mkdir); a create
+// is EACCES, as it has no create (fs/namei.c:lookup_open); a rename into it
+// is EPERM (fs/btrfs/inode.c:btrfs_rename refuses a new_dir of inode 2).
+TEST_F(SubvolFactsTest, NothingCanBeMadeInASnapshotsPlaceholder) {
+  ASSERT_THAT(MakeSnapshotOfANest(), IsOk());
+
+  EXPECT_EQ(StatusToErrno(backing::Mkdirat(root_, "snap/b/dir", 0755)), EPERM);
+  EXPECT_EQ(StatusToErrno(backing::Openat(root_, "snap/b/file",
+                                          O_CREAT | O_EXCL | O_WRONLY, 0644)
+                              .status()),
+            EACCES);
+  EXPECT_EQ(StatusToErrno(backing::Renameat2(root_, "snap/file", root_,
+                                             "snap/b/file", 0)),
+            EPERM);
+  EXPECT_THAT(DirentInos(root_, "snap/b"), IsOkAndHolds(IsEmpty()));
+}
+
+// The same facts across an unmount, on a btrfs (vdc) the test mounts itself:
+// the tree id, uuid and otransid are on disk, in the root item
+// (fs/btrfs/ioctl.c:btrfs_ioctl_get_subvol_info reads them there), and a
+// handle built from the tree id alone opens the subvolume after the mount.
+// No clone: the clone would keep the superblock alive across the unmount.
+class SubvolRemountFactsTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(mount_point_,
+                         testonly::MakeTempDirectory("/tmp", "subvol_remount"));
+    ASSERT_THAT(Mount(), IsOk());
+  }
+
+  // The subvolumes are deleted on the mounted disk, and the mount point is
+  // removed only once the mount is gone.
+  void TearDown() override {
+    if (!mounted_) EXPECT_THAT(Mount(), IsOk());
+    if (mounted_) {
+      subvolumes_.DeleteAll();
+      EXPECT_THAT(Unmount(), IsOk());
+    }
+    if (!mounted_) testonly::RemoveAll(mount_point_);
+  }
+
+  absl::Status Mount() {
+    RETURN_IF_ERROR(
+        backing::Mount("/dev/vdc", mount_point_, "btrfs", 0, nullptr));
+    mounted_ = true;
+    return absl::OkStatus();
+  }
+  absl::Status Unmount() {
+    RETURN_IF_ERROR(backing::Umount2(mount_point_, 0));
+    mounted_ = false;
+    return absl::OkStatus();
+  }
+
+  std::string mount_point_;
+  bool mounted_ = false;
+  MadeSubvolumes subvolumes_;
+};
+
+TEST_F(SubvolRemountFactsTest, TreeIdUuidAndOtransidSurviveAnUnmount) {
+  ASSERT_THAT(subvolumes_.Create(mount_point_, "kept"), IsOk());
+  std::string kept = absl::StrCat(mount_point_, "/kept");
+  ASSERT_OK_AND_ASSIGN(SubvolInfo before, InfoAt(DirFd::Cwd(), kept));
+
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_THAT(Mount(), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(SubvolInfo after, InfoAt(DirFd::Cwd(), kept));
+  EXPECT_EQ(after.treeid, before.treeid);
+  EXPECT_EQ(Uuid(after.uuid), Uuid(before.uuid));
+  EXPECT_EQ(after.otransid, before.otransid);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor top, OpenDirectory(mount_point_));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor opened,
+      backing::OpenByHandleAt(
+          top, Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, before.treeid, 0).get(),
+          O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(InfoOf(opened),
+              IsOkAndHolds(Field(&SubvolInfo::treeid, Eq(before.treeid))));
+}
+
+}  // namespace
+}  // namespace dcfs
