@@ -83,6 +83,30 @@ a Bazel flag choosing the kernel in the `qemu_test` macros. Alpine's older
 branches carry older series (v3.20: 6.6), so a second `alpine_package` of an
 older branch is one candidate; nothing here does it yet.
 
+## QEMU guest kernels
+
+`//third_party/linux:qemu_6_18` and `:qemu_6_12` are x86-64 kernels that Bazel
+builds from kernel.org tarballs (`@linux_6_18_tarball`, shared with UML,
+6.18.55; `@linux_6_12_tarball`, 6.12.122, the latest 6.12 point release when
+pinned). Nothing uses them yet (F1338 S4). `qemu_kernel.bzl` defines each:
+`tinyconfig` plus the fragment `need_fragment` writes from the needs of
+`qemu/provides.txt` (and, for 6.18, `qemu/provides_6_18.txt`: the needs a 6.12
+kernel cannot provide), `qemu/runner.config` and the baseline of
+`test/qemu/need_kernel_config.txt`. Everything is built in
+(`CONFIG_MODULES` is off). The bzImage is gzip-compressed.
+
+`:NAME_config_test` checks the built `.config` with `need_fragment --check`;
+`:qemu_boot_test_6_18` and `_6_12` boot each kernel under today's QEMU (TCG,
+microvm, qboot) with an initramfs of one static init and check the release
+`uname` reports. Measured on a BuildBuddy executor: 6.18.55 boots to userspace
+in 1.6 s under TCG, bzImage 4.7 MB; 6.12.122 in 1.7 s, 4.5 MB.
+
+An x86-64 kernel always builds objtool (`HAVE_STATIC_CALL_INLINE` selects it),
+which links libelf: `@kernel_host_libs` (`deb_libs.bzl`) holds trixie's
+libelf, zlib and zstd headers and static libraries, and `qemu/eu_search.c` is
+the two functions of elfutils' libeu that Debian's `libelf.a` calls and does
+not contain.
+
 ## User-Mode Linux
 
 `//third_party/linux:uml_6_18` is a User-Mode Linux (`ARCH=um`) kernel that

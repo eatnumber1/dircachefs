@@ -618,6 +618,20 @@ alpine_package(
 
 llvm_distribution = use_repo_rule("//third_party/llvm:llvm.bzl", "llvm_distribution")
 
+# What the kernel's objtool (an x86-64 kernel always builds it) links against
+# and the LLVM sysroot lacks: libelf, zlib and zstd of Debian 13, headers and
+# static libraries (third_party/linux/deb_libs.bzl).
+deb_libs = use_repo_rule("//third_party/linux:deb_libs.bzl", "deb_libs")
+
+deb_libs(
+    name = "kernel_host_libs",
+    debs = {
+        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/e/elfutils/libelf-dev_0.192-4_amd64.deb": "7a67f944281523d6e3c55c1797449bab223b08665cc6ad8b51293056b65d9bd6",
+        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/libz/libzstd/libzstd-dev_1.5.7+dfsg-1_amd64.deb": "de5f8aabcf4cb5cd1b441495ea4c24838e88ecbb30ae22c032a1b3b68a9d6f1e",
+        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1+b1_amd64.deb": "76ed5c858e1aef38b7be93acce5910e457e77bd6271471b9d05fb42e78826224",
+    },
+)
+
 llvm_distribution(
     name = "dcfs_llvm",
     llvm_major_version = "22",
@@ -797,6 +811,18 @@ http_file(
     urls = ["https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.55.tar.xz"],
 )
 
+# The kernel.org release the 6.12 QEMU guest kernel is built from
+# (third_party/linux/README.md, "QEMU guest kernels"): the latest point
+# release of 6.12, a long-term series and the one Debian trixie ships, so a
+# test on it runs on a kernel as old as the oldest one dcfs supports to be
+# tested. The sha256 is the one of kernel.org's sha256sums.asc.
+http_file(
+    name = "linux_6_12_tarball",
+    downloaded_file_path = "linux-6.12.122.tar.xz",
+    sha256 = "9996dbb27157f37ead16b49d64fef540a5a49e87165aeb129dd088d1dfc18f3a",
+    urls = ["https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.122.tar.xz"],
+)
+
 # Every tool the UML kernel build runs (third_party/linux/linux.bzl) except the
 # pinned clang: make, perl, GNU binutils (ld, as, ar, nm, objcopy), tar, xz,
 # gzip, GNU coreutils, findutils, sed, grep, gawk, diffutils, musl's getconf,
@@ -849,6 +875,8 @@ alpine_package(
         "cp": "bin/cp",
         "cut": "usr/bin/cut",
         "date": "bin/date",
+        "dd": "bin/dd",
+        "diff": "usr/bin/diff",
         "dirname": "usr/bin/dirname",
         "echo": "bin/echo",
         "env": "usr/bin/env",
@@ -860,6 +888,7 @@ alpine_package(
         "grep": "bin/grep",
         "gzip": "bin/gzip",
         "head": "usr/bin/head",
+        "install": "usr/bin/install",
         "ld": "usr/bin/ld",
         "ln": "bin/ln",
         "ls": "bin/ls",

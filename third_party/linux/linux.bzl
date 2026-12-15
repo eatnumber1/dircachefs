@@ -242,6 +242,9 @@ def linux_kernel(
         },
         toolchain = _UML_TOOLCHAIN,
         extra_tools = [],
+        setup = "",
+        setup_srcs = [],
+        extra_used = [],
         patches = [],
         visibility = None):
     """Builds one configuration of the kernel of `tarball`.
@@ -264,6 +267,12 @@ def linux_kernel(
         after `ARCH=`; ends in a space.
       extra_tools: labels added to the build's tools (for `LLVM=1`, the llvm
         binutils).
+      setup: shell run in both actions after the source is unpacked and
+        before the first `make` (it may use `$$work`, `$$exec_root` and the
+        PATH; `$$` stands for a shell `$`, as in a genrule's cmd).
+      setup_srcs: labels of the files `setup` reads.
+      extra_used: names of tools the build runs besides `_USED`, which
+        `:NAME_toolenv` records where they resolve to as well.
       patches: labels of patches (`patch -p1`, from the source's root) applied
         to the unpacked source before the build, in this order.
       visibility: of every target.
@@ -273,7 +282,7 @@ def linux_kernel(
     make = ('make -s -C "$$src" O="$$work/build" ARCH=%s ' % arch +
             toolchain)
     env = _ENV.replace("__KBUILD__", kbuild)
-    prologue = env + _UNPACK.format(tarball = tarball)
+    prologue = env + _UNPACK.format(tarball = tarball) + (setup + "\n" if setup else "")
     tools = (_LLVM_TOOLS + extra_tools +
              ["%s//:%s" % (kbuild, t) for t in _KBUILD_TOOLS])
     llvm_inputs = _LLVM_LIBS + _LLVM_DATA
@@ -283,7 +292,8 @@ def linux_kernel(
     keys = list(outputs.keys())
     native.genrule(
         name = name + "_config",
-        srcs = [tarball, kbuild_root] + llvm_inputs + fragments,
+        srcs = ([tarball, kbuild_root] + llvm_inputs + fragments +
+                setup_srcs),
         outs = [name + ".config"],
         cmd = (prologue + _CHECK +
                _CONFIGURE.replace("__MAKE__", make).replace(
@@ -297,7 +307,7 @@ def linux_kernel(
     native.genrule(
         name = name + "_build",
         srcs = [tarball, kbuild_root, ":" + name + "_config"] +
-               llvm_inputs + fragments + patches,
+               llvm_inputs + fragments + patches + setup_srcs,
         outs = ["%s.%s" % (name, k) for k in keys],
         cmd = (prologue + _CHECK +
                "".join([
@@ -338,11 +348,11 @@ def linux_kernel(
     native.genrule(
         name = name + "_toolenv",
         testonly = 1,
-        srcs = [kbuild_root] + llvm_inputs,
+        srcs = [kbuild_root] + llvm_inputs + setup_srcs,
         outs = [name + ".toolenv"],
-        cmd = (env +
+        cmd = (env + (setup + "\n" if setup else "") +
                '{\n' +
-               'for tool in %s; do\n' % " ".join(_USED) +
+               'for tool in %s; do\n' % " ".join(_USED + extra_used) +
                '  echo "used $$tool $$(readlink -f ' +
                '"$$(type -P "$$tool")" || true)"\n' +
                'done\n' +

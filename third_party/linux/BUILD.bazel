@@ -5,6 +5,7 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load(":kernel_fragment.bzl", "kernel_fragment")
 load(":linux.bzl", "uml_kernel")
+load(":qemu_kernel.bzl", "qemu_kernel")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
@@ -82,6 +83,44 @@ uml_kernel(
     patches = ["0001-um-stub-static-stack.patch"],
     tarball = "@linux_6_18_tarball//file",
     visibility = ["//visibility:public"],
+)
+
+# The QEMU guest kernels (README.md, "QEMU guest kernels"): tinyconfig with the
+# needs of qemu/provides.txt and the runner's options built in, from the
+# kernel.org release of each series. Nothing uses them yet.
+qemu_kernel(
+    name = "qemu_6_18",
+    exceptions = ["qemu/required_exceptions.txt"],
+    provides = [
+        "qemu/provides.txt",
+        "qemu/provides_6_18.txt",
+    ],
+    boot_test = "qemu_boot_test_6_18",
+    release = "6.18.55",
+    tarball = "@linux_6_18_tarball//file",
+    visibility = ["//visibility:public"],
+)
+
+qemu_kernel(
+    name = "qemu_6_12",
+    exceptions = [
+        "qemu/required_exceptions.txt",
+        "qemu/required_exceptions_6_12.txt",
+    ],
+    provides = ["qemu/provides.txt"],
+    boot_test = "qemu_boot_test_6_12",
+    release = "6.12.122",
+    tarball = "@linux_6_12_tarball//file",
+    visibility = ["//visibility:public"],
+)
+
+# The boot tests' guest: one static init, the only file of its initramfs.
+cc_binary(
+    name = "qemu_boot_init",
+    testonly = 1,
+    srcs = ["qemu_boot_init.cc"],
+    features = ["fully_static_link"],
+    linkstatic = True,
 )
 
 # The kernel configuration from the needs a kernel provides
@@ -207,7 +246,7 @@ cc_test(
     srcs = ["uml_toolenv_test.cc"],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     data = [":uml_6_18_toolenv"],
-    env = {"UML_TOOLENV": "$(rootpath :uml_6_18_toolenv)"},
+    env = {"TOOLENV": "$(rootpath :uml_6_18_toolenv)"},
     deps = [
         "//tools:script_test",
         "@absl//absl/algorithm:container",

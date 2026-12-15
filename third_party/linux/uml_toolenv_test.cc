@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What a UML kernel build may reach (linux.bzl): UML_TOOLENV was written by an
+// What a kernel build (UML's or a QEMU guest kernel's) may reach (linux.bzl):
+// TOOLENV was written by an
 // action with the actions' own PATH. `used TOOL PATH` lines: where each tool
 // the build runs resolves to; `path DIR`: the entries of that PATH;
 // `loaded EXE OBJECT`: what ld.so loaded for clang and ld.lld. All must be
@@ -24,10 +25,16 @@ namespace {
 using ::dcfs::script_test::Env;
 using ::testing::IsEmpty;
 
+// Whether the build puts the executor's /bin/sh on the PATH as `sh` (a link in
+// a directory of its own: qemu_kernel.bzl, for the vdso Makefile of 6.12), the
+// one tool and directory of the PATH that are not declared inputs. The UML
+// build does not.
+bool HostShell() { return Env("TOOLENV_HOST_SH") == "1"; }
+
 std::vector<std::string> Lines() {
-  std::string path = Env("UML_TOOLENV");
+  std::string path = Env("TOOLENV");
   if (path.empty()) {
-    ADD_FAILURE() << "UML_TOOLENV is not set";
+    ADD_FAILURE() << "TOOLENV is not set";
     return {};
   }
   std::ifstream in(path);
@@ -43,6 +50,7 @@ TEST(UmlToolenv, EveryToolTheBuildRunsIsADeclaredInput) {
   for (const std::string &line : Lines()) {
     if (!absl::StartsWith(line, "used ")) continue;
     ++used;
+    if (HostShell() && absl::StartsWith(line, "used sh ")) continue;
     if (!absl::StrContains(line, "/external/")) undeclared.push_back(line);
   }
   EXPECT_GT(used, 0);
@@ -55,6 +63,7 @@ TEST(UmlToolenv, ThePathHoldsOnlyDeclaredDirectories) {
   for (const std::string &line : Lines()) {
     if (!absl::StartsWith(line, "path ")) continue;
     ++entries;
+    if (HostShell() && absl::EndsWith(line, "/shell")) continue;
     if (!absl::StrContains(line, "/external/")) outside.push_back(line);
   }
   EXPECT_GT(entries, 0);

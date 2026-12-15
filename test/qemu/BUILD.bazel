@@ -6634,6 +6634,7 @@ cc_library(
     srcs = ["cpio_newc.cc"],
     hdrs = ["cpio_newc.h"],
     target_compatible_with = NOT_COVERAGE_COMPATIBLE,
+    visibility = ["//third_party/linux:__pkg__"],
     deps = [
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",

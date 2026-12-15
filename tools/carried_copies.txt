@@ -33,6 +33,10 @@ third_party/linux/need_fragment.h | ours | - | - | -
 third_party/linux/need_fragment_main.cc | ours | - | - | -
 third_party/linux/need_fragment_cli_test.cc | ours | - | - | -
 third_party/linux/need_fragment_test.cc | ours | - | - | -
+third_party/linux/qemu/eu_search.c | ours | - | - | -
+third_party/linux/qemu_boot_init.cc | ours | - | - | -
+third_party/linux/qemu_boot_test.cc | ours | - | - | -
+third_party/linux/qemu_kernel_config_test.cc | ours | - | - | -
 third_party/linux/uml_smoke_init.cc | ours | - | - | -
 third_party/linux/uml_smoke_test.cc | ours | - | - | -
 third_party/linux/uml_toolenv_test.cc | ours | - | - | -
