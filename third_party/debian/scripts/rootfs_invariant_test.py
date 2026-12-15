@@ -146,7 +146,7 @@ class RootfsInvariantTest(unittest.TestCase):
     def test_every_path_of_the_tar_is_in_the_image(self):
         missing = [p for p in self.entries if p and not self.got.get(p)]
         self.assertEqual(missing[:10], [])
-        self.assertGreater(len(self.entries), 8000)
+        self.assertGreater(len(self.entries), 7000)
 
     def test_type_mode_owner_group_and_size_match_the_headers(self):
         self.assertEqual(header_problems(self.entries, self.got)[:10], [])
@@ -174,7 +174,7 @@ class RootfsInvariantTest(unittest.TestCase):
                          sorted(map(sorted, have)))
 
     def test_the_modes_that_matter_are_there(self):
-        self.assertEqual(self.got['bin/mount']['mode'] & 0o7777, 0o4755)
+        self.assertEqual(self.got['usr/bin/mount']['mode'] & 0o7777, 0o4755)
         shadow = [p for p, e in self.entries.items() if e[3] == 42]
         self.assertTrue(shadow)
 

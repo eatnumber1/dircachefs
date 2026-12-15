@@ -88,10 +88,12 @@ class RealPins(unittest.TestCase):
         debs = [c for c in comps if c["purl"].startswith("pkg:deb/debian/")]
         self.assertGreater(len(debs), 90)
         for c in debs:
-            # The toolchain's UAPI headers and glibc are trixie's
-            # (third_party/llvm); the rootfs's glibc is bookworm's.
-            trixie = c["name"] == "linux" or "glibc@2.41" in c["purl"]
-            distro = "trixie" if trixie else "bookworm"
+            # The rootfs (third_party/debian) and the toolchain's UAPI
+            # headers and glibc are trixie's; the toolchain's runtime
+            # libraries (third_party/llvm) are bookworm's.
+            bookworm = "+deb12" in c["purl"] or "~deb12" in c["purl"] or (
+                "/zlib@" in c["purl"] and "1.2.13" in c["purl"])
+            distro = "bookworm" if bookworm else "trixie"
             self.assertTrue(c["purl"].endswith("?distro=" + distro), c["purl"])
             self.assertNotIn(":", c["purl"].split("@", 1)[1].split("?")[0])
         # A binary package is matched under its source package's name.

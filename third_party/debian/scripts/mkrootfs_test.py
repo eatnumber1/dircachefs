@@ -161,6 +161,7 @@ class MkRootfsTest(unittest.TestCase):
                       self.debugfs(self.image, 'stat /etc/mtab'))
         self.assertEqual(self.stat('/bin/sh', None)['type'], 'symlink')
         self.assertEqual(self.stat('/etc/exports')['type'], 'regular')
+        self.assertEqual(self.stat('/var/lib/nfs/etab')['type'], 'regular')
         self.assertEqual(self.stat('/usr/local/bin')['type'], 'directory')
 
     def test_tree_lays_files_at_dest_with_prefix_stripped(self):

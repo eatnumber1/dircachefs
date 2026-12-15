@@ -59,8 +59,8 @@ What goes in (a pin missing from this list fails `//tools/sbom:sbom_test`):
 |---|---|---|
 | `bazel_dep` in `MODULE.bazel` that is not shipped | the version named there | `pkg:github/...` or `pkg:generic/...` per `pins.json` |
 | `http_archive`, `http_file` in `MODULE.bazel` | version from `strip_prefix` or the URL | per `pins.json` |
-| `third_party/debian/debs.lock` | every `.deb`, under its **source package** name | `pkg:deb/debian/<source>@<version>?distro=bookworm` |
-| the `llvm_distribution` call in `MODULE.bazel` (`sysroot_debs`, `runtime_debs`; `third_party/llvm`) | every `.deb` of the toolchain's sysroot and runtime libraries, by the same table (`debian_sources.tsv`'s optional fifth column names a release other than bookworm: trixie's `linux-libc-dev`, `libc6` and `libc6-dev`; the table has a bookworm and a trixie row for `libc6` and `libc6-dev`, since the NFS rootfs still has bookworm's). The sysroot's glibc (`libc6-dev`, listed under `shipped_debs` in `pins.json`) is linked statically into the dcfs binaries, so it is in the shipped SBOM too (and alone in `shipped-debs.cdx.json`, which the `osv` job scans by package: `git-roots` skips it); the rest are test-only | `pkg:deb/debian/<source>@<version>?distro=<release>` |
+| `third_party/debian/debs.lock` | every `.deb`, under its **source package** name | `pkg:deb/debian/<source>@<version>?distro=trixie` |
+| the `llvm_distribution` call in `MODULE.bazel` (`sysroot_debs`, `runtime_debs`; `third_party/llvm`) | every `.deb` of the toolchain's sysroot and runtime libraries, by the same table (`debian_sources.tsv`'s optional fifth column names a release other than bookworm: the rootfs's packages and the toolchain's trixie ones, `linux-libc-dev`, `libc6` and `libc6-dev`). The sysroot's glibc (`libc6-dev`, listed under `shipped_debs` in `pins.json`) is linked statically into the dcfs binaries, so it is in the shipped SBOM too (and alone in `shipped-debs.cdx.json`, which the `osv` job scans by package: `git-roots` skips it); the rest are test-only | `pkg:deb/debian/<source>@<version>?distro=<release>` |
 | `.github/ci/prepare.sh` | Bazelisk | `pkg:github/bazelbuild/bazelisk` |
 | each `alpine_package` repository's `resolved.json` | every package the fetch took (the kernel, QEMU, the filesystem tools, busybox, strace), under its **origin** package | `pkg:apk/alpine/<origin>@<version>?distro=alpine-<release>` |
 
@@ -88,8 +88,8 @@ test fails when `debs.lock` has a package with no row. When the Debian pin
 moves, regenerate it:
 
 ```
-# the Packages indexes of bookworm and bookworm-updates (archive/debian) and bookworm-security (archive/debian-security), concatenated:
-curl -fsSL https://snapshot.debian.org/archive/debian/<timestamp>/dists/bookworm/main/binary-amd64/Packages.xz | xz -dc > Packages
+# the Packages indexes of trixie and trixie-updates (archive/debian) and trixie-security (archive/debian-security), concatenated:
+curl -fsSL https://snapshot.debian.org/archive/debian/<timestamp>/dists/trixie/main/binary-amd64/Packages.xz | xz -dc > Packages
 # for each name_version in debs.lock: take Package, Source (name and optional
 # "(version)") and Version; the source version is the "(version)" when given,
 # else the binary Version without a "+bN" binNMU suffix

@@ -14,8 +14,8 @@ every resolved package's files. The image is made without privilege:
      support (it is built without libarchive), and the directory carries the
      unpacking user's ownership and temporary modes.
   3. `debugfs -w -f` then sets owner, group and mode of every inode to what
-     the tar says (and the five paths no package ships, below), so the image
-     has real root:root ownership, the setuid bit of /bin/mount and the
+     the tar says (and the six paths no package ships, below), so the image
+     has real root:root ownership, the setuid bit of /usr/bin/mount and the
      shadow group of the few files that have one, none of which a
      non-root user can create in a directory.
 
@@ -53,6 +53,9 @@ FIXUPS = (
     ('usr/bin/awk', 'symlink', 'mawk'),
     # exportfs refuses to start without it.
     ('etc/exports', 'file', b''),
+    # exportfs reads the export table it keeps here and fails without it
+    # (trixie's nfs-kernel-server postinst makes it).
+    ('var/lib/nfs/etab', 'file', b''),
     # guest/init copies dcfs, fhtest and testutil here.
     ('usr/local/bin', 'dir', None),
 )

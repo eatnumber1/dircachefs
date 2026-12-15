@@ -150,32 +150,30 @@ http_archive(
 # its update procedure.
 bazel_dep(name = "rules_distroless", version = "0.9.4")
 
-apt = use_extension("@rules_distroless//apt:extensions.bzl", "apt")
-apt.sources_list(
+# F1338 S1 and S10: Debian trixie. One rules_distroless apt extension
+# instance, four dependency sets (third_party/debian/README.md, "Trixie"): the
+# NFS-test rootfs (debian, with its transitive packages), the tools that run on
+# the host through the glibc loader (trixie_host, beside Alpine and unused
+# until S5 and S7), the programs the guest runs (trixie_guest) and xfstests'
+# (trixie_xfstests). trixie and trixie-updates come from archive run
+# 20261006T082722Z; trixie-security from its own archive run, the run of the
+# sysroot libc6 below.
+trixie = use_extension("@rules_distroless//apt:extensions.bzl", "apt")
+trixie.sources_list(
     architectures = ["amd64"],
     components = ["main"],
-    suites = ["bookworm"],
+    suites = ["trixie", "trixie-updates"],
     types = ["deb"],
     uris = ["https://snapshot.debian.org/archive/debian/20261006T082722Z"],
 )
-# Step 5.3b: security fixes. bookworm-updates is in the same archive as
-# bookworm; bookworm-security is the separate debian-security archive, at
-# a snapshot of the same day (timestamps differ: each archive has its own snapshot runs).
-apt.sources_list(
+trixie.sources_list(
     architectures = ["amd64"],
     components = ["main"],
-    suites = ["bookworm-updates"],
+    suites = ["trixie-security"],
     types = ["deb"],
-    uris = ["https://snapshot.debian.org/archive/debian/20261006T082722Z"],
+    uris = ["https://snapshot.debian.org/archive/debian-security/20261210T131311Z"],
 )
-apt.sources_list(
-    architectures = ["amd64"],
-    components = ["main"],
-    suites = ["bookworm-security"],
-    types = ["deb"],
-    uris = ["https://snapshot.debian.org/archive/debian-security/20261006T081244Z"],
-)
-apt.install(
+trixie.install(
     dependency_set = "debian",
     packages = [
         "attr",
@@ -194,6 +192,7 @@ apt.install(
         "procps",
         "python3",
         "python3-ply",
+        "python3-standard-xdrlib",
         "quota",
         "strace",
         "systemd",
@@ -201,39 +200,7 @@ apt.install(
         "util-linux",
         "xfsprogs",
     ],
-    suites = ["bookworm", "bookworm-updates", "bookworm-security"],
-)
-
-use_repo(apt, "debian")
-
-# F1338 S1: Debian trixie, beside Alpine and unused until S5 and S7. The same
-# rules_distroless extension in an isolated instance: one instance indexes a
-# package by name across all its sources, so with trixie's sources next to
-# bookworm's the bookworm set above lost packages (libtext-glob-perl) and the
-# lock changed. Three dependency sets (third_party/debian/README.md,
-# "Trixie"): the tools that run on the host through the glibc loader
-# (trixie_host), the programs the guest runs (trixie_guest) and xfstests'
-# (trixie_xfstests). trixie and trixie-updates come from the bookworm pin's
-# archive run; trixie-security from its own archive run, the run of the sysroot
-# libc6 below.
-trixie = use_extension(
-    "@rules_distroless//apt:extensions.bzl",
-    "apt",
-    isolate = True,
-)
-trixie.sources_list(
-    architectures = ["amd64"],
-    components = ["main"],
-    suites = ["trixie", "trixie-updates"],
-    types = ["deb"],
-    uris = ["https://snapshot.debian.org/archive/debian/20261006T082722Z"],
-)
-trixie.sources_list(
-    architectures = ["amd64"],
-    components = ["main"],
-    suites = ["trixie-security"],
-    types = ["deb"],
-    uris = ["https://snapshot.debian.org/archive/debian-security/20261210T131311Z"],
+    suites = ["trixie", "trixie-updates", "trixie-security"],
 )
 trixie.install(
     dependency_set = "trixie_host",
@@ -592,7 +559,7 @@ trixie.install(
     include_transitive = False,
     suites = ["trixie", "trixie-updates", "trixie-security"],
 )
-use_repo(trixie, "trixie_guest", "trixie_host", "trixie_xfstests")
+use_repo(trixie, "debian", "trixie_guest", "trixie_host", "trixie_xfstests")
 
 # Phase 12.1: the TLA+ model checker (third_party/tlaplus/). TLC ships as
 # one jar (tla2tools.jar, the v1.7.4 stable release; v1.8.0 is a rolling

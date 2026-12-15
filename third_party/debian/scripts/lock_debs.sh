@@ -23,7 +23,7 @@
 #   "sha256": "<hex>",
 #   "mergedusr": false,
 #   "depends_on": [
-#     "/bookworm/<package>:amd64=<version>",
+#     "/trixie/<package>:amd64=<version>",
 #   ],
 # in that order, so a line-based awk is enough (no JSON tool on the host).
 # A depends_on entry and a target_name name the same package once every

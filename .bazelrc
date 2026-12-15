@@ -5,15 +5,6 @@ common --enable_bzlmod
 # silently. Change a pin with `bazel mod deps --lockfile_mode=update`.
 common --lockfile_mode=error
 
-# MODULE.bazel's trixie packages use their own instance of rules_distroless's
-# apt extension (`use_extension(..., isolate = True)`), which Bazel 9.2 still
-# gates behind this flag: in one instance a package is indexed by name across
-# every source, and trixie's sources next to bookworm's changed the bookworm
-# resolution (F1338 S1). Temporary: only bookworm (the NFS rootfs) shares
-# the extension with trixie; remove with F1338 S10, which moves that rootfs
-# to trixie and drops the bookworm instance.
-common --experimental_isolated_extension_usages
-
 # Prefer IPv4 for network downloads: cloud.debian.org times out over IPv6
 # (2026-10-09: CI job 38009667624 failed to fetch the Debian cloud image
 # because Bazel's Java downloader prefers IPv6). This startup option applies

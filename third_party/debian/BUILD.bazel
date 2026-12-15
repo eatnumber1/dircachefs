@@ -56,11 +56,11 @@ genrule(
           "--mke2fs $(location //test/env:mke2fs) " +
           "--debugfs $(location //test/env:debugfs) " +
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
-          # e2fsprogs's clock: the snapshot's timestamp (MODULE.bazel,
-          # apt.sources_list: 20261006T082722Z), later than every package's
-          # mtime. mkrootfs.py fails if a package is newer, so move this
-          # with the snapshot pin.
-          "--source-date-epoch 1791275242",
+          # e2fsprogs's clock: the newest snapshot's timestamp (MODULE.bazel,
+          # the trixie-security sources_list: 20261210T131311Z), later than
+          # every package's mtime. mkrootfs.py fails if a package is newer,
+          # so move this with the snapshot pin.
+          "--source-date-epoch 1796908391",
     tools = [
         ":mkrootfs",
         "//third_party/e2fsprogs:mke2fs.conf",
@@ -92,7 +92,7 @@ genrule(
           "--mke2fs $(location //test/env:mke2fs) " +
           "--debugfs $(location //test/env:debugfs) " +
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
-          "--source-date-epoch 1791275242 " +
+          "--source-date-epoch 1796908391 " +
           # The whole pinned tree at /opt/pynfs: every $(location) of the
           # @pynfs filegroup carries the external-repository prefix
           # external/+http_archive+pynfs/, which --tree strips (the file
@@ -136,7 +136,7 @@ genrule(
           "--mke2fs $(location //test/env:mke2fs) " +
           "--debugfs $(location //test/env:debugfs) " +
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
-          "--source-date-epoch 1791275242 " +
+          "--source-date-epoch 1796908391 " +
           # An empty prefix names each by its basename: the binaries are generated
           # files, whose paths carry the build configuration.
           "--tree /usr/local/bin= " +

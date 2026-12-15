@@ -9,30 +9,24 @@ into `~/.cache/dcfs` (see "What this replaces" below).
 
 ## Pin
 
-- Suite: `bookworm` (Debian 12), matching the suite
-  `test/qemu/scripts/mkrootfs-debian.sh` used.
-- Snapshot timestamp: **`20261006T082722Z`** (confirmed present via
-  `curl -fsSL https://snapshot.debian.org/archive/debian/20261006T082722Z/dists/bookworm/InRelease`,
-  picked from that day's listing at
-  `https://snapshot.debian.org/archive/debian/?year=2026&month=10`
-  -- not an arbitrary/rounded timestamp, an actual published snapshot run).
+- Suite: `trixie` (Debian 13), the suite of the trixie sets below (F1338
+  S10 moved the image from bookworm).
+- Snapshot timestamps: **`20261006T082722Z`** for `trixie` and
+  `trixie-updates` (a published run, picked from that day's listing at
+  `https://snapshot.debian.org/archive/debian/?year=2026&month=10`), and
+  `20261210T131311Z` of `archive/debian-security` for `trixie-security`.
+  rules_distroless takes the newest version across the suites.
 - Architecture: `amd64` only (the only architecture any dcfs test runs).
-- 150 packages resolved in total (R3 recount; this README said 136 when
-  the list had 14 named packages): the 22 named in MODULE.bazel's
+- 137 packages resolved in total: the 23 named in MODULE.bazel's
   `apt.install` below, plus everything they pull in transitively
-  (`include_transitive` defaults to `True`; `python3-ply` added none --
-  its only dependency is `python3:any`, already in).
-
-- Suites (step 5.3b): `bookworm` and `bookworm-updates` from
-  `archive/debian/20261006T082722Z`, and `bookworm-security` from the separate
-  `archive/debian-security/20261006T081244Z` (the 20261004T203145Z snapshot
-  that first pinned this had the other two but not perl 5.36.0-7+deb12u4,
-  which Debian's security tracker already required, so the pin moved to the
-  newest runs of 2026-10-06). rules_distroless takes the newest version
-  across the suites. Six packages moved: libevent, expat, xz-utils, pcre2,
-  openssl and perl (3 binaries + libperl); `tools/sbom/debian_sources.tsv`
+  (`include_transitive` defaults to `True`). `tools/sbom/debian_sources.tsv`
   must list every resolved package, so regenerate it with the pin
   (tools/sbom/README.md).
+- Against the bookworm image this replaced, no named package changed its name;
+  `python3-standard-xdrlib` is new (Python 3.13 removed `xdrlib`, which
+  pynfs's generated XDR code imports). The image's clock
+  (`--source-date-epoch` in `BUILD.bazel`) is the security snapshot's, because
+  trixie-security carries packages newer than the 2026-10-06 run.
 
 ### Updating the pin
 
@@ -53,9 +47,9 @@ into `~/.cache/dcfs` (see "What this replaces" below).
 
 ## Packages
 
-The 22 packages named in MODULE.bazel's `apt.install(dependency_set =
+The 23 packages named in MODULE.bazel's `apt.install(dependency_set =
 "debian", ...)`, with the reason each is there. (Their transitive
-dependencies -- the other 128 of the 150 total -- are not individually
+dependencies -- the other 114 of the 137 total -- are not individually
 justified here, same as this project does not list every library QEMU or
 busybox links against beyond what their own READMEs call out as a direct,
 deliberate choice.)
@@ -97,7 +91,7 @@ in-guest runner are Python):
   image's `mkrootfs.py` still works around (see below), and the same
   technique may be needed again for a future nfsd/mountd issue.
 - **`util-linux`, `mount`**: `losetup`, `blkid`, `findmnt`, `fstab`
-  handling, and (bookworm splits it out as its own binary package,
+  handling, and (trixie splits it out as its own binary package,
   built from the same source) `/bin/mount`/`/bin/umount` -- needed by
   this step's own package set and by future fstab tests (plan: "util-linux
   `mount` (fstab tests)").
@@ -132,9 +126,10 @@ in-guest runner are Python):
   normally set it up never runs).
 - **`python3`**: F1131 -- the pinned pynfs suite is Python, and the
   differential runner (third_party/pynfs/README.md) runs it and the suite's
-  own xdr/xdrgen.py in this guest with it. Bookworm's python3.11 still has
-  the stdlib `xdrlib` module the generated code falls back to (Python 3.13
-  removed it; upstream's README names `xdrlib3` as the alternative).
+  own xdr/xdrgen.py in this guest with it. Python 3.13 removed the stdlib
+  `xdrlib` module the generated code imports; `python3-standard-xdrlib`
+  (Debian's packaging of the removed module) restores it.
+- **`python3-standard-xdrlib`**: the `xdrlib` module, see `python3`.
 - **`python3-ply`**: the parser generator pynfs's own README installs
   (`apt-get install ... python3-ply`): `xdr/xdrgen.py` does
   `import ply.lex` / `import ply.yacc`, and PLY is not in the pynfs tarball
@@ -173,18 +168,18 @@ reading the extension source at the pinned version). Concretely:
   To change a pin on purpose: edit `MODULE.bazel`, run
   `bazel mod deps --lockfile_mode=update`, and refresh the two checked-in
   lists below.
-- `third_party/debian/packages.lock`: the 22 explicitly requested
+- `third_party/debian/packages.lock`: the 23 explicitly requested
   packages' resolved versions (name and full Debian version, epoch
   included), checked against the live resolution
   (`@debian//:dpkg_status`) by `//third_party/debian:version_check_test`.
 - `third_party/debian/debs.lock` (R3/L9): every .deb of the `debian`
-  set, the transitive ones too (150 lines of `<file name> <sha256>`), the human
+  set, the transitive ones too (137 lines of `<file name> <sha256>`), the human
   reviewable form of what `MODULE.bazel.lock` records, so a pin change shows
   up as a plain-text diff. `version_check_test` compares it with
   `MODULE.bazel.lock` (through `scripts/lock_debs.sh`); regenerate with
   `sh third_party/debian/scripts/lock_debs.sh MODULE.bazel.lock debian >
   third_party/debian/debs.lock`. (The live resolution cannot be queried for
-  the transitive packages from Bazel: only the 22 named ones have targets
+  the transitive packages from Bazel: only the 23 named ones have targets
   visible from the root module, so for those versions are checked live and
   for the rest the lock file is what is compared.)
 
@@ -193,10 +188,10 @@ reading the extension source at the pinned version). Concretely:
 `BUILD.bazel`'s `:rootfs` genrule runs `scripts/mkrootfs.py` against
 `@debian//:flat` -- `rules_distroless`'s own `flatten` rule, which merges
 every resolved package's `data.tar` (post-processed by its `deb_postfix`
-rule; no `mergedusr` rewriting applied -- bookworm packages still ship
-real files directly under `/bin`, `/sbin`, `/lib`, not only under their
-`/usr` counterparts, confirmed by `tar -tvf` on `@debian//:flat`) into one
-tar, deduplicating directory entries. `mkrootfs.py` (Phase 24; it replaced a
+rule; no `mergedusr` rewriting applied -- trixie is merged-usr: its packages
+ship files under `/usr` only and base-files' links `./bin -> ./usr/bin`,
+`./sbin`, `./lib`, `./lib64` are in the tar, confirmed by `tar -tvf` on
+`@debian//:flat`) into one tar, deduplicating directory entries. `mkrootfs.py` (Phase 24; it replaced a
 shell script around `mke2fs -d <tarball>`) then:
 
 1. Unpacks the tar into a scratch directory, entry by entry and in order.
@@ -207,7 +202,7 @@ shell script around `mke2fs -d <tarball>`) then:
    (`@debian//:flat` has `./var/lib/dpkg/status` and no `./var/lib/dpkg`).
    Hard links are made as hard links (`perl`/`perl5.36.0`,
    `perlbug`/`perlthanks`).
-2. Adds the five things a complete Debian install's maintainer scripts would
+2. Adds the six things a complete Debian install's maintainer scripts would
    normally set up, which never run here (neither `rules_distroless` nor this
    project's assembly runs any package's postinst, matching `mmdebstrap
    --variant=apt`):
@@ -224,6 +219,10 @@ shell script around `mke2fs -d <tarball>`) then:
    - `/etc/exports` (empty) -- `exportfs(8)` refuses outright if it's
      missing entirely; `guest/nfs.sh`'s own `exportfs -o ...` call adds
      the one export it needs at runtime.
+   - `/var/lib/nfs/etab` (empty) -- `exportfs` reads it and fails with
+     "can't open /var/lib/nfs/etab for reading" when it is missing;
+     trixie's nfs-kernel-server postinst makes it (bookworm's package
+     shipped it).
    - `/usr/local/bin` -- `guest/init`'s `dcfs_rootfs=` branch copies
      `dcfs`/`fhtest`/`testutil` there; no package in this set creates it
      (normally `base-files`' job, and nothing here depends on
@@ -285,7 +284,7 @@ run, since `run-qemu.sh` copies this cached image into each test's own
 
 `//third_party/debian:version_check_test` (host-side, no root, no kernel --
 same spirit as the Alpine repositories' `tools_test`) extracts `@debian//:dpkg_status`'s synthesized
-`/var/lib/dpkg/status` (scoped to just the 22 explicitly requested
+`/var/lib/dpkg/status` (scoped to just the 23 explicitly requested
 packages) and fails with a diff the moment any of their resolved versions
 drifts from `packages.lock`. Before `third_party/debian/BUILD.bazel`
 existed, this failed outright (`no such package 'third_party/debian'`);
@@ -354,17 +353,15 @@ loader runs the tools; M7: rules_distroless with trixie and tree artifacts).
 ### Pin and sets
 
 `trixie` and `trixie-updates` come from
-`snapshot.debian.org/archive/debian/20261006T082722Z` (the bookworm pin's
-run), `trixie-security` from `archive/debian-security/20261210T131311Z` (the
-run of the sysroot libc6 in `MODULE.bazel`). They are resolved by their own
-instance of rules_distroless's `apt` extension (`use_extension(...,
-isolate = True)`, which needs `--experimental_isolated_extension_usages`, set
-in `.bazelrc`): in one instance a package is indexed by name across all its
-sources, and with trixie's next to bookworm's the bookworm set above lost
-packages (libtext-glob-perl, libnumber-compare-perl, sysvinit-utils) and
-`version_check_test` failed.
+`snapshot.debian.org/archive/debian/20261006T082722Z`, `trixie-security` from
+`archive/debian-security/20261210T131311Z` (the run of the sysroot libc6 in
+`MODULE.bazel`). One instance of rules_distroless's `apt` extension resolves
+all four dependency sets (the NFS rootfs set `debian` above is the first). Its
+bookworm predecessor needed a second, isolated instance
+(`isolate = True`, `--experimental_isolated_extension_usages`) while the
+bookworm and trixie sources shared the extension; both are gone with it.
 
-Three `apt.install` dependency sets, each an explicit package list
+Three more `apt.install` dependency sets, each an explicit package list
 (`include_transitive = False`):
 
 - `trixie_host` (158 packages): the tools that run on the host through the

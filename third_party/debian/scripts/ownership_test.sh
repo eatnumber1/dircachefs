@@ -53,17 +53,17 @@ $out"
 # logs in). /etc/os-release is shipped by `base-files`'s own data.tar
 # (pulled in transitively) and serves the same purpose for this test: an
 # ordinary config file, not a binary, not one of mkrootfs.sh's own
-# fixups. /bin/mount, not /usr/bin/mount: this bookworm pin predates
-# usr-merge taking effect for util-linux's own packaging (confirmed:
-# `tar -tf` on @debian//:flat has ./bin/mount, not ./usr/bin/mount).
+# fixups. /usr/bin/mount: trixie is merged-usr, so util-linux ships its files
+# under /usr and /bin is a link to usr/bin (confirmed: `tar -tf` on
+# @debian//:flat has ./usr/bin/mount and ./bin -> ./usr/bin).
 check_root_owned /
 check_root_owned /etc/os-release
 check_root_owned /usr/sbin/rpc.nfsd
-check_root_owned /bin/mount
+check_root_owned /usr/bin/mount
 
-# /bin/mount is the one binary in this package set Debian ships setuid
+# /usr/bin/mount is the one binary in this package set Debian ships setuid
 # root (confirmed: `tar -tvf` on @debian//:flat lists it
-# "-rwsr-xr-x root/root ... ./bin/mount" -- baked into the .deb's
+# "-rwsr-xr-x root/root ... ./usr/bin/mount" -- baked into the .deb's
 # data.tar payload directly, unlike the ownership fixups mkrootfs.sh adds
 # by hand). A tar extraction that discards ownership still preserves the
 # mode bits (tar's mode field is independent of uid/gid), so this check
@@ -71,12 +71,12 @@ check_root_owned /bin/mount
 # confirm the setuid bit *also* survived the switch to `mke2fs -d
 # <tarball>`, not as the primary regression test (that's the four
 # User:0 Group:0 checks above).
-mount_stat=$(stat_path /bin/mount) || fail "debugfs stat /bin/mount failed:
+mount_stat=$(stat_path /usr/bin/mount) || fail "debugfs stat /usr/bin/mount failed:
 $mount_stat"
 echo "$mount_stat" | grep -qE 'Mode:[[:space:]]*04[0-7][0-7][0-7]' ||
-	fail "/bin/mount is not setuid root; debugfs stat said:
+	fail "/usr/bin/mount is not setuid root; debugfs stat said:
 $mount_stat"
-echo "PASS: /bin/mount is setuid root"
+echo "PASS: /usr/bin/mount is setuid root"
 
 # The image is made with the checked-in //third_party/e2fsprogs:mke2fs.conf
 # (mkrootfs.sh exports MKE2FS_CONFIG), not whatever profile the host or the

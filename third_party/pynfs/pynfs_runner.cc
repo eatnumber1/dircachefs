@@ -127,7 +127,8 @@ constexpr Suite kSuites[] = {
 // <base>_const.py, <base>_type.py and <base>_pack.py beside the .x, per
 // xdr/README.md) -- the same set the suites' setup.py generate steps cover.
 // PLY comes from the distribution's python3-ply package; xdrlib (removed in
-// Python 3.13, present in bookworm's 3.11) backs the generated packers.
+// Python 3.13, restored by the python3-standard-xdrlib package) backs the
+// generated packers.
 constexpr char kGenerate[] = R"(
 import os
 import sys
