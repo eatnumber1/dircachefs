@@ -15,12 +15,17 @@
 #include <signal.h>
 #include <unistd.h>
 
+// O_RDONLY.
+// NOLINTNEXTLINE(modernize-deprecated-headers): it is defined here.
+#include <fcntl.h>
+
 #include <cerrno>
 #include <cstddef>
 #include <ranges>
 #include <span>
 #include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -30,6 +35,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
@@ -59,11 +65,12 @@ constexpr int kSignalStatusBase = 128;
   sigset_t all;
   sigfillset(&all);
   syscalls::pthread_sigmask(SIG_UNBLOCK, all).IgnoreError();
-  if (options.streams == Streams::kBoth &&
-      !syscalls::dup2(fd, STDOUT_FILENO).ok()) {
+  bool out = options.streams != Streams::kStderr;
+  bool err = options.streams != Streams::kStdout;
+  if ((out && !syscalls::dup2(fd, STDOUT_FILENO).ok()) ||
+      (err && !syscalls::dup2(fd, STDERR_FILENO).ok())) {
     syscalls::_exit(kNotExecuted);
   }
-  if (!syscalls::dup2(fd, STDERR_FILENO).ok()) syscalls::_exit(kNotExecuted);
   // NOLINTBEGIN(concurrency-mt-unsafe): the child has one thread.
   for (const auto &[name, value] : options.environment) {
     if (setenv(name.c_str(), value.c_str(), 1) != 0) {
@@ -97,19 +104,48 @@ std::vector<pid_t> ChildrenOf(pid_t pid, std::string_view path) {
 }
 
 // Ends `pid` and its descendants, the deepest first, so that none outlives
-// the parent that would have waited for it.
+// the parent that would have waited for it. The tree is a snapshot: each
+// victim is signalled through SignalChildOf, so that one that has since
+// exited, and whose pid another process took, is left alone.
 void KillTree(pid_t pid, std::string_view path) {
-  std::vector<pid_t> tree = {pid};
+  std::vector<std::pair<pid_t, pid_t>> tree = {{pid, syscalls::getpid()}};
   size_t at = 0;
   while (at < tree.size()) {
-    for (pid_t child : ChildrenOf(tree[at++], path)) tree.push_back(child);
+    pid_t parent = tree[at++].first;
+    for (pid_t child : ChildrenOf(parent, path)) {
+      tree.emplace_back(child, parent);
+    }
   }
-  for (pid_t victim : std::views::reverse(tree)) {
-    syscalls::kill(victim, SIGTERM).IgnoreError();
+  for (const auto &[victim, parent] : std::views::reverse(tree)) {
+    SignalChildOf(victim, parent, SIGTERM).IgnoreError();
   }
 }
 
 }  // namespace
+
+pid_t ParentOf(pid_t pid) {
+  absl::StatusOr<FileDescriptor> stat =
+      syscalls::open(absl::StrCat("/proc/", pid, "/stat"), O_RDONLY);
+  absl::StatusOr<std::string> text =
+      stat.ok() ? ReadAll(*stat) : absl::StatusOr<std::string>(stat.status());
+  // `pid (comm) state ppid ...`: the name may hold spaces and parentheses, so
+  // the fields are read after its last parenthesis.
+  std::string rest = text.ok() ? text->substr(text->rfind(')') + 1) : " x 0";
+  std::vector<std::string> fields =
+      absl::StrSplit(rest, ' ', absl::SkipEmpty());
+  pid_t parent = 0;
+  std::ignore = absl::SimpleAtoi(fields[1], &parent);
+  return parent;
+}
+
+absl::Status SignalChildOf(pid_t pid, pid_t parent, int sig) {
+  // Opened first: the pidfd pins this process, so that the check and the
+  // signal are about the same one, whatever happens to the pid.
+  absl::StatusOr<FileDescriptor> held = syscalls::pidfd_open(pid);
+  if (!held.ok() || ParentOf(pid) != parent) return absl::OkStatus();
+  // ESRCH (it ended after the check) is the caller's to ignore.
+  return syscalls::pidfd_send_signal(*held, sig);
+}
 
 absl::StatusOr<ChildResult> RunWatched(
     std::string_view program, std::span<const std::string> argv,

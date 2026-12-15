@@ -104,6 +104,8 @@
 // The signal names.
 // NOLINTNEXTLINE(modernize-deprecated-headers): they are defined here.
 #include <signal.h>
+#include <sys/poll.h>
+#include <sys/signalfd.h>
 #include <sys/stat.h>
 
 #include <algorithm>
@@ -187,8 +189,8 @@ constexpr size_t kCdPrefix = 3;
 constexpr mode_t kExecutableMode = 0755;
 constexpr mode_t kFileMode = 0644;
 // bash(1), "Exit Status": 128+N for a fatal signal N; the gate ends 143 on
-// SIGTERM.
-constexpr int kSigtermStatus = 143;
+// SIGTERM, 130 on SIGINT and 129 on SIGHUP.
+constexpr int kSignalStatusBase = 128;
 // A program that could not be run, as a shell reports it (bash(1), "Exit
 // Status").
 constexpr int kNotRun = 127;
@@ -372,8 +374,21 @@ class Gate {
     return false;
   }
 
+  // A SIGTERM, SIGINT or SIGHUP is waiting on the descriptor.
+  bool SignalPending() const {
+    syscalls::PollEntry entries[] = {{.fd = signals_, .events = POLLIN}};
+    absl::StatusOr<int> ready = syscalls::poll(entries, absl::ZeroDuration());
+    return ready.value_or(0) > 0;
+  }
+
+  // The run ends with the signal that came, which is waiting on the
+  // descriptor (RunWatched leaves it there; SignalPending says), as a shell
+  // reports it (128+N): false, for the callers to unwind. The destructor
+  // puts the checkout back.
   bool Interrupted() {
-    exit_ = kSigtermStatus;
+    struct signalfd_siginfo info = {.ssi_signo = SIGTERM};
+    backing::Read(signals_, &info, sizeof(info)).IgnoreError();
+    exit_ = kSignalStatusBase + static_cast<int>(info.ssi_signo);
     return false;
   }
 
@@ -782,26 +797,17 @@ bool Gate::ReadRoots() {
 // lists them, with the command that runs them after it lands.
 bool Gate::DeferRange(std::string_view reasons) {
   if (!Checkout(tip_) || !ReadRoots()) return false;
-  absl::StatusOr<std::string> python = dcfs::command::Resolve("python3", path_);
-  std::vector<std::string> argv = {
-      "python3",
-      "-I",
-      absl::StrCat(scratch_, "/agents/bazel_gate.py"),
-      "bazel",
-      "query",
-      "--output=label",
-      absl::StrCat("attr(tags, 'no-remote-exec', tests(set(",
-                   absl::StrJoin(roots_, " "), ")))")};
-  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
-  absl::StatusOr<dcfs::ProgramRun> run =
-      python.ok() ? dcfs::RunProgram(*python, argv, dcfs::Capture::kStdout,
-                                     {.environment = environment})
-                  : absl::StatusOr<dcfs::ProgramRun>(python.status());
-  if (!run.ok() || run->wait_status != 0) {
+  absl::StatusOr<std::string> found =
+      BazelOutput({"query", "--output=label",
+                   absl::StrCat("attr(tags, 'no-remote-exec', tests(set(",
+                                absl::StrJoin(roots_, " "), ")))")});
+  if (!found.ok()) {
+    if (SignalPending()) return Interrupted();
     refusals_.push_back(
         absl::StrCat(hg::kDeferred,
                      ": the tests tagged no-remote-exec cannot be read at the "
-                     "commit, so none is left out"));
+                     "commit, so none is left out (",
+                     found.status().ToString(), ")"));
     return true;
   }
   filter_flags_ = {"--test_tag_filters=-no-remote-exec"};
@@ -809,7 +815,7 @@ bool Gate::DeferRange(std::string_view reasons) {
   Say(absl::StrCat("history gate: ", hg::kDeferred, ": ", reasons));
   Say("  not run for this range (tagged no-remote-exec); run those this change "
       "can affect on main after landing, a red one is fixed first:");
-  for (std::string_view line : SplitLines(run->output)) {
+  for (std::string_view line : SplitLines(*found)) {
     Say(absl::StrCat("    ", line));
     tagged.emplace_back(line);
   }
@@ -1218,13 +1224,19 @@ absl::StatusOr<std::string> Gate::BazelOutput(
       "bazel"};
   argv.insert(argv.end(), args.begin(), args.end());
   Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
-  ASSIGN_OR_RETURN(dcfs::ProgramRun run,
-                   dcfs::RunProgram(*python, argv, dcfs::Capture::kStdout,
-                                    {.environment = environment}));
-  if (run.wait_status != 0) {
-    return absl::InternalError(absl::StrCat("bazel exit ", run.wait_status));
+  std::string output;
+  auto collect = [&output](std::string_view chunk) { output.append(chunk); };
+  gate::ChildOptions options = {.environment = environment,
+                                .streams = gate::Streams::kStdout,
+                                .path = path_};
+  ASSIGN_OR_RETURN(gate::ChildResult run,
+                   gate::RunWatched(*python, argv, options, signals_, collect));
+  // The signal stays on its descriptor: the gate ends at its next look.
+  if (run.interrupted) return absl::CancelledError("a signal ended the run");
+  if (run.exit_code != 0) {
+    return absl::InternalError(absl::StrCat("bazel exit ", run.exit_code));
   }
-  return std::move(run.output);
+  return output;
 }
 
 // The changed C++ files of tools/ that diff coverage may judge (the header).
@@ -1327,6 +1339,7 @@ bool Gate::MeasureCoverage(const std::vector<std::string> &tests,
   }
   absl::StatusOr<std::string> path = BazelOutput({"info", "output_path"});
   if (!path.ok()) {
+    if (SignalPending()) return Interrupted();
     return Die(
         absl::StrCat(kCoverageNoVerdict, " (", path.status().ToString(), ")"));
   }
@@ -1387,6 +1400,7 @@ bool Gate::DiffCoverage() {
     judged.push_back(file);
     tests.insert(tests.end(), own.begin(), own.end());
   }
+  if (SignalPending()) return Interrupted();
   std::vector<std::string> parts;
   if (!judged.empty()) {
     parts.push_back(absl::StrCat("judged ", absl::StrJoin(judged, ", ")));
@@ -1556,12 +1570,15 @@ int main(int argc, char **argv) {
     absl::FPrintF(stderr, "history_gate: cannot enter %s\n", invoked->second);
     return 2;
   }
-  // SIGTERM and SIGINT are read from a descriptor while a program runs, so
-  // that its processes are ended before the checkout is put back.
+  // SIGTERM, SIGINT and SIGHUP are read from a descriptor, never handled
+  // asynchronously: the gate looks at it while a program runs, so that its
+  // processes are ended before the checkout is put back, and the destructor
+  // that puts it back runs on the way out of main.
   sigset_t mask;
   sigemptyset(&mask);
   sigaddset(&mask, SIGTERM);
   sigaddset(&mask, SIGINT);
+  sigaddset(&mask, SIGHUP);
   absl::StatusOr<dcfs::FileDescriptor> signals = syscalls::signalfd(mask);
   if (!signals.ok() || !syscalls::pthread_sigmask(SIG_BLOCK, mask).ok()) {
     absl::FPrintF(stderr, "history_gate: cannot watch for signals\n");

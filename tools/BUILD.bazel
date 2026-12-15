@@ -1041,6 +1041,23 @@ cc_library(
     ],
 )
 
+cc_test(
+    name = "gate_child_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["gate_child_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":gate_child",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_binary(
     name = "history_gate",
     srcs = ["history_gate_main.cc"],

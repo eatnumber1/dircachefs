@@ -10,16 +10,17 @@
 //     and exits $DIFF_COVERAGE_EXIT, after a line of a refusal's message;
 //   history_gate: the gate of BASE the started gate hands over to: it logs its
 //     arguments and $HISTORY_GATE_JUDGE to $FIXTURE_LOG and refuses (exit 1);
-//   term GATE ARGS...: runs the gate, sends it SIGTERM once the hanging tool
-//     has written its pid, and prints how the gate ended and whether the tool
-//     is still there.
+//   term GATE ARGS...: runs the gate, sends it SIGTERM ($FIXTURE_SIGNAL: INT
+//     or HUP) once the hanging tool has written its pid, and prints how the
+//     gate ended and whether the tool is still there.
 
 #include <fcntl.h>
 // WEXITSTATUS and WIFSIGNALED: misc-include-cleaner attributes the POSIX
 // macros to this C header (docs/style.md, "A POSIX macro").
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <stdlib.h>
-// SIGTERM and SIGKILL: misc-include-cleaner attributes them to this C header.
+// SIGTERM, SIGINT, SIGHUP and SIGKILL: misc-include-cleaner attributes them to
+// this C header.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the names are defined here.
 #include <signal.h>
 
@@ -140,7 +141,11 @@ absl::Status Term(const Environment &environment,
   if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(text), &tool)) {
     return absl::InternalError(absl::StrCat("no pid in ", text));
   }
-  RETURN_IF_ERROR(syscalls::kill(gate, SIGTERM));
+  int number = SIGTERM;
+  std::string named = Get(environment, "FIXTURE_SIGNAL");
+  if (named == "INT") number = SIGINT;
+  if (named == "HUP") number = SIGHUP;
+  syscalls::kill(gate, number).IgnoreError();
   int status = 0;
   RETURN_IF_ERROR(syscalls::waitpid(gate, &status, 0).status());
   bool alive = syscalls::kill(tool, 0).ok();

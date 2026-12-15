@@ -38,6 +38,10 @@ namespace {
 // verdict lines than the thirty it shows (kVerdictLines of history_gate.cc).
 constexpr int kLongLog = 40;
 constexpr int kManyVerdicts = 35;
+// bash(1), "Exit Status": 128 plus the signal that ended the gate.
+constexpr int kSighupExit = 129;
+constexpr int kSigintExit = 130;
+constexpr int kSigtermExit = 143;
 
 using ::absl_testing::IsOk;
 using ::testing::Eq;
@@ -280,6 +284,34 @@ class HistoryGateTest : public ::testing::Test {
     EXPECT_THAT(run.out, HasSubstr(want)) << absl::StrJoin(args, " ");
     EXPECT_EQ(Head(), head) << "HEAD was not put back";
     return run;
+  }
+
+  // Starts the gate with `args`, sends it `signal` (TERM, INT or HUP) once
+  // the program `extra` makes hang has written its pid, and expects the gate
+  // to end with `status` (128 plus the signal), the hanging program to be
+  // gone, and the checkout to be on its branch and clean, as a normal end
+  // leaves it.
+  void ExpectSignalEnds(std::string_view signal, int status,
+                        const std::vector<std::string> &args,
+                        const Vars &extra) {
+    std::string branch = Head();
+    std::string fifo = absl::StrCat(root_, "/signal_fifo");
+    Run("mkfifo", {fifo});
+    std::vector<std::string> term = {"term", gate_};
+    term.insert(term.end(), args.begin(), args.end());
+    Vars vars = {{"FIXTURE_FIFO", fifo},
+                 {"FIXTURE_SIGNAL", std::string(signal)}};
+    for (const auto &entry : extra) vars.push_back(entry);
+    Result run = Exec(PathFromEnv("FIXTURE"), term, vars);
+    EXPECT_EQ(run.code, 0) << run.out;
+    EXPECT_THAT(run.out,
+                HasSubstr(absl::StrCat("gate_exit=", status, " tool_alive=0")))
+        << "SIG" << signal << " did not end the gate with " << status
+        << ", or the program it waited for outlived it";
+    EXPECT_EQ(Head(), branch)
+        << "a SIG" << signal << " left HEAD off its branch";
+    EXPECT_EQ(Git({"status", "--porcelain"}), "")
+        << "a SIG" << signal << " left the checkout unclean";
   }
 
   Result Refuses(std::string_view want, const Vars &extra = {}) {
@@ -2023,6 +2055,54 @@ TEST_F(HistoryGateTest, ASigtermEndsTheToolAndPutsTheCheckoutBack) {
       << "the tool the gate started outlived its SIGTERM, or the gate did not "
          "end with 143";
   EXPECT_EQ(Head(), branch) << "a SIGTERM left the checkout off its branch";
+}
+
+// The checkout is off its branch at BASE while the gate builds a tool there
+// (the gate of BASE, the tools of the range checks, the diff-coverage check),
+// and at TIP while it queries and runs the tests. A signal at each of those
+// puts the branch back and ends the gate with 128 plus the signal, with each
+// of SIGTERM, SIGINT and SIGHUP at some site.
+TEST_F(BuiltCheckTest, ASigintWhileTheGateOfBaseIsBuiltPutsTheBranchBack) {
+  ExpectSignalEnds("INT", kSigintExit, {fakebase_, "HEAD"},
+                   Judged({{"FAKE_BUILD_HANG", "history_gate"}}));
+}
+
+TEST_F(BuiltCheckTest, ASighupWhileAToolIsBuiltAtBasePutsTheBranchBack) {
+  ExpectSignalEnds("HUP", kSighupExit, {fakebase_, "HEAD"},
+                   Judged({{"FAKE_BUILD_HANG", "weakens_tool"}}));
+}
+
+TEST_F(BuiltCheckTest, ASighupWhileTheCheckIsBuiltAtBasePutsTheBranchBack) {
+  ExpectSignalEnds("HUP", kSighupExit, {fakebase_, "HEAD"},
+                   Judged({{"FAKE_BUILD_HANG", "diff_coverage/check"}}));
+}
+
+TEST_F(DiffCoverageTest, ASigintWhileTheTestsAreQueriedPutsTheBranchBack) {
+  ChangeWidget();
+  ExpectSignalEnds(
+      "INT", kSigintExit, {base_, "HEAD"},
+      Dependents("//tools:widget_test", {{"FAKE_QUERY_HANG", "1"}}));
+}
+
+TEST_F(DiffCoverageTest, ASigtermWhileTheOutputPathIsAskedPutsTheBranchBack) {
+  ChangeWidget();
+  ExpectSignalEnds(
+      "TERM", kSigtermExit, {base_, "HEAD"},
+      Dependents("//tools:widget_test", {{"FAKE_INFO_HANG", "1"}}));
+}
+
+TEST_F(HistoryGateTest, ASigtermWhileTheTestsRunPutsTheBranchBack) {
+  Branch("signal_tests", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
+                   {{"FAKE_TEST_HANG", "1"}});
+}
+
+TEST_F(HistoryGateTest, ASighupWhileTheTaggedTestsAreQueriedPutsTheBranchBack) {
+  MakeDeferredBase();
+  DeferredCommit("the runner again", "smp: one cpu", {"test/qemu/run-qemu.sh"});
+  ExpectSignalEnds("HUP", kSighupExit, {deferred_base_, "HEAD"},
+                   {{"FAKE_TAGGED_HANG", "1"}});
 }
 
 }  // namespace

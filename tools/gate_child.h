@@ -5,12 +5,15 @@
 #ifndef DCFS_TOOLS_GATE_CHILD_H_
 #define DCFS_TOOLS_GATE_CHILD_H_
 
+#include <sys/types.h>
+
 #include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 
 #include "absl/functional/function_ref.h"
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
 
@@ -20,6 +23,7 @@ namespace dcfs::gate {
 enum class Streams {
   kBoth,    // standard output and error, interleaved
   kStderr,  // standard error alone
+  kStdout,  // standard output alone
 };
 
 struct ChildOptions {
@@ -45,6 +49,16 @@ absl::StatusOr<ChildResult> RunWatched(
     std::string_view program, std::span<const std::string> argv,
     const ChildOptions &options, const FileDescriptor &signals,
     absl::FunctionRef<void(std::string_view)> sink);
+
+// The parent of process `pid` from /proc/PID/stat, 0 if it cannot be read (the
+// process is gone).
+pid_t ParentOf(pid_t pid);
+
+// Sends `sig` to `pid` only if it is a child of `parent`: a pid that has been
+// reused by another process, whose parent differs, is not signalled, nor is a
+// process that is gone (both OK); a process that ends after the check gives
+// ESRCH.
+absl::Status SignalChildOf(pid_t pid, pid_t parent, int sig);
 
 }  // namespace dcfs::gate
 
