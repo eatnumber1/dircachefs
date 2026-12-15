@@ -430,6 +430,8 @@ SHIPPED_BINARIES = [
     "//dcfs:main",
     "//dcfs:main_static",
     "//test/qemu:pressure_probe",
+    "//third_party/debian:debian_exec",
+    "//third_party/debian:tree_links",
     "//third_party/linux:need_fragment",
     "//tools:atime_results",
     "//tools:banned_symbols_fixture",
@@ -925,6 +927,7 @@ cc_library(
     hdrs = ["script_test.h"],
     visibility = [
         "//third_party/alpine:__pkg__",
+        "//third_party/debian:__pkg__",
         "//third_party/linux:__pkg__",
     ],
     deps = [
@@ -1902,6 +1905,7 @@ py_test(
         "$(rootpaths //bench:style_findings)",
         "$(rootpaths //tools/agents:style_findings)",
         "$(rootpaths //third_party/alpine:style_findings)",
+        "$(rootpaths //third_party/debian:style_findings)",
         "$(rootpaths //third_party/linux:style_findings)",
         "$(rootpaths //third_party/llvm:style_findings)",
         "$(rootpaths //third_party/ltp:style_findings)",
@@ -1920,6 +1924,7 @@ py_test(
         "//test/qemu/cost_attribution:style_findings",
         "//tools/agents:style_findings",
         "//third_party/alpine:style_findings",
+        "//third_party/debian:style_findings",
         "//third_party/linux:style_findings",
         "//third_party/llvm:style_findings",
         "//third_party/ltp:style_findings",

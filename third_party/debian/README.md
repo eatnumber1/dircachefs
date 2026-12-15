@@ -342,3 +342,133 @@ Two of its findings do not apply any more:
   confirmed, modern Debian packages don't ship static device nodes,
   `udev`/`devtmpfs` creates them at boot). `guest/init` still bind-mounts
   the real `/dev` over the chroot before using it, unchanged.
+
+## Trixie: host tools beside Alpine (F1338 S1)
+
+Debian 13 (trixie) packages for the test environments that leave Alpine
+(`docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md`). Nothing uses them
+yet: S5 and S7 switch the tests over, and Alpine stays until then. The
+measurements behind the design are in `s0-m1-m7-2026-12-15.md` (M1: the glibc
+loader runs the tools; M7: rules_distroless with trixie and tree artifacts).
+
+### Pin and sets
+
+`trixie` and `trixie-updates` come from
+`snapshot.debian.org/archive/debian/20261006T082722Z` (the bookworm pin's
+run), `trixie-security` from `archive/debian-security/20261210T131311Z` (the
+run of the sysroot libc6 in `MODULE.bazel`). They are resolved by their own
+instance of rules_distroless's `apt` extension (`use_extension(...,
+isolate = True)`, which needs `--experimental_isolated_extension_usages`, set
+in `.bazelrc`): in one instance a package is indexed by name across all its
+sources, and with trixie's next to bookworm's the bookworm set above lost
+packages (libtext-glob-perl, libnumber-compare-perl, sysvinit-utils) and
+`version_check_test` failed.
+
+Three `apt.install` dependency sets, each an explicit package list
+(`include_transitive = False`):
+
+- `trixie_host` (158 packages): the tools that run on the host through the
+  glibc loader. QEMU (`qemu-system-x86`, `qemu-utils`), `e2fsprogs`,
+  `xfsprogs`, `btrfs-progs`, `busybox-static`, `gawk`, `patchelf`, `dwarves`
+  (pahole), and the kernel build tools of the plan's kbuild row: `bc`,
+  `binutils`, `bison`, `flex`, `m4`, `make`, `perl`, `patch`, `coreutils`,
+  `diffutils`, `findutils`, `grep`, `sed`, `tar`, `gzip`, `xz-utils`,
+  `libc-bin` (getconf), `libelf-dev`, `libzstd-dev`, `zlib1g-dev`. The name
+  `make` resolves to `make-guile` (the resolver takes the package that
+  provides the name; `make=VERSION` is refused), so guile's libraries come
+  with it.
+- `trixie_guest` (34): what the guest runs: `busybox-static`, `e2fsprogs`,
+  `xfsprogs`, `btrfs-progs`, `strace`, `dmsetup`.
+- `trixie_xfstests` (144): the Alpine `alpine_xfstests_tools` list at
+  Debian names: `acl`, `attr`, `bash`, `bc`, `bsdextrautils` (hexdump),
+  `debianutils` (which), `dmsetup`, `file`, `fio`, `gawk`, `libaio1t64`,
+  `libcap2-bin`, `mount`, `numactl`, `perl`, `procps`, `psmisc`,
+  `util-linux` (losetup, lsblk, findmnt, flock, fstrim, setarch),
+  `uuid-runtime`, `xz-utils` and the coreutils family.
+
+The lists are in `MODULE.bazel` and, as the data a tree is made from, in
+`trixie_packages.bzl`. They are the closure of the plan's packages less what
+is left out on purpose:
+
+- python3 and the libraries only it needs: `xfsprogs` depends on it for
+  `xfs_scrub_all` and `fio` for its plot scripts; no tool of ours runs them.
+- systemd and `libsystemd-shared`: `uuid-runtime` depends on
+  `systemd | systemd-standalone-sysusers`, and the resolver takes the first.
+- dpkg, debconf, tar and apt's libraries: nothing installs a package.
+
+`trixie_lists_test` fails when the two copies of a list differ and when a
+snapshot bump gives a listed package a dependency that is neither listed nor
+in the test's `NotNeeded()`. rules_distroless's `:flat` of a set holds
+everything a listed package depends on (python3 included), so trees are made
+from the listed packages' `:data` alone.
+
+### debian_tree and debian_tool
+
+`debian.bzl`:
+
+```python
+debian_tree(
+    name = "trixie_host_tree",
+    debs = ["@trixie_host//%s:data" % p for p in TRIXIE_HOST],
+)
+debian_tool(name = "mke2fs", tree = ":trixie_host_tree", path = "usr/sbin/mke2fs")
+```
+
+`debian_tree` unpacks the data tars with `tar` and runs `tree_links` over the
+result (`tree_links.h`). Bazel judges symlinks in a tree against the
+executor's own file system, so absolute links into the tree become relative
+ones, links to nothing are dropped, and so are empty directories (a remote
+executor does not keep them, so a link to one would dangle there) and the
+links to them. Each rewrite and drop is listed in `NAME.report.txt` (output
+group `report`; `//third_party/debian:trixie_reports`). `tar` leaves out
+documentation and translations, and the merged-usr links (`/bin`, `/lib`,
+`/lib64`) that base-files carries: a consumer of a tree artifact gets each
+directory link expanded into a copy, and a guest image makes them itself.
+
+`debian_tool` is the loader wrapper of `third_party/alpine/alpine.bzl`, for
+glibc: `usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 --library-path
+TREE/usr/lib/x86_64-linux-gnu:TREE/usr/lib --argv0 NAME PROGRAM`, with
+`LC_ALL=C` and `LD_PRELOAD`, `LD_LIBRARY_PATH` cleared. It is `debian_exec`
+(C++, `debian_exec.cc`) under the tool's name, with its settings in
+`NAME.cfg` beside it, and finds the tree from its own path. `trixie.bzl`
+declares one wrapper per host tool (`:mke2fs`, `:qemu-system-x86_64`,
+`:make`, ...). Settings per tool: QEMU gets one `-L` per data directory
+(`usr/share/qemu`, `usr/share/seabios`) and `QEMU_MODULE_DIR`; `perl` gets
+`PERL5LIB`; `bison` and `flex` get `M4` (the `:m4` wrapper), `bison` also
+`BISON_PKGDATADIR`.
+
+Each wrapper is named for the command it runs, and each Alpine tool of
+`test/env/BUILD.bazel` has one for S7 to point its alias at: `qemu_system`
+to `:qemu-system-x86_64`, `qemu_img` to `:qemu-img`, `mke2fs`, `debugfs`,
+`busybox` and `gawk` to the same names, `mkfs_xfs` to `:mkfs.xfs`,
+`mkfs_btrfs` to `:mkfs.btrfs`. `qboot` is `usr/share/qemu/qboot.rom` of
+`:trixie_host_tree`; the `*_root` trees and `xfstests_userland` are for the
+guest cpio that S7 builds from `:trixie_guest_tree` and `:trixie_xfstests_tree`.
+
+### Tests
+
+- `closure_check_test`: the closure check finds a library, or the loader,
+  deleted from a tree. A library missing from the tree is taken from the host
+  silently, so `host_tools_closure_test` runs `closure_check` (`ld.so
+  --list`) over every wrapped program, and `trixie_guest_closure_test` and
+  `trixie_xfstests_closure_test` over every ELF program of those trees (with
+  `usr/lib/x86_64-linux-gnu/ceph`, fio's RUNPATH).
+- `host_tools_test`: every wrapped tool does something real. Run it with
+  `--config=remote` (an executor) and without (this machine): a tag
+  `no-remote-exec` for a local copy is not allowed (`tools/cache_trust_allow.txt`
+  only shrinks). Versions are checked to the series only. A QEMU data or module
+  file missing from the tree is found only on an executor: the host's own copy
+  hides it.
+- `tree_links_test`, `tree_shape_test`, `trixie_lists_test`.
+
+### Bumping the snapshot
+
+1. Change the `uris` of the three trixie `sources_list` calls in
+   `MODULE.bazel` to timestamps of runs `snapshot.debian.org` published.
+2. `bazel mod deps --lockfile_mode=update`.
+3. `bazel test //third_party/debian:all`. `trixie_lists_test` names a new
+   dependency: add the package to the list in `MODULE.bazel` and in
+   `trixie_packages.bzl`, lock again, or put it in `NotNeeded()` with a
+   reason. `host_tools_test` checks series only (QEMU 10.0, e2fsprogs 1.47,
+   xfsprogs 6, btrfs-progs 6, pahole 1, perl 5.40): a new series is a
+   decision, change it there and in `trixie.bzl` (`PERL5LIB` names perl 5.40).

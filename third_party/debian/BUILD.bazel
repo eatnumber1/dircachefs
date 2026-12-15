@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-load("@rules_cc//cc:defs.bzl", "cc_library")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
+load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
+load(":debian.bzl", "debian_tree")
+load(":trixie_packages.bzl", "TRIXIE_GUEST", "TRIXIE_HOST", "TRIXIE_XFSTESTS")
+load(":trixie.bzl", "HOST_TOOL_PROGRAMS", "trixie_host_tools")
 
 tree_files()
 
@@ -281,6 +285,297 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
+# F1338 S1: Debian trixie host tools, beside Alpine and used by nothing yet
+# (S5 and S7 switch the test environments over). README.md, "Trixie".
+#
+# The three sets are the apt.install dependency_sets of MODULE.bazel, each an
+# explicit package list (trixie_packages.bzl): a tree holds exactly those
+# packages' data, no python3, which xfsprogs depends on. (The set's :flat
+# also holds everything a listed package depends on, so it is not used.)
+
+# What a debian_tree runs over the unpacked files (tree_links.h).
+cc_library(
+    name = "tree_links_lib",
+    srcs = ["tree_links.cc"],
+    hdrs = ["tree_links.h"],
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "tree_links",
+    srcs = ["tree_links_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":tree_links_lib",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+# The program every debian_tool is (debian_exec.cc).
+cc_binary(
+    name = "debian_exec",
+    srcs = ["debian_exec.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@absl//absl/strings",
+    ],
+)
+
+debian_tree(
+    name = "trixie_host_tree",
+    debs = ["@trixie_host//%s:data" % p for p in TRIXIE_HOST],
+    visibility = ["//visibility:public"],
+)
+
+debian_tree(
+    name = "trixie_guest_tree",
+    debs = ["@trixie_guest//%s:data" % p for p in TRIXIE_GUEST],
+    visibility = ["//visibility:public"],
+)
+
+debian_tree(
+    name = "trixie_xfstests_tree",
+    debs = ["@trixie_xfstests//%s:data" % p for p in TRIXIE_XFSTESTS],
+    visibility = ["//visibility:public"],
+)
+
+# What each unpacking rewrote and dropped (tree_links.h), as files for review.
+filegroup(
+    name = "trixie_reports",
+    srcs = [
+        ":trixie_guest_tree",
+        ":trixie_host_tree",
+        ":trixie_xfstests_tree",
+    ],
+    output_group = "report",
+)
+
+# One debian_tool per host tool (trixie.bzl).
+HOST_TOOLS = trixie_host_tools(":trixie_host_tree")
+
+# An object with DWARF for pahole's test.
+cc_library(
+    name = "pahole_probe",
+    srcs = ["pahole_probe.cc"],
+    copts = ["-g"],
+)
+
+filegroup(
+    name = "probe_object",
+    srcs = [":pahole_probe"],
+    output_group = "compilation_outputs",
+)
+
+cc_test(
+    name = "tree_links_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tree_links_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":tree_links_lib",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What the closure tests below check with: the programs of a tree resolve every
+# library inside it (closure_check.h).
+cc_library(
+    name = "closure_check",
+    testonly = True,
+    srcs = ["closure_check.cc"],
+    hdrs = ["closure_check.h"],
+    deps = [
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# closure_check finds a library deleted from a tree (the glibc loader would
+# take it from the machine silently).
+cc_test(
+    name = "closure_check_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["closure_check_test.cc"],
+    data = [":trixie_host_tree"],
+    env = {"TREE": "$(rootpath :trixie_host_tree)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":closure_check",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# No wrapped host tool resolves a library outside the tree or misses one; nor
+# does any ELF program of the guest trees (fio's RUNPATH names
+# usr/lib/x86_64-linux-gnu/ceph, which a guest finds at that path).
+[cc_test(
+    name = name,
+    size = "small",
+    timeout = "short",
+    srcs = ["closure_tree_test.cc"],
+    data = [":trixie_%s_tree" % which],
+    env = env,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":closure_check",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+) for name, which, env in [
+    (
+        "host_tools_closure_test",
+        "host",
+        {
+            "OBJECTS": " ".join([
+                # QEMU's modules, perl's XS modules, NSS and gconv modules:
+                # loaded with dlopen, so outside ld.so --list of a program.
+                "usr/lib/x86_64-linux-gnu/qemu",
+                "usr/lib/x86_64-linux-gnu/perl",
+                "usr/lib/x86_64-linux-gnu/perl-base",
+                "usr/lib/x86_64-linux-gnu/gconv",
+                "usr/lib/x86_64-linux-gnu@libnss_",
+            ]),
+            "PROGRAMS": " ".join(HOST_TOOL_PROGRAMS),
+            "TREE": "$(rootpath :trixie_host_tree)",
+        },
+    ),
+    (
+        "trixie_guest_closure_test",
+        "guest",
+        {
+            "ALL_ELF": "1",
+            "EXTRA_DIRS": "usr/lib/x86_64-linux-gnu/ceph",
+            "TREE": "$(rootpath :trixie_guest_tree)",
+        },
+    ),
+    (
+        "trixie_xfstests_closure_test",
+        "xfstests",
+        {
+            "ALL_ELF": "1",
+            "EXTRA_DIRS": "usr/lib/x86_64-linux-gnu/ceph",
+            "TREE": "$(rootpath :trixie_xfstests_tree)",
+        },
+    ),
+]]
+
+cc_test(
+    name = "tree_shape_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tree_shape_test.cc"],
+    data = [
+        ":trixie_guest_tree",
+        ":trixie_host_tree",
+        ":trixie_xfstests_tree",
+    ],
+    env = {"TREES": " ".join([
+        "$(rootpath :trixie_guest_tree)",
+        "$(rootpath :trixie_host_tree)",
+        "$(rootpath :trixie_xfstests_tree)",
+    ])},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//tools:script_test",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Copies of the module file and its lock: a test handed //:MODULE.bazel itself
+# may read the tree by its real path (tools/cache_trust_allow.txt).
+genrule(
+    name = "module_copies",
+    srcs = [
+        "//:MODULE.bazel",
+        "//:MODULE.bazel.lock",
+    ],
+    outs = [
+        "module_copy.txt",
+        "module_lock_copy.txt",
+    ],
+    cmd = "cp $(location //:MODULE.bazel) $(location module_copy.txt) && " +
+          "cp $(location //:MODULE.bazel.lock) $(location module_lock_copy.txt)",
+)
+
+cc_test(
+    name = "trixie_lists_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["trixie_lists_test.cc"],
+    data = [
+        "module_copy.txt",
+        "module_lock_copy.txt",
+        "trixie_packages.bzl",
+    ],
+    env = {
+        "LOCK": "$(rootpath module_lock_copy.txt)",
+        "MODULE": "$(rootpath module_copy.txt)",
+        "PACKAGES": "$(rootpath trixie_packages.bzl)",
+        "WRAPPERS": " ".join(HOST_TOOLS),
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Each wrapped tool runs something real. Run it with --config=remote for an
+# executor (where the machine's own copies cannot hide a missing file) and
+# without for this machine.
+cc_test(
+    name = "host_tools_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["host_tools_test.cc"],
+    data = [
+        ":probe_object",
+        ":trixie_host_tree",
+    ] + [":" + tool for tool in HOST_TOOLS],
+    env = {
+        "HOST_TOOLS": " ".join([
+            "%s=$(rootpath :%s)" % (tool, tool)
+            for tool in HOST_TOOLS
+        ]),
+        "PROBE_OBJECT": "$(rootpath :probe_object)",
+        "TREE": "$(rootpath :trixie_host_tree)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(
     name = "every_test",
@@ -293,3 +588,5 @@ manual_guest_tests_suite(
     name = "every_manual_test",
     visibility = ["//tools:__pkg__"],
 )
+
+style_findings_here()
