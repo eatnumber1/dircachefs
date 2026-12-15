@@ -13,6 +13,8 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "tools/weakens.h"
@@ -359,8 +361,508 @@ std::vector<Finding> BuildFindings(
 
 namespace {
 
-// The identifiers followed by `(` in `code`, a `native.` or other qualifier
-// dropped.
+// ---- Rewiring to the same target ---------------------------------------
+
+// A changed line is no finding when it names the same target or the same
+// value as its old line: a label L_old that the new line spells as L_new,
+// an `alias()` whose `actual` is L_old (one level or a chain, each alias read
+// from its package's BUILD.bazel at the commit), or an `env` key renamed
+// with its value unchanged while the test's own sources, in the same commit,
+// stop naming the old key and name the new one. What cannot be read (a
+// select, a variable, an alias a macro computes) is not an alias.
+
+constexpr std::string_view kNameChars = "_./+-";
+constexpr std::string_view kRepoChars = "_.~+-";
+// Before a label's first character, these mean it is in a longer word.
+constexpr std::string_view kInsideChars = "_./+-@:";
+// Before the colon of a relative label.
+constexpr std::string_view kBeforeRelative = "\"' (";
+constexpr int kMaxAliasChain = 8;
+constexpr char kLabelMark = '\x01';
+
+bool IsNameChar(char c) {
+  return absl::ascii_isalnum(c) || absl::StrContains(kNameChars, c);
+}
+
+bool IsRepoChar(char c) {
+  return absl::ascii_isalnum(c) || absl::StrContains(kRepoChars, c);
+}
+
+size_t SkipWhile(std::string_view text, size_t at, bool (*ok)(char)) {
+  while (at < text.size() && ok(text[at])) ++at;
+  return at;
+}
+
+// The canonical form of the label of `repo`, `package` and `name`.
+std::string Canonical(std::string_view repo, std::string_view package,
+                      std::string_view name) {
+  if (repo.empty()) return absl::StrCat("//", package, ":", name);
+  return absl::StrCat("@", repo, "//", package, ":", name);
+}
+
+// A label read from a line: where it ends and its canonical form.
+struct LabelSpan {
+  size_t end = 0;
+  std::string label;
+};
+
+// The package-and-name part of a label that starts with `//` at `line[at]`;
+// without a `:name` the name is the package's last component.
+std::optional<LabelSpan> ScanPackageLabel(std::string_view repo,
+                                          std::string_view line, size_t at) {
+  size_t package_begin = at + 2;
+  size_t package_end = SkipWhile(line, package_begin, IsNameChar);
+  std::string_view package =
+      line.substr(package_begin, package_end - package_begin);
+  if (line.substr(package_end).starts_with(":")) {
+    size_t name_end = SkipWhile(line, package_end + 1, IsNameChar);
+    std::string_view name =
+        line.substr(package_end + 1, name_end - package_end - 1);
+    return LabelSpan{.end = name_end, .label = Canonical(repo, package, name)};
+  }
+  // No slash: rfind is npos, and npos + 1 wraps to 0, the whole package.
+  std::string_view name = package.substr(package.rfind('/') + 1);
+  if (name.empty()) return std::nullopt;
+  return LabelSpan{.end = package_end, .label = Canonical(repo, package, name)};
+}
+
+// `@repo//package:name`, `@@repo//...` or the bare `@repo`.
+std::optional<LabelSpan> ScanExternal(std::string_view line, size_t at) {
+  std::string_view rest = line.substr(at + 1);
+  absl::ConsumePrefix(&rest, "@");
+  size_t begin = line.size() - rest.size();
+  size_t end = SkipWhile(line, begin, IsRepoChar);
+  if (end == begin) return std::nullopt;
+  std::string_view repo = line.substr(begin, end - begin);
+  if (line.substr(end).starts_with("//")) {
+    return ScanPackageLabel(repo, line, end);
+  }
+  return LabelSpan{.end = end, .label = Canonical(repo, "", repo)};
+}
+
+// `:name`, relative to `package`, after a quote, a space or a paren.
+std::optional<LabelSpan> ScanRelative(std::string_view package,
+                                      std::string_view line, size_t at) {
+  if (!absl::StrContains(kBeforeRelative, line[at - 1])) return std::nullopt;
+  size_t end = SkipWhile(line, at + 1, IsNameChar);
+  if (end == at + 1) return std::nullopt;
+  return LabelSpan{
+      .end = end,
+      .label = Canonical("", package, line.substr(at + 1, end - at - 1))};
+}
+
+// The label that starts at `line[at]` (`at` is at least one: the line has a
+// space put before it), or none. Relative labels are read only in a BUILD
+// file (`relative_ok`): in a .bzl file they are the caller's.
+std::optional<LabelSpan> ScanLabel(std::string_view package, bool relative_ok,
+                                   std::string_view line, size_t at) {
+  char before = line[at - 1];
+  bool inside =
+      absl::ascii_isalnum(before) || absl::StrContains(kInsideChars, before);
+  if (line[at] == '@') {
+    return inside ? std::nullopt : ScanExternal(line, at);
+  }
+  if (line.substr(at).starts_with("//")) {
+    return inside ? std::nullopt : ScanPackageLabel("", line, at);
+  }
+  if (line[at] == ':' && relative_ok) return ScanRelative(package, line, at);
+  return std::nullopt;
+}
+
+// A line with each label replaced by a mark, and the labels in order.
+struct Shape {
+  std::string text;
+  std::vector<std::string> labels;
+};
+
+Shape ShapeOf(std::string_view package, bool relative_ok,
+              std::string_view line) {
+  // A space before the line, so that every label has a character before it.
+  std::string padded =
+      absl::StrCat(" ", absl::StripLeadingAsciiWhitespace(line));
+  Shape shape;
+  for (size_t i = 1; i < padded.size();) {
+    std::optional<LabelSpan> span = ScanLabel(package, relative_ok, padded, i);
+    if (!span.has_value()) {
+      shape.text += padded[i++];
+      continue;
+    }
+    shape.text += kLabelMark;
+    shape.labels.push_back(std::move(span->label));
+    i = span->end;
+  }
+  return shape;
+}
+
+using AliasMap = absl::flat_hash_map<std::string, std::string>;
+
+// Whether `after`, the code after an argument's word, is `= "..." ,` or
+// `= "..." )`: a plain string argument (not a select, a variable or a sum).
+bool IsPlainStringArgument(std::string_view after) {
+  after = absl::StripLeadingAsciiWhitespace(after);
+  if (!absl::ConsumePrefix(&after, "=")) return false;
+  after = absl::StripLeadingAsciiWhitespace(after);
+  if (!absl::ConsumePrefix(&after, "\"\"")) return false;
+  after = absl::StripLeadingAsciiWhitespace(after);
+  return after.starts_with(",") || after.starts_with(")");
+}
+
+// The identifier at `text[at]`, or empty.
+std::string_view ArgumentWord(std::string_view text, size_t at) {
+  if (!absl::ascii_isalpha(text[at]) && text[at] != '_') return "";
+  return text.substr(at, SkipWhile(text, at, IsNameChar) - at);
+}
+
+// The index of the literal that is the `name` and of the one that is the
+// `actual` of an `alias(` call.
+struct AliasArguments {
+  std::optional<size_t> name_at;
+  std::optional<size_t> actual_at;
+};
+
+// Reads `text`, the code of an `alias(` call with each literal blanked to
+// `""`: the `name` and `actual` that are plain string arguments.
+AliasArguments ReadAliasArguments(std::string_view text) {
+  AliasArguments arguments;
+  size_t literal = 0;
+  int depth = 0;
+  for (size_t p = 0; p < text.size();) {
+    if (text[p] == '"') {
+      ++literal;
+      p += 2;
+      continue;
+    }
+    std::string_view word = depth == 1 ? ArgumentWord(text, p) : "";
+    depth += BracketBalance(text.substr(p, 1));
+    p += word.empty() ? 1 : word.size();
+    if (word.empty() || !IsPlainStringArgument(text.substr(p))) continue;
+    if (word == "name") arguments.name_at = literal;
+    if (word == "actual") arguments.actual_at = literal;
+  }
+  return arguments;
+}
+
+// The code of the call that starts at `lines[at]`, each literal blanked to
+// `""` and the literals in `strings`; `at` ends on the call's last line.
+std::string CallCode(const std::vector<std::string_view> &lines, size_t &at,
+                     std::vector<std::string> &strings) {
+  std::string joined;
+  int depth = 0;
+  for (; at < lines.size(); ++at) {
+    Code code = Strip(lines[at]);
+    absl::StrAppend(&joined, code.text, " ");
+    for (std::string &s : code.strings) strings.push_back(std::move(s));
+    depth += BracketBalance(code.text);
+    if (depth <= 0) return joined;
+  }
+  return "";  // a call that never closes is not read
+}
+
+// The `name` to `actual` pairs of the top-level `alias(...)` calls of
+// `text`, the BUILD.bazel of `package`.
+AliasMap ReadAliasCalls(std::string_view package, std::string_view text) {
+  std::vector<std::string_view> lines = absl::StrSplit(text, '\n');
+  AliasMap aliases;
+  for (size_t i = 0; i < lines.size(); ++i) {
+    if (!lines[i].starts_with("alias(")) continue;
+    std::vector<std::string> strings;
+    std::string joined = CallCode(lines, i, strings);
+    AliasArguments arguments = ReadAliasArguments(joined);
+    if (!arguments.name_at || !arguments.actual_at) continue;
+    Shape actual = ShapeOf(package, true, strings[*arguments.actual_at]);
+    if (actual.text == std::string(1, kLabelMark)) {
+      aliases[strings[*arguments.name_at]] = actual.labels[0];
+    }
+  }
+  return aliases;
+}
+
+// The files the matching reads (the commit's text of each, by path).
+using Texts = FileTexts;
+using Wanted = absl::flat_hash_set<std::string>;
+
+// What a label stands for: the labels an alias chain leads to, read from the
+// BUILD.bazel of each package in `texts`; a file not read yet is added to
+// `wanted` and its aliases are unknown.
+class Resolver {
+ public:
+  Resolver(const Texts &texts, Wanted &wanted)
+      : texts_(texts), wanted_(wanted) {}
+
+  // Whether `now` is `before` or an alias chain from `now` reaches it.
+  bool Stands(const std::string &now, const std::string &before) {
+    std::string at = now;
+    for (int hop = 0; hop < kMaxAliasChain; ++hop) {
+      if (at == before) return true;
+      std::optional<std::string> next = ActualOf(at);
+      if (!next.has_value()) return false;
+      at = std::move(*next);
+    }
+    return false;
+  }
+
+ private:
+  std::optional<std::string> ActualOf(const std::string &label) {
+    if (!label.starts_with("//")) return std::nullopt;
+    size_t colon = label.find(':');
+    std::string package = label.substr(2, colon - 2);
+    const AliasMap *aliases = AliasesOf(package);
+    if (aliases == nullptr) return std::nullopt;
+    auto at = aliases->find(label.substr(colon + 1));
+    if (at == aliases->end()) return std::nullopt;
+    return at->second;
+  }
+
+  const AliasMap *AliasesOf(const std::string &package) {
+    if (auto cached = cache_.find(package); cached != cache_.end()) {
+      return &cached->second;
+    }
+    std::string path =
+        package.empty() ? "BUILD.bazel" : absl::StrCat(package, "/BUILD.bazel");
+    auto text = texts_.find(path);
+    if (text == texts_.end()) {
+      wanted_.insert(path);
+      return nullptr;
+    }
+    return &cache_.emplace(package, ReadAliasCalls(package, text->second))
+                .first->second;
+  }
+
+  const Texts &texts_;
+  Wanted &wanted_;
+  absl::flat_hash_map<std::string, AliasMap> cache_;
+};
+
+// The `"key":` that starts an env entry of `text`: what is before it (a
+// `env = {` or nothing), the key and what follows it.
+struct KeyedLine {
+  std::string_view prefix;
+  std::string_view key;
+  std::string_view rest;
+};
+
+std::optional<KeyedLine> SplitKey(std::string_view text) {
+  text = absl::StripLeadingAsciiWhitespace(text);
+  size_t open = text.find_first_of("\"'");
+  if (open == std::string_view::npos) return std::nullopt;
+  std::string_view prefix = absl::StripAsciiWhitespace(text.substr(0, open));
+  if (!prefix.empty() && !prefix.ends_with("{")) return std::nullopt;
+  size_t close = text.find(text[open], open + 1);
+  if (close == std::string_view::npos) return std::nullopt;
+  std::string_view key = text.substr(open + 1, close - open - 1);
+  std::string_view rest = text.substr(close + 1);
+  if (key.empty() || SkipWhile(key, 0, IsNameChar) != key.size() ||
+      !absl::StripLeadingAsciiWhitespace(rest).starts_with(":")) {
+    return std::nullopt;
+  }
+  return KeyedLine{.prefix = prefix, .key = key, .rest = rest};
+}
+
+bool IsWordChar(char c) { return absl::ascii_isalnum(c) || c == '_'; }
+
+// Whether `text` names `word` as an identifier (not inside a longer one).
+bool NamesWord(std::string_view text, std::string_view word) {
+  for (size_t at = text.find(word); at != std::string_view::npos;
+       at = text.find(word, at + 1)) {
+    size_t after = at + word.size();
+    if ((at == 0 || !IsWordChar(text[at - 1])) &&
+        (after >= text.size() || !IsWordChar(text[after]))) {
+      return true;
+    }
+  }
+  return false;
+}
+
+// Whether `code`, a line of `name = [...]`, is plain data: strings, commas
+// and brackets, and the name and `=` that start the list.
+bool IsPlainList(const Code &code, std::string_view name) {
+  std::string rest = absl::StrReplaceAll(
+      code.text,
+      {{"\"\"", ""}, {",", ""}, {"[", ""}, {"]", ""}, {" ", ""}, {"\t", ""}});
+  return rest.empty() || rest == absl::StrCat(name, "=");
+}
+
+// The files named by the `srcs` of the call that holds line `number` of
+// `contents`, as plain strings; none when the list is not plain strings. A
+// call that never closes is read to the end of the file.
+std::vector<std::string> CallSources(std::string_view contents, int number) {
+  std::vector<std::string_view> lines = absl::StrSplit(contents, '\n');
+  std::vector<std::string> sources;
+  int depth = 0;
+  bool in_srcs = false;
+  for (size_t at = CallStart(lines, number); at < lines.size(); ++at) {
+    Code code = Strip(lines[at]);
+    bool in_list = in_srcs || (depth == 1 && AssignedName(code.text) == "srcs");
+    if (in_list && !IsPlainList(code, "srcs")) return {};
+    if (in_list) {
+      for (std::string &s : code.strings) sources.push_back(std::move(s));
+    }
+    depth += BracketBalance(code.text);
+    in_srcs = in_list && depth > 1;
+    if (depth <= 0) break;
+  }
+  return sources;
+}
+
+// The directory of `path`, empty for a file at the root.
+std::string PackageOfPath(std::string_view path) {
+  size_t slash = path.rfind('/');
+  return std::string(slash == std::string_view::npos ? ""
+                                                     : path.substr(0, slash));
+}
+
+// The matching of one file's hunks.
+class Matcher {
+ public:
+  Matcher(const FileDiff &file, const Texts &texts, Wanted &wanted)
+      : file_(file),
+        texts_(texts),
+        wanted_(wanted),
+        resolver_(texts, wanted),
+        package_(PackageOfPath(file.path)),
+        relative_ok_(file.path.ends_with("BUILD.bazel")) {}
+
+  Shape ShapeOfLine(const HunkLine &line) const {
+    return ShapeOf(package_, relative_ok_, line.text);
+  }
+
+  // Whether the added line `now` says what the removed line `before` said.
+  bool Equivalent(const HunkLine &before, const Shape &before_shape,
+                  const HunkLine &now, const Shape &now_shape) {
+    if (absl::StripLeadingAsciiWhitespace(before.text) ==
+        absl::StripLeadingAsciiWhitespace(now.text)) {
+      return false;
+    }
+    return Agree(before_shape, now_shape) || KeyRenamed(before, now);
+  }
+
+ private:
+  // Whether `now` is `before` with each label as itself or as an alias that
+  // stands for it.
+  bool Agree(const Shape &before, const Shape &now) {
+    if (before.text != now.text) return false;
+    for (size_t i = 0; i < before.labels.size(); ++i) {
+      if (!resolver_.Stands(now.labels[i], before.labels[i])) return false;
+    }
+    return true;
+  }
+
+  // Whether the two lines are an env entry with the same value under another
+  // key that the test's sources, in this commit, spell the new way.
+  bool KeyRenamed(const HunkLine &before, const HunkLine &now) {
+    std::optional<KeyedLine> old_key = SplitKey(before.text);
+    std::optional<KeyedLine> new_key = SplitKey(now.text);
+    if (!old_key || !new_key || old_key->key == new_key->key ||
+        old_key->prefix != new_key->prefix) {
+      return false;
+    }
+    if (!Agree(ShapeOf(package_, relative_ok_, old_key->rest),
+               ShapeOf(package_, relative_ok_, new_key->rest))) {
+      return false;
+    }
+    return SourcesRenamed(now, old_key->key, new_key->key);
+  }
+
+  bool SourcesRenamed(const HunkLine &now, std::string_view old_key,
+                      std::string_view new_key) {
+    if (PlaceOf(file_.new_contents, now.new_line).attribute != "env") {
+      return false;
+    }
+    bool names_new = false;
+    bool missing = false;
+    for (const std::string &source :
+         CallSources(file_.new_contents, now.new_line)) {
+      if (source.starts_with(":") || source.starts_with("//") ||
+          source.starts_with("@")) {
+        continue;
+      }
+      std::string path =
+          package_.empty() ? source : absl::StrCat(package_, "/", source);
+      auto text = texts_.find(path);
+      if (text == texts_.end()) {
+        wanted_.insert(path);
+        missing = true;
+      } else if (NamesWord(text->second, old_key)) {
+        return false;
+      } else if (NamesWord(text->second, new_key)) {
+        names_new = true;
+      }
+    }
+    return !missing && names_new;
+  }
+
+  const FileDiff &file_;
+  const Texts &texts_;
+  Wanted &wanted_;
+  Resolver resolver_;
+  std::string package_;
+  bool relative_ok_;
+};
+
+// Marks in `mine` the pairs of one hunk (Matcher::Equivalent): each added
+// line with the first removed line not yet paired that it says the same as.
+void PairHunk(Matcher &matcher, const std::vector<HunkLine> &lines,
+              std::vector<bool> &mine) {
+  std::vector<Shape> shapes;
+  shapes.reserve(lines.size());
+  for (const HunkLine &line : lines) {
+    shapes.push_back(matcher.ShapeOfLine(line));
+  }
+  for (size_t added = 0; added < lines.size(); ++added) {
+    if (lines[added].marker != '+') continue;
+    for (size_t removed = 0; removed < lines.size(); ++removed) {
+      if (lines[removed].marker != '-' || mine[removed] ||
+          !matcher.Equivalent(lines[removed], shapes[removed], lines[added],
+                              shapes[added])) {
+        continue;
+      }
+      mine[removed] = true;
+      mine[added] = true;
+      break;
+    }
+  }
+}
+
+// For each line of each hunk of `file`, whether it is half of a pair that
+// says the same: the removed and the added line.
+std::vector<std::vector<bool>> SamePairs(const FileDiff &file,
+                                         const Texts &texts, Wanted &wanted) {
+  Matcher matcher(file, texts, wanted);
+  std::vector<std::vector<bool>> paired;
+  for (const Hunk &hunk : file.hunks) {
+    PairHunk(matcher, hunk.lines,
+             paired.emplace_back(hunk.lines.size(), false));
+  }
+  return paired;
+}
+
+}  // namespace
+
+std::vector<std::string> SameTargetFiles(const FileDiff &file,
+                                         const FileTexts &texts) {
+  Wanted wanted;
+  SamePairs(file, texts, wanted);
+  std::vector<std::string> paths(wanted.begin(), wanted.end());
+  absl::c_sort(paths);
+  return paths;
+}
+
+void DropSameTarget(FileDiff &file, const FileTexts &texts) {
+  Wanted wanted;
+  std::vector<std::vector<bool>> paired = SamePairs(file, texts, wanted);
+  for (size_t h = 0; h < file.hunks.size(); ++h) {
+    std::vector<HunkLine> kept;
+    for (size_t i = 0; i < file.hunks[h].lines.size(); ++i) {
+      if (!paired[h][i]) kept.push_back(std::move(file.hunks[h].lines[i]));
+    }
+    file.hunks[h].lines = std::move(kept);
+  }
+}
+
+namespace {
+
+// The identifiers followed by `(` in `code`, a `native.` or other qualifier, a
+// `native.` or other qualifier dropped.
 std::vector<std::string> CalledNames(std::string_view code) {
   std::vector<std::string> names;
   size_t i = 0;

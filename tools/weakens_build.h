@@ -10,6 +10,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "tools/weakens.h"
 
@@ -39,6 +40,23 @@ absl::flat_hash_set<std::string> JudgedMacros(
 // name) is none: there was no test to weaken.
 std::vector<Finding> BuildFindings(
     const FileDiff &file, const absl::flat_hash_set<std::string> &macros);
+
+// The text of files at the commit, by path (empty: not in it).
+using FileTexts = absl::flat_hash_map<std::string, std::string>;
+
+// A removed and an added line of one hunk of a BUILD.bazel or .bzl file
+// that say the same are no change of what a test runs: the added line is the
+// removed one with a label spelled as an `alias()` of it (a chain of up to
+// eight, each a plain `name`/`actual` of a top-level call of its package's
+// BUILD.bazel; labels compared as `//pkg:name`), or both are an `env` entry
+// with the same value whose key changed and whose call's `srcs` no longer
+// name the old key and name the new one. SameTargetFiles lists the files
+// still wanted (BUILD.bazel of a label's package, the sources); the caller
+// reads them at the commit into `texts` and asks again until it lists none.
+// DropSameTarget then removes each such pair from the hunks.
+std::vector<std::string> SameTargetFiles(const FileDiff &file,
+                                         const FileTexts &texts);
+void DropSameTarget(FileDiff &file, const FileTexts &texts);
 
 }  // namespace dcfs::weakens
 

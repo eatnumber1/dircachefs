@@ -2647,5 +2647,385 @@ TEST(WeakensBuild, ANdebugDefineOnATestIsAFinding) {
               SizeIs(1));
 }
 
+// ---- A line that names the same target or value (weakens_build.h) ----------
+
+// The Check of the commit that changes the file `path` (t/BUILD.bazel) from
+// `before` to `after`, whose `git diff -U0` is `hunks`, with `files` the
+// other files the check may read at the commit, by path (any other of the
+// few the tests name is absent there).
+absl::StatusOr<Report> SameTargetReport(
+    const std::string &before, const std::string &after,
+    const std::string &hunks,
+    const absl::flat_hash_map<std::string, std::string> &files,
+    std::string_view path = "t/BUILD.bazel") {
+  std::string diff =
+      absl::StrCat("diff --git a/", path, " b/", path, "\n--- a/", path,
+                   "\n+++ b/", path, "\n", hunks);
+  ScriptedRunner runner = TwoCommits(diff, "1.1: change\n");
+  runner.answers[ShowFile(true, path)] = Exit(0, before);
+  runner.answers[ShowFile(false, path)] = Exit(0, after);
+  for (const auto &[file, text] : files) {
+    runner.answers[ShowFile(false, file)] = Exit(0, text);
+  }
+  for (std::string_view file : {"env/BUILD.bazel", "env2/BUILD.bazel",
+                                "BUILD.bazel", "t/t.cc", "t.cc"}) {
+    if (file != path && !files.contains(std::string(file))) {
+      runner.answers[ShowFile(false, file)] = NoSuchPath(false, file);
+    }
+  }
+  return Check(runner, MakeOptions());
+}
+
+// The findings of SameTargetReport.
+std::vector<Finding> SameTargetChange(
+    const std::string &before, const std::string &after,
+    const std::string &hunks,
+    const absl::flat_hash_map<std::string, std::string> &files,
+    std::string_view path = "t/BUILD.bazel") {
+  absl::StatusOr<Report> report =
+      SameTargetReport(before, after, hunks, files, path);
+  EXPECT_TRUE(report.ok()) << report.status();
+  if (!report.ok() || report->commits.empty()) return {};
+  return report->commits[0].findings;
+}
+
+constexpr char kDataOld[] =
+    "cc_test(\n    name = 't',\n    data = ['@alpine_x//:x'],\n)\n";
+constexpr char kDataHunk[] =
+    "@@ -3 +3 @@\n-    data = ['@alpine_x//:x'],\n+    data = ['%s'],\n";
+
+std::string DataNow(std::string_view label) {
+  return absl::StrCat("cc_test(\n    name = 't',\n    data = ['", label,
+                      "'],\n)\n");
+}
+
+std::string DataHunk(std::string_view label) {
+  return absl::StrReplaceAll(kDataHunk, {{"%s", label}});
+}
+
+constexpr char kAliasToOld[] =
+    "alias(\n    name = \"x\",\n    actual = \"@alpine_x//:x\",\n)\n";
+
+TEST(WeakensSameTarget, AnAliasOfTheOldLabelIsNoFinding) {
+  EXPECT_THAT(
+      SameTargetChange(kDataOld, DataNow("//env:x"), DataHunk("//env:x"),
+                       {{"env/BUILD.bazel", kAliasToOld}}),
+      IsEmpty());
+}
+
+TEST(WeakensSameTarget, AnAliasOfAnotherLabelIsAFinding) {
+  EXPECT_THAT(
+      SameTargetChange(kDataOld, DataNow("//env:x"), DataHunk("//env:x"),
+                       {{"env/BUILD.bazel",
+                         "alias(\n    name = \"x\",\n"
+                         "    actual = \"@alpine_y//:y\",\n)\n"}}),
+      SizeIs(1));
+}
+
+TEST(WeakensSameTarget, ALabelWithNoAliasIsAFinding) {
+  EXPECT_THAT(
+      SameTargetChange(kDataOld, DataNow("//env:x"), DataHunk("//env:x"), {}),
+      SizeIs(1));
+  EXPECT_THAT(
+      SameTargetChange(kDataOld, DataNow("//env:x"), DataHunk("//env:x"),
+                       {{"env/BUILD.bazel",
+                         "alias(\n    name = \"z\",\n"
+                         "    actual = \"@alpine_x//:x\",\n)\n"}}),
+      SizeIs(1));
+}
+
+TEST(WeakensSameTarget, AnAliasTheCheckCannotReadIsAFinding) {
+  for (std::string_view build :
+       {"alias(\n    name = \"x\",\n    actual = select({\n"
+        "        \"//a\": \"@alpine_x//:x\",\n    }),\n)\n",
+        "alias(\n    name = \"x\",\n    actual = _X,\n)\n",
+        "alias(\n    name = \"x\",\n"
+        "    actual = \"@alpine_\" + \"x//:x\",\n)\n",
+        "_alias(\n    name = \"x\",\n    actual = \"@alpine_x//:x\",\n)\n",
+        "def f():\n    alias(\n        name = \"x\",\n"
+        "        actual = \"@alpine_x//:x\",\n    )\n",
+        "alias(\n    actual = \"@alpine_x//:x\",\n)\n",
+        "alias(\n    name = \"x\",\n    actual = \"x\",\n)\n",
+        "alias(\n    name = \"x\",\n    actual = \"@alpine_x//:x\",\n"}) {
+    EXPECT_THAT(
+        SameTargetChange(kDataOld, DataNow("//env:x"), DataHunk("//env:x"),
+                         {{"env/BUILD.bazel", std::string(build)}}),
+        SizeIs(1))
+        << build;
+  }
+}
+
+TEST(WeakensSameTarget, AChainOfAliasesToTheOldLabelIsNoFinding) {
+  EXPECT_THAT(SameTargetChange(
+                  kDataOld, DataNow("//env:x"), DataHunk("//env:x"),
+                  {{"env/BUILD.bazel",
+                    "alias(\n    name = \"x\",\n    actual = \"//env2\",\n)\n"},
+                   {"env2/BUILD.bazel",
+                    "alias(\n    name = \"env2\",\n"
+                    "    actual = \"@alpine_x//:x\",\n)\n"}}),
+              IsEmpty());
+}
+
+TEST(WeakensSameTarget, ALabelInAnotherSpellingIsNoFinding) {
+  std::string before =
+      "cc_test(\n    name = 't',\n    data = ['//t:d', '@@r//p'],\n)\n";
+  std::string after =
+      "cc_test(\n    name = 't',\n    data = [':d', '@r//p:p'],\n)\n";
+  EXPECT_THAT(SameTargetChange(before, after,
+                               "@@ -3 +3 @@\n-    data = ['//t:d', '@@r//p'],\n"
+                               "+    data = [':d', '@r//p:p'],\n",
+                               {}),
+              IsEmpty());
+}
+
+TEST(WeakensSameTarget, ADroppedDataItemBesideAnAliasIsStillAFinding) {
+  std::string before =
+      "cc_test(\n    name = 't',\n    data = [\n        '@alpine_x//:x',\n"
+      "        '@alpine_y//:y',\n    ],\n)\n";
+  std::string after =
+      "cc_test(\n    name = 't',\n    data = [\n        '//env:x',\n"
+      "    ],\n)\n";
+  EXPECT_THAT(SameTargetChange(before, after,
+                               "@@ -4,2 +4 @@\n-        '@alpine_x//:x',\n"
+                               "-        '@alpine_y//:y',\n"
+                               "+        '//env:x',\n",
+                               {{"env/BUILD.bazel", kAliasToOld}}),
+              SizeIs(1));
+}
+
+constexpr char kEnvOld[] =
+    "cc_test(\n    name = 't',\n    srcs = ['t.cc'],\n"
+    "    env = {'OLD_KEY': '$(rootpath :d)'},\n)\n";
+
+std::string EnvNow(std::string_view key, std::string_view value) {
+  return absl::StrCat(
+      "cc_test(\n    name = 't',\n    srcs = ['t.cc'],\n    env = {'", key,
+      "': '", value, "'},\n)\n");
+}
+
+std::string EnvHunk(std::string_view key, std::string_view value) {
+  return absl::StrCat(
+      "@@ -4 +4 @@\n-    env = {'OLD_KEY': '$(rootpath :d)'},\n",
+      "+    env = {'", key, "': '", value, "'},\n");
+}
+
+TEST(WeakensSameTarget, AnEnvKeyRenamedWithItsSourceIsNoFinding) {
+  EXPECT_THAT(SameTargetChange(
+                  kEnvOld, EnvNow("KEY", "$(rootpath :d)"),
+                  EnvHunk("KEY", "$(rootpath :d)"),
+                  {{"t/t.cc", "x = Env(\"KEY\");  // KEY_HOST is more\n"}}),
+              IsEmpty());
+}
+
+TEST(WeakensSameTarget, AnEnvKeyRenamedButStillReadUnderTheOldNameIsAFinding) {
+  EXPECT_THAT(
+      SameTargetChange(kEnvOld, EnvNow("KEY", "$(rootpath :d)"),
+                       EnvHunk("KEY", "$(rootpath :d)"),
+                       {{"t/t.cc", "Env(\"KEY\"); Env(\"OLD_KEY\");\n"}}),
+      SizeIs(1));
+}
+
+TEST(WeakensSameTarget, AnEnvKeyRenamedButNeverReadUnderTheNewNameIsAFinding) {
+  EXPECT_THAT(SameTargetChange(kEnvOld, EnvNow("KEY", "$(rootpath :d)"),
+                               EnvHunk("KEY", "$(rootpath :d)"),
+                               {{"t/t.cc", "Env(\"KEY_HOST\");\n"}}),
+              SizeIs(1));
+}
+
+TEST(WeakensSameTarget, AnEnvKeyRenamedWithAnotherValueIsAFinding) {
+  EXPECT_THAT(SameTargetChange(kEnvOld, EnvNow("KEY", "$(rootpath :e)"),
+                               EnvHunk("KEY", "$(rootpath :e)"),
+                               {{"t/t.cc", "x = Env(\"KEY\");\n"}}),
+              SizeIs(1));
+}
+
+TEST(WeakensSameTarget, AnEnvValueChangedUnderTheSameKeyIsAFinding) {
+  EXPECT_THAT(
+      SameTargetChange(kEnvOld, EnvNow("OLD_KEY", "1"), EnvHunk("OLD_KEY", "1"),
+                       {{"t/t.cc", "x = Env(\"OLD_KEY\");\n"}}),
+      SizeIs(1));
+}
+
+TEST(WeakensSameTarget, AOneLineAliasIsRead) {
+  EXPECT_THAT(
+      SameTargetChange(kDataOld, DataNow("//env:x"), DataHunk("//env:x"),
+                       {{"env/BUILD.bazel",
+                         "alias(name = \"x\", actual = \"@alpine_x//:x\")\n"}}),
+      IsEmpty());
+}
+
+TEST(WeakensSameTarget, AnAliasOfItselfIsAFinding) {
+  EXPECT_THAT(
+      SameTargetChange(kDataOld, DataNow("//env:x"), DataHunk("//env:x"),
+                       {{"env/BUILD.bazel",
+                         "alias(\n    name = \"x\",\n"
+                         "    actual = \"//env:x\",\n)\n"}}),
+      SizeIs(1));
+}
+
+TEST(WeakensSameTarget, TwoDataLinesThroughOneAliasFileAreNoFinding) {
+  std::string before =
+      "cc_test(\n    name = 't',\n    data = [\n        '@alpine_x//:x',\n"
+      "        '@alpine_y//:y',\n    ],\n)\n";
+  std::string after =
+      "cc_test(\n    name = 't',\n    data = [\n        '//env:x',\n"
+      "        '//env:y',\n    ],\n)\n";
+  EXPECT_THAT(
+      SameTargetChange(
+          before, after,
+          "@@ -4,2 +4,2 @@\n-        '@alpine_x//:x',\n"
+          "-        '@alpine_y//:y',\n+        '//env:x',\n+        "
+          "'//env:y',\n",
+          {{"env/BUILD.bazel",
+            "alias(\n    name = \"x\",\n    actual = \"@alpine_x//:x\",\n)\n"
+            "alias(\n    name = \"y\",\n    actual = "
+            "\"@alpine_y//:y\",\n)\n"}}),
+      IsEmpty());
+}
+
+TEST(WeakensSameTarget, AnAliasInTheRootPackageIsRead) {
+  std::string after = absl::StrCat(DataNow("//:x"),
+                                   "alias(\n    name = \"x\",\n"
+                                   "    actual = \"@alpine_x//:x\",\n)\n");
+  EXPECT_THAT(
+      SameTargetChange(kDataOld, after, DataHunk("//:x"), {}, "BUILD.bazel"),
+      IsEmpty());
+}
+
+TEST(WeakensSameTarget, ALabelInAnotherFileOfTheTreeIsReadAtTheCommit) {
+  std::string_view hunks =
+      "@@ -2 +2 @@\n-        \"@alpine_x//:x\",\n"
+      "-        \"K\": \"@alpine_x//:x\",\n+        \"//env:x\",\n"
+      "+        \"K\": \"//env:x\",\n";
+  EXPECT_THAT(
+      SameTargetChange("", "", std::string(hunks),
+                       {{"env/BUILD.bazel", kAliasToOld}}, "test/q.bzl"),
+      IsEmpty());
+}
+
+TEST(WeakensSameTarget, AnAliasFileGitCannotShowIsAnError) {
+  std::string diff =
+      "diff --git a/t/BUILD.bazel b/t/BUILD.bazel\n"
+      "--- a/t/BUILD.bazel\n+++ b/t/BUILD.bazel\n" +
+      DataHunk("//env:x");
+  ScriptedRunner runner = TwoCommits(diff, "1.1: change\n");
+  runner.answers[ShowFile(true, "t/BUILD.bazel")] = Exit(0, kDataOld);
+  runner.answers[ShowFile(false, "t/BUILD.bazel")] =
+      Exit(0, DataNow("//env:x"));
+  runner.answers[ShowFile(false, "env/BUILD.bazel")] = Exit(1, "boom\n");
+  EXPECT_THAT(Check(runner, MakeOptions()),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("boom")));
+}
+
+TEST(WeakensSameTarget, TextThatIsNoLabelIsComparedAsBefore) {
+  std::string before =
+      "cc_test(\n    name = 't',\n    data = ['x@y a//b http://z @ q a:b "
+      "//'],\n)\n";
+  std::string after =
+      "cc_test(\n    name = 't',\n"
+      "    data = ['x@y a//b http://z @ q a:b // c'],\n)\n";
+  EXPECT_THAT(SameTargetChange(
+                  before, after,
+                  "@@ -3 +3 @@\n-    data = ['x@y a//b http://z @ q a:b //'],\n"
+                  "+    data = ['x@y a//b http://z @ q a:b // c'],\n",
+                  {}),
+              SizeIs(1));
+}
+
+TEST(WeakensSameTarget,
+     AnEnvKeyOfAMultiLineDictRenamedWithItsSourceIsNoFinding) {
+  std::string before =
+      "cc_test(\n    name = 't',\n    srcs = [\n        't.cc',\n    ],\n"
+      "    env = {\n        'OLD_KEY': '$(rootpath :d)',\n    },\n)\n";
+  std::string after = absl::StrReplaceAll(before, {{"OLD_KEY", "KEY"}});
+  EXPECT_THAT(
+      SameTargetChange(before, after,
+                       "@@ -7 +7 @@\n-        'OLD_KEY': '$(rootpath :d)',\n"
+                       "+        'KEY': '$(rootpath :d)',\n",
+                       {{"t/t.cc", "XKEY KEY_HOST Env(\"KEY\") KEY"}}),
+      IsEmpty());
+}
+
+TEST(WeakensSameTarget,
+     AnEnvKeyRenamedInASourceThatStartsWithTheOldOneIsAFinding) {
+  EXPECT_THAT(SameTargetChange(kEnvOld, EnvNow("KEY", "$(rootpath :d)"),
+                               EnvHunk("KEY", "$(rootpath :d)"),
+                               {{"t/t.cc", "OLD_KEY"}}),
+              SizeIs(1));
+}
+
+TEST(WeakensSameTarget, SourcesThatAreLabelsAreNotReadAndAPlainOneIs) {
+  std::string before =
+      "cc_test(\n    name = 't',\n"
+      "    srcs = [':gen', '//p:q', '@r//:s', 't.cc'],\n"
+      "    env = {'OLD_KEY': '$(rootpath :d)'},\n)\n";
+  std::string after = absl::StrReplaceAll(before, {{"OLD_KEY", "KEY"}});
+  EXPECT_THAT(SameTargetChange(
+                  before, after,
+                  "@@ -4 +4 @@\n-    env = {'OLD_KEY': '$(rootpath :d)'},\n"
+                  "+    env = {'KEY': '$(rootpath :d)'},\n",
+                  {{"t/t.cc", "Env(\"KEY\")"}}),
+              IsEmpty());
+}
+
+TEST(WeakensSameTarget, SourcesThatAreNotPlainStringsAreNotRead) {
+  std::string before =
+      "cc_test(\n    name = 't',\n    srcs = ['t.cc'] + glob(['*.h']),\n"
+      "    env = {'OLD_KEY': '$(rootpath :d)'},\n)\n";
+  std::string after = absl::StrReplaceAll(before, {{"OLD_KEY", "KEY"}});
+  EXPECT_THAT(SameTargetChange(
+                  before, after,
+                  "@@ -4 +4 @@\n-    env = {'OLD_KEY': '$(rootpath :d)'},\n"
+                  "+    env = {'KEY': '$(rootpath :d)'},\n",
+                  {{"t/t.cc", "Env(\"KEY\")"}}),
+              SizeIs(1));
+}
+
+TEST(WeakensSameTarget, ACallThatNeverClosesIsReadToTheEndOfTheFile) {
+  std::string before =
+      "cc_test(\n    name = 't',\n    srcs = ['t.cc'],\n"
+      "    env = {'OLD_KEY': '$(rootpath :d)'},\n";
+  std::string after = absl::StrReplaceAll(before, {{"OLD_KEY", "KEY"}});
+  EXPECT_THAT(SameTargetChange(
+                  before, after,
+                  "@@ -4 +4 @@\n-    env = {'OLD_KEY': '$(rootpath :d)'},\n"
+                  "+    env = {'KEY': '$(rootpath :d)'},\n",
+                  {{"t/t.cc", "Env(\"KEY\")"}}),
+              IsEmpty());
+}
+
+TEST(WeakensSameTarget, AnEnvKeyInTheRootPackageIsReadFromItsSources) {
+  std::string before =
+      "cc_test(\n    name = 't',\n    srcs = ['t.cc'],\n"
+      "    env = {'OLD_KEY': '$(rootpath :d)'},\n)\n";
+  std::string after = absl::StrReplaceAll(before, {{"OLD_KEY", "KEY"}});
+  EXPECT_THAT(SameTargetChange(
+                  before, after,
+                  "@@ -4 +4 @@\n-    env = {'OLD_KEY': '$(rootpath :d)'},\n"
+                  "+    env = {'KEY': '$(rootpath :d)'},\n",
+                  {{"t.cc", "Env(\"KEY\")"}}, "BUILD.bazel"),
+              IsEmpty());
+}
+
+TEST(WeakensSameTarget, LinesThatAreNoEnvEntryKeepTheirFindings) {
+  std::string before =
+      "cc_test(\n    name = 't',\n    env = {\n        'A': 'x',\n"
+      "        'a',\n        'B': 'x',\n        'D': 'x',\n"
+      "        'abc\n    },\n)\n";
+  std::string after =
+      "cc_test(\n    name = 't',\n    env = {\n        'A B': 'x',\n"
+      "        'z',\n        '': 'x',\n        {'E': 'x',\n"
+      "        'abd\n    },\n)\n";
+  std::vector<Finding> findings =
+      SameTargetChange(before, after,
+                       "@@ -4 +4 @@\n-        'A': 'x',\n+        'A B': 'x',\n"
+                       "@@ -5 +5 @@\n-        'a',\n+        'z',\n"
+                       "@@ -6 +6 @@\n-        'B': 'x',\n+        '': 'x',\n"
+                       "@@ -7 +7 @@\n-        'D': 'x',\n+        {'E': 'x',\n"
+                       "@@ -8 +8 @@\n-        'abc\n+        'abd\n",
+                       {});
+  EXPECT_THAT(findings, Not(IsEmpty()));
+}
+
 }  // namespace
 }  // namespace dcfs::weakens

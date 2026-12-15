@@ -966,6 +966,29 @@ absl::StatusOr<std::vector<Finding>> DropAddedCases(
   return kept;
 }
 
+// Removes from the BUILD.bazel or .bzl `file` of the commit `id` the lines
+// that name the same target or value as a line they replace
+// (SameTargetFiles), reading at `id` the files that judgement wants.
+absl::Status ElideSameTarget(command::CommandRunner &runner,
+                             const std::string &id, FileDiff &file) {
+  if (!IsBuildFile(file.path) && !file.path.ends_with(".bzl")) {
+    return absl::OkStatus();
+  }
+  FileTexts texts;
+  // Each round reads files not read before, from the finite set of labels
+  // and sources of the diff and the (bounded) chains of its aliases.
+  for (;;) {
+    std::vector<std::string> wanted = SameTargetFiles(file, texts);
+    if (wanted.empty()) break;
+    for (std::string &path : wanted) {
+      ASSIGN_OR_RETURN(std::string text, FileAt(runner, id, path));
+      texts[std::move(path)] = std::move(text);
+    }
+  }
+  DropSameTarget(file, texts);
+  return absl::OkStatus();
+}
+
 // What the commit `id` does to the tests and the expectation files: the test
 // sources' findings, then the files' (weakens_lists.h). The test-source checks
 // look at the commit's test area only (IsTestFile): a
@@ -997,6 +1020,9 @@ absl::StatusOr<std::vector<Finding>> CommitFindings(
       loosened.insert(loosened.end(), found.begin(), found.end());
     }
     if (is_test) tests.push_back(std::move(file));
+  }
+  for (FileDiff &file : tests) {
+    RETURN_IF_ERROR(ElideSameTarget(runner, id, file));
   }
   ASSIGN_OR_RETURN(absl::flat_hash_set<std::string> macros,
                    JudgedMacrosAt(runner, id, tests));
