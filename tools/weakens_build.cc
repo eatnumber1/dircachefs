@@ -168,7 +168,7 @@ int BracketBalance(std::string_view code) {
 // closes its bracket, or empty (a call with no name of its own).
 std::string CallName(std::string_view contents, int number) {
   std::vector<std::string_view> lines = absl::StrSplit(contents, '\n');
-  if (number < 1 || static_cast<size_t>(number) > lines.size()) return "";
+  if (static_cast<size_t>(number - 1) >= lines.size()) return "";
   int depth = 0;
   for (size_t at = CallStart(lines, number); at < lines.size(); ++at) {
     Code code = Strip(lines[at]);

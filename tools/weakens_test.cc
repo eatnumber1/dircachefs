@@ -579,6 +579,17 @@ TEST(Weakens, AFailingGitLogIsAnError) {
       StatusIs(absl::StatusCode::kInternal, HasSubstr("unscripted command")));
 }
 
+// A range with a finding reads the message of every commit of it, those
+// without a finding too (a Weakens: trailer on any commit waives): one it
+// cannot read is an error, not a missing waiver.
+TEST(Weakens, AnUnreadableMessageOfAnotherCommitOfTheRangeIsAnError) {
+  ScriptedRunner runner = TwoCommits(kDeletedFileDiff, "1.1: delete it\n");
+  runner.answers[std::string("git log -1 --format=%B ") + kFirst] =
+      Exit(kFatal, "fatal: bad object\n");
+  EXPECT_THAT(Check(runner, MakeOptions()),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("bad object")));
+}
+
 TEST(Weakens, ParseDiffReadsContextNoNewlineAndSeveralHunks) {
   std::string diff =
       "diff --git a/x_test.cc b/x_test.cc\n"
@@ -2154,6 +2165,44 @@ TEST(WeakensBuild, ANotDailyNameMovedIsNoFinding) {
               IsEmpty());
 }
 
+// Only the `tests` of a `test_suite` and the `not_daily` of a
+// `daily_manual_tests_suite` are schedules: another attribute of either is
+// not judged.
+TEST(WeakensBuild, AnotherAttributeOfASuiteIsNoFinding) {
+  constexpr char kHunk[] =
+      "@@ -2 +2 @@\n-    name = 'daily',\n+    name = 'nightly',\n";
+  for (const std::string &before :
+       {std::string(kSuiteOne), std::string(kDailyOne)}) {
+    EXPECT_THAT(
+        SuiteChange(before,
+                    absl::StrReplaceAll(before, {{"'daily'", "'nightly'"}}),
+                    kHunk),
+        IsEmpty());
+  }
+}
+
+// Of a `not_daily` entry only its key is a name: a line that continues a
+// reason is not.
+TEST(WeakensBuild, AReasonLineAddedToNotDailyIsNoFinding) {
+  EXPECT_THAT(SuiteChange("daily_manual_tests_suite(\n"
+                          "    name = 'daily',\n"
+                          "    not_daily = {\n"
+                          "        'a_test': 'one '\n"
+                          "                  'three',\n"
+                          "    },\n"
+                          ")\n",
+                          "daily_manual_tests_suite(\n"
+                          "    name = 'daily',\n"
+                          "    not_daily = {\n"
+                          "        'a_test': 'one '\n"
+                          "                  'two '\n"
+                          "                  'three',\n"
+                          "    },\n"
+                          ")\n",
+                          "@@ -4,0 +5 @@\n+                  'two '\n"),
+              IsEmpty());
+}
+
 TEST(WeakensBuild, AnArgumentValueChangedIsAFinding) {
   EXPECT_THAT(BuildChange(TargetWith("--n=1", "--n=2"),
                           "@@ -10 +10 @@\n-        '--n=1',\n"
@@ -2219,6 +2268,30 @@ TEST(WeakensBuild, TheAttributesOfANewTargetAreNoFinding) {
                               "\nfoo_test(\n    tags = ['manual'],\n)\n", kNew),
                           absl::StrCat("@@ -12,0 +13,12 @@\n+\n+foo_test(\n",
                                        "+    tags = ['manual'],\n+)\n", kPlus)),
+              SizeIs(1));
+}
+
+// A name that is not a literal names no call: a new call with one is judged,
+// and an old call with one is not the name of the new target.
+TEST(WeakensBuild, ANameThatIsNotALiteralIsNoName) {
+  EXPECT_THAT(SuiteChange("foo_test(\n    name = NAME,\n)\n",
+                          "foo_test(\n    name = NAME,\n)\n\ncc_test(\n"
+                          "    name = NAME,\n    tags = ['manual'],\n)\n",
+                          "@@ -3,0 +4,5 @@\n+\n+cc_test(\n+    name = NAME,\n"
+                          "+    tags = ['manual'],\n+)\n"),
+              SizeIs(1));
+  EXPECT_THAT(SuiteChange("foo_test(\n    name = NAME,\n)\n",
+                          "foo_test(\n    name = NAME,\n)\n\ncc_test(\n"
+                          "    name = 'u',\n    tags = ['manual'],\n)\n",
+                          "@@ -3,0 +4,5 @@\n+\n+cc_test(\n+    name = 'u',\n"
+                          "+    tags = ['manual'],\n+)\n"),
+              IsEmpty());
+}
+
+// A call that is never closed has no name past its end: it is judged.
+TEST(WeakensBuild, AnUnclosedCallWithoutANameIsJudged) {
+  EXPECT_THAT(SuiteChange("cc_test(\n", "cc_test(\n    tags = ['manual'],\n",
+                          "@@ -1,0 +2 @@\n+    tags = ['manual'],\n"),
               SizeIs(1));
 }
 
