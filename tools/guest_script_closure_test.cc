@@ -8,6 +8,7 @@
 // names); and guest/cancel.sh is in the lists of the tests that run it and
 // of none else. Reads //tools:test_graph, and the lists and the scripts as
 // data.
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -35,6 +36,11 @@ using guest_graph::Rule;
 
 constexpr std::string_view kGuest = "//test/qemu:guest/";
 constexpr std::string_view kArchive = "//test/qemu:scripts_";
+constexpr std::string_view kArchiveSuffix = ".cpio.gz";
+// Fewer guest tests than this in the graph means it was not read.
+constexpr size_t kFewGuestTests = 100;
+// The failures a failing test lists.
+constexpr size_t kListedFailures = 5;
 
 std::string Slurp(const fs::path &path) {
   std::ifstream in(path);
@@ -47,7 +53,8 @@ std::string Slurp(const fs::path &path) {
 // The archive a qemu_test boots its scripts from, or "".
 std::string ArchiveOf(const Rule &rule) {
   for (const std::string &data : rule.data) {
-    if (absl::StartsWith(data, kArchive) && absl::EndsWith(data, ".cpio.gz")) {
+    if (absl::StartsWith(data, kArchive) &&
+        absl::EndsWith(data, kArchiveSuffix)) {
       return data;
     }
   }
@@ -56,7 +63,8 @@ std::string ArchiveOf(const Rule &rule) {
 
 // The file names in the list beside an archive.
 std::set<std::string> ListOf(const std::string &archive, const fs::path &root) {
-  std::string path = archive.substr(2, archive.size() - 2 - 8);  // ".cpio.gz"
+  std::string path =
+      archive.substr(2, archive.size() - 2 - kArchiveSuffix.size());
   path.replace(path.find(':'), 1, "/");
   std::set<std::string> names;
   for (std::string_view line :
@@ -87,7 +95,7 @@ class GuestScriptClosure : public ::testing::Test {
 };
 
 TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
-  ASSERT_GT(tests_.size(), 100u) << "the graph holds few guest tests";
+  ASSERT_GT(tests_.size(), kFewGuestTests) << "the graph holds few guest tests";
   std::vector<std::string> wrong;
   for (const std::string &label : tests_) {
     std::string archive = ArchiveOf(rules_.at(label));
@@ -109,7 +117,7 @@ TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
                                    absl::StrJoin(missing, " ")));
     }
   }
-  if (wrong.size() > 5) wrong.resize(5);
+  if (wrong.size() > kListedFailures) wrong.resize(kListedFailures);
   EXPECT_THAT(wrong, ::testing::IsEmpty())
       << "guest tests (the first five of those) whose archive would lack a"
       << " script of their own";

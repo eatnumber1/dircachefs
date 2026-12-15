@@ -1235,7 +1235,6 @@ cc_test(
         "//dcfs:status",
         "//dcfs/testonly:assert_ok_and_assign",
         ":script_test",
-        "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -2454,6 +2453,7 @@ cc_library(
     deps = [
         ":environment",
         "@absl//absl/container:flat_hash_map",
+        "@absl//absl/log",
         "@absl//absl/status:statusor",
     ],
 )
@@ -2559,7 +2559,10 @@ cc_test(
         ":test_environment",
         ":test_needs_rows",
         ":test_needs_vocabulary",
+        "//dcfs:subprocess",
         "@absl//absl/algorithm:container",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],

@@ -404,7 +404,7 @@ class RealTreeTest : public ::testing::Test {
     // canonical, which would leave them for the real checkout.
     std::optional<std::string> anchor =
         dcfs::tools::TestVariable("TREE_ANCHOR");
-    ASSERT_TRUE(anchor.has_value());
+    if (!anchor.has_value()) FAIL() << "TREE_ANCHOR is not set";
     root_ = fs::absolute(*anchor).parent_path();
     for (std::string_view line : absl::StrSplit(Slurp("TAGGED_TESTS"), '\n')) {
       if (!line.empty()) tagged_.insert(std::string(line));

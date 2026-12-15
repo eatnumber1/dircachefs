@@ -10,10 +10,10 @@
 // runfiles
 // (//tools:guest_test_sources, //tools:all_build_files).
 #include <algorithm>
-#include <cstdlib>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
-#include <iterator>
+#include <istream>
 #include <map>
 #include <optional>
 #include <regex>
@@ -25,15 +25,19 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "dcfs/subprocess.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/guest_test_graph.h"
+#include "tools/test_environment.h"
 #include "tools/test_needs_rows.h"
 #include "tools/test_needs_vocabulary.h"
 
@@ -56,7 +60,7 @@ using ::testing::SizeIs;
 bool BundleModules(const std::string &bundle, std::set<std::string> *modules) {
   std::string_view rest = bundle;
   while (!rest.empty()) {
-    const auto module = absl::c_find_if(KnownModules(), [&](const auto &m) {
+    auto module = absl::c_find_if(KnownModules(), [&](const auto &m) {
       return absl::StartsWith(rest, m) &&
              (rest.size() == m.size() || rest[m.size()] == '_');
     });
@@ -113,6 +117,68 @@ std::optional<std::vector<std::string>> GroupsOf(const fs::path &tests) {
   return std::nullopt;
 }
 
+// The `name=value` words of a guest's --cmdline, and the file system type of
+// its vdb disk.
+struct XfstestsArgs {
+  std::map<std::string, std::string> words;
+  std::string fstype;
+};
+
+void AddWords(std::string_view value,
+              std::map<std::string, std::string> *words) {
+  absl::ConsumePrefix(&value, "'");
+  absl::ConsumeSuffix(&value, "'");
+  for (std::string_view word : absl::StrSplit(value, ' ')) {
+    size_t eq = word.find('=');
+    if (eq != std::string_view::npos) {
+      (*words)[std::string(word.substr(0, eq))] =
+          std::string(word.substr(eq + 1));
+    }
+  }
+}
+
+XfstestsArgs ParseXfstestsArgs(const std::vector<std::string> &args) {
+  XfstestsArgs parsed;
+  for (size_t i = 0; i < args.size(); ++i) {
+    std::string_view arg = args[i];
+    if (arg == "--cmdline" && i + 1 < args.size()) {
+      AddWords(args[++i], &parsed.words);
+    } else if (absl::ConsumePrefix(&arg, "vdb:")) {
+      // xfstests.bzl gives vda and vdb the same file system type.
+      parsed.fstype = std::string(arg.substr(0, arg.find(':')));
+    }
+  }
+  return parsed;
+}
+
+// The ids of a kind of list of the xfstests guest: the common one and the
+// file system's own.
+std::vector<std::string> ListedIds(const fs::path &guest,
+                                   const std::string &kind,
+                                   const std::string &fstype,
+                                   const fs::path &root,
+                                   const std::string &label,
+                                   std::vector<std::string> *problems) {
+  std::vector<std::string> ids =
+      ListIds(guest / absl::StrCat("xfstests.", kind), root, label, problems);
+  std::vector<std::string> own =
+      ListIds(guest / absl::StrCat("xfstests.", fstype, ".", kind), root, label,
+              problems);
+  ids.insert(ids.end(), own.begin(), own.end());
+  return ids;
+}
+
+// Why the slow set of the shard runs generic/650, or "".
+std::string SlowSetReason(const std::vector<std::string> &slow, int shard,
+                          int shards) {
+  auto at = absl::c_find(slow, kHotPlug);
+  if (at != slow.end() && (at - slow.begin()) % shards == shard - 1) {
+    return absl::StrCat("generic/650 is in position ", at - slow.begin() + 1,
+                        " of the slow list, shard ", shard, " of ", shards);
+  }
+  return "";
+}
+
 // Why an xfstests guest runs generic/650, or "": the same selection as
 // guest/xfstests.sh makes, from the command line, the lists, the groups the
 // suite gives the test and the hash of the name (guest/xfstests.shard.awk).
@@ -120,26 +186,8 @@ std::string RunsHotPlug(const std::string &label, const Rule &rule,
                         const fs::path &root, const fs::path &xfstests_tests,
                         std::vector<std::string> *problems) {
   if (!absl::c_linear_search(rule.args, "xfstests.sh")) return "";
-  std::map<std::string, std::string> words;
-  std::string fstype;
-  for (size_t i = 0; i < rule.args.size(); ++i) {
-    std::string_view arg = rule.args[i];
-    if (arg == "--cmdline" && i + 1 < rule.args.size()) {
-      std::string_view value = rule.args[++i];
-      absl::ConsumePrefix(&value, "'");
-      absl::ConsumeSuffix(&value, "'");
-      for (std::string_view word : absl::StrSplit(value, ' ')) {
-        size_t eq = word.find('=');
-        if (eq != std::string_view::npos) {
-          words[std::string(word.substr(0, eq))] =
-              std::string(word.substr(eq + 1));
-        }
-      }
-    } else if (absl::ConsumePrefix(&arg, "vdb:")) {
-      // xfstests.bzl gives vda and vdb the same file system type.
-      fstype = std::string(arg.substr(0, arg.find(':')));
-    }
-  }
+  XfstestsArgs parsed = ParseXfstestsArgs(rule.args);
+  std::map<std::string, std::string> &words = parsed.words;
   if (words.contains("xfstests_run")) {
     for (std::string_view id : absl::StrSplit(words["xfstests_run"], ',')) {
       if (id == kHotPlug) return "xfstests_run names generic/650";
@@ -154,25 +202,12 @@ std::string RunsHotPlug(const std::string &label, const Rule &rule,
   }
   fs::path guest = root / "test/qemu/guest";
   std::vector<std::string> slow =
-      ListIds(guest / "xfstests.slow", root, label, problems);
-  std::vector<std::string> own_slow =
-      ListIds(guest / absl::StrCat("xfstests.", fstype, ".slow"), root, label,
-              problems);
-  slow.insert(slow.end(), own_slow.begin(), own_slow.end());
+      ListedIds(guest, "slow", parsed.fstype, root, label, problems);
   if (words["xfstests_set"] == "slow") {
-    auto at = absl::c_find(slow, kHotPlug);
-    if (at != slow.end() && (at - slow.begin()) % shards == shard - 1) {
-      return absl::StrCat("generic/650 is in position ", at - slow.begin() + 1,
-                          " of the slow list, shard ", shard, " of ", shards);
-    }
-    return "";
+    return SlowSetReason(slow, shard, shards);
   }
   std::vector<std::string> out =
-      ListIds(guest / "xfstests.excluded", root, label, problems);
-  std::vector<std::string> own_out =
-      ListIds(guest / absl::StrCat("xfstests.", fstype, ".excluded"), root,
-              label, problems);
-  out.insert(out.end(), own_out.begin(), own_out.end());
+      ListedIds(guest, "excluded", parsed.fstype, root, label, problems);
   out.insert(out.end(), slow.begin(), slow.end());
   if (absl::c_linear_search(out, kHotPlug)) return "";
   std::optional<std::vector<std::string>> groups = GroupsOf(xfstests_tests);
@@ -188,6 +223,155 @@ std::string RunsHotPlug(const std::string &label, const Rule &rule,
   return absl::StrCat("generic/650 is in shard ", shard, " of ", shards);
 }
 
+// The switches whose read shows a need, by need.
+struct SwitchGroup {
+  std::string_view need;
+  std::vector<guest_graph::Switch> switches;
+};
+
+const std::vector<SwitchGroup> &SwitchGroups() {
+  // A disk named by the kernel's name in sysfs (UML calls its disks ubdX, not
+  // vdX), or a kernel name taken from a device path; naming /dev/vdb to mount
+  // or format it is the runner's to solve and is not one. The counters read
+  // for a verdict (a call, not the definition of the helper every script
+  // sources): the disk's sectors read, the cost self-check, the cost cgroup's
+  // io.stat. A test that takes a CPU offline or online needs one to exist; it
+  // does not need the parallelism.
+  static const auto *const kGroups = new std::vector<SwitchGroup>{
+      {.need = "kprobes",
+       .switches = {{.name = "a kprobe", .words = {"kprobe"}},
+                    {.name = "the BPF cost attribution",
+                     .words = {"cost_bpf"}}}},
+      {.need = "virtio_disk_names",
+       .switches = {{.name = "a disk's kernel name in sysfs",
+                     .words = {"/sys/block/vd"}},
+                    {.name = "a disk's kernel name in sysfs",
+                     .words = {"/sys/class/block/vd"}},
+                    {.name = "a disk's kernel name in sysfs",
+                     .words = {"/sys/fs/", "/vd"}},
+                    {.name = "a disk's kernel name from its path",
+                     .words = {"DiskSectors(", "\"vd"}}}},
+      {.need = "io_counters",
+       .switches = {{.name = "the disk's sectors read",
+                     .words = {"$(sectors_read"}},
+                    {.name = "the cost self-check",
+                     .words = {"$(cost_selfcheck"}},
+                    {.name = "the cost cgroup's io.stat",
+                     .words = {"CostCgroupReadRequests(", "ASSIGN"}},
+                    {.name = "the kernel's /proc/diskstats",
+                     .words = {"/proc/diskstats"}},
+                    {.name = "a block device's stat file",
+                     .words = {"/sys/block/", "/stat"}}}},
+      {.need = "second_cpu",
+       .switches = {
+           // A redirect into the file or tee with it; a read of it is none.
+           {.name = "a CPU's online file",
+            .words = {"/online"},
+            .regex = R"((>|tee)[^|;&]*/system/cpu/cpu[^/ ]*/online)"},
+           {.name = "a CPU's online file",
+            .words = {"/system/cpu/cpu", "/online", "Write"}},
+           // A test that counts the online CPUs or pins a thread to one of
+           // them needs the second to exist, not two running at once.
+           {.name = "the count of online CPUs",
+            .words = {"_SC_NPROCESSORS_ONLN"}},
+           {.name = "a thread pinned to a chosen CPU",
+            .words = {"CPU_SET(cpu,"}}}}};
+  return *kGroups;
+}
+
+// Every switch of every group, in the groups' order: one pass over a file
+// reads them all.
+const std::vector<guest_graph::Switch> &AllSwitches() {
+  static const auto *const kAll = [] {
+    auto *all = new std::vector<guest_graph::Switch>();
+    for (const SwitchGroup &group : SwitchGroups()) {
+      all->insert(all->end(), group.switches.begin(), group.switches.end());
+    }
+    return all;
+  }();
+  return *kAll;
+}
+
+// The need that the switch a read names shows, or "".
+std::string NeedOfRead(const std::string &read) {
+  for (const SwitchGroup &group : SwitchGroups()) {
+    for (const guest_graph::Switch &s : group.switches) {
+      if (absl::EndsWith(read, absl::StrCat(" reads ", s.name))) {
+        return std::string(group.need);
+      }
+    }
+  }
+  return "";
+}
+
+// The needs the reads of a test's own files show: kvm for any read of the
+// accelerator, the others by the name of the switch that matched.
+void SourceNeeds(const Rule &rule, const std::vector<std::string> &own,
+                 const fs::path &root,
+                 std::map<std::string, std::string> *needs) {
+  if (!rule.env_names.contains(std::string(guest_graph::kForceTcg))) {
+    for (const std::string &file : own) {
+      std::vector<std::string> reads = guest_graph::Reads(
+          guest_graph::PathOf(file, root), root, guest_graph::Switches());
+      if (!reads.empty() && !needs->contains("kvm")) {
+        (*needs)["kvm"] = reads.front();
+      }
+    }
+  }
+  for (const std::string &file : own) {
+    fs::path path = guest_graph::PathOf(file, root);
+    for (const std::string &read :
+         guest_graph::Reads(path, root, AllSwitches())) {
+      needs->emplace(NeedOfRead(read), read);
+    }
+  }
+}
+
+// The needs of the attribution tool and its BPF programs, which reach a test
+// through its data or through the initramfs genrule qemu_cc_test makes beside
+// it.
+void AttributionNeeds(const std::string &label, const Rule &rule,
+                      const std::map<std::string, Rule> &rules,
+                      std::map<std::string, std::string> *needs) {
+  std::vector<std::string> inputs = rule.inputs;
+  if (const guest_graph::Rule *initramfs =
+          guest_graph::InitramfsOf(label, rules);
+      initramfs != nullptr) {
+    inputs.insert(inputs.end(), initramfs->inputs.begin(),
+                  initramfs->inputs.end());
+  }
+  for (const std::string &input : inputs) {
+    if (input == "//test/qemu:cost_attribution" ||
+        input == "//test/qemu:initramfs_read_attribution") {
+      (*needs)["kprobes"] = absl::StrCat("input ", input);
+    }
+  }
+}
+
+// The needs of the kernel modules the test's bundle loads.
+void ModuleNeeds(const std::string &label, const Rule &rule,
+                 std::vector<std::string> *problems,
+                 std::map<std::string, std::string> *needs) {
+  std::set<std::string> modules;
+  if (std::optional<std::string> bundle = guest_graph::ModulesBundle(rule);
+      !bundle.has_value()) {
+    problems->push_back(absl::StrCat(label, " has no modules bundle"));
+  } else if (!BundleModules(*bundle, &modules)) {
+    problems->push_back(
+        absl::StrCat(label, ": the modules bundle ", *bundle,
+                     " names a module this check does not know"));
+    modules.clear();
+  }
+  for (const std::string &module : modules) {
+    if (!Baseline().contains(module)) {
+      (*needs)["module_" + module] =
+          absl::StrCat("the modules bundle has ", module);
+    }
+  }
+  if (modules.contains("virtio_scsi")) (*needs)["scsi"] = "virtio_scsi";
+  if (modules.contains("nfsd")) (*needs)["nfs_server"] = "nfsd";
+}
+
 // What the sources of a test show it needs: need -> evidence.
 std::map<std::string, std::string> Derived(
     const std::string &label, const std::map<std::string, Rule> &rules,
@@ -199,119 +383,14 @@ std::map<std::string, std::string> Derived(
   // problem (once), also for a test that forces TCG.
   std::vector<std::string> own =
       guest_graph::ExistingOwnFiles(label, rules, root, problems);
-  if (!rule.env_names.contains(std::string(guest_graph::kForceTcg))) {
-    for (const std::string &file : own) {
-      std::vector<std::string> reads = guest_graph::Reads(
-          guest_graph::PathOf(file, root), root, guest_graph::Switches());
-      if (!reads.empty() && !needs.contains("kvm")) {
-        needs["kvm"] = reads.front();
-      }
-    }
-  }
-  static const auto *const kKprobes = new std::vector<guest_graph::Switch>{
-      {.name = "a kprobe", .words = {"kprobe"}},
-      {.name = "the BPF cost attribution", .words = {"cost_bpf"}}};
-  // A disk named by the kernel's name in sysfs (UML calls its disks ubdX, not
-  // vdX), or a kernel name taken from a device path; naming /dev/vdb to mount
-  // or format it is the runner's to solve and is not one. The counters read
-  // for a verdict (a call, not the definition of the helper every script
-  // sources): the disk's sectors read, the cost self-check, the cost cgroup's
-  // io.stat.
-  static const auto *const kDiskNames = new std::vector<guest_graph::Switch>{
-      {.name = "a disk's kernel name in sysfs", .words = {"/sys/block/vd"}},
-      {.name = "a disk's kernel name in sysfs",
-       .words = {"/sys/class/block/vd"}},
-      {.name = "a disk's kernel name in sysfs", .words = {"/sys/fs/", "/vd"}},
-      {.name = "a disk's kernel name from its path",
-       .words = {"DiskSectors(", "\"vd"}}};
-  // A test that takes a CPU offline or online needs one to exist; it does
-  // not need the parallelism.
-  static const auto *const kCpuOnline = new std::vector<guest_graph::Switch>{
-      // A redirect into the file or tee with it; a read of it is none.
-      {.name = "a CPU's online file",
-       .words = {"/online"},
-       .regex = R"((>|tee)[^|;&]*/system/cpu/cpu[^/ ]*/online)"},
-      {.name = "a CPU's online file",
-       .words = {"/system/cpu/cpu", "/online", "Write"}},
-      // A test that counts the online CPUs or pins a thread to one of them
-      // needs the second to exist, not two running at once.
-      {.name = "the count of online CPUs", .words = {"_SC_NPROCESSORS_ONLN"}},
-      {.name = "a thread pinned to a chosen CPU", .words = {"CPU_SET(cpu,"}}};
-  static const auto *const kCounters = new std::vector<guest_graph::Switch>{
-      {.name = "the disk's sectors read", .words = {"$(sectors_read"}},
-      {.name = "the cost self-check", .words = {"$(cost_selfcheck"}},
-      {.name = "the cost cgroup's io.stat",
-       .words = {"CostCgroupReadRequests(", "ASSIGN"}},
-      {.name = "the kernel's /proc/diskstats", .words = {"/proc/diskstats"}},
-      {.name = "a block device's stat file",
-       .words = {"/sys/block/", "/stat"}}};
-  // One pass over each file for all the switches; the name of the switch
-  // that matched says which need it shows.
-  static const auto *const kSwitches = [&] {
-    auto *all = new std::vector<guest_graph::Switch>(*kKprobes);
-    all->insert(all->end(), kDiskNames->begin(), kDiskNames->end());
-    all->insert(all->end(), kCounters->begin(), kCounters->end());
-    all->insert(all->end(), kCpuOnline->begin(), kCpuOnline->end());
-    return all;
-  }();
-  auto need_of = [&](const std::string &read) -> std::string {
-    for (const auto *group : {kKprobes, kDiskNames, kCounters, kCpuOnline}) {
-      for (const guest_graph::Switch &s : *group) {
-        if (absl::EndsWith(read, absl::StrCat(" reads ", s.name))) {
-          return group == kKprobes     ? "kprobes"
-                 : group == kDiskNames ? "virtio_disk_names"
-                 : group == kCounters  ? "io_counters"
-                                       : "second_cpu";
-        }
-      }
-    }
-    return "";
-  };
-  for (const std::string &file : own) {
-    fs::path path = guest_graph::PathOf(file, root);
-    for (const std::string &read : guest_graph::Reads(path, root, *kSwitches)) {
-      needs.emplace(need_of(read), read);
-    }
-  }
-  if (const std::string hot_plug =
+  SourceNeeds(rule, own, root, &needs);
+  if (std::string hot_plug =
           RunsHotPlug(label, rule, root, xfstests_tests, problems);
       !hot_plug.empty()) {
     needs["second_cpu"] = absl::StrCat(hot_plug, ": it hot-plugs CPU 1");
   }
-  // The attribution tool and its BPF programs reach a test through its data
-  // or through the initramfs genrule qemu_cc_test makes beside it.
-  std::vector<std::string> inputs = rule.inputs;
-  if (const guest_graph::Rule *initramfs =
-          guest_graph::InitramfsOf(label, rules);
-      initramfs != nullptr) {
-    inputs.insert(inputs.end(), initramfs->inputs.begin(),
-                  initramfs->inputs.end());
-  }
-  for (const std::string &input : inputs) {
-    if (input == "//test/qemu:cost_attribution" ||
-        input == "//test/qemu:initramfs_read_attribution") {
-      needs["kprobes"] = absl::StrCat("input ", input);
-    }
-  }
-  std::set<std::string> modules;
-  if (const std::optional<std::string> bundle =
-          guest_graph::ModulesBundle(rule);
-      !bundle.has_value()) {
-    problems->push_back(absl::StrCat(label, " has no modules bundle"));
-  } else if (!BundleModules(*bundle, &modules)) {
-    problems->push_back(
-        absl::StrCat(label, ": the modules bundle ", *bundle,
-                     " names a module this check does not know"));
-    modules.clear();
-  }
-  for (const std::string &module : modules) {
-    if (!Baseline().contains(module)) {
-      needs["module_" + module] =
-          absl::StrCat("the modules bundle has ", module);
-    }
-  }
-  if (modules.contains("virtio_scsi")) needs["scsi"] = "virtio_scsi";
-  if (modules.contains("nfsd")) needs["nfs_server"] = "nfsd";
+  AttributionNeeds(label, rule, rules, &needs);
+  ModuleNeeds(label, rule, problems, &needs);
   if (absl::c_linear_search(rule.args, "--flight-check")) {
     needs["virtio_devices"] = "--flight-check";
   }
@@ -324,74 +403,104 @@ std::map<std::string, std::string> Derived(
   return needs;
 }
 
+// The rows of the file by test and need; a row that names no guest test, an
+// unknown need, a row out of order or a repeated one is a problem.
+std::map<std::string, std::map<std::string, const Row *>> DeclaredRows(
+    const std::map<std::string, Rule> &rules, const std::vector<Row> &rows,
+    std::vector<std::string> *problems) {
+  std::map<std::string, std::map<std::string, const Row *>> declared;
+  std::string previous;
+  for (const Row &row : rows) {
+    std::string line =
+        absl::StrCat(row.label, " | ", row.need, " | ", row.evidence);
+    if (!previous.empty() && line < previous) {
+      problems->push_back(absl::StrCat("line ", row.line, ": ", row.label,
+                                       " is out of order: sort the rows"));
+    }
+    previous = line;
+    auto rule = rules.find(row.label);
+    if (rule == rules.end() || !guest_graph::IsGuestTest(rule->second)) {
+      problems->push_back(absl::StrCat("line ", row.line, ": ", row.label,
+                                       " is not a guest test (stale row)"));
+      continue;
+    }
+    if (!Vocabulary().contains(row.need)) {
+      problems->push_back(absl::StrCat("line ", row.line, ": ", row.label,
+                                       ": unknown need ", row.need));
+      continue;
+    }
+    if (!declared[row.label].emplace(row.need, &row).second) {
+      problems->push_back(absl::StrCat("line ", row.line, ": ", row.label,
+                                       " declares ", row.need, " twice"));
+    }
+  }
+  return declared;
+}
+
+// 1 if the test has a row of the need, else 0.
+int HasRow(const std::map<std::string, const Row *> &mine,
+           const std::string &need) {
+  return mine.contains(need) ? 1 : 0;
+}
+
+// The problems of the CPU rows of a test: smp covers second_cpu (parallelism
+// needs the CPU), and a test of 2 or more CPUs declares exactly one of them.
+void CpuRowProblems(const std::string &label, const Rule &rule,
+                    const std::map<std::string, const Row *> &mine,
+                    std::vector<std::string> *problems) {
+  int accounts = std::min(HasRow(mine, "smp") + HasRow(mine, "second_cpu"), 1) +
+                 HasRow(mine, "cpus_faster");
+  int any = HasRow(mine, "smp") + HasRow(mine, "cpus_faster") +
+            HasRow(mine, "second_cpu");
+  if (guest_graph::Cpus(rule) >= 2 && accounts != 1) {
+    problems->push_back(absl::StrCat(label, " has ", guest_graph::Cpus(rule),
+                                     " CPUs: declare exactly one of smp, ",
+                                     "cpus_faster and second_cpu"));
+  }
+  if (guest_graph::Cpus(rule) < 2 && any > 0) {
+    problems->push_back(absl::StrCat(label, " has fewer than 2 CPUs: no smp, ",
+                                     "cpus_faster or second_cpu row"));
+  }
+}
+
+// The problems of a test's rows against what its sources show: a derived need
+// without a row, and a row of a need derived both ways that nothing shows.
+void DerivedProblems(const std::string &label,
+                     const std::map<std::string, std::string> &derived,
+                     const std::map<std::string, const Row *> &mine,
+                     std::vector<std::string> *problems) {
+  for (const auto &[need, evidence] : derived) {
+    if (!mine.contains(need)) {
+      problems->push_back(
+          absl::StrCat(label, " lacks need ", need, ": ", evidence));
+    }
+  }
+  for (const auto &[need, row] : mine) {
+    if (IsDerivedBothWays(need) && !derived.contains(need)) {
+      problems->push_back(absl::StrCat("line ", row->line, ": ", label,
+                                       " declares ", need,
+                                       " that nothing in it shows"));
+    }
+  }
+}
+
 // One line for each way the file and the tree disagree.
 std::vector<std::string> Problems(const std::map<std::string, Rule> &rules,
                                   const std::string &text, const fs::path &root,
                                   const fs::path &xfstests_tests) {
   std::vector<std::string> problems;
   std::vector<Row> rows = ParseRows(text, &problems);
-  std::map<std::string, std::map<std::string, const Row *>> declared;
-  std::string previous;
-  std::set<std::string> lines;
-  for (const Row &row : rows) {
-    std::string line =
-        absl::StrCat(row.label, " | ", row.need, " | ", row.evidence);
-    if (!previous.empty() && line < previous) {
-      problems.push_back(absl::StrCat("line ", row.line, ": ", row.label,
-                                      " is out of order: sort the rows"));
-    }
-    previous = line;
-    auto rule = rules.find(row.label);
-    if (rule == rules.end() || !guest_graph::IsGuestTest(rule->second)) {
-      problems.push_back(absl::StrCat("line ", row.line, ": ", row.label,
-                                      " is not a guest test (stale row)"));
-      continue;
-    }
-    if (!Vocabulary().contains(row.need)) {
-      problems.push_back(absl::StrCat("line ", row.line, ": ", row.label,
-                                      ": unknown need ", row.need));
-      continue;
-    }
-    if (!declared[row.label].emplace(row.need, &row).second) {
-      problems.push_back(absl::StrCat("line ", row.line, ": ", row.label,
-                                      " declares ", row.need, " twice"));
-    }
-  }
+  std::map<std::string, std::map<std::string, const Row *>> declared =
+      DeclaredRows(rules, rows, &problems);
   for (const auto &[label, rule] : rules) {
     if (!guest_graph::IsGuestTest(rule)) continue;
-    const std::map<std::string, const Row *> none;
+    std::map<std::string, const Row *> none;
     auto found = declared.find(label);
     const auto &mine = found == declared.end() ? none : found->second;
     std::map<std::string, std::string> derived =
         Derived(label, rules, root, xfstests_tests, &problems);
-    for (const auto &[need, evidence] : derived) {
-      auto row = mine.find(need);
-      if (row == mine.end()) {
-        problems.push_back(
-            absl::StrCat(label, " lacks need ", need, ": ", evidence));
-      }
-    }
-    for (const auto &[need, row] : mine) {
-      if (IsDerivedBothWays(need) && !derived.contains(need)) {
-        problems.push_back(absl::StrCat("line ", row->line, ": ", label,
-                                        " declares ", need,
-                                        " that nothing in it shows"));
-      }
-    }
-    // smp covers second_cpu: parallelism needs the CPU.
-    int accounts = (mine.contains("smp") || mine.contains("second_cpu")) +
-                   mine.contains("cpus_faster");
-    int any = mine.contains("smp") + mine.contains("cpus_faster") +
-              mine.contains("second_cpu");
-    if (guest_graph::Cpus(rule) >= 2 && accounts != 1) {
-      problems.push_back(absl::StrCat(label, " has ", guest_graph::Cpus(rule),
-                                      " CPUs: declare exactly one of smp, ",
-                                      "cpus_faster and second_cpu"));
-    }
-    if (guest_graph::Cpus(rule) < 2 && any > 0) {
-      problems.push_back(absl::StrCat(label, " has fewer than 2 CPUs: no smp, ",
-                                      "cpus_faster or second_cpu row"));
-    }
+    DerivedProblems(label, derived, mine, &problems);
+    CpuRowProblems(label, rule, mine, &problems);
   }
   return problems;
 }
@@ -436,6 +545,38 @@ LineScan Scan(std::string_view line, int depth) {
   return scan;
 }
 
+// What a BUILD file shows of its calls of the macro: how many, and whether a
+// target is declared after one.
+struct ManualSuiteCalls {
+  int calls = 0;
+  bool after = false;
+};
+
+ManualSuiteCalls ScanManualSuite(std::istream &in) {
+  ManualSuiteCalls found;
+  bool in_call = false;
+  int depth = 0;
+  std::string line;
+  while (std::getline(in, line)) {
+    if (!in_call && absl::StartsWith(line, kManualSuite)) {
+      ++found.calls;
+      in_call = true;
+      depth = 0;
+    } else if (!in_call) {
+      if (found.calls > 0 && !line.empty() && line.front() != '#' &&
+          line != kStyleCall) {
+        found.after = true;
+      }
+      continue;
+    }
+    LineScan scan = Scan(line, depth);
+    depth = scan.depth;
+    found.after = found.after || scan.code_after;
+    if (scan.closed) in_call = false;
+  }
+  return found;
+}
+
 // One line for each package whose BUILD.bazel does not end with a call of the
 // macro that lists its manual guest tests. native.existing_rules() sees only
 // the targets declared above the call, so a target after it would be missed.
@@ -450,35 +591,14 @@ std::vector<std::string> ManualSuiteProblems(
       problems.push_back(absl::StrCat(build, " does not exist"));
       continue;
     }
-    int calls = 0;
-    bool in_call = false;
-    bool after = false;
-    int depth = 0;
-    std::string line;
-    while (std::getline(in, line)) {
-      if (!in_call && absl::StartsWith(line, kManualSuite)) {
-        ++calls;
-        in_call = true;
-        depth = 0;
-      } else if (!in_call) {
-        if (calls > 0 && !line.empty() && line.front() != '#' &&
-            line != kStyleCall) {
-          after = true;
-        }
-        continue;
-      }
-      LineScan scan = Scan(line, depth);
-      depth = scan.depth;
-      after = after || scan.code_after;
-      if (scan.closed) in_call = false;
-    }
-    if (calls == 0) {
+    ManualSuiteCalls found = ScanManualSuite(in);
+    if (found.calls == 0) {
       problems.push_back(
           absl::StrCat(build, " does not call manual_guest_tests_suite"));
-    } else if (calls > 1) {
+    } else if (found.calls > 1) {
       problems.push_back(absl::StrCat(
           build, " calls manual_guest_tests_suite more than once"));
-    } else if (after) {
+    } else if (found.after) {
       problems.push_back(
           absl::StrCat(build,
                        ": a target is declared after "
@@ -596,7 +716,7 @@ std::string Xml(const Guest &guest) {
 class FixtureTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    root_ = fs::path(std::getenv("TEST_TMPDIR")) /
+    root_ = fs::path(dcfs::tools::TestVariable("TEST_TMPDIR").value_or("")) /
             ::testing::UnitTest::GetInstance()->current_test_info()->name();
     fs::create_directories(root_ / "t");
   }
@@ -705,9 +825,9 @@ TEST_F(FixtureTest, TheCostAttributionBinaryInTheInitramfsNeedsKprobes) {
 // from a device path, breaks where the kernel names disks otherwise (UML:
 // ubdX). Naming /dev/vdb to mount or format it does not.
 TEST_F(FixtureTest, ANameOfADiskInSysfsNeedsVirtioDiskNames) {
-  for (const char *line : {"cat /sys/block/vdb/queue/write_cache",
-                           "echo 1 > /sys/fs/ext4/vdc/trigger_fs_error",
-                           "ls /sys/class/block/vdb"}) {
+  for (std::string_view line : {"cat /sys/block/vdb/queue/write_cache",
+                                "echo 1 > /sys/fs/ext4/vdc/trigger_fs_error",
+                                "ls /sys/class/block/vdb"}) {
     SCOPED_TRACE(line);
     EXPECT_THAT(Check({Guest{}}, {{"a.sh", absl::StrCat(line, "\n")}}, ""),
                 ElementsAre(::testing::HasSubstr(
@@ -719,7 +839,7 @@ TEST_F(FixtureTest, ANameOfADiskInSysfsNeedsVirtioDiskNames) {
 // naming /dev/vdb to it is naming the node; and a name stripped from a
 // variable (a loop device from losetup) is no kernel name of a disk by itself.
 TEST_F(FixtureTest, NamingADiskToMountItOrInAComment) {
-  for (const char *line :
+  for (std::string_view line :
        {"mount /dev/vdb /mnt", "mkfs.ext4 /dev/vdc",
         "# cat /sys/block/vdb/queue/write_cache", "block_sysfs \"$dev\"",
         "block_sysfs vdb", "n=${dev#/dev/}; cat /sys/block/$n/dev"}) {
@@ -742,14 +862,15 @@ TEST_F(FixtureTest, ACxxTestNamingADiskInSysfsNeedsVirtioDiskNames) {
 }
 
 TEST_F(FixtureTest, ReadingTheIoCountersForAVerdictNeedsIoCounters) {
-  for (const char *line : {"before=$(sectors_read vdb)",
-                           "if out=$(cost_selfcheck /src \"$dev\"); then"}) {
+  for (std::string_view line :
+       {"before=$(sectors_read vdb)",
+        "if out=$(cost_selfcheck /src \"$dev\"); then"}) {
     SCOPED_TRACE(line);
     EXPECT_THAT(Check({Guest{}}, {{"a.sh", absl::StrCat(line, "\n")}}, ""),
                 ElementsAre(::testing::HasSubstr(
                     "//t:a_test lacks need io_counters: t/a.sh:1")));
   }
-  for (const char *line :
+  for (std::string_view line :
        {"sectors_read() {", "# before=$(sectors_read vdb)"}) {
     SCOPED_TRACE(line);
     EXPECT_THAT(Check({Guest{}}, {{"a.sh", absl::StrCat(line, "\n")}}, ""),
@@ -914,10 +1035,9 @@ TEST_F(FixtureTest, AGuestTestWithoutAModulesBundleIsAProblem) {
 
 // Removing a need from IsDerivedBothWays must fail one of these.
 TEST_F(FixtureTest, ADerivedNeedWithNothingBehindItFails) {
-  for (const std::string need :
-       {"killable_machine", "kprobes", "nfs_server", "scsi", "systemd_image",
-        "virtio_devices", "module_xfs", "virtio_disk_names", "io_counters",
-        "second_cpu"}) {
+  for (std::string need : {"killable_machine", "kprobes", "nfs_server", "scsi",
+                           "systemd_image", "virtio_devices", "module_xfs",
+                           "virtio_disk_names", "io_counters", "second_cpu"}) {
     SCOPED_TRACE(need);
     Guest guest;
     if (need == "second_cpu") guest.cpus = 2;  // or the CPUs are the problem
@@ -1010,6 +1130,16 @@ TEST_F(FixtureTest, ASecondCpuAccountsForTwoCpus) {
 
 // The xfstests shards that run generic/650, which hot-plugs CPU 1, derive
 // second_cpu from the lists and the hash of the name, as the guest selects.
+// Shard 18 of 20 is the one that holds generic/650 (the hash of its name, see
+// guest/xfstests.shard.awk); with 7 shards it is another.
+constexpr int kHotPlugShard = 18;
+constexpr int kHotPlugShards = 20;
+constexpr int kOtherShards = 7;
+// Fewer guest tests than this in the graph means it was not read.
+constexpr int kFewGuests = 100;
+// The three input files of test_needs_fit.
+constexpr int kFitInputs = 3;
+
 class SecondCpuTest : public FixtureTest {
  protected:
   // The problems of an xfstests guest with this command line and fs. The
@@ -1029,10 +1159,10 @@ class SecondCpuTest : public FixtureTest {
                    absl::StrCat("vdb:", fs, ":1G")};
     std::map<std::string, std::string> files = {{"xfstests.sh", "echo hi\n"}};
     if (default_lists) {
-      for (const char *name : {"xfstests.excluded", "xfstests.slow"}) {
+      for (std::string_view name : {"xfstests.excluded", "xfstests.slow"}) {
         files[absl::StrCat("test/qemu/guest/", name)] = "";
       }
-      for (const char *kind : {"excluded", "slow"}) {
+      for (std::string_view kind : {"excluded", "slow"}) {
         files[absl::StrCat("test/qemu/guest/xfstests.", fs, ".", kind)] = "";
       }
     }
@@ -1045,7 +1175,7 @@ class SecondCpuTest : public FixtureTest {
 
   // Whether the guest has the need: the row second_cpu is missing, or the
   // cpus_faster row stands for a second CPU the test needs.
-  bool Needs(const std::vector<std::string> &problems) {
+  static bool Needs(const std::vector<std::string> &problems) {
     return absl::c_any_of(problems, [](const std::string &p) {
       return absl::StrContains(p, "lacks need second_cpu");
     });
@@ -1057,7 +1187,7 @@ TEST_F(SecondCpuTest, TheShardOfGeneric650NeedsASecondCpu) {
   EXPECT_THAT(Run("xfstests_shard=18 xfstests_shards=20"),
               ::testing::Contains(
                   ::testing::HasSubstr("generic/650 is in shard 18 of 20")));
-  for (int shard : {1, 17, 19, 20}) {
+  for (int shard : {1, kHotPlugShard - 1, kHotPlugShard + 1, kHotPlugShards}) {
     EXPECT_FALSE(Needs(
         Run(absl::StrCat("xfstests_shard=", shard, " xfstests_shards=20"))))
         << shard;
@@ -1066,11 +1196,11 @@ TEST_F(SecondCpuTest, TheShardOfGeneric650NeedsASecondCpu) {
 
 // Changing the shard count moves the shard of generic/650.
 TEST_F(SecondCpuTest, AnotherShardCountMovesTheRow) {
-  int shard = test_needs::ShardOf("generic/650", 7);
+  int shard = test_needs::ShardOf("generic/650", kOtherShards);
   EXPECT_TRUE(
       Needs(Run(absl::StrCat("xfstests_shard=", shard, " xfstests_shards=7"))));
-  EXPECT_FALSE(Needs(Run(
-      absl::StrCat("xfstests_shard=", shard % 7 + 1, " xfstests_shards=7"))));
+  EXPECT_FALSE(Needs(Run(absl::StrCat(
+      "xfstests_shard=", shard % kOtherShards + 1, " xfstests_shards=7"))));
 }
 
 TEST_F(SecondCpuTest, TheNativeShardRunsTheSameTests) {
@@ -1159,7 +1289,7 @@ TEST_F(SecondCpuTest, ADeclaredRowSatisfiesTheDerivation) {
 TEST_F(FixtureTest, WritingACpusOnlineFileNeedsASecondCpu) {
   Guest guest;
   guest.cpus = 2;
-  for (const char *line :
+  for (std::string_view line :
        {"echo 1 > /sys/devices/system/cpu/cpu1/online",
         "echo 0 >/sys/devices/system/cpu/cpu$n/online",
         "echo 1 | tee /sys/devices/system/cpu/cpu1/online",
@@ -1171,8 +1301,9 @@ TEST_F(FixtureTest, WritingACpusOnlineFileNeedsASecondCpu) {
                 ::testing::Contains(::testing::HasSubstr(
                     "//t:a_test lacks need second_cpu: t/a.sh:1")));
   }
-  for (const char *line : {"cat /sys/devices/system/cpu/cpu1/online",
-                           "# echo 1 > /sys/devices/system/cpu/cpu1/online"}) {
+  for (std::string_view line :
+       {"cat /sys/devices/system/cpu/cpu1/online",
+        "# echo 1 > /sys/devices/system/cpu/cpu1/online"}) {
     SCOPED_TRACE(line);
     EXPECT_THAT(Check({guest}, {{"a.sh", absl::StrCat(line, "\n")}},
                       "//t:a_test | cpus_faster | x\n"),
@@ -1212,18 +1343,12 @@ TEST_F(FixtureTest, AMalformedRowFails) {
                           "//t:a_test | real_time"));
 }
 
-// One line for each way the table of kernel options (need_kernel_config.txt)
-// disagrees with the needs: `needs` is the vocabulary, and `baseline` has a
-// row too.
-std::vector<std::string> KernelConfigProblems(
-    const std::string &table, const std::set<std::string> &needs) {
-  std::vector<std::string> problems;
-  std::set<std::string> known = needs;
-  known.insert("baseline");
-  std::set<std::string> seen;
-  std::string previous;
-  // The options of the baseline row, by name: every kernel has them, so no
-  // other row lists one.
+// `need | options | source`: three fields.
+constexpr size_t kKernelRowFields = 3;
+
+// The options of the baseline row, by name: every kernel has them, so no
+// other row lists one.
+std::set<std::string> BaselineOptions(const std::string &table) {
   std::set<std::string> baseline;
   for (std::string_view line : absl::StrSplit(table, '\n')) {
     if (!absl::ConsumePrefix(&line, "baseline | ")) continue;
@@ -1232,83 +1357,123 @@ std::vector<std::string> KernelConfigProblems(
       baseline.insert(std::string(option.substr(0, option.find('='))));
     }
   }
-  int number = 0;
-  for (std::string_view line : absl::StrSplit(table, '\n')) {
-    ++number;
-    if (line.empty() || line.front() == '#') continue;
+  return baseline;
+}
+
+// The problems of the options of one row: each is CONFIG_X=y or =m, they are
+// sorted, none repeats, and none is one the baseline has.
+void OptionProblems(int number, const std::string &need,
+                    const std::string &options,
+                    const std::set<std::string> &baseline,
+                    std::vector<std::string> *problems) {
+  static const std::regex *const kOption =
+      new std::regex("CONFIG_[A-Z0-9_]+=[ym]");
+  std::vector<std::string> parts = absl::StrSplit(options, ' ');
+  if (!absl::c_all_of(parts, [](const std::string &option) {
+        return std::regex_match(option, *kOption);
+      })) {
+    problems->push_back(
+        absl::StrCat("line ", number, ": ", need,
+                     ": options are CONFIG_[A-Z0-9_]+=y or =m separated by "
+                     "single spaces: ",
+                     options));
+    return;
+  }
+  std::set<std::string> names;
+  std::string last;
+  for (const std::string &option : parts) {
+    std::string name = option.substr(0, option.find('='));
+    if (!last.empty() && option < last) {
+      problems->push_back(absl::StrCat("line ", number, ": ", need, ": ",
+                                       option,
+                                       " is out of order: sort the "
+                                       "options"));
+    }
+    last = option;
+    if (!names.insert(name).second) {
+      problems->push_back(
+          absl::StrCat("line ", number, ": ", need, " lists ", name, " twice"));
+    }
+    if (need != "baseline" && baseline.contains(name)) {
+      problems->push_back(absl::StrCat("line ", number, ": ", need, " lists ",
+                                       name, ", which baseline has"));
+    }
+  }
+}
+
+// Checks the rows of the table of kernel options one by one.
+class KernelTableChecker {
+ public:
+  KernelTableChecker(const std::string &table,
+                     const std::set<std::string> &needs)
+      : known_(needs), baseline_(BaselineOptions(table)) {
+    known_.insert("baseline");
+  }
+
+  // The problems of the row on line `number`.
+  void Row(int number, std::string_view line) {
+    if (line.empty() || line.front() == '#') return;
     std::vector<std::string> fields = absl::StrSplit(line, " | ");
-    if (fields.size() != 3 || fields[0].empty() || fields[1].empty() ||
-        fields[2].empty()) {
-      problems.push_back(absl::StrCat(
+    if (fields.size() != kKernelRowFields || fields[0].empty() ||
+        fields[1].empty() || fields[2].empty()) {
+      problems_.push_back(absl::StrCat(
           "line ", number, ": not `need | options | source`: ", line));
-      continue;
+      return;
     }
     const std::string &need = fields[0];
-    if (!previous.empty() && line < previous) {
-      problems.push_back(absl::StrCat("line ", number, ": ", need,
-                                      " is out of order: sort the rows"));
+    if (!previous_.empty() && line < previous_) {
+      problems_.push_back(absl::StrCat("line ", number, ": ", need,
+                                       " is out of order: sort the rows"));
     }
-    previous = std::string(line);
-    if (!known.contains(need)) {
-      problems.push_back(
+    previous_ = std::string(line);
+    if (!known_.contains(need)) {
+      problems_.push_back(
           absl::StrCat("line ", number, ": ", need, " is not a need"));
     }
-    if (!seen.insert(need).second) {
-      problems.push_back(
+    if (!seen_.insert(need).second) {
+      problems_.push_back(
           absl::StrCat("line ", number, ": ", need, " has two rows"));
     }
     constexpr std::string_view kNone = "not a kernel option: ";
     std::string_view options = fields[1];
-    if (absl::ConsumePrefix(&options, kNone)) {
-      if (absl::StripAsciiWhitespace(options).empty()) {
-        problems.push_back(absl::StrCat("line ", number, ": ", need,
-                                        ": no reason after `not a kernel "
-                                        "option:`"));
-      }
-      continue;
-    }
-    static const std::regex *const kOption =
-        new std::regex("CONFIG_[A-Z0-9_]+=[ym]");
-    bool ok = true;
-    std::vector<std::string> parts = absl::StrSplit(fields[1], ' ');
-    for (const std::string &option : parts) {
-      ok = ok && std::regex_match(option, *kOption);
-    }
-    std::set<std::string> names;
-    std::string last;
-    for (const std::string &option : parts) {
-      if (!ok) break;
-      std::string name = option.substr(0, option.find('='));
-      if (!last.empty() && option < last) {
-        problems.push_back(absl::StrCat("line ", number, ": ", need, ": ",
-                                        option,
-                                        " is out of order: sort the "
-                                        "options"));
-      }
-      last = option;
-      if (!names.insert(name).second) {
-        problems.push_back(absl::StrCat("line ", number, ": ", need, " lists ",
-                                        name, " twice"));
-      }
-      if (need != "baseline" && baseline.contains(name)) {
-        problems.push_back(absl::StrCat("line ", number, ": ", need, " lists ",
-                                        name, ", which baseline has"));
-      }
-    }
-    if (!ok) {
-      problems.push_back(
-          absl::StrCat("line ", number, ": ", need,
-                       ": options are CONFIG_[A-Z0-9_]+=y or =m separated by "
-                       "single spaces: ",
-                       fields[1]));
+    if (!absl::ConsumePrefix(&options, kNone)) {
+      OptionProblems(number, need, fields[1], baseline_, &problems_);
+    } else if (absl::StripAsciiWhitespace(options).empty()) {
+      problems_.push_back(absl::StrCat("line ", number, ": ", need,
+                                       ": no reason after `not a kernel "
+                                       "option:`"));
     }
   }
-  for (const std::string &need : known) {
-    if (!seen.contains(need)) {
-      problems.push_back(absl::StrCat(need, " has no row"));
+
+  // The problems of the rows so far, and a need that has no row.
+  std::vector<std::string> Finish() {
+    for (const std::string &need : known_) {
+      if (!seen_.contains(need)) {
+        problems_.push_back(absl::StrCat(need, " has no row"));
+      }
     }
+    return std::move(problems_);
   }
-  return problems;
+
+ private:
+  std::set<std::string> known_;
+  std::set<std::string> baseline_;
+  std::set<std::string> seen_;
+  std::string previous_;
+  std::vector<std::string> problems_;
+};
+
+// One line for each way the table of kernel options (need_kernel_config.txt)
+// disagrees with the needs: `needs` is the vocabulary, and `baseline` has a
+// row too.
+std::vector<std::string> KernelConfigProblems(
+    const std::string &table, const std::set<std::string> &needs) {
+  KernelTableChecker checker(table, needs);
+  int number = 0;
+  for (std::string_view line : absl::StrSplit(table, '\n')) {
+    checker.Row(++number, line);
+  }
+  return checker.Finish();
 }
 
 std::string Guests(const std::vector<Guest> &guests) {
@@ -1406,7 +1571,7 @@ TEST(KernelConfigTest, RowsOutOfOrderFail) {
 }
 
 TEST(KernelConfigTest, AMalformedOptionFails) {
-  for (const char *options :
+  for (std::string_view options :
        {"CONFIG_foo=y", "CONFIG_X=n", "CONFIG_X", "CONFIG_X=yes", "X=y",
         "CONFIG_X=y  CONFIG_Y=y", "CONFIG_X=y,CONFIG_Y=y", ""}) {
     EXPECT_THAT(KernelConfigProblems(
@@ -1420,8 +1585,9 @@ TEST(KernelConfigTest, AMalformedOptionFails) {
 }
 
 TEST(KernelConfigTest, ANotAKernelOptionRowNeedsAReason) {
-  for (const char *options : {"not a kernel option", "not a kernel option:",
-                              "not a kernel option: "}) {
+  for (std::string_view options :
+       {"not a kernel option",
+        "not a kernel option:", "not a kernel option: "}) {
     EXPECT_THAT(
         KernelConfigProblems(
             absl::StrCat("baseline | CONFIG_EXT4_FS=y | s\nkvm | ", options,
@@ -1443,7 +1609,7 @@ TEST(KernelConfigTest, ARowWithoutASourceOrWithAnExtraFieldFails) {
 // The header promises options sorted, with none repeated, and a row that
 // lists an option the baseline has.
 TEST(KernelConfigTest, OptionsOutOfOrderOrRepeatedFail) {
-  for (const char *options :
+  for (std::string_view options :
        {"CONFIG_XFS_FS=y CONFIG_BLOCK=y", "CONFIG_BLOCK=y CONFIG_BLOCK=y",
         "CONFIG_BLOCK=m CONFIG_BLOCK=y"}) {
     EXPECT_THAT(
@@ -1494,13 +1660,15 @@ TEST(FitTest, ATestThatNeedsASecondCpuDoesNotFit) {
 // The hash the derivation uses is the guest's: the awk that shards the lists
 // puts each of these names in the shard the C++ says.
 TEST(ShardTest, TheShardOfAnIdIsTheGuestsAwk) {
-  const char *awk = std::getenv("XFSTESTS_SHARD_AWK");
-  const char *gawk = std::getenv("XFSTESTS_GAWK");
-  ASSERT_NE(awk, nullptr);
-  ASSERT_NE(gawk, nullptr);
-  fs::path dir = fs::path(std::getenv("TEST_TMPDIR")) / "shard";
+  std::optional<std::string> awk =
+      dcfs::tools::TestVariable("XFSTESTS_SHARD_AWK");
+  std::optional<std::string> gawk = dcfs::tools::TestVariable("XFSTESTS_GAWK");
+  if (!awk.has_value()) FAIL() << "XFSTESTS_SHARD_AWK is not set";
+  if (!gawk.has_value()) FAIL() << "XFSTESTS_GAWK is not set";
+  fs::path dir =
+      fs::path(dcfs::tools::TestVariable("TEST_TMPDIR").value_or("")) / "shard";
   fs::create_directories(dir);
-  for (const std::string id :
+  for (std::string_view id :
        {"generic/650", "generic/001", "generic/476", "generic/999", "xfs/123",
         "btrfs/007", "generic/1"}) {
     for (int k : {1, 7, 20, 21}) {
@@ -1508,14 +1676,21 @@ TEST(ShardTest, TheShardOfAnIdIsTheGuestsAwk) {
       ASSERT_GE(n, 1);
       ASSERT_LE(n, k);
       std::ofstream(dir / "ids") << id << "\n";
-      std::string command =
-          absl::StrCat(gawk, " -v n=", n, " -v k=", k, " -v by= -f ", awk, " <",
-                       (dir / "ids").string(), " >", (dir / "out").string());
-      ASSERT_EQ(std::system(command.c_str()), 0) << command;
-      std::ifstream in(dir / "out");
-      std::string out((std::istreambuf_iterator<char>(in)),
-                      std::istreambuf_iterator<char>());
-      EXPECT_EQ(out, id + "\n") << id << " k=" << k;
+      std::vector<std::string> argv = {*gawk,
+                                       "-v",
+                                       absl::StrCat("n=", n),
+                                       "-v",
+                                       absl::StrCat("k=", k),
+                                       "-v",
+                                       "by=",
+                                       "-f",
+                                       *awk,
+                                       (dir / "ids").string()};
+      absl::StatusOr<dcfs::ProgramRun> run =
+          dcfs::RunProgram(*gawk, argv, dcfs::Capture::kStdout);
+      ASSERT_THAT(run, absl_testing::IsOk());
+      ASSERT_EQ(run->wait_status, 0) << *gawk;
+      EXPECT_EQ(run->output, absl::StrCat(id, "\n")) << id << " k=" << k;
     }
   }
 }
@@ -1523,7 +1698,7 @@ TEST(ShardTest, TheShardOfAnIdIsTheGuestsAwk) {
 class ManualSuiteTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    root_ = fs::path(std::getenv("TEST_TMPDIR")) /
+    root_ = fs::path(dcfs::tools::TestVariable("TEST_TMPDIR").value_or("")) /
             ::testing::UnitTest::GetInstance()->current_test_info()->name();
     fs::create_directories(root_ / "p");
   }
@@ -1604,10 +1779,10 @@ TEST_F(ManualSuiteTest, AMissingBuildFileIsAProblem) {
               ElementsAre("gone/BUILD.bazel does not exist"));
 }
 
-std::string Slurp(const char *variable) {
-  const char *path = std::getenv(variable);
-  EXPECT_NE(path, nullptr) << variable;
-  std::ifstream in(path == nullptr ? "" : path);
+std::string Slurp(std::string_view variable) {
+  std::optional<std::string> path = dcfs::tools::TestVariable(variable);
+  EXPECT_TRUE(path.has_value()) << variable;
+  std::ifstream in(path.value_or(""));
   EXPECT_TRUE(in.is_open()) << variable;
   std::stringstream text;
   text << in.rdbuf();
@@ -1617,9 +1792,10 @@ std::string Slurp(const char *variable) {
 // The suite's tests directory of the real tree: the one that holds
 // generic/650, among the scripts the target gives the test.
 fs::path XfstestsTests() {
-  const char *scripts = std::getenv("XFSTESTS_SCRIPTS");
-  if (scripts == nullptr) return {};
-  for (std::string_view path : absl::StrSplit(scripts, ' ')) {
+  std::optional<std::string> scripts =
+      dcfs::tools::TestVariable("XFSTESTS_SCRIPTS");
+  if (!scripts.has_value()) return {};
+  for (std::string_view path : absl::StrSplit(*scripts, ' ')) {
     if (absl::EndsWith(path, "/tests/generic/650")) {
       return fs::path(path).parent_path().parent_path();
     }
@@ -1632,9 +1808,10 @@ class RealTreeTest : public ::testing::Test {
   void SetUp() override {
     // The root of the runfiles, where Bazel declared the tree's files; not
     // canonical, which would leave them for the real checkout.
-    const char *anchor = std::getenv("TREE_ANCHOR");
-    ASSERT_NE(anchor, nullptr);
-    root_ = fs::absolute(anchor).parent_path();
+    std::optional<std::string> anchor =
+        dcfs::tools::TestVariable("TREE_ANCHOR");
+    if (!anchor.has_value()) FAIL() << "TREE_ANCHOR is not set";
+    root_ = fs::absolute(*anchor).parent_path();
     rules_ = guest_graph::ReadGraph(
         absl::StrCat(Slurp("TEST_GRAPH"), Slurp("MANUAL_TEST_GRAPH")));
   }
@@ -1649,7 +1826,7 @@ TEST_F(RealTreeTest, TheNeedsFileMatchesTheTree) {
 }
 
 TEST_F(RealTreeTest, TheTlaTraceTestsAreGuestTests) {
-  for (const char *label :
+  for (std::string label :
        {"//dcfs:dir_cache_fs_trace_a_test", "//test/qemu:trace_create_test"}) {
     ASSERT_TRUE(rules_.contains(label)) << label;
     EXPECT_TRUE(guest_graph::IsGuestTest(rules_.at(label))) << label;
@@ -1703,13 +1880,13 @@ TEST_F(RealTreeTest, EveryE2eGuestOfTestQemuIsInTheGuestMarginTable) {
         << label << " is not in guest_margin_test's table: declare it above "
         << "the guest_margin_test call in test/qemu/BUILD.bazel";
   }
-  EXPECT_GT(guests, 100);
+  EXPECT_GT(guests, kFewGuests);
 }
 
 // A test tagged manual is in no test_suite a wildcard expands, so the graph of
 // every_test leaves it out: it has a graph of its own.
 TEST_F(RealTreeTest, TheManualGuestTestsAreInTheGraph) {
-  for (const char *label :
+  for (std::string label :
        {"//test/qemu:bench_write_test", "//test/qemu:stress_random_test_ext4",
         "//test/qemu:xfstests_slow_1_test_ext4",
         "//test/qemu:memory_selection_test_unit_fixture_test"}) {
@@ -1780,27 +1957,37 @@ TEST_F(RealTreeTest, TheGeneratedFitFileHoldsTheGuestTestsWithNoNeeds) {
 // The tool that writes the file refuses an input that is missing or empty,
 // instead of writing an empty list that looks like a result.
 TEST_F(RealTreeTest, TheFitToolRefusesAMissingOrEmptyInput) {
-  const char *tool = std::getenv("TEST_NEEDS_FIT");
-  ASSERT_NE(tool, nullptr);
-  fs::path dir = fs::path(std::getenv("TEST_TMPDIR")) / "fit_tool";
+  std::optional<std::string> tool = dcfs::tools::TestVariable("TEST_NEEDS_FIT");
+  if (!tool.has_value()) FAIL() << "TEST_NEEDS_FIT is not set";
+  fs::path dir =
+      fs::path(dcfs::tools::TestVariable("TEST_TMPDIR").value_or("")) /
+      "fit_tool";
   fs::create_directories(dir);
   // Small inputs: the tool reads and parses each one on every run.
-  const std::vector<std::string> inputs = {Guests({Guest{.name = "a"}}),
-                                           Guests({Guest{.name = "b"}}),
-                                           "# no rows\n"};
+  std::vector<std::string> inputs = {Guests({Guest{.name = "a"}}),
+                                     Guests({Guest{.name = "b"}}),
+                                     "# no rows\n"};
+  // The tool's wait status; the tool is given no more than the three inputs
+  // (one removed if `missing` names it) and the output.
   auto run = [&](const std::vector<std::string> &contents, int missing) -> int {
-    std::string command = std::string(tool);
-    for (int i = 0; i < 3; ++i) {
+    std::vector<std::string> argv = {*tool};
+    for (int i = 0; i < kFitInputs; ++i) {
       fs::path file = dir / absl::StrCat("in", i);
       fs::remove(file);
       if (i != missing) std::ofstream(file) << contents[i];
-      absl::StrAppend(&command, " ", file.string());
+      argv.push_back(file.string());
     }
-    absl::StrAppend(&command, " ", (dir / "out").string(), " 2>/dev/null");
-    return std::system(command.c_str());
+    argv.push_back((dir / "out").string());
+    absl::StatusOr<dcfs::ProgramRun> result =
+        dcfs::RunProgram(*tool, argv, dcfs::Capture::kOutput);
+    if (!result.ok()) {
+      ADD_FAILURE() << result.status();
+      return -1;
+    }
+    return result->wait_status;
   };
   EXPECT_EQ(run(inputs, -1), 0);
-  for (int i = 0; i < 3; ++i) {
+  for (int i = 0; i < kFitInputs; ++i) {
     std::vector<std::string> empty = inputs;
     empty[i] = "";
     EXPECT_NE(run(empty, -1), 0) << "input " << i << " empty";
@@ -1864,7 +2051,7 @@ TEST_F(RealTreeTest, TheTestsOfTheOptionNeedsDeclareThem) {
   for (const Row &row : ParseRows(Slurp("TEST_NEEDS"), &problems)) {
     declared.emplace(row.label, row.need);
   }
-  for (const char *label :
+  for (std::string label :
        {"//test/qemu:copy_test_ext4", "//test/qemu:casefold_tune_oops_test",
         "//test/qemu:kernel_bug_ext4_casefold_tune_test"}) {
     EXPECT_TRUE(declared.contains({label, "unicode"})) << label;

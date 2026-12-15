@@ -41,7 +41,7 @@ constexpr std::string_view kRootsOpen = "TEST_ROOT_PACKAGES = [";
 constexpr std::string_view kEveryTest = "name = \"every_test\"";
 
 std::string Env(std::string_view name) {
-  return dcfs::tools::TestVariable(name).value_or("");
+  return tools::TestVariable(name).value_or("");
 }
 
 // The output of `argv` when it exits 0; the exit code and output otherwise.

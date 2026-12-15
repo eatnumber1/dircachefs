@@ -582,8 +582,9 @@ TEST_F(HistoryGateTest,
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   std::string many;
-  for (int n = 1; n <= kManyVerdicts; ++n)
+  for (int n = 1; n <= kManyVerdicts; ++n) {
     absl::StrAppend(&many, "not ok ", n, "\n");
+  }
   Result run = Gate({base_, "HEAD"}, {{"TREE_FAIL", "//tools:x_test"},
                                       {"TREE_STATUS", "3"},
                                       {"FAKE_TEST_LOG", many}});

@@ -34,7 +34,7 @@ constexpr std::string_view kMatcherDirectory = "tools/style_matchers/";
 constexpr std::string_view kFormatIgnore = ".clang-format-ignore";
 
 std::string Env(std::string_view name) {
-  return dcfs::tools::TestVariable(name).value_or("");
+  return tools::TestVariable(name).value_or("");
 }
 
 // The paths in the environment variable `name`, without a leading `./`.

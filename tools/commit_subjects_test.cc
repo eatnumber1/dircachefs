@@ -38,6 +38,8 @@ constexpr size_t kMaxColumns = 72;
 constexpr size_t kUrlColumns = 80;
 constexpr size_t kCodeColumns = 90;
 constexpr std::string_view kPrefix = "26.13: ";
+// With "Reported-By: " before it, a trailer value over the width.
+constexpr size_t kReportedByColumns = 61;
 
 constexpr std::string_view kNoCoAuthor = "Co-Authored-By: N/A";
 constexpr std::string_view kClaude =
@@ -285,10 +287,10 @@ TEST_F(CommitSubjectsTest, AParagraphOfProseAndTrailersIsNotATrailerBlock) {
 // Being a trailer exempts only Co-Authored-By and Claude-Session from 72
 // columns.
 TEST_F(CommitSubjectsTest, OnlyTwoTrailersAreExemptFromTheWidth) {
-  RejectsMessage(
-      "26.13: short",
-      absl::StrCat("Did the work.\n\nReported-By: ", Filler(61), "\n", kClaude),
-      "body line 3 is 74 columns (max 72)");
+  RejectsMessage("26.13: short",
+                 absl::StrCat("Did the work.\n\nReported-By: ",
+                              Filler(kReportedByColumns), "\n", kClaude),
+                 "body line 3 is 74 columns (max 72)");
   RejectsMessage("agents: short", "Did the work.",
                  "missing Co-Authored-By trailer in the final trailer block: "
                  "abc1234 agents: short");

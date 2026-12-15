@@ -27,13 +27,20 @@ namespace {
 namespace fs = std::filesystem;
 
 using ::absl_testing::IsOk;
-using ::testing::Not;
 
 // Seconds from the epoch of 2026-01-01 00:00:00 UTC.
 constexpr int64_t kJan1 = 1767225600;
 constexpr int64_t kDay = 86400;
 constexpr int64_t kNoon = 43200;
 // Two nanosecond parts of one second, the second the later.
+// The size of an entry in units, the limit of the over-limit test (four
+// entries are 40 units), an entry far over any limit, the count of 1-byte
+// files of the blocks test, and the bytes of the smallest unit.
+constexpr int64_t kEntry = 10;
+constexpr int64_t kOverLimit = 25;
+constexpr int64_t kLargeEntry = 100;
+constexpr int kSmallFiles = 5;
+constexpr int64_t kBlockBytes = 512;
 constexpr int64_t kEarlierNs = 100000000;
 constexpr int64_t kLaterNs = 900000000;
 
@@ -49,7 +56,8 @@ class TrimDiskCacheTest : public ::testing::Test {
     std::string probe = absl::StrCat(work_, "/probe");
     ASSERT_THAT(WriteFile(probe, "x"), IsOk());
     ASSERT_OK_AND_ASSIGN(unit_, DiskBytes(probe));
-    ASSERT_GE(unit_, 512) << "a 1-byte file occupies " << unit_ << " bytes";
+    ASSERT_GE(unit_, kBlockBytes)
+        << "a 1-byte file occupies " << unit_ << " bytes";
     fs::remove(probe);
   }
 
@@ -94,11 +102,11 @@ class TrimDiskCacheTest : public ::testing::Test {
 // 30 -> 20); the a-before-b tie of mtimes is broken by path.
 TEST_F(TrimDiskCacheTest, TheOldestEntriesGoFirstTiesByPath) {
   UseCache("over");
-  MakeEntry("cas/aa/old", 10, kJan1);
-  MakeEntry("cas/bb/tie-b", 10, kJan1 + kDay);
-  MakeEntry("cas/aa/tie-a", 10, kJan1 + kDay);
-  MakeEntry("ac/cc/new", 10, kJan1 + (2 * kDay));
-  Trim(25);
+  MakeEntry("cas/aa/old", kEntry, kJan1);
+  MakeEntry("cas/bb/tie-b", kEntry, kJan1 + kDay);
+  MakeEntry("cas/aa/tie-a", kEntry, kJan1 + kDay);
+  MakeEntry("ac/cc/new", kEntry, kJan1 + (2 * kDay));
+  Trim(kOverLimit);
   ExpectAbsent("cas/aa/old");
   ExpectAbsent("cas/aa/tie-a");
   ExpectPresent("cas/bb/tie-b");
@@ -107,9 +115,9 @@ TEST_F(TrimDiskCacheTest, TheOldestEntriesGoFirstTiesByPath) {
 
 TEST_F(TrimDiskCacheTest, AtTheLimitNothingGoes) {
   UseCache("exact");
-  MakeEntry("cas/aa/x", 10, kJan1);
-  MakeEntry("cas/bb/y", 10, kJan1 + kDay);
-  Trim(20);
+  MakeEntry("cas/aa/x", kEntry, kJan1);
+  MakeEntry("cas/bb/y", kEntry, kJan1 + kDay);
+  Trim(2 * kEntry);
   ExpectPresent("cas/aa/x");
   ExpectPresent("cas/bb/y");
 }
@@ -118,11 +126,11 @@ TEST_F(TrimDiskCacheTest, AtTheLimitNothingGoes) {
 // that was read last survives.
 TEST_F(TrimDiskCacheTest, AHitRefreshesTheMtimeSoTheFileSurvives) {
   UseCache("refreshed");
-  MakeEntry("cas/aa/hit", 10, kJan1);
-  MakeEntry("cas/bb/miss", 10, kJan1 + kDay);
+  MakeEntry("cas/aa/hit", kEntry, kJan1);
+  MakeEntry("cas/bb/miss", kEntry, kJan1 + kDay);
   ASSERT_THAT(SetModificationTime(absl::StrCat(cache_, "/cas/aa/hit"), -1),
               IsOk());
-  Trim(10);
+  Trim(kEntry);
   ExpectPresent("cas/aa/hit");
   ExpectAbsent("cas/bb/miss");
 }
@@ -131,9 +139,9 @@ TEST_F(TrimDiskCacheTest, AHitRefreshesTheMtimeSoTheFileSurvives) {
 // not entries and are not counted.
 TEST_F(TrimDiskCacheTest, OtherDirectoriesAreNotCounted) {
   UseCache("others");
-  MakeEntry("cas/aa/x", 10, kJan1);
-  MakeEntry("gc/lock", 100, kJan1);
-  Trim(10);
+  MakeEntry("cas/aa/x", kEntry, kJan1);
+  MakeEntry("gc/lock", kLargeEntry, kJan1);
+  Trim(kEntry);
   ExpectPresent("cas/aa/x");
   ExpectPresent("gc/lock");
 }
@@ -143,11 +151,11 @@ TEST_F(TrimDiskCacheTest, OtherDirectoriesAreNotCounted) {
 // five units, so the three oldest go.
 TEST_F(TrimDiskCacheTest, TheBoundIsTheBlocksTheFilesOccupy) {
   UseCache("small");
-  for (int n = 1; n <= 5; ++n) {
+  for (int n = 1; n <= kSmallFiles; ++n) {
     std::string name = absl::StrCat("cas/aa/small-", n);
     ASSERT_THAT(WriteFile(absl::StrCat(cache_, "/", name), "x"), IsOk());
     ASSERT_THAT(SetModificationTime(absl::StrCat(cache_, "/", name),
-                                    kJan1 + n * kDay + kNoon),
+                                    kJan1 + (n * kDay) + kNoon),
                 IsOk());
   }
   Trim(2);
@@ -164,8 +172,8 @@ TEST_F(TrimDiskCacheTest, TheBoundIsTheBlocksTheFilesOccupy) {
 // that fails (FAILING_PROGRAM) stands in for sort.
 TEST_F(TrimDiskCacheTest, AFailingSortFailsTheTrimAndDeletesNothing) {
   UseCache("failing_sort");
-  MakeEntry("cas/aa/old", 10, kJan1);
-  MakeEntry("cas/bb/new", 10, kJan1 + kDay);
+  MakeEntry("cas/aa/old", kEntry, kJan1);
+  MakeEntry("cas/bb/new", kEntry, kJan1 + kDay);
   std::string fake_bin = absl::StrCat(work_, "/fake-bin");
   fs::create_directories(fake_bin);
   fs::copy_file(PathFromEnv("FAILING_PROGRAM"),
@@ -174,7 +182,7 @@ TEST_F(TrimDiskCacheTest, AFailingSortFailsTheTrimAndDeletesNothing) {
       {"PATH", absl::StrCat(fake_bin, ":", Env("PATH"))}};
   ASSERT_OK_AND_ASSIGN(
       Outcome run,
-      RunScript(PathFromEnv("TRIM_SH"), {cache_, absl::StrCat(10 * unit_)},
+      RunScript(PathFromEnv("TRIM_SH"), {cache_, absl::StrCat(kEntry * unit_)},
                 {.environment = environment}));
   EXPECT_NE(run.exit_code, 0) << "a failed sort left the trim a success";
   ExpectPresent("cas/aa/old");
@@ -185,15 +193,15 @@ TEST_F(TrimDiskCacheTest, AFailingSortFailsTheTrimAndDeletesNothing) {
 // is the mtime's, to the nanosecond, and the path breaks only a tie.
 TEST_F(TrimDiskCacheTest, TheNanosecondsOrderEntriesOfOneSecond) {
   UseCache("nanoseconds");
-  MakeEntry("cas/aa/newer", 10, kJan1);
-  MakeEntry("cas/bb/older", 10, kJan1);
+  MakeEntry("cas/aa/newer", kEntry, kJan1);
+  MakeEntry("cas/bb/older", kEntry, kJan1);
   ASSERT_THAT(SetModificationTime(absl::StrCat(cache_, "/cas/aa/newer"), kJan1,
                                   kLaterNs),
               IsOk());
   ASSERT_THAT(SetModificationTime(absl::StrCat(cache_, "/cas/bb/older"), kJan1,
                                   kEarlierNs),
               IsOk());
-  Trim(10);
+  Trim(kEntry);
   ExpectAbsent("cas/bb/older");
   ExpectPresent("cas/aa/newer");
 }
@@ -201,9 +209,9 @@ TEST_F(TrimDiskCacheTest, TheNanosecondsOrderEntriesOfOneSecond) {
 // An empty cache and a missing one are fine (the first run of a key).
 TEST_F(TrimDiskCacheTest, AnEmptyCacheAndAMissingOneAreFine) {
   UseCache("empty");
-  Trim(10);
+  Trim(kEntry);
   cache_ = absl::StrCat(work_, "/missing");
-  Trim(10);
+  Trim(kEntry);
 }
 
 // Arguments are required and the limit is a number. An empty DIR is a usage

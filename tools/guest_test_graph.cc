@@ -97,7 +97,7 @@ class GraphReader {
  private:
   void StartRule(std::string_view line) {
     // The same rule in two graphs (their deps overlap) is read once.
-    const std::string name = Attribute(line, " name");
+    std::string name = Attribute(line, " name");
     if (rules_.contains(name)) {
       duplicate_ = Rule();
       rule_ = &duplicate_;
@@ -241,7 +241,7 @@ namespace {
 std::vector<std::string> BinariesBeside(
     const std::string &label, const Rule &test,
     const std::map<std::string, Rule> &rules) {
-  const std::string package = label.substr(0, label.find(':') + 1);
+  std::string package = label.substr(0, label.find(':') + 1);
   std::vector<std::string> binaries;
   for (const auto &[other, rule] : rules) {
     if (rule.kind == "cc_binary" && absl::StartsWith(other, package) &&
@@ -267,9 +267,9 @@ std::vector<std::string> TracedBinaries(
     return binaries;
   }
   // Not the binaries every traced guest carries (cost_report, ...).
-  const auto base = rules.find(std::string(kTracedBaseInitramfs));
+  auto base = rules.find(std::string(kTracedBaseInitramfs));
   for (const std::string &src : initramfs->srcs) {
-    const auto binary = rules.find(src);
+    auto binary = rules.find(src);
     if (binary != rules.end() && binary->second.kind == "cc_binary" &&
         (base == rules.end() ||
          !absl::c_linear_search(base->second.srcs, src))) {
@@ -279,6 +279,18 @@ std::vector<std::string> TracedBinaries(
   return binaries;
 }
 
+// The sources and headers of the rule that are files of the repository, and
+// not the files that define a switch.
+void AddOwnFiles(const Rule &rule, std::vector<std::string> *files) {
+  for (const auto *list : {&rule.srcs, &rule.hdrs}) {
+    for (const std::string &file : *list) {
+      if (absl::StartsWith(file, "//") && !DefinesSwitch(file)) {
+        files->push_back(file);
+      }
+    }
+  }
+}
+
 // The sources and headers of the rules `pending` names and of the repository
 // libraries they link, each rule once; `seen` holds the rules it reached.
 std::vector<std::string> LinkedFiles(const std::map<std::string, Rule> &rules,
@@ -286,19 +298,13 @@ std::vector<std::string> LinkedFiles(const std::map<std::string, Rule> &rules,
                                      std::set<std::string> *seen) {
   std::vector<std::string> files;
   while (!pending.empty()) {
-    const std::string rule_label = pending.back();
+    std::string rule_label = pending.back();
     pending.pop_back();
     if (!seen->insert(rule_label).second || !rules.contains(rule_label)) {
       continue;
     }
     const Rule &rule = rules.at(rule_label);
-    for (const auto *list : {&rule.srcs, &rule.hdrs}) {
-      for (const std::string &file : *list) {
-        if (absl::StartsWith(file, "//") && !DefinesSwitch(file)) {
-          files.push_back(file);
-        }
-      }
-    }
+    AddOwnFiles(rule, &files);
     for (const std::string &dep : rule.deps) {
       if (absl::StartsWith(dep, "//")) pending.push_back(dep);
     }
@@ -311,9 +317,9 @@ std::vector<std::string> LinkedFiles(const std::map<std::string, Rule> &rules,
 // ones that exist go on `pending`; false if none does.
 bool FollowSourced(const std::string &file, const std::string &name,
                    const fs::path &root, std::vector<std::string> *pending) {
-  const std::string colon_path = file.substr(file.find(':') + 1);
-  const size_t slash = colon_path.rfind('/');
-  const std::string beside = absl::StrCat(
+  std::string colon_path = file.substr(file.find(':') + 1);
+  size_t slash = colon_path.rfind('/');
+  std::string beside = absl::StrCat(
       file.substr(0, file.find(':') + 1),
       slash == std::string::npos ? "" : colon_path.substr(0, slash + 1), name);
   bool found = false;
@@ -327,6 +333,18 @@ bool FollowSourced(const std::string &file, const std::string &name,
     }
   }
   return found;
+}
+
+// The names of the files a shell script sources.
+std::vector<std::string> SourcedNames(const fs::path &script) {
+  std::vector<std::string> names;
+  std::ifstream in(script);
+  std::string line;
+  while (std::getline(in, line)) {
+    std::string name = Sourced(line);
+    if (!name.empty()) names.push_back(std::move(name));
+  }
+  return names;
 }
 
 // A qemu_test's: its guest script and the files in its `data` that the script
@@ -346,15 +364,11 @@ std::vector<std::string> ScriptFiles(const std::string &label, const Rule &test,
     pending.push_back(absl::StrCat("//test/qemu:guest/", test.guest_script));
   }
   while (!pending.empty()) {
-    const std::string file = pending.back();
+    std::string file = pending.back();
     pending.pop_back();
     if (!seen.insert(file).second) continue;
     files.push_back(file);
-    std::ifstream in(PathOf(file, root));
-    std::string line;
-    while (std::getline(in, line)) {
-      const std::string name = Sourced(line);
-      if (name.empty()) continue;
+    for (const std::string &name : SourcedNames(PathOf(file, root))) {
       if (!FollowSourced(file, name, root, &pending) && problems != nullptr) {
         problems->push_back(absl::StrCat(label, ": ", file, " sources ", name,
                                          ", which is no file of the tree"));
@@ -432,13 +446,13 @@ bool ReadsSwitch(std::string_view line, const Switch &s) {
 // pattern) and in C++ (a dereference) alike.
 std::vector<std::string> Reads(const fs::path &path, const fs::path &root,
                                const std::vector<Switch> &switches) {
-  const bool cxx = IsCxx(path);
+  bool cxx = IsCxx(path);
   std::vector<std::string> reads;
   std::ifstream in(path);
   std::string raw;
   bool in_block = false;
   for (int number = 1; std::getline(in, raw); ++number) {
-    const std::string_view line = absl::StripLeadingAsciiWhitespace(raw);
+    std::string_view line = absl::StripLeadingAsciiWhitespace(raw);
     if (IsComment(line, cxx, &in_block)) continue;
     for (const Switch &s : switches) {
       if (ReadsSwitch(line, s)) {

@@ -84,6 +84,7 @@ TEST(ToolchainHermeticSelfCheckTest, AToolchainLoadedFromASandboxsBaseIsOwn) {
 
 class BadProbeTest : public ::testing::TestWithParam<std::string> {};
 
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(BadProbeTest, IsRejectedWithAReason) {
   std::string probe = Fixture(absl::StrCat("probe_bad_", GetParam(), ".txt"));
   std::vector<std::string> found = CheckProbe(probe, Tools());
@@ -91,6 +92,7 @@ TEST_P(BadProbeTest, IsRejectedWithAReason) {
   EXPECT_THAT(found, Each(Not(IsEmpty())));
 }
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(
     EveryLeak, BadProbeTest,
     ::testing::Values("include", "files", "loaded", "loaded_nix", "loaded_app",

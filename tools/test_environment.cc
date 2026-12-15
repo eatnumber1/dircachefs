@@ -6,16 +6,20 @@
 #include <string_view>
 
 #include "absl/container/flat_hash_map.h"
+#include "absl/log/log.h"
 #include "absl/status/statusor.h"
 #include "tools/environment.h"
 
 namespace dcfs::tools {
 
 std::optional<std::string> TestVariable(std::string_view name) {
-  const absl::StatusOr<absl::flat_hash_map<std::string, std::string>>
-      environment = ReadEnvironment();
-  if (!environment.ok()) return std::nullopt;
-  const auto found = environment->find(name);
+  absl::StatusOr<absl::flat_hash_map<std::string, std::string>> environment =
+      ReadEnvironment();
+  if (!environment.ok()) {
+    LOG(ERROR) << "cannot read the environment: " << environment.status();
+    return std::nullopt;
+  }
+  auto found = environment->find(name);
   if (found == environment->end()) return std::nullopt;
   return found->second;
 }

@@ -69,7 +69,7 @@ tools/style_matchers/thin_syscall_twin_bad.cc 3
 tools/style_matchers/thin_syscall_twin_good.cc 3
 tools/style_matchers/thin_syscall_twin_layer_bad.cc 1
 tools/test_needs_fit.cc 2
-tools/test_needs_test.cc 10
+tools/test_needs_test.cc 9
 tools/test_scope_test.cc 3
 tools/toolchain_hermetic.cc 1
 tools/tree_files_test.cc 2
