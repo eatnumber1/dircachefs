@@ -41,13 +41,16 @@ struct Overhead {
 inline constexpr std::string_view kMeasuredKernel = "6.18.67";
 
 // Measured on the remote executors (TCG): 1 and 2 CPUs differ by 57 pages
-// (228 KiB) at 256, 320 and 1024 MiB; a section of memmap steps at 288, 448,
+// (228 KiB) at 256, 320 and 1024 MiB, 1 and 3 CPUs by 114 pages at 384 (guests
+// booted with ignore_loglevel: "79916K reserved" with one CPU, "80372K
+// reserved" with three, the same "Freeing initrd memory: 31852K"; 12114 + 114
+// is the 3 CPUs' entry, 2026-12-14); a section of memmap steps at 288, 448,
 // 576 and 704 MiB.
 inline constexpr Overhead kOverheads[] = {
-    {256, 1, 11506},  {256, 2, 11563}, {288, 1, 12018}, {320, 1, 12018},
-    {320, 2, 12075},  {384, 1, 12114}, {448, 1, 12627}, {512, 1, 12626},
-    {576, 1, 13138},  {704, 1, 13842}, {896, 2, 14411}, {1024, 1, 14866},
-    {1024, 2, 14923},
+    {256, 1, 11506},  {256, 2, 11563},  {288, 1, 12018}, {320, 1, 12018},
+    {320, 2, 12075},  {384, 1, 12114},  {384, 3, 12228}, {448, 1, 12627},
+    {512, 1, 12626},  {576, 1, 13138},  {704, 1, 13842}, {896, 2, 14411},
+    {1024, 1, 14866}, {1024, 2, 14923},
 };
 
 // What one archive weighs, from gzip_unpacked_size.

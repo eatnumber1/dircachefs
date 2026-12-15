@@ -72,6 +72,11 @@
 #            each single write kept and random subsets (seeded:
 #            dcfs_sd_seed=) up to the share.
 #
+# The states of an epoch are judged by one worker per CPU at once (judge_share),
+# each on its own dm-snapshot of the replay disk, writing one line per state to
+# its own file; testutil judge-summary (test/qemu/judge_summary.h) totals the
+# files, prints the failures and the counts, so that no counter is shared.
+#
 # Each state is replayed onto a dm-snapshot of the replay disk (kept at the
 # epoch's FLUSH by xfstests' replay-log), mounted (the filesystem's own
 # recovery), the database and its -wal copied out, opened by SQLite (its WAL
@@ -137,12 +142,18 @@ LOOPS=/loops
 LOG_DEV=""
 REPLAY_DEV=""
 COW_DEV=""
+# The states of an epoch are judged by one worker per CPU, each on its own
+# snapshot of the replay disk (SNAP, COW_DEV_<w>, REPLAY_MNT, WORK/w<w>), and
+# writes one results line per state (judge_summary.h) to its own file.
+WORKERS=$(nproc)
+MOUNT_OPTIONS=""
 LOGW=sdlog
 SNAP=sdsnap
 WORK=/tmp/sd
 OPS=$WORK/ops
 ENTRIES=$WORK/entries
 REF_FPS=$WORK/ref.fps
+EPOCH_STATES=$WORK/epoch.states
 DPID=""
 
 cmdline() { sed -n "s/.*\b$1=\([^ ]*\).*/\1/p" /proc/cmdline; }
@@ -171,7 +182,7 @@ cleanup() {
 	"$DMSETUP" remove --noudevsync "$SNAP" 2>/dev/null || true
 	umount "$CACHE_DIR" 2>/dev/null || umount -l "$CACHE_DIR" 2>/dev/null || true
 	"$DMSETUP" remove --noudevsync "$LOGW" 2>/dev/null || true
-	for dev in $LOG_DEV $REPLAY_DEV $COW_DEV; do
+	for dev in $LOG_DEV $REPLAY_DEV $COW_DEV $WORKER_COWS; do
 		losetup -d "$dev" 2>/dev/null || true
 	done
 	umount "$LOOPS" 2>/dev/null || true
@@ -463,28 +474,24 @@ bounds() {
 		"$ENTRIES" "$WORK/synced" "$OPS"
 }
 
-STATES=0
-VIOLATIONS=0
-LOST_ACKED=0
-MIN_MARGIN=""
-REACH_BEYOND=0
-REACH_GAP=0
-REACH_GAP_SCRIPT=0
-REACH_EXAMPLE=""
+SEQ=0
 # 1 while the states judged are of an epoch that ends before the cut mark
 # (between two of the script's FLUSHes; an epoch that ends at the unmount's
 # FLUSH holds the unmount's writeback, which the log holds back until then).
 IN_SCRIPT=0
+# check_result OUTCOME BEST FIRST DETAIL: the line of the state check_state is
+# judging, numbered SEQ, in this worker's results file. judge_summary.h has
+# its fields, what it counts of them and the failures it prints.
+check_result() {
+	printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$SEQ" "$cs_name" "$1" "${2:--}" "${3:--}" "$cs_lower" "$cs_acked" "$cs_upper" "$IN_SCRIPT" "${cs_fp:--}" "${cs_info:--}" "$cs_entries" "$4" >>"$RESULTS"
+}
 # check_state NAME LOWER ACKED UPPER [ENTRY...]: replays the entries ENTRY...
 # (crash_states log-apply's arguments) onto a snapshot of the replay disk (as
 # it is: every entry before the epoch's FLUSH), recovers it and asks the
-# oracle; a violation fails NAME. LOWER: the bound; UPPER: the last commit
-# the state can hold (a later one would be a replay that put writes from
-# after the crash on the disk); ACKED: the last commit of an operation done
-# before the crash, for the count of states that lost one. Counts the states
-# whose WAL holds this generation's frames past the recovered ones
-# (REACH_BEYOND), and those of them after a frame that did not land
-# (REACH_GAP: a later frame kept, an earlier one lost).
+# oracle. LOWER: the bound; UPPER: the last commit the state can hold (a later
+# one would be a replay that put writes from after the crash on the disk);
+# ACKED: the last commit of an operation done before the crash, for the count
+# of states that lost one.
 check_state() {
 	cs_name=$1
 	cs_lower=$2
@@ -492,10 +499,12 @@ check_state() {
 	cs_upper=$4
 	shift 4
 	cs_entries="$*"
-	STATES=$((STATES + 1))
+	cs_fp=""
+	cs_info=""
 	"$DMSETUP" create --noudevsync "$SNAP" \
 		--table "0 $SECTORS snapshot $REPLAY_DEV $COW_DEV N 8" || {
 		fail "$cs_name-snapshot" "dmsetup create failed"
+		check_result error
 		return
 	}
 	if [ "$#" -gt 0 ]; then
@@ -504,7 +513,7 @@ check_state() {
 	fi
 	rm -rf "$WORK/st"
 	mkdir -p "$WORK/st"
-	if mount -t "$CACHE_FSTYPE" "/dev/mapper/$SNAP" "$REPLAY_MNT" 2>"$WORK/mount.err"; then
+	if mount $MOUNT_OPTIONS -t "$CACHE_FSTYPE" "/dev/mapper/$SNAP" "$REPLAY_MNT" 2>"$WORK/mount.err"; then
 		cp "$REPLAY_MNT/dcfs.db" "$WORK/st/" 2>/dev/null
 		[ -e "$REPLAY_MNT/dcfs.db-wal" ] && cp "$REPLAY_MNT/dcfs.db-wal" "$WORK/st/"
 		umount "$REPLAY_MNT"
@@ -514,57 +523,17 @@ check_state() {
 	fi
 	"$DMSETUP" remove --noudevsync "$SNAP"
 	if [ "$cs_mounted" = 0 ]; then
-		VIOLATIONS=$((VIOLATIONS + 1))
-		fail "$cs_name" "the crash state does not mount: $(cat "$WORK/mount.err"); entries: $*"
+		check_result nomount - - "$(tr '\t\n' '  ' <"$WORK/mount.err")"
 		return
 	fi
-	cs_info=""
 	[ -e "$WORK/st/dcfs.db-wal" ] && cs_info=$("$CS" wal-info "$WORK/st/dcfs.db-wal")
-	cs_beyond=$(echo "$cs_info" | tr ' ' '\n' | sed -n 's/^beyond=//p')
-	cs_gap=$(echo "$cs_info" | tr ' ' '\n' | sed -n 's/^aftergap=//p')
 	cs_fp=$(fingerprint "$WORK/st" 2>"$WORK/fp.err")
 	if [ -z "$cs_fp" ]; then
-		VIOLATIONS=$((VIOLATIONS + 1))
-		fail "$cs_name" "the database does not open as a database: $(cat "$WORK/fp.err"); entries: $*"
+		check_result noopen - - "$(tr '\t\n' '  ' <"$WORK/fp.err")"
 		return
 	fi
 	set -- $(oracle "$cs_fp" "$cs_lower")
-	cs_verdict=$1
-	cs_best=${2:-}
-	cs_min=${3:-}
-	echo "$cs_name ${cs_best:-none}" >>"$WORK/recovered"
-	if [ "${cs_beyond:-0}" -gt 0 ]; then
-		REACH_BEYOND=$((REACH_BEYOND + 1))
-		if [ "${cs_gap:-0}" -gt 0 ]; then
-			REACH_GAP=$((REACH_GAP + 1))
-			if [ "$IN_SCRIPT" = 1 ]; then
-				REACH_GAP_SCRIPT=$((REACH_GAP_SCRIPT + 1))
-				[ -n "$REACH_EXAMPLE" ] ||
-					REACH_EXAMPLE="$cs_name: recovered commit ${cs_best:-none} ($cs_info); entries: $cs_entries"
-			fi
-		fi
-	fi
-	case "$cs_verdict" in
-	ok)
-		if [ "$cs_min" -gt "$cs_upper" ]; then
-			VIOLATIONS=$((VIOLATIONS + 1))
-			fail "$cs_name" "recovered the state after commit $cs_min (or a later one alike), past the last the crash point allows ($cs_upper): a replay bug; entries: $cs_entries"
-		fi
-		[ "$cs_best" -lt "$cs_acked" ] && LOST_ACKED=$((LOST_ACKED + 1))
-		cs_margin=$((cs_best - cs_lower))
-		if [ -z "$MIN_MARGIN" ] || [ "$cs_margin" -lt "$MIN_MARGIN" ]; then
-			MIN_MARGIN=$cs_margin
-		fi
-		;;
-	lost)
-		VIOLATIONS=$((VIOLATIONS + 1))
-		fail "$cs_name" "an acknowledged synced commit was lost: recovered the state after commit $cs_best, the bound is $cs_lower; entries: $cs_entries"
-		;;
-	*)
-		VIOLATIONS=$((VIOLATIONS + 1))
-		fail "$cs_name" "the recovered database ($cs_fp; $cs_info) is the state after no commit: a commit survived an earlier lost one; entries: $cs_entries"
-		;;
-	esac
+	check_result "$1" "${2:--}" "${3:--}"
 }
 
 # --- setup ----------------------------------------------------------------
@@ -591,6 +560,19 @@ ram_disk_tmpfs "$LOOPS" $((1024 * 1024 * 1024)) &&
 	fail setup "making the loop devices failed"
 	exit "$FAILED"
 }
+WORKER_COWS=""
+w=0
+while [ "$w" -lt "$WORKERS" ]; do
+	ram_disk_file "$LOOPS/cow$w" $((256 * 1024 * 1024)) &&
+		dev=$(ram_disk_attach "$LOOPS/cow$w") || {
+		fail setup "making worker $w's copy-on-write device failed"
+		exit "$FAILED"
+	}
+	eval "COW_DEV_$w=$dev"
+	WORKER_COWS="$WORKER_COWS $dev"
+	mkdir -p "$REPLAY_MNT$w"
+	w=$((w + 1))
+done
 if [ "$(device_sectors "$REPLAY_DEV")" != "$SECTORS" ]; then
 	fail setup "the replay disk ($(device_sectors "$REPLAY_DEV") sectors) is not the cache disk's size ($SECTORS)"
 	exit "$FAILED"
@@ -605,6 +587,9 @@ mount "/dev/mapper/$LOGW" "$CACHE_DIR" || {
 	exit "$FAILED"
 }
 CACHE_FSTYPE=$(backing_fstype "$CACHE_DIR")
+# The snapshots mounted at once all carry the cache filesystem's UUID, which
+# xfs refuses to mount twice.
+[ "$CACHE_FSTYPE" = xfs ] && MOUNT_OPTIONS="-o nouuid"
 echo "sqlite_durability.sh: cache filesystem $CACHE_FSTYPE, $SECTORS sectors"
 
 DCFS_COUNTERS_FILE=$WORK/counters
@@ -861,13 +846,33 @@ fi
 # replay_to FROM TO: the replay disk from every entry before FROM to every
 # entry before TO (discards are skipped by both replayers: a discarded
 # range keeps its old content, one of the two it may read back as).
+# judge_share W: worker W's share of the epoch's states (every WORKERS-th,
+# from its W-th), in a subshell of its own: its own snapshot, mount point, work
+# directory and results file, and the status of its fails.
+judge_share() {
+	SNAP=$SNAP$1
+	REPLAY_MNT=$REPLAY_MNT$1
+	eval "COW_DEV=\$COW_DEV_$1"
+	WORK=$WORK/w$1
+	RESULTS=$WORK/results.$e
+	FAILED=0
+	mkdir -p "$WORK" && : >"$RESULTS"
+	awk -v n="$WORKERS" -v w="$1" '(NR - 1) % n == w { print NR, $0 }' "$EPOCH_STATES" >"$WORK/mine"
+	# fd 3, so that nothing the loop runs reads the states as its stdin.
+	while read -r s kind idx <&3; do
+		SEQ=$((e * 100000 + s))
+		# shellcheck disable=SC2086 # the indices are words
+		check_state "state-$flush-$kind-$s" "$lower" "$acked" "$upper" $idx
+	done 3<"$WORK/mine"
+	return "$FAILED"
+}
+
 replay_to() {
 	[ "$2" -gt "$1" ] || return 0
 	"$REPLAY_LOG" --log "$LOG_DEV" --replay "$REPLAY_DEV" --no-discard \
 		--start-entry "$1" --limit $(($2 - $1)) >/dev/null
 }
 
-: >"$WORK/recovered"
 T2=$(cut -d' ' -f1 /proc/uptime)
 EPOCHS=$NFLUSH
 REMAINING=$BUDGET
@@ -885,20 +890,26 @@ for flush in $FLUSHES; do
 	shift 3
 	IN_SCRIPT=0
 	[ "$next" -lt "$CUT" ] && IN_SCRIPT=1
+	SEQ=$((e * 100000)) RESULTS=$WORK/results.$e
 	check_state "prefix-$flush" "$lower" "$acked" "$upper"
 	cap=$((REMAINING / (EPOCHS - e)))
 	[ "$cap" -lt "$MIN_CAP" ] && cap=$MIN_CAP
 	epoch_states "$ENTRIES" "$flush" "$next" "$cap" "$SEED" "$EXHAUSTIVE" "$SPB" >"$WORK/epoch"
 	read -r _ es_fua es_ord es_total es_taken es_mode es_tears <"$WORK/epoch"
 	echo "SQLITE-DURABILITY epoch $e [$flush, $next): $es_fua FUA, $es_ord ordinary, $es_taken states ($es_tears torn writes, $es_mode of $((es_fua + es_total)) subsets), bound $lower"
-	sed 1d "$WORK/epoch" >"$WORK/epoch.states"
-	s=0
-	# fd 3, so that nothing the loop runs reads the states as its stdin.
-	while read -r kind idx <&3; do
-		s=$((s + 1))
-		# shellcheck disable=SC2086 # the indices are words
-		check_state "state-$flush-$kind-$s" "$lower" "$acked" "$upper" $idx
-	done 3<"$WORK/epoch.states"
+	sed 1d "$WORK/epoch" >"$EPOCH_STATES"
+	pids=""
+	w=0
+	while [ "$w" -lt "$WORKERS" ]; do
+		judge_share "$w" &
+		pids="$pids $!"
+		w=$((w + 1))
+	done
+	for pid in $pids; do
+		wait "$pid" || fail judge-worker "a worker failed a check or died ($?)"
+	done
+	"$TESTUTIL" judge-summary failures "$RESULTS" "$WORK"/w*/results.$e || fail judge-summary "reading the epoch's results failed"
+	EXPECTED=$((EXPECTED + 1 + es_taken))
 	REMAINING=$((REMAINING - es_taken))
 	[ "$REMAINING" -lt 0 ] && REMAINING=0
 	# Once, on the first epoch of the script with two ordinary writes or
@@ -926,15 +937,18 @@ for flush in $FLUSHES; do
 	e=$((e + 1))
 done
 set -- $(bounds "$N" "$N")
+SEQ=99999999 RESULTS=$WORK/results.full
 check_state full-log "$1" "$2" "$3"
+"$TESTUTIL" judge-summary failures "$RESULTS" || fail judge-summary "reading the full log's result failed"
 T3=$(cut -d' ' -f1 /proc/uptime)
-echo "SQLITE-DURABILITY replay: $STATES states, $VIOLATIONS violations, $LOST_ACKED lost a commit of a completed operation, $(cut -d' ' -f2 "$WORK/recovered" | sort -un | wc -l) distinct recovered states, smallest margin over the bound $MIN_MARGIN commits, $(awk -v a="$T2" -v b="$T3" 'BEGIN { printf "%.1f", b - a }') s"
-echo "SQLITE-DURABILITY recovered (commit: states): $(cut -d' ' -f2 "$WORK/recovered" | sort -n | uniq -c | awk '{ printf "%s:%s ", $2, $1 }')"
-echo "SQLITE-DURABILITY reach: $REACH_BEYOND states with this generation's frames past the recovered ones, $REACH_GAP with one after a frame that did not land, $REACH_GAP_SCRIPT of them in the script's epochs (ending before the cut mark)"
-[ -n "$REACH_EXAMPLE" ] && echo "SQLITE-DURABILITY reach example: $REACH_EXAMPLE"
-if [ "$VIOLATIONS" = 0 ]; then
-	pass crash-states-allowed-by-the-model
-fi
+# The totals of every worker's states (and the prefixes' and the whole log's,
+# judged here), against the count the replay took: STATES, VIOLATIONS, ... FULL.
+# Without them, the checks that read them are skipped; the restart's run.
+if "$TESTUTIL" judge-summary totals "$WORK/totals" $((EXPECTED + 1)) \
+	"$WORK"/results.* "$WORK"/w*/results.*; then
+eval "$(cat "$WORK/totals")"
+echo "SQLITE-DURABILITY replay: $STATES states, $VIOLATIONS violations, $LOST_ACKED lost a commit of a completed operation, $DISTINCT distinct recovered states, smallest margin over the bound $MIN_MARGIN commits, $(awk -v a="$T2" -v b="$T3" 'BEGIN { printf "%.1f", b - a }') s"
+if [ "$VIOLATIONS" = 0 ]; then pass crash-states-allowed-by-the-model; else FAILED=1; fi
 # What "no commit survives an earlier lost one" needs to mean something: a
 # judged state of the script's epochs (where synced commits are written,
 # not the unmount's writeback) whose WAL kept a later frame of this
@@ -958,11 +972,12 @@ fi
 
 # --- the positive case ----------------------------------------------------
 
-FULL=$(awk '$1 == "full-log" { print $2 }' "$WORK/recovered")
 if [ "$FULL" = "$REF_COMMITS" ]; then
 	pass full-log-recovers-the-final-state
 else
 	fail full-log-recovers-the-final-state "the whole log recovered the state after commit '$FULL' of $REF_COMMITS"
+fi
+else fail judge-summary "totalling the results failed"
 fi
 mount -t "$CACHE_FSTYPE" "$REPLAY_DEV" "$CACHE_DIR" || fail restart-mount "mounting the replayed cache failed"
 # The recovery, read from the database (syslog is asynchronous): the dirty

@@ -478,6 +478,7 @@
 //test/qemu:sqlite_durability_short_test | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:sqlite_durability_short_test | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:sqlite_durability_short_test | module_loop | the modules bundle has loop
+//test/qemu:sqlite_durability_test_btrfs | cpus_faster | judges the states of an epoch in one worker per CPU: 3 CPUs against 1 under TCG, remotely, 163 and 268 s against 856 s; 2026-12-14
 //test/qemu:sqlite_durability_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:sqlite_durability_test_btrfs | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:sqlite_durability_test_btrfs | module_dm_snapshot | the modules bundle has dm_snapshot
@@ -485,6 +486,7 @@
 //test/qemu:sqlite_durability_test_ext4 | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:sqlite_durability_test_ext4 | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:sqlite_durability_test_ext4 | module_loop | the modules bundle has loop
+//test/qemu:sqlite_durability_test_xfs | cpus_faster | judges the states of an epoch in one worker per CPU: 3 CPUs against 1 under TCG, remotely, 78 and 141 s against 341 s; 2026-12-14
 //test/qemu:sqlite_durability_test_xfs | module_dm_log_writes | the modules bundle has dm_log_writes
 //test/qemu:sqlite_durability_test_xfs | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:sqlite_durability_test_xfs | module_loop | the modules bundle has loop

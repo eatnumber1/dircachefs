@@ -147,7 +147,7 @@ test/qemu/guest/rename.sh 4
 test/qemu/guest/request_lib.sh 2
 test/qemu/guest/setattr.sh 2
 test/qemu/guest/sqlite_durability_lib.sh 1
-test/qemu/guest/sqlite_durability.sh 48
+test/qemu/guest/sqlite_durability.sh 45
 test/qemu/guest/strace_lib.sh 8
 test/qemu/guest/stress_lib.sh 1
 test/qemu/guest/stress.sh 6

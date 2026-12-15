@@ -236,6 +236,11 @@
  *       needs). Exits 0 when they have all exited, 2 for an argument that is
  *       not a pid. guest/lib.sh wait_exit: a daemon that failed to start or
  *       was killed, which umount.fuse.dcfs cannot wait for.
+ *   testutil judge-summary failures <results>...
+ *   testutil judge-summary totals <variables> <expected> <results>...
+ *       The crash states guest/sqlite_durability.sh judged in several
+ *       workers at once: each violating state's FAIL line, or the totals
+ *       and the shell variables they set (test/qemu/judge_summary.h).
  *   testutil waitcount <file> <predicate>...
  *       Waits, with no timeout and no polling interval, until every
  *       predicate holds over <file>, a counters file of lines "<key>
@@ -389,6 +394,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#include "test/qemu/judge_summary_main.h"
 #include "tools/nfs_stock_trace.h"
 #include "tools/progress.h"
 #include "tools/stress_phase.h"
@@ -2867,6 +2873,27 @@ static int cmd_names_random(const char *root, const char *seed_str,
   return nfail != 0;
 }
 
+/* judge-summary: the arguments, each with its NUL, in one buffer for the C++
+ * command. */
+static int cmd_judge_summary(char **args, int count) {
+  size_t size = 0;
+  for (int i = 0; i < count; i++) size += strlen(args[i]) + 1;
+  char *joined = malloc(size);
+  if (joined == NULL) {
+    perror("testutil judge-summary: malloc");
+    return 1;
+  }
+  size_t used = 0;
+  for (int i = 0; i < count; i++) {
+    size_t length = strlen(args[i]) + 1;
+    memcpy(joined + used, args[i], length);
+    used += length;
+  }
+  int status = JudgeSummaryMain(joined, size);
+  free(joined);
+  return status;
+}
+
 int main(int argc, char *argv[]) {
   if (argc == 4 && strcmp(argv[1], "compare-files") == 0)
     return CompareStressFiles(argv[2], strlen(argv[2]), argv[3],
@@ -2926,6 +2953,8 @@ int main(int argc, char *argv[]) {
     return cmd_waitpath(argv[2], argc == 4 ? argv[3] : NULL);
   if (argc >= 3 && strcmp(argv[1], "waitexit") == 0)
     return cmd_waitexit(argv + 2, argc - 2);
+  if (argc >= 3 && strcmp(argv[1], "judge-summary") == 0)
+    return cmd_judge_summary(argv + 2, argc - 2);
   if (argc >= 3 && strcmp(argv[1], "waitcount") == 0)
     return cmd_waitcount(argv + 2, argc - 2);
   if (strcmp(argv[1], "count") == 0) return cmd_count(argv + 2, argc - 2);
@@ -3033,6 +3062,7 @@ int main(int argc, char *argv[]) {
       "       testutil waitline <file> <text> [pid]\n"
       "       testutil waitpath <path> [pid]\n"
       "       testutil waitexit <pid>...\n"
+      "       testutil judge-summary <failures|totals> <argument>...\n"
       "       testutil waitcount <file> <predicate>...\n"
       "       testutil count <file> <key>\n"
       "       testutil waithandles <file> <before> [nodes]\n"

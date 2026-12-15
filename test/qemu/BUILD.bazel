@@ -1738,9 +1738,18 @@ qemu_test_matrix(
 # four tests at a time (docs/plan/notes/f304-sizing-2026-10-31.md), the largest
 # of two runs: ext4 62 s, xfs 49 s, btrfs 125 s, so xfs is small and the others
 # medium.
+# Three vCPUs on btrfs and xfs, one on ext4: the script judges the states of an
+# epoch in one worker per CPU (guest/sqlite_durability.sh, judge_share), each
+# mounting its own snapshot of the replay disk, and the judging is nearly all
+# of the run (btrfs: the replay, mount and judge of 1300 states, 860 of 980 s
+# on one CPU under TCG). Measured remotely under TCG with 3 vCPUs, two runs:
+# btrfs 163 and 268 s against 856 s with one, xfs 78 and 141 s against 341 s;
+# an executor gives a test three CPUs. ext4 takes 158 s on one: not worth two
+# more.
 [qemu_test(
     name = "sqlite_durability_test_" + fstype,
     checked_dcfs = True,
+    cpus = 1 if fstype == "ext4" else 3,
     disks = [
         ("vdb", "ext4", "64M"),
         ("vdc", fstype, "320M"),
@@ -4492,6 +4501,52 @@ cc_test(
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The totals of the crash states guest/sqlite_durability.sh judges in several
+# workers at once (judge_summary.h), merged from the workers' results files.
+cc_library(
+    name = "judge_summary_lib",
+    testonly = 1,
+    srcs = ["judge_summary.cc"],
+    hdrs = ["judge_summary.h"],
+    deps = [
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The command `testutil judge-summary` (tools/testutil.c), which the guests
+# run, so that no binary of its own is in the image.
+cc_library(
+    name = "judge_summary_main",
+    testonly = 1,
+    srcs = ["judge_summary_main.cc"],
+    hdrs = ["judge_summary_main.h"],
+    visibility = ["//tools:__pkg__"],
+    deps = [
+        ":judge_summary_lib",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "judge_summary_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["judge_summary_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":judge_summary_lib",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )

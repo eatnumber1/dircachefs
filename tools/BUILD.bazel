@@ -60,6 +60,10 @@ cc_binary(
         "//test/qemu:ubsan_build": [],
         "//conditions:default": ["fully_static_link"],
     }),
+    # Stripped, as :kernel_oops is: the image is in every guest's root tmpfs,
+    # and the margin of guest_margin_test is what it leaves (6,070,936 bytes
+    # unstripped, 4,480,632 stripped, with judge-summary).
+    linkopts = ["-Wl,--strip-all"],
     linkstatic = True,
     visibility = ["//test/qemu:__pkg__"],
     deps = [
@@ -67,6 +71,7 @@ cc_binary(
         ":progress",
         ":stress_phase",
         ":waitexit",
+        "//test/qemu:judge_summary_main",
         "@sqlite//:sqlite3",
     ],
 )
