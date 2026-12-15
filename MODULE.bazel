@@ -797,7 +797,7 @@ http_file(
     urls = ["https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.55.tar.xz"],
 )
 
-# Every tool the UML kernel build runs (third_party/linux/uml.bzl) except the
+# Every tool the UML kernel build runs (third_party/linux/linux.bzl) except the
 # pinned clang: make, perl, GNU binutils (ld, as, ar, nm, objcopy), tar, xz,
 # gzip, GNU coreutils, findutils, sed, grep, gawk, diffutils, musl's getconf,
 # flex, bison, bc and m4, Alpine's, run through musl's loader like the other

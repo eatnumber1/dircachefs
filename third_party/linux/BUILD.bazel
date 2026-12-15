@@ -4,7 +4,7 @@ load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load(":kernel_fragment.bzl", "kernel_fragment")
-load(":uml.bzl", "uml_kernel")
+load(":linux.bzl", "uml_kernel")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 
@@ -196,7 +196,7 @@ cc_test(
     ],
 )
 
-# The kernel build's PATH holds no host tool outside uml.bzl's list.
+# The kernel build's PATH holds no host tool outside linux.bzl's list.
 cc_test(
     name = "uml_toolenv_test",
     size = "small",

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Boots the User-Mode Linux kernel (uml.bzl) with a root made of one
+// Boots the User-Mode Linux kernel (linux.bzl) with a root made of one
 // directory of the host (rootfstype=hostfs) and a static init
 // (uml_smoke_init.cc), and checks what the guest reports: the kernel's
 // release, that FUSE is in /proc/filesystems, and that UML runs its guest
@@ -240,9 +240,9 @@ TEST(UmlSmoke, BootsTheKernelAndItsGuestSeesFuse) {
                                      "Linux version ", release, " ")));
   // The banner names the compiler and linker that built the kernel: the
   // repository's pinned clang (third_party/llvm/README.md) and the GNU ld of
-  // the declared binutils, not whatever the executor's image had (uml.bzl).
+  // the declared binutils, not whatever the executor's image had (linux.bzl).
   // The image's linker reads "GNU ld (GNU Binutils for Ubuntu)". The text is
-  // that of `$(LD) -v`, the same wrapper that links (uml.bzl); the binary
+  // that of `$(LD) -v`, the same wrapper that links (linux.bzl); the binary
   // carries no note of its linker (.comment names clang only).
   EXPECT_THAT(run.output, HasSubstr(absl::StrCat("(", compiler,
                                                  ", GNU ld (GNU Binutils) ")));

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// What a UML kernel build may reach (uml.bzl): UML_TOOLENV was written by an
+// What a UML kernel build may reach (linux.bzl): UML_TOOLENV was written by an
 // action with the actions' own PATH. `used TOOL PATH` lines: where each tool
 // the build runs resolves to; `path DIR`: the entries of that PATH;
 // `loaded EXE OBJECT`: what ld.so loaded for clang and ld.lld. All must be

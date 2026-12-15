@@ -1,26 +1,37 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""uml_kernel: a User-Mode Linux kernel built from a pinned kernel.org release.
+"""linux_kernel: a Linux kernel built from a pinned kernel.org release.
 
-`uml_kernel(name, tarball, config_fragments)` defines two targets:
+`linux_kernel(name, arch, tarball, fragments, ...)` defines these targets:
 
-- `:NAME_config`, the kernel's `.config`: ARCH=um's defconfig with the
-  fragments merged over it, then `make olddefconfig`. The action fails when
-  Kconfig dropped or changed an option a fragment sets, so a fragment never
-  asks for something it does not get. Build this target alone to try a
-  fragment (minutes less than the kernel).
-- `:NAME`, the `linux` executable of that configuration.
+- `:NAME_config`, the kernel's `.config`: the `base` configuration of `arch`
+  (`defconfig`, `tinyconfig`) with the fragments merged over it, then `make
+  olddefconfig`. The action fails when Kconfig dropped or changed an option a
+  fragment sets, so a fragment never asks for something it does not get.
+  Build this target alone to try a fragment (minutes less than the kernel).
+- `:NAME`, the kernel's first output (`outputs`): `linux` for UML, a bzImage
+  for a QEMU kernel.
 
-A second kernel (another release, another fragment list) is one more call.
+`uml_kernel(name, tarball, config_fragments)` is `linux_kernel` with
+`arch = "um"` and the UML outputs. A second kernel (another release, another
+fragment list, another architecture) is one more call.
 
 The build runs only declared tools: the repository's pinned clang compiles
 it (`CC=clang`, @dcfs_llvm, against its glibc sysroot), and GNU ld, make,
-perl, tar, xz, binutils, coreutils and the rest are Alpine's
-(@alpine_kbuild, run through musl's loader). The action's PATH is the pinned
-clang's directory and the wrappers directory of @alpine_kbuild (one
+perl, tar, xz, binutils, coreutils and the rest are the `kbuild` repository's
+(today Alpine's @alpine_kbuild, run through musl's loader). The action's PATH
+is the pinned clang's directory and the wrappers directory of `kbuild` (one
 executable per tool, named for it), so a tool of the executor image is "not
 found"; `:NAME_toolenv` (a testonly target) records where each tool of
 `_USED` resolves. What stays the host's is /bin/bash and /bin/sh (the
 genrule's shell and make's), the kernel and its dynamic loader and glibc.
+
+What a QEMU kernel (F1338 S4) passes: `arch = "x86_64"`, `base =
+"tinyconfig"`, `fragments` from `kernel_fragment` (kernel_fragment.bzl),
+`make_target = "bzImage"`, `outputs = {"bzImage": "arch/x86/boot/bzImage"}`,
+`toolchain` = make's `LLVM=1` arguments in place of `_UML_TOOLCHAIN` (its
+`LD=` and `CC=` overrides), and `extra_tools` = the llvm binutils and lld of
+@dcfs_llvm that `LLVM=1` runs (llvm-ar, llvm-nm, llvm-objcopy, ...). `kbuild`
+stays the default until S2b swaps it.
 """
 
 # Every action starts here: the PATH (the pinned clang's directory, then the
@@ -31,7 +42,7 @@ genrule's shell and make's), the kernel and its dynamic loader and glibc.
 _ENV = """
 set -eu
 exec_root=$$PWD
-flex=$(execpath @alpine_kbuild//:flex)
+flex=$(execpath __KBUILD__//:flex)
 clang=$(execpath @dcfs_llvm//:bin/clang)
 tools=$$exec_root/$${flex%/*}
 llvm=$$exec_root/$${clang%/*}
@@ -66,7 +77,7 @@ check_fragments() {
   : >"$$symbols"
   for fragment in "$$@"; do
     if [ -s "$$fragment" ] && [ -n "$$(tail -c 1 "$$fragment")" ]; then
-      echo "uml_kernel: $$fragment does not end in a newline" >&2
+      echo "linux_kernel: $$fragment does not end in a newline" >&2
       bad=1
     fi
     while IFS= read -r line || [ -n "$$line" ]; do
@@ -76,20 +87,20 @@ check_fragments() {
           name=$${name% is not set}
           printf '%s %s\\n' "$$name" "$$fragment" >>"$$symbols"
           if ! grep -qxF -- "$$line" "$$config"; then
-            echo "uml_kernel: $$fragment: \"$$line\" is not in the config:" \
+            echo "linux_kernel: $$fragment: \"$$line\" is not in the config:" \
                 "the symbol is set, or does not exist or has unmet" \
                 "dependencies (then Kconfig omits the line: drop it)" >&2
             bad=1
           fi ;;
         '# CONFIG_'*)
-          echo "uml_kernel: $$fragment: malformed, want exactly" \
+          echo "linux_kernel: $$fragment: malformed, want exactly" \
               "'# CONFIG_NAME is not set': $$line" >&2
           bad=1 ;;
         '#'*)
           # A near-miss of a not-set line ('#CONFIG_X is not set', two spaces)
           # would enforce nothing: only a plain comment may start with '#'.
           if printf '%s\\n' "$$line" | grep -Eq '^#[[:space:]]*CONFIG_'; then
-            echo "uml_kernel: $$fragment: malformed, want exactly" \
+            echo "linux_kernel: $$fragment: malformed, want exactly" \
                 "'# CONFIG_NAME is not set': $$line" >&2
             bad=1
           fi ;;
@@ -98,18 +109,18 @@ check_fragments() {
           name=$${line%%=*}
           printf '%s %s\\n' "$$name" "$$fragment" >>"$$symbols"
           if ! grep -qxF -- "$$line" "$$config"; then
-            echo "uml_kernel: $$fragment: $$line is not in the config" \
+            echo "linux_kernel: $$fragment: $$line is not in the config" \
                 "(Kconfig dropped or changed it)" >&2
             bad=1
           fi ;;
         *)
-          echo "uml_kernel: $$fragment: not an option line: $$line" >&2
+          echo "linux_kernel: $$fragment: not an option line: $$line" >&2
           bad=1 ;;
       esac
     done <"$$fragment"
   done
   for name in $$(cut -d' ' -f1 "$$symbols" | sort | uniq -d); do
-    echo "uml_kernel: $$name is set by more than one fragment:" \
+    echo "linux_kernel: $$name is set by more than one fragment:" \
         "$$(grep "^$$name " "$$symbols" | cut -d' ' -f2 | tr '\\n' ' ')" >&2
     bad=1
   done
@@ -119,7 +130,7 @@ check_fragments() {
 
 # defconfig, the fragments, olddefconfig, then the check.
 _CONFIGURE = """
-__MAKE__defconfig
+__MAKE____BASE__
 "$$src/scripts/kconfig/merge_config.sh" -m -O "$$work/build" \
     "$$work/build/.config" __FRAGMENTS__ >/dev/null
 __MAKE__olddefconfig
@@ -179,8 +190,9 @@ _LLVM_DATA = [
 # is the wrapper that --ld-path names, so the linker whose version the banner
 # prints is the one that links. SHELL is bash as arch/um/Makefile asks (its
 # vmlinux link and loader script use bash features); CONFIG_SHELL is sh.
-_MAKE = ('make -s -C "$$src" O="$$work/build" ARCH=um LD="$$tools/ld" ' +
-         'HOSTCC=clang MAKE="$$tools/make" SHELL=/bin/bash ' +
+_UML_TOOLCHAIN = (
+    'LD="$$tools/ld" ' +
+    'HOSTCC=clang MAKE="$$tools/make" SHELL=/bin/bash ' +
          'CONFIG_SHELL=/bin/sh ' +
          'CC="clang --start-no-unused-arguments --ld-path=$$tools/ld ' +
          '--end-no-unused-arguments" HOSTLDFLAGS=-static ' +
@@ -198,9 +210,10 @@ _USED = [
     "touch", "tr", "true", "uname", "uniq", "wc", "xargs", "xz",
 ]
 
-# The Alpine wrappers the actions' tools are (the `tools` of alpine_kbuild in
-# MODULE.bazel; a wrapper is a `:NAME` target). Those of _USED but clang.
-_ALPINE_TOOLS = [t for t in _USED if t != "clang"] + ["bc", "bison", "m4"]
+# The wrappers the actions' tools are (the `tools` of alpine_kbuild in
+# MODULE.bazel; a wrapper is a `:NAME` target of the kbuild repository).
+# Those of _USED but clang.
+_KBUILD_TOOLS = [t for t in _USED if t != "clang"] + ["bc", "bison", "m4"]
 
 # Tools of the executor's image that no kernel action may reach. Each is one
 # the 6.18 build adapts to silently, or one that would make the bytes depend
@@ -215,42 +228,68 @@ _ABSENT = [
     "pahole", "python3", "ranlib", "readelf", "rustc", "strip",
 ]
 
-def uml_kernel(
+def linux_kernel(
         name,
+        arch,
         tarball,
-        config_fragments,
+        fragments,
+        base = "defconfig",
+        kbuild = "@alpine_kbuild",
+        make_target = "linux",
+        outputs = {
+            "linux": "linux",
+            "stub_exe": "arch/um/kernel/skas/stub_exe",
+        },
+        toolchain = _UML_TOOLCHAIN,
+        extra_tools = [],
         patches = [],
         visibility = None):
-    """Builds the `linux` executable of one UML configuration.
+    """Builds one configuration of the kernel of `tarball`.
 
     Args:
-      name: the target of the executable (`:NAME_config` is its .config;
-        `:NAME_stub_exe` is the stub executable the build embeds in it).
+      name: the target of the first output (`:NAME_config` is the .config).
+      arch: make's ARCH (`um`, `x86_64`).
       tarball: label of the kernel.org tar.xz release.
-      config_fragments: labels of the Kconfig fragments merged over the
-        ARCH=um defconfig. No option is set by two of them.
+      fragments: labels of the Kconfig fragments merged over `base`. No
+        option is set by two of them.
+      base: the make target that writes the starting .config (`defconfig`,
+        `tinyconfig`).
+      kbuild: the repository (`@alpine_kbuild`) of the build's tools: a `:root`
+        tree and one `:TOOL` wrapper per tool of `_KBUILD_TOOLS`.
+      make_target: the make target that builds the kernel.
+      outputs: files of the build tree (relative to its O=) to keep, by key;
+        the first is `:NAME`, each later one `:NAME_KEY` (testonly). The
+        files are `:NAME.KEY`.
+      toolchain: make arguments that name the compiler, linker and shells,
+        after `ARCH=`; ends in a space.
+      extra_tools: labels added to the build's tools (for `LLVM=1`, the llvm
+        binutils).
       patches: labels of patches (`patch -p1`, from the source's root) applied
         to the unpacked source before the build, in this order.
-      visibility: of both targets.
+      visibility: of every target.
     """
     # The environment of every action: what its PATH reaches is exactly the
-    # pinned clang's directory and the Alpine wrappers.
-    env = _ENV
+    # pinned clang's directory and the kbuild wrappers.
+    make = ('make -s -C "$$src" O="$$work/build" ARCH=%s ' % arch +
+            toolchain)
+    env = _ENV.replace("__KBUILD__", kbuild)
     prologue = env + _UNPACK.format(tarball = tarball)
-    tools = _LLVM_TOOLS + ["@alpine_kbuild//:%s" % t for t in _ALPINE_TOOLS]
+    tools = (_LLVM_TOOLS + extra_tools +
+             ["%s//:%s" % (kbuild, t) for t in _KBUILD_TOOLS])
     llvm_inputs = _LLVM_LIBS + _LLVM_DATA
     # A genrule's tools bring no runfiles: the wrappers' tree goes in as inputs.
-    kbuild_root = "@alpine_kbuild//:root"
-    fragments = " ".join(["$(location %s)" % f for f in config_fragments])
+    kbuild_root = kbuild + "//:root"
+    frags = " ".join(["$(location %s)" % f for f in fragments])
+    keys = list(outputs.keys())
     native.genrule(
         name = name + "_config",
-        srcs = [tarball, kbuild_root] + llvm_inputs + config_fragments,
+        srcs = [tarball, kbuild_root] + llvm_inputs + fragments,
         outs = [name + ".config"],
         cmd = (prologue + _CHECK +
-               _CONFIGURE.replace("__MAKE__", _MAKE).replace(
-                   "__FRAGMENTS__",
-                   fragments,
-               ) +
+               _CONFIGURE.replace("__MAKE__", make).replace(
+                   "__BASE__",
+                   base,
+               ).replace("__FRAGMENTS__", frags) +
                'cp "$$work/build/.config" $@\n'),
         tools = tools,
         visibility = visibility,
@@ -258,8 +297,8 @@ def uml_kernel(
     native.genrule(
         name = name + "_build",
         srcs = [tarball, kbuild_root, ":" + name + "_config"] +
-               llvm_inputs + config_fragments + patches,
-        outs = [name + ".linux", name + ".stub_exe"],
+               llvm_inputs + fragments + patches,
+        outs = ["%s.%s" % (name, k) for k in keys],
         cmd = (prologue + _CHECK +
                "".join([
                    'patch -p1 -d "$$src" -i "$$exec_root/$(location %s)"\n' % p
@@ -267,12 +306,14 @@ def uml_kernel(
                ]) +
                'mkdir "$$work/build"\n' +
                'cp $(location :%s_config) "$$work/build/.config"\n' % name +
-               _MAKE + 'olddefconfig\n' +
-               'check_fragments "$$work/build/.config" %s\n' % fragments +
-               _MAKE + '-j"$$(nproc)" linux\n' +
-               'cp "$$work/build/linux" $(location :%s.linux)\n' % name +
-               'cp "$$work/build/arch/um/kernel/skas/stub_exe" ' +
-               '$(location :%s.stub_exe)\n' % name),
+               make + 'olddefconfig\n' +
+               'check_fragments "$$work/build/.config" %s\n' % frags +
+               make + '-j"$$(nproc)" %s\n' % make_target +
+               "".join([
+                   'cp "$$work/build/%s" $(location :%s.%s)\n' %
+                   (outputs[k], name, k)
+                   for k in keys
+               ])),
         # The kernel's make is parallel: ask the executor for the cores.
         exec_properties = {"EstimatedCPU": "16"},
         tools = tools,
@@ -280,15 +321,16 @@ def uml_kernel(
     )
     native.filegroup(
         name = name,
-        srcs = [":" + name + ".linux"],
+        srcs = [":%s.%s" % (name, keys[0])],
         visibility = visibility,
     )
-    native.filegroup(
-        name = name + "_stub_exe",
-        srcs = [":" + name + ".stub_exe"],
-        testonly = 1,
-        visibility = visibility,
-    )
+    for k in keys[1:]:
+        native.filegroup(
+            name = "%s_%s" % (name, k),
+            srcs = [":%s.%s" % (name, k)],
+            testonly = 1,
+            visibility = visibility,
+        )
 
     # What the actions' PATH reaches (the environment of every action above,
     # no unpacking), for :uml_toolenv_test: for each tool of the executor's
@@ -320,5 +362,27 @@ def uml_kernel(
                'done\n' +
                '} >$@\n'),
         tools = tools,
+        visibility = visibility,
+    )
+
+def uml_kernel(name, tarball, config_fragments, patches = [], visibility = None):
+    """Builds the `linux` executable of one UML configuration.
+
+    `:NAME_stub_exe` is the stub executable the build embeds in it.
+
+    Args:
+      name: the target of the executable.
+      tarball: label of the kernel.org tar.xz release.
+      config_fragments: labels of the Kconfig fragments merged over the
+        ARCH=um defconfig. No option is set by two of them.
+      patches: as linux_kernel's.
+      visibility: of every target.
+    """
+    linux_kernel(
+        name = name,
+        arch = "um",
+        tarball = tarball,
+        fragments = config_fragments,
+        patches = patches,
         visibility = visibility,
     )

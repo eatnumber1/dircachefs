@@ -99,7 +99,7 @@ directory (`rootfstype=hostfs`) and a static init, and checks the release
 of UML's startup. The guest powers itself off; the only limit is Bazel's.
 
 **Adding a kernel.** One more `uml_kernel(name, tarball, config_fragments)`
-call in `BUILD.bazel` (`uml.bzl`) and one `http_file` in `MODULE.bazel` with
+call in `BUILD.bazel` (`linux.bzl`) and one `http_file` in `MODULE.bazel` with
 the release's sha256 (and its row in `tools/sbom/pins.json`). Fragments are
 `uml/*.config`, each option with the reason it is there. `uml/baseline.config`
 lists what every guest test needs, so nothing rests on the ARCH=um defconfig
@@ -111,10 +111,18 @@ adding), one group under each need's name, and says which needs UML can never
 meet. Each option is in one fragment only. Build `:NAME_config` alone to try a
 fragment: it fails, naming the line, when Kconfig drops or changes an option
 a fragment sets or two fragments set one option, and the kernel action
-checks the same lines again on the `.config` it ends up with. A QEMU kernel
-built from
-source would be the same macro with another architecture and defconfig; none
-exists yet (the QEMU tests use Alpine's, above).
+checks the same lines again on the `.config` it ends up with. `uml_kernel`
+is a wrapper of `linux_kernel(name, arch, tarball, fragments, base, kbuild,
+make_target, outputs, toolchain, extra_tools, patches)` (`linux.bzl`): `arch`
+is make's ARCH, `base` the make target that writes the starting `.config`
+(`defconfig`, `tinyconfig`), `kbuild` the repository of the build's tools
+(`@alpine_kbuild`; one place to change when they move to Debian), `outputs`
+the files of the build tree to keep and `toolchain` the make arguments that
+name the compiler and linker. A QEMU kernel built from source is the same
+rule with `arch = "x86_64"`, `base = "tinyconfig"`, fragments from
+`kernel_fragment`, `make_target = "bzImage"`, `LLVM=1` as its `toolchain`
+and the llvm binutils as `extra_tools`; none exists yet (the QEMU tests use
+Alpine's, above).
 
 **What the build uses of the host.** Only what the repository declares: the
 pinned clang (`@dcfs_llvm`, with its glibc sysroot) compiles the kernel,
