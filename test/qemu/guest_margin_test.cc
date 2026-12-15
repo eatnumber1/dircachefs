@@ -78,9 +78,12 @@ TEST(GuestMarginTest, EveryGuestHasRoomForWhatItUnpacks) {
   }
 }
 
-// The overheads were measured on one kernel: a new one needs them measured
-// again, and the cached verdict of this test must not outlive it.
-TEST(GuestMarginTest, TheKernelIsTheOneTheOverheadsWereMeasuredOn) {
+// The overheads were measured on one kernel series: a new series needs them
+// measured again, and the cached verdict of this test must not outlive it. A
+// new build inside the series (6.18.68 after 6.18.67) is taken as it comes
+// (third_party/alpine/README.md, "The pin is the branch"): the overheads of
+// 6.18.67 and 6.18.68 were measured equal to within a page.
+TEST(GuestMarginTest, TheKernelIsTheSeriesTheOverheadsWereMeasuredOn) {
   std::string config =
       ReadFile(testonly::TestEnvironmentValue("GUEST_MARGIN_KERNEL_CONFIG"));
   std::string_view mark = "# Linux/x86_64 ";
@@ -88,10 +91,12 @@ TEST(GuestMarginTest, TheKernelIsTheOneTheOverheadsWereMeasuredOn) {
   ASSERT_NE(at, std::string::npos) << "no release in the kernel configuration";
   std::string release = config.substr(
       at + mark.size(), config.find(' ', at + mark.size()) - at - mark.size());
-  EXPECT_EQ(release, kMeasuredKernel)
+  std::vector<std::string_view> parts = absl::StrSplit(release, '.');
+  ASSERT_GE(parts.size(), 2u) << "release " << release << " has no series";
+  EXPECT_EQ(absl::StrCat(parts[0], ".", parts[1]), kMeasuredSeries)
       << "measure the overhead again on " << release
       << ": boot guests of each memory and CPU count with ignore_loglevel, "
-         "read the Memory: line and update kOverheads and kMeasuredKernel "
+         "read the Memory: line and update kOverheads and kMeasuredSeries "
          "(guest_margin.h)";
 }
 

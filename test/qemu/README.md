@@ -580,8 +580,10 @@ it for each memory and CPU count that a guest of the tree has, read from the
 the initrd it frees: 11506 pages at 256 MiB with one CPU, 12018 at 288 and
 320, 12114 at 384, 12627 at 448, up to 14923 at 1024 MiB with two CPUs. A
 guest with a memory or CPU count not in it fails the test, to be measured; so
-does another kernel release than the 6.18.67 they were measured on. Checked
-with guests that only boot, padded by a file of zeros to 100 pages (0.4 MB)
+does another kernel series than the 6.18 they were measured on (6.18.67 and
+6.18.68 agree to within a page: 448 MiB one page less, 1024 MiB with one CPU
+one page more on 6.18.68; 12626 at 448 now). Checked with guests that only
+boot, padded by a file of zeros to 100 pages (0.4 MB)
 under and over the limit that overhead gives: the guest under booted and the
 guest over died with "write error", at 256, 384 and 448 MiB with one CPU (the
 remote executors, TCG, Linux 6.18.67). KVM was not measured: the limit is

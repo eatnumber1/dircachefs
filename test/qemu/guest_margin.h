@@ -5,7 +5,7 @@
 // memory the kernel has then; a guest that exceeds it dies at boot with
 // "Initramfs unpacking failed: write error" (row F1519). README.md, "Guest
 // image margin", has the kernel functions the limit is read from (Linux
-// v6.18; the guests run 6.18.67) and what was measured to check it.
+// v6.18; the guests run 6.18.68) and what was measured to check it.
 //   file pages <= (mem pages - overhead(mem, cpus) - packed archive pages) / 2
 #ifndef TEST_QEMU_GUEST_MARGIN_H_
 #define TEST_QEMU_GUEST_MARGIN_H_
@@ -36,9 +36,12 @@ struct Overhead {
   uint64_t pages;
 };
 
-// The kernel the table was measured on (the release in its configuration,
-// third_party/linux:config): another one fails the test.
-inline constexpr std::string_view kMeasuredKernel = "6.18.67";
+// The kernel series the table was measured on (major.minor of the release in
+// its configuration, third_party/linux:config): another series fails the
+// test. The branch fixes the series and Alpine's builds inside it come as they
+// are (third_party/alpine/README.md); 6.18.67 and 6.18.68 measured equal to
+// within a page.
+inline constexpr std::string_view kMeasuredSeries = "6.18";
 
 // Measured on the remote executors (TCG): 1 and 2 CPUs differ by 57 pages
 // (228 KiB) at 256, 320 and 1024 MiB, 1 and 3 CPUs by 114 pages at 384 (guests
@@ -48,9 +51,9 @@ inline constexpr std::string_view kMeasuredKernel = "6.18.67";
 // 576 and 704 MiB.
 inline constexpr Overhead kOverheads[] = {
     {256, 1, 11506},  {256, 2, 11563},  {288, 1, 12018}, {320, 1, 12018},
-    {320, 2, 12075},  {384, 1, 12114},  {384, 3, 12228}, {448, 1, 12627},
+    {320, 2, 12075},  {384, 1, 12114},  {384, 3, 12228}, {448, 1, 12626},
     {512, 1, 12626},  {576, 1, 13138},  {704, 1, 13842}, {896, 2, 14411},
-    {1024, 1, 14866}, {1024, 2, 14923},
+    {1024, 1, 14867}, {1024, 2, 14923},
 };
 
 // What one archive weighs, from gzip_unpacked_size.
