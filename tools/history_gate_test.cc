@@ -836,6 +836,44 @@ TEST_F(HistoryGateTest, CiModesJudgeWhatThePushOrThePullRequestAdds) {
   Expect(1, "weakens_tool refused", {"--pull-request", Rev("clean"), "HEAD"});
 }
 
+// CI's modes run everything but AFTER's whole-tree run: presubmit, full, asan
+// and ubsan run those tests, and one runner with no remote cache cannot. The
+// range checks and the named tree checks still run. A local landing still
+// runs AFTER (ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate, and
+// AStackIsOneAfterRun, count its two runs).
+TEST_F(HistoryGateTest, CiModesRunNoAfterButTheChecksAndSayAfterWasNotRun) {
+  Branch("clean", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Git({"update-ref", "refs/remotes/origin/main", base_});
+  for (std::string_view mode : {"--pushed", "--pull-request"}) {
+    ForgetLogs();
+    Result run = Expect(0, "history gate: AFTER: not run in CI's modes",
+                        {std::string(mode), base_, "HEAD"});
+    EXPECT_THAT(run.out, HasSubstr("PASSED")) << mode;
+    EXPECT_THAT(Log(), Not(HasSubstr("every_test")))
+        << mode << " ran the whole tree";
+    EXPECT_EQ(Count(Log(), " -- //tools:repo_shape_test"), 1u)
+        << mode << " did not run the tree checks: " << Log();
+    EXPECT_THAT(ReadOrEmpty(cheap_), HasSubstr("commit_subjects"))
+        << mode << " did not run the range checks";
+  }
+}
+
+// A CI pass is no landing pass, and the two cannot be combined.
+TEST_F(HistoryGateTest, CiModesCannotRecordAPass) {
+  Branch("clean", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Run("git", {"init", "-q", absl::StrCat(root_, "/main")});
+  Expect(
+      2, "no pass is recorded",
+      {"--record-in", absl::StrCat(root_, "/main"), "--pushed", base_, "HEAD"},
+      {{"HISTORY_GATE_TOOLS", ""}});
+  Expect(2, "no pass is recorded",
+         {"--record-in", absl::StrCat(root_, "/main"), "--pull-request", base_,
+          "HEAD"},
+         {{"HISTORY_GATE_TOOLS", ""}});
+}
+
 // The tools run as built at BASE: a fake Bazel "builds" each tool into the
 // checkout's output tree, as `bazel run --script_path` does. "fix one" rigs
 // the gate in the range, to no effect: BASE's copy of the Bazel gate is the
@@ -902,6 +940,20 @@ TEST_F(FakeBazelBuildsTest, TheToolsAreBuiltAtBaseAndThePassIsRecorded) {
             "commit_subjects unset remote\ngated_files_tool unset remote\n"
             "history_gate unset remote\ntest 1\ntest 1\ntest 1\n"
             "weakens_tool unset remote");
+}
+
+// The gate built at BASE judges a CI mode too, and its pass is recorded in
+// neither the repository nor anywhere else.
+TEST_F(FakeBazelBuildsTest, ACiModePassIsNotRecordedAndRunsNoAfter) {
+  Remove({absl::StrCat(root_, "/fake.env")});
+  Result run = Expect(0, "AFTER: not run in CI's modes",
+                      {"--pushed", fakebase_, "HEAD"}, Built());
+  // The gate built at BASE is the one that judged, and it knew the mode.
+  EXPECT_THAT(run.out, HasSubstr("(CI's mode: not recorded)"));
+  EXPECT_FALSE(Recorded(repo_, fakebase_)) << "a CI pass was recorded";
+  // Only the named tree checks took a test run.
+  EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.env")), "test 1\n"),
+            1u);
 }
 
 TEST_F(FakeBazelBuildsTest, WithLocalTheToolsAreBuiltHere) {

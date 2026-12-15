@@ -40,7 +40,8 @@
 //   - the named checks of kAfterExtra, at TIP, right after the cheap checks:
 //     they need no build of the product, and one that fails refuses the
 //     range, with all their failures, before the whole tree runs;
-//   - AFTER: at TIP, `bazel test --keep_going` of the test roots
+//   - AFTER (not in CI's modes, see below): at TIP, `bazel test
+//     --keep_going` of the test roots
 //     (tools/test_roots.bzl): every test passes, and a result Bazel serves
 //     from its cache counts (russ, 2026-12-12: "Also, cached passes count").
 //     The gate is only as green as main (russ, 2026-12-12: "I'll take your
@@ -51,6 +52,13 @@
 // gate's to judge (russ, 2026-12-14: "Test-first becomes a review question:
 // one reader checks that each behaviour change has a test that fails without
 // it. Running every test on the tip and the weakening check stay.").
+// CI's modes (--pushed and --pull-request) run everything above except AFTER:
+// presubmit, full, asan and ubsan run the tests, on runners with a cache,
+// while one runner with none got 75 of 1487 tests in 40 minutes (run
+// 49463938087, cancelled at its limit). The gate says AFTER was not run. A
+// range passed so is no landing pass: it is never recorded, and --record-in
+// is refused with the modes. The mode is what skips AFTER, not a flag, so no
+// landing can skip it; the gate of BASE is handed the mode with the range.
 // Every refusal that needs no test run is found in one pass and printed
 // together; if there is one, the gate stops there, before AFTER. AFTER keeps
 // going and prints every test that failed. A gate with no verdict (exit 2)
@@ -509,6 +517,10 @@ bool Gate::Parse(const std::vector<std::string> &args) {
   if (args.size() - at != kRangeArguments) return Die(kUsage);
   base_arg_ = args[at];
   tip_arg_ = args[at + 1];
+  if (!mode_.empty() && !record_arg_.empty()) {
+    return Die(absl::StrCat("CI's modes run no AFTER, so no pass is recorded: ",
+                            mode_, " takes no --record-in"));
+  }
   return true;
 }
 
@@ -1162,6 +1174,13 @@ bool Gate::After() {
   if (!AfterRun("checks", false, extra)) return false;
   StageTime("tree checks", secs_checks_);
   if (!failures_.empty()) return RefuseFailures();
+  if (!mode_.empty()) {
+    // CI's modes: the tests are run by presubmit, full, asan and ubsan, on
+    // runners with a cache; one runner with none cannot finish them here.
+    Say("history gate: AFTER: not run in CI's modes; presubmit, full, asan "
+        "and ubsan run the tests");
+    return true;
+  }
   if (!AfterRun(first_mode, true, roots_)) return false;
   if (split && !AfterRun("local", true, roots_)) return false;
   if (!failures_.empty()) return RefuseFailures();
@@ -1407,6 +1426,12 @@ bool Gate::Judge() {
   }
   if (!After()) return false;
   StageTime("total", SinceStart());
+  if (!mode_.empty()) {
+    // Without AFTER the range is not passed for a landing: no record.
+    Say(absl::StrCat("history gate: PASSED ", base_, "..", tip_,
+                     " (CI's mode: not recorded)"));
+    return true;
+  }
   return Record();
 }
 
@@ -1475,6 +1500,9 @@ bool Gate::Handover() {
     args.emplace_back("--record-in");
     args.push_back(record_arg_);
   }
+  // The mode goes on: BASE's gate runs no AFTER in CI's modes either. BASE
+  // is then the resolved range's, which each mode resolves to itself.
+  if (!mode_.empty()) args.push_back(mode_);
   args.push_back(base_);
   args.push_back(tip_);
   std::string tools = Env(kToolsVariable);
