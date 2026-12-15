@@ -153,6 +153,13 @@ echo "nfs.sh: kernel $(uname -r)"
 #
 # dcfs always mounts with allow_other (step 15.8), which nfsd needs.
 
+# stop_daemon: ends the daemon and forgets its pid; its mount stays.
+stop_daemon() {
+	kill -TERM "$DAEMON_PID" 2>/dev/null || true
+	wait "$DAEMON_PID" 2>/dev/null || true
+	DAEMON_PID=""
+}
+
 # SIGTERM's the running daemon, waits for it, force-umounts if libfuse's own
 # signal handler didn't already unmount, then starts a fresh daemon against
 # the same cache database, logging to $2. Emits "$1-unmount" / "$1-mount"
@@ -161,9 +168,7 @@ echo "nfs.sh: kernel $(uname -r)"
 # is that only the FUSE backend under the export bounces. Overrides lib.sh's
 # generic restart_daemon only to add the exportfs step below.
 restart_daemon() {
-	kill -TERM "$DAEMON_PID" 2>/dev/null || true
-	wait "$DAEMON_PID" 2>/dev/null || true
-	DAEMON_PID=""
+	stop_daemon
 	# dcfs never unmounts itself: its mount, dead, is unmounted here, lazily
 	# (nfsd's export holds it).
 	umount -l "$MNT" 2>/dev/null || true
@@ -576,9 +581,7 @@ fi
 # a) Wrong restart order: restart dcfs while the bind mount remains active.
 # The bind mount keeps the dead FUSE superblock alive, knfsd serves EIO,
 # and exportfs -f cannot resolve it.
-kill -TERM "$DAEMON_PID" 2>/dev/null || true
-wait "$DAEMON_PID" 2>/dev/null || true
-DAEMON_PID=""
+stop_daemon
 # dcfs never unmounts itself: its mount, dead, is unmounted here, lazily.
 umount -l "$MNT" 2>/dev/null || true
 if start_daemon "$LOG_WRONG"; then
@@ -609,9 +612,7 @@ dmesg -c >/dev/null 2>&1 || true
 exportfs -u 127.0.0.1:"$EXPORT_BIND" 2>/dev/null || true
 umount "$EXPORT_BIND" 2>/dev/null || true
 
-kill -TERM "$DAEMON_PID" 2>/dev/null || true
-wait "$DAEMON_PID" 2>/dev/null || true
-DAEMON_PID=""
+stop_daemon
 # dcfs never unmounts itself: its mount, dead, is unmounted here, lazily.
 umount -l "$MNT" 2>/dev/null || true
 if start_daemon "$LOG_RIGHT"; then
@@ -646,9 +647,7 @@ exec 3<"$NFS/a.txt"
 FD3_OPEN=1
 confirms=$(nfs_op_count SETCLIENTID_CONFIRM)
 
-kill -TERM "$DAEMON_PID" 2>/dev/null || true
-wait "$DAEMON_PID" 2>/dev/null || true
-DAEMON_PID=""
+stop_daemon
 # dcfs never unmounts itself: its mount, dead, is unmounted here, lazily
 # (the descriptor held through NFS keeps it busy).
 umount -l "$MNT" 2>/dev/null || true
@@ -736,5 +735,9 @@ else
 	fail nfs-remount-after-wipe "daemon did not come back up"
 	fail nfs-fresh-read-after-wipe "daemon did not come back up"
 fi
+
+# guest/init binds the outer counters directory into this chroot, where
+# cost_report finds the daemons' files.
+set -- "$DCFS_COUNTERS_DIR"/daemon.*; [ -e "$1" ] || fail nfs-cost-counters none
 
 exit "$FAILED"

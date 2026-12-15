@@ -600,12 +600,11 @@ if [ -n "$ROOTFS" ]; then
     finish
     exit 1
   fi
-  mkdir -p /newroot/proc /newroot/sys /newroot/dev /newroot/tests
-  mount -o bind /proc /newroot/proc
-  mount -o bind /sys /newroot/sys
-  mount -o bind /dev /newroot/dev
-  # The cgroup of the cost accounting (the binds are not recursive).
-  mount -o bind /sys/fs/cgroup /newroot/sys/fs/cgroup
+  # The cgroup of the cost accounting (the binds are not recursive) and the
+  # directory of the daemons' cost counters, which cost_report reads here.
+  for d in /proc /sys /dev /sys/fs/cgroup "$DCFS_COUNTERS_DIR"; do
+    mkdir -p "/newroot$d" && mount -o bind "$d" "/newroot$d"
+  done
   # Coverage: the chrooted processes write their profiles to /cov too.
   [ -n "$COV" ] && mkdir -p /newroot/cov && mount -o bind /cov /newroot/cov
   install_dcfs_into /newroot
