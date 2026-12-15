@@ -9,7 +9,17 @@
       "Read(~/Sources/systemd/**)",
       "Read(~/Sources/zfs/**)",
       "Read(~/Sources/qemu/**)",
-      "Read(~/.cache/dcfs-dashboard/**)"
+      "Read(~/.cache/dcfs-dashboard/**)",
+      "Bash(crontab -l)",
+      "Bash(gh run watch *)",
+      "Bash(findmnt *)",
+      "Bash(lsblk *)",
+      "Bash(losetup -l)",
+      "Bash(getconf *)",
+      "Bash(lscpu *)",
+      "Bash(readelf *)",
+      "Bash(objdump *)",
+      "Bash(systemctl list-timers *)"
     ],
     "deny": [
       "Edit(~/.cache/bazel/**)",
