@@ -5,7 +5,6 @@
 // while the test had most of its time left (row F1500): a verdict on a time
 // bound the test never had. The limit is a hang guard, so nothing here waits
 // for it: the test reads the limit each boot says it was given.
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
@@ -52,7 +51,7 @@ constexpr int kSecondsPerReading = 1000;
 TEST_F(RunQemuLimitTest, OneBootHasTheWholeLimit) {
   env_ = "TEST_TIMEOUT=3600 ";
   int status = -1;
-  const std::string out = Run("boot.sh", kPassed, &status);
+  std::string out = Run("boot.sh", kPassed, &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_EQ(Limits(out), std::vector<int>{kWholeLimit}) << out;
 }
@@ -61,9 +60,9 @@ TEST_F(RunQemuLimitTest, EachOfTwoBootsHasWhatIsLeftNotAHalf) {
   env_ = "TEST_TIMEOUT=3600 ";
   flags_ = "--boots 2 ";
   int status = -1;
-  const std::string out = Run("boot.sh", kPassed, &status);
+  std::string out = Run("boot.sh", kPassed, &status);
   EXPECT_EQ(status, 0) << out;
-  const std::vector<int> limits = Limits(out);
+  std::vector<int> limits = Limits(out);
   ASSERT_EQ(limits.size(), 2u) << out;
   // Each boot here takes well under a second, so each has all but a little
   // of the limit; a share would be half of it, 1770 s.
@@ -79,10 +78,10 @@ TEST_F(RunQemuLimitTest, APowerCutsBootsHaveWhatIsLeft) {
   env_ = "TEST_TIMEOUT=3600 FAKE_QEMU_STAYS_AT=dcfs_boot=1 ";
   flags_ = "--power-cut a,b ";
   int status = -1;
-  const std::string out =
+  std::string out =
       Run("boot.sh", absl::StrCat("DCFS-POWER-CUT-NOW\n", kPassed), &status);
   EXPECT_EQ(status, 0) << out;
-  const std::vector<int> limits = Limits(out);
+  std::vector<int> limits = Limits(out);
   ASSERT_EQ(limits.size(), 4u) << out;
   for (int limit : limits) {
     EXPECT_LE(limit, kWholeLimit) << out;
@@ -118,7 +117,7 @@ TEST_F(RunQemuLimitTest, NoBootIsStartedWithTheLimitUsedUp) {
 // started, and the test is a suspected hang, not a failure of the checks
 // after the cut.
 TEST_F(RunQemuLimitTest, APowerCutsSecondBootIsNotStartedWithNoTimeLeft) {
-  const std::filesystem::path clock = work_ / "clock";
+  std::filesystem::path clock = work_ / "clock";
   std::string readings;
   for (int second = 0; second < kReadings; ++second) {
     absl::StrAppend(&readings, second * kSecondsPerReading, "\n");
@@ -126,12 +125,12 @@ TEST_F(RunQemuLimitTest, APowerCutsSecondBootIsNotStartedWithNoTimeLeft) {
   std::ofstream(clock) << readings;
   env_ = absl::StrCat(
       "TEST_TIMEOUT=3600 FAKE_QEMU_STAYS_AT=dcfs_boot=1 FAKE_CLOCK_FILE=",
-      clock.string(), " FAKE_CLOCK_PROBE=", getenv("DCFS_PRESSURE_PROBE"),
+      clock.string(), " FAKE_CLOCK_PROBE=", Variable("DCFS_PRESSURE_PROBE"),
       " DCFS_PRESSURE_PROBE=",
-      std::filesystem::absolute(getenv("FAKE_CLOCK")).string(), " ");
+      std::filesystem::absolute(Variable("FAKE_CLOCK")).string(), " ");
   flags_ = "--power-cut a,b ";
   int status = -1;
-  const std::string out =
+  std::string out =
       Run("boot.sh", absl::StrCat("DCFS-POWER-CUT-NOW\n", kPassed), &status);
   EXPECT_NE(status, 0) << out;
   // Boot 1 of the first scenario alone ran, with the 1540 s left then.
@@ -154,22 +153,22 @@ TEST_F(RunQemuLimitTest, APowerCutsSecondBootIsNotStartedWithNoTimeLeft) {
 // file each, holds a stand-in for every command run-qemu.sh runs by name and
 // for date(1); none is run, and the boots have the limit as they had it.
 TEST_F(RunQemuLimitTest, NoCommandIsTakenFromPath) {
-  const std::filesystem::path bin = work_ / "bin";
-  const std::filesystem::path markers = work_ / "markers";
+  std::filesystem::path bin = work_ / "bin";
+  std::filesystem::path markers = work_ / "markers";
   std::filesystem::create_directories(bin);
   std::filesystem::create_directories(markers);
   std::vector<std::string> names = HostToolNames();
-  names.push_back("date");
+  names.emplace_back("date");
   for (const std::string &name : names) {
     std::filesystem::create_symlink(
-        std::filesystem::absolute(getenv("FAKE_TOOL")), bin / name);
+        std::filesystem::absolute(Variable("FAKE_TOOL")), bin / name);
   }
   env_ = absl::StrCat("TEST_TIMEOUT=3600 FAKE_QEMU_STAYS_AT=dcfs_boot=1 ",
                       "FAKE_TOOL_MARKERS=", markers.string(),
                       " PATH=", bin.string(), ":$PATH ");
   flags_ = "--power-cut a,b ";
   int status = -1;
-  const std::string out =
+  std::string out =
       Run("boot.sh", absl::StrCat("DCFS-POWER-CUT-NOW\n", kPassed), &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_EQ(Limits(out).size(), 4u) << out;
@@ -184,6 +183,9 @@ TEST_F(RunQemuLimitTest, NoCommandIsTakenFromPath) {
 // the limit was met by its exit status: 124 from coreutils, 143 from busybox
 // (the declared one the scripts are to move to, row F1523). Either is a
 // suspected hang; any other failure of QEMU is a failure.
+constexpr int kCoreutilsTimeoutStatus = 124;
+constexpr int kBusyboxTimeoutStatus = 143;
+
 class RunQemuTimeoutStatusTest : public RunQemuLimitTest,
                                  public testing::WithParamInterface<int> {
  protected:
@@ -192,25 +194,28 @@ class RunQemuTimeoutStatusTest : public RunQemuLimitTest,
   std::string RunWithTimeoutExiting(int status) {
     env_ = absl::StrCat(
         "TEST_TIMEOUT=3600 FAKE_TIMEOUT_STATUS=", status, " DCFS_HOST_TOOLS=",
-        HostToolsWith({{"timeout", getenv("FAKE_TIMEOUT")}}), " ");
+        HostToolsWith({{"timeout", Variable("FAKE_TIMEOUT")}}), " ");
     int exit_status = -1;
-    const std::string out = Run("boot.sh", "", &exit_status);
+    std::string out = Run("boot.sh", "", &exit_status);
     EXPECT_NE(exit_status, 0) << out;
     return out;
   }
 };
 
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(RunQemuTimeoutStatusTest, IsTheGuestsLimit) {
-  const std::string out = RunWithTimeoutExiting(GetParam());
+  std::string out = RunWithTimeoutExiting(GetParam());
   EXPECT_TRUE(absl::StrContains(out, "== RESULT: HANG-SUSPECTED (guest limit"))
       << out;
 }
 
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
 INSTANTIATE_TEST_SUITE_P(CoreutilsAndBusybox, RunQemuTimeoutStatusTest,
-                         testing::Values(124, 143));
+                         testing::Values(kCoreutilsTimeoutStatus,
+                                         kBusyboxTimeoutStatus));
 
 TEST_F(RunQemuTimeoutStatusTest, AnotherStatusIsAFailureNotAHang) {
-  const std::string out = RunWithTimeoutExiting(1);
+  std::string out = RunWithTimeoutExiting(1);
   EXPECT_TRUE(absl::StrContains(out, "== RESULT: FAIL")) << out;
   EXPECT_FALSE(absl::StrContains(out, "HANG-SUSPECTED")) << out;
 }
@@ -220,7 +225,7 @@ TEST_F(RunQemuTimeoutStatusTest, AnotherStatusIsAFailureNotAHang) {
 TEST_F(RunQemuLimitTest, ALimitIsNeverNone) {
   env_ = "TEST_TIMEOUT=3600 DCFS_RUN_DEADLINE=1 ";
   int status = -1;
-  const std::string out = Run("boot.sh", kPassed, &status);
+  std::string out = Run("boot.sh", kPassed, &status);
   EXPECT_EQ(Limits(out), std::vector<int>{1}) << out;
 }
 
@@ -229,7 +234,7 @@ TEST_F(RunQemuLimitTest, AnExplicitTimeoutIsEachBoots) {
   env_ = "TEST_TIMEOUT=3600 TIMEOUT=77 ";
   flags_ = "--boots 2 ";
   int status = -1;
-  const std::string out = Run("boot.sh", kPassed, &status);
+  std::string out = Run("boot.sh", kPassed, &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_EQ(Limits(out), (std::vector<int>{77, 77})) << out;
 }

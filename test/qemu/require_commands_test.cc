@@ -4,10 +4,9 @@
 // command, then with names that all are. It must report the missing name in
 // the exact `TEST guest-commands FAIL` line and set FAILED=1 (the guest's
 // exit status). Environment, from BUILD.bazel: BUSYBOX, LIB_SH.
-#include <stdlib.h>
-
-#include <optional>
+#include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status_matchers.h"
@@ -16,6 +15,8 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/busybox_shell.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace dcfs {
 namespace {
@@ -25,10 +26,13 @@ using ::testing::Eq;
 class RequireCommandsTest : public testing::Test {
  protected:
   void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(testonly::Environment environment,
+                         testonly::EnvironmentOfThisProcess());
+    lib_sh_ = environment.Get("LIB_SH").value_or("");
     // No applets: the PATH holds two commands that exist and nothing else.
     ASSERT_OK_AND_ASSIGN(testonly::BusyboxShell shell,
                          testonly::BusyboxShell::Create({}));
-    shell_.emplace(std::move(shell));
+    shell_ = std::make_unique<testonly::BusyboxShell>(std::move(shell));
     ASSERT_THAT(shell_->AddCommand("present-a", "exit 0\n"),
                 absl_testing::IsOk());
     ASSERT_THAT(shell_->AddCommand("present-b", "exit 0\n"),
@@ -38,7 +42,7 @@ class RequireCommandsTest : public testing::Test {
   // Runs require_commands NAME... from the real lib.sh in a fresh sh whose
   // PATH is only the work directory's bin; its output and "FAILED=<n>".
   std::string Run(const std::vector<std::string> &names) {
-    std::vector<std::string> args = {getenv("LIB_SH")};
+    std::vector<std::string> args = {lib_sh_};
     args.insert(args.end(), names.begin(), names.end());
     absl::StatusOr<std::string> out = shell_->Output(R"(
     FAILED=0
@@ -53,7 +57,8 @@ class RequireCommandsTest : public testing::Test {
     return out.ok() ? *out : "";
   }
 
-  std::optional<testonly::BusyboxShell> shell_;
+  std::string lib_sh_;
+  std::unique_ptr<testonly::BusyboxShell> shell_;
 };
 
 TEST_F(RequireCommandsTest, MissingCommandsAreNamedAndFailTheRun) {

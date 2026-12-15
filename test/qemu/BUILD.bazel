@@ -1667,7 +1667,14 @@ cc_test(
         "TESTUTIL": "$(rootpath //tools:testutil)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = ["@googletest//:gtest_main"],
+    deps = [
+        ":environment",
+        ":environment_of_this_process",
+        "//dcfs:syscalls_process",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # Step 26.17: run-qemu.sh prints a run's CPU time as context and the disks'
@@ -3551,6 +3558,8 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
+        ":environment",
+        ":environment_of_this_process",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -4038,6 +4047,11 @@ cc_binary(
     testonly = 1,
     srcs = ["fake_tool.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":environment",
+        ":environment_of_this_process",
+        "@absl//absl/status:statusor",
+    ],
 )
 
 cc_binary(
@@ -4045,6 +4059,11 @@ cc_binary(
     testonly = 1,
     srcs = ["fake_taskset.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":environment",
+        ":environment_of_this_process",
+        "@absl//absl/status:statusor",
+    ],
 )
 
 cc_binary(
@@ -4071,6 +4090,8 @@ cc_library(
     deps = [
         ":environment",
         ":environment_of_this_process",
+        ":spawn",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest",
     ],
@@ -4196,6 +4217,9 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":environment",
+        ":environment_of_this_process",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -4312,6 +4336,8 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":run_qemu_fake",
+        ":spawn",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -4327,6 +4353,10 @@ cc_test(
     env = {"BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":environment",
+        ":environment_of_this_process",
+        ":spawn",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -4723,6 +4753,8 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
+        ":environment",
+        ":environment_of_this_process",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -4906,7 +4938,14 @@ cc_test(
     data = ["guest/strace_lib.sh"],
     env = {"STRACE_LIB": "$(rootpath guest/strace_lib.sh)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = ["@googletest//:gtest_main", "@absl//absl/strings"],
+    deps = [
+        ":environment",
+        ":environment_of_this_process",
+        ":spawn",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # ---- Step 7.2: the coverage pipeline's self-check ------------------------
@@ -5355,6 +5394,10 @@ cc_test(
     env = {"BUILD_FILE": "$(rootpath BUILD.bazel)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":environment",
+        ":environment_of_this_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -5384,6 +5427,10 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":environment",
+        ":environment_of_this_process",
+        ":spawn",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],

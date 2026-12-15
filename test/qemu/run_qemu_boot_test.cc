@@ -3,6 +3,7 @@
 // message for a serial log with no MEM line (pressure_probe --boot-check).
 // The messages of a guest that died while booting are those of
 // run_qemu_verdict_cc_test. A fake qemu (fake_qemu.cc) prints the canned log.
+#include <cstddef>
 #include <string>
 #include <string_view>
 
@@ -22,7 +23,7 @@ constexpr std::string_view kMemLine =
 
 TEST_F(RunQemuBootTest, AnOomLineFailsTheRunWhateverElseItSaid) {
   int status = -1;
-  const std::string out = Run(
+  std::string out = Run(
       "boot.sh",
       absl::StrCat(kMemLine, "MEM-OOM: Out of memory: Killed process 4 (x)\n",
                    "ALL-TESTS-PASSED\n"),
@@ -37,12 +38,15 @@ TEST_F(RunQemuBootTest, AnOomLineFailsTheRunWhateverElseItSaid) {
 }
 
 TEST_F(RunQemuBootTest, OnlyTheFirstTenOomLinesAreShown) {
+  constexpr int kLinesLogged = 12;  // more than the ten shown
   std::string log(kMemLine);
-  for (int i = 0; i < 12; ++i) absl::StrAppend(&log, "MEM-OOM: line ", i, "\n");
+  for (int i = 0; i < kLinesLogged; ++i) {
+    absl::StrAppend(&log, "MEM-OOM: line ", i, "\n");
+  }
   int status = -1;
   std::string out = Run("boot.sh", log, &status);
   // The lines of the message, not the log that follows it.
-  const size_t from = out.find("the guest ran out of memory");
+  size_t from = out.find("the guest ran out of memory");
   out = out.substr(
       from, out.find("run-qemu.sh: raise this test's mem=", from) - from);
   EXPECT_TRUE(absl::StrContains(out, "MEM-OOM: line 9\n")) << out;
@@ -51,7 +55,7 @@ TEST_F(RunQemuBootTest, OnlyTheFirstTenOomLinesAreShown) {
 
 TEST_F(RunQemuBootTest, ALogWithNoMemLineSaysSo) {
   int status = -1;
-  const std::string out = Run("boot.sh", "ALL-TESTS-PASSED\n", &status);
+  std::string out = Run("boot.sh", "ALL-TESTS-PASSED\n", &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(
       out, "no MEM line in the serial log (guest/init's memory sampler)"))

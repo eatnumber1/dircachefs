@@ -159,7 +159,10 @@ def guest_margin_test(name, floor_mb, pins):
         },
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         deps = [
+            ":environment",
+            ":environment_of_this_process",
             ":guest_margin",
+            "@absl//absl/algorithm:container",
             "@absl//absl/status:statusor",
             "@absl//absl/strings",
             "@googletest//:gtest_main",

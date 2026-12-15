@@ -6,8 +6,6 @@
 // (xfstests.bzl); this checks that BUILD.bazel starts no xfstests guest script
 // any other way (a qemu_test, or a macro of its own), and that the macro is
 // used for the shards at all. Environment, from BUILD.bazel: BUILD_FILE.
-#include <stdlib.h>
-
 #include <cstddef>
 #include <fstream>
 #include <iterator>
@@ -20,8 +18,11 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace dcfs {
 namespace {
@@ -40,8 +41,8 @@ struct Scan {
 // line belongs to: the last line that starts a call at column 0 or in a list
 // comprehension ("[name(").
 Scan ScanBuildFile(const std::string &contents) {
-  static const std::regex call_start(R"(^\[?[a-z_]+\()");
-  static const std::regex xfstests_script(
+  static const std::regex kCallStart(R"(^\[?[a-z_]+\()");
+  static const std::regex kXfstestsScript(
       R"re(guest_script *= *"guest/xfstests)re");
   Scan scan;
   std::string call;
@@ -49,11 +50,11 @@ Scan ScanBuildFile(const std::string &contents) {
   for (std::string_view text : absl::StrSplit(contents, '\n')) {
     std::string line(text);
     ++line_number;
-    if (std::regex_search(line, call_start)) {
+    if (std::regex_search(line, kCallStart)) {
       call = line.substr(0, line.find('('));
       if (absl::StartsWith(call, "[")) call.erase(0, 1);
     }
-    if (!std::regex_search(line, xfstests_script)) continue;
+    if (!std::regex_search(line, kXfstestsScript)) continue;
     if (call == "xfstests_test") {
       ++scan.macro_calls;
     } else {
@@ -67,8 +68,11 @@ Scan ScanBuildFile(const std::string &contents) {
 class XfstestsTagsTest : public testing::Test {
  protected:
   void SetUp() override {
-    std::ifstream in(getenv("BUILD_FILE"));
-    ASSERT_TRUE(in.is_open()) << getenv("BUILD_FILE");
+    ASSERT_OK_AND_ASSIGN(testonly::Environment environment,
+                         testonly::EnvironmentOfThisProcess());
+    std::string build_file = environment.Get("BUILD_FILE").value_or("");
+    std::ifstream in(build_file);
+    ASSERT_TRUE(in.is_open()) << build_file;
     std::string contents((std::istreambuf_iterator<char>(in)),
                          std::istreambuf_iterator<char>());
     scan_ = ScanBuildFile(contents);

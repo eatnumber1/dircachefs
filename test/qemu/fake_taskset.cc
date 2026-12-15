@@ -7,19 +7,35 @@
 #include <unistd.h>
 
 #include <cstdio>
-#include <cstdlib>
 #include <fstream>
+#include <string>
 #include <string_view>
 
+#include "absl/status/statusor.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
+
+namespace {
+
+constexpr int kCommandIndex = 3;  // argv: name, -c, LIST, COMMAND...
+constexpr int kUsageExit = 64;
+constexpr int kNotRunExit = 127;
+
+}  // namespace
+
 int main(int argc, char **argv) {
-  const char *record = std::getenv("TASKSET_ARGS");
-  if (argc < 4 || std::string_view(argv[1]) != "-c" || record == nullptr) {
-    std::fputs("usage: TASKSET_ARGS=FILE fake_taskset -c LIST COMMAND...\n",
-               stderr);
-    return 64;
+  absl::StatusOr<dcfs::testonly::Environment> environment =
+      dcfs::testonly::EnvironmentOfThisProcess();
+  std::string record =
+      environment.ok() ? environment->Get("TASKSET_ARGS").value_or("") : "";
+  if (argc <= kCommandIndex || std::string_view(argv[1]) != "-c" ||
+      record.empty()) {
+    (void)std::fputs(
+        "usage: TASKSET_ARGS=FILE fake_taskset -c LIST COMMAND...\n", stderr);
+    return kUsageExit;
   }
   std::ofstream(record) << argv[1] << ' ' << argv[2] << '\n';
-  execvp(argv[3], argv + 3);
-  std::perror(argv[3]);
-  return 127;
+  execvp(argv[kCommandIndex], argv + kCommandIndex);
+  std::perror(argv[kCommandIndex]);
+  return kNotRunExit;
 }

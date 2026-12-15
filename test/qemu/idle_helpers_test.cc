@@ -8,22 +8,40 @@
 //                     absence, as idle.sh has it.
 // The environment names the files: IDLE_HELPERS_BUSYBOX, IDLE_HELPERS_LIB and
 // IDLE_HELPERS_IDLE.
-#include <cstdio>
-#include <cstdlib>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
 
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/spawn.h"
 
 namespace {
 
 namespace fs = std::filesystem;
 
-std::string ReadFile(const char *path) {
+// What the test's own environment holds for `name` (BUILD.bazel's env).
+std::string Variable(std::string_view name) {
+  absl::StatusOr<dcfs::testonly::Environment> environment =
+      dcfs::testonly::EnvironmentOfThisProcess();
+  EXPECT_TRUE(environment.ok()) << environment.status();
+  if (!environment.ok()) return "";
+  std::optional<std::string> value = environment->Get(name);
+  EXPECT_TRUE(value.has_value()) << name << " is not in the environment";
+  return value.value_or("");
+}
+
+std::string ReadFile(const std::string &path) {
   std::ostringstream text;
   text << std::ifstream(path).rdbuf();
   return text.str();
@@ -31,28 +49,29 @@ std::string ReadFile(const char *path) {
 
 // The text of the function `name` of `script`, as the guest runs it.
 std::string Function(const std::string &script, const std::string &name) {
-  const size_t begin = script.find("\n" + name + "() {");
+  constexpr std::string_view kClose = "\n}\n";
+  size_t begin = script.find("\n" + name + "() {");
   EXPECT_NE(begin, std::string::npos) << name;
   if (begin == std::string::npos) return "";
-  const size_t end = script.find("\n}\n", begin);
-  return script.substr(begin, end + 3 - begin) + "\n";
+  size_t end = script.find(kClose, begin);
+  return script.substr(begin, end + kClose.size() - begin) + "\n";
 }
 
 class IdleHelpersTest : public testing::Test {
  protected:
   void SetUp() override {
-    work_ = fs::path(getenv("TEST_TMPDIR")) / "guest";
+    work_ = fs::path(Variable("TEST_TMPDIR")) / "guest";
     fs::create_directories(work_);
-    for (const char *applet :
+    for (std::string_view applet :
          {"sh", "grep", "readlink", "mkfifo", "ls", "wc"}) {
-      fs::create_symlink(fs::absolute(getenv("IDLE_HELPERS_BUSYBOX")),
+      fs::create_symlink(fs::absolute(Variable("IDLE_HELPERS_BUSYBOX")),
                          work_ / applet);
     }
   }
 
   void TearDown() override { fs::remove_all(work_); }
 
-  void Write(const char *name, const std::string &text) {
+  void Write(std::string_view name, const std::string &text) {
     std::ofstream(work_ / name) << text;
   }
 
@@ -60,24 +79,23 @@ class IdleHelpersTest : public testing::Test {
   // text of idle.sh's io_counts, run by the guest's sh with its tools only.
   std::string Run(const std::string &commands) {
     std::ofstream(work_ / "run.sh")
-        << ". " << fs::absolute(getenv("IDLE_HELPERS_LIB")).string() << "\n"
+        << ". " << fs::absolute(Variable("IDLE_HELPERS_LIB")).string() << "\n"
         << "echo START\n"
         << commands << "\n";
-    const std::string command = absl::StrCat(
-        "/usr/bin/env -i PATH=", work_.string(), " ", (work_ / "sh").string(),
-        " ", (work_ / "run.sh").string(), " 2>&1");
-    FILE *pipe = popen(command.c_str(), "r");
-    if (pipe == nullptr) {
-      ADD_FAILURE() << "popen failed";
+    // The guest's tools only: the work directory is the whole PATH.
+    std::vector<std::string> argv = {"sh", (work_ / "run.sh").string()};
+    absl::StatusOr<dcfs::testonly::SpawnResult> result = dcfs::testonly::Spawn(
+        (work_ / "sh").string(), argv,
+        {.environment =
+             std::vector<std::pair<std::string, std::string>>{
+                 {"PATH", work_.string()}},
+         .replace_environment = true});
+    if (!result.ok()) {
+      ADD_FAILURE() << "spawn failed: " << result.status();
       return "";
     }
-    std::string output;
-    char buffer[4096];
-    while (size_t got = fread(buffer, 1, sizeof buffer, pipe)) {
-      output.append(buffer, got);
-    }
-    pclose(pipe);
-    return output.substr(output.find("START\n") + 6);
+    constexpr std::string_view kStart = "START\n";
+    return result->output.substr(result->output.find(kStart) + kStart.size());
   }
 
   fs::path work_;
@@ -87,7 +105,7 @@ class IdleHelpersTest : public testing::Test {
 // through COUNTERS.tmp renamed over COUNTERS, and holds that descriptor
 // meanwhile: a count taken then must not see it (release_leak's no-fd-leak).
 TEST_F(IdleHelpersTest, TheCountersFileIsNoDaemonDescriptor) {
-  const std::string counters = (work_ / "counters").string();
+  std::string counters = (work_ / "counters").string();
   EXPECT_EQ(Run(absl::StrCat("DCFS_COUNTERS_FILE=", counters,
                              "; a=$(daemon_fd_count $$); exec 7>", counters,
                              ".tmp 8>", counters,
@@ -100,7 +118,7 @@ TEST_F(IdleHelpersTest, ALinkedNodeNamesTheKernelsDisk) {
   Write("ubdb", "");
   Write("vdc", "");
   fs::create_symlink("ubdb", work_ / "vdb");
-  const std::string dir = work_.string();
+  std::string dir = work_.string();
   EXPECT_EQ(Run("disk_kernel_name " + dir + "/vdb; echo rc=$?"),
             "ubdb\nrc=0\n");
   EXPECT_EQ(Run("disk_kernel_name " + dir + "/vdc; echo rc=$?"), "vdc\nrc=0\n");
@@ -117,7 +135,7 @@ TEST_F(IdleHelpersTest, TheStateDIsBlockedInTheKernel) {
   Write("d", "Name:\tmount.dcfs\nState:\tD (disk sleep)\nTgid:\t5\n");
   Write("s", "Name:\tmount.dcfs\nState:\tS (sleeping)\nTgid:\t5\n");
   Write("r", "Name:\tmount.dcfs\nState:\tR (running)\nTgid:\t5\n");
-  const std::string dir = work_.string();
+  std::string dir = work_.string();
   EXPECT_EQ(Run("blocked_in_kernel " + dir + "/d; echo rc=$?"), "rc=0\n");
   EXPECT_EQ(Run("blocked_in_kernel " + dir + "/s; echo rc=$?"), "rc=1\n");
   EXPECT_EQ(Run("blocked_in_kernel " + dir + "/r; echo rc=$?"), "rc=1\n");
@@ -125,8 +143,9 @@ TEST_F(IdleHelpersTest, TheStateDIsBlockedInTheKernel) {
 
 // quiesce_daemon waits on it.
 TEST_F(IdleHelpersTest, QuiesceDaemonWaitsForTheStateD) {
-  EXPECT_THAT(Function(ReadFile(getenv("IDLE_HELPERS_LIB")), "quiesce_daemon"),
-              testing::HasSubstr("blocked_in_kernel \"/proc/$1/status\""));
+  EXPECT_THAT(
+      Function(ReadFile(Variable("IDLE_HELPERS_LIB")), "quiesce_daemon"),
+      testing::HasSubstr("blocked_in_kernel \"/proc/$1/status\""));
 }
 
 // io_counts of idle.sh over a canned /proc/diskstats: the reads and writes of
@@ -137,9 +156,9 @@ TEST_F(IdleHelpersTest, TheCountersOfTheDiskOrAFailure) {
         "   8       0 ubda 10 0 100 5 20 0 200 7 0 3 3\n"
         "   8      17 ubdb1 99 0 1 2 98 0 3 4 0 5 6\n"
         "   8      16 ubdb 47 0 1 2 210 0 3 4 0 5 6\n");
-  const std::string io_counts =
-      Function(ReadFile(getenv("IDLE_HELPERS_IDLE")), "io_counts");
-  const std::string stats = work_.string() + "/diskstats";
+  std::string io_counts =
+      Function(ReadFile(Variable("IDLE_HELPERS_IDLE")), "io_counts");
+  std::string stats = work_.string() + "/diskstats";
   EXPECT_EQ(Run(io_counts + "DEV=ubdb; io_counts " + stats + "; echo rc=$?"),
             "47 210\nrc=0\n");
   EXPECT_EQ(Run(io_counts + "DEV=ubdz; io_counts " + stats + "; echo rc=$?"),
@@ -153,10 +172,10 @@ TEST_F(IdleHelpersTest, TheCountersOfTheDiskOrAFailure) {
 // first reader has seen its end of file), so the lines are never read as one
 // stream; it spins on /proc, it does not sleep.
 TEST_F(IdleHelpersTest, ARequestInFlightIsWaitedOutNotAFailure) {
-  const std::string stats = work_.string() + "/stats";
-  const std::string busy = "8 16 ubdb 47 0 1 2 210 0 3 4 1 5 6";
-  const std::string quiet = "8 16 ubdb 48 0 1 2 211 0 3 4 0 5 6";
-  EXPECT_EQ(Run(Function(ReadFile(getenv("IDLE_HELPERS_IDLE")), "io_counts") +
+  std::string stats = work_.string() + "/stats";
+  std::string busy = "8 16 ubdb 47 0 1 2 210 0 3 4 1 5 6";
+  std::string quiet = "8 16 ubdb 48 0 1 2 211 0 3 4 0 5 6";
+  EXPECT_EQ(Run(Function(ReadFile(Variable("IDLE_HELPERS_IDLE")), "io_counts") +
                 "mkfifo " + stats + "\n{ echo '" + busy + "' >" + stats +
                 "; while ls -l /proc/[0-9]*/fd 2>/dev/null | grep -q '> " +
                 stats + "$'; do :; done; echo '" + quiet + "' >" + stats +

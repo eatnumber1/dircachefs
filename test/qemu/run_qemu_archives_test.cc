@@ -4,38 +4,46 @@
 // the order given, with the digest of each in the serial log and of the whole.
 // A fake qemu (fake_qemu.cc) stands for the guest; nothing here needs root or
 // a kernel. Environment, from BUILD.bazel: RUN_QEMU, FAKE_QEMU.
-#include <cstdio>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <vector>
 
-#include "absl/strings/match.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/run_qemu_fake.h"
+#include "test/qemu/spawn.h"
 
 namespace dcfs::testonly {
 namespace {
 
 using ::testing::HasSubstr;
 
+// The digits of a SHA-256 digest in hex.
+constexpr size_t kHexDigits = 64;
+
 class RunQemuArchivesTest : public RunQemuFake {
  protected:
   // The hex digest of `bytes`, as sha256sum prints it.
   std::string Digest(std::string_view bytes) {
-    const std::filesystem::path file = work_ / "digest-input";
+    std::filesystem::path file = work_ / "digest-input";
     std::ofstream(file, std::ios::binary) << bytes;
-    FILE *pipe = popen(absl::StrCat("sha256sum <", file.string()).c_str(), "r");
-    char hex[65] = {};
-    EXPECT_NE(pipe, nullptr);
-    if (pipe != nullptr) {
-      EXPECT_EQ(fread(hex, 1, 64, pipe), 64u);
-      pclose(pipe);
-    }
-    return hex;
+    // The host's own sha256sum: the declared busybox's applet.
+    std::filesystem::path tool =
+        std::filesystem::absolute(Variable("DCFS_HOST_TOOLS")).parent_path() /
+        "sha256sum";
+    absl::StatusOr<SpawnResult> result =
+        Spawn(tool.string(), std::vector<std::string>{"sha256sum"},
+              {.capture = SpawnCapture::kStdout, .stdin_file = file.string()});
+    EXPECT_TRUE(result.ok()) << result.status();
+    // "<64 hex digits>  -\n"
+    return result.ok() ? result->output.substr(0, kHexDigits) : "";
   }
 
   std::string Serial() {
@@ -52,7 +60,7 @@ class RunQemuArchivesTest : public RunQemuFake {
     std::ofstream(work_ / "scripts.cpio.gz", std::ios::binary) << "SCRIPTS";
     flags_ = absl::StrCat(flags, " ");
     int status = -1;
-    const std::string out =
+    std::string out =
         Run("boot.sh",
             "MEM total=268435456 min_avail=200000000 peak_used=50000000 "
             "peak_shmem=1000000\nALL-TESTS-PASSED\n",
@@ -65,7 +73,7 @@ class RunQemuArchivesTest : public RunQemuFake {
 };
 
 TEST_F(RunQemuArchivesTest, TheScriptsFollowTheModules) {
-  const std::string serial =
+  std::string serial =
       Boot(absl::StrCat("--modules ", Path("modules.cpio.gz"), " --scripts ",
                         Path("scripts.cpio.gz")));
   EXPECT_THAT(serial, HasSubstr(absl::StrCat("sha256 initramfs ",
@@ -79,7 +87,7 @@ TEST_F(RunQemuArchivesTest, TheScriptsFollowTheModules) {
 }
 
 TEST_F(RunQemuArchivesTest, TheOrderIsTheOrderGiven) {
-  const std::string serial =
+  std::string serial =
       Boot(absl::StrCat("--scripts ", Path("scripts.cpio.gz"), " --modules ",
                         Path("modules.cpio.gz")));
   EXPECT_THAT(serial, HasSubstr(absl::StrCat("sha256 initramfs ",
@@ -87,7 +95,7 @@ TEST_F(RunQemuArchivesTest, TheOrderIsTheOrderGiven) {
 }
 
 TEST_F(RunQemuArchivesTest, ScriptsAloneAreAppendedToo) {
-  const std::string serial =
+  std::string serial =
       Boot(absl::StrCat("--scripts ", Path("scripts.cpio.gz")));
   EXPECT_THAT(serial, HasSubstr(absl::StrCat("sha256 initramfs ",
                                              Digest("SCRIPTS"), " ")));

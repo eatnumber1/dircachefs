@@ -10,9 +10,7 @@
 // a rule's arguments changes the numbers the parsing finds).
 #include "test/qemu/guest_margin.h"
 
-#include <algorithm>
-#include <cstdint>
-#include <cstdlib>
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -22,6 +20,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
@@ -29,24 +28,27 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "gtest/gtest.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace dcfs::guest_margin {
 namespace {
 
-std::string Env(const char *name) {
-  const char *value = std::getenv(name);
-  return value == nullptr ? "" : value;
+std::string Env(std::string_view name) {
+  absl::StatusOr<testonly::Environment> environment =
+      testonly::EnvironmentOfThisProcess();
+  EXPECT_TRUE(environment.ok()) << environment.status();
+  return environment.ok() ? environment->Get(name).value_or("") : "";
 }
 
 std::string ReadFile(const std::string &path) {
   std::ifstream in(path, std::ios::binary);
-  return std::string(std::istreambuf_iterator<char>(in),
-                     std::istreambuf_iterator<char>());
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 TEST(GuestMarginTest, EveryGuestHasRoomForWhatItUnpacks) {
   std::string sizes_text;
-  const std::string suffix = ".unpacked";
+  std::string suffix = ".unpacked";
   for (std::string_view path :
        absl::StrSplit(Env("GUEST_MARGIN_SIZES"), ' ', absl::SkipEmpty())) {
     std::string name = std::filesystem::path(path).filename().string();
@@ -55,23 +57,23 @@ TEST(GuestMarginTest, EveryGuestHasRoomForWhatItUnpacks) {
         name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0)
         << path;
     name.resize(name.size() - suffix.size());
-    const std::string text = ReadFile(std::string(path));
-    const std::vector<std::string_view> fields =
+    std::string text = ReadFile(std::string(path));
+    std::vector<std::string_view> fields =
         absl::StrSplit(absl::StripAsciiWhitespace(text), ' ');
     ASSERT_EQ(fields.size(), 3) << path << " holds no size: " << text;
     absl::StrAppend(&sizes_text, name, "\t", absl::StrJoin(fields, "\t"), "\n");
   }
-  const absl::StatusOr<std::map<std::string, ArchiveSize>> sizes =
+  absl::StatusOr<std::map<std::string, ArchiveSize>> sizes =
       ParseSizes(sizes_text);
   ASSERT_TRUE(sizes.ok()) << sizes.status();
-  const absl::StatusOr<std::vector<Guest>> guests =
+  absl::StatusOr<std::vector<Guest>> guests =
       ParseGuests(ReadFile(Env("GUEST_MARGIN_TABLE")));
   ASSERT_TRUE(guests.ok()) << guests.status();
   ASSERT_FALSE(guests->empty()) << "no guest in the table";
   double floor_mb = 0;
   ASSERT_TRUE(absl::SimpleAtod(Env("GUEST_MARGIN_FLOOR_MB"), &floor_mb));
 
-  const Report report = CheckMargins(*guests, *sizes, kOverheads, floor_mb);
+  Report report = CheckMargins(*guests, *sizes, kOverheads, floor_mb);
   std::cout << report.rows.size() << " guests, the nearest first (floor "
             << floor_mb << " MB; files = pages the root tmpfs takes, of what "
             << "it may hold; sizes in 1e6 bytes):\n";
@@ -84,11 +86,11 @@ TEST(GuestMarginTest, EveryGuestHasRoomForWhatItUnpacks) {
 // The overheads were measured on one kernel: a new one needs them measured
 // again, and the cached verdict of this test must not outlive it.
 TEST(GuestMarginTest, TheKernelIsTheOneTheOverheadsWereMeasuredOn) {
-  const std::string config = ReadFile(Env("GUEST_MARGIN_KERNEL_CONFIG"));
-  const std::string_view mark = "# Linux/x86_64 ";
-  const size_t at = config.find(mark);
+  std::string config = ReadFile(Env("GUEST_MARGIN_KERNEL_CONFIG"));
+  std::string_view mark = "# Linux/x86_64 ";
+  size_t at = config.find(mark);
   ASSERT_NE(at, std::string::npos) << "no release in the kernel configuration";
-  const std::string release = config.substr(
+  std::string release = config.substr(
       at + mark.size(), config.find(' ', at + mark.size()) - at - mark.size());
   EXPECT_EQ(release, kMeasuredKernel)
       << "measure the overhead again on " << release
@@ -100,13 +102,13 @@ TEST(GuestMarginTest, TheKernelIsTheOneTheOverheadsWereMeasuredOn) {
 // The rows of a qemu_test guest and of a tla_trace_test one, as the
 // parsing of their rules' arguments finds them.
 TEST(GuestMarginTest, TheTableHasTheRowsOfPinnedGuests) {
-  const std::string table = ReadFile(Env("GUEST_MARGIN_TABLE"));
-  const std::vector<std::string_view> lines = absl::StrSplit(table, '\n');
+  std::string table = ReadFile(Env("GUEST_MARGIN_TABLE"));
+  std::vector<std::string_view> lines = absl::StrSplit(table, '\n');
   int pins = 0;
   for (std::string_view pin :
        absl::StrSplit(Env("GUEST_MARGIN_PINS"), '\n', absl::SkipEmpty())) {
     ++pins;
-    EXPECT_TRUE(std::find(lines.begin(), lines.end(), pin) != lines.end())
+    EXPECT_TRUE(absl::c_linear_search(lines, pin))
         << "no row " << pin << " in the table:\n"
         << table;
   }

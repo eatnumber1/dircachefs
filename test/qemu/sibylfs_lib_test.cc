@@ -7,10 +7,9 @@
 // names; no_out_of_band fails on an out-of-band warning. Verdicts and lists
 // are sibylfs_report_test's; the real tools are guest/sibylfs_selftest.sh's.
 // Environment, from BUILD.bazel: BUSYBOX, LIB_SH, SIBYLFS_LIB.
-#include <stdlib.h>
-
-#include <optional>
+#include <memory>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -18,12 +17,13 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/busybox_shell.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace dcfs {
 namespace {
@@ -43,7 +43,11 @@ class SibylfsLibTest : public testing::Test {
         testonly::BusyboxShell::Create({"awk", "basename", "cat", "cut",
                                         "dirname", "grep", "head", "sed", "sh",
                                         "sort", "tr", "uniq", "wc"}));
-    shell_.emplace(std::move(shell));
+    shell_ = std::make_unique<testonly::BusyboxShell>(std::move(shell));
+    ASSERT_OK_AND_ASSIGN(testonly::Environment environment,
+                         testonly::EnvironmentOfThisProcess());
+    lib_sh_ = environment.Get("LIB_SH").value_or("");
+    sibylfs_lib_ = environment.Get("SIBYLFS_LIB").value_or("");
   }
 
   // The function's stdout, then "rc=<status>"; stdin is `stdin_path`.
@@ -51,7 +55,7 @@ class SibylfsLibTest : public testing::Test {
                   const std::vector<std::string> &args,
                   const std::string &stdin_path = "") {
     absl::StatusOr<std::string> out = shell_->RunFunction(
-        getenv("LIB_SH"), {getenv("SIBYLFS_LIB")}, function, args, stdin_path);
+        lib_sh_, {sibylfs_lib_}, function, args, stdin_path);
     EXPECT_THAT(out, absl_testing::IsOk());
     return out.ok() ? *out : "";
   }
@@ -61,7 +65,7 @@ class SibylfsLibTest : public testing::Test {
   std::vector<std::string> Chosen(const std::string &selection) {
     std::string members =
         absl::StrCat("sibylfs_test_suite-0123/\n", kSuite, "\n");
-    for (const char *name :
+    for (std::string_view name :
          {"README.md", "open/", "open/g0-int.trace", "open/g1-int.trace",
           "open/g2-int.trace", "open/g3-int.trace", "open/g4-int.trace",
           "open/g5-int.trace", "open/adhoc_a-int.trace",
@@ -80,23 +84,27 @@ class SibylfsLibTest : public testing::Test {
     return lines;
   }
 
-  std::optional<testonly::BusyboxShell> shell_;
+  std::unique_ptr<testonly::BusyboxShell> shell_;
+  std::string lib_sh_;
+  std::string sibylfs_lib_;
 };
 
 TEST_F(SibylfsLibTest, ValidSelectionsAreAccepted) {
-  for (const char *spec : {"adhoc", "0/16", "15/16", "adhoc,3/16",
-                           "0/16,1/16,adhoc", "0/1", "07/10"}) {
-    EXPECT_THAT(Run("sibylfs_spec_valid", {spec}), EndsWith("rc=0\n"))
+  for (std::string_view spec : {"adhoc", "0/16", "15/16", "adhoc,3/16",
+                                "0/16,1/16,adhoc", "0/1", "07/10"}) {
+    EXPECT_THAT(Run("sibylfs_spec_valid", {std::string(spec)}),
+                EndsWith("rc=0\n"))
         << "the selection '" << spec << "' is accepted";
   }
 }
 
 TEST_F(SibylfsLibTest, InvalidSelectionsAreRefused) {
-  for (const char *spec :
+  for (std::string_view spec :
        {"", "adhoc_", "all", "16/16", "0/0", "1/0", "a/b", "1/", "/3", "-1/3",
         "1/2/3", "adhoc,16/16", "adhoc,,0/16", ",adhoc", "adhoc,", "adhoc 0/16",
         "0/16x"}) {
-    EXPECT_THAT(Run("sibylfs_spec_valid", {spec}), EndsWith("rc=1\n"))
+    EXPECT_THAT(Run("sibylfs_spec_valid", {std::string(spec)}),
+                EndsWith("rc=1\n"))
         << "the selection '" << spec << "' is refused";
   }
 }

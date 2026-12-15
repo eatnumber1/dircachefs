@@ -6,30 +6,59 @@
 // waiting for it, so a wait that gives up after a count of sleeps (sleep is a
 // no-op here), or that does not wait, goes on before the event and fails.
 #include <fcntl.h>
+// include-cleaner attributes kill and SIGKILL to this header, and mkdtemp to
+// <stdlib.h>, not <csignal> and <cstdlib> (docs/style.md, "A POSIX macro").
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <signal.h>
+// NOLINTNEXTLINE(modernize-deprecated-headers): mkdtemp is declared here.
+#include <stdlib.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
-#include <cstdlib>
+#include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <sstream>
 #include <string>
+#include <string_view>
+#include <system_error>
 #include <vector>
 
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/syscalls_process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace {
 
+using ::dcfs::testonly::Environment;
+using ::dcfs::testonly::EnvironmentOfThisProcess;
 using ::testing::HasSubstr;
 
-std::string Absolute(const char *variable) {
-  char *path = realpath(getenv(variable), nullptr);
-  std::string result = path == nullptr ? "" : path;
-  free(path);
-  return result;
+// The mode of the file a spawned process writes its output to.
+constexpr mode_t kOutputMode = 0644;
+
+// What the test's own environment holds for `variable` (BUILD.bazel's env).
+std::string Variable(std::string_view variable) {
+  absl::StatusOr<Environment> environment = EnvironmentOfThisProcess();
+  EXPECT_TRUE(environment.ok()) << environment.status();
+  if (!environment.ok()) return "";
+  std::optional<std::string> value = environment->Get(variable);
+  EXPECT_TRUE(value.has_value()) << variable << " is not in the environment";
+  return value.value_or("");
+}
+
+// The real path of the file `variable` names; empty if there is none.
+std::string Absolute(std::string_view variable) {
+  std::error_code error;
+  std::filesystem::path real =
+      std::filesystem::canonical(Variable(variable), error);
+  return error ? "" : real.string();
 }
 
 std::string Read(const std::string &path) {
@@ -43,25 +72,32 @@ void Write(const std::string &path, const std::string &text) {
   std::ofstream(path) << text;
 }
 
-// Runs `argv` with `env` added, its output in `output` (or discarded).
+// Runs `argv` (argv[0] is the program's path) with `env` added to the test's
+// environment, its output in `output` (or discarded); its pid, or -1.
 pid_t Spawn(const std::vector<std::string> &argv,
             const std::map<std::string, std::string> &env,
             const std::string &output = "/dev/null") {
-  pid_t pid = fork();
-  if (pid != 0) return pid;
-  for (const auto &[name, value] : env) setenv(name.c_str(), value.c_str(), 1);
-  int fd = open(output.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
-  dup2(fd, 1);
-  dup2(fd, 2);
-  std::vector<char *> args;
-  for (const std::string &arg : argv)
-    args.push_back(const_cast<char *>(arg.c_str()));
-  args.push_back(nullptr);
-  execvp(args[0], args.data());
-  _exit(127);
+  absl::StatusOr<Environment> own = EnvironmentOfThisProcess();
+  EXPECT_TRUE(own.ok()) << own.status();
+  if (!own.ok()) return -1;
+  Environment merged = *own;
+  for (const auto &[name, value] : env) merged = merged.With(name, value);
+  std::vector<std::string> envp;
+  for (const auto &[name, value] : merged.Entries()) {
+    envp.push_back(absl::StrCat(name, "=", value));
+  }
+  std::vector<dcfs::syscalls::SpawnAction> actions = {
+      dcfs::syscalls::SpawnAction::Open(
+          STDOUT_FILENO, output, O_WRONLY | O_CREAT | O_TRUNC, kOutputMode),
+      dcfs::syscalls::SpawnAction::Dup2(STDOUT_FILENO, STDERR_FILENO)};
+  absl::StatusOr<pid_t> pid =
+      dcfs::syscalls::posix_spawn(argv[0], actions, argv, envp);
+  EXPECT_TRUE(pid.ok()) << pid.status();
+  return pid.ok() ? *pid : -1;
 }
 
 int Reap(pid_t pid) {
+  if (pid < 0) return -1;
   int status = 0;
   waitpid(pid, &status, 0);
   return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
@@ -75,8 +111,8 @@ class Waits : public ::testing::Test {
     ASSERT_TRUE(mkdir((dir_ + "/bin").c_str(), 0755) == 0);
     // The unit guests' initramfs has no testutil: the cases that run where
     // the e2e guests have it link it themselves.
-    for (const char *name : {"sleep", "sync", "strace", "flight_recorder",
-                             "reboot", "killall", "pidof", "tar"}) {
+    for (std::string_view name : {"sleep", "sync", "strace", "flight_recorder",
+                                  "reboot", "killall", "pidof", "tar"}) {
       Link(name);
     }
     env_ = {{"PATH", dir_ + "/bin:/usr/bin:/bin"},
@@ -87,15 +123,16 @@ class Waits : public ::testing::Test {
             {"STRACE_LIB", Absolute("STRACE_LIB")}};
   }
 
-  void Link(const char *name) {
+  void Link(std::string_view name) {
     ASSERT_EQ(symlink(Absolute("FAKE_TOOLS").c_str(),
-                      (dir_ + "/bin/" + name).c_str()),
+                      absl::StrCat(dir_, "/bin/", name).c_str()),
               0);
   }
 
   void TearDown() override {
     if (process_ > 0) kill(process_, SIGKILL);
-    system(("rm -rf " + dir_).c_str());
+    std::error_code error;
+    std::filesystem::remove_all(dir_, error);
   }
 
   // Waits, on the real testutil, until `text` is in waiting.log; false when
@@ -115,8 +152,8 @@ class Waits : public ::testing::Test {
 
   // The text of the init function or fragment from `from` to `to` (included
   // when `inclusive`).
-  std::string Init(const std::string &from, const std::string &to,
-                   bool inclusive) {
+  static std::string Init(const std::string &from, const std::string &to,
+                          bool inclusive) {
     std::string init = Read(Absolute("INIT"));
     size_t begin = init.find(from);
     EXPECT_NE(begin, std::string::npos) << from;
@@ -209,14 +246,13 @@ TEST_F(Waits, DumpProfrawWaitsForTheInstrumentedProcessToExit) {
   pid_t process = process_ = fork();
   if (process == 0) {
     int fd = open(env_["STOP_FIFO"].c_str(), O_RDWR);
-    char c;
+    char c = 0;
     if (read(fd, &c, 1) == 1) Write(dir_ + "/profile", "profile\n");
     _exit(0);
   }
   Write(dir_ + "/pid", std::to_string(process) + "\n");
   Write(dir_ + "/dump.sh", Init("dump_profraw() {\n", "\n}\n", true));
-  pid_t shell =
-      Bash("COV=\"$WORK/cov.tar\"; . \"$WORK/dump.sh\"; dump_profraw");
+  pid_t shell = Bash(R"(COV="$WORK/cov.tar"; . "$WORK/dump.sh"; dump_profraw)");
   ASSERT_TRUE(WaitsFor("waitexit", shell))
       << "dump_profraw finished with an instrumented process still running";
   ASSERT_EQ(write(stop, "go\n", 3), 3);

@@ -25,6 +25,11 @@ constexpr std::string_view kUnitPassed =
 constexpr std::string_view kMismatch =
     "skipped checks differ from expected_skips";
 
+// Shard counts and indexes the cases use.
+constexpr int kThreeShards = 3;
+constexpr int kFiveShards = 5;
+constexpr int kLastOfFive = 4;
+
 class RunQemuShardsTest : public RunQemuFake {
  protected:
   // The environment of shard `index` of `total`, as Bazel gives a test.
@@ -38,7 +43,8 @@ class RunQemuShardsTest : public RunQemuFake {
 
   std::string QemuArguments() {
     std::ifstream in(work_ / "qemu_args");
-    return std::string(std::istreambuf_iterator<char>(in), {});
+    return {std::istreambuf_iterator<char>(in),
+            std::istreambuf_iterator<char>()};
   }
 
   std::filesystem::path status_file_;
@@ -51,19 +57,19 @@ std::string Ran(std::string_view name) {
 }
 
 TEST_F(RunQemuShardsTest, AShardedRunTellsBazelItSupportsShardingAndPasses) {
-  Shard(1, 3);
+  Shard(1, kThreeShards);
   int status = -1;
-  const std::string out = Run("--unit", kUnitPassed, &status);
+  std::string out = Run("--unit", kUnitPassed, &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_TRUE(std::filesystem::exists(status_file_)) << out;
 }
 
 TEST_F(RunQemuShardsTest, TheGuestIsGivenItsShardAsGtestsVariables) {
-  Shard(1, 3);
+  Shard(1, kThreeShards);
   int status = -1;
-  const std::string out = Run("--unit", kUnitPassed, &status);
+  std::string out = Run("--unit", kUnitPassed, &status);
   EXPECT_EQ(status, 0) << out;
-  const std::string args = QemuArguments();
+  std::string args = QemuArguments();
   EXPECT_TRUE(absl::StrContains(args, " GTEST_TOTAL_SHARDS=3")) << args;
   EXPECT_TRUE(absl::StrContains(args, " GTEST_SHARD_INDEX=1")) << args;
 }
@@ -71,7 +77,7 @@ TEST_F(RunQemuShardsTest, TheGuestIsGivenItsShardAsGtestsVariables) {
 TEST_F(RunQemuShardsTest, AnUnshardedRunTouchesNothingAndGivesNoShard) {
   env_ = absl::StrCat("FAKE_QEMU_ARGS=", work_.string(), "/qemu_args ");
   int status = -1;
-  const std::string out = Run("--unit", kUnitPassed, &status);
+  std::string out = Run("--unit", kUnitPassed, &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_FALSE(absl::StrContains(QemuArguments(), "GTEST_")) << out;
   EXPECT_FALSE(absl::StrContains(out, "shard")) << out;
@@ -82,16 +88,16 @@ TEST_F(RunQemuShardsTest, ZeroShardsIsNoSharding) {
   env_ = absl::StrCat("TEST_TOTAL_SHARDS=0 FAKE_QEMU_ARGS=", work_.string(),
                       "/qemu_args ");
   int status = -1;
-  const std::string out = Run("--unit", kUnitPassed, &status);
+  std::string out = Run("--unit", kUnitPassed, &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_FALSE(absl::StrContains(QemuArguments(), "GTEST_")) << out;
 }
 
 // More shards than cases: gtest runs nothing in the last shards and exits 0.
 TEST_F(RunQemuShardsTest, AShardThatRunsNoCaseStillPasses) {
-  Shard(4, 5);
+  Shard(kLastOfFive, kFiveShards);
   int status = -1;
-  const std::string out =
+  std::string out =
       Run("--unit",
           absl::StrCat("[==========] Running 0 tests from 0 test suites.\n"
                        "[==========] 0 tests from 0 test suites ran. (0 ms "
@@ -105,9 +111,9 @@ TEST_F(RunQemuShardsTest, AShardThatRunsNoCaseStillPasses) {
 }
 
 TEST_F(RunQemuShardsTest, TheVerdictOfAPassNamesTheShardAsOneBasedOfTotal) {
-  Shard(1, 5);
+  Shard(1, kFiveShards);
   int status = -1;
-  const std::string out = Run("--unit", kUnitPassed, &status);
+  std::string out = Run("--unit", kUnitPassed, &status);
   EXPECT_TRUE(absl::StrContains(out, "== RESULT: PASS (")) << out;
   EXPECT_TRUE(absl::StrContains(out, "shard 2/5")) << out;
 }
@@ -115,7 +121,7 @@ TEST_F(RunQemuShardsTest, TheVerdictOfAPassNamesTheShardAsOneBasedOfTotal) {
 TEST_F(RunQemuShardsTest, TheVerdictOfAFailureNamesTheShard) {
   Shard(0, 2);
   int status = -1;
-  const std::string out = Run("--unit", "DCFS-TEST-EXIT=1\n", &status);
+  std::string out = Run("--unit", "DCFS-TEST-EXIT=1\n", &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "== RESULT: FAIL (")) << out;
   EXPECT_TRUE(absl::StrContains(out, "shard 1/2")) << out;
@@ -127,7 +133,7 @@ TEST_F(RunQemuShardsTest, AListedCaseOfAnotherShardIsNotAMissingSkip) {
   Shard(0, 2);
   flags_ = "--expected-skips=A.Skips ";
   int status = -1;
-  const std::string out =
+  std::string out =
       Run("--unit", absl::StrCat(Ran("B.Runs"), kUnitPassed), &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_FALSE(absl::StrContains(out, "not skipped")) << out;
@@ -137,7 +143,7 @@ TEST_F(RunQemuShardsTest, AListedCaseThisShardRanAndPassedStillFails) {
   Shard(0, 2);
   flags_ = "--expected-skips=A.Skips ";
   int status = -1;
-  const std::string out =
+  std::string out =
       Run("--unit", absl::StrCat(Ran("A.Skips"), kUnitPassed), &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, kMismatch)) << out;
@@ -150,7 +156,7 @@ TEST_F(RunQemuShardsTest, AListedCaseThisShardRanAndSkippedPasses) {
   Shard(0, 2);
   flags_ = "--expected-skips=A.Skips ";
   int status = -1;
-  const std::string out =
+  std::string out =
       Run("--unit",
           absl::StrCat("[ RUN      ] A.Skips\n[  SKIPPED ] A.Skips (1 ms)\n",
                        kUnitPassed),
@@ -162,7 +168,7 @@ TEST_F(RunQemuShardsTest, AnUnlistedSkipOfThisShardStillFails) {
   Shard(0, 2);
   flags_ = "--expected-skips=A.Skips ";
   int status = -1;
-  const std::string out =
+  std::string out =
       Run("--unit",
           absl::StrCat("[ RUN      ] B.Skips\n[  SKIPPED ] B.Skips (1 ms)\n",
                        kUnitPassed),
@@ -176,7 +182,7 @@ TEST_F(RunQemuShardsTest, AnUnlistedSkipOfThisShardStillFails) {
 TEST_F(RunQemuShardsTest, WithoutShardsAListedCaseThatNeverRanStillFails) {
   flags_ = "--expected-skips=A.Skips ";
   int status = -1;
-  const std::string out =
+  std::string out =
       Run("--unit", absl::StrCat(Ran("B.Runs"), kUnitPassed), &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(
@@ -188,7 +194,7 @@ TEST_F(RunQemuShardsTest, AMayPassCaseOfAnotherShardIsNotReported) {
   Shard(0, 2);
   flags_ = "--expected-skips=?A.Maybe ";
   int status = -1;
-  const std::string out =
+  std::string out =
       Run("--unit", absl::StrCat(Ran("B.Runs"), kUnitPassed), &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_FALSE(absl::StrContains(out, "did not skip")) << out;
@@ -198,7 +204,7 @@ TEST_F(RunQemuShardsTest, AMayPassCaseThatRanAndPassedPassesAndIsReported) {
   Shard(0, 2);
   flags_ = "--expected-skips=?A.Maybe ";
   int status = -1;
-  const std::string out =
+  std::string out =
       Run("--unit", absl::StrCat(Ran("A.Maybe"), kUnitPassed), &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_TRUE(
@@ -215,7 +221,7 @@ TEST_F(RunQemuShardsTest, ACpuBudgetLineRefusesAShardedTargetToo) {
   env_ = absl::StrCat(env_, "TEST_TARGET=//t:cpu ");
   flags_ = absl::StrCat("--cpu-budgets ", work_.string(), "/cpu_budgets.txt ");
   int status = -1;
-  const std::string out = Run("--unit", kUnitPassed, &status);
+  std::string out = Run("--unit", kUnitPassed, &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out,
                                 "//t:cpu has budget lines in "
@@ -228,18 +234,19 @@ TEST_F(RunQemuShardsTest, ARunWithNoTargetNameIsNotRefusedForBudgets) {
   Shard(0, 2);
   std::ofstream(work_ / "cpu_budgets.txt") << "//t:cpu cpu_us 5000\n";
   env_ = absl::StrCat(env_, "env -u TEST_TARGET ");
-  flags_ = absl::StrCat(
-      "--budget-lib ", std::filesystem::absolute(getenv("STRACE_LIB")).string(),
-      " --cpu-budgets ", work_.string(), "/cpu_budgets.txt ");
+  flags_ =
+      absl::StrCat("--budget-lib ",
+                   std::filesystem::absolute(Variable("STRACE_LIB")).string(),
+                   " --cpu-budgets ", work_.string(), "/cpu_budgets.txt ");
   int status = -1;
-  const std::string out = Run("--unit", kUnitPassed, &status);
+  std::string out = Run("--unit", kUnitPassed, &status);
   EXPECT_EQ(status, 0) << out;
 }
 
 TEST_F(RunQemuShardsTest, AShardIndexOutsideTheCountIsRefused) {
-  Shard(3, 3);
+  Shard(kThreeShards, kThreeShards);
   int status = -1;
-  const std::string out = Run("--unit", kUnitPassed, &status);
+  std::string out = Run("--unit", kUnitPassed, &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(
       out, "TEST_SHARD_INDEX is not a shard of TEST_TOTAL_SHARDS=3"))
@@ -250,7 +257,7 @@ TEST_F(RunQemuShardsTest, AShardIndexOutsideTheCountIsRefused) {
 TEST_F(RunQemuShardsTest, AMissingProbeIsNamedBeforeTheShardIsAsked) {
   env_ = "DCFS_PRESSURE_PROBE= ";
   int status = -1;
-  const std::string out = Run("--unit", kUnitPassed, &status);
+  std::string out = Run("--unit", kUnitPassed, &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "DCFS_PRESSURE_PROBE: must be set"))
       << out;
@@ -260,11 +267,12 @@ TEST_F(RunQemuShardsTest, ABudgetLineOfAnotherTargetDoesNotRefuseAShard) {
   Shard(0, 2);
   std::ofstream(work_ / "cpu_budgets.txt") << "//t:cpu_more cpu_us 5000\n";
   env_ = absl::StrCat(env_, "TEST_TARGET=//t:cpu ");
-  flags_ = absl::StrCat(
-      "--budget-lib ", std::filesystem::absolute(getenv("STRACE_LIB")).string(),
-      " --cpu-budgets ", work_.string(), "/cpu_budgets.txt ");
+  flags_ =
+      absl::StrCat("--budget-lib ",
+                   std::filesystem::absolute(Variable("STRACE_LIB")).string(),
+                   " --cpu-budgets ", work_.string(), "/cpu_budgets.txt ");
   int status = -1;
-  const std::string out = Run("--unit", kUnitPassed, &status);
+  std::string out = Run("--unit", kUnitPassed, &status);
   EXPECT_EQ(status, 0) << out;
 }
 

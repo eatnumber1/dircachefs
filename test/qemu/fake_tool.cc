@@ -5,16 +5,24 @@
 // on PATH to show that scripts/run-qemu.sh takes its commands from the
 // declared busybox, not from the machine's PATH.
 #include <cstdio>
-#include <cstdlib>
 #include <string>
 
+#include "absl/status/statusor.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
+
 int main(int, char **argv) {
-  const char *dir = std::getenv("FAKE_TOOL_MARKERS");
-  if (dir != nullptr) {
-    const std::string name = argv[0];
-    const std::string marker =
-        std::string(dir) + "/" + name.substr(name.rfind('/') + 1);
-    if (FILE *out = std::fopen(marker.c_str(), "w")) std::fclose(out);
+  absl::StatusOr<dcfs::testonly::Environment> environment =
+      dcfs::testonly::EnvironmentOfThisProcess();
+  std::string dir = environment.ok()
+                        ? environment->Get("FAKE_TOOL_MARKERS").value_or("")
+                        : "";
+  if (!dir.empty()) {
+    std::string name = argv[0];
+    std::string marker = dir + "/" + name.substr(name.rfind('/') + 1);
+    if (FILE *out = std::fopen(marker.c_str(), "w")) {
+      (void)std::fclose(out);
+    }
   }
   return 1;
 }

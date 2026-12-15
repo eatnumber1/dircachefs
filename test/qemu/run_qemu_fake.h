@@ -6,11 +6,10 @@
 // the script with a fake qemu (fake_qemu.cc) that prints a canned serial
 // log. Nothing here needs root or a kernel. Environment, from BUILD.bazel:
 // RUN_QEMU, FAKE_QEMU, DCFS_HOST_TOOLS.
-#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <ios>
-#include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -18,10 +17,10 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_split.h"
 #include "gtest/gtest.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/spawn.h"
 
 namespace dcfs::testonly {
 
@@ -34,7 +33,8 @@ class RunQemuFake : public testing::Test {
     work_ = std::filesystem::path(Variable("TEST_TMPDIR")) / "nul";
     std::filesystem::remove_all(work_);
     std::filesystem::create_directories(work_ / "out");
-    for (const char *file : {"kernel", "initrd", "qboot.rom", "mke2fs.conf"}) {
+    for (std::string_view file :
+         {"kernel", "initrd", "qboot.rom", "mke2fs.conf"}) {
       std::ofstream(work_ / file) << "";
     }
   }
@@ -45,12 +45,12 @@ class RunQemuFake : public testing::Test {
     std::ofstream(work_ / "canned", std::ios::binary) << log;
     // run-qemu.sh appends to the serial log: each run starts without one.
     std::filesystem::remove(work_ / "out" / "serial.log");
-    const std::string w = work_.string();
+    std::string w = work_.string();
     // The fake stands for the mkfs tools too, since run-qemu.sh refuses a
     // host's path: a guest with disks runs it as them, and it makes nothing.
-    const std::string fake =
+    std::string fake =
         std::filesystem::absolute(Variable("FAKE_QEMU")).string();
-    const std::string command = absl::StrCat(
+    std::string command = absl::StrCat(
         env_, "FAKE_QEMU_SERIAL=", w, "/canned TEST_TMPDIR=", w,
         " TEST_UNDECLARED_OUTPUTS_DIR=", w, "/out sh ",
         std::filesystem::absolute(Variable("RUN_QEMU")).string(), " ", flags_,
@@ -58,23 +58,21 @@ class RunQemuFake : public testing::Test {
         "/qboot.rom --mke2fs ", fake, " --mke2fs-conf ", w,
         "/mke2fs.conf --mkfs-xfs ", fake, " --mkfs-btrfs ", fake, " ", w,
         "/kernel ", w, "/initrd ", mode == "--unit" ? "" : mode, " 2>&1");
-    FILE *pipe = popen(command.c_str(), "r");
-    if (pipe == nullptr) {
-      ADD_FAILURE() << "popen failed";
+    std::vector<std::string> argv = {"sh", "-c", command};
+    absl::StatusOr<SpawnResult> result = Spawn("/bin/sh", argv);
+    if (!result.ok()) {
+      ADD_FAILURE() << "spawn failed: " << result.status();
       return "";
     }
-    std::string output;
-    char buffer[4096];
-    while (size_t got = fread(buffer, 1, sizeof buffer, pipe)) {
-      output.append(buffer, got);
-    }
-    *status = pclose(pipe);
-    return output;
+    *status = result->wait_status;
+    return result->output;
   }
 
   // What the test's own environment holds for `name` (BUILD.bazel's env).
   std::string Variable(std::string_view name) const {
-    return environment_.Get(name).value();
+    std::optional<std::string> value = environment_.Get(name);
+    EXPECT_TRUE(value.has_value()) << name << " is not in the environment";
+    return value.value_or("");
   }
 
   // The names of the commands run-qemu.sh takes from DCFS_HOST_TOOLS, the
@@ -90,9 +88,9 @@ class RunQemuFake : public testing::Test {
   // to the program it maps to; returns what DCFS_HOST_TOOLS is to name for it.
   std::string HostToolsWith(
       const std::vector<std::pair<std::string, std::string>> &replaced) {
-    const std::filesystem::path real =
+    std::filesystem::path real =
         std::filesystem::absolute(Variable("DCFS_HOST_TOOLS")).parent_path();
-    const std::filesystem::path dir = work_ / "host-tools";
+    std::filesystem::path dir = work_ / "host-tools";
     std::filesystem::create_directories(dir);
     for (const std::string &name : HostToolNames()) {
       std::filesystem::create_symlink(std::filesystem::canonical(real / name),

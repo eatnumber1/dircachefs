@@ -4,22 +4,27 @@
 // own file system and the common ones, sorted, and not another's; and under
 // ASan the flag holds the ASan list as well (a select()). The `args` of a
 // rule is a select, which the environment holds whole.
-#include <cstdlib>
+#include <cstddef>
 #include <string>
+#include <string_view>
 
+#include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "gtest/gtest.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace dcfs::testonly {
 namespace {
 
-std::string Args(const char *variable) {
-  const char *args = std::getenv(variable);
-  return args == nullptr ? "" : args;
+std::string Args(std::string_view variable) {
+  absl::StatusOr<Environment> environment = EnvironmentOfThisProcess();
+  EXPECT_TRUE(environment.ok()) << environment.status();
+  return environment.ok() ? environment->Get(variable).value_or("") : "";
 }
 
 TEST(ExpectedSkipsArgsTest, AMatrixTargetCarriesItsOwnFileSystemsNamesSorted) {
-  const std::string ext4 = Args("ARGS_EXT4");
+  std::string ext4 = Args("ARGS_EXT4");
   EXPECT_TRUE(absl::StrContains(
       ext4,
       "--expected-skips=?dead-setattr,?error-io-setattr,?error-reads-data-open,"
@@ -30,7 +35,7 @@ TEST(ExpectedSkipsArgsTest, AMatrixTargetCarriesItsOwnFileSystemsNamesSorted) {
 }
 
 TEST(ExpectedSkipsArgsTest, AnotherFileSystemHasItsOwnNotThatOne) {
-  const std::string xfs = Args("ARGS_XFS");
+  std::string xfs = Args("ARGS_XFS");
   EXPECT_TRUE(
       absl::StrContains(xfs, "--expected-skips=window-recovered-by-itself\""))
       << xfs;
@@ -40,14 +45,14 @@ TEST(ExpectedSkipsArgsTest, AnotherFileSystemHasItsOwnNotThatOne) {
 // The label of the select() branch that holds `needle`: the last `Label("...")`
 // before it.
 std::string LabelOf(const std::string &args, const std::string &needle) {
-  const size_t at = args.find(needle);
-  const size_t label = args.rfind("Label(\"", at);
+  size_t at = args.find(needle);
+  size_t label = args.rfind("Label(\"", at);
   if (at == std::string::npos || label == std::string::npos) return "";
   return args.substr(label, args.find(')', label) - label + 1);
 }
 
 TEST(ExpectedSkipsArgsTest, UnderAsanTheListHoldsTheAsanNamesToo) {
-  const std::string memory = Args("ARGS_MEMORY");
+  std::string memory = Args("ARGS_MEMORY");
   EXPECT_EQ(LabelOf(memory, "\"--expected-skips=bytes-per-inode,second-tree\""),
             "Label(\"//test/qemu:asan_build\")")
       << memory;
