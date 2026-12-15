@@ -7,6 +7,7 @@
 #include <sys/inotify.h>
 #include <sys/stat.h>
 
+#include <cerrno>
 #include <cstddef>
 #include <memory>
 #include <string>
@@ -299,7 +300,34 @@ TEST_F(CostCounterTest, EveryOpcodeHasItsEndedLineFromTheStart) {
     EXPECT_THAT(text,
                 ::testing::HasSubstr(absl::StrCat(
                     "ended.", OpName(static_cast<events::Op>(op)), " 0\n")));
+    EXPECT_THAT(text, ::testing::HasSubstr(absl::StrCat(
+                          "ok.", OpName(static_cast<events::Op>(op)), " 0\n")));
   }
+}
+
+// ok.<OP> counts the requests whose reply carried no error; request.<OP>
+// counts them all. A request that never replies is no ok.
+TEST_F(CostCounterTest, OkCountsTheRepliesWithNoError) {
+  CostCounter counter(dir_, "c");
+  FakeBookkeeping fs;
+  events::Request open{.op = events::Op::kOpen};
+  counter.CheckRequestBegin(ctx_, fs, open);
+  counter.Replied(ctx_, 0);
+  counter.CheckRequestEnd(ctx_, fs, open);
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ok.OPEN 1\n"));
+  counter.CheckRequestBegin(ctx_, fs, open);
+  counter.Replied(ctx_, ENOENT);
+  counter.CheckRequestEnd(ctx_, fs, open);
+  counter.CheckRequestBegin(ctx_, fs, open);
+  counter.Replied(ctx_, events::kNotReplied);
+  counter.CheckRequestEnd(ctx_, fs, open);
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("request.OPEN 3\n"));
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ok.OPEN 1\n"));
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ok.RELEASE 0\n"));
+  events::Request forget{.op = events::Op::kForget};
+  counter.CheckRequestBegin(ctx_, fs, forget);
+  counter.CheckRequestEnd(ctx_, fs, forget);
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ok.FORGET 0\n"));
 }
 
 // ended.<OP> changes at the request's end, after its work: at its begin and

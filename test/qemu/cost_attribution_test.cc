@@ -512,15 +512,16 @@ TEST(DaemonCountsTest, ARequestCountOfAnyOtherKernelGroupingIsLeftOut) {
 TEST(DaemonCountsTest, TheLinesGuestsWaitOnAreNotACost) {
   // Chosen: the OPEN requests the file counts.
   constexpr uint64_t kOpens = 3;
-  ASSERT_OK_AND_ASSIGN(
-      auto counts,
-      SumDaemonCounters({absl::StrCat("steps 2\nrequest.OPEN 3\nended.OPEN 3\n",
-                                      "ended.RELEASE 0\nlookup_nodes 5\n",
-                                      "root_lookups 1\n")}));
+  ASSERT_OK_AND_ASSIGN(auto counts,
+                       SumDaemonCounters({absl::StrCat(
+                           "steps 2\nrequest.OPEN 3\nended.OPEN 3\n",
+                           "ended.RELEASE 0\nok.OPEN 3\nlookup_nodes 5\n",
+                           "root_lookups 1\n")}));
   EXPECT_THAT(counts, testing::UnorderedElementsAre(
                           testing::Pair("daemon_steps", 2),
                           testing::Pair("daemon_requests_OPEN", kOpens)));
-  for (std::string_view invalid : {"ended. 3\n", "lookup_nodes\n", "root_lookups\n"}) {
+  for (std::string_view invalid :
+       {"ended. 3\n", "lookup_nodes\n", "root_lookups\n", "ok. 3\n"}) {
     EXPECT_THAT(SumDaemonCounters({std::string(invalid)}),
                 StatusIs(absl::StatusCode::kInvalidArgument))
         << invalid;

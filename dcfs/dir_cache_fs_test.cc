@@ -8803,6 +8803,25 @@ TEST_F(DirCacheFSTest, CostCounterLookupNodesFollowsLookupsAndForgets) {
               HasSubstr(absl::StrCat("lookup_nodes ", before, "\n")));
 }
 
+// An OPEN the daemon refuses is in request.OPEN and not in ok.OPEN; one it
+// grants is in both: the kernel sends a RELEASE for the second only.
+TEST_F(DirCacheFSTest, CostCounterOkCountsOnlyTheOpensThatSucceeded) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  EXPECT_THAT(counter_.Text(), HasSubstr("ok.OPEN 0\n"));
+  auto [granted, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(granted.error, 0);
+  EXPECT_THAT(counter_.Text(), HasSubstr("request.OPEN 1\n"));
+  EXPECT_THAT(counter_.Text(), HasSubstr("ok.OPEN 1\n"));
+  // A directory is not opened for writing (EISDIR).
+  ASSERT_NE(Open(kRootInode, O_WRONLY).first.error, 0);
+  EXPECT_THAT(counter_.Text(), HasSubstr("request.OPEN 2\n"));
+  EXPECT_THAT(counter_.Text(), HasSubstr("ok.OPEN 1\n"));
+}
+
 // root_lookups is the root's own lookup count: a LOOKUP of ".." from a
 // top-level directory hands the kernel the root's entry and raises it by one;
 // a lookup of a child does not.

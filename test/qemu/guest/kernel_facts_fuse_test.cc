@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// A directory opened by file handle after a restart makes the kernel LOOKUP
-// "." and ".." (the root, which it never forgets while mounted): the daemon
-// holds one lookup, nodeid 1's, until the unmount, so a wait for `lookup_nodes`
-// 0 hangs (fault_recover.sh, fault_freeze.sh; crash.sh with Main's next
-// landing). Linux v7.3-rc7, fs/fuse/inode.c: fuse_get_dentry, fuse_get_parent,
-// fuse_fill_super (d_make_root).
+// Two kernel facts the daemon's exact waits rest on. A directory opened by
+// file handle after a restart makes the kernel LOOKUP "." and ".." (the root,
+// which it never forgets while mounted): the daemon holds nodeid 1's lookup
+// until the unmount, so a wait for `lookup_nodes` 0 hangs (crash.sh, with
+// Main's next landing, waits for 1). And the kernel sends one RELEASE per
+// OPEN or CREATE the daemon replied OK to, RELEASEDIR per OPENDIR, none for a
+// refused one. Linux v7.3-rc7, fs/fuse: inode.c fuse_get_parent, file.c
+// fuse_open, fuse_sync_release.
 #include <fcntl.h>
 // include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
@@ -38,6 +40,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::testing::Not;
 
 constexpr std::string_view kTestutil = "/test/data/testutil";
 constexpr std::string_view kDropCaches = "/proc/sys/vm/drop_caches";
@@ -117,14 +120,16 @@ absl::StatusOr<std::unique_ptr<Restarted>> RestartWithHandleOfD(
   return restarted;
 }
 
-// The daemon holds a lookup of no inode yet: nothing has asked it for one.
+// The daemon has had no LOOKUP and no STATFS (the barrier below counts the
+// first), and holds a lookup of no inode.
 absl::Status ExpectFreshDaemon(const Scenario &s) {
   ASSIGN_OR_RETURN(uint64_t lookups, CounterOf(s, "request.LOOKUP"));
   ASSIGN_OR_RETURN(uint64_t nodes, CounterOf(s, "lookup_nodes"));
-  if (lookups != 0 || nodes != 0) {
+  ASSIGN_OR_RETURN(uint64_t statfs, CounterOf(s, "ended.STATFS"));
+  if (lookups != 0 || nodes != 0 || statfs != 0) {
     return absl::FailedPreconditionError(
         absl::StrCat("a new daemon already has LOOKUP ", lookups,
-                     " and lookup_nodes ", nodes));
+                     ", lookup_nodes ", nodes, " and STATFS ", statfs));
   }
   return absl::OkStatus();
 }
@@ -221,6 +226,76 @@ TEST(KernelFactsFuseRootTest, WithNoHandleTheSameDropLeavesNoLookup) {
   ASSERT_OK_AND_ASSIGN(uint64_t root, CounterOf(s, "root_lookups"));
   EXPECT_EQ(root, 0u);
   ASSERT_THAT(restarted->mount->Unmount(), IsOk());
+}
+
+// Closes the files and directories of a mount of `s`, then a STATFS (a request
+// the kernel never caches, queued after the RELEASEs of the closes) is waited
+// for: the counters file then has every RELEASE and RELEASEDIR of them.
+absl::Status WaitForTheReleases(const Scenario &s) {
+  // O_PATH: no OPENDIR, whose RELEASEDIR would come after the barrier.
+  ASSIGN_OR_RETURN(
+      FileDescriptor root,
+      backing::Openat(DirFd::Cwd(), s.spec.mountpoint, O_PATH | O_DIRECTORY));
+  RETURN_IF_ERROR(backing::Fstatfs(root).status());
+  return WaitForCounters(s, "ended.STATFS>=1");
+}
+
+absl::Status Open(std::string_view path, int flags) {
+  // chosen: rw-r--r--, as a file a test creates for others to read.
+  constexpr mode_t kMode = 0644;
+  return backing::Openat(DirFd::Cwd(), path, flags, kMode).status();
+}
+
+// A file opened, one created and one that is gone from the backing (the
+// daemon refuses its OPEN), and a directory opened: the daemon's RELEASE and
+// RELEASEDIR counts are the OKs it replied to, no more. (A removed directory
+// is still opened, from dcfs's cache: no refused OPENDIR is made here.)
+// Not reachable: an OK that the kernel then fails (fuse_finish_open, whose
+// failure sends a RELEASE all the same, fuse_sync_release). That needs
+// fuse_file_io_open to fail (iomode.c): FOPEN_PASSTHROUGH on an inode that has
+// a cached open (ETXTBSY), or a plain open on one with a backing file
+// (EINVAL), and dcfs gives an inode one backing id for good or none.
+TEST(KernelFactsFuseReleaseTest, OneReleaseForEachOkOpenAndNoneForARefusedOne) {
+  ASSERT_OK_AND_ASSIGN(Scenario s, NewScenario("release"));
+  std::string src = s.spec.source;
+  std::string mnt = s.spec.mountpoint;
+  ASSERT_THAT(WriteFile(absl::StrCat(src, "/f")), IsOk());
+  ASSERT_THAT(WriteFile(absl::StrCat(src, "/gone")), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> mount,
+                       DcfsMount::Start(s.spec));
+  ASSERT_THAT(ExpectFreshDaemon(s), IsOk());
+  // The kernel knows the names, so the opens below reach the daemon.
+  for (std::string_view name : {"f", "gone", "d"}) {
+    ASSERT_THAT(
+        backing::Fstatat(DirFd::Cwd(), absl::StrCat(mnt, "/", name)).status(),
+        IsOk());
+  }
+  ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), absl::StrCat(src, "/gone"), 0),
+              IsOk());
+  ASSERT_THAT(Open(absl::StrCat(mnt, "/f"), O_RDONLY), IsOk());
+  ASSERT_THAT(Open(absl::StrCat(mnt, "/new"), O_WRONLY | O_CREAT | O_EXCL),
+              IsOk());
+  ASSERT_THAT(Open(absl::StrCat(mnt, "/d"), O_RDONLY | O_DIRECTORY), IsOk());
+  EXPECT_THAT(Open(absl::StrCat(mnt, "/gone"), O_RDONLY), Not(IsOk()));
+  ASSERT_THAT(WaitForTheReleases(s), IsOk());
+  auto counter = [&s](std::string_view key) {
+    absl::StatusOr<uint64_t> value = CounterOf(s, key);
+    EXPECT_THAT(value, IsOk()) << key;
+    return value.value_or(0);
+  };
+  // The refused ones were asked for (request.) and not granted (ok.).
+  EXPECT_EQ(counter("request.OPEN"), 2u);
+  EXPECT_EQ(counter("ok.OPEN"), 1u);
+  EXPECT_EQ(counter("request.CREATE"), 1u);
+  EXPECT_EQ(counter("ok.CREATE"), 1u);
+  EXPECT_EQ(counter("request.OPENDIR"), 1u);
+  EXPECT_EQ(counter("ok.OPENDIR"), 1u);
+  EXPECT_EQ(counter("ended.RELEASE"),
+            counter("ok.OPEN") + counter("ok.CREATE"));
+  EXPECT_EQ(counter("ended.RELEASEDIR"), counter("ok.OPENDIR"));
+  EXPECT_EQ(counter("ended.RELEASE"), 2u);
+  EXPECT_EQ(counter("ended.RELEASEDIR"), 1u);
+  ASSERT_THAT(mount->Unmount(), IsOk());
 }
 
 }  // namespace
