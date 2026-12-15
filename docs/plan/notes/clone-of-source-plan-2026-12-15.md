@@ -561,8 +561,18 @@ B1-B9, btrfs vdb).
 
 **S4a. Read through the clone, and hold SOURCE.**
 - Product:
-  - `backing::CloneSource(source_fd)`: `open_tree`, then `mount_setattr`
-    to private, then `openat(".", O_RDONLY | O_DIRECTORY)`.
+  - `backing::CloneSource(source_fd)`: on a helper thread that has
+    entered a fresh mount namespace with propagation private (Q1), make
+    the clone (`open_tree`, then `mount_setattr` to private), then
+    `openat(".", O_RDONLY | O_DIRECTORY)`. The daemon's request threads
+    stay in the host's namespace: from the private one, `rmdir`, `unlink`
+    or `rename` of a name the host mounts on after start would succeed and
+    detach or move the host's mount (S1's
+    `FromAPrivateNamespaceRmdirDetachesALaterHostMount`; S3's model
+    property `HostMountsKept` and known bug
+    `ident_requests_in_private_ns`). The test helper
+    `test/qemu/guest/source_clone.h:CloneInPrivateNamespace` already
+    works this way.
   - `PrepareDaemon` keeps the original fd as a `HeldSourceMount`, a type
     whose only uses are `ForcedReadOnly`, `BackingStackDepth` and holding
     it. The clone directory fd becomes the source mount fd (`MountFds`).
@@ -644,17 +654,24 @@ B1-B9, btrfs vdb).
 - `LOOKUP(nodeid, ".")` for a nodeid at or above 2^63 with no row: build
   the btrfs handle, open it, check the tree id, check that it is below
   SOURCE, and reply with the derived generation; `ESTALE` on any failure.
-  A deleted root's `ENOENT` (B7) also becomes `ESTALE`.
+  A deleted root's handle is already `ESTALE` (B7).
   `LOOKUP(nodeid, "..")` opens `..` and identifies it.
+- The below-SOURCE check walks `..` from the subvolume's root, and every
+  step must land on the clone root's `st_dev`; any other `st_dev`, or
+  `ENOENT` (B5), answers `ESTALE` (S3's model: `Below`). It
+  must not walk across subvolumes "up to SOURCE's identity": a client can
+  build a handle for a subvolume nested in another below SOURCE, and the
+  walk would accept it (S3's model property `OnlySourceDecoded`, known
+  bug `ident_decode_crosses_subvols`).
 - Test first: `HandleSurvivesRestartAndWipe` (red on the wipe),
   `HandleOfDeletedSubvolumeIsStale`, `HandleOfRecreatedNameIsStale` and
   `HandleOutsideSourceIsRefused`.
 - Prerequisites: S5a.
 - Size: about 400.
 - Risks:
-  - the `..` walk's cost and termination: bounded by depth, and it ends at
-    the btrfs top, where `..` is itself;
-  - B5's walk crossing other subvolumes on the way up.
+  - the `..` walk's cost and termination: bounded by depth within one
+    subvolume; it ends at the clone's root (whose `..` is itself), at an
+    `st_dev` change, or with `ENOENT` (B5).
 
 **S5c. Subvolumes made or removed while running; nesting.**
 - Test first: `CreatedWhileRunning`, `DeletedWhileRunning`,
