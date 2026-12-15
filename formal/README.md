@@ -346,6 +346,25 @@ on the detail:
   protection). The model reads `writers` at the sync point's clear where
   the code reads its snapshot (`SyncKeepsWriting` says why that is the
   same rows).
+- F's `security.capability` is a record of its own, present, absent or
+  unknown (`dcfs_atime.tla`, "The capability xattr"; `MC_cap.cfg`, the
+  only configuration that reads it: `CapModelled`). Every fset removes it
+  on the backing with no removal through the mount first, as an nfsd
+  truncate does; phase 1 forgets it unless held absent, phase 3 reads it
+  back only if forgotten, and `CapOK` (in `Correct`) checks the record.
+  An fset of F while it is open for writing with it absent records
+  nothing (`FSetRecordsNothing`). Its known bug is a phase 1 that keeps a
+  present record (`known_bugs/cap_kept_present_over_truncate`). The skip
+  itself has none: a phase 3 that skips more only leaves records unknown,
+  which is always safe. A phase 3 that commits F's attributes as current
+  while F is open for writing is `WritableOpenUnknown`'s
+  (`known_bugs/fset_while_writing_records_current`, through `FSetAttrs`).
+  Without `CapModelled` the
+  capability counts as forgotten by the writable open, as in the code,
+  so there the skip never applies. Not
+  modelled: the kernel's own REMOVEXATTR before a passthrough write (it
+  only adds a request that makes the record absent) and the last writable
+  release's read-back of it (a fill, as `fgetcap`'s).
 - R13 across directories is not modelled: E's listing is never complete or
   populated (`formal/dcfs_base.tla:ENames`), so E staying complete after a
   rename across D and E, and a negative answer that comes from E being

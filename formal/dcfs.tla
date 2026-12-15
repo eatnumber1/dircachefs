@@ -26,9 +26,13 @@ FileOK(d, b) ==
 FDentOK(d, b) ==
     /\ d.fDent = "present" => b.fn /\ d.fRow
     /\ d.fDent = "absent" => ~b.fn
+\* F's security.capability, when the row knows it, is the backing's
+\* (dcfs_atime.tla, "The capability xattr").
+CapOK(d, b) == d.fRow /\ d.fCap # "unknown" => (d.fCap = "present") = b.fc
 Correct(d, b) ==
     /\ \A n \in Names : NameOK(d, b, n)
     /\ AttrOK(d, b) /\ EAttrOK(d, b) /\ FileOK(d, b) /\ FDentOK(d, b)
+    /\ CapOK(d, b)
 
 \* "No cache ahead (or behind)": while the daemon serves, everything the
 \* cache could serve agrees with the backing filesystem right now --
@@ -703,7 +707,8 @@ RecoveryTerminates == (mode # "up") ~> (mode = "up")
 Run(kind) ==
     CASE kind = "create" -> 2
       [] kind \in {"linkcreate", "unlink", "rename", "attrchange", "drename",
-                   "erename", "fset", "frelease", "readdirplus"} -> 1
+                   "erename", "fset", "frelease", "readdirplus",
+                   "fgetcap"} -> 1
       \* The create of F: its probe and D's statx in phase 3 (row F1513),
       \* as a create of D's (its probe, then D's statx).
       [] kind = "fcreate" -> 2

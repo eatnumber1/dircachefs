@@ -32,7 +32,7 @@ QuietPcs ==
      "R_fail", "R_fail2", "R_wait", "A3", "S2",
      "W_reply", "FR_fill",
      "FG_fill", "FG_rfill", "FG_wfill", "FS_end", "FC_rec", "FC_mark",
-     "FC_fail", "FL_commit", "Y_reply", "EA3"}
+     "FC_fail", "FL_commit", "Y_reply", "EA3", "FX_fill"}
 ASSUME QuietPcs \cap InterruptPcs = {}
 \* The safety configurations' arrival (MC_interrupt.cfg and the others:
 \* CanArrive <- CanArriveWhereItMatters; step 22.5): only where the

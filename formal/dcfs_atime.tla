@@ -205,25 +205,34 @@ FGRFill(p) ==
 \* a written row only with flushoncommit (CommitCoversF).
 \* FSetMarksWritten is the rule; known_bugs/sync_written_bit_slow_path
 \* overrides it.)
+\* (The capability: phase 1 forgets F's security.capability unless the
+\* row holds it absent, CapPhase1; "The capability xattr", below.)
+CapPhase1Code(c) == IF c = "absent" THEN "absent" ELSE "unknown"
+CapPhase1(c) == CapPhase1Code(c)
 FSetSync == ~fm.durable
 FSetMarksWritten(w, sync) == w
 FSetFrom(p, r) ==
     /\ \E w \in FSetWrites :
          LET sync == FSetSync
              mark == FSetMarksWritten(w, sync)
+             cap == CapPhase1(dbCur.fCap)
          IN /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
                                     !.fDirty = "mut",
-                                    !.fWritten = @ \/ mark],
+                                    !.fWritten = @ \/ mark,
+                                    !.fCap = cap],
                       sync)
             /\ fm' = [fm EXCEPT !.durable = @ \/ sync, !.seq = @ + 1,
                                 !.inflight = @ + 1, !.lost = FALSE]
             /\ Syscall(p, [r EXCEPT !.pc = "FS_sys", !.wr = w,
-                                    !.fsnap = fm.seq + 1])
+                                    !.fsnap = fm.seq + 1,
+                                    !.capf = ~CapModelled
+                                             \/ cap = "unknown"])
     /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
 FSSys(p) ==
     /\ At(p, "FS_sys")
     /\ BWrite([bCur EXCEPT !.f = stamp, !.fs = stamp,
-                           !.fw = IF ps[p].wr THEN stamp ELSE @])
+                           !.fw = IF ps[p].wr THEN stamp ELSE @,
+                           !.fc = FALSE])
     /\ stamp' = stamp + 1
     /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "FS_pstat", !.wr = FALSE])
     /\ fm' = Written(fm)
@@ -234,22 +243,41 @@ FSPStat(p) ==
     /\ At(p, "FS_pstat")
     /\ \E bad \in BadTimeChoices :
          AfterSyscall(p, [ps[p] EXCEPT !.pc = "FS_end", !.rdVer = bCur.f,
-                                       !.rdBad = bad])
+                                       !.rdBad = bad, !.rdCap = bCur.fc])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 \* Mutation::Owns for F: no other guard event of F since phase 1.
 FAttrsOwned(r) == fm.inflight = 1 /\ fm.seq = r.fsnap
 \* Phase 3: F's attributes if FAttrsOwned (the row stays a mutation's: a
 \* recorded statx of F while it is held marks it dirty, atime only, which
-\* a mutation's row already is), Mutation::End, the reply.
+\* a mutation's row already is), and the capability if phase 1 forgot it
+\* (`capf`), Mutation::End, the reply. While F is open for writing with
+\* the capability held absent, phase 3 records nothing (FSetRecordsNothing:
+\* the attributes it would store stay unknown, FAttrs, and nothing else is
+\* left to record), and only ends the mutation. (Without CapModelled the
+\* capability is taken to be forgotten, `capf`, as the writable open's
+\* phase 1 leaves it in the code, so phase 3 always commits there; its
+\* record stays as it is.) No version of the skip is unsafe: one that
+\* skips more leaves records unknown, which is always safe; the unsafe
+\* decision is phase 1 keeping a present record,
+\* known_bugs/cap_kept_present_over_truncate.
+FSetRecordsNothing(r) == fm.writers > 0 /\ ~r.capf
+\* The attributes phase 3 records (FAttrs: kept unknown while F is open
+\* for writing). known_bugs/fset_while_writing_records_current overrides
+\* it with one that records them current.
+FSetAttrs(d, r) == FAttrs(d, r, TimeRecordable(r))
 FSEnd(p) ==
     /\ At(p, "FS_end")
     /\ LET r == ps[p] IN
-       /\ IF FAttrsOwned(r)
-          THEN /\ Commit([FAttrs(dbCur, r, TimeRecordable(r))
+       /\ IF FAttrsOwned(r) /\ ~FSetRecordsNothing(r)
+          THEN /\ Commit([FSetAttrs(dbCur, r)
                               EXCEPT !.fDirty = IF fm.held > 0
                                                 THEN AtimeDirty(dbCur)
-                                                ELSE dbCur.fDirty],
+                                                ELSE dbCur.fDirty,
+                                     !.fCap = IF ~r.capf \/ ~CapModelled
+                                              THEN @
+                                              ELSE IF r.rdCap THEN "present"
+                                              ELSE "absent"],
                           FALSE)
                /\ fm' = [fm EXCEPT !.seq = @ + 1, !.inflight = @ - 1,
                                    !.lost = FALSE]
@@ -276,7 +304,8 @@ FSEnd(p) ==
 FOpenW(p, r) ==
     /\ LET sync == FSetSync IN
        /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
-                               !.fDirty = "mut", !.fWritten = TRUE],
+                               !.fDirty = "mut", !.fWritten = TRUE,
+                               !.fCap = "unknown"],
                  sync)
        /\ fm' = [fm EXCEPT !.opens = @ + 1, !.held = @ + 1,
                            !.writers = @ + 1, !.durable = @ \/ sync,
@@ -307,5 +336,56 @@ FGWFill(p) ==
     /\ WritingFill(ps[p])
     /\ FReply(p, ps[p])
     /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
+
+(***************************************************************************)
+(* The capability xattr (docs/design.md, "Side-effect xattrs"). F's        *)
+(* security.capability is a record of its own, present, absent or unknown  *)
+(* (fCap; the backing's, fc). The ops an fset stands for (a fallocate, a   *)
+(* copy_file_range into F, a truncate, a chown) can only remove it, and    *)
+(* the model's fset always does, on the backing, with no removal through   *)
+(* the mount first: the worst case, an nfsd truncate                       *)
+(* (fs/nfsd/vfs.c:__nfsd_setattr, Linux v7.3-rc7: a notify_change with     *)
+(* ATTR_SIZE and no ATTR_KILL_PRIV), after which dcfs's ftruncate of the   *)
+(* backing file removes it there alone (fs/open.c:do_truncate). So phase 1 *)
+(* forgets it unless the row holds it absent (CapPhase1, at FSetFrom;      *)
+(* cache::SideEffectXattrs's `removed`), and phase 3 reads it back only if *)
+(* phase 1 forgot it: absent stays absent, whatever the op.                *)
+(* known_bugs/cap_kept_present_over_truncate keeps a present record too,   *)
+(* and CacheNeverWrong (CapOK) finds it. A writable open forgets it        *)
+(* (DirCacheFS::BeginWriting, FOpenW); the kernel's passthrough writes     *)
+(* leave it alone here: the kernel removes it through the mount first      *)
+(* (file_remove_privs of the FUSE file, fs/backing-                        *)
+(* file.c:backing_file_write_iter), a REMOVEXATTR of its own, which the    *)
+(* model does not issue (it only adds a request that makes the record      *)
+(* absent). The last writable release's read-back                          *)
+(* (ResolveSideEffectXattrs) is left out too: a fill like fgetcap's, at    *)
+(* another moment.                                                         *)
+(***************************************************************************)
+
+\* A GETXATTR of F's security.capability (DirCacheFS::Getxattr): from the
+\* cache if known, else a read of the backing (FX_stat, with F's snapshot)
+\* and a fill (cache::FillXattr) if CanFill(F) (FX_fill).
+FCapFrom(p, r) ==
+    /\ IF dbCur.fCap # "unknown"
+       THEN /\ servedWrong' = (servedWrong
+                                \/ (dbCur.fCap = "present") # bCur.fc)
+            /\ FReply(p, r)
+       ELSE NoServe /\ Syscall(p, [r EXCEPT !.pc = "FX_stat"])
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED stamp
+FXStat(p) ==
+    /\ At(p, "FX_stat")
+    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "FX_fill", !.rdCap = bCur.fc,
+                                     !.fsnap = fm.seq])
+    /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
+    /\ UNCHANGED <<servedWrong, stamp>>
+FXFill(p) ==
+    /\ At(p, "FX_fill")
+    /\ LET r == ps[p] IN
+       /\ IF CanFillF(r.fsnap)
+          THEN Commit([dbCur EXCEPT !.fCap = IF r.rdCap THEN "present"
+                                             ELSE "absent"], FALSE)
+          ELSE UnchangedDB
+       /\ FReply(p, r)
+    /\ UnchangedBacking /\ UnchangedGuards /\ UNCHANGED <<servedWrong, stamp>>
 
 =============================================================================

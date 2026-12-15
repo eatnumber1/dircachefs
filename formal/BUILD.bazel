@@ -501,6 +501,19 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# F's security.capability (dcfs_atime.tla, "The capability xattr"): the
+# record stays exact when phase 1 forgets it unless it is held absent, and
+# a setattr of F open for writing with it absent records nothing.
+tlc_test(
+    name = "cap_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_cap.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
 tlc_test(
     name = "atime_crash_test",
     resources = "small",
@@ -833,6 +846,13 @@ KNOWN_BUGS = {
     # Not historical: a getattr of F while it is open for writing that
     # records what it read as current (MC_atime_writable.cfg).
     "fgetattr_while_writing_records_current": "Invariant ServedFromCacheIsCurrent is violated",
+    # Not historical: an fset's phase 3 while F is open for writing that
+    # records the attributes it read as current (FSetAttrs).
+    "fset_while_writing_records_current": "Invariant WritableOpenUnknown is violated",
+    # Not historical: phase 1 of a truncate that keeps a present
+    # security.capability record, which an nfsd truncate then leaves
+    # stale (MC_cap.cfg; dcfs_atime.tla, "The capability xattr").
+    "cap_kept_present_over_truncate": "Invariant CacheNeverWrong is violated",
     # Step 12.8, not historical: a sync point after FSYNC with the file's
     # fsync as its only barrier, under the ext4 regime.
     "sync_by_file_fsync": "Invariant CrashSafe is violated",

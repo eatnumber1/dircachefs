@@ -101,7 +101,8 @@ CrashImage(s) ==
     LET s2 == CrashImageE(CrashImageD(s)) IN
     IF s.fDirty # "no"
     THEN [s2 EXCEPT !.fValid = FALSE, !.fAttr = 0,
-                    !.fDent = IF @ = "present" THEN "unknown" ELSE @]
+                    !.fDent = IF @ = "present" THEN "unknown" ELSE @,
+                    !.fCap = IF s.fDirty = "mut" THEN "unknown" ELSE @]
     ELSE s2
 
 \* F's guard clock (step 23.8) is compared only with the snapshots the
@@ -127,7 +128,7 @@ CrashImage(s) ==
 \* 263,723 with one worker, 263,890, 263,796 and 263,848 with four).
 FSnapPcs == {"S2", "FR_fill", "FG_fill", "FG_rfill",
              "FC_dstat", "FC_rec", "FL_commit", "FS_sys", "FS_pstat",
-             "FS_end"}
+             "FS_end", "FX_fill"}
 FSnapView(r) ==
     [r EXCEPT !.fsnap = IF r.pc \notin FSnapPcs THEN 0
                         ELSE IF r.fsnap = fm.seq THEN 1 ELSE 2]

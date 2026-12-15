@@ -73,6 +73,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_borndirty_sync_keeps_durable_test": "small",  # 507
     "known_bug_borndirty_trusts_any_row_test": "small",  # 338
     "known_bug_borndirty_two_commits_test": "small",  # 171
+    "known_bug_cap_kept_present_over_truncate_test": "small",  # not yet measured
     "known_bug_crash_f1_phase1_not_durable_test": "small",  # 31,957
     "known_bug_crash_f3_create_keeps_parent_attrs_test": "small",  # 1,388
     "known_bug_durability_never_checkpoint_test": "small",  # 372
@@ -80,6 +81,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_effect_after_syscall_test": "small",  # 314
     "known_bug_effect_before_syscall_test": "small",  # 144
     "known_bug_fgetattr_while_writing_records_current_test": "small",  # not yet measured
+    "known_bug_fset_while_writing_records_current_test": "small",  # not yet measured
     "known_bug_file_setattr_end_skipped_test": "small",  # 24
     "known_bug_fsync_skips_durable_point_test": "small",  # 456
     "known_bug_ident_btime_overwrite_test": "small",  # 37

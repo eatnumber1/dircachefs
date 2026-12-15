@@ -156,6 +156,10 @@ Arrive(p) ==
        \/ /\ "fset" \in Requests /\ dbCur.fRow /\ bCur.fn
           /\ muts < MaxMutations /\ muts' = muts + 1
           /\ FSetFrom(p, NewReq("fset", None, None, None, None, None, FALSE))
+       \/ /\ "fgetcap" \in Requests /\ dbCur.fRow /\ bCur.fn
+          /\ FCapFrom(p, NewReq("fgetcap", None, None, None, None, None,
+                                FALSE))
+          /\ UNCHANGED muts
        \* Step 23.11: the create and the lookup of F's name, in D (under D's
        \* lock).
        \/ /\ "fcreate" \in Requests /\ LockFree(KernelDirLock)
@@ -240,6 +244,8 @@ FileWritingFill(p) == FGWFill(p) /\ F
 FileSetSyscall(p)  == FSSys(p) /\ F
 FileSetPhase3Stat(p) == FSPStat(p) /\ F
 FileSetEnd(p)      == FSEnd(p) /\ F
+FileCapStat(p)     == FXStat(p) /\ F
+FileCapFill(p)     == FXFill(p) /\ F
 FileCreateSyscall(p) == FCSys(p) /\ F
 FileCreateProbe(p) == FCProbe(p) /\ F
 FileCreateDirStat(p) == FCDStat(p) /\ F
@@ -323,11 +329,14 @@ RecoverD(d) ==
     ELSE d
 \* (Step 23.11: and every dentry pointing at a dirty F, its name in D,
 \* becomes unknown.)
+\* (And F's xattrs, its security.capability, for a mutation's row:
+\* cache::RecoverDirty's kSqlRecoverResetXattrs, rows with atime_only = 0.)
 RecoverF(d) ==
     IF d.fDirty # "no"
     THEN [d EXCEPT !.fValid = FALSE, !.fAttr = 0, !.fDirty = "no",
                    !.fWritten = FALSE,
-                   !.fDent = IF @ = "present" THEN "unknown" ELSE @]
+                   !.fDent = IF @ = "present" THEN "unknown" ELSE @,
+                   !.fCap = IF d.fDirty = "mut" THEN "unknown" ELSE @]
     ELSE d
 \* (P6-S7: E's likewise, its own dirty row; its listing is never
 \* complete.)
@@ -424,6 +433,7 @@ ProbesDone ==
     /\ IF dbCur.fRow /\ dbCur.fDirty = "mut" /\ ~bCur.fn
        THEN Commit([dbCur EXCEPT !.fRow = FALSE, !.fValid = FALSE, !.fAttr = 0,
                                  !.fDirty = "no", !.fWritten = FALSE,
+                                 !.fCap = "unknown",
                                  !.fDent = IF @ = "present" THEN "unknown"
                                            ELSE @], FALSE)
        ELSE UnchangedDB
@@ -498,7 +508,7 @@ NewDB(b) ==
      dirty |-> FALSE,
      clean |-> FALSE, fRow |-> FInitExists, fDent |-> "unknown",
      fValid |-> FALSE, fAttr |-> 0, fattrBad |-> FALSE, fDirty |-> "no",
-     fWritten |-> FALSE,
+     fWritten |-> FALSE, fCap |-> "unknown",
      eattrValid |-> FALSE, eattr |-> 0, eattrBad |-> FALSE,
      edirty |-> FALSE]
 
@@ -508,7 +518,7 @@ InitWith(DB(_)) ==
          bCur = [names |-> [n \in Names |-> IF n \in present THEN InitObj(n)
                                             ELSE NoObj],
                  ver |-> 0, ever |-> 0, f |-> 0, fs |-> 0, fn |-> FInitExists,
-                 fw |-> 0, data |-> InitData]
+                 fw |-> 0, fc |-> CapModelled, data |-> InitData]
     /\ bSeq = <<bCur>>
     /\ dbCur = DB(bCur)
     /\ dbOpts = {dbCur}
@@ -563,6 +573,7 @@ RequestStep(p) ==
     \/ FileRefreshStat(p) \/ FileRefreshFill(p)
     \/ FileWritingStat(p) \/ FileWritingFill(p)
     \/ FileSetSyscall(p) \/ FileSetPhase3Stat(p) \/ FileSetEnd(p)
+    \/ FileCapStat(p) \/ FileCapFill(p)
     \/ FileCreateSyscall(p) \/ FileCreateProbe(p) \/ FileCreateDirStat(p)
     \/ FileCreatePhase3(p)
     \/ FileCreateMark(p) \/ FileCreateFailed(p) \/ FileLookupCommit(p)
