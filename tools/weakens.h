@@ -102,6 +102,11 @@ struct Finding {
   // `name`, the old and new line of it in the texts (the new one empty for a
   // removed budget), and the rule of the file's kind that it breaks.
   std::string rule;
+  // For a kDeletedTest or kChangedValue of a test source other than a BUILD
+  // file: the test case the removed line is in, in the commit's parent (empty
+  // when none, or when the finding is of another kind). Check drops a finding
+  // whose case the slice's base lacks: the slice added it.
+  std::string test_case;
 };
 
 // One commit of the slice that weakens a test.

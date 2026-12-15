@@ -3,6 +3,7 @@
 // runner: no git is run.
 #include "tools/weakens.h"
 
+#include <cstddef>
 #include <optional>
 #include <span>
 #include <string>
@@ -18,6 +19,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
+#include "absl/strings/strip.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -55,11 +57,38 @@ class ScriptedRunner : public command::CommandRunner {
   absl::StatusOr<command::CommandResult> Run(
       std::span<const std::string> argv) override {
     std::string line = absl::StrJoin(argv, " ");
+    if (std::optional<command::CommandResult> base = AtBase(line)) {
+      return *base;
+    }
     if (auto at = answers.find(line); at != answers.end()) return at->second;
     return absl::InternalError("unscripted command: " + line);
   }
 
   absl::flat_hash_map<std::string, command::CommandResult> answers;
+  // The lines each file's diff removes, by path: what the slice's base has of
+  // a file when no test scripts it.
+  absl::flat_hash_map<std::string, std::string> removed;
+
+ private:
+  // The answer to `git show kFirst^:PATH`, the file at the slice's base, when
+  // `line` is that command and no test scripts it: the file at kLast's
+  // parent when a test scripts that (the slice's first commit then changes
+  // nothing), else the lines the last commit's diff removes.
+  std::optional<command::CommandResult> AtBase(std::string_view line) const {
+    std::string prefix = absl::StrCat("git show ", kFirst, "^:");
+    if (!absl::ConsumePrefix(&line, prefix) ||
+        answers.contains(absl::StrCat(prefix, line))) {
+      return std::nullopt;
+    }
+    if (auto at = answers.find(absl::StrCat("git show ", kLast, "^:", line));
+        at != answers.end() && at->second.exit_code == 0) {
+      return at->second;
+    }
+    if (auto at = removed.find(line); at != removed.end()) {
+      return Exit(0, at->second);
+    }
+    return std::nullopt;
+  }
 };
 
 // The options of a check of kFirst..kLast.
@@ -82,6 +111,11 @@ command::CommandResult NoSuchPath(bool old, std::string_view path) {
                            kLast, old ? "^" : "", "'\n"));
 }
 
+// The `git show` of a file at the slice's base, the parent of kFirst.
+std::string ShowBase(std::string_view path) {
+  return absl::StrCat("git show ", kFirst, "^:", path);
+}
+
 // The scripted answers for a slice whose first commit changes nothing and
 // whose last commit is `diff` with the message `message`.
 ScriptedRunner TwoCommits(std::string diff, std::string message) {
@@ -93,6 +127,14 @@ ScriptedRunner TwoCommits(std::string diff, std::string message) {
     for (const FileDiff &file : *files) {
       r.answers[ShowFile(true, file.path)] = NoSuchPath(true, file.path);
       r.answers[ShowFile(false, file.path)] = NoSuchPath(false, file.path);
+      // The base has what the diff removes, as the slice's first commit
+      // changes nothing.
+      std::string &removed = r.removed[file.path];
+      for (const Hunk &hunk : file.hunks) {
+        for (const HunkLine &line : hunk.lines) {
+          if (line.marker == '-') absl::StrAppend(&removed, line.text, "\n");
+        }
+      }
     }
   }
   r.answers[absl::StrCat("git ls-tree -r --name-only ", kLast)] = Exit(0, "");
@@ -145,6 +187,265 @@ TEST(Weakens, ADeletedTestCaseIsAFinding) {
   EXPECT_EQ(finding.line, 1);
   EXPECT_EQ(finding.old_text, "TEST_F(FooTest, Works) {");
   EXPECT_THAT(finding.new_text, IsEmpty());
+}
+
+// The expected values of FooTest.Works through the slice, the line of its
+// EXPECT, and the commits of the two-commit slices.
+constexpr int kExpectLine = 2;
+constexpr int kBaseValue = 42;
+constexpr int kNextValue = 43;
+constexpr int kLastValue = 44;
+constexpr size_t kRangeCommits = 2;
+constexpr char kFooFile[] = "dcfs/foo_test.cc";
+constexpr char kDiffTreePrefix[] =
+    "git diff-tree -p -U0 --no-commit-id --no-renames --root ";
+
+// A diff of dcfs/foo_test.cc that changes the line `at` (the EXPECT
+// FooTest.Works) from `from` to `to`.
+std::string ChangeExpect(int at, int from, int to) {
+  return absl::StrCat(
+      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+      "index 1234567..89abcde\n"
+      "--- a/dcfs/foo_test.cc\n"
+      "+++ b/dcfs/foo_test.cc\n"
+      "@@ -",
+      at, ",1 +", at, ",1 @@\n-  EXPECT_EQ(count, ", from,
+      ");\n+  EXPECT_EQ(count, ", to, ");\n");
+}
+
+// The file as the slice's commits see it.
+std::string FooTest(int expected) {
+  return absl::StrCat("TEST_F(FooTest, Works) {\n  EXPECT_EQ(count, ", expected,
+                      ");\n}\n");
+}
+
+// The slice of two commits that touch dcfs/foo_test.cc: the first (kFirst)
+// has the diff `first_diff`, the last `last_diff`; `base`, `middle` and `tip`
+// are the file at the base (empty: absent), after the first and after the
+// last.
+ScriptedRunner TwoCommitsOfFoo(std::string first_diff, std::string last_diff,
+                               std::string base, std::string middle) {
+  ScriptedRunner r = TwoCommits(std::move(last_diff), "1.1: change it\n");
+  r.answers[ShowBase(kFooFile)] =
+      base.empty()
+          ? Exit(kFatal, absl::StrCat("fatal: path '", kFooFile,
+                                      "' does not exist in '", kFirst, "^'\n"))
+          : Exit(0, std::move(base));
+  r.answers[absl::StrCat("git show ", kFirst, ":", kFooFile)] = Exit(0, middle);
+  r.answers[ShowFile(true, kFooFile)] = Exit(0, std::move(middle));
+  r.answers[absl::StrCat(kDiffTreePrefix, kFirst)] =
+      Exit(0, std::move(first_diff));
+  return r;
+}
+
+// The first commit adds FooTest.Works to a file the base lacks.
+constexpr char kAddsFoo[] =
+    "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+    "new file mode 100644\n"
+    "index 0000000..1234567\n"
+    "--- /dev/null\n"
+    "+++ b/dcfs/foo_test.cc\n"
+    "@@ -0,0 +1,3 @@\n"
+    "+TEST_F(FooTest, Works) {\n"
+    "+  EXPECT_EQ(count, 42);\n"
+    "+}\n";
+
+// A test case the slice adds has nothing to weaken: changing its expected
+// value in a later commit of the slice is no finding.
+TEST(Weakens, ACaseTheSliceAddsAndChangesIsNoFinding) {
+  ScriptedRunner runner = TwoCommitsOfFoo(
+      kAddsFoo, ChangeExpect(kExpectLine, kBaseValue, kNextValue), "",
+      FooTest(kBaseValue));
+
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  EXPECT_TRUE(report.Accepted());
+  EXPECT_THAT(report.commits, IsEmpty());
+}
+
+// Nor is deleting a case the slice itself added.
+TEST(Weakens, ACaseTheSliceAddsAndDeletesIsNoFinding) {
+  ScriptedRunner runner =
+      TwoCommitsOfFoo(kAddsFoo,
+                      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                      "deleted file mode 100644\n"
+                      "index 1234567..0000000\n"
+                      "--- a/dcfs/foo_test.cc\n"
+                      "+++ /dev/null\n"
+                      "@@ -1,3 +0,0 @@\n"
+                      "-TEST_F(FooTest, Works) {\n"
+                      "-  EXPECT_EQ(count, 42);\n"
+                      "-}\n",
+                      "", FooTest(kBaseValue));
+
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  EXPECT_TRUE(report.Accepted());
+  EXPECT_THAT(report.commits, IsEmpty());
+}
+
+// A case the base has is judged in every commit of the slice: the later
+// commit changes the expected value the first one already changed.
+TEST(Weakens, ACaseTheBaseHasIsJudgedInEveryCommit) {
+  ScriptedRunner runner =
+      TwoCommitsOfFoo(ChangeExpect(kExpectLine, kBaseValue, kNextValue),
+                      ChangeExpect(kExpectLine, kNextValue, kLastValue),
+                      FooTest(kBaseValue), FooTest(kNextValue));
+
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  EXPECT_FALSE(report.Accepted());
+  ASSERT_EQ(report.commits.size(), kRangeCommits);
+  EXPECT_EQ(report.commits[0].id, kFirst);
+  EXPECT_EQ(report.commits[1].id, kLast);
+  ASSERT_EQ(report.commits[1].findings.size(), 1);
+  EXPECT_EQ(report.commits[1].findings[0].kind, FindingKind::kChangedValue);
+  EXPECT_EQ(report.commits[1].findings[0].line, kExpectLine);
+}
+
+// A case the base has that the slice deletes is a finding, however the
+// slice's other commits touch the file.
+TEST(Weakens, ACaseTheBaseHasAndTheSliceDeletesIsAFinding) {
+  ScriptedRunner runner = TwoCommitsOfFoo(
+      ChangeExpect(kExpectLine, kBaseValue, kNextValue), kDeletedFileDiff,
+      FooTest(kBaseValue), FooTest(kNextValue));
+
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  ASSERT_EQ(report.commits.size(), kRangeCommits);
+  EXPECT_EQ(report.commits[1].findings[0].kind, FindingKind::kDeletedTest);
+}
+
+// A changed value outside every case body belongs to no case: a helper after
+// a case the slice adds does not take that case's name.
+TEST(Weakens, AChangedHelperAfterACaseTheSliceAddsIsAFinding) {
+  std::string base =
+      "TEST_F(FooTest, Old) {\n  EXPECT_EQ(1, 1);\n}\n"
+      "const char *kWant[] = {\n    \"alpha\",\n};\n";
+  std::string middle =
+      "TEST_F(FooTest, Old) {\n  EXPECT_EQ(1, 1);\n}\n"
+      "TEST_F(FooTest, New) {\n  EXPECT_EQ(1, 1);\n}\n"
+      "const char *kWant[] = {\n    \"alpha\",\n};\n";
+  ScriptedRunner runner = TwoCommitsOfFoo(
+      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+      "index 1234567..89abcde\n"
+      "--- a/dcfs/foo_test.cc\n"
+      "+++ b/dcfs/foo_test.cc\n"
+      "@@ -3,0 +4,3 @@\n"
+      "+TEST_F(FooTest, New) {\n"
+      "+  EXPECT_EQ(1, 1);\n"
+      "+}\n",
+      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+      "index 1234567..89abcde\n"
+      "--- a/dcfs/foo_test.cc\n"
+      "+++ b/dcfs/foo_test.cc\n"
+      "@@ -8,1 +8,1 @@\n"
+      "-    \"alpha\",\n"
+      "+    \"beta\",\n",
+      base, middle);
+
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  EXPECT_FALSE(report.Accepted());
+  ASSERT_EQ(report.commits.size(), 1);
+  EXPECT_EQ(report.commits[0].findings[0].kind, FindingKind::kChangedValue);
+}
+
+// The body of a Python case is its more indented lines, and a C++ case's
+// braces are counted outside string and char literals, to the end of the file
+// when they never close: a changed value in either is about the case.
+TEST(Weakens, ACaseTheSliceAddsIsFoundByItsBodyInPythonAndCpp) {
+  constexpr char kPy[] = "tools/foo_test.py";
+  ScriptedRunner py = TwoCommits(
+      "diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
+      "index 1234567..89abcde\n"
+      "--- a/tools/foo_test.py\n"
+      "+++ b/tools/foo_test.py\n"
+      "@@ -3,1 +3,1 @@\n"
+      "-    self.assertEqual(a, 1)\n"
+      "+    self.assertEqual(a, 2)\n",
+      "1.1: change it\n");
+  py.answers[ShowFile(true, kPy)] = Exit(
+      0, "import x\ndef test_x(self):\n    self.assertEqual(a, 1)\n\nx = 1\n");
+  py.answers[ShowBase(kPy)] = Exit(0, "import x\n");
+  py.answers[absl::StrCat("git show ", kFirst, ":", kPy)] =
+      Exit(0, "import x\n");
+  py.answers[absl::StrCat(kDiffTreePrefix, kFirst)] = Exit(0, "");
+  ASSERT_OK_AND_ASSIGN(Report py_report, Check(py, MakeOptions()));
+  EXPECT_THAT(py_report.commits, IsEmpty());
+
+  ScriptedRunner cpp =
+      TwoCommitsOfFoo("",
+                      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                      "index 1234567..89abcde\n"
+                      "--- a/dcfs/foo_test.cc\n"
+                      "+++ b/dcfs/foo_test.cc\n"
+                      "@@ -2,1 +2,1 @@\n"
+                      "-  EXPECT_EQ(s, \"}\\\"{\") && c == '}';\n"
+                      "+  EXPECT_EQ(s, \"}\\\"{9\") && c == '}';\n",
+                      "",
+                      "TEST_F(FooTest, Works) {\n"
+                      "  EXPECT_EQ(s, \"}\\\"{\") && c == '}';\n");
+  ASSERT_OK_AND_ASSIGN(Report cpp_report, Check(cpp, MakeOptions()));
+  EXPECT_THAT(cpp_report.commits, IsEmpty());
+}
+
+// A case whose brace is on the next line owns its body, and a value changed
+// above the first case belongs to none.
+TEST(Weakens, AChangedTableAboveACaseIsAFindingWhateverTheBraceStyle) {
+  std::string text =
+      "const char *kWant[] = {\n    \"alpha\",\n};\n"
+      "TEST_F(FooTest, Works)\n{\n  EXPECT_EQ(1, 1);\n}\n";
+  ScriptedRunner runner =
+      TwoCommitsOfFoo("",
+                      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                      "index 1234567..89abcde\n"
+                      "--- a/dcfs/foo_test.cc\n"
+                      "+++ b/dcfs/foo_test.cc\n"
+                      "@@ -2,1 +2,1 @@\n"
+                      "-    \"alpha\",\n"
+                      "+    \"beta\",\n",
+                      text, text);
+
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  EXPECT_FALSE(report.Accepted());
+}
+
+// The base of the slice has to be readable to judge a finding against it.
+TEST(Weakens, AnUnreadableBaseFileIsAnError) {
+  ScriptedRunner runner =
+      TwoCommitsOfFoo("", ChangeExpect(kExpectLine, kBaseValue, kNextValue),
+                      FooTest(kBaseValue), FooTest(kBaseValue));
+  runner.answers[ShowBase(kFooFile)] = Exit(1, "boom");
+
+  EXPECT_THAT(Check(runner, MakeOptions()),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("boom")));
+}
+
+// Each finding of a file is judged against the one reading of it at the base.
+TEST(Weakens, SeveralChangesOfACaseTheBaseHasAreAllFindings) {
+  ScriptedRunner runner =
+      TwoCommitsOfFoo("",
+                      "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
+                      "index 1234567..89abcde\n"
+                      "--- a/dcfs/foo_test.cc\n"
+                      "+++ b/dcfs/foo_test.cc\n"
+                      "@@ -2,1 +2,1 @@\n"
+                      "-  EXPECT_EQ(count, 42);\n"
+                      "+  EXPECT_EQ(count, 43);\n"
+                      "@@ -4,1 +4,1 @@\n"
+                      "-  EXPECT_EQ(size, 1);\n"
+                      "+  EXPECT_EQ(size, 2);\n",
+                      "TEST_F(FooTest, Works) {\n  EXPECT_EQ(count, 42);\n\n"
+                      "  EXPECT_EQ(size, 1);\n}\n",
+                      "TEST_F(FooTest, Works) {\n  EXPECT_EQ(count, 42);\n\n"
+                      "  EXPECT_EQ(size, 1);\n}\n");
+
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  ASSERT_EQ(report.commits.size(), 1);
+  EXPECT_THAT(report.commits[0].findings, SizeIs(kRangeCommits));
 }
 
 TEST(Weakens, AChangedExpectedValueIsAFinding) {

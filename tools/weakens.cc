@@ -14,6 +14,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/container/btree_map.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
@@ -835,6 +836,136 @@ absl::StatusOr<absl::flat_hash_set<std::string>> JudgedMacrosAt(
   return JudgedMacros(texts);
 }
 
+// A test case a file declares: its name and the lines (counted from 1) of
+// its declaration to its end.
+struct DeclaredCase {
+  int first = 0;
+  int last = 0;
+  std::string name;
+};
+
+// The braces `text` opens less those it closes, outside string and char
+// literals.
+int BraceBalance(std::string_view text) {
+  int balance = 0;
+  char quote = 0;
+  for (size_t i = 0; i < text.size(); ++i) {
+    char c = text[i];
+    if (quote != 0) {
+      if (c == '\\') {
+        ++i;
+      } else if (c == quote) {
+        quote = 0;
+      }
+    } else if (c == '"' || c == '\'') {
+      quote = c;
+    } else if (c == '{') {
+      ++balance;
+    } else if (c == '}') {
+      --balance;
+    }
+  }
+  return balance;
+}
+
+// The index of the last line of the case declared at `lines[first]`: where
+// the braces its declaration opens close, or for a Python function the last
+// line more indented than the declaration; the file's last line when they
+// never close.
+size_t CaseEnd(std::string_view path,
+               const std::vector<std::string_view> &lines, size_t first) {
+  if (path.ends_with(".py")) {
+    size_t indent = lines[first].find_first_not_of(" \t");
+    size_t last = first;
+    for (size_t i = first + 1; i < lines.size(); ++i) {
+      size_t at = lines[i].find_first_not_of(" \t");
+      if (at == std::string_view::npos) continue;
+      if (at <= indent) break;
+      last = i;
+    }
+    return last;
+  }
+  int depth = 0;
+  bool opened = false;
+  for (size_t i = first; i < lines.size(); ++i) {
+    depth += BraceBalance(lines[i]);
+    opened = opened || absl::StrContains(lines[i], '{');
+    if (opened && depth <= 0) return i;
+  }
+  return lines.size() - 1;
+}
+
+// The test cases `contents` of the file `path` declares, in order.
+std::vector<DeclaredCase> DeclaredCases(std::string_view path,
+                                        std::string_view contents) {
+  std::vector<std::string_view> lines = absl::StrSplit(contents, '\n');
+  std::vector<DeclaredCase> cases;
+  for (size_t i = 0; i < lines.size(); ++i) {
+    std::vector<HunkLine> one = {{.text = std::string(lines[i])}};
+    std::optional<std::string> identity = IdentityOf(path, one, 0);
+    if (!identity) continue;
+    cases.push_back({.first = static_cast<int>(i) + 1,
+                     .last = static_cast<int>(CaseEnd(path, lines, i)) + 1,
+                     .name = std::move(*identity)});
+  }
+  return cases;
+}
+
+// Names, in the findings of a commit's non-BUILD test sources (a loosened
+// expectation is not among them), the test case
+// each is about (Finding::test_case): a deleted case itself, a changed value's
+// case whose own lines (its declaration to its closing brace) hold its line in
+// the file before the commit; a changed value outside every case (a helper, a
+// fixture, a table) is about none.
+void NameCases(const std::vector<FileDiff> &files,
+               std::vector<Finding> &findings) {
+  for (Finding &finding : findings) {
+    if (IsBuildFile(finding.file)) {
+      continue;
+    }
+    if (finding.kind == FindingKind::kDeletedTest) {
+      finding.test_case = finding.name;
+      continue;
+    }
+    auto file = absl::c_find_if(files, [&](const FileDiff &candidate) {
+      return candidate.path == finding.file;
+    });
+    for (const DeclaredCase &declared :
+         DeclaredCases(finding.file, file->old_contents)) {
+      if (declared.first <= finding.line && finding.line <= declared.last) {
+        finding.test_case = declared.name;
+      }
+    }
+  }
+}
+
+// The findings that are about a test case `base` has, or about no case: a
+// case the slice adds has nothing to weaken however often the slice changes
+// it, and one it adds and deletes is no deletion.
+absl::StatusOr<std::vector<Finding>> DropAddedCases(
+    command::CommandRunner &runner, const std::string &base,
+    std::vector<Finding> findings) {
+  absl::flat_hash_map<std::string, absl::flat_hash_set<std::string>> at_base;
+  std::vector<Finding> kept;
+  for (Finding &finding : findings) {
+    if (!finding.test_case.empty()) {
+      auto at = at_base.find(finding.file);
+      if (at == at_base.end()) {
+        ASSIGN_OR_RETURN(std::string contents,
+                         FileAt(runner, base, finding.file));
+        absl::flat_hash_set<std::string> names;
+        for (DeclaredCase &declared : DeclaredCases(finding.file, contents)) {
+          names.insert(std::move(declared.name));
+        }
+        at = at_base.emplace(finding.file, std::move(names)).first;
+      }
+      if (!at->second.contains(finding.test_case)) continue;
+    }
+    kept.push_back(std::move(finding));
+  }
+  return kept;
+}
+
 // What the commit `id` does to the tests and the expectation files: the test
 // sources' findings, then the files' (weakens_lists.h). The test-source checks
 // look at the commit's test area only (IsTestFile): a
@@ -870,6 +1001,7 @@ absl::StatusOr<std::vector<Finding>> CommitFindings(
   ASSIGN_OR_RETURN(absl::flat_hash_set<std::string> macros,
                    JudgedMacrosAt(runner, id, tests));
   std::vector<Finding> findings = Findings(tests, macros);
+  NameCases(tests, findings);
   findings.insert(findings.end(), loosened.begin(), loosened.end());
   return findings;
 }
@@ -1081,6 +1213,11 @@ absl::StatusOr<Report> Check(command::CommandRunner &runner,
   }
   for (const std::string &id : ids) {
     ASSIGN_OR_RETURN(std::vector<Finding> findings, CommitFindings(runner, id));
+    if (id != report.first) {
+      ASSIGN_OR_RETURN(findings,
+                       DropAddedCases(runner, absl::StrCat(report.first, "^"),
+                                      std::move(findings)));
+    }
     if (findings.empty()) continue;
     ASSIGN_OR_RETURN(std::string message,
                      Capture(runner, {"git", "log", "-1", "--format=%B", id}));
