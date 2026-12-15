@@ -66,6 +66,11 @@ access 0 0
 create 3 3
 fallocate 2 2
 copy-file-range 2 2
+fallocate-capability-absent 1 1
+copy-file-range-capability-absent 1 1
+setattr-size-open-for-writing 1 1
+setattr-atime-open-for-writing 1 1
+setattr-mode-open-for-writing 2 2
 lseek 0 0
 ioctl-reading-the-object 0 0
 ioctl-setflags 2 2

@@ -10960,6 +10960,119 @@ TEST_F(DirCacheFSTest, SetattrReadsItsAttributesInFlightThenEnds) {
   EXPECT_EQ(in_flight_at_reply_, 0u) << "the setattr replied before its End";
 }
 
+// Counts one kind of ProtocolEvents::BackingCall.
+class CountBackingCalls final : public ProtocolEvents {
+ public:
+  explicit CountBackingCalls(std::string_view what) : what_(what) {}
+  void BackingCall(Context & /*ctx*/, std::string_view what,
+                   absl::SourceLocation /*site*/) override {
+    if (what == what_) ++count;
+  }
+  int count = 0;
+
+ private:
+  std::string what_;
+};
+
+// The statx calls of a request, by whether a mutation was in flight (the
+// request's own: the fixture runs one at a time); with `fail_at`, the
+// in-flight one of that number fails with EIO. Installed as StatxHook
+// until destroyed.
+class InFlightStatx {
+ public:
+  InFlightStatx(const Context &ctx, int fail_at)
+      : ctx_(ctx), fail_at_(fail_at) {
+    Install();
+  }
+  ~InFlightStatx() { StatxHook() = {}; }
+  InFlightStatx(const InFlightStatx &) = delete;
+  InFlightStatx &operator=(const InFlightStatx &) = delete;
+  InFlightStatx(InFlightStatx &&) = delete;
+  InFlightStatx &operator=(InFlightStatx &&) = delete;
+
+  int in_flight() const { return in_flight_; }
+  // The calls made with none in flight after the failed one.
+  int after_failure() const { return after_failure_; }
+
+ private:
+  void Install() {
+    StatxHook() = [this] { Observe(); };
+  }
+  void Observe() {
+    if (ctx_.fills.inflight.empty()) {
+      if (failed_) ++after_failure_;
+    } else if (++in_flight_ == fail_at_) {
+      StatxFailure() = EIO;
+      failed_ = true;
+    }
+    Install();
+  }
+
+  const Context &ctx_;
+  const int fail_at_;
+  int in_flight_ = 0;
+  int after_failure_ = 0;
+  bool failed_ = false;
+};
+
+// A truncate of a file open for writing whose security.capability is held
+// absent: phase 1 keeps the absent record and forgets nothing, so phase 3
+// has nothing to record (AttrChangePhase3's quiet branch, no transaction,
+// no xattr read back) and only reads the attributes, for the reply. If that
+// read fails, the reply comes from a fresh read after the mutation's End
+// (EntryAfterPhase2's fallback), and the mutation has Ended
+// (formal/dcfs.tla's GuardsBalanced).
+TEST_F(DirCacheFSTest, AQuietPhase3WhoseStatxFailsRepliesFromAFreshRead) {
+  WriteFile(Path("f"), "data");
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
+  auto [open, fh] = Open(f, O_RDWR);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Getxattr(f, "security.capability").error, -ENODATA);
+  auto set_size = [&](uint64_t size) {
+    struct fuse_setattr_in in = {};
+    in.valid = FATTR_SIZE;
+    in.size = size;
+    std::string body;
+    AppendBytes(body, in);
+    Reply reply = Send(FUSE_SETATTR, static_cast<uint64_t>(f), body);
+    struct fuse_attr_out out{};
+    if (reply.error == 0 && reply.payload.size() >= sizeof(out)) {
+      std::memcpy(&out, reply.payload.data(), sizeof(out));
+    }
+    return std::make_pair(reply, out.attr);
+  };
+  // The statx calls a truncate makes with its mutation in flight: phase
+  // 3's is the last of them.
+  int in_flight_calls = 0;
+  {
+    InFlightStatx counted(ctx_, /*fail_at=*/0);
+    ASSERT_EQ(set_size(2).first.error, 0);
+    in_flight_calls = counted.in_flight();
+  }
+  ASSERT_GT(in_flight_calls, 0);
+
+  InFlightStatx failing(ctx_, in_flight_calls);
+  // The xattr reads of phase 3 (backing::ReadPhase3Xattr): none, as phase
+  // 1 forgot nothing, which is what sends phase 3 down the quiet branch.
+  CountBackingCalls xattr_reads("XattrOf");
+  observers_->Add(&xattr_reads);
+  auto [reply, attr] = set_size(1);
+  observers_->Remove(&xattr_reads);
+  EXPECT_EQ(xattr_reads.count, 0) << "phase 3 read an xattr back";
+  EXPECT_THAT(cache::GetXattr(ctx_, f, "security.capability"),
+              StatusIs(absl::StatusCode::kNotFound))
+      << "the absent capability was not kept";
+  EXPECT_EQ(reply.error, 0);
+  EXPECT_EQ(failing.in_flight(), in_flight_calls);
+  EXPECT_GT(failing.after_failure(), 0)
+      << "the reply did not read the attributes afresh";
+  EXPECT_EQ(attr.size, 1u);
+  EXPECT_THAT(ctx_.fills.inflight, IsEmpty()) << "the truncate did not End";
+  EXPECT_EQ(in_flight_at_reply_, 0u) << "the truncate replied before its End";
+  EXPECT_EQ(Release(f, fh).error, 0);
+}
+
 // The FORGET reconciliation of a written file whose attributes it would
 // record unchanged is quiet and marks nothing dirty: the compare
 // reads the cached times, CachedAttr::times.
@@ -11851,20 +11964,6 @@ TEST_F(DirCacheFSTest, InterruptedPopulationIsTraced) {
 // A name long enough (about 45 bytes) that 1,200 of them take more than
 // one getdents64 buffer of 64 KiB.
 std::string LongName(int i) { return absl::StrCat(std::string(40, 'n'), i); }
-
-// Counts one kind of ProtocolEvents::BackingCall.
-class CountBackingCalls final : public ProtocolEvents {
- public:
-  explicit CountBackingCalls(std::string_view what) : what_(what) {}
-  void BackingCall(Context & /*ctx*/, std::string_view what,
-                   absl::SourceLocation /*site*/) override {
-    if (what == what_) ++count;
-  }
-  int count = 0;
-
- private:
-  std::string what_;
-};
 
 // A SETATTR of a removed object reads the object's ids from its kept
 // descriptor first (for the caller's namespaced CAP_FSETID): StatFd, before
@@ -14743,6 +14842,89 @@ std::span<const TransactionCase> TransactionRun::XattrIoctlAndCreateCases() {
              });
              EXPECT_EQ(r.Release(f, in_fh).error, 0);
              EXPECT_EQ(r.Release(g, out_fh).error, 0);
+           }},
+      // A file open for writing whose security.capability the cache holds
+      // absent (the kernel's GETXATTR before a write fills it): a change
+      // that can only remove it neither forgets it nor reads it back, and
+      // the attributes phase 3 would store stay unknown while the file is
+      // open for writing, so phase 3 records nothing (DirCacheFS::
+      // AttrChangePhase3; formal/dcfs_atime.tla, "The capability xattr").
+      {.name = "fallocate-capability-absent",
+       .handler = offsetof(fuse_lowlevel_ops, fallocate),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDWR);
+             EXPECT_EQ(open.error, 0);
+             EXPECT_EQ(r.Getxattr(f, "security.capability").error, -ENODATA);
+             r.Measured(
+                 [&] { EXPECT_EQ(r.Fallocate(f, fh, 0, 0, 4096).error, 0); });
+             EXPECT_EQ(r.Release(f, fh).error, 0);
+           }},
+      {.name = "copy-file-range-capability-absent",
+       .handler = offsetof(fuse_lowlevel_ops, copy_file_range),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"), "data");
+             WriteFile(r.Path("g"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             InodeId g = r.Looked(kRootInode, "g");
+             auto [in, in_fh] = r.Open(f, O_RDONLY);
+             auto [out, out_fh] = r.Open(g, O_RDWR);
+             EXPECT_EQ(in.error, 0);
+             EXPECT_EQ(out.error, 0);
+             EXPECT_EQ(r.Getxattr(g, "security.capability").error, -ENODATA);
+             r.Measured([&] {
+               EXPECT_EQ(r.CopyFileRange(f, in_fh, g, out_fh, 4), 4);
+             });
+             EXPECT_EQ(r.Release(f, in_fh).error, 0);
+             EXPECT_EQ(r.Release(g, out_fh).error, 0);
+           }},
+      {.name = "setattr-size-open-for-writing",
+       .handler = offsetof(fuse_lowlevel_ops, setattr),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"), "data");
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDWR);
+             EXPECT_EQ(open.error, 0);
+             EXPECT_EQ(r.Getxattr(f, "security.capability").error, -ENODATA);
+             r.Measured([&] { EXPECT_EQ(r.Truncate(f).error, 0); });
+             EXPECT_EQ(r.Release(f, fh).error, 0);
+           }},
+      // A change of times alone has no side-effect xattr.
+      {.name = "setattr-atime-open-for-writing",
+       .handler = offsetof(fuse_lowlevel_ops, setattr),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDWR);
+             EXPECT_EQ(open.error, 0);
+             r.Measured([&] {
+               EXPECT_EQ(r.SetAtime(f, absl::FromUnixSeconds(1000000)).error,
+                         0);
+             });
+             EXPECT_EQ(r.Release(f, fh).error, 0);
+           }},
+      // A chmod rewrites the access ACL (a change of any value, not only a
+      // removal), which phase 3 reads back and records.
+      {.name = "setattr-mode-open-for-writing",
+       .handler = offsetof(fuse_lowlevel_ops, setattr),
+       .run =
+           [](TransactionRun &r) {
+             WriteFile(r.Path("f"));
+             r.Start();
+             InodeId f = r.Looked(kRootInode, "f");
+             auto [open, fh] = r.Open(f, O_RDWR);
+             EXPECT_EQ(open.error, 0);
+             r.Measured([&] { EXPECT_EQ(r.Chmod(f, 0600).error, 0); });
+             EXPECT_EQ(r.Release(f, fh).error, 0);
            }},
       {.name = "lseek",
        .handler = offsetof(fuse_lowlevel_ops, lseek),

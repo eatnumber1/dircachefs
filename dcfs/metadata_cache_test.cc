@@ -2395,7 +2395,9 @@ TEST_F(MetadataCacheTest, EveryMutationKindDirtiesWhatItChanges) {
   ASSERT_THAT(ReplaceXattrs(ctx_, g.id, g_xattrs), IsOk());
   const std::string_view side_effects[] = {"security.capability",
                                            "system.posix_acl_access"};
-  ASSERT_THAT(BeginAttrChange(ctx_, g.id, side_effects), IsOk());
+  ASSERT_THAT(
+      BeginAttrChange(ctx_, g.id, SideEffectXattrs{.changed = side_effects}),
+      IsOk());
   EXPECT_FALSE(valid(g.id));
   EXPECT_THAT(GetXattr(ctx_, g.id, "security.capability"),
               IsOkAndHolds(std::nullopt));
@@ -2406,6 +2408,44 @@ TEST_F(MetadataCacheTest, EveryMutationKindDirtiesWhatItChanges) {
   EXPECT_THAT(GetXattr(ctx_, g.id, "user.never"),
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(ListXattrs(ctx_, g.id), IsOkAndHolds(std::nullopt));
+  // Xattrs the change can only remove: one held absent stays absent and is
+  // not read back; one present, or unknown, is forgotten and read back, as
+  // a changed one is.
+  for (std::string_view held : {"absent", "present", "unknown"}) {
+    ASSERT_THAT(reset(), IsOk());
+    std::vector<std::pair<std::string, std::string>> xattrs = {
+        {"user.keep", "1"}};
+    if (held == "present") xattrs.emplace_back("security.capability", "cap");
+    ASSERT_THAT(ReplaceXattrs(ctx_, g.id, xattrs), IsOk());
+    if (held == "unknown") {
+      ASSERT_THAT(ForgetXattr(ctx_, g.id, "security.capability"), IsOk());
+    }
+    std::string_view changed[] = {"system.posix_acl_access"};
+    std::string_view removed[] = {"security.capability"};
+    std::vector<std::string_view> forgotten;
+    ASSERT_THAT(BeginAttrChange(ctx_, g.id,
+                                SideEffectXattrs{.changed = changed,
+                                                 .removed = removed,
+                                                 .forgotten = &forgotten}),
+                IsOk())
+        << held;
+    EXPECT_FALSE(valid(g.id)) << held;
+    EXPECT_THAT(GetXattr(ctx_, g.id, "system.posix_acl_access"),
+                IsOkAndHolds(std::nullopt))
+        << held;
+    if (held == "absent") {
+      EXPECT_THAT(GetXattr(ctx_, g.id, "security.capability"),
+                  StatusIs(absl::StatusCode::kNotFound));
+      EXPECT_THAT(forgotten, ElementsAre("system.posix_acl_access"));
+    } else {
+      EXPECT_THAT(GetXattr(ctx_, g.id, "security.capability"),
+                  IsOkAndHolds(std::nullopt))
+          << held;
+      EXPECT_THAT(forgotten,
+                  ElementsAre("system.posix_acl_access", "security.capability"))
+          << held;
+    }
+  }
 
   // Setxattr / removexattr of user.k on f.
   ASSERT_THAT(reset(), IsOk());

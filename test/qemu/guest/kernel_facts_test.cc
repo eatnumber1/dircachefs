@@ -34,7 +34,8 @@
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/capability.h>
-#include <linux/fs.h>  // FS_IOC_*FLAGS, FS_IMMUTABLE_FL
+#include <linux/falloc.h>  // FALLOC_FL_*
+#include <linux/fs.h>      // FS_IOC_*FLAGS, FS_IMMUTABLE_FL
 #include <linux/magic.h>
 #include <linux/nsfs.h>
 #include <linux/posix_acl.h>
@@ -74,10 +75,12 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/base/no_destructor.h"
 #include "absl/base/thread_annotations.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
+#include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -1051,6 +1054,79 @@ TEST(SetidFactsTest, AWriteRemovesAFileCapabilityWhoeverWrites) {
     EXPECT_EQ(ResultAs([&] { return Make(Change::kWrite, path); }, as), "ok");
     EXPECT_EQ(Capability(path), "ENODATA") << name;
     EXPECT_EQ(Mode(path), as.has_value() ? "666" : "4666") << name;
+  }
+}
+
+// None of these changes gives a file security.capability: they only ever take
+// it away (dentry_needs_remove_privs's ATTR_KILL_PRIV,
+// security/commoncap.c:cap_inode_killpriv). dcfs keeps an absent record of
+// it across them,
+// with no forget and no read-back (dcfs/dir_cache_fs.cc, "Side-effect
+// xattrs"; formal/dcfs_atime.tla, "The capability xattr").
+TEST(SetidFactsTest, NoChangeGivesAFileACapability) {
+  ASSERT_THAT(MakeFile(Path(Native(), "src"), 0, 0, 0644), IsOk());
+  // A source that carries a capability, for a copy across files.
+  std::string capsrc = Path(Native(), "nocap-capsrc");
+  ASSERT_THAT(MakeFile(capsrc, 0, 0, 0644), IsOk());
+  ASSERT_THAT(SetFileCapability(capsrc), IsOk());
+  // chosen: three pages, so that a collapse of the first page leaves data.
+  constexpr off_t kFileBytes = 3 * kPage;
+  // chosen: a few bytes of the capability's source.
+  constexpr size_t kCopyBytes = 4;
+  auto with_fd =
+      [](std::string_view path,
+         absl::FunctionRef<absl::Status(const FileDescriptor &)> change)
+      -> absl::Status {
+    ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDWR));
+    return change(fd);
+  };
+  auto in_mode = [&](int mode) {
+    return [&, mode](std::string_view path) {
+      return with_fd(path, [&](const FileDescriptor &fd) {
+        return backing::Fallocate(fd, mode, 0, kPage);
+      });
+    };
+  };
+  std::pair<std::string_view,
+            absl::AnyInvocable<absl::Status(std::string_view)>>
+      changes[] = {
+          {"write", [](std::string_view p) { return Make(Change::kWrite, p); }},
+          {"truncate",
+           [](std::string_view p) { return Make(Change::kTruncate, p); }},
+          {"fallocate",
+           [](std::string_view p) { return Make(Change::kFallocate, p); }},
+          {"punch", in_mode(FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE)},
+          {"zero", in_mode(FALLOC_FL_ZERO_RANGE)},
+          {"collapse", in_mode(FALLOC_FL_COLLAPSE_RANGE)},
+          {"copy",
+           [](std::string_view p) { return Make(Change::kCopyFileRange, p); }},
+          {"copy-from-capability",
+           [&](std::string_view p) {
+             return with_fd(p, [&](const FileDescriptor &fd) -> absl::Status {
+               ASSIGN_OR_RETURN(FileDescriptor src,
+                                syscalls::open(capsrc, O_RDONLY));
+               return backing::CopyFileRange(src, 0, fd, 0, kCopyBytes, 0)
+                   .status();
+             });
+           }},
+          {"chown", [](std::string_view p) {
+             return backing::Fchownat(DirFd::Cwd(), p, kAliceUid, kAliceGid, 0);
+           }}};
+  // btrfs has no collapse: btrfs_fallocate refuses every mode but
+  // KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE with EOPNOTSUPP
+  // (fs/btrfs/file.c:btrfs_fallocate, Linux v7.3-rc7). Every other change
+  // runs on every filesystem.
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(Native()));
+  bool btrfs = static_cast<uint32_t>(fs.f_type) == BTRFS_SUPER_MAGIC;
+  for (auto &[name, change] : changes) {
+    std::string path = Path(Native(), absl::StrCat("nocap-", name));
+    ASSERT_THAT(MakeFile(path, 0, 0, 0644), IsOk());
+    ASSERT_THAT(backing::Truncate(path, kFileBytes), IsOk());
+    ASSERT_EQ(Capability(path), "ENODATA") << name;
+    EXPECT_EQ(Result(change(path)),
+              btrfs && name == "collapse" ? "EOPNOTSUPP" : "ok")
+        << name;
+    EXPECT_EQ(Capability(path), "ENODATA") << name;
   }
 }
 
@@ -2072,6 +2148,9 @@ constexpr std::string_view kServedTrustedXattr = "trusted.k";
 constexpr std::string_view kServedUserXattr = "user.k";
 constexpr std::string_view kServedXattrs("trusted.k\0user.k\0", 17);
 constexpr std::string_view kServedXattrValue = "v";
+// The xattr a file capability is stored in (include/uapi/linux/xattr.h:
+// XATTR_NAME_CAPS).
+constexpr std::string_view kCapabilityXattr = "security.capability";
 // What the server answers a MKNOD. chosen: an errno none of the kernel's own
 // checks of a mknod(2) returns (fs/namei.c:vfs_mknod and may_create answer
 // EPERM, EACCES or EEXIST), so the caller's errno tells which refused it.
@@ -2106,17 +2185,22 @@ class RecordingFuseServer {
  public:
   // Mounts the server at `mountpoint`, an empty directory, with the FUSE
   // mount options `options` (",default_permissions": none if empty) after
-  // the device's.
+  // the device's. `handle_killpriv_v2`: its INIT reply grants
+  // FUSE_HANDLE_KILLPRIV_V2, as dcfs's does (DirCacheFS::Init), which also
+  // gives the superblock SB_NOSEC (fs/fuse/inode.c:process_init_reply,
+  // Linux v7.3-rc7); a kernel that does not offer it is recorded as a
+  // failure.
   static absl::StatusOr<std::unique_ptr<RecordingFuseServer>> Mount(
-      std::string mountpoint, std::string_view options = "") {
+      std::string mountpoint, std::string_view options = "",
+      bool handle_killpriv_v2 = false) {
     RETURN_IF_ERROR(Mkdir(mountpoint));
     ASSIGN_OR_RETURN(FileDescriptor device,
                      backing::Openat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
     std::string data = absl::StrCat(testonly::FuseMountData(device), options);
     RETURN_IF_ERROR(
         backing::Mount("recording-fact", mountpoint, "fuse", 0, data.c_str()));
-    return std::unique_ptr<RecordingFuseServer>(
-        new RecordingFuseServer(std::move(mountpoint), std::move(device)));
+    return std::unique_ptr<RecordingFuseServer>(new RecordingFuseServer(
+        std::move(mountpoint), std::move(device), handle_killpriv_v2));
   }
 
   RecordingFuseServer(const RecordingFuseServer &) = delete;
@@ -2149,6 +2233,13 @@ class RecordingFuseServer {
     return std::exchange(records_, {});
   }
 
+  // From now on the served file carries FileCapability() as its
+  // security.capability, until a REMOVEXATTR of it.
+  void GiveCapability() {
+    absl::MutexLock lock(mutex_);
+    capability_ = true;
+  }
+
   // The records of TakeChecked's kinds of request, made since the last call,
   // in order, that contain `part`: "SETXATTR trusted.k by 0", "SETATTR uid
   // 1000 by 0", "MKNOD name 1:3 by 0", "IOCTL FS_IOC_SETFLAGS by 0" (the uid
@@ -2166,14 +2257,21 @@ class RecordingFuseServer {
   }
 
  private:
-  RecordingFuseServer(std::string mountpoint, FileDescriptor device)
+  RecordingFuseServer(std::string mountpoint, FileDescriptor device,
+                      bool handle_killpriv_v2)
       : mountpoint_(std::move(mountpoint)),
         device_(std::move(device)),
+        handle_killpriv_v2_(handle_killpriv_v2),
         serving_([this] { Serve(); }) {}
 
   void Record(std::string record) {
     absl::MutexLock lock(mutex_);
     records_.push_back(std::move(record));
+  }
+
+  bool HasCapability() {
+    absl::MutexLock lock(mutex_);
+    return capability_;
   }
 
   // Records `what` of the request `header` for TakeChecked, with its uid.
@@ -2182,11 +2280,13 @@ class RecordingFuseServer {
     checked_.push_back(absl::StrCat(what, " by ", header.uid));
   }
 
-  // "SETATTR uid 1000 gid 1000": the owner and group `in` sets, if it does.
+  // "SETATTR uid 1000 gid 1000 size 4": the owner, group and size `in` sets,
+  // if it does.
   static std::string SetattrRecord(const fuse_setattr_in &in) {
     std::string what = "SETATTR";
     if ((in.valid & FATTR_UID) != 0) absl::StrAppend(&what, " uid ", in.uid);
     if ((in.valid & FATTR_GID) != 0) absl::StrAppend(&what, " gid ", in.gid);
+    if ((in.valid & FATTR_SIZE) != 0) absl::StrAppend(&what, " size ", in.size);
     return what;
   }
 
@@ -2198,13 +2298,22 @@ class RecordingFuseServer {
     return absl::StrFormat("IOCTL %#x", cmd);
   }
 
-  // A GETXATTR: kServedXattrValue for either served name, else ENODATA.
+  // A GETXATTR: kServedXattrValue for either served name, FileCapability()
+  // for security.capability while the file carries it (GiveCapability),
+  // else ENODATA.
   void AnswerGetxattr(const fuse_in_header &header,
                       std::span<const char> body) {
     auto in = BodyAs<fuse_getxattr_in>(body);
     std::string_view name =
         NameAt(body.subspan(std::min(body.size(), sizeof(in))));
     RecordChecked(header, absl::StrCat("GETXATTR ", name));
+    if (name == kCapabilityXattr && HasCapability()) {
+      vfs_cap_data capability = FileCapability();
+      ReplySized(header, in.size,
+                 std::string_view(reinterpret_cast<const char *>(&capability),
+                                  sizeof(capability)));
+      return;
+    }
     if (name != kServedTrustedXattr && name != kServedUserXattr) {
       ReplyError(header, ENODATA);
       return;
@@ -2277,6 +2386,12 @@ class RecordingFuseServer {
         out.max_readahead = in.max_readahead;
         out.max_write = kMaxWrite;
         out.time_gran = 1;
+        if (handle_killpriv_v2_) {
+          if ((in.flags & FUSE_HANDLE_KILLPRIV_V2) == 0) {
+            Record("the kernel offers no FUSE_HANDLE_KILLPRIV_V2");
+          }
+          out.flags |= FUSE_HANDLE_KILLPRIV_V2;
+        }
         Reply(header, &out, sizeof(out));
         return;
       }
@@ -2328,8 +2443,24 @@ class RecordingFuseServer {
         return;
       case FUSE_REMOVEXATTR:
         RecordChecked(header, absl::StrCat("REMOVEXATTR ", NameAt(body)));
+        if (NameAt(body) == kCapabilityXattr) {
+          absl::MutexLock lock(mutex_);
+          capability_ = false;
+        }
         Reply(header, nullptr, 0);
         return;
+      case FUSE_FALLOCATE:
+        RecordChecked(header, "FALLOCATE");
+        Reply(header, nullptr, 0);
+        return;
+      case FUSE_COPY_FILE_RANGE: {
+        auto in = BodyAs<fuse_copy_file_range_in>(body);
+        RecordChecked(header, "COPY_FILE_RANGE");
+        fuse_write_out out = {};
+        out.size = static_cast<uint32_t>(in.len);
+        Reply(header, &out, sizeof(out));
+        return;
+      }
       case FUSE_MKNOD: {
         auto in = BodyAs<fuse_mknod_in>(body);
         RecordChecked(header,
@@ -2444,9 +2575,11 @@ class RecordingFuseServer {
 
   const std::string mountpoint_;
   const FileDescriptor device_;
+  const bool handle_killpriv_v2_;
   absl::Mutex mutex_;
   std::vector<std::string> records_ ABSL_GUARDED_BY(mutex_);
   std::vector<std::string> checked_ ABSL_GUARDED_BY(mutex_);
+  bool capability_ ABSL_GUARDED_BY(mutex_) = false;
   // Last, so that it starts once the members it uses are made.
   std::thread serving_;
 };
@@ -2517,6 +2650,166 @@ TEST(FuseRequestFactsTest, AReadOrWriteCarriesTheFlagsTheFileHasThen) {
 }
 
 // ---------------------------------------------------------------------------
+// A file capability goes through the mount first
+//
+// A fallocate, a copy_file_range into a file and a truncate of one that
+// carries security.capability take it away through the mount, with a
+// REMOVEXATTR, before the request that changes the file reaches the server: so
+// dcfs records the removal itself, and the backing's own removal, when its
+// syscall runs, finds nothing left. The server grants
+// FUSE_HANDLE_KILLPRIV_V2, as dcfs does, so the superblock is SB_NOSEC: a
+// file found once with nothing to remove is S_NOSEC and is not asked again
+// (fs/inode.c:file_remove_privs_flags, inode_has_no_xattr) until an attribute
+// refresh (fs/fuse/inode.c:fuse_change_attributes_common) or a security.*
+// setxattr through the mount (fs/xattr.c:__vfs_setxattr_noperm) clears it.
+// A capability set on the backing behind dcfs's back while the FUSE inode is
+// S_NOSEC is then removed by the backing alone: an out-of-band change, which
+// dcfs's records do not claim to follow. At Linux v7.3-rc7:
+//   fs/fuse/file.c:fuse_file_fallocate and fuse_copy_file_range call
+//     file_modified before they send FALLOCATE or COPY_FILE_RANGE;
+//   fs/inode.c:file_remove_privs_flags asks dentry_needs_remove_privs (a
+//     GETXATTR: security/commoncap.c:cap_inode_need_killpriv), then
+//     __remove_privs;
+//   fs/open.c:do_truncate asks dentry_needs_remove_privs and sets
+//     ATTR_KILL_PRIV;
+//   fs/fuse/dir.c:fuse_do_setattr calls setattr_prepare (fs/attr.c), whose
+//     ATTR_KILL_PRIV removes it (security/commoncap.c:cap_inode_killpriv, a
+//     REMOVEXATTR) before SETATTR is sent.
+// A passthrough write does the same
+// (fs/backing-file.c:backing_file_write_iter: file_remove_privs of the FUSE
+// file before the backing write), which PassthroughCapabilityFactsTest pins
+// through dcfs. What dcfs relies on is only that these never add one
+// (SetidFactsTest.NoChangeGivesAFileACapability): it keeps forgetting a
+// present capability, because an nfsd truncate
+// (fs/nfsd/vfs.c:__nfsd_setattr: notify_change with ATTR_SIZE and no
+// ATTR_KILL_PRIV) does not take this path, and leaves the removal to the
+// backing.
+// ---------------------------------------------------------------------------
+
+// The server's mount options for these tests: dcfs always mounts with
+// default_permissions (dcfs/mount_dcfs.cc, dcfs/mount_options.cc).
+constexpr std::string_view kAsDcfsMounts = ",default_permissions";
+
+// Where `want` is in `records`, or records.size() if it is not.
+size_t IndexOf(const std::vector<std::string> &records, std::string_view want) {
+  return static_cast<size_t>(absl::c_find(records, want) - records.begin());
+}
+
+TEST(FuseRequestFactsTest, AChangeRemovesTheCapabilityThroughTheMountFirst) {
+  // chosen: the truncate's new size and the copy's length; a fallocate of
+  // two pages.
+  constexpr off_t kChangeBytes = 4;
+  constexpr off_t kFallocateBytes = 2 * kPage;
+  struct Case {
+    Change change;
+    std::string_view name;
+    std::string_view request;  // the record of the request that changes it
+  };
+  Case cases[] = {{.change = Change::kFallocate,
+                   .name = "fallocate",
+                   .request = "FALLOCATE by 0"},
+                  {.change = Change::kCopyFileRange,
+                   .name = "copy",
+                   .request = "COPY_FILE_RANGE by 0"},
+                  {.change = Change::kTruncate,
+                   .name = "truncate",
+                   .request = "SETATTR size 4 by 0"}};
+  for (const auto &[change, name, request] : cases) {
+    // A server of its own for each: its file is a new inode, never found
+    // without a capability, so it is not S_NOSEC and the kernel asks.
+    ASSERT_OK_AND_ASSIGN(
+        std::unique_ptr<RecordingFuseServer> server,
+        RecordingFuseServer::Mount(
+            Path(TestTmp(), absl::StrCat("cap_first_", name)), kAsDcfsMounts,
+            /*handle_killpriv_v2=*/true));
+    server->GiveCapability();
+    std::string file = server->File();
+    ASSERT_EQ(Capability(file), "cap") << request;
+    server->TakeChecked("");
+    auto make = [&]() -> absl::Status {
+      if (change == Change::kTruncate) {
+        return backing::Truncate(file, kChangeBytes);
+      }
+      ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(file, O_RDWR));
+      if (change == Change::kFallocate) {
+        return backing::Fallocate(fd, 0, 0, kFallocateBytes);
+      }
+      // The served file is a page long (kRecordedFileSize), so the copy is
+      // not clamped to nothing and reaches the server.
+      ASSIGN_OR_RETURN(size_t copied, backing::CopyFileRange(fd, 0, fd, kPage,
+                                                             kChangeBytes, 0));
+      if (copied != static_cast<size_t>(kChangeBytes)) {
+        return absl::InternalError(absl::StrCat("copied ", copied));
+      }
+      return absl::OkStatus();
+    };
+    EXPECT_THAT(make(), IsOk()) << request;
+    std::vector<std::string> records = server->TakeChecked("");
+    size_t removed = IndexOf(records, "REMOVEXATTR security.capability by 0");
+    size_t changed = IndexOf(records, request);
+    EXPECT_LT(removed, records.size()) << absl::StrJoin(records, "; ");
+    EXPECT_LT(changed, records.size()) << absl::StrJoin(records, "; ");
+    EXPECT_LT(removed, changed) << absl::StrJoin(records, "; ");
+    EXPECT_EQ(Capability(file), "ENODATA") << request;
+  }
+}
+
+// The value of the counter `name` ("request.REMOVEXATTR") in the cost
+// counters `text`, one "name value" per line.
+absl::StatusOr<uint64_t> CounterValue(std::string_view text,
+                                      std::string_view name) {
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    std::pair<std::string_view, std::string_view> kv =
+        absl::StrSplit(line, absl::MaxSplits(' ', 1));
+    uint64_t value = 0;
+    if (kv.first == name && absl::SimpleAtoi(kv.second, &value)) return value;
+  }
+  return absl::NotFoundError(absl::StrCat("no counter ", name));
+}
+
+// A passthrough write through dcfs to a file that carries security.capability
+// (fs/backing-file.c:backing_file_write_iter): the kernel sends dcfs a
+// REMOVEXATTR of it, though the write itself never reaches dcfs. Counted by
+// the daemon's cost counters, which each daemon writes to a file of its own
+// in /tmp/cost-counters when it exits (guest_test.cc,
+// EachDaemonWritesItsCostCountersToAFileOfItsOwn).
+TEST(PassthroughCapabilityFactsTest, AWriteRemovesItThroughTheMount) {
+  constexpr std::string_view kCounters = "/tmp/cost-counters";
+  std::string source = Path(TestTmp(), "capwrite_src");
+  std::string mnt = Path(TestTmp(), "capwrite_mnt");
+  ASSERT_THAT(Mkdir(source), IsOk());
+  ASSERT_THAT(Mkdir(mnt), IsOk());
+  std::string backing_file = Path(source, "f");
+  ASSERT_THAT(MakeFile(backing_file, 0, 0, 0644), IsOk());
+  ASSERT_THAT(SetFileCapability(backing_file), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> before,
+                       testonly::ListDirectory(kCounters));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
+                       DcfsMount::Start({.source = source,
+                                         .mountpoint = mnt,
+                                         .cache_db = "/cache/capwrite.db"}));
+  {
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         syscalls::open(Path(mnt, "f"), O_WRONLY));
+    EXPECT_THAT(backing::Pwrite(fd, "x\n", 2, 0), IsOkAndHolds(2));
+  }
+  ASSERT_THAT(daemon->Unmount(), IsOk());
+  EXPECT_EQ(Capability(backing_file), "ENODATA");
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> after,
+                       testonly::ListDirectory(kCounters));
+  std::vector<std::string> added;
+  for (const std::string &name : after) {
+    if (!absl::c_linear_search(before, name)) added.push_back(name);
+  }
+  ASSERT_EQ(added.size(), 1u) << absl::StrJoin(added, " ");
+  ASSERT_OK_AND_ASSIGN(std::string text,
+                       testonly::ReadFileToString(Path(kCounters, added[0])));
+  // The write went through passthrough: dcfs saw none.
+  EXPECT_THAT(CounterValue(text, "request.WRITE"), IsOkAndHolds(0));
+  EXPECT_THAT(CounterValue(text, "request.REMOVEXATTR"), IsOkAndHolds(1));
+}
+
+// ---------------------------------------------------------------------------
 // The capability checks the kernel makes before a FUSE request is sent
 //
 // Which capabilities a request from uid 0 carries to the backing (follow-up
@@ -2550,10 +2843,6 @@ TEST(FuseRequestFactsTest, AReadOrWriteCarriesTheFlagsTheFileHasThen) {
 //   fileattr_set_prepare asks CAP_LINUX_IMMUTABLE for a change of
 //   FS_IMMUTABLE_FL before fuse_fileattr_set sends FS_IOC_SETFLAGS.
 // ---------------------------------------------------------------------------
-
-// The server's mount options for these tests: dcfs always mounts with
-// default_permissions (dcfs/mount_dcfs.cc, dcfs/mount_options.cc).
-constexpr std::string_view kAsDcfsMounts = ",default_permissions";
 
 TEST(FuseCheckedCapabilityFactsTest, TrustedXattrsWithoutCapSysAdminStayLocal) {
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<RecordingFuseServer> server,
