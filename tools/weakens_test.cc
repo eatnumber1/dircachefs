@@ -110,6 +110,8 @@ ScriptedRunner TwoCommits(std::string diff, std::string message) {
             kLast] = Exit(0, std::move(diff));
   r.answers[std::string("git log -1 --format=%B ") + kLast] =
       Exit(0, std::move(message));
+  r.answers[std::string("git log -1 --format=%B ") + kFirst] =
+      Exit(0, "1.0: the base\n");
   return r;
 }
 
@@ -289,6 +291,24 @@ TEST(Weakens, AWeakensTrailerWithAReasonAccepts) {
   EXPECT_TRUE(report.Accepted());
   ASSERT_EQ(report.commits.size(), 1);
   EXPECT_EQ(report.commits[0].waiver, "the syscall it exercised is gone");
+}
+
+// The gate judges a range as one (russ, 2026-12-12: "A full stack should be
+// tests-first, not each commit"): a Weakens: trailer on any commit of the
+// range covers the findings of the others.
+TEST(Weakens, AWeakensTrailerAnywhereInTheRangeAccepts) {
+  ScriptedRunner runner = TwoCommits(kDeletedFileDiff, "1.1: delete it\n");
+  runner.answers[std::string("git log -1 --format=%B ") + kFirst] = Exit(
+      0, "1.0: review fixes\n\nWeakens: the syscall it exercised is gone\n");
+
+  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+
+  EXPECT_TRUE(report.Accepted());
+  ASSERT_EQ(report.commits.size(), 1);
+  EXPECT_EQ(report.commits[0].waiver, std::nullopt);
+  EXPECT_THAT(FormatReport(report),
+              HasSubstr("Weakens (" + std::string(kFirst).substr(0, 12) +
+                        "): the syscall it exercised is gone"));
 }
 
 TEST(Weakens, AnEmptyWeakensTrailerIsNotAWaiver) {

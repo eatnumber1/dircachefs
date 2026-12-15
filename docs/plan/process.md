@@ -714,10 +714,11 @@ The check is the `weakens` check of the history check
   added line in the same file that differs only in a literal or an
   operator.
 
-Exit 0: no findings, or every commit with findings carries a non-empty
-`Weakens: REASON` trailer, and the report names each finding and each
-reason. Exit 3: the report names each finding (commit, file, line, old and
-new text) without a waiver; the author answers the judge's question
+Exit 0: no findings, or a commit of the range carries a non-empty
+`Weakens: REASON` trailer, which covers every finding of the range (the gate
+judges the range as one: `docs/style.md`), and the report names each finding
+and each reason. Exit 3: the report names each finding (commit, file, line,
+old and new text) without a waiver; the author answers the judge's question
 (Main's, or russ's under "Who judges") and puts the reason in that
 commit's message. Once the change's review has started, that is the
 reword that [reviewed slices](/docs/rules/process/reviewed-slices.md) 3a

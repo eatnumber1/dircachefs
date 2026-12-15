@@ -588,8 +588,7 @@ TEST_F(HistoryGateTest, AnAddedSkipNeedsAWeakensTrailer) {
   Put("test/qemu/BUILD.bazel",
       "qemu_test(\n    name = \"t\",\n    expected_skips = {\"a\": "
       "\"x\"},\n)\n");
-  Commit("a test that skips a",
-         "Weakens: a new test that is allowed to skip a\nCo-Authored-By: N/A");
+  Commit("a test that skips a", kNoCoAuthor);
   Put("test/qemu/BUILD.bazel",
       "qemu_test(\n    name = \"t\",\n"
       "    expected_skips = {\"a\": \"x\", \"b\": \"y\"},\n)\n");
@@ -597,8 +596,10 @@ TEST_F(HistoryGateTest, AnAddedSkipNeedsAWeakensTrailer) {
   Result run = Refuses("weakens_tool refused");
   EXPECT_THAT(run.out, HasSubstr("BUILD.bazel:3: t expected_skips[b]"))
       << "the refusal does not name the added check";
+  // The range is judged as one: a trailer on its last commit also covers the
+  // skip the first commit added.
   Git({"commit", "-q", "--amend", "-m", "allow b to skip", "-m",
-       "Weakens: b needs a device the guest lacks\nCo-Authored-By: N/A"});
+       "Weakens: a and b need a device the guest lacks\nCo-Authored-By: N/A"});
   Passes();
 }
 

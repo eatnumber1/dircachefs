@@ -12,6 +12,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/statusor.h"
@@ -124,6 +125,9 @@ struct Report {
   std::string first;  // full commit ids
   std::string last;
   std::vector<Commit> commits;  // the commits that have findings
+  // When some finding has no trailer of its own: the Weakens: reasons of the
+  // range's commits, by commit id. One covers every finding of the range.
+  std::vector<std::pair<std::string, std::string>> range_waivers;
 
   bool Accepted() const;
 };

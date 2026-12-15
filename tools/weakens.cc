@@ -1051,7 +1051,8 @@ absl::StatusOr<std::vector<FileDiff>> ParseDiff(std::string_view diff) {
 }
 
 bool Report::Accepted() const {
-  return absl::c_all_of(commits,
+  return !range_waivers.empty() ||
+         absl::c_all_of(commits,
                         [](const Commit &commit) { return commit.Accepted(); });
 }
 
@@ -1088,6 +1089,18 @@ absl::StatusOr<Report> Check(command::CommandRunner &runner,
     commit.findings = std::move(findings);
     commit.waiver = Waiver(message);
     report.commits.push_back(std::move(commit));
+  }
+  // The gate judges the range as one (russ, 2026-12-12: "A full stack should
+  // be tests-first, not each commit"): a trailer on any of its commits waives.
+  if (!report.Accepted()) {
+    for (const std::string &id : ids) {
+      ASSIGN_OR_RETURN(
+          std::string message,
+          Capture(runner, {"git", "log", "-1", "--format=%B", id}));
+      if (std::optional<std::string> waiver = Waiver(message)) {
+        report.range_waivers.emplace_back(id, *std::move(waiver));
+      }
+    }
   }
   return report;
 }
@@ -1169,6 +1182,9 @@ std::string FormatReport(const Report &report) {
     if (waiver.has_value()) {
       absl::StrAppend(&text, "  Weakens: ", *waiver, "\n");
     }
+  }
+  for (const auto &[id, reason] : report.range_waivers) {
+    absl::StrAppend(&text, "Weakens (", ShortId(id), "): ", reason, "\n");
   }
   return text;
 }
