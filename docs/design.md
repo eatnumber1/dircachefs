@@ -2570,6 +2570,13 @@ released (phase 3), however often they are read meanwhile:
   (`backing::ReadAttrsFromFd`): a record would only store values marked
   unknown, which nothing reads as current, at the price of a write
   transaction per GETATTR (`formal/dcfs_atime.tla`, "Writable opens");
+- phase 3 of a SETATTR, FALLOCATE or COPY_FILE_RANGE of it whose phase 1
+  forgot no side-effect xattr (a change of times; or a size change,
+  fallocate or copy with `security.capability` held absent) records
+  nothing and begins no transaction, for the same reason
+  (`DirCacheFS::AttrChangePhase3`; `formal/dcfs_atime.tla`:
+  `FSetRecordsNothing`: skipping only leaves records unknown, so no
+  version of the skip is unsafe and it has no known bug);
 - replies carry an attribute timeout of 0, so the kernel asks again each
   time rather than caching values that writes through a shared mapping
   would not invalidate;
@@ -3717,12 +3724,27 @@ contents bypass the cache.
     none of those bits, `__posix_acl_chmod_masq`, fs/posix_acl.c:516-559
     (Linux v7.3-rc7));
   - `security.capability` on chown or chgrp (even `chown(-1, -1)`),
-    truncate, and any write or fallocate, which remove it.
+    truncate, and any write, fallocate or copy_file_range, which remove it.
 
-  The kernel also removes `security.capability` itself through the mount
-  (`setattr_prepare`, with `FUSE_CAP_HANDLE_KILLPRIV_V2` too), so the
-  read-back is a backstop for what the backing filesystem does on its own. LSM relabeling
-  and EVM/IMA rewrites are not covered.
+  None of those ever adds `security.capability`
+  (`kernel_facts_test.cc`: `SetidFactsTest.NoChangeGivesAFileACapability`),
+  so a record of it held absent stays absent across them: phase 1 keeps it
+  and phase 3 reads nothing back (`cache::SideEffectXattrs`'s `removed`;
+  `formal/dcfs_atime.tla`, "The capability xattr"). A present or unknown
+  one is forgotten and read back. The kernel removes it through the mount
+  before its own syscalls (`setattr_prepare`'s REMOVEXATTR, with
+  `FUSE_CAP_HANDLE_KILLPRIV_V2` too;
+  `FuseRequestFactsTest.AChangeRemovesTheCapabilityThroughTheMountFirst`,
+  `PassthroughCapabilityFactsTest.AWriteRemovesItThroughTheMount`), but an
+  nfsd truncate is a SETATTR of the size with no `ATTR_KILL_PRIV`
+  (fs/nfsd/vfs.c:`__nfsd_setattr` (Linux v7.3-rc7)), and dcfs's ftruncate
+  of the backing file then removes it there alone (fs/open.c:`do_truncate`),
+  so the read-back stays for what the backing filesystem does on its own
+  (`formal/known_bugs/cap_kept_present_over_truncate`). Russ chose, on
+  2026-12-14, to drop the read-back "after checking passthrough paths";
+  the check found the nfsd path, and Product ruled the same day to keep it
+  for a present or unknown capability and drop it for an absent one.
+  LSM relabeling and EVM/IMA rewrites are not covered.
 
 ## File names are bytes
 

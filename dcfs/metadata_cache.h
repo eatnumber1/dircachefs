@@ -764,18 +764,30 @@ absl::StatusOr<Mutation> BeginRename(Context &ctx, InodeId parent,
 // attributes of newparent and src unknown. Dirty: newparent, src.
 absl::StatusOr<Mutation> BeginLink(Context &ctx, InodeId src, InodeId newparent,
                                    std::string_view newname);
+// The side-effect xattrs an attribute change's phase 1 makes unknown
+// (DirCacheFS's side-effect xattrs). `changed`, which the change may give
+// any value, are forgotten; `removed`, which it can only take away, unless
+// held absent: absent stays true, so needs no forget and no read-back
+// (docs/design.md, "Side-effect names"; formal/dcfs_atime.tla: CapPhase1).
+// Read in phase 1's own transaction, so no record of the name comes
+// between. `forgotten`, if given, receives the names forgotten, changed
+// first: the ones phase 3 reads back.
+struct SideEffectXattrs {
+  std::span<const std::string_view> changed;
+  std::span<const std::string_view> removed;
+  std::vector<std::string_view> *forgotten = nullptr;
+};
 // A SETATTR that sets the access time of `id`: BeginAttrChange, with the
 // stamp dropped (DropAtimeStamp) in the same phase 1, once the attributes
 // are unknown: a make-unknown write, which then holds whatever phase 3
 // does (row F1513, review F3: a drop in phase 3 rolls back with it).
-absl::StatusOr<Mutation> BeginAtimeSet(
-    Context &ctx, InodeId id, std::span<const std::string_view> xattrs = {});
-// Setattr, a writable open (DirCacheFS::BeginWriting), fallback Write and
-// Fallocate of `id`: marks its attributes unknown, and ForgetXattr()s each
-// of `xattrs` (the ones the backing filesystem may change as a side effect:
-// see DirCacheFS's side-effect xattrs). Dirty: id.
-absl::StatusOr<Mutation> BeginAttrChange(
-    Context &ctx, InodeId id, std::span<const std::string_view> xattrs = {});
+absl::StatusOr<Mutation> BeginAtimeSet(Context &ctx, InodeId id,
+                                       const SideEffectXattrs &xattrs = {});
+// Setattr, a writable open (DirCacheFS::BeginWriting), fallback Write,
+// Fallocate and CopyFileRange of `id`: marks its attributes unknown, and
+// its side-effect `xattrs` as SideEffectXattrs says. Dirty: id.
+absl::StatusOr<Mutation> BeginAttrChange(Context &ctx, InodeId id,
+                                         const SideEffectXattrs &xattrs = {});
 // The FORGET reconciliation of written files (DirCacheFS::ReconcileWritten)
 // of several inodes at once: marks the attributes of each of `ids` unknown,
 // in one phase 1, skipping any whose row is gone (no failure for it).

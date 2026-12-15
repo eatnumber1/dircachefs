@@ -1751,24 +1751,46 @@ absl::StatusOr<Mutation> BeginLink(Context &ctx, InodeId src, InodeId newparent,
   });
 }
 
-absl::StatusOr<Mutation> BeginAttrChange(
-    Context &ctx, InodeId id, std::span<const std::string_view> xattrs) {
+namespace {
+
+// Inside phase 1's transaction: `xattrs` of `id` made unknown, as
+// SideEffectXattrs says.
+absl::Status ForgetSideEffects(Context &ctx, InodeId id,
+                               const SideEffectXattrs &xattrs) {
+  if (xattrs.forgotten != nullptr) xattrs.forgotten->clear();
+  auto forget = [&](std::string_view name) -> absl::Status {
+    RETURN_IF_ERROR(ForgetXattr(ctx, id, name));
+    if (xattrs.forgotten != nullptr) xattrs.forgotten->push_back(name);
+    return absl::OkStatus();
+  };
+  for (std::string_view name : xattrs.changed) RETURN_IF_ERROR(forget(name));
+  for (std::string_view name : xattrs.removed) {
+    // NotFound: absent, which the change cannot undo. (Or no row for `id`,
+    // which the caller's MarkAttrsUnknown reports.)
+    absl::Status held = GetXattr(ctx, id, name).status();
+    if (absl::IsNotFound(held)) continue;
+    RETURN_IF_ERROR(held);
+    RETURN_IF_ERROR(forget(name));
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::StatusOr<Mutation> BeginAttrChange(Context &ctx, InodeId id,
+                                         const SideEffectXattrs &xattrs) {
   const InodeId ids[] = {id};
   return BeginMutation(ctx, ids, [&]() -> absl::Status {
-    for (std::string_view name : xattrs) {
-      RETURN_IF_ERROR(ForgetXattr(ctx, id, name));
-    }
+    RETURN_IF_ERROR(ForgetSideEffects(ctx, id, xattrs));
     return MarkAttrsUnknown(ctx, id);
   });
 }
 
-absl::StatusOr<Mutation> BeginAtimeSet(
-    Context &ctx, InodeId id, std::span<const std::string_view> xattrs) {
+absl::StatusOr<Mutation> BeginAtimeSet(Context &ctx, InodeId id,
+                                       const SideEffectXattrs &xattrs) {
   InodeId ids[] = {id};
   return BeginMutation(ctx, ids, [&]() -> absl::Status {
-    for (std::string_view name : xattrs) {
-      RETURN_IF_ERROR(ForgetXattr(ctx, id, name));
-    }
+    RETURN_IF_ERROR(ForgetSideEffects(ctx, id, xattrs));
     RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
     return DropAtimeStamp(ctx, id);
   });

@@ -543,7 +543,7 @@ class DirCacheFS : private events::Bookkeeping {
   // Registers a writable open of `id` (phase 1 of the write-through rule
   // for writes the kernel makes through the passthrough fd, which dcfs
   // never sees): adds it to open_for_write_ and marks its cached attributes
-  // and the xattrs a write changes as a side effect (kXattrsChangedByWrite)
+  // and the xattrs a write removes as a side effect (kXattrsRemovedByWrite)
   // unknown, before the open is replied to. Phase 3 is Release() of the
   // last writable open.
   absl::Status BeginWriting(InodeId id);
@@ -722,6 +722,15 @@ class DirCacheFS : private events::Bookkeeping {
                                 std::span<const std::string_view> xattrs,
                                 std::string_view op,
                                 absl::FunctionRef<absl::Status()> own);
+  // AttrChangePhase3 of a change with no records of its own (Setattr,
+  // Fallocate, CopyFileRange), `xattrs` being those its phase 1 forgot
+  // (cache::SideEffectXattrs's `forgotten`). While `id` is open for
+  // writing with none to read back, it records nothing and begins no
+  // transaction: it reads the statx, for the reply, and ends the mutation.
+  struct statx AttrChangePhase3(cache::Mutation &mutation, InodeId id,
+                                absl::optional_ref<const FileDescriptor> fd,
+                                std::span<const std::string_view> xattrs,
+                                std::string_view op);
 
   // Step 23.9: LINK of removed object `src` (its record holds a
   // descriptor) as (newparent, newname): the backing filesystem's answer;

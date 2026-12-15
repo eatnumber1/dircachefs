@@ -73,8 +73,10 @@ void NoteBestEffort(std::string_view what, const absl::Status &status) {
 // The one place that lists the xattrs a backing filesystem changes as a
 // side effect of an operation other than setxattr/removexattr. Phase 1 of
 // each such operation marks them unknown (cache::BeginAttrChange), and its
-// phase 3 reads them back (ResolveSideEffectXattrs), exactly as it does the
-// attributes the operation changes.
+// phase 3 reads them back (AttrChangePhase3, ResolveSideEffectXattrs),
+// exactly as it does the attributes the operation changes; but for one the
+// operation can only remove (cache::SideEffectXattrs's `removed`), whose
+// absent record phase 1 keeps and phase 3 does not read back.
 //
 //  - system.posix_acl_access: any chmod of a file with an access ACL
 //    rewrites the ACL to match the new mode (posix_acl_chmod,
@@ -86,27 +88,50 @@ void NoteBestEffort(std::string_view what, const absl::Status &status) {
 //    by a chmod.
 //  - security.capability: removed by chown/chgrp (even chown(-1, -1);
 //    chown_common's ATTR_KILL_PRIV, fs/open.c:816-818) and truncate
-//    (do_truncate, fs/open.c:57) and by any write or fallocate
-//    (file_remove_privs, fs/inode.c:2406). The kernel also removes it itself
-//    through the mount (setattr_prepare's REMOVEXATTR, fs/attr.c:229, ahead
-//    of the SETATTR or write, with FUSE_CAP_HANDLE_KILLPRIV_V2 too), so this
-//    is the backstop for what the backing filesystem does on its own. (All
-//    Linux v7.3-rc7.)
+//    (do_truncate, fs/open.c:57) and by any write, fallocate or
+//    copy_file_range (file_remove_privs, fs/inode.c:2406), and never added
+//    by any of them (test/qemu/guest/kernel_facts_test.cc:
+//    SetidFactsTest.NoChangeGivesAFileACapability). So a record of it held
+//    absent stays absent across them, unforgotten (Product's ruling,
+//    2026-12-14, in place of russ's "Drop it, after checking passthrough
+//    paths", which the nfsd path below rules out): phase 3 of a fallocate or
+//    copy_file_range into a file open for writing then has nothing to
+//    record. A present or unknown one is forgotten and read back: the
+//    kernel removes it through the mount first for its own syscalls
+//    (fs/attr.c:setattr_prepare's REMOVEXATTR, ahead of the SETATTR,
+//    write, fallocate or copy_file_range; FuseRequestFactsTest.
+//    AChangeRemovesTheCapabilityThroughTheMountFirst), unless the FUSE
+//    inode is S_NOSEC (SB_NOSEC comes with FUSE_CAP_HANDLE_KILLPRIV_V2;
+//    set once a check found nothing, cleared by an attribute refresh or a
+//    security.* setxattr through the mount), which only a capability set
+//    behind dcfs's back escapes; but an nfsd truncate
+//    is a SETATTR of the size with no ATTR_KILL_PRIV
+//    (fs/nfsd/vfs.c:__nfsd_setattr), whose ftruncate of the backing file
+//    removes it there alone
+//    (formal/known_bugs/cap_kept_present_over_truncate). (All Linux
+//    v7.3-rc7.)
 //
 // Not covered (not verified, and not something dcfs changes itself): LSM
 // relabeling, security.evm/security.ima rewrites.
 constexpr std::string_view kAclAccessXattr = "system.posix_acl_access";
 constexpr std::string_view kCapabilityXattr = "security.capability";
-constexpr std::string_view kXattrsChangedByWrite[] = {kCapabilityXattr};
+constexpr std::string_view kXattrsRemovedByWrite[] = {kCapabilityXattr};
+constexpr std::string_view kAclAccessXattrs[] = {kAclAccessXattr};
 
-// The side-effect xattrs of a Setattr with `to_set`.
-std::vector<std::string_view> XattrsChangedBySetattr(int to_set) {
-  std::vector<std::string_view> names;
-  if (to_set & FUSE_SET_ATTR_MODE) names.push_back(kAclAccessXattr);
+// The side-effect xattrs a Setattr with `to_set` may change: the access ACL
+// for a chmod.
+std::span<const std::string_view> XattrsChangedBySetattr(int to_set) {
+  if ((to_set & FUSE_SET_ATTR_MODE) != 0) return kAclAccessXattrs;
+  return {};
+}
+
+// ... and those it can only remove: security.capability for a chown or a
+// truncate.
+std::span<const std::string_view> XattrsRemovedBySetattr(int to_set) {
   if (backing::RunsAChown(to_set) || (to_set & FUSE_SET_ATTR_SIZE) != 0) {
-    names.push_back(kCapabilityXattr);
+    return kXattrsRemovedByWrite;
   }
-  return names;
+  return {};
 }
 
 // The symbolic name of `err` ("EBUSY"), for log lines.
@@ -805,7 +830,10 @@ absl::Status DirCacheFS::BeginWriting(InodeId id) {
   // in-flight mutation) is what keeps the attributes unknown (see
   // backing::RefreshAttrs), and the kernel itself removes
   // security.capability through the mount before any write.
-  return cache::BeginAttrChange(ctx_, id, kXattrsChangedByWrite).status();
+  return cache::BeginAttrChange(
+             ctx_, id,
+             cache::SideEffectXattrs{.changed = kXattrsRemovedByWrite})
+      .status();
 }
 
 void DirCacheFS::EndWriting(InodeId id) {
@@ -874,6 +902,28 @@ void DirCacheFS::ResolveSideEffectXattrs(
     NoteXattrReadFailure(op, id, name,
                          backing::RefreshXattr(ctx_, id, name, fd).status());
   }
+}
+
+struct statx DirCacheFS::AttrChangePhase3(
+    cache::Mutation &mutation, InodeId id,
+    absl::optional_ref<const FileDescriptor> fd,
+    std::span<const std::string_view> xattrs, std::string_view op) {
+  // Open for writing, with no side-effect xattr to read back: the
+  // attributes are all phase 3 would record, and WriteAttrs keeps them
+  // unknown while the open lasts (BeginWriting), so the record would store
+  // values nothing reads as current. No transaction: the row is dirty since
+  // phase 1 and stays unknown, as a crash right now would leave it
+  // (formal/dcfs_atime.tla: FSetRecordsNothing). The statx is still made,
+  // for the reply.
+  if (xattrs.empty() && open_for_write_.contains(id)) {
+    std::vector<AttrsRead> reads;
+    ReadAttrs(id, fd, op, reads);
+    mutation.End();
+    if (reads.empty()) return {};
+    return reads.front().stx;
+  }
+  return AttrChangePhase3(mutation, id, fd, xattrs, op,
+                          [] { return absl::OkStatus(); });
 }
 
 struct statx DirCacheFS::AttrChangePhase3(
@@ -1189,8 +1239,11 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
   // changes as a side effect, unknown before the syscall(s) below, so a
   // crash before phase 3 leaves "unknown" -- repopulated on the next
   // access -- rather than ever reporting stale data as current.
-  const std::vector<std::string_view> side_effects =
-      XattrsChangedBySetattr(to_set);
+  std::vector<std::string_view> read_back;
+  const cache::SideEffectXattrs side_effects{
+      .changed = XattrsChangedBySetattr(to_set),
+      .removed = XattrsRemovedBySetattr(to_set),
+      .forgotten = &read_back};
   // An explicit access time on a directory or symlink replaces the stamp
   // dcfs keeps in the cache for it, earlier or not: phase 1 drops it with
   // the attributes it makes unknown (BeginAtimeSet), so that whatever phase
@@ -1243,11 +1296,10 @@ absl::Status DirCacheFS::Setattr(FuseRequest &req, fuse_ino_t ino,
     return set_status;
   }
 
-  // Phase 3, one transaction (row F1513; AttrChangePhase3), then the reply;
-  // a failure is logged, never replied (audit-races F7).
+  // Phase 3, at most one transaction (row F1513; AttrChangePhase3), then
+  // the reply; a failure is logged, never replied (audit-races F7).
   struct statx stx =
-      AttrChangePhase3(mutation, id, OpenFdOf(id), side_effects, "Setattr",
-                       [] { return absl::OkStatus(); });
+      AttrChangePhase3(mutation, id, OpenFdOf(id), read_back, "Setattr");
   ASSIGN_OR_RETURN(fuse_entry_param entry, EntryAfterPhase2(id, stx));
   return req.ReplyAttr(entry.attr, absl::Seconds(entry.attr_timeout));
 }
@@ -2350,8 +2402,11 @@ absl::Status DirCacheFS::Write(FuseRequest &req, fuse_ino_t ino,
   // removed object has no row (see Setattr): no phases.
   std::optional<cache::Mutation> mutation;
   if (!removed_.contains(id)) {
-    ASSIGN_OR_RETURN(cache::Mutation begun,
-                     cache::BeginAttrChange(ctx_, id, kXattrsChangedByWrite));
+    ASSIGN_OR_RETURN(
+        cache::Mutation begun,
+        cache::BeginAttrChange(
+            ctx_, id,
+            cache::SideEffectXattrs{.changed = kXattrsRemovedByWrite}));
     mutation.emplace(std::move(begun));
   }
   // An interruption point before the backing syscall
@@ -2511,7 +2566,7 @@ absl::Status DirCacheFS::Release(FuseRequest &req, fuse_ino_t ino,
     RecordWrittenAttrs(id, backing_file.fd, "Release");
     open_files_held_.insert(id);
     if (!removed_.contains(id)) {
-      ResolveSideEffectXattrs(id, kXattrsChangedByWrite, backing_file.fd,
+      ResolveSideEffectXattrs(id, kXattrsRemovedByWrite, backing_file.fd,
                               "Release");
     }
     // No writer is left to write through it (review L-a); a readers'
@@ -3429,9 +3484,15 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, fuse_ino_t ino, int mode,
   // Phase 1 (none for a removed object, which has no row: see Setattr).
   const bool removed = removed_.contains(id);
   std::optional<cache::Mutation> mutation;
+  // The side-effect xattrs phase 1 forgot, which phase 3 reads back.
+  std::vector<std::string_view> read_back;
   if (!removed) {
-    ASSIGN_OR_RETURN(cache::Mutation begun,
-                     cache::BeginAttrChange(ctx_, id, kXattrsChangedByWrite));
+    ASSIGN_OR_RETURN(
+        cache::Mutation begun,
+        cache::BeginAttrChange(
+            ctx_, id,
+            cache::SideEffectXattrs{.removed = kXattrsRemovedByWrite,
+                                    .forgotten = &read_back}));
     mutation.emplace(std::move(begun));
   }
   // An interruption point before the backing syscall
@@ -3458,11 +3519,11 @@ absl::Status DirCacheFS::Fallocate(FuseRequest &req, fuse_ino_t ino, int mode,
     return status;
   }
 
-  // Phase 3, one transaction (row F1513; AttrChangePhase3): the attributes
-  // and the xattrs a write removes, read through `fd`. Failures are logged,
-  // never replied (audit-races F7).
-  AttrChangePhase3(*mutation, id, fd, kXattrsChangedByWrite, "Fallocate",
-                   [] { return absl::OkStatus(); });
+  // Phase 3, at most one transaction (row F1513; AttrChangePhase3): the
+  // attributes and the xattrs phase 1 forgot, read through `fd`; none while
+  // the file is open for writing and phase 1 forgot none. Failures are
+  // logged, never replied (audit-races F7).
+  AttrChangePhase3(*mutation, id, fd, read_back, "Fallocate");
   return req.ReplyErrno(0);
 }
 
@@ -3527,9 +3588,15 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, fuse_ino_t ino_in,
   // stay unknown until its last release anyway.
   const bool removed = removed_.contains(out);
   std::optional<cache::Mutation> mutation;
+  // The side-effect xattrs phase 1 forgot, which phase 3 reads back.
+  std::vector<std::string_view> read_back;
   if (!removed) {
-    ASSIGN_OR_RETURN(cache::Mutation begun,
-                     cache::BeginAttrChange(ctx_, out, kXattrsChangedByWrite));
+    ASSIGN_OR_RETURN(
+        cache::Mutation begun,
+        cache::BeginAttrChange(
+            ctx_, out,
+            cache::SideEffectXattrs{.removed = kXattrsRemovedByWrite,
+                                    .forgotten = &read_back}));
     mutation.emplace(std::move(begun));
   }
   // An interruption point before the backing syscall
@@ -3559,12 +3626,12 @@ absl::Status DirCacheFS::CopyFileRange(FuseRequest &req, fuse_ino_t ino_in,
                    backing::RefreshAttrsFromFd(ctx_, out, out_fd));
     return copied.status();
   }
-  // Phase 3, one transaction (row F1513; AttrChangePhase3): the
+  // Phase 3, at most one transaction (row F1513; AttrChangePhase3): the
   // destination's attributes (kept unknown while it is open for writing)
-  // and the xattrs a write removes, read through `out_fd`. Failures are
-  // logged, never replied.
-  AttrChangePhase3(*mutation, out, out_fd, kXattrsChangedByWrite,
-                   "CopyFileRange", [] { return absl::OkStatus(); });
+  // and the xattrs phase 1 forgot, read through `out_fd`; none while it is
+  // open for writing and phase 1 forgot none. Failures are logged, never
+  // replied.
+  AttrChangePhase3(*mutation, out, out_fd, read_back, "CopyFileRange");
   return req.ReplyWrite(*copied);
 }
 
