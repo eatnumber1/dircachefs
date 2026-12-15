@@ -14,6 +14,12 @@
 # tools/noisy_report.py into the job summary, and the logs of every test that
 # failed or was flaky are copied to noisy-report/logs/NAME for upload.
 #
+# Then tools/noisy_verdicts.cc compares each test's runs (those of
+# `--runs_per_test`, which share their inputs) with each other: the verdict
+# lines of the logs under Bazel's testlogs must be the same in every run
+# (russ, 2026-12-14: the tests should be deterministic, so the cache key is
+# always accurate). That fails the job, a flaky test (some runs failed) too.
+#
 # A test that failed (Bazel's exit status 3) is a finding, not a failed job:
 # the exit status is 0 then. Anything else that went wrong (a build failure,
 # a bad command line, an interrupted run) is the job's own and is returned.
@@ -68,7 +74,21 @@ if [ -f "$bep" ]; then
 		status=$?
 fi
 
+# The same tests, the same inputs, other verdicts: the test is timer-reliant or
+# races, and its cache key does not say what it will do. Split it into a test
+# per interleaving (test/qemu/README.md, "A noisy run").
+differ=0
+testlogs="$(readlink -f bazel-testlogs)"
+# Only an invocation that ran its tests more than once has runs to compare.
+# It reads every run_* directory under bazel-testlogs, not only this
+# invocation's: CI starts from a fresh output base, but a local run in a
+# reused checkout also compares the runs an earlier --runs_per_test left.
+if [ -f "$bep" ] && [[ " ${args[*]} " == *" --runs_per_test="* ]]; then
+	"${BAZEL[@]}" run //tools:noisy_verdicts -- --testlogs="$testlogs" ||
+		differ=1
+fi
+
 case "$status" in
-0 | 3) exit 0 ;;
+0 | 3) exit "$differ" ;;
 *) exit "$status" ;;
 esac

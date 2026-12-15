@@ -193,7 +193,7 @@ and run only when named (below; the query of 2026-12-01 finds 340). The
 | CI `xfstests` | xfstests shards, one runner per backing filesystem; skipped on runners without KVM (the CI test driver); it would run under TCG but takes hours | `ci.yml:814` |
 | CI `asan`, `ubsan` | every tier under each sanitizer, three shards each | `ci.yml:907`, `:1016` |
 | CI `osv` | dependency vulnerability scan | `ci.yml:1125` |
-| Weekly `noisy` | the suite with the quiet kernel's determinism removed, `fault_ace_mixed_long_test_<fs>` seeded by run number, `kernel_facts_test_<fs>` and, on btrfs, `kernel_facts_btrfs_commit_test`; six runners; a report of findings, not a gate | `ci.yml:1292` |
+| Weekly `noisy` | the suite with the quiet kernel's determinism removed, `fault_ace_mixed_long_test_<fs>` seeded by run number, `kernel_facts_test_<fs>` and, on btrfs, `kernel_facts_btrfs_commit_test`; six runners; a report of findings, not a gate, except that the runs of one test must print the same verdicts (`//tools:noisy_verdicts`) | `ci.yml:1292` |
 | Weekly mutation | about 340 C++ mutants over six shards and 90 TLA+ mutants over three | `.github/workflows/mutation.yml` |
 | By name only | the 340 `manual` targets, measured with the query on the right on 2026-12-01: 217 under `//formal` (14 `atime_view_*` TLC bisections of the state-merging `VIEW`, 82 `combined_*`, 114 `known_bug_*`, 7 `gate_*`), 5 under `//third_party/tlaplus`, 1 under `//tools/agents` and 117 under `//test/qemu`: 61 slow xfstests shards, 18 native xfstests shards, 16 full SibylFS shards, 6 `xfstests_dev*`, 3 `stress_random_test_<fs>`, 2 kernel-bug reproducers, `bench_write_test`, `sync_point_cost_test`, `memory_selection_test_unit_fixture_test`, and the four weekly families above (`kernel_facts` 3, `kernel_facts_btrfs_commit`, `fault_ace_mixed_long` 3, `noisy_kernel_test`) | `bazel query 'attr(tags, manual, tests(//...))'` |
 
@@ -1186,7 +1186,8 @@ or unmodelled and the planned step that would address it, if there is one.
   load-sensitive tests of 2026-10-17; follow-ups remain open in
   `docs/plan/phases/26-bumpers.md`.
 - The weekly `noisy` run is a search for races whose findings do not gate
-  anything (`noisy.sh` exits 0 on test failures). Its time estimates were
+  anything (`noisy.sh` exits 0 on test failures; it fails only when the
+  runs of one test print different verdicts). Its time estimates were
   written before its first run, and the repository records no result of it.
 - Tests whose verdicts still depend on time are listed under "Verdicts should
   be made of events" above; step 26.43 ("Load-agnostic to zero", queued, M2)

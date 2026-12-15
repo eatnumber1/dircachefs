@@ -380,12 +380,34 @@ the plain suite's third of the small and medium tiers with
 `--runs_per_test=3`, its large and enormous tests once, and the long tail of
 the mixed-fault sequences (below); the ASan share of the small and medium
 tiers, three runs each; six runners, about two hours (the estimates and how
-they were made are in the job's comment in `ci.yml`). A failure is a finding,
-not a red push: nothing needs the job, `noisy.sh` exits 0 when tests failed,
-and `tools/noisy_report.py` puts a table of the failed and flaky tests in the
-job summary and their logs in the `noisy-report-<suite>-<shard>` artifact. Each
-finding becomes a deterministic test first (pin the interleaving with the
-harness's holds or a fault point), then the fix.
+they were made are in the job's comment in `ci.yml`). A failed test is a
+finding, not a red push: nothing needs the job, `noisy.sh` exits 0 when
+tests failed, and `tools/noisy_report.py` puts a table of the failed and
+flaky tests in the job summary and their logs in the
+`noisy-report-<suite>-<shard>` artifact. Each finding becomes a
+deterministic test first (pin the interleaving with the harness's holds or a
+fault point), then the fix.
+
+One thing does fail the job (russ, 2026-12-14: "The tests should be made
+deterministic, so the cache key is always accurate. If the test is timer
+reliant or relies on the interleaving of two timers, all possible
+interleavings of those timers should get added as separate tests with their
+own cache keys."): the three runs of one test have the same inputs, so they
+must print the same verdicts. After the report, `noisy.sh` runs
+`//tools:noisy_verdicts` (`tools/noisy_verdicts.h`) over Bazel's testlogs. It
+reads `run_N_of_3/test.log` of each target (for a sharded test,
+`shard_K_of_S_run_N_of_3/test.log`, run against run within each shard) and
+keeps the verdict lines: the `TEST`, xfstests, gtest and TAP lines, the
+summary of `trace_validate.sh`,
+`run-qemu.sh`'s `== RESULT:` and kill lines, `ALL-TESTS-PASSED` and the
+expected-oops line, without colour, durations, I/O counts, `(see ...)`,
+pressure figures and `[load-starved]`. Sorted, they must be the same in every
+run. If not, the check prints the target and, per run, the lines the others
+lacked, and exits 1, which fails the job. A flaky test, whose runs differ
+because some failed, fails the job this way too; a test that merely failed
+in all three runs is still only a finding. The fix for a difference is one
+test per interleaving, each with its own cache key. A noisy run's logs are
+compared only with each other, never with the normal gate's.
 
 ### Mixed-fault sequences
 

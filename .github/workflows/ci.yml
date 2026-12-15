@@ -1388,16 +1388,23 @@ jobs:
     # small and medium tiers, three runs each. Sharded like the full suite
     # (//tools:ci_test_driver --shard=I/3).
     #
-    # A failure here is a finding, not a red push: nothing `needs` this job, it
-    # is not part of the push gate, and .github/ci/noisy.sh exits 0 when tests
-    # failed. It reports like mutation-changed: a table of the failed and flaky
-    # tests in the job summary (tools/noisy_report.py) and the artifact
-    # `noisy-report-<suite>-<shard>` holding their logs and guest consoles.
-    # The job fails only when it itself broke: the setup, a build, or the
+    # A failed test here is a finding, not a red push: nothing `needs` this
+    # job, it is not part of the push gate, and .github/ci/noisy.sh exits 0
+    # when tests failed. It reports like mutation-changed: a table of the
+    # failed and flaky tests in the job summary (tools/noisy_report.py) and
+    # the artifact `noisy-report-<suite>-<shard>` holding their logs and guest
+    # consoles. The job fails when it itself broke: the setup, a build, or the
     # self-check, which requires that a guest really is noisy under the knob
     # (noisy_kernel_test fails otherwise; quiet_kernel_test, the same check
     # for the quiet default, fails under it and is left out by its quiet-only
-    # tag).
+    # tag); and when the runs of one test (the three of `--runs_per_test=3`,
+    # which share their inputs) print different verdicts
+    # (tools/noisy_verdicts.h, which noisy.sh runs): russ, 2026-12-14, "The
+    # tests should be made deterministic, so the cache key is always
+    # accurate." A flaky test (some runs failed) differs from itself too, so
+    # it fails the job. The fix is a test per interleaving, each with its own
+    # cache key. Runs are compared only with each other, never with the
+    # normal gate's.
     #
     # Time (estimates from the 26.16 profiles and the limits of `full` and
     # `asan`; no noisy run has happened yet, so the first one corrects them):

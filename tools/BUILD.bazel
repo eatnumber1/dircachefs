@@ -1759,6 +1759,61 @@ py_test(
     deps = [":noisy_report_lib"],
 )
 
+# The noisy job's determinism check (noisy_verdicts.h): the runs of one test
+# target print the same verdicts, or the job fails.
+cc_library(
+    name = "noisy_verdicts_lib",
+    testonly = True,
+    srcs = ["noisy_verdicts.cc"],
+    hdrs = ["noisy_verdicts.h"],
+    deps = [
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "noisy_verdicts",
+    testonly = True,
+    srcs = ["noisy_verdicts_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":noisy_verdicts_lib",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "noisy_verdicts_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["noisy_verdicts_test.cc"],
+    data = [
+        ":noisy_verdicts",
+        "//:.github/ci/noisy.sh",
+        "//:.github/workflows/ci.yml",
+    ],
+    env = {
+        "CI_YML": "$(rootpath //:.github/workflows/ci.yml)",
+        "NOISY_SH": "$(rootpath //:.github/ci/noisy.sh)",
+        "NOISY_VERDICTS": "$(rootpath :noisy_verdicts)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":noisy_verdicts_lib",
+        ":script_test",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Step 25.84: .bazelrc enables the downloader config, and the config rewrites
 # libpfm's dead registry mirror.
 py_test(
