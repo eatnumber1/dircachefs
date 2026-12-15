@@ -8,8 +8,6 @@
 // empty run, and lists that name a test twice, a test that does not exist or
 // is not run by the set, or a test in two lists.
 // Environment, from BUILD.bazel: BUSYBOX, GAWK, LIB_SH, XFSTESTS_LIB.
-#include <stdlib.h>
-
 #include <filesystem>
 #include <optional>
 #include <string>
@@ -26,9 +24,12 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/busybox_shell.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace dcfs {
 namespace {
+
+using ::dcfs::testonly::EnvironmentValueOfThisProcess;
 
 namespace fs = std::filesystem;
 
@@ -98,7 +99,9 @@ class XfstestsGateTest : public testing::Test {
     // tree from its own path.)
     shell_->AddFunction(
         "awk",
-        absl::StrCat("'", fs::absolute(getenv("GAWK")).string(), "' \"$@\""));
+        absl::StrCat(
+            "'", fs::absolute(EnvironmentValueOfThisProcess("GAWK")).string(),
+            "' \"$@\""));
     Write("shard", kShard);
     Write("expected", kExpected);
     Write("notrun", kNotRun);
@@ -115,7 +118,8 @@ class XfstestsGateTest : public testing::Test {
   std::string RunFn(const std::string &function,
                     const std::vector<std::string> &args) {
     absl::StatusOr<std::string> out = shell_->RunFunction(
-        getenv("LIB_SH"), {getenv("XFSTESTS_LIB")}, function, args);
+        EnvironmentValueOfThisProcess("LIB_SH"),
+        {EnvironmentValueOfThisProcess("XFSTESTS_LIB")}, function, args);
     EXPECT_THAT(out, absl_testing::IsOk());
     return out.ok() ? *out : "";
   }
@@ -213,7 +217,8 @@ TEST_F(XfstestsGateTest, AShardOfTestsAllNotRunAsListedIsAccepted) {
   // both directions (rejected above: an unlisted test that does not run, a
   // listed one that runs). A shard of ten tests that are all "not run", all as
   // listed, passes.
-  std::string results, notrun;
+  std::string results;
+  std::string notrun;
   for (const char *id :
        {"001", "002", "003", "004", "005", "006", "007", "008", "009", "010"}) {
     absl::StrAppend(&results, "generic/", id, " notrun 1 not supported\n");
@@ -235,16 +240,17 @@ TEST_F(XfstestsGateTest, AnEmptyRunIsRejected) {
 TEST_F(XfstestsGateTest, ReasonsAreNormalizedAndCut) {
   // The reason of a not-run test as the results keep it.
   absl::StatusOr<std::string> got = shell_->Output(
-      ". \"$1\"; xfstests_reason \"$2\"",
-      {getenv("XFSTESTS_LIB"),
+      R"(. "$1"; xfstests_reason "$2")",
+      {EnvironmentValueOfThisProcess("XFSTESTS_LIB"),
        "This test requires at least 5GB free on /mnt/scratch to run\n"
        "second line"});
   ASSERT_THAT(got, absl_testing::IsOk());
   EXPECT_THAT(*got,
               Eq("This test requires at least NGB free on /mnt/scratch to "
                  "run\n"));
-  got = shell_->Output(". \"$1\"; xfstests_reason \"$2\"",
-                       {getenv("XFSTESTS_LIB"), std::string(150, 'x')});
+  got = shell_->Output(
+      R"(. "$1"; xfstests_reason "$2")",
+      {EnvironmentValueOfThisProcess("XFSTESTS_LIB"), std::string(150, 'x')});
   ASSERT_THAT(got, absl_testing::IsOk());
   // The output is the cut reason and a newline.
   EXPECT_THAT(got->size(), Eq(100u + 1))

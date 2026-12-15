@@ -2,6 +2,9 @@
 #ifndef TEST_QEMU_ENVIRONMENT_OF_THIS_PROCESS_H_
 #define TEST_QEMU_ENVIRONMENT_OF_THIS_PROCESS_H_
 
+#include <string>
+#include <string_view>
+
 #include "absl/status/statusor.h"
 #include "test/qemu/environment.h"
 
@@ -12,6 +15,12 @@ namespace dcfs::testonly {
 // started with none, an error only when the file cannot be read. A variable
 // set after the start (setenv(3)) is not in it.
 absl::StatusOr<Environment> EnvironmentOfThisProcess();
+
+// The value of `name` in that environment: empty when it is unset or the
+// environment cannot be read, as `Get(name).value_or("")` would say. For a
+// test that names its files by variables (Bazel's `env`) and has no other use
+// for the environment.
+std::string EnvironmentValueOfThisProcess(std::string_view name);
 
 }  // namespace dcfs::testonly
 

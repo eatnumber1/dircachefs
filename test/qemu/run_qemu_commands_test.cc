@@ -10,18 +10,19 @@
 // words are the caller's to declare.
 // Environment: RUN_QEMU, STRACE_LIB, COV_LCOV, DCFS_HOST_TOOLS (APPLETS).
 #include <cctype>
-#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/strings/match.h"
 #include "absl/strings/str_split.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace dcfs::testonly {
 namespace {
@@ -30,36 +31,38 @@ using testing::ElementsAre;
 using testing::IsEmpty;
 
 const std::set<std::string_view> &Builtins() {
-  static const std::set<std::string_view> words = {
+  static const std::set<std::string_view> kWords = {
       ":",     ".",      "[",        "echo",  "printf",  "cd",    "pwd",
       "exit",  "return", "set",      "shift", "eval",    "exec",  "export",
       "unset", "read",   "wait",     "kill",  "trap",    "times", "true",
       "false", "test",   "continue", "break", "command", "local"};
-  return words;
+  return kWords;
 }
 
 const std::set<std::string_view> &Keywords() {
-  static const std::set<std::string_view> words = {
+  static const std::set<std::string_view> kWords = {
       "if", "then", "elif", "else", "fi", "for", "while", "until",
       "do", "done", "case", "esac", "!",  "{",   "}"};
-  return words;
+  return kWords;
 }
 
 bool IsAssignment(std::string_view word) {
   size_t i = 0;
-  while (
-      i < word.size() &&
-      (std::isalnum(static_cast<unsigned char>(word[i])) || word[i] == '_')) {
+  while (i < word.size() &&
+         ((std::isalnum(static_cast<unsigned char>(word[i])) != 0) ||
+          word[i] == '_')) {
     ++i;
   }
   return i > 0 && i < word.size() && word[i] == '=' &&
-         !std::isdigit(static_cast<unsigned char>(word[0]));
+         (std::isdigit(static_cast<unsigned char>(word[0])) == 0);
 }
 
 bool IsRedirection(std::string_view word) {
   size_t i = 0;
-  while (i < word.size() && std::isdigit(static_cast<unsigned char>(word[i])))
+  while (i < word.size() &&
+         (std::isdigit(static_cast<unsigned char>(word[i])) != 0)) {
     ++i;
+  }
   return i < word.size() && (word[i] == '<' || word[i] == '>');
 }
 
@@ -70,143 +73,201 @@ struct Token {
   bool cont = false;  // A word that goes on after a $( ) with no blank.
 };
 
-// Lexes `script` into words and operators. Single-quoted text and comments
+// Lexes a script into words and operators. Single-quoted text and comments
 // are skipped whole; a "$(" inside double quotes or a word opens a command
 // whose words are lexed as the script's own.
-std::vector<Token> Lex(std::string_view script) {
-  std::vector<Token> tokens;
-  std::string word;
-  // What encloses the position: 'd' double quotes, 'b' ${ }, '(' a $( or (.
-  std::string stack;
-  bool glue_next = false;  // The text right after a $( ) is its word's.
-  bool glued = false;
-  auto flush = [&] {
-    if (!word.empty()) tokens.push_back({word, true, glued});
-    word.clear();
-    glued = false;
-  };
-  auto op = [&](std::string text) {
-    flush();
-    tokens.push_back({std::move(text), false});
-  };
-  for (size_t i = 0; i < script.size(); ++i) {
-    const char c = script[i];
-    const bool in_dq = !stack.empty() && stack.back() == 'd';
-    // In double quotes or in ${ }, blanks and operators are text.
-    const bool literal =
-        !stack.empty() && (stack.back() == 'd' || stack.back() == 'b');
-    const char next = i + 1 < script.size() ? script[i + 1] : '\0';
-    if (word.empty() && glue_next) {
-      glued = literal ||
-              std::string_view(" \t\n()|&;").find(c) == std::string_view::npos;
-      glue_next = false;
-    }
-    if (c == '\\' && next == '\n') {
-      flush();
-      ++i;
-      continue;
-    }
-    if (c == '\\') {
-      word += c;
-      if (i + 1 < script.size()) word += script[++i];
-      continue;
-    }
-    if (!in_dq && c == '\'') {
-      word += c;
-      for (++i; i < script.size() && script[i] != '\''; ++i) word += script[i];
-      word += '\'';
-      continue;
-    }
-    if (c == '"') {
-      word += c;
-      if (in_dq) {
-        stack.pop_back();
-      } else {
-        stack += 'd';
-      }
-      continue;
-    }
-    if (c == '$' && next == '(') {
-      if (i + 2 < script.size() && script[i + 2] == '(') {
-        // $(( )): arithmetic, not looked into.
-        int depth = 0;
-        for (i += 1; i < script.size(); ++i) {
-          depth += script[i] == '(';
-          depth -= script[i] == ')';
-          if (depth == 0) break;
-        }
-        word += "$((..))";
-        continue;
-      }
-      word += "$(";
-      op(literal ? "d$(" : "$(");
-      stack += '$';
-      ++i;
-      continue;
-    }
-    if (c == '$' && next == '{') {
-      word += "${";
-      stack += 'b';
-      ++i;
-      continue;
-    }
-    if (c == '}' && !stack.empty() && stack.back() == 'b') {
-      word += c;
-      stack.pop_back();
-      continue;
-    }
-    if (literal) {
-      word += c;
-      continue;
-    }
-    if (c == '#' && word.empty()) {
-      while (i < script.size() && script[i] != '\n') ++i;
-      op("\n");
-      continue;
-    }
-    if (c == '(' || c == ')') {
-      const bool closes_subst =
-          c == ')' && !stack.empty() && stack.back() == '$';
-      if (c == ')' && !stack.empty() &&
-          (stack.back() == '(' || stack.back() == '$')) {
-        stack.pop_back();
-      }
-      if (c == '(') stack += '(';
-      op(std::string(1, c));
-      glue_next = closes_subst;
-      continue;
-    }
-    if (c == '&' && !word.empty() &&
-        (word.back() == '>' || word.back() == '<')) {
-      word += c;  // 2>&1
-      continue;
-    }
-    if (c == '|' || c == '&' || c == ';') {
-      std::string text(1, c);
-      if (next == c) {
-        text += c;
-        ++i;
-      }
-      op(text);
-      continue;
-    }
-    if (c == '\n') {
-      op("\n");
-      continue;
-    }
-    if (c == ' ' || c == '\t') {
-      flush();
-      continue;
-    }
-    word += c;
+class Lexer {
+ public:
+  explicit Lexer(std::string_view script) : script_(script) {}
+
+  std::vector<Token> Run() {
+    for (; i_ < script_.size(); ++i_) Step();
+    Flush();
+    return std::move(tokens_);
   }
-  flush();
-  return tokens;
-}
+
+ private:
+  void Flush() {
+    if (!word_.empty()) {
+      tokens_.push_back({.text = word_, .word = true, .cont = glued_});
+    }
+    word_.clear();
+    glued_ = false;
+  }
+
+  void Op(std::string text) {
+    Flush();
+    tokens_.push_back({.text = std::move(text), .word = false});
+  }
+
+  bool InStack(char kind) const {
+    return !stack_.empty() && stack_.back() == kind;
+  }
+
+  void Step() {
+    c_ = script_[i_];
+    in_dq_ = InStack('d');
+    // In double quotes or in ${ }, blanks and operators are text.
+    literal_ = InStack('d') || InStack('b');
+    next_ = i_ + 1 < script_.size() ? script_[i_ + 1] : '\0';
+    if (word_.empty() && glue_next_) {
+      glued_ =
+          literal_ || !absl::StrContains(std::string_view(" \t\n()|&;"), c_);
+      glue_next_ = false;
+    }
+    if (Backslash() || SingleQuote() || DoubleQuote() || DollarParen() ||
+        DollarBrace() || CloseBrace()) {
+      return;
+    }
+    if (literal_) {
+      word_ += c_;
+      return;
+    }
+    if (Comment() || Paren() || RedirectAmpersand() || Operator() ||
+        Separator()) {
+      return;
+    }
+    word_ += c_;
+  }
+
+  bool Backslash() {
+    if (c_ != '\\') return false;
+    if (next_ == '\n') {
+      Flush();
+      ++i_;
+      return true;
+    }
+    word_ += c_;
+    if (i_ + 1 < script_.size()) word_ += script_[++i_];
+    return true;
+  }
+
+  bool SingleQuote() {
+    if (in_dq_ || c_ != '\'') return false;
+    word_ += c_;
+    for (++i_; i_ < script_.size() && script_[i_] != '\''; ++i_) {
+      word_ += script_[i_];
+    }
+    word_ += '\'';
+    return true;
+  }
+
+  bool DoubleQuote() {
+    if (c_ != '"') return false;
+    word_ += c_;
+    if (in_dq_) {
+      stack_.pop_back();
+    } else {
+      stack_ += 'd';
+    }
+    return true;
+  }
+
+  // $(( )) is arithmetic, not looked into; $( opens a command.
+  bool DollarParen() {
+    if (c_ != '$' || next_ != '(') return false;
+    if (i_ + 2 < script_.size() && script_[i_ + 2] == '(') {
+      int depth = 0;
+      for (i_ += 1; i_ < script_.size(); ++i_) {
+        depth += static_cast<int>(script_[i_] == '(');
+        depth -= static_cast<int>(script_[i_] == ')');
+        if (depth == 0) break;
+      }
+      word_ += "$((..))";
+      return true;
+    }
+    word_ += "$(";
+    Op(literal_ ? "d$(" : "$(");
+    stack_ += '$';
+    ++i_;
+    return true;
+  }
+
+  bool DollarBrace() {
+    if (c_ != '$' || next_ != '{') return false;
+    word_ += "${";
+    stack_ += 'b';
+    ++i_;
+    return true;
+  }
+
+  bool CloseBrace() {
+    if (c_ != '}' || !InStack('b')) return false;
+    word_ += c_;
+    stack_.pop_back();
+    return true;
+  }
+
+  bool Comment() {
+    if (c_ != '#' || !word_.empty()) return false;
+    while (i_ < script_.size() && script_[i_] != '\n') ++i_;
+    Op("\n");
+    return true;
+  }
+
+  bool Paren() {
+    if (c_ != '(' && c_ != ')') return false;
+    bool closes_subst = c_ == ')' && InStack('$');
+    if (c_ == ')' && (InStack('(') || InStack('$'))) stack_.pop_back();
+    if (c_ == '(') stack_ += '(';
+    Op(std::string(1, c_));
+    glue_next_ = closes_subst;
+    return true;
+  }
+
+  // 2>&1: the & belongs to the redirection word.
+  bool RedirectAmpersand() {
+    if (c_ != '&' || word_.empty() ||
+        (word_.back() != '>' && word_.back() != '<')) {
+      return false;
+    }
+    word_ += c_;
+    return true;
+  }
+
+  bool Operator() {
+    if (c_ != '|' && c_ != '&' && c_ != ';') return false;
+    std::string text(1, c_);
+    if (next_ == c_) {
+      text += c_;
+      ++i_;
+    }
+    Op(text);
+    return true;
+  }
+
+  bool Separator() {
+    if (c_ == '\n') {
+      Op("\n");
+      return true;
+    }
+    if (c_ == ' ' || c_ == '\t') {
+      Flush();
+      return true;
+    }
+    return false;
+  }
+
+  std::string_view script_;
+  size_t i_ = 0;
+  std::vector<Token> tokens_;
+  std::string word_;
+  // What encloses the position: 'd' double quotes, 'b' ${ }, '(' a $( or (.
+  std::string stack_;
+  bool glue_next_ = false;  // The text right after a $( ) is its word's.
+  bool glued_ = false;
+  // The character at i_, the one after it, and where it is.
+  char c_ = '\0';
+  char next_ = '\0';
+  bool in_dq_ = false;
+  bool literal_ = false;
+};
+
+std::vector<Token> Lex(std::string_view script) { return Lexer(script).Run(); }
 
 // The names `script` defines as functions: `name() {`.
 std::set<std::string> Functions(std::string_view script) {
-  const std::vector<Token> tokens = Lex(script);
+  std::vector<Token> tokens = Lex(script);
   std::set<std::string> functions;
   for (size_t i = 0; i + 2 < tokens.size(); ++i) {
     if (tokens[i].word && tokens[i + 1].text == "(" &&
@@ -217,150 +278,206 @@ std::set<std::string> Functions(std::string_view script) {
   return functions;
 }
 
+// Reads the tokens of a script for the command words that are none of: an
+// applet, a shell builtin or keyword, a function the script defines, a
+// variable's or a path.
+class CommandScanner {
+ public:
+  CommandScanner(const std::vector<Token> &tokens,
+                 const std::set<std::string> &applets,
+                 const std::set<std::string> &functions)
+      : tokens_(tokens), applets_(applets), functions_(functions) {}
+
+  std::vector<std::string> Run() {
+    for (i_ = 0; i_ < tokens_.size(); ++i_) {
+      const Token &t = tokens_[i_];
+      if (t.word && t.cont) continue;  // The rest of a word with a $( ) in it.
+      if (t.word) {
+        if (pending_) command_ = true;  // After NAME=...$( )... a command.
+        pending_ = assign_word_ = false;
+      } else if (t.text != "$(" && t.text != "d$(" && t.text != ")") {
+        pending_ = false;
+      }
+      if (t.word) {
+        Word(t);
+      } else {
+        Operator(t);
+      }
+    }
+    return std::move(unknown_);
+  }
+
+ private:
+  bool InPatterns() const { return !open_.empty() && open_.back() == 'c'; }
+
+  // The kind of the group a ( $( or d$( opens.
+  char OpenKind(const Token &t) const {
+    if (t.text == "(") return 'p';
+    return assign_word_ ? 'S' : 's';
+  }
+
+  void Operator(const Token &t) {
+    if (t.text == "(" && InPatterns()) {
+      command_ = false;  // case $y in (a): the pattern's own paren.
+    } else if (t.text == "(" || t.text == "$(" || t.text == "d$(") {
+      open_ += OpenKind(t);
+      command_ = true;
+    } else if (t.text == ")") {
+      CloseParen();
+    } else if (t.text == ";;") {
+      if (!open_.empty() && open_.back() == 'a') open_.back() = 'c';
+      command_ = false;
+    } else {  // A newline, ; | & && ||: a pattern list goes on.
+      command_ = !InPatterns();
+    }
+  }
+
+  void CloseParen() {
+    if (InPatterns()) {
+      open_.back() = 'a';
+      command_ = true;
+    } else if (!open_.empty() &&
+               absl::StrContains(std::string_view("psS"), open_.back())) {
+      pending_ = open_.back() == 'S';
+      // A later $( ) in the same word is the assignment's too.
+      assign_word_ = pending_;
+      // After f( ) the { follows.
+      command_ = open_.back() == 'p' && i_ > 0 && tokens_[i_ - 1].text == "(";
+      open_.pop_back();
+    }
+  }
+
+  void Word(const Token &t) {
+    if (skip_target_) {
+      skip_target_ = false;
+      return;
+    }
+    if (IsRedirection(t.text)) {
+      skip_target_ =
+          t.text.find_first_not_of("0123456789") != std::string::npos &&
+          t.text.find_first_not_of("0123456789<>") == std::string::npos;
+      return;
+    }
+    if (!command_) {
+      NotACommand(t);
+      return;
+    }
+    if (wrapped_ && t.text[0] == '-') return;  // command -v: its options.
+    wrapped_ = false;
+    if (IsAssignment(t.text)) {
+      assign_word_ = true;
+      return;
+    }
+    if (Keywords().contains(t.text)) {
+      Keyword(t);
+      return;
+    }
+    Command(t);
+  }
+
+  // A word where no command starts: `esac` and `in` still move the case.
+  void NotACommand(const Token &t) {
+    if (t.text == "esac" && !open_.empty() &&
+        absl::StrContains(std::string_view("wca"), open_.back())) {
+      open_.pop_back();  // The last arm's ;; opened another pattern.
+    } else if (t.text == "in" && !open_.empty() && open_.back() == 'w') {
+      open_.back() = 'c';
+    }
+  }
+
+  void Keyword(const Token &t) {
+    if (t.text == "case") {
+      open_ += 'w';
+      command_ = false;
+    } else if (t.text == "esac") {
+      if (!open_.empty()) open_.pop_back();
+      command_ = false;
+    } else if (t.text == "for") {
+      command_ = false;  // Its words are arguments, to the do.
+    } else {
+      command_ = t.text != "fi" && t.text != "done" && t.text != "}";
+    }
+  }
+
+  void Command(const Token &t) {
+    wrapped_ = command_ = t.text == "exec" || t.text == "command";
+    char first = t.text[0];
+    if (first == '$' || first == '"' || first == '\'' || first == '/' ||
+        first == '.' || absl::StrContains(t.text, '/')) {
+      return;
+    }
+    if (Builtins().contains(t.text) || functions_.contains(t.text) ||
+        applets_.contains(t.text)) {
+      return;
+    }
+    unknown_.push_back(t.text);
+  }
+
+  const std::vector<Token> &tokens_;
+  const std::set<std::string> &applets_;
+  const std::set<std::string> &functions_;
+  std::vector<std::string> unknown_;
+  size_t i_ = 0;
+  bool command_ = true;       // The next word starts a command.
+  bool skip_target_ = false;  // The next word is a redirection's file.
+  bool wrapped_ = false;      // After exec or command: its own command follows.
+  // What each open ( $( or case is: 'p' a parenthesis, 's' a $( ), 'S' the
+  // $( ) in an assignment's value; of a case, 'w' before its `in`, 'c'
+  // reading patterns, 'a' in an arm's commands.
+  std::string open_;
+  bool assign_word_ = false;  // The word being read is NAME=value.
+  bool pending_ = false;      // A command is due when that word ends.
+};
+
 // The command words of `script` that are none of: an applet in `applets`, a
 // shell builtin or keyword, a function the script defines, a variable's or a
 // path.
 std::vector<std::string> UnknownCommands(std::string_view script,
                                          const std::set<std::string> &applets,
                                          std::set<std::string> functions = {}) {
-  const std::vector<Token> tokens = Lex(script);
-  const std::set<std::string> defined = Functions(script);
+  std::set<std::string> defined = Functions(script);
   functions.insert(defined.begin(), defined.end());
-  std::vector<std::string> unknown;
-  bool command = true;       // The next word starts a command.
-  bool skip_target = false;  // The next word is a redirection's file.
-  bool wrapped = false;      // After exec or command: its own command follows.
-  // What each open ( $( or case is: 'p' a parenthesis, 's' a $( ), 'S' the
-  // $( ) in an assignment's value; of a case, 'w' before its `in`, 'c'
-  // reading patterns, 'a' in an arm's commands.
-  std::string open;
-  bool assign_word = false;  // The word being read is NAME=value.
-  bool pending = false;      // A command is due when that word ends.
-  auto in_patterns = [&] { return !open.empty() && open.back() == 'c'; };
-  for (size_t i = 0; i < tokens.size(); ++i) {
-    const Token &t = tokens[i];
-    if (t.word && t.cont) continue;  // The rest of a word with a $( ) in it.
-    if (t.word) {
-      if (pending) command = true;  // After NAME=...$( )... comes a command.
-      pending = assign_word = false;
-    } else if (t.text != "$(" && t.text != "d$(" && t.text != ")") {
-      pending = false;
-    }
-    if (!t.word) {
-      if (t.text == "(" && in_patterns()) {
-        command = false;  // case $y in (a): the pattern's own paren.
-      } else if (t.text == "(" || t.text == "$(" || t.text == "d$(") {
-        open += t.text == "(" ? 'p' : assign_word ? 'S' : 's';
-        command = true;
-      } else if (t.text == ")") {
-        if (in_patterns()) {
-          open.back() = 'a';
-          command = true;
-        } else if (!open.empty() && std::string_view("psS").find(open.back()) !=
-                                        std::string_view::npos) {
-          pending = open.back() == 'S';
-          // A later $( ) in the same word is the assignment's too.
-          assign_word = pending;
-          // After f( ) the { follows.
-          command = open.back() == 'p' && i > 0 && tokens[i - 1].text == "(";
-          open.pop_back();
-        }
-      } else if (t.text == ";;") {
-        if (!open.empty() && open.back() == 'a') open.back() = 'c';
-        command = false;
-      } else {  // A newline, ; | & && ||: a pattern list goes on.
-        command = !in_patterns();
-      }
-      continue;
-    }
-    if (skip_target) {
-      skip_target = false;
-      continue;
-    }
-    if (IsRedirection(t.text)) {
-      skip_target =
-          t.text.find_first_not_of("0123456789") != std::string::npos &&
-          t.text.find_first_not_of("0123456789<>") == std::string::npos;
-      continue;
-    }
-    if (!command) {
-      if (t.text == "esac" && !open.empty() &&
-          std::string_view("wca").find(open.back()) != std::string_view::npos) {
-        open.pop_back();  // The last arm's ;; opened another pattern.
-      } else if (t.text == "in" && !open.empty() && open.back() == 'w') {
-        open.back() = 'c';
-      }
-      continue;
-    }
-    if (wrapped && t.text[0] == '-') continue;  // command -v: its options.
-    wrapped = false;
-    if (IsAssignment(t.text)) {
-      assign_word = true;
-      continue;
-    }
-    if (Keywords().contains(t.text)) {
-      if (t.text == "case") {
-        open += 'w';
-        command = false;
-      } else if (t.text == "esac") {
-        if (!open.empty()) open.pop_back();
-        command = false;
-      } else if (t.text == "for") {
-        command = false;  // Its words are arguments, to the do.
-      } else {
-        command = t.text != "fi" && t.text != "done" && t.text != "}";
-      }
-      continue;
-    }
-    wrapped = command = t.text == "exec" || t.text == "command";
-    const char first = t.text[0];
-    if (first == '$' || first == '"' || first == '\'' || first == '/' ||
-        first == '.' || t.text.find('/') != std::string::npos) {
-      continue;
-    }
-    if (Builtins().contains(t.text) || functions.contains(t.text) ||
-        applets.contains(t.text)) {
-      continue;
-    }
-    unknown.push_back(t.text);
-  }
-  return unknown;
+  std::vector<Token> tokens = Lex(script);
+  return CommandScanner(tokens, applets, functions).Run();
 }
 
-std::string ReadFile(const char *path) {
+std::string ReadFile(const std::string &path) {
   std::ifstream in(path);
-  return std::string(std::istreambuf_iterator<char>(in),
-                     std::istreambuf_iterator<char>());
+  return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 std::set<std::string> Applets() {
   std::set<std::string> names;
-  for (std::string_view line :
-       absl::StrSplit(ReadFile(std::getenv("DCFS_HOST_TOOLS")), '\n')) {
+  for (std::string_view line : absl::StrSplit(
+           ReadFile(EnvironmentValueOfThisProcess("DCFS_HOST_TOOLS")), '\n')) {
     if (!line.empty()) names.emplace(line);
   }
   return names;
 }
 
 TEST(RunQemuCommands, EveryCommandOfTheScriptIsAnApplet) {
-  const std::set<std::string> applets = Applets();
+  std::set<std::string> applets = Applets();
   ASSERT_TRUE(applets.contains("awk"));
   // The script sources the budget library, whose functions it then calls.
-  EXPECT_THAT(UnknownCommands(ReadFile(std::getenv("RUN_QEMU")), applets,
-                              Functions(ReadFile(std::getenv("STRACE_LIB")))),
-              IsEmpty());
+  EXPECT_THAT(
+      UnknownCommands(
+          ReadFile(EnvironmentValueOfThisProcess("RUN_QEMU")), applets,
+          Functions(ReadFile(EnvironmentValueOfThisProcess("STRACE_LIB")))),
+      IsEmpty());
 }
 
 // What run-qemu.sh runs by path under its PATH: cov-lcov.sh (a shell script),
 // and the guests' tools, the LLVM tools and the flight checks (binaries).
 TEST(RunQemuCommands, EveryCommandOfTheCoverageScriptIsAnApplet) {
-  EXPECT_THAT(UnknownCommands(ReadFile(std::getenv("COV_LCOV")), Applets()),
-              IsEmpty());
+  EXPECT_THAT(
+      UnknownCommands(ReadFile(EnvironmentValueOfThisProcess("COV_LCOV")),
+                      Applets()),
+      IsEmpty());
 }
 
 // The reading finds a command a script adds, wherever it stands.
 TEST(RunQemuCommands, FindsACommandWhereverItStands) {
-  const std::set<std::string> applets = {"cat", "grep"};
+  std::set<std::string> applets = {"cat", "grep"};
   EXPECT_THAT(UnknownCommands("foo a b\n", applets), ElementsAre("foo"));
   EXPECT_THAT(UnknownCommands("cat x | foo\n", applets), ElementsAre("foo"));
   EXPECT_THAT(UnknownCommands("cat x && foo\n", applets), ElementsAre("foo"));
@@ -414,7 +531,7 @@ TEST(RunQemuCommands, FindsACommandWhereverItStands) {
 
 // ... and passes what is not a command.
 TEST(RunQemuCommands, PassesWhatIsNotACommandWord) {
-  const std::set<std::string> applets = {"cat", "grep"};
+  std::set<std::string> applets = {"cat", "grep"};
   EXPECT_THAT(
       UnknownCommands("# foo\ncat 'foo bar | foo'\ngrep -q foo \"$x\"\n"
                       "case $x in\n'' | *[!0-9]* | 0)\n\techo foo ;;\nesac\n"

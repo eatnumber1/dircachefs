@@ -50,17 +50,17 @@ void Mount(const char *type, const char *target) {
 int Init(char **argv) {
   // The runner fails a guest whose /init runs twice (the kernel restarted
   // itself: uml_verdict.h, kBootMarker). A line of its own, before any other.
-  const std::string_view marker = dcfs::uml::kBootMarker;
-  const std::string line = std::string(marker) + "\n";
+  std::string_view marker = dcfs::uml::kBootMarker;
+  std::string line = std::string(marker) + "\n";
   if (write(1, line.data(), line.size()) < 0) {
     std::perror("uml_guest: marker");
   }
   Mount("devtmpfs", "/dev");
   for (char letter = 'a'; letter <= 'z'; ++letter) {
-    const std::string disk = std::string("/dev/ubd") + letter;
+    std::string disk = std::string("/dev/ubd") + letter;
     if (access(disk.c_str(), F_OK) != 0) continue;
-    const std::string link = std::string("/dev/vd") + letter;
-    const std::string target = std::string("ubd") + letter;
+    std::string link = std::string("/dev/vd") + letter;
+    std::string target = std::string("ubd") + letter;
     if (symlink(target.c_str(), link.c_str()) != 0 && errno != EEXIST) {
       std::fprintf(stderr, "uml_guest: symlink %s: %s\n", link.c_str(),
                    std::strerror(errno));
@@ -75,9 +75,9 @@ int Init(char **argv) {
 }  // namespace
 
 int main(int, char **argv) {
-  const std::string_view name = argv[0];
-  const std::size_t slash = name.rfind('/');
-  const std::string_view base =
+  std::string_view name = argv[0];
+  std::size_t slash = name.rfind('/');
+  std::string_view base =
       slash == std::string_view::npos ? name : name.substr(slash + 1);
   return base == "reboot" ? PowerOff() : Init(argv);
 }

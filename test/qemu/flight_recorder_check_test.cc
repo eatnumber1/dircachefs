@@ -6,6 +6,8 @@
 // read a counter never passes.
 #include "test/qemu/flight_recorder_check.h"
 
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <string_view>
 
@@ -24,6 +26,17 @@ using ::absl_testing::StatusIs;
 using ::testing::AllOf;
 using ::testing::HasSubstr;
 
+// The counters the pages carry, which the tests tell pages and orders by.
+constexpr uint64_t kTime10 = 10;
+constexpr uint64_t kTime11 = 11;
+constexpr uint64_t kTime12 = 12;
+constexpr uint64_t kTime13 = 13;
+constexpr uint64_t kTime20 = 20;
+constexpr uint64_t kTime21 = 21;
+
+// Where a frame is cut: inside its 12-byte header.
+constexpr size_t kCutBytes = 7;
+
 constexpr std::string_view kSetup = "uname=6.18.55-0-virt\ncpus=2\n";
 constexpr std::string_view kStats =
     "cpu0 read_events=2 dropped=0 overrun=0 commit_overrun=0 entries=0\n"
@@ -35,9 +48,9 @@ std::string Record(FlightRecordKind kind, std::string_view text) {
 
 // Two events on CPU 0 and one on CPU 1, in one page each.
 std::string Pages() {
-  return EncodeFlightFrame(0, Page(10, PrintEvent(0, "aaaaaaaa") +
-                                           PrintEvent(1, "bbbbbbbb"))) +
-         EncodeFlightFrame(1, Page(11, PrintEvent(0, "cccccccc")));
+  return EncodeFlightFrame(0, Page(kTime10, PrintEvent(0, "aaaaaaaa") +
+                                                PrintEvent(1, "bbbbbbbb"))) +
+         EncodeFlightFrame(1, Page(kTime11, PrintEvent(0, "cccccccc")));
 }
 
 std::string Stream(std::string_view setup, std::string_view pages,
@@ -90,7 +103,8 @@ TEST(FlightRecorderCheckTest, RefusesAStreamWithNoStatsRecord) {
 
 TEST(FlightRecorderCheckTest, RefusesACutStream) {
   std::string whole = Stream(kSetup, Pages(), kStats);
-  std::string torn = EncodeFlightFrame(0, Page(12, PrintEvent(0, "dddddddd")));
+  std::string torn =
+      EncodeFlightFrame(0, Page(kTime12, PrintEvent(0, "dddddddd")));
   torn.resize(torn.size() / 2);
   EXPECT_THAT(CheckRecorderStream(whole + torn),
               StatusIs(absl::StatusCode::kInvalidArgument,
@@ -134,7 +148,7 @@ TEST(FlightRecorderCheckTest, RefusesEventsThatTheStatsSayWereNotRead) {
 
 TEST(FlightRecorderCheckTest, RefusesAnEventOnACpuNotInTheSetup) {
   std::string pages =
-      Pages() + EncodeFlightFrame(2, Page(12, PrintEvent(0, "eeeeeeee")));
+      Pages() + EncodeFlightFrame(2, Page(kTime12, PrintEvent(0, "eeeeeeee")));
   EXPECT_THAT(Check(kSetup, pages, kStats),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("cpu2: decoded 1 events")));
@@ -250,7 +264,7 @@ TEST(FlightRecorderCheckTest, RefusesEntriesLeftInTheRingAfterTheLastDrain) {
 
 TEST(FlightRecorderCheckTest, RefusesAStreamThatSaysItMissedEvents) {
   std::string pages =
-      Pages() + EncodeFlightFrame(0, Page(13, "", kMissedEvents));
+      Pages() + EncodeFlightFrame(0, Page(kTime13, "", kMissedEvents));
   EXPECT_THAT(
       Check(kSetup, pages, kStats),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("missed events")));
@@ -272,7 +286,7 @@ std::string MarkerPages(int count) {
   for (int cpu = 0; cpu < 2; ++cpu) {
     std::string records;
     for (int i = 0; i < count; ++i) records += MarkerEvent(cpu, i);
-    pages += EncodeFlightFrame(cpu, Page(20 + cpu, records));
+    pages += EncodeFlightFrame(cpu, Page(kTime20 + cpu, records));
   }
   return pages;
 }
@@ -289,8 +303,9 @@ TEST(FlightRecorderMarkersTest, RefusesAMissingMarker) {
 
 TEST(FlightRecorderMarkersTest, RefusesAMarkerOnTheWrongCpu) {
   std::string wrong =
-      EncodeFlightFrame(0, Page(20, MarkerEvent(1, 0) + MarkerEvent(0, 1))) +
-      EncodeFlightFrame(1, Page(21, MarkerEvent(1, 1)));
+      EncodeFlightFrame(0,
+                        Page(kTime20, MarkerEvent(1, 0) + MarkerEvent(0, 1))) +
+      EncodeFlightFrame(1, Page(kTime21, MarkerEvent(1, 1)));
   EXPECT_THAT(CheckMarkers(wrong, 2, 2),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("flight-cpu1-000000 came on cpu0")));
@@ -298,8 +313,10 @@ TEST(FlightRecorderMarkersTest, RefusesAMarkerOnTheWrongCpu) {
 
 TEST(FlightRecorderMarkersTest, RefusesMarkersOutOfOrder) {
   std::string swapped =
-      EncodeFlightFrame(0, Page(20, MarkerEvent(0, 1) + MarkerEvent(0, 0))) +
-      EncodeFlightFrame(1, Page(21, MarkerEvent(1, 0) + MarkerEvent(1, 1)));
+      EncodeFlightFrame(0,
+                        Page(kTime20, MarkerEvent(0, 1) + MarkerEvent(0, 0))) +
+      EncodeFlightFrame(1,
+                        Page(kTime21, MarkerEvent(1, 0) + MarkerEvent(1, 1)));
   EXPECT_THAT(CheckMarkers(swapped, 2, 2),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("cpu0: marker 1 where 0 was due")));
@@ -340,12 +357,13 @@ TEST(FlightRecorderCheckTest, TheFailedRecorderCheckWantsAnEmptyStream) {
 // stop, so there is no stats record, and the event of the task that hung is the
 // answer.
 TEST(FlightRecorderKilledTest, AcceptsACutStreamWithTheHungTasksEvent) {
-  std::string bytes = Record(FlightRecordKind::kSetup, kSetup) +
-                      EncodeFlightFrame(0, Page(10, PrintEvent(0, "hungtask")));
+  std::string bytes =
+      Record(FlightRecordKind::kSetup, kSetup) +
+      EncodeFlightFrame(0, Page(kTime10, PrintEvent(0, "hungtask")));
   EXPECT_THAT(CheckKilledStream(bytes, "hungtask"), IsOk());
   // The kill may land in the middle of a frame: the whole frames still answer.
-  bytes +=
-      EncodeFlightFrame(1, Page(11, PrintEvent(0, "cccccccc"))).substr(0, 7);
+  bytes += EncodeFlightFrame(1, Page(kTime11, PrintEvent(0, "cccccccc")))
+               .substr(0, kCutBytes);
   EXPECT_THAT(CheckKilledStream(bytes, "hungtask"), IsOk());
 }
 
@@ -356,18 +374,19 @@ TEST(FlightRecorderKilledTest, RefusesAStreamWithoutTheHungTasksEvent) {
 }
 
 TEST(FlightRecorderKilledTest, RefusesAStreamWithNoSetupRecord) {
-  EXPECT_THAT(CheckKilledStream(
-                  EncodeFlightFrame(0, Page(10, PrintEvent(0, "hungtask"))),
-                  "hungtask"),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("no setup record")));
+  EXPECT_THAT(
+      CheckKilledStream(
+          EncodeFlightFrame(0, Page(kTime10, PrintEvent(0, "hungtask"))),
+          "hungtask"),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("no setup record")));
 }
 
 TEST(FlightRecorderKilledTest, RefusesAStreamThatWasStoppedBeforeTheKill) {
   EXPECT_THAT(
       CheckKilledStream(
           Stream(kSetup,
-                 EncodeFlightFrame(0, Page(10, PrintEvent(0, "hungtask"))),
+                 EncodeFlightFrame(0, Page(kTime10, PrintEvent(0, "hungtask"))),
                  kStats),
           "hungtask"),
       StatusIs(absl::StatusCode::kInvalidArgument,

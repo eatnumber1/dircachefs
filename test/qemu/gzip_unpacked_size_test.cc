@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 
+#include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "gmock/gmock.h"
@@ -20,6 +21,22 @@ using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 
+// deflateInit2's arguments for a gzip member: zlib's window bits plus 16 asks
+// for the gzip wrapper, and 8 is zlib's default memory level.
+constexpr int kGzipWindowBits = 16 + MAX_WBITS;
+constexpr int kMemLevel = 8;
+// Room in the output beyond deflateBound's.
+constexpr size_t kSlackBytes = 64;
+// A member that compresses well, and where the tests cut or corrupt it: the
+// header is ten bytes and the trailer eight (a CRC and a length of four each).
+constexpr size_t kMemberLength = 5000;
+constexpr size_t kCutBytes = 5;
+constexpr size_t kInsideDeflateData = 12;
+constexpr size_t kTrailerBytes = 8;
+constexpr size_t kLengthFieldBytes = 4;
+constexpr char kFlipAll = static_cast<char>(0xff);
+constexpr char kFlipOne = 0x01;
+
 // The size of what `archive` unpacks to, or the error.
 absl::StatusOr<size_t> Size(std::string_view archive) {
   absl::StatusOr<std::string> unpacked = Gunzip(archive);
@@ -29,12 +46,12 @@ absl::StatusOr<size_t> Size(std::string_view archive) {
 
 // One gzip member of `length` bytes that compress well.
 std::string Member(size_t length) {
-  const std::string input(length, 'x');
+  std::string input(length, 'x');
   z_stream stream = {};
-  EXPECT_EQ(deflateInit2(&stream, 1, Z_DEFLATED, 16 + MAX_WBITS, 8,
+  EXPECT_EQ(deflateInit2(&stream, 1, Z_DEFLATED, kGzipWindowBits, kMemLevel,
                          Z_DEFAULT_STRATEGY),
             Z_OK);
-  std::string output(deflateBound(&stream, input.size()) + 64, '\0');
+  std::string output(deflateBound(&stream, input.size()) + kSlackBytes, '\0');
   stream.next_in = reinterpret_cast<Bytef *>(const_cast<char *>(input.data()));
   stream.avail_in = static_cast<uInt>(input.size());
   stream.next_out = reinterpret_cast<Bytef *>(output.data());
@@ -80,30 +97,30 @@ TEST(GzipUnpackedSize, BytesThatAreNotAMemberAreAnError) {
 }
 
 TEST(GzipUnpackedSize, ATruncatedMemberIsAnError) {
-  std::string member = Member(5000);
-  member.resize(member.size() - 5);
+  std::string member = Member(kMemberLength);
+  member.resize(member.size() - kCutBytes);
   EXPECT_THAT(Size(member), StatusIs(absl::StatusCode::kInvalidArgument,
                                      HasSubstr("gzip member 0")));
 }
 
 TEST(GzipUnpackedSize, ACorruptedByteInsideTheDeflateDataIsAnError) {
   // The header is ten bytes and the trailer eight.
-  std::string member = Member(5000);
-  ASSERT_GT(member.size(), 24);
-  member[12] ^= 0xff;
+  std::string member = Member(kMemberLength);
+  ASSERT_GT(member.size(), kInsideDeflateData + kTrailerBytes);
+  member[kInsideDeflateData] ^= kFlipAll;
   EXPECT_THAT(Size(member), StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 TEST(GzipUnpackedSize, AWrongCrcIsAnError) {
-  std::string member = Member(5000);
-  member[member.size() - 8] ^= 0x01;
+  std::string member = Member(kMemberLength);
+  member[member.size() - kTrailerBytes] ^= kFlipOne;
   EXPECT_THAT(Size(member), StatusIs(absl::StatusCode::kInvalidArgument,
                                      HasSubstr("incorrect data check")));
 }
 
 TEST(GzipUnpackedSize, AWrongLengthInTheTrailerIsAnError) {
-  std::string member = Member(5000);
-  member[member.size() - 4] ^= 0x01;
+  std::string member = Member(kMemberLength);
+  member[member.size() - kLengthFieldBytes] ^= kFlipOne;
   EXPECT_THAT(Size(member), StatusIs(absl::StatusCode::kInvalidArgument,
                                      HasSubstr("incorrect length check")));
 }

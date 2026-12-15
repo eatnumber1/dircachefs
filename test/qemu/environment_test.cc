@@ -57,5 +57,14 @@ TEST(EnvironmentTest, TheProcessEnvironmentHasWhatBazelSetsForATest) {
   EXPECT_NE(environment.Get("TEST_TMPDIR"), std::nullopt);
 }
 
+TEST(EnvironmentTest, TheValueOfAVariableIsEmptyWhenItIsUnset) {
+  ASSERT_OK_AND_ASSIGN(Environment environment, EnvironmentOfThisProcess());
+  EXPECT_THAT(EnvironmentValueOfThisProcess("TEST_TMPDIR"),
+              testing::Not(testing::IsEmpty()));
+  EXPECT_EQ(EnvironmentValueOfThisProcess("TEST_TMPDIR"),
+            environment.Get("TEST_TMPDIR"));
+  EXPECT_EQ(EnvironmentValueOfThisProcess("NO_SUCH_VARIABLE_IN_THIS_TEST"), "");
+}
+
 }  // namespace
 }  // namespace dcfs::testonly

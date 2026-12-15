@@ -28,14 +28,14 @@ using ::absl_testing::IsOk;
 using RunQemuDisksTest = RunQemuFake;
 
 TEST_F(RunQemuDisksTest, EventIdxIsOffForEveryVirtioDevice) {
-  const std::string args = (work_ / "args").string();
+  std::string args = (work_ / "args").string();
   env_ = absl::StrCat("FAKE_QEMU_ARGS=", args, " ");
   std::ofstream(work_ / "rootfs") << "";
   flags_ = absl::StrCat("--rootfs ", (work_ / "rootfs").string(), " ");
   int status = -1;
   // vdb and vdd: the harness fills vda and vdc, and the root file system
   // is a fifth disk.
-  const std::string out =
+  std::string out =
       Run("boot.sh vdb:ext4:8M vdd:xfs:8M",
           "MEM total=268435456 min_avail=200000000 peak_used=50000000 "
           "peak_shmem=1000000\nALL-TESTS-PASSED\n",
@@ -59,12 +59,12 @@ TEST_F(RunQemuDisksTest, EventIdxIsOffForEveryVirtioDevice) {
 // min_dio_alignment is that; the fillers between them and the root file system
 // keep QEMU's default.
 TEST_F(RunQemuDisksTest, BlockSizeIsOnTheSpecDisksOnly) {
-  const std::string args = (work_ / "args").string();
+  std::string args = (work_ / "args").string();
   env_ = absl::StrCat("DCFS_BLOCK_SIZE=4096 FAKE_QEMU_ARGS=", args, " ");
   ASSERT_THAT(WriteStringToFile((work_ / "rootfs").string(), ""), IsOk());
   flags_ = absl::StrCat("--rootfs ", (work_ / "rootfs").string(), " ");
   int status = -1;
-  const std::string out =
+  std::string out =
       Run("boot.sh vdb:ext4:8M vdd:xfs:8M",
           "MEM total=268435456 min_avail=200000000 peak_used=50000000 "
           "peak_shmem=1000000\nALL-TESTS-PASSED\n",
@@ -78,8 +78,10 @@ TEST_F(RunQemuDisksTest, BlockSizeIsOnTheSpecDisksOnly) {
   ASSERT_EQ(disks.size(), 5u) << out;
   constexpr char kSized[] = "logical_block_size=4096,physical_block_size=4096";
   // vda is a filler, vdb a spec, vdc a filler, vdd a spec, vde the root.
+  constexpr size_t kFirstSpec = 1;
+  constexpr size_t kSecondSpec = 3;
   for (size_t i = 0; i < disks.size(); ++i) {
-    const bool sized = i == 1 || i == 3;
+    bool sized = i == kFirstSpec || i == kSecondSpec;
     EXPECT_EQ(absl::StrContains(disks[i], kSized), sized) << disks[i] << "\n"
                                                           << out;
   }

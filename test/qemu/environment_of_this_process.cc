@@ -31,4 +31,10 @@ absl::StatusOr<Environment> EnvironmentOfThisProcess() {
   return Environment::FromAssignments(assignments);
 }
 
+std::string EnvironmentValueOfThisProcess(std::string_view name) {
+  absl::StatusOr<Environment> environment = EnvironmentOfThisProcess();
+  if (!environment.ok()) return "";
+  return environment->Get(name).value_or("");
+}
+
 }  // namespace dcfs::testonly

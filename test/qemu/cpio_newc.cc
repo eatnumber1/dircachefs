@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/cpio_newc.h"
 
+#include <cstddef>
 #include <cstdint>
 #include <map>
 #include <string>
@@ -14,16 +15,21 @@ namespace {
 
 constexpr unsigned kDirectory = 040755;
 constexpr unsigned kExecutable = 0100755;
+// newc pads the header and the data of each entry to 4 bytes.
+constexpr std::size_t kAlignment = 4;
+// The first inode number an entry gets; the archive's size in words adds.
+constexpr std::uint32_t kFirstInode = 0x7e000000;
 
 void Pad(std::string *archive) {
-  archive->append((4 - archive->size() % 4) % 4, '\0');
+  archive->append((kAlignment - (archive->size() % kAlignment)) % kAlignment,
+                  '\0');
 }
 
 }  // namespace
 
 void AddEntry(std::string *archive, std::string_view name, unsigned mode,
               std::string_view data) {
-  const std::uint32_t inode = 0x7e000000 + archive->size() / 4 + 1;
+  std::uint32_t inode = kFirstInode + (archive->size() / kAlignment) + 1;
   absl::StrAppendFormat(archive,
                         "070701%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x"
                         "%08x%08x",

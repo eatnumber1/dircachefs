@@ -4,9 +4,20 @@
 // environment's FAKE_TIMEOUT_STATUS names, as a timeout whose command met its
 // limit, or did not, would. coreutils' timeout exits 124 at the limit and
 // busybox's 143 (row F1523): run-qemu.sh must read both as the limit.
-#include <cstdlib>
+#include <optional>
+#include <string>
+
+#include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 
 int main() {
-  const char *status = std::getenv("FAKE_TIMEOUT_STATUS");
-  return status != nullptr ? std::atoi(status) : 1;
+  absl::StatusOr<dcfs::testonly::Environment> environment =
+      dcfs::testonly::EnvironmentOfThisProcess();
+  if (!environment.ok()) return 1;
+  std::optional<std::string> status = environment->Get("FAKE_TIMEOUT_STATUS");
+  int code = 0;
+  if (!status.has_value() || !absl::SimpleAtoi(*status, &code)) return 1;
+  return code;
 }

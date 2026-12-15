@@ -24,7 +24,7 @@ using ::testing::Pair;
 using ::testing::UnorderedElementsAre;
 
 TEST(Names, SourcedRunAndPassedOnFilesAreNamed) {
-  const Texts texts = {{"a.sh", ""}, {"b.sh", ""}, {"c.sh", ""}, {"d.sh", ""}};
+  Texts texts = {{"a.sh", ""}, {"b.sh", ""}, {"c.sh", ""}, {"d.sh", ""}};
   EXPECT_THAT(Names(". \"$(dirname \"$0\")/a.sh\"\n"
                     "sh /tests/b.sh \"$1\"\n"
                     "run \"$dir/c.sh\" x\n",
@@ -33,22 +33,22 @@ TEST(Names, SourcedRunAndPassedOnFilesAreNamed) {
 }
 
 TEST(Names, ACommentLineNamesNothing) {
-  const Texts texts = {{"a.sh", ""}, {"b.sh", ""}};
+  Texts texts = {{"a.sh", ""}, {"b.sh", ""}};
   EXPECT_THAT(Names("# see a.sh\n\t# and b.sh\n", texts), IsEmpty());
 }
 
 TEST(Names, AWordThatOnlyStartsWithAFileNameIsNotIt) {
-  const Texts texts = {{"xfstests.sh", ""}, {"lib.sh", ""}};
+  Texts texts = {{"xfstests.sh", ""}, {"lib.sh", ""}};
   EXPECT_THAT(Names("awk -f xfstests.shard.awk\n. my_lib.sh2\n", texts),
               IsEmpty());
 }
 
 TEST(Closures, AreTransitiveAndLeaveOutTheScriptItself) {
-  const Texts texts = {{"top.sh", ". lib.sh\n. mid.sh\n"},
-                       {"mid.sh", ". lib.sh\n. base.sh\n"},
-                       {"lib.sh", "echo lib\n"},
-                       {"base.sh", "echo base\n"},
-                       {"init", ". /tests/lib.sh\n"}};
+  Texts texts = {{"top.sh", ". lib.sh\n. mid.sh\n"},
+                 {"mid.sh", ". lib.sh\n. base.sh\n"},
+                 {"lib.sh", "echo lib\n"},
+                 {"base.sh", "echo base\n"},
+                 {"init", ". /tests/lib.sh\n"}};
   EXPECT_THAT(Closures(texts),
               UnorderedElementsAre(
                   Pair("top.sh", ElementsAre("base.sh", "lib.sh", "mid.sh")),
@@ -57,7 +57,7 @@ TEST(Closures, AreTransitiveAndLeaveOutTheScriptItself) {
 }
 
 TEST(Closures, SurviveScriptsThatNameEachOther) {
-  const Texts texts = {{"a.sh", ". b.sh\n"}, {"b.sh", ". a.sh\n. a.sh\n"}};
+  Texts texts = {{"a.sh", ". b.sh\n"}, {"b.sh", ". a.sh\n. a.sh\n"}};
   EXPECT_THAT(Closures(texts),
               UnorderedElementsAre(Pair("a.sh", ElementsAre("b.sh")),
                                    Pair("b.sh", ElementsAre("a.sh"))));
@@ -81,7 +81,7 @@ Texts Guest() {
 const std::vector<std::string> kImage = {"cost_lib.sh"};
 
 TEST(ScriptsFor, HoldsTheScriptAndWhatItNeedsLessTheImage) {
-  const absl::StatusOr<Scripts> scripts =
+  absl::StatusOr<Scripts> scripts =
       ScriptsFor(Guest(), "cancel.sh", false, false, kImage);
   ASSERT_THAT(scripts, IsOk());
   EXPECT_THAT(scripts->list, ElementsAre("cancel.sh", "cost_lib.sh", "lib.sh"));
@@ -93,11 +93,11 @@ TEST(ScriptsFor, HoldsTheScriptAndWhatItNeedsLessTheImage) {
 }
 
 TEST(ScriptsFor, AddsWhatInitAddsForRamDisksAndASystemdImage) {
-  const absl::StatusOr<Scripts> ram =
+  absl::StatusOr<Scripts> ram =
       ScriptsFor(Guest(), "idle.sh", true, false, kImage);
   ASSERT_THAT(ram, IsOk());
   EXPECT_THAT(ram->list, ElementsAre("idle.sh", "lib.sh", "ramdisk_lib.sh"));
-  const absl::StatusOr<Scripts> systemd =
+  absl::StatusOr<Scripts> systemd =
       ScriptsFor(Guest(), "idle.sh", false, true, kImage);
   ASSERT_THAT(systemd, IsOk());
   EXPECT_THAT(
@@ -111,9 +111,9 @@ TEST(ScriptsFor, DoesNotChangeWhenAScriptItDoesNotNeedDoes) {
   Texts changed = Guest();
   changed["idle.sh"] = ". lib.sh\n# a new comment\necho fault_lib.sh\n";
   changed["fault_lib.sh"] = "echo new\n";
-  const absl::StatusOr<Scripts> before =
+  absl::StatusOr<Scripts> before =
       ScriptsFor(Guest(), "cancel.sh", false, false, kImage);
-  const absl::StatusOr<Scripts> after =
+  absl::StatusOr<Scripts> after =
       ScriptsFor(changed, "cancel.sh", false, false, kImage);
   ASSERT_THAT(before, IsOk());
   ASSERT_THAT(after, IsOk());

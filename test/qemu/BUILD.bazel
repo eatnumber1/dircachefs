@@ -3237,6 +3237,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":environment_of_this_process",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -4040,6 +4041,11 @@ cc_binary(
     testonly = 1,
     srcs = ["fake_clock.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":environment",
+        ":environment_of_this_process",
+        "@absl//absl/status:statusor",
+    ],
 )
 
 cc_binary(
@@ -4071,6 +4077,12 @@ cc_binary(
     testonly = 1,
     srcs = ["fake_timeout.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":environment",
+        ":environment_of_this_process",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
 )
 
 cc_binary(
@@ -4078,6 +4090,12 @@ cc_binary(
     testonly = 1,
     srcs = ["fake_qemu.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":environment",
+        ":environment_of_this_process",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
 )
 
 # The verdict over a serial log with a NUL byte in it, where the host's GNU
@@ -4117,6 +4135,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":environment_of_this_process",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -4829,6 +4848,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
+        ":environment_of_this_process",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -4922,6 +4942,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
+        ":environment_of_this_process",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -5462,7 +5483,9 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        "@absl//absl/strings",
+        ":environment_of_this_process",
+        ":spawn",
+        "@absl//absl/status:statusor",
         "@googletest//:gtest_main",
     ],
 )
@@ -5574,6 +5597,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
+        ":environment_of_this_process",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -7002,7 +7026,9 @@ cc_binary(
     deps = [
         ":gzip_unpacked_size_lib",
         ":tmpfs_pages",
+        "@absl//absl/status",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
     ],
 )
 
@@ -7014,6 +7040,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":gzip_unpacked_size_lib",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@googletest//:gtest_main",
@@ -7034,6 +7061,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+        "@absl//absl/types:span",
     ],
 )
 

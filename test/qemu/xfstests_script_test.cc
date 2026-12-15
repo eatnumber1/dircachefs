@@ -41,7 +41,7 @@ std::string ReadFile(const char *path) {
 }
 
 TEST(XfstestsHangPolicyTest, NoTimeOfItsOwn) {
-  const std::string script = ReadFile(getenv("XFSTESTS_SCRIPT"));
+  std::string script = ReadFile(getenv("XFSTESTS_SCRIPT"));
   for (const char *timer :
        {"read -r -t", "LIMIT", "xfstests_timeout", "xfstests_budget"}) {
     EXPECT_FALSE(absl::StrContains(script, timer)) << timer;
@@ -74,7 +74,7 @@ class GuestToolsTest : public testing::Test {
   // nothing but the guest's tools; `status` is theirs.
   std::string Run(const std::string &commands, int *status = nullptr) {
     std::ofstream(work_ / "run.sh") << commands << "\n";
-    const std::string command = absl::StrCat(
+    std::string command = absl::StrCat(
         "/usr/bin/env -i PATH=", work_.string(), " ", (work_ / "sh").string(),
         " ", (work_ / "run.sh").string(), " 2>/dev/null");
     FILE *pipe = popen(command.c_str(), "r");
@@ -87,7 +87,7 @@ class GuestToolsTest : public testing::Test {
     while (size_t got = fread(buffer, 1, sizeof buffer, pipe)) {
       output.append(buffer, got);
     }
-    const int closed = pclose(pipe);
+    int closed = pclose(pipe);
     if (status != nullptr) *status = closed;
     return output;
   }
@@ -97,12 +97,12 @@ class GuestToolsTest : public testing::Test {
 
 // The two ordering functions of the script, run as the guest runs them.
 std::string ScriptFunctions() {
-  const std::string script = ReadFile(getenv("XFSTESTS_SCRIPT"));
+  std::string script = ReadFile(getenv("XFSTESTS_SCRIPT"));
   std::string functions;
   for (const char *name :
        {"xfstests_check_order() {", "xfstests_after() {", "started() {"}) {
-    const size_t begin = script.find(std::string("\n") + name);
-    const size_t end = script.find("\n}\n", begin);
+    size_t begin = script.find(std::string("\n") + name);
+    size_t end = script.find("\n}\n", begin);
     functions += script.substr(begin, end + 3 - begin);
   }
   return functions;
@@ -122,7 +122,7 @@ TEST_F(XfstestsStartedTest, CheckRunsABatchInNumericOrder) {
 // A result gives its test's turn up with all before it: a test check skipped
 // is not named after a later one has a result.
 TEST_F(XfstestsStartedTest, AResultEndsEveryTurnUpToItsOwn) {
-  const std::string call =
+  std::string call =
       ScriptFunctions() + "p='generic/002\ngeneric/007\ngeneric/010'\n";
   EXPECT_EQ(Run(call + "xfstests_after \"$p\" generic/002"),
             "generic/007\ngeneric/010\n");
@@ -133,7 +133,7 @@ TEST_F(XfstestsStartedTest, AResultEndsEveryTurnUpToItsOwn) {
 // Java's String.hashCode over the bytes: what the guest's awk must agree with.
 uint32_t Hash(const std::string &name) {
   uint32_t h = 0;
-  for (unsigned char byte : name) h = h * 31 + byte;
+  for (unsigned char byte : name) h = (h * 31) + byte;
   return h;
 }
 
@@ -184,7 +184,7 @@ class XfstestsShardTest : public GuestToolsTest {
 };
 
 TEST_F(XfstestsShardTest, EachTestIsInOneShardByItsHash) {
-  const auto shards = Shards(ids_, ShardCount());
+  auto shards = Shards(ids_, ShardCount());
   ASSERT_EQ(shards.size(), ids_.size());
   std::vector<int> sizes(ShardCount() + 1);
   for (const auto &[id, shard] : shards) {
@@ -198,7 +198,7 @@ TEST_F(XfstestsShardTest, EachTestIsInOneShardByItsHash) {
 }
 
 TEST_F(XfstestsShardTest, PinnedShards) {
-  const auto shards = Shards(ids_, ShardCount());
+  auto shards = Shards(ids_, ShardCount());
   ASSERT_EQ(ShardCount(), 23);
   EXPECT_EQ(shards.at("generic/001"), 6);
   EXPECT_EQ(shards.at("generic/130"), 1);
@@ -213,17 +213,17 @@ TEST_F(XfstestsShardTest, PinnedShards) {
 // hashes differ by a multiple of the prime itself. The long tests, which run
 // 600 to 760 s each on btrfs, then do not meet in one shard.
 TEST_F(XfstestsShardTest, TheCountIsPrime) {
-  const int k = ShardCount();
+  int k = ShardCount();
   ASSERT_GT(k, 1);
-  for (int d = 2; d * d <= k; ++d)
+  for (int d = 2; d * d <= k; ++d) {
     EXPECT_NE(k % d, 0) << k << " is " << d << " times more";
+  }
 }
 
 TEST_F(XfstestsShardTest, TheLongTestsAreInDifferentShards) {
-  const auto shards = Shards(ids_, ShardCount());
-  const std::set<int> long_ones = {shards.at("generic/585"),
-                                   shards.at("generic/611"),
-                                   shards.at("generic/251")};
+  auto shards = Shards(ids_, ShardCount());
+  std::set<int> long_ones = {shards.at("generic/585"), shards.at("generic/611"),
+                             shards.at("generic/251")};
   EXPECT_EQ(long_ones.size(), 3) << "generic/585, 611 and 251 share a shard";
 }
 
@@ -233,13 +233,13 @@ TEST_F(XfstestsShardTest, TheLongTestsAreInDifferentShards) {
 TEST_F(XfstestsShardTest, TheStarlarkHashAgreesWithTheAwk) {
   const char *env = getenv("XFSTESTS_STARLARK_SHARDS");
   ASSERT_NE(env, nullptr);
-  const std::string words = env;
-  const auto shards = Shards(ids_, ShardCount());
+  std::string words = env;
+  auto shards = Shards(ids_, ShardCount());
   int seen = 0;
   for (std::string_view word : absl::StrSplit(words, ' ', absl::SkipEmpty())) {
-    const size_t eq = word.find('=');
+    size_t eq = word.find('=');
     ASSERT_NE(eq, std::string_view::npos) << word;
-    const std::string id(word.substr(0, eq));
+    std::string id(word.substr(0, eq));
     EXPECT_EQ(shards.at(id), atoi(std::string(word.substr(eq + 1)).c_str()))
         << id;
     ++seen;
@@ -248,14 +248,14 @@ TEST_F(XfstestsShardTest, TheStarlarkHashAgreesWithTheAwk) {
 }
 
 TEST_F(XfstestsShardTest, AddingOrRemovingATestMovesNoOtherTest) {
-  const auto base = Shards(ids_, ShardCount());
+  auto base = Shards(ids_, ShardCount());
   std::vector<std::string> fewer = ids_;
   fewer.erase(fewer.begin() + 399);  // generic/400
   auto expected_fewer = base;
   expected_fewer.erase("generic/400");
   EXPECT_EQ(Shards(fewer, ShardCount()), expected_fewer);
   std::vector<std::string> more = ids_;
-  more.push_back("generic/801");
+  more.emplace_back("generic/801");
   auto got = Shards(more, ShardCount());
   EXPECT_EQ(got.at("generic/801"), 12);
   got.erase("generic/801");
@@ -269,7 +269,7 @@ TEST_F(XfstestsShardTest, AddingOrRemovingATestMovesNoOtherTest) {
 TEST_F(XfstestsShardTest, AnIdThatIsNotAsciiIsRefusedWholesale) {
   for (const char *bad : {"generic/12\xc3\xa9", "generic/12\x01"}) {
     std::vector<std::string> ids(ids_.begin(), ids_.begin() + 120);
-    ids.push_back(bad);
+    ids.emplace_back(bad);
     ids.insert(ids.end(), ids_.begin() + 121, ids_.begin() + 200);
     // Shard 6 holds ids of the 120 before the bad one (generic/001 is in it).
     ASSERT_THAT(Shard(std::vector<std::string>(ids.begin(), ids.begin() + 120),
@@ -284,17 +284,17 @@ TEST_F(XfstestsShardTest, AnIdThatIsNotAsciiIsRefusedWholesale) {
 // The script's selection step fails the run when the awk refuses: the line of
 // xfstests.sh that cuts the shard is run with a bad id in the list.
 TEST_F(XfstestsShardTest, TheScriptFailsTheRunWhenTheAwkRefuses) {
-  const std::string script = ReadFile(getenv("XFSTESTS_SCRIPT"));
-  const size_t at = script.find("-f \"$LISTS/xfstests.shard.awk\"");
+  std::string script = ReadFile(getenv("XFSTESTS_SCRIPT"));
+  size_t at = script.find("-f \"$LISTS/xfstests.shard.awk\"");
   ASSERT_NE(at, std::string::npos);
-  const size_t begin = script.rfind('\n', at) + 1;
+  size_t begin = script.rfind('\n', at) + 1;
   std::string line = script.substr(begin, script.find('\n', at) - begin);
-  const fs::path selected = work_ / "selected.txt";
+  fs::path selected = work_ / "selected.txt";
   line.replace(line.find("/tmp/selected.txt"), 17, selected.string());
   line.replace(line.find("$SHARD_LIST"), 11, (work_ / "shard.txt").string());
   std::ofstream(selected) << "generic/001\ngeneric/00\xc3\xa9\ngeneric/002\n";
   int status = 0;
-  const std::string out = Run(
+  std::string out = Run(
       absl::StrCat(
           "fail() { echo \"FAIL $1\"; FAILED=1; }\nFAILED=0\nSET=\n",
           "cmdline_word() { case $1 in xfstests_shard) echo 1;; *) echo 20;; "
@@ -320,7 +320,7 @@ TEST_F(XfstestsShardTest, AGoodNotRunTestIsSkippedOrIsTheOnlyKindKept) {
                                 << "^fuse does not \n";
   std::ofstream(work_ / "ids")
       << "generic/001\ngeneric/002\ngeneric/003\ngeneric/004\n";
-  const auto run = [&](std::string_view flags) {
+  auto run = [&](std::string_view flags) {
     return Run(absl::StrCat(
         "awk -v n=1 -v k=1 -v notrun=", (work_ / "notrun").string(),
         " -v good=", (work_ / "good").string(), " ", flags, " -f ",
@@ -340,12 +340,12 @@ TEST_F(XfstestsShardTest, AGoodNotRunTestIsSkippedOrIsTheOnlyKindKept) {
 // A heavy test (-v heavy=ID,ID) is in no shard and is the whole of the guest
 // that names it (-v one=ID); the others stay in the shards they had.
 TEST_F(XfstestsShardTest, AHeavyTestRunsAloneAndInNoShard) {
-  const int k = ShardCount();
-  const std::string heavy = "generic/003,generic/007";
-  const auto shards = [&](std::string_view flags) {
+  int k = ShardCount();
+  std::string heavy = "generic/003,generic/007";
+  auto shards = [&](std::string_view flags) {
     std::map<std::string, int> found;
     for (int n = 1; n <= k; ++n) {
-      const std::string out =
+      std::string out =
           Run(absl::StrCat("awk -v n=", n, " -v k=", k, " ", flags, " -f ",
                            fs::absolute(getenv("XFSTESTS_SHARD_AWK")).string(),
                            " <", (work_ / "ids").string()));
@@ -363,8 +363,7 @@ TEST_F(XfstestsShardTest, AHeavyTestRunsAloneAndInNoShard) {
   all.erase("generic/003");
   all.erase("generic/007");
   EXPECT_EQ(light, all);
-  const auto one = [&](std::string_view id, std::string_view more,
-                       int *status) {
+  auto one = [&](std::string_view id, std::string_view more, int *status) {
     return Run(
         absl::StrCat("awk -v heavy=", heavy, " -v one=", id, " ", more, " -f ",
                      fs::absolute(getenv("XFSTESTS_SHARD_AWK")).string(), " <",
@@ -403,7 +402,7 @@ TEST_F(XfstestsShardTest, TheShardsAreToldTheHeavyTestsOfTheBuild) {
   const char *heavy = getenv("XFSTESTS_HEAVY");
   ASSERT_NE(heavy, nullptr);
   ASSERT_NE(std::string(heavy), "");
-  const std::string script = ReadFile(getenv("XFSTESTS_SCRIPT"));
+  std::string script = ReadFile(getenv("XFSTESTS_SCRIPT"));
   EXPECT_TRUE(absl::StrContains(script,
                                 "-v heavy=\"$(cmdline_word xfstests_heavy)\" "
                                 "-v one=\"$(cmdline_word xfstests_one)\""));
@@ -417,17 +416,17 @@ TEST_F(XfstestsShardTest, TheShardsAreToldTheHeavyTestsOfTheBuild) {
                                  "xfstests_heavy"));
   // Each has a guest of its own on every file system, but where BUILD says
   // it is absent: a heavy test with no guest would run nowhere.
-  const std::vector<std::string> targets = absl::StrSplit(
+  std::vector<std::string> targets = absl::StrSplit(
       getenv("XFSTESTS_ONE_CASE_TARGETS"), ' ', absl::SkipEmpty());
-  const std::vector<std::string> absent =
+  std::vector<std::string> absent =
       absl::StrSplit(getenv("XFSTESTS_HEAVY_ABSENT"), ' ', absl::SkipEmpty());
   size_t expected = 0;
   for (std::string_view id : absl::StrSplit(heavy, ',')) {
     ASSERT_TRUE(absl::StartsWith(id, "generic/")) << id;
     for (std::string_view fstype : {"ext4", "xfs", "btrfs"}) {
-      const std::string target = absl::StrCat(
+      std::string target = absl::StrCat(
           "xfstests_", absl::StrReplaceAll(id, {{"/", "_"}}), "_test_", fstype);
-      const bool is_absent =
+      bool is_absent =
           absl::c_linear_search(absent, absl::StrCat(id, ":", fstype));
       EXPECT_NE(absl::c_linear_search(targets, target), is_absent) << target;
       if (!is_absent) ++expected;
@@ -441,8 +440,7 @@ TEST_F(XfstestsShardTest, TheShardsAreToldTheHeavyTestsOfTheBuild) {
 TEST_F(XfstestsShardTest, TheAioStressCaseHasAGuestOfItsOwn) {
   const char *heavy = getenv("XFSTESTS_HEAVY");
   ASSERT_NE(heavy, nullptr);
-  const std::vector<std::string> ids =
-      absl::StrSplit(heavy, ',', absl::SkipEmpty());
+  std::vector<std::string> ids = absl::StrSplit(heavy, ',', absl::SkipEmpty());
   EXPECT_TRUE(absl::c_linear_search(ids, "generic/551"));
 }
 
@@ -455,13 +453,13 @@ TEST_F(XfstestsShardTest, TheSlowShardsAreToldTheUmlOwnCases) {
   ASSERT_NE(std::string(own), "");
   EXPECT_TRUE(absl::StrContains(getenv("XFSTESTS_SLOW_SHARD_CMDLINE"),
                                 absl::StrCat("xfstests_heavy=", own)));
-  const std::vector<std::string> targets = absl::StrSplit(
+  std::vector<std::string> targets = absl::StrSplit(
       getenv("XFSTESTS_UML_OWN_TARGETS"), ' ', absl::SkipEmpty());
   size_t expected = 0;
   for (std::string_view id : absl::StrSplit(own, ',')) {
     ASSERT_TRUE(absl::StartsWith(id, "generic/")) << id;
     for (std::string_view fstype : {"ext4", "xfs", "btrfs"}) {
-      const std::string target =
+      std::string target =
           absl::StrCat("xfstests_slow_", absl::StrReplaceAll(id, {{"/", "_"}}),
                        "_test_", fstype);
       EXPECT_TRUE(absl::c_linear_search(targets, target)) << target;
@@ -480,11 +478,11 @@ TEST_F(XfstestsShardTest, TheQemuRowBearerOfAnOwnCaseIsNeverRunnable) {
   // Bazel shows a list as an unconditional select: the constraint with no
   // condition is the one the row-bearer alone has (the others name it behind
   // sanitizer and coverage conditions).
-  const std::string always =
+  std::string always =
       "select({Label(\"//conditions:default\"): "
       "(\"@@platforms//:incompatible\",)})";
-  const std::string qemu = getenv("XFSTESTS_UML_OWN_QEMU_COMPATIBLE");
-  const std::string uml = getenv("XFSTESTS_UML_OWN_UML_COMPATIBLE");
+  std::string qemu = getenv("XFSTESTS_UML_OWN_QEMU_COMPATIBLE");
+  std::string uml = getenv("XFSTESTS_UML_OWN_UML_COMPATIBLE");
   EXPECT_TRUE(absl::StrContains(qemu, always)) << qemu;
   EXPECT_FALSE(absl::StrContains(uml, always)) << uml;
 }
@@ -496,8 +494,7 @@ TEST_F(XfstestsShardTest, TheQemuRowBearerOfAnOwnCaseIsNeverRunnable) {
 TEST_F(XfstestsShardTest, TheCasesOverTwoMinutesHaveAGuestOfTheirOwn) {
   const char *heavy = getenv("XFSTESTS_HEAVY");
   ASSERT_NE(heavy, nullptr);
-  const std::vector<std::string> ids =
-      absl::StrSplit(heavy, ',', absl::SkipEmpty());
+  std::vector<std::string> ids = absl::StrSplit(heavy, ',', absl::SkipEmpty());
   for (const char *id : {"generic/112", "generic/208", "generic/323",
                          "generic/616", "generic/617"}) {
     EXPECT_TRUE(absl::c_linear_search(ids, id)) << id;
@@ -517,7 +514,7 @@ TEST_F(XfstestsShardTest, TheReasonOfTheGuestsOwnEnvironmentDecidesTheSkip) {
   std::ofstream(work_ / "good") << "^dax failed$\n";
   std::ofstream(work_ / "ids")
       << "generic/001\ngeneric/002\ngeneric/003\ngeneric/004\ngeneric/005\n";
-  const auto run = [&](std::string_view cpu, std::string_view flags) {
+  auto run = [&](std::string_view cpu, std::string_view flags) {
     std::ofstream(work_ / "cpuinfo") << "vendor_id\t: " << cpu << "\n";
     return Run(absl::StrCat(
         "awk -v n=1 -v k=1 -v notrun=", (work_ / "notrun").string(),
@@ -554,9 +551,9 @@ TEST_F(XfstestsStartedTest, NothingPendingIsCheckFinishing) {
 // check's startup, before any test is named, has a line of its own in the
 // script (the run is not exercised here: the guest runs it).
 TEST(XfstestsHangPolicyTest, CheckStartingIsLoggedBeforeAnyTestIsNamed) {
-  const std::string script = ReadFile(getenv("XFSTESTS_SCRIPT"));
-  const size_t starting = script.find("xfstests: check starting (hang");
-  const size_t first = script.find("started \"$rb_pending\"");
+  std::string script = ReadFile(getenv("XFSTESTS_SCRIPT"));
+  size_t starting = script.find("xfstests: check starting (hang");
+  size_t first = script.find("started \"$rb_pending\"");
   ASSERT_NE(starting, std::string::npos);
   ASSERT_NE(first, std::string::npos);
   EXPECT_LT(starting, first);
@@ -565,9 +562,9 @@ TEST(XfstestsHangPolicyTest, CheckStartingIsLoggedBeforeAnyTestIsNamed) {
 // check that prints nothing and exits has begun no test: the first test is
 // named only after the line that says check is done has been ruled out.
 TEST(XfstestsHangPolicyTest, NoTestIsNamedAfterCheckIsDone) {
-  const std::string script = ReadFile(getenv("XFSTESTS_SCRIPT"));
-  const size_t done = script.find("xfstests-check-done*) break ;;");
-  const size_t first = script.find("rb_began\" = 0 ] && started");
+  std::string script = ReadFile(getenv("XFSTESTS_SCRIPT"));
+  size_t done = script.find("xfstests-check-done*) break ;;");
+  size_t first = script.find("rb_began\" = 0 ] && started");
   ASSERT_NE(done, std::string::npos);
   ASSERT_NE(first, std::string::npos);
   EXPECT_LT(done, first);
@@ -600,13 +597,13 @@ class XfstestsGateTest : public GuestToolsTest {
   std::string Gate(const std::string &results, const std::string &expected,
                    const std::string &shard, const std::string &notrun,
                    const std::string &cpuinfo = "vendor_id\t: GenuineIntel\n") {
-    const std::string results_file = Fixture("results", results);
-    const std::string expected_file = expected.empty()
-                                          ? (work_ / "no_such_list").string()
-                                          : Fixture("expected", expected);
-    const std::string shard_file = Fixture("shard", shard);
-    const std::string notrun_file = Fixture("notrun", notrun);
-    const std::string cpuinfo_file = Fixture("cpuinfo", cpuinfo);
+    std::string results_file = Fixture("results", results);
+    std::string expected_file = expected.empty()
+                                    ? (work_ / "no_such_list").string()
+                                    : Fixture("expected", expected);
+    std::string shard_file = Fixture("shard", shard);
+    std::string notrun_file = Fixture("notrun", notrun);
+    std::string cpuinfo_file = Fixture("cpuinfo", cpuinfo);
     return Run(absl::StrCat(
         "FAILED=0\n. ", getenv("XFSTESTS_LIB"), " >/dev/null 2>&1 || true\n. ",
         getenv("XFSTESTS_GATE_LIB"), "\nFAILED=0\nxfstests_gate ", results_file,
@@ -619,13 +616,13 @@ class XfstestsGateTest : public GuestToolsTest {
   // generic/001 only. An empty `excluded` is a file that is not there.
   std::string ListsValid(const std::string &notrun,
                          const std::string &excluded = "#\n") {
-    const std::string expected_file = Fixture("expected", "#\n");
-    const std::string excluded_file = excluded.empty()
-                                          ? (work_ / "no_such_list").string()
-                                          : Fixture("excluded", excluded);
-    const std::string group_file = Fixture("group", "generic/001 auto\n");
-    const std::string notrun_file = Fixture("notrun", notrun);
-    const std::string selected_file = Fixture("selected", "generic/001\n");
+    std::string expected_file = Fixture("expected", "#\n");
+    std::string excluded_file = excluded.empty()
+                                    ? (work_ / "no_such_list").string()
+                                    : Fixture("excluded", excluded);
+    std::string group_file = Fixture("group", "generic/001 auto\n");
+    std::string notrun_file = Fixture("notrun", notrun);
+    std::string selected_file = Fixture("selected", "generic/001\n");
     return Run(absl::StrCat(
         "FAILED=0\n. ", getenv("XFSTESTS_LIB"), " >/dev/null 2>&1 || true\n. ",
         getenv("XFSTESTS_GATE_LIB"), "\nFAILED=0\nxfstests_lists_valid ",
@@ -646,8 +643,7 @@ class XfstestsGateTest : public GuestToolsTest {
 // awk that cannot read a list says so, with a status of 2 and nothing on the
 // standard output: the gate must not take that for a clean run.
 TEST_F(XfstestsGateTest, AnAwkThatCannotReadAFileFailsTheGate) {
-  const std::string got =
-      Gate("generic/001 pass 3\n", "", "generic/001\n", "#\n");
+  std::string got = Gate("generic/001 pass 3\n", "", "generic/001\n", "#\n");
   EXPECT_THAT(got, testing::HasSubstr("TEST xfstests-expected-failures FAIL"));
   EXPECT_THAT(got, testing::HasSubstr("awk"));
   EXPECT_THAT(got, testing::HasSubstr("no_such_list"));
@@ -659,8 +655,7 @@ TEST_F(XfstestsGateTest, AnAwkThatCannotReadAFileFailsTheGate) {
 TEST_F(XfstestsGateTest, AnythingAwkSaysOnStderrFailsTheGate) {
   ReplaceAwk(
       "echo 'awk: warning: something is wrong' >&2\nexec \"$GAWK\" \"$@\"");
-  const std::string got =
-      Gate("generic/001 pass 3\n", "#\n", "generic/001\n", "#\n");
+  std::string got = Gate("generic/001 pass 3\n", "#\n", "generic/001\n", "#\n");
   EXPECT_THAT(got, testing::HasSubstr("TEST xfstests-expected-failures FAIL"));
   EXPECT_THAT(got, testing::HasSubstr("something is wrong"));
   EXPECT_THAT(got, testing::EndsWith("rc=1\n"));
@@ -669,8 +664,7 @@ TEST_F(XfstestsGateTest, AnythingAwkSaysOnStderrFailsTheGate) {
 // awk that exits with a status and says nothing is a failure of awk too.
 TEST_F(XfstestsGateTest, AnAwkThatExitsWithAStatusFailsTheGate) {
   ReplaceAwk("\"$GAWK\" \"$@\"\nexit 3");
-  const std::string got =
-      Gate("generic/001 pass 3\n", "#\n", "generic/001\n", "#\n");
+  std::string got = Gate("generic/001 pass 3\n", "#\n", "generic/001\n", "#\n");
   EXPECT_THAT(got, testing::HasSubstr("TEST xfstests-expected-failures FAIL"));
   EXPECT_THAT(got, testing::HasSubstr("awk failed"));
   EXPECT_THAT(got, testing::EndsWith("rc=1\n"));
@@ -679,7 +673,7 @@ TEST_F(XfstestsGateTest, AnAwkThatExitsWithAStatusFailsTheGate) {
 // The same for the check of the list files: an awk that cannot read one is not
 // a clean list.
 TEST_F(XfstestsGateTest, AnAwkThatCannotReadAFileFailsTheListsCheck) {
-  const std::string got = ListsValid("generic/001 a reason\n", "");
+  std::string got = ListsValid("generic/001 a reason\n", "");
   EXPECT_THAT(got, testing::HasSubstr("TEST xfstests-lists FAIL"));
   EXPECT_THAT(got, testing::HasSubstr("awk"));
   EXPECT_THAT(got, testing::HasSubstr("no_such_list"));

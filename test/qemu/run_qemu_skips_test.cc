@@ -18,6 +18,8 @@
 namespace dcfs::testonly {
 namespace {
 
+using std::literals::string_view_literals::operator""sv;
+
 class RunQemuSkipsTest : public RunQemuFake {
  protected:
   // The run of boot.sh over `log`, with `expected` as the list.
@@ -37,7 +39,7 @@ constexpr std::string_view kMismatch =
 
 TEST_F(RunQemuSkipsTest, NoSkipAndAnEmptyListPasses) {
   int status = -1;
-  const std::string out = RunWith("", kPassed, &status);
+  std::string out = RunWith("", kPassed, &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "== RESULT: PASS")) << out;
 }
@@ -45,7 +47,7 @@ TEST_F(RunQemuSkipsTest, NoSkipAndAnEmptyListPasses) {
 // The check is always on: no flag is the empty list.
 TEST_F(RunQemuSkipsTest, NoFlagComparesAgainstTheEmptyList) {
   int status = -1;
-  const std::string out =
+  std::string out =
       Run("boot.sh", absl::StrCat("TEST a SKIP (r)\n", kPassed), &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "not in expected_skips: a (r)")) << out;
@@ -53,7 +55,7 @@ TEST_F(RunQemuSkipsTest, NoFlagComparesAgainstTheEmptyList) {
 
 TEST_F(RunQemuSkipsTest, AListedSkipPasses) {
   int status = -1;
-  const std::string out =
+  std::string out =
       RunWith("a-check",
               absl::StrCat("TEST a-check SKIP (no btrfs)\n", kPassed), &status);
   EXPECT_EQ(status, 0) << out;
@@ -62,7 +64,7 @@ TEST_F(RunQemuSkipsTest, AListedSkipPasses) {
 
 TEST_F(RunQemuSkipsTest, AnUnlistedSkipFailsAndNamesItWithTheGuestsReason) {
   int status = -1;
-  const std::string out = RunWith(
+  std::string out = RunWith(
       "", absl::StrCat("TEST a-check SKIP (no btrfs)\n", kPassed), &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, kMismatch)) << out;
@@ -73,7 +75,7 @@ TEST_F(RunQemuSkipsTest, AnUnlistedSkipFailsAndNamesItWithTheGuestsReason) {
 
 TEST_F(RunQemuSkipsTest, AListedCheckThatDidNotSkipFailsAndNamesIt) {
   int status = -1;
-  const std::string out = RunWith("a-check", kPassed, &status);
+  std::string out = RunWith("a-check", kPassed, &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, kMismatch)) << out;
   EXPECT_TRUE(
@@ -86,7 +88,7 @@ TEST_F(RunQemuSkipsTest, AListedCheckThatDidNotSkipFailsAndNamesIt) {
 // skipping and passing are both its outcomes, and a pass is reported.
 TEST_F(RunQemuSkipsTest, AMayPassCheckThatPassedPassesAndIsReported) {
   int status = -1;
-  const std::string out = RunWith("?a-check", kPassed, &status);
+  std::string out = RunWith("?a-check", kPassed, &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_TRUE(
       absl::StrContains(out, "listed as may pass, and did not skip: a-check"))
@@ -95,7 +97,7 @@ TEST_F(RunQemuSkipsTest, AMayPassCheckThatPassedPassesAndIsReported) {
 
 TEST_F(RunQemuSkipsTest, AMayPassCheckThatSkippedPasses) {
   int status = -1;
-  const std::string out = RunWith(
+  std::string out = RunWith(
       "?a-check", absl::StrCat("TEST a-check SKIP (r)\n", kPassed), &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_FALSE(absl::StrContains(out, "a-check (r)")) << out;
@@ -105,7 +107,7 @@ TEST_F(RunQemuSkipsTest, AMayPassCheckThatSkippedPasses) {
 // The mark covers its own name only: a strict entry beside it still fails.
 TEST_F(RunQemuSkipsTest, BesideAMayPassCheckAStrictOneThatPassedFails) {
   int status = -1;
-  const std::string out = RunWith("?may,strict", kPassed, &status);
+  std::string out = RunWith("?may,strict", kPassed, &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(
       absl::StrContains(out, "in expected_skips but not skipped: strict"))
@@ -116,7 +118,7 @@ TEST_F(RunQemuSkipsTest, BesideAMayPassCheckAStrictOneThatPassedFails) {
 
 TEST_F(RunQemuSkipsTest, OfTwoSkipsOneListedTheOtherIsNamed) {
   int status = -1;
-  const std::string out = RunWith(
+  std::string out = RunWith(
       "one", absl::StrCat("TEST one SKIP (r1)\nTEST two SKIP (r2)\n", kPassed),
       &status);
   EXPECT_NE(status, 0) << out;
@@ -126,7 +128,7 @@ TEST_F(RunQemuSkipsTest, OfTwoSkipsOneListedTheOtherIsNamed) {
 
 TEST_F(RunQemuSkipsTest, TheSameNameSkippedTwiceCountsOnce) {
   int status = -1;
-  const std::string out = RunWith(
+  std::string out = RunWith(
       "one", absl::StrCat("TEST one SKIP (r)\nTEST one SKIP (r)\n", kPassed),
       &status);
   EXPECT_EQ(status, 0) << out;
@@ -134,18 +136,15 @@ TEST_F(RunQemuSkipsTest, TheSameNameSkippedTwiceCountsOnce) {
 
 TEST_F(RunQemuSkipsTest, ASkipLineIsSeenWithANulElsewhereInTheLog) {
   int status = -1;
-  const std::string out =
-      RunWith("",
-              absl::StrCat(std::string_view("a\0b\n", 4),
-                           "TEST one SKIP (r)\r\n", kPassed),
-              &status);
+  std::string out = RunWith(
+      "", absl::StrCat("a\0b\n"sv, "TEST one SKIP (r)\r\n", kPassed), &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "not in expected_skips: one (r)")) << out;
 }
 
 TEST_F(RunQemuSkipsTest, AFailingRunKeepsItsVerdictAndPrintsNoSkipLines) {
   int status = -1;
-  const std::string out =
+  std::string out =
       RunWith("", "TEST one SKIP (r)\nTEST two FAIL (broken)\n", &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "== RESULT: FAIL (see")) << out;
@@ -156,7 +155,7 @@ TEST_F(RunQemuSkipsTest, ASkipInOneOfTwoBootsIsSeenAndListedPasses) {
   std::ofstream(work_ / "canned.1") << "TEST one SKIP (r)\n" << kPassed;
   flags_ = "--boots 2 ";
   int status = -1;
-  const std::string out = RunWith("one", kPassed, &status);
+  std::string out = RunWith("one", kPassed, &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "== RESULT: PASS")) << out;
 }
@@ -165,7 +164,7 @@ TEST_F(RunQemuSkipsTest, ASkipInOneOfTwoBootsFailsWhenNotListed) {
   std::ofstream(work_ / "canned.1") << "TEST one SKIP (r)\n" << kPassed;
   flags_ = "--boots 2 ";
   int status = -1;
-  const std::string out = RunWith("", kPassed, &status);
+  std::string out = RunWith("", kPassed, &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, kMismatch)) << out;
   EXPECT_TRUE(absl::StrContains(out, "not in expected_skips: one (r)")) << out;
@@ -184,7 +183,7 @@ constexpr std::string_view kUnitPassed =
 TEST_F(RunQemuSkipsTest, AGtestSkipNotListedFailsAUnitRun) {
   flags_ = "--expected-skips= ";
   int status = -1;
-  const std::string out =
+  std::string out =
       Run("--unit", absl::StrCat(kGtestSkip, kUnitPassed), &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, kMismatch)) << out;
@@ -198,7 +197,7 @@ TEST_F(RunQemuSkipsTest, AGtestSkipNotListedFailsAUnitRun) {
 TEST_F(RunQemuSkipsTest, AListedGtestSkipPassesAndTheSummaryNamesNoTest) {
   flags_ = "--expected-skips=DeviceIdTest.GetDeviceIdZfsIsUnimplemented ";
   int status = -1;
-  const std::string out =
+  std::string out =
       Run("--unit", absl::StrCat(kGtestSkip, kUnitPassed), &status);
   EXPECT_EQ(status, 0) << out;
 }
@@ -206,7 +205,7 @@ TEST_F(RunQemuSkipsTest, AListedGtestSkipPassesAndTheSummaryNamesNoTest) {
 TEST_F(RunQemuSkipsTest, AListedGtestTestThatDidNotSkipFails) {
   flags_ = "--expected-skips=A.B ";
   int status = -1;
-  const std::string out = Run("--unit", kUnitPassed, &status);
+  std::string out = Run("--unit", kUnitPassed, &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "in expected_skips but not skipped: A.B"))
       << out;
@@ -215,7 +214,7 @@ TEST_F(RunQemuSkipsTest, AListedGtestTestThatDidNotSkipFails) {
 // The names are compared whole.
 TEST_F(RunQemuSkipsTest, AListedNameThatPrefixesASkippedOneIsNotThatOne) {
   int status = -1;
-  const std::string out = RunWith(
+  std::string out = RunWith(
       "one", absl::StrCat("TEST one-more SKIP (r)\n", kPassed), &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "not in expected_skips: one-more (r)"))
@@ -226,7 +225,7 @@ TEST_F(RunQemuSkipsTest, AListedNameThatPrefixesASkippedOneIsNotThatOne) {
 
 TEST_F(RunQemuSkipsTest, ASkippedNameThatPrefixesAListedOneIsNotThatOne) {
   int status = -1;
-  const std::string out = RunWith(
+  std::string out = RunWith(
       "one-more", absl::StrCat("TEST one SKIP (r)\n", kPassed), &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "not in expected_skips: one (r)")) << out;
@@ -238,7 +237,7 @@ TEST_F(RunQemuSkipsTest, ASkippedNameThatPrefixesAListedOneIsNotThatOne) {
 // guest/lib.sh's skip prints "SKIP (reason)"; "SKIPPED" is another word.
 TEST_F(RunQemuSkipsTest, ALineSayingSkippedIsNotASkip) {
   int status = -1;
-  const std::string out =
+  std::string out =
       RunWith("", absl::StrCat("TEST x SKIPPED (r)\n", kPassed), &status);
   EXPECT_EQ(status, 0) << out;
 }
@@ -250,15 +249,13 @@ TEST_F(RunQemuSkipsTest, ARunKilledAtItsMarkerComparesItsSkips) {
   env_ = "FAKE_QEMU_STAYS_AT=console=ttyS0 ";
   flags_ = "--kill-on KILL-NOW ";
   int status = -1;
-  const std::string unlisted =
-      RunWith("", "TEST one SKIP (r)\nKILL-NOW\n", &status);
+  std::string unlisted = RunWith("", "TEST one SKIP (r)\nKILL-NOW\n", &status);
   EXPECT_NE(status, 0) << unlisted;
   EXPECT_TRUE(absl::StrContains(
       unlisted, "run-qemu.sh: skipped but not in expected_skips: one (r)"))
       << unlisted;
   flags_ = "--kill-on KILL-NOW ";
-  const std::string listed =
-      RunWith("one", "TEST one SKIP (r)\nKILL-NOW\n", &status);
+  std::string listed = RunWith("one", "TEST one SKIP (r)\nKILL-NOW\n", &status);
   EXPECT_EQ(status, 0) << listed;
   EXPECT_TRUE(absl::StrContains(listed, "PASS (killed at the cut)")) << listed;
 }
@@ -267,7 +264,7 @@ TEST_F(RunQemuSkipsTest, ARunKilledAtItsMarkerComparesItsSkips) {
 // line hides nothing of it.
 TEST_F(RunQemuSkipsTest, ASkipAfterAnEraseLineSequenceIsSeen) {
   int status = -1;
-  const std::string out = RunWith(
+  std::string out = RunWith(
       "", absl::StrCat("\x1b[KTEST mount-t SKIP (r)\n", kPassed), &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(
@@ -280,7 +277,7 @@ TEST_F(RunQemuSkipsTest, ASkipInThePowerCutsSecondBootFailsWhenNotListed) {
   env_ = "FAKE_QEMU_STAYS_AT=dcfs_boot=1 ";
   flags_ = "--power-cut a ";
   int status = -1;
-  const std::string out =
+  std::string out =
       RunWith("", absl::StrCat("DCFS-POWER-CUT-NOW\n", kPassed), &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "not in expected_skips: one (r)")) << out;
@@ -293,7 +290,7 @@ TEST_F(RunQemuSkipsTest, ASkipInThePowerCutsSecondBootPassesWhenListed) {
   env_ = "FAKE_QEMU_STAYS_AT=dcfs_boot=1 ";
   flags_ = "--power-cut a ";
   int status = -1;
-  const std::string out =
+  std::string out =
       RunWith("one", absl::StrCat("DCFS-POWER-CUT-NOW\n", kPassed), &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "== RESULT: PASS")) << out;

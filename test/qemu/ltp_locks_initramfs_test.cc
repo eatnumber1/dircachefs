@@ -140,7 +140,7 @@ Archive WalkArchive(std::string_view path) {
   }
   // The 6-byte magic, then 13 fields of 8 hex digits; the name follows, then
   // the contents.
-  constexpr int kHeaderBytes = 6 + 8 * 13;
+  constexpr int kHeaderBytes = 6 + (8 * 13);
   constexpr int kNamesizeField = 11;
   constexpr int kSizeField = 6;
   uint64_t offset = 0;
@@ -153,8 +153,8 @@ Archive WalkArchive(std::string_view path) {
       ADD_FAILURE() << path << ": no cpio entry at byte " << offset;
       return archive;
     }
-    uint64_t namesize = Hex8(header + (6 + 8 * kNamesizeField));
-    uint64_t size = Hex8(header + (6 + 8 * kSizeField));
+    uint64_t namesize = Hex8(header + (6 + (8 * kNamesizeField)));
+    uint64_t size = Hex8(header + (6 + (8 * kSizeField)));
     std::string name(namesize - 1, '\0');
     in.read(name.data(), static_cast<std::streamsize>(namesize));
     if (in.gcount() != static_cast<std::streamsize>(namesize)) {
@@ -193,7 +193,7 @@ TEST(LtpLocksInitramfs, OnlyLockCasesShipBesideTheDaemon) {
   std::vector<std::string> missing;
   for (std::string_view case_name : kLockCases) {
     if (!HasEntry(initramfs, absl::StrCat(kDataDir, "/", case_name))) {
-      missing.push_back(std::string(case_name));
+      missing.emplace_back(case_name);
     }
   }
   EXPECT_EQ(missing, std::vector<std::string>())
@@ -203,7 +203,7 @@ TEST(LtpLocksInitramfs, OnlyLockCasesShipBesideTheDaemon) {
   std::vector<std::string> out_of_scope;
   for (std::string_view case_name : kOutOfScopeCases) {
     if (HasEntry(initramfs, absl::StrCat(kDataDir, "/", case_name))) {
-      out_of_scope.push_back(std::string(case_name));
+      out_of_scope.emplace_back(case_name);
     }
   }
   EXPECT_EQ(out_of_scope, std::vector<std::string>())
@@ -242,16 +242,16 @@ TEST(LtpLocksInitramfs, TheBootFloorFitsTheAllowance) {
   uint64_t unpacked = initramfs.unpacked + modules.unpacked;
   uint64_t compressed =
       FileSize(Env("LTP_INITRAMFS_GZ")) + FileSize(Env("LTP_MODULES_GZ"));
-  double floor_mib = (2.0 * unpacked + compressed) / static_cast<double>(kMib) +
-                     kReservationMib;
+  double floor_mib =
+      (((2.0 * unpacked) + compressed) / static_cast<double>(kMib)) +
+      kReservationMib;
   absl::PrintF(
       "ltp-initramfs: unpacked=%.1fMiB (initramfs %.1f + modules %.1f) "
       "compressed=%.1fMiB floor=%.1fMiB allowance=%dMiB\n",
       unpacked / static_cast<double>(kMib),
       initramfs.unpacked / static_cast<double>(kMib),
       modules.unpacked / static_cast<double>(kMib),
-      compressed / static_cast<double>(kMib), floor_mib,
-      static_cast<int>(LTP_ALLOWANCE_MIB));
+      compressed / static_cast<double>(kMib), floor_mib, LTP_ALLOWANCE_MIB);
   EXPECT_LE(floor_mib, static_cast<double>(LTP_ALLOWANCE_MIB))
       << "the initramfs boot floor of the LTP locks guest is above its mem= "
          "allowance (test/qemu/README.md, \"Guest memory\"); raise "

@@ -8,6 +8,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/strings/match.h"
@@ -34,7 +35,7 @@ class RunQemuAccelTest : public RunQemuFake {
 
   Chosen Boot(std::string_view device_env, std::string_view force_tcg,
               std::string *out) {
-    const std::string args = (work_ / "args").string();
+    std::string args = (work_ / "args").string();
     env_ = absl::StrCat("FAKE_QEMU_ARGS=", args, " ", device_env,
                         " DCFS_FORCE_TCG=", force_tcg, " ");
     int status = -1;
@@ -63,7 +64,7 @@ class RunQemuAccelTest : public RunQemuFake {
 
 TEST_F(RunQemuAccelTest, AUsableKvmDeviceGetsKvmAndSaysNothingOfTcg) {
   std::string out;
-  const Chosen chosen = Boot(UsableDevice(), "", &out);
+  Chosen chosen = Boot(UsableDevice(), "", &out);
   EXPECT_EQ(chosen.accel, "kvm") << out;
   EXPECT_TRUE(chosen.cmdline_agrees) << out;
   EXPECT_THAT(out, testing::Not(testing::HasSubstr("using tcg"))) << out;
@@ -71,7 +72,7 @@ TEST_F(RunQemuAccelTest, AUsableKvmDeviceGetsKvmAndSaysNothingOfTcg) {
 
 TEST_F(RunQemuAccelTest, NoKvmDeviceGetsTcgAndSaysSo) {
   std::string out;
-  const Chosen chosen = Boot(
+  Chosen chosen = Boot(
       absl::StrCat("DCFS_KVM_DEVICE=", (work_ / "no-such-device").string()), "",
       &out);
   EXPECT_EQ(chosen.accel, "tcg") << out;
@@ -81,7 +82,7 @@ TEST_F(RunQemuAccelTest, NoKvmDeviceGetsTcgAndSaysSo) {
 
 TEST_F(RunQemuAccelTest, ForcedTcgBeatsAUsableKvmDeviceAndSaysSo) {
   std::string out;
-  const Chosen chosen = Boot(UsableDevice(), "1", &out);
+  Chosen chosen = Boot(UsableDevice(), "1", &out);
   EXPECT_EQ(chosen.accel, "tcg") << out;
   EXPECT_TRUE(chosen.cmdline_agrees) << out;
   EXPECT_THAT(out, testing::HasSubstr("run-qemu.sh: using tcg")) << out;

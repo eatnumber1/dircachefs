@@ -8,11 +8,7 @@
 // qemu (fake_qemu.cc) prints the canned log; nothing here needs root or a
 // kernel. This runs on the host because the guest's grep is busybox, which
 // shows neither. Environment, from BUILD.bazel: RUN_QEMU, FAKE_QEMU.
-#include <cstdio>
 #include <cstdlib>
-#include <filesystem>
-#include <fstream>
-#include <sstream>
 #include <string>
 #include <string_view>
 
@@ -23,6 +19,8 @@
 
 namespace dcfs::testonly {
 namespace {
+
+using std::literals::string_view_literals::operator""sv;
 
 class RunQemuNulTest : public RunQemuFake {};
 
@@ -47,33 +45,28 @@ TEST_F(RunQemuNulTest, TheCannedLogsPassWithoutANul) {
 // the second grep of that pipeline reads a pipe, which is as binary.
 TEST_F(RunQemuNulTest, AFailedUnitTestsExitLineIsReadWhole) {
   int status = -1;
-  const std::string out =
-      Run("--unit",
-          absl::StrCat(
-              "TEST first PASS\n", kMem,
-              std::string_view("DCFS-TEST-EXIT=1\0DCFS-TEST-EXIT=0\n", 34)),
-          &status);
+  std::string out = Run("--unit",
+                        absl::StrCat("TEST first PASS\n", kMem,
+                                     "DCFS-TEST-EXIT=1\0DCFS-TEST-EXIT=0\n"sv),
+                        &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "== RESULT: FAIL")) << out;
 }
 
 TEST_F(RunQemuNulTest, APassedUnitTestWithANulInItsLogPasses) {
   int status = -1;
-  const std::string out =
-      Run("--unit",
-          absl::StrCat("TEST first PASS\n", std::string_view("a\0b\n", 4), kMem,
-                       "DCFS-TEST-EXIT=0\n"),
-          &status);
+  std::string out = Run(
+      "--unit",
+      absl::StrCat("TEST first PASS\n", "a\0b\n"sv, kMem, "DCFS-TEST-EXIT=0\n"),
+      &status);
   EXPECT_EQ(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "== RESULT: PASS")) << out;
 }
 
 TEST_F(RunQemuNulTest, ThePassLineAfterANulIsNotAtALineStart) {
   int status = -1;
-  const std::string out =
-      Run("boot.sh",
-          absl::StrCat(kMem, std::string_view("x\0ALL-TESTS-PASSED\n", 19)),
-          &status);
+  std::string out =
+      Run("boot.sh", absl::StrCat(kMem, "x\0ALL-TESTS-PASSED\n"sv), &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "== RESULT: FAIL")) << out;
 }
@@ -82,10 +75,10 @@ TEST_F(RunQemuNulTest, ThePassLineAfterANulIsNotAtALineStart) {
 // TEST-FAILED line, and at a line start it still is one.
 TEST_F(RunQemuNulTest, AFailLineIsReadInALogWithANul) {
   int status = -1;
-  const std::string out = Run("boot.sh",
-                              absl::StrCat(kMem, std::string_view("a\0b\n", 4),
-                                           "TEST-FAILED\nALL-TESTS-PASSED\n"),
-                              &status);
+  std::string out =
+      Run("boot.sh",
+          absl::StrCat(kMem, "a\0b\n"sv, "TEST-FAILED\nALL-TESTS-PASSED\n"),
+          &status);
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "== RESULT: FAIL")) << out;
 }

@@ -7,8 +7,6 @@
 // the diff printed. Without this, a reducer that dropped everything would
 // pass every golden of an empty trace. Runs under the declared busybox.
 // Environment, from BUILD.bazel: BUSYBOX, LIB_SH, STRACE_LIB.
-#include <stdlib.h>
-
 #include <optional>
 #include <string>
 #include <utility>
@@ -22,9 +20,12 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/busybox_shell.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace dcfs {
 namespace {
+
+using ::dcfs::testonly::EnvironmentValueOfThisProcess;
 
 using ::testing::Eq;
 using ::testing::HasSubstr;
@@ -129,7 +130,9 @@ FAILED=0
 cd "$3"
 )",
                      body),
-        {getenv("LIB_SH"), getenv("STRACE_LIB"), shell_->work()}, environment);
+        {EnvironmentValueOfThisProcess("LIB_SH"),
+         EnvironmentValueOfThisProcess("STRACE_LIB"), shell_->work()},
+        environment);
     EXPECT_THAT(out, absl_testing::IsOk());
     return out.ok() ? *out : "";
   }

@@ -40,7 +40,9 @@ TEST(TmpfsPages, DirectoriesAndShortSymlinksTakeNone) {
 }
 
 TEST(TmpfsPages, ATargetAndItsNulThatDoNotFitIn128BytesTakeAPage) {
-  std::string at_limit, over, with_nul;
+  std::string at_limit;
+  std::string over;
+  std::string with_nul;
   cpio::AddEntry(&at_limit, "l", kSymlink, std::string(128, 't'));
   cpio::AddTrailer(&at_limit);
   EXPECT_THAT(TmpfsPages(at_limit), IsOkAndHolds(1));
@@ -55,7 +57,8 @@ TEST(TmpfsPages, ATargetAndItsNulThatDoNotFitIn128BytesTakeAPage) {
 }
 
 TEST(TmpfsPages, ArchivesOneAfterTheOtherAndZerosBetweenAreAdded) {
-  std::string first, second;
+  std::string first;
+  std::string second;
   cpio::AddEntry(&first, "a", kFile, std::string(5000, 'a'));
   cpio::AddTrailer(&first);
   cpio::AddEntry(&second, "b", kFile, std::string(100, 'b'));

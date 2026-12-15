@@ -5,8 +5,6 @@
 // states (as the first ordinary write of every epoch once was: no tears, the
 // WAL writeback never torn) fails here, on the host, not silently in the
 // guest. Environment, from BUILD.bazel: BUSYBOX, DURABILITY_LIB.
-#include <stdlib.h>
-
 #include <cstddef>
 #include <optional>
 #include <regex>
@@ -24,9 +22,12 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/busybox_shell.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace dcfs {
 namespace {
+
+using ::dcfs::testonly::EnvironmentValueOfThisProcess;
 
 using ::testing::Contains;
 using ::testing::Eq;
@@ -80,8 +81,9 @@ class SqliteDurabilityLibTest : public testing::Test {
   States EpochStates(const std::string &entries,
                      const std::vector<std::string> &arguments) {
     EXPECT_THAT(shell_->WriteFile("entries", entries), absl_testing::IsOk());
-    std::vector<std::string> args = {getenv("DURABILITY_LIB"),
-                                     shell_->Path("entries")};
+    std::vector<std::string> args = {
+        EnvironmentValueOfThisProcess("DURABILITY_LIB"),
+        shell_->Path("entries")};
     args.insert(args.end(), arguments.begin(), arguments.end());
     absl::StatusOr<std::string> out =
         shell_->Output(". \"$1\"\nshift\nepoch_states \"$@\"\n", args);
@@ -100,7 +102,8 @@ class SqliteDurabilityLibTest : public testing::Test {
   static size_t Count(const std::vector<std::string> &lines,
                       const std::string &prefix) {
     size_t n = 0;
-    for (const std::string &line : lines) n += absl::StartsWith(line, prefix);
+    for (const std::string &line : lines)
+      n += static_cast<size_t>(absl::StartsWith(line, prefix));
     return n;
   }
 

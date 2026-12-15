@@ -8,30 +8,37 @@
 #include <unistd.h>
 
 #include <cstdio>
-#include <cstdlib>
 #include <fstream>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/status/statusor.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
+
 int main(int argc, char **argv) {
-  const char *real = std::getenv("FAKE_CLOCK_PROBE");
-  const char *path = std::getenv("FAKE_CLOCK_FILE");
-  if (real == nullptr || path == nullptr) return 1;
-  const std::string_view mode = argc == 2 ? argv[1] : "";
+  absl::StatusOr<dcfs::testonly::Environment> environment =
+      dcfs::testonly::EnvironmentOfThisProcess();
+  if (!environment.ok()) return 1;
+  std::optional<std::string> real = environment->Get("FAKE_CLOCK_PROBE");
+  std::optional<std::string> path = environment->Get("FAKE_CLOCK_FILE");
+  if (!real.has_value() || !path.has_value()) return 1;
+  std::string_view mode = argc == 2 ? argv[1] : "";
   if (mode != "--now" && mode != "--epoch") {
-    argv[0] = const_cast<char *>(real);
-    execv(real, argv);
+    argv[0] = real->data();
+    execv(real->c_str(), argv);
     return 1;
   }
   std::vector<std::string> readings;
-  std::ifstream in(path);
+  std::ifstream in(*path);
   for (std::string line; std::getline(in, line);) readings.push_back(line);
   if (readings.empty()) return 1;
   std::printf(mode == "--now" ? "%s.000000000\n" : "%s\n",
               readings.front().c_str());
   if (readings.size() > 1) {
-    std::ofstream out(path);
+    std::ofstream out(*path);
     for (size_t i = 1; i < readings.size(); ++i) out << readings[i] << "\n";
   }
   return 0;

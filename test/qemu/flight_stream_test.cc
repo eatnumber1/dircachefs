@@ -30,6 +30,24 @@ constexpr size_t kMagicOffset = 0;
 constexpr size_t kLengthOffset = 6;
 constexpr size_t kKindOffset = 8;
 constexpr size_t kPageDataOffset = 16;
+// The counters the pages carry, which the tests order events by, and the cpu
+// a frame names.
+constexpr uint64_t kTime9 = 9;
+constexpr uint64_t kTime10 = 10;
+constexpr uint64_t kTime11 = 11;
+constexpr uint64_t kTime20 = 20;
+constexpr uint16_t kCpu7 = 7;
+constexpr uint16_t kCpuId = 0xabcd;
+// A frame kind no one defines.
+constexpr char kUnknownKind = 3;
+// The page header only: no record bytes after it.
+constexpr size_t kHeaderOnlyPageBytes = kPageDataOffset;
+// A text record of the size the format refuses (4096 bytes is the longest),
+// and the high byte of its length, 0x1000.
+constexpr size_t kOversizedBytes = 4096;
+constexpr char kOversizedLengthHighByte = 0x10;
+// A byte the test stores where the page's missed-events count begins.
+constexpr char kStoredCount = 42;
 // A record's header (flight_decoder.h) is 4 bytes; the payload follows it.
 constexpr size_t kRecordHeaderBytes = 4;
 
@@ -51,9 +69,9 @@ TEST(FlightStreamTest, MergesTwoCpusByCounterThenCpuThenArrival) {
   std::string c = PrintEvent(0, "cccccccc");
   std::string d = PrintEvent(2, "dddddddd");
   auto stream = DecodeFlightStream(
-      EncodeFlightFrame(2, Page(10, a + b + d)) +
-      EncodeFlightFrame(1, Page(9, c + PrintEvent(1, "cccccccc"))) +
-      EncodeFlightFrame(2, Page(10, c)));
+      EncodeFlightFrame(2, Page(kTime10, a + b + d)) +
+      EncodeFlightFrame(1, Page(kTime9, c + PrintEvent(1, "cccccccc"))) +
+      EncodeFlightFrame(2, Page(kTime10, c)));
   ASSERT_THAT(stream, IsOk());
   EXPECT_FALSE(stream->cut);
   EXPECT_EQ(stream->missed_events, 0u);
@@ -72,22 +90,22 @@ TEST(FlightStreamTest, EmptyStreamIsNotCut) {
 
 TEST(FlightStreamTest, EveryPartialFrameKeepsEarlierWholeFrames) {
   std::string record = PrintEvent(0, "abcdefgh");
-  std::string frame = EncodeFlightFrame(7, Page(20, record));
+  std::string frame = EncodeFlightFrame(kCpu7, Page(kTime20, record));
   for (size_t length = 1; length < frame.size(); ++length) {
     SCOPED_TRACE(length);
     auto stream = DecodeFlightStream(frame + frame.substr(0, length));
     ASSERT_THAT(stream, IsOk());
     EXPECT_TRUE(stream->cut);
-    EXPECT_THAT(stream->events, ElementsAre(Event(7, 20, record)));
+    EXPECT_THAT(stream->events, ElementsAre(Event(kCpu7, kTime20, record)));
   }
 }
 
 TEST(FlightStreamTest, EncodesTheSpecifiedLittleEndianHeaderAndExactPage) {
   std::string page = Page(1, "");
-  page.resize(16);
-  EXPECT_EQ(EncodeFlightFrame(0xabcd, page),
+  page.resize(kHeaderOnlyPageBytes);
+  EXPECT_EQ(EncodeFlightFrame(kCpuId, page),
             std::string("FLT1\xcd\xab\x10\0\0\0\0\0", 12) + page);
-  auto stream = DecodeFlightStream(EncodeFlightFrame(0xabcd, page));
+  auto stream = DecodeFlightStream(EncodeFlightFrame(kCpuId, page));
   ASSERT_THAT(stream, IsOk());
   EXPECT_THAT(stream->events, IsEmpty());
   EXPECT_FALSE(stream->cut);
@@ -102,7 +120,7 @@ TEST(FlightStreamTest, RefusesBadMagic) {
 
 TEST(FlightStreamTest, RefusesUnknownKind) {
   std::string frame = EncodeFlightFrame(0, Page(0, ""));
-  frame[kKindOffset] = 3;
+  frame[kKindOffset] = kUnknownKind;
   EXPECT_THAT(DecodeFlightStream(frame),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        AllOf(HasSubstr("frame 1"), HasSubstr("kind"))));
@@ -115,10 +133,11 @@ TEST(FlightStreamTest, SetupAndStatsRecordsRoundTripWithPagesAroundThem) {
   std::string stats_text =
       "cpu0 read_events=1 dropped=0 overrun=0 commit_overrun=0\n"
       "cpu1 read_events=1 dropped=0 overrun=0 commit_overrun=0\n";
-  auto stream = DecodeFlightStream(
-      Record(FlightRecordKind::kSetup, setup_text) +
-      EncodeFlightFrame(0, Page(10, a)) + EncodeFlightFrame(1, Page(11, b)) +
-      Record(FlightRecordKind::kStats, stats_text));
+  auto stream =
+      DecodeFlightStream(Record(FlightRecordKind::kSetup, setup_text) +
+                         EncodeFlightFrame(0, Page(kTime10, a)) +
+                         EncodeFlightFrame(1, Page(kTime11, b)) +
+                         Record(FlightRecordKind::kStats, stats_text));
   ASSERT_THAT(stream, IsOk());
   EXPECT_FALSE(stream->cut);
   EXPECT_EQ(stream->missed_events, 0u);
@@ -149,9 +168,9 @@ TEST(FlightStreamTest, TheEncoderRefusesATextRecordOfZeroOrTooManyBytes) {
                  HasSubstr(absl::StrCat("not ", size))))
         << size;
   }
-  EXPECT_THAT(
-      EncodeFlightRecord(FlightRecordKind::kStats, std::string(4096, 'a')),
-      IsOk());
+  EXPECT_THAT(EncodeFlightRecord(FlightRecordKind::kStats,
+                                 std::string(kOversizedBytes, 'a')),
+              IsOk());
 }
 
 TEST(FlightStreamTest, TheDecoderRefusesATextFrameOfZeroOr4097Bytes) {
@@ -163,9 +182,9 @@ TEST(FlightStreamTest, TheDecoderRefusesATextFrameOfZeroOr4097Bytes) {
                        AllOf(HasSubstr("frame 1"), HasSubstr("length"))));
 
   std::string oversized =
-      Record(FlightRecordKind::kStats, std::string(4096, 'a')) + "a";
+      Record(FlightRecordKind::kStats, std::string(kOversizedBytes, 'a')) + "a";
   oversized[kLengthOffset] = 0x01;
-  oversized[kLengthOffset + 1] = 0x10;
+  oversized[kLengthOffset + 1] = kOversizedLengthHighByte;
   EXPECT_THAT(DecodeFlightStream(oversized),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        AllOf(HasSubstr("frame 1"), HasSubstr("length"))));
@@ -173,7 +192,7 @@ TEST(FlightStreamTest, TheDecoderRefusesATextFrameOfZeroOr4097Bytes) {
 
 TEST(FlightStreamTest, TextRecordCutMidFrameMarksCut) {
   std::string record = PrintEvent(0, "abcdefgh");
-  std::string page_frame = EncodeFlightFrame(0, Page(20, record));
+  std::string page_frame = EncodeFlightFrame(0, Page(kTime20, record));
   std::string setup_frame =
       Record(FlightRecordKind::kSetup, "uname=test\ncpus=1\n");
   for (size_t len = 1; len < setup_frame.size(); ++len) {
@@ -182,7 +201,7 @@ TEST(FlightStreamTest, TextRecordCutMidFrameMarksCut) {
     ASSERT_THAT(stream, IsOk());
     EXPECT_TRUE(stream->cut);
     EXPECT_FALSE(stream->setup.has_value());
-    EXPECT_THAT(stream->events, ElementsAre(Event(0, 20, record)));
+    EXPECT_THAT(stream->events, ElementsAre(Event(0, kTime20, record)));
   }
 }
 
@@ -212,7 +231,7 @@ TEST(FlightStreamTest, NamesTheOneBasedFrameWhenAPageIsNotDecodable) {
 
 TEST(FlightStreamTest, SumsMissedCountsAndCountsUnknownLossAsOne) {
   std::string stored = Page(0, "", kMissedEvents | kMissedStored);
-  stored[kPageDataOffset] = 42;
+  stored[kPageDataOffset] = kStoredCount;
   auto stream = DecodeFlightStream(
       EncodeFlightFrame(0, stored) + EncodeFlightFrame(1, stored) +
       EncodeFlightFrame(0, Page(0, "", kMissedEvents)) +
