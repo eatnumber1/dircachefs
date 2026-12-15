@@ -981,7 +981,12 @@ absl::Status ElideSameTarget(command::CommandRunner &runner,
     std::vector<std::string> wanted = SameTargetFiles(file, texts);
     if (wanted.empty()) break;
     for (std::string &path : wanted) {
-      ASSIGN_OR_RETURN(std::string text, FileAt(runner, id, path));
+      bool at_parent = path.starts_with(kAtParent);
+      ASSIGN_OR_RETURN(
+          std::string text,
+          at_parent ? FileAt(runner, absl::StrCat(id, "^"),
+                             std::string_view(path).substr(kAtParent.size()))
+                    : FileAt(runner, id, path));
       texts[std::move(path)] = std::move(text);
     }
   }

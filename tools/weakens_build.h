@@ -44,6 +44,15 @@ std::vector<Finding> BuildFindings(
 // The text of files at the commit, by path (empty: not in it).
 using FileTexts = absl::flat_hash_map<std::string, std::string>;
 
+// An added `env` entry whose value is exactly one `$(rootpath L)` (or
+// rootpaths, location, locations, execpath, execpaths) expansion is no
+// finding when the call's plain-string `srcs` name its key as a word at the
+// commit and none did at its parent (a source's text at the parent is wanted
+// under its path with kAtParent before it). Not a proof: a new source line
+// can read that path to relax a test; it is new code in the same diff, which
+// the one review reads (weakens_build.cc).
+inline constexpr std::string_view kAtParent = "^";
+
 // A removed and an added line of one hunk of a BUILD.bazel or .bzl file
 // that say the same are no change of what a test runs: the added line is the
 // removed one with a label spelled as an `alias()` of it (a chain of up to

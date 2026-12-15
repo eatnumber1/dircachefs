@@ -368,7 +368,15 @@ namespace {
 // an `alias()` whose `actual` is L_old (one level or a chain, each alias read
 // from its package's BUILD.bazel at the commit), or an `env` key renamed
 // with its value unchanged while the test's own sources, in the same commit,
-// stop naming the old key and name the new one. What cannot be read (a
+// stop naming the old key and name the new one, or an `env` entry added whose
+// whole value is one make-variable expansion of a label (`$(rootpath L)` and
+// its siblings) while the test's own sources, in the same commit, name its key
+// as a new word. This rule is not a proof: a new source line can read the
+// added path input to relax a test (`if (getenv("NEW_PATH")) GTEST_SKIP()`,
+// or a skip when the file at the path exists) and the rule passes it. That is
+// accepted because such a skip is new source code in the same diff, which the
+// one review reads; weakens is the backstop for changed expectations, not for
+// new logic. What cannot be read (a
 // select, a variable, an alias a macro computes) is not an alias.
 
 constexpr std::string_view kNameChars = "_./+-";
@@ -658,6 +666,39 @@ std::optional<KeyedLine> SplitKey(std::string_view text) {
   return KeyedLine{.prefix = prefix, .key = key, .rest = rest};
 }
 
+// Whether `value` is exactly one expansion `$(rootpath L)` (or rootpaths,
+// location, locations, execpath, execpaths) of a label, nothing else.
+bool IsPathExpansion(std::string_view value) {
+  if (!absl::ConsumePrefix(&value, "$(") || !absl::ConsumeSuffix(&value, ")")) {
+    return false;
+  }
+  size_t space = value.find(' ');
+  if (space == std::string_view::npos) return false;
+  std::string_view function = value.substr(0, space);
+  std::string_view label = value.substr(space + 1);
+  constexpr std::string_view kFunctions[] = {"rootpath", "rootpaths",
+                                             "location", "locations",
+                                             "execpath", "execpaths"};
+  return absl::c_linear_search(kFunctions, function) && !label.empty() &&
+         label.find_first_of(" \t)($\"'") == std::string_view::npos;
+}
+
+// The value of the env entry `rest` (what follows its key), when it is one
+// quoted string and no more than closers and commas after it.
+std::optional<std::string_view> EntryValue(std::string_view rest) {
+  // SplitKey saw to the colon that starts `rest`.
+  rest = absl::StripLeadingAsciiWhitespace(rest).substr(1);
+  rest = absl::StripLeadingAsciiWhitespace(rest);
+  if (!rest.starts_with('"') && !rest.starts_with('\'')) return std::nullopt;
+  size_t close = rest.find(rest[0], 1);
+  if (close == std::string_view::npos) return std::nullopt;
+  if (rest.substr(close + 1).find_first_not_of(" \t,})") !=
+      std::string_view::npos) {
+    return std::nullopt;
+  }
+  return rest.substr(1, close - 1);
+}
+
 bool IsWordChar(char c) { return absl::ascii_isalnum(c) || c == '_'; }
 
 // Whether `text` names `word` as an identifier (not inside a longer one).
@@ -736,7 +777,61 @@ class Matcher {
     return Agree(before_shape, now_shape) || KeyRenamed(before, now);
   }
 
+  // Whether the added line `now` is an env entry whose value is one path
+  // expansion and whose key the test's sources newly read in this commit.
+  bool PathAdded(const HunkLine &now) {
+    std::optional<KeyedLine> entry = SplitKey(now.text);
+    if (!entry) return false;
+    std::optional<std::string_view> value = EntryValue(entry->rest);
+    if (!value || !IsPathExpansion(*value)) return false;
+    return NewlyRead(now, entry->key);
+  }
+
+  // Whether the plain-string sources of the call of `now`, an env line, name
+  // `key` as a word at the commit and none of them did at its parent.
+  bool NewlyRead(const HunkLine &now, std::string_view key) {
+    if (PlaceOf(file_.new_contents, now.new_line).attribute != "env") {
+      return false;
+    }
+    bool names_new = false;
+    for (const std::string &source :
+         CallSources(file_.new_contents, now.new_line)) {
+      if (source.starts_with(":") || source.starts_with("//") ||
+          source.starts_with("@")) {
+        continue;
+      }
+      Read state = ReadState(source, key);
+      if (state == Read::kUnknown || state == Read::kBefore) return false;
+      names_new |= state == Read::kNow;
+    }
+    return names_new;
+  }
+
  private:
+  // What a source says of `key`: not read yet, named at the parent, named
+  // only at the commit, or at neither.
+  enum class Read { kUnknown, kBefore, kNow, kNever };
+
+  Read ReadState(const std::string &source, std::string_view key) {
+    std::string path =
+        package_.empty() ? source : absl::StrCat(package_, "/", source);
+    std::string before_path = absl::StrCat(kAtParent, path);
+    auto text = texts_.find(path);
+    auto parent = texts_.find(before_path);
+    bool unknown = false;
+    if (text == texts_.end()) {
+      wanted_.insert(path);
+      unknown = true;
+    }
+    if (parent == texts_.end()) {
+      wanted_.insert(before_path);
+      unknown = true;
+    }
+    if (unknown) return Read::kUnknown;
+    if (NamesWord(parent->second, key)) return Read::kBefore;
+    return NamesWord(text->second, key) ? Read::kNow : Read::kNever;
+  }
+
   // Whether `now` is `before` with each label as itself or as an alias that
   // stands for it.
   bool Agree(const Shape &before, const Shape &now) {
@@ -808,6 +903,10 @@ void PairHunk(Matcher &matcher, const std::vector<HunkLine> &lines,
   for (const HunkLine &line : lines) {
     shapes.push_back(matcher.ShapeOfLine(line));
   }
+  // An entry that replaces a removed line is a change of value, not an
+  // addition.
+  bool any_removed = absl::c_any_of(
+      lines, [](const HunkLine &line) { return line.marker == '-'; });
   for (size_t added = 0; added < lines.size(); ++added) {
     if (lines[added].marker != '+') continue;
     for (size_t removed = 0; removed < lines.size(); ++removed) {
@@ -819,6 +918,9 @@ void PairHunk(Matcher &matcher, const std::vector<HunkLine> &lines,
       mine[removed] = true;
       mine[added] = true;
       break;
+    }
+    if (!mine[added] && !any_removed && matcher.PathAdded(lines[added])) {
+      mine[added] = true;
     }
   }
 }

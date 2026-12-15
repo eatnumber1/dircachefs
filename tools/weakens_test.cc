@@ -2665,12 +2665,21 @@ absl::StatusOr<Report> SameTargetReport(
   runner.answers[ShowFile(true, path)] = Exit(0, before);
   runner.answers[ShowFile(false, path)] = Exit(0, after);
   for (const auto &[file, text] : files) {
-    runner.answers[ShowFile(false, file)] = Exit(0, text);
+    // A name ending in `^` is the file at the commit's parent.
+    if (file.ends_with("^")) {
+      runner.answers[ShowFile(true, file.substr(0, file.size() - 1))] =
+          Exit(0, text);
+    } else {
+      runner.answers[ShowFile(false, file)] = Exit(0, text);
+    }
   }
   for (std::string_view file : {"env/BUILD.bazel", "env2/BUILD.bazel",
                                 "BUILD.bazel", "t/t.cc", "t.cc"}) {
     if (file != path && !files.contains(std::string(file))) {
       runner.answers[ShowFile(false, file)] = NoSuchPath(false, file);
+    }
+    if (file != path && !files.contains(absl::StrCat(file, "^"))) {
+      runner.answers[ShowFile(true, file)] = NoSuchPath(true, file);
     }
   }
   return Check(runner, MakeOptions());
@@ -3004,6 +3013,119 @@ TEST(WeakensSameTarget, AnEnvKeyInTheRootPackageIsReadFromItsSources) {
                   "@@ -4 +4 @@\n-    env = {'OLD_KEY': '$(rootpath :d)'},\n"
                   "+    env = {'KEY': '$(rootpath :d)'},\n",
                   {{"t.cc", "Env(\"KEY\")"}}, "BUILD.bazel"),
+              IsEmpty());
+}
+
+// ---- An added env path the test newly reads --------------------------------
+
+constexpr char kEnvBefore[] =
+    "cc_test(\n    name = 't',\n    srcs = ['t.cc'],\n)\n";
+
+std::string EnvAdded(std::string_view srcs, std::string_view value) {
+  return absl::StrCat("cc_test(\n    name = 't',\n    srcs = ", srcs,
+                      ",\n    env = {'KEY': '", value, "'},\n)\n");
+}
+
+std::string EnvAddedHunk(std::string_view value) {
+  return absl::StrCat("@@ -3,0 +4 @@\n+    env = {'KEY': '", value, "'},\n");
+}
+
+std::vector<Finding> EnvAddedChange(std::string_view srcs,
+                                    std::string_view value,
+                                    std::string_view parent_source,
+                                    std::string_view source) {
+  return SameTargetChange(kEnvBefore, EnvAdded(srcs, value),
+                          EnvAddedHunk(value),
+                          {{"t/t.cc", std::string(source)},
+                           {"t/t.cc^", std::string(parent_source)}});
+}
+
+TEST(WeakensSameTarget, AnAddedEnvPathTheSourceNewlyReadsIsNoFinding) {
+  for (std::string_view function : {"rootpath", "rootpaths", "location",
+                                    "locations", "execpath", "execpaths"}) {
+    EXPECT_THAT(EnvAddedChange("['t.cc']", absl::StrCat("$(", function, " :d)"),
+                               "", "Env(\"KEY\")"),
+                IsEmpty())
+        << function;
+  }
+}
+
+TEST(WeakensSameTarget, AnAddedEnvLiteralTheSourceNewlyReadsIsAFinding) {
+  EXPECT_THAT(EnvAddedChange("['t.cc']", "1", "", "Env(\"KEY\")"), SizeIs(1));
+}
+
+TEST(WeakensSameTarget, AnAddedEnvPathTheSourceAlreadyReadIsAFinding) {
+  EXPECT_THAT(EnvAddedChange("['t.cc']", "$(rootpath :d)", "Env(\"KEY\")",
+                             "Env(\"KEY\")"),
+              SizeIs(1));
+}
+
+TEST(WeakensSameTarget, AnAddedEnvPathWithNoSourceChangeIsAFinding) {
+  EXPECT_THAT(EnvAddedChange("['t.cc']", "$(rootpath :d)", "", "Env(\"X\")"),
+              SizeIs(1));
+}
+
+TEST(WeakensSameTarget, AnAddedMixedEnvStringIsAFinding) {
+  EXPECT_THAT(
+      EnvAddedChange("['t.cc']", "$(rootpath :d) --flag", "", "Env(\"KEY\")"),
+      SizeIs(1));
+}
+
+TEST(WeakensSameTarget, AnAddedEnvPathOfSourcesThatAreNotPlainIsAFinding) {
+  EXPECT_THAT(EnvAddedChange("['t.cc'] + glob(['*.h'])", "$(rootpath :d)", "",
+                             "Env(\"KEY\")"),
+              SizeIs(1));
+}
+
+// An env entry line `entry` added to a test whose source t.cc newly reads
+// KEY (and KEY only), in the attribute `attribute`.
+std::vector<Finding> EnvEntryAdded(std::string_view attribute,
+                                   std::string_view entry,
+                                   std::string_view srcs = "['t.cc']",
+                                   std::string_view source = "Env(\"KEY\")",
+                                   std::string_view path = "t/BUILD.bazel") {
+  std::string after =
+      absl::StrCat("cc_test(\n    name = 't',\n    srcs = ", srcs, ",\n    ",
+                   attribute, " = {", entry, "},\n)\n");
+  std::string dir = path == "BUILD.bazel" ? "" : "t/";
+  return SameTargetChange(
+      kEnvBefore, after,
+      absl::StrCat("@@ -3,0 +4 @@\n+    ", attribute, " = {", entry, "},\n"),
+      {{absl::StrCat(dir, "t.cc"), std::string(source)},
+       {absl::StrCat(dir, "t.cc^"), ""},
+       {absl::StrCat(dir, "t2.cc"), ""},
+       {absl::StrCat(dir, "t2.cc^"), ""}},
+      path);
+}
+
+TEST(WeakensSameTarget, AnAddedEnvEntryOfAnotherShapeIsAFinding) {
+  for (std::string_view value :
+       {"'$(rootpath)'", "'$(foo :d)'", "'$(rootpath )'", "'$(rootpath :d'",
+        "'$(rootpath :d))'", "'$(rootpath $(x))'", "'x$(rootpath :d)'", "VALUE",
+        "'$(rootpath :d)' + 'x'", "'$(rootpath :d)", "KEY_ONLY"}) {
+    EXPECT_THAT(EnvEntryAdded("env", absl::StrCat("'KEY': ", value)), SizeIs(1))
+        << value;
+  }
+  EXPECT_THAT(EnvEntryAdded("env", "'KEY' '$(rootpath :d)'"), SizeIs(1));
+  EXPECT_THAT(EnvEntryAdded("env", "'KEY':"), SizeIs(1));
+}
+
+TEST(WeakensSameTarget, AnAddedPathEntryOfAnotherAttributeIsAFinding) {
+  EXPECT_THAT(EnvEntryAdded("args", "'KEY': '$(rootpath :d)'"), SizeIs(1));
+}
+
+TEST(WeakensSameTarget, AnAddedEnvPathIsReadThroughLabelsAndSeveralSources) {
+  EXPECT_THAT(EnvEntryAdded("env", "'KEY': \"$(rootpath :d)\"",
+                            "[':gen', '//p:q', '@r//:s', 't.cc']"),
+              IsEmpty());
+  EXPECT_THAT(
+      EnvEntryAdded("env", "'KEY': '$(rootpath :d)'", "['t.cc', 't2.cc']"),
+      IsEmpty());
+}
+
+TEST(WeakensSameTarget, AnAddedEnvPathInTheRootPackageIsRead) {
+  EXPECT_THAT(EnvEntryAdded("env", "'KEY': '$(rootpath :d)'", "['t.cc']",
+                            "Env(\"KEY\")", "BUILD.bazel"),
               IsEmpty());
 }
 
