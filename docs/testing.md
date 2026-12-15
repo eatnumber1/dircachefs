@@ -757,7 +757,10 @@ once the filesystem is unmounted. The control, a plain `stat`, ends at 0.
 `guest/fault_freeze.sh` waits for 0 where nothing was opened by handle.
 The third test pins that `ended.RELEASE` equals `ok.OPEN` plus `ok.CREATE`
 and `ended.RELEASEDIR` equals `ok.OPENDIR`: a refused open sends no release,
-and no input makes the kernel fail an open the daemon granted.
+and no input makes the kernel fail an open the daemon granted (an OK
+CREATE of no regular file would be dropped with no release,
+`fs/fuse/dir.c:fuse_create_open`, Linux v7.3-rc7; dcfs creates regular
+files).
 
 ## Crash and fault testing
 

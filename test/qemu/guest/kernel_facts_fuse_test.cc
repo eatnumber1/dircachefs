@@ -230,7 +230,8 @@ TEST(KernelFactsFuseRootTest, WithNoHandleTheSameDropLeavesNoLookup) {
 
 // Closes the files and directories of a mount of `s`, then a STATFS (a request
 // the kernel never caches, queued after the RELEASEs of the closes) is waited
-// for: the counters file then has every RELEASE and RELEASEDIR of them.
+// for: the counters file then has every RELEASE and RELEASEDIR of them, while
+// fewer than max_background (12, dcfs sets none) RELEASEs are in flight.
 absl::Status WaitForTheReleases(const Scenario &s) {
   // O_PATH: no OPENDIR, whose RELEASEDIR would come after the barrier.
   ASSIGN_OR_RETURN(
@@ -250,11 +251,11 @@ absl::Status Open(std::string_view path, int flags) {
 // daemon refuses its OPEN), and a directory opened: the daemon's RELEASE and
 // RELEASEDIR counts are the OKs it replied to, no more. (A removed directory
 // is still opened, from dcfs's cache: no refused OPENDIR is made here.)
-// Not reachable: an OK that the kernel then fails (fuse_finish_open, whose
-// failure sends a RELEASE all the same, fuse_sync_release). That needs
-// fuse_file_io_open to fail (iomode.c): FOPEN_PASSTHROUGH on an inode that has
-// a cached open (ETXTBSY), or a plain open on one with a backing file
-// (EINVAL), and dcfs gives an inode one backing id for good or none.
+// An OK the kernel then fails is unreached: fuse_finish_open's failure still
+// sends a RELEASE, and needs a passthrough mix dcfs never makes (iomode.c);
+// fuse_create_open drops an OK CREATE of no regular file or of nodeid 0 or 1
+// with no RELEASE (fs/fuse/dir.c:fuse_create_open, Linux v7.3-rc7), and dcfs
+// creates regular files.
 TEST(KernelFactsFuseReleaseTest, OneReleaseForEachOkOpenAndNoneForARefusedOne) {
   ASSERT_OK_AND_ASSIGN(Scenario s, NewScenario("release"));
   std::string src = s.spec.source;
