@@ -5,8 +5,8 @@ QEMU guest, root, on the project's own kernel.
 PROJECT DECISION: dcfs requires root (real open_by_handle_at,
 FS_IOC_GETFSUUID, etc.), so there is no host-side test execution -- every
 test, including plain unit tests, boots a minimal kernel
-(//third_party/linux:vmlinuz) under the Alpine's QEMU
-(@alpine_qemu//:qemu_system_x86_64, step 4.4; see test/qemu/README.md
+(//test/env:kernel) under the Alpine's QEMU
+(//test/env:qemu_system, step 4.4; see test/qemu/README.md
 for the boot-time budget this depends on) and runs as root inside it. This
 is the replacement for a plain cc_test.
 
@@ -306,16 +306,16 @@ def qemu_cc_test(
     alpine_data = []
     alpine_pairs = []
     if dmsetup:
-        alpine_data = ["@alpine_dmsetup//:root"]
+        alpine_data = ["//test/env:dmsetup_root"]
 
         # One pair per file of the filegroup that the guest needs (dmsetup,
         # libdevmapper, musl), installed like cost_report above at the path
         # the file has under alpine_dmsetup/root/.
-        alpine_pairs = ["$(locations @alpine_dmsetup//:root)"]
+        alpine_pairs = ["$(locations //test/env:dmsetup_root)"]
     if strace:
         # strace and its musl, the same way.
-        alpine_data.append("@alpine_strace//:root")
-        alpine_pairs.append("$(locations @alpine_strace//:root)")
+        alpine_data.append("//test/env:strace_root")
+        alpine_pairs.append("$(locations //test/env:strace_root)")
     dcfs_label = []
     if dcfs:
         if type(dcfs) == "string":
@@ -338,7 +338,7 @@ def qemu_cc_test(
         name = name + "_initramfs",
         testonly = 1,
         srcs = [
-            "@alpine_busybox//:root/bin/busybox.static",
+            "//test/env:busybox",
             "//test/qemu:guest/init",
             "//test/qemu:guest/cost_lib.sh",
             "//test/qemu:cost_report",
@@ -353,7 +353,7 @@ def qemu_cc_test(
             "$(location //test/qemu:scripts/mkinitramfs.sh)",
             "--unit",
             "$@",
-            "$(location @alpine_busybox//:root/bin/busybox.static)",
+            "$(location //test/env:busybox)",
             "$(location //test/qemu:guest/init)",
             "$(location //test/qemu:guest/cost_lib.sh)",
             "$(location :" + bin_name + ")",
@@ -370,39 +370,39 @@ def qemu_cc_test(
     # vmlinuz. Its drivers are modules; the initramfs gets the archive of the
     # ones this test needs (modules.bzl), which run-qemu.sh appends.
     modules_archive = modules_cpio(test_modules(disks, modules, rootfs != None))
-    kernel_data = ["//third_party/linux:vmlinuz", modules_archive]
+    kernel_data = ["//test/env:kernel", modules_archive]
     kernel_args = [
         "--modules",
         "$(location " + modules_archive + ")",
-        "$(location //third_party/linux:vmlinuz)",
+        "$(location //test/env:kernel)",
     ]
 
     # Step 4.4: the Alpine's QEMU and qboot ROM, passed explicitly --
     # run-qemu.sh does no host lookup of its own.
     qemu_data = [
-        "@alpine_qemu//:qemu_system_x86_64",
-        "@alpine_qemu//:root/usr/share/qemu/qboot.rom",
+        "//test/env:qemu_system",
+        "//test/env:qboot",
         # R3 (L5): the pinned mkfs tools for the scratch disks.
-        "@alpine_fstools//:mkfs_btrfs",
-        "@alpine_fstools//:mke2fs",
+        "//test/env:mkfs_btrfs",
+        "//test/env:mke2fs",
         "//third_party/e2fsprogs:mke2fs.conf",
-        "@alpine_fstools//:mkfs_xfs",
+        "//test/env:mkfs_xfs",
         "//test/qemu:host_tools",
         "//test/qemu:pressure_probe",
     ]
     qemu_args = [
         "--mke2fs",
-        "$(location @alpine_fstools//:mke2fs)",
+        "$(location //test/env:mke2fs)",
         "--mke2fs-conf",
         "$(location //third_party/e2fsprogs:mke2fs.conf)",
         "--mkfs-xfs",
-        "$(location @alpine_fstools//:mkfs_xfs)",
+        "$(location //test/env:mkfs_xfs)",
         "--mkfs-btrfs",
-        "$(location @alpine_fstools//:mkfs_btrfs)",
+        "$(location //test/env:mkfs_btrfs)",
         "--qemu",
-        "$(location @alpine_qemu//:qemu_system_x86_64)",
+        "$(location //test/env:qemu_system)",
         "--qboot",
-        "$(location @alpine_qemu//:root/usr/share/qemu/qboot.rom)",
+        "$(location //test/env:qboot)",
     ]
 
     sanitizer_default = UNIT_DAEMON_ASAN_MEM if dcfs else UNIT_ASAN_MEM

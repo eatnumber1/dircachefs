@@ -187,9 +187,9 @@ config_setting(
         ":kernel_oops",  # guest/init (mem_report) and lib.sh run it
         ":mem_sampler",  # guest/init's memory sampler
         ":golden_expand",
-        "@alpine_busybox//:root/bin/busybox.static",
-        "@alpine_strace//:root",  # step 26.3: /usr/bin/strace and musl
-        "@alpine_dmsetup//:root",  # step 11.1: /sbin/dmsetup and libdevmapper
+        "//test/env:busybox",
+        "//test/env:strace_root",  # step 26.3: /usr/bin/strace and musl
+        "//test/env:dmsetup_root",  # step 11.1: /sbin/dmsetup and libdevmapper
         ":sibylfs_report",  # guest/sibylfs.sh's verdicts
         ":memory_verdicts",  # guest/memory.sh's verdicts
         "//third_party/sibylfs:fs_test_check",  # step 12.18b
@@ -215,7 +215,7 @@ config_setting(
     outs = [name + ".cpio.gz"],
     testonly = 1,
     cmd = GUEST_LIBS_ENV + " $(location scripts/mkinitramfs.sh) $@ " +
-          "$(location @alpine_busybox//:root/bin/busybox.static) " +
+          "$(location //test/env:busybox) " +
           "$(location " + dcfs + ") " +
           "$(location //tools:fhtest) " +
           "$(location //tools:testutil) " +
@@ -1592,9 +1592,9 @@ sh_test(
     size = "small",
     timeout = "short",
     srcs = ["guest_syntax_test.sh"],
-    args = ["$(location @alpine_busybox//:root/bin/busybox.static)"] +
+    args = ["$(location //test/env:busybox)"] +
            ["$(location %s)" % f for f in GUEST_SHELL_SCRIPTS],
-    data = ["@alpine_busybox//:root/bin/busybox.static"] + GUEST_SHELL_SCRIPTS,
+    data = ["//test/env:busybox"] + GUEST_SHELL_SCRIPTS,
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
@@ -3579,10 +3579,10 @@ cc_test(
     data = [
         "guest/lib.sh",
         "guest/sibylfs_lib.sh",
-        "@alpine_busybox//:root/bin/busybox.static",
+        "//test/env:busybox",
     ],
     env = {
-        "BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)",
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
         "LIB_SH": "$(rootpath guest/lib.sh)",
         "SIBYLFS_LIB": "$(rootpath guest/sibylfs_lib.sh)",
     },
@@ -3966,7 +3966,7 @@ sh_test(
     srcs = ["mkinitramfs_test.sh"],
     args = [
         "$(location scripts/mkinitramfs.sh)",
-        "$(location @alpine_busybox//:root/bin/busybox.static)",
+        "$(location //test/env:busybox)",
         "$(location @dcfs_llvm//:bin/llvm-readelf)",
         "$(location @dcfs_llvm//sysroot)",
         "$(location :dynamic_fixture)",
@@ -3974,7 +3974,7 @@ sh_test(
     data = [
         ":dynamic_fixture",
         "scripts/mkinitramfs.sh",
-        "@alpine_busybox//:root/bin/busybox.static",
+        "//test/env:busybox",
     ] + GUEST_LIBS_TOOLS,
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
@@ -4418,8 +4418,8 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["missing_source_test.cc"],
-    data = ["@alpine_busybox//:root/bin/busybox.static"],
-    env = {"BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)"},
+    data = ["//test/env:busybox"],
+    env = {"BUSYBOX": "$(rootpath //test/env:busybox)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
         ":spawn",
@@ -4584,13 +4584,13 @@ genrule(
         ":guest_main_static_traced",
         "//tools:fhtest",
         "//tools:testutil",
-        "@alpine_busybox//:root/bin/busybox.static",
+        "//test/env:busybox",
         "guest/init",
     ] + glob(["guest/*.sh"]),
     outs = ["initramfs_traced.cpio.gz"],
     testonly = 1,
     cmd = GUEST_LIBS_ENV + " $(location scripts/mkinitramfs.sh) $@ " +
-          "$(location @alpine_busybox//:root/bin/busybox.static) " +
+          "$(location //test/env:busybox) " +
           "$(location :guest_main_static_traced) " +
           "$(location //tools:fhtest) " +
           "$(location //tools:testutil) " +
@@ -4746,19 +4746,19 @@ genrule(
     testonly = 1,
     srcs = [
         "//third_party/e2fsprogs:mke2fs.conf",
-        "@alpine_fstools//:root",
+        "//test/env:fstools_root",
     ],
     outs = ["fstools.cpio.gz"],
     cmd = " ".join([
         "$(location :mkfstools_bin)",
         # The package's root directory is two levels above sbin/mke2fs.
-        "--root \"$$(dirname \"$$(dirname \"$(location @alpine_fstools//:root/sbin/mke2fs)\")\")\"",
+        "--root \"$$(dirname \"$$(dirname \"$(location //test/env:mke2fs_binary)\")\")\"",
         "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf)",
         "--out $@",
     ]),
     tools = [
         ":mkfstools_bin",
-        "@alpine_fstools//:root/sbin/mke2fs",
+        "//test/env:mke2fs_binary",
     ],
     visibility = ["//visibility:public"],
 )
@@ -4812,10 +4812,10 @@ cc_test(
     srcs = ["require_commands_test.cc"],
     data = [
         "guest/lib.sh",
-        "@alpine_busybox//:root/bin/busybox.static",
+        "//test/env:busybox",
     ],
     env = {
-        "BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)",
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
         "LIB_SH": "$(rootpath guest/lib.sh)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -4888,10 +4888,10 @@ cc_test(
     srcs = ["sqlite_durability_lib_test.cc"],
     data = [
         "guest/sqlite_durability_lib.sh",
-        "@alpine_busybox//:root/bin/busybox.static",
+        "//test/env:busybox",
     ],
     env = {
-        "BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)",
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
         "DURABILITY_LIB": "$(rootpath guest/sqlite_durability_lib.sh)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -4917,10 +4917,10 @@ cc_test(
         "guest/lib.sh",
         "guest/stress_lib.sh",
         "//tools:testutil",
-        "@alpine_busybox//:root/bin/busybox.static",
+        "//test/env:busybox",
     ],
     env = {
-        "BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)",
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
         "LIB_SH": "$(rootpath guest/lib.sh)",
         "STRESS_LIB": "$(rootpath guest/stress_lib.sh)",
         "TESTUTIL": "$(rootpath //tools:testutil)",
@@ -4946,12 +4946,12 @@ py_test(
     args = [
         "$(location guest/stress.sh)",
         "$(location //tools:testutil)",
-        "$(location @alpine_busybox//:root/bin/busybox.static)",
+        "$(location //test/env:busybox)",
     ],
     data = [
         "guest/stress.sh",
         "//tools:testutil",
-        "@alpine_busybox//:root/bin/busybox.static",
+        "//test/env:busybox",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
@@ -4981,10 +4981,10 @@ cc_test(
     data = [
         "guest/lib.sh",
         "guest/strace_lib.sh",
-        "@alpine_busybox//:root/bin/busybox.static",
+        "//test/env:busybox",
     ],
     env = {
-        "BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)",
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
         "LIB_SH": "$(rootpath guest/lib.sh)",
         "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
     },
@@ -5130,10 +5130,10 @@ cc_test(
     data = [
         "guest/request_lib.sh",
         "guest/strace_lib.sh",
-        "@alpine_busybox//:root/bin/busybox.static",
+        "//test/env:busybox",
     ],
     env = {
-        "BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)",
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
         "REQUEST_LIB": "$(rootpath guest/request_lib.sh)",
         "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
     },
@@ -5182,8 +5182,8 @@ genrule(
     testonly = 1,
     srcs = [
         ":xfstests_lists",
-        "@alpine_busybox//:root/bin/busybox.static",
-        "@alpine_xfstests_tools//:root",
+        "//test/env:busybox",
+        "//test/env:xfstests_userland",
         "@xfstests//:fsstress",
         "@xfstests//:fsx",
         "@xfstests//:helper_fssum",
@@ -5199,11 +5199,11 @@ genrule(
     ],
     outs = ["xfstests-rootfs.ext4"],
     cmd = "$(location :mkxfstests_rootfs) --out $@ --size 640M " +
-          "--mke2fs $(location @alpine_fstools//:mke2fs) " +
+          "--mke2fs $(location //test/env:mke2fs) " +
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
-          "--busybox $(location @alpine_busybox//:root/bin/busybox.static) " +
+          "--busybox $(location //test/env:busybox) " +
           "--strerror $(location //third_party/xfstests:glibc_strerror) " +
-          "--alpine $(locations @alpine_xfstests_tools//:root) " +
+          "--alpine $(locations //test/env:xfstests_userland) " +
           "--xfstests $(locations @xfstests//:scripts) " +
           "--helpers $(locations @xfstests//:fsstress) $(locations @xfstests//:fsx) " +
           "$(locations @xfstests//:aio-stress) " +
@@ -5217,8 +5217,8 @@ genrule(
     tools = [
         ":mkxfstests_rootfs",
         "//third_party/e2fsprogs:mke2fs.conf",
-        "@alpine_fstools//:mke2fs",
-        "@alpine_fstools//:root",
+        "//test/env:mke2fs",
+        "//test/env:fstools_root",
     ],
 )
 
@@ -5477,7 +5477,7 @@ cc_test(
 
 # The hang policy: guest/xfstests.sh has no time of its own, and names the
 # test it started; and the shard of a test is a hash of its name.
-_BUSYBOX = "@alpine_busybox//:root/bin/busybox.static"
+_BUSYBOX = "//test/env:busybox"
 
 # The helpers of the idle tests (guest/lib.sh disk_kernel_name and
 # blocked_in_kernel, guest/idle.sh io_counts) over canned files, run by the
@@ -5549,13 +5549,13 @@ cc_test(
         "guest/xfstests.sh",
         "guest/xfstests_lib.sh",
         _BUSYBOX,
-        "@alpine_gawk//:gawk",
+        "//test/env:gawk",
     ],
     env = {
         "XFSTESTS_BUILD": "$(location BUILD.bazel)",
         "XFSTESTS_BUSYBOX": "$(location %s)" % _BUSYBOX,
         "XFSTESTS_GATE_LIB": "$(location guest/xfstests_lib.sh)",
-        "XFSTESTS_GAWK": "$(location @alpine_gawk//:gawk)",
+        "XFSTESTS_GAWK": "$(location //test/env:gawk)",
         "XFSTESTS_LIB": "$(location guest/lib.sh)",
         "XFSTESTS_SHARD_AWK": "$(location guest/xfstests.shard.awk)",
         "XFSTESTS_HEAVY": ",".join(XFSTESTS_HEAVY),
@@ -5634,12 +5634,12 @@ cc_test(
     data = [
         "guest/lib.sh",
         "guest/xfstests_lib.sh",
-        "@alpine_busybox//:root/bin/busybox.static",
-        "@alpine_gawk//:gawk",
+        "//test/env:busybox",
+        "//test/env:gawk",
     ],
     env = {
-        "BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)",
-        "GAWK": "$(rootpath @alpine_gawk//:gawk)",
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
+        "GAWK": "$(rootpath //test/env:gawk)",
         "LIB_SH": "$(rootpath guest/lib.sh)",
         "XFSTESTS_LIB": "$(rootpath guest/xfstests_lib.sh)",
     },
@@ -5664,10 +5664,10 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["xfstests_runtime_test.py"],
-    args = ["$(location @alpine_xfstests_tools//:resolved.json)"],
+    args = ["$(location //test/env:xfstests_userland_resolved)"],
     data = [
-        "@alpine_xfstests_tools//:resolved.json",
-        "@alpine_xfstests_tools//:root",
+        "//test/env:xfstests_userland_resolved",
+        "//test/env:xfstests_userland",
     ],
     main = "xfstests_runtime_test.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -5685,7 +5685,7 @@ genrule(
     name = "sqlite_rootfs",
     testonly = 1,
     srcs = [
-        "@alpine_busybox//:root/bin/busybox.static",
+        "//test/env:busybox",
         "@sqlite_src//:test_files",
         "@sqlite_src//:testfixture",
         "@tcl//:library",
@@ -5693,17 +5693,17 @@ genrule(
     outs = ["sqlite-rootfs.ext4"],
     cmd = "$(location :mkxfstests_rootfs) --image sqlite --out $@ " +
           "--size 256M " +
-          "--mke2fs $(location @alpine_fstools//:mke2fs) " +
+          "--mke2fs $(location //test/env:mke2fs) " +
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
-          "--busybox $(location @alpine_busybox//:root/bin/busybox.static) " +
+          "--busybox $(location //test/env:busybox) " +
           "--testfixture $(location @sqlite_src//:testfixture) " +
           "--tcl-library $(locations @tcl//:library) " +
           "--tests $(locations @sqlite_src//:test_files)",
     tools = [
         ":mkxfstests_rootfs",
         "//third_party/e2fsprogs:mke2fs.conf",
-        "@alpine_fstools//:mke2fs",
-        "@alpine_fstools//:root",
+        "//test/env:mke2fs",
+        "//test/env:fstools_root",
     ],
 )
 
@@ -5724,12 +5724,12 @@ py_test(
     ],
     args = [
         "$(location :sqlite_rootfs)",
-        "$(location @alpine_fstools//:debugfs)",
+        "$(location //test/env:debugfs)",
     ],
     data = [
         ":sqlite_rootfs",
-        "@alpine_fstools//:debugfs",
-        "@alpine_fstools//:root",
+        "//test/env:debugfs",
+        "//test/env:fstools_root",
     ],
     imports = ["."],
     main = "sqlite_rootfs_test.py",

@@ -242,19 +242,19 @@ _tla_trace_test = rule(
             allow_single_file = True,
         ),
         "_kernel": attr.label(
-            default = "//third_party/linux:vmlinuz",
+            default = "//test/env:kernel",
             allow_single_file = True,
         ),
         "_qemu": attr.label(
-            default = "@alpine_qemu//:qemu_system_x86_64",
+            default = "//test/env:qemu_system",
             allow_single_file = True,
         ),
         "_qboot": attr.label(
-            default = "@alpine_qemu//:root/usr/share/qemu/qboot.rom",
+            default = "//test/env:qboot",
             allow_single_file = True,
         ),
         "_mke2fs": attr.label(
-            default = "@alpine_fstools//:mke2fs",
+            default = "//test/env:mke2fs",
             allow_single_file = True,
         ),
         "_host_tools": attr.label(
@@ -270,11 +270,11 @@ _tla_trace_test = rule(
             allow_single_file = True,
         ),
         "_mkfs_xfs": attr.label(
-            default = "@alpine_fstools//:mkfs_xfs",
+            default = "//test/env:mkfs_xfs",
             allow_single_file = True,
         ),
         "_mkfs_btrfs": attr.label(
-            default = "@alpine_fstools//:mkfs_btrfs",
+            default = "//test/env:mkfs_btrfs",
             allow_single_file = True,
         ),
         "_overrides": attr.label(

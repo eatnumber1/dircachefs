@@ -57,7 +57,7 @@ def _qemu_test_row(name, args):
 
     # The image is the first location after the kernel's.
     image = _archive(
-        args.partition('"$(location //third_party/linux:vmlinuz)"')[2],
+        args.partition('"$(location //test/env:kernel)"')[2],
         '"$(location ',
     )
     return _row(
@@ -147,10 +147,10 @@ def guest_margin_test(name, floor_mb, pins):
         size = "small",
         timeout = "short",
         srcs = ["guest_margin_test.cc"],
-        data = [":" + name + "_table", "//third_party/linux:config"] + sizes,
+        data = [":" + name + "_table", "//test/env:kernel_config"] + sizes,
         env = {
             "GUEST_MARGIN_TABLE": "$(location :%s_table)" % name,
-            "GUEST_MARGIN_KERNEL_CONFIG": "$(location //third_party/linux:config)",
+            "GUEST_MARGIN_KERNEL_CONFIG": "$(location //test/env:kernel_config)",
             "GUEST_MARGIN_SIZES": " ".join(
                 ["$(location %s)" % s for s in sizes],
             ),

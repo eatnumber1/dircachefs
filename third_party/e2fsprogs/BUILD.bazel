@@ -20,14 +20,14 @@ sh_test(
     size = "small",
     srcs = ["mke2fs_conf_test.sh"],
     args = [
-        "$(location @alpine_fstools//:mke2fs)",
-        "$(location @alpine_fstools//:debugfs)",
+        "$(location //test/env:mke2fs)",
+        "$(location //test/env:debugfs)",
         "$(location mke2fs.conf)",
     ],
     data = [
         "mke2fs.conf",
-        "@alpine_fstools//:debugfs",
-        "@alpine_fstools//:mke2fs",
+        "//test/env:debugfs",
+        "//test/env:mke2fs",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )

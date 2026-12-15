@@ -28,7 +28,7 @@ tree_files()
 # inside it), makes the filesystem with Alpine's mke2fs -d (Alpine's mke2fs
 # cannot read a tar) and sets ownership and modes with debugfs. mke2fs and
 # debugfs are the wrappers that run Alpine's musl binaries on this host
-# (third_party/alpine/README.md); `@alpine_fstools//:root` is their tree.
+# (third_party/alpine/README.md); `//test/env:fstools_root` is their tree.
 # The profile is third_party/e2fsprogs/mke2fs.conf. See README.md's
 # "Ownership" section.
 py_binary(
@@ -49,8 +49,8 @@ genrule(
     outs = ["rootfs-debian.ext4"],
     cmd = "$(location :mkrootfs) --flat $(location @debian//:flat) " +
           "--out $@ --size 768M " +
-          "--mke2fs $(location @alpine_fstools//:mke2fs) " +
-          "--debugfs $(location @alpine_fstools//:debugfs) " +
+          "--mke2fs $(location //test/env:mke2fs) " +
+          "--debugfs $(location //test/env:debugfs) " +
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
           # e2fsprogs's clock: the snapshot's timestamp (MODULE.bazel,
           # apt.sources_list: 20261006T082722Z), later than every package's
@@ -60,9 +60,9 @@ genrule(
     tools = [
         ":mkrootfs",
         "//third_party/e2fsprogs:mke2fs.conf",
-        "@alpine_fstools//:debugfs",
-        "@alpine_fstools//:mke2fs",
-        "@alpine_fstools//:root",
+        "//test/env:debugfs",
+        "//test/env:mke2fs",
+        "//test/env:fstools_root",
     ],
     visibility = ["//test/qemu:__pkg__"],
 )
@@ -85,8 +85,8 @@ genrule(
     outs = ["rootfs-pynfs.ext4"],
     cmd = "$(location :mkrootfs) --flat $(location @debian//:flat) " +
           "--out $@ --size 768M " +
-          "--mke2fs $(location @alpine_fstools//:mke2fs) " +
-          "--debugfs $(location @alpine_fstools//:debugfs) " +
+          "--mke2fs $(location //test/env:mke2fs) " +
+          "--debugfs $(location //test/env:debugfs) " +
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
           "--source-date-epoch 1791275242 " +
           # The whole pinned tree at /opt/pynfs: every $(location) of the
@@ -105,9 +105,9 @@ genrule(
     tools = [
         ":mkrootfs",
         "//third_party/e2fsprogs:mke2fs.conf",
-        "@alpine_fstools//:debugfs",
-        "@alpine_fstools//:mke2fs",
-        "@alpine_fstools//:root",
+        "//test/env:debugfs",
+        "//test/env:mke2fs",
+        "//test/env:fstools_root",
     ],
     visibility = ["//test/qemu:__pkg__"],
 )
@@ -129,8 +129,8 @@ genrule(
     outs = ["rootfs-cthon04.ext4"],
     cmd = "$(location :mkrootfs) --flat $(location @debian//:flat) " +
           "--out $@ --size 768M " +
-          "--mke2fs $(location @alpine_fstools//:mke2fs) " +
-          "--debugfs $(location @alpine_fstools//:debugfs) " +
+          "--mke2fs $(location //test/env:mke2fs) " +
+          "--debugfs $(location //test/env:debugfs) " +
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
           "--source-date-epoch 1791275242 " +
           # An empty prefix names each by its basename: the binaries are generated
@@ -141,9 +141,9 @@ genrule(
     tools = [
         ":mkrootfs",
         "//third_party/e2fsprogs:mke2fs.conf",
-        "@alpine_fstools//:debugfs",
-        "@alpine_fstools//:mke2fs",
-        "@alpine_fstools//:root",
+        "//test/env:debugfs",
+        "//test/env:mke2fs",
+        "//test/env:fstools_root",
     ],
     visibility = ["//test/qemu:__pkg__"],
 )
@@ -157,14 +157,14 @@ py_test(
     size = "small",
     srcs = ["scripts/mkrootfs_test.py"],
     args = [
-        "$(location @alpine_fstools//:mke2fs)",
-        "$(location @alpine_fstools//:debugfs)",
+        "$(location //test/env:mke2fs)",
+        "$(location //test/env:debugfs)",
         "$(location //third_party/e2fsprogs:mke2fs.conf)",
     ],
     data = [
         "//third_party/e2fsprogs:mke2fs.conf",
-        "@alpine_fstools//:debugfs",
-        "@alpine_fstools//:mke2fs",
+        "//test/env:debugfs",
+        "//test/env:mke2fs",
     ],
     main = "scripts/mkrootfs_test.py",
     deps = [":mkrootfs_lib"],
@@ -213,12 +213,12 @@ sh_test(
     size = "small",
     srcs = ["scripts/ownership_test.sh"],
     args = [
-        "$(location @alpine_fstools//:debugfs)",
+        "$(location //test/env:debugfs)",
         "$(location :rootfs)",
     ],
     data = [
         ":rootfs",
-        "@alpine_fstools//:debugfs",
+        "//test/env:debugfs",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
@@ -238,11 +238,11 @@ py_test(
     args = [
         "$(location @debian//:flat)",
         "$(location :rootfs)",
-        "$(location @alpine_fstools//:debugfs)",
+        "$(location //test/env:debugfs)",
     ],
     data = [
         ":rootfs",
-        "@alpine_fstools//:debugfs",
+        "//test/env:debugfs",
         "@debian//:flat",
     ],
     main = "scripts/rootfs_invariant_test.py",
@@ -264,14 +264,14 @@ py_test(
     size = "small",
     srcs = ["scripts/rootfs_invariant_self_check.py"],
     args = [
-        "$(location @alpine_fstools//:mke2fs)",
-        "$(location @alpine_fstools//:debugfs)",
+        "$(location //test/env:mke2fs)",
+        "$(location //test/env:debugfs)",
         "$(location //third_party/e2fsprogs:mke2fs.conf)",
     ],
     data = [
         "//third_party/e2fsprogs:mke2fs.conf",
-        "@alpine_fstools//:debugfs",
-        "@alpine_fstools//:mke2fs",
+        "//test/env:debugfs",
+        "//test/env:mke2fs",
     ],
     main = "scripts/rootfs_invariant_self_check.py",
     deps = [

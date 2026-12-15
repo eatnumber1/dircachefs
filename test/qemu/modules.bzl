@@ -58,15 +58,15 @@ def modules_cpio(modules):
             name = name + "_cpio",
             testonly = 1,
             srcs = [
-                "//third_party/linux:package",
-                "//third_party/linux:vmlinuz",
+                "//test/env:kernel_package",
+                "//test/env:kernel",
             ],
             outs = [name + ".cpio.gz"],
             cmd = " ".join([
                 "$(location //test/qemu:mkmodules_bin)",
                 # The package's root directory is two levels above the image.
                 "--root \"$$(dirname \"$$(dirname \"$(location " +
-                "//third_party/linux:vmlinuz)\")\")\"",
+                "//test/env:kernel)\")\")\"",
                 "--out $@",
             ] + modules),
             tools = ["//test/qemu:mkmodules_bin"],

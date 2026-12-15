@@ -2571,7 +2571,7 @@ cc_test(
     srcs = ["test_needs_test.cc"],
     data = [
         "@xfstests//:scripts",
-        "@alpine_gawk//:gawk",
+        "//test/env:gawk",
         "//test/qemu:guest/xfstests.shard.awk",
         ":all_build_files",
         ":guest_test_sources",
@@ -2595,7 +2595,7 @@ cc_test(
         "TEST_NEEDS": "$(rootpath //test/qemu:test_needs.txt)",
         "TEST_NEEDS_FIT": "$(rootpath :test_needs_fit)",
         "TREE_ANCHOR": "$(rootpath //:tree_build)",
-        "XFSTESTS_GAWK": "$(rootpath @alpine_gawk//:gawk)",
+        "XFSTESTS_GAWK": "$(rootpath //test/env:gawk)",
         "XFSTESTS_SCRIPTS": "$(rootpaths @xfstests//:scripts)",
         "XFSTESTS_SHARD_AWK": "$(rootpath //test/qemu:guest/xfstests.shard.awk)",
     },

@@ -59,7 +59,7 @@ host_tools = rule(
     attrs = {
         "applets": attr.string_list(mandatory = True),
         "busybox": attr.label(
-            default = "@alpine_busybox//:root/bin/busybox.static",
+            default = "//test/env:busybox",
             allow_single_file = True,
         ),
     },

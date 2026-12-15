@@ -3,8 +3,8 @@
 
 Boots the shared dcfs QEMU initramfs (:initramfs_checked for the small and
 medium tiers, :initramfs for large and enormous; see initramfs_for) and test kernel
-(//third_party/linux:vmlinuz, Alpine's linux-virt) under the pinned, Bazel-built
-@alpine_qemu//:qemu_system_x86_64 (step 4.4), telling guest/init (via
+(//test/env:kernel, Alpine's linux-virt) under the pinned, Bazel-built
+//test/env:qemu_system (step 4.4), telling guest/init (via
 the dcfs_test= kernel command-line parameter) to run the given guest_script,
 found at /tests/<basename of guest_script>, in the archive of that script and
 the scripts it needs that the guest gets after the initramfs (scripts_cpio). See
@@ -213,10 +213,10 @@ def resolve_mem(mem, asan_mem, default, asan_default):
     return mem, asan_mem
 
 _UML_MKFS_DATA = [
-    "@alpine_fstools//:mke2fs",
+    "//test/env:mke2fs",
     "//third_party/e2fsprogs:mke2fs.conf",
-    "@alpine_fstools//:mkfs_xfs",
-    "@alpine_fstools//:mkfs_btrfs",
+    "//test/env:mkfs_xfs",
+    "//test/env:mkfs_btrfs",
 ]
 
 def uml_test_target(
@@ -301,13 +301,13 @@ def uml_test_target(
         ] + ([rootfs] if rootfs else []) + ([scripts] if scripts else []),
         args = [
             "--mke2fs",
-            "$(rootpath @alpine_fstools//:mke2fs)",
+            "$(rootpath //test/env:mke2fs)",
             "--mke2fs-conf",
             "$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
             "--mkfs-xfs",
-            "$(rootpath @alpine_fstools//:mkfs_xfs)",
+            "$(rootpath //test/env:mkfs_xfs)",
             "--mkfs-btrfs",
-            "$(rootpath @alpine_fstools//:mkfs_btrfs)",
+            "$(rootpath //test/env:mkfs_btrfs)",
             "--guest-init",
             "$(rootpath //test/qemu:guest/init)",
             "--guest-wrapper",
@@ -571,12 +571,12 @@ def qemu_test(
 
     ram_disks_data = ["//test/qemu:fstools_cpio"] if ram_disks else []
     ram_disks_args = ["--ram-disks", "$(location //test/qemu:fstools_cpio)"] if ram_disks else []
-    systemd_data = [systemd_image, "@alpine_qemu_img//:qemu_img"] if systemd_image else []
+    systemd_data = [systemd_image, "//test/env:qemu_img"] if systemd_image else []
     systemd_args = [
         "--systemd-image",
         "$(location " + systemd_image + ")",
         "--qemu-img",
-        "$(location @alpine_qemu_img//:qemu_img)",
+        "$(location //test/env:qemu_img)",
     ] if systemd_image else []
     boots_args = ["--boots", str(boots)] if boots > 1 else []
 
@@ -593,7 +593,7 @@ def qemu_test(
         systemd_image != None,
     )
     kernel_data = [
-        "//third_party/linux:vmlinuz",
+        "//test/env:kernel",
         modules_archive,
         scripts_archive,
     ]
@@ -602,36 +602,36 @@ def qemu_test(
         "$(location " + modules_archive + ")",
         "--scripts",
         "$(location " + scripts_archive + ")",
-        "$(location //third_party/linux:vmlinuz)",
+        "$(location //test/env:kernel)",
     ]
 
     # Step 4.4: the Alpine's QEMU and qboot ROM, passed explicitly --
     # run-qemu.sh does no host lookup of its own. See run-qemu.sh's usage
     # comment and test/qemu/README.md.
     qemu_data = [
-        "@alpine_qemu//:qemu_system_x86_64",
-        "@alpine_qemu//:root/usr/share/qemu/qboot.rom",
+        "//test/env:qemu_system",
+        "//test/env:qboot",
         # R3 (L5): the pinned mkfs tools for the scratch disks.
-        "@alpine_fstools//:mkfs_btrfs",
-        "@alpine_fstools//:mke2fs",
+        "//test/env:mkfs_btrfs",
+        "//test/env:mke2fs",
         "//third_party/e2fsprogs:mke2fs.conf",
-        "@alpine_fstools//:mkfs_xfs",
+        "//test/env:mkfs_xfs",
         "//test/qemu:host_tools",
         "//test/qemu:pressure_probe",
     ]
     qemu_args = [
         "--mke2fs",
-        "$(location @alpine_fstools//:mke2fs)",
+        "$(location //test/env:mke2fs)",
         "--mke2fs-conf",
         "$(location //third_party/e2fsprogs:mke2fs.conf)",
         "--mkfs-xfs",
-        "$(location @alpine_fstools//:mkfs_xfs)",
+        "$(location //test/env:mkfs_xfs)",
         "--mkfs-btrfs",
-        "$(location @alpine_fstools//:mkfs_btrfs)",
+        "$(location //test/env:mkfs_btrfs)",
         "--qemu",
-        "$(location @alpine_qemu//:qemu_system_x86_64)",
+        "$(location //test/env:qemu_system)",
         "--qboot",
-        "$(location @alpine_qemu//:root/usr/share/qemu/qboot.rom)",
+        "$(location //test/env:qboot)",
     ]
 
     mem, asan_mem = resolve_mem(mem, asan_mem, E2E_MEM, E2E_ASAN_MEM)

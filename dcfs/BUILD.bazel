@@ -1855,7 +1855,7 @@ TRACE_GROUP_FILTERS = {
         name = "dir_cache_fs_trace_%s_initramfs" % group,
         testonly = 1,
         srcs = [
-            "@alpine_busybox//:root/bin/busybox.static",
+            "//test/env:busybox",
             "//test/qemu:guest/init",
             "//test/qemu:guest/cost_lib.sh",
             "//test/qemu:cost_report",
@@ -1870,7 +1870,7 @@ TRACE_GROUP_FILTERS = {
             "$(location //test/qemu:scripts/mkinitramfs.sh)",
             "--unit",
             "$@",
-            "$(location @alpine_busybox//:root/bin/busybox.static)",
+            "$(location //test/env:busybox)",
             "$(location //test/qemu:guest/init)",
             "$(location //test/qemu:guest/cost_lib.sh)",
             "$(location :dir_cache_fs_test_bin)",
