@@ -87,7 +87,7 @@ request_op() {
 	"$@" >/dev/null 2>&1 || fail "$ro_name-runs" "$* failed"
 	# The command's own syscalls are counted by the time they return; its
 	# RELEASEs and RELEASEDIRs come after the closes, and are waited for.
-	testutil waitreleased "$DCFS_COUNTERS_FILE" "$DIR/$ro_name.before"
+	testutil waithandles "$DCFS_COUNTERS_FILE" "$DIR/$ro_name.before"
 	cp "$DCFS_COUNTERS_FILE" "$DIR/$ro_name.after"
 	request_delta "$DIR/$ro_name.before" "$DIR/$ro_name.after" >"$DIR/$ro_name.counts"
 	echo "  requests $ro_name: $(tr '\n' ' ' <"$DIR/$ro_name.counts")"

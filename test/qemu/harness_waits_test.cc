@@ -144,10 +144,10 @@ TEST_F(Waits, StraceOpWaitsForTheAttachLine) {
                {"SRC", "/src/t"},
                {"DB", "/cache/dcfs.db"},
                {"STRACE_TRACE", "all"},
-               {"STRACE_DIR", dir_ + "/ops"}});
-  // quiesce_daemon is not under test; the command checks the attach line.
+               {"STRACE_DIR", dir_ + "/ops"},
+               {"STRACE_COUNTERS", dir_ + "/counters"}});
   pid_t shell = Bash(
-      ". \"$LIB\" >/dev/null 2>&1; . \"$STRACE_LIB\"; quiesce_daemon() { :; };"
+      ". \"$LIB\" >/dev/null 2>&1; . \"$STRACE_LIB\";"
       " op() { grep -q attached \"$STRACE_DIR/late.err\" &&"
       " echo yes >\"$WORK/ran\"; }; strace_op late op",
       dir_ + "/out");
@@ -166,9 +166,10 @@ TEST_F(Waits, StraceOpSaysWhyStraceCouldNotAttach) {
                {"DB", "/cache/dcfs.db"},
                {"STRACE_TRACE", "all"},
                {"STRACE_DIR", dir_ + "/ops"},
+               {"STRACE_COUNTERS", dir_ + "/counters"},
                {"FAKE_MODE", "refuse"}});
   pid_t shell = Bash(
-      ". \"$LIB\" >/dev/null 2>&1; . \"$STRACE_LIB\"; quiesce_daemon() { :; };"
+      ". \"$LIB\" >/dev/null 2>&1; . \"$STRACE_LIB\";"
       " strace_op refused true",
       dir_ + "/out");
   EXPECT_NE(Reap(shell), 0);
@@ -188,10 +189,11 @@ TEST_F(Waits, StraceOpStopsStraceWhenItsWaitFails) {
                {"SRC", "/src/t"},
                {"DB", "/cache/dcfs.db"},
                {"STRACE_TRACE", "all"},
-               {"STRACE_DIR", dir_ + "/ops"}});
+               {"STRACE_DIR", dir_ + "/ops"},
+               {"STRACE_COUNTERS", dir_ + "/counters"}});
   pid_t shell = Bash(
       ". \"$LIB\" >/dev/null 2>&1; . \"$STRACE_LIB\";"
-      " quiesce_daemon() { :; }; strace_op broken true",
+      " strace_op broken true",
       dir_ + "/out");
   char c = 0;
   ASSERT_EQ(read(started, &c, 1), 1);    // strace runs, and can be stopped

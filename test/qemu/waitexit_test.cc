@@ -30,7 +30,7 @@
 // tools/testutil.h declares these for C only (a char * parameter).
 extern "C" int cmd_waitcount(char *const args[], int count);
 extern "C" int cmd_count(char *const args[], int count);
-extern "C" int cmd_waitreleased(char *const args[], int count);
+extern "C" int cmd_waithandles(char *const args[], int count);
 extern "C" int __real_pidfd_open(pid_t pid, unsigned int flags);
 extern "C" int __real_poll(struct pollfd *fds, nfds_t nfds, int timeout);
 
@@ -203,7 +203,7 @@ constexpr size_t kPipeChunk = 256;
 class Waiter {
  public:
   // `command` is a testutil subcommand of this file's tools: waitcount, count
-  // or waitreleased. Its stdout is on the pipe too (Stderr()).
+  // or waithandles. Its stdout is on the pipe too (Stderr()).
   explicit Waiter(const std::vector<std::string> &args,
                   int (*command)(char *const[], int) = cmd_waitcount) {
     int fds[2];
@@ -396,9 +396,9 @@ TEST_F(WaitcountTest, CountWithoutAKeyExitsTwo) {
   EXPECT_EQ(w.Exit(), 2);
 }
 
-// testutil waitreleased COUNTERS BEFORE: waits until every OPEN and OPENDIR
-// replied since BEFORE has its RELEASE and RELEASEDIR ended.
-class WaitreleasedTest : public WaitcountTest {
+// testutil waithandles COUNTERS BEFORE: waits until every OPEN, CREATE and
+// OPENDIR replied since BEFORE has its RELEASE and RELEASEDIR ended.
+class WaithandlesTest : public WaitcountTest {
  protected:
   void SetUp() override {
     WaitcountTest::SetUp();
@@ -413,23 +413,23 @@ class WaitreleasedTest : public WaitcountTest {
   std::string before_;
 };
 
-TEST_F(WaitreleasedTest, ComparesTheChangeSinceBefore) {
+TEST_F(WaithandlesTest, ComparesTheChangeSinceBefore) {
   WriteBefore(
       "request.OPEN 5\nended.RELEASE 3\nrequest.OPENDIR 2\n"
       "ended.RELEASEDIR 1\n");
   Write(
       "request.OPEN 7\nended.RELEASE 5\nrequest.OPENDIR 3\n"
       "ended.RELEASEDIR 2\n");
-  Waiter w({file_, before_}, cmd_waitreleased);
+  Waiter w({file_, before_}, cmd_waithandles);
   EXPECT_EQ(w.Exit(), 0);
 }
 
-TEST_F(WaitreleasedTest, EndsOnlyWhenBothPairsAreSettled) {
+TEST_F(WaithandlesTest, EndsOnlyWhenBothPairsAreSettled) {
   WriteBefore("request.OPEN 1\n");
   Write(
       "request.OPEN 3\nended.RELEASE 0\nrequest.OPENDIR 1\n"
       "ended.RELEASEDIR 0\n");
-  Waiter w({file_, before_}, cmd_waitreleased);
+  Waiter w({file_, before_}, cmd_waithandles);
   w.AwaitWaitingLine();
   Write(
       "request.OPEN 3\nended.RELEASE 2\nrequest.OPENDIR 1\n"
@@ -441,14 +441,39 @@ TEST_F(WaitreleasedTest, EndsOnlyWhenBothPairsAreSettled) {
   EXPECT_EQ(w.Exit(), 0);
 }
 
-TEST_F(WaitreleasedTest, AMissingBeforeFileIsAllZero) {
-  Write("request.OPEN 0\n");
-  Waiter w({file_, dir_ + "/none"}, cmd_waitreleased);
+TEST_F(WaithandlesTest, ACreateGetsARelease) {
+  WriteBefore("request.OPEN 1\nrequest.CREATE 1\nended.RELEASE 2\n");
+  Write(
+      "request.OPEN 2\nrequest.CREATE 3\nended.RELEASE 4\n"
+      "request.OPENDIR 0\nended.RELEASEDIR 0\n");
+  Waiter w({file_, before_}, cmd_waithandles);
+  w.AwaitWaitingLine();
+  // Three handles since BEFORE (one OPEN, two CREATEs), two released.
+  EXPECT_TRUE(w.Running());
+  Write(
+      "request.OPEN 2\nrequest.CREATE 3\nended.RELEASE 5\n"
+      "request.OPENDIR 0\nended.RELEASEDIR 0\n");
   EXPECT_EQ(w.Exit(), 0);
 }
 
-TEST_F(WaitreleasedTest, WithoutBeforeExitsTwo) {
-  Waiter w({file_}, cmd_waitreleased);
+TEST_F(WaithandlesTest, NodesWaitsForTheLookupsToBeForgotten) {
+  WriteBefore("request.OPEN 0\n");
+  Write("request.OPEN 0\nlookup_nodes 3\n");
+  Waiter w({file_, before_, "1"}, cmd_waithandles);
+  w.AwaitWaitingLine();
+  EXPECT_TRUE(w.Running());
+  Write("request.OPEN 0\nlookup_nodes 1\n");
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaithandlesTest, AMissingBeforeFileIsAllZero) {
+  Write("request.OPEN 0\n");
+  Waiter w({file_, dir_ + "/none"}, cmd_waithandles);
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaithandlesTest, WithoutBeforeExitsTwo) {
+  Waiter w({file_}, cmd_waithandles);
   EXPECT_EQ(w.Exit(), 2);
 }
 

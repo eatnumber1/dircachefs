@@ -208,22 +208,24 @@ counter_value() {
   awk -v k="$1" '$1 == k { v = $2 } END { print v + 0 }' "$STRACE_COUNTERS" 2>/dev/null || echo 0
 }
 
-# strace_op NAME COMMAND...: with the daemon (DAEMON_PID, SRC and DB set)
-# quiesced, attaches strace to it, runs COMMAND, waits for the daemon to go
-# idle again, detaches, and writes $STRACE_DIR/NAME.{raw,all,trace,counts}.
+# strace_op NAME COMMAND...: with the daemon (DAEMON_PID, SRC, DB and
+# STRACE_COUNTERS set)
+# at rest, attaches strace to it, runs COMMAND, waits for the daemon to settle
+# (handles released, STRACE_NODES lookups), detaches, and writes
+# $STRACE_DIR/NAME.{raw,all,trace,counts}.
 # Returns COMMAND's exit status (1 if strace never attached). The command's
 # own output goes to $STRACE_DIR/NAME.out.
 strace_op() {
   so_name=$1
   shift
   mkdir -p "$STRACE_DIR"
-  # F1536 slice 2: FORGET (forget-written, and the drop_caches before an op)
-  quiesce_daemon "$DAEMON_PID"
   rm -f "$STRACE_DIR/$so_name.raw"
-  if [ -n "${STRACE_COUNTERS:-}" ]; then
-    so_stmts=$(counter_value steps)
-    so_txns=$(counter_value transactions)
-  fi
+  # Every handle opened before is released: an earlier command's RELEASE
+  # must not land in this op's window.
+  testutil waithandles "$STRACE_COUNTERS" /dev/null
+  cp "$STRACE_COUNTERS" "$STRACE_DIR/$so_name.before"
+  so_stmts=$(counter_value steps)
+  so_txns=$(counter_value transactions)
   strace -f -y -e "trace=$STRACE_TRACE" -o "$STRACE_DIR/$so_name.raw" \
     -p "$DAEMON_PID" 2>"$STRACE_DIR/$so_name.err" &
   so_pid=$!
@@ -239,17 +241,18 @@ strace_op() {
   else
     so_rc=$?
   fi
-  # F1536 slice 2: FORGET (forget-written's command is a drop_caches)
-  quiesce_daemon "$DAEMON_PID"
+  # The RELEASEs of the handles COMMAND opened come after its closes, and
+  # the FORGETs of a drop_caches or an unlink after them: STRACE_NODES, when
+  # set, is the dcfs inodes the daemon holds a lookup for once they land.
+  testutil waithandles "$STRACE_COUNTERS" "$STRACE_DIR/$so_name.before" \
+    ${STRACE_NODES:+"$STRACE_NODES"}
   kill -TERM "$so_pid" 2>/dev/null || true
   wait "$so_pid" 2>/dev/null || true
   strace_reduce "$SRC" "$(dirname "$DB")" <"$STRACE_DIR/$so_name.raw" >"$STRACE_DIR/$so_name.all"
   strace_backing <"$STRACE_DIR/$so_name.all" >"$STRACE_DIR/$so_name.trace"
   strace_counts <"$STRACE_DIR/$so_name.all" >"$STRACE_DIR/$so_name.counts"
-  if [ -n "${STRACE_COUNTERS:-}" ]; then
-    echo "sql_stmts $(($(counter_value steps) - so_stmts))" >>"$STRACE_DIR/$so_name.counts"
-    echo "sql_txns $(($(counter_value transactions) - so_txns))" >>"$STRACE_DIR/$so_name.counts"
-  fi
+  echo "sql_stmts $(($(counter_value steps) - so_stmts))" >>"$STRACE_DIR/$so_name.counts"
+  echo "sql_txns $(($(counter_value transactions) - so_txns))" >>"$STRACE_DIR/$so_name.counts"
   return "$so_rc"
 }
 

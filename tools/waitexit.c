@@ -124,6 +124,26 @@ static int parse_pred(const char *text, struct count_pred *p) {
          parse_keyed(op + 2, strlen(op + 2), p->right, &p->right_base);
 }
 
+static long long counter_value(const char *text, const char *key);
+
+/* The sum of the counters of "A+B+..." (a key that has no '+' is one). */
+static long long counter_sum(const char *text, const char *keys) {
+  char part[256];
+  const char *plus;
+  long long total = 0;
+
+  while ((plus = strchr(keys, '+')) != NULL) {
+    size_t len = (size_t)(plus - keys);
+
+    if (len >= sizeof(part)) len = sizeof(part) - 1;
+    memcpy(part, keys, len);
+    part[len] = '\0';
+    total += counter_value(text, part);
+    keys = plus + 1;
+  }
+  return total + counter_value(text, keys);
+}
+
 static long long counter_value(const char *text, const char *key) {
   size_t klen = strlen(key);
   const char *line = text;
@@ -139,9 +159,9 @@ static long long counter_value(const char *text, const char *key) {
 }
 
 static int pred_holds(const char *text, const struct count_pred *p) {
-  long long v = counter_value(text, p->left) - p->left_base;
+  long long v = counter_sum(text, p->left) - p->left_base;
 
-  if (p->diff) return v == counter_value(text, p->right) - p->right_base;
+  if (p->diff) return v == counter_sum(text, p->right) - p->right_base;
   return p->at_least ? v >= p->n : v == p->n;
 }
 
@@ -173,22 +193,28 @@ int cmd_count(char *const args[], int count) {
   return 0;
 }
 
-/* waitreleased: waits until every OPEN and OPENDIR the daemon replied since
- * the counters file BEFORE has its RELEASE and RELEASEDIR ended. */
-int cmd_waitreleased(char *const args[], int count) {
+/* waithandles: waits until every OPEN, CREATE and OPENDIR the daemon
+ * replied since the counters file BEFORE has its RELEASE and RELEASEDIR
+ * ended. A failed OPEN or CREATE is counted in request.* and has no RELEASE:
+ * the wait is exact only where every one of them succeeded. A key of a
+ * predicate may be a sum "A+B". With NODES, lookup_nodes==NODES must hold too:
+ * the FORGETs after a drop_caches or an unlink. */
+int cmd_waithandles(char *const args[], int count) {
   static char before[1 << 20];
-  char file_pred[2][96];
-  char *wait_args[3];
+  char file_pred[2][128];
+  char *wait_args[4];
+  char nodes_pred[64];
 
-  if (count != 2) {
-    fprintf(stderr, "testutil waitreleased: usage: waitreleased FILE BEFORE\n");
+  if (count != 2 && count != 3) {
+    fprintf(stderr,
+            "testutil waithandles: usage: waithandles FILE BEFORE [NODES]\n");
     return 2;
   }
   read_counters(args[1], before, sizeof(before));
   snprintf(file_pred[0], sizeof(file_pred[0]),
-           "ended.RELEASE-%lld==request.OPEN-%lld",
+           "ended.RELEASE-%lld==request.OPEN+request.CREATE-%lld",
            counter_value(before, "ended.RELEASE"),
-           counter_value(before, "request.OPEN"));
+           counter_sum(before, "request.OPEN+request.CREATE"));
   snprintf(file_pred[1], sizeof(file_pred[1]),
            "ended.RELEASEDIR-%lld==request.OPENDIR-%lld",
            counter_value(before, "ended.RELEASEDIR"),
@@ -196,7 +222,11 @@ int cmd_waitreleased(char *const args[], int count) {
   wait_args[0] = args[0];
   wait_args[1] = file_pred[0];
   wait_args[2] = file_pred[1];
-  return cmd_waitcount(wait_args, 3);
+  if (count == 3) {
+    snprintf(nodes_pred, sizeof(nodes_pred), "lookup_nodes==%s", args[2]);
+    wait_args[3] = nodes_pred;
+  }
+  return cmd_waitcount(wait_args, count + 1);
 }
 
 int cmd_waitcount(char *const args[], int count) {

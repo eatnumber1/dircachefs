@@ -525,9 +525,10 @@ b$S"
 		fi
 	fi
 	# 4. what the database says, while the daemon is idle.
-	# F1536 slice 2: FORGET (the caches were dropped), and the RELEASEs of
-	# the CREATEs and failed OPENs above, which release_settled's
-	# ended.RELEASE == request.OPEN does not count.
+	# F1536: still a guess. The RELEASEs of the handles the operations above
+	# opened are the wait, but request.OPEN and request.CREATE also count the
+	# failed ones, which the kernel never releases: waithandles would hang.
+	# It needs the daemon to count the successful replies (ok.<OP>).
 	quiesce_daemon "$DAEMON_PID"
 	daemon_ok "$MODE-daemon-alive-after-errors"
 	# Every name the failed operations touched exists on the backing

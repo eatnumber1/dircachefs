@@ -210,7 +210,7 @@ strace_budget budget-create create
 # since the last close, and the FORGET gives the descriptor's place back
 # (close). Not "nothing" as plan step 26.3 guessed: the held fd is how the
 # statx costs no disk read, not a reason for no syscall.
-strace_op forget-written sh -c "sync; echo 3 >/proc/sys/vm/drop_caches"
+STRACE_NODES=0 strace_op forget-written drop_caches
 strace_golden forget-written forget-written <<'EOT'
 statx(backing)
 close(backing)
@@ -223,7 +223,7 @@ strace_budget budget-forget-written forget-written
 # refreshed (openat O_PATH, statx, close) and SettleUnlinkedFile reads the
 # child's attributes through the descriptor it holds (statx: nlink 0, so
 # the row goes) and closes it ("Row lifetime").
-strace_op unlink rm "$MNT/victim"
+STRACE_NODES=0 strace_op unlink rm "$MNT/victim"
 strace_golden unlink unlink <<'EOT'
 open_by_handle_at(backing)
 statx(backing)

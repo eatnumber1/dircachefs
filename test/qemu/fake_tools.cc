@@ -168,6 +168,10 @@ int Tar(const Environment &environment) {
 
 int Testutil(const Environment &environment,
              const std::vector<std::string> &args) {
+  // The counters wait is not the wait under test: it is the real one.
+  if (args[1] == "waithandles") {
+    return HandOver(ValueOf(environment, "TESTUTIL"), args);
+  }
   Append(environment, "waiting.log", "waiting " + args[1]);
   if (environment.Get("FAKE_TESTUTIL_FAIL").has_value()) {
     WaitForLine(environment, "FAKE_TESTUTIL_FAIL");  // the test says when

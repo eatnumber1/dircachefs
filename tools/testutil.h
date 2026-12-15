@@ -12,7 +12,7 @@ int cmd_waitexit(char *const pids[], int count);
 /* C only: //test/qemu:waitexit_test declares them for itself. */
 int cmd_waitcount(char *const args[], int count);
 int cmd_count(char *const args[], int count);
-int cmd_waitreleased(char *const args[], int count);
+int cmd_waithandles(char *const args[], int count);
 #endif
 
 #ifdef __cplusplus
