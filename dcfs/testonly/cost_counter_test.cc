@@ -374,6 +374,31 @@ TEST_F(CostCounterTest, LookupNodesIsTheBookkeepingsCountAtEachWrite) {
       ::absl_testing::IsOkAndHolds(::testing::HasSubstr("lookup_nodes 0\n")));
 }
 
+// root_lookups is the mount root's (nodeid 1) lookup count in the
+// bookkeeping at the moment of each write, 0 when it has none.
+TEST_F(CostCounterTest, RootLookupsIsTheRootsCountAtEachWrite) {
+  CostCounter counter(dir_, "c");
+  FakeBookkeeping fs;
+  constexpr events::Ino kRoot = 1;
+  constexpr events::Ino kOther = 2;
+  fs.lookups[kOther] = 1;
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("root_lookups 0\n"));
+  events::Request lookup{.op = events::Op::kLookup};
+  counter.CheckRequestBegin(ctx_, fs, lookup);
+  fs.lookups[kRoot] = 1;
+  counter.Replied(ctx_, 0);
+  EXPECT_THAT(
+      ReadFileToString(CountersPath()),
+      ::absl_testing::IsOkAndHolds(::testing::HasSubstr("root_lookups 1\n")));
+  counter.CheckRequestEnd(ctx_, fs, lookup);
+  EXPECT_THAT(counter.Text(), ::testing::HasSubstr("root_lookups 1\n"));
+  fs.lookups.clear();
+  counter.CheckDestroyed(ctx_, fs);
+  EXPECT_THAT(
+      ReadFileToString(CountersPath()),
+      ::absl_testing::IsOkAndHolds(::testing::HasSubstr("root_lookups 0\n")));
+}
+
 // A publish that fails leaves no file; the next end's write puts the step in
 // it.
 TEST_F(CostCounterTest, AFailedPublishLeavesNoFileAndTheNextEndWritesTheStep) {

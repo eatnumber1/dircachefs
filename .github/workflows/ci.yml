@@ -1534,6 +1534,13 @@ jobs:
         run: >-
           ./.github/ci/noisy.sh plain-kernel-facts-dio-${{ matrix.shard }}
           --targets=//test/qemu:kernel_facts_btrfs_dio_test
+      - name: Kernel facts on the mount root's lookup
+        # test/qemu/guest/kernel_facts_fuse_root_test.cc: a directory opened by
+        # handle makes the kernel look up the root, which it never forgets.
+        if: ${{ matrix.suite == 'plain' && matrix.fs == 'ext4' }}
+        run: >-
+          ./.github/ci/noisy.sh plain-kernel-facts-fuse-root-${{ matrix.shard }}
+          --targets=//test/qemu:kernel_facts_fuse_root_test
       - name: Kernel facts on discard and labels on ${{ matrix.fs }}
         # test/qemu/guest/kernel_facts_trim_label_test.cc: what FITRIM and the
         # label ioctls answer natively, which dcfs forwards them to give.

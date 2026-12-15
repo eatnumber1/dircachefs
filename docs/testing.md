@@ -745,6 +745,18 @@ returns at the natural commit, `WAIT_SYNC` of 0 does not wait for a running
 transaction, and no capability is needed
 (`docs/plan/notes/F1287-events.md`).
 
+The mount root's lookup
+(`test/qemu/guest/kernel_facts_fuse_root_test.cc`, two tests, a dcfs mount
+on ext4, `manual`, weekly in the `noisy` job's ext4 shard, `ci.yml`) pins that
+opening a directory by a file handle after a daemon restart makes the kernel
+send LOOKUP of the directory's `.` and of its `..` (the root), and that the
+kernel then never forgets the root while mounted: `lookup_nodes` stays at 1
+after every descriptor is closed and `drop_caches` 2 has run, and is 0 only
+once the filesystem is unmounted. The control, a plain `stat`, ends at 0. The
+exact waits on `lookup_nodes` count that one root lookup:
+`guest/fault_recover.sh` and `guest/fault_freeze.sh` now, `guest/crash.sh`
+with Main's next landing.
+
 ## Crash and fault testing
 
 Every item here runs in a guest. The oracle is nearly always the same: after

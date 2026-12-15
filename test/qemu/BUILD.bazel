@@ -2482,6 +2482,40 @@ qemu_cc_test(
     ],
 )
 
+# What the kernel does with the mount root when a directory is opened by a
+# file handle after a daemon restart (guest/kernel_facts_fuse_root_test.cc): it
+# sends a LOOKUP of ".." for the directory's parent, the root, and never
+# forgets the root while mounted, so the daemon's `lookup_nodes` stays at 1
+# after every descriptor is closed and the caches are dropped (exact waits on
+# `lookup_nodes` count that lookup: guest/fault_recover.sh and
+# guest/fault_freeze.sh now, guest/crash.sh with Main's next landing). Part of
+# the weekly kernel facts (.github/workflows/ci.yml), as the targets above are.
+qemu_cc_test(
+    name = "kernel_facts_fuse_root_test",
+    size = "small",
+    srcs = ["guest/kernel_facts_fuse_root_test.cc"],
+    # testutil: waitcount waits on the daemon's counters file.
+    data = ["//tools:testutil"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    # manual: as the kernel_facts tests.
+    tags = ["manual"],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/container:fixed_array",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 _SETID_DIFF_OPS = [
     "write",
     "fallocate",

@@ -8803,6 +8803,20 @@ TEST_F(DirCacheFSTest, CostCounterLookupNodesFollowsLookupsAndForgets) {
               HasSubstr(absl::StrCat("lookup_nodes ", before, "\n")));
 }
 
+// root_lookups is the root's own lookup count: a LOOKUP of ".." from a
+// top-level directory hands the kernel the root's entry and raises it by one;
+// a lookup of a child does not.
+TEST_F(DirCacheFSTest, CostCounterRootLookupsCountsDotDotOfATopLevelDirectory) {
+  Start();
+  auto [made, dir] = Mkdir(kRootInode, "d");
+  ASSERT_EQ(made.error, 0);
+  EXPECT_THAT(counter_.Text(), HasSubstr("root_lookups 0\n"));
+  ASSERT_EQ(Lookup(dir, "..").first.error, 0);
+  EXPECT_THAT(counter_.Text(), HasSubstr("root_lookups 1\n"));
+  ASSERT_EQ(Lookup(dir, "..").first.error, 0);
+  EXPECT_THAT(counter_.Text(), HasSubstr("root_lookups 2\n"));
+}
+
 // A request is counted when it begins (request.) and again when its work is
 // over (ended.): a waiter compares a RELEASE's two with its OPEN's.
 TEST_F(DirCacheFSTest, CostCounterEndedCountsCompletedRequests) {
