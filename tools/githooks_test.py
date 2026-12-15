@@ -49,16 +49,26 @@ class GitHooksTest(unittest.TestCase):
         result = self.commit_message(message)
         self.assertEqual(result.returncode, 0, result.stderr)
 
-    def through_bazel(self):
-        """A fake Bazel wrapper that logs its arguments and runs the checker."""
+    def through_bazel(self, fails=False):
+        """A fake Bazel wrapper: it logs its arguments, prints Bazel-like
+        noise, and runs the installer it was asked to build (or the checker,
+        for a run of //tools:commit_subjects); with `fails`, the build fails."""
         agents = self.repo / "tools/agents"
         agents.mkdir(parents=True, exist_ok=True)
         checker = Path(__file__).absolute().parent / "commit_subjects"
         (agents / "bazel_gate.py").write_text(
-            "import os, sys\n"
+            "import os, subprocess, sys\n"
             "open(%r, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+            "print('INFO: Streaming build results to: https://bb/inv/1',\n"
+            "      file=sys.stderr)\n"
+            "if %r:\n"
+            "    print('ERROR: the build broke', file=sys.stderr)\n"
+            "    sys.exit(1)\n"
+            "if '//tools:install_hooks' in sys.argv:\n"
+            "    sys.exit(subprocess.run([%r]).returncode)\n"
             "os.execv(%r, [%r, '--stdin-messages'])\n"
-            % (str(self.repo / "bazel.log"), str(checker), str(checker)),
+            % (str(self.repo / "bazel.log"), fails, self.installer,
+               str(checker), str(checker)),
             encoding="utf-8")
         return self.repo / "bazel.log"
 
@@ -73,26 +83,56 @@ class GitHooksTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertFalse(log.exists())
 
-    def test_missing_checker_runs_through_bazel(self):
-        log = self.through_bazel()
-        self.installed_checker().unlink()
+    def assert_installs_quietly_once(self, log):
+        # The checker is installed through Bazel, whose output is kept out of
+        # the commit's: only the hook's note is shown. The next commit takes
+        # the installed copy.
         result = self.commit_message("25.1: good\n\nCo-Authored-By: N/A\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("//tools:commit_subjects", log.read_text())
+        self.assertIn("commit-msg:", result.stderr)
+        self.assertNotIn("Streaming build results", result.stderr)
+        self.assertEqual(log.read_text().count("//tools:install_hooks"), 1)
         result = self.commit_message("25.1: bad\n\nBody.\n")
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("missing Co-Authored-By trailer", result.stderr)
+        self.assertEqual(log.read_text().count("\n"), 1)
 
-    def test_checker_older_than_its_source_runs_through_bazel(self):
+    def test_missing_checker_is_installed_through_bazel(self):
+        log = self.through_bazel()
+        self.installed_checker().unlink()
+        self.assert_installs_quietly_once(log)
+
+    def test_checker_older_than_its_source_is_installed_through_bazel(self):
         log = self.through_bazel()
         source = self.repo / "tools/commit_subjects.cc"
         source.write_text("// newer than the installed copy\n",
                           encoding="utf-8")
         installed = self.installed_checker()
         os.utime(installed, (1, 1))
+        self.assert_installs_quietly_once(log)
+
+    def test_the_guarded_checkout_runs_the_checker_without_installing(self):
+        # A plain install would point the guarded checkout's hooks back at the
+        # tree, away from the guard's copies: there the checker only runs.
+        subprocess.run([self.installer, "--guard-main"], cwd=self.repo,
+                       env=self.environ, check=True)
+        hooks = self.git("config", "core.hooksPath", check=True).stdout
+        log = self.through_bazel()
+        self.installed_checker().unlink()
+        self.git("checkout", "-q", "-b", "work", check=True)
         result = self.commit_message("25.1: good\n\nCo-Authored-By: N/A\n")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("//tools:commit_subjects", log.read_text())
+        self.assertNotIn("//tools:install_hooks", log.read_text())
+        self.assertEqual(
+            self.git("config", "core.hooksPath", check=True).stdout, hooks)
+
+    def test_a_failed_install_shows_bazel_and_refuses(self):
+        self.through_bazel(fails=True)
+        self.installed_checker().unlink()
+        result = self.commit_message("25.1: good\n\nCo-Authored-By: N/A\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("ERROR: the build broke", result.stderr)
 
     def test_rejects_message_without_co_author_trailer(self):
         # docs/style.md, Commit body: every commit names its co-author.
