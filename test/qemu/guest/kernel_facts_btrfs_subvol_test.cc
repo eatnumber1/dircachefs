@@ -61,6 +61,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::Each;
+using ::testing::ElementsAre;
 using ::testing::Eq;
 using ::testing::Field;
 using ::testing::IsEmpty;
@@ -154,6 +155,27 @@ int StatErrno(DirFd dir, std::string_view path) {
 
 absl::StatusOr<struct stat> StatAt(DirFd dir, std::string_view path) {
   return backing::Fstatat(dir, path, AT_SYMLINK_NOFOLLOW);
+}
+
+// Where an inode is: its st_dev and st_ino.
+using Place = std::pair<dev_t, ino_t>;
+
+Place PlaceOf(const struct stat &st) { return {st.st_dev, st.st_ino}; }
+
+// The place of the directory `dir`, then of each of `steps` directories
+// above it, each reached by openat(2) of ".." from the one before.
+absl::StatusOr<std::vector<Place>> UpFrom(const FileDescriptor &dir,
+                                          int steps) {
+  ASSIGN_OR_RETURN(struct stat of_dir, backing::Fstat(dir));
+  std::vector<Place> places = {PlaceOf(of_dir)};
+  FileDescriptor at;
+  for (int step = 0; step < steps; ++step) {
+    ASSIGN_OR_RETURN(at, backing::Openat(step == 0 ? dir : at, "..",
+                                         O_RDONLY | O_DIRECTORY));
+    ASSIGN_OR_RETURN(struct stat of_at, backing::Fstat(at));
+    places.push_back(PlaceOf(of_at));
+  }
+  return places;
 }
 
 // BTRFS_IOC_GET_SUBVOL_INFO on `fd`: the subvolume the inode is in
@@ -732,6 +754,56 @@ TEST_F(SubvolFactsTest, ANestedSubvolumeIsOneOfItsOwnRelativeToItsParent) {
           O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(struct stat of_opened, backing::Fstat(opened));
   EXPECT_EQ(of_opened.st_dev, of_b.st_dev);
+}
+
+// B9, for S3's nested subvolumes: ".." of b's root is a's root, inode 256 on
+// a's own st_dev (fs/btrfs/inode.c:btrfs_getattr gives root->anon_dev), and
+// a's ".." is the clone's root: fs/namei.c:follow_dotdot takes d_parent. b
+// opened by handle walks up the same, warm or with no dentry cached, when
+// fs/exportfs/expfs.c:exportfs_decode_fh_raw reconnects b through
+// fs/btrfs/export.c:btrfs_get_parent, which reads b's ROOT_BACKREF for a's
+// tree and dirid. The control, a plain directory in a, has a's root as "..".
+TEST_F(SubvolFactsTest, DotDotOfANestedSubvolumeIsItsParentsRoot) {
+  ASSERT_THAT(subvolumes_.Create(Src(), "a"), IsOk());
+  ASSERT_THAT(subvolumes_.Create(InSrc("a"), "b"), IsOk());
+  ASSERT_THAT(Mkdir(InSrc("a/plain")), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::Fstat(root_));
+  ASSERT_OK_AND_ASSIGN(struct stat of_a, StatAt(root_, "a"));
+  ASSERT_OK_AND_ASSIGN(struct stat of_b, StatAt(root_, "a/b"));
+  ASSERT_OK_AND_ASSIGN(struct stat of_plain, StatAt(root_, "a/plain"));
+  ASSERT_OK_AND_ASSIGN(SubvolInfo b, InfoAt(root_, "a/b"));
+  EXPECT_EQ(of_a.st_ino, BTRFS_FIRST_FREE_OBJECTID);
+  EXPECT_NE(of_a.st_dev, of_b.st_dev);
+  EXPECT_NE(of_a.st_dev, of_root.st_dev);
+  std::vector<Place> up_from_b = {PlaceOf(of_b), PlaceOf(of_a),
+                                  PlaceOf(of_root)};
+  Handle b_handle = Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, b.treeid, 0);
+
+  // Every descriptor is closed before the drop, so no dentry stays pinned.
+  {
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor plain,
+        backing::Openat(root_, "a/plain", O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(std::vector<Place> up_from_plain, UpFrom(plain, 1));
+    EXPECT_THAT(up_from_plain, ElementsAre(PlaceOf(of_plain), PlaceOf(of_a)));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor by_path,
+                         backing::Openat(root_, "a/b", O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(std::vector<Place> up_by_path, UpFrom(by_path, 2));
+    EXPECT_EQ(up_by_path, up_from_b);
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor by_handle,
+        backing::OpenByHandleAt(root_, b_handle.get(), O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(std::vector<Place> up_by_handle, UpFrom(by_handle, 2));
+    EXPECT_EQ(up_by_handle, up_from_b);
+  }
+
+  ASSERT_THAT(DropCaches(Src()), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor cold,
+      backing::OpenByHandleAt(root_, b_handle.get(), O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(std::vector<Place> up_cold, UpFrom(cold, 2));
+  EXPECT_EQ(up_cold, up_from_b);
 }
 
 // B9. A snapshot of `a` shows, where a/b (a subvolume) was, an empty
