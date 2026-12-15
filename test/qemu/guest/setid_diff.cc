@@ -20,6 +20,8 @@
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/falloc.h>
+#include <linux/posix_acl.h>
+#include <linux/posix_acl_xattr.h>
 #include <linux/prctl.h>
 #include <sched.h>
 #include <sys/socket.h>
@@ -130,6 +132,8 @@ std::string_view OpName(OpKind op) {
       return "otrunc";
     case OpKind::kChown:
       return "chown";
+    case OpKind::kSetAcl:
+      return "setacl";
   }
   return "unknown";
 }
@@ -433,6 +437,35 @@ absl::StatusOr<std::string> OTruncOutcome(std::string_view path) {
 absl::StatusOr<std::string> ChownOutcome(std::string_view path, uid_t uid) {
   return Outcome(backing::Fchownat(
       DirFd::Cwd(), path, uid, static_cast<gid_t>(-1), AT_SYMLINK_NOFOLLOW));
+}
+
+// The setacl cases' operation: the caller sets the access ACL
+// user::rw- group::rw- other::rw- (include/uapi/linux/posix_acl_xattr.h,
+// posix_acl.h (Linux v7.3-rc7)), a minimal ACL. It names no user or group,
+// so a user namespace that maps neither 1000 nor 2000 can still write it. It
+// is equivalent to a mode, so the file systems store no xattr and set the
+// mode's permission bits instead; setgid goes for a caller outside the
+// file's group without CAP_FSETID over it
+// (fs/posix_acl.c:posix_acl_update_mode, fs/inode.c:in_group_or_capable
+// (Linux v7.3-rc7)). Only the owner, or a holder of CAP_FOWNER, may set it.
+absl::StatusOr<std::string> SetAclOutcome(std::string_view path) {
+  // chosen: the three entries of a minimal ACL.
+  constexpr size_t kAclEntries = 3;
+  constexpr uint16_t kReadWrite = ACL_READ | ACL_WRITE;
+  constexpr auto kNoId = static_cast<uint32_t>(ACL_UNDEFINED_ID);
+  struct {
+    posix_acl_xattr_header header;
+    posix_acl_xattr_entry entries[kAclEntries];
+  } acl = {
+      .header = {.a_version = POSIX_ACL_XATTR_VERSION},
+      .entries = {{.e_tag = ACL_USER_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
+                  {.e_tag = ACL_GROUP_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
+                  {.e_tag = ACL_OTHER, .e_perm = kReadWrite, .e_id = kNoId}}};
+  return Outcome(backing::Setxattr(
+      path, "system.posix_acl_access",
+      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&acl),
+                               sizeof(acl)),
+      0));
 }
 
 // A version 2 file capability granting CAP_NET_RAW (struct vfs_cap_data in
@@ -1124,6 +1157,9 @@ absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
         return ChownOutcome(sides.op_path,
                             c.chown_uid.value_or(static_cast<uid_t>(-1)));
       });
+    case OpKind::kSetAcl:
+      return RunAsCaller(c.caller,
+                         [&] { return SetAclOutcome(sides.op_path); });
   }
   return InternalErrorBuilder() << "no such operation";
 }

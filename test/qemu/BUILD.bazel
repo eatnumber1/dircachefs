@@ -2598,6 +2598,7 @@ _SETID_DIFF_OPS = [
     "truncate",
     "otrunc",
     "chown",
+    "setacl",
 ]
 
 # The differential setid harness (guest/setid_diff.h): every operation of

@@ -84,6 +84,9 @@ enum class OpKind {
   kTruncate,       // truncate(2) to 4 bytes
   kOTrunc,         // open(O_WRONLY | O_TRUNC) and close
   kChown,          // lchown(path, -1, -1), the caller's
+  // setxattr(2) of system.posix_acl_access to the minimal ACL u::rw,g::rw,o::rw
+  // (setid_diff.cc's SetAclOutcome)
+  kSetAcl,
 };
 
 // Each operation target links exactly one selector implementation.

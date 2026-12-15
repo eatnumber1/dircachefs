@@ -1257,6 +1257,62 @@ TEST(SetidFactsTest, AChmodOfTheSetidBitsAloneLeavesTheAccessAclAsItWas) {
   EXPECT_EQ(Mode(path), "6664");
 }
 
+// The access ACL user::rw- group::rw- other::rw-, a minimal one
+// (include/uapi/linux/posix_acl_xattr.h, posix_acl.h (Linux v7.3-rc7)): it
+// names no user or group, and is equivalent to the permission bits 0666.
+absl::Status SetMinimalAcl(std::string_view path) {
+  // chosen: the three entries of a minimal ACL.
+  constexpr size_t kAclEntries = 3;
+  constexpr uint16_t kReadWrite = ACL_READ | ACL_WRITE;
+  constexpr auto kNoId = static_cast<uint32_t>(ACL_UNDEFINED_ID);
+  struct {
+    posix_acl_xattr_header header;
+    posix_acl_xattr_entry entries[kAclEntries];
+  } acl = {
+      .header = {.a_version = POSIX_ACL_XATTR_VERSION},
+      .entries = {{.e_tag = ACL_USER_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
+                  {.e_tag = ACL_GROUP_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
+                  {.e_tag = ACL_OTHER, .e_perm = kReadWrite, .e_id = kNoId}}};
+  return backing::Setxattr(
+      path, "system.posix_acl_access",
+      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&acl),
+                               sizeof(acl)),
+      0);
+}
+
+// Setting an access ACL clears setgid as a chmod does, by
+// posix_acl_update_mode's in_group_or_capable (fs/posix_acl.c, fs/inode.c
+// (Linux v7.3-rc7)): for a caller outside the file's group without
+// CAP_FSETID, root included, and for no one else. dcfs's backing setxattr
+// must decide it so, with the caller's CAP_FSETID (caller_capabilities_test's
+// AnAccessAclClearsSetgidAsNativelyForRoot). The minimal ACL is stored as no
+// xattr: the file systems set the permission bits instead.
+TEST(SetidFactsTest, AnAccessAclClearsSetgidOutsideTheGroupWithoutCapFsetid) {
+  std::string without = Path(Native(), "acl-nofsetid-2666");
+  std::string holder = Path(Native(), "acl-root-2666");
+  std::string in_group = Path(Native(), "acl-nofsetid-group0-2666");
+  ASSERT_THAT(MakeFile(without, 0, 2000, 02666), IsOk());
+  ASSERT_THAT(MakeFile(holder, 0, 2000, 02666), IsOk());
+  ASSERT_THAT(MakeFile(in_group, 0, 0, 02666), IsOk());
+  EXPECT_EQ(ResultWithout(CAP_FSETID, [&] { return SetMinimalAcl(without); }),
+            "ok");
+  EXPECT_EQ(ResultAs([&] { return SetMinimalAcl(holder); }, std::nullopt),
+            "ok");
+  EXPECT_EQ(ResultWithout(CAP_FSETID, [&] { return SetMinimalAcl(in_group); }),
+            "ok");
+  EXPECT_EQ(Mode(without), "666");
+  EXPECT_EQ(Mode(holder), "2666");
+  EXPECT_EQ(Mode(in_group), "2666");
+  for (const std::string &path : {without, holder, in_group}) {
+    // A size of 0 asks only for the value's size (getxattr(2)).
+    EXPECT_EQ(
+        Result(backing::Getxattr(path, "system.posix_acl_access", nullptr, 0)
+                   .status()),
+        "ENODATA")
+        << path;
+  }
+}
+
 // ---------------------------------------------------------------------------
 // The user namespace and /proc
 //
@@ -2175,6 +2231,26 @@ std::string RequestRecord(std::string_view opcode_name, uint32_t flags) {
   return absl::StrCat(opcode_name, " ", absl::StrJoin(names, "|"));
 }
 
+// What a RecordingFuseServer's INIT reply grants beyond the protocol's
+// defaults, and the group of its file. A flag the kernel does not offer is
+// recorded as a failure.
+struct RecordingGrants {
+  // FUSE_HANDLE_KILLPRIV_V2, as dcfs's reply grants it (DirCacheFS::Init),
+  // which also gives the superblock SB_NOSEC
+  // (fs/fuse/inode.c:process_init_reply (Linux v7.3-rc7)).
+  bool handle_killpriv_v2 = false;
+  // FUSE_POSIX_ACL, as dcfs's reply grants it: the kernel enforces ACLs, and
+  // an ACL's set asks whether setgid goes (fs/fuse/acl.c:fuse_set_acl (Linux
+  // v7.3-rc7)).
+  bool posix_acl = false;
+  // FUSE_SETXATTR_EXT, which dcfs's reply does not grant: a SETXATTR carries
+  // the whole fuse_setxattr_in, its setxattr_flags included
+  // (fs/fuse/xattr.c:fuse_setxattr (Linux v7.3-rc7)).
+  bool setxattr_ext = false;
+  // The served file's group; its owner is root.
+  gid_t file_gid = 0;
+};
+
 // A FUSE server, on a thread of its own, of a root directory holding one
 // regular file, both root's. It records each READ, WRITE and FSYNC with the
 // flags the kernel sent (Take), and each xattr request, SETATTR, MKNOD and
@@ -2185,14 +2261,10 @@ class RecordingFuseServer {
  public:
   // Mounts the server at `mountpoint`, an empty directory, with the FUSE
   // mount options `options` (",default_permissions": none if empty) after
-  // the device's. `handle_killpriv_v2`: its INIT reply grants
-  // FUSE_HANDLE_KILLPRIV_V2, as dcfs's does (DirCacheFS::Init), which also
-  // gives the superblock SB_NOSEC (fs/fuse/inode.c:process_init_reply,
-  // Linux v7.3-rc7); a kernel that does not offer it is recorded as a
-  // failure.
+  // the device's, granting `grants` in its INIT reply.
   static absl::StatusOr<std::unique_ptr<RecordingFuseServer>> Mount(
       std::string mountpoint, std::string_view options = "",
-      bool handle_killpriv_v2 = false) {
+      RecordingGrants grants = {}) {
     RETURN_IF_ERROR(Mkdir(mountpoint));
     ASSIGN_OR_RETURN(FileDescriptor device,
                      backing::Openat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
@@ -2200,7 +2272,7 @@ class RecordingFuseServer {
     RETURN_IF_ERROR(
         backing::Mount("recording-fact", mountpoint, "fuse", 0, data.c_str()));
     return std::unique_ptr<RecordingFuseServer>(new RecordingFuseServer(
-        std::move(mountpoint), std::move(device), handle_killpriv_v2));
+        std::move(mountpoint), std::move(device), grants));
   }
 
   RecordingFuseServer(const RecordingFuseServer &) = delete;
@@ -2258,10 +2330,10 @@ class RecordingFuseServer {
 
  private:
   RecordingFuseServer(std::string mountpoint, FileDescriptor device,
-                      bool handle_killpriv_v2)
+                      RecordingGrants grants)
       : mountpoint_(std::move(mountpoint)),
         device_(std::move(device)),
-        handle_killpriv_v2_(handle_killpriv_v2),
+        grants_(grants),
         serving_([this] { Serve(); }) {}
 
   void Record(std::string record) {
@@ -2287,6 +2359,39 @@ class RecordingFuseServer {
     if ((in.valid & FATTR_UID) != 0) absl::StrAppend(&what, " uid ", in.uid);
     if ((in.valid & FATTR_GID) != 0) absl::StrAppend(&what, " gid ", in.gid);
     if ((in.valid & FATTR_SIZE) != 0) absl::StrAppend(&what, " size ", in.size);
+    return what;
+  }
+
+  // Grants `flag` (named `name`) in `out` where `wanted`, recording a
+  // failure if the kernel's INIT `in` does not offer it.
+  void Grant(const fuse_init_in &in, bool wanted, uint32_t flag,
+             std::string_view name, fuse_init_out &out) {
+    if (!wanted) return;
+    if ((in.flags & flag) == 0) {
+      Record(absl::StrCat("the kernel offers no ", name));
+    }
+    out.flags |= flag;
+  }
+
+  // "SETXATTR user.k": the name a SETXATTR sets, and where the INIT reply
+  // granted FUSE_SETXATTR_EXT, its setxattr_flags ("SETXATTR
+  // system.posix_acl_access setxattr_flags 1"). Without the grant the
+  // request carries the old, shorter fuse_setxattr_in, which has no room
+  // for them (FUSE_COMPAT_SETXATTR_IN_SIZE, fs/fuse/xattr.c:fuse_setxattr
+  // (Linux v7.3-rc7)): its body is that, the name and its NUL, and the value,
+  // or the record says how long it was.
+  std::string SetxattrRecord(std::span<const char> body) const {
+    auto in = BodyAs<fuse_setxattr_in>(body);
+    size_t header_size =
+        grants_.setxattr_ext ? sizeof(in) : FUSE_COMPAT_SETXATTR_IN_SIZE;
+    std::string_view name =
+        NameAt(body.subspan(std::min(body.size(), header_size)));
+    std::string what = absl::StrCat("SETXATTR ", name);
+    if (grants_.setxattr_ext) {
+      absl::StrAppend(&what, " setxattr_flags ", in.setxattr_flags);
+    } else if (body.size() != header_size + name.size() + 1 + in.size) {
+      absl::StrAppend(&what, " of ", body.size(), " bytes");
+    }
     return what;
   }
 
@@ -2359,7 +2464,7 @@ class RecordingFuseServer {
     return value;
   }
 
-  static fuse_attr AttrOf(uint64_t node) {
+  fuse_attr AttrOf(uint64_t node) const {
     fuse_attr attr = {};
     attr.ino = node;
     attr.nlink = 1;
@@ -2368,6 +2473,7 @@ class RecordingFuseServer {
       attr.mode = kRecordedRootMode;
     } else {
       attr.mode = kRecordedFileMode;
+      attr.gid = grants_.file_gid;
       attr.size = kRecordedFileSize;
     }
     return attr;
@@ -2386,12 +2492,11 @@ class RecordingFuseServer {
         out.max_readahead = in.max_readahead;
         out.max_write = kMaxWrite;
         out.time_gran = 1;
-        if (handle_killpriv_v2_) {
-          if ((in.flags & FUSE_HANDLE_KILLPRIV_V2) == 0) {
-            Record("the kernel offers no FUSE_HANDLE_KILLPRIV_V2");
-          }
-          out.flags |= FUSE_HANDLE_KILLPRIV_V2;
-        }
+        Grant(in, grants_.handle_killpriv_v2, FUSE_HANDLE_KILLPRIV_V2,
+              "FUSE_HANDLE_KILLPRIV_V2", out);
+        Grant(in, grants_.posix_acl, FUSE_POSIX_ACL, "FUSE_POSIX_ACL", out);
+        Grant(in, grants_.setxattr_ext, FUSE_SETXATTR_EXT, "FUSE_SETXATTR_EXT",
+              out);
         Reply(header, &out, sizeof(out));
         return;
       }
@@ -2431,14 +2536,7 @@ class RecordingFuseServer {
         return;
       }
       case FUSE_SETXATTR:
-        // Without FUSE_SETXATTR_EXT, which the INIT reply does not grant,
-        // the name follows the old, shorter fuse_setxattr_in
-        // (fs/fuse/xattr.c:fuse_setxattr).
-        RecordChecked(
-            header,
-            absl::StrCat("SETXATTR ",
-                         NameAt(body.subspan(std::min<size_t>(
-                             body.size(), FUSE_COMPAT_SETXATTR_IN_SIZE)))));
+        RecordChecked(header, SetxattrRecord(body));
         Reply(header, nullptr, 0);
         return;
       case FUSE_REMOVEXATTR:
@@ -2575,7 +2673,7 @@ class RecordingFuseServer {
 
   const std::string mountpoint_;
   const FileDescriptor device_;
-  const bool handle_killpriv_v2_;
+  const RecordingGrants grants_;
   absl::Mutex mutex_;
   std::vector<std::string> records_ ABSL_GUARDED_BY(mutex_);
   std::vector<std::string> checked_ ABSL_GUARDED_BY(mutex_);
@@ -2717,11 +2815,10 @@ TEST(FuseRequestFactsTest, AChangeRemovesTheCapabilityThroughTheMountFirst) {
   for (const auto &[change, name, request] : cases) {
     // A server of its own for each: its file is a new inode, never found
     // without a capability, so it is not S_NOSEC and the kernel asks.
-    ASSERT_OK_AND_ASSIGN(
-        std::unique_ptr<RecordingFuseServer> server,
-        RecordingFuseServer::Mount(
-            Path(TestTmp(), absl::StrCat("cap_first_", name)), kAsDcfsMounts,
-            /*handle_killpriv_v2=*/true));
+    ASSERT_OK_AND_ASSIGN(std::unique_ptr<RecordingFuseServer> server,
+                         RecordingFuseServer::Mount(
+                             Path(TestTmp(), absl::StrCat("cap_first_", name)),
+                             kAsDcfsMounts, {.handle_killpriv_v2 = true}));
     server->GiveCapability();
     std::string file = server->File();
     ASSERT_EQ(Capability(file), "cap") << request;
@@ -2958,6 +3055,55 @@ TEST(FuseCheckedCapabilityFactsTest,
   EXPECT_THAT(server->TakeChecked("IOCTL"),
               ElementsAre("IOCTL FS_IOC_FSGETXATTR by 0",
                           "IOCTL FS_IOC_SETFLAGS by 0"));
+}
+
+// ---------------------------------------------------------------------------
+// An access ACL's setgid removal through FUSE
+//
+// Under FUSE_POSIX_ACL the kernel asks, before it sends an ACL's SETXATTR,
+// whether the caller is outside the file's group and lacks CAP_FSETID over it
+// (in_group_or_capable), as a native set would clear setgid then, and says so
+// with FUSE_SETXATTR_ACL_KILL_SGID (fs/fuse/acl.c:fuse_set_acl). The flag
+// lives in fuse_setxattr_in's setxattr_flags, which the request carries only
+// to a server that granted FUSE_SETXATTR_EXT: to any other the kernel sends
+// the old, shorter struct (fs/fuse/xattr.c:fuse_setxattr; all Linux
+// v7.3-rc7). dcfs grants FUSE_POSIX_ACL and not FUSE_SETXATTR_EXT (whose flag
+// libfuse 3.18.2 would not hand over anyway: lib/fuse_lowlevel.c:
+// _do_setxattr), so its backing setxattr has to decide setgid with the
+// caller's CAP_FSETID itself (backing.cc's AsCallerWithCapFsetidOf).
+// ---------------------------------------------------------------------------
+
+// The setxattr_flags bit of the removal (include/uapi/linux/fuse.h:
+// FUSE_SETXATTR_ACL_KILL_SGID (Linux v7.3-rc7)), as SetxattrRecord prints it.
+constexpr std::string_view kAclKillSgid = "setxattr_flags 1";
+
+TEST(FuseAclFactsTest, TheAclKillSgidFlagReachesOnlyAServerWithSetxattrExt) {
+  static_assert(FUSE_SETXATTR_ACL_KILL_SGID == 1);
+  constexpr std::string_view kAclSet = "SETXATTR system.posix_acl_access";
+  for (bool setxattr_ext : {false, true}) {
+    SCOPED_TRACE(setxattr_ext ? "with setxattr_ext" : "without setxattr_ext");
+    // The served file is of group 2000, which root (group 0) is not in.
+    ASSERT_OK_AND_ASSIGN(
+        std::unique_ptr<RecordingFuseServer> server,
+        RecordingFuseServer::Mount(
+            Path(TestTmp(), setxattr_ext ? "acl_ext" : "acl_compat"),
+            kAsDcfsMounts,
+            {.posix_acl = true,
+             .setxattr_ext = setxattr_ext,
+             .file_gid = kSharedGroup}));
+    std::string file = server->File();
+    auto set = [&] { return SetMinimalAcl(file); };
+    EXPECT_EQ(ResultWithout(CAP_FSETID, set), "ok");
+    EXPECT_EQ(ResultAs(set, std::nullopt), "ok");
+    std::string without_fsetid = absl::StrCat(kAclSet, " by 0");
+    std::string with_fsetid = without_fsetid;
+    if (setxattr_ext) {
+      without_fsetid = absl::StrCat(kAclSet, " ", kAclKillSgid, " by 0");
+      with_fsetid = absl::StrCat(kAclSet, " setxattr_flags 0 by 0");
+    }
+    EXPECT_THAT(server->TakeChecked("SETXATTR"),
+                ElementsAre(without_fsetid, with_fsetid));
+  }
 }
 
 // ---------------------------------------------------------------------------

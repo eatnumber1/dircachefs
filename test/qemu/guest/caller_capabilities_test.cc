@@ -10,6 +10,8 @@
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/fs.h>  // FS_IOC_*, FS_*_FL, struct fsxattr
+#include <linux/posix_acl.h>
+#include <linux/posix_acl_xattr.h>
 #include <linux/prctl.h>
 #include <sched.h>
 // include-cleaner looks for RENAME_* in <stdio.h>, not <cstdio>.
@@ -1973,6 +1975,133 @@ TEST(CallerCapabilitiesTest, ARootWithoutCapFsetidKeepsSetIdOnXfsThroughDcfs) {
                          "ok ctime later 0:0 755, through dcfs ",
                          HoldsAllBut(CAP_FSETID),
                          "ok ctime later 0:0 6755, backing 0:0 6755"));
+}
+
+// The access ACL user::rw- group::rw- other::rw-, a minimal one
+// (include/uapi/linux/posix_acl_xattr.h, posix_acl.h (Linux v7.3-rc7)). It
+// names no user or group, so the root of a user namespace that maps neither
+// can write it. ext4, xfs and btrfs store it as no xattr: it sets the mode's
+// permission bits alone.
+absl::Status SetMinimalAcl(std::string_view path) {
+  // chosen: the three entries of a minimal ACL.
+  constexpr size_t kAclEntries = 3;
+  constexpr uint16_t kReadWrite = ACL_READ | ACL_WRITE;
+  constexpr auto kNoId = static_cast<uint32_t>(ACL_UNDEFINED_ID);
+  struct {
+    posix_acl_xattr_header header;
+    posix_acl_xattr_entry entries[kAclEntries];
+  } acl = {
+      .header = {.a_version = POSIX_ACL_XATTR_VERSION},
+      .entries = {{.e_tag = ACL_USER_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
+                  {.e_tag = ACL_GROUP_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
+                  {.e_tag = ACL_OTHER, .e_perm = kReadWrite, .e_id = kNoId}}};
+  return backing::Setxattr(
+      path, "system.posix_acl_access",
+      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&acl),
+                               sizeof(acl)),
+      0);
+}
+
+absl::StatusOr<std::string> SetMinimalAclOutcome(std::string_view base) {
+  return Outcome(SetMinimalAcl(base));
+}
+
+// A setgid file without group execute, of root and of group 2000, or of
+// group 0, root's own.
+constexpr Made kSetgidOfGroup2000 = {.uid = 0, .gid = 2000, .mode = 02666};
+constexpr Made kSetgidOfGroup0 = {.uid = 0, .gid = 0, .mode = 02666};
+
+// Setting an access ACL clears setgid for a caller outside the file's group
+// without CAP_FSETID over it (fs/posix_acl.c:posix_acl_update_mode (Linux
+// v7.3-rc7)). FUSE's own verdict never reaches dcfs (FuseAclFactsTest), so
+// the backing setxattr must decide with the caller's CAP_FSETID. Root
+// without it, outside group 2000, loses setgid; root holding it keeps it;
+// root without it in the file's group keeps it, the group alone deciding.
+TEST(CallerCapabilitiesTest, AnAccessAclClearsSetgidAsNativelyForRoot) {
+  CaseDirs dirs = {
+      .native = Native(), .mounted = std::string(kMnt), .src = Src()};
+  EXPECT_EQ(
+      AsRootWithoutBothWays("acl_root_without_fsetid", CAP_FSETID,
+                            kSetgidOfGroup2000, SetMinimalAclOutcome, Owner,
+                            dirs),
+      absl::StrCat("native ", HoldsAllBut(CAP_FSETID),
+                   "ok 0:2000 666, through dcfs ", HoldsAllBut(CAP_FSETID),
+                   "ok 0:2000 666, backing 0:2000 666"));
+  EXPECT_EQ(
+      AsRootWithoutBothWays("acl_root", kDropsNone, kSetgidOfGroup2000,
+                            SetMinimalAclOutcome, Owner, dirs),
+      absl::StrCat("native ", HoldsAllBut(kDropsNone),
+                   "ok 0:2000 2666, through dcfs ", HoldsAllBut(kDropsNone),
+                   "ok 0:2000 2666, backing 0:2000 2666"));
+  EXPECT_EQ(
+      AsRootWithoutBothWays("acl_root_without_fsetid_in_group", CAP_FSETID,
+                            kSetgidOfGroup0, SetMinimalAclOutcome, Owner, dirs),
+      absl::StrCat("native ", HoldsAllBut(CAP_FSETID),
+                   "ok 0:0 2666, through dcfs ", HoldsAllBut(CAP_FSETID),
+                   "ok 0:0 2666, backing 0:0 2666"));
+}
+
+// The root of a user namespace holds CAP_FSETID over a file only where the
+// namespace maps the file's owner and group
+// (kernel/capability.c:capable_wrt_inode_uidgid (Linux v7.3-rc7)): one that
+// maps uid and gid 0 alone loses setgid on root's file of group 2000 when it
+// sets an access ACL, and one that maps group 2000 too keeps it, natively and
+// through dcfs, where both arrive as uid 0.
+TEST(CallerCapabilitiesTest,
+     AnAccessAclClearsSetgidAsNativelyInAUserNamespace) {
+  for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+    ASSERT_THAT(Make(kSetgidOfGroup2000, Path(dir, "userns-acl")), IsOk());
+    ASSERT_THAT(Make(kSetgidOfGroup2000, Path(dir, "usernsmapped-acl")),
+                IsOk());
+  }
+  auto set_both = [](std::string_view name) -> absl::StatusOr<std::string> {
+    return absl::StrCat(Outcome(SetMinimalAcl(Path(Native(), name))), " ",
+                        Outcome(SetMinimalAcl(Path(kMnt, name))));
+  };
+  EXPECT_THAT(InUserNamespace("0 0 1", [&] { return set_both("userns-acl"); }),
+              IsOkAndHolds("ok ok"));
+  EXPECT_THAT(InUserNamespace("0 0 1\n2000 2000 1\n",
+                              [&] { return set_both("usernsmapped-acl"); }),
+              IsOkAndHolds("ok ok"));
+  EXPECT_EQ(absl::StrCat(Owner(Path(Native(), "userns-acl")), ", ",
+                         Owner(Path(kMnt, "userns-acl")), ", ",
+                         Owner(Path(Src(), "userns-acl"))),
+            "0:2000 666, 0:2000 666, 0:2000 666");
+  EXPECT_EQ(absl::StrCat(Owner(Path(Native(), "usernsmapped-acl")), ", ",
+                         Owner(Path(kMnt, "usernsmapped-acl")), ", ",
+                         Owner(Path(Src(), "usernsmapped-acl"))),
+            "0:2000 2666, 0:2000 2666, 0:2000 2666");
+}
+
+// An object unlinked with no open file, held by an O_PATH descriptor alone,
+// is one of dcfs's removed objects, whose setxattr dcfs serves through the
+// descriptor it kept (DirCacheFS::Setxattr): root without CAP_FSETID loses
+// setgid there as natively.
+TEST(CallerCapabilitiesTest,
+     AnAccessAclOnARemovedObjectClearsSetgidAsNatively) {
+  std::vector<FileDescriptor> held;
+  for (std::string_view dir : {std::string_view(Native()), kMnt}) {
+    std::string path = Path(dir, "acl-removed");
+    ASSERT_THAT(Make(kSetgidOfGroup2000, path), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::open(path, O_PATH));
+    held.push_back(std::move(fd));
+    ASSERT_THAT(syscalls::unlink(path), IsOk());
+  }
+  EXPECT_THAT(
+      AsRootWithout(CAP_FSETID,
+                    [&]() -> absl::StatusOr<std::string> {
+                      std::string done;
+                      for (const FileDescriptor &fd : held) {
+                        absl::StrAppend(
+                            &done, Outcome(SetMinimalAcl(ProcFdPath(fd))), " ");
+                      }
+                      return done;
+                    }),
+      IsOkAndHolds(absl::StrCat(HoldsAllBut(CAP_FSETID), "ok ok ")));
+  for (size_t i = 0; i < held.size(); ++i) {
+    ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(held[i]));
+    EXPECT_EQ(st.st_mode & kModeBits, 0666u) << (i == 0 ? "native" : "mount");
+  }
 }
 
 // A decided limit (russ, 2026-12-12; docs/design.md, "Caller credentials",

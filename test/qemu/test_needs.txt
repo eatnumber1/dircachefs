@@ -453,6 +453,7 @@
 //test/qemu:setid_diff_test_btrfs_fallocate | module_btrfs | the modules bundle has btrfs
 //test/qemu:setid_diff_test_btrfs_otrunc | module_btrfs | the modules bundle has btrfs
 //test/qemu:setid_diff_test_btrfs_punch | module_btrfs | the modules bundle has btrfs
+//test/qemu:setid_diff_test_btrfs_setacl | module_btrfs | the modules bundle has btrfs
 //test/qemu:setid_diff_test_btrfs_truncate | module_btrfs | the modules bundle has btrfs
 //test/qemu:setid_diff_test_btrfs_write | module_btrfs | the modules bundle has btrfs
 //test/qemu:setid_diff_test_btrfs_zero | module_btrfs | the modules bundle has btrfs
@@ -461,6 +462,7 @@
 //test/qemu:setid_diff_test_xfs_fallocate | module_xfs | the modules bundle has xfs
 //test/qemu:setid_diff_test_xfs_otrunc | module_xfs | the modules bundle has xfs
 //test/qemu:setid_diff_test_xfs_punch | module_xfs | the modules bundle has xfs
+//test/qemu:setid_diff_test_xfs_setacl | module_xfs | the modules bundle has xfs
 //test/qemu:setid_diff_test_xfs_truncate | module_xfs | the modules bundle has xfs
 //test/qemu:setid_diff_test_xfs_write | module_xfs | the modules bundle has xfs
 //test/qemu:setid_diff_test_xfs_zero | module_xfs | the modules bundle has xfs

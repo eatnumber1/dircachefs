@@ -11995,6 +11995,25 @@ TEST_F(DirCacheFSTest,
   EXPECT_EQ(after.st_mode, before.st_mode);
 }
 
+// A SETXATTR of a removed object reads the object's ids only for the access
+// ACL, whose set decides setgid by them: any other name makes no StatFd.
+TEST_F(DirCacheFSTest, SetxattrOfARemovedFileReadsItsIdsOnlyForTheAccessAcl) {
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held_fd,
+                       backing::Openat(DirFd::Cwd(), Path("f"), O_PATH));
+  ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
+
+  CountBackingCalls stat_fd("StatFd");
+  observers_->Add(&stat_fd);
+  EXPECT_EQ(Setxattr(f, "user.k", "v").error, 0);
+  observers_->Remove(&stat_fd);
+  EXPECT_EQ(stat_fd.count, 0);
+}
+
 // A readdir's population has the lookup's interruption point before its
 // reads. Interrupted there, a readdir of an uncached empty directory (whose
 // population has no probe batch) replies EINTR without opening it.

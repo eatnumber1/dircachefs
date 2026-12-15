@@ -60,6 +60,7 @@
 //test/qemu:setid_diff_lib_fallocate
 //test/qemu:setid_diff_lib_otrunc
 //test/qemu:setid_diff_lib_punch
+//test/qemu:setid_diff_lib_setacl
 //test/qemu:setid_diff_lib_truncate
 //test/qemu:setid_diff_lib_write
 //dcfs:syslog_sink_test_bin
