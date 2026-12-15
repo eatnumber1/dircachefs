@@ -283,12 +283,14 @@ C4. **Propagation.**
   the host is not in the clone.
 - (b) Without the `mount_setattr`, at 6.18 such a mount is not in the
   clone either: `fs/pnode.c:need_secondary` skips a mount in an anonymous
-  namespace (`is_anon_ns`). That skip appears first at Linux v6.16; v6.8,
-  v6.12 and v6.15 have no such check (`propagate_one`).
-- So on 6.12 the window between `open_tree` and `mount_setattr` is real.
-  F1346 (b)(ii) asked for it. The test asserts by kernel release
-  (`//dcfs:kernel_release`): not propagated from 6.16 on, propagated
-  before. See Q1.
+  namespace (`is_anon_ns`), from Linux v6.16. Before v6.15,
+  `fs/pnode.h:IS_MNT_NEW` (v6.9 to v6.14) counted a mount in an anonymous
+  namespace as new, and `fs/pnode.c:propagate_one` skipped it. Linux v6.15
+  alone narrowed `IS_MNT_NEW` to `!(m)->mnt_ns` without the later skip
+  (commit 064fe6e233e8, then 3b5260d12b1f at v6.16).
+- So the window between `open_tree` and `mount_setattr` is real on 6.15
+  only. F1346 (b)(ii) asked for it. The test asserts by kernel release:
+  propagated on 6.15, not otherwise. See Q1.
 
 C5. **Umount of the original with the clone held.**
 - `umount` of SOURCE's own mount succeeds while only the clone is held:
@@ -686,11 +688,11 @@ B1-B9, btrfs vdb).
   directory's, so a warm stat or listing never touches the disk.
 - Q4 stays open until S5c.
 
-Q1. **Kernels before 6.16 propagate into the clone in a short window.**
+Q1. **Linux 6.15 propagates into the clone in a short window.**
 Between `open_tree` and `mount_setattr`, a mount made below SOURCE in the
-host can be copied into the clone on Linux before 6.16 (C4; the supported
-minimum is 6.9, and 6.12 is planned). From 6.16 the kernel never does
-this. Choices:
+host can be copied into the clone on Linux 6.15 only (C4; corrected by
+S1's review: 6.9 to 6.14 and 6.16 on never do this). The private
+namespace russ chose closes it on 6.15 too. Choices:
 - (a) Keep `IsBoundary`'s mount-id check as a guard: such a mount shows
   as a refusal with an ERROR naming the race and telling the administrator
   to restart dcfs. It is cheap and stays sound.
