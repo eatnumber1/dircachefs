@@ -301,6 +301,21 @@ TEST_F(RunTest, TotalsWritesTheVariablesAndPrintsTheCountMismatch) {
                   AllOf(HasSubstr("STATES=2\n"), HasSubstr("VIOLATIONS=1\n"))));
 }
 
+TEST_F(RunTest, TotalsPrintsTheFailOfTheModelCheckWhenAStateViolatesIt) {
+  std::string variables = absl::StrCat(::testing::TempDir(), "/model.vars");
+  std::string bad =
+      File("model_bad.results",
+           {Line(1, "state-1", "lost", "20", "20", 31, 33, 60, 0)});
+  EXPECT_EQ(Run({"totals", variables, "1", bad}), 0) << err_.str();
+  EXPECT_THAT(out_.str(),
+              HasSubstr("TEST crash-states-allowed-by-the-model FAIL (1 "
+                        "violations, listed above)"));
+  std::string good = File("model_good.results",
+                          {Line(1, "state-1", "ok", "5", "5", 0, 0, 9, 0)});
+  EXPECT_EQ(Run({"totals", variables, "1", good}), 0) << err_.str();
+  EXPECT_THAT(out_.str(), testing::Not(HasSubstr("FAIL")));
+}
+
 TEST_F(RunTest, AFileThatCannotBeReadIsRefused) {
   EXPECT_EQ(Run({"failures", absl::StrCat(::testing::TempDir(), "/nope")}), 1);
   EXPECT_THAT(err_.str(), HasSubstr("cannot read"));

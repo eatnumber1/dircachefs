@@ -912,13 +912,13 @@ for flush in $FLUSHES; do
 	EXPECTED=$((EXPECTED + 1 + es_taken))
 	REMAINING=$((REMAINING - es_taken))
 	[ "$REMAINING" -lt 0 ] && REMAINING=0
-	# Once, on the first epoch of the script with two ordinary writes or
-	# more: our log-apply of the whole epoch must leave the disk replay-log
-	# leaves (same bytes), or the states judged are not the log's.
+	# Once, on the first epoch with two ordinary writes or more (any epoch:
+	# the recording's timer commits decide which of the script's have them):
+	# our log-apply of the whole epoch must leave the disk replay-log leaves
+	# (same bytes), or the states judged are not the log's.
 	cross=0
-	if [ "$CROSS_DONE" = 0 ] && [ "$IN_SCRIPT" = 1 ] && [ "$es_ord" -ge 2 ]; then
-		cross=1
-		CROSS_DONE=1
+	if [ "$CROSS_DONE" = 0 ] && [ "$es_ord" -ge 2 ]; then
+		cross=1 CROSS_DONE=1
 		"$DMSETUP" create --noudevsync "$SNAP" \
 			--table "0 $SECTORS snapshot $REPLAY_DEV $COW_DEV N 8" &&
 			"$CS" log-apply "$LOG_DEV" "/dev/mapper/$SNAP" $(seq "$flush" $((next - 1))) &&
@@ -936,6 +936,7 @@ for flush in $FLUSHES; do
 	fi
 	e=$((e + 1))
 done
+[ "$CROSS_DONE" = 1 ] || fail log-apply-agrees-with-replay-log "no epoch has two ordinary writes"
 set -- $(bounds "$N" "$N")
 SEQ=99999999 RESULTS=$WORK/results.full
 check_state full-log "$1" "$2" "$3"

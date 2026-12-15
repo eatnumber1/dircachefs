@@ -379,6 +379,10 @@ int RunJudgeSummary(const std::vector<std::string> &args, std::ostream &out,
     out << "TEST judge-states FAIL (judged " << summary.states
         << " states, the replay took " << expected << ")\n";
   }
+  if (summary.violations > 0) {
+    out << "TEST crash-states-allowed-by-the-model FAIL (" << summary.violations
+        << " violations, listed above)\n";
+  }
   Print(SummaryLines(summary), out);
   if (absl::Status written =
           testonly::WriteStringToFile(args[1], ShellAssignments(summary));
