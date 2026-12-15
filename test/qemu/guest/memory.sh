@@ -23,7 +23,12 @@
 #     over half the tree and a drop, a find over the OTHER half and a drop
 #     must add at most half of what the first half added (if FORGET left
 #     the first half's entries in the map, the second half would add its
-#     own on top, about as much again, and the test fails).
+#     own on top, about as much again, and the test fails). Plain builds
+#     only: under ASan the allocator hands memory back in steps (about
+#     twenty runs: the first half added 5968 to 6288 KiB, the second 608
+#     to 3852, and the half bound failed three; ten plain runs added 544
+#     or 548 KiB every time), so it is skipped there.
+# The verdicts are judged by memory_verdicts (guest/memory_verdicts.h).
 # bytes_per_inode and the RSS at each step are printed.
 #
 # Under ASan dcfs also runs with the allocator's quarantine off
@@ -139,35 +144,9 @@ sleep 2
 rss_bd=$(rss_kb)
 echo "memory.sh: RSS KiB: fresh=$rss_m first-half=$rss_a dropped=$rss_ad second-half=$rss_b dropped=$rss_bd"
 
-grew=$((rssf - rss0))
-bytes_per_inode=$((grew * 1024 / ENTRIES))
-echo "memory.sh: bytes per referenced inode: $bytes_per_inode (find added ${grew} KiB for $ENTRIES entries)"
-
-if [ "$grew" -gt $((ENTRIES / 100)) ]; then
-	pass find-grows-rss
-else
-	fail find-grows-rss "RSS grew only ${grew} KiB over $ENTRIES entries"
-fi
-
-if [ "$ASAN" -eq 1 ]; then
-	skip bytes-per-inode "ASan: $bytes_per_inode bytes per entry depends on the sanitizer's allocator, not asserted"
-elif [ "$bytes_per_inode" -le "$BYTES_PER_INODE_LIMIT" ]; then
-	pass bytes-per-inode
-else
-	fail bytes-per-inode "$bytes_per_inode bytes per entry (limit $BYTES_PER_INODE_LIMIT)"
-fi
-
-# Everything the second half adds on top of the first drop is sqlite page
-# cache and allocator noise; if FORGET left entries in the map the second
-# half would add its own, about what the first half added. Half of that
-# growth is the limit.
-first_growth=$((rss_a - rss_m))
-second_growth=$((rss_bd - rss_ad))
-if [ "$((second_growth * 2))" -le "$first_growth" ]; then
-	pass second-tree
-else
-	fail second-tree "second half added ${second_growth} KiB after the first drop; the first half added ${first_growth} KiB (limit: half): FORGET does not release per-inode state"
-fi
+# The verdicts are /bin/memory_verdicts's (guest/memory_verdicts.h).
+/bin/memory_verdicts "$ASAN" "$ENTRIES" "$((rssf - rss0))" "$BYTES_PER_INODE_LIMIT" \
+	"$rss_m" "$rss_a" "$rss_ad" "$rss_bd" || FAILED=1
 
 # Reclaim evicts the kernel's cached inodes and dentries, and so sends FORGETs
 # the find phases above did not ask for: the RSS figures would measure the

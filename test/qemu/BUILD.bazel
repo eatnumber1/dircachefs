@@ -192,6 +192,7 @@ config_setting(
         "@alpine_strace//:root",  # step 26.3: /usr/bin/strace and musl
         "@alpine_dmsetup//:root",  # step 11.1: /sbin/dmsetup and libdevmapper
         ":sibylfs_report",  # guest/sibylfs.sh's verdicts
+        ":memory_verdicts",  # guest/memory.sh's verdicts
         "//third_party/sibylfs:fs_test_check",  # step 12.18b
         "//third_party/sibylfs:fs_test_posix",
         "//third_party/sibylfs:test_suite",
@@ -1268,6 +1269,47 @@ qemu_cc_test(
         "@absl//absl/strings",
         "@absl//absl/time",
         "@googletest//:gtest_main",
+    ],
+)
+
+# What guest/memory.sh says of its measurements (guest/memory_verdicts.h): a
+# pure function of the numbers, so that a host test gives it made-up ones.
+cc_library(
+    name = "memory_verdicts_lib",
+    testonly = 1,
+    srcs = ["guest/memory_verdicts.cc"],
+    hdrs = ["guest/memory_verdicts.h"],
+    deps = ["@absl//absl/strings"],
+)
+
+cc_test(
+    name = "memory_verdicts_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/memory_verdicts_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":memory_verdicts_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The program guest/memory.sh runs after its measurements
+# (/bin/memory_verdicts), statically linked as :sibylfs_report is.
+cc_binary(
+    name = "memory_verdicts",
+    testonly = 1,
+    visibility = ["//visibility:public"],
+    srcs = ["guest/memory_verdicts_main.cc"],
+    features = select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkopts = ["-Wl,--strip-all"],
+    deps = [
+        ":memory_verdicts_lib",
+        "@absl//absl/strings",
     ],
 )
 
@@ -3749,6 +3791,12 @@ qemu_test_matrix(
     expected_skips_asan = {
         "bytes-per-inode": (
             "ASan: bytes per entry depend on the allocator, not asserted"
+        ),
+        # Twenty ASan runs: the first half added 5968 to 6288 KiB, the
+        # second 608 to 3852, in allocator steps; the half bound failed
+        # three. Ten plain runs added 544 or 548 KiB every time.
+        "second-tree": (
+            "ASan: the halves' growth moves in allocator steps, not asserted"
         ),
     },
     # What ships is what is measured (step 26.2): the checking build's full

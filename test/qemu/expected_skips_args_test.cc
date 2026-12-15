@@ -48,7 +48,7 @@ std::string LabelOf(const std::string &args, const std::string &needle) {
 
 TEST(ExpectedSkipsArgsTest, UnderAsanTheListHoldsTheAsanNamesToo) {
   const std::string memory = Args("ARGS_MEMORY");
-  EXPECT_EQ(LabelOf(memory, "\"--expected-skips=bytes-per-inode\""),
+  EXPECT_EQ(LabelOf(memory, "\"--expected-skips=bytes-per-inode,second-tree\""),
             "Label(\"//test/qemu:asan_build\")")
       << memory;
   EXPECT_EQ(LabelOf(memory, "\"--expected-skips=\""),
