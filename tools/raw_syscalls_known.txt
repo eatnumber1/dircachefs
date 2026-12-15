@@ -15,7 +15,7 @@ test/qemu/flight_check_binaries_test.cc 4
 test/qemu/flight_check_main.cc 2
 test/qemu/guest_margin_test.cc 2
 test/qemu/gzip_unpacked_size_main.cc 2
-test/qemu/harness_waits_test.cc 29
+test/qemu/harness_waits_test.cc 26
 test/qemu/idle_helpers_test.cc 4
 test/qemu/ltp_locks_initramfs_test.cc 2
 test/qemu/make_scripts_archive.cc 2
@@ -33,9 +33,9 @@ test/qemu/run_qemu_shards_test.cc 11
 test/qemu/run_qemu_skips_test.cc 4
 test/qemu/run_qemu_verdict_cc_test.cc 3
 test/qemu/spawn.cc 6
-test/qemu/strace_budget_test.cc 12
+test/qemu/strace_budget_test.cc 1
 test/qemu/stress_checks_test.cc 1
-test/qemu/stub_stack_test.cc 24
+test/qemu/stub_stack_test.cc 17
 test/qemu/testdata/cov_fork_fixture.cc 3
 test/qemu/uml_guest.cc 6
 test/qemu/uml_runner.cc 28

@@ -29,6 +29,7 @@ using ::testing::Not;
 constexpr pid_t kRecorder = 70;
 constexpr int kHungPid = 90;
 constexpr int kKhvcdPid = 30;
+constexpr int kBusyPid = 91;
 
 std::string Filter() { return FlightSchedSwitchFilter(kRecorder); }
 
@@ -41,7 +42,7 @@ TEST(FlightFilterTest, KeepsTheHungTasksSwitchToTheConsoleDriver) {
 }
 
 TEST(FlightFilterTest, DropsABusyTasksSwitchToTheConsoleDriver) {
-  SwitchFields event = {.prev_pid = 91,
+  SwitchFields event = {.prev_pid = kBusyPid,
                         .next_pid = kKhvcdPid,
                         .prev_comm = "run",
                         .next_comm = "khvcd"};
@@ -58,7 +59,7 @@ TEST(FlightFilterTest, KeepsTheHungTasksSwitchToTheRecorder) {
 
 TEST(FlightFilterTest, KeepsAnOrdinarySwitch) {
   SwitchFields event = {.prev_pid = kHungPid,
-                        .next_pid = 91,
+                        .next_pid = kBusyPid,
                         .prev_comm = std::string(kFlightHungComm),
                         .next_comm = "run"};
   EXPECT_THAT(FilterAdmits(Filter(), event), IsOkAndHolds(true));

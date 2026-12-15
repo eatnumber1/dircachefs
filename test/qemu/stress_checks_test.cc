@@ -8,11 +8,11 @@
 // rejected with the check's own FAIL line; identical trees and good logs
 // pass. The functions run under the guest's busybox (applets first on PATH).
 // Environment, from BUILD.bazel: BUSYBOX, LIB_SH, STRESS_LIB, TESTUTIL.
-#include <stdlib.h>
 #include <sys/wait.h>
 
+#include <cstddef>
 #include <filesystem>
-#include <optional>
+#include <memory>
 #include <regex>
 #include <string>
 #include <utility>
@@ -29,6 +29,8 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/busybox_shell.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace dcfs {
 namespace {
@@ -81,7 +83,12 @@ class StressChecksTest : public testing::Test {
              "find",   "grep",     "head", "ln",    "md5sum", "mkdir",
              "mkfifo", "rm",       "sed",  "seq",   "sh",     "sort",
              "tail",   "touch",    "tr",   "uniq",  "wc"}));
-    shell_.emplace(std::move(shell));
+    shell_ = std::make_unique<testonly::BusyboxShell>(std::move(shell));
+    ASSERT_OK_AND_ASSIGN(testonly::Environment environment,
+                         testonly::EnvironmentOfThisProcess());
+    lib_sh_ = environment.Get("LIB_SH").value_or("");
+    stress_lib_ = environment.Get("STRESS_LIB").value_or("");
+    testutil_ = fs::absolute(environment.Get("TESTUTIL").value_or("")).string();
   }
 
   // Makes the work directory's tree `name` as kMakeTree does, then runs
@@ -102,19 +109,17 @@ class StressChecksTest : public testing::Test {
   // The verdict lines ("TEST <name> PASS|FAIL ...") of the check `command`
   // run with the real libraries.
   std::string Verdict(const std::vector<std::string> &command) {
-    std::vector<std::string> args = {getenv("LIB_SH"), getenv("STRESS_LIB")};
+    std::vector<std::string> args = {lib_sh_, stress_lib_};
     args.insert(args.end(), command.begin(), command.end());
-    absl::StatusOr<std::string> out =
-        shell_->Output(absl::StrCat(kStat, R"(
+    absl::StatusOr<std::string> out = shell_->Output(
+        absl::StrCat(kStat, R"(
 FAILED=0
 . "$1" >/dev/null 2>&1 || true
 . "$2"
 shift 2
 "$@" 2>&1 | grep "^TEST " || true
 )"),
-                       args,
-                       {{"TESTUTIL", fs::absolute(getenv("TESTUTIL")).string()},
-                        {"TMPDIR", shell_->work()}});
+        args, {{"TESTUTIL", testutil_}, {"TMPDIR", shell_->work()}});
     EXPECT_THAT(out, absl_testing::IsOk());
     return out.ok() ? *out : "";
   }
@@ -146,7 +151,19 @@ shift 2
     ExpectReject("same", what, {"stress_same_tree", "same", P("a"), P(name)});
   }
 
-  std::optional<testonly::BusyboxShell> shell_;
+  // Each of aread and awrite, and one io_uring operation, must succeed once:
+  // fsstress quietly drops the io_uring operations when io_uring_queue_init
+  // fails, and the verdict names what is missing. `good` is a log every check
+  // passes.
+  void ExpectEachAsyncOperationRequired(const std::string &good);
+
+  // A negative result is minus the errno: res=-5 is an EIO.
+  void ExpectAFailedAsyncOperationRejected(const std::string &good);
+
+  std::unique_ptr<testonly::BusyboxShell> shell_;
+  std::string lib_sh_;
+  std::string stress_lib_;
+  std::string testutil_;
 };
 
 TEST_F(StressChecksTest, IdenticalTreesPass) {
@@ -159,7 +176,7 @@ TEST_F(StressChecksTest, AFileDifferingInOneByteIsRejected) {
   // One byte of one file, the size unchanged.
   ExpectTreeRejected(
       "bytes", "a file differing in one byte",
-      absl::StrCat("printf 'hellp\\n' >\"$dir/f\"", kSameMtimes));
+      absl::StrCat(R"(printf 'hellp\n' >"$dir/f")", kSameMtimes));
 }
 
 TEST_F(StressChecksTest, ADifferingModeIsRejected) {
@@ -190,8 +207,7 @@ TEST_F(StressChecksTest, AFileWithAnExtraXattrIsRejected) {
   Tree("a");
   Tree("xattr");
   absl::StatusOr<testonly::ShellRun> set =
-      shell_->Sh("\"$1\" setxattr \"$2/f\" user.k v",
-                 {fs::absolute(getenv("TESTUTIL")), P("xattr")},
+      shell_->Sh(R"("$1" setxattr "$2/f" user.k v)", {testutil_, P("xattr")},
                  testonly::ShellCapture::kOutput);
   ASSERT_THAT(set, absl_testing::IsOk());
   ASSERT_TRUE(WIFEXITED(set->wait_status) && WEXITSTATUS(set->wait_status) == 0)
@@ -217,7 +233,7 @@ TEST_F(StressChecksTest, AFifoWhereAFileWasIsRejected) {
 
 TEST_F(StressChecksTest, TwoEmptyTreesAreRejected) {
   absl::StatusOr<testonly::ShellRun> made =
-      shell_->Sh("mkdir \"$1\" \"$2\"", {P("empty1"), P("empty2")},
+      shell_->Sh(R"(mkdir "$1" "$2")", {P("empty1"), P("empty2")},
                  testonly::ShellCapture::kOutput);
   ASSERT_THAT(made, absl_testing::IsOk());
   ASSERT_TRUE(WIFEXITED(made->wait_status) &&
@@ -242,13 +258,17 @@ TEST_F(StressChecksTest, FsxVerdicts) {
                {"fsx_verdict", "fsx", P("fsx_empty"), "2500"});
 }
 
-// The fsstress -v lines of 100 operations of each of seven kinds, each line
-// made by `line(i, op)`.
+// Operations of each kind in a log, and the bytes an asynchronous one moves.
+constexpr int kOperationsPerKind = 100;
+constexpr int kAsyncBytes = 4096;
+
+// The fsstress -v lines of kOperationsPerKind operations of each of seven
+// kinds, each line made by `line(i, op)`.
 template <typename Line>
 std::string StressLog(Line line) {
   std::string log;
-  for (int i = 1; i <= 100; ++i) {
-    for (const char *op :
+  for (int i = 1; i <= kOperationsPerKind; ++i) {
+    for (std::string_view op :
          {"creat", "mkdir", "link", "symlink", "rename", "unlink", "write"}) {
       absl::StrAppend(&log, line(i, op), "\n");
     }
@@ -260,10 +280,11 @@ std::string StressLog(Line line) {
 // awrite (libaio) and uring_read (io_uring), each with "(res=<result>)" before
 // a last number that is not the operation's; half of them read 0 bytes.
 std::string AsyncLines(int i) {
-  int res = i % 2 * 4096;
-  return absl::StrCat("0/", i, ": aread f", i, " [0,4096(res=", res, ")] 0\n",
-                      "0/", i, ": awrite f", i, " [0,4096(res=", res, ")] 0\n",
-                      "0/", i, ": uring_read f", i, " [0, 4096(res=", res,
+  int res = i % 2 * kAsyncBytes;
+  return absl::StrCat("0/", i, ": aread f", i, " [0,", kAsyncBytes,
+                      "(res=", res, ")] 0\n", "0/", i, ": awrite f", i, " [0,",
+                      kAsyncBytes, "(res=", res, ")] 0\n", "0/", i,
+                      ": uring_read f", i, " [0, ", kAsyncBytes, "(res=", res,
                       ")] 0\n");
 }
 
@@ -277,23 +298,9 @@ std::string Lines(const std::string &log, Keep keep) {
   return absl::StrCat(absl::StrJoin(kept, "\n"), "\n");
 }
 
-TEST_F(StressChecksTest, FsstressVerdicts) {
-  std::string good = StressLog([](int i, const char *op) {
-    return absl::StrCat("0/", i, ": ", op, " f", i, " 0");
-  });
-  for (int i = 1; i <= 100; ++i) absl::StrAppend(&good, AsyncLines(i));
-  Write("ss_good", good);
-  Write("ss_bad", "fsstress: out of memory\n");
-  ExpectPass("ss", {"fsstress_verdict", "ss", P("ss_good"), "80"});
-  ExpectReject("ss", "an fsstress log with too few operations",
-               {"fsstress_verdict", "ss", P("ss_good"), "101"});
-  ExpectReject("ss", "an fsstress log with no operations",
-               {"fsstress_verdict", "ss", P("ss_bad"), "1"});
-
-  // Each of aread and awrite, and one io_uring operation, must succeed once:
-  // fsstress quietly drops the io_uring operations when io_uring_queue_init
-  // fails, and the verdict names what is missing.
-  for (const std::string op : {"aread", "awrite", "uring_read"}) {
+void StressChecksTest::ExpectEachAsyncOperationRequired(
+    const std::string &good) {
+  for (std::string op : {"aread", "awrite", "uring_read"}) {
     std::string marker = absl::StrCat(": ", op, " ");
     Write("ss_no_op", Lines(good, [&](std::string_view line) {
             return !absl::StrContains(line, marker);
@@ -306,6 +313,49 @@ TEST_F(StressChecksTest, FsstressVerdicts) {
     EXPECT_THAT(Verdict(command), HasSubstr(named))
         << "the verdict does not name " << op;
   }
+}
+
+void StressChecksTest::ExpectAFailedAsyncOperationRejected(
+    const std::string &good) {
+  constexpr std::string_view kResult = "res=";
+  for (std::string op : {"aread", "awrite", "uring_read", "uring_write"}) {
+    std::string log =
+        op == "uring_write"
+            ? absl::StrReplaceAll(good, {{" uring_read ", " uring_write "}})
+            : good;
+    std::string marker = absl::StrCat(": ", op, " ");
+    std::vector<std::string> lines = absl::StrSplit(log, '\n');
+    for (std::string &line : lines) {
+      if (!absl::StrContains(line, marker)) continue;
+      size_t at = line.find(kResult);
+      size_t end = line.find(')', at);
+      line.replace(at + kResult.size(), end - at - kResult.size(), "-5");
+    }
+    Write("ss_var", absl::StrJoin(lines, "\n"));
+    std::vector<std::string> command = {"fsstress_verdict", "ss", P("ss_var"),
+                                        "1"};
+    ExpectReject("ss", absl::StrCat("an fsstress log with a failed ", op),
+                 command);
+    EXPECT_THAT(Verdict(command), HasSubstr("EIO"))
+        << "the verdict does not count the EIO of a failed " << op;
+  }
+}
+
+TEST_F(StressChecksTest, FsstressVerdicts) {
+  std::string good = StressLog([](int i, std::string_view op) {
+    return absl::StrCat("0/", i, ": ", op, " f", i, " 0");
+  });
+  for (int i = 1; i <= kOperationsPerKind; ++i) {
+    absl::StrAppend(&good, AsyncLines(i));
+  }
+  Write("ss_good", good);
+  Write("ss_bad", "fsstress: out of memory\n");
+  ExpectPass("ss", {"fsstress_verdict", "ss", P("ss_good"), "80"});
+  ExpectReject("ss", "an fsstress log with too few operations",
+               {"fsstress_verdict", "ss", P("ss_good"), "101"});
+  ExpectReject("ss", "an fsstress log with no operations",
+               {"fsstress_verdict", "ss", P("ss_bad"), "1"});
+  ExpectEachAsyncOperationRequired(good);
   // uring_write alone counts as the io_uring operation, and one success of it
   // is enough.
   Write("ss_var",
@@ -316,41 +366,19 @@ TEST_F(StressChecksTest, FsstressVerdicts) {
                  absl::StrContains(line, " f1 ");
         }));
   ExpectPass("ss", {"fsstress_verdict", "ss", P("ss_var"), "80"});
-  // A negative result is minus the errno: res=-5 is an EIO.
-  for (const std::string op :
-       {"aread", "awrite", "uring_read", "uring_write"}) {
-    std::string log =
-        op == "uring_write"
-            ? absl::StrReplaceAll(good, {{" uring_read ", " uring_write "}})
-            : good;
-    std::string marker = absl::StrCat(": ", op, " ");
-    std::vector<std::string> lines = absl::StrSplit(log, '\n');
-    for (std::string &line : lines) {
-      if (!absl::StrContains(line, marker)) continue;
-      size_t at = line.find("res=");
-      size_t end = line.find(')', at);
-      line.replace(at + 4, end - at - 4, "-5");
-    }
-    Write("ss_var", absl::StrJoin(lines, "\n"));
-    std::vector<std::string> command = {"fsstress_verdict", "ss", P("ss_var"),
-                                        "1"};
-    ExpectReject("ss", absl::StrCat("an fsstress log with a failed ", op),
-                 command);
-    EXPECT_THAT(Verdict(command), HasSubstr("EIO"))
-        << "the verdict does not count the EIO of a failed " << op;
-  }
+  ExpectAFailedAsyncOperationRejected(good);
 
   // A log of operations that all failed (ENOENT), the shape of a run whose
   // operations never worked, and one with an EIO among good ones.
-  Write("ss_allfail", StressLog([](int i, const char *op) {
-          return std::string(op) == "creat"
+  Write("ss_allfail", StressLog([](int i, std::string_view op) {
+          return op == "creat"
                      ? absl::StrCat("0/", i, ": creat f", i, " x:0 2 0")
                      : absl::StrCat("0/", i, ": ", op, " f", i, " 2");
         }));
   ExpectReject("ss", "an fsstress log where every operation failed",
                {"fsstress_verdict", "ss", P("ss_allfail"), "1"});
   std::string eio = good;
-  for (const char *op :
+  for (std::string_view op :
        {"creat", "mkdir", "link", "symlink", "rename", "unlink"}) {
     absl::StrAppend(&eio, "0/200: ", op, " f 0\n");
   }
@@ -377,19 +405,20 @@ TEST_F(StressChecksTest, FsstressResultsClassifiesTheLinesOfALog) {
         "1/28: read - f3[1 2] zero size\n"
         "1/29: setxattr c0 3 -1\n");
   absl::StatusOr<std::string> got =
-      shell_->Output(". \"$1\"; fsstress_results \"$2\" | tr '\\n' ';'",
-                     {getenv("STRESS_LIB"), P("ss_mixed")});
+      shell_->Output(R"(. "$1"; fsstress_results "$2" | tr '\n' ';')",
+                     {stress_lib_, P("ss_mixed")});
   ASSERT_THAT(got, absl_testing::IsOk());
   EXPECT_THAT(*got, Eq("clonerange 95 1;copyrange 0 1;creat 0 1;creat 17 1;"
                        "mknod 0 1;rename 0 1;setxattr -1 1;"));
 }
 
 TEST_F(StressChecksTest, TheSeedOfTheRandomModeIsANumber) {
+  constexpr int kSeedTrials = 3;
   // A UUID's first hex digits, not its dash.
   std::regex number("[0-9]+\n?");
-  for (int i = 0; i < 3; ++i) {
+  for (int i = 0; i < kSeedTrials; ++i) {
     absl::StatusOr<std::string> got =
-        shell_->Output(". \"$1\"; stress_seed", {getenv("STRESS_LIB")});
+        shell_->Output(". \"$1\"; stress_seed", {stress_lib_});
     ASSERT_THAT(got, absl_testing::IsOk());
     EXPECT_TRUE(std::regex_match(*got, number))
         << "stress_seed: got '" << *got << "'";
@@ -397,7 +426,7 @@ TEST_F(StressChecksTest, TheSeedOfTheRandomModeIsANumber) {
 }
 
 TEST_F(StressChecksTest, TheFeaturesFsxDisabledMustBeTheExpectedOnes) {
-  auto disabled = [](std::vector<std::string> features) {
+  auto disabled = [](const std::vector<std::string> &features) {
     std::string log = "Seed set to 1\n";
     for (const std::string &feature : features) {
       absl::StrAppend(&log, "fsx: main: filesystem does not support ", feature,

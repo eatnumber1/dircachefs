@@ -4,13 +4,19 @@
 // verdict, and what only UML has (a second boot, how UML ended, the needs).
 #include "test/qemu/uml_verdict.h"
 
+// include-cleaner attributes SIGKILL to this header, not <csignal>
+// (docs/style.md, "A POSIX macro").
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <signal.h>
 
 #include <filesystem>
 #include <fstream>
+#include <ios>
+#include <iterator>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/strings/str_cat.h"
@@ -92,7 +98,7 @@ TEST(UmlVerdictTest, AKernelFailureLineFailsAndIsQuoted) {
            "KERNEL-OOPS: [    1.4] WARNING: possible circular locking",
            "KERNEL-OOPS: [    1.5] general protection fault, 0xdead: 0000",
        }) {
-    const std::string reason =
+    std::string reason =
         Reason(Passed(absl::StrCat(line, "\nBUG: a later line\n")));
     EXPECT_THAT(reason, HasSubstr("kernel failure")) << line;
     EXPECT_THAT(reason, HasSubstr(std::string(line))) << line;
@@ -109,10 +115,10 @@ TEST(UmlVerdictTest, TheSameWordsInATestsOwnOutputPass) {
 }
 
 TEST(UmlVerdictTest, AnInvariantViolationFailsAndIsQuoted) {
-  const std::string line =
+  std::string line =
       "DCFS-INVARIANT-VIOLATION tri-state: inode 5: attributes recorded as "
       "current with nlink 0";
-  const std::string reason = Reason(Passed(absl::StrCat(
+  std::string reason = Reason(Passed(absl::StrCat(
       line, "\nDCFS-INVARIANT-VIOLATION dirty-set: a later one\n")));
   EXPECT_THAT(reason, HasSubstr("invariant"));
   EXPECT_THAT(reason, HasSubstr(line));
@@ -366,7 +372,10 @@ TEST(UmlVerdictTest, AMemLineAfterANulIsNotAMemLine) {
 
 std::vector<Disk> Letters(std::string_view letters) {
   std::vector<Disk> disks;
-  for (char letter : letters) disks.push_back(Disk{letter, "ext4", 1, {}});
+  for (char letter : letters) {
+    disks.push_back(Disk{
+        .letter = letter, .fstype = "ext4", .bytes = 1, .mkfs_options = {}});
+  }
   return disks;
 }
 
@@ -406,9 +415,9 @@ TEST(UmlGuestWordsTest, TheWordsAreRunQemusInOrder) {
 }
 
 TEST(UmlCopyTest, ACopyIsWritableAndEqual) {
-  const std::string dir = ::testing::TempDir();
-  const std::string from = dir + "/copy_from.img";
-  const std::string to = dir + "/copy_to.img";
+  std::string dir = ::testing::TempDir();
+  std::string from = dir + "/copy_from.img";
+  std::string to = dir + "/copy_to.img";
   {
     std::ofstream(from, std::ios::binary) << "disk";
   }
@@ -431,7 +440,7 @@ TEST(UmlCopyTest, AMissingSourceFailsAndSays) {
 }
 
 TEST(UmlCopyTest, AMissingDestinationDirectoryFailsAndSays) {
-  const std::string from = ::testing::TempDir() + "/copy_src.img";
+  std::string from = ::testing::TempDir() + "/copy_src.img";
   {
     std::ofstream(from, std::ios::binary) << "disk";
   }
@@ -442,7 +451,7 @@ TEST(UmlCopyTest, AMissingDestinationDirectoryFailsAndSays) {
 }
 
 TEST(UmlCopyTest, AFailedWriteIsReportedWithItsCause) {
-  const std::string from = ::testing::TempDir() + "/copy_full_src.img";
+  std::string from = ::testing::TempDir() + "/copy_full_src.img";
   {
     std::ofstream(from, std::ios::binary) << "disk";
   }
@@ -502,7 +511,7 @@ TEST(UmlNeedsTest, AProvidedNeedIsAccepted) {
 }
 
 TEST(UmlNeedsTest, ANeedUmlLacksIsRefusedAndNamed) {
-  const std::string refusal =
+  std::string refusal =
       NeedsRefusal("//a:t", "//a:t | module_xfs | x\n//a:t | scsi | y\n",
                    "module_xfs | z\n");
   EXPECT_THAT(refusal, HasSubstr("//a:t needs scsi"));
@@ -514,7 +523,7 @@ TEST(UmlNeedsTest, AnotherTestsRowsAreNotThisTests) {
 }
 
 TEST(UmlTimeTravelTest, ATestThatNeedsRealTimeIsRefusedAndNamed) {
-  const std::string refusal = TimeTravelRefusal(
+  std::string refusal = TimeTravelRefusal(
       "//a:t", "//a:t | module_xfs | x\n//a:t | real_time | y\n");
   EXPECT_THAT(refusal, HasSubstr("//a:t needs real_time"));
   EXPECT_THAT(refusal, HasSubstr("time-travel"));
@@ -546,7 +555,7 @@ TEST(UmlNoisyTest, TheNoisyKnobPutsTheWordOnTheKernelCommandLine) {
   EXPECT_THAT(KernelWords(false, true), ::testing::ElementsAre("dcfs_noisy=1"));
   EXPECT_THAT(KernelWords(true, true),
               ::testing::ElementsAre("time-travel", "dcfs_noisy=1"));
-  const auto get = [](std::string_view value) {
+  auto get = [](std::string_view value) {
     return [value](std::string_view name) -> std::optional<std::string> {
       if (name == "DCFS_NOISY") return std::string(value);
       return std::nullopt;
@@ -569,7 +578,7 @@ std::optional<std::string> Env(
 }
 
 TEST(UmlKnobTest, ASetKnobIsRefusedAndNamed) {
-  for (const char *knob :
+  for (std::string knob :
        {"DCFS_SEED", "DCFS_FORCE_CPUS", "DCFS_MEM", "DCFS_WALFRAMES"}) {
     EXPECT_THAT(UnsupportedKnob([&](std::string_view name) {
                   return Env({{knob, "1"}}, name);

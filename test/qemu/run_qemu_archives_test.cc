@@ -35,11 +35,11 @@ class RunQemuArchivesTest : public RunQemuFake {
     std::filesystem::path file = work_ / "digest-input";
     std::ofstream(file, std::ios::binary) << bytes;
     // The host's own sha256sum: the declared busybox's applet.
-    std::filesystem::path tool =
-        std::filesystem::absolute(Variable("DCFS_HOST_TOOLS")).parent_path() /
-        "sha256sum";
+    std::string tools = Variable("DCFS_HOST_TOOLS");
+    std::string tool =
+        absl::StrCat(tools.substr(0, tools.rfind('/') + 1), "sha256sum");
     absl::StatusOr<SpawnResult> result =
-        Spawn(tool.string(), std::vector<std::string>{"sha256sum"},
+        Spawn(tool, std::vector<std::string>{"sha256sum"},
               {.capture = SpawnCapture::kStdout, .stdin_file = file.string()});
     EXPECT_TRUE(result.ok()) << result.status();
     // "<64 hex digits>  -\n"

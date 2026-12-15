@@ -4801,6 +4801,7 @@ cc_test(
     deps = [
         ":judge_summary_lib",
         "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
@@ -4858,6 +4859,8 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
+        ":environment",
+        ":environment_of_this_process",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -6536,6 +6539,7 @@ cc_library(
     target_compatible_with = NOT_COVERAGE_COMPATIBLE,
     deps = [
         ":cpio_newc",
+        "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -6551,6 +6555,7 @@ cc_binary(
     target_compatible_with = NOT_COVERAGE_COMPATIBLE,
     deps = [
         ":guest_closure",
+        "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
@@ -7072,8 +7077,16 @@ cc_test(
     srcs = ["stub_stack_test.cc"],
     data = ["//third_party/linux:uml_6_18_stub_exe"],
     env = {"STUB_EXE": "$(rootpath //third_party/linux:uml_6_18_stub_exe)"},
+    deps = [
+        ":environment",
+        ":environment_of_this_process",
+        "//dcfs:syscalls_process",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest_main",
+    ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = ["@googletest//:gtest_main"],
 )
 
 # The manual tests that run nowhere else, as one label for a daily run on the

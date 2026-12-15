@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/guest/kernel_oops.h"
 
+#include <cstddef>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/strings/str_cat.h"
@@ -17,6 +19,7 @@ using ::testing::IsEmpty;
 // A log of `count` lines "line 0" ... with `text` at line `at`.
 std::string Log(int count, int at, const std::string &text) {
   std::vector<std::string> lines;
+  lines.reserve(static_cast<size_t>(count));
   for (int i = 0; i < count; ++i) {
     lines.push_back(i == at ? text : absl::StrCat("line ", i));
   }
@@ -24,7 +27,7 @@ std::string Log(int count, int at, const std::string &text) {
 }
 
 TEST(KernelOopsTest, EveryFailureMarkerMatches) {
-  for (const char *line : {
+  for (std::string_view line : {
            "BUG: kernel NULL pointer dereference",
            "Oops: 0000 [#1] SMP NOPTI",
            "kernel BUG at fs/ext4/inode.c:1234!",
@@ -60,11 +63,16 @@ TEST(KernelOopsTest, NoMatchGivesNoOutput) {
 
 TEST(KernelOopsTest, AtMostTwentyMatchesAreReported) {
   std::string log;
-  for (int i = 0; i < 30; ++i) absl::StrAppend(&log, "Call Trace: ", i, "\n");
+  constexpr int kLines = 30;
+  for (int i = 0; i < kLines; ++i) {
+    absl::StrAppend(&log, "Call Trace: ", i, "\n");
+  }
   std::vector<std::string> report = KernelOopsReport(log);
   int oopses = 0;
   for (const std::string &line : report) {
-    if (line.starts_with("KERNEL-OOPS: ")) ++oopses;
+    if (line.starts_with("KERNEL-OOPS: ")) {
+      ++oopses;
+    }
   }
   EXPECT_EQ(oopses, 20);
   EXPECT_EQ(report[19], "KERNEL-OOPS: Call Trace: 19");
@@ -73,8 +81,10 @@ TEST(KernelOopsTest, AtMostTwentyMatchesAreReported) {
 }
 
 TEST(KernelOopsTest, ContextIsTwentyBeforeAndFortyAfterTheFirstMatch) {
+  constexpr int kLines = 200;
+  constexpr int kMatchAt = 100;
   std::vector<std::string> report =
-      KernelOopsReport(Log(200, 100, "Call Trace:"));
+      KernelOopsReport(Log(kLines, kMatchAt, "Call Trace:"));
   ASSERT_EQ(report.size(), 1u + 61u);
   EXPECT_EQ(report[0], "KERNEL-OOPS: Call Trace:");
   EXPECT_EQ(report[1], "KERNEL-LOG: line 80");
@@ -83,24 +93,33 @@ TEST(KernelOopsTest, ContextIsTwentyBeforeAndFortyAfterTheFirstMatch) {
 }
 
 TEST(KernelOopsTest, ContextIsClampedAtTheStartOfTheLog) {
-  std::vector<std::string> report = KernelOopsReport(Log(100, 5, "Oops"));
+  constexpr int kLines = 100;
+  constexpr int kMatchAt = 5;
+  constexpr int kLastLine = 45;  // the match and forty lines after it
+  std::vector<std::string> report =
+      KernelOopsReport(Log(kLines, kMatchAt, "Oops"));
   std::vector<std::string> expected = {"KERNEL-OOPS: Oops"};
-  for (int i = 0; i <= 45; ++i) {
-    expected.push_back(i == 5 ? "KERNEL-LOG: Oops"
-                              : absl::StrCat("KERNEL-LOG: line ", i));
+  for (int i = 0; i <= kLastLine; ++i) {
+    expected.push_back(i == kMatchAt ? "KERNEL-LOG: Oops"
+                                     : absl::StrCat("KERNEL-LOG: line ", i));
   }
   EXPECT_EQ(report, expected);
 }
 
 TEST(KernelOopsTest, ContextIsClampedAtTheEndOfTheLog) {
-  std::vector<std::string> report = KernelOopsReport(Log(100, 95, "Oops"));
+  constexpr int kLines = 100;
+  constexpr int kMatchAt = 95;
+  std::vector<std::string> report =
+      KernelOopsReport(Log(kLines, kMatchAt, "Oops"));
   ASSERT_EQ(report.size(), 1u + 25u);
   EXPECT_EQ(report[1], "KERNEL-LOG: line 75");
   EXPECT_EQ(report.back(), "KERNEL-LOG: line 99");
 }
 
 TEST(KernelOopsTest, ContextIsAroundTheFirstMatchNotALaterOne) {
-  std::string log = Log(300, 50, "Oops");
+  constexpr int kLines = 300;
+  constexpr int kMatchAt = 50;
+  std::string log = Log(kLines, kMatchAt, "Oops");
   log += "Call Trace:\n";
   std::vector<std::string> report = KernelOopsReport(log);
   EXPECT_THAT(report[0], "KERNEL-OOPS: Oops");

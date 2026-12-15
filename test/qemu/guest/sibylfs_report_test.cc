@@ -4,6 +4,7 @@
 // test/qemu/sibylfs_lib_test.cc held for the checks that moved here.
 #include "test/qemu/guest/sibylfs_report.h"
 
+#include <cstddef>
 #include <string>
 #include <utility>
 #include <vector>
@@ -30,13 +31,21 @@ using ::testing::StartsWith;
 
 constexpr char kExpectedPath[] = "/sibylfs/sibylfs.ext4.expected_divergences";
 
+// Sizes of runs: a short one, one the suite-sane check accepts, and the half
+// of it that is the least the model must allow.
+constexpr int kShortRun = 4;
+constexpr int kSaneRun = 20;
+constexpr int kHalfOfRun = 10;
+
 // `count` scripts "<prefix>0" ... that both the model on dcfs and on the
 // backing file system `dcfs` and `backing` say.
 std::vector<SibylfsVerdict> Many(const std::string &prefix, int count, int dcfs,
                                  int backing) {
   std::vector<SibylfsVerdict> verdicts;
+  verdicts.reserve(static_cast<size_t>(count));
   for (int i = 0; i < count; ++i) {
-    verdicts.push_back({absl::StrCat(prefix, i), dcfs, backing});
+    verdicts.push_back(
+        {.script = absl::StrCat(prefix, i), .dcfs = dcfs, .backing = backing});
   }
   return verdicts;
 }
@@ -60,7 +69,11 @@ SibylfsReport Dcfs(const std::vector<SibylfsVerdict> &verdicts,
 // Native: a run whose scripts a..c are accepted and d, e rejected by the model
 // (the backing column is the dcfs one: the run has no dcfs).
 std::vector<SibylfsVerdict> NativeRun() {
-  return {{"a", 0, 0}, {"b", 0, 0}, {"c", 0, 0}, {"d", 1, 1}, {"e", 1, 1}};
+  return {{.script = "a", .dcfs = 0, .backing = 0},
+          {.script = "b", .dcfs = 0, .backing = 0},
+          {.script = "c", .dcfs = 0, .backing = 0},
+          {.script = "d", .dcfs = 1, .backing = 1},
+          {.script = "e", .dcfs = 1, .backing = 1}};
 }
 
 TEST(SibylfsReportNativeTest, RejectionsEqualToTheListedPass) {
@@ -96,13 +109,15 @@ TEST(SibylfsReportNativeTest, ARejectionThatIsNotListedFails) {
 }
 
 TEST(SibylfsReportNativeTest, AnEmptyListAndNoRejectionsPass) {
-  SibylfsReport report = Native(Many("a", 4, 0, 0), {});
+  SibylfsReport report = Native(Many("a", kShortRun, 0, 0), {});
   EXPECT_THAT(report.lines, ElementsAre("TEST sibylfs-suite-sane PASS",
                                         "TEST sibylfs-backing-as-listed PASS"));
 }
 
 TEST(SibylfsReportNativeTest, AnEmptyListAndARejectionFail) {
-  SibylfsReport report = Native(Plus(Many("a", 4, 0, 0), {"z", 1, 1}), {});
+  SibylfsReport report = Native(Plus(Many("a", kShortRun, 0, 0),
+                                     {.script = "z", .dcfs = 1, .backing = 1}),
+                                {});
   EXPECT_THAT(report.lines, Contains("backing-rejected: z"));
   EXPECT_TRUE(report.failed);
 }
@@ -116,8 +131,11 @@ TEST(SibylfsReportNativeTest, AListedScriptThatDidNotRunSaysNothing) {
 TEST(SibylfsReportNativeTest, ARunThatIsNotSaneEndsBeforeTheComparison) {
   // Three of five accepted is sane; one of five is not, and the listed
   // rejections being exactly the run's would otherwise pass.
-  std::vector<SibylfsVerdict> run = {
-      {"a", 0, 0}, {"b", 1, 1}, {"c", 1, 1}, {"d", 1, 1}, {"e", 1, 1}};
+  std::vector<SibylfsVerdict> run = {{.script = "a", .dcfs = 0, .backing = 0},
+                                     {.script = "b", .dcfs = 1, .backing = 1},
+                                     {.script = "c", .dcfs = 1, .backing = 1},
+                                     {.script = "d", .dcfs = 1, .backing = 1},
+                                     {.script = "e", .dcfs = 1, .backing = 1}};
   SibylfsReport report = Native(run, {"b", "c", "d", "e"});
   ASSERT_EQ(report.lines.size(), 1);
   EXPECT_THAT(report.lines[0],
@@ -129,8 +147,10 @@ TEST(SibylfsReportNativeTest, ARunThatIsNotSaneEndsBeforeTheComparison) {
 }
 
 TEST(SibylfsReportDcfsTest, NoRegressionPasses) {
-  SibylfsReport report =
-      Dcfs({{"a", 0, 0}, {"b", 1, 1}, {"c", 0, 1}, {"d", 0, 0}});
+  SibylfsReport report = Dcfs({{.script = "a", .dcfs = 0, .backing = 0},
+                               {.script = "b", .dcfs = 1, .backing = 1},
+                               {.script = "c", .dcfs = 0, .backing = 1},
+                               {.script = "d", .dcfs = 0, .backing = 0}});
   EXPECT_THAT(report.lines,
               ElementsAre("sibylfs.sh: SUMMARY fstype=ext4 scripts=4 "
                           "dcfs_accepted=3 backing_accepted=2 "
@@ -142,7 +162,9 @@ TEST(SibylfsReportDcfsTest, NoRegressionPasses) {
 }
 
 TEST(SibylfsReportDcfsTest, ARegressionThatIsNotExpectedFails) {
-  SibylfsReport report = Dcfs({{"a", 0, 0}, {"b", 1, 0}, {"c", 0, 0}});
+  SibylfsReport report = Dcfs({{.script = "a", .dcfs = 0, .backing = 0},
+                               {.script = "b", .dcfs = 1, .backing = 0},
+                               {.script = "c", .dcfs = 0, .backing = 0}});
   EXPECT_THAT(
       report.lines,
       ElementsAre(
@@ -162,7 +184,9 @@ TEST(SibylfsReportDcfsTest, ARegressionThatIsNotExpectedFails) {
 TEST(SibylfsReportDcfsTest, NoVerdictThroughDcfsIsRejectedThroughDcfs) {
   // Verdict 2 on the dcfs side is a regression like 1, and the run is not
   // sane either, so both checks fail.
-  SibylfsReport report = Dcfs({{"a", 0, 0}, {"b", 2, 0}, {"c", 0, 0}});
+  SibylfsReport report = Dcfs({{.script = "a", .dcfs = 0, .backing = 0},
+                               {.script = "b", .dcfs = 2, .backing = 0},
+                               {.script = "c", .dcfs = 0, .backing = 0}});
   EXPECT_THAT(report.lines, Contains("dcfs-rejected: b"));
   EXPECT_THAT(report.lines,
               Contains(StartsWith("TEST sibylfs-suite-sane FAIL (the model "
@@ -172,14 +196,20 @@ TEST(SibylfsReportDcfsTest, NoVerdictThroughDcfsIsRejectedThroughDcfs) {
 }
 
 TEST(SibylfsReportDcfsTest, AnExpectedRegressionPasses) {
-  SibylfsReport report = Dcfs({{"a", 0, 0}, {"b", 1, 0}, {"c", 0, 0}}, {"b"});
+  SibylfsReport report = Dcfs({{.script = "a", .dcfs = 0, .backing = 0},
+                               {.script = "b", .dcfs = 1, .backing = 0},
+                               {.script = "c", .dcfs = 0, .backing = 0}},
+                              {"b"});
   EXPECT_THAT(report.lines, Contains("TEST sibylfs-no-regressions PASS"));
   EXPECT_THAT(report.lines, Not(Contains(StartsWith("info:"))));
   EXPECT_FALSE(report.failed);
 }
 
 TEST(SibylfsReportDcfsTest, AnExpectedScriptNowAcceptedIsReported) {
-  SibylfsReport report = Dcfs({{"a", 0, 0}, {"b", 0, 0}, {"c", 0, 0}}, {"b"});
+  SibylfsReport report = Dcfs({{.script = "a", .dcfs = 0, .backing = 0},
+                               {.script = "b", .dcfs = 0, .backing = 0},
+                               {.script = "c", .dcfs = 0, .backing = 0}},
+                              {"b"});
   EXPECT_THAT(report.lines,
               Contains(absl::StrCat("info: b is no longer rejected through "
                                     "dcfs; consider removing it from ",
@@ -189,19 +219,26 @@ TEST(SibylfsReportDcfsTest, AnExpectedScriptNowAcceptedIsReported) {
 }
 
 TEST(SibylfsReportDcfsTest, AnExpectedScriptOfAnotherShardSaysNothing) {
-  SibylfsReport report = Dcfs({{"a", 0, 0}, {"b", 0, 0}}, {"other-shard"});
+  SibylfsReport report = Dcfs({{.script = "a", .dcfs = 0, .backing = 0},
+                               {.script = "b", .dcfs = 0, .backing = 0}},
+                              {"other-shard"});
   EXPECT_THAT(report.lines, Not(Contains(StartsWith("info:"))));
   EXPECT_THAT(report.lines, Not(Contains(HasSubstr("other-shard"))));
 }
 
 TEST(SibylfsReportDcfsTest, AScriptRejectedOnBothIsNotAProblem) {
-  SibylfsReport report = Dcfs({{"a", 0, 0}, {"b", 0, 0}, {"c", 1, 1}}, {"c"});
+  SibylfsReport report = Dcfs({{.script = "a", .dcfs = 0, .backing = 0},
+                               {.script = "b", .dcfs = 0, .backing = 0},
+                               {.script = "c", .dcfs = 1, .backing = 1}},
+                              {"c"});
   EXPECT_THAT(report.lines, Contains("TEST sibylfs-no-regressions PASS"));
   EXPECT_THAT(report.lines, Contains(StartsWith("info: c ")));
 }
 
 TEST(SibylfsReportDcfsTest, ARunInDcfsModeThatIsNotSaneStillCompares) {
-  SibylfsReport report = Dcfs({{"a", 1, 1}, {"b", 1, 1}, {"c", 1, 0}});
+  SibylfsReport report = Dcfs({{.script = "a", .dcfs = 1, .backing = 1},
+                               {.script = "b", .dcfs = 1, .backing = 1},
+                               {.script = "c", .dcfs = 1, .backing = 0}});
   EXPECT_TRUE(report.suite_insane);
   EXPECT_THAT(report.lines, Contains("dcfs-rejected: c"));
 }
@@ -215,7 +252,8 @@ TEST(SibylfsSuiteSaneTest, ARunWithNoScriptFails) {
 }
 
 TEST(SibylfsSuiteSaneTest, ATraceWithoutAVerdictOnTheBackingFails) {
-  SibylfsReport report = Dcfs(Plus(Many("s", 20, 0, 0), {"t", 0, 2}));
+  SibylfsReport report = Dcfs(Plus(Many("s", kSaneRun, 0, 0),
+                                   {.script = "t", .dcfs = 0, .backing = 2}));
   EXPECT_TRUE(report.suite_insane);
   EXPECT_THAT(report.lines,
               Contains(StartsWith("TEST sibylfs-suite-sane FAIL "
@@ -224,7 +262,8 @@ TEST(SibylfsSuiteSaneTest, ATraceWithoutAVerdictOnTheBackingFails) {
 }
 
 TEST(SibylfsSuiteSaneTest, ATraceWithoutAVerdictThroughDcfsFails) {
-  SibylfsReport report = Dcfs(Plus(Many("s", 20, 0, 0), {"t", 2, 0}));
+  SibylfsReport report = Dcfs(Plus(Many("s", kSaneRun, 0, 0),
+                                   {.script = "t", .dcfs = 2, .backing = 0}));
   EXPECT_TRUE(report.suite_insane);
   EXPECT_THAT(report.lines,
               Contains(StartsWith("TEST sibylfs-suite-sane FAIL "
@@ -233,8 +272,8 @@ TEST(SibylfsSuiteSaneTest, ATraceWithoutAVerdictThroughDcfsFails) {
 }
 
 TEST(SibylfsSuiteSaneTest, ExactlyHalfAllowedPasses) {
-  std::vector<SibylfsVerdict> run = Many("s", 10, 1, 1);
-  for (const SibylfsVerdict &verdict : Many("t", 10, 0, 0)) {
+  std::vector<SibylfsVerdict> run = Many("s", kHalfOfRun, 1, 1);
+  for (const SibylfsVerdict &verdict : Many("t", kHalfOfRun, 0, 0)) {
     run.push_back(verdict);
   }
   SibylfsReport report = Dcfs(run);
@@ -243,8 +282,8 @@ TEST(SibylfsSuiteSaneTest, ExactlyHalfAllowedPasses) {
 }
 
 TEST(SibylfsSuiteSaneTest, UnderHalfAllowedFails) {
-  std::vector<SibylfsVerdict> run = Many("s", 11, 1, 1);
-  for (const SibylfsVerdict &verdict : Many("t", 9, 0, 0)) {
+  std::vector<SibylfsVerdict> run = Many("s", kHalfOfRun + 1, 1, 1);
+  for (const SibylfsVerdict &verdict : Many("t", kHalfOfRun - 1, 0, 0)) {
     run.push_back(verdict);
   }
   SibylfsReport report = Dcfs(run);
@@ -254,12 +293,15 @@ TEST(SibylfsSuiteSaneTest, UnderHalfAllowedFails) {
 }
 
 TEST(SibylfsReportDcfsTest, TwoRegressionsAreListedInSortedOrder) {
-  SibylfsReport report =
-      Dcfs({{"a", 0, 0}, {"z", 1, 0}, {"c", 0, 0}, {"m", 1, 0}, {"b", 0, 0}});
+  SibylfsReport report = Dcfs({{.script = "a", .dcfs = 0, .backing = 0},
+                               {.script = "z", .dcfs = 1, .backing = 0},
+                               {.script = "c", .dcfs = 0, .backing = 0},
+                               {.script = "m", .dcfs = 1, .backing = 0},
+                               {.script = "b", .dcfs = 0, .backing = 0}});
   EXPECT_TRUE(report.failed);
   EXPECT_THAT(report.lines,
               IsSupersetOf({"dcfs-rejected: m", "dcfs-rejected: z"}));
-  const auto m = absl::c_find(report.lines, "dcfs-rejected: m");
+  auto m = absl::c_find(report.lines, "dcfs-rejected: m");
   EXPECT_EQ(m + 1, absl::c_find(report.lines, "dcfs-rejected: z"));
   EXPECT_THAT(report.lines,
               Contains("TEST sibylfs-no-regressions FAIL (2 script(s), see "
@@ -302,7 +344,9 @@ TEST(SibylfsVerdictsTest, ALineThatIsNotThreeFieldsIsRefused) {
 // Twenty scripts both the model on dcfs and on the backing accepts.
 std::string Clean() {
   std::string text;
-  for (int i = 0; i < 20; ++i) absl::StrAppend(&text, "s", i, " 0 0\n");
+  for (int i = 0; i < kSaneRun; ++i) {
+    absl::StrAppend(&text, "s", i, " 0 0\n");
+  }
   return text;
 }
 

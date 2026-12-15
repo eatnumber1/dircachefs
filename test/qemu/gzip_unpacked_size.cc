@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/gzip_unpacked_size.h"
 
+#include <zconf.h>
 #include <zlib.h>
 
 #include <array>
@@ -15,6 +16,8 @@
 
 namespace dcfs::guest_margin {
 namespace {
+
+constexpr size_t kSinkBytes = 65536;
 
 // The offset of the first byte of `bytes` from `from` that is not zero.
 size_t SkipZeros(std::string_view bytes, size_t from) {
@@ -33,9 +36,9 @@ absl::StatusOr<std::string> Gunzip(std::string_view archive) {
   }
   std::string unpacked;
   uint64_t members = 0;
-  std::array<Bytef, 65536> sink;
+  std::array<Bytef, kSinkBytes> sink = {};
   size_t offset = SkipZeros(archive, 0);
-  absl::Status status;
+  absl::Status status = absl::OkStatus();
   while (offset < archive.size() && status.ok()) {
     stream.next_in =
         reinterpret_cast<Bytef *>(const_cast<char *>(archive.data() + offset));
