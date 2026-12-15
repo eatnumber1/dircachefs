@@ -2182,6 +2182,46 @@ TEST(WeakensBuild, AnArgsElementOrEnvEntryOrAnyCoptAddedIsAFinding) {
               SizeIs(1));
 }
 
+// A new test target is no weakening, whatever its tags, args or env: there
+// was no test to weaken. A tag added to an existing target still is.
+TEST(WeakensBuild, TheAttributesOfANewTargetAreNoFinding) {
+  constexpr char kNew[] =
+      "\n"
+      "cc_test(\n"
+      "    name = 'u',\n"
+      "    tags = ['manual'],\n"
+      "    env = {\n"
+      "        'A': 'b',\n"
+      "    },\n"
+      ")\n";
+  constexpr char kPlus[] =
+      "+\n"
+      "+cc_test(\n"
+      "+    name = 'u',\n"
+      "+    tags = ['manual'],\n"
+      "+    env = {\n"
+      "+        'A': 'b',\n"
+      "+    },\n"
+      "+)\n";
+  EXPECT_THAT(BuildChange(absl::StrCat(kTargetBefore, kNew),
+                          absl::StrCat("@@ -12,0 +13,8 @@\n", kPlus)),
+              IsEmpty());
+  EXPECT_THAT(
+      BuildChange(
+          TargetWith("    args", "    env = {'A': 'b'},\n    args") + kNew,
+          absl::StrCat("@@ -8,0 +9 @@\n+    env = {'A': 'b'},\n",
+                       "@@ -12,0 +14,8 @@\n", kPlus)),
+      SizeIs(1));
+  // A call with no name of its own is judged: the name of the new target
+  // after it is not its name.
+  EXPECT_THAT(BuildChange(absl::StrCat(
+                              kTargetBefore,
+                              "\nfoo_test(\n    tags = ['manual'],\n)\n", kNew),
+                          absl::StrCat("@@ -12,0 +13,12 @@\n+\n+foo_test(\n",
+                                       "+    tags = ['manual'],\n+)\n", kPlus)),
+              SizeIs(1));
+}
+
 TEST(WeakensBuild, AChangedShardCountIsAFinding) {
   EXPECT_THAT(
       BuildChange(TargetWith("    args", "    shard_count = 4,\n    args"),

@@ -131,6 +131,73 @@ Place PlaceOf(std::string_view contents, int number) {
   return place;
 }
 
+// The 0-based index of the line that opens the call holding line `number`
+// (1-based) of `lines`: the outermost bracket open at its start, else the
+// line itself.
+size_t CallStart(const std::vector<std::string_view> &lines, int number) {
+  size_t start = static_cast<size_t>(number - 1);
+  int balance = 0;
+  for (int at = number - 2; at >= 0; --at) {
+    Code code = Strip(lines[at]);
+    for (size_t i = code.text.size(); i-- > 0;) {
+      char c = code.text[i];
+      if (c == ')' || c == ']' || c == '}') {
+        ++balance;
+      } else if ((c == '(' || c == '[' || c == '{') && balance > 0) {
+        --balance;
+      } else if (c == '(' || c == '[' || c == '{') {
+        start = static_cast<size_t>(at);
+      }
+    }
+  }
+  return start;
+}
+
+// The brackets `code` opens less those it closes.
+int BracketBalance(std::string_view code) {
+  int balance = 0;
+  for (char c : code) {
+    if (c == '(' || c == '[' || c == '{') ++balance;
+    if (c == ')' || c == ']' || c == '}') --balance;
+  }
+  return balance;
+}
+
+// The `name = "..."` of the call that holds line `number` (1-based) of
+// `contents`: the first such line from the call's start to the line that
+// closes its bracket, or empty (a call with no name of its own).
+std::string CallName(std::string_view contents, int number) {
+  std::vector<std::string_view> lines = absl::StrSplit(contents, '\n');
+  if (number < 1 || static_cast<size_t>(number) > lines.size()) return "";
+  int depth = 0;
+  for (size_t at = CallStart(lines, number); at < lines.size(); ++at) {
+    Code code = Strip(lines[at]);
+    if (depth == 1 && AssignedName(code.text) == "name" &&
+        !code.strings.empty()) {
+      return code.strings.front();
+    }
+    depth += BracketBalance(code.text);
+    if (depth <= 0) break;
+  }
+  return "";
+}
+
+// Whether the added line `number` of `file` is in a call whose name no call
+// of the old file has: a new target, which weakens no test. Known limit: a
+// renamed target is new too.
+bool IsInNewTarget(const FileDiff &file, int number) {
+  std::string name = CallName(file.new_contents, number);
+  if (name.empty()) return false;
+  for (std::string_view line : absl::StrSplit(file.old_contents, '\n')) {
+    Code code = Strip(line);
+    if (AssignedName(code.text) == "name" && !code.strings.empty() &&
+        code.strings.front() == name) {
+      return false;
+    }
+  }
+  return true;
+}
+
 // Whether the macro of `place` is a test rule: named `_test`, or one of the
 // `macros` that the .bzl files make one.
 //
@@ -281,6 +348,8 @@ std::vector<Finding> BuildFindings(
   for (const Hunk &hunk : file.hunks) {
     for (const HunkLine &line : hunk.lines) {
       if (line.marker != '-' && line.marker != '+') continue;
+      // An addition to a new target weakens no test.
+      if (line.marker == '+' && IsInNewTarget(file, line.new_line)) continue;
       LineFindings(file, line, macros, line.marker == '+' ? removed : added,
                    findings);
     }

@@ -35,6 +35,8 @@ absl::flat_hash_set<std::string> JudgedMacros(
 // from `tests` of a `test_suite`, and not added back; a string added to its
 // `tags`, `target_compatible_with`, `exec_compatible_with`, `args`, `env`,
 // `copts` or `defines` and not removed; and any line of its `shard_count`.
+// An addition to a target new in the diff (no call of the old file has its
+// name) is none: there was no test to weaken.
 std::vector<Finding> BuildFindings(
     const FileDiff &file, const absl::flat_hash_set<std::string> &macros);
 
