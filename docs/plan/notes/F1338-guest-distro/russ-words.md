@@ -91,3 +91,13 @@ The message ended with this paragraph, quoted whole:
 russ answered at 2026-12-08T03:32:17Z:
 
 > Yes to Debian stable. One step
+
+## 2026-12-15
+
+After Alpine's linux-virt 6.18.68 reached CI's fresh fetch while this
+machine's cache still held 6.18.67 (CI run 49586032340, guest_margin_test):
+"I want us moved away from Alpine entirely. We're already building our own
+UML kernel, we can build the QEMU one too", and "and for userspace tools
+we've already decided to move to Debian". The kernels are ours, from
+kernel.org at exact patch versions; the userspace stays Debian trixie as
+decided on 2026-12-07. Plan: plan-2026-12-15.md.
