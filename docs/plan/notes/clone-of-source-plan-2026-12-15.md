@@ -360,10 +360,13 @@ B4. **`name_to_handle_at` of a subvolume root**, flags 0, gives type
 B5. **No subtree check for root.** A handle of a subvolume outside the
 clone's root, for example a sibling of SOURCE, opens as root through the
 clone's mount fd (`fs/fhandle.c:may_decode_fh`, `vfs_dentry_acceptable`
-without `HANDLE_CHECK_SUBTREE`). `openat(fd, "..")` from it walks to its
-real parent, past the clone's root (`fs/namei.c` `..` handling stops only
-at a mount root on the path). This is why the decode's "below SOURCE"
-check is dcfs's to make.
+without `HANDLE_CHECK_SUBTREE`). This is why the decode's "below SOURCE"
+check is dcfs's to make. Pinned by S2 (it corrects this plan's first
+guess): `openat(fd, "..")` from such a subvolume is `ENOENT`, not a walk
+to its real parent (`fs/namei.c:follow_dotdot`, `path_connected`: the
+clone's root is not the superblock's root). Inside SOURCE, `..` walks up
+to the clone's root, whose `..` is itself. So S5b's walk ends at the
+clone's root (below) or with `ENOENT` (outside).
 
 B6. **A subvolume created under a held clone** (`BTRFS_IOC_SUBVOL_CREATE`
 in the host, `fs/btrfs/ioctl.c:create_subvol`) is at once visible through
@@ -381,9 +384,10 @@ send or with an active swapfile).
 - Its name is gone through the clone.
 - A descriptor dcfs held on its root keeps working until closed, and
   `GET_SUBVOL_INFO` on it still answers (pin what).
-- `open_by_handle_at` of its handle answers an errno to pin (expected
-  `ENOENT`: `btrfs_get_fs_root(..., true)` refuses a root with no refs).
-  dcfs must turn that into `ESTALE`.
+- `open_by_handle_at` of its handle is `ESTALE` (pinned by S2):
+  `btrfs_get_dentry` fails with `ENOENT`, but
+  `fs/fhandle.c:do_handle_to_path` turns every decode error but `ENOMEM`
+  into `ESTALE`. dcfs needs no conversion of its own.
 
 B8. **`rmdir` of an empty subvolume deletes it**
 (`fs/btrfs/inode.c:btrfs_rmdir` calls `btrfs_delete_subvolume` for inode
@@ -394,8 +398,14 @@ B9. **Nested subvolumes and the placeholder.**
 - A subvolume inside a subvolume: B1-B4 hold for it relative to its
   parent.
 - A **snapshot** of a subvolume that holds a nested subvolume shows, at
-  the nested name, an empty directory with `st_ino` 2 and the snapshot's
-  own `st_dev` (`fs/btrfs/inode.c:new_simple_dir`). It is no boundary.
+  the nested name, an empty directory with `st_ino` 2
+  (`fs/btrfs/inode.c:new_simple_dir`). Pinned by S2, correcting this
+  plan's first guess: its `st_dev` is the superblock's `s_dev`, unlike the
+  snapshot's and every subvolume's (its inode operations have no getattr,
+  so `fs/stat.c:generic_fillattr` fills it); it reports no `STATX_SUBVOL`;
+  `GET_SUBVOL_INFO` on it is `ENOTTY`. So a "st_dev differs from the
+  parent's" test would call it a subvolume and the probe would then fail:
+  S5c must recognise `st_ino` 2 before the boundary test (Q4).
 - Its handle does not decode (`ESTALE`: objectid 2 < 256, B4). dcfs would
   record it as an ordinary directory whose handle cannot be reopened.
 - Pin the native answers for listing it, `stat`, and `mkdir` and `rename`
