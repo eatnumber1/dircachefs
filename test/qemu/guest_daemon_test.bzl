@@ -41,3 +41,54 @@ guest_daemon_untransitioned_test = analysistest.make(
     # that keep their own flags (their select()s are alike).
     config_settings = {"//command_line_option:collect_code_coverage": True},
 )
+
+_DAEMONS = [
+    "main_static",
+    "main_static_checked",
+    "main_static_hold",
+    "main_static_traced",
+]
+
+_ImageSrcsInfo = provider(
+    doc = "The labels of an image's srcs, and which are guest_daemon wrappers.",
+    fields = {
+        "raw_daemons": "srcs that are a //dcfs daemon binary taken directly",
+        "wrapped": "srcs that carry GuestDaemonInfo",
+    },
+)
+
+def _image_srcs_impl(_target, ctx):
+    srcs = getattr(ctx.rule.attr, "srcs", [])
+    return [_ImageSrcsInfo(
+        raw_daemons = [
+            str(s.label)
+            for s in srcs
+            if s.label.package == "dcfs" and s.label.name in _DAEMONS
+        ],
+        wrapped = [str(s.label) for s in srcs if GuestDaemonInfo in s],
+    )]
+
+_image_srcs = aspect(implementation = _image_srcs_impl)
+
+def _image_impl(ctx):
+    env = analysistest.begin(ctx)
+    info = analysistest.target_under_test(env)[_ImageSrcsInfo]
+    asserts.equals(
+        env,
+        [],
+        info.raw_daemons,
+        "the image takes a daemon unwrapped (wrap it in guest_daemon)",
+    )
+    asserts.true(
+        env,
+        len(info.wrapped) > 0,
+        "the image takes no guest_daemon",
+    )
+    return analysistest.end(env)
+
+# A guest image takes its daemon through guest_daemon, never a //dcfs
+# daemon binary directly (which would boot the -O0 build).
+guest_image_daemon_test = analysistest.make(
+    _image_impl,
+    extra_target_under_test_aspects = [_image_srcs],
+)

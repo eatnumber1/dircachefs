@@ -8,7 +8,12 @@ load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE", "NOT_COVERAGE_COMPATIBLE")
 load(":block_size_env_test.bzl", "block_size_env_test")
 load(":guest_daemon.bzl", "guest_daemon")
-load(":guest_daemon_test.bzl", "guest_daemon_optimized_test", "guest_daemon_untransitioned_test")
+load(
+    ":guest_daemon_test.bzl",
+    "guest_daemon_optimized_test",
+    "guest_daemon_untransitioned_test",
+    "guest_image_daemon_test",
+)
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":guest_margin.bzl", "guest_margin_test")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
@@ -237,6 +242,12 @@ guest_daemon(
     binary = "//dcfs:main_static_checked",
 )
 
+guest_daemon(
+    name = "guest_main_static_traced",
+    testonly = 1,
+    binary = "//dcfs:main_static_traced",
+)
+
 # The guest's daemon is built with -O2 and without -DNDEBUG; the sanitizer
 # builds keep their own flags.
 guest_daemon_optimized_test(
@@ -251,6 +262,21 @@ guest_daemon_optimized_test(
     }),
     target_under_test = ":guest_main_static_checked",
 )
+
+[
+    guest_image_daemon_test(
+        name = image + "_daemon_test",
+        size = "small",
+        timeout = "short",
+        target_under_test = ":" + image,
+    )
+    for image in [
+        "initramfs",
+        "initramfs_checked",
+        "initramfs_read_attribution",
+        "initramfs_traced",
+    ]
+]
 
 guest_daemon_untransitioned_test(
     name = "guest_daemon_untransitioned_test",
@@ -4295,7 +4321,7 @@ genrule(
         ":flight_recorder",
         ":kernel_oops",
         ":mem_sampler",
-        "//dcfs:main_static_traced",
+        ":guest_main_static_traced",
         "//tools:fhtest",
         "//tools:testutil",
         "@alpine_busybox//:root/bin/busybox.static",
@@ -4305,7 +4331,7 @@ genrule(
     testonly = 1,
     cmd = GUEST_LIBS_ENV + " $(location scripts/mkinitramfs.sh) $@ " +
           "$(location @alpine_busybox//:root/bin/busybox.static) " +
-          "$(location //dcfs:main_static_traced) " +
+          "$(location :guest_main_static_traced) " +
           "$(location //tools:fhtest) " +
           "$(location //tools:testutil) " +
           "$(location guest/init) " +
