@@ -54,6 +54,11 @@ MCInitBNameOneSubvol == (a :> s1) @@ (b :> None)
 MCInitBNameFilesSubvols == (a :> o1) @@ (b :> s1)
 \* Nothing at either name yet (row F1416: a subvolume made while dcfs runs).
 MCInitBNameEmpty == (a :> None) @@ (b :> None)
+\* Every subvolume in the directory (on SOURCE's filesystem); or, for the
+\* decode's below-SOURCE check (the plan's slice S3, gap (ii)), s1 at a,
+\* s2 beside SOURCE (outside it), s4 nested in s1.
+MCSrcParent == [s \in Subvols |-> "src"]
+MCDecodeParent == (s1 :> "src") @@ (s2 :> "out") @@ (s4 :> s1)
 \* The host's mounts: none, or r1 on the directory at a.
 MCNoMounts == (a :> None) @@ (b :> None)
 MCMountAtA == (a :> r1) @@ (b :> None)

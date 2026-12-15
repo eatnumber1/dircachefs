@@ -2170,8 +2170,9 @@ tlc_test(
 
 # The lifetime model (lifetime.tla; README.md, "The lifetime model"): which
 # nodeids the kernel holds and what dcfs keeps for each. Every invariant in
-# each: MC_lifetime; MC_lifetime_stubs, with boundary stubs going out of
-# band; MC_lifetime_destroy_opens, with DESTROY while files are open.
+# each: MC_lifetime; MC_lifetime_stubs, with subvolume stubs (derived
+# nodeids) made and deleted out of band; MC_lifetime_destroy_opens, with
+# DESTROY while files are open.
 LIFETIME = [
     "MClifetime.tla",
     "lifetime.tla",
@@ -2227,8 +2228,10 @@ LIFETIME_KNOWN_BUGS = {
     "lifetime_tmpfile_row_survives_crash": "Invariant UnnamedRowsSwept is violated",
     # A FORGET_MULTI entry taking off one lookup, not its nlookup.
     "lifetime_forget_multi_counted_as_one": "Invariant LookupsExact is violated",
-    # Found by this model (formerly findings/); fixed in step 12.4b.
+    # A tree id handed out again while dcfs runs (the clone-of-SOURCE
+    # plan's slice S3; before it, a stub counter of MAX(id) + 1).
     "lifetime_stub_nodeid_reused": "Invariant NodeidStable is violated",
+    # Found by this model (formerly findings/); fixed in step 12.4b.
     "lifetime_crash_before_settle": "Invariant RowsNameLiveObjects is violated",
     "lifetime_destroy_with_open_files": "Invariant UnnamedRowsSwept is violated",
     # Found by step 12.6 (formerly findings/); fixed in step 12.6b.
@@ -2261,7 +2264,8 @@ IDENT = [
 # outage), today's and Phase 14's; row F332's birth time a probe may lose,
 # and the root's birth time at the start; row F1346's subvolumes and mounts
 # on the source; row F1416's files and subvolumes together, and a power
-# loss that takes back a subvolume create.
+# loss that takes back a subvolume create; the clone-of-SOURCE plan's
+# slice S3: the decode's below-SOURCE check.
 [
     tlc_test(
         name = "ident%s_test" % suffix,
@@ -2283,6 +2287,7 @@ IDENT = [
         "_subvol_redrawn": "moderate",
         "_files_subvols": "moderate",
         "_subvol_rollback": "moderate",
+        "_decode": "moderate",
         "_target": "moderate",
         "_net": "moderate",
         "_net_root_btime": "moderate",
@@ -2372,6 +2377,13 @@ IDENT_KNOWN_BUGS = {
     "ident_subvol_otransid_rollback": "Invariant HandlesResolveToTheirObject is violated",
     # Row F1346 step (d), russ's ruling of 2026-12-10: SOURCE's mount busy.
     "ident_source_not_held": "Invariant SourceBusyWhileServing is violated",
+    # The clone-of-SOURCE plan's slice S3: the decode's below-SOURCE check,
+    # the open_tree to mount_setattr window (Linux 6.15), and requests made
+    # from the private namespace (russ's answer to Q1, 2026-12-15).
+    "ident_decode_outside_source": "Invariant OnlySourceDecoded is violated",
+    "ident_decode_crosses_subvols": "Invariant OnlySourceDecoded is violated",
+    "ident_clone_window": "Invariant NoMountServed is violated",
+    "ident_requests_in_private_ns": "Invariant HostMountsKept is violated",
 }
 
 [

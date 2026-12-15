@@ -57,11 +57,16 @@
 (* a root item, which row F1346 step (b)(v) decides, and the model takes  *)
 (* the case where it can), and a tree id at or above SubBase              *)
 (* refused with ENOTSUP. dcfs reads the backing through a                 *)
-(* private, non-recursive clone of its mount, so no filesystem mounted    *)
-(* below the backing appears (cview), and a directory another filesystem  *)
-(* covers is served as itself. SubvolBugs puts back the alternatives the  *)
-(* design rejects. The kernel is cited at Linux v6.18, the release tag    *)
-(* (read with git show v6.18:PATH), throughout.                           *)
+(* private, non-recursive clone of its mount, made in a mount namespace   *)
+(* whose mounts are private (russ, 2026-12-15, the clone-of-SOURCE plan's *)
+(* Q1), so no filesystem mounted below the backing appears (cview), and a *)
+(* directory another filesystem covers is served as itself; its requests  *)
+(* run in the host's namespace, so a name the host has a mount on is      *)
+(* EBUSY to them (Blocked). A handle of a subvolume is answered only if   *)
+(* the subvolume is below SOURCE with no other subvolume between (Below). *)
+(* SubvolBugs puts back the alternatives the design rejects. The kernel   *)
+(* is cited at Linux v6.18, the release tag (read with git show           *)
+(* v6.18:PATH), throughout.                                               *)
 (*                                                                         *)
 (* Invariants (the PROPERTIES section): no two references the kernel or   *)
 (* an NFS client holds with one (nodeid, generation) stand for different  *)
@@ -76,7 +81,9 @@
 (* (SubvolServedWhileLive); dcfs never serves a mount below the backing   *)
 (* (NoMountServed); no nodeid stands for both a file and a subvolume      *)
 (* (NodeidKindsDisjoint); SOURCE's own mount stays busy while dcfs runs    *)
-(* (SourceBusyWhileServing).                                               *)
+(* (SourceBusyWhileServing); no handle decodes to a subvolume outside     *)
+(* SOURCE or inside a stub (OnlySourceDecoded); dcfs never removes or     *)
+(* moves a name the host has a mount on (HostMountsKept).                 *)
 (*                                                                         *)
 (* Abstractions:                                                           *)
 (*  - One directory, names Names; objects Objs. Each file has a fixed     *)
@@ -117,6 +124,12 @@
 (*    kernel's side, the rulings and the assumptions.                     *)
 (*  - A mount is the root of another filesystem, at a name: mnt is the   *)
 (*    host's, cview what dcfs's clone shows (nothing, in the design).     *)
+(*  - A subvolume elsewhere (SubParent: beside SOURCE, or nested one level *)
+(*    in another) is static and reached only by a handle a client builds  *)
+(*    (Forged). Nested subvolumes below the directory, the empty          *)
+(*    directory a snapshot shows where a nested subvolume was (inode 2,   *)
+(*    the plan's B9 and Q4: slice S5c), and dcfs's RMDIR of a subvolume   *)
+(*    (EBUSY, the plan's B8) are not modelled.                            *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -130,6 +143,9 @@ CONSTANTS
                    \* its derived one
     Subvols,       \* objects that are btrfs subvolumes (row F1346)
     TreeOf,        \* each subvolume's tree id
+    SubParent,     \* where each subvolume is: "src" (in the directory, on
+                   \* SOURCE's filesystem), "out" (beside SOURCE: outside
+                   \* it), or the subvolume it is nested in
     ZeroUuid,      \* subvolumes whose root item holds an all-zero uuid:
                    \* GenOf is the low 32 bits of their otransid
     OldRootItems,  \* subvolumes whose root item an older kernel wrote: a
@@ -176,7 +192,15 @@ CONSTANTS
                        \* bits as every subvolume's generation, the design
                        \* of 2026-12-02 before russ's ruling of 2026-12-04),
                        \* "no_source_hold" (a start takes no descriptor
-                       \* on SOURCE's own mount, only its clone)
+                       \* on SOURCE's own mount, only its clone),
+                       \* "clone_then_private" (open_tree in the host's
+                       \* namespace, then mount_setattr: the window of
+                       \* Linux 6.15),
+                       \* "requests_in_private_ns" (dcfs serves from the
+                       \* private namespace it made its clone in),
+                       \* "no_below_check" (a handle's subvolume served
+                       \* wherever it is), "walk_crosses_subvols" (the
+                       \* decode's walk up from it crosses subvolumes)
     Unassume,          \* assumptions taken back, by name:
                        \* "tree_reuse_while_up" (treeSeen)
     BugRowIdFromMax,   \* a row's id is MAX(id) + 1, not AUTOINCREMENT
@@ -237,6 +261,26 @@ ASSUME \A s \in Subvols : GenOf[s] # 0
 ASSUME /\ ZeroUuid \subseteq Subvols /\ OldRootItems \subseteq Subvols
        /\ ZeroUuid \cap OldRootItems = {}
        /\ \A s \in OldRootItems : \E n \in Names : InitBName[n] = s
+\* Where a subvolume is (SubParent; the plan's slice S3, gap (ii)): one
+\* that is ever at a name of the directory is "src"; one elsewhere,
+\* beside SOURCE ("out") or nested one level deep in another (one named
+\* at the start, or one outside), is live from the start, is at no name
+\* of the directory, and is neither made nor deleted: only the decode of
+\* a handle reaches it (DotLookup, Forged).
+ASSUME /\ SubParent \in [Subvols -> {"src", "out"} \cup Subvols]
+       /\ \A s \in Subvols :
+            SubParent[s] \in Subvols =>
+              /\ SubParent[SubParent[s]] \in {"src", "out"}
+              /\ SubParent[SubParent[s]] = "src" =>
+                   \E n \in Names : InitBName[n] = SubParent[s]
+       /\ \A n \in Names : InitBName[n] \in Subvols =>
+                             SubParent[InitBName[n]] = "src"
+       /\ ZeroUuid \cup OldRootItems \subseteq {s \in Subvols :
+                                                  SubParent[s] = "src"}
+
+\* A subvolume that is not in the directory: outside SOURCE, or inside a
+\* subvolume below it, which dcfs shows as a stub and refuses inside.
+Elsewhere(o) == o \in Subvols /\ SubParent[o] # "src"
 
 Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 
@@ -339,7 +383,9 @@ VARIABLES
     nfs,       \* the NFS client's handles: [id, gen, obj]
     mints,     \* random generations drawn so far
     probe,     \* a probe by name in flight (ProbeByName), or NoProbe
-    run,       \* "up", or "down" (stopped, crashed)
+    run,       \* "up", or "down" (stopped, crashed), or "cloning" (a
+               \* start between its open_tree and its mount_setattr: only
+               \* with "clone_then_private")
     clean,     \* the last run shut down cleanly (the clean-shutdown flag)
     crashes, powers, wipes,  \* counts, for the bounds
     badMade,   \* dcfs made the kernel mark an inode bad (history)
@@ -366,6 +412,11 @@ VARIABLES
     srcMounted, \* SOURCE's own mount, in the caller's mount namespace, is
                \* there
     srcHeld,   \* dcfs holds a descriptor on it (russ, 2026-12-10)
+    nsMnt,     \* the mounts on each name in the mount namespace dcfs's
+               \* requests run in, where the host's own differ (only with
+               \* "requests_in_private_ns": the copy its start made)
+    hostMntMoved, \* a request of dcfs's removed or moved a name the host
+               \* has a mount on (history)
     \* A power loss of the backing (row F1416):
     fsNew,     \* the subvolumes made behind dcfs's back since the last
                \* power loss: btrfs may not have committed their create
@@ -376,9 +427,10 @@ netVars == <<sid, dbSid, srv, hep, swaps, outages>>
 rootVars == <<rootBt, dbRootBt, dbRootOf>>
 mntVars == <<mnt, cview, treeSeen, mntServed, redrawn, srcMounted>>
 fsVars == <<fsNew, rolled>>
+nsVars == <<nsMnt, hostMntMoved>>
 vars == <<bName, bState, rows, nextId, dirty, dur, rec, kin, nfs, mints,
           probe, run, clean, countVars, badMade, netVars, rootVars, cmpSplit,
-          mntVars, fsVars, srcHeld>>
+          mntVars, fsVars, srcHeld, nsVars>>
 
 \* What a probe of o that reports everything sees: `bt` is the birth time
 \* the code decides it knows, `raw` the statx field (a dummy when
@@ -414,6 +466,13 @@ RowType == [ex : BOOLEAN, obj : Files \cup {None}, ino : Nat, hino : Nat,
             hgen : Nat, hep : Nat, gen : Nat, bt : Nat, fgen : Nat]
 
 NoMounts == [n \in Names |-> None]
+\* The mounts of the private namespace a start makes, where dcfs's requests
+\* run only with "requests_in_private_ns": a copy of the host's (unshare
+\* with CLONE_NEWNS copies the caller's mount tree, fs/namespace.c:
+\* copy_mnt_ns, Linux v6.18); otherwise none are kept (Blocked reads the
+\* host's own).
+NsCopy(m) ==
+    IF "requests_in_private_ns" \in SubvolBugs THEN m ELSE NoMounts
 \* The clone dcfs reads the backing through, made at its start: none of
 \* the host's mounts below (OPEN_TREE_CLONE without AT_RECURSIVE), or with
 \* recursive_clone all of them.
@@ -445,7 +504,7 @@ TypeOK ==
     /\ kin \in [AllIds -> [held : BOOLEAN, gen : Nat, obj : Objs \cup {None}]]
     /\ nfs \subseteq [id : AllIds, gen : Nat, obj : Objs]
     /\ mints \in 0..MaxMints
-    /\ run \in {"up", "down"} /\ clean \in BOOLEAN
+    /\ run \in {"up", "down", "cloning"} /\ clean \in BOOLEAN
     /\ badMade \in BOOLEAN
     /\ sid \in {1, 2} /\ dbSid \in {0, 1, 2}
     /\ srv \in {"up", "down"} /\ hep \in Nat
@@ -459,6 +518,8 @@ TypeOK ==
     /\ redrawn \subseteq OldRootItems
     /\ srcMounted \in BOOLEAN /\ srcHeld \in BOOLEAN
     /\ fsNew \subseteq Subvols /\ rolled \subseteq Subvols
+    /\ nsMnt \in [Names -> MountRoots \cup {None}]
+    /\ hostMntMoved \in BOOLEAN
 
 Up == run = "up"
 \* The server answers (no outage).
@@ -485,9 +546,30 @@ ByIno(i) ==
     LET c == {x \in Files : bState[x] = "alive" /\ InoOf[x] = i}
     IN IF c = {} \/ ~OpenByIno THEN None ELSE CHOOSE x \in c : TRUE
 
+\* The decode's check that a subvolume found by tree id is below SOURCE
+\* (the plan's slice S5b, step 3): from its root, openat(fd, "..") up to
+\* the clone's root, whose ".." is itself, every step on the clone root's
+\* st_dev. Through the clone, ".." from a subvolume outside SOURCE is
+\* ENOENT (fs/namei.c:follow_dotdot, path_connected: the clone's root is
+\* not the superblock's; kernel_facts_btrfs_subvol_test's B5), and from
+\* one nested in a subvolume below SOURCE it reaches that subvolume's
+\* directory, on another st_dev; either is ESTALE. A root caller's
+\* open_by_handle_at makes no subtree check of its own
+\* (fs/fhandle.c:may_decode_fh, Linux v6.18), and a subvolume's
+\* generation is predictable from its uuid. "walk_crosses_subvols" walks
+\* on across another st_dev up to the clone's root; "no_below_check" does
+\* not walk.
+Below(s) ==
+    \/ SubParent[s] = "src"
+    \/ "no_below_check" \in SubvolBugs
+    \/ /\ "walk_crosses_subvols" \in SubvolBugs
+       /\ SubParent[s] \in Subvols /\ SubParent[SubParent[s]] = "src"
+
 \* The live subvolumes dcfs serves at nodeid r (one, but for
-\* shared_nodeid): found by tree id, nothing stored.
-SubAt(r) == {s \in Subvols : bState[s] = "alive" /\ Servable(s) /\ SubId(s) = r}
+\* shared_nodeid): found by tree id, nothing stored, and below SOURCE.
+SubAt(r) ==
+    {s \in Subvols : bState[s] = "alive" /\ Servable(s) /\ SubId(s) = r
+                    /\ Below(s)}
 
 \* What a request on nodeid r that reaches the backing filesystem resolves
 \* to (OpenNode: open_by_handle_at, then VerifyBackingIdentity): the removed
@@ -541,6 +623,27 @@ Live(x) == bState[x] = "alive"
 \* (cview), so the directory it covers is served as itself.
 Shown(n) == cview[n] = None
 
+\* RMDIR, UNLINK or RENAME of the name n is refused with EBUSY: a mount is
+\* on it in the mount namespace of the thread that makes the syscall
+\* (fs/namei.c:vfs_rmdir, vfs_unlink and vfs_rename call
+\* is_local_mountpoint, and fs/namespace.c:__is_local_mountpoint looks in
+\* current->nsproxy's namespace, Linux v6.18;
+\* kernel_facts_clone_test's C6). dcfs makes the syscall from the host's
+\* namespace, so the host's mounts refuse it (mnt); with
+\* "requests_in_private_ns" from the private namespace its start made,
+\* which has a copy of the host's mounts of then and none made since
+\* (nsMnt).
+Blocked(n) ==
+    IF "requests_in_private_ns" \in SubvolBugs THEN nsMnt[n] # None
+    ELSE mnt[n] # None
+
+\* A removal of the name n that was not Blocked: the host's mount on it, if
+\* any, goes with it (fs/namei.c:vfs_rmdir and vfs_unlink call
+\* detach_mounts, which detaches it in every namespace).
+DetachHostMount(n) ==
+    /\ mnt' = [mnt EXCEPT ![n] = None]
+    /\ hostMntMoved' = (hostMntMoved \/ mnt[n] # None)
+
 -----------------------------------------------------------------------------
 (* Steps shared by the actions.                                            *)
 
@@ -552,11 +655,13 @@ Reply(r, g, x) ==
                                  ELSE [held |-> TRUE, gen |-> g, obj |-> x]]
     /\ badMade' = (badMade \/ (kin[r].held /\ kin[r].gen # g))
 
-\* An object nothing names and no removed record holds is freed. `bs` is
-\* the step's own change of the objects' states.
+\* An object nothing names and no removed record holds is freed (not a
+\* subvolume Elsewhere, which no name of the directory holds). `bs` is the
+\* step's own change of the objects' states.
 Freed(bs) ==
     bState' = [o \in Objs |->
-                 IF bs[o] = "alive" /\ ~(\E n \in Names : bName'[n] = o)
+                 IF bs[o] = "alive" /\ ~Elsewhere(o)
+                    /\ ~(\E n \in Names : bName'[n] = o)
                     /\ ~(\E r \in Ids : rec'[r] = o)
                  THEN "dead" ELSE bs[o]]
 
@@ -674,13 +779,13 @@ Create(n) ==
 
 \* UNLINK (RMDIR) of n: phase 1 marks its row dirty; the syscall; a removed
 \* record holds the object if the kernel holds its nodeid (HoldForRemoval);
-\* phase 3 deletes the row (the object has no link left). Not of a
-\* directory the host has a mount on: fs/namei.c:vfs_rmdir answers EBUSY
-\* when fs/namespace.c:__is_local_mountpoint (Linux v6.18) finds the
-\* mount in dcfs's mount namespace (row F1346's step (b) is to pin that).
+\* phase 3 deletes the row (the object has no link left). Not of a name
+\* with a mount on it in the namespace dcfs makes the syscall from
+\* (Blocked: EBUSY).
 Unlink(n) ==
-    /\ Up /\ Idle /\ Answering /\ Shown(n) /\ mnt[n] = None
+    /\ Up /\ Idle /\ Answering /\ Shown(n) /\ ~Blocked(n)
     /\ bName[n] \in Files
+    /\ DetachHostMount(n)
     /\ LET o == bName[n]
            R == RowsOf(o)
        IN /\ MarkDirty(R)
@@ -693,13 +798,16 @@ Unlink(n) ==
                    countVars, badMade>>
 
 \* RENAME of n to a free name m: the object keeps its row and nodeid (not
-\* of a directory with a mount on it: fs/namei.c:vfs_rename, Linux v6.18,
-\* answers EBUSY, as Unlink).
+\* of a name Blocked, as Unlink). A host's mount on n that is not Blocked
+\* moves with the dentry to m (fs/namei.c:vfs_rename, d_move; Linux
+\* v6.18).
 Rename(n, m) ==
-    /\ Up /\ Idle /\ Answering /\ n # m /\ Shown(n) /\ mnt[n] = None
+    /\ Up /\ Idle /\ Answering /\ n # m /\ Shown(n) /\ ~Blocked(n)
     /\ bName[n] \in Files /\ bName[m] = None
     /\ MarkDirty(RowsOf(bName[n]))
     /\ bName' = [bName EXCEPT ![m] = bName[n], ![n] = None]
+    /\ mnt' = [mnt EXCEPT ![m] = mnt[n], ![n] = None]
+    /\ hostMntMoved' = (hostMntMoved \/ mnt[n] # None)
     /\ UNCHANGED <<bState, rows, nextId, rec, kin, nfs, mints, probe, run,
                    clean, countVars, badMade>>
 
@@ -725,15 +833,25 @@ Access(r) ==
     /\ UNCHANGED <<bName, bState, nextId, dirty, dur, rec, kin, nfs,
                    mints, probe, run, clean, countVars, badMade>>
 
-\* The NFS client presents handle h and the kernel holds no inode with its
-\* generation: LOOKUP(h.id, "."). dcfs answers from the row (EntryFor;
-\* Phase 14 without a row: by inode number, recording a row; a subvolume's
-\* nodeid: the live subvolume with its tree id, derived again). The kernel
+\* The handles a client can build for the subvolumes elsewhere (outside
+\* SOURCE, or nested in one below it), which dcfs never handed out: the
+\* layout is fuse_encode_fh's, the nodeid follows from the tree id and the
+\* generation from the uuid, both readable by anyone who can see the
+\* subvolume (BTRFS_IOC_GET_SUBVOL_INFO, `btrfs subvolume show`).
+Forged ==
+    {[id |-> SubId(s), gen |-> SubGen(s), obj |-> s] :
+       s \in {x \in Subvols : Elsewhere(x) /\ Servable(x)}}
+
+\* The NFS client presents handle h (one it took, or one it built) and the
+\* kernel holds no inode with its generation: LOOKUP(h.id, "."). dcfs
+\* answers from the row (EntryFor; Phase 14 without a row: by inode
+\* number, recording a row; a subvolume's nodeid: the live subvolume with
+\* its tree id, below SOURCE, derived again). The kernel
 \* makes its inode either way (fs/fuse/inode.c:fuse_get_dentry,
 \* fs/fuse/dir.c:fuse_lookup_name, Linux v6.18) and then compares
 \* generations.
 DotLookup(h) ==
-    /\ Up /\ Idle /\ h \in nfs
+    /\ Up /\ Idle /\ h \in nfs \cup Forged
     /\ ~(kin[h.id].held /\ kin[h.id].gen = h.gen)
     /\ DotAnswer(h.id) # 0
     /\ IF h.id \notin Ids
@@ -862,9 +980,12 @@ ProbeRead ==
 
 \* Not of a directory the host has a mount on (EBUSY, as Unlink); one the
 \* clone has a copy of a mount on loses it (fs/namei.c:vfs_rmdir calls
-\* fs/mount.h:detach_mounts, Linux v6.18).
+\* fs/mount.h:detach_mounts, Linux v6.18). Not of a subvolume another
+\* subvolume is nested in (fs/btrfs/inode.c:may_destroy_subvol answers
+\* ENOTEMPTY while a root ref of it is left, Linux v6.18).
 OobUnlink(n) ==
     /\ OutOfBand /\ bName[n] # None /\ mnt[n] = None
+    /\ ~\E s \in Subvols : SubParent[s] = bName[n]
     /\ bName' = [bName EXCEPT ![n] = None]
     /\ cview' = [cview EXCEPT ![n] = None]
     /\ UNCHANGED <<rows, nextId, dirty, dur, rec, kin, nfs, mints,
@@ -893,6 +1014,7 @@ OobCreate(n) ==
          /\ o \in Files =>
               ~\E x \in Files : bState[x] = "alive" /\ InoOf[x] = InoOf[o]
          /\ o \in Subvols =>
+              /\ SubParent[o] = "src"
               /\ TreeOf[o] \notin LiveTrees
               /\ Up /\ "tree_reuse_while_up" \notin Unassume
                    => TreeOf[o] \notin treeSeen
@@ -925,16 +1047,26 @@ OobRename(n, m) ==
                    fsNew>>
 
 \* The host mounts another filesystem on the directory at n, or unmounts
-\* it. dcfs's clone is private, so neither reaches it; with
-\* shared_propagation it is a peer of the host's mount
-\* (fs/namespace.c:clone_mnt, Linux v6.18, copies mnt_group_id) and both
-\* do.
+\* it. dcfs makes its clone in a mount namespace whose mounts it made
+\* private first (russ's answer to the plan's Q1, 2026-12-15), so neither
+\* reaches the clone on any kernel: a private mount has no peer group, so
+\* neither has its clone (fs/pnode.c:change_mnt_propagation,
+\* fs/namespace.c:clone_mnt, Linux v6.18; kernel_facts_clone_test's
+\* InAPrivateNamespaceAHostMountReachesNoCopyAndNoClone). With
+\* shared_propagation (no private namespace and no mount_setattr) the
+\* clone is a peer of the host's mount (clone_mnt copies mnt_group_id) and
+\* both do while dcfs runs; with clone_then_private (open_tree in the
+\* host's namespace, then mount_setattr) they do between the two on Linux
+\* 6.15, which the model takes: fs/pnode.h:IS_MNT_NEW at v6.15 no longer
+\* counts a mount in an anonymous namespace as new, and
+\* fs/pnode.c:need_secondary skips one only from v6.16 (the plan's C4;
+\* kernel_facts_clone_test asserts it by release).
+Propagates == (Up /\ "shared_propagation" \in SubvolBugs) \/ run = "cloning"
 OobMount(n) ==
     /\ OutOfBand /\ bName[n] # None /\ mnt[n] = None
     /\ \E m \in MountRoots \ {mnt[x] : x \in Names} :
          /\ mnt' = [mnt EXCEPT ![n] = m]
-         /\ cview' = IF Up /\ "shared_propagation" \in SubvolBugs
-                     THEN [cview EXCEPT ![n] = m] ELSE cview
+         /\ cview' = IF Propagates THEN [cview EXCEPT ![n] = m] ELSE cview
     /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin, nfs,
                    mints, probe, run, clean, countVars, badMade, treeSeen,
                    mntServed, redrawn, srcMounted, fsNew>>
@@ -942,8 +1074,7 @@ OobMount(n) ==
 OobUmount(n) ==
     /\ OutOfBand /\ mnt[n] # None
     /\ mnt' = [mnt EXCEPT ![n] = None]
-    /\ cview' = IF Up /\ "shared_propagation" \in SubvolBugs
-                THEN [cview EXCEPT ![n] = None] ELSE cview
+    /\ cview' = IF Propagates THEN [cview EXCEPT ![n] = None] ELSE cview
     /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin, nfs,
                    mints, probe, run, clean, countVars, badMade, treeSeen,
                    mntServed, redrawn, srcMounted, fsNew>>
@@ -1055,7 +1186,16 @@ NewClone ==
     /\ treeSeen' = LiveTrees
     /\ \E R \in SUBSET {s \in OldRootItems \ redrawn : bState[s] = "alive"} :
          redrawn' = redrawn \cup R
-    /\ UNCHANGED <<mnt, mntServed, srcMounted>>
+    /\ nsMnt' = NsCopy(mnt)
+    /\ UNCHANGED <<mnt, mntServed, srcMounted, hostMntMoved>>
+
+\* The run the start begins: serving, or with clone_then_private first
+\* the window until its mount_setattr (MadePrivate).
+Started ==
+    run' = IF "clone_then_private" \in SubvolBugs THEN "cloning" ELSE "up"
+
+\* ... the mount_setattr that makes the clone private: the window ends.
+MadePrivate == run = "cloning" /\ run' = "up"
 
 \* The start's check of the backing (main.cc after backing::ProbeRoot) with
 \* root probe p: the identity the database recorded (or none), and the
@@ -1079,7 +1219,7 @@ Start ==
          /\ dbRootBt' = Written(dbRootBt, p, "root_raw" \in BtimeBugs,
                                 "root_overwrite" \in BtimeBugs)
     /\ dbRootOf' = rootBt
-    /\ run' = "up" /\ clean' = FALSE /\ dbSid' = sid
+    /\ Started /\ clean' = FALSE /\ dbSid' = sid
     /\ dirty' = {}
     /\ dur' = IF Track THEN [Durable EXCEPT !.dirty = {}] ELSE dur
     /\ rows' = IF clean THEN rows
@@ -1110,7 +1250,7 @@ StartRefused ==
          /\ ~RootChecked(p)
          /\ dbRootBt' = Written(0, p, "root_raw" \in BtimeBugs, TRUE)
     /\ dbRootOf' = rootBt
-    /\ run' = "up" /\ clean' = FALSE /\ dbSid' = sid
+    /\ Started /\ clean' = FALSE /\ dbSid' = sid
     /\ rows' = [r \in Ids |-> NoRow] /\ nextId' = 1
     /\ dirty' = {}
     /\ dur' = IF Track
@@ -1188,7 +1328,7 @@ RefreshRoot ==
 Init ==
     /\ bName = InitBName
     /\ bState = [o \in Objs |->
-                   IF \E n \in Names : InitBName[n] = o
+                   IF (\E n \in Names : InitBName[n] = o) \/ Elsewhere(o)
                    THEN "alive" ELSE "unborn"]
     /\ rows = [r \in Ids |-> NoRow]
     /\ nextId = 1
@@ -1218,36 +1358,44 @@ Init ==
     \* The run at Init has started, so it took the hold as Start does.
     /\ srcHeld = ("no_source_hold" \notin SubvolBugs)
     /\ fsNew = {} /\ rolled = {}
+    /\ nsMnt = NsCopy(InitMnt) /\ hostMntMoved = FALSE
 
 \* The actions that leave the server, the backing's identity, the root,
 \* the mounts, the backing's power loss and dcfs's hold on SOURCE alone
 \* (netVars, rootVars, mntVars, fsVars, srcHeld), and those that do not:
 \* the hold is taken by a start and dropped with the process (Reset).
 Next ==
-    \/ /\ \/ \E n \in Names : SubLookup(n) \/ Create(n) \/ Unlink(n)
-                              \/ ProbeStat(n)
-          \/ \E n, m \in Names : Rename(n, m)
+    \/ /\ \/ \E n \in Names : SubLookup(n) \/ Create(n) \/ ProbeStat(n)
           \/ \E r \in AllIds : NfsTake(r) \/ Evict(r)
           \/ \E r \in Ids : Access(r) \/ Refresh(r)
           \/ \E r \in Ids, n \in Names : Relink(r, n)
-          \/ \E h \in nfs : DotLookup(h)
+          \/ \E h \in nfs \cup Forged : DotLookup(h)
           \/ ProbeRead \/ Sync \/ Persist
-       /\ UNCHANGED <<netVars, rootVars, cmpSplit, mntVars, fsVars, srcHeld>>
+       /\ UNCHANGED <<netVars, rootVars, cmpSplit, mntVars, fsVars, srcHeld,
+                      nsVars>>
+    \/ /\ \/ \E n \in Names : Unlink(n)
+          \/ \E n, m \in Names : Rename(n, m)
+       /\ UNCHANGED <<netVars, rootVars, cmpSplit, cview, treeSeen, mntServed,
+                      redrawn, srcMounted, fsVars, srcHeld, nsMnt>>
     \/ /\ Crash \/ Stop
-       /\ UNCHANGED <<netVars, rootVars, cmpSplit, mntVars, fsVars>>
+       /\ UNCHANGED <<netVars, rootVars, cmpSplit, mntVars, fsVars, nsVars>>
     \/ /\ PowerLoss
-       /\ UNCHANGED <<netVars, rootVars, cmpSplit, mntVars>>
+       /\ UNCHANGED <<netVars, rootVars, cmpSplit, mntVars, nsVars>>
     \/ /\ \E n \in Names : Lookup(n)
-       /\ UNCHANGED <<netVars, rootVars, mntVars, fsVars, srcHeld>>
+       /\ UNCHANGED <<netVars, rootVars, mntVars, fsVars, srcHeld, nsVars>>
     \/ /\ \/ \E n \in Names : OobUnlink(n) \/ OobCreate(n) \/ OobMount(n)
                               \/ OobUmount(n) \/ MountLookup(n)
           \/ \E n, m \in Names : OobRename(n, m)
           \/ SourceUmount \/ SourceMount
-       /\ UNCHANGED <<netVars, rootVars, cmpSplit, rolled, srcHeld>>
+       /\ UNCHANGED <<netVars, rootVars, cmpSplit, rolled, srcHeld, nsVars>>
     \/ /\ Start \/ StartRefused
        /\ UNCHANGED fsVars
+    \/ /\ MadePrivate
+       /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin, nfs,
+                      mints, probe, clean, countVars, badMade, netVars,
+                      rootVars, cmpSplit, mntVars, fsVars, srcHeld, nsVars>>
     \/ /\ Wipe \/ Swap \/ ServerDown \/ ServerUp \/ RefreshRoot
-       /\ UNCHANGED <<mntVars, fsVars, srcHeld>>
+       /\ UNCHANGED <<mntVars, fsVars, srcHeld, nsVars>>
 
 Spec == Init /\ [][Next]_vars
 
@@ -1366,5 +1514,16 @@ NodeidKindsDisjoint ==
 \* SourceUmount knows only the kernel's rule (srcHeld, mounts below), so
 \* this fails on any path to Up that does not take the hold.
 SourceBusyWhileServing == Up => srcMounted
+
+\* (9) The decode of a handle (the plan's slice S5b): dcfs never answers
+\* LOOKUP(nodeid, ".") with a subvolume outside SOURCE, nor with one nested
+\* in a subvolume below it, which it shows as a stub and refuses inside
+\* (and whose ".." is inside that stub): the kernel holds no inode of one.
+OnlySourceDecoded ==
+    \A r \in AllIds : kin[r].held => ~Elsewhere(kin[r].obj)
+
+\* (10) The host's mounts below SOURCE stay where the host put them: no
+\* request of dcfs's removes or moves a name the host has a mount on.
+HostMountsKept == ~hostMntMoved
 
 =============================================================================

@@ -71,8 +71,15 @@
 (*    nondeterministic choice at the last release.                         *)
 (*  - The kernel's mapping after close is not a variable: it only delays  *)
 (*    the last FORGET, which the kernel may delay anyway.                 *)
-(*  - Out-of-band changes: only a boundary stub going (OutOfBand), for    *)
-(*    the stubs' nodeids.                                                  *)
+(*  - Out-of-band changes: only btrfs subvolumes made and deleted in the  *)
+(*    host (OutOfBand), for their nodeids. A subvolume below SOURCE is a   *)
+(*    stub (listed, refused inside), at SubNames, with a nodeid derived    *)
+(*    from it and stored nowhere (row F1346; docs/plan/notes/              *)
+(*    clone-of-source-plan-2026-12-15.md, slice S3): SubBase (2^63) plus   *)
+(*    its tree id. Its generation (32 bits of a hash of its uuid) is       *)
+(*    ident.tla's, as every generation is: here each subvolume made is    *)
+(*    one of Subvols (its uuid), so one made again on a tree id is another *)
+(*    object.                                                              *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -81,32 +88,55 @@ CONSTANTS
     Names,         \* the names of the directory
     InitBName,     \* the object at each name at the start (or None)
     MaxId,         \* rows' nodeids are 1..MaxId, handed out in order
-    StubIds,       \* boundary stubs' nodeids (numbers above MaxId)
-    Boundaries,    \* refused names (each shown as a stub)
+    SubNames,      \* the names btrfs subvolumes may be at, 1..k: name m
+                   \* holds the subvolume of tree id m at the start
+    Subvols,       \* the subvolumes that may be made (each its own uuid)
+    MaxTrees,      \* tree ids are 1..MaxTrees
+    SubBase,       \* 2^63: a subvolume's nodeid is SubBase + its tree id
     MaxLookups,    \* bound on a nodeid's lookup count
     MaxOpens,      \* bound on a nodeid's open files
     MaxCrashes,    \* bound on crashes
-    OutOfBand,     \* a stub may go during a run (an out-of-band relisting)
+    OutOfBand,     \* the host makes and deletes subvolumes, running or not
     DestroyWithOpens,  \* DESTROY may come with files still open
     \* Bugs, each put back by one constant (known_bugs/lifetime_*):
     BugNonFinalForgetDropsHeld, \* any FORGET ends the written_ entry
     BugNonFinalForgetDropsRec,  \* any FORGET ends the removed record
     BugNoUnnamedSweep,          \* no sweep of unnamed rows (before 23.7)
     BugForgetMultiCountsOne,    \* a FORGET_MULTI entry takes off 1
-    BugStubIdFromMax,           \* a stub's nodeid: MAX(live) + 1 (12.4b)
+    BugTreeReuseWhileUp,        \* btrfs hands a tree id out again while
+                                \* dcfs's clone keeps it mounted
     BugNoRecoveredProbe,        \* no probe of recovered rows (12.4b)
     BugSweepOnlyUnclean         \* the sweep only after a crash (12.4b)
 
 None == "none"
 
 Ids == 1..MaxId
-AllIds == Ids \cup StubIds
+Trees == 1..MaxTrees
+SubIds == {SubBase + t : t \in Trees}
+AllIds == Ids \cup SubIds
+
+\* Row ids are below SubBase, so no nodeid is both (ident.tla's
+\* NodeidKindsDisjoint checks the refusal of a tree id at or above 2^63
+\* that makes it so); the names are numbered from 1.
+ASSUME /\ MaxId < SubBase
+       /\ SubNames = 1..Cardinality(SubNames)
+       /\ SubNames \subseteq Trees
+       /\ Cardinality(SubNames) <= Cardinality(Subvols)
+       /\ Subvols \cap Objs = {}
+
+\* The subvolumes at the start, one per name (btrfs draws a random uuid for
+\* every subvolume it makes, fs/btrfs/ioctl.c:create_subvol and
+\* fs/btrfs/transaction.c:create_pending_snapshot, Linux v6.18: each is its
+\* own member of Subvols).
+InitSv == CHOOSE f \in [SubNames -> Subvols] :
+              \A m, n \in SubNames : f[m] = f[n] => m = n
 
 -----------------------------------------------------------------------------
 (* One nodeid's state: the kernel's view, then dcfs's.                     *)
 (*   k     the kernel's lookup count (entry replies minus FORGETs)         *)
-(*   ko    the object (or boundary) the kernel's lookups of it were handed *)
-(*         out for, since the count last rose from 0 (checking only)       *)
+(*   ko    the object (or subvolume) the kernel's lookups of it were      *)
+(*         handed out for, since the count last rose from 0 (checking     *)
+(*         only)                                                           *)
 (*   op    open files (the kernel's, each one of dcfs's open_files_; the   *)
 (*         shared backing fd exists while op > 0)                          *)
 (*   wo    ... of which may write (BackingFile::writable_refs)             *)
@@ -120,7 +150,7 @@ AllIds == Ids \cup StubIds
 (*         "held" (with one)                                               *)
 
 IdStates ==
-    [k : 0..MaxLookups, ko : Objs \cup Boundaries \cup {None},
+    [k : 0..MaxLookups, ko : Objs \cup Subvols \cup {None},
      op : 0..MaxOpens, wo : 0..MaxOpens, wrote : BOOLEAN,
      lk : 0..MaxLookups,
      row : BOOLEAN, nl0 : BOOLEAN, rec : BOOLEAN,
@@ -213,9 +243,9 @@ VARIABLES
     st,       \* st[i]: nodeid i's state (IdStates)
     obj,      \* obj[i]: the object row i was made for (fixed once made)
     nextId,   \* the next row id (AUTOINCREMENT: never handed out twice)
-    stub,     \* stub[m]: boundary m's stub nodeid, or 0 (the stubs table)
-    stubHigh, \* the highest stub nodeid handed out, or 0
-              \* (cache_state.last_stub_id)
+    sv,       \* sv[m]: the subvolume at name m, or None (the host's btrfs)
+    treeOf,   \* treeOf[s]: subvolume s's tree id, or 0 until it is made
+    nextTree, \* the next tree id btrfs hands out (btrfs_get_free_objectid)
     bName,    \* the backing directory: the object at each name, or None
     bState,   \* each object: "unborn", "alive" or "dead" (freed)
     pend,     \* the removal between its syscall and its phase 3
@@ -230,9 +260,9 @@ VARIABLES
               \* list, in memory)
     forgetErr \* a FORGET forgot more than dcfs counted (history)
 
-stubVars == <<stub, stubHigh>>
+subVars == <<sv, treeOf, nextTree>>
 crashVars == <<crashes, cut, queued>>
-vars == <<st, obj, nextId, stubVars, bName, bState, pend, run, clean,
+vars == <<st, obj, nextId, subVars, bName, bState, pend, run, clean,
           crashVars, forgetErr>>
 
 NoPend == [id |-> 0, held |-> FALSE]
@@ -241,8 +271,9 @@ TypeOK ==
     /\ st \in [AllIds -> IdStates]
     /\ obj \in [Ids -> Objs \cup {None}]
     /\ nextId \in 1..(MaxId + 1)
-    /\ stub \in [Boundaries -> StubIds \cup {0}]
-    /\ stubHigh \in StubIds \cup {0}
+    /\ sv \in [SubNames -> Subvols \cup {None}]
+    /\ treeOf \in [Subvols -> 0..MaxTrees]
+    /\ nextTree \in 1..(MaxTrees + 1)
     /\ bName \in [Names -> Objs \cup {None}]
     /\ bState \in [Objs -> {"unborn", "alive", "dead"}]
     /\ pend \in [id : Ids \cup {0}, held : BOOLEAN]
@@ -259,14 +290,22 @@ RowsOf(o) == {i \in Ids : st[i].row /\ obj[i] = o}
 
 \* What dcfs answers a request for nodeid i with: the removed record's
 \* object, the row's while open_by_handle_at reaches it (while it is not
-\* freed), a stub's boundary, or ESTALE.
+\* freed), the live subvolume with a subvolume nodeid's tree id (nothing
+\* stored: S5a's live probe, S5b's open by tree id), or ESTALE.
+SubId(s) == SubBase + treeOf[s]
 Resolve(i) ==
-    IF i \in StubIds
-    THEN IF \E m \in Boundaries : stub[m] = i
-         THEN CHOOSE m \in Boundaries : stub[m] = i ELSE "estale"
+    IF i \in SubIds
+    THEN IF \E m \in SubNames : sv[m] # None /\ SubId(sv[m]) = i
+         THEN sv[CHOOSE m \in SubNames : sv[m] # None /\ SubId(sv[m]) = i]
+         ELSE "estale"
     ELSE IF st[i].rec THEN obj[i]
     ELSE IF st[i].row /\ bState[obj[i]] = "alive" THEN obj[i]
     ELSE "estale"
+
+\* The tree ids of the live subvolumes, and the highest (0 for none).
+Max(S) == CHOOSE x \in S : \A y \in S : y <= x
+LiveTrees == {treeOf[sv[m]] : m \in {x \in SubNames : sv[x] # None}}
+LiveTreeMax == Max(LiveTrees \cup {0})
 
 \* After a step: an object that nothing names and no descriptor of dcfs's
 \* holds (an open file, a held descriptor, a removed record's, or the one
@@ -287,8 +326,11 @@ Init ==
     /\ st = [i \in AllIds |-> Fresh]
     /\ obj = [i \in Ids |-> None]
     /\ nextId = 1
-    /\ stub = [m \in Boundaries |-> 0]
-    /\ stubHigh = 0
+    /\ sv = InitSv
+    /\ treeOf = [s \in Subvols |->
+                    IF \E m \in SubNames : InitSv[m] = s
+                    THEN CHOOSE m \in SubNames : InitSv[m] = s ELSE 0]
+    /\ nextTree = Cardinality(SubNames) + 1
     /\ bName = InitBName
     /\ bState = [o \in Objs |->
                    IF \E n \in Names : InitBName[n] = o
@@ -323,7 +365,7 @@ Lookup(n) ==
          /\ RowFor(bName[n], i)
          /\ st[i].k < MaxLookups
          /\ st' = [st EXCEPT ![i] = AfterLookup(WithRow(@, FALSE), bName[n])]
-    /\ UNCHANGED <<stubVars, bName, bState, pend, run, clean, crashVars,
+    /\ UNCHANGED <<subVars, bName, bState, pend, run, clean, crashVars,
                    forgetErr>>
 
 \* CREATE of n (open, writable or not): a new object, its new row.
@@ -338,7 +380,7 @@ Create(n, w) ==
           /\ bState' = [bState EXCEPT ![o] = "alive"]
           /\ st' = [st EXCEPT ![i] = AfterOpen(AfterLookup(WithRow(@, FALSE),
                                                            o), w)]
-    /\ UNCHANGED <<stubVars, pend, run, clean, crashVars, forgetErr>>
+    /\ UNCHANGED <<subVars, pend, run, clean, crashVars, forgetErr>>
 
 \* TMPFILE (DirCacheFS::Tmpfile): a new unnamed object, open for writing,
 \* recorded as a row without a dentry, nlink 0.
@@ -352,7 +394,7 @@ Tmpfile ==
           /\ bState' = [bState EXCEPT ![o] = "alive"]
           /\ st' = [st EXCEPT ![i] = AfterOpen(AfterLookup(WithRow(@, TRUE),
                                                            o), TRUE)]
-    /\ UNCHANGED <<stubVars, bName, pend, run, clean, crashVars, forgetErr>>
+    /\ UNCHANGED <<subVars, bName, pend, run, clean, crashVars, forgetErr>>
 
 \* LINK of nodeid i to n: a second name, or the first of an O_TMPFILE file
 \* (its attributes refreshed: nlink 1). A removed object (no row) gets
@@ -362,7 +404,7 @@ Link(i, n) ==
     /\ bName[n] = None /\ bState[obj[i]] = "alive"
     /\ bName' = [bName EXCEPT ![n] = obj[i]]
     /\ st' = [st EXCEPT ![i] = AfterLookup([@ EXCEPT !.nl0 = FALSE], obj[i])]
-    /\ UNCHANGED <<obj, nextId, stubVars, bState, pend, run, clean, crashVars,
+    /\ UNCHANGED <<obj, nextId, subVars, bState, pend, run, clean, crashVars,
                    forgetErr>>
 
 \* OPEN of a nodeid the kernel holds, writable or not: of a row, or of a
@@ -370,7 +412,7 @@ Link(i, n) ==
 Open(i, w) ==
     /\ Up /\ st[i].k > 0 /\ st[i].op < MaxOpens /\ Resolve(i) # "estale"
     /\ st' = [st EXCEPT ![i] = AfterOpen(@, w)]
-    /\ UNCHANGED <<obj, nextId, stubVars, bName, bState, pend, run, clean,
+    /\ UNCHANGED <<obj, nextId, subVars, bName, bState, pend, run, clean,
                    crashVars, forgetErr>>
 
 \* RELEASE of an open of nodeid i that may write iff w.
@@ -378,7 +420,7 @@ Release(i, w) ==
     /\ Up /\ st[i].op > 0 /\ MayRelease(st[i], w)
     /\ \E heldOk \in BOOLEAN :
          st' = [st EXCEPT ![i] = AfterRelease(@, w, Named(obj[i]), heldOk)]
-    /\ UNCHANGED <<obj, nextId, stubVars, bName, pend, run, clean, crashVars,
+    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, run, clean, crashVars,
                    forgetErr>>
     /\ Freed(bState)
 
@@ -395,7 +437,7 @@ Remove(n, src) ==
          /\ pend' = [id |-> i, held |-> st[i].lk > 0]
     /\ bName' = IF src = None THEN [bName EXCEPT ![n] = None]
                 ELSE [bName EXCEPT ![n] = bName[src], ![src] = None]
-    /\ UNCHANGED <<stubVars, run, clean, crashVars, forgetErr>>
+    /\ UNCHANGED <<subVars, run, clean, crashVars, forgetErr>>
     /\ Freed(bState)
 
 \* Phase 3 of the removal: SettleUnlinkedFile (RefreshAfterRename for a
@@ -405,7 +447,7 @@ Settle ==
     /\ st' = [st EXCEPT ![pend.id] = AfterSettle(@, Named(obj[pend.id]),
                                                  pend.held)]
     /\ pend' = NoPend
-    /\ UNCHANGED <<obj, nextId, stubVars, bName, run, clean, crashVars,
+    /\ UNCHANGED <<obj, nextId, subVars, bName, run, clean, crashVars,
                    forgetErr>>
     /\ Freed(bState)
 
@@ -421,7 +463,7 @@ Forget(i, n) ==
     /\ Up /\ MayForget(i, n)
     /\ st' = [st EXCEPT ![i] = AfterForget(@, n, n)]
     /\ forgetErr' = (forgetErr \/ st[i].lk < n)
-    /\ UNCHANGED <<obj, nextId, stubVars, bName, pend, run, clean, crashVars>>
+    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, run, clean, crashVars>>
     /\ Freed(bState)
 
 \* FORGET_MULTI (DirCacheFS::ForgetMulti): f[i] lookups of each nodeid i in
@@ -433,7 +475,7 @@ ForgetMulti(f) ==
                 IF i \in DOMAIN f THEN AfterForget(st[i], f[i], Counted(f[i]))
                 ELSE st[i]]
     /\ forgetErr' = (forgetErr \/ \E i \in DOMAIN f : st[i].lk < Counted(f[i]))
-    /\ UNCHANGED <<obj, nextId, stubVars, bName, pend, run, clean, crashVars>>
+    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, run, clean, crashVars>>
     /\ Freed(bState)
 
 \* DESTROY (DirCacheFS::Destroy), then FinishRun: the kernel let go of
@@ -449,7 +491,7 @@ Destroy ==
     /\ st' = [i \in AllIds |-> AfterReset(st[i])]
     /\ run' = "down"
     /\ clean' = ~(\E i \in Ids : st[i].wo > 0 /\ st[i].row)
-    /\ UNCHANGED <<obj, nextId, stubVars, bName, pend, crashVars, forgetErr>>
+    /\ UNCHANGED <<obj, nextId, subVars, bName, pend, crashVars, forgetErr>>
     /\ Freed(bState)
 
 \* The daemon crashes, possibly between a removal's syscall and its phase
@@ -466,7 +508,7 @@ Crash ==
     \* probes a superset, and a probe deletes only rows of freed objects.
     /\ cut' = IF pend.id # 0 THEN pend.id ELSE cut
     /\ queued' = {}
-    /\ UNCHANGED <<obj, nextId, stubVars, bName, forgetErr>>
+    /\ UNCHANGED <<obj, nextId, subVars, bName, forgetErr>>
     /\ Freed(bState)
 
 \* The next start (StartRun): at every start, the sweep of unnamed rows
@@ -476,7 +518,15 @@ Crash ==
 \* (the row of a removal the crash cut; the code lists every dirty row,
 \* which changes nothing for the others). Since step 12.6b they stay in the
 \* dirty set until a sync point (SyncPoint), so a crash during the probe
-\* leaves them to the next start.
+\* leaves them to the next start. The start makes its clone of SOURCE
+\* again; the btrfs superblock may have been mounted again since the last
+\* run (nothing held it), and a new mount hands tree ids out from past the
+\* highest objectid in its root tree (fs/btrfs/disk-io.c:
+\* btrfs_init_root_free_objectid, Linux v6.18), which a deleted
+\* subvolume's tree id may no longer be once its root item is cleaned up:
+\* NewTreeCounter.
+NewTreeCounter ==
+    nextTree' \in {nextTree, LiveTreeMax + 1}
 RestartWith(forget) ==
     /\ run = "down"
     /\ LET q == IF clean \/ BugNoRecoveredProbe \/ cut = 0 THEN {} ELSE {cut}
@@ -487,8 +537,9 @@ RestartWith(forget) ==
                 IF i \notin Ids THEN st[i]
                 ELSE IF BugNoUnnamedSweep \/ (clean /\ BugSweepOnlyUnclean)
                      THEN st[i] ELSE AfterSweep(st[i], Named(obj[i]))]
-    /\ UNCHANGED <<obj, nextId, stubVars, bName, bState, pend, clean, crashes,
-                   forgetErr>>
+    /\ NewTreeCounter
+    /\ UNCHANGED <<obj, nextId, sv, treeOf, bName, bState, pend, clean,
+                   crashes, forgetErr>>
 Restart == RestartWith(FALSE)
 
 \* Not the code since step 12.6b (known_bugs/lifetime_probe_list_in_memory,
@@ -503,61 +554,64 @@ ProbeRow(i) ==
     /\ run = "probing" /\ i \in queued
     /\ st' = [st EXCEPT ![i] = AfterProbe(@, bState[obj[i]] = "dead")]
     /\ queued' = queued \ {i}
-    /\ UNCHANGED <<obj, nextId, stubVars, bName, bState, pend, run, clean,
+    /\ UNCHANGED <<obj, nextId, subVars, bName, bState, pend, run, clean,
                    crashes, cut, forgetErr>>
 
 \* ... then the daemon serves; the probed rows stay dirty.
 ProbesDone ==
     /\ run = "probing" /\ queued = {}
     /\ run' = "up"
-    /\ UNCHANGED <<st, obj, nextId, stubVars, bName, bState, pend, clean,
+    /\ UNCHANGED <<st, obj, nextId, subVars, bName, bState, pend, clean,
                    crashes, cut, queued, forgetErr>>
 
 \* A sync point (SyncBacking: syncfs, then ClearDirty) while serving takes
 \* the recovered row out of the dirty set.
 SyncPoint ==
     /\ Up /\ cut # 0 /\ cut' = 0
-    /\ UNCHANGED <<st, obj, nextId, stubVars, bName, bState, pend, run, clean,
+    /\ UNCHANGED <<st, obj, nextId, subVars, bName, bState, pend, run, clean,
                    crashes, queued, forgetErr>>
 
 -----------------------------------------------------------------------------
-(* Boundary stubs (cache::SetRefused): the next nodeid up from the highest *)
-(* ever handed out (cache_state.last_stub_id), or the first. A refusal     *)
-(* forgotten (ForgetNegativeDentries, a mutation's phase 1) keeps its stub *)
-(* row, so it is no step here: the same name refused again keeps its      *)
-(* nodeid. BugStubIdFromMax puts back the next up from the highest live    *)
-(* stub's (before step 12.4b).                                              *)
+(* Subvolumes (row F1346; the plan's slice S3): a subvolume at a name of  *)
+(* SubNames is a stub with the nodeid SubBase + its tree id, derived at    *)
+(* each probe and stored nowhere, so nothing a power loss or a wipe rolls  *)
+(* back can hand it out again. Its nodeid stands for one subvolume while  *)
+(* dcfs runs because btrfs hands a tree id out once while its superblock  *)
+(* is mounted (fs/btrfs/disk-io.c:btrfs_get_free_objectid only counts up, *)
+(* Linux v6.18; kernel_facts_btrfs_subvol_test's B6 pins it), and dcfs's   *)
+(* clone keeps it mounted while dcfs runs. BugTreeReuseWhileUp takes that  *)
+(* away: a tree id no live subvolume has may be handed out again at any   *)
+(* time.                                                                   *)
 
-Max(S) == CHOOSE x \in S : \A y \in S : y <= x
-Min(S) == CHOOSE x \in S : \A y \in S : x <= y
-LiveStubs == {stub[m] : m \in Boundaries} \ {0}
-NextStub ==
-    IF BugStubIdFromMax
-    THEN IF LiveStubs = {} THEN Min(StubIds) ELSE Max(LiveStubs) + 1
-    ELSE IF stubHigh = 0 THEN Min(StubIds) ELSE stubHigh + 1
-
-\* A probe or listing finds m refused: its stub row.
-Refuse(m) ==
-    /\ Up /\ stub[m] = 0 /\ NextStub \in StubIds
-    /\ stub' = [stub EXCEPT ![m] = NextStub]
-    /\ stubHigh' = NextStub
-    /\ UNCHANGED <<st, obj, nextId, bName, bState, pend, run, clean, crashVars,
-                   forgetErr>>
-
-\* LOOKUP of m: its stub's nodeid handed out.
-LookupStub(m) ==
-    /\ Up /\ stub[m] # 0 /\ st[stub[m]].k < MaxLookups
-    /\ st' = [st EXCEPT ![stub[m]] = AfterLookup(@, m)]
-    /\ UNCHANGED <<obj, nextId, stubVars, bName, bState, pend, run, clean,
+\* LOOKUP of the subvolume at m (or a READDIRPLUS entry): its derived
+\* nodeid handed out.
+LookupSub(m) ==
+    /\ Up /\ sv[m] # None /\ st[SubId(sv[m])].k < MaxLookups
+    /\ st' = [st EXCEPT ![SubId(sv[m])] = AfterLookup(@, sv[m])]
+    /\ UNCHANGED <<obj, nextId, subVars, bName, bState, pend, run, clean,
                    crashVars, forgetErr>>
 
-\* With OutOfBand: m stops being refused (a relisting after an out-of-band
-\* change finds it a plain directory, or gone): the trigger deletes its
-\* stub, and its nodeid is stale (ESTALE).
-StubGone(m) ==
-    /\ Up /\ OutOfBand /\ stub[m] # 0
-    /\ stub' = [stub EXCEPT ![m] = 0]
-    /\ UNCHANGED <<stubHigh, st, obj, nextId, bName, bState, pend, run, clean,
+\* With OutOfBand, the host deletes the subvolume at m (btrfs subvolume
+\* delete; dcfs refuses RMDIR of a stub, EBUSY), running or not: its
+\* nodeid resolves to ESTALE (the live probe finds no subvolume of its
+\* tree id).
+SubDeleted(m) ==
+    /\ OutOfBand /\ sv[m] # None
+    /\ sv' = [sv EXCEPT ![m] = None]
+    /\ UNCHANGED <<treeOf, nextTree, st, obj, nextId, bName, bState, pend, run,
+                   clean, crashVars, forgetErr>>
+
+\* ... or makes one at m, with a new uuid, on the next tree id btrfs hands
+\* out; with BugTreeReuseWhileUp on any tree id no live subvolume has.
+SubMade(m) ==
+    /\ OutOfBand /\ sv[m] = None /\ \E s \in Subvols : treeOf[s] = 0
+    /\ LET s == CHOOSE s \in Subvols : treeOf[s] = 0 IN
+       \E t \in (IF BugTreeReuseWhileUp THEN Trees \ LiveTrees
+                ELSE {nextTree} \cap Trees) :
+         /\ sv' = [sv EXCEPT ![m] = s]
+         /\ treeOf' = [treeOf EXCEPT ![s] = t]
+         /\ nextTree' = Max({nextTree, t + 1})
+    /\ UNCHANGED <<st, obj, nextId, bName, bState, pend, run, clean,
                    crashVars, forgetErr>>
 
 -----------------------------------------------------------------------------
@@ -579,7 +633,7 @@ Next ==
     \/ Restart
     \/ \E i \in Ids : ProbeRow(i)
     \/ ProbesDone \/ SyncPoint
-    \/ \E m \in Boundaries : Refuse(m) \/ LookupStub(m) \/ StubGone(m)
+    \/ \E m \in SubNames : LookupSub(m) \/ SubDeleted(m) \/ SubMade(m)
 
 Spec == Init /\ [][Next]_vars
 
@@ -588,14 +642,13 @@ Spec == Init /\ [][Next]_vars
 
 \* (1) A nodeid the kernel holds resolves to the object it was handed out
 \* for, or to ESTALE: never to another (no live nodeid is handed out
-\* again, stubs' included).
+\* again, subvolumes' derived ones included).
 NodeidStable ==
     \A i \in AllIds : st[i].k > 0 => Resolve(i) \in {st[i].ko, "estale"}
 
 \* ... and never to ESTALE either: the kernel's reference keeps a removed
-\* object reachable, as on a local filesystem (step 23.2). Not for a stub
-\* that went after an out-of-band change (its name is no boundary any
-\* more): ESTALE is its answer.
+\* object reachable, as on a local filesystem (step 23.2). Not for a
+\* subvolume the host deleted (OutOfBand): ESTALE is its answer.
 ReferencedServed ==
     \A i \in AllIds :
         st[i].k > 0 /\ (i \in Ids \/ ~OutOfBand) => Resolve(i) = st[i].ko

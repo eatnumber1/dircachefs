@@ -3178,12 +3178,12 @@ By hand, as above, with `MClifetime` (or a variant module) instead of
 ### What is in it
 
 Per nodeid (`st[i]`, a record; nodeids are rows' ids `1..MaxId`, handed out
-in order and never twice, and stubs' `StubIds`):
+in order and never twice, and subvolumes' `SubBase` + tree id):
 
 | Field | Meaning | In dcfs |
 |---|---|---|
 | `k` | the kernel's lookup count: entry replies minus `FORGET`s | the FUSE inode's `nlookup` (model-only) |
-| `ko` | the object (or refused name) the kernel's lookups were handed out for, since `k` last rose from 0 | (checking only) |
+| `ko` | the object (or subvolume) the kernel's lookups were handed out for, since `k` last rose from 0 | (checking only) |
 | `op` | open files of it | `open_files_`, `BackingFile::refs` |
 | `wo` | ... of which may write | `BackingFile::writable_refs` |
 | `wrote` | a writable open since `k` last rose from 0, in this run | (checking only) |
@@ -3193,7 +3193,9 @@ in order and never twice, and stubs' `StubIds`):
 | `wr` | no `written_` entry, one without a held descriptor (`nofd`: the cap, or `EMFILE`), or one with (`held`) | `written_` |
 
 Besides: `obj[i]` (the object row `i` was made for), `nextId`
-(`AUTOINCREMENT`), `stub[m]` (a refused name's stub nodeid), `bName` (the
+(`AUTOINCREMENT`), `sv[m]` (the subvolume at a name of `SubNames`, one of
+`Subvols`, each its own uuid), `treeOf[s]` (its tree id, 0 until it is
+made), `nextTree` (the next tree id btrfs hands out), `bName` (the
 backing directory: names `Names` to objects `Objs`), `bState` (each object
 `unborn`, `alive` or `dead`), `pend` (a removal between its syscall and its
 phase 3, and whether `HoldForRemoval` held the object), `run`, `clean` (the
@@ -3211,12 +3213,12 @@ dcfs counted).
 | `Forget(i, n)`, `ForgetMulti(f)` | the kernel gives back n lookups (all of them only with no file open); dcfs takes them off, and at its last ends the removed record and the `written_` entry (a batch: each entry's count, in one step) | `Forget`, `ForgetMulti`, `DropLookups`, `ReconcileWritten` |
 | `Destroy` | unmount: the kernel holds nothing (no `FORGET`s), dcfs's memory is cleared; the shutdown is clean unless a row still has a writable open (it keeps the row durably dirty, and `FinishRun` leaves the flag unset then). With `DestroyWithOpens`, files may still be open | `Destroy`, `FinishRun` |
 | `Crash`, `Restart`, `ProbeRow(i)`, `ProbesDone`, `SyncPoint` | the daemon dies (also between a removal's two steps, and during the start's probe): the kernel's and dcfs's memory go, the database stays; the next start sweeps rows with nlink 0 and no name and, after an unclean shutdown, lists the recovered rows (the row of a removal the crash cut), which stay dirty; it probes each listed row by handle (it goes once its object is freed) and serves; a sync point takes the row out of the dirty set (step 12.6b) | `StartRun`, `ProbeRecoveredRows`, `cache::ForgetUnnamedRows`, `SyncBacking` |
-| `Refuse(m)`, `LookupStub(m)`, `StubGone(m)` | a refused name's stub (the next nodeid up from the highest live stub's), handed out; with `OutOfBand`, a stub going mid-run | `cache::SetRefused`, `StubEntry` |
+| `LookupSub(m)`, `SubDeleted(m)`, `SubMade(m)` | the stub of the subvolume at m, its nodeid derived (`SubBase` + tree id, nothing stored), handed out; with `OutOfBand`, the host deletes a subvolume, or makes one on the next tree id btrfs hands out (with `BugTreeReuseWhileUp`, on any tree id no live subvolume has), running or not; a start (`Restart`) may find the superblock mounted again, which hands tree ids out from past the highest live one (`NewTreeCounter`) | the plan's slices S5a and S5c (`docs/plan/notes/clone-of-source-plan-2026-12-15.md`) |
 
 | Property | Says |
 |---|---|
-| `NodeidStable` | (1) a nodeid the kernel holds resolves to the object it was handed out for, or to `ESTALE`, never to another (stubs' nodeids included) |
-| `ReferencedServed` | ... and never to `ESTALE`: the kernel's reference keeps a removed object reachable, as on a local filesystem (step 23.2); not for a stub that went after an out-of-band change (`ESTALE` is its answer) |
+| `NodeidStable` | (1) a nodeid the kernel holds resolves to the object it was handed out for, or to `ESTALE`, never to another (subvolumes' derived nodeids included) |
+| `ReferencedServed` | ... and never to `ESTALE`: the kernel's reference keeps a removed object reachable, as on a local filesystem (step 23.2); not for a subvolume the host deleted (`ESTALE` is its answer) |
 | `NotRetiredWhileReferenced` | (2) an object's row or removed record goes only when the kernel holds no lookup, no file is open and no held descriptor is left; a removed record never stands beside a row |
 | `HeldOnlyWhileWritten` | (3) a `written_` entry (so a held descriptor) exists only for a file with a writable open since `k` last rose from 0, whose last `FORGET` has not come, and which still has its row (dcfs's own removal of its last link drops it) |
 | `WrittenUntilLastForget` | ... and such a file keeps it until its last `FORGET`, the only later event at which a store through a mapping after close can be seen |
@@ -3229,8 +3231,10 @@ dcfs counted).
 Two of them hold by construction and are there to say so: `NodeidStable`
 for rows (ids come from a counter that never goes back, `AUTOINCREMENT`,
 and a crash resets the kernel), and `KernelForgotAfterCrash` (`Crash` and
-`Destroy` reset every nodeid). Their content is the stubs' nodeids
-(`known_bugs/lifetime_stub_nodeid_reused`) and the variants that break the
+`Destroy` reset every nodeid). Their content is the subvolumes' nodeids,
+which stand for one subvolume each only because btrfs does not hand a tree
+id out again while dcfs's clone keeps its superblock mounted
+(`known_bugs/lifetime_stub_nodeid_reused`), and the variants that break the
 counting.
 
 ### Configurations
@@ -3242,13 +3246,13 @@ workers; a loaded machine takes up to three times as long).
 |---|---|---|---|---|
 | `MC_lifetime.cfg` | `lifetime_test` (medium) | names a, b (o1, o2), o3 to create, 2 row ids, lookups to 2, 2 opens per nodeid, 1 crash; every property | 317,992 | ~70 s |
 | `MC_lifetime_destroy_opens.cfg` | `lifetime_destroy_opens_test` (medium) | as above with 1 open per nodeid and `DestroyWithOpens`; every property | 107,281 | ~30 s |
-| `MC_lifetime_stubs.cfg` | `lifetime_stubs_test` (medium) | 1 row id, 2 refused names, 2 stub nodeids, stubs going after out-of-band relistings (`OutOfBand`; `ReferencedServed` then excludes stubs, whose answer after going is `ESTALE`) | 134,770 | ~40 s |
+| `MC_lifetime_stubs.cfg` | `lifetime_stubs_test` (medium) | 1 row id; the subvolumes of tree ids 1 and 2 at names 1 and 2, deleted and made again by the host (on tree id 3, with a new uuid) while dcfs runs or not, and a remount between runs that may hand a deleted one's tree id out again (`OutOfBand`; `ReferencedServed` then excludes subvolumes, whose answer once deleted is `ESTALE`). Run of 2026-12-15 on BuildBuddy's remote executors (`--config=remote`), when the stub counter gave way to derived nodeids | 401,602 | 21 s |
 | `MC_lifetime_recovery.cfg` | `lifetime_recovery_test` (medium) | as `MC_lifetime.cfg` with 1 lookup and 1 open per nodeid and 2 crashes (one can come during the start's probe: steps 12.6, 12.6b); every property, `RecoveryIdempotent` included (every configuration checks it) | 23,082 | ~10 s |
 
 Coverage (`-coverage 1`): on `MC_lifetime.cfg` every action fires except
-the stubs' (no refused names there); `MC_lifetime_stubs.cfg` takes `Refuse`
-and `LookupStub` (its one row id leaves `Create` nothing to make).
-`StubGone` needs `OutOfBand`, which `MC_lifetime_stubs.cfg` has.
+the subvolumes' (no `SubNames` there); `MC_lifetime_stubs.cfg` takes
+`LookupSub` (its one row id leaves `Create` nothing to make), and
+`SubDeleted` and `SubMade`, which need `OutOfBand`.
 
 ### Known bugs and findings
 
@@ -3261,7 +3265,7 @@ tier, a few seconds each).
 | `known_bugs/lifetime_nonfinal_forget_drops_rec` | a `FORGET` that is not the last ends the removed record | `ReferencedServed` | two lookups of a; unlink a (held; phase 3 makes the record); a `FORGET` of one: nothing pins the object, and the nodeid the kernel holds resolves to `ESTALE` |
 | `known_bugs/lifetime_tmpfile_row_survives_crash` | no sweep of unnamed rows at the start, nor a probe of the recovered rows (before step 23.7, review L5) | `UnnamedRowsSwept` | `TMPFILE`; crash; start: its row stays, nothing open |
 | `known_bugs/lifetime_forget_multi_counted_as_one` | each `FORGET_MULTI` entry takes off one lookup, not its nlookup | `LookupsExact` | two lookups of a; a `FORGET_MULTI` of both: dcfs counts one left, the kernel none (and a record or held descriptor would outlive the last `FORGET`) |
-| `known_bugs/lifetime_stub_nodeid_reused` | found by this model (formerly a finding), fixed in step 12.4b: a stub's nodeid was the next up from the highest live stub's (`MAX(id) + 1`), so once the highest stub went, the next refused name got its nodeid again, which the kernel could still hold. Stubs went on any out-of-band change detected in their parent (`ForgetNegativeDentries` deleted every refused dentry and the trigger its stub; the relisting minted them again in listing order, so two boundaries could swap nodeids), and the kernel's revalidation then marked the old inode bad (`EIO`). Fixed by `cache_state.last_stub_id` (a persisted high-water mark; not `AUTOINCREMENT`: stub ids are negative) and by keeping a stub while its refusal is only forgotten | `NodeidStable` (with `OutOfBand`) | refuse m1 (stub 11); look it up; m1's stub goes; refuse m2: stub 11 again, which the kernel holds for m1 |
+| `known_bugs/lifetime_stub_nodeid_reused` | a tree id handed out again while dcfs runs (`BugTreeReuseWhileUp`), so a subvolume's derived nodeid stands for another while the kernel holds it. btrfs does not (`fs/btrfs/disk-io.c:btrfs_get_free_objectid` only counts up while the superblock is mounted, Linux v6.18; `kernel_facts_btrfs_subvol_test`'s B6), and dcfs's clone keeps it mounted. Until the clone-of-SOURCE plan's slice S3 this variant was step 12.4b's bug, found by this model: a stub's nodeid from a counter, `MAX(id) + 1` of the live stubs, which `cache_state.last_stub_id` fixed; the counter and its table go in slice S5a, so that bug can no longer be written here | `NodeidStable` (with `OutOfBand`) | look up the subvolume at 1 (tree id 1); the host deletes it and makes another at 1 on tree id 1, with a new uuid: the nodeid the kernel holds for the first resolves to the second |
 | `known_bugs/lifetime_crash_before_settle` | found by this model (formerly a finding), fixed in step 12.4b: a crash between an unlink's (rmdir's, rename's) backing syscall and its phase 3 left the row of an object with no name left, its nlink column still not 0, so the start's sweep kept it. Fixed by `ProbeRecoveredRows` (`backing.cc`), which `backing::Startup` runs after `InitRoot` and `StartupPurge` (the mount fds): at a start after an unclean shutdown, every row recovery found dirty is probed by handle, and goes if its object is gone or has no link left, directories included | `RowsNameLiveObjects` | unlink a (nothing held); crash; start: a's row stays, its object freed |
 | `known_bugs/lifetime_probe_list_in_memory` | found by this model (step 12.6, formerly `findings/lifetime_crash_during_probe`), fixed in step 12.6b: the start's probe worked from a list in memory, `RecoverDirty` having emptied the dirty set, so a crash during the probe lost the rows not yet probed (`Restart <- RestartForgetsProbeList`) | `RowsNameLiveObjects` (with two crashes; `RecoveryIdempotent` already at the first unclean start) | unlink a (nothing held); crash before its phase 3; the start lists a's row (no longer dirty); crash before the probe; the next start probes nothing |
 | `known_bugs/lifetime_destroy_with_open_files` | found by this model (formerly a finding), fixed in step 12.4b: DESTROY with a file still open (SIGTERM, a lazy unmount) and a clean shutdown (no writable open left: one keeps its row durably dirty); the start swept unnamed rows only after an unclean shutdown, so the row of an unlinked file open only for reading (nlink 0 since its phase 3), or of an `O_TMPFILE` file reopened read-only after its writable descriptor closed, stayed. Fixed by sweeping at every start, through the partial index `inodes_unlinked` (`nlink = 0`) | `UnnamedRowsSwept` (with `DestroyWithOpens`) | look a up; open it read-only; unlink it (phase 3 keeps the row, nlink 0); DESTROY; the start (clean, no sweep) |
@@ -3271,7 +3275,8 @@ tier, a few seconds each).
 The model found three gaps in the code (step 12.4), each first kept as a
 configuration in `findings/` whose test expected the violation. Step 12.4b
 fixed all three and moved them into the real model; they are the last
-three known-bug variants above (`lifetime_stub_nodeid_reused`,
+three known-bug variants above (`lifetime_stub_nodeid_reused`, which now
+stands for a tree id reused, since the counter is gone,
 `lifetime_crash_before_settle`, `lifetime_destroy_with_open_files`).
 
 Step 12.6 (recovery idempotence) found a fourth, kept as
@@ -3454,7 +3459,7 @@ bazel test //formal:ident_test //formal:ident_oob_test //formal:ident_power_test
   //formal:ident_net_test //formal:ident_target_net_test \
   //formal:ident_btime_drop_test //formal:ident_mounts_test \
   //formal:ident_subvol_redrawn_test //formal:ident_files_subvols_test \
-  //formal:ident_subvol_rollback_test \
+  //formal:ident_subvol_rollback_test //formal:ident_decode_test \
   //formal:ident_net_root_btime_test //formal:ident_net_root_btime_drop_test
 bazel test //formal:known_bug_ident_skip_identity_statx_test   # and the other known_bug_ident_*
 bazel test //formal:limitation_ident_wipe_test                 # and the other limitation_ident_*
@@ -3494,7 +3499,27 @@ and for a subvolume whose uuid is all zero (`ZeroUuid`) the low 32 bits of its
 step (b)(v) and changes nothing if it cannot; the model takes the case where
 it can), attributes from statx. Mounts made on directories below SOURCE
 (`MountRoots`, `mnt`) are the host's; the clone (`cview`) holds none of
-them, so dcfs serves each covered directory as itself. dcfs also holds a
+them, so dcfs serves each covered directory as itself. dcfs makes the clone
+in a mount namespace whose mounts it made private first (russ, 2026-12-15,
+the answer to Q1 of `docs/plan/notes/clone-of-source-plan-2026-12-15.md`),
+so no mount the host makes later reaches it on any kernel; with
+`open_tree` first and `mount_setattr` after, one made between the two does
+on Linux 6.15 (`known_bugs/ident_clone_window`). dcfs's requests stay in the
+host's namespace: `RMDIR`, `UNLINK` and `RENAME` of a name the host has a
+mount on are refused with `EBUSY` there (`Blocked`;
+`fs/namespace.c:__is_local_mountpoint` looks in the caller's namespace),
+while from the private namespace one the host made after the start would be
+removed, and its mount detached (`known_bugs/ident_requests_in_private_ns`,
+`kernel_facts_clone_test`'s
+`FromAPrivateNamespaceRmdirDetachesALaterHostMount`). The decode of a
+subvolume's handle (the plan's slice S5b) opens it by tree id, which as root
+needs no path to it (`fs/fhandle.c:may_decode_fh`), so it walks
+`openat(fd, "..")` up from the subvolume's root to the clone's root (whose
+`..` is itself), every step on the clone root's `st_dev`: `ENOENT` (a
+subvolume outside SOURCE, B5) or another `st_dev` (one nested in a
+subvolume below SOURCE, inside the stub dcfs shows for it) is `ESTALE`
+(`Below`; `SubParent` says where each subvolume is, and a client may build
+the handle of one elsewhere, `Forged`). dcfs also holds a
 descriptor on SOURCE's own mount in the caller's namespace (russ,
 2026-12-10: "Keep it. Hold a descriptor on the original mount."), so the
 host cannot unmount it while dcfs runs (`srcMounted`, `srcHeld`,
@@ -3533,7 +3558,7 @@ handed out since (`treeSeen`), unless `Unassume` lifts it.
 | `nfs` | the NFS client's handles `[id, gen, obj]` (`obj` for checking) | the client (model-only) |
 | `mints` | random generations drawn: each is fresh | `Context::rng` |
 | `probe` | a probe by name in flight (only with `ProbeByName`, not the code) | |
-| `run`, `clean`, `crashes`, `powers`, `wipes`, `badMade` | the run; the clean-shutdown flag; the bounds' counts; dcfs made the kernel mark an inode bad (history) | |
+| `run`, `clean`, `crashes`, `powers`, `wipes`, `badMade` | the run (`up`, `down`, or with `"clone_then_private"` `cloning`: between a start's `open_tree` and its `mount_setattr`); the clean-shutdown flag; the bounds' counts; dcfs made the kernel mark an inode bad (history) | |
 | `sid`, `dbSid` | the identity the backing presents (1, or 2 after a swap to a backing with another one): for a network backing `f_type` and the root's handle; the one the database recorded (0 after a wipe, until the next start records it) | `SourceIdentity`, `cache_state` and the root row (step 14.10b) |
 | `srv`, `hep`, `swaps`, `outages` | the server answers or is out; the epoch of its handles (bumped when a server with volatile handles comes back); the bounds' counts | the NFS server (model-only) |
 | `rootBt`, `dbRootBt`, `dbRootOf` | the backing root's birth time (0 without `btime`; another after a `Swap` with `SwapRootBt = "other"`); the root row's; the `rootBt` the root row was last written from (checking only) | the root, `UpsertRoot`'s row 1 |
@@ -3542,6 +3567,7 @@ handed out since (`treeSeen`), unless `Unassume` lifts it.
 | `treeSeen`, `mntServed` | the tree ids live at the last start or handed out since (model-only: the assumption above); dcfs served a mount's root (history) | |
 | `redrawn` | the subvolumes of `OldRootItems` whose uuid a start drew again (once at most), so whose generation is another (`SubGen`) | the kernel (model-only) |
 | `srcMounted`, `srcHeld` | SOURCE's own mount is there, in the caller's namespace; dcfs holds a descriptor on it (taken by a start, closed with the process) | the host; dcfs's descriptor (row F1346 step (d)) |
+| `nsMnt`, `hostMntMoved` | the mounts of the namespace dcfs's requests run in where it is not the host's (only with `"requests_in_private_ns"`: the copy its start made); a request of dcfs's removed or moved a name the host has a mount on (history) | the plan's slice S4a |
 | `fsNew`, `rolled` | (row F1416) the subvolumes made behind dcfs's back since the last power loss, whose create btrfs may not have committed; those a power loss took back (history) | btrfs (model-only) |
 
 | Action | What it does | dcfs |
@@ -3553,13 +3579,14 @@ handed out since (`treeSeen`), unless `Unassume` lifts it.
 | `Relink(r, n)` | LINK of the object a removed record holds to a free name: a new row for it with the nodeid's generation; the removed record goes | `LinkRemoved`, `RecordRelinked`, `ReinstateInode` |
 | `RefreshRoot` | a statx of the root written into the root row (no identity check) | `RefreshAttrs` of `kRootInode` through `OpenRoot` |
 | `Create(n)` | a new object, maybe on a recycled inode number, recorded and replied | `RecordNewChild` |
-| `Unlink(n)`, `Rename(n, m)` | of a name the host has no mount on (`EBUSY`, `fs/namei.c:vfs_rmdir` and `fs/namei.c:vfs_rename`, Linux v6.18); phase 1 marks the row dirty (a durable commit unless it already was); an unlink's removed record holds the object if the kernel holds the nodeid, and phase 3 deletes the row; a rename keeps the row and nodeid | `RemoveChild`, `HoldForRemoval`, `Rename` |
+| `Unlink(n)`, `Rename(n, m)` | of a name with no mount on it in the namespace the request runs in (`Blocked`: `EBUSY`, `fs/namei.c:vfs_rmdir` and `fs/namei.c:vfs_rename`, Linux v6.18; a host's mount that is not refused goes with the name, `detach_mounts`, or moves with it); phase 1 marks the row dirty (a durable commit unless it already was); an unlink's removed record holds the object if the kernel holds the nodeid, and phase 3 deletes the row; a rename keeps the row and nodeid | `RemoveChild`, `HoldForRemoval`, `Rename` |
 | `Access(r)` | a request on a nodeid the kernel or a handle names reaches the backing filesystem and resolves to an `ESTALE` the parent check confirms (`Confirmed`: only while the server answers): the row goes | `OpenNode`, `VerifyBackingIdentity`, `ForgetStale` (and through `OpenNode`: `ParentOf`, refreshes, opens) |
-| `DotLookup(h)` | the client presents a handle the kernel has no matching inode for: `LOOKUP(id, ".")`, answered from the row (Phase 14 without a row: by inode number; a nodeid at or above `SubBase`: the live subvolume of that tree id, else `ESTALE`); the kernel makes its inode and compares generations | `Lookup` of `"."`, `EntryFor` |
+| `DotLookup(h)` | the client presents a handle the kernel has no matching inode for (one it took, or one it built for a subvolume elsewhere, `Forged`): `LOOKUP(id, ".")`, answered from the row (Phase 14 without a row: by inode number; a nodeid at or above `SubBase`: the live subvolume of that tree id if it is `Below` SOURCE, else `ESTALE`); the kernel makes its inode and compares generations | `Lookup` of `"."`, `EntryFor` (the plan's slice S5b) |
 | `NfsTake(r)`, `Evict(r)` | the client takes a handle of an inode the kernel holds; the kernel evicts an inode (its removed record goes) | `fuse_encode_fh`; `Forget` |
 | `Sync`, `Persist` | a sync point empties the dirty set (not durable by itself); a durable commit (a phase 1 elsewhere, a durable point, a WAL checkpoint) | `SyncBacking`, `ClearDirty` |
-| `OobUnlink(n)`, `OobCreate(n)`, `OobRename(n, m)` | with `OutOfBand`, changes behind dcfs's back, running or not (a create may recycle an inode number, or make a subvolume, on a tree id no live subvolume has, and, while dcfs runs, none live at the start or handed out since (`treeSeen`)) | |
-| `OobMount(n)`, `OobUmount(n)` | with `OutOfBand`, the host mounts one of `MountRoots` on the directory at n, or unmounts it; the clone sees it only with `"shared_propagation"` | |
+| `OobUnlink(n)`, `OobCreate(n)`, `OobRename(n, m)` | with `OutOfBand`, changes behind dcfs's back, running or not (a create may recycle an inode number, or make a subvolume, on a tree id no live subvolume has, and, while dcfs runs, none live at the start or handed out since (`treeSeen`); a subvolume with another nested in it is not deleted, `ENOTEMPTY`) | |
+| `OobMount(n)`, `OobUmount(n)` | with `OutOfBand`, the host mounts one of `MountRoots` on the directory at n, or unmounts it; the clone sees it only with `"shared_propagation"` (while dcfs runs) or `"clone_then_private"` (in the window) | |
+| `MadePrivate` | with `"clone_then_private"`, the start's `mount_setattr`: the window ends and dcfs serves | |
 | `SourceUmount`, `SourceMount` | with `OutOfBand` and `MountRoots`, the host unmounts SOURCE's own mount (`EBUSY` while a mount is below it or dcfs holds its descriptor, the kernel's rule), or mounts it again; dcfs starts only with it mounted, and takes the hold (not with `"no_source_hold"`) | dcfs's descriptor on SOURCE (row F1346 step (d)) |
 | `Crash`, `PowerLoss`, `Stop`, `Wipe`, `Start` | the daemon dies (the database keeps its commits) or the power goes (it rolls back to `dur`; the backing filesystem keeps what it did, but btrfs may take back subvolume creates it had not committed, `fsNew`, row F1416); a clean stop; the database deleted while stopped; the start, which after an unclean shutdown probes the dirty rows by handle | `StartRun`, `ProbeRecoveredRows`, `FinishRun` |
 | `ProbeStat(n)`, `ProbeRead` | with `ProbeByName` (not the code): the statx, then the handle and the generation in `ProbeOrder`, each read resolving the name again | |
@@ -3578,6 +3605,8 @@ handed out since (`treeSeen`), unless `Unassume` lifts it.
 | `NoMountServed` | (row F1346) dcfs never serves the root of a mount made below SOURCE |
 | `NodeidKindsDisjoint` | (row F1416) every nodeid the kernel or the client holds for a subvolume is `SubBase` or above, every one for a file below |
 | `SourceBusyWhileServing` | (row F1346 step (d)) SOURCE's own mount is not unmounted while dcfs runs |
+| `OnlySourceDecoded` | (the plan's slice S3) the kernel holds no inode of a subvolume outside SOURCE, or nested in one below it: no handle, taken or built, decodes to one |
+| `HostMountsKept` | (the plan's slice S3) no request of dcfs's removes or moves a name the host has a mount on |
 | `ReuseDetected` | (3) a row whose object is gone resolves to `ESTALE` at every entry point (a reopen by handle, and through it `ParentOf` and the start's probe), and no probe of a live object matches it (`UpsertInode` does not take it over) |
 | `NoBadInode` | (4) dcfs never replies with another generation than the kernel's inode for that nodeid has (`fuse_iget` would mark it bad: `EIO`) |
 | `LiveRowMatches` | (row F332) a live object's file row matches the object's probe (`FindMatchingRows`); only where nothing else may rightly stop it matching (no `ProbeByName`, `VolatileHandles` or `Swap`) |
@@ -3614,7 +3643,18 @@ have different generations (`limitations/ident_subvol_generation_collision`
 shows what an equal one breaks: a collision of the hashes;
 `limitations/ident_subvol_zero_uuid_otransid` the same for two all-zero
 uuids), a subvolume's uuid is drawn again once at most, and dcfs's own
-subvolume ioctls are not modelled.
+subvolume ioctls are not modelled. Of the clone-of-SOURCE plan's slice S3:
+a subvolume elsewhere (`SubParent`: outside SOURCE, or nested one level
+deep) lives from the start to the end and only a built handle reaches it;
+the subvolumes of the directory are not nested in one another (a nested
+one is unreachable by name, behind its parent's stub); the empty directory
+with inode 2 that a snapshot shows where a nested subvolume was (the plan's
+B9) is left to slice S5c, whose answer to Q4 decides whether it needs a
+model; an `RMDIR` of a subvolume through dcfs is refused with `EBUSY` (the
+plan's B8: stricter than btrfs, which deletes an empty one) and is no step;
+the window between `open_tree` and `mount_setattr` is taken on Linux 6.15,
+the one release where it propagates; a `LOOKUP(nodeid, "..")` of a
+subvolume is not modelled.
 
 A subvolume without a uuid of its own, at Linux v6.18: a root item shorter than
 the kernel's (written by a kernel older than its uuid field) or whose
@@ -3685,7 +3725,8 @@ lane-112, 1 worker. Rows F1346 and F1416 of 2026-12-10 (`MC_ident_mounts`,
 | `MC_ident_btime_drop.cfg` | `ident_btime_drop_test` (medium) | row F332: as above with every kind of evidence and a probe that may omit or poison the birth time; every property, and `KnownBtimeKept` | 183,493 | 2 min 48 s |
 | `MC_ident_subvols.cfg` | `ident_subvols_test` (medium) | row F1346: subvolumes s1 and s2 with one generation at a and b, s3 on s1's tree id later, s1 and s3 with all-zero uuids (their `otransid`s), s5 with a tree id at or above `SubBase`, no file; changes behind dcfs's back, a power loss (which may take back s5's create; s3's, an all-zero uuid's, it cannot) and a wipe; every property | 15,756 | 2 s |
 | `MC_ident_subvol_redrawn.cfg` | `ident_subvol_redrawn_test` (medium) | row F1346: the above without all-zero uuids, s1 and s2 root items an older kernel wrote, whose uuids a start may draw again; every property but `ServedWhileLive` and `SubvolServedWhileLive` | 155,725 | 14 s |
-| `MC_ident_mounts.cfg` | `ident_mounts_test` (medium) | row F1346: r1 mounted on a before the start, unmounted and mounted again on a or b behind dcfs's back, o3 created on o1's inode number, SOURCE's own mount unmounted and mounted again; every property, and `SourceBusyWhileServing` | 60,785 | 17 s |
+| `MC_ident_mounts.cfg` | `ident_mounts_test` (medium) | row F1346: r1 mounted on a before the start, unmounted and mounted again on a or b behind dcfs's back, o3 created on o1's inode number, SOURCE's own mount unmounted and mounted again; every property, and `SourceBusyWhileServing` and `HostMountsKept` | 60,785 | 17 s |
+| `MC_ident_decode.cfg` | `ident_decode_test` (medium) | the clone-of-SOURCE plan's slice S3: s1 at a, s2 beside SOURCE, s4 nested in s1, the client's built handles of s2 and s4, renames behind dcfs's back, a crash and a wipe; every property, and `SubvolServedWhileLive` and `OnlySourceDecoded`. Run of 2026-12-15 on BuildBuddy's remote executors | 64 | 0 s |
 | `MC_ident_files_subvols.cfg` | `ident_files_subvols_test` (medium) | row F1416: o1 at a, s1 at b, o3 on o1's inode number and s3 on s1's tree id later, s5 refused; changes behind dcfs's back, a power loss that may take back a subvolume create; every property but `ServedWhileLive`, and `NodeidKindsDisjoint` | 1,074,402 | 1 min 23 s |
 | `MC_ident_subvol_rollback.cfg` | `ident_subvol_rollback_test` (medium) | row F1416: s1 made while dcfs runs, a power loss that may take its create back, s3 on its tree id later; every property, and `NodeidKindsDisjoint` | 640 | 0 s |
 | `MC_ident_target.cfg` | `ident_target_test` (medium) | Phase 14's identity, a crash, a power loss and a cache wipe; every property | 255,351 | 1 min 30 s |
@@ -3696,7 +3737,8 @@ lane-112, 1 worker. Rows F1346 and F1416 of 2026-12-10 (`MC_ident_mounts`,
 
 Coverage (`-coverage 1`): every action fires where its constants allow it
 (`SubLookup` needs `Subvols`, `OobMount` `MountRoots`, `MountLookup`
-`MountRoots` and `"recursive_clone"` or `"shared_propagation"` in `SubvolBugs`,
+`MountRoots` and `"recursive_clone"`, `"shared_propagation"` or
+`"clone_then_private"` in `SubvolBugs`, `MadePrivate` `"clone_then_private"`,
 `PowerLoss` and `Persist` a power loss, `Wipe` a wipe, the `Oob*` actions
 `OutOfBand`, `ProbeStat` and `ProbeRead` `ProbeByName`); `Access` fires only
 where a row can outlive its object (out-of-band changes, or Phase 14 after a
@@ -3721,6 +3763,10 @@ tier, a few seconds each).
 | `known_bugs/ident_subvol_zero_uuid_hash` | row F1346: an all-zero uuid's hash as the generation, not its `otransid`'s low 32 bits | `HandlesResolveToTheirObject` | look a up (s1, an all-zero uuid: generation 11, the hash of the zeros); the client takes its handle; stop; behind dcfs's back, s1 deleted and s3 made at a on its tree id, another all-zero uuid and another `otransid`; start: the client's handle of s1 decodes to s3 |
 | `known_bugs/ident_shared_propagation` | row F1346: the clone left a peer of SOURCE's mount, not made private | `NoMountServed` | dcfs starts; r1 is mounted on a behind dcfs's back and propagates into the clone; look a up: the reply is r1's root |
 | `known_bugs/ident_source_not_held` | row F1346 step (d): a start takes only its clone, no descriptor on SOURCE's own mount (`MC_ident_mounts` with `"no_source_hold"`) | `SourceBusyWhileServing` | behind dcfs's back, r1 at a unmounted, then SOURCE's mount, while dcfs runs |
+| `known_bugs/ident_clone_window` | the clone-of-SOURCE plan's slice S3: the clone made in the host's namespace, then made private (`"clone_then_private"`), on Linux 6.15 | `NoMountServed` | dcfs stops; the host unmounts r1 from a; a start clones; r1 is mounted on b before the `mount_setattr` and propagates; look b up |
+| `known_bugs/ident_requests_in_private_ns` | the plan's slice S3: dcfs's requests made from the private namespace its start made the clone in (`"requests_in_private_ns"`) | `HostMountsKept` | the host unmounts r1 from a and mounts it on b; dcfs unlinks b: its namespace has no mount there, so no `EBUSY`, and the host's mount is detached |
+| `known_bugs/ident_decode_outside_source` | the plan's slice S3: the decode with no below-SOURCE check (`"no_below_check"`) | `OnlySourceDecoded` | the client presents its built handle of s2 (outside SOURCE) or s4 (nested in s1): the reply is that subvolume |
+| `known_bugs/ident_decode_crosses_subvols` | the plan's slice S3: the decode's walk up from the subvolume's root goes on across another `st_dev` to the clone's root (`"walk_crosses_subvols"`, the walk as slice S5b first wrote it) | `OnlySourceDecoded` | the client presents its built handle of s4, nested in s1: the walk reaches the clone's root through s1, and the reply is s4 |
 | `known_bugs/ident_files_subvols_wrap` | row F1416: `MC_ident_files_subvols` with a tree id at or above 2^63 served (`"no_tree_limit"`) | `NodeidKindsDisjoint` | behind dcfs's back, s1 at b deleted and s5 made there; look b up: s5 at nodeid 1 |
 | `known_bugs/ident_subvol_otransid_rollback` | row F1416: `MC_ident_subvol_rollback` with the `otransid` as every subvolume's generation (`"otransid_generation"`, the design before russ's ruling of 2026-12-04) | `HandlesResolveToTheirObject` | s1 made at a while dcfs runs; look a up; the client takes its handle; a power loss takes s1's create back; start; s3 made on its tree id with its `otransid`: the client's handle of s1 reaches s3 |
 | `limitations/ident_wipe` | today: a cache wipe | `ServedWhileLive` | look a up; the client takes its handle; stop; wipe; start: `ESTALE` for a live object (README: handles do not survive deleting the database) |

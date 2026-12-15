@@ -25,6 +25,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "crash_metaprefix_test": "default",  # 335,050
     "ident_btime_drop_test": "default",  # 183,493
     "ident_btime_test": "small",  # 69,511
+    "ident_decode_test": "small",  # 64
     "ident_files_subvols_test": "default",  # 1,074,402
     "ident_mounts_test": "small",  # 60,785
     "ident_net_root_btime_drop_test": "small",  # 2,377
@@ -89,6 +90,9 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_ident_btime_unmasked_match_test": "small",  # 8
     "known_bug_ident_btime_unmasked_verify_test": "small",  # 56
     "known_bug_ident_btime_zero_unknown_test": "small",  # 87
+    "known_bug_ident_clone_window_test": "small",  # 839
+    "known_bug_ident_decode_crosses_subvols_test": "small",  # 3
+    "known_bug_ident_decode_outside_source_test": "small",  # 3
     "known_bug_ident_files_subvols_wrap_test": "small",  # 57
     "known_bug_ident_generation_from_counter_test": "small",  # 2,248
     "known_bug_ident_net_forget_on_error_test": "small",  # 990
@@ -103,6 +107,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_ident_refresh_root_unmasked_test": "small",  # 9
     "known_bug_ident_refresh_unmasked_test": "small",  # 267
     "known_bug_ident_reinstate_unmasked_test": "small",  # 586
+    "known_bug_ident_requests_in_private_ns_test": "small",  # 81
     "known_bug_ident_root_no_btime_test": "small",  # 256
     "known_bug_ident_root_overwrite_test": "small",  # 1,963
     "known_bug_ident_root_unmasked_test": "small",  # 18
@@ -132,7 +137,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_lifetime_nonfinal_forget_drops_held_test": "small",  # 236
     "known_bug_lifetime_nonfinal_forget_drops_rec_test": "small",  # 1,123
     "known_bug_lifetime_probe_list_in_memory_test": "small",  # 1,992
-    "known_bug_lifetime_stub_nodeid_reused_test": "small",  # 7,329
+    "known_bug_lifetime_stub_nodeid_reused_test": "small",  # 340
     "known_bug_lifetime_tmpfile_row_survives_crash_test": "small",  # 624
     "known_bug_linkcreate_failed_phase3_eexist_test": "small",  # not yet measured
     "known_bug_phase1_reads_every_guard_event_test": "small",  # 1,163
