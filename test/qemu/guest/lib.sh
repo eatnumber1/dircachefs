@@ -328,8 +328,10 @@ daemon_wakeups() {
 }
 
 # daemon_fd_count [PID]: the open-descriptor count of the daemon (PID, by
-# default $DAEMON_PID) right now.
-daemon_fd_count() { ls "/proc/${1:-$DAEMON_PID}/fd" 2>/dev/null | wc -l; }
+# default $DAEMON_PID) right now, less the one a checking daemon holds on
+# $DCFS_COUNTERS_FILE(.tmp) while it rewrites it around each request.
+daemon_fd_count() { ls -l "/proc/${1:-$DAEMON_PID}/fd" 2>/dev/null |
+	grep -v -e "> ${DCFS_COUNTERS_FILE:-/-}\(.tmp\)\?$" | grep -c ' -> '; }
 
 # uptime_ms_of UPTIME: UPTIME ("SECONDS.CC", as /proc/uptime prints it) in
 # milliseconds, in 10 ms steps (busybox date has no %N).
@@ -383,8 +385,7 @@ cell() {
 quiesce_daemon() {
 	daemon_wakeups "$1"
 	q_last=$WAKEUPS
-	q_stable=0
-	q_n=0
+	q_stable=0 q_n=0
 	while [ "$q_stable" -lt 3 ] && [ "$q_n" -lt 100 ]; do
 		sleep 0.1
 		while blocked_in_kernel "/proc/$1/status"; do :; done

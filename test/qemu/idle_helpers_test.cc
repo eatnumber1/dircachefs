@@ -43,7 +43,8 @@ class IdleHelpersTest : public testing::Test {
   void SetUp() override {
     work_ = fs::path(getenv("TEST_TMPDIR")) / "guest";
     fs::create_directories(work_);
-    for (const char *applet : {"sh", "grep", "readlink", "mkfifo", "ls"}) {
+    for (const char *applet :
+         {"sh", "grep", "readlink", "mkfifo", "ls", "wc"}) {
       fs::create_symlink(fs::absolute(getenv("IDLE_HELPERS_BUSYBOX")),
                          work_ / applet);
     }
@@ -81,6 +82,18 @@ class IdleHelpersTest : public testing::Test {
 
   fs::path work_;
 };
+
+// The checking daemon rewrites its counters file around every request,
+// through COUNTERS.tmp renamed over COUNTERS, and holds that descriptor
+// meanwhile: a count taken then must not see it (release_leak's no-fd-leak).
+TEST_F(IdleHelpersTest, TheCountersFileIsNoDaemonDescriptor) {
+  const std::string counters = (work_ / "counters").string();
+  EXPECT_EQ(Run(absl::StrCat("DCFS_COUNTERS_FILE=", counters,
+                             "; a=$(daemon_fd_count $$); exec 7>", counters,
+                             ".tmp 8>", counters,
+                             "; b=$(daemon_fd_count $$); echo $((b - a))")),
+            "0\n");
+}
 
 // UML's /dev/vdb is a link to /dev/ubdb: the kernel's name is the target's.
 TEST_F(IdleHelpersTest, ALinkedNodeNamesTheKernelsDisk) {
