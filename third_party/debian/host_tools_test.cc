@@ -8,6 +8,7 @@
 // PROBE_OBJECT is an object file with DWARF; TREE is the tree they run.
 #include <sys/types.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <filesystem>
 #include <map>
@@ -18,6 +19,7 @@
 
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
@@ -115,6 +117,61 @@ class HostToolsTest : public testing::Test {
     return path;
   }
 
+  // Every path of a QEMU module (a .so in a directory named qemu) that
+  // qemu-system-x86_64 run with `args` opens, tests the existence of or stats,
+  // found or not, from any directory, in the order it first does. The
+  // wrapper runs under the strace of Alpine's package (musl, so through its
+  // loader), because the trixie host tree has none.
+  std::vector<std::string> ModulePaths(const Args &args,
+                                       const std::string &input = "") {
+    std::string strace = fs::absolute(script_test::Env("STRACE")).string();
+    std::string root = fs::path(strace).parent_path().parent_path().string();
+    std::string trace = Path("modules.strace");
+    Args command = {"--library-path",
+                    absl::StrCat(root, "/lib:", root, "/usr/lib"),
+                    strace,
+                    "-f",
+                    "-qq",
+                    "-e",
+                    "trace=%file",
+                    "-o",
+                    trace,
+                    tools_.at("qemu-system-x86_64")};
+    command.insert(command.end(), args.begin(), args.end());
+    std::string input_file = Path("stdin");
+    EXPECT_THAT(script_test::WriteFile(input_file, input), IsOk());
+    Environment environment = {
+        {"PATH", "/nonexistent"}, {"HOME", tmp_}, {"TMPDIR", tmp_}};
+    script_test::Options options;
+    options.stdin_file = input_file;
+    options.directory = tmp_;
+    options.environment = environment;
+    options.replace_environment = true;
+    absl::StatusOr<Outcome> outcome = script_test::RunScript(
+        fs::absolute(script_test::Env("STRACE_LOADER")).string(), command,
+        options);
+    EXPECT_THAT(outcome, IsOk());
+    EXPECT_EQ(outcome.ok() ? outcome->exit_code : -1, 0)
+        << (outcome.ok() ? outcome->output : "");
+    absl::StatusOr<std::string> text = script_test::ReadFile(trace);
+    EXPECT_THAT(text, IsOk());
+    std::vector<std::string> paths;
+    for (std::string_view line :
+         absl::StrSplit(text.ok() ? *text : "", '\n', absl::SkipEmpty())) {
+      // The path is the first quoted string of a file call.
+      std::vector<std::string_view> parts = absl::StrSplit(line, '"');
+      if (parts.size() < 2) {
+        continue;
+      }
+      std::string path(parts[1]);
+      if (absl::StrContains(path, "/qemu/") && absl::EndsWith(path, ".so") &&
+          std::find(paths.begin(), paths.end(), path) == paths.end()) {
+        paths.push_back(path);
+      }
+    }
+    return paths;
+  }
+
   std::map<std::string, std::string> tools_;
   std::string tmp_;
 };
@@ -146,6 +203,75 @@ TEST_F(HostToolsTest, QemuLoadsItsFirmwareFromTheTree) {
 TEST_F(HostToolsTest, QemuLoadsItsModulesFromTheTree) {
   std::string output = Ok("qemu-system-x86_64", {"-audiodev", "help"});
   EXPECT_THAT(output, ContainsRegex("(^|\n)alsa\n"));
+}
+
+// QEMU searches QEMU_MODULE_DIR (the tree's) and then the directory it was
+// built for, /usr/lib/x86_64-linux-gnu/qemu, which is the host's own QEMU on a
+// machine that has one; nothing turns that second search off. So the guests'
+// machine is checked to need no module at all: none of the optional parts
+// (display, audio, USB, ...) are in its devices, and a module opened from any
+// directory, or looked for and not found, fails this and names the path. The
+// devices are those of test/qemu/scripts/run-qemu.sh: the microvm machine
+// with virtio-mmio disks (raw and qcow2) and a virtio-scsi disk.
+TEST_F(HostToolsTest, TheGuestsQemuOpensNoModule) {
+  std::string raw = Sparse("raw.img", kExt4Image);
+  std::string scsi = Sparse("scsi.img", kExt4Image);
+  std::string qcow2 = Path("overlay.qcow2");
+  Ok("qemu-img", {"create", "-q", "-f", "qcow2", qcow2, "8M"});
+  Args args = {"-M",
+               absl::StrJoin({"microvm", "x-option-roms=off", "pit=on",
+                              "pic=on", "rtc=on", "isa-serial=on", "acpi=off"},
+                             ","),
+               "-bios",
+               "qboot.rom",
+               "-nodefaults",
+               "-no-user-config",
+               "-display",
+               "none",
+               "-no-reboot",
+               "-serial",
+               "null",
+               "-monitor",
+               "stdio",
+               "-S",
+               "-accel",
+               "tcg",
+               "-cpu",
+               "max",
+               "-m",
+               "192",
+               "-smp",
+               "2",
+               "-global",
+               "virtio-device.event_idx=off",
+               "-drive",
+               "id=a,file=" + raw + ",format=raw,if=none",
+               "-device",
+               "virtio-blk-device,drive=a",
+               "-drive",
+               "id=b,file=" + qcow2 + ",format=qcow2,if=none",
+               "-device",
+               "virtio-blk-device,drive=b",
+               "-device",
+               "virtio-scsi-device,id=scsi0",
+               "-drive",
+               "id=c,file=" + scsi + ",format=raw,if=none",
+               "-device",
+               "scsi-hd,drive=c,bus=scsi0.0,scsi-id=0,lun=0"};
+  EXPECT_THAT(ModulePaths(args, "quit\n"), testing::IsEmpty());
+}
+
+// The check above can fail: a device that is a module (the virtio GPU) makes
+// QEMU open it from the tree, and that path is reported.
+TEST_F(HostToolsTest, ModuleOpensAreSeen) {
+  std::string tree = fs::canonical(script_test::Env("TREE")).string();
+  std::vector<std::string> paths = ModulePaths(
+      {"-nodefaults", "-no-user-config", "-display", "none", "-S", "-M",
+       "microvm", "-device", "virtio-gpu-device", "-monitor", "stdio"},
+      "quit\n");
+  EXPECT_THAT(paths, testing::Contains(
+                         absl::StrCat(tree, "/usr/lib/x86_64-linux-gnu/qemu/",
+                                      "hw-display-virtio-gpu.so")));
 }
 
 TEST_F(HostToolsTest, QemuImgMakesAnOverlay) {

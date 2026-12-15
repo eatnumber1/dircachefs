@@ -556,6 +556,9 @@ cc_test(
     data = [
         ":probe_object",
         ":trixie_host_tree",
+        "@alpine_strace//:root",
+        "@alpine_strace//:root/lib/ld-musl-x86_64.so.1",
+        "@alpine_strace//:root/usr/bin/strace",
     ] + [":" + tool for tool in HOST_TOOLS],
     env = {
         "HOST_TOOLS": " ".join([
@@ -563,6 +566,8 @@ cc_test(
             for tool in HOST_TOOLS
         ]),
         "PROBE_OBJECT": "$(rootpath :probe_object)",
+        "STRACE": "$(rootpath @alpine_strace//:root/usr/bin/strace)",
+        "STRACE_LOADER": "$(rootpath @alpine_strace//:root/lib/ld-musl-x86_64.so.1)",
         "TREE": "$(rootpath :trixie_host_tree)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
