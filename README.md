@@ -994,15 +994,16 @@ the two sanitizer suites:
 | Job | Runs | Needs |
 |---|---|---|
 | `fast` | `bazel test --config=fast //...` (small tests) | |
-| `presubmit` | `bazel test --config=presubmit //...` (small and medium) | `fast` |
+| `presubmit` | `bazel test --config=presubmit //...` (small and medium), in 3 shards | `fast` |
 | `coverage` | `bazel coverage` of the small and medium tests, the lcov artifact and the coverage gate | `fast` |
 | `reproducible` | two builds of the shipped outputs in two output bases are byte-identical | `fast` |
 | `mutation-changed` | mutation testing of the protocol functions the push touched (at most 30 mutants); survivors are reported as findings, and only a tooling error fails the job | `fast` |
-| `full` | the large and enormous tests (pjdfstest on all three filesystems), in 3 shards | `presubmit` |
-| `xfstests` | xfstests' generic tests against dcfs (`bazel run //tools:ci_test_driver -- --tag=xfstests-<fstype>`), one runner per backing file system (3 runners); not in `full`, `asan` or `ubsan` | `presubmit` |
-| `asan` | `bazel test --config=asan` over every tier, in 3 shards | `presubmit` |
-| `ubsan` | `bazel test --config=ubsan` over every tier, in 3 shards | `presubmit` |
-| `noisy` | weekly (and `workflow_dispatch` with `noisy`): the suite with the quiet kernel's sysctls at the kernel's defaults and two vCPUs per guest, small and medium tests three times each, plus the mixed-fault sequences' long tail; failures are findings in the job summary, not a red run (`test/qemu/README.md`, "A noisy run") | |
+| `history` | the history gate (`//tools:history_gate`) over the pushed range, built at the range's start: commit messages, the coverage baseline, weakened tests, the tree checks and diff coverage; not the tests, which the jobs above run | `fast` |
+| `full` | the large and enormous tests (pjdfstest on all three filesystems), in 3 shards | `fast` |
+| `xfstests` | xfstests' generic tests against dcfs (`bazel run //tools:ci_test_driver -- --tag=xfstests-<fstype>`), one runner per backing file system (3 runners); not in `full`, `asan` or `ubsan` | `fast` |
+| `asan` | `bazel test --config=asan` over every tier, in 3 shards | `fast` |
+| `ubsan` | `bazel test --config=ubsan` over every tier, in 3 shards | `fast` |
+| `noisy` | weekly (and `workflow_dispatch` with `noisy`): the suite with the quiet kernel's sysctls at the kernel's defaults and two vCPUs per guest, small and medium tests three times each, plus the mixed-fault sequences' long tail; failures are findings in the job summary, not a red run, but a test whose runs print different verdicts fails the job (`test/qemu/README.md`, "A noisy run") | |
 
 `full`, `asan` and `ubsan` run in parallel, nine runners in all (and the three
 of `xfstests`, whose six shards per file system, 11 to 21 minutes each on the
@@ -1023,6 +1024,16 @@ targets (2026-10-17:
 72 and 71 per shard. `full`'s 56 large and enormous targets are 19, 19 and 18
 per shard (small and medium are `presubmit`'s). The same command without
 `--config=asan` prints which targets a shard holds.
+
+`presubmit` is three shards because one job did not fit its limit: run
+49463938087 (2026-12-15) had 1458 of its 1487 tests done when the 150 minute
+limit cancelled it (and a cancelled job saves no cache, so the next push
+starts as cold). It spent 3 minutes setting up and about 46 building before
+the tests flowed, then ran 13.2 tests a minute at two test jobs: 105 minutes
+for the last 1383, so a single job needs about 160. A shard has a third of
+the tests (about 496 targets each, within 6% of each other in measured
+time): about 86 minutes, 91 with the cache saves, for 3 runners, 258 runner
+minutes against the 160 of one job.
 
 Expected wall time per shard (2026-10-08, for the shards as dealt then: the serial sum of the targets'
 measured times on a shared 4-core machine at two test jobs, divided by 1.5 for
@@ -1063,9 +1074,9 @@ than another shard; neither is done until a `cold` run measures the shards.
   `mutation-changed` job, which needs a push range, is skipped on dispatch).
 - **Where the time goes.** Every job that runs Bazel at length writes its JSON
   trace profile (`--profile`) and uploads it, success or failure, as the
-  `bazel-profile-<job>[-<shard>]` artifact: `fast`, `presubmit`, `coverage`,
+  `bazel-profile-<job>[-<shard>]` artifact: `fast`, `coverage`,
   `osv` (its fetch), `reproducible` (one profile per build), each shard of
-  `full`, `asan` and `ubsan` and each backing file system of `xfstests`. The test jobs add Bazel's compact execution log
+  `presubmit`, `full`, `asan` and `ubsan` and each backing file system of `xfstests`. The test jobs add Bazel's compact execution log
   (`<job>.execlog.zst`; 0.9 MB for a warm fast-tier run, not measured cold).
   `mutation-changed` and the weekly mutation run start a Bazel per mutant and
   write none. `tools/ci_profile.py` (`bazel run //tools:ci_profile --

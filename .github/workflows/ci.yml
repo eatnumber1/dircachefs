@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # CI: the whole test suite, in three jobs of increasing size (the tiers of
 # test/qemu/README.md) and two sanitizer suites (`asan`, `ubsan`) that run in
-# parallel with the last tier, `full`; those three jobs are matrices of three
-# shards each (//tools:ci_test_driver --shard=I/3). The xfstests generic tests
+# parallel with the last tier, `full`; those four jobs and `presubmit` are
+# matrices of three shards each (//tools:ci_test_driver --shard=I/3). The xfstests generic tests
 # (step 17.1) are a job of their own, `xfstests`, one runner per backing file
 # system, and are left out of those three. Every dcfs test, unit tests included,
 # boots the project's own kernel under QEMU as root; KVM is used when the runner has
@@ -41,12 +41,12 @@
 # after the test and before the trim (their sizes are not measured yet).
 #
 # Quota: per commit the fast, presubmit, full, xfstests, asan and ubsan jobs
-# save a disk cache each: 14 distinct keys (1 + 1 + 3 + 3 + 3 + 3; the keys of
-# full, xfstests, asan and ubsan carry the shard or the backing file system, so
-# no two matrix legs share one, and GitHub does not overwrite an existing key).
-# Each is trimmed to at most 4 GiB of files on disk (DISK_CACHE_MAX_GIB in
-# .github/ci/prepare.sh), so 56 GiB on disk at most when fast passes (the other
-# five need it), against the 10 GB below. That quota counts compressed entries
+# save a disk cache each: 16 distinct keys (1 + 3 + 3 + 3 + 3 + 3; the keys of
+# presubmit, full, xfstests, asan and ubsan carry the shard or the backing file
+# system, so no two matrix legs share one, and GitHub does not overwrite an
+# existing key). Each is trimmed to at most 4 GiB of files on disk
+# (DISK_CACHE_MAX_GIB in .github/ci/prepare.sh), so 64 GiB on disk at most when
+# fast passes (the other five need it), against the 10 GB below. That quota counts compressed entries
 # and the compressed size of a trimmed tree is not measured, so the two are not
 # compared here; the least recently accessed entries are evicted, and a later
 # push may find only the newest few. The coverage and reproducible jobs save
@@ -262,14 +262,20 @@ jobs:
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
   presubmit:
-    # Small and medium tests.
+    # Small and medium tests, in three shards (//tools:ci_test_driver
+    # --shard=I/3: a deterministic partition of the suite's test targets, as
+    # in `full`; about 496 targets each, within 6% in measured time).
     runs-on: ubuntu-24.04
-    # Limit = 2x the cold estimate (2026-10-07: fetch 24 min + build 20 min + small and medium tests about 30 min: about 75 min)
-    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2]
+    # Limit = 2x the estimate (run 49463938087, 2026-12-15, one job of 1487 tests, cancelled at its 150 minute limit with 1458 done: set-up 3 min, build and analysis until the tests flow about 46 min, then 13.2 tests a minute at two test jobs, 105 min for the 1383 left; a shard's tests are a third of that, 35 min, 86 min with the cold part, or 91 with the cache saves, so 172 min doubled, 180 min as in `full`)
+    timeout-minutes: 180
     env:
       # Step 26.16: where Bazel writes its profile (ci_test_driver, coverage.sh,
       # tools/reproducible_build.sh); the steps below summarize and upload it.
-      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/presubmit.json.gz
+      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/presubmit-${{ matrix.shard }}.json.gz
     needs: fast
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -302,13 +308,14 @@ jobs:
           path: |
             ~/.cache/bazel-disk-cache
             ~/.cache/bazelisk
-          key: bazel-disk-v2-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
+          key: bazel-disk-v2-presubmit-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-${{ github.sha }}
           restore-keys: |
-            bazel-disk-v2-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-${{ matrix.shard }}-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-${{ matrix.shard }}-
             bazel-disk-v2-presubmit-
             bazel-disk-v2-
-      - name: Test
-        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=presubmit
+      - name: Test (shard ${{ matrix.shard }} of 3)
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=presubmit --sizes=small,medium --shard=${{ matrix.shard }}/3
       - name: Report the accelerator
         if: ${{ !cancelled() }}
         run: ./.github/ci/accelerator.sh
@@ -319,14 +326,14 @@ jobs:
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: bazel-profile-presubmit
+          name: bazel-profile-presubmit-${{ matrix.shard }}
           path: ci-profile
           if-no-files-found: ignore
       - name: Upload test logs
         if: ${{ failure() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: test-logs-presubmit
+          name: test-logs-presubmit-${{ matrix.shard }}
           path: ci-test-logs
           if-no-files-found: ignore
       - name: Save the repository cache
@@ -410,7 +417,7 @@ jobs:
             ~/.cache/bazelisk
           key: bazel-disk-v2-presubmit-restore-only-${{ github.sha }}
           restore-keys: |
-            bazel-disk-v2-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
             bazel-disk-v2-presubmit-
             bazel-disk-v2-
       - name: Test
@@ -616,7 +623,7 @@ jobs:
             ~/.cache/bazelisk
           key: bazel-disk-v2-mutation-changed-restore-only-${{ github.sha }}
           restore-keys: |
-            bazel-disk-v2-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
             bazel-disk-v2-presubmit-
             bazel-disk-v2-
       - name: Mutation testing of the protocol code this push touched
@@ -713,7 +720,7 @@ jobs:
             ~/.cache/bazelisk
           key: bazel-disk-v2-history-restore-only-${{ github.sha }}
           restore-keys: |
-            bazel-disk-v2-presubmit-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-presubmit-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
             bazel-disk-v2-presubmit-
             bazel-disk-v2-
       - name: History gate over the pushed range
