@@ -1790,10 +1790,11 @@ administrator, who can run the daemon in the callers' pid namespace. The
 unit tests forge requests with their own pid, so they read real groups
 and log nothing.
 
-Whether the caller holds `CAP_FSETID` is asked in three cases only, a
-write of a file that carried `security.capability`, a chown and a SETATTR
-that removes privilege (all below; the last two ask it of the caller's own
-user namespace, over the file's owner and group). `/proc` vouches for
+Whether the caller holds `CAP_FSETID` is asked in four cases only, a
+write of a file that carried `security.capability`, a chown, a SETATTR
+that removes privilege and a set of the access ACL (all below; the last
+three ask it of the caller's own user namespace, over the file's owner and
+group). `/proc` vouches for
 it only where the status file shows it with the request's uid as the
 filesystem uid (a kernel caller acting with overridden credentials, nfsd
 for a client, shows its own), from the same read of the status file
@@ -2143,7 +2144,8 @@ kernel sends with it:
   the file, in the init user namespace or in its own one that maps the
   file's owner and group (`FuseRequest::CallerHasCapFsetid` or
   `CallerHasNamespacedCapFsetidOver`, read into
-  `Credentials::cap_fsetid_for_chown` for a chown alone; backing.cc's
+  `Credentials::cap_fsetid_wrt_inode` for a chown and an access ACL's set
+  alone; backing.cc's
   `AsCallerWithCapFsetidOf` raises a holder's for a nonzero fsuid and
   lowers a non-holder's for fsuid 0 alone, as no other fsuid has it), so
   `setattr_should_drop_sgid` decides as natively. Without
@@ -2299,11 +2301,39 @@ them in its permission checks. Without it the kernel would check the mode
 bits alone, and on a file with an ACL the group bits are the ACL mask, so
 named-user and named-group entries would be ignored. The kernel leaves the
 rest to the filesystem, and dcfs leaves it to the backing filesystem:
-setting an ACL updates the mode (the backing setxattr runs as the caller,
-so the backing filesystem also clears setgid for a caller outside the
-file's group), a chmod rewrites the ACL (read back as a side effect), and
-a create inherits the parent's default ACL. dcfs refuses to mount if the
-kernel does not offer `FUSE_CAP_POSIX_ACL`.
+setting an ACL updates the mode, a chmod rewrites the ACL (read back as a
+side effect), and a create inherits the parent's default ACL. dcfs refuses
+to mount if the kernel does not offer `FUSE_CAP_POSIX_ACL`.
+
+Setting the access ACL also clears setgid for a caller outside the file's
+group that lacks `CAP_FSETID` over it, root included
+(fs/posix_acl.c:posix_acl_update_mode, fs/inode.c:in_group_or_capable
+(Linux v7.3-rc7)). The kernel's FUSE side decides the same and says so
+with `FUSE_SETXATTR_ACL_KILL_SGID` (fs/fuse/acl.c:fuse_set_acl), but only
+to a server that granted `FUSE_SETXATTR_EXT` (fs/fuse/xattr.c:fuse_setxattr;
+`kernel_facts_test`'s `FuseAclFactsTest`), and libfuse 3.18.2 does not
+hand the flag to the filesystem (lib/fuse_lowlevel.c:_do_setxattr), so dcfs
+does not ask for it. The backing setxattr decides instead, run as the
+caller (its fsgid and groups) and with `CAP_FSETID` exactly where the
+caller holds it over the file, as for a chown
+(`Credentials::cap_fsetid_wrt_inode`, `DirCacheFS::Setxattr`'s
+`SetCapFsetidForAcl`, backing.cc's `AsCallerWithCapFsetidOf`): a root
+without it, or the root of a user namespace that does not map the file's
+owner and group, loses setgid as natively (`caller_capabilities_test`'s
+`AnAccessAclClearsSetgidAsNativelyForRoot`,
+`AnAccessAclClearsSetgidAsNativelyInAUserNamespace` and
+`AnAccessAclOnARemovedObjectClearsSetgidAsNatively`). Before, root's set
+kept the daemon's `CAP_FSETID` and setgid stayed. A set of any other xattr
+changes no mode and keeps the daemon's for root. A known case where this
+errs, toward clearing: overlayfs sets an ACL on its upper layer with its
+mounter's credentials (fs/overlayfs/inode.c:ovl_set_or_remove_acl (Linux
+v7.3-rc7)), so with a root mounter and its upper on dcfs the request
+carries uid 0 and the caller's pid; a caller other than root that holds
+`CAP_FSETID` and is outside the file's group, whose `/proc` shows its own
+fsuid, is not vouched for (above), and setgid goes where on the disk the
+mounter's `CAP_FSETID` keeps it. overlayfs clears setgid itself first for
+a caller that has neither (`ovl_set_or_remove_acl`'s `ATTR_KILL_SGID`), so
+the other cases agree with the disk.
 
 **The umask.** Default ACL inheritance means the caller's umask must not
 be applied where the parent has a default ACL, so it cannot be applied

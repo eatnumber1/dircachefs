@@ -104,7 +104,8 @@ class FuseRequest {
   // which needs ptrace access to the caller). Anything else, unreadable
   // included (logged), is false: the safe side for what it decides, a write's
   // removal of setuid and setgid (DirCacheFS::Setattr), and whether a chown
-  // runs with CAP_FSETID (Credentials::cap_fsetid_for_chown). Does not consume
+  // or an access ACL's set runs with CAP_FSETID
+  // (Credentials::cap_fsetid_wrt_inode). Does not consume
   // the request; must be called before a Reply*.
   absl::StatusOr<bool> CallerHasCapFsetid(const backing::ProcDir &proc) const;
 

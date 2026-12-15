@@ -484,9 +484,11 @@ using XattrReadBack = absl::StatusOr<std::optional<std::string>>;
 // the real syscall here and needs no special casing.
 //
 // The setxattr/removexattr itself runs as `caller` (AsCaller): the kernel
-// checks the user.* write permission and, for an ACL, clears setgid from
-// the mode for a caller outside the file's group, by the caller's
-// credentials. Reaching the object and the read-back run as root.
+// checks the user.* write permission and, for an access ACL, clears setgid
+// from the mode for a caller outside the file's group without CAP_FSETID
+// over it, by the caller's credentials; that set has CAP_FSETID exactly
+// where `caller.cap_fsetid_wrt_inode` says the caller holds it, root
+// included. Reaching the object and the read-back run as root.
 //
 // SetXattr's error is the setxattr's; on success it returns the read-back
 // (see XattrReadBack), which phase 3 records instead of `value`.
@@ -897,7 +899,7 @@ absl::Status FinishRun(Context &ctx);
 //
 // Credentials: the chown, the utimes and the ftruncate run as `caller`; the
 // ftruncate keeps CAP_FSETID, through a descriptor reopened as root, and the
-// chown has CAP_FSETID exactly where `caller.cap_fsetid_for_chown` says the
+// chown has CAP_FSETID exactly where `caller.cap_fsetid_wrt_inode` says the
 // caller holds it; the chmod runs as root (docs/design.md, "Caller
 // credentials", "Run as the caller" and "Stay root").
 absl::Status SetAttr(Context &ctx, const Credentials &caller, InodeId id,

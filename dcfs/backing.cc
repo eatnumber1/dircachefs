@@ -277,11 +277,11 @@ absl::Status FutimensOPath(const FileDescriptor &fd,
 // AsCallerKeepingCapFsetid raises CAP_FSETID again for the calls whose
 // removal of setuid and setgid the kernel has already decided, and
 // AsCallerWithCapFsetidOf leaves it in the running thread's effective set
-// for a chown exactly when the caller holds it), and restores when it returns
-// to 0. Reaching the object is dcfs's own business (identity-checked by
-// OpenNode); what the caller may do to it is the kernel's, and
-// default_permissions has the kernel check that on the FUSE side too before the
-// request is even sent. Capabilities outside that set the switch leaves, so
+// for a chown or an access ACL's set exactly when the caller holds it), and
+// restores when it returns to 0. Reaching the object is dcfs's own business
+// (identity-checked by OpenNode); what the caller may do to it is the kernel's,
+// and default_permissions has the kernel check that on the FUSE side too before
+// the request is even sent. Capabilities outside that set the switch leaves, so
 // AsCaller takes out those a caller other than root lacks and puts them back
 // itself (CallerEffective): CAP_SYS_RESOURCE would give the caller ext4's
 // blocks reserved for root and skip quota hard limits, where the native call
@@ -475,11 +475,11 @@ absl::Status LowerCapFsetid() {
 }
 
 // AsCaller, with CAP_FSETID in the effective set exactly when the caller
-// holds it over the inode (Credentials::cap_fsetid_for_chown), for a chown:
-// the backing chown's removal of setgid asks the fsuid's capabilities
-// (fs/attr.c:setattr_should_drop_sgid), and the native chown asks the
-// caller's (docs/design.md, "Caller credentials"). A nonzero fsuid has none
-// (security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7)), so for a
+// holds it over the inode (Credentials::cap_fsetid_wrt_inode), for a chown
+// or an access ACL's set, whose backing removal of setgid asks the fsuid's
+// capabilities where the native one asks the caller's (docs/design.md,
+// "Caller credentials"). A nonzero fsuid has none
+// (security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7)): for a
 // non-holder other than root the switch alone is right. Root's fsuid 0 keeps
 // it, so it is lowered, and raised before the switch back (from fsuid 0 to 0
 // the switch raises nothing); a failure there would leave the thread without
@@ -487,7 +487,7 @@ absl::Status LowerCapFsetid() {
 template <typename Op>
 std::invoke_result_t<Op> AsCallerWithCapFsetidOf(const Credentials &caller,
                                                  Op &&op) {
-  if (caller.cap_fsetid_for_chown) {
+  if (caller.cap_fsetid_wrt_inode) {
     return AsCallerKeepingCapFsetid(caller, std::forward<Op>(op));
   }
   if (caller.uid != 0) return AsCaller(caller, std::forward<Op>(op));
@@ -1867,17 +1867,37 @@ absl::Status ApplyXattrOp(Context &ctx, InodeId id,
                         read_back);
 }
 
+// The one xattr whose set changes the mode: the backing filesystem sets the
+// permission bits from it, and clears setgid for a caller outside the file's
+// group without CAP_FSETID over it (fs/posix_acl.c:posix_acl_update_mode,
+// fs/inode.c:in_group_or_capable (Linux v7.3-rc7)).
+constexpr std::string_view kAclAccessXattr = "system.posix_acl_access";
+
+// `op` as `caller`: for the access ACL with CAP_FSETID exactly where the
+// caller holds it over the inode (AsCallerWithCapFsetidOf), so that the
+// backing filesystem keeps or clears setgid as natively; for any other name
+// AsCaller, which keeps the daemon's for root as every uid-0 call does.
+template <typename Op>
+absl::Status SetXattrAsCaller(const Credentials &caller, std::string_view name,
+                              Op &&op) {
+  if (name == kAclAccessXattr) {
+    return AsCallerWithCapFsetidOf(caller, std::forward<Op>(op));
+  }
+  return AsCaller(caller, std::forward<Op>(op));
+}
+
 // The setxattr and removexattr calls themselves, as the caller.
 auto SetXattrOps(const Credentials &caller, std::string_view name,
                  std::span<const uint8_t> value, int flags) {
   return std::make_pair(
       [&caller, name, value, flags](const FileDescriptor &fd) {
-        return AsCaller(caller,
-                        [&] { return Fsetxattr(fd, name, value, flags); });
+        return SetXattrAsCaller(
+            caller, name, [&] { return Fsetxattr(fd, name, value, flags); });
       },
       [&caller, name, value, flags](const FileDescriptor &fd) {
-        return AsCaller(caller,
-                        [&] { return SetXattrOPath(fd, name, value, flags); });
+        return SetXattrAsCaller(caller, name, [&] {
+          return SetXattrOPath(fd, name, value, flags);
+        });
       });
 }
 

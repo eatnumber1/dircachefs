@@ -54,14 +54,15 @@ struct Credentials {
   // namespace check see no CAP_FSETID. Only the privilege removal of a
   // SETATTR consults it (SuidgidClearedByWrite); false everywhere else.
   bool cap_fsetid_over_inode = false;
-  // Whether the caller holds CAP_FSETID over the inode a SETATTR chowns, in
-  // the init user namespace or in its own one that maps the inode's owner and
-  // group: the kernel's whole capable_wrt_inode_uidgid, by which a native
-  // chown keeps setgid on a file without group execute outside the caller's
-  // groups (fs/attr.c:setattr_should_drop_sgid (Linux v7.3-rc7)).
-  // Only the chown consults it (backing.cc's AsCallerWithCapFsetidOf); false
-  // everywhere else.
-  bool cap_fsetid_for_chown = false;
+  // Whether the caller holds CAP_FSETID over the inode a SETATTR chowns or a
+  // SETXATTR gives an access ACL, in the init user namespace or in its own
+  // one that maps the inode's owner and group: the kernel's whole
+  // capable_wrt_inode_uidgid, by which a native chown keeps setgid on a file
+  // without group execute outside the caller's groups, and a native ACL set
+  // keeps it outside them (fs/attr.c:setattr_should_drop_sgid,
+  // fs/posix_acl.c:posix_acl_update_mode (Linux v7.3-rc7)). Only those two
+  // consult it (backing.cc's AsCallerWithCapFsetidOf); false everywhere else.
+  bool cap_fsetid_wrt_inode = false;
   // The capabilities a caller other than root holds in dcfs's user
   // namespace, its whole effective set as its /proc status shows it
   // (FuseRequest::Caller). AsCaller makes the backing call with these and no

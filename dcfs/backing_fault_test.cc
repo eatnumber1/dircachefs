@@ -500,7 +500,7 @@ TEST_F(BackingFaultTest, TheCapFsetidCheckFailsWhereCapgetFails) {
 }
 
 // A chown by a caller other than root that lacks CAP_FSETID
-// (Credentials::cap_fsetid_for_chown false) still reads the thread's
+// (Credentials::cap_fsetid_wrt_inode false) still reads the thread's
 // capabilities, to take out of the effective set those the caller lacks:
 // where capget(2) fails, the chown fails with its errno and leaves the door
 // open (fail closed: the call is not made with a capability the caller may
@@ -528,7 +528,7 @@ TEST_F(BackingFaultTest, ANonRootChownWithCapFsetidFailsWhereCapgetFails) {
       backing::SetAttrFd(Credentials{.uid = kNonRoot,
                                      .gid = kNonRoot,
                                      .groups = {},
-                                     .cap_fsetid_for_chown = true},
+                                     .cap_fsetid_wrt_inode = true},
                          file_fd_, /*attr=*/{}, /*to_set=*/0);
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(chowned), EACCES) << chowned;

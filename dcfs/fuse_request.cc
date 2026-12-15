@@ -259,7 +259,8 @@ absl::StatusOr<bool> CapFsetidShown(const backing::ProcDir &proc_dir,
 // capable_wrt_inode_uidgid (kernel/capability.c:490-497 (Linux v7.3-rc7))
 // counts beyond the init namespace's capability (CapFsetidShown). A caller in
 // dcfs's own namespace is false here: the answer for that namespace comes from
-// CapFsetidShown for a chown, which SetCapFsetidForChown asks first, and from
+// CapFsetidShown for a chown or an access ACL's set, which
+// SetCapFsetidWrtInode asks first, and from
 // the kernel's FATTR_KILL_SUIDGID for a truncate or write.
 absl::StatusOr<bool> NamespacedCapFsetidShownOver(
     const backing::ProcDir &proc_dir,

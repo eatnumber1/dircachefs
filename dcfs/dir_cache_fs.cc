@@ -1139,23 +1139,49 @@ absl::Status SetCapFsetidOverInode(const FuseRequest &req,
   return absl::OkStatus();
 }
 
+// Fills Credentials::cap_fsetid_wrt_inode: whether the caller holds
+// CAP_FSETID over an inode of owner and group `st`, in the init user
+// namespace or in its own one that maps them, as the kernel's
+// capable_wrt_inode_uidgid asks (docs/design.md, "Caller credentials"). An
+// unverifiable caller and `st` are taken as for SetCapFsetidOverInode.
+absl::Status SetCapFsetidWrtInode(const FuseRequest &req,
+                                  const backing::ProcDir &proc,
+                                  const cache::StatFields &st,
+                                  Credentials &caller) {
+  ASSIGN_OR_RETURN(caller.cap_fsetid_wrt_inode, req.CallerHasCapFsetid(proc));
+  if (caller.cap_fsetid_wrt_inode) return absl::OkStatus();
+  ASSIGN_OR_RETURN(
+      caller.cap_fsetid_wrt_inode,
+      req.CallerHasNamespacedCapFsetidOver(proc, st.st_uid, st.st_gid));
+  return absl::OkStatus();
+}
+
 // A SETATTR that runs a chown (backing::RunsAChown) runs it with CAP_FSETID
-// exactly where the caller holds it over the inode: in the init user
-// namespace, or in its own one that maps the inode's owner and group, as a
-// native chown asks (Credentials::cap_fsetid_for_chown; docs/design.md,
-// "Caller credentials"). An unverifiable caller and `st` are taken as for
-// SetCapFsetidOverInode.
+// exactly where the caller holds it over the inode, as a native chown asks
+// (fs/attr.c:setattr_should_drop_sgid (Linux v7.3-rc7)).
 absl::Status SetCapFsetidForChown(const FuseRequest &req,
                                   const backing::ProcDir &proc, int to_set,
                                   const cache::StatFields &st,
                                   Credentials &caller) {
   if (!backing::RunsAChown(to_set)) return absl::OkStatus();
-  ASSIGN_OR_RETURN(caller.cap_fsetid_for_chown, req.CallerHasCapFsetid(proc));
-  if (caller.cap_fsetid_for_chown) return absl::OkStatus();
-  ASSIGN_OR_RETURN(
-      caller.cap_fsetid_for_chown,
-      req.CallerHasNamespacedCapFsetidOver(proc, st.st_uid, st.st_gid));
-  return absl::OkStatus();
+  return SetCapFsetidWrtInode(req, proc, st, caller);
+}
+
+// A setxattr of the access ACL runs with CAP_FSETID exactly where the caller
+// holds it over the inode, as a native one asks: the backing filesystem
+// clears setgid for a caller outside the file's group without it
+// (fs/posix_acl.c:posix_acl_update_mode (Linux v7.3-rc7);
+// backing::SetXattr). The FUSE side's own verdict,
+// FUSE_SETXATTR_ACL_KILL_SGID, needs FUSE_SETXATTR_EXT, which libfuse 3.18.2
+// would not hand over (lib/fuse_lowlevel.c:_do_setxattr; kernel_facts_test's
+// FuseAclFactsTest). No other xattr's set changes the mode.
+absl::Status SetCapFsetidForAcl(const FuseRequest &req,
+                                const backing::ProcDir &proc,
+                                std::string_view name,
+                                const cache::StatFields &st,
+                                Credentials &caller) {
+  if (name != kAclAccessXattr) return absl::OkStatus();
+  return SetCapFsetidWrtInode(req, proc, st, caller);
 }
 
 }  // namespace
@@ -3046,14 +3072,22 @@ absl::Status DirCacheFS::Setxattr(FuseRequest &req, fuse_ino_t ino,
   if (auto it = removed_.find(id); it != removed_.end()) {
     // A removed object (step 23.2; see Setattr): through its descriptor.
     ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+    // Only the access ACL's set needs the object's ids (its CAP_FSETID).
+    if (name == kAclAccessXattr) {
+      ASSIGN_OR_RETURN(cache::ReplyAttr before, RequireAttrOrRemoved(id));
+      RETURN_IF_ERROR(SetCapFsetidForAcl(req, opts_.proc_dir, name,
+                                         before.attr.st, caller));
+    }
     BackingCall("SetXattrFd");
     RETURN_IF_ERROR(
         backing::SetXattrFd(caller, it->second.fd, name, value, flags));
     return req.ReplyErrno(0);
   }
   // Missing row -> ESTALE; see RequireAttr().
-  RETURN_IF_ERROR(RequireAttr(id).status());
+  ASSIGN_OR_RETURN(cache::CachedAttr current, RequireAttr(id));
   ASSIGN_OR_RETURN(Credentials caller, req.Caller(opts_.proc_dir));
+  RETURN_IF_ERROR(
+      SetCapFsetidForAcl(req, opts_.proc_dir, name, current.st, caller));
 
   // Phase 1: mark this one xattr unknown, not the whole set (see
   // cache::ForgetXattr), and the attributes (setxattr(2) bumps ctime).
