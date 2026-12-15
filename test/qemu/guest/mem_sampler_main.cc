@@ -19,6 +19,24 @@
 #include "absl/time/clock.h"
 #include "test/qemu/guest/mem_sampler.h"
 
+#ifdef __has_feature
+#if __has_feature(address_sanitizer)
+// The sampler allocates and frees about 85 KiB at each sample (the maps and
+// strings of /proc/meminfo and of every process's status), ten times a
+// second. ASan's allocator parks freed memory in a quarantine of up to
+// 256 MiB, so under --config=asan the sampler's own RSS climbed by that much
+// over a few minutes (measured: top=mem_sampler:429:234516 KiB at 2815
+// samples in a guest of 994,088 KiB, against dcfs's 45,424) and the guest ran
+// short of memory for the test it samples: memory_test_xfs failed
+// no-reclaim, 832 pages scanned. The quarantine exists to catch a
+// use-after-free of the program under test; nothing here keeps a pointer past
+// its free. The program under test keeps the default quarantine.
+extern "C" const char *__asan_default_options() {
+  return "quarantine_size_mb=0:thread_local_quarantine_size_kb=0";
+}
+#endif
+#endif
+
 namespace {
 // chosen: an ACTIVITY line a minute (guest/mem_sampler.h): sixty lines in
 // the log of an hour's guest; a report's cadence, no verdict waits on it.

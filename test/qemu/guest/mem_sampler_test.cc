@@ -18,6 +18,7 @@
 #include <map>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -310,6 +311,29 @@ TEST_F(MemSamplerTest, AWrongCommandLineIsRefused) {
               "usage: mem_sampler [--announce] [--slow] OUT RAMDISKS\n");
   }
 }
+
+#if __has_feature(address_sanitizer)
+// The sampler's allocator must not keep what the sampler frees (the
+// quarantine would grow its RSS by 256 MiB over a few minutes and make the
+// guest it samples reclaim memory: guest/mem_sampler_main.cc). ASan prints
+// the value of each of its flags when asked for help.
+TEST_F(MemSamplerTest, UnderAsanTheSamplerKeepsNoQuarantine) {
+  const std::vector<std::pair<std::string, std::string>> environment = {
+      {"ASAN_OPTIONS", "help=1"}};
+  const std::vector<std::string> argv = {"mem_sampler"};
+  absl::StatusOr<ProgramRun> run = RunProgram(kProgram, argv, Capture::kOutput,
+                                              {.environment = environment});
+  ASSERT_TRUE(run.ok()) << run.status();
+  constexpr std::string_view kFlag = "\n\tquarantine_size_mb\n";
+  constexpr std::string_view kValue = "(Current Value: ";
+  size_t flag = run->output.find(kFlag);
+  ASSERT_NE(flag, std::string::npos) << run->output;
+  size_t value = run->output.find(kValue, flag);
+  ASSERT_NE(value, std::string::npos) << run->output;
+  EXPECT_EQ(run->output.compare(value + kValue.size(), 2, "0)"), 0)
+      << run->output;
+}
+#endif
 
 // --slow is for a guest whose clock jumps when it idles (UML with time
 // travel): a sample a guest second, not ten, so that it wakes the guest no
