@@ -399,7 +399,6 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
       FileDescriptor opened,
       backing::Openat(DirFd::Cwd(), args.source, O_RDONLY | O_DIRECTORY),
       _ << "SOURCE " << args.source);
-  RETURN_IF_ERROR(RefuseMountsBelow(args.source));
   ASSIGN_OR_RETURN(FileDescriptor source_fd, backing::CloneSource(opened),
                    _ << "SOURCE " << args.source);
   HeldSourceMount held_source(std::move(opened));

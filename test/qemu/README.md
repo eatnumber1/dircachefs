@@ -2328,12 +2328,14 @@ ext4, xfs and btrfs.
   from the cache -- inode numbers matching the backing filesystem, and
   (checked via `/sys/block/<dev>/stat`) that a warm cache causes *zero*
   reads from the backing block device, including after killing and
-  restarting the daemon against the same cache database. Also step 4.8's
-  submount-refusal policy (amendment 12), using vdc as a second
-  filesystem: dcfs refuses to start at all with vdc already mounted below
-  SOURCE (`startup-refuses-submount`), and refuses a boundary that
-  appears at runtime instead of caching it (`boundary-*`) -- see the
-  README's Limitations.
+  restarting the daemon against the same cache database. Also, with vdc
+  mounted below SOURCE after the start, the directory vdc covers is served
+  as itself (`covered-*`): dcfs reads SOURCE through a clone of its mount.
+- `deployment_test_<fstype>` (`guest/deployment_test.cc`): russ's layout
+  with vdc mounted below SOURCE before or after the start, and vdc's mount
+  bound over the same name in the dcfs mount, cold and then warm: dcfs
+  starts and serves the covered directory, the bind serves vdc at no FUSE
+  request, and the rest stays cached.
 - `passthrough_test` (`guest/passthrough.sh`): step 3.3's file contents via
   FUSE passthrough -- a small file and a 64 MiB file read through dcfs
   match the backing files, a content read (unlike metadata) does move the

@@ -124,7 +124,6 @@ allow dcfs/_objs/syscalls_process/* posix_spawn* | the syscalls::posix_spawn wra
 allow <runtime> _ZN4dcfs8syscalls6execve* | the wrapper's own definition: :syscalls_process is linked whole, and no object of the daemon calls it (a caller is refused by the ban)
 allow <runtime> _ZN4dcfs8syscalls11posix_spawn* | the wrapper's own definition: :syscalls_process is linked whole, and no object of the daemon calls it (a caller is refused by the ban)
 allow dcfs/_objs/umount_helper/* _ZN4dcfs8syscalls8realpath* | startup only: the daemon canonicalizes MOUNTPOINT once, before the mount, to find its mountinfo line (CanonicalMountpoint); the umount.fuse helper resolves its target once, as the mountinfo line of a mount it was not given a canonical path for
-allow dcfs/_objs/mounts_below/* _ZN4dcfs8syscalls8realpath* | startup only: mounts_below.cc canonicalizes --source once, from main.cc (MountsBelow), before the mount
 
 # First party, no intentional crashes: what the compiler and Abseil's headers
 # put into every object of ours (a function of ours that calls assert or

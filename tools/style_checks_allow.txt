@@ -405,12 +405,9 @@ dcfs/mount_options.cc|HasDefaultPermissions|readability-use-anyofallof|1
 dcfs/mounts_below.cc|ForcedReadOnlyIn|const_local_value|1
 dcfs/mounts_below.cc|ForcedReadOnlyIn|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/mounts_below.cc|HasRo|readability-use-anyofallof|1
-dcfs/mounts_below.cc|MountPointsBelow|const_local_value|1
-dcfs/mounts_below.cc|MountPointsBelow|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/mounts_below.cc|UnescapeMountinfoPath|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/mounts_below.cc|UnescapeMountinfoPath|readability-math-missing-parentheses|2
 dcfs/mounts_below_test.cc|SetUp|concurrency-mt-unsafe|1
-dcfs/mounts_below_test.cc|TEST_F|const_local_value|1
 dcfs/proc_file.cc|ReadProcFile|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/proc_file_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/proc_status.cc|ParseProcStatus|cppcoreguidelines-avoid-magic-numbers|2

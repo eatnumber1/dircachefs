@@ -2922,9 +2922,9 @@ absl::Status StartupPurge(Context &ctx) {
   // re-probes each one (CheckFilesystem, which used to do that, is gone);
   // it just forgets it, the same way an unmounted or replaced filesystem
   // used to be forgotten. (In the common case there is nothing to do here:
-  // the startup check in main.cc already refuses to start at all if a real
-  // mount lies below SOURCE, so a fresh database's filesystems table
-  // holds only the source row.) Each purge can cascade to filesystems that
+  // dcfs reads through a clone of SOURCE's mount with no mounts below it
+  // (CloneSource), so a fresh database's filesystems table holds only the
+  // source row.) Each purge can cascade to filesystems that
   // were mounted beneath the one just purged, so the list is re-read after
   // every purge.
   bool purged = true;

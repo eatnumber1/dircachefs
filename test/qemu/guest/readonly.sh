@@ -10,12 +10,10 @@
 # and that this stays true after killing and restarting the daemon against
 # the same cache database (i.e. the cache persisted).
 #
-# Also mounts below SOURCE, using vdc as the second filesystem: dcfs
-# refuses to start at all with vdc already mounted below --source
-# (startup-refuses-submount), and does not see vdc mounted below --source
-# after it started: it reads SOURCE through a clone of its mount without
-# the mounts below it, so the directory vdc covers is served as itself
-# (covered-*; backing::CloneSource).
+# Also mounts vdc, the second filesystem, below SOURCE after dcfs started:
+# dcfs reads SOURCE through a clone of its mount without the mounts below
+# it, so the directory vdc covers is served as itself (covered-*;
+# backing::CloneSource). vdc mounted before the start is deployment_test's.
 #
 # Uses only busybox applets/options (verified against the exact busybox
 # baked into the initramfs: `busybox --list`, `busybox <applet> --help`) --
@@ -137,24 +135,7 @@ run_pass() {
 
 mkdir -p /cache /mnt
 mount /dev/vdb /src
-mkdir -p /src/sub /src/d
-
-# --- startup-refuses-submount: dcfs must refuse to start at all with a ----
-# --- filesystem already mounted below SOURCE (amendment 12) ------------
-
-mount /dev/vdc /src/sub
-out=$("${MOUNT_DCFS:-/sbin/mount.dcfs}" -o "$(dcfs_options)" "$SRC" "$MNT" 2>&1)
-rc=$?
-if [ "$rc" -eq 0 ]; then
-	fail startup-refuses-submount "dcfs unexpectedly started"
-	umount "$MNT" 2>/dev/null || true
-else
-	case "$out" in
-	*"mounted below"*"unmount them"*) pass startup-refuses-submount ;;
-	*) fail startup-refuses-submount "want the submount-refusal message, got: $out" ;;
-	esac
-fi
-umount /src/sub
+mkdir -p /src/d
 
 populate_tree /src
 sync

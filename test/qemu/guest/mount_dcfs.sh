@@ -11,7 +11,8 @@
 # nothing and says why); daemonization (the wrapper returns when dcfs answers
 # FUSE_INIT, a failure after the fork is the wrapper's exit status and
 # message, a daemonized dcfs has no stdio and logs to syslog, dcfs.foreground
-# stays in the foreground); a file mounted below the source refused; a
+# stays in the foreground); a file mounted below the source is served as
+# the file it covers; a
 # non-root caller refused with the reason.
 #
 # Not here (later steps of phase 15): the instance identity and cache path
@@ -333,15 +334,16 @@ else
 	kill -KILL "$FG" 2>/dev/null
 fi
 
-# A file mounted below SOURCE: the mount fails, naming it (stubs for
-# directory submounts are step 15.4's).
+# A file mounted below SOURCE: dcfs starts and serves the file it covers,
+# since it reads SOURCE through a clone of its mount without the mounts below
+# it (backing::CloneSource).
 mount -o bind "$SRC/file_1.txt" "$SRC/file_0.txt"
 wrapper -o "dcfs.cache_db=$CACHE/nonefile.db" "$SRC" "$MNT"
-if refused && grep -q "$SRC/file_0.txt" "$OUT" && nothing_left "$MNT"; then
-	pass bind-file-below-refused
-else
-	fail bind-file-below-refused "rc=$WRC out=$(cat "$OUT") left=$(daemons)"
-fi
+[ "$WRC" -eq 0 ] && [ "$(cat "$MNT/file_0.txt" 2>&1)" = "content 0" ] &&
+	[ "$(cat "$SRC/file_0.txt" 2>&1)" = "content 1" ]
+verdict $? bind-file-below-covered-served "rc=$WRC out=$(cat "$OUT") served=$(cat "$MNT/file_0.txt" 2>&1)"
+only_one_daemon
+[ -n "$DPID" ] && unmount_check bind-file-below-umount "$MNT"
 umount "$SRC/file_0.txt"
 
 # --- the bind form: SOURCE, a directory, opened in place (step 15.9: was none) --

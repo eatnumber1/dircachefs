@@ -1,23 +1,17 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/mounts_below.h"
 
-// Mount enumeration method chosen: /proc/self/mountinfo, not
-// listmount(2)/statmount(2). Both would give the same answer for this
-// startup-only, one-shot check, but mountinfo needs nothing beyond a
-// read(2) of a file every Linux kernel has always exposed, while
-// listmount/statmount are Linux 6.8+ and glibc may not wrap them yet
-// (calling them would mean syscall(2) plus the raw UAPI structs from
-// <linux/mount.h>). Since this check runs exactly once per daemon startup,
-// there is no performance reason to prefer the newer, enumeration-by-id
-// interface over parsing a small text file.
+// Mountinfo, not listmount(2)/statmount(2): these reads run once, at
+// startup, and mountinfo needs only a read(2) of a file every Linux kernel
+// has, while listmount and statmount are Linux 6.8+ and need syscall(2) and
+// the raw structs of <linux/mount.h>.
 
 #include <fcntl.h>
 #include <linux/stat.h>
 
 #include <algorithm>
-#include <cerrno>
+#include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -31,27 +25,14 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/status.h"
-#include "dcfs/syscalls.h"
 
 namespace dcfs {
-namespace {
-
-// Canonicalizes `path` (resolves "." / ".." / symlinks, relative to the
-// current working directory, exactly as the openat(AT_FDCWD, path, ...)
-// that opens --source does) so it can be compared byte-for-byte against
-// the already-canonical paths /proc/self/mountinfo reports.
-absl::StatusOr<std::string> Canonicalize(std::string_view path) {
-  return syscalls::realpath(path);
-}
-
-}  // namespace
 
 // Un-escapes the octal sequences (\040 space, \011 tab, \134 backslash,
 // \012 newline) the kernel uses for the path fields (mount point, root) of
@@ -74,41 +55,6 @@ std::string UnescapeMountinfoPath(std::string_view field) {
     }
   }
   return result;
-}
-
-std::vector<std::string> MountPointsBelow(std::string_view mountinfo,
-                                          std::string_view source) {
-  // The root filesystem is its own special case: every other mount's point
-  // trivially "starts with" "/", so the ordinary `source + "/"` prefix
-  // (which would double the slash) is skipped in favor of "/" itself.
-  const std::string prefix = source == "/" ? "/" : absl::StrCat(source, "/");
-
-  std::vector<std::string> below;
-  for (std::string_view line : absl::StrSplit(mountinfo, '\n')) {
-    if (line.empty()) continue;
-    // Fields: (1) mount id, (2) parent id, (3) major:minor, (4) root,
-    // (5) mount point, (6) mount options, (7...) optional fields, "-",
-    // fstype, mount source, super options. Only field 5 is needed, and its
-    // position is fixed regardless of how many optional fields precede the
-    // "-" separator, so the line is split just far enough to reach it.
-    std::vector<std::string_view> fields =
-        absl::StrSplit(line, ' ', absl::SkipEmpty());
-    if (fields.size() < 5) continue;  // Malformed; ignore rather than fail.
-    std::string mount_point = UnescapeMountinfoPath(fields[4]);
-    if (mount_point == source) continue;  // A mount ON the source: fine.
-    if (mount_point.size() > prefix.size() &&
-        std::string_view(mount_point).starts_with(prefix)) {
-      below.push_back(std::move(mount_point));
-    }
-  }
-  return below;
-}
-
-absl::StatusOr<std::vector<std::string>> MountsBelow(
-    std::string_view source_path) {
-  ASSIGN_OR_RETURN(std::string source, Canonicalize(source_path));
-  ASSIGN_OR_RETURN(std::string contents, ReadMountinfo());
-  return MountPointsBelow(contents, source);
 }
 
 namespace {
@@ -386,16 +332,6 @@ absl::StatusOr<StackDepth> BackingStackDepth(const HeldSourceMount &source) {
         }
         return layer.stx_mnt_id;
       });
-}
-
-absl::Status RefuseMountsBelow(std::string_view source_path) {
-  ASSIGN_OR_RETURN(std::vector<std::string> below, MountsBelow(source_path));
-  if (below.empty()) return absl::OkStatus();
-  return FailedPreconditionErrorBuilder()
-         << "dcfs does not yet support filesystems mounted below SOURCE: "
-            "their inode numbers would collide under one st_dev; unmount "
-            "them or point SOURCE elsewhere. Mounted below "
-         << source_path << ": " << absl::StrJoin(below, ", ");
 }
 
 absl::Status RefuseIfForcedReadOnly(const HeldSourceMount &held,

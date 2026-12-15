@@ -3056,9 +3056,9 @@ absl::Status DirCacheFS::Statfs(FuseRequest &req, fuse_ino_t ino) {
   // a stale nodeid comes back ESTALE rather than whatever plain NotFound
   // maps to.
   RETURN_IF_ERROR(RequireAttrOrRemoved(id).status());
-  // Every object dcfs serves is on the source filesystem (submounts are
-  // refused), so the root answers for a removed one, and for a stub (the
-  // directory a mount point covers is on the source filesystem).
+  // Every object dcfs serves is on the source filesystem (it reads a clone
+  // of SOURCE's mount, with nothing mounted below it: CloneSource), so the
+  // root answers for a removed one, and for a stub.
   if (removed_.contains(id) || cache::IsStub(id)) id = cache::kRootInode;
   ASSIGN_OR_RETURN(struct statvfs st, backing::StatFilesystem(ctx_, id));
   return req.ReplyStatfs(st);
