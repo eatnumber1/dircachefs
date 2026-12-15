@@ -26,6 +26,16 @@
 //   - //tools:weakens_tool: a commit that deletes a test case or changes an
 //     expected value carries a `Weakens: REASON` trailer;
 //   - the conditions of `Local-tests-deferred:` (history_gate.h);
+//   - diff coverage, a subset of CI's check by construction (docs/coverage.md,
+//     "Diff coverage"): for the changed .cc and .h files of tools/ (not
+//     tools/agents/), one `bazel coverage --config=presubmit` of the tests
+//     CI's coverage job would run for them (guest tests included), then the
+//     check's own run over those files. A file none of whose tests CI runs
+//     (no test, only HOST_ONLY ones, or only large ones) has no record in
+//     CI either and is left to it, with a line saying why. It runs right
+//     after the range checks and their refusals, before AFTER: it costs a
+//     coverage run, and only a range that changes such a file pays it. The
+//     check is BASE's (//tools/diff_coverage:check);
 
 //   - the named checks of kAfterExtra, at TIP, right after the cheap checks:
 //     they need no build of the product, and one that fails refuses the
@@ -88,11 +98,13 @@
 #include <signal.h>
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -148,6 +160,10 @@ constexpr auto kAfterExtra = std::to_array<std::string_view>(
 constexpr auto kBuiltTools = std::to_array<std::string_view>(
     {"weakens_tool", "gated_files_tool", "commit_subjects"});
 constexpr int kToolRefusal = 3;
+// The diff-coverage check, built at BASE when a range needs it (it refuses
+// with exit 1, and its exit 2 is no verdict).
+constexpr char kCoverageNoVerdict[] = "the coverage run gave no verdict";
+constexpr char kDiffCoverageTool[] = "diff_coverage/check";
 constexpr int kSubjectsRefusal = 1;
 // What Bazel exits with when a test failed, and when a tag filter left no test
 // to run (`bazel help test`, "Exit codes").
@@ -385,6 +401,17 @@ class Gate {
                 const std::string &head);
   bool RunLegacy();
   bool RangeChecks();
+  absl::StatusOr<std::string> BazelOutput(std::vector<std::string> args) const;
+  std::vector<std::string> DiffCoverageFiles() const;
+  std::string DiffCoverageSkip(const std::string &file,
+                               std::vector<std::string> *tests) const;
+  bool RunCoverage(const std::vector<std::string> &tests, std::string *output,
+                   int *code);
+  bool MeasureCoverage(const std::vector<std::string> &tests,
+                       std::string *report);
+  bool CheckDiffCoverage(const std::vector<std::string> &judged,
+                         std::vector<std::string> tests);
+  bool DiffCoverage();
   bool DeferRange(std::string_view reasons);
   bool ReadRoots();
   bool AtTip();
@@ -579,10 +606,19 @@ bool Gate::Prepare() {
   return true;
 }
 
+// The target of the tool `name`: `//tools:NAME`, or for a name with a
+// directory (`diff_coverage/check`) `//tools/diff_coverage:check`.
+std::string ToolTarget(std::string_view name) {
+  size_t slash = name.rfind('/');
+  if (slash == std::string_view::npos) return absl::StrCat("//tools:", name);
+  return absl::StrCat("//tools/", name.substr(0, slash), ":",
+                      name.substr(slash + 1));
+}
+
 // Runs `bazel run --script_path=SCRIPT //tools:NAME` through BASE's wrapper,
 // its output the gate's own standard error.
 bool Gate::BazelRun(std::string_view name, std::string_view script) {
-  std::string target = absl::StrCat("//tools:", name);
+  std::string target = ToolTarget(name);
   std::string failure = absl::StrCat("cannot build ", target, " at ", base_);
   absl::StatusOr<std::string> python = dcfs::command::Resolve("python3", path_);
   if (!python.ok()) {
@@ -621,9 +657,15 @@ std::string ScriptBin(std::string_view text, std::string_view name) {
 // script, pointed at the copy, as the tool the gate runs.
 bool Gate::CopyTool(std::string_view name, const std::string &bin,
                     std::string_view text) {
-  std::string target = absl::StrCat("//tools:", name);
-  std::string copy = absl::StrCat(tools_, "/bin/tools");
+  std::string target = ToolTarget(name);
+  // The directory of a name with one (`diff_coverage/check`), with its slash.
+  size_t slash = name.rfind('/');
+  std::string directory = slash == std::string_view::npos
+                              ? ""
+                              : absl::StrCat("/", name.substr(0, slash));
+  std::string copy = absl::StrCat(tools_, "/bin/tools", directory);
   MakeDirectories(copy);
+  MakeDirectories(absl::StrCat(tools_, directory));
   absl::StatusOr<std::string> cp = dcfs::command::Resolve("cp", path_);
   std::string uncopied = absl::StrCat("cannot copy ", target, " out of ", bin);
   if (!cp.ok()) {
@@ -660,13 +702,14 @@ bool Gate::CopyTool(std::string_view name, const std::string &bin,
 // runfiles are copied out (cp -L follows the runfiles' symlinks) and the
 // script is pointed at the copy. A script of another shape is no verdict.
 bool Gate::BuildTool(std::string_view name) {
-  std::string script = absl::StrCat(scratch_, "/", name, ".bazel");
+  std::string script = absl::StrCat(
+      scratch_, "/", absl::StrReplaceAll(name, {{"/", "_"}}), ".bazel");
   if (!BazelRun(name, script)) return false;
   absl::StatusOr<std::string> text = ReadFile(script);
   std::string bin = text.ok() ? ScriptBin(*text, name) : "";
   if (bin.empty() || !IsExecutable(absl::StrCat(bin, "/tools/", name))) {
-    return Die(
-        absl::StrCat("cannot read the script bazel wrote for //tools:", name));
+    return Die(absl::StrCat("cannot read the script bazel wrote for ",
+                            ToolTarget(name)));
   }
   return CopyTool(name, bin, *text);
 }
@@ -1130,6 +1173,208 @@ bool Gate::After() {
   return true;
 }
 
+// The lines of `text` that are not blank.
+std::vector<std::string> NonBlankLines(std::string_view text) {
+  std::vector<std::string> lines = SplitLines(text);
+  std::erase_if(lines,
+                [](const std::string &line) { return Trimmed(line).empty(); });
+  return lines;
+}
+
+// The standard output of `bazel ARGS` through BASE's wrapper, in the checkout
+// as it is; nothing if Bazel failed.
+absl::StatusOr<std::string> Gate::BazelOutput(
+    std::vector<std::string> args) const {
+  absl::StatusOr<std::string> python = dcfs::command::Resolve("python3", path_);
+  if (!python.ok()) return python.status();
+  std::vector<std::string> argv = {
+      "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"),
+      "bazel"};
+  argv.insert(argv.end(), args.begin(), args.end());
+  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
+  ASSIGN_OR_RETURN(dcfs::ProgramRun run,
+                   dcfs::RunProgram(*python, argv, dcfs::Capture::kStdout,
+                                    {.environment = environment}));
+  if (run.wait_status != 0) {
+    return absl::InternalError(absl::StrCat("bazel exit ", run.wait_status));
+  }
+  return std::move(run.output);
+}
+
+// The changed C++ files of tools/ that diff coverage may judge (the header).
+std::vector<std::string> Gate::DiffCoverageFiles() const {
+  GitResult names =
+      Git({"-c", "core.quotePath=false", "diff", "--name-only", "--no-renames",
+           "--diff-filter=AM", base_, tip_, "--"});
+  std::vector<std::string> files = SplitLines(names.out);
+  std::erase_if(files, [](const std::string &file) {
+    return !hg::IsDiffCoverageFile(file);
+  });
+  return files;
+}
+
+std::string Unqueried(const absl::Status &why) {
+  return absl::StrCat("its tests cannot be queried: ", why.ToString());
+}
+
+// Why the gate leaves `file` to CI, empty if it judges it, with the tests of
+// CI's coverage run that depend on it in `tests`. CI's coverage job
+// (.github/ci/coverage.sh --config=presubmit) runs `bazel coverage //...`
+// over the small and medium tests (.bazelrc, `test:presubmit`): a test tagged
+// manual is no part of `//...`, a test incompatible with a coverage build
+// (host_only.bzl, a HOST_ONLY_COMPATIBLE test) is skipped, and guest tests
+// run like the rest. The gate runs those same tests, so its report holds what
+// CI's holds for the file; a file none of whose tests CI runs has no record
+// there either, and is left to CI.
+std::string Gate::DiffCoverageSkip(const std::string &file,
+                                   std::vector<std::string> *tests) const {
+  std::string depends = absl::StrCat("kind('.*_test rule', rdeps(//..., ",
+                                     hg::SourceLabel(file), "))");
+  absl::StatusOr<std::string> found =
+      BazelOutput({"query", "--output=label", depends});
+  if (!found.ok()) return Unqueried(found.status());
+  if (NonBlankLines(*found).empty()) return "no test depends on it";
+  absl::StatusOr<std::string> runs = BazelOutput(
+      {"query", "--output=label",
+       absl::StrCat("let t = ", depends,
+                    " in $t except (attr(target_compatible_with, 'coverage', "
+                    "$t) + attr(size, 'large|enormous', $t) + attr(tags, "
+                    "'manual', $t))")});
+  if (!runs.ok()) return Unqueried(runs.status());
+  *tests = NonBlankLines(*runs);
+  return tests->empty() ? "no test of it runs in CI's coverage run" : "";
+}
+
+// Runs `bazel coverage` of `tests` (CI's tiers, CI's report); `output` is its
+// output and `code` its exit. False once the run ended the gate.
+bool Gate::RunCoverage(const std::vector<std::string> &tests,
+                       std::string *output, int *code) {
+  std::vector<std::string> argv = {
+      "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"), "bazel",
+      "coverage"};
+  for (const std::string &flag : tree_flags_) argv.push_back(flag);
+  // The flags of coverage.sh --config=presubmit, and the tests it selects.
+  for (std::string_view flag :
+       {"--keep_going", "--config=presubmit", "--combined_report=lcov",
+        "--skip_incompatible_explicit_targets", "--"}) {
+    argv.emplace_back(flag);
+  }
+  argv.insert(argv.end(), tests.begin(), tests.end());
+  absl::StatusOr<std::string> python = dcfs::command::Resolve("python3", path_);
+  Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"},
+                       {"DCFS_BAZEL_GATE_LANDING", "1"}};
+  absl::StatusOr<gate::ChildResult> run =
+      python.ok()
+          ? gate::RunWatched(
+                *python, argv, {.environment = environment, .path = path_},
+                signals_,
+                [output](std::string_view chunk) { output->append(chunk); })
+          : absl::StatusOr<gate::ChildResult>(python.status());
+  if (!run.ok()) {
+    return Die(
+        absl::StrCat(kCoverageNoVerdict, " (", run.status().ToString(), ")"));
+  }
+  if (run->interrupted) return Interrupted();
+  *code = run->exit_code;
+  return true;
+}
+
+// Measures `tests` and finds the combined report. `report` stays empty when
+// there is none to judge: a test failed (AFTER reports it) or the tiers left
+// no test.
+bool Gate::MeasureCoverage(const std::vector<std::string> &tests,
+                           std::string *report) {
+  std::string output;
+  int code = 0;
+  if (!RunCoverage(tests, &output, &code)) return false;
+  if (code == kBazelTestsFailed || code == kBazelNoTests) {
+    Say(absl::StrCat("history gate: diff coverage: no report (bazel exit ",
+                     code, "): left to AFTER and CI"));
+    return true;
+  }
+  if (code != 0) {
+    for (const std::string &line : SplitLines(output)) {
+      if (hg::IsShownLine(line)) Warn(line);
+    }
+    return NoKey(output) &&
+           Die(absl::StrCat(kCoverageNoVerdict, " (bazel exit ", code, ")"));
+  }
+  absl::StatusOr<std::string> path = BazelOutput({"info", "output_path"});
+  if (!path.ok()) {
+    return Die(
+        absl::StrCat(kCoverageNoVerdict, " (", path.status().ToString(), ")"));
+  }
+  *report = absl::StrCat(Trimmed(*path), "/_coverage/_coverage_report.dat");
+  return true;
+}
+
+// The check of CI's coverage job, over `judged` and the combined report of
+// their `tests`: its refusal refuses the range, its no verdict is the gate's.
+bool Gate::CheckDiffCoverage(const std::vector<std::string> &judged,
+                             std::vector<std::string> tests) {
+  absl::c_sort(tests);
+  tests.erase(std::ranges::unique(tests).begin(), tests.end());
+  // The check is built at BASE like the other tools (a self-check brings its
+  // own).
+  if (Env(kToolsVariable).empty()) {
+    if (!Checkout(base_) || !BuildTool(kDiffCoverageTool) || !Checkout(tip_)) {
+      return false;
+    }
+  }
+  std::string report;
+  if (!MeasureCoverage(tests, &report)) return false;
+  if (report.empty()) return true;
+  std::vector<std::string> args = {absl::StrCat("--base=", base_),
+                                   absl::StrCat("--head=", tip_),
+                                   absl::StrCat("--lcov=", report)};
+  for (const std::string &file : judged) {
+    args.push_back(absl::StrCat("--prefix=", file));
+  }
+  bool refused = false;
+  if (!RunBuiltTool(kDiffCoverageTool, args, kSubjectsRefusal, &refused)) {
+    return false;
+  }
+  if (refused) {
+    refusals_.push_back(
+        absl::StrCat(kDiffCoverageTool, " refused ", base_, "..", tip_));
+  }
+  return true;
+}
+
+// Diff coverage (the header): the check of CI's coverage job, early, for the
+// changed files whose every dependent test the gate can run.
+bool Gate::DiffCoverage() {
+  std::vector<std::string> files = DiffCoverageFiles();
+  if (files.empty()) return true;
+  std::int64_t started = Monotonic();
+  if (!AtTip()) return false;
+  std::vector<std::string> judged;
+  std::vector<std::string> skipped;
+  std::vector<std::string> tests;
+  for (const std::string &file : files) {
+    std::vector<std::string> own;
+    std::string why = DiffCoverageSkip(file, &own);
+    if (!why.empty()) {
+      skipped.push_back(absl::StrCat(file, " (", why, ")"));
+      continue;
+    }
+    judged.push_back(file);
+    tests.insert(tests.end(), own.begin(), own.end());
+  }
+  std::vector<std::string> parts;
+  if (!judged.empty()) {
+    parts.push_back(absl::StrCat("judged ", absl::StrJoin(judged, ", ")));
+  }
+  if (!skipped.empty()) {
+    parts.push_back(absl::StrCat("skipped ", absl::StrJoin(skipped, ", ")));
+  }
+  Say(absl::StrCat("history gate: diff coverage: ",
+                   absl::StrJoin(parts, "; ")));
+  bool done = judged.empty() || CheckDiffCoverage(judged, std::move(tests));
+  StageTime("diff coverage", Monotonic() - started);
+  return done;
+}
+
 // Judges BASE..TIP: this process is BASE's own gate.
 bool Gate::Judge() {
   if (!CheckRange() || !Prepare()) return false;
@@ -1144,6 +1389,11 @@ bool Gate::Judge() {
   std::int64_t range_start = Monotonic();
   if (!RangeChecks()) return false;
   StageTime("range checks", Monotonic() - range_start);
+  if (!refusals_.empty()) {
+    FlushRefusals();
+    return false;
+  }
+  if (!DiffCoverage()) return false;
   if (!refusals_.empty()) {
     FlushRefusals();
     return false;

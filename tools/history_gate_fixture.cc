@@ -6,6 +6,8 @@
 //     it ran with to $FIXTURE_LOG, then run $FIXTURE_DIR/NAME, unless
 //     $FIXTURE_CRASH names it (exit 5, no verdict) or $FIXTURE_HANG does (it
 //     writes its pid to the fifo $FIXTURE_FIFO and never ends);
+//   check (the diff-coverage check): logs its arguments to $TREE_LOG.diffcov
+//     and exits $DIFF_COVERAGE_EXIT, after a line of a refusal's message;
 //   history_gate: the gate of BASE the started gate hands over to: it logs its
 //     arguments and $HISTORY_GATE_JUDGE to $FIXTURE_LOG and refuses (exit 1);
 //   term GATE ARGS...: runs the gate, sends it SIGTERM once the hanging tool
@@ -92,6 +94,22 @@ int Tool(std::string_view name, const Environment &environment,
   return kNotExecuted;
 }
 
+// The diff-coverage check: logs its arguments to $TREE_LOG.diffcov, and exits
+// $DIFF_COVERAGE_EXIT after a line of the message of a refusal.
+int DiffCoverageCheck(const Environment &environment,
+                      const std::vector<std::string> &argv) {
+  Append(Get(environment, "TREE_LOG") + ".diffcov",
+         absl::StrCat(absl::StrJoin(argv.begin() + 1, argv.end(), " "), "\n"))
+      .IgnoreError();
+  int code = 0;
+  if (!absl::SimpleAtoi(Get(environment, "DIFF_COVERAGE_EXIT", "0"), &code) ||
+      code == 0) {
+    return 0;
+  }
+  absl::FPrintF(stdout, "tools/widget.cc:3: branch 0.1 was never taken\n");
+  return code;
+}
+
 int Handover(const Environment &environment,
              const std::vector<std::string> &argv) {
   std::string log = Get(environment, "FIXTURE_LOG");
@@ -146,6 +164,7 @@ int main(int argc, char **argv) {
   std::vector<std::string> args(argv, argv + argc);
   std::string_view full = args.front();
   std::string_view name = full.substr(full.rfind('/') + 1);
+  if (name == "check") return DiffCoverageCheck(*environment, args);
   if (name == "history_gate") return Handover(*environment, args);
   if (name == "history_gate_fixture") {
     if (args.size() <= kGateArgument || args[1] != "term") return kNoVerdict;

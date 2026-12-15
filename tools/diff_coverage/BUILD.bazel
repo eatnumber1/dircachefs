@@ -38,6 +38,7 @@ py_binary(
     name = "check",
     srcs = ["check_main.py"],
     main = "check_main.py",
+    visibility = ["//tools:__pkg__"],
     deps = [":diff_coverage_lib"],
 )
 

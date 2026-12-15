@@ -57,6 +57,20 @@ writes, so a line that only a large test reaches counts as uncovered: list it
 below, or cover it in a small or medium test. The commands, inputs and cost
 are in `docs/testing.md` ("Coverage") and `docs/plan/process.md` (4a).
 
+The history gate runs this check early, so that an untaken branch in a
+`tools/` change is refused before it reaches main
+(`tools/history_gate_main.cc`). For each `.cc` and `.h` file of `tools/` the
+range changes (not `tools/agents/`) it takes the tests CI's coverage job would
+run for it: the tests that depend on it, small and medium (`--config=presubmit`),
+not tagged manual and not incompatible with a coverage build, guest (QEMU)
+tests included. It runs `bazel coverage` of their union with the flags of
+`.github/ci/coverage.sh`, then this check, BASE's version, over those files
+alone: the same tests, tiers and check as CI's. A file none of whose tests CI
+would run (no test, or only `HOST_ONLY_COMPATIBLE` ones) has no record there
+either, and the gate leaves it to CI with a line saying why. Its refusal
+refuses the range, with the check's own message; its "no verdict" is the
+gate's. A range that changes no such file pays nothing.
+
 ## Exempt changed lines
 
 One row per exemption: the file, a substring of the line's text (the line as

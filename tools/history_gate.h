@@ -35,6 +35,15 @@ std::vector<std::string> DeferredRefusals(
     std::string_view commit, std::string_view reason,
     const std::vector<std::string> &changed);
 
+// Whether the gate measures the coverage of a change to `path` itself: a C++
+// source or header under tools/ (the check reads no other kind), not under
+// tools/agents/ (frozen: it has its own records).
+bool IsDiffCoverageFile(std::string_view path);
+
+// The Bazel label of the source file `path` of a package of its directory
+// (`tools/a/b.cc` is `//tools/a:b.cc`).
+std::string SourceLabel(std::string_view path);
+
 // The test roots of `text`, the contents of tools/test_roots.bzl, as Bazel
 // targets (`//PACKAGE:every_test`): the strings of TEST_ROOT_PACKAGES.
 std::vector<std::string> ReadRoots(std::string_view text);

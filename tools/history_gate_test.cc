@@ -35,6 +35,7 @@ namespace dcfs::script_test {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::testing::Eq;
 using ::testing::HasSubstr;
 using ::testing::Not;
 
@@ -1475,6 +1476,161 @@ TEST_F(SplitAfterTest, StagesAreTimedAndTheSlowTestsListedSlowestFirst) {
 
 // Every refusal that needs no test run is printed in one run, before AFTER
 // starts: a bad subject, a lowered baseline and a weakened test.
+// Diff coverage over the changed C++ files of tools/ (history_gate_main.cc):
+// the Bazel is the fake of history_gate_fixtures.cc, and the check is the
+// fixture's (history_gate_fixture.cc).
+class DiffCoverageTest : public HistoryGateTest {
+ protected:
+  void SetUp() override {
+    HistoryGateTest::SetUp();
+    Run("mkdir", {absl::StrCat(stub_, "/diff_coverage")});
+    Run("ln", {"-s", PathFromEnv("FIXTURE"),
+               absl::StrCat(stub_, "/diff_coverage/check")});
+    Branch("diff_coverage", base_);
+  }
+
+  // The tests that depend on tools/widget.cc, and then the vars of `extra`.
+  static Vars Dependents(std::string_view tests, const Vars &extra = {}) {
+    Vars vars = {{"FAKE_RDEPS", absl::StrCat("//tools:widget.cc=", tests)}};
+    for (const auto &entry : extra) vars.push_back(entry);
+    return vars;
+  }
+
+  void ChangeWidget() {
+    Change("a widget",
+           [&] { Put("tools/widget.cc", "int Widget() { return 1; }\n"); });
+    ForgetLogs();
+    Remove({absl::StrCat(log_, ".diffcov"), absl::StrCat(log_, ".rdeps"),
+            absl::StrCat(log_, ".coverage")});
+  }
+};
+
+TEST_F(DiffCoverageTest, AnUntakenBranchRefusesTheRangeWithTheChecksMessage) {
+  ChangeWidget();
+  Result run =
+      Refuses("branch 0.1 was never taken",
+              Dependents("//tools:widget_test", {{"DIFF_COVERAGE_EXIT", "1"}}));
+  EXPECT_THAT(run.out, HasSubstr("diff_coverage/check refused"));
+  // One run of the tests that depend on the file, then the check over the
+  // report that run wrote, for that file alone.
+  std::string coverage = Log(".coverage");
+  EXPECT_THAT(coverage, HasSubstr("--combined_report=lcov"));
+  EXPECT_THAT(coverage, HasSubstr("--config=remote"));
+  EXPECT_THAT(coverage, HasSubstr("-- //tools:widget_test"));
+  std::string checked = Log(".diffcov");
+  EXPECT_THAT(checked, HasSubstr(absl::StrCat("--workspace=", repo_)));
+  EXPECT_THAT(checked, HasSubstr(absl::StrCat("--base=", base_)));
+  EXPECT_THAT(checked, HasSubstr(absl::StrCat("--head=", Rev("HEAD"))));
+  EXPECT_THAT(checked, HasSubstr(absl::StrCat("--lcov=", log_, ".outputs",
+                                              "/_coverage/"
+                                              "_coverage_report.dat")));
+  EXPECT_THAT(checked, HasSubstr("--prefix=tools/widget.cc"));
+  EXPECT_EQ(Log(), "") << "AFTER ran after diff coverage refused";
+}
+
+TEST_F(DiffCoverageTest, ACoveredChangePassesAndSaysWhatItJudged) {
+  Change("a widget and a file nothing tests", [&] {
+    Put("tools/widget.cc", "int Widget() { return 1; }\n");
+    Put("tools/lonely.h", "int Lonely();\n");
+  });
+  ForgetLogs();
+  Result run = Passes(Dependents("//tools:widget_test"));
+  EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
+  EXPECT_THAT(run.out,
+              HasSubstr("skipped tools/lonely.h (no test depends on it)"));
+  EXPECT_THAT(run.out, HasSubstr("history gate: time: diff coverage "));
+  EXPECT_THAT(Log(".diffcov"), Not(HasSubstr("lonely")));
+  EXPECT_THAT(Log(), Not(Eq(""))) << "AFTER did not run";
+}
+
+// CI's coverage run executes the guest (QEMU) tests too, so the gate measures
+// them with the rest.
+TEST_F(DiffCoverageTest, AGuestTestAmongTheDependentsIsRunWithTheRest) {
+  ChangeWidget();
+  Result run = Refuses("branch 0.1 was never taken",
+                       Dependents("//tools:widget_test,//test/qemu:widget_e2e",
+                                  {{"DIFF_COVERAGE_EXIT", "1"}}));
+  EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
+  EXPECT_THAT(Log(".coverage"),
+              HasSubstr("-- //test/qemu:widget_e2e //tools:widget_test\n"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("--keep_going"));
+}
+
+// Under `bazel coverage` a test that is incompatible with a coverage build
+// (HOST_ONLY_COMPATIBLE) is skipped, in CI as here: it makes no hit.
+TEST_F(DiffCoverageTest, ATestThatCoverageSkipsIsNotMeasured) {
+  ChangeWidget();
+  Result run = Passes(Dependents(
+      "//tools:only_test",
+      {{"FAKE_DROPPED", "//tools:only_test"}, {"DIFF_COVERAGE_EXIT", "1"}}));
+  EXPECT_THAT(run.out, HasSubstr("skipped tools/widget.cc (no test of it runs "
+                                 "in CI's coverage run)"));
+  EXPECT_EQ(Log(".coverage"), "");
+  Refuses("branch 0.1 was never taken",
+          Dependents("//tools:only_test,//tools:widget_test",
+                     {{"FAKE_DROPPED", "//tools:only_test"},
+                      {"DIFF_COVERAGE_EXIT", "1"}}));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test\n"));
+}
+
+TEST_F(DiffCoverageTest, ARangeWithNoCppChangeUnderToolsPaysNothing) {
+  Change("not what is judged", [&] {
+    Put("tools/helper.py", "def helper(): pass\n");
+    Put("tools/agents/frozen.cc", "int Frozen() { return 1; }\n");
+    Put("dcfs/widget.cc", "int Widget() { return 1; }\n");
+    Replace("lib.py", "return 1", "return 2");
+  });
+  ForgetLogs();
+  Result run = Passes(Dependents("//tools:widget_test"));
+  EXPECT_THAT(run.out, Not(HasSubstr("diff coverage")));
+  EXPECT_EQ(Log(".rdeps"), "") << "a query was made for nothing";
+  EXPECT_EQ(Log(".coverage"), "");
+  EXPECT_EQ(Log(".diffcov"), "");
+}
+
+TEST_F(DiffCoverageTest, TheChecksExitTwoIsNoVerdict) {
+  ChangeWidget();
+  Result run =
+      Expect(2, "gave no verdict (exit 2)", {base_, "HEAD"},
+             Dependents("//tools:widget_test", {{"DIFF_COVERAGE_EXIT", "2"}}));
+  EXPECT_THAT(run.out, Not(HasSubstr("REFUSED")));
+}
+
+TEST_F(DiffCoverageTest, WithLocalBazelRunsHere) {
+  ChangeWidget();
+  Succeeds({"--local", base_, "HEAD"}, Dependents("//tools:widget_test"));
+  EXPECT_THAT(Log(".coverage"), Not(HasSubstr("--config=remote")));
+  EXPECT_THAT(Log(".diffcov"), HasSubstr("--prefix=tools/widget.cc"));
+}
+
+TEST_F(DiffCoverageTest, AFileWhoseTestsCannotBeQueriedIsNotJudged) {
+  ChangeWidget();
+  Result run =
+      Passes(Dependents("//tools:widget_test", {{"FAKE_QUERY_STATUS", "7"}}));
+  EXPECT_THAT(run.out, HasSubstr("skipped tools/widget.cc (its tests cannot "
+                                 "be queried"));
+  EXPECT_EQ(Log(".coverage"), "");
+}
+
+// A failing test is AFTER's to report, and a run with no test left (Bazel's
+// exit 4) measured nothing: neither refuses the range, and neither is judged.
+TEST_F(DiffCoverageTest, AMeasurementThatCouldNotBeMadeLeavesTheRangeToAfter) {
+  ChangeWidget();
+  for (const char *status : {"3", "4"}) {
+    Result run = Passes(Dependents(
+        "//tools:widget_test",
+        {{"FAKE_COVERAGE_STATUS", status}, {"DIFF_COVERAGE_EXIT", "1"}}));
+    EXPECT_THAT(run.out, HasSubstr("diff coverage: no report"));
+    EXPECT_EQ(Log(".diffcov"), "");
+  }
+}
+
+TEST_F(DiffCoverageTest, AnyOtherBazelFailureOfTheCoverageRunIsNoVerdict) {
+  ChangeWidget();
+  Expect(2, "the coverage run gave no verdict", {base_, "HEAD"},
+         Dependents("//tools:widget_test", {{"FAKE_COVERAGE_STATUS", "1"}}));
+}
+
 TEST_F(HistoryGateTest, EveryRefusalThatNeedsNoTestRunIsPrintedTogether) {
   Branch("three_problems", base_);
   Git({"commit", "-q", "--allow-empty", "-m", "no co-author"});

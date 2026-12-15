@@ -116,6 +116,19 @@ std::vector<std::string> DeferredRefusals(
   return {};
 }
 
+bool IsDiffCoverageFile(std::string_view path) {
+  if (!absl::StartsWith(path, "tools/") ||
+      absl::StartsWith(path, "tools/agents/")) {
+    return false;
+  }
+  return absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".h");
+}
+
+std::string SourceLabel(std::string_view path) {
+  size_t slash = path.rfind('/');
+  return absl::StrCat("//", path.substr(0, slash), ":", path.substr(slash + 1));
+}
+
 std::vector<std::string> ReadRoots(std::string_view text) {
   std::vector<std::string> roots;
   bool inside = false;
