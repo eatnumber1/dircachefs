@@ -97,7 +97,7 @@ TEST_F(TrimDiskCacheTest, TheOldestEntriesGoFirstTiesByPath) {
   MakeEntry("cas/aa/old", 10, kJan1);
   MakeEntry("cas/bb/tie-b", 10, kJan1 + kDay);
   MakeEntry("cas/aa/tie-a", 10, kJan1 + kDay);
-  MakeEntry("ac/cc/new", 10, kJan1 + 2 * kDay);
+  MakeEntry("ac/cc/new", 10, kJan1 + (2 * kDay));
   Trim(25);
   ExpectAbsent("cas/aa/old");
   ExpectAbsent("cas/aa/tie-a");

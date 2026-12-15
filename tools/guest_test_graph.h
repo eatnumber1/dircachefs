@@ -32,7 +32,7 @@ struct Switch {
   std::string_view name;
   std::vector<std::string_view> words;
   // If not empty, a line must also match this regular expression.
-  std::string_view regex = {};
+  std::string_view regex;
 };
 
 // Every switch the accelerator reads are made of.

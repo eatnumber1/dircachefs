@@ -9,7 +9,6 @@
 // real checkout. //tools:tree_files_test says they are the tracked ones. The
 // tests are what the pinned buildozer reports as a `*_test` or a
 // `test_suite`.
-#include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -24,12 +23,13 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
-#include "dcfs/backing_syscalls.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/command_runner.h"
 #include "tools/process_runner.h"
+#include "tools/test_environment.h"
 
 namespace dcfs::command {
 namespace {
@@ -40,9 +40,8 @@ constexpr std::string_view kRootsFile = "tools/test_roots.bzl";
 constexpr std::string_view kRootsOpen = "TEST_ROOT_PACKAGES = [";
 constexpr std::string_view kEveryTest = "name = \"every_test\"";
 
-std::string Env(const char *name) {
-  const char *value = std::getenv(name);
-  return value == nullptr ? "" : value;
+std::string Env(std::string_view name) {
+  return dcfs::tools::TestVariable(name).value_or("");
 }
 
 // The output of `argv` when it exits 0; the exit code and output otherwise.
@@ -128,7 +127,7 @@ TEST(TestScopeTest, EveryPackageWithTestsIsATestRoot) {
         {buildozer, "-root_dir", std::filesystem::current_path().string(),
          "print kind label", absl::StrCat("//", package, ":*")});
     if (!printed.ok()) {
-      failures.push_back(absl::StrCat(build, ": ", printed.status().message()));
+      failures.push_back(absl::StrCat(build, ": ", printed.status()));
     } else if (!DefinesTests(*printed)) {
       continue;
     } else if (!absl::c_linear_search(roots, package)) {

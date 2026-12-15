@@ -6,40 +6,39 @@
 // variables BUILD_FILES, CPP_FILES, GUEST_FILES (everything under
 // test/qemu/guest), PROTO_FILES, QUERY_FILES (tools/style_matchers/*.query),
 // RULE_FILES and DOC_FILES.
-#include <array>
-#include <cstdio>
-#include <cstdlib>
 #include <filesystem>
 #include <set>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "dcfs/subprocess.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/test_environment.h"
 
 namespace dcfs::command {
 namespace {
 
 using ::testing::IsEmpty;
 
-constexpr size_t kReadSize = 4096;
 constexpr std::string_view kRulesDirectory = "docs/rules/";
 constexpr std::string_view kGuestDirectory = "test/qemu/guest/";
 constexpr std::string_view kMatcherDirectory = "tools/style_matchers/";
 constexpr std::string_view kFormatIgnore = ".clang-format-ignore";
 
-std::string Env(const char *name) {
-  const char *value = std::getenv(name);
-  return value == nullptr ? "" : value;
+std::string Env(std::string_view name) {
+  return dcfs::tools::TestVariable(name).value_or("");
 }
 
 // The paths in the environment variable `name`, without a leading `./`.
-std::set<std::string> Declared(const char *name) {
+std::set<std::string> Declared(std::string_view name) {
   std::set<std::string> paths;
   for (std::string_view path :
        absl::StrSplit(Env(name), absl::ByAnyChar(" \n"), absl::SkipEmpty())) {
@@ -97,14 +96,12 @@ class TreeFilesTest : public ::testing::Test {
   void SetUp() override {
     std::filesystem::current_path(
         std::filesystem::canonical(Env("MODULE_BAZEL")).parent_path());
-    FILE *git = popen("git ls-files", "r");
-    ASSERT_NE(git, nullptr);
-    std::string listed;
-    std::array<char, kReadSize> buffer;
-    for (size_t n; (n = fread(buffer.data(), 1, buffer.size(), git)) > 0;) {
-      listed.append(buffer.data(), n);
-    }
-    ASSERT_EQ(pclose(git), 0);
+    std::vector<std::string> argv = {"git", "ls-files"};
+    absl::StatusOr<ProgramRun> git =
+        RunProgram("/usr/bin/git", argv, Capture::kStdout);
+    ASSERT_THAT(git, absl_testing::IsOk());
+    ASSERT_EQ(git->wait_status, 0);
+    const std::string &listed = git->output;
     for (std::string_view path :
          absl::StrSplit(listed, '\n', absl::SkipEmpty())) {
       tracked_.emplace(path);
@@ -142,8 +139,8 @@ TEST(DifferencesTest, ADeclaredFileThatIsNotTrackedIsReported) {
 }
 
 TEST(DifferencesTest, BothKindsAreReportedAndOrderAndRepeatsDoNotMatter) {
-  const std::vector<std::string> declared_in_order = {"c", "x", "c", "a"};
-  const std::vector<std::string> tracked_in_order = {"y", "a", "c", "y"};
+  std::vector<std::string> declared_in_order = {"c", "x", "c", "a"};
+  std::vector<std::string> tracked_in_order = {"y", "a", "c", "y"};
   EXPECT_THAT(Differences({declared_in_order.begin(), declared_in_order.end()},
                           {tracked_in_order.begin(), tracked_in_order.end()}),
               ElementsAre("y: tracked and not declared",

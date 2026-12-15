@@ -3,7 +3,6 @@
 // every target is in exactly one shard, the partition is stable (the same for
 // any input order and with duplicates), and each size is spread over the
 // shards. The program is SHARD.
-#include <algorithm>
 #include <cstddef>
 #include <string>
 #include <vector>
@@ -11,8 +10,8 @@
 #include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
-#include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
@@ -85,8 +84,7 @@ TEST_F(ShardTest, EveryShardHasOneOfTheLargeTests) {
     EXPECT_FALSE(shard.empty()) << "shard " << i << " is empty";
     EXPECT_EQ(absl::c_count_if(shard,
                                [](const std::string &line) {
-                                 return line.find(":large_") !=
-                                        std::string::npos;
+                                 return absl::StrContains(line, ":large_");
                                }),
               1)
         << "shard " << i;

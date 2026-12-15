@@ -2186,6 +2186,10 @@ cc_test(
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":test_environment",
+        "//dcfs:subprocess",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -2207,8 +2211,9 @@ cc_test(
     env = {"BUILDOZER": "$(rootpath //third_party/buildozer)"},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        ":command_runner",
         ":process_runner",
-        "//dcfs:backing_syscalls",
+        ":test_environment",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/algorithm:container",
@@ -2299,6 +2304,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":test_environment",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -2356,6 +2362,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_test_graph",
+        ":test_environment",
         "@absl//absl/algorithm:container",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -2379,6 +2386,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_test_graph",
+        ":test_environment",
         "@absl//absl/algorithm:container",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -2396,6 +2404,7 @@ cc_library(
     deps = [
         ":guest_test_graph",
         "@absl//absl/algorithm:container",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
     ],
 )
@@ -2429,8 +2438,23 @@ cc_test(
     deps = [
         ":cache_trust",
         ":guest_test_graph",
+        ":test_environment",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
+    ],
+)
+
+# A variable of a test's own environment (tools/environment.h under it).
+cc_library(
+    name = "test_environment",
+    testonly = True,
+    srcs = ["test_environment.cc"],
+    hdrs = ["test_environment.h"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":environment",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status:statusor",
     ],
 )
 
@@ -2532,6 +2556,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_test_graph",
+        ":test_environment",
         ":test_needs_rows",
         ":test_needs_vocabulary",
         "@absl//absl/algorithm:container",

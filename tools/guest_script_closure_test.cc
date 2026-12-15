@@ -8,7 +8,6 @@
 // names); and guest/cancel.sh is in the lists of the tests that run it and
 // of none else. Reads //tools:test_graph, and the lists and the scripts as
 // data.
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -26,6 +25,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/guest_test_graph.h"
+#include "tools/test_environment.h"
 
 namespace {
 
@@ -69,9 +69,10 @@ std::set<std::string> ListOf(const std::string &archive, const fs::path &root) {
 class GuestScriptClosure : public ::testing::Test {
  protected:
   void SetUp() override {
-    root_ =
-        fs::path(std::getenv("TEST_SRCDIR")) / std::getenv("TEST_WORKSPACE");
-    rules_ = ReadGraph(Slurp(std::getenv("TEST_GRAPH")));
+    root_ = fs::path(dcfs::tools::TestVariable("TEST_SRCDIR").value_or("")) /
+            dcfs::tools::TestVariable("TEST_WORKSPACE").value_or("");
+    rules_ =
+        ReadGraph(Slurp(dcfs::tools::TestVariable("TEST_GRAPH").value_or("")));
     for (const auto &[label, rule] : rules_) {
       if (rule.kind == "sh_test" && guest_graph::IsGuestTest(rule) &&
           !absl::c_linear_search(rule.args, "--unit")) {
@@ -89,18 +90,18 @@ TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
   ASSERT_GT(tests_.size(), 100u) << "the graph holds few guest tests";
   std::vector<std::string> wrong;
   for (const std::string &label : tests_) {
-    const std::string archive = ArchiveOf(rules_.at(label));
+    std::string archive = ArchiveOf(rules_.at(label));
     if (archive.empty()) {
       wrong.push_back(absl::StrCat(label, ": no scripts archive in its data"));
       continue;
     }
-    const std::set<std::string> list = ListOf(archive, root_);
+    std::set<std::string> list = ListOf(archive, root_);
     std::vector<std::string> missing;
     for (const std::string &own : guest_graph::OwnFiles(label, rules_, root_)) {
       if (!absl::StartsWith(own, kGuest) || !absl::EndsWith(own, ".sh")) {
         continue;
       }
-      const std::string name = own.substr(kGuest.size());
+      std::string name = own.substr(kGuest.size());
       if (!list.contains(name)) missing.push_back(name);
     }
     if (!missing.empty()) {
@@ -117,9 +118,10 @@ TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
 // One script of few users: guest/cancel.sh is in the lists of the tests that
 // run it, whichever file system they boot, and of no other test.
 TEST_F(GuestScriptClosure, OnlyTheTestsThatRunCancelHoldIt) {
-  std::set<std::string> holders, runners;
+  std::set<std::string> holders;
+  std::set<std::string> runners;
   for (const std::string &label : tests_) {
-    const std::string archive = ArchiveOf(rules_.at(label));
+    std::string archive = ArchiveOf(rules_.at(label));
     if (!archive.empty() && ListOf(archive, root_).contains("cancel.sh")) {
       holders.insert(label);
     }

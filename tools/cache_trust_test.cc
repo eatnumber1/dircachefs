@@ -11,10 +11,10 @@
 // inputs are declared, so it is cached and runs on the remote executors.
 #include "tools/cache_trust.h"
 
-#include <cstdlib>
 #include <fstream>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -25,6 +25,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/guest_test_graph.h"
+#include "tools/test_environment.h"
 
 namespace {
 
@@ -56,26 +57,24 @@ std::string Labels(const std::string &list,
 struct Spec {
   std::string name;
   std::string kind = "py_test";
-  std::vector<std::string> tags = {};
-  std::vector<std::string> args = {};
-  std::string env_value = "";
-  std::vector<std::string> data = {};
+  std::vector<std::string> tags;
+  std::vector<std::string> args;
+  std::string env_value;
+  std::vector<std::string> data;
   bool local = false;
 };
 
 std::string Xml(const Spec &test) {
-  const std::string env =
-      test.env_value.empty()
-          ? ""
-          : absl::StrCat(
-                "<pair>\n<string value=\"ANCHOR\"/>\n<string "
-                "value=\"",
-                test.env_value, "\"/>\n</pair>\n");
-  const std::string srcs =
-      test.kind == "sh_test"
-          ? absl::StrCat("<list name=\"srcs\">\n<label value=\"",
-                         guest_graph::kRunner, "\"/>\n</list>\n")
-          : "";
+  std::string env = test.env_value.empty()
+                        ? ""
+                        : absl::StrCat(
+                              "<pair>\n<string value=\"ANCHOR\"/>\n<string "
+                              "value=\"",
+                              test.env_value, "\"/>\n</pair>\n");
+  std::string srcs = test.kind == "sh_test"
+                         ? absl::StrCat("<list name=\"srcs\">\n<label value=\"",
+                                        guest_graph::kRunner, "\"/>\n</list>\n")
+                         : "";
   return absl::StrCat(
       "<rule class=\"", test.kind, "\" name=\"//t:", test.name, "\">\n",
       Strings("tags", test.tags), srcs, Strings("args", test.args),
@@ -113,10 +112,12 @@ TEST(CacheTrustTest, AnUnlistedTagFailsNamingTheTestAndTheTag) {
 }
 
 TEST(CacheTrustTest, EveryListedTagFailsUnlisted) {
-  for (const char *tag :
+  for (std::string_view tag :
        {"external", "no-sandbox", "no-remote-exec", "requires-network", "local",
         "no-cache", "no-remote-cache", "no-remote", "exclusive"}) {
-    EXPECT_THAT(Check({{.name = "a", .tags = {tag}}}, ""), SizeIs(1)) << tag;
+    EXPECT_THAT(Check({{.name = "a", .tags = {std::string(tag)}}}, ""),
+                SizeIs(1))
+        << tag;
   }
 }
 
@@ -174,7 +175,7 @@ TEST(CacheTrustTest, CommentsAndBlankLinesAreSkipped) {
 const std::string kModuleFile = "//:MODULE.bazel";
 
 TEST(CacheTrustTest, AnyHandOverOfMODULEBazelWithoutALineFails) {
-  const std::string location = "$(location //:MODULE.bazel)";
+  std::string location = "$(location //:MODULE.bazel)";
   for (const Spec &spec :
        {Spec{.name = "a", .args = {absl::StrCat("anchor=", location)}},
         Spec{.name = "a", .args = {absl::StrCat("module=", location)}},
@@ -189,9 +190,9 @@ TEST(CacheTrustTest, AnyHandOverOfMODULEBazelWithoutALineFails) {
 }
 
 TEST(CacheTrustTest, AHandOverWithAnExternalOrModuleFileLinePasses) {
-  const Spec ext = {.name = "a", .tags = {"external"}, .data = {kModuleFile}};
+  Spec ext = {.name = "a", .tags = {"external"}, .data = {kModuleFile}};
   EXPECT_THAT(Check({ext}, kExternalLine), IsEmpty());
-  const Spec read = {.name = "a", .data = {kModuleFile}};
+  Spec read = {.name = "a", .data = {kModuleFile}};
   EXPECT_THAT(
       Check({read}, "module-file | //t:a | reads only that file | F1\n"),
       IsEmpty());
@@ -239,7 +240,7 @@ TEST(CacheTrustTest, TheGuestLineWithoutAGuestTestIsStale) {
 }
 
 TEST(CacheTrustTest, ATestThatIsNotAGuestTestNeedsItsOwnSandboxLine) {
-  const Spec plain = {.name = "a", .tags = {"no-sandbox"}};
+  Spec plain = {.name = "a", .tags = {"no-sandbox"}};
   EXPECT_THAT(Check({Guest("g"), plain}, kGuestLine),
               ElementsAre(AllOf(HasSubstr("//t:a"), HasSubstr("no-sandbox"))));
   EXPECT_THAT(Check({Guest("g"), plain},
@@ -261,21 +262,23 @@ TEST(CacheTrustTest, AGuestLineOnAnotherTagIsStale) {
 
 // The tree itself.
 
-std::string ReadFile(const char *variable) {
-  const char *path = std::getenv(variable);
-  EXPECT_NE(path, nullptr) << variable;
-  std::ifstream in(path == nullptr ? "" : path);
+std::string ReadFile(std::string_view variable) {
+  std::optional<std::string> path = dcfs::tools::TestVariable(variable);
+  EXPECT_TRUE(path.has_value()) << variable;
+  std::ifstream in(path.value_or(""));
   EXPECT_TRUE(in.is_open()) << variable;
-  return std::string(std::istreambuf_iterator<char>(in), {});
+  return {std::istreambuf_iterator<char>(in), {}};
 }
 
 TEST(CacheTrustTest, EveryTestOfTheTreeIsTrusted) {
-  const std::string followups = std::getenv("ROW_EXAMPLE");
-  const std::string directory = followups.substr(0, followups.rfind('/') + 1);
+  std::optional<std::string> followups =
+      dcfs::tools::TestVariable("ROW_EXAMPLE");
+  if (!followups.has_value()) FAIL() << "ROW_EXAMPLE is not set";
+  std::string directory = followups->substr(0, followups->rfind('/') + 1);
   auto rules = guest_graph::ReadGraph(ReadFile("TEST_GRAPH"));
   rules.merge(guest_graph::ReadGraph(ReadFile("MANUAL_TEST_GRAPH")));
   ASSERT_THAT(rules.size(), testing::Gt(0u));
-  const std::vector<std::string> problems = cache_trust::Problems(
+  std::vector<std::string> problems = cache_trust::Problems(
       rules, ReadFile("CACHE_TRUST_ALLOW"),
       [&directory](const std::string &id) {
         return std::ifstream(absl::StrCat(directory, id, ".tsv")).is_open();

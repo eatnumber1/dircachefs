@@ -5,12 +5,12 @@
 #ifndef TOOLS_CACHE_TRUST_H_
 #define TOOLS_CACHE_TRUST_H_
 
-#include <functional>
 #include <map>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
 #include "tools/guest_test_graph.h"
 
 namespace cache_trust {
@@ -24,7 +24,7 @@ inline constexpr std::string_view kGuestTests = "<guest tests>";
 std::vector<std::string> Problems(
     const std::map<std::string, guest_graph::Rule> &rules,
     std::string_view allowlist,
-    const std::function<bool(const std::string &)> &row_exists);
+    absl::FunctionRef<bool(const std::string &)> row_exists);
 
 }  // namespace cache_trust
 

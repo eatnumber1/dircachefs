@@ -10,7 +10,6 @@
 // FIXTURES.
 #include <string>
 #include <string_view>
-#include <utility>
 #include <vector>
 
 #include "absl/strings/str_cat.h"

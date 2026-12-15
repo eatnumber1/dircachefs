@@ -8,10 +8,10 @@
 // everywhere, so it needs no tag. Reads //tools:test_graph and
 // //tools:no_remote_exec_tests, and the tree's sources from the runfiles
 // (//tools:guest_test_sources).
-#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -20,15 +20,13 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
-#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "tools/guest_test_graph.h"
+#include "tools/test_environment.h"
 
 namespace {
 
@@ -78,7 +76,7 @@ std::string Labels(const std::string &list,
 }
 
 std::string Generated(const std::string &name) {
-  return absl::StrCat("<string name=\"generator_name\" value=\"", name,
+  return absl::StrCat(R"(<string name="generator_name" value=")", name,
                       "\"/>\n<string name=\"generator_location\" "
                       "value=\"t:1:1\"/>\n");
 }
@@ -89,24 +87,23 @@ std::string ShTest(const std::string &name,
                    const std::vector<std::string> &data,
                    const std::string &script,
                    const std::string &env_name = "") {
-  const std::string env =
+  std::string env =
       env_name.empty() ? ""
                        : absl::StrCat("<pair>\n<string value=\"", env_name,
                                       "\"/>\n<string value=\"1\"/>\n</pair>\n");
-  const std::string args =
+  std::string args =
       script.empty() ? "" : absl::StrCat("<string value=\"", script, "\"/>\n");
   return absl::StrCat(
-      "<rule class=\"sh_test\" location=\"t:1:1\" name=\"", Label(name),
-      "\">\n", Generated(name), "<list name=\"srcs\">\n<label value=\"",
-      kRunner, "\"/>\n</list>\n", Labels("data", data),
-      "<list name=\"args\">\n", args, "</list>\n<dict name=\"env\">\n", env,
-      "</dict>\n</rule>\n");
+      R"(<rule class="sh_test" location="t:1:1" name=")", Label(name), "\">\n",
+      Generated(name), "<list name=\"srcs\">\n<label value=\"", kRunner,
+      "\"/>\n</list>\n", Labels("data", data), "<list name=\"args\">\n", args,
+      "</list>\n<dict name=\"env\">\n", env, "</dict>\n</rule>\n");
 }
 
 // The binary a qemu_cc_test defines beside its sh_test, and what it links.
 std::string Binary(const std::string &name, const std::string &source,
                    const std::vector<std::string> &deps = {}) {
-  return absl::StrCat("<rule class=\"cc_binary\" location=\"t:1:1\" name=\"",
+  return absl::StrCat(R"(<rule class="cc_binary" location="t:1:1" name=")",
                       Label(name), "_bin\">\n", Generated(name),
                       Labels("srcs", {source}), Labels("deps", deps),
                       "</rule>\n");
@@ -115,7 +112,7 @@ std::string Binary(const std::string &name, const std::string &source,
 std::string Library(const std::string &name,
                     const std::vector<std::string> &srcs,
                     const std::vector<std::string> &hdrs) {
-  return absl::StrCat("<rule class=\"cc_library\" location=\"t:2:1\" name=\"",
+  return absl::StrCat(R"(<rule class="cc_library" location="t:2:1" name=")",
                       Label(name), "\">\n", Generated(name),
                       Labels("srcs", srcs), Labels("hdrs", hdrs), "</rule>\n");
 }
@@ -131,7 +128,7 @@ std::string CcCase(const std::vector<std::string> &deps = {}) {
 class FixtureTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    root_ = fs::path(std::getenv("TEST_TMPDIR")) /
+    root_ = fs::path(dcfs::tools::TestVariable("TEST_TMPDIR").value_or("")) /
             ::testing::UnitTest::GetInstance()->current_test_info()->name();
     fs::create_directories(root_ / "t");
   }
@@ -141,9 +138,8 @@ class FixtureTest : public ::testing::Test {
       const std::set<std::string> &tagged = {}) {
     // A name with a directory is relative to the root, any other is in t/.
     for (const auto &[name, text] : files) {
-      const fs::path path = name.find('/') == std::string::npos
-                                ? root_ / "t" / name
-                                : root_ / name;
+      fs::path path =
+          !absl::StrContains(name, '/') ? root_ / "t" / name : root_ / name;
       fs::create_directories(path.parent_path());
       std::ofstream(path) << text;
     }
@@ -261,7 +257,7 @@ TEST_F(FixtureTest, ATestThatForcesTcgReadsNothingThatCanDiffer) {
 // a file of test/qemu/guest.
 std::string TraceRule(const std::string &attributes) {
   return absl::StrCat(
-      "<rule class=\"_tla_trace_test\" location=\"t:1:1\" name=\"",
+      R"(<rule class="_tla_trace_test" location="t:1:1" name=")",
       Label("a_test"), "\">\n", Generated("a_test"),
       "<label name=\"modules\" value=\"//t:modules_fuse.cpio.gz\"/>\n",
       attributes, "</rule>\n");
@@ -270,8 +266,8 @@ std::string TraceRule(const std::string &attributes) {
 std::string Genrule(const std::string &name, const std::string &src,
                     const std::string &out) {
   return absl::StrCat(
-      "<rule class=\"genrule\" location=\"t:5:1\" name=\"", Label(name),
-      "\">\n", Labels("srcs", {src}),
+      R"(<rule class="genrule" location="t:5:1" name=")", Label(name), "\">\n",
+      Labels("srcs", {src}),
       out.empty() ? ""
                   : absl::StrCat("<list name=\"outs\">\n<output value=\"", out,
                                  "\"/>\n</list>\n"),
@@ -279,7 +275,7 @@ std::string Genrule(const std::string &name, const std::string &src,
 }
 
 TEST_F(FixtureTest, ATlaTraceTestReadsThroughItsInitramfsBinary) {
-  const std::string xml = absl::StrCat(
+  std::string xml = absl::StrCat(
       TraceRule("<label name=\"initramfs\" value=\"//t:unit.cpio.gz\"/>\n"),
       Genrule("unit_initramfs", "other_bin", "//t:unit.cpio.gz"),
       Binary("other", "a.cc"));
@@ -293,27 +289,25 @@ TEST_F(FixtureTest, ATlaTraceTestReadsThroughItsInitramfsBinary) {
 }
 
 TEST(ReadGraph, ATlaTraceTestIsAUnitGuestOnlyWhereUnitIsTrue) {
-  const auto unit =
-      ReadGraph(TraceRule("<boolean name=\"unit\" value=\"true\"/>\n"));
+  auto unit = ReadGraph(TraceRule("<boolean name=\"unit\" value=\"true\"/>\n"));
   EXPECT_TRUE(unit.at(Label("a_test")).unit);
-  const auto e2e =
-      ReadGraph(TraceRule("<boolean name=\"unit\" value=\"false\"/>\n"));
+  auto e2e = ReadGraph(TraceRule("<boolean name=\"unit\" value=\"false\"/>\n"));
   EXPECT_FALSE(e2e.at(Label("a_test")).unit);
   EXPECT_FALSE(ReadGraph(TraceRule("")).at(Label("a_test")).unit);
 }
 
 TEST_F(FixtureTest, ATlaTraceTestDoesNotReadTheBinariesEveryTracedGuestHas) {
-  const std::string base =
+  std::string base =
       "<rule class=\"genrule\" location=\"t:5:1\" "
       "name=\"//test/qemu:initramfs_traced\">\n"
       "<list name=\"srcs\">\n<label value=\"//t:base_bin\"/>\n</list>\n"
       "</rule>\n";
-  const std::string unit =
+  std::string unit =
       "<rule class=\"genrule\" location=\"t:6:1\" name=\"//t:unit_initramfs\">"
       "\n<list name=\"srcs\">\n<label value=\"//t:other_bin\"/>\n"
       "<label value=\"//t:base_bin\"/>\n</list>\n<list name=\"outs\">\n"
       "<output value=\"//t:unit.cpio.gz\"/>\n</list>\n</rule>\n";
-  const std::string xml = absl::StrCat(
+  std::string xml = absl::StrCat(
       TraceRule("<label name=\"initramfs\" value=\"//t:unit.cpio.gz\"/>\n"),
       base, unit, Binary("other", "a.cc"), Binary("base", "b.cc"));
   EXPECT_THAT(Check({{"a.cc", "int f() { return HypervisorSignature(); }\n"},
@@ -324,7 +318,7 @@ TEST_F(FixtureTest, ATlaTraceTestDoesNotReadTheBinariesEveryTracedGuestHas) {
 }
 
 TEST_F(FixtureTest, ATlaTraceTestReadsItsGuestScriptNotTheSharedInitramfs) {
-  const std::string xml = absl::StrCat(
+  std::string xml = absl::StrCat(
       TraceRule("<label name=\"initramfs\" value=\"//t:initramfs_traced\"/>\n"
                 "<string name=\"guest_script\" value=\"a.sh\"/>\n"),
       Genrule("initramfs_traced", "other_bin", ""), Binary("other", "a.cc"));
@@ -358,7 +352,7 @@ TEST_F(FixtureTest, ASourcedFileThatDoesNotExistIsAProblem) {
 // On a local run the runfiles are symlinks into the checkout: a read is named
 // by its path under the root, not by where the link leads.
 TEST_F(FixtureTest, ASymlinkedFileIsNamedByItsPathUnderTheRoot) {
-  const fs::path checkout = root_.parent_path() / "checkout_elsewhere";
+  fs::path checkout = root_.parent_path() / "checkout_elsewhere";
   fs::create_directories(checkout);
   std::ofstream(checkout / "a.sh") << "[ -n \"$DCFS_FORCE_TCG\" ]\n";
   fs::remove(root_ / "t" / "a.sh");
@@ -370,7 +364,7 @@ TEST_F(FixtureTest, ASymlinkedFileIsNamedByItsPathUnderTheRoot) {
 
 // One line for each switch of the table, so that removing one fails.
 TEST_F(FixtureTest, EachSwitchIsFound) {
-  const std::vector<std::pair<std::string, std::string>> cases = {
+  std::vector<std::pair<std::string, std::string>> cases = {
       {"sh", "[ -n \"$DCFS_FORCE_TCG\" ]"},
       {"sh", "echo \"$DCFS_ACCEL\""},
       {"sh", "grep dcfs_accel=tcg /proc/cmdline"},
@@ -386,17 +380,17 @@ TEST_F(FixtureTest, EachSwitchIsFound) {
   EXPECT_EQ(cases.size(), Switches().size());
   for (const auto &[kind, text] : cases) {
     SCOPED_TRACE(text);
-    const std::string file = kind == "sh" ? "a.sh" : "a.cc";
+    std::string file = kind == "sh" ? "a.sh" : "a.cc";
     EXPECT_THAT(Check({{file, absl::StrCat(text, "\n")}},
                       kind == "sh" ? ShCase() : CcCase()),
                 SizeIs(1));
   }
 }
 
-std::string Slurp(const char *variable) {
-  const char *path = std::getenv(variable);
-  EXPECT_NE(path, nullptr) << variable;
-  std::ifstream in(path == nullptr ? "" : path);
+std::string Slurp(std::string_view variable) {
+  std::optional<std::string> path = dcfs::tools::TestVariable(variable);
+  EXPECT_TRUE(path.has_value()) << variable;
+  std::ifstream in(path.value_or(""));
   EXPECT_TRUE(in.is_open()) << variable;
   std::stringstream text;
   text << in.rdbuf();
@@ -408,9 +402,10 @@ class RealTreeTest : public ::testing::Test {
   void SetUp() override {
     // The root of the runfiles, where Bazel declared the tree's files; not
     // canonical, which would leave them for the real checkout.
-    const char *anchor = std::getenv("TREE_ANCHOR");
-    ASSERT_NE(anchor, nullptr);
-    root_ = fs::absolute(anchor).parent_path();
+    std::optional<std::string> anchor =
+        dcfs::tools::TestVariable("TREE_ANCHOR");
+    ASSERT_TRUE(anchor.has_value());
+    root_ = fs::absolute(*anchor).parent_path();
     for (std::string_view line : absl::StrSplit(Slurp("TAGGED_TESTS"), '\n')) {
       if (!line.empty()) tagged_.insert(std::string(line));
     }

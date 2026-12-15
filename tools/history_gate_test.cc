@@ -34,6 +34,11 @@
 namespace dcfs::script_test {
 namespace {
 
+// Lines in a log longer than the tail the gate shows of a failure, and more
+// verdict lines than the thirty it shows (kVerdictLines of history_gate.cc).
+constexpr int kLongLog = 40;
+constexpr int kManyVerdicts = 35;
+
 using ::absl_testing::IsOk;
 using ::testing::Eq;
 using ::testing::HasSubstr;
@@ -365,19 +370,26 @@ class HistoryGateTest : public ::testing::Test {
   int deferred_count_ = 0;
 };
 
+// The columns ci.yml indents the lines of a `run: |` block by.
+constexpr size_t kStepIndent = 10;
+
 // The history job's step: the shell of ci.yml's `run:`, dedented.
 std::string CiStep(std::string_view name) {
   absl::StatusOr<std::string> ci = ReadFile(PathFromEnv("CI_YML"));
-  if (!ci.ok()) return "";
+  if (!ci.ok()) {
+    ADD_FAILURE() << ci.status();
+    return "";
+  }
   std::string header = absl::StrCat("- name: ", name, "\n        run: |\n");
-  std::string_view kHeader = header;
-  size_t at = ci->find(kHeader);
+  std::string_view header_view = header;
+  size_t at = ci->find(header_view);
   if (at == std::string::npos) return "";
   std::string step;
+  std::string indent(kStepIndent, ' ');
   for (std::string_view line : absl::StrSplit(
-           std::string_view(*ci).substr(at + kHeader.size()), '\n')) {
-    if (!line.empty() && !absl::StartsWith(line, "          ")) break;
-    absl::StrAppend(&step, line.substr(std::min(line.size(), size_t{10})),
+           std::string_view(*ci).substr(at + header_view.size()), '\n')) {
+    if (!line.empty() && !absl::StartsWith(line, indent)) break;
+    absl::StrAppend(&step, line.substr(std::min(line.size(), indent.size())),
                     "\n");
   }
   return step;
@@ -546,7 +558,7 @@ TEST_F(HistoryGateTest, AFailingTestsFailingVerdictLinesAreShownBeforeItsTail) {
   std::string log =
       "TEST generic/001 FAIL\n\x1b[31mnot ok 2 - rename\x1b[0m\n"
       "TEST generic/001 FAIL\n";
-  for (int line = 0; line < 40; ++line) {
+  for (int line = 0; line < kLongLog; ++line) {
     absl::StrAppend(&log, "step ", line, "\n");
   }
   absl::StrAppend(&log, "run-qemu.sh: ERROR: failed");
@@ -570,7 +582,8 @@ TEST_F(HistoryGateTest,
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   std::string many;
-  for (int n = 1; n <= 35; ++n) absl::StrAppend(&many, "not ok ", n, "\n");
+  for (int n = 1; n <= kManyVerdicts; ++n)
+    absl::StrAppend(&many, "not ok ", n, "\n");
   Result run = Gate({base_, "HEAD"}, {{"TREE_FAIL", "//tools:x_test"},
                                       {"TREE_STATUS", "3"},
                                       {"FAKE_TEST_LOG", many}});
@@ -1796,7 +1809,7 @@ TEST_F(DiffCoverageTest, AFileWhoseTestsCannotBeQueriedIsNotJudged) {
 // exit 4) measured nothing: neither refuses the range, and neither is judged.
 TEST_F(DiffCoverageTest, AMeasurementThatCouldNotBeMadeLeavesTheRangeToAfter) {
   ChangeWidget();
-  for (const char *status : {"3", "4"}) {
+  for (std::string status : {"3", "4"}) {
     Result run = Passes(Dependents(
         "//tools:widget_test",
         {{"FAKE_COVERAGE_STATUS", status}, {"DIFF_COVERAGE_EXIT", "1"}}));

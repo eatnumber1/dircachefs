@@ -7,10 +7,10 @@
 // refusing the second file of a read-only directory.
 #include <filesystem>
 #include <string>
+#include <string_view>
 #include <system_error>
 
 #include "absl/status/status_matchers.h"
-#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -60,7 +60,7 @@ TEST_F(CollectLogsTest, EveryFileOfAReadOnlyTreeIsCopied) {
                                       fs::perms::group_read |
                                       fs::perms::others_read);
   }
-  for (const char *name : {"test.log", "test.xml"}) {
+  for (std::string_view name : {"test.log", "test.xml"}) {
     fs::permissions(absl::StrCat(test, "/", name), fs::perms::owner_read |
                                                        fs::perms::group_read |
                                                        fs::perms::others_read);
@@ -76,9 +76,10 @@ TEST_F(CollectLogsTest, EveryFileOfAReadOnlyTreeIsCopied) {
                        RunScript(PathFromEnv("COLLECT_LOGS_SH"), {"label"},
                                  {.directory = checkout}));
   EXPECT_EQ(run.exit_code, 0) << run.output;
-  for (const char *file : {"test.log", "test.xml", "test.outputs/serial.log",
-                           "test.outputs/qemu-__dcfs_a_test.dat",
-                           "test.outputs/qemu-__dcfs_a_test-boot2.dat"}) {
+  for (std::string_view file :
+       {"test.log", "test.xml", "test.outputs/serial.log",
+        "test.outputs/qemu-__dcfs_a_test.dat",
+        "test.outputs/qemu-__dcfs_a_test-boot2.dat"}) {
     EXPECT_TRUE(fs::is_regular_file(
         absl::StrCat(checkout, "/ci-test-logs/label/dcfs/a_test/", file)))
         << file << " was not copied";

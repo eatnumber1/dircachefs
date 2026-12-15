@@ -21,6 +21,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -28,7 +29,6 @@
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "gmock/gmock.h"
@@ -83,7 +83,7 @@ std::vector<std::string> ListIds(const fs::path &path, const fs::path &root,
   }
   std::string line;
   while (std::getline(in, line)) {
-    const std::string_view text = absl::StripAsciiWhitespace(line);
+    std::string_view text = absl::StripAsciiWhitespace(line);
     if (text.empty() || text.front() == '#') continue;
     ids.emplace_back(text.substr(0, text.find_first_of(" \t")));
   }
@@ -129,7 +129,7 @@ std::string RunsHotPlug(const std::string &label, const Rule &rule,
       absl::ConsumePrefix(&value, "'");
       absl::ConsumeSuffix(&value, "'");
       for (std::string_view word : absl::StrSplit(value, ' ')) {
-        const size_t eq = word.find('=');
+        size_t eq = word.find('=');
         if (eq != std::string_view::npos) {
           words[std::string(word.substr(0, eq))] =
               std::string(word.substr(eq + 1));
@@ -152,15 +152,15 @@ std::string RunsHotPlug(const std::string &label, const Rule &rule,
       !absl::SimpleAtoi(words["xfstests_shards"], &shards) || shards < 1) {
     return "";
   }
-  const fs::path guest = root / "test/qemu/guest";
+  fs::path guest = root / "test/qemu/guest";
   std::vector<std::string> slow =
       ListIds(guest / "xfstests.slow", root, label, problems);
-  const std::vector<std::string> own_slow =
+  std::vector<std::string> own_slow =
       ListIds(guest / absl::StrCat("xfstests.", fstype, ".slow"), root, label,
               problems);
   slow.insert(slow.end(), own_slow.begin(), own_slow.end());
   if (words["xfstests_set"] == "slow") {
-    const auto at = absl::c_find(slow, kHotPlug);
+    auto at = absl::c_find(slow, kHotPlug);
     if (at != slow.end() && (at - slow.begin()) % shards == shard - 1) {
       return absl::StrCat("generic/650 is in position ", at - slow.begin() + 1,
                           " of the slow list, shard ", shard, " of ", shards);
@@ -169,14 +169,13 @@ std::string RunsHotPlug(const std::string &label, const Rule &rule,
   }
   std::vector<std::string> out =
       ListIds(guest / "xfstests.excluded", root, label, problems);
-  const std::vector<std::string> own_out =
+  std::vector<std::string> own_out =
       ListIds(guest / absl::StrCat("xfstests.", fstype, ".excluded"), root,
               label, problems);
   out.insert(out.end(), own_out.begin(), own_out.end());
   out.insert(out.end(), slow.begin(), slow.end());
   if (absl::c_linear_search(out, kHotPlug)) return "";
-  const std::optional<std::vector<std::string>> groups =
-      GroupsOf(xfstests_tests);
+  std::optional<std::vector<std::string>> groups = GroupsOf(xfstests_tests);
   if (!groups.has_value()) {
     problems->push_back(absl::StrCat(
         label,
@@ -198,18 +197,20 @@ std::map<std::string, std::string> Derived(
   std::map<std::string, std::string> needs;
   // Every own file is read, here and below; one that is missing is a
   // problem (once), also for a test that forces TCG.
-  const std::vector<std::string> own =
+  std::vector<std::string> own =
       guest_graph::ExistingOwnFiles(label, rules, root, problems);
   if (!rule.env_names.contains(std::string(guest_graph::kForceTcg))) {
     for (const std::string &file : own) {
-      const std::vector<std::string> reads = guest_graph::Reads(
+      std::vector<std::string> reads = guest_graph::Reads(
           guest_graph::PathOf(file, root), root, guest_graph::Switches());
-      if (!reads.empty() && !needs.contains("kvm"))
+      if (!reads.empty() && !needs.contains("kvm")) {
         needs["kvm"] = reads.front();
+      }
     }
   }
   static const auto *const kKprobes = new std::vector<guest_graph::Switch>{
-      {"a kprobe", {"kprobe"}}, {"the BPF cost attribution", {"cost_bpf"}}};
+      {.name = "a kprobe", .words = {"kprobe"}},
+      {.name = "the BPF cost attribution", .words = {"cost_bpf"}}};
   // A disk named by the kernel's name in sysfs (UML calls its disks ubdX, not
   // vdX), or a kernel name taken from a device path; naming /dev/vdb to mount
   // or format it is the runner's to solve and is not one. The counters read
@@ -217,28 +218,33 @@ std::map<std::string, std::string> Derived(
   // sources): the disk's sectors read, the cost self-check, the cost cgroup's
   // io.stat.
   static const auto *const kDiskNames = new std::vector<guest_graph::Switch>{
-      {"a disk's kernel name in sysfs", {"/sys/block/vd"}},
-      {"a disk's kernel name in sysfs", {"/sys/class/block/vd"}},
-      {"a disk's kernel name in sysfs", {"/sys/fs/", "/vd"}},
-      {"a disk's kernel name from its path", {"DiskSectors(", "\"vd"}}};
+      {.name = "a disk's kernel name in sysfs", .words = {"/sys/block/vd"}},
+      {.name = "a disk's kernel name in sysfs",
+       .words = {"/sys/class/block/vd"}},
+      {.name = "a disk's kernel name in sysfs", .words = {"/sys/fs/", "/vd"}},
+      {.name = "a disk's kernel name from its path",
+       .words = {"DiskSectors(", "\"vd"}}};
   // A test that takes a CPU offline or online needs one to exist; it does
   // not need the parallelism.
   static const auto *const kCpuOnline = new std::vector<guest_graph::Switch>{
       // A redirect into the file or tee with it; a read of it is none.
-      {"a CPU's online file",
-       {"/online"},
-       R"((>|tee)[^|;&]*/system/cpu/cpu[^/ ]*/online)"},
-      {"a CPU's online file", {"/system/cpu/cpu", "/online", "Write"}},
+      {.name = "a CPU's online file",
+       .words = {"/online"},
+       .regex = R"((>|tee)[^|;&]*/system/cpu/cpu[^/ ]*/online)"},
+      {.name = "a CPU's online file",
+       .words = {"/system/cpu/cpu", "/online", "Write"}},
       // A test that counts the online CPUs or pins a thread to one of them
       // needs the second to exist, not two running at once.
-      {"the count of online CPUs", {"_SC_NPROCESSORS_ONLN"}},
-      {"a thread pinned to a chosen CPU", {"CPU_SET(cpu,"}}};
+      {.name = "the count of online CPUs", .words = {"_SC_NPROCESSORS_ONLN"}},
+      {.name = "a thread pinned to a chosen CPU", .words = {"CPU_SET(cpu,"}}};
   static const auto *const kCounters = new std::vector<guest_graph::Switch>{
-      {"the disk's sectors read", {"$(sectors_read"}},
-      {"the cost self-check", {"$(cost_selfcheck"}},
-      {"the cost cgroup's io.stat", {"CostCgroupReadRequests(", "ASSIGN"}},
-      {"the kernel's /proc/diskstats", {"/proc/diskstats"}},
-      {"a block device's stat file", {"/sys/block/", "/stat"}}};
+      {.name = "the disk's sectors read", .words = {"$(sectors_read"}},
+      {.name = "the cost self-check", .words = {"$(cost_selfcheck"}},
+      {.name = "the cost cgroup's io.stat",
+       .words = {"CostCgroupReadRequests(", "ASSIGN"}},
+      {.name = "the kernel's /proc/diskstats", .words = {"/proc/diskstats"}},
+      {.name = "a block device's stat file",
+       .words = {"/sys/block/", "/stat"}}};
   // One pass over each file for all the switches; the name of the switch
   // that matched says which need it shows.
   static const auto *const kSwitches = [&] {
@@ -262,7 +268,7 @@ std::map<std::string, std::string> Derived(
     return "";
   };
   for (const std::string &file : own) {
-    const fs::path path = guest_graph::PathOf(file, root);
+    fs::path path = guest_graph::PathOf(file, root);
     for (const std::string &read : guest_graph::Reads(path, root, *kSwitches)) {
       needs.emplace(need_of(read), read);
     }
@@ -323,19 +329,19 @@ std::vector<std::string> Problems(const std::map<std::string, Rule> &rules,
                                   const std::string &text, const fs::path &root,
                                   const fs::path &xfstests_tests) {
   std::vector<std::string> problems;
-  const std::vector<Row> rows = ParseRows(text, &problems);
+  std::vector<Row> rows = ParseRows(text, &problems);
   std::map<std::string, std::map<std::string, const Row *>> declared;
   std::string previous;
   std::set<std::string> lines;
   for (const Row &row : rows) {
-    const std::string line =
+    std::string line =
         absl::StrCat(row.label, " | ", row.need, " | ", row.evidence);
     if (!previous.empty() && line < previous) {
       problems.push_back(absl::StrCat("line ", row.line, ": ", row.label,
                                       " is out of order: sort the rows"));
     }
     previous = line;
-    const auto rule = rules.find(row.label);
+    auto rule = rules.find(row.label);
     if (rule == rules.end() || !guest_graph::IsGuestTest(rule->second)) {
       problems.push_back(absl::StrCat("line ", row.line, ": ", row.label,
                                       " is not a guest test (stale row)"));
@@ -354,12 +360,12 @@ std::vector<std::string> Problems(const std::map<std::string, Rule> &rules,
   for (const auto &[label, rule] : rules) {
     if (!guest_graph::IsGuestTest(rule)) continue;
     const std::map<std::string, const Row *> none;
-    const auto found = declared.find(label);
+    auto found = declared.find(label);
     const auto &mine = found == declared.end() ? none : found->second;
-    const std::map<std::string, std::string> derived =
+    std::map<std::string, std::string> derived =
         Derived(label, rules, root, xfstests_tests, &problems);
     for (const auto &[need, evidence] : derived) {
-      const auto row = mine.find(need);
+      auto row = mine.find(need);
       if (row == mine.end()) {
         problems.push_back(
             absl::StrCat(label, " lacks need ", need, ": ", evidence));
@@ -373,10 +379,10 @@ std::vector<std::string> Problems(const std::map<std::string, Rule> &rules,
       }
     }
     // smp covers second_cpu: parallelism needs the CPU.
-    const int accounts = (mine.contains("smp") || mine.contains("second_cpu")) +
-                         mine.contains("cpus_faster");
-    const int any = mine.contains("smp") + mine.contains("cpus_faster") +
-                    mine.contains("second_cpu");
+    int accounts = (mine.contains("smp") || mine.contains("second_cpu")) +
+                   mine.contains("cpus_faster");
+    int any = mine.contains("smp") + mine.contains("cpus_faster") +
+              mine.contains("second_cpu");
     if (guest_graph::Cpus(rule) >= 2 && accounts != 1) {
       problems.push_back(absl::StrCat(label, " has ", guest_graph::Cpus(rule),
                                       " CPUs: declare exactly one of smp, ",
@@ -405,10 +411,10 @@ struct LineScan {
 };
 
 LineScan Scan(std::string_view line, int depth) {
-  LineScan scan{depth, false, false};
+  LineScan scan{.depth = depth, .closed = false, .code_after = false};
   char quote = 0;
   for (size_t i = 0; i < line.size(); ++i) {
-    const char c = line[i];
+    char c = line[i];
     if (quote != 0) {
       if (c == '\\') {
         ++i;
@@ -438,7 +444,7 @@ std::vector<std::string> ManualSuiteProblems(
     const fs::path &root, const std::vector<std::string> &packages) {
   std::vector<std::string> problems;
   for (const std::string &package : packages) {
-    const std::string build = absl::StrCat(package, "/BUILD.bazel");
+    std::string build = absl::StrCat(package, "/BUILD.bazel");
     std::ifstream in(root / build);
     if (!in.is_open()) {
       problems.push_back(absl::StrCat(build, " does not exist"));
@@ -461,7 +467,7 @@ std::vector<std::string> ManualSuiteProblems(
         }
         continue;
       }
-      const LineScan scan = Scan(line, depth);
+      LineScan scan = Scan(line, depth);
       depth = scan.depth;
       after = after || scan.code_after;
       if (scan.closed) in_call = false;
@@ -503,10 +509,10 @@ struct Guest {
 // The rule formal/trace.bzl's _tla_trace_test makes: no srcs, no args, the
 // modules bundle in an attribute.
 std::string TraceXml(const Guest &guest) {
-  const std::string modules =
+  std::string modules =
       guest.no_bundle
           ? ""
-          : absl::StrCat("<label name=\"modules\" value=\"//t:modules_",
+          : absl::StrCat(R"(<label name="modules" value="//t:modules_)",
                          guest.bundle, ".cpio.gz\"/>\n");
   // As the real rules do: a unit test's initramfs is built by a genrule from
   // a binary of its own; a script test's is the shared initramfs_traced,
@@ -530,7 +536,7 @@ std::string TraceXml(const Guest &guest) {
   std::string script;
   if (!guest.trace_script.empty()) {
     initramfs = "<label name=\"initramfs\" value=\"//t:initramfs_traced\"/>\n";
-    script = absl::StrCat("<string name=\"guest_script\" value=\"",
+    script = absl::StrCat(R"(<string name="guest_script" value=")",
                           guest.trace_script, "\"/>\n");
     rules = absl::StrCat(
         "<rule class=\"genrule\" location=\"t:5:1\" "
@@ -544,7 +550,7 @@ std::string TraceXml(const Guest &guest) {
         "</rule>\n");
   }
   return absl::StrCat(
-      "<rule class=\"_tla_trace_test\" location=\"t:1:1\" name=\"",
+      R"(<rule class="_tla_trace_test" location="t:1:1" name=")",
       Label(guest.name),
       "\">\n<list name=\"tags\">\n<string value=\"cpu:", guest.cpus,
       "\"/>\n</list>\n<string name=\"generator_name\" value=\"", guest.name,
@@ -571,13 +577,13 @@ std::string Xml(const Guest &guest) {
     absl::StrAppend(&files, "<label value=\"", file, "\"/>\n");
     absl::StrAppend(&inputs, "<rule-input name=\"", file, "\"/>\n");
   }
-  const std::string env =
+  std::string env =
       guest.env.empty()
           ? ""
           : absl::StrCat("<pair>\n<string value=\"", guest.env,
                          "\"/>\n<string value=\"1\"/>\n</pair>\n");
   return absl::StrCat(
-      "<rule class=\"sh_test\" location=\"t:1:1\" name=\"", Label(guest.name),
+      R"(<rule class="sh_test" location="t:1:1" name=")", Label(guest.name),
       "\">\n<list name=\"tags\">\n<string value=\"cpu:", guest.cpus,
       "\"/>\n</list>\n<string name=\"generator_name\" value=\"", guest.name,
       "\"/>\n<string name=\"generator_location\" value=\"t:1:1\"/>\n",
@@ -602,9 +608,8 @@ class FixtureTest : public ::testing::Test {
       const std::map<std::string, std::string> &files, const std::string &text,
       const std::string &extra_xml = "") {
     for (const auto &[name, content] : files) {
-      const fs::path path = name.find('/') == std::string::npos
-                                ? root_ / "t" / name
-                                : root_ / name;
+      fs::path path =
+          !absl::StrContains(name, '/') ? root_ / "t" / name : root_ / name;
       fs::create_directories(path.parent_path());
       std::ofstream(path) << content;
     }
@@ -688,7 +693,7 @@ TEST_F(FixtureTest, TheCostAttributionBinaryNeedsKprobes) {
 }
 
 TEST_F(FixtureTest, TheCostAttributionBinaryInTheInitramfsNeedsKprobes) {
-  const std::string initramfs =
+  std::string initramfs =
       "<rule class=\"genrule\" location=\"t:1:1\" name=\"//t:a_test_initramfs"
       "\">\n<rule-input name=\"//test/qemu:cost_attribution\"/>\n</rule>\n";
   EXPECT_THAT(Check({Guest{}}, kQuiet, "", initramfs),
@@ -831,7 +836,7 @@ TEST_F(FixtureTest, AModuleTheCheckDoesNotKnowIsAProblem) {
 TEST_F(FixtureTest, ScsiAndNfsServerComeFromTheBundle) {
   Guest guest;
   guest.bundle = "ext4_fuse_nfsd_virtio_blk_virtio_scsi";
-  const std::string modules =
+  std::string modules =
       "//t:a_test | module_nfsd | x\n//t:a_test | module_virtio_scsi | x\n";
   EXPECT_THAT(Check({guest}, kQuiet,
                     absl::StrCat(modules, "//t:a_test | nfs_server | nfsd\n",
@@ -856,7 +861,7 @@ TEST_F(FixtureTest, RunnerFlagsGiveTheirNeeds) {
 // The binary beside a rule, as qemu_cc_test makes it.
 std::string BinaryXml(const std::string &name, const std::string &source) {
   return absl::StrCat(
-      "<rule class=\"cc_binary\" location=\"t:1:1\" name=\"", Label(name),
+      R"(<rule class="cc_binary" location="t:1:1" name=")", Label(name),
       "_bin\">\n<string name=\"generator_name\" value=\"", name,
       "\"/>\n<string name=\"generator_location\" value=\"t:1:1\"/>\n",
       "<list name=\"srcs\">\n<label value=\"//t:", source,
@@ -927,7 +932,7 @@ TEST_F(FixtureTest, ADerivedNeedWithNothingBehindItFails) {
 // for the binary (rename_diff_test_bin), not for the test: it is still the
 // test's own, by its name.
 TEST_F(FixtureTest, ABinaryNamedForTheTestIsItsOwnWhateverItsGenerator) {
-  const std::string binary =
+  std::string binary =
       "<rule class=\"cc_binary\" location=\"t:1:1\" name=\"//t:a_test_bin\">\n"
       "<string name=\"generator_name\" value=\"a_test_bin\"/>\n"
       "<string name=\"generator_location\" value=\"t:1:1\"/>\n"
@@ -973,7 +978,7 @@ TEST_F(FixtureTest, ASecondCpuAccountsForTwoCpus) {
   guest.flags = {"--cmdline", "'xfstests_shard=18 xfstests_shards=20'",
                  "vdb:ext4:1G"};
   guest.script = "xfstests.sh";
-  const std::map<std::string, std::string> files = {
+  std::map<std::string, std::string> files = {
       {"xfstests.sh", "echo hi\n"},
       {"test/qemu/guest/xfstests.excluded", ""},
       {"test/qemu/guest/xfstests.ext4.excluded", ""},
@@ -1061,7 +1066,7 @@ TEST_F(SecondCpuTest, TheShardOfGeneric650NeedsASecondCpu) {
 
 // Changing the shard count moves the shard of generic/650.
 TEST_F(SecondCpuTest, AnotherShardCountMovesTheRow) {
-  const int shard = test_needs::ShardOf("generic/650", 7);
+  int shard = test_needs::ShardOf("generic/650", 7);
   EXPECT_TRUE(
       Needs(Run(absl::StrCat("xfstests_shard=", shard, " xfstests_shards=7"))));
   EXPECT_FALSE(Needs(Run(
@@ -1099,7 +1104,7 @@ TEST_F(SecondCpuTest, AnotherFileSystemsListDoesNotApply) {
 
 // The slow set keeps the file order: the lines at n, n + k, n + 2k, ...
 TEST_F(SecondCpuTest, TheSlowSetSelectsByPosition) {
-  const std::map<std::string, std::string> lists = {
+  std::map<std::string, std::string> lists = {
       {"xfstests.slow", "generic/001 a\ngeneric/650 b\ngeneric/003 c\n"},
       {"xfstests.ext4.slow", "generic/004 d\n"}};
   EXPECT_TRUE(Needs(Run("xfstests_set=slow xfstests_shard=2 xfstests_shards=2",
@@ -1231,7 +1236,7 @@ std::vector<std::string> KernelConfigProblems(
   for (std::string_view line : absl::StrSplit(table, '\n')) {
     ++number;
     if (line.empty() || line.front() == '#') continue;
-    const std::vector<std::string> fields = absl::StrSplit(line, " | ");
+    std::vector<std::string> fields = absl::StrSplit(line, " | ");
     if (fields.size() != 3 || fields[0].empty() || fields[1].empty() ||
         fields[2].empty()) {
       problems.push_back(absl::StrCat(
@@ -1265,7 +1270,7 @@ std::vector<std::string> KernelConfigProblems(
     static const std::regex *const kOption =
         new std::regex("CONFIG_[A-Z0-9_]+=[ym]");
     bool ok = true;
-    const std::vector<std::string> parts = absl::StrSplit(fields[1], ' ');
+    std::vector<std::string> parts = absl::StrSplit(fields[1], ' ');
     for (const std::string &option : parts) {
       ok = ok && std::regex_match(option, *kOption);
     }
@@ -1273,7 +1278,7 @@ std::vector<std::string> KernelConfigProblems(
     std::string last;
     for (const std::string &option : parts) {
       if (!ok) break;
-      const std::string name = option.substr(0, option.find('='));
+      std::string name = option.substr(0, option.find('='));
       if (!last.empty() && option < last) {
         problems.push_back(absl::StrCat("line ", number, ": ", need, ": ",
                                         option,
@@ -1315,12 +1320,12 @@ std::string Guests(const std::vector<Guest> &guests) {
 // A guest with no row, one with only a cpus_faster row, one with a need and
 // one with smp: the first two fit as they are.
 TEST(FitTest, TestsWithNoRowOrOnlyCpusFasterFit) {
-  const auto rules = guest_graph::ReadGraph(
+  auto rules = guest_graph::ReadGraph(
       Guests({Guest{.name = "none"}, Guest{.name = "faster", .cpus = 2},
               Guest{.name = "xfs", .bundle = "ext4_fuse_virtio_blk_xfs"},
               Guest{.name = "parallel", .cpus = 2}}));
   std::vector<std::string> problems;
-  const auto rows = ParseRows(
+  auto rows = ParseRows(
       "//t:faster | cpus_faster | measured\n"
       "//t:parallel | smp | races\n"
       "//t:xfs | module_xfs | the bundle has xfs\n",
@@ -1334,10 +1339,10 @@ TEST(FitTest, TestsWithNoRowOrOnlyCpusFasterFit) {
 
 // A test with cpus_faster and a need has a need.
 TEST(FitTest, ACpusFasterTestWithAnotherRowHasNeeds) {
-  const auto rules =
+  auto rules =
       guest_graph::ReadGraph(Guests({Guest{.name = "both", .cpus = 2}}));
   std::vector<std::string> problems;
-  const auto rows = ParseRows(
+  auto rows = ParseRows(
       "//t:both | cpus_faster | measured\n//t:both | kvm | reads /dev/kvm\n",
       &problems);
   EXPECT_THAT(test_needs::FitsAsItIs(rules, rows), IsEmpty());
@@ -1347,7 +1352,7 @@ TEST(FitTest, ACpusFasterTestWithAnotherRowHasNeeds) {
 
 // A rule that is not a guest test is in neither set.
 TEST(FitTest, ARuleThatIsNotAGuestTestIsInNeitherSet) {
-  const auto rules = guest_graph::ReadGraph(
+  auto rules = guest_graph::ReadGraph(
       "<rule class=\"cc_test\" location=\"t:1:1\" name=\"//t:unit\">"
       "</rule>\n");
   EXPECT_THAT(test_needs::FitsAsItIs(rules, {}), IsEmpty());
@@ -1472,11 +1477,11 @@ TEST(KernelConfigTest, ARowRepeatingABaselineOptionFails) {
 // A test that needs a second CPU does not fit anywhere: unlike cpus_faster,
 // which is no need, second_cpu is one.
 TEST(FitTest, ATestThatNeedsASecondCpuDoesNotFit) {
-  const auto rules =
+  auto rules =
       guest_graph::ReadGraph(Guests({Guest{.name = "second", .cpus = 2},
                                      Guest{.name = "faster", .cpus = 2}}));
   std::vector<std::string> problems;
-  const auto rows = ParseRows(
+  auto rows = ParseRows(
       "//t:faster | cpus_faster | x\n"
       "//t:second | second_cpu | y\n",
       &problems);
@@ -1493,17 +1498,17 @@ TEST(ShardTest, TheShardOfAnIdIsTheGuestsAwk) {
   const char *gawk = std::getenv("XFSTESTS_GAWK");
   ASSERT_NE(awk, nullptr);
   ASSERT_NE(gawk, nullptr);
-  const fs::path dir = fs::path(std::getenv("TEST_TMPDIR")) / "shard";
+  fs::path dir = fs::path(std::getenv("TEST_TMPDIR")) / "shard";
   fs::create_directories(dir);
   for (const std::string id :
        {"generic/650", "generic/001", "generic/476", "generic/999", "xfs/123",
         "btrfs/007", "generic/1"}) {
     for (int k : {1, 7, 20, 21}) {
-      const int n = test_needs::ShardOf(id, k);
+      int n = test_needs::ShardOf(id, k);
       ASSERT_GE(n, 1);
       ASSERT_LE(n, k);
       std::ofstream(dir / "ids") << id << "\n";
-      const std::string command =
+      std::string command =
           absl::StrCat(gawk, " -v n=", n, " -v k=", k, " -v by= -f ", awk, " <",
                        (dir / "ids").string(), " >", (dir / "out").string());
       ASSERT_EQ(std::system(command.c_str()), 0) << command;
@@ -1732,7 +1737,7 @@ TEST_F(RealTreeTest, TheKernelConfigTableCoversTheNeeds) {
     used.insert(row.need);
   }
   ASSERT_THAT(problems, IsEmpty());
-  const std::string table = Slurp("NEED_KERNEL_CONFIG");
+  std::string table = Slurp("NEED_KERNEL_CONFIG");
   EXPECT_THAT(KernelConfigProblems(table, Vocabulary()), IsEmpty());
   EXPECT_THAT(
       KernelConfigProblems(table, used),
@@ -1750,13 +1755,13 @@ TEST_F(RealTreeTest, TheGeneratedFitFileHoldsTheGuestTestsWithNoNeeds) {
     if (row.need != "cpus_faster") needy.insert(row.label);
   }
   ASSERT_THAT(problems, IsEmpty());
-  const std::vector<std::string> lines =
+  std::vector<std::string> lines =
       absl::StrSplit(absl::StripSuffix(Slurp("FIT_FILE"), "\n"), '\n');
   ASSERT_THAT(lines, ::testing::Not(::testing::Contains("")));
   EXPECT_TRUE(absl::c_is_sorted(lines));
   EXPECT_TRUE(absl::c_adjacent_find(lines) == lines.end())
       << "a label is listed twice";
-  const std::set<std::string> fit(lines.begin(), lines.end());
+  std::set<std::string> fit(lines.begin(), lines.end());
   for (const std::string &label : fit) {
     ASSERT_TRUE(rules_.contains(label)) << label << " is not in the graphs";
     EXPECT_TRUE(guest_graph::IsGuestTest(rules_.at(label))) << label;
@@ -1777,7 +1782,7 @@ TEST_F(RealTreeTest, TheGeneratedFitFileHoldsTheGuestTestsWithNoNeeds) {
 TEST_F(RealTreeTest, TheFitToolRefusesAMissingOrEmptyInput) {
   const char *tool = std::getenv("TEST_NEEDS_FIT");
   ASSERT_NE(tool, nullptr);
-  const fs::path dir = fs::path(std::getenv("TEST_TMPDIR")) / "fit_tool";
+  fs::path dir = fs::path(std::getenv("TEST_TMPDIR")) / "fit_tool";
   fs::create_directories(dir);
   // Small inputs: the tool reads and parses each one on every run.
   const std::vector<std::string> inputs = {Guests({Guest{.name = "a"}}),
@@ -1786,7 +1791,7 @@ TEST_F(RealTreeTest, TheFitToolRefusesAMissingOrEmptyInput) {
   auto run = [&](const std::vector<std::string> &contents, int missing) -> int {
     std::string command = std::string(tool);
     for (int i = 0; i < 3; ++i) {
-      const fs::path file = dir / absl::StrCat("in", i);
+      fs::path file = dir / absl::StrCat("in", i);
       fs::remove(file);
       if (i != missing) std::ofstream(file) << contents[i];
       absl::StrAppend(&command, " ", file.string());
@@ -1809,7 +1814,7 @@ std::map<std::string, std::set<std::string>> OptionsOf(
   std::map<std::string, std::set<std::string>> options;
   for (std::string_view line : absl::StrSplit(table, '\n')) {
     if (line.empty() || line.front() == '#') continue;
-    const std::vector<std::string> fields = absl::StrSplit(line, " | ");
+    std::vector<std::string> fields = absl::StrSplit(line, " | ");
     for (std::string_view option : absl::StrSplit(fields[1], ' ')) {
       options[fields[0]].insert(std::string(option));
     }
@@ -1823,7 +1828,7 @@ TEST_F(RealTreeTest, TheOptionNeedsAreInTheVocabularyAndTheTable) {
   EXPECT_THAT(Vocabulary(),
               ::testing::IsSupersetOf({"unicode", "fscrypt", "quota", "aio",
                                        "fuse_io_uring", "rseq", "compaction"}));
-  const auto options = OptionsOf(Slurp("NEED_KERNEL_CONFIG"));
+  auto options = OptionsOf(Slurp("NEED_KERNEL_CONFIG"));
   EXPECT_THAT(options.at("unicode"), ElementsAre("CONFIG_UNICODE=y"));
   EXPECT_THAT(options.at("fscrypt"), ElementsAre("CONFIG_FS_ENCRYPTION=y"));
   EXPECT_THAT(options.at("quota"),

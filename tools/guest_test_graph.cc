@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/guest_test_graph.h"
 
+#include <cstddef>
 #include <filesystem>
 #include <fstream>
 #include <map>
@@ -9,6 +10,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -26,17 +28,20 @@ namespace fs = std::filesystem;
 
 const std::vector<Switch> &Switches() {
   static const auto *const kSwitches = new std::vector<Switch>{
-      {"DCFS_FORCE_TCG", {"DCFS_FORCE_TCG"}},
-      {"DCFS_ACCEL", {"DCFS_ACCEL"}},
-      {"dcfs_accel= on the kernel command line", {"dcfs_accel"}},
-      {"/dev/kvm", {"/dev/kvm"}},
-      {"run-qemu.sh's \"using tcg\" line", {"using tcg"}},
-      {"the CPUID hypervisor signature", {"HypervisorSignature"}},
-      {"the CPUID hypervisor signature", {"__cpuid"}},
-      {"the CPUID hypervisor signature", {"<cpuid.h>"}},
-      {"the CPUID hypervisor signature", {"KVMKVMKVM"}},
-      {"the CPUID hypervisor signature", {"TCGTCG"}},
-      {"the hypervisor flag of /proc/cpuinfo", {"cpuinfo", "hypervisor"}},
+      {.name = "DCFS_FORCE_TCG", .words = {"DCFS_FORCE_TCG"}},
+      {.name = "DCFS_ACCEL", .words = {"DCFS_ACCEL"}},
+      {.name = "dcfs_accel= on the kernel command line",
+       .words = {"dcfs_accel"}},
+      {.name = "/dev/kvm", .words = {"/dev/kvm"}},
+      {.name = "run-qemu.sh's \"using tcg\" line", .words = {"using tcg"}},
+      {.name = "the CPUID hypervisor signature",
+       .words = {"HypervisorSignature"}},
+      {.name = "the CPUID hypervisor signature", .words = {"__cpuid"}},
+      {.name = "the CPUID hypervisor signature", .words = {"<cpuid.h>"}},
+      {.name = "the CPUID hypervisor signature", .words = {"KVMKVMKVM"}},
+      {.name = "the CPUID hypervisor signature", .words = {"TCGTCG"}},
+      {.name = "the hypervisor flag of /proc/cpuinfo",
+       .words = {"cpuinfo", "hypervisor"}},
   };
   return *kSwitches;
 }
@@ -45,11 +50,11 @@ namespace {
 
 // The text of the first attribute `key="..."` of an XML line, unescaped.
 std::string Attribute(std::string_view line, std::string_view key) {
-  const std::string open = absl::StrCat(key, "=\"");
-  const size_t start = line.find(open);
+  std::string open = absl::StrCat(key, "=\"");
+  size_t start = line.find(open);
   if (start == std::string_view::npos) return "";
-  const size_t from = start + open.size();
-  const size_t end = line.find('"', from);
+  size_t from = start + open.size();
+  size_t end = line.find('"', from);
   return absl::StrReplaceAll(
       line.substr(from, end - from),
       {{"&quot;", "\""}, {"&lt;", "<"}, {"&gt;", ">"}, {"&amp;", "&"}});
@@ -57,81 +62,134 @@ std::string Attribute(std::string_view line, std::string_view key) {
 
 }  // namespace
 
-std::map<std::string, Rule> ReadGraph(const std::string &xml) {
-  std::map<std::string, Rule> rules;
-  Rule *rule = nullptr;
-  Rule duplicate;
-  std::string list;
-  bool in_env = false;
-  bool key_next = false;
-  for (std::string_view raw : absl::StrSplit(xml, '\n')) {
-    const std::string_view line = absl::StripAsciiWhitespace(raw);
+namespace {
+
+// The list of a rule that the XML list `name` fills, or null for a list the
+// graph does not keep.
+std::vector<std::string> *ListNamed(Rule *rule, std::string_view name) {
+  if (name == "srcs") return &rule->srcs;
+  if (name == "hdrs") return &rule->hdrs;
+  if (name == "deps") return &rule->deps;
+  if (name == "data") return &rule->data;
+  if (name == "args") return &rule->args;
+  if (name == "tags") return &rule->tags;
+  return nullptr;
+}
+
+// Reads the XML of `bazel query --output=xml` a line at a time.
+class GraphReader {
+ public:
+  // One line, as it is stripped of its whitespace.
+  void Read(std::string_view line) {
     if (absl::StartsWith(line, "<rule ")) {
-      // The same rule in two graphs (their deps overlap) is read once.
-      const std::string name = Attribute(line, " name");
-      if (rules.contains(name)) {
-        duplicate = Rule();
-        rule = &duplicate;
-        continue;
-      }
-      rule = &rules[name];
-      rule->kind = Attribute(line, "class");
-    } else if (rule != nullptr && absl::StartsWith(line, "<rule-input ")) {
-      rule->inputs.push_back(Attribute(line, " name"));
+      StartRule(line);
+    } else if (rule_ != nullptr && absl::StartsWith(line, "<rule-input ")) {
+      rule_->inputs.push_back(Attribute(line, " name"));
     } else if (line == "</rule>") {
-      rule = nullptr;
-    } else if (rule == nullptr) {
-      continue;
-    } else if (absl::StartsWith(line, "<list ") &&
-               !absl::EndsWith(line, "/>")) {
-      list = Attribute(line, "name");
-    } else if (line == "</list>") {
-      list.clear();
-    } else if (absl::StartsWith(line, "<dict name=\"env\"")) {
-      in_env = !absl::EndsWith(line, "/>");
-    } else if (line == "</dict>") {
-      in_env = false;
-    } else if (in_env && line == "<pair>") {
-      key_next = true;
-    } else if (in_env && absl::StartsWith(line, "<string ")) {
-      if (key_next) {
-        rule->env_names.insert(Attribute(line, "value"));
-      } else {
-        rule->env_values.push_back(Attribute(line, "value"));
-      }
-      key_next = false;
-    } else if (line == "<boolean name=\"local\" value=\"true\"/>") {
-      // `local = True` has the effect of the tag, and counts as it.
-      if (!absl::c_linear_search(rule->tags, "local")) {
-        rule->tags.push_back("local");
-      }
-    } else if (line == "<boolean name=\"unit\" value=\"true\"/>") {
-      rule->unit = true;
-    } else if (absl::StartsWith(line, "<label name=\"modules\"")) {
-      rule->modules = Attribute(line, "value");
-    } else if (absl::StartsWith(line, "<label name=\"initramfs\"")) {
-      rule->initramfs = Attribute(line, "value");
-    } else if (absl::StartsWith(line, "<string name=\"guest_script\"")) {
-      rule->guest_script = Attribute(line, "value");
-    } else if (list == "outs" && absl::StartsWith(line, "<output ")) {
-      rule->outs.push_back(Attribute(line, "value"));
-    } else if (absl::StartsWith(line, "<label ") ||
-               absl::StartsWith(line, "<string value=")) {
-      std::vector<std::string> *to = list == "srcs"   ? &rule->srcs
-                                     : list == "hdrs" ? &rule->hdrs
-                                     : list == "deps" ? &rule->deps
-                                     : list == "data" ? &rule->data
-                                     : list == "args" ? &rule->args
-                                     : list == "tags" ? &rule->tags
-                                                      : nullptr;
-      if (to != nullptr) to->push_back(Attribute(line, "value"));
-    } else if (absl::StartsWith(line, "<string name=\"generator_name\"")) {
-      rule->generator = Attribute(line, "value");
-    } else if (absl::StartsWith(line, "<string name=\"generator_location\"")) {
-      rule->location = Attribute(line, "value");
+      rule_ = nullptr;
+    } else if (rule_ != nullptr && !ReadScope(line)) {
+      ReadAttribute(line);
     }
   }
-  return rules;
+
+  std::map<std::string, Rule> Take() { return std::move(rules_); }
+
+ private:
+  void StartRule(std::string_view line) {
+    // The same rule in two graphs (their deps overlap) is read once.
+    const std::string name = Attribute(line, " name");
+    if (rules_.contains(name)) {
+      duplicate_ = Rule();
+      rule_ = &duplicate_;
+      return;
+    }
+    rule_ = &rules_[name];
+    rule_->kind = Attribute(line, "class");
+  }
+
+  // The lines that open or close a list or the environment, and the pairs in
+  // the environment; whether the line was one.
+  bool ReadScope(std::string_view line) {
+    if (absl::StartsWith(line, "<list ") && !absl::EndsWith(line, "/>")) {
+      list_ = Attribute(line, "name");
+    } else if (line == "</list>") {
+      list_.clear();
+    } else if (absl::StartsWith(line, "<dict name=\"env\"")) {
+      in_env_ = !absl::EndsWith(line, "/>");
+    } else if (line == "</dict>") {
+      in_env_ = false;
+    } else if (in_env_ && line == "<pair>") {
+      key_next_ = true;
+    } else if (in_env_ && absl::StartsWith(line, "<string ")) {
+      if (key_next_) {
+        rule_->env_names.insert(Attribute(line, "value"));
+      } else {
+        rule_->env_values.push_back(Attribute(line, "value"));
+      }
+      key_next_ = false;
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  void ReadAttribute(std::string_view line) {
+    if (line == R"(<boolean name="local" value="true"/>)") {
+      // `local = True` has the effect of the tag, and counts as it.
+      if (!absl::c_linear_search(rule_->tags, "local")) {
+        rule_->tags.emplace_back("local");
+      }
+    } else if (line == R"(<boolean name="unit" value="true"/>)") {
+      rule_->unit = true;
+    } else if (!ReadNamedAttribute(line)) {
+      ReadListItem(line);
+    }
+  }
+
+  // An attribute that has a name of its own; whether the line was one.
+  bool ReadNamedAttribute(std::string_view line) {
+    if (absl::StartsWith(line, "<label name=\"modules\"")) {
+      rule_->modules = Attribute(line, "value");
+    } else if (absl::StartsWith(line, "<label name=\"initramfs\"")) {
+      rule_->initramfs = Attribute(line, "value");
+    } else if (absl::StartsWith(line, "<string name=\"guest_script\"")) {
+      rule_->guest_script = Attribute(line, "value");
+    } else if (absl::StartsWith(line, "<string name=\"generator_name\"")) {
+      rule_->generator = Attribute(line, "value");
+    } else if (absl::StartsWith(line, "<string name=\"generator_location\"")) {
+      rule_->location = Attribute(line, "value");
+    } else {
+      return false;
+    }
+    return true;
+  }
+
+  void ReadListItem(std::string_view line) {
+    if (list_ == "outs" && absl::StartsWith(line, "<output ")) {
+      rule_->outs.push_back(Attribute(line, "value"));
+    } else if (absl::StartsWith(line, "<label ") ||
+               absl::StartsWith(line, "<string value=")) {
+      std::vector<std::string> *to = ListNamed(rule_, list_);
+      if (to != nullptr) to->push_back(Attribute(line, "value"));
+    }
+  }
+
+  std::map<std::string, Rule> rules_;
+  Rule *rule_ = nullptr;
+  Rule duplicate_;
+  std::string list_;
+  bool in_env_ = false;
+  bool key_next_ = false;
+};
+
+}  // namespace
+
+std::map<std::string, Rule> ReadGraph(const std::string &xml) {
+  GraphReader reader;
+  for (std::string_view raw : absl::StrSplit(xml, '\n')) {
+    reader.Read(absl::StripAsciiWhitespace(raw));
+  }
+  return reader.Take();
 }
 
 namespace {
@@ -152,7 +210,7 @@ bool DefinesSwitch(const std::string &label) {
 }  // namespace
 
 fs::path PathOf(const std::string &label, const fs::path &root) {
-  const size_t colon = label.find(':');
+  size_t colon = label.find(':');
   return root / label.substr(2, colon - 2) / label.substr(colon + 1);
 }
 
@@ -175,53 +233,64 @@ std::string Sourced(std::string_view raw) {
 
 }  // namespace
 
-// The labels of the sources of one guest test. A qemu_cc_test's: the srcs of
-// the cc_binary its macro call defines beside it, and the srcs and hdrs of the
-// libraries of the repository it links. A qemu_test's: its guest script and
-// the files in its `data` that the script sources, as far as they go.
-std::vector<std::string> OwnFiles(const std::string &label,
-                                  const std::map<std::string, Rule> &rules,
-                                  const fs::path &root,
-                                  std::vector<std::string> *problems) {
-  const Rule &test = rules.at(label);
+namespace {
+
+// The cc_binary rules that belong to the test: a test made in a list
+// comprehension has a binary whose generator is named for the binary, so the
+// binary named for the test counts too.
+std::vector<std::string> BinariesBeside(
+    const std::string &label, const Rule &test,
+    const std::map<std::string, Rule> &rules) {
   const std::string package = label.substr(0, label.find(':') + 1);
-  std::vector<std::string> files;
-  std::set<std::string> seen;
-  std::vector<std::string> pending;
+  std::vector<std::string> binaries;
   for (const auto &[other, rule] : rules) {
-    // A test made in a list comprehension has a binary whose generator is
-    // named for the binary, so the binary named for the test counts too.
     if (rule.kind == "cc_binary" && absl::StartsWith(other, package) &&
         (rule.generator == test.generator ||
          other == absl::StrCat(label, "_bin")) &&
         rule.location == test.location) {
-      pending.push_back(other);
+      binaries.push_back(other);
     }
   }
-  // A _tla_trace_test has no binary of its own generator: the binaries its
-  // initramfs genrule packs are its own when the genrule is its alone (it
-  // makes the initramfs file), not when it is the shared initramfs_traced.
-  if (test.kind == "_tla_trace_test") {
-    const Rule *initramfs = InitramfsOf(label, rules);
-    if (initramfs != nullptr &&
-        absl::c_linear_search(initramfs->outs, test.initramfs)) {
-      // Not the binaries every traced guest carries (cost_report, ...).
-      const auto base = rules.find(std::string(kTracedBaseInitramfs));
-      for (const std::string &src : initramfs->srcs) {
-        const auto binary = rules.find(src);
-        if (binary != rules.end() && binary->second.kind == "cc_binary" &&
-            (base == rules.end() ||
-             !absl::c_linear_search(base->second.srcs, src))) {
-          pending.push_back(src);
-        }
-      }
+  return binaries;
+}
+
+// A _tla_trace_test has no binary of its own generator: the binaries its
+// initramfs genrule packs are its own when the genrule is its alone (it makes
+// the initramfs file), not when it is the shared initramfs_traced.
+std::vector<std::string> TracedBinaries(
+    const std::string &label, const Rule &test,
+    const std::map<std::string, Rule> &rules) {
+  std::vector<std::string> binaries;
+  const Rule *initramfs = InitramfsOf(label, rules);
+  if (initramfs == nullptr ||
+      !absl::c_linear_search(initramfs->outs, test.initramfs)) {
+    return binaries;
+  }
+  // Not the binaries every traced guest carries (cost_report, ...).
+  const auto base = rules.find(std::string(kTracedBaseInitramfs));
+  for (const std::string &src : initramfs->srcs) {
+    const auto binary = rules.find(src);
+    if (binary != rules.end() && binary->second.kind == "cc_binary" &&
+        (base == rules.end() ||
+         !absl::c_linear_search(base->second.srcs, src))) {
+      binaries.push_back(src);
     }
   }
+  return binaries;
+}
+
+// The sources and headers of the rules `pending` names and of the repository
+// libraries they link, each rule once; `seen` holds the rules it reached.
+std::vector<std::string> LinkedFiles(const std::map<std::string, Rule> &rules,
+                                     std::vector<std::string> pending,
+                                     std::set<std::string> *seen) {
+  std::vector<std::string> files;
   while (!pending.empty()) {
     const std::string rule_label = pending.back();
     pending.pop_back();
-    if (!seen.insert(rule_label).second || !rules.contains(rule_label))
+    if (!seen->insert(rule_label).second || !rules.contains(rule_label)) {
       continue;
+    }
     const Rule &rule = rules.at(rule_label);
     for (const auto *list : {&rule.srcs, &rule.hdrs}) {
       for (const std::string &file : *list) {
@@ -234,10 +303,44 @@ std::vector<std::string> OwnFiles(const std::string &label,
       if (absl::StartsWith(dep, "//")) pending.push_back(dep);
     }
   }
-  if (!seen.empty()) return files;
+  return files;
+}
+
+// What a script `file` sources as `name`: the guest's copy of it
+// (guest/*.sh is installed in the guest) or a file beside the script. The
+// ones that exist go on `pending`; false if none does.
+bool FollowSourced(const std::string &file, const std::string &name,
+                   const fs::path &root, std::vector<std::string> *pending) {
+  const std::string colon_path = file.substr(file.find(':') + 1);
+  const size_t slash = colon_path.rfind('/');
+  const std::string beside = absl::StrCat(
+      file.substr(0, file.find(':') + 1),
+      slash == std::string::npos ? "" : colon_path.substr(0, slash + 1), name);
+  bool found = false;
+  for (const std::string &candidate :
+       {absl::StrCat("//test/qemu:guest/", name), beside}) {
+    if (DefinesSwitch(candidate)) {
+      found = true;
+    } else if (fs::exists(PathOf(candidate, root))) {
+      found = true;
+      pending->push_back(candidate);
+    }
+  }
+  return found;
+}
+
+// A qemu_test's: its guest script and the files in its `data` that the script
+// sources, as far as they go.
+std::vector<std::string> ScriptFiles(const std::string &label, const Rule &test,
+                                     const fs::path &root,
+                                     std::vector<std::string> *problems) {
+  std::vector<std::string> files;
+  std::set<std::string> seen;
+  std::vector<std::string> pending;
   for (const std::string &data : test.data) {
-    if (absl::c_linear_search(test.args, Basename(data)))
+    if (absl::c_linear_search(test.args, Basename(data))) {
       pending.push_back(data);
+    }
   }
   if (!test.guest_script.empty()) {
     pending.push_back(absl::StrCat("//test/qemu:guest/", test.guest_script));
@@ -252,25 +355,7 @@ std::vector<std::string> OwnFiles(const std::string &label,
     while (std::getline(in, line)) {
       const std::string name = Sourced(line);
       if (name.empty()) continue;
-      // The initramfs installs guest/*.sh in the guest, so a sourced name
-      // is one of those or a file beside the script that sources it.
-      const std::string colon_path = file.substr(file.find(':') + 1);
-      const size_t slash = colon_path.rfind('/');
-      const std::string beside = absl::StrCat(
-          file.substr(0, file.find(':') + 1),
-          slash == std::string::npos ? "" : colon_path.substr(0, slash + 1),
-          name);
-      bool found = false;
-      for (const std::string &candidate :
-           {absl::StrCat("//test/qemu:guest/", name), beside}) {
-        if (DefinesSwitch(candidate)) {
-          found = true;
-        } else if (fs::exists(PathOf(candidate, root))) {
-          found = true;
-          pending.push_back(candidate);
-        }
-      }
-      if (!found && problems != nullptr) {
+      if (!FollowSourced(file, name, root, &pending) && problems != nullptr) {
         problems->push_back(absl::StrCat(label, ": ", file, " sources ", name,
                                          ", which is no file of the tree"));
       }
@@ -279,20 +364,72 @@ std::vector<std::string> OwnFiles(const std::string &label,
   return files;
 }
 
+}  // namespace
+
+// The labels of the sources of one guest test. A qemu_cc_test's: the srcs of
+// the cc_binary its macro call defines beside it, and the srcs and hdrs of the
+// libraries of the repository it links. A qemu_test's: its guest script and
+// the files in its `data` that the script sources, as far as they go.
+std::vector<std::string> OwnFiles(const std::string &label,
+                                  const std::map<std::string, Rule> &rules,
+                                  const fs::path &root,
+                                  std::vector<std::string> *problems) {
+  const Rule &test = rules.at(label);
+  std::vector<std::string> pending = BinariesBeside(label, test, rules);
+  if (test.kind == "_tla_trace_test") {
+    for (std::string &binary : TracedBinaries(label, test, rules)) {
+      pending.push_back(std::move(binary));
+    }
+  }
+  std::set<std::string> seen;
+  std::vector<std::string> files =
+      LinkedFiles(rules, std::move(pending), &seen);
+  if (!seen.empty()) return files;
+  return ScriptFiles(label, test, root, problems);
+}
+
 namespace {
 
 bool IsCxx(const fs::path &path) {
-  const std::string ext = path.extension().string();
+  std::string ext = path.extension().string();
   return ext == ".cc" || ext == ".h" || ext == ".c";
 }
 
 }  // namespace
 
+namespace {
+
+// Whether the line is a comment, or inside a block comment (`in_block`). A
+// shell comment starts with `#`; in C and C++ `#` starts a directive and a
+// comment is `//` or a `/* */` block.
+bool IsComment(std::string_view line, bool cxx, bool *in_block) {
+  if (!cxx) return absl::StartsWith(line, "#");
+  if (*in_block) {
+    *in_block = !absl::StrContains(line, "*/");
+    return true;
+  }
+  if (absl::StartsWith(line, "//")) return true;
+  if (absl::StartsWith(line, "/*")) {
+    *in_block = !absl::StrContains(line, "*/");
+    return true;
+  }
+  return false;
+}
+
+bool ReadsSwitch(std::string_view line, const Switch &s) {
+  return absl::c_all_of(
+             s.words,
+             [&](std::string_view w) { return absl::StrContains(line, w); }) &&
+         (s.regex.empty() ||
+          std::regex_search(std::string(line),
+                            std::regex(std::string(s.regex))));
+}
+
+}  // namespace
+
 // "file:line: reads SWITCH" for each code line of the file that reads one; a
-// comment is not a read. A shell comment starts with `#`; in C and C++ `#`
-// starts a directive and a comment is `//` or a `/* */` block, so a line
-// starting with `*` is code in shell (a case pattern) and in C++ (a
-// dereference) alike.
+// comment is not a read. So a line starting with `*` is code in shell (a case
+// pattern) and in C++ (a dereference) alike.
 std::vector<std::string> Reads(const fs::path &path, const fs::path &root,
                                const std::vector<Switch> &switches) {
   const bool cxx = IsCxx(path);
@@ -302,26 +439,9 @@ std::vector<std::string> Reads(const fs::path &path, const fs::path &root,
   bool in_block = false;
   for (int number = 1; std::getline(in, raw); ++number) {
     const std::string_view line = absl::StripLeadingAsciiWhitespace(raw);
-    if (cxx) {
-      if (in_block) {
-        in_block = !absl::StrContains(line, "*/");
-        continue;
-      }
-      if (absl::StartsWith(line, "//")) continue;
-      if (absl::StartsWith(line, "/*")) {
-        in_block = !absl::StrContains(line, "*/");
-        continue;
-      }
-    } else if (absl::StartsWith(line, "#")) {
-      continue;
-    }
+    if (IsComment(line, cxx, &in_block)) continue;
     for (const Switch &s : switches) {
-      if (absl::c_all_of(
-              s.words,
-              [&](std::string_view w) { return absl::StrContains(line, w); }) &&
-          (s.regex.empty() ||
-           std::regex_search(std::string(line),
-                             std::regex(std::string(s.regex))))) {
+      if (ReadsSwitch(line, s)) {
         reads.push_back(absl::StrCat(path.lexically_relative(root).string(),
                                      ":", number, " reads ", s.name));
       }
@@ -334,7 +454,7 @@ const Rule *InitramfsOf(const std::string &label,
                         const std::map<std::string, Rule> &rules) {
   const Rule &test = rules.at(label);
   if (test.kind != "_tla_trace_test") {
-    const auto beside = rules.find(absl::StrCat(label, "_initramfs"));
+    auto beside = rules.find(absl::StrCat(label, "_initramfs"));
     return beside == rules.end() ? nullptr : &beside->second;
   }
   for (const auto &[name, rule] : rules) {
@@ -343,7 +463,7 @@ const Rule *InitramfsOf(const std::string &label,
       return &rule;
     }
   }
-  const auto named = rules.find(test.initramfs);
+  auto named = rules.find(test.initramfs);
   return named == rules.end() ? nullptr : &named->second;
 }
 
@@ -363,11 +483,11 @@ std::optional<std::string> ModulesBundle(const Rule &rule) {
   std::vector<std::string> candidates = rule.args;
   candidates.push_back(rule.modules);
   for (const std::string &candidate : candidates) {
-    const size_t start = candidate.find(absl::StrCat(":", kPrefix));
-    const size_t end = candidate.find(kSuffix);
+    size_t start = candidate.find(absl::StrCat(":", kPrefix));
+    size_t end = candidate.find(kSuffix);
     if (start != std::string::npos && end != std::string::npos &&
         end > start + 1 + kPrefix.size()) {
-      const size_t from = start + 1 + kPrefix.size();
+      size_t from = start + 1 + kPrefix.size();
       return candidate.substr(from, end - from);
     }
   }
@@ -377,8 +497,8 @@ std::optional<std::string> ModulesBundle(const Rule &rule) {
 int Cpus(const Rule &rule) {
   for (const std::string &tag : rule.tags) {
     int cpus = 0;
-    if (absl::StartsWith(tag, "cpu:") &&
-        absl::SimpleAtoi(tag.substr(4), &cpus)) {
+    std::string_view count = tag;
+    if (absl::ConsumePrefix(&count, "cpu:") && absl::SimpleAtoi(count, &cpus)) {
       return cpus;
     }
   }

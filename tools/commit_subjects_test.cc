@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Self-check of //tools:commit_subjects (COMMIT_SUBJECTS): canned
 // subjects and messages, one accepted and one rejected per rule that is left.
+#include <cstddef>
+#include <cstdlib>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -10,7 +12,6 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -26,7 +27,17 @@ using ::testing::HasSubstr;
 using ::testing::Not;
 
 // A string of N ASCII letters: N columns.
-std::string Filler(size_t n) { return std::string(n, 'x'); }
+std::string Filler(size_t n) {
+  std::string filler(n, 'x');
+  return filler;
+}
+
+// The longest subject or body line (docs/style.md 7), and the lines the check
+// lets run longer: one with a URL and an indented code block.
+constexpr size_t kMaxColumns = 72;
+constexpr size_t kUrlColumns = 80;
+constexpr size_t kCodeColumns = 90;
+constexpr std::string_view kPrefix = "26.13: ";
 
 constexpr std::string_view kNoCoAuthor = "Co-Authored-By: N/A";
 constexpr std::string_view kClaude =
@@ -76,7 +87,8 @@ class CommitSubjectsTest : public ::testing::Test {
   void AcceptsMessage(
       std::string_view subject, std::string_view body,
       std::vector<std::pair<std::string, std::string>> env = {}) {
-    Outcome run = RunOver("--stdin-messages", Message(subject, body), env);
+    Outcome run =
+        RunOver("--stdin-messages", Message(subject, body), std::move(env));
     EXPECT_EQ(run.exit_code, 0)
         << "rejected a good message: " << subject << "\n"
         << run.output;
@@ -85,7 +97,8 @@ class CommitSubjectsTest : public ::testing::Test {
   void RejectsMessage(
       std::string_view subject, std::string_view body, std::string_view reason,
       std::vector<std::pair<std::string, std::string>> env = {}) {
-    Outcome run = RunOver("--stdin-messages", Message(subject, body), env);
+    Outcome run =
+        RunOver("--stdin-messages", Message(subject, body), std::move(env));
     EXPECT_NE(run.exit_code, 0) << "accepted a bad message: " << subject;
     EXPECT_THAT(run.output, HasSubstr(reason))
         << "wrong failure for " << subject;
@@ -96,9 +109,9 @@ class CommitSubjectsTest : public ::testing::Test {
 };
 
 TEST_F(CommitSubjectsTest, ASubjectIsAtMost72Columns) {
-  Accepts(Filler(72));
+  Accepts(Filler(kMaxColumns));
   Accepts("Fix the thing");
-  Rejects(Filler(73));
+  Rejects(Filler(kMaxColumns + 1));
 }
 
 // An empty range (no commits) passes.
@@ -109,21 +122,24 @@ TEST_F(CommitSubjectsTest, NoSubjectsPass) {
 // A list with one bad subject among good ones fails and names only it.
 TEST_F(CommitSubjectsTest, AMixedListNamesOnlyTheBadSubject) {
   Outcome run = RunOver(
-      "--stdin", absl::StrCat("26.8: fine\n", Filler(73), "\nplan: fine\n"));
+      "--stdin",
+      absl::StrCat("26.8: fine\n", Filler(kMaxColumns + 1), "\nplan: fine\n"));
   EXPECT_NE(run.exit_code, 0) << "a mixed list passed";
-  EXPECT_THAT(run.output, HasSubstr(absl::StrCat(" ", Filler(73))));
+  EXPECT_THAT(run.output,
+              HasSubstr(absl::StrCat(" ", Filler(kMaxColumns + 1))));
   EXPECT_THAT(run.output, Not(HasSubstr("26.8")));
 }
 
 // --stdin-log carries a hash per subject, and the failure names the hash of
 // the offending commit and only that one.
 TEST_F(CommitSubjectsTest, ALogNamesTheHashOfTheBadCommitOnly) {
-  Outcome run = RunOver(
-      "--stdin-log", absl::StrCat("abc1234\t26.8: fine\ndef5678\t", Filler(73),
-                                  "\n0a1b2c3\tplan: fine\n"));
+  Outcome run =
+      RunOver("--stdin-log",
+              absl::StrCat("abc1234\t26.8: fine\ndef5678\t",
+                           Filler(kMaxColumns + 1), "\n0a1b2c3\tplan: fine\n"));
   EXPECT_NE(run.exit_code, 0) << "a bad subject in a log passed";
   EXPECT_THAT(run.output, HasSubstr("def5678"));
-  EXPECT_THAT(run.output, HasSubstr(Filler(73)));
+  EXPECT_THAT(run.output, HasSubstr(Filler(kMaxColumns + 1)));
   EXPECT_THAT(run.output, Not(HasSubstr("abc1234")));
   EXPECT_THAT(run.output, Not(HasSubstr("0a1b2c3")));
   EXPECT_EQ(RunOver("--stdin-log", "abc1234\t26.8: fine\n").exit_code, 0);
@@ -132,30 +148,35 @@ TEST_F(CommitSubjectsTest, ALogNamesTheHashOfTheBadCommitOnly) {
 // A 72-column subject passes, a 73-column one fails and is named.
 TEST_F(CommitSubjectsTest, AMessagesSubjectIsAtMost72Columns) {
   std::string trailer = absl::StrCat("Plain body.\n\n", kNoCoAuthor);
-  AcceptsMessage(absl::StrCat("26.13: ", Filler(65)), trailer);
-  RejectsMessage(absl::StrCat("26.13: ", Filler(66)), trailer,
-                 absl::StrCat("subject is 73 columns (max 72): abc1234 26.13: ",
-                              Filler(66)));
+  AcceptsMessage(absl::StrCat(kPrefix, Filler(kMaxColumns - kPrefix.size())),
+                 trailer);
+  RejectsMessage(
+      absl::StrCat(kPrefix, Filler(kMaxColumns - kPrefix.size() + 1)), trailer,
+      absl::StrCat("subject is 73 columns (max 72): abc1234 26.13: ",
+                   Filler(kMaxColumns - kPrefix.size() + 1)));
 }
 
 // A 73-column body line fails and is named by its number; the same width is
 // fine at 72.
 TEST_F(CommitSubjectsTest, ABodyLineIsAtMost72Columns) {
-  AcceptsMessage("26.13: short",
-                 absl::StrCat("Para one.\n", Filler(72), "\n\n", kNoCoAuthor));
+  AcceptsMessage(
+      "26.13: short",
+      absl::StrCat("Para one.\n", Filler(kMaxColumns), "\n\n", kNoCoAuthor));
   RejectsMessage(
       "26.13: short",
-      absl::StrCat("Para one.\n", Filler(73), "\n\n", kNoCoAuthor),
-      absl::StrCat("body line 2 is 73 columns (max 72): abc1234 ", Filler(73)));
+      absl::StrCat("Para one.\n", Filler(kMaxColumns + 1), "\n\n", kNoCoAuthor),
+      absl::StrCat("body line 2 is 73 columns (max 72): abc1234 ",
+                   Filler(kMaxColumns + 1)));
 }
 
 // Exempt body lines: a URL, a quote, an indented block, a tab block.
 TEST_F(CommitSubjectsTest, SomeLongBodyLinesAreExempt) {
   AcceptsMessage(
       "26.13: short",
-      absl::StrCat("See https://example.com/", Filler(80),
-                   " for it.\n> quoted ", Filler(80), "\nExample:\n\n    ",
-                   Filler(90), "\n\t", Filler(90), "\n\n", kNoCoAuthor));
+      absl::StrCat("See https://example.com/", Filler(kUrlColumns),
+                   " for it.\n> quoted ", Filler(kUrlColumns),
+                   "\nExample:\n\n    ", Filler(kCodeColumns), "\n\t",
+                   Filler(kCodeColumns), "\n\n", kNoCoAuthor));
 }
 
 // A known trailer key that starts a line outside the final trailer block is

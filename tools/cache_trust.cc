@@ -2,7 +2,6 @@
 #include "tools/cache_trust.h"
 
 #include <cstddef>
-#include <functional>
 #include <map>
 #include <set>
 #include <string>
@@ -11,10 +10,10 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
-#include "absl/strings/match.h"
+#include "absl/functional/function_ref.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "absl/strings/strip.h"
 #include "tools/guest_test_graph.h"
 
 namespace cache_trust {
@@ -30,6 +29,8 @@ constexpr std::string_view kNoSandbox = "no-sandbox";
 constexpr std::string_view kModuleFile = "module-file";
 constexpr std::string_view kModuleLabel = "//:MODULE.bazel";
 constexpr size_t kFields = 4;
+constexpr size_t kReasonField = 2;
+constexpr size_t kRowField = 3;
 
 const std::set<std::string> &Tags() {
   static const auto *const kTags =
@@ -52,8 +53,8 @@ struct Line {
 // data: the only way it reaches the workspace through the file's real path.
 // (//:MODULE.bazel.lock is another file and does not count.)
 bool HandedModuleFile(const Rule &rule) {
-  const auto names_file = [](const std::string &value) {
-    const size_t at = value.find(kModuleLabel);
+  auto names_file = [](const std::string &value) {
+    size_t at = value.find(kModuleLabel);
     return at != std::string::npos &&
            (at + kModuleLabel.size() == value.size() ||
             value[at + kModuleLabel.size()] == ')');
@@ -80,9 +81,9 @@ std::vector<Line> Parse(std::string_view text,
                         std::vector<std::string> *problems) {
   std::vector<Line> lines;
   for (std::string_view raw : absl::StrSplit(text, '\n')) {
-    const std::string_view line = absl::StripAsciiWhitespace(raw);
+    std::string_view line = absl::StripAsciiWhitespace(raw);
     if (line.empty() || line.front() == '#') continue;
-    const std::vector<std::string> fields =
+    std::vector<std::string> fields =
         absl::StrSplit(line, " | ", absl::AllowEmpty());
     if (fields.size() != kFields) {
       problems->push_back(absl::StrCat(
@@ -90,9 +91,12 @@ std::vector<Line> Parse(std::string_view text,
           "` is not a line of the form tag | label | reason | row"));
       continue;
     }
-    lines.push_back({fields[0], fields[1],
-                     std::string(absl::StripAsciiWhitespace(fields[2])),
-                     std::string(absl::StripAsciiWhitespace(fields[3]))});
+    lines.push_back(
+        {.tag = fields[0],
+         .label = fields[1],
+         .reason =
+             std::string(absl::StripAsciiWhitespace(fields[kReasonField])),
+         .row = std::string(absl::StripAsciiWhitespace(fields[kRowField]))});
   }
   return lines;
 }
@@ -104,7 +108,7 @@ std::string Where(const Line &line) {
 // What a line says that does not depend on the tests: the tag is listed, the
 // reason is there and the row has a file.
 void CheckFields(const Line &line,
-                 const std::function<bool(const std::string &)> &row_exists,
+                 absl::FunctionRef<bool(const std::string &)> row_exists,
                  std::vector<std::string> *problems) {
   if (!Tags().contains(line.tag)) {
     problems->push_back(absl::StrCat(Where(line), " names the tag ", line.tag,
@@ -125,7 +129,7 @@ void CheckFields(const Line &line,
 // test carries no-sandbox, any other while its test carries its tag.
 void CheckStale(const Line &line, const std::map<std::string, Rule> &rules,
                 bool guest_sandbox, std::vector<std::string> *problems) {
-  const std::string stale = absl::StrCat(Where(line), " is stale: ");
+  std::string stale = absl::StrCat(Where(line), " is stale: ");
   if (line.label == kGuestTests) {
     if (line.tag != kNoSandbox || !guest_sandbox) {
       problems->push_back(absl::StrCat(stale, "no guest test carries ",
@@ -133,7 +137,7 @@ void CheckStale(const Line &line, const std::map<std::string, Rule> &rules,
     }
     return;
   }
-  const auto found = rules.find(line.label);
+  auto found = rules.find(line.label);
   if (found == rules.end()) {
     problems->push_back(
         absl::StrCat(stale, line.label, " no longer exists; delete the line"));
@@ -173,9 +177,9 @@ void CheckTest(const std::string &label, const Rule &rule,
 
 std::vector<std::string> Problems(
     const std::map<std::string, Rule> &rules, std::string_view allowlist,
-    const std::function<bool(const std::string &)> &row_exists) {
+    absl::FunctionRef<bool(const std::string &)> row_exists) {
   std::vector<std::string> problems;
-  const std::vector<Line> lines = Parse(allowlist, &problems);
+  std::vector<Line> lines = Parse(allowlist, &problems);
   std::set<Key> listed;
   for (const Line &line : lines) {
     listed.insert({line.tag, line.label});

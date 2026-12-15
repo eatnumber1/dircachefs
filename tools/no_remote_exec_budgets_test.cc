@@ -4,22 +4,24 @@
 // executor has no /dev/kvm. (A test with I/O budgets needed the tag too while
 // run-qemu.sh held budgets only under KVM; since 2026-12-12 it holds them
 // under emulation as well.)
-#include <cstdlib>
 #include <fstream>
+#include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/test_environment.h"
 
 namespace {
 
-std::vector<std::string> ReadLines(const char *variable) {
-  const char *path = std::getenv(variable);
-  EXPECT_NE(path, nullptr) << variable;
-  std::ifstream in(path == nullptr ? "" : path);
-  EXPECT_TRUE(in.is_open()) << variable << " " << (path == nullptr ? "" : path);
+std::vector<std::string> ReadLines(std::string_view variable) {
+  std::optional<std::string> path = dcfs::tools::TestVariable(variable);
+  EXPECT_TRUE(path.has_value()) << variable;
+  std::ifstream in(path.value_or(""));
+  EXPECT_TRUE(in.is_open()) << variable << " " << path.value_or("");
   std::vector<std::string> lines;
   std::string line;
   while (std::getline(in, line)) {
@@ -33,7 +35,7 @@ TEST(NoRemoteExecBudgetsTest, EverySmpTestIsTagged) {
   for (const std::string &line : ReadLines("TAGGED_TESTS")) {
     tagged.insert(line);
   }
-  const std::vector<std::string> smp = ReadLines("NEEDS_SMP_TESTS");
+  std::vector<std::string> smp = ReadLines("NEEDS_SMP_TESTS");
   // No test declares the need since 2026-12-13 (row F1510): the list may be
   // empty, and the check holds for the next test that does.
   std::vector<std::string> untagged;

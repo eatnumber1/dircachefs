@@ -19,9 +19,14 @@
 
 namespace {
 
+// The command line of the usage above: the program and four arguments.
+constexpr int kArgumentCount = 5;
+constexpr int kNeedsArgument = 3;
+constexpr int kOutputArgument = 4;
+
 // The file's text, or nothing when it cannot be read or is empty: an empty
 // input would give an empty list that looks like a result.
-std::optional<std::string> Slurp(const char *path) {
+std::optional<std::string> Slurp(const std::string &path) {
   std::ifstream in(path);
   if (!in) {
     std::cerr << "test_needs_fit: cannot read " << path << "\n";
@@ -39,22 +44,21 @@ std::optional<std::string> Slurp(const char *path) {
 }  // namespace
 
 int main(int argc, char **argv) {
-  if (argc != 5) {
+  if (argc != kArgumentCount) {
     std::cerr << "usage: test_needs_fit TEST_GRAPH MANUAL_TEST_GRAPH "
                  "TEST_NEEDS OUTPUT\n";
     return 2;
   }
-  const auto graph = Slurp(argv[1]);
-  const auto manual_graph = Slurp(argv[2]);
-  const auto needs = Slurp(argv[3]);
+  auto graph = Slurp(argv[1]);
+  auto manual_graph = Slurp(argv[2]);
+  auto needs = Slurp(argv[kNeedsArgument]);
   if (!graph || !manual_graph || !needs) return 1;
-  const auto rules =
-      guest_graph::ReadGraph(absl::StrCat(*graph, *manual_graph));
+  auto rules = guest_graph::ReadGraph(absl::StrCat(*graph, *manual_graph));
   std::vector<std::string> problems;
-  const auto rows = test_needs::ParseRows(*needs, &problems);
+  auto rows = test_needs::ParseRows(*needs, &problems);
   for (const std::string &problem : problems) std::cerr << problem << "\n";
   if (!problems.empty()) return 1;
-  std::ofstream out(argv[4]);
+  std::ofstream out(argv[kOutputArgument]);
   for (const std::string &label : test_needs::FitsAsItIs(rules, rows)) {
     out << label << "\n";
   }
