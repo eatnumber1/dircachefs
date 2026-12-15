@@ -2,7 +2,11 @@
 #include "test/qemu/environment.h"
 
 #include <optional>
+#include <string>
 
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -11,7 +15,10 @@
 namespace dcfs::testonly {
 namespace {
 
+using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::Pair;
 
 TEST(EnvironmentTest, GetFindsAVariableAndNothingForAnotherName) {
@@ -59,11 +66,25 @@ TEST(EnvironmentTest, TheProcessEnvironmentHasWhatBazelSetsForATest) {
 
 TEST(EnvironmentTest, TheValueOfAVariableIsEmptyWhenItIsUnset) {
   ASSERT_OK_AND_ASSIGN(Environment environment, EnvironmentOfThisProcess());
-  EXPECT_THAT(EnvironmentValueOfThisProcess("TEST_TMPDIR"),
-              testing::Not(testing::IsEmpty()));
-  EXPECT_EQ(EnvironmentValueOfThisProcess("TEST_TMPDIR"),
-            environment.Get("TEST_TMPDIR"));
-  EXPECT_EQ(EnvironmentValueOfThisProcess("NO_SUCH_VARIABLE_IN_THIS_TEST"), "");
+  ASSERT_OK_AND_ASSIGN(std::string tmpdir,
+                       EnvironmentValueOfThisProcess("TEST_TMPDIR"));
+  EXPECT_THAT(tmpdir, testing::Not(testing::IsEmpty()));
+  EXPECT_EQ(tmpdir, environment.Get("TEST_TMPDIR"));
+  EXPECT_THAT(EnvironmentValueOfThisProcess("NO_SUCH_VARIABLE_IN_THIS_TEST"),
+              IsOkAndHolds(""));
+}
+
+// /proc/self/environ cannot be made unreadable without root, so the value is
+// read from an environment that is an error, as EnvironmentOfThisProcess
+// returns one.
+TEST(EnvironmentTest, TheValueOfAnUnreadableEnvironmentIsItsError) {
+  absl::StatusOr<Environment> unreadable =
+      absl::InternalError("cannot read /proc/self/environ");
+  EXPECT_THAT(ValueInEnvironment(unreadable, "TEST_TMPDIR"),
+              StatusIs(absl::StatusCode::kInternal, HasSubstr("environ")));
+  absl::StatusOr<Environment> readable = Environment({{"A", "1"}});
+  EXPECT_THAT(ValueInEnvironment(readable, "A"), IsOkAndHolds("1"));
+  EXPECT_THAT(ValueInEnvironment(readable, "B"), IsOkAndHolds(""));
 }
 
 }  // namespace

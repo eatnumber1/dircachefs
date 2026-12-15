@@ -14,20 +14,24 @@
 
 #include <sys/stat.h>
 
+#include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <fstream>
+#include <ios>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include "absl/algorithm/container.h"
-#include "absl/base/nullability.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/strip.h"
 #include "gtest/gtest.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 #include "test/qemu/ltp_case_name.h"
 
 namespace dcfs {
@@ -80,15 +84,24 @@ constexpr std::string_view kOutOfScopeCases[] = {
     "fcntl35", "fcntl37", "fcntl38", "fcntl39", "fcntl40",
 };
 
+// The unpacked archive is held twice at boot (README.md, "Guest memory").
+constexpr uint64_t kUnpackedCopies = 2;
+
 // The value of the environment variable `name`, which the BUILD's env= sets
 // to an input of this target.
 std::string Env(std::string_view name) {
-  const char *absl_nullable value = getenv(std::string(name).c_str());
-  if (value == nullptr) {
+  absl::StatusOr<testonly::Environment> environment =
+      testonly::EnvironmentOfThisProcess();
+  if (!environment.ok()) {
+    ADD_FAILURE() << environment.status();
+    return "";
+  }
+  std::optional<std::string> value = environment->Get(name);
+  if (!value.has_value()) {
     ADD_FAILURE() << name << ": the BUILD must set it in the target's env=";
     return "";
   }
-  return value;
+  return *value;
 }
 
 // One entry of a newc cpio archive (busybox cpio -o -H newc, what
@@ -115,14 +128,28 @@ bool HasEntry(const Archive &archive, std::string_view name) {
   });
 }
 
-// The 8-hex-digit field at `field`.
-uint64_t Hex8(const char *absl_nonnull field) {
+// The newc header: a magic of 6 bytes, then 13 fields of 8 hex digits.
+constexpr std::string_view kMagic = "070701";
+constexpr size_t kFieldDigits = 8;
+constexpr size_t kFields = 13;
+constexpr uint64_t kHexBase = 16;
+constexpr int kDigitsBeforeLetters = 10;
+// Names and contents are padded to 4 bytes.
+constexpr uint64_t kPadTo = 4;
+
+// `bytes` in MiB.
+double Mib(uint64_t bytes) {
+  return static_cast<double>(bytes) / static_cast<double>(kMib);
+}
+
+// The 8-hex-digit field at the start of `field`.
+uint64_t Hex8(std::string_view field) {
   uint64_t value = 0;
-  for (int i = 0; i < 8; ++i) {
-    char c = field[i];
-    uint64_t digit =
-        absl::ascii_isdigit(c) ? c - '0' : (absl::ascii_tolower(c) - 'a') + 10;
-    value = (value * 16) + digit;
+  for (char c : field.substr(0, kFieldDigits)) {
+    uint64_t digit = absl::ascii_isdigit(c) ? c - '0'
+                                            : (absl::ascii_tolower(c) - 'a') +
+                                                  kDigitsBeforeLetters;
+    value = (value * kHexBase) + digit;
   }
   return value;
 }
@@ -140,21 +167,25 @@ Archive WalkArchive(std::string_view path) {
   }
   // The 6-byte magic, then 13 fields of 8 hex digits; the name follows, then
   // the contents.
-  constexpr int kHeaderBytes = 6 + (8 * 13);
-  constexpr int kNamesizeField = 11;
-  constexpr int kSizeField = 6;
+  constexpr size_t kHeaderBytes = kMagic.size() + (kFieldDigits * kFields);
+  constexpr size_t kNamesizeField = 11;
+  constexpr size_t kSizeField = 6;
   uint64_t offset = 0;
   while (true) {
     char header[kHeaderBytes];
     in.read(header, sizeof(header));
     if (in.gcount() == 0) break;  // the end of the archive, trailer passed
     if (in.gcount() != sizeof(header) ||
-        std::string_view(header, 6) != "070701") {
+        std::string_view(header, kMagic.size()) != kMagic) {
       ADD_FAILURE() << path << ": no cpio entry at byte " << offset;
       return archive;
     }
-    uint64_t namesize = Hex8(header + (6 + (8 * kNamesizeField)));
-    uint64_t size = Hex8(header + (6 + (8 * kSizeField)));
+    uint64_t namesize =
+        Hex8(std::string_view(header, sizeof(header))
+                 .substr(kMagic.size() + (kFieldDigits * kNamesizeField)));
+    uint64_t size =
+        Hex8(std::string_view(header, sizeof(header))
+                 .substr(kMagic.size() + (kFieldDigits * kSizeField)));
     std::string name(namesize - 1, '\0');
     in.read(name.data(), static_cast<std::streamsize>(namesize));
     if (in.gcount() != static_cast<std::streamsize>(namesize)) {
@@ -168,8 +199,8 @@ Archive WalkArchive(std::string_view path) {
     // end; the seek skips its padding, the contents and theirs.
     uint64_t name_start = offset + kHeaderBytes;
     uint64_t name_end = name_start + namesize;
-    uint64_t data_start = name_end + (-name_end % 4);
-    uint64_t next = data_start + size + (-(data_start + size) % 4);
+    uint64_t data_start = name_end + (-name_end % kPadTo);
+    uint64_t next = data_start + size + (-(data_start + size) % kPadTo);
     archive.entries.push_back({.name = name, .size = size});
     archive.unpacked += next - offset;
     in.seekg(static_cast<std::streamoff>(next - name_end), std::ios::cur);
@@ -243,15 +274,12 @@ TEST(LtpLocksInitramfs, TheBootFloorFitsTheAllowance) {
   uint64_t compressed =
       FileSize(Env("LTP_INITRAMFS_GZ")) + FileSize(Env("LTP_MODULES_GZ"));
   double floor_mib =
-      (((2.0 * unpacked) + compressed) / static_cast<double>(kMib)) +
-      kReservationMib;
+      Mib((kUnpackedCopies * unpacked) + compressed) + kReservationMib;
   absl::PrintF(
       "ltp-initramfs: unpacked=%.1fMiB (initramfs %.1f + modules %.1f) "
       "compressed=%.1fMiB floor=%.1fMiB allowance=%dMiB\n",
-      unpacked / static_cast<double>(kMib),
-      initramfs.unpacked / static_cast<double>(kMib),
-      modules.unpacked / static_cast<double>(kMib),
-      compressed / static_cast<double>(kMib), floor_mib, LTP_ALLOWANCE_MIB);
+      Mib(unpacked), Mib(initramfs.unpacked), Mib(modules.unpacked),
+      Mib(compressed), floor_mib, LTP_ALLOWANCE_MIB);
   EXPECT_LE(floor_mib, static_cast<double>(LTP_ALLOWANCE_MIB))
       << "the initramfs boot floor of the LTP locks guest is above its mem= "
          "allowance (test/qemu/README.md, \"Guest memory\"); raise "

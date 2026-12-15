@@ -10,6 +10,7 @@
 // words are the caller's to declare.
 // Environment: RUN_QEMU, STRACE_LIB, COV_LCOV, DCFS_HOST_TOOLS (APPLETS).
 #include <cctype>
+#include <cstddef>
 #include <fstream>
 #include <iterator>
 #include <set>
@@ -22,7 +23,7 @@
 #include "absl/strings/str_split.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/test_environment_value.h"
 
 namespace dcfs::testonly {
 namespace {
@@ -443,13 +444,14 @@ std::vector<std::string> UnknownCommands(std::string_view script,
 
 std::string ReadFile(const std::string &path) {
   std::ifstream in(path);
+  EXPECT_TRUE(in.is_open()) << "cannot read " << path;
   return {std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>()};
 }
 
 std::set<std::string> Applets() {
   std::set<std::string> names;
   for (std::string_view line : absl::StrSplit(
-           ReadFile(EnvironmentValueOfThisProcess("DCFS_HOST_TOOLS")), '\n')) {
+           ReadFile(TestEnvironmentValue("DCFS_HOST_TOOLS")), '\n')) {
     if (!line.empty()) names.emplace(line);
   }
   return names;
@@ -460,9 +462,8 @@ TEST(RunQemuCommands, EveryCommandOfTheScriptIsAnApplet) {
   ASSERT_TRUE(applets.contains("awk"));
   // The script sources the budget library, whose functions it then calls.
   EXPECT_THAT(
-      UnknownCommands(
-          ReadFile(EnvironmentValueOfThisProcess("RUN_QEMU")), applets,
-          Functions(ReadFile(EnvironmentValueOfThisProcess("STRACE_LIB")))),
+      UnknownCommands(ReadFile(TestEnvironmentValue("RUN_QEMU")), applets,
+                      Functions(ReadFile(TestEnvironmentValue("STRACE_LIB")))),
       IsEmpty());
 }
 
@@ -470,8 +471,7 @@ TEST(RunQemuCommands, EveryCommandOfTheScriptIsAnApplet) {
 // and the guests' tools, the LLVM tools and the flight checks (binaries).
 TEST(RunQemuCommands, EveryCommandOfTheCoverageScriptIsAnApplet) {
   EXPECT_THAT(
-      UnknownCommands(ReadFile(EnvironmentValueOfThisProcess("COV_LCOV")),
-                      Applets()),
+      UnknownCommands(ReadFile(TestEnvironmentValue("COV_LCOV")), Applets()),
       IsEmpty());
 }
 

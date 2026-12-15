@@ -11,11 +11,14 @@
 #include <cstdio>
 #include <future>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
+#include "absl/strings/str_format.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
 
@@ -24,20 +27,21 @@ namespace {
 constexpr std::string_view kBootKey = "dcfs_boot=";
 constexpr std::size_t kChunkBytes = 4096;
 
-// Appends the command line's arguments, one to a line, to the file at `path`.
-bool AppendArguments(const std::string &path, int argc, char **argv) {
+// Appends the arguments, one to a line, to the file at `path`.
+bool AppendArguments(const std::string &path,
+                     std::span<const std::string_view> args) {
   FILE *list = std::fopen(path.c_str(), "a");
   if (list == nullptr) return false;
-  for (int i = 1; i < argc; ++i) std::fprintf(list, "%s\n", argv[i]);
+  for (std::string_view arg : args) absl::FPrintF(list, "%s\n", arg);
   return std::fclose(list) == 0;
 }
 
-// The log of this boot: FAKE_QEMU_SERIAL.<k> if it exists, k being the
-// dcfs_boot=<k> of the command line, else `path` itself.
-std::string BootLog(const std::string &path, int argc, char **argv) {
+// The log of this boot: `path`.<k> if it exists, k being the dcfs_boot=<k> of
+// the command line, else `path` itself.
+std::string BootLog(const std::string &path,
+                    std::span<const std::string_view> args) {
   std::string boot_path = path;
-  for (int i = 1; i < argc; ++i) {
-    std::string_view arg = argv[i];
+  for (std::string_view arg : args) {
     std::size_t at = arg.find(kBootKey);
     if (at == std::string_view::npos || at + kBootKey.size() >= arg.size()) {
       continue;
@@ -45,17 +49,42 @@ std::string BootLog(const std::string &path, int argc, char **argv) {
     std::string candidate =
         path + "." + std::string(1, arg[at + kBootKey.size()]);
     if (FILE *probe = std::fopen(candidate.c_str(), "rb")) {
-      std::fclose(probe);
+      static_cast<void>(std::fclose(probe));
       boot_path = candidate;
     }
   }
   return boot_path;
 }
 
+// Writes the file at `path` to the standard output, byte for byte.
+bool CopyToStdout(const std::string &path) {
+  FILE *serial = std::fopen(path.c_str(), "rb");
+  if (serial == nullptr) return false;
+  char buffer[kChunkBytes];
+  bool ok = true;
+  while (std::size_t got = std::fread(buffer, 1, sizeof buffer, serial)) {
+    ok = ok && std::fwrite(buffer, 1, got, stdout) == got;
+  }
+  static_cast<void>(std::fclose(serial));
+  return ok && std::fflush(stdout) == 0;
+}
+
+// Goes on running until the harness kills it, if an argument has the word.
+void StayIfNamed(const std::optional<std::string> &stays_at,
+                 std::span<const std::string_view> args) {
+  if (!stays_at.has_value()) return;
+  for (std::string_view arg : args) {
+    if (absl::StrContains(arg, *stays_at)) {
+      std::promise<void>().get_future().wait();
+    }
+  }
+}
+
 }  // namespace
 
 int main(int argc, char **argv) {
-  if (argc > 1 && std::string_view(argv[1]) == "--version") {
+  std::vector<std::string_view> args(argv + 1, argv + argc);
+  if (!args.empty() && args[0] == "--version") {
     std::puts("fake qemu 0");
     return 0;
   }
@@ -66,22 +95,10 @@ int main(int argc, char **argv) {
   if (!path.has_value()) return 0;
   // For a test of the command line (run_qemu_disks_test): the arguments, a
   // guest's and a mkfs tool's alike, one to a line.
-  if (std::optional<std::string> args = environment->Get("FAKE_QEMU_ARGS")) {
-    if (!AppendArguments(*args, argc, argv)) return 1;
+  if (std::optional<std::string> list = environment->Get("FAKE_QEMU_ARGS")) {
+    if (!AppendArguments(*list, args)) return 1;
   }
-  FILE *serial = std::fopen(BootLog(*path, argc, argv).c_str(), "rb");
-  if (serial == nullptr) return 1;
-  char buffer[kChunkBytes];
-  while (std::size_t got = std::fread(buffer, 1, sizeof buffer, serial)) {
-    if (std::fwrite(buffer, 1, got, stdout) != got) return 1;
-  }
-  std::fclose(serial);
-  if (std::fflush(stdout) != 0) return 1;
-  std::optional<std::string> stays_at = environment->Get("FAKE_QEMU_STAYS_AT");
-  for (int i = 1; stays_at.has_value() && i < argc; ++i) {
-    if (absl::StrContains(std::string_view(argv[i]), *stays_at)) {
-      std::promise<void>().get_future().wait();  // until the harness kills it
-    }
-  }
+  if (!CopyToStdout(BootLog(*path, args))) return 1;
+  StayIfNamed(environment->Get("FAKE_QEMU_STAYS_AT"), args);
   return 0;
 }

@@ -6,18 +6,21 @@
 // powers off, because guest/init's `reboot -f` would restart the UML kernel
 // and reboot(2) with POWER_OFF ends the process with status 0. /init also
 // prints a marker line, so that the runner can tell a second boot.
-#include <fcntl.h>
 #include <sys/mount.h>
 #include <sys/reboot.h>
 #include <termios.h>
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstddef>
 #include <cstdio>
-#include <cstring>
 #include <string>
 #include <string_view>
+#include <vector>
 
+#include "absl/status/status.h"
+#include "absl/strings/str_format.h"
+#include "dcfs/syscalls_process.h"
 #include "test/qemu/uml_boot_marker.h"
 
 namespace {
@@ -40,14 +43,18 @@ int PowerOff() {
 
 // A mount that was already there (EBUSY) is fine: the guest init mounts them
 // again, and devtmpfs is one instance.
-void Mount(const char *type, const char *target) {
-  if (mount(type, target, type, 0, nullptr) != 0 && errno != EBUSY) {
-    std::fprintf(stderr, "uml_guest: mount %s: %s\n", target,
-                 std::strerror(errno));
+void Mount(std::string_view type, std::string_view target) {
+  std::string type_name(type);
+  std::string target_name(target);
+  if (mount(type_name.c_str(), target_name.c_str(), type_name.c_str(), 0,
+            nullptr) != 0 &&
+      errno != EBUSY) {
+    absl::FPrintF(stderr, "uml_guest: %v\n",
+                  absl::ErrnoToStatus(errno, "mount " + target_name));
   }
 }
 
-int Init(char **argv) {
+int Init(std::vector<std::string> args) {
   // The runner fails a guest whose /init runs twice (the kernel restarted
   // itself: uml_verdict.h, kBootMarker). A line of its own, before any other.
   std::string_view marker = dcfs::uml::kBootMarker;
@@ -62,22 +69,23 @@ int Init(char **argv) {
     std::string link = std::string("/dev/vd") + letter;
     std::string target = std::string("ubd") + letter;
     if (symlink(target.c_str(), link.c_str()) != 0 && errno != EEXIST) {
-      std::fprintf(stderr, "uml_guest: symlink %s: %s\n", link.c_str(),
-                   std::strerror(errno));
+      absl::FPrintF(stderr, "uml_guest: %v\n",
+                    absl::ErrnoToStatus(errno, "symlink " + link));
     }
   }
-  argv[0] = const_cast<char *>("/init.qemu");
-  execv("/init.qemu", argv);
-  std::perror("uml_guest: exec /init.qemu");
+  args[0] = "/init.qemu";
+  absl::Status status = dcfs::syscalls::execv("/init.qemu", args);
+  absl::FPrintF(stderr, "uml_guest: exec /init.qemu: %v\n", status);
   return 1;
 }
 
 }  // namespace
 
-int main(int, char **argv) {
+int main(int argc, char **argv) {
   std::string_view name = argv[0];
   std::size_t slash = name.rfind('/');
   std::string_view base =
       slash == std::string_view::npos ? name : name.substr(slash + 1);
-  return base == "reboot" ? PowerOff() : Init(argv);
+  return base == "reboot" ? PowerOff()
+                          : Init(std::vector<std::string>(argv, argv + argc));
 }

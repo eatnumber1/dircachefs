@@ -16,11 +16,18 @@ namespace dcfs::testonly {
 // set after the start (setenv(3)) is not in it.
 absl::StatusOr<Environment> EnvironmentOfThisProcess();
 
-// The value of `name` in that environment: empty when it is unset or the
-// environment cannot be read, as `Get(name).value_or("")` would say. For a
+// The value of `name` in `environment`: empty when it is unset, the error of
+// `environment` when it could not be read (a check that then read "" would
+// pass for nothing).
+absl::StatusOr<std::string> ValueInEnvironment(
+    const absl::StatusOr<Environment> &environment, std::string_view name);
+
+// The value of `name` in this process's environment (EnvironmentOfThisProcess):
+// empty when it is unset, an error when the environment cannot be read. For a
 // test that names its files by variables (Bazel's `env`) and has no other use
-// for the environment.
-std::string EnvironmentValueOfThisProcess(std::string_view name);
+// for the environment; see test_environment_value.h.
+absl::StatusOr<std::string> EnvironmentValueOfThisProcess(
+    std::string_view name);
 
 }  // namespace dcfs::testonly
 

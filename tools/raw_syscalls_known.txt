@@ -37,7 +37,7 @@ test/qemu/strace_budget_test.cc 1
 test/qemu/stress_checks_test.cc 1
 test/qemu/stub_stack_test.cc 17
 test/qemu/testdata/cov_fork_fixture.cc 3
-test/qemu/uml_guest.cc 6
+test/qemu/uml_guest.cc 5
 test/qemu/uml_runner.cc 28
 test/qemu/uml_verdict.cc 7
 test/qemu/uml_verdict_test.cc 9

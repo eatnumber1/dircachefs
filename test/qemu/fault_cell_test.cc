@@ -21,14 +21,14 @@
 #include "absl/status/statusor.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/environment_of_this_process.h"
 #include "test/qemu/spawn.h"
+#include "test/qemu/test_environment_value.h"
 
 namespace {
 
 namespace fs = std::filesystem;
 
-using ::dcfs::testonly::EnvironmentValueOfThisProcess;
+using ::dcfs::testonly::TestEnvironmentValue;
 
 // The length of "\n}\n", which ends a shell function in the scripts.
 constexpr std::size_t kFunctionEndLength = 3;
@@ -36,11 +36,11 @@ constexpr std::size_t kFunctionEndLength = 3;
 class FaultCellTest : public testing::Test {
  protected:
   void SetUp() override {
-    work_ = fs::path(EnvironmentValueOfThisProcess("TEST_TMPDIR")) / "guest";
+    work_ = fs::path(TestEnvironmentValue("TEST_TMPDIR")) / "guest";
     fs::create_directories(work_);
     for (std::string_view applet : {"sh", "timeout", "sleep", "echo"}) {
       fs::create_symlink(
-          fs::absolute(EnvironmentValueOfThisProcess("FAULT_CELL_BUSYBOX")),
+          fs::absolute(TestEnvironmentValue("FAULT_CELL_BUSYBOX")),
           work_ / applet);
     }
   }
@@ -51,9 +51,7 @@ class FaultCellTest : public testing::Test {
   // nothing but the guest's tools and a limit of one second.
   std::string Run(const std::string &commands) {
     std::ofstream(work_ / "run.sh")
-        << ". "
-        << fs::absolute(EnvironmentValueOfThisProcess("FAULT_CELL_LIB"))
-               .string()
+        << ". " << fs::absolute(TestEnvironmentValue("FAULT_CELL_LIB")).string()
         << "\nCELL_LIMIT=1\n"
         << commands << "\n";
     // The guest's tools are all there is of a PATH.
@@ -98,8 +96,7 @@ TEST_F(FaultCellTest, ACellThatReturnsKeepsItsStatusAndOutput) {
 // of the script sets a limit of its own.
 TEST(FaultRecoverScriptTest, TheCellsRunUnderCell) {
   std::ostringstream text;
-  text << std::ifstream(EnvironmentValueOfThisProcess("FAULT_CELL_SCRIPT"))
-              .rdbuf();
+  text << std::ifstream(TestEnvironmentValue("FAULT_CELL_SCRIPT")).rdbuf();
   std::string script = text.str();
   EXPECT_EQ(script.find("timeout "), std::string::npos);
   for (std::string_view helper :
@@ -116,8 +113,7 @@ TEST(FaultRecoverScriptTest, TheCellsRunUnderCell) {
 // must_fail's text, taken from the script, as the guest runs it.
 std::string MustFail() {
   std::ostringstream text;
-  text << std::ifstream(EnvironmentValueOfThisProcess("FAULT_SHUTDOWN_SCRIPT"))
-              .rdbuf();
+  text << std::ifstream(TestEnvironmentValue("FAULT_SHUTDOWN_SCRIPT")).rdbuf();
   std::string script = text.str();
   size_t begin = script.find("\nmust_fail() {");
   EXPECT_NE(begin, std::string::npos);

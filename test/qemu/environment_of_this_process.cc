@@ -31,10 +31,15 @@ absl::StatusOr<Environment> EnvironmentOfThisProcess() {
   return Environment::FromAssignments(assignments);
 }
 
-std::string EnvironmentValueOfThisProcess(std::string_view name) {
-  absl::StatusOr<Environment> environment = EnvironmentOfThisProcess();
-  if (!environment.ok()) return "";
+absl::StatusOr<std::string> ValueInEnvironment(
+    const absl::StatusOr<Environment> &environment, std::string_view name) {
+  if (!environment.ok()) return environment.status();
   return environment->Get(name).value_or("");
+}
+
+absl::StatusOr<std::string> EnvironmentValueOfThisProcess(
+    std::string_view name) {
+  return ValueInEnvironment(EnvironmentOfThisProcess(), name);
 }
 
 }  // namespace dcfs::testonly

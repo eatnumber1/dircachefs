@@ -2,6 +2,7 @@
 // Host test of gzip_unpacked_size.h (Gunzip) over members made here.
 #include "test/qemu/gzip_unpacked_size.h"
 
+#include <zconf.h>
 #include <zlib.h>
 
 #include <cstddef>

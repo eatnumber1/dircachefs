@@ -29,9 +29,16 @@ constexpr uint64_t kPagesPerMb = kMb / kPageBytes;
 // The guests' memory in MiB, matching the measured kOverheads below, and the
 // floor that no margin is under.
 constexpr int kMem256 = 256;
+constexpr int kMem300 = 300;
+constexpr int kMem320 = 320;
+constexpr int kMem512 = 512;
 constexpr int kMem4096 = 4096;
+// A memory size no overhead was measured for.
+constexpr int kMemUnmeasured = 192;
 constexpr double kNoFloor = -1e9;
 // The sizes the tests change or count by hand.
+constexpr uint64_t kModulesMb = 8;
+constexpr uint64_t kScriptsMb = 1;
 constexpr uint64_t kDisksMb = 5;
 constexpr uint64_t kExtraPackedMb = 4;
 constexpr int kThreeCpus = 3;
@@ -67,8 +74,10 @@ Report Check(const std::vector<Guest> &guests,
 }
 
 const std::map<std::string, ArchiveSize> kSizes = {
-    {"image", Archive(60, 25)}, {"modules", Archive(8, 3)},
-    {"scripts", Archive(1, 1)}, {"disks", Archive(kDisksMb, 2)},
+    {"image", Archive(60, 25)},
+    {"modules", Archive(kModulesMb, 3)},
+    {"scripts", Archive(kScriptsMb, 1)},
+    {"disks", Archive(kDisksMb, 2)},
     {"big", Archive(80, 33)},
 };
 
@@ -95,7 +104,7 @@ TEST(CheckMargins, TheLastPageThatFitsPassesAndOneMoreDoesNot) {
   std::map<std::string, ArchiveSize> sizes = kSizes;
   uint64_t limit = LimitPages(guest, sizes);
   // The image's files fill the limit but for the other archives' pages.
-  uint64_t others = (8 + 1) * kPagesPerMb;
+  uint64_t others = (kModulesMb + kScriptsMb) * kPagesPerMb;
   sizes["image"].file_pages = limit - others;
   EXPECT_THAT(Check({guest}, sizes, 0).failures, IsEmpty());
   sizes["image"].file_pages = limit - others + 1;
@@ -109,9 +118,9 @@ TEST(CheckMargins, JustBelowTheFloorFailsAndNamesTheTarget) {
   Guest guest = MakeGuest("//t:near", kMem256);
   std::map<std::string, ArchiveSize> sizes = kSizes;
   uint64_t limit = LimitPages(guest, sizes);
-  uint64_t floor_pages =
-      static_cast<uint64_t>(std::ceil(kFloor * 1e6 / kPageBytes));
-  uint64_t others = (8 + 1) * kPagesPerMb;
+  uint64_t floor_pages = static_cast<uint64_t>(
+      std::ceil(kFloor * static_cast<double>(kMb) / kPageBytes));
+  uint64_t others = (kModulesMb + kScriptsMb) * kPagesPerMb;
   sizes["image"].file_pages = limit - others - floor_pages;
   EXPECT_THAT(Check({guest}, sizes, kFloor).failures, IsEmpty());
   sizes["image"].file_pages += 1;
@@ -125,13 +134,14 @@ TEST(CheckMargins, JustBelowTheFloorFailsAndNamesTheTarget) {
 
 TEST(CheckMargins, MoreMemoryRaisesTheLimitByHalfOfWhatItAddsLessOverhead) {
   uint64_t at_256 = LimitPages(MakeGuest("//t:a", kMem256), kSizes);
-  uint64_t at_320 = LimitPages(MakeGuest("//t:a", 320), kSizes);
+  uint64_t at_320 = LimitPages(MakeGuest("//t:a", kMem320), kSizes);
   // 64 MiB is 16384 pages, of which 512 more are the kernel's own.
   EXPECT_EQ(at_320 - at_256, (16384 - (12018 - 11506)) / 2);
 }
 
 TEST(CheckMargins, AGuestWhoseMemoryWasNotMeasuredFailsWithoutARow) {
-  Report report = Check({MakeGuest("//t:small", 192)}, kSizes, kFloor);
+  Report report =
+      Check({MakeGuest("//t:small", kMemUnmeasured)}, kSizes, kFloor);
   EXPECT_THAT(report.rows, IsEmpty());
   ASSERT_THAT(report.failures, SizeIs(1));
   EXPECT_THAT(report.failures[0], HasSubstr("//t:small"));
@@ -216,8 +226,8 @@ TEST(CheckMargins, TwoTargetsSharingAnArchiveAreEachCounted) {
 
 TEST(CheckMargins, TheRowsAreTheNearestFirst) {
   Report report =
-      Check({MakeGuest("//t:roomy", 512), MakeGuest("//t:tight", kMem256),
-             MakeGuest("//t:mid", 300)},
+      Check({MakeGuest("//t:roomy", kMem512), MakeGuest("//t:tight", kMem256),
+             MakeGuest("//t:mid", kMem300)},
             kSizes, kFloor);
   ASSERT_THAT(report.rows, SizeIs(3));
   EXPECT_EQ(report.rows[0].target, "//t:tight");

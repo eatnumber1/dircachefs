@@ -7,6 +7,7 @@
 // the diff printed. Without this, a reducer that dropped everything would
 // pass every golden of an empty trace. Runs under the declared busybox.
 // Environment, from BUILD.bazel: BUSYBOX, LIB_SH, STRACE_LIB.
+#include <exception>
 #include <optional>
 #include <string>
 #include <utility>
@@ -14,18 +15,17 @@
 
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
-#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/busybox_shell.h"
-#include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/test_environment_value.h"
 
 namespace dcfs {
 namespace {
 
-using ::dcfs::testonly::EnvironmentValueOfThisProcess;
+using ::dcfs::testonly::TestEnvironmentValue;
 
 using ::testing::Eq;
 using ::testing::HasSubstr;
@@ -113,7 +113,7 @@ class StraceLibTest : public testing::Test {
   }
 
   void Write(const std::string &name, const std::string &contents) {
-    ASSERT_THAT(shell_->WriteFile(name, contents), absl_testing::IsOk());
+    ASSERT_THAT(Shell().WriteFile(name, contents), absl_testing::IsOk());
   }
 
   // Runs `body` in the work directory after sourcing guest/lib.sh quietly and
@@ -121,18 +121,18 @@ class StraceLibTest : public testing::Test {
   std::string Run(const std::string &body,
                   const std::vector<std::pair<std::string, std::string>>
                       &environment = {}) {
-    absl::StatusOr<std::string> out = shell_->Output(
-        absl::StrCat(R"(
+    absl::StatusOr<std::string> out =
+        Shell().Output(absl::StrCat(R"(
 FAILED=0
 . "$1" >/dev/null 2>&1 || true
 FAILED=0
 . "$2"
 cd "$3"
 )",
-                     body),
-        {EnvironmentValueOfThisProcess("LIB_SH"),
-         EnvironmentValueOfThisProcess("STRACE_LIB"), shell_->work()},
-        environment);
+                                    body),
+                       {TestEnvironmentValue("LIB_SH"),
+                        TestEnvironmentValue("STRACE_LIB"), Shell().work()},
+                       environment);
     EXPECT_THAT(out, absl_testing::IsOk());
     return out.ok() ? *out : "";
   }
@@ -147,6 +147,12 @@ strace_backing <"$STRACE_DIR/op.all" >"$STRACE_DIR/op.trace"
 strace_counts <"$STRACE_DIR/op.all" >"$STRACE_DIR/op.counts"
 cp raw "$STRACE_DIR/op.raw"
 )";
+
+  // The shell SetUp made; the tests do not run if it failed.
+  testonly::BusyboxShell &Shell() {
+    if (!shell_.has_value()) std::terminate();
+    return *shell_;
+  }
 
   std::optional<testonly::BusyboxShell> shell_;
 };

@@ -5,6 +5,7 @@
 // run nowhere, and the runner judges only the codes a guest asks for.
 // Environment, from BUILD.bazel: PYNFS_LIST, PYNFS_BASELINE, PYNFS_SHARDS,
 // PYNFS_SHARD_ARGS.
+#include <cstddef>
 #include <fstream>
 #include <set>
 #include <string>
@@ -15,18 +16,18 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "gtest/gtest.h"
-#include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/test_environment_value.h"
 
 namespace dcfs {
 namespace {
 
-using ::dcfs::testonly::EnvironmentValueOfThisProcess;
+using ::dcfs::testonly::TestEnvironmentValue;
 
 // The codes of the checked-in list: its lines but the blank ones and the
 // comments (third_party/pynfs/pynfs_tests.cc:ParsePynfsTestList).
 std::set<std::string> ListedCodes() {
   std::set<std::string> codes;
-  std::ifstream list(EnvironmentValueOfThisProcess("PYNFS_LIST"));
+  std::ifstream list(TestEnvironmentValue("PYNFS_LIST"));
   std::string line;
   while (std::getline(list, line)) {
     if (!line.empty() && line[0] != '#') codes.insert(line);
@@ -37,10 +38,10 @@ std::set<std::string> ListedCodes() {
 TEST(PynfsShardsTest, EveryListedCodeIsInExactlyOneShard) {
   std::set<std::string> listed = ListedCodes();
   ASSERT_FALSE(listed.empty())
-      << "no code read from " << EnvironmentValueOfThisProcess("PYNFS_LIST");
+      << "no code read from " << TestEnvironmentValue("PYNFS_LIST");
   std::set<std::string> sharded;
   for (std::string_view shard :
-       absl::StrSplit(EnvironmentValueOfThisProcess("PYNFS_SHARDS"), ';')) {
+       absl::StrSplit(TestEnvironmentValue("PYNFS_SHARDS"), ';')) {
     EXPECT_FALSE(shard.empty()) << "a shard with no code runs the whole list";
     for (std::string_view code : absl::StrSplit(shard, ',')) {
       EXPECT_TRUE(sharded.emplace(code).second) << code << " is in two shards";
@@ -56,7 +57,7 @@ TEST(PynfsShardsTest, EveryListedCodeIsInExactlyOneShard) {
 // failure when it came back.
 TEST(PynfsShardsTest, EveryBaselineEntryIsOfAListedCode) {
   std::set<std::string> listed = ListedCodes();
-  std::ifstream baseline(EnvironmentValueOfThisProcess("PYNFS_BASELINE"));
+  std::ifstream baseline(TestEnvironmentValue("PYNFS_BASELINE"));
   std::string line;
   int entries = 0;
   while (std::getline(baseline, line)) {
@@ -69,14 +70,14 @@ TEST(PynfsShardsTest, EveryBaselineEntryIsOfAListedCode) {
     ++entries;
   }
   EXPECT_GT(entries, 0) << "no entry read from "
-                        << EnvironmentValueOfThisProcess("PYNFS_BASELINE");
+                        << TestEnvironmentValue("PYNFS_BASELINE");
 }
 
 TEST(PynfsShardsTest, EachGuestIsGivenItsShardsCodes) {
   std::vector<std::string> shards =
-      absl::StrSplit(EnvironmentValueOfThisProcess("PYNFS_SHARDS"), ';');
+      absl::StrSplit(TestEnvironmentValue("PYNFS_SHARDS"), ';');
   std::vector<std::string> args =
-      absl::StrSplit(EnvironmentValueOfThisProcess("PYNFS_SHARD_ARGS"), '\n');
+      absl::StrSplit(TestEnvironmentValue("PYNFS_SHARD_ARGS"), '\n');
   ASSERT_EQ(args.size(), shards.size());
   for (size_t i = 0; i < shards.size(); ++i) {
     // The word ends at the quote that closes the --cmdline argument, which

@@ -55,6 +55,7 @@ constexpr uint64_t kStamp100 = 100;
 
 // The deltas and stamps of the time records the tests build.
 constexpr uint32_t kExtendDelta = 7;
+constexpr uint32_t kDiscardedPaddingDelta = 5;
 constexpr uint32_t kShortExtendDelta = 3;
 constexpr uint32_t kDiscardedExtendDelta = 4;
 constexpr uint32_t kStampLow27 = 9;
@@ -125,8 +126,11 @@ TEST(FlightDecoderTest, ALongEventCarriesItsLengthInTheFirstWord) {
 
 TEST(FlightDecoderTest, PaddingWithADeltaIsSkippedAndKeepsTheStamp) {
   std::string records = PrintEvent(0, "first\n\0\0"sv);
-  PutU32(records,
-         Header(kPadding, 5));  // a discarded event: PADDING, delta != 0
+  PutU32(
+      records,
+      Header(
+          kPadding,
+          kDiscardedPaddingDelta));  // a discarded event: PADDING, delta != 0
   // array[0] is everything after the 4-byte header, itself included
   // (ring_buffer.c:3645-3650): its own 4 bytes and 8 more.
   PutU32(records, kPaddingLength);

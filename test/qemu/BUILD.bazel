@@ -3237,7 +3237,7 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        ":environment_of_this_process",
+        ":test_environment_value",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -4135,7 +4135,32 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        ":environment_of_this_process",
+        ":test_environment_value",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "fake_exit_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["fake_exit_test.cc"],
+    data = [
+        ":fake_qemu",
+        ":fake_timeout",
+    ],
+    env = {
+        "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "FAKE_TIMEOUT": "$(rootpath :fake_timeout)",
+    },
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":spawn",
+        ":test_environment_value",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -4848,7 +4873,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
-        ":environment_of_this_process",
+        ":test_environment_value",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -4942,7 +4967,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
-        ":environment_of_this_process",
+        ":test_environment_value",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -5483,8 +5508,8 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
-        ":environment_of_this_process",
         ":spawn",
+        ":test_environment_value",
         "@absl//absl/status:statusor",
         "@googletest//:gtest_main",
     ],
@@ -5568,7 +5593,10 @@ cc_test(
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [
+        ":spawn",
+        ":test_environment_value",
         "@absl//absl/algorithm:container",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
@@ -5597,7 +5625,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
-        ":environment_of_this_process",
+        ":test_environment_value",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -6030,9 +6058,11 @@ cc_test(
         "LTP_MODULES_GZ": "$(location %s)" % LTP_LOCKS_MODULES_ARCHIVE,
     },
     deps = [
+        ":environment",
+        ":environment_of_this_process",
         ":ltp_case_name",
         "@absl//absl/algorithm:container",
-        "@absl//absl/base:nullability",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
         "@googletest//:gtest_main",
@@ -6594,6 +6624,7 @@ cc_test(
     deps = [
         ":cpio_newc",
         ":guest_closure",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@googletest//:gtest_main",
@@ -6719,6 +6750,18 @@ cc_library(
     deps = ["@absl//absl/strings"],
 )
 
+# A test's variable, from the environment it started with.
+cc_library(
+    name = "test_environment_value",
+    testonly = 1,
+    hdrs = ["test_environment_value.h"],
+    deps = [
+        ":environment_of_this_process",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+    ],
+)
+
 # The environment this process was started with, for a test that builds the
 # child's from it.
 cc_library(
@@ -6741,6 +6784,9 @@ qemu_cc_test(
     deps = [
         ":environment",
         ":environment_of_this_process",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "//dcfs/testonly:assert_ok_and_assign",
         "@googletest//:gtest_main",
     ],
@@ -6874,7 +6920,12 @@ cc_binary(
     linkstatic = True,
     target_compatible_with = NOT_COVERAGE_COMPATIBLE,
     visibility = ["//visibility:public"],
-    deps = [":uml_boot_marker"],
+    deps = [
+        ":uml_boot_marker",
+        "//dcfs:syscalls_process",
+        "@absl//absl/status",
+        "@absl//absl/strings:str_format",
+    ],
 )
 
 qemu_cc_test(
@@ -7011,6 +7062,7 @@ cc_test(
     deps = [
         ":cpio_newc",
         ":tmpfs_pages",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

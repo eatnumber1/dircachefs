@@ -6,9 +6,11 @@
 // WAL writeback never torn) fails here, on the host, not silently in the
 // guest. Environment, from BUILD.bazel: BUSYBOX, DURABILITY_LIB.
 #include <cstddef>
+#include <exception>
 #include <optional>
 #include <regex>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -22,12 +24,12 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/busybox_shell.h"
-#include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/test_environment_value.h"
 
 namespace dcfs {
 namespace {
 
-using ::dcfs::testonly::EnvironmentValueOfThisProcess;
+using ::dcfs::testonly::TestEnvironmentValue;
 
 using ::testing::Contains;
 using ::testing::Eq;
@@ -64,6 +66,13 @@ constexpr char kEntries4k[] =
 
 // What epoch_states printed: the first line "COV <fua> <ordinary> <subsets>
 // <taken> <exhaustive|sampled> <torn>" split into fields, and the states.
+// The fields of the COV line, counted from the word COV itself.
+constexpr size_t kCovSubsets = 3;
+constexpr size_t kCovTaken = 4;
+constexpr size_t kCovMode = 5;
+constexpr size_t kCovTorn = 6;
+constexpr size_t kCovFields = 7;
+
 struct States {
   std::vector<std::string> cov;
   std::vector<std::string> lines;
@@ -80,13 +89,12 @@ class SqliteDurabilityLibTest : public testing::Test {
   // epoch_states over `entries` with the arguments after the file name.
   States EpochStates(const std::string &entries,
                      const std::vector<std::string> &arguments) {
-    EXPECT_THAT(shell_->WriteFile("entries", entries), absl_testing::IsOk());
-    std::vector<std::string> args = {
-        EnvironmentValueOfThisProcess("DURABILITY_LIB"),
-        shell_->Path("entries")};
+    EXPECT_THAT(Shell().WriteFile("entries", entries), absl_testing::IsOk());
+    std::vector<std::string> args = {TestEnvironmentValue("DURABILITY_LIB"),
+                                     Shell().Path("entries")};
     args.insert(args.end(), arguments.begin(), arguments.end());
     absl::StatusOr<std::string> out =
-        shell_->Output(". \"$1\"\nshift\nepoch_states \"$@\"\n", args);
+        Shell().Output(". \"$1\"\nshift\nepoch_states \"$@\"\n", args);
     EXPECT_THAT(out, absl_testing::IsOk());
     States states;
     if (!out.ok()) return states;
@@ -102,9 +110,16 @@ class SqliteDurabilityLibTest : public testing::Test {
   static size_t Count(const std::vector<std::string> &lines,
                       const std::string &prefix) {
     size_t n = 0;
-    for (const std::string &line : lines)
+    for (const std::string &line : lines) {
       n += static_cast<size_t>(absl::StartsWith(line, prefix));
+    }
     return n;
+  }
+
+  // The shell SetUp made; the tests do not run if it failed.
+  testonly::BusyboxShell &Shell() {
+    if (!shell_.has_value()) std::terminate();
+    return *shell_;
   }
 
   std::optional<testonly::BusyboxShell> shell_;
@@ -115,19 +130,19 @@ const std::vector<std::string> kWide = {"10", "16", "100", "1", "64", "8"};
 
 TEST_F(SqliteDurabilityLibTest, TwoFuaThreeOrdinarySixSubsetsAllTaken) {
   States states = EpochStates(kEntries, kWide);
-  ASSERT_THAT(states.cov, testing::SizeIs(7));
+  ASSERT_THAT(states.cov, testing::SizeIs(kCovFields));
   // COV, fua writes, ordinary writes, subsets, then the mode.
   EXPECT_THAT(
       absl::StrCat(states.cov[0], " ", states.cov[1], " ", states.cov[2], " ",
-                   states.cov[3], " ", states.cov[5]),
+                   states.cov[kCovSubsets], " ", states.cov[kCovMode]),
       Eq("COV 2 3 6 exhaustive"));
 }
 
 TEST_F(SqliteDurabilityLibTest, EveryStateHoldsOnlyTheEpochsWrites) {
   States states = EpochStates(kEntries, kWide);
-  ASSERT_THAT(states.cov, testing::SizeIs(7));
+  ASSERT_THAT(states.cov, testing::SizeIs(kCovFields));
   size_t taken = 0;
-  ASSERT_TRUE(absl::SimpleAtoi(states.cov[4], &taken));
+  ASSERT_TRUE(absl::SimpleAtoi(states.cov[kCovTaken], &taken));
   EXPECT_THAT(states.lines, testing::SizeIs(taken))
       << "COV says " << taken << " states";
   // A write outside the epoch (9, 16, 17) or the mark (11) in a state.
@@ -140,8 +155,8 @@ TEST_F(SqliteDurabilityLibTest, EveryStateHoldsOnlyTheEpochsWrites) {
 
 TEST_F(SqliteDurabilityLibTest, EveryOrdinaryWriteOfSeveralBlocksIsTorn) {
   States states = EpochStates(kEntries, kWide);
-  ASSERT_THAT(states.cov, testing::SizeIs(7));
-  for (const char *cut :
+  ASSERT_THAT(states.cov, testing::SizeIs(kCovFields));
+  for (std::string_view cut :
        {"12:0-8", "12:0-16", "12:16-24", "12:8-24", "15:0-8", "15:8-16"}) {
     EXPECT_THAT(states.lines,
                 Contains(testing::EndsWith(absl::StrCat(" ", cut))))
@@ -149,7 +164,7 @@ TEST_F(SqliteDurabilityLibTest, EveryOrdinaryWriteOfSeveralBlocksIsTorn) {
         << ": the first ordinary write too must be torn";
   }
   size_t torn = 0;
-  ASSERT_TRUE(absl::SimpleAtoi(states.cov[6], &torn));
+  ASSERT_TRUE(absl::SimpleAtoi(states.cov[kCovTorn], &torn));
   EXPECT_THAT(Count(states.lines, "tear"), Eq(torn))
       << "COV says " << torn << " torn states";
   for (const std::string &line : states.lines) {
@@ -161,7 +176,7 @@ TEST_F(SqliteDurabilityLibTest, EveryOrdinaryWriteOfSeveralBlocksIsTorn) {
 
 TEST_F(SqliteDurabilityLibTest, FuaPrefixesAndSubsetsWithAllFuaWrites) {
   States states = EpochStates(kEntries, kWide);
-  for (const char *want :
+  for (std::string_view want :
        {"fua 10", "fua 10 14", "subset 10 14 12", "subset 10 14 13 15"}) {
     EXPECT_THAT(states.lines, Contains(Eq(want)))
         << "no state '" << want << "'";
@@ -171,12 +186,13 @@ TEST_F(SqliteDurabilityLibTest, FuaPrefixesAndSubsetsWithAllFuaWrites) {
 TEST_F(SqliteDurabilityLibTest,
        ASampledEpochStaysWithinItsShareAndTearsTheFirst) {
   States states = EpochStates(kEntries, {"10", "16", "4", "1", "2", "8"});
-  ASSERT_THAT(states.cov, testing::SizeIs(7));
-  EXPECT_THAT(states.cov[5], Eq("sampled")) << "a share of 4 did not sample";
+  ASSERT_THAT(states.cov, testing::SizeIs(kCovFields));
+  EXPECT_THAT(states.cov[kCovMode], Eq("sampled"))
+      << "a share of 4 did not sample";
   size_t taken = 0;
-  ASSERT_TRUE(absl::SimpleAtoi(states.cov[4], &taken));
+  ASSERT_TRUE(absl::SimpleAtoi(states.cov[kCovTaken], &taken));
   EXPECT_LE(taken, 4u) << "a share of 4 took " << taken << " states ("
-                       << states.cov[6] << " torn)";
+                       << states.cov[kCovTorn] << " torn)";
   bool tore_first = false;
   for (const std::string &line : states.lines) {
     tore_first |= absl::StrContains(line, " 12:");
@@ -187,7 +203,8 @@ TEST_F(SqliteDurabilityLibTest,
 
 TEST_F(SqliteDurabilityLibTest, TearsFollowTheLogsSectorSize) {
   States states = EpochStates(kEntries4k, {"10", "16", "100", "1", "64", "1"});
-  for (const char *cut : {"12:0-1", "12:2-3", "12:1-3", "15:0-1", "15:1-2"}) {
+  for (std::string_view cut :
+       {"12:0-1", "12:2-3", "12:1-3", "15:0-1", "15:1-2"}) {
     EXPECT_THAT(states.lines,
                 Contains(testing::EndsWith(absl::StrCat(" ", cut))))
         << "4 KiB sectors: no torn state for " << cut;
