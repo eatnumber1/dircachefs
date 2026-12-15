@@ -70,6 +70,13 @@ std::string InvocationLink(std::string_view output);
 std::vector<std::string> LogTail(std::string_view target,
                                  std::string_view output);
 
+// The failing verdict lines (tools/verdict_lines.h) of the log of `target` in
+// `output`, as LogTail finds it: each once, without colour, in order, the
+// first 30 and then `... and N more`. Empty if the log has none, so a log
+// whose failure is not a verdict line shows only its tail.
+std::vector<std::string> FailingVerdicts(std::string_view target,
+                                         std::string_view output);
+
 // Whether a line of Bazel's output is one a reader needs to find a refusal.
 bool IsShownLine(std::string_view line);
 

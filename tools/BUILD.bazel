@@ -1006,6 +1006,7 @@ cc_library(
     hdrs = ["history_gate.h"],
     deps = [
         ":command_runner",
+        ":verdict_lines",
         "@absl//absl/algorithm:container",
         "@absl//absl/strings",
     ],
@@ -1759,6 +1760,26 @@ py_test(
     deps = [":noisy_report_lib"],
 )
 
+# What a line of a test's log says about its verdict (verdict_lines.h), for
+# the noisy job below and the history gate, which shows a failing test's
+# failing verdict lines.
+cc_library(
+    name = "verdict_lines",
+    srcs = ["verdict_lines.cc"],
+    hdrs = ["verdict_lines.h"],
+)
+
+cc_test(
+    name = "verdict_lines_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["verdict_lines_test.cc"],
+    deps = [
+        ":verdict_lines",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The noisy job's determinism check (noisy_verdicts.h): the runs of one test
 # target print the same verdicts, or the job fails.
 cc_library(
@@ -1767,6 +1788,7 @@ cc_library(
     srcs = ["noisy_verdicts.cc"],
     hdrs = ["noisy_verdicts.h"],
     deps = [
+        ":verdict_lines",
         "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",

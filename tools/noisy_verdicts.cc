@@ -16,6 +16,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/testonly/files.h"
+#include "tools/verdict_lines.h"
 
 namespace dcfs::noisy_verdicts {
 namespace {
@@ -24,24 +25,6 @@ namespace {
 constexpr size_t kLinesPerRun = 5;
 // A target needs this many runs to be compared with itself.
 constexpr size_t kLeastRuns = 2;
-
-// What counts as a verdict (the TEST/xfstests/gtest/TAP lines of the guest
-// tests, trace_validate.sh's summary, run-qemu.sh's result and kill lines,
-// ALL-TESTS-PASSED and the expected-oops line).
-const std::regex &Verdict() {
-  static const std::regex kVerdict(
-      R"(^(TEST \S+ (PASS|FAIL|SKIP|DISABLED)|xfstests: \S+ (pass|fail|notrun)|)"
-      R"(\[ +(OK|FAILED|SKIPPED) +\] |ok \d+|not ok \d+|PASS:|FAIL:|)"
-      R"(trace_validate\.sh: (\d+ valid|PASS|FAIL|rejected:)|)"
-      R"(== RESULT: (PASS|FAIL|HANG-SUSPECTED)|run-qemu\.sh: QEMU killed at ')"
-      R"(|ALL-TESTS-PASSED$|run-qemu\.sh: the guest's kernel oops is expected))");
-  return kVerdict;
-}
-
-const std::regex &Colour() {
-  static const std::regex kColour("\x1b\\[[0-9;]*m");
-  return kColour;
-}
 
 // What differs between runs of a correct test, each replaced by `<t>`.
 const std::regex &Varying() {
@@ -164,9 +147,8 @@ absl::StatusOr<RunGroups> Groups(std::string_view root) {
 std::vector<std::string> VerdictLines(std::string_view log) {
   std::vector<std::string> out;
   for (std::string_view raw : absl::StrSplit(log, '\n')) {
-    std::string line = Without(
-        std::regex_replace(std::string(raw), Colour(), ""), kLoadStarved);
-    if (!std::regex_search(line, Verdict())) continue;
+    std::string line = Without(verdict_lines::WithoutColour(raw), kLoadStarved);
+    if (!verdict_lines::IsVerdict(line)) continue;
     out.push_back(std::regex_replace(line, Varying(), "<t>"));
   }
   absl::c_sort(out);

@@ -1004,6 +1004,13 @@ void Gate::TakeFailures(const std::string &output) {
     failures_.push_back(
         absl::StrCat("AFTER: ", target, " fails at ", Short(tip_),
                      link.empty() ? "" : absl::StrCat(" (", link, ")")));
+    std::vector<std::string> verdicts = hg::FailingVerdicts(target, output);
+    if (!verdicts.empty()) {
+      Warn(
+          absl::StrCat("history gate: the failing verdict lines of the log of ",
+                       target, ":"));
+      for (const std::string &line : verdicts) Warn(absl::StrCat("  ", line));
+    }
     std::vector<std::string> tail = hg::LogTail(target, output);
     if (tail.empty()) continue;
     Warn(absl::StrCat("history gate: the last lines of the log of ", target,

@@ -537,6 +537,58 @@ TEST_F(HistoryGateTest, CachedPassesAreCountedAndFailuresRefuse) {
       << "a stub-judged pass was recorded";
 }
 
+// The failing case can be far above the last lines of a failing test's log (a
+// guest test's log ends with the harness's summary): its failing verdict lines
+// are shown first, each once.
+TEST_F(HistoryGateTest, AFailingTestsFailingVerdictLinesAreShownBeforeItsTail) {
+  Branch("clean", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  std::string log =
+      "TEST generic/001 FAIL\n\x1b[31mnot ok 2 - rename\x1b[0m\n"
+      "TEST generic/001 FAIL\n";
+  for (int line = 0; line < 40; ++line) {
+    absl::StrAppend(&log, "step ", line, "\n");
+  }
+  absl::StrAppend(&log, "run-qemu.sh: ERROR: failed");
+  Result run = Gate({base_, "HEAD"}, {{"TREE_FAIL", "//tools:x_test"},
+                                      {"TREE_STATUS", "3"},
+                                      {"FAKE_TEST_LOG", log}});
+  EXPECT_EQ(run.code, 1) << run.out;
+  size_t verdicts = run.out.find(
+      "the failing verdict lines of the log of //tools:x_test:\n"
+      "  TEST generic/001 FAIL\n  not ok 2 - rename\n"
+      "  run-qemu.sh: ERROR: failed\n");
+  size_t tail = run.out.find("the last lines of the log of //tools:x_test:");
+  EXPECT_NE(verdicts, std::string::npos) << run.out;
+  EXPECT_LT(verdicts, tail);
+  EXPECT_EQ(Count(run.out, "TEST generic/001 FAIL"), 1u)
+      << "a repeat was shown again, or the tail reached the early line";
+}
+
+TEST_F(HistoryGateTest,
+       TheFailingVerdictLinesAreCappedAndOnlyFailuresHaveThem) {
+  Branch("clean", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  std::string many;
+  for (int n = 1; n <= 35; ++n) absl::StrAppend(&many, "not ok ", n, "\n");
+  Result run = Gate({base_, "HEAD"}, {{"TREE_FAIL", "//tools:x_test"},
+                                      {"TREE_STATUS", "3"},
+                                      {"FAKE_TEST_LOG", many}});
+  EXPECT_THAT(run.out, HasSubstr("  not ok 30\n"));
+  EXPECT_THAT(run.out, HasSubstr("  ... and 5 more\n"));
+  // A failure that prints no verdict line has only its tail, and a passing
+  // test's log is not shown.
+  run = Gate({base_, "HEAD"}, {{"TREE_FAIL", "//tools:x_test"},
+                               {"TREE_STATUS", "3"},
+                               {"FAKE_TEST_LOG", "assert failed: 3 != 4"}});
+  EXPECT_THAT(run.out, HasSubstr("the last lines of the log of"));
+  EXPECT_THAT(run.out, Not(HasSubstr("failing verdict lines")));
+  run = Gate({base_, "HEAD"},
+             {{"TREE_PASSED", "//x:a_test"}, {"FAKE_TEST_LOG", "not ok 1\n"}});
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(run.out, Not(HasSubstr("failing verdict lines")));
+}
+
 // An expected-failures list is read by the weakens check (F1520): a commit
 // that adds a test to it is refused without a `Weakens:` trailer and passes
 // with one, and one that removes a test from it needs none. The real tool

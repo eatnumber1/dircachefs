@@ -18,6 +18,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "tools/command_runner.h"
+#include "tools/verdict_lines.h"
 
 namespace dcfs::history_gate {
 namespace {
@@ -30,6 +31,9 @@ constexpr std::array<std::string_view, 5> kNeeds = {
 // How many lines of a failing test's log the gate shows: chosen, enough for
 // the assertion that failed and what led to it.
 constexpr size_t kLogTailLines = 20;
+// How many failing verdict lines of a log the gate shows: chosen, a page of
+// them, so that a test that fails many cases still names the first ones.
+constexpr size_t kVerdictLines = 30;
 // Seconds over which a test is listed as slow: a report only, chosen.
 constexpr double kSlowSeconds = 300;
 
@@ -199,8 +203,12 @@ std::string InvocationLink(std::string_view output) {
   return link;
 }
 
-std::vector<std::string> LogTail(std::string_view target,
-                                 std::string_view output) {
+namespace {
+
+// The lines of the log of `target` in `output` (the last attempt): between a
+// `Test output for` line and a rule of = signs.
+std::vector<std::string> LogLines(std::string_view target,
+                                  std::string_view output) {
   std::string header =
       absl::StrCat("==================== Test output for ", target);
   std::vector<std::string> lines;
@@ -220,10 +228,35 @@ std::vector<std::string> LogTail(std::string_view target,
     }
     if (inside) lines.emplace_back(line);
   }
+  return lines;
+}
+
+}  // namespace
+
+std::vector<std::string> LogTail(std::string_view target,
+                                 std::string_view output) {
+  std::vector<std::string> lines = LogLines(target, output);
   if (lines.size() > kLogTailLines) {
     lines.erase(lines.begin(), lines.end() - kLogTailLines);
   }
   return lines;
+}
+
+std::vector<std::string> FailingVerdicts(std::string_view target,
+                                         std::string_view output) {
+  std::vector<std::string> found;
+  for (const std::string &raw : LogLines(target, output)) {
+    std::string line = verdict_lines::WithoutColour(raw);
+    if (verdict_lines::IsFailure(line) && !absl::c_linear_search(found, line)) {
+      found.push_back(std::move(line));
+    }
+  }
+  if (found.size() > kVerdictLines) {
+    size_t more = found.size() - kVerdictLines;
+    found.resize(kVerdictLines);
+    found.push_back(absl::StrCat("... and ", more, " more"));
+  }
+  return found;
 }
 
 bool IsShownLine(std::string_view line) {
