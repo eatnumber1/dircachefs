@@ -1322,8 +1322,8 @@ bool Gate::MeasureCoverage(const std::vector<std::string> &tests,
     for (const std::string &line : SplitLines(output)) {
       if (hg::IsShownLine(line)) Warn(line);
     }
-    return NoKey(output) &&
-           Die(absl::StrCat(kCoverageNoVerdict, " (bazel exit ", code, ")"));
+    if (!NoKey(output)) return false;
+    return Die(absl::StrCat(kCoverageNoVerdict, " (bazel exit ", code, ")"));
   }
   absl::StatusOr<std::string> path = BazelOutput({"info", "output_path"});
   if (!path.ok()) {

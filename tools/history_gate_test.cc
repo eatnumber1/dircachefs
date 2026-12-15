@@ -885,6 +885,10 @@ class FakeBazelBuildsTest : public HistoryGateTest {
     Branch("fakebazel", base_);
     Put("tools/agents/bazel_gate.py",
         history_gate_fixtures::kBazelGateOfBuilds);
+    // The fake of the builds answers the queries and the coverage run as the
+    // fake of the tests does.
+    Put("tools/agents/bazel_gate_tests.py",
+        history_gate_fixtures::kBazelGateOfTests);
     Put(".gitignore", "out/\n");
     Change("a fake Bazel", [&] {});
     fakebase_ = Rev("HEAD");
@@ -1098,6 +1102,78 @@ TEST_F(FakeBazelBuildsTest, AToolThatCannotBeBuiltIsNoVerdict) {
   Run("rm", {absl::StrCat(fake_, "/commit_subjects")});
   Expect(2, "cannot build //tools:commit_subjects at", {fakebase_, "HEAD"},
          Built());
+}
+
+// A range that changes a C++ file of tools/ also builds the diff-coverage
+// check, a tool with a directory (//tools/diff_coverage:check), at BASE.
+class BuiltCheckTest : public FakeBazelBuildsTest {
+ protected:
+  void SetUp() override {
+    FakeBazelBuildsTest::SetUp();
+    Run("mkdir", {absl::StrCat(fake_, "/diff_coverage")});
+    Run("ln", {"-s", PathFromEnv("FIXTURE"),
+               absl::StrCat(fake_, "/diff_coverage/check")});
+    Change("a widget", [&] {
+      Put("tools/widget.cc", "int Widget() { return 1; }\n");
+      Run("git", {"rm", "-q", "README.md"});
+    });
+    tip_ = Rev("HEAD");
+  }
+
+  Vars Judged(const Vars &extra = {}) const {
+    Vars vars =
+        Built({{"FAKE_RDEPS", "//tools:widget.cc=//tools:widget_test"}});
+    for (const auto &entry : extra) vars.push_back(entry);
+    return vars;
+  }
+
+  std::string tip_;
+};
+
+TEST_F(BuiltCheckTest, TheCheckIsBuiltAtBaseAndRunOverTheTipsReport) {
+  Remove({absl::StrCat(root_, "/fake.env"), absl::StrCat(root_, "/fake.head")});
+  Result run = Expect(0, "judged tools/widget.cc", {fakebase_, "HEAD"},
+                      Judged({{"DIFF_COVERAGE_EXIT", "0"}}));
+  EXPECT_THAT(ReadOrEmpty(absl::StrCat(root_, "/fake.env")),
+              HasSubstr("diff_coverage/check unset remote\n"));
+  // The four tools and the check were all built with BASE checked out.
+  EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.head")), fakebase_),
+            5u);
+  // The coverage run and the check ran at TIP again, over its changed file.
+  EXPECT_THAT(Log(".coverage"), HasSubstr(tip_));
+  EXPECT_THAT(Log(".diffcov"), HasSubstr(absl::StrCat("--base=", fakebase_)));
+  EXPECT_THAT(Log(".diffcov"), HasSubstr("--prefix=tools/widget.cc"));
+}
+
+TEST_F(BuiltCheckTest, ACheckThatCannotBeBuiltIsNoVerdict) {
+  Run("rm", {absl::StrCat(fake_, "/diff_coverage/check")});
+  Expect(2, "cannot build //tools/diff_coverage:check at", {fakebase_, "HEAD"},
+         Judged());
+}
+
+TEST_F(BuiltCheckTest, AScriptOfAnotherShapeIsNoVerdict) {
+  Expect(2,
+         "cannot read the script bazel wrote for //tools/diff_coverage:check",
+         {fakebase_, "HEAD"},
+         Judged({{"FAKE_BAD_SCRIPT", "diff_coverage/check"}}));
+}
+
+// Building the check leaves a file at BASE that TIP also has: TIP cannot be
+// checked out again, which ends the gate, and with it the checkout is left on
+// the commit the gate was at.
+TEST_F(BuiltCheckTest, ATipThatCannotBeCheckedOutAgainIsNoVerdict) {
+  Result run = Gate(
+      {fakebase_, "HEAD"},
+      Judged({{"FAKE_STRAY_BUILD", "diff_coverage/check=tools/widget.cc"}}));
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out, HasSubstr(absl::StrCat("cannot check out ", tip_)));
+}
+
+// A query leaves a file at TIP that BASE tracks: BASE cannot be checked out
+// to build the check.
+TEST_F(BuiltCheckTest, ABaseThatCannotBeCheckedOutIsNoVerdict) {
+  Expect(2, absl::StrCat("cannot check out ", fakebase_), {fakebase_, "HEAD"},
+         Judged({{"FAKE_QUERY_STRAY", "README.md"}}));
 }
 
 // The hook: nothing is guarded until the checkout opts in.
@@ -1729,10 +1805,137 @@ TEST_F(DiffCoverageTest, AMeasurementThatCouldNotBeMadeLeavesTheRangeToAfter) {
   }
 }
 
+// The lines Bazel shows of a failed coverage run are the gate's to show too,
+// the rest of what it printed is not.
 TEST_F(DiffCoverageTest, AnyOtherBazelFailureOfTheCoverageRunIsNoVerdict) {
   ChangeWidget();
-  Expect(2, "the coverage run gave no verdict", {base_, "HEAD"},
-         Dependents("//tools:widget_test", {{"FAKE_COVERAGE_STATUS", "1"}}));
+  Result run = Expect(
+      2, "the coverage run gave no verdict (bazel exit 1)", {base_, "HEAD"},
+      Dependents("//tools:widget_test",
+                 {{"FAKE_COVERAGE_STATUS", "1"},
+                  {"FAKE_COVERAGE_OUT",
+                   "ERROR: the build failed\nnoise nobody needs"}}));
+  EXPECT_THAT(run.out, HasSubstr("ERROR: the build failed"));
+  EXPECT_THAT(run.out, Not(HasSubstr("noise nobody needs")));
+}
+
+// A machine with no BuildBuddy key says what to do, unless Bazel runs here.
+TEST_F(DiffCoverageTest, ACoverageRunWithoutAKeyNamesTheRemedy) {
+  ChangeWidget();
+  Vars no_key =
+      Dependents("//tools:widget_test",
+                 {{"FAKE_COVERAGE_STATUS", "1"},
+                  {"FAKE_COVERAGE_OUT", "PERMISSION_DENIED: Missing API key"}});
+  Expect(2, "no BuildBuddy key: run with --local", {base_, "HEAD"}, no_key);
+  Result local = Gate({"--local", base_, "HEAD"}, no_key);
+  EXPECT_EQ(local.code, 2) << local.out;
+  EXPECT_THAT(local.out,
+              HasSubstr("the coverage run gave no verdict (bazel exit 1)"));
+}
+
+TEST_F(DiffCoverageTest, AnOutputPathBazelCannotNameIsNoVerdict) {
+  ChangeWidget();
+  Expect(2, "the coverage run gave no verdict (INTERNAL: bazel exit ",
+         {base_, "HEAD"},
+         Dependents("//tools:widget_test", {{"FAKE_INFO_STATUS", "1"}}));
+}
+
+// A PATH whose only python3 is one that removes itself once a query (`label
+// kind(`, the first, or `label let t`, the second) has been asked: the gate
+// resolves python3 for each run, so the run after it finds none.
+class VanishingPythonTest : public DiffCoverageTest {
+ protected:
+  Vars VanishesAfter(std::string_view query) {
+    std::string directory = absl::StrCat(root_, "/vanishing");
+    Run("mkdir", {directory});
+    // The other programs of the gate and of git's hooks, and not python3.
+    for (std::string_view program : {"git", "rm", "cp", "ps", "sh", "bash",
+                                     "env", "mkdir", "cat", "dirname"}) {
+      absl::StatusOr<std::string> found =
+          command::Resolve(program, script_test::Env("PATH"));
+      EXPECT_THAT(found, IsOk()) << program;
+      if (found.ok()) {
+        Run("ln", {"-s", *found, absl::StrCat(directory, "/", program)});
+      }
+    }
+    absl::StatusOr<std::string> python =
+        command::Resolve("python3", script_test::Env("PATH"));
+    EXPECT_THAT(python, IsOk());
+    EXPECT_THAT(
+        WriteFile(absl::StrCat(directory, "/python3"),
+                  absl::StrCat("#!", python.value_or(""), R"py(
+import os, sys
+if ")py",
+                               query, R"py(" in " ".join(sys.argv[1:]):
+    os.remove(sys.argv[0])
+os.execv(")py",
+                               python.value_or(""), R"py(", [")py",
+                               python.value_or(""), R"py("] + sys.argv[1:])
+)py")),
+        IsOk());
+    Run("chmod", {"+x", absl::StrCat(directory, "/python3")});
+    return Dependents("//tools:widget_test", {{"PATH", directory}});
+  }
+};
+
+TEST_F(VanishingPythonTest, TestsThatCannotBeQueriedTwiceAreNotJudged) {
+  ChangeWidget();
+  // AFTER has no python3 either: it is what ends the gate.
+  Expect(2, "skipped tools/widget.cc (its tests cannot be queried",
+         {base_, "HEAD"}, VanishesAfter("label kind("));
+  EXPECT_EQ(Log(".coverage"), "");
+}
+
+TEST_F(VanishingPythonTest, ACoverageRunThatCannotStartIsNoVerdict) {
+  ChangeWidget();
+  Expect(2, "the coverage run gave no verdict (NOT_FOUND", {base_, "HEAD"},
+         VanishesAfter("label let t"));
+  EXPECT_EQ(Log(".coverage"), "");
+}
+
+// A SIGTERM during the coverage run ends the run with the gate, as one during
+// a tool does.
+TEST_F(DiffCoverageTest, ASigtermEndsTheCoverageRunAndPutsTheCheckoutBack) {
+  ChangeWidget();
+  std::string branch = Head();
+  std::string fifo = absl::StrCat(root_, "/coverage_fifo");
+  Run("mkfifo", {fifo});
+  Result run =
+      Exec(PathFromEnv("FIXTURE"), {"term", gate_, base_, "HEAD"},
+           Dependents("//tools:widget_test",
+                      {{"FAKE_COVERAGE_HANG", "1"}, {"FIXTURE_FIFO", fifo}}));
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("gate_exit=143 tool_alive=0"));
+  EXPECT_EQ(Head(), branch) << "a SIGTERM left the checkout off its branch";
+}
+
+// A range check that leaves a file in the checkout makes TIP unclean for the
+// diff coverage that reads it: each tool is a script that leaves the file and
+// runs the real one.
+TEST_F(DiffCoverageTest, ALeftoverOfARangeCheckIsRefusedBeforeItIsRead) {
+  ChangeWidget();
+  ASSERT_OK_AND_ASSIGN(std::string python,
+                       command::Resolve("python3", script_test::Env("PATH")));
+  std::string leaving = absl::StrCat(root_, "/leaving");
+  Run("mkdir", {leaving});
+  for (std::string_view tool :
+       {"weakens_tool", "gated_files_tool", "commit_subjects"}) {
+    std::string script = absl::StrCat(leaving, "/", tool);
+    std::string real = absl::StrCat(tools_, "/", tool);
+    ASSERT_THAT(WriteFile(script, absl::StrCat("#!", python, R"py(
+import os, sys
+for argument in sys.argv[1:]:
+    if argument.startswith("--workspace="):
+        open(argument[len("--workspace="):] + "/leftover", "w").write("x")
+os.execv(")py",
+                                               real, R"py(", [")py", real,
+                                               R"py("] + sys.argv[1:])
+)py")),
+                IsOk());
+    Run("chmod", {"+x", script});
+  }
+  Expect(2, "is not clean at", {base_, "HEAD"},
+         Dependents("//tools:widget_test", {{"FIXTURE_DIR", leaving}}));
 }
 
 TEST_F(HistoryGateTest, EveryRefusalThatNeedsNoTestRunIsPrintedTogether) {

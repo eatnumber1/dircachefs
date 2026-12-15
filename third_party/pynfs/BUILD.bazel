@@ -8,7 +8,7 @@
 # compiled into a dcfs binary; the runner is guest software, laid into
 # //third_party/debian:rootfs_pynfs and exec'd by test/qemu/guest/pynfs.sh.
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
@@ -92,7 +92,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["pynfs_parser_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":pynfs_tests",
         "//dcfs/testonly:assert_ok_and_assign",

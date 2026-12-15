@@ -5,7 +5,7 @@ load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:first_party_objects.bzl", "linked_objects")
 load("//tools:shipped_sources.bzl", "shipped_sources")
@@ -885,7 +885,7 @@ cc_binary(
         ":commit_subjects",
         ":history_gate",
     ],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":environment",
         ":process_runner",
@@ -987,7 +987,7 @@ cc_test(
     srcs = ["commit_subjects_test.cc"],
     data = [":commit_subjects"],
     env = {"COMMIT_SUBJECTS": "$(rootpath :commit_subjects)"},
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "//dcfs/testonly:assert_ok_and_assign",
         ":script_test",
@@ -1115,7 +1115,7 @@ cc_test(
         "INSTALL_HOOKS": "$(rootpath :install_hooks)",
         "WEAKENS_TOOL": "$(rootpath :weakens_tool)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":history_gate_fixtures",
         ":process_runner",
@@ -1137,7 +1137,7 @@ cc_test(
     srcs = ["collect_logs_test.cc"],
     data = ["//:.github/ci/collect-logs.sh"],
     env = {"COLLECT_LOGS_SH": "$(rootpath //:.github/ci/collect-logs.sh)"},
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "//dcfs/testonly:assert_ok_and_assign",
         ":script_test",
@@ -1170,7 +1170,7 @@ cc_test(
         "FAILING_PROGRAM": "$(rootpath :failing_program)",
         "TRIM_SH": "$(rootpath //:.github/ci/trim-disk-cache.sh)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "//dcfs/testonly:assert_ok_and_assign",
         ":script_test",
@@ -1227,7 +1227,7 @@ cc_test(
     srcs = ["shard_test.cc"],
     data = [":shard"],
     env = {"SHARD": "$(rootpath :shard)"},
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "//dcfs:status",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -1516,7 +1516,7 @@ cc_test(
         "toolchain_fixtures/probe_*.txt",
     ]),
     env = {"FIXTURES": "tools/toolchain_fixtures"},
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":toolchain_hermetic",
         "@absl//absl/strings",
@@ -1824,7 +1824,7 @@ cc_test(
         "NOISY_SH": "$(rootpath //:.github/ci/noisy.sh)",
         "NOISY_VERDICTS": "$(rootpath :noisy_verdicts)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":noisy_verdicts_lib",
         ":script_test",
@@ -2202,7 +2202,7 @@ cc_test(
         "//third_party/buildozer",
     ],
     env = {"BUILDOZER": "$(rootpath //third_party/buildozer)"},
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":process_runner",
         "//dcfs:backing_syscalls",
@@ -2308,7 +2308,7 @@ cc_library(
     testonly = True,
     srcs = ["guest_test_graph.cc"],
     hdrs = ["guest_test_graph.h"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "@absl//absl/algorithm:container",
         "@absl//absl/strings",
@@ -2350,7 +2350,7 @@ cc_test(
         "TEST_GRAPH": "$(rootpath :test_graph)",
         "TREE_ANCHOR": "$(rootpath //:tree_build)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_test_graph",
         "@absl//absl/algorithm:container",
@@ -2373,7 +2373,7 @@ cc_test(
         "//test/qemu:guest_scripts",
     ],
     env = {"TEST_GRAPH": "$(rootpath :test_graph)"},
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_test_graph",
         "@absl//absl/algorithm:container",
@@ -2389,7 +2389,7 @@ cc_library(
     testonly = True,
     srcs = ["cache_trust.cc"],
     hdrs = ["cache_trust.h"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_test_graph",
         "@absl//absl/algorithm:container",
@@ -2422,7 +2422,7 @@ cc_test(
         "ROW_EXAMPLE": "$(rootpath //docs/plan/followups:F1494.tsv)",
         "TEST_GRAPH": "$(rootpath :test_graph)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":cache_trust",
         ":guest_test_graph",
@@ -2437,7 +2437,7 @@ cc_library(
     testonly = True,
     srcs = ["test_needs_rows.cc"],
     hdrs = ["test_needs_rows.h"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_test_graph",
         "@absl//absl/strings",
@@ -2457,7 +2457,7 @@ cc_binary(
     name = "test_needs_fit",
     testonly = True,
     srcs = ["test_needs_fit.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_test_graph",
         ":test_needs_rows",
@@ -2481,7 +2481,7 @@ genrule(
     cmd = "$(location :test_needs_fit) $(location :test_graph) " +
           "$(location :manual_test_graph) " +
           "$(location //test/qemu:test_needs.txt) $@",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     tools = [":test_needs_fit"],
     visibility = ["//visibility:public"],
 )
@@ -2526,7 +2526,7 @@ cc_test(
         "XFSTESTS_SCRIPTS": "$(rootpaths @xfstests//:scripts)",
         "XFSTESTS_SHARD_AWK": "$(rootpath //test/qemu:guest/xfstests.shard.awk)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_test_graph",
         ":test_needs_rows",

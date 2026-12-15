@@ -5,7 +5,7 @@ load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//formal:trace.bzl", "tla_trace_test")
-load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE", "NOT_COVERAGE_COMPATIBLE")
+load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE", "NOT_COVERAGE_COMPATIBLE")
 load(":block_size_env_test.bzl", "block_size_env_test")
 load(":guest_daemon.bzl", "guest_daemon")
 load(
@@ -401,7 +401,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["cost_cpu_stat_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":cost_cpu_stat",
         "@absl//absl/status",
@@ -883,7 +883,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["flight_decoder_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":flight_decoder",
         ":flight_decoder_test_helpers",
@@ -922,7 +922,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["flight_stream_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":flight_decoder_test_helpers",
         ":flight_stream",
@@ -1014,7 +1014,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["flight_filter_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":flight_filter_eval",
         ":flight_recorder_names",
@@ -1148,7 +1148,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["guest/kernel_oops_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":kernel_oops_report",
         "@absl//absl/strings",
@@ -1202,7 +1202,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["guest/sibylfs_report_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":sibylfs_report_lib",
         "@absl//absl/status",
@@ -1436,7 +1436,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["flight_recorder_check_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":flight_decoder_test_helpers",
         ":flight_recorder_check_lib",
@@ -3444,7 +3444,7 @@ cc_test(
         "SIBYLFS_LIB": "$(rootpath guest/sibylfs_lib.sh)",
     },
     timeout = "short",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -3920,35 +3920,35 @@ cc_binary(
     name = "fake_clock",
     testonly = 1,
     srcs = ["fake_clock.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
 )
 
 cc_binary(
     name = "fake_tool",
     testonly = 1,
     srcs = ["fake_tool.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
 )
 
 cc_binary(
     name = "fake_taskset",
     testonly = 1,
     srcs = ["fake_taskset.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
 )
 
 cc_binary(
     name = "fake_timeout",
     testonly = 1,
     srcs = ["fake_timeout.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
 )
 
 cc_binary(
     name = "fake_qemu",
     testonly = 1,
     srcs = ["fake_qemu.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
 )
 
 # The verdict over a serial log with a NUL byte in it, where the host's GNU
@@ -3957,7 +3957,7 @@ cc_library(
     name = "run_qemu_fake",
     testonly = 1,
     hdrs = ["run_qemu_fake.h"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":environment",
         ":environment_of_this_process",
@@ -4009,7 +4009,7 @@ cc_test(
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":run_qemu_fake",
         "@absl//absl/strings",
@@ -4036,7 +4036,7 @@ cc_test(
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":run_qemu_fake",
         "@absl//absl/strings",
@@ -4064,7 +4064,7 @@ cc_test(
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
         "STRACE_LIB": "$(location guest/strace_lib.sh)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":run_qemu_fake",
         "@absl//absl/strings",
@@ -4111,7 +4111,7 @@ cc_test(
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":run_qemu_fake",
         "@absl//absl/strings",
@@ -4138,7 +4138,7 @@ cc_test(
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":run_qemu_fake",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -4171,7 +4171,7 @@ cc_test(
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":run_qemu_fake",
         "@absl//absl/strings",
@@ -4199,7 +4199,7 @@ cc_test(
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":run_qemu_fake",
         "@absl//absl/strings",
@@ -4247,7 +4247,7 @@ cc_test(
         "FAKE_TOOL": "$(rootpath :fake_tool)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":run_qemu_fake",
         "@absl//absl/strings",
@@ -4610,7 +4610,7 @@ cc_test(
         "BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)",
         "LIB_SH": "$(rootpath guest/lib.sh)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -4655,7 +4655,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["judge_summary_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":judge_summary_lib",
         "//dcfs/testonly:files",
@@ -4683,7 +4683,7 @@ cc_test(
         "BUSYBOX": "$(rootpath @alpine_busybox//:root/bin/busybox.static)",
         "DURABILITY_LIB": "$(rootpath guest/sqlite_durability_lib.sh)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -4713,7 +4713,7 @@ cc_test(
         "STRESS_LIB": "$(rootpath guest/stress_lib.sh)",
         "TESTUTIL": "$(rootpath //tools:testutil)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -4774,7 +4774,7 @@ cc_test(
         "LIB_SH": "$(rootpath guest/lib.sh)",
         "STRACE_LIB": "$(rootpath guest/strace_lib.sh)",
     },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -5411,7 +5411,7 @@ cc_test(
         "XFSTESTS_LIB": "$(rootpath guest/xfstests_lib.sh)",
     },
     timeout = "short",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_shell",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -6662,7 +6662,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["uml_verdict_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":uml_verdict_lib",
         "@absl//absl/strings",
@@ -6793,7 +6793,7 @@ cc_library(
     testonly = 1,
     srcs = ["gzip_unpacked_size.cc"],
     hdrs = ["gzip_unpacked_size.h"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -6808,7 +6808,7 @@ cc_library(
     testonly = 1,
     srcs = ["tmpfs_pages.cc"],
     hdrs = ["tmpfs_pages.h"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -6836,7 +6836,7 @@ cc_binary(
     name = "gzip_unpacked_size",
     testonly = 1,
     srcs = ["gzip_unpacked_size_main.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":gzip_unpacked_size_lib",
         ":tmpfs_pages",
@@ -6849,7 +6849,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["gzip_unpacked_size_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":gzip_unpacked_size_lib",
         "@absl//absl/status:status_matchers",
@@ -6865,7 +6865,7 @@ cc_library(
     testonly = 1,
     srcs = ["guest_margin.cc"],
     hdrs = ["guest_margin.h"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":tmpfs_pages",
         "@absl//absl/status",
@@ -6880,7 +6880,7 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["guest_margin_unit_test.cc"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_margin",
         ":tmpfs_pages",
