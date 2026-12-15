@@ -51,10 +51,10 @@
 #       anything else an error) ignores the option: the same test on image
 #       files.
 #
-#   --budget-lib <strace_lib.sh> --cpu-budgets <cpu_budgets.txt> (step 26.17):
-#       the guest prints one COST line (guest/init's cost_report): the CPU time
-#       of the processes that run dcfs's code, exact (cpu_us), the I/O of its
-#       disks (reads, writes, sectors, flushes) and what dcfs itself caused
+#   The cost report (step 26.17): the guest prints one COST line
+#       (guest/init's cost_report): the CPU time of the processes that run
+#       dcfs's code, exact (cpu_us), the I/O of its disks (reads, writes,
+#       sectors, flushes) and what dcfs itself caused
 #       (dcfs_reads, ...), and COST-DAEMON lines (what the daemon did: its
 #       counters and the syscalls it issued to each file). Every count is a
 #       report line, never a verdict (docs/rules/style/load-agnostic-tests.md
@@ -62,9 +62,8 @@
 #       recommendation that per-request costs stay the gate and the guests'
 #       totals be reports: "Your recommendation"): the disk's counts move with
 #       what the kernel had cached and written back, the daemon's with the
-#       kernel's asynchronous requests. CPU time beside its budget is context;
-#       a target with a CPU budget whose guest printed no COST line fails (a
-#       missing measurement). The load-starved mark is diagnostic only.
+#       kernel's asynchronous requests. The load-starved mark is diagnostic
+#       only.
 #
 #   Load (step 26.17, F317): the host's CPU pressure (the time some task of the
 #       host waited for a CPU, /proc/pressure/cpu, or $DCFS_PRESSURE_FILE: a
@@ -248,9 +247,6 @@ MODULES=""
 # each disk (guest/init) and formats it with the tools in the archive, which is
 # appended to the initramfs like the modules'. See the usage above.
 RAM_DISKS=""
-# --budget-lib / --cpu-budgets (step 26.17): see the usage above, and the cost
-# report below.
-BUDGET_LIB="" CPU_BUDGETS=""
 # --expect-kernel-failure <script>: see the kernel-failure check below.
 EXPECT_KERNEL_FAILURE=""
 # Step 7.2, coverage (only under `bazel coverage`, which sets COVERAGE_DIR;
@@ -452,14 +448,6 @@ while :; do
 		;;
 	--ram-disks)
 		RAM_DISKS=$2
-		shift 2
-		;;
-	--budget-lib)
-		BUDGET_LIB=$2
-		shift 2
-		;;
-	--cpu-budgets)
-		CPU_BUDGETS=$2
 		shift 2
 		;;
 	--expect-kernel-failure)
@@ -931,9 +919,8 @@ SMP="${DCFS_FORCE_CPUS:-${CPUS_OVERRIDE:-$SMP}}"
 
 # NOISY_APPEND starts with the words of a Bazel test shard (qemu_cc_test
 # shard_count): the probe touches TEST_SHARD_STATUS_FILE and prints GTEST_*
-# variables, which the kernel hands to init and so to the guest's gtest. It
-# refuses a sharded target that has a CPU budget line.
-NOISY_APPEND=$("$PRESSURE_PROBE" --shard "$CPU_BUDGETS")
+# variables, which the kernel hands to init and so to the guest's gtest.
+NOISY_APPEND=$("$PRESSURE_PROBE" --shard)
 # DCFS_SEED=<n> (bazel test --test_env=DCFS_SEED=n): the seed of a seeded guest
 # test (guest/fault_ace.sh's mixed sample), as dcfs_seed=<n> on the kernel
 # command line; unset, the test uses the seed its target names. The scheduled
@@ -1263,29 +1250,8 @@ COST_VERDICT=""
 cost_count() { awk -v k="$1" '$1 == k { found = 1; print $2 } END { if (!found) print "?" }' "$WORKDIR/cost-counts"; }
 cost_secs() { awk "BEGIN{printf \"%.3f\", $1/1000000}"; }
 
-COST_TARGET=${TEST_TARGET:-}
-if [ -n "$CPU_BUDGETS" ]; then
-	. "$BUDGET_LIB"
-	COST_REASON=$(budget_unheld_reason "$append")
-fi
-if [ -n "$CPU_BUDGETS" ]; then
-	CPU_BUDGET=$(awk -v t="$COST_TARGET" '$1 == t && $2 == "cpu_us" { print $3 }' "$CPU_BUDGETS")
-	COST_NOTE="context: no line for ${COST_TARGET:-this run (no TEST_TARGET)} in $(basename "$CPU_BUDGETS")"
-	if [ -n "$CPU_BUDGET" ]; then
-		COST_NOTE="context: budget $(cost_secs "$CPU_BUDGET") s"
-		# A missing measurement is not a comparison with the CPU budget; a run
-		# with a reason not to be held (budget_unheld_reason) is not asked for one.
-		if [ -z "$COST_REASON" ] && [ -z "$COST_LINE" ]; then
-			COST_VERDICT="no COST line"
-			COST_FAIL="no COST line in the serial log (guest/init's cost_report): $COST_TARGET has a CPU budget, and nothing was measured"
-		elif [ -z "$COST_REASON" ] && [ "$(cost_count cpu_us)" = "?" ]; then
-			COST_VERDICT="no CPU count"
-			COST_FAIL="$COST_TARGET cpu_us: no such count in the COST line"
-		fi
-	fi
-	if [ -n "$COST_LINE" ] && [ "$(cost_count cpu_us)" != "?" ]; then
-		echo "run-qemu.sh: cost: dcfs CPU $(cost_secs "$(cost_count cpu_us)") s ($COST_NOTE)"
-	fi
+if [ -n "$COST_LINE" ] && [ "$(cost_count cpu_us)" != "?" ]; then
+	echo "run-qemu.sh: cost: dcfs CPU $(cost_secs "$(cost_count cpu_us)") s (reported, not held)"
 fi
 # The reports of what the test cost, read by no verdict: the disks' counts
 # and the daemon's own.

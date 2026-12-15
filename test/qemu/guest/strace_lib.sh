@@ -318,11 +318,10 @@ strace_budget_compare() {
   }' "$1" "$2"
 }
 
-# --- CPU budgets --------------------------------------------------------------
+# --- CPU time -----------------------------------------------------------------
 #
-# guest/cpu_budgets.txt has the same format (OP cpu_us MAX) for a whole test (OP
-# its Bazel label). run-qemu.sh prints the guest's CPU time beside it as context
-# and never compares the two (docs/rules/style/load-agnostic-tests.md,
+# run-qemu.sh prints the guest's CPU time and holds it to nothing
+# (docs/rules/style/load-agnostic-tests.md,
 # docs/rules/style/deciding-measures.md). CPU time is not a count: on a quiet
 # host the same test's daemon CPU varies by 2% (a test of seconds) to 18% (50
 # ms), but when other guests share the host's cores (the hyperthreads of the
@@ -330,23 +329,6 @@ strace_budget_compare() {
 # wall time and CPU time stretch together, and only the counts (which have no
 # tolerance) hold (test/qemu/README.md, "Budgets in three parts", has the
 # measurements).
-
-# budget_unheld_reason CMDLINE: why a run with this kernel command line is not
-# held to its CPU budget nor asked for a COST line (empty if it is). The
-# budgets are for the plain build and the quiet kernel, on KVM or emulated;
-# the others count differently (the noisy run's spontaneous writeback changes
-# the I/O counts; a sanitizer or the coverage counters change the timing).
-# Emulation does not: nine budgeted tests, three emulated runs each on
-# 2026-12-12, stayed within every line, most to the count. run-qemu.sh passes
-# the line it boots with, a guest script its /proc/cmdline.
-budget_unheld_reason() {
-  case " $1 " in
-  *" dcfs_noisy=1 "*) echo "noisy kernel" ;;
-  *" dcfs_sanitizer=asan "*) echo "asan build" ;;
-  *" dcfs_sanitizer=ubsan "*) echo "ubsan build" ;;
-  *" dcfs_cov="*) echo "coverage build" ;;
-  esac
-}
 
 # strace_budget CHECK NAME: the budget check of NAME's counts, reported as
 # TEST CHECK PASS/FAIL. The budgets file is $STRACE_BUDGETS.

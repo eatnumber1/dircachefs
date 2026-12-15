@@ -2,9 +2,9 @@
 // scripts/run-qemu.sh under Bazel test sharding (qemu_cc_test's shard_count):
 // the run says to Bazel that it supports sharding, carries its shard into the
 // guest, passes with a shard that has no case, compares skips for the cases of
-// its own shard only, names its shard in its verdict, and refuses a target
-// that has budget lines. A fake qemu (fake_qemu.cc) prints the canned logs.
-// Environment, from BUILD.bazel: RUN_QEMU, FAKE_QEMU, STRACE_LIB.
+// its own shard only, and names its shard in its verdict. A fake qemu
+// (fake_qemu.cc) prints the canned logs.
+// Environment, from BUILD.bazel: RUN_QEMU, FAKE_QEMU.
 #include <filesystem>
 #include <fstream>
 #include <iterator>
@@ -212,37 +212,6 @@ TEST_F(RunQemuShardsTest, AMayPassCaseThatRanAndPassedPassesAndIsReported) {
       << out;
 }
 
-// A target's budget lines are for the whole target; a shard has a share of
-// its work, so the comparison would be wrong in every shard. (Only the CPU
-// budgets are left: the disks' and the daemon's counts are reports.)
-TEST_F(RunQemuShardsTest, ACpuBudgetLineRefusesAShardedTargetToo) {
-  Shard(0, 2);
-  std::ofstream(work_ / "cpu_budgets.txt") << "//t:cpu cpu_us 5000\n";
-  env_ = absl::StrCat(env_, "TEST_TARGET=//t:cpu ");
-  flags_ = absl::StrCat("--cpu-budgets ", work_.string(), "/cpu_budgets.txt ");
-  int status = -1;
-  std::string out = Run("--unit", kUnitPassed, &status);
-  EXPECT_NE(status, 0) << out;
-  EXPECT_TRUE(absl::StrContains(out,
-                                "//t:cpu has budget lines in "
-                                "cpu_budgets.txt"))
-      << out;
-  EXPECT_TRUE(std::filesystem::exists(status_file_)) << out;
-}
-
-TEST_F(RunQemuShardsTest, ARunWithNoTargetNameIsNotRefusedForBudgets) {
-  Shard(0, 2);
-  std::ofstream(work_ / "cpu_budgets.txt") << "//t:cpu cpu_us 5000\n";
-  env_ = absl::StrCat(env_, "env -u TEST_TARGET ");
-  flags_ =
-      absl::StrCat("--budget-lib ",
-                   std::filesystem::absolute(Variable("STRACE_LIB")).string(),
-                   " --cpu-budgets ", work_.string(), "/cpu_budgets.txt ");
-  int status = -1;
-  std::string out = Run("--unit", kUnitPassed, &status);
-  EXPECT_EQ(status, 0) << out;
-}
-
 TEST_F(RunQemuShardsTest, AShardIndexOutsideTheCountIsRefused) {
   Shard(kThreeShards, kThreeShards);
   int status = -1;
@@ -261,19 +230,6 @@ TEST_F(RunQemuShardsTest, AMissingProbeIsNamedBeforeTheShardIsAsked) {
   EXPECT_NE(status, 0) << out;
   EXPECT_TRUE(absl::StrContains(out, "DCFS_PRESSURE_PROBE: must be set"))
       << out;
-}
-
-TEST_F(RunQemuShardsTest, ABudgetLineOfAnotherTargetDoesNotRefuseAShard) {
-  Shard(0, 2);
-  std::ofstream(work_ / "cpu_budgets.txt") << "//t:cpu_more cpu_us 5000\n";
-  env_ = absl::StrCat(env_, "TEST_TARGET=//t:cpu ");
-  flags_ =
-      absl::StrCat("--budget-lib ",
-                   std::filesystem::absolute(Variable("STRACE_LIB")).string(),
-                   " --cpu-budgets ", work_.string(), "/cpu_budgets.txt ");
-  int status = -1;
-  std::string out = Run("--unit", kUnitPassed, &status);
-  EXPECT_EQ(status, 0) << out;
 }
 
 }  // namespace

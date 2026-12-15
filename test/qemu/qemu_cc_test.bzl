@@ -57,8 +57,6 @@ load(
 )
 load(
     "//test/qemu:qemu_test.bzl",
-    "BUDGET_ARGS",
-    "BUDGET_DATA",
     "QEMU_OVERHEAD_MB",
     "expected_skips_select",
     "mem_args_for",
@@ -226,10 +224,8 @@ def qemu_cc_test(
             and gives the guest GTEST_TOTAL_SHARDS and GTEST_SHARD_INDEX,
             so gtest runs its share of the cases; a shard with none passes,
             and its verdict and COST line name the shard. Expected skips are
-            compared for the cases the shard ran. A target with lines in
-            guest/cpu_budgets.txt is refused when run: a
-            budget is for the whole target. Not with uml = True. None (the
-            default): one run of every case.
+            compared for the cases the shard ran. Not with uml = True. None
+            (the default): one run of every case.
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
             copts).
     """
@@ -450,12 +446,12 @@ def qemu_cc_test(
         sh_test(
             name = name,
             srcs = ["//test/qemu:scripts/run-qemu.sh"],
-            data = kernel_data + qemu_data + BUDGET_DATA + disk_data + [
+            data = kernel_data + qemu_data + disk_data + [
                 ":" + initramfs_out,
             ] + coverage_data([":" + bin_name] + dcfs_label + cov_objects),
             args = [
                 "--unit",
-            ] + expected_skips_select(expected_skips, expected_skips_asan) + qemu_args + BUDGET_ARGS + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + kernel_args + [
+            ] + expected_skips_select(expected_skips, expected_skips_asan) + qemu_args + coverage_args([":" + bin_name] + dcfs_label + cov_objects) + mem_args_for(mem, asan_mem) + sanitizer_args() + flight_args + kill_args + rootfs_args + cpus_args + kernel_args + [
                 "$(location :" + initramfs_out + ")",
             ] + disk_args,
             # run-qemu.sh --unit: -smp 1, or --cpus N, and the allowance above.

@@ -174,7 +174,7 @@ a need that `test/qemu/uml_provides.txt` lacks. It has no time limit of its
 own: the target has the one limit of every guest test, and a run that reaches
 it shows as a Bazel timeout, not as `run-qemu.sh`'s HANG-SUSPECTED.
 The runner holds no cost budget: the disks' and the daemon's counts are
-reports, and CPU budgets are context only (none needs a row).
+reports, and so is the CPU time.
 
 Two things a `uml = True` test does not tell. A module a test uses without
 declaring it fails under QEMU (guest/init's modprobe trap names it), and

@@ -425,7 +425,6 @@ TEST_F(RunQemuVerdictTest, TheDisksCountsAreReportedAndHoldNothing) {
   env_ = env_.With("DCFS_KVM_DEVICE", (work_ / "kvm").string());
   env_ = env_.With("TEST_TARGET", "//t:io");
   env_ = env_.Without("DCFS_NOISY");
-  std::string strace_lib = (srcdir_ / "guest/strace_lib.sh").string();
   auto run_with_reads = [&](std::string_view reads) {
     Write("canned",
           absl::StrCat("TEST first PASS\nCOST cpu_us=1 reads=", reads,
@@ -436,8 +435,7 @@ TEST_F(RunQemuVerdictTest, TheDisksCountsAreReportedAndHoldNothing) {
           false);
     fs::remove(work_ / "out" / "serial.log");
     PointPressureAtCannedFiles();
-    return RunQemu({"--unit", "--budget-lib", strace_lib},
-                   {work_ / "kernel", work_ / "initrd"});
+    return RunQemu({"--unit"}, {work_ / "kernel", work_ / "initrd"});
   };
   Outcome measured = run_with_reads("3");
   EXPECT_EQ(measured.exit_code, 0) << measured.output;

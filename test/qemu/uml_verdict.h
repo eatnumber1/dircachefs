@@ -61,12 +61,6 @@ bool CopyDiskImage(const std::string &from, const std::string &to,
 std::string MissingOption(
     const std::vector<std::pair<std::string, std::string>> &options);
 
-// "" when `cpu_budgets_text` (guest/cpu_budgets.txt) has no cpu_us row for
-// `label`, else why not: run-qemu.sh fails such a test that printed no COST
-// line, and this runner does not check for one.
-std::string CpuBudgetRefusal(std::string_view label,
-                             std::string_view cpu_budgets_text);
-
 // "" when the rows of test_needs.txt for `label` name only needs that
 // uml_provides.txt lists (a test with no row needs nothing special), else why
 // not. Both are the files' contents.

@@ -284,7 +284,7 @@ exceptions are listed after the mechanisms. The mechanisms:
   (`test/qemu/README.md`, "Guest timeout").
 - A run that lost 20% or more of its wall time to host CPU pressure is marked
   `load-starved`, a diagnostic: it is never failed for it
-  (`test/qemu/README.md`, "Load starvation"). No run is held to a CPU budget
+  (`test/qemu/README.md`, "Load starvation"). No run is held to a CPU time
   (below).
 - The kernel is made quiet: writeback timers, expiry and the vCPU count are
   fixed so that a test's behaviour and coverage depend on nothing but the test
@@ -1000,7 +1000,6 @@ through `strace_budget_compare` (`guest/strace_lib.sh`), each with a self-check
 | Backing syscalls, procfd syscalls, syncs, SQL statements and transactions per operation | `syscall_budgets.txt`; `syscall_traces_test`, plus ordered goldens | 80 budgets | counts from `strace` and the checking daemon's cost counter | none; below passes |
 | FUSE requests by opcode per user-level operation | `request_budgets.txt`; `request_counts_test` | 24 budgets | e.g. `ls -l` of 100 entries | none |
 | Guest cost totals | none (reports on the COST and COST-DAEMON lines) | none | the disks' counts, the checked daemon's counters and the daemon's syscalls per file | none held: the request stream the kernel sends varies between identical runs; per-request costs are pinned exactly by `dcfs/transaction_counts.txt` |
-| CPU time of dcfs | `cpu_budgets.txt` | 12 budgets | the cgroup's `usage_usec` of the processes running dcfs's code, printed beside its budget as context, never a verdict | none held |
 | Slopes | `//dcfs:dir_cache_fs_slope_test` | 6 operation classes | SQLite statement steps, transactions, durable WAL fsyncs and backing syscalls at N = 100 and 1000 bounded by `a*N + b` (create: 79N+3 statement steps, 7N transactions) | the bound |
 
 Reading the table honestly:
@@ -1013,10 +1012,9 @@ Reading the table honestly:
   What a request costs is pinned by `dcfs/transaction_counts.txt`.
 - CPU time is time, not a count, so it never decides
   (`docs/rules/style/load-agnostic-tests.md`,
-  `docs/rules/style/deciding-measures.md`): `run-qemu.sh` prints it beside its
-  budget as context on every run, and a CPU regression shows only there. On a
-  held run, a budgeted target whose guest printed no COST line, or no
-  `cpu_us`, still fails: that is a missing measurement, not a comparison.
+  `docs/rules/style/deciding-measures.md`): `run-qemu.sh` prints it on every
+  run (`dcfs CPU ... (reported, not held)`) and holds it to nothing (russ,
+  2026-12-15, on `cpu_budgets.txt`: "Delete it").
 - Budgets are pinned to the Alpine 6.18 kernel; only a kernel bump may
   re-baseline them.
 - Step 26.43 now owns `write_test_ext4`'s load-sensitive write count and the
@@ -1182,7 +1180,7 @@ or unmodelled and the planned step that would address it, if there is one.
   backing requests instead). The wall-clock hang guards are deliberately
   generous.
 - I/O write counts of long-running tests move with writeback timing (above).
-  CPU budgets are reported, never held. Step 26.34 triaged the
+  CPU time is reported, never held. Step 26.34 triaged the
   load-sensitive tests of 2026-10-17; follow-ups remain open in
   `docs/plan/phases/26-bumpers.md`.
 - The weekly `noisy` run is a search for races whose findings do not gate

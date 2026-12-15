@@ -76,7 +76,7 @@ constexpr size_t kVerdictArgc = 4;
 constexpr size_t kVerdictTextIndex = 3;
 constexpr size_t kTasksetArgc = 4;
 constexpr size_t kTasksetLogIndex = 3;
-constexpr size_t kShardArgc = 3;
+constexpr size_t kShardArgc = 2;
 constexpr size_t kSkipsMinArgc = 3;
 constexpr size_t kSkipsFirstLogIndex = 3;
 constexpr size_t kBootCheckArgc = 4;
@@ -247,29 +247,15 @@ std::optional<Shard> ShardOfEnv(const Environment &env) {
   return shard;
 }
 
-// Whether `budgets` (a file of lines that begin with a target) has a line for
-// `target`.
-bool HasLineFor(const std::string &budgets, std::string_view target) {
-  std::ifstream in(budgets);
-  std::string line;
-  while (std::getline(in, line)) {
-    if (absl::StartsWith(line, absl::StrCat(target, " "))) return true;
-  }
-  return false;
-}
-
-// --shard CPU_BUDGETS: for a sharded run (the file Bazel names in
-// TEST_SHARD_STATUS_FILE is touched first, which says the runner supports
-// sharding),
-// the kernel command-line words that give the guest's gtest its shard; for any
-// other, nothing. Status 1 and the reason on standard error for a run of a
-// target that has a line in a budgets file (an empty name: no such file): a
-// budget is for the whole target, and a shard does a share of its work.
-// Bazel's own values that are not a shard (an index out of the count) fail.
-int ShardWords(const Environment &env, const std::string &cpu_budgets) {
+// --shard: for a sharded run (the file Bazel names in TEST_SHARD_STATUS_FILE
+// is touched first, which says the runner supports sharding), the kernel
+// command-line words that give the guest's gtest its shard; for any other,
+// nothing. Bazel's own values that are not a shard (an index out of the
+// count) fail with status 1 and the reason on standard error.
+int ShardWords(const Environment &env) {
   if (TotalShards(env) == 0) return 0;
-  // Touched before any refusal, so that Bazel reports the refusal and not
-  // that the runner does not support sharding.
+  // Touched before the refusal, so that Bazel reports it and not that the
+  // runner does not support sharding.
   if (std::optional<std::string> status = env.Get("TEST_SHARD_STATUS_FILE")) {
     std::ofstream(*status, std::ios::app);
   }
@@ -279,15 +265,6 @@ int ShardWords(const Environment &env, const std::string &cpu_budgets) {
                   "run-qemu.sh: TEST_SHARD_INDEX is not a shard of "
                   "TEST_TOTAL_SHARDS=%d\n",
                   TotalShards(env));
-    return 1;
-  }
-  std::optional<std::string> target = env.Get("TEST_TARGET");
-  if (target && !cpu_budgets.empty() && HasLineFor(cpu_budgets, *target)) {
-    absl::FPrintF(stderr,
-                  "run-qemu.sh: %s has budget lines in %s and shard_count: "
-                  "a budget is for the whole target, not for a shard of it\n",
-                  *target,
-                  std::filesystem::path(cpu_budgets).filename().string());
     return 1;
   }
   absl::PrintF(" GTEST_TOTAL_SHARDS=%d GTEST_SHARD_INDEX=%d", shard->total,
@@ -784,7 +761,7 @@ std::optional<int> RunFileModes(const Environment &env, std::string_view mode,
                    std::string(args[kTasksetLogIndex]));
   }
   if (mode == "--shard" && args.size() == kShardArgc) {
-    return ShardWords(env, std::string(args[2]));
+    return ShardWords(env);
   }
   if (mode == "--skips" && args.size() >= kSkipsMinArgc) {
     std::vector<std::string> logs;
@@ -832,6 +809,6 @@ int main(int argc, char **argv, char **envp) {
   return NoAnswer(
       std::string(mode),
       "usage: --begin STATE | --end STATE START END LOG | --verdict "
-      "STATE TEXT | --taskset SYSFS LOG | --shard CPU_BUDGETS | "
+      "STATE TEXT | --taskset SYSFS LOG | --shard | "
       "--skips ARGS LOG... | --boot-check MEM LOG | --now | --epoch");
 }

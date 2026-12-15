@@ -1,17 +1,14 @@
 #!/bin/sh
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# Host-side test of run-qemu.sh's cost report and I/O verdict: CPU time is
-# context, never a verdict (docs/rules/style/load-agnostic-tests.md and
+# Host-side test of run-qemu.sh's cost report: CPU time and the I/O counts are
+# reported, never a verdict (docs/rules/style/load-agnostic-tests.md and
 # docs/rules/style/deciding-measures.md). A fake qemu prints canned serial logs
-# (nothing here needs root or a kernel); the real guest/strace_lib.sh compares
-# I/O.
+# (nothing here needs root or a kernel).
 #
-# Usage: run_qemu_cost_test.sh <run-qemu.sh> <strace_lib.sh> <cpu_budgets.txt>
+# Usage: run_qemu_cost_test.sh <run-qemu.sh>
 set -eu
 
 RUN_QEMU=$1
-BUDGET_LIB=$2
-REAL_CPU_BUDGETS=$3
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 
@@ -46,18 +43,11 @@ done
 cp "$FAKE_TASKSET" "$WORK/bin/taskset"
 export TASKSET_ARGS="$WORK/taskset.args"
 chmod +x "$WORK"/bin/*
-# kvm stands for /dev/kvm (DCFS_KVM_DEVICE in run()): run-qemu.sh holds a run
-# to its budgets only under KVM, which the host of this test need not have.
+# kvm stands for /dev/kvm (DCFS_KVM_DEVICE in run()), which the host of this
+# test need not have.
 for f in kernel initrd qboot.rom mke2fs.conf kvm; do
   : >"$WORK/$f"
 done
-
-cat >"$WORK/cpu_budgets.txt" <<'EOT'
-# a comment
-//t:x cpu_us 400000
-//t:zero cpu_us 0
-//t:both cpu_us 400000
-EOT
 
 # canned COST-LINE [COST-DAEMON-LINE]: a guest that passed, with the COST line
 # given ("" for none) and the daemon's counts line if one is.
@@ -73,12 +63,8 @@ canned() {
   } >"$WORK/canned"
 }
 
-# The budget files run() holds a target to: these tests' own, set below, or the
-# checked-in ones for the one section that holds the real lines.
-CPU_FILE="$WORK/cpu_budgets.txt"
-
 # run TARGET [ENV=VALUE... [-- run-qemu.sh flags]]: run-qemu.sh --unit on the
-# canned log as the target TARGET, budgets given; sets RC.
+# canned log as the target TARGET; sets RC.
 run() {
   r_target=$1
   shift
@@ -88,81 +74,35 @@ run() {
     sh "$RUN_QEMU" --unit --qemu "$WORK/bin/qemu" --qboot "$WORK/qboot.rom" \
     --mke2fs "$WORK/bin/mke2fs" --mke2fs-conf "$WORK/mke2fs.conf" \
     --mkfs-xfs "$WORK/bin/mkfs-xfs" --mkfs-btrfs "$WORK/bin/mkfs-btrfs" \
-    --budget-lib "$BUDGET_LIB" --cpu-budgets "$CPU_FILE" \
     --cmdline "${CMDLINE:-}" "$WORK/kernel" "$WORK/initrd" >"$WORK/stdout" 2>&1 || RC=$?
 }
 
-# CPU time is context even without the load-starved mark; I/O still fits.
+# CPU time is reported even without the load-starved mark, and never held.
 # docs/rules/style/{load-agnostic-tests,deciding-measures}.md forbid a CPU gate.
 canned "COST cpu_us=99000000"
 run //t:both
-[ "$RC" -eq 0 ] || fail "CPU context over budget failed with I/O within budget: $(cat "$WORK/stdout")"
-grep -q "dcfs CPU 99.000 s (context: budget 0.400 s)" "$WORK/stdout" ||
-  fail "CPU context does not include the number and budget: $(cat "$WORK/stdout")"
+[ "$RC" -eq 0 ] || fail "a large CPU count failed the run: $(cat "$WORK/stdout")"
+grep -q "dcfs CPU 99.000 s (reported, not held)" "$WORK/stdout" ||
+  fail "the CPU report does not include the number: $(cat "$WORK/stdout")"
 if grep -q "load-starved" "$WORK/stdout"; then
   fail "the quiet run was marked load-starved"
 fi
-echo "PASS: CPU far over budget is context on a non-starved run with I/O within budget"
+echo "PASS: a large CPU count is reported on a non-starved run"
 
-# At budget, at the former tolerance, and one microsecond past it: all context.
-for cpu in 400000:0.400 800000:0.800 800001:0.800; do
-  canned "COST cpu_us=${cpu%%:*}"
-  run //t:x
-  [ "$RC" -eq 0 ] || fail "CPU ${cpu%%:*} failed: $(cat "$WORK/stdout")"
-  grep -q "dcfs CPU ${cpu#*:} s (context: budget 0.400 s)" "$WORK/stdout" ||
-    fail "the CPU report does not name both numbers: $(cat "$WORK/stdout")"
-done
-echo "PASS: CPU budget and former tolerance boundaries all report context"
-
-# A zero CPU budget is context too, not a requirement that the daemon not run.
-canned "COST cpu_us=1"
-run //t:zero
-[ "$RC" -eq 0 ] || fail "CPU against a zero budget failed"
-grep -q "dcfs CPU 0.000 s (context: budget 0.000 s)" "$WORK/stdout" || fail "no zero CPU budget context"
-echo "PASS: a zero CPU budget is context"
-
-# A target with no budget line is not gated, and says so.
-canned "COST cpu_us=99000000"
-run //t:unlisted
-[ "$RC" -eq 0 ] || fail "a target without a budget failed: $(cat "$WORK/stdout")"
-grep -q "run-qemu.sh: cost: dcfs CPU 99.000 s (context: no line for //t:unlisted in cpu_budgets.txt)" "$WORK/stdout" ||
-  fail "no note that the target has no budget: $(cat "$WORK/stdout")"
-echo "PASS: a target without a budget line is reported, not gated"
-
-# A target with a budget whose guest printed no COST line fails: the budget
-# would otherwise pass without anything having been measured.
-canned ""
-run //t:x
-[ "$RC" -ne 0 ] || fail "a run with a budget and no COST line passed"
-grep -q "== RESULT: FAIL (no COST line" "$WORK/stdout" || fail "no FAIL verdict for the missing COST line: $(cat "$WORK/stdout")"
-canned ""
-run //t:unlisted
-[ "$RC" -eq 0 ] || fail "a run with no budget and no COST line failed: $(cat "$WORK/stdout")"
-echo "PASS: a missing COST line fails a budgeted target only"
-
-# A COST line that lacks the budgeted count fails too.
-canned "COST io_ops=5"
-run //t:x
-[ "$RC" -ne 0 ] || fail "a COST line without cpu_us passed a CPU budget"
-grep -q "//t:x cpu_us: no such count" "$WORK/stdout" || fail "no message for the missing count: $(cat "$WORK/stdout")"
-echo "PASS: a COST line without the budgeted count fails"
-
-# CPU context includes the budget on non-plain builds too.
+# Noisy, TCG, sanitizer and coverage runs report their CPU the same way.
 canned "COST cpu_us=9999999"
-run //t:x DCFS_NOISY=1; [ "$RC" -eq 0 ] || fail "a noisy run was held to the budget: $(cat "$WORK/stdout")"
-grep -q "dcfs CPU 10.000 s (context: budget 0.400 s)" "$WORK/stdout" || fail "no CPU context for the noisy run: $(cat "$WORK/stdout")"
-run //t:x DCFS_FORCE_TCG=1; [ "$RC" -eq 0 ] || fail "a TCG run was held to the budget: $(cat "$WORK/stdout")"
-grep -q "dcfs CPU 10.000 s (context: budget 0.400 s)" "$WORK/stdout" || fail "no CPU context for the TCG run: $(cat "$WORK/stdout")"
-for flagged in "dcfs_sanitizer=asan:asan build" "dcfs_sanitizer=ubsan:ubsan build" "dcfs_cov=/dev/vdz:coverage build"; do
-  CMDLINE="${flagged%%:*}"; run //t:x
-  [ "$RC" -eq 0 ] || fail "a run with ${flagged%%:*} was held to the budget: $(cat "$WORK/stdout")"
-  grep -q "dcfs CPU 10.000 s (context: budget 0.400 s)" "$WORK/stdout" ||
-    fail "no CPU context for ${flagged%%:*}: $(cat "$WORK/stdout")"
+run //t:x DCFS_NOISY=1; [ "$RC" -eq 0 ] || fail "a noisy run failed: $(cat "$WORK/stdout")"
+grep -q "dcfs CPU 10.000 s (reported, not held)" "$WORK/stdout" || fail "no CPU report for the noisy run: $(cat "$WORK/stdout")"
+run //t:x DCFS_FORCE_TCG=1; [ "$RC" -eq 0 ] || fail "a TCG run failed: $(cat "$WORK/stdout")"
+grep -q "dcfs CPU 10.000 s (reported, not held)" "$WORK/stdout" || fail "no CPU report for the TCG run: $(cat "$WORK/stdout")"
+for flagged in "dcfs_sanitizer=asan" "dcfs_sanitizer=ubsan" "dcfs_cov=/dev/vdz"; do
+  CMDLINE="$flagged"; run //t:x
+  [ "$RC" -eq 0 ] || fail "a run with $flagged failed: $(cat "$WORK/stdout")"
+  grep -q "dcfs CPU 10.000 s (reported, not held)" "$WORK/stdout" ||
+    fail "no CPU report for $flagged: $(cat "$WORK/stdout")"
 done
-echo "PASS: noisy, TCG and sanitizer runs report their CPU and are not held to the budget"
-# Nor is such a run failed for a missing COST line: it is not held at all.
-canned ""; CMDLINE="dcfs_sanitizer=asan"; run //t:x; CMDLINE=
-[ "$RC" -eq 0 ] || fail "an unheld run failed on a missing COST line"
+CMDLINE=
+echo "PASS: noisy, TCG, sanitizer and coverage runs report their CPU"
 
 # The console ends its lines with a carriage return: the last count of the COST
 # line and of the COST-DAEMON line has one in the serial log, and must not be
@@ -244,13 +184,12 @@ grep -q "daemon (reported, not held) 7 SQLite steps, 2 transactions (0 durable),
   fail "the report is not the last COST-DAEMON line: $(cat "$WORK/stdout")"
 echo "PASS: the last COST-DAEMON line of each kind is the report"
 
-# A target with a CPU budget still needs its COST line (a missing measurement
-# is not a comparison), and the CPU count beside its budget stays context.
+# The CPU count is printed with the reports, and held to nothing.
 canned "COST cpu_us=800001 $BLOCK_OK" "COST-DAEMON daemon_steps=51"
 run //t:both
-[ "$RC" -eq 0 ] || fail "a run over its CPU context failed: $(cat "$WORK/stdout")"
-grep -q "dcfs CPU 0.800 s (context: budget 0.400 s)" "$WORK/stdout" || fail "CPU context is not reported: $(cat "$WORK/stdout")"
-echo "PASS: CPU context and the reports are printed together"
+[ "$RC" -eq 0 ] || fail "a run with a large CPU count failed: $(cat "$WORK/stdout")"
+grep -q "dcfs CPU 0.800 s (reported, not held)" "$WORK/stdout" || fail "CPU is not reported: $(cat "$WORK/stdout")"
+echo "PASS: CPU and the reports are printed together"
 
 # I/O exemptions are gone with the budgets: a noisy run reports the same lines.
 canned "COST cpu_us=1 reads=99999" "COST-DAEMON daemon_steps=99999"
@@ -303,16 +242,16 @@ run_loaded 0 2000000
 grep -q "^== RESULT: PASS .*\[load-starved\] ==" "$WORK/stdout" || fail "20% was not flagged: $(cat "$WORK/stdout")"
 echo "PASS: the flag starts at 20% of the wall time"
 
-# The pressure threshold changes only the diagnostic, not CPU context or I/O.
+# The pressure threshold changes only the diagnostic, not the CPU report.
 canned "COST cpu_us=800001"
 run_loaded 0 3000000 //t:x
-[ "$RC" -eq 0 ] || fail "a load-starved run was held to its CPU budget: $(cat "$WORK/stdout")"
-grep -q "run-qemu.sh: cost: dcfs CPU 0.800 s (context: budget 0.400 s)" "$WORK/stdout" ||
-  fail "the starved run lacks CPU context: $(cat "$WORK/stdout")"
+[ "$RC" -eq 0 ] || fail "a load-starved run failed on CPU time: $(cat "$WORK/stdout")"
+grep -q "run-qemu.sh: cost: dcfs CPU 0.800 s (reported, not held)" "$WORK/stdout" ||
+  fail "the starved run lacks the CPU report: $(cat "$WORK/stdout")"
 run_loaded 0 1900000 //t:x
 [ "$RC" -eq 0 ] || fail "a run below the starvation threshold failed on CPU time"
-grep -q "dcfs CPU 0.800 s (context: budget 0.400 s)" "$WORK/stdout" || fail "no CPU context below threshold"
-echo "PASS: CPU is context above and below the pressure threshold"
+grep -q "dcfs CPU 0.800 s (reported, not held)" "$WORK/stdout" || fail "no CPU report below threshold"
+echo "PASS: CPU is reported above and below the pressure threshold"
 
 canned "COST cpu_us=1"
 # A failing run is tagged too, and so is one that has no MEM line (a guest that
@@ -366,15 +305,4 @@ run //t:x DCFS_PIN_NON_SMT=1 DCFS_CPU_SYSFS="$WORK/fake_cpu"
   fail "taskset was asked for '$(cat "$TASKSET_ARGS")', not '-c 0,2'"
 echo "PASS: non-SMT pinning is off by default, enabled by DCFS_PIN_NON_SMT=1"
 
-# The checked-in budgets: every line is OP KIND MAX with a number, the kind a
-# COST field, and no target twice (a second line would be ignored by the awk
-# that reads the first match last).
-awk '
-	/^#/ || /^$/ { next }
-	NF != 3 || $3 !~ /^[0-9]+$/ { print FILENAME ":" FNR ": not OP KIND MAX: " $0; bad = 1 }
-	$2 != "cpu_us" { print FILENAME ":" FNR ": " $2 " is not cpu_us"; bad = 1 }
-	($1 SUBSEP $2) in seen { print FILENAME ":" FNR ": " $1 " " $2 " twice"; bad = 1 }
-	{ seen[$1 SUBSEP $2] = 1 }
-	END { exit bad }' "$REAL_CPU_BUDGETS" || fail "cpu_budgets.txt is malformed"
-echo "PASS: the checked-in CPU budgets are well formed"
 echo "PASS: all checks passed"

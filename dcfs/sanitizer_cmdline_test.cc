@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The guest of a sanitizer build says so on its kernel command line
-// (dcfs_sanitizer=asan or =ubsan), which is what run-qemu.sh reads to leave a
-// sanitizer run out of the I/O budgets (guest/strace_lib.sh,
-// budget_unheld_reason). A unit test whose guest lacks the word is held to
-// budgets measured on the plain build. Only built under --config=asan and
-// --config=ubsan (see BUILD.bazel).
+// (dcfs_sanitizer=asan or =ubsan), which guest/init exports as
+// DCFS_SANITIZER for the guest's scripts (guest/strace_lib.sh's syscall
+// expectations read it). A guest that lacks the word is judged as a plain
+// build. Only built under --config=asan and --config=ubsan (see BUILD.bazel).
 #include <string>
 #include <string_view>
 #include <vector>

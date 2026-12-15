@@ -469,34 +469,10 @@ TEST(UmlCopyTest, ASourceThatCannotBeReadFails) {
 }
 
 TEST(UmlOptionsTest, AMissingRequiredOptionIsNamed) {
-  EXPECT_THAT(MissingOption({{"--label", "x"}, {"--cpu-budgets", "f"}}),
+  EXPECT_THAT(MissingOption({{"--label", "x"}, {"--provides", "f"}}),
               IsEmpty());
-  EXPECT_THAT(MissingOption({{"--label", "x"}, {"--cpu-budgets", ""}}),
-              HasSubstr("--cpu-budgets"));
-}
-
-// run-qemu.sh's awk prints $3 of the row, empty here, and does not hold the
-// run; the runner refuses it all the same: a cpu_us row with no value is
-// malformed, and refusing is the safe side.
-TEST(UmlCpuBudgetTest, ARowWithNoValueIsRefusedAndSaysSo) {
-  EXPECT_THAT(CpuBudgetRefusal("//a:b", "//a:b cpu_us\n"),
-              HasSubstr("no value"));
-}
-
-TEST(UmlCpuBudgetTest, AwkSplitsOnAnyRunOfBlanks) {
-  EXPECT_THAT(CpuBudgetRefusal("//a:b", "//a:b\tcpu_us\t5\n"),
-              HasSubstr("cpu_us budget"));
-  EXPECT_THAT(CpuBudgetRefusal("//a:b", "//a:b   cpu_us \t 5\n"),
-              HasSubstr("cpu_us budget"));
-}
-
-TEST(UmlCpuBudgetTest, ACpuBudgetRowIsRefused) {
-  constexpr std::string_view kBudgets =
-      "# comment\n//a:b cpu_us 100\n//c:d reads 3\n//a:bb cpu_us 5\n";
-  EXPECT_THAT(CpuBudgetRefusal("//a:b", kBudgets), HasSubstr("cpu_us budget"));
-  EXPECT_THAT(CpuBudgetRefusal("//a:bb", kBudgets), HasSubstr("cpu_us budget"));
-  EXPECT_THAT(CpuBudgetRefusal("//c:d", kBudgets), IsEmpty());
-  EXPECT_THAT(CpuBudgetRefusal("//a:b2", kBudgets), IsEmpty());
+  EXPECT_THAT(MissingOption({{"--label", "x"}, {"--provides", ""}}),
+              HasSubstr("--provides"));
 }
 
 TEST(UmlNeedsTest, ATestWithNoRowNeedsNothing) {

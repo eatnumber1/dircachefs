@@ -269,9 +269,7 @@ def shard_refusal(name, shard_count, uml):
 
     Bazel runs the test once per shard; the guest's gtest takes its share of
     the cases (run-qemu.sh carries the shard in). The UML runner carries
-    nothing of it, so every shard would run every case. A target with lines in
-    guest/cpu_budgets.txt is refused when it runs, not here:
-    a macro cannot read the files (pressure_probe.cc, ShardOrRefuse).
+    nothing of it, so every shard would run every case.
     """
     if shard_count == None:
         return None

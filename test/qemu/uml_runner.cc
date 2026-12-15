@@ -115,7 +115,7 @@ struct Options {
   std::string mem = "192";
   std::string guest_init, guest_wrapper;
   std::string label, needs_file, provides_file;
-  std::string kernel, initramfs, e2e_script, rootfs, append, cpu_budgets;
+  std::string kernel, initramfs, e2e_script, rootfs, append;
   std::string scripts;
   bool time_travel = false;
   std::vector<std::string> disk_specs;
@@ -148,7 +148,6 @@ std::string *OptionValue(Options *options, const std::string &argument) {
       {"--label", &options->label},
       {"--e2e", &options->e2e_script},
       {"--rootfs", &options->rootfs},
-      {"--cpu-budgets", &options->cpu_budgets},
       {"--append", &options->append},
       {"--scripts", &options->scripts},
       {"--needs", &options->needs_file},
@@ -192,8 +191,7 @@ bool ParseArguments(const std::vector<std::string> &arguments,
                                 {"--guest-wrapper", options->guest_wrapper},
                                 {"--label", options->label},
                                 {"--needs", options->needs_file},
-                                {"--provides", options->provides_file},
-                                {"--cpu-budgets", options->cpu_budgets}});
+                                {"--provides", options->provides_file}});
   if (!missing.empty()) return Fail(missing);
   std::string refusal = dcfs::uml::ShellOptionsRefusal(
       !options->e2e_script.empty(), !options->rootfs.empty(),
@@ -211,12 +209,7 @@ bool CheckNeeds(const Options &options) {
       !ReadFile(options.provides_file, &provides)) {
     return false;
   }
-  std::string cpu_budgets;
-  if (!ReadFile(options.cpu_budgets, &cpu_budgets)) return false;
   std::string refusal = dcfs::uml::NeedsRefusal(options.label, needs, provides);
-  if (refusal.empty()) {
-    refusal = dcfs::uml::CpuBudgetRefusal(options.label, cpu_budgets);
-  }
   if (refusal.empty() && options.time_travel) {
     refusal = dcfs::uml::TimeTravelRefusal(options.label, needs);
   }

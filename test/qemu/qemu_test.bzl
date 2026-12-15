@@ -186,20 +186,6 @@ def mem_args_for(mem, asan_mem, cov_extra = 256, plain_cov_extra = 128):
         "//conditions:default": ["--mem", str(mem)],
     })
 
-# Step 26.17: what run-qemu.sh reads to report a run's cost (README.md,
-# "Budgets in three parts"): the library of the unheld-run reasons, and the CPU
-# budgets (context). Every qemu_test and qemu_cc_test gets them.
-BUDGET_DATA = [
-    "//test/qemu:guest/strace_lib.sh",
-    "//test/qemu:guest/cpu_budgets.txt",
-]
-BUDGET_ARGS = [
-    "--budget-lib",
-    "$(location //test/qemu:guest/strace_lib.sh)",
-    "--cpu-budgets",
-    "$(location //test/qemu:guest/cpu_budgets.txt)",
-]
-
 def sanitizer_args():
     """run-qemu.sh --cmdline dcfs_sanitizer=<asan|ubsan> (a select()); guest/init exports it as DCFS_SANITIZER."""
     return select({
@@ -312,7 +298,6 @@ def uml_test_target(
             "//test/qemu:uml_guest",
             "//test/qemu:test_needs.txt",
             "//test/qemu:uml_provides.txt",
-            "//test/qemu:guest/cpu_budgets.txt",
         ] + ([rootfs] if rootfs else []) + ([scripts] if scripts else []),
         args = [
             "--mke2fs",
@@ -333,8 +318,6 @@ def uml_test_target(
             "$(rootpath //test/qemu:test_needs.txt)",
             "--provides",
             "$(rootpath //test/qemu:uml_provides.txt)",
-            "--cpu-budgets",
-            "$(rootpath //test/qemu:guest/cpu_budgets.txt)",
         ] + uml_time_travel_args(time_travel) + e2e_args + rootfs_args +
         append_args + scripts_args +
         mem_args_for(
@@ -710,11 +693,11 @@ def qemu_test(
     sh_test(
         name = name,
         srcs = ["scripts/run-qemu.sh"],
-        data = kernel_data + qemu_data + BUDGET_DATA + [
+        data = kernel_data + qemu_data + [
             initramfs,
             guest_script,
         ] + rootfs_data + systemd_data + ram_disks_data + coverage_data(cov_objects),
-        args = qemu_args + BUDGET_ARGS + ["--cpus", str(cpus)] + coverage_args(cov_objects) + kernel_failure_args + power_cut_args + expected_skips_select(expected_skips, expected_skips_asan) + boots_args + rootfs_args + systemd_args + ram_disks_args + mem_args + sanitizer_args() + kernel_args + [
+        args = qemu_args + ["--cpus", str(cpus)] + coverage_args(cov_objects) + kernel_failure_args + power_cut_args + expected_skips_select(expected_skips, expected_skips_asan) + boots_args + rootfs_args + systemd_args + ram_disks_args + mem_args + sanitizer_args() + kernel_args + [
             "$(location " + initramfs + ")",
             guest_script_basename,
         ] + disk_args,

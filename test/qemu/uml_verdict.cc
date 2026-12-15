@@ -251,26 +251,6 @@ std::string MissingOption(
   return "";
 }
 
-std::string CpuBudgetRefusal(std::string_view label,
-                             std::string_view cpu_budgets_text) {
-  for (const auto &row : Rows(cpu_budgets_text)) {
-    std::vector<std::string> fields =
-        absl::StrSplit(row[0], absl::ByAnyChar(" \t"), absl::SkipEmpty());
-    if (fields.size() >= 2 && fields[0] == label && fields[1] == "cpu_us") {
-      if (fields.size() == 2) {
-        // run-qemu.sh's awk prints an empty $3 and does not hold the run;
-        // such a row is malformed, and refusing it is the safe side.
-        return absl::StrCat(label, " has a cpu_us row with no value");
-      }
-      return absl::StrCat(label,
-                          " has a cpu_us budget, which run-qemu.sh holds "
-                          "(it fails a run with no COST line) and UML does "
-                          "not");
-    }
-  }
-  return "";
-}
-
 std::string NeedsRefusal(std::string_view label, std::string_view needs_text,
                          std::string_view provides_text) {
   std::set<std::string> provided;

@@ -280,30 +280,6 @@ echo "zero=$?"
                  "cost.txt whose commit says why\nwider=0\nzero=1\n"));
 }
 
-TEST_F(StraceLibTest,
-       ARunIsHeldToTheBudgetsOnlyIfItIsAPlainRunOnTheQuietKernel) {
-  // The I/O budgets are for one kind of run (the plain build, quiet kernel,
-  // on KVM or emulated): every other kind of boot line gives its reason, and
-  // that run is not held.
-  EXPECT_THAT(Run(R"(
-a=$(budget_unheld_reason "console=ttyS0 dcfs_accel=kvm dcfs_test=write.sh")
-b=$(budget_unheld_reason "console=ttyS0 dcfs_accel=tcg dcfs_test=write.sh")
-echo "[${a}${b}]")"),
-              Eq("[]\n"));
-  for (const auto &[flag, reason] :
-       std::vector<std::pair<std::string, std::string>>{
-           {"dcfs_accel=tcg dcfs_noisy=1", "noisy kernel"},
-           {"dcfs_accel=kvm dcfs_noisy=1", "noisy kernel"},
-           {"dcfs_accel=kvm dcfs_sanitizer=asan", "asan build"},
-           {"dcfs_accel=kvm dcfs_sanitizer=ubsan", "ubsan build"},
-           {"dcfs_accel=kvm dcfs_cov=/dev/vdb", "coverage build"}}) {
-    EXPECT_THAT(Run(absl::StrCat("budget_unheld_reason \"console=ttyS0 ", flag,
-                                 " dcfs_test=write.sh\"")),
-                Eq(absl::StrCat(reason, "\n")))
-        << "reason for '" << flag << "'";
-  }
-}
-
 constexpr char kPlainProbe[] =
     "read(fuse)\n"
     "pipe2(other)\n"

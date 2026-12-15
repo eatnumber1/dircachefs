@@ -101,7 +101,6 @@ ASAN_CANCEL_MEM = 1216
 # and any other package with unit tests) to build each test's own initramfs.
 exports_files([
     "guest/cost_lib.sh",
-    "guest/cpu_budgets.txt",
     "guest/init",
     "guest/strace_lib.sh",
     "guest/xfstests.shard.awk",
@@ -1687,8 +1686,6 @@ sh_test(
     srcs = ["run_qemu_cost_test.sh"],
     args = [
         "$(location scripts/run-qemu.sh)",
-        "$(location guest/strace_lib.sh)",
-        "$(location guest/cpu_budgets.txt)",
     ],
     env = {
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
@@ -1701,8 +1698,6 @@ sh_test(
         ":fake_taskset",
         ":host_tools",
         ":pressure_probe",
-        "guest/cpu_budgets.txt",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     target_compatible_with = HOST_ONLY_COMPATIBLE,
@@ -4229,7 +4224,6 @@ cc_test(
         ":fake_qemu",
         ":host_tools",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     env = {
@@ -4237,7 +4231,6 @@ cc_test(
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
-        "STRACE_LIB": "$(location guest/strace_lib.sh)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -6960,7 +6953,6 @@ qemu_cc_test(
     data = [
         ":fake_clock",
         ":pressure_probe",
-        "guest/strace_lib.sh",
         "scripts/run-qemu.sh",
     ],
     deps = [

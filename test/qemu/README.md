@@ -1004,8 +1004,8 @@ gate is disabled.
 | the guest's cost accounting (26.17: the CPU of the cgroup the daemon is started in, read in microseconds, and `cost_exec.sh`, which joins it before the exec) | `//test/qemu:cost_report_test` (the real functions of `guest/init` over canned cgroup files: a missing cgroup is an error, not 0; the command runs with its arguments intact and its own pid in `cgroup.procs`; not at all if the cgroup cannot be joined; `lib.sh`'s reader is `init`'s) |
 | the load-starvation flag (26.17: the host's CPU pressure over the run's wall time, 20%) | `//test/qemu:run_qemu_cost_test` (a fake clock and a pressure file moved by the fake qemu: 30% and 20% flag a run in the time line and the verdict, 19% does not, a failing run and one without a MEM line carry it, a host without the file has none and says so) and `//test/qemu:run_qemu_verdict_test` (the first boot of a power cut carries it) |
 | the xfstests cost lines (26.17: the daemon's CPU and the disks' I/O per test; the comparison with the native run; the notrun list read from them) | `//test/qemu:xfstests_costs_test` (canned dcfs and native logs: the numbers of a line, the order, extra time and how much of it is CPU, a test native did not run, a log from before the lines refused; the command line) and `//test/qemu:xfstests_notrun_test` (a log of the new form gives the list, the old form gives nothing); the guest script itself is run by the `xfstests` job, and by `xfstests_dev_test_<fstype>` (`manual`) |
-| the disks' I/O is counted (26.17: `cost_disk_counts` and `cost_cgroup_io`, which no budget could notice failing, since a count below its budget passes) | `//test/qemu:boot_test` and `//test/qemu:ram_disks_test` (`cost_selfcheck`: a direct write of 1 MiB must show in the counters of a virtio disk, a SCSI disk (`boot_test`'s) and a RAM disk and in the cgroup's `io.stat`; with the disks' glob pointing at nothing both fail, saying `disks reads=0 writes=0 ...`), `//test/qemu:cost_report_test` (the sums, the difference of two readings and the cgroup's counts over canned files, other devices left out) and `//test/qemu:run_qemu_cost_test` (a target with a budget for reads whose guest counted none fails) |
-| CPU time is context and the disks' and the daemon's counts are reports (`guest/cpu_budgets.txt`); a missing CPU measurement still fails | `//test/qemu:run_qemu_cost_test` (fake qemu and canned serial logs through the real `run-qemu.sh`: CPU far over budget with I/O within budget passes without a load-starved mark; zero CPU budgets and the former tolerance boundary are context; CPU context includes the budget on noisy, TCG, ASan, UBSan, coverage and load-starved runs; missing COST lines or CPU fields fail; the disks' and the daemon's counts are printed as reports and fail nothing) and `//test/qemu:strace_lib_test` (the hang-guard tolerance arithmetic and `budget_unheld_reason`) |
+| the disks' I/O is counted (26.17: `cost_disk_counts` and `cost_cgroup_io`, which no budget could notice failing, since a count below its budget passes) | `//test/qemu:boot_test` and `//test/qemu:ram_disks_test` (`cost_selfcheck`: a direct write of 1 MiB must show in the counters of a virtio disk, a SCSI disk (`boot_test`'s) and a RAM disk and in the cgroup's `io.stat`; with the disks' glob pointing at nothing both fail, saying `disks reads=0 writes=0 ...`), `//test/qemu:cost_report_test` (the sums, the difference of two readings and the cgroup's counts over canned files, other devices left out) and `//test/qemu:run_qemu_cost_test` (a COST line whose disk counts are `reads=?` fails) |
+| CPU time and the disks' and the daemon's counts are reports, never a verdict | `//test/qemu:run_qemu_cost_test` (fake qemu and canned serial logs through the real `run-qemu.sh`: a large CPU count passes without a load-starved mark; the CPU line `dcfs CPU ... (reported, not held)` is printed on noisy, TCG, ASan, UBSan, coverage and load-starved runs; the disks' and the daemon's counts are printed as reports and fail nothing) and `//test/qemu:strace_lib_test` (the hang-guard tolerance arithmetic) |
 | the TLA+ model passes its mechanical checks (12.27a: every constant a configuration needs assigned, every action's frame complete, no orphaned property, no undefined name; what the checks cannot read is a finding) | `//formal/spec_check:spec_check_self_check_test` (the real checks over committed known-bad modules, one per failure, with the exact file, line and name each must report, the 22.5 case (a constant of an extended module) included, and known-good ones; a module SANY rejects, a configuration TLC rejects and a recursive action fail closed) |
 | `check_cold` / `quiesce_daemon` (guest helper, not a gate of its own) | a helper whose gate, `quiesce_daemon`'s wait, is exercised by `//test/qemu:release_leak_test` and the `written-forgotten` check of idle (`guest/idle.sh`): both fail if the daemon is not quiesced |
 
@@ -1487,8 +1487,8 @@ compared. The budgets started at the observed counts.
 
 A test's wall time is the host's load as much as the test's: the same test took
 20 s alone and up to 59 s with eight busy loops beside it, and an xfstests shard
-132 s alone and 577 s. CPU time also moves with load, so it and its budget
-are reported as context on every run, never used for a verdict
+132 s alone and 577 s. CPU time also moves with load, so it
+is reported on every run, never budgeted and never used for a verdict
 ([load-agnostic tests](/docs/rules/style/load-agnostic-tests.md),
 [deciding measures](/docs/rules/style/deciding-measures.md)). The I/O budgets
 and the other count budgets remain held as before; wall time is left as the
@@ -1515,10 +1515,10 @@ process in a cgroup to its `cpu.stat`, exited ones too, so the total survives a
 daemon that was killed, unmounted and started again, which `/proc/<pid>/stat`
 (gone with the process, in 10 ms ticks) could not give. `usage_usec` is exact:
 `init` prints it at the end as `COST cpu_us=N` beside the `MEM` line, and
-`run-qemu.sh` prints it (`run-qemu.sh: cost: dcfs CPU 0.136 s (context: budget
-0.136 s)`) without comparing it with a bound. A test whose daemon is not
+`run-qemu.sh` prints it (`run-qemu.sh: cost: dcfs CPU 0.136 s (reported, not
+held)`) without comparing it with a bound. A test whose daemon is not
 started by `start_daemon`, or that a guest
-under systemd runs, counts 0 and has no budget.
+under systemd runs, counts 0.
 
 xfstests puts its daemons in the same cgroup (`guest/xfstests.sh` makes
 `mount.fuse.dcfs` a script that joins it and then is dcfs under the name it was
@@ -1526,13 +1526,11 @@ called by), so each test's results line has the daemon's CPU, exact, where the
 ticks of the live daemons that 17.3's first lines had lost a daemon that exited
 before the next reading; there is one mechanism for the CPU of dcfs.
 
-`guest/cpu_budgets.txt` has the format of the other budget files (`OP cpu_us
-MAX`, OP a Bazel label). The CPU number and budget are context regardless of
-build mode, accelerator, kernel mode or the load-starved diagnostic. A target
-with no line is reported with that fact. On a held run, a target with a CPU
-line but no COST line or no `cpu_us` still fails for a missing measurement,
-not for exceeding a CPU budget. The I/O checks keep their existing exemptions
-(`budget_unheld_reason`); load starvation does not exempt I/O.
+There is no CPU budget file (`guest/cpu_budgets.txt` was deleted, russ,
+2026-12-15: "Delete it"; its numbers were 2-3 times loose at -O2 and every
+edit to it reran every guest test). The CPU number is printed regardless of
+build mode, accelerator, kernel mode or the load-starved diagnostic, and
+fails nothing.
 
 **The hang guard retains a 100% CPU allowance (a doubling).** The former
 CPU verdict used this tolerance; it no longer decides a verdict. CPU time of the
@@ -1608,9 +1606,9 @@ instructions, and CPU cost is measured with the kernel's CPU time counters
 `docs/plan/notes/pmu-experiment-2026-10-17.patch`) opened user-mode and
 kernel-mode instruction counters and a cycle counter on `/sys/fs/cgroup/dcfs`
 (`PERF_FLAG_PID_CGROUP`, every vCPU) before each test and printed them at the
-end, beside the `COST` line. Runs of nine of the twelve targets of
-`cpu_budgets.txt` (`fault_ace_a_test`, `fault_ace_mixed_test_ext4` and
-`xfstests_1_test_ext4` were not measured), classified by the host's CPU
+end, beside the `COST` line. Runs of nine of the twelve targets of the CPU
+budget file (since deleted; `fault_ace_a_test`, `fault_ace_mixed_test_ext4`
+and `xfstests_1_test_ext4` were not measured), classified by the host's CPU
 pressure during the run: quiet is under 5% of the wall time, loaded 20% or more
 (46 to 77% for the large ones; other agents were using the host, load average 15
 to 40, and no busy loops of my own). Spread is (max - min) / median. Raw lines:
@@ -1640,7 +1638,7 @@ a wider tolerance.
 
 **Observer effect.** Counters on a cgroup cost CPU time under a vPMU: with them,
 `backing_test` used 0.84 to 0.97 s of CPU on a quiet host and 0.56 to 0.66 s
-without (3 runs). The counts are not changed by it, but the CPU budget and the
+without (3 runs). The counts are not changed by it, but the CPU time and the
 instruction budget cannot be measured in the same run: the switch replaces the
 CPU lines, it does not sit beside them. (The disks' I/O budgets were not
 immune to load either: at 87 to 91% host pressure `write_test_ext4`'s `writes`,
@@ -1651,19 +1649,19 @@ busy host (2026-12-11) gave `writes` 317 to 318, `sectors_written` 133064 in
 every run and `flushes` 138 to 139;
 `docs/plan/notes/load-agnostic-tests-2026-10-17.md`, follow-up 11.)
 
-**Recommendation (not done here).** Replace `cpu_us` in `cpu_budgets.txt` by
-`instr_user`, read from per-vCPU cgroup counters that `guest/init` opens before
-the test and reads in `cost_report`; hold it with a tolerance of 10% (the worst
-spread seen is 2.2%, so it would catch the daemon doing 10% more work, where
-the former CPU-time gate allowed a doubling); where `perf_event_open` fails
-(TCG, no vPMU, CI if the probe says so) print the number and say that the budget
-is not held, as `budget_unheld_reason` does for a sanitizer, with one mechanism,
-not two (the CPU time stays in the `COST` line as information). The same counts
-would replace the CPU ticks of `readdir_boundary.sh`'s linear-versus-quadratic
-check.
-Sanitizer, coverage and noisy-kernel runs retire
-other instructions and stay unheld. The budgets are then re-measured together,
-over one run count, per russ's rule above.
+**Recommendation (not done here).** Replace `cpu_us` in the CPU budget
+file (since deleted) by `instr_user`, read from per-vCPU cgroup counters that
+`guest/init` opens before the test and reads in `cost_report`; hold it with a
+tolerance of 10% (the worst spread seen is 2.2%, so it would catch the daemon
+doing 10% more work, where the former CPU-time gate allowed a
+doubling); where `perf_event_open` fails (TCG, no vPMU, CI if the probe says
+so) print the number and say that the budget is not held, with one
+mechanism for every kind of run that is not held (the CPU time stays in the
+`COST` line as information). The same counts would
+replace the CPU ticks of `readdir_boundary.sh`'s linear-versus-quadratic check.
+Sanitizer, coverage and noisy-kernel runs retire other instructions and
+stay unheld. The budgets are then re-measured together, over one run count,
+per russ's rule above.
 
 ### I/O of the disks
 
@@ -1791,7 +1789,7 @@ report-only, with the counter and quiescence fixes": "Your recommendation").
 `run-qemu.sh` prints them: the disks' counts (`reads`, `writes`,
 `sectors_read`, `sectors_written`, `flushes`, and what the cgroup's bios
 caused, `dcfs_reads`, `dcfs_writes`, `dcfs_read_bytes`, `dcfs_write_bytes`)
-beside the CPU context, and the daemon's own counts: the checked daemon's cost
+beside the CPU time, and the daemon's own counts: the checked daemon's cost
 counters (`dcfs/testonly/cost_counter.h`: `daemon_steps`,
 `daemon_transactions`, `daemon_durable_transactions`,
 `daemon_cache_durable_points`, `daemon_backing_calls` and
@@ -2022,7 +2020,7 @@ pressure file: 30% flags a run, 19% does not, 20% does; a failing run and one
 with no `MEM` line carry the flag; no pressure file means no flag;
 `run_qemu_verdict_test` shows the flag on the first boot of a power cut.
 
-A flagged run reports CPU time and its budget as context, just as an unflagged
+A flagged run reports CPU time, just as an unflagged
 run does: the mark changes no CPU check. This follows
 [load-agnostic tests](/docs/rules/style/load-agnostic-tests.md) and
 [deciding measures](/docs/rules/style/deciding-measures.md).
