@@ -331,10 +331,12 @@ on the detail:
   `RecoverDirty` whatever it says, and `RecoverDirty` with an empty dirty
   set does nothing.
 - Writable opens are modelled for the file F only (`dcfs_atime.tla`,
-  "Writable opens"; `MC_atime_writable.cfg`): the open's phase 1
-  (`BeginWriting`), the kernel's passthrough writes (`FPWrite`), a getattr
-  that reads the shared descriptor and records nothing, every record of
-  F's attributes kept unknown while it is open for writing
+  "Writable opens"; `MC_atime_writable_none.cfg` and
+  `MC_atime_writable_some.cfg`, one run split by where D starts): the
+  open's phase 1 (`BeginWriting`), the kernel's passthrough writes
+  (`FPWrite`), a getattr that reads the shared descriptor and records
+  nothing, every record of F's attributes kept unknown while it is open
+  for writing
   (`WritableOpenUnknown`), the last writable release's guard event
   (`cache::EndWrites`) before its held fill, and the sync point keeping the
   row whole. Its known bug is a getattr that records what it read as

@@ -188,10 +188,43 @@ WriteOrSetattr == {TRUE, FALSE}
 (***************************************************************************)
 NoCacheDurable == FALSE
 
-View == <<bCur, bSeq,
-          IF mode \in {"down", "recover"} THEN CrashImage(dbCur) ELSE dbCur,
-          {CrashImage(s) : s \in dbOpts},
-          mode, seq, inflight, eseq, durableD, running,
-          [q \in Procs |-> IdleView(FSnapView(ps[q]))], servedWrong,
-          [fm EXCEPT !.seq = 0], stamp, muts, crashes, ge>>
+(***************************************************************************)
+(* A configuration too large for one run may be split by where it starts:  *)
+(* D with none of its names, and D with some. The two parts are a          *)
+(* partition of InitPresent (SUBSET Names), so the two runs together check *)
+(* exactly the initial states, and so the behaviours, of the one run.      *)
+(***************************************************************************)
+InitNoNames == {{}}
+InitSomeNames == (SUBSET Names) \ {{}}
+
+\* View, given what it keeps of `running` and of the slots.
+ViewWith(run, slots) ==
+    <<bCur, bSeq,
+      IF mode \in {"down", "recover"} THEN CrashImage(dbCur) ELSE dbCur,
+      {CrashImage(s) : s \in dbOpts},
+      mode, seq, inflight, eseq, durableD, run, slots, servedWrong,
+      [fm EXCEPT !.seq = 0], stamp, muts, crashes, ge>>
+SlotView(q) == IdleView(FSnapView(ps[q]))
+View == ViewWith(running, [q \in Procs |-> SlotView(q)])
+
+(***************************************************************************)
+(* SlotsView: View, with the request slots interchangeable. No step,       *)
+(* invariant or property names a slot: each quantifies over Procs (\E p    *)
+(* \in Procs, \A p \in Procs) or counts them, no slot's state holds        *)
+(* another slot, and `running` is a slot or None. So two states that       *)
+(* differ only by a permutation of the slots have the same futures, up to  *)
+(* that permutation, and the same verdicts. SlotsView keeps the slots as a *)
+(* bag (each slot's view, and whether it is `running`, with how many slots *)
+(* have it): exactly what is left after forgetting which slot is which. It *)
+(* is a congruence wherever View is (one of TLC's SYMMETRY would merge the *)
+(* same states, but it picks a permutation of the raw state before the     *)
+(* VIEW, so which states it merged, and the distinct-state count, would    *)
+(* depend on the order TLC's workers reached them: step 23.8b's problem).  *)
+(* Safety only, as View.                                                   *)
+(***************************************************************************)
+SlotBag ==
+    LET Of(q) == <<SlotView(q), running = q>>
+    IN [x \in {Of(q) : q \in Procs} |->
+          Cardinality({q \in Procs : Of(q) = x})]
+SlotsView == ViewWith(None, SlotBag)
 =============================================================================

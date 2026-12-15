@@ -490,16 +490,21 @@ tlc_test(
 
 # Writable opens of F (dcfs_atime.tla, "Writable opens"): a getattr while
 # F is open for writing records nothing, and F's attributes stay unknown
-# until the last writable release (WritableOpenUnknown).
-tlc_test(
-    name = "atime_writable_test",
-    resources = "default",
-    size = "medium",
-    timeout = "long",
-    config = "MC_atime_writable.cfg",
-    spec = "MC.tla",
-    srcs = DCFS_MODULES,
-)
+# until the last writable release (WritableOpenUnknown). Split in two by
+# where D starts (MC.tla, InitNoNames and InitSomeNames): together they
+# check what the one configuration did.
+[
+    tlc_test(
+        name = "atime_writable_%s_test" % start,
+        resources = "default",
+        size = "medium",
+        timeout = "long",
+        config = "MC_atime_writable_%s.cfg" % start,
+        spec = "MC.tla",
+        srcs = DCFS_MODULES,
+    )
+    for start in ["none", "some"]
+]
 
 # F's security.capability (dcfs_atime.tla, "The capability xattr"): the
 # record stays exact when phase 1 forgets it unless it is held absent, and
@@ -844,7 +849,7 @@ KNOWN_BUGS = {
     "atime_sync_clears_held": "Invariant FileExact is violated",
     "atime_open_not_dirty": "Invariant FileExact is violated",
     # Not historical: a getattr of F while it is open for writing that
-    # records what it read as current (MC_atime_writable.cfg).
+    # records what it read as current (MC_atime_writable_*.cfg).
     "fgetattr_while_writing_records_current": "Invariant ServedFromCacheIsCurrent is violated",
     # Not historical: an fset's phase 3 while F is open for writing that
     # records the attributes it read as current (FSetAttrs).
