@@ -90,7 +90,7 @@ formal/trace_validate.sh 14
 .github/ci/coverage.sh 1
 .github/ci/profile.sh 1
 README.md 17
-test/qemu/BUILD.bazel 12
+test/qemu/BUILD.bazel 11
 test/qemu/cost_report_test.sh 13
 test/qemu/coverage.bzl 1
 test/qemu/coverage_pipeline_test.sh 3

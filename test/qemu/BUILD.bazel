@@ -82,7 +82,7 @@ GUEST_IMAGE_SCRIPTS = ["guest/init"] + ["guest/" + f for f in IMAGE_SCRIPTS] + [
 # max(50%, 128 MiB), the peak counting the kernel's 30 MiB reservation; most
 # tests need only the default. Under ASan the ones that make dcfs hold
 # thousands of objects grow to 430-520 MiB.
-ASAN_BIG_DCFS_MEM = 832  # names, names_random, readdir_boundary, idle, pjdfstest
+ASAN_BIG_DCFS_MEM = 832  # names, names_random, readdir_boundary, pjdfstest
 
 # stress_long under ASan (README.md "Sanitizer memory budget"): at 832
 # MiB CI's guests were OOM-killed with MemAvailable 0; the same guests locally
@@ -3665,7 +3665,12 @@ qemu_test_matrix(
     mem = MEM_BIG_MODULES,
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/idle_short.sh",
-    asan_mem = ASAN_BIG_DCFS_MEM,
+    # ASan: OOM-killed at 832 (CI run 49463938087, and locally at
+    # fc33511ee and 231b2d96d alike: the checking daemon's anon RSS
+    # reaches about 430 MiB with a full quarantine, beside a 216-233 MiB
+    # image in tmpfs). At 1024 the peak in use was 853 to 873 of 970 MiB,
+    # six runs, all pass.
+    asan_mem = 1024,
     size = "medium",
     other_size = "medium",  # 74 to 77 s four at a time (f304-sizing-2026-10-31.md)
 )
