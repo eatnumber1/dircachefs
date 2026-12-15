@@ -11,12 +11,16 @@ namespace {
 // Keeps the compiler from pairing (and dropping) the new and the delete.
 void Escape(void *p) { asm volatile("" : : "g"(p) : "memory"); }
 
+constexpr int kArrayLength = 4;
+
 // Out of line, so the compiler cannot see the mismatch (-Wmismatched-new-
 // delete) or pair the calls.
-[[gnu::noinline]] int *NewArray() { return new int[4]; }
-[[gnu::noinline]] void DeleteScalar(int *p) { delete p; }
+[[gnu::noinline]] int *NewArray() { return new int[kArrayLength]; }
+[[gnu::noinline]] void DeleteScalar(const int *p) { delete p; }
 
 TEST(AsanRuntimeTest, ReportsNewArrayDeletedAsScalar) {
+  // gtest's EXPECT_DEATH expands to an unbraced if.
+  // NOLINTNEXTLINE(readability-inconsistent-ifelse-braces)
   EXPECT_DEATH(
       {
         int *p = NewArray();
@@ -27,6 +31,8 @@ TEST(AsanRuntimeTest, ReportsNewArrayDeletedAsScalar) {
 }
 
 TEST(AsanRuntimeTest, ReportsMallocFreedWithDelete) {
+  // gtest's EXPECT_DEATH expands to an unbraced if.
+  // NOLINTNEXTLINE(readability-inconsistent-ifelse-braces)
   EXPECT_DEATH(
       {
         void *p = malloc(16);

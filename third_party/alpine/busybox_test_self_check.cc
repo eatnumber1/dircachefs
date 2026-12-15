@@ -3,10 +3,10 @@
 // lacks an applet. With `find` missing from the list the check must fail with
 // its "missing required applets" message; with the list it itself requires, it
 // must pass.
+#include <cstddef>
 #include <string>
 #include <vector>
 
-#include "absl/algorithm/container.h"
 #include "absl/strings/str_join.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"

@@ -3,7 +3,6 @@
 // it is statically linked, has every applet the guest scripts use and the
 // features they rely on (busybox_check.h). Needs neither root nor kernel
 // control. The binary is BUSYBOX.
-#include <algorithm>
 #include <filesystem>
 #include <string>
 #include <string_view>
@@ -19,6 +18,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -33,7 +33,6 @@ namespace fs = std::filesystem;
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::dcfs::script_test::Outcome;
-using ::testing::IsEmpty;
 
 std::string Busybox() { return script_test::PathFromEnv("BUSYBOX"); }
 
@@ -83,7 +82,8 @@ class BusyboxFeatureTest : public ::testing::Test {
   // What the applet prints with `args` (standard input from `input` if not
   // empty) without its trailing newlines, as $(...) gives it; a failing
   // applet is a failure of the test.
-  std::string Do(const std::string &applet, std::vector<std::string> args,
+  std::string Do(const std::string &applet,
+                 const std::vector<std::string> &args,
                  std::string_view input = "") {
     std::string stdin_path;
     if (!input.empty()) {

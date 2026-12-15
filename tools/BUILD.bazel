@@ -922,7 +922,10 @@ cc_library(
     testonly = True,
     srcs = ["script_test.cc"],
     hdrs = ["script_test.h"],
-    visibility = ["//third_party/alpine:__pkg__"],
+    visibility = [
+        "//third_party/alpine:__pkg__",
+        "//third_party/linux:__pkg__",
+    ],
     deps = [
         "//dcfs:status",
         "//test/qemu:spawn",

@@ -6,25 +6,27 @@
 // declared inputs (under external/), except glibc's (below). `absent TOOL
 // found|absent`: a tool the build must not reach. A library missing from
 // clang's inputs would load from the image's directories without a word.
-#include <cstdlib>
+#include <array>
 #include <fstream>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_split.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "tools/script_test.h"
 
 namespace {
 
+using ::dcfs::script_test::Env;
 using ::testing::IsEmpty;
-using ::testing::Not;
 
 std::vector<std::string> Lines() {
-  const char *path = std::getenv("UML_TOOLENV");
-  if (path == nullptr) {
+  std::string path = Env("UML_TOOLENV");
+  if (path.empty()) {
     ADD_FAILURE() << "UML_TOOLENV is not set";
     return {};
   }
@@ -63,11 +65,12 @@ TEST(UmlToolenv, ThePathHoldsOnlyDeclaredDirectories) {
 // clang and lld is the host's and glibc is one version (the loader, libc,
 // libm and the libraries it merged or still ships: libdl, libpthread, librt).
 bool IsGlibc(const std::string &object) {
-  for (const char *base : {"ld-linux-x86-64.so.2", "libc.so.6", "libm.so.6",
-                           "libdl.so.2", "libpthread.so.0", "librt.so.1"}) {
-    if (absl::EndsWith(object, absl::StrCat("/", base))) return true;
-  }
-  return false;
+  constexpr std::array<std::string_view, 6> kBases = {
+      "ld-linux-x86-64.so.2", "libc.so.6",       "libm.so.6",
+      "libdl.so.2",           "libpthread.so.0", "librt.so.1"};
+  return absl::c_any_of(kBases, [&object](std::string_view base) {
+    return absl::EndsWith(object, absl::StrCat("/", base));
+  });
 }
 
 TEST(UmlToolenv, EveryObjectClangAndLldLoadIsDeclared) {
@@ -76,9 +79,10 @@ TEST(UmlToolenv, EveryObjectClangAndLldLoadIsDeclared) {
   for (const std::string &line : Lines()) {
     if (!absl::StartsWith(line, "loaded ")) continue;
     ++loaded;
-    const std::string object = line.substr(line.rfind(' ') + 1);
-    if (!IsGlibc(object) && !absl::StrContains(object, "/external/"))
+    std::string object = line.substr(line.rfind(' ') + 1);
+    if (!IsGlibc(object) && !absl::StrContains(object, "/external/")) {
       outside.push_back(line);
+    }
   }
   EXPECT_GT(loaded, 0);
   EXPECT_THAT(outside, IsEmpty());

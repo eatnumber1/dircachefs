@@ -90,6 +90,8 @@ cc_test(
     data = [":uml_6_18_toolenv"],
     env = {"UML_TOOLENV": "$(rootpath :uml_6_18_toolenv)"},
     deps = [
+        "//tools:script_test",
+        "@absl//absl/algorithm:container",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -131,6 +133,8 @@ cc_test(
         "UML_RELEASE": "6.18.55",
     },
     deps = [
+        "//dcfs:syscalls_process",
+        "//tools:script_test",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],

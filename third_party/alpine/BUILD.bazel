@@ -164,7 +164,6 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":busybox_check",
-        "@absl//absl/algorithm:container",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
