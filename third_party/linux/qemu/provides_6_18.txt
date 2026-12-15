@@ -1,0 +1,5 @@
+# The needs (test/qemu/test_needs.txt) that only a QEMU guest kernel of 6.18 or
+# later provides, in the form of provides.txt, which every kernel provides
+# besides.
+fuse_io_uring | CONFIG_FUSE_IO_URING=y (Linux 6.14 or later)
+kernel_min_6_18 | the kernel is 6.18 or later: a version fact, no option
