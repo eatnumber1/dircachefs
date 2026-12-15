@@ -144,7 +144,9 @@ def _tool_impl(ctx):
     data = [d[DefaultInfo].files.to_list() for d in ctx.attr.siblings]
     return [DefaultInfo(
         executable = wrapper,
-        files = depset([wrapper, cfg]),
+        # What a genrule's `tools` carry (no runfiles): the wrapper's own
+        # files, beside it (perl.d/DebianConfine.pm).
+        files = depset([wrapper, cfg] + written),
         runfiles = ctx.runfiles(
             files = [tree, cfg, ctx.executable._exec] + written +
                     [f for fs in data for f in fs],

@@ -4,7 +4,8 @@
 // action with the actions' own PATH. `used TOOL PATH` lines: where each tool
 // the build runs resolves to; `path DIR`: the entries of that PATH;
 // `loaded EXE OBJECT`: what ld.so loaded for clang and ld.lld. All must be
-// declared inputs (under external/), except glibc's (below). `absent TOOL
+// declared inputs (the LLVM's under external/, the Debian wrappers of
+// third_party/debian), except glibc's (below). `absent TOOL
 // found|absent`: a tool the build must not reach. A library missing from
 // clang's inputs would load from the image's directories without a word.
 #include <array>
@@ -31,6 +32,15 @@ using ::testing::IsEmpty;
 // build does not.
 bool HostShell() { return Env("TOOLENV_HOST_SH") == "1"; }
 
+// Whether a tool or PATH directory is a declared input: the pinned LLVM's, or
+// a wrapper of the Debian trixie tools (third_party/debian), which are built
+// in the exec configuration's bin directory.
+bool IsToolDeclared(const std::string &line) {
+  return (absl::StrContains(line, "/external/") &&
+          absl::StrContains(line, "dcfs_llvm")) ||
+         absl::StrContains(line, "/bin/third_party/debian");
+}
+
 std::vector<std::string> Lines() {
   std::string path = Env("TOOLENV");
   if (path.empty()) {
@@ -51,7 +61,7 @@ TEST(UmlToolenv, EveryToolTheBuildRunsIsADeclaredInput) {
     if (!absl::StartsWith(line, "used ")) continue;
     ++used;
     if (HostShell() && absl::StartsWith(line, "used sh ")) continue;
-    if (!absl::StrContains(line, "/external/")) undeclared.push_back(line);
+    if (!IsToolDeclared(line)) undeclared.push_back(line);
   }
   EXPECT_GT(used, 0);
   EXPECT_THAT(undeclared, IsEmpty());
@@ -64,7 +74,7 @@ TEST(UmlToolenv, ThePathHoldsOnlyDeclaredDirectories) {
     if (!absl::StartsWith(line, "path ")) continue;
     ++entries;
     if (HostShell() && absl::EndsWith(line, "/shell")) continue;
-    if (!absl::StrContains(line, "/external/")) outside.push_back(line);
+    if (!IsToolDeclared(line)) outside.push_back(line);
   }
   EXPECT_GT(entries, 0);
   EXPECT_THAT(outside, IsEmpty());

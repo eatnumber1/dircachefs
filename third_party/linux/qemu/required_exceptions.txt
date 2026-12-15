@@ -3,8 +3,8 @@
 # other option of that file against the built .config, and fails on a line
 # here for an option the kernel does have, so the list only shrinks.
 CONFIG_MODULES | the guest kernels are built with everything in (plan-2026-12-15.md, "russ's answers"), so there is no module loading to build
-CONFIG_KPROBE_EVENTS | the kprobes need: BTF needs pahole (dwarves), which the kernel build does not have yet (follow-up row F1541)
+CONFIG_KPROBE_EVENTS | the kprobes need: BTF needs resolve_btfids, whose libbpf needs python3, which the kernel build does not have (follow-up row F1541)
 CONFIG_BPF_SYSCALL | the kprobes need (follow-up row F1541)
 CONFIG_BPF_EVENTS | the kprobes need (follow-up row F1541)
-CONFIG_DEBUG_INFO_BTF | the kprobes need: BTF needs pahole (follow-up row F1541)
+CONFIG_DEBUG_INFO_BTF | the kprobes need: BTF needs python3 for resolve_btfids (follow-up row F1541)
 CONFIG_DEBUG_INFO_BTF_MODULES | the kprobes need; it is a BTF option of kernels with modules (follow-up row F1541)

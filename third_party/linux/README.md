@@ -102,10 +102,15 @@ microvm, qboot) with an initramfs of one static init and check the release
 in 1.6 s under TCG, bzImage 4.7 MB; 6.12.122 in 1.7 s, 4.5 MB.
 
 An x86-64 kernel always builds objtool (`HAVE_STATIC_CALL_INLINE` selects it),
-which links libelf: `@kernel_host_libs` (`deb_libs.bzl`) holds trixie's
-libelf, zlib and zstd headers and static libraries, and `qemu/eu_search.c` is
-the two functions of elfutils' libeu that Debian's `libelf.a` calls and does
-not contain.
+which links libelf: the kernel links the static `libelf.a`, `libz.a` and
+`libzstd.a` of `//third_party/debian:trixie_host_tree` (`libelf-dev`,
+`zlib1g-dev` and `libzstd-dev` of the `trixie_host` set; `qemu_kernel.bzl`
+links just those files and their headers into two directories of the build,
+because the tree's `usr/include` also holds glibc's headers, which must not
+come before the sysroot's). `qemu/eu_search.c` is the two functions of
+elfutils' libeu that `libelf.a` calls and does not contain: no package of
+`trixie_host` ships `libeu.a`, so the shim stays. The tools are the same
+Debian wrappers as UML's, plus `dd`, `diff`, `install` and `pahole`.
 
 ## User-Mode Linux
 
@@ -139,33 +144,33 @@ checks the same lines again on the `.config` it ends up with. `uml_kernel`
 is a wrapper of `linux_kernel(name, arch, tarball, fragments, base, kbuild,
 make_target, outputs, toolchain, extra_tools, patches)` (`linux.bzl`): `arch`
 is make's ARCH, `base` the make target that writes the starting `.config`
-(`defconfig`, `tinyconfig`), `kbuild` the repository of the build's tools
-(`@alpine_kbuild`; one place to change when they move to Debian), `outputs`
+(`defconfig`, `tinyconfig`), `kbuild` the package of the build's tools
+(`//third_party/debian`), `outputs`
 the files of the build tree to keep and `toolchain` the make arguments that
 name the compiler and linker. A QEMU kernel built from source is the same
 rule with `arch = "x86_64"`, `base = "tinyconfig"`, fragments from
 `kernel_fragment`, `make_target = "bzImage"`, `LLVM=1` as its `toolchain`
-and the llvm binutils as `extra_tools`; none exists yet (the QEMU tests use
-Alpine's, above).
+and the llvm binutils as `extra_tools` (`qemu_kernel.bzl`; the QEMU tests
+still use Alpine's kernel, above).
 
 **What the build uses of the host.** Only what the repository declares: the
 pinned clang (`@dcfs_llvm`, with its glibc sysroot) compiles the kernel,
 GNU ld links it, and make, perl, tar, xz, gzip, binutils, coreutils,
-findutils, sed, grep, gawk, diffutils, musl's getconf and flex, bison, bc
-and m4 are Alpine's (`@alpine_kbuild`, run through musl's loader). The
-action's PATH holds the clang directory and the wrappers directory of
-`@alpine_kbuild`, nothing of the executor's image:
-`uml_toolenv_test` checks that every tool of `_USED` resolves under
-`external/`, and that git, python3, a second compiler or linker, pahole,
+findutils, sed, grep, gawk, diffutils, libc-bin's getconf and flex, bison,
+bc and m4 are Debian 13's (`//third_party/debian`, the `trixie_host` tree
+run through its glibc loader; third_party/debian/README.md). The
+action's PATH holds the clang directory and the wrappers directory of that
+package, nothing of the executor's image:
+`uml_toolenv_test` checks that every tool of `_USED` resolves to the pinned
+LLVM or a Debian wrapper, and that git, python3, a second compiler or linker, pahole,
 rustc and bindgen are "not found" (git and python3 are run by the build, in
 `scripts/setlocalversion` and a Kconfig probe, and kept out so the answer
 is fixed). What stays the host's: `/bin/bash` (the genrule's shell),
 `/bin/sh` (make's shell and `CONFIG_SHELL`), the kernel and its loader and
-glibc, which run clang and the Alpine wrappers. Alpine's packages follow
-the branch (`third_party/alpine/README.md`: no version is pinned), so the
-binutils, make and perl of a build are those the branch had when
-`@alpine_kbuild` was last fetched; the kernel's bytes depend on clang
-(pinned) and on GNU ld (the branch's). Notes from building it:
+glibc, which run clang and the Debian wrappers. The Debian packages are
+pinned by the snapshot (`third_party/debian/README.md`), so the kernel's
+bytes depend on clang (pinned) and on GNU ld (trixie's binutils). Notes from
+building it:
 the kernel is compiled with `KCFLAGS=-momit-leaf-frame-pointer`, because
 clang with `CONFIG_FRAME_POINTER` gives `stub_signal_restorer` a `push %rbp`
 before its `rt_sigreturn`, which the stub must not have, and every guest

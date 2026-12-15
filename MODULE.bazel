@@ -974,20 +974,6 @@ alpine_package(
 
 llvm_distribution = use_repo_rule("//third_party/llvm:llvm.bzl", "llvm_distribution")
 
-# What the kernel's objtool (an x86-64 kernel always builds it) links against
-# and the LLVM sysroot lacks: libelf, zlib and zstd of Debian 13, headers and
-# static libraries (third_party/linux/deb_libs.bzl).
-deb_libs = use_repo_rule("//third_party/linux:deb_libs.bzl", "deb_libs")
-
-deb_libs(
-    name = "kernel_host_libs",
-    debs = {
-        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/e/elfutils/libelf-dev_0.192-4_amd64.deb": "7a67f944281523d6e3c55c1797449bab223b08665cc6ad8b51293056b65d9bd6",
-        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/libz/libzstd/libzstd-dev_1.5.7+dfsg-1_amd64.deb": "de5f8aabcf4cb5cd1b441495ea4c24838e88ecbb30ae22c032a1b3b68a9d6f1e",
-        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1+b1_amd64.deb": "76ed5c858e1aef38b7be93acce5910e457e77bd6271471b9d05fb42e78826224",
-    },
-)
-
 llvm_distribution(
     name = "dcfs_llvm",
     llvm_major_version = "22",

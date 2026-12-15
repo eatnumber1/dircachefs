@@ -230,6 +230,37 @@ TEST_F(TrixieListsTest, EveryAlpineKbuildToolHasAWrapper) {
   }
 }
 
+// The tools the kernel builds run by bare name: the `_USED` list of linux.bzl
+// (less clang, the pinned LLVM's), the three it adds (bc, bison, m4), and what
+// qemu_kernel.bzl declares (dd, diff, install, pahole) are all wrappers of the
+// trixie host tree, now that `kbuild` is //third_party/debian.
+TEST_F(TrixieListsTest, EveryToolOfTheKernelBuildHasAWrapper) {
+  ASSERT_OK_AND_ASSIGN(
+      std::string linux_bzl,
+      script_test::ReadFile(script_test::PathFromEnv("LINUX_BZL")));
+  size_t used = linux_bzl.find("\n_USED = [");
+  ASSERT_NE(used, std::string::npos);
+  std::set<std::string> wrappers;
+  for (std::string_view name :
+       absl::StrSplit(script_test::Env("WRAPPERS"), ' ', absl::SkipEmpty())) {
+    wrappers.emplace(name);
+  }
+  std::set<std::string> needed = {"bc",      "bison", "dd",    "diff",
+                                  "install", "m4",    "pahole"};
+  for (std::string_view part : absl::StrSplit(
+           linux_bzl.substr(used, linux_bzl.find(']', used) - used), '"')) {
+    // Every second piece of a split at the quotes is a quoted name.
+    if (!part.empty() && absl::ascii_isalnum(part[0])) needed.emplace(part);
+  }
+  needed.erase("clang");  // the pinned LLVM's
+  std::vector<std::string> missing;
+  for (const std::string &name : needed) {
+    if (!wrappers.contains(name)) missing.push_back(name);
+  }
+  EXPECT_GT(needed.size(), 50u);
+  EXPECT_THAT(missing, IsEmpty()) << absl::StrJoin(missing, " ");
+}
+
 TEST_F(TrixieListsTest, WhatIsLeftOutIsLeftOut) {
   for (const auto &[set, packages] :
        ListsIn(module_, R"(dependency_set = ")", R"(",)")) {

@@ -2,14 +2,15 @@
 """The trixie host tools: what each debian_tool of trixie_host_tree runs.
 
 Each wrapper is a path in the tree, plus the settings of the tools that need
-them (QEMU's data directories, perl's modules). S1 of F1338 (docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md):
-nothing uses these yet.
+them (QEMU's data directories, perl's modules). S1 of F1338
+(docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md); S2b moved the kernel
+builds (third_party/linux/linux.bzl) to the kbuild tools.
 """
 
 load(":debian.bzl", "debian_tool")
 
-# The Alpine kbuild repository's tools (MODULE.bazel `alpine_kbuild`, run by
-# third_party/linux/uml.bzl), at their Debian paths.
+# The tools of the kernel builds (third_party/linux/linux.bzl `_USED`, and
+# qemu_kernel.bzl's dd, diff and install), at their Debian paths.
 _KBUILD = [
     "ar", "as", "basename", "bc", "bison", "cat", "chmod", "cmp", "cp", "cut",
     "date", "dd", "diff", "dirname", "echo", "env", "expr", "false", "find", "flex",

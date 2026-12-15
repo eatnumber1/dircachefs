@@ -27,41 +27,55 @@ _LLVM_TOOL_NAMES = [
 _LLVM_BINUTILS = ["@dcfs_llvm//:bin/" + name for name in _LLVM_TOOL_NAMES]
 
 # The tools besides linux.bzl's `_USED` that the build resolves, for the
-# toolenv test: those above, lld, and what the kbuild repository gained.
-_EXTRA_USED = _LLVM_TOOL_NAMES + ["dd", "diff", "install", "ld.lld", "sh"]
-
-# What an x86-64 kernel's build runs besides the UML kernel's: objtool, which
-# it always builds, needs headers and static libraries (deb_libs.bzl) and
-# `install` (its libsubcmd's Makefile), its sync check runs `diff`, and the
-# bzImage is padded with `dd`. The first label lets $(execpath) name the
-# libraries' repository directory.
-_LIBELF_H = "@kernel_host_libs//:usr/include/libelf.h"
-_OBJTOOL_NEEDS = [
-    _LIBELF_H,
-    "@kernel_host_libs//:tree",
-    "@alpine_kbuild//:dd",
-    "@alpine_kbuild//:diff",
-    "@alpine_kbuild//:install",
+# toolenv test: those above, lld, and what an x86-64 kernel runs besides the
+# UML kernel's (below).
+_EXTRA_USED = _LLVM_TOOL_NAMES + [
+    "dd",
+    "diff",
+    "install",
+    "ld.lld",
+    "pahole",
+    "sh",
 ]
 
-# libelf.a of Debian calls two functions of elfutils' libeu.a, which is not
-# installed (qemu/eu_search.c): objtool is linked with this object.
+# What an x86-64 kernel's build runs besides the UML kernel's: objtool, which
+# it always builds, needs libelf (below) and `install` (its libsubcmd's
+# Makefile), its sync check runs `diff`, the bzImage is padded with `dd`, and
+# BTF (DEBUG_INFO_BTF) runs pahole.
+_TRIXIE = "//third_party/debian"
+_OBJTOOL_NEEDS = [
+    _TRIXIE + ":dd",
+    _TRIXIE + ":diff",
+    _TRIXIE + ":install",
+    _TRIXIE + ":pahole",
+]
+
+# libelf.a of Debian calls two functions of elfutils' libeu.a, which no trixie
+# package ships (qemu/eu_search.c): objtool is linked with this object.
 _EU_SEARCH = "qemu/eu_search.c"
+
+# The libelf, zlib and zstd of the trixie tree that objtool and resolve_btfids
+# link statically, in two directories of links of their own: the tree's
+# usr/include also holds glibc's headers, which must not come before the
+# sysroot's (CPATH is searched first).
 #
 # 6.12's vdso Makefile runs checkundef.sh by name (`sh script`): the executor's
 # /bin/sh, which the genrule's shell and make's already are (linux.bzl, the
 # top docstring), goes on the PATH as `sh` and nothing else of its directory.
 _SETUP = (
     'clang -c -o "$$work/eu_search.o" $(location %s)\n' % _EU_SEARCH +
+    'host="$$exec_root/$(execpath %s:trixie_host_tree)"\n' % _TRIXIE +
+    'mkdir "$$work/hostinc" "$$work/hostlib"\n' +
+    'for h in libelf.h gelf.h nlist.h zlib.h zconf.h zstd.h zstd_errors.h ' +
+    'zdict.h elfutils; do\n' +
+    '  ln -s "$$host/usr/include/$$h" "$$work/hostinc/$$h"\n' +
+    'done\n' +
+    'for l in libelf.a libz.a libzstd.a; do\n' +
+    '  ln -s "$$host/usr/lib/x86_64-linux-gnu/$$l" "$$work/hostlib/$$l"\n' +
+    'done\n' +
     'mkdir "$$work/shell"\n' +
     'ln -s /bin/sh "$$work/shell/sh"\n' +
     'export PATH="$$PATH:$$work/shell"'
-)
-
-# The directory of the repository of the libraries, from the exec root.
-_HOST_LIBS = (
-    '"$$exec_root/$$(dirname $$(dirname $$(dirname $(execpath %s))))"' %
-    _LIBELF_H
 )
 
 # Make's arguments of every `make` of an x86-64 kernel built by LLVM=1: clang
@@ -73,9 +87,7 @@ _LLVM_TOOLCHAIN = (
     'LLVM=1 HOSTCC=clang MAKE="$$tools/make" SHELL=/bin/bash ' +
     'CONFIG_SHELL=/bin/sh HOSTLDFLAGS="-static -lz -lzstd ' +
     '$$work/eu_search.o" ' +
-    "CPATH=%s/usr/include:%s/usr/include/x86_64-linux-gnu " %
-    (_HOST_LIBS, _HOST_LIBS) +
-    "LIBRARY_PATH=%s/usr/lib/x86_64-linux-gnu " % _HOST_LIBS
+    'CPATH="$$work/hostinc" LIBRARY_PATH="$$work/hostlib" '
 )
 
 def qemu_kernel(

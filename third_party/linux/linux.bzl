@@ -17,11 +17,11 @@ fragment list, another architecture) is one more call.
 
 The build runs only declared tools: the repository's pinned clang compiles
 it (`CC=clang`, @dcfs_llvm, against its glibc sysroot), and GNU ld, make,
-perl, tar, xz, binutils, coreutils and the rest are the `kbuild` repository's
-(today Alpine's @alpine_kbuild, run through musl's loader). The action's PATH
-is the pinned clang's directory and the wrappers directory of `kbuild` (one
-executable per tool, named for it), so a tool of the executor image is "not
-found"; `:NAME_toolenv` (a testonly target) records where each tool of
+perl, tar, xz, binutils, coreutils and the rest are Debian 13's (`kbuild`,
+//third_party/debian: the trixie tree, run through its glibc loader). The
+action's PATH is the pinned clang's directory and the wrappers directory of
+`kbuild` (one executable per tool, named for it), so a tool of the executor
+image is "not found"; `:NAME_toolenv` (a testonly target) records where each tool of
 `_USED` resolves. What stays the host's is /bin/bash and /bin/sh (the
 genrule's shell and make's), the kernel and its dynamic loader and glibc.
 
@@ -30,28 +30,27 @@ What a QEMU kernel (F1338 S4) passes: `arch = "x86_64"`, `base =
 `make_target = "bzImage"`, `outputs = {"bzImage": "arch/x86/boot/bzImage"}`,
 `toolchain` = make's `LLVM=1` arguments in place of `_UML_TOOLCHAIN` (its
 `LD=` and `CC=` overrides), and `extra_tools` = the llvm binutils and lld of
-@dcfs_llvm that `LLVM=1` runs (llvm-ar, llvm-nm, llvm-objcopy, ...). `kbuild`
-stays the default until S2b swaps it.
+@dcfs_llvm that `LLVM=1` runs (llvm-ar, llvm-nm, llvm-objcopy, ...), and the
+Debian tools of objtool and BTF (qemu_kernel.bzl).
 """
 
 # Every action starts here: the PATH (the pinned clang's directory, then the
-# wrappers of the Alpine tools: `$(execpath ...)` of a wrapper is
-# external/<repo>/wrappers/<tool>; the wrappers find their tree from their own
-# path, so the directory itself goes on PATH), a scratch directory and the
-# pinned build identity.
+# wrappers of the Debian tools: `$(execpath ...)` of a wrapper is
+# <bin>/third_party/debian/<tool>; the wrappers find their tree from their own
+# path, so the directory itself goes on PATH; bison and flex set their own
+# BISON_PKGDATADIR and M4), a scratch directory and the pinned build identity.
 _ENV = """
 set -eu
 exec_root=$$PWD
-flex=$(execpath __KBUILD__//:flex)
+flex=$(execpath __KBUILD__:flex)
 clang=$(execpath @dcfs_llvm//:bin/clang)
 tools=$$exec_root/$${flex%/*}
 llvm=$$exec_root/$${clang%/*}
-export PATH="$$llvm:$$tools" M4="$$tools/m4"
+export PATH="$$llvm:$$tools"
 work=$$(mktemp -d)
 trap 'rm -rf "$$work"' EXIT
 export KBUILD_BUILD_TIMESTAMP='Thu Jan  1 00:00:00 UTC 1970'
 export KBUILD_BUILD_USER=dcfs KBUILD_BUILD_HOST=dcfs KBUILD_BUILD_VERSION=1
-export BISON_PKGDATADIR="$$tools/../root/usr/share/bison"
 """
 
 # The kernel source of an action that builds: unpacked from the tarball.
@@ -210,8 +209,8 @@ _USED = [
     "touch", "tr", "true", "uname", "uniq", "wc", "xargs", "xz",
 ]
 
-# The wrappers the actions' tools are (the `tools` of alpine_kbuild in
-# MODULE.bazel; a wrapper is a `:NAME` target of the kbuild repository).
+# The wrappers the actions' tools are (a wrapper is a `:NAME` target of the
+# kbuild package, third_party/debian/trixie.bzl).
 # Those of _USED but clang.
 _KBUILD_TOOLS = [t for t in _USED if t != "clang"] + ["bc", "bison", "m4"]
 
@@ -219,7 +218,8 @@ _KBUILD_TOOLS = [t for t in _USED if t != "clang"] + ["bc", "bison", "m4"]
 # the 6.18 build adapts to silently, or one that would make the bytes depend
 # on the image: binutils and compilers beside the ones declared (cc, c++, g++,
 # ld.bfd, ld.gold, objdump, readelf, strip, ranlib); pahole (init/Kconfig
-# PAHOLE_VERSION gates the BTF options); rustc and bindgen
+# PAHOLE_VERSION gates the BTF options; a kernel with BTF names it in
+# extra_used and so leaves this list); rustc and bindgen
 # (scripts/Kconfig.include, availability probes: UML selects HAVE_RUST); git (scripts/setlocalversion appends its
 # state to the release); python3 (drivers/gpu/drm/msm/Kconfig probes
 # `import lxml`: a symbol UML cannot have, kept out so the answer is fixed).
@@ -234,7 +234,7 @@ def linux_kernel(
         tarball,
         fragments,
         base = "defconfig",
-        kbuild = "@alpine_kbuild",
+        kbuild = "//third_party/debian",
         make_target = "linux",
         outputs = {
             "linux": "linux",
@@ -257,8 +257,9 @@ def linux_kernel(
         option is set by two of them.
       base: the make target that writes the starting .config (`defconfig`,
         `tinyconfig`).
-      kbuild: the repository (`@alpine_kbuild`) of the build's tools: a `:root`
-        tree and one `:TOOL` wrapper per tool of `_KBUILD_TOOLS`.
+      kbuild: the package (`//third_party/debian`) of the build's tools: a
+        `:trixie_host_tree` and one `:TOOL` wrapper per tool of
+        `_KBUILD_TOOLS`.
       make_target: the make target that builds the kernel.
       outputs: files of the build tree (relative to its O=) to keep, by key;
         the first is `:NAME`, each later one `:NAME_KEY` (testonly). The
@@ -272,7 +273,8 @@ def linux_kernel(
         PATH; `$$` stands for a shell `$`, as in a genrule's cmd).
       setup_srcs: labels of the files `setup` reads.
       extra_used: names of tools the build runs besides `_USED`, which
-        `:NAME_toolenv` records where they resolve to as well.
+        `:NAME_toolenv` records where they resolve to as well, and which are
+        not looked for as "absent" (pahole, for a kernel with BTF).
       patches: labels of patches (`patch -p1`, from the source's root) applied
         to the unpacked source before the build, in this order.
       visibility: of every target.
@@ -283,17 +285,17 @@ def linux_kernel(
             toolchain)
     env = _ENV.replace("__KBUILD__", kbuild)
     prologue = env + _UNPACK.format(tarball = tarball) + (setup + "\n" if setup else "")
-    tools = (_LLVM_TOOLS + extra_tools +
-             ["%s//:%s" % (kbuild, t) for t in _KBUILD_TOOLS])
+    # A genrule's tools bring no runfiles, and a wrapper finds its tree beside
+    # it, in its own (the exec) configuration: the tree is a tool as well.
+    kbuild_root = kbuild + ":trixie_host_tree"
+    tools = (_LLVM_TOOLS + extra_tools + [kbuild_root] +
+             ["%s:%s" % (kbuild, t) for t in _KBUILD_TOOLS])
     llvm_inputs = _LLVM_LIBS + _LLVM_DATA
-    # A genrule's tools bring no runfiles: the wrappers' tree goes in as inputs.
-    kbuild_root = kbuild + "//:root"
     frags = " ".join(["$(location %s)" % f for f in fragments])
     keys = list(outputs.keys())
     native.genrule(
         name = name + "_config",
-        srcs = ([tarball, kbuild_root] + llvm_inputs + fragments +
-                setup_srcs),
+        srcs = [tarball] + llvm_inputs + fragments + setup_srcs,
         outs = [name + ".config"],
         cmd = (prologue + _CHECK +
                _CONFIGURE.replace("__MAKE__", make).replace(
@@ -306,7 +308,7 @@ def linux_kernel(
     )
     native.genrule(
         name = name + "_build",
-        srcs = [tarball, kbuild_root, ":" + name + "_config"] +
+        srcs = [tarball, ":" + name + "_config"] +
                llvm_inputs + fragments + patches + setup_srcs,
         outs = ["%s.%s" % (name, k) for k in keys],
         cmd = (prologue + _CHECK +
@@ -348,13 +350,12 @@ def linux_kernel(
     native.genrule(
         name = name + "_toolenv",
         testonly = 1,
-        srcs = [kbuild_root] + llvm_inputs + setup_srcs,
+        srcs = llvm_inputs + setup_srcs,
         outs = [name + ".toolenv"],
         cmd = (env + (setup + "\n" if setup else "") +
                '{\n' +
                'for tool in %s; do\n' % " ".join(_USED + extra_used) +
-               '  echo "used $$tool $$(readlink -f ' +
-               '"$$(type -P "$$tool")" || true)"\n' +
+               '  echo "used $$tool $$(type -P "$$tool" || true)"\n' +
                'done\n' +
                '(IFS=:; for dir in $$PATH; do\n' +
                '  echo "path $$(readlink -f "$$dir")"\n' +
@@ -363,7 +364,7 @@ def linux_kernel(
                '  LD_DEBUG=libs "$$llvm/$$exe" --version 2>&1 >/dev/null |\n' +
                '    sed -n "s|.*calling init: \\(/.*\\)|loaded $$exe \\1|p"\n' +
                'done\n' +
-               'for tool in %s; do\n' % " ".join(_ABSENT) +
+               'for tool in %s; do\n' % " ".join([t for t in _ABSENT if t not in extra_used]) +
                '  if command -v "$$tool" >/dev/null; then\n' +
                '    echo "absent $$tool found"\n' +
                '  else\n' +

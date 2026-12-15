@@ -526,11 +526,13 @@ cc_test(
     timeout = "short",
     srcs = ["trixie_lists_test.cc"],
     data = [
+        "//third_party/linux:linux.bzl",
         "module_copy.txt",
         "module_lock_copy.txt",
         "trixie_packages.bzl",
     ],
     env = {
+        "LINUX_BZL": "$(rootpath //third_party/linux:linux.bzl)",
         "LOCK": "$(rootpath module_lock_copy.txt)",
         "MODULE": "$(rootpath module_copy.txt)",
         "PACKAGES": "$(rootpath trixie_packages.bzl)",

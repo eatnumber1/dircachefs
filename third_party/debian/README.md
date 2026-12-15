@@ -345,8 +345,15 @@ Two of its findings do not apply any more:
 ## Trixie: host tools beside Alpine (F1338 S1)
 
 Debian 13 (trixie) packages for the test environments that leave Alpine
-(`docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md`). Nothing uses them
-yet: S5 and S7 switch the tests over, and Alpine stays until then. The
+(`docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md`). The kernel builds
+(`third_party/linux`, UML and the QEMU kernels) use the kbuild wrappers and the
+libelf, zlib and zstd of `:trixie_host_tree` since S2b (the `kbuild` parameter
+of `linux_kernel`, `//third_party/debian`); S5 and S7 switch the tests over,
+and Alpine stays until then. A genrule's `tools` carry no runfiles, so a
+wrapper's `DefaultInfo.files` hold everything beside it (`NAME.cfg`,
+`NAME.d/...`), and the kernel build lists `:trixie_host_tree` as a tool too.
+No trixie package ships `libeu.a` (elfutils' internal library), so
+`third_party/linux/qemu/eu_search.c` stays. The
 measurements behind the design are in `s0-m1-m7-2026-12-15.md` (M1: the glibc
 loader runs the tools; M7: rules_distroless with trixie and tree artifacts).
 
