@@ -49,6 +49,15 @@
 #                     feature of ext4 and chattr +F.
 #   fscrypt           per-file encryption (CONFIG_FS_ENCRYPTION). No test
 #                     uses it yet.
+#   ext4_acl          POSIX ACLs on ext4 (CONFIG_EXT4_FS_POSIX_ACL): the test
+#                     sets system.posix_acl_access on a file of an ext4 disk.
+#                     xfs and btrfs have theirs in their module_ needs.
+#   ext4_security     security.* xattrs on ext4 (CONFIG_EXT4_FS_SECURITY): the
+#                     test sets security.capability on a file of an ext4 disk.
+#   fuse_passthrough  FUSE passthrough (CONFIG_FUSE_PASSTHROUGH): the verdict
+#                     counts the daemon's READ or WRITE requests and fails
+#                     without it. dcfs itself falls back to its own reads and
+#                     writes, so this is not in the baseline.
 #   quota             disk quotas (CONFIG_QUOTA and the per-filesystem options).
 #                     No test uses them yet.
 #   compaction        memory compaction (CONFIG_COMPACTION): xfstests' generic/750
@@ -114,6 +123,7 @@
 # time to pass (tools/repo_shape_sleeps.txt: a verdict that holds however
 # long the wait takes is not real_time).
 //dcfs/testonly:files_test | module_btrfs | the modules bundle has btrfs
+//dcfs:backing_fault_test | ext4_security | dcfs/backing_fault_test.cc:763 sets security.capability on an ext4 file
 //dcfs:backing_test | kprobes | BPF cost attribution reaches the guest through //test/qemu:cost_attribution
 //dcfs:backing_test | virtio_disk_names | dcfs/backing_test.cc:1304 names a disk by its kernel name in sysfs
 //dcfs:device_id_test | module_btrfs | the modules bundle has btrfs
@@ -143,6 +153,9 @@
 //test/qemu:boot_test | scsi | the modules bundle has virtio_scsi
 //test/qemu:boundary_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:boundary_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:caller_capabilities_test | ext4_acl | guest/caller_capabilities_test.cc:1999 sets system.posix_acl_access on an ext4 file
+//test/qemu:caller_capabilities_test | ext4_security | guest/caller_capabilities_test.cc:117 sets security.capability on an ext4 file
+//test/qemu:caller_capabilities_test | fuse_passthrough | guest/caller_capabilities_test.cc:1385 expects the passthrough write to succeed with root's reserve, which only a passthrough write runs as root
 //test/qemu:caller_capabilities_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:caller_capabilities_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:caller_capabilities_test | module_virtio_scsi | the modules bundle has virtio_scsi
@@ -174,6 +187,7 @@
 //test/qemu:create_test_xfs | io_counters | guest/create.sh:396 compares the disk's sectors-read counter for a verdict
 //test/qemu:create_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:credentials_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:credentials_test_ext4 | ext4_acl | guest/credentials.sh:295 sets system.posix_acl_access on an ext4 file
 //test/qemu:credentials_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:cthon04_failure_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:cthon04_failure_test | module_nfsv4 | the modules bundle has nfsv4
@@ -336,11 +350,16 @@
 //test/qemu:kernel_facts_btrfs_subvol_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_clone_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_clone_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_test_btrfs | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_btrfs | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
+//test/qemu:kernel_facts_test_ext4 | ext4_acl | guest/kernel_facts_test.cc:1235 sets system.posix_acl_access on an ext4 file
+//test/qemu:kernel_facts_test_ext4 | ext4_security | guest/kernel_facts_test.cc:961 sets security.capability on an ext4 file
+//test/qemu:kernel_facts_test_ext4 | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_ext4 | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
+//test/qemu:kernel_facts_test_xfs | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_test_xfs | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
@@ -379,14 +398,20 @@
 //test/qemu:nfs_test_btrfs | module_nfsd | the modules bundle has nfsd
 //test/qemu:nfs_test_btrfs | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:nfs_test_btrfs | nfs_server | the modules bundle has nfsd
+//test/qemu:passthrough_test_btrfs | fuse_passthrough | guest/passthrough.sh:187 passes only if a 64 MiB read makes fewer than 32 READs of the daemon
 //test/qemu:passthrough_test_btrfs | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
 //test/qemu:passthrough_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:passthrough_test_ext4 | fuse_passthrough | guest/passthrough.sh:187 passes only if a 64 MiB read makes fewer than 32 READs of the daemon
 //test/qemu:passthrough_test_ext4 | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
+//test/qemu:passthrough_test_xfs | fuse_passthrough | guest/passthrough.sh:187 passes only if a 64 MiB read makes fewer than 32 READs of the daemon
 //test/qemu:passthrough_test_xfs | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
 //test/qemu:passthrough_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:per_open_flags_test_btrfs | fuse_passthrough | guest/per_open_flags_test.cc:407 expects the passthrough path to be taken (no "passthrough off" line), as its Passthrough cases at :493-536 do
 //test/qemu:per_open_flags_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:per_open_flags_test_btrfs | module_overlay | the modules bundle has overlay
+//test/qemu:per_open_flags_test_ext4 | fuse_passthrough | guest/per_open_flags_test.cc:407 expects the passthrough path to be taken (no "passthrough off" line), as its Passthrough cases at :493-536 do
 //test/qemu:per_open_flags_test_ext4 | module_overlay | the modules bundle has overlay
+//test/qemu:per_open_flags_test_xfs | fuse_passthrough | guest/per_open_flags_test.cc:407 expects the passthrough path to be taken (no "passthrough off" line), as its Passthrough cases at :493-536 do
 //test/qemu:per_open_flags_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:per_open_flags_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_chown_native_test_btrfs | module_btrfs | the modules bundle has btrfs
@@ -468,6 +493,16 @@
 //test/qemu:setid_diff_test_btrfs_truncate | module_btrfs | the modules bundle has btrfs
 //test/qemu:setid_diff_test_btrfs_write | module_btrfs | the modules bundle has btrfs
 //test/qemu:setid_diff_test_btrfs_zero | module_btrfs | the modules bundle has btrfs
+//test/qemu:setid_diff_test_ext4_chown | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_copy_file_range | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_fallocate | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_otrunc | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_punch | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_setacl | ext4_acl | guest/setid_diff.cc:465 sets system.posix_acl_access on an ext4 file
+//test/qemu:setid_diff_test_ext4_setacl | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_truncate | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_write | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
+//test/qemu:setid_diff_test_ext4_zero | ext4_security | guest/setid_diff.cc:484 sets security.capability on an ext4 file
 //test/qemu:setid_diff_test_xfs_chown | module_xfs | the modules bundle has xfs
 //test/qemu:setid_diff_test_xfs_copy_file_range | module_xfs | the modules bundle has xfs
 //test/qemu:setid_diff_test_xfs_fallocate | module_xfs | the modules bundle has xfs
@@ -504,6 +539,7 @@
 //test/qemu:sqlite_durability_test_xfs | module_dm_snapshot | the modules bundle has dm_snapshot
 //test/qemu:sqlite_durability_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:sqlite_durability_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:stacked_backing_test | fuse_passthrough | guest/stacked_backing_test.cc:195 expects exactly one "too deep" line, which only a passthrough backing registration produces
 //test/qemu:stacked_backing_test | module_overlay | the modules bundle has overlay
 //test/qemu:stress_long_test_btrfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
 //test/qemu:stress_long_test_btrfs | module_btrfs | the modules bundle has btrfs
@@ -533,6 +569,7 @@
 //test/qemu:sync_point_cost_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:sync_point_cost_test | module_xfs | the modules bundle has xfs
 //test/qemu:sync_point_cost_test | virtio_disk_names | guest/sync_point_cost_test.cc:496 names a disk by its kernel name in sysfs
+//test/qemu:syscall_traces_test | fuse_passthrough | guest/syscall_traces.sh:286 expects a write trace with no read or write line, which holds only when the writes bypass dcfs
 //test/qemu:tcg_boot_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:tcg_boot_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:tcg_boot_test | scsi | the modules bundle has virtio_scsi
@@ -542,9 +579,14 @@
 //test/qemu:trace_rename_test | io_counters | guest/rename.sh:93 compares the disk's sectors-read counter for a verdict
 //test/qemu:trim_label_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:trim_label_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:write_test_btrfs | fuse_passthrough | guest/write.sh:276 passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
 //test/qemu:write_test_btrfs | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
 //test/qemu:write_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:write_test_ext4 | ext4_acl | guest/write.sh:524 sets system.posix_acl_access on an ext4 file
+//test/qemu:write_test_ext4 | ext4_security | guest/write.sh:552 sets security.capability through the mount on ext4, and :554, :565 and :571 judge the result
+//test/qemu:write_test_ext4 | fuse_passthrough | guest/write.sh:276 passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
 //test/qemu:write_test_ext4 | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
+//test/qemu:write_test_xfs | fuse_passthrough | guest/write.sh:276 passes only if a 64 MiB write makes fewer than 32 WRITEs of the daemon
 //test/qemu:write_test_xfs | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
 //test/qemu:write_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xattr_limits_test_xfs | module_xfs | the modules bundle has xfs
