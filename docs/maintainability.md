@@ -707,11 +707,9 @@ weight the review of risky code. The dead-code category (5) is why a
 
 - **Subjects start with a plan step or one of the prefixes of [commit
   subject](/docs/rules/style/commit-subject.md).** The rule is
-  `//tools:commit_subjects`, run by the CI job `subjects` over each
-  push's range and by the orchestrator before a merge;
-  `//tools:commit_subjects_test` is its self-check. The job
-  fails the run's status but gates no test job (nothing `needs` it); the
-  rule stays strict because the orchestrator checks branches before merging.
+  `//tools:commit_subjects`, run by the commit-msg hook and by the history
+  gate over the range, before main moves and in CI's `history` job over
+  each push's range; `//tools:commit_subjects_test` is its self-check.
   `docs/plan/process.md` records the incident that caused the gate (eight
   commits with a review-finding label as the subject reached `main`).
 - **Test-first** is a rule (`AGENTS.md`, "Always"): a behavior change or bug
@@ -1111,7 +1109,7 @@ mechanism is planned (the step is named). A rule with a backlog is still E.
 | 42 | Behave like the backing; cite sources; differential test | review; `docs/testing.md` | V, P (citation checker, 25.39) |
 | 43 | Bounded memory | review | V, P (26.41) |
 | 44 | File names are bytes | review; tests (phase 9) | V |
-| 45 | Commit subject starts with a plan step | `//tools:commit_subjects`, CI `subjects` | E |
+| 45 | Commit subject starts with a plan step | `//tools:commit_subjects`, the history gate | E |
 | 46 | Commit body, trailer, test-first quote | `//tools:commit_subjects` for the columns and an agent commit's trailer; review for the rest | V |
 | 47 | Tips of the Week numbers are real | `//tools:totw_citations_test` | E |
 | 48 | Licence headers; third-party READMEs | repo_shape rules 12, 1 | E |

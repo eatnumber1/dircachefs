@@ -183,7 +183,7 @@ and run only when named (below; the query of 2026-12-01 finds 340). The
 | Where | What runs | Source |
 |---|---|---|
 | Developer loop | `bazel test --config=fast //...` (about a minute once built, with KVM); `--config=presubmit` before review | `AGENTS.md`; `docs/plan/process.md`, "Running tests" |
-| CI `subjects` | commit subject format on the pushed range | `//tools:commit_subjects` |
+| the history gate (CI `history`) | commit subject format on the range | `//tools:commit_subjects` |
 | CI `fast` | small tier | `ci.yml:159` |
 | CI `presubmit` | small and medium; needs `fast` | `ci.yml:287` |
 | CI `coverage` | `bazel coverage --config=presubmit`, the coverage gate, the diff-coverage check | `ci.yml:384` |

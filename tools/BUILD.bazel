@@ -933,7 +933,7 @@ cc_library(
 )
 
 # The commit-message check (commit_subjects.h) and its command, which the
-# history gate, CI's `subjects` job and the commit-msg hook run.
+# history gate and the commit-msg hook run.
 cc_library(
     name = "environment",
     srcs = ["environment.cc"],

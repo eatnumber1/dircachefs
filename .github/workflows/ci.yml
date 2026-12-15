@@ -139,27 +139,6 @@ permissions:
   contents: read
 
 jobs:
-  subjects:
-    # Step 26.13: every commit subject of the range starts with a plan step.
-    # A job of its own, seconds, no cache: a bad subject fails the run's
-    # status but gates no test job (nothing `needs` it). The rule stays strict;
-    # the orchestrator checks branches before merging.
-    if: ${{ github.event_name != 'schedule' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0  # the commit range below needs the history
-      - name: Prepare the runner (Bazelisk, user.bazelrc)
-        run: ./.github/ci/prepare.sh
-      - name: Commit subjects and trailers
-        run: >-
-          python3 -I tools/agents/bazel_gate.py bazel run //tools:commit_subjects --
-          "${{ github.event_name == 'pull_request'
-          && format('{0}..{1}', github.event.pull_request.base.sha, github.event.pull_request.head.sha)
-          || format('{0}..{1}', github.event.before, github.sha) }}"
-
   fast:
     if: ${{ github.event_name != 'schedule' }}
     # Small tests: `bazel test --config=fast //...` (about a minute with KVM, once built).

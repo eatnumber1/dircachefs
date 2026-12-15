@@ -993,7 +993,6 @@ the two sanitizer suites:
 
 | Job | Runs | Needs |
 |---|---|---|
-| `subjects` | every commit subject of the push or pull request starts with a plan step (`//tools:commit_subjects`); seconds, no cache, gates nothing | |
 | `fast` | `bazel test --config=fast //...` (small tests) | |
 | `presubmit` | `bazel test --config=presubmit //...` (small and medium) | `fast` |
 | `coverage` | `bazel coverage` of the small and medium tests, the lcov artifact and the coverage gate | `fast` |
