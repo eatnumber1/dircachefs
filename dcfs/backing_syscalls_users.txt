@@ -32,6 +32,7 @@
 //dcfs/testonly:hold_hooks
 //dcfs/testonly:invariant_checker
 //dcfs/testonly:main_recorder
+//dcfs/testonly:process
 //dcfs/testonly:snapshot_after_syncfs
 //dcfs/testonly:trace_recorder
 //dcfs/testonly:trace_recorder_test_bin

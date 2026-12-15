@@ -2,18 +2,28 @@
 #include "dcfs/testonly/process.h"
 
 #include <sys/stat.h>
+#include <sys/types.h>
+
+// include-cleaner looks for the W* macros in <stdlib.h>, not <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
+#include <stdlib.h>
 
 #include <cerrno>
 #include <string>
 #include <string_view>
 
+#include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/strip.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -22,6 +32,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 
@@ -86,6 +97,60 @@ TEST(BoundUnixDatagramSocketTest, AnOverlongPathIsRefused) {
 TEST(BoundUnixDatagramSocketTest, AnUnreachablePathKeepsItsErrno) {
   EXPECT_THAT(testonly::BoundUnixDatagramSocket("/no-such-dir/socket"),
               StatusIs(absl::StatusCode::kNotFound));
+}
+
+// How a test child that the helper ran in ended: each exit status but
+// kAsRequired names what the child found wrong.
+constexpr int kAsRequired = 0;
+constexpr int kNoChroot = 1;
+constexpr int kAnotherAnswer = 2;
+// The helper's own child was left unreaped: this process still has a child.
+constexpr int kChildLeft = 3;
+constexpr uid_t kAnyOutside = 1000;
+
+// How a child that runs `in_child`, then exits with what it returns unless a
+// child of its own is left (kChildLeft), ended (DescribeWaitStatus). The test
+// child has no other children, so a waitpid(2) of any is ECHILD only if the
+// helper reaped its own.
+absl::StatusOr<std::string> HowAChildEnded(absl::FunctionRef<int()> in_child) {
+  ASSIGN_OR_RETURN(pid_t child, syscalls::fork());
+  if (child == 0) {
+    int code = in_child();
+    int ignored = 0;
+    absl::Status any = syscalls::waitpid(-1, &ignored, WNOHANG).status();
+    syscalls::_exit(StatusToErrno(any) == ECHILD ? code : kChildLeft);
+  }
+  int wait_status = -1;
+  RETURN_IF_ERROR(syscalls::waitpid(child, &wait_status, 0).status());
+  return testonly::DescribeWaitStatus(wait_status);
+}
+
+// The namespace is made and its child reaped.
+TEST(UserNamespaceMappingRootToTest, TheChildIsReapedWhenTheNamespaceIsMade) {
+  EXPECT_THAT(HowAChildEnded([] {
+                return testonly::UserNamespaceMappingRootTo(kAnyOutside).ok()
+                           ? kAsRequired
+                           : kAnotherAnswer;
+              }),
+              IsOkAndHolds(absl::StrCat("exited with status ", kAsRequired)));
+}
+
+// A process in a chroot may not make a user namespace (kernel/
+// user_namespace.c:create_user_ns, Linux v6.18: EPERM), so the helper's child
+// exits without unsharing one, the helper says so, and the child is reaped.
+// The chroot is made in a child of the test.
+TEST(UserNamespaceMappingRootToTest, AChildThatCannotUnshareIsAnError) {
+  std::string jail = NewDirectory("jail");
+  EXPECT_THAT(HowAChildEnded([&jail] {
+                if (!syscalls::chroot(jail).ok()) return kNoChroot;
+                absl::Status made =
+                    testonly::UserNamespaceMappingRootTo(kAnyOutside).status();
+                bool the_error =
+                    absl::IsInternal(made) &&
+                    absl::StrContains(absl::StrCat(made), "before it unshared");
+                return the_error ? kAsRequired : kAnotherAnswer;
+              }),
+              IsOkAndHolds(absl::StrCat("exited with status ", kAsRequired)));
 }
 
 }  // namespace

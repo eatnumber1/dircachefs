@@ -713,6 +713,11 @@ B1-B9, btrfs vdb).
   start; a filesystem-wide remount still applies.
 - Q3: "Cache them": a subvolume root's attributes are cached like any
   directory's, so a warm stat or listing never touches the disk.
+- An idmapped bind of SOURCE over itself made at start, between the open
+  and CloneSource, is a known, accepted race (russ, 2026-12-15: "Just let
+  the race exist, but add a test to show that the race is present");
+  pinned by
+  `dcfs/backing_test.cc:ACloneOfAnIdmappedBindOverTheSourceIsAccepted`.
 - Q4 stays open until S5c.
 
 Q1. **Linux 6.15 propagates into the clone in a short window.**

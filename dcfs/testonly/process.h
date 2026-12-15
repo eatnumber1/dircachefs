@@ -36,6 +36,12 @@ absl::StatusOr<std::vector<int>> DescriptorsOn(pid_t pid,
 // `path` does not fit sockaddr_un's sun_path; otherwise bind(2)'s errno.
 absl::StatusOr<FileDescriptor> BoundUnixDatagramSocket(std::string_view path);
 
+// A descriptor of a new user namespace in which uid 0 and gid 0 are `outside`
+// in this process's, for an idmapped mount (MOUNT_ATTR_IDMAP). A child
+// unshares it and waits; the descriptor keeps the namespace once the child is
+// reaped, which it is on every return.
+absl::StatusOr<FileDescriptor> UserNamespaceMappingRootTo(uid_t outside);
+
 }  // namespace dcfs::testonly
 
 #endif  // DCFS_TESTONLY_PROCESS_H_

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/testonly/process.h"
 
+#include <fcntl.h>
+#include <sched.h>
 #include <stdlib.h>  // NOLINT(modernize-deprecated-headers): include-cleaner finds WIFEXITED here
 #include <sys/socket.h>
-#include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/un.h>
 
@@ -13,12 +14,14 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
@@ -86,6 +89,46 @@ absl::StatusOr<FileDescriptor> BoundUnixDatagramSocket(std::string_view path) {
   RETURN_IF_ERROR(syscalls::bind(
       fd, reinterpret_cast<const sockaddr &>(address), sizeof(address)));
   return fd;
+}
+
+absl::StatusOr<FileDescriptor> UserNamespaceMappingRootTo(uid_t outside) {
+  ASSIGN_OR_RETURN(auto ends, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
+  if (pid == 0) {
+    // One byte says the namespace is unshared; the read then waits for the
+    // parent's end to close (EOF), so that /proc/<pid> stays for its maps.
+    char byte = 0;
+    if (ends.first.Close().ok() && syscalls::unshare(CLONE_NEWUSER).ok() &&
+        syscalls::send(ends.second, &byte, 1, MSG_NOSIGNAL).ok()) {
+      backing::Read(ends.second, &byte, 1).status().IgnoreError();
+    }
+    syscalls::_exit(0);
+  }
+  // On every return the child's read ends and it is reaped. Neither can fail
+  // here (an open descriptor, a child of this process), so neither is kept.
+  absl::Cleanup reap = [&ends, pid] {
+    ends.first.Close().IgnoreError();
+    int wait_status = 0;
+    syscalls::waitpid(pid, &wait_status, 0).status().IgnoreError();
+  };
+  // The child holds the only other copy of its end: its exit is our EOF.
+  RETURN_IF_ERROR(ends.second.Close());
+  char byte = 0;
+  ASSIGN_OR_RETURN(size_t got, backing::Read(ends.first, &byte, 1));
+  if (got == 0) {
+    return InternalErrorBuilder()
+           << "the child exited before it unshared a user namespace";
+  }
+  // Each map is set by one write, which is whole or an error
+  // (kernel/user_namespace.c:map_write, Linux v6.18).
+  std::string map = absl::StrCat("0 ", outside, " 1\n");
+  for (std::string_view name : {"uid_map", "gid_map"}) {
+    ASSIGN_OR_RETURN(
+        FileDescriptor file,
+        syscalls::open(absl::StrCat("/proc/", pid, "/", name), O_WRONLY));
+    RETURN_IF_ERROR(backing::Write(file, map.data(), map.size()).status());
+  }
+  return syscalls::open(absl::StrCat("/proc/", pid, "/ns/user"), O_RDONLY);
 }
 
 }  // namespace dcfs::testonly

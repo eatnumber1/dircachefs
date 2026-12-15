@@ -4,7 +4,9 @@
 #include <fcntl.h>
 #include <linux/btrfs.h>
 #include <linux/btrfs_tree.h>
+#include <linux/mount.h>
 #include <sys/socket.h>
+#include <sys/stat.h>
 
 #include <array>
 #include <cstddef>
@@ -24,6 +26,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -146,6 +149,31 @@ TEST(IoctlNamingDescriptorTest, ASnapshotIsOfTheNamedSubvolume) {
   ASSERT_OK_AND_ASSIGN(auto sv_uuid, UuidOf(sv, /*parent=*/false));
   EXPECT_THAT(UuidOf(snap, /*parent=*/false), IsOkAndHolds(Ne(sv_uuid)));
   EXPECT_THAT(UuidOf(snap, /*parent=*/true), IsOkAndHolds(sv_uuid));
+}
+
+// A clone of /tmp idmapped through a user namespace that maps root to
+// kRootOutside shows a directory of root's as kRootOutside's: the namespace
+// reached the call as userns_fd. tmpfs allows idmapped mounts (FS_ALLOW_IDMAP,
+// mm/shmem.c:shmem_fs_type, Linux v6.18).
+TEST(IdmapDetachedMountTest, TheCloneShowsTheMappedOwners) {
+  constexpr uid_t kRootOutside = 1000;
+  ASSERT_OK_AND_ASSIGN(std::string dir,
+                       testonly::MakeTempDirectory("/tmp", "idmap"));
+  absl::Cleanup remove = [&dir] {
+    EXPECT_THAT(backing::Unlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR), IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor userns,
+                       testonly::UserNamespaceMappingRootTo(kRootOutside));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor clone,
+      syscalls::open_tree(DirFd::Cwd(), "/tmp", OPEN_TREE_CLONE));
+
+  ASSERT_THAT(testonly::IdmapDetachedMount(clone, userns), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      struct stat seen,
+      backing::Fstatat(clone, absl::StripPrefix(dir, "/tmp/"), 0));
+  EXPECT_EQ(seen.st_uid, kRootOutside);
+  EXPECT_EQ(seen.st_gid, kRootOutside);
 }
 
 }  // namespace

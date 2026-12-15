@@ -3,9 +3,11 @@
 
 #include <fcntl.h>
 #include <linux/magic.h>
+#include <linux/mount.h>
 #include <linux/stat.h>
 #include <sched.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
@@ -63,6 +65,7 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -1451,6 +1454,39 @@ TEST_F(BackingTest, ACloneOfANosymfollowBindOverTheSourceIsRefused) {
   EXPECT_THAT(CloneSource(source),
               StatusIs(absl::StatusCode::kFailedPrecondition,
                        HasSubstr("another mount of SOURCE")));
+}
+
+// A known race, pinned (russ, 2026-12-15: "Just let the race exist, but add a
+// test to show that the race is present"): an idmapped bind of SOURCE over
+// itself, made after dcfs opened it, has the held mount's device, inode and
+// f_flag (an idmap is no statvfs flag: fs/statfs.c:flags_by_mnt), so the
+// clone is made of it and shows its mapped owners, which the held mount does
+// not. The bind is an idmapped detached clone moved over SOURCE, as the
+// kernel allows (fs/namespace.c:build_mount_idmapped, can_idmap_mount, Linux
+// v6.18; ext4 has FS_ALLOW_IDMAP). A fix that closes the race fails this.
+TEST_F(BackingTest, ACloneOfAnIdmappedBindOverTheSourceIsAccepted) {
+  constexpr uid_t kRootOutside = 1000;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
+                       Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor userns,
+                       testonly::UserNamespaceMappingRootTo(kRootOutside));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor bind,
+      syscalls::open_tree(DirFd::Cwd(), source_, OPEN_TREE_CLONE));
+  ASSERT_THAT(testonly::IdmapDetachedMount(bind, userns), IsOk());
+  ASSERT_THAT(syscalls::move_mount(bind, "", DirFd::Cwd(), source_,
+                                   MOVE_MOUNT_F_EMPTY_PATH),
+              IsOk());
+  absl::Cleanup unmount = [this] { EXPECT_THAT(Umount2(source_, 0), IsOk()); };
+  // The open bind is a reference to the mount, which umount2 counts.
+  ASSERT_THAT(syscalls::close(std::move(bind)), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneSource(source));
+  ASSERT_OK_AND_ASSIGN(struct stat held, Fstatat(source, "file"));
+  ASSERT_OK_AND_ASSIGN(struct stat served, Fstatat(clone, "file"));
+  EXPECT_EQ(held.st_uid, 0);
+  EXPECT_EQ(served.st_uid, kRootOutside);
+  EXPECT_EQ(served.st_gid, kRootOutside);
 }
 
 // SOURCE removed after dcfs opened it: its path ("... (deleted)") names

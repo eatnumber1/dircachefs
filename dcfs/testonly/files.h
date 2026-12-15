@@ -3,6 +3,8 @@
 #define DCFS_TESTONLY_FILES_H_
 
 #include <fcntl.h>
+#include <linux/mount.h>
+#include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -64,6 +66,18 @@ absl::Status IoctlNamingDescriptor(const FileDescriptor &fd, uint64_t request,
                                    Args &args, const FileDescriptor &named) {
   args.fd = DescriptorNumber(named);
   return backing::Ioctl(fd, request, &args).status();
+}
+
+// mount_setattr(2) of the detached mount `tree` that idmaps it through the
+// user namespace `userns`, named by number in the attr's userns_fd, which only
+// this file may read (MOUNT_ATTR_IDMAP: fs/namespace.c:build_mount_idmapped,
+// Linux v6.18; the mount must be detached: can_idmap_mount).
+inline absl::Status IdmapDetachedMount(const FileDescriptor &tree,
+                                       const FileDescriptor &userns) {
+  struct mount_attr attr = {
+      .attr_set = MOUNT_ATTR_IDMAP,
+      .userns_fd = static_cast<uint64_t>(DescriptorNumber(userns))};
+  return syscalls::mount_setattr(tree, "", AT_EMPTY_PATH, attr);
 }
 
 // The number of a descriptor that something else owns and closes from now on

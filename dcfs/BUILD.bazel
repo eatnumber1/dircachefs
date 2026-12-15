@@ -2568,6 +2568,7 @@ qemu_cc_test(
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:backing_fixture",
       "//dcfs/testonly:files",
+      "//dcfs/testonly:process",
       "@absl//absl/algorithm:container",
       "@absl//absl/base:log_severity",
       "@absl//absl/cleanup",
