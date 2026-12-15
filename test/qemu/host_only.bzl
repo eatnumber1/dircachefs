@@ -11,12 +11,13 @@ them there (the plain tiers still run them: `bazel test --config=fast //...`
 and the rest are unchanged). Step 6.4a.
 
 A host cc_test that links our own C++ (a library of dcfs/, tools/ or
-test/qemu/) is not that: under `bazel coverage` it records the coverage of
-that code, which nothing else may cover (host cc_tests record LLVM coverage,
-.bazelrc `coverage`). Such a test says HOST_ONLY_CC_COMPATIBLE instead: still
-out of the ASan and UBSan builds, whose answer is the same as the plain
-build's for it, but in the coverage build. A host cc_test with no dependency
-of ours (only gtest, Abseil and a script it runs) keeps HOST_ONLY_COMPATIBLE.
+test/qemu/) is not that: its answer depends on how our code was built.
+ASan and UBSan exist to find the memory errors and undefined behaviour the
+plain build passes over, and `bazel coverage` records the coverage of that
+code, which nothing else may cover (host cc_tests record LLVM coverage,
+.bazelrc `coverage`). Such a test says HOST_ONLY_CC_COMPATIBLE instead: it
+runs in every build. A host cc_test with no dependency of ours (only gtest,
+Abseil and a script it runs) keeps HOST_ONLY_COMPATIBLE.
 
 Not for a test that reads the build's own flags or binaries (the warning-flag
 tests, the banned-symbols gate): they say which builds they are for.
@@ -29,13 +30,7 @@ HOST_ONLY_COMPATIBLE = select({
     "//conditions:default": [],
 })
 
-HOST_ONLY_CC_COMPATIBLE = select({
-    "//test/qemu:asan_build": ["@platforms//:incompatible"],
-    "//test/qemu:coverage_asan_build": ["@platforms//:incompatible"],
-    "//test/qemu:coverage_ubsan_build": ["@platforms//:incompatible"],
-    "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
-    "//conditions:default": [],
-})
+HOST_ONLY_CC_COMPATIBLE = []
 
 # The tools of a UML guest's run (uml_guest, the archive tools) are built by
 # every sanitizer configuration, as the guest's own binaries are.
