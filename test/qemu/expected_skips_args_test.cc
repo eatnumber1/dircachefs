@@ -8,23 +8,15 @@
 #include <string>
 #include <string_view>
 
-#include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "gtest/gtest.h"
-#include "test/qemu/environment.h"
-#include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/test_environment_value.h"
 
 namespace dcfs::testonly {
 namespace {
 
-std::string Args(std::string_view variable) {
-  absl::StatusOr<Environment> environment = EnvironmentOfThisProcess();
-  EXPECT_TRUE(environment.ok()) << environment.status();
-  return environment.ok() ? environment->Get(variable).value_or("") : "";
-}
-
 TEST(ExpectedSkipsArgsTest, AMatrixTargetCarriesItsOwnFileSystemsNamesSorted) {
-  std::string ext4 = Args("ARGS_EXT4");
+  std::string ext4 = TestEnvironmentValue("ARGS_EXT4");
   EXPECT_TRUE(absl::StrContains(
       ext4,
       "--expected-skips=?dead-setattr,?error-io-setattr,?error-reads-data-open,"
@@ -35,7 +27,7 @@ TEST(ExpectedSkipsArgsTest, AMatrixTargetCarriesItsOwnFileSystemsNamesSorted) {
 }
 
 TEST(ExpectedSkipsArgsTest, AnotherFileSystemHasItsOwnNotThatOne) {
-  std::string xfs = Args("ARGS_XFS");
+  std::string xfs = TestEnvironmentValue("ARGS_XFS");
   EXPECT_TRUE(
       absl::StrContains(xfs, "--expected-skips=window-recovered-by-itself\""))
       << xfs;
@@ -52,7 +44,7 @@ std::string LabelOf(const std::string &args, const std::string &needle) {
 }
 
 TEST(ExpectedSkipsArgsTest, UnderAsanTheListHoldsTheAsanNamesToo) {
-  std::string memory = Args("ARGS_MEMORY");
+  std::string memory = TestEnvironmentValue("ARGS_MEMORY");
   EXPECT_EQ(LabelOf(memory, "\"--expected-skips=bytes-per-inode,second-tree\""),
             "Label(\"//test/qemu:asan_build\")")
       << memory;

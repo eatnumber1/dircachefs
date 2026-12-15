@@ -9,7 +9,6 @@
 #include <filesystem>
 #include <fstream>
 #include <ios>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -18,18 +17,14 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "gtest/gtest.h"
-#include "test/qemu/environment.h"
-#include "test/qemu/environment_of_this_process.h"
 #include "test/qemu/spawn.h"
+#include "test/qemu/test_environment_value.h"
 
 namespace dcfs::testonly {
 
 class RunQemuFake : public testing::Test {
  protected:
   void SetUp() override {
-    absl::StatusOr<Environment> environment = EnvironmentOfThisProcess();
-    ASSERT_TRUE(environment.ok()) << environment.status();
-    environment_ = *std::move(environment);
     work_ = std::filesystem::path(Variable("TEST_TMPDIR")) / "nul";
     std::filesystem::remove_all(work_);
     std::filesystem::create_directories(work_ / "out");
@@ -69,15 +64,15 @@ class RunQemuFake : public testing::Test {
   }
 
   // What the test's own environment holds for `name` (BUILD.bazel's env).
-  std::string Variable(std::string_view name) const {
-    std::optional<std::string> value = environment_.Get(name);
-    EXPECT_TRUE(value.has_value()) << name << " is not in the environment";
-    return value.value_or("");
+  static std::string Variable(std::string_view name) {
+    std::string value = TestEnvironmentValue(name);
+    EXPECT_FALSE(value.empty()) << name << " is unset";
+    return value;
   }
 
   // The names of the commands run-qemu.sh takes from DCFS_HOST_TOOLS, the
   // directory of the declared busybox's applets.
-  std::vector<std::string> HostToolNames() const {
+  static std::vector<std::string> HostToolNames() {
     std::ifstream in(Variable("DCFS_HOST_TOOLS"));
     std::vector<std::string> names;
     for (std::string line; std::getline(in, line);) names.push_back(line);
@@ -105,7 +100,6 @@ class RunQemuFake : public testing::Test {
     return (dir / "APPLETS").string();
   }
 
-  Environment environment_;
   std::filesystem::path work_;
   // More of the environment ("NAME=value ") and of the script's flags
   // ("--boots 2 ") for the runs of a test.

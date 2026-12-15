@@ -28,18 +28,10 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "gtest/gtest.h"
-#include "test/qemu/environment.h"
-#include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/test_environment_value.h"
 
 namespace dcfs::guest_margin {
 namespace {
-
-std::string Env(std::string_view name) {
-  absl::StatusOr<testonly::Environment> environment =
-      testonly::EnvironmentOfThisProcess();
-  EXPECT_TRUE(environment.ok()) << environment.status();
-  return environment.ok() ? environment->Get(name).value_or("") : "";
-}
 
 std::string ReadFile(const std::string &path) {
   std::ifstream in(path, std::ios::binary);
@@ -47,10 +39,12 @@ std::string ReadFile(const std::string &path) {
 }
 
 TEST(GuestMarginTest, EveryGuestHasRoomForWhatItUnpacks) {
+  std::string size_files = testonly::TestEnvironmentValue("GUEST_MARGIN_SIZES");
+  ASSERT_FALSE(size_files.empty()) << "GUEST_MARGIN_SIZES is unset";
   std::string sizes_text;
   std::string suffix = ".unpacked";
   for (std::string_view path :
-       absl::StrSplit(Env("GUEST_MARGIN_SIZES"), ' ', absl::SkipEmpty())) {
+       absl::StrSplit(size_files, ' ', absl::SkipEmpty())) {
     std::string name = std::filesystem::path(path).filename().string();
     ASSERT_TRUE(
         name.size() > suffix.size() &&
@@ -66,12 +60,13 @@ TEST(GuestMarginTest, EveryGuestHasRoomForWhatItUnpacks) {
   absl::StatusOr<std::map<std::string, ArchiveSize>> sizes =
       ParseSizes(sizes_text);
   ASSERT_TRUE(sizes.ok()) << sizes.status();
-  absl::StatusOr<std::vector<Guest>> guests =
-      ParseGuests(ReadFile(Env("GUEST_MARGIN_TABLE")));
+  absl::StatusOr<std::vector<Guest>> guests = ParseGuests(
+      ReadFile(testonly::TestEnvironmentValue("GUEST_MARGIN_TABLE")));
   ASSERT_TRUE(guests.ok()) << guests.status();
   ASSERT_FALSE(guests->empty()) << "no guest in the table";
   double floor_mb = 0;
-  ASSERT_TRUE(absl::SimpleAtod(Env("GUEST_MARGIN_FLOOR_MB"), &floor_mb));
+  ASSERT_TRUE(absl::SimpleAtod(
+      testonly::TestEnvironmentValue("GUEST_MARGIN_FLOOR_MB"), &floor_mb));
 
   Report report = CheckMargins(*guests, *sizes, kOverheads, floor_mb);
   std::cout << report.rows.size() << " guests, the nearest first (floor "
@@ -86,7 +81,8 @@ TEST(GuestMarginTest, EveryGuestHasRoomForWhatItUnpacks) {
 // The overheads were measured on one kernel: a new one needs them measured
 // again, and the cached verdict of this test must not outlive it.
 TEST(GuestMarginTest, TheKernelIsTheOneTheOverheadsWereMeasuredOn) {
-  std::string config = ReadFile(Env("GUEST_MARGIN_KERNEL_CONFIG"));
+  std::string config =
+      ReadFile(testonly::TestEnvironmentValue("GUEST_MARGIN_KERNEL_CONFIG"));
   std::string_view mark = "# Linux/x86_64 ";
   size_t at = config.find(mark);
   ASSERT_NE(at, std::string::npos) << "no release in the kernel configuration";
@@ -102,11 +98,13 @@ TEST(GuestMarginTest, TheKernelIsTheOneTheOverheadsWereMeasuredOn) {
 // The rows of a qemu_test guest and of a tla_trace_test one, as the
 // parsing of their rules' arguments finds them.
 TEST(GuestMarginTest, TheTableHasTheRowsOfPinnedGuests) {
-  std::string table = ReadFile(Env("GUEST_MARGIN_TABLE"));
+  std::string table =
+      ReadFile(testonly::TestEnvironmentValue("GUEST_MARGIN_TABLE"));
   std::vector<std::string_view> lines = absl::StrSplit(table, '\n');
   int pins = 0;
   for (std::string_view pin :
-       absl::StrSplit(Env("GUEST_MARGIN_PINS"), '\n', absl::SkipEmpty())) {
+       absl::StrSplit(testonly::TestEnvironmentValue("GUEST_MARGIN_PINS"), '\n',
+                      absl::SkipEmpty())) {
     ++pins;
     EXPECT_TRUE(absl::c_linear_search(lines, pin))
         << "no row " << pin << " in the table:\n"

@@ -25,18 +25,17 @@
 #include <fstream>
 #include <ios>
 #include <iterator>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
-#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "dcfs/syscalls_process.h"
 #include "gtest/gtest.h"
-#include "test/qemu/environment.h"
-#include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/test_environment_value.h"
+
+using ::dcfs::testonly::TestEnvironmentValue;
 
 namespace {
 
@@ -228,23 +227,12 @@ Outcome RunStub(const std::string &path) {
   return out;
 }
 
-// What the test's own environment holds for `name` (BUILD.bazel's env).
-std::string Variable(std::string_view name) {
-  absl::StatusOr<dcfs::testonly::Environment> environment =
-      dcfs::testonly::EnvironmentOfThisProcess();
-  EXPECT_TRUE(environment.ok()) << environment.status();
-  if (!environment.ok()) return "";
-  std::optional<std::string> value = environment->Get(name);
-  EXPECT_TRUE(value.has_value()) << name << " is not in the environment";
-  return value.value_or("");
-}
-
 // The stub of the UML kernel this repository builds (:uml_6_18_stub_exe).
 // Whatever the host's randomization puts the exec stack, real_init must reach
 // its end: a stub that keeps using the exec stack has its init_data replaced
 // by its own mapping when that stack lies in the range, and exits 11 or 12.
 TEST(StubStack, TheStubDoesNotDependOnWhereExecPutsItsStack) {
-  std::string stub = Variable("STUB_EXE");
+  std::string stub = TestEnvironmentValue("STUB_EXE");
   ASSERT_FALSE(stub.empty());
   Outcome o = RunStub(stub);
   EXPECT_EQ(o.what, "stopped") << Describe(o);

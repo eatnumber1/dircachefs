@@ -18,11 +18,11 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/environment.h"
-#include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/test_environment_value.h"
+
+using ::dcfs::testonly::TestEnvironmentValue;
 
 namespace dcfs {
 namespace {
@@ -68,9 +68,7 @@ Scan ScanBuildFile(const std::string &contents) {
 class XfstestsTagsTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(testonly::Environment environment,
-                         testonly::EnvironmentOfThisProcess());
-    std::string build_file = environment.Get("BUILD_FILE").value_or("");
+    std::string build_file = TestEnvironmentValue("BUILD_FILE");
     std::ifstream in(build_file);
     ASSERT_TRUE(in.is_open()) << build_file;
     std::string contents((std::istreambuf_iterator<char>(in)),

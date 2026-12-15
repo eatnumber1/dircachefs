@@ -15,9 +15,8 @@
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/environment.h"
-#include "test/qemu/environment_of_this_process.h"
 #include "test/qemu/spawn.h"
+#include "test/qemu/test_environment_value.h"
 
 namespace dcfs::testonly {
 namespace {
@@ -28,11 +27,8 @@ using ::absl_testing::IsOk;
 // environment.
 std::string Probe(const std::string &mode,
                   std::vector<std::pair<std::string, std::string>> variables) {
-  absl::StatusOr<Environment> own = EnvironmentOfThisProcess();
-  EXPECT_THAT(own, IsOk());
-  if (!own.ok()) return "";
   std::string path =
-      absl::StrCat(own->Get("TEST_SRCDIR").value_or(""), "/environment_probe");
+      absl::StrCat(TestEnvironmentValue("TEST_SRCDIR"), "/environment_probe");
   std::vector<std::string> argv = {"environment_probe", mode};
   SpawnOptions options;
   options.capture = SpawnCapture::kStdout;

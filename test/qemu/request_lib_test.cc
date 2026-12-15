@@ -17,7 +17,9 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/busybox_shell.h"
-#include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/test_environment_value.h"
+
+using ::dcfs::testonly::TestEnvironmentValue;
 
 namespace dcfs {
 namespace {
@@ -31,11 +33,9 @@ class RequestLibTest : public testing::Test {
         testonly::BusyboxShell shell,
         testonly::BusyboxShell::Create({"awk", "cat", "grep", "tr"}));
     shell_ = std::make_unique<testonly::BusyboxShell>(std::move(shell));
-    ASSERT_OK_AND_ASSIGN(auto environment,
-                         testonly::EnvironmentOfThisProcess());
-    strace_lib_ = environment.Get("STRACE_LIB").value_or("");
+    strace_lib_ = TestEnvironmentValue("STRACE_LIB");
     ASSERT_FALSE(strace_lib_.empty()) << "STRACE_LIB is not set";
-    request_lib_ = environment.Get("REQUEST_LIB").value_or("");
+    request_lib_ = TestEnvironmentValue("REQUEST_LIB");
     ASSERT_FALSE(request_lib_.empty()) << "REQUEST_LIB is not set";
     ASSERT_THAT(shell_->WriteFile(
                     "before",

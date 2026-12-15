@@ -19,7 +19,6 @@
 #include <filesystem>
 #include <fstream>
 #include <map>
-#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -33,31 +32,24 @@
 #include "gtest/gtest.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/test_environment_value.h"
 
 namespace {
 
 using ::dcfs::testonly::Environment;
 using ::dcfs::testonly::EnvironmentOfThisProcess;
+using ::dcfs::testonly::TestEnvironmentValue;
 using ::testing::HasSubstr;
 
 // The mode of the file a spawned process writes its output to.
 constexpr mode_t kOutputMode = 0644;
 
-// What the test's own environment holds for `variable` (BUILD.bazel's env).
-std::string Variable(std::string_view variable) {
-  absl::StatusOr<Environment> environment = EnvironmentOfThisProcess();
-  EXPECT_TRUE(environment.ok()) << environment.status();
-  if (!environment.ok()) return "";
-  std::optional<std::string> value = environment->Get(variable);
-  EXPECT_TRUE(value.has_value()) << variable << " is not in the environment";
-  return value.value_or("");
-}
-
 // The real path of the file `variable` names; empty if there is none.
 std::string Absolute(std::string_view variable) {
+  std::string name = TestEnvironmentValue(variable);
+  EXPECT_FALSE(name.empty()) << variable << " is unset";
   std::error_code error;
-  std::filesystem::path real =
-      std::filesystem::canonical(Variable(variable), error);
+  std::filesystem::path real = std::filesystem::canonical(name, error);
   return error ? "" : real.string();
 }
 

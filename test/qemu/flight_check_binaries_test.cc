@@ -21,20 +21,17 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/subprocess.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/environment.h"
-#include "test/qemu/environment_of_this_process.h"
 #include "test/qemu/flight_decoder_test_helpers.h"
 #include "test/qemu/flight_stream.h"
 #include "test/qemu/guest/flight_recorder.h"
+#include "test/qemu/test_environment_value.h"
+
+using ::dcfs::testonly::TestEnvironmentValue;
 
 namespace dcfs {
 namespace {
-
-using ::dcfs::testonly::Environment;
-using ::dcfs::testonly::EnvironmentOfThisProcess;
 
 namespace fs = std::filesystem;
 
@@ -51,10 +48,9 @@ struct Result {
 class FlightRecorderCheckBinaryTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(Environment environment, EnvironmentOfThisProcess());
-    srcdir_ = environment.Get("TEST_SRCDIR").value_or("");
-    std::string pattern = absl::StrCat(
-        environment.Get("TEST_TMPDIR").value_or(""), "/flight.XXXXXX");
+    srcdir_ = TestEnvironmentValue("TEST_SRCDIR");
+    std::string pattern =
+        absl::StrCat(TestEnvironmentValue("TEST_TMPDIR"), "/flight.XXXXXX");
     ASSERT_NE(mkdtemp(pattern.data()), nullptr);
     work_ = pattern;
   }

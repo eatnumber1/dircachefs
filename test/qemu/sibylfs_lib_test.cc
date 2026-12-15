@@ -22,8 +22,9 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/busybox_shell.h"
-#include "test/qemu/environment.h"
-#include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/test_environment_value.h"
+
+using ::dcfs::testonly::TestEnvironmentValue;
 
 namespace dcfs {
 namespace {
@@ -44,10 +45,8 @@ class SibylfsLibTest : public testing::Test {
                                         "dirname", "grep", "head", "sed", "sh",
                                         "sort", "tr", "uniq", "wc"}));
     shell_ = std::make_unique<testonly::BusyboxShell>(std::move(shell));
-    ASSERT_OK_AND_ASSIGN(testonly::Environment environment,
-                         testonly::EnvironmentOfThisProcess());
-    lib_sh_ = environment.Get("LIB_SH").value_or("");
-    sibylfs_lib_ = environment.Get("SIBYLFS_LIB").value_or("");
+    lib_sh_ = TestEnvironmentValue("LIB_SH");
+    sibylfs_lib_ = TestEnvironmentValue("SIBYLFS_LIB");
   }
 
   // The function's stdout, then "rc=<status>"; stdin is `stdin_path`.

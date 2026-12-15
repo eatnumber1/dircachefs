@@ -11,7 +11,6 @@
 #include <cstddef>
 #include <filesystem>
 #include <fstream>
-#include <optional>
 #include <sstream>
 #include <string>
 #include <string_view>
@@ -22,24 +21,14 @@
 #include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/environment.h"
-#include "test/qemu/environment_of_this_process.h"
 #include "test/qemu/spawn.h"
+#include "test/qemu/test_environment_value.h"
+
+using ::dcfs::testonly::TestEnvironmentValue;
 
 namespace {
 
 namespace fs = std::filesystem;
-
-// What the test's own environment holds for `name` (BUILD.bazel's env).
-std::string Variable(std::string_view name) {
-  absl::StatusOr<dcfs::testonly::Environment> environment =
-      dcfs::testonly::EnvironmentOfThisProcess();
-  EXPECT_TRUE(environment.ok()) << environment.status();
-  if (!environment.ok()) return "";
-  std::optional<std::string> value = environment->Get(name);
-  EXPECT_TRUE(value.has_value()) << name << " is not in the environment";
-  return value.value_or("");
-}
 
 std::string ReadFile(const std::string &path) {
   std::ostringstream text;
@@ -60,12 +49,13 @@ std::string Function(const std::string &script, const std::string &name) {
 class IdleHelpersTest : public testing::Test {
  protected:
   void SetUp() override {
-    work_ = fs::path(Variable("TEST_TMPDIR")) / "guest";
+    work_ = fs::path(TestEnvironmentValue("TEST_TMPDIR")) / "guest";
     fs::create_directories(work_);
     for (std::string_view applet :
          {"sh", "grep", "readlink", "mkfifo", "ls", "wc"}) {
-      fs::create_symlink(fs::absolute(Variable("IDLE_HELPERS_BUSYBOX")),
-                         work_ / applet);
+      fs::create_symlink(
+          fs::absolute(TestEnvironmentValue("IDLE_HELPERS_BUSYBOX")),
+          work_ / applet);
     }
   }
 
@@ -79,7 +69,9 @@ class IdleHelpersTest : public testing::Test {
   // text of idle.sh's io_counts, run by the guest's sh with its tools only.
   std::string Run(const std::string &commands) {
     std::ofstream(work_ / "run.sh")
-        << ". " << fs::absolute(Variable("IDLE_HELPERS_LIB")).string() << "\n"
+        << ". "
+        << fs::absolute(TestEnvironmentValue("IDLE_HELPERS_LIB")).string()
+        << "\n"
         << "echo START\n"
         << commands << "\n";
     // The guest's tools only: the work directory is the whole PATH.
@@ -143,9 +135,9 @@ TEST_F(IdleHelpersTest, TheStateDIsBlockedInTheKernel) {
 
 // quiesce_daemon waits on it.
 TEST_F(IdleHelpersTest, QuiesceDaemonWaitsForTheStateD) {
-  EXPECT_THAT(
-      Function(ReadFile(Variable("IDLE_HELPERS_LIB")), "quiesce_daemon"),
-      testing::HasSubstr("blocked_in_kernel \"/proc/$1/status\""));
+  EXPECT_THAT(Function(ReadFile(TestEnvironmentValue("IDLE_HELPERS_LIB")),
+                       "quiesce_daemon"),
+              testing::HasSubstr("blocked_in_kernel \"/proc/$1/status\""));
 }
 
 // io_counts of idle.sh over a canned /proc/diskstats: the reads and writes of
@@ -156,8 +148,8 @@ TEST_F(IdleHelpersTest, TheCountersOfTheDiskOrAFailure) {
         "   8       0 ubda 10 0 100 5 20 0 200 7 0 3 3\n"
         "   8      17 ubdb1 99 0 1 2 98 0 3 4 0 5 6\n"
         "   8      16 ubdb 47 0 1 2 210 0 3 4 0 5 6\n");
-  std::string io_counts =
-      Function(ReadFile(Variable("IDLE_HELPERS_IDLE")), "io_counts");
+  std::string io_counts = Function(
+      ReadFile(TestEnvironmentValue("IDLE_HELPERS_IDLE")), "io_counts");
   std::string stats = work_.string() + "/diskstats";
   EXPECT_EQ(Run(io_counts + "DEV=ubdb; io_counts " + stats + "; echo rc=$?"),
             "47 210\nrc=0\n");
@@ -175,7 +167,8 @@ TEST_F(IdleHelpersTest, ARequestInFlightIsWaitedOutNotAFailure) {
   std::string stats = work_.string() + "/stats";
   std::string busy = "8 16 ubdb 47 0 1 2 210 0 3 4 1 5 6";
   std::string quiet = "8 16 ubdb 48 0 1 2 211 0 3 4 0 5 6";
-  EXPECT_EQ(Run(Function(ReadFile(Variable("IDLE_HELPERS_IDLE")), "io_counts") +
+  EXPECT_EQ(Run(Function(ReadFile(TestEnvironmentValue("IDLE_HELPERS_IDLE")),
+                         "io_counts") +
                 "mkfifo " + stats + "\n{ echo '" + busy + "' >" + stats +
                 "; while ls -l /proc/[0-9]*/fd 2>/dev/null | grep -q '> " +
                 stats + "$'; do :; done; echo '" + quiet + "' >" + stats +

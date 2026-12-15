@@ -29,8 +29,9 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/busybox_shell.h"
-#include "test/qemu/environment.h"
-#include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/test_environment_value.h"
+
+using ::dcfs::testonly::TestEnvironmentValue;
 
 namespace dcfs {
 namespace {
@@ -84,11 +85,9 @@ class StressChecksTest : public testing::Test {
              "mkfifo", "rm",       "sed",  "seq",   "sh",     "sort",
              "tail",   "touch",    "tr",   "uniq",  "wc"}));
     shell_ = std::make_unique<testonly::BusyboxShell>(std::move(shell));
-    ASSERT_OK_AND_ASSIGN(testonly::Environment environment,
-                         testonly::EnvironmentOfThisProcess());
-    lib_sh_ = environment.Get("LIB_SH").value_or("");
-    stress_lib_ = environment.Get("STRESS_LIB").value_or("");
-    testutil_ = fs::absolute(environment.Get("TESTUTIL").value_or("")).string();
+    lib_sh_ = TestEnvironmentValue("LIB_SH");
+    stress_lib_ = TestEnvironmentValue("STRESS_LIB");
+    testutil_ = fs::absolute(TestEnvironmentValue("TESTUTIL")).string();
   }
 
   // Makes the work directory's tree `name` as kMakeTree does, then runs

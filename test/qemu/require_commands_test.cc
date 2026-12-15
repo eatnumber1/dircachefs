@@ -15,8 +15,9 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/busybox_shell.h"
-#include "test/qemu/environment.h"
-#include "test/qemu/environment_of_this_process.h"
+#include "test/qemu/test_environment_value.h"
+
+using ::dcfs::testonly::TestEnvironmentValue;
 
 namespace dcfs {
 namespace {
@@ -26,9 +27,7 @@ using ::testing::Eq;
 class RequireCommandsTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(testonly::Environment environment,
-                         testonly::EnvironmentOfThisProcess());
-    lib_sh_ = environment.Get("LIB_SH").value_or("");
+    lib_sh_ = TestEnvironmentValue("LIB_SH");
     // No applets: the PATH holds two commands that exist and nothing else.
     ASSERT_OK_AND_ASSIGN(testonly::BusyboxShell shell,
                          testonly::BusyboxShell::Create({}));
