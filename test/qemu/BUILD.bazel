@@ -305,6 +305,8 @@ cc_library(
     srcs = ["cost_attribution.cc"],
     hdrs = ["cost_attribution.h"],
     deps = [
+        ":environment",
+        ":environment_of_this_process",
         "//dcfs:status",
         "//dcfs/testonly:files",
         "@absl//absl/algorithm:container",
@@ -386,6 +388,7 @@ qemu_cc_test(
     ],
     disks = [("vdb", "ext4", "32M")],
     deps = [
+        ":environment_of_this_process",
         "//dcfs:backing_syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
@@ -394,6 +397,7 @@ qemu_cc_test(
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -456,6 +460,7 @@ qemu_cc_test(
     srcs = ["cost_attribution_test.cc"],
     deps = [
         ":cost_attribution_lib",
+        ":environment",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
@@ -950,6 +955,7 @@ cc_test(
     deps = [
         ":flight_filter_eval",
         ":flight_recorder_names",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@googletest//:gtest_main",
     ],
@@ -1524,6 +1530,10 @@ cc_binary(
     name = "fake_tools",
     testonly = 1,
     srcs = ["fake_tools.cc"],
+    deps = [
+        "//dcfs:syscalls_process",
+        "@absl//absl/status",
+    ],
 )
 
 # What the guest's strace_op and guest/init wait on (strace's attach line, the
@@ -4417,6 +4427,9 @@ cc_library(
     hdrs = ["spawn.h"],
     visibility = ["//tools:__pkg__"],
     deps = [
+        ":environment",
+        ":environment_of_this_process",
+        "//dcfs:syscalls_process",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
@@ -4700,6 +4713,7 @@ cc_test(
     },
     deps = [
         ":busybox_shell",
+        ":environment_of_this_process",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
@@ -6341,13 +6355,51 @@ qemu_cc_test(
     ],
 )
 
+# What a process reads of its own environment (environment_probe_test).
+cc_binary(
+    name = "environment_probe",
+    testonly = 1,
+    srcs = ["environment_probe.cc"],
+    features = ["-coverage"] + select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    deps = [
+        ":cost_attribution_lib",
+        ":environment",
+        ":environment_of_this_process",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_cc_test(
+    name = "environment_probe_test",
+    size = "small",
+    srcs = ["environment_probe_test.cc"],
+    data = [":environment_probe"],
+    deps = [
+        ":environment",
+        ":environment_of_this_process",
+        ":spawn",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # F317: the host's CPU and IO pressure notes for run-qemu.sh's verdicts.
 cc_binary(
     name = "pressure_probe",
     srcs = ["pressure_probe.cc"],
     deps = [
         ":environment",
+        "//dcfs:syscalls",
+        "@absl//absl/status:statusor",
         "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
@@ -6370,6 +6422,9 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":cpio_newc",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "@absl//absl/status:statusor",
         ":uml_verdict_lib",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
@@ -6385,6 +6440,7 @@ cc_library(
     hdrs = ["uml_verdict.h"],
     deps = [
         ":uml_boot_marker",
+        "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
     ],
 )

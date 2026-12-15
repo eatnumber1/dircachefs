@@ -6,6 +6,9 @@
 # the entry point. The name filter skips what a macro declares that the code
 # does not write: CHECK_GT's absl_log_internal_check_op_result (a char *) and
 # RET_CHECK_EQ(x, "lit")'s dcfs_rc_ops_ local (it holds the literal's char *).
+# test/qemu/waitexit_test.cc is exempt by file: it calls testutil's C entry
+# points in-process (for its --wrap fakes), whose argv is char *const[] by C's
+# ABI (tools/testutil.h), so the test builds those arrays itself.
 # The char_pointer_string_paths/ fixtures sit at real paths and pin the fuse_ops
 # callback rule and the exits' silence.
 let charType anyOf(asString("char"), asString("const char"), asString("volatile char"), asString("const volatile char"))
@@ -13,11 +16,12 @@ let charPointer pointerType(pointee(hasCanonicalType(charType)))
 let charPointers anyOf(charPointer, pointerType(pointee(hasCanonicalType(charPointer))), arrayType(hasElementType(hasCanonicalType(charPointer))))
 let charPointerTemplate recordType(hasDeclaration(classTemplateSpecializationDecl(hasAnyTemplateArgument(refersToType(hasCanonicalType(type(charPointers)))))))
 let charPointerType hasCanonicalType(type(anyOf(charPointers, charPointerTemplate, referenceType(pointee(hasCanonicalType(type(charPointerTemplate)))))))
-let ours isExpansionInFileMatching("(^|/)(dcfs|tools|bench|test/qemu/guest|third_party/(alpine|linux|llvm|ltp|pynfs|xfstests))/")
+let ours isExpansionInFileMatching("(^|/)(dcfs|tools|bench|test/qemu|third_party/(alpine|linux|llvm|ltp|pynfs|xfstests))/")
 let exitFile isExpansionInFileMatching("(^|/)dcfs/(syscalls(_flock|_process)?|sqlite|sqlite_files_at|fuse_request)[.]cc$")
+let testutilCaller isExpansionInFileMatching("(^|/)test/qemu/waitexit_test[.]cc$")
 let fuseOpsFile isExpansionInFileMatching("(^|/)dcfs/fuse_ops[.]cc$")
 let libfuseCallback functionDecl(hasParameter(0, hasType(asString("fuse_req_t"))))
-match parmVarDecl(hasType(charPointerType), unless(isInstantiated()), unless(hasDeclContext(functionDecl(isMain()))), unless(allOf(fuseOpsFile, hasDeclContext(libfuseCallback))), unless(exitFile), ours).bind("char_pointer_string")
-match fieldDecl(hasType(charPointerType), unless(isInstantiated()), unless(exitFile), ours).bind("char_pointer_string")
-match varDecl(hasType(charPointerType), unless(parmVarDecl()), unless(isImplicit()), unless(isInstantiated()), unless(matchesName("(^|::)(absl_[a-z_]*internal_|dcfs_rc_ops_)")), unless(exitFile), ours).bind("char_pointer_string")
-match functionDecl(returns(charPointerType), unless(isImplicit()), unless(isInstantiated()), unless(exitFile), ours).bind("char_pointer_string")
+match parmVarDecl(hasType(charPointerType), unless(isInstantiated()), unless(hasDeclContext(functionDecl(isMain()))), unless(allOf(fuseOpsFile, hasDeclContext(libfuseCallback))), unless(anyOf(exitFile, testutilCaller)), ours).bind("char_pointer_string")
+match fieldDecl(hasType(charPointerType), unless(isInstantiated()), unless(anyOf(exitFile, testutilCaller)), ours).bind("char_pointer_string")
+match varDecl(hasType(charPointerType), unless(parmVarDecl()), unless(isImplicit()), unless(isInstantiated()), unless(matchesName("(^|::)(absl_[a-z_]*internal_|dcfs_rc_ops_)")), unless(anyOf(exitFile, testutilCaller)), ours).bind("char_pointer_string")
+match functionDecl(returns(charPointerType), unless(isImplicit()), unless(isInstantiated()), unless(anyOf(exitFile, testutilCaller)), ours).bind("char_pointer_string")

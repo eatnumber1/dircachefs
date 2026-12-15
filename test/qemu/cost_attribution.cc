@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/cost_attribution.h"
 
+#include <linux/btf.h>
+
+#include <climits>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <limits>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -13,6 +16,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -25,16 +29,51 @@
 #include "absl/types/optional_ref.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/files.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace dcfs::cost {
 namespace {
+
+// BTF v1 magic and version as the first u32 of the header (btf.rst 2.1).
+constexpr uint32_t kMagicVersion = 0x0001eb9f;
+
+// The u32 words of a BTF type record and of its u32 fields.
+constexpr size_t kWordBytes = sizeof(uint32_t);
+
+// Positions of DiskCounts's fields (cost_attribution.h): reads, writes,
+// sectors read, sectors written, flushes.
+constexpr size_t kSectorsWrittenIndex = 3;
+constexpr size_t kFlushesIndex = 4;
+
+// A SCSI disk's name, sdX for the first 26 disks: "sd" and one letter, as the
+// sd driver names it (drivers/scsi/sd.c, sd_format_disk_name).
+constexpr size_t kScsiDiskNameBytes = 3;
+
+// The four '/'-separated fields of a VFS row's file label:
+// <major>:<minor>/<inode>/<generation>/<name>.
+constexpr size_t kVfsLabelFields = 4;
+
+// A VFS row's fields: COST-FILE-VFS-{READ,WRITE} file=<label> bytes=N count=N.
+constexpr size_t kVfsRowFields = 3;
+
+// A kprobe_profile line: the probe's name, its hits and its missed hits
+// (Documentation/trace/kprobetrace.rst).
+constexpr size_t kProfileFields = 3;
+
+// The four key=value fields of the VFS meter's first line (ReadVfsCounts).
+constexpr size_t kVfsMeterFields = 4;
+
+// The BTF header and a BTF type record, both from linux/btf.h.
+constexpr size_t kHeaderBytes = sizeof(btf_header);
+constexpr size_t kTypeBytes = sizeof(btf_type);
 
 uint32_t Word(std::string_view data, size_t offset) {
   uint32_t value = 0;
   // BTF u32 encoding, https://docs.kernel.org/bpf/btf.html#type-encoding.
   for (size_t i = 0; i < sizeof(value); ++i) {
     value |= static_cast<uint32_t>(static_cast<unsigned char>(data[offset + i]))
-             << (i * 8);
+             << (i * CHAR_BIT);
   }
   return value;
 }
@@ -65,62 +104,161 @@ struct BtfSections {
 };
 
 absl::StatusOr<BtfSections> Sections(std::string_view btf) {
-  // BTF v1 header, kind IDs and record lengths:
+  // BTF v1 header, struct btf_header in linux/btf.h, and kind IDs and record
+  // lengths:
   // https://www.kernel.org/doc/html/v6.18/bpf/btf.html#btf-type-and-string-encoding
-  constexpr size_t kHeaderBytes = 24;
-  constexpr uint32_t kMagicVersion = 0x0001eb9f;
   if (btf.size() < kHeaderBytes || Word(btf, 0) != kMagicVersion) {
     return InvalidArgumentErrorBuilder() << "expected little-endian BTF v1";
   }
-  uint64_t header = Word(btf, 4);
-  uint64_t type_start = header + Word(btf, 8);
-  uint64_t type_end = type_start + Word(btf, 12);
-  uint64_t strings_start = header + Word(btf, 16);
-  uint64_t strings_end = strings_start + Word(btf, 20);
+  uint64_t header = Word(btf, offsetof(btf_header, hdr_len));
+  uint64_t type_start = header + Word(btf, offsetof(btf_header, type_off));
+  uint64_t type_end = type_start + Word(btf, offsetof(btf_header, type_len));
+  uint64_t strings_start = header + Word(btf, offsetof(btf_header, str_off));
+  uint64_t strings_end =
+      strings_start + Word(btf, offsetof(btf_header, str_len));
   if (header < kHeaderBytes || type_end > btf.size() ||
       strings_end > btf.size() || type_end > strings_start) {
     return InvalidArgumentErrorBuilder() << "BTF section out of bounds";
   }
-  return BtfSections{btf.substr(type_start, type_end - type_start),
-                     btf.substr(strings_start, strings_end - strings_start)};
+  return BtfSections{
+      .types = btf.substr(type_start, type_end - type_start),
+      .strings = btf.substr(strings_start, strings_end - strings_start)};
 }
 
 void AppendWord(std::string &out, uint32_t value) {
-  for (size_t byte = 0; byte < sizeof(value); ++byte)
-    out.push_back(static_cast<char>(value >> (byte * 8)));
+  for (size_t byte = 0; byte < sizeof(value); ++byte) {
+    out.push_back(static_cast<char>(value >> (byte * CHAR_BIT)));
+  }
 }
 
-}  // namespace
-
-absl::StatusOr<Layout> ReadLayout(std::string_view btf, std::string_view base) {
-  ASSIGN_OR_RETURN(auto sections, Sections(btf));
-  if (!base.empty()) {
-    ASSIGN_OR_RETURN(auto base_sections, Sections(base));
-    // Documentation/bpf/btf.rst, ".BTF.base section": split types follow
-    // the base IDs and share its string-offset namespace. Concatenate both
-    // tables without relocating IDs or names. sysfs supplies the module BTF
-    // already resolved against this running kernel, not a different build.
-    const size_t type_size = base_sections.types.size() + sections.types.size();
-    const size_t string_size =
-        base_sections.strings.size() + sections.strings.size();
-    if (type_size > std::numeric_limits<uint32_t>::max() ||
-        string_size > std::numeric_limits<uint32_t>::max())
-      return InvalidArgumentErrorBuilder()
-             << "combined BTF section exceeds u32";
-    std::string merged;
-    // BTF v1's six u32 header words: magic/version/flags, header length,
-    // type offset/length, string offset/length (btf.rst section 2.1).
-    for (uint32_t word :
-         {0x0001eb9fU, 24U, 0U, static_cast<uint32_t>(type_size),
-          static_cast<uint32_t>(type_size), static_cast<uint32_t>(string_size)})
-      AppendWord(merged, word);
-    absl::StrAppend(&merged, base_sections.types, sections.types,
-                    base_sections.strings, sections.strings);
-    return ReadLayout(merged);
+// The u32 words that follow a type's record, by its kind: the structs of
+// linux/btf.h that the kind's record is made of.
+absl::StatusOr<size_t> RecordWords(uint32_t kind, size_t count) {
+  switch (kind) {
+    case BTF_KIND_INT:
+    case BTF_KIND_VAR:
+    case BTF_KIND_DECL_TAG:
+      return 1;
+    case BTF_KIND_ARRAY:
+      return sizeof(btf_array) / kWordBytes;
+    case BTF_KIND_STRUCT:
+    case BTF_KIND_UNION:
+      return count * (sizeof(btf_member) / kWordBytes);
+    case BTF_KIND_ENUM:
+      return count * (sizeof(btf_enum) / kWordBytes);
+    case BTF_KIND_FUNC_PROTO:
+      return count * (sizeof(btf_param) / kWordBytes);
+    case BTF_KIND_DATASEC:
+      return count * (sizeof(btf_var_secinfo) / kWordBytes);
+    case BTF_KIND_ENUM64:
+      return count * (sizeof(btf_enum64) / kWordBytes);
+    case BTF_KIND_PTR:
+    case BTF_KIND_FWD:
+    case BTF_KIND_TYPEDEF:
+    case BTF_KIND_VOLATILE:
+    case BTF_KIND_CONST:
+    case BTF_KIND_RESTRICT:
+    case BTF_KIND_FUNC:
+    case BTF_KIND_FLOAT:
+    case BTF_KIND_TYPE_TAG:
+      return 0;
+    default:
+      return InvalidArgumentErrorBuilder() << "unknown BTF kind: " << kind;
   }
-  const std::string_view strings = sections.strings;
-  btf = sections.types;
-  const size_t type_end = btf.size();
+}
+
+// One member of a struct or union, by the BTF type id that holds it.
+struct Member {
+  std::string name;
+  uint32_t type;
+  uint32_t offset;
+};
+using Aggregates = absl::flat_hash_map<uint32_t, std::vector<Member>>;
+
+// Adds the members of the struct or union record `info` at `pos` (btf_type
+// is already skipped) to `aggregates[id]`.
+absl::Status ReadMembers(const BtfSections &sections, size_t pos, uint32_t info,
+                         uint32_t id, Aggregates &aggregates) {
+  std::string_view btf = sections.types;
+  size_t count = BTF_INFO_VLEN(info);
+  for (size_t i = 0; i < count; ++i) {
+    size_t member = pos + (i * sizeof(btf_member));
+    ASSIGN_OR_RETURN(std::string_view name,
+                     Name(sections.strings,
+                          Word(btf, member + offsetof(btf_member, name_off))));
+    uint32_t bits = Word(btf, member + offsetof(btf_member, offset));
+    // Byte-offset probe reads cannot represent C bitfields.
+    if (bits % CHAR_BIT == 0 &&
+        (BTF_INFO_KFLAG(info) == 0u || BTF_MEMBER_BITFIELD_SIZE(bits) == 0u)) {
+      aggregates[id].push_back(
+          {.name = std::string(name),
+           .type = Word(btf, member + offsetof(btf_member, type)),
+           .offset = bits / CHAR_BIT});
+    }
+  }
+  return absl::OkStatus();
+}
+
+// Records the values of the enum record `info` at `pos` that we read.
+absl::Status ReadEnumValues(const BtfSections &sections, size_t pos,
+                            uint32_t info, Layout &result) {
+  absl::flat_hash_set<std::string_view> enums = {
+      "BIO_CGROUP_ACCT", "REQ_OP_DISCARD", "__REQ_META"};
+  std::string_view btf = sections.types;
+  size_t count = BTF_INFO_VLEN(info);
+  for (size_t i = 0; i < count; ++i) {
+    size_t value = pos + (i * sizeof(btf_enum));
+    ASSIGN_OR_RETURN(std::string_view name,
+                     Name(sections.strings,
+                          Word(btf, value + offsetof(btf_enum, name_off))));
+    if (enums.contains(name)) {
+      result[absl::StrCat("enum.", name)] =
+          Word(btf, value + offsetof(btf_enum, val));
+    }
+  }
+  return absl::OkStatus();
+}
+
+// BTF kind-4/5 anonymous aggregates promote their members into the enclosing
+// C struct (e.g. Linux 6.18 file.f_path). Follow only anonymous members;
+// named pointer fields are fetch steps, never embedded layout to flatten.
+// A work list stands in for recursion; each anonymous aggregate on it is a
+// step deeper than its parent, so a chain longer than the number of
+// aggregates is a cycle.
+absl::Status Flatten(const Aggregates &aggregates, uint32_t root,
+                     const std::string &prefix, Layout &result) {
+  struct Step {
+    uint32_t current;
+    uint32_t base;
+    size_t depth;
+  };
+  std::vector<Step> pending = {{.current = root, .base = 0, .depth = 0}};
+  while (!pending.empty()) {
+    Step step = pending.back();
+    pending.pop_back();
+    if (step.depth > aggregates.size()) {
+      return InvalidArgumentErrorBuilder() << "cyclic anonymous BTF aggregate";
+    }
+    auto found = aggregates.find(step.current);
+    if (found == aggregates.end()) continue;
+    for (const auto &member : found->second) {
+      if (member.name.empty()) {
+        pending.push_back({.current = member.type,
+                           .base = step.base + member.offset,
+                           .depth = step.depth + 1});
+      } else {
+        result[absl::StrCat(prefix, ".", member.name)] =
+            step.base + member.offset;
+      }
+    }
+  }
+  return absl::OkStatus();
+}
+
+// The layout of the types of one BTF section (no base section).
+absl::StatusOr<Layout> ReadTypes(const BtfSections &sections) {
+  std::string_view btf = sections.types;
+  size_t type_end = btf.size();
   absl::flat_hash_set<std::string_view> structures = {
       "file",     "inode",       "super_block",
       "bio",      "bvec_iter",   "block_device",
@@ -128,112 +266,69 @@ absl::StatusOr<Layout> ReadLayout(std::string_view btf, std::string_view base) {
       "cgroup",   "kernfs_node", "path",
       "dentry",   "qstr",        "ext4_io_end",
       "bio_vec",  "page",        "address_space"};
-  absl::flat_hash_set<std::string_view> enums = {
-      "BIO_CGROUP_ACCT", "REQ_OP_DISCARD", "__REQ_META"};
   Layout result;
-  struct Member {
-    std::string name;
-    uint32_t type;
-    uint32_t offset;
-  };
-  absl::flat_hash_map<uint32_t, std::vector<Member>> aggregates;
+  Aggregates aggregates;
   absl::flat_hash_map<std::string, uint32_t> roots;
   uint32_t id = 0;
   size_t pos = 0;
   while (pos < type_end) {
     ++id;
-    // Every BTF type starts with three u32 words.
-    constexpr size_t kTypeBytes = 12;
     if (type_end - pos < kTypeBytes) {
       return InvalidArgumentErrorBuilder() << "truncated BTF type";
     }
-    ASSIGN_OR_RETURN(std::string_view type, Name(strings, Word(btf, pos)));
-    uint32_t info = Word(btf, pos + 4);
-    uint32_t kind = (info >> 24) & 31;
-    size_t count = info & 65535;
-    size_t words = 0;
-    switch (kind) {
-      case 1:
-      case 14:
-      case 17:
-        words = 1;
-        break;
-      case 3:
-        words = 3;
-        break;
-      case 4:
-      case 5:
-      case 15:
-      case 19:
-        words = 3 * count;
-        break;
-      case 6:
-      case 13:
-        words = 2 * count;
-        break;
-      case 2:
-      case 7:
-      case 8:
-      case 9:
-      case 10:
-      case 11:
-      case 12:
-      case 16:
-      case 18:
-        break;
-      default:
-        return InvalidArgumentErrorBuilder() << "unknown BTF kind: " << kind;
-    }
+    ASSIGN_OR_RETURN(
+        std::string_view type,
+        Name(sections.strings, Word(btf, pos + offsetof(btf_type, name_off))));
+    uint32_t info = Word(btf, pos + offsetof(btf_type, info));
+    uint32_t kind = BTF_INFO_KIND(info);
+    ASSIGN_OR_RETURN(size_t words, RecordWords(kind, BTF_INFO_VLEN(info)));
     pos += kTypeBytes;
-    if (words * sizeof(uint32_t) > type_end - pos) {
+    if (words * kWordBytes > type_end - pos) {
       return InvalidArgumentErrorBuilder() << "truncated BTF record";
     }
-    if (kind == 4 || kind == 5) {
+    if (kind == BTF_KIND_STRUCT || kind == BTF_KIND_UNION) {
       if (structures.contains(type)) roots[std::string(type)] = id;
-      for (size_t i = 0; i < count; ++i) {
-        size_t member = pos + i * kTypeBytes;
-        ASSIGN_OR_RETURN(std::string_view name,
-                         Name(strings, Word(btf, member)));
-        uint32_t bits = Word(btf, member + 8);
-        // Byte-offset probe reads cannot represent C bitfields.
-        if (bits % 8 == 0 && (!(info >> 31) || !(bits >> 24))) {
-          aggregates[id].push_back(
-              {std::string(name), Word(btf, member + 4), bits / 8});
-        }
-      }
-    } else if (kind == 6) {
-      for (size_t i = 0; i < count; ++i) {
-        ASSIGN_OR_RETURN(std::string_view name,
-                         Name(strings, Word(btf, pos + i * 8)));
-        if (enums.contains(name)) {
-          result[absl::StrCat("enum.", name)] = Word(btf, pos + i * 8 + 4);
-        }
-      }
+      RETURN_IF_ERROR(ReadMembers(sections, pos, info, id, aggregates));
+    } else if (kind == BTF_KIND_ENUM) {
+      RETURN_IF_ERROR(ReadEnumValues(sections, pos, info, result));
     }
-    pos += words * sizeof(uint32_t);
+    pos += words * kWordBytes;
   }
-  // BTF kind-4/5 anonymous aggregates promote their members into the enclosing
-  // C struct (e.g. Linux 6.18 file.f_path). Follow only anonymous members;
-  // named pointer fields are fetch steps, never embedded layout to flatten.
-  auto flatten = [&](auto &self, uint32_t current, const std::string &prefix,
-                     uint32_t base, size_t depth) -> absl::Status {
-    if (depth > aggregates.size())
-      return InvalidArgumentErrorBuilder() << "cyclic anonymous BTF aggregate";
-    auto found = aggregates.find(current);
-    if (found == aggregates.end()) return absl::OkStatus();
-    for (const auto &member : found->second) {
-      if (member.name.empty()) {
-        RETURN_IF_ERROR(
-            self(self, member.type, prefix, base + member.offset, depth + 1));
-      } else {
-        result[absl::StrCat(prefix, ".", member.name)] = base + member.offset;
-      }
-    }
-    return absl::OkStatus();
-  };
-  for (const auto &[name, root] : roots)
-    RETURN_IF_ERROR(flatten(flatten, root, name, 0, 0));
+  for (const auto &[name, root] : roots) {
+    RETURN_IF_ERROR(Flatten(aggregates, root, name, result));
+  }
   return result;
+}
+
+}  // namespace
+
+absl::StatusOr<Layout> ReadLayout(std::string_view btf, std::string_view base) {
+  ASSIGN_OR_RETURN(auto sections, Sections(btf));
+  if (base.empty()) return ReadTypes(sections);
+  ASSIGN_OR_RETURN(auto base_sections, Sections(base));
+  // Documentation/bpf/btf.rst, ".BTF.base section": split types follow
+  // the base IDs and share its string-offset namespace. Concatenate both
+  // tables without relocating IDs or names. sysfs supplies the module BTF
+  // already resolved against this running kernel, not a different build.
+  size_t type_size = base_sections.types.size() + sections.types.size();
+  size_t string_size = base_sections.strings.size() + sections.strings.size();
+  if (type_size > std::numeric_limits<uint32_t>::max() ||
+      string_size > std::numeric_limits<uint32_t>::max()) {
+    return InvalidArgumentErrorBuilder() << "combined BTF section exceeds u32";
+  }
+  std::string merged;
+  // BTF v1's six u32 header words: magic/version/flags, header length,
+  // type offset/length, string offset/length (btf.rst section 2.1).
+  for (uint32_t word :
+       {kMagicVersion, static_cast<uint32_t>(kHeaderBytes), 0U,
+        static_cast<uint32_t>(type_size), static_cast<uint32_t>(type_size),
+        static_cast<uint32_t>(string_size)}) {
+    AppendWord(merged, word);
+  }
+  absl::StrAppend(&merged, base_sections.types, sections.types,
+                  base_sections.strings, sections.strings);
+  ASSIGN_OR_RETURN(auto merged_sections, Sections(merged));
+  return ReadTypes(merged_sections);
 }
 
 absl::Status CheckProbeProfile(std::string_view profile) {
@@ -246,8 +341,8 @@ absl::Status CheckProbeProfile(std::string_view profile) {
   for (std::string_view line : absl::StrSplit(profile, '\n')) {
     std::vector<std::string_view> fields =
         absl::StrSplit(line, absl::ByAsciiWhitespace(), absl::SkipEmpty());
-    if (fields.empty() || !required.erase(fields[0])) continue;
-    if (fields.size() != 3) {
+    if (fields.empty() || (required.erase(fields[0]) == 0u)) continue;
+    if (fields.size() != kProfileFields) {
       return InvalidArgumentErrorBuilder() << "invalid kprobe profile";
     }
     ASSIGN_OR_RETURN(auto missed, Number(fields[2]));
@@ -272,9 +367,10 @@ absl::Status ReconcileWrites(const Attribution &result, uint64_t counted) {
 }
 
 absl::Status CheckAggregationErrors(uint64_t errors) {
-  if (errors != 0)
+  if (errors != 0) {
     return absl::StatusBuilder(absl::StatusCode::kDataLoss)
            << "cost aggregation kernel errors: " << errors;
+  }
   return absl::OkStatus();
 }
 
@@ -288,13 +384,45 @@ void AddReadBio(Attribution &result, std::string_view file, uint64_t bytes,
 absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger) {
   Attribution result;
   std::vector<std::string_view> lines = absl::StrSplit(ledger, '\n');
-  if (lines.size() < 2 || !absl::ConsumePrefix(&lines[0], "raw_bytes=") ||
-      !absl::ConsumePrefix(&lines[1], "excluded_bytes="))
+  if (lines.size() < 2 || !absl::ConsumePrefix(lines.data(), "raw_bytes=") ||
+      !absl::ConsumePrefix(&lines[1], "excluded_bytes=")) {
     return InvalidArgumentErrorBuilder() << "invalid cost ledger";
+  }
   ASSIGN_OR_RETURN(result.raw_bytes, Number(lines[0]));
   ASSIGN_OR_RETURN(result.excluded_bytes, Number(lines[1]));
   return result;
 }
+
+namespace {
+
+// The key a daemon counter is summed under, or nullopt when it is not counted.
+absl::StatusOr<std::optional<std::string>> DaemonCounterKey(
+    std::string_view name, uint64_t value, std::string_view line) {
+  if (absl::ConsumePrefix(&name, "request.")) {
+    if (name.empty()) {
+      return InvalidArgumentErrorBuilder() << "invalid counter line: " << line;
+    }
+    // The file has a line for every opcode: one that never came is no count.
+    if (name == "FORGET" || name == "BATCH_FORGET" || value == 0) {
+      return std::nullopt;
+    }
+    return absl::StrCat("daemon_requests_", name);
+  }
+  // When the daemon is quiet, not what it cost.
+  constexpr std::string_view kEnded = "ended.";
+  if ((absl::StartsWith(name, kEnded) && name.size() > kEnded.size()) ||
+      name == "lookup_nodes") {
+    return std::nullopt;
+  }
+  if (name == "steps" || name == "transactions" ||
+      name == "durable_transactions" || name == "backing_calls" ||
+      name == "cache_durable_points") {
+    return absl::StrCat("daemon_", name);
+  }
+  return InvalidArgumentErrorBuilder() << "unknown counter: " << name;
+}
+
+}  // namespace
 
 absl::StatusOr<DaemonCounts> SumDaemonCounters(
     const std::vector<std::string> &files) {
@@ -303,37 +431,53 @@ absl::StatusOr<DaemonCounts> SumDaemonCounters(
     for (std::string_view line :
          absl::StrSplit(file, '\n', absl::SkipEmpty())) {
       std::vector<std::string_view> words = absl::StrSplit(line, ' ');
-      if (words.size() != 2)
+      if (words.size() != 2) {
         return InvalidArgumentErrorBuilder()
                << "invalid counter line: " << line;
-      ASSIGN_OR_RETURN(uint64_t value, Number(words[1]));
-      std::string_view name = words[0];
-      std::string key;
-      if (absl::ConsumePrefix(&name, "request.")) {
-        if (name.empty())
-          return InvalidArgumentErrorBuilder()
-                 << "invalid counter line: " << line;
-        // The file has a line for every opcode: one that never came is no
-        // count.
-        if (name == "FORGET" || name == "BATCH_FORGET" || value == 0) continue;
-        key = absl::StrCat("daemon_requests_", name);
-      } else if (absl::StartsWith(name, "ended.") && name.size() > 6) {
-        // When the daemon is quiet, not what it cost.
-        continue;
-      } else if (name == "lookup_nodes") {
-        continue;
-      } else if (name == "steps" || name == "transactions" ||
-                 name == "durable_transactions" || name == "backing_calls" ||
-                 name == "cache_durable_points") {
-        key = absl::StrCat("daemon_", name);
-      } else {
-        return InvalidArgumentErrorBuilder() << "unknown counter: " << name;
       }
-      result[key] += value;
+      ASSIGN_OR_RETURN(uint64_t value, Number(words[1]));
+      ASSIGN_OR_RETURN(std::optional<std::string> key,
+                       DaemonCounterKey(words[0], value, line));
+      if (key.has_value()) result[*key] += value;
     }
   }
   return result;
 }
+
+namespace {
+
+// One row of the VFS meter's per-file rows, added into `result`.
+absl::Status AddVfsRow(std::string_view line, DaemonCounts &result) {
+  bool read = absl::ConsumePrefix(&line, "COST-FILE-VFS-READ file=");
+  if (!read && !absl::ConsumePrefix(&line, "COST-FILE-VFS-WRITE file=")) {
+    return InvalidArgumentErrorBuilder() << "invalid VFS row: " << line;
+  }
+  std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+  if (fields.size() != kVfsRowFields ||
+      !absl::ConsumePrefix(&fields[1], "bytes=") ||
+      !absl::ConsumePrefix(&fields[2], "count=")) {
+    return InvalidArgumentErrorBuilder() << "invalid VFS row: " << line;
+  }
+  // <major>:<minor>/<inode>/<generation>/<name>
+  std::vector<std::string_view> label =
+      absl::StrSplit(fields[0], absl::MaxSplits('/', kVfsLabelFields - 1));
+  if (label.size() != kVfsLabelFields) {
+    return InvalidArgumentErrorBuilder() << "invalid VFS row: " << line;
+  }
+  ASSIGN_OR_RETURN(uint64_t bytes, Number(fields[1]));
+  ASSIGN_OR_RETURN(uint64_t count, Number(fields[2]));
+  if (absl::StartsWith(label[0], "0:")) return absl::OkStatus();
+  std::string name(label[kVfsLabelFields - 1]);
+  for (char &c : name) {
+    if (!absl::ascii_isalnum(c) && c != '.' && c != '-' && c != '+') c = '_';
+  }
+  std::string_view kind = read ? "read" : "write";
+  result[absl::StrCat("daemon_vfs_", kind, "_calls.", name)] += count;
+  result[absl::StrCat("daemon_vfs_", kind, "_bytes.", name)] += bytes;
+  return absl::OkStatus();
+}
+
+}  // namespace
 
 absl::StatusOr<DaemonCounts> SumVfsFiles(std::string_view vfs_file) {
   DaemonCounts result;
@@ -341,30 +485,7 @@ absl::StatusOr<DaemonCounts> SumVfsFiles(std::string_view vfs_file) {
       absl::StrSplit(vfs_file, '\n', absl::SkipEmpty());
   // The first line is the meter's totals (ReadVfsCounts).
   for (size_t i = 1; i < lines.size(); ++i) {
-    std::string_view line = lines[i];
-    bool read = absl::ConsumePrefix(&line, "COST-FILE-VFS-READ file=");
-    if (!read && !absl::ConsumePrefix(&line, "COST-FILE-VFS-WRITE file=")) {
-      return InvalidArgumentErrorBuilder() << "invalid VFS row: " << line;
-    }
-    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
-    if (fields.size() != 3 || !absl::ConsumePrefix(&fields[1], "bytes=") ||
-        !absl::ConsumePrefix(&fields[2], "count="))
-      return InvalidArgumentErrorBuilder() << "invalid VFS row: " << line;
-    // <major>:<minor>/<inode>/<generation>/<name>
-    std::vector<std::string_view> label =
-        absl::StrSplit(fields[0], absl::MaxSplits('/', 3));
-    if (label.size() != 4)
-      return InvalidArgumentErrorBuilder() << "invalid VFS row: " << line;
-    ASSIGN_OR_RETURN(uint64_t bytes, Number(fields[1]));
-    ASSIGN_OR_RETURN(uint64_t count, Number(fields[2]));
-    if (absl::StartsWith(label[0], "0:")) continue;
-    std::string name(label[3]);
-    for (char &c : name) {
-      if (!absl::ascii_isalnum(c) && c != '.' && c != '-' && c != '+') c = '_';
-    }
-    const char *kind = read ? "read" : "write";
-    result[absl::StrCat("daemon_vfs_", kind, "_calls.", name)] += count;
-    result[absl::StrCat("daemon_vfs_", kind, "_bytes.", name)] += bytes;
+    RETURN_IF_ERROR(AddVfsRow(lines[i], result));
   }
   return result;
 }
@@ -372,11 +493,11 @@ absl::StatusOr<DaemonCounts> SumVfsFiles(std::string_view vfs_file) {
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>>
 ReadDaemonCountersFiles(std::string_view directory) {
   ASSIGN_OR_RETURN(std::vector<std::string> names,
-                   dcfs::testonly::ListDirectory(directory));
+                   testonly::ListDirectory(directory));
   std::vector<std::pair<std::string, std::string>> files;
   for (const std::string &name : names) {
     if (absl::EndsWith(name, ".tmp")) continue;
-    ASSIGN_OR_RETURN(std::string text, dcfs::testonly::ReadFileToString(
+    ASSIGN_OR_RETURN(std::string text, testonly::ReadFileToString(
                                            absl::StrCat(directory, "/", name)));
     files.emplace_back(name, std::move(text));
   }
@@ -407,8 +528,9 @@ std::string DaemonCountsReport(
 
 std::string FormatDaemonCounts(const DaemonCounts &counts) {
   std::string line = "COST-DAEMON";
-  for (const auto &[key, value] : counts)
+  for (const auto &[key, value] : counts) {
     absl::StrAppend(&line, " ", key, "=", value);
+  }
   return line;
 }
 
@@ -416,15 +538,17 @@ absl::StatusOr<VfsCounts> ReadVfsCounts(std::string_view vfs) {
   VfsCounts result;
   std::vector<std::string_view> lines = absl::StrSplit(vfs, '\n');
   std::vector<std::string_view> fields = absl::StrSplit(lines[0], ' ');
-  if (fields.size() != 4 || !absl::ConsumePrefix(&fields[0], "vfs_reads=") ||
+  if (fields.size() != kVfsMeterFields ||
+      !absl::ConsumePrefix(fields.data(), "vfs_reads=") ||
       !absl::ConsumePrefix(&fields[1], "vfs_read_bytes=") ||
       !absl::ConsumePrefix(&fields[2], "vfs_writes=") ||
-      !absl::ConsumePrefix(&fields[3], "vfs_write_bytes="))
+      !absl::ConsumePrefix(&fields[kVfsMeterFields - 1], "vfs_write_bytes=")) {
     return InvalidArgumentErrorBuilder() << "invalid vfs meter";
+  }
   ASSIGN_OR_RETURN(result.reads, Number(fields[0]));
   ASSIGN_OR_RETURN(result.read_bytes, Number(fields[1]));
   ASSIGN_OR_RETURN(result.writes, Number(fields[2]));
-  ASSIGN_OR_RETURN(result.write_bytes, Number(fields[3]));
+  ASSIGN_OR_RETURN(result.write_bytes, Number(fields[kVfsMeterFields - 1]));
   return result;
 }
 
@@ -436,8 +560,8 @@ bool IsTestDisk(std::string_view block_name) {
 }
 
 std::optional<int> ScsiLunOf(std::string_view device_link) {
-  const std::size_t colon = device_link.rfind(':');
-  int lun;
+  std::size_t colon = device_link.rfind(':');
+  int lun = 0;
   if (colon == std::string_view::npos ||
       !absl::SimpleAtoi(device_link.substr(colon + 1), &lun) || lun < 0) {
     return std::nullopt;
@@ -449,7 +573,7 @@ bool DiskCountersKnown(std::string_view named_disk,
                        const std::vector<std::string> &counted,
                        const ScsiLuns &luns) {
   if (named_disk.empty()) return true;
-  const std::string_view device = named_disk.substr(0, named_disk.find(':'));
+  std::string_view device = named_disk.substr(0, named_disk.find(':'));
   auto is_counted = [&counted](std::string_view name) {
     return absl::c_find(counted, name) != counted.end();
   };
@@ -458,11 +582,10 @@ bool DiskCountersKnown(std::string_view named_disk,
     return is_counted(device) ||
            is_counted(absl::StrCat("ubd", device.substr(2)));
   }
-  if (absl::StartsWith(device, "sd") && device.size() == 3) {
-    for (const auto &[name, lun] : luns) {
-      if (lun == device[2] - 'a' && is_counted(name)) return true;
-    }
-    return false;
+  if (absl::StartsWith(device, "sd") && device.size() == kScsiDiskNameBytes) {
+    return absl::c_any_of(luns, [&](const auto &entry) {
+      return entry.second == device[2] - 'a' && is_counted(entry.first);
+    });
   }
   return is_counted(device);
 }
@@ -477,11 +600,17 @@ std::string CostShardWord(std::string_view total, std::string_view index) {
   return absl::StrCat(" shard=", shard + 1, "/", shards);
 }
 
+std::string CostShardWordFromEnvironment(
+    const testonly::Environment &environment) {
+  return CostShardWord(environment.Get("GTEST_TOTAL_SHARDS").value_or(""),
+                       environment.Get("GTEST_SHARD_INDEX").value_or(""));
+}
+
 std::string CostShardWordFromEnvironment() {
-  const char *total = std::getenv("GTEST_TOTAL_SHARDS");
-  const char *index = std::getenv("GTEST_SHARD_INDEX");
-  return CostShardWord(total == nullptr ? "" : total,
-                       index == nullptr ? "" : index);
+  absl::StatusOr<testonly::Environment> environment =
+      testonly::EnvironmentOfThisProcess();
+  if (!environment.ok()) return "";
+  return CostShardWordFromEnvironment(*environment);
 }
 
 std::string FormatCostLine(uint64_t usage,
@@ -491,7 +620,7 @@ std::string FormatCostLine(uint64_t usage,
                            absl::optional_ref<const VfsCounts> vfs) {
   // find, never operator[]: an insertion rehashes and frees the slots of the
   // references the other counters were passed by.
-  auto counter = [&io](const char *name) -> uint64_t {
+  auto counter = [&io](std::string_view name) -> uint64_t {
     auto it = io.find(name);
     return it == io.end() ? 0 : it->second;
   };
@@ -501,8 +630,9 @@ std::string FormatCostLine(uint64_t usage,
         "COST cpu_us=%u reads=%u writes=%u sectors_read=%u sectors_written=%u "
         "flushes=%u dcfs_reads=%u dcfs_writes=%u dcfs_read_bytes=%u "
         "dcfs_write_bytes=%u",
-        usage, (*counts)[0], (*counts)[1], (*counts)[2], (*counts)[3],
-        (*counts)[4], counter("rios"), counter("wios"), counter("rbytes"),
+        usage, (*counts)[0], (*counts)[1], (*counts)[2],
+        (*counts)[kSectorsWrittenIndex], (*counts)[kFlushesIndex],
+        counter("rios"), counter("wios"), counter("rbytes"),
         counter("wbytes") - excluded);
   } else {
     base = absl::StrFormat(
@@ -512,10 +642,11 @@ std::string FormatCostLine(uint64_t usage,
         usage);
   }
   // An absent meter prints ?, not 0: a 0 would read as a measured "no I/O".
-  if (!vfs.has_value())
+  if (!vfs.has_value()) {
     return absl::StrCat(base,
                         " dcfs_vfs_reads=? dcfs_vfs_read_bytes=? "
                         "dcfs_vfs_writes=? dcfs_vfs_write_bytes=?");
+  }
   return absl::StrCat(base, " dcfs_vfs_reads=", vfs->reads,
                       " dcfs_vfs_read_bytes=", vfs->read_bytes,
                       " dcfs_vfs_writes=", vfs->writes,

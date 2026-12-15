@@ -39,8 +39,8 @@ absl::Status FromError(std::string_view what, const std::error_code &error) {
 absl::StatusOr<BusyboxShell> BusyboxShell::Create(
     const std::vector<std::string> &applets) {
   ASSIGN_OR_RETURN(Environment environment, EnvironmentOfThisProcess());
-  const std::optional<std::string> busybox = environment.Get("BUSYBOX");
-  const std::optional<std::string> tmp = environment.Get("TEST_TMPDIR");
+  std::optional<std::string> busybox = environment.Get("BUSYBOX");
+  std::optional<std::string> tmp = environment.Get("TEST_TMPDIR");
   if (!busybox || !tmp) {
     return absl::FailedPreconditionError("BUSYBOX and TEST_TMPDIR are unset");
   }
@@ -74,7 +74,7 @@ std::string BusyboxShell::Path(std::string_view name) const {
 
 absl::Status BusyboxShell::WriteFile(std::string_view name,
                                      std::string_view contents) const {
-  const fs::path path = Path(name);
+  fs::path path = Path(name);
   std::error_code error;
   fs::create_directories(path.parent_path(), error);
   if (error) return FromError(absl::StrCat("mkdir for ", name), error);
@@ -87,7 +87,7 @@ absl::Status BusyboxShell::WriteFile(std::string_view name,
 
 absl::Status BusyboxShell::AddCommand(std::string_view name,
                                       std::string_view body) const {
-  const std::string relative = absl::StrCat("bin/", name);
+  std::string relative = absl::StrCat("bin/", name);
   absl::Status written = WriteFile(relative, body);
   if (!written.ok()) return written;
   std::error_code error;

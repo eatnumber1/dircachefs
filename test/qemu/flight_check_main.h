@@ -9,6 +9,7 @@
 #ifndef TEST_QEMU_FLIGHT_CHECK_MAIN_H_
 #define TEST_QEMU_FLIGHT_CHECK_MAIN_H_
 
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -25,7 +26,9 @@ using FlightFileCheck =
 
 // The whole of main() of a flight check binary named `program` (the prefix of
 // its lines on stderr and stdout).
-int RunFlightCheck(std::string_view program, int argc, char **argv,
+// `args` is main's argv, the program's name first.
+int RunFlightCheck(std::string_view program,
+                   std::span<const std::string_view> args,
                    FlightFileCheck check);
 
 }  // namespace dcfs::testonly

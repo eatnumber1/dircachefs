@@ -2,11 +2,15 @@
 // Guest test of pressure_probe, the program run-qemu.sh asks for a run's
 // pressure notes (--begin, --end, --verdict), and of how it reads the "some"
 // total of a PSI file through them.
+// include-cleaner looks for mkdtemp and the W* macros in <stdlib.h>, not
+// <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <stdlib.h>
-#include <sys/wait.h>
 
 #include <filesystem>
 #include <fstream>
+#include <iterator>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -32,9 +36,12 @@ class PressureProbeTest : public testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(env_, testonly::EnvironmentOfThisProcess());
-    probe_ = fs::path(env_.Get("TEST_SRCDIR").value()) / "pressure_probe";
-    std::string pattern =
-        absl::StrCat(env_.Get("TEST_TMPDIR").value(), "/probe.XXXXXX");
+    std::string srcdir = env_.Get("TEST_SRCDIR").value_or("");
+    ASSERT_FALSE(srcdir.empty());
+    probe_ = fs::path(srcdir) / "pressure_probe";
+    std::string tmpdir = env_.Get("TEST_TMPDIR").value_or("");
+    ASSERT_FALSE(tmpdir.empty());
+    std::string pattern = absl::StrCat(tmpdir, "/probe.XXXXXX");
     ASSERT_NE(mkdtemp(pattern.data()), nullptr);
     work_ = pattern;
   }
@@ -42,7 +49,7 @@ class PressureProbeTest : public testing::Test {
   void TearDown() override { fs::remove_all(work_); }
 
   std::string Write(std::string_view content, std::string_view name = "psi") {
-    const fs::path path = work_ / name;
+    fs::path path = work_ / name;
     std::ofstream(path) << content;
     return path;
   }
@@ -56,11 +63,11 @@ class PressureProbeTest : public testing::Test {
   // Runs the probe with `args`; its standard error goes to a file because
   // RunProgram captures the standard output alone or both interleaved.
   Outcome Probe(const std::vector<std::string> &args) {
-    const std::string err_path = work_ / "err";
-    std::vector<std::string> argv = {"sh", "-c",
-                                     "exec \"$0\" \"$@\" 2>\"$ERR\"", probe_};
+    std::string err_path = work_ / "err";
+    std::vector<std::string> argv = {"sh", "-c", R"(exec "$0" "$@" 2>"$ERR")",
+                                     probe_};
     argv.insert(argv.end(), args.begin(), args.end());
-    const std::vector<std::pair<std::string, std::string>> variables =
+    std::vector<std::pair<std::string, std::string>> variables =
         env_.With("ERR", err_path).Entries();
     absl::StatusOr<ProgramRun> run =
         RunProgram("/bin/sh", argv, Capture::kStdout,
@@ -72,8 +79,11 @@ class PressureProbeTest : public testing::Test {
     std::ifstream err(err_path);
     std::string err_text((std::istreambuf_iterator<char>(err)),
                          std::istreambuf_iterator<char>());
-    return {WIFEXITED(run->wait_status) ? WEXITSTATUS(run->wait_status) : -1,
-            run->output, err_text};
+    return {.exit_code = WIFEXITED(run->wait_status)
+                             ? WEXITSTATUS(run->wait_status)
+                             : -1,
+            .out = run->output,
+            .err = err_text};
   }
 
   fs::path work_;
@@ -122,17 +132,19 @@ TEST_F(PressureRunTest, ReadsTheSomeTotalNotTheFullOne) {
 
 // A file that gives no total at --begin gives no note at --end.
 TEST_F(PressureRunTest, AFileWithNoUsableTotalIsNotAvailable) {
-  const std::string cpu = Write("", "cpu");
-  for (std::string_view bad :
-       {"full avg10=0.00 avg60=0.00 avg300=0.00 total=789\n",
-        "some avg10=0.00 avg60=0.00 avg300=0.00\n",
-        "some avg10=0.00 avg60=0.00 avg300=0.00 total=12x\n",
-        "some avg10=0.00 avg60=0.00 avg300=0.00 total=\n",
-        "some avg10=0.00 avg60=0.00 avg300=0.00 "
-        "total=99999999999999999999\n"}) {
+  std::string cpu = Write("", "cpu");
+  // A total past int64: SimpleAtoi refuses it.
+  constexpr std::string_view kTotalTooBig =
+      "some avg10=0.00 avg60=0.00 avg300=0.00 "
+      "total=99999999999999999999\n";
+  for (std::string_view bad : std::vector<std::string_view>{
+           "full avg10=0.00 avg60=0.00 avg300=0.00 total=789\n",
+           "some avg10=0.00 avg60=0.00 avg300=0.00\n",
+           "some avg10=0.00 avg60=0.00 avg300=0.00 total=12x\n",
+           "some avg10=0.00 avg60=0.00 avg300=0.00 total=\n", kTotalTooBig}) {
     Write(bad, "cpu");
     EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
-    const Outcome outcome = End("1000100", "2000050");
+    Outcome outcome = End("1000100", "2000050");
     EXPECT_THAT(outcome.out,
                 testing::HasSubstr(absl::StrCat(
                     "host CPU pressure not available (", cpu, ")")))
@@ -142,7 +154,7 @@ TEST_F(PressureRunTest, AFileWithNoUsableTotalIsNotAvailable) {
 
 // What run-qemu.sh no longer calls: a bare file is not a mode.
 TEST_F(PressureRunTest, ABareFileIsNotAMode) {
-  const Outcome outcome = Probe({Write(Psi("5"))});
+  Outcome outcome = Probe({Write(Psi("5"))});
   EXPECT_EQ(outcome.exit_code, 2);
   EXPECT_EQ(outcome.out, "");
   EXPECT_THAT(outcome.err, testing::Not(testing::IsEmpty()));
@@ -154,7 +166,7 @@ constexpr double kAfter2001 = 1e9;
 // --now is the wall clock as seconds since the epoch with nine decimals, the
 // form `date +%s.%N` had; --epoch is the whole seconds of the same clock.
 TEST_F(PressureRunTest, NowIsSecondsWithNineDecimals) {
-  const Outcome now = Probe({"--now"});
+  Outcome now = Probe({"--now"});
   EXPECT_EQ(now.exit_code, 0) << now.err;
   EXPECT_THAT(now.out, testing::MatchesRegex("[0-9]+\\.[0-9]{9}\n"));
   double seconds = 0;
@@ -164,7 +176,7 @@ TEST_F(PressureRunTest, NowIsSecondsWithNineDecimals) {
 
 // No reading is compared with another: the wall clock may be set back.
 TEST_F(PressureRunTest, EpochIsWholeSeconds) {
-  const Outcome epoch = Probe({"--epoch"});
+  Outcome epoch = Probe({"--epoch"});
   EXPECT_EQ(epoch.exit_code, 0) << epoch.err;
   EXPECT_THAT(epoch.out, testing::MatchesRegex("[0-9]+\n"));
   double whole = 0;
@@ -174,8 +186,8 @@ TEST_F(PressureRunTest, EpochIsWholeSeconds) {
 
 // An argument after the clock's mode makes it no mode at all.
 TEST_F(PressureRunTest, AnExtraArgumentToTheClockIsNotAMode) {
-  for (const char *mode : {"--now", "--epoch"}) {
-    const Outcome outcome = Probe({mode, "extra"});
+  for (std::string_view mode : {"--now", "--epoch"}) {
+    Outcome outcome = Probe({std::string(mode), "extra"});
     EXPECT_EQ(outcome.exit_code, 2) << mode;
     EXPECT_EQ(outcome.out, "") << mode;
     EXPECT_THAT(outcome.err, testing::Not(testing::IsEmpty())) << mode;
@@ -192,7 +204,7 @@ TEST_F(PressureRunTest, BeginForgetsTheNotesOfAnEarlierRun) {
 
 TEST_F(PressureRunTest, EndAssignsTheNotesForTheShell) {
   EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
-  const Outcome outcome = End("1000100", "2000050");
+  Outcome outcome = End("1000100", "2000050");
   EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
   EXPECT_EQ(outcome.out,
             "LOAD_NOTE='host CPU pressure 1.0 s (10% of the wall)'\n"
@@ -201,7 +213,7 @@ TEST_F(PressureRunTest, EndAssignsTheNotesForTheShell) {
 
 TEST_F(PressureRunTest, ALoadStarvedRunIsTaggedAndLogged) {
   EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
-  const Outcome outcome = End("4000100", "2000050");
+  Outcome outcome = End("4000100", "2000050");
   EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
   EXPECT_EQ(outcome.out,
             "LOAD_NOTE='host CPU pressure 4.0 s (40% of the wall)'\n"
@@ -218,8 +230,7 @@ TEST_F(PressureRunTest, ALoadStarvedRunIsTaggedAndLogged) {
 TEST_F(PressureRunTest, AFailedVerdictCarriesBothNotes) {
   EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
   EXPECT_EQ(End("4000100", "2000050").exit_code, 0);
-  const Outcome outcome =
-      Probe({"--verdict", state_, "FAIL (timeout; see /log)"});
+  Outcome outcome = Probe({"--verdict", state_, "FAIL (timeout; see /log)"});
   EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
   EXPECT_EQ(outcome.out,
             "FAIL (timeout; see /log; host CPU pressure 4.0 s (40% of the "
@@ -258,7 +269,9 @@ TEST_F(PressureRunTest, ARunThatDidNotPassCarriesTheLastGuestActivity) {
 // A kernel line can cut a guest's line short with a NUL (run_qemu_nul_test).
 TEST_F(PressureRunTest, AnActivityLineIsCutAtANul) {
   EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
-  Write(std::string_view("ACTIVITY up=60.01 swi\0tches=+9\n", 30), "log");
+  // The NUL is inside the line; the newline and the terminator are not.
+  constexpr char kCutLine[] = "ACTIVITY up=60.01 swi\0tches=+9\n";
+  Write(std::string_view(kCutLine, sizeof(kCutLine) - 2), "log");
   EXPECT_EQ(End("100", "50").exit_code, 0);
   EXPECT_EQ(Probe({"--verdict", state_, "FAIL (x)"}).out,
             "FAIL (x; host CPU pressure 0.0 s (0% of the wall), IO pressure "
@@ -286,8 +299,7 @@ TEST_F(PressureRunTest, WithoutAnEndAVerdictIsTheTextAlone) {
 TEST_F(PressureRunTest, AHostWithoutPressureFilesSaysNotAvailable) {
   env_ = env_.With("DCFS_PRESSURE_FILE", (work_ / "none").string());
   EXPECT_EQ(Probe({"--begin", state_}).exit_code, 0);
-  const Outcome outcome =
-      Probe({"--end", state_, "1000", "1010", work_ / "log"});
+  Outcome outcome = Probe({"--end", state_, "1000", "1010", work_ / "log"});
   EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
   EXPECT_EQ(outcome.out,
             absl::StrCat("LOAD_NOTE='host CPU pressure not available (",
@@ -331,8 +343,8 @@ class TasksetTest : public PressureProbeTest {
 
   std::string Log() {
     std::ifstream in(log_);
-    return std::string((std::istreambuf_iterator<char>(in)),
-                       std::istreambuf_iterator<char>());
+    return {std::istreambuf_iterator<char>(in),
+            std::istreambuf_iterator<char>()};
   }
 
   Outcome Taskset() { return Probe({"--taskset", sysfs_, log_}); }
@@ -346,7 +358,7 @@ TEST_F(TasksetTest, PinsToTheFirstCpuOfEachSiblingGroup) {
   Cpu("cpu1", "0-1");
   Cpu("cpu2", "2-3");
   Cpu("cpu3", "2-3");
-  const Outcome outcome = Taskset();
+  Outcome outcome = Taskset();
   EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
   EXPECT_EQ(outcome.out, "taskset -c 0,2\n");
   EXPECT_EQ(Log(),
@@ -365,7 +377,7 @@ TEST_F(TasksetTest, SortsNumericallyAndUniquely) {
 
 TEST_F(TasksetTest, IsOffUnlessAskedFor) {
   Cpu("cpu0", "0-1");
-  for (const char *value : {"0", "", "yes"}) {
+  for (std::string_view value : {"0", "", "yes"}) {
     env_ = env_.With("DCFS_PIN_NON_SMT", value);
     fs::remove(log_);
     EXPECT_EQ(Taskset().out, "") << value;
@@ -435,7 +447,7 @@ TEST_F(TasksetTest, ANonExecutableTasksetIsNoTaskset) {
 TEST_F(TasksetTest, ANamedTasksetNeedsNoPath) {
   Cpu("cpu0", "0-1");
   fs::remove(work_ / "bin" / "taskset");
-  const fs::path named = work_ / "named-taskset";
+  fs::path named = work_ / "named-taskset";
   std::ofstream(named) << "taskset";
   fs::permissions(named, fs::perms::owner_all);
   env_ = env_.With("DCFS_TASKSET", named.string());

@@ -7,13 +7,13 @@
 #define TEST_QEMU_UML_VERDICT_H_
 
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
 #include "test/qemu/uml_boot_marker.h"
 
 namespace dcfs::uml {
@@ -33,9 +33,9 @@ std::optional<std::uint64_t> ParseSize(std::string_view text);
 bool ParseDisk(std::string_view spec, Disk *disk, std::string *error);
 
 // run-qemu.sh's rootfs disk: the letter after the highest of `disks` (a, with
-// none). False, and why in `error`, when the letters run out.
-bool RootfsLetter(const std::vector<Disk> &disks, char *letter,
-                  std::string *error);
+// none). nullopt, and why in `error`, when the letters run out.
+std::optional<char> RootfsLetter(const std::vector<Disk> &disks,
+                                 std::string *error);
 
 // "" when the options of a shell test are consistent: --rootfs and --append
 // are for a test with a script (--e2e), else why not.
@@ -91,14 +91,14 @@ std::vector<std::string> KernelWords(bool time_travel, bool noisy);
 // honours the sysctl half of it; its one CPU stays one (run-qemu.sh gives a
 // noisy guest two).
 bool NoisyRequested(
-    const std::function<std::optional<std::string>(std::string_view)> &get);
+    absl::FunctionRef<std::optional<std::string>(std::string_view)> get);
 
 // "" when none of the environment knobs that run-qemu.sh turns into guest
 // behaviour (DCFS_SEED, DCFS_FORCE_CPUS, DCFS_MEM, DCFS_WALFRAMES) is set,
 // else the one that is: this runner does not honour them. DCFS_NOISY is
 // honoured (NoisyRequested). `get` is getenv.
 std::string UnsupportedKnob(
-    const std::function<std::optional<std::string>(std::string_view)> &get);
+    absl::FunctionRef<std::optional<std::string>(std::string_view)> get);
 
 // How a guest test ends: a unit test (run-qemu.sh --unit) with a
 // DCFS-TEST-EXIT= line, a shell-driven test with ALL-TESTS-PASSED or

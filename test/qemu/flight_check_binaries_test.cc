@@ -51,8 +51,7 @@ struct Result {
 class FlightRecorderCheckBinaryTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(const Environment environment,
-                         EnvironmentOfThisProcess());
+    ASSERT_OK_AND_ASSIGN(Environment environment, EnvironmentOfThisProcess());
     srcdir_ = environment.Get("TEST_SRCDIR").value_or("");
     std::string pattern = absl::StrCat(
         environment.Get("TEST_TMPDIR").value_or(""), "/flight.XXXXXX");
@@ -68,10 +67,10 @@ class FlightRecorderCheckBinaryTest : public testing::Test {
 
   // `program MODE LOG` with LOG `log_name` in the work directory (no
   // arguments at all if `mode` is empty).
-  Result Run(const char *program, const std::string &mode,
+  Result Run(std::string_view program, const std::string &mode,
              const std::string &log_name) {
-    const fs::path path = fs::path(srcdir_) / program;
-    const std::string err_path = work_ / "err";
+    fs::path path = fs::path(srcdir_) / program;
+    std::string err_path = work_ / "err";
     // $0 is the file for standard error, "$@" the command.
     std::vector<std::string> argv = {"sh", "-c", R"(exec "$@" 2>"$0")",
                                      err_path, path};

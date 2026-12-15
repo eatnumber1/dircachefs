@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include <fcntl.h>
 #include <linux/bpf.h>
+#include <linux/bpf_common.h>
 #include <linux/perf_event.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
@@ -14,11 +15,15 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/status_macros.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -26,8 +31,10 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/escape.h"
+#include "dcfs/fd.h"
 #include "dcfs/fd_raw.h"
 #include "dcfs/status.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/status_wire.h"
 #include "test/qemu/cost_attribution.h"
@@ -39,9 +46,14 @@ constexpr std::string_view kTracing = "/sys/kernel/tracing";
 constexpr std::string_view kInstance =
     "/sys/kernel/tracing/instances/dcfs_cost";
 constexpr char kSocket[] = "/tmp/cost-attribution.sock";
+// The file modes of the files this program writes: owner read and write only,
+// and the default directory mode (mkdir(2) with the usual umask applied).
+constexpr mode_t kOwnerReadWrite = 0600;
+constexpr mode_t kDirectoryMode = 0755;
 // Seven maps: the config, the device allow-list, the names, the bio sums, the
 // error counter, the per-task stash, and the VFS sums (the meter's own map).
-using Maps = std::array<dcfs::FileDescriptor, 7>;
+constexpr size_t kMapCount = 7;
+using Maps = std::array<dcfs::FileDescriptor, kMapCount>;
 // Documentation/trace/kprobetrace.rst (Linux v6.18): r[MAXACTIVE]
 // caps simultaneous return probes; 0 leaves the kernel default, max(10,
 // 2*NR_CPUS) (Documentation/trace/kprobes.rst, "How Does a Return
@@ -53,6 +65,28 @@ using Maps = std::array<dcfs::FileDescriptor, 7>;
 // its slot until it returns, can exhaust a smaller cap, and every exhausted
 // entry is a missed hit that CheckProbeProfile fails the run on.
 constexpr int kReturnProbeMaxActive = 4096;
+// include/linux/kdev_t.h (Linux v6.18): MINORBITS, the bits of a dev_t that
+// hold its minor number; the major number takes the rest.
+constexpr int kMinorBits = 20;
+constexpr uint32_t kMinorMask = (1U << kMinorBits) - 1;
+// histogram.rst section 2's default entry limit, the map capacity when none is
+// given.
+constexpr uint32_t kDefaultEntries = 2048;
+// The arguments of `start DEVICES CGID [BUFFER [ENTRIES]]` in argv, which
+// includes the program's name: the counts and positions of each argument.
+constexpr size_t kStartMinArgs = 4;
+constexpr size_t kStartMaxArgs = 6;
+constexpr size_t kDevicesArg = 2;
+constexpr size_t kCgroupArg = 3;
+constexpr size_t kBufferArg = 4;
+constexpr size_t kEntriesArg = 5;
+// /proc/kallsyms lines: address, type, name, and an optional module.
+constexpr size_t kKallsymsMinFields = 3;
+constexpr size_t kKallsymsNameField = 2;
+// The widths of the bio fields a flag's bit must fit in: bi_flags is an
+// unsigned short and bi_opf a u32 (blk_opf_t) in include/linux/blk_types.h.
+constexpr uint32_t kBiFlagsBits = std::numeric_limits<uint16_t>::digits;
+constexpr uint32_t kBiOpfBits = std::numeric_limits<uint32_t>::digits;
 
 struct TracingState {
   bool mounted = false;
@@ -73,20 +107,21 @@ void IncludeError(absl::Status &result, const absl::Status &error) {
 // Documentation/bpf/maps.rst "Usage Notes" and include/uapi/linux/bpf.h's
 // command descriptions specify these syscall operations and object lifetime.
 absl::StatusOr<int> Bpf(bpf_cmd command, union bpf_attr &attr) {
-  const int result =
-      static_cast<int>(syscall(SYS_bpf, command, &attr, sizeof(attr)));
+  int result = static_cast<int>(syscall(SYS_bpf, command, &attr, sizeof(attr)));
   if (result < 0) return dcfs::ErrnoToStatus(errno, "bpf");
   return result;
 }
 
 absl::Status Write(std::string_view path, std::string_view text,
                    int flags = O_TRUNC) {
-  ASSIGN_OR_RETURN(auto fd, dcfs::backing::Openat(dcfs::DirFd::Cwd(), path,
-                                                  O_WRONLY | flags, 0600));
+  ASSIGN_OR_RETURN(
+      auto fd, dcfs::backing::Openat(dcfs::DirFd::Cwd(), path, O_WRONLY | flags,
+                                     kOwnerReadWrite));
   ASSIGN_OR_RETURN(auto n, dcfs::backing::Write(fd, text.data(), text.size()),
                    _ << " to " << path << ": " << text);
-  if (n != text.size())
+  if (n != text.size()) {
     return dcfs::InternalErrorBuilder() << "short write " << path;
+  }
   return absl::OkStatus();
 }
 
@@ -131,9 +166,11 @@ absl::StatusOr<uint64_t> Symbol(std::string_view name) {
     std::vector<std::string_view> fields =
         absl::StrSplit(line, absl::ByAsciiWhitespace(), absl::SkipEmpty());
     uint64_t address = 0;
-    if (fields.size() >= 3 && fields[2] == name &&
-        absl::SimpleHexAtoi(fields[0], &address) && address != 0)
+    if (fields.size() >= kKallsymsMinFields &&
+        fields[kKallsymsNameField] == name &&
+        absl::SimpleHexAtoi(fields[0], &address) && address != 0) {
       return address;
+    }
   }
   return dcfs::NotFoundErrorBuilder() << "missing kernel symbol " << name;
 }
@@ -141,15 +178,22 @@ absl::StatusOr<uint64_t> Symbol(std::string_view name) {
 absl::StatusOr<dcfs::FileDescriptor> Program(const std::string &path,
                                              const Maps &maps) {
   ASSIGN_OR_RETURN(auto bytes, dcfs::testonly::ReadFileToString(path));
-  if (bytes.empty() || bytes.size() % sizeof(bpf_insn) != 0)
+  if (bytes.empty() || bytes.size() % sizeof(bpf_insn) != 0) {
     return dcfs::InvalidArgumentErrorBuilder() << "invalid BPF instructions";
+  }
   std::vector<bpf_insn> code(bytes.size() / sizeof(bpf_insn));
   std::memcpy(code.data(), bytes.data(), bytes.size());
   for (size_t i = 0; i + 1 < code.size(); ++i) {
-    if (code[i].code != (BPF_LD | BPF_DW | BPF_IMM)) continue;
-    const uint64_t value =
+    // BPF_LD | BPF_DW | BPF_IMM, the 64-bit immediate load; BPF_IMM is mode
+    // 0x00 (include/uapi/linux/bpf_common.h), so it adds no bit.
+    if (code[i].code != (BPF_LD | BPF_DW)) continue;
+    // The second instruction holds the high 32 bits (include/uapi/linux/
+    // bpf.h, "BPF_LD | BPF_DW | BPF_IMM").
+    constexpr int kHighHalfShift = std::numeric_limits<uint32_t>::digits;
+    uint64_t value =
         static_cast<uint32_t>(code[i].imm) |
-        (static_cast<uint64_t>(static_cast<uint32_t>(code[i + 1].imm)) << 32);
+        (static_cast<uint64_t>(static_cast<uint32_t>(code[i + 1].imm))
+         << kHighHalfShift);
     if (value >= kCostMapConfig && value <= kCostMapVfsSums) {
       code[i].src_reg = BPF_PSEUDO_MAP_FD;
       code[i].imm = dcfs::FdAccess::Get(maps[value - kCostMapConfig]);
@@ -183,11 +227,12 @@ absl::Status Attach(const dcfs::FileDescriptor &program, std::string_view event,
                    dcfs::testonly::ReadFileToString(absl::StrCat(
                        kInstance, "/events/dcfs_cost/", event, "/id")));
   uint64_t id = 0;
-  if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(text), &id))
+  if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(text), &id)) {
     return dcfs::InvalidArgumentErrorBuilder() << "invalid tracepoint id";
+  }
   // Linux tools/lib/bpf/libbpf.c bpf_program__attach_perf_event_opts: attach
   // with SET_BPF and ENABLE. No mmap or perf reader participates in counting.
-  const long cpus = sysconf(_SC_NPROCESSORS_ONLN);
+  auto cpus = sysconf(_SC_NPROCESSORS_ONLN);
   if (cpus <= 0) return dcfs::InternalErrorBuilder() << "no online CPUs";
   for (int cpu = 0; cpu < cpus; ++cpu) {
     perf_event_attr perf = {};
@@ -196,14 +241,76 @@ absl::Status Attach(const dcfs::FileDescriptor &program, std::string_view event,
     perf.config = id;
     perf.sample_period = 1;
     perf.disabled = 1;
-    const int raw = static_cast<int>(
+    int raw = static_cast<int>(
         syscall(SYS_perf_event_open, &perf, -1, cpu, -1, PERF_FLAG_FD_CLOEXEC));
     if (raw < 0) return dcfs::ErrnoToStatus(errno, "perf_event_open");
     auto fd = dcfs::FdAccess::Wrap(raw);
     if (ioctl(raw, PERF_EVENT_IOC_SET_BPF, dcfs::FdAccess::Get(program)) < 0 ||
-        ioctl(raw, PERF_EVENT_IOC_ENABLE, 0) < 0)
+        ioctl(raw, PERF_EVENT_IOC_ENABLE, 0) < 0) {
       return dcfs::ErrnoToStatus(errno, "attach BPF perf event");
+    }
     events.push_back(std::move(fd));
+  }
+  return absl::OkStatus();
+}
+
+// Creates the maps of a collector: the config's, the device allow-list, the
+// names, the bio sums, the error counter, the per-task stash and the VFS sums.
+absl::Status CreateMaps(const CostConfig &config, uint32_t entries,
+                        Maps &maps) {
+  ASSIGN_OR_RETURN(
+      maps[0], Map(BPF_MAP_TYPE_ARRAY, sizeof(uint32_t), sizeof(config), 1));
+  ASSIGN_OR_RETURN(maps[1], Map(BPF_MAP_TYPE_HASH, sizeof(uint32_t),
+                                sizeof(uint64_t), entries));
+  ASSIGN_OR_RETURN(maps[2], Map(BPF_MAP_TYPE_HASH, sizeof(CostKey),
+                                sizeof(CostName), entries));
+  ASSIGN_OR_RETURN(maps[3], Map(BPF_MAP_TYPE_HASH, sizeof(CostKey),
+                                sizeof(CostSum), entries));
+  ASSIGN_OR_RETURN(
+      maps[4], Map(BPF_MAP_TYPE_ARRAY, sizeof(uint32_t), sizeof(uint64_t), 1));
+  ASSIGN_OR_RETURN(maps[5], Map(BPF_MAP_TYPE_HASH, sizeof(uint64_t),
+                                sizeof(CostTask), entries));
+  // The VFS meter's sums get their own map so a full bio map cannot crowd out
+  // a VFS row and vice versa; both are bounded by the same entries capacity.
+  ASSIGN_OR_RETURN(maps[6], Map(BPF_MAP_TYPE_HASH, sizeof(CostKey),
+                                sizeof(CostSum), entries));
+  return absl::OkStatus();
+}
+
+absl::Status AllowDevices(std::string_view devices, const Maps &maps) {
+  for (std::string_view dev : absl::StrSplit(devices, ' ', absl::SkipEmpty())) {
+    std::vector<std::string_view> parts = absl::StrSplit(dev, ':');
+    uint32_t major = 0;
+    uint32_t minor = 0;
+    if (parts.size() != 2 || !absl::SimpleAtoi(parts[0], &major) ||
+        !absl::SimpleAtoi(parts[1], &minor)) {
+      return dcfs::InvalidArgumentErrorBuilder() << "invalid device " << dev;
+    }
+    uint32_t encoded = (major << kMinorBits) + minor;
+    uint64_t one = 1;
+    RETURN_IF_ERROR(Update(maps[1], &encoded, &one));
+  }
+  return absl::OkStatus();
+}
+
+// The kprobes and return probes of the VFS meter's and bio's functions.
+absl::Status AddKprobes(TracingState &state) {
+  for (std::string_view definition :
+       {"file_open security_file_open", "bio_queue blk_cgroup_bio_start",
+        "vfs_read_entry vfs_read", "vfs_write_entry vfs_write",
+        "vfs_readv_entry vfs_readv", "vfs_writev_entry vfs_writev"}) {
+    RETURN_IF_ERROR(Write(absl::StrCat(kTracing, "/kprobe_events"),
+                          absl::StrCat("p:dcfs_cost/", definition), O_APPEND));
+    state.probes.emplace_back(definition.substr(0, definition.find(' ')));
+  }
+  for (std::string_view definition :
+       {"vfs_read_return vfs_read", "vfs_write_return vfs_write",
+        "vfs_readv_return vfs_readv", "vfs_writev_return vfs_writev"}) {
+    RETURN_IF_ERROR(Write(
+        absl::StrCat(kTracing, "/kprobe_events"),
+        absl::StrCat("r", kReturnProbeMaxActive, ":dcfs_cost/", definition),
+        O_APPEND));
+    state.probes.emplace_back(definition.substr(0, definition.find(' ')));
   }
   return absl::OkStatus();
 }
@@ -222,10 +329,11 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
                    dcfs::testonly::ReadFileToString("/sys/kernel/btf/ext4"));
   ASSIGN_OR_RETURN(auto layout, dcfs::cost::ReadLayout(module_btf, btf));
   CostConfig config = {};
-  if (!absl::SimpleAtoi(cgroup, &config.cgroup))
+  if (!absl::SimpleAtoi(cgroup, &config.cgroup)) {
     return dcfs::InvalidArgumentErrorBuilder() << "invalid cgroup id";
+  }
   ASSIGN_OR_RETURN(config.ext4_end_io, Symbol("ext4_end_bio"));
-  const std::array<std::string_view, kOffsetCount> fields = {
+  constexpr std::array<std::string_view, kOffsetCount> fields = {
       "file.f_inode",        "inode.i_sb",
       "super_block.s_dev",   "inode.i_ino",
       "inode.i_generation",  "bio.bi_bdev",
@@ -243,78 +351,45 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
       "address_space.host",  "inode.i_mode",
       "page.compound_head",  "super_block.s_magic"};
   for (size_t i = 0; i < fields.size(); ++i) {
-    if (!layout.contains(fields[i]))
+    if (!layout.contains(fields[i])) {
       return dcfs::InvalidArgumentErrorBuilder()
              << "missing BTF field " << fields[i];
+    }
     config.offsets[i] = layout.at(fields[i]);
   }
   for (std::string_view field :
-       {"bvec_iter.bi_size", "cgroup_subsys_state.cgroup", "path.dentry"})
-    if (!layout.contains(field))
+       {"bvec_iter.bi_size", "cgroup_subsys_state.cgroup", "path.dentry"}) {
+    if (!layout.contains(field)) {
       return dcfs::InvalidArgumentErrorBuilder()
              << "missing BTF field " << field;
+    }
+  }
   config.offsets[kBioSize] += layout.at("bvec_iter.bi_size");
   config.offsets[kBlkcgCgroup] += layout.at("cgroup_subsys_state.cgroup");
   config.offsets[kFileDentry] += layout.at("path.dentry");
   // include/linux/dcache.h: little-endian qstr is hash:u32, len:u32, name:*.
   config.offsets[kNameLength] -= sizeof(uint32_t);
-  if (config.offsets[kAccountedBit] >= 16 || config.offsets[kMetadataBit] >= 32)
+  if (config.offsets[kAccountedBit] >= kBiFlagsBits ||
+      config.offsets[kMetadataBit] >= kBiOpfBits) {
     return dcfs::InvalidArgumentErrorBuilder()
            << "BTF bio flag outside its field";
-  // histogram.rst §2's default entry limit, now used as a memory cap, not a
-  // losslessness assumption: non-LRU BPF maps report every failed insertion
-  // to a kernel-owned error counter (map_hash.rst "bpf_map_update_elem").
-  ASSIGN_OR_RETURN(
-      maps[0], Map(BPF_MAP_TYPE_ARRAY, sizeof(uint32_t), sizeof(config), 1));
-  ASSIGN_OR_RETURN(maps[1], Map(BPF_MAP_TYPE_HASH, sizeof(uint32_t),
-                                sizeof(uint64_t), entries));
-  ASSIGN_OR_RETURN(maps[2], Map(BPF_MAP_TYPE_HASH, sizeof(CostKey),
-                                sizeof(CostName), entries));
-  ASSIGN_OR_RETURN(maps[3], Map(BPF_MAP_TYPE_HASH, sizeof(CostKey),
-                                sizeof(CostSum), entries));
-  ASSIGN_OR_RETURN(
-      maps[4], Map(BPF_MAP_TYPE_ARRAY, sizeof(uint32_t), sizeof(uint64_t), 1));
-  ASSIGN_OR_RETURN(maps[5], Map(BPF_MAP_TYPE_HASH, sizeof(uint64_t),
-                                sizeof(CostTask), entries));
-  // The VFS meter's sums get their own map so a full bio map cannot crowd out
-  // a VFS row and vice versa; both are bounded by the same entries capacity.
-  ASSIGN_OR_RETURN(maps[6], Map(BPF_MAP_TYPE_HASH, sizeof(CostKey),
-                                sizeof(CostSum), entries));
-  const uint32_t zero = 0;
+  }
+  // histogram.rst section 2's default entry limit, now used as a memory cap,
+  // not a losslessness assumption: non-LRU BPF maps report every failed
+  // insertion to a kernel-owned error counter (map_hash.rst
+  // "bpf_map_update_elem").
+  RETURN_IF_ERROR(CreateMaps(config, entries, maps));
+  uint32_t zero = 0;
   RETURN_IF_ERROR(Update(maps[0], &zero, &config));
-  for (std::string_view dev : absl::StrSplit(devices, ' ', absl::SkipEmpty())) {
-    std::vector<std::string_view> parts = absl::StrSplit(dev, ':');
-    uint32_t major = 0;
-    uint32_t minor = 0;
-    if (parts.size() != 2 || !absl::SimpleAtoi(parts[0], &major) ||
-        !absl::SimpleAtoi(parts[1], &minor))
-      return dcfs::InvalidArgumentErrorBuilder() << "invalid device " << dev;
-    const uint32_t encoded = (major << 20) + minor;  // kdev_t.h MINORBITS
-    const uint64_t one = 1;
-    RETURN_IF_ERROR(Update(maps[1], &encoded, &one));
-  }
-  for (std::string_view definition :
-       {"file_open security_file_open", "bio_queue blk_cgroup_bio_start",
-        "vfs_read_entry vfs_read", "vfs_write_entry vfs_write",
-        "vfs_readv_entry vfs_readv", "vfs_writev_entry vfs_writev"}) {
-    RETURN_IF_ERROR(Write(absl::StrCat(kTracing, "/kprobe_events"),
-                          absl::StrCat("p:dcfs_cost/", definition), O_APPEND));
-    state.probes.emplace_back(definition.substr(0, definition.find(' ')));
-  }
-  for (std::string_view definition :
-       {"vfs_read_return vfs_read", "vfs_write_return vfs_write",
-        "vfs_readv_return vfs_readv", "vfs_writev_return vfs_writev"}) {
-    RETURN_IF_ERROR(Write(
-        absl::StrCat(kTracing, "/kprobe_events"),
-        absl::StrCat("r", kReturnProbeMaxActive, ":dcfs_cost/", definition),
-        O_APPEND));
-    state.probes.emplace_back(definition.substr(0, definition.find(' ')));
-  }
-  RETURN_IF_ERROR(dcfs::backing::Mkdirat(dcfs::DirFd::Cwd(), kInstance, 0755));
+  RETURN_IF_ERROR(AllowDevices(devices, maps));
+  RETURN_IF_ERROR(AddKprobes(state));
+  RETURN_IF_ERROR(
+      dcfs::backing::Mkdirat(dcfs::DirFd::Cwd(), kInstance, kDirectoryMode));
   state.instance = true;
-  if (!buffer_size.empty())
+  if (!buffer_size.empty()) {
     RETURN_IF_ERROR(
         Write(absl::StrCat(kInstance, "/buffer_size_kb"), buffer_size));
+  }
   for (std::string_view event : {"file_open", "bio_queue"}) {
     ASSIGN_OR_RETURN(
         auto program,
@@ -328,20 +403,23 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
       auto vfs_entry,
       Program(absl::StrCat(directory, "/cost_bpf_vfs_entry.bin"), maps));
   for (std::string_view event : {"vfs_read_entry", "vfs_write_entry",
-                                 "vfs_readv_entry", "vfs_writev_entry"})
+                                 "vfs_readv_entry", "vfs_writev_entry"}) {
     RETURN_IF_ERROR(Attach(vfs_entry, event, events));
+  }
   programs.push_back(std::move(vfs_entry));
   ASSIGN_OR_RETURN(
       auto vfs_read_return,
       Program(absl::StrCat(directory, "/cost_bpf_vfs_read_return.bin"), maps));
-  for (std::string_view event : {"vfs_read_return", "vfs_readv_return"})
+  for (std::string_view event : {"vfs_read_return", "vfs_readv_return"}) {
     RETURN_IF_ERROR(Attach(vfs_read_return, event, events));
+  }
   programs.push_back(std::move(vfs_read_return));
   ASSIGN_OR_RETURN(
       auto vfs_write_return,
       Program(absl::StrCat(directory, "/cost_bpf_vfs_write_return.bin"), maps));
-  for (std::string_view event : {"vfs_write_return", "vfs_writev_return"})
+  for (std::string_view event : {"vfs_write_return", "vfs_writev_return"}) {
     RETURN_IF_ERROR(Attach(vfs_write_return, event, events));
+  }
   programs.push_back(std::move(vfs_write_return));
   return absl::OkStatus();
 }
@@ -362,11 +440,11 @@ absl::StatusOr<NamedFile> NameFile(const dcfs::FileDescriptor &names,
   name_key.vfs = 0;
   absl::Status found = Lookup(names, &name_key, &named);
   if (!found.ok() && !absl::IsNotFound(found)) return found;
-  result.shm = found.ok() && named.shm;
+  result.shm = found.ok() && (named.shm != 0u);
   // include/linux/kdev_t.h (Linux v6.18), MAJOR and MINOR: dev_t is
   // major:u12, minor:u20.
   result.label =
-      absl::StrCat(key.dev >> 20, ":", key.dev & ((1U << 20) - 1), "/",
+      absl::StrCat(key.dev >> kMinorBits, ":", key.dev & kMinorMask, "/",
                    key.inode, "/", key.generation, "/",
                    found.ok() ? dcfs::EscapeBytes(named.name) : "<unknown>");
   return result;
@@ -378,8 +456,9 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
   // perf_event_open(2), PERF_EVENT_IOC_DISABLE: stop events synchronously
   // before reading the maps. A closed pinned link alone can defer release.
   for (auto &event : events) {
-    if (ioctl(dcfs::FdAccess::Get(event), PERF_EVENT_IOC_DISABLE, 0) < 0)
+    if (ioctl(dcfs::FdAccess::Get(event), PERF_EVENT_IOC_DISABLE, 0) < 0) {
       return dcfs::ErrnoToStatus(errno, "disable BPF perf event");
+    }
     RETURN_IF_ERROR(event.Close());
   }
   // bpf.h BPF_OBJ_GET_INFO_BY_FD, bpf_prog_info.recursion_misses counts
@@ -395,7 +474,7 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
     (void)queried;
     RETURN_IF_ERROR(dcfs::cost::CheckAggregationErrors(info.recursion_misses));
   }
-  const uint32_t zero = 0;
+  uint32_t zero = 0;
   uint64_t lost = 0;
   RETURN_IF_ERROR(Lookup(maps[4], &zero, &lost));
   RETURN_IF_ERROR(dcfs::cost::CheckAggregationErrors(lost));
@@ -456,11 +535,10 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
             absl::StrAppend(&writes, "COST-FILE-WRITE file=", named.label,
                             " bytes=", bytes, " count=", sum.count, "\n");
             if (named.shm) result.excluded_bytes += bytes;
-            absl::StrAppend(&result.ledger, next.dev >> 20, ":",
-                            next.dev & ((1U << 20) - 1), "\t", next.inode, "\t",
-                            next.generation, "\t",
-                            named.shm ? "-shm" : "<counted>", "\t", bytes,
-                            "\n");
+            absl::StrAppend(
+                &result.ledger, next.dev >> kMinorBits, ":",
+                next.dev & kMinorMask, "\t", next.inode, "\t", next.generation,
+                "\t", named.shm ? "-shm" : "<counted>", "\t", bytes, "\n");
           }
         }
         return absl::OkStatus();
@@ -490,9 +568,10 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
                          raw_reads.count - file_reads.count);
   std::string reads = absl::StrCat("raw_read_bytes=", raw_reads.bytes,
                                    " raw_reads=", raw_reads.count, "\n");
-  for (const auto &[file, sum] : result.reads)
+  for (const auto &[file, sum] : result.reads) {
     absl::StrAppend(&reads, "COST-FILE-READ file=", file, " bytes=", sum.bytes,
                     " count=", sum.count, "\n");
+  }
   std::string vfs_file =
       absl::StrCat("vfs_reads=", vfs.reads, " vfs_read_bytes=", vfs.read_bytes,
                    " vfs_writes=", vfs.writes,
@@ -513,15 +592,18 @@ absl::Status CleanupTracing(const TracingState &state,
   // Undo only successfully acquired resources, including partial Start.
   // Close all perf FDs first so kprobe removal cannot see attached programs.
   // A cleanup failure must not prevent attempts to release other resources.
-  absl::Status result;
-  for (auto &event : events)
+  absl::Status result = absl::OkStatus();
+  for (auto &event : events) {
     if (event.valid()) IncludeError(result, event.Close());
-  if (state.instance)
+  }
+  if (state.instance) {
     IncludeError(result, dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(), kInstance,
                                                  AT_REMOVEDIR));
-  for (const auto &event : state.probes)
+  }
+  for (const auto &event : state.probes) {
     IncludeError(result, Write(absl::StrCat(kTracing, "/kprobe_events"),
                                absl::StrCat("-:dcfs_cost/", event), O_APPEND));
+  }
   if (state.mounted) IncludeError(result, dcfs::backing::Umount2(kTracing, 0));
   return result;
 }
@@ -531,16 +613,18 @@ absl::Status Signal(const dcfs::FileDescriptor &fd,
   // status_wire.h preserves code and errno payload across the control socket.
   // Separate seqpackets frame the length and the serialized status, with no
   // partial-stream reads or retry loop. OK serializes to an empty payload.
-  const std::string text = dcfs::testonly::SerializeStatus(status);
-  const uint64_t size = text.size();
+  std::string text = dcfs::testonly::SerializeStatus(status);
+  uint64_t size = text.size();
   ASSIGN_OR_RETURN(auto n, dcfs::backing::Write(fd, &size, sizeof(size)));
-  if (n != sizeof(size))
+  if (n != sizeof(size)) {
     return dcfs::InternalErrorBuilder() << "short collector signal";
+  }
   if (!text.empty()) {
     ASSIGN_OR_RETURN(auto written,
                      dcfs::backing::Write(fd, text.data(), text.size()));
-    if (written != text.size())
+    if (written != text.size()) {
       return dcfs::InternalErrorBuilder() << "short collector status";
+    }
   }
   return absl::OkStatus();
 }
@@ -548,117 +632,152 @@ absl::Status Signal(const dcfs::FileDescriptor &fd,
 absl::Status Await(const dcfs::FileDescriptor &fd) {
   uint64_t size = 0;
   ASSIGN_OR_RETURN(auto n, dcfs::backing::Read(fd, &size, sizeof(size)));
-  if (n != sizeof(size))
+  if (n != sizeof(size)) {
     return dcfs::InternalErrorBuilder() << "missing collector signal";
+  }
   std::string text(size, '\0');
   if (size != 0) {
     ASSIGN_OR_RETURN(auto read,
                      dcfs::backing::Read(fd, text.data(), text.size()));
-    if (read != size)
+    if (read != size) {
       return dcfs::InternalErrorBuilder() << "short collector status";
+    }
   }
   ASSIGN_OR_RETURN(auto status, dcfs::testonly::ParseStatus(text));
   return status;
 }
 
-absl::Status Serve(int listener, dcfs::FileDescriptor &parent,
-                   dcfs::FileDescriptor &ready, std::string_view devices,
-                   std::string_view cgroup, std::string_view buffer,
-                   std::string_view directory, uint32_t entries) {
+// What a collector holds from its start until its finish.
+struct Session {
   Maps maps;
   TracingState state;
   std::vector<dcfs::FileDescriptor> events;
   std::vector<dcfs::FileDescriptor> programs;
   dcfs::FileDescriptor client;
   bool readiness_attempted = false;
-  const auto collect = [&]() -> absl::Status {
-    RETURN_IF_ERROR(parent.Close());
-    // A shell command substitution needs EOF on stdout after readiness;
-    // retaining that pipe in the resident child would block its caller.
-    if (close(STDOUT_FILENO) < 0)
-      return dcfs::ErrnoToStatus(errno, "close collector stdout");
-    RETURN_IF_ERROR(Start(devices, cgroup, buffer, directory, maps, events,
-                          programs, state, entries));
-    readiness_attempted = true;
-    RETURN_IF_ERROR(Signal(ready, absl::OkStatus()));
-    RETURN_IF_ERROR(ready.Close());
-    const int accepted = accept4(listener, nullptr, nullptr, SOCK_CLOEXEC);
-    if (accepted < 0)
-      return dcfs::ErrnoToStatus(errno, "accept collector finish");
-    client = dcfs::FdAccess::Wrap(accepted);
-    return Finish(maps, events, programs);
-  };
-  absl::Status result = collect();
-  IncludeError(result, CleanupTracing(state, events));
+};
+
+// Starts the collector, signals readiness, and finishes when a client
+// connects on `listener`.
+absl::Status Collect(int listener, dcfs::FileDescriptor &parent,
+                     dcfs::FileDescriptor &ready, std::string_view devices,
+                     std::string_view cgroup, std::string_view buffer,
+                     std::string_view directory, uint32_t entries,
+                     Session &session) {
+  RETURN_IF_ERROR(parent.Close());
+  // A shell command substitution needs EOF on stdout after readiness;
+  // retaining that pipe in the resident child would block its caller.
+  if (close(STDOUT_FILENO) < 0) {
+    return dcfs::ErrnoToStatus(errno, "close collector stdout");
+  }
+  RETURN_IF_ERROR(Start(devices, cgroup, buffer, directory, session.maps,
+                        session.events, session.programs, session.state,
+                        entries));
+  session.readiness_attempted = true;
+  RETURN_IF_ERROR(Signal(ready, absl::OkStatus()));
+  RETURN_IF_ERROR(ready.Close());
+  int accepted = accept4(listener, nullptr, nullptr, SOCK_CLOEXEC);
+  if (accepted < 0) {
+    return dcfs::ErrnoToStatus(errno, "accept collector finish");
+  }
+  session.client = dcfs::FdAccess::Wrap(accepted);
+  return Finish(session.maps, session.events, session.programs);
+}
+
+absl::Status Serve(int listener, dcfs::FileDescriptor &parent,
+                   dcfs::FileDescriptor &ready, std::string_view devices,
+                   std::string_view cgroup, std::string_view buffer,
+                   std::string_view directory, uint32_t entries) {
+  Session session;
+  absl::Status result = Collect(listener, parent, ready, devices, cgroup,
+                                buffer, directory, entries, session);
+  IncludeError(result, CleanupTracing(session.state, session.events));
   IncludeError(result, dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(), kSocket, 0));
   // Failed setup is reported only after the entire window is gone. The next
   // start cannot mistake its socket or trace resources for a live collector.
-  if (!readiness_attempted) {
+  if (!session.readiness_attempted) {
     IncludeError(result, Signal(ready, result));
-  } else if (client.valid()) {
-    IncludeError(result, Signal(client, result));
+  } else if (session.client.valid()) {
+    IncludeError(result, Signal(session.client, result));
   }
   return result;
 }
 
-absl::Status Run(int argc, char **argv) {
+// `start DEVICES CGID [BUFFER [ENTRIES]]`: binds the socket, forks the
+// collector, and waits for its readiness.
+absl::Status StartCollector(const std::vector<std::string_view> &args, int raw,
+                            const sockaddr_un &address) {
+  // The capacity bounds BPF map memory. histogram.rst section 2 supplies the
+  // default 2048 entries; a smaller bound can fail closed on map exhaustion.
+  uint32_t entries = kDefaultEntries;
+  if (args.size() == kStartMaxArgs &&
+      (!absl::SimpleAtoi(args[kEntriesArg], &entries) || entries == 0)) {
+    return dcfs::InvalidArgumentErrorBuilder() << "invalid map capacity";
+  }
+  auto existing = dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kSocket);
+  if (existing.ok()) {
+    return dcfs::AlreadyExistsErrorBuilder()
+           << "collector socket already exists: " << kSocket;
+  }
+  if (!absl::IsNotFound(existing.status())) return existing.status();
+  if (bind(raw, reinterpret_cast<const sockaddr *>(&address), sizeof(address)) <
+      0) {
+    return dcfs::ErrnoToStatus(errno, "listen for collector finish");
+  }
+  auto setup_error = [&](int error, std::string_view operation) {
+    absl::Status result = dcfs::ErrnoToStatus(error, operation);
+    IncludeError(result,
+                 dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(), kSocket, 0));
+    return result;
+  };
+  if (listen(raw, 1) < 0) {
+    return setup_error(errno, "listen for collector finish");
+  }
+  int pair[2];
+  if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) < 0) {
+    return setup_error(errno, "collector readiness socketpair");
+  }
+  auto parent = dcfs::FdAccess::Wrap(pair[0]);
+  auto child = dcfs::FdAccess::Wrap(pair[1]);
+  pid_t pid = fork();
+  if (pid < 0) return setup_error(errno, "fork collector");
+  if (pid != 0) {
+    RETURN_IF_ERROR(child.Close());
+    auto status = Await(parent);
+    // waitpid(2): reap a failed collector before another start can allocate
+    // its replacement. A successful collector instead lives until finish.
+    if (!status.ok() && waitpid(pid, nullptr, 0) < 0) {
+      return absl::StatusBuilder(status)
+             << "; "
+             << dcfs::ErrnoToStatus(errno, "reap failed collector").ToString();
+    }
+    return status;
+  }
+  std::string_view executable = args[0];
+  return Serve(raw, parent, child, args[kDevicesArg], args[kCgroupArg],
+               args.size() > kBufferArg ? args[kBufferArg] : "",
+               executable.substr(0, executable.rfind('/')), entries);
+}
+
+absl::Status Run(const std::vector<std::string_view> &args) {
   // socket(2), unix(7): a one-shot blocking control connection, not a reader
   // of trace events. The resident child owns perf FDs so finish can disable
   // them synchronously; it does no work while the kernel aggregates.
-  const int raw = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
+  int raw = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0);
   if (raw < 0) return dcfs::ErrnoToStatus(errno, "collector socket");
   auto control = dcfs::FdAccess::Wrap(raw);
   sockaddr_un address = {};
   address.sun_family = AF_UNIX;
   std::memcpy(address.sun_path, kSocket, sizeof(kSocket));
-  if ((argc >= 4 && argc <= 6) && std::string_view(argv[1]) == "start") {
-    // The capacity bounds BPF map memory. histogram.rst §2 supplies the
-    // default 2048 entries; a smaller bound can fail closed on map exhaustion.
-    uint32_t entries = 2048;
-    if (argc == 6 && (!absl::SimpleAtoi(argv[5], &entries) || entries == 0))
-      return dcfs::InvalidArgumentErrorBuilder() << "invalid map capacity";
-    auto existing = dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kSocket);
-    if (existing.ok())
-      return dcfs::AlreadyExistsErrorBuilder()
-             << "collector socket already exists: " << kSocket;
-    if (!absl::IsNotFound(existing.status())) return existing.status();
-    if (bind(raw, reinterpret_cast<sockaddr *>(&address), sizeof(address)) < 0)
-      return dcfs::ErrnoToStatus(errno, "listen for collector finish");
-    const auto setup_error = [&](int error, std::string_view operation) {
-      absl::Status result = dcfs::ErrnoToStatus(error, operation);
-      IncludeError(result,
-                   dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(), kSocket, 0));
-      return result;
-    };
-    if (listen(raw, 1) < 0)
-      return setup_error(errno, "listen for collector finish");
-    int pair[2];
-    if (socketpair(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC, 0, pair) < 0)
-      return setup_error(errno, "collector readiness socketpair");
-    auto parent = dcfs::FdAccess::Wrap(pair[0]);
-    auto child = dcfs::FdAccess::Wrap(pair[1]);
-    const pid_t pid = fork();
-    if (pid < 0) return setup_error(errno, "fork collector");
-    if (pid != 0) {
-      RETURN_IF_ERROR(child.Close());
-      const auto status = Await(parent);
-      // waitpid(2): reap a failed collector before another start can allocate
-      // its replacement. A successful collector instead lives until finish.
-      if (!status.ok() && waitpid(pid, nullptr, 0) < 0)
-        return absl::StatusBuilder(status)
-               << "; "
-               << dcfs::ErrnoToStatus(errno, "reap failed collector")
-                      .ToString();
-      return status;
-    }
-    const std::string_view executable = argv[0];
-    return Serve(raw, parent, child, argv[2], argv[3], argc >= 5 ? argv[4] : "",
-                 executable.substr(0, executable.rfind('/')), entries);
+  if (args.size() >= kStartMinArgs && args.size() <= kStartMaxArgs &&
+      args[1] == "start") {
+    return StartCollector(args, raw, address);
   }
-  if (argc >= 2 && std::string_view(argv[1]) == "finish") {
-    if (connect(raw, reinterpret_cast<sockaddr *>(&address), sizeof(address)) <
-        0)
+  if (args.size() >= 2 && args[1] == "finish") {
+    if (connect(raw, reinterpret_cast<const sockaddr *>(&address),
+                sizeof(address)) < 0) {
       return dcfs::ErrnoToStatus(errno, "connect collector finish");
+    }
     return Await(control);
   }
   return dcfs::InvalidArgumentErrorBuilder()
@@ -670,7 +789,8 @@ absl::Status Run(int argc, char **argv) {
 // NOLINTNEXTLINE(bugprone-exception-escape): only allocation failure can
 // escape.
 int main(int argc, char **argv) {
-  const absl::Status status = Run(argc, argv);
+  std::vector<std::string_view> args(argv, argv + argc);
+  absl::Status status = Run(args);
   if (status.ok()) return 0;
   absl::FPrintF(stderr, "cost attribution: %s\n", status.ToString());
   return 1;

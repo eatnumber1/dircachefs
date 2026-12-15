@@ -4,31 +4,43 @@
 
 #include "tools/progress.h"
 
-#include <cstring>
+#include <cstddef>
 #include <ctime>
 #include <iostream>
 #include <string>
+#include <string_view>
 
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 namespace {
 
+// chosen: a realtime clock reading in the window the test was written in
+// (2025-10-30), so the line's seconds have their usual ten digits.
+constexpr std::time_t kEpochSeconds = 1761800000;
+// chosen: a nanosecond count with a leading zero in its nine-digit field.
+constexpr int kSmallNanoseconds = 42;
+// chosen: the largest value the nine-digit nanosecond field can show.
+constexpr int kLargestNanoseconds = 999999999;
+// chosen: a whole-second reading small enough to read as a count.
+constexpr std::time_t kFewSeconds = 5;
+
 TEST(ProgressLineTest, TagStepAndEpochWithNineDigitNanoseconds) {
-  std::timespec now = {.tv_sec = 1761800000, .tv_nsec = 42};
+  std::timespec now = {.tv_sec = kEpochSeconds, .tv_nsec = kSmallNanoseconds};
   EXPECT_EQ(dcfs_tools::ProgressLine("boot1", "begin", now),
             "PROGRESS boot1 begin 1761800000.000000042");
 }
 
 TEST(ProgressLineTest, StepWithASpace) {
-  std::timespec now = {.tv_sec = 5, .tv_nsec = 999999999};
+  std::timespec now = {.tv_sec = kFewSeconds, .tv_nsec = kLargestNanoseconds};
   EXPECT_EQ(dcfs_tools::ProgressLine("boot1", "fd_setup done", now),
             "PROGRESS boot1 fd_setup done 5.999999999");
 }
 
-std::string CaptureProgress(const char *tag, const char *step, int *rc) {
+std::string CaptureProgress(std::string_view tag, std::string_view step,
+                            int *rc) {
   testing::internal::CaptureStdout();
-  *rc = TestutilProgress(tag, std::strlen(tag), step, std::strlen(step));
+  *rc = TestutilProgress(tag.data(), tag.size(), step.data(), step.size());
   return testing::internal::GetCapturedStdout();
 }
 

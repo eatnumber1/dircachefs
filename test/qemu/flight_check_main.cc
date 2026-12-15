@@ -6,9 +6,11 @@
 #include <ios>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -16,6 +18,12 @@
 
 namespace dcfs::testonly {
 namespace {
+
+// The text of a decode or check failure, which is itself what the verdict
+// says (its code adds nothing to a line a person reads).
+std::string_view StatusToString(const absl::Status &status) {
+  return status.message();
+}
 
 constexpr int kUsageError = 2;
 
@@ -45,13 +53,13 @@ std::optional<std::string> BootFileName(std::string_view log_name) {
 
 }  // namespace
 
-int RunFlightCheck(std::string_view program, int argc, char **argv,
+int RunFlightCheck(std::string_view program,
+                   std::span<const std::string_view> args,
                    FlightFileCheck check) {
-  bool qemu_args =
-      argc == kWellFormedArgc && std::string_view(argv[1]) == "--qemu-args";
-  bool check_mode =
-      argc == kWellFormedArgc && std::string_view(argv[1]) == "--check";
-  std::filesystem::path log = argc == kWellFormedArgc ? argv[2] : "";
+  bool well_formed = args.size() == kWellFormedArgc;
+  bool qemu_args = well_formed && args[1] == "--qemu-args";
+  bool check_mode = well_formed && args[1] == "--check";
+  std::filesystem::path log = well_formed ? args[2] : "";
   std::optional<std::string> name = BootFileName(log.filename().string());
   if ((!qemu_args && !check_mode) || !name.has_value()) {
     absl::FPrintF(stderr, "usage: %s --qemu-args LOG | --check LOG\n", program);
@@ -74,7 +82,9 @@ int RunFlightCheck(std::string_view program, int argc, char **argv,
                   std::istreambuf_iterator<char>());
   absl::StatusOr<std::string> verdict = check(got);
   if (!verdict.ok()) {
-    absl::FPrintF(stderr, "%s: %s\n", program, verdict.status().message());
+    absl::FPrintF(
+        stderr, "%s\n",
+        absl::StrCat(program, ": ", StatusToString(verdict.status())));
     return 1;
   }
   absl::PrintF("%s: %s\n", program, *verdict);

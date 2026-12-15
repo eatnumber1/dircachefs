@@ -19,12 +19,14 @@ namespace dcfs::testonly {
 // this, and a host test may not link //dcfs:syscalls (repo_shape_test).
 absl::StatusOr<Environment> EnvironmentOfThisProcess() {
   std::ifstream in("/proc/self/environ", std::ios::binary);
-  const std::string text((std::istreambuf_iterator<char>(in)),
-                         std::istreambuf_iterator<char>());
-  if (in.bad() || text.empty()) {
+  std::string text((std::istreambuf_iterator<char>(in)),
+                   std::istreambuf_iterator<char>());
+  // A process started with no environment has an empty file; only a file
+  // that cannot be read is an error.
+  if (!in.is_open() || in.bad()) {
     return absl::InternalError("cannot read /proc/self/environ");
   }
-  const std::vector<std::string_view> assignments =
+  std::vector<std::string_view> assignments =
       absl::StrSplit(text, '\0', absl::SkipEmpty());
   return Environment::FromAssignments(assignments);
 }

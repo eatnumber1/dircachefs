@@ -371,29 +371,21 @@ std::vector<Disk> Letters(std::string_view letters) {
 }
 
 TEST(UmlRootfsTest, NoDisksMakeTheRootfsVda) {
-  char letter = 0;
   std::string error;
-  ASSERT_TRUE(RootfsLetter({}, &letter, &error));
-  EXPECT_EQ(letter, 'a');
+  EXPECT_EQ(RootfsLetter({}, &error), std::optional<char>('a'));
 }
 
 TEST(UmlRootfsTest, TheRootfsIsAfterTheHighestDisk) {
-  char letter = 0;
   std::string error;
-  ASSERT_TRUE(RootfsLetter(Letters("ac"), &letter, &error));
-  EXPECT_EQ(letter, 'd');
-  ASSERT_TRUE(RootfsLetter(Letters("cb"), &letter, &error));
-  EXPECT_EQ(letter, 'd');
-  ASSERT_TRUE(RootfsLetter(Letters("ab"), &letter, &error));
-  EXPECT_EQ(letter, 'c');
+  EXPECT_EQ(RootfsLetter(Letters("ac"), &error), std::optional<char>('d'));
+  EXPECT_EQ(RootfsLetter(Letters("cb"), &error), std::optional<char>('d'));
+  EXPECT_EQ(RootfsLetter(Letters("ab"), &error), std::optional<char>('c'));
 }
 
 TEST(UmlRootfsTest, NoLetterPastZ) {
-  char letter = 0;
   std::string error;
-  ASSERT_TRUE(RootfsLetter(Letters("y"), &letter, &error));
-  EXPECT_EQ(letter, 'z');
-  EXPECT_FALSE(RootfsLetter(Letters("z"), &letter, &error));
+  EXPECT_EQ(RootfsLetter(Letters("y"), &error), std::optional<char>('z'));
+  EXPECT_EQ(RootfsLetter(Letters("z"), &error), std::nullopt);
   EXPECT_THAT(error, HasSubstr("no disk letter"));
 }
 

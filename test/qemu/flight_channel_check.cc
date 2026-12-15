@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -41,6 +42,7 @@ absl::StatusOr<std::string> CheckPattern(std::string_view got) {
 }  // namespace
 
 int main(int argc, char **argv) {
-  return dcfs::testonly::RunFlightCheck("flight_channel_check", argc, argv,
+  std::vector<std::string_view> args(argv, argv + argc);
+  return dcfs::testonly::RunFlightCheck("flight_channel_check", args,
                                         CheckPattern);
 }

@@ -5,16 +5,21 @@
 // /proc/pressure/io); --taskset reads the sysfs directory it is given. A usage
 // error: nothing on standard output, a reason on standard error and status 2. A
 // file with no usable total is "not available" in the notes.
+// include-cleaner attributes CLOCK_REALTIME to this header,
+// not <ctime>.
+#include <bits/time.h>
 #include <unistd.h>
 
 #include <algorithm>
-#include <chrono>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
-#include <cstdlib>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
+#include <ios>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -22,6 +27,8 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/container/btree_set.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
@@ -31,23 +38,58 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "dcfs/syscalls.h"
 #include "test/qemu/environment.h"
 
 namespace {
 
 using ::dcfs::testonly::Environment;
 
+// The "some" total of a PSI file is in microseconds (the kernel's
+// Documentation/accounting/psi.rst).
+constexpr double kMicrosPerSecond = 1e6;
+// A percent of the wall: a hundredth of it (the definition of a percent).
+constexpr double kPercent = 100;
 constexpr double kStarvedPercent = 20;
+// The notes file has three lines: the CPU note, the IO note and the tag.
+constexpr size_t kNotesLines = 3;
+// The sysfs name of a CPU directory is this prefix and then its number.
+constexpr std::string_view kCpuPrefix = "cpu";
+// BootCheck prints at most this many lines of each kind: chosen, so that a
+// log that is all OOM does not flood the run's output.
+constexpr size_t kMaxOomLines = 10;
+constexpr size_t kMaxDiedLines = 5;
+// BootCheck's statuses: out of memory (run-qemu.sh tests for this one) and a
+// guest that died or printed no MEM line (run-qemu.sh's failed()).
+constexpr int kExitOutOfMemory = 10;
+constexpr int kExitNoVerdict = 11;
 
-int NoAnswer(const std::string &path, const std::string &reason) {
-  std::fprintf(stderr, "pressure_probe: %s: %s\n", path.c_str(),
-               reason.c_str());
+// The argc of each mode counts argv[0] (the program) and the mode itself; an
+// index is an argv position. Chosen: the usage line in main lists the operands
+// of each mode in this order.
+constexpr size_t kBeginArgc = 3;
+constexpr size_t kEndArgc = 6;
+constexpr size_t kEndStartIndex = 3;
+constexpr size_t kEndEndIndex = 4;
+constexpr size_t kEndLogIndex = 5;
+constexpr size_t kVerdictArgc = 4;
+constexpr size_t kVerdictTextIndex = 3;
+constexpr size_t kTasksetArgc = 4;
+constexpr size_t kTasksetLogIndex = 3;
+constexpr size_t kShardArgc = 3;
+constexpr size_t kSkipsMinArgc = 3;
+constexpr size_t kSkipsFirstLogIndex = 3;
+constexpr size_t kBootCheckArgc = 4;
+constexpr size_t kBootCheckLogIndex = 3;
+
+int NoAnswer(const std::string &path, std::string_view reason) {
+  absl::FPrintF(stderr, "pressure_probe: %s: %s\n", path, reason);
   return 2;
 }
 
 std::string FileOr(const Environment &env, std::string_view name,
-                   const char *fallback) {
-  return env.Get(name).value_or(fallback);
+                   std::string_view fallback) {
+  return env.Get(name).value_or(std::string(fallback));
 }
 
 std::string CpuFile(const Environment &env) {
@@ -102,7 +144,7 @@ std::vector<std::string> Lines(const std::string &path) {
   for (std::string line; std::getline(in, line);) {
     lines.push_back(line);
   }
-  lines.resize(3);
+  lines.resize(kNotesLines);
   return lines;
 }
 
@@ -129,15 +171,15 @@ std::string Quoted(const std::string &text) {
 }
 
 // Sets *share (percent of the wall) and returns the note for `label`.
-std::string Note(const char *label, const std::string &path,
+std::string Note(std::string_view label, const std::string &path,
                  std::optional<int64_t> before, double wall, double *share) {
-  const std::optional<int64_t> after = ReadTotal(path);
+  std::optional<int64_t> after = ReadTotal(path);
   *share = 0;
   if (!before || !after) {
     return absl::StrCat(label, " not available (", path, ")");
   }
-  const double moved = static_cast<double>(*after - *before) / 1e6;
-  *share = 100 * moved / wall;
+  double moved = static_cast<double>(*after - *before) / kMicrosPerSecond;
+  *share = kPercent * moved / wall;
   return absl::StrFormat("%s %.1f s (%.0f%% of the wall)", label, moved,
                          *share);
 }
@@ -147,7 +189,7 @@ int Begin(const Environment &env, const std::string &state) {
   std::filesystem::remove(state + ".notes", ignored);
   std::ofstream out(state);
   for (const std::string &path : {CpuFile(env), IoFile(env)}) {
-    const std::optional<int64_t> total = ReadTotal(path);
+    std::optional<int64_t> total = ReadTotal(path);
     out << (total ? absl::StrCat(*total) : "") << "\n";
   }
   return out ? 0 : NoAnswer(state, "cannot be written");
@@ -155,27 +197,25 @@ int Begin(const Environment &env, const std::string &state) {
 
 int End(const Environment &env, const std::string &state, double start,
         double end, const std::string &log) {
-  const std::vector<std::optional<int64_t>> before = Totals(state);
-  const double wall = end - start;
+  std::vector<std::optional<int64_t>> before = Totals(state);
+  double wall = end - start;
   double cpu_share = 0;
   double io_share = 0;
-  const std::string cpu =
+  std::string cpu =
       Note("host CPU pressure", CpuFile(env), before[0], wall, &cpu_share);
-  const std::string io =
-      Note("IO pressure", IoFile(env), before[1], wall, &io_share);
-  const bool starved = cpu_share >= kStarvedPercent;
-  const std::string tag = starved ? " [load-starved]" : "";
+  std::string io = Note("IO pressure", IoFile(env), before[1], wall, &io_share);
+  bool starved = cpu_share >= kStarvedPercent;
+  std::string tag = starved ? " [load-starved]" : "";
   std::ofstream(state + ".notes") << cpu << "\n" << io << "\n" << tag << "\n";
   std::ofstream(state + ".activity") << LastActivity(log) << "\n";
-  std::printf("LOAD_NOTE=%s\nLOAD_TAG=%s\n", Quoted(cpu).c_str(),
-              Quoted(tag).c_str());
+  absl::PrintF("LOAD_NOTE=%s\nLOAD_TAG=%s\n", Quoted(cpu), Quoted(tag));
   if (starved) {
-    const std::string message = absl::StrFormat(
+    std::string message = absl::StrFormat(
         "run-qemu.sh: load-starved: the host had a task waiting for a CPU "
         "for %.0f%% or more of this run's wall time (%s): a timeout or a "
         "slow run here is the host's load",
         kStarvedPercent, cpu);
-    std::fprintf(stderr, "%s\n", message.c_str());
+    absl::FPrintF(stderr, "%s\n", message);
     std::ofstream(log, std::ios::app) << message << "\n";
   }
   return 0;
@@ -191,15 +231,15 @@ struct Shard {
 
 // TEST_TOTAL_SHARDS, or 0 for a run that is not sharded.
 int TotalShards(const Environment &env) {
-  const std::optional<std::string> text = env.Get("TEST_TOTAL_SHARDS");
+  std::optional<std::string> text = env.Get("TEST_TOTAL_SHARDS");
   int total = 0;
   return text && absl::SimpleAtoi(*text, &total) && total > 0 ? total : 0;
 }
 
 std::optional<Shard> ShardOfEnv(const Environment &env) {
-  Shard shard{TotalShards(env), 0};
+  Shard shard{.total = TotalShards(env), .index = 0};
   if (shard.total == 0) return std::nullopt;
-  const std::optional<std::string> index_text = env.Get("TEST_SHARD_INDEX");
+  std::optional<std::string> index_text = env.Get("TEST_SHARD_INDEX");
   if (!index_text || !absl::SimpleAtoi(*index_text, &shard.index) ||
       shard.index < 0 || shard.index >= shard.total) {
     return std::nullopt;
@@ -230,38 +270,37 @@ int ShardWords(const Environment &env, const std::string &cpu_budgets) {
   if (TotalShards(env) == 0) return 0;
   // Touched before any refusal, so that Bazel reports the refusal and not
   // that the runner does not support sharding.
-  if (const std::optional<std::string> status =
-          env.Get("TEST_SHARD_STATUS_FILE")) {
+  if (std::optional<std::string> status = env.Get("TEST_SHARD_STATUS_FILE")) {
     std::ofstream(*status, std::ios::app);
   }
-  const std::optional<Shard> shard = ShardOfEnv(env);
+  std::optional<Shard> shard = ShardOfEnv(env);
   if (!shard) {
-    std::fprintf(stderr,
-                 "run-qemu.sh: TEST_SHARD_INDEX is not a shard of "
-                 "TEST_TOTAL_SHARDS=%d\n",
-                 TotalShards(env));
+    absl::FPrintF(stderr,
+                  "run-qemu.sh: TEST_SHARD_INDEX is not a shard of "
+                  "TEST_TOTAL_SHARDS=%d\n",
+                  TotalShards(env));
     return 1;
   }
-  const std::optional<std::string> target = env.Get("TEST_TARGET");
+  std::optional<std::string> target = env.Get("TEST_TARGET");
   if (target && !cpu_budgets.empty() && HasLineFor(cpu_budgets, *target)) {
-    std::fprintf(stderr,
-                 "run-qemu.sh: %s has budget lines in %s and shard_count: "
-                 "a budget is for the whole target, not for a shard of it\n",
-                 target->c_str(),
-                 std::filesystem::path(cpu_budgets).filename().c_str());
+    absl::FPrintF(stderr,
+                  "run-qemu.sh: %s has budget lines in %s and shard_count: "
+                  "a budget is for the whole target, not for a shard of it\n",
+                  *target,
+                  std::filesystem::path(cpu_budgets).filename().string());
     return 1;
   }
-  std::printf(" GTEST_TOTAL_SHARDS=%d GTEST_SHARD_INDEX=%d", shard->total,
-              shard->index);
+  absl::PrintF(" GTEST_TOTAL_SHARDS=%d GTEST_SHARD_INDEX=%d", shard->total,
+               shard->index);
   return 0;
 }
 
 int Verdict(const Environment &env, const std::string &state,
             std::string text) {
-  const std::vector<std::string> notes = Lines(state + ".notes");
+  std::vector<std::string> notes = Lines(state + ".notes");
   std::string_view body = text;
-  const bool not_passed = absl::StartsWith(body, "FAIL") ||
-                          absl::StartsWith(body, "HANG-SUSPECTED");
+  bool not_passed = absl::StartsWith(body, "FAIL") ||
+                    absl::StartsWith(body, "HANG-SUSPECTED");
   if (not_passed && !notes[0].empty() && absl::ConsumeSuffix(&body, ")")) {
     std::string activity;
     std::getline(std::ifstream(state + ".activity"), activity);
@@ -271,10 +310,10 @@ int Verdict(const Environment &env, const std::string &state,
   }
   // A shard's verdict says which, so that the verdicts of one target are not
   // read as one run.
-  const std::optional<Shard> shard = ShardOfEnv(env);
-  const std::string which =
+  std::optional<Shard> shard = ShardOfEnv(env);
+  std::string which =
       shard ? absl::StrCat(" [shard ", shard->Label(), "]") : "";
-  std::printf("%s%s%s\n", text.c_str(), which.c_str(), notes[2].c_str());
+  absl::PrintF("%s%s%s\n", text, which, notes[2]);
   return 0;
 }
 
@@ -287,23 +326,21 @@ bool IsExecutableFile(const std::string &candidate) {
 // Whether `program` is an executable file in a directory of $PATH, as the
 // shell's `command -v` finds it (an empty element is the current directory).
 bool OnPath(const Environment &env, std::string_view program) {
-  const std::optional<std::string> path = env.Get("PATH");
+  std::optional<std::string> path = env.Get("PATH");
   if (!path) {
     return false;
   }
-  for (std::string_view dir : absl::StrSplit(*path, ':')) {
-    if (IsExecutableFile(absl::StrCat(dir.empty() ? "." : dir, "/", program))) {
-      return true;
-    }
-  }
-  return false;
+  return absl::c_any_of(absl::StrSplit(*path, ':'), [&](std::string_view dir) {
+    return IsExecutableFile(
+        absl::StrCat(dir.empty() ? "." : dir, "/", program));
+  });
 }
 
 // The taskset to pin with: the file $DCFS_TASKSET names (run-qemu.sh's PATH
 // is a directory of the declared busybox's applets, which has no taskset), or
 // "taskset" when $PATH has one; empty when there is none.
 std::string TasksetProgram(const Environment &env) {
-  const std::optional<std::string> named = env.Get("DCFS_TASKSET");
+  std::optional<std::string> named = env.Get("DCFS_TASKSET");
   if (named && !named->empty()) {
     return IsExecutableFile(*named) ? *named : "";
   }
@@ -318,9 +355,11 @@ std::vector<int> NonSmtCpus(const std::string &sysfs) {
   std::filesystem::directory_iterator entries(sysfs, error);
   for (; !error && entries != std::filesystem::directory_iterator();
        entries.increment(error)) {
-    const std::string name = entries->path().filename();
-    if (!absl::StartsWith(name, "cpu") || name.size() < 4 ||
-        !absl::ascii_isdigit(static_cast<unsigned char>(name[3]))) {
+    std::string name = entries->path().filename().string();
+    if (!absl::StartsWith(name, kCpuPrefix) ||
+        name.size() <= kCpuPrefix.size() ||
+        !absl::ascii_isdigit(
+            static_cast<unsigned char>(name[kCpuPrefix.size()]))) {
       continue;
     }
     std::ifstream in(entries->path() / "topology" / "thread_siblings_list");
@@ -330,15 +369,15 @@ std::vector<int> NonSmtCpus(const std::string &sysfs) {
       continue;
     }
     // sed 's/[,-].*//' of the old shell: the text before the first ',' or '-'.
-    const std::vector<std::string_view> fields =
+    std::vector<std::string_view> fields =
         absl::StrSplit(line, absl::ByAnyChar(",-"));
     if (absl::SimpleAtoi(fields[0], &first)) {
       cpus.push_back(first);
     }
   }
-  absl::c_sort(cpus);
-  cpus.erase(std::unique(cpus.begin(), cpus.end()), cpus.end());
-  return cpus;
+  // Sorted and unique through a set: Abseil has no container form of unique.
+  absl::btree_set<int> sorted(cpus.begin(), cpus.end());
+  return {sorted.begin(), sorted.end()};
 }
 
 // The host's CPU, for the run's log: the first "model name" of the file
@@ -352,8 +391,8 @@ std::string HostCpu(const Environment &env) {
   int cpus = 0;
   for (std::string line; std::getline(in, line);) {
     if (!absl::StartsWith(line, "model name")) continue;
-    const size_t colon = line.find(':');
-    if (cpus++ == 0 && colon != line.npos) {
+    size_t colon = line.find(':');
+    if (cpus++ == 0 && colon != std::string::npos) {
       model = std::string(absl::StripAsciiWhitespace(line.substr(colon + 1)));
     }
   }
@@ -368,8 +407,8 @@ std::string HostCpu(const Environment &env) {
 int Taskset(const Environment &env, const std::string &sysfs,
             const std::string &log) {
   std::vector<int> cpus;
-  const std::string taskset = TasksetProgram(env);
-  const std::optional<std::string> pin = env.Get("DCFS_PIN_NON_SMT");
+  std::string taskset = TasksetProgram(env);
+  std::optional<std::string> pin = env.Get("DCFS_PIN_NON_SMT");
   if (pin == "1" && !taskset.empty() && std::filesystem::is_directory(sysfs)) {
     cpus = NonSmtCpus(sysfs);
   }
@@ -379,10 +418,10 @@ int Taskset(const Environment &env, const std::string &sysfs,
     out << "run-qemu.sh: CPU affinity: unpinned\n";
     return 0;
   }
-  const std::string list = absl::StrJoin(cpus, ",");
+  std::string list = absl::StrJoin(cpus, ",");
   out << "run-qemu.sh: CPU affinity: pinned to non-SMT cores (" << list
       << ")\n";
-  std::printf("%s -c %s\n", taskset.c_str(), list.c_str());
+  absl::PrintF("%s -c %s\n", taskset, list);
   return 0;
 }
 
@@ -414,17 +453,19 @@ std::optional<std::pair<std::string, std::string>> SkippedCheck(
     std::string_view line) {
   constexpr std::string_view kGtest = "[  SKIPPED ] ";
   if (absl::ConsumePrefix(&line, kGtest)) {
-    const size_t space = line.find(' ');
-    const std::string_view name = line.substr(0, space);
+    size_t space = line.find(' ');
+    std::string_view name = line.substr(0, space);
     uint32_t count = 0;
     if (name.empty() || absl::SimpleAtoi(name, &count)) return std::nullopt;
-    return std::make_pair(
-        std::string(name),
-        space == line.npos ? "" : std::string(line.substr(space + 1)));
+    std::string reason = space == std::string_view::npos
+                             ? ""
+                             : std::string(line.substr(space + 1));
+    return std::make_pair(std::string(name), reason);
   }
   if (!absl::ConsumePrefix(&line, "TEST ")) return std::nullopt;
-  const size_t space = line.find(' ');
-  std::string_view after = space == line.npos ? "" : line.substr(space);
+  size_t space = line.find(' ');
+  std::string_view after =
+      space == std::string_view::npos ? "" : line.substr(space);
   if (!absl::ConsumePrefix(&after, " SKIP")) return std::nullopt;
   if (!after.empty() && after[0] != ' ') return std::nullopt;
   return std::make_pair(std::string(line.substr(0, space)),
@@ -434,6 +475,134 @@ std::optional<std::pair<std::string, std::string>> SkippedCheck(
 // The gtest case a log line says started ("[ RUN      ] Suite.Test"), or "".
 std::string_view RanCase(std::string_view line) {
   return absl::ConsumePrefix(&line, "[ RUN      ] ") ? line : "";
+}
+
+// The --expected-skips list of a --skips ARGS into `list`. False for a child
+// run (it has --log-name): its parent compares over all the boots.
+bool ExpectedSkipsOf(const std::string &args, std::string *list) {
+  for (std::string_view word : absl::StrSplit(args, ' ', absl::SkipEmpty())) {
+    if (word == "--log-name") return false;
+    if (absl::ConsumePrefix(&word, "--expected-skips=")) {
+      *list = std::string(word);
+    }
+  }
+  return true;
+}
+
+// The files of `logs`: a file is itself, and a directory stands for its
+// boot*.log files, sorted.
+std::vector<std::string> BootLogFiles(const std::vector<std::string> &logs) {
+  std::vector<std::string> files;
+  for (const std::string &log : logs) {
+    if (!std::filesystem::is_directory(log)) {
+      files.push_back(log);
+      continue;
+    }
+    for (const auto &entry : std::filesystem::directory_iterator(log)) {
+      std::string name = entry.path().filename().string();
+      if (absl::StartsWith(name, "boot") && absl::EndsWith(name, ".log")) {
+        files.push_back(entry.path().string());
+      }
+    }
+    absl::c_sort(files);
+  }
+  return files;
+}
+
+// Adds to `seen` the checks `file` says it skipped (name, reason), and to `ran`
+// the cases it says started.
+void ScanSkipLog(const std::string &file,
+                 std::vector<std::pair<std::string, std::string>> *seen,
+                 std::vector<std::string> *ran) {
+  std::ifstream in(file, std::ios::binary);
+  for (std::string line; std::getline(in, line);) {
+    std::string plain = PlainLine(line);
+    if (auto skipped = SkippedCheck(plain)) {
+      seen->push_back(*std::move(skipped));
+    } else if (std::string_view name = RanCase(plain); !name.empty()) {
+      ran->emplace_back(name);
+    }
+  }
+}
+
+using SkipReport = std::vector<std::pair<std::string, std::string>>;
+
+// Whether `name` is this run's case: in a sharded run, one that started here.
+bool IsOurs(bool sharded, const std::vector<std::string> &ran,
+            const std::string &name) {
+  return !sharded || absl::c_linear_search(ran, name);
+}
+
+// Reports each name `seen` skipped that neither list gives; true if none does.
+bool ReportUnlisted(const SkipReport &seen,
+                    const std::vector<std::string> &expected,
+                    const std::vector<std::string> &may_pass) {
+  bool matches = true;
+  std::vector<std::string> reported;
+  for (const auto &[name, reason] : seen) {
+    if (absl::c_linear_search(expected, name) ||
+        absl::c_linear_search(may_pass, name) ||
+        absl::c_linear_search(reported, name)) {
+      continue;
+    }
+    reported.push_back(name);
+    matches = false;
+    absl::FPrintF(stderr,
+                  "run-qemu.sh: skipped but not in expected_skips: %s %s\n",
+                  name, reason);
+  }
+  return matches;
+}
+
+// Reports each expected name that did not skip here; true if none did not.
+bool ReportMissing(const SkipReport &seen,
+                   const std::vector<std::string> &expected, bool sharded,
+                   const std::vector<std::string> &ran) {
+  bool matches = true;
+  for (const std::string &name : expected) {
+    if (absl::c_any_of(seen, [&](const auto &s) { return s.first == name; }) ||
+        !IsOurs(sharded, ran, name)) {
+      continue;
+    }
+    matches = false;
+    absl::FPrintF(stderr,
+                  "run-qemu.sh: in expected_skips but not skipped: %s\n", name);
+  }
+  return matches;
+}
+
+// Reports each may-pass name of this run that was not skipped.
+void ReportMayPass(const SkipReport &seen,
+                   const std::vector<std::string> &may_pass, bool sharded,
+                   const std::vector<std::string> &ran) {
+  for (const std::string &name : may_pass) {
+    if (IsOurs(sharded, ran, name) &&
+        absl::c_none_of(seen, [&](const auto &s) { return s.first == name; })) {
+      absl::FPrintF(stderr,
+                    "run-qemu.sh: listed as may pass, and did not skip: %s\n",
+                    name);
+    }
+  }
+}
+
+// Reports on standard error what differs between the skips `list` expects and
+// the `seen` ones; true if nothing does. In a sharded run a name with no
+// "[ RUN      ]" line in `ran` is another shard's case.
+bool CompareSkips(bool sharded, const std::string &list, const SkipReport &seen,
+                  const std::vector<std::string> &ran) {
+  std::vector<std::string> expected;
+  std::vector<std::string> may_pass;  // "?NAME": may skip or pass
+  for (std::string_view name : absl::StrSplit(list, ',', absl::SkipEmpty())) {
+    if (absl::ConsumePrefix(&name, "?")) {
+      may_pass.emplace_back(name);
+    } else {
+      expected.emplace_back(name);
+    }
+  }
+  bool unlisted_ok = ReportUnlisted(seen, expected, may_pass);
+  bool missing_ok = ReportMissing(seen, expected, sharded, ran);
+  ReportMayPass(seen, may_pass, sharded, ran);
+  return unlisted_ok && missing_ok;
 }
 
 // --skips ARGS LOG|DIR...: whether the checks the logs say they skipped (see
@@ -446,102 +615,83 @@ std::string_view RanCase(std::string_view line) {
 // is not compared: its parent compares over all the boots. A log can hold NUL
 // bytes, CRs and colours. A shard's run is held to its own cases (below).
 int Skips(const Environment &env, const std::string &args,
-          std::vector<std::string> logs) {
+          const std::vector<std::string> &logs) {
   std::string list;
-  for (std::string_view word : absl::StrSplit(args, ' ', absl::SkipEmpty())) {
-    if (word == "--log-name") return 0;
-    if (absl::ConsumePrefix(&word, "--expected-skips=")) {
-      list = std::string(word);
-    }
-  }
-  std::vector<std::string> files;
-  for (const std::string &log : logs) {
-    if (!std::filesystem::is_directory(log)) {
-      files.push_back(log);
-      continue;
-    }
-    for (const auto &entry : std::filesystem::directory_iterator(log)) {
-      const std::string name = entry.path().filename().string();
-      if (absl::StartsWith(name, "boot") && absl::EndsWith(name, ".log")) {
-        files.push_back(entry.path().string());
-      }
-    }
-    absl::c_sort(files);
-  }
+  if (!ExpectedSkipsOf(args, &list)) return 0;
   std::vector<std::pair<std::string, std::string>> seen;  // name, reason
   std::vector<std::string> ran;
-  for (const std::string &file : files) {
-    std::ifstream in(file, std::ios::binary);
-    std::string line;
-    while (std::getline(in, line)) {
-      const std::string plain = PlainLine(line);
-      if (auto skipped = SkippedCheck(plain)) {
-        seen.push_back(*std::move(skipped));
-      } else if (const std::string_view name = RanCase(plain); !name.empty()) {
-        ran.emplace_back(name);
-      }
-    }
+  for (const std::string &file : BootLogFiles(logs)) {
+    ScanSkipLog(file, &seen, &ran);
   }
-  // In a sharded run (TEST_TOTAL_SHARDS) a listed name with no "[ RUN      ]"
-  // line in the logs is another shard's case: it did not start here, so it is
-  // not held to skip here.
-  const bool sharded = TotalShards(env) > 0;
-  auto ours = [&](const std::string &name) {
-    return !sharded || absl::c_linear_search(ran, name);
-  };
-  std::vector<std::string> expected;
-  std::vector<std::string> may_pass;  // "?NAME": may skip or pass
-  for (std::string_view name : absl::StrSplit(list, ',', absl::SkipEmpty())) {
-    if (absl::ConsumePrefix(&name, "?")) {
-      may_pass.emplace_back(name);
-    } else {
-      expected.emplace_back(name);
-    }
-  }
-  bool matches = true;
-  std::vector<std::string> reported;
-  for (const auto &[name, reason] : seen) {
-    if (absl::c_linear_search(expected, name) ||
-        absl::c_linear_search(may_pass, name) ||
-        absl::c_linear_search(reported, name)) {
-      continue;
-    }
-    reported.push_back(name);
-    matches = false;
-    std::fprintf(stderr,
-                 "run-qemu.sh: skipped but not in expected_skips: %s %s\n",
-                 name.c_str(), reason.c_str());
-  }
-  for (const std::string &name : expected) {
-    if (absl::c_any_of(seen, [&](const auto &s) { return s.first == name; }) ||
-        !ours(name)) {
-      continue;
-    }
-    matches = false;
-    std::fprintf(stderr, "run-qemu.sh: in expected_skips but not skipped: %s\n",
-                 name.c_str());
-  }
-  for (const std::string &name : may_pass) {
-    if (ours(name) &&
-        absl::c_none_of(seen, [&](const auto &s) { return s.first == name; })) {
-      std::fprintf(stderr,
-                   "run-qemu.sh: listed as may pass, and did not skip: %s\n",
-                   name.c_str());
-    }
-  }
-  return matches ? 0 : 1;
+  return CompareSkips(TotalShards(env) > 0, list, seen, ran) ? 0 : 1;
 }
 
 // A line holding "BUG:" or "Oops:"/"Oops " at its start or after a space or
 // a "]" (a kernel message after its timestamp).
 bool HasBugOrOops(std::string_view line) {
   for (std::string_view word : {"BUG:", "Oops:", "Oops "}) {
-    for (size_t at = line.find(word); at != line.npos;
+    for (size_t at = line.find(word); at != std::string_view::npos;
          at = line.find(word, at + 1)) {
       if (at == 0 || line[at - 1] == ']' || line[at - 1] == ' ') return true;
     }
   }
   return false;
+}
+
+// What BootCheck reads from a guest's serial log, line by line.
+struct BootLog {
+  std::vector<std::string> oom;
+  std::vector<std::string> died;
+  bool unpack_failed = false;
+  bool mem_line = false;
+  bool bug_or_oops = false;
+  bool boot_died = false;
+};
+
+void AddBootLine(const std::string &line, BootLog *boot) {
+  bool is_oom = absl::StartsWith(line, "MEM-OOM:") ||
+                absl::StrContains(line, "System is deadlocked on memory") ||
+                absl::StrContains(line, "Out of memory and no killable");
+  if (is_oom) boot->oom.push_back(line);
+  bool is_died = absl::StrContains(line, "Initramfs unpacking failed") ||
+                 absl::StrContains(line, "Unable to mount root fs") ||
+                 absl::StrContains(line, "Kernel panic");
+  boot->unpack_failed |= absl::StrContains(line, "Initramfs unpacking failed");
+  boot->mem_line |= absl::StartsWith(line, "MEM total=");
+  bool is_bug = HasBugOrOops(line);
+  boot->bug_or_oops |= is_bug;
+  boot->boot_died |= is_died;
+  if ((is_died || is_bug) && boot->died.size() < kMaxDiedLines) {
+    boot->died.push_back(line);
+  }
+}
+
+void ReportOom(const std::string &mem, const std::vector<std::string> &oom) {
+  absl::FPrintF(stderr,
+                "run-qemu.sh: ERROR: the guest ran out of memory (-m %s MiB); "
+                "the lines:\n",
+                mem);
+  for (size_t i = 0; i < oom.size() && i < kMaxOomLines; ++i) {
+    absl::FPrintF(stderr, "%s\n", oom[i]);
+  }
+  absl::FPrintF(stderr,
+                "run-qemu.sh: raise this test's mem= "
+                "(test/qemu/qemu_test.bzl, README.md)\n");
+}
+
+void ReportDied(const std::string &mem, const BootLog &boot) {
+  absl::FPrintF(
+      stderr, "run-qemu.sh: ERROR: the guest died while booting; the lines:\n");
+  for (const std::string &shown : boot.died) {
+    absl::FPrintF(stderr, "%s\n", shown);
+  }
+  if (boot.unpack_failed || !boot.bug_or_oops) {
+    absl::FPrintF(stderr,
+                  "run-qemu.sh: -m %s MiB is probably too little for the "
+                  "initramfs (the unpacked archive lives in RAM); raise this "
+                  "test's mem= (test/qemu/README.md)\n",
+                  mem);
+  }
 }
 
 // --boot-check MEM LOG: run-qemu.sh's checks that the guest got to its
@@ -554,77 +704,100 @@ bool HasBugOrOops(std::string_view line) {
 // fails a run whatever else the log holds.)
 int BootCheck(const std::string &mem, const std::string &log) {
   std::ifstream in(log, std::ios::binary);
-  std::vector<std::string> oom, died;
-  bool unpack_failed = false, mem_line = false, bug_or_oops = false;
-  bool boot_died = false;
-  std::string line;
-  while (std::getline(in, line)) {
-    const bool is_oom =
-        absl::StartsWith(line, "MEM-OOM:") ||
-        absl::StrContains(line, "System is deadlocked on memory") ||
-        absl::StrContains(line, "Out of memory and no killable");
-    if (is_oom) oom.push_back(line);
-    const bool is_died =
-        absl::StrContains(line, "Initramfs unpacking failed") ||
-        absl::StrContains(line, "Unable to mount root fs") ||
-        absl::StrContains(line, "Kernel panic");
-    unpack_failed |= absl::StrContains(line, "Initramfs unpacking failed");
-    mem_line |= absl::StartsWith(line, "MEM total=");
-    const bool is_bug = HasBugOrOops(line);
-    bug_or_oops |= is_bug;
-    boot_died |= is_died;
-    if ((is_died || is_bug) && died.size() < 5) died.push_back(line);
+  BootLog boot;
+  for (std::string line; std::getline(in, line);) {
+    AddBootLine(line, &boot);
   }
-  if (!oom.empty()) {
-    std::fprintf(stderr,
-                 "run-qemu.sh: ERROR: the guest ran out of memory (-m %s MiB); "
-                 "the lines:\n",
-                 mem.c_str());
-    for (size_t i = 0; i < oom.size() && i < 10; ++i) {
-      std::fprintf(stderr, "%s\n", oom[i].c_str());
-    }
-    std::fprintf(stderr,
-                 "run-qemu.sh: raise this test's mem= "
-                 "(test/qemu/qemu_test.bzl, README.md)\n");
-    return 10;
+  if (!boot.oom.empty()) {
+    ReportOom(mem, boot.oom);
+    return kExitOutOfMemory;
   }
-  if (!unpack_failed && mem_line) return 0;
-  if (!boot_died) {
-    std::fprintf(stderr,
-                 "run-qemu.sh: no MEM line in the serial log (guest/init's "
-                 "memory sampler)\n");
-    return 11;
+  if (!boot.unpack_failed && boot.mem_line) return 0;
+  if (!boot.boot_died) {
+    absl::FPrintF(stderr,
+                  "run-qemu.sh: no MEM line in the serial log (guest/init's "
+                  "memory sampler)\n");
+    return kExitNoVerdict;
   }
-  std::fprintf(
-      stderr, "run-qemu.sh: ERROR: the guest died while booting; the lines:\n");
-  for (const std::string &shown : died)
-    std::fprintf(stderr, "%s\n", shown.c_str());
-  if (unpack_failed || !bug_or_oops) {
-    std::fprintf(stderr,
-                 "run-qemu.sh: -m %s MiB is probably too little for the "
-                 "initramfs (the unpacked archive lives in RAM); raise this "
-                 "test's mem= (test/qemu/README.md)\n",
-                 mem.c_str());
-  }
-  return 11;
+  ReportDied(mem, boot);
+  return kExitNoVerdict;
 }
 
 // --now: the wall clock as seconds since the epoch and nine decimals, the form
 // of `date +%s.%N`; --epoch: its whole seconds, that of `date +%s`.
 int Now(bool whole) {
-  const auto since_epoch = std::chrono::system_clock::now().time_since_epoch();
-  const auto nanos =
-      std::chrono::duration_cast<std::chrono::nanoseconds>(since_epoch);
   constexpr int64_t kNanosPerSecond = 1000000000;
+  absl::StatusOr<timespec> clock =
+      dcfs::syscalls::clock_gettime(CLOCK_REALTIME);
+  if (!clock.ok()) {
+    absl::FPrintF(stderr, "pressure_probe: clock_gettime: %s\n",
+                  clock.status().ToString());
+    return 1;
+  }
+  int64_t nanos = (int64_t{clock->tv_sec} * kNanosPerSecond) + clock->tv_nsec;
   if (whole) {
-    std::printf("%lld\n",
-                static_cast<long long>(nanos.count() / kNanosPerSecond));
+    absl::PrintF("%d\n", nanos / kNanosPerSecond);
     return 0;
   }
-  std::printf("%lld.%09lld\n",
-              static_cast<long long>(nanos.count() / kNanosPerSecond),
-              static_cast<long long>(nanos.count() % kNanosPerSecond));
+  absl::PrintF("%d.%09d\n", nanos / kNanosPerSecond, nanos % kNanosPerSecond);
   return 0;
+}
+
+// The modes that take the clock, a STATE or a verdict, or nothing of them;
+// nothing if `mode` is none of those or its operands do not fit.
+std::optional<int> RunStateModes(const Environment &env, std::string_view mode,
+                                 std::span<const std::string_view> args) {
+  if ((mode == "--now" || mode == "--epoch") && args.size() == 2) {
+    return Now(mode == "--epoch");
+  }
+  if (mode == "--begin" && args.size() == kBeginArgc) {
+    return Begin(env, std::string(args[2]));
+  }
+  if (mode == "--verdict" && args.size() == kVerdictArgc) {
+    return Verdict(env, std::string(args[2]),
+                   std::string(args[kVerdictTextIndex]));
+  }
+  return std::nullopt;
+}
+
+// --end STATE START END LOG, or nothing if `mode` is not --end or the operands
+// do not fit.
+std::optional<int> RunEnd(const Environment &env, std::string_view mode,
+                          std::span<const std::string_view> args) {
+  double start = 0;
+  double end = 0;
+  if (mode != "--end" || args.size() != kEndArgc ||
+      !absl::SimpleAtod(args[kEndStartIndex], &start) ||
+      !absl::SimpleAtod(args[kEndEndIndex], &end)) {
+    return std::nullopt;
+  }
+  return End(env, std::string(args[2]), start, end,
+             std::string(args[kEndLogIndex]));
+}
+
+// The modes that read a file or the sysfs or the environment of a run, or
+// nothing if `mode` is none of those or its operands do not fit.
+std::optional<int> RunFileModes(const Environment &env, std::string_view mode,
+                                std::span<const std::string_view> args) {
+  if (mode == "--taskset" && args.size() == kTasksetArgc) {
+    return Taskset(env, std::string(args[2]),
+                   std::string(args[kTasksetLogIndex]));
+  }
+  if (mode == "--shard" && args.size() == kShardArgc) {
+    return ShardWords(env, std::string(args[2]));
+  }
+  if (mode == "--skips" && args.size() >= kSkipsMinArgc) {
+    std::vector<std::string> logs;
+    for (std::string_view log : args.subspan(kSkipsFirstLogIndex)) {
+      logs.emplace_back(log);
+    }
+    return Skips(env, std::string(args[2]), logs);
+  }
+  if (mode == "--boot-check" && args.size() == kBootCheckArgc) {
+    return BootCheck(std::string(args[2]),
+                     std::string(args[kBootCheckLogIndex]));
+  }
+  return std::nullopt;
 }
 
 }  // namespace
@@ -641,40 +814,23 @@ int Now(bool whole) {
 // and --epoch: the wall clock (see Now).
 int main(int argc, char **argv, char **envp) {
   std::vector<std::string_view> assignments;
-  for (char **entry = envp; *entry != nullptr; ++entry) {
-    assignments.emplace_back(*entry);
+  for (int index = 0; envp[index] != nullptr; ++index) {
+    assignments.emplace_back(envp[index]);
   }
-  const Environment env = Environment::FromAssignments(assignments);
-  const std::string mode = argc > 1 ? argv[1] : "";
-  if ((mode == "--now" || mode == "--epoch") && argc == 2) {
-    return Now(mode == "--epoch");
+  Environment env = Environment::FromAssignments(assignments);
+  std::vector<std::string_view> args(argv, argv + argc);
+  std::string_view mode = args.size() > 1 ? args[1] : std::string_view();
+  if (std::optional<int> status = RunStateModes(env, mode, args)) {
+    return *status;
   }
-  if (mode == "--begin" && argc == 3) {
-    return Begin(env, argv[2]);
+  if (std::optional<int> status = RunEnd(env, mode, args)) {
+    return *status;
   }
-  double start = 0;
-  double end = 0;
-  if (mode == "--end" && argc == 6 && absl::SimpleAtod(argv[3], &start) &&
-      absl::SimpleAtod(argv[4], &end)) {
-    return End(env, argv[2], start, end, argv[5]);
-  }
-  if (mode == "--verdict" && argc == 4) {
-    return Verdict(env, argv[2], argv[3]);
-  }
-  if (mode == "--taskset" && argc == 4) {
-    return Taskset(env, argv[2], argv[3]);
-  }
-  if (mode == "--shard" && argc == 3) {
-    return ShardWords(env, argv[2]);
-  }
-  if (mode == "--skips" && argc >= 3) {
-    return Skips(env, argv[2], std::vector<std::string>(argv + 3, argv + argc));
-  }
-  if (mode == "--boot-check" && argc == 4) {
-    return BootCheck(argv[2], argv[3]);
+  if (std::optional<int> status = RunFileModes(env, mode, args)) {
+    return *status;
   }
   return NoAnswer(
-      mode,
+      std::string(mode),
       "usage: --begin STATE | --end STATE START END LOG | --verdict "
       "STATE TEXT | --taskset SYSFS LOG | --shard CPU_BUDGETS | "
       "--skips ARGS LOG... | --boot-check MEM LOG | --now | --epoch");

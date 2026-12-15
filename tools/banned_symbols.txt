@@ -24,6 +24,8 @@ ban popen | no subprocesses or plugins
 ban execv* | no subprocesses or plugins
 ban execl* | no subprocesses or plugins
 ban posix_spawn* | no subprocesses or plugins
+ban _ZN4dcfs8syscalls6execve* | no subprocesses or plugins (the syscalls::execve wrapper)
+ban _ZN4dcfs8syscalls11posix_spawn* | no subprocesses or plugins (the syscalls::posix_spawn wrapper)
 ban dlopen | no subprocesses or plugins
 
 # glibc's static link warns for these (they need the shared NSS and gconv
@@ -117,6 +119,10 @@ allow dcfs/_objs/syscalls/* getcwd | the syscalls::getcwd wrapper itself; its ca
 allow dcfs/_objs/absolute_paths/* _ZN4dcfs8syscalls8realpath* | startup only: the wrapper makes SOURCE, MOUNTPOINT and the cache database absolute before it detaches (it has no working directory after)
 allow dcfs/_objs/remount/* _ZN4dcfs8syscalls8realpath* | startup only: the wrapper's remount canonicalizes MOUNTPOINT once before acting on it
 allow dcfs/_objs/syscalls_process/* execv | the umount.fuse.dcfs helper runs `umount -i` (step 15.6b) and fsck.dcfs runs the checkers (step 15.5): the callers are those helper entry points, never the daemon; nothing else execs
+allow dcfs/_objs/syscalls_process/* execve | the syscalls::execve wrapper, called by test and bench harness code that starts another program; the daemon never calls it
+allow dcfs/_objs/syscalls_process/* posix_spawn* | the syscalls::posix_spawn wrapper, called by test and bench harness code that starts another program; the daemon never calls it
+allow <runtime> _ZN4dcfs8syscalls6execve* | the wrapper's own definition: :syscalls_process is linked whole, and no object of the daemon calls it (a caller is refused by the ban)
+allow <runtime> _ZN4dcfs8syscalls11posix_spawn* | the wrapper's own definition: :syscalls_process is linked whole, and no object of the daemon calls it (a caller is refused by the ban)
 allow dcfs/_objs/umount_helper/* _ZN4dcfs8syscalls8realpath* | startup only: the daemon canonicalizes MOUNTPOINT once, before the mount, to find its mountinfo line (CanonicalMountpoint); the umount.fuse helper resolves its target once, as the mountinfo line of a mount it was not given a canonical path for
 allow dcfs/_objs/mounts_below/* _ZN4dcfs8syscalls8realpath* | startup only: mounts_below.cc canonicalizes --source once, from main.cc (MountsBelow), before the mount
 
@@ -203,11 +209,9 @@ allow <runtime> _ZN4absl*WithDeadline* | Abseil's Mutex::AwaitWithDeadline and L
 allow <runtime> clock_nanosleep | glibc's own nanosleep, which the allowed users above reach
 allow <runtime> sqlite3_busy_timeout | defined by the SQLite amalgamation (PRAGMA busy_timeout is built on it); dcfs sets none, and a reference from our code is a violation
 allow <runtime> sqlite3_busy_handler | defined by the SQLite amalgamation (sqlite3_busy_timeout is built on it); dcfs sets none, and a reference from our code is a violation
-allow <runtime> execve | execle of the libfuse fusermount3 fallback
 allow <runtime> execvpe | posix_spawnp of the libfuse fusermount3 fallback
 # glibc 2.41's own libc.a members (step 7.1c): linked in by the C runtime, not
 # referenced by any scanned object; 2.36's linked none of them.
 allow <runtime> popen | a member of glibc 2.41's libc.a; no object of ours references it
-allow <runtime> posix_spawn_file_actions_adddup2 | popen's own spawn helper in glibc 2.41's libc.a
 allow <runtime> __fprintf_chk | a fortified call inside glibc 2.41's libc.a
 allow <runtime> __sprintf_chk | a fortified call inside glibc 2.41's libc.a

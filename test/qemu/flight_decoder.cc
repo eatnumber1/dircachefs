@@ -90,7 +90,7 @@ absl::StatusOr<size_t> PaddingLength(std::string_view data, size_t pos,
     return absl::InvalidArgumentError(
         absl::StrCat("padding is cut at byte ", pos));
   }
-  const size_t total = kEventHeaderBytes + U32(data, pos + kEventHeaderBytes);
+  size_t total = kEventHeaderBytes + U32(data, pos + kEventHeaderBytes);
   if (pos + total > data.size()) {
     return absl::InvalidArgumentError(
         absl::StrCat("padding runs past the page at byte ", pos));
@@ -106,7 +106,7 @@ absl::StatusOr<size_t> TimeRecord(std::string_view data, size_t pos,
     return absl::InvalidArgumentError(
         absl::StrCat("a time record is cut at byte ", pos));
   }
-  const uint64_t value =
+  uint64_t value =
       (static_cast<uint64_t>(U32(data, pos + kEventHeaderBytes)) << kTsShift) +
       delta;
   stamp = type_len == kTypeTimeExtend ? stamp + value
@@ -122,7 +122,7 @@ absl::StatusOr<size_t> LongRecord(std::string_view data, size_t pos,
     return absl::InvalidArgumentError(
         absl::StrCat("a long record is cut at byte ", pos));
   }
-  const size_t total = kEventHeaderBytes + U32(data, pos + kEventHeaderBytes);
+  size_t total = kEventHeaderBytes + U32(data, pos + kEventHeaderBytes);
   if (total < kTimeEventBytes || pos + total > data.size()) {
     return absl::InvalidArgumentError(
         absl::StrCat("a long record runs past the page at byte ", pos));
@@ -139,7 +139,7 @@ absl::StatusOr<size_t> ShortRecord(std::string_view data, size_t pos,
                                    uint32_t type_len, uint32_t delta,
                                    uint64_t &stamp,
                                    std::vector<FlightEvent> &events) {
-  const size_t total =
+  size_t total =
       kEventHeaderBytes + (static_cast<size_t>(type_len) * kAlignment);
   if (pos + total > data.size()) {
     return absl::InvalidArgumentError(
@@ -162,9 +162,9 @@ absl::StatusOr<size_t> DecodeRecord(std::string_view data, size_t pos,
     return absl::InvalidArgumentError(
         absl::StrCat("a record header is cut at byte ", pos));
   }
-  const uint32_t header = U32(data, pos);
-  const uint32_t type_len = header & kTypeLenMask;
-  const uint32_t delta = header >> kTimeDeltaShift;
+  uint32_t header = U32(data, pos);
+  uint32_t type_len = header & kTypeLenMask;
+  uint32_t delta = header >> kTimeDeltaShift;
   if (type_len == kTypePadding) return PaddingLength(data, pos, delta);
   if (type_len == kTypeTimeExtend || type_len == kTypeTimeStamp) {
     return TimeRecord(data, pos, type_len, delta, stamp);
@@ -182,10 +182,10 @@ absl::StatusOr<FlightPage> DecodeFlightPage(std::string_view page) {
   }
   FlightPage out;
   out.time_stamp = U64(page, 0);
-  const uint64_t commit = U64(page, kCommitOffset);
-  const size_t committed = commit & kCountMask;
+  uint64_t commit = U64(page, kCommitOffset);
+  size_t committed = commit & kCountMask;
   out.missed_events = ((commit >> kMissedEventsBit) & 1) != 0;
-  const bool stored = ((commit >> kMissedStoredBit) & 1) != 0;
+  bool stored = ((commit >> kMissedStoredBit) & 1) != 0;
   if (kHeaderBytes + committed > page.size()) {
     return absl::InvalidArgumentError(
         absl::StrCat("the commit count ", committed, " is past the end of a ",
@@ -194,14 +194,14 @@ absl::StatusOr<FlightPage> DecodeFlightPage(std::string_view page) {
   if (stored) {
     // The kernel writes the count of lost events right after the committed
     // bytes, if it fits (ring_buffer.c:6890-6897).
-    const size_t at = kHeaderBytes + committed;
+    size_t at = kHeaderBytes + committed;
     if (at + sizeof(uint64_t) > page.size()) {
       return absl::InvalidArgumentError("the stored missed count is cut");
     }
     out.missed_count = U64(page, at);
   }
 
-  const std::string_view data = page.substr(kHeaderBytes, committed);
+  std::string_view data = page.substr(kHeaderBytes, committed);
   uint64_t stamp = out.time_stamp;
   size_t pos = 0;
   while (pos < data.size()) {

@@ -16,7 +16,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <functional>
 #include <optional>
 #include <set>
 #include <string>
@@ -25,6 +24,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/functional/function_ref.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
@@ -97,14 +97,13 @@ std::vector<std::vector<std::string>> Rows(std::string_view text) {
   return rows;
 }
 
-// Writes all of `count` bytes of `buffer` to `out`; 0, or the errno that
-// stopped it.
-int WriteAll(int out, const char *buffer, ssize_t count) {
+// Writes all of `buffer` to `out`; 0, or the errno that stopped it.
+int WriteAll(int out, std::string_view buffer) {
   int code = 0;
-  for (ssize_t done = 0; done < count && code == 0;) {
-    const ssize_t written = write(out, buffer + done, count - done);
+  for (std::size_t done = 0; done < buffer.size() && code == 0;) {
+    ssize_t written = write(out, buffer.data() + done, buffer.size() - done);
     if (written < 0 && errno != EINTR) code = errno;
-    if (written > 0) done += written;
+    if (written > 0) done += static_cast<std::size_t>(written);
   }
   return code;
 }
@@ -113,13 +112,14 @@ int WriteAll(int out, const char *buffer, ssize_t count) {
 int CopyBytes(int in, int out) {
   char buffer[kCopyBufferBytes];
   for (;;) {
-    const ssize_t count = read(in, buffer, sizeof buffer);
+    ssize_t count = read(in, buffer, sizeof buffer);
     if (count == 0) return 0;
     if (count < 0) {
       if (errno == EINTR) continue;
       return errno;
     }
-    const int code = WriteAll(out, buffer, count);
+    int code = WriteAll(
+        out, std::string_view(buffer, static_cast<std::size_t>(count)));
     if (code != 0) return code;
   }
 }
@@ -160,7 +160,7 @@ std::optional<std::uint64_t> ParseSize(std::string_view text) {
 }
 
 bool ParseDisk(std::string_view spec, Disk *disk, std::string *error) {
-  const std::vector<std::string> fields =
+  std::vector<std::string> fields =
       absl::StrSplit(spec, absl::MaxSplits(':', kDiskSpecFields - 1));
   if (fields.size() < kDiskSpecRequiredFields ||
       fields[0].size() != kDeviceNameLength ||
@@ -171,7 +171,7 @@ bool ParseDisk(std::string_view spec, Disk *disk, std::string *error) {
   }
   disk->letter = fields[0][2];
   disk->fstype = fields[1];
-  const std::optional<std::uint64_t> bytes = ParseSize(fields[2]);
+  std::optional<std::uint64_t> bytes = ParseSize(fields[2]);
   if (!bytes.has_value()) {
     *error = absl::StrCat("'", fields[2], "' is not a size");
     return false;
@@ -188,16 +188,15 @@ bool ParseDisk(std::string_view spec, Disk *disk, std::string *error) {
   return true;
 }
 
-bool RootfsLetter(const std::vector<Disk> &disks, char *letter,
-                  std::string *error) {
+std::optional<char> RootfsLetter(const std::vector<Disk> &disks,
+                                 std::string *error) {
   char highest = static_cast<char>('a' - 1);
   for (const Disk &disk : disks) highest = std::max(highest, disk.letter);
   if (highest >= 'z') {
     *error = "no disk letter is left for the rootfs (the disks reach vdz)";
-    return false;
+    return std::nullopt;
   }
-  *letter = static_cast<char>(highest + 1);
-  return true;
+  return static_cast<char>(highest + 1);
 }
 
 std::string ShellOptionsRefusal(bool has_script, bool has_rootfs,
@@ -224,17 +223,17 @@ std::vector<std::string> GuestWords(std::string_view script, char rootfs_letter,
 
 bool CopyDiskImage(const std::string &from, const std::string &to,
                    std::string *error) {
-  const auto fail = [&](std::string_view what, int code) {
+  auto fail = [&](std::string_view what, int code) {
     *error = absl::StrCat(
         "cannot copy the rootfs ", from, " to ", to, ": ", what, ": ",
         std::error_code(code, std::generic_category()).message());
     return false;
   };
-  const int in = open(from.c_str(), O_RDONLY);
+  int in = open(from.c_str(), O_RDONLY);
   if (in < 0) return fail("open the source", errno);
-  const int out = open(to.c_str(), O_WRONLY | O_CREAT | O_TRUNC, kImageMode);
+  int out = open(to.c_str(), O_WRONLY | O_CREAT | O_TRUNC, kImageMode);
   if (out < 0) {
-    const int code = errno;
+    int code = errno;
     close(in);
     return fail("create the copy", code);
   }
@@ -255,7 +254,7 @@ std::string MissingOption(
 std::string CpuBudgetRefusal(std::string_view label,
                              std::string_view cpu_budgets_text) {
   for (const auto &row : Rows(cpu_budgets_text)) {
-    const std::vector<std::string> fields =
+    std::vector<std::string> fields =
         absl::StrSplit(row[0], absl::ByAnyChar(" \t"), absl::SkipEmpty());
     if (fields.size() >= 2 && fields[0] == label && fields[1] == "cpu_us") {
       if (fields.size() == 2) {
@@ -307,16 +306,16 @@ std::vector<std::string> KernelWords(bool time_travel, bool noisy) {
 }
 
 bool NoisyRequested(
-    const std::function<std::optional<std::string>(std::string_view)> &get) {
+    absl::FunctionRef<std::optional<std::string>(std::string_view)> get) {
   return get("DCFS_NOISY") == "1";
 }
 
 std::string UnsupportedKnob(
-    const std::function<std::optional<std::string>(std::string_view)> &get) {
+    absl::FunctionRef<std::optional<std::string>(std::string_view)> get) {
   // DCFS_WALFRAMES is off at 0 (run-qemu.sh); the others are off when unset.
   for (std::string_view knob :
        {"DCFS_SEED", "DCFS_FORCE_CPUS", "DCFS_MEM", "DCFS_WALFRAMES"}) {
-    const std::optional<std::string> value = get(knob);
+    std::optional<std::string> value = get(knob);
     if (!value.has_value() || value->empty()) continue;
     if (*value == "0" && knob == "DCFS_WALFRAMES") {
       continue;

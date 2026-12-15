@@ -15,6 +15,7 @@
 #include "absl/container/flat_hash_map.h"
 #include "absl/status/statusor.h"
 #include "absl/types/optional_ref.h"
+#include "test/qemu/environment.h"
 
 namespace dcfs::cost {
 
@@ -103,6 +104,9 @@ std::string CostShardWord(std::string_view total, std::string_view index);
 
 // CostShardWord of the process's GTEST_TOTAL_SHARDS and GTEST_SHARD_INDEX.
 std::string CostShardWordFromEnvironment();
+// CostShardWord of the GTEST variables in `environment`.
+std::string CostShardWordFromEnvironment(
+    const testonly::Environment &environment);
 
 // The daemon's own counts, by the COST-DAEMON key they are reported under:
 // what the daemon did, unlike the block layer's counts of the same run, which

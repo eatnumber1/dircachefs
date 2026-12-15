@@ -5,7 +5,9 @@
 #include <sched.h>
 #include <signal.h>
 #include <sys/socket.h>
+#include <sys/types.h>
 #include <sys/un.h>
+#include <unistd.h>
 // include-cleaner looks for the W* macros in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
 #include <stdlib.h>
@@ -36,6 +38,10 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::AllOf;
 using ::testing::Field;
+
+// The shell's exit status for a command that cannot be run (sh(1), "Exit
+// Status"), which a child that failed to exec uses too.
+constexpr int kExecFailed = 127;
 
 TEST(SyscallsProcessTest, ForkWaitpidReportsTheChildsExitStatus) {
   absl::StatusOr<pid_t> pid = syscalls::fork();
@@ -109,6 +115,155 @@ TEST(SyscallsProcessTest, ExecvRunsTheProgramWithTheGivenArguments) {
   ASSERT_THAT(syscalls::waitpid(*pid, &status, 0), IsOk());
   EXPECT_TRUE(WIFEXITED(status));
   EXPECT_EQ(WEXITSTATUS(status), 5);
+}
+
+TEST(SyscallsProcessTest, ExecveOfAMissingProgramIsEnoent) {
+  std::vector<std::string> argv = {"no_such_program"};
+  std::vector<std::string> envp = {"A=b"};
+  absl::Status status = syscalls::execve("/no/such/program", argv, envp);
+  ASSERT_FALSE(status.ok());
+  EXPECT_EQ(StatusToErrno(status), ENOENT);
+}
+
+// The exit status of `sh -c script` run by execve with exactly `envp` as its
+// environment.
+int ExecveShellExitStatus(const std::string &script,
+                          const std::vector<std::string> &envp) {
+  absl::StatusOr<pid_t> pid = syscalls::fork();
+  EXPECT_THAT(pid, IsOk());
+  std::vector<std::string> argv = {"sh", "-c", script};
+  if (*pid == 0) {
+    syscalls::execve("/bin/sh", argv, envp).IgnoreError();
+    syscalls::_exit(kExecFailed);
+  }
+  int status = 0;
+  EXPECT_THAT(syscalls::waitpid(*pid, &status, 0), IsOk());
+  EXPECT_TRUE(WIFEXITED(status));
+  return WEXITSTATUS(status);
+}
+
+TEST(SyscallsProcessTest, ExecveGivesTheProgramExactlyTheEnvironment) {
+  std::string script = "test \"$DCFS_EXECVE_VARIABLE\" = given";
+  EXPECT_EQ(ExecveShellExitStatus(script, {"DCFS_EXECVE_VARIABLE=given"}), 0);
+  EXPECT_EQ(ExecveShellExitStatus(script, {"OTHER=given"}), 1);
+}
+
+// Spawns `/bin/sh -c script` with `actions` and `envp` and returns its exit
+// status.
+int SpawnShellExitStatus(const std::string &script,
+                         const std::vector<syscalls::SpawnAction> &actions,
+                         const std::vector<std::string> &envp = {}) {
+  std::vector<std::string> argv = {"sh", "-c", script};
+  absl::StatusOr<pid_t> pid =
+      syscalls::posix_spawn("/bin/sh", actions, argv, envp);
+  if (!pid.ok()) {
+    ADD_FAILURE() << pid.status();
+    return -1;
+  }
+  int status = 0;
+  EXPECT_THAT(syscalls::waitpid(*pid, &status, 0), IsOk());
+  EXPECT_TRUE(WIFEXITED(status));
+  return WEXITSTATUS(status);
+}
+
+// The errno posix_spawn of /bin/sh with `actions` fails with; 0 if it spawned.
+int SpawnFailureErrno(const std::vector<syscalls::SpawnAction> &actions) {
+  std::vector<std::string> argv = {"sh"};
+  absl::StatusOr<pid_t> pid =
+      syscalls::posix_spawn("/bin/sh", actions, argv, {});
+  if (pid.ok()) {
+    ADD_FAILURE() << "spawned, pid " << *pid;
+    return 0;
+  }
+  return StatusToErrno(pid.status());
+}
+
+TEST(SyscallsProcessTest, PosixSpawnOfAMissingProgramIsEnoent) {
+  std::vector<std::string> argv = {"no_such_program"};
+  absl::StatusOr<pid_t> pid =
+      syscalls::posix_spawn("/no/such/program", {}, argv, {});
+  ASSERT_FALSE(pid.ok());
+  EXPECT_EQ(StatusToErrno(pid.status()), ENOENT);
+}
+
+TEST(SyscallsProcessTest, PosixSpawnRunsTheProgramWithItsEnvironment) {
+  std::string script = "test \"$DCFS_SPAWN_VARIABLE\" = given; exit $?";
+  EXPECT_EQ(SpawnShellExitStatus(script, {}, {"DCFS_SPAWN_VARIABLE=given"}), 0);
+  EXPECT_EQ(SpawnShellExitStatus(script, {}, {"OTHER=given"}), 1);
+}
+
+TEST(SyscallsProcessTest, PosixSpawnChdirStartsTheChildInTheDirectory) {
+  EXPECT_EQ(SpawnShellExitStatus("test \"$(pwd)\" = /",
+                                 {syscalls::SpawnAction::Chdir("/")}),
+            0);
+  EXPECT_EQ(SpawnFailureErrno({syscalls::SpawnAction::Chdir("/no/such/dir")}),
+            ENOENT);
+}
+
+TEST(SyscallsProcessTest, PosixSpawnOpenMakesTheFileTheChildsDescriptor) {
+  ASSERT_OK_AND_ASSIGN(std::string directory,
+                       testonly::MakeTempDirectory("/tmp", "spawn_open_"));
+  std::string input = absl::StrCat(directory, "/input");
+  std::string output = absl::StrCat(directory, "/output");
+  ASSERT_THAT(testonly::WriteStringToFile(input, "hello\n"), IsOk());
+  // chosen: rw-------, a file only the test reads back.
+  constexpr mode_t kOutputMode = 0600;
+  EXPECT_EQ(SpawnShellExitStatus(
+                "read word; echo \"got $word\"",
+                {syscalls::SpawnAction::Open(STDIN_FILENO, input, O_RDONLY, 0),
+                 syscalls::SpawnAction::Open(STDOUT_FILENO, output,
+                                             O_WRONLY | O_CREAT | O_TRUNC,
+                                             kOutputMode)}),
+            0);
+  EXPECT_THAT(testonly::ReadFileToString(output), IsOkAndHolds("got hello\n"));
+  EXPECT_EQ(SpawnFailureErrno({syscalls::SpawnAction::Open(
+                STDIN_FILENO, directory + "/missing", O_RDONLY, 0)}),
+            ENOENT);
+  testonly::RemoveAll(directory);
+}
+
+TEST(SyscallsProcessTest, PosixSpawnDup2CopiesTheCallersDescriptor) {
+  ASSERT_OK_AND_ASSIGN(std::string directory,
+                       testonly::MakeTempDirectory("/tmp", "spawn_dup2_"));
+  std::string output = absl::StrCat(directory, "/output");
+  // chosen: rw-------, a file only the test reads back.
+  constexpr mode_t kOutputMode = 0600;
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor file,
+      backing::Openat(DirFd::Cwd(), output, O_WRONLY | O_CREAT | O_TRUNC,
+                      kOutputMode));
+  EXPECT_EQ(
+      SpawnShellExitStatus(
+          "echo copied", {syscalls::SpawnAction::Dup2(
+                             testonly::DescriptorNumber(file), STDOUT_FILENO)}),
+      0);
+  EXPECT_THAT(testonly::ReadFileToString(output), IsOkAndHolds("copied\n"));
+  testonly::RemoveAll(directory);
+}
+
+TEST(SyscallsProcessTest, PosixSpawnRunsTheActionsInTheOrderGiven) {
+  ASSERT_OK_AND_ASSIGN(std::string directory,
+                       testonly::MakeTempDirectory("/tmp", "spawn_order_"));
+  ASSERT_THAT(testonly::WriteStringToFile(directory + "/relative", "ordered\n"),
+              IsOk());
+  std::string script = "read word; test \"$word\" = ordered";
+  // A relative path opens in the directory the earlier Chdir made current.
+  EXPECT_EQ(SpawnShellExitStatus(
+                script, {syscalls::SpawnAction::Chdir(directory),
+                         syscalls::SpawnAction::Open(STDIN_FILENO, "relative",
+                                                     O_RDONLY, 0)}),
+            0);
+  // In the other order it opens in the caller's directory, which has none.
+  EXPECT_EQ(SpawnFailureErrno({syscalls::SpawnAction::Open(
+                                   STDIN_FILENO, "relative", O_RDONLY, 0),
+                               syscalls::SpawnAction::Chdir(directory)}),
+            ENOENT);
+  testonly::RemoveAll(directory);
+}
+
+TEST(SyscallsProcessTest, PosixSpawnDup2OfAnInvalidDescriptorIsEbadf) {
+  EXPECT_EQ(SpawnFailureErrno({syscalls::SpawnAction::Dup2(-1, STDOUT_FILENO)}),
+            EBADF);
 }
 
 TEST(SyscallsProcessTest, Dup2ReplacesTheTargetDescriptor) {

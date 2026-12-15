@@ -27,6 +27,12 @@
 namespace dcfs::testonly {
 namespace {
 
+// The text of a decode or check failure, which is itself what the verdict
+// says (its code adds nothing to a line a person reads).
+std::string_view StatusToString(const absl::Status &status) {
+  return status.message();
+}
+
 constexpr std::string_view kCpuPrefix = "cpu";
 
 // A decimal number that fits in 64 bits, and nothing else: no sign, no space.
@@ -200,7 +206,7 @@ std::set<int> AllCpus(std::optional<uint64_t> cpus,
 // What is wrong with a stats record that has no line for `cpu`, from which
 // `events` events were decoded.
 std::string MissingFromStats(int cpu, uint64_t events) {
-  const std::string name = absl::StrCat(kCpuPrefix, cpu);
+  std::string name = absl::StrCat(kCpuPrefix, cpu);
   if (events > 0) {
     return absl::StrCat(name, ": decoded ", events,
                         " events, but the stats record has no ", name);
@@ -213,7 +219,7 @@ std::string MissingFromStats(int cpu, uint64_t events) {
 void CheckCpuCounters(int cpu, std::optional<uint64_t> cpus, uint64_t events,
                       const CpuCounters &mine,
                       std::vector<std::string> *failures) {
-  const std::string name = absl::StrCat(kCpuPrefix, cpu);
+  std::string name = absl::StrCat(kCpuPrefix, cpu);
   if (cpus.has_value() && !std::cmp_less(cpu, *cpus)) {
     failures->push_back(absl::StrCat("the stats record has ", name,
                                      ", the setup record has cpus=", *cpus));
@@ -283,7 +289,7 @@ absl::Status CheckRecorderStream(std::string_view bytes) {
   absl::StatusOr<FlightStream> stream = DecodeFlightStream(bytes);
   if (!stream.ok()) {
     return absl::InvalidArgumentError(absl::StrCat(
-        "the stream does not decode: ", stream.status().message()));
+        "the stream does not decode: ", StatusToString(stream.status())));
   }
   std::vector<std::string> failures;
   std::optional<uint64_t> cpus = CheckSetup(*stream, &failures);
@@ -300,8 +306,8 @@ absl::Status CheckRecorderStream(std::string_view bytes) {
   }
 
   for (int cpu : AllCpus(cpus, decoded, counters)) {
-    const uint64_t events = decoded.contains(cpu) ? decoded.at(cpu) : 0;
-    const auto found = counters.find(cpu);
+    uint64_t events = decoded.contains(cpu) ? decoded.at(cpu) : 0;
+    auto found = counters.find(cpu);
     if (found == counters.end()) {
       // Only a stats record that is there can lack a CPU.
       if (stream->stats.has_value()) {
@@ -319,7 +325,7 @@ absl::Status CheckKilledStream(std::string_view bytes, std::string_view comm) {
   absl::StatusOr<FlightStream> stream = DecodeFlightStream(bytes);
   if (!stream.ok()) {
     return absl::InvalidArgumentError(absl::StrCat(
-        "the stream does not decode: ", stream.status().message()));
+        "the stream does not decode: ", StatusToString(stream.status())));
   }
   std::vector<std::string> failures;
   if (!stream->setup.has_value()) failures.emplace_back("no setup record");
@@ -339,7 +345,7 @@ absl::Status CheckMarkers(std::string_view bytes, int cpus, int per_cpu) {
   absl::StatusOr<FlightStream> stream = DecodeFlightStream(bytes);
   if (!stream.ok()) {
     return absl::InvalidArgumentError(absl::StrCat(
-        "the stream does not decode: ", stream.status().message()));
+        "the stream does not decode: ", StatusToString(stream.status())));
   }
   std::vector<std::string> failures;
   // The sequence numbers of each CPU's markers, in the order they came.

@@ -41,20 +41,20 @@ Match #3:
       |    ^~~~~~~~
 """
 
-# A thin_syscall_twin site outside OURS (test/qemu outside its guest): the
+# A thin_syscall_twin site outside OURS (any file outside its trees): the
 # twin rule's trees are the matcher's own filter, so its finding is judged
 # there, while every other rule's is not.
 TWIN_OUTSIDE_OURS = """\
 Match #1:
 
-./test/qemu/cost_collection_test.cc:273:39:{273:39-273:60}: note: \
+./test/other/c.cc:273:39:{273:39-273:60}: note: \
 "thin_syscall_twin" binds here
   273 |    dcfs::syscalls::readv(fd, &in, 1);
       |    ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
 
 Match #2:
 
-./test/qemu/cost_collection_test.cc:126:3:{126:3-126:30}: note: \
+./test/other/c.cc:126:3:{126:3-126:30}: note: \
 "banned_std" binds here
   126 |    std::function<void()> f;
       |    ^~~~~~~~~~~~~~~~~~~~~~~
@@ -180,7 +180,7 @@ class ReadOutputsTest(unittest.TestCase):
                 f.write(TWIN_OUTSIDE_OURS)
             findings, _, _ = style_checks.read_outputs([path])
         self.assertEqual(
-            [("test/qemu/cost_collection_test.cc", 273, "thin_syscall_twin")],
+            [("test/other/c.cc", 273, "thin_syscall_twin")],
             [(f.file, f.line, f.rule) for f in findings])
 
 

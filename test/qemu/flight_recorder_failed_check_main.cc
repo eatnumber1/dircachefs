@@ -5,6 +5,7 @@
 // that fails at once sends nothing.
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -22,6 +23,7 @@ absl::StatusOr<std::string> CheckEmpty(std::string_view bytes) {
 }  // namespace
 
 int main(int argc, char **argv) {
-  return dcfs::testonly::RunFlightCheck("flight_recorder_failed_check", argc,
-                                        argv, CheckEmpty);
+  std::vector<std::string_view> args(argv, argv + argc);
+  return dcfs::testonly::RunFlightCheck("flight_recorder_failed_check", args,
+                                        CheckEmpty);
 }

@@ -10,6 +10,9 @@
 // No time limit: the guest powers itself off; Bazel's timeout guards a hang.
 #include <fcntl.h>
 #include <linux/prctl.h>
+// include-cleaner attributes CLOCK_MONOTONIC to this header,
+// not <ctime>.
+#include <bits/time.h>
 // SIGKILL and kill: misc-include-cleaner attributes them to this C header
 // (docs/style.md, "A POSIX macro").
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
@@ -20,9 +23,9 @@
 #include <unistd.h>
 
 #include <cerrno>
-#include <chrono>
 #include <cstdio>
 #include <cstring>
+#include <ctime>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -34,11 +37,17 @@
 #include <utility>
 #include <vector>
 
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "test/qemu/cpio_newc.h"
 #include "test/qemu/uml_verdict.h"
 
 namespace {
+
+// Nanoseconds in a second, for timespec arithmetic (time(7)).
+constexpr double kNanosPerSecond = 1e9;
 
 using dcfs::uml::Disk;
 using dcfs::uml::Verdict;
@@ -74,15 +83,9 @@ constexpr std::size_t kConsoleReadBytes = 65536;
 // thread safe).
 using Environment = std::vector<std::string>;
 
-Environment CopyEnvironment(char **envp) {
-  Environment environment;
-  for (; *envp != nullptr; ++envp) environment.emplace_back(*envp);
-  return environment;
-}
-
 std::optional<std::string> Lookup(const Environment &environment,
                                   std::string_view name) {
-  const std::string prefix = absl::StrCat(name, "=");
+  std::string prefix = absl::StrCat(name, "=");
   for (const std::string &entry : environment) {
     if (entry.starts_with(prefix)) return entry.substr(prefix.size());
   }
@@ -92,8 +95,8 @@ std::optional<std::string> Lookup(const Environment &environment,
 // Gives `name` the value `value`, replacing an earlier one.
 void Set(Environment *environment, std::string_view name,
          std::string_view value) {
-  const std::string prefix = absl::StrCat(name, "=");
-  const std::string entry = absl::StrCat(prefix, value);
+  std::string prefix = absl::StrCat(name, "=");
+  std::string entry = absl::StrCat(prefix, value);
   for (std::string &existing : *environment) {
     if (existing.starts_with(prefix)) {
       existing = entry;
@@ -101,17 +104,6 @@ void Set(Environment *environment, std::string_view name,
     }
   }
   environment->push_back(entry);
-}
-
-// The pointers execve takes for `strings`, which must outlive them.
-std::vector<char *> CStrings(const std::vector<std::string> &strings) {
-  std::vector<char *> pointers;
-  pointers.reserve(strings.size() + 1);
-  for (const std::string &string : strings) {
-    pointers.push_back(const_cast<char *>(string.c_str()));
-  }
-  pointers.push_back(nullptr);
-  return pointers;
 }
 
 std::string ErrnoText(int code) {
@@ -145,7 +137,7 @@ bool ReadFile(const std::string &path, std::string *contents) {
 // The option that takes a value and is named `argument`, or its value's place
 // in `options`; nullptr for any other argument.
 std::string *OptionValue(Options *options, const std::string &argument) {
-  const std::pair<std::string_view, std::string *> table[] = {
+  std::pair<std::string_view, std::string *> table[] = {
       {"--mke2fs", &options->mke2fs},
       {"--mke2fs-conf", &options->mke2fs_conf},
       {"--mkfs-xfs", &options->mkfs_xfs},
@@ -167,10 +159,11 @@ std::string *OptionValue(Options *options, const std::string &argument) {
   return nullptr;
 }
 
-bool ParseArguments(int argc, char **argv, Options *options) {
+bool ParseArguments(const std::vector<std::string> &arguments,
+                    Options *options) {
   std::vector<std::string> positional;
-  for (int index = 1; index < argc; ++index) {
-    const std::string argument = argv[index];
+  for (std::size_t index = 1; index < arguments.size(); ++index) {
+    const std::string &argument = arguments[index];
     if (argument == "--time-travel") {
       options->time_travel = true;
       continue;
@@ -178,8 +171,8 @@ bool ParseArguments(int argc, char **argv, Options *options) {
     std::string *value = OptionValue(options, argument);
     if (value == nullptr) {
       positional.push_back(argument);
-    } else if (index + 1 < argc) {
-      *value = argv[++index];
+    } else if (index + 1 < arguments.size()) {
+      *value = arguments[++index];
     } else {
       return Fail(absl::StrCat(argument, " takes a value"));
     }
@@ -190,7 +183,7 @@ bool ParseArguments(int argc, char **argv, Options *options) {
   options->kernel = positional[0];
   options->initramfs = positional[1];
   options->disk_specs.assign(positional.begin() + 2, positional.end());
-  const std::string missing =
+  std::string missing =
       dcfs::uml::MissingOption({{"--mke2fs", options->mke2fs},
                                 {"--mke2fs-conf", options->mke2fs_conf},
                                 {"--mkfs-xfs", options->mkfs_xfs},
@@ -202,7 +195,7 @@ bool ParseArguments(int argc, char **argv, Options *options) {
                                 {"--provides", options->provides_file},
                                 {"--cpu-budgets", options->cpu_budgets}});
   if (!missing.empty()) return Fail(missing);
-  const std::string refusal = dcfs::uml::ShellOptionsRefusal(
+  std::string refusal = dcfs::uml::ShellOptionsRefusal(
       !options->e2e_script.empty(), !options->rootfs.empty(),
       !options->append.empty());
   if (!refusal.empty()) return Fail(refusal);
@@ -238,11 +231,9 @@ bool Run(const std::vector<std::string> &argv, const Environment &environment,
   for (const auto &[name, value] : extra_env) {
     Set(&child_environment, name, value);
   }
-  const std::vector<char *> args = CStrings(argv);
-  const std::vector<char *> env = CStrings(child_environment);
-  const pid_t pid = fork();
+  pid_t pid = fork();
   if (pid == 0) {
-    execve(args[0], args.data(), env.data());
+    dcfs::syscalls::execve(argv[0], argv, child_environment).IgnoreError();
     _exit(kExecFailed);
   }
   int status = 0;
@@ -259,7 +250,7 @@ bool Run(const std::vector<std::string> &argv, const Environment &environment,
 // formatted by the pinned mkfs tool.
 bool MakeImage(const Options &options, const Environment &environment,
                const Disk &disk, const std::string &path) {
-  const int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, kImageMode);
+  int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, kImageMode);
   if (fd < 0 || ftruncate(fd, static_cast<off_t>(disk.bytes)) != 0) {
     return Fail(absl::StrCat("cannot make ", path, ": ", ErrnoText(errno)));
   }
@@ -282,18 +273,19 @@ bool MakeImage(const Options &options, const Environment &environment,
 // What the UML child does, in the child: standard input is /dev/null, and
 // standard output and error are the console pipe's write end. Returns only when
 // it could not exec, with the status to exit with.
-int ExecUml(const std::vector<char *> &args, const std::vector<char *> &env,
-            const int pipe_fds[2], pid_t parent) {
+int ExecUml(const std::vector<std::string> &args,
+            const std::vector<std::string> &env, const int pipe_fds[2],
+            pid_t parent) {
   prctl(PR_SET_PDEATHSIG, SIGKILL);
   if (getppid() != parent) return 1;
-  const int null = open("/dev/null", O_RDONLY);
+  int null = open("/dev/null", O_RDONLY);
   if (null < 0 || dup2(null, 0) < 0 || dup2(pipe_fds[1], 1) < 0 ||
       dup2(pipe_fds[1], 2) < 0) {
     return kStreamSetupFailed;
   }
   close(pipe_fds[0]);
   close(pipe_fds[1]);
-  execve(args[0], args.data(), env.data());
+  dcfs::syscalls::execve(args[0], args, env).IgnoreError();
   return kExecFailed;
 }
 
@@ -333,13 +325,11 @@ int BootAndStream(const std::vector<std::string> &argv,
                   const Environment &environment, Verdict *verdict) {
   int pipe_fds[2];
   if (pipe(pipe_fds) != 0) return -1;
-  const std::vector<char *> args = CStrings(argv);
-  const std::vector<char *> env = CStrings(environment);
   // UML calls setsid(), so a child outliving a killed runner would run on:
   // it asks for SIGKILL when the runner dies (as uml_smoke_test.cc does).
-  const pid_t parent = getpid();
-  const pid_t pid = fork();
-  if (pid == 0) _exit(ExecUml(args, env, pipe_fds, parent));
+  pid_t parent = getpid();
+  pid_t pid = fork();
+  if (pid == 0) _exit(ExecUml(argv, environment, pipe_fds, parent));
   close(pipe_fds[1]);
   if (pid < 0) return -1;
   StreamConsole(pipe_fds[0], pid, verdict);
@@ -371,7 +361,7 @@ std::optional<char> MakeDisks(const Options &options,
       return std::nullopt;
     }
     disks.push_back(disk);
-    const std::string image =
+    std::string image =
         absl::StrCat(work, "/vd", std::string(1, disk.letter), ".img");
     if (!MakeImage(options, environment, disk, image)) return std::nullopt;
     ubds->push_back(absl::StrCat("ubd", disk.letter - 'a', "=", image));
@@ -381,11 +371,13 @@ std::optional<char> MakeDisks(const Options &options,
   char rootfs_letter = '\0';
   if (!options.rootfs.empty()) {
     std::string error;
-    if (!dcfs::uml::RootfsLetter(disks, &rootfs_letter, &error)) {
+    std::optional<char> letter = dcfs::uml::RootfsLetter(disks, &error);
+    if (!letter.has_value()) {
       Fail(error);
       return std::nullopt;
     }
-    const std::string image = absl::StrCat(work, "/rootfs.img");
+    rootfs_letter = *letter;
+    std::string image = absl::StrCat(work, "/rootfs.img");
     if (!dcfs::uml::CopyDiskImage(options.rootfs, image, &error)) {
       Fail(error);
       return std::nullopt;
@@ -393,6 +385,31 @@ std::optional<char> MakeDisks(const Options &options,
     ubds->push_back(absl::StrCat("ubd", rootfs_letter - 'a', "=", image));
   }
   return rootfs_letter;
+}
+
+// The kernel's command line: its memory and console words (seccomp=on is a
+// fatal error where the host cannot do it, where "auto" would fall back to
+// ptrace; con0 is the console of the guest's init; con=null silences the
+// others; rdinit runs the wrapper in the initramfs), then the words of the
+// test and its disks. `noisy` is DCFS_NOISY.
+std::vector<std::string> KernelCommand(const Options &options,
+                                       const std::string &initrd, bool noisy,
+                                       char rootfs_letter,
+                                       const std::vector<std::string> &ubds) {
+  std::vector<std::string> command = {
+      options.kernel, absl::StrCat("mem=", options.mem, "M"),
+      "seccomp=on",   absl::StrCat("initrd=", initrd),
+      "rdinit=/init", "con0=fd:0,fd:1",
+      "con=null",     "loglevel=3",
+      "panic=-1",     "dcfs_accel=uml"};
+  std::vector<std::string> kernel_words =
+      dcfs::uml::KernelWords(options.time_travel, noisy);
+  std::vector<std::string> guest_words =
+      dcfs::uml::GuestWords(options.e2e_script, rootfs_letter, options.append);
+  command.insert(command.end(), kernel_words.begin(), kernel_words.end());
+  command.insert(command.end(), guest_words.begin(), guest_words.end());
+  command.insert(command.end(), ubds.begin(), ubds.end());
+  return command;
 }
 
 // Writes the initramfs for UML to `initrd`: the QEMU initramfs, the archive
@@ -425,72 +442,78 @@ bool WriteInitrd(const Options &options, const std::string &initrd) {
   return true;
 }
 
+// The line that says how long the guest ran, "unknown" when a clock read
+// failed.
+void PrintGuestWall(const absl::StatusOr<timespec> &start,
+                    const absl::StatusOr<timespec> &end, int status) {
+  if (!start.ok() || !end.ok()) {
+    std::printf("\numl_runner: guest wall unknown, wait status %d\n", status);
+    return;
+  }
+  double seconds =
+      static_cast<double>(end->tv_sec - start->tv_sec) +
+      (static_cast<double>(end->tv_nsec - start->tv_nsec) / kNanosPerSecond);
+  std::printf("\numl_runner: guest wall %.1f s, wait status %d\n", seconds,
+              status);
+}
+
 }  // namespace
 
 int main(int argc, char **argv, char **envp) {
-  Environment environment = CopyEnvironment(envp);
-  const auto get = [&environment](std::string_view name) {
+  // The arguments and the environment are copied at once: no function below
+  // reads the C pointers.
+  std::vector<std::string> arguments;
+  arguments.reserve(static_cast<std::size_t>(argc));
+  for (int index = 0; index < argc; ++index) {
+    arguments.emplace_back(argv[index]);
+  }
+  Environment environment;
+  for (int index = 0; envp[index] != nullptr; ++index) {
+    environment.emplace_back(envp[index]);
+  }
+  auto get = [&environment](std::string_view name) {
     return Lookup(environment, name);
   };
   Options options;
-  if (!ParseArguments(argc, argv, &options)) return 2;
+  if (!ParseArguments(arguments, &options)) return 2;
   if (!CheckNeeds(options)) return 2;
-  const std::string knob = dcfs::uml::UnsupportedKnob(get);
+  std::string knob = dcfs::uml::UnsupportedKnob(get);
   if (!knob.empty()) return Fail(knob), 2;
 
   // A test's own directory (Bazel sets it): UML maps its memory file from
   // here, so it must not be mounted noexec.
-  const std::optional<std::string> test_tmpdir = get("TEST_TMPDIR");
+  std::optional<std::string> test_tmpdir = get("TEST_TMPDIR");
   if (!test_tmpdir.has_value() || test_tmpdir->empty()) {
     return Fail("TEST_TMPDIR is not set (Bazel sets it)"), 2;
   }
-  const std::string work = absl::StrCat(*test_tmpdir, "/uml");
+  std::string work = absl::StrCat(*test_tmpdir, "/uml");
   if (mkdir(work.c_str(), kOwnerRwxOthersRxMode) != 0 && errno != EEXIST) {
     return Fail(absl::StrCat("cannot make ", work, ": ", ErrnoText(errno))), 2;
   }
 
   std::vector<std::string> ubds;
-  const std::optional<char> rootfs_letter =
+  std::optional<char> rootfs_letter =
       MakeDisks(options, environment, work, &ubds);
   if (!rootfs_letter.has_value()) return 2;
-  const std::string initrd = absl::StrCat(work, "/initrd.cpio.gz");
+  std::string initrd = absl::StrCat(work, "/initrd.cpio.gz");
   if (!WriteInitrd(options, initrd)) return 2;
 
   Set(&environment, "TMPDIR", work);
-  // seccomp=on: a host that cannot do it is a fatal error, where "auto" would
-  // fall back to ptrace. con0 is the console of the guest's init; con=null
-  // silences the others. rdinit runs the wrapper in the initramfs.
-  std::vector<std::string> command = {
-      options.kernel, absl::StrCat("mem=", options.mem, "M"),
-      "seccomp=on",   absl::StrCat("initrd=", initrd),
-      "rdinit=/init", "con0=fd:0,fd:1",
-      "con=null",     "loglevel=3",
-      "panic=-1",     "dcfs_accel=uml"};
-  for (std::string &word : dcfs::uml::KernelWords(
-           options.time_travel, dcfs::uml::NoisyRequested(get))) {
-    command.push_back(std::move(word));
-  }
-  for (std::string &word : dcfs::uml::GuestWords(
-           options.e2e_script, *rootfs_letter, options.append)) {
-    command.push_back(std::move(word));
-  }
-  command.insert(command.end(), ubds.begin(), ubds.end());
+  std::vector<std::string> command = KernelCommand(
+      options, initrd, dcfs::uml::NoisyRequested(get), *rootfs_letter, ubds);
   std::error_code error;
-  const std::filesystem::path absolute =
+  std::filesystem::path absolute =
       std::filesystem::canonical(command[0], error);
   if (error) return Fail("cannot find the kernel"), 2;
   command[0] = absolute.string();
 
-  const auto start = std::chrono::steady_clock::now();
+  absl::StatusOr<timespec> start =
+      dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC);
   Verdict verdict(options.e2e_script.empty() ? dcfs::uml::Mode::kUnit
                                              : dcfs::uml::Mode::kShell);
-  const int status = BootAndStream(command, environment, &verdict);
-  const double seconds =
-      std::chrono::duration<double>(std::chrono::steady_clock::now() - start)
-          .count();
-  std::printf("\numl_runner: guest wall %.1f s, wait status %d\n", seconds,
-              status);
-  const std::string reason = verdict.FailureReason(status);
+  int status = BootAndStream(command, environment, &verdict);
+  PrintGuestWall(start, dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC), status);
+  std::string reason = verdict.FailureReason(status);
   if (reason.empty()) {
     std::printf("== RESULT: PASS ==\n");
     return 0;

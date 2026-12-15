@@ -4,6 +4,7 @@
 #include <linux/sched.h>  // struct clone_args
 #include <sched.h>
 #include <signal.h>
+#include <spawn.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
@@ -43,16 +44,78 @@ absl::StatusOr<pid_t> clone3(std::span<const pid_t> set_tid) {
   return pid;
 }
 
+namespace {
+
+// The null-ended array of C strings the exec family and posix_spawn take;
+// the strings stay `text`'s: those calls take a mutable array and do not
+// change what it points to.
+absl::FixedArray<char *> CStringArray(std::span<const std::string> text) {
+  absl::FixedArray<char *> pointers(text.size() + 1);
+  for (size_t i = 0; i < text.size(); ++i) {
+    pointers[i] = const_cast<char *>(text[i].c_str());
+  }
+  pointers[text.size()] = nullptr;
+  return pointers;
+}
+
+}  // namespace
+
 absl::Status execv(std::string_view path, std::span<const std::string> argv) {
   const std::string path_str(path);
-  // execv(2) takes a mutable array and does not change what it points to.
-  absl::FixedArray<char *> args(argv.size() + 1);
-  for (size_t i = 0; i < argv.size(); ++i) {
-    args[i] = const_cast<char *>(argv[i].c_str());
-  }
-  args[argv.size()] = nullptr;
+  absl::FixedArray<char *> args = CStringArray(argv);
   ::execv(path_str.c_str(), args.data());
   return ErrnoToStatus(errno, absl::StrCat("execv(", path, ")"));
+}
+
+absl::Status execve(std::string_view path, std::span<const std::string> argv,
+                    std::span<const std::string> envp) {
+  std::string path_str(path);
+  absl::FixedArray<char *> args = CStringArray(argv);
+  absl::FixedArray<char *> environment = CStringArray(envp);
+  ::execve(path_str.c_str(), args.data(), environment.data());
+  return ErrnoToStatus(errno, absl::StrCat("execve(", path, ")"));
+}
+
+absl::StatusOr<pid_t> posix_spawn(std::string_view path,
+                                  std::span<const SpawnAction> actions,
+                                  std::span<const std::string> argv,
+                                  std::span<const std::string> envp) {
+  posix_spawn_file_actions_t file_actions;
+  int error = posix_spawn_file_actions_init(&file_actions);
+  if (error != 0) {
+    return ErrnoToStatus(error, "posix_spawn_file_actions_init");
+  }
+  for (const SpawnAction &action : actions) {
+    switch (action.kind) {
+      case SpawnAction::Kind::kChdir:
+        error = posix_spawn_file_actions_addchdir_np(&file_actions,
+                                                     action.path.c_str());
+        break;
+      case SpawnAction::Kind::kOpen:
+        error = posix_spawn_file_actions_addopen(&file_actions, action.target,
+                                                 action.path.c_str(),
+                                                 action.flags, action.mode);
+        break;
+      case SpawnAction::Kind::kDup2:
+        error = posix_spawn_file_actions_adddup2(&file_actions, action.source,
+                                                 action.target);
+        break;
+    }
+    if (error != 0) break;
+  }
+  pid_t pid = 0;
+  if (error == 0) {
+    std::string path_str(path);
+    absl::FixedArray<char *> args = CStringArray(argv);
+    absl::FixedArray<char *> environment = CStringArray(envp);
+    error = ::posix_spawn(&pid, path_str.c_str(), &file_actions, nullptr,
+                          args.data(), environment.data());
+  }
+  posix_spawn_file_actions_destroy(&file_actions);
+  if (error != 0) {
+    return ErrnoToStatus(error, absl::StrCat("posix_spawn(", path, ")"));
+  }
+  return pid;
 }
 
 absl::StatusOr<pid_t> waitpid(pid_t pid, int *status, int options) {

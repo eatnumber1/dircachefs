@@ -8,7 +8,9 @@
 namespace dcfs::testonly {
 
 // The environment this process was started with, read from
-// /proc/self/environ (getenv(3) is not thread-safe to read).
+// /proc/self/environ (getenv(3) is not thread-safe to read): empty when it
+// started with none, an error only when the file cannot be read. A variable
+// set after the start (setenv(3)) is not in it.
 absl::StatusOr<Environment> EnvironmentOfThisProcess();
 
 }  // namespace dcfs::testonly

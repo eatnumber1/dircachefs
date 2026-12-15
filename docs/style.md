@@ -403,14 +403,16 @@ use it as design guidance rather than firm rules."
   array of them and a direct template argument, as in `std::vector<char *>`
   or `std::array<const char *, N>`) that is a parameter, a return type, a
   field or a variable (local, static or global) in `dcfs/`, `bench/`,
-  `tools/` and `test/qemu/guest/`. It does not report a `char` array, an
+  `tools/` and `test/qemu/`. It does not report a `char` array, an
   `unsigned char *`, `signed char *` or `void *` byte pointer, a nested
   template argument, a pointer to a container, a reference to a bare
   `char *`, the parameters of `main` itself, or what a template
   instantiation or a macro (an absl `CHECK_*`, `RET_CHECK_EQ`) declares.
   It exempts by file only the exits `dcfs/syscalls.cc`, `syscalls_flock.cc`,
   `syscalls_process.cc`, `sqlite.cc`, `sqlite_files_at.cc` and
-  `fuse_request.cc`, and in
+  `fuse_request.cc`, and by file `test/qemu/waitexit_test.cc`, which calls
+  testutil's C entry points in-process, whose argv is `char *const[]` by C's
+  ABI; and in
   `dcfs/fuse_ops.cc` only the parameters of a libfuse callback (a function
   whose first parameter is a `fuse_req_t`), not its body or its return
   type. The headers (`syscalls*.h`, `sqlite.h`,

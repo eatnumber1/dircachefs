@@ -46,8 +46,7 @@ constexpr size_t kFlippedByte = 12345;
 class FlightChannelCheckTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(const Environment environment,
-                         EnvironmentOfThisProcess());
+    ASSERT_OK_AND_ASSIGN(Environment environment, EnvironmentOfThisProcess());
     check_ = fs::path(environment.Get("TEST_SRCDIR").value_or("")) /
              "flight_channel_check";
     std::string pattern = absl::StrCat(

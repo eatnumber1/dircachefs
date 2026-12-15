@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -15,20 +16,42 @@
 namespace dcfs::testonly {
 namespace {
 
-// A recursive-descent evaluator over the filter text.
+// An evaluator over the filter text. Parentheses open a level on a stack, so
+// a filter nested as deep as its text allows takes no more call depth.
 class Evaluator {
  public:
   Evaluator(std::string_view text, const SwitchFields &event)
       : text_(text), event_(event) {}
 
   absl::StatusOr<bool> Run() {
-    ASSIGN_OR_RETURN(bool value, Or());
+    levels_.emplace_back();
+    bool more = true;
+    while (more) {
+      while (Eat("(")) levels_.emplace_back();
+      ASSIGN_OR_RETURN(bool value, Comparison());
+      ASSIGN_OR_RETURN(more, EndTerm(value));
+    }
     SkipSpace();
     if (pos_ != text_.size()) return Error("text after the filter");
-    return value;
+    return levels_.front().Value();
   }
 
  private:
+  // The terms read so far inside one pair of parentheses (or outside all):
+  // `&&` binds tighter than `||`, so the terms joined by `&&` since the last
+  // `||` are the group, and the groups before it are the total.
+  struct Level {
+    bool total = false;
+    bool group = true;
+
+    void And(bool term) { group = group && term; }
+    void Or() {
+      total = total || group;
+      group = true;
+    }
+    bool Value() const { return total || group; }
+  };
+
   absl::Status Error(std::string_view what) const {
     return absl::InvalidArgumentError(
         absl::StrCat("filter \"", text_, "\": ", what, " at ", pos_));
@@ -45,31 +68,22 @@ class Evaluator {
     return true;
   }
 
-  absl::StatusOr<bool> Or() {
-    ASSIGN_OR_RETURN(bool result, And());
-    while (Eat("||")) {
-      ASSIGN_OR_RETURN(bool rhs, And());
-      result = result || rhs;
-    }
-    return result;
-  }
-
-  absl::StatusOr<bool> And() {
-    ASSIGN_OR_RETURN(bool result, Term());
-    while (Eat("&&")) {
-      ASSIGN_OR_RETURN(bool rhs, Term());
-      result = result && rhs;
-    }
-    return result;
-  }
-
-  absl::StatusOr<bool> Term() {
-    if (Eat("(")) {
-      ASSIGN_OR_RETURN(bool inner, Or());
+  // Folds the term `value` into the innermost level, and closes the levels
+  // whose `)` follows, each one a term of the level around it. Returns
+  // whether an operand follows (after `&&` or `||`).
+  absl::StatusOr<bool> EndTerm(bool value) {
+    while (true) {
+      levels_.back().And(value);
+      if (Eat("&&")) return true;
+      if (Eat("||")) {
+        levels_.back().Or();
+        return true;
+      }
+      if (levels_.size() == 1) return false;
       if (!Eat(")")) return Error("expected )");
-      return inner;
+      value = levels_.back().Value();
+      levels_.pop_back();
     }
-    return Comparison();
   }
 
   // `field == value` or `field != value`.
@@ -131,6 +145,7 @@ class Evaluator {
   std::string_view text_;
   const SwitchFields &event_;
   size_t pos_ = 0;
+  std::vector<Level> levels_;
 };
 
 }  // namespace

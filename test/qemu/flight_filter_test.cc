@@ -7,8 +7,11 @@
 // again, for as long as the task runs.
 #include <sys/types.h>
 
+#include <cstdint>
 #include <string>
+#include <string_view>
 
+#include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -20,6 +23,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 using ::testing::Not;
 
 constexpr pid_t kRecorder = 70;
@@ -93,6 +97,44 @@ TEST(FlightFilterTest, RefusesAFilterItDoesNotKnow) {
   SwitchFields event;
   EXPECT_THAT(FilterAdmits("prev_prio == 3", event), Not(IsOk()));
   EXPECT_THAT(FilterAdmits("prev_pid == 1 &&", event), Not(IsOk()));
+}
+
+// The pids and comms of the events the grouping tests below use.
+SwitchFields Event(int64_t prev_pid, int64_t next_pid,
+                   std::string_view prev_comm) {
+  return {.prev_pid = prev_pid,
+          .next_pid = next_pid,
+          .prev_comm = std::string(prev_comm),
+          .next_comm = "next"};
+}
+
+TEST(FlightFilterTest, ParenthesesNestAsDeepAsTheTextGoes) {
+  constexpr std::string_view kFilter = "((prev_pid == 1)) && next_pid == 2";
+  EXPECT_THAT(FilterAdmits(kFilter, Event(1, 2, "x")), IsOkAndHolds(true));
+  EXPECT_THAT(FilterAdmits(kFilter, Event(1, 3, "x")), IsOkAndHolds(false));
+  EXPECT_THAT(FilterAdmits(kFilter, Event(3, 2, "x")), IsOkAndHolds(false));
+}
+
+TEST(FlightFilterTest, AParenthesizedOrIsOneTermOfTheAndAroundIt) {
+  constexpr std::string_view kFilter =
+      "(prev_pid == 1 || next_pid == 2) && prev_comm == \"x\"";
+  EXPECT_THAT(FilterAdmits(kFilter, Event(1, 5, "x")), IsOkAndHolds(true));
+  EXPECT_THAT(FilterAdmits(kFilter, Event(5, 2, "x")), IsOkAndHolds(true));
+  EXPECT_THAT(FilterAdmits(kFilter, Event(1, 5, "y")), IsOkAndHolds(false));
+  EXPECT_THAT(FilterAdmits(kFilter, Event(5, 5, "x")), IsOkAndHolds(false));
+}
+
+TEST(FlightFilterTest, AnUnclosedParenthesisExpectsOne) {
+  EXPECT_THAT(FilterAdmits("(prev_pid == 1", Event(1, 2, "x")),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       "filter \"(prev_pid == 1\": expected ) at 14"));
+}
+
+TEST(FlightFilterTest, ACloseWithoutAnOpenIsTextAfterTheFilter) {
+  EXPECT_THAT(FilterAdmits("prev_pid == 1)", Event(1, 2, "x")),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       "filter \"prev_pid == 1)\": text after the filter at "
+                       "13"));
 }
 
 }  // namespace

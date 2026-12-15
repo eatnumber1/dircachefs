@@ -3,9 +3,9 @@
 # absl::StrCat(what, ": ", status) or LOG(...) << status. Status::message()
 # drops the code and the payload (the errno), so a call of it on an
 # absl::Status (a StatusOr's status() included) is refused in dcfs/, tools/,
-# bench/ and test/qemu/guest/, tests included; exempted only in StatusToString(const absl::Status&),
+# bench/ and test/qemu/, tests included; exempted only in StatusToString(const absl::Status&),
 # where a lower layer's Status is itself the domain answer, and in
 # testonly::SerializeStatus, which serializes the whole Status (the message
 # is one field of it, the payloads are the others).
 let inExempt hasAncestor(functionDecl(hasAnyName("StatusToString", "SerializeStatus")))
-match cxxMemberCallExpr(callee(cxxMethodDecl(hasName("message"), ofClass(hasName("::absl::Status")))), unless(inExempt), isExpansionInFileMatching("(^|/)(dcfs|tools|bench|test/qemu/guest|third_party/(alpine|linux|llvm|ltp|pynfs|xfstests))/")).bind("status_message")
+match cxxMemberCallExpr(callee(cxxMethodDecl(hasName("message"), ofClass(hasName("::absl::Status")))), unless(inExempt), isExpansionInFileMatching("(^|/)(dcfs|tools|bench|test/qemu|third_party/(alpine|linux|llvm|ltp|pynfs|xfstests))/")).bind("status_message")

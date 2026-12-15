@@ -6,6 +6,7 @@
 // in order (test/qemu/flight_recorder_check.h, CheckMarkers).
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -31,6 +32,7 @@ absl::StatusOr<std::string> CheckStreamAndMarkers(std::string_view bytes) {
 }  // namespace
 
 int main(int argc, char **argv) {
-  return dcfs::testonly::RunFlightCheck("flight_recorder_markers_check", argc,
-                                        argv, CheckStreamAndMarkers);
+  std::vector<std::string_view> args(argv, argv + argc);
+  return dcfs::testonly::RunFlightCheck("flight_recorder_markers_check", args,
+                                        CheckStreamAndMarkers);
 }

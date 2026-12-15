@@ -2,7 +2,6 @@
 #include "test/qemu/spawn.h"
 
 #include <fcntl.h>
-#include <spawn.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -20,7 +19,9 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_split.h"
+#include "dcfs/syscalls_process.h"
+#include "test/qemu/environment.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace dcfs::testonly {
 namespace {
@@ -30,23 +31,16 @@ absl::Status ErrnoStatus(std::string_view what, int error) {
       what, ": ", std::error_code(error, std::generic_category()).message()));
 }
 
-// The test's own environment, `NAME=value` entries.
-std::vector<std::string_view> EnvironmentEntries() {
-  std::vector<std::string_view> entries;
-  for (char **entry = environ; *entry != nullptr; ++entry) {
-    entries.emplace_back(*entry);
-  }
-  return entries;
-}
-
-// The child's environment as `NAME=value` strings.
-std::vector<std::string> EnvironmentOf(const SpawnOptions &options) {
+// The child's environment as `NAME=value` strings; the test's own is read with
+// EnvironmentOfThisProcess, not environ.
+absl::StatusOr<std::vector<std::string>> EnvironmentOf(
+    const SpawnOptions &options) {
   std::map<std::string, std::string> variables;
   if (!options.replace_environment) {
-    for (std::string_view entry : EnvironmentEntries()) {
-      std::pair<std::string, std::string> pair =
-          absl::StrSplit(entry, absl::MaxSplits('=', 1));
-      variables[pair.first] = pair.second;
+    absl::StatusOr<Environment> own = EnvironmentOfThisProcess();
+    if (!own.ok()) return own.status();
+    for (const auto &[name, value] : own->Entries()) {
+      variables[name] = value;
     }
   }
   for (const auto &[name, value] : options.environment) {
@@ -58,16 +52,6 @@ std::vector<std::string> EnvironmentOf(const SpawnOptions &options) {
     text.push_back(absl::StrCat(name, "=", value));
   }
   return text;
-}
-
-// Pointers to the strings of `text`, ending in null, for the shape the exec
-// family takes.
-std::vector<char *> Pointers(std::vector<std::string> &text) {
-  std::vector<char *> pointers;
-  pointers.reserve(text.size() + 1);
-  for (std::string &item : text) pointers.push_back(item.data());
-  pointers.push_back(nullptr);
-  return pointers;
 }
 
 // Everything the pipe `fd` yields, then closes it.
@@ -92,23 +76,25 @@ absl::StatusOr<std::string> ReadAndClose(int fd) {
 
 // The file actions that start the child in `options`' directory with its
 // standard input and, per its capture, standard output and error as `out`.
-void AddActions(posix_spawn_file_actions_t *actions,
-                const SpawnOptions &options, int out) {
+std::vector<syscalls::SpawnAction> Actions(const SpawnOptions &options,
+                                           int out) {
+  std::vector<syscalls::SpawnAction> actions;
   if (!options.directory.empty()) {
-    posix_spawn_file_actions_addchdir_np(
-        actions, std::string(options.directory).c_str());
+    actions.push_back(
+        syscalls::SpawnAction::Chdir(std::string(options.directory)));
   }
   std::string input = options.stdin_file.empty()
                           ? "/dev/null"
                           : std::string(options.stdin_file);
-  posix_spawn_file_actions_addopen(actions, STDIN_FILENO, input.c_str(),
-                                   O_RDONLY, 0);
+  actions.push_back(syscalls::SpawnAction::Open(STDIN_FILENO, input, O_RDONLY,
+                                                /*mode=*/0));
   if (options.capture != SpawnCapture::kNothing) {
-    posix_spawn_file_actions_adddup2(actions, out, STDOUT_FILENO);
+    actions.push_back(syscalls::SpawnAction::Dup2(out, STDOUT_FILENO));
   }
   if (options.capture == SpawnCapture::kOutput) {
-    posix_spawn_file_actions_adddup2(actions, out, STDERR_FILENO);
+    actions.push_back(syscalls::SpawnAction::Dup2(out, STDERR_FILENO));
   }
+  return actions;
 }
 
 }  // namespace
@@ -116,29 +102,22 @@ void AddActions(posix_spawn_file_actions_t *actions,
 absl::StatusOr<SpawnResult> Spawn(std::string_view path,
                                   std::span<const std::string> argv_text,
                                   const SpawnOptions &options) {
-  std::vector<std::string> argv_copy(argv_text.begin(), argv_text.end());
-  std::vector<char *> argv = Pointers(argv_copy);
-  std::vector<std::string> env_text = EnvironmentOf(options);
-  std::vector<char *> envp = Pointers(env_text);
+  absl::StatusOr<std::vector<std::string>> env_text = EnvironmentOf(options);
+  if (!env_text.ok()) return env_text.status();
   bool capture = options.capture != SpawnCapture::kNothing;
 
   int pipe_fds[2] = {-1, -1};
   if (capture && pipe2(pipe_fds, O_CLOEXEC) != 0) {
     return ErrnoStatus("pipe2", errno);
   }
-  posix_spawn_file_actions_t actions;
-  posix_spawn_file_actions_init(&actions);
-  AddActions(&actions, options, pipe_fds[1]);
-  pid_t pid = 0;
-  std::string program(path);
-  int spawned = posix_spawn(&pid, program.c_str(), &actions, nullptr,
-                            argv.data(), envp.data());
-  posix_spawn_file_actions_destroy(&actions);
+  absl::StatusOr<pid_t> spawned = syscalls::posix_spawn(
+      path, Actions(options, pipe_fds[1]), argv_text, *env_text);
   if (capture) close(pipe_fds[1]);
-  if (spawned != 0) {
+  if (!spawned.ok()) {
     if (capture) close(pipe_fds[0]);
-    return ErrnoStatus(absl::StrCat("spawn ", path), spawned);
+    return spawned.status();
   }
+  pid_t pid = *spawned;
   SpawnResult result;
   absl::Status read_status = absl::OkStatus();
   if (capture) {

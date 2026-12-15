@@ -28,6 +28,8 @@ struct SpawnOptions {
   std::string_view directory;
   // Variables (name, value) added to, or replacing in, the test's
   // environment; with `replace_environment`, the child's whole environment.
+  // The test's own is the environment it started with, not changes made
+  // since (EnvironmentOfThisProcess).
   std::span<const std::pair<std::string, std::string>> environment;
   bool replace_environment = false;
 };
@@ -42,8 +44,8 @@ struct SpawnResult {
 // (a program that cannot be executed, a directory or an input file that
 // cannot be entered or opened) or of reading its output or waiting for it.
 // The test links no more of dcfs than this: a host test does not link the
-// kernel layer (//tools:repo_shape_test), so this is posix_spawn(3) and
-// nothing of //dcfs:syscalls.
+// kernel layer (//tools:repo_shape_test), so this is posix_spawn(3) through
+// //dcfs:syscalls_process and nothing of the daemon.
 absl::StatusOr<SpawnResult> Spawn(std::string_view path,
                                   std::span<const std::string> argv,
                                   const SpawnOptions &options = {});

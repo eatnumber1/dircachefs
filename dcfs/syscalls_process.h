@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -34,6 +35,51 @@ absl::StatusOr<pid_t> fork();
 // alone, so only a single-threaded caller may have it call what takes locks.
 absl::StatusOr<pid_t> clone3(std::span<const pid_t> set_tid);
 absl::Status execv(std::string_view path, std::span<const std::string> argv);
+// execve(2): as execv, with the new program's whole environment, each entry
+// `NAME=value`. Returns only on failure.
+absl::Status execve(std::string_view path, std::span<const std::string> argv,
+                    std::span<const std::string> envp);
+
+// One step posix_spawn(3) takes in the child before the program runs, in
+// the order given (posix_spawn_file_actions_addchdir_np, _addopen and
+// _adddup2 of posix_spawn_file_actions_init(3)).
+struct SpawnAction {
+  enum class Kind { kChdir, kOpen, kDup2 };
+
+  // The child starts in the directory `path`.
+  static SpawnAction Chdir(std::string path) {
+    return {.kind = Kind::kChdir, .path = std::move(path)};
+  }
+  // The child's descriptor `target` is `path` opened with `flags` and `mode`.
+  static SpawnAction Open(int target, std::string path, int flags,
+                          mode_t mode) {
+    return {.kind = Kind::kOpen,
+            .path = std::move(path),
+            .target = target,
+            .flags = flags,
+            .mode = mode};
+  }
+  // The child's descriptor `target` is a copy of the caller's `source`.
+  static SpawnAction Dup2(int source, int target) {
+    return {.kind = Kind::kDup2, .target = target, .source = source};
+  }
+
+  Kind kind;
+  std::string path;
+  int target = -1;
+  int flags = 0;
+  mode_t mode = 0;
+  int source = -1;
+};
+
+// posix_spawn(3) of the program at `path` (not searched for): the child's
+// pid. `argv` and `envp` are as execve's. The error is the one the child's
+// start reports (a program that cannot be executed, a directory that cannot
+// be entered, a file that cannot be opened).
+absl::StatusOr<pid_t> posix_spawn(std::string_view path,
+                                  std::span<const SpawnAction> actions,
+                                  std::span<const std::string> argv,
+                                  std::span<const std::string> envp);
 absl::StatusOr<pid_t> waitpid(pid_t pid, int *status, int options);
 // What waitid(2) reports of a child: si_pid (0 when WNOHANG found nothing to
 // report), si_code (CLD_EXITED, CLD_KILLED or CLD_DUMPED) and si_status (the

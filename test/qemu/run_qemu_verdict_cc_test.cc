@@ -4,10 +4,15 @@
 // boot says the host's CPU and IO pressure. A fake qemu prints a canned serial
 // log (nothing here needs root or a kernel); the other verdict cases are in
 // run_qemu_verdict_test.sh.
-#include <stdlib.h>
+// WIFEXITED and WEXITSTATUS: misc-include-cleaner attributes the POSIX macros
+// to this C header (docs/style.md, "A POSIX macro").
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <sys/wait.h>
-#include <unistd.h>
+// mkdtemp: misc-include-cleaner attributes the function to this C header.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the function is declared here.
+#include <stdlib.h>
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <optional>
@@ -75,26 +80,28 @@ class RunQemuVerdictTest : public testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(env_, testonly::EnvironmentOfThisProcess());
-    std::string pattern =
-        absl::StrCat(env_.Get("TEST_TMPDIR").value(), "/verdict.XXXXXX");
+    std::optional<std::string> tmpdir = env_.Get("TEST_TMPDIR");
+    ASSERT_TRUE(tmpdir.has_value()) << "TEST_TMPDIR is not set (Bazel sets it)";
+    std::string pattern = absl::StrCat(tmpdir.value_or(""), "/verdict.XXXXXX");
     ASSERT_NE(mkdtemp(pattern.data()), nullptr);
     work_ = pattern;
     fs::create_directories(work_ / "bin");
     fs::create_directories(work_ / "out");
     Write("bin/qemu", kFakeQemu, true);
     Write("bin/qemu-img", "#!/bin/sh\n: >\"$4\"\n", true);
-    for (const char *tool : {"mke2fs", "mkfs-xfs", "mkfs-btrfs"}) {
+    for (std::string_view tool : {"mke2fs", "mkfs-xfs", "mkfs-btrfs"}) {
       Write(absl::StrCat("bin/", tool), "#!/bin/sh\nexit 0\n", true);
     }
-    for (const char *file : {"kernel", "initrd", "qboot.rom", "mke2fs.conf"}) {
-      Write(file, "", false);
+    for (std::string_view file :
+         {"kernel", "initrd", "qboot.rom", "mke2fs.conf"}) {
+      Write(std::string(file), "", false);
     }
-    run_qemu_ =
-        fs::path(env_.Get("TEST_SRCDIR").value()) / "scripts/run-qemu.sh";
+    std::optional<std::string> srcdir = env_.Get("TEST_SRCDIR");
+    ASSERT_TRUE(srcdir.has_value()) << "TEST_SRCDIR is not set (Bazel sets it)";
+    srcdir_ = srcdir.value_or("");
+    run_qemu_ = srcdir_ / "scripts/run-qemu.sh";
     env_ =
-        env_.With("DCFS_PRESSURE_PROBE",
-                  (fs::path(env_.Get("TEST_SRCDIR").value()) / "pressure_probe")
-                      .string());
+        env_.With("DCFS_PRESSURE_PROBE", (srcdir_ / "pressure_probe").string());
     // This test runs in a guest, whose busybox links its applets in /bin: the
     // directory run-qemu.sh takes its commands from here.
     env_ = env_.With("DCFS_HOST_TOOLS", "/bin/APPLETS");
@@ -148,8 +155,7 @@ class RunQemuVerdictTest : public testing::Test {
       argv.push_back(work_ / file);
     }
     argv.insert(argv.end(), tail.begin(), tail.end());
-    const std::vector<std::pair<std::string, std::string>> variables =
-        env_.Entries();
+    std::vector<std::pair<std::string, std::string>> variables = env_.Entries();
     absl::StatusOr<ProgramRun> run =
         RunProgram("/bin/sh", argv, Capture::kOutput,
                    {.environment = variables, .replace_environment = true});
@@ -157,8 +163,10 @@ class RunQemuVerdictTest : public testing::Test {
     if (!run.ok()) {
       return {};
     }
-    return {WIFEXITED(run->wait_status) ? WEXITSTATUS(run->wait_status) : -1,
-            run->output};
+    return {.exit_code = WIFEXITED(run->wait_status)
+                             ? WEXITSTATUS(run->wait_status)
+                             : -1,
+            .output = run->output};
   }
 
   // With `power_cut`, runs `--power-cut crash` (the driver that runs this
@@ -193,7 +201,7 @@ class RunQemuVerdictTest : public testing::Test {
           false);
     Write("object", "", false);
     fs::create_directories(work_ / "coverage");
-    const testonly::Environment without_coverage = env_;
+    testonly::Environment without_coverage = env_;
     env_ = env_.With("COVERAGE_DIR", (work_ / "coverage").string());
     PointPressureAtCannedFiles();
     std::string tool = work_ / "bin/mke2fs";
@@ -235,7 +243,7 @@ class RunQemuVerdictTest : public testing::Test {
     if (!unit) {
       tail.emplace_back("casefold_tune_oops.sh");
     }
-    const Outcome outcome = RunQemu(
+    Outcome outcome = RunQemu(
         unit ? std::vector<std::string>{"--unit"} : std::vector<std::string>{},
         tail);
     env_ = env_.Without("TEST_TIMEOUT");
@@ -290,6 +298,9 @@ class RunQemuVerdictTest : public testing::Test {
   }
 
   fs::path work_;
+  // The directory of the test's runfiles (TEST_SRCDIR), which holds the
+  // scripts and the probes a test points run-qemu.sh at.
+  fs::path srcdir_;
   std::string run_qemu_;
   // What run-qemu.sh runs with: this process's own, less and plus what a test
   // changes.
@@ -316,14 +327,12 @@ TEST_F(RunQemuVerdictTest, AFailedBootHasTheCpuAndIoPressure) {
   // A 10 s run: the clock, the pressure probe, says 1000 s and then 1010 s.
   Write("clock", "1000\n1010\n", false);
   env_ = env_.With("FAKE_CLOCK_FILE", (work_ / "clock").string());
-  env_ = env_.With("FAKE_CLOCK_PROBE", env_.Get("DCFS_PRESSURE_PROBE").value());
-  env_ = env_.With(
-      "DCFS_PRESSURE_PROBE",
-      (fs::path(env_.Get("TEST_SRCDIR").value()) / "fake_clock").string());
-  const Outcome outcome =
+  env_ = env_.With("FAKE_CLOCK_PROBE", (srcdir_ / "pressure_probe").string());
+  env_ = env_.With("DCFS_PRESSURE_PROBE", (srcdir_ / "fake_clock").string());
+  Outcome outcome =
       KillRun("TEST held FAIL (the daemon never blocked)", true, true);
   EXPECT_NE(outcome.exit_code, 0) << outcome.output;
-  const std::string verdict = Verdict(outcome);
+  std::string verdict = Verdict(outcome);
   EXPECT_TRUE(absl::StartsWith(verdict, "== RESULT: FAIL (")) << verdict;
   EXPECT_THAT(verdict, testing::HasSubstr("CPU pressure 4.0 s (40% of the "
                                           "wall), IO pressure 2.0 s (20% of "
@@ -337,9 +346,9 @@ TEST_F(RunQemuVerdictTest, AFailedBootHasTheCpuAndIoPressure) {
 TEST_F(RunQemuVerdictTest, ATimedOutBootNamesTheWatchdog) {
   PointPressureAtCannedFiles();
   env_ = env_.With("TIMEOUT", "2");
-  const Outcome outcome = KillRun("TEST scenario PASS", false, true);
+  Outcome outcome = KillRun("TEST scenario PASS", false, true);
   EXPECT_NE(outcome.exit_code, 0) << outcome.output;
-  const std::string verdict = Verdict(outcome);
+  std::string verdict = Verdict(outcome);
   EXPECT_TRUE(absl::StartsWith(
       verdict,
       "== RESULT: HANG-SUSPECTED (timed out after 2 s (watchdog), boot 1 of "
@@ -353,7 +362,7 @@ TEST_F(RunQemuVerdictTest, ATimedOutBootNamesTheWatchdog) {
 TEST_F(RunQemuVerdictTest, ThePowerCutDriverNamesTheWatchdog) {
   PointPressureAtCannedFiles();
   env_ = env_.With("TIMEOUT", "2");
-  const Outcome outcome = KillRun("TEST scenario PASS", false, true, true);
+  Outcome outcome = KillRun("TEST scenario PASS", false, true, true);
   EXPECT_NE(outcome.exit_code, 0) << outcome.output;
   EXPECT_THAT(outcome.output,
               testing::HasSubstr("power cut 'crash': HANG-SUSPECTED (timed "
@@ -370,10 +379,10 @@ TEST_F(RunQemuVerdictTest, ThePowerCutDriverNamesTheWatchdog) {
 TEST_F(RunQemuVerdictTest, AFailedCheckBeforeTheWatchdogFailsThePowerCut) {
   PointPressureAtCannedFiles();
   env_ = env_.With("TIMEOUT", "2");
-  const Outcome boot = KillRun("TEST scenario FAIL (x)", false, true);
+  Outcome boot = KillRun("TEST scenario FAIL (x)", false, true);
   EXPECT_TRUE(absl::StartsWith(Verdict(boot), "== RESULT: FAIL ("))
       << boot.output;
-  const Outcome cut = KillRun("TEST scenario FAIL (x)", false, true, true);
+  Outcome cut = KillRun("TEST scenario FAIL (x)", false, true, true);
   EXPECT_EQ(cut.exit_code, 1) << cut.output;
   EXPECT_EQ(LastVerdict(cut), "== RESULT: FAIL ==") << cut.output;
 }
@@ -383,7 +392,7 @@ TEST_F(RunQemuVerdictTest, AFailedCheckBeforeTheWatchdogFailsThePowerCut) {
 TEST_F(RunQemuVerdictTest, ThePowerCutDriverTellsAHangFromAFailure) {
   PointPressureAtCannedFiles();
   env_ = env_.With("TIMEOUT", "2");
-  const Outcome hung = KillRun(kMemLine, true, true, true);
+  Outcome hung = KillRun(kMemLine, true, true, true);
   EXPECT_EQ(hung.exit_code, 1) << hung.output;
   EXPECT_THAT(hung.output,
               testing::HasSubstr("power cut 'crash': HANG-SUSPECTED (the "
@@ -392,7 +401,7 @@ TEST_F(RunQemuVerdictTest, ThePowerCutDriverTellsAHangFromAFailure) {
   EXPECT_EQ(LastVerdict(hung), "== RESULT: HANG-SUSPECTED ==") << hung.output;
 
   Write("canned-boot2", absl::StrCat(kMemLine, "TEST first FAIL (x)\n"), false);
-  const Outcome failed = KillRun(kMemLine, true, true, true);
+  Outcome failed = KillRun(kMemLine, true, true, true);
   fs::remove(work_ / "canned-boot2");
   EXPECT_EQ(failed.exit_code, 1) << failed.output;
   EXPECT_THAT(failed.output,
@@ -401,7 +410,7 @@ TEST_F(RunQemuVerdictTest, ThePowerCutDriverTellsAHangFromAFailure) {
       << failed.output;
   EXPECT_EQ(LastVerdict(failed), "== RESULT: FAIL ==") << failed.output;
 
-  const Outcome no_marker = KillRun(kMemLine, false, false, true);
+  Outcome no_marker = KillRun(kMemLine, false, false, true);
   EXPECT_EQ(no_marker.exit_code, 1) << no_marker.output;
   EXPECT_EQ(LastVerdict(no_marker), "== RESULT: FAIL ==") << no_marker.output;
 }
@@ -416,9 +425,7 @@ TEST_F(RunQemuVerdictTest, TheDisksCountsAreReportedAndHoldNothing) {
   env_ = env_.With("DCFS_KVM_DEVICE", (work_ / "kvm").string());
   env_ = env_.With("TEST_TARGET", "//t:io");
   env_ = env_.Without("DCFS_NOISY");
-  const std::string strace_lib =
-      (fs::path(env_.Get("TEST_SRCDIR").value()) / "guest/strace_lib.sh")
-          .string();
+  std::string strace_lib = (srcdir_ / "guest/strace_lib.sh").string();
   auto run_with_reads = [&](std::string_view reads) {
     Write("canned",
           absl::StrCat("TEST first PASS\nCOST cpu_us=1 reads=", reads,
@@ -432,18 +439,18 @@ TEST_F(RunQemuVerdictTest, TheDisksCountsAreReportedAndHoldNothing) {
     return RunQemu({"--unit", "--budget-lib", strace_lib},
                    {work_ / "kernel", work_ / "initrd"});
   };
-  const Outcome measured = run_with_reads("3");
+  Outcome measured = run_with_reads("3");
   EXPECT_EQ(measured.exit_code, 0) << measured.output;
   EXPECT_THAT(measured.output,
               testing::HasSubstr("disk I/O (reported, not held) 3 reads"))
       << measured.output;
-  const Outcome none = run_with_reads("0");
+  Outcome none = run_with_reads("0");
   EXPECT_EQ(none.exit_code, 0) << none.output;
   EXPECT_FALSE(absl::StartsWith(Verdict(none), "== RESULT: FAIL"))
       << none.output;
   // Printed ?: the counters found no disk the test names. Nothing was
   // measured, which is a failure of the measurement, not a count.
-  const Outcome unmeasured = run_with_reads("?");
+  Outcome unmeasured = run_with_reads("?");
   EXPECT_NE(unmeasured.exit_code, 0) << unmeasured.output;
   EXPECT_THAT(Verdict(unmeasured),
               testing::StartsWith("== RESULT: FAIL (disk counts not measured"))
@@ -588,14 +595,14 @@ TEST_F(RunQemuVerdictTest, ABootKilledByItsLimitMakesTheRunHangSuspected) {
 // accelerator. DCFS_KVM_DEVICE names the KVM device (default /dev/kvm), so a
 // guest, which has none, runs both: a writable file stands for the device.
 TEST_F(RunQemuVerdictTest, TheGuestLimitIsTheOuterLimitLessItsMargin) {
-  for (const bool kvm : {false, true}) {
+  for (bool kvm : {false, true}) {
     if (kvm) {
       Write("kvm", "", false);
       env_ = env_.With("DCFS_KVM_DEVICE", (work_ / "kvm").string());
     } else {
       env_ = env_.With("DCFS_FORCE_TCG", "1");
     }
-    for (const bool unit : {false, true}) {
+    for (bool unit : {false, true}) {
       EXPECT_EQ(GuestTimeout(unit), 3540) << kvm << unit;
       EXPECT_EQ(GuestTimeout(unit, 3600), 3540) << kvm << unit;
       EXPECT_EQ(GuestTimeout(unit, 300), 240) << kvm << unit;

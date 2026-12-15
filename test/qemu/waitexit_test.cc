@@ -3,22 +3,31 @@
 // pidfd_open and poll, and of testutil waitcount, which waits on inotify
 // events that the test makes by writing the counters file step by step.
 
+#include <bits/types/idtype_t.h>
+#include <bits/types/siginfo_t.h>
 #include <fcntl.h>
 #include <poll.h>
+#include <sys/poll.h>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
+// mkdtemp: misc-include-cleaner attributes the function to this C header.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the function is declared here.
+#include <stdlib.h>
+
 #include <cerrno>
+#include <cstdint>
 #include <cstdio>
 #include <cstdlib>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "gtest/gtest.h"
 #include "tools/testutil.h"
 
-// tools/testutil.h declares it for C only (a char * parameter).
+// tools/testutil.h declares these for C only (a char * parameter).
 extern "C" int cmd_waitcount(char *const args[], int count);
 extern "C" int cmd_count(char *const args[], int count);
 extern "C" int cmd_waitreleased(char *const args[], int count);
@@ -29,7 +38,7 @@ namespace {
 
 struct PollStep {
   int rc;
-  short revents;
+  int16_t revents;
   int err;
 };
 
@@ -180,6 +189,16 @@ TEST(WaitexitTest, PollEintrRetries) {
   ResetFakes();
 }
 
+namespace {
+
+// rw-r--r--: the mode open(2) gives a new file under the usual umask 022
+// (0666 & ~022); chosen, as the counters file is one a user reads.
+constexpr mode_t kCountersMode = 0644;
+// The bytes read from a pipe at a time (chosen: any size reads the text).
+constexpr size_t kPipeChunk = 256;
+
+}  // namespace
+
 // A waitcount in a child process, its stderr on a pipe.
 class Waiter {
  public:
@@ -191,44 +210,50 @@ class Waiter {
     EXPECT_EQ(pipe(fds), 0);
     pid_ = fork();
     if (pid_ == 0) {
-      for (const int target : {1, 2}) dup2(fds[1], target);
+      for (int target : {1, 2}) dup2(fds[1], target);
       close(fds[0]);
       close(fds[1]);
       std::vector<char *> argv;
-      for (const std::string &a : args)
+      argv.reserve(args.size());
+      for (const std::string &a : args) {
         argv.push_back(const_cast<char *>(a.c_str()));
-      const int rc = command(argv.data(), static_cast<int>(argv.size()));
-      fflush(stdout);
+      }
+      int rc = command(argv.data(), static_cast<int>(argv.size()));
+      EXPECT_EQ(fflush(stdout), 0);
       _exit(rc);
     }
     close(fds[1]);
     err_ = fds[0];
   }
   ~Waiter() { close(err_); }
+  Waiter(const Waiter &) = delete;
+  Waiter &operator=(const Waiter &) = delete;
+  Waiter(Waiter &&) = delete;
+  Waiter &operator=(Waiter &&) = delete;
 
   // Blocks until the child says it waits: its watch is in place by then.
-  void AwaitWaitingLine() {
-    char c;
+  void AwaitWaitingLine() const {
+    char c = '\0';
     std::string line;
     while (read(err_, &c, 1) == 1 && c != '\n') line += c;
     EXPECT_NE(line.find("waiting"), std::string::npos) << line;
   }
   // True while the child has not exited, without waiting for it.
-  bool Running() {
+  bool Running() const {
     siginfo_t info = {};
     EXPECT_EQ(waitid(P_PID, pid_, &info, WEXITED | WNOHANG | WNOWAIT), 0);
     return info.si_pid == 0;
   }
   // The exit status; blocks until the child exits.
-  int Exit() {
+  int Exit() const {
     int status = 0;
     EXPECT_EQ(waitpid(pid_, &status, 0), pid_);
     return WIFEXITED(status) ? WEXITSTATUS(status) : -1;
   }
-  std::string Stderr() {
+  std::string Stderr() const {
     std::string text;
-    char buf[256];
-    ssize_t n;
+    char buf[kPipeChunk];
+    ssize_t n = 0;
     while ((n = read(err_, buf, sizeof(buf))) > 0) text.append(buf, n);
     return text;
   }
@@ -247,13 +272,14 @@ class WaitcountTest : public testing::Test {
     file_ = dir_ + "/counters";
   }
   void TearDown() override {
-    for (const char *name : {"/counters", "/before"})
-      unlink((dir_ + name).c_str());
+    for (std::string_view name : {"/counters", "/before"}) {
+      unlink((dir_ + std::string(name)).c_str());
+    }
     rmdir(dir_.c_str());
   }
   // Rewrites the counters file in place, as the counter does.
   void Write(const std::string &text) {
-    int fd = open(file_.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
+    int fd = open(file_.c_str(), O_WRONLY | O_CREAT | O_TRUNC, kCountersMode);
     ASSERT_GE(fd, 0);
     ASSERT_EQ(write(fd, text.data(), text.size()),
               static_cast<ssize_t>(text.size()));
@@ -327,9 +353,9 @@ TEST_F(WaitcountTest, FileReplacedByRename) {
   Waiter w({file_, "request.OPEN==2"});
   w.AwaitWaitingLine();
   std::string tmp = dir_ + "/counters.tmp";
-  int fd = open(tmp.c_str(), O_WRONLY | O_CREAT, 0644);
+  int fd = open(tmp.c_str(), O_WRONLY | O_CREAT, kCountersMode);
   ASSERT_GE(fd, 0);
-  const char text[] = "request.OPEN 00000000000000000002\n";
+  char text[] = "request.OPEN 00000000000000000002\n";
   ASSERT_EQ(write(fd, text, sizeof(text) - 1),
             static_cast<ssize_t>(sizeof(text) - 1));
   close(fd);
@@ -338,9 +364,9 @@ TEST_F(WaitcountTest, FileReplacedByRename) {
 }
 
 TEST_F(WaitcountTest, MalformedPredicateExitsTwo) {
-  for (const char *bad : {"request.OPEN", "request.OPEN>=x", "==3", "A-1==5x",
-                          "request.OPEN<=3", "A-x==B-1"}) {
-    Waiter w({file_, bad});
+  for (std::string_view bad : {"request.OPEN", "request.OPEN>=x", "==3",
+                               "A-1==5x", "request.OPEN<=3", "A-x==B-1"}) {
+    Waiter w({file_, std::string(bad)});
     EXPECT_EQ(w.Exit(), 2) << bad;
     EXPECT_NE(w.Stderr().find("waitcount"), std::string::npos) << bad;
   }

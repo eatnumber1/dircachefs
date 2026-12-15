@@ -5,8 +5,7 @@
 // comparison failing a request count above its budget, naming the budgets
 // file. Without this, a delta that read nothing would pass every budget.
 // Environment, from BUILD.bazel: BUSYBOX, STRACE_LIB, REQUEST_LIB.
-#include <cstdlib>
-#include <optional>
+#include <memory>
 #include <string>
 #include <utility>
 #include <vector>
@@ -18,6 +17,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/busybox_shell.h"
+#include "test/qemu/environment_of_this_process.h"
 
 namespace dcfs {
 namespace {
@@ -30,7 +30,13 @@ class RequestLibTest : public testing::Test {
     ASSERT_OK_AND_ASSIGN(
         testonly::BusyboxShell shell,
         testonly::BusyboxShell::Create({"awk", "cat", "grep", "tr"}));
-    shell_.emplace(std::move(shell));
+    shell_ = std::make_unique<testonly::BusyboxShell>(std::move(shell));
+    ASSERT_OK_AND_ASSIGN(auto environment,
+                         testonly::EnvironmentOfThisProcess());
+    strace_lib_ = environment.Get("STRACE_LIB").value_or("");
+    ASSERT_FALSE(strace_lib_.empty()) << "STRACE_LIB is not set";
+    request_lib_ = environment.Get("REQUEST_LIB").value_or("");
+    ASSERT_FALSE(request_lib_.empty()) << "REQUEST_LIB is not set";
     ASSERT_THAT(shell_->WriteFile(
                     "before",
                     "steps 10\ntransactions 1\ndurable_transactions 0\n"
@@ -47,14 +53,16 @@ class RequestLibTest : public testing::Test {
   // Sources both libraries (positional parameters 1 and 2), runs `body` in
   // the work directory's files by their names and prints its output.
   std::string Run(const std::string &body) {
-    absl::StatusOr<std::string> out = shell_->Output(
-        absl::StrCat(". \"$1\"\n. \"$2\"\ncd \"$3\"\n", body),
-        {getenv("STRACE_LIB"), getenv("REQUEST_LIB"), shell_->work()});
+    absl::StatusOr<std::string> out =
+        shell_->Output(absl::StrCat(". \"$1\"\n. \"$2\"\ncd \"$3\"\n", body),
+                       {strace_lib_, request_lib_, shell_->work()});
     EXPECT_THAT(out, absl_testing::IsOk());
     return out.ok() ? *out : "";
   }
 
-  std::optional<testonly::BusyboxShell> shell_;
+  std::unique_ptr<testonly::BusyboxShell> shell_;
+  std::string strace_lib_;
+  std::string request_lib_;
 };
 
 TEST_F(RequestLibTest, TheDeltaOfEachOpcodeBetweenTwoSnapshots) {

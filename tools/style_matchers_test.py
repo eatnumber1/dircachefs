@@ -85,6 +85,20 @@ class StyleMatchersTest(unittest.TestCase):
                      "dcfs/main.cc", "bench/syscalls.cc"):
             self.assertFalse(re.search(regex.group(1), path),
                              "the exit regex matches " + path)
+        caller = re.search(r'isExpansionInFileMatching\("([^"]*waitexit_test'
+                           r'[^"]*)"\)', query)
+        self.assertTrue(caller, "char_pointer_string.query has no testutil"
+                                " caller regex")
+        for path in ("test/qemu/waitexit_test.cc",
+                     "./test/qemu/waitexit_test.cc",
+                     "/x/execroot/_main/test/qemu/waitexit_test.cc"):
+            self.assertTrue(re.search(caller.group(1), path),
+                            "the testutil caller regex misses " + path)
+        for path in ("test/qemu/waitexit_test.h", "test/qemu/waitexit.cc",
+                     "test/qemu/uml_runner.cc", "dcfs/waitexit_test.cc",
+                     "test/qemu/guest/waitexit_test.cc"):
+            self.assertFalse(re.search(caller.group(1), path),
+                             "the testutil caller regex matches " + path)
         fuse = re.search(r'isExpansionInFileMatching\("([^"]*dcfs/fuse_ops'
                          r'[^"]*)"\)', query)
         self.assertTrue(fuse, "char_pointer_string.query has no fuse_ops regex")
