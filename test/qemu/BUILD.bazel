@@ -2925,10 +2925,7 @@ qemu_test_matrix(
 
 qemu_test_matrix(
     name = "handles_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
+    disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/handles.sh",
     mem = MEM_BIG_MODULES,
     size = "small",
@@ -2937,10 +2934,7 @@ qemu_test_matrix(
 
 qemu_test_matrix(
     name = "create_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
+    disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/create.sh",
     expected_skips_by_fstype = {
         "ext4": {
@@ -2961,10 +2955,7 @@ qemu_test_matrix(
 
 qemu_test_matrix(
     name = "rename_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
+    disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/rename.sh",
     mem = MEM_BIG_MODULES,
     size = "small",
@@ -2973,10 +2964,7 @@ qemu_test_matrix(
 
 qemu_test_matrix(
     name = "write_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
+    disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/write.sh",
     mem = 320,  # dd and the page cache: peak 153 MiB
     # The shared sanitizer budget plus write's larger ordinary working set;
@@ -3050,12 +3038,14 @@ qemu_test_matrix(
 # this image is now resolved, fetched and assembled by Bazel from a pinned
 # snapshot.debian.org timestamp (see third_party/debian/README.md) instead
 # of the Debian rootfs build's mmdebstrap run (third_party/debian/README.md).
-qemu_test(
-    name = "nfs_test",
-    disks = [
-        ("vdb", "ext4", "256M"),
-        ("vdc", "ext4", "64M"),
-    ],
+[qemu_test(
+    name = "nfs_test" + ("" if fstype == "ext4" else "_" + fstype),
+    disks = [("vdb", fstype, "256M" if fstype == "ext4" else "320M")],
+    # nfs-boundary-* needs a btrfs subvolume (guest/nfs.sh).
+    expected_skips = {} if fstype == "btrfs" else {
+        "nfs-boundary-listed-as-stub": "needs btrfs subvolumes",
+        "nfs-boundary-inside-fails": "needs btrfs subvolumes",
+    },
     guest_script = "guest/nfs.sh",
     mem = MEM_BIG_MODULES,
     # The NFSv4 client and server (and, as their dependencies, sunrpc,
@@ -3063,10 +3053,10 @@ qemu_test(
     modules = [
         "nfsd",
         "nfsv4",
-    ],
+    ] + (["btrfs"] if fstype == "btrfs" else []),
     rootfs = "//third_party/debian:rootfs",
     size = "small",  # 43 s four at a time (f304-sizing-2026-10-31.md)
-)
+) for fstype in ["ext4", "btrfs"]]
 
 # What an NFS client mount offers as a dcfs backing (identity,
 # handles, generations, a server restart, an export moved or given another
@@ -3653,16 +3643,12 @@ qemu_test_matrix(
     tags = ["manual"] + (["no-remote-exec"] if fstype == "ext4" else []),
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
-# Step 23.5: a mount point or btrfs subvolume below the source is a stub
-# directory: listed, a lookup succeeds (nodeid >= 2^63), anything inside
-# gets ENOTSUP, renaming it EXDEV; stable across a restart -- see
-# guest/boundary.sh.
+# Step 23.5: a btrfs subvolume below the source is a stub directory:
+# listed, a lookup succeeds (nodeid >= 2^63), anything inside gets ENOTSUP,
+# renaming it EXDEV; stable across a restart -- see guest/boundary.sh.
 qemu_test_matrix(
     name = "boundary_test",
-    disks = [
-        ("vdb", "ext4", "320M"),
-        ("vdc", "ext4", "64M"),
-    ],
+    disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/boundary.sh",
     expected_skips_by_fstype = {
         "ext4": {
@@ -3670,12 +3656,14 @@ qemu_test_matrix(
                 "needs btrfs subvolumes; btrfs runs its subvol-* checks " +
                 "instead"
             ),
+            "handle-boundary-stub-decodes": "needs btrfs subvolumes",
         },
         "xfs": {
             "subvol": (
                 "needs btrfs subvolumes; btrfs runs its subvol-* checks " +
                 "instead"
             ),
+            "handle-boundary-stub-decodes": "needs btrfs subvolumes",
         },
     },
     mem = MEM_BIG_MODULES,
@@ -4590,14 +4578,14 @@ TRACED_GUEST_SCRIPTS = {
         size = "medium",
     ),
     "rename": dict(
-        disks = ["vdb:ext4:320M", "vdc:ext4:64M"],
-        cuts = ["cross-directory-rename", "link", "dir-itself", "boundary"],
+        disks = ["vdb:ext4:320M"],
+        cuts = ["cross-directory-rename", "link", "dir-itself"],
         root_cuts = ["link"],
         size = "medium",
     ),
     "create": dict(
-        disks = ["vdb:ext4:320M", "vdc:ext4:64M"],
-        cuts = ["link", "out-of-band", "boundary", "dir-itself", "failed"],
+        disks = ["vdb:ext4:320M"],
+        cuts = ["link", "out-of-band", "dir-itself", "failed"],
         root_cuts = ["link"],
         size = "small",
         expected_skips = {
@@ -6339,6 +6327,53 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# A name the host mounts on after dcfs started is neither removed nor moved by
+# a request through dcfs (formal/ident.tla, HostMountsKept): its requests run
+# in the host's mount namespace, not the clone's.
+qemu_cc_test(
+    name = "host_mounts_kept_test",
+    size = "small",
+    srcs = ["guest/host_mounts_kept_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/cleanup",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# dcfs started chrooted at a directory that is no mount's root serves its
+# SOURCE (backing::CloneSource makes its clone from the real root).
+qemu_cc_test(
+    name = "chrooted_daemon_test",
+    size = "small",
+    srcs = ["guest/chrooted_daemon_test.cc"],
+    dcfs = True,
+    # Room for a copy of the daemon's binary in the chroot.
+    disks = [("vdb", "ext4", "320M")],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/cleanup",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
         "@googletest//:gtest_main",
     ],
 )

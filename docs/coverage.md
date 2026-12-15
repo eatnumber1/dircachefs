@@ -89,6 +89,7 @@ add its row here.
 
 | File | Text of the line | Reason |
 |---|---|---|
+| `dcfs/main.cc` | `ASSIGN_OR_RETURN(FileDescriptor source_fd,` | the daemon meets a CloneSource error when SOURCE is covered by a mount or removed between PrepareDaemon's open of it and the clone (backing_test: ACloneOfACoveredSourceIsRefused, ACloneOfARemovedSourceFails), or when a call fails that clone_source_test fails by --wrap; no test can make that window or wrap the daemon's own calls |
 | `dcfs/syscalls.cc` | `if (::uname(&names) == -1) return ErrnoToStatus(errno, "uname");` | uname(2) fails only with EFAULT for a bad pointer, and the buffer is a local struct |
 | `dcfs/umount_helper.cc` | `while (true) {` | the false branch of an infinite loop does not exist (ReadFileAt reads until it returns); russ, 2026-12-12 |
 | `dcfs/main.cc` | `ASSIGN_OR_RETURN(std::unique_ptr<SqliteFilesAt> sqlite_files,` | SqliteFilesAt::Install fails only when it is already installed or SQLite's unix VFS lacks or refuses the calls, none of which a start can meet; covered directly in sqlite_files_at_test; russ, 2026-12-12 |

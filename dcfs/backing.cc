@@ -78,9 +78,9 @@ namespace {
 
 // Everything the cache stores about an inode's attributes.
 constexpr unsigned int kAttrMask = STATX_BASIC_STATS | STATX_BTIME;
-// Both are requested because a kernel that predates STATX_MNT_ID_UNIQUE
-// (Linux 6.8) still answers STATX_MNT_ID; see MountId().
-constexpr unsigned int kMountIdMask = STATX_MNT_ID_UNIQUE | STATX_MNT_ID;
+// A directory's device, all that IsBoundary compares: statx has no mask bit
+// for it and fills stx_dev_major and stx_dev_minor always (statx(2)).
+constexpr unsigned int kDeviceMask = 0;
 
 // getdents64 buffer size: large enough that a typical directory is read in
 // one or two calls.
@@ -498,28 +498,15 @@ std::invoke_result_t<Op> AsCallerWithCapFsetidOf(const Credentials &caller,
   });
 }
 
-// The mount id statx reported, or nullopt if it reported none. The unique
-// id and the plain one share stx_mnt_id; the mask says which it is, and
-// either serves to compare two objects seen by the same kernel.
-std::optional<uint64_t> MountId(const struct statx &stx) {
-  if ((stx.stx_mask & kMountIdMask) == 0) return std::nullopt;
-  return stx.stx_mnt_id;
-}
-
-// Whether `child`, an entry of directory `parent`, is the root of a
-// different filesystem than `parent`'s. Only a directory can be. A mount
-// point has a different mount id; a Btrfs subvolume is not a mount (same
-// mount id) but has its own st_dev, so both are compared.
+// Whether `child`, an entry of directory `parent`, is the root of a btrfs
+// subvolume: a directory with its own st_dev. No mount can be one: the
+// backing tree is read through a private clone of SOURCE's mount, made in a
+// namespace of its own, which has no mounts below it and gets none
+// (CloneSource; formal/ident.tla, NoMountServed).
 bool IsBoundary(const struct statx &parent, const struct statx &child) {
-  if (!S_ISDIR(child.stx_mode)) return false;
-  if (child.stx_dev_major != parent.stx_dev_major ||
-      child.stx_dev_minor != parent.stx_dev_minor) {
-    return true;
-  }
-  std::optional<uint64_t> parent_mnt = MountId(parent);
-  std::optional<uint64_t> child_mnt = MountId(child);
-  return parent_mnt.has_value() && child_mnt.has_value() &&
-         *parent_mnt != *child_mnt;
+  return S_ISDIR(child.stx_mode) &&
+         (child.stx_dev_major != parent.stx_dev_major ||
+          child.stx_dev_minor != parent.stx_dev_minor);
 }
 
 // The root is reached through the source mount fd, which InitRoot made an
@@ -712,7 +699,7 @@ absl::Status RefuseReservedIno(const struct statx &stx, std::string_view what) {
 // Reads everything the cache stores about the object `fd` names -- already
 // open, and already statx'd into `stx` -- beyond what the caller already
 // knows: its file handle (identified by `device`, the containing
-// directory's device -- a mount-boundary child never reaches here, see
+// directory's device -- a boundary child never reaches here, see
 // ProbeChild), inode generation, symlink target if it is one, and its
 // xattrs. Shared by ProbeChild (an existing directory entry) and
 // RecordNewChild (a freshly created object, which cannot be a boundary).
@@ -744,8 +731,8 @@ absl::StatusOr<ChildRecord> ProbeObject(const FileDescriptor &fd,
   return record;
 }
 
-// Logs that `name` under `dir` is refused because it is a mount point or
-// subvolume boundary -- see amendment 12 in the plan and the README's
+// Logs that `name` under `dir` is refused because it is a subvolume
+// boundary -- see amendment 12 in the plan and the README's
 // Limitations: dcfs requires one backing filesystem below SOURCE, since
 // one st_dev is what makes backing inode numbers (st_ino, shown to users
 // unchanged) unambiguous. No de-duplication: once `dir` is fully populated
@@ -758,10 +745,10 @@ absl::StatusOr<ChildRecord> ProbeObject(const FileDescriptor &fd,
 void LogRefusedBoundary(InodeId dir, std::string_view name) {
   LOG(ERROR) << "refusing to cache " << EscapeBytes(name) << " under inode "
              << dir
-             << ": it is a mount point or subvolume boundary; it is shown "
-                "as an empty stub directory, and anything inside it gets "
-                "ENOTSUP (one dcfs serves one filesystem: mount another "
-                "instance there; see README)";
+             << ": it is a subvolume boundary; it is shown as an empty "
+                "stub directory, and anything inside it gets ENOTSUP (one "
+                "dcfs serves one filesystem: bind-mount the subvolume over "
+                "the stub; see README)";
   // Kernel-supported FUSE submounts would plug in here: given
   // FUSE_ATTR_SUBMOUNT on this entry's fuse_entry_out and a distinct
   // st_dev the kernel assigns it, the kernel treats the entry as the root
@@ -773,8 +760,8 @@ void LogRefusedBoundary(InodeId dir, std::string_view name) {
 
 // Reads everything the cache stores about child `name` of `dir_fd`
 // (InodeId `dir`). nullopt if the child vanished before it could be opened
-// (ENOENT racing the listing) or if it is a mount point or subvolume
-// boundary (IsBoundary): amendment 12 refuses to cache across a boundary,
+// (ENOENT racing the listing) or if it is a subvolume boundary
+// (IsBoundary): amendment 12 refuses to cache across a boundary,
 // so it is neither registered as a filesystem nor cached as a normal child,
 // and this returns nullopt for it too -- exactly as for a vanished child.
 // `refused` tells the two apart (set, to the boundary root's statx, only
@@ -806,7 +793,7 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
     return child.status();
   }
   ASSIGN_OR_RETURN(struct statx stx,
-                   Statx(*child, "", AT_EMPTY_PATH, kAttrMask | kMountIdMask));
+                   Statx(*child, "", AT_EMPTY_PATH, kAttrMask));
 
   if (IsBoundary(dir_stx, stx)) {
     refused = stx;
@@ -929,8 +916,9 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
               : (vfs.f_flag & ST_RELATIME) ? AtimePolicy::kRelative
                                            : AtimePolicy::kStrict;
   ctx.source_read_only_at_start = (vfs.f_flag & ST_RDONLY) != 0;
-  // ctx.mounts holds only the source's filesystem (submounts are refused), so
-  // this one value serves every mount fd the sync point visits.
+  // ctx.mounts holds only the source's filesystem (the clone has no mounts
+  // below it, and a subvolume is refused), so this one value serves every
+  // mount fd the sync point visits.
   ASSIGN_OR_RETURN(struct utsname kernel, syscalls::uname());
   ctx.syncfs_fails_if_stopped =
       SyncfsFailsOnStoppedSource(kernel.release, probe.identity.fstype);
@@ -2060,7 +2048,7 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
   ctx.events->PopulateStarted(ctx, dir);
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx dir_stx,
-                   Statx(dir_fd, "", AT_EMPTY_PATH, kMountIdMask));
+                   Statx(dir_fd, "", AT_EMPTY_PATH, kDeviceMask));
   ASSIGN_OR_RETURN(cache::CachedAttr dir_attr, cache::GetAttr(ctx, dir));
   ASSIGN_OR_RETURN(std::vector<std::string> names, ReadDirNames(ctx, dir_fd));
 
@@ -2354,7 +2342,7 @@ absl::StatusOr<cache::LookupResult> ResolveName(Context &ctx, InodeId parent,
   const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx dir_stx,
-                   Statx(dir_fd, "", AT_EMPTY_PATH, kMountIdMask));
+                   Statx(dir_fd, "", AT_EMPTY_PATH, kDeviceMask));
   ASSIGN_OR_RETURN(cache::CachedAttr dir_attr, cache::GetAttr(ctx, parent));
   std::optional<struct statx> refused;
   BackingCall(ctx, "ProbeChild");
@@ -2406,9 +2394,8 @@ absl::StatusOr<NewChild> RecordNewChild(
     std::string_view name, bool open_for_write, bool *probed) {
   const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
   // Phase A: I/O -- probe the object just created, exactly like ProbeChild
-  // does for an existing directory entry, minus the mount-boundary check
-  // (nothing can already be mounted on an object that did not exist a
-  // moment ago).
+  // does for an existing directory entry, minus the boundary check (a
+  // subvolume cannot be what an ordinary create made).
   BackingCall(ctx, "openat, statx");
   absl::StatusOr<FileDescriptor> child_fd =
       Openat(parent_fd, name, O_PATH | O_NOFOLLOW);
@@ -2420,8 +2407,8 @@ absl::StatusOr<NewChild> RecordNewChild(
     }
     return child_fd.status();
   }
-  ASSIGN_OR_RETURN(struct statx stx, Statx(*child_fd, "", AT_EMPTY_PATH,
-                                           kAttrMask | kMountIdMask));
+  ASSIGN_OR_RETURN(struct statx stx,
+                   Statx(*child_fd, "", AT_EMPTY_PATH, kAttrMask));
   // The statx saw the object: from here on a failure is one to record an
   // object that exists (step 11.5b).
   if (probed != nullptr) *probed = true;
@@ -2924,7 +2911,7 @@ absl::Status FsyncDirFd(const FileDescriptor &fd, bool datasync) {
 absl::Status StartupPurge(Context &ctx) {
   // Every non-source row left in the filesystems table is purged
   // unconditionally. Since amendment 12, ProbeChild/PopulateDirectory never
-  // add one (a mount point or subvolume boundary is refused, not cached --
+  // add one (a subvolume boundary is refused, not cached --
   // see LogRefusedBoundary/cache::SetRefused), so any row found here can
   // only be left over from a database built before that change, back when
   // such a boundary was cached like any other filesystem. Nothing recorded

@@ -2,10 +2,8 @@
 #include "dcfs/file_handle.h"
 
 #include <fcntl.h>
-#include <linux/stat.h>
 
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -57,18 +55,6 @@ absl::StatusOr<RawHandle> NameToHandle(DirFd dirfd, std::string_view pathname,
 }
 
 }  // namespace
-
-// Both STATX_MNT_ID and STATX_MNT_ID_UNIQUE report the mount id in the same
-// stx_mnt_id field; STATX_MNT_ID_UNIQUE additionally promises the kernel
-// won't reuse the value later, which STATX_MNT_ID alone does not. Prefer
-// the unique id when the kernel set that bit, otherwise fall back to the
-// plain one; return nullopt if the kernel set neither (statx didn't
-// understand either request bit at all).
-std::optional<uint64_t> MountIdFromStatx(const struct statx &stx) {
-  if ((stx.stx_mask & STATX_MNT_ID_UNIQUE) != 0) return stx.stx_mnt_id;
-  if ((stx.stx_mask & STATX_MNT_ID) != 0) return stx.stx_mnt_id;
-  return std::nullopt;
-}
 
 std::string FileHandle::Serialize() const {
   std::string out = device.Serialize();
@@ -132,39 +118,10 @@ absl::StatusOr<FileHandle> FileHandle::FromFd(const FileDescriptor &fd) {
 absl::StatusOr<FileHandle> FileHandle::FromDirEntry(const FileDescriptor &dirfd,
                                                     std::string_view name) {
   ASSIGN_OR_RETURN(RawHandle raw, NameToHandle(dirfd, name, 0));
-
-  // Only a directory can be a mount point (or, for Btrfs, a sub-volume
-  // boundary), so if `name` isn't one, it necessarily shares dirfd's
-  // filesystem. Check cheaply via statx's mount id before ever opening
-  // `name` itself.
-  unsigned int want_mnt_id = STATX_MNT_ID_UNIQUE | STATX_MNT_ID;
-  ASSIGN_OR_RETURN(
-      struct statx entry_stx,
-      backing::Statx(dirfd, name, AT_SYMLINK_NOFOLLOW | AT_STATX_DONT_SYNC,
-                     STATX_TYPE | want_mnt_id));
-  ASSIGN_OR_RETURN(struct statx dir_stx,
-                   backing::Statx(dirfd, "", AT_EMPTY_PATH, want_mnt_id));
-
-  std::optional<uint64_t> entry_mnt_id = MountIdFromStatx(entry_stx);
-  std::optional<uint64_t> dir_mnt_id = MountIdFromStatx(dir_stx);
-
-  DeviceId device;
-  if (entry_mnt_id.has_value() && dir_mnt_id.has_value() &&
-      *entry_mnt_id != *dir_mnt_id) {
-    // A mount boundary -- `name` must be a directory to be one, so this is
-    // safe to require via O_DIRECTORY. O_NOFOLLOW keeps a symlink named
-    // `name` (which could never reach this branch, but just in case) from
-    // being followed.
-    ASSIGN_OR_RETURN(
-        FileDescriptor entry_fd,
-        backing::Openat(dirfd, name, O_PATH | O_DIRECTORY | O_NOFOLLOW));
-    ASSIGN_OR_RETURN(device, GetDeviceId(entry_fd));
-  } else {
-    // Same filesystem as dirfd (or the kernel didn't report a mount id at
-    // all, in which case assuming "same filesystem" is the best available
-    // answer).
-    ASSIGN_OR_RETURN(device, GetDeviceId(dirfd));
-  }
+  // `name` is on `dirfd`'s filesystem: dcfs reads through a clone of
+  // SOURCE's mount, which has no mounts below it (backing::CloneSource), and
+  // never asks for a subvolume boundary's handle (backing::IsBoundary).
+  ASSIGN_OR_RETURN(DeviceId device, GetDeviceId(dirfd));
 
   FileHandle fh;
   fh.device = device;

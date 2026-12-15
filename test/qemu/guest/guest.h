@@ -58,6 +58,10 @@ struct MountSpec {
   // dispatch reads; the mount helper's arguments follow it. The daemon's pid
   // is then the command's, and its exit status the command's.
   std::vector<std::string> run_under;
+  // A directory the daemon runs chrooted at (with kDcfsBinary below it), or
+  // empty for none. `source`, `mountpoint` and `cache_db` are then paths
+  // under it, given to the daemon as seen from it.
+  std::string root;
   // false: no dcfs.foreground, so the wrapper forks the daemon (which logs to
   // syslog) and exits once it serves. Only under a `run_under` tracer that
   // follows forks (strace -f), whose pid lives as long as the daemon does.

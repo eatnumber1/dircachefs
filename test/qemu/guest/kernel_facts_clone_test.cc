@@ -23,7 +23,10 @@
 // test goes on (test/qemu/guest/source_clone.h).
 
 #include <fcntl.h>
+#include <linux/limits.h>
+#include <sched.h>
 #include <sys/mount.h>
+#include <sys/stat.h>
 #include <sys/statvfs.h>
 #include <sys/utsname.h>
 
@@ -31,6 +34,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -391,6 +395,134 @@ TEST_F(CloneFactsTest, InAPrivateNamespaceAHostMountReachesNoCopyAndNoClone) {
   EXPECT_EQ(StatErrno(copy, absl::StrCat("covered/", kOnTmpfs)), ENOENT);
   EXPECT_EQ(StatErrno(root, "covered/own"), 0);
   EXPECT_EQ(StatErrno(root, absl::StrCat("covered/", kOnTmpfs)), ENOENT);
+}
+
+// Q1 as dcfs makes it (backing::CloneSource): a thread enters a namespace of
+// its own whose mounts it makes private (unshare, with CLONE_FS so that
+// setns may move it), clones SOURCE there with no mount_setattr, and goes
+// back with setns(2). Back, it is in the namespace it came from, with its
+// working directory reset to that namespace's root
+// (fs/namespace.c:mntns_install sets nsproxy->mnt_ns, then pwd and root to
+// the root), the clone reads and writes (a detached mount outlives the
+// namespace while a descriptor holds it: fs/namespace.c:dissolve_on_fput),
+// and a mount the host makes later below its shared SOURCE never appears in
+// the clone (fs/pnode.c:change_mnt_propagation). Linux v6.18.
+TEST_F(CloneFactsTest, ACloneMadeInAPrivateNamespaceOutlivesTheReturn) {
+  ASSERT_THAT(MakeShared(Source()), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      struct stat host,
+      backing::Fstatat(DirFd::Cwd(), "/proc/thread-self/ns/mnt"));
+  struct Back {
+    FileDescriptor root;
+    ino_t ns = 0;
+    std::string cwd;
+  };
+  absl::StatusOr<Back> back =
+      std::async(std::launch::async, [&]() -> absl::StatusOr<Back> {
+        ASSIGN_OR_RETURN(FileDescriptor home,
+                         backing::Openat(DirFd::Cwd(),
+                                         "/proc/thread-self/ns/mnt", O_RDONLY));
+        RETURN_IF_ERROR(syscalls::unshare(CLONE_FS | CLONE_NEWNS));
+        RETURN_IF_ERROR(syscalls::chdir(Source()));
+        RETURN_IF_ERROR(backing::Mount(nullptr, "/", nullptr,
+                                       MS_REC | MS_PRIVATE, nullptr));
+        ASSIGN_OR_RETURN(FileDescriptor clone, CloneOf(Source()));
+        ASSIGN_OR_RETURN(FileDescriptor root, OpenRoot(clone));
+        RETURN_IF_ERROR(syscalls::setns(home, CLONE_NEWNS));
+        ASSIGN_OR_RETURN(
+            struct stat ns,
+            backing::Fstatat(DirFd::Cwd(), "/proc/thread-self/ns/mnt"));
+        ASSIGN_OR_RETURN(std::string cwd, syscalls::getcwd());
+        return Back{.root = std::move(root), .ns = ns.st_ino, .cwd = cwd};
+      }).get();
+  ASSERT_THAT(back, IsOk());
+  EXPECT_EQ(back->ns, host.st_ino);
+  EXPECT_EQ(back->cwd, "/");
+
+  ASSERT_THAT(MountTmpfs(Covered()), IsOk());
+  EXPECT_EQ(StatErrno(back->root, "covered/own"), 0);
+  EXPECT_EQ(StatErrno(back->root, absl::StrCat("covered/", kOnTmpfs)), ENOENT);
+  ASSERT_THAT(backing::Openat(back->root, "made_after_return",
+                              O_CREAT | O_WRONLY, 0644),
+              IsOk());
+  EXPECT_EQ(StatErrno(DirFd::Cwd(), absl::StrCat(Src(), "/made_after_return")),
+            0);
+}
+
+// setns(2) into a mount namespace by a thread whose filesystem context
+// (fs_struct) another thread shares is EINVAL (fs/namespace.c:mntns_install,
+// fs->users, Linux v6.18): a std::async thread shares the process's.
+TEST_F(CloneFactsTest, SetnsWithASharedFilesystemContextIsEinval) {
+  absl::Status joined =
+      std::async(std::launch::async, []() -> absl::Status {
+        ASSIGN_OR_RETURN(FileDescriptor own,
+                         backing::Openat(DirFd::Cwd(),
+                                         "/proc/thread-self/ns/mnt", O_RDONLY));
+        return syscalls::setns(own, CLONE_NEWNS);
+      }).get();
+  EXPECT_EQ(StatusToErrno(joined), EINVAL);
+}
+
+// From a chroot, setns(2) into one's own new namespace (CloneSource does, so
+// that "/" is a mount's root) moves root and working directory to that
+// namespace's root (fs/namespace.c:mntns_install, set_fs_root, set_fs_pwd).
+// A descriptor opened before the unshare, in the host's namespace, is then
+// shown by /proc/<pid>/fd with its path from the host's global root
+// (fs/d_path.c:__prepend_path's global-root branch: the walk never meets the
+// reader's root, a copy), read through a /proc fd directory opened in the
+// host's namespace before the unshare, as CloneSource does (d_path reads
+// current->fs->root at the read); in the private copy that path names the
+// same directory. Linux v6.18.
+TEST_F(CloneFactsTest, SetnsIntoItsOwnNamespaceLeavesAChroot) {
+  ASSERT_OK_AND_ASSIGN(struct stat real_root,
+                       backing::Fstatat(DirFd::Cwd(), "/"));
+  ASSERT_OK_AND_ASSIGN(struct stat covered_stat,
+                       backing::Fstatat(DirFd::Cwd(), Covered()));
+  struct Seen {
+    struct stat chrooted_root{};
+    struct stat root{};
+    std::string cwd;
+    std::string path;
+    struct stat at_path{};
+  };
+  absl::StatusOr<Seen> seen =
+      std::async(std::launch::async, [&]() -> absl::StatusOr<Seen> {
+        Seen s;
+        ASSIGN_OR_RETURN(
+            FileDescriptor covered,
+            backing::Openat(DirFd::Cwd(), Covered(), O_PATH | O_DIRECTORY));
+        std::string fd_path = ProcFdPath(covered);
+        ASSIGN_OR_RETURN(FileDescriptor fds,
+                         backing::Openat(DirFd::Cwd(), "/proc/thread-self/fd",
+                                         O_PATH | O_DIRECTORY));
+        RETURN_IF_ERROR(syscalls::unshare(CLONE_FS | CLONE_NEWNS));
+        ASSIGN_OR_RETURN(FileDescriptor own,
+                         backing::Openat(DirFd::Cwd(),
+                                         "/proc/thread-self/ns/mnt", O_RDONLY));
+        RETURN_IF_ERROR(syscalls::chroot(base_));
+        RETURN_IF_ERROR(syscalls::chdir("/"));
+        ASSIGN_OR_RETURN(s.chrooted_root, backing::Fstatat(DirFd::Cwd(), "/"));
+        RETURN_IF_ERROR(syscalls::setns(own, CLONE_NEWNS));
+        ASSIGN_OR_RETURN(s.root, backing::Fstatat(DirFd::Cwd(), "/"));
+        ASSIGN_OR_RETURN(s.cwd, syscalls::getcwd());
+        std::array<char, PATH_MAX> link{};
+        ASSIGN_OR_RETURN(
+            size_t length,
+            backing::Readlinkat(
+                fds, std::string_view(fd_path).substr(fd_path.rfind('/') + 1),
+                link.data(), link.size()));
+        s.path.assign(link.data(), length);
+        ASSIGN_OR_RETURN(s.at_path, backing::Fstatat(DirFd::Cwd(), s.path));
+        return s;
+      }).get();
+  ASSERT_THAT(seen, IsOk());
+  EXPECT_NE(seen->chrooted_root.st_ino, real_root.st_ino);
+  EXPECT_EQ(seen->root.st_dev, real_root.st_dev);
+  EXPECT_EQ(seen->root.st_ino, real_root.st_ino);
+  EXPECT_EQ(seen->cwd, "/");
+  EXPECT_EQ(seen->path, Covered());
+  EXPECT_EQ(seen->at_path.st_dev, covered_stat.st_dev);
+  EXPECT_EQ(seen->at_path.st_ino, covered_stat.st_ino);
 }
 
 // C5. umount(2) of SOURCE's own mount succeeds while only the clone is held:

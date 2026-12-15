@@ -111,11 +111,15 @@ absl::Status unshare(int flags);
 // setns(2): moves the calling thread into the namespace `fd` refers to.
 absl::Status setns(const FileDescriptor &fd, int nstype);
 
+// fchdir(2): makes the directory `fd` (O_PATH allowed) the working
+// directory. chroot(2): makes the directory at `path` the root.
+absl::Status fchdir(const FileDescriptor &fd);
+absl::Status chroot(std::string_view path);
+
 // open_tree(2): the mount at `path` relative to `dirfd` (AT_EMPTY_PATH with an
 // empty `path`: `dirfd`'s own), or with OPEN_TREE_CLONE a detached copy of it.
-// OPEN_TREE_CLOEXEC is unconditionally added. Only the clone's kernel facts
-// call it and the three below until the daemon reads SOURCE through a clone
-// (docs/plan/notes/clone-of-source-plan-2026-12-15.md, slice S4a).
+// OPEN_TREE_CLOEXEC is unconditionally added. The daemon reads SOURCE through
+// such a copy (backing::CloneSource).
 absl::StatusOr<FileDescriptor> open_tree(DirFd dirfd, std::string_view path,
                                          unsigned int flags);
 

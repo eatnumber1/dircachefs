@@ -195,6 +195,23 @@ absl::Status unshare(int flags) {
   return absl::OkStatus();
 }
 
+absl::Status fchdir(const FileDescriptor &fd) {
+  if (::fchdir(FdAccess::Get(fd)) == -1) {
+    return ErrnoToStatus(errno,
+                         absl::StrCat("fchdir(", FdAccess::Get(fd), ")"));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status chroot(std::string_view path) {
+  std::string path_str(path);
+  if (::chroot(path_str.c_str()) == -1) {
+    return ErrnoToStatus(errno,
+                         absl::StrCat("chroot(", EscapeBytes(path), ")"));
+  }
+  return absl::OkStatus();
+}
+
 absl::Status setns(const FileDescriptor &fd, int nstype) {
   if (::setns(FdAccess::Get(fd), nstype) == -1) {
     return ErrnoToStatus(

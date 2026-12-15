@@ -10,13 +10,12 @@
 # and that this stays true after killing and restarting the daemon against
 # the same cache database (i.e. the cache persisted).
 #
-# Also step 4.8's submount-refusal policy (amendment 12), using vdc as the
-# second filesystem: dcfs refuses to start at all with vdc already mounted
-# below --source (startup-refuses-submount), and refuses a boundary that
-# appears at runtime -- vdc mounted below --source after dcfs is already
-# running -- without caching what is behind it: it is a stub directory
-# (step 23.5; boundary-*, and boundary.sh for the rest): see README's
-# Limitations and dcfs/backing.cc's ProbeChild/PopulateDirectory.
+# Also mounts below SOURCE, using vdc as the second filesystem: dcfs
+# refuses to start at all with vdc already mounted below --source
+# (startup-refuses-submount), and does not see vdc mounted below --source
+# after it started: it reads SOURCE through a clone of its mount without
+# the mounts below it, so the directory vdc covers is served as itself
+# (covered-*; backing::CloneSource).
 #
 # Uses only busybox applets/options (verified against the exact busybox
 # baked into the initramfs: `busybox --list`, `busybox <applet> --help`) --
@@ -169,45 +168,31 @@ else
 	exit "$FAILED"
 fi
 
-# --- boundary-*: a filesystem mounted below the source at runtime (rather
-# than already there at startup, checked above) is refused the moment dcfs
-# first lists the directory it appears in: nothing behind it is cached, and
-# it is listed as a stub directory, inside which everything is ENOTSUP
-# (step 23.5) -- see README's Limitations / dcfs/backing.cc's
-# ProbeChild/PopulateDirectory. "d" is deliberately never listed through
-# dcfs before "mp" is mounted under it: a directory dcfs already cached
-# complete (e.g. "sub" above, a plain empty directory once vdc is
-# unmounted) keeps serving that cached listing under the exclusive-access
-# assumption instead of ever re-probing it (see the README's Coherence
-# section), so this checks the boundary the one way it is actually
-# reachable: a never-before-listed directory.
+# --- covered-*: a filesystem mounted below the source at runtime is not
+# seen: "mp" is served as the directory vdc covers. Its own file is listed
+# and vdc's is not, a file made in it through dcfs lands in it (in the
+# host, after vdc is unmounted: listing-matches below), and nothing is
+# refused or logged as an error.
 mkdir /src/d/mp
+echo covered >/src/d/mp/covered
 mount /dev/vdc /src/d/mp
-listing=$(ls -1 "$MNT/d" 2>&1)
-case "$listing" in
-*mp*) pass boundary-listed-as-stub ;;
-*) fail boundary-listed-as-stub "mp missing from /mnt/d: $listing" ;;
-esac
-out=$(stat -c %F "$MNT/d/mp" 2>&1)
-if [ "$out" = "directory" ]; then
-	pass boundary-stat-stub
+echo on-vdc >/src/d/mp/on-vdc
+listing=$(ls "$MNT/d/mp" 2>&1)
+if [ "$listing" = "covered" ]; then
+	pass covered-listed
 else
-	fail boundary-stat-stub "want a directory, got: $out"
+	fail covered-listed "want the covered directory's file only, got: $listing"
 fi
-out=$(ls "$MNT/d/mp/" 2>&1)
-if [ $? -eq 0 ]; then
-	fail boundary-inside-enotsup "unexpectedly succeeded: $out"
+if echo new 2>/tmp/covered.err >"$MNT/d/mp/new"; then
+	pass covered-writable
 else
-	case "$out" in
-	*"ot supported"*) pass boundary-inside-enotsup ;;
-	*) fail boundary-inside-enotsup "want ENOTSUP, got: $out" ;;
-	esac
+	fail covered-writable "$(cat /tmp/covered.err)"
 fi
-errors=$(grep -c "refusing to cache mp" "$LOG1")
-if [ "$errors" -eq 1 ]; then
-	pass boundary-error-logged-once
+errors=$(grep -c '^E[0-9]' "$LOG1" || true)
+if [ "$errors" -eq 0 ]; then
+	pass covered-no-error
 else
-	fail boundary-error-logged-once "want 1 ERROR line, got $errors"
+	fail covered-no-error "$(grep '^E[0-9]' "$LOG1")"
 fi
 umount /src/d/mp
 
@@ -249,14 +234,8 @@ else
 	fail st-ino-backing "src=$src_ino mnt=$mnt_ino"
 fi
 
-# "d" is excluded: it exists only to host the boundary-* checks above, and
-# by this point /src/d/mp (real, on vdb, once vdc was unmounted) and the
-# cached /mnt/d (where "mp" stays a stub: see boundary-* above) have
-# deliberately diverged, which is the whole point of those checks --
-# see the README's Coherence section on why dcfs never revisits a directory
-# it has already cached complete.
-find /src -path /src/d -prune -o -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/src_stat.txt
-find /mnt -path /mnt/d -prune -o -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/mnt_stat.txt
+find /src -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/src_stat.txt
+find /mnt -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/mnt_stat.txt
 normalize_stat /tmp/src_stat.txt "$SRC" | sort >/tmp/src_stat_norm.txt
 normalize_stat /tmp/mnt_stat.txt "$MNT" | sort >/tmp/mnt_stat_norm.txt
 set -- $(md5sum /tmp/src_stat_norm.txt)

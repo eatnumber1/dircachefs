@@ -50,6 +50,7 @@
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
+#include <sys/sysmacros.h>
 #include <sys/types.h>
 #include <sys/uio.h>
 #include <sys/xattr.h>  // IWYU pragma: keep (XATTR_* macros)
@@ -117,6 +118,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_ops.h"
@@ -209,6 +211,16 @@ bool &StatvfsReadOnly() {
 absl::AnyInvocable<void()> &StatxHook() {
   static auto *hook = new absl::AnyInvocable<void()>();
   return *hook;
+}
+
+// The directories, by device and inode number, whose every statx reports a
+// device of their own, as a btrfs subvolume root's does: a boundary on any
+// backing filesystem. A mount below the source is none: the tests read the
+// source through a clone of its mount, which has no mounts below it
+// (backing::CloneSource).
+absl::flat_hash_set<std::pair<dev_t, ino_t>> &FakeSubvolumes() {
+  static auto *roots = new absl::flat_hash_set<std::pair<dev_t, ino_t>>();
+  return *roots;
 }
 
 // The hooks the next getxattr and listxattr that ask only for the size
@@ -558,6 +570,12 @@ int __wrap_statx(int dirfd, const char *path, int flags, unsigned int mask,
   }
   int ret = __real_statx(dirfd, path, flags, mask, buf);
   if (ret == 0) {
+    // chosen: a bit of the 20-bit minor number, so the device differs.
+    constexpr uint32_t kOtherMinor = 1U << 19;
+    if (dcfs::FakeSubvolumes().contains(
+            {makedev(buf->stx_dev_major, buf->stx_dev_minor), buf->stx_ino})) {
+      buf->stx_dev_minor ^= kOtherMinor;
+    }
     auto it = dcfs::FakeInodeNumbers().find(buf->stx_ino);
     if (it != dcfs::FakeInodeNumbers().end()) buf->stx_ino = it->second;
     if (dcfs::NotATime().atime) buf->stx_atime.tv_nsec = kNanosPerSecond;
@@ -886,9 +904,7 @@ class DirCacheFSTest : public ::testing::Test {
   // has it), a DirCacheFS, and a libfuse session that has seen FUSE_INIT.
   void Start() {
     ASSERT_NO_FATAL_FAILURE(OpenCache());
-    ASSERT_OK_AND_ASSIGN(
-        FileDescriptor owned,
-        backing::Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor owned, OpenSource());
     ASSERT_OK_AND_ASSIGN(RootIdentity root, backing::ProbeRoot(ctx_, owned));
     ASSERT_THAT(Migrate(db_, root), IsOk());
     ASSERT_THAT(backing::InitRoot(ctx_, std::move(owned)), IsOk());
@@ -966,9 +982,7 @@ class DirCacheFSTest : public ::testing::Test {
     Calls() = XattrCalls();
     Passthrough() = FakePassthrough();
     FsIoctl() = {};
-    for (const std::string &mount : mounts_below_) {
-      backing::Umount2(mount, MNT_DETACH).IgnoreError();
-    }
+    FakeSubvolumes().clear();
     if (se_ != nullptr) fuse_session_destroy(se_);
     current_ = nullptr;
     fs_.reset();
@@ -998,9 +1012,7 @@ class DirCacheFSTest : public ::testing::Test {
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
     // The new process is checked too (step 26.2), and recorded.
     ctx.events = ctx_.events;
-    ASSIGN_OR_RETURN(FileDescriptor source,
-                     backing::Openat(DirFd::Cwd(), source_,
-                                     O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+    ASSIGN_OR_RETURN(FileDescriptor source, OpenSource());
     absl::Status started = backing::Startup(ctx, std::move(source), boot_id);
     // From here on ctx_ is the dead process's memory, which no longer
     // describes the database the new process recovered (its durable set,
@@ -1016,6 +1028,15 @@ class DirCacheFSTest : public ::testing::Test {
 
   std::string Path(std::string_view rel) const {
     return absl::StrCat(source_, "/", rel);
+  }
+
+  // The source as main.cc reads it: the root of the clone of its mount
+  // (backing::CloneSource), which shows no mount below it.
+  absl::StatusOr<FileDescriptor> OpenSource() const {
+    ASSIGN_OR_RETURN(
+        FileDescriptor opened,
+        backing::Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+    return backing::CloneSource(opened);
   }
 
   // Records this test's protocol events from here on (see the top of this
@@ -1592,13 +1613,14 @@ class DirCacheFSTest : public ::testing::Test {
     return Send(FUSE_REMOVEXATTR, static_cast<uint64_t>(id), body, uid, gid);
   }
 
-  // Mounts a tmpfs on `rel` (a directory of the source): a filesystem
-  // boundary below the source. Unmounted at TearDown.
-  void MountBelow(std::string_view rel) {
-    const std::string path = Path(rel);
-    ASSERT_THAT(backing::Mount("tmpfs", path, "tmpfs", 0, "mode=0751"), IsOk())
-        << path;
-    mounts_below_.push_back(path);
+  // Makes the directory `rel` of the source a boundary below it, as a btrfs
+  // subvolume root is one (FakeSubvolumes), with mode 0751. Undone at
+  // TearDown.
+  void FakeSubvolume(std::string_view rel) {
+    std::string path = Path(rel);
+    ASSERT_THAT(backing::Fchmodat(DirFd::Cwd(), path, 0751, 0), IsOk());
+    ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstatat(DirFd::Cwd(), path));
+    FakeSubvolumes().insert({st.st_dev, st.st_ino});
   }
 
   Reply Unlink(InodeId parent, std::string_view name) {
@@ -1703,7 +1725,6 @@ class DirCacheFSTest : public ::testing::Test {
   }
 
   std::string source_;
-  std::vector<std::string> mounts_below_;
   sqlite3::Connection db_;
   MountFds mounts_;
   absl::BitGen bitgen_{std::seed_seq{4, 10}};
@@ -2558,7 +2579,7 @@ TEST_F(DirCacheFSTest, ARenameAcrossAStubIsRefused) {
   WriteFile(Path("d/f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  MountBelow("d/mp");  // After d's row, before its listing.
+  FakeSubvolume("d/mp");  // After d's row, before its listing.
   auto [lookup, entry] = Lookup(d, "mp");
   ASSERT_EQ(lookup.error, 0);
   InodeId stub = static_cast<InodeId>(entry.nodeid);
@@ -3413,7 +3434,7 @@ TEST_F(DirCacheFSTest, TmpfileUndoForgetsItsRow) {
 TEST_F(DirCacheFSTest, TmpfileFailuresAreReplied) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
   Start();
-  MountBelow("mp");
+  FakeSubvolume("mp");
   auto [lookup, entry] = Lookup(kRootInode, "mp");
   ASSERT_EQ(lookup.error, 0);
   EXPECT_EQ(Tmpfile(static_cast<InodeId>(entry.nodeid), O_RDWR).reply.error,
@@ -4865,7 +4886,7 @@ class ScopedVerbosity {
 TEST_F(DirCacheFSTest, AStubWhoseRowCannotBeReadIsStillRefused) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
   Start();
-  MountBelow("mp");
+  FakeSubvolume("mp");
   auto [lookup, entry] = Lookup(kRootInode, "mp");
   ASSERT_EQ(lookup.error, 0);
   InodeId stub = static_cast<InodeId>(entry.nodeid);
@@ -5329,7 +5350,7 @@ TEST_F(DirCacheFSTest, ALinkWithNoTimesToReplyRepliesTheRefreshError) {
 TEST_F(DirCacheFSTest, ABoundaryRootsNotATimeKeepsTheStubsTimes) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
   Start();
-  MountBelow("mp");
+  FakeSubvolume("mp");
   auto [first, first_entry] = Lookup(kRootInode, "mp");
   ASSERT_EQ(first.error, 0);
   ASSERT_GE(first_entry.nodeid, cache::kFirstStubNodeid);
@@ -6934,12 +6955,38 @@ TEST_F(DirCacheFSTest, LinkOfAClosedTmpfileGivesItsNodeidAName) {
   EXPECT_THAT(Dirty(), Contains(tmp.id)) << "a created row is dirty";
 }
 
+// A mount the host makes below the source after the start is not seen: the
+// source is read through a clone of its mount, which has no mounts below it,
+// so the directory the mount covers is served as itself, and writable
+// (backing::CloneSource).
+TEST_F(DirCacheFSTest, AMountBelowTheSourceServesTheDirectoryItCovers) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  WriteFile(Path("mp/covered"));
+  ino_t covered = InoOf(Path("mp"));
+  Start();
+  ASSERT_THAT(backing::Mount("tmpfs", Path("mp"), "tmpfs", 0, nullptr), IsOk());
+  absl::Cleanup unmount = [this] {
+    EXPECT_THAT(backing::Umount2(Path("mp"), 0), IsOk());
+  };
+  WriteFile(Path("mp/on_tmpfs"));
+
+  auto [lookup, entry] = Lookup(kRootInode, "mp");
+  ASSERT_EQ(lookup.error, 0);
+  EXPECT_EQ(entry.attr.ino, covered);
+  InodeId mp = static_cast<InodeId>(entry.nodeid);
+  EXPECT_THAT(List(mp, false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..", "covered")));
+  EXPECT_EQ(Mkdir(mp, "made").first.error, 0);
+  std::move(unmount).Invoke();
+  EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), Path("mp/made")), IsOk());
+}
+
 // --- Boundary stubs (step 23.5) -------------------------------------------
 //
-// A mount point or subvolume boundary below the source is served as a stub
-// directory: listed, looked up as a directory with a nodeid at or above
-// 2^63 (as its inode number too), and anything inside it ENOTSUP; renaming
-// it, or a rename or link into it, EXDEV.
+// A subvolume boundary below the source is served as a stub directory:
+// listed, looked up as a directory with a nodeid at or above 2^63 (as its
+// inode number too), and anything inside it ENOTSUP; renaming it, or a
+// rename or link into it, EXDEV.
 
 constexpr uint64_t kFirstStubNodeid = uint64_t{1} << 63;
 
@@ -6949,7 +6996,7 @@ TEST_F(DirCacheFSTest, BoundaryIsAStubDirectory) {
   WriteFile(Path("d/f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  MountBelow("d/mp");  // After d's row, before its listing.
+  FakeSubvolume("d/mp");  // After d's row, before its listing.
   WriteFile(Path("d/mp/inside"));
 
   EXPECT_THAT(List(d, false),
@@ -6962,7 +7009,7 @@ TEST_F(DirCacheFSTest, BoundaryIsAStubDirectory) {
   EXPECT_EQ(entry.attr.ino, entry.nodeid);
   EXPECT_NE(entry.generation, 0u);
   EXPECT_TRUE(S_ISDIR(entry.attr.mode));
-  EXPECT_EQ(entry.attr.mode & 07777, 0751u);  // The tmpfs root's.
+  EXPECT_EQ(entry.attr.mode & 07777, 0751u);  // The boundary root's.
   const InodeId stub = static_cast<InodeId>(entry.nodeid);
 
   // The same stub every time.
@@ -7014,7 +7061,7 @@ TEST_F(DirCacheFSTest, EveryOperationOnAStubIsRefused) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  MountBelow("d/mp");
+  FakeSubvolume("d/mp");
   auto [lookup, entry] = Lookup(d, "mp");
   ASSERT_EQ(lookup.error, 0);
   const InodeId stub = static_cast<InodeId>(entry.nodeid);
@@ -7067,7 +7114,7 @@ TEST_F(DirCacheFSTest, EveryOperationOnAStubIsRefused) {
 TEST_F(DirCacheFSTest, AGoneStubIsStale) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
   Start();
-  MountBelow("mp");
+  FakeSubvolume("mp");
   auto [lookup, entry] = Lookup(kRootInode, "mp");
   ASSERT_EQ(lookup.error, 0);
   const InodeId stub = static_cast<InodeId>(entry.nodeid);
@@ -7086,7 +7133,7 @@ TEST_F(DirCacheFSTest, BoundaryStubIsRecordedWithItsDentry) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
   WriteFile(Path("a"));
   Start();
-  MountBelow("mp");
+  FakeSubvolume("mp");
   ASSERT_THAT(Id("a"), IsOk());  // Populates the root.
   auto [first, first_entry] = Lookup(kRootInode, "mp");
   ASSERT_EQ(first.error, 0);
@@ -7104,8 +7151,7 @@ TEST_F(DirCacheFSTest, BoundaryStubIsRecordedWithItsDentry) {
   EXPECT_EQ(Cached(kRootInode, "mp").first, LookupResult::Kind::kRefused);
 
   // Once the name is no longer a boundary, the stub goes with the refusal.
-  ASSERT_THAT(backing::Umount2(Path("mp"), MNT_DETACH), IsOk());
-  mounts_below_.clear();
+  FakeSubvolumes().clear();
   ASSERT_THAT(cache::MarkDirComplete(ctx_, kRootInode, false), IsOk());
   ASSERT_THAT(cache::ForgetNegativeDentries(ctx_, kRootInode), IsOk());
   auto [plain, plain_entry] = Lookup(kRootInode, "mp");
@@ -7127,8 +7173,8 @@ TEST_F(DirCacheFSTest, ForgottenStubsKeepTheirNodeids) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp1"), 0755), IsOk());
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp2"), 0755), IsOk());
   Start();
-  MountBelow("mp1");
-  MountBelow("mp2");
+  FakeSubvolume("mp1");
+  FakeSubvolume("mp2");
   ASSERT_THAT(backing::Fchmodat(DirFd::Cwd(), Path("mp1"), 0700, 0), IsOk());
   ASSERT_THAT(backing::Fchmodat(DirFd::Cwd(), Path("mp2"), 0755, 0), IsOk());
   auto [l1, e1] = Lookup(kRootInode, "mp1");
@@ -11767,7 +11813,9 @@ TEST_F(DirCacheFSTest, ALinkWhoseValueGrowsWhileItIsReadLeavesXattrsUnknown) {
   ASSERT_EQ(Setxattr(tmp.id, "user.k", "v").error, 0);
   EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Closed, no name: retired.
   // The file has no name: the test reaches it by the descriptor DirCacheFS
-  // holds on it (a link in /proc/self/fd to "<source>/#<inode> (deleted)").
+  // holds on it (a link in /proc/self/fd to "/#<inode> (deleted)": the
+  // source's clone, in no mount table, shows from its own root,
+  // fs/d_path.c:__prepend_path, Linux v6.18).
   std::string held;
   absl::StatusOr<std::vector<std::string>> fds =
       testonly::ListDirectory("/proc/self/fd");
@@ -11778,7 +11826,7 @@ TEST_F(DirCacheFSTest, ALinkWhoseValueGrowsWhileItIsReadLeavesXattrsUnknown) {
         DirFd::Cwd(), absl::StrCat("/proc/self/fd/", fd), link, sizeof(link));
     if (!length.ok()) continue;  // The listing's own descriptor is gone.
     std::string_view target(link, *length);
-    if (absl::StartsWith(target, Path("")) &&
+    if (absl::StartsWith(target, "/#") &&
         absl::EndsWith(target, " (deleted)")) {
       held = absl::StrCat("/proc/self/fd/", fd);
     }
@@ -12276,7 +12324,7 @@ TEST_F(DirCacheFSTest, RefreshesOfDotAndDotDotAreInterruptible) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  MountBelow("d/mp");
+  FakeSubvolume("d/mp");
   ASSERT_OK_AND_ASSIGN(InodeId e, Id("e", d));
   auto [mp, mp_entry] = Lookup(d, "mp");
   ASSERT_EQ(mp.error, 0);
@@ -13510,8 +13558,7 @@ class FaultIteration : public DirCacheFSTest {
     MountFds mounts;
     Context ctx{.db = db_, .mounts = mounts, .rng = bitgen_};
     ctx.events = observers_.get();
-    absl::StatusOr<FileDescriptor> source =
-        backing::Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY);
+    absl::StatusOr<FileDescriptor> source = OpenSource();
     absl::Status started =
         !source.ok() ? source.status()
         : SetCleanShutdown(db_, false).ok()

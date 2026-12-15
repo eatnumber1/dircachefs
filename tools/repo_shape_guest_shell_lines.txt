@@ -20,7 +20,7 @@ test/qemu/guest/bench_readdir.sh 3
 test/qemu/guest/bench_smoke.sh 1
 test/qemu/guest/bench_write.sh 14
 test/qemu/guest/boot.sh 220
-test/qemu/guest/boundary.sh 195
+test/qemu/guest/boundary.sh 179
 test/qemu/guest/cache_permissions.sh 324
 test/qemu/guest/cancel.sh 127
 test/qemu/guest/cancel_inventory.sh 136
@@ -28,7 +28,7 @@ test/qemu/guest/casefold_tune_oops.sh 43
 test/qemu/guest/copy.sh 178
 test/qemu/guest/cost_lib.sh 44
 test/qemu/guest/crash.sh 207
-test/qemu/guest/create.sh 298
+test/qemu/guest/create.sh 281
 test/qemu/guest/credentials.sh 230
 test/qemu/guest/destroy.sh 119
 test/qemu/guest/enospc_backing.sh 199
@@ -37,13 +37,13 @@ test/qemu/guest/fault_ace.sh 476
 test/qemu/guest/fault_backing.sh 113
 test/qemu/guest/fault_cache.sh 162
 test/qemu/guest/fault_dcfs_lib.sh 134
-test/qemu/guest/fault_freeze.sh 340
+test/qemu/guest/fault_freeze.sh 336
 test/qemu/guest/fault_lib.sh 145
 test/qemu/guest/fault_power.sh 573
 test/qemu/guest/fault_recover.sh 494
 test/qemu/guest/fault_selftest.sh 158
 test/qemu/guest/fault_shutdown.sh 516
-test/qemu/guest/handles.sh 266
+test/qemu/guest/handles.sh 234
 test/qemu/guest/help.sh 43
 test/qemu/guest/idle.sh 120
 test/qemu/guest/idle_long.sh 2
@@ -59,7 +59,7 @@ test/qemu/guest/mount_dcfs.sh 668
 test/qemu/guest/mount_dcfs_systemd.sh 702
 test/qemu/guest/names.sh 131
 test/qemu/guest/names_random.sh 97
-test/qemu/guest/nfs.sh 461
+test/qemu/guest/nfs.sh 456
 test/qemu/guest/nfs_backing.sh 259
 test/qemu/guest/noisy_kernel.sh 10
 test/qemu/guest/passthrough.sh 151
@@ -72,9 +72,9 @@ test/qemu/guest/ram_disks.sh 98
 test/qemu/guest/ram_disks_lib.sh 47
 test/qemu/guest/ramdisk_lib.sh 65
 test/qemu/guest/readdir_boundary.sh 104
-test/qemu/guest/readonly.sh 197
+test/qemu/guest/readonly.sh 190
 test/qemu/guest/release_leak.sh 103
-test/qemu/guest/rename.sh 416
+test/qemu/guest/rename.sh 383
 test/qemu/guest/request_counts.sh 83
 test/qemu/guest/request_lib.sh 9
 test/qemu/guest/setattr.sh 277
@@ -83,7 +83,7 @@ test/qemu/guest/sibylfs_lib.sh 85
 test/qemu/guest/sibylfs_selftest.sh 80
 test/qemu/guest/sqlite_durability.sh 669
 test/qemu/guest/sqlite_durability_lib.sh 64
-test/qemu/guest/strace_lib.sh 217
+test/qemu/guest/strace_lib.sh 215
 test/qemu/guest/stress.sh 146
 test/qemu/guest/stress_lib.sh 80
 test/qemu/guest/stress_long.sh 2
@@ -92,7 +92,7 @@ test/qemu/guest/stress_short.sh 2
 test/qemu/guest/syscall_traces.sh 287
 test/qemu/guest/systemd_install.sh 48
 test/qemu/guest/systemd_run.sh 31
-test/qemu/guest/write.sh 554
+test/qemu/guest/write.sh 525
 test/qemu/guest/xfstests.sh 338
 test/qemu/guest/xfstests_lib.sh 100
 test/qemu/guest_syntax_test.sh 16

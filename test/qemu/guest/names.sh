@@ -90,7 +90,7 @@ echo "names.sh: backing filesystem $FSTYPE"
 # --- pre: the corpus made directly on the backing filesystem ---------------
 
 FAKE_NAME=$(printf 'fake\nFORGED line')
-mkdir -p "/src/bdir/$FAKE_NAME"
+mkdir /src/bdir
 mkdir /src/pre
 check backing-create $TESTUTIL names-create /src/pre
 check backing-verify $TESTUTIL names-verify /src/pre open
@@ -103,10 +103,13 @@ else
 	exit "$FAILED"
 fi
 
-# A mount point below --source, named with a newline: dcfs refuses to cache
-# it and says so in the log (see "a newline in a name" below).
-mount -t tmpfs none "/src/bdir/$FAKE_NAME"
+# A name with a newline that dcfs logs (see "a newline in a name" below):
+# made behind dcfs's back after bdir is listed, so a mkdir of it through
+# dcfs reaches the backing filesystem, fails with EEXIST, and dcfs resolves
+# the name again, logging it (backing.cc:ResolveName, at --v=1).
 ls "$MNT/bdir" >/dev/null 2>&1 || true
+mkdir "/src/bdir/$FAKE_NAME"
+mkdir "$MNT/bdir/$FAKE_NAME" 2>/dev/null || true
 
 # --- pre, seen through dcfs (populate from the backing filesystem) ---------
 
@@ -142,16 +145,15 @@ check chain-backing-check $TESTUTIL names-chain-check /src/chain
 
 # --- a newline in a name must not forge a log line -------------------------
 
-# dcfs logged the name of the mount point it refused to cache (above; the
-# VLOG(1) lines are on too, --v=1).
-umount "/src/bdir/$FAKE_NAME" 2>/dev/null || true
+# dcfs logged the name it resolved again (above; the VLOG(1) lines are on,
+# --v=1).
 ESCAPED='fake\\nFORGED line'
 if grep -q '^FORGED' "$LOG1"; then
 	fail log-no-forged-line "a log line starts with FORGED"
 else
 	pass log-no-forged-line
 fi
-if grep -q "refusing to cache $ESCAPED under" "$LOG1"; then
+if grep -q "resolving $ESCAPED in directory" "$LOG1"; then
 	pass log-shows-escape
 else
 	fail log-shows-escape "no log line shows the escaped name"

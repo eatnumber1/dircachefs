@@ -32,14 +32,6 @@
 # renameat2 flags, fallocate(2), and the xattr syscalls, none of which
 # busybox has any applet for at all.
 #
-# Also step 4.8's runtime submount refusal (amendment 12), using vdc as a
-# second filesystem mounted below the source after dcfs starts: the
-# boundary is a stub directory (step 23.5), and a write targeting a name
-# inside it fails with ENOTSUP (write-boundary-refused below) -- see
-# README's Limitations and
-# dcfs/backing.cc's ProbeChild/PopulateDirectory. (The startup-refusal half
-# of amendment 12 is exercised once, in readonly.sh.)
-#
 # Run as /tests/write.sh by guest/init when booted with dcfs_test=write.sh;
 # prints one "TEST ... PASS/FAIL" line per check and exits nonzero if any
 # check failed. init turns that into the final ALL-TESTS-PASSED /
@@ -103,18 +95,16 @@ check_src() {
 
 # check_cold NAME COND: drops every kernel cache, then evaluates COND (which
 # must only look at /mnt, metadata only -- no content reads) and requires
-# both that it holds and that neither backing device was read meanwhile.
+# both that it holds and that the backing device was not read meanwhile.
 check_cold() {
 	drop_caches_quiesced 0
 	b_vdb=$(sectors_read vdb)
-	b_vdc=$(sectors_read vdc)
 	if eval "$2"; then ok=1; else ok=0; fi
 	a_vdb=$(sectors_read vdb)
-	a_vdc=$(sectors_read vdc)
 	if [ "$ok" -ne 1 ]; then
 		fail "$1-mnt" "condition failed: $2"
-	elif [ "$a_vdb" != "$b_vdb" ] || [ "$a_vdc" != "$b_vdc" ]; then
-		fail "$1-mnt" "backing reads: vdb $b_vdb -> $a_vdb, vdc $b_vdc -> $a_vdc"
+	elif [ "$a_vdb" != "$b_vdb" ]; then
+		fail "$1-mnt" "backing reads: vdb $b_vdb -> $a_vdb"
 	else
 		pass "$1-mnt"
 	fi
@@ -150,9 +140,6 @@ normalize_stat() {
 # --- build the backing tree (before dcfs ever sees it) ---------------------
 
 "$TESTUTIL" mount-long-commit /dev/vdb /src || fail setup /src
-# "d" is for write-boundary-refused below: it must never be listed through
-# dcfs before vdc is mounted under it at runtime.
-mkdir -p /src/d
 sync
 
 mkdir -p /cache /mnt
@@ -167,38 +154,6 @@ else
 	fail mount "daemon did not mount within 10s"
 	exit "$FAILED"
 fi
-
-# --- write-boundary-refused: a filesystem mounted below the source at -----
-# --- runtime is refused (amendment 12): it is a stub directory (step ------
-# --- 23.5), so writing into it fails with ENOTSUP -------------------------
-
-mkdir /src/d/mp
-"$TESTUTIL" mount-long-commit /dev/vdc /src/d/mp || fail setup mp
-# 2>&1 must precede the target redirect: see create.sh's create-excl for why
-# (a failed ">" target is reported by the shell itself, using whatever fd 2
-# points to *at the moment that redirect is attempted*).
-out=$(echo subcontent 2>&1 >"$MNT/d/mp/subfile")
-rc=$?
-if [ "$rc" -ne 0 ]; then
-	case "$out" in
-	*"ot supported"*) pass write-boundary-refused ;;
-	*) fail write-boundary-refused "want ENOTSUP in error, got: $out" ;;
-	esac
-else
-	fail write-boundary-refused "echo redirect unexpectedly succeeded"
-fi
-listing=$(ls -1 "$MNT/d" 2>&1)
-case "$listing" in
-*mp*) pass boundary-listed-as-stub ;;
-*) fail boundary-listed-as-stub "mp missing from /mnt/d: $listing" ;;
-esac
-errors=$(grep -c "refusing to cache mp" "$LOG1")
-if [ "$errors" -eq 1 ]; then
-	pass boundary-error-logged-once
-else
-	fail boundary-error-logged-once "want 1 ERROR line, got $errors"
-fi
-umount /src/d/mp
 
 # --- write-create: a fresh file via a shell redirect ------------------------
 
@@ -633,18 +588,16 @@ else
 fi
 drop_caches_quiesced 0
 b_vdb=$(sectors_read vdb)
-b_vdc=$(sectors_read vdc)
 ok1=0
 ls "$MNT/d1/.." >/dev/null 2>&1 && ok1=1
 ok2=0
 (cd "$MNT/d1" && ls .. >/dev/null 2>&1) && ok2=1
 a_vdb=$(sectors_read vdb)
-a_vdc=$(sectors_read vdc)
-if [ "$ok1" -eq 1 ] && [ "$ok2" -eq 1 ] && [ "$a_vdb" = "$b_vdb" ] && [ "$a_vdc" = "$b_vdc" ]; then
+if [ "$ok1" -eq 1 ] && [ "$ok2" -eq 1 ] && [ "$a_vdb" = "$b_vdb" ]; then
 	pass mkdir-eexist-parent-still-resolves
 else
 	fail mkdir-eexist-parent-still-resolves \
-		"ok1=$ok1 ok2=$ok2 vdb $b_vdb->$a_vdb vdc $b_vdc->$a_vdc"
+		"ok1=$ok1 ok2=$ok2 vdb $b_vdb->$a_vdb"
 fi
 
 # --- mmap-store-visible-while-open (audit-races F1b) --------------------
@@ -715,12 +668,10 @@ else
 fi
 rm -f "$MNT/mm2"
 
-# --- listing-matches: "d" is excluded -- see readonly.sh's identity-checks
-# comment on why /src/d and the cached /mnt/d deliberately diverge after the
-# write-boundary-refused check above. -----------------------------------
+# --- listing-matches ----------------------------------------------------
 
-find /src -path /src/d -prune -o -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/src_stat.txt
-find /mnt -path /mnt/d -prune -o -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/mnt_stat.txt
+find /src -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/src_stat.txt
+find /mnt -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/mnt_stat.txt
 normalize_stat /tmp/src_stat.txt "$SRC" | sort >/tmp/src_stat_norm.txt
 normalize_stat /tmp/mnt_stat.txt "$MNT" | sort >/tmp/mnt_stat_norm.txt
 if cmp -s /tmp/src_stat_norm.txt /tmp/mnt_stat_norm.txt; then

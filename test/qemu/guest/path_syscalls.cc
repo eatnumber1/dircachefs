@@ -251,15 +251,39 @@ bool ResolvesFromCwdOrRoot(const std::vector<std::string_view> &arguments,
          arguments[where.directory] == "AT_FDCWD";
 }
 
-// A mount(2) or move_mount(2) that returned 0: the mount is up from here.
+// Whether a mount(2) with `arguments` changes only the propagation of
+// mounts that exist: its flags are one propagation type, with MS_REC or not
+// (mount(2), "Changing the propagation type of an existing mount"), as
+// backing::CloneSource's in a mount namespace of its own. It mounts nothing.
+bool ChangesPropagationOnly(std::string_view arguments) {
+  // mount(2)'s fourth argument, its flags.
+  constexpr size_t kFlags = 3;
+  std::vector<std::string_view> a = absl::StrSplit(arguments, ", ");
+  if (a.size() <= kFlags) return false;
+  int types = 0;
+  for (std::string_view flag : absl::StrSplit(a[kFlags], '|')) {
+    if (flag == "MS_PRIVATE" || flag == "MS_SHARED" || flag == "MS_SLAVE" ||
+        flag == "MS_UNBINDABLE") {
+      ++types;
+    } else if (flag != "MS_REC") {
+      return false;
+    }
+  }
+  return types == 1;
+}
+
+// A mount(2) or move_mount(2) that returned 0 and mounted something: the
+// mount is up from here.
 bool IsSuccessfulMount(std::string_view line) {
   std::optional<Call> call = ParseCall(line);
   bool resumed = absl::StrContains(line, "<... mount resumed>") ||
                  absl::StrContains(line, "<... move_mount resumed>");
   bool mount =
-      resumed || (call.has_value() &&
-                  (call->name == "mount" || call->name == "move_mount") &&
-                  !absl::StrContains(line, "<unfinished"));
+      resumed ||
+      (call.has_value() &&
+       (call->name == "move_mount" ||
+        (call->name == "mount" && !ChangesPropagationOnly(call->arguments))) &&
+       !absl::StrContains(line, "<unfinished"));
   return mount &&
          absl::EndsWith(absl::StripTrailingAsciiWhitespace(line), "= 0");
 }

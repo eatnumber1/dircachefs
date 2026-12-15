@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The clone of SOURCE's mount that dcfs reads and writes the backing tree
+// through (docs/plan/notes/clone-of-source-plan-2026-12-15.md, slice S4a).
+#ifndef DCFS_CLONE_SOURCE_H_
+#define DCFS_CLONE_SOURCE_H_
+
+#include "absl/status/statusor.h"
+#include "dcfs/fd.h"
+
+namespace dcfs::backing {
+
+// A directory descriptor of the root of a private, non-recursive clone of
+// the mount `source` is on, rooted at `source`: no mount below SOURCE is in
+// it, so a directory a mount covers is served as itself. The caller enters a
+// new mount namespace whose mounts are private, clones there, and returns to
+// its own namespace, root and working directory, or fails: no mount made
+// outside reaches the clone (formal/ident.tla, NoMountServed), and the
+// kernel refuses requests that remove a name the host mounts on
+// (HostMountsKept). SOURCE is found again in the new namespace from the path
+// of `source`, and must be the same directory.
+absl::StatusOr<FileDescriptor> CloneSource(const FileDescriptor &source);
+
+}  // namespace dcfs::backing
+
+#endif  // DCFS_CLONE_SOURCE_H_

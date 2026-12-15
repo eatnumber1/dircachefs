@@ -47,6 +47,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/dir_cache_fs.h"
@@ -373,6 +374,10 @@ class LastErrorSink : public absl::LogSink {
 
 // What PrepareDaemon opened and locked for RunDaemon.
 struct PreparedDaemon {
+  // SOURCE's own mount, held until the daemon exits.
+  HeldSourceMount held_source;
+  // The root of the clone of SOURCE's mount (backing::CloneSource), which
+  // every backing call goes through.
   FileDescriptor source_fd;
   StackDepth backing_stack_depth;
   InstanceLock instance_lock;
@@ -387,20 +392,23 @@ struct PreparedDaemon {
 // RunDaemon, whose code after the mount resolves no path.
 absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
                                              const std::string &cache_db) {
-  // The backing tree is reached through `source_fd` alone from here on:
-  // never through a path again, which is what makes mounting dcfs back over
-  // SOURCE itself (a supported configuration) safe.
+  // The backing tree is reached through `source_fd`, the clone, alone from
+  // here on: never through a path again, which is what makes mounting dcfs
+  // back over SOURCE itself (a supported configuration) safe.
   ASSIGN_OR_RETURN(
-      FileDescriptor source_fd,
+      FileDescriptor opened,
       backing::Openat(DirFd::Cwd(), args.source, O_RDONLY | O_DIRECTORY),
       _ << "SOURCE " << args.source);
   RETURN_IF_ERROR(RefuseMountsBelow(args.source));
-  RETURN_IF_ERROR(RefuseIfForcedReadOnly(source_fd, args.source));
-  // What Init() declares to the kernel for passthrough (F169). With nothing
-  // mounted below SOURCE (RefuseMountsBelow) and every backing file opened
-  // by handle on this mount's filesystem, its depth is every backing file's.
+  ASSIGN_OR_RETURN(FileDescriptor source_fd, backing::CloneSource(opened),
+                   _ << "SOURCE " << args.source);
+  HeldSourceMount held_source(std::move(opened));
+  RETURN_IF_ERROR(RefuseIfForcedReadOnly(held_source, args.source));
+  // What Init() declares to the kernel for passthrough (F169). Every backing
+  // file is opened by handle on the clone, so on SOURCE's superblock: its
+  // depth is every backing file's.
   ASSIGN_OR_RETURN(StackDepth backing_stack_depth,
-                   BackingStackDepth(source_fd));
+                   BackingStackDepth(held_source));
   ASSIGN_OR_RETURN(struct stat backing_root, backing::Fstat(source_fd));
 
   // The cache database holds metadata as sensitive as the backing tree's --
@@ -487,7 +495,8 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
   ASSIGN_OR_RETURN(std::unique_ptr<SqliteFilesAt> sqlite_files,
                    SqliteFilesAt::Install(std::move(cache_dir_fd), cache_dir));
 
-  return PreparedDaemon{.source_fd = std::move(source_fd),
+  return PreparedDaemon{.held_source = std::move(held_source),
+                        .source_fd = std::move(source_fd),
                         .backing_stack_depth = backing_stack_depth,
                         .instance_lock = *std::move(instance_lock),
                         .sqlite_files = std::move(sqlite_files)};
@@ -534,6 +543,10 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
             << " foreground=" << options.foreground;
 
   ASSIGN_OR_RETURN(PreparedDaemon prepared, PrepareDaemon(args, cache_db));
+  // Held while the daemon runs: an umount of SOURCE's own mount then fails
+  // with EBUSY, which the clone alone would not make it
+  // (kernel_facts_clone_test.cc, C5).
+  HeldSourceMount held_source = std::move(prepared.held_source);
   FileDescriptor source_fd = std::move(prepared.source_fd);
   StackDepth backing_stack_depth = prepared.backing_stack_depth;
   InstanceLock instance_lock = std::move(prepared.instance_lock);

@@ -141,9 +141,9 @@ test/qemu/guest/ramdisk_lib.sh 3
 test/qemu/guest/ram_disks_lib.sh 4
 test/qemu/guest/ram_disks.sh 9
 test/qemu/guest/readdir_boundary.sh 4
-test/qemu/guest/readonly.sh 3
+test/qemu/guest/readonly.sh 1
 test/qemu/guest/release_leak.sh 6
-test/qemu/guest/rename.sh 4
+test/qemu/guest/rename.sh 2
 test/qemu/guest/request_lib.sh 2
 test/qemu/guest/setattr.sh 2
 test/qemu/guest/sqlite_durability_lib.sh 1
@@ -152,7 +152,7 @@ test/qemu/guest/strace_lib.sh 8
 test/qemu/guest/stress_lib.sh 1
 test/qemu/guest/stress.sh 6
 test/qemu/guest/systemd_run.sh 1
-test/qemu/guest/write.sh 7
+test/qemu/guest/write.sh 4
 test/qemu/guest/xfstests_lib.sh 4
 test/qemu/guest/xfstests.sh 15
 test/qemu/identity_oracle_test.sh 11

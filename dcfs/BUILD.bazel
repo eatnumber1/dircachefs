@@ -22,6 +22,7 @@ tree_files()
 MAIN_DEPS = [
     ":version",
     ":backing",
+    ":clone_source",
     ":protocol_events",
     ":interrupts",
     ":kernel_cache",
@@ -1573,6 +1574,7 @@ cc_library(
 # else.
 DIR_CACHE_FS_TEST_DEPS = [
     ":backing",
+    ":clone_source",
     ":backing_door",
     ":context",
     ":dir_cache_fs",
@@ -2078,6 +2080,64 @@ tla_trace_test(
     unit = True,
 )
 
+# The clone of SOURCE's mount that dcfs reads the backing tree through
+# (clone_source.h): main's, and the unit tests' that read the source as main
+# does (dir_cache_fs_test).
+cc_library(
+    name = "clone_source",
+    srcs = ["clone_source.cc"],
+    hdrs = ["clone_source.h"],
+    deps = [
+      ":backing_syscalls",
+      ":status",
+      ":syscalls",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
+)
+
+# backing::CloneSource when each of its calls fails, failed on demand by
+# their mangled names.
+qemu_cc_test(
+    name = "clone_source_test",
+    size = "small",
+    srcs = ["clone_source_test.cc"],
+    linkopts = ["-Wl,--wrap=" + symbol for symbol in [
+      "_ZN4dcfs7backing6OpenatENS_5DirFdENSt3__117basic_string_viewIcNS2_11" +
+      "char_traitsIcEEEEij",
+      "_ZN4dcfs7backing5FstatERKNS_14FileDescriptorE",
+      "_ZN4dcfs8syscalls7unshareEi",
+      "_ZN4dcfs8syscalls5setnsERKNS_14FileDescriptorEi",
+      "_ZN4dcfs8syscalls6fchdirERKNS_14FileDescriptorE",
+      "_ZN4dcfs8syscalls6chrootENSt3__117basic_string_viewIcNS1_11char_" +
+      "traitsIcEEEE",
+      "_ZN4dcfs8syscalls9open_treeENS_5DirFdENSt3__117basic_string_viewIcNS2" +
+      "_11char_traitsIcEEEEj",
+      "_ZN4dcfs7backing10ReadlinkatENS_5DirFdENSt3__117basic_string_viewIc" +
+      "NS2_11char_traitsIcEEEEPcm",
+      "_ZN4dcfs7backing5MountEPKcNSt3__117basic_string_viewIcNS3_11char_" +
+      "traitsIcEEEES2_mPKv",
+      "_ZN4dcfs7backing8FstatvfsERKNS_14FileDescriptorE",
+    ]],
+    deps = [
+      ":backing_syscalls",
+      ":clone_source",
+      ":status",
+      ":syscalls",
+      ":syscalls_process",
+      "//dcfs/testonly:assert_ok_and_assign",
+      "@absl//absl/cleanup",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@googletest//:gtest_main",
+    ],
+)
+
 cc_library(
     name = "mounts_below",
     srcs = ["mounts_below.cc"],
@@ -2488,6 +2548,7 @@ qemu_cc_test(
     ],
     deps = [
       ":backing",
+      ":clone_source",
       ":context",
       ":device_id",
       ":file_handle",
@@ -2506,6 +2567,7 @@ qemu_cc_test(
       "//dcfs/testonly:files",
       "@absl//absl/algorithm:container",
       "@absl//absl/base:log_severity",
+      "@absl//absl/cleanup",
       "@absl//absl/container:flat_hash_set",
       "@absl//absl/functional:function_ref",
       "@absl//absl/log:scoped_mock_log",

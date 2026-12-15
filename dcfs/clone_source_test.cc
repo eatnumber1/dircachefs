@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// backing::CloneSource when one of its calls fails: each is wrapped by its
+// mangled name (--wrap in dcfs/BUILD.bazel, as umount_helper_test does) and
+// failed on demand with EIO. The error comes back, and for every call before
+// the return the caller is back in its own mount namespace, root and working
+// directory (formal/ident.tla, HostMountsKept). Each case runs in a forked
+// child: a failure after the unshare may leave it elsewhere.
+
+#include "dcfs/clone_source.h"
+
+#include <fcntl.h>
+#include <sys/statvfs.h>
+#include <sys/types.h>
+
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+#include <utility>
+
+#include "absl/cleanup/cleanup.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+// include-cleaner looks for WIFEXITED in <stdlib.h>, not <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros' header
+#include <stdlib.h>
+
+namespace {
+
+// The wrapped call that fails next, after `skip` of its calls succeed.
+struct Fault {
+  std::string_view call;
+  int skip = 0;
+};
+Fault g_fault;
+
+// Whether this call of `call` is the one to fail.
+bool FailsNow(std::string_view call) {
+  if (g_fault.call != call) return false;
+  if (g_fault.skip-- > 0) return false;
+  g_fault.call = "";
+  return true;
+}
+
+absl::Status Injected(std::string_view call) {
+  return dcfs::ErrnoToStatus(EIO, absl::StrCat(call, " (failed by the test)"));
+}
+
+}  // namespace
+
+namespace dcfs {
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, so
+// they must be external
+absl::StatusOr<FileDescriptor>
+RealOpenat(DirFd, std::string_view, int, mode_t) asm(
+    "__real__ZN4dcfs7backing6OpenatENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEij");
+absl::StatusOr<FileDescriptor>
+WrapOpenat(DirFd dirfd, std::string_view path, int flags, mode_t mode) asm(
+    "__wrap__ZN4dcfs7backing6OpenatENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEij");
+absl::StatusOr<FileDescriptor> WrapOpenat(DirFd dirfd, std::string_view path,
+                                          int flags, mode_t mode) {
+  if (FailsNow("openat")) return Injected("openat");
+  return RealOpenat(dirfd, path, flags, mode);
+}
+
+absl::StatusOr<struct stat> RealFstat(const FileDescriptor &) asm(
+    "__real__ZN4dcfs7backing5FstatERKNS_14FileDescriptorE");
+absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) asm(
+    "__wrap__ZN4dcfs7backing5FstatERKNS_14FileDescriptorE");
+absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) {
+  if (FailsNow("fstat")) return Injected("fstat");
+  return RealFstat(fd);
+}
+
+absl::Status RealUnshare(int) asm("__real__ZN4dcfs8syscalls7unshareEi");
+absl::Status WrapUnshare(int flags) asm("__wrap__ZN4dcfs8syscalls7unshareEi");
+absl::Status WrapUnshare(int flags) {
+  if (FailsNow("unshare")) return Injected("unshare");
+  return RealUnshare(flags);
+}
+
+absl::Status RealSetns(const FileDescriptor &, int) asm(
+    "__real__ZN4dcfs8syscalls5setnsERKNS_14FileDescriptorEi");
+absl::Status WrapSetns(const FileDescriptor &fd, int nstype) asm(
+    "__wrap__ZN4dcfs8syscalls5setnsERKNS_14FileDescriptorEi");
+absl::Status WrapSetns(const FileDescriptor &fd, int nstype) {
+  if (FailsNow("setns")) return Injected("setns");
+  return RealSetns(fd, nstype);
+}
+
+absl::Status RealFchdir(const FileDescriptor &) asm(
+    "__real__ZN4dcfs8syscalls6fchdirERKNS_14FileDescriptorE");
+absl::Status WrapFchdir(const FileDescriptor &fd) asm(
+    "__wrap__ZN4dcfs8syscalls6fchdirERKNS_14FileDescriptorE");
+absl::Status WrapFchdir(const FileDescriptor &fd) {
+  if (FailsNow("fchdir")) return Injected("fchdir");
+  return RealFchdir(fd);
+}
+
+absl::Status RealChroot(std::string_view) asm(
+    "__real__ZN4dcfs8syscalls6chrootENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEE");
+absl::Status WrapChroot(std::string_view path) asm(
+    "__wrap__ZN4dcfs8syscalls6chrootENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEE");
+absl::Status WrapChroot(std::string_view path) {
+  if (FailsNow("chroot")) return Injected("chroot");
+  return RealChroot(path);
+}
+
+absl::StatusOr<FileDescriptor>
+RealOpenTree(DirFd, std::string_view, unsigned int) asm(
+    "__real__ZN4dcfs8syscalls9open_treeENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEj");
+absl::StatusOr<FileDescriptor>
+WrapOpenTree(DirFd dirfd, std::string_view path, unsigned int flags) asm(
+    "__wrap__ZN4dcfs8syscalls9open_treeENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEj");
+absl::StatusOr<FileDescriptor> WrapOpenTree(DirFd dirfd, std::string_view path,
+                                            unsigned int flags) {
+  if (FailsNow("open_tree")) return Injected("open_tree");
+  return RealOpenTree(dirfd, path, flags);
+}
+
+// backing::Readlinkat and backing::Mount take char pointers; their wrappers
+// are declared with void pointers, which the ABI passes alike, since no
+// char * is written here (docs/style.md 1.2).
+absl::StatusOr<size_t>
+RealReadlinkat(DirFd, std::string_view, void *, size_t) asm(
+    "__real__ZN4dcfs7backing10ReadlinkatENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEPcm");
+absl::StatusOr<size_t>
+WrapReadlinkat(DirFd dirfd, std::string_view path, void *buf, size_t size) asm(
+    "__wrap__ZN4dcfs7backing10ReadlinkatENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEPcm");
+absl::StatusOr<size_t> WrapReadlinkat(DirFd dirfd, std::string_view path,
+                                      void *buf, size_t size) {
+  if (FailsNow("readlinkat")) return Injected("readlinkat");
+  return RealReadlinkat(dirfd, path, buf, size);
+}
+
+absl::Status
+RealMount(const void *, std::string_view, const void *, uint64_t, const void *) asm(
+    "__real__ZN4dcfs7backing5MountEPKcNSt3__117basic_string_"
+    "viewIcNS3_11char_traitsIcEEEES2_mPKv");
+absl::Status
+WrapMount(const void *source, std::string_view target, const void *fstype, uint64_t flags, const void *data) asm(
+    "__wrap__ZN4dcfs7backing5MountEPKcNSt3__117basic_string_"
+    "viewIcNS3_11char_traitsIcEEEES2_mPKv");
+absl::Status WrapMount(const void *source, std::string_view target,
+                       const void *fstype, uint64_t flags, const void *data) {
+  if (FailsNow("mount")) return Injected("mount");
+  return RealMount(source, target, fstype, flags, data);
+}
+
+absl::StatusOr<struct statvfs> RealFstatvfs(const FileDescriptor &) asm(
+    "__real__ZN4dcfs7backing8FstatvfsERKNS_14FileDescriptorE");
+absl::StatusOr<struct statvfs> WrapFstatvfs(const FileDescriptor &fd) asm(
+    "__wrap__ZN4dcfs7backing8FstatvfsERKNS_14FileDescriptorE");
+absl::StatusOr<struct statvfs> WrapFstatvfs(const FileDescriptor &fd) {
+  if (FailsNow("fstatvfs")) return Injected("fstatvfs");
+  return RealFstatvfs(fd);
+}
+// NOLINTEND(misc-use-internal-linkage)
+
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+
+// What a child reports by its exit status.
+constexpr int kAsExpected = 0;
+constexpr int kNotTheFault = 1;
+constexpr int kNotBack = 2;
+constexpr int kSetupFailed = 3;
+// chosen: the shift of a child's exit status in its wait status (wait(2),
+// WEXITSTATUS).
+constexpr int kExitStatusShift = 8;
+
+// What a caller's place is: its mount namespace's /proc inode, its root's
+// device and inode, and its working directory.
+struct Place {
+  ino_t ns = 0;
+  dev_t root_dev = 0;
+  ino_t root_ino = 0;
+  std::string cwd;
+  friend bool operator==(const Place &, const Place &) = default;
+};
+absl::StatusOr<Place> Here() {
+  ASSIGN_OR_RETURN(struct stat ns,
+                   backing::Fstatat(DirFd::Cwd(), "/proc/thread-self/ns/mnt"));
+  ASSIGN_OR_RETURN(struct stat root, backing::Fstatat(DirFd::Cwd(), "/"));
+  ASSIGN_OR_RETURN(std::string cwd, syscalls::getcwd());
+  return Place{.ns = ns.st_ino,
+               .root_dev = root.st_dev,
+               .root_ino = root.st_ino,
+               .cwd = std::move(cwd)};
+}
+
+// A call to fail, how many of its calls succeed first, and whether the
+// caller is back in its namespace, at its root and in its directory after
+// the failure.
+struct Case {
+  std::string_view call;
+  int skip;
+  bool back;
+};
+
+constexpr Case kCases[] = {
+    // Before the unshare: the caller's namespace, root, directory and /proc
+    // fd directory.
+    {.call = "openat", .skip = 0, .back = true},
+    {.call = "openat", .skip = 1, .back = true},
+    {.call = "openat", .skip = 2, .back = true},
+    {.call = "openat", .skip = 3, .back = true},
+    {.call = "unshare", .skip = 0, .back = true},
+    // In the new namespace: its own /proc file, the setns into it and the
+    // propagation change, then the clone, then back.
+    {.call = "openat", .skip = 4, .back = true},
+    {.call = "setns", .skip = 0, .back = true},
+    {.call = "mount", .skip = 0, .back = true},
+    {.call = "readlinkat", .skip = 0, .back = true},
+    {.call = "openat", .skip = 5, .back = true},
+    {.call = "fstat", .skip = 0, .back = true},
+    {.call = "fstat", .skip = 1, .back = true},
+    {.call = "fstatvfs", .skip = 0, .back = true},
+    {.call = "fstatvfs", .skip = 1, .back = true},
+    {.call = "open_tree", .skip = 0, .back = true},
+    {.call = "openat", .skip = 6, .back = true},
+    // The return itself.
+    {.call = "setns", .skip = 1, .back = false},
+    {.call = "fchdir", .skip = 0, .back = false},
+    {.call = "chroot", .skip = 0, .back = false},
+    {.call = "fchdir", .skip = 1, .back = false},
+};
+
+// What a child chrooted at `root`, in its directory /sub, reports by its
+// exit status after `c`'s call fails in its CloneSource(`source`).
+int CloneFailingIn(const Case &c, const FileDescriptor &source,
+                   const std::string &root) {
+  if (!syscalls::chroot(root).ok() || !syscalls::chdir("/sub").ok()) {
+    return kSetupFailed;
+  }
+  absl::StatusOr<Place> before = Here();
+  g_fault = {.call = c.call, .skip = c.skip};
+  absl::StatusOr<FileDescriptor> clone = backing::CloneSource(source);
+  if (StatusToErrno(clone.status()) != EIO) return kNotTheFault;
+  if (!c.back) return before.ok() ? kAsExpected : kSetupFailed;
+  absl::StatusOr<Place> after = Here();
+  return before.ok() && after.ok() && *after == *before ? kAsExpected
+                                                        : kNotBack;
+}
+
+// Each case in a child chrooted at a directory that is no mount's root, in a
+// directory below it: what ReturnTo restores differs from what setns gives.
+TEST(CloneSourceFaultTest, EachFailureComesBack) {
+  std::string root = absl::StrCat(::testing::TempDir(), "/root");
+  for (std::string_view dir : {"", "/proc", "/sub"}) {
+    ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), absl::StrCat(root, dir), 0755),
+                IsOk());
+  }
+  ASSERT_THAT(
+      backing::Mount("proc", absl::StrCat(root, "/proc"), "proc", 0, nullptr),
+      IsOk());
+  absl::Cleanup unmount = [&root] {
+    EXPECT_THAT(backing::Umount2(absl::StrCat(root, "/proc"), 0), IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
+                       backing::Openat(DirFd::Cwd(), ::testing::TempDir(),
+                                       O_RDONLY | O_DIRECTORY));
+  for (const Case &c : kCases) {
+    SCOPED_TRACE(absl::StrCat(c.call, " after ", c.skip));
+    ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
+    if (child == 0) syscalls::_exit(CloneFailingIn(c, source, root));
+    int status = -1;
+    ASSERT_THAT(syscalls::waitpid(child, &status, 0), IsOkAndHolds(child));
+    EXPECT_EQ(status, kAsExpected << kExitStatusShift);
+  }
+}
+
+}  // namespace
+}  // namespace dcfs

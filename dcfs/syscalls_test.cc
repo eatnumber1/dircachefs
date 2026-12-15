@@ -883,6 +883,23 @@ TEST(SyscallsWrapperTest, ChdirAndGetuid) {
   EXPECT_EQ(StatusToErrno(syscalls::chdir("/no/such/directory")), ENOENT);
 }
 
+// fchdir to a directory's O_PATH descriptor makes it the working directory,
+// and one of a file is ENOTDIR; chroot of the root from itself keeps it, and
+// of a missing path is ENOENT.
+TEST(SyscallsWrapperTest, FchdirAndChroot) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                       backing::Openat(DirFd::Cwd(), "/", O_PATH));
+  EXPECT_THAT(syscalls::fchdir(root), IsOk());
+  EXPECT_THAT(syscalls::getcwd(), IsOkAndHolds("/"));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor file,
+      backing::Openat(DirFd::Cwd(), "/proc/self/stat", O_RDONLY));
+  EXPECT_EQ(StatusToErrno(syscalls::fchdir(file)), ENOTDIR);
+  EXPECT_THAT(syscalls::chroot("."), IsOk());
+  EXPECT_THAT(syscalls::getcwd(), IsOkAndHolds("/"));
+  EXPECT_EQ(StatusToErrno(syscalls::chroot("/no/such/directory")), ENOENT);
+}
+
 TEST(SyscallsWrapperTest, FailuresCarryTheErrno) {
   // More groups than the kernel takes.
   const std::vector<gid_t> too_many(70'000, 0);

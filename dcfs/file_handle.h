@@ -2,10 +2,7 @@
 #ifndef DCFS_FILE_HANDLE_H_
 #define DCFS_FILE_HANDLE_H_
 
-#include <sys/stat.h>
-
 #include <cstdint>
-#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -16,11 +13,6 @@
 #include "dcfs/mount_fds.h"
 
 namespace dcfs {
-
-// The mount id a statx(2) result carries: the unique one if the kernel set
-// STATX_MNT_ID_UNIQUE (it promises not to reuse the value), else the plain
-// STATX_MNT_ID, else nullopt (the kernel understood neither request bit).
-std::optional<uint64_t> MountIdFromStatx(const struct statx &stx);
 
 // A FileHandle is a durable, path-independent reference to a single inode
 // (file, directory, symlink, ...) on some filesystem: a kernel file handle
@@ -78,18 +70,10 @@ struct FileHandle {
   // which never has this problem.
   static absl::StatusOr<FileHandle> FromFd(const FileDescriptor &fd);
 
-  // Builds a FileHandle for the directory entry `name` inside `dirfd`. If
-  // `name` names a symlink, the handle refers to the symlink itself, not
-  // its target (name_to_handle_at is called without AT_SYMLINK_FOLLOW).
-  //
-  // Device identity is established without needing an fd on `name` itself
-  // unless it turns out to be a mount point: only a directory can be a
-  // mount point or (for Btrfs) a sub-volume boundary, so any non-directory
-  // entry necessarily lives on the same filesystem as `dirfd`. This checks
-  // that cheaply by comparing `dirfd`'s and the entry's statx mount ids,
-  // and only opens the entry itself (O_PATH|O_DIRECTORY|O_NOFOLLOW, so it
-  // must be a directory) to call GetDeviceId on it when the mount ids
-  // actually differ.
+  // Builds a FileHandle for the directory entry `name` inside `dirfd`, on
+  // `dirfd`'s filesystem, without an fd on `name` itself. If `name` names a
+  // symlink, the handle refers to the symlink itself, not its target
+  // (name_to_handle_at is called without AT_SYMLINK_FOLLOW).
   static absl::StatusOr<FileHandle> FromDirEntry(const FileDescriptor &dirfd,
                                                  std::string_view name);
 

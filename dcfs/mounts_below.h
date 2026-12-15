@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/functional/function_ref.h"
@@ -63,13 +64,14 @@ std::vector<std::string> MountPointsBelow(std::string_view mountinfo,
 // 11.5). False if the mount is not listed or the line is malformed.
 bool ForcedReadOnlyIn(std::string_view mountinfo, uint64_t mount_id);
 
-// ForcedReadOnlyIn for the mount `fd` is on, in this process's mount
-// namespace.
-absl::StatusOr<bool> ForcedReadOnly(const FileDescriptor &fd);
+class HeldSourceMount;
+
+// ForcedReadOnlyIn for SOURCE's own mount, in this process's mount namespace.
+absl::StatusOr<bool> ForcedReadOnly(const HeldSourceMount &source);
 
 // FailedPrecondition, with the reason and what to do, if ForcedReadOnly says
-// so for `fd`; OK otherwise. `source` is the user's SOURCE, for the message.
-absl::Status RefuseIfForcedReadOnly(const FileDescriptor &fd,
+// so for `held`; OK otherwise. `source` is the user's SOURCE, for the message.
+absl::Status RefuseIfForcedReadOnly(const HeldSourceMount &held,
                                     std::string_view source);
 
 // What dcfs learned of a filesystem's stack depth: the kernel's
@@ -110,9 +112,27 @@ using MountIdOfPath =
 StackDepth StackDepthIn(std::string_view mountinfo, uint64_t mount_id,
                         MountIdOfPath mount_id_of);
 
-// StackDepthIn for the mount `fd` is on, in this process's mount namespace,
+// StackDepthIn for SOURCE's own mount, in this process's mount namespace,
 // with each layer path resolved by statx(2).
-absl::StatusOr<StackDepth> BackingStackDepth(const FileDescriptor &fd);
+absl::StatusOr<StackDepth> BackingStackDepth(const HeldSourceMount &source);
+
+// A descriptor of SOURCE opened on SOURCE's own mount, which dcfs holds while
+// it runs so that the mount stays busy: an umount of it fails with EBUSY,
+// which the clone dcfs reads through would not make it
+// (kernel_facts_clone_test.cc, C5). Its mount is in this process's
+// mountinfo and the clone's is not (C3), so only it may be read there: by
+// ForcedReadOnly and BackingStackDepth, its only uses.
+class HeldSourceMount {
+ public:
+  explicit HeldSourceMount(FileDescriptor fd) : fd_(std::move(fd)) {}
+
+ private:
+  friend absl::StatusOr<bool> ForcedReadOnly(const HeldSourceMount &source);
+  friend absl::StatusOr<StackDepth> BackingStackDepth(
+      const HeldSourceMount &source);
+
+  FileDescriptor fd_;
+};
 
 }  // namespace dcfs
 

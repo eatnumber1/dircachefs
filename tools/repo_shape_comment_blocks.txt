@@ -18,7 +18,7 @@ dcfs/dir_cache_fs.cc 7
 dcfs/dir_cache_fs.h 7
 dcfs/dir_cache_fs_test.cc 4
 dcfs/escape.h 1
-dcfs/file_handle.h 2
+dcfs/file_handle.h 1
 dcfs/main.cc 1
 dcfs/metadata_cache.cc 2
 dcfs/metadata_cache.h 12
@@ -40,7 +40,7 @@ test/qemu/guest/casefold_tune_oops.sh 1
 test/qemu/guest/copy.sh 1
 test/qemu/guest/crash.sh 1
 test/qemu/guest/crashed_daemon_test.cc 1
-test/qemu/guest/create.sh 2
+test/qemu/guest/create.sh 1
 test/qemu/guest/credentials.sh 1
 test/qemu/guest/destroy.sh 1
 test/qemu/guest/enospc_backing.sh 1
@@ -71,7 +71,7 @@ test/qemu/guest/pjdfstest.sh 2
 test/qemu/guest/power.sh 1
 test/qemu/guest/quiet_kernel.sh 1
 test/qemu/guest/readdir_boundary.sh 2
-test/qemu/guest/readonly.sh 2
+test/qemu/guest/readonly.sh 1
 test/qemu/guest/release_leak.sh 1
 test/qemu/guest/removed_test.cc 1
 test/qemu/guest/rename.sh 1

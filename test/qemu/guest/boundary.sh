@@ -1,7 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-# dcfs step 23.5 (Phase 15's decision 3, pulled forward): a mount point or
-# btrfs subvolume below the source is presented as a stub directory.
+# dcfs step 23.5 (Phase 15's decision 3, pulled forward): a btrfs
+# subvolume below the source is presented as a stub directory. (A mount
+# below the source is not seen at all: dcfs reads the source through a
+# clone of its mount without the mounts below it; readonly.sh's covered-*.)
 #
 # The stub is listed by readdir, a lookup of it succeeds (a directory with
 # the boundary root's mode, owner and times, and a nodeid -- shown as its
@@ -15,9 +17,7 @@
 # nothing reaches the filesystem on the other side of the boundary or the
 # directory it covers.
 #
-# The boundary appears while dcfs runs (a mount below the source at startup
-# makes dcfs refuse to start; see readonly.sh): vdc mounted below the
-# source on every backing filesystem, and on btrfs also a subvolume.
+# The subvolume appears while dcfs runs, on btrfs only.
 #
 # Run as /tests/boundary.sh by guest/init when booted with
 # dcfs_test=boundary.sh; prints one "TEST ... PASS/FAIL" line per check
@@ -52,7 +52,6 @@ cleanup() {
 		kill "$DAEMON_PID" 2>/dev/null || true
 		wait "$DAEMON_PID" 2>/dev/null || true
 	fi
-	umount /src/d/mp 2>/dev/null || true
 }
 trap cleanup EXIT
 
@@ -180,9 +179,8 @@ log_once() {
 mount /dev/vdb /src
 FSTYPE=$(backing_fstype "$SRC")
 echo data >/src/f
-# Never listed through dcfs before the boundaries appear in it.
-mkdir /src/d /src/d/mp
-echo covered >/src/d/mp/covered
+# Never listed through dcfs before the boundary appears in it.
+mkdir /src/d
 sync
 
 mkdir -p /cache /mnt
@@ -194,9 +192,6 @@ else
 fi
 stat "$MNT/f" >/dev/null
 
-mount /dev/vdc /src/d/mp
-chmod 751 /src/d/mp
-echo inner >/src/d/mp/inner
 subvol=0
 if [ "$FSTYPE" = btrfs ]; then
 	if "$TESTUTIL" btrfs-subvol-create /src/d/subvol >/tmp/subvol.out 2>&1; then
@@ -209,39 +204,32 @@ if [ "$FSTYPE" = btrfs ]; then
 fi
 sync
 
-check_stub mount d mp
 if [ "$subvol" -eq 1 ]; then
 	check_stub subvol d subvol
+	log_once subvol-refusal-logged-once "$LOG1" "refusing to cache subvol"
+	log_once subvol-enotsup-logged-once "$LOG1" "inside the boundary stub subvol"
+	# The stub's own NFS handle, decoded after the restart below.
+	STUB_HANDLE=$(/bin/fhtest handle "$MNT/d/subvol" 2>&1)
 else
 	skip subvol "backing filesystem is $FSTYPE, not btrfs"
 fi
 
-log_once mount-refusal-logged-once "$LOG1" "refusing to cache mp"
-log_once mount-enotsup-logged-once "$LOG1" "inside the boundary stub mp"
-if [ "$subvol" -eq 1 ]; then
-	log_once subvol-refusal-logged-once "$LOG1" "refusing to cache subvol"
-	log_once subvol-enotsup-logged-once "$LOG1" "inside the boundary stub subvol"
-fi
+# --- after a restart: the same stub, from the cache --------------------------
 
-# --- after a restart: the same stubs, from the cache -------------------------
-#
-# dcfs refuses to start with a mount below the source, so vdc goes first.
-# The cached stub stays (nothing relists d), as any cached entry stays
-# after a change behind dcfs's back; the subvolume on btrfs is still there.
-
-umount /src/d/mp
 if restart_daemon restart "$LOG2"; then
-	ino=$(stat -c %i "$MNT/d/mp" 2>&1)
-	if [ "$ino" = "$STUB_INO_mount" ]; then
-		pass restart-same-ino
+	# handle-boundary-stub-decodes: the new mount's kernel holds no inode,
+	# so the decode is LOOKUP(stub, "."): the stub, which then refuses to be
+	# opened as a directory (EOPNOTSUPP, not ESTALE).
+	if [ "$subvol" -eq 1 ]; then
+		set -- $STUB_HANDLE
+		out=$(/bin/fhtest open "$MNT" "$1" "${3:-}" 2>&1)
+		case "$out" in
+		*EOPNOTSUPP*) pass handle-boundary-stub-decodes ;;
+		*) fail handle-boundary-stub-decodes "$STUB_HANDLE -> '$out'" ;;
+		esac
 	else
-		fail restart-same-ino "before $STUB_INO_mount, after $ino"
+		skip handle-boundary-stub-decodes "backing filesystem is $FSTYPE, not btrfs"
 	fi
-	case " $(ls -a "$MNT/d" | tr '\n' ' ') " in
-	*" mp "*) pass restart-listed ;;
-	*) fail restart-listed "$(ls -a "$MNT/d")" ;;
-	esac
-	expect_fail restart-ls-inside "ot supported" ls "$MNT/d/mp/"
 	if [ "$subvol" -eq 1 ]; then
 		ino=$(stat -c %i "$MNT/d/subvol" 2>&1)
 		if [ "$ino" = "$STUB_INO_subvol" ]; then
@@ -256,13 +244,6 @@ if restart_daemon restart "$LOG2"; then
 	else
 		pass restart-from-cache
 	fi
-fi
-
-# The covered directory's own entry is never served.
-if [ -e "$MNT/d/mp/covered" ]; then
-	fail covered-hidden "$MNT/d/mp/covered is visible"
-else
-	pass covered-hidden
 fi
 
 exit "$FAILED"

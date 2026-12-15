@@ -180,6 +180,24 @@ TEST_F(StraceLibTest, EverySyscallIsClassified) {
                  "syncfs(backing)\n"));
 }
 
+// dcfs reads SOURCE through a clone of its mount, whose objects strace -y
+// shows from the clone's root: a descriptor with an absolute path that is not
+// the cache's, /proc's or /dev's is a backing one.
+TEST_F(StraceLibTest, ADescriptorOfTheCloneIsBacking) {
+  Write("clone",
+        "520   getdents64(13</d1>, 0x5500, 32768) = 0\n"
+        "520   fstatfs(14</>, {f_type=EXT2_SUPER_MAGIC}) = 0\n"
+        "520   fstat(15</cache/dcfs.db>, {st_mode=S_IFREG}) = 0\n"
+        "520   close(16</dev/null>) = 0\n"
+        "520   close(17<pipe:[7]>) = 0\n");
+  EXPECT_THAT(Run("strace_reduce /src/t /cache <clone"),
+              Eq("getdents64(backing)\n"
+                 "fstatfs(backing)\n"
+                 "fstat(cache)\n"
+                 "close(other)\n"
+                 "close(other)\n"));
+}
+
 TEST_F(StraceLibTest, BackingProcfdAndOtherLinesAreKeptTheRestDropped) {
   EXPECT_THAT(Run("strace_reduce /src/t /cache <raw | strace_backing"),
               Eq("openat(backing)\n"

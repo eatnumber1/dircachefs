@@ -71,7 +71,7 @@ test/qemu/guest/casefold_tune_oops.sh 1
 test/qemu/guest/copy.sh 2
 test/qemu/guest/cost_lib.sh 1
 test/qemu/guest/crash.sh 2
-test/qemu/guest/create.sh 3
+test/qemu/guest/create.sh 1
 test/qemu/guest/credentials.sh 3
 test/qemu/guest/destroy.sh 1
 test/qemu/guest/enospc_backing.sh 1
@@ -86,7 +86,7 @@ test/qemu/guest/fault_power.sh 12
 test/qemu/guest/fault_recover.sh 2
 test/qemu/guest/fault_selftest.sh 1
 test/qemu/guest/fault_shutdown.sh 3
-test/qemu/guest/handles.sh 3
+test/qemu/guest/handles.sh 1
 test/qemu/guest/idle.sh 2
 test/qemu/guest/invariant_checks_on.sh 1
 test/qemu/guest/kernel_bug_repro.sh 1
@@ -96,7 +96,7 @@ test/qemu/guest/lifecycle.sh 1
 test/qemu/guest/memory.sh 1
 test/qemu/guest/mount_dcfs.sh 7
 test/qemu/guest/mount_dcfs_systemd.sh 5
-test/qemu/guest/nfs.sh 6
+test/qemu/guest/nfs.sh 4
 test/qemu/guest/noisy_kernel.sh 1
 test/qemu/guest/passthrough.sh 4
 test/qemu/guest/pjdfstest.sh 6
@@ -106,9 +106,9 @@ test/qemu/guest/ram_disks.sh 1
 test/qemu/guest/ram_disks_lib.sh 1
 test/qemu/guest/ramdisk_lib.sh 1
 test/qemu/guest/readdir_boundary.sh 1
-test/qemu/guest/readonly.sh 6
+test/qemu/guest/readonly.sh 3
 test/qemu/guest/release_leak.sh 3
-test/qemu/guest/rename.sh 3
+test/qemu/guest/rename.sh 1
 test/qemu/guest/request_counts.sh 1
 test/qemu/guest/request_lib.sh 1
 test/qemu/guest/setattr.sh 1
@@ -123,7 +123,7 @@ test/qemu/guest/stress_lib.sh 1
 test/qemu/guest/syscall_traces.sh 6
 test/qemu/guest/systemd_install.sh 1
 test/qemu/guest/systemd_run.sh 1
-test/qemu/guest/write.sh 10
+test/qemu/guest/write.sh 8
 test/qemu/guest/xfstests.sh 4
 test/qemu/guest/xfstests_lib.sh 1
 test/qemu/guest_syntax_test.sh 1

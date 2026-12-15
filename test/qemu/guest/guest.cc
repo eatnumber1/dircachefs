@@ -229,7 +229,11 @@ DcfsMount::~DcfsMount() {
 
 absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
     MountSpec spec) {
-  std::string options = absl::StrCat("dcfs.cache_db=", spec.cache_db,
+  // A path as the daemon sees it: below its root, if it has one.
+  auto inside = [&spec](const std::string &path) {
+    return std::string(absl::StripPrefix(path, spec.root));
+  };
+  std::string options = absl::StrCat("dcfs.cache_db=", inside(spec.cache_db),
                                      spec.foreground ? ",dcfs.foreground" : "");
   for (const std::string &flag : spec.flags) {
     absl::StrAppend(&options, ",dcfs.", flag);
@@ -238,8 +242,8 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
   if (argv.empty()) argv.emplace_back("mount.dcfs");
   argv.emplace_back("-o");
   argv.push_back(std::move(options));
-  argv.push_back(spec.source);
-  argv.push_back(spec.mountpoint);
+  argv.push_back(inside(spec.source));
+  argv.push_back(inside(spec.mountpoint));
   std::string program =
       spec.run_under.empty() ? std::string(kDcfsBinary) : spec.run_under[0];
 
@@ -251,7 +255,9 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Spawn(
   ASSIGN_OR_RETURN(pid_t pid, syscalls::fork());
   if (pid == 0) {
     if (!syscalls::dup2(log, STDOUT_FILENO).ok() ||
-        !syscalls::dup2(log, STDERR_FILENO).ok()) {
+        !syscalls::dup2(log, STDERR_FILENO).ok() ||
+        (!spec.root.empty() &&
+         (!syscalls::chroot(spec.root).ok() || !syscalls::chdir("/").ok()))) {
       syscalls::_exit(kExitSetupFailed);
     }
     syscalls::execv(program, argv).IgnoreError();

@@ -6,11 +6,11 @@
 # Builds a tree on vdb, mounts dcfs over it, and exercises every
 # create-family op *through* dcfs (never directly against /src, except to
 # confirm the backing side agrees): mkdir (plain, nested, EEXIST,
-# ENOENT-missing-parent, and refused by a mount/subvolume boundary -- see
+# ENOENT-missing-parent, and refused by a btrfs subvolume boundary -- see
 # below), create via a shell redirect (content, size right after close,
 # O_EXCL/noclobber -> EEXIST), mknod (a FIFO; a regular file is Create, not
 # mknod -- busybox mknod cannot make one), symlink (resolving and dangling),
-# link (nlink/inode agreement, and ENOTSUP into a boundary stub). Each check
+# link (nlink/inode agreement). Each check
 # compares /src and /mnt directly. Finally, a full metadata pass over the
 # whole tree -- with the page/dentry/inode caches dropped first -- causes
 # *zero* additional block reads on the backing device (RecordNewChild/
@@ -18,15 +18,6 @@
 # subsequent stat should never touch the backing filesystem again), and this
 # stays true after killing and restarting the daemon against the same cache
 # database.
-#
-# Also step 4.8's runtime submount refusal (amendment 12), using vdc as a
-# second filesystem mounted below the source after dcfs starts: the
-# boundary is a stub directory (step 23.5), so creating its name fails
-# with EEXIST and creating anything inside it with ENOTSUP (see
-# mkdir-boundary-refused/link-into-boundary below) -- see README's
-# Limitations and dcfs/backing.cc's ProbeChild/PopulateDirectory.
-# (The startup-refusal half of amendment 12 is exercised once, in
-# readonly.sh.)
 #
 # Uses only busybox applets/options (verified against the exact busybox
 # baked into the initramfs: `busybox --list`, `busybox <applet> --help`) --
@@ -140,11 +131,8 @@ run_pass() {
 
 "$TESTUTIL" mount-long-commit /dev/vdb /src || fail setup /src
 FSTYPE=$(backing_fstype "$SRC")
-# "d" is for mkdir-boundary-refused/link-into-boundary below: it must never be
-# listed through dcfs before vdc is mounted under it at runtime.
-mkdir -p /src/d
-# "d2" is for btrfs-subvol-boundary-refused below (btrfs only): same
-# never-listed-before-the-boundary-appears requirement as "d" above.
+# "d2" is for btrfs-subvol-boundary-refused below (btrfs only): it must never
+# be listed through dcfs before the subvolume is created in it.
 [ "$FSTYPE" = btrfs ] && mkdir -p /src/d2
 sync
 
@@ -294,50 +282,15 @@ else
 	fail link "ln failed"
 fi
 
-# --- mkdir-boundary-refused / link-into-boundary: create-family ops refused --
-# --- mount/subvolume boundary discovered at runtime (amendment 12) --------
-#
-# vdc is mounted below the source (under "d", never listed through dcfs
-# before this point -- see readonly.sh's boundary-* checks for why that
-# ordering matters) after dcfs is already running. The kernel's own VFS
-# always looks a create-family op's target name up first, so: the stub's
-# own name exists (EEXIST, without dcfs's Mkdir running), and a name inside
-# it is looked up in the stub, which refuses it (ENOTSUP, without dcfs's
-# Link running; `ln f1 d/mp` links into the directory mp).
-mkdir /src/d/mp
-"$TESTUTIL" mount-long-commit /dev/vdc /src/d/mp || fail setup mp
-expect_fail mkdir-boundary-refused "File exists" mkdir "$MNT/d/mp"
-expect_fail link-into-boundary "ot supported" ln "$MNT/f1" "$MNT/d/mp"
-listing=$(ls -1 "$MNT/d" 2>&1)
-case "$listing" in
-*mp*) pass boundary-listed-as-stub ;;
-*) fail boundary-listed-as-stub "mp missing from /mnt/d: $listing" ;;
-esac
-errors=$(grep -c "refusing to cache mp" "$LOG1")
-if [ "$errors" -eq 1 ]; then
-	pass boundary-error-logged-once
-else
-	fail boundary-error-logged-once "want 1 ERROR line, got $errors"
-fi
-umount /src/d/mp
-
 # --- btrfs-subvol-boundary-refused: a btrfs subvolume created directly ----
-# --- under the source, at runtime, is refused exactly like a real mount ---
-# --- boundary (amendment 12) -----------------------------------------------
+# --- under the source, at runtime, is refused (amendment 12) ---------------
 #
-# btrfs subvolumes are not separate entries in /proc/self/mountinfo, so
-# dcfs's startup check (MountsBelow, which only sees real mounts) cannot
-# refuse a pre-existing subvolume under --source at startup -- see
-# README's Limitations, which documents this gap explicitly. What dcfs
-# *does* catch is the same runtime boundary check used for a real
-# mount (backing::IsBoundary): a btrfs subvolume's root directory reports a
-# different st_dev than its parent (a documented btrfs quirk -- each
-# subvolume gets its own pseudo-device number for POSIX compliance, even
-# though it is not a separate block device or mount), so ProbeChild refuses
-# it exactly as it would a real submount, with no dcfs code path specific
-# to btrfs at all. "d2" (btrfs only; see above) is never listed through
-# dcfs before the subvolume is created in it, same ordering requirement as
-# "d"/"mp" above.
+# A btrfs subvolume's root directory reports a different st_dev than its
+# parent (each subvolume gets its own pseudo-device number, though it is
+# not a separate block device or mount), so ProbeChild refuses it
+# (backing::IsBoundary), with no dcfs code path specific to btrfs. "d2"
+# (btrfs only; see above) is never listed through dcfs before the
+# subvolume is created in it.
 if [ "$FSTYPE" = btrfs ]; then
 	if "$TESTUTIL" btrfs-subvol-create /src/d2/subvol >/tmp/subvol_create.out 2>&1; then
 		expect_fail btrfs-subvol-boundary-refused "ot supported" mkdir "$MNT/d2/subvol/x"
@@ -365,14 +318,12 @@ else
 fi
 
 # --- listing-matches: everything created above agrees between /src/ and
-# /mnt -- "d" (and, on btrfs, "d2") is excluded: see readonly.sh's
-# identity-checks comment on why /src/d and the cached /mnt/d deliberately
-# diverge after the checks above; "d2" diverges the same way, only on
-# btrfs.
+# /mnt -- on btrfs "d2" is excluded: its subvolume is a stub through dcfs
+# and a directory with contents in /src.
 # -----------------------------------------------------------------------
 
-find /src \( -path /src/d -o -path /src/d2 \) -prune -o -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/src_stat.txt
-find /mnt \( -path /mnt/d -o -path /mnt/d2 \) -prune -o -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/mnt_stat.txt
+find /src -path /src/d2 -prune -o -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/src_stat.txt
+find /mnt -path /mnt/d2 -prune -o -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/mnt_stat.txt
 normalize_stat /tmp/src_stat.txt "$SRC" | sort >/tmp/src_stat_norm.txt
 normalize_stat /tmp/mnt_stat.txt "$MNT" | sort >/tmp/mnt_stat_norm.txt
 set -- $(md5sum /tmp/src_stat_norm.txt)

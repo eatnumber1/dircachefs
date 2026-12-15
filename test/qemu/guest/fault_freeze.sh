@@ -269,13 +269,8 @@ check_held() {
 	PROBE_WAIT=10
 	probe "$ch_name" sh -c "$ch_cmd"
 	ch_pid=$PROBE_PID
-	# Held in a syscall on the backing filesystem: a descriptor under $SRC, or
-	# "/" (the backing filesystem's root, which dcfs reaches an object by).
-	if [ "$PROBE" = blocked ] && fd_blocked "$DAEMON_PID" "" &&
-		case "$(fd_where "$DAEMON_PID")" in
-		*"fd -> $SRC"* | *"fd -> /") true ;;
-		*) false ;;
-		esac; then
+	# Held in a syscall on a descriptor of the backing filesystem (fd_on).
+	if [ "$PROBE" = blocked ] && fd_blocked "$DAEMON_PID" "$SRC"; then
 		pass "$ch_name-blocks"
 	else
 		fail "$ch_name-blocks" "the mutation did not block on a frozen filesystem ($PROBE; $(fd_where "$DAEMON_PID"))"

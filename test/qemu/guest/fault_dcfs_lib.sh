@@ -146,23 +146,20 @@ fd_thaw() {
   "$TESTUTIL" fsfreeze "$fd_dir" thaw
 }
 
-# fd_blocked PID [PREFIX]: the process PID (/proc/PID/status and syscall are
+# fd_blocked PID [DIR]: the process PID (/proc/PID/status and syscall are
 # the main thread's: a request held in another thread is not seen) is held by a
-# freeze: in
-# uninterruptible sleep (state D) in a syscall whose descriptor names a path
-# under PREFIX (if given), on three looks 0.2 s apart (a single look is not
-# enough: a syncfs or an fsync waiting for its I/O is in state D for a few
-# milliseconds too). The 10 s it gives up after is a guard against a hang, not
-# a wait the test relies on: a held daemon is found within the first looks.
+# freeze: in uninterruptible sleep (state D) in a syscall whose descriptor is
+# on DIR's filesystem (if given; fd_on), on three looks 0.2 s apart (a single
+# look is not enough: a syncfs or an fsync waiting for its I/O is in state D
+# for a few milliseconds too). The 10 s it gives up after is a guard against
+# a hang, not a wait the test relies on: a held daemon is found within the
+# first looks.
 fd_blocked() {
   fb_n=0
   fb_seen=0
   while [ "$fb_n" -lt 50 ]; do
     if grep -q '^State:.*D (disk sleep)' "/proc/$1/status" 2>/dev/null &&
-      case "$(fd_where "$1")" in
-      *"fd -> $2"*) true ;;
-      *) false ;;
-      esac; then
+      { [ -z "$2" ] || fd_on "$1" "$2"; }; then
       fb_seen=$((fb_seen + 1))
       [ "$fb_seen" -ge 3 ] && return 0
     else
@@ -174,13 +171,24 @@ fd_blocked() {
   return 1
 }
 
+# fd_fd PID: the descriptor PID's current syscall names (its first argument,
+# which /proc/PID/syscall prints in hex or decimal).
+fd_fd() { echo $(($(cut -d' ' -f2 "/proc/$1/syscall" 2>/dev/null))); }
+
+# fd_on PID DIR: whether that descriptor is on DIR's filesystem, by device:
+# dcfs reaches the backing tree through a clone of SOURCE's mount, whose
+# descriptors /proc shows from the clone's root, not by a path under SOURCE
+# (backing::CloneSource).
+fd_on() {
+  [ "$(stat -L -c %d "/proc/$1/fd/$(fd_fd "$1")" 2>/dev/null)" = \
+    "$(stat -c %d "$2")" ]
+}
+
 # fd_where PID: what PID is blocked in, "<syscall number> -> <path of the
 # descriptor it names>" (informational: which write a freeze is holding).
 fd_where() {
-  fw_sys=$(cut -d' ' -f1,2 "/proc/$1/syscall" 2>/dev/null)
-  fw_fd=$(echo "$fw_sys" | cut -d' ' -f2)
-  [ "${fw_fd#0x}" != "$fw_fd" ] && fw_fd=$((fw_fd))
-  echo "syscall ${fw_sys%% *}, fd -> $(readlink "/proc/$1/fd/$fw_fd" 2>/dev/null)"
+  echo "syscall $(cut -d' ' -f1 "/proc/$1/syscall" 2>/dev/null)," \
+    "fd -> $(readlink "/proc/$1/fd/$(fd_fd "$1")" 2>/dev/null)"
 }
 
 fd_recovered() {

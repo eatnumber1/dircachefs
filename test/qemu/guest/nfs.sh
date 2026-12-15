@@ -48,16 +48,6 @@
 #     ("Stale file handle"), not merely "some error". A brand new mount and
 #     `cat` afterwards must still work fine against the cold cache.
 #
-# Also step 4.8's runtime submount refusal (amendment 12), using vdc as a
-# second filesystem mounted below the source after dcfs starts: this is the
-# one script that can show the refusal is transparent through a real NFS
-# re-export, not just local FUSE access. `exportfs`'s crossmnt option is
-# left on (it is what would make a submount visible to an NFS client
-# without a second export) specifically to demonstrate that it is now
-# inert: dcfs itself never crosses the boundary, so there is nothing left
-# for crossmnt to reveal (nfs-boundary-* below). (The startup-refusal half
-# of amendment 12 is exercised once, in readonly.sh.)
-#
 # Run as /tests/nfs.sh (chrooted; see guest/init) when booted with
 # dcfs_test=nfs.sh; prints one "TEST ... PASS/FAIL" line per check and
 # exits nonzero if any check failed.
@@ -230,10 +220,8 @@ normalize_stat() {
 	done <"$file"
 }
 
-# "d" is excluded: it exists only to host the nfs-boundary-* checks below,
-# and by design diverges between /src (real, once vdc is unmounted) and the
-# view through dcfs (where "mp" stays a stub: see the boundary-* checks) --
-# see readonly.sh's identity-checks comment for the full explanation.
+# "d" is left out: on btrfs it holds the subvolume of nfs-boundary-*, a
+# stub through dcfs and a directory with a file in /src.
 find_stat_tree() {
 	root=$1
 	fmt=$2
@@ -282,12 +270,13 @@ mount /dev/vdb /src
 populate_tree /src
 printf '%s' "$A_CONTENT" >/src/a.txt
 dd if=/dev/urandom of=/src/content.bin bs=1M count=4 2>/dev/null
-# "d" is for nfs-boundary-* below: it must never be listed through dcfs
-# before vdc is mounted under it at runtime.
-mkdir -p /src/d
 sync
 set -- $(md5sum /src/content.bin)
 src_content_md5=$1
+
+FSTYPE=$(backing_fstype "$SRC")
+[ "$FSTYPE" = btrfs ] && mkdir /src/d
+sync
 
 # --- mount dcfs -------------------------------------------------------------
 
@@ -299,22 +288,12 @@ else
 	exit "$FAILED"
 fi
 
-# --- nfs-boundary-*: a filesystem mounted below the source at runtime -----
-# --- is refused locally (amendment 12) before it is ever exported --------
-
-mkdir /src/d/mp
-mount /dev/vdc /src/d/mp
-echo inside >/src/d/mp/inside
-listing=$(ls -1 "$MNT/d" 2>&1)
-case "$listing" in
-*mp*) pass boundary-listed-as-stub ;;
-*) fail boundary-listed-as-stub "mp missing from /mnt/d: $listing" ;;
-esac
-errors=$(grep -c "refusing to cache mp" "$LOG1")
-if [ "$errors" -eq 1 ]; then
-	pass boundary-error-logged-once
-else
-	fail boundary-error-logged-once "want 1 ERROR line, got $errors"
+# A btrfs subvolume made below the source while dcfs runs is a stub
+# directory (nfs-boundary-* below; boundary.sh has the rest). "d" was made
+# before the start and is not listed through dcfs before the subvolume.
+if [ "$FSTYPE" = btrfs ]; then
+	"$TESTUTIL" btrfs-subvol-create /src/d/subvol || fail setup subvol
+	echo inside >/src/d/subvol/inside
 fi
 
 # --- export dcfs over NFSv4, loopback --------------------------------------
@@ -421,26 +400,23 @@ else
 	exit "$FAILED"
 fi
 
-# --- nfs-boundary-crossmnt: crossmnt (enabled in the exportfs call above)
-# reveals nothing behind "mp", since dcfs itself refuses to cross into it
-# (see boundary-* above; it is a stub directory, step 23.5, in the same
-# FUSE mount, so there is no mount for crossmnt to cross) -- the whole
-# point of amendment 12: identity stays local to dcfs's own st_dev
-# regardless of what an NFS export option asks for. Only "listed" and
-# "nothing inside readable" are asserted; the specific error an NFS client
-# sees for a server-side ENOTSUP is nfsd's own errno -> NFS status mapping
-# (nfserrno()).
-nfs_listing=$(ls -1 "$NFS/d" 2>&1)
-case "$nfs_listing" in
-*mp*) pass nfs-boundary-listed-as-stub ;;
-*) fail nfs-boundary-listed-as-stub "mp missing from $NFS/d: $nfs_listing" ;;
-esac
-if cat "$NFS/d/mp/inside" >/dev/null 2>&1; then
-	fail nfs-boundary-inside-fails "reading $NFS/d/mp/inside succeeded"
+# --- nfs-boundary-*: nothing behind the subvolume's stub is readable
+# through the export; the error the client sees is nfsd's mapping of
+# ENOTSUP (nfserrno()), so only the failure is asserted.
+if [ "$FSTYPE" = btrfs ]; then
+	case "$(ls -1 "$NFS/d" 2>&1)" in
+	*subvol*) pass nfs-boundary-listed-as-stub ;;
+	*) fail nfs-boundary-listed-as-stub "$(ls -1 "$NFS/d" 2>&1)" ;;
+	esac
+	if cat "$NFS/d/subvol/inside" >/dev/null 2>&1; then
+		fail nfs-boundary-inside-fails "reading $NFS/d/subvol/inside succeeded"
+	else
+		pass nfs-boundary-inside-fails
+	fi
 else
-	pass nfs-boundary-inside-fails
+	skip nfs-boundary-listed-as-stub "backing filesystem is $FSTYPE, not btrfs"
+	skip nfs-boundary-inside-fails "backing filesystem is $FSTYPE, not btrfs"
 fi
-umount /src/d/mp
 
 # --- nfs-listing-matches: /src vs /nfs -------------------------------------
 

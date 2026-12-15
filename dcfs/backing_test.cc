@@ -29,6 +29,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/log_severity.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/scoped_mock_log.h"
@@ -44,6 +45,7 @@
 #include "absl/strings/strip.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
 #include "dcfs/device_id.h"
@@ -1345,6 +1347,122 @@ TEST_F(StoppedExt4Test, ASyncPointKeepsTheDirtySetAndTheRunEndsUnclean) {
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
 }
 
+// --- The clone of SOURCE (CloneSource) -------------------------------------
+
+// What a caller's place is: its mount namespace's /proc inode, its root's
+// device and inode, and its working directory.
+struct Place {
+  ino_t ns = 0;
+  dev_t root_dev = 0;
+  ino_t root_ino = 0;
+  std::string cwd;
+  friend bool operator==(const Place &, const Place &) = default;
+};
+absl::StatusOr<Place> Here() {
+  ASSIGN_OR_RETURN(struct stat ns,
+                   Fstatat(DirFd::Cwd(), "/proc/thread-self/ns/mnt"));
+  ASSIGN_OR_RETURN(struct stat root, Fstatat(DirFd::Cwd(), "/"));
+  ASSIGN_OR_RETURN(std::string cwd, syscalls::getcwd());
+  return Place{.ns = ns.st_ino,
+               .root_dev = root.st_dev,
+               .root_ino = root.st_ino,
+               .cwd = std::move(cwd)};
+}
+
+// The clone shows the directory a mount below the source covers, not the
+// mount: its own file and not the mount's, on the source's filesystem.
+TEST_F(BackingTest, TheCloneServesTheDirectoryAMountBelowCovers) {
+  ASSERT_THAT(Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  WriteFile(Path("mp/covered"), "covered");
+  ASSERT_THAT(Mount("tmpfs", Path("mp"), "tmpfs", 0, nullptr), IsOk());
+  absl::Cleanup unmount = [this] {
+    EXPECT_THAT(Umount2(Path("mp"), 0), IsOk());
+  };
+  WriteFile(Path("mp/on_tmpfs"), "on tmpfs");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
+                       Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneSource(source));
+  EXPECT_THAT(Fstatat(clone, "mp/covered"), IsOk());
+  EXPECT_THAT(Fstatat(clone, "mp/on_tmpfs"),
+              StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_OK_AND_ASSIGN(struct stat at_source, Fstat(source));
+  ASSERT_OK_AND_ASSIGN(struct stat mp, Fstatat(clone, "mp"));
+  EXPECT_EQ(mp.st_dev, at_source.st_dev);
+}
+
+// CloneSource entered a mount namespace of its own and came back: the
+// caller's namespace (its /proc inode), root and working directory are the
+// ones it had (formal/ident.tla, HostMountsKept).
+TEST_F(BackingTest, TheCallerKeepsItsMountNamespace) {
+  ASSERT_OK_AND_ASSIGN(Place before, Here());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
+                       Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(CloneSource(source), IsOk());
+  EXPECT_THAT(Here(), IsOkAndHolds(before));
+}
+
+// SOURCE covered by a mount after dcfs opened it: its path now names the
+// mount's root, another directory, so the clone is refused rather than made
+// of what covers it.
+TEST_F(BackingTest, ACloneOfACoveredSourceIsRefused) {
+  ASSERT_THAT(Mkdirat(DirFd::Cwd(), Path("covered"), 0755), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor source,
+      Openat(DirFd::Cwd(), Path("covered"), O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(Mount("tmpfs", Path("covered"), "tmpfs", 0, nullptr), IsOk());
+  absl::Cleanup unmount = [this] {
+    EXPECT_THAT(Umount2(Path("covered"), 0), IsOk());
+  };
+  EXPECT_THAT(CloneSource(source),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("not the directory")));
+}
+
+// SOURCE bound read-only over itself after dcfs opened it: the path names
+// the same directory on another mount, whose flags the clone would take; it
+// is refused, naming the flags.
+TEST_F(BackingTest, ACloneOfAReadOnlyBindOverTheSourceIsRefused) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
+                       Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(Mount(source_.c_str(), source_, nullptr, MS_BIND, nullptr),
+              IsOk());
+  absl::Cleanup unmount = [this] { EXPECT_THAT(Umount2(source_, 0), IsOk()); };
+  ASSERT_THAT(Mount(nullptr, source_, nullptr, MS_REMOUNT | MS_BIND | MS_RDONLY,
+                    nullptr),
+              IsOk());
+  EXPECT_THAT(CloneSource(source),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("another mount of SOURCE")));
+}
+
+// The same with a nosymfollow bind (MS_NOSYMFOLLOW, which statvfs shows as
+// ST_NOSYMFOLLOW: fs/statfs.c:flags_by_mnt, Linux v6.18): every per-mount
+// flag tells the mounts apart, not only some.
+TEST_F(BackingTest, ACloneOfANosymfollowBindOverTheSourceIsRefused) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
+                       Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(Mount(source_.c_str(), source_, nullptr, MS_BIND, nullptr),
+              IsOk());
+  absl::Cleanup unmount = [this] { EXPECT_THAT(Umount2(source_, 0), IsOk()); };
+  ASSERT_THAT(Mount(nullptr, source_, nullptr,
+                    MS_REMOUNT | MS_BIND | MS_NOSYMFOLLOW, nullptr),
+              IsOk());
+  EXPECT_THAT(CloneSource(source),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       HasSubstr("another mount of SOURCE")));
+}
+
+// SOURCE removed after dcfs opened it: its path ("... (deleted)") names
+// nothing, the open's ENOENT.
+TEST_F(BackingTest, ACloneOfARemovedSourceFails) {
+  ASSERT_THAT(Mkdirat(DirFd::Cwd(), Path("gone"), 0755), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, Openat(DirFd::Cwd(), Path("gone"),
+                                                     O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(Unlinkat(DirFd::Cwd(), Path("gone"), AT_REMOVEDIR), IsOk());
+  EXPECT_THAT(CloneSource(source), StatusIs(absl::StatusCode::kNotFound));
+}
+
 // --- Runtime boundary refusal (amendment 12) --------------------------------
 //
 // The source tree here (BackingTest::SetUp) lives on the ext4 disk backing
@@ -1960,6 +2078,79 @@ TEST(ProcDirTest, ADefaultProcDirReadsNothing) {
   EXPECT_EQ(ErrnoOf(none.ReadCredentials(me).status()), EBADF);
   EXPECT_EQ(ErrnoOf(none.SharesMyUserNamespace(me).status()), EBADF);
   EXPECT_EQ(ErrnoOf(none.MapsUidAndGid(me, 0, 0).status()), EBADF);
+}
+
+// Without CAP_SYS_ADMIN (here as the overflow uid, "nobody", after
+// setresuid dropped root's) the caller cannot enter a namespace of its own:
+// unshare(2)'s EPERM, and the caller is where it was.
+TEST_F(BackingTest, ACloneWithoutCapSysAdminFails) {
+  constexpr uid_t kNobody = 65534;
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
+                       Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(WaitStatusOfChild([&] {
+                if (!syscalls::setresuid(kNobody, kNobody, kNobody).ok()) {
+                  return kSetupFailed;
+                }
+                absl::StatusOr<FileDescriptor> clone = CloneSource(source);
+                return StatusToErrno(clone.status()) == EPERM ? 0 : 1;
+              }),
+              IsOkAndHolds(0));
+}
+
+// dcfs chrooted at a directory that is no mount's root (russ, 2026-12-15:
+// "Support it"): the clone is made from the new namespace's real root, where
+// "/" is a mount's root (fs/namespace.c:do_change_type needs one, Linux
+// v6.18), and it serves SOURCE; the caller is back in its namespace, at the
+// root and in the working directory it had.
+TEST_F(BackingTest, ACloneUnderARootThatIsNoMountServesTheSource) {
+  for (std::string_view dir : {"root", "root/proc", "root/sub"}) {
+    ASSERT_THAT(Mkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+  }
+  ASSERT_THAT(Mount("proc", Path("root/proc"), "proc", 0, nullptr), IsOk());
+  absl::Cleanup unmount = [this] {
+    EXPECT_THAT(Umount2(Path("root/proc"), 0), IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
+                       Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(WaitStatusOfChild([&] {
+                if (!syscalls::chroot(Path("root")).ok() ||
+                    !syscalls::chdir("/sub").ok()) {
+                  return kSetupFailed;
+                }
+                absl::StatusOr<Place> before = Here();
+                if (!before.ok() || before->cwd != "/sub") return kSetupFailed;
+                absl::StatusOr<FileDescriptor> clone = CloneSource(source);
+                if (!clone.ok() || !Fstatat(*clone, "file").ok()) return 1;
+                absl::StatusOr<Place> after = Here();
+                return after.ok() && *after == *before ? 0 : 2;
+              }),
+              IsOkAndHolds(0));
+}
+
+// /proc mounted only in the chroot, not at the real root of the caller's
+// namespace (the child's own copy, with the real root's /proc unmounted):
+// SOURCE's link is read through the /proc fd directory opened from the
+// chroot, so the clone is made and serves SOURCE.
+TEST_F(BackingTest, ACloneWithProcOnlyInTheChrootServesTheSource) {
+  for (std::string_view dir : {"root", "root/proc"}) {
+    ASSERT_THAT(Mkdirat(DirFd::Cwd(), Path(dir), 0755), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source,
+                       Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+  EXPECT_THAT(
+      WaitStatusOfChild([&] {
+        if (!syscalls::unshare(CLONE_NEWNS).ok() ||
+            !Mount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr).ok() ||
+            !Mount("proc", Path("root/proc"), "proc", 0, nullptr).ok() ||
+            !Umount2("/proc", MNT_DETACH).ok() ||
+            !syscalls::chroot(Path("root")).ok() ||
+            !syscalls::chdir("/").ok()) {
+          return kSetupFailed;
+        }
+        absl::StatusOr<FileDescriptor> clone = CloneSource(source);
+        return clone.ok() && Fstatat(*clone, "file").ok() ? 0 : 1;
+      }),
+      IsOkAndHolds(0));
 }
 
 }  // namespace

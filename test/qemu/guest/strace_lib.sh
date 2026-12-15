@@ -17,7 +17,12 @@
 #     backing   under the source directory ($SRC), or "/": strace -y cannot
 #               name a descriptor of an object opened by handle
 #               (open_by_handle_at gives a disconnected dentry, which
-#               /proc/self/fd shows as "/"), and dcfs never opens "/"
+#               /proc/self/fd shows as "/"), and dcfs never opens "/". Also
+#               any other descriptor whose path is absolute and not the
+#               cache's, /proc's or /dev's: dcfs reads SOURCE through a
+#               clone of its mount, which no mount table reaches, so
+#               /proc/self/fd shows its objects from the clone's root
+#               (fs/d_path.c:__prepend_path, Linux v6.18)
 #     cache     under the cache database's directory
 #     procfd    /proc/<pid>/fd/N or /proc/self/fd/N: how dcfs reaches a
 #               backing object through a descriptor, so a backing call
@@ -145,15 +150,14 @@ strace_reduce() {
 		quoted = ""
 		if (match(line, /"([^"\\]|\\.)*"/))
 			quoted = substr(line, RSTART + 1, RLENGTH - 2)
-		path = ""
-		if (name ~ fdonly) {
-			path = fdpath
-		} else if (substr(quoted, 1, 1) == "/") {
-			path = quoted
-		} else {
-			path = fdpath
-		}
-		kind = (path == "") ? "other" : classify(path)
+		# A descriptor of the clone shows a path from its root (see the header).
+		if (name !~ fdonly && substr(quoted, 1, 1) == "/")
+			kind = classify(quoted)
+		else if (fdpath ~ /^\// && fdpath !~ /^\/(proc|dev)(\/|$)/ &&
+		    !under(fdpath, cache))
+			kind = "backing"
+		else
+			kind = (fdpath == "") ? "other" : classify(fdpath)
 		if (name ~ /^(write|writev)$/ && line ~ /^[a-z_0-9]+\(2</) kind = "log"
 		err = ""
 		if (match(line, / = -1 E[A-Z0-9]+/)) {

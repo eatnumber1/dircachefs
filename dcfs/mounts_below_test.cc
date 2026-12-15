@@ -250,13 +250,14 @@ TEST_F(MountsBelowTest, ForcedReadOnlyReadsTheMountOfADescriptor) {
                              MS_BIND, nullptr),
               IsOk());
   ASSERT_OK_AND_ASSIGN(
-      FileDescriptor bind,
+      FileDescriptor fd,
       backing::Openat(DirFd::Cwd(), Path("plain"), O_RDONLY | O_DIRECTORY));
-  EXPECT_THAT(ForcedReadOnly(bind), IsOkAndHolds(false));
+  HeldSourceMount held(std::move(fd));
+  EXPECT_THAT(ForcedReadOnly(held), IsOkAndHolds(false));
   ASSERT_THAT(backing::Mount("tmpfs", Path("mnt"), "tmpfs",
                              MS_REMOUNT | MS_RDONLY, nullptr),
               IsOk());
-  absl::StatusOr<bool> forced = ForcedReadOnly(bind);
+  absl::StatusOr<bool> forced = ForcedReadOnly(held);
   EXPECT_THAT(backing::Umount2(Path("plain"), MNT_DETACH), IsOk());
   EXPECT_THAT(forced, IsOkAndHolds(true));
 }
@@ -494,7 +495,7 @@ TEST_F(MountsBelowTest, BackingStackDepthFollowsRealOverlays) {
     ASSIGN_OR_RETURN(
         FileDescriptor fd,
         backing::Openat(DirFd::Cwd(), Path(rel), O_RDONLY | O_DIRECTORY));
-    return BackingStackDepth(fd);
+    return BackingStackDepth(HeldSourceMount(std::move(fd)));
   };
   EXPECT_THAT(depth_at("mnt/base"), IsOkAndHolds(Exact(0)));
   ASSERT_THAT(overlay("one", "base"), IsOk());
@@ -527,7 +528,8 @@ TEST_F(MountsBelowTest, BackingStackDepthOfLayersGoneFromView) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
       backing::Openat(DirFd::Cwd(), Path("plain"), O_RDONLY | O_DIRECTORY));
-  EXPECT_THAT(BackingStackDepth(fd), IsOkAndHolds(AtLeast(1)));
+  EXPECT_THAT(BackingStackDepth(HeldSourceMount(std::move(fd))),
+              IsOkAndHolds(AtLeast(1)));
   EXPECT_THAT(backing::Umount2(Path("plain"), MNT_DETACH), IsOk());
 }
 

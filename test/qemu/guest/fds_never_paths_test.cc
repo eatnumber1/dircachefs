@@ -103,6 +103,27 @@ TEST(PathUsesAfterMountTest, ALogWithoutASuccessfulMountIsAnError) {
               StatusIs(absl::StatusCode::kFailedPrecondition));
 }
 
+// A mount(2) that only makes mounts private (backing::CloneSource's, before
+// the FUSE mount) mounts nothing: the paths after it are still startup's.
+TEST(PathUsesAfterMountTest, APropagationChangeIsNotTheMount) {
+  EXPECT_THAT(
+      PathUsesAfterMount(
+          "8 mount(NULL, \"/\", NULL, MS_REC|MS_PRIVATE, NULL) = 0\n"
+          "8 openat(AT_FDCWD, \"/src\", O_RDONLY|O_PATH|O_DIRECTORY) = 4\n"
+          "7 openat(AT_FDCWD, \"/cache/dcfs.db\", O_RDWR) = 5\n"),
+      StatusIs(absl::StatusCode::kFailedPrecondition));
+  EXPECT_THAT(PathUsesAfterMount(absl::StrCat(
+                  "8 mount(NULL, \"/\", NULL, MS_REC|MS_PRIVATE, NULL) = 0\n"
+                  "8 openat(AT_FDCWD, \"/src\", O_RDONLY|O_PATH) = 4\n",
+                  kMountLine, "\n")),
+              IsOkAndHolds(IsEmpty()));
+  // A bind has no type either, and mounts something.
+  EXPECT_THAT(PathUsesAfterMount(
+                  "8 mount(\"/src\", \"/mnt\", NULL, MS_BIND, NULL) = 0\n"
+                  "8 openat(AT_FDCWD, \"/src\", O_RDONLY|O_PATH) = 4\n"),
+              IsOkAndHolds(ElementsAre(HasSubstr("\"/src\""))));
+}
+
 TEST(PathUsesAfterMountTest, APathFromTheCurrentDirectoryOrRootIsAUse) {
   for (std::string_view line : {
            "8 openat(AT_FDCWD, \"/proc/9/task/9/status\", O_RDONLY) = 4",

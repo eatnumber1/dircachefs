@@ -18,15 +18,6 @@
 # Finally, the daemon is killed and restarted against the same cache
 # database and the results (and the warm cache) must persist.
 #
-# Also step 4.8's runtime submount refusal (amendment 12), using vdc as a
-# second filesystem mounted below the source after dcfs starts: the
-# boundary is a stub directory (step 23.5); a rename into it fails with
-# ENOTSUP (the kernel looks the target up in the stub first), and renaming
-# the stub itself with EXDEV (rename-boundary-refused, rename-into-boundary,
-# rename-stub-exdev below) -- see README's Limitations and dcfs/backing.cc's
-# ProbeChild/PopulateDirectory. (The startup-refusal half of amendment 12 is
-# exercised once, in readonly.sh.)
-#
 # Uses only busybox applets plus //tools:testutil (renameat2 with explicit
 # flags: busybox has no way to ask for RENAME_NOREPLACE/RENAME_EXCHANGE,
 # and busybox mv silently falls back to copy+delete on EXDEV) and
@@ -86,20 +77,18 @@ check_src() {
 
 # check_cold NAME COND: drops every kernel cache, then evaluates COND (which
 # must only look at /mnt, metadata only -- no content reads) and requires
-# both that it holds and that neither backing device was read meanwhile.
+# both that it holds and that the backing device was not read meanwhile.
 # Reports NAME-mnt.
 check_cold() {
 	quiesce_backing
 	drop_caches_quiesced 0
 	b_vdb=$(sectors_read vdb)
-	b_vdc=$(sectors_read vdc)
 	if eval "$2"; then ok=1; else ok=0; fi
 	a_vdb=$(sectors_read vdb)
-	a_vdc=$(sectors_read vdc)
 	if [ "$ok" -ne 1 ]; then
 		fail "$1-mnt" "condition failed: $2"
-	elif [ "$a_vdb" != "$b_vdb" ] || [ "$a_vdc" != "$b_vdc" ]; then
-		fail "$1-mnt" "backing reads: vdb $b_vdb -> $a_vdb, vdc $b_vdc -> $a_vdc"
+	elif [ "$a_vdb" != "$b_vdb" ]; then
+		fail "$1-mnt" "backing reads: vdb $b_vdb -> $a_vdb"
 	else
 		pass "$1-mnt"
 	fi
@@ -178,13 +167,9 @@ run_pass() {
 # --- build the backing tree (before dcfs ever sees it) ---------------------
 
 mount /dev/vdb /src
-# "d" is for rename-boundary-refused/rename-into-boundary below: it must
-# never be listed through dcfs before vdc is mounted under it at runtime,
-# and in particular must not be touched by the warm-up run_pass below.
-mkdir -p /src/d
 
 cd /src || exit 1
-for f in f1 f2 f3 f5; do echo "content-$f" >"$f"; done
+for f in f1 f2 f3; do echo "content-$f" >"$f"; done
 echo r1 >r1
 echo r2 >r2
 echo r3 >r3
@@ -210,26 +195,6 @@ else
 	fail mount "daemon did not mount within 10s"
 	exit "$FAILED"
 fi
-
-# --- rename-boundary-refused: a filesystem mounted below the source at ----
-# --- runtime is refused before the general warm-up below ever lists "d" --
-# (amendment 12; see readonly.sh's boundary-* checks for the full
-# explanation of why "d" must be listed through dcfs for the first time
-# only after vdc is mounted under it.)
-mkdir /src/d/mp
-mount /dev/vdc /src/d/mp
-listing=$(ls -1 "$MNT/d" 2>&1)
-case "$listing" in
-*mp*) pass boundary-listed-as-stub ;;
-*) fail boundary-listed-as-stub "mp missing from /mnt/d: $listing" ;;
-esac
-errors=$(grep -c "refusing to cache mp" "$LOG1")
-if [ "$errors" -eq 1 ]; then
-	pass boundary-error-logged-once
-else
-	fail boundary-error-logged-once "want 1 ERROR line, got $errors"
-fi
-umount /src/d/mp
 
 # Warm the whole cache once: every directory listed (so complete) and every
 # entry's attributes cached. Everything below then starts from cached state.
@@ -431,36 +396,10 @@ else
 	fail rename-dir-over-empty-dir "testutil rename2 -> '$out'"
 fi
 
-# Renaming into a boundary stub fails with ENOTSUP: the kernel looks the
-# target name up in the stub before sending the rename, and the stub
-# refuses every lookup inside it (see create.sh's mkdir-boundary-refused
-# for the same reasoning). Renaming the stub itself reaches dcfs, which
-# refuses it with EXDEV. Both reuse the refusal boundary-* above already
-# established ("d" is already cached complete with "mp" a stub), so they
-# need no fresh mount.
-out=$("$TESTUTIL" rename2 "$MNT/f5" "$MNT/d/mp/f5" 0)
-if [ "$out" = "ERR EOPNOTSUPP" ]; then
-	pass rename-into-boundary
-else
-	fail rename-into-boundary "testutil rename2 into a boundary stub -> '$out'"
-fi
-check_src rename-into-boundary '[ -f /src/f5 ] && absent /src/d/mp/f5'
-check_cold rename-into-boundary '[ -f /mnt/f5 ] && absent /mnt/d/mp/f5'
-out=$("$TESTUTIL" rename2 "$MNT/d/mp" "$MNT/d/mp2" 0)
-if [ "$out" = "ERR EXDEV" ]; then
-	pass rename-stub-exdev
-else
-	fail rename-stub-exdev "testutil rename2 of a boundary stub -> '$out'"
-fi
-check_src rename-stub-exdev '[ -d /src/d/mp ] && absent /src/d/mp2'
-check_cold rename-stub-exdev '[ -d /mnt/d/mp ] && absent /mnt/d/mp2'
+# --- listing-matches ----------------------------------------------------
 
-# --- listing-matches: "d" is excluded -- see readonly.sh's identity-checks
-# comment on why /src/d and the cached /mnt/d deliberately diverge after the
-# boundary-* checks above. -------------------------------------------------
-
-find /src -path /src/d -prune -o -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/src_stat.txt
-find /mnt -path /mnt/d -prune -o -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/mnt_stat.txt
+find /src -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/src_stat.txt
+find /mnt -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/mnt_stat.txt
 normalize_stat /tmp/src_stat.txt "$SRC" | sort >/tmp/src_stat_norm.txt
 normalize_stat /tmp/mnt_stat.txt "$MNT" | sort >/tmp/mnt_stat_norm.txt
 if cmp -s /tmp/src_stat_norm.txt /tmp/mnt_stat_norm.txt; then

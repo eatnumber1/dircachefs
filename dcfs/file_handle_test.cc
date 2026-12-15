@@ -2,13 +2,10 @@
 #include "dcfs/file_handle.h"
 
 #include <fcntl.h>
-#include <linux/stat.h>
-#include <sys/stat.h>
 
 #include <cerrno>
 #include <cstdint>
 #include <cstdlib>
-#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -37,7 +34,6 @@ using ::testing::ContainsRegex;
 using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::Not;
-using ::testing::Optional;
 
 // True if `status` reflects the backing filesystem lacking support this
 // test needs, rather than a real bug: GetDeviceId() returns Unimplemented
@@ -165,20 +161,6 @@ TEST(FileHandleValueTest, ToStringOfAnEmptyHandleAndNoSubvolume) {
   EXPECT_THAT(s, EndsWith(":")) << "no handle bytes";
 }
 
-TEST(MountIdFromStatxTest, PrefersTheUniqueIdThenThePlainOneThenNothing) {
-  struct statx stx = {};
-  stx.stx_mnt_id = 42;
-
-  stx.stx_mask = STATX_MNT_ID_UNIQUE | STATX_MNT_ID;
-  EXPECT_THAT(MountIdFromStatx(stx), Optional(42u));
-  stx.stx_mask = STATX_MNT_ID_UNIQUE;
-  EXPECT_THAT(MountIdFromStatx(stx), Optional(42u));
-  stx.stx_mask = STATX_MNT_ID;
-  EXPECT_THAT(MountIdFromStatx(stx), Optional(42u));
-  stx.stx_mask = STATX_TYPE | STATX_MODE;  // the kernel understood neither
-  EXPECT_EQ(MountIdFromStatx(stx), std::nullopt);
-}
-
 TEST(FileHandleValueTest, EqualityAndHashing) {
   FileHandle a = MakeArbitraryHandle();
   const FileHandle &b = a;
@@ -280,29 +262,6 @@ TEST_F(FileHandleTest, FromDirEntryMissingNameFails) {
       FileHandle::FromDirEntry(dir_, "does_not_exist");
   ASSERT_FALSE(fh.ok());
   EXPECT_THAT(GetErrnoFromStatus(fh.status()), IsOkAndHolds(ENOENT));
-}
-
-// Exercises FromDirEntry's mount-id-differs branch (opening the entry
-// itself to call GetDeviceId on it): /proc is always its own filesystem,
-// so "/proc"'s mount id must differ from "/"'s. This doesn't assert
-// success -- GetDeviceId is expected to be Unimplemented for procfs (no
-// FS_IOC_GETFSUUID support) regardless of which fd it's called on -- just
-// that the mount boundary is detected and the code path runs without
-// crashing, and that if GetDeviceId ever does succeed here, procfs's
-// device really does differ from the root filesystem's.
-TEST(FileHandleValueTest, FromDirEntryAcrossMountBoundaryDoesNotCrash) {
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor root,
-      backing::Openat(DirFd::Cwd(), "/", O_PATH | O_DIRECTORY));
-
-  absl::StatusOr<FileHandle> fh = FileHandle::FromDirEntry(root, "proc");
-  if (!fh.ok()) {
-    EXPECT_TRUE(absl::IsUnimplemented(fh.status())) << fh.status();
-  } else {
-    absl::StatusOr<DeviceId> root_device = GetDeviceId(root);
-    ASSERT_THAT(root_device, IsOk());
-    EXPECT_NE(fh->device, *root_device);
-  }
 }
 
 TEST_F(FileHandleTest, FromFdWithKnownDeviceSkipsGetDeviceId) {

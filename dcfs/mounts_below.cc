@@ -144,9 +144,9 @@ bool ForcedReadOnlyIn(std::string_view mountinfo, uint64_t mount_id) {
   return false;
 }
 
-absl::StatusOr<bool> ForcedReadOnly(const FileDescriptor &fd) {
+absl::StatusOr<bool> ForcedReadOnly(const HeldSourceMount &source) {
   ASSIGN_OR_RETURN(struct statx stx,
-                   backing::Statx(fd, "", AT_EMPTY_PATH, STATX_MNT_ID));
+                   backing::Statx(source.fd_, "", AT_EMPTY_PATH, STATX_MNT_ID));
   if ((stx.stx_mask & STATX_MNT_ID) == 0) return false;
   ASSIGN_OR_RETURN(std::string contents, ReadMountinfo());
   return ForcedReadOnlyIn(contents, stx.stx_mnt_id);
@@ -363,9 +363,9 @@ StackDepth StackDepthIn(std::string_view mountinfo, uint64_t mount_id,
 // statx always answers STATX_MNT_ID, the id mountinfo's field 1 shows, when
 // it is asked for without STATX_MNT_ID_UNIQUE (fs/stat.c:vfs_statx_path,
 // Linux v7.3-rc7).
-absl::StatusOr<StackDepth> BackingStackDepth(const FileDescriptor &fd) {
+absl::StatusOr<StackDepth> BackingStackDepth(const HeldSourceMount &source) {
   ASSIGN_OR_RETURN(struct statx stx,
-                   backing::Statx(fd, "", AT_EMPTY_PATH, STATX_MNT_ID));
+                   backing::Statx(source.fd_, "", AT_EMPTY_PATH, STATX_MNT_ID));
   ASSIGN_OR_RETURN(std::string contents, ReadMountinfo());
   return StackDepthIn(
       contents, stx.stx_mnt_id,
@@ -398,9 +398,9 @@ absl::Status RefuseMountsBelow(std::string_view source_path) {
          << source_path << ": " << absl::StrJoin(below, ", ");
 }
 
-absl::Status RefuseIfForcedReadOnly(const FileDescriptor &fd,
+absl::Status RefuseIfForcedReadOnly(const HeldSourceMount &held,
                                     std::string_view source) {
-  ASSIGN_OR_RETURN(bool forced_read_only, ForcedReadOnly(fd));
+  ASSIGN_OR_RETURN(bool forced_read_only, ForcedReadOnly(held));
   if (!forced_read_only) return absl::OkStatus();
   return FailedPreconditionErrorBuilder()
          << "SOURCE " << source

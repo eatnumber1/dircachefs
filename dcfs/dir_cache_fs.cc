@@ -664,8 +664,8 @@ absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
                << (stub.ok() ? EscapeBytes(stub->name) : "(unreadable)")
                << " (nodeid " << static_cast<uint64_t>(id) << ", in directory "
                << (stub.ok() ? stub->parent : 0) << ") with " << ErrnoName(err)
-               << ": a mount point or subvolume boundary, which one dcfs "
-                  "does not cross (see README); logged once per stub";
+               << ": a subvolume boundary, which one dcfs does not cross "
+                  "(see README); logged once per stub";
   }
   return req.ReplyErrno(err);
 }

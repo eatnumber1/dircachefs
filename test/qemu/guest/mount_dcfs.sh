@@ -355,8 +355,9 @@ if [ "$WRC" -eq 0 ] && [ "$(cat "$MNT/file_0.txt" 2>&1)" = "content 0" ] &&
 else
 	fail bind-to-another-path "rc=$WRC type=$1 source=$2 out=$(cat "$OUT")"
 fi
-# No backing mount of its own (no clone: the real mount is SOURCE's, in place):
-# $SRC has just its one mount, which dcfs keeps busy.
+# No backing mount in the table: the clone dcfs reads through is in a mount
+# namespace of its own, so $SRC has just its one mount, which dcfs keeps busy
+# by the descriptor it holds on it.
 [ -n "$DPID" ] && [ "$(mount_count "$SRC")" -eq 1 ] && pass bind-no-extra-mount || fail bind-no-extra-mount "$(grep "$SRC" /proc/self/mountinfo)"
 # (By device: busybox's umount takes /src for the FUSE mount's source, which
 # is also spelled /src, and unmounts that.)
