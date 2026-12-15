@@ -8,6 +8,7 @@
 #include <linux/fuse.h>
 #include <linux/limits.h>
 #include <linux/mman.h>
+#include <linux/mount.h>
 #include <linux/prctl.h>
 #include <linux/stat.h>
 #include <poll.h>
@@ -190,6 +191,54 @@ absl::Status prctl<PR_CAPBSET_DROP>(int arg) {
 absl::Status unshare(int flags) {
   if (::unshare(flags) == -1) {
     return ErrnoToStatus(errno, absl::StrCat("unshare(", flags, ")"));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status setns(const FileDescriptor &fd, int nstype) {
+  if (::setns(FdAccess::Get(fd), nstype) == -1) {
+    return ErrnoToStatus(
+        errno, absl::StrCat("setns(", FdAccess::Get(fd), ", ", nstype, ")"));
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<FileDescriptor> open_tree(DirFd dirfd, std::string_view path,
+                                         unsigned int flags) {
+  int new_fd = ::open_tree(FdAccess::Get(dirfd), std::string(path).c_str(),
+                           flags | OPEN_TREE_CLOEXEC);
+  if (new_fd == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("open_tree(", FdAccess::Get(dirfd),
+                                             ", ", EscapeBytes(path), ")"));
+  }
+  return FdAccess::Wrap(new_fd);
+}
+
+absl::Status mount_setattr(DirFd dirfd, std::string_view path,
+                           unsigned int flags, const struct mount_attr &attr) {
+  // glibc's prototype takes a pointer to a mutable struct, which the kernel
+  // only copies in (fs/namespace.c:wants_mount_setattr, Linux v6.18).
+  struct mount_attr copy = attr;
+  if (::mount_setattr(FdAccess::Get(dirfd), std::string(path).c_str(), flags,
+                      &copy, sizeof(copy)) == -1) {
+    return ErrnoToStatus(
+        errno, absl::StrCat("mount_setattr(", FdAccess::Get(dirfd), ", ",
+                            EscapeBytes(path), ")"));
+  }
+  return absl::OkStatus();
+}
+
+absl::Status move_mount(DirFd from_dirfd, std::string_view from_path,
+                        DirFd to_dirfd, std::string_view to_path,
+                        unsigned int flags) {
+  if (::move_mount(FdAccess::Get(from_dirfd), std::string(from_path).c_str(),
+                   FdAccess::Get(to_dirfd), std::string(to_path).c_str(),
+                   flags) == -1) {
+    return ErrnoToStatus(
+        errno,
+        absl::StrCat("move_mount(", FdAccess::Get(from_dirfd), ", ",
+                     EscapeBytes(from_path), ", ", FdAccess::Get(to_dirfd),
+                     ", ", EscapeBytes(to_path), ")"));
   }
   return absl::OkStatus();
 }

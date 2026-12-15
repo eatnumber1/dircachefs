@@ -108,6 +108,29 @@ absl::Status prctl(int arg);
 // unshare(2).
 absl::Status unshare(int flags);
 
+// setns(2): moves the calling thread into the namespace `fd` refers to.
+absl::Status setns(const FileDescriptor &fd, int nstype);
+
+// open_tree(2): the mount at `path` relative to `dirfd` (AT_EMPTY_PATH with an
+// empty `path`: `dirfd`'s own), or with OPEN_TREE_CLONE a detached copy of it.
+// OPEN_TREE_CLOEXEC is unconditionally added. Only the clone's kernel facts
+// call it and the three below until the daemon reads SOURCE through a clone
+// (docs/plan/notes/clone-of-source-plan-2026-12-15.md, slice S4a).
+absl::StatusOr<FileDescriptor> open_tree(DirFd dirfd, std::string_view path,
+                                         unsigned int flags);
+
+// mount_setattr(2): changes the mount at `path` relative to `dirfd` as `attr`
+// says (its whole size is passed as the call's `size`).
+absl::Status mount_setattr(DirFd dirfd, std::string_view path,
+                           unsigned int flags, const struct mount_attr &attr);
+
+// move_mount(2): moves the mount at `from_path` relative to `from_dirfd` (with
+// MOVE_MOUNT_F_EMPTY_PATH and an empty path, `from_dirfd`'s own, such as a
+// detached clone) onto `to_path` relative to `to_dirfd`.
+absl::Status move_mount(DirFd from_dirfd, std::string_view from_path,
+                        DirFd to_dirfd, std::string_view to_path,
+                        unsigned int flags);
+
 // mkdtemp(3): creates the directory and returns its name; `pattern` ends in
 // XXXXXX. mkstemp(3): creates and opens the file, and `pattern` (ending in
 // XXXXXX) becomes its name. O_CLOEXEC is added to the file.

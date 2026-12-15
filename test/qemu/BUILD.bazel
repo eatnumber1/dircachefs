@@ -2556,6 +2556,52 @@ qemu_cc_test(
     ],
 )
 
+# What the kernel does with a non-recursive clone of a mount
+# (guest/kernel_facts_clone_test.cc): the facts dcfs will rely on when it reads
+# SOURCE through open_tree(OPEN_TREE_CLONE) in a private mount namespace
+# (docs/plan/notes/clone-of-source-plan-2026-12-15.md, slice S1), on each
+# backing file system. A library, so that one source builds three tests;
+# alwayslink, because nothing refers to the tests, which register themselves.
+cc_library(
+    name = "kernel_facts_clone_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_clone_test.cc"],
+    alwayslink = True,
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/cleanup",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+[qemu_cc_test(
+    name = "kernel_facts_clone_test_" + fstype,
+    # manual: as the kernel_facts tests.
+    tags = ["manual"],
+    size = "small" if fstype == "ext4" else "medium",
+    srcs = [],
+    # vdc: the ext4 that ANonRecursiveCloneShowsTheDirectoriesBelowItsMounts
+    # mounts below SOURCE, beside a tmpfs.
+    disks = [
+        ("vdb", fstype, "320M"),
+        ("vdc", "ext4", "32M"),
+    ],
+    deps = [
+        ":kernel_facts_clone_lib",
+        "@googletest//:gtest_main",
+    ],
+) for fstype in ["ext4", "xfs", "btrfs"]]
+
 # Two kernel facts the daemon's exact waits rest on (guest/kernel_facts_fuse_test.cc):
 # a directory opened by file handle after a restart makes the kernel look up
 # the root, which it never forgets while mounted (`lookup_nodes` stays at 1;

@@ -330,6 +330,8 @@
 //test/qemu:kernel_bug_ext4_casefold_tune_test | unicode | the reproducer turns the casefold feature on and lists a +F directory (guest/kernel_bug_repro.sh ext4_casefold_tune)
 //test/qemu:kernel_facts_btrfs_commit_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_dio_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_clone_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_clone_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_btrfs | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs

@@ -8,12 +8,14 @@
 #include <linux/fs.h>
 #include <linux/limits.h>
 #include <linux/mman.h>
+#include <linux/mount.h>
 #include <linux/prctl.h>
 #include <linux/stat.h>
 #include <sched.h>
 #include <sys/file.h>
 #include <sys/inotify.h>
 #include <sys/mman.h>
+#include <sys/mount.h>
 #include <sys/poll.h>
 #include <sys/resource.h>
 #include <sys/socket.h>
@@ -26,6 +28,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <ctime>
+#include <future>
 #include <span>
 #include <string>
 #include <string_view>
@@ -34,8 +37,10 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
@@ -661,6 +666,138 @@ TEST(SyscallsCredentialsTest, PrctlAndUnshareRefuseWhatTheKernelDoes) {
   EXPECT_EQ(StatusToErrno(syscalls::prctl<PR_CAPBSET_DROP>(CAP_LAST_CAP + 1)),
             EINVAL);
   EXPECT_EQ(StatusToErrno(syscalls::unshare(CLONE_PARENT)), EINVAL);
+}
+
+// The mount namespace a descriptor of /proc/thread-self/ns/mnt names: its
+// inode number (namespaces(7), "The /proc/[pid]/ns/ directory").
+absl::StatusOr<ino_t> NamespaceOfThread() {
+  ASSIGN_OR_RETURN(
+      FileDescriptor ns,
+      backing::Openat(DirFd::Cwd(), "/proc/thread-self/ns/mnt", O_RDONLY));
+  ASSIGN_OR_RETURN(struct stat st, backing::Fstat(ns));
+  return st.st_ino;
+}
+
+// setns(2) into a mount namespace needs a thread whose filesystem information
+// is its own (fs/namespace.c:mntns_install, Linux v6.18: EINVAL while
+// fs->users is not 1), so the entering thread unshares CLONE_FS first. The
+// namespace is a new one, made by another thread that has ended; its
+// descriptor keeps it.
+TEST(SyscallsMountTest, SetnsEntersTheMountNamespaceOfTheDescriptor) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor ns,
+      std::async(std::launch::async, []() -> absl::StatusOr<FileDescriptor> {
+        RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
+        return backing::Openat(DirFd::Cwd(), "/proc/thread-self/ns/mnt",
+                               O_RDONLY);
+      }).get());
+  ASSERT_OK_AND_ASSIGN(struct stat of_ns, backing::Fstat(ns));
+  ASSERT_OK_AND_ASSIGN(ino_t original, NamespaceOfThread());
+  ASSERT_NE(of_ns.st_ino, original);
+
+  EXPECT_THAT(std::async(std::launch::async,
+                         [&ns]() -> absl::StatusOr<ino_t> {
+                           RETURN_IF_ERROR(syscalls::unshare(CLONE_FS));
+                           RETURN_IF_ERROR(syscalls::setns(ns, CLONE_NEWNS));
+                           return NamespaceOfThread();
+                         })
+                  .get(),
+              IsOkAndHolds(of_ns.st_ino));
+}
+
+// A descriptor that is neither a namespace file nor a pidfd is EINVAL
+// (kernel/nsproxy.c:setns, Linux v6.18).
+TEST(SyscallsMountTest, SetnsOfADescriptorOfNoNamespaceIsEinval) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
+                       backing::Openat(DirFd::Cwd(), "/", O_RDONLY));
+  absl::Status entered = syscalls::setns(dir, CLONE_NEWNS);
+  EXPECT_EQ(StatusToErrno(entered), EINVAL);
+  EXPECT_THAT(entered, StatusIs(::testing::_, ::testing::HasSubstr("setns(")));
+}
+
+TEST(SyscallsMountTest, OpenTreeReturnsTheDescriptorOfTheMountAtThePath) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor tree,
+                       syscalls::open_tree(DirFd::Cwd(), "/tmp", 0));
+  ASSERT_OK_AND_ASSIGN(struct stat of_tree, backing::Fstat(tree));
+  ASSERT_OK_AND_ASSIGN(struct stat of_dir,
+                       backing::Fstatat(DirFd::Cwd(), "/tmp"));
+  EXPECT_EQ(of_tree.st_dev, of_dir.st_dev);
+  EXPECT_EQ(of_tree.st_ino, of_dir.st_ino);
+  // OPEN_TREE_CLOEXEC is O_CLOEXEC (fs/namespace.c:vfs_open_tree, Linux
+  // v6.18).
+  EXPECT_THAT(syscalls::fcntl(tree, F_GETFD), IsOkAndHolds(FD_CLOEXEC));
+}
+
+TEST(SyscallsMountTest, OpenTreeOfAMissingPathIsItsErrnoNamingTheCall) {
+  absl::StatusOr<FileDescriptor> tree =
+      syscalls::open_tree(DirFd::Cwd(), "/tmp/no such directory", 0);
+  EXPECT_EQ(StatusToErrno(tree.status()), ENOENT);
+  EXPECT_THAT(tree, StatusIs(::testing::_, ::testing::HasSubstr("open_tree(")));
+}
+
+TEST(SyscallsMountTest, MountSetattrMakesACloneOfTheMountPrivate) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor clone,
+      syscalls::open_tree(DirFd::Cwd(), "/tmp", OPEN_TREE_CLONE));
+  EXPECT_THAT(syscalls::mount_setattr(clone, "", AT_EMPTY_PATH,
+                                      {.propagation = MS_PRIVATE}),
+              IsOk());
+}
+
+// A detached clone moved onto a directory is mounted there: the directory
+// then has the clone's mount id.
+TEST(SyscallsMountTest, MoveMountAttachesACloneOnADirectory) {
+  ASSERT_OK_AND_ASSIGN(std::string target,
+                       testonly::MakeTempDirectory("/tmp", "move_mount"));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor clone,
+      syscalls::open_tree(DirFd::Cwd(), "/tmp", OPEN_TREE_CLONE));
+  ASSERT_OK_AND_ASSIGN(struct statx of_clone,
+                       backing::Statx(clone, "", AT_EMPTY_PATH, STATX_MNT_ID));
+
+  ASSERT_THAT(syscalls::move_mount(clone, "", DirFd::Cwd(), target,
+                                   MOVE_MOUNT_F_EMPTY_PATH),
+              IsOk());
+  // Whatever fails below, the clone of /tmp leaves `target` (EINVAL: the
+  // umount2 below already took it), and only the empty directory is removed:
+  // a recursive removal would walk into the clone and empty the guest's /tmp.
+  absl::Cleanup unmount = [&target] {
+    EXPECT_THAT(StatusToErrno(backing::Umount2(target, MNT_DETACH)),
+                ::testing::AnyOf(0, EINVAL));
+    EXPECT_THAT(backing::Unlinkat(DirFd::Cwd(), target, AT_REMOVEDIR), IsOk());
+  };
+
+  ASSERT_OK_AND_ASSIGN(struct statx of_target,
+                       backing::Statx(DirFd::Cwd(), target, 0, STATX_MNT_ID));
+  EXPECT_EQ(of_target.stx_mnt_id, of_clone.stx_mnt_id);
+  // The open clone is a reference to the mount, which umount2 counts.
+  ASSERT_THAT(syscalls::close(std::move(clone)), IsOk());
+  EXPECT_THAT(backing::Umount2(target, 0), IsOk());
+}
+
+// An empty source path without MOVE_MOUNT_F_EMPTY_PATH is ENOENT, as an empty
+// path is to any path lookup (path_resolution(7)).
+TEST(SyscallsMountTest, MoveMountOfAnEmptyPathIsItsErrnoNamingTheCall) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor clone,
+      syscalls::open_tree(DirFd::Cwd(), "/tmp", OPEN_TREE_CLONE));
+  absl::Status moved = syscalls::move_mount(clone, "", DirFd::Cwd(), "/tmp", 0);
+  EXPECT_EQ(StatusToErrno(moved), ENOENT);
+  EXPECT_THAT(moved,
+              StatusIs(::testing::_, ::testing::HasSubstr("move_mount(")));
+}
+
+// Two propagation types at once are EINVAL (fs/namespace.c:build_mount_kattr,
+// Linux v6.18).
+TEST(SyscallsMountTest, MountSetattrOfTwoPropagationTypesIsEinval) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor clone,
+      syscalls::open_tree(DirFd::Cwd(), "/tmp", OPEN_TREE_CLONE));
+  absl::Status set = syscalls::mount_setattr(
+      clone, "", AT_EMPTY_PATH, {.propagation = MS_PRIVATE | MS_SHARED});
+  EXPECT_EQ(StatusToErrno(set), EINVAL);
+  EXPECT_THAT(set,
+              StatusIs(::testing::_, ::testing::HasSubstr("mount_setattr(")));
 }
 
 // --- The mount.dcfs wrapper's calls (phase 15) ----------------------------

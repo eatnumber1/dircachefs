@@ -159,6 +159,8 @@ gettimeofday
 time
 poll
 open_tree
+mount_setattr
+move_mount
 socketpair
 sendmsg
 recvmsg

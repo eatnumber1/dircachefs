@@ -1,0 +1,663 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// What the kernel does with a non-recursive clone of a mount, pinned: the
+// facts dcfs will rely on when it reads the backing only through
+// open_tree(OPEN_TREE_CLONE) of SOURCE, made in a mount namespace of its own
+// whose mounts are private (docs/plan/notes/clone-of-source-plan-2026-12-15.md,
+// "Kernel facts to pin first", C1-C8, and russ's answer to its Q1,
+// 2026-12-15). Each test fails when its fact stops being true, so that a
+// kernel update which changes one is noticed here and not in the field.
+//
+// Kernel citations are path:symbol in Linux v6.18, the guest's kernel, unless
+// a test names another version. Run in the guest as a qemu_cc_test on ext4,
+// xfs and btrfs (test/qemu/BUILD.bazel "kernel_facts_clone_test"); no dcfs is
+// mounted.
+//
+// SOURCE here is a bind mount, made by the fixture, of a directory of the
+// test's disk (vdb): a mount of the filesystem under test that the test owns,
+// so that it can be made shared, remounted and unmounted without touching the
+// mount of TEST_TMPDIR. The guest's own mounts are private (guest/init makes
+// none shared), so a mount propagates only where a test makes it.
+//
+// Nothing here waits for anything: each fact follows from syscalls that have
+// returned. A namespace is entered and left by a thread that ends before the
+// test goes on (std::async, joined by get()).
+
+#include <fcntl.h>
+#include <linux/mount.h>
+#include <linux/stat.h>
+#include <sched.h>
+#include <sys/mount.h>
+#include <sys/statvfs.h>
+#include <sys/utsname.h>
+
+#include <array>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <future>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/cleanup/cleanup.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::testing::Contains;
+using ::testing::Not;
+using ::testing::StartsWith;
+
+// The file a tmpfs mounted by MountTmpfs holds, which only a path through
+// that tmpfs reaches.
+constexpr std::string_view kOnTmpfs = "on_tmpfs";
+// The handle's size is at most MAX_HANDLE_SZ (name_to_handle_at(2)).
+constexpr size_t kMaxHandleBytes = 128;
+
+// The errno of fstatat(2) of `path` under `dir` (not following a last
+// symlink), 0 when it is there.
+int StatErrno(DirFd dir, std::string_view path) {
+  return StatusToErrno(
+      backing::Fstatat(dir, path, AT_SYMLINK_NOFOLLOW).status());
+}
+
+// The mount id of `path` under `dir` (`dir` itself for an empty path), the
+// one /proc/self/mountinfo lists first on each line (statx(2), STATX_MNT_ID).
+absl::StatusOr<uint64_t> MountId(DirFd dir, std::string_view path) {
+  ASSIGN_OR_RETURN(
+      struct statx stx,
+      backing::Statx(dir, path,
+                     AT_SYMLINK_NOFOLLOW | (path.empty() ? AT_EMPTY_PATH : 0),
+                     STATX_MNT_ID));
+  if ((stx.stx_mask & STATX_MNT_ID) == 0) {
+    return absl::InternalError("statx gave no mount id");
+  }
+  return stx.stx_mnt_id;
+}
+
+// The mount ids of the calling thread's namespace, from the first field of
+// each line of /proc/thread-self/mountinfo (proc_pid_mountinfo(5)).
+absl::StatusOr<std::vector<uint64_t>> ListedMountIds() {
+  ASSIGN_OR_RETURN(std::string text,
+                   testonly::ReadFileToString("/proc/thread-self/mountinfo"));
+  std::vector<uint64_t> ids;
+  for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+    std::string_view first = *absl::StrSplit(line, ' ').begin();
+    uint64_t id = 0;
+    if (!absl::SimpleAtoi(first, &id)) {
+      return absl::InternalError(absl::StrCat("no mount id in: ", line));
+    }
+    ids.push_back(id);
+  }
+  return ids;
+}
+
+// A detached, non-recursive clone of the mount at `path` (with AT_RECURSIVE
+// in `flags`, of the mount and everything mounted below it), made as dcfs
+// makes it: from a descriptor of the path, with AT_EMPTY_PATH.
+absl::StatusOr<FileDescriptor> CloneOf(std::string_view path,
+                                       unsigned int flags = 0) {
+  ASSIGN_OR_RETURN(FileDescriptor at,
+                   backing::Openat(DirFd::Cwd(), path, O_PATH | O_DIRECTORY));
+  return syscalls::open_tree(at, "", OPEN_TREE_CLONE | AT_EMPTY_PATH | flags);
+}
+
+// Makes the clone `clone` private: no peer group, so that no mount
+// propagates to it (mount_setattr(2), MOUNT_ATTR propagation).
+absl::Status MakePrivate(const FileDescriptor &clone) {
+  return syscalls::mount_setattr(clone, "", AT_EMPTY_PATH,
+                                 {.propagation = MS_PRIVATE});
+}
+
+// A directory descriptor of the clone's root, which reads and writes: the
+// clone's own descriptor is O_PATH (CloneFactsTest.TheCloneIsAnOPathDescriptor
+// below).
+absl::StatusOr<FileDescriptor> OpenRoot(const FileDescriptor &clone) {
+  return backing::Openat(clone, ".", O_RDONLY | O_DIRECTORY);
+}
+
+// Mounts a tmpfs on `path` and writes kOnTmpfs in it.
+absl::Status MountTmpfs(std::string_view path) {
+  RETURN_IF_ERROR(backing::Mount("tmpfs", path, "tmpfs", 0, nullptr));
+  return WriteFile(absl::StrCat(path, "/", kOnTmpfs));
+}
+
+// Makes the mount at `path` shared: a peer group of its own, to which a mount
+// made below it propagates (mount(8), --make-shared).
+absl::Status MakeShared(std::string_view path) {
+  return backing::Mount(nullptr, path, nullptr, MS_SHARED, nullptr);
+}
+
+// The running kernel's major and minor version, from its release.
+absl::StatusOr<std::pair<int, int>> KernelSeries() {
+  ASSIGN_OR_RETURN(struct utsname names, syscalls::uname());
+  std::vector<std::string_view> parts =
+      absl::StrSplit(names.release, absl::ByAnyChar(".-"));
+  std::array<int, 2> version = {0, 0};
+  for (size_t i = 0; i < version.size(); ++i) {
+    if (i >= parts.size() || !absl::SimpleAtoi(parts[i], &version.at(i))) {
+      return absl::InternalError(
+          absl::StrCat("no major.minor in the release ", names.release));
+    }
+  }
+  return std::pair(version[0], version[1]);
+}
+
+// A new mount namespace, a copy of the caller's, and with `make_private`
+// every mount of it made private, as dcfs makes its own before it clones
+// (russ, 2026-12-15, Q1): the descriptor of its /proc namespace file, which
+// keeps it alive after the thread that made it has ended
+// (fs/namespace.c:mntns_get takes a reference). The copy's mounts are peers of
+// the caller's shared ones (fs/namespace.c:copy_mnt_ns, copy_tree without
+// CL_PRIVATE) until made private (fs/namespace.c:do_change_type).
+absl::StatusOr<FileDescriptor> NewNamespace(bool make_private) {
+  return std::async(
+             std::launch::async,
+             [make_private]() -> absl::StatusOr<FileDescriptor> {
+               RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
+               if (make_private) {
+                 RETURN_IF_ERROR(backing::Mount(nullptr, "/", nullptr,
+                                                MS_REC | MS_PRIVATE, nullptr));
+               }
+               return backing::Openat(DirFd::Cwd(), "/proc/thread-self/ns/mnt",
+                                      O_RDONLY);
+             })
+      .get();
+}
+
+// Runs `fn` on a thread in the namespace `ns`, and returns what it returned.
+// setns(2) into a mount namespace needs a thread whose filesystem information
+// is its own (fs/namespace.c:mntns_install refuses one whose fs->users is not
+// 1), so the thread unshares CLONE_FS first.
+template <typename Fn>
+auto InNamespace(const FileDescriptor &ns, Fn fn) -> decltype(fn()) {
+  return std::async(std::launch::async,
+                    [&ns, &fn]() -> decltype(fn()) {
+                      RETURN_IF_ERROR(syscalls::unshare(CLONE_FS));
+                      RETURN_IF_ERROR(syscalls::setns(ns, CLONE_NEWNS));
+                      return fn();
+                    })
+      .get();
+}
+
+class CloneFactsTest : public ::testing::Test {
+ protected:
+  // The test's directory on vdb holds src/, which the fixture bind-mounts on
+  // Source(), a directory of the guest's tmpfs /tmp. src/ holds `covered/own`
+  // (a directory a test mounts over, and a file of it) and `file`.
+  void SetUp() override {
+    base_ = absl::StrCat(
+        TestTmp(), "/",
+        ::testing::UnitTest::GetInstance()->current_test_info()->name());
+    ASSERT_THAT(Mkdir(base_), IsOk());
+    ASSERT_THAT(Mkdir(Src()), IsOk());
+    ASSERT_THAT(Mkdir(absl::StrCat(Src(), "/covered")), IsOk());
+    ASSERT_THAT(WriteFile(absl::StrCat(Src(), "/covered/own")), IsOk());
+    ASSERT_THAT(WriteFile(absl::StrCat(Src(), "/file")), IsOk());
+    ASSERT_OK_AND_ASSIGN(mounts_,
+                         testonly::MakeTempDirectory("/tmp", "clone_facts"));
+    ASSERT_THAT(Mkdir(Source()), IsOk());
+    ASSERT_THAT(
+        backing::Mount(Src().c_str(), Source(), nullptr, MS_BIND, nullptr),
+        IsOk());
+    source_mounted_ = true;
+  }
+
+  // MNT_DETACH takes the mounts a test made below Source() with it.
+  void TearDown() override {
+    if (source_mounted_) {
+      EXPECT_THAT(backing::Umount2(Source(), MNT_DETACH), IsOk());
+    }
+    testonly::RemoveAll(mounts_);
+    testonly::RemoveAll(base_);
+  }
+
+  std::string Src() const { return absl::StrCat(base_, "/src"); }
+  std::string Source() const { return absl::StrCat(mounts_, "/source"); }
+  std::string Covered() const { return absl::StrCat(Source(), "/covered"); }
+
+  std::string base_;
+  std::string mounts_;
+  bool source_mounted_ = false;
+};
+
+// C1. A clone without AT_RECURSIVE is of SOURCE's mount alone:
+// fs/namespace.c:__do_loopback calls clone_mnt for it, and copy_tree, which
+// takes the mounts below, only with AT_RECURSIVE (vfs_open_tree,
+// open_detached_copy, get_detached_copy). At the name of a directory the host
+// has a mount on, the clone shows the directory itself, on SOURCE's
+// filesystem and mount. The recursive clone, made from the same mounts, shows
+// them.
+TEST_F(CloneFactsTest, ANonRecursiveCloneShowsTheDirectoriesBelowItsMounts) {
+  std::string on_vdc = absl::StrCat(Source(), "/on_vdc");
+  ASSERT_THAT(Mkdir(on_vdc), IsOk());
+  ASSERT_THAT(WriteFile(absl::StrCat(on_vdc, "/own")), IsOk());
+  ASSERT_THAT(MountTmpfs(Covered()), IsOk());
+  ASSERT_THAT(backing::Mount("/dev/vdc", on_vdc, "ext4", 0, nullptr), IsOk());
+  ASSERT_THAT(WriteFile(absl::StrCat(on_vdc, "/on_vdc")), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+
+  EXPECT_EQ(StatErrno(root, "covered/own"), 0);
+  EXPECT_EQ(StatErrno(root, absl::StrCat("covered/", kOnTmpfs)), ENOENT);
+  EXPECT_EQ(StatErrno(root, "on_vdc/own"), 0);
+  EXPECT_EQ(StatErrno(root, "on_vdc/on_vdc"), ENOENT);
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::Fstat(root));
+  ASSERT_OK_AND_ASSIGN(struct stat of_covered,
+                       backing::Fstatat(root, "covered", AT_SYMLINK_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(struct stat of_src,
+                       backing::Fstatat(DirFd::Cwd(), Src()));
+  EXPECT_EQ(of_root.st_dev, of_src.st_dev);
+  EXPECT_EQ(of_covered.st_dev, of_src.st_dev);
+  ASSERT_OK_AND_ASSIGN(uint64_t root_mount, MountId(root, ""));
+  EXPECT_THAT(MountId(root, "covered"), IsOkAndHolds(root_mount));
+  EXPECT_THAT(MountId(root, "on_vdc"), IsOkAndHolds(root_mount));
+
+  ASSERT_OK_AND_ASSIGN(FileDescriptor recursive,
+                       CloneOf(Source(), AT_RECURSIVE));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor recursive_root, OpenRoot(recursive));
+  EXPECT_EQ(StatErrno(recursive_root, absl::StrCat("covered/", kOnTmpfs)), 0);
+  EXPECT_EQ(StatErrno(recursive_root, "on_vdc/on_vdc"), 0);
+}
+
+// C2. The clone's descriptor is O_PATH (fs/namespace.c:open_detached_copy
+// opens it with dentry_open(path, O_PATH, ...)), and so no mount descriptor
+// for open_by_handle_at(2): fs/fhandle.c:get_path_anchor takes the descriptor
+// with fdget, which does not return an O_PATH file (fs/file.c:fdget), and
+// answers EBADF. A directory opened in the clone is one, and a handle decodes
+// on the clone's mount.
+TEST_F(CloneFactsTest, TheCloneIsAnOPathDescriptor) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_OK_AND_ASSIGN(int status_flags, syscalls::fcntl(clone, F_GETFL));
+  EXPECT_EQ(status_flags & O_PATH, O_PATH);
+  std::array<unsigned char, sizeof(file_handle) + kMaxHandleBytes> buffer = {};
+  auto *handle = reinterpret_cast<file_handle *>(buffer.data());
+  handle->handle_bytes = kMaxHandleBytes;
+  int host_mount = 0;
+  ASSERT_THAT(
+      backing::NameToHandleAt(DirFd::Cwd(), absl::StrCat(Source(), "/file"),
+                              *handle, host_mount),
+      IsOk());
+
+  EXPECT_EQ(
+      StatusToErrno(backing::OpenByHandleAt(clone, *handle, O_RDONLY).status()),
+      EBADF);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                       backing::OpenByHandleAt(root, *handle, O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(uint64_t root_mount, MountId(root, ""));
+  EXPECT_THAT(MountId(file, ""), IsOkAndHolds(root_mount));
+}
+
+// C2. Closing the clone's descriptor unmounts the detached tree
+// (fs/file_table.c:__fput calls fs/namespace.c:dissolve_on_fput for a file
+// open_detached_copy marked FMODE_NEED_UNMOUNT), lazily: a directory still
+// open in it keeps reading and writing.
+TEST_F(CloneFactsTest, ADirectoryOpenInTheCloneOutlivesTheClonesDescriptor) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+
+  ASSERT_THAT(syscalls::close(std::move(clone)), IsOk());
+
+  EXPECT_EQ(StatErrno(root, "file"), 0);
+  EXPECT_THAT(backing::Openat(root, "made_after_close",
+                              O_CREAT | O_EXCL | O_WRONLY, 0644),
+              IsOk());
+  EXPECT_EQ(StatErrno(DirFd::Cwd(), absl::StrCat(Src(), "/made_after_close")),
+            0);
+}
+
+// C3. The clone lives in an anonymous namespace of its own
+// (fs/namespace.c:get_detached_copy), and /proc/thread-self/mountinfo lists
+// the reader's namespace only (fs/proc_namespace.c:mounts_open_common): the
+// clone is not there, SOURCE's own mount is. What reads the mount table
+// (ForcedReadOnly, BackingStackDepth) must be given SOURCE's descriptor.
+TEST_F(CloneFactsTest, TheCloneIsNotInMountinfo) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_OK_AND_ASSIGN(uint64_t clone_mount, MountId(clone, ""));
+  ASSERT_OK_AND_ASSIGN(uint64_t source_mount, MountId(DirFd::Cwd(), Source()));
+
+  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> listed, ListedMountIds());
+  EXPECT_THAT(listed, Contains(source_mount));
+  EXPECT_THAT(listed, Not(Contains(clone_mount)));
+}
+
+// The optional fields of the mountinfo line of mount `id` in the calling
+// thread's namespace (proc_pid_mountinfo(5): those between the mount options
+// and the "-" separator), such as "shared:N" for a mount in peer group N.
+absl::StatusOr<std::vector<std::string>> OptionalFields(uint64_t id) {
+  ASSIGN_OR_RETURN(std::string text,
+                   testonly::ReadFileToString("/proc/thread-self/mountinfo"));
+  std::string prefix = absl::StrCat(id, " ");
+  for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
+    if (!absl::StartsWith(line, prefix)) continue;
+    std::vector<std::string_view> fields = absl::StrSplit(line, ' ');
+    // chosen: the six fixed fields before the optional ones (mount id,
+    // parent id, major:minor, root, mount point, mount options).
+    constexpr size_t kFixedFields = 6;
+    std::vector<std::string> optional;
+    for (size_t i = kFixedFields; i < fields.size() && fields[i] != "-"; ++i) {
+      optional.emplace_back(fields[i]);
+    }
+    return optional;
+  }
+  return absl::NotFoundError(absl::StrCat("no mount ", id, " in mountinfo"));
+}
+
+// C4(a). A clone of a shared mount joins its peer group
+// (fs/namespace.c:clone_mnt with no CL_PRIVATE keeps the group id), and
+// mount_setattr(2) with MS_PRIVATE takes it out (fs/pnode.c:
+// change_mnt_propagation). The clones are moved onto directories of the
+// host's namespace, where mountinfo shows their propagation
+// (fs/proc_namespace.c:show_mountinfo prints "shared:N" for a shared mount).
+TEST_F(CloneFactsTest, MountSetattrPrivateTakesTheCloneOutOfThePeerGroup) {
+  ASSERT_THAT(MakeShared(Source()), IsOk());
+  std::string attached_private = absl::StrCat(mounts_, "/attached_private");
+  std::string attached_shared = absl::StrCat(mounts_, "/attached_shared");
+  ASSERT_THAT(Mkdir(attached_private), IsOk());
+  ASSERT_THAT(Mkdir(attached_shared), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor made_private, CloneOf(Source()));
+  ASSERT_THAT(MakePrivate(made_private), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor left_shared, CloneOf(Source()));
+  ASSERT_THAT(syscalls::move_mount(made_private, "", DirFd::Cwd(),
+                                   attached_private, MOVE_MOUNT_F_EMPTY_PATH),
+              IsOk());
+  absl::Cleanup detach_private = [&attached_private] {
+    EXPECT_THAT(backing::Umount2(attached_private, MNT_DETACH), IsOk());
+  };
+  ASSERT_THAT(syscalls::move_mount(left_shared, "", DirFd::Cwd(),
+                                   attached_shared, MOVE_MOUNT_F_EMPTY_PATH),
+              IsOk());
+  absl::Cleanup detach_shared = [&attached_shared] {
+    EXPECT_THAT(backing::Umount2(attached_shared, MNT_DETACH), IsOk());
+  };
+  ASSERT_OK_AND_ASSIGN(uint64_t private_id,
+                       MountId(DirFd::Cwd(), attached_private));
+  ASSERT_OK_AND_ASSIGN(uint64_t shared_id,
+                       MountId(DirFd::Cwd(), attached_shared));
+
+  EXPECT_THAT(OptionalFields(private_id),
+              IsOkAndHolds(Not(Contains(StartsWith("shared:")))));
+  EXPECT_THAT(OptionalFields(shared_id),
+              IsOkAndHolds(Contains(StartsWith("shared:"))));
+}
+
+// The one kernel series that propagates a host mount into a clone in an
+// anonymous namespace: fs/pnode.h:IS_MNT_NEW skips it to v6.14 and
+// fs/pnode.c:need_secondary from v6.16 (the commits:
+// docs/plan/notes/clone-of-source-plan-2026-12-15.md, section 2, C4). Whether
+// a 6.15.y release has the v6.16 skip is not known: the tree read has no
+// stable tags.
+constexpr std::pair<int, int> kPropagatingSeries = {6, 15};
+
+// C4(b). Without mount_setattr, a clone of a shared mount is a peer of it
+// (C4(a)), yet a mount the host makes below SOURCE afterwards reaches it only
+// on kPropagatingSeries: there, the window between open_tree and mount_setattr
+// that russ's Q1 answer closes by cloning in a namespace whose mounts are
+// private (the tests after this one).
+TEST_F(CloneFactsTest, AHostMountReachesACloneWithoutMountSetattrOnlyOn615) {
+  ASSERT_THAT(MakeShared(Source()), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+  absl::StatusOr<std::pair<int, int>> series = KernelSeries();
+  ASSERT_THAT(series, IsOk());
+  bool propagates = *series == kPropagatingSeries;
+
+  ASSERT_THAT(MountTmpfs(Covered()), IsOk());
+
+  EXPECT_EQ(StatErrno(root, absl::StrCat("covered/", kOnTmpfs)),
+            propagates ? 0 : ENOENT);
+}
+
+// Q1, the mechanism: a new namespace's copy of a shared mount is its peer
+// (fs/namespace.c:copy_mnt_ns), so a mount the host makes below SOURCE later
+// is propagated into the namespace. The next test shows that making the
+// namespace's mounts private stops it.
+TEST_F(CloneFactsTest, ANamespacesCopyOfASharedMountGetsTheHostsLaterMounts) {
+  ASSERT_THAT(MakeShared(Source()), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor ns, NewNamespace(/*make_private=*/false));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor copy, InNamespace(ns, [&] {
+                         return backing::Openat(DirFd::Cwd(), Source(),
+                                                O_PATH | O_DIRECTORY);
+                       }));
+
+  ASSERT_THAT(MountTmpfs(Covered()), IsOk());
+
+  EXPECT_EQ(StatErrno(copy, absl::StrCat("covered/", kOnTmpfs)), 0);
+}
+
+// Q1 (russ, 2026-12-15: dcfs enters its own mount namespace with propagation
+// private before it clones): a mount the host makes below SOURCE afterwards
+// reaches neither the namespace's copy of SOURCE's mount nor a clone made in
+// the namespace, even with no mount_setattr. A private mount has no group id
+// (fs/pnode.c:change_mnt_propagation), so clone_mnt gives its clone none
+// either, and neither is a peer of the host's mount; this holds on every
+// kernel, v6.15 included (the test before last).
+TEST_F(CloneFactsTest, InAPrivateNamespaceAHostMountReachesNoCopyAndNoClone) {
+  ASSERT_THAT(MakeShared(Source()), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor ns, NewNamespace(/*make_private=*/true));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor copy, InNamespace(ns, [&] {
+                         return backing::Openat(DirFd::Cwd(), Source(),
+                                                O_PATH | O_DIRECTORY);
+                       }));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone,
+                       InNamespace(ns, [&] { return CloneOf(Source()); }));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+
+  ASSERT_THAT(MountTmpfs(Covered()), IsOk());
+
+  EXPECT_EQ(StatErrno(copy, absl::StrCat("covered/", kOnTmpfs)), ENOENT);
+  EXPECT_EQ(StatErrno(root, "covered/own"), 0);
+  EXPECT_EQ(StatErrno(root, absl::StrCat("covered/", kOnTmpfs)), ENOENT);
+}
+
+// C5. umount(2) of SOURCE's own mount succeeds while only the clone is held:
+// fs/namespace.c:do_umount asks fs/pnode.c:propagate_mount_busy about the
+// references to that mount alone, and the clone is another mount. The clone
+// goes on reading and writing the same filesystem.
+TEST_F(CloneFactsTest, UmountOfTheSourceLeavesTheCloneServing) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_THAT(MakePrivate(clone), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+
+  ASSERT_THAT(backing::Umount2(Source(), 0), IsOk());
+  source_mounted_ = false;
+
+  EXPECT_EQ(StatErrno(root, "file"), 0);
+  EXPECT_THAT(backing::Openat(root, "made_after_umount",
+                              O_CREAT | O_EXCL | O_WRONLY, 0644),
+              IsOk());
+  EXPECT_EQ(StatErrno(DirFd::Cwd(), absl::StrCat(Src(), "/made_after_umount")),
+            0);
+}
+
+// C5. A descriptor open on SOURCE's own mount (the one dcfs holds from its
+// start) is a reference propagate_mount_busy counts: umount(2) is EBUSY while
+// it is open, and succeeds once it is closed, the clone still held.
+TEST_F(CloneFactsTest, ADescriptorOpenOnTheSourceKeepsItsUmountBusy) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_THAT(MakePrivate(clone), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor held,
+      backing::Openat(DirFd::Cwd(), Source(), O_RDONLY | O_DIRECTORY));
+
+  EXPECT_EQ(StatusToErrno(backing::Umount2(Source(), 0)), EBUSY);
+
+  ASSERT_THAT(syscalls::close(std::move(held)), IsOk());
+  ASSERT_THAT(backing::Umount2(Source(), 0), IsOk());
+  source_mounted_ = false;
+}
+
+// C6. rmdir, rename and unlink of a name the host has a mount on, made through
+// the clone by a thread of the host's namespace, are EBUSY:
+// fs/namei.c:vfs_rmdir, vfs_rename and vfs_unlink refuse a dentry that
+// is_local_mountpoint finds, and fs/namespace.c:__is_local_mountpoint looks in
+// the caller's namespace (current->nsproxy), not the clone's.
+TEST_F(CloneFactsTest, AHostMountBlocksRmdirRenameAndUnlinkThroughTheClone) {
+  ASSERT_THAT(Mkdir(absl::StrCat(Source(), "/empty")), IsOk());
+  ASSERT_THAT(WriteFile(absl::StrCat(Source(), "/other")), IsOk());
+  ASSERT_THAT(MountTmpfs(absl::StrCat(Source(), "/empty")), IsOk());
+  ASSERT_THAT(MountTmpfs(Covered()), IsOk());
+  ASSERT_THAT(backing::Mount(absl::StrCat(Source(), "/other").c_str(),
+                             absl::StrCat(Source(), "/file"), nullptr, MS_BIND,
+                             nullptr),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_THAT(MakePrivate(clone), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+
+  EXPECT_EQ(StatusToErrno(backing::Unlinkat(root, "empty", AT_REMOVEDIR)),
+            EBUSY);
+  EXPECT_EQ(
+      StatusToErrno(backing::Renameat2(root, "covered", root, "moved", 0)),
+      EBUSY);
+  EXPECT_EQ(StatusToErrno(backing::Unlinkat(root, "file", 0)), EBUSY);
+}
+
+// C6 in dcfs's own namespace (Q1): __is_local_mountpoint looks in the caller's
+// namespace, so a mount the host made before the namespace was made, which
+// the namespace copied, blocks rmdir from it; one made after, which its
+// private mounts did not get, does not. The rmdir then succeeds and
+// fs/namei.c:vfs_rmdir detaches every mount on the removed directory
+// (detach_mounts), the host's included.
+TEST_F(CloneFactsTest, FromAPrivateNamespaceRmdirDetachesALaterHostMount) {
+  std::string before = absl::StrCat(Source(), "/mounted_before");
+  std::string after = absl::StrCat(Source(), "/mounted_after");
+  ASSERT_THAT(Mkdir(before), IsOk());
+  ASSERT_THAT(Mkdir(after), IsOk());
+  ASSERT_THAT(MountTmpfs(before), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor ns, NewNamespace(/*make_private=*/true));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone,
+                       InNamespace(ns, [&] { return CloneOf(Source()); }));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+  ASSERT_THAT(MountTmpfs(after), IsOk());
+  ASSERT_OK_AND_ASSIGN(uint64_t after_mount, MountId(DirFd::Cwd(), after));
+
+  EXPECT_EQ(StatusToErrno(InNamespace(ns,
+                                      [&] {
+                                        return backing::Unlinkat(
+                                            root, "mounted_before",
+                                            AT_REMOVEDIR);
+                                      })),
+            EBUSY);
+  EXPECT_THAT(InNamespace(ns,
+                          [&] {
+                            return backing::Unlinkat(root, "mounted_after",
+                                                     AT_REMOVEDIR);
+                          }),
+              IsOk());
+
+  EXPECT_EQ(StatErrno(DirFd::Cwd(), after), ENOENT);
+  ASSERT_OK_AND_ASSIGN(std::vector<uint64_t> listed, ListedMountIds());
+  EXPECT_THAT(listed, Not(Contains(after_mount)));
+}
+
+// C7, Q2 (russ, 2026-12-15: accept and document). The clone takes the
+// per-mount flags SOURCE's mount has when it is made (fs/namespace.c:clone_mnt
+// copies mnt_flags), as statvfs(2) reports them (fs/statfs.c:flags_by_mnt).
+TEST_F(CloneFactsTest, TheCloneHasTheSourcesMountFlagsAtCloneTime) {
+  constexpr uint64_t kFlags =
+      MS_RDONLY | MS_NOSUID | MS_NODEV | MS_NOEXEC | MS_NOATIME;
+  ASSERT_THAT(backing::Mount(nullptr, Source(), nullptr,
+                             MS_REMOUNT | MS_BIND | kFlags, nullptr),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+
+  ASSERT_OK_AND_ASSIGN(struct statvfs vfs, backing::Fstatvfs(root));
+  constexpr uint64_t kStatFlags =
+      ST_RDONLY | ST_NOSUID | ST_NODEV | ST_NOEXEC | ST_NOATIME;
+  EXPECT_EQ(vfs.f_flag & kStatFlags, kStatFlags);
+  EXPECT_EQ(StatusToErrno(backing::Openat(root, "refused",
+                                          O_CREAT | O_EXCL | O_WRONLY, 0644)
+                              .status()),
+            EROFS);
+}
+
+// C7, Q2. A bind remount of SOURCE's mount after the clone is made changes
+// that mount alone (fs/namespace.c:do_reconfigure_mnt sets its flags with
+// set_mount_attributes): a read-only one refuses a write through SOURCE, and
+// the clone still writes.
+TEST_F(CloneFactsTest, ABindRemountOfTheSourceDoesNotReachTheClone) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+
+  ASSERT_THAT(backing::Mount(nullptr, Source(), nullptr,
+                             MS_REMOUNT | MS_BIND | MS_RDONLY, nullptr),
+              IsOk());
+
+  EXPECT_EQ(
+      StatusToErrno(backing::Openat(DirFd::Cwd(),
+                                    absl::StrCat(Source(), "/through_source"),
+                                    O_CREAT | O_EXCL | O_WRONLY, 0644)
+                        .status()),
+      EROFS);
+  EXPECT_THAT(
+      backing::Openat(root, "through_clone", O_CREAT | O_EXCL | O_WRONLY, 0644),
+      IsOk());
+}
+
+// C7, Q2. A remount of the filesystem itself read-only reaches the clone: a
+// write checks the superblock's read-only flag as well as the mount's
+// (fs/namespace.c:__mnt_is_readonly, sb_rdonly). The superblock is vdb's, so
+// the test makes it writable again before it ends.
+TEST_F(CloneFactsTest, ASuperblockRemountReadOnlyReachesTheClone) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+
+  ASSERT_THAT(backing::Mount(nullptr, Source(), nullptr, MS_REMOUNT | MS_RDONLY,
+                             nullptr),
+              IsOk());
+  absl::Cleanup writable = [this] {
+    EXPECT_THAT(backing::Mount(nullptr, Source(), nullptr, MS_REMOUNT, nullptr),
+                IsOk());
+  };
+
+  EXPECT_EQ(StatusToErrno(backing::Openat(root, "refused",
+                                          O_CREAT | O_EXCL | O_WRONLY, 0644)
+                              .status()),
+            EROFS);
+}
+
+// C8. A file made through the clone in a directory the host has a mount on is
+// made in that directory, on SOURCE's filesystem (the clone has no mount
+// there, C1): the host does not see it at that path while its mount is
+// there, and sees it once the mount is gone.
+TEST_F(CloneFactsTest, AFileMadeThroughTheCloneLandsInTheCoveredDirectory) {
+  ASSERT_THAT(MountTmpfs(Covered()), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
+  ASSERT_THAT(MakePrivate(clone), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor root, OpenRoot(clone));
+
+  ASSERT_THAT(backing::Openat(root, "covered/made_in_clone",
+                              O_CREAT | O_EXCL | O_WRONLY, 0644),
+              IsOk());
+
+  std::string in_host = absl::StrCat(Covered(), "/made_in_clone");
+  EXPECT_EQ(StatErrno(DirFd::Cwd(), in_host), ENOENT);
+  ASSERT_THAT(backing::Umount2(Covered(), 0), IsOk());
+  EXPECT_EQ(StatErrno(DirFd::Cwd(), in_host), 0);
+}
+
+}  // namespace
+}  // namespace dcfs
