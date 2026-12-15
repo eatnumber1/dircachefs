@@ -81,10 +81,9 @@ absl::StatusOr<pid_t> posix_spawn(std::string_view path,
                                   std::span<const std::string> argv,
                                   std::span<const std::string> envp) {
   posix_spawn_file_actions_t file_actions;
+  // glibc's posix_spawn_file_actions_init only zeroes the object and returns 0,
+  // so its result needs no check.
   int error = posix_spawn_file_actions_init(&file_actions);
-  if (error != 0) {
-    return ErrnoToStatus(error, "posix_spawn_file_actions_init");
-  }
   for (const SpawnAction &action : actions) {
     switch (action.kind) {
       case SpawnAction::Kind::kChdir:

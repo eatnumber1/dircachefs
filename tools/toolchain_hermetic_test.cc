@@ -8,8 +8,10 @@
 #include "tools/toolchain_hermetic.h"
 
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -17,6 +19,8 @@
 namespace dcfs::toolchain {
 namespace {
 
+using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
 TEST(ToolchainHermeticTest, TheProbeOfTheToolchainIsHermetic) {
@@ -25,6 +29,143 @@ TEST(ToolchainHermeticTest, TheProbeOfTheToolchainIsHermetic) {
   std::string probe = ReadFileOrEmpty(EnvOrEmpty("PROBE"));
   ASSERT_FALSE(probe.empty());
   EXPECT_THAT(CheckProbe(probe, tools), IsEmpty());
+}
+
+// The tools a probe built by Probe() must have run and have records of.
+const std::vector<std::string> &Tools() {
+  static const std::vector<std::string> kTools = {"clang", "ld.lld", "llvm-ar"};
+  return kTools;
+}
+
+constexpr std::string_view kRoots =
+    "lib_real=/cache/lib\nbin_real=/cache/bin\n";
+
+// Records of the three tools of Tools(), each resolved into the real bin/.
+constexpr std::string_view kRecords =
+    "  57:\tinitialize program: /w/bin/clang\n"
+    "real: /cache/bin/clang\n"
+    "  58:\tinitialize program: /w/bin/ld.lld\n"
+    "real: /cache/bin/ld.lld\n"
+    "  59:\tinitialize program: /w/bin/llvm-ar\n"
+    "real: /cache/bin/llvm-ar\n";
+
+// A probe in the layout of tools/cc_toolchain_probe.txt, with the given
+// `roots`, linker and loaded sections (their lines, without the headers).
+std::string Probe(std::string_view roots, std::string_view linker,
+                  std::string_view loaded) {
+  return absl::StrCat(
+      "== include\n include/dir\n"
+      "== files\nlibc.a=/w/sysroot/usr/lib/libc.a\n"
+      "== config\n/w/bin/clang.cfg\n"
+      "== roots\n",
+      roots,
+      "== tools\nclang rc=0\nld.lld rc=0\nllvm-ar rc=0\n"
+      "== linker\n",
+      linker, "== loaded\n", loaded, "== link\nLINK-OK\n== end\n");
+}
+
+TEST(ToolchainHermeticTest, OwnAndGlibcLibrariesAreHermetic) {
+  EXPECT_THAT(
+      CheckProbe(Probe(kRoots, kRecords,
+                       "  60:\tcalling init: /lib/x86_64-linux-gnu/libm.so.6\n"
+                       "  61:\tcalling init: /w/lib/libz.so\n"
+                       "real: /cache/lib/libz.so\n"),
+                 Tools()),
+      IsEmpty());
+}
+
+TEST(ToolchainHermeticTest, ALibraryWithNoDirectoryIsJudgedByItsName) {
+  EXPECT_THAT(CheckProbe(Probe(kRoots, kRecords,
+                               "  60:\tcalling init: libz.so\n"
+                               "real: libz.so\n"),
+                         Tools()),
+              ElementsAre(HasSubstr("loads libz.so (libz.so)")));
+}
+
+TEST(ToolchainHermeticTest, ALibraryAtTheEndWithNoRealPathIsUnresolved) {
+  EXPECT_THAT(CheckProbe(Probe(kRoots, kRecords,
+                               "  60:\tcalling init: /w/lib/libq.so\n"),
+                         Tools()),
+              ElementsAre(HasSubstr("loads /w/lib/libq.so (unresolved)")));
+}
+
+TEST(ToolchainHermeticTest, ALibraryNotFollowedByARealLineIsUnresolved) {
+  EXPECT_THAT(CheckProbe(Probe(kRoots, kRecords,
+                               "  60:\tcalling init: /w/lib/libq.so\n"
+                               "  61:\tsomething else\n"),
+                         Tools()),
+              ElementsAre(HasSubstr("loads /w/lib/libq.so (unresolved)")));
+}
+
+TEST(ToolchainHermeticTest, ALibraryOutsideTheRepositoryIsFound) {
+  EXPECT_THAT(
+      CheckProbe(Probe(kRoots, kRecords,
+                       "  60:\tcalling init: /w/lib/libq.so\n"
+                       "real: /elsewhere/libq.so\n"),
+                 Tools()),
+      ElementsAre(HasSubstr(
+          "loads /w/lib/libq.so (/elsewhere/libq.so), neither glibc's")));
+}
+
+TEST(ToolchainHermeticTest, AProbeWithNoRootsSaysSo) {
+  // Without the roots no library is the repository's, and the linker is not
+  // the toolchain's either.
+  EXPECT_THAT(
+      CheckProbe(Probe("", kRecords,
+                       "  60:\tcalling init: /w/lib/libz.so\n"
+                       "real: /cache/lib/libz.so\n"),
+                 Tools()),
+      ElementsAre(HasSubstr("does not say where the toolchain is"),
+                  HasSubstr("loads /w/lib/libz.so (/cache/lib/libz.so)"),
+                  HasSubstr("the link step ran /w/bin/ld.lld")));
+}
+
+TEST(ToolchainHermeticTest, AProbeWithNoBinRootSaysSo) {
+  EXPECT_THAT(CheckProbe(Probe("lib_real=/cache/lib\n", kRecords,
+                               "  60:\tcalling init: /w/lib/libz.so\n"
+                               "real: /cache/lib/libz.so\n"),
+                         Tools()),
+              ElementsAre(HasSubstr("does not say where the toolchain is"),
+                          HasSubstr("the link step ran /w/bin/ld.lld")));
+}
+
+TEST(ToolchainHermeticTest, TheLinkerMustBeTheToolchainsOwn) {
+  std::string linker =
+      "  57:\tinitialize program: /w/bin/clang\n"
+      "real: /cache/bin/clang\n"
+      "  58:\tinitialize program: /w/bin/ld.lld\n"
+      "real: /elsewhere/bin/ld.lld\n"
+      "  59:\tinitialize program: /w/bin/llvm-ar\n"
+      "real: /cache/bin/llvm-ar\n";
+  EXPECT_THAT(
+      CheckProbe(Probe(kRoots, linker, ""), Tools()),
+      ElementsAre(HasSubstr(
+          "the link step ran /w/bin/ld.lld, not the toolchain's linker")));
+}
+
+TEST(ToolchainHermeticTest, ALinkStepWithNoLinkerRecordIsFound) {
+  std::string linker =
+      "  57:\tinitialize program: /w/bin/clang\n"
+      "real: /cache/bin/clang\n"
+      "  59:\tinitialize program: /w/bin/llvm-ar\n"
+      "real: /cache/bin/llvm-ar\n";
+  EXPECT_THAT(CheckProbe(Probe(kRoots, linker, ""), Tools()),
+              ElementsAre(HasSubstr("no LD_DEBUG record of ld.lld"),
+                          HasSubstr("no record of the linker")));
+}
+
+TEST(ToolchainHermeticTest, AddRealPathsFollowsEachFileLine) {
+  std::string filtered =
+      "  5:\tcalling init: /a/lib.so\n"
+      "\n"
+      "  5:\tsome unrelated line\n"
+      "  5:\tinitialize program: /a/p\n";
+  std::string with_real = AddRealPaths(
+      filtered, [](std::string_view path) { return absl::StrCat("/r", path); });
+  EXPECT_EQ(with_real,
+            "  5:\tcalling init: /a/lib.so\nreal: /r/a/lib.so\n"
+            "  5:\tsome unrelated line\n"
+            "  5:\tinitialize program: /a/p\nreal: /r/a/p\n");
 }
 
 }  // namespace
