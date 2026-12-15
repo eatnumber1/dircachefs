@@ -87,7 +87,7 @@ older branch is one candidate; nothing here does it yet.
 
 `//third_party/linux:qemu_6_18` and `:qemu_6_12` are x86-64 kernels that Bazel
 builds from kernel.org tarballs (`@linux_6_18_tarball`, shared with UML,
-6.18.55; `@linux_6_12_tarball`, 6.12.122, the latest 6.12 point release when
+6.18.68; `@linux_6_12_tarball`, 6.12.122, the latest 6.12 point release when
 pinned). Nothing uses them yet (F1338 S4). `qemu_kernel.bzl` defines each:
 `tinyconfig` plus the fragment `need_fragment` writes from the needs of
 `qemu/provides.txt` (and, for 6.18, `qemu/provides_6_18.txt`: the needs a 6.12
@@ -110,7 +110,7 @@ not contain.
 ## User-Mode Linux
 
 `//third_party/linux:uml_6_18` is a User-Mode Linux (`ARCH=um`) kernel that
-Bazel builds from the pinned kernel.org 6.18.55 tarball (`MODULE.bazel`,
+Bazel builds from the pinned kernel.org 6.18.68 tarball (`MODULE.bazel`,
 `@linux_6_18_tarball`, sha256 pinned). It is the guest of tests that need a
 kernel but not KVM, so they run on a BuildBuddy executor. The only 6.x UML
 that works there is 6.16 or later in seccomp mode: 6.12's UML has only ptrace

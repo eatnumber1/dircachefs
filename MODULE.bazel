@@ -806,9 +806,9 @@ single_version_override(
 # extracted tree.
 http_file(
     name = "linux_6_18_tarball",
-    downloaded_file_path = "linux-6.18.55.tar.xz",
-    sha256 = "f410638061a165c12f42ab871d2f3fcd525515359b5faeee80969cff84524df9",
-    urls = ["https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.55.tar.xz"],
+    downloaded_file_path = "linux-6.18.68.tar.xz",
+    sha256 = "9d7f704852de64d324b3583de3c639762895dfb4a00ef788a7109ac6591e340b",
+    urls = ["https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.18.68.tar.xz"],
 )
 
 # The kernel.org release the 6.12 QEMU guest kernel is built from
