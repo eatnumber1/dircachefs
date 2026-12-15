@@ -410,7 +410,9 @@ absl::StatusOr<std::optional<std::string>> DaemonCounterKey(
   }
   // When the daemon is quiet, not what it cost.
   constexpr std::string_view kEnded = "ended.";
+  constexpr std::string_view kOk = "ok.";
   if ((absl::StartsWith(name, kEnded) && name.size() > kEnded.size()) ||
+      (absl::StartsWith(name, kOk) && name.size() > kOk.size()) ||
       name == "lookup_nodes" || name == "root_lookups") {
     return std::nullopt;
   }

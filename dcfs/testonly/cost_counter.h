@@ -27,6 +27,8 @@
 // "root_lookups <n>", the mount root's (nodeid 1) own count there, 0 when it
 // has none: the kernel never forgets the root while mounted, so a LOOKUP of
 // ".." that reached it leaves one that no FORGET ends before the unmount.
+// "ok.<OP> <n>" counts the replies of an opcode that carried no error: the
+// kernel sends one RELEASE per OK OPEN or CREATE, so a wait can compare.
 // The counts are the bookkeeping's at the moment of the write: read live within
 // a request (its reply is written after the handler made its lookups) and as
 // the last end left it between requests. An end always writes: it changed
@@ -77,6 +79,9 @@ class CostCounter final : public ProtocolEvents {
     // ... of them, the ones whose CheckRequestEnd has run, by opcode: a
     // request is counted in `requests` at its begin and here after its work.
     std::map<std::string, int64_t> ended;
+    // ... of them, the ones whose reply carried no error, by opcode (a request
+    // that never replies, FORGET, is never one).
+    std::map<std::string, int64_t> ok;
   };
 
   // When it writes. kEveryRequest (a file a test named, read by guest
@@ -153,6 +158,8 @@ class CostCounter final : public ProtocolEvents {
   // The bookkeeping of the request in progress (between CheckRequestBegin
   // and CheckRequestEnd; null otherwise), and the count its last end saw.
   const events::Bookkeeping *in_request_ = nullptr;
+  // Its opcode, for the reply (Replied has only the errno).
+  std::string op_in_request_;
   int64_t lookup_nodes_ = 0;
   int64_t root_lookups_ = 0;
 };

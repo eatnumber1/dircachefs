@@ -66,11 +66,13 @@ void CostCounter::CacheMadeDurable(Context & /*ctx*/) {
 
 void CostCounter::CheckRequestBegin(Context &ctx, const events::Bookkeeping &fs,
                                     const events::Request &request) {
-  ++counts_.requests[std::string(OpName(request.op))];
+  op_in_request_ = std::string(OpName(request.op));
+  ++counts_.requests[op_in_request_];
   in_request_ = &fs;
 }
 
-void CostCounter::Replied(Context & /*ctx*/, int /*errnum*/) {
+void CostCounter::Replied(Context & /*ctx*/, int errnum) {
+  if (errnum == 0 && in_request_ != nullptr) ++counts_.ok[op_in_request_];
   if (publishing_ == Publishing::kEveryRequest) Write();
 }
 
@@ -149,6 +151,9 @@ std::string CostCounter::Text() const {
   }
   for (const auto &[op, n] : counts_.requests) requests[op] = n;
   for (const auto &[op, n] : counts_.ended) ended[op] = n;
+  std::map<std::string, int64_t> ok = ended;
+  for (auto &[op, n] : ok) n = 0;
+  for (const auto &[op, n] : counts_.ok) ok[op] = n;
   std::string text = absl::StrFormat(
       "steps %d\ntransactions %d\ndurable_transactions %d\n"
       "backing_calls %d\ncache_durable_points %d\n",
@@ -159,6 +164,9 @@ std::string CostCounter::Text() const {
   }
   for (const auto &[op, n] : ended) {
     absl::StrAppendFormat(&text, "ended.%s %d\n", op, n);
+  }
+  for (const auto &[op, n] : ok) {
+    absl::StrAppendFormat(&text, "ok.%s %d\n", op, n);
   }
   absl::StrAppendFormat(&text, "lookup_nodes %d\n", LookupNodes());
   absl::StrAppendFormat(&text, "root_lookups %d\n", RootLookups());
