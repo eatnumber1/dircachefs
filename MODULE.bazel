@@ -991,7 +991,14 @@ deb_libs(
 llvm_distribution(
     name = "dcfs_llvm",
     llvm_major_version = "22",
-    patchelf = "@alpine_patchelf//:resolved.json",
+    # patchelf 0.18.0-1.4 of trixie and the libraries it loads (the
+    # trixie_host set's pins in MODULE.bazel.lock), run by its own loader.
+    patchelf_debs = {
+        "https://snapshot.debian.org/archive/debian-security/20261210T131311Z/pool/updates/main/g/glibc/libc6_2.41-12+deb13u6_amd64.deb": "e9bb3497fa0def62266ef6300d07ce830ef52d52922352723417d3719ef87f0e",
+        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-14/libgcc-s1_14.2.0-19_amd64.deb": "3c71917b490d1a17aed43196a2787a256ecf060526cdb20216a74bedc061b150",
+        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-14/libstdc++6_14.2.0-19_amd64.deb": "ab1fa05837aa7a92aae748fd07a18a35f7d18bb4a71c4724fe2bbf0e32089de0",
+        "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/p/patchelf/patchelf_0.18.0-1.4_amd64.deb": "1d39a7973504a4a5eb4101293cca142b83055a5a0f94e1d4286ded2563289b92",
+    },
     runtime_debs = {
         "https://snapshot.debian.org/archive/debian/20261006T082722Z/pool/main/g/gcc-12/libgcc-s1_12.2.0-14+deb12u1_amd64.deb": [
             "3016e62cb4b7cd8038822870601f5ed131befe942774d0f745622cc77d8a88f7",

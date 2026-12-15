@@ -45,8 +45,8 @@ One repository (`llvm.bzl`, step 7.1b), handed to `toolchains_llvm` as its
   loads (ICU, liblzma). The binaries' RUNPATH is `$ORIGIN/../lib`, so they find
   these before the host's. A RUNPATH covers a library's direct dependencies
   only, so the libraries that load others (libxml2, ICU) get `$ORIGIN` as their
-  own RUNPATH, set with Alpine's patchelf (`@alpine_patchelf`, run through
-  musl's loader like the other Alpine tools) when the repository is fetched;
+  own RUNPATH, set with Debian trixie's patchelf (`patchelf_debs`, run through
+  its own glibc's loader) when the repository is fetched;
   the fetch fails if it finds no library to patch.
 
 ## What triggers a refetch
@@ -54,7 +54,7 @@ One repository (`llvm.bzl`, step 7.1b), handed to `toolchains_llvm` as its
 The repository is fetched again when any of these changes: an attribute of
 `llvm_distribution` in `MODULE.bazel` (a URL, a sha256, a package), `llvm.bzl`,
 `extract.py` (its skip list), the hermetic Python interpreter, the
-`@alpine_patchelf` repository, or the template `BUILD.llvm_repo.tpl` of
+`patchelf_debs`, or the template `BUILD.llvm_repo.tpl` of
 `toolchains_llvm`. The rule watches each of them (`rctx.watch`): a path taken
 from a label is not watched by itself, and before it was, editing
 `extract.py` ran `bazel fetch` for 1.2 s without refetching, while the same
@@ -105,8 +105,14 @@ security archive carries (`debian-security/20261210T131311Z`, `trixie-security`
 | `zlib1g`, `libxml2`, `libicu72` | bookworm | run `ld.lld` (libxml2, and what it loads) and the other tools |
 | `liblzma5` 5.4.1-1+deb12u2 | bookworm-security (`debian-security/20261006T081244Z`) | loaded by libxml2; the security update the rootfs of `third_party/debian` has |
 
-`@alpine_patchelf` is Alpine's `patchelf` of the branch `v3.24`, verified by
-the signatures `third_party/alpine/README.md` describes.
+`patchelf_debs` are trixie's `patchelf` 0.18.0-1.4 with `libc6`, `libstdc++6`
+and `libgcc-s1` (the pins of `trixie_host` in `MODULE.bazel.lock`); they are
+unpacked for the fetch and deleted. The tree they leave differs from the one
+Alpine's patchelf 0.18.0 made in `bin/clang-22` only (sha256
+`6b752aafc570725569d385ded912ea2cf1675384a2b1789e67a7da6fe9d2c8d8` with
+Alpine's, `4fc8a94a28e4615e31f927211e814c476b6a91290e6f216f57004fc4010ce0b1`
+with Debian's); the other 5794 entries are identical. The difference was
+accepted on 2026-12-15 (every C++ action rebuilt once).
 
 ## What is still the host's
 
@@ -142,8 +148,6 @@ toolchain reaches `runtime_libs`. What remains:
   input of the compiler's run; dcfs's own binaries do not link it.
 - **bash, `mktemp`, `realpath`, `rm`**: `toolchains_llvm`'s `cc_wrapper.sh`.
   Bazel's genrules and `sh_test`s need a shell and coreutils anyway.
-- **`/bin/sh` and `dirname`**: the wrapper of `@alpine_patchelf` (and of every
-  other Alpine tool), which `llvm.bzl` runs while fetching.
 - **The python-build-standalone interpreter** of `rules_python`: Bazel fetches
   it, so it is pinned, but it is a binary that runs on the host's glibc. It
   runs `extract.py` and `apk.py`.

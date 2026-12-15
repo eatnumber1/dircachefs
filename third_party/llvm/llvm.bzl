@@ -14,7 +14,7 @@
                 "usr/lib/x86_64-linux-gnu",
             ],
         },
-        patchelf = "@alpine_patchelf//:resolved.json",
+        patchelf_debs = {"https://snapshot.debian.org/...deb": "<sha256>"},
     )
 
 One repository holds everything a C/C++ action needs from outside the Bazel
@@ -37,10 +37,10 @@ shell Bazel itself uses:
   from pinned Debian packages. The binaries' RUNPATH is `$ORIGIN/../lib`, so
   they find these before the host's. A RUNPATH applies to direct
   dependencies only, so the libraries that load others get `$ORIGIN` as their
-  own RUNPATH (patchelf, from Alpine, run through musl's loader).
+  own RUNPATH (patchelf, from Debian trixie, run through its glibc's loader).
 
 The rule re-runs when any of its inputs changes: its attributes, this file,
-extract.py, the hermetic Python, the patchelf repository and the template of
+extract.py, the hermetic Python and the template of
 toolchains_llvm (README.md, "What triggers a refetch").
 
 See README.md for the pins and how to move them.
@@ -189,11 +189,11 @@ def _unpack_deb(rctx, url, sha256, index, output, strip_prefix = ""):
 
 def _llvm_distribution_impl(rctx):
     # A path of a label is not watched by itself: without these, editing the
-    # script (its skip list) or changing the interpreter or the patchelf
-    # package would not refetch the repository.
+    # script (its skip list) or changing the interpreter would not refetch
+    # the repository. The patchelf packages are attributes, so changing one
+    # refetches it.
     rctx.watch(_EXTRACT)
     rctx.watch(_PYTHON)
-    rctx.watch(rctx.attr.patchelf)
 
     template = _with_runtime_libs(rctx.read(_BUILD_TEMPLATE))
     rctx.file("BUILD.bazel", template.format(
@@ -233,9 +233,20 @@ filegroup(
     for url, spec in rctx.attr.runtime_debs.items():
         _unpack_deb(rctx, url, spec[0], index, "runtime", spec[1])
         index += 1
-    patchelf = rctx.path(rctx.attr.patchelf).dirname.get_child(
-        "wrappers",
-    ).get_child("patchelf")
+
+    # patchelf of Debian 13, run through its own glibc's loader (the host's
+    # glibc is older), with its libraries from the unpacked packages only.
+    for url, sha256 in rctx.attr.patchelf_debs.items():
+        _unpack_deb(rctx, url, sha256, index, "patchelf_tree")
+        index += 1
+    tree = rctx.path("patchelf_tree")
+    libraries = str(tree.get_child("usr/lib/x86_64-linux-gnu"))
+    patchelf = [
+        str(tree.get_child("usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2")),
+        "--library-path",
+        libraries,
+        str(tree.get_child("usr/bin/patchelf")),
+    ]
     runtime = rctx.path("runtime").realpath
     regular = []
     for lib in rctx.path("runtime").readdir():
@@ -244,7 +255,7 @@ filegroup(
             regular.append(str(lib))
     if not regular:
         fail("no regular file among the runtime libraries to patch")
-    result = rctx.execute([patchelf, "--set-rpath", "$ORIGIN"] + regular)
+    result = rctx.execute(patchelf + ["--set-rpath", "$ORIGIN"] + regular)
     if result.return_code != 0:
         fail("patchelf: " + result.stderr)
     for lib in rctx.path("runtime").readdir():
@@ -264,28 +275,29 @@ filegroup(
         if str(real) in patched:
             continue
         patched[str(real)] = True
-        old = rctx.execute([patchelf, "--print-rpath", real])
+        old = rctx.execute(patchelf + ["--print-rpath", real])
         if old.return_code != 0 or old.stdout.strip() != "$ORIGIN/../lib":
             fail("%s: RUNPATH %r is not $ORIGIN/../lib: %s" % (
                 name,
                 old.stdout.strip(),
                 old.stderr,
             ))
-        result = rctx.execute([patchelf, "--set-rpath", runpath, real])
+        result = rctx.execute(patchelf + ["--set-rpath", runpath, real])
         if result.return_code != 0:
             fail("patchelf %s: %s" % (name, result.stderr))
     rctx.delete("runtime")
+    rctx.delete("patchelf_tree")
     rctx.delete("debs")
 
 llvm_distribution = repository_rule(
     implementation = _llvm_distribution_impl,
     attrs = {
         "llvm_major_version": attr.string(mandatory = True),
-        "patchelf": attr.label(
+        "patchelf_debs": attr.string_dict(
             mandatory = True,
-            allow_single_file = True,
-            doc = "A file of the alpine_package repository that provides " +
-                  "wrappers/patchelf.",
+            doc = "{URL of a .deb: sha256}: patchelf and the libraries it " +
+                  "loads (libc6, libstdc++6, libgcc-s1), unpacked together " +
+                  "for the fetch only.",
         ),
         "runtime_debs": attr.string_list_dict(
             doc = "{URL of a .deb: [sha256, directory of the package whose " +
