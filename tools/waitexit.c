@@ -195,10 +195,10 @@ int cmd_count(char *const args[], int count) {
 
 /* waithandles: waits until every OPEN, CREATE and OPENDIR the daemon
  * replied since the counters file BEFORE has its RELEASE and RELEASEDIR
- * ended. A failed OPEN or CREATE is counted in request.* and has no RELEASE:
- * the wait is exact only where every one of them succeeded. A key of a
- * predicate may be a sum "A+B". With NODES, lookup_nodes==NODES must hold too:
- * the FORGETs after a drop_caches or an unlink. */
+ * ended. It counts the replies without an error (ok.*): a failed open is in
+ * request.* but has no RELEASE. A key of a predicate may be a sum "A+B".
+ * With NODES, lookup_nodes==NODES must hold too: the FORGETs after a
+ * drop_caches or an unlink. */
 int cmd_waithandles(char *const args[], int count) {
   static char before[1 << 20];
   char file_pred[2][128];
@@ -212,13 +212,13 @@ int cmd_waithandles(char *const args[], int count) {
   }
   read_counters(args[1], before, sizeof(before));
   snprintf(file_pred[0], sizeof(file_pred[0]),
-           "ended.RELEASE-%lld==request.OPEN+request.CREATE-%lld",
+           "ended.RELEASE-%lld==ok.OPEN+ok.CREATE-%lld",
            counter_value(before, "ended.RELEASE"),
-           counter_sum(before, "request.OPEN+request.CREATE"));
+           counter_sum(before, "ok.OPEN+ok.CREATE"));
   snprintf(file_pred[1], sizeof(file_pred[1]),
-           "ended.RELEASEDIR-%lld==request.OPENDIR-%lld",
+           "ended.RELEASEDIR-%lld==ok.OPENDIR-%lld",
            counter_value(before, "ended.RELEASEDIR"),
-           counter_value(before, "request.OPENDIR"));
+           counter_value(before, "ok.OPENDIR"));
   wait_args[0] = args[0];
   wait_args[1] = file_pred[0];
   wait_args[2] = file_pred[1];

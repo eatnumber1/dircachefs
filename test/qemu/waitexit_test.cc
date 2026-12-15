@@ -397,7 +397,8 @@ TEST_F(WaitcountTest, CountWithoutAKeyExitsTwo) {
 }
 
 // testutil waithandles COUNTERS BEFORE: waits until every OPEN, CREATE and
-// OPENDIR replied since BEFORE has its RELEASE and RELEASEDIR ended.
+// OPENDIR that succeeded since BEFORE (ok.*) has its RELEASE and RELEASEDIR
+// ended; a failed one has none.
 class WaithandlesTest : public WaitcountTest {
  protected:
   void SetUp() override {
@@ -415,59 +416,80 @@ class WaithandlesTest : public WaitcountTest {
 
 TEST_F(WaithandlesTest, ComparesTheChangeSinceBefore) {
   WriteBefore(
-      "request.OPEN 5\nended.RELEASE 3\nrequest.OPENDIR 2\n"
+      "ok.OPEN 5\nended.RELEASE 3\nok.OPENDIR 2\n"
       "ended.RELEASEDIR 1\n");
   Write(
-      "request.OPEN 7\nended.RELEASE 5\nrequest.OPENDIR 3\n"
+      "ok.OPEN 7\nended.RELEASE 5\nok.OPENDIR 3\n"
       "ended.RELEASEDIR 2\n");
   Waiter w({file_, before_}, cmd_waithandles);
   EXPECT_EQ(w.Exit(), 0);
 }
 
 TEST_F(WaithandlesTest, EndsOnlyWhenBothPairsAreSettled) {
-  WriteBefore("request.OPEN 1\n");
+  WriteBefore("ok.OPEN 1\n");
   Write(
-      "request.OPEN 3\nended.RELEASE 0\nrequest.OPENDIR 1\n"
+      "ok.OPEN 3\nended.RELEASE 0\nok.OPENDIR 1\n"
       "ended.RELEASEDIR 0\n");
   Waiter w({file_, before_}, cmd_waithandles);
   w.AwaitWaitingLine();
   Write(
-      "request.OPEN 3\nended.RELEASE 2\nrequest.OPENDIR 1\n"
+      "ok.OPEN 3\nended.RELEASE 2\nok.OPENDIR 1\n"
       "ended.RELEASEDIR 0\n");
   EXPECT_TRUE(w.Running());
   Write(
-      "request.OPEN 3\nended.RELEASE 2\nrequest.OPENDIR 1\n"
+      "ok.OPEN 3\nended.RELEASE 2\nok.OPENDIR 1\n"
       "ended.RELEASEDIR 1\n");
   EXPECT_EQ(w.Exit(), 0);
 }
 
 TEST_F(WaithandlesTest, ACreateGetsARelease) {
-  WriteBefore("request.OPEN 1\nrequest.CREATE 1\nended.RELEASE 2\n");
+  WriteBefore("ok.OPEN 1\nok.CREATE 1\nended.RELEASE 2\n");
   Write(
-      "request.OPEN 2\nrequest.CREATE 3\nended.RELEASE 4\n"
-      "request.OPENDIR 0\nended.RELEASEDIR 0\n");
+      "ok.OPEN 2\nok.CREATE 3\nended.RELEASE 4\n"
+      "ok.OPENDIR 0\nended.RELEASEDIR 0\n");
   Waiter w({file_, before_}, cmd_waithandles);
   w.AwaitWaitingLine();
   // Three handles since BEFORE (one OPEN, two CREATEs), two released.
   EXPECT_TRUE(w.Running());
   Write(
-      "request.OPEN 2\nrequest.CREATE 3\nended.RELEASE 5\n"
-      "request.OPENDIR 0\nended.RELEASEDIR 0\n");
+      "ok.OPEN 2\nok.CREATE 3\nended.RELEASE 5\n"
+      "ok.OPENDIR 0\nended.RELEASEDIR 0\n");
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaithandlesTest, AFailedOpenHasNoReleaseToWaitFor) {
+  WriteBefore("request.OPEN 0\nok.OPEN 0\n");
+  // Three OPENs replied, one of them with an error: two get a RELEASE.
+  Write("request.OPEN 3\nok.OPEN 2\nended.RELEASE 1\n");
+  Waiter w({file_, before_}, cmd_waithandles);
+  w.AwaitWaitingLine();
+  EXPECT_TRUE(w.Running());
+  Write("request.OPEN 3\nok.OPEN 2\nended.RELEASE 2\n");
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaithandlesTest, AFailedOpendirHasNoReleasedirToWaitFor) {
+  WriteBefore("request.OPENDIR 0\nok.OPENDIR 0\n");
+  Write("request.OPENDIR 2\nok.OPENDIR 1\nended.RELEASEDIR 0\n");
+  Waiter w({file_, before_}, cmd_waithandles);
+  w.AwaitWaitingLine();
+  EXPECT_TRUE(w.Running());
+  Write("request.OPENDIR 2\nok.OPENDIR 1\nended.RELEASEDIR 1\n");
   EXPECT_EQ(w.Exit(), 0);
 }
 
 TEST_F(WaithandlesTest, NodesWaitsForTheLookupsToBeForgotten) {
-  WriteBefore("request.OPEN 0\n");
-  Write("request.OPEN 0\nlookup_nodes 3\n");
+  WriteBefore("ok.OPEN 0\n");
+  Write("ok.OPEN 0\nlookup_nodes 3\n");
   Waiter w({file_, before_, "1"}, cmd_waithandles);
   w.AwaitWaitingLine();
   EXPECT_TRUE(w.Running());
-  Write("request.OPEN 0\nlookup_nodes 1\n");
+  Write("ok.OPEN 0\nlookup_nodes 1\n");
   EXPECT_EQ(w.Exit(), 0);
 }
 
 TEST_F(WaithandlesTest, AMissingBeforeFileIsAllZero) {
-  Write("request.OPEN 0\n");
+  Write("ok.OPEN 0\n");
   Waiter w({file_, dir_ + "/none"}, cmd_waithandles);
   EXPECT_EQ(w.Exit(), 0);
 }

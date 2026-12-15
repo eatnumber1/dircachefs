@@ -430,7 +430,7 @@ run_mode() {
 	# The writer's page stays dirty: the failure must meet it.
 	[ "$FSTYPE" = btrfs ] && [ "$PIN" = 1 ] && pin_inodes
 	# Held: the writer's file, its directory wd and the mode's tree $R.
-	quiet 3
+	quiet 3 && cp "$DCFS_COUNTERS_FILE" /tmp/counters.before
 	# 2. inject. A mode that fails writes needs the filesystem's journal to
 	# meet the errors: a change and a sync (as guest/fault_backing.sh).
 	if inject; then
@@ -525,11 +525,8 @@ b$S"
 		fi
 	fi
 	# 4. what the database says, while the daemon is idle.
-	# F1536: still a guess. The RELEASEs of the handles the operations above
-	# opened are the wait, but request.OPEN and request.CREATE also count the
-	# failed ones, which the kernel never releases: waithandles would hang.
-	# It needs the daemon to count the successful replies (ok.<OP>).
-	quiesce_daemon "$DAEMON_PID"
+	# The RELEASEs of the handles the operations opened since the snapshot.
+	"$TESTUTIL" waithandles "$DCFS_COUNTERS_FILE" /tmp/counters.before
 	daemon_ok "$MODE-daemon-alive-after-errors"
 	# Every name the failed operations touched exists on the backing
 	# filesystem, so none may be recorded absent (an unknown one is right).

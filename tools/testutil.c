@@ -255,9 +255,9 @@
  *       every OPEN and CREATE and a RELEASEDIR for every OPENDIR it
  *       replied since <before>, an earlier copy of the counters file (the
  *       kernel sends them after the close, asynchronously): ended.RELEASE
- *       less its value in <before> equals request.OPEN plus request.CREATE
- *       less theirs there, and the same for the directory pair. A failed
- *       OPEN or CREATE has no RELEASE: exact only where all succeeded. With
+ *       less its value in <before> equals ok.OPEN plus ok.CREATE less
+ *       theirs there, and the same for the directory pair. A failed OPEN
+ *       or CREATE has no RELEASE and is not in ok.*. With
  *       <nodes>, lookup_nodes must also equal it (the FORGETs after a
  *       drop_caches or an unlink). Used by
  *       guest/request_counts.sh and guest/strace_lib.sh.
