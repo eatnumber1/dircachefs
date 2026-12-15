@@ -365,11 +365,11 @@ class HistoryGateTest : public ::testing::Test {
 };
 
 // The history job's step: the shell of ci.yml's `run:`, dedented.
-std::string CiStep() {
+std::string CiStep(std::string_view name) {
   absl::StatusOr<std::string> ci = ReadFile(PathFromEnv("CI_YML"));
   if (!ci.ok()) return "";
-  constexpr std::string_view kHeader =
-      "- name: History gate over the pushed range\n        run: |\n";
+  std::string header = absl::StrCat("- name: ", name, "\n        run: |\n");
+  std::string_view kHeader = header;
   size_t at = ci->find(kHeader);
   if (at == std::string::npos) return "";
   std::string step;
@@ -381,6 +381,8 @@ std::string CiStep() {
   }
   return step;
 }
+
+std::string CiStep() { return CiStep("History gate over the pushed range"); }
 
 // GitHub has KVM and no BuildBuddy key (russ, 2026-12-11): CI's history job
 // runs the gate --local, on a runner prepared with KVM.
@@ -442,11 +444,10 @@ TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate) {
   EXPECT_THAT(ReadOrEmpty(cheap_), HasSubstr("commit_subjects unset"));
   // AFTER ran once, at TIP, on TIP's tree, through BASE's Bazel gate with no
   // tools/bazel wrapper, built on BuildBuddy and tested as the judged runs are:
-  // the test roots, all of them but the PyPI lock check, and the named checks
-  // whatever TIP tags them.
+  // the test roots and the named checks whatever TIP tags them.
   std::string prefix =
       absl::StrCat(Rev("HEAD"), " ", Rev("HEAD^{tree}"), " 1", RunPrefix());
-  std::string roots = "//x:every_test -//tools/embeddings:requirements.test";
+  std::string roots = "//x:every_test";
   std::string want = absl::StrCat(prefix, " -- //tools:repo_shape_test");
   for (std::string_view target :
        {"format_test", "style_checks_test", "repo_shape_self_check_test",
@@ -718,9 +719,7 @@ TEST_F(HistoryGateTest, LocalRunsNoRemoteFlag) {
   EXPECT_NE(Log(), "") << "--local ran no tree checks";
   EXPECT_THAT(Log(), Not(HasSubstr("--config=remote")))
       << "--local tree checks named a remote flag";
-  EXPECT_THAT(
-      Log(),
-      HasSubstr(" -- //x:every_test -//tools/embeddings:requirements.test"))
+  EXPECT_THAT(Log(), HasSubstr(" -- //x:every_test"))
       << "--local tree checks lost their targets";
   ForgetLogs();
   Expect(0, "PASSED", {base_, "HEAD"});
@@ -905,6 +904,48 @@ TEST_F(FakeBazelBuildsTest, TheCiStepBuildsTheGateAtTheStart) {
       ReadOrEmpty(cheap_),
       HasSubstr(absl::StrCat("--local --pushed ", fakebase_, " ", tip)));
   EXPECT_EQ(Rev("HEAD"), tip) << "the tip was not checked out again";
+}
+
+// The weekly lock-drift job (ci.yml, F1537): the embeddings lock is
+// re-resolved against the live package index, and the job fails, naming the
+// lock file, if that changed it. The fake Bazel gate rewrites the lock when
+// FAKE_DRIFT is set and records what it was asked to run.
+class LockDriftStepTest : public HistoryGateTest {
+ protected:
+  Result RunStep(const Vars &extra) {
+    Put("tools/agents/bazel_gate.py",
+        "import os, sys\n"
+        "if sys.argv[1:] != [\"bazel\", \"run\", "
+        "\"//tools/embeddings:requirements.update\"]:\n"
+        "    sys.exit(\"fake bazel: %s\" % sys.argv[1:])\n"
+        "with open(os.environ[\"TREE_LOG\"] + \".update\", \"a\") as u:\n"
+        "    u.write(\"ran\\n\")\n"
+        "if os.environ.get(\"FAKE_DRIFT\"):\n"
+        "    with open(\"tools/embeddings/requirements_lock.txt\", \"a\") "
+        "as lock:\n"
+        "        lock.write(\"newpkg==2.0\\n\")\n");
+    Put("tools/embeddings/requirements_lock.txt", "pkg==1.0\n");
+    Commit("a lock", "");
+    std::string step = absl::StrCat(root_, "/lock_step");
+    EXPECT_THAT(WriteFile(step, CiStep("Re-resolve the embeddings lock")),
+                IsOk());
+    return Exec("bash", {"-e", step}, extra);
+  }
+};
+
+TEST_F(LockDriftStepTest, AChangedLockFailsTheStepAndNamesTheFile) {
+  Result run = RunStep({{"FAKE_DRIFT", "1"}});
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("tools/embeddings/requirements_lock.txt"))
+      << run.out;
+  EXPECT_THAT(run.out, HasSubstr("+newpkg==2.0")) << "the drift is not shown";
+}
+
+TEST_F(LockDriftStepTest, AnUnchangedLockPassesTheStep) {
+  Result run = RunStep({});
+  EXPECT_EQ(run.code, 0) << run.out;
+  EXPECT_EQ(ReadOrEmpty(absl::StrCat(log_, ".update")), "ran\n")
+      << "the step did not run the update";
 }
 
 // A start that predates the C++ gate runs its own script.
@@ -1233,8 +1274,7 @@ TEST_F(HistoryGateTest, TheRootsAreReadWithWhitespaceStripped) {
   });
   ForgetLogs();
   Passes();
-  EXPECT_THAT(Log(),
-              HasSubstr("-- //x:every_test //y:every_test -//tools/embeddings"))
+  EXPECT_THAT(Log(), HasSubstr("-- //x:every_test //y:every_test"))
       << "a spaced root was dropped";
 }
 

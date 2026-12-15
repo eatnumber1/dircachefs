@@ -1112,10 +1112,8 @@ bool Gate::After() {
   if (!AfterRun("checks", false, extra)) return false;
   StageTime("tree checks", secs_checks_);
   if (!failures_.empty()) return RefuseFailures();
-  std::vector<std::string> targets = roots_;
-  targets.emplace_back("-//tools/embeddings:requirements.test");
-  if (!AfterRun(first_mode, true, targets)) return false;
-  if (split && !AfterRun("local", true, targets)) return false;
+  if (!AfterRun(first_mode, true, roots_)) return false;
+  if (split && !AfterRun("local", true, roots_)) return false;
   if (!failures_.empty()) return RefuseFailures();
   ReportTimes();
   // Bazel's last line says how many of the tests it ran (`Executed 11 out of
