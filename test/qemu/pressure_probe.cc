@@ -59,6 +59,9 @@ constexpr std::string_view kCpuPrefix = "cpu";
 // log that is all OOM does not flood the run's output.
 constexpr size_t kMaxOomLines = 10;
 constexpr size_t kMaxDiedLines = 5;
+// A kernel oops block (registers, Code:, Call Trace) is about 60 lines;
+// twice that bounds a log that never prints the end marker.
+constexpr size_t kMaxOopsBlockLines = 120;
 // BootCheck's statuses: out of memory (run-qemu.sh tests for this one) and a
 // guest that died or printed no MEM line (run-qemu.sh's failed()).
 constexpr int kExitOutOfMemory = 10;
@@ -623,6 +626,9 @@ struct BootLog {
   bool mem_line = false;
   bool bug_or_oops = false;
   bool boot_died = false;
+  bool in_oops_block = false;
+  bool oops_block_done = false;
+  size_t oops_block_lines = 0;
 };
 
 void AddBootLine(const std::string &line, BootLog *boot) {
@@ -638,6 +644,20 @@ void AddBootLine(const std::string &line, BootLog *boot) {
   bool is_bug = HasBugOrOops(line);
   boot->bug_or_oops |= is_bug;
   boot->boot_died |= is_died;
+  if (is_bug && !boot->in_oops_block && !boot->oops_block_done) {
+    boot->in_oops_block = true;
+  }
+  if (boot->in_oops_block) {
+    // The whole block, from the first oops to the panic's end marker: its
+    // RIP, Code: and Call Trace say which instruction died.
+    boot->died.push_back(line);
+    if (++boot->oops_block_lines >= kMaxOopsBlockLines ||
+        absl::StrContains(line, "end Kernel panic")) {
+      boot->in_oops_block = false;
+      boot->oops_block_done = true;
+    }
+    return;
+  }
   if ((is_died || is_bug) && boot->died.size() < kMaxDiedLines) {
     boot->died.push_back(line);
   }

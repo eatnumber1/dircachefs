@@ -626,6 +626,43 @@ TEST_F(RunQemuVerdictTest, AnOopsWhileBootingIsNotBlamedOnMemory) {
       << outcome.output;
 }
 
+// The whole oops block is reported, not only the lines that say "Oops" or
+// "panic": its RIP, Code: and Call Trace are what say which instruction
+// died (stress_short_test_ext4, 2026-12-14: "Oops: int3" at 2.6 s under
+// TCG, and the lines shown could not say where). Lines before the first
+// oops are not part of it.
+TEST_F(RunQemuVerdictTest, AnOopsWhileBootingIsReportedWhole) {
+  Outcome outcome = UnitRun(
+      "[    1.0] before the oops\n"
+      "[    2.6] Oops: int3: 0000 [#1] SMP NOPTI\n"
+      "[    2.6] CPU: 1 UID: 0 PID: 1 Comm: init\n"
+      "[    2.6] RIP: 0010:text_poke_bp_batch+0x1d/0x200\n"
+      "[    2.6] Code: 90 cc 90 90\n"
+      "[    2.6] Call Trace:\n"
+      "[    2.6]  <IRQ>\n"
+      "[    2.6]  smp_call_function_single+0x10/0x20\n"
+      "[    2.6] Oops: int3: 0000 [#2] SMP NOPTI\n"
+      "[    2.6] Kernel panic - not syncing: Fatal exception in interrupt\n"
+      "[    2.6] ---[ end Kernel panic - not syncing ]---\n"
+      "[    2.7] after the panic\n");
+  EXPECT_EQ(outcome.exit_code, 1) << outcome.output;
+  // The output also echoes the serial log; only the report is judged.
+  constexpr std::string_view kReportStart = "died while booting; the lines:\n";
+  size_t start = outcome.output.find(kReportStart);
+  ASSERT_NE(start, std::string::npos) << outcome.output;
+  std::string report = outcome.output.substr(start);
+  for (std::string_view shown :
+       {"RIP: 0010:text_poke_bp_batch+0x1d/0x200", "Code: 90 cc 90 90",
+        "Call Trace:", "smp_call_function_single+0x10/0x20", "Kernel panic",
+        "end Kernel panic"}) {
+    EXPECT_THAT(report, testing::HasSubstr(shown)) << report;
+  }
+  EXPECT_THAT(report, testing::Not(testing::HasSubstr("before the oops")))
+      << report;
+  EXPECT_THAT(report, testing::Not(testing::HasSubstr("after the panic")))
+      << report;
+}
+
 // A guest that died booting with no oops is still told about its memory.
 TEST_F(RunQemuVerdictTest, APanicWhileBootingWithNoOopsNamesTheMemory) {
   Outcome outcome = UnitRun(
