@@ -501,13 +501,17 @@ mixed_event_cutbehind() {
 # dropahead: the backing filesystem drops every write from here on until the
 # next cut, as in guest/fault_power.sh's `ahead` and `born`: the cache-ahead
 # state is then the same on ext4, xfs and btrfs (xfs's log force would commit
-# the backing between a create and the cut) and no sync in between (the
-# `sync` event, a sync point's syncfs) can make it durable.
+# the backing between a create and the cut) and no sync in between can make it
+# durable. That is also why the `sync` event does nothing while dropping: a
+# sync point's syncfs succeeds on a disk that drops writes (a flush that lies),
+# and dcfs then clears its dirty set for what the cut loses. That disk is
+# outside the contract: docs/design.md, "Known gaps", and formal/dcfs_base.tla's
+# Syncfs ("everything written is durable").
 mixed_event_dropahead() {
 	fault_mode "$FD_BACK" drop-writes || fail ace-dropahead "fault_mode failed"
 	DROPPING=1
 }
-mixed_event_sync() { sync_point_dcfs; }
+mixed_event_sync() { [ "$DROPPING" -eq 1 ] || sync_point_dcfs; }
 # mixed_lookup_names: a lookup (by name) of every name the sequences use, those
 # that are not there included.
 mixed_lookup_names() {

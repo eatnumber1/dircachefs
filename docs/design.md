@@ -4668,7 +4668,11 @@ lists the user-visible ones.
   refresh, when dcfs no longer holds the file.
 - **A residual "ahead" window depends on the backing filesystem.** The
   dirty-set argument assumes `syncfs` really makes earlier changes durable
-  on the backing device.
+  on the backing device. A device that acks a flush and drops the write
+  (dm-flakey `drop_writes`) defeats the dirty set: a sync point clears rows
+  for changes a power cut then loses, and the cache keeps serving them.
+  guest/fault_ace.sh leaves its `sync` event out while it drops writes
+  (`dropahead`) for that reason.
 
 ## Future work
 
