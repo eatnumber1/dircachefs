@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Every sh_test is a host_sh_test (test/qemu/host_sh.bzl, row F1523), a
-// known-unconverted one (a list that only shrinks) or one of run-qemu.sh,
-// which sets its own PATH; each sh_binary is an excluded one, with its reason.
-// Inputs: UNTAGGED_SH_TESTS, the sh_tests except run-qemu.sh's
-// (//tools:untagged_sh_tests); HOST_SH_SCRIPTS, the scripts of the
-// host_sh_tests
+// Every sh_test is a host_sh_test (test/qemu/host_sh.bzl, row F1523) or a
+// known-unconverted one (a list that only shrinks): run-qemu.sh's tests too
+// (qemu_test, qemu_cc_test, row F1544), so that nothing runs it by its
+// shebang, the machine's /bin/sh; each sh_binary is an excluded one, with its
+// reason.
+// Inputs: UNTAGGED_SH_TESTS, the sh_tests (//tools:untagged_sh_tests);
+// HOST_SH_SCRIPTS, the scripts of the host_sh_tests
 // (//tools:host_sh_scripts); HOST_SH_ENTRIES, the scripts
 // host_script_commands_test reads as theirs; BUILD_FILES, for the sh_binary
 // rules.
@@ -147,6 +148,40 @@ TEST(HostShStructure, EveryHostShTestScriptIsReadAsOne) {
       PathsOfLabels(Lines(ReadFile(RequiredVariable("HOST_SH_SCRIPTS"))));
   EXPECT_THAT(scripts, UnorderedElementsAreArray(Words("HOST_SH_ENTRIES")))
       << "//test/qemu:host_entry_scripts is not the host_sh_test scripts";
+}
+
+// run-qemu.sh's tests are host_sh_tests (the sh_test check above); what else
+// starts it is the C++ fake of its tests (test/qemu/run_qemu_fake.h) and the
+// trace tests (formal/trace.bzl): by host_sh_launcher, and not by `sh` or its
+// shebang, which are the machine's (row F1544).
+TEST(HostShStructure, RunQemuIsStartedByTheLauncherAlone) {
+  std::vector<std::string> drivers = Words("RUN_QEMU_DRIVERS");
+  ASSERT_FALSE(drivers.empty());
+  for (const std::string &path : drivers) {
+    if (absl::EndsWith(path, ".bzl")) continue;  // the rule: checked below
+    std::string text = ReadFile(path);
+    EXPECT_TRUE(absl::StrContains(text, "HOST_SH_LAUNCHER")) << path;
+    EXPECT_FALSE(absl::StrContains(text, "/bin/sh")) << path;
+  }
+  std::string trace = ReadFile(RequiredVariable("TRACE_BZL"));
+  EXPECT_TRUE(absl::StrContains(trace, "{launcher}\\\" \\\"$PWD/{run_qemu}"));
+}
+
+// A guest test's coverage reaches `bazel coverage`'s combined report only if
+// its rule names the merger and the collector, as sh_test does: without them
+// run-qemu.sh's lcov files in COVERAGE_DIR are never gathered, and dcfs's
+// coverage from every guest test silently drops (row F1544, measured).
+TEST(HostShStructure, TheRuleKeepsTheCoverageAttributes) {
+  std::string rule;
+  for (const std::string &path : Words("RUN_QEMU_DRIVERS")) {
+    if (absl::EndsWith(path, "host_sh.bzl")) rule = ReadFile(path);
+  }
+  ASSERT_FALSE(rule.empty()) << "host_sh.bzl is not among the drivers";
+  for (std::string_view attribute :
+       {"\"_lcov_merger\"", "\"_collect_cc_coverage\"",
+        "name = \"output_generator\"", "tools/test:collect_cc_coverage"}) {
+    EXPECT_TRUE(absl::StrContains(rule, attribute)) << attribute;
+  }
 }
 
 TEST(HostShStructure, TheShBinariesAreTheExcludedOnes) {

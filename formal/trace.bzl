@@ -106,13 +106,14 @@ def _tla_trace_test_impl(ctx):
             "set -euo pipefail",
             "export DCFS_HOST_TOOLS=\"$PWD/" + sp(ctx.file._host_tools) + "\"",
             "export DCFS_PRESSURE_PROBE=\"$PWD/" + sp(ctx.file._pressure_probe) + "\"",
-            "exec \"$PWD/{validate}\" --java \"$PWD/{java}\" --cp \"{cp}\" --spec-dir \"$PWD/{spec}\" --lock {lock} {expect} -- \"$PWD/{run_qemu}\" {args}".format(
+            "exec \"$PWD/{validate}\" --java \"$PWD/{java}\" --cp \"{cp}\" --spec-dir \"$PWD/{spec}\" --lock {lock} {expect} -- \"$PWD/{launcher}\" \"$PWD/{run_qemu}\" {args}".format(
                 validate = sp(ctx.file._validate),
                 java = runtime.java_executable_runfiles_path,
                 cp = classpath,
                 spec = spec_dir,
                 lock = "true" if ctx.attr.lock else "false",
                 expect = " ".join([q(x) for x in expect]),
+                launcher = sp(ctx.executable._launcher),
                 run_qemu = sp(ctx.file._run_qemu),
                 args = " ".join([q(a) for a in qemu_args]),
             ),
@@ -123,6 +124,7 @@ def _tla_trace_test_impl(ctx):
     files = [
         ctx.file._validate,
         ctx.file._run_qemu,
+        ctx.executable._launcher,
         ctx.file.initramfs,
         ctx.file.modules,
         ctx.file._kernel,
@@ -149,6 +151,7 @@ def _tla_trace_test_impl(ctx):
     deps = [
         ctx.attr._qemu,
         ctx.attr._host_tools,
+        ctx.attr._launcher,
         ctx.attr._mke2fs,
         ctx.attr._mkfs_xfs,
         ctx.attr._mkfs_btrfs,
@@ -244,6 +247,13 @@ _tla_trace_test = rule(
         "_run_qemu": attr.label(
             default = "//test/qemu:scripts/run-qemu.sh",
             allow_single_file = True,
+        ),
+        # What runs run-qemu.sh, under the declared sh and tools
+        # (test/qemu/host_sh.bzl), not its shebang.
+        "_launcher": attr.label(
+            default = "//test/qemu:host_sh_launcher",
+            executable = True,
+            cfg = "target",
         ),
         "_kernel": attr.label(
             default = "//test/env:kernel",

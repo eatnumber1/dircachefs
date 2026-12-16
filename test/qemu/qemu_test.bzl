@@ -13,7 +13,7 @@ test/qemu/guest/init for the guest side.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_test")
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS", "XFS_MKFS_WORD")
 load("//test/qemu:coverage.bzl", "E2E_COVERAGE_OBJECTS", "coverage_args", "coverage_data")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
@@ -630,7 +630,6 @@ def qemu_test(
         "//test/env:mke2fs",
         "//third_party/e2fsprogs:mke2fs.conf",
         "//test/env:mkfs_xfs",
-        "//test/qemu:host_tools",
         "//test/qemu:pressure_probe",
     ]
     qemu_args = [
@@ -713,7 +712,7 @@ def qemu_test(
         )
     if not targets["qemu"]:
         return
-    sh_test(
+    host_sh_test(
         name = name,
         srcs = ["scripts/run-qemu.sh"],
         data = kernel_data + qemu_data + [
@@ -728,7 +727,6 @@ def qemu_test(
             "e2e",
         ] + resource_tags + tags + concurrency_tags,
         env = dict({
-            "DCFS_HOST_TOOLS": "$(rootpath //test/qemu:host_tools)",
             "DCFS_PRESSURE_PROBE": "$(rootpath //test/qemu:pressure_probe)",
         }, **({"DCFS_BLOCK_SIZE": str(block_size)} if block_size else {})),
         size = size,

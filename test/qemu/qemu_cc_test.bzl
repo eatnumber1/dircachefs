@@ -20,8 +20,8 @@ Builds:
     /test/args)`), and -- if `disks` is given -- a /test/disk0 marker so
     guest/init mounts the first disk at /tmp/test_tmpdir instead of
     tmpfs.
-  - `<name>`: an sh_test running scripts/run-qemu.sh --unit, which passes
-    iff the serial log's last DCFS-TEST-EXIT= line is =0.
+  - `<name>`: a host_sh_test (host_sh.bzl) running scripts/run-qemu.sh
+    --unit, which passes iff the serial log's last DCFS-TEST-EXIT= line is =0.
 
 fully_static_link: normal builds link `<name>_bin` fully statically (no
 dynamic loader in the initramfs). glibc cannot be fully statically linked
@@ -35,7 +35,7 @@ sysroot paths, so the dynamic loader finds them with no rpath surgery.
 """
 
 load("@rules_cc//cc:defs.bzl", "cc_binary")
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:coverage.bzl", "coverage_args", "coverage_data")
 load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 load("//test/qemu:guest_daemon.bzl", "guest_daemon")
@@ -403,7 +403,6 @@ def qemu_cc_test(
         "//test/env:mke2fs",
         "//third_party/e2fsprogs:mke2fs.conf",
         "//test/env:mkfs_xfs",
-        "//test/qemu:host_tools",
         "//test/qemu:pressure_probe",
     ]
     qemu_args = [
@@ -461,7 +460,7 @@ def qemu_cc_test(
 
     # A time-travel test is UML's alone: it has no QEMU target.
     if not time_travel:
-        sh_test(
+        host_sh_test(
             name = name,
             srcs = ["//test/qemu:scripts/run-qemu.sh"],
             data = kernel_data + qemu_data + disk_data + [
@@ -479,7 +478,6 @@ def qemu_cc_test(
             ] + smp_tags + tags,
             env = dict(
                 env,
-                DCFS_HOST_TOOLS = "$(rootpath //test/qemu:host_tools)",
                 DCFS_PRESSURE_PROBE = "$(rootpath //test/qemu:pressure_probe)",
                 **block_env
             ),

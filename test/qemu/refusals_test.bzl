@@ -13,6 +13,7 @@ load(
     "device_refusal",
     "expected_skips_args",
     "expected_skips_refusal",
+    "host_sh_env_refusal",
     "initramfs_refusal",
     "matrix_skips_refusal",
     "kernel_refusal",
@@ -541,6 +542,29 @@ def _shard_impl(ctx):
     )
     return unittest.end(env)
 
+def _host_sh_env_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, None, host_sh_env_refusal("c", {}))
+    asserts.equals(env, None, host_sh_env_refusal("c", {
+        "A": "plain",
+        "B": "$(rootpath //x:y) $(location //x:y) $(execpaths //x:z)",
+    }))
+    for bad, word in [
+        ("$(CC)", "$(CC)"),
+        ("a$$b", "$$"),
+        ("$(COMPILATION_MODE)", "$(COMPILATION_MODE)"),
+        ("$(rootpath //x:y)$(BINDIR)", "$(BINDIR)"),
+    ]:
+        asserts.equals(
+            env,
+            "host_sh_test(c): env V holds %s, which sh_test would " % word +
+            "expand as a make variable or an escape and this rule does not: " +
+            "only $(location), $(rootpath), $(execpath) and their plurals " +
+            "are expanded",
+            host_sh_env_refusal("c", {"V": bad}),
+        )
+    return unittest.end(env)
+
 def _kernel_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(env, None, kernel_refusal("c", "//test/env:kernel", False))
@@ -654,6 +678,7 @@ _needs_test = unittest.make(_needs_impl)
 _uml_test = unittest.make(_uml_impl)
 _time_travel_test = unittest.make(_time_travel_impl)
 _shard_test = unittest.make(_shard_impl)
+_host_sh_env_test = unittest.make(_host_sh_env_impl)
 _kernel_test = unittest.make(_kernel_impl)
 _qemu_test_targets_test = unittest.make(_qemu_test_targets_impl)
 _uml_sanitizers_test = unittest.make(_uml_sanitizers_impl)
@@ -689,6 +714,7 @@ _TESTS = {
     "needs": _needs_test,
     "uml": _uml_test,
     "shard": _shard_test,
+    "host_sh_env": _host_sh_env_test,
     "kernel": _kernel_test,
     "time_travel": _time_travel_test,
     "qemu_test_targets": _qemu_test_targets_test,

@@ -53,7 +53,7 @@ def _row(name, mem, cpus, image, modules, scripts, ram_disks):
     ])
 
 def _qemu_test_row(name, args):
-    """The row of a qemu_test guest (an sh_test), from its arguments."""
+    """The row of a qemu_test guest (a _host_sh_test), from its arguments."""
 
     # The image is the first location after the kernel's.
     image = _archive(
@@ -100,7 +100,7 @@ def guest_margin_test(name, floor_mb, pins):
     for rule_name, rule in native.existing_rules().items():
         if "e2e" not in rule["tags"]:
             continue
-        if rule["kind"] == "sh_test":
+        if rule["kind"] == "_host_sh_test":
             args = str(rule["args"])
             if '"--unit"' in args:
                 continue

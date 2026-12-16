@@ -509,3 +509,41 @@ def scripts_cpio_refusal(script, existing_cmd, cmd):
             cmd,
         )
     return None
+
+_EXPANSIONS = [
+    "location",
+    "locations",
+    "rootpath",
+    "rootpaths",
+    "execpath",
+    "execpaths",
+]
+
+def host_sh_env_refusal(name, env):
+    """The message for a host_sh_test env that sh_test would expand differently.
+
+    sh_test expands make variables ($(CC), $(COMPILATION_MODE), ...) and $$ in
+    env; host_sh_test expands only labels' paths. A value with anything else
+    would silently differ, so it is refused.
+
+    Args:
+        name: the test's name.
+        env: the test's env dict.
+
+    Returns:
+        The message, or None.
+    """
+    for key, value in sorted(env.items()):
+        found = None
+        if "$$" in value:
+            found = "$$"
+        for part in value.split("$(")[1:]:
+            word = part.split(" ")[0].split(")")[0]
+            if found == None and word not in _EXPANSIONS:
+                found = "$(" + word + ")"
+        if found:
+            return ("host_sh_test(%s): env %s holds %s, which sh_test would " +
+                    "expand as a make variable or an escape and this rule " +
+                    "does not: only $(location), $(rootpath), $(execpath) " +
+                    "and their plurals are expanded") % (name, key, found)
+    return None

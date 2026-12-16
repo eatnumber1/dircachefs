@@ -89,10 +89,10 @@ std::vector<std::string> Reads(const std::filesystem::path &path,
                                const std::filesystem::path &root,
                                const std::vector<Switch> &switches);
 
-// Whether the rule boots QEMU through run-qemu.sh: a qemu_test's sh_test, or
-// formal/trace.bzl's _tla_trace_test, which builds its arguments in its
-// implementation. The host-only tests of the runner (a fake qemu) are the
-// first kind too.
+// Whether the rule boots QEMU through run-qemu.sh: a qemu_test's _host_sh_test
+// (test/qemu/host_sh.bzl), or formal/trace.bzl's _tla_trace_test, which builds
+// its arguments in its implementation. The host-only tests of the runner (a
+// fake qemu) are the first kind too.
 bool RunsQemu(const Rule &rule);
 
 // The genrule that makes the initramfs of a guest test, or null: for a

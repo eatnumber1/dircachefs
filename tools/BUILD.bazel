@@ -2371,14 +2371,13 @@ genquery(
 )
 
 # The sh_tests of the tree (host_sh_test, test/qemu/host_sh.bzl, is a rule of
-# its own, not an sh_test) that do not run scripts/run-qemu.sh, which sets its
-# own PATH, and the scripts of the host_sh_tests, for host_sh_structure_test.
+# its own, not an sh_test; the qemu_test and qemu_cc_test macros make it too, so
+# that run-qemu.sh runs under the declared sh, never by its shebang), for
+# host_sh_structure_test.
 genquery(
     name = "untagged_sh_tests",
-    expression = ("kind('^sh_test rule', tests(set(%s))) except " +
-                  "attr(srcs, 'scripts/run-qemu\\.sh', tests(set(%s)))") % (
-        " ".join(TEST_ROOTS),
-        " ".join(TEST_ROOTS),
+    expression = "kind('^sh_test rule', tests(set(%s)))" % (
+        " ".join(TEST_ROOTS)
     ),
     opts = ["--output=label"],
     scope = TEST_ROOTS,
@@ -2386,7 +2385,7 @@ genquery(
 
 genquery(
     name = "host_sh_scripts",
-    expression = ("labels(script, " +
+    expression = ("labels(srcs, " +
                   "attr(tags, 'dcfs-host-sh', tests(set(%s))))") % (
         " ".join(TEST_ROOTS)
     ),
@@ -2410,10 +2409,14 @@ cc_test(
         ":all_build_files",
         ":host_sh_scripts",
         ":untagged_sh_tests",
+        "//formal:trace.bzl",
         "//test/qemu:host_entry_scripts",
+        "//test/qemu:run_qemu_drivers",
     ],
     env = {
         "BUILD_FILES": "$(rootpaths :all_build_files)",
+        "RUN_QEMU_DRIVERS": "$(rootpaths //test/qemu:run_qemu_drivers)",
+        "TRACE_BZL": "$(rootpath //formal:trace.bzl)",
         "HOST_SH_ENTRIES": "$(rootpaths //test/qemu:host_entry_scripts)",
         "HOST_SH_SCRIPTS": "$(rootpath :host_sh_scripts)",
         "UNTAGGED_SH_TESTS": "$(rootpath :untagged_sh_tests)",

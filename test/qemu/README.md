@@ -2055,7 +2055,9 @@ Every `dcfs/BUILD.bazel` test target is one of these. It builds:
   `data =` files under `/test/data/` (`TEST_SRCDIR`), and a `/test/args`
   file holding `args =` (space-joined; `guest/init` word-splits it running
   `/test/run $(cat /test/args)`).
-- `foo_test`: an `sh_test` running `scripts/run-qemu.sh --unit` (**not**
+- `foo_test`: a `host_sh_test` (`host_sh.bzl`: the script runs under the
+  declared dash, on the declared tools alone) running
+  `scripts/run-qemu.sh --unit` (**not**
   `exclusive`: unit-test VMs are cheap enough to run in parallel with each
   other). It passes iff the
   serial log's last `DCFS-TEST-EXIT=` line is `=0`; the log is copied to

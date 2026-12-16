@@ -774,7 +774,8 @@ std::string Xml(const Guest &guest) {
           : absl::StrCat("<pair>\n<string value=\"", guest.env,
                          "\"/>\n<string value=\"1\"/>\n</pair>\n");
   return absl::StrCat(
-      R"(<rule class="sh_test" location="t:1:1" name=")", Label(guest.name),
+      R"(<rule class="_host_sh_test" location="t:1:1" name=")",
+      Label(guest.name),
       "\">\n<list name=\"tags\">\n<string value=\"cpu:", guest.cpus,
       "\"/>\n</list>\n<string name=\"generator_name\" value=\"", guest.name,
       "\"/>\n<string name=\"generator_location\" value=\"t:1:1\"/>\n",

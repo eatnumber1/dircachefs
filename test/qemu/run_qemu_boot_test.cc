@@ -7,8 +7,13 @@
 #include <string>
 #include <string_view>
 
+#include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/files.h"
 #include "gtest/gtest.h"
 #include "test/qemu/run_qemu_fake.h"
 
@@ -16,6 +21,12 @@ namespace dcfs {
 namespace {
 
 class RunQemuBootTest : public RunQemuFake {};
+
+// `path` with its links resolved, or as it is if it names nothing.
+std::string Real(const std::string &path) {
+  absl::StatusOr<std::string> real = syscalls::realpath(path);
+  return real.ok() ? *real : path;
+}
 
 constexpr std::string_view kMemLine =
     "MEM total=268435456 min_avail=200000000 peak_used=50000000 "
@@ -60,6 +71,37 @@ TEST_F(RunQemuBootTest, ALogWithNoMemLineSaysSo) {
   EXPECT_TRUE(absl::StrContains(
       out, "no MEM line in the serial log (guest/init's memory sampler)"))
       << out;
+}
+
+// run-qemu.sh runs under the declared sh with PATH the declared tools alone
+// (host_sh_launcher, row F1544), not under the machine's /bin/sh with
+// whatever environment the test has: what a hostile SHELL, PATH, BASH_ENV
+// and ENV hold does not reach the tools it starts.
+TEST_F(RunQemuBootTest, RunsOnTheDeclaredShellAndTools) {
+  std::string report = (work_ / "shell-environment").string();
+  env_ = absl::StrCat(
+      "SHELL=/nonexistent/hostile-sh PATH=/nonexistent/hostile-bin "
+      "BASH_ENV=/nonexistent/hostile ENV=/nonexistent/hostile FAKE_QEMU_ENV=",
+      report, " ");
+  int status = -1;
+  std::string out =
+      Run("boot.sh", absl::StrCat(kMemLine, "ALL-TESTS-PASSED\n"), &status);
+  EXPECT_EQ(status, 0) << out;
+  std::string tools = Real(Absolute(Variable("DCFS_HOST_TOOLS")));
+  tools = tools.substr(0, tools.rfind('/'));
+  absl::StatusOr<std::string> reported = ReadFileToString(report);
+  ASSERT_TRUE(reported.ok()) << reported.status();
+  int seen = 0;
+  for (std::string_view line :
+       absl::StrSplit(*reported, '\n', absl::SkipEmpty())) {
+    ++seen;
+    if (absl::ConsumePrefix(&line, "PATH=")) {
+      EXPECT_EQ(Real(std::string(line)), tools);
+    } else if (absl::ConsumePrefix(&line, "SHELL=")) {
+      EXPECT_EQ(Real(std::string(line)), Real(absl::StrCat(tools, "/sh")));
+    }
+  }
+  EXPECT_GT(seen, 0) << "the fake qemu reported nothing";
 }
 
 }  // namespace

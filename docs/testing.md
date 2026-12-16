@@ -170,7 +170,8 @@ size from the measured time: pjdfstest, `nfs_test`, `cancel_test`, the four
 guest trace tests and most of the fault and stress guests moved down to small
 and medium.
 
-By kind: 345 `sh_test` (the QEMU macros expand to these), 219 TLC runs (213
+By kind: 345 host shell tests (`sh_test` and `host_sh_test`; the QEMU macros
+expand to the latter), 219 TLC runs (213
 under `//formal`), 77 trace-validation tests (61 log tests over 50 hand-written
 logs, 16 guest or harness runs), 55 Python tests (the gates' self-checks and
 tools), 7 warning-flag compile and link tests, 25 Starlark analysis tests

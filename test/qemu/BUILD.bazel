@@ -4378,7 +4378,20 @@ filegroup(
         "run_qemu_mkfs_test.sh",
         "run_qemu_ram_disks_test.sh",
         "run_qemu_verdict_test.sh",
+        "scripts/run-qemu.sh",
         "xfstests_notrun_test.sh",
+    ],
+    visibility = ["//tools:__pkg__"],
+)
+
+# The files that start run-qemu.sh from a test of its own: host_sh_structure_test
+# says none does it by the shebang or the machine's sh (row F1544).
+filegroup(
+    name = "run_qemu_drivers",
+    testonly = True,
+    srcs = [
+        "host_sh.bzl",
+        "run_qemu_fake.h",
     ],
     visibility = ["//tools:__pkg__"],
 )
@@ -4429,7 +4442,6 @@ cc_test(
         "HOST_SCRIPTS": " ".join([
             "$(rootpaths :host_entry_scripts)",
             "$(rootpaths :host_library_scripts)",
-            "$(rootpath scripts/run-qemu.sh)",
         ]),
         "HOST_SH_ENTRIES": "$(rootpaths :host_entry_scripts)",
     },
@@ -4473,6 +4485,7 @@ cc_test(
     srcs = ["run_qemu_nul_test.cc"],
     data = [
         ":fake_qemu",
+        ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
         "guest/strace_lib.sh",
@@ -4482,6 +4495,7 @@ cc_test(
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -4500,6 +4514,7 @@ cc_test(
     srcs = ["run_qemu_skips_test.cc"],
     data = [
         ":fake_qemu",
+        ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
         "guest/strace_lib.sh",
@@ -4509,6 +4524,7 @@ cc_test(
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -4527,6 +4543,7 @@ cc_test(
     srcs = ["run_qemu_shards_test.cc"],
     data = [
         ":fake_qemu",
+        ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
         "scripts/run-qemu.sh",
@@ -4535,6 +4552,7 @@ cc_test(
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -4575,6 +4593,7 @@ cc_test(
     srcs = ["run_qemu_boot_test.cc"],
     data = [
         ":fake_qemu",
+        ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
         "guest/strace_lib.sh",
@@ -4584,11 +4603,15 @@ cc_test(
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":run_qemu_fake",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
@@ -4602,6 +4625,7 @@ cc_test(
     srcs = ["run_qemu_disks_test.cc"],
     data = [
         ":fake_qemu",
+        ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
         "guest/strace_lib.sh",
@@ -4611,6 +4635,7 @@ cc_test(
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -4635,6 +4660,7 @@ cc_test(
     srcs = ["run_qemu_accel_test.cc"],
     data = [
         ":fake_qemu",
+        ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
         "guest/strace_lib.sh",
@@ -4644,6 +4670,7 @@ cc_test(
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -4663,6 +4690,7 @@ cc_test(
     srcs = ["run_qemu_archives_test.cc"],
     data = [
         ":fake_qemu",
+        ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
         "guest/strace_lib.sh",
@@ -4672,6 +4700,7 @@ cc_test(
         "DCFS_HOST_TOOLS": "$(rootpath :host_tools)",
         "DCFS_PRESSURE_PROBE": "$(rootpath :pressure_probe)",
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -4713,6 +4742,7 @@ cc_test(
         ":fake_qemu",
         ":fake_tool",
         ":fake_timeout",
+        ":host_sh_launcher",
         ":host_tools",
         ":pressure_probe",
         "guest/strace_lib.sh",
@@ -4725,6 +4755,7 @@ cc_test(
         "FAKE_QEMU": "$(rootpath :fake_qemu)",
         "FAKE_TIMEOUT": "$(rootpath :fake_timeout)",
         "FAKE_TOOL": "$(rootpath :fake_tool)",
+        "HOST_SH_LAUNCHER": "$(rootpath :host_sh_launcher)",
         "RUN_QEMU": "$(location scripts/run-qemu.sh)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,

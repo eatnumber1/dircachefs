@@ -7,6 +7,7 @@
 // stands for the mkfs tools, which run-qemu.sh wants as built paths. A guest
 // whose command line has the word FAKE_QEMU_STAYS_AT names (dcfs_boot=1, the
 // boot a power cut kills) goes on running after its last line, until killed.
+// FAKE_QEMU_ENV names a file it appends its PATH and SHELL to.
 #include <cstddef>
 #include <cstdio>
 #include <future>
@@ -18,6 +19,7 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
@@ -54,6 +56,19 @@ std::string BootLog(const std::string &path,
     }
   }
   return boot_path;
+}
+
+// Appends the PATH and SHELL this program was run with, as NAME=value lines,
+// to the file at `path`: what the shell that ran run-qemu.sh handed down.
+bool AppendShellEnvironment(const std::string &path,
+                            const dcfs::Environment &environment) {
+  std::vector<std::string> lines;
+  for (std::string_view name : {"PATH", "SHELL"}) {
+    lines.push_back(absl::StrCat(
+        name, "=", environment.Get(std::string(name)).value_or("(unset)")));
+  }
+  return AppendArguments(
+      path, std::vector<std::string_view>(lines.begin(), lines.end()));
 }
 
 // Writes the file at `path` to the standard output, byte for byte.
@@ -97,6 +112,10 @@ int main(int argc, char **argv) {
   // guest's and a mkfs tool's alike, one to a line.
   if (std::optional<std::string> list = environment->Get("FAKE_QEMU_ARGS")) {
     if (!AppendArguments(*list, args)) return 1;
+  }
+  // For a test of the shell that runs run-qemu.sh (run_qemu_boot_test).
+  if (std::optional<std::string> list = environment->Get("FAKE_QEMU_ENV")) {
+    if (!AppendShellEnvironment(*list, *environment)) return 1;
   }
   if (!CopyToStdout(BootLog(*path, args))) return 1;
   StayIfNamed(environment->Get("FAKE_QEMU_STAYS_AT"), args);

@@ -81,7 +81,7 @@ class GuestScriptClosure : public ::testing::Test {
             dcfs::tools::RequiredVariable("TEST_WORKSPACE");
     rules_ = ReadGraph(Slurp(dcfs::tools::RequiredVariable("TEST_GRAPH")));
     for (const auto &[label, rule] : rules_) {
-      if (rule.kind == "sh_test" && guest_graph::IsGuestTest(rule) &&
+      if (rule.kind == "_host_sh_test" && guest_graph::IsGuestTest(rule) &&
           !absl::c_linear_search(rule.args, "--unit")) {
         tests_.push_back(label);
       }

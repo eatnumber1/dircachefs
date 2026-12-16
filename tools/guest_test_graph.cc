@@ -483,7 +483,8 @@ const Rule *InitramfsOf(const std::string &label,
 
 bool RunsQemu(const Rule &rule) {
   return rule.kind == "_tla_trace_test" ||
-         (rule.kind == "sh_test" && absl::c_linear_search(rule.srcs, kRunner));
+         (rule.kind == "_host_sh_test" &&
+          absl::c_linear_search(rule.srcs, kRunner));
 }
 
 bool IsGuestTest(const Rule &rule) {

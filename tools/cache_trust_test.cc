@@ -71,7 +71,7 @@ std::string Xml(const Spec &test) {
                               "<pair>\n<string value=\"ANCHOR\"/>\n<string "
                               "value=\"",
                               test.env_value, "\"/>\n</pair>\n");
-  std::string srcs = test.kind == "sh_test"
+  std::string srcs = test.kind == "_host_sh_test"
                          ? absl::StrCat("<list name=\"srcs\">\n<label value=\"",
                                         guest_graph::kRunner, "\"/>\n</list>\n")
                          : "";
@@ -83,10 +83,10 @@ std::string Xml(const Spec &test) {
       "<dict name=\"env\">\n", env, "</dict>\n</rule>\n");
 }
 
-// What qemu_test makes: an sh_test of the runner with a modules bundle.
+// What qemu_test makes: a _host_sh_test of the runner with a modules bundle.
 Spec Guest(const std::string &name) {
   return {.name = name,
-          .kind = "sh_test",
+          .kind = "_host_sh_test",
           .tags = {"no-sandbox"},
           .args = {"--modules"}};
 }

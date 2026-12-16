@@ -94,10 +94,11 @@ std::string ShTest(const std::string &name,
   std::string args =
       script.empty() ? "" : absl::StrCat("<string value=\"", script, "\"/>\n");
   return absl::StrCat(
-      R"(<rule class="sh_test" location="t:1:1" name=")", Label(name), "\">\n",
-      Generated(name), "<list name=\"srcs\">\n<label value=\"", kRunner,
-      "\"/>\n</list>\n", Labels("data", data), "<list name=\"args\">\n", args,
-      "</list>\n<dict name=\"env\">\n", env, "</dict>\n</rule>\n");
+      R"(<rule class="_host_sh_test" location="t:1:1" name=")", Label(name),
+      "\">\n", Generated(name), "<list name=\"srcs\">\n<label value=\"",
+      kRunner, "\"/>\n</list>\n", Labels("data", data),
+      "<list name=\"args\">\n", args, "</list>\n<dict name=\"env\">\n", env,
+      "</dict>\n</rule>\n");
 }
 
 // The binary a qemu_cc_test defines beside its sh_test, and what it links.

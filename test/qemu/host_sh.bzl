@@ -30,13 +30,19 @@ The macro lives beside host_tools.bzl, which it depends on, and not in
 here.
 """
 
+load("//test/qemu:refusals.bzl", "host_sh_env_refusal")
+
 # The tag by which //tools:host_sh_structure_test finds the tests of this
 # macro among all the tests.
 HOST_SH_TAG = "dcfs-host-sh"
 
-# No InstrumentedFilesInfo: the launcher ends in execve(2) and never exits
-# normally, so it writes no coverage profile, and listing it would only add
-# lines that can never be covered.
+# No InstrumentedFilesInfo of our own: Bazel makes a default one that lists
+# the launcher, which ends in execve(2) and writes no coverage profile; it adds
+# no line to a report, since .bazelrc's instrumentation filter leaves out
+# //test/qemu. What a guest test's coverage needs is `_lcov_merger` and
+# `_collect_cc_coverage` below: the rule must name them, as sh_test does, or
+# `bazel coverage` gathers no .dat file that run-qemu.sh leaves in
+# COVERAGE_DIR (measured: no dcfs line at all, F1544).
 def _host_sh_test_impl(ctx):
     launcher = ctx.actions.declare_file(ctx.label.name)
     ctx.actions.symlink(
@@ -46,14 +52,14 @@ def _host_sh_test_impl(ctx):
     )
     targets = ctx.attr.data + [ctx.attr._tools]
     environment = {
-        name: ctx.expand_location(value, targets)
-        for name, value in ctx.attr.script_env.items()
+        name: ctx.expand_location(value, targets, short_paths = True)
+        for name, value in ctx.attr.env.items()
     }
 
     # The file that marks the tools' directory, as the test's cwd finds it.
     marker = ctx.attr._tools[DefaultInfo].files.to_list()[0]
     environment["DCFS_HOST_TOOLS"] = marker.short_path
-    runfiles = ctx.runfiles(files = ctx.files.data + [ctx.file.script])
+    runfiles = ctx.runfiles(files = ctx.files.data + ctx.files.srcs)
     runfiles = runfiles.merge_all([
         ctx.attr._launcher[DefaultInfo].default_runfiles,
         ctx.attr._tools[DefaultInfo].default_runfiles,
@@ -68,14 +74,33 @@ _host_sh_test = rule(
     test = True,
     attrs = {
         "data": attr.label_list(allow_files = True),
-        "script": attr.label(mandatory = True, allow_single_file = True),
-        "script_env": attr.string_dict(),
+        # Named as sh_test names them, so that the tools that read a test's
+        # srcs and env (//tools:guest_test_graph) read this rule's alike.
+        "srcs": attr.label_list(mandatory = True, allow_files = True),
+        "env": attr.string_dict(),
         "_launcher": attr.label(
             default = "//test/qemu:host_sh_launcher",
             executable = True,
             cfg = "target",
         ),
         "_tools": attr.label(default = "//test/qemu:host_tools"),
+        # What a test rule needs for `bazel coverage` to gather the .dat files
+        # a test leaves in COVERAGE_DIR (run-qemu.sh's, from its guest) into
+        # the combined report; sh_test has them, a Starlark test rule must
+        # name them. //tools:host_sh_structure_test checks they stay.
+        "_lcov_merger": attr.label(
+            default = configuration_field(
+                fragment = "coverage",
+                name = "output_generator",
+            ),
+            executable = True,
+            cfg = "exec",
+        ),
+        "_collect_cc_coverage": attr.label(
+            default = "@bazel_tools//tools/test:collect_cc_coverage",
+            executable = True,
+            cfg = "exec",
+        ),
     },
 )
 
@@ -101,10 +126,13 @@ def host_sh_test(
     """
     if len(srcs) != 1:
         fail("host_sh_test %s: one script in srcs" % name)
+    refusal = host_sh_env_refusal(name, env)
+    if refusal:
+        fail(refusal)
     _host_sh_test(
         name = name,
-        script = srcs[0],
-        script_env = env,
+        srcs = srcs,
+        env = env,
         args = ["$(rootpath %s)" % srcs[0]] + args,
         data = data + srcs,
         tags = tags + [HOST_SH_TAG],

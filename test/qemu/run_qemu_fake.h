@@ -5,7 +5,7 @@
 // A fixture for host tests of scripts/run-qemu.sh's own decisions: it runs
 // the script with a fake qemu (fake_qemu.cc) that prints a canned serial
 // log. Nothing here needs root or a kernel. Environment, from BUILD.bazel:
-// RUN_QEMU, FAKE_QEMU, DCFS_HOST_TOOLS.
+// RUN_QEMU, FAKE_QEMU, DCFS_HOST_TOOLS, HOST_SH_LAUNCHER.
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -51,7 +51,8 @@ class RunQemuFake : public testing::Test {
         std::filesystem::absolute(Variable("FAKE_QEMU")).string();
     std::string command =
         absl::StrCat(env_, "FAKE_QEMU_SERIAL=", w, "/canned TEST_TMPDIR=", w,
-                     " TEST_UNDECLARED_OUTPUTS_DIR=", w, "/out sh ",
+                     " TEST_UNDECLARED_OUTPUTS_DIR=", w, "/out ",
+                     Absolute(Variable("HOST_SH_LAUNCHER")), " ",
                      std::filesystem::absolute(Variable("RUN_QEMU")).string(),
                      " ", flags_, mode == "--unit" ? "--unit " : "", "--qemu ",
                      fake, " --qboot ", w, "/qboot.rom --mke2fs ", fake,
@@ -59,14 +60,29 @@ class RunQemuFake : public testing::Test {
                      xfs_word_ ? " --cmdline dcfs_xfs_mkfs=-i,exchange=1" : "",
                      " --mkfs-btrfs ", fake, " ", w, "/kernel ", w, "/initrd ",
                      mode == "--unit" ? "" : mode, " 2>&1");
-    std::vector<std::string> argv = {"sh", "-c", command};
-    absl::StatusOr<SpawnResult> result = Spawn("/bin/sh", argv);
+    // The script runs as a host_sh_test's does (host_sh.bzl, row F1544): by
+    // host_sh_launcher, under the declared sh, with PATH the declared tools
+    // alone. The shell here only carries the assignments and the redirect, and
+    // is the declared one too, found by the path of DCFS_HOST_TOOLS, not
+    // through the test's PATH.
+    std::string tools = Absolute(Variable("DCFS_HOST_TOOLS"));
+    std::string sh = absl::StrCat(tools.substr(0, tools.rfind('/')), "/sh");
+    std::vector<std::string> argv = {sh, "-c", command};
+    absl::StatusOr<SpawnResult> result = Spawn(sh, argv);
     if (!result.ok()) {
       ADD_FAILURE() << "spawn failed: " << result.status();
       return "";
     }
     *status = result->wait_status;
     return result->output;
+  }
+
+  // `path` from the test's working directory, as the launcher makes it.
+  static std::string Absolute(const std::string &path) {
+    if (path.starts_with('/')) return path;
+    absl::StatusOr<std::string> here = syscalls::getcwd();
+    EXPECT_TRUE(here.ok()) << here.status();
+    return absl::StrCat(here.ok() ? *here : ".", "/", path);
   }
 
   // What the test's own environment holds for `name` (BUILD.bazel's env).

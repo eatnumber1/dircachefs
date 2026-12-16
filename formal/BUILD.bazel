@@ -2503,6 +2503,7 @@ exports_files(
         "ident.tla",
         "lifetime.tla",
         "reval.tla",
+        "trace.bzl",
         "trace_validate.sh",
     ] + DCFS_MODULES,
     visibility = ["//visibility:public"],
