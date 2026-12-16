@@ -27,10 +27,100 @@ constexpr std::string_view kFailureMarkers[] = {
     "Call Trace:",   "Kernel panic", "general protection fault",
 };
 
-bool IsFailure(std::string_view line) {
+// The markers of failures that stay failures inside an allocation-failure
+// block: every marker but the trace's own.
+bool IsFailure(std::string_view line, bool in_advisory_block) {
   return absl::c_any_of(kFailureMarkers, [&](std::string_view marker) {
+    if (in_advisory_block && marker == "Call Trace:") return false;
     return absl::StrContains(line, marker);
   });
+}
+
+// `line` without a leading console timestamp, "[  204.1] ".
+std::string_view WithoutTimestamp(std::string_view line) {
+  if (!line.starts_with('[')) return line;
+  std::size_t close = line.find("] ");
+  return close == std::string_view::npos ? line : line.substr(close + 2);
+}
+
+// mm/page_alloc.c's warn_alloc header for a failed allocation, "page
+// allocation failure: order:N, mode:0x...(flags)", of a request that could
+// fail: the allocation of __GFP_NOFAIL cannot, so its failure is no advisory.
+bool IsAllocationFailureHeader(std::string_view line) {
+  return absl::StrContains(line, "page allocation failure: order:") &&
+         absl::StrContains(line, "mode:") &&
+         !absl::StrContains(line, "__GFP_NOFAIL");
+}
+
+// One past the last line of the block whose header is line `header`: the
+// "Call Trace:" line, within kMaxLinesBeforeTrace lines of the header, and
+// the indented lines after it; `header` when there is no such trace.
+std::size_t BlockEnd(const std::vector<std::string_view> &lines,
+                     std::size_t header) {
+  std::size_t last_trace_line =
+      std::min(lines.size(), header + kMaxLinesBeforeTrace + 2);
+  std::size_t trace = header + 1;
+  while (trace < last_trace_line &&
+         WithoutTimestamp(lines[trace]) != "Call Trace:") {
+    ++trace;
+  }
+  if (trace == last_trace_line) return header;
+  std::size_t end = trace + 1;
+  while (end < lines.size() && WithoutTimestamp(lines[end]).starts_with(' ')) {
+    ++end;
+  }
+  return end;
+}
+
+// Marks, in `in_block`, each line of a warn_alloc block: the header, through
+// the end of its trace (the indented lines that follow "Call Trace:"). A
+// header with no trace within kMaxLinesBeforeTrace lines starts no block.
+void MarkAllocationFailureBlocks(const std::vector<std::string_view> &lines,
+                                 std::vector<bool> &in_block) {
+  for (std::size_t i = 0; i < lines.size(); ++i) {
+    if (!IsAllocationFailureHeader(lines[i])) continue;
+    std::size_t end = BlockEnd(lines, i);
+    if (end == i) continue;
+    for (std::size_t line = i; line < end; ++line) in_block[line] = true;
+    i = end - 1;
+  }
+}
+
+// `KERNEL-OOPS: <line>` for the first kMaxMatches failure lines, then
+// `KERNEL-LOG:` for the log around the first.
+void AppendFailures(const std::vector<std::string_view> &lines,
+                    const std::vector<bool> &in_block,
+                    std::vector<std::string> &report) {
+  std::size_t first = lines.size();
+  std::size_t matches = 0;
+  for (std::size_t i = 0; i < lines.size() && matches < kMaxMatches; ++i) {
+    if (!IsFailure(lines[i], in_block[i])) continue;
+    if (matches == 0) first = i;
+    report.push_back(absl::StrCat("KERNEL-OOPS: ", lines[i]));
+    ++matches;
+  }
+  if (matches == 0) return;
+  std::size_t from = first > kLinesBefore ? first - kLinesBefore : 0;
+  std::size_t to = std::min(lines.size(), first + kLinesAfter + 1);
+  for (std::size_t i = from; i < to; ++i) {
+    report.push_back(absl::StrCat("KERNEL-LOG: ", lines[i]));
+  }
+}
+
+// The advisories stay visible. No timestamp and no space follow the colon:
+// the host's failure pattern (scripts/run-qemu.sh KERNEL_FAIL_RE) takes
+// "Call Trace:" after a space or a timestamp's "]".
+void AppendAdvisories(const std::vector<std::string_view> &lines,
+                      const std::vector<bool> &in_block,
+                      std::vector<std::string> &report) {
+  std::size_t advisories = 0;
+  for (std::size_t i = 0; i < lines.size() && advisories < kMaxAdvisoryLines;
+       ++i) {
+    if (!in_block[i]) continue;
+    report.push_back(
+        absl::StrCat("KERNEL-ADVISORY:", WithoutTimestamp(lines[i])));
+    ++advisories;
+  }
 }
 
 }  // namespace
@@ -63,21 +153,11 @@ std::string StripLogLevels(std::string_view kernel_log) {
 std::vector<std::string> KernelOopsReport(std::string_view kernel_log) {
   std::vector<std::string_view> lines = absl::StrSplit(kernel_log, '\n');
   if (!lines.empty() && lines.back().empty()) lines.pop_back();
+  std::vector<bool> in_block(lines.size(), false);
+  MarkAllocationFailureBlocks(lines, in_block);
   std::vector<std::string> report;
-  std::size_t first = lines.size();
-  std::size_t matches = 0;
-  for (std::size_t i = 0; i < lines.size() && matches < kMaxMatches; ++i) {
-    if (!IsFailure(lines[i])) continue;
-    if (matches == 0) first = i;
-    report.push_back(absl::StrCat("KERNEL-OOPS: ", lines[i]));
-    ++matches;
-  }
-  if (matches == 0) return report;
-  std::size_t from = first > kLinesBefore ? first - kLinesBefore : 0;
-  std::size_t to = std::min(lines.size(), first + kLinesAfter + 1);
-  for (std::size_t i = from; i < to; ++i) {
-    report.push_back(absl::StrCat("KERNEL-LOG: ", lines[i]));
-  }
+  AppendFailures(lines, in_block, report);
+  AppendAdvisories(lines, in_block, report);
   return report;
 }
 

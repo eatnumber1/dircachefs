@@ -307,6 +307,16 @@ TEST(UmlShellVerdictTest, TheWordsMidLineAreNoVerdict) {
       IsEmpty());
 }
 
+// guest/kernel_oops.cc's advisory lines: no space before "Call Trace:".
+TEST(UmlShellVerdictTest, AnAdvisoryTraceIsNoKernelFailure) {
+  EXPECT_THAT(ShellReason(ShellPassed(
+                  "KERNEL-ADVISORY:kworker/u4:8: page allocation failure: "
+                  "order:1, mode:0x40820(GFP_ATOMIC|__GFP_COMP)\n"
+                  "KERNEL-ADVISORY:Call Trace:\n"
+                  "KERNEL-ADVISORY: ? virtqueue_add+0x29c/0xc70\n")),
+              IsEmpty());
+}
+
 TEST(UmlShellVerdictTest, AnExitLineIsNotTheShellVerdict) {
   EXPECT_THAT(ShellReason(Passed()), HasSubstr("no ALL-TESTS-PASSED"));
 }

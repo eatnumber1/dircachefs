@@ -505,6 +505,22 @@ TEST_F(RunQemuVerdictTest, AnEarlierFailingExitLineDoesNotFailAPassedGuest) {
       << outcome.output;
 }
 
+// The guest's report of an allocation failure that is no failure
+// (guest/kernel_oops.cc): KERNEL-ADVISORY: lines, with "Call Trace:" right
+// after the colon, which the host's failure pattern does not take.
+TEST_F(RunQemuVerdictTest, AnAdvisoryTraceDoesNotFailAPassedGuest) {
+  Outcome outcome = UnitRun(
+      absl::StrCat(kMemLine,
+                   "KERNEL-ADVISORY:w: page allocation failure: order:1, "
+                   "mode:0x40820(GFP_ATOMIC)\n"
+                   "KERNEL-ADVISORY:Call Trace:\n"
+                   "KERNEL-ADVISORY: ? virtqueue_add+0x29c/0xc70\n"
+                   "DCFS-TEST-EXIT=0\n"));
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
+  EXPECT_THAT(outcome.output, testing::HasSubstr("== RESULT: PASS"))
+      << outcome.output;
+}
+
 // A guest its time limit killed before it printed a verdict of its own is
 // not a failed test: the limit guards against a hang and tests no
 // correctness, so the verdict is a class of its own.
