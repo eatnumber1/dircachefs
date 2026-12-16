@@ -716,6 +716,14 @@ B1-B9, btrfs vdb).
   start; a filesystem-wide remount still applies.
 - Q3: "Cache them": a subvolume root's attributes are cached like any
   directory's, so a warm stat or listing never touches the disk.
+  Refined (russ, 2026-12-15, "Yes. Option 2."): writes inside a
+  subvolume never pass through dcfs, so a cached root's mtime, ctime and
+  size went stale. dcfs pins each subvolume root it has looked up with a
+  held O_PATH descriptor; the kernel keeps that inode in memory and
+  current, so GETATTR of the stub answers live from it without disk I/O
+  (only the first stat after a start reads the disk). The database copy
+  stays for listings of a parent whose subvolumes are not yet pinned.
+  Slice S5d: model first, then the code.
 - An idmapped bind of SOURCE over itself made at start, between the open
   and CloneSource, is a known, accepted race (russ, 2026-12-15: "Just let
   the race exist, but add a test to show that the race is present");
