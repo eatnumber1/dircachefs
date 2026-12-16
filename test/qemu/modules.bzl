@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The kernel modules a QEMU test's initramfs carries (step 24.2).
+"""The kernel modules a QEMU test declares (step 24.2).
 
-The test kernel is Alpine's linux-virt, whose drivers are mostly modules:
-see third_party/linux/README.md.
+The test kernel is our own build with every driver built in
+(third_party/linux/README.md, "QEMU guest kernels"), so no initramfs carries
+a module: the declaration stays as the kernel needs of the test
+(test/qemu/test_needs.txt), and the archive of it is empty.
 """
 
 # The module of each backing or root filesystem type a test's `disks` and
@@ -46,6 +48,10 @@ def test_modules(disks, extra = [], rootfs = False):
 def modules_cpio(modules):
     """Declares (once per package) the archive for a module set.
 
+    The archive holds no file: every driver is built into the kernel. Its
+    name still lists the modules, which tools/guest_test_graph.cc reads as the
+    kernel needs the test declares.
+
     Args:
         modules: the sorted module names.
 
@@ -57,18 +63,9 @@ def modules_cpio(modules):
         native.genrule(
             name = name + "_cpio",
             testonly = 1,
-            srcs = [
-                "//test/env:kernel_package",
-                "//test/env:kernel",
-            ],
+            srcs = ["//test/env:busybox"],
             outs = [name + ".cpio.gz"],
-            cmd = " ".join([
-                "$(location //test/qemu:mkmodules_bin)",
-                # The package's root directory is two levels above the image.
-                "--root \"$$(dirname \"$$(dirname \"$(location " +
-                "//test/env:kernel)\")\")\"",
-                "--out $@",
-            ] + modules),
-            tools = ["//test/qemu:mkmodules_bin"],
+            cmd = ": | $(location //test/env:busybox) cpio -o -H newc " +
+                  "| gzip -1 > $@",
         )
     return ":" + name + ".cpio.gz"

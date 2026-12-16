@@ -31,7 +31,7 @@ echo "kernel_bug_repro.sh: kernel $(uname -r), bug '$BUG'"
 # REPRO_RC and what to say about a failure in REPRO_DETAIL ("kernel: <first
 # line of the kernel's report>" if the kernel logged one).
 run_repro() {
-	MKFS=0 DMSETUP=/sbin/dmsetup "/kernel_bugs/$1/reproduce.sh" "$DISK" >"$OUT" 2>&1
+	MKFS=0 DMSETUP=/usr/sbin/dmsetup "/kernel_bugs/$1/reproduce.sh" "$DISK" >"$OUT" 2>&1
 	REPRO_RC=$?
 	cat "$OUT"
 	if grep -q '^kernel: ' "$OUT"; then

@@ -95,8 +95,28 @@ qemu_kernel(
     provides = [
         "qemu/provides.txt",
         "qemu/provides_6_18.txt",
+        "qemu/provides_nfs.txt",
     ],
     boot_test = "qemu_boot_test_6_18",
+    release = "6.18.68",
+    tarball = "@linux_6_18_tarball//file",
+    visibility = ["//visibility:public"],
+)
+
+# The kernel of the tests that need a guest with no NFS client: qemu_6_18
+# without the needs of qemu/provides_nfs.txt.
+qemu_kernel(
+    name = "qemu_6_18_no_nfs",
+    exceptions = [
+        "qemu/required_exceptions.txt",
+        "qemu/required_exceptions_no_nfs.txt",
+    ],
+    provides = [
+        "qemu/provides.txt",
+        "qemu/provides_6_18.txt",
+        "qemu/provides_no_nfs.txt",
+    ],
+    boot_test = "qemu_boot_test_6_18_no_nfs",
     release = "6.18.68",
     tarball = "@linux_6_18_tarball//file",
     visibility = ["//visibility:public"],
@@ -108,7 +128,10 @@ qemu_kernel(
         "qemu/required_exceptions.txt",
         "qemu/required_exceptions_6_12.txt",
     ],
-    provides = ["qemu/provides.txt"],
+    provides = [
+        "qemu/provides.txt",
+        "qemu/provides_nfs.txt",
+    ],
     boot_test = "qemu_boot_test_6_12",
     release = "6.12.122",
     tarball = "@linux_6_12_tarball//file",

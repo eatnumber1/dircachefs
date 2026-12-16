@@ -9,7 +9,7 @@ load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
-load(":debian.bzl", "debian_tree")
+load(":debian.bzl", "debian_file", "debian_tree")
 load(":trixie_packages.bzl", "TRIXIE_GUEST", "TRIXIE_HOST", "TRIXIE_PYTHON", "TRIXIE_XFSTESTS")
 load(":trixie.bzl", "HOST_TOOL_PROGRAMS", "PYTHON_PATH", "trixie_host_tools", "trixie_python_tool")
 
@@ -40,10 +40,10 @@ exports_files(
 #
 # The image is made without privilege by scripts/mkrootfs.py: it unpacks
 # @debian//:flat into a directory (following the tar's own symlinks only
-# inside it), makes the filesystem with Alpine's mke2fs -d (Alpine's mke2fs
-# cannot read a tar) and sets ownership and modes with debugfs. mke2fs and
-# debugfs are the wrappers that run Alpine's musl binaries on this host
-# (third_party/alpine/README.md); `//test/env:fstools_root` is their tree.
+# inside it), makes the filesystem with trixie's mke2fs -d (mke2fs cannot read
+# a tar) and sets ownership and modes with debugfs. mke2fs and debugfs are the
+# wrappers that run trixie's glibc binaries on this host through their own
+# loader (debian_tool, trixie.bzl).
 # The profile is third_party/e2fsprogs/mke2fs.conf. See README.md's
 # "Ownership" section.
 py_binary(
@@ -76,8 +76,8 @@ genrule(
         ":mkrootfs",
         "//third_party/e2fsprogs:mke2fs.conf",
         "//test/env:debugfs",
+        "//test/env:host_tools_root",
         "//test/env:mke2fs",
-        "//test/env:fstools_root",
     ],
     visibility = ["//test/qemu:__pkg__"],
 )
@@ -121,8 +121,8 @@ genrule(
         ":mkrootfs",
         "//third_party/e2fsprogs:mke2fs.conf",
         "//test/env:debugfs",
+        "//test/env:host_tools_root",
         "//test/env:mke2fs",
-        "//test/env:fstools_root",
     ],
     visibility = ["//test/qemu:__pkg__"],
 )
@@ -157,8 +157,8 @@ genrule(
         ":mkrootfs",
         "//third_party/e2fsprogs:mke2fs.conf",
         "//test/env:debugfs",
+        "//test/env:host_tools_root",
         "//test/env:mke2fs",
-        "//test/env:fstools_root",
     ],
     visibility = ["//test/qemu:__pkg__"],
 )
@@ -419,6 +419,36 @@ debian_tree(
 debian_tree(
     name = "trixie_xfstests_tree",
     debs = ["@trixie_xfstests//%s:data" % p for p in TRIXIE_XFSTESTS],
+    visibility = ["//visibility:public"],
+)
+
+# The static busybox of the guests and of the host-side tools, and the qboot
+# ROM the microvm machine boots: files of the trees, for the consumers that
+# take a file (//test/env:busybox, //test/env:qboot).
+debian_file(
+    name = "busybox_static",
+    path = "usr/bin/busybox",
+    tree = ":trixie_guest_tree",
+    visibility = ["//visibility:public"],
+)
+
+debian_file(
+    name = "qboot_rom",
+    path = "usr/share/qemu/qboot.rom",
+    tree = ":trixie_host_tree",
+    visibility = ["//visibility:public"],
+)
+
+# util-linux's flock for the busybox guests (busybox has no flock applet):
+# the package of the xfstests set (already resolved and pinned) with libc6,
+# the only library flock needs, so the guest set stays as it is. The e2e
+# initramfs installs usr/bin/flock from it (mkinitramfs.sh, install_debian).
+debian_tree(
+    name = "trixie_flock_tree",
+    debs = [
+        "@trixie_xfstests//libc6:data",
+        "@trixie_xfstests//util-linux:data",
+    ],
     visibility = ["//visibility:public"],
 )
 

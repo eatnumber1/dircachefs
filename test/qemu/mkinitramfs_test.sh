@@ -111,8 +111,8 @@ rm -f "$WORK/dyn.cpio.gz"
 (cd "$WORK" && cp "$BUSYBOX" busybox && PATH="$WORK/tools" "$SH" "$MKINITRAMFS" --unit \
 	dyn.cpio.gz ./busybox "$WORK/init" "$WORK/cost_lib.sh" "$DYNAMIC" - "") >"$WORK/dyn.out" 2>&1 ||
 	fail "--unit with a dynamic binary: $(cat "$WORK/dyn.out")"
-want "$WORK/dyn.cpio.gz" lib/x86_64-linux-gnu/libc.so.6
-want "$WORK/dyn.cpio.gz" lib64/ld-linux-x86-64.so.2
+want "$WORK/dyn.cpio.gz" usr/lib/x86_64-linux-gnu/libc.so.6
+want "$WORK/dyn.cpio.gz" usr/lib64/ld-linux-x86-64.so.2
 mkdir "$WORK/dyn"
 (cd "$WORK/dyn" && gzip -dc "$WORK/dyn.cpio.gz" | "$BUSYBOX" cpio -id 2>/dev/null)
 cmp "$WORK/dyn/lib/x86_64-linux-gnu/libc.so.6" "$DCFS_SYSROOT/lib/x86_64-linux-gnu/libc.so.6" ||

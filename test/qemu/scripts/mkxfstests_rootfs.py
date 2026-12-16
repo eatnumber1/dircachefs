@@ -8,11 +8,13 @@ tmpfs). The image is the guest's root instead: guest/init mounts it, chroots
 into it and runs guest/xfstests.sh there, the way the NFS test runs in its
 Debian image (qemu_test's `rootfs`). Contents:
 
-  /                  the Alpine packages of @alpine_xfstests_tools (bash,
+  /                  the Debian trixie packages of @trixie_xfstests (bash,
                      coreutils, mount, attr, acl, xfs_io, ...), their own
-                     symlinks kept, at their Alpine paths
-  /bin/busybox       Alpine's static busybox, with a link for every applet
-                     that no Alpine package supplies (/bin/sh among them)
+                     symlinks kept, at their Debian paths, with the merged-usr
+                     links (/bin, /sbin, /lib, /lib64 into /usr) and awk
+                     (an alternatives link that Debian's postinst makes)
+  /bin/busybox       Debian's static busybox, with a link for every applet
+                     that no Debian package supplies (/bin/sh among them)
   /xfstests/         check, common/, tests/generic/ (with the group.list that
                      the Makefile would generate from each test's
                      _begin_fstest line), the helper programs of src/ and
@@ -24,26 +26,20 @@ Debian image (qemu_test's `rootfs`). Contents:
                      mount that gives every FUSE mount its dcfs options, and
                      umount that takes the source of a dcfs mount for the
                      mount (both then run umount.fuse.dcfs, step 15.6b)
-  /usr/lib/glibc_strerror.so
-                     LD_PRELOAD library: glibc's error messages for musl programs
   /mnt/test, /mnt/scratch, /cache, /tmp, /proc, /sys, /dev
                      the mount points the guest script uses
 
-The image is made without privilege by `mke2fs -d` (Alpine's, through the
+The image is made without privilege by `mke2fs -d` (trixie's, through the
 wrapper that runs it on this host), so every file belongs to the user that
 ran the build: root reads and writes all of it, and the modes are what the
 tests need (everything readable and traversable by the test users).
 
-Bazel hands over each input either as the file or as a symlink to it. A
-symlink that Alpine's package holds (/bin/ls -> coreutils) must stay a
-symlink and one that is only Bazel's staging must be followed; the second
-kind points at an absolute path, and the first kind's target is itself a
-symlink, so that is how they are told apart (stage_alpine).
+The Debian packages arrive as one tree artifact (debian_tree), whose own
+symlinks are relative and stay symlinks (stage_debian).
 
 usage: mkxfstests_rootfs.py --out IMAGE --size 512M --mke2fs PROG
-           --mke2fs-conf FILE --busybox FILE --strerror FILE
-           --alpine FILE... --xfstests FILE... --helpers FILE...
-           [--list FILE...]
+           --mke2fs-conf FILE --busybox FILE --debian TREE
+           --xfstests FILE... --helpers FILE... [--list FILE...]
 
 A second mode, `--image sqlite`, assembles the SQLite guest's root file system
 instead (see "The SQLite image" below); the default is `--image xfstests`:
@@ -62,7 +58,6 @@ import subprocess
 import sys
 import tempfile
 
-ALPINE_MARK = '/root/'
 XFSTESTS_MARK = '+http_archive+xfstests/'
 
 # Users and groups the tests look up (xfstests' README, step 6).
@@ -98,23 +93,6 @@ def _after(path, mark):
     return path[index + len(mark):]
 
 
-def _is_genuine_symlink(path):
-    """Whether input `path` is a symlink of the package, not Bazel's staging."""
-    if not os.path.islink(path):
-        return False
-    target = os.readlink(path)
-    if not os.path.isabs(target):
-        return True  # staging links are absolute
-    return os.path.islink(target)
-
-
-def _link_target(path):
-    target = os.readlink(path)
-    if os.path.isabs(target) and os.path.islink(target):
-        return os.readlink(target)  # staged link to the package's link
-    return target
-
-
 def _put(root, rel, source, mode=None):
     """Copies the file `source` to root/rel with readable, traversable modes."""
     dest = os.path.join(root, rel)
@@ -136,13 +114,39 @@ def _symlink(root, rel, target):
     os.symlink(target, dest)
 
 
-def stage_alpine(root, files):
-    for path in files:
-        rel = _after(path, ALPINE_MARK)
-        if _is_genuine_symlink(path):
-            _symlink(root, rel, _link_target(path))
-        else:
-            _put(root, rel, path)
+def _copy_file(source, dest):
+    """Copies a file of the tree with the readable, traversable modes."""
+    shutil.copyfile(source, dest)
+    os.chmod(dest, 0o755 if os.stat(source).st_mode & 0o111 else 0o644)
+
+
+def stage_debian(root, tree):
+    """Copies the unpacked Debian packages and adds what dpkg would have made.
+
+    The tree keeps its relative symlinks. It has no merged-usr links (the
+    unpacking leaves them out, F1338 S0 M7), so they are made here, before
+    anything else is staged, so that busybox's /bin/sh lands in usr/bin. awk is
+    an alternatives link that gawk's postinst makes.
+
+    Args:
+      root: the directory the image is built from.
+      tree: the debian_tree directory.
+    """
+    for link in ('bin', 'sbin', 'lib', 'lib64'):
+        _symlink(root, link, 'usr/' + link)
+    shutil.copytree(tree, root, symlinks=True, dirs_exist_ok=True,
+                    copy_function=_copy_file)
+    os.chmod(root, 0o755)
+    for directory, dirs, _ in os.walk(root):
+        for d in dirs:
+            full = os.path.join(directory, d)
+            if not os.path.islink(full):
+                os.chmod(full, 0o755)
+    _symlink(root, 'usr/bin/awk', 'gawk')
+    # util-linux's su asks PAM, which has no configuration here, and so
+    # refuses every user (xfstests: "fsgqa cannot execute commands"); busybox's
+    # su, which stage_busybox links in its place, reads /etc/passwd.
+    os.unlink(os.path.join(root, 'usr/bin/su'))
 
 
 def stage_busybox(root, busybox):
@@ -210,19 +214,21 @@ def stage_xfstests(root, files, helpers):
                 os.chmod(os.path.join(directory, name), 0o755)
 
 
-def stage_etc(root, hostname, users):
+def stage_etc(root, hostname, users, shell='/bin/sh'):
     """Writes root/etc: passwd and group, hostname, hosts and mtab.
 
     Args:
       root: the directory the image is built from.
       hostname: the guest's host name.
       users: (name, uid, gid, home) of each user and group; root is first.
+      shell: the users' login shell (the xfstests image uses bash: busybox's
+        sh runs its own applets, not coreutils', for the tests' commands).
     """
     etc = os.path.join(root, 'etc')
     os.makedirs(etc, exist_ok=True)
     with open(os.path.join(etc, 'passwd'), 'w') as f:
         for name, uid, gid, home in users:
-            f.write('%s:x:%d:%d::%s:/bin/sh\n' % (name, uid, gid, home))
+            f.write('%s:x:%d:%d::%s:%s\n' % (name, uid, gid, home, shell))
     with open(os.path.join(etc, 'group'), 'w') as f:
         for name, _, gid, _ in users:
             f.write('%s:x:%d:\n' % ('wheel' if name == 'root' else name, gid))
@@ -254,10 +260,6 @@ MOUNT_WRAPPER = """#!/bin/sh
 # so this remounts it with them, or with relatime and diratime (what it was
 # made with) when the test gives none, before dcfs starts. `ro` is dcfs.ro,
 # dcfs's own way to mount read-only.
-# The glibc error messages (guest/xfstests.sh preloads them for the tests'
-# tools) are not for the mount helper: the daemon is a glibc program that
-# needs none, and the preloaded library is only for the musl tools.
-unset LD_PRELOAD
 type=""
 prev=""
 fuse_opts=",dcfs.fuse_opt=suid,dcfs.fuse_opt=dev"
@@ -380,16 +382,6 @@ def stage_wrappers(root):
         os.chmod(dest, 0o755)
 
 
-def stage_strerror(root, library):
-    """glibc's error messages for the musl programs, preloaded (shim/glibc_strerror.c).
-
-    The library lists libm.so.6 as needed (the toolchain adds -lm); musl has
-    its math functions in libc, so that name is a link to musl.
-    """
-    _put(root, 'usr/lib/glibc_strerror.so', library, 0o755)
-    _symlink(root, 'lib/libm.so.6', 'ld-musl-x86_64.so.1')
-
-
 def stage_lists(root, files):
     for path in files:
         _put(root, 'xfstests/dcfs/' + os.path.basename(path), path, 0o644)
@@ -445,13 +437,12 @@ def build(args):
     with tempfile.TemporaryDirectory() as work:
         root = os.path.join(work, 'root')
         os.mkdir(root)
-        stage_alpine(root, args.alpine)
+        stage_debian(root, args.debian)
         stage_busybox(root, args.busybox)
         stage_xfstests(root, args.xfstests, args.helpers)
-        stage_etc(root, 'dcfs-xfstests', PASSWD)
+        stage_etc(root, 'dcfs-xfstests', PASSWD, '/bin/bash')
         stage_lists(root, args.list)
         stage_wrappers(root)
-        stage_strerror(root, args.strerror)
         _write_image(work, root, args, MOUNT_POINTS, 'dcfs-xfstests',
                      '6dcf5000-0000-4000-8000-000000000003',
                      '6dcf5000-0000-4000-8000-000000000004')
@@ -591,8 +582,7 @@ def main(argv):
     parser.add_argument('--mke2fs', required=True)
     parser.add_argument('--mke2fs-conf', required=True)
     parser.add_argument('--busybox', required=True)
-    parser.add_argument('--strerror')
-    parser.add_argument('--alpine', nargs='+')
+    parser.add_argument('--debian')
     parser.add_argument('--xfstests', nargs='+')
     parser.add_argument('--helpers', nargs='+')
     parser.add_argument('--list', nargs='*', default=[])
@@ -601,7 +591,7 @@ def main(argv):
     parser.add_argument('--tests', nargs='+')
     args = parser.parse_args(argv)
     needed = {
-        'xfstests': ['strerror', 'alpine', 'xfstests', 'helpers'],
+        'xfstests': ['debian', 'xfstests', 'helpers'],
         'sqlite': ['testfixture', 'tcl_library', 'tests'],
     }[args.image]
     for name in needed:

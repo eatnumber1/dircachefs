@@ -13,7 +13,7 @@
 FAILED=0
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/sibylfs_lib.sh"
-require_commands addgroup adduser awk cat deluser delgroup grep mkdir
+require_commands awk cat grep mkdir
 
 WORK=/tmp/sibylfs-selftest
 SIBYLFS_TMP=$WORK/tmp
@@ -82,6 +82,7 @@ main() {
   # A script that names a user and a group runs: fs_test_posix finds the
   # account commands, and removes the accounts it made.
   printf '%s\n' '@type script' 'Pid 2 -> create (User_id 1) (Group_id 1)' \
+    'add_user_to_group (User_id 1) (Group_id 1)' \
     'Pid 2 -> mkdir "d" 0o777' 'stat "d"' >"$WORK/users.script"
   sibylfs_run "$WORK/users.script" "$WORK/root2" "$WORK/users.trace"
   expect_status run-users-script 0 $?
@@ -90,24 +91,22 @@ main() {
 
   # --- the account commands, one by one ------------------------------------
 
-  groupadd fs_group_7
-  expect_status groupadd 0 $?
-  grep -q '^fs_group_7:' /etc/group
-  expect_status groupadd-makes-the-group 0 $?
-  useradd -s /bin/false fs_user_7
-  expect_status useradd 0 $?
+  groupadd fs_group_7; expect_status groupadd 0 $?
+  grep -q '^fs_group_7:' /etc/group; expect_status groupadd-makes-group 0 $?
+  useradd -s /bin/false fs_user_7; expect_status useradd 0 $?
   grep -q '^fs_user_7:.*:/bin/false$' /etc/passwd
   expect_status useradd-makes-the-user-with-its-shell 0 $?
-  userdel fs_user_7
-  expect_status userdel 0 $?
+  groupadd fs_group_9; adduser fs_user_7 fs_group_9; expect_status adduser 0 $?
+  adduser fs_user_8 fs_group_9
+  grep -qx 'fs_group_9:x:[0-9]*:fs_user_7,fs_user_8' /etc/group
+  expect_status adduser-appends-to-the-members 0 $?
+  groupdel fs_group_9; userdel fs_user_7; expect_status userdel 0 $?
   expect_absent userdel-removes-the-user '^fs_user_7:' /etc/passwd
-  groupdel fs_group_7
-  expect_status groupdel 0 $?
+  groupdel fs_group_7; expect_status groupdel 0 $?
   expect_absent groupdel-removes-the-group '^fs_group_7:' /etc/group
 
   # A script that dies halfway leaves its accounts; they are forgotten.
-  useradd -s /bin/false fs_user_8
-  groupadd fs_group_8
+  useradd -s /bin/false fs_user_8; groupadd fs_group_8
   sibylfs_forget_accounts
   expect_absent forget-accounts-removes-the-users '^fs_user_' /etc/passwd
   expect_absent forget-accounts-removes-the-groups '^fs_group_' /etc/group

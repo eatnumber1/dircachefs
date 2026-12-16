@@ -43,7 +43,7 @@ struct Exemption {
   std::string_view need;
   std::string_view reason;
 };
-constexpr std::array<Exemption, 12> kExemptions = {{
+constexpr std::array<Exemption, 13> kExemptions = {{
     {.need = "ext4_acl",
      .reason = "the fact is a setxattr on an ext4 disk; this guest has none"},
     {.need = "ext4_security",
@@ -63,6 +63,9 @@ constexpr std::array<Exemption, 12> kExemptions = {{
     {.need = "module_virtio_scsi",
      .reason = "the fact is a virtio-scsi controller; none here"},
     {.need = "nfs_server", .reason = "the fact is a running NFS server"},
+    {.need = "no_nfs_client",
+     .reason = "the fact is an absence, the NFS client's trace events "
+               "missing, which nfs_stock_trace_no_client_test sees"},
     {.need = "quota", .reason = "the fact is quota on a formatted disk"},
     {.need = "systemd_image", .reason = "the fact is booting a systemd image"},
 }};

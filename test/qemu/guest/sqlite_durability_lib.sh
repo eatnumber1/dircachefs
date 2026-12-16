@@ -18,10 +18,11 @@ epoch_states() {
 		# Counters from 0: an unset one is "" as a subscript, which once
 		# filed the size of the first ordinary write under sectors[""] and left
 		# it untorn.
-		BEGIN { a = 0; b = 0; n = 0 }
+		# p[i] is 2 to the i: the guest awk has no ^ (no math support).
+		BEGIN { a = 0; b = 0; n = 0; p[0] = 1 }
 		$1 >= from && $1 < to && $3 > 0 && $4 !~ /MARK/ && $4 !~ /DISCARD/ {
 			if ($4 ~ /FUA/) fua[a++] = $1
-			else { sectors[b] = $3; ord[b++] = $1 }
+			else { sectors[b] = $3; ord[b++] = $1; p[b] = 2 * p[b-1] }
 		}
 		function emit(line) { if (!(line in seen)) { seen[line] = 1; out[n++] = line } }
 		END {
@@ -60,13 +61,13 @@ epoch_states() {
 			}
 			# All FUA writes, a proper nonempty subset of the ordinary ones
 			# (none: the last FUA prefix; all: the next FLUSH prefix).
-			total = b >= 2 ? 2 ^ b - 2 : 0
+			total = b >= 2 ? p[b] - 2 : 0
 			if (total <= cap || total <= all) {
 				mode = "exhaustive"
-				for (mask = 1; mask < 2 ^ b - 1; mask++) {
+				for (mask = 1; mask < p[b] - 1; mask++) {
 					line = "subset" allf
 					for (i = 0; i < b; i++)
-						if (int(mask / 2 ^ i) % 2) line = line " " ord[i]
+						if (int(mask / p[i]) % 2) line = line " " ord[i]
 					emit(line)
 				}
 			} else {

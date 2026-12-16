@@ -33,7 +33,7 @@ MNT=/mnt
 CACHE=/cache
 OUT=/tmp/out
 
-require_commands blkid flock logread pidof setsid syslogd
+require_commands flock logread pidof setsid syslogd
 [ -x "$MOUNT_DCFS" ] || fail wrapper-installed "$MOUNT_DCFS is not an executable"
 
 cleanup() {
@@ -205,8 +205,6 @@ only_one_daemon
 if [ "$rc" -eq 0 ] && [ -n "$DPID" ] && [ "$(cat "$MNT/file_4.txt" 2>&1)" = "content 4" ]; then
 	pass mount-t-dcfs
 	unmount_check mount-t-dcfs-umount "$MNT"
-elif [ "$rc" -ne 0 ] && grep -q 'No such device' "$OUT" && nothing_left "$MNT"; then
-	skip mount-t-dcfs "busybox mount has no mount.<type> helper support (step 15.6 uses util-linux's)"
 else
 	fail mount-t-dcfs "rc=$rc out=$(cat "$OUT") mounts=$(grep "$MNT" /proc/self/mountinfo)"
 fi

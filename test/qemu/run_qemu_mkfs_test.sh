@@ -62,7 +62,7 @@ run() { # <extra args...>; sets RC; $VDB_SPEC overrides the vdb disk-spec
 		>"$WORK/stdout" 2>&1 || RC=$?
 }
 
-good="--mke2fs $WORK/bin/mke2fs --mke2fs-conf $WORK/mke2fs.conf --mkfs-xfs $WORK/bin/mkfs-xfs --mkfs-btrfs $WORK/bin/mkfs-btrfs"
+good="--mke2fs $WORK/bin/mke2fs --mke2fs-conf $WORK/mke2fs.conf --mkfs-xfs $WORK/bin/mkfs-xfs --mkfs-btrfs $WORK/bin/mkfs-btrfs --cmdline dcfs_xfs_mkfs=-i,exchange=1"
 
 # shellcheck disable=SC2086
 run $good

@@ -5,7 +5,7 @@ QEMU guest, root, on the project's own kernel.
 PROJECT DECISION: dcfs requires root (real open_by_handle_at,
 FS_IOC_GETFSUUID, etc.), so there is no host-side test execution -- every
 test, including plain unit tests, boots a minimal kernel
-(//test/env:kernel) under the Alpine's QEMU
+(//test/env:kernel) under the Debian QEMU
 (//test/env:qemu_system, step 4.4; see test/qemu/README.md
 for the boot-time budget this depends on) and runs as root inside it. This
 is the replacement for a plain cc_test.
@@ -37,6 +37,7 @@ sysroot paths, so the dynamic loader finds them with no rpath surgery.
 load("@rules_cc//cc:defs.bzl", "cc_binary")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//test/qemu:coverage.bzl", "coverage_args", "coverage_data")
+load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 load("//test/qemu:guest_daemon.bzl", "guest_daemon")
 load("//test/qemu:guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
@@ -49,6 +50,7 @@ load(
     "device_refusal",
     "needs_refusal",
     "expected_skips_refusal",
+    "kernel_refusal",
     "qemu_cc_test_refusal",
     "shard_refusal",
     "time_travel_refusal",
@@ -115,6 +117,7 @@ def qemu_cc_test(
         expected_skips = {},
         expected_skips_asan = {},
         shard_count = None,
+        kernel = "//test/env:kernel",
         **kwargs):
     """Declares a dcfs unit test that boots the QEMU guest to run it.
 
@@ -149,10 +152,11 @@ def qemu_cc_test(
             for the others, as qemu_test does), for a test that mounts it
             (test/qemu/guest/guest.h). A label string names another daemon
             build to put there instead (//dcfs:main_static_hold).
-        dmsetup: put /sbin/dmsetup, libdevmapper and musl in the guest, at
-            their Alpine paths, for a test that wraps a disk (test/qemu/guest/
-            fault_disk.h; the target also needs modules = ["dm_flakey"]).
-        strace: put /usr/bin/strace and musl in the guest, at their Alpine
+        dmsetup: put /usr/sbin/dmsetup, libdevmapper and glibc in the guest,
+            at their Debian paths, for a test that wraps a disk
+            (test/qemu/guest/fault_disk.h; the target also needs
+            modules = ["dm_flakey"]).
+        strace: put /usr/bin/strace and glibc in the guest, at their Debian
             paths, for a test that traces the daemon (DcfsMount's run_under,
             test/qemu/guest/guest.h).
         cost_attribution: exclude SQLite WAL-index writes from the final
@@ -226,6 +230,9 @@ def qemu_cc_test(
             and its verdict and COST line name the shard. Expected skips are
             compared for the cases the shard ran. Not with uml = True. None
             (the default): one run of every case.
+        kernel: label of the guest kernel (//test/env:kernel, the default,
+            or //test/env:kernel_no_nfs for a test that needs a guest with
+            no NFS client).
         **kwargs: forwarded to the underlying cc_binary (e.g. extra
             copts).
     """
@@ -239,6 +246,9 @@ def qemu_cc_test(
     if refusal:
         fail(refusal)
     refusal = shard_refusal(name, shard_count, uml)
+    if refusal:
+        fail(refusal)
+    refusal = kernel_refusal(name, kernel, uml)
     if refusal:
         fail(refusal)
     refusal = time_travel_refusal(name, uml, time_travel)
@@ -303,19 +313,21 @@ def qemu_cc_test(
             data_pairs.append(
                 "../../bin/%s:$(location %s)" % (_relpath(label), label),
             )
-    alpine_data = []
-    alpine_pairs = []
+    debian_data = []
+    debian_pairs = []
     if dmsetup:
-        alpine_data = ["//test/env:dmsetup_root"]
-
-        # One pair per file of the filegroup that the guest needs (dmsetup,
-        # libdevmapper, musl), installed like cost_report above at the path
-        # the file has under alpine_dmsetup/root/.
-        alpine_pairs = ["$(locations //test/env:dmsetup_root)"]
+        # dmsetup and its glibc closure, installed at their Debian paths
+        # (mkinitramfs.sh, copy_deps).
+        debian_data = ["//test/env:dmsetup_root"]
+        debian_pairs = [
+            "$(location //test/env:dmsetup_root):debian-tool:usr/sbin/dmsetup",
+        ]
     if strace:
-        # strace and its musl, the same way.
-        alpine_data.append("//test/env:strace_root")
-        alpine_pairs.append("$(locations //test/env:strace_root)")
+        # strace and its glibc closure, the same way.
+        debian_data.append("//test/env:strace_root")
+        debian_pairs.append(
+            "$(location //test/env:strace_root):debian-tool:usr/bin/strace",
+        )
     dcfs_label = []
     if dcfs:
         if type(dcfs) == "string":
@@ -346,7 +358,7 @@ def qemu_cc_test(
             "//test/qemu:kernel_oops",
             "//test/qemu:mem_sampler",
             ":" + bin_name,
-        ] + data + dcfs_label + attribution_data + alpine_data,
+        ] + data + dcfs_label + attribution_data + debian_data,
         outs = [initramfs_out],
         cmd = " ".join([
             GUEST_LIBS_ENV,
@@ -359,25 +371,25 @@ def qemu_cc_test(
             "$(location :" + bin_name + ")",
             disk0,
             "'" + " ".join(args) + "'",
-        ] + data_pairs + alpine_pairs),
+        ] + data_pairs + debian_pairs),
         tools = ["//test/qemu:scripts/mkinitramfs.sh"] + GUEST_LIBS_TOOLS,
     )
 
     # A disk-spec with mke2fs options has spaces: Bazel shell-tokenizes `args`.
     disk_args = ["'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d) for d in disks]
 
-    # The test kernel is Alpine's linux-virt (step 24.2): //third_party/linux:
-    # vmlinuz. Its drivers are modules; the initramfs gets the archive of the
-    # ones this test needs (modules.bzl), which run-qemu.sh appends.
+    # The test kernel is our own build (//test/env:kernel), every driver built
+    # in: the archive of the modules this test declares holds no file
+    # (modules.bzl), and names them for the needs check.
     modules_archive = modules_cpio(test_modules(disks, modules, rootfs != None))
-    kernel_data = ["//test/env:kernel", modules_archive]
+    kernel_data = [kernel, modules_archive]
     kernel_args = [
         "--modules",
         "$(location " + modules_archive + ")",
-        "$(location //test/env:kernel)",
+        "$(location " + kernel + ")",
     ]
 
-    # Step 4.4: the Alpine's QEMU and qboot ROM, passed explicitly --
+    # Step 4.4: the Debian QEMU and qboot ROM, passed explicitly --
     # run-qemu.sh does no host lookup of its own.
     qemu_data = [
         "//test/env:qemu_system",
@@ -397,6 +409,8 @@ def qemu_cc_test(
         "$(location //third_party/e2fsprogs:mke2fs.conf)",
         "--mkfs-xfs",
         "$(location //test/env:mkfs_xfs)",
+        "--cmdline",
+        XFS_MKFS_WORD,
         "--mkfs-btrfs",
         "$(location //test/env:mkfs_btrfs)",
         "--qemu",

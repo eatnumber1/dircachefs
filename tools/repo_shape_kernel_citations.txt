@@ -85,7 +85,6 @@ test/qemu/guest/fault_cache.sh 2
 test/qemu/guest/fault_recover.sh 1
 test/qemu/guest/fault_shutdown.sh 1
 test/qemu/guest/flight_pages_test.cc 2
-test/qemu/guest/flight_probe_test.cc 1
 test/qemu/guest/flight_reader_test.cc 1
 test/qemu/guest/guest.cc 2
 test/qemu/guest/kernel_facts_test.cc 72

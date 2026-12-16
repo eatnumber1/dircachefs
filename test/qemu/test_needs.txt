@@ -47,6 +47,10 @@
 #                     module_lockd, module_nfsd, module_nfsv3, module_nfsv4,
 #                     module_sd_mod, module_virtio_scsi.
 #   nfs_server        the guest runs an NFS server (nfsd).
+#   no_nfs_client     the kernel has no NFS client, so its trace events do not
+#                     exist (qemu_cc_test's `kernel` is //test/env:kernel_no_nfs,
+#                     the only one that provides it; no other need of the NFS
+#                     client or server is provided there).
 #   unicode           the kernel has UTF-8 tables (CONFIG_UNICODE): the casefold
 #                     feature of ext4 and chattr +F.
 #   fscrypt           per-file encryption (CONFIG_FS_ENCRYPTION). No test
@@ -60,6 +64,10 @@
 #                     counts the daemon's READ or WRITE requests and fails
 #                     without it. dcfs itself falls back to its own reads and
 #                     writes, so this is not in the baseline.
+#   cachestat         cachestat(2) (CONFIG_CACHESTAT_SYSCALL): the test asks
+#                     which pages of a file are cached or dirty.
+#   proc_children     /proc/PID/task/TID/children (CONFIG_PROC_CHILDREN): the
+#                     test lists a task's children through it.
 #   quota             disk quotas (CONFIG_QUOTA and the per-filesystem options).
 #                     No test uses them yet.
 #   compaction        memory compaction (CONFIG_COMPACTION): xfstests' generic/750
@@ -135,6 +143,7 @@
 //dcfs:backing_test | virtio_disk_names | dcfs/backing_test.cc:1304 names a disk by its kernel name in sysfs
 //dcfs:device_id_test | module_btrfs | the modules bundle has btrfs
 //dcfs:mounts_below_test | module_overlay | the modules bundle has overlay
+//dcfs:syscalls_test | cachestat | SyscallsTest.Cachestat calls cachestat(2), which answers ENOSYS without it
 //test/qemu:atime_test_btrfs | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
 //test/qemu:atime_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:atime_test_ext4 | io_counters | guest/atime.sh:172 compares the disk's sectors-read counter for a verdict
@@ -197,6 +206,7 @@
 //test/qemu:cthon04_failure_test | module_nfsd | the modules bundle has nfsd
 //test/qemu:cthon04_failure_test | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:cthon04_failure_test | nfs_server | the modules bundle has nfsd
+//test/qemu:cthon04_failure_test | proc_children | guest/cthon04_failure_test.cc reads /proc/self/task/TID/children to check that no child is left
 //test/qemu:cthon04_tlock1_ext4_nfs3 | module_lockd | the modules bundle has lockd
 //test/qemu:cthon04_tlock1_ext4_nfs3 | module_nfsd | the modules bundle has nfsd
 //test/qemu:cthon04_tlock1_ext4_nfs3 | module_nfsv3 | the modules bundle has nfsv3
@@ -331,6 +341,7 @@
 //test/qemu:fault_shutdown_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:fault_shutdown_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:fault_shutdown_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:fds_never_paths_test | proc_children | guest/fds_never_paths_test.cc reads /proc/PID/task/TID/children to find the daemon's pid
 //test/qemu:flight_channel_kill_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:flight_channel_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:flight_pages_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
@@ -416,11 +427,14 @@
 //test/qemu:passthrough_test_xfs | fuse_passthrough | guest/passthrough.sh:187 passes only if a 64 MiB read makes fewer than 32 READs of the daemon
 //test/qemu:passthrough_test_xfs | io_counters | guest/passthrough.sh:129 compares the disk's sectors-read counter for a verdict
 //test/qemu:passthrough_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:per_open_flags_test_btrfs | cachestat | guest/per_open_flags_test.cc asks cachestat(2) whether a file has a dirty page
 //test/qemu:per_open_flags_test_btrfs | fuse_passthrough | guest/per_open_flags_test.cc:407 expects the passthrough path to be taken (no "passthrough off" line), as its Passthrough cases at :493-536 do
 //test/qemu:per_open_flags_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:per_open_flags_test_btrfs | module_overlay | the modules bundle has overlay
+//test/qemu:per_open_flags_test_ext4 | cachestat | guest/per_open_flags_test.cc asks cachestat(2) whether a file has a dirty page
 //test/qemu:per_open_flags_test_ext4 | fuse_passthrough | guest/per_open_flags_test.cc:407 expects the passthrough path to be taken (no "passthrough off" line), as its Passthrough cases at :493-536 do
 //test/qemu:per_open_flags_test_ext4 | module_overlay | the modules bundle has overlay
+//test/qemu:per_open_flags_test_xfs | cachestat | guest/per_open_flags_test.cc asks cachestat(2) whether a file has a dirty page
 //test/qemu:per_open_flags_test_xfs | fuse_passthrough | guest/per_open_flags_test.cc:407 expects the passthrough path to be taken (no "passthrough off" line), as its Passthrough cases at :493-536 do
 //test/qemu:per_open_flags_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:per_open_flags_test_xfs | module_xfs | the modules bundle has xfs
@@ -601,6 +615,7 @@
 //test/qemu:write_test_xfs | io_counters | guest/write.sh:104 compares the disk's sectors-read counter for a verdict
 //test/qemu:write_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:xattr_limits_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfs_features_test | module_xfs | the modules bundle has xfs
 //test/qemu:xfstests_10_native_test_btrfs | aio | the xfstests guest runs fsstress and fsx with libaio and liburing and src/feature, which ask the kernel for AIO (guest/xfstests.sh)
 //test/qemu:xfstests_10_native_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:xfstests_10_native_test_btrfs | module_loop | the modules bundle has loop
@@ -1617,5 +1632,6 @@
 //test/qemu:xfstests_slow_generic_750_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:xfstests_slow_generic_750_test_xfs | module_xfs | the modules bundle has xfs
 //tools:nfs_stock_trace_no_client_test | kprobes | mounts tracefs: tools/nfs_stock_trace_no_client_test.cc reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//tools:nfs_stock_trace_no_client_test | no_nfs_client | tools/nfs_stock_trace_no_client_test.cc expects nfs4/nfs4_lookup_root to be missing from tracefs, which a kernel with the NFS client does not
 //tools:nfs_stock_trace_test | kprobes | mounts tracefs: tools/nfs_stock_trace_test.cc reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //tools:nfs_stock_trace_test | module_nfsv4 | the modules bundle has nfsv4

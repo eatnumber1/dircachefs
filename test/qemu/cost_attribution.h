@@ -21,10 +21,9 @@ namespace dcfs::cost {
 
 using Layout = absl::flat_hash_map<std::string, uint32_t>;
 
-// Member byte offsets and enum values from the running kernel's BTF v1.
-// A module's split BTF uses the running vmlinux BTF as its base.
-absl::StatusOr<Layout> ReadLayout(std::string_view btf,
-                                  std::string_view base = {});
+// Member byte offsets and enum values from the running kernel's BTF v1
+// (vmlinux's: the guest kernels have every driver built in).
+absl::StatusOr<Layout> ReadLayout(std::string_view btf);
 
 struct Attribution {
   uint64_t raw_bytes = 0;

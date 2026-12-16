@@ -72,16 +72,11 @@ SCRATCH_MNT=/mnt/scratch
 export PATH=/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 # The tests run as root, and as the fsgqa users (/etc/passwd in the image).
 export HOME=/root
-# glibc's error messages from the musl tools
-# (third_party/xfstests/shim/glibc_strerror.c).
-export LD_PRELOAD=/usr/lib/glibc_strerror.so
 
 cmdline_word() { sed -n "s/.*\\b$1=\\([^ ]*\\).*/\\1/p" /proc/cmdline; }
 RUN_ONLY=$(cmdline_word xfstests_run | tr ',' ' ')
-NATIVE=$(cmdline_word xfstests_native)
-SET=$(cmdline_word xfstests_set)
-BATCH=$(cmdline_word xfstests_batch)
-BATCH=${BATCH:-10}
+NATIVE=$(cmdline_word xfstests_native); SET=$(cmdline_word xfstests_set)
+BATCH=$(cmdline_word xfstests_batch); BATCH=${BATCH:-10}
 
 # What xfstests calls TEST_DEV and SCRATCH_DEV: the devices themselves when it
 # mounts them (xfstests_native=1), else the directory of the native mount that
@@ -123,6 +118,13 @@ ext4 | xfs | btrfs) ;;
 	exit "$FAILED"
 	;;
 esac
+# The options run-qemu.sh formats an xfs disk with (exchange-range and parent
+# pointers, which xfsprogs 6.13 of trixie does not make by default), the
+# dcfs_xfs_mkfs= word of the command line; xfstests reads them from the
+# environment too, for the file systems it makes itself.
+[ "$FSTYPE" != xfs ] || MKFS_OPTIONS=$(cmdline_word dcfs_xfs_mkfs | tr , ' ')
+[ "$FSTYPE" != xfs ] || : "${MKFS_OPTIONS:?no dcfs_xfs_mkfs= word}"
+export MKFS_OPTIONS
 [ "$(fstype_of "$RAW_SCRATCH")" = "$FSTYPE" ] ||
 	fail xfstests-backing "$RAW_SCRATCH is not $FSTYPE"
 
@@ -132,7 +134,7 @@ esac
 mkfs_dev() {
 	case "$FSTYPE" in
 	ext4) mkfs.ext4 -F -q "$1" ;;
-	xfs) mkfs.xfs -f -q "$1" ;;
+	xfs) mkfs.xfs -f -q $MKFS_OPTIONS "$1" ;;
 	btrfs) mkfs.btrfs -f -q "$1" ;;
 	esac >/tmp/mkfs.out 2>&1
 	md_rc=$?

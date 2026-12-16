@@ -485,7 +485,7 @@ b$S"
 	ga_valid=$(sql "SELECT attrs_valid FROM inodes WHERE backing_ino = $ino_ta")
 	echo "fault_recover: $MODE: getattr-fails: attrs_valid=$ga_valid"
 	case $MODE$FSTYPE$PIN in error-writes* | *btrfs1) NR=pass ;; esac
-	fill_fails "$MODE-getattr-fails" "stat -c %s $M/ln/target$S" 7 $NR "I/O error"
+	fill_fails "$MODE-getattr-fails" "stat -c %s $M/ln/target$S" 7 $NR "Input/output error"
 	fails "$MODE-symlink-fails" "ln -s target$S $M/sy/sym$S"
 	# Write-through data: the writer's page is dirty. fsync of the file through
 	# dcfs must say so where writes fail; where only reads fail it may still

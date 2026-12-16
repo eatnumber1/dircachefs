@@ -124,7 +124,7 @@ FAILED=0
 
 CS=/bin/crash_states
 REPLAY_LOG=/bin/replay-log
-DMSETUP=/sbin/dmsetup
+DMSETUP=/usr/sbin/dmsetup
 TESTUTIL=/bin/testutil
 MOUNT_DCFS=/sbin/mount.dcfs
 SRC=/src

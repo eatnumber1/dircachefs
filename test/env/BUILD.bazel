@@ -3,11 +3,12 @@
 # The guest-test environment: one label for every tool and kernel file the
 # guest tests and the harness use. A consumer names //test/env:<tool>, never
 # the repository that supplies it, so changing the supplier changes this
-# file and nothing else. Today every alias points at Alpine (third_party/
-# alpine) and at the Alpine kernel (third_party/linux); S7 of F1338
-# (docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md) points each at its
-# Debian or own-built replacement. An alias resolves to its target's files,
-# so a consumer's action inputs are the same bytes as before.
+# file and nothing else. Every tool is Debian trixie's (third_party/debian:
+# the host tools run through their own glibc loader, the guest ones are
+# installed into the guest at their Debian paths) and the kernel is our own
+# build of 6.18 (third_party/linux), as F1338 S7 decided
+# (docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md). An alias resolves
+# to its target's files.
 
 load("//tools:tree_files.bzl", "tree_files")
 
@@ -15,118 +16,132 @@ package(default_visibility = ["//visibility:public"])
 
 tree_files()
 
-# qemu-system-x86_64, the wrapper that runs the pinned QEMU. S7: Debian's.
+# qemu-system-x86_64, the wrapper that runs the pinned QEMU.
 alias(
     name = "qemu_system",
-    actual = "@alpine_qemu//:qemu_system_x86_64",
+    actual = "//third_party/debian:qemu-system-x86_64",
 )
 
-# The qboot firmware ROM the microvm machine boots. S7: Debian's.
+# The qboot firmware ROM the microvm machine boots.
 alias(
     name = "qboot",
-    actual = "@alpine_qemu//:root/usr/share/qemu/qboot.rom",
+    actual = "//third_party/debian:qboot_rom",
 )
 
-# qemu-img, the wrapper that makes and converts disk images. S7: Debian's.
+# qemu-img, the wrapper that makes and converts disk images.
 alias(
     name = "qemu_img",
-    actual = "@alpine_qemu_img//:qemu_img",
+    actual = "//third_party/debian:qemu-img",
 )
 
-# mke2fs (mkfs.ext*), the wrapper. S7: Debian's e2fsprogs.
+# mke2fs (mkfs.ext*), the wrapper.
 alias(
     name = "mke2fs",
-    actual = "@alpine_fstools//:mke2fs",
+    actual = "//third_party/debian:mke2fs",
 )
 
-# The unwrapped mke2fs binary of the Alpine package tree, for the one
-# consumer that runs it from the tree. S7: Debian's.
-alias(
-    name = "mke2fs_binary",
-    actual = "@alpine_fstools//:root/sbin/mke2fs",
-)
-
-# debugfs, the wrapper. S7: Debian's e2fsprogs.
+# debugfs, the wrapper.
 alias(
     name = "debugfs",
-    actual = "@alpine_fstools//:debugfs",
+    actual = "//third_party/debian:debugfs",
 )
 
-# mkfs.xfs, the wrapper. S7: Debian's xfsprogs.
+# mkfs.xfs, the wrapper.
 alias(
     name = "mkfs_xfs",
-    actual = "@alpine_fstools//:mkfs_xfs",
+    actual = "//third_party/debian:mkfs.xfs",
 )
 
-# mkfs.btrfs, the wrapper. S7: Debian's btrfs-progs.
+# mkfs.btrfs, the wrapper.
 alias(
     name = "mkfs_btrfs",
-    actual = "@alpine_fstools//:mkfs_btrfs",
+    actual = "//third_party/debian:mkfs.btrfs",
 )
 
-# The unpacked filesystem-tools package (sbin/, lib/, usr/lib/) the wrappers
-# run from, which the guest image builders copy. S7: Debian's tree.
+# The unpacked host tools tree that the wrappers above run from: a genrule
+# that names a wrapper as a tool lists this too, since a tool's runfiles do not
+# put the tree beside the wrapper.
+alias(
+    name = "host_tools_root",
+    actual = "//third_party/debian:trixie_host_tree",
+)
+
+# The unpacked guest tools tree (usr/sbin/mke2fs, mkfs.xfs, mkfs.btrfs,
+# strace, dmsetup, busybox and their libraries), which the guest image
+# builders copy from.
 alias(
     name = "fstools_root",
-    actual = "@alpine_fstools//:root",
+    actual = "//third_party/debian:trixie_guest_tree",
 )
 
 # The static busybox the guests and the host-side tools link their applets
-# to. S7: Debian's busybox-static.
+# to.
 alias(
     name = "busybox",
-    actual = "@alpine_busybox//:root/bin/busybox.static",
+    actual = "//third_party/debian:busybox_static",
 )
 
-# gawk, the wrapper xfstests runs. S7: Debian's.
-alias(
-    name = "gawk",
-    actual = "@alpine_gawk//:gawk",
-)
-
-# The strace package tree (/usr/bin/strace and its libraries) the guest
-# initramfs carries. S7: Debian's.
+# The guest tools tree again, for the guest initramfs' strace and dmsetup
+# (mkinitramfs.sh's install_debian copies their closure at Debian paths).
 alias(
     name = "strace_root",
-    actual = "@alpine_strace//:root",
+    actual = "//third_party/debian:trixie_guest_tree",
 )
 
-# The dmsetup package tree (/sbin/dmsetup and libdevmapper) the guest
-# initramfs carries. S7: Debian's.
 alias(
     name = "dmsetup_root",
-    actual = "@alpine_dmsetup//:root",
+    actual = "//third_party/debian:trixie_guest_tree",
 )
 
-# The Alpine packages xfstests runs on in the guest (bash, util-linux, ...),
-# unpacked. S7: the Debian xfstests tree.
+# util-linux's flock (usr/bin/flock) for the guests whose busybox has none.
+alias(
+    name = "flock_root",
+    actual = "//third_party/debian:trixie_flock_tree",
+)
+
+# The Debian packages xfstests runs on in the guest (bash, util-linux, ...),
+# unpacked.
 alias(
     name = "xfstests_userland",
-    actual = "@alpine_xfstests_tools//:root",
+    actual = "//third_party/debian:trixie_xfstests_tree",
 )
 
-# The resolved package list of xfstests_userland, which
-# //test/qemu:xfstests_runtime_test reads. S7: the Debian list.
+# The resolved package status of xfstests_userland, which
+# //test/qemu:xfstests_runtime_test reads.
 alias(
     name = "xfstests_userland_resolved",
-    actual = "@alpine_xfstests_tools//:resolved.json",
+    actual = "@trixie_xfstests//:dpkg_status",
 )
 
-# The guest kernel image (bzImage). S7: our own build of kernel 6.18.
+# The guest kernel image (bzImage): our own build of kernel 6.18, every
+# driver built in.
 alias(
     name = "kernel",
-    actual = "//third_party/linux:vmlinuz",
+    actual = "//third_party/linux:qemu_6_18",
 )
 
-# Everything the kernel package unpacked (the module tree, /boot/config-*).
-# S7: our own build's.
+# The same kernel built with no NFS client or server, for the tests that need
+# a guest where the client's trace events do not exist.
 alias(
-    name = "kernel_package",
-    actual = "//third_party/linux:package",
+    name = "kernel_no_nfs",
+    actual = "//third_party/linux:qemu_6_18_no_nfs",
 )
 
-# The kernel's configuration file. S7: our own build's.
+# The needs each of those kernels provides, as the file its configuration is
+# built from lists them (`need | why` rows): a kernel and its needs change
+# together, in one place (third_party/linux/BUILD.bazel).
+alias(
+    name = "kernel_provides",
+    actual = "//third_party/linux:qemu_6_18_provides.txt",
+)
+
+alias(
+    name = "kernel_no_nfs_provides",
+    actual = "//third_party/linux:qemu_6_18_no_nfs_provides.txt",
+)
+
+# The kernel's configuration file.
 alias(
     name = "kernel_config",
-    actual = "//third_party/linux:config",
+    actual = "//third_party/linux:qemu_6_18_config",
 )

@@ -32,12 +32,6 @@ What is here:
   io_uring operations do (a failed libaio operation has a negative `res` and
   a `res2` of 0, so the number it printed read as success;
   `guest/stress_lib.sh` takes the errno from `res`).
-- `shim/glibc_strerror.c`: an `LD_PRELOAD` library giving the guest's musl
-  programs glibc's error messages (`strerror`, `strerror_r`, `perror`) for the
-  eleven errors on which the two differ. xfstests matches the glibc text
-  ("Operation not supported" decides whether `_require_xfs_io_command` says
-  "not run"; golden outputs contain "Disk quota exceeded" and the like), and
-  without it a test that glibc systems skip fails here.
 
 - `BUILD.xfstests`: the Bazel overlay for `@xfstests`. The autoconf build is
   not used; `config.h` is written by hand for Linux and glibc. `ltp/fsstress.c`
@@ -85,8 +79,7 @@ image (`qemu_test`'s `rootfs`). Every part comes through Bazel:
   runs `/sbin/umount.fuse.dcfs` (step 15.6b), which returns when the daemon
   has exited (the guest mounts fusectl, which the helper asks whether the
   unmount ended the superblock), so xfstests' remounts of the same device find
-  the cache database free (generic runs are the helper's regression test); and
-  `shim/glibc_strerror.c` preloaded.
+  the cache database free (generic runs are the helper's regression test).
 
 The guest mounts `/dev/vda` and `/dev/vdb` natively (`/backing/test` and
 `/backing/scratch`: dcfs serves a directory, step 15.11) and gives xfstests the

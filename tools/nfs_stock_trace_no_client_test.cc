@@ -17,8 +17,8 @@ using ::absl_testing::StatusIs;
 
 constexpr std::string_view kInstance =
     "/sys/kernel/tracing/instances/dcfs_nfs_stock";
-// The first event Arm enables; Alpine builds the NFS client as the modules nfs
-// and nfsv4, whose events appear in tracefs only once loaded.
+// The first event Arm enables; the client's events exist in tracefs only in a
+// kernel with the NFS client (//test/env:kernel_no_nfs has none).
 constexpr std::string_view kFirstEventDir =
     "/sys/kernel/tracing/events/nfs4/nfs4_lookup_root";
 
@@ -27,7 +27,7 @@ class NfsStockTraceNoClientTest : public testing::Test {
   void TearDown() override { EXPECT_EQ(RunNfsStockTrace("disarm"), 0); }
 };
 
-// This guest loads no module, so tracefs has none of the client's events: arm
+// This guest's kernel has no NFS client, so tracefs has none of its events: arm
 // must fail rather than leave a capture that stays empty.
 TEST_F(NfsStockTraceNoClientTest, ArmFailsWhenTheClientEventsAreMissing) {
   ASSERT_THAT(backing::Fstatat(DirFd::Cwd(), kFirstEventDir),

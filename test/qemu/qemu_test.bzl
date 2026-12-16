@@ -3,7 +3,7 @@
 
 Boots the shared dcfs QEMU initramfs (:initramfs_checked for the small and
 medium tiers, :initramfs for large and enormous; see initramfs_for) and test kernel
-(//test/env:kernel, Alpine's linux-virt) under the pinned, Bazel-built
+(//test/env:kernel, our own build) under the pinned, Bazel-built
 //test/env:qemu_system (step 4.4), telling guest/init (via
 the dcfs_test= kernel command-line parameter) to run the given guest_script,
 found at /tests/<basename of guest_script>, in the archive of that script and
@@ -14,6 +14,7 @@ test/qemu/guest/init for the guest side.
 
 load("@rules_cc//cc:defs.bzl", "cc_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
+load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS", "XFS_MKFS_WORD")
 load("//test/qemu:coverage.bzl", "E2E_COVERAGE_OBJECTS", "coverage_args", "coverage_data")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 load("//test/qemu:device_limit.bzl", "KNOWN_OVER_LIMIT")
@@ -306,6 +307,8 @@ def uml_test_target(
             "$(rootpath //third_party/e2fsprogs:mke2fs.conf)",
             "--mkfs-xfs",
             "$(rootpath //test/env:mkfs_xfs)",
+            "--mkfs-xfs-options",
+            XFS_MKFS_OPTIONS,
             "--mkfs-btrfs",
             "$(rootpath //test/env:mkfs_btrfs)",
             "--guest-init",
@@ -472,7 +475,7 @@ def qemu_test(
         ram_disks: back `disks` with the guest's RAM instead of image files on
             the host (step 26.17; run-qemu.sh --ram-disks): guest/init makes
             each a loop device over a sparse tmpfs file, formats it with the
-            same Alpine mkfs tools and names it /dev/<device>, before the
+            same mkfs tools and names it /dev/<device>, before the
             guest script starts. For the tests whose subject is what
             device-mapper and the filesystem do (fault injection, freezes,
             ACE sequences, recovery), where the host disk adds only latency.
@@ -583,9 +586,9 @@ def qemu_test(
     rootfs_data = [rootfs] if rootfs else []
     rootfs_args = ["--rootfs", "$(location " + rootfs + ")"] if rootfs else []
 
-    # The test kernel is Alpine's linux-virt (step 24.2): //third_party/linux:
-    # vmlinuz. Its drivers are modules; the initramfs gets the archive of the
-    # ones this test needs (modules.bzl), which run-qemu.sh appends.
+    # The test kernel is our own build (//test/env:kernel), every driver built
+    # in: the archive of the modules this test declares holds no file
+    # (modules.bzl), and names them for the needs check.
     modules_archive = modules_cpio(test_modules(disks, modules + (["loop"] if ram_disks else []), rootfs != None or systemd_image != None))
     scripts_archive = scripts_cpio(
         guest_script_basename,
@@ -605,7 +608,7 @@ def qemu_test(
         "$(location //test/env:kernel)",
     ]
 
-    # Step 4.4: the Alpine's QEMU and qboot ROM, passed explicitly --
+    # Step 4.4: the Debian QEMU and qboot ROM, passed explicitly --
     # run-qemu.sh does no host lookup of its own. See run-qemu.sh's usage
     # comment and test/qemu/README.md.
     qemu_data = [
@@ -626,6 +629,8 @@ def qemu_test(
         "$(location //third_party/e2fsprogs:mke2fs.conf)",
         "--mkfs-xfs",
         "$(location //test/env:mkfs_xfs)",
+        "--cmdline",
+        XFS_MKFS_WORD,
         "--mkfs-btrfs",
         "$(location //test/env:mkfs_btrfs)",
         "--qemu",

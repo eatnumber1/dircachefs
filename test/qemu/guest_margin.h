@@ -38,22 +38,24 @@ struct Overhead {
 
 // The kernel series the table was measured on (major.minor of the release in
 // its configuration, third_party/linux:config): another series fails the
-// test. The branch fixes the series and Alpine's builds inside it come as they
-// are (third_party/alpine/README.md); 6.18.67 and 6.18.68 measured equal to
-// within a page.
+// test. The kernel is our own build of one release (third_party/linux,
+// test/env/kernel.bzl: 6.18.68), every driver built in.
 inline constexpr std::string_view kMeasuredSeries = "6.18";
 
-// Measured on the remote executors (TCG): 1 and 2 CPUs differ by 57 pages
-// (228 KiB) at 256, 320 and 1024 MiB, 1 and 3 CPUs by 114 pages at 384 (guests
-// booted with ignore_loglevel: "79916K reserved" with one CPU, "80372K
-// reserved" with three, the same "Freeing initrd memory: 31852K"; 12114 + 114
-// is the 3 CPUs' entry, 2026-12-14); a section of memmap steps at 288, 448,
-// 576 and 704 MiB.
+// Measured on the remote executors (TCG) on our 6.18.68 kernel, 2026-12-15
+// (the boots' own lines are in guest_margin_boots.txt, and
+// guest_margin_boots_test derives this table from them):
+// each guest booted with ignore_loglevel and the pages are the "Memory:" line's
+// "reserved" K less "Freeing initrd memory: 27436K", over 4, plus the 98
+// pages (392 KiB) that the line's total is short of the memory (the same at
+// every size). 1 and 2 CPUs differ by 36 pages (144 KiB) at 256, 320 and 1024
+// MiB, and 3 CPUs at 384 read the same as 2 at 320; a section of memmap steps
+// at 288, 448, 576 and 704 MiB.
 inline constexpr Overhead kOverheads[] = {
-    {256, 1, 11506},  {256, 2, 11563},  {288, 1, 12018}, {320, 1, 12018},
-    {320, 2, 12075},  {384, 1, 12114},  {384, 3, 12228}, {448, 1, 12626},
-    {512, 1, 12626},  {576, 1, 13138},  {704, 1, 13842}, {896, 2, 14411},
-    {1024, 1, 14867}, {1024, 2, 14923},
+    {256, 1, 5260},  {256, 2, 5296},  {288, 1, 5772}, {320, 1, 5868},
+    {320, 2, 5904},  {384, 1, 5868},  {384, 3, 5904}, {448, 1, 6380},
+    {512, 1, 6380},  {576, 1, 7084},  {704, 1, 7596}, {896, 2, 8144},
+    {1024, 1, 8620}, {1024, 2, 8656},
 };
 
 // What one archive weighs, from gzip_unpacked_size.

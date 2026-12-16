@@ -4,9 +4,10 @@
 // "Unverified, and open"): a tracefs instance of its own, trace_clock
 // "counter", trace_marker, the stats file's loss counters, the fuse events
 // once the module is loaded, and a kprobe on vfs_rename that prints both
-// dentries' names (a kprobe on lock_rename does not see an ordinary rename:
-// it is inlined). Each test names the claim it checks; a failure here is a
-// claim of the note that is wrong.
+// dentries' names, once for each rename (lock_rename is no choice: whether a
+// kprobe on it sees the rename depends on the compiler inlining it). Each
+// test names the claim it checks; a failure here is a claim of the note that
+// is wrong.
 
 #include <fcntl.h>
 
@@ -21,6 +22,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
@@ -46,7 +48,6 @@ using ::dcfs::testonly::Write;
 using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::Lt;
-using ::testing::Not;
 
 // The text of a "trace" file as (timestamp, line) pairs; the counter clock
 // prints its count where a time would be (ftrace.rst, "trace_clock").
@@ -179,11 +180,14 @@ TEST(FlightProbeTest, KprobeOnVfsRenameNamesBothEntries) {
   EXPECT_THAT(trace, HasSubstr("new=\"f\""));
 }
 
-// Claim (a correction of the note): lock_rename is called by do_renameat2 in
-// the same file (fs/namei.c:5343 at v6.18.59), so the compiler inlines it and
-// a kprobe on the out-of-line symbol does not see an ordinary rename: the
-// recorder uses vfs_rename (above), not lock_rename, for the rename span.
-TEST(FlightProbeTest, KprobeOnLockRenameDoesNotSeeTheInKernelRename) {
+// Claim (a correction of the note): the recorder takes the rename span from
+// vfs_rename, not lock_rename. do_renameat2 (fs/namei.c) calls lock_rename,
+// an exported function in the same file, so whether a kprobe on the symbol
+// sees an ordinary rename depends on whether the compiler inlined the call
+// (gcc did, clang does not): that is no fact to rely on. What the recorder
+// relies on is that vfs_rename, which do_renameat2 calls once for the rename
+// with both parents locked, fires exactly once for one rename(2).
+TEST(FlightProbeTest, KprobeOnVfsRenameFiresOncePerRename) {
   absl::Cleanup cleanup = [] {
     // The instance goes first: an O_TRUNC open of kprobe_events fails with
     // EBUSY while a probe's event is enabled (trace_kprobe.c:1341-1344).
@@ -192,10 +196,17 @@ TEST(FlightProbeTest, KprobeOnLockRenameDoesNotSeeTheInKernelRename) {
   };
   ASSERT_OK_AND_ASSIGN(
       std::string trace,
-      TraceOneRename("p:flight_probe_lockren lock_rename p1=$arg1:%pd "
-                     "p2=$arg2:%pd\n",
-                     "flight_probe_lockren"));
-  EXPECT_THAT(trace, Not(HasSubstr("flight_probe_lockren"))) << trace;
+      TraceOneRename("p:flight_probe_vfsren vfs_rename old=rd->old_dentry:%pd "
+                     "new=rd->new_dentry:%pd\n",
+                     "flight_probe_vfsren"));
+  int hits = 0;
+  for (std::string_view line : absl::StrSplit(trace, '\n')) {
+    if (!line.starts_with("#") &&
+        absl::StrContains(line, "flight_probe_vfsren")) {
+      ++hits;
+    }
+  }
+  EXPECT_EQ(hits, 1) << trace;
 }
 
 }  // namespace

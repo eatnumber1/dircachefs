@@ -1,16 +1,15 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Self-check of the xfstests gate: the real guest/lib.sh and
 // guest/xfstests_lib.sh (the functions guest/xfstests.sh calls) fed canned
-// results and lists, under the guest's busybox ash and gawk (Alpine's). The
+// results and lists, under the guest's busybox ash and its awk applet. The
 // gate passes a run whose failures and "not run" tests are exactly the listed
 // ones, and rejects every other: an unlisted failure, a listed test that
 // passes or does not run, a changed "not run" reason, a missing result, an
 // empty run, and lists that name a test twice, a test that does not exist or
 // is not run by the set, or a test in two lists.
-// Environment, from BUILD.bazel: BUSYBOX, GAWK, LIB_SH, XFSTESTS_LIB.
+// Environment, from BUILD.bazel: BUSYBOX, LIB_SH, XFSTESTS_LIB.
 #include <cstddef>
 #include <exception>
-#include <filesystem>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -33,8 +32,6 @@ namespace dcfs {
 namespace {
 
 using ::dcfs::testonly::TestEnvironmentValue;
-
-namespace fs = std::filesystem;
 
 using ::testing::Eq;
 
@@ -96,16 +93,10 @@ class XfstestsGateTest : public testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(
         testonly::BusyboxShell shell,
-        testonly::BusyboxShell::Create({"basename", "cat", "cut", "dirname",
-                                        "grep", "head", "readlink", "sed", "sh",
-                                        "sort", "tr", "wc"}));
+        testonly::BusyboxShell::Create({"awk", "basename", "cat", "cut",
+                                        "dirname", "grep", "head", "readlink",
+                                        "sed", "sh", "sort", "tr", "wc"}));
     shell_.emplace(std::move(shell));
-    // (A function that runs the gawk, not a link: Alpine's wrapper finds its
-    // tree from its own path.)
-    Shell().AddFunction(
-        "awk",
-        absl::StrCat("'", fs::absolute(TestEnvironmentValue("GAWK")).string(),
-                     "' \"$@\""));
     Write("shard", kShard);
     Write("expected", kExpected);
     Write("notrun", kNotRun);

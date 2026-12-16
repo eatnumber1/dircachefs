@@ -112,6 +112,7 @@
 //test/qemu:cthon04_tlock1_ext4_nfs3_bin
 //test/qemu:cthon04_tlock1_ext4_nfs4_bin
 //test/qemu:mem_sampler_lib
+//test/qemu:mkinitramfs_tree_test
 //test/qemu:mem_sampler_test_bin
 //test/qemu:fault_disk
 //test/qemu:kernel_facts_trim_label_lib
@@ -153,6 +154,7 @@
 //test/qemu:sparse_copy_declined_test_ext4_bin
 //test/qemu:sparse_copy_declined_test_xfs_bin
 //dcfs:dir_cache_fs_fault_syscall_before_phase1_test_bin
+//test/qemu:xfs_features_test_bin
 //dcfs:dir_cache_fs_test_bin
 //dcfs:fd_test_bin
 //dcfs:file_handle_test_bin

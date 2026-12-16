@@ -18,6 +18,7 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:qemu_cc_test.bzl", "UNIT_ASAN_MEM", "UNIT_MEM")
 load("//test/qemu:refusals.bzl", "ONE_LIMIT", "expected_skips_args", "expected_skips_refusal")
 load("//test/qemu:qemu_test.bzl", "E2E_ASAN_MEM", "E2E_CPUS", "E2E_MEM", "QEMU_OVERHEAD_MB", "mem_args_for", "resolve_mem")
+load("//test/qemu:xfs_mkfs_options.bzl", "XFS_MKFS_WORD")
 load("//test/qemu:modules.bzl", "modules_cpio", "test_modules")
 
 # The ten-module chain of formal/dcfs.tla.
@@ -41,6 +42,11 @@ def _tla_trace_test_impl(ctx):
     def sp(f):
         return f.short_path
 
+    # A wrapper of third_party/debian is two files, the program and its .cfg;
+    # the runfiles of the attribute (merged below) carry the cfg and the tree.
+    def wrapper(files):
+        return [f for f in files if not f.basename.endswith(".cfg")][0]
+
     qemu_args = []
     if ctx.attr.unit:
         qemu_args.append("--unit")
@@ -49,15 +55,17 @@ def _tla_trace_test_impl(ctx):
     qemu_args += expected_skips_args(ctx.attr.expected_skips)
     qemu_args += [
         "--mke2fs",
-        sp(ctx.file._mke2fs),
+        sp(wrapper(ctx.files._mke2fs)),
         "--mke2fs-conf",
         sp(ctx.file._mke2fs_conf),
         "--mkfs-xfs",
-        sp(ctx.file._mkfs_xfs),
+        sp(wrapper(ctx.files._mkfs_xfs)),
+        "--cmdline",
+        XFS_MKFS_WORD,
         "--mkfs-btrfs",
-        sp(ctx.file._mkfs_btrfs),
+        sp(wrapper(ctx.files._mkfs_btrfs)),
         "--qemu",
-        sp(ctx.file._qemu),
+        sp(wrapper(ctx.files._qemu)),
         "--qboot",
         sp(ctx.file._qboot),
         "--modules",
@@ -118,14 +126,10 @@ def _tla_trace_test_impl(ctx):
         ctx.file.initramfs,
         ctx.file.modules,
         ctx.file._kernel,
-        ctx.file._qemu,
         ctx.file._qboot,
         ctx.file._host_tools,
         ctx.file._pressure_probe,
-        ctx.file._mke2fs,
         ctx.file._mke2fs_conf,
-        ctx.file._mkfs_xfs,
-        ctx.file._mkfs_btrfs,
         ctx.file._overrides,
         ctx.file._jar,
         ctx.file._community_modules,
@@ -247,7 +251,7 @@ _tla_trace_test = rule(
         ),
         "_qemu": attr.label(
             default = "//test/env:qemu_system",
-            allow_single_file = True,
+            allow_files = True,
         ),
         "_qboot": attr.label(
             default = "//test/env:qboot",
@@ -255,7 +259,7 @@ _tla_trace_test = rule(
         ),
         "_mke2fs": attr.label(
             default = "//test/env:mke2fs",
-            allow_single_file = True,
+            allow_files = True,
         ),
         "_host_tools": attr.label(
             default = "//test/qemu:host_tools",
@@ -271,11 +275,11 @@ _tla_trace_test = rule(
         ),
         "_mkfs_xfs": attr.label(
             default = "//test/env:mkfs_xfs",
-            allow_single_file = True,
+            allow_files = True,
         ),
         "_mkfs_btrfs": attr.label(
             default = "//test/env:mkfs_btrfs",
-            allow_single_file = True,
+            allow_files = True,
         ),
         "_overrides": attr.label(
             default = "//third_party/tlaplus:tlc_overrides",

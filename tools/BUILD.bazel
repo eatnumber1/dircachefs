@@ -136,10 +136,11 @@ qemu_cc_test(
     ],
 )
 
-# No module is loaded in this guest, so the client's trace events are missing.
+# The guest kernel has no NFS client, so the client's trace events are missing.
 qemu_cc_test(
     name = "nfs_stock_trace_no_client_test",
     size = "small",
+    kernel = "//test/env:kernel_no_nfs",
     srcs = ["nfs_stock_trace_no_client_test.cc"],
     deps = [
         ":nfs_stock_trace",
@@ -943,6 +944,7 @@ cc_library(
     visibility = [
         "//third_party/alpine:__pkg__",
         "//third_party/debian:__pkg__",
+        "//test/qemu:__pkg__",
         "//third_party/linux:__pkg__",
     ],
     deps = [
@@ -2609,6 +2611,7 @@ cc_library(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_test_graph",
+        "@absl//absl/algorithm:container",
         "@absl//absl/strings",
     ],
 )
@@ -2667,7 +2670,7 @@ cc_test(
     srcs = ["test_needs_test.cc"],
     data = [
         "@xfstests//:scripts",
-        "//test/env:gawk",
+        "//test/env:busybox",
         "//test/qemu:guest/xfstests.shard.awk",
         ":all_build_files",
         ":guest_test_sources",
@@ -2680,10 +2683,14 @@ cc_test(
         "//test/qemu:guest_margin_test_table",
         "//test/qemu:need_kernel_config.txt",
         "//test/qemu:test_needs.txt",
+        "//test/env:kernel_no_nfs_provides",
+        "//test/env:kernel_provides",
     ],
     env = {
         "FIT_FILE": "$(rootpath :guest_tests_without_needs.txt)",
         "GUEST_MARGIN_TABLE": "$(rootpath //test/qemu:guest_margin_test_table)",
+        "KERNEL_NO_NFS_PROVIDES": "$(rootpath //test/env:kernel_no_nfs_provides)",
+        "KERNEL_PROVIDES": "$(rootpath //test/env:kernel_provides)",
         "MANUAL_TEST_GRAPH": "$(rootpath :manual_test_graph)",
         "NEED_KERNEL_CONFIG": "$(rootpath //test/qemu:need_kernel_config.txt)",
         "TEST_ROOTS_BZL": "$(rootpath :test_roots.bzl)",
@@ -2691,7 +2698,7 @@ cc_test(
         "TEST_NEEDS": "$(rootpath //test/qemu:test_needs.txt)",
         "TEST_NEEDS_FIT": "$(rootpath :test_needs_fit)",
         "TREE_ANCHOR": "$(rootpath //:tree_build)",
-        "XFSTESTS_GAWK": "$(rootpath //test/env:gawk)",
+        "XFSTESTS_BUSYBOX": "$(rootpath //test/env:busybox)",
         "XFSTESTS_SCRIPTS": "$(rootpaths @xfstests//:scripts)",
         "XFSTESTS_SHARD_AWK": "$(rootpath //test/qemu:guest/xfstests.shard.awk)",
     },
@@ -2702,6 +2709,7 @@ cc_test(
         ":test_needs_rows",
         ":test_needs_vocabulary",
         "//dcfs:subprocess",
+        "//dcfs/testonly:files",
         "//third_party/linux:need_fragment_lib",
         "@absl//absl/algorithm:container",
         "@absl//absl/status:status_matchers",

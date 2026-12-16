@@ -42,8 +42,7 @@ test/qemu/uml_runner.cc 28
 test/qemu/uml_verdict.cc 7
 test/qemu/uml_verdict_test.cc 9
 test/qemu/waitexit_test.cc 25
-test/qemu/xfstests_gate_test.cc 1
-test/qemu/xfstests_script_test.cc 16
+test/qemu/xfstests_script_test.cc 15
 third_party/linux/qemu_boot_test.cc 2
 third_party/linux/uml_smoke_init.cc 8
 third_party/linux/uml_smoke_test.cc 20

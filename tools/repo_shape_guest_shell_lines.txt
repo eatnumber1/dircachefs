@@ -19,7 +19,7 @@ test/qemu/guest/bench_full.sh 2
 test/qemu/guest/bench_readdir.sh 3
 test/qemu/guest/bench_smoke.sh 1
 test/qemu/guest/bench_write.sh 14
-test/qemu/guest/boot.sh 220
+test/qemu/guest/boot.sh 214
 test/qemu/guest/cache_permissions.sh 324
 test/qemu/guest/cancel.sh 127
 test/qemu/guest/cancel_inventory.sh 136
@@ -47,14 +47,14 @@ test/qemu/guest/help.sh 43
 test/qemu/guest/idle.sh 120
 test/qemu/guest/idle_long.sh 2
 test/qemu/guest/idle_short.sh 2
-test/qemu/guest/init 284
+test/qemu/guest/init 270
 test/qemu/guest/invariant_checks_on.sh 53
 test/qemu/guest/kernel_bug_repro.sh 39
 test/qemu/guest/kernel_mode_lib.sh 39
 test/qemu/guest/lib.sh 214
 test/qemu/guest/lifecycle.sh 352
 test/qemu/guest/memory.sh 90
-test/qemu/guest/mount_dcfs.sh 668
+test/qemu/guest/mount_dcfs.sh 666
 test/qemu/guest/mount_dcfs_systemd.sh 702
 test/qemu/guest/names.sh 131
 test/qemu/guest/names_random.sh 97
@@ -67,9 +67,9 @@ test/qemu/guest/pjdfstest_lib.sh 6
 test/qemu/guest/power.sh 169
 test/qemu/guest/pynfs.sh 5
 test/qemu/guest/quiet_kernel.sh 55
-test/qemu/guest/ram_disks.sh 98
+test/qemu/guest/ram_disks.sh 97
 test/qemu/guest/ram_disks_lib.sh 47
-test/qemu/guest/ramdisk_lib.sh 65
+test/qemu/guest/ramdisk_lib.sh 63
 test/qemu/guest/readdir_boundary.sh 104
 test/qemu/guest/readonly.sh 177
 test/qemu/guest/release_leak.sh 103
@@ -79,7 +79,7 @@ test/qemu/guest/request_lib.sh 9
 test/qemu/guest/setattr.sh 277
 test/qemu/guest/sibylfs.sh 89
 test/qemu/guest/sibylfs_lib.sh 85
-test/qemu/guest/sibylfs_selftest.sh 80
+test/qemu/guest/sibylfs_selftest.sh 79
 test/qemu/guest/sqlite_durability.sh 669
 test/qemu/guest/sqlite_durability_lib.sh 64
 test/qemu/guest/strace_lib.sh 215
@@ -105,7 +105,7 @@ test/qemu/run_qemu_ram_disks_test.sh 107
 test/qemu/run_qemu_verdict_test.sh 440
 test/qemu/scripts/check-lcov.sh 37
 test/qemu/scripts/cov-lcov.sh 43
-test/qemu/scripts/mkinitramfs.sh 215
+test/qemu/scripts/mkinitramfs.sh 214
 test/qemu/scripts/run-qemu.sh 832
 test/qemu/scripts/xfstests-notrun.sh 4
 test/qemu/xfstests_notrun_test.sh 28

@@ -1,0 +1,9 @@
+# The needs (test/qemu/test_needs.txt) of the NFS client and server, in the form
+# of provides.txt. Every QEMU guest kernel but the one of the tests that need a
+# guest with no NFS client (//test/env:kernel_no_nfs) provides them besides
+# provides.txt.
+module_lockd | CONFIG_LOCKD=y
+module_nfsd | CONFIG_NFSD=y
+module_nfsv3 | CONFIG_NFS_V3=y
+module_nfsv4 | CONFIG_NFS_V4=y
+nfs_server | CONFIG_NFSD=y, CONFIG_NFSD_V4=y

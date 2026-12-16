@@ -17,8 +17,7 @@ FAILED=0
 . "$(dirname "$0")/ram_disks_lib.sh"
 . "$(dirname "$0")/cost_lib.sh"
 
-MNT=/mnt/ram
-NAME=ramdisk
+MNT=/mnt/ram; NAME=ramdisk
 cleanup() {
 	umount "$MNT" 2>/dev/null || umount -l "$MNT" 2>/dev/null || true
 	fault_unwrap "$NAME" >/dev/null 2>&1 || true
@@ -53,6 +52,14 @@ check_ram_disk() {
 		crd_itable=$(($(dd if="$crd_dev" bs=1 skip=$((4096 + 18)) count=1 2>/dev/null | od -An -tu1)))
 		crd_logbs=$(($(dd if="$crd_dev" bs=1 skip=$((1024 + 24)) count=1 2>/dev/null | od -An -tu1)))
 	fi
+	if [ "$2" = xfs ]; then
+		# sb_features_incompat is the big endian word at byte 216 of the
+		# superblock (xfs_format.h, xfs_dsb): exchange-range and parent pointers
+		# are its bits 6 and 7, in the low byte, byte 219 (xfs_mkfs_options.bzl).
+		crd_f=$(dd if="$crd_dev" bs=1 skip=219 count=1 2>/dev/null | od -An -tu1)
+		[ $((crd_f & 192)) -eq 192 ] && pass "$crd_name-xfs-features" ||
+			fail "$crd_name-xfs-features" "features_incompat low byte is $crd_f"
+	fi
 	# Through a file, not a pipe: fail sets FAILED, which a pipe's subshell loses.
 	ram_disk_judge "$crd_kernel" "$crd_file" "$crd_magic" "$(blockdev --getsize64 "$crd_dev")" "$3" \
 		"$(fd_fstype "$crd_dev")" "$2" "$crd_itable" "$crd_logbs" \
@@ -72,9 +79,7 @@ check_ram_disk /dev/vdc xfs $((320 * 1024 * 1024))
 # No virtio disk is the test's: the host attached no image for either.
 if [ -e /sys/block/vdb ] || [ -e /sys/block/vdc ]; then
 	fail no-virtio-disks "a virtio disk is named vdb or vdc"
-else
-	pass no-virtio-disks
-fi
+else pass no-virtio-disks; fi
 
 # The failure semantics over a RAM disk: a dm-flakey table that drops writes
 # loses what was written after the switch and keeps what was synced before.
@@ -104,11 +109,8 @@ fi
 # have for it: the size is the declared one, and sectors_read gives the number of
 # sectors read through the RAM disk (and, if a device had none, stops the
 # script instead of letting two empty counters compare equal).
-if [ "$(device_sectors /dev/vdb)" = $((64 * 1024 * 2)) ]; then
-	pass device-sectors
-else
+[ "$(device_sectors /dev/vdb)" = $((64 * 1024 * 2)) ] && pass device-sectors ||
 	fail device-sectors "$(device_sectors /dev/vdb) sectors for a 64 MiB disk"
-fi
 case "$(sectors_read vdb)" in
 '' | *[!0-9]*) fail sectors-read "sectors_read vdb gave '$(sectors_read vdb)', not a number" ;;
 *) pass sectors-read ;;

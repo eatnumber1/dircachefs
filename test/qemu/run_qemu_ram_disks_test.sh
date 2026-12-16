@@ -49,7 +49,7 @@ chmod +x "$WORK"/bin/*
 printf 'BASE' >"$WORK/initrd"
 printf 'FSTOOLS' >"$WORK/fstools.cpio.gz"
 
-good="--mke2fs $WORK/bin/mke2fs --mke2fs-conf $WORK/mke2fs.conf --mkfs-xfs $WORK/bin/mkfs-xfs --mkfs-btrfs $WORK/bin/mkfs-btrfs"
+good="--mke2fs $WORK/bin/mke2fs --mke2fs-conf $WORK/mke2fs.conf --mkfs-xfs $WORK/bin/mkfs-xfs --mkfs-btrfs $WORK/bin/mkfs-btrfs --cmdline dcfs_xfs_mkfs=-i,exchange=1"
 
 # run <options...> -- <disk-spec...>: an e2e boot, RC its exit status.
 run() {

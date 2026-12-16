@@ -14,6 +14,7 @@ load(
     "guest_daemon_untransitioned_test",
     "guest_image_daemon_test",
 )
+load("//test/env:kernel.bzl", "KERNEL_RELEASE")
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":guest_margin.bzl", "guest_margin_test")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
@@ -188,8 +189,10 @@ config_setting(
         ":mem_sampler",  # guest/init's memory sampler
         ":golden_expand",
         "//test/env:busybox",
-        "//test/env:strace_root",  # step 26.3: /usr/bin/strace and musl
-        "//test/env:dmsetup_root",  # step 11.1: /sbin/dmsetup and libdevmapper
+        # Step 26.3 and 11.1: /usr/bin/strace and /usr/sbin/dmsetup, with
+        # their glibc closure (mkinitramfs.sh's install_debian).
+        "//test/env:fstools_root",
+        "//test/env:flock_root",  # busybox has no flock: usr/bin/flock
         ":sibylfs_report",  # guest/sibylfs.sh's verdicts
         ":memory_verdicts",  # guest/memory.sh's verdicts
         "//third_party/sibylfs:fs_test_check",  # step 12.18b
@@ -327,6 +330,20 @@ qemu_cc_test(
         "@absl//absl/cleanup",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The xfs a guest test is given has exchange-range and parent pointers: the
+# options of xfs_mkfs_options.bzl reach the runner's mkfs.
+qemu_cc_test(
+    name = "xfs_features_test",
+    size = "small",
+    srcs = ["guest/xfs_features_test.cc"],
+    disks = [("vdb", "xfs", "320M")],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
         "@googletest//:gtest_main",
     ],
 )
@@ -557,6 +574,7 @@ qemu_test(
         ("vdb", "ext4", "64M"),
         ("sda", "ext4", "64M"),
     ],
+    cmdline = "dcfs_kernel_release=" + KERNEL_RELEASE,
     guest_script = "guest/boot.sh",
     size = "small",
 )
@@ -2959,9 +2977,6 @@ qemu_test(
     name = "mount_dcfs_test",
     disks = [("vdb", "ext4", "128M")],
     guest_script = "guest/mount_dcfs.sh",
-    expected_skips = {
-        "mount-t-dcfs": "busybox mount has no mount.<type> helper support",
-    },
     # The unmount's wait for the daemon is checked on a backing device whose
     # writes are slow (dm-delay).
     modules = ["dm_delay"],
@@ -3983,6 +3998,68 @@ cc_binary(
     srcs = ["dynamic_fixture.c"],
 )
 
+# The glibc the initramfs gets from the sysroot and from the Debian trees lands
+# at the same paths (scripts/mkinitramfs.sh), so they must be one libc6.
+cc_test(
+    name = "glibc_sources_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["glibc_sources_test.cc"],
+    data = [
+        "//test/env:strace_root",
+        "//test/env:xfstests_userland",
+        "@dcfs_llvm//sysroot",
+    ],
+    env = {
+        "DCFS_SYSROOT": "$(rootpath @dcfs_llvm//sysroot)",
+        "GUEST_TREE": "$(rootpath //test/env:strace_root)",
+        "XFSTESTS_TREE": "$(rootpath //test/env:xfstests_userland)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//tools:script_test",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# mkinitramfs.sh's TREE:debian-tool:PROGRAM pair: the program of a Debian tree
+# is installed at its Debian path, its libraries come from the tree, and one
+# the tree lacks is an error that names the tree.
+cc_test(
+    name = "mkinitramfs_tree_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["mkinitramfs_tree_test.cc"],
+    data = [
+        ":dynamic_fixture",
+        "scripts/mkinitramfs.sh",
+        "//test/env:busybox",
+        "@dcfs_llvm//:bin/llvm-readelf",
+        "@dcfs_llvm//sysroot",
+    ],
+    env = {
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
+        "DCFS_READELF": "$(rootpath @dcfs_llvm//:bin/llvm-readelf)",
+        "DCFS_SYSROOT": "$(rootpath @dcfs_llvm//sysroot)",
+        "DYNAMIC": "$(rootpath :dynamic_fixture)",
+        "MKINITRAMFS": "$(rootpath scripts/mkinitramfs.sh)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//tools:script_test",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # R3 (L5): run-qemu.sh formats the scratch disks with the pinned tools it is
 # given, logs them, and refuses host paths (fake qemu and mkfs; no guest).
 sh_test(
@@ -4680,31 +4757,6 @@ TRACED_GUEST_SCRIPTS = {
     for script, spec in TRACED_GUEST_SCRIPTS.items()
 ]
 
-# Builds the kernel-module part of a guest's initramfs (qemu_test.bzl's
-# `modules`): the modules a test declares and their dependencies.
-py_library(
-    name = "mkmodules",
-    srcs = ["scripts/mkmodules.py"],
-    imports = ["scripts"],
-    visibility = ["//visibility:public"],
-)
-
-py_binary(
-    name = "mkmodules_bin",
-    srcs = ["scripts/mkmodules.py"],
-    main = "scripts/mkmodules.py",
-    visibility = ["//visibility:public"],
-)
-
-py_test(
-    name = "mkmodules_test",
-    size = "small",
-    srcs = ["scripts/mkmodules_test.py"],
-    main = "scripts/mkmodules_test.py",
-    deps = [":mkmodules"],
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
-
 # Step 26.17: the per-test cost lines of an xfstests shard (guest/xfstests.sh:
 # wall time, the daemon's CPU, the disks' I/O) of a dcfs run and of a native run
 # side by side, so that 17.3 can say where the slow tests spend their time.
@@ -4741,20 +4793,18 @@ sh_test(
 )
 
 # Step 26.17: the mkfs part of the initramfs of a test whose disks are in the
-# guest's RAM (qemu_test's `ram_disks`): the Alpine mkfs tools and their
+# guest's RAM (qemu_test's `ram_disks`): the Debian mkfs tools and their
 # libraries, formatted with in the guest (scripts/mkfstools.py).
 py_library(
     name = "mkfstools",
     srcs = ["scripts/mkfstools.py"],
     imports = ["scripts"],
-    deps = [":mkmodules"],
 )
 
 py_binary(
     name = "mkfstools_bin",
     srcs = ["scripts/mkfstools.py"],
     main = "scripts/mkfstools.py",
-    deps = [":mkmodules"],
 )
 
 py_test(
@@ -4776,15 +4826,11 @@ genrule(
     outs = ["fstools.cpio.gz"],
     cmd = " ".join([
         "$(location :mkfstools_bin)",
-        # The package's root directory is two levels above sbin/mke2fs.
-        "--root \"$$(dirname \"$$(dirname \"$(location //test/env:mke2fs_binary)\")\")\"",
+        "--root $(location //test/env:fstools_root)",
         "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf)",
         "--out $@",
     ]),
-    tools = [
-        ":mkfstools_bin",
-        "//test/env:mke2fs_binary",
-    ],
+    tools = [":mkfstools_bin"],
     visibility = ["//visibility:public"],
 )
 
@@ -5213,7 +5259,6 @@ genrule(
         "@xfstests//:fsx",
         "@xfstests//:helper_fssum",
         "@xfstests//:scripts",
-        "//third_party/xfstests:glibc_strerror",
         "@xfstests//:aio-stress",
     ] + [
         "@xfstests//:helper_" + name
@@ -5227,8 +5272,7 @@ genrule(
           "--mke2fs $(location //test/env:mke2fs) " +
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
           "--busybox $(location //test/env:busybox) " +
-          "--strerror $(location //third_party/xfstests:glibc_strerror) " +
-          "--alpine $(locations //test/env:xfstests_userland) " +
+          "--debian $(location //test/env:xfstests_userland) " +
           "--xfstests $(locations @xfstests//:scripts) " +
           "--helpers $(locations @xfstests//:fsstress) $(locations @xfstests//:fsx) " +
           "$(locations @xfstests//:aio-stress) " +
@@ -5242,8 +5286,8 @@ genrule(
     tools = [
         ":mkxfstests_rootfs",
         "//third_party/e2fsprogs:mke2fs.conf",
+        "//test/env:host_tools_root",
         "//test/env:mke2fs",
-        "//test/env:fstools_root",
     ],
 )
 
@@ -5574,13 +5618,11 @@ cc_test(
         "guest/xfstests.sh",
         "guest/xfstests_lib.sh",
         _BUSYBOX,
-        "//test/env:gawk",
     ],
     env = {
         "XFSTESTS_BUILD": "$(location BUILD.bazel)",
         "XFSTESTS_BUSYBOX": "$(location %s)" % _BUSYBOX,
         "XFSTESTS_GATE_LIB": "$(location guest/xfstests_lib.sh)",
-        "XFSTESTS_GAWK": "$(location //test/env:gawk)",
         "XFSTESTS_LIB": "$(location guest/lib.sh)",
         "XFSTESTS_SHARD_AWK": "$(location guest/xfstests.shard.awk)",
         "XFSTESTS_HEAVY": ",".join(XFSTESTS_HEAVY),
@@ -5660,11 +5702,9 @@ cc_test(
         "guest/lib.sh",
         "guest/xfstests_lib.sh",
         "//test/env:busybox",
-        "//test/env:gawk",
     ],
     env = {
         "BUSYBOX": "$(rootpath //test/env:busybox)",
-        "GAWK": "$(rootpath //test/env:gawk)",
         "LIB_SH": "$(rootpath guest/lib.sh)",
         "XFSTESTS_LIB": "$(rootpath guest/xfstests_lib.sh)",
     },
@@ -5689,7 +5729,10 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["xfstests_runtime_test.py"],
-    args = ["$(location //test/env:xfstests_userland_resolved)"],
+    args = [
+        "$(location //test/env:xfstests_userland_resolved)",
+        "$(location //test/env:xfstests_userland)",
+    ],
     data = [
         "//test/env:xfstests_userland_resolved",
         "//test/env:xfstests_userland",
@@ -5727,8 +5770,8 @@ genrule(
     tools = [
         ":mkxfstests_rootfs",
         "//third_party/e2fsprogs:mke2fs.conf",
+        "//test/env:host_tools_root",
         "//test/env:mke2fs",
-        "//test/env:fstools_root",
     ],
 )
 
@@ -5754,7 +5797,6 @@ py_test(
     data = [
         ":sqlite_rootfs",
         "//test/env:debugfs",
-        "//test/env:fstools_root",
     ],
     imports = ["."],
     main = "sqlite_rootfs_test.py",
@@ -7224,6 +7266,25 @@ cc_test(
         ":guest_margin",
         ":tmpfs_pages",
         "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# kOverheads is the table the measured boots of guest_margin_boots.txt give.
+cc_test(
+    name = "guest_margin_boots_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest_margin_boots_test.cc"],
+    data = ["guest_margin_boots.txt"],
+    env = {"GUEST_MARGIN_BOOTS": "$(rootpath guest_margin_boots.txt)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":guest_margin",
+        ":test_environment_value",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )

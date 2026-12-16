@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The initramfs gets glibc from two places: the toolchain's sysroot (for the
+// test binaries, copy_deps of scripts/mkinitramfs.sh) and the Debian trees
+// (for the Debian programs). Both land at the same path of the archive, where
+// the first copy wins, so the two must be one libc6: the same files, byte for
+// byte (the sysroot is trixie's libc6, MODULE.bazel).
+#include <string>
+#include <string_view>
+
+#include "absl/strings/str_cat.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gtest/gtest.h"
+#include "tools/script_test.h"
+
+namespace dcfs {
+namespace {
+
+using ::dcfs::script_test::PathFromEnv;
+using ::dcfs::script_test::ReadFile;
+
+// The glibc files every dynamic guest program gets: the C library, the math
+// library and the loader.
+constexpr std::string_view kGlibcFiles[] = {
+    "libc.so.6",
+    "libm.so.6",
+    "ld-linux-x86-64.so.2",
+};
+
+void ExpectTheSysrootsGlibc(std::string_view tree_variable) {
+  std::string sysroot = PathFromEnv("DCFS_SYSROOT");
+  std::string tree = PathFromEnv(tree_variable);
+  ASSERT_FALSE(sysroot.empty());
+  ASSERT_FALSE(tree.empty()) << tree_variable;
+  for (std::string_view file : kGlibcFiles) {
+    ASSERT_OK_AND_ASSIGN(
+        std::string from_sysroot,
+        ReadFile(absl::StrCat(sysroot, "/lib/x86_64-linux-gnu/", file)));
+    ASSERT_OK_AND_ASSIGN(
+        std::string from_tree,
+        ReadFile(absl::StrCat(tree, "/usr/lib/x86_64-linux-gnu/", file)));
+    EXPECT_TRUE(from_sysroot == from_tree)
+        << file << " of the sysroot and of " << tree_variable
+        << " are not the same libc6";
+  }
+}
+
+TEST(GlibcSourcesTest, TheGuestTreeHasTheSysrootsGlibc) {
+  ExpectTheSysrootsGlibc("GUEST_TREE");
+}
+
+TEST(GlibcSourcesTest, TheXfstestsTreeHasTheSysrootsGlibc) {
+  ExpectTheSysrootsGlibc("XFSTESTS_TREE");
+}
+
+}  // namespace
+}  // namespace dcfs

@@ -16,46 +16,30 @@ FAILED=0
 KVER=$(uname -r)
 echo "boot.sh: kernel $KVER"
 
-# The kernel is //third_party/linux:vmlinuz, Alpine's linux-virt of the
-# pinned branch (third_party/linux/README.md). A branch carries one kernel
-# series for its life, so `uname -r` is "6.18.<build>-<alpine release>-virt"
-# and the check accepts the series, never an exact release: an Alpine
-# update inside the branch must not fail this test. The kernel and its
-# modules come from the same package, so the guest's module directory is
-# named by `uname -r`. A new branch with another series fails here, saying
-# so. Options the tests need are checked against the package's config
-# by //third_party/linux:kernel_config_test, and by the tests themselves.
-case "$KVER" in
-6.18.*-virt) pass stock-kernel-version ;;
-*) fail stock-kernel-version "uname -r is '$KVER', want 6.18.*-virt (Alpine's linux-virt; update the series here when the branch changes)" ;;
-esac
-
-if [ -d "/lib/modules/$KVER/kernel" ]; then
-	pass kernel-modules-match
+# The kernel is //test/env:kernel, our own build of one kernel.org release
+# (third_party/linux/README.md, "QEMU guest kernels"), so `uname -r` is that
+# release exactly, "6.18.68": the BUILD file passes the pin as
+# dcfs_kernel_release= on the command line (test/env/kernel.bzl). A kernel
+# of another release, or another distribution's, fails here, saying so.
+want=$(tr ' ' '\n' </proc/cmdline | sed -n 's/^dcfs_kernel_release=//p')
+if [ -n "$want" ] && [ "$KVER" = "$want" ]; then
+	pass kernel-release-is-pinned
 else
-	fail kernel-modules-match "no /lib/modules/$KVER/kernel: modules from another kernel build?"
+	fail kernel-release-is-pinned "uname -r is '$KVER', want the pinned '$want'"
 fi
 
-# The modules the test declared are loaded: fuse is every test's default
-# (qemu_test.bzl), so it is a module of the running kernel, or built in.
-if grep -q '^fuse ' /proc/modules || [ -d /sys/module/fuse ]; then
-	pass fuse-loaded
+# Every driver is built in (CONFIG_MODULES is off, the plan's "Built in"): the
+# kernel has no module list, and fuse, every test's filesystem, is a
+# filesystem of the running kernel.
+if [ ! -e /proc/modules ]; then
+	pass kernel-has-no-modules
 else
-	fail fuse-loaded "the fuse module is not loaded"
+	fail kernel-has-no-modules "/proc/modules exists: a kernel with module support"
 fi
-
-# The guest has no modprobe: when the kernel asks for a module (mount -t of a
-# filesystem the test did not declare, a crypto algorithm, a device-mapper
-# target), the helper guest/init installed says so, instead of the test
-# failing later with ENODEV or EINVAL. This test declares only ext4 on vdb;
-# mounting xfs makes the kernel request fs-xfs.
-mkdir -p /xfs_test
-OUT=$(mount -t xfs /dev/vdb /xfs_test 2>&1)
-if [ -s /tmp/undeclared-modules ] &&
-	grep -q 'kernel requested module fs-xfs, which this test did not declare' /tmp/undeclared-modules; then
-	pass undeclared-module-is-reported
+if grep -qw fuse /proc/filesystems; then
+	pass fuse-built-in
 else
-	fail undeclared-module-is-reported "no report of the xfs request; mount said: $OUT; report: $(cat /tmp/undeclared-modules 2>&1)"
+	fail fuse-built-in "fuse is not in /proc/filesystems"
 fi
 
 # CONFIG_NAMESPACES + CONFIG_NET_NS/CONFIG_USER_NS: procfs only exposes a
@@ -76,15 +60,15 @@ else
 	fail stock-kernel-cgroups "mount -t cgroup2 failed"
 fi
 
-# busybox is Alpine's busybox-static of the pinned branch (Phase 24): a branch
-# carries one major.minor of it (v3.24: 1.37), and a patch release inside the
-# branch must not fail this test. `busybox` with no arguments prints its own
-# version banner as its first line; a host-installed busybox would not be in
-# this guest at all, but a banner of another series means the wrong build.
+# busybox is Debian trixie's busybox-static (third_party/debian): the pin is
+# 1.37.0, and the banner of Debian's build names its package. `busybox` with
+# no arguments prints its own version banner as its first line; a
+# host-installed busybox would not be in this guest at all, but a banner of
+# another series or another build means the wrong binary.
 BBVER=$(busybox | head -n 1)
 case "$BBVER" in
-*"v1.37."*) pass busybox-version ;;
-*) fail busybox-version "expected busybox v1.37.x (Alpine's busybox-static; update the series here when the branch changes), got: $BBVER" ;;
+"BusyBox v1.37.0 (Debian "*) pass busybox-version ;;
+*) fail busybox-version "expected BusyBox v1.37.0 (Debian ...) (trixie's busybox-static; update the series here when the pin changes), got: $BBVER" ;;
 esac
 
 

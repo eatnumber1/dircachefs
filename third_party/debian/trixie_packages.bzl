@@ -241,6 +241,7 @@ TRIXIE_XFSTESTS = [
     "libboost-thread1.83.0",
     "libbsd0",
     "libbz2-1.0",
+    "libc-bin",
     "libc6",
     "libcap-ng0",
     "libcap2",

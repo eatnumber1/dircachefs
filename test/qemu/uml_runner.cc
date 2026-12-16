@@ -39,6 +39,7 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "test/qemu/cpio_newc.h"
@@ -112,6 +113,9 @@ std::string ErrnoText(int code) {
 
 struct Options {
   std::string mke2fs, mke2fs_conf, mkfs_xfs, mkfs_btrfs;
+  // A comma-joined list of words (xfs_mkfs_options.bzl), which the guest gets
+  // as dcfs_xfs_mkfs= of its command line.
+  std::string mkfs_xfs_options;
   std::string mem = "192";
   std::string guest_init, guest_wrapper;
   std::string label, needs_file, provides_file;
@@ -141,6 +145,7 @@ std::string *OptionValue(Options *options, const std::string &argument) {
       {"--mke2fs", &options->mke2fs},
       {"--mke2fs-conf", &options->mke2fs_conf},
       {"--mkfs-xfs", &options->mkfs_xfs},
+      {"--mkfs-xfs-options", &options->mkfs_xfs_options},
       {"--mkfs-btrfs", &options->mkfs_btrfs},
       {"--mem", &options->mem},
       {"--guest-init", &options->guest_init},
@@ -257,8 +262,22 @@ bool MakeImage(const Options &options, const Environment &environment,
   if (disk.fstype == "btrfs") {
     return Run({options.mkfs_btrfs, "-q", "-f", path}, environment, {});
   }
+  if (std::string refusal =
+          dcfs::uml::XfsOptionsRefusal(disk, options.mkfs_xfs_options);
+      !refusal.empty()) {
+    return Fail(refusal);
+  }
   if (disk.fstype == "xfs") {
-    return Run({options.mkfs_xfs, "-q", "-f", path}, environment, {});
+    // --mkfs-xfs-options (xfs_mkfs_options.bzl): the features xfsprogs 7.0
+    // made by default and 6.13 (trixie) does not (run-qemu.sh makes the same
+    // file system).
+    std::vector<std::string> argv = {options.mkfs_xfs, "-q", "-f"};
+    for (std::string_view word :
+         absl::StrSplit(options.mkfs_xfs_options, ',', absl::SkipEmpty())) {
+      argv.emplace_back(word);
+    }
+    argv.push_back(path);
+    return Run(argv, environment, {});
   }
   return Fail(absl::StrCat("unknown fstype '", disk.fstype, "'"));
 }
@@ -401,6 +420,9 @@ std::vector<std::string> KernelCommand(const Options &options,
       dcfs::uml::GuestWords(options.e2e_script, rootfs_letter, options.append);
   command.insert(command.end(), kernel_words.begin(), kernel_words.end());
   command.insert(command.end(), guest_words.begin(), guest_words.end());
+  if (!options.mkfs_xfs_options.empty()) {
+    command.push_back(absl::StrCat("dcfs_xfs_mkfs=", options.mkfs_xfs_options));
+  }
   command.insert(command.end(), ubds.begin(), ubds.end());
   return command;
 }

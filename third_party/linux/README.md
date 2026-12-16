@@ -42,14 +42,9 @@ that: loading is the bulk of the boot time (measured: xfs about 2 s, ext4
 `qemu_test`, `qemu_test_matrix` and `qemu_cc_test` take `modules = [...]`.
 What every test needs is the default: `fuse` always, and `virtio_blk` and
 the filesystem modules of the test's `disks` (and of its `rootfs`). `modules`
-adds to that. `test/qemu/scripts/mkmodules.py` builds, per distinct module
-set, a small cpio archive with the modules and their dependencies
-(`modules.dep`, plus `modules.softdep`: btrfs wants its checksum algorithms
-loaded first), decompressed at build time; `run-qemu.sh` appends it to the
-shared initramfs and `guest/init` runs `insmod` over `/etc/dcfs-modules`,
-which lists them in load order. A module the kernel has built in is skipped
-(an Alpine config change inside a branch never fails a test); an unknown
-module fails the build with its name.
+adds to that. The QEMU kernel has every driver built in, so the cpio archive
+of a module set (`test/qemu/modules.bzl`, one per distinct set) is empty and
+only carries the declared set as the test's kernel needs.
 
 ## The option list
 

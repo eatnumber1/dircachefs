@@ -1,0 +1,4 @@
+# The needs (test/qemu/test_needs.txt) that only the QEMU guest kernel with no
+# NFS client or server (//test/env:kernel_no_nfs) provides, in the form of
+# provides.txt. It does not provide those of provides_nfs.txt.
+no_nfs_client | the kernel has no NFS client: CONFIG_NFS_FS is off, so the client's trace events (nfs, nfs4) do not exist

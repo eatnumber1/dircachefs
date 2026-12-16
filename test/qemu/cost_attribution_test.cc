@@ -232,32 +232,6 @@ TEST(CostBtfTest, DoesNotUseBitfieldsOrUnalignedMembersAsOffsets) {
   }
 }
 
-TEST(CostBtfTest, ResolvesModuleNamesAndTypeIdsAgainstTheBase) {
-  constexpr char kBaseStrings[] = "\0inode";
-  constexpr char kSplitStrings[] = "ext4_io_end\0inode";
-  // Chosen: the size of the base's struct, the module's struct size, and the
-  // inode member's offset in bytes.
-  constexpr uint32_t kBaseStructSize = 128;
-  constexpr uint32_t kSplitStructSize = 64;
-  constexpr uint32_t kInodeOffset = 40;
-  constexpr uint32_t kRootMembers = 1;
-  std::string base_types;
-  Words(base_types, {1, Info(BTF_KIND_STRUCT, 0), kBaseStructSize});
-  std::string base = Btf(base_types, {kBaseStrings, sizeof(kBaseStrings)});
-  std::string split_types;
-  Words(split_types,
-        {sizeof(kBaseStrings), Info(BTF_KIND_STRUCT, 1), kSplitStructSize,
-         sizeof(kBaseStrings) + sizeof("ext4_io_end"), kRootMembers,
-         kInodeOffset * CHAR_BIT});
-  std::string split = Btf(split_types, {kSplitStrings, sizeof(kSplitStrings)});
-  ASSERT_OK_AND_ASSIGN(auto layout, ReadLayout(split, base));
-  EXPECT_EQ(layout.at("ext4_io_end.inode"), kInodeOffset);
-  EXPECT_THAT(ReadLayout(split, "bad base"),
-              StatusIs(absl::StatusCode::kInvalidArgument));
-  EXPECT_THAT(ReadLayout("bad split", base),
-              StatusIs(absl::StatusCode::kInvalidArgument));
-}
-
 TEST(CostCollectionTest, FailsClosedOnKernelAggregationErrorsAndMissedProbes) {
   EXPECT_THAT(CheckAggregationErrors(0), IsOk());
   EXPECT_THAT(CheckAggregationErrors(1), StatusIs(absl::StatusCode::kDataLoss));

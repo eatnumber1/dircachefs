@@ -106,7 +106,7 @@ fi
 # 11.1b): not EAGAIN ("Resource temporarily unavailable"), which asks the
 # caller to retry what will not succeed.
 case "$out" in
-*"I/O error"*) pass phase1-error-is-eio ;; # musl's strerror(EIO)
+*"Input/output error"*) pass phase1-error-is-eio ;; # glibc's strerror(EIO)
 *) fail phase1-error-is-eio "touch said: $out" ;;
 esac
 if [ ! -e "$SRC/d2/new" ]; then
@@ -184,7 +184,7 @@ $TESTUTIL readdir-ino "$MNT/d1" >/tmp/d1.list 2>&1
 if alive; then
 	if grep -q "^made " /tmp/d1.list; then
 		pass sync-error-still-serves
-	elif cat "$DB" 2>&1 >/dev/null | grep -q "I/O error" &&
+	elif cat "$DB" 2>&1 >/dev/null | grep -q "Input/output error" &&
 		grep -qx "ERR EIO" /tmp/d1.list; then
 		# Linux 6.6 to 6.14 shut an ext4 down when an error remounts it
 		# read-only (fs/ext4/super.c:704, Linux v6.12; 6.15 keeps reads

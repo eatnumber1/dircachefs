@@ -27,6 +27,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -80,26 +81,48 @@ absl::Status RaiseDescriptorLimit(int directories) {
   return absl::OkStatus();
 }
 
+// The options the runner formats an xfs with: the comma list of the
+// dcfs_xfs_mkfs= word of the kernel command line (xfs_mkfs_options.bzl).
+absl::StatusOr<std::vector<std::string>> XfsMkfsOptions() {
+  ASSIGN_OR_RETURN(std::string cmdline, ReadFileToString("/proc/cmdline"));
+  constexpr std::string_view kWord = "dcfs_xfs_mkfs=";
+  for (std::string_view word :
+       absl::StrSplit(cmdline, absl::ByAnyChar(" \n"), absl::SkipEmpty())) {
+    if (absl::ConsumePrefix(&word, kWord)) {
+      return std::vector<std::string>(
+          absl::StrSplit(word, ',', absl::SkipEmpty()));
+    }
+  }
+  return NotFoundErrorBuilder()
+         << "No " << kWord << " on the kernel command line: " << cmdline;
+}
+
 absl::Status Format(SyncFilesystem filesystem) {
-  std::vector<std::string> command = {"/opt/fstools/lib/ld-musl-x86_64.so.1",
-                                      "--library-path",
-                                      "/opt/fstools/lib:/opt/fstools/usr/lib"};
+  std::vector<std::string> command = {
+      "/opt/fstools/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+      "--library-path",
+      "/opt/fstools/usr/lib/x86_64-linux-gnu:/opt/fstools/usr/lib"};
   switch (filesystem) {
     case SyncFilesystem::kExt4:
       // The default 64 MiB journal leaked a commit at 10,000 mutations.
       // fs/jbd2/journal.c:1411, jbd2_journal_get_max_txn_bufs (Linux v7.3-rc7)
       // scales the transaction capacity with journal size; S4.3 still checks
       // it.
-      command.insert(command.end(), {"/opt/fstools/sbin/mke2fs", "-t", "ext4",
-                                     "-F", "-J", "size=256", "-E",
+      command.insert(command.end(), {"/opt/fstools/usr/sbin/mke2fs", "-t",
+                                     "ext4", "-F", "-J", "size=256", "-E",
                                      "lazy_itable_init=0,lazy_journal_init=0"});
       break;
-    case SyncFilesystem::kXfs:
-      command.insert(command.end(),
-                     {"/opt/fstools/sbin/mkfs.xfs", "-f", "-l", "size=256m"});
+    case SyncFilesystem::kXfs: {
+      command.emplace_back("/opt/fstools/usr/sbin/mkfs.xfs");
+      command.emplace_back("-f");
+      ASSIGN_OR_RETURN(std::vector<std::string> options, XfsMkfsOptions());
+      command.insert(command.end(), options.begin(), options.end());
+      command.emplace_back("-l");
+      command.emplace_back("size=256m");
       break;
+    }
     case SyncFilesystem::kBtrfs:
-      command.insert(command.end(), {"/opt/fstools/sbin/mkfs.btrfs", "-f"});
+      command.insert(command.end(), {"/opt/fstools/usr/sbin/mkfs.btrfs", "-f"});
       break;
   }
   command.emplace_back(kDevice);

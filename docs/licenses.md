@@ -765,7 +765,7 @@ directories (sample inputs), `.claude/agents/` and `CLAUDE.md`, and
 | `dcfs/syscalls.h`: `struct linux_dirent64` | the kernel's `include/linux/dirent.h`: `SPDX-License-Identifier: GPL-2.0`, no syscall note, not a UAPI header (the sysroot defines no such struct) | GPL-2.0 for the header; the five-field layout is the getdents64 ABI | headed `PolyForm-Noncommercial-1.0.0`; the comments are our own words and name the kernel header |
 | `third_party/tlaplus/overrides/tlc2/overrides/TLCOverrides.java` | CommunityModules' class of the same name | MIT | headed `MIT`, listed with provenance |
 | `third_party/e2fsprogs/mke2fs.conf` | e2fsprogs 1.47.4's `misc/mke2fs.conf.in`, apart from a header comment of ours and one change | `GPL-2` for `Files: *` in Debian's e2fsprogs `copyright`; no header of its own | unheaded data file; listed test-only `GPL-2.0-only` in `tools/third_party_files.txt` and in `third_party/e2fsprogs/README.md` (settled below) |
-| `third_party/xfstests/shim/xfs/*.h`, `glibc_strerror.c` | written here as stand-ins that follow xfsprogs layouts "as far as the compiler needs" | n/a | headed `PolyForm-Noncommercial-1.0.0` |
+| `third_party/xfstests/shim/xfs/*.h` | written here as stand-ins that follow xfsprogs layouts "as far as the compiler needs" | n/a | headed `PolyForm-Noncommercial-1.0.0` |
 | `tools/testutil.c` names corpus | written independently "in the spirit of" xfstests generic/453 and generic/454 (GPL-2.0, Oracle) without copying code | n/a | stated in its comment |
 
 ### Patches in `third_party/`

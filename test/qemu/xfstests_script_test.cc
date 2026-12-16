@@ -5,9 +5,9 @@
 // time it takes. It names the test it starts in check's order. And the shard
 // of a test is a hash of its name (guest/xfstests.shard.awk): every test is in
 // one shard, and adding or removing a test moves no other. The guest's own
-// busybox sh and gawk run the pieces. The environment names the files:
-// XFSTESTS_SCRIPT, XFSTESTS_BUILD, XFSTESTS_SHARD_AWK, XFSTESTS_BUSYBOX and
-// XFSTESTS_GAWK.
+// busybox sh and its awk applet run the pieces. The environment names the
+// files: XFSTESTS_SCRIPT, XFSTESTS_BUILD, XFSTESTS_SHARD_AWK and
+// XFSTESTS_BUSYBOX.
 #include <cstddef>
 #include <cstdint>
 #include <filesystem>
@@ -80,16 +80,25 @@ class GuestToolsTest : public testing::Test {
   void SetUp() override {
     work_ = fs::path(TestEnvironmentValue("TEST_TMPDIR")) / "guest";
     fs::create_directories(work_);
-    // What the guest runs, and what the gawk wrapper runs.
+    // What the guest runs.
     for (std::string_view applet :
          {"sh", "dirname", "readlink", "basename", "sort", "uniq", "head"}) {
       fs::create_symlink(fs::absolute(TestEnvironmentValue("XFSTESTS_BUSYBOX")),
                          work_ / applet);
     }
+    // The guest's awk is busybox's applet (guest/lib.sh GUEST_COMMANDS), not
+    // gawk: a gawk-only construct in a script must fail here as it fails there.
+    ReplaceAwk(R"(exec "$BUSYBOX" awk "$@")");
+  }
+
+  // Makes the guest's awk `body`, a shell command line that runs the real one
+  // (busybox's applet) as `"$BUSYBOX" awk "$@"`, in place of the plain wrapper.
+  void ReplaceAwk(const std::string &body) {
     std::ofstream(work_ / "awk")
-        << "#!" << (work_ / "sh").string() << "\nexec "
-        << fs::absolute(TestEnvironmentValue("XFSTESTS_GAWK")).string()
-        << " \"$@\"\n";
+        << "#!" << (work_ / "sh").string() << "\nBUSYBOX="
+        << fs::absolute(TestEnvironmentValue("XFSTESTS_BUSYBOX")).string()
+        << "\n"
+        << body << "\n";
     fs::permissions(work_ / "awk", fs::perms::owner_all);
   }
 
@@ -98,7 +107,12 @@ class GuestToolsTest : public testing::Test {
   // What `commands` print on the standard output, run by the guest's sh with
   // nothing but the guest's tools; `status` is theirs.
   std::string Run(const std::string &commands, int *status = nullptr) {
-    std::ofstream(work_ / "run.sh") << commands << "\n";
+    // The busybox shell runs its own awk applet for the name before it looks
+    // at the PATH, so the wrapper that runs the applet (and that a test
+    // replaces) is named by a function.
+    std::ofstream(work_ / "run.sh")
+        << "awk() { " << (work_ / "awk").string() << " \"$@\"; }\n"
+        << commands << "\n";
     // The guest's tools are all there is of a PATH.
     std::vector<std::pair<std::string, std::string>> environment = {
         {"PATH", work_.string()}};
@@ -134,6 +148,17 @@ std::string ScriptFunctions() {
 }
 
 class XfstestsStartedTest : public GuestToolsTest {};
+
+// The awk these tests run is the guest's, busybox's applet: a construct only
+// gawk has (strtonum) fails here as it fails in the guest, instead of passing
+// under another awk.
+TEST_F(XfstestsStartedTest, TheAwkIsTheGuestsNotGawk) {
+  // The wrapper works: the applet runs a program and prints its result.
+  EXPECT_EQ(Run("awk 'BEGIN { print 1 }'"), "1\n");
+  // busybox's awk refuses the gawk-only call rather than computing it.
+  EXPECT_EQ(Run("awk 'BEGIN { print strtonum(\"0x10\") }' 2>&1"),
+            "awk: cmd. line:1: Call to undefined function\n");
+}
 
 // check sorts its tests numerically: a batch given out of order, as
 // xfstests_run= can, is run (and named as started) in that order.
@@ -607,8 +632,8 @@ TEST(XfstestsHangPolicyTest, NoTestIsNamedAfterCheckIsDone) {
 }
 
 // The gate (guest/xfstests_lib.sh: xfstests_gate) over canned results and
-// lists, as the guest's sh and gawk run it. XFSTESTS_LIB is guest/lib.sh and
-// XFSTESTS_GATE_LIB guest/xfstests_lib.sh.
+// lists, as the guest's sh and awk applet run it. XFSTESTS_LIB is guest/lib.sh
+// and XFSTESTS_GATE_LIB guest/xfstests_lib.sh.
 class XfstestsGateTest : public GuestToolsTest {
  protected:
   void SetUp() override {
@@ -667,15 +692,6 @@ class XfstestsGateTest : public GuestToolsTest {
         "\nFAILED=0\nxfstests_lists_valid ", expected_file, " ", excluded_file,
         " ", group_file, " ", notrun_file, " ", selected_file, "\necho rc=$?"));
   }
-
-  // Makes the guest's awk `body` (a shell command line that runs the real one
-  // as "$GAWK") in place of the plain wrapper.
-  void ReplaceAwk(const std::string &body) {
-    std::ofstream(work_ / "awk")
-        << "#!" << (work_ / "sh").string() << "\nGAWK="
-        << fs::absolute(TestEnvironmentValue("XFSTESTS_GAWK")).string() << "\n"
-        << body << "\n";
-  }
 };
 
 // awk that cannot read a list says so, with a status of 2 and nothing on the
@@ -692,7 +708,8 @@ TEST_F(XfstestsGateTest, AnAwkThatCannotReadAFileFailsTheGate) {
 // stderr).
 TEST_F(XfstestsGateTest, AnythingAwkSaysOnStderrFailsTheGate) {
   ReplaceAwk(
-      "echo 'awk: warning: something is wrong' >&2\nexec \"$GAWK\" \"$@\"");
+      "echo 'awk: warning: something is wrong' >&2\n"
+      "exec \"$BUSYBOX\" awk \"$@\"");
   std::string got = Gate("generic/001 pass 3\n", "#\n", "generic/001\n", "#\n");
   EXPECT_THAT(got, testing::HasSubstr("TEST xfstests-expected-failures FAIL"));
   EXPECT_THAT(got, testing::HasSubstr("something is wrong"));
@@ -701,7 +718,7 @@ TEST_F(XfstestsGateTest, AnythingAwkSaysOnStderrFailsTheGate) {
 
 // awk that exits with a status and says nothing is a failure of awk too.
 TEST_F(XfstestsGateTest, AnAwkThatExitsWithAStatusFailsTheGate) {
-  ReplaceAwk("\"$GAWK\" \"$@\"\nexit 3");
+  ReplaceAwk("\"$BUSYBOX\" awk \"$@\"\nexit 3");
   std::string got = Gate("generic/001 pass 3\n", "#\n", "generic/001\n", "#\n");
   EXPECT_THAT(got, testing::HasSubstr("TEST xfstests-expected-failures FAIL"));
   EXPECT_THAT(got, testing::HasSubstr("awk failed"));

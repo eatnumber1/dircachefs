@@ -16,9 +16,10 @@
 #       its ":tests" filegroup (see the case statement below) and installs
 #       those under /pjdfstest/; every other [src] is ignored -- the
 #       genrule passes $(SRCS), which includes the named files above
-#       again. Step 26.3: the files of @alpine_strace//:root (matched by
-#       their "alpine_strace/root/" path) land at their Alpine paths; so
-#       (step 11.1) do dmsetup's, "alpine_dmsetup/root/". xfstests' fsstress,
+#       again. Step 26.3: strace, and (step 11.1) dmsetup, of the Debian guest
+#       tree (//test/env:strace_root, a path ending in trixie_guest_tree)
+#       land at their Debian paths with their glibc closure
+#       (install_debian). xfstests' fsstress,
 #       fsx and replay-log, //test/qemu:crash_states and
 #       //test/qemu:flight_recorder (guest/init runs its start and stop),
 #       //test/qemu:kernel_oops (guest/init and lib.sh print its report) go
@@ -88,46 +89,48 @@ elf_needs() {
     sed -n 's/.*Requesting program interpreter: \(.*\)\]/interp:\1/p'
 }
 
-# Copies the sysroot's file $1 (a path in the sysroot, symlinks followed)
-# into $ROOT at the same path.
+# Copies the file $1 of the source root $src (symlinks followed) into $ROOT
+# at the same path.
 install_from_sysroot() {
   dest="$ROOT$1"
   [ -f "$dest" ] && return 0
   mkdir -p "$(dirname "$dest")"
-  cp -L "$DCFS_SYSROOT$1" "$dest"
+  cp -L "$src$1" "$dest"
 }
 
 # Copies the interpreter and the shared libraries of $1 (a binary already
-# installed in $ROOT), and of those libraries in turn, from the sysroot.
+# installed in $ROOT), and of those libraries in turn, from the source root $2
+# (default: the sysroot; a debian_tree has no /lib or /lib64 links, so the
+# interpreter is found by its name among the libraries, which is where both
+# put it, and make_lib_links gives it the /lib64 name). A library the source
+# lacks is an error: a new dependency is decided on, never dropped unseen.
+# A binary of a debian_tree that is not in $ROOT yet is installed first, at
+# its Debian path (usr/bin/strace), so that this is all a tree's program needs.
 copy_deps() {
+  src=${2:-$DCFS_SYSROOT}
+  [ -e "$1" ] || install -D "$src/${1#"$ROOT"/}" "$1"
   pending=$(elf_needs "$1") || exit 1
   seen=""
   while [ -n "$pending" ]; do
     item=$(echo "$pending" | sed -n 1p)
     pending=$(echo "$pending" | sed 1d)
     [ -n "$item" ] || continue
+    item=${item##*/}
     case " $seen " in
     *" $item "*) continue ;;
     esac
     seen="$seen $item"
-    case "$item" in
-    interp:*)
-      install_from_sysroot "${item#interp:}"
-      ;;
-    *)
-      for dir in /lib/x86_64-linux-gnu /usr/lib/x86_64-linux-gnu; do
-        if [ -f "$DCFS_SYSROOT$dir/$item" ]; then
-          install_from_sysroot "$dir/$item"
-          deps=$(elf_needs "$DCFS_SYSROOT$dir/$item") || exit 1
-          pending="$pending
+    for dir in /lib/x86_64-linux-gnu /usr/lib/x86_64-linux-gnu; do
+      if [ -f "$src$dir/$item" ]; then
+        install_from_sysroot "$dir/$item"
+        deps=$(elf_needs "$src$dir/$item") || exit 1
+        pending="$pending
 $(echo "$deps" | sed '/^interp:/d')"
-          continue 2
-        fi
-      done
-      echo "mkinitramfs.sh: $1 needs $item, not in the sysroot" >&2
-      exit 1
-      ;;
-    esac
+        continue 2
+      fi
+    done
+    echo "mkinitramfs.sh: $1 needs $item, not in ${2:-the sysroot}" >&2
+    exit 1
   done
 }
 
@@ -168,22 +171,21 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 ROOT="$WORK/root"
 
-# Installs the file $1 of @alpine_strace//:root or @alpine_dmsetup//:root at
-# its Alpine path in the guest: strace, dmsetup (guest/fault_lib.sh), the
-# packages' other programs and their libraries (musl, libdevmapper). A file
-# this list does not name is an error: a new one is decided on, never
-# dropped unseen.
-install_alpine() {
-  rel=${1#*alpine_*/root/}
-  case $rel in
-  usr/bin/strace* | sbin/dm* | *lib/*) install -D "$1" "$ROOT/$rel" ;;
-  *) echo "mkinitramfs.sh: $1: not an Alpine file it installs" >&2; exit 1 ;;
-  esac
+# The links the glibc programs of the guest find their loader and libraries
+# through (/lib64/ld-linux-x86-64.so.2 of PT_INTERP, /lib/x86_64-linux-gnu):
+# the toolchain's glibc (copy_deps from the sysroot) and the Debian tree's
+# both put theirs in usr/lib, which are the same files (the sysroot is
+# trixie's libc6, MODULE.bazel). A debian_tree has no merged-usr links
+# (third_party/debian/debian.bzl; F1338 S0, M7), so these are made here.
+make_lib_links() {
+  for l in lib lib64; do ln -s usr/$l "$ROOT/$l"; done
+  ln -s ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 "$ROOT/usr/lib64/"
 }
 
 if [ "$MODE" = "unit" ]; then
   mkdir -p "$ROOT/bin" "$ROOT/test/data" "$ROOT/proc" "$ROOT/sys" \
-    "$ROOT/dev" "$ROOT/tmp" "$ROOT/tests"
+    "$ROOT/dev" "$ROOT/tmp" "$ROOT/tests" "$ROOT/usr/lib64" "$ROOT/usr/lib"
+  make_lib_links
 
   cp "$BUSYBOX" "$ROOT/bin/busybox"
   ln -sf busybox "$ROOT/bin/sh"
@@ -202,7 +204,10 @@ if [ "$MODE" = "unit" ]; then
   fi
 
   for pair in "$@"; do
-    case $pair in *alpine_*/root/*) install_alpine "$pair"; continue ;; esac
+    case $pair in
+    # TREE:debian-tool:PROGRAM (qemu_cc_test's strace and dmsetup).
+    *:debian-tool:*) copy_deps "$ROOT/${pair##*:}" "${pair%%:*}"; continue ;;
+    esac
     src=${pair#*:}
     dest="$ROOT/test/data/${pair%%:*}"
     mkdir -p "$(dirname "$dest")"
@@ -216,7 +221,8 @@ if [ "$MODE" = "unit" ]; then
 else
   mkdir -p "$ROOT/bin" "$ROOT/tests" "$ROOT/proc" "$ROOT/sys" "$ROOT/dev" \
     "$ROOT/tmp" "$ROOT/src" "$ROOT/cache" "$ROOT/mnt" \
-    "$ROOT/pjdfstest/tests"
+    "$ROOT/pjdfstest/tests" "$ROOT/usr/lib64" "$ROOT/usr/lib"
+  make_lib_links
 
   cp "$BUSYBOX" "$ROOT/bin/busybox"
   cp "$DCFS" "$ROOT/bin/dcfs"
@@ -264,12 +270,14 @@ else
   # every current and future fstype's pair without listing each by name.
   for f in "$@"; do
     case "$f" in
-    *alpine_strace/root/* | *alpine_dmsetup/root/*)
-      # strace, dmsetup and their musl closure, installed at their Alpine
-      # paths (/usr/bin/strace, /lib/ld-musl-x86_64.so.1, /usr/lib/*.so.*),
-      # where musl's loader finds them in the guest.
-      install_alpine "$f"
+    *debian/trixie_guest_tree)
+      # strace and dmsetup with their glibc closure, at their Debian paths
+      # (/usr/bin/strace, /usr/sbin/dmsetup, /usr/lib/x86_64-linux-gnu/*).
+      copy_deps "$ROOT/usr/bin/strace" "$f"
+      copy_deps "$ROOT/usr/sbin/dmsetup" "$f"
       ;;
+    # util-linux's flock, which busybox has no applet for.
+    *debian/trixie_flock_tree) copy_deps "$ROOT/usr/bin/flock" "$f" ;;
     *tools/kernel_bugs/*)
       # step 26.15: the standalone reproducers of kernel bugs
       # (//tools/kernel_bugs:guest_files), installed beside their helper

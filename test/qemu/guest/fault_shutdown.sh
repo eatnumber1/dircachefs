@@ -351,7 +351,7 @@ flavour_run() {
 	clean=$(stat -c %s "$m/d/keep" 2>&1)
 	echo "fault_shutdown.sh: $f: stat d/keep after the crash: $clean"
 	case "$clean" in
-	5 | *"I/O error"* | *"Input/output error"*) pass "$f-clean-entry-right-or-error" ;;
+	5 | *"Input/output error"*) pass "$f-clean-entry-right-or-error" ;;
 	*) fail "$f-clean-entry-right-or-error" "stat d/keep: $clean (want 5 or an I/O error)" ;;
 	esac
 	serves_nothing_new "$f-serves-nothing-new" "$f"

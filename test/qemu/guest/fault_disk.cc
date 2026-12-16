@@ -25,7 +25,7 @@ namespace dcfs {
 namespace {
 
 // The initramfs's dmsetup (guest/fault_lib.sh DMSETUP).
-constexpr std::string_view kDmsetup = "/sbin/dmsetup";
+constexpr std::string_view kDmsetup = "/usr/sbin/dmsetup";
 // dmsetup(8) tables count 512-byte sectors.
 constexpr uint64_t kSectorBytes = 512;
 

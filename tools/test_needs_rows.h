@@ -34,6 +34,26 @@ uint32_t NameHash(std::string_view name);
 // The shard, 1..k, of a test's name when the lists are sharded k ways.
 int ShardOf(std::string_view name, int k);
 
+// A guest kernel, by the label a guest test names it with among its inputs
+// (//test/env:kernel), and the needs it provides (the needs of the files of
+// `need | why` rows that build it, third_party/linux/qemu/provides*.txt).
+struct Kernel {
+  std::string label;
+  std::set<std::string> provides;
+};
+
+// The problems of the rows against the kernels the guest tests run on. The
+// first kernel is the default, the one a test runs on when it names none of
+// them. A test whose rows have a need that some kernel provides and its own
+// does not cannot run there; and a test on a kernel that provides a need the
+// default does not (the kernel is not the default for that need: no NFS
+// client) must have a row of it, or it would be listed as fitting any
+// kernel. A test that names two kernels is a problem too, and so is an empty
+// list of kernels: with none, no test could be checked.
+std::vector<std::string> KernelProblems(
+    const std::map<std::string, guest_graph::Rule> &rules,
+    const std::vector<Row> &rows, const std::vector<Kernel> &kernels);
+
 // The guest tests of the graph with no row, or only cpus_faster rows: the
 // ones that can run in any environment, since cpus_faster is not a need.
 std::set<std::string> FitsAsItIs(

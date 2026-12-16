@@ -37,6 +37,12 @@ bool ParseDisk(std::string_view spec, Disk *disk, std::string *error);
 std::optional<char> RootfsLetter(const std::vector<Disk> &disks,
                                  std::string *error);
 
+// "" when `disk` can be made with the --mkfs-xfs-options the runner was given
+// (xfs_mkfs_options.bzl, a comma list): an xfs disk without them would be a
+// plain xfs, which lacks the features dcfs's tests need and fails nothing.
+std::string XfsOptionsRefusal(const Disk &disk,
+                              std::string_view mkfs_xfs_options);
+
 // "" when the options of a shell test are consistent: --rootfs and --append
 // are for a test with a script (--e2e), else why not.
 std::string ShellOptionsRefusal(bool has_script, bool has_rootfs,

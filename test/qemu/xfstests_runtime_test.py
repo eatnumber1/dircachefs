@@ -1,33 +1,37 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Self-check of the xfstests guest's runtime (step 17.1).
 
-The Alpine packages of @alpine_xfstests_tools are listed by name, not
-resolved with their dependencies (xfsprogs-extra would pull in python3), so a
-new build of a package inside the branch that needs one more library would
-only show up as a program that does not start in the guest. This test reads
-the dynamic section of every ELF file in the tree and fails if a needed
-library is not in it, and checks that each program xfstests' common/config
-cannot do without (and the ones the generic tests call most) is there.
+The Debian packages of @trixie_xfstests are a closure resolved from the names
+in third_party/debian/trixie_packages.bzl, so a new build of a package inside
+the snapshot that needs one more library would only show up as a program that
+does not start in the guest. This test reads the dynamic section of every ELF
+file in the unpacked tree and fails if a needed library is not in it, and
+checks that each program xfstests' common/config cannot do without (and the
+ones the generic tests call most) is there.
 
-usage: xfstests_runtime_test.py <resolved.json of @alpine_xfstests_tools>
+usage: xfstests_runtime_test.py <dpkg_status.tar of @trixie_xfstests> <tree>
 """
 
-import json
 import os
+import shutil
 import struct
 import sys
+import tarfile
+import tempfile
 
 # Programs common/config makes fatal when missing, and the tools the generic
-# tests call (Alpine paths, relative to the tree).
+# tests call (merged-usr paths, relative to the tree; the guest image adds
+# /bin, /sbin, /lib and /lib64 as links into usr/).
 REQUIRED = [
-    'bin/bash', 'bin/mount', 'bin/umount', 'usr/bin/perl', 'usr/bin/awk',
-    'bin/sed', 'usr/bin/bc', 'bin/df', 'usr/sbin/xfs_io', 'sbin/mkfs',
-    'usr/bin/getfattr', 'usr/bin/setfattr', 'usr/bin/getfacl',
-    'usr/bin/setfacl', 'bin/chattr', 'bin/lsattr', 'bin/findmnt',
-    'usr/bin/find', 'usr/bin/xargs', 'usr/bin/diff', 'bin/grep',
-    'usr/bin/md5sum', 'bin/stat', 'usr/bin/timeout', 'usr/bin/fio',
-    'sbin/mkfs.ext4', 'sbin/mkfs.xfs', 'sbin/mkfs.btrfs',
-    'lib/ld-musl-x86_64.so.1',
+    'usr/bin/bash', 'usr/bin/mount', 'usr/bin/umount', 'usr/bin/perl',
+    'usr/bin/gawk', 'usr/bin/sed', 'usr/bin/bc', 'usr/bin/df',
+    'usr/sbin/xfs_io', 'usr/sbin/mkfs', 'usr/bin/getfattr',
+    'usr/bin/setfattr', 'usr/bin/getfacl', 'usr/bin/setfacl',
+    'usr/bin/chattr', 'usr/bin/lsattr', 'usr/bin/findmnt', 'usr/bin/find',
+    'usr/bin/xargs', 'usr/bin/diff', 'usr/bin/grep', 'usr/bin/md5sum',
+    'usr/bin/stat', 'usr/bin/timeout', 'usr/bin/fio', 'usr/sbin/mkfs.ext4',
+    'usr/sbin/mkfs.xfs', 'usr/sbin/mkfs.btrfs', 'usr/sbin/dmsetup',
+    'usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2',
 ]
 
 
@@ -52,6 +56,15 @@ def needed(path):
                 start = strtab[4] + value
                 names.append(data[start:data.index(b'\0', start)].decode())
     return names
+
+
+def packages_of(status_tar):
+    """The package names in the dpkg status file of the tar."""
+    with tarfile.open(status_tar) as tar:
+        member = tar.extractfile('./var/lib/dpkg/status')
+        text = member.read().decode()
+    return [line[len('Package: '):] for line in text.splitlines()
+            if line.startswith('Package: ')]
 
 
 def problems_of(root, required=REQUIRED):
@@ -80,36 +93,37 @@ def problems_of(root, required=REQUIRED):
 
 def self_check(root):
     """The check must see what is wrong with trees made to be wrong: bash
-    without readline, and a tree without the program it is asked for."""
-    import shutil
-    import tempfile
+    without its terminfo library, and a tree without the program it is asked
+    for."""
     bad = []
     with tempfile.TemporaryDirectory() as work:
         tree = os.path.join(work, 'tree')
-        for rel in ('bin/bash', 'lib/ld-musl-x86_64.so.1'):
+        for rel in ('usr/bin/bash',
+                    'usr/lib/x86_64-linux-gnu/libc.so.6'):
             os.makedirs(os.path.dirname(os.path.join(tree, rel)), exist_ok=True)
             shutil.copy(os.path.realpath(os.path.join(root, rel)),
                         os.path.join(tree, rel))
-        found, _ = problems_of(tree, required=['bin/bash', 'usr/sbin/nothere'])
-        if not any('bin/bash needs libreadline' in p for p in found):
-            bad.append('a bash without its readline passed: %r' % found)
+        found, _ = problems_of(tree, required=['usr/bin/bash',
+                                               'usr/sbin/nothere'])
+        if not any('usr/bin/bash needs libtinfo' in p for p in found):
+            bad.append('a bash without its terminfo library passed: %r' % found)
         if 'missing: usr/sbin/nothere' not in found:
             bad.append('a missing required program passed: %r' % found)
         # Putting the library back makes that complaint go away.
-        lib = os.path.join(tree, 'usr/lib/libreadline.so.8')
-        os.makedirs(os.path.dirname(lib), exist_ok=True)
-        shutil.copy(os.path.realpath(os.path.join(root, 'usr/lib/libreadline.so.8')), lib)
-        found, _ = problems_of(tree, required=['bin/bash'])
-        if any('bin/bash needs libreadline' in p for p in found):
-            bad.append('the readline library is in the tree and still missing: %r' % found)
+        lib = os.path.join(tree, 'usr/lib/x86_64-linux-gnu/libtinfo.so.6')
+        shutil.copy(os.path.realpath(os.path.join(
+            root, 'usr/lib/x86_64-linux-gnu/libtinfo.so.6')), lib)
+        found, _ = problems_of(tree, required=['usr/bin/bash'])
+        if any('usr/bin/bash needs libtinfo' in p for p in found):
+            bad.append('the terminfo library is in the tree and still '
+                       'missing: %r' % found)
     return bad
 
 
 def main(argv):
-    root = os.path.join(os.path.dirname(os.path.realpath(argv[1])), 'root')
+    root = argv[2]
     problems, n = problems_of(root)
-    resolved = json.load(open(argv[1]))
-    print('%d packages, %d files' % (len(resolved['packages']), n))
+    print('%d packages, %d files' % (len(packages_of(argv[1])), n))
     for problem in problems:
         print('FAIL:', problem)
     for problem in self_check(root):

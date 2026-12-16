@@ -405,6 +405,16 @@ TEST(UmlShellOptionsTest, RootfsAndAppendNeedAScript) {
   EXPECT_THAT(ShellOptionsRefusal(false, false, true), HasSubstr("--e2e"));
 }
 
+// An xfs disk made without the options would be a plain xfs, which fails
+// nothing; only an xfs disk needs them.
+TEST(UmlXfsOptionsTest, AnXfsDiskNeedsTheOptions) {
+  Disk xfs = {.letter = 'b', .fstype = "xfs", .bytes = 1, .mkfs_options = {}};
+  Disk ext4 = {.letter = 'b', .fstype = "ext4", .bytes = 1, .mkfs_options = {}};
+  EXPECT_THAT(XfsOptionsRefusal(xfs, ""), HasSubstr("--mkfs-xfs-options"));
+  EXPECT_THAT(XfsOptionsRefusal(xfs, "-i,exchange=1"), IsEmpty());
+  EXPECT_THAT(XfsOptionsRefusal(ext4, ""), IsEmpty());
+}
+
 TEST(UmlGuestWordsTest, TheWordsAreRunQemusInOrder) {
   EXPECT_THAT(GuestWords("x.sh", 'c', "a=1  b=2 "),
               ::testing::ElementsAre("dcfs_test=x.sh", "dcfs_rootfs=/dev/vdc",

@@ -123,6 +123,7 @@ def qemu_kernel(
         srcs = provides,
         outs = [all_provides],
         cmd = "cat $(SRCS) > $@",
+        visibility = visibility,
     )
     kernel_fragment(
         name = name + "_fragment",

@@ -54,6 +54,16 @@ TEST_F(RunQemuDisksTest, EventIdxIsOffForEveryVirtioDevice) {
   ASSERT_EQ(disks.size(), 5u) << out;
 }
 
+// An xfs disk made without the dcfs_xfs_mkfs= word would be a plain xfs, which
+// lacks the features dcfs's tests need and fails nothing: the runner refuses.
+TEST_F(RunQemuDisksTest, AnXfsDiskWithoutTheMkfsWordIsRefused) {
+  xfs_word_ = false;
+  int status = 0;
+  std::string out = Run("boot.sh vdb:xfs:8M", "ALL-TESTS-PASSED\n", &status);
+  EXPECT_NE(status, 0) << out;
+  EXPECT_THAT(out, testing::HasSubstr("dcfs_xfs_mkfs"));
+}
+
 // $DCFS_BLOCK_SIZE (the native btrfs xfstests guests ask for 4096): the disks
 // of the specs get that logical and physical block size, so a guest's
 // min_dio_alignment is that; the fillers between them and the root file system

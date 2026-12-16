@@ -285,6 +285,22 @@ def shard_refusal(name, shard_count, uml):
         ) % name
     return None
 
+DEFAULT_KERNEL = "//test/env:kernel"
+
+def kernel_refusal(name, kernel, uml):
+    """Why qemu_cc_test(name, kernel = ...) refuses this call, or None.
+
+    A kernel other than the default is one with a need of its own (no NFS
+    client: need no_nfs_client), which the UML kernel does not provide: the
+    `_uml` target would run on a kernel with the client.
+    """
+    if kernel != DEFAULT_KERNEL and uml:
+        return (
+            "qemu_cc_test(%s): kernel = %s does not work with uml = True " +
+            "(the UML target runs on the UML kernel, not on that one)"
+        ) % (name, kernel)
+    return None
+
 def time_travel_refusal(name, uml, time_travel, macro = "qemu_cc_test"):
     """Why macro(name, time_travel = True) refuses this call, or None.
 

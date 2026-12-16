@@ -28,7 +28,7 @@
 FAILED=0
 . "$(dirname "$0")/lib.sh"
 . "$(dirname "$0")/sibylfs_lib.sh"
-require_commands addgroup adduser awk deluser delgroup find grep id mkdir rm \
+require_commands awk find grep id mkdir rm \
   sed sort sibylfs_report tar uname uniq wc
 
 SRC=/src
@@ -116,7 +116,9 @@ not a comma-separated list of 'adhoc' and K/N with K below N"
     fail sibylfs-spec "'$SPEC' selects no script of the suite"
     return
   fi
-  tar -xzf /sibylfs/test-suite.tar.gz -C "$SUITE" -T "$OUT/scripts.txt"
+  # The whole suite: busybox's tar here has no -T, and the scripts run are
+  # the ones scripts.txt lists.
+  tar -xzf /sibylfs/test-suite.tar.gz -C "$SUITE"
 
   mkdir -p "$WORK"
   : >"$OUT/reasons.txt"

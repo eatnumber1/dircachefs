@@ -67,8 +67,10 @@ the boot time, so each test loads only what it needs. The macros take
 `modules = [...]`; the default is `fuse` and, when the test has `disks` (or a
 `rootfs`), `virtio_blk` and the filesystem modules of those disks (a matrix
 test's `xfs` and `btrfs` variants get `xfs` and `btrfs`, which also need
-their checksum algorithm modules: `mkmodules.py` reads `modules.dep` and
-`modules.softdep`). A test whose guest script needs more says so, e.g.
+their checksum algorithm modules). Since the switch to our own kernel
+(F1338 S7) every driver is built in, the archive of the modules is empty and
+the list is only the kernel needs the test declares. A test whose guest
+script needs more says so, e.g.
 `modules = ["dm_delay"]` for the benchmarks' delay device or the NFS
 modules for `nfs_test`. A module the guest cannot load shows as
 `init: insmod <path> failed` in the serial log; a name the kernel does not
@@ -964,7 +966,6 @@ gate is disabled.
 | busybox_test (required applets present) | `//third_party/alpine:busybox_test_self_check` (the applet check over a list without `find`) |
 | signature_test (Alpine package signatures) | `//third_party/alpine:signature_test` (TestKey, tampered packages) |
 | tools_test (wrapper-outside-tree detection) | `//third_party/alpine:tools_test` (lines 50-54) |
-| mkmodules_test (unknown module rejection) | `//third_party/alpine:mkmodules_test` (test_unknown_module_is_refused) |
 | dcfs_8_test (man page sections/flags) | `//man:dcfs_8_test_self_check` (runs the real `dcfs_8_test.py`) |
 | flags_consistency_test (README/main.cc match) | `//man:flags_consistency_test_self_check` (runs the real `flags_consistency_test.py`) |
 | sbom_test (pins have SBOM entries) | `//tools/sbom:sbom_test` (test_every_pin_has_an_entry, test_pins_json_entry_removed_fails) |

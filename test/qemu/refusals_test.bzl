@@ -15,6 +15,7 @@ load(
     "expected_skips_refusal",
     "initramfs_refusal",
     "matrix_skips_refusal",
+    "kernel_refusal",
     "mem_refusal",
     "needs_refusal",
     "qemu_cc_test_refusal",
@@ -540,6 +541,20 @@ def _shard_impl(ctx):
     )
     return unittest.end(env)
 
+def _kernel_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, None, kernel_refusal("c", "//test/env:kernel", False))
+    asserts.equals(env, None, kernel_refusal("c", "//test/env:kernel", True))
+    asserts.equals(env, None, kernel_refusal("c", "//test/env:kernel_no_nfs", False))
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): kernel = //test/env:kernel_no_nfs does not work " +
+        "with uml = True (the UML target runs on the UML kernel, not on " +
+        "that one)",
+        kernel_refusal("c", "//test/env:kernel_no_nfs", True),
+    )
+    return unittest.end(env)
+
 def _uml_qemu_test_impl(ctx):
     env = unittest.begin(ctx)
     disks = [("vda", "ext4", "1G")]
@@ -639,6 +654,7 @@ _needs_test = unittest.make(_needs_impl)
 _uml_test = unittest.make(_uml_impl)
 _time_travel_test = unittest.make(_time_travel_impl)
 _shard_test = unittest.make(_shard_impl)
+_kernel_test = unittest.make(_kernel_impl)
 _qemu_test_targets_test = unittest.make(_qemu_test_targets_impl)
 _uml_sanitizers_test = unittest.make(_uml_sanitizers_impl)
 _uml_qemu_test_test = unittest.make(_uml_qemu_test_impl)
@@ -673,6 +689,7 @@ _TESTS = {
     "needs": _needs_test,
     "uml": _uml_test,
     "shard": _shard_test,
+    "kernel": _kernel_test,
     "time_travel": _time_travel_test,
     "qemu_test_targets": _qemu_test_targets_test,
     "uml_sanitizers": _uml_sanitizers_test,

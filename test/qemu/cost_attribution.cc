@@ -6,7 +6,6 @@
 #include <climits>
 #include <cstddef>
 #include <cstdint>
-#include <limits>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -123,12 +122,6 @@ absl::StatusOr<BtfSections> Sections(std::string_view btf) {
   return BtfSections{
       .types = btf.substr(type_start, type_end - type_start),
       .strings = btf.substr(strings_start, strings_end - strings_start)};
-}
-
-void AppendWord(std::string &out, uint32_t value) {
-  for (size_t byte = 0; byte < sizeof(value); ++byte) {
-    out.push_back(static_cast<char>(value >> (byte * CHAR_BIT)));
-  }
 }
 
 // The u32 words that follow a type's record, by its kind: the structs of
@@ -302,33 +295,9 @@ absl::StatusOr<Layout> ReadTypes(const BtfSections &sections) {
 
 }  // namespace
 
-absl::StatusOr<Layout> ReadLayout(std::string_view btf, std::string_view base) {
+absl::StatusOr<Layout> ReadLayout(std::string_view btf) {
   ASSIGN_OR_RETURN(auto sections, Sections(btf));
-  if (base.empty()) return ReadTypes(sections);
-  ASSIGN_OR_RETURN(auto base_sections, Sections(base));
-  // Documentation/bpf/btf.rst, ".BTF.base section": split types follow
-  // the base IDs and share its string-offset namespace. Concatenate both
-  // tables without relocating IDs or names. sysfs supplies the module BTF
-  // already resolved against this running kernel, not a different build.
-  size_t type_size = base_sections.types.size() + sections.types.size();
-  size_t string_size = base_sections.strings.size() + sections.strings.size();
-  if (type_size > std::numeric_limits<uint32_t>::max() ||
-      string_size > std::numeric_limits<uint32_t>::max()) {
-    return InvalidArgumentErrorBuilder() << "combined BTF section exceeds u32";
-  }
-  std::string merged;
-  // BTF v1's six u32 header words: magic/version/flags, header length,
-  // type offset/length, string offset/length (btf.rst section 2.1).
-  for (uint32_t word :
-       {kMagicVersion, static_cast<uint32_t>(kHeaderBytes), 0U,
-        static_cast<uint32_t>(type_size), static_cast<uint32_t>(type_size),
-        static_cast<uint32_t>(string_size)}) {
-    AppendWord(merged, word);
-  }
-  absl::StrAppend(&merged, base_sections.types, sections.types,
-                  base_sections.strings, sections.strings);
-  ASSIGN_OR_RETURN(auto merged_sections, Sections(merged));
-  return ReadTypes(merged_sections);
+  return ReadTypes(sections);
 }
 
 absl::Status CheckProbeProfile(std::string_view profile) {

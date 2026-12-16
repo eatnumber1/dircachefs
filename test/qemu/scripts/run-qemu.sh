@@ -9,10 +9,10 @@
 # targets, passed as $(location ...) by qemu_test.bzl/qemu_cc_test.bzl --
 # never a host PATH lookup or a default path. So are the mkfs tools for the
 # scratch disks (R3): --mke2fs, --mke2fs-conf (MKE2FS_CONFIG), --mkfs-xfs and
-# --mkfs-btrfs, in front of the other flags. The kernel is Alpine's
-# linux-virt, whose drivers are modules: --modules <cpio.gz> (step 24.2), the
-# archive mkmodules.py builds for the test, is appended to the shared
-# initramfs, and guest/init loads what it lists. So is --scripts <cpio.gz>
+# --mkfs-btrfs, in front of the other flags. The kernel is our own build, with
+# every driver built in: --modules <cpio.gz> (step 24.2), an empty archive
+# that carries the test's declared kernel needs, is appended to the shared
+# initramfs. So is --scripts <cpio.gz>
 # (row F1479), the guest scripts of the one test (qemu_test.bzl, scripts_cpio):
 # the shared initramfs holds none, and a test's inputs hold its own scripts.
 # Two modes:
@@ -706,9 +706,7 @@ mkdir -p "$IMGDIR"
 # make_image IMAGE FSTYPE SIZE MKFS-OPTIONS: a sparse file of SIZE, formatted,
 # unless --keep-disks keeps an earlier boot's.
 make_image() {
-	img=$1
-	fstype=$2
-	size=$3
+	img=$1; fstype=$2; size=$3
 	opts=$4
 	# --keep-disks: the images of an earlier boot are used as they are.
 	if [ -n "$KEEP_DISKS" ] && [ -f "$img" ]; then
@@ -720,7 +718,13 @@ make_image() {
 	# shellcheck disable=SC2086 # opts is a deliberate list of words
 	ext4) MKE2FS_CONFIG="$MKE2FS_CONF" "$MKE2FS_BIN" -q -F -t ext4 $opts "$img" ;;
 	btrfs) "$MKFS_BTRFS_BIN" -q -f "$img" ;;
-	xfs) "$MKFS_XFS_BIN" -q -f "$img" ;;
+	# The options of the dcfs_xfs_mkfs= word of --cmdline (a comma list,
+	# xfs_mkfs_options.bzl): the features xfsprogs 7.0 made by default and
+	# 6.13 (trixie) does not.
+	xfs) opts=$(echo "$EXTRA_APPEND" | sed -n 's/.*dcfs_xfs_mkfs=\([^ ]*\).*/\1/p')
+		: "${opts:?run-qemu.sh: an xfs disk needs --cmdline dcfs_xfs_mkfs=...}"
+		# shellcheck disable=SC2046 # the word's commas are the separators
+		"$MKFS_XFS_BIN" -q -f $(echo "$opts" | tr , ' ') "$img" ;;
 	*)
 		echo "run-qemu.sh: unknown fstype '$fstype'" >&2
 		exit 1

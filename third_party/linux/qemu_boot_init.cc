@@ -10,6 +10,7 @@
 #include <linux/dm-ioctl.h>
 #include <linux/fuse.h>
 #include <linux/loop.h>
+#include <linux/mman.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
@@ -134,6 +135,26 @@ absl::Status CheckKprobes() {
 absl::Status CheckAio() {
   ASSIGN_OR_RETURN(uint64_t context, dcfs::IoSetup(1));
   return dcfs::IoDestroy(context);
+}
+
+// cachestat: cachestat(2) exists (init/Kconfig:CACHESTAT_SYSCALL) and answers
+// for a file of the guest's root.
+absl::Status CheckCachestat() {
+  ASSIGN_OR_RETURN(dcfs::FileDescriptor file,
+                   dcfs::syscalls::open("/init", O_RDONLY));
+  struct cachestat_range range = {.off = 0, .len = 0};  // the whole file
+  struct cachestat cstat = {};
+  return dcfs::Cachestat(file, range, cstat, 0);
+}
+
+// proc_children: /proc/PID/task/TID/children is there
+// (fs/proc/Kconfig:PROC_CHILDREN); the process's first thread's TID is its
+// PID.
+absl::Status CheckProcChildren() {
+  RETURN_IF_ERROR(MountPseudo("proc", "/proc"));
+  return dcfs::Access(
+      absl::StrCat("/proc/self/task/", dcfs::syscalls::getpid(), "/children"),
+      R_OK);
 }
 
 // compaction: /proc/sys/vm/compact_memory is there for the one that triggers
@@ -332,6 +353,7 @@ struct NeedCheck {
 };
 constexpr NeedCheck kNeedChecks[] = {
     {.name = "AIO", .check = CheckAio},
+    {.name = "CACHESTAT", .check = CheckCachestat},
     {.name = "COMPACTION", .check = CheckCompaction},
     {.name = "FSCRYPT", .check = CheckFscrypt},
     {.name = "FUSE_IO_URING",
@@ -347,6 +369,7 @@ constexpr NeedCheck kNeedChecks[] = {
     {.name = "MODULE_LOOP", .check = CheckLoop},
     {.name = "MODULE_OVERLAY", .check = CheckOverlay},
     {.name = "MODULE_XFS", .check = CheckXfs},
+    {.name = "PROC_CHILDREN", .check = CheckProcChildren},
     {.name = "RSEQ", .check = CheckRseq},
     {.name = "UNICODE", .check = CheckUnicode},
 };

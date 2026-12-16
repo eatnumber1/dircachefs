@@ -39,9 +39,9 @@
 # forces that point (`sync`, `drop_caches` for reads).
 #
 # The modules (modules = ["dm_flakey"] on the test target; dm-error is part of
-# dm-mod) and /sbin/dmsetup (@alpine_dmsetup) come from the initramfs.
+# dm-mod) and /usr/sbin/dmsetup (trixie's) come from the initramfs.
 
-DMSETUP=${DMSETUP:-/sbin/dmsetup}
+DMSETUP=${DMSETUP:-/usr/sbin/dmsetup}
 
 # fault_dev NAME
 fault_dev() { echo "/dev/mapper/$1"; }

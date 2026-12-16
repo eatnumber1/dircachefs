@@ -42,22 +42,28 @@ sibylfs_run() {
 # sibylfs_install_account_commands: puts useradd, userdel, groupadd and
 # groupdel in /bin, and the users and groups files (as pjdfstest.sh does)
 # where they are missing. fs_test_posix makes the users and groups that a
-# script's User_id and Group_id name by running useradd -s /bin/false NAME and
-# groupadd NAME, and undoes them with userdel and groupdel when the script
-# ends; it reads the numbers back from the files. The guest has busybox's
-# adduser and its relatives, not shadow-utils. A user gets a group of its own
-# name, as useradd gives it, because deluser needs one.
+# script names by running useradd -s /bin/false NAME and groupadd NAME, puts
+# a user in a group (add_user_to_group) with adduser NAME GROUP, and undoes
+# them with userdel and groupdel; it reads the numbers back from the files.
+# The guest's busybox has none of these (and there is no shadow-utils), so
+# the shims write the two files; the numbers come from a counter file, one
+# more at each call, so no two accounts share one. A user gets a group of its
+# own name, as useradd gives it.
 sibylfs_install_account_commands() {
   mkdir -p /etc /bin
   [ -s /etc/passwd ] || printf '%s\n' 'root:x:0:0:root:/:/bin/sh' \
     'nobody:x:65534:65534:nobody:/:/bin/false' >/etc/passwd
-  [ -s /etc/group ] || printf '%s\n' 'root:x:0:' 'nobody:x:65534:' \
-    >/etc/group
-  sibylfs_shim useradd \
-    'addgroup "$3" && exec adduser -D -H -G "$3" -s "$2" "$3"'
-  sibylfs_shim userdel 'exec deluser "$1"'
-  sibylfs_shim groupadd 'exec addgroup "$1"'
-  sibylfs_shim groupdel 'exec delgroup "$1"'
+  [ -s /etc/group ] || printf '%s\n' 'root:x:0:' 'nobody:x:65534:' >/etc/group
+  sf_next='n=$(cat /etc/sibylfs_id 2>/dev/null || echo 1000)
+echo $((n + 1)) >/etc/sibylfs_id'
+  sibylfs_shim useradd "$sf_next"'
+echo "$3:x:$n:" >>/etc/group
+echo "$3:x:$n:$n::/:$2" >>/etc/passwd'
+  sibylfs_shim adduser 'sed -i "/^$2:/{/:\$/s/\$/$1/;t;s/\$/,$1/}" /etc/group'
+  sibylfs_shim userdel 'sed -i "/^$1:/d" /etc/passwd /etc/group'
+  sibylfs_shim groupadd "$sf_next"'
+echo "$1:x:$n:" >>/etc/group'
+  sibylfs_shim groupdel 'sed -i "/^$1:/d" /etc/group'
 }
 
 # sibylfs_shim NAME BODY: the script /bin/NAME, whose body is BODY.
@@ -71,12 +77,8 @@ sibylfs_shim() {
 # remove: a script that dies halfway (adhoc_destroy_process does) skips its
 # userdel, and the next script's useradd then fails.
 sibylfs_forget_accounts() {
-  for sf_user in $(sed -n 's/^\(fs_user_[0-9]*\):.*/\1/p' /etc/passwd); do
-    deluser "$sf_user"
-  done
-  for sf_group in $(sed -n 's/^\(fs_group_[0-9]*\):.*/\1/p' /etc/group); do
-    delgroup "$sf_group"
-  done
+  sed -i '/^fs_user_[0-9]*:/d' /etc/passwd
+  sed -i '/^fs_\(user\|group\)_[0-9]*:/d' /etc/group
 }
 
 # sibylfs_spec_valid SPEC: whether SPEC is a script selection

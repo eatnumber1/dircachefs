@@ -96,41 +96,6 @@ if [ "$DCFS_NOISY" = 0 ]; then
   # it is so that the guests keep the daemon's production layout.
 fi
 
-# Kernel modules (step 24.2). The kernel is Alpine's linux-virt, whose
-# drivers are mostly modules: run-qemu.sh appended an archive holding the
-# modules this test declared (test/qemu/qemu_test.bzl `modules`, with their
-# dependencies, decompressed) and /etc/dcfs-modules, which lists them in load
-# order (test/qemu/scripts/mkmodules.py). A module that fails to load is
-# reported; the test then fails by itself where it needs the driver.
-# The guest has no modprobe, so a kernel request_module() (mount -t of a
-# filesystem not declared, a crypto algorithm, a device-mapper target, the
-# unicode tables of a casefolded directory, loop) would fail without a word
-# and the test would fail later with ENODEV or EINVAL. The kernel runs the
-# helper named by /proc/sys/kernel/modprobe instead: it says which module
-# was asked for, on the console and in /tmp/undeclared-modules, and fails.
-mkdir -p /sbin
-cat >/sbin/dcfs-modprobe <<'EOF_MODPROBE'
-#!/bin/sh
-# Called by the kernel as: modprobe -q -- MODULE (or MODULE ARGS...).
-for last in "$@"; do :; done
-msg="init: kernel requested module $last, which this test did not declare (modules = [...] in test/qemu/BUILD.bazel)"
-echo "$msg" >/dev/console
-echo "$msg" >>/tmp/undeclared-modules
-exit 1
-EOF_MODPROBE
-chmod +x /sbin/dcfs-modprobe
-echo /sbin/dcfs-modprobe >/proc/sys/kernel/modprobe
-
-# The disks behind virtio_scsi have their nodes by the time its insmod returns,
-# though the kernel scans the controller asynchronously: do_init_module waits
-# for all async work (async_synchronize_full) unless the module asked for an
-# async probe.
-if [ -f /etc/dcfs-modules ]; then
-  for module in $(cat /etc/dcfs-modules); do
-    insmod "$module" || echo "init: insmod $module failed"
-  done
-fi
-
 # Populate any device nodes devtmpfs didn't create on its own.
 mdev -s
 
@@ -173,6 +138,9 @@ export DCFS_ACCEL
 # own syscalls only when this says ubsan.
 DCFS_SANITIZER=$(sed -n 's/.*\bdcfs_sanitizer=\([^ ]*\).*/\1/p' /proc/cmdline)
 export DCFS_SANITIZER
+# There is no udev: libdevmapper makes the /dev/mapper nodes itself (dmsetup(8),
+# "DM_DISABLE_UDEV"), as the Alpine build, made without udev support, did.
+export DM_DISABLE_UDEV=1
 
 # Guest memory sampler (step 6.2): /bin/mem_sampler (guest/mem_sampler_main.cc),
 # started below and killed by mem_report, that every 0.1 s reads /proc/meminfo and every process's
@@ -311,7 +279,10 @@ finish() {
   # lost the verdict or spliced the reboot message into it. tcdrain returns
   # when the console has sent it all.
   flight_recorder drain
-  reboot -f
+  # The UML runner sets DCFS_REBOOT to the path of its own reboot, because the
+  # Debian busybox's shell runs an applet it has by name before it looks at the
+  # files of PATH.
+  "${DCFS_REBOOT:-reboot}" -f
 }
 
 # What a test costs (step 26.17): guest/cost_lib.sh, which has the reasons. The
@@ -494,10 +465,10 @@ install_dcfs_into() {
   # benchmark: the sanitizer the build uses, from the kernel command line,
   # is what says dcfs is dynamic. A static dcfs runs as it ships, which
   # the systemd guest's process names and exec paths need.)
-  interp=$(find /lib64 /lib -name 'ld-linux*.so*' 2>/dev/null | head -1)
+  interp=$(find /usr/lib64 /usr/lib -name 'ld-linux*.so*' 2>/dev/null | head -1)
   if [ -n "$interp" ] && [ -n "$DCFS_SANITIZER" ]; then
     mkdir -p $root/opt/dcfs-libs
-    for f in $(find /lib /lib64 -type f 2>/dev/null); do
+    for f in $(find /usr/lib -type f 2>/dev/null); do
       cp "$f" "$root/opt/dcfs-libs/$(basename "$f")"
     done
     loader="/opt/dcfs-libs/$(basename "$interp")"

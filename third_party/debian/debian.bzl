@@ -194,3 +194,34 @@ debian_tool = rule(
     executable = True,
     doc = "Runs a program of a debian_tree through the tree's glibc loader.",
 )
+
+def _file_impl(ctx):
+    tree = ctx.attr.tree[DefaultInfo].files.to_list()[0]
+    out = ctx.actions.declare_file(ctx.label.name)
+    ctx.actions.run_shell(
+        command = 'cp "$1/$2" "$3"',
+        arguments = [tree.path, ctx.attr.path, out.path],
+        inputs = [tree],
+        outputs = [out],
+        mnemonic = "DebianFile",
+        progress_message = "Taking %s of %s" % (ctx.attr.path, ctx.attr.tree.label),
+    )
+    return [DefaultInfo(files = depset([out]))]
+
+debian_file = rule(
+    implementation = _file_impl,
+    attrs = {
+        "path": attr.string(
+            mandatory = True,
+            doc = "The file in the tree, e.g. usr/bin/busybox.",
+        ),
+        "tree": attr.label(
+            mandatory = True,
+            providers = [DefaultInfo],
+            doc = "The debian_tree.",
+        ),
+    },
+    doc = "One file of a debian_tree as a target of its own (a consumer " +
+          "that takes a file, not a directory, as busybox and the qboot " +
+          "ROM are).",
+)

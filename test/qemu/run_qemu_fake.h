@@ -45,14 +45,16 @@ class RunQemuFake : public testing::Test {
     // host's path: a guest with disks runs it as them, and it makes nothing.
     std::string fake =
         std::filesystem::absolute(Variable("FAKE_QEMU")).string();
-    std::string command = absl::StrCat(
-        env_, "FAKE_QEMU_SERIAL=", w, "/canned TEST_TMPDIR=", w,
-        " TEST_UNDECLARED_OUTPUTS_DIR=", w, "/out sh ",
-        std::filesystem::absolute(Variable("RUN_QEMU")).string(), " ", flags_,
-        mode == "--unit" ? "--unit " : "", "--qemu ", fake, " --qboot ", w,
-        "/qboot.rom --mke2fs ", fake, " --mke2fs-conf ", w,
-        "/mke2fs.conf --mkfs-xfs ", fake, " --mkfs-btrfs ", fake, " ", w,
-        "/kernel ", w, "/initrd ", mode == "--unit" ? "" : mode, " 2>&1");
+    std::string command =
+        absl::StrCat(env_, "FAKE_QEMU_SERIAL=", w, "/canned TEST_TMPDIR=", w,
+                     " TEST_UNDECLARED_OUTPUTS_DIR=", w, "/out sh ",
+                     std::filesystem::absolute(Variable("RUN_QEMU")).string(),
+                     " ", flags_, mode == "--unit" ? "--unit " : "", "--qemu ",
+                     fake, " --qboot ", w, "/qboot.rom --mke2fs ", fake,
+                     " --mke2fs-conf ", w, "/mke2fs.conf --mkfs-xfs ", fake,
+                     xfs_word_ ? " --cmdline dcfs_xfs_mkfs=-i,exchange=1" : "",
+                     " --mkfs-btrfs ", fake, " ", w, "/kernel ", w, "/initrd ",
+                     mode == "--unit" ? "" : mode, " 2>&1");
     std::vector<std::string> argv = {"sh", "-c", command};
     absl::StatusOr<SpawnResult> result = Spawn("/bin/sh", argv);
     if (!result.ok()) {
@@ -105,6 +107,9 @@ class RunQemuFake : public testing::Test {
   // ("--boots 2 ") for the runs of a test.
   std::string env_;
   std::string flags_;
+  // Whether the run is given the dcfs_xfs_mkfs= word of its command line
+  // (xfs_mkfs_options.bzl), which an xfs disk needs.
+  bool xfs_word_ = true;
 };
 
 }  // namespace dcfs::testonly

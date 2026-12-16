@@ -35,6 +35,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/subprocess.h"
+#include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "third_party/linux/need_fragment.h"
@@ -53,7 +54,9 @@ using test_needs::KnownModules;
 using test_needs::ParseRows;
 using test_needs::Row;
 using test_needs::Vocabulary;
+using ::testing::Contains;
 using ::testing::ElementsAre;
+using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::SizeIs;
@@ -1460,6 +1463,83 @@ TEST(FitTest, ACpusFasterTestWithAnotherRowHasNeeds) {
               ::testing::ElementsAre("//t:both"));
 }
 
+// The kernels of the real tree, by the names the tests below use: the default
+// one provides NFS, the other does not and provides no_nfs_client.
+std::vector<test_needs::Kernel> TwoKernels() {
+  return {{.label = "//test/env:kernel",
+           .provides = {"aio", "module_nfsv4", "nfs_server"}},
+          {.label = "//test/env:kernel_no_nfs",
+           .provides = {"aio", "no_nfs_client"}}};
+}
+
+std::vector<std::string> KernelProblemsOf(const std::vector<Guest> &guests,
+                                          const std::string &rows_text) {
+  auto rules = guest_graph::ReadGraph(Guests(guests));
+  std::vector<std::string> problems;
+  auto rows = ParseRows(rows_text, &problems);
+  EXPECT_THAT(problems, IsEmpty());
+  return test_needs::KernelProblems(rules, rows, TwoKernels());
+}
+
+// A test that names the kernel with no NFS and declares the need that kernel
+// alone provides has nothing to say; a test that names none is on the first.
+TEST(KernelTest, ATestOnAKernelThatProvidesItsNeedsIsFine) {
+  EXPECT_THAT(
+      KernelProblemsOf(
+          {Guest{.name = "plain"},
+           Guest{.name = "no_nfs", .data = {"//test/env:kernel_no_nfs"}}},
+          "//t:plain | module_nfsv4 | the bundle has nfsv4\n"
+          "//t:no_nfs | no_nfs_client | the events are missing\n"),
+      IsEmpty());
+}
+
+// The kernel with no NFS client does not have NFS: a test with a row that
+// needs it would fail only when it runs.
+TEST(KernelTest, ANeedTheKernelDoesNotProvideIsAProblem) {
+  EXPECT_THAT(
+      KernelProblemsOf(
+          {Guest{.name = "no_nfs", .data = {"//test/env:kernel_no_nfs"}}},
+          "//t:no_nfs | no_nfs_client | e\n//t:no_nfs | module_nfsv4 | e\n"),
+      ElementsAre("//t:no_nfs | module_nfsv4: //test/env:kernel_no_nfs does "
+                  "not provide it"));
+}
+
+// The default kernel has the NFS client: a test that needs it absent is not
+// on it.
+TEST(KernelTest, ATestOnTheDefaultKernelCannotNeedWhatOnlyAnotherProvides) {
+  EXPECT_THAT(KernelProblemsOf({Guest{.name = "plain"}},
+                               "//t:plain | no_nfs_client | e\n"),
+              ElementsAre("//t:plain | no_nfs_client: //test/env:kernel does "
+                          "not provide it"));
+}
+
+// A test on that kernel with no row for what the kernel is for would be listed
+// as fitting any environment.
+TEST(KernelTest, ATestOnTheOtherKernelNeedsTheRowOfWhatItAloneProvides) {
+  EXPECT_THAT(
+      KernelProblemsOf(
+          {Guest{.name = "no_nfs", .data = {"//test/env:kernel_no_nfs"}}}, ""),
+      ElementsAre("//t:no_nfs runs on //test/env:kernel_no_nfs, which "
+                  "provides no_nfs_client that the default kernel does not: "
+                  "add the row"));
+}
+
+TEST(KernelTest, ATestThatNamesTwoKernelsIsAProblem) {
+  EXPECT_THAT(
+      KernelProblemsOf(
+          {Guest{.name = "both",
+                 .data = {"//test/env:kernel", "//test/env:kernel_no_nfs"}}},
+          "//t:both | no_nfs_client | e\n"),
+      Contains(HasSubstr("names two kernels")));
+}
+
+// With no kernel, nothing is checked: that is a problem, not a pass.
+TEST(KernelTest, NoKernelIsAProblem) {
+  auto rules = guest_graph::ReadGraph(Guests({Guest{.name = "plain"}}));
+  EXPECT_THAT(test_needs::KernelProblems(rules, {}, {}),
+              ElementsAre("no kernel to check the guest tests against"));
+}
+
 // A rule that is not a guest test is in neither set.
 TEST(FitTest, ARuleThatIsNotAGuestTestIsInNeitherSet) {
   auto rules = guest_graph::ReadGraph(
@@ -1521,9 +1601,11 @@ TEST(FitTest, ATestThatNeedsASecondCpuDoesNotFit) {
 TEST(ShardTest, TheShardOfAnIdIsTheGuestsAwk) {
   std::optional<std::string> awk =
       dcfs::tools::TestVariable("XFSTESTS_SHARD_AWK");
-  std::optional<std::string> gawk = dcfs::tools::TestVariable("XFSTESTS_GAWK");
+  // The guest's awk is busybox's applet (guest/lib.sh GUEST_COMMANDS).
+  std::optional<std::string> busybox =
+      dcfs::tools::TestVariable("XFSTESTS_BUSYBOX");
   if (!awk.has_value()) FAIL() << "XFSTESTS_SHARD_AWK is not set";
-  if (!gawk.has_value()) FAIL() << "XFSTESTS_GAWK is not set";
+  if (!busybox.has_value()) FAIL() << "XFSTESTS_BUSYBOX is not set";
   fs::path dir =
       fs::path(dcfs::tools::RequiredVariable("TEST_TMPDIR")) / "shard";
   fs::create_directories(dir);
@@ -1535,7 +1617,8 @@ TEST(ShardTest, TheShardOfAnIdIsTheGuestsAwk) {
       ASSERT_GE(n, 1);
       ASSERT_LE(n, k);
       std::ofstream(dir / "ids") << id << "\n";
-      std::vector<std::string> argv = {*gawk,
+      std::vector<std::string> argv = {*busybox,
+                                       "awk",
                                        "-v",
                                        absl::StrCat("n=", n),
                                        "-v",
@@ -1546,9 +1629,9 @@ TEST(ShardTest, TheShardOfAnIdIsTheGuestsAwk) {
                                        *awk,
                                        (dir / "ids").string()};
       absl::StatusOr<dcfs::ProgramRun> run =
-          dcfs::RunProgram(*gawk, argv, dcfs::Capture::kStdout);
+          dcfs::RunProgram(*busybox, argv, dcfs::Capture::kStdout);
       ASSERT_THAT(run, absl_testing::IsOk());
-      ASSERT_EQ(run->wait_status, 0) << *gawk;
+      ASSERT_EQ(run->wait_status, 0) << *busybox;
       EXPECT_EQ(run->output, absl::StrCat(id, "\n")) << id << " k=" << k;
     }
   }
@@ -1682,6 +1765,42 @@ class RealTreeTest : public ::testing::Test {
 TEST_F(RealTreeTest, TheNeedsFileMatchesTheTree) {
   EXPECT_THAT(Problems(rules_, Slurp("TEST_NEEDS"), root_, XfstestsTests()),
               IsEmpty());
+}
+
+// The needs a kernel provides: those of the file of `need | why` rows that
+// qemu_kernel (third_party/linux/qemu_kernel.bzl) builds its configuration
+// from, which //test/env:kernel_provides and :kernel_no_nfs_provides name next
+// to the kernels, so that a kernel and its needs change together.
+std::set<std::string> ProvidedBy(std::string_view files_variable) {
+  std::set<std::string> provided;
+  std::optional<std::string> files = dcfs::tools::TestVariable(files_variable);
+  EXPECT_TRUE(files.has_value()) << files_variable;
+  for (std::string_view file : absl::StrSplit(files.value_or(""), ' ')) {
+    absl::StatusOr<std::string> text = dcfs::testonly::ReadFileToString(file);
+    EXPECT_THAT(text, absl_testing::IsOk()) << file;
+    for (std::string_view line : absl::StrSplit(text.value_or(""), '\n')) {
+      if (line.empty() || line.front() == '#') continue;
+      provided.insert(std::string(line.substr(0, line.find(" | "))));
+    }
+  }
+  return provided;
+}
+
+// Every guest test runs on a kernel that provides the needs of its rows: a
+// test whose kernel (qemu_cc_test's `kernel`) lacks one would fail only when
+// it runs, and a test on the kernel with no NFS has the row that says so.
+TEST_F(RealTreeTest, EveryGuestTestRunsOnAKernelThatProvidesItsNeeds) {
+  std::vector<std::string> problems;
+  std::vector<test_needs::Row> rows = ParseRows(Slurp("TEST_NEEDS"), &problems);
+  ASSERT_THAT(problems, IsEmpty());
+  std::vector<test_needs::Kernel> kernels = {
+      {.label = "//test/env:kernel", .provides = ProvidedBy("KERNEL_PROVIDES")},
+      {.label = "//test/env:kernel_no_nfs",
+       .provides = ProvidedBy("KERNEL_NO_NFS_PROVIDES")}};
+  EXPECT_THAT(test_needs::KernelProblems(rules_, rows, kernels), IsEmpty());
+  // The test the kernel with no NFS is for is on it, and declares why.
+  EXPECT_THAT(rules_.at("//tools:nfs_stock_trace_no_client_test").inputs,
+              Contains("//test/env:kernel_no_nfs"));
 }
 
 TEST_F(RealTreeTest, TheTlaTraceTestsAreGuestTests) {

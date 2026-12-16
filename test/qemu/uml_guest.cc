@@ -54,7 +54,8 @@ void Mount(std::string_view type, std::string_view target) {
   }
 }
 
-int Init(std::vector<std::string> args) {
+int Init(std::vector<std::string> args,
+         const std::vector<std::string> &environment) {
   // The runner fails a guest whose /init runs twice (the kernel restarted
   // itself: uml_verdict.h, kBootMarker). A line of its own, before any other.
   std::string_view marker = dcfs::uml::kBootMarker;
@@ -74,18 +75,22 @@ int Init(std::vector<std::string> args) {
     }
   }
   args[0] = "/init.qemu";
-  absl::Status status = dcfs::syscalls::execv("/init.qemu", args);
+  absl::Status status = dcfs::syscalls::execve("/init.qemu", args, environment);
   absl::FPrintF(stderr, "uml_guest: exec /init.qemu: %v\n", status);
   return 1;
 }
 
 }  // namespace
 
-int main(int argc, char **argv) {
+int main(int argc, char **argv, char **envp) {
   std::string_view name = argv[0];
   std::size_t slash = name.rfind('/');
   std::string_view base =
       slash == std::string_view::npos ? name : name.substr(slash + 1);
-  return base == "reboot" ? PowerOff()
-                          : Init(std::vector<std::string>(argv, argv + argc));
+  if (base == "reboot") return PowerOff();
+  // guest/init's finish() runs this by its path: the shell would run its own
+  // reboot applet (a restart of the UML kernel) for the name.
+  std::vector<std::string> environment = {"DCFS_REBOOT=/bin/reboot"};
+  for (; *envp != nullptr; ++envp) environment.emplace_back(*envp);
+  return Init(std::vector<std::string>(argv, argv + argc), environment);
 }

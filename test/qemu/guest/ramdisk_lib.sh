@@ -15,8 +15,8 @@
 # read differently.
 
 # The mkfs tools, their loader and libraries: the archive run-qemu.sh appended
-# (scripts/mkfstools.py). They are linked against musl, so they run through its
-# loader, as @alpine_fstools' wrappers run them on the host.
+# (scripts/mkfstools.py). They are linked against glibc, so they run through its
+# loader, as debian_tool runs them on the host.
 RAM_DISK_FSTOOLS=/opt/fstools
 
 # ram_disk_tmpfs DIR BYTES: a tmpfs on DIR (made if need be) that holds at most
@@ -32,8 +32,7 @@ ram_disk_tmpfs() {
 # ram_disk_file FILE BYTES: FILE as a sparse file of BYTES.
 ram_disk_file() {
 	truncate -s "$2" "$1" || {
-		echo "ramdisk_lib: cannot make $1 a sparse file of $2 bytes" >&2
-		return 1
+		echo "ramdisk_lib: cannot make $1 a sparse file of $2 bytes" >&2; return 1
 	}
 }
 
@@ -52,22 +51,24 @@ ram_disk_attach() {
 # device that does not read as zeros after a discard, and with ext4 loaded
 # leave the inode tables to the kernel's ext4lazyinit thread, which zeroes them
 # after every mount: writes nothing in the test asked for.
-ram_disk_mkfs() {
-	rd_ld="$RAM_DISK_FSTOOLS/lib/ld-musl-x86_64.so.1"
-	rd_libs="$RAM_DISK_FSTOOLS/usr/lib:$RAM_DISK_FSTOOLS/lib"
+ram_disk_mkfs() (
+	# A subshell, run from /opt/fstools/usr, so that the paths are short.
+	cd "$RAM_DISK_FSTOOLS/usr" || exit 1; rd_l=lib/x86_64-linux-gnu
+	rd="$rd_l/ld-linux-x86-64.so.2 --library-path $rd_l:lib"
 	case "$1" in
-	ext4)
-		env MKE2FS_CONFIG="$RAM_DISK_FSTOOLS/etc/mke2fs.conf" "$rd_ld" \
-			--library-path "$rd_libs" "$RAM_DISK_FSTOOLS/sbin/mke2fs" -q -F -t ext4 "$2"
-		;;
-	xfs) "$rd_ld" --library-path "$rd_libs" "$RAM_DISK_FSTOOLS/sbin/mkfs.xfs" -q -f "$2" ;;
-	btrfs) "$rd_ld" --library-path "$rd_libs" "$RAM_DISK_FSTOOLS/sbin/mkfs.btrfs" -q -f "$2" ;;
+	ext4) MKE2FS_CONFIG=../etc/mke2fs.conf $rd sbin/mke2fs -q -F -t ext4 "$2" ;;
+	# dcfs_xfs_mkfs=, the comma list of the command line (xfs_mkfs_options.bzl)
+	xfs) xo=$(sed -n 's/.*dcfs_xfs_mkfs=\([^ ]*\).*/\1/p' /proc/cmdline)
+		: "${xo:?no dcfs_xfs_mkfs= word on the command line}"
+		# shellcheck disable=SC2046 # the commas are the separators
+		$rd sbin/mkfs.xfs -q -f $(echo "$xo" | tr , ' ') "$2" ;;
+	btrfs) $rd sbin/mkfs.btrfs -q -f "$2" ;;
 	*)
 		echo "ramdisk_lib: unknown fstype '$1'" >&2
-		return 1
+		exit 1
 		;;
 	esac
-}
+)
 
 # ram_disks_make SPECS: SPECS is dcfs_ramdisks='s value, comma-separated
 # <device>:<fstype>:<bytes>. Makes each: a sparse file in a tmpfs that holds

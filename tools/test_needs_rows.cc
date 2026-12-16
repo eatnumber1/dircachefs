@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
@@ -74,6 +75,72 @@ uint32_t NameHash(std::string_view name) {
 
 int ShardOf(std::string_view name, int k) {
   return static_cast<int>(NameHash(name) % static_cast<uint32_t>(k)) + 1;
+}
+
+namespace {
+
+// The kernel a guest test runs on: the one it names among its inputs, else
+// the first. Two named are a problem.
+const Kernel &KernelOf(const std::string &label, const guest_graph::Rule &rule,
+                       const std::vector<Kernel> &kernels,
+                       std::vector<std::string> &problems) {
+  const Kernel *on = nullptr;
+  for (const Kernel &kernel : kernels) {
+    if (!absl::c_linear_search(rule.inputs, kernel.label)) continue;
+    if (on != nullptr) {
+      problems.push_back(absl::StrCat(label, " names two kernels: ", on->label,
+                                      " and ", kernel.label));
+    }
+    on = &kernel;
+  }
+  return on != nullptr ? *on : kernels.front();
+}
+
+// The needs `mine` of a test on `on`: each that some kernel provides is
+// provided by it, and it has a row for each that `on` provides and the first
+// kernel does not.
+void NeedsAgainstKernel(const std::string &label,
+                        const std::set<std::string> &mine, const Kernel &on,
+                        const std::vector<Kernel> &kernels,
+                        const std::set<std::string> &any,
+                        std::vector<std::string> &problems) {
+  for (const std::string &need : mine) {
+    if (any.contains(need) && !on.provides.contains(need)) {
+      problems.push_back(absl::StrCat(label, " | ", need, ": ", on.label,
+                                      " does not provide it"));
+    }
+  }
+  for (const std::string &need : on.provides) {
+    if (!kernels.front().provides.contains(need) && !mine.contains(need)) {
+      problems.push_back(
+          absl::StrCat(label, " runs on ", on.label, ", which provides ", need,
+                       " that the default kernel does not: add the row"));
+    }
+  }
+}
+
+}  // namespace
+
+std::vector<std::string> KernelProblems(
+    const std::map<std::string, guest_graph::Rule> &rules,
+    const std::vector<Row> &rows, const std::vector<Kernel> &kernels) {
+  std::vector<std::string> problems;
+  if (kernels.empty()) {
+    problems.emplace_back("no kernel to check the guest tests against");
+    return problems;
+  }
+  std::set<std::string> any;
+  for (const Kernel &kernel : kernels) {
+    any.insert(kernel.provides.begin(), kernel.provides.end());
+  }
+  std::map<std::string, std::set<std::string>> needs;
+  for (const Row &row : rows) needs[row.label].insert(row.need);
+  for (const auto &[label, rule] : rules) {
+    if (!guest_graph::IsGuestTest(rule)) continue;
+    const Kernel &on = KernelOf(label, rule, kernels, problems);
+    NeedsAgainstKernel(label, needs[label], on, kernels, any, problems);
+  }
+  return problems;
 }
 
 std::set<std::string> FitsAsItIs(

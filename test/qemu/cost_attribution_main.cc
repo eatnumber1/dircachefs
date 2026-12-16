@@ -299,8 +299,14 @@ absl::Status AddKprobes(TracingState &state) {
        {"file_open security_file_open", "bio_queue blk_cgroup_bio_start",
         "vfs_read_entry vfs_read", "vfs_write_entry vfs_write",
         "vfs_readv_entry vfs_readv", "vfs_writev_entry vfs_writev"}) {
+    // Documentation/trace/ftrace.rst, "error_log": why the kernel refused a
+    // probe definition.
     RETURN_IF_ERROR(Write(absl::StrCat(kTracing, "/kprobe_events"),
-                          absl::StrCat("p:dcfs_cost/", definition), O_APPEND));
+                          absl::StrCat("p:dcfs_cost/", definition), O_APPEND))
+        << " error_log: "
+        << dcfs::testonly::ReadFileToString(
+               absl::StrCat(kTracing, "/error_log"))
+               .value_or("(none)");
     state.probes.emplace_back(definition.substr(0, definition.find(' ')));
   }
   for (std::string_view definition :
@@ -323,11 +329,12 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
   RETURN_IF_ERROR(
       dcfs::backing::Mount("tracefs", kTracing, "tracefs", 0, nullptr));
   state.mounted = true;
+  // The guest kernels are built with everything in (CONFIG_EXT4_FS=y), so
+  // ext4_io_end is in vmlinux's BTF: no module has a split BTF to read
+  // (Documentation/bpf/btf.rst, "kernel module BTF").
   ASSIGN_OR_RETURN(auto btf,
                    dcfs::testonly::ReadFileToString("/sys/kernel/btf/vmlinux"));
-  ASSIGN_OR_RETURN(auto module_btf,
-                   dcfs::testonly::ReadFileToString("/sys/kernel/btf/ext4"));
-  ASSIGN_OR_RETURN(auto layout, dcfs::cost::ReadLayout(module_btf, btf));
+  ASSIGN_OR_RETURN(auto layout, dcfs::cost::ReadLayout(btf));
   CostConfig config = {};
   if (!absl::SimpleAtoi(cgroup, &config.cgroup)) {
     return dcfs::InvalidArgumentErrorBuilder() << "invalid cgroup id";

@@ -80,9 +80,8 @@ TEST(GuestMarginTest, EveryGuestHasRoomForWhatItUnpacks) {
 
 // The overheads were measured on one kernel series: a new series needs them
 // measured again, and the cached verdict of this test must not outlive it. A
-// new build inside the series (6.18.68 after 6.18.67) is taken as it comes
-// (third_party/alpine/README.md, "The pin is the branch"): the overheads of
-// 6.18.67 and 6.18.68 were measured equal to within a page.
+// new patch release inside the series (test/env/kernel.bzl) is measured equal
+// to within a page, as 6.18.67 and 6.18.68 were.
 TEST(GuestMarginTest, TheKernelIsTheSeriesTheOverheadsWereMeasuredOn) {
   std::string config =
       ReadFile(testonly::TestEnvironmentValue("GUEST_MARGIN_KERNEL_CONFIG"));

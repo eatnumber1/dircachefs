@@ -199,6 +199,14 @@ std::optional<char> RootfsLetter(const std::vector<Disk> &disks,
   return static_cast<char>(highest + 1);
 }
 
+std::string XfsOptionsRefusal(const Disk &disk,
+                              std::string_view mkfs_xfs_options) {
+  if (disk.fstype == "xfs" && mkfs_xfs_options.empty()) {
+    return "an xfs disk needs --mkfs-xfs-options (xfs_mkfs_options.bzl)";
+  }
+  return "";
+}
+
 std::string ShellOptionsRefusal(bool has_script, bool has_rootfs,
                                 bool has_append) {
   if (!has_script && (has_rootfs || has_append)) {
