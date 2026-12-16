@@ -14,7 +14,7 @@ load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 
 # The kernels of the series we build: each kernel facts test runs on these,
 # unless it names its own.
-SERIES = ["6_18", "6_12"]
+SERIES = ["6_18", "6_12", "latest"]
 
 def kernel_facts_test(name, size, kernels = SERIES, **kwargs):
     """Declares `name` and its variants on the other kernels of `kernels`.

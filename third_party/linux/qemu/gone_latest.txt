@@ -1,0 +1,6 @@
+# The options of test/qemu/need_kernel_config.txt that the Kconfig of the
+# latest kernel (qemu_latest) no longer has, with the reason, as `CONFIG_X |
+# why`. The fragment of that kernel leaves them out and its config test
+# requires them absent. When the default kernel moves past them, they move
+# into the table's rows and this file shrinks.
+CONFIG_NFS_V4_1 | Linux 7.0 and later: 7537db24806f "NFS: Merge CONFIG_NFS_V4_1 with CONFIG_NFS_V4" made NFSv4.1 always part of CONFIG_NFS_V4 (fs/nfs/Kconfig has no NFS_V4_1; NFS_V4_2 depends on NFS_V4 alone)

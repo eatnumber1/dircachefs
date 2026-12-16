@@ -225,6 +225,22 @@ TEST(ExpectedTest, IsTheBaselineTheNeedsAndTheRunnerSortedOnceEach) {
                           Y("CONFIG_D"), Y("CONFIG_INET"), Y("CONFIG_RUN")));
 }
 
+TEST(ExpectedTest, AnOptionTheKernelNoLongerHasIsLeftOut) {
+  Table table = ParseOrDie(kTable);
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<Setting> settings,
+      Expected(table, {"module_y", "module_x"}, {}, {"CONFIG_C"}));
+  EXPECT_THAT(settings, ElementsAre(Y("CONFIG_A"), Y("CONFIG_B"), Y("CONFIG_D"),
+                                    Y("CONFIG_INET")));
+}
+
+TEST(ExpectedTest, AnOptionNoSourceListsCannotBeLeftOut) {
+  Table table = ParseOrDie(kTable);
+  EXPECT_THAT(
+      Expected(table, {"module_y"}, {}, {"CONFIG_NOPE"}),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("CONFIG_NOPE")));
+}
+
 TEST(ExpectedTest, ANeedNotProvidedContributesNothing) {
   Table table = ParseOrDie(kTable);
   ASSERT_OK_AND_ASSIGN(std::vector<Setting> settings, Expected(table, {}, {}));

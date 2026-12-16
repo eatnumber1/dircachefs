@@ -83,12 +83,32 @@ TEST(QemuKernelConfigTest, TheBuiltConfigHasEveryProvidedOption) {
       absl::StrCat("--runner=", PathFromEnv("RUNNER_CONFIG")),
       absl::StrCat("--provides_file=", PathFromEnv("PROVIDES_FILE")),
       absl::StrCat("--check=", PathFromEnv("KERNEL_CONFIG"))};
+  if (!Env("GONE").empty()) {
+    args.push_back(absl::StrCat("--gone=", PathFromEnv("GONE")));
+  }
   absl::StatusOr<dcfs::script_test::Outcome> outcome =
       dcfs::script_test::RunScript(PathFromEnv("NEED_FRAGMENT"), args);
   ASSERT_THAT(outcome, ::absl_testing::IsOk());
   // The output is one line for each option the config lacks.
   EXPECT_EQ(outcome->output, "");
   EXPECT_EQ(outcome->exit_code, 0);
+}
+
+// The options of the kernel's gone file (GONE) are the ones its Kconfig no
+// longer has: the built .config names none of them, so the list cannot go
+// stale when a release brings one back.
+TEST(QemuKernelConfigTest, NoGoneOptionIsInTheBuiltConfig) {
+  if (Env("GONE").empty()) GTEST_SKIP() << "the kernel has no gone file";
+  std::string config = ReadOrFail(PathFromEnv("KERNEL_CONFIG"));
+  std::vector<std::string> present;
+  for (std::string_view row : Rows(ReadOrFail(PathFromEnv("GONE")))) {
+    std::string name(absl::StripAsciiWhitespace(row.substr(0, row.find('|'))));
+    if (absl::StrContains(config, absl::StrCat(name, "=")) ||
+        absl::StrContains(config, absl::StrCat("# ", name, " is not set"))) {
+      present.push_back(name);
+    }
+  }
+  EXPECT_THAT(present, IsEmpty()) << "the config names these: drop them";
 }
 
 TEST(QemuKernelConfigTest, EveryExceptionHasAReason) {

@@ -4,7 +4,7 @@
 //
 //   need_fragment --table=need_kernel_config.txt [--runner=runner.config]
 //       [--provides=need,need...] [--provides_file=uml_provides.txt]
-//       [--check=.config]
+//       [--gone=gone.txt] [--check=.config]
 //
 // The fragment goes to standard output; with --check each option the config
 // lacks is a line of standard error and the status 1. 2: bad usage or input.
@@ -34,6 +34,9 @@ ABSL_FLAG(std::string, provides, "",
           "The needs the kernel provides, with ','.");
 ABSL_FLAG(std::string, provides_file, "",
           "A file of `need | why` rows whose needs the kernel provides.");
+ABSL_FLAG(std::string, gone, "",
+          "A file of `CONFIG_X | why` rows: options the kernel's Kconfig no "
+          "longer has, left out of the fragment and the check.");
 ABSL_FLAG(std::string, check, "", "A .config to check, instead of writing.");
 // NOLINTEND(misc-use-internal-linkage)
 
@@ -70,8 +73,11 @@ absl::StatusOr<int> Run() {
        absl::StrSplit(absl::GetFlag(FLAGS_provides), ',', absl::SkipEmpty())) {
     provides.emplace_back(need);
   }
+  ASSIGN_OR_RETURN(std::string gone_text,
+                   ReadFlagFile(absl::GetFlag(FLAGS_gone)));
+  ASSIGN_OR_RETURN(std::vector<std::string> gone, nf::ParseNeedList(gone_text));
   ASSIGN_OR_RETURN(std::vector<nf::Setting> settings,
-                   nf::Expected(table, provides, runner));
+                   nf::Expected(table, provides, runner, gone));
   if (absl::GetFlag(FLAGS_check).empty()) {
     absl::FPrintF(stdout, "%s", nf::Fragment(settings));
     return 0;

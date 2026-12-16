@@ -34,6 +34,35 @@ the reason and the need that provides it.
 `CONFIG_DM_DUST` is the one option we gave up (Phase 11 uses dm-error and
 dm-flakey).
 
+## Moving the latest kernel
+
+`//third_party/linux:qemu_latest` is built from `@linux_latest_tarball`: the
+newest stable release of kernel.org (not a long-term series, not a release
+candidate), so the weekly kernel-facts suites see what the next series
+changes before the default kernel moves to it. To bump it:
+
+1. Read `https://www.kernel.org/releases.json`: `latest_stable` is the
+   release. Take the sha256 of its tarball from the `sha256sums.asc` of its
+   directory on cdn.kernel.org, download the tarball and check that it
+   matches.
+2. Change the `http_file` in `MODULE.bazel` (file name, URL, sha256) and
+   `release` of `qemu_latest` in `BUILD.bazel`; a `release` that is not
+   three numbers (`7.4-rc7`) fails the build (`qemu_kernel.bzl`).
+3. Build `:qemu_latest_config_test` and `:qemu_boot_test_latest`. Kconfig
+   moves between series: an option of the need table that the release no
+   longer has goes in `qemu/gone_latest.txt` (the fragment leaves it out and
+   the config test requires it absent), a `required_options.txt` option it
+   no longer gets goes in `qemu/required_exceptions_latest.txt`, each with
+   its Kconfig citation. Never loosen a check.
+4. Run the weekly suites (`//test/qemu:kernel_facts_suite_*`). A fact that
+   differs is a finding: a version-specific need, or a test that says what
+   each kernel does (`kernel_facts_btrfs_dio_test.cc`), never a loosened
+   test.
+
+Measured 2026-12-16: 7.3.9 (kernel.org `latest_stable`) builds and boots.
+Linux 7.0 is no longer maintained: kernel.org's releases.json lists no 7.0.y
+and its last release is 7.0.14 (2026-06-27).
+
 ## Kernel matrix (not yet)
 
 Testing the minimum supported kernel (6.9) as well would need a kernel with

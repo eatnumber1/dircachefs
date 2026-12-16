@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // What an O_DIRECT write to a btrfs file does to its ordered extents, pinned
-// (docs/plan/notes/F1417-odirect-btrfs.md): a checksummed file's write is done
-// buffered, so the ordered extent it adds is a non-DIRECT one, and a NOCOW
-// file's write is done direct. That is step 1 of the chain, the flags at add,
+// (docs/plan/notes/F1417-odirect-btrfs.md): before Linux 7.3 a checksummed
+// file's write is done buffered, so the ordered extent it adds is a
+// non-DIRECT one (from 7.3 it is a DIRECT one, below), and a NOCOW file's
+// write is done direct. That is step 1 of the chain, the flags at add,
 // and the only step the tests below check. Step 2, that the non-DIRECT
 // extent completes in a workqueue after the write has returned, and step 3,
 // that an O_DIRECT read meeting such an extent still live refuses direct I/O
@@ -36,19 +37,23 @@
 #include <linux/fs.h>
 #include <linux/magic.h>
 #include <sys/statfs.h>
+#include <sys/utsname.h>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/match.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
@@ -133,6 +138,20 @@ absl::StatusOr<std::string> EventFlags(std::string_view line) {
   return std::string(line.substr(at, end - at));
 }
 
+// Whether a kernel of release `release` (uname's) is Linux 7.3 or later,
+// where e9b7b9d9e78e (v7.3-rc1) is.
+bool BouncesChecksummedDirectWrites(std::string_view release) {
+  constexpr int kMajor = 7;
+  constexpr int kMinor = 3;
+  std::vector<std::string_view> parts =
+      absl::StrSplit(release, absl::ByAnyChar(".-"));
+  int major = 0;
+  int minor = 0;
+  return parts.size() >= 2 && absl::SimpleAtoi(parts[0], &major) &&
+         absl::SimpleAtoi(parts[1], &minor) &&
+         (major > kMajor || (major == kMajor && minor >= kMinor));
+}
+
 // The file's inode as the event names it: insert_ordered_extent traces
 // btrfs_ino, which is the object id stat(2) reports for a regular file
 // (fs/btrfs/ordered-data.c:insert_ordered_extent, fs/btrfs/btrfs_inode.h,
@@ -173,15 +192,15 @@ class BtrfsDioFactsTest : public ::testing::Test {
   OrderedExtentEvents events_;
 };
 
-// An O_DIRECT write to a checksummed file (the default) is done buffered:
-// fs/btrfs/direct-io.c:btrfs_direct_write sends it to its buffered: path for
-// an inode without BTRFS_INODE_NODATASUM (since commit 968f19c5b1b7, Linux
-// v6.15-rc1), and the writeback of that buffered write adds the ordered
-// extent (fs/btrfs/inode.c:cow_file_range) without BTRFS_ORDERED_DIRECT. A
-// kernel that did the write direct would add one with it
-// (fs/btrfs/direct-io.c:btrfs_create_dio_extent).
-TEST_F(BtrfsDioFactsTest,
-       ADirectWriteToAChecksummedFileAddsANonDirectOrderedExtent) {
+// An O_DIRECT write to a checksummed file (the default) is done buffered
+// before Linux 7.3 (fs/btrfs/direct-io.c:btrfs_direct_write, since
+// 968f19c5b1b7, v6.15-rc1): the writeback adds the ordered extent
+// (fs/btrfs/inode.c:cow_file_range) without BTRFS_ORDERED_DIRECT. From 7.3
+// the write is direct, bounced for its checksum (e9b7b9d9e78e, v7.3-rc1), and
+// the extent has it (btrfs_create_dio_extent; measured on 7.3.9:
+// "REGULAR|DIRECT"). The kernel is told apart by its release, as
+// kernel_facts_btrfs_drop_caches_test does.
+TEST_F(BtrfsDioFactsTest, AChecksummedFilesDirectWriteAddsWhatItsKernelDoes) {
   constexpr std::string_view kName = "checksummed";
   std::string path = absl::StrCat(TestTmp(), "/", kName);
   ASSERT_OK_AND_ASSIGN(
@@ -196,7 +215,13 @@ TEST_F(BtrfsDioFactsTest,
   ASSERT_OK_AND_ASSIGN(std::string line, events_.NextAdd(ino, 0));
   ASSERT_OK_AND_ASSIGN(std::string flags, EventFlags(line));
   EXPECT_THAT(flags, HasSubstr("REGULAR"));
-  EXPECT_THAT(flags, ::testing::Not(HasSubstr("DIRECT"))) << line;
+  ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
+  if (BouncesChecksummedDirectWrites(uts.release)) {
+    EXPECT_THAT(flags, HasSubstr("DIRECT")) << uts.release << ": " << line;
+  } else {
+    EXPECT_THAT(flags, ::testing::Not(HasSubstr("DIRECT")))
+        << uts.release << ": " << line;
+  }
 }
 
 // A NOCOW file's O_DIRECT write is done direct: FS_NOCOW_FL on an empty

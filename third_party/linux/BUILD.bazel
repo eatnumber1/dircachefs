@@ -102,6 +102,26 @@ qemu_kernel(
     visibility = ["//visibility:public"],
 )
 
+# The newest stable kernel (README.md, "Moving the latest kernel"): the needs
+# of qemu_6_18, whose kernel-version facts hold from 6.18 on.
+qemu_kernel(
+    name = "qemu_latest",
+    exceptions = [
+        "qemu/required_exceptions.txt",
+        "qemu/required_exceptions_latest.txt",
+    ],
+    provides = [
+        "qemu/provides.txt",
+        "qemu/provides_6_18.txt",
+        "qemu/provides_nfs.txt",
+    ],
+    boot_test = "qemu_boot_test_latest",
+    gone = "qemu/gone_latest.txt",
+    release = "7.3.9",
+    tarball = "@linux_latest_tarball//file",
+    visibility = ["//visibility:public"],
+)
+
 # Our C++ here, for //tools:raw_syscalls_test.
 filegroup(
     name = "all_cxx_sources",

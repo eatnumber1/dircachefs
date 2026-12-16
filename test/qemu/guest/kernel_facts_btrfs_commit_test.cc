@@ -151,13 +151,18 @@ class CommitEvents {
   std::string pending_;
 };
 
-// The generation an event line ends with: "... gen=N"
-// (include/trace/events/btrfs.h:btrfs_transaction_commit).
+// The generation of an event line: "... gen=N", the end of the line before
+// Linux 7.2 and followed by " in_fsync=I state=S(NAME)" from it on
+// (889ad3845a8c "btrfs: tracepoints: add in_fsync field to transaction commit
+// event", v7.2-rc1; include/trace/events/btrfs.h:btrfs_transaction_commit).
 absl::StatusOr<uint64_t> EventGeneration(std::string_view line) {
   size_t at = line.rfind(kGenerationKey);
   uint64_t generation = 0;
+  std::string_view rest = at == std::string_view::npos
+                              ? std::string_view()
+                              : line.substr(at + kGenerationKey.size());
   if (at == std::string_view::npos ||
-      !absl::SimpleAtoi(line.substr(at + kGenerationKey.size()), &generation)) {
+      !absl::SimpleAtoi(rest.substr(0, rest.find(' ')), &generation)) {
     return absl::InternalError(absl::StrCat("no generation in: ", line));
   }
   return generation;

@@ -962,3 +962,15 @@ http_file(
     sha256 = "9996dbb27157f37ead16b49d64fef540a5a49e87165aeb129dd088d1dfc18f3a",
     urls = ["https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.122.tar.xz"],
 )
+
+# The kernel.org release the newest QEMU guest kernel is built from
+# (third_party/linux/README.md, "Moving the latest kernel"): the newest stable
+# release of kernel.org's releases.json, never a release candidate. Its
+# sha256 is the one of the v7.x directory's sha256sums.asc, and matches the
+# downloaded tarball (2026-12-16).
+http_file(
+    name = "linux_latest_tarball",
+    downloaded_file_path = "linux-7.3.9.tar.xz",
+    sha256 = "0b4e36affa68dcfe85fee4575e1760060fbf5d47b1794d63f9509c1a5dcc34ae",
+    urls = ["https://cdn.kernel.org/pub/linux/kernel/v7.x/linux-7.3.9.tar.xz"],
+)

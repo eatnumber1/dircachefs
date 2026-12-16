@@ -15,6 +15,7 @@ def kernel_fragment(
         provides = [],
         provides_file = None,
         runner = None,
+        gone = None,
         visibility = None):
     """Defines the fragment `name.config` of a kernel.
 
@@ -24,6 +25,8 @@ def kernel_fragment(
       provides_file: label of a file of `need | why` rows (uml_provides.txt)
         whose needs the kernel provides as well.
       runner: label of the runner's options (CONFIG_X=y lines), or None.
+      gone: label of a file of `CONFIG_X | why` rows: options the kernel's
+        Kconfig no longer has, which the fragment leaves out, or None.
       visibility: of the target.
     """
     srcs = [NEED_TABLE]
@@ -37,6 +40,9 @@ def kernel_fragment(
     if runner:
         srcs.append(runner)
         flags.append("--runner=$(location %s)" % runner)
+    if gone:
+        srcs.append(gone)
+        flags.append("--gone=$(location %s)" % gone)
     native.genrule(
         name = name,
         srcs = srcs,

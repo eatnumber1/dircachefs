@@ -2033,6 +2033,7 @@ TEST_F(RealTreeTest, EveryKernelOfTheListHasItsNeeds) {
     labels.push_back(kernel.label);
   }
   EXPECT_THAT(labels, ::testing::IsSupersetOf({"//test/env:kernel_6_12",
+                                               "//test/env:kernel_latest",
                                                "//test/env:kernel_no_nfs"}));
 }
 
@@ -2046,6 +2047,7 @@ TEST_F(RealTreeTest, EveryKernelFactsTestHasAVariantOnEverySeriesItCanRunOn) {
       test_needs::VariantProblems(rules_, rows, RealKernels(), "kernel_facts_"),
       IsEmpty());
   EXPECT_TRUE(rules_.contains("//test/qemu:kernel_facts_test_ext4_6_12"));
+  EXPECT_TRUE(rules_.contains("//test/qemu:kernel_facts_test_ext4_latest"));
 }
 
 // Every guest test runs on a kernel that provides the needs of its rows: a

@@ -220,7 +220,7 @@ absl::StatusOr<std::vector<Setting>> ParseRunner(std::string_view text) {
 
 absl::StatusOr<std::vector<Setting>> Expected(
     const Table &table, const std::vector<std::string> &provides,
-    const std::vector<Setting> &runner) {
+    const std::vector<Setting> &runner, const std::vector<std::string> &gone) {
   auto baseline = table.find(kBaseline);
   if (baseline == table.end()) {
     return NotFoundErrorBuilder() << "the table has no baseline row";
@@ -239,7 +239,17 @@ absl::StatusOr<std::vector<Setting>> Expected(
     }
     sources.push_back(&row->second);
   }
-  return Merge(sources);
+  ASSIGN_OR_RETURN(std::vector<Setting> merged, Merge(sources));
+  for (const std::string &name : gone) {
+    size_t before = merged.size();
+    std::erase_if(merged,
+                  [&](const Setting &setting) { return setting.name == name; });
+    if (merged.size() == before) {
+      return InvalidArgumentErrorBuilder()
+             << name << " is listed as gone, and no source lists it";
+    }
+  }
+  return merged;
 }
 
 std::string Fragment(const std::vector<Setting> &settings) {

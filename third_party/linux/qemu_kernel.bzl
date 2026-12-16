@@ -102,6 +102,7 @@ def qemu_kernel(
         boot_test,
         provides,
         exceptions,
+        gone = None,
         visibility = None):
     """Defines the kernel `name`, its configuration check and its boot test.
 
@@ -115,8 +116,16 @@ def qemu_kernel(
       exceptions: labels of files of `CONFIG_X | why` rows
         (qemu/required_exceptions.txt): the options of required_options.txt
         the kernel does not have.
+      gone: label of a file of `CONFIG_X | why` rows (qemu/gone_latest.txt):
+        options of the need table that the kernel's Kconfig no longer has,
+        because the series made the feature always on. The fragment leaves
+        them out and the config check requires them absent.
       visibility: of the kernel's targets.
     """
+    parts = release.split(".")
+    if len(parts) != 3 or not all([part.isdigit() for part in parts]):
+        fail("release %r of %s is not a stable MAJOR.MINOR.PATCH release" %
+             (release, name))
     all_provides = name + "_provides.txt"
     native.genrule(
         name = name + "_provides",
@@ -129,6 +138,7 @@ def qemu_kernel(
         name = name + "_fragment",
         provides_file = ":" + all_provides,
         runner = "qemu/runner.config",
+        gone = gone,
     )
     linux_kernel(
         name = name,
@@ -179,9 +189,10 @@ def qemu_kernel(
             "required_options.txt",
             "qemu/runner.config",
             NEED_TABLE,
-        ] + exceptions,
+        ] + exceptions + ([gone] if gone else []),
         env = {
             "EXCEPTIONS": " ".join(["$(rootpath %s)" % e for e in exceptions]),
+            "GONE": "$(rootpath %s)" % gone if gone else "",
             "KERNEL_CONFIG": "$(rootpath :%s_config)" % name,
             "NEED_FRAGMENT": "$(rootpath :need_fragment)",
             "NEED_TABLE": "$(rootpath %s)" % NEED_TABLE,

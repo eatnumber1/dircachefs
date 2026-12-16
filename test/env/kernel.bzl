@@ -20,6 +20,7 @@ KERNEL_RELEASE = "6.18.68"
 KERNELS = {
     "6_18": "qemu_6_18",
     "6_12": "qemu_6_12",
+    "latest": "qemu_latest",
     "no_nfs": "qemu_6_18_no_nfs",
     "failslab": "qemu_6_18_failslab",
 }

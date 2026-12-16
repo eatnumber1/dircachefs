@@ -50,10 +50,13 @@ absl::StatusOr<std::vector<Setting>> ParseRunner(std::string_view text);
 // What a kernel that provides `provides` needs, sorted by name and each once:
 // the `baseline` row, those needs' rows and `runner`. An error for a need the
 // table lacks, `baseline` among `provides`, or an option two sources give
-// different values.
+// different values. `gone` names options the kernel's Kconfig no longer has
+// (a series that made a feature always on): they are left out, and one that no
+// source lists is an error, so that the list cannot outlive its row.
 absl::StatusOr<std::vector<Setting>> Expected(
     const Table &table, const std::vector<std::string> &provides,
-    const std::vector<Setting> &runner);
+    const std::vector<Setting> &runner,
+    const std::vector<std::string> &gone = {});
 
 // The fragment's text: a comment line and one `CONFIG_X=v` line for each of
 // `settings`.

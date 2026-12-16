@@ -2612,7 +2612,8 @@ kernel_facts_test(
 
 # What an O_DIRECT write to a btrfs file does to its ordered extents
 # (guest/kernel_facts_btrfs_dio_test.cc): a checksummed file's write is done
-# buffered (a non-DIRECT ordered extent) and a NOCOW file's is done direct.
+# buffered (a non-DIRECT ordered extent) before Linux 7.3 and direct from it,
+# and a NOCOW file's is done direct.
 # Part of the weekly kernel facts (.github/workflows/ci.yml), as the targets
 # above are.
 cc_library(
@@ -2745,7 +2746,7 @@ kernel_facts_test(
     name = "kernel_facts_btrfs_subvol_test",
     # Only the kernels that provide the rows of the test (test_needs.txt):
     # 6.12's drop_caches leaves btrfs metadata in memory.
-    kernels = ["6_18"],
+    kernels = ["6_18", "latest"],
     size = "small",
     srcs = [],
     # vdc: the btrfs SubvolRemountFactsTest mounts and unmounts itself.

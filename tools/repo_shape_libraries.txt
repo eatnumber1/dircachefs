@@ -114,6 +114,7 @@ repository:llvm_zlib | - | outside | an empty stub for the zlib-ng the LLVM over
 repository:llvm_zstd | - | outside | an empty stub for the zstd the LLVM overlay names; the llvm_library transition switches it off
 repository:linux_6_12_tarball | - | outside | the kernel of the 6.12 QEMU guest, built by Bazel, not linked
 repository:linux_6_18_tarball | - | outside | the kernel the UML guest boots, built by Bazel, not linked
+repository:linux_latest_tarball | - | outside | the kernel of the newest QEMU guest, built by Bazel, not linked
 repository:ltp | ltp | linked | lib/ is built as a cc_library and linked into the 29 lock-case test binaries
 repository:pandoc | - | outside | a host tool
 repository:pfm | - | outside | an empty stub for the libpfm the LLVM overlay names; the llvm_library transition switches it off
