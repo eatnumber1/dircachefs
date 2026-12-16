@@ -5,7 +5,7 @@
 # initramfs behind (which Bazel then cached). Two checks:
 #
 #   - the initramfs is built with the pinned busybox's own cpio applet: with
-#     every host tool but cpio on PATH, both modes succeed and the archive
+#     only the declared host tools (no cpio) on PATH, both modes succeed and the archive
 #     lists the files that belong in it;
 #   - a failing cpio fails the script: with a fake busybox whose cpio exits 1
 #     the script exits nonzero and leaves no output file.
@@ -33,26 +33,21 @@ fail() {
 	exit 1
 }
 
-# A PATH with the tools mkinitramfs.sh uses, and no cpio.
-mkdir "$WORK/tools"
-for t in mktemp rm mkdir cp ln chmod find gzip dirname basename cat sed dd grep; do
-	p=$(command -v "$t") || fail "host has no $t"
-	ln -s "$p" "$WORK/tools/$t"
-done
-if PATH="$WORK/tools" command -v cpio >/dev/null 2>&1; then
-	fail "cpio is still on the restricted PATH"
+# The PATH is the host tools, which have no cpio.
+if [ -e "$PATH/cpio" ]; then
+	fail "cpio is on the host tools"
 fi
 
 # Inputs: a non-ELF "binary" (nothing to copy), an init, a guest script.
 : >"$WORK/init"
 : >"$WORK/cost_lib.sh"
-printf '#!/bin/sh\n' >"$WORK/testbin"
-printf '#!/bin/sh\n' >"$WORK/names.sh"
+printf '#!%s/sh\n' "$PATH" >"$WORK/testbin"
+printf '#!%s/sh\n' "$PATH" >"$WORK/names.sh"
 
 # Fake busybox: its cpio fails.
-cat >"$WORK/fake-busybox" <<'E'
-#!/bin/sh
-case "${1:-}" in
+cat >"$WORK/fake-busybox" <<E
+#!$PATH/sh
+case "\${1:-}" in
 cpio) echo "fake cpio: boom" >&2; exit 1 ;;
 esac
 exit 0
@@ -73,14 +68,14 @@ want() { # <archive> <name>
 run_unit() { # <busybox> <out>
 	rm -f "$WORK/busybox"
 	cp "$1" "$WORK/busybox" || return 1
-	(cd "$WORK" && rm -f rel.cpio.gz && PATH="$WORK/tools" "$SH" "$MKINITRAMFS" --unit \
+	(cd "$WORK" && rm -f rel.cpio.gz && "$SH" "$MKINITRAMFS" --unit \
 		rel.cpio.gz ./busybox "$WORK/init" "$WORK/cost_lib.sh" "$WORK/testbin" - "" && mv rel.cpio.gz "$2")
 }
 
 run_e2e() { # <busybox> <out>
 	rm -f "$WORK/busybox"
 	cp "$1" "$WORK/busybox" || return 1
-	(cd "$WORK" && rm -f rel.cpio.gz && PATH="$WORK/tools" "$SH" "$MKINITRAMFS" \
+	(cd "$WORK" && rm -f rel.cpio.gz && "$SH" "$MKINITRAMFS" \
 		rel.cpio.gz ./busybox "$WORK/testbin" "$WORK/testbin" \
 		"$WORK/testbin" "$WORK/init" "$WORK/names.sh" && mv rel.cpio.gz "$2")
 }
@@ -108,7 +103,7 @@ echo "PASS: a failing cpio fails the script and leaves no initramfs"
 
 # --- a dynamic binary's libraries come from the sysroot ----------------------
 rm -f "$WORK/dyn.cpio.gz"
-(cd "$WORK" && cp "$BUSYBOX" busybox && PATH="$WORK/tools" "$SH" "$MKINITRAMFS" --unit \
+(cd "$WORK" && cp "$BUSYBOX" busybox && "$SH" "$MKINITRAMFS" --unit \
 	dyn.cpio.gz ./busybox "$WORK/init" "$WORK/cost_lib.sh" "$DYNAMIC" - "") >"$WORK/dyn.out" 2>&1 ||
 	fail "--unit with a dynamic binary: $(cat "$WORK/dyn.out")"
 want "$WORK/dyn.cpio.gz" usr/lib/x86_64-linux-gnu/libc.so.6
@@ -122,12 +117,12 @@ cmp "$WORK/dyn/lib64/ld-linux-x86-64.so.2" "$DCFS_SYSROOT/lib64/ld-linux-x86-64.
 echo "PASS: a dynamic binary's libc and interpreter are the sysroot's"
 
 # --- a failing readelf is an error, not a static binary -----------------------
-printf '#!/bin/sh\necho "fake readelf: boom" >&2\nexit 3\n' >"$WORK/bad-readelf"
+printf '#!%s/sh\necho "fake readelf: boom" >&2\nexit 3\n' "$PATH" >"$WORK/bad-readelf"
 chmod +x "$WORK/bad-readelf"
 rm -f "$WORK/bre.cpio.gz"
 rc=0
 (cd "$WORK" && cp "$BUSYBOX" busybox && DCFS_READELF="$WORK/bad-readelf" \
-	PATH="$WORK/tools" "$SH" "$MKINITRAMFS" --unit bre.cpio.gz ./busybox \
+	"$SH" "$MKINITRAMFS" --unit bre.cpio.gz ./busybox \
 	"$WORK/init" "$WORK/cost_lib.sh" "$DYNAMIC" - "") >"$WORK/bre.out" 2>&1 || rc=$?
 [ "$rc" -ne 0 ] || fail "a failing readelf passed: $(cat "$WORK/bre.out")"
 grep -q "readelf" "$WORK/bre.out" || fail "the failure does not name readelf: $(cat "$WORK/bre.out")"
@@ -143,7 +138,7 @@ ln -s ../lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 "$WORK/thin/lib64/"
 rm -f "$WORK/thin.cpio.gz"
 rc=0
 (cd "$WORK" && cp "$BUSYBOX" busybox && DCFS_SYSROOT="$WORK/thin" \
-	PATH="$WORK/tools" "$SH" "$MKINITRAMFS" --unit thin.cpio.gz ./busybox \
+	"$SH" "$MKINITRAMFS" --unit thin.cpio.gz ./busybox \
 	"$WORK/init" "$WORK/cost_lib.sh" "$DYNAMIC" - "") >"$WORK/thin.out" 2>&1 || rc=$?
 [ "$rc" -ne 0 ] || fail "a missing library passed: $(cat "$WORK/thin.out")"
 grep -q "needs libm.so.6, not in the sysroot" "$WORK/thin.out" ||

@@ -2361,16 +2361,13 @@ genquery(
     scope = TEST_ROOTS,
 )
 
-# The sh_tests of the tree that are not host_sh_tests (test/qemu/host_sh.bzl,
-# which tags its tests) and do not run scripts/run-qemu.sh, which sets its own
-# PATH, and the scripts of those that are host_sh_tests, for
-# host_sh_structure_test.
+# The sh_tests of the tree (host_sh_test, test/qemu/host_sh.bzl, is a rule of
+# its own, not an sh_test) that do not run scripts/run-qemu.sh, which sets its
+# own PATH, and the scripts of the host_sh_tests, for host_sh_structure_test.
 genquery(
     name = "untagged_sh_tests",
-    expression = ("kind('sh_test rule', tests(set(%s))) except " +
-                  "attr(tags, 'dcfs-host-sh', tests(set(%s))) except " +
+    expression = ("kind('^sh_test rule', tests(set(%s))) except " +
                   "attr(srcs, 'scripts/run-qemu\\.sh', tests(set(%s)))") % (
-        " ".join(TEST_ROOTS),
         " ".join(TEST_ROOTS),
         " ".join(TEST_ROOTS),
     ),
@@ -2380,7 +2377,8 @@ genquery(
 
 genquery(
     name = "host_sh_scripts",
-    expression = "labels(srcs, attr(tags, 'dcfs-host-sh', tests(set(%s))))" % (
+    expression = ("labels(script, " +
+                  "attr(tags, 'dcfs-host-sh', tests(set(%s))))") % (
         " ".join(TEST_ROOTS)
     ),
     opts = [

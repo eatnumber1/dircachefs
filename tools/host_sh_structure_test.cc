@@ -2,8 +2,9 @@
 // Every sh_test is a host_sh_test (test/qemu/host_sh.bzl, row F1523), a
 // known-unconverted one (a list that only shrinks) or one of run-qemu.sh,
 // which sets its own PATH; each sh_binary is an excluded one, with its reason.
-// Inputs: UNTAGGED_SH_TESTS, the sh_tests without the tag except run-qemu.sh's
-// (//tools:untagged_sh_tests); HOST_SH_SCRIPTS, the srcs of those with it
+// Inputs: UNTAGGED_SH_TESTS, the sh_tests except run-qemu.sh's
+// (//tools:untagged_sh_tests); HOST_SH_SCRIPTS, the scripts of the
+// host_sh_tests
 // (//tools:host_sh_scripts); HOST_SH_ENTRIES, the scripts
 // host_script_commands_test reads as theirs; BUILD_FILES, for the sh_binary
 // rules.
@@ -37,12 +38,7 @@ using testing::UnorderedElementsAreArray;
 // shrinks: an entry that matches no sh_test fails, so converting the last
 // test of one removes it.
 const Prefixes &KnownUnconverted() {
-  static const Prefixes kPrefixes = {
-      {"//test/qemu:",
-       "the host tests of the harness's shell libraries, which run under the "
-       "guest's own shell; they move to C++ (F1523, Main's) or host_sh_test "
-       "after F1338 S7"},
-  };
+  static const Prefixes kPrefixes = {};
   return kPrefixes;
 }
 

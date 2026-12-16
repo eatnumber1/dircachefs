@@ -22,19 +22,19 @@ mkdir "$WORK/bin" "$WORK/out"
 # this file, whose counter does not move, unless a test points
 # DCFS_PRESSURE_FILE elsewhere.
 printf 'some avg10=0.00 avg60=0.00 avg300=0.00 total=0\nfull avg10=0.00 avg60=0.00 avg300=0.00 total=0\n' >"$WORK/quiet-psi"
-cat >"$WORK/bin/qemu" <<'E'
-#!/bin/sh
-if [ "${1:-}" = --version ]; then
+cat >"$WORK/bin/qemu" <<E
+#!$PATH/sh
+if [ "\${1:-}" = --version ]; then
 	echo "fake qemu 0"
 	exit 0
 fi
 # A run on a loaded host: the host's pressure counter moves while the guest runs.
-[ -f "$(dirname "$0")/../psi.after" ] && cp "$(dirname "$0")/../psi.after" "$(dirname "$0")/../psi"
-cat "$(dirname "$0")/../canned"
+[ -f "\$(dirname "\$0")/../psi.after" ] && cp "\$(dirname "\$0")/../psi.after" "\$(dirname "\$0")/../psi"
+cat "\$(dirname "\$0")/../canned"
 exit 0
 E
 for t in mke2fs mkfs-xfs mkfs-btrfs; do
-  printf '#!/bin/sh\nexit 0\n' >"$WORK/bin/$t"
+  printf '#!%s/sh\nexit 0\n' "$PATH" >"$WORK/bin/$t"
 done
 # A fake taskset (fake_taskset.cc), named by DCFS_TASKSET in run(), records the
 # pinning run-qemu.sh asks for and runs the command: what it ASKS for is the

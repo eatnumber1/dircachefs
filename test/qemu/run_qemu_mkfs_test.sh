@@ -21,21 +21,21 @@ fail() {
 }
 
 mkdir "$WORK/bin" "$WORK/host"
-cat >"$WORK/bin/qemu" <<'E'
-#!/bin/sh
-[ "${1:-}" = --version ] && echo "fake qemu 0"
+cat >"$WORK/bin/qemu" <<E
+#!$PATH/sh
+[ "\${1:-}" = --version ] && echo "fake qemu 0"
 # Keep what the guest would be given as its initramfs, and every argument.
-: >"$(dirname "$0")/../qemu-args"
-while [ $# -gt 0 ]; do
-	echo "$1" >>"$(dirname "$0")/../qemu-args"
-	[ "$1" = -initrd ] && cat "$2" >"$(dirname "$0")/../initrd.seen"
+: >"\$(dirname "\$0")/../qemu-args"
+while [ \$# -gt 0 ]; do
+	echo "\$1" >>"\$(dirname "\$0")/../qemu-args"
+	[ "\$1" = -initrd ] && cat "\$2" >"\$(dirname "\$0")/../initrd.seen"
 	shift
 done
 exit 0
 E
 for t in mke2fs mkfs-xfs mkfs-btrfs; do
 	cat >"$WORK/bin/$t" <<E
-#!/bin/sh
+#!$PATH/sh
 echo "$t MKE2FS_CONFIG=\${MKE2FS_CONFIG:-} \$*" >>"$WORK/mkfs-calls"
 exit 0
 E
@@ -43,7 +43,7 @@ done
 chmod +x "$WORK"/bin/*
 # A decoy host mkfs.ext4 first on PATH: it must never run.
 cat >"$WORK/host/mkfs.ext4" <<E
-#!/bin/sh
+#!$PATH/sh
 echo host-mkfs-ran >>"$WORK/host-ran"
 E
 chmod +x "$WORK/host/mkfs.ext4"
@@ -200,7 +200,7 @@ echo "PASS: --keep-disks keeps the SCSI images of an earlier boot"
 # disk (vda) and the coverage disk the next, as nothing else is virtio-blk.
 : >"$WORK/image"
 : >"$WORK/qemu-img"
-printf '#!/bin/sh\nfor a; do last=$a; done\n: >"$last"\n' >"$WORK/bin/qemu-img"
+printf '#!%s/sh\nfor a; do last=$a; done\n: >"$last"\n' "$PATH" >"$WORK/bin/qemu-img"
 chmod +x "$WORK/bin/qemu-img"
 mkdir "$WORK/cov"
 COVERAGE_DIR="$WORK/cov"

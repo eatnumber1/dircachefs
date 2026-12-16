@@ -6,13 +6,14 @@
 // and the one after | & ; && || ( { $( then do. Not seen: commands built at
 // run time, $(( )), backticks, a sourced library's commands, a here-document's
 // body. Variables and paths as words are the caller's. A host_sh_test's script
-// sets PATH from DCFS_HOST_TOOLS first.
-// Environment: HOST_SCRIPTS, HOST_SH_ENTRIES (runfiles paths, space-separated),
-// STRACE_LIB, DCFS_HOST_TOOLS (APPLETS).
+// has its PATH made by host_sh_launcher, and sets none.
+// Environment: HOST_SCRIPTS, HOST_SH_ENTRIES, DCFS_HOST_TOOLS, the *_LIB files.
+#include <algorithm>
 #include <cctype>
 #include <cstddef>
 #include <fstream>
 #include <iterator>
+#include <map>
 #include <set>
 #include <string>
 #include <string_view>
@@ -22,6 +23,7 @@
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "gmock/gmock.h"
@@ -282,6 +284,53 @@ std::set<std::string> Functions(std::string_view script) {
   return functions;
 }
 
+// Whether `word` (PATH=value) is the one assignment of PATH a test may put
+// before a command: a value that extends the PATH the launcher made, by
+// `$PATH` and directories of its own, none a literal absolute one (a decoy
+// directory first, for a test that holds a command to the declared one).
+bool IsDecoyPathPrefix(std::string_view word) {
+  if (!absl::ConsumePrefix(&word, "PATH=")) return false;
+  std::string value = absl::StrReplaceAll(word, {{"\"", ""}, {"'", ""}});
+  if (!absl::StrContains(value, "$PATH") &&
+      !absl::StrContains(value, "${PATH}")) {
+    return false;
+  }
+  return std::ranges::none_of(
+      std::vector<std::string>(absl::StrSplit(value, ':')),
+      [](const std::string &element) {
+        return absl::StartsWith(element, "/");
+      });
+}
+
+// Whether an awk program (its word as written, quotes included) runs a
+// command: system(), `cmd | getline` or `print | "cmd"`, each of which goes
+// through /bin/sh, the machine's.
+bool RunsCommandInAwk(std::string_view program) {
+  constexpr std::string_view kSystem = "system";
+  for (size_t at = program.find(kSystem); at != std::string_view::npos;
+       at = program.find(kSystem, at + 1)) {
+    if (absl::StartsWith(absl::StripLeadingAsciiWhitespace(
+                             program.substr(at + kSystem.size())),
+                         "(")) {
+      return true;
+    }
+  }
+  for (size_t at = program.find('|'); at != std::string_view::npos;
+       at = program.find('|', at + 1)) {
+    bool part_of_or = (at > 0 && program[at - 1] == '|') ||
+                      (at + 1 < program.size() && program[at + 1] == '|');
+    std::string_view after =
+        absl::StripLeadingAsciiWhitespace(program.substr(at + 1));
+    // A pipe to a command: a string, getline, or a variable that holds one.
+    if (!part_of_or && !after.empty() &&
+        (after[0] == '"' || after[0] == '_' ||
+         std::isalpha(static_cast<unsigned char>(after[0])) != 0)) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // Reads the tokens of a script for the command words that are none of: an
 // applet, a shell builtin or keyword, a function the script defines, a
 // variable's or a path.
@@ -366,10 +415,16 @@ class CommandScanner {
       NotACommand(t);
       return;
     }
-    if (wrapped_ && t.text[0] == '-') return;  // command -v: its options.
-    wrapped_ = false;
+    if (wrapper_ != Wrapper::kNone && SkipsForWrapper(t.text)) return;
+    wrapper_ = Wrapper::kNone;
     if (IsAssignment(t.text)) {
       assign_word_ = true;
+      bool command_follows = i_ + 1 < tokens_.size() && tokens_[i_ + 1].word;
+      if ((absl::StartsWith(t.text, "PATH=") ||
+           absl::StartsWith(t.text, "PATH+=")) &&
+          !(command_follows && IsDecoyPathPrefix(t.text))) {
+        unknown_.emplace_back("PATH=");
+      }
       return;
     }
     if (Keywords().contains(t.text)) {
@@ -403,11 +458,69 @@ class CommandScanner {
     }
   }
 
+  // The words of an awk command line that are not its program: the program
+  // itself is read (a command it runs goes through the machine's /bin/sh) and
+  // ends the line's commands, as does -f's file.
+  bool SkipsForAwk(const std::string &word) {
+    if (word == "-f") {
+      command_ = false;
+      wrapper_ = Wrapper::kNone;
+      return true;
+    }
+    if (word[0] == '-') return false;
+    if (RunsCommandInAwk(word)) unknown_.emplace_back("awk system/pipe");
+    command_ = false;
+    wrapper_ = Wrapper::kNone;
+    return true;
+  }
+
+  // A wrapper's option: it skips its argument too if it takes one.
+  bool SkipsOption(const std::string &word) {
+    bool takes_argument =
+        (wrapper_ == Wrapper::kEnv && (word == "-u" || word == "-C")) ||
+        (wrapper_ == Wrapper::kTimeout && (word == "-s" || word == "-k")) ||
+        (wrapper_ == Wrapper::kAwk && (word == "-v" || word == "-F"));
+    if (takes_argument) skip_arguments_ = 1;
+    return true;
+  }
+
+  // What a word between a wrapper and the command it runs is: an option (and
+  // its argument), env's NAME=VALUE (PATH= is refused: it widens the PATH of
+  // the command), timeout's duration.
+  bool SkipsForWrapper(const std::string &word) {
+    if (skip_arguments_ > 0) {
+      --skip_arguments_;
+      return true;
+    }
+    if (wrapper_ == Wrapper::kAwk && SkipsForAwk(word)) return true;
+    if (word[0] == '-') return SkipsOption(word);
+    if (wrapper_ == Wrapper::kEnv && IsAssignment(word)) {
+      if (absl::StartsWith(word, "PATH=")) unknown_.emplace_back("env PATH=");
+      return true;
+    }
+    if (wrapper_ == Wrapper::kTimeout && !duration_seen_) {
+      duration_seen_ = true;
+      return true;
+    }
+    return false;
+  }
+
   void Command(const Token &t) {
-    wrapped_ = command_ = t.text == "exec" || t.text == "command";
+    wrapper_ = Wrapper::kNone;
+    if (t.text == "env") wrapper_ = Wrapper::kEnv;
+    if (t.text == "timeout") wrapper_ = Wrapper::kTimeout;
+    if (t.text == "awk") wrapper_ = Wrapper::kAwk;
+    if (t.text == "exec" || t.text == "command") wrapper_ = Wrapper::kPlain;
+    skip_arguments_ = 0;
+    duration_seen_ = false;
+    command_ = wrapper_ != Wrapper::kNone;
     char first = t.text[0];
-    if (first == '$' || first == '"' || first == '\'' || first == '/' ||
-        first == '.' || absl::StrContains(t.text, '/')) {
+    if (first == '/') {  // A literal path runs a program of the machine's.
+      unknown_.push_back(t.text);
+      return;
+    }
+    if (first == '$' || first == '"' || first == '\'' || first == '.' ||
+        absl::StrContains(t.text, '/')) {
       return;
     }
     if (Builtins().contains(t.text) || functions_.contains(t.text) ||
@@ -424,7 +537,11 @@ class CommandScanner {
   size_t i_ = 0;
   bool command_ = true;       // The next word starts a command.
   bool skip_target_ = false;  // The next word is a redirection's file.
-  bool wrapped_ = false;      // After exec or command: its own command follows.
+  // After exec, command, env or timeout, whose own command follows.
+  enum class Wrapper { kNone, kPlain, kEnv, kTimeout, kAwk };
+  Wrapper wrapper_ = Wrapper::kNone;
+  int skip_arguments_ = 0;  // Words that are a wrapper option's argument.
+  bool duration_seen_ = false;
   // What each open ( $( or case is: 'p' a parenthesis, 's' a $( ), 'S' the
   // $( ) in an assignment's value; of a case, 'w' before its `in`, 'c'
   // reading patterns, 'a' in an arm's commands.
@@ -507,10 +624,21 @@ std::string BaseName(std::string_view path) {
 }
 
 // The functions a script gets from a library it sources: run-qemu.sh's
-// budget library, a guest library whose other commands run in guests.
+// budget library, and the guest libraries the self-checks source. A guest
+// library's own commands run in guests (and, on the host, in the self-check
+// that sources it, which fails if one is missing there).
 std::set<std::string> SourcedFunctions(const std::string &script) {
-  if (BaseName(script) != "run-qemu.sh") return {};
-  return Functions(ReadFile(TestEnvironmentValue("STRACE_LIB")));
+  static const std::map<std::string_view, std::string_view> kLibraries = {
+      {"run-qemu.sh", "STRACE_LIB"},
+      {"run_qemu_verdict_test.sh", "GUEST_INIT"},
+      {"cost_report_test.sh", "COST_LIB"},
+      {"identity_oracle_test.sh", "FAULT_LIB"},
+      {"kernel_mode_test.sh", "KERNEL_MODE_LIB"},
+      {"ram_disks_lib_test.sh", "RAM_DISKS_LIB"},
+  };
+  auto library = kLibraries.find(BaseName(script));
+  if (library == kLibraries.end()) return {};
+  return Functions(ReadFile(TestEnvironmentValue(library->second)));
 }
 
 // The code lines of a script, without blank lines and comments.
@@ -522,18 +650,70 @@ std::vector<std::string_view> CodeLines(std::string_view script) {
   return lines;
 }
 
-constexpr std::string_view kRequireTools =
-    ": \"${DCFS_HOST_TOOLS:?is required}\"";
-constexpr std::string_view kSetPath =
-    "PATH=$(cd \"${DCFS_HOST_TOOLS%/*}\" && pwd)";
+// The code line without its indentation and a leading `export` or
+// `readonly`.
+std::string_view WithoutDeclaration(std::string_view line) {
+  line = absl::StripLeadingAsciiWhitespace(line);
+  for (std::string_view word : {"export ", "readonly "}) {
+    if (absl::ConsumePrefix(&line, word)) {
+      return absl::StripLeadingAsciiWhitespace(line);
+    }
+  }
+  return line;
+}
 
-// Whether the first statements of `script` are, after an optional `set`, the
-// two lines that make PATH the directory of the declared tools.
-bool SetsPathFirst(std::string_view script) {
+// Whether a command follows the PATH assignment that `line` starts with.
+bool AssignmentHasCommandAfter(std::string_view line, std::string_view &word) {
+  size_t end = 0;
+  std::string_view rest = line.substr(line.find('=') + 1);
+  if (!rest.empty() && (rest[0] == '"' || rest[0] == '\'')) {
+    end = rest.find(rest[0], 1);
+    end = end == std::string_view::npos ? rest.size() : end + 1;
+  } else {
+    end = rest.find_first_of(" \t");
+    if (end == std::string_view::npos) end = rest.size();
+  }
+  word = line.substr(0, line.find('=') + 1 + end);
+  std::string_view after = absl::StripAsciiWhitespace(rest.substr(end));
+  return !after.empty() && after[0] != '#';
+}
+
+// Whether `script` sets PATH itself at the start of a line: an assignment
+// (indented, in a function, exported, `+=`) or `PATH=x cmd`. A host script's
+// PATH is host_sh_launcher's. The one form let through is IsDecoyPathPrefix's.
+// (An assignment later in a line is the scanner's: UnknownCommands.)
+bool SetsPath(std::string_view script) {
   std::vector<std::string_view> lines = CodeLines(script);
-  size_t at = !lines.empty() && absl::StartsWith(lines[0], "set -") ? 1 : 0;
-  return lines.size() >= at + 2 && lines[at] == kRequireTools &&
-         lines[at + 1] == kSetPath;
+  return std::ranges::any_of(lines, [](std::string_view raw) {
+    std::string_view line = WithoutDeclaration(raw);
+    if (absl::StrContains(line, "DCFS_HOST_TOOLS:?")) return true;
+    if (!absl::StartsWith(line, "PATH=") && !absl::StartsWith(line, "PATH+=")) {
+      return false;
+    }
+    std::string_view word;
+    bool command_after = AssignmentHasCommandAfter(line, word);
+    return !(command_after && IsDecoyPathPrefix(word));
+  });
+}
+
+// Whether `script` writes a script whose interpreter is the machine's: a
+// shebang naming /bin or /usr (sh, bash, env) past its own first line. A fake a
+// host test writes runs under the declared sh, whose path is $PATH/sh.
+bool WritesMachineShebang(std::string_view script) {
+  std::vector<std::string_view> lines = absl::StrSplit(script, '\n');
+  return std::ranges::any_of(
+      lines.begin() + 1, lines.end(), [](std::string_view line) {
+        size_t at = line.find("#!");
+        if (at == std::string_view::npos) return false;
+        std::string_view rest = line.substr(at + 2);
+        rest.remove_prefix(rest.find_first_not_of(" \t") ==
+                                   std::string_view::npos
+                               ? rest.size()
+                               : rest.find_first_not_of(" \t"));
+        return absl::StartsWith(rest, "/bin/") ||
+               absl::StartsWith(rest, "/sbin/") ||
+               absl::StartsWith(rest, "/usr/");
+      });
 }
 
 // Every host script, run-qemu.sh, its library and cov-lcov.sh included.
@@ -544,30 +724,155 @@ TEST(HostScriptCommands, EveryCommandOfEveryScriptIsAnApplet) {
   ASSERT_THAT(scripts, testing::Contains(testing::EndsWith("/run-qemu.sh")));
   for (const std::string &path : scripts) {
     // run-qemu.sh sources the budget library, whose functions it then calls.
-    EXPECT_THAT(
-        UnknownCommands(ReadFile(path), applets, SourcedFunctions(path)),
-        IsEmpty())
-        << path;
+    std::vector<std::string> unknown =
+        UnknownCommands(ReadFile(path), applets, SourcedFunctions(path));
+    // run-qemu.sh makes its own PATH, from the file the launcher's PATH is
+    // made from; no other script assigns it.
+    if (BaseName(path) == "run-qemu.sh") std::erase(unknown, "PATH=");
+    EXPECT_THAT(unknown, IsEmpty()) << path;
   }
 }
 
-TEST(HostScriptCommands, EveryHostShellTestSetsItsPathFirst) {
+// The program of a host_sh_test is host_sh_launcher, which sets PATH
+// (host_sh.bzl): the scripts must not, or a missing launcher would go
+// unseen.
+TEST(HostScriptCommands, NoHostShellTestSetsItsOwnPath) {
   std::vector<std::string> entries = PathsOf("HOST_SH_ENTRIES");
   ASSERT_FALSE(entries.empty());
   for (const std::string &path : entries) {
-    EXPECT_TRUE(SetsPathFirst(ReadFile(path))) << path;
+    EXPECT_FALSE(SetsPath(ReadFile(path))) << path;
+  }
+  for (const std::string &path : PathsOf("HOST_SCRIPTS")) {
+    if (BaseName(path) != "run-qemu.sh") {
+      EXPECT_FALSE(SetsPath(ReadFile(path))) << path;
+    }
   }
 }
 
-TEST(HostScriptCommands, ThePathLineMustComeBeforeAnyCommand) {
-  std::string line = absl::StrCat(kRequireTools, "\n", kSetPath, "\n");
-  EXPECT_TRUE(SetsPathFirst(absl::StrCat("# c\n\nset -eu\n", line, "cat x\n")));
-  EXPECT_TRUE(SetsPathFirst(line));
-  EXPECT_FALSE(SetsPathFirst(absl::StrCat("set -eu\ncat x\n", line)));
-  EXPECT_FALSE(SetsPathFirst(absl::StrCat(kRequireTools, "\ncat x\n")));
-  EXPECT_FALSE(SetsPathFirst(absl::StrCat(kSetPath, "\n", kRequireTools)));
-  EXPECT_FALSE(SetsPathFirst("set -eu\n"));
-  EXPECT_FALSE(SetsPathFirst(""));
+TEST(HostScriptCommands, NoHostScriptWritesAMachineShebang) {
+  for (const std::string &path : PathsOf("HOST_SCRIPTS")) {
+    EXPECT_FALSE(WritesMachineShebang(ReadFile(path))) << path;
+  }
+}
+
+// The scripts the matcher is tried on are in a data file, since a script held
+// in a C++ string is a shell shebang literal to repo_shape: each line is
+// `yes` or `no` (whether the script writes a machine shebang), a tab, and the
+// script with \n for a newline and \\ for a backslash.
+TEST(HostScriptCommands, FindsAMachineShebang) {
+  std::vector<std::string> cases = absl::StrSplit(
+      ReadFile(TestEnvironmentValue("SHEBANG_CASES")), '\n', absl::SkipEmpty());
+  int tried = 0;
+  for (const std::string &line : cases) {
+    if (line[0] == '#') continue;
+    std::vector<std::string> fields = absl::StrSplit(line, '\t');
+    ASSERT_EQ(fields.size(), 2u) << line;
+    std::string script = absl::StrReplaceAll(
+        fields[1], {{"\\\\", "\x01"}, {"\\n", "\n"}, {"\\t", "\t"}});
+    script = absl::StrReplaceAll(script, {{"\x01", "\\"}});
+    EXPECT_EQ(WritesMachineShebang(script), fields[0] == "yes") << line;
+    ++tried;
+  }
+  EXPECT_GE(tried, 4);
+}
+
+TEST(HostScriptCommands, FindsAScriptThatSetsPath) {
+  EXPECT_TRUE(SetsPath("set -eu\nPATH=/bin\n"));
+  EXPECT_TRUE(SetsPath("export PATH=/bin\n"));
+  EXPECT_TRUE(SetsPath("readonly PATH=/bin\n"));
+  EXPECT_TRUE(SetsPath(": \"${DCFS_HOST_TOOLS:?is required}\"\n"));
+  EXPECT_TRUE(SetsPath("f() {\n\tPATH=/usr/bin:/bin\n}\n"));
+  EXPECT_TRUE(SetsPath("if x; then\n  export PATH=/bin\nfi\n"));
+  EXPECT_TRUE(SetsPath("PATH+=:/usr/bin\n"));
+  EXPECT_TRUE(SetsPath("PATH=\"$PATH:/usr/bin\"\n"));  // widens, no command.
+  EXPECT_TRUE(SetsPath("PATH=/usr/bin cmd\n"));        // widens it for cmd.
+  EXPECT_TRUE(SetsPath("PATH=\"$PATH:/x\"\n"));
+  EXPECT_TRUE(SetsPath("PATH=\"$PATH:/usr/bin\" cmd\n"));  // a literal dir.
+  EXPECT_TRUE(SetsPath("PATH=/usr/bin:$PATH cmd\n"));
+  EXPECT_FALSE(SetsPath("\tPATH=\"$WORK/host:$PATH\" X=1 cmd\n"));
+  EXPECT_FALSE(SetsPath("set -eu\n# PATH=y\n\t# PATH=z\necho PATH=x\n"));
+  EXPECT_FALSE(SetsPath(""));
+}
+
+// env and timeout run another command, which is read as exec's is.
+TEST(HostScriptCommands, ReadsTheCommandAWrapperRuns) {
+  std::set<std::string> applets = {"cat", "env", "timeout"};
+  EXPECT_THAT(UnknownCommands("env od x\n", applets), ElementsAre("od"));
+  EXPECT_THAT(UnknownCommands("env -u A -i B=1 C=2 git status\n", applets),
+              ElementsAre("git"));
+  EXPECT_THAT(UnknownCommands("env A=1 cat x\n", applets), IsEmpty());
+  EXPECT_THAT(UnknownCommands("env -u A -u B A=1 \"$@\" x\n", applets),
+              IsEmpty());
+  EXPECT_THAT(UnknownCommands("timeout 5 git x\n", applets),
+              ElementsAre("git"));
+  EXPECT_THAT(UnknownCommands("timeout -s KILL -k 1 5 git x\n", applets),
+              ElementsAre("git"));
+  EXPECT_THAT(UnknownCommands("timeout \"$T\" cat x\n", applets), IsEmpty());
+  EXPECT_THAT(UnknownCommands("timeout 5 env A=1 git x\n", applets),
+              ElementsAre("git"));
+  // PATH given to env widens the command's, whatever the command is.
+  EXPECT_THAT(UnknownCommands("env PATH=/usr/bin:/bin cat x\n", applets),
+              ElementsAre("env PATH="));
+  EXPECT_THAT(UnknownCommands("env A=1 PATH=/bin cat x\n", applets),
+              ElementsAre("env PATH="));
+}
+
+// A literal absolute command word runs a program of the machine's.
+TEST(HostScriptCommands, RefusesALiteralPathAsACommand) {
+  std::set<std::string> applets = {"cat", "dirname", "timeout"};
+  EXPECT_THAT(UnknownCommands("/usr/bin/cpio -o\n", applets),
+              ElementsAre("/usr/bin/cpio"));
+  EXPECT_THAT(UnknownCommands("exec /bin/x a\n", applets),
+              ElementsAre("/bin/x"));
+  EXPECT_THAT(UnknownCommands("cat x | /bin/sh\n", applets),
+              ElementsAre("/bin/sh"));
+  EXPECT_THAT(UnknownCommands("\"$tool\" a\n$(dirname x)/y\n", applets),
+              IsEmpty());
+}
+
+// A PATH assignment at any command position changes what a command finds.
+TEST(HostScriptCommands, FindsAPathAssignmentWhereverItStands) {
+  std::set<std::string> applets = {"cat"};
+  EXPECT_THAT(UnknownCommands("cd x && PATH=/bin cat y\n", applets),
+              ElementsAre("PATH="));
+  EXPECT_THAT(UnknownCommands("if a; then PATH=/bin; fi\n", applets),
+              ElementsAre("a", "PATH="));
+  EXPECT_THAT(UnknownCommands("f() { PATH=/bin; }\n", applets),
+              ElementsAre("PATH="));
+  EXPECT_THAT(UnknownCommands("PATH=\"$PATH:/usr/bin\" cat y\n", applets),
+              ElementsAre("PATH="));
+  EXPECT_THAT(UnknownCommands("PATH=\"$PATH:$W\"\n", applets),
+              ElementsAre("PATH="));  // no command: it stays.
+  EXPECT_THAT(UnknownCommands("PATH=\"$W/host:$PATH\" X=1 cat y\n", applets),
+              IsEmpty());
+}
+
+// awk's program can run a command through the machine's /bin/sh.
+TEST(HostScriptCommands, FindsAnAwkProgramThatRunsACommand) {
+  std::set<std::string> applets = {"awk", "cat"};
+  EXPECT_THAT(UnknownCommands("awk 'BEGIN { system(\"ls\") }'\n", applets),
+              ElementsAre("awk system/pipe"));
+  EXPECT_THAT(
+      UnknownCommands("awk 'BEGIN { \"date\" | getline x }' f\n", applets),
+      ElementsAre("awk system/pipe"));
+  EXPECT_THAT(UnknownCommands("awk '{ print | \"sort\" }'\n", applets),
+              ElementsAre("awk system/pipe"));
+  EXPECT_THAT(
+      UnknownCommands("awk -v a=1 -F: 'BEGIN { system(\"x\") }'\n", applets),
+      ElementsAre("awk system/pipe"));
+  EXPECT_THAT(UnknownCommands("awk 'BEGIN { system (\"echo x\") }'\n", applets),
+              ElementsAre("awk system/pipe"));
+  EXPECT_THAT(UnknownCommands("awk '{ print \"x\" | c }'\n", applets),
+              ElementsAre("awk system/pipe"));
+  EXPECT_THAT(
+      UnknownCommands("awk '$1 == 1 || $2 == 2 { print }' f\n", applets),
+      IsEmpty());
+  EXPECT_THAT(UnknownCommands("x=$(awk -F: '{ print $1 }' f)\n", applets),
+              IsEmpty());
+  EXPECT_THAT(UnknownCommands("awk -f prog.awk in | cat\n", applets),
+              IsEmpty());
+  EXPECT_THAT(UnknownCommands("awk -v q=1 '{ print $1 }' in out\n", applets),
+              IsEmpty());
 }
 
 // The reading finds a command a script adds, wherever it stands.

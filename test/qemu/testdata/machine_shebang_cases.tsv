@@ -1,0 +1,10 @@
+# Scripts for host_script_commands_test's FindsAMachineShebang: yes or no,
+# a tab, the script (\n a newline, \t a tab, \\ a backslash).
+yes	#!/bin/sh\ncat >f <<E\n#!/bin/sh\nE\n
+yes	x\nprintf '#!/bin/bash\\n' >f\n
+yes	x\n#!/usr/bin/env sh\n
+no	#!/bin/sh\nprintf '#!%s/sh\\n' "$PATH"\n
+no	x\necho nothing\n
+yes	x\n#! /bin/sh\n
+yes	x\n#!\t/usr/bin/env sh\n
+yes	x\nprintf '#!/sbin/x\\n' >f\n

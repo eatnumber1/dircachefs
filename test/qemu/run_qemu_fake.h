@@ -16,6 +16,10 @@
 
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/files.h"
 #include "gtest/gtest.h"
 #include "test/qemu/spawn.h"
 #include "test/qemu/test_environment_value.h"
@@ -81,6 +85,34 @@ class RunQemuFake : public testing::Test {
     return names;
   }
 
+  // A tool that is a program of a Debian tree (debian_exec, which finds its
+  // tree by NAME.cfg beside it): linked as it is, with a NAME.cfg of its own
+  // that names the tree by an absolute path, since the tree is relative to the
+  // directory the cfg was written for, not to this one.
+  static void LinkTreeTool(const std::string &real, const std::string &dir,
+                           const std::string &name) {
+    absl::StatusOr<std::string> cfg =
+        ReadFileToString(absl::StrCat(real, "/", name, ".cfg"));
+    ASSERT_TRUE(cfg.ok()) << cfg.status();
+    std::string written;
+    for (std::string_view line :
+         absl::StrSplit(*cfg, '\n', absl::SkipEmpty())) {
+      if (absl::ConsumePrefix(&line, "tree=")) {
+        absl::StatusOr<std::string> tree =
+            syscalls::realpath(absl::StrCat(real, "/", line));
+        ASSERT_TRUE(tree.ok()) << tree.status();
+        absl::StrAppend(&written, "tree=", *tree, "\n");
+      } else {
+        absl::StrAppend(&written, line, "\n");
+      }
+    }
+    ASSERT_TRUE(
+        WriteStringToFile(absl::StrCat(dir, "/", name, ".cfg"), written).ok());
+    ASSERT_TRUE(syscalls::symlink(absl::StrCat(real, "/", name),
+                                  absl::StrCat(dir, "/", name))
+                    .ok());
+  }
+
   // A directory like DCFS_HOST_TOOLS, but with each name of `replaced` linked
   // to the program it maps to; returns what DCFS_HOST_TOOLS is to name for it.
   std::string HostToolsWith(
@@ -90,8 +122,12 @@ class RunQemuFake : public testing::Test {
     std::filesystem::path dir = work_ / "host-tools";
     std::filesystem::create_directories(dir);
     for (const std::string &name : HostToolNames()) {
-      std::filesystem::create_symlink(std::filesystem::canonical(real / name),
-                                      dir / name);
+      if (ReadFileToString((real / (name + ".cfg")).string()).ok()) {
+        LinkTreeTool(real.string(), dir.string(), name);
+      } else {
+        std::filesystem::create_symlink(std::filesystem::canonical(real / name),
+                                        dir / name);
+      }
     }
     for (const auto &[name, program] : replaced) {
       std::filesystem::remove(dir / name);

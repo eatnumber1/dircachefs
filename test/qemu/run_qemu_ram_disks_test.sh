@@ -20,21 +20,21 @@ fail() {
 }
 
 mkdir "$WORK/bin"
-cat >"$WORK/bin/qemu" <<'E'
-#!/bin/sh
-[ "${1:-}" = --version ] && echo "fake qemu 0"
-dir=$(dirname "$0")/..
-: >"$dir/qemu-args"
-while [ $# -gt 0 ]; do
-	echo "$1" >>"$dir/qemu-args"
-	[ "$1" = -initrd ] && cat "$2" >"$dir/initrd.seen"
+cat >"$WORK/bin/qemu" <<E
+#!$PATH/sh
+[ "\${1:-}" = --version ] && echo "fake qemu 0"
+dir=\$(dirname "\$0")/..
+: >"\$dir/qemu-args"
+while [ \$# -gt 0 ]; do
+	echo "\$1" >>"\$dir/qemu-args"
+	[ "\$1" = -initrd ] && cat "\$2" >"\$dir/initrd.seen"
 	shift
 done
 exit 0
 E
 for t in mke2fs mkfs-xfs mkfs-btrfs; do
 	cat >"$WORK/bin/$t" <<E
-#!/bin/sh
+#!$PATH/sh
 echo "$t \$*" >>"$WORK/mkfs-calls"
 # mkfs.xfs burns about 1.5 s of CPU, which is before QEMU starts and so not the
 # run's cost (the time line below).

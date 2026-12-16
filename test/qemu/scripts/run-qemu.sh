@@ -1070,7 +1070,7 @@ if [ -n "$KILL_ON" ]; then
 	QEMU_WRAP="$WORKDIR/exec-qemu.sh"
 	PIDFILE="$WORKDIR/qemu.pid"
 	export PIDFILE
-	printf '#!/bin/sh\necho $$ >"$PIDFILE"\nexec "$@"\n' >"$QEMU_WRAP"
+	printf '#!%s/sh\necho $$ >"$PIDFILE"\nexec "$@"\n' "$PATH" >"$QEMU_WRAP"
 	chmod +x "$QEMU_WRAP"
 	QEMU_TIMEOUT=""
 	fifo="$WORKDIR/serial-$$.fifo"

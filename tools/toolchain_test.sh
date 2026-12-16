@@ -5,11 +5,6 @@
 # $1 is tools/cc_toolchain_info.txt: the toolchain's $(CC) and its
 # `--version` output.
 set -eu
-# Row F1523: every command this script runs by name is a link to the declared
-# busybox, in the directory of the file $DCFS_HOST_TOOLS names (//test/qemu:
-# host_tools); PATH is that directory alone.
-: "${DCFS_HOST_TOOLS:?is required}"
-PATH=$(cd "${DCFS_HOST_TOOLS%/*}" && pwd)
 
 info=$1
 expected_version="22.1.8"

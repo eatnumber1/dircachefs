@@ -18,31 +18,31 @@ fail() {
 }
 
 mkdir "$WORK/bin" "$WORK/out"
-cat >"$WORK/bin/qemu" <<'E'
-#!/bin/sh
-if [ "${1:-}" = --version ]; then
+cat >"$WORK/bin/qemu" <<E
+#!$PATH/sh
+if [ "\${1:-}" = --version ]; then
 	echo "fake qemu 0"
 	exit 0
 fi
 # Step 15.6: the boots (--boots) and the disks (--systemd-image) a run made.
-echo "$*" >>"$(dirname "$0")/../qemu-calls"
+echo "\$*" >>"\$(dirname "\$0")/../qemu-calls"
 # Step 26.17: a run on a loaded host (the pressure counter moves while it runs).
-[ -f "$(dirname "$0")/../psi.after" ] && cp "$(dirname "$0")/../psi.after" "$(dirname "$0")/../psi"
-cat "$(dirname "$0")/../canned"
+[ -f "\$(dirname "\$0")/../psi.after" ] && cp "\$(dirname "\$0")/../psi.after" "\$(dirname "\$0")/../psi"
+cat "\$(dirname "\$0")/../canned"
 # A guest that goes on running after its last line, as one waiting for the
 # host to cut its power does (the kill-mode cases below).
-[ -f "$(dirname "$0")/../stay" ] && exec sleep 60
+[ -f "\$(dirname "\$0")/../stay" ] && exec sleep 60
 exit 0
 E
 # create -q -f qcow2 -b BACKING -F qcow2 FILE: records its arguments and makes FILE.
-cat >"$WORK/bin/qemu-img" <<'E_IMG'
-#!/bin/sh
-echo "$*" >>"$(dirname "$0")/../qemu-img-calls"
-for last in "$@"; do :; done
-: >"$last"
+cat >"$WORK/bin/qemu-img" <<E_IMG
+#!$PATH/sh
+echo "\$*" >>"\$(dirname "\$0")/../qemu-img-calls"
+for last in "\$@"; do :; done
+: >"\$last"
 E_IMG
 for t in mke2fs mkfs-xfs mkfs-btrfs; do
-	printf '#!/bin/sh\nexit 0\n' >"$WORK/bin/$t"
+	printf '#!%s/sh\nexit 0\n' "$PATH" >"$WORK/bin/$t"
 done
 chmod +x "$WORK"/bin/*
 : >"$WORK/kernel"

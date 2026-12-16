@@ -67,7 +67,6 @@ fi
 echo "PASS: cost_exec.sh does not run its command if the cgroup cannot be joined"
 # --- the I/O of the disks (the counters of /sys/block/<disk>/stat, summed) ---
 
-
 # Fields 1 and 2 of a stat line are the reads completed and merged, 5 and 6 the
 # writes completed and merged, 3 and 7 the sectors read and written, 16 the
 # flush requests (Documentation/admin-guide/iostats.rst); the times, the I/Os in

@@ -215,6 +215,7 @@ trixie.install(
         "btrfs-progs",
         "busybox-static",
         "coreutils",
+        "dash",
         "debconf",
         "diffutils",
         "dmsetup",

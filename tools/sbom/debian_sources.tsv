@@ -15,6 +15,7 @@ base-passwd	base-passwd	3.6.7	3.6.7	trixie
 bash	bash	5.2.37-2+b10	5.2.37-2	trixie
 btrfs-progs	btrfs-progs	6.14-1	6.14-1	trixie
 coreutils	coreutils	9.7-3	9.7-3	trixie
+dash	dash	0.5.12-12	0.5.12-12	trixie
 debconf	debconf	1.5.91	1.5.91	trixie
 debianutils	debianutils	5.23.2	5.23.2	trixie
 diffutils	diffutils	1:3.10-4	1:3.10-4	trixie

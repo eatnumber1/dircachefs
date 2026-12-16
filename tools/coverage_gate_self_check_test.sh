@@ -7,11 +7,6 @@
 # must not turn a push red) and appends it to $GITHUB_STEP_SUMMARY, a drop
 # on either metric fails, bench/ and tools/ records and headers do not count.
 set -eu
-# Row F1523: every command this script runs by name is a link to the declared
-# busybox, in the directory of the file $DCFS_HOST_TOOLS names (//test/qemu:
-# host_tools); PATH is that directory alone.
-: "${DCFS_HOST_TOOLS:?is required}"
-PATH=$(cd "${DCFS_HOST_TOOLS%/*}" && pwd)
 
 gate=$1
 dir=$2
@@ -19,7 +14,7 @@ dir=$2
 expect() { # expect pass|fail <lcov> [pattern]
 	want=$1
 	file=$dir/$2
-	if out=$("$gate" "$file" "$dir/baseline.txt" 2>&1); then got=pass; else got=fail; fi
+	if out=$(sh "$gate" "$file" "$dir/baseline.txt" 2>&1); then got=pass; else got=fail; fi
 	if [ "$got" != "$want" ]; then
 		echo "FAIL: $2: expected $want, got $got:" >&2
 		echo "$out" >&2
@@ -45,7 +40,7 @@ expect pass above_branches.lcov "NOTE: coverage rose.*raise dcfs/coverage_baseli
 # truncated instead of rounded.
 expect pass above_thirds.lcov "ok: lines 80.37 (baseline 80.00), branches 50.17"
 expect pass above_thirds.lcov "baseline.txt to 80.37 / 50.17"
-if "$gate" "$dir/above_thirds.lcov" "$dir/baseline.txt" 2>&1 |
+if sh "$gate" "$dir/above_thirds.lcov" "$dir/baseline.txt" 2>&1 |
 	grep -q -e "80\.36" -e "50\.16"; then
 	echo "FAIL: above_thirds.lcov: the gate names a truncated value" >&2
 	exit 1
@@ -56,7 +51,7 @@ expect fail above_both_low_one.lcov "fell below the baseline"
 expect fail above_both_low_one.lcov "raise dcfs/coverage_baseline.txt to 80.20 / 50.00"
 # The note also goes to the CI job summary.
 summary=$(mktemp)
-GITHUB_STEP_SUMMARY=$summary "$gate" "$dir/above_lines.lcov" "$dir/baseline.txt" >/dev/null 2>&1
+GITHUB_STEP_SUMMARY=$summary sh "$gate" "$dir/above_lines.lcov" "$dir/baseline.txt" >/dev/null 2>&1
 if ! grep -q "to 80.10 / 50.00" "$summary"; then
 	echo "FAIL: the NOTE is not in GITHUB_STEP_SUMMARY" >&2
 	exit 1

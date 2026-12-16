@@ -9,11 +9,6 @@
 #
 # Usage: mke2fs_conf_test.sh <mke2fs> <debugfs> <mke2fs.conf>
 set -eu
-# Row F1523: every command this script runs by name is a link to the declared
-# busybox, in the directory of the file $DCFS_HOST_TOOLS names (//test/qemu:
-# host_tools); PATH is that directory alone.
-: "${DCFS_HOST_TOOLS:?is required}"
-PATH=$(cd "${DCFS_HOST_TOOLS%/*}" && pwd)
 
 MKE2FS=$1
 DEBUGFS=$2

@@ -6,15 +6,14 @@
 # show the function that ran with hits and the one that did not with none
 # (scripts/check-lcov.sh --zero). A report that left out what was not run,
 # or an empty one, or a truncated profile taken for good, would fail here.
-# cov-lcov.sh runs with PATH the host-tools directory alone (run-qemu.sh).
+# PATH is the host-tools directory alone, as in run-qemu.sh.
 #
 #   coverage_pipeline_test.sh <cov-lcov.sh> <check-lcov.sh> <llvm-profdata>
-#       <llvm-cov> <fixture> <fork-fixture> <host-tools APPLETS file>
+#       <llvm-cov> <fixture> <fork-fixture>
 set -eu
 
 cov_lcov_sh=$1 check=$2 profdata=$3 llvm_cov=$4 fixture=$5 fork_fixture=$6
-tools=$(cd "${7%/*}" && pwd)
-cov_lcov() { PATH="$tools" "$cov_lcov_sh" "$@"; }
+cov_lcov() { sh "$cov_lcov_sh" "$@"; }
 
 dir="${TEST_TMPDIR:-$(mktemp -d)}/prof"
 mkdir -p "$dir"
@@ -31,17 +30,17 @@ if [ -z "$src" ]; then
 	cat "$dir/out.lcov" >&2
 	exit 1
 fi
-"$check" "$dir/out.lcov" "$src" --zero Uncovered
+sh "$check" "$dir/out.lcov" "$src" --zero Uncovered
 # And the gate rejects what it should: an empty file, a file without the
 # source, and a covered function claimed to be uncovered.
 : >"$dir/empty.lcov"
-"$check" "$dir/empty.lcov" "$src" 2>/dev/null &&
+sh "$check" "$dir/empty.lcov" "$src" 2>/dev/null &&
 	{ echo "FAIL: an empty lcov was accepted" >&2; exit 1; }
-if "$check" "$dir/out.lcov" no/such/file.cc 2>/dev/null; then
+if sh "$check" "$dir/out.lcov" no/such/file.cc 2>/dev/null; then
 	echo "FAIL: a missing source was accepted" >&2
 	exit 1
 fi
-if "$check" "$dir/out.lcov" "$src" --zero Covered 2>/dev/null; then
+if sh "$check" "$dir/out.lcov" "$src" --zero Covered 2>/dev/null; then
 	echo "FAIL: a function with hits was accepted as uncovered" >&2
 	exit 1
 fi

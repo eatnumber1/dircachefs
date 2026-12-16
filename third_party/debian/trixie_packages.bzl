@@ -20,6 +20,7 @@ TRIXIE_HOST = [
     "btrfs-progs",
     "busybox-static",
     "coreutils",
+    "dash",
     "debconf",
     "diffutils",
     "dmsetup",

@@ -11,6 +11,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/status/statusor.h"
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
@@ -18,6 +19,7 @@
 #include "absl/strings/strip.h"
 #include "gtest/gtest.h"
 #include "test/qemu/run_qemu_fake.h"
+#include "test/qemu/spawn.h"
 
 namespace dcfs::testonly {
 namespace {
@@ -180,6 +182,22 @@ TEST_F(RunQemuLimitTest, NoCommandIsTakenFromPath) {
     run.push_back(entry.path().filename().string());
   }
   EXPECT_EQ(run, std::vector<std::string>{}) << out;
+}
+
+// A host-tools directory made by HostToolsWith runs the tools that are
+// programs of a Debian tree (sh, env, find, timeout), which take a .cfg beside
+// them: a link to the bare wrapper would find none and exit 127.
+TEST_F(RunQemuLimitTest, HostToolsWithKeepsTheDebianTools) {
+  std::string applets = HostToolsWith({});
+  std::string directory = applets.substr(0, applets.rfind('/'));
+  for (std::string_view tool : {"sh", "env", "find", "timeout"}) {
+    std::string path = absl::StrCat(directory, "/", tool);
+    std::vector<std::string> argv = {path, "--version"};
+    if (tool == "sh") argv = {path, "-c", "echo ok"};
+    absl::StatusOr<SpawnResult> result = Spawn(path, argv);
+    ASSERT_TRUE(result.ok()) << result.status();
+    EXPECT_EQ(result->wait_status, 0) << tool << ": " << result->output;
+  }
 }
 
 // What ends QEMU at the guest's limit is timeout(1), and run-qemu.sh knows

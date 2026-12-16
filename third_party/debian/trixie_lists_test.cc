@@ -51,7 +51,9 @@ const std::set<std::string> &NotNeeded() {
       "systemd", "libsystemd-shared", "libapparmor1", "libseccomp2",
       "libsystemd0",
       // Package management: nothing here installs a package.
-      "dpkg", "debconf", "tar", "libacl1", "libmount1"};
+      "dpkg", "debconf", "tar", "libacl1", "libmount1",
+      // dash's postinst (update-shells); nothing here installs a package.
+      "debianutils"};
   return kNotNeeded;
 }
 

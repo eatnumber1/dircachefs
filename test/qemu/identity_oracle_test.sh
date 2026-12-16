@@ -36,7 +36,7 @@ done
 # mount> or b_<path under the backing filesystem>, '/' as '_'; `handle-stat DIR
 # FILE` prints the canned answer for the KEY in FILE.
 cat >"$WORK/testutil" <<E
-#!/bin/sh
+#!$PATH/sh
 case "\$1" in
 handle-save)
 	case "\$2" in
