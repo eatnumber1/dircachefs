@@ -149,6 +149,7 @@
 #include "dcfs/testonly/observers.h"
 #include "dcfs/testonly/thread_at_fsuid.h"
 #include "dcfs/testonly/trace_recorder.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "fuse_kernel.h"
 #include "fuse_lowlevel.h"
 #include "gmock/gmock.h"
@@ -525,11 +526,21 @@ int __wrap_ioctl(int fd, uint64_t request, ...) {
   va_start(args, request);
   void *arg = va_arg(args, void *);
   va_end(args);
+  // Each way the wrapper answers instead of the kernel's ioctl.
+  auto fired = [] {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "ioctl"){dcfs::WrapperScope::kSuite, ""};
+    calls.Fired();
+  };
   // Its low 32 bits: the kernel takes the command as an unsigned int, and
   // dcfs passes it through an int (backing::IoctlFd), which a command with
   // its top bit set (_IOC_READ) sign-extends.
   if (dcfs::FsIoctlProbe &probe = dcfs::FsIoctl();
       probe.enabled && static_cast<uint32_t>(request) == probe.cmd) {
+    fired();
     ++probe.calls;
     probe.fsuid = dcfs::syscalls::fsuid();
     absl::StatusOr<dcfs::syscalls::CapabilitySets> sets =
@@ -554,6 +565,7 @@ int __wrap_ioctl(int fd, uint64_t request, ...) {
   if (request != FUSE_DEV_IOC_BACKING_OPEN || !fake.enabled) {
     return dcfs::FakeSubvolumeOrRealIoctl(fd, request, arg);
   }
+  fired();
   ++fake.asked;
   if (fake.refuse_errno != 0) {
     errno = fake.refuse_errno;
@@ -565,6 +577,12 @@ int __real_fuse_passthrough_close(fuse_req_t req, int backing_id);
 int __wrap_fuse_passthrough_close(fuse_req_t req, int backing_id) {
   dcfs::FakePassthrough &fake = dcfs::Passthrough();
   if (!fake.enabled) return __real_fuse_passthrough_close(req, backing_id);
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "fuse_passthrough_close"){dcfs::WrapperScope::kSuite, ""};
+  calls.Fired();
   fake.closed.push_back(backing_id);
   if (fake.close_fails) {
     errno = EBADF;
@@ -576,6 +594,12 @@ int __real_open_by_handle_at(int mount_fd, struct file_handle *handle,
                              int flags);
 int __wrap_open_by_handle_at(int mount_fd, struct file_handle *handle,
                              int flags) {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "open_by_handle_at"){dcfs::WrapperScope::kSuite, ""};
+  calls.Fired();
   dcfs::NoTransactionAt("open_by_handle_at");
   if (dcfs::FailInjected("open_by_handle_at")) return -1;
   absl::AnyInvocable<void()> hook = std::exchange(dcfs::OpenByHandleHook(), {});
@@ -596,6 +620,12 @@ int __real_name_to_handle_at(int dirfd, const char *pathname,
 int __wrap_name_to_handle_at(int dirfd, const char *pathname,
                              struct file_handle *handle, int *mount_id,
                              int flags) {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "name_to_handle_at"){dcfs::WrapperScope::kSuite, ""};
+  calls.Fired();
   dcfs::NoTransactionAt("name_to_handle_at");
   if (dcfs::FailInjected("name_to_handle_at")) return -1;
   absl::AnyInvocable<void()> hook = std::exchange(dcfs::NameToHandleHook(), {});
@@ -614,6 +644,12 @@ int __real_statx(int dirfd, const char *path, int flags, unsigned int mask,
                  struct statx *buf);
 int __wrap_statx(int dirfd, const char *path, int flags, unsigned int mask,
                  struct statx *buf) {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "statx"){dcfs::WrapperScope::kSuite, ""};
+  calls.Fired();
   dcfs::NoTransactionAt("statx");
   if (absl::AnyInvocable<void()> hook = std::exchange(dcfs::StatxHook(), {});
       hook) {
@@ -642,6 +678,12 @@ int __wrap_statx(int dirfd, const char *path, int flags, unsigned int mask,
 }
 int __real_syncfs(int fd);
 int __wrap_syncfs(int fd) {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "syncfs"){dcfs::WrapperScope::kSuite, ""};
+  calls.Fired();
   dcfs::NoTransactionAt("syncfs");
   if (dcfs::FailInjected("syncfs")) return -1;
   absl::AnyInvocable<void()> hook = std::exchange(dcfs::SyncfsHook(), {});
@@ -656,6 +698,12 @@ int __wrap_fsync(int fd) {
         dcfs::backing::Fstat(dcfs::BorrowedFd(fd).get());
     CHECK_OK(st.status());
     if (st->st_ino == dcfs::FsyncFailsFor()) {
+      [[gnu::section("dcfs_wrappers"),
+        gnu::used]] static constinit dcfs::WrapperCalls
+          calls asm(
+              "__dcfs_wrapper_calls_"
+              "fsync"){dcfs::WrapperScope::kSuite, ""};
+      calls.Fired();
       errno = EIO;
       return -1;
     }
@@ -672,6 +720,12 @@ ssize_t __wrap_pread64(int fd, void *buf, size_t count, off_t offset) {
         dcfs::backing::Fstat(dcfs::BorrowedFd(fd).get());
     CHECK_OK(st.status());
     if (dcfs::PreadFailsFor().contains(st->st_ino)) {
+      [[gnu::section("dcfs_wrappers"),
+        gnu::used]] static constinit dcfs::WrapperCalls
+          calls asm(
+              "__dcfs_wrapper_calls_"
+              "pread64"){dcfs::WrapperScope::kSuite, ""};
+      calls.Fired();
       errno = EIO;
       return -1;
     }
@@ -679,49 +733,72 @@ ssize_t __wrap_pread64(int fd, void *buf, size_t count, off_t offset) {
   return __real_pread64(fd, buf, count, offset);
 }
 
+// Why a backstop wrapper need not fire.
+constexpr std::string_view kNoDcfsCaller =
+    "nothing but backing_syscalls_test calls backing::Fgetxattr or Flistxattr";
+constexpr std::string_view kNoOPathTest =
+    "backing::RemoveXattr reaches it only for an object opened O_PATH, which "
+    "no test does";
+
 // The rest of the backstop's wraps (see dcfs::NoTransactionAt): each checks,
 // then makes the real call; one beneath a procfs descriptor goes straight
 // through (dcfs::BeneathProcfs).
-#define DCFS_BACKSTOP(ret, name, params, args)               \
-  ret __real_##name params;                                  \
-  ret __wrap_##name params {                                 \
-    if (dcfs::BeneathProcfs args) return __real_##name args; \
-    dcfs::NoTransactionAt(#name);                            \
-    if (dcfs::FailInjected(#name)) return -1;                \
-    return __real_##name args;                               \
+#define DCFS_BACKSTOP(scope, reason, ret, name, params, args)               \
+  ret __real_##name params;                                                 \
+  ret __wrap_##name params {                                                \
+    if (dcfs::BeneathProcfs args) return __real_##name args;                \
+    [[gnu::section("dcfs_wrappers"),                                        \
+      gnu::used]] static constinit dcfs::WrapperCalls                       \
+        calls asm("__dcfs_wrapper_calls_" #name){dcfs::WrapperScope::scope, \
+                                                 reason};                   \
+    calls.Fired();                                                          \
+    dcfs::NoTransactionAt(#name);                                           \
+    if (dcfs::FailInjected(#name)) return -1;                               \
+    return __real_##name args;                                              \
   }
-DCFS_BACKSTOP(int, unlinkat, (int d, const char *p, int f), (d, p, f))
-DCFS_BACKSTOP(int, renameat2,
+DCFS_BACKSTOP(kSuite, "", int, unlinkat, (int d, const char *p, int f),
+              (d, p, f))
+DCFS_BACKSTOP(kSuite, "", int, renameat2,
               (int od, const char *op, int nd, const char *np, unsigned f),
               (od, op, nd, np, f))
-DCFS_BACKSTOP(int, mkdirat, (int d, const char *p, mode_t m), (d, p, m))
-DCFS_BACKSTOP(int, mknodat, (int d, const char *p, mode_t m, dev_t r),
-              (d, p, m, r))
-DCFS_BACKSTOP(int, symlinkat, (const char *t, int d, const char *p), (t, d, p))
-DCFS_BACKSTOP(int, linkat,
+DCFS_BACKSTOP(kSuite, "", int, mkdirat, (int d, const char *p, mode_t m),
+              (d, p, m))
+DCFS_BACKSTOP(kSuite, "", int, mknodat,
+              (int d, const char *p, mode_t m, dev_t r), (d, p, m, r))
+DCFS_BACKSTOP(kSuite, "", int, symlinkat, (const char *t, int d, const char *p),
+              (t, d, p))
+DCFS_BACKSTOP(kSuite, "", int, linkat,
               (int od, const char *op, int nd, const char *np, int f),
               (od, op, nd, np, f))
-DCFS_BACKSTOP(int, fchownat, (int d, const char *p, uid_t u, gid_t g, int f),
-              (d, p, u, g, f))
-DCFS_BACKSTOP(int, fchmodat, (int d, const char *p, mode_t m, int f),
-              (d, p, m, f))
-DCFS_BACKSTOP(int, utimensat,
+DCFS_BACKSTOP(kSuite, "", int, fchownat,
+              (int d, const char *p, uid_t u, gid_t g, int f), (d, p, u, g, f))
+DCFS_BACKSTOP(kSuite, "", int, fchmodat,
+              (int d, const char *p, mode_t m, int f), (d, p, m, f))
+DCFS_BACKSTOP(kSuite, "", int, utimensat,
               (int d, const char *p, const struct timespec t[2], int f),
               (d, p, t, f))
-DCFS_BACKSTOP(int, futimens, (int d, const struct timespec t[2]), (d, t))
-DCFS_BACKSTOP(ssize_t, readlinkat, (int d, const char *p, char *b, size_t n),
-              (d, p, b, n))
-DCFS_BACKSTOP(ssize_t, fgetxattr, (int d, const char *n, void *v, size_t s),
-              (d, n, v, s))
-DCFS_BACKSTOP(ssize_t, flistxattr, (int d, char *l, size_t s), (d, l, s))
-DCFS_BACKSTOP(int, fsetxattr,
+DCFS_BACKSTOP(kSuite, "", int, futimens, (int d, const struct timespec t[2]),
+              (d, t))
+DCFS_BACKSTOP(kSuite, "", ssize_t, readlinkat,
+              (int d, const char *p, char *b, size_t n), (d, p, b, n))
+DCFS_BACKSTOP(kOptional, kNoDcfsCaller, ssize_t, fgetxattr,
+              (int d, const char *n, void *v, size_t s), (d, n, v, s))
+DCFS_BACKSTOP(kOptional, kNoDcfsCaller, ssize_t, flistxattr,
+              (int d, char *l, size_t s), (d, l, s))
+DCFS_BACKSTOP(kSuite, "", int, fsetxattr,
               (int d, const char *n, const void *v, size_t s, int f),
               (d, n, v, s, f))
-DCFS_BACKSTOP(int, fremovexattr, (int d, const char *n), (d, n))
+DCFS_BACKSTOP(kSuite, "", int, fremovexattr, (int d, const char *n), (d, n))
 // getxattr and listxattr also record their sizes and run the sizing hooks
 // (see dcfs::GetxattrSizedHook).
 ssize_t __real_getxattr(const char *p, const char *n, void *v, size_t s);
 ssize_t __wrap_getxattr(const char *p, const char *n, void *v, size_t s) {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "getxattr"){dcfs::WrapperScope::kSuite, ""};
+  calls.Fired();
   dcfs::NoTransactionAt("getxattr");
   if (dcfs::FailInjected("getxattr")) return -1;
   dcfs::Calls().getxattr.push_back(s);
@@ -735,6 +812,12 @@ ssize_t __wrap_getxattr(const char *p, const char *n, void *v, size_t s) {
 }
 ssize_t __real_listxattr(const char *p, char *l, size_t s);
 ssize_t __wrap_listxattr(const char *p, char *l, size_t s) {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "listxattr"){dcfs::WrapperScope::kSuite, ""};
+  calls.Fired();
   dcfs::NoTransactionAt("listxattr");
   if (dcfs::FailInjected("listxattr")) return -1;
   dcfs::Calls().listxattr.push_back(s);
@@ -746,12 +829,19 @@ ssize_t __wrap_listxattr(const char *p, char *l, size_t s) {
   }
   return ret;
 }
-DCFS_BACKSTOP(int, setxattr,
+DCFS_BACKSTOP(kSuite, "", int, setxattr,
               (const char *p, const char *n, const void *v, size_t s, int f),
               (p, n, v, s, f))
-DCFS_BACKSTOP(int, removexattr, (const char *p, const char *n), (p, n))
+DCFS_BACKSTOP(kOptional, kNoOPathTest, int, removexattr,
+              (const char *p, const char *n), (p, n))
 int __wrap_fstatfs64(int d, struct statfs64 *b) {
   if (dcfs::BeneathProcfs(d, b)) return __real_fstatfs64(d, b);
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "fstatfs64"){dcfs::WrapperScope::kSuite, ""};
+  calls.Fired();
   dcfs::NoTransactionAt("fstatfs64");
   if (dcfs::FailInjected("fstatfs64")) return -1;
   int ret = __real_fstatfs64(d, b);
@@ -765,19 +855,25 @@ int __wrap_fstatfs64(int d, struct statfs64 *b) {
   }
   return ret;
 }
-DCFS_BACKSTOP(int, fstatat64, (int d, const char *p, struct stat64 *b, int f),
-              (d, p, b, f))
+DCFS_BACKSTOP(kSuite, "", int, fstatat64,
+              (int d, const char *p, struct stat64 *b, int f), (d, p, b, f))
 int __real_fstatvfs64(int d, struct statvfs64 *b);
 int __wrap_fstatvfs64(int d, struct statvfs64 *b) {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "fstatvfs64"){dcfs::WrapperScope::kSuite, ""};
+  calls.Fired();
   dcfs::NoTransactionAt("fstatvfs64");
   if (dcfs::FailInjected("fstatvfs64")) return -1;
   int ret = __real_fstatvfs64(d, b);
   if (ret == 0 && dcfs::StatvfsReadOnly()) b->f_flag |= ST_RDONLY;
   return ret;
 }
-DCFS_BACKSTOP(int, fallocate64, (int d, int m, off64_t o, off64_t l),
-              (d, m, o, l))
-DCFS_BACKSTOP(ssize_t, copy_file_range,
+DCFS_BACKSTOP(kSuite, "", int, fallocate64,
+              (int d, int m, off64_t o, off64_t l), (d, m, o, l))
+DCFS_BACKSTOP(kSuite, "", ssize_t, copy_file_range,
               (int i, loff_t *oi, int o, loff_t *oo, size_t l, unsigned f),
               (i, oi, o, oo, l, f))
 #undef DCFS_BACKSTOP
@@ -795,6 +891,12 @@ int __wrap_openat64(int dirfd, const char *path, int flags, ...) {
   if (dcfs::OnProcfs(dirfd)) {
     return __real_openat64(dirfd, path, flags, mode);
   }
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "openat64"){dcfs::WrapperScope::kSuite, ""};
+  calls.Fired();
   dcfs::NoTransactionAt("openat");
   if (dcfs::FailInjected("openat")) return -1;
   return __real_openat64(dirfd, path, flags, mode);
@@ -848,6 +950,12 @@ absl::Status WrapSetgroups(std::span<const gid_t> groups) asm(
 absl::Status WrapSetgroups(std::span<const gid_t> groups) {
   CredentialFault &fault = Setgroups();
   if (++fault.calls != fault.fail_at) return RealSetgroups(groups);
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs8syscalls9setgroupsENSt3__"
+          "14spanIKjLm18446744073709551615EEE"){WrapperScope::kSuite, ""};
+  calls.Fired();
   return ErrnoToStatus(fault.err, "setgroups");
 }
 
@@ -860,6 +968,16 @@ absl::Status WrapSetfsuid(uid_t uid) asm("__wrap__ZN4dcfs8syscalls8setfsuidEj");
 absl::Status WrapSetfsuid(uid_t uid) {
   CredentialFault &fault = Setfsuid();
   if (++fault.calls != fault.fail_at) return RealSetfsuid(uid);
+  // Only PoisonedBackingTest injects it, which this binary's filter leaves to
+  // //dcfs:dir_cache_fs_poisoned_test.
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs8syscalls8setfsuidEj"){
+          WrapperScope::kOptional,
+          "fires only in PoisonedBackingTest, which another "
+          "target runs"};
+  calls.Fired();
   return ProducedErrnoToStatus(
       fault.err, absl::StrCat("setfsuid(", uid, ") did not take"));
 }
@@ -871,6 +989,14 @@ absl::Status WrapSetfsgid(gid_t gid) asm("__wrap__ZN4dcfs8syscalls8setfsgidEj");
 absl::Status WrapSetfsgid(gid_t gid) {
   CredentialFault &fault = Setfsgid();
   if (++fault.calls != fault.fail_at) return RealSetfsgid(gid);
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs8syscalls8setfsgidEj"){
+          WrapperScope::kOptional,
+          "fires only in PoisonedBackingTest, which another "
+          "target runs"};
+  calls.Fired();
   return ProducedErrnoToStatus(
       fault.err, absl::StrCat("setfsgid(", gid, ") did not take"));
 }

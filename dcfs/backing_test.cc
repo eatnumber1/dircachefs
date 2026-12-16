@@ -66,6 +66,7 @@
 #include "dcfs/testonly/backing_fixture.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -83,6 +84,14 @@ extern "C" {
 int __real_fstatfs64(int fd, struct statfs64 *buf);
 int __wrap_fstatfs64(int fd, struct statfs64 *buf) {
   int rc = __real_fstatfs64(fd, buf);
+  if (rc == 0 && (g_fake_namelen.has_value() || g_fake_f_type.has_value())) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "fstatfs64"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+  }
   if (rc == 0 && g_fake_namelen.has_value()) buf->f_namelen = *g_fake_namelen;
   if (rc == 0 && g_fake_f_type.has_value()) buf->f_type = *g_fake_f_type;
   return rc;

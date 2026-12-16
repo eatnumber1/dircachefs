@@ -9,6 +9,7 @@
 
 #include <cstring>
 
+#include "dcfs/testonly/wrapper_calls.h"
 #include "sqlite3.h"
 
 extern "C" {
@@ -16,6 +17,12 @@ extern "C" {
 int __real_sqlite3_step(sqlite3_stmt *stmt);
 
 int __wrap_sqlite3_step(sqlite3_stmt *stmt) {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "sqlite3_step"){dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
   char *sql = sqlite3_expanded_sql(stmt);
   const bool skip = sql != nullptr &&
                     std::strncmp(sql, "INSERT INTO dentries", 20) == 0 &&

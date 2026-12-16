@@ -66,6 +66,7 @@
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/trace_recorder.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -186,6 +187,12 @@ ssize_t __wrap_getxattr(const char *path, const char *name, void *value,
   if (!st.grown && value == nullptr && size == 0 && path != nullptr &&
       st.getxattr_path == path && name != nullptr && st.getxattr_name == name) {
     st.grown = true;
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "getxattr"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
     EXPECT_THAT(dcfs::backing::Setxattr(
                     path, name,
                     std::span<const uint8_t>(
@@ -205,6 +212,12 @@ ssize_t __wrap_listxattr(const char *path, char *list, size_t size) {
   if (!st.grown && list == nullptr && size == 0 && path != nullptr &&
       st.listxattr_path == path) {
     st.grown = true;
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "listxattr"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
     const std::string value = "v";
     EXPECT_THAT(
         dcfs::backing::Setxattr(
@@ -228,6 +241,12 @@ ssize_t __wrap_readlinkat(int dirfd, const char *pathname, char *buf,
   dcfs::FaultState &st = dcfs::GetFaultState();
   if (dirfd == st.fake_link_fd && pathname != nullptr &&
       std::string_view(pathname).empty()) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "readlinkat"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
     size_t n = std::min(bufsize, st.fake_target.size());
     std::copy_n(st.fake_target.data(), n, buf);
     return static_cast<ssize_t>(n);
@@ -239,6 +258,15 @@ int __wrap_statx(int dirfd, const char *pathname, int flags, unsigned int mask,
                  struct statx *statxbuf) {
   dcfs::FaultState &st = dcfs::GetFaultState();
   int rc = __real_statx(dirfd, pathname, flags, mask, statxbuf);
+  if (rc == 0 && (st.btime_fault != dcfs::BtimeFault::kNone ||
+                  st.fake_statx_size.has_value())) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "statx"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+  }
   if (rc == 0) {
     // The birth time fault (see BtimeFault): what the kernel reports for it.
     switch (st.btime_fault) {
@@ -273,6 +301,12 @@ int __wrap_getgroups(int size, gid_t *list) {
   ++st.getgroups_calls;
   if (st.getgroups_list_grew && st.getgroups_calls == 2) {
     st.getgroups_list_grew = false;
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "getgroups"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
     errno = EINVAL;
     return -1;
   }
@@ -289,6 +323,12 @@ int __wrap_capget(cap_user_header_t header, cap_user_data_t data) {
     return __real_capget(header, data);
   }
   if (int err = st.capget_errno; err != 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "capget"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
     errno = err;
     return -1;
   }
@@ -299,6 +339,14 @@ int __real_capset(cap_user_header_t header, cap_user_data_t data);
 
 int __wrap_capset(cap_user_header_t header, cap_user_data_t data) {
   dcfs::FaultState &st = dcfs::GetFaultState();
+  // Records every call (the test reads capset_effective): the one place
+  // the wrapper acts, since only the code under test calls capset.
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "capset"){dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
   // The second word holds capabilities 32 to 63 (_LINUX_CAPABILITY_VERSION_3).
   constexpr int kBitsPerWord = 32;
   st.capset_effective.push_back(dcfs::CapabilitySet::FromKernel(

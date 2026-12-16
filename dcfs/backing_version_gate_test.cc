@@ -19,6 +19,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/backing_fixture.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -139,6 +140,11 @@ extern "C" {
 int __real_uname(struct utsname *names);
 int __wrap_uname(struct utsname *names) {
   if (g_uname_fails) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "uname"){WrapperScope::kScenario, ""};
+    calls.Fired();
     errno = ENOSYS;
     return -1;
   }
@@ -148,7 +154,14 @@ int __wrap_uname(struct utsname *names) {
 int __real_fstatfs64(int fd, struct statfs *buf);
 int __wrap_fstatfs64(int fd, struct statfs *buf) {
   int rc = __real_fstatfs64(fd, buf);
-  if (rc == 0 && g_fake_f_type.has_value()) buf->f_type = *g_fake_f_type;
+  if (rc == 0 && g_fake_f_type.has_value()) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "fstatfs64"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    buf->f_type = *g_fake_f_type;
+  }
   return rc;
 }
 }

@@ -22,6 +22,7 @@ load("//tools:tree_files.bzl", "TREE_BUILD_FILES", "TREE_CPP_FILES")
 load("//tools:wrap_binaries.bzl", "wrap_manifest")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
+load("//dcfs/testonly:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 
 tree_files()
 
@@ -108,8 +109,9 @@ cc_library(
     ],
 )
 
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "nfs_stock_trace_test",
+    wrappers = "suite",
     size = "small",
     srcs = ["nfs_stock_trace_test.cc"],
     # Test-local libc faults; ordinary calls still reach the guest kernel.
@@ -122,6 +124,7 @@ qemu_cc_test(
     ],
     modules = ["nfsv4"],
     deps = [
+        "//dcfs/testonly:wrapper_calls",
         ":nfs_stock_trace",
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
@@ -965,7 +968,10 @@ cc_library(
     name = "environment",
     srcs = ["environment.cc"],
     hdrs = ["environment.h"],
-    visibility = ["//third_party/linux:__pkg__"],
+    visibility = [
+        "//dcfs/testonly:__pkg__",  # wrapper_calls: GTEST_TOTAL_SHARDS
+        "//third_party/linux:__pkg__",
+    ],
     deps = [
         "//dcfs:subprocess",
         "//dcfs:syscalls",
@@ -2521,14 +2527,36 @@ WRAP_BINARIES = [
     "//dcfs:umount_helper_test_bin",
     "//test/qemu:cthon04_failure_test_bin",
     "//test/qemu:waitexit_test_bin",
+    "//dcfs/testonly:wrapper_calls_test_bin",
     "//third_party/pynfs:pynfs_runner_cleanup_test_bin",
     "//tools:nfs_stock_trace_test_bin",
 ]
+
+# The binaries whose wrappers do not count their firings
+# (dcfs/testonly/wrapper_calls.h), and why: every other binary of the list
+# must define __dcfs_wrapper_calls_X for each --wrap=X, and fails its run
+# when a wrapper never fires.
+UNCOUNTED_WRAP_BINARIES = {
+    "//dcfs:main_static_hold": (
+        "the daemon, not a gtest binary: test/qemu/guest/rename_crash_test.cc " +
+        "and startup_window_test wait for the event its hold hooks send, and " +
+        "hang when a hook never fires"
+    ),
+    "//test/qemu:cthon04_failure_test_bin": (
+        "under test/qemu, frozen for another team: it would need " +
+        "DCFS_WRAPPER_FIRED in its four wrappers"
+    ),
+    "//test/qemu:waitexit_test_bin": (
+        "under test/qemu, frozen for another team: it would need " +
+        "DCFS_WRAPPER_FIRED in its two wrappers"
+    ),
+}
 
 wrap_manifest(
     name = "wrap_manifest",
     testonly = True,
     binaries = WRAP_BINARIES,
+    uncounted = UNCOUNTED_WRAP_BINARIES,
 )
 
 genquery(

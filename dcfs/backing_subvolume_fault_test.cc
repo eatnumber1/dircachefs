@@ -30,6 +30,7 @@
 #include "dcfs/subvolume.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/btrfs_source_fixture.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -76,7 +77,15 @@ WrapStatx(DirFd dirfd, std::string_view path, int flags, unsigned int mask) asm(
     "viewIcNS2_11char_traitsIcEEEEij");
 absl::StatusOr<struct statx> WrapStatx(DirFd dirfd, std::string_view path,
                                        int flags, unsigned int mask) {
-  if (FailsNow("statx")) return Injected("statx");
+  if (FailsNow("statx")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs7backing5StatxENS_5DirFdENSt3__117basic_string_vie"
+            "wIcNS2_11char_traitsIcEEEEij"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("statx");
+  }
   return RealStatx(dirfd, path, flags, mask);
 }
 
@@ -85,7 +94,15 @@ absl::StatusOr<DeviceId> RealSourceDevice(Context &) asm(
 absl::StatusOr<DeviceId> WrapSourceDevice(Context &ctx) asm(
     "__wrap__ZN4dcfs12SourceDeviceERNS_7ContextE");
 absl::StatusOr<DeviceId> WrapSourceDevice(Context &ctx) {
-  if (FailsNow("SourceDevice")) return Injected("SourceDevice");
+  if (FailsNow("SourceDevice")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs12SourceDeviceERNS_7ContextE"){WrapperScope::kScenario,
+                                                    ""};
+    calls.Fired();
+    return Injected("SourceDevice");
+  }
   return RealSourceDevice(ctx);
 }
 
@@ -98,7 +115,15 @@ absl::StatusOr<const FileDescriptor *> WrapGet(
     const DeviceId &id) asm("__wrap__ZNK4dcfs8MountFds3GetERKNS_8DeviceIdE");
 absl::StatusOr<const FileDescriptor *> WrapGet(const MountFds *mounts,
                                                const DeviceId &id) {
-  if (FailsNow("Get")) return Injected("Get");
+  if (FailsNow("Get")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZNK4dcfs8MountFds3GetERKNS_8DeviceIdE"){WrapperScope::kScenario,
+                                                      ""};
+    calls.Fired();
+    return Injected("Get");
+  }
   return RealGet(mounts, id);
 }
 
@@ -108,7 +133,15 @@ absl::StatusOr<SubvolumeInfo> WrapGetSubvolumeInfo(
     const FileDescriptor
         &fd) asm("__wrap__ZN4dcfs16GetSubvolumeInfoERKNS_14FileDescriptorE");
 absl::StatusOr<SubvolumeInfo> WrapGetSubvolumeInfo(const FileDescriptor &fd) {
-  if (FailsNow("GetSubvolumeInfo")) return Injected("GetSubvolumeInfo");
+  if (FailsNow("GetSubvolumeInfo")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs16GetSubvolumeInfoERKNS_14FileDescriptorE"){
+            WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("GetSubvolumeInfo");
+  }
   absl::StatusOr<SubvolumeInfo> info = RealGetSubvolumeInfo(fd);
   if (info.ok() && FailsNow("tree id")) info->tree_id = kTreeIdPastTheBound;
   return info;
@@ -125,7 +158,15 @@ WrapOpenByHandleAt(const FileDescriptor &mount, const file_handle &handle, int f
 absl::StatusOr<FileDescriptor> WrapOpenByHandleAt(const FileDescriptor &mount,
                                                   const file_handle &handle,
                                                   int flags) {
-  if (FailsNow("open_by_handle_at")) return Injected("open_by_handle_at");
+  if (FailsNow("open_by_handle_at")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs7backing14OpenByHandleAtERKNS_14FileDescriptorERK1"
+            "1file_handlei"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("open_by_handle_at");
+  }
   return RealOpenByHandleAt(mount, handle, flags);
 }
 
@@ -139,7 +180,15 @@ WrapOpenat(DirFd dirfd, std::string_view path, int flags, mode_t mode) asm(
     "viewIcNS2_11char_traitsIcEEEEij");
 absl::StatusOr<FileDescriptor> WrapOpenat(DirFd dirfd, std::string_view path,
                                           int flags, mode_t mode) {
-  if (FailsNow("openat")) return Injected("openat");
+  if (FailsNow("openat")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs7backing6OpenatENS_5DirFdENSt3__117basic_string_vi"
+            "ewIcNS2_11char_traitsIcEEEEij"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("openat");
+  }
   return RealOpenat(dirfd, path, flags, mode);
 }
 
@@ -150,7 +199,15 @@ WrapFromFd(const FileDescriptor &fd, DeviceId device) asm(
     "__wrap__ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorENS_8DeviceIdE");
 absl::StatusOr<FileHandle> WrapFromFd(const FileDescriptor &fd,
                                       DeviceId device) {
-  if (FailsNow("FromFd")) return Injected("FromFd");
+  if (FailsNow("FromFd")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorENS_8Device"
+            "IdE"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("FromFd");
+  }
   return RealFromFd(fd, device);
 }
 // NOLINTEND(misc-use-internal-linkage)

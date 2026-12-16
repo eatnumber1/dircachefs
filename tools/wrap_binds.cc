@@ -17,8 +17,17 @@ namespace dcfs {
 namespace {
 
 constexpr std::string_view kWrapPrefix = "__wrap_";
+// The static of each wrapper's WrapperCalls (dcfs/testonly/
+// wrapper_calls.h).
+constexpr std::string_view kCounterPrefix = "__dcfs_wrapper_calls_";
+// What wrapped_qemu_cc_test defines in the binary it declares a check for.
+constexpr std::string_view kDeclaredPrefix = "__dcfs_check_declared_";
 constexpr std::string_view kBinaryKind = "binary";
 constexpr std::string_view kLinkoptKind = "linkopt";
+constexpr std::string_view kUncountedKind = "uncounted";
+constexpr std::string_view kGeneratorKind = "generator";
+// The macro that declares a target's check (dcfs/testonly/wrapper_calls.bzl).
+constexpr std::string_view kDeclaringMacro = "wrapped_qemu_cc_test";
 // A manifest line: the kind, the label, and the path or the flag.
 constexpr size_t kManifestFields = 3;
 
@@ -40,6 +49,42 @@ bool IsUndefinedType(char type) {
   return type == 'U' || type == 'w' || type == 'v';
 }
 
+// What a counted binary's wrappers lack: a __dcfs_wrapper_calls_X for each
+// wrapped name, and the declaration of what their check covers.
+std::vector<std::string> CountingProblems(
+    const WrapTarget &target, const NmSymbols &symbols,
+    const std::vector<std::string> &names) {
+  std::vector<std::string> problems;
+  if (!target.uncounted.empty()) return problems;
+  for (const std::string &name : names) {
+    if (!symbols.defined.contains(absl::StrCat(kCounterPrefix, name))) {
+      problems.push_back(absl::StrCat(
+          target.label, ": --wrap=", name, " has no ", kCounterPrefix, name,
+          ": its wrapper does not say when it fired (a WrapperCalls, "
+          "dcfs/testonly/wrapper_calls.h), so a test that never reaches it "
+          "passes"));
+    }
+  }
+  if (!names.empty() &&
+      !absl::c_any_of(symbols.defined, [](const std::string &symbol) {
+        return absl::StartsWith(symbol, kDeclaredPrefix);
+      })) {
+    problems.push_back(absl::StrCat(
+        target.label, ": has wraps and no ", kDeclaredPrefix,
+        "<mode>: its target does not say what its wrappers' check covers "
+        "(wrapped_qemu_cc_test, dcfs/testonly/wrapper_calls.bzl), so the "
+        "check may be off for it"));
+  }
+  if (!names.empty() && target.generator != kDeclaringMacro) {
+    problems.push_back(
+        absl::StrCat(target.label, ": was made by \"", target.generator,
+                     "\", not ", kDeclaringMacro,
+                     ": its guest gets no --dcfs_wrappers, so nothing is "
+                     "checked whatever symbols the binary has"));
+  }
+  return problems;
+}
+
 }  // namespace
 
 std::vector<WrapTarget> ParseWrapManifest(std::string_view manifest,
@@ -54,15 +99,22 @@ std::vector<WrapTarget> ParseWrapManifest(std::string_view manifest,
     } else if (fields[0] == kBinaryKind) {
       targets.push_back({.label = std::string(fields[1]),
                          .path = std::string(fields[2]),
-                         .linkopts = {}});
-    } else if (fields[0] == kLinkoptKind) {
+                         .linkopts = {},
+                         .uncounted = "",
+                         .generator = ""});
+    } else if (fields[0] == kLinkoptKind || fields[0] == kUncountedKind ||
+               fields[0] == kGeneratorKind) {
       auto owner = absl::c_find_if(
           targets, [&](const WrapTarget &t) { return t.label == fields[1]; });
       if (owner == targets.end()) {
-        problems.push_back(
-            absl::StrCat("linkopt of ", fields[1], " before its binary line"));
-      } else {
+        problems.push_back(absl::StrCat(fields[0], " of ", fields[1],
+                                        " before its binary line"));
+      } else if (fields[0] == kLinkoptKind) {
         owner->linkopts.emplace_back(fields[2]);
+      } else if (fields[0] == kUncountedKind) {
+        owner->uncounted = fields[2];
+      } else {
+        owner->generator = fields[2];
       }
     } else {
       problems.push_back(absl::StrCat("manifest line of unknown kind: ", line));
@@ -131,6 +183,9 @@ std::vector<std::string> CheckWrapBinary(const WrapTarget &target,
                        " names a symbol that is not in the binary: the name is "
                        "misspelt or stale, and nothing is wrapped"));
     }
+  }
+  for (const std::string &problem : CountingProblems(target, symbols, names)) {
+    problems.push_back(problem);
   }
   std::vector<std::string> unasked;
   for (const std::string &symbol : symbols.defined) {

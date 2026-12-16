@@ -13,6 +13,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "dcfs/context.h"
+#include "dcfs/testonly/wrapper_calls.h"
 
 namespace dcfs {
 
@@ -29,6 +30,12 @@ absl::StatusOr<int64_t> WrapRecoverDirty(Context &ctx) {
   static bool crashed = false;
   if (!crashed) {
     crashed = true;
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs12RecoverDirtyERNS_7ContextE"){WrapperScope::kScenario,
+                                                    ""};
+    calls.Fired();
     return absl::AbortedError("testonly: the daemon died during recovery");
   }
   return RealRecoverDirty(ctx);

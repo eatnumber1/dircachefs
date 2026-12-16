@@ -6,6 +6,7 @@ load("@protobuf//bazel:cc_proto_library.bzl", "cc_proto_library")
 load("@protobuf//bazel:proto_library.bzl", "proto_library")
 load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
+load(":wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
@@ -515,7 +516,7 @@ cc_library(
     srcs = ["skip_mark_unknown.cc"],
     alwayslink = True,
     visibility = ["//dcfs:__pkg__"],
-    deps = ["@sqlite//:sqlite3"],
+    deps = [":wrapper_calls", "@sqlite//:sqlite3"],
 )
 
 # More faults, each for one fault build of //dcfs:dir_cache_fs_test (see
@@ -527,6 +528,7 @@ cc_library(
     alwayslink = True,
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        ":wrapper_calls",
         "//dcfs:backing",
         "//dcfs:context",
         "//dcfs:credentials",
@@ -542,6 +544,7 @@ cc_library(
     alwayslink = True,
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        ":wrapper_calls",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "@absl//absl/status:statusor",
@@ -554,6 +557,7 @@ cc_library(
     alwayslink = True,
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        ":wrapper_calls",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "@absl//absl/status:statusor",
@@ -566,6 +570,7 @@ cc_library(
     alwayslink = True,
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        ":wrapper_calls",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "//dcfs:syscalls",
@@ -612,6 +617,7 @@ cc_library(
     alwayslink = True,
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        ":wrapper_calls",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "@absl//absl/status:statusor",
@@ -624,6 +630,7 @@ cc_library(
     alwayslink = True,
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        ":wrapper_calls",
         "//dcfs:context",
         "//dcfs:credentials",
         "//dcfs:metadata_cache",
@@ -638,6 +645,7 @@ cc_library(
     alwayslink = True,
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        ":wrapper_calls",
         "//dcfs:context",
         "//dcfs:interruption_point",
         "@absl//absl/status",
@@ -666,6 +674,7 @@ cc_library(
     alwayslink = True,
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        ":wrapper_calls",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "@absl//absl/status",
@@ -679,6 +688,7 @@ cc_library(
     alwayslink = True,
     visibility = ["//dcfs:__pkg__"],
     deps = [
+        ":wrapper_calls",
         "//dcfs:context",
         "//dcfs:metadata_cache",
         "@absl//absl/status",
@@ -714,6 +724,55 @@ filegroup(
     name = "all_cxx_sources",
     srcs = glob(["*.cc", "*.h"]),
     visibility = ["//tools:__pkg__"],
+)
+
+# The call counters of the link-time wrappers of a test binary, and the
+# environment that fails a run in which a wrapper was never called (see
+# wrapper_calls.h, F1546).
+cc_library(
+    name = "wrapper_calls",
+    srcs = ["wrapper_calls.cc"],
+    hdrs = ["wrapper_calls.h"],
+    visibility = [
+        "//dcfs:__pkg__",
+        "//third_party/pynfs:__pkg__",
+        "//tools:__pkg__",
+    ],
+    deps = [
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//tools:environment",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/log:check",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+# --wrap=getpid is this test's own: its wrapper is the counter that
+# LinkedWrapperCalls finds.
+wrapped_qemu_cc_test(
+    name = "wrapper_calls_test",
+    # The InnerRun tests are what the WrapperCallsRun ones run this binary on.
+    args = ["--gtest_filter=-InnerRun.*"],
+    size = "small",
+    srcs = ["wrapper_calls_test.cc"],
+    # getpid and getppid are this test's own wraps.
+    linkopts = [
+        "-Wl,--wrap=getpid",
+        "-Wl,--wrap=getppid",
+    ],
+    wrappers = "scenario",
+    deps = [
+        ":wrapper_calls",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+                "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The manual guest tests, for //tools:manual_test_graph. Last: it reads only

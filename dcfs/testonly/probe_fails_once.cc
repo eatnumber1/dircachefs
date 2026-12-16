@@ -13,6 +13,7 @@
 #include "absl/status/statusor.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/wrapper_calls.h"
 
 namespace dcfs {
 
@@ -32,6 +33,12 @@ absl::StatusOr<std::optional<uint64_t>> WrapBackingNlink(Context &ctx,
   static bool crashed = false;
   if (!crashed) {
     crashed = true;
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs7backing12BackingNlinkERNS_7ContextEl"){
+            WrapperScope::kScenario, ""};
+    calls.Fired();
     return absl::UnavailableError("testonly: this probe fails once");
   }
   return RealBackingNlink(ctx, id);

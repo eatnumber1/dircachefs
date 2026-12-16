@@ -12,6 +12,7 @@
 #include "absl/status/status.h"
 #include "dcfs/context.h"
 #include "dcfs/interruption_point.h"
+#include "dcfs/testonly/wrapper_calls.h"
 
 namespace dcfs {
 
@@ -25,6 +26,12 @@ absl::Status WrapCheckInterrupted(Context &ctx, InterruptionPoint point) asm(
     "__wrap__ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE");
 // NOLINTEND(misc-use-internal-linkage)
 absl::Status WrapCheckInterrupted(Context &ctx, InterruptionPoint point) {
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE"){
+          WrapperScope::kScenario, ""};
+  calls.Fired();
   // The interrupt it saw, which the caller then ignores.
   RealCheckInterrupted(ctx, point).IgnoreError();
   return absl::OkStatus();

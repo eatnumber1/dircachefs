@@ -14,6 +14,7 @@
 #include "absl/status/statusor.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/wrapper_calls.h"
 
 namespace dcfs {
 
@@ -40,6 +41,14 @@ absl::StatusOr<Mutation> WrapBeginRename(Context &ctx, InodeId parent,
                                          InodeId newparent,
                                          std::string_view newname, InodeId src,
                                          std::optional<InodeId> dst) {
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs11BeginRenameERNS_"
+          "7ContextElNSt3__117basic_string_"
+          "viewIcNS2_11char_traitsIcEEEElS6_lNS2_"
+          "8optionalIlEE"){WrapperScope::kScenario, ""};
+  calls.Fired();
   absl::StatusOr<Mutation> mutation =
       RealBeginRename(ctx, parent, name, newparent, newname, src, dst);
   if (!mutation.ok()) return mutation;

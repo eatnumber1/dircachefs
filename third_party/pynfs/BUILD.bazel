@@ -12,6 +12,7 @@ load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIB
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
+load("//dcfs/testonly:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 
 tree_files()
 
@@ -123,8 +124,9 @@ qemu_cc_test(
 )
 
 # Faults affect only this guest binary, never the differential executable.
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "pynfs_runner_cleanup_test",
+    wrappers = "suite",
     size = "small",
     srcs = ["pynfs_runner.cc", "pynfs_runner_cleanup_test.cc"],
     linkopts = [
@@ -143,6 +145,7 @@ qemu_cc_test(
         "-Wl,--wrap=_ZN4dcfs10RunCommandERKNSt3__16vectorINS0_12basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEENS5_IS7_EEEE",
     ],
     deps = [
+        "//dcfs/testonly:wrapper_calls",
         ":pynfs_files",
         ":pynfs_tests",
         "//dcfs:status",

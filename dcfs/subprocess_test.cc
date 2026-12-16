@@ -23,6 +23,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -41,6 +42,12 @@ int g_read_error = 0;
 extern "C" {
 ssize_t __wrap_read(int fd, void *buf, size_t count) {
   if (g_read_error != 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "read"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
     errno = std::exchange(g_read_error, 0);
     return -1;
   }

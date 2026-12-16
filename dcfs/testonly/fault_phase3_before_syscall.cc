@@ -12,6 +12,7 @@
 #include "absl/status/statusor.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/wrapper_calls.h"
 
 namespace dcfs {
 
@@ -31,6 +32,12 @@ WrapBeginRemove(Context &ctx, InodeId parent, std::string_view name, InodeId chi
 // NOLINTEND(misc-use-internal-linkage)
 absl::StatusOr<Mutation> WrapBeginRemove(Context &ctx, InodeId parent,
                                          std::string_view name, InodeId child) {
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs11BeginRemoveERNS_7ContextElNSt3__117basic_string_"
+          "viewIcNS2_11char_traitsIcEEEEl"){WrapperScope::kScenario, ""};
+  calls.Fired();
   absl::StatusOr<Mutation> mutation = RealBeginRemove(ctx, parent, name, child);
   if (!mutation.ok()) return mutation;
   // Phase 3 and the end, moved before the syscall. (The caller's own phase

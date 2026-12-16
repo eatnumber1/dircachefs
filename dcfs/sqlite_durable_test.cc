@@ -22,6 +22,7 @@
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "sqlite3.h"
@@ -51,6 +52,12 @@ int __real_fsync(int fd);
 int __wrap_fsync(int fd) {
   dcfs::sqlite3::Fsyncs().push_back(fd);
   if (dcfs::sqlite3::FsyncFailure() != 0) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "fsync"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
     errno = dcfs::sqlite3::FsyncFailure();
     return -1;
   }

@@ -31,6 +31,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -75,7 +76,15 @@ WrapOpenat(DirFd dirfd, std::string_view path, int flags, mode_t mode) asm(
     "viewIcNS2_11char_traitsIcEEEEij");
 absl::StatusOr<FileDescriptor> WrapOpenat(DirFd dirfd, std::string_view path,
                                           int flags, mode_t mode) {
-  if (FailsNow("openat")) return Injected("openat");
+  if (FailsNow("openat")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs7backing6OpenatENS_5DirFdENSt3__117basic_string_vi"
+            "ewIcNS2_11char_traitsIcEEEEij"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("openat");
+  }
   return RealOpenat(dirfd, path, flags, mode);
 }
 
@@ -84,14 +93,29 @@ absl::StatusOr<struct stat> RealFstat(const FileDescriptor &) asm(
 absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) asm(
     "__wrap__ZN4dcfs7backing5FstatERKNS_14FileDescriptorE");
 absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) {
-  if (FailsNow("fstat")) return Injected("fstat");
+  if (FailsNow("fstat")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs7backing5FstatERKNS_14FileDescriptorE"){
+            WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("fstat");
+  }
   return RealFstat(fd);
 }
 
 absl::Status RealUnshare(int) asm("__real__ZN4dcfs8syscalls7unshareEi");
 absl::Status WrapUnshare(int flags) asm("__wrap__ZN4dcfs8syscalls7unshareEi");
 absl::Status WrapUnshare(int flags) {
-  if (FailsNow("unshare")) return Injected("unshare");
+  if (FailsNow("unshare")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs8syscalls7unshareEi"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("unshare");
+  }
   return RealUnshare(flags);
 }
 
@@ -100,7 +124,15 @@ absl::Status RealSetns(const FileDescriptor &, int) asm(
 absl::Status WrapSetns(const FileDescriptor &fd, int nstype) asm(
     "__wrap__ZN4dcfs8syscalls5setnsERKNS_14FileDescriptorEi");
 absl::Status WrapSetns(const FileDescriptor &fd, int nstype) {
-  if (FailsNow("setns")) return Injected("setns");
+  if (FailsNow("setns")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs8syscalls5setnsERKNS_14FileDescriptorEi"){
+            WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("setns");
+  }
   return RealSetns(fd, nstype);
 }
 
@@ -109,7 +141,15 @@ absl::Status RealFchdir(const FileDescriptor &) asm(
 absl::Status WrapFchdir(const FileDescriptor &fd) asm(
     "__wrap__ZN4dcfs8syscalls6fchdirERKNS_14FileDescriptorE");
 absl::Status WrapFchdir(const FileDescriptor &fd) {
-  if (FailsNow("fchdir")) return Injected("fchdir");
+  if (FailsNow("fchdir")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs8syscalls6fchdirERKNS_14FileDescriptorE"){
+            WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("fchdir");
+  }
   return RealFchdir(fd);
 }
 
@@ -120,7 +160,15 @@ absl::Status WrapChroot(std::string_view path) asm(
     "__wrap__ZN4dcfs8syscalls6chrootENSt3__117basic_string_"
     "viewIcNS1_11char_traitsIcEEEE");
 absl::Status WrapChroot(std::string_view path) {
-  if (FailsNow("chroot")) return Injected("chroot");
+  if (FailsNow("chroot")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs8syscalls6chrootENSt3__117basic_string_viewIcNS1_1"
+            "1char_traitsIcEEEE"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("chroot");
+  }
   return RealChroot(path);
 }
 
@@ -134,7 +182,15 @@ WrapOpenTree(DirFd dirfd, std::string_view path, unsigned int flags) asm(
     "viewIcNS2_11char_traitsIcEEEEj");
 absl::StatusOr<FileDescriptor> WrapOpenTree(DirFd dirfd, std::string_view path,
                                             unsigned int flags) {
-  if (FailsNow("open_tree")) return Injected("open_tree");
+  if (FailsNow("open_tree")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs8syscalls9open_treeENS_5DirFdENSt3__117basic_strin"
+            "g_viewIcNS2_11char_traitsIcEEEEj"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("open_tree");
+  }
   return RealOpenTree(dirfd, path, flags);
 }
 
@@ -151,7 +207,15 @@ WrapReadlinkat(DirFd dirfd, std::string_view path, void *buf, size_t size) asm(
     "viewIcNS2_11char_traitsIcEEEEPcm");
 absl::StatusOr<size_t> WrapReadlinkat(DirFd dirfd, std::string_view path,
                                       void *buf, size_t size) {
-  if (FailsNow("readlinkat")) return Injected("readlinkat");
+  if (FailsNow("readlinkat")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs7backing10ReadlinkatENS_5DirFdENSt3__117basic_stri"
+            "ng_viewIcNS2_11char_traitsIcEEEEPcm"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("readlinkat");
+  }
   return RealReadlinkat(dirfd, path, buf, size);
 }
 
@@ -165,7 +229,15 @@ WrapMount(const void *source, std::string_view target, const void *fstype, uint6
     "viewIcNS3_11char_traitsIcEEEES2_mPKv");
 absl::Status WrapMount(const void *source, std::string_view target,
                        const void *fstype, uint64_t flags, const void *data) {
-  if (FailsNow("mount")) return Injected("mount");
+  if (FailsNow("mount")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs7backing5MountEPKcNSt3__117basic_string_viewIcNS3_"
+            "11char_traitsIcEEEES2_mPKv"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("mount");
+  }
   return RealMount(source, target, fstype, flags, data);
 }
 
@@ -174,7 +246,15 @@ absl::StatusOr<struct statvfs> RealFstatvfs(const FileDescriptor &) asm(
 absl::StatusOr<struct statvfs> WrapFstatvfs(const FileDescriptor &fd) asm(
     "__wrap__ZN4dcfs7backing8FstatvfsERKNS_14FileDescriptorE");
 absl::StatusOr<struct statvfs> WrapFstatvfs(const FileDescriptor &fd) {
-  if (FailsNow("fstatvfs")) return Injected("fstatvfs");
+  if (FailsNow("fstatvfs")) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs7backing8FstatvfsERKNS_14FileDescriptorE"){
+            WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected("fstatvfs");
+  }
   return RealFstatvfs(fd);
 }
 // NOLINTEND(misc-use-internal-linkage)

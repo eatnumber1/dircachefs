@@ -2061,7 +2061,8 @@ def read_bytes_text(root, path):
 # macro sets (russ, 2026-12-11: "One generous limit"), so its call declares
 # a size and no timeout.
 GUEST_TEST_MACROS = frozenset({
-    "qemu_test", "qemu_cc_test", "tla_trace_test", "kernel_facts_test"})
+    "qemu_test", "qemu_cc_test", "tla_trace_test", "kernel_facts_test",
+    "wrapped_qemu_cc_test"})
 
 
 def undeclared_test_tiers(path, tree, sizeless_macros=frozenset()):

@@ -35,6 +35,7 @@
 #include "dcfs/status.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -70,18 +71,65 @@ bool Fails(Fault &fault) {
 }  // namespace
 
 extern "C" {
-pid_t __wrap_fork() { return Fails(g_fork) ? -1 : __real_fork(); }
+pid_t __wrap_fork() {
+  if (Fails(g_fork)) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "fork"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  return __real_fork();
+}
 pid_t __wrap_waitpid(pid_t pid, int *status, int options) {
-  return Fails(g_waitpid) ? -1 : __real_waitpid(pid, status, options);
+  if (Fails(g_waitpid)) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "waitpid"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  return __real_waitpid(pid, status, options);
 }
 int __wrap_dup2(int oldfd, int newfd) {
-  return Fails(g_dup2) ? -1 : __real_dup2(oldfd, newfd);
+  if (Fails(g_dup2)) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "dup2"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  return __real_dup2(oldfd, newfd);
 }
 int __wrap_flock(int fd, int operation) {
-  return Fails(g_flock) ? -1 : __real_flock(fd, operation);
+  if (Fails(g_flock)) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "flock"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  return __real_flock(fd, operation);
 }
 int __wrap_unlinkat(int dirfd, const char *path, int flags) {
-  return Fails(g_unlinkat) ? -1 : __real_unlinkat(dirfd, path, flags);
+  if (Fails(g_unlinkat)) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "unlinkat"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return -1;
+  }
+  return __real_unlinkat(dirfd, path, flags);
 }
 }
 

@@ -32,6 +32,7 @@
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -75,7 +76,15 @@ int __real_fstatfs64(int fd, struct statfs *buf);
 int __wrap_fstatfs64(int fd, struct statfs *buf) {
   int rc = __real_fstatfs64(fd, buf);
   const auto &type = dcfs::GetFaults().fstatfs_type;
-  if (rc == 0 && type.has_value()) buf->f_type = *type;
+  if (rc == 0 && type.has_value()) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "fstatfs64"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    buf->f_type = *type;
+  }
   return rc;
 }
 
@@ -86,23 +95,36 @@ int __wrap_ioctl(int fd, unsigned long request, ...) {
   va_end(ap);
 
   dcfs::Faults &faults = dcfs::GetFaults();
+  // Each way the wrapper answers instead of the kernel.
+  auto fired = [] {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "ioctl"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+  };
   if (auto it = faults.ioctl_errno.find(request);
       it != faults.ioctl_errno.end()) {
+    fired();
     errno = it->second;
     return -1;
   }
   if (request == FS_IOC_GETFSUUID && faults.getfsuuid_len.has_value()) {
+    fired();
     auto *out = static_cast<struct fsuuid2 *>(arg);
     out->len = *faults.getfsuuid_len;
     absl::c_copy(dcfs::kFakeUuid, out->uuid);
     return 0;
   }
   if (request == BTRFS_IOC_FS_INFO && faults.btrfs_treeid.has_value()) {
+    fired();
     auto *out = static_cast<struct btrfs_ioctl_fs_info_args *>(arg);
     absl::c_copy(dcfs::kFakeUuid, out->fsid);
     return 0;
   }
   if (request == BTRFS_IOC_GET_SUBVOL_INFO && faults.btrfs_treeid.has_value()) {
+    fired();
     static_cast<struct btrfs_ioctl_get_subvol_info_args *>(arg)->treeid =
         *faults.btrfs_treeid;
     return 0;

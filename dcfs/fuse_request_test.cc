@@ -16,6 +16,7 @@
 #include "absl/status/status.h"
 #include "dcfs/backing.h"
 #include "dcfs/status.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "fuse_lowlevel.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -192,9 +193,23 @@ TEST(FuseRequestTest, AnUnrepliedRequestIsAnsweredWithEcommAndLogged) {
 }  // namespace
 }  // namespace dcfs
 
-extern "C" void __wrap_fuse_reply_none(fuse_req_t) { ++dcfs::RepliesNone(); }
+extern "C" void __wrap_fuse_reply_none(fuse_req_t) {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "fuse_reply_none"){dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
+  ++dcfs::RepliesNone();
+}
 
 extern "C" int __wrap_fuse_reply_err(fuse_req_t, int err) {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "fuse_reply_err"){dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
   dcfs::ErrnoReplies().push_back(err);
   return 0;
 }

@@ -15,6 +15,7 @@
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/wrapper_calls.h"
 
 namespace dcfs {
 
@@ -39,6 +40,12 @@ WrapBeginRemove(Context &ctx, InodeId parent, std::string_view name, InodeId chi
 // NOLINTEND(misc-use-internal-linkage)
 absl::StatusOr<Mutation> WrapBeginRemove(Context &ctx, InodeId parent,
                                          std::string_view name, InodeId child) {
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs11BeginRemoveERNS_7ContextElNSt3__117basic_string_"
+          "viewIcNS2_11char_traitsIcEEEEl"){WrapperScope::kScenario, ""};
+  calls.Fired();
   ctx.events->MutationSyscallStarting(ctx);
   const absl::Status unlinked =
       RealUnlinkAt(ctx, Credentials{.uid = 0, .gid = 0}, parent, name, 0);
@@ -56,6 +63,13 @@ WrapUnlinkAt(Context &ctx, const Credentials &caller, InodeId parent, std::strin
 // NOLINTEND(misc-use-internal-linkage)
 absl::Status WrapUnlinkAt(Context &ctx, const Credentials &caller,
                           InodeId parent, std::string_view name, int flags) {
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs7backing8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__"
+          "117basic_string_viewIcNS6_11char_traitsIcEEEEi"){
+          WrapperScope::kScenario, ""};
+  calls.Fired();
   return absl::OkStatus();
 }
 

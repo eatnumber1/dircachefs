@@ -14,6 +14,7 @@
 #include "absl/status/statusor.h"
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/wrapper_calls.h"
 
 namespace dcfs {
 
@@ -32,6 +33,12 @@ WrapBeginCreate(Context &ctx, InodeId parent, std::string_view name) asm(
 // NOLINTEND(misc-use-internal-linkage)
 absl::StatusOr<Mutation> WrapBeginCreate(Context &ctx, InodeId parent,
                                          std::string_view name) {
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs11BeginCreateERNS_7ContextElNSt3__117basic_string_"
+          "viewIcNS2_11char_traitsIcEEEE"){WrapperScope::kScenario, ""};
+  calls.Fired();
   ctx.events->MutationSyscallStarting(ctx);
   return RealBeginCreate(ctx, parent, name);
 }

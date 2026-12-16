@@ -35,6 +35,7 @@
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -184,6 +185,15 @@ absl::StatusOr<ProgramRun> WrapRunProgram(std::string_view,
                                           std::span<const std::string> argv,
                                           Capture,
                                           const ProgramSetting &setting) {
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs10RunProgramENSt3__117basic_string_viewIcNS0_11char_"
+          "traitsIcEEEE"
+          "NS0_4spanIKNS0_12basic_stringIcS3_NS0_"
+          "9allocatorIcEEEELm18446744073709551615EEE"
+          "NS_7CaptureERKNS_14ProgramSettingE"){WrapperScope::kScenario, ""};
+  calls.Fired();
   const std::string &script = argv[2];
   if (absl::StrContains(script, "import xdrgen")) {
     RETURN_IF_ERROR(guest->Status("generate"));
@@ -229,6 +239,14 @@ absl::StatusOr<ProgramRun> WrapRunProgram(std::string_view,
 }
 
 absl::Status WrapRunCommand(const std::vector<std::string> &argv) {
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs10RunCommandERKNSt3__16vectorINS0_12basic_"
+          "stringIcNS0_"
+          "11char_traitsIcEENS0_9allocatorIcEEEENS5_IS7_EEEE"){
+          WrapperScope::kScenario, ""};
+  calls.Fired();
   const std::string tool = Basename(argv[0]);
   const std::string action =
       absl::StrCat(tool, " ", absl::StrJoin(std::span(argv).subspan(1), " "));
@@ -254,6 +272,11 @@ absl::Status WrapRunCommand(const std::vector<std::string> &argv) {
 }
 
 absl::StatusOr<FileDescriptor> WrapPidfdOpen(pid_t pid) {
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs8syscalls10pidfd_openEi"){WrapperScope::kScenario, ""};
+  calls.Fired();
   RETURN_IF_ERROR(guest->Status(absl::StrCat("pidfd#", pid)));
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open("/dev/null", O_RDWR));
   guest->pidfds[DescriptorNumber(fd)] = pid;
@@ -261,6 +284,12 @@ absl::StatusOr<FileDescriptor> WrapPidfdOpen(pid_t pid) {
 }
 
 absl::Status WrapPidfdSignal(const FileDescriptor &fd, int) {
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi"){
+          WrapperScope::kScenario, ""};
+  calls.Fired();
   pid_t pid = guest->pidfds.at(DescriptorNumber(fd));
   RETURN_IF_ERROR(guest->Status(absl::StrCat("signal#", pid)));
   guest->children.at(pid).signaled = true;
@@ -290,6 +319,12 @@ int __wrap_open64(const char *path, int flags, ...) {
     va_end(args);
   }
   if (dcfs::guest != nullptr && std::string_view(path) != "/dev/null") {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "open64"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
     return dcfs::FixtureFile(path);
   }
   return __real_open64(path, flags, mode);
@@ -303,12 +338,26 @@ int __wrap_openat64(int dirfd, const char *path, int flags, ...) {
     mode = va_arg(args, mode_t);
     va_end(args);
   }
-  if (dcfs::guest != nullptr) return dcfs::FixtureFile(path);
+  if (dcfs::guest != nullptr) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "openat64"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
+    return dcfs::FixtureFile(path);
+  }
   return __real_openat64(dirfd, path, flags, mode);
 }
 
 int __wrap_stat64(const char *path, struct stat *st) {
   if (dcfs::guest == nullptr) return __real_stat64(path, st);
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "stat64"){dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
   *st = {};
   st->st_mode = S_IFREG | 0755;
   return 0;
@@ -316,6 +365,12 @@ int __wrap_stat64(const char *path, struct stat *st) {
 
 int __wrap_mkdir(const char *path, mode_t mode) {
   if (dcfs::guest == nullptr) return __real_mkdir(path, mode);
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "mkdir"){dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
   int error = dcfs::guest->Call(absl::StrCat("mkdir ", path));
   if (error == 0) return 0;
   errno = error;
@@ -324,6 +379,12 @@ int __wrap_mkdir(const char *path, mode_t mode) {
 
 int __wrap_rmdir(const char *path) {
   if (dcfs::guest == nullptr) return __real_rmdir(path);
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "rmdir"){dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
   int error = dcfs::guest->Call(absl::StrCat("rmdir ", path));
   if (error == 0) return 0;
   errno = error;
@@ -332,6 +393,12 @@ int __wrap_rmdir(const char *path) {
 
 pid_t __wrap_fork() {
   if (dcfs::guest == nullptr) return __real_fork();
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "fork"){dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
   auto &g = *dcfs::guest;
   const pid_t pid = ++g.forks;
   int error = g.Call(absl::StrCat("fork#", pid));
@@ -346,6 +413,12 @@ pid_t __wrap_fork() {
 
 pid_t __wrap_waitpid(pid_t pid, int *status, int options) {
   if (dcfs::guest == nullptr) return __real_waitpid(pid, status, options);
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "waitpid"){dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
   auto &g = *dcfs::guest;
   if ((options & WNOHANG) != 0) {
     // The question "has it ended yet?": counted apart from the reap.
@@ -362,6 +435,12 @@ pid_t __wrap_waitpid(pid_t pid, int *status, int options) {
 
 int __wrap_kill(pid_t pid, int signal) {
   if (dcfs::guest == nullptr) return __real_kill(pid, signal);
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "kill"){dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
   dcfs::guest->Call(absl::StrCat("kill#", pid));
   dcfs::guest->children.at(pid).signaled = true;
   return 0;
@@ -370,6 +449,12 @@ int __wrap_kill(pid_t pid, int signal) {
 // The production main remains unchanged in its own translation unit.
 // ld --wrap=main sends only the guest's entry point to googletest.
 int __wrap_main(int argc, char **argv) {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "main"){dcfs::WrapperScope::kScenario, ""};
+  calls.Fired();
   ::testing::InitGoogleTest(&argc, argv);
   return RUN_ALL_TESTS();
 }

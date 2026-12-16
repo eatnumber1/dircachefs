@@ -9,6 +9,7 @@ load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools/warnings:flags_test.bzl", "flags_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
+load("//dcfs/testonly:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 
 tree_files()
 
@@ -205,12 +206,14 @@ qemu_cc_test(
 # Connection::MakeDurable's fsync of the WAL, through a link-time --wrap of
 # fsync (what SQLite's unix VFS syncs with); a target of its own, so the
 # wrapping touches no other test.
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "sqlite_durable_test",
+    wrappers = "suite",
     size = "small",
     srcs = ["sqlite_durable_test.cc"],
     linkopts = ["-Wl,--wrap=fsync"],
     deps = [
+      "//dcfs/testonly:wrapper_calls",
       ":sqlite",
       ":status",
       ":backing_syscalls",
@@ -469,6 +472,7 @@ cc_library(
     srcs = ["subprocess.cc"],
     hdrs = ["subprocess.h"],
     visibility = [
+      "//dcfs/testonly:__pkg__",
       "//test/qemu:__pkg__",
       "//third_party/linux:__pkg__",
       "//third_party/pynfs:__pkg__",
@@ -483,12 +487,14 @@ cc_library(
     ],
 )
 
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "subprocess_test",
+    wrappers = "suite",
     size = "small",
     srcs = ["subprocess_test.cc"],
     linkopts = ["-Wl,--wrap=read"],
     deps = [
+      "//dcfs/testonly:wrapper_calls",
       ":subprocess",
       ":syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
@@ -655,8 +661,9 @@ qemu_cc_test(
 # failing capget and a recorded or failing capset: link-time --wrap fakes for
 # getxattr/listxattr/getgroups/readlinkat/statx/capget/capset, in a target of
 # its own so the wrapping cannot affect any other test.
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "backing_fault_test",
+    wrappers = "suite",
     size = "small",
     srcs = ["backing_fault_test.cc"],
     disks = [("vdb", "ext4", "32M")],  # xattrs need a real filesystem
@@ -670,6 +677,7 @@ qemu_cc_test(
       "-Wl,--wrap=capset",
     ],
     deps = [
+      "//dcfs/testonly:wrapper_calls",
       ":backing",
       ":backing_door",
       ":capability_set",
@@ -798,8 +806,9 @@ qemu_cc_test(
     ],
 )
 
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "fuse_request_test",
+    wrappers = "suite",
     size = "small",
     srcs = ["fuse_request_test.cc"],
     linkopts = [
@@ -807,6 +816,7 @@ qemu_cc_test(
       "-Wl,--wrap=fuse_reply_err",
     ],
     deps = [
+      "//dcfs/testonly:wrapper_calls",
       ":backing",
       ":fuse_request",
       ":status",
@@ -974,8 +984,9 @@ qemu_cc_test(
 # Fault-injection test for GetDeviceId (step 8, coverage gaps): link-time
 # --wraps of ioctl and fstatfs fake the ioctl errors, a wrong uuid length and
 # the btrfs answers; a target of its own, so the wrapping touches no other test.
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "device_id_fault_test",
+    wrappers = "suite",
     size = "small",
     srcs = ["device_id_fault_test.cc"],
     disks = [("vdb", "ext4", "32M")],
@@ -984,6 +995,7 @@ qemu_cc_test(
       "-Wl,--wrap=fstatfs64",  # fstatfs under _FILE_OFFSET_BITS=64
     ],
     deps = [
+      "//dcfs/testonly:wrapper_calls",
       ":device_id",
       ":status",
       ":backing_syscalls",
@@ -1266,13 +1278,15 @@ qemu_cc_test(
 )
 
 
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "syslog_sink_test",
+    wrappers = "suite",
     size = "small",
     srcs = ["syslog_sink_test.cc"],
     # Fails socket(2) on demand.
     linkopts = ["-Wl,--wrap=socket"],
     deps = [
+      "//dcfs/testonly:wrapper_calls",
       ":backing_syscalls",
       ":status",
       ":syscalls",
@@ -1291,8 +1305,9 @@ qemu_cc_test(
     ],
 )
 
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "fsck_test",
+    wrappers = "suite",
     size = "small",
     srcs = ["fsck_test.cc"],
     # Step 26.22: fork, waitpid, dup2, flock and unlinkat fail on demand.
@@ -1304,6 +1319,7 @@ qemu_cc_test(
       "-Wl,--wrap=unlinkat",
     ],
     deps = [
+      "//dcfs/testonly:wrapper_calls",
       ":fsck",
       ":instance_lock",
       ":migrate",
@@ -1327,8 +1343,9 @@ qemu_cc_test(
     ],
 )
 
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "umount_helper_test",
+    wrappers = "suite",
     size = "small",
     srcs = ["umount_helper_test.cc"],
     linkopts = [
@@ -1345,6 +1362,7 @@ qemu_cc_test(
       "-Wl,--wrap=_ZN4dcfs7backing5FstatERKNS_14FileDescriptorE",
     ],
     deps = [
+      "//dcfs/testonly:wrapper_calls",
       ":backing_door",
       ":proc_file",
       ":status",
@@ -1406,12 +1424,14 @@ qemu_cc_test(
 
 
 # Step 15.2: ForkDaemon's parent side; the wrap of setsid fails a detach.
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "startup_channel_fault_test",
+    wrappers = "suite",
     size = "small",
     srcs = ["startup_channel_fault_test.cc"],
     linkopts = ["-Wl,--wrap=setsid"],
     deps = [
+      "//dcfs/testonly:wrapper_calls",
       ":mount_dcfs",
       ":startup_channel",
       ":syscalls",
@@ -1610,6 +1630,7 @@ cc_library(
 # filesystem hands out. A target of its own, so the wraps affect nothing
 # else.
 DIR_CACHE_FS_TEST_DEPS = [
+    "//dcfs/testonly:wrapper_calls",
     ":backing",
     ":clone_source",
     ":backing_door",
@@ -1731,8 +1752,9 @@ DIR_CACHE_FS_TEST_WRAPS = [
     ]
 ]
 
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "dir_cache_fs_test",
+    wrappers = "suite",
     size = "small",
     # Under ASan it peaks at 687 MiB in use (MEM peak_used=703940 KiB of
     # total=1251628 at -m 1280, 2026-10-08, with step 26.2's invariant
@@ -1763,8 +1785,9 @@ qemu_cc_test(
 # rest of the process. The tests poison it only in a forked child; the target
 # is separate so that a regression that poisons the door in the test's own
 # process fails only this target.
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "dir_cache_fs_poisoned_test",
+    wrappers = "scenario",
     size = "small",
     srcs = ["dir_cache_fs_test.cc"],
     args = ["--gtest_filter=PoisonedBackingTest.*"],
@@ -1778,8 +1801,9 @@ qemu_cc_test(
 # steps, transactions, WAL fsyncs and backing syscalls bounded by a * N + b.
 # And the transactions each request begins (TransactionCountTest), counted
 # in transaction_counts.txt.
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "dir_cache_fs_slope_test",
+    wrappers = "scenario",
     size = "medium",
     # Under ASan it peaks at 642 MiB in use (MEM peak_used=656992 KiB at
     # -m 1536, 2026-10-08); with the kernel's 18.5 MiB, 660 + 50% rounds up
@@ -1803,8 +1827,9 @@ qemu_cc_test(
 # short workload per operation type, every backing call site it reaches
 # failed once (EIO, and each errno the code branches on there), the
 # invariant checks and a recovery after each.
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "dir_cache_fs_fault_sites_test",
+    wrappers = "scenario",
     size = "small",
     # Under ASan it peaks at 576 MiB in use (MEM peak_used=589700 KiB at
     # -m 1536, 2026-10-08: a fresh fixture per iteration, through ASan's
@@ -1822,8 +1847,9 @@ qemu_cc_test(
 # each request scenario interrupted at every backing call, the backing calls
 # after it counted against the request kind's run (formal/dcfs.tla's
 # InterruptBound, in the code's calls).
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "dir_cache_fs_interrupt_sweep_test",
+    wrappers = "scenario",
     size = "small",
     # Under ASan it peaks at 593 MiB in use (at -m 896, 2026-10-18): with
     # the kernel's 18.5 MiB, 612 + 50% rounds up to 960 (test/qemu/README.md,
@@ -2061,8 +2087,9 @@ DIR_CACHE_FS_FAULTS = {
 }
 
 [
-    qemu_cc_test(
+    wrapped_qemu_cc_test(
         name = "dir_cache_fs_fault_%s_test" % fault,
+        wrappers = "scenario",
         size = "small",
         srcs = ["dir_cache_fs_test.cc"],
         args = ["--gtest_filter=DirCacheFSTest." + spec["test"]],
@@ -2098,8 +2125,9 @@ RECOVER_DIRTY = "_ZN4dcfs12RecoverDirtyERNS_7ContextE"
 
 BACKING_NLINK = "_ZN4dcfs7backing12BackingNlinkERNS_7ContextEl"
 
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "dir_cache_fs_crash_during_recovery_test",
+    wrappers = "scenario",
     size = "small",
     srcs = ["dir_cache_fs_test.cc"],
     args = ["--gtest_filter=DirCacheFSTest.CrashDuringRecoveryRecoversAgain"],
@@ -2147,8 +2175,9 @@ cc_library(
 
 # backing::CloneSource when each of its calls fails, failed on demand by
 # their mangled names.
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "clone_source_test",
+    wrappers = "suite",
     size = "small",
     srcs = ["clone_source_test.cc"],
     linkopts = ["-Wl,--wrap=" + symbol for symbol in [
@@ -2169,6 +2198,7 @@ qemu_cc_test(
       "_ZN4dcfs7backing8FstatvfsERKNS_14FileDescriptorE",
     ]],
     deps = [
+      "//dcfs/testonly:wrapper_calls",
       ":backing_syscalls",
       ":clone_source",
       ":status",
@@ -2589,8 +2619,9 @@ cc_library(
 # The decode of a subvolume's nodeid (backing::FindSubvolume, the plan's
 # slice S5b) when each of its calls fails, failed on demand by their
 # mangled names (backing_subvolume_fault_test.cc). vdc is its btrfs.
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "backing_subvolume_fault_test",
+    wrappers = "suite",
     size = "small",
     srcs = ["backing_subvolume_fault_test.cc"],
     disks = [
@@ -2610,6 +2641,7 @@ qemu_cc_test(
       "char_traitsIcEEEEij",
     ]],
     deps = [
+      "//dcfs/testonly:wrapper_calls",
       ":backing_syscalls",
       ":context",
       ":device_id",
@@ -2668,8 +2700,9 @@ qemu_cc_test(
     ],
 )
 
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "backing_test",
+    wrappers = "suite",
     cost_attribution = True,
     size = "small",
     srcs = ["backing_test.cc"],
@@ -2681,6 +2714,7 @@ qemu_cc_test(
         ("vdc", "ext4", "32M"),
     ],
     deps = [
+      "//dcfs/testonly:wrapper_calls",
       ":backing",
       ":clone_source",
       ":context",
@@ -2718,8 +2752,9 @@ qemu_cc_test(
 
 # The cases of the root fsync's version gate: a target of their own, with
 # no I/O budget lines (test/qemu/guest/io_budgets.txt).
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "backing_version_gate_test",
+    wrappers = "suite",
     size = "small",
     srcs = ["backing_version_gate_test.cc"],
     linkopts = [
@@ -2730,6 +2765,7 @@ qemu_cc_test(
     # tmpfs doesn't support.
     disks = [("vdb", "ext4", "32M")],
     deps = [
+        "//dcfs/testonly:wrapper_calls",
         ":backing",
         ":context",
         ":kernel_release",

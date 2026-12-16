@@ -48,6 +48,7 @@
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -96,6 +97,12 @@ WrapFstatat(DirFd dirfd, std::string_view pathname, int flags) asm(
 absl::StatusOr<struct stat> WrapFstatat(DirFd dirfd, std::string_view pathname,
                                         int flags) {
   if (int error = std::exchange(g_fstatat_error, 0); error != 0) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs7backing7FstatatENS_5DirFdENSt3__117basic_string_"
+            "viewIcNS2_11char_traitsIcEEEEi"){WrapperScope::kScenario, ""};
+    calls.Fired();
     return ErrnoToStatus(error, "fstatat (failed by the test)");
   }
   return RealFstatat(dirfd, pathname, flags);
@@ -108,6 +115,12 @@ absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) asm(
     "__wrap__ZN4dcfs7backing5FstatERKNS_14FileDescriptorE");
 absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) {
   if (int error = std::exchange(g_fstat_error, 0); error != 0) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs7backing5FstatERKNS_14FileDescriptorE"){
+            WrapperScope::kScenario, ""};
+    calls.Fired();
     return ErrnoToStatus(error, "fstat (failed by the test)");
   }
   return RealFstat(fd);
@@ -125,6 +138,13 @@ absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,
                            DirFd newdirfd, std::string_view newpath,
                            unsigned int flags) {
   if (FailsNow(g_renameat2_fail_at)) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "_ZN4dcfs7backing9Renameat2ENS_5DirFdENSt3__117basic_"
+            "string_viewIcNS2_11char_traitsIcEEEES1_S6_j"){
+            WrapperScope::kScenario, ""};
+    calls.Fired();
     return ErrnoToStatus(std::exchange(g_renameat2_error, 0),
                          "renameat2 (failed by the test)");
   }
@@ -139,6 +159,12 @@ int __real_flock(int fd, int operation);
 int __wrap_flock(int fd, int operation) {
   if (g_flock_error != 0 &&
       (g_flock_fail_at == 0 || FailsNow(g_flock_fail_at))) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "flock"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
     errno = std::exchange(g_flock_error, 0);
     return -1;
   }

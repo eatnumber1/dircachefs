@@ -33,6 +33,7 @@
 #include "dcfs/startup_channel.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -156,6 +157,12 @@ TEST(ForkDaemonTest, ADaemonThatCannotDetachReportsWhy) {
 
 extern "C" pid_t __wrap_setsid() {
   if (dcfs::g_setsid_fails) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "setsid"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
     errno = EPERM;
     return -1;
   }

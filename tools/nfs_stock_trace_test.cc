@@ -26,6 +26,7 @@
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -74,6 +75,12 @@ int __wrap_openat64(int dirfd, const void *absl_nonnull path, int flags,
   const auto &trace = dcfs::GetTraceFaults().trace_path;
   if (name == "/sys/kernel/tracing/instances/dcfs_nfs_stock/trace" &&
       trace.has_value()) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "openat64"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
     return __real_openat64(dirfd, trace->c_str(), flags, mode);
   }
   return __real_openat64(dirfd, path, flags, mode);
@@ -84,6 +91,12 @@ int __wrap_fstatat64(int dirfd, const void *absl_nonnull path,
   std::string_view name(static_cast<const char *>(path));
   auto &fault = dcfs::GetTraceFaults().stat_errno;
   if (name == "/sys/kernel/tracing/instances" && fault.has_value()) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "fstatat64"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
     errno = *fault;
     fault.reset();
     return -1;
@@ -95,6 +108,12 @@ int __wrap_unlinkat(int dirfd, const void *absl_nonnull path, int flags) {
   std::string_view name(static_cast<const char *>(path));
   auto &fault = dcfs::GetTraceFaults().unlink_errno;
   if (name == dcfs::kInstance && fault.has_value()) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "unlinkat"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
     errno = *fault;
     fault.reset();
     return -1;
@@ -106,6 +125,12 @@ int __wrap_mkdirat(int dirfd, const void *absl_nonnull path, mode_t mode) {
   std::string_view name(static_cast<const char *>(path));
   auto &fault = dcfs::GetTraceFaults().mkdir_errno;
   if (name == dcfs::kInstance && fault.has_value()) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "mkdirat"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
     errno = *fault;
     fault.reset();
     return -1;
@@ -116,6 +141,12 @@ int __wrap_mkdirat(int dirfd, const void *absl_nonnull path, mode_t mode) {
 ssize_t __wrap_write(int fd, const void *absl_nonnull buf, size_t count) {
   auto &fault = dcfs::GetTraceFaults().write_errno;
   if (fault.has_value()) {
+    [[gnu::section("dcfs_wrappers"),
+      gnu::used]] static constinit dcfs::WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls_"
+            "write"){dcfs::WrapperScope::kScenario, ""};
+    calls.Fired();
     errno = *fault;
     fault.reset();
     return -1;

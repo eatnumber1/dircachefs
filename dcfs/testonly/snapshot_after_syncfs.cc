@@ -15,6 +15,7 @@
 #include "dcfs/context.h"
 #include "dcfs/fd.h"
 #include "dcfs/metadata_cache.h"
+#include "dcfs/testonly/wrapper_calls.h"
 
 namespace dcfs {
 
@@ -30,6 +31,11 @@ absl::StatusOr<SyncSnapshot> WrapBeginSync(Context &ctx) asm(
 absl::StatusOr<SyncSnapshot> WrapBeginSync(Context &ctx) {
   // The syncfs calls, moved above the snapshot with their event. (The
   // calls SyncBacking still makes afterwards find nothing more to write.)
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs9BeginSyncERNS_7ContextE"){WrapperScope::kScenario, ""};
+  calls.Fired();
   ctx.events->SyncfsStarting(ctx);
   for (const FileDescriptor *fd : ctx.mounts.Fds()) {
     backing::Syncfs(*fd).IgnoreError();
