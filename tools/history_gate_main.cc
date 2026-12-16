@@ -125,6 +125,7 @@
 #include <map>
 #include <optional>
 #include <ranges>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -188,6 +189,8 @@ constexpr char kDiffCoverageTool[] = "diff_coverage/check";
 // The tool that tells which added lines change no behaviour, built at BASE
 // when a range needs it (it gives no refusal: any failure is no verdict).
 constexpr char kUnchangedTool[] = "unchanged_lines";
+// What DiffCoverageSkip answers for a file that no Bazel target names.
+constexpr char kNoTarget[] = "no Bazel target names it";
 constexpr int kNoRefusal = -1;
 constexpr int kSubjectsRefusal = 1;
 // What Bazel exits with when a test failed, and when a tag filter left no test
@@ -256,6 +259,12 @@ void MakeDirectories(std::string_view path) {
     syscalls::mkdir(path.substr(0, at), kExecutableMode).IgnoreError();
   }
   syscalls::mkdir(path, kExecutableMode).IgnoreError();
+}
+
+// Whether `path` is a regular file (Bazel's BUILD file is no directory).
+bool IsFile(std::string_view path) {
+  absl::StatusOr<struct stat> found = syscalls::stat(path);
+  return found.ok() && S_ISREG(found->st_mode);
 }
 
 bool IsExecutable(std::string_view path) {
@@ -454,8 +463,20 @@ class Gate {
   bool RangeChecks();
   absl::StatusOr<std::string> BazelOutput(std::vector<std::string> args) const;
   std::vector<std::string> DiffCoverageFiles() const;
-  std::string DiffCoverageSkip(const std::string &file,
-                               std::vector<std::string> *tests) const;
+  absl::StatusOr<std::string> DiffCoverageSkip(
+      const std::string &file, const std::string &package,
+      std::vector<std::string> *tests) const;
+  std::optional<std::string> PackageOf(const std::string &file) const;
+  // The files of a range's diff coverage, by what the gate does with each.
+  struct Selection {
+    std::vector<std::string> judged;
+    std::vector<std::string> skipped;
+    std::vector<std::string> unpackaged;
+    std::vector<std::string> tests;
+  };
+  bool SelectFile(const std::string &file,
+                  const std::map<std::string, dcfs::AddedLines> &rows,
+                  Selection *chosen);
   bool RunCoverage(const std::vector<std::string> &tests, std::string *output,
                    int *code);
   bool MeasureCoverage(const std::vector<std::string> &tests,
@@ -495,6 +516,8 @@ class Gate {
   std::string base_;
   std::string tip_;
   std::string wt_;
+  // The labels of the targets of each package that the queries have listed.
+  mutable std::map<std::string, std::set<std::string>> targets_;
   std::string common_;
   std::string head_;
   std::string scratch_;
@@ -1362,10 +1385,6 @@ std::vector<std::string> Gate::DiffCoverageFiles() const {
   return files;
 }
 
-std::string Unqueried(const absl::Status &why) {
-  return absl::StrCat("its tests cannot be queried: ", why.ToString());
-}
-
 // Why the gate leaves `file` to CI, empty if it judges it, with the tests of
 // CI's coverage run that depend on it in `tests`. CI's coverage job
 // (.github/ci/coverage.sh --config=presubmit) runs `bazel coverage //...`
@@ -1374,24 +1393,59 @@ std::string Unqueried(const absl::Status &why) {
 // (host_only.bzl, a HOST_ONLY_COMPATIBLE test) is skipped, and guest tests
 // run like the rest. The gate runs those same tests, so its report holds what
 // CI's holds for the file; a file none of whose tests CI runs has no record
-// there either, and is left to CI.
-std::string Gate::DiffCoverageSkip(const std::string &file,
-                                   std::vector<std::string> *tests) const {
-  std::string depends = absl::StrCat("kind('.*_test rule', rdeps(//..., ",
-                                     hg::SourceLabel(file), "))");
-  absl::StatusOr<std::string> found =
-      BazelOutput({"query", "--output=label", depends});
-  if (!found.ok()) return Unqueried(found.status());
-  if (NonBlankLines(*found).empty()) return "no test depends on it";
-  absl::StatusOr<std::string> runs = BazelOutput(
-      {"query", "--output=label",
-       absl::StrCat("let t = ", depends,
-                    " in $t except (attr(target_compatible_with, 'coverage', "
-                    "$t) + attr(size, 'large|enormous', $t) + attr(tags, "
-                    "'manual', $t))")});
-  if (!runs.ok()) return Unqueried(runs.status());
-  *tests = NonBlankLines(*runs);
+// there either, and is left to CI. A query that fails is the error: the file's
+// tests are not known.
+absl::StatusOr<std::string> Gate::DiffCoverageSkip(
+    const std::string &file, const std::string &package,
+    std::vector<std::string> *tests) const {
+  std::string label = hg::SourceLabel(package, file);
+  // Bazel fails a query of a source file that no target names (`no such
+  // target ... however, a source file of this name exists`): such a file has no
+  // test to ask about, and is told from the others by the package's targets.
+  auto known = targets_.find(package);
+  if (known == targets_.end()) {
+    ASSIGN_OR_RETURN(std::string listed,
+                     BazelOutput({"query", "--output=label",
+                                  absl::StrCat("//", package, ":*")}));
+    std::vector<std::string> names = NonBlankLines(listed);
+    known =
+        targets_
+            .emplace(package, std::set<std::string>(names.begin(), names.end()))
+            .first;
+  }
+  if (!known->second.contains(label)) return std::string(kNoTarget);
+  std::string depends =
+      absl::StrCat("kind('.*_test rule', rdeps(//..., ", label, "))");
+  ASSIGN_OR_RETURN(std::string found,
+                   BazelOutput({"query", "--output=label", depends}));
+  if (NonBlankLines(found).empty()) return "no test depends on it";
+  ASSIGN_OR_RETURN(
+      std::string runs,
+      BazelOutput({"query", "--output=label",
+                   absl::StrCat("let t = ", depends,
+                                " in $t except (attr(target_compatible_with, "
+                                "'coverage', $t) + attr(size, "
+                                "'large|enormous', $t) + attr(tags, "
+                                "'manual', $t))")}));
+  *tests = NonBlankLines(runs);
   return tests->empty() ? "no test of it runs in CI's coverage run" : "";
+}
+
+// The Bazel package of `file` at TIP: its nearest ancestor directory with a
+// BUILD file ("" is the root), or none (Bazel cannot be asked which tests
+// depend on a file in no package).
+std::optional<std::string> Gate::PackageOf(const std::string &file) const {
+  std::string directory = file;
+  while (!directory.empty()) {
+    size_t slash = directory.rfind('/');
+    directory = slash == std::string::npos ? "" : directory.substr(0, slash);
+    std::string base = absl::StrCat(wt_, "/", directory, "/");
+    if (IsFile(absl::StrCat(base, "BUILD.bazel")) ||
+        IsFile(absl::StrCat(base, "BUILD"))) {
+      return directory;
+    }
+  }
+  return std::nullopt;
 }
 
 // Runs `bazel coverage` of `tests` (CI's tiers, CI's report); `output` is its
@@ -1467,7 +1521,15 @@ bool Gate::CheckDiffCoverage(const std::vector<std::string> &judged,
   // The check is built at BASE like the other tools.
   if (!BuildAtBase(kDiffCoverageTool)) return false;
   std::string report;
-  if (!MeasureCoverage(tests, &report)) return false;
+  if (tests.empty()) {
+    // Files in no package have no test, so no record: the check reads an
+    // empty report (a write that fails leaves it no report, which is no
+    // verdict).
+    report = absl::StrCat(scratch_, "/no_coverage.dat");
+    WriteFile(report, "", kFileMode).IgnoreError();
+  } else if (!MeasureCoverage(tests, &report)) {
+    return false;
+  }
   if (report.empty()) return true;
   std::vector<std::string> args = {absl::StrCat("--base=", base_),
                                    absl::StrCat("--head=", tip_),
@@ -1504,6 +1566,48 @@ bool Gate::UnchangedLines(std::map<std::string, dcfs::AddedLines> *files) {
   return true;
 }
 
+// Sorts `file` into `chosen`: skipped, judged with its tests, or judged with
+// none (no package or target names it). False once the gate has ended: its
+// tests cannot be queried, or a signal came.
+bool Gate::SelectFile(const std::string &file,
+                      const std::map<std::string, dcfs::AddedLines> &rows,
+                      Selection *chosen) {
+  // A file with no hunk (a mode change) is judged as it always was.
+  auto found = rows.find(file);
+  if (found != rows.end() && found->second.unchanged.size() ==
+                                 static_cast<size_t>(found->second.added)) {
+    chosen->skipped.push_back(
+        absl::StrCat(file,
+                     " (no changed line to judge: a dropped retired "
+                     "qualifier, a reflow or a comment at most)"));
+    return true;
+  }
+  std::optional<std::string> package = PackageOf(file);
+  if (!package) {
+    // No test can depend on it: it is judged as it is, with its own lines.
+    chosen->unpackaged.push_back(file);
+    return true;
+  }
+  std::vector<std::string> own;
+  absl::StatusOr<std::string> why = DiffCoverageSkip(file, *package, &own);
+  if (!why.ok()) {
+    if (SignalPending()) return Interrupted();
+    return Die(absl::StrCat(
+        file, ": its tests cannot be queried: ", why.status().ToString()));
+  }
+  if (*why == kNoTarget) {
+    chosen->unpackaged.push_back(file);
+    return true;
+  }
+  if (!why->empty()) {
+    chosen->skipped.push_back(absl::StrCat(file, " (", *why, ")"));
+    return true;
+  }
+  chosen->judged.push_back(file);
+  chosen->tests.insert(chosen->tests.end(), own.begin(), own.end());
+  return true;
+}
+
 // Diff coverage (the header): the check of CI's coverage job, early, for the
 // changed files whose every dependent test the gate can run, and which have a
 // line that changes behaviour (tools/unchanged_lines.h: not only a dropped
@@ -1516,40 +1620,32 @@ bool Gate::DiffCoverage() {
   if (!AtTip()) return false;
   std::map<std::string, dcfs::AddedLines> rows;
   if (!UnchangedLines(&rows)) return false;
-  std::vector<std::string> judged;
-  std::vector<std::string> skipped;
-  std::vector<std::string> tests;
+  Selection chosen;
   for (const std::string &file : files) {
-    // A file with no hunk (a mode change) is judged as it always was.
-    auto found = rows.find(file);
-    if (found != rows.end() && found->second.unchanged.size() ==
-                                   static_cast<size_t>(found->second.added)) {
-      skipped.push_back(
-          absl::StrCat(file,
-                       " (no changed line to judge: a dropped retired "
-                       "qualifier, a reflow or a comment at most)"));
-      continue;
-    }
-    std::vector<std::string> own;
-    std::string why = DiffCoverageSkip(file, &own);
-    if (!why.empty()) {
-      skipped.push_back(absl::StrCat(file, " (", why, ")"));
-      continue;
-    }
-    judged.push_back(file);
-    tests.insert(tests.end(), own.begin(), own.end());
+    if (!SelectFile(file, rows, &chosen)) return false;
   }
+  std::vector<std::string> &judged = chosen.judged;
+  std::vector<std::string> &skipped = chosen.skipped;
+  std::vector<std::string> &unpackaged = chosen.unpackaged;
   if (SignalPending()) return Interrupted();
   std::vector<std::string> parts;
   if (!judged.empty()) {
     parts.push_back(absl::StrCat("judged ", absl::StrJoin(judged, ", ")));
+  }
+  if (!unpackaged.empty()) {
+    parts.push_back(
+        absl::StrCat("judged with no tests (no Bazel package or "
+                     "target names it) ",
+                     absl::StrJoin(unpackaged, ", ")));
   }
   if (!skipped.empty()) {
     parts.push_back(absl::StrCat("skipped ", absl::StrJoin(skipped, ", ")));
   }
   Say(absl::StrCat("history gate: diff coverage: ",
                    absl::StrJoin(parts, "; ")));
-  bool done = judged.empty() || CheckDiffCoverage(judged, std::move(tests));
+  judged.insert(judged.end(), unpackaged.begin(), unpackaged.end());
+  bool done =
+      judged.empty() || CheckDiffCoverage(judged, std::move(chosen.tests));
   StageTime("diff coverage", Monotonic() - started);
   return done;
 }

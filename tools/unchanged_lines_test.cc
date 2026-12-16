@@ -108,11 +108,42 @@ TEST(AddedLinesOfTest, WhatIsAndIsNotAChangeOfBehaviour) {
   EXPECT_EQ(unchanged("namespace dcfs::testonly", "namespace dcfs"),
             Lines({5}));
   EXPECT_EQ(unchanged("f(dcfs::testonly {", "f(dcfs {"), Lines());
-  // `//` of a raw string is no comment, in the files that hold one.
+  // `//` of a raw string is no comment, and white space is text, in the files
+  // that hold one: a line is the removed line exactly, or without `Q::`.
   EXPECT_EQ(unchanged("http://a", "http://b"), Lines({5}));
+  EXPECT_EQ(unchanged("  f(a);", "f(a);"), Lines({5}));
   raw.insert("tools/x.cc");
   EXPECT_EQ(unchanged("http://a", "http://b"), Lines());
-  EXPECT_EQ(unchanged("http://a  ", "http://a"), Lines({5}));
+  EXPECT_EQ(unchanged("http://a  ", "http://a"), Lines());
+  EXPECT_EQ(unchanged("  f(a);", "f(a);"), Lines());
+  EXPECT_EQ(unchanged("  f(a);", "  f(a);"), Lines({5}));
+  EXPECT_EQ(unchanged("  x = testonly::F();", "  x = F();"), Lines({5}));
+  EXPECT_EQ(unchanged("  x = dcfs::testonly::F();", "  x = F();"), Lines({5}));
+  EXPECT_EQ(unchanged("  x = testonly::F();|  y;", "  x = F();"), Lines());
+  // `Q::` goes only at the start of a name; literal text is still affected.
+  EXPECT_EQ(unchanged("  x = mytestonly::F();", "  x = myF();"), Lines());
+  EXPECT_EQ(unchanged("testonly::F();", "F();"), Lines({5}));
+  // Another scope's `Q::` is not ours: `absl::testonly::F` is another symbol.
+  EXPECT_EQ(unchanged("  x = a::testonly::F();", "  x = a::F();"), Lines());
+  EXPECT_EQ(unchanged("  x = absl::testonly::X();", "  x = absl::X();"),
+            Lines());
+  EXPECT_EQ(unchanged("  x = a::dcfs::testonly::F();", "  x = a::dcfs::F();"),
+            Lines());
+  EXPECT_EQ(unchanged("  x = ::dcfs::testonly::F();", "  x = ::dcfs::F();"),
+            Lines({5}));
+  EXPECT_EQ(unchanged("  x = ::dcfs::testonly::F();", "  x = F();"),
+            Lines({5}));
+  EXPECT_EQ(unchanged("  x = (dcfs::testonly::F());", "  x = (dcfs::F());"),
+            Lines({5}));
+  EXPECT_EQ(unchanged("  x = ::testonly::F();", "  x = ::F();"), Lines({5}));
+  EXPECT_EQ(unchanged("::testonly::F();", "::F();"), Lines({5}));
+  EXPECT_EQ(unchanged("dcfs::testonly::F();", "F();"), Lines({5}));
+  EXPECT_EQ(unchanged("  x = a:::testonly::F();", "  x = a:::F();"), Lines());
+  EXPECT_EQ(unchanged("  x = c ?a:testonly::F();", "  x = c ?a:F();"), Lines());
+  EXPECT_EQ(unchanged("  s = \"testonly::F\";", "  s = \"F\";"), Lines({5}));
+  EXPECT_EQ(unchanged("  x = F(testonly::testonly::G);", "  x = F(G);"),
+            Lines({5}));
+  EXPECT_EQ(unchanged("  f(a);|  g(b);", "  g(b);|  f(a);"), Lines());
 }
 
 TEST(AddedLinesOfTest, TheFilesOfADiffAndTheNamespacesItRemoves) {
@@ -263,6 +294,21 @@ TEST_F(CommandTest, ACommentIsNoTokenExceptInAFileWithARawString) {
   EXPECT_THAT(Range(base), HasSubstr("unchanged 1 tools/w.cc"));
   EXPECT_THAT(Range(base), HasSubstr("file 1 tools/r.cc\n"));
   EXPECT_THAT(Range(base), Not(HasSubstr("unchanged 2 tools/r.cc")));
+}
+
+// A raw string at BASE, turned into code at HEAD, whose lines are only
+// re-indented: the text of its lines is what changed.
+TEST_F(CommandTest, AFileThatHeldARawStringAtBaseIsComparedExactly) {
+  Put("tools/r.cc", "const char *kText = R\"(\nf(a);\n)\";\n");
+  Put("tools/w.cc", "const char *kText = Q(\nf(a);\n);\n");
+  std::string base = Commit();
+  Put("tools/r.cc", "void F() {\n  f(a);\n}\n");
+  Put("tools/w.cc", "void F() {\n  f(a);\n}\n");
+  Commit();
+  EXPECT_THAT(Range(base), HasSubstr("file 3 tools/r.cc\n"));
+  EXPECT_THAT(Range(base), Not(HasSubstr("tools/r.cc\nunchanged")));
+  EXPECT_THAT(Range(base), Not(HasSubstr("unchanged 2 tools/r.cc")));
+  EXPECT_THAT(Range(base), HasSubstr("unchanged 2 tools/w.cc"));
 }
 
 TEST_F(CommandTest, TheWorkspaceIsTheCurrentDirectoryUnlessGiven) {

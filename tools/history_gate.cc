@@ -128,9 +128,9 @@ bool IsDiffCoverageFile(std::string_view path) {
   return absl::EndsWith(path, ".cc") || absl::EndsWith(path, ".h");
 }
 
-std::string SourceLabel(std::string_view path) {
-  size_t slash = path.rfind('/');
-  return absl::StrCat("//", path.substr(0, slash), ":", path.substr(slash + 1));
+std::string SourceLabel(std::string_view package, std::string_view path) {
+  if (!package.empty()) path.remove_prefix(package.size() + 1);
+  return absl::StrCat("//", package, ":", path);
 }
 
 std::vector<std::string> ReadRoots(std::string_view text) {

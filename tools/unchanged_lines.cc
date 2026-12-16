@@ -145,20 +145,12 @@ size_t SkipToken(std::string_view line, size_t at) {
 }
 
 // The tokens of a line of C++: words and numbers, string and character
-// literals, `::` and every other character on its own; no white space. A `//`
-// comment, which runs to the end of the line, is no token, unless `comments`:
-// then it is one, with its text (a line of a raw string that holds `//` is no
-// comment).
-std::vector<std::string> Tokens(std::string_view line, bool comments) {
+// literals, `::` and every other character on its own; no white space and no
+// comment (a `//` one runs to the end of the line).
+std::vector<std::string> Tokens(std::string_view line) {
   std::vector<std::string> tokens;
   for (size_t at = 0; at < line.size();) {
-    if (absl::StartsWith(line.substr(at), "//")) {
-      if (comments) {
-        tokens.emplace_back(
-            absl::StripTrailingAsciiWhitespace(line.substr(at)));
-      }
-      break;
-    }
+    if (absl::StartsWith(line.substr(at), "//")) break;
     if (absl::ascii_isspace(static_cast<unsigned char>(line[at]))) {
       ++at;
       continue;
@@ -228,10 +220,10 @@ TokenList Without(const TokenList &tokens, const TokenList &retired,
   return out;
 }
 
-TokenList TokensOf(const std::vector<std::string> &lines, bool comments) {
+TokenList TokensOf(const std::vector<std::string> &lines) {
   TokenList all;
   for (const std::string &line : lines) {
-    for (std::string &token : Tokens(line, comments)) {
+    for (std::string &token : Tokens(line)) {
       all.push_back(std::move(token));
     }
   }
@@ -251,21 +243,98 @@ Readings ReadingsOf(const TokenList &tokens, const TokenList &retired) {
 // them when the hunk only reflows its tokens, else, when it adds as many lines
 // as it removes, those that read as the removed line in the same place (a
 // line that moves past another is a change), and the lines with no token.
-std::vector<int> UnchangedNumbers(const Hunk &hunk, const TokenList &retired,
-                                  bool comments) {
+std::vector<int> UnchangedNumbers(const Hunk &hunk, const TokenList &retired) {
   bool reflow = absl::c_linear_search(
-      ReadingsOf(TokensOf(hunk.removed, comments), retired),
-      TokensOf(hunk.added, comments));
+      ReadingsOf(TokensOf(hunk.removed), retired), TokensOf(hunk.added));
   bool paired = hunk.removed.size() == hunk.added.size();
   std::vector<int> numbers;
   for (size_t i = 0; i < hunk.added.size(); ++i) {
-    TokenList tokens = Tokens(hunk.added[i], comments);
+    TokenList tokens = Tokens(hunk.added[i]);
     bool same =
         reflow || tokens.empty() ||
-        (paired &&
-         absl::c_linear_search(
-             ReadingsOf(Tokens(hunk.removed[i], comments), retired), tokens));
+        (paired && absl::c_linear_search(
+                       ReadingsOf(Tokens(hunk.removed[i]), retired), tokens));
     if (same) numbers.push_back(hunk.first + static_cast<int>(i));
+  }
+  return numbers;
+}
+
+// Whether the name at `at` of `text` is no member of another scope: nothing,
+// a character that is no part of a name, or the `::` of the global scope
+// (itself after no name) precedes it.
+bool StartsScope(const std::string &text, size_t at) {
+  std::string_view before = std::string_view(text).substr(0, at);
+  if (before.empty()) return true;
+  if (IsIdentifierChar(before.back())) return false;
+  if (before.back() != ':') return true;
+  if (!absl::ConsumeSuffix(&before, "::")) return false;
+  return before.empty() ||
+         (!IsIdentifierChar(before.back()) && before.back() != ':');
+}
+
+constexpr std::string_view kDcfsText = "dcfs::";
+
+// `text` without each `Q::` that starts a scope (`mytestonly::` and
+// `absl::testonly::` stay), or that follows a `dcfs::` that does. Text inside a
+// literal is still deleted from: this reads the text of a line, not its tokens.
+std::string DeleteQualifier(std::string text, const std::string &name) {
+  std::string needle = absl::StrCat(name, "::");
+  for (size_t at = text.find(needle); at != std::string::npos;
+       at = text.find(needle, at)) {
+    bool after_dcfs =
+        at >= kDcfsText.size() &&
+        std::string_view(text).substr(at - kDcfsText.size(),
+                                      kDcfsText.size()) == kDcfsText &&
+        StartsScope(text, at - kDcfsText.size());
+    if (StartsScope(text, at) || after_dcfs) {
+      text.erase(at, needle.size());
+    } else {
+      at += needle.size();
+    }
+  }
+  return text;
+}
+
+// `text` without each `dcfs::Q::` that starts a scope, and the global `::`
+// before it.
+std::string DeleteDcfsQualifier(std::string text, const std::string &name) {
+  std::string needle = absl::StrCat(kDcfsText, name, "::");
+  for (size_t at = text.find(needle); at != std::string::npos;
+       at = text.find(needle, at)) {
+    if (!StartsScope(text, at)) {
+      at += needle.size();
+      continue;
+    }
+    size_t from = at > 0 && text[at - 1] == ':' ? at - 2 : at;
+    text.erase(from, needle.size() + (at - from));
+    at = from;
+  }
+  return text;
+}
+
+// `line` with each `Q::` of `retired` deleted, as text, and with `dcfs::Q::`.
+std::vector<std::string> ExactReadings(const std::string &line,
+                                       const TokenList &retired) {
+  std::vector<std::string> readings = {line, line, line};
+  for (const std::string &name : retired) {
+    readings[1] = DeleteQualifier(readings[1], name);
+    readings[2] = DeleteDcfsQualifier(readings[2], name);
+  }
+  return readings;
+}
+
+// The numbers of the added lines of `hunk` of a file that holds a raw string,
+// in which white space and `//` are text: those that equal, in place, the
+// removed line of a hunk that adds as many lines as it removes, exactly or
+// once `Q::` is deleted from it as text.
+std::vector<int> UnchangedExact(const Hunk &hunk, const TokenList &retired) {
+  std::vector<int> numbers;
+  if (hunk.removed.size() != hunk.added.size()) return numbers;
+  for (size_t i = 0; i < hunk.added.size(); ++i) {
+    if (absl::c_linear_search(ExactReadings(hunk.removed[i], retired),
+                              hunk.added[i])) {
+      numbers.push_back(hunk.first + static_cast<int>(i));
+    }
   }
   return numbers;
 }
@@ -319,8 +388,9 @@ std::map<std::string, AddedLines> AddedLinesOf(
     if (hunk.file.empty()) continue;
     AddedLines &lines = files[hunk.file];
     lines.added += static_cast<int>(hunk.added.size());
-    for (int number :
-         UnchangedNumbers(hunk, retired, raw_strings.contains(hunk.file))) {
+    for (int number : raw_strings.contains(hunk.file)
+                          ? UnchangedExact(hunk, retired)
+                          : UnchangedNumbers(hunk, retired)) {
       lines.unchanged.push_back(number);
     }
   }

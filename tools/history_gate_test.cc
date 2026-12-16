@@ -143,6 +143,8 @@ class HistoryGateTest : public ::testing::Test {
     // BASE's Bazel gate, through which the gate runs the tree-wide checks at
     // TIP.
     Put("tools/test_roots.bzl", "TEST_ROOT_PACKAGES = [\n    \"x\",\n]\n");
+    // tools/ is a Bazel package (a file elsewhere in it names none).
+    Put("tools/BUILD.bazel", "# a package\n");
     Put("tools/agents/bazel_gate.py", history_gate_fixtures::kBazelGateOfTests);
     Put("tools/githooks/reference-transaction",
         ReadOrEmpty(PathFromEnv("HOOK")));
@@ -2090,13 +2092,129 @@ TEST_F(DiffCoverageTest, WithLocalBazelRunsHere) {
   EXPECT_THAT(Log(".diffcov"), HasSubstr("--prefix=tools/widget.cc"));
 }
 
-TEST_F(DiffCoverageTest, AFileWhoseTestsCannotBeQueriedIsNotJudged) {
+// A file in a package whose tests cannot be queried is no verdict, not a pass.
+TEST_F(DiffCoverageTest, AFileWhoseTestsCannotBeQueriedIsNoVerdict) {
   ChangeWidget();
-  Result run =
-      Passes(Dependents("//tools:widget_test", {{"FAKE_QUERY_STATUS", "7"}}));
-  EXPECT_THAT(run.out, HasSubstr("skipped tools/widget.cc (its tests cannot "
-                                 "be queried"));
+  Expect(2, "tools/widget.cc: its tests cannot be queried", {base_, "HEAD"},
+         Dependents("//tools:widget_test", {{"FAKE_QUERY_STATUS", "7"}}));
   EXPECT_EQ(Log(".coverage"), "");
+}
+
+// A file in no Bazel package (a fixture under a directory with no BUILD file)
+// has no test to run: it is judged with the report of the others, or with none.
+TEST_F(DiffCoverageTest, AFileInNoPackageIsJudgedWithNoTests) {
+  Change("a fixture", [&] {
+    Run("git", {"rm", "-q", "tools/BUILD.bazel"});
+    Put("tools/inner/fixture.h", "int Inner();\n");
+  });
+  ForgetLogs();
+  Remove({absl::StrCat(log_, ".diffcov"), absl::StrCat(log_, ".rdeps"),
+          absl::StrCat(log_, ".coverage")});
+  Result run = Passes(Dependents("//tools:widget_test"));
+  EXPECT_THAT(run.out, HasSubstr("judged with no tests (no Bazel package or "
+                                 "target names it) tools/inner/fixture.h"));
+  EXPECT_EQ(Log(".rdeps"), "") << "a query was made for nothing";
+  EXPECT_EQ(Log(".coverage"), "");
+  EXPECT_THAT(Log(".diffcov"), HasSubstr("--prefix=tools/inner/fixture.h"));
+  EXPECT_THAT(Log(".diffcov"), HasSubstr("no_coverage.dat"));
+  // With a file that has tests, those are run and the file is judged too.
+  Change("a part", [&] {
+    Put("tools/pkg/BUILD.bazel", "# a package\n");
+    Put("tools/pkg/part.cc", "int Part() { return 1; }\n");
+  });
+  ForgetLogs();
+  run = Passes({{"FAKE_RDEPS", "//tools/pkg:part.cc=//tools/pkg:part_test"}});
+  EXPECT_THAT(run.out, HasSubstr("judged tools/pkg/part.cc"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools/pkg:part_test\n"));
+}
+
+// A directory with no BUILD file belongs to the nearest package above it: its
+// files are asked about by their name in that package.
+TEST_F(DiffCoverageTest, ABuildLessSubdirectoryBelongsToTheParentPackage) {
+  Change("a fixture", [&] { Put("tools/inner/fixture.h", "int Inner();\n"); });
+  ForgetLogs();
+  Result run =
+      Passes({{"FAKE_RDEPS", "//tools:inner/fixture.h=//tools:inner_test"}});
+  EXPECT_THAT(run.out, HasSubstr("judged tools/inner/fixture.h"));
+  EXPECT_THAT(run.out, Not(HasSubstr("no Bazel package")));
+  EXPECT_THAT(Log(".rdeps"), HasSubstr("//tools:inner/fixture.h"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:inner_test\n"));
+}
+
+// Under no package but the root one, a file is in the root package.
+TEST_F(DiffCoverageTest, AFileUnderOnlyTheRootPackageIsInTheRootPackage) {
+  Change("a root package", [&] {
+    Run("git", {"rm", "-q", "tools/BUILD.bazel"});
+    Put("BUILD.bazel", "# the root package\n");
+    Put("tools/inner/fixture.h", "int Inner();\n");
+  });
+  ForgetLogs();
+  Result run =
+      Passes({{"FAKE_RDEPS", "//:tools/inner/fixture.h=//:inner_test"}});
+  EXPECT_THAT(run.out, HasSubstr("judged tools/inner/fixture.h"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //:inner_test\n"));
+}
+
+// A source file that no target names makes Bazel fail a query of it (`no such
+// target ... however, a source file of this name exists`): it is told by the
+// targets of its package, and judged with no tests.
+TEST_F(DiffCoverageTest, AFileNoTargetNamesIsJudgedWithNoTests) {
+  Change("a file", [&] { Put("tools/unref.h", "int Unref();\n"); });
+  ForgetLogs();
+  Result run = Passes(Dependents("//tools:widget_test",
+                                 {{"FAKE_UNDECLARED", "//tools:unref.h"}}));
+  EXPECT_THAT(run.out, HasSubstr("judged with no tests (no Bazel package or "
+                                 "target names it) tools/unref.h"));
+  EXPECT_THAT(Log(".targets"), HasSubstr("//tools:*"));
+  EXPECT_EQ(Log(".rdeps"), "") << "its tests were asked for";
+  EXPECT_EQ(Log(".coverage"), "");
+  EXPECT_THAT(Log(".diffcov"), HasSubstr("--prefix=tools/unref.h"));
+}
+
+// A package whose targets cannot be listed is no verdict either.
+TEST_F(DiffCoverageTest, APackageWhoseTargetsCannotBeListedIsNoVerdict) {
+  ChangeWidget();
+  Expect(2, "tools/widget.cc: its tests cannot be queried", {base_, "HEAD"},
+         Dependents("//tools:widget_test", {{"FAKE_TARGETS_STATUS", "7"}}));
+  EXPECT_EQ(Log(".rdeps"), "");
+}
+
+// A directory named BUILD is no BUILD file: the package is the one above.
+TEST_F(DiffCoverageTest, ADirectoryNamedBuildIsNoBuildFile) {
+  Change("a fixture", [&] {
+    Put("tools/inner/BUILD/readme", "not a BUILD file\n");
+    Put("tools/inner/fixture.h", "int Inner();\n");
+  });
+  ForgetLogs();
+  Result run =
+      Passes({{"FAKE_RDEPS", "//tools:inner/fixture.h=//tools:inner_test"}});
+  EXPECT_THAT(run.out, HasSubstr("judged tools/inner/fixture.h"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:inner_test\n"));
+}
+
+// A directory is a package with a BUILD file as with a BUILD.bazel one.
+TEST_F(DiffCoverageTest, ADirectoryWithABuildFileIsAPackage) {
+  Change("a legacy package", [&] {
+    Put("tools/legacy/BUILD", "# a package\n");
+    Put("tools/legacy/part.h", "int Part();\n");
+  });
+  ForgetLogs();
+  Result run =
+      Passes({{"FAKE_RDEPS", "//tools/legacy:part.h=//tools:part_test"}});
+  EXPECT_THAT(run.out, HasSubstr("judged tools/legacy/part.h"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:part_test\n"));
+}
+
+// The check refuses a file in no package that no report knows, as it does one
+// in a package that no test runs.
+TEST_F(DiffCoverageTest, AFileInNoPackageThatTheCheckRefusesRefusesTheRange) {
+  Change("a fixture", [&] {
+    Run("git", {"rm", "-q", "tools/BUILD.bazel"});
+    Put("tools/inner/fixture.cc", "int Inner() {}\n");
+  });
+  ForgetLogs();
+  Refuses("branch 0.1 was never taken",
+          Dependents("//tools:widget_test", {{"DIFF_COVERAGE_EXIT", "1"}}));
 }
 
 // A failing test is AFTER's to report, and a run with no test left (Bazel's
@@ -2185,11 +2303,10 @@ os.execv(")py",
   }
 };
 
-TEST_F(VanishingPythonTest, TestsThatCannotBeQueriedTwiceAreNotJudged) {
+TEST_F(VanishingPythonTest, TestsThatCannotBeQueriedTwiceAreNoVerdict) {
   ChangeWidget();
-  // AFTER has no python3 either: it is what ends the gate.
-  Expect(2, "skipped tools/widget.cc (its tests cannot be queried",
-         {base_, "HEAD"}, VanishesAfter("label kind("));
+  Expect(2, "tools/widget.cc: its tests cannot be queried", {base_, "HEAD"},
+         VanishesAfter("label kind("));
   EXPECT_EQ(Log(".coverage"), "");
 }
 

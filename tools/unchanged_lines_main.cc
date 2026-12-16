@@ -70,7 +70,7 @@ absl::StatusOr<std::vector<std::string>> Retired(
   return retired;
 }
 
-// The files of `head` that hold a raw string.
+// The files of `head` (a revision) that hold a raw string.
 absl::StatusOr<std::set<std::string>> RawStringFiles(std::string_view path,
                                                      std::string_view head) {
   ASSIGN_OR_RETURN(
@@ -95,6 +95,8 @@ absl::StatusOr<std::string> Rows(std::string_view path, std::string_view base,
   ASSIGN_OR_RETURN(std::vector<std::string> retired,
                    Retired(path, head, dcfs::RemovedNamespaces(diff)));
   ASSIGN_OR_RETURN(std::set<std::string> raw, RawStringFiles(path, head));
+  ASSIGN_OR_RETURN(std::set<std::string> before, RawStringFiles(path, base));
+  raw.merge(before);
   return dcfs::FormatUnchangedRows(dcfs::AddedLinesOf(diff, retired, raw));
 }
 

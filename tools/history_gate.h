@@ -40,9 +40,10 @@ std::vector<std::string> DeferredRefusals(
 // tools/agents/ (frozen: it has its own records).
 bool IsDiffCoverageFile(std::string_view path);
 
-// The Bazel label of the source file `path` of a package of its directory
-// (`tools/a/b.cc` is `//tools/a:b.cc`).
-std::string SourceLabel(std::string_view path);
+// The Bazel label of the source file `path` of the package `package`, a
+// directory that holds it (`tools/a` and `tools/a/b/c.cc` is
+// `//tools/a:b/c.cc`; the root package is "").
+std::string SourceLabel(std::string_view package, std::string_view path);
 
 // The test roots of `text`, the contents of tools/test_roots.bzl, as Bazel
 // targets (`//PACKAGE:every_test`): the strings of TEST_ROOT_PACKAGES.

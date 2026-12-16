@@ -27,15 +27,12 @@ struct AddedLines {
   std::vector<int> unchanged;
 };
 
-// The added lines of each file of `diff` (a `git diff -U0` as the
-// diff-coverage check reads it). A hunk is unchanged when the tokens of its
-// added lines equal those of its removed lines once `Q::` (and then also
-// `dcfs::Q::`) is deleted from the removed side for each Q of `retired`: a
-// reflow of the same tokens. Otherwise, a hunk that adds as many lines as it
-// removes has its added line i unchanged when it reads as its removed line i
-// does; lines with no token are unchanged. White space and comments are no
-// tokens, except in the files of `raw_strings` (which hold a raw string, in
-// which `//` is no comment).
+// The added lines of each file of `diff` (a `git diff -U0`). A hunk whose
+// tokens equal the removed ones once `Q::` (or `dcfs::Q::`) is deleted for a Q
+// of `retired` is unchanged; else, in a hunk of equal size, line i is when it
+// reads as removed line i. White space and comments are no tokens, except in
+// `raw_strings` (files that held a raw string): there a line must equal the
+// removed one as text, with `Q::` deleted. Docs: docs/coverage.md.
 std::map<std::string, AddedLines> AddedLinesOf(
     std::string_view diff, const std::vector<std::string> &retired,
     const std::set<std::string> &raw_strings);

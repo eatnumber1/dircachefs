@@ -188,6 +188,7 @@ class VerdictTest(RangeCase):
         ("no C++ changed", ["tools/x.py"], UNCOVERED, NO_EXEMPTIONS, 0),
         ("a C++ file with no record", ["tools/b.cc"], COVERED,
          NO_EXEMPTIONS, 1),
+        ("an empty report", ["tools/a.cc"], "", NO_EXEMPTIONS, 1),
     )
 
     def test_the_verdict_is_the_two_input_checks_on_the_same_range(self):
