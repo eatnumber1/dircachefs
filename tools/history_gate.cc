@@ -191,6 +191,26 @@ std::vector<std::string> FailedTargets(std::string_view output) {
   return failed;
 }
 
+std::vector<std::string> FailedBuilds(std::string_view output) {
+  constexpr std::string_view kRule = "rule target ";
+  constexpr std::string_view kExit = ": (Exit ";
+  std::vector<std::string> failed;
+  for (std::string_view line : Lines(output)) {
+    if (!absl::ConsumePrefix(&line, "ERROR: ") ||
+        absl::StartsWith(line, "Build did NOT complete")) {
+      continue;
+    }
+    std::string_view what = line.substr(0, line.find(kExit));
+    size_t rule = line.find(kRule);
+    if (rule != std::string_view::npos) {
+      what = line.substr(rule + kRule.size());
+      what = what.substr(0, what.find(')'));
+    }
+    if (!absl::c_linear_search(failed, what)) failed.emplace_back(what);
+  }
+  return failed;
+}
+
 std::string InvocationLink(std::string_view output) {
   constexpr std::string_view kPrefix = "INFO: Streaming build results to: ";
   std::string link;

@@ -60,6 +60,12 @@ std::optional<Counts> ExecutedCounts(std::string_view output);
 // (`//x:y FAILED in 1.2s`).
 std::vector<std::string> FailedTargets(std::string_view output);
 
+// What a failed `bazel build --keep_going` of the whole tree says failed: for
+// each of its `ERROR:` lines (Bazel's `Build did NOT complete` one aside), the
+// target the line names (`(from cc_library rule target //x:y)`), else the line
+// up to its `: (Exit N)`; each once, in order. Empty if the output has none.
+std::vector<std::string> FailedBuilds(std::string_view output);
+
 // The BuildBuddy link of the last `INFO: Streaming build results to: URL`
 // line of `output`; empty if it has none.
 std::string InvocationLink(std::string_view output);

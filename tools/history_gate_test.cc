@@ -259,7 +259,7 @@ class HistoryGateTest : public ::testing::Test {
 
   void ForgetLogs() {
     for (std::string_view suffix :
-         {"", ".order", ".tagged", ".queryenv", ".env"}) {
+         {"", ".order", ".tagged", ".queryenv", ".env", ".build"}) {
       Remove({absl::StrCat(log_, suffix)});
     }
     Remove({cheap_});
@@ -794,6 +794,116 @@ TEST_F(HistoryGateTest, TheTreeChecksRunFirstAndOnce) {
                            "history gate: time: tree checks [0-9]+ s"));
 }
 
+// The tests build only what they need, so a library no test depends on can
+// break `bazel build //...` unseen (the cc_library of 3d568d441 did): AFTER
+// builds every target of the tree, before the tests, and a build that fails
+// refuses the range with the targets that broke.
+TEST_F(HistoryGateTest, ALibraryNoTestDependsOnThatDoesNotBuildIsRefused) {
+  Branch("broken_library", base_);
+  Change("a library that does not compile",
+         [&] { Put("broken/lib.cc", "#error does not compile\n"); });
+  ForgetLogs();
+  Result run = Gate({base_, "HEAD"});
+  EXPECT_EQ(run.code, 1) << "a tree that does not build passed: " << run.out;
+  EXPECT_THAT(run.out, HasSubstr("the build of //... fails at"));
+  EXPECT_THAT(run.out, HasSubstr("//broken:lib"));
+  EXPECT_THAT(run.out, Not(HasSubstr("PASSED")));
+  EXPECT_THAT(Log(), Not(HasSubstr("every_test")))
+      << "the tests ran after the build of the tree failed";
+  EXPECT_THAT(run.out, ::testing::ContainsRegex(
+                           "history gate: time: AFTER build [0-9]+ s"));
+}
+
+TEST_F(HistoryGateTest, TheBuildOfTheTreeIsOneRunOfEveryTarget) {
+  Branch("clean", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ForgetLogs();
+  Passes();
+  EXPECT_EQ(
+      Log(".build"),
+      absl::StrCat(Rev("HEAD"),
+                   " --keep_going --ui_event_filters=+info,+error,"
+                   "+warning --config=remote --remote_download_outputs=minimal "
+                   "-- //...\n"));
+  ForgetLogs();
+  Expect(0, "PASSED", {"--local", base_, "HEAD"});
+  EXPECT_EQ(Log(".build"),
+            absl::StrCat(Rev("HEAD"),
+                         " --keep_going --ui_event_filters=+info,+error,"
+                         "+warning -- //...\n"))
+      << "--local did not build the tree here";
+}
+
+// More libraries than the refusal names (five): two are left over.
+constexpr int kBrokenLibraries = 7;
+
+TEST_F(HistoryGateTest, TheRefusalOfABuildNamesTheFirstFewTargets) {
+  Branch("many_broken", base_);
+  Change("libraries that do not compile", [&] {
+    for (int n = 0; n < kBrokenLibraries; ++n) {
+      Put(absl::StrCat("broken/lib", n, ".cc"), "#error\n");
+    }
+  });
+  Result run = Gate({base_, "HEAD"});
+  EXPECT_EQ(run.code, 1) << run.out;
+  // Bazel's own output names all seven; the refusal's lines, `: LABEL`, five.
+  EXPECT_THAT(run.out, HasSubstr(": //broken:lib0"));
+  EXPECT_THAT(run.out, HasSubstr(": //broken:lib4"));
+  EXPECT_THAT(run.out, Not(HasSubstr(": //broken:lib5")));
+  EXPECT_THAT(run.out, HasSubstr("and 2 more"));
+}
+
+TEST_F(HistoryGateTest, ABuildFailureWithoutAFailedTargetShowsItsErrors) {
+  Branch("clean", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Result run = Gate(
+      {base_, "HEAD"},
+      {{"FAKE_BUILD_STATUS", "1"},
+       {"FAKE_BUILD_OUT",
+        "INFO: Streaming build results to: https://example.test/invocation/1\n"
+        "//a:b is incompatible with this platform\n"
+        "a line that is no error\n"
+        "ERROR: /w/BUILD.bazel:3:1: Linking x failed\n"
+        "ERROR: /w/BUILD.bazel:3:1: Linking x failed\n"
+        "ERROR: Build did NOT complete successfully"}});
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("fails at"));
+  EXPECT_EQ(Count(run.out, "REFUSED: AFTER: the build"), 1u)
+      << "an error line was named twice: " << run.out;
+  EXPECT_THAT(run.out, HasSubstr("/w/BUILD.bazel:3:1: Linking x failed "
+                                 "(https://example.test/invocation/1)"));
+  EXPECT_THAT(run.out, HasSubstr("//a:b is incompatible"));
+  run = Gate({base_, "HEAD"},
+             {{"FAKE_BUILD_STATUS", "1"},
+              {"FAKE_BUILD_OUT",
+               "ERROR: /w/BUILD.bazel:1:1: Compiling a.cc failed: (Exit 1): c "
+               "(from cc_library rule target //x:y)\nERROR: /w/BUILD.bazel:"
+               "1:1: Compiling b.cc failed: (Exit 1): c (from cc_library "
+               "rule target //x:y)"}});
+  EXPECT_EQ(Count(run.out, "REFUSED: AFTER: the build"), 1u)
+      << "a failed target was named twice: " << run.out;
+  EXPECT_THAT(run.out, HasSubstr("fails at "));
+}
+
+TEST_F(HistoryGateTest, ABuildThatCannotRunIsNoVerdict) {
+  Branch("clean", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  Expect(2, "the build gave no verdict", {base_, "HEAD"},
+         {{"FAKE_BUILD_STATUS", "2"}});
+  Expect(2, "no BuildBuddy key: run with --local", {base_, "HEAD"},
+         {{"FAKE_BUILD_NOKEY", "1"}});
+  // The wrapper exits 1 for its own refusals, with no ERROR: line: that is
+  // no failure of the range.
+  Result run =
+      Expect(2, "the build gave no verdict", {base_, "HEAD"},
+             {{"FAKE_BUILD_STATUS", "1"},
+              {"FAKE_BUILD_OUT", "bazel_gate: refusing to start: no space"}});
+  EXPECT_THAT(run.out, Not(HasSubstr("REFUSED: AFTER")));
+  run = Expect(2, "the build gave no verdict", {base_, "HEAD"},
+               {{"FAKE_BUILD_STATUS", "1"}});
+  EXPECT_THAT(run.out, Not(HasSubstr("REFUSED: AFTER")));
+}
+
 // A commit in the middle need not build or pass: only TIP is judged.
 TEST_F(HistoryGateTest, OnlyTipIsJudged) {
   Branch("middle", base_);
@@ -898,6 +1008,7 @@ TEST_F(HistoryGateTest, CiModesRunNoAfterButTheChecksAndSayAfterWasNotRun) {
     EXPECT_THAT(run.out, HasSubstr("PASSED")) << mode;
     EXPECT_THAT(Log(), Not(HasSubstr("every_test")))
         << mode << " ran the whole tree";
+    EXPECT_EQ(Log(".build"), "") << mode << " built the whole tree";
     EXPECT_EQ(Count(Log(), " -- //tools:repo_shape_test"), 1u)
         << mode << " did not run the tree checks: " << Log();
     EXPECT_THAT(ReadOrEmpty(cheap_), HasSubstr("commit_subjects"))
@@ -2096,6 +2207,13 @@ TEST_F(HistoryGateTest, ASigtermWhileTheTestsRunPutsTheBranchBack) {
   Change("docs", [&] { Append("README.md", "more\n"); });
   ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
                    {{"FAKE_TEST_HANG", "1"}});
+}
+
+TEST_F(HistoryGateTest, ASigtermWhileTheTreeIsBuiltPutsTheBranchBack) {
+  Branch("signal_build", base_);
+  Change("docs", [&] { Append("README.md", "more\n"); });
+  ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
+                   {{"FAKE_BUILDALL_HANG", "1"}});
 }
 
 TEST_F(HistoryGateTest, ASighupWhileTheTaggedTestsAreQueriedPutsTheBranchBack) {

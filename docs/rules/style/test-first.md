@@ -28,8 +28,10 @@ the tip and the weakening check stay."). The history gate
 want to change how the gate works. A full stack should be tests-first, not
 each commit"; and "Also, cached passes count"). It runs the range checks
 (commit trailers, the coverage baseline, the weakens check, row F1520), then
-AFTER: at TIP, the whole tree's tests run through Bazel and all pass, a
-result Bazel serves from its cache counting as a pass. The commits may come
+AFTER: at TIP, `bazel build --keep_going //...` builds every target (a
+library no test depends on cannot break the build unseen), then the whole
+tree's tests run through Bazel and all pass, a result Bazel serves from its
+cache counting as a pass. The commits may come
 in any order and none need build or pass alone. `Weakens:` counts wherever in
 the range it appears; `Local-tests-deferred:` applies to the range only if
 every commit of it carries it (russ, 2026-12-12: "Every commit in the stack
