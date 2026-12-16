@@ -282,9 +282,10 @@ absl::StatusOr<std::unique_ptr<DcfsMount> absl_nonnull> DcfsMount::Start(
   ASSIGN_OR_RETURN(MountWait waited,
                    WaitForMount(mounts, pidfd, daemon->spec_.mountpoint));
   if (waited == MountWait::kMounted) {
-    // The mount is in the table before the daemon serves it; a stat is
-    // answered once it does.
-    RETURN_IF_ERROR(syscalls::stat(daemon->spec_.mountpoint).status());
+    // The mount is in the table before the daemon serves it, from
+    // fs/fuse/inode.c:fuse_fill_super, which sends FUSE_INIT without waiting
+    // for its answer (Linux v7.3-rc7).
+    RETURN_IF_ERROR(StatTopmostRoot(daemon->spec_.mountpoint));
     return daemon;
   }
   ASSIGN_OR_RETURN(int wait_status, Wait(pid));
@@ -356,6 +357,19 @@ absl::Status DcfsMount::Crash() {
 
 absl::StatusOr<std::string> DcfsMount::Log() const {
   return testonly::ReadFileToString(log_path_);
+}
+
+absl::Status StatTopmostRoot(std::string_view mountpoint) {
+  // A walk of "/" starts at the process's root dentry and stops there
+  // (fs/namei.c:path_init and nd_jump_root; link_path_walk returns at once
+  // when nothing follows the slashes), so it never enters a mount stacked on
+  // that root. ".." from the root stays at it, but through step_into and so
+  // handle_mounts, which follows the mounts on it to the topmost
+  // (fs/namei.c:handle_dots, follow_dotdot's in_root). Any other path ends
+  // with a step into its last component, through handle_mounts too.
+  // Linux v7.3-rc7.
+  std::string_view walked = mountpoint == "/" ? "/.." : mountpoint;
+  return syscalls::stat(walked).status();
 }
 
 std::string TestTmp() {

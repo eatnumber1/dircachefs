@@ -5944,6 +5944,7 @@ qemu_cc_test(
     disks = [("vdb", "ext4", "64M")],
     deps = [
         ":guest",
+        "//dcfs:ret_check",
         "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:backing_syscalls",
@@ -5953,11 +5954,13 @@ qemu_cc_test(
         "//dcfs/testonly:process",
         "@absl//absl/algorithm:container",
         "@absl//absl/base:log_severity",
+        "@absl//absl/cleanup",
         "@absl//absl/log:scoped_mock_log",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@absl//absl/time",
         "@googletest//:gtest_main",
     ],
 )

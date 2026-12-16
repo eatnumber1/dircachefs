@@ -633,14 +633,17 @@ absl::Status Terminate(DcfsMount &mount, pid_t pid) {
   return absl::OkStatus();
 }
 
-// A daemon (not traced) of `name` at `mountpoint`, with a source of its own.
-absl::StatusOr<std::unique_ptr<DcfsMount>> StartAt(std::string_view name,
-                                                   std::string mountpoint) {
+// A daemon (not traced) of `name` at `mountpoint`, with a source of its own
+// and the dcfs flags `flags` (MountSpec::flags).
+absl::StatusOr<std::unique_ptr<DcfsMount>> StartAt(
+    std::string_view name, std::string mountpoint,
+    std::vector<std::string> flags = {}) {
   std::string src = absl::StrCat(TestTmp(), "/", name, "_src");
   RETURN_IF_ERROR(Mkdir(src));
   return DcfsMount::Start({.source = src,
                            .mountpoint = std::move(mountpoint),
-                           .cache_db = absl::StrCat("/cache/", name, ".db")});
+                           .cache_db = absl::StrCat("/cache/", name, ".db"),
+                           .flags = std::move(flags)});
 }
 
 // A daemon stopped by a signal resolves no path, and does not unmount
@@ -723,13 +726,15 @@ TEST(FdsNeverPathsTest, APoisonedBackingDoorLeavesTheMountAndSaysSo) {
 
 // In a child, in a mount namespace of its own: a dcfs mounted on its root,
 // "/", then stopped by SIGTERM: a root needs nothing special. The daemon
-// leaves its mount, as every mount, and says so.
+// leaves its mount, as every mount, and says so: at INFO, as a daemon that
+// served (dcfs/main.cc:SayHowTheMountIsLeft), so stderr is given INFO.
 absl::Status MountOnRootThenTerminate() {
   RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
   // Nothing done here reaches the test's namespace.
   RETURN_IF_ERROR(
       backing::Mount("none", "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
-  ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount, StartAt("root", "/"));
+  ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount,
+                   StartAt("root", "/", {"stderrthreshold=0"}));
   ASSIGN_OR_RETURN(pid_t daemon, mount->Running());
   RETURN_IF_ERROR(Terminate(*mount, daemon));
   ASSIGN_OR_RETURN(std::string type, TopmostType("/"));

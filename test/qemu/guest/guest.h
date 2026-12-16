@@ -153,6 +153,13 @@ class DcfsMount {
   std::string log_path_;
 };
 
+// Stats the root of the topmost mount on `mountpoint`, an absolute path, and
+// returns once that mount has answered: a FUSE mount answers only after its
+// server has answered the kernel's FUSE_INIT, so this is the wait for a
+// FUSE mount to be served. "/" is the process's root: its root dentry, not
+// a mount stacked on it, unless the path walks into that mount.
+absl::Status StatTopmostRoot(std::string_view mountpoint);
+
 // The guest's disk (TEST_TMPDIR), without the trailing slash.
 std::string TestTmp();
 
