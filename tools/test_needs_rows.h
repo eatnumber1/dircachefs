@@ -54,6 +54,19 @@ std::vector<std::string> KernelProblems(
     const std::map<std::string, guest_graph::Rule> &rules,
     const std::vector<Row> &rows, const std::vector<Kernel> &kernels);
 
+// The tests of a family (guest tests on the first kernel whose target name
+// starts with `family`: the kernel facts) that lack a variant they can have.
+// A kernel is a series kernel when it provides nothing the first does not (the
+// 6.12, not the one with no NFS client); a family test with rows all of which
+// such a kernel provides must have the variant `LABEL_SUFFIX` on it, where
+// SUFFIX is what follows `kernel_` in the kernel's label, so that its facts
+// are pinned on every series; a test with a row the kernel lacks (6.18's
+// fuse_io_uring on 6.12) has none, and KernelProblems refuses one made.
+std::vector<std::string> VariantProblems(
+    const std::map<std::string, guest_graph::Rule> &rules,
+    const std::vector<Row> &rows, const std::vector<Kernel> &kernels,
+    std::string_view family);
+
 // The guest tests of the graph with no row, or only cpus_faster rows: the
 // ones that can run in any environment, since cpus_faster is not a need.
 std::set<std::string> FitsAsItIs(

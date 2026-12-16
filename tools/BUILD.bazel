@@ -4,6 +4,7 @@ load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
+load("//test/env:kernel.bzl", "KERNELS", "kernel_label", "kernel_names", "kernel_provides_label")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
@@ -2746,14 +2747,16 @@ cc_test(
         "//test/qemu:guest_margin_test_table",
         "//test/qemu:need_kernel_config.txt",
         "//test/qemu:test_needs.txt",
-        "//test/env:kernel_no_nfs_provides",
-        "//test/env:kernel_provides",
-    ],
+    ] + [kernel_provides_label(name) for name in KERNELS],
     env = {
+        # Each kernel of //test/env:kernel.bzl's list as `label=file`, the
+        # default first: one list gives both halves of each pair.
+        "KERNELS": " ".join([
+            "%s=$(rootpath %s)" % (kernel_label(name), kernel_provides_label(name))
+            for name in kernel_names()
+        ]),
         "FIT_FILE": "$(rootpath :guest_tests_without_needs.txt)",
         "GUEST_MARGIN_TABLE": "$(rootpath //test/qemu:guest_margin_test_table)",
-        "KERNEL_NO_NFS_PROVIDES": "$(rootpath //test/env:kernel_no_nfs_provides)",
-        "KERNEL_PROVIDES": "$(rootpath //test/env:kernel_provides)",
         "MANUAL_TEST_GRAPH": "$(rootpath :manual_test_graph)",
         "NEED_KERNEL_CONFIG": "$(rootpath //test/qemu:need_kernel_config.txt)",
         "TEST_ROOTS_BZL": "$(rootpath :test_roots.bzl)",

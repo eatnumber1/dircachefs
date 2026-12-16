@@ -60,6 +60,9 @@
 #                     xfs and btrfs have theirs in their module_ needs.
 #   ext4_security     security.* xattrs on ext4 (CONFIG_EXT4_FS_SECURITY): the
 #                     test sets security.capability on a file of an ext4 disk.
+#   fail_alloc        failslab (CONFIG_FAILSLAB, FAULT_INJECTION_DEBUG_FS): the
+#                     test makes the kernel's atomic allocations fail through
+#                     /sys/kernel/debug/failslab.
 #   fuse_passthrough  FUSE passthrough (CONFIG_FUSE_PASSTHROUGH): the verdict
 #                     counts the daemon's READ or WRITE requests and fails
 #                     without it. dcfs itself falls back to its own reads and
@@ -111,6 +114,12 @@
 #                     real CPUs (benchmark numbers). A test that needs this
 #                     and real_time has two rows.
 #   kernel_min_6_18   a kernel-version fact: needs Linux 6.18 or later.
+#   drop_caches_evicts_btrfs_metadata
+#                     a kernel fact, no option: echo 3 > /proc/sys/vm/drop_caches
+#                     evicts btrfs's metadata (Linux 6.16 or later,
+#                     3649833a58b6), so a metadata read after it reaches the
+#                     disk and counts in io.stat. Hand-listed, pinned by
+#                     kernel_facts_btrfs_drop_caches_test.
 #   killable_machine  the runner can kill the machine process at a chosen
 #                     point (--power-cut); KVM, QEMU or UML can provide it.
 #   systemd_image     boots a systemd cloud image twice (--systemd-image).
@@ -373,27 +382,54 @@
 //test/qemu:kernel_bug_ext4_casefold_tune_test | unicode | the reproducer turns the casefold feature on and lists a +F directory (guest/kernel_bug_repro.sh ext4_casefold_tune)
 //test/qemu:kernel_facts_btrfs_commit_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:kernel_facts_btrfs_commit_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_btrfs_commit_test_6_12 | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:kernel_facts_btrfs_commit_test_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_dio_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:kernel_facts_btrfs_dio_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_btrfs_dio_test_6_12 | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//test/qemu:kernel_facts_btrfs_dio_test_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_btrfs_drop_caches_test | io_counters | guest/kernel_facts_btrfs_drop_caches_test.cc:80 compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:kernel_facts_btrfs_drop_caches_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_btrfs_drop_caches_test_6_12 | io_counters | guest/kernel_facts_btrfs_drop_caches_test.cc:80 compares the cost cgroup's io.stat read count for a verdict
+//test/qemu:kernel_facts_btrfs_drop_caches_test_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_btrfs_subvol_test | drop_caches_evicts_btrfs_metadata | guest/kernel_facts_btrfs_subvol_test.cc:797 expects a metadata read after the drop to count (btrfs 3649833a58b6, Linux 6.16)
 //test/qemu:kernel_facts_btrfs_subvol_test | io_counters | guest/kernel_facts_btrfs_subvol_test.cc:797 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_btrfs_subvol_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_clone_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_clone_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_clone_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_clone_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_failslab_test | fail_alloc | guest/kernel_facts_failslab_test.cc makes failslab fail the kernel's atomic allocations through /sys/kernel/debug/failslab
 //test/qemu:kernel_facts_test_btrfs | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_test_btrfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_btrfs | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
+//test/qemu:kernel_facts_test_btrfs_6_12 | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
+//test/qemu:kernel_facts_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_test_btrfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_test_btrfs_6_12 | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
 //test/qemu:kernel_facts_test_ext4 | ext4_acl | guest/kernel_facts_test.cc:1235 sets system.posix_acl_access on an ext4 file
 //test/qemu:kernel_facts_test_ext4 | ext4_security | guest/kernel_facts_test.cc:961 sets security.capability on an ext4 file
 //test/qemu:kernel_facts_test_ext4 | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_ext4 | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_ext4 | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
+//test/qemu:kernel_facts_test_ext4_6_12 | ext4_acl | guest/kernel_facts_test.cc:1235 sets system.posix_acl_access on an ext4 file
+//test/qemu:kernel_facts_test_ext4_6_12 | ext4_security | guest/kernel_facts_test.cc:961 sets security.capability on an ext4 file
+//test/qemu:kernel_facts_test_ext4_6_12 | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
+//test/qemu:kernel_facts_test_ext4_6_12 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_test_ext4_6_12 | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
 //test/qemu:kernel_facts_test_xfs | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
 //test/qemu:kernel_facts_test_xfs | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_facts_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:kernel_facts_test_xfs | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
+//test/qemu:kernel_facts_test_xfs_6_12 | fuse_passthrough | guest/kernel_facts_test.cc:2905 expects no WRITE request for a write through the mount
+//test/qemu:kernel_facts_test_xfs_6_12 | module_dm_flakey | the modules bundle has dm_flakey
+//test/qemu:kernel_facts_test_xfs_6_12 | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_test_xfs_6_12 | virtio_disk_names | guest/kernel_facts_test.cc:1470 names a disk by its kernel name in sysfs
 //test/qemu:kernel_facts_trim_label_test_btrfs | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_trim_label_test_btrfs_6_12 | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_trim_label_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:kernel_facts_trim_label_test_xfs_6_12 | module_xfs | the modules bundle has xfs
 //test/qemu:lifecycle_test | fuse_io_uring | the io-uring-refused case sets /sys/module/fuse/parameters/enable_uring (guest/lifecycle.sh); it skips without it, and Linux 6.14 added it
 //test/qemu:memory_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:memory_test_xfs | module_xfs | the modules bundle has xfs

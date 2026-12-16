@@ -1642,6 +1642,110 @@ TEST(KernelTest, NoKernelIsAProblem) {
               ElementsAre("no kernel to check the guest tests against"));
 }
 
+// The kernels as the variants' tests see them: the default, an older series
+// that lacks one need of it, and the one with no NFS client.
+std::vector<test_needs::Kernel> ThreeKernels() {
+  return {{.label = "//test/env:kernel", .provides = {"aio", "newer", "nfs"}},
+          {.label = "//test/env:kernel_older", .provides = {"aio", "nfs"}},
+          {.label = "//test/env:kernel_no_nfs",
+           .provides = {"aio", "no_nfs_client"}}};
+}
+
+std::vector<std::string> VariantProblemsOf(const std::vector<Guest> &guests,
+                                           const std::string &rows_text) {
+  auto rules = guest_graph::ReadGraph(Guests(guests));
+  std::vector<std::string> problems;
+  auto rows = ParseRows(rows_text, &problems);
+  EXPECT_THAT(problems, IsEmpty());
+  return test_needs::VariantProblems(rules, rows, ThreeKernels(), "facts_");
+}
+
+const char kOlder[] = "//test/env:kernel_older";
+
+// With no kernel, no variant is checked: that is a problem, not a pass.
+TEST(VariantTest, NoKernelIsAProblem) {
+  auto rules = guest_graph::ReadGraph(Guests({Guest{.name = "facts_a"}}));
+  EXPECT_THAT(test_needs::VariantProblems(rules, {}, {}, "facts_"),
+              ElementsAre("no kernel to check the variants against"));
+}
+
+// A kernel facts test whose needs an older series provides has a variant on
+// it, and one that needs more than it provides has none.
+TEST(VariantTest, ATestWhoseNeedsAnOlderKernelProvidesHasAVariantOnIt) {
+  EXPECT_THAT(
+      VariantProblemsOf({Guest{.name = "facts_a"}}, "//t:facts_a | aio | e\n"),
+      ElementsAre("//t:facts_a has no variant //t:facts_a_older on "
+                  "//test/env:kernel_older, which provides its needs"));
+}
+
+TEST(VariantTest, ATestIsFineWithItsVariant) {
+  EXPECT_THAT(
+      VariantProblemsOf({Guest{.name = "facts_a"},
+                         Guest{.name = "facts_a_older", .data = {kOlder}}},
+                        "//t:facts_a | aio | e\n"
+                        "//t:facts_a_older | aio | e\n"),
+      IsEmpty());
+}
+
+// A need that no kernel provides (kvm: the machine's) is not the kernel's to
+// lack, so the older kernel still runs the test and needs a variant of it.
+TEST(VariantTest, ANeedNoKernelProvidesDoesNotKeepTheTestOffAKernel) {
+  EXPECT_THAT(
+      VariantProblemsOf({Guest{.name = "facts_a"}}, "//t:facts_a | kvm | e\n"),
+      ElementsAre("//t:facts_a has no variant //t:facts_a_older on "
+                  "//test/env:kernel_older, which provides its needs"));
+  EXPECT_THAT(
+      VariantProblemsOf({Guest{.name = "facts_a"},
+                         Guest{.name = "facts_a_older", .data = {kOlder}}},
+                        "//t:facts_a | kvm | e\n"
+                        "//t:facts_a_older | kvm | e\n"),
+      IsEmpty());
+}
+
+// A rule of the variant's name that is on the default kernel is no variant.
+TEST(VariantTest, AVariantOnTheDefaultKernelIsNotOne) {
+  EXPECT_THAT(VariantProblemsOf(
+                  {Guest{.name = "facts_a"}, Guest{.name = "facts_a_older"}},
+                  "//t:facts_a | aio | e\n//t:facts_a_older | aio | e\n"),
+              Contains("//t:facts_a_older is the variant of //t:facts_a on "
+                       "//test/env:kernel_older but runs on another kernel"));
+}
+
+// A variant is the same test: its rows are the test's.
+TEST(VariantTest, AVariantWithOtherRowsIsNotTheSameTest) {
+  EXPECT_THAT(
+      VariantProblemsOf({Guest{.name = "facts_a"},
+                         Guest{.name = "facts_a_older", .data = {kOlder}}},
+                        "//t:facts_a | aio | e\n"),
+      ElementsAre("//t:facts_a_older has other rows than //t:facts_a: the "
+                  "variant is the same test"));
+  EXPECT_THAT(
+      VariantProblemsOf({Guest{.name = "facts_a"},
+                         Guest{.name = "facts_a_older", .data = {kOlder}}},
+                        "//t:facts_a | aio | e\n//t:facts_a_older | aio | e\n"
+                        "//t:facts_a_older | kvm | e\n"),
+      ElementsAre("//t:facts_a_older has other rows than //t:facts_a: the "
+                  "variant is the same test"));
+}
+
+TEST(VariantTest, ATestThatNeedsWhatTheOlderKernelLacksHasNoVariant) {
+  EXPECT_THAT(VariantProblemsOf({Guest{.name = "facts_a"}},
+                                "//t:facts_a | newer | e\n"),
+              IsEmpty());
+}
+
+// The kernel with no NFS client provides what the default does not, so it is
+// not a series: no variant on it, and a test that is not of the family has
+// none on any.
+TEST(VariantTest, OnlyTheFamilyAndOnlySeriesKernelsHaveVariants) {
+  EXPECT_THAT(VariantProblemsOf({Guest{.name = "other"}}, ""), IsEmpty());
+  EXPECT_THAT(
+      VariantProblemsOf({Guest{.name = "facts_a"},
+                         Guest{.name = "facts_a_older", .data = {kOlder}}},
+                        ""),
+      IsEmpty());
+}
+
 // A rule that is not a guest test is in neither set.
 TEST(FitTest, ARuleThatIsNotAGuestTestIsInNeitherSet) {
   auto rules = guest_graph::ReadGraph(
@@ -1871,21 +1975,77 @@ TEST_F(RealTreeTest, TheNeedsFileMatchesTheTree) {
 
 // The needs a kernel provides: those of the file of `need | why` rows that
 // qemu_kernel (third_party/linux/qemu_kernel.bzl) builds its configuration
-// from, which //test/env:kernel_provides and :kernel_no_nfs_provides name next
-// to the kernels, so that a kernel and its needs change together.
-std::set<std::string> ProvidedBy(std::string_view files_variable) {
+// from, which //test/env:kernel_provides and the :kernel_NAME_provides of the
+// other kernels name next to them, so that a kernel and its needs change
+// together.
+std::set<std::string> ProvidedBy(std::string_view file) {
   std::set<std::string> provided;
-  std::optional<std::string> files = dcfs::tools::TestVariable(files_variable);
-  EXPECT_TRUE(files.has_value()) << files_variable;
-  for (std::string_view file : absl::StrSplit(files.value_or(""), ' ')) {
-    absl::StatusOr<std::string> text = dcfs::ReadFileToString(file);
-    EXPECT_THAT(text, absl_testing::IsOk()) << file;
-    for (std::string_view line : absl::StrSplit(text.value_or(""), '\n')) {
-      if (line.empty() || line.front() == '#') continue;
-      provided.insert(std::string(line.substr(0, line.find(" | "))));
-    }
+  absl::StatusOr<std::string> text = dcfs::ReadFileToString(file);
+  EXPECT_THAT(text, absl_testing::IsOk()) << file;
+  for (std::string_view line : absl::StrSplit(text.value_or(""), '\n')) {
+    if (line.empty() || line.front() == '#') continue;
+    provided.insert(std::string(line.substr(0, line.find(" | "))));
   }
   return provided;
+}
+
+// The kernels of the real tree, the default first: //test/env/kernel.bzl's
+// list, which tools/BUILD.bazel passes as `label=file` words, so that every
+// kernel is paired with its file of needs by the one list.
+std::vector<test_needs::Kernel> RealKernels() {
+  std::vector<test_needs::Kernel> kernels;
+  std::optional<std::string> list = dcfs::tools::TestVariable("KERNELS");
+  EXPECT_TRUE(list.has_value());
+  for (std::string_view word : absl::StrSplit(list.value_or(""), ' ')) {
+    std::pair<std::string, std::string> pair =
+        absl::StrSplit(word, absl::MaxSplits('=', 1));
+    kernels.push_back(
+        {.label = pair.first, .provides = ProvidedBy(pair.second)});
+  }
+  return kernels;
+}
+
+// A kernel alias of //test/env written by hand has no file of needs beside it:
+// the aliases of every kernel and of its needs come from the list of
+// kernel.bzl (kernel_environments), so no BUILD line names one.
+TEST_F(RealTreeTest, TheKernelAliasesComeFromTheOneList) {
+  std::vector<std::string> named;
+  for (std::string_view line : absl::StrSplit(
+           dcfs::ReadFileToString((root_ / "test/env/BUILD.bazel").string())
+               .value_or(""),
+           '\n')) {
+    if (absl::StartsWith(line, "    name = \"kernel")) {
+      named.emplace_back(line);
+    }
+  }
+  // Only the configuration, which has one file for the default kernel.
+  EXPECT_THAT(named, ElementsAre("    name = \"kernel_config\","));
+}
+
+// Every kernel has its needs file, and the default is the first.
+TEST_F(RealTreeTest, EveryKernelOfTheListHasItsNeeds) {
+  std::vector<test_needs::Kernel> kernels = RealKernels();
+  ASSERT_GE(kernels.size(), 3u);
+  EXPECT_EQ(kernels.front().label, "//test/env:kernel");
+  std::vector<std::string> labels;
+  for (const test_needs::Kernel &kernel : kernels) {
+    EXPECT_FALSE(kernel.provides.empty()) << kernel.label;
+    labels.push_back(kernel.label);
+  }
+  EXPECT_THAT(labels, ::testing::IsSupersetOf({"//test/env:kernel_6_12",
+                                               "//test/env:kernel_no_nfs"}));
+}
+
+// The kernel facts are what differs between kernels: each has a variant on
+// every series kernel that provides its needs (kernel_facts_test.bzl).
+TEST_F(RealTreeTest, EveryKernelFactsTestHasAVariantOnEverySeriesItCanRunOn) {
+  std::vector<std::string> problems;
+  std::vector<test_needs::Row> rows = ParseRows(Slurp("TEST_NEEDS"), &problems);
+  ASSERT_THAT(problems, IsEmpty());
+  EXPECT_THAT(
+      test_needs::VariantProblems(rules_, rows, RealKernels(), "kernel_facts_"),
+      IsEmpty());
+  EXPECT_TRUE(rules_.contains("//test/qemu:kernel_facts_test_ext4_6_12"));
 }
 
 // Every guest test runs on a kernel that provides the needs of its rows: a
@@ -1895,11 +2055,8 @@ TEST_F(RealTreeTest, EveryGuestTestRunsOnAKernelThatProvidesItsNeeds) {
   std::vector<std::string> problems;
   std::vector<test_needs::Row> rows = ParseRows(Slurp("TEST_NEEDS"), &problems);
   ASSERT_THAT(problems, IsEmpty());
-  std::vector<test_needs::Kernel> kernels = {
-      {.label = "//test/env:kernel", .provides = ProvidedBy("KERNEL_PROVIDES")},
-      {.label = "//test/env:kernel_no_nfs",
-       .provides = ProvidedBy("KERNEL_NO_NFS_PROVIDES")}};
-  EXPECT_THAT(test_needs::KernelProblems(rules_, rows, kernels), IsEmpty());
+  EXPECT_THAT(test_needs::KernelProblems(rules_, rows, RealKernels()),
+              IsEmpty());
   // The test the kernel with no NFS is for is on it, and declares why.
   EXPECT_THAT(rules_.at("//tools:nfs_stock_trace_no_client_test").inputs,
               Contains("//test/env:kernel_no_nfs"));

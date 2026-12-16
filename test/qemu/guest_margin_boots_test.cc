@@ -10,7 +10,10 @@
 #include <utility>
 #include <vector>
 
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_format.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -38,6 +41,41 @@ int64_t KibBefore(const std::string &line, const std::string &after) {
   int64_t value = -1;
   if (!absl::SimpleAtoi(line.substr(begin, at - begin), &value)) return -1;
   return value;
+}
+
+// The FNV-1a hash (64 bits) of `text`, as 16 hex digits.
+std::string Fnv1a64(std::string_view text) {
+  constexpr uint64_t kOffsetBasis = 14695981039346656037ULL;
+  constexpr uint64_t kPrime = 1099511628211ULL;
+  uint64_t hash = kOffsetBasis;
+  for (unsigned char byte : text) {
+    hash ^= byte;
+    hash *= kPrime;
+  }
+  return absl::StrFormat("%016x", hash);
+}
+
+// The boots were measured on the kernel the guests run now: the line of
+// guest_margin_boots.txt that names the release and the hash of the
+// configuration they were measured on is the one the default kernel has. A
+// change of its options (a need provided by every kernel, a new fragment)
+// changes the memory a guest has and is red here until the boots are measured
+// again and the line is updated with them.
+TEST(GuestMarginBootsTest, TheBootsWereMeasuredOnTheKernelOfNow) {
+  ASSERT_OK_AND_ASSIGN(
+      std::string boots,
+      ReadFileToString(TestEnvironmentValue("GUEST_MARGIN_BOOTS")));
+  ASSERT_OK_AND_ASSIGN(
+      std::string config,
+      ReadFileToString(TestEnvironmentValue("GUEST_MARGIN_KERNEL_CONFIG")));
+  std::string want = absl::StrCat(
+      "# Kernel build: ", TestEnvironmentValue("GUEST_MARGIN_KERNEL_RELEASE"),
+      " config-fnv1a64=", Fnv1a64(config));
+  std::vector<std::string> lines;
+  for (std::string_view row : absl::StrSplit(boots, '\n')) {
+    if (absl::StartsWith(row, "# Kernel build: ")) lines.emplace_back(row);
+  }
+  EXPECT_THAT(lines, testing::ElementsAre(want));
 }
 
 TEST(GuestMarginBootsTest, TheTableIsWhatTheMeasuredBootsGive) {

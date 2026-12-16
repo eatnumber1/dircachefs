@@ -18,6 +18,7 @@ load("//test/env:kernel.bzl", "KERNEL_RELEASE")
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":guest_margin.bzl", "guest_margin_test")
 load(":host_tools.bzl", "HOST_TOOL_APPLETS", "host_tools")
+load(":kernel_facts.bzl", "kernel_facts_suites", "kernel_facts_test")
 load(":manual_tests.bzl", "daily_manual_tests_suite", "manual_guest_tests_suite")
 load(":memory_test.bzl", "memory_test")
 load(":modules.bzl", "modules_cpio", "test_modules")
@@ -2331,7 +2332,7 @@ cc_library(
     ],
 )
 
-[qemu_cc_test(
+[kernel_facts_test(
     name = "kernel_facts_test_" + fstype,
     # manual: these pin kernel facts and change only when the guest kernel
     # does; the weekly noisy job names them (.github/workflows/ci.yml).
@@ -2420,7 +2421,7 @@ cc_library(
     ],
 )
 
-[qemu_cc_test(
+[kernel_facts_test(
     name = "kernel_facts_trim_label_test_" + fstype,
     size = "small",
     srcs = [],
@@ -2564,7 +2565,7 @@ cc_library(
     ],
 )
 
-qemu_cc_test(
+kernel_facts_test(
     name = "kernel_facts_btrfs_commit_test",
     size = "medium",
     srcs = [],
@@ -2604,7 +2605,7 @@ cc_library(
     ],
 )
 
-qemu_cc_test(
+kernel_facts_test(
     name = "kernel_facts_btrfs_dio_test",
     size = "small",
     srcs = [],
@@ -2646,7 +2647,7 @@ cc_library(
     ],
 )
 
-[qemu_cc_test(
+[kernel_facts_test(
     name = "kernel_facts_clone_test_" + fstype,
     # manual: as the kernel_facts tests.
     tags = ["manual"],
@@ -2708,8 +2709,11 @@ cc_library(
     ],
 )
 
-qemu_cc_test(
+kernel_facts_test(
     name = "kernel_facts_btrfs_subvol_test",
+    # Only the kernels that provide the rows of the test (test_needs.txt):
+    # 6.12's drop_caches leaves btrfs metadata in memory.
+    kernels = ["6_18"],
     size = "small",
     srcs = [],
     # vdc: the btrfs SubvolRemountFactsTest mounts and unmounts itself.
@@ -2721,6 +2725,39 @@ qemu_cc_test(
     tags = ["manual"],
     deps = [
         ":kernel_facts_btrfs_subvol_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Whether drop_caches evicts btrfs metadata, on each kernel
+# (guest/kernel_facts_btrfs_drop_caches_test.cc): the need
+# drop_caches_evicts_btrfs_metadata that the tests reading the cost counters
+# after a drop name.
+cc_library(
+    name = "kernel_facts_btrfs_drop_caches_lib",
+    testonly = 1,
+    srcs = ["guest/kernel_facts_btrfs_drop_caches_test.cc"],
+    alwayslink = True,
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+kernel_facts_test(
+    name = "kernel_facts_btrfs_drop_caches_test",
+    size = "small",
+    srcs = [],
+    disks = [("vdb", "btrfs", "320M")],
+    # manual: as the kernel_facts tests.
+    tags = ["manual"],
+    deps = [
+        ":kernel_facts_btrfs_drop_caches_lib",
         "@googletest//:gtest_main",
     ],
 )
@@ -2813,7 +2850,7 @@ test_suite(
 # follows each OPEN or CREATE the daemon replied OK to, none a refused one.
 # Part of the weekly kernel facts (.github/workflows/ci.yml), as the targets
 # above are.
-qemu_cc_test(
+kernel_facts_test(
     name = "kernel_facts_fuse_test",
     size = "small",
     srcs = ["guest/kernel_facts_fuse_test.cc"],
@@ -2830,6 +2867,36 @@ qemu_cc_test(
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
         "@absl//absl/container:fixed_array",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What a write to a virtio-blk disk does while the allocations of the virtio
+# ring fail (guest/kernel_facts_failslab_test.cc): it completes, with its data
+# intact; the fact behind kernel_oops.cc's KERNEL-ADVISORY rule. Part of the
+# kernel facts, as the targets above are, on the one kernel that has failslab
+# (//test/env:kernel_failslab); the series kernels have none, so it has no
+# variant on them.
+qemu_cc_test(
+    name = "kernel_facts_failslab_test",
+    kernel = "//test/env:kernel_failslab",
+    size = "small",
+    srcs = ["guest/kernel_facts_failslab_test.cc"],
+    disks = [("vdb", "ext4", "64M")],
+    # manual: as the kernel_facts tests.
+    tags = ["manual"],
+    deps = [
+        ":backing_probes",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
@@ -7359,8 +7426,15 @@ cc_test(
     size = "small",
     timeout = "short",
     srcs = ["guest_margin_boots_test.cc"],
-    data = ["guest_margin_boots.txt"],
-    env = {"GUEST_MARGIN_BOOTS": "$(rootpath guest_margin_boots.txt)"},
+    data = [
+        "guest_margin_boots.txt",
+        "//test/env:kernel_config",
+    ],
+    env = {
+        "GUEST_MARGIN_BOOTS": "$(rootpath guest_margin_boots.txt)",
+        "GUEST_MARGIN_KERNEL_CONFIG": "$(rootpath //test/env:kernel_config)",
+        "GUEST_MARGIN_KERNEL_RELEASE": KERNEL_RELEASE,
+    },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":guest_margin",
@@ -7449,6 +7523,11 @@ cc_test(
         "@googletest//:gtest_main",
     ],
 )
+
+# The kernel facts of each filesystem, as the weekly job runs them
+# (.github/workflows/ci.yml): every kernel_facts_* test above, on every kernel,
+# so that a new one joins without an edit of the workflow.
+kernel_facts_suites()
 
 # The manual tests that run nowhere else, as one label for a daily run on the
 # executors (row F1525): `bazel test //test/qemu:daily_manual_tests`.

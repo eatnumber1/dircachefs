@@ -131,6 +131,15 @@ absl::Status CheckKprobes() {
   return absl::OkStatus();
 }
 
+// fail_alloc: failslab's controls are in debugfs
+// (lib/Kconfig.debug:FAILSLAB, FAULT_INJECTION_DEBUG_FS), and the one that
+// takes the failure rate can be read.
+absl::Status CheckFailAlloc() {
+  RETURN_IF_ERROR(MountPseudo("sysfs", "/sys"));
+  RETURN_IF_ERROR(MountPseudo("debugfs", "/sys/kernel/debug"));
+  return dcfs::Access("/sys/kernel/debug/failslab/probability", R_OK);
+}
+
 // aio: io_setup(2) exists and makes a context.
 absl::Status CheckAio() {
   ASSIGN_OR_RETURN(uint64_t context, dcfs::IoSetup(1));
@@ -376,11 +385,20 @@ struct NeedCheck {
   // The first minor of Linux 6 that provides the need (provides_6_18.txt
   // lists those of 18), 0 for all.
   int since_minor = 0;
+  // A path that exists only in a kernel that has the need's options, for a
+  // need that only some kernels provide (provides_failslab.txt): the check
+  // runs where the path is. A kernel that provides the need without the path
+  // prints no line, which the boot test reports (a provided need with no
+  // check). Empty for a need every kernel provides.
+  std::string_view only_with;
 };
 constexpr NeedCheck kNeedChecks[] = {
     {.name = "AIO", .check = CheckAio},
     {.name = "CACHESTAT", .check = CheckCachestat},
     {.name = "COMPACTION", .check = CheckCompaction},
+    {.name = "FAIL_ALLOC",
+     .check = CheckFailAlloc,
+     .only_with = "/sys/kernel/debug"},
     {.name = "FSCRYPT", .check = CheckFscrypt},
     {.name = "FUSE_IO_URING",
      .check = CheckFuseIoUring,
@@ -415,6 +433,9 @@ int main() {
   std::printf("QEMU-BOOT-BTF [%s]\n", HasBtf() ? "present" : "absent");
   for (const NeedCheck &need : kNeedChecks) {
     if (!ReleaseHas(name->release, need.since_minor)) continue;
+    if (!need.only_with.empty() && !dcfs::Access(need.only_with, F_OK).ok()) {
+      continue;
+    }
     absl::Status status = need.check();
     std::printf("QEMU-BOOT-NEED-%s [%s]\n", std::string(need.name).c_str(),
                 status.ok() ? "works" : status.ToString().c_str());

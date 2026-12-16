@@ -11,6 +11,7 @@
 # to its target's files.
 
 load("//tools:tree_files.bzl", "tree_files")
+load(":kernel.bzl", "kernel_environments")
 
 package(default_visibility = ["//visibility:public"])
 
@@ -115,30 +116,15 @@ alias(
 
 # The guest kernel image (bzImage): our own build of kernel 6.18, every
 # driver built in.
-alias(
-    name = "kernel",
-    actual = "//third_party/linux:qemu_6_18",
-)
-
-# The same kernel built with no NFS client or server, for the tests that need
-# a guest where the client's trace events do not exist.
-alias(
-    name = "kernel_no_nfs",
-    actual = "//third_party/linux:qemu_6_18_no_nfs",
-)
-
-# The needs each of those kernels provides, as the file its configuration is
-# built from lists them (`need | why` rows): a kernel and its needs change
-# together, in one place (third_party/linux/BUILD.bazel).
-alias(
-    name = "kernel_provides",
-    actual = "//third_party/linux:qemu_6_18_provides.txt",
-)
-
-alias(
-    name = "kernel_no_nfs_provides",
-    actual = "//third_party/linux:qemu_6_18_no_nfs_provides.txt",
-)
+# Every guest kernel, from the one list of kernel.bzl: :kernel (the default,
+# 6.18) and :kernel_6_18, :kernel_6_12 (F1338 S8's environments qemu-6.18 and
+# qemu-6.12) and :kernel_no_nfs (the 6.18 with no NFS client or server, for
+# the tests that need a guest where the client's trace events do not exist),
+# each with the file of the needs it provides (:kernel_provides,
+# :kernel_6_12_provides, ...), as the file its configuration is built from
+# lists them (`need | why` rows): a kernel and its needs change together, in
+# one place (third_party/linux/BUILD.bazel).
+kernel_environments()
 
 # The kernel's configuration file.
 alias(

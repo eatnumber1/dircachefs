@@ -1,0 +1,7 @@
+# The needs (test/qemu/test_needs.txt) that only the QEMU guest kernel with
+# failslab (//test/env:kernel_failslab) provides, in the form of provides.txt.
+# It is the default kernel's configuration plus these options, so that the
+# fault-injection options (and the debugfs they need) change no other guest's
+# kernel, and with it the memory the guests are measured against
+# (test/qemu/guest_margin_boots.txt).
+fail_alloc | CONFIG_DEBUG_FS=y, CONFIG_DEBUG_KERNEL=y, CONFIG_FAILSLAB=y, CONFIG_FAULT_INJECTION=y, CONFIG_FAULT_INJECTION_DEBUG_FS=y (failslab's controls in debugfs)

@@ -68,6 +68,24 @@ qemu_kernel(
     visibility = ["//visibility:public"],
 )
 
+# The kernel of the test that makes the kernel's allocations fail: qemu_6_18
+# with the fault-injection options of qemu/provides_failslab.txt, so that no
+# other guest's kernel carries them.
+qemu_kernel(
+    name = "qemu_6_18_failslab",
+    exceptions = ["qemu/required_exceptions.txt"],
+    provides = [
+        "qemu/provides.txt",
+        "qemu/provides_6_18.txt",
+        "qemu/provides_nfs.txt",
+        "qemu/provides_failslab.txt",
+    ],
+    boot_test = "qemu_boot_test_6_18_failslab",
+    release = "6.18.68",
+    tarball = "@linux_6_18_tarball//file",
+    visibility = ["//visibility:public"],
+)
+
 qemu_kernel(
     name = "qemu_6_12",
     exceptions = [

@@ -46,7 +46,10 @@ struct Exemption {
   std::string_view need;
   std::string_view reason;
 };
-constexpr std::array<Exemption, 13> kExemptions = {{
+constexpr std::array<Exemption, 14> kExemptions = {{
+    {.need = "drop_caches_evicts_btrfs_metadata",
+     .reason = "the fact is a read of btrfs metadata; this guest has no btrfs "
+               "disk"},
     {.need = "ext4_acl",
      .reason = "the fact is a setxattr on an ext4 disk; this guest has none"},
     {.need = "ext4_security",

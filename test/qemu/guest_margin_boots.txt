@@ -16,6 +16,14 @@
 # //test/qemu:guest_margin_boots_test derives the table from this file and
 # compares it with kOverheads, so the two cannot differ. A kernel built with other options needs these lines again.
 #
+# The line below names the build the boots were measured on: the release and the
+# hash (FNV-1a, 64 bits) of the configuration of the default kernel
+# (//test/env:kernel_config). //test/qemu:guest_margin_boots_test compares it
+# with the kernel built now, so a change of the kernel's options (every option
+# a need provided by every kernel adds) is red until the boots are measured
+# again and this line and the table of guest_margin.h are updated with them.
+# Kernel build: 6.18.68 config-fnv1a64=0bd3a88493177f16
+#
 # The pairs do not rise steadily: 320 and 384 MiB at one CPU read the same
 # (60840K reserved) and so do 448 and 512 (62888K), as the memmap is allocated
 # in 128 MiB sections (three sections cover 288 to 384 MiB, four 385 to 512).

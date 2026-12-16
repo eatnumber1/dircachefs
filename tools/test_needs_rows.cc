@@ -13,6 +13,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "tools/guest_test_graph.h"
 
 namespace test_needs {
@@ -139,6 +140,101 @@ std::vector<std::string> KernelProblems(
     if (!guest_graph::IsGuestTest(rule)) continue;
     const Kernel &on = KernelOf(label, rule, kernels, problems);
     NeedsAgainstKernel(label, needs[label], on, kernels, any, problems);
+  }
+  return problems;
+}
+
+namespace {
+
+// Whether `kernel` is a series kernel (it provides nothing `first` does not;
+// `first` is one) that provides every need of `mine` that `first` does: a need
+// `first` does not provide is not a kernel's (kvm).
+bool RunsOnSeries(const std::set<std::string> &mine, const Kernel &first,
+                  const Kernel &kernel) {
+  if (!absl::c_includes(first.provides, kernel.provides)) return false;
+  return absl::c_all_of(mine, [&](const std::string &need) {
+    return !first.provides.contains(need) || kernel.provides.contains(need);
+  });
+}
+
+// The label of the variant of the test `label` on `kernel`: the label and
+// what follows `kernel` in the kernel's (`_6_12`).
+std::string VariantLabel(const std::string &label, const Kernel &kernel) {
+  std::string_view suffix = kernel.label;
+  absl::ConsumePrefix(&suffix, "//test/env:kernel");
+  return absl::StrCat(label, suffix);
+}
+
+using NeedsByLabel = std::map<std::string, std::set<std::string>>;
+
+// The problem, if any, with `variant`, the rule that should be the variant of
+// the test `label` on `kernel`: it is not there, it is on another kernel, or
+// its rows are not those of the test (a variant with a row less would be
+// listed as fitting an environment it does not, one with a row more is not
+// the same test).
+std::string VariantProblem(
+    const std::string &label, const Kernel &kernel,
+    const std::map<std::string, guest_graph::Rule> &rules,
+    const std::vector<Kernel> &kernels, const NeedsByLabel &needs) {
+  std::string variant = VariantLabel(label, kernel);
+  auto rule = rules.find(variant);
+  if (rule == rules.end()) {
+    return absl::StrCat(label, " has no variant ", variant, " on ",
+                        kernel.label, ", which provides its needs");
+  }
+  std::vector<std::string> ignored;
+  if (&KernelOf(variant, rule->second, kernels, ignored) != &kernel) {
+    return absl::StrCat(variant, " is the variant of ", label, " on ",
+                        kernel.label, " but runs on another kernel");
+  }
+  auto mine = needs.find(label);
+  auto theirs = needs.find(variant);
+  std::set<std::string> none;
+  if ((mine == needs.end() ? none : mine->second) !=
+      (theirs == needs.end() ? none : theirs->second)) {
+    return absl::StrCat(variant, " has other rows than ", label,
+                        ": the variant is the same test");
+  }
+  return "";
+}
+
+// A problem for each series kernel the test `label`, on the first kernel, can
+// run on and has no sound variant on.
+void MissingVariants(const std::string &label,
+                     const std::map<std::string, guest_graph::Rule> &rules,
+                     const std::vector<Kernel> &kernels,
+                     const NeedsByLabel &needs,
+                     std::vector<std::string> &problems) {
+  auto row = needs.find(label);
+  std::set<std::string> mine =
+      row == needs.end() ? std::set<std::string>() : row->second;
+  for (const Kernel &kernel : kernels) {
+    if (!RunsOnSeries(mine, kernels.front(), kernel)) continue;
+    std::string problem = VariantProblem(label, kernel, rules, kernels, needs);
+    if (!problem.empty()) problems.push_back(problem);
+  }
+}
+
+}  // namespace
+
+std::vector<std::string> VariantProblems(
+    const std::map<std::string, guest_graph::Rule> &rules,
+    const std::vector<Row> &rows, const std::vector<Kernel> &kernels,
+    std::string_view family) {
+  std::vector<std::string> problems;
+  if (kernels.empty()) {
+    problems.emplace_back("no kernel to check the variants against");
+    return problems;
+  }
+  const Kernel &first = kernels.front();
+  NeedsByLabel needs;
+  for (const Row &row : rows) needs[row.label].insert(row.need);
+  for (const auto &[label, rule] : rules) {
+    if (!guest_graph::IsGuestTest(rule)) continue;
+    if (!absl::StrContains(label, absl::StrCat(":", family))) continue;
+    std::vector<std::string> problems_of_kernel;
+    if (&KernelOf(label, rule, kernels, problems_of_kernel) != &first) continue;
+    MissingVariants(label, rules, kernels, needs, problems);
   }
   return problems;
 }
