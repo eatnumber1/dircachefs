@@ -24,7 +24,7 @@
 //
 // On success, the macros are no-ops (control falls through).
 
-namespace dcfs::internal {
+namespace dcfs {
 
 // Builds the kInternal StatusBuilder for a failed RET_CHECK(expr).
 inline absl::StatusBuilder RetCheckFail(
@@ -101,7 +101,7 @@ inline absl::StatusBuilder RetCheckFailStatus(
          << "RET_CHECK_OK failure: " << expr_str << " is not OK: " << status;
 }
 
-}  // namespace dcfs::internal
+}  // namespace dcfs
 
 // Suppresses "dangling else" warnings/ambiguity, following the same idiom
 // absl's status macros use.
@@ -117,18 +117,17 @@ inline absl::StatusBuilder RetCheckFailStatus(
   DCFS_RET_CHECK_ELSE_BLOCKER_                                               \
   if (ABSL_PREDICT_TRUE(expr)) {                                             \
   } else /* NOLINT(readability-inconsistent-ifelse-braces): caller << msg */ \
-    return ::dcfs::internal::RetCheckFail(#expr)
+    return ::dcfs::RetCheckFail(#expr)
 
 #define DCFS_RET_CHECK_OP_(unique, op, lhs, rhs)                               \
   DCFS_RET_CHECK_ELSE_BLOCKER_                                                 \
-  if (auto dcfs_rc_ops_##unique =                                              \
-          ::dcfs::internal::RetCheckOperands{(lhs), (rhs)};                    \
+  if (auto dcfs_rc_ops_##unique = ::dcfs::RetCheckOperands{(lhs), (rhs)};      \
       ABSL_PREDICT_TRUE(                                                       \
           dcfs_rc_ops_##unique.lhs_value op dcfs_rc_ops_##unique.rhs_value)) { \
   } else /* NOLINT(readability-inconsistent-ifelse-braces): caller << msg */   \
-    return ::dcfs::internal::RetCheckFailOp(#lhs, #op, #rhs,                   \
-                                            dcfs_rc_ops_##unique.lhs_value,    \
-                                            dcfs_rc_ops_##unique.rhs_value)
+    return ::dcfs::RetCheckFailOp(#lhs, #op, #rhs,                             \
+                                  dcfs_rc_ops_##unique.lhs_value,              \
+                                  dcfs_rc_ops_##unique.rhs_value)
 
 #define RET_CHECK_EQ(lhs, rhs) DCFS_RET_CHECK_OP_(eq, ==, lhs, rhs)
 #define RET_CHECK_NE(lhs, rhs) DCFS_RET_CHECK_OP_(ne, !=, lhs, rhs)
@@ -142,6 +141,6 @@ inline absl::StatusBuilder RetCheckFailStatus(
   if (absl::Status dcfs_rc_status_ = (status_expr);                          \
       ABSL_PREDICT_TRUE(dcfs_rc_status_.ok())) {                             \
   } else /* NOLINT(readability-inconsistent-ifelse-braces): caller << msg */ \
-    return ::dcfs::internal::RetCheckFailStatus(#status_expr, dcfs_rc_status_)
+    return ::dcfs::RetCheckFailStatus(#status_expr, dcfs_rc_status_)
 
 #endif  // DCFS_RET_CHECK_H_

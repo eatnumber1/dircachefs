@@ -74,7 +74,7 @@ class CostCounter final : public ProtocolEvents {
     int64_t transactions = 0;          // outermost transactions begun
     int64_t durable_transactions = 0;  // ... of them committed with a WAL fsync
     // ProtocolEvents::BackingCall hooks, but a pinned subvolume root's
-    // calls (events::kPinnedRootCall), which read no disk.
+    // calls (kPinnedRootCall), which read no disk.
     int64_t backing_calls = 0;
     int64_t cache_durable_points = 0;  // ProtocolEvents::CacheMadeDurable hooks
     std::map<std::string, int64_t> requests;  // FUSE requests, by opcode
@@ -127,15 +127,15 @@ class CostCounter final : public ProtocolEvents {
   // written files) are written when it ends, for guest/destroy.sh. That is
   // here, not at Destroyed, which comes before DirCacheFS::Destroy returns:
   // its lookups are emptied by now, and lookup_nodes must say so.
-  void CheckDestroyed(Context &ctx, const events::Bookkeeping &fs) override;
+  void CheckDestroyed(Context &ctx, const Bookkeeping &fs) override;
   // The reply was sent: the request's counts are written now, not at its end,
   // which comes after the reply (a test that kills the daemon right after it
   // replied would lose the request).
   void Replied(Context &ctx, int errnum) override;
-  void CheckRequestBegin(Context &ctx, const events::Bookkeeping &fs,
-                         const events::Request &request) override;
-  void CheckRequestEnd(Context &ctx, const events::Bookkeeping &fs,
-                       const events::Request &request) override;
+  void CheckRequestBegin(Context &ctx, const Bookkeeping &fs,
+                         const ProtocolRequest &request) override;
+  void CheckRequestEnd(Context &ctx, const Bookkeeping &fs,
+                       const ProtocolRequest &request) override;
   // Startup's end: the counts are written then too, so that the first
   // request's are not mixed with the start's.
   void CheckRunStarted(Context &ctx) override;
@@ -159,7 +159,7 @@ class CostCounter final : public ProtocolEvents {
   Counts counts_;
   // The bookkeeping of the request in progress (between CheckRequestBegin
   // and CheckRequestEnd; null otherwise), and the count its last end saw.
-  const events::Bookkeeping *in_request_ = nullptr;
+  const Bookkeeping *in_request_ = nullptr;
   // Its opcode, for the reply (Replied has only the errno).
   std::string op_in_request_;
   int64_t lookup_nodes_ = 0;

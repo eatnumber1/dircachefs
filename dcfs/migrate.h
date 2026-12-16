@@ -35,7 +35,7 @@ struct RootIdentity {
   int64_t fstype = 0;
   uint64_t backing_ino = 0;
   uint64_t backing_gen = 0;
-  // The source root's known birth time (cache::KnownBtime), compared by
+  // The source root's known birth time (KnownBtime), compared by
   // the start's root check, backing::CheckRootMatchesCache (audit F6).
   std::optional<absl::Time> btime;
 };

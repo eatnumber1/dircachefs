@@ -367,7 +367,7 @@ cc_library(
     ],
 )
 
-# A plain-data events::Bookkeeping that the invariant checker's tests edit.
+# A plain-data Bookkeeping that the invariant checker's tests edit.
 cc_library(
     name = "fake_bookkeeping",
     hdrs = ["fake_bookkeeping.h"],

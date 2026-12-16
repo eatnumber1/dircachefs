@@ -61,10 +61,10 @@ class CostCounterTest : public ::testing::Test {
   // called between its reply and its end (the work a request does after it
   // replied).
   void Request(
-      CostCounter &counter, events::Op op,
+      CostCounter &counter, Op op,
       absl::FunctionRef<void()> after_reply = [] {}) {
     FakeBookkeeping fs;
-    events::Request request{.op = op};
+    ProtocolRequest request{.op = op};
     counter.CheckRequestBegin(ctx_, fs, request);
     counter.Replied(ctx_, 0);
     after_reply();
@@ -85,10 +85,10 @@ TEST_F(CostCounterTest, TheFileReadsBackAsTextAfterEveryWrite) {
   EXPECT_THAT(ReadFileToString(CountersPath()),
               ::absl_testing::IsOkAndHolds(counter.Text()));
   // A new request key shifts the lines after it.
-  Request(counter, events::Op::kLookup);
+  Request(counter, Op::kLookup);
   EXPECT_THAT(ReadFileToString(CountersPath()),
               ::absl_testing::IsOkAndHolds(counter.Text()));
-  Request(counter, events::Op::kGetattr);
+  Request(counter, Op::kGetattr);
   counter.CacheMadeDurable(ctx_);
   EXPECT_THAT(ReadFileToString(CountersPath()),
               ::absl_testing::IsOkAndHolds(counter.Text()));
@@ -99,12 +99,12 @@ TEST_F(CostCounterTest, TheFileReadsBackAsTextAfterEveryWrite) {
 // file open must see one complete earlier text, however many writes follow.
 TEST_F(CostCounterTest, AnOpenReaderKeepsOneCompleteEarlierText) {
   CostCounter counter(dir_, "c");
-  Request(counter, events::Op::kLookup);
+  Request(counter, Op::kLookup);
   std::string before = counter.Text();
   ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
                        backing::Openat(DirFd::Cwd(), CountersPath(), O_RDONLY));
-  Request(counter, events::Op::kGetattr);
-  Request(counter, events::Op::kLookup);
+  Request(counter, Op::kGetattr);
+  Request(counter, Op::kLookup);
   ASSERT_NE(before, counter.Text());
   EXPECT_THAT(ReadAllFromBacking(reader), ::absl_testing::IsOkAndHolds(before));
 }
@@ -112,8 +112,8 @@ TEST_F(CostCounterTest, AnOpenReaderKeepsOneCompleteEarlierText) {
 TEST_F(CostCounterTest, NoTemporaryFileIsLeftBehind) {
   CostCounter counter(dir_, "c");
   counter.CheckRunStarted(ctx_);
-  Request(counter, events::Op::kLookup);
-  Request(counter, events::Op::kGetattr);
+  Request(counter, Op::kLookup);
+  Request(counter, Op::kGetattr);
   // The counters file is the directory's only entry.
   EXPECT_THAT(ListDirectory(dir_path_),
               ::absl_testing::IsOkAndHolds(::testing::ElementsAre("c")));
@@ -141,7 +141,7 @@ TEST_F(CostCounterTest, ARenameThatFailsLeavesNoTemporaryFile) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), CountersPath(), 0700), IsOk());
   CostCounter counter(dir_, "c");
   EXPECT_THAT(counter.Publish(), Not(IsOk()));
-  Request(counter, events::Op::kLookup);
+  Request(counter, Op::kLookup);
   EXPECT_THAT(ListDirectory(dir_path_),
               ::absl_testing::IsOkAndHolds(ElementsAre("c")));
   ASSERT_OK_AND_ASSIGN(struct stat st,
@@ -156,7 +156,7 @@ TEST_F(CostCounterTest, ATemporaryNameThatCannotBeOpenedPublishesNothing) {
               IsOk());
   CostCounter counter(dir_, "c");
   EXPECT_THAT(counter.Publish(), Not(IsOk()));
-  Request(counter, events::Op::kLookup);
+  Request(counter, Op::kLookup);
   EXPECT_THAT(ListDirectory(dir_path_),
               ::absl_testing::IsOkAndHolds(ElementsAre("c.tmp")));
 }
@@ -197,7 +197,7 @@ TEST_F(CostCounterTest, ARequestIsWrittenAtItsReplyAndItsEnd) {
   // Read after each request, so that one request's events are not mixed with
   // the next's.
   for (int request = 0; request < 2; ++request) {
-    Request(counter, events::Op::kLookup);
+    Request(counter, Op::kLookup);
     EXPECT_THAT(
         DirectoryEvents(inotify),
         ::absl_testing::IsOkAndHolds(ElementsAre(
@@ -215,8 +215,7 @@ TEST_F(CostCounterTest, AStepAfterTheReplyIsWrittenAtTheRequestsEnd) {
       syscalls::inotify_add_watch(inotify, dir_path_, IN_CREATE | IN_MOVED_TO),
       IsOk());
   CostCounter counter(dir_, "c");
-  Request(counter, events::Op::kLookup,
-          [&counter] { counter.SqliteStep("SELECT 1"); });
+  Request(counter, Op::kLookup, [&counter] { counter.SqliteStep("SELECT 1"); });
   EXPECT_THAT(
       DirectoryEvents(inotify),
       ::absl_testing::IsOkAndHolds(ElementsAre(
@@ -236,7 +235,7 @@ TEST_F(CostCounterTest, ATransactionAfterTheReplyIsWrittenAtTheRequestsEnd) {
       syscalls::inotify_add_watch(inotify, dir_path_, IN_CREATE | IN_MOVED_TO),
       IsOk());
   CostCounter counter(dir_, "c");
-  Request(counter, events::Op::kLookup,
+  Request(counter, Op::kLookup,
           [&counter] { counter.SqliteTransaction(/*durable=*/false); });
   EXPECT_THAT(
       DirectoryEvents(inotify),
@@ -255,7 +254,7 @@ TEST_F(CostCounterTest, ABackingCallAfterTheReplyIsWrittenAtTheRequestsEnd) {
       syscalls::inotify_add_watch(inotify, dir_path_, IN_CREATE | IN_MOVED_TO),
       IsOk());
   CostCounter counter(dir_, "c");
-  Request(counter, events::Op::kLookup, [this, &counter] {
+  Request(counter, Op::kLookup, [this, &counter] {
     counter.BackingCall(ctx_, "StatFd", absl::SourceLocation::current());
   });
   EXPECT_THAT(
@@ -271,8 +270,7 @@ TEST_F(CostCounterTest, ABackingCallAfterTheReplyIsWrittenAtTheRequestsEnd) {
 // A call on a pinned subvolume root reads no disk: it is no backing call.
 TEST_F(CostCounterTest, APinnedRootsCallIsNoBackingCall) {
   CostCounter counter;
-  counter.BackingCall(ctx_, events::kPinnedRootCall,
-                      absl::SourceLocation::current());
+  counter.BackingCall(ctx_, kPinnedRootCall, absl::SourceLocation::current());
   EXPECT_EQ(counter.counts().backing_calls, 0);
   counter.BackingCall(ctx_, "StatFd", absl::SourceLocation::current());
   EXPECT_EQ(counter.counts().backing_calls, 1);
@@ -289,7 +287,7 @@ TEST_F(CostCounterTest, ARequestWithNoReplyIsWrittenAtItsEnd) {
       IsOk());
   CostCounter counter(dir_, "c");
   FakeBookkeeping fs;
-  events::Request request{.op = events::Op::kForget};
+  ProtocolRequest request{.op = Op::kForget};
   counter.CheckRequestBegin(ctx_, fs, request);
   counter.CheckRequestEnd(ctx_, fs, request);
   EXPECT_THAT(
@@ -306,12 +304,11 @@ TEST_F(CostCounterTest, ARequestWithNoReplyIsWrittenAtItsEnd) {
 TEST_F(CostCounterTest, EveryOpcodeHasItsEndedLineFromTheStart) {
   std::string text = CostCounter().Text();
   EXPECT_THAT(text, ::testing::HasSubstr("lookup_nodes 0\n"));
-  for (int op = 0; op < static_cast<int>(events::Op::kCount); ++op) {
-    EXPECT_THAT(text,
-                ::testing::HasSubstr(absl::StrCat(
-                    "ended.", OpName(static_cast<events::Op>(op)), " 0\n")));
+  for (int op = 0; op < static_cast<int>(Op::kCount); ++op) {
     EXPECT_THAT(text, ::testing::HasSubstr(absl::StrCat(
-                          "ok.", OpName(static_cast<events::Op>(op)), " 0\n")));
+                          "ended.", OpName(static_cast<Op>(op)), " 0\n")));
+    EXPECT_THAT(text, ::testing::HasSubstr(absl::StrCat(
+                          "ok.", OpName(static_cast<Op>(op)), " 0\n")));
   }
 }
 
@@ -320,7 +317,7 @@ TEST_F(CostCounterTest, EveryOpcodeHasItsEndedLineFromTheStart) {
 TEST_F(CostCounterTest, OkCountsTheRepliesWithNoError) {
   CostCounter counter(dir_, "c");
   FakeBookkeeping fs;
-  events::Request open{.op = events::Op::kOpen};
+  ProtocolRequest open{.op = Op::kOpen};
   counter.CheckRequestBegin(ctx_, fs, open);
   counter.Replied(ctx_, 0);
   counter.CheckRequestEnd(ctx_, fs, open);
@@ -329,12 +326,12 @@ TEST_F(CostCounterTest, OkCountsTheRepliesWithNoError) {
   counter.Replied(ctx_, ENOENT);
   counter.CheckRequestEnd(ctx_, fs, open);
   counter.CheckRequestBegin(ctx_, fs, open);
-  counter.Replied(ctx_, events::kNotReplied);
+  counter.Replied(ctx_, kNotReplied);
   counter.CheckRequestEnd(ctx_, fs, open);
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("request.OPEN 3\n"));
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ok.OPEN 1\n"));
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ok.RELEASE 0\n"));
-  events::Request forget{.op = events::Op::kForget};
+  ProtocolRequest forget{.op = Op::kForget};
   counter.CheckRequestBegin(ctx_, fs, forget);
   counter.CheckRequestEnd(ctx_, fs, forget);
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ok.FORGET 0\n"));
@@ -345,7 +342,7 @@ TEST_F(CostCounterTest, OkCountsTheRepliesWithNoError) {
 TEST_F(CostCounterTest, ARequestIsEndedAtItsEndNotItsBegin) {
   CostCounter counter(dir_, "c");
   FakeBookkeeping fs;
-  events::Request request{.op = events::Op::kRelease};
+  ProtocolRequest request{.op = Op::kRelease};
   counter.CheckRequestBegin(ctx_, fs, request);
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("request.RELEASE 1\n"));
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ended.RELEASE 0\n"));
@@ -365,9 +362,9 @@ TEST_F(CostCounterTest, ARequestIsEndedAtItsEndNotItsBegin) {
 // over with the rest.
 TEST_F(CostCounterTest, EndedCountsAreByOpcode) {
   CostCounter counter(dir_, "c");
-  Request(counter, events::Op::kOpendir);
-  Request(counter, events::Op::kOpen);
-  Request(counter, events::Op::kOpen);
+  Request(counter, Op::kOpendir);
+  Request(counter, Op::kOpen);
+  Request(counter, Op::kOpen);
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ended.OPEN 2\n"));
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ended.OPENDIR 1\n"));
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("ended.RELEASE 0\n"));
@@ -381,10 +378,10 @@ TEST_F(CostCounterTest, EndedCountsAreByOpcode) {
 TEST_F(CostCounterTest, LookupNodesIsTheBookkeepingsCountAtEachWrite) {
   CostCounter counter(dir_, "c");
   FakeBookkeeping fs;
-  constexpr events::Ino kFirst = 2;
-  constexpr events::Ino kSecond = 3;
+  constexpr Ino kFirst = 2;
+  constexpr Ino kSecond = 3;
   fs.lookups[kFirst] = 1;
-  events::Request lookup{.op = events::Op::kLookup};
+  ProtocolRequest lookup{.op = Op::kLookup};
   counter.CheckRequestBegin(ctx_, fs, lookup);
   fs.lookups[kSecond] = 1;
   counter.Replied(ctx_, 0);
@@ -395,7 +392,7 @@ TEST_F(CostCounterTest, LookupNodesIsTheBookkeepingsCountAtEachWrite) {
   EXPECT_THAT(
       ReadFileToString(CountersPath()),
       ::absl_testing::IsOkAndHolds(::testing::HasSubstr("lookup_nodes 2\n")));
-  events::Request forget{.op = events::Op::kForget};
+  ProtocolRequest forget{.op = Op::kForget};
   counter.CheckRequestBegin(ctx_, fs, forget);
   fs.lookups.erase(kFirst);
   counter.CheckRequestEnd(ctx_, fs, forget);
@@ -417,11 +414,11 @@ TEST_F(CostCounterTest, LookupNodesIsTheBookkeepingsCountAtEachWrite) {
 TEST_F(CostCounterTest, RootLookupsIsTheRootsCountAtEachWrite) {
   CostCounter counter(dir_, "c");
   FakeBookkeeping fs;
-  constexpr events::Ino kRoot = 1;
-  constexpr events::Ino kOther = 2;
+  constexpr Ino kRoot = 1;
+  constexpr Ino kOther = 2;
   fs.lookups[kOther] = 1;
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("root_lookups 0\n"));
-  events::Request lookup{.op = events::Op::kLookup};
+  ProtocolRequest lookup{.op = Op::kLookup};
   counter.CheckRequestBegin(ctx_, fs, lookup);
   fs.lookups[kRoot] = 1;
   counter.Replied(ctx_, 0);
@@ -444,7 +441,7 @@ TEST_F(CostCounterTest, AFailedPublishLeavesNoFileAndTheNextEndWritesTheStep) {
               IsOk());
   CostCounter counter(dir_, "c");
   FakeBookkeeping fs;
-  events::Request request{.op = events::Op::kLookup};
+  ProtocolRequest request{.op = Op::kLookup};
   counter.CheckRequestBegin(ctx_, fs, request);
   counter.Replied(ctx_, 0);
   counter.SqliteStep("SELECT 1");
@@ -471,8 +468,7 @@ TEST_F(CostCounterTest, ADurablePointsCounterWritesNothingForARequest) {
   ASSERT_THAT(
       syscalls::inotify_add_watch(inotify, dir_path_, IN_CREATE | IN_MOVED_TO),
       IsOk());
-  Request(counter, events::Op::kLookup,
-          [&counter] { counter.SqliteStep("SELECT 1"); });
+  Request(counter, Op::kLookup, [&counter] { counter.SqliteStep("SELECT 1"); });
   // Nothing is queued: the non-blocking read fails with EAGAIN.
   EXPECT_THAT(DirectoryEvents(inotify), Not(IsOk()));
   counter.CacheMadeDurable(ctx_);
@@ -488,7 +484,7 @@ TEST_F(CostCounterTest, ADurablePointsCounterWritesNothingForARequest) {
 
 TEST_F(CostCounterTest, ADaemonsDestroyIsWrittenInEveryMode) {
   CostCounter counter(dir_, "c", CostCounter::Publishing::kDurablePoints);
-  Request(counter, events::Op::kLookup);
+  Request(counter, Op::kLookup);
   FakeBookkeeping fs;
   counter.CheckDestroyed(ctx_, fs);
   EXPECT_THAT(ReadFileToString(CountersPath()),
@@ -505,7 +501,7 @@ TEST_F(CostCounterTest, AnUnnamedFileIsAReportWrittenAtDurablePoints) {
   ASSERT_THAT(
       syscalls::inotify_add_watch(inotify, dir_path_, IN_CREATE | IN_MOVED_TO),
       IsOk());
-  Request(*counter, events::Op::kLookup);
+  Request(*counter, Op::kLookup);
   // Nothing is queued: the non-blocking read fails with EAGAIN.
   EXPECT_THAT(DirectoryEvents(inotify), Not(IsOk()));
   counter->CacheMadeDurable(ctx_);
@@ -526,7 +522,7 @@ TEST_F(CostCounterTest, AnUnnamedFileThatCannotBePublishedRunsWithoutCounters) {
   ASSERT_NE(counter, nullptr);
   EXPECT_THAT(ListDirectory("/proc/self/fd"),
               ::absl_testing::IsOkAndHolds(before));
-  Request(*counter, events::Op::kLookup);
+  Request(*counter, Op::kLookup);
   EXPECT_EQ(counter->counts().requests.at("LOOKUP"), 1);
   EXPECT_THAT(ListDirectory(dir_path_),
               ::absl_testing::IsOkAndHolds(ElementsAre("c.tmp")));
@@ -536,7 +532,7 @@ TEST_F(CostCounterTest, AnUnnamedFileInNoDirectoryRunsWithoutCounters) {
   std::unique_ptr<CostCounter> counter =
       MakeCostCounter(dir_path_ + "/none/c", /*named=*/false);
   ASSERT_NE(counter, nullptr);
-  Request(*counter, events::Op::kLookup);
+  Request(*counter, Op::kLookup);
   EXPECT_EQ(counter->counts().requests.at("LOOKUP"), 1);
 }
 
@@ -545,7 +541,7 @@ TEST_F(CostCounterTest, ACounterThatCanPublishWritesItsFileFromTheStart) {
       MakeCostCounter(CountersPath(), /*named=*/true);
   EXPECT_THAT(ReadFileToString(CountersPath()),
               ::absl_testing::IsOkAndHolds(CostCounter().Text()));
-  Request(*counter, events::Op::kLookup);
+  Request(*counter, Op::kLookup);
   EXPECT_THAT(ReadFileToString(CountersPath()),
               ::absl_testing::IsOkAndHolds(counter->Text()));
 }

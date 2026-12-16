@@ -81,9 +81,9 @@ absl::StatusOr<struct statx> WrapStatx(DirFd dirfd, std::string_view path,
 }
 
 absl::StatusOr<DeviceId> RealSourceDevice(Context &) asm(
-    "__real__ZN4dcfs5cache12SourceDeviceERNS_7ContextE");
+    "__real__ZN4dcfs12SourceDeviceERNS_7ContextE");
 absl::StatusOr<DeviceId> WrapSourceDevice(Context &ctx) asm(
-    "__wrap__ZN4dcfs5cache12SourceDeviceERNS_7ContextE");
+    "__wrap__ZN4dcfs12SourceDeviceERNS_7ContextE");
 absl::StatusOr<DeviceId> WrapSourceDevice(Context &ctx) {
   if (FailsNow("SourceDevice")) return Injected("SourceDevice");
   return RealSourceDevice(ctx);
@@ -159,7 +159,6 @@ namespace backing {
 namespace {
 
 using ::absl_testing::IsOk;
-using cache::InodeId;
 
 class SubvolumeFaultTest : public BtrfsSourceTest {
  protected:
@@ -180,34 +179,34 @@ class SubvolumeFaultTest : public BtrfsSourceTest {
 };
 
 TEST_F(SubvolumeFaultTest, TheSourceDeviceUnreadIsReturned) {
-  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "SourceDevice"), EIO);
+  EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "SourceDevice"), EIO);
 }
 
 TEST_F(SubvolumeFaultTest, TheMountFdNotFoundIsReturned) {
-  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "Get"), EIO);
+  EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "Get"), EIO);
 }
 
 // The decode's statx calls, in order: SOURCE's, the subvolume root's, its
 // "..".
 TEST_F(SubvolumeFaultTest, TheSourcesStatxFailureIsReturned) {
-  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "statx", 0), EIO);
+  EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "statx", 0), EIO);
 }
 TEST_F(SubvolumeFaultTest, TheRootsStatxFailureIsReturned) {
-  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "statx", 1), EIO);
+  EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "statx", 1), EIO);
 }
 TEST_F(SubvolumeFaultTest, TheHoldersStatxFailureIsReturned) {
-  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "statx", 2), EIO);
+  EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "statx", 2), EIO);
 }
 
 TEST_F(SubvolumeFaultTest, GetSubvolumeInfoFailureIsReturned) {
-  InodeId id = cache::StubId(Boundary());
+  InodeId id = StubId(Boundary());
   EXPECT_EQ(FindErrnoFailing(id, "GetSubvolumeInfo"), EIO);
 }
 
 // A tree id DeriveSubvolumeIdentity refuses (2^62 up, past the subvolume
 // nodeids) is its ENOTSUP. btrfs hands none out; the wrap reports one.
 TEST_F(SubvolumeFaultTest, ATreeIdPastTheBoundIsRefused) {
-  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "tree id"), ENOTSUP);
+  EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "tree id"), ENOTSUP);
 }
 
 // Only ESTALE from open_by_handle_at and ENOENT from ".." mean the
@@ -215,13 +214,12 @@ TEST_F(SubvolumeFaultTest, ATreeIdPastTheBoundIsRefused) {
 // says nothing of it, and comes back as it is, so an NFS client does not
 // drop a live subvolume's handle.
 TEST_F(SubvolumeFaultTest, OpenByHandleAtsOwnFailureIsReturned) {
-  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "open_by_handle_at", 0,
-                             EMFILE),
-            EMFILE);
+  EXPECT_EQ(
+      FindErrnoFailing(StubId(Boundary()), "open_by_handle_at", 0, EMFILE),
+      EMFILE);
 }
 TEST_F(SubvolumeFaultTest, TheHoldersOpenFailureIsReturned) {
-  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "openat", 0, EMFILE),
-            EMFILE);
+  EXPECT_EQ(FindErrnoFailing(StubId(Boundary()), "openat", 0, EMFILE), EMFILE);
 }
 
 // Every request interrupted (dcfs/interrupts.h).
@@ -233,7 +231,7 @@ class AlwaysInterrupted final : public Interrupts {
 // Counts the fills of a parent begun (ParentOf's and SubvolumeParent's).
 class ParentLookups final : public ProtocolEvents {
  public:
-  void ParentLookupStarted(Context &, events::Ino) override { ++started; }
+  void ParentLookupStarted(Context &, Ino) override { ++started; }
   int started = 0;
 };
 
@@ -241,7 +239,7 @@ class ParentLookups final : public ProtocolEvents {
 // SubvolumeParent's before its fill begins (ParentOf's order): EINTR, with
 // no statx made and no ParentLookupStarted.
 TEST_F(SubvolumeFaultTest, AnInterruptedDecodeReadsNothing) {
-  InodeId id = cache::StubId(Boundary());
+  InodeId id = StubId(Boundary());
   AlwaysInterrupted interrupted;
   ParentLookups lookups;
   ctx_.interrupts = &interrupted;

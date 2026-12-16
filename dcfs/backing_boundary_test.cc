@@ -41,9 +41,6 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
-using cache::InodeId;
-using cache::kRootInode;
-using cache::LookupResult;
 using ::testing::_;
 using ::testing::AnyNumber;
 using ::testing::Contains;
@@ -53,11 +50,11 @@ MATCHER_P(IsLookup, kind, "") { return arg.kind == kind; }
 
 std::vector<std::string> ListNames(Context &ctx, InodeId dir) {
   std::vector<std::string> names;
-  EXPECT_THAT(cache::ListDir(ctx, dir, 0,
-                             [&](std::string_view name, InodeId, int64_t) {
-                               names.emplace_back(name);
-                               return true;
-                             }),
+  EXPECT_THAT(ListDir(ctx, dir, 0,
+                      [&](std::string_view name, InodeId, int64_t) {
+                        names.emplace_back(name);
+                        return true;
+                      }),
               IsOk());
   absl::c_sort(names);
   return names;
@@ -96,13 +93,12 @@ TEST_F(BoundaryTest, BoundaryIsListedAsItsStub) {
   ASSERT_TRUE(populated->entries.contains("boundary"));
   LookupResult listed = populated->entries.at("boundary");
   EXPECT_EQ(listed.kind, LookupResult::Kind::kRefused);
-  EXPECT_EQ(listed.id, cache::StubId(Boundary()));
+  EXPECT_EQ(listed.id, StubId(Boundary()));
   EXPECT_THAT(ListNames(ctx_, kRootInode), Contains("boundary"));
-  EXPECT_THAT(cache::IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
+  EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
   // The stub has the boundary root's attributes, and the subvolume's
   // generation.
-  ASSERT_OK_AND_ASSIGN(cache::SubvolumeRow stub,
-                       cache::GetSubvolume(ctx_, listed.id));
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow stub, GetSubvolume(ctx_, listed.id));
   EXPECT_EQ(stub.name, "boundary");
   EXPECT_EQ(stub.parent, kRootInode);
   ASSERT_OK_AND_ASSIGN(struct stat root,
@@ -119,7 +115,7 @@ TEST_F(BoundaryTest, LookupOfABoundaryReturnsItsStubWithoutCachingNegative) {
     return LookupOrPopulate(ctx_, kRootInode, "boundary");
   }();
   ASSERT_THAT(first, IsOkAndHolds(IsLookup(LookupResult::Kind::kRefused)));
-  EXPECT_EQ(first->id, cache::StubId(Boundary()));
+  EXPECT_EQ(first->id, StubId(Boundary()));
   // A second lookup answers straight from the persisted refusal: no
   // repopulation (the directory is already complete), no second log line,
   // and the same stub rather than ENOENT.
@@ -129,11 +125,11 @@ TEST_F(BoundaryTest, LookupOfABoundaryReturnsItsStubWithoutCachingNegative) {
   }();
   ASSERT_THAT(second, IsOkAndHolds(IsLookup(LookupResult::Kind::kRefused)));
   EXPECT_EQ(second->id, first->id);
-  // Never cached negative: cache::Lookup on its own (no populate) reports
+  // Never cached negative: CachedLookup on its own (no populate) reports
   // kRefused -- the object exists, so this must never come back kNegative
   // (which would mean dcfs claims it is absent) or kUnknown (which would
   // let some other caller fall through to caching it negative).
-  EXPECT_THAT(cache::Lookup(ctx_, kRootInode, "boundary"),
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "boundary"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kRefused)));
 }
 
@@ -148,7 +144,7 @@ TEST_F(BoundaryTest, BoundaryRefusalPersistsAcrossRestart) {
   // dentry cached negative in a complete directory would otherwise report
   // ENOENT for something that still exists on the backing filesystem.
   ASSERT_OK_AND_ASSIGN(LookupResult before,
-                       cache::Lookup(ctx_, kRootInode, "boundary"));
+                       CachedLookup(ctx_, kRootInode, "boundary"));
   Context restarted{.db = db_, .mounts = mounts_, .rng = bitgen_};
   absl::StatusOr<LookupResult> after =
       LookupOrPopulate(restarted, kRootInode, "boundary");
@@ -158,8 +154,8 @@ TEST_F(BoundaryTest, BoundaryRefusalPersistsAcrossRestart) {
 
 TEST_F(BoundaryTest, BoundaryDoesNotRegisterAFilesystem) {
   ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
-  ASSERT_OK_AND_ASSIGN(std::vector<cache::FilesystemRow> filesystems,
-                       cache::ListFilesystems(ctx_));
+  ASSERT_OK_AND_ASSIGN(std::vector<FilesystemRow> filesystems,
+                       ListFilesystems(ctx_));
   ASSERT_EQ(filesystems.size(), 1u);  // The source only.
   EXPECT_FALSE(filesystems[0].parent_inode.has_value());
 }
@@ -173,7 +169,7 @@ TEST_F(BoundaryTest, BoundaryDoesNotRegisterAFilesystem) {
 // A subvolume below the source is found from its nodeid alone: its derived
 // identity and its root's attributes; its directory is the root.
 TEST_F(BoundaryTest, ASubvolumeBelowTheSourceIsFoundByItsTreeId) {
-  InodeId id = cache::StubId(Boundary());
+  InodeId id = StubId(Boundary());
   ASSERT_OK_AND_ASSIGN(FoundSubvolume found, Find(id));
   EXPECT_EQ(found.identity, Boundary());
   ASSERT_OK_AND_ASSIGN(struct stat root,
@@ -193,14 +189,14 @@ TEST_F(BoundaryTest, ASubvolumeInADirectoryHasThatDirectoryForParent) {
   ASSERT_OK_AND_ASSIGN(InodeId id, MakeSubvolume(dir, "sub"));
   ASSERT_THAT(Find(id), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId parent, Parent(id));
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, parent));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, parent));
   ASSERT_OK_AND_ASSIGN(struct stat st, Fstatat(DirFd::Cwd(), Path("dir")));
   EXPECT_EQ(attr.backing_ino, st.st_ino);
 }
 
 // A deleted subvolume's tree id opens nothing (B7): ESTALE, for ".." too.
 TEST_F(BoundaryTest, ADeletedSubvolumeIsStale) {
-  InodeId id = cache::StubId(Boundary());
+  InodeId id = StubId(Boundary());
   struct btrfs_ioctl_vol_args args = {};
   std::string_view("boundary").copy(args.name, sizeof(args.name) - 1);
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenDirectory(source_));
@@ -256,8 +252,8 @@ TEST_F(SourceIsASubvolumeTest, ItsOwnTreeIsStale) {
   ASSERT_OK_AND_ASSIGN(SubvolumeInfo info, GetSubvolumeInfo(source));
   ASSERT_OK_AND_ASSIGN(SubvolumeIdentity identity,
                        DeriveSubvolumeIdentity(info));
-  EXPECT_EQ(FindErrno(cache::StubId(identity)), ESTALE);
-  EXPECT_THAT(Find(cache::StubId(Boundary())), IsOk()) << "below it";
+  EXPECT_EQ(FindErrno(StubId(identity)), ESTALE);
+  EXPECT_THAT(Find(StubId(Boundary())), IsOk()) << "below it";
 }
 
 }  // namespace

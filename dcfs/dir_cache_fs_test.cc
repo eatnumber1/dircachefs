@@ -859,9 +859,6 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
-using cache::InodeId;
-using cache::kRootInode;
-using cache::LookupResult;
 using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
@@ -1719,7 +1716,7 @@ class DirCacheFSTest : public ::testing::Test {
   }
 
   std::vector<InodeId> Dirty() {
-    absl::StatusOr<std::vector<InodeId>> dirty = cache::ListDirty(ctx_);
+    absl::StatusOr<std::vector<InodeId>> dirty = ListDirty(ctx_);
     EXPECT_THAT(dirty, IsOk());
     return dirty.ok() ? *std::move(dirty) : std::vector<InodeId>{};
   }
@@ -1781,11 +1778,11 @@ class DirCacheFSTest : public ::testing::Test {
   // row it points at (0 if not kFound).
   std::pair<LookupResult::Kind, uint64_t> Cached(InodeId dir,
                                                  std::string_view name) {
-    absl::StatusOr<LookupResult> result = cache::Lookup(ctx_, dir, name);
+    absl::StatusOr<LookupResult> result = CachedLookup(ctx_, dir, name);
     EXPECT_THAT(result, IsOk());
     if (!result.ok()) return {LookupResult::Kind::kUnknown, 0};
     if (result->kind != LookupResult::Kind::kFound) return {result->kind, 0};
-    absl::StatusOr<cache::CachedAttr> attr = cache::GetAttr(ctx_, result->id);
+    absl::StatusOr<CachedAttr> attr = GetAttr(ctx_, result->id);
     EXPECT_THAT(attr, IsOk());
     return {result->kind, attr.ok() ? attr->backing_ino : 0};
   }
@@ -1818,7 +1815,7 @@ class DirCacheFSTest : public ::testing::Test {
       .proc_dir = backing::ProcDir::Open().value()};
   std::unique_ptr<DirCacheFS> fs_;
   // The bookkeeping the checker checks (null before Start).
-  const events::Bookkeeping *Book() const {
+  const Bookkeeping *Book() const {
     return fs_ == nullptr ? nullptr : &fs_->bookkeeping();
   }
   // The test process's stdout, which the recorder writes the trace to.
@@ -1985,7 +1982,7 @@ class DirCacheFSTest : public ::testing::Test {
 // --- formal/ finding readdirplus_unlocked --------------------------------
 //
 // A listing is served from the cache only while the directory is complete
-// (cache::IsDirComplete: complete, and no row unknown); ListDir itself
+// (IsDirComplete: complete, and no row unknown); ListDir itself
 // skips every row that is not present. So the completeness check and the
 // listing it vouches for must not have a suspension point between them: a
 // name made unknown in between (a mutation's phase 1) would be left out
@@ -2004,12 +2001,12 @@ TEST_F(DirCacheFSTest, ReaddirplusListsWhatWasCompleteWhenChecked) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_OK_AND_ASSIGN(InodeId x, Id("x", d));
-  ASSERT_THAT(cache::IsDirComplete(ctx_, d), IsOkAndHolds(true));
-  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, d), IsOk());
+  ASSERT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(true));
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d), IsOk());
 
-  std::optional<cache::Mutation> unlink;
+  std::optional<Mutation> unlink;
   OpenByHandleHook() = [&] {
-    absl::StatusOr<cache::Mutation> m = cache::BeginRemove(ctx_, d, "x", x);
+    absl::StatusOr<Mutation> m = BeginRemove(ctx_, d, "x", x);
     ASSERT_THAT(m, IsOk());
     unlink.emplace(*std::move(m));
   };
@@ -2029,12 +2026,12 @@ TEST_F(DirCacheFSTest, ReaddirListsWhatWasCompleteWhenChecked) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_OK_AND_ASSIGN(InodeId x, Id("x", d));
-  ASSERT_THAT(cache::IsDirComplete(ctx_, d), IsOkAndHolds(true));
-  ASSERT_THAT(cache::UnlinkDentry(ctx_, kRootInode, "d"), IsOk());
+  ASSERT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(true));
+  ASSERT_THAT(UnlinkDentry(ctx_, kRootInode, "d"), IsOk());
 
-  std::optional<cache::Mutation> unlink;
+  std::optional<Mutation> unlink;
   OpenByHandleHook() = [&] {
-    absl::StatusOr<cache::Mutation> m = cache::BeginRemove(ctx_, d, "x", x);
+    absl::StatusOr<Mutation> m = BeginRemove(ctx_, d, "x", x);
     ASSERT_THAT(m, IsOk());
     unlink.emplace(*std::move(m));
   };
@@ -2056,7 +2053,7 @@ TEST_F(DirCacheFSTest, ARowParentOfInsertsIsBornDirty) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId a, Id("a"));
   ASSERT_OK_AND_ASSIGN(InodeId b, Id("b", a));
-  ASSERT_THAT(cache::InvalidateInode(ctx_, a), IsOk());
+  ASSERT_THAT(InvalidateInode(ctx_, a), IsOk());
   ASSERT_THAT(Dirty(), ::testing::IsEmpty());
   // Traced from here: the invalidation is no model step (the root's trace
   // would end at an "invalidated" cut), and the traces begin in the state
@@ -2066,7 +2063,7 @@ TEST_F(DirCacheFSTest, ARowParentOfInsertsIsBornDirty) {
   ASSERT_THAT(List(b, /*plus=*/false), IsOkAndHolds(Contains("..")));
   ASSERT_OK_AND_ASSIGN(InodeId new_a, Id("a"));
   EXPECT_NE(new_a, a);
-  EXPECT_THAT(cache::ListDirty(ctx_, /*mutations_only=*/true),
+  EXPECT_THAT(ListDirty(ctx_, /*mutations_only=*/true),
               IsOkAndHolds(Contains(new_a)));
 }
 
@@ -2078,8 +2075,7 @@ TEST_F(DirCacheFSTest, ReaddirplusIsNotServedWhileAMutationIsInFlight) {
   WriteFile(Path("b"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId a, Id("a"));
-  ASSERT_OK_AND_ASSIGN(cache::Mutation unlink,
-                       cache::BeginRemove(ctx_, kRootInode, "a", a));
+  ASSERT_OK_AND_ASSIGN(Mutation unlink, BeginRemove(ctx_, kRootInode, "a", a));
   EXPECT_EQ(ErrnoOf(List(kRootInode, true).status()), EAGAIN);
   EXPECT_EQ(ErrnoOf(List(kRootInode, false).status()), EAGAIN);
   unlink.End();
@@ -2092,12 +2088,11 @@ TEST_F(DirCacheFSTest, ReaddirplusIsNotServedWhileAMutationIsInFlight) {
 // had one), the populations of a directory, and the requests.
 class RetryCounter final : public ProtocolEvents {
  public:
-  void RequestBegin(Context &, const events::Request &) override { ++requests; }
-  void NameResolved(Context &, events::Ino, std::string_view name,
-                    bool) override {
+  void RequestBegin(Context &, const ProtocolRequest &) override { ++requests; }
+  void NameResolved(Context &, Ino, std::string_view name, bool) override {
     resolved.emplace_back(name);
   }
-  void PopulateStarted(Context &, events::Ino) override { ++populations; }
+  void PopulateStarted(Context &, Ino) override { ++populations; }
   int requests = 0;
   std::vector<std::string> resolved;
   int populations = 0;
@@ -2110,11 +2105,11 @@ constexpr uint64_t kBatchForgetUnique = 4244;
 // Records the `unique` each request began with.
 class UniqueRecorder final : public ProtocolEvents {
  public:
-  void RequestBegin(Context &, const events::Request &request) override {
+  void RequestBegin(Context &, const ProtocolRequest &request) override {
     begun.push_back(request.unique);
   }
-  void CheckRequestBegin(Context &, const events::Bookkeeping &,
-                         const events::Request &request) override {
+  void CheckRequestBegin(Context &, const Bookkeeping &,
+                         const ProtocolRequest &request) override {
     checked.push_back(request.unique);
   }
   std::vector<uint64_t> begun;
@@ -2194,7 +2189,7 @@ class NoRefusalTest : public DirCacheFSTest {
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
     ASSERT_OK_AND_ASSIGN(a_, Id("a", d_));  // Populates d.
-    ASSERT_THAT(cache::UnlinkDentry(ctx_, d_, "a"), IsOk());
+    ASSERT_THAT(UnlinkDentry(ctx_, d_, "a"), IsOk());
   }
 
   // The request, where d's path is `dir` by then; `nested`: how many
@@ -2215,7 +2210,7 @@ class NoRefusalTest : public DirCacheFSTest {
   }
 
   // The resolve records the open file's row, which touches its fill guard
-  // (cache::MarkIfOpen): the code that verified refused its own resolve.
+  // (MarkIfOpen): the code that verified refused its own resolve.
   void OfAnOpenFile(bool rename) {
     Build();
     auto [opened, fh] = Open(a_, O_RDONLY);
@@ -2365,19 +2360,19 @@ TEST_F(DirCacheFSTest, ReleaseEndsTheWritesForAFillThatBeganBefore) {
   ASSERT_EQ(open.error, 0);
 
   // A fill begins and reads f's attributes; then a write, and the RELEASE.
-  const cache::FillSnapshot snapshot = cache::BeginFill(ctx_);
+  const FillSnapshot snapshot = BeginFill(ctx_);
   ASSERT_OK_AND_ASSIGN(
       struct statx stale,
       backing::Statx(DirFd::Cwd(), Path("f"), AT_SYMLINK_NOFOLLOW,
                      STATX_BASIC_STATS | STATX_BTIME));
   AppendToFile(Path("f"), "late");
   ASSERT_EQ(Release(f, fh).error, 0);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr fresh, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr fresh, GetAttr(ctx_, f));
   ASSERT_TRUE(fresh.valid);
   ASSERT_EQ(fresh.st.st_size, 4);
 
-  EXPECT_THAT(cache::FillAttr(ctx_, snapshot, f, stale), IsOkAndHolds(false));
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr after, cache::GetAttr(ctx_, f));
+  EXPECT_THAT(FillAttr(ctx_, snapshot, f, stale), IsOkAndHolds(false));
+  ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, f));
   EXPECT_EQ(after.st.st_size, 4);
 }
 
@@ -2481,7 +2476,7 @@ TEST_F(DirCacheFSTest, ReaddirGivesUpWhenItsListingCannotBeRecorded) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
-  ASSERT_THAT(cache::MarkDirComplete(ctx_, d, false), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
 
   StartTrace();
   int mkdirs = 0;
@@ -2516,7 +2511,7 @@ TEST_F(DirCacheFSTest, ReaddirOfAnIncompleteDirectoryPopulatesItOnce) {
 
   for (bool plus : {false, true}) {
     SCOPED_TRACE(plus);
-    ASSERT_THAT(cache::MarkDirComplete(ctx_, d, false), IsOk());
+    ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
     RetryCounter counter;
     observers_->Add(&counter);
     EXPECT_THAT(List(d, plus),
@@ -2769,8 +2764,8 @@ TEST_F(DirCacheFSTest, UnknownAttributesAreRefreshed) {
   ASSERT_OK_AND_ASSIGN(InodeId d1, Id("d1"));
   ASSERT_OK_AND_ASSIGN(InodeId d2, Id("d2"));
   ASSERT_THAT(Id("a", d2), IsOk());  // Populates d2.
-  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, d1), IsOk());
-  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, d2), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d1), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, d2), IsOk());
 
   StartTrace();
   struct fuse_getattr_in getattr = {};
@@ -2780,7 +2775,7 @@ TEST_F(DirCacheFSTest, UnknownAttributesAreRefreshed) {
   EXPECT_THAT(List(d2, true),
               IsOkAndHolds(UnorderedElementsAre(".", "..", "a")));
   for (InodeId id : {d1, d2}) {
-    ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, id));
+    ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, id));
     EXPECT_TRUE(attr.valid);
   }
 }
@@ -2833,7 +2828,7 @@ TEST_F(DirCacheFSTest, TraceScenarioMkdirDuringListing) {
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_EQ(d, 2);  // The fault test names its trace by d's inode.
   ASSERT_THAT(Id("a", d), IsOk());  // Populates d.
-  ASSERT_THAT(cache::MarkDirComplete(ctx_, d, false), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
 
   StartTrace();
   NameToHandleHook() = [&] { Mkdir(d, "m"); };
@@ -2849,7 +2844,7 @@ TEST_F(DirCacheFSTest, CreateMarksItsNameUnknown) {
   WriteFile(Path("a"));
   Start();
   ASSERT_THAT(Id("a"), IsOk());  // Populates the root.
-  ASSERT_THAT(cache::IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
+  ASSERT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
 
   StartTrace();
   EXPECT_EQ(Mkdir(kRootInode, "new").first.error, 0);
@@ -3040,7 +3035,7 @@ TEST_F(DirCacheFSTest, TmpfileLinkedIntoANameIsACreate) {
   Created tmp = Tmpfile(d, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
   EXPECT_TRUE(fs_->IsUnnamedTmpfile(static_cast<fuse_ino_t>(tmp.id)));
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, tmp.id));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
   EXPECT_FALSE(attr.valid);  // Open for writing, and nlink 0.
   EXPECT_THAT(Dirty(), Contains(tmp.id));
   EXPECT_THAT(List(d, true),
@@ -3050,11 +3045,11 @@ TEST_F(DirCacheFSTest, TmpfileLinkedIntoANameIsACreate) {
   EXPECT_TRUE(fs_->IsUnnamedTmpfile(static_cast<fuse_ino_t>(tmp.id)));
   EXPECT_EQ(Link(tmp.id, d, "named").error, 0);
   EXPECT_FALSE(fs_->IsUnnamedTmpfile(static_cast<fuse_ino_t>(tmp.id)));
-  ASSERT_OK_AND_ASSIGN(attr, cache::GetAttr(ctx_, tmp.id));
+  ASSERT_OK_AND_ASSIGN(attr, GetAttr(ctx_, tmp.id));
   EXPECT_EQ(Cached(d, "named"),
             std::make_pair(LookupResult::Kind::kFound, attr.backing_ino));
   EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
-  ASSERT_OK_AND_ASSIGN(attr, cache::GetAttr(ctx_, tmp.id));
+  ASSERT_OK_AND_ASSIGN(attr, GetAttr(ctx_, tmp.id));
   EXPECT_TRUE(attr.valid);
   EXPECT_EQ(attr.st.st_nlink, 1u);
   EXPECT_EQ(InoOf(Path("d/named")), attr.backing_ino);
@@ -3067,7 +3062,7 @@ TEST_F(DirCacheFSTest, TmpfileNeverLinkedLeavesNoRow) {
   Created tmp = Tmpfile(kRootInode, O_WRONLY | O_EXCL);
   ASSERT_EQ(tmp.reply.error, 0);
   EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);
-  EXPECT_THAT(cache::GetAttr(ctx_, tmp.id).status(),
+  EXPECT_THAT(GetAttr(ctx_, tmp.id).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_FALSE(fs_->IsUnnamedTmpfile(static_cast<fuse_ino_t>(tmp.id)));
   auto [getattr, attr] = Getattr(tmp.id);
@@ -3089,15 +3084,15 @@ TEST_F(DirCacheFSTest, StartupAfterACrashForgetsUnnamedRows) {
   ASSERT_OK_AND_ASSIGN(InodeId named, Id("named"));
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
-  ASSERT_THAT(cache::GetAttr(ctx_, tmp.id), IsOk());
+  ASSERT_THAT(GetAttr(ctx_, tmp.id), IsOk());
   // The daemon "crashes": no release; the next start finds an unclean
   // shutdown.
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
   ASSERT_THAT(backing::StartRun(ctx_, "boot"), IsOk());
-  EXPECT_THAT(cache::GetAttr(ctx_, tmp.id).status(),
+  EXPECT_THAT(GetAttr(ctx_, tmp.id).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(cache::GetAttr(ctx_, named), IsOk());
-  EXPECT_THAT(cache::GetAttr(ctx_, kRootInode), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, named), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, kRootInode), IsOk());
 }
 
 // A create whose backing syscall succeeded but whose new row cannot be
@@ -3126,7 +3121,7 @@ TEST_F(DirCacheFSTest, CreateThatCannotBeRecordedRepliesEexist) {
     EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), Path(name), AT_SYMLINK_NOFOLLOW),
                 IsOk())
         << name;
-    EXPECT_THAT(cache::Lookup(ctx_, kRootInode, name),
+    EXPECT_THAT(CachedLookup(ctx_, kRootInode, name),
                 IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)))
         << name;
     EXPECT_NE(Lookup(kRootInode, name).second.nodeid, 0u) << name;
@@ -3204,12 +3199,12 @@ class UnlinkAfterSyscall : public ProtocolEvents {
       unlinked = backing::Unlinkat(DirFd::Cwd(), path_, 0).ok();
     }
   }
-  void NewChildProbed(Context &, events::Ino, std::string_view,
-                      const events::Probe &probe) override {
+  void NewChildProbed(Context &, Ino, std::string_view,
+                      const NameProbe &probe) override {
     probes.push_back(probe.kind);
   }
   bool unlinked = false;
-  std::vector<events::Probe::Kind> probes;
+  std::vector<NameProbe::Kind> probes;
 
  private:
   std::string path_;
@@ -3225,7 +3220,7 @@ TEST_F(DirCacheFSTest, CreateWhoseObjectIsGoneRepliesEnoent) {
   observers_->Remove(&remover);
   ASSERT_TRUE(remover.unlinked);
   EXPECT_EQ(error, -ENOENT);
-  EXPECT_THAT(remover.probes, ElementsAre(events::Probe::Kind::kAbsent))
+  EXPECT_THAT(remover.probes, ElementsAre(NameProbe::Kind::kAbsent))
       << "the model's CreateProbe found nothing";
 }
 
@@ -3324,10 +3319,9 @@ TEST_F(DirCacheFSTest, CreateWhoseRefreshFailsIsRepliedFromTheRow) {
 // reopens it by handle (FreshAttr) and, failing, refreshes nothing.
 void ExpectKeptUnknown(Context &ctx, InodeId id, InodeId dir,
                        std::string_view name) {
-  absl::StatusOr<cache::CachedAttr> kept = cache::GetAttr(ctx, id);
-  EXPECT_THAT(kept,
-              IsOkAndHolds(testing::Field(&cache::CachedAttr::valid, false)));
-  EXPECT_THAT(cache::Lookup(ctx, dir, name),
+  absl::StatusOr<CachedAttr> kept = GetAttr(ctx, id);
+  EXPECT_THAT(kept, IsOkAndHolds(testing::Field(&CachedAttr::valid, false)));
+  EXPECT_THAT(CachedLookup(ctx, dir, name),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
 }
 
@@ -3335,7 +3329,7 @@ TEST_F(DirCacheFSTest, EstaleWithTheNameStillThereRepliesEio) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
   OpenByHandleFailures() = {ESTALE};
   EXPECT_EQ(Getattr(f).first.error, -EIO);
   ExpectKeptUnknown(ctx_, f, kRootInode, "f");
@@ -3346,7 +3340,7 @@ TEST_F(DirCacheFSTest, EstaleWithTheNameCheckFailingRepliesEio) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
   OpenByHandleFailures() = {ESTALE};
   NameToHandleFailure() = EIO;  // The name check's handle read.
   EXPECT_EQ(Getattr(f).first.error, -EIO);
@@ -3360,8 +3354,7 @@ TEST_F(DirCacheFSTest, EstaleWithTheNameGoneForgetsTheRow) {
   ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
   OpenByHandleFailures() = {ESTALE};
   EXPECT_EQ(Chmod(f, 0600).error, -ESTALE);
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
-              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(GetAttr(ctx_, f).status(), StatusIs(absl::StatusCode::kNotFound));
 }
 
 TEST_F(DirCacheFSTest, EstaleWithTheNameReplacedForgetsTheRow) {
@@ -3374,8 +3367,7 @@ TEST_F(DirCacheFSTest, EstaleWithTheNameReplacedForgetsTheRow) {
   WriteFile(Path("f"));  // Another object under the name.
   OpenByHandleFailures() = {ESTALE};
   EXPECT_EQ(Chmod(f, 0600).error, -ESTALE);
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
-              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(GetAttr(ctx_, f).status(), StatusIs(absl::StatusCode::kNotFound));
 }
 
 // The parent branches, with d/f: the child's handle fails, then the
@@ -3388,7 +3380,7 @@ class EstaleParentTest : public DirCacheFSTest {
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
     ASSERT_OK_AND_ASSIGN(f_, Id("f", d_));
-    ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f_), IsOk());
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, f_), IsOk());
   }
   InodeId d_ = 0;
   InodeId f_ = 0;
@@ -3403,7 +3395,7 @@ TEST_F(EstaleParentTest, ParentGoneForgetsTheChild) {
       IsOk());
   OpenByHandleFailures() = {ESTALE, ESTALE};
   EXPECT_EQ(Getattr(f_).first.error, -ESTALE);
-  EXPECT_THAT(cache::GetAttr(ctx_, f_).status(),
+  EXPECT_THAT(GetAttr(ctx_, f_).status(),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -3414,7 +3406,7 @@ TEST_F(EstaleParentTest, ParentStillThereRepliesEio) {
   OpenByHandleFailures() = {ESTALE, ESTALE};
   EXPECT_EQ(Getattr(f_).first.error, -EIO);
   ExpectKeptUnknown(ctx_, f_, d_, "f");
-  EXPECT_THAT(cache::Lookup(ctx_, kRootInode, "d"),
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "d"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
 }
 
@@ -3433,14 +3425,14 @@ TEST_F(DirCacheFSTest, EstaleWithTheNameUnknownRepliesEio) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
   ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'unknown', inode = NULL "
                        "WHERE name = CAST('f' AS BLOB)"),
               IsOk());
   OpenByHandleFailures() = {ESTALE};
   EXPECT_EQ(Getattr(f).first.error, -EIO);
-  EXPECT_THAT(cache::GetAttr(ctx_, f),
-              IsOkAndHolds(testing::Field(&cache::CachedAttr::valid, false)));
+  EXPECT_THAT(GetAttr(ctx_, f),
+              IsOkAndHolds(testing::Field(&CachedAttr::valid, false)));
 }
 
 // No name at all: the ESTALE is believed, as before.
@@ -3448,13 +3440,12 @@ TEST_F(DirCacheFSTest, EstaleWithNoNameForgetsTheRow) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
   ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = CAST('f' AS BLOB)"),
               IsOk());
   OpenByHandleFailures() = {ESTALE};
   EXPECT_EQ(Getattr(f).first.error, -ESTALE);
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
-              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(GetAttr(ctx_, f).status(), StatusIs(absl::StatusCode::kNotFound));
 }
 
 // More unknown names than are asked, none of them checked to be another
@@ -3463,7 +3454,7 @@ TEST_F(DirCacheFSTest, EstaleWithTooManyUnknownNamesRepliesEio) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
   ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = CAST('f' AS BLOB)"),
               IsOk());
   for (int i = 0; i < 17; ++i) {
@@ -3475,7 +3466,7 @@ TEST_F(DirCacheFSTest, EstaleWithTooManyUnknownNamesRepliesEio) {
   }
   OpenByHandleFailures() = {ESTALE};
   EXPECT_EQ(Getattr(f).first.error, -EIO);
-  EXPECT_THAT(cache::GetAttr(ctx_, f), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, f), IsOk());
 }
 
 // The sweep of unnamed rows is best effort: if it fails, startup goes on
@@ -3491,7 +3482,7 @@ TEST_F(DirCacheFSTest, StartupGoesOnIfTheUnnamedRowSweepFails) {
               IsOk());
   EXPECT_THAT(backing::StartRun(ctx_, "boot"), IsOk());
   ASSERT_THAT(db_.Exec("DROP TRIGGER no_delete"), IsOk());
-  EXPECT_THAT(cache::GetAttr(ctx_, tmp.id), IsOk());  // Left for next time.
+  EXPECT_THAT(GetAttr(ctx_, tmp.id), IsOk());  // Left for next time.
 }
 
 // A tmpfile whose create fails after its row was recorded (here its first
@@ -3543,7 +3534,7 @@ TEST_F(DirCacheFSTest, CopyFileRangeCopiesOnTheBackingFiles) {
   EXPECT_EQ(FileSize(Path("dst")).value_or(-1), 10);
   EXPECT_THAT(Dirty(), Contains(dst));  // The copy's phase 1.
   EXPECT_EQ(Release(dst, out_fh).error, 0);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, dst));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, dst));
   EXPECT_TRUE(attr.valid);
   EXPECT_EQ(attr.st.st_size, 10);
 
@@ -3593,12 +3584,12 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   ASSERT_THAT(backing::SyncBacking(ctx_), IsOk());
   EXPECT_EQ(Ioctl(f, FS_IOC_SETFLAGS, in, 0).error, 0);
   EXPECT_THAT(Dirty(), Contains(f));
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_TRUE(attr.valid);
   ASSERT_OK_AND_ASSIGN(struct stat st,
                        backing::Fstatat(DirFd::Cwd(), Path("f")));
   EXPECT_THAT(attr.times,
-              Optional(Field(&cache::StatxTimeSet::ctime,
+              Optional(Field(&StatxTimeSet::ctime,
                              absl::FromUnixSeconds(st.st_ctim.tv_sec) +
                                  absl::Nanoseconds(st.st_ctim.tv_nsec))));
   // A directory's (FUSE_IOCTL_DIR), and the generation.
@@ -3606,7 +3597,7 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
             0);
   Reply version = Ioctl(f, FS_IOC_GETVERSION, "", sizeof(long));
   ASSERT_EQ(version.error, 0);
-  ASSERT_OK_AND_ASSIGN(attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(attr, GetAttr(ctx_, f));
   uint32_t gen = 0;
   std::memcpy(&gen, output(version).data(), sizeof(gen));
   EXPECT_EQ(gen, attr.backing_gen);
@@ -3620,7 +3611,7 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   const int bogus = -1;
   std::string bad(reinterpret_cast<const char *>(&bogus), sizeof(bogus));
   EXPECT_NE(Ioctl(f, FS_IOC_SETFLAGS, bad, 0).error, 0);
-  ASSERT_OK_AND_ASSIGN(attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(attr, GetAttr(ctx_, f));
   EXPECT_TRUE(attr.valid);
   EXPECT_EQ(Ioctl(12345, FS_IOC_GETFLAGS, "", sizeof(int)).error, -ESTALE);
   // A change of the casefold flag is refused before the backing
@@ -3890,7 +3881,7 @@ TEST_F(DirCacheFSTest, TrimAndLabelIoctlsAnswerAsTheBacking) {
   // None of them is a mutation: nothing is dirty, f's attributes are valid.
   EXPECT_THAT(Dirty(), Not(Contains(f)));
   EXPECT_THAT(Dirty(), Not(Contains(kRootInode)));
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_TRUE(attr.valid);
 }
 
@@ -4228,7 +4219,7 @@ class AtimeTest : public DirCacheFSTest {
 
   // The access time in `id`'s row, which must be current.
   absl::Time CachedAtime(InodeId id) {
-    absl::StatusOr<cache::CachedAttr> attr = cache::GetAttr(ctx_, id);
+    absl::StatusOr<CachedAttr> attr = GetAttr(ctx_, id);
     EXPECT_THAT(attr, IsOk());
     if (!attr.ok()) return absl::InfinitePast();
     EXPECT_TRUE(attr->valid);
@@ -4430,7 +4421,7 @@ TEST_F(AtimeTest, PowerLossAfterAReadServesTheBackingsAtime) {
   ASSERT_THAT(backing::Utimensat(DirFd::Cwd(), Path("f"), times, 0), IsOk());
 
   ASSERT_THAT(Restart("boot"), IsOk());
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid)
       << "recovered: to be read again from the backing filesystem, which has "
       << before << "; the row says "
@@ -4450,7 +4441,7 @@ TEST_F(AtimeTest, AHeldFillThatCannotRecordLeavesTheAttributesUnknown) {
   ASSERT_EQ(open.error, 0);
   StatxFailure() = EIO;
   EXPECT_EQ(Flush(f, fh).error, 0) << "a close does not fail over it";
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr failed, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr failed, GetAttr(ctx_, f));
   EXPECT_FALSE(failed.valid) << "after a failed statx";
   EXPECT_THAT(Dirty(), Contains(f));
   EXPECT_EQ(ServedAtime(f), BackingAtime(Path("f")));
@@ -4463,7 +4454,7 @@ TEST_F(AtimeTest, AHeldFillThatCannotRecordLeavesTheAttributesUnknown) {
     ReadBacking(Path("f"));
   };
   EXPECT_EQ(Getattr(f).first.error, 0);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr raced, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr raced, GetAttr(ctx_, f));
   EXPECT_FALSE(raced.valid) << "after a chmod during the statx";
   EXPECT_THAT(Dirty(), Contains(f));
   auto [reply, attr] = Getattr(f);
@@ -4487,7 +4478,7 @@ TEST_F(AtimeTest, AHeldFillWhoseRecordFailsLeavesTheAttributesUnknown) {
               IsOk());
   EXPECT_EQ(Flush(f, fh).error, 0) << "a close does not fail over it";
   ASSERT_THAT(db_.Exec("DROP TRIGGER refuse_dirty"), IsOk());
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid) << "after a held fill that could not record";
   EXPECT_EQ(Release(f, fh).error, 0);
 }
@@ -4506,14 +4497,14 @@ TEST_F(AtimeTest, RecoveryOfAnAtimeOnlyRowForgetsOnlyItsAttributes) {
   OpenAndRelease(f, O_RDONLY);
   ASSERT_THAT(Dirty(), ElementsAre(f));
   ASSERT_THAT(Restart("boot"), IsOk());
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid);
-  EXPECT_THAT(cache::Lookup(ctx_, kRootInode, "f"),
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "f"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)))
       << "its name";
-  EXPECT_THAT(cache::IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true))
+  EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true))
       << "the listing it is in";
-  EXPECT_THAT(cache::GetXattr(ctx_, f, "user.k"),
+  EXPECT_THAT(GetXattr(ctx_, f, "user.k"),
               IsOkAndHolds(::testing::Optional(::testing::Eq("v"))))
       << "its xattrs";
 }
@@ -4657,9 +4648,9 @@ class ClockTest : public DirCacheFSTest {
   // The access time in `id`'s row, current or not (a recovered row keeps
   // its last one as a hint).
   absl::Time RowAtime(InodeId id) {
-    absl::StatusOr<cache::CachedAttr> attr = cache::GetAttr(ctx_, id);
-    EXPECT_THAT(
-        attr, IsOkAndHolds(Field(&cache::CachedAttr::times, Ne(std::nullopt))));
+    absl::StatusOr<CachedAttr> attr = GetAttr(ctx_, id);
+    EXPECT_THAT(attr,
+                IsOkAndHolds(Field(&CachedAttr::times, Ne(std::nullopt))));
     if (!attr.ok() || !attr->times.has_value()) return absl::InfinitePast();
     return attr->times->atime;
   }
@@ -4700,7 +4691,7 @@ TEST_F(ClockTest, PeriodicSyncPointFollowsTheInjectedClock) {
   // The held descriptor is unchanged across the sync point.
   AppendToFile(Path("f"), "after");
   Forget(f, 1);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_TRUE(attr.valid);
   EXPECT_EQ(attr.st.st_size, 5);
 }
@@ -5001,9 +4992,9 @@ TEST_F(DirCacheFSTest, ABackingStatxWithANotATimeIsRepliedAsReportedUncached) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr before, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr before, GetAttr(ctx_, f));
   ASSERT_TRUE(before.valid);
-  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
   NotATime().mtime = true;
   AllLogCapture log;
   struct fuse_getattr_in in = {};
@@ -5024,15 +5015,15 @@ TEST_F(DirCacheFSTest, ABackingStatxWithANotATimeIsRepliedAsReportedUncached) {
   EXPECT_GT(log.Count(absl::LogSeverity::kWarning, "mtime"), 0) << log.Dump();
   EXPECT_GT(log.Count(absl::LogSeverity::kWarning, "1000000000"), 0)
       << log.Dump();
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid) << "nothing cached";
   // Asked again, and a good statx is cached and replied with a timeout.
   NotATime().mtime = false;
   EXPECT_EQ(Getattr(f).first.error, 0);
-  ASSERT_OK_AND_ASSIGN(attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(attr, GetAttr(ctx_, f));
   EXPECT_TRUE(attr.valid);
   // A statx that fails answers its failure.
-  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
   StatxFailure() = EIO;
   EXPECT_EQ(Getattr(f).first.error, -EIO);
 }
@@ -5096,7 +5087,7 @@ TEST_F(DirCacheFSTest, ASetattrWhoseRefreshReadsANotATimeRepliesItUncached) {
   EXPECT_EQ(out.attr.mtimensec, kNotATimeNanoseconds);
   EXPECT_EQ(out.attr_valid, 0u);
   EXPECT_EQ(out.attr_valid_nsec, 0u);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid) << "nothing cached";
 }
 
@@ -5121,14 +5112,14 @@ TEST_F(DirCacheFSTest, TheAttrReplyCarriesTheCachedTimes) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   auto [reply, st] = Getattr(f);
   ASSERT_EQ(reply.error, 0);
   auto reply_time = [](uint64_t sec, uint32_t nsec) {
     return absl::FromUnixSeconds(static_cast<int64_t>(sec)) +
            absl::Nanoseconds(nsec);
   };
-  EXPECT_THAT(attr.times, Optional(cache::StatxTimeSet{
+  EXPECT_THAT(attr.times, Optional(StatxTimeSet{
                               .atime = reply_time(st.atime, st.atimensec),
                               .mtime = reply_time(st.mtime, st.mtimensec),
                               .ctime = reply_time(st.ctime, st.ctimensec)}));
@@ -5143,7 +5134,7 @@ TEST_F(DirCacheFSTest, ADirectoryChangedBehindWithANotATimeIsRelisted) {
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
   ASSERT_EQ(Lookup(d, "new").second.nodeid, 0u) << "a negative entry";
-  ASSERT_THAT(cache::Lookup(ctx_, d, "new"),
+  ASSERT_THAT(CachedLookup(ctx_, d, "new"),
               IsOkAndHolds(testing::Field(&LookupResult::kind,
                                           LookupResult::Kind::kNegative)));
   WriteFile(Path("d/new"));
@@ -5195,7 +5186,7 @@ TEST_F(DirCacheFSTest, ANotATimeFillOverAValidRowTakesItToUnknownInTheTrace) {
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
   StartTrace();
   NotATime().mtime = true;
   StatxHook() = [this, entry] {
@@ -5220,7 +5211,7 @@ TEST_F(DirCacheFSTest, ANotATimeIsWarnedAboutOncePerLookupLifetime) {
   AllLogCapture log;
   constexpr int kStats = 3;
   for (int i = 0; i < kStats; ++i) {
-    ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
     EXPECT_EQ(Getattr(f).first.error, 0);
   }
   EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), 1) << log.Dump();
@@ -5237,7 +5228,7 @@ TEST_F(DirCacheFSTest, ANotATimeOfAnInodeWithNoLookupIsNotRecorded) {
   AllLogCapture log;
   constexpr int kStats = 2;
   for (int i = 0; i < kStats; ++i) {
-    ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
     EXPECT_EQ(Getattr(f).first.error, 0);
   }
   EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "no time"), kStats)
@@ -5365,9 +5356,8 @@ TEST_F(DirCacheFSTest, ACreateWhoseRefreshFailsRepliesTheProbedNotATime) {
                 absl::StrCat("inode ", entry.nodeid, ": the backing reports")),
       0)
       << log.Dump();
-  ASSERT_OK_AND_ASSIGN(
-      cache::CachedAttr attr,
-      cache::GetAttr(ctx_, static_cast<InodeId>(entry.nodeid)));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr,
+                       GetAttr(ctx_, static_cast<InodeId>(entry.nodeid)));
   EXPECT_FALSE(attr.valid) << "nothing cached";
 }
 
@@ -5443,9 +5433,8 @@ TEST_F(DirCacheFSTest, ABoundaryRootsNotATimeKeepsTheStubsTimes) {
   ASSERT_NE(first_entry.attr.mtime, 0u);
   InodeId stub = static_cast<InodeId>(first_entry.nodeid);
 
-  ASSERT_THAT(
-      cache::MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"mp"}),
-      IsOk());
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"mp"}),
+              IsOk());
   NotATime().mtime = true;
   AllLogCapture log;
   auto [second, second_entry] = Lookup(kRootInode, "mp");
@@ -5464,10 +5453,9 @@ TEST_F(DirCacheFSTest, ABoundaryRootsNotATimeKeepsTheStubsTimes) {
                              "that is no time")),
       1)
       << log.Dump();
-  ASSERT_OK_AND_ASSIGN(cache::SubvolumeRow row,
-                       cache::GetSubvolume(ctx_, stub));
-  EXPECT_THAT(row.attr.times, Optional(Field(&cache::StatxTimeSet::mtime,
-                                             Not(absl::UnixEpoch()))))
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow row, GetSubvolume(ctx_, stub));
+  EXPECT_THAT(row.attr.times,
+              Optional(Field(&StatxTimeSet::mtime, Not(absl::UnixEpoch()))))
       << "no epoch overwrites";
 }
 
@@ -5487,7 +5475,7 @@ TEST_F(DirCacheFSTest, ANotATimeMakesTheDaemonComparesRecordNothing) {
   ASSERT_EQ(open.error, 0);
   NotATime().mtime = true;
   EXPECT_EQ(Flush(f, fh).error, 0) << "a close does not fail over it";
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr held, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr held, GetAttr(ctx_, f));
   EXPECT_FALSE(held.valid) << "the held fill recorded nothing of the bad time";
   EXPECT_THAT(Dirty(), Contains(f));
 
@@ -5501,7 +5489,7 @@ TEST_F(DirCacheFSTest, ANotATimeMakesTheDaemonComparesRecordNothing) {
   auto [cold_open, cold_fh] = Open(f, O_RDONLY);
   EXPECT_EQ(cold_open.error, 0);
   EXPECT_EQ(Release(f, cold_fh).error, 0);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr kept, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr kept, GetAttr(ctx_, f));
   EXPECT_FALSE(kept.valid) << "the open recorded nothing of the bad time";
 
   // The FORGET reconciliation: its compare is no answer either, the row
@@ -5515,7 +5503,7 @@ TEST_F(DirCacheFSTest, ANotATimeMakesTheDaemonComparesRecordNothing) {
   NotATime().mtime = true;
   AllLogCapture log;
   Forget(f, 1);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr unknown, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr unknown, GetAttr(ctx_, f));
   EXPECT_FALSE(unknown.valid)
       << "the reconciliation recorded nothing of the bad time";
   EXPECT_THAT(Dirty(), Contains(f));
@@ -5574,7 +5562,7 @@ TEST_F(DirCacheFSTest, ANotATimeIsWarnedAboutAgainAfterTheLastForget) {
     ASSERT_EQ(lookup.error, 0);
     InodeId f = static_cast<InodeId>(entry.nodeid);
     NotATime().mtime = true;
-    ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
     EXPECT_EQ(Getattr(f).first.error, 0);
     EXPECT_EQ(Getattr(f).first.error, 0);
     NotATime().mtime = false;
@@ -5727,7 +5715,7 @@ TEST_F(ClockTest, TheFirstBackingAccessAfterAnIdlePeriodIsLoggedAtInfo) {
   const InodeId f = static_cast<InodeId>(entry.nodeid);
   AllLogCapture capture;
   auto reach_backing = [&] {
-    ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+    ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
     ASSERT_EQ(Getattr(f).first.error, 0);
   };
   reach_backing();
@@ -5765,7 +5753,7 @@ TEST_F(DirCacheFSTest, VerboseLevelsShowRequestsAndTheirReplies) {
         << capture.Dump();
   }
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
   {
     ScopedVerbosity v(1);
     AllLogCapture capture;
@@ -5935,11 +5923,11 @@ TEST_F(DirCacheFSTest, NoPassthroughIsAWarningAtInit) {
 // Records the lifetime steps with their argument.
 class LifetimeSteps : public ProtocolEvents {
  public:
-  void LifetimeChanged(Context &, events::Ino, events::LifetimeStep step,
-                       uint64_t arg, events::LifetimeFn) override {
+  void LifetimeChanged(Context &, Ino, LifetimeStep step, uint64_t arg,
+                       LifetimeFn) override {
     steps.emplace_back(step, arg);
   }
-  std::vector<std::pair<events::LifetimeStep, uint64_t>> steps;
+  std::vector<std::pair<LifetimeStep, uint64_t>> steps;
 };
 
 // Recovery says what it probed: the INFO summary counts the rows probed, the
@@ -5953,7 +5941,7 @@ TEST_F(DirCacheFSTest, RecoveryLogsItsProbeSummary) {
   ASSERT_OK_AND_ASSIGN(InodeId kept, Id("kept"));
   ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
   const InodeId dirty[] = {f, kept};
-  ASSERT_THAT(cache::MarkDirty(ctx_, dirty), IsOk());
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
   AllLogCapture capture;
   ASSERT_THAT(Restart("boot"), IsOk());
   EXPECT_EQ(capture.Count(absl::LogSeverity::kInfo,
@@ -5974,7 +5962,7 @@ TEST_F(DirCacheFSTest, RecoveryCountsARowWhoseObjectIsGone) {
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   const InodeId dirty[] = {f};
-  ASSERT_THAT(cache::MarkDirty(ctx_, dirty), IsOk());
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
   LifetimeSteps steps;
   observers_->Add(&steps);
   OpenByHandleFailures() = {ENOENT};
@@ -5988,10 +5976,8 @@ TEST_F(DirCacheFSTest, RecoveryCountsARowWhoseObjectIsGone) {
       << capture.Dump();
   EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning, "forgot 1 rows"), 1)
       << capture.Dump();
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
-              StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(steps.steps,
-              Contains(::testing::Pair(events::LifetimeStep::kProbed, 1u)))
+  EXPECT_THAT(GetAttr(ctx_, f).status(), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(steps.steps, Contains(::testing::Pair(LifetimeStep::kProbed, 1u)))
       << "the probe reports the row as gone";
 }
 
@@ -6004,7 +5990,7 @@ TEST_F(DirCacheFSTest, RecoveryCountsTheRowsItCouldNotProbe) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
   const InodeId dirty[] = {f};
-  ASSERT_THAT(cache::MarkDirty(ctx_, dirty), IsOk());
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
   ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_delete BEFORE DELETE ON inodes "
                        "BEGIN SELECT RAISE(ABORT, 'no deletes'); END"),
               IsOk());
@@ -6023,8 +6009,8 @@ TEST_F(DirCacheFSTest, RecoveryCountsTheRowsItCouldNotProbe) {
   EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning, "forgot"), 0)
       << "no row was forgotten\n"
       << capture.Dump();
-  EXPECT_THAT(cache::GetAttr(ctx_, f), IsOk());  // Left for next time.
-  ASSERT_THAT(cache::DeleteInode(ctx_, f), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, f), IsOk());  // Left for next time.
+  ASSERT_THAT(DeleteInode(ctx_, f), IsOk());
 }
 
 // A row invalidated while a mutation's phase 3 refreshes it (NotFound: it is
@@ -6038,7 +6024,7 @@ TEST_F(DirCacheFSTest, ARowGoneDuringPhase3IsNotLoggedAsAFailure) {
   const InodeId a = static_cast<InodeId>(entry.nodeid);
   // The first statx after the rename is the root's refresh; the row of the
   // renamed file goes then, before its own refresh.
-  StatxHook() = [&] { EXPECT_THAT(cache::DeleteInode(ctx_, a), IsOk()); };
+  StatxHook() = [&] { EXPECT_THAT(DeleteInode(ctx_, a), IsOk()); };
   AllLogCapture capture;
   EXPECT_EQ(Rename(kRootInode, "a", kRootInode, "b").error, 0)
       << capture.Dump();
@@ -6277,7 +6263,7 @@ TEST_F(ClockTest, AnOverlappedAtimeSetStillDropsTheStamp) {
       StatxHook() = [overlap] { (*overlap)(); };
       return;
     }
-    absl::StatusOr<cache::Mutation> other = cache::BeginAttrChange(ctx_, d);
+    absl::StatusOr<Mutation> other = BeginAttrChange(ctx_, d);
     ASSERT_THAT(other, IsOk());
     other->End();
     *overlapped = true;
@@ -6311,7 +6297,7 @@ TEST_F(DirCacheFSTest, CrashWhileAFileIsReadForgetsItsAtime) {
   ASSERT_GT(read, absl::FromUnixSeconds(1'000'000'000));
   // The daemon dies with the file open.
   ASSERT_THAT(Restart("boot"), IsOk());
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid)
       << "recovered: to be read again from the backing filesystem, which has "
       << read << "; the row says "
@@ -6482,7 +6468,7 @@ TEST_F(DirCacheFSTest, LastForgetOfAWrittenFileReconcilesItsAttributes) {
   ASSERT_EQ(Release(f, fh).error, 0);
   ASSERT_THAT(backing::SyncBacking(ctx_), IsOk());  // A sync point: f is clean.
   ASSERT_THAT(Dirty(), Not(Contains(f)));
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr before, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr before, GetAttr(ctx_, f));
   ASSERT_TRUE(before.valid);
   ASSERT_EQ(before.st.st_size, 0);
 
@@ -6492,7 +6478,7 @@ TEST_F(DirCacheFSTest, LastForgetOfAWrittenFileReconcilesItsAttributes) {
   StartTrace();
   AppendToFile(Path("f"), "stored");  // The mapping's stores.
   Forget(f, 1);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr after, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, f));
   EXPECT_TRUE(after.valid);
   EXPECT_EQ(after.st.st_size, 6);
   // Recorded as a mutation records: dirty until a sync point covers it.
@@ -6505,7 +6491,7 @@ TEST_F(DirCacheFSTest, LastForgetOfAWrittenFileReconcilesItsAttributes) {
   ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
   AppendToFile(Path("f"), "more");  // Behind dcfs's back now.
   Forget(f, 1);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr later, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr later, GetAttr(ctx_, f));
   EXPECT_EQ(later.st.st_size, 6);
   EXPECT_THAT(Dirty(), Not(Contains(f)));
 }
@@ -6533,7 +6519,7 @@ TEST_F(DirCacheFSTest, LastForgetOfAnUnchangedFileChangesNothing) {
   BatchForget({{f, 1}, {g, 1}});
   EXPECT_THAT(Dirty(), Not(Contains(f)));
   EXPECT_THAT(Dirty(), Contains(g));
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr_g, cache::GetAttr(ctx_, g));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr_g, GetAttr(ctx_, g));
   EXPECT_TRUE(attr_g.valid);
   EXPECT_EQ(attr_g.st.st_size, 6);
 }
@@ -6553,7 +6539,7 @@ TEST_F(DirCacheFSTest, LastForgetOfARemovedWrittenFileForgetsItsRow) {
   ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), Path("f"), 0),
               IsOk());  // Behind dcfs's back.
   Forget(f, 1);
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
+  EXPECT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -6580,7 +6566,7 @@ TEST_F(DirCacheFSTest, LastForgetWithoutAHeldDescriptorMarksUnknown) {
   ASSERT_THAT(backing::SyncBacking(ctx_), IsOk());  // A sync point: f is clean.
   ASSERT_THAT(Dirty(), Not(Contains(f)));
   Forget(f, 1);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid);
   EXPECT_THAT(Dirty(), Contains(f));
 }
@@ -6638,14 +6624,12 @@ TEST_F(DirCacheFSTest, HeldDescriptorsStopAtTheCap) {
   // Within the cap: held, so its FORGET re-reads through it.
   ASSERT_THAT(backing::SyncBacking(ctx_), IsOk());
   Forget(written[0], 1);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr held,
-                       cache::GetAttr(ctx_, written[0]));
+  ASSERT_OK_AND_ASSIGN(CachedAttr held, GetAttr(ctx_, written[0]));
   EXPECT_TRUE(held.valid);
   EXPECT_THAT(Dirty(), Not(Contains(written[0])));
   // Beyond it: the phase 1 alone.
   Forget(written[kCap], 1);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr unheld,
-                       cache::GetAttr(ctx_, written[kCap]));
+  ASSERT_OK_AND_ASSIGN(CachedAttr unheld, GetAttr(ctx_, written[kCap]));
   EXPECT_FALSE(unheld.valid);
   EXPECT_THAT(Dirty(), Contains(written[kCap]));
   // written[0]'s FORGET gave its place back: a file written now is held.
@@ -6654,8 +6638,7 @@ TEST_F(DirCacheFSTest, HeldDescriptorsStopAtTheCap) {
   ASSERT_EQ(Release(later, fh).error, 0);
   AppendToFile(Path("later"), "stored");
   Forget(later, 1);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr refreshed,
-                       cache::GetAttr(ctx_, later));
+  ASSERT_OK_AND_ASSIGN(CachedAttr refreshed, GetAttr(ctx_, later));
   EXPECT_TRUE(refreshed.valid);
   EXPECT_EQ(refreshed.st.st_size, 6);
 }
@@ -6738,7 +6721,7 @@ TEST_F(DirCacheFSTest, HeldDescriptorsAreClosed) {
 // every inode it names is already durably dirty.
 class CountMutations : public ProtocolEvents {
  public:
-  void MutationBegun(Context &, events::IdsFn ids, bool synced) override {
+  void MutationBegun(Context &, IdsFn ids, bool synced) override {
     ++begun;
     if (synced) ++synced_begun;
     ids([&](InodeId) { ++ids_named; });
@@ -6779,7 +6762,7 @@ TEST_F(DirCacheFSTest, ForgetBatchReconcilesInOnePhase1) {
   EXPECT_EQ(count.ids_named, 6);
   observers_->Remove(&count);
   for (InodeId id : ids) {
-    ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, id));
+    ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, id));
     EXPECT_FALSE(attr.valid) << id;
     EXPECT_THAT(Dirty(), Contains(id));
   }
@@ -6810,7 +6793,7 @@ TEST_F(DirCacheFSTest, WrittenAgainKeepsItsHeldDescriptor) {
   ASSERT_THAT(backing::SyncBacking(ctx_), IsOk());
   AppendToFile(Path("f"), "stored");
   Forget(f, 1);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_TRUE(attr.valid);
   EXPECT_EQ(attr.st.st_size, 6);
 }
@@ -6828,7 +6811,7 @@ TEST_F(DirCacheFSTest, DestroyReconcilesWrittenFiles) {
   ASSERT_EQ(Release(f, fh).error, 0);
   AppendToFile(Path("f"), "stored");
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr after, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, f));
   EXPECT_TRUE(after.valid);
   EXPECT_EQ(after.st.st_size, 6);
   EXPECT_THAT(Dirty(), Contains(f));
@@ -6854,7 +6837,7 @@ TEST_F(DirCacheFSTest, RemovedFileCanBeChanged) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor held_fd,
                        backing::Openat(DirFd::Cwd(), Path("f"), O_PATH));
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
-  ASSERT_THAT(cache::GetAttr(ctx_, f).status(),
+  ASSERT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
 
   EXPECT_EQ(Chmod(f, S_IFREG | 0600).error, 0);
@@ -7030,12 +7013,12 @@ TEST_F(DirCacheFSTest, LinkOfAClosedTmpfileGivesItsNodeidAName) {
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
   EXPECT_EQ(Release(tmp.id, tmp.fh).error, 0);  // Closed, no name: retired.
-  EXPECT_THAT(cache::GetAttr(ctx_, tmp.id).status(),
+  EXPECT_THAT(GetAttr(ctx_, tmp.id).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   auto [reply, entry] = LinkEntry(tmp.id, kRootInode, "t");
   ASSERT_EQ(reply.error, 0) << "as the backing filesystem";
   EXPECT_EQ(entry.nodeid, static_cast<uint64_t>(tmp.id)) << "its own nodeid";
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, tmp.id));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, tmp.id));
   EXPECT_EQ(attr.backing_ino, InoOf(Path("t")));
   EXPECT_EQ(Cached(kRootInode, "t"),
             std::make_pair(LookupResult::Kind::kFound, attr.backing_ino));
@@ -7368,7 +7351,7 @@ TEST_F(DirCacheFSTest, AStubsPinGoesOnceAListingFindsItGone) {
     }
   };
   EXPECT_EQ(Getattr(stubs["a"]).first.error, 0) << "the pin still answers";
-  ASSERT_THAT(cache::ForgetNegativeDentries(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
   EXPECT_THAT(List(kRootInode, false),
               IsOkAndHolds(UnorderedElementsAre(".", "..")));
   EXPECT_EQ(OpenFdCount(), base + 2);
@@ -7412,7 +7395,7 @@ TEST_F(DirCacheFSTest, ABoundaryWhoseSubvolumeCannotBeReadIsLeftUnknown) {
   EXPECT_EQ(Cached(kRootInode, "mp").first, LookupResult::Kind::kUnknown);
   EXPECT_EQ(Lookup(kRootInode, "mp").first.error, -EIO);
   EXPECT_EQ(Cached(kRootInode, "mp").first, LookupResult::Kind::kUnknown);
-  EXPECT_THAT(cache::IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
+  EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
   // The listing cannot be served whole: the ioctl's errno, not EAGAIN (the
   // directory did not change while it was listed).
   EXPECT_EQ(ErrnoOf(List(kRootInode, false).status()), EIO);
@@ -7488,7 +7471,7 @@ TEST_F(DirCacheFSTest, AnUnidentifiedNameOfAListingNotRecordedIsNotAbsent) {
                .cmd = static_cast<uint32_t>(BTRFS_IOC_GET_SUBVOL_INFO),
                .err = EIO};
   StatxHook() = [this] {
-    EXPECT_THAT(cache::MarkDirComplete(ctx_, kRootInode, false), IsOk());
+    EXPECT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
   };
   EXPECT_EQ(Lookup(kRootInode, "mp").first.error, -EIO);
 }
@@ -7587,7 +7570,7 @@ TEST_F(DirCacheFSTest, AGoneStubIsStale) {
   ASSERT_EQ(lookup.error, 0);
   const InodeId stub = static_cast<InodeId>(entry.nodeid);
   // Relisted as something else (here: gone).
-  ASSERT_THAT(cache::SetNegative(ctx_, kRootInode, "mp"), IsOk());
+  ASSERT_THAT(SetNegative(ctx_, kRootInode, "mp"), IsOk());
   EXPECT_EQ(Lookup(stub, "x").first.error, -ESTALE);
   EXPECT_EQ(Opendir(stub).error, -ESTALE);
   EXPECT_EQ(Mkdir(stub, "x").first.error, -ESTALE);
@@ -7608,9 +7591,8 @@ TEST_F(DirCacheFSTest, BoundaryStubIsRecordedWithItsDentry) {
   ASSERT_GE(first_entry.nodeid, kSubvolumeNodeidBase);
 
   // Forgotten and probed again: the same stub, refreshed in place.
-  ASSERT_THAT(
-      cache::MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"mp"}),
-      IsOk());
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"mp"}),
+              IsOk());
   ASSERT_EQ(Cached(kRootInode, "mp").first, LookupResult::Kind::kUnknown);
   auto [second, second_entry] = Lookup(kRootInode, "mp");
   ASSERT_EQ(second.error, 0);
@@ -7620,8 +7602,8 @@ TEST_F(DirCacheFSTest, BoundaryStubIsRecordedWithItsDentry) {
 
   // Once the name is no longer a boundary, the stub goes with the refusal.
   FakeSubvolumes().clear();
-  ASSERT_THAT(cache::MarkDirComplete(ctx_, kRootInode, false), IsOk());
-  ASSERT_THAT(cache::ForgetNegativeDentries(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
   auto [plain, plain_entry] = Lookup(kRootInode, "mp");
   ASSERT_EQ(plain.error, 0);
   EXPECT_LT(plain_entry.nodeid, kSubvolumeNodeidBase);
@@ -7653,7 +7635,7 @@ TEST_F(DirCacheFSTest, ForgottenStubsKeepTheirNodeids) {
   const InodeId stub1 = static_cast<InodeId>(e1.nodeid);
   const InodeId stub2 = static_cast<InodeId>(e2.nodeid);
 
-  ASSERT_THAT(cache::ForgetNegativeDentries(ctx_, kRootInode), IsOk());
+  ASSERT_THAT(ForgetNegativeDentries(ctx_, kRootInode), IsOk());
   auto [g1, a1] = Getattr(stub1);
   ASSERT_EQ(g1.error, 0);
   EXPECT_EQ(a1.mode & 07777, 0700u);
@@ -7733,7 +7715,7 @@ TEST_F(DirCacheFSTest, NonFinalForgetKeepsTheHeldDescriptor) {
   EXPECT_THAT(Dirty(), Not(Contains(f)));  // Not reconciled yet.
   AppendToFile(Path("f"), "stored");       // The mapping's stores.
   Forget(f, 1);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_TRUE(attr.valid);
   EXPECT_EQ(attr.st.st_size, 6);
   EXPECT_THAT(Dirty(), Contains(f));
@@ -7759,7 +7741,7 @@ TEST_F(DirCacheFSTest, IdentityCheckRefusesAnotherObjectBehindTheHandle) {
   auto [dot, dot_entry] = Lookup(f, ".");
   ASSERT_EQ(dot.error, 0);
   EXPECT_EQ(dot_entry.generation, entry.generation);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   ASSERT_NE(attr.backing_gen, 0u) << "ext4 reports generations";
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Statement * doctor,
@@ -7768,7 +7750,7 @@ TEST_F(DirCacheFSTest, IdentityCheckRefusesAnotherObjectBehindTheHandle) {
   ASSERT_THAT(doctor->ExecuteOnce(), IsOk());
 
   EXPECT_EQ(Open(f, O_RDONLY).first.error, -ESTALE);
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
+  EXPECT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(Lookup(f, ".").first.error, -ESTALE);
   auto [again, again_entry] = Lookup(kRootInode, "f");
@@ -7788,8 +7770,8 @@ TEST_F(DirCacheFSTest, IdentityCheckRefusesAnotherBirthTimeBehindTheHandle) {
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
-  struct timespec btime = cache::BtimeOrZero(attr);
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  struct timespec btime = BtimeOrZero(attr);
   ASSERT_NE(btime.tv_sec, 0) << "ext4 reports birth times";
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Statement * doctor,
@@ -7798,7 +7780,7 @@ TEST_F(DirCacheFSTest, IdentityCheckRefusesAnotherBirthTimeBehindTheHandle) {
   ASSERT_THAT(doctor->ExecuteOnce(), IsOk());
 
   EXPECT_EQ(Open(f, O_RDONLY).first.error, -ESTALE);
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
+  EXPECT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   Forget(f, 1);
 }
@@ -7809,8 +7791,8 @@ TEST_F(DirCacheFSTest, IdentityCheckRefusesABirthTimeOffByANanosecond) {
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
-  struct timespec btime = cache::BtimeOrZero(attr);
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
+  struct timespec btime = BtimeOrZero(attr);
   ASSERT_NE(btime.tv_sec, 0) << "ext4 reports birth times";
   ASSERT_OK_AND_ASSIGN(
       sqlite3::Statement * doctor,
@@ -7826,10 +7808,8 @@ TEST_F(DirCacheFSTest, IdentityCheckRefusesABirthTimeOffByANanosecond) {
 // The inodes whose out-of-band change dcfs noticed (ReconcileAttrs).
 class OutOfBandRecorder final : public ProtocolEvents {
  public:
-  void OutOfBandChange(Context &, events::Ino id) override {
-    noticed.push_back(id);
-  }
-  std::vector<events::Ino> noticed;
+  void OutOfBandChange(Context &, Ino id) override { noticed.push_back(id); }
+  std::vector<Ino> noticed;
 };
 
 // A listing that finds the row's inode and generation but another birth
@@ -7845,9 +7825,9 @@ TEST_F(DirCacheFSTest, ListingDoesNotReuseARowWithAnotherBirthTime) {
   for (const std::string &doctoring : std::vector<std::string>{
            "btime_ns = btime_ns + 1", "btime_s = btime_s + 1"}) {
     ASSERT_OK_AND_ASSIGN(InodeId x, Id("x", d));
-    ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, x));
+    ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, x));
     ASSERT_TRUE(attr.valid);
-    ASSERT_NE(cache::BtimeOrZero(attr).tv_sec, 0) << "ext4 reports birth times";
+    ASSERT_NE(BtimeOrZero(attr).tv_sec, 0) << "ext4 reports birth times";
     ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET ", doctoring,
                                       ", size = size + 1 WHERE id = ", x)),
                 IsOk());
@@ -7879,8 +7859,8 @@ TEST_F(DirCacheFSTest, IdentityCheckPassesARowWithoutABirthTime) {
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr before, cache::GetAttr(ctx_, f));
-  ASSERT_NE(cache::BtimeOrZero(before).tv_sec, 0) << "ext4 reports birth times";
+  ASSERT_OK_AND_ASSIGN(CachedAttr before, GetAttr(ctx_, f));
+  ASSERT_NE(BtimeOrZero(before).tv_sec, 0) << "ext4 reports birth times";
   ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE inodes SET btime_s = NULL, "
                                     "btime_ns = NULL WHERE id = ",
                                     f)),
@@ -7888,7 +7868,7 @@ TEST_F(DirCacheFSTest, IdentityCheckPassesARowWithoutABirthTime) {
 
   auto [open, fh] = Open(f, O_RDONLY);
   EXPECT_EQ(open.error, 0);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_TRUE(attr.valid);
   EXPECT_EQ(Release(f, fh).error, 0);
   Forget(f, 1);
@@ -7910,7 +7890,7 @@ TEST_F(DirCacheFSTest, OutOfBandReplacementGetsEstaleFromItsHandle) {
   WriteFile(Path("f"));
 
   EXPECT_EQ(Open(f, O_RDONLY).first.error, -ESTALE);
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
+  EXPECT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(Getattr(f).first.error, -ESTALE);
   EXPECT_EQ(Lookup(f, ".").first.error, -ESTALE);
@@ -7928,7 +7908,7 @@ TEST_F(DirCacheFSTest, RemovedFileIsServedUntilItsLastForget) {
   ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
   const InodeId f = static_cast<InodeId>(entry.nodeid);
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
+  EXPECT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(Getattr(f).second.nlink, 0u);
   Forget(f, 1);
@@ -7960,7 +7940,7 @@ TEST_F(DirCacheFSTest, ForgetMultiTakesOffEachEntrysCount) {
   // f's row stays (a named object's row is a cache record), and the next
   // lookups count from 0 again, by its name or as ".", which an NFS
   // handle's reconnection sends.
-  EXPECT_THAT(cache::GetAttr(ctx_, f), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, f), IsOk());
   ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
   ASSERT_EQ(Lookup(f, ".").first.error, 0);
   Forget(f, 2);
@@ -7980,11 +7960,11 @@ TEST_F(DirCacheFSTest, RenameOverAnOpenFileRetiresItAtTheLastRelease) {
   auto [open, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(open.error, 0);
   ASSERT_EQ(Rename(kRootInode, "g", kRootInode, "f").error, 0);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid);
   EXPECT_EQ(attr.st.st_nlink, 0u);
   ASSERT_EQ(Release(f, fh).error, 0);
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
+  EXPECT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(Getattr(f).first.error, 0);
   Forget(f, 1);
@@ -8012,11 +7992,11 @@ TEST_F(DirCacheFSTest, DestroyLetsGoOfEveryNodeid) {
   ASSERT_EQ(Lookup(kRootInode, "g").first.error, 0);
   ASSERT_EQ(Unlink(kRootInode, "g").error, 0);
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
-  EXPECT_THAT(cache::GetAttr(ctx_, f), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, f), IsOk());
   ASSERT_THAT(backing::FinishRun(ctx_), IsOk());
   ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
   ASSERT_THAT(backing::StartRun(ctx_, "boot"), IsOk());
-  EXPECT_THAT(cache::GetAttr(ctx_, f), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, f), IsOk());
 }
 
 // The number of rows in `inodes`.
@@ -8051,23 +8031,23 @@ TEST_F(DirCacheFSTest, CrashBetweenUnlinkAndPhase3LeavesNoRow) {
   ASSERT_OK_AND_ASSIGN(const int64_t before, InodeRows(db_));
   for (const auto &[name, id] : {std::pair<std::string, InodeId>{"f", f},
                                  std::pair<std::string, InodeId>{"d", d}}) {
-    ASSERT_OK_AND_ASSIGN(cache::Mutation phase1,
-                         cache::BeginRemove(ctx_, kRootInode, name, id));
+    ASSERT_OK_AND_ASSIGN(Mutation phase1,
+                         BeginRemove(ctx_, kRootInode, name, id));
     phase1.End();  // In memory only: the database keeps phase 1 alone.
   }
   ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
   ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), Path("d"), AT_REMOVEDIR), IsOk());
   const InodeId touched[] = {kept};
-  ASSERT_THAT(cache::MarkDirty(ctx_, touched), IsOk());
+  ASSERT_THAT(MarkDirty(ctx_, touched), IsOk());
   StartTrace();
   ASSERT_EQ(Lookup(kRootInode, "kept").first.error, 0);
 
   ASSERT_THAT(Restart("boot"), IsOk());
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
+  EXPECT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(cache::GetAttr(ctx_, d).status(),
+  EXPECT_THAT(GetAttr(ctx_, d).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(cache::GetAttr(ctx_, kept), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, kept), IsOk());
   EXPECT_THAT(InodeRows(db_), IsOkAndHolds(before - 2));
 }
 
@@ -8093,12 +8073,12 @@ TEST_F(DirCacheFSTest, ARowAFillInsertsAfterAFailedPhase3IsBornDirty) {
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   const InodeId id = static_cast<InodeId>(entry.nodeid);
-  EXPECT_THAT(cache::ListDirty(ctx_, /*mutations_only=*/true),
+  EXPECT_THAT(ListDirty(ctx_, /*mutations_only=*/true),
               IsOkAndHolds(Contains(id)));
 
   ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), Path("f"), AT_REMOVEDIR), IsOk());
   ASSERT_THAT(Restart("another boot"), IsOk());
-  EXPECT_THAT(cache::GetAttr(ctx_, id).status(),
+  EXPECT_THAT(GetAttr(ctx_, id).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(Getattr(id).first.error, -ESTALE);
 }
@@ -8112,8 +8092,7 @@ TEST_F(DirCacheFSTest, ARowAFillInsertsAfterACrashBeforePhase3IsBornDirty) {
   Start();
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
   {
-    ASSERT_OK_AND_ASSIGN(cache::Mutation phase1,
-                         cache::BeginCreate(ctx_, kRootInode, "f"));
+    ASSERT_OK_AND_ASSIGN(Mutation phase1, BeginCreate(ctx_, kRootInode, "f"));
     phase1.End();  // In memory only: the database keeps phase 1 alone.
   }
   WriteFile(Path("f"));                  // The create's syscall.
@@ -8124,12 +8103,12 @@ TEST_F(DirCacheFSTest, ARowAFillInsertsAfterACrashBeforePhase3IsBornDirty) {
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   const InodeId id = static_cast<InodeId>(entry.nodeid);
-  EXPECT_THAT(cache::ListDirty(ctx_, /*mutations_only=*/true),
+  EXPECT_THAT(ListDirty(ctx_, /*mutations_only=*/true),
               IsOkAndHolds(Contains(id)));
 
   ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
   ASSERT_THAT(Restart("another boot"), IsOk());
-  EXPECT_THAT(cache::GetAttr(ctx_, id).status(),
+  EXPECT_THAT(GetAttr(ctx_, id).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -8177,10 +8156,8 @@ TEST_F(DirCacheFSTest, APhase3RecordThatFailsIsUndoneAlone) {
             1)
       << capture.Dump();
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
-              StatusIs(absl::StatusCode::kNotFound));
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr root,
-                       cache::GetAttr(ctx_, kRootInode));
+  EXPECT_THAT(GetAttr(ctx_, f).status(), StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_OK_AND_ASSIGN(CachedAttr root, GetAttr(ctx_, kRootInode));
   EXPECT_FALSE(root.valid);
 }
 
@@ -8203,7 +8180,7 @@ TEST_F(DirCacheFSTest, AnUnlinkWhosePhase3RollsBackRecordsNothing) {
             1)
       << capture.Dump();
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr row, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
   EXPECT_FALSE(row.valid);
   EXPECT_EQ(Lookup(kRootInode, "f").first.error, 0);  // negative: no error
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
@@ -8246,9 +8223,9 @@ TEST_F(DirCacheFSTest, AnUnlinkedRowThatCannotBeDeletedStays) {
             1)
       << capture.Dump();
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
-  EXPECT_THAT(cache::GetAttr(ctx_, f), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, f), IsOk());
   // Leave the cache as the checker expects it.
-  ASSERT_THAT(cache::DeleteInode(ctx_, f), IsOk());
+  ASSERT_THAT(DeleteInode(ctx_, f), IsOk());
 }
 
 // A link whose new name cannot be recorded (a refused record of its phase
@@ -8326,7 +8303,7 @@ TEST_F(DirCacheFSTest, AnUnlinkWhosePhase3CommitFailsKeepsNoRecord) {
                           "recording it in the cache failed"),
             1)
       << capture.Dump();
-  EXPECT_THAT(cache::GetAttr(ctx_, f), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, f), IsOk());
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
   EXPECT_EQ(OpenFdCount(), fds) << "the held descriptor is still open";
 }
@@ -8349,7 +8326,7 @@ TEST_F(DirCacheFSTest, ARenameOverAFileWhosePhase3CommitFailsKeepsNoRecord) {
                           "recording it in the cache failed"),
             1)
       << capture.Dump();
-  EXPECT_THAT(cache::GetAttr(ctx_, f), IsOk());
+  EXPECT_THAT(GetAttr(ctx_, f), IsOk());
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kUnknown);
   EXPECT_EQ(OpenFdCount(), fds) << "the held descriptor is still open";
 }
@@ -8389,8 +8366,7 @@ TEST_F(DirCacheFSTest, AnUnlinkedFileWhoseHandleIsStaleIsForgotten) {
   OpenByHandleFailures().push_back(ESTALE);
   EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty()) << "no open by handle";
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
-              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(GetAttr(ctx_, f).status(), StatusIs(absl::StatusCode::kNotFound));
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
 }
 
@@ -8408,7 +8384,7 @@ TEST_F(DirCacheFSTest, AnUnlinkedFileWithAnotherLinkKeepsItsRowOnEstale) {
   OpenByHandleFailures().push_back(ESTALE);
   EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty()) << "no open by handle";
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr row, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
   EXPECT_FALSE(row.valid);
   EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kNegative);
 }
@@ -8425,13 +8401,13 @@ TEST_F(DirCacheFSTest, AnUnlinkedFileWhoseLinkCountWasUnknownKeepsItsRow) {
       backing::Linkat(DirFd::Cwd(), Path("f"), DirFd::Cwd(), Path("g"), 0),
       IsOk());
   {
-    ASSERT_OK_AND_ASSIGN(cache::Mutation link, cache::BeginAttrChange(ctx_, f));
+    ASSERT_OK_AND_ASSIGN(Mutation link, BeginAttrChange(ctx_, f));
     link.End();
   }
   OpenByHandleFailures().push_back(ESTALE);
   EXPECT_EQ(Unlink(kRootInode, "f").error, 0);
   EXPECT_THAT(OpenByHandleFailures(), IsEmpty()) << "no open by handle";
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr row, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
   EXPECT_FALSE(row.valid);
 }
 
@@ -8485,12 +8461,11 @@ TEST_F(DirCacheFSTest, ARefusedRetireLeavesTheIdentityTraceWhole) {
                           "recording it in the cache failed"),
             1)
       << capture.Dump();
-  ASSERT_THAT(cache::GetAttr(ctx_, f), IsOk());
+  ASSERT_THAT(GetAttr(ctx_, f), IsOk());
   // The nodeid again: a getattr of its unknown attributes reopens it by
   // its handle (OpenNode), which finds the object gone and forgets the row.
   EXPECT_NE(Getattr(f).first.error, 0);
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
-              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(GetAttr(ctx_, f).status(), StatusIs(absl::StatusCode::kNotFound));
 }
 
 // Step 23.11, rule 1: only a row that the create's phase 3 itself inserts
@@ -8526,19 +8501,19 @@ TEST_F(DirCacheFSTest, AListedRowIsBornDirtyOnlyUnderAMarkedDirectory) {
   ASSERT_EQ(mkdir.error, 0);
   WriteFile(Path("d/g"));
   // The mkdir recorded d's listing complete (and empty); g is out of band.
-  ASSERT_THAT(cache::MarkDirComplete(ctx_, d, false), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
   ASSERT_THAT(List(d, /*plus=*/true), IsOkAndHolds(Contains("g")));
   ASSERT_OK_AND_ASSIGN(InodeId g, Id("g", d));
-  EXPECT_THAT(cache::ListDirty(ctx_, /*mutations_only=*/true),
+  EXPECT_THAT(ListDirty(ctx_, /*mutations_only=*/true),
               IsOkAndHolds(Contains(g)));
 
   ASSERT_THAT(backing::SyncBacking(ctx_), IsOk());
   ASSERT_THAT(Dirty(), ::testing::IsEmpty());
   WriteFile(Path("d/h"));
-  ASSERT_THAT(cache::MarkDirComplete(ctx_, d, false), IsOk());
+  ASSERT_THAT(MarkDirComplete(ctx_, d, false), IsOk());
   ASSERT_THAT(List(d, /*plus=*/true), IsOkAndHolds(Contains("h")));
   ASSERT_OK_AND_ASSIGN(InodeId h, Id("h", d));
-  EXPECT_THAT(cache::ListDirty(ctx_), IsOkAndHolds(Not(Contains(h))));
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(Not(Contains(h))));
 }
 
 // A crash during recovery (steps 12.6, 12.6b): recovery may stop anywhere
@@ -8558,10 +8533,10 @@ TEST_F(DirCacheFSTest, CrashDuringRecoveryRecoversAgain) {
   Start();
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(cache::IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
+  ASSERT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(true));
   {
-    ASSERT_OK_AND_ASSIGN(cache::Mutation phase1,
-                         cache::BeginRemove(ctx_, kRootInode, "f", f));
+    ASSERT_OK_AND_ASSIGN(Mutation phase1,
+                         BeginRemove(ctx_, kRootInode, "f", f));
     phase1.End();  // In memory only: the database keeps phase 1 alone.
   }
   ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), Path("f"), 0), IsOk());
@@ -8570,22 +8545,22 @@ TEST_F(DirCacheFSTest, CrashDuringRecoveryRecoversAgain) {
 #ifdef DCFS_CRASH_DURING_RECOVERY
   // The daemon dies in RecoverDirty: nothing of it was recorded.
   ASSERT_FALSE(Restart("boot").ok());
-  EXPECT_THAT(cache::ListDirty(ctx_), IsOkAndHolds(Contains(kRootInode)));
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(Contains(kRootInode)));
   // The next start's probe of the file's row fails: the row stays, its
   // attributes unknown, and dirty, for the next start.
   ASSERT_THAT(Restart("boot"), IsOk());
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_FALSE(attr.valid);
-  EXPECT_THAT(cache::ListDirty(ctx_), IsOkAndHolds(Contains(f)));
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(Contains(f)));
 #endif
   ASSERT_THAT(Restart("boot"), IsOk());
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
+  EXPECT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(cache::IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
-  EXPECT_THAT(cache::Lookup(ctx_, kRootInode, "g"),
+  EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "g"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   // Still dirty until a sync point: the unlink may not be durable yet.
-  EXPECT_THAT(cache::ListDirty(ctx_),
+  EXPECT_THAT(ListDirty(ctx_),
               IsOkAndHolds(::testing::IsSupersetOf({kRootInode, f})));
   // Meanwhile the cache answers from the backing filesystem. (Through
   // ctx_, given the memory the last start's process had: Restart's Context
@@ -8596,11 +8571,11 @@ TEST_F(DirCacheFSTest, CrashDuringRecoveryRecoversAgain) {
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
   EXPECT_THAT(backing::LookupOrPopulate(ctx_, kRootInode, "g"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kFound)));
-  EXPECT_THAT(cache::ListDirty(ctx_),
+  EXPECT_THAT(ListDirty(ctx_),
               IsOkAndHolds(::testing::IsSupersetOf({kRootInode, f})));
   // The first sync point (syncfs, then ClearDirty) takes them out.
   ASSERT_THAT(backing::SyncBacking(ctx_), IsOk());
-  EXPECT_THAT(cache::ListDirty(ctx_), IsOkAndHolds(::testing::IsEmpty()));
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(::testing::IsEmpty()));
 }
 
 // DESTROY while an unlinked file is still open for reading (SIGTERM, a
@@ -8618,13 +8593,13 @@ TEST_F(DirCacheFSTest, CleanStartSweepsTheRowOfAFileOpenAtDestroy) {
   auto [open, fh] = Open(f, O_RDONLY);
   ASSERT_EQ(open.error, 0);
   ASSERT_EQ(Unlink(kRootInode, "f").error, 0);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   ASSERT_EQ(attr.st.st_nlink, 0u);
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   ASSERT_THAT(backing::FinishRun(ctx_), IsOk());
   ASSERT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
   ASSERT_THAT(backing::StartRun(ctx_, "boot"), IsOk());
-  EXPECT_THAT(cache::GetAttr(ctx_, f).status(),
+  EXPECT_THAT(GetAttr(ctx_, f).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -8648,7 +8623,7 @@ TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingWentReadOnly) {
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
   StatvfsReadOnly() = false;
   EXPECT_THAT(backing::SyncBacking(ctx_), IsOk());
-  EXPECT_THAT(cache::ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
 }
 
 // A source read-only at the start but remounted read-write during the run
@@ -8673,7 +8648,7 @@ TEST_F(DirCacheFSTest, SyncPointOfASourceReadOnlyFromTheStartClears) {
   ctx_.source_read_only_at_start = true;
   StatvfsReadOnly() = true;
   EXPECT_THAT(backing::SyncBacking(ctx_), IsOk());
-  EXPECT_THAT(cache::ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
 }
 
 // An ext4 that stopped (FS_IOC_SHUTDOWN, or its own error under
@@ -8699,7 +8674,7 @@ TEST_F(DirCacheFSTest, SyncPointKeepsTheDirtySetIfTheBackingFailsFsync) {
   EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
   FsyncFailsFor() = 0;
   EXPECT_THAT(backing::SyncBacking(ctx_), IsOk());
-  EXPECT_THAT(cache::ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
 }
 
 // A source read-only from the start is not fsynced at a sync point: it has
@@ -8716,7 +8691,7 @@ TEST_F(DirCacheFSTest, SyncPointOfASourceReadOnlyFromTheStartDoesNotFsyncIt) {
                        backing::Fstatat(DirFd::Cwd(), source_));
   FsyncFailsFor() = source.st_ino;
   EXPECT_THAT(backing::SyncBacking(ctx_), IsOk());
-  EXPECT_THAT(cache::ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
+  EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(testing::IsEmpty()));
 }
 
 // An O_TMPFILE file left open by a crash: the next start (unclean) sweeps
@@ -8730,7 +8705,7 @@ TEST_F(DirCacheFSTest, TmpfileRowGoesAtTheStartAfterACrash) {
   Created tmp = Tmpfile(kRootInode, O_RDWR);
   ASSERT_EQ(tmp.reply.error, 0);
   ASSERT_THAT(backing::StartRun(ctx_, "boot"), IsOk());
-  EXPECT_THAT(cache::GetAttr(ctx_, tmp.id).status(),
+  EXPECT_THAT(GetAttr(ctx_, tmp.id).status(),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -8773,7 +8748,7 @@ TEST_F(DirCacheFSDeathTest, TransactionOpenAtABackingSyscall) {
   ASSERT_EQ(lookup.error, 0);
   const InodeId f = static_cast<InodeId>(entry.nodeid);
   // Its GETATTR must reach the backing file (open_by_handle_at).
-  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
   EXPECT_DEATH(
       {
         ASSERT_THAT(db_.Exec("BEGIN"), IsOk());
@@ -8791,7 +8766,7 @@ TEST_F(DirCacheFSDeathTest, StatementMidStepAtABackingSyscall) {
   auto [lookup, entry] = Lookup(kRootInode, "f");
   ASSERT_EQ(lookup.error, 0);
   const InodeId f = static_cast<InodeId>(entry.nodeid);
-  ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, f), IsOk());
   EXPECT_DEATH(
       {
         // A read cursor part way through its rows holds a read transaction.
@@ -8837,7 +8812,7 @@ class NoPhase1RefusalDeathTest : public DirCacheFSDeathTest {
     Start();
     ASSERT_OK_AND_ASSIGN(d_, Id("d"));
     ASSERT_THAT(Id("a", d_), IsOk());  // Populates d.
-    ASSERT_THAT(cache::UnlinkDentry(ctx_, d_, "a"), IsOk());
+    ASSERT_THAT(UnlinkDentry(ctx_, d_, "a"), IsOk());
   }
 
   std::string Changed(std::string_view op) const {
@@ -8887,8 +8862,7 @@ TEST_F(NoPhase1RefusalDeathTest, EntriesChangingAtAnUnlinksPhase1) {
   ASSERT_THAT(Id("a"), IsOk());
   ExpectViolation(
       [this] {
-        absl::StatusOr<cache::Mutation> other =
-            cache::BeginCreate(ctx_, kRootInode, "x");
+        absl::StatusOr<Mutation> other = BeginCreate(ctx_, kRootInode, "x");
         ASSERT_THAT(other, IsOk());
         Unlink(kRootInode, "a");
       },
@@ -8901,8 +8875,7 @@ TEST_F(NoPhase1RefusalDeathTest, EntriesChangingAtARenamesPhase1) {
   ASSERT_THAT(Id("a"), IsOk());
   ExpectViolation(
       [this] {
-        absl::StatusOr<cache::Mutation> other =
-            cache::BeginCreate(ctx_, kRootInode, "x");
+        absl::StatusOr<Mutation> other = BeginCreate(ctx_, kRootInode, "x");
         ASSERT_THAT(other, IsOk());
         Rename(kRootInode, "a", kRootInode, "b");
       },
@@ -8952,7 +8925,7 @@ TEST_F(DirCacheFSDeathTest, AFillInsertsAnUnmarkedRowUnderAMarkedDirectory) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   ASSERT_THAT(Dirty(), Not(Contains(f)));
   const InodeId root[] = {kRootInode};
-  ASSERT_THAT(cache::MarkDirty(ctx_, root), IsOk());
+  ASSERT_THAT(MarkDirty(ctx_, root), IsOk());
   EXPECT_DEATH(
       ctx_.events->ChildRowRecorded(ctx_, kRootInode, f,
                                     /*filled=*/true, /*created=*/true),
@@ -9275,7 +9248,7 @@ TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
       FileDescriptor dir,
       backing::Openat(DirFd::Cwd(), Path("."), O_RDONLY | O_DIRECTORY));
   CostCounter killed(dir, "cost-counters");
-  events::Request request{.op = events::Op::kLookup};
+  ProtocolRequest request{.op = Op::kLookup};
   killed.CheckRequestBegin(ctx_, *Book(), request);
   killed.SqliteStep("SELECT 1");
   killed.SqliteTransaction(/*durable=*/true);
@@ -9303,23 +9276,22 @@ TEST_F(DirCacheFSTest, CostCounterValuesHaveNoLeadingZero) {
   EXPECT_THAT(empty, HasSubstr("request.LOOKUP 0\n"));
   EXPECT_THAT(empty, HasSubstr("request.FORGET 0\n"));
   EXPECT_THAT(empty, HasSubstr("steps 0\n"));
-  events::Request request{.op = events::Op::kLookup};
+  ProtocolRequest request{.op = Op::kLookup};
   constexpr int kRequests = 12;
   for (int i = 0; i < kRequests; ++i) {
     counter.CheckRequestBegin(ctx_, *Book(), request);
     counter.SqliteStep("SELECT 1");
   }
-  request.op = events::Op::kReaddirplus;
+  request.op = Op::kReaddirplus;
   counter.CheckRequestBegin(ctx_, *Book(), request);
   std::string later = counter.Text();
   EXPECT_THAT(later, HasSubstr("request.LOOKUP 12\n"));
   EXPECT_THAT(later, HasSubstr("request.READDIRPLUS 1\n"));
   EXPECT_THAT(later, HasSubstr("steps 12\n"));
   // Every opcode up to the sentinel has its line.
-  for (int op = 0; op < static_cast<int>(events::Op::kCount); ++op) {
-    EXPECT_THAT(empty,
-                HasSubstr(absl::StrCat(
-                    "request.", OpName(static_cast<events::Op>(op)), " 0\n")));
+  for (int op = 0; op < static_cast<int>(Op::kCount); ++op) {
+    EXPECT_THAT(empty, HasSubstr(absl::StrCat(
+                           "request.", OpName(static_cast<Op>(op)), " 0\n")));
   }
   for (std::string_view line : absl::StrSplit(later, '\n', absl::SkipEmpty())) {
     size_t space = line.rfind(' ');
@@ -9409,8 +9381,8 @@ TEST_F(DirCacheFSTest, CostCounterEndedCountsCompletedRequests) {
 
 // The sentinel of the enum has no name.
 TEST(OpNameTest, TheSentinelHasNoName) {
-  EXPECT_EQ(OpName(events::Op::kCount), "?");
-  EXPECT_EQ(OpName(events::Op::kLookup), "LOOKUP");
+  EXPECT_EQ(OpName(Op::kCount), "?");
+  EXPECT_EQ(OpName(Op::kLookup), "LOOKUP");
 }
 
 // A daemon's file is named by its pid and the process's own start time (field
@@ -10083,9 +10055,9 @@ TEST_F(DirCacheFSTest, ReleaseOfAnUnlinkedFileWhoseRowCannotBeDeletedWarns) {
   EXPECT_THAT(capture.lines,
               ElementsAre(HasSubstr("Release: could not delete the row of "
                                     "unlinked inode")));
-  EXPECT_THAT(cache::GetAttr(ctx_, f), IsOk());  // Left for next time.
+  EXPECT_THAT(GetAttr(ctx_, f), IsOk());  // Left for next time.
   // Leave the cache as the checker expects it.
-  ASSERT_THAT(cache::DeleteInode(ctx_, f), IsOk());
+  ASSERT_THAT(DeleteInode(ctx_, f), IsOk());
 }
 
 // A copy_file_range's phase 3 reads the destination's attributes with its
@@ -11373,15 +11345,15 @@ class PoisonedBackingTest : public DirCacheFSTest {
     // The dirty mark was committed: the dead daemon's database has it.
     ASSERT_NO_FATAL_FAILURE(OpenCache());
     ASSERT_OK_AND_ASSIGN(LookupResult pub,
-                         cache::Lookup(ctx_, kRootInode, "pub"));
+                         CachedLookup(ctx_, kRootInode, "pub"));
     ASSERT_EQ(pub.kind, LookupResult::Kind::kFound);
     EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
     EXPECT_THAT(Dirty(), Contains(pub.id));
-    EXPECT_THAT(cache::ChildrenComplete(ctx_, pub.id), IsOkAndHolds(true));
+    EXPECT_THAT(ChildrenComplete(ctx_, pub.id), IsOkAndHolds(true));
 
     // The next start recovers it: pub's listing is to be read again.
     ASSERT_THAT(Restart("boot"), IsOk());
-    EXPECT_THAT(cache::ChildrenComplete(ctx_, pub.id), IsOkAndHolds(false));
+    EXPECT_THAT(ChildrenComplete(ctx_, pub.id), IsOkAndHolds(false));
   }
 };
 
@@ -11475,7 +11447,6 @@ TEST_F(DirCacheFSTest, ReleaseReportsWhetherTheOpenCouldWrite) {
   ASSERT_EQ(again.error, 0);
   EXPECT_EQ(Release(f, again_fh).error, 0);  // the last, writable
   ctx_.events = &NoProtocolEvents();
-  using events::LifetimeStep;
   std::vector<uint64_t> released;
   for (const auto &[step, arg] : steps.steps) {
     if (step == LifetimeStep::kReleased) released.push_back(arg);
@@ -11608,7 +11579,7 @@ TEST_F(DirCacheFSTest, AQuietPhase3WhoseStatxFailsRepliesFromAFreshRead) {
   auto [reply, attr] = set_size(1);
   observers_->Remove(&xattr_reads);
   EXPECT_EQ(xattr_reads.count, 0) << "phase 3 read an xattr back";
-  EXPECT_THAT(cache::GetXattr(ctx_, f, "security.capability"),
+  EXPECT_THAT(GetXattr(ctx_, f, "security.capability"),
               StatusIs(absl::StatusCode::kNotFound))
       << "the absent capability was not kept";
   EXPECT_EQ(reply.error, 0);
@@ -11639,7 +11610,7 @@ TEST_F(DirCacheFSTest, AnUnchangedWrittenFilesLastForgetMarksNothingDirty) {
   EXPECT_THAT(capture.lines, testing::IsEmpty())
       << absl::StrJoin(capture.lines, "\n");
   EXPECT_THAT(Dirty(), Not(Contains(f)));
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
   EXPECT_TRUE(attr.valid);
 }
 
@@ -11668,11 +11639,11 @@ TEST_F(DirCacheFSTest, ForgetReconciliationsAreQuiet) {
     EXPECT_THAT(capture.lines, testing::IsEmpty())
         << absl::StrJoin(capture.lines, "\n");
   }
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, ids[0]));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, ids[0]));
   EXPECT_EQ(attr.st.st_size, 6);
 
   // g's row went: "gone already", not worth a warning.
-  ASSERT_THAT(cache::DeleteInode(ctx_, ids[1]), IsOk());
+  ASSERT_THAT(DeleteInode(ctx_, ids[1]), IsOk());
   {
     WarningCapture capture;
     Forget(ids[1], 1);
@@ -11878,12 +11849,12 @@ TEST_F(DirCacheFSTest, SetxattrRecordsWhatTheBackingFilesystemStored) {
   WriteFile(Path("f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr before, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr before, GetAttr(ctx_, f));
   ASSERT_TRUE(before.valid);
   ASSERT_EQ(Setxattr(f, "user.k", "v").error, 0);
-  EXPECT_THAT(cache::GetXattr(ctx_, f, "user.k"),
+  EXPECT_THAT(GetXattr(ctx_, f, "user.k"),
               IsOkAndHolds(testing::Optional(std::string("v"))));
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr after, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, f));
   EXPECT_TRUE(after.valid);
   EXPECT_THAT(Dirty(), Contains(f));  // Until a sync point covers it.
 }
@@ -11898,12 +11869,12 @@ TEST_F(DirCacheFSTest, GetxattrOfAnUnknownValueFillsTheCacheAndAnswersFromIt) {
   ASSERT_THAT(backing::Setxattr(Path("f"), "user.k", v, 0), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(cache::ForgetXattr(ctx_, f, "user.k"), IsOk());
+  ASSERT_THAT(ForgetXattr(ctx_, f, "user.k"), IsOk());
 
   Calls() = XattrCalls();
   EXPECT_EQ(Getxattr(f, "user.k", 1).error, -ERANGE);
   EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 2u));
-  EXPECT_THAT(cache::GetXattr(ctx_, f, "user.k"),
+  EXPECT_THAT(GetXattr(ctx_, f, "user.k"),
               IsOkAndHolds(::testing::Optional(std::string("vw"))));
   Calls() = XattrCalls();
   EXPECT_EQ(XattrSizeIn(Getxattr(f, "user.k")), 2u);
@@ -11925,7 +11896,7 @@ TEST_F(DirCacheFSTest, GetxattrWhoseRefreshRacesPassesTheClientThrough) {
   }
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(cache::ForgetXattr(ctx_, f, "user.k"), IsOk());
+  ASSERT_THAT(ForgetXattr(ctx_, f, "user.k"), IsOk());
   GetxattrSizedHook() = [&] {
     EXPECT_THAT(backing::Setxattr(Path("f"), "user.k", grown, 0), IsOk());
   };
@@ -11935,7 +11906,7 @@ TEST_F(DirCacheFSTest, GetxattrWhoseRefreshRacesPassesTheClientThrough) {
   EXPECT_FALSE(GetxattrSizedHook()) << "the hook did not run";
   // The refresh's sizing and read, then the client's request once.
   EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 1u, 1u));
-  EXPECT_THAT(cache::GetXattr(ctx_, f, "user.k"),
+  EXPECT_THAT(GetXattr(ctx_, f, "user.k"),
               IsOkAndHolds(::testing::Eq(std::nullopt)));
 
   // The backing alone, the same sequence.
@@ -11957,13 +11928,13 @@ TEST_F(DirCacheFSTest, ListxattrOfAnUnknownSetFillsTheCacheAndAnswersFromIt) {
   ASSERT_THAT(backing::Setxattr(Path("f"), "user.a", v, 0), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(cache::MarkXattrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
 
   Calls() = XattrCalls();
   std::string_view names("user.a\0", sizeof("user.a"));
   EXPECT_EQ(Listxattr(f, names.size() - 1).error, -ERANGE);
   EXPECT_THAT(Calls().listxattr, ElementsAre(0u, names.size()));
-  EXPECT_THAT(cache::ListXattrs(ctx_, f),
+  EXPECT_THAT(ListXattrs(ctx_, f),
               IsOkAndHolds(::testing::Optional(ElementsAre("user.a"))));
   Calls() = XattrCalls();
   EXPECT_EQ(XattrSizeIn(Listxattr(f)), names.size());
@@ -11986,7 +11957,7 @@ TEST_F(DirCacheFSTest, ListxattrWhoseRefreshRacesPassesTheClientThrough) {
   }
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(cache::MarkXattrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
   ListxattrSizedHook() = [&] {
     EXPECT_THAT(backing::Setxattr(Path("f"), "user.b", v, 0), IsOk());
   };
@@ -11998,8 +11969,7 @@ TEST_F(DirCacheFSTest, ListxattrWhoseRefreshRacesPassesTheClientThrough) {
   // The refresh's sizing and read, then the client's request once.
   EXPECT_THAT(Calls().listxattr, ElementsAre(0u, size, size));
   EXPECT_THAT(Calls().getxattr, ::testing::IsEmpty());
-  EXPECT_THAT(cache::ListXattrs(ctx_, f),
-              IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 
   // The backing alone, the same sequence.
   std::string native = Path("native");
@@ -12063,7 +12033,7 @@ TEST_F(DirCacheFSTest, ACachedListingLeavesOutTrustedNamesAsTheBackingDoes) {
   constexpr size_t kUser = sizeof("user.a");
   // The cache knows the set (the lookup read it).
   ASSERT_THAT(
-      cache::ListXattrs(ctx_, f),
+      ListXattrs(ctx_, f),
       IsOkAndHolds(::testing::Optional(ElementsAre("trusted.a", "user.a"))));
 
   Calls() = XattrCalls();
@@ -12077,12 +12047,12 @@ TEST_F(DirCacheFSTest, ACachedListingLeavesOutTrustedNamesAsTheBackingDoes) {
   EXPECT_THAT(Calls().listxattr, IsEmpty());
 
   // Unknown: the refresh (its sizing and read, as root), then the cache.
-  ASSERT_THAT(cache::MarkXattrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
   Calls() = XattrCalls();
   EXPECT_EQ(XattrSizeIn(Listxattr(f, 0, kCaller)), kUser);
   EXPECT_THAT(Calls().listxattr, ElementsAre(0u, kBoth));
   EXPECT_THAT(
-      cache::ListXattrs(ctx_, f),
+      ListXattrs(ctx_, f),
       IsOkAndHolds(::testing::Optional(ElementsAre("trusted.a", "user.a"))));
 
   // A type that lists trusted.* to anyone: the cache's whole set.
@@ -12133,10 +12103,9 @@ TEST_F(DirCacheFSTest, ALookupWhoseValueGrowsWhileItIsReadLeavesXattrsUnknown) {
   // One sizing and one read, the last of them ERANGE: no second sizing.
   EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 1u));
   InodeId f = static_cast<InodeId>(entry.nodeid);
-  EXPECT_THAT(cache::GetXattr(ctx_, f, "user.k"),
+  EXPECT_THAT(GetXattr(ctx_, f, "user.k"),
               IsOkAndHolds(::testing::Eq(std::nullopt)));
-  EXPECT_THAT(cache::ListXattrs(ctx_, f),
-              IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_EQ(XattrSizeIn(Getxattr(f, "user.k")), 2u);
 }
 
@@ -12155,8 +12124,7 @@ TEST_F(DirCacheFSTest, ALookupWhoseListGrowsWhileItIsReadLeavesXattrsUnknown) {
   EXPECT_FALSE(ListxattrSizedHook()) << "the hook did not run";
   EXPECT_THAT(Calls().listxattr, ElementsAre(0u, sizeof("user.a")));
   InodeId f = static_cast<InodeId>(entry.nodeid);
-  EXPECT_THAT(cache::ListXattrs(ctx_, f),
-              IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_EQ(XattrSizeIn(Listxattr(f)), 2 * sizeof("user.a"));
 }
 
@@ -12184,7 +12152,7 @@ TEST_F(DirCacheFSTest, GetxattrWhoseRefreshRacesFitsABigEnoughBuffer) {
   ASSERT_THAT(backing::Setxattr(Path("f"), "user.k", small, 0), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(cache::ForgetXattr(ctx_, f, "user.k"), IsOk());
+  ASSERT_THAT(ForgetXattr(ctx_, f, "user.k"), IsOk());
   GetxattrSizedHook() = [&] {
     EXPECT_THAT(backing::Setxattr(Path("f"), "user.k", grown, 0), IsOk());
   };
@@ -12195,7 +12163,7 @@ TEST_F(DirCacheFSTest, GetxattrWhoseRefreshRacesFitsABigEnoughBuffer) {
   EXPECT_EQ(reply.error, 0);
   EXPECT_EQ(reply.payload, "vv");
   EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 1u, kRoomyXattrBuffer));
-  EXPECT_THAT(cache::GetXattr(ctx_, f, "user.k"),
+  EXPECT_THAT(GetXattr(ctx_, f, "user.k"),
               IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
 
@@ -12208,7 +12176,7 @@ TEST_F(DirCacheFSTest, GetxattrWhoseRefreshRacesAnswersALengthRequest) {
   ASSERT_THAT(backing::Setxattr(Path("f"), "user.k", small, 0), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(cache::ForgetXattr(ctx_, f, "user.k"), IsOk());
+  ASSERT_THAT(ForgetXattr(ctx_, f, "user.k"), IsOk());
   GetxattrSizedHook() = [&] {
     EXPECT_THAT(backing::Setxattr(Path("f"), "user.k", grown, 0), IsOk());
   };
@@ -12227,7 +12195,7 @@ TEST_F(DirCacheFSTest, ListxattrWhoseRefreshRacesFitsABigEnoughBuffer) {
   ASSERT_THAT(backing::Setxattr(Path("f"), "user.a", v, 0), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(cache::MarkXattrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
   ListxattrSizedHook() = [&] {
     EXPECT_THAT(backing::Setxattr(Path("f"), "user.b", v, 0), IsOk());
   };
@@ -12240,8 +12208,7 @@ TEST_F(DirCacheFSTest, ListxattrWhoseRefreshRacesFitsABigEnoughBuffer) {
               UnorderedElementsAre("user.a", "user.b"));
   EXPECT_THAT(Calls().listxattr,
               ElementsAre(0u, sizeof("user.a"), kRoomyXattrBuffer));
-  EXPECT_THAT(cache::ListXattrs(ctx_, f),
-              IsOkAndHolds(::testing::Eq(std::nullopt)));
+  EXPECT_THAT(ListXattrs(ctx_, f), IsOkAndHolds(::testing::Eq(std::nullopt)));
 }
 
 // And a request for the length gets the length of both names.
@@ -12251,7 +12218,7 @@ TEST_F(DirCacheFSTest, ListxattrWhoseRefreshRacesAnswersALengthRequest) {
   ASSERT_THAT(backing::Setxattr(Path("f"), "user.a", v, 0), IsOk());
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
-  ASSERT_THAT(cache::MarkXattrsUnknown(ctx_, f), IsOk());
+  ASSERT_THAT(MarkXattrsUnknown(ctx_, f), IsOk());
   ListxattrSizedHook() = [&] {
     EXPECT_THAT(backing::Setxattr(Path("f"), "user.b", v, 0), IsOk());
   };
@@ -12303,9 +12270,9 @@ TEST_F(DirCacheFSTest, ALinkWhoseValueGrowsWhileItIsReadLeavesXattrsUnknown) {
   EXPECT_FALSE(GetxattrSizedHook()) << "the hook did not run";
   // One sizing and one read, the last of them ERANGE: no second sizing.
   EXPECT_THAT(Calls().getxattr, ElementsAre(0u, 1u));
-  EXPECT_THAT(cache::GetXattr(ctx_, tmp.id, "user.k"),
+  EXPECT_THAT(GetXattr(ctx_, tmp.id, "user.k"),
               IsOkAndHolds(::testing::Eq(std::nullopt)));
-  EXPECT_THAT(cache::ListXattrs(ctx_, tmp.id),
+  EXPECT_THAT(ListXattrs(ctx_, tmp.id),
               IsOkAndHolds(::testing::Eq(std::nullopt)));
   Reply value = Getxattr(tmp.id, "user.k", kRoomyXattrBuffer);
   EXPECT_EQ(value.error, 0);
@@ -12351,7 +12318,7 @@ TEST_F(DirCacheFSTest, ACreateWhoseInheritedXattrsGrowLeavesThemUnknown) {
   // One sizing, and one read of the inherited name: ERANGE once the hook ran.
   EXPECT_THAT(Calls().listxattr,
               ElementsAre(0u, sizeof("system.posix_acl_access")));
-  EXPECT_THAT(cache::ListXattrs(ctx_, created.id),
+  EXPECT_THAT(ListXattrs(ctx_, created.id),
               IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_THAT(XattrNamesIn(Listxattr(created.id, kRoomyXattrBuffer).payload),
               UnorderedElementsAre("system.posix_acl_access", "user.b"));
@@ -12371,7 +12338,7 @@ TEST_F(DirCacheFSTest, SetxattrWhoseReadBackGrowsLeavesTheNameUnknown) {
   };
   EXPECT_EQ(Setxattr(f, "user.k", "v").error, 0);
   EXPECT_FALSE(GetxattrSizedHook()) << "the hook did not run";
-  EXPECT_THAT(cache::GetXattr(ctx_, f, "user.k"),
+  EXPECT_THAT(GetXattr(ctx_, f, "user.k"),
               IsOkAndHolds(::testing::Eq(std::nullopt)));
   EXPECT_EQ(XattrSizeIn(Getxattr(f, "user.k")), 3u);
 }
@@ -12450,7 +12417,7 @@ TEST_F(DirCacheFSTest, InterruptedLookupRepliesEintrWithoutTheBacking) {
   EXPECT_EQ(Lookup(d, "f").first.error, -EINTR);
   EXPECT_EQ(*probes, 0);
   EXPECT_EQ(opens, 0);
-  EXPECT_THAT(cache::ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
   EXPECT_FALSE(ctx_.db.InTransaction());
   interrupts.at = 0;
   EXPECT_EQ(Lookup(d, "f").first.error, 0);
@@ -12478,7 +12445,7 @@ TEST_F(DirCacheFSTest, InterruptedPopulationRecordsNothing) {
   EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
   EXPECT_GT(*probes, 0);
   EXPECT_LT(*probes, kNames);
-  EXPECT_THAT(cache::ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
   EXPECT_EQ(Cached(d, "f0").first, LookupResult::Kind::kUnknown);
   EXPECT_TRUE(ctx_.fills.inflight.empty());
   EXPECT_FALSE(ctx_.db.InTransaction());
@@ -12486,7 +12453,7 @@ TEST_F(DirCacheFSTest, InterruptedPopulationRecordsNothing) {
   absl::StatusOr<std::vector<std::string>> names = List(d, false);
   ASSERT_THAT(names, IsOk());
   EXPECT_EQ(names->size(), static_cast<size_t>(kNames + 2));
-  EXPECT_THAT(cache::ChildrenComplete(ctx_, d), IsOkAndHolds(true));
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(true));
   ctx_.interrupts = &NoInterrupts();
 }
 
@@ -12504,7 +12471,7 @@ TEST_F(DirCacheFSTest, InterruptedPopulationIsTraced) {
   StartTrace();
   interrupts.at = 1;
   EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
-  EXPECT_THAT(cache::ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
   interrupts.at = 0;
   EXPECT_THAT(List(d, false), IsOkAndHolds(::testing::SizeIs(5)));
   ctx_.interrupts = &NoInterrupts();
@@ -12579,7 +12546,7 @@ TEST_F(DirCacheFSTest, ReaddirOfAnUncachedEmptyDirectoryIsInterruptible) {
   EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
   observers_->Remove(&opens);
   EXPECT_EQ(opens.count, 0);
-  EXPECT_THAT(cache::ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
   interrupts.at = 0;
   EXPECT_THAT(List(d, false), IsOkAndHolds(::testing::SizeIs(2)));
   ctx_.interrupts = &NoInterrupts();
@@ -12609,7 +12576,7 @@ TEST_F(DirCacheFSTest, ListingIsInterruptedBetweenItsReads) {
   EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
   EXPECT_EQ(listing_reads.count, 1);
   EXPECT_EQ(*probes, 0);
-  EXPECT_THAT(cache::ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
   EXPECT_FALSE(ctx_.db.InTransaction());
   // Not interrupted, the same listing takes three (the last finds the
   // end).
@@ -12642,7 +12609,7 @@ TEST_F(DirCacheFSTest, GetattrIsInterruptedBeforeItsRefresh) {
   EXPECT_EQ(Getattr(d).first.error, -EINTR);
   observers_->Remove(&opens);
   EXPECT_EQ(opens.count, 0);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, d));
+  ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, d));
   EXPECT_FALSE(attr.valid);
   interrupts.at = 0;
   EXPECT_EQ(Getattr(d).first.error, 0);
@@ -12696,9 +12663,9 @@ TEST_F(DirCacheFSTest, ReaddirplusRefreshesItsFirstEntryAndStopsAtALaterOne) {
   StartTrace();
   interrupts.checkpoints = 0;
   EXPECT_THAT(List(d, true), IsOkAndHolds(::testing::ElementsAre(".", "..")));
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr d_attr, cache::GetAttr(ctx_, d));
+  ASSERT_OK_AND_ASSIGN(CachedAttr d_attr, GetAttr(ctx_, d));
   EXPECT_TRUE(d_attr.valid);
-  ASSERT_OK_AND_ASSIGN(cache::CachedAttr f_attr, cache::GetAttr(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(CachedAttr f_attr, GetAttr(ctx_, f));
   EXPECT_FALSE(f_attr.valid);
   interrupts.at = 0;
   EXPECT_THAT(List(d, true),
@@ -12917,7 +12884,7 @@ TEST_F(DirCacheFSTest, ForgedFuseInterruptStopsAPopulation) {
   const uint64_t readdir = NextUnique();
   NameToHandleHook() = [&] { QueueInterrupt(readdir); };
   EXPECT_EQ(ErrnoOf(List(d, false).status()), EINTR);
-  EXPECT_THAT(cache::ChildrenComplete(ctx_, d), IsOkAndHolds(false));
+  EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
   EXPECT_TRUE(KernelReadsEmpty());
   // Not interrupted: served.
   EXPECT_THAT(List(d, false), IsOk());
@@ -13450,7 +13417,7 @@ TEST_P(CheckpointTest, InterruptedAtItsFirstCheckpoint) {
   EXPECT_FALSE(ctx_.db.InTransaction());
   // Phase 1's records stay unknown and dirty.
   if (c.attrs_unknown) {
-    ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, f));
+    ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, f));
     EXPECT_FALSE(attr.valid);
     EXPECT_THAT(Dirty(), Contains(f));
   }
@@ -14324,7 +14291,7 @@ class SlopeRun : public DirCacheFSTest {
 // fewest statements: one statement for a getattr, two for a cached lookup.
 // A request reads a row once and passes it on: the source device is read
 // once per run (Context::source_device), a row's attributes and handle in
-// one statement (cache::GetAttrAndHandle), and a create's parent device is
+// one statement (GetAttrAndHandle), and a create's parent device is
 // not read again after the create (backing::RecordNewChild).
 //
 // The steps of a cold lookup's listing: one more per listing since step

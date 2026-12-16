@@ -60,7 +60,6 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
-using cache::InodeId;
 using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::HasSubstr;
@@ -117,14 +116,13 @@ class TraceRecorderTest : public ::testing::Test {
   // A row for a backing object, with a handle derived from `ino`.
   absl::StatusOr<InodeId> Make(uint64_t ino, mode_t mode) {
     std::string bytes = absl::StrCat("h", ino);
-    ASSIGN_OR_RETURN(
-        cache::UpsertResult row,
-        cache::UpsertInode(ctx_,
-                           FileHandle{.device = Source(),
-                                      .handle_type = 1,
-                                      .bytes = std::vector<uint8_t>(
-                                          bytes.begin(), bytes.end())},
-                           Stx(ino, mode), 0));
+    ASSIGN_OR_RETURN(UpsertResult row,
+                     UpsertInode(ctx_,
+                                 FileHandle{.device = Source(),
+                                            .handle_type = 1,
+                                            .bytes = std::vector<uint8_t>(
+                                                bytes.begin(), bytes.end())},
+                                 Stx(ino, mode), 0));
     return row.id;
   }
 
@@ -132,8 +130,8 @@ class TraceRecorderTest : public ::testing::Test {
   absl::StatusOr<InodeId> MakeDir(InodeId parent, std::string_view name,
                                   uint64_t ino) {
     ASSIGN_OR_RETURN(InodeId id, Make(ino, S_IFDIR | 0755));
-    RETURN_IF_ERROR(cache::LinkDentry(ctx_, parent, name, id));
-    RETURN_IF_ERROR(cache::MarkDirComplete(ctx_, id, false));
+    RETURN_IF_ERROR(LinkDentry(ctx_, parent, name, id));
+    RETURN_IF_ERROR(MarkDirComplete(ctx_, id, false));
     return id;
   }
 
@@ -152,9 +150,9 @@ class TraceRecorderTest : public ::testing::Test {
   // the recorder checks what changed.
   void Tick() {
     // chosen: an inode no test creates, so the request names no row.
-    constexpr events::Ino kNoRowIno = 999;
-    events::RequestScope scope(*ctx_.events, ctx_,
-                               {.op = events::Op::kStatfs, .ino = kNoRowIno});
+    constexpr Ino kNoRowIno = 999;
+    RequestScope scope(*ctx_.events, ctx_,
+                       {.op = Op::kStatfs, .ino = kNoRowIno});
   }
 
   // The lines of the trace file that start with `prefix`.
@@ -190,8 +188,8 @@ class TraceRecorderTest : public ::testing::Test {
   }
 
   // A FUSE request of file `id` that ends with `status`.
-  void FileRequest(events::Request request, absl::Status status) {
-    events::RequestScope scope(*ctx_.events, ctx_, request);
+  void FileRequest(ProtocolRequest request, absl::Status status) {
+    RequestScope scope(*ctx_.events, ctx_, request);
     scope.Finish(std::move(status)).IgnoreError();
   }
 
@@ -211,13 +209,13 @@ class TraceRecorderTest : public ::testing::Test {
 // model has no step for: the directories holding them are cut, and nothing
 // else is.
 TEST_F(TraceRecorderTest, ForgottenInodeCutsTheDirectoriesThatNamedIt) {
-  ASSERT_OK_AND_ASSIGN(InodeId d1, MakeDir(cache::kRootInode, "d1", 10));
-  ASSERT_OK_AND_ASSIGN(InodeId d2, MakeDir(cache::kRootInode, "d2", 11));
+  ASSERT_OK_AND_ASSIGN(InodeId d1, MakeDir(kRootInode, "d1", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d2, MakeDir(kRootInode, "d2", 11));
   ASSERT_OK_AND_ASSIGN(InodeId f, Make(20, S_IFREG | 0644));
-  ASSERT_THAT(cache::LinkDentry(ctx_, d1, "f", f), IsOk());
+  ASSERT_THAT(LinkDentry(ctx_, d1, "f", f), IsOk());
   StartTrace();
 
-  ASSERT_THAT(cache::InvalidateInode(ctx_, f), IsOk());
+  ASSERT_THAT(InvalidateInode(ctx_, f), IsOk());
   Tick();
   EXPECT_THAT(Lines(d1), Contains(AllOf(HasSubstr("\"ev\":\"cut\""),
                                         HasSubstr("invalidated: "))));
@@ -230,18 +228,18 @@ TEST_F(TraceRecorderTest, ForgottenInodeCutsTheDirectoriesThatNamedIt) {
 // then a change beyond the forgotten names is unexplained, in the
 // directory that named it and in any other.
 TEST_F(TraceRecorderTest, ForgottenInodeInATransactionHidesNothing) {
-  ASSERT_OK_AND_ASSIGN(InodeId d1, MakeDir(cache::kRootInode, "d1", 10));
-  ASSERT_OK_AND_ASSIGN(InodeId d2, MakeDir(cache::kRootInode, "d2", 11));
+  ASSERT_OK_AND_ASSIGN(InodeId d1, MakeDir(kRootInode, "d1", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d2, MakeDir(kRootInode, "d2", 11));
   ASSERT_OK_AND_ASSIGN(InodeId f, Make(20, S_IFREG | 0644));
   ASSERT_OK_AND_ASSIGN(InodeId g, Make(21, S_IFREG | 0644));
-  ASSERT_THAT(cache::LinkDentry(ctx_, d1, "f", f), IsOk());
+  ASSERT_THAT(LinkDentry(ctx_, d1, "f", f), IsOk());
   StartTrace();
 
   ASSERT_THAT(ctx_.db.Transaction([&]() -> absl::Status {
     // Writes no event explains, one in each directory.
-    RETURN_IF_ERROR(cache::LinkDentry(ctx_, d2, "x", g));
-    RETURN_IF_ERROR(cache::InvalidateInode(ctx_, f));
-    return cache::LinkDentry(ctx_, d1, "y", g);
+    RETURN_IF_ERROR(LinkDentry(ctx_, d2, "x", g));
+    RETURN_IF_ERROR(InvalidateInode(ctx_, f));
+    return LinkDentry(ctx_, d1, "y", g);
   }),
               IsOk());
   Tick();
@@ -258,16 +256,15 @@ TEST_F(TraceRecorderTest, ForgottenInodeInATransactionHidesNothing) {
 // ended since its snapshot: one that records after a mutation is
 // unexplained.
 TEST_F(TraceRecorderTest, SilentRefreshThatRecordsOverAMutationIsUnexplained) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
 
   recorder_->RefreshBegin(ctx_, d);  // Valid attributes: silent.
   {
     // A whole mkdir in d, inside the refresh (at its statx, say).
-    events::RequestScope request(
-        *ctx_.events, ctx_, {.op = events::Op::kMkdir, .ino = d, .name = "x"});
-    ASSERT_OK_AND_ASSIGN(cache::Mutation mutation,
-                         cache::BeginCreate(ctx_, d, "x"));
+    RequestScope request(*ctx_.events, ctx_,
+                         {.op = Op::kMkdir, .ino = d, .name = "x"});
+    ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginCreate(ctx_, d, "x"));
     ctx_.events->MutationSyscallStarting(ctx_);
     ctx_.events->MutationSyscall(ctx_, absl::OkStatus());
     mutation.End();
@@ -281,7 +278,7 @@ TEST_F(TraceRecorderTest, SilentRefreshThatRecordsOverAMutationIsUnexplained) {
 
 // The same refresh, with no mutation meanwhile: nothing to say.
 TEST_F(TraceRecorderTest, SilentRefreshWithNothingMeanwhileIsSilent) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
 
   recorder_->RefreshBegin(ctx_, d);
@@ -296,24 +293,23 @@ TEST_F(TraceRecorderTest, SilentRefreshWithNothingMeanwhileIsSilent) {
 // although a mutation of the child ran since the fill's snapshot is
 // unexplained (not a stutter over valid attributes).
 TEST_F(TraceRecorderTest, ChildRowFilledAgainstTheGuardIsUnexplained) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
 
-  const cache::FillSnapshot snapshot = cache::BeginFill(ctx_);
-  recorder_->PopulateStarted(ctx_, cache::kRootInode);  // The snapshot's event.
+  const FillSnapshot snapshot = BeginFill(ctx_);
+  recorder_->PopulateStarted(ctx_, kRootInode);  // The snapshot's event.
   {
-    events::RequestScope request(
-        *ctx_.events, ctx_, {.op = events::Op::kMkdir, .ino = d, .name = "x"});
-    ASSERT_OK_AND_ASSIGN(cache::Mutation mutation,
-                         cache::BeginCreate(ctx_, d, "x"));
+    RequestScope request(*ctx_.events, ctx_,
+                         {.op = Op::kMkdir, .ino = d, .name = "x"});
+    ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginCreate(ctx_, d, "x"));
     ctx_.events->MutationSyscallStarting(ctx_);
     ctx_.events->MutationSyscall(ctx_, absl::OkStatus());
     mutation.End();
   }
   // The root's listing records d's row as filled anyway.
-  recorder_->ChildRowRecorded(ctx_, cache::kRootInode, d, /*filled=*/true,
+  recorder_->ChildRowRecorded(ctx_, kRootInode, d, /*filled=*/true,
                               /*created=*/false);
-  recorder_->PopulateCommitted(ctx_, cache::kRootInode, snapshot.seq,
+  recorder_->PopulateCommitted(ctx_, kRootInode, snapshot.seq,
                                /*recorded=*/false);
   EXPECT_THAT(Lines(d),
               Contains(AllOf(HasSubstr("\"ev\":\"unexplained\""),
@@ -321,29 +317,28 @@ TEST_F(TraceRecorderTest, ChildRowFilledAgainstTheGuardIsUnexplained) {
 }
 
 // The guard check uses the recorder's own record of d's mutations since
-// the fill's snapshot event, not cache::CanFill with the snapshot the code
+// the fill's snapshot event, not CanFill with the snapshot the code
 // reports: a snapshot taken too late (after the mutation) would make
 // CanFill agree with a fill that the model's whole getattr, snapshotted at
 // the event, does not allow.
 TEST_F(TraceRecorderTest, ChildRowFilledWithALateSnapshotIsUnexplained) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
 
-  recorder_->PopulateStarted(ctx_, cache::kRootInode);  // The snapshot's event.
+  recorder_->PopulateStarted(ctx_, kRootInode);  // The snapshot's event.
   {
-    events::RequestScope request(
-        *ctx_.events, ctx_, {.op = events::Op::kMkdir, .ino = d, .name = "x"});
-    ASSERT_OK_AND_ASSIGN(cache::Mutation mutation,
-                         cache::BeginCreate(ctx_, d, "x"));
+    RequestScope request(*ctx_.events, ctx_,
+                         {.op = Op::kMkdir, .ino = d, .name = "x"});
+    ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginCreate(ctx_, d, "x"));
     ctx_.events->MutationSyscallStarting(ctx_);
     ctx_.events->MutationSyscall(ctx_, absl::OkStatus());
     mutation.End();
   }
   // The code's snapshot, taken only now.
-  const cache::FillSnapshot late = cache::BeginFill(ctx_);
-  recorder_->ChildRowRecorded(ctx_, cache::kRootInode, d, /*filled=*/true,
+  const FillSnapshot late = BeginFill(ctx_);
+  recorder_->ChildRowRecorded(ctx_, kRootInode, d, /*filled=*/true,
                               /*created=*/false);
-  recorder_->PopulateCommitted(ctx_, cache::kRootInode, late.seq,
+  recorder_->PopulateCommitted(ctx_, kRootInode, late.seq,
                                /*recorded=*/false);
   EXPECT_THAT(Lines(d),
               Contains(AllOf(HasSubstr("\"ev\":\"unexplained\""),
@@ -353,13 +348,13 @@ TEST_F(TraceRecorderTest, ChildRowFilledWithALateSnapshotIsUnexplained) {
 // A fill whose snapshot event the recorder never saw has nothing to be
 // checked against: recording is unexplained.
 TEST_F(TraceRecorderTest, ChildRowFilledWithoutItsSnapshotEventIsUnexplained) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
 
-  const cache::FillSnapshot snapshot = cache::BeginFill(ctx_);
-  recorder_->ChildRowRecorded(ctx_, cache::kRootInode, d, /*filled=*/true,
+  const FillSnapshot snapshot = BeginFill(ctx_);
+  recorder_->ChildRowRecorded(ctx_, kRootInode, d, /*filled=*/true,
                               /*created=*/false);
-  recorder_->PopulateCommitted(ctx_, cache::kRootInode, snapshot.seq,
+  recorder_->PopulateCommitted(ctx_, kRootInode, snapshot.seq,
                                /*recorded=*/false);
   EXPECT_THAT(Lines(d),
               Contains(AllOf(HasSubstr("\"ev\":\"unexplained\""),
@@ -370,11 +365,11 @@ TEST_F(TraceRecorderTest, ChildRowFilledWithoutItsSnapshotEventIsUnexplained) {
 // event (ParentLookupStarted): with no mutation since, a child_fill line;
 // with one since, unexplained.
 TEST_F(TraceRecorderTest, ParentRowFilledIsCheckedFromParentLookupStarted) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   ASSERT_OK_AND_ASSIGN(InodeId e, MakeDir(d, "e", 11));
   StartTrace();
 
-  uint64_t snapshot = cache::BeginFill(ctx_).seq;
+  uint64_t snapshot = BeginFill(ctx_).seq;
   recorder_->ParentLookupStarted(ctx_, e);
   recorder_->ParentRecorded(ctx_, e, d, snapshot, /*filled=*/true);
   EXPECT_THAT(Lines(d), Contains(AllOf(HasSubstr("\"ev\":\"child_fill\""),
@@ -383,15 +378,14 @@ TEST_F(TraceRecorderTest, ParentRowFilledIsCheckedFromParentLookupStarted) {
 
   recorder_->ParentLookupStarted(ctx_, e);
   {
-    events::RequestScope request(
-        *ctx_.events, ctx_, {.op = events::Op::kMkdir, .ino = d, .name = "x"});
-    ASSERT_OK_AND_ASSIGN(cache::Mutation mutation,
-                         cache::BeginCreate(ctx_, d, "x"));
+    RequestScope request(*ctx_.events, ctx_,
+                         {.op = Op::kMkdir, .ino = d, .name = "x"});
+    ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginCreate(ctx_, d, "x"));
     ctx_.events->MutationSyscallStarting(ctx_);
     ctx_.events->MutationSyscall(ctx_, absl::OkStatus());
     mutation.End();
   }
-  snapshot = cache::BeginFill(ctx_).seq;  // Late, as in the test above.
+  snapshot = BeginFill(ctx_).seq;  // Late, as in the test above.
   recorder_->ParentRecorded(ctx_, e, d, snapshot, /*filled=*/true);
   EXPECT_THAT(Lines(d),
               Contains(AllOf(HasSubstr("\"ev\":\"unexplained\""),
@@ -401,15 +395,14 @@ TEST_F(TraceRecorderTest, ParentRowFilledIsCheckedFromParentLookupStarted) {
 // A mutation of the directory in flight at the fill (its phase 1 before the
 // snapshot event, its end after the fill) makes recording unexplained too.
 TEST_F(TraceRecorderTest, ParentRowFilledOverAMutationInFlightIsUnexplained) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   ASSERT_OK_AND_ASSIGN(InodeId e, MakeDir(d, "e", 11));
   StartTrace();
 
-  events::RequestScope request(
-      *ctx_.events, ctx_, {.op = events::Op::kMkdir, .ino = d, .name = "x"});
-  ASSERT_OK_AND_ASSIGN(cache::Mutation mutation,
-                       cache::BeginCreate(ctx_, d, "x"));
-  const uint64_t snapshot = cache::BeginFill(ctx_).seq;
+  RequestScope request(*ctx_.events, ctx_,
+                       {.op = Op::kMkdir, .ino = d, .name = "x"});
+  ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginCreate(ctx_, d, "x"));
+  const uint64_t snapshot = BeginFill(ctx_).seq;
   recorder_->ParentLookupStarted(ctx_, e);
   recorder_->ParentRecorded(ctx_, e, d, snapshot, /*filled=*/true);
   EXPECT_THAT(Lines(d),
@@ -425,23 +418,22 @@ TEST_F(TraceRecorderTest, ParentRowFilledOverAMutationInFlightIsUnexplained) {
 // row, which Trace.tla's OriginOK compares with the row's own mark.
 TEST_F(TraceRecorderTest, AListedRowsBeginLineSaysWhetherItsParentWasMarked) {
   StartTrace();
-  ASSERT_THAT(cache::HasMutationMark(ctx_, cache::kRootInode),
-              IsOkAndHolds(false));
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
-  recorder_->ChildRowRecorded(ctx_, cache::kRootInode, d, /*filled=*/true,
+  ASSERT_THAT(HasMutationMark(ctx_, kRootInode), IsOkAndHolds(false));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
+  recorder_->ChildRowRecorded(ctx_, kRootInode, d, /*filled=*/true,
                               /*created=*/true);
-  recorder_->PopulateCommitted(ctx_, cache::kRootInode,
-                               cache::BeginFill(ctx_).seq, /*recorded=*/false);
+  recorder_->PopulateCommitted(ctx_, kRootInode, BeginFill(ctx_).seq,
+                               /*recorded=*/false);
   EXPECT_THAT(Lines(d), Contains(AllOf(HasSubstr("\"origin\":\"listing\""),
                                        HasSubstr("\"parent_marked\":false"))));
 
-  const InodeId root[] = {cache::kRootInode};
-  ASSERT_THAT(cache::MarkDirty(ctx_, root), IsOk());
-  ASSERT_OK_AND_ASSIGN(InodeId e, MakeDir(cache::kRootInode, "e", 11));
-  recorder_->ChildRowRecorded(ctx_, cache::kRootInode, e, /*filled=*/true,
+  const InodeId root[] = {kRootInode};
+  ASSERT_THAT(MarkDirty(ctx_, root), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId e, MakeDir(kRootInode, "e", 11));
+  recorder_->ChildRowRecorded(ctx_, kRootInode, e, /*filled=*/true,
                               /*created=*/true);
-  recorder_->PopulateCommitted(ctx_, cache::kRootInode,
-                               cache::BeginFill(ctx_).seq, /*recorded=*/false);
+  recorder_->PopulateCommitted(ctx_, kRootInode, BeginFill(ctx_).seq,
+                               /*recorded=*/false);
   EXPECT_THAT(Lines(e), Contains(AllOf(HasSubstr("\"origin\":\"listing\""),
                                        HasSubstr("\"parent_marked\":true"))));
 }
@@ -453,14 +445,13 @@ TEST_F(TraceRecorderTest, AListedRowsBeginLineSaysWhetherItsParentWasMarked) {
 // one of its names to d; otherwise it is unexplained (a wrong id passed to
 // a Begin* function would otherwise just cut d).
 TEST_F(TraceRecorderTest, DirectoryNamedByAnUnresolvedRequestIsUnexplained) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
   {
-    events::RequestScope request(
-        *ctx_.events, ctx_,
-        {.op = events::Op::kRmdir, .ino = cache::kRootInode, .name = "x"});
-    ASSERT_OK_AND_ASSIGN(cache::Mutation mutation,
-                         cache::BeginRemove(ctx_, cache::kRootInode, "x", d));
+    RequestScope request(*ctx_.events, ctx_,
+                         {.op = Op::kRmdir, .ino = kRootInode, .name = "x"});
+    ASSERT_OK_AND_ASSIGN(Mutation mutation,
+                         BeginRemove(ctx_, kRootInode, "x", d));
     request.Finish(absl::InternalError("stop here")).IgnoreError();
   }
   EXPECT_THAT(Lines(d), Contains(HasSubstr("\"ev\":\"unexplained\"")));
@@ -468,21 +459,20 @@ TEST_F(TraceRecorderTest, DirectoryNamedByAnUnresolvedRequestIsUnexplained) {
 }
 
 TEST_F(TraceRecorderTest, DirectoryNamedByTheRequestsResolveIsCut) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
   {
-    events::RequestScope request(
-        *ctx_.events, ctx_,
-        {.op = events::Op::kRmdir, .ino = cache::kRootInode, .name = "d"});
+    RequestScope request(*ctx_.events, ctx_,
+                         {.op = Op::kRmdir, .ino = kRootInode, .name = "d"});
     {
-      events::Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
-                           &ProtocolEvents::LookupEnd, cache::kRootInode,
-                           std::string_view("d"));
-      ctx_.events->LookupDecided(ctx_, cache::kRootInode, "d",
-                                 events::LookupOutcome::kFound, d);
+      Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
+                   &ProtocolEvents::LookupEnd, kRootInode,
+                   std::string_view("d"));
+      ctx_.events->LookupDecided(ctx_, kRootInode, "d", LookupOutcome::kFound,
+                                 d);
     }
-    ASSERT_OK_AND_ASSIGN(cache::Mutation mutation,
-                         cache::BeginRemove(ctx_, cache::kRootInode, "d", d));
+    ASSERT_OK_AND_ASSIGN(Mutation mutation,
+                         BeginRemove(ctx_, kRootInode, "d", d));
     request.Finish(absl::InternalError("stop here")).IgnoreError();
   }
   EXPECT_THAT(Lines(d), Contains(HasSubstr("dir-itself: ")));
@@ -495,15 +485,15 @@ TEST_F(TraceRecorderTest, DirectoryNamedByTheRequestsResolveIsCut) {
 // with the syscall's status.
 void RenameInRoot(Context &ctx, InodeId src, unsigned int flags,
                   const absl::Status &syscall) {
-  events::RequestScope request(*ctx.events, ctx,
-                               {.op = events::Op::kRename,
-                                .ino = cache::kRootInode,
-                                .name = "a",
-                                .newparent = cache::kRootInode,
-                                .newname = "b",
-                                .flags = flags});
-  absl::StatusOr<cache::Mutation> mutation = cache::BeginRename(
-      ctx, cache::kRootInode, "a", cache::kRootInode, "b", src, std::nullopt);
+  RequestScope request(*ctx.events, ctx,
+                       {.op = Op::kRename,
+                        .ino = kRootInode,
+                        .name = "a",
+                        .newparent = kRootInode,
+                        .newname = "b",
+                        .flags = flags});
+  absl::StatusOr<Mutation> mutation =
+      BeginRename(ctx, kRootInode, "a", kRootInode, "b", src, std::nullopt);
   ASSERT_THAT(mutation, IsOk());
   ctx.events->MutationSyscallStarting(ctx);
   ctx.events->MutationSyscall(ctx, syscall);
@@ -516,13 +506,13 @@ void RenameInRoot(Context &ctx, InodeId src, unsigned int flags,
 // syscall is the model's too, replied, not cut.
 TEST_F(TraceRecorderTest, RenameWithAFlagTheModelHasIsItsRequest) {
   ASSERT_OK_AND_ASSIGN(InodeId a, Make(20, S_IFREG | 0644));
-  ASSERT_THAT(cache::LinkDentry(ctx_, cache::kRootInode, "a", a), IsOk());
+  ASSERT_THAT(LinkDentry(ctx_, kRootInode, "a", a), IsOk());
   StartTrace();
 
   RenameInRoot(ctx_, a, RENAME_NOREPLACE,
                ErrnoToStatus(EEXIST, "renameat2 a onto b"));
   RenameInRoot(ctx_, a, RENAME_EXCHANGE, absl::OkStatus());
-  std::vector<std::string> lines = Lines(cache::kRootInode);
+  std::vector<std::string> lines = Lines(kRootInode);
   EXPECT_THAT(lines,
               Contains(HasSubstr(
                   R"({"k":"rename","n":"a","m":"b","fl":"noreplace"})")));
@@ -541,13 +531,12 @@ TEST_F(TraceRecorderTest, RenameWithAFlagTheModelHasIsItsRequest) {
 // still ends the trace.
 TEST_F(TraceRecorderTest, RenameWithWhiteoutIsCut) {
   ASSERT_OK_AND_ASSIGN(InodeId a, Make(20, S_IFREG | 0644));
-  ASSERT_THAT(cache::LinkDentry(ctx_, cache::kRootInode, "a", a), IsOk());
+  ASSERT_THAT(LinkDentry(ctx_, kRootInode, "a", a), IsOk());
   StartTrace();
 
   RenameInRoot(ctx_, a, RENAME_WHITEOUT, absl::OkStatus());
-  EXPECT_THAT(Lines(cache::kRootInode),
-              Contains(AllOf(HasSubstr("\"ev\":\"cut\""),
-                             HasSubstr("rename-flags: "))));
+  EXPECT_THAT(Lines(kRootInode), Contains(AllOf(HasSubstr("\"ev\":\"cut\""),
+                                                HasSubstr("rename-flags: "))));
 }
 
 // Any other errno of renameat2 (ENOTEMPTY, EXDEV, EACCES, ...) is the
@@ -556,11 +545,11 @@ TEST_F(TraceRecorderTest, RenameWithWhiteoutIsCut) {
 // than its syscall's is no longer the model's: a cut.
 TEST_F(TraceRecorderTest, RenameRefusedByItsSyscallIsReplied) {
   ASSERT_OK_AND_ASSIGN(InodeId a, Make(20, S_IFREG | 0644));
-  ASSERT_THAT(cache::LinkDentry(ctx_, cache::kRootInode, "a", a), IsOk());
+  ASSERT_THAT(LinkDentry(ctx_, kRootInode, "a", a), IsOk());
   StartTrace();
 
   RenameInRoot(ctx_, a, 0, ErrnoToStatus(ENOTEMPTY, "renameat2 a onto b"));
-  std::vector<std::string> lines = Lines(cache::kRootInode);
+  std::vector<std::string> lines = Lines(kRootInode);
   EXPECT_THAT(lines, Contains(AllOf(HasSubstr(R"("ev":"syscall")"),
                                     HasSubstr(R"("errno":39,)"))));
   EXPECT_THAT(lines, Contains(AllOf(HasSubstr(R"("ev":"reply")"),
@@ -571,19 +560,18 @@ TEST_F(TraceRecorderTest, RenameRefusedByItsSyscallIsReplied) {
 
 TEST_F(TraceRecorderTest, RenameReplyingAnotherErrnoThanItsSyscallIsCut) {
   ASSERT_OK_AND_ASSIGN(InodeId a, Make(20, S_IFREG | 0644));
-  ASSERT_THAT(cache::LinkDentry(ctx_, cache::kRootInode, "a", a), IsOk());
+  ASSERT_THAT(LinkDentry(ctx_, kRootInode, "a", a), IsOk());
   StartTrace();
   {
-    events::RequestScope request(*ctx_.events, ctx_,
-                                 {.op = events::Op::kRename,
-                                  .ino = cache::kRootInode,
-                                  .name = "a",
-                                  .newparent = cache::kRootInode,
-                                  .newname = "b"});
+    RequestScope request(*ctx_.events, ctx_,
+                         {.op = Op::kRename,
+                          .ino = kRootInode,
+                          .name = "a",
+                          .newparent = kRootInode,
+                          .newname = "b"});
     ASSERT_OK_AND_ASSIGN(
-        cache::Mutation mutation,
-        cache::BeginRename(ctx_, cache::kRootInode, "a", cache::kRootInode, "b",
-                           a, std::nullopt));
+        Mutation mutation,
+        BeginRename(ctx_, kRootInode, "a", kRootInode, "b", a, std::nullopt));
     ctx_.events->MutationSyscallStarting(ctx_);
     ctx_.events->MutationSyscall(
         ctx_, ErrnoToStatus(ENOTEMPTY, "renameat2 a onto b"));
@@ -591,7 +579,7 @@ TEST_F(TraceRecorderTest, RenameReplyingAnotherErrnoThanItsSyscallIsCut) {
     // The re-resolve after the failure failed (ReresolveAfterFailure).
     request.Finish(ErrnoToStatus(EIO, "re-resolving a")).IgnoreError();
   }
-  EXPECT_THAT(Lines(cache::kRootInode),
+  EXPECT_THAT(Lines(kRootInode),
               Contains(AllOf(HasSubstr("\"ev\":\"cut\""),
                              HasSubstr("failed: the request failed: "))));
 }
@@ -603,22 +591,21 @@ TEST_F(TraceRecorderTest, RenameReplyingAnotherErrnoThanItsSyscallIsCut) {
 // attribute change of D (step 12.11): its phase 1, syscall (which names no
 // name) and End are lines of an "attrchange" request.
 TEST_F(TraceRecorderTest, IoctlOfADirectoryIsAGetattrOrAnAttributeChange) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
   {
-    events::RequestScope request(
+    RequestScope request(
         *ctx_.events, ctx_,
-        {.op = events::Op::kIoctl, .ino = d, .flags = FS_IOC_GETFLAGS});
+        {.op = Op::kIoctl, .ino = d, .flags = FS_IOC_GETFLAGS});
     recorder_->GetattrBegin(ctx_, d, /*valid=*/true);
     recorder_->GetattrEnd(ctx_, absl::OkStatus());
   }
   EXPECT_THAT(Lines(d), Not(Contains(HasSubstr("\"ev\":\"cut\""))));
   {
-    events::RequestScope request(
+    RequestScope request(
         *ctx_.events, ctx_,
-        {.op = events::Op::kIoctl, .ino = d, .flags = FS_IOC_SETFLAGS});
-    ASSERT_OK_AND_ASSIGN(cache::Mutation mutation,
-                         cache::BeginAttrChange(ctx_, d));
+        {.op = Op::kIoctl, .ino = d, .flags = FS_IOC_SETFLAGS});
+    ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginAttrChange(ctx_, d));
     ctx_.events->MutationSyscallStarting(ctx_);
     ctx_.events->MutationSyscall(ctx_, absl::OkStatus());
     mutation.End();
@@ -637,7 +624,7 @@ TEST_F(TraceRecorderTest, IoctlOfADirectoryIsAGetattrOrAnAttributeChange) {
 
 constexpr InodeId kFile = 50;
 
-events::SharedFd ReadWrite(int refs, int writable_refs) {
+SharedFd ReadWrite(int refs, int writable_refs) {
   return {.held = true,
           .writable = true,
           .refs = refs,
@@ -704,32 +691,26 @@ TEST_F(TraceRecorderTest, FileRequestsBecomeLinesOfItsTrace) {
   StartTrace(/*files=*/true);
   recorder_->FileOpened(ctx_, kFile, O_RDWR, /*shared=*/false, absl::OkStatus(),
                         ReadWrite(1, 1));
-  FileRequest({.op = events::Op::kIoctl,
+  FileRequest({.op = Op::kIoctl,
                .ino = kFile,
                .flags = FS_IOC_SETFLAGS,
                .ioctl_arg = FS_IMMUTABLE_FL},
               absl::OkStatus());
-  FileRequest(
-      {.op = events::Op::kIoctl, .ino = kFile, .flags = FS_IOC_FSSETXATTR},
-      ErrnoToStatus(EPERM, "x"));
-  FileRequest(
-      {.op = events::Op::kIoctl, .ino = kFile, .flags = FS_IOC_GETFLAGS},
-      absl::OkStatus());
-  FileRequest(
-      {.op = events::Op::kIoctl, .ino = kFile, .flags = FS_IOC_GETVERSION},
-      absl::OkStatus());
-  FileRequest(
-      {.op = events::Op::kSetattr, .ino = kFile, .flags = FUSE_SET_ATTR_SIZE},
-      absl::OkStatus());
-  FileRequest(
-      {.op = events::Op::kSetattr, .ino = kFile, .flags = FUSE_SET_ATTR_UID},
-      ErrnoToStatus(EPERM, "x"));
-  FileRequest({.op = events::Op::kFallocate, .ino = kFile},
-              ErrnoToStatus(EBADF, "x"));
-  FileRequest({.op = events::Op::kWrite, .ino = kFile}, absl::OkStatus());
-  FileRequest({.op = events::Op::kCopyFileRange, .ino = kFile},
+  FileRequest({.op = Op::kIoctl, .ino = kFile, .flags = FS_IOC_FSSETXATTR},
+              ErrnoToStatus(EPERM, "x"));
+  FileRequest({.op = Op::kIoctl, .ino = kFile, .flags = FS_IOC_GETFLAGS},
+              absl::OkStatus());
+  FileRequest({.op = Op::kIoctl, .ino = kFile, .flags = FS_IOC_GETVERSION},
+              absl::OkStatus());
+  FileRequest({.op = Op::kSetattr, .ino = kFile, .flags = FUSE_SET_ATTR_SIZE},
+              absl::OkStatus());
+  FileRequest({.op = Op::kSetattr, .ino = kFile, .flags = FUSE_SET_ATTR_UID},
+              ErrnoToStatus(EPERM, "x"));
+  FileRequest({.op = Op::kFallocate, .ino = kFile}, ErrnoToStatus(EBADF, "x"));
+  FileRequest({.op = Op::kWrite, .ino = kFile}, absl::OkStatus());
+  FileRequest({.op = Op::kCopyFileRange, .ino = kFile},
               ErrnoToStatus(EIO, "x"));
-  FileRequest({.op = events::Op::kWrite, .ino = kFile}, absl::OkStatus());
+  FileRequest({.op = Op::kWrite, .ino = kFile}, absl::OkStatus());
   const std::vector<std::string> lines = FileLines(kFile);
   ASSERT_EQ(lines.size(), 9u);
   EXPECT_THAT(lines[2], HasSubstr("\"ev\":\"setflags\",\"errno\":0,"
@@ -754,24 +735,22 @@ TEST_F(TraceRecorderTest, FileRequestsBecomeLinesOfItsTrace) {
 // "interrupt_arrives" line there (step 22.5), so that a syscall it took
 // instead of ending would be rejected (the model's InterruptArrives).
 TEST_F(TraceRecorderTest, InterruptedRequestsReplyEintr) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
   {
-    events::RequestScope request(
-        *ctx_.events, ctx_, {.op = events::Op::kLookup, .ino = d, .name = "x"});
-    events::Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
-                         &ProtocolEvents::LookupEnd, d, std::string_view("x"));
-    ctx_.events->LookupDecided(ctx_, d, "x", events::LookupOutcome::kPopulate,
-                               0);
+    RequestScope request(*ctx_.events, ctx_,
+                         {.op = Op::kLookup, .ino = d, .name = "x"});
+    Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
+                 &ProtocolEvents::LookupEnd, d, std::string_view("x"));
+    ctx_.events->LookupDecided(ctx_, d, "x", LookupOutcome::kPopulate, 0);
     ctx_.events->Interrupted(ctx_);
     lookup.Finish(ErrnoToStatus(EINTR, "interrupted")).IgnoreError();
     request.Finish(ErrnoToStatus(EINTR, "interrupted")).IgnoreError();
   }
   {
-    events::RequestScope request(
-        *ctx_.events, ctx_, {.op = events::Op::kMkdir, .ino = d, .name = "y"});
-    ASSERT_OK_AND_ASSIGN(cache::Mutation mutation,
-                         cache::BeginCreate(ctx_, d, "y"));
+    RequestScope request(*ctx_.events, ctx_,
+                         {.op = Op::kMkdir, .ino = d, .name = "y"});
+    ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginCreate(ctx_, d, "y"));
     ctx_.events->Interrupted(ctx_);
     mutation.End();
     request.Finish(ErrnoToStatus(EINTR, "interrupted")).IgnoreError();
@@ -803,13 +782,12 @@ TEST_F(TraceRecorderTest, InterruptedRequestsReplyEintr) {
 // T_Reply to compare with what the model's request replied (step 12.7b): 0
 // for a getattr answered from valid attributes.
 TEST_F(TraceRecorderTest, ReplyLineCarriesTheFramesErrno) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
   {
-    events::RequestScope request(*ctx_.events, ctx_,
-                                 {.op = events::Op::kGetattr, .ino = d});
-    events::Scope getattr(*ctx_.events, ctx_, &ProtocolEvents::GetattrBegin,
-                          &ProtocolEvents::GetattrEnd, d, true);
+    RequestScope request(*ctx_.events, ctx_, {.op = Op::kGetattr, .ino = d});
+    Scope getattr(*ctx_.events, ctx_, &ProtocolEvents::GetattrBegin,
+                  &ProtocolEvents::GetattrEnd, d, true);
   }
   EXPECT_THAT(Lines(d),
               Contains(HasSubstr("\"ev\":\"reply\",\"p\":\"p1\",\"errno\":0")));
@@ -819,19 +797,16 @@ TEST_F(TraceRecorderTest, ReplyLineCarriesTheFramesErrno) {
 // only its frame's status: an unlink whose resolve found nothing replies
 // ENOENT itself and returns OK (step 12.7b).
 TEST_F(TraceRecorderTest, ReplyLineCarriesTheErrnoSent) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
   {
-    events::RequestScope request(
-        *ctx_.events, ctx_, {.op = events::Op::kUnlink, .ino = d, .name = "x"});
+    RequestScope request(*ctx_.events, ctx_,
+                         {.op = Op::kUnlink, .ino = d, .name = "x"});
     {
-      events::Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
-                           &ProtocolEvents::LookupEnd, d,
-                           std::string_view("x"));
-      ctx_.events->LookupDecided(ctx_, d, "x", events::LookupOutcome::kNegative,
-                                 0);
-      ctx_.events->LookupAnswered(ctx_, d, "x",
-                                  events::LookupOutcome::kNegative, 0);
+      Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
+                   &ProtocolEvents::LookupEnd, d, std::string_view("x"));
+      ctx_.events->LookupDecided(ctx_, d, "x", LookupOutcome::kNegative, 0);
+      ctx_.events->LookupAnswered(ctx_, d, "x", LookupOutcome::kNegative, 0);
     }
     ctx_.events->NameResolved(ctx_, d, "x", false);
     ctx_.events->Replied(ctx_, ENOENT);
@@ -841,11 +816,10 @@ TEST_F(TraceRecorderTest, ReplyLineCarriesTheErrnoSent) {
   // A handler that returns OK without replying (~FuseRequest then sends
   // ECOMM, which no model request replies): unexplained, not a reply.
   {
-    events::RequestScope request(*ctx_.events, ctx_,
-                                 {.op = events::Op::kGetattr, .ino = d});
-    events::Scope getattr(*ctx_.events, ctx_, &ProtocolEvents::GetattrBegin,
-                          &ProtocolEvents::GetattrEnd, d, true);
-    ctx_.events->Replied(ctx_, events::kNotReplied);
+    RequestScope request(*ctx_.events, ctx_, {.op = Op::kGetattr, .ino = d});
+    Scope getattr(*ctx_.events, ctx_, &ProtocolEvents::GetattrBegin,
+                  &ProtocolEvents::GetattrEnd, d, true);
+    ctx_.events->Replied(ctx_, kNotReplied);
   }
   const std::vector<std::string> lines = Lines(d);
   EXPECT_THAT(lines.back(), AllOf(HasSubstr("\"ev\":\"unexplained\""),
@@ -859,16 +833,15 @@ TEST_F(TraceRecorderTest, ReplyLineCarriesTheErrnoSent) {
 // out-of-band change can do it): its trace is cut there, not ended with a
 // reply line that ReplyObservable would reject (step 12.7b).
 TEST_F(TraceRecorderTest, CreateWhoseNewNameVanishedIsCut) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
   {
-    events::RequestScope request(
-        *ctx_.events, ctx_, {.op = events::Op::kMkdir, .ino = d, .name = "y"});
-    ASSERT_OK_AND_ASSIGN(cache::Mutation mutation,
-                         cache::BeginCreate(ctx_, d, "y"));
+    RequestScope request(*ctx_.events, ctx_,
+                         {.op = Op::kMkdir, .ino = d, .name = "y"});
+    ASSERT_OK_AND_ASSIGN(Mutation mutation, BeginCreate(ctx_, d, "y"));
     ctx_.events->MutationSyscallStarting(ctx_);
     ctx_.events->MutationSyscall(ctx_, absl::OkStatus());
-    ctx_.events->NewChildProbed(ctx_, d, "y", events::Probe{});
+    ctx_.events->NewChildProbed(ctx_, d, "y", NameProbe{});
     mutation.End();
     request.Finish(ErrnoToStatus(ENOENT, "vanished")).IgnoreError();
   }
@@ -882,17 +855,15 @@ TEST_F(TraceRecorderTest, CreateWhoseNewNameVanishedIsCut) {
 // ("ans": "neg", or the object's key), which T_Reply compares with the
 // model's reply (step 12.7b).
 TEST_F(TraceRecorderTest, LookupReplyLineCarriesItsAnswer) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   StartTrace();
   {
-    events::RequestScope request(
-        *ctx_.events, ctx_, {.op = events::Op::kLookup, .ino = d, .name = "x"});
-    events::Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
-                         &ProtocolEvents::LookupEnd, d, std::string_view("x"));
-    ctx_.events->LookupDecided(ctx_, d, "x", events::LookupOutcome::kNegative,
-                               0);
-    ctx_.events->LookupAnswered(ctx_, d, "x", events::LookupOutcome::kNegative,
-                                0);
+    RequestScope request(*ctx_.events, ctx_,
+                         {.op = Op::kLookup, .ino = d, .name = "x"});
+    Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
+                 &ProtocolEvents::LookupEnd, d, std::string_view("x"));
+    ctx_.events->LookupDecided(ctx_, d, "x", LookupOutcome::kNegative, 0);
+    ctx_.events->LookupAnswered(ctx_, d, "x", LookupOutcome::kNegative, 0);
   }
   EXPECT_THAT(Lines(d),
               Contains(AllOf(HasSubstr("\"ev\":\"reply\""),
@@ -905,9 +876,9 @@ TEST_F(TraceRecorderTest, LookupReplyLineCarriesItsAnswer) {
 // them "k:<ino>.0.0". The row's btime is set through SQL, as the note says;
 // the key is reached through the reply line's "ans" (LookupAnswered).
 TEST_F(TraceRecorderTest, KeyTellsAnUnknownBirthTimeFromEpochZero) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 10));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 10));
   ASSERT_OK_AND_ASSIGN(InodeId f, Make(80, S_IFREG | 0644));
-  ASSERT_THAT(cache::LinkDentry(ctx_, d, "f", f), IsOk());
+  ASSERT_THAT(LinkDentry(ctx_, d, "f", f), IsOk());
   std::vector<std::string> answers;
   for (std::string_view btime : {"NULL, btime_ns = NULL", "0, btime_ns = 0"}) {
     ASSERT_THAT(db_.ExecScript(absl::StrCat(
@@ -916,12 +887,12 @@ TEST_F(TraceRecorderTest, KeyTellsAnUnknownBirthTimeFromEpochZero) {
     // A new trace per reading: a row changed under a running trace is
     // an unexplained change and cuts it.
     StartTrace();
-    events::RequestScope request(
-        *ctx_.events, ctx_, {.op = events::Op::kLookup, .ino = d, .name = "f"});
-    events::Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
-                         &ProtocolEvents::LookupEnd, d, std::string_view("f"));
-    ctx_.events->LookupDecided(ctx_, d, "f", events::LookupOutcome::kFound, f);
-    ctx_.events->LookupAnswered(ctx_, d, "f", events::LookupOutcome::kFound, f);
+    RequestScope request(*ctx_.events, ctx_,
+                         {.op = Op::kLookup, .ino = d, .name = "f"});
+    Scope lookup(*ctx_.events, ctx_, &ProtocolEvents::LookupBegin,
+                 &ProtocolEvents::LookupEnd, d, std::string_view("f"));
+    ctx_.events->LookupDecided(ctx_, d, "f", LookupOutcome::kFound, f);
+    ctx_.events->LookupAnswered(ctx_, d, "f", LookupOutcome::kFound, f);
   }
   for (const std::string &line : Lines(d)) {
     constexpr std::string_view kAns = R"("ans":")";
@@ -941,7 +912,7 @@ TEST_F(TraceRecorderTest, KeyTellsAnUnknownBirthTimeFromEpochZero) {
 // StartRun): the start's lines carry the directory's state, so the clean
 // flag StartRun clears is the start_run line's, not an unexplained change.
 TEST_F(TraceRecorderTest, StartAfterACleanShutdownExplainsTheClearedFlag) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 70));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 70));
   ASSERT_THAT(SetCleanShutdown(db_, true), IsOk());
   StartTrace();
   recorder_->RunStarting(ctx_);
@@ -956,9 +927,9 @@ TEST_F(TraceRecorderTest, StartAfterACleanShutdownExplainsTheClearedFlag) {
 // The end of the start's probe (step 12.6b): a line of every directory
 // (dcfs.tla's ProbesDone); the recovered rows stay dirty.
 TEST_F(TraceRecorderTest, RecoveryDoneIsALineOfEveryDirectory) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 74));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 74));
   const InodeId dirty[] = {d};
-  ASSERT_THAT(cache::MarkDirty(ctx_, dirty), IsOk());
+  ASSERT_THAT(MarkDirty(ctx_, dirty), IsOk());
   StartTrace();
   recorder_->RunStarting(ctx_);
   recorder_->Recovered(ctx_);
@@ -975,17 +946,15 @@ TEST_F(TraceRecorderTest, RecoveryDoneIsALineOfEveryDirectory) {
 // --- Nodeids' lifetime traces (formal/lifetime.tla) ----------------------
 
 // What DirCacheFS reports it keeps for a nodeid after a step.
-events::Lifetime Kept(
-    uint64_t lookups, int refs = 0,
-    events::Lifetime::Written written = events::Lifetime::Written::kNo,
-    bool removed = false) {
+Lifetime Kept(uint64_t lookups, int refs = 0,
+              Lifetime::Written written = Lifetime::Written::kNo,
+              bool removed = false) {
   return {
       .lookups = lookups, .removed = removed, .written = written, .refs = refs};
 }
 
-void Step(TraceRecorder &recorder, Context &ctx, InodeId id,
-          events::LifetimeStep step, uint64_t arg,
-          const events::Lifetime &after) {
+void Step(TraceRecorder &recorder, Context &ctx, InodeId id, LifetimeStep step,
+          uint64_t arg, const Lifetime &after) {
   recorder.LifetimeChanged(ctx, id, step, arg, [&] { return after; });
 }
 
@@ -998,20 +967,20 @@ TEST_F(TraceRecorderTest, LifetimeTraceBeginsAtTheFirstCountedLookup) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Make(60, S_IFREG | 0644));
   ASSERT_OK_AND_ASSIGN(InodeId g, Make(61, S_IFREG | 0644));
   StartTrace(/*files=*/true, /*lifetimes=*/false);
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kLookup, 0, Kept(1));
+  Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(1));
   EXPECT_THAT(LifeLines(f), IsEmpty());
 
   StartTrace(/*files=*/false, /*lifetimes=*/true);
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kLookup, 0, Kept(2));
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kForgot, 2, Kept(0));
+  Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(2));
+  Step(*recorder_, ctx_, f, LifetimeStep::kForgot, 2, Kept(0));
   EXPECT_THAT(LifeLines(f), IsEmpty());
 
-  Step(*recorder_, ctx_, g, events::LifetimeStep::kLookup, 0, Kept(1));
-  Step(*recorder_, ctx_, g, events::LifetimeStep::kOpened, 1,
-       Kept(1, 1, events::Lifetime::Written::kNoFd));
-  Step(*recorder_, ctx_, g, events::LifetimeStep::kReleased, 1,
-       Kept(1, 0, events::Lifetime::Written::kHeld));
-  Step(*recorder_, ctx_, g, events::LifetimeStep::kForgot, 1, Kept(0));
+  Step(*recorder_, ctx_, g, LifetimeStep::kLookup, 0, Kept(1));
+  Step(*recorder_, ctx_, g, LifetimeStep::kOpened, 1,
+       Kept(1, 1, Lifetime::Written::kNoFd));
+  Step(*recorder_, ctx_, g, LifetimeStep::kReleased, 1,
+       Kept(1, 0, Lifetime::Written::kHeld));
+  Step(*recorder_, ctx_, g, LifetimeStep::kForgot, 1, Kept(0));
   const std::vector<std::string> lines = LifeLines(g);
   ASSERT_EQ(lines.size(), 5u);
   EXPECT_THAT(lines[0], AllOf(HasSubstr("\"ev\":\"begin\""),
@@ -1036,7 +1005,7 @@ TEST_F(TraceRecorderTest, LifetimeTraceBeginsAtTheFirstCountedLookup) {
 TEST_F(TraceRecorderTest, LifetimeTraceOfACreatedNodeidBeginsWithoutItsRow) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Make(62, S_IFREG | 0644));
   StartTrace(/*files=*/false, /*lifetimes=*/true);
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kCreated, 0, Kept(1, 1));
+  Step(*recorder_, ctx_, f, LifetimeStep::kCreated, 0, Kept(1, 1));
   const std::vector<std::string> lines = LifeLines(f);
   ASSERT_EQ(lines.size(), 2u);
   EXPECT_THAT(lines[0], AllOf(HasSubstr("\"ev\":\"begin\""),
@@ -1045,7 +1014,7 @@ TEST_F(TraceRecorderTest, LifetimeTraceOfACreatedNodeidBeginsWithoutItsRow) {
                               HasSubstr("\"refs\":1,\"row\":true,")));
 
   constexpr InodeId kStub = -5;
-  Step(*recorder_, ctx_, kStub, events::LifetimeStep::kLookup, 0, Kept(1));
+  Step(*recorder_, ctx_, kStub, LifetimeStep::kLookup, 0, Kept(1));
   EXPECT_THAT(LifeLines(kStub), IsEmpty());
 }
 
@@ -1058,24 +1027,22 @@ TEST_F(TraceRecorderTest, LifetimeLookupSaysWhichRequestHandedItOut) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Make(63, S_IFREG | 0644));
   StartTrace(/*files=*/false, /*lifetimes=*/true);
   {
-    events::RequestScope scope(
-        *ctx_.events, ctx_, {.op = events::Op::kLookup, .ino = f, .name = "."});
-    Step(*recorder_, ctx_, f, events::LifetimeStep::kLookup, 0, Kept(1));
+    RequestScope scope(*ctx_.events, ctx_,
+                       {.op = Op::kLookup, .ino = f, .name = "."});
+    Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(1));
   }
   {
-    events::RequestScope scope(*ctx_.events, ctx_,
-                               {.op = events::Op::kLinkTmpfile,
-                                .ino = f,
-                                .newparent = cache::kRootInode,
-                                .newname = "n"});
-    Step(*recorder_, ctx_, f, events::LifetimeStep::kLookup, 0, Kept(2));
+    RequestScope scope(*ctx_.events, ctx_,
+                       {.op = Op::kLinkTmpfile,
+                        .ino = f,
+                        .newparent = kRootInode,
+                        .newname = "n"});
+    Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(2));
   }
   {
-    events::RequestScope scope(
-        *ctx_.events, ctx_,
-        {.op = events::Op::kReaddirplus, .ino = cache::kRootInode});
-    Step(*recorder_, ctx_, f, events::LifetimeStep::kLookup, 0,
-         Kept(kThirdLookup));
+    RequestScope scope(*ctx_.events, ctx_,
+                       {.op = Op::kReaddirplus, .ino = kRootInode});
+    Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(kThirdLookup));
   }
   const std::vector<std::string> lines = LifeLines(f);
   ASSERT_EQ(lines.size(), 4u);
@@ -1090,18 +1057,18 @@ TEST_F(TraceRecorderTest, LifetimeLookupSaysWhichRequestHandedItOut) {
 TEST_F(TraceRecorderTest, LifetimeRemovalBatchDestroyAndRestartLines) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Make(64, S_IFREG | 0644));
   StartTrace(/*files=*/false, /*lifetimes=*/true);
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kLookup, 0, Kept(1));
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kLookup, 0, Kept(2));
-  ASSERT_THAT(cache::DeleteInode(ctx_, f), IsOk());
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kRemoved, 1,
-       Kept(2, 0, events::Lifetime::Written::kNo, /*removed=*/true));
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kForgotInBatch, 1,
-       Kept(1, 0, events::Lifetime::Written::kNo, /*removed=*/true));
+  Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(1));
+  Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(2));
+  ASSERT_THAT(DeleteInode(ctx_, f), IsOk());
+  Step(*recorder_, ctx_, f, LifetimeStep::kRemoved, 1,
+       Kept(2, 0, Lifetime::Written::kNo, /*removed=*/true));
+  Step(*recorder_, ctx_, f, LifetimeStep::kForgotInBatch, 1,
+       Kept(1, 0, Lifetime::Written::kNo, /*removed=*/true));
   recorder_->Destroyed(ctx_);
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
   recorder_->RunStarting(ctx_);
   recorder_->RunStarted(ctx_);
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kProbed, 1, Kept(0));
+  Step(*recorder_, ctx_, f, LifetimeStep::kProbed, 1, Kept(0));
   const std::vector<std::string> lines = LifeLines(f);
   ASSERT_EQ(lines.size(), 9u);
   EXPECT_THAT(lines[8], AllOf(HasSubstr("\"ev\":\"probe\",\"gone\":true"),
@@ -1128,18 +1095,18 @@ TEST_F(TraceRecorderTest, LifetimeRemovalBatchDestroyAndRestartLines) {
 // traced.
 TEST_F(TraceRecorderTest, IdentityTraceRecordsRepliesAndForgets) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Make(70, S_IFREG | 0644));
-  ASSERT_OK_AND_ASSIGN(uint32_t gen, cache::GetGeneration(ctx_, f));
+  ASSERT_OK_AND_ASSIGN(uint32_t gen, GetGeneration(ctx_, f));
   StartTrace(/*files=*/false, /*lifetimes=*/true, /*identities=*/false);
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kLookup, 0, Kept(1));
+  Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(1));
   EXPECT_THAT(IdentLines(f), IsEmpty());
 
   StartTrace(/*files=*/false, /*lifetimes=*/false, /*identities=*/true);
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kLookup, 0, Kept(1));
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kLookup, 0, Kept(2));
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kOpened, 0, Kept(2, 1));
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kForgot, 2, Kept(0));
+  Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(1));
+  Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(2));
+  Step(*recorder_, ctx_, f, LifetimeStep::kOpened, 0, Kept(2, 1));
+  Step(*recorder_, ctx_, f, LifetimeStep::kForgot, 2, Kept(0));
   constexpr InodeId kStub = -5;
-  Step(*recorder_, ctx_, kStub, events::LifetimeStep::kLookup, 0, Kept(1));
+  Step(*recorder_, ctx_, kStub, LifetimeStep::kLookup, 0, Kept(1));
   EXPECT_THAT(IdentLines(kStub), IsEmpty());
   const std::vector<std::string> lines = IdentLines(f);
   ASSERT_EQ(lines.size(), 4u);
@@ -1177,49 +1144,45 @@ TEST_F(TraceRecorderTest, IdentityTraceRecordsResolutionsAndRowsGoing) {
   constexpr int64_t kOtherBtimeNsec = 8;
   ASSERT_OK_AND_ASSIGN(InodeId f, Make(kFileIno, S_IFREG | 0644));
   StartTrace(/*files=*/false, /*lifetimes=*/false, /*identities=*/true);
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kLookup, 0, Kept(1));
+  Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(1));
+  recorder_->IdentityResolved(ctx_, f,
+                              {.outcome = IdentityCheck::Outcome::kServed,
+                               .row_ino = kFileIno,
+                               .row_gen = 0,
+                               .row_btime_known = true,
+                               .row_btime_sec = kFileBtimeSec,
+                               .row_btime_nsec = kBtimeNsec,
+                               .found_ino = kFileIno,
+                               .found_gen = 0,
+                               .found_btime_known = true,
+                               .found_btime_sec = kFileBtimeSec,
+                               .found_btime_nsec = kBtimeNsec});
+  recorder_->IdentityResolved(ctx_, f,
+                              {.outcome = IdentityCheck::Outcome::kMismatch,
+                               .row_ino = kFileIno,
+                               .row_gen = kRowGen,
+                               .row_btime_known = true,
+                               .row_btime_sec = kFileBtimeSec,
+                               .row_btime_nsec = kBtimeNsec,
+                               .found_ino = kFileIno,
+                               .found_gen = kOtherGen,
+                               .found_btime_known = true,
+                               .found_btime_sec = kFileBtimeSec,
+                               .found_btime_nsec = kOtherBtimeNsec});
+  recorder_->IdentityResolved(ctx_, f,
+                              {.outcome = IdentityCheck::Outcome::kMismatch,
+                               .row_ino = kFileIno,
+                               .row_gen = kRowGen,
+                               .row_btime_known = true,
+                               .row_btime_sec = kFileBtimeSec,
+                               .row_btime_nsec = kBtimeNsec,
+                               .found_ino = kOtherIno,
+                               .found_gen = 0,
+                               .found_btime_known = false});
   recorder_->IdentityResolved(
       ctx_, f,
-      {.outcome = events::IdentityCheck::Outcome::kServed,
-       .row_ino = kFileIno,
-       .row_gen = 0,
-       .row_btime_known = true,
-       .row_btime_sec = kFileBtimeSec,
-       .row_btime_nsec = kBtimeNsec,
-       .found_ino = kFileIno,
-       .found_gen = 0,
-       .found_btime_known = true,
-       .found_btime_sec = kFileBtimeSec,
-       .found_btime_nsec = kBtimeNsec});
-  recorder_->IdentityResolved(
-      ctx_, f,
-      {.outcome = events::IdentityCheck::Outcome::kMismatch,
-       .row_ino = kFileIno,
-       .row_gen = kRowGen,
-       .row_btime_known = true,
-       .row_btime_sec = kFileBtimeSec,
-       .row_btime_nsec = kBtimeNsec,
-       .found_ino = kFileIno,
-       .found_gen = kOtherGen,
-       .found_btime_known = true,
-       .found_btime_sec = kFileBtimeSec,
-       .found_btime_nsec = kOtherBtimeNsec});
-  recorder_->IdentityResolved(
-      ctx_, f,
-      {.outcome = events::IdentityCheck::Outcome::kMismatch,
-       .row_ino = kFileIno,
-       .row_gen = kRowGen,
-       .row_btime_known = true,
-       .row_btime_sec = kFileBtimeSec,
-       .row_btime_nsec = kBtimeNsec,
-       .found_ino = kOtherIno,
-       .found_gen = 0,
-       .found_btime_known = false});
-  recorder_->IdentityResolved(
-      ctx_, f,
-      {.outcome = events::IdentityCheck::Outcome::kStaleHandle,
-       .row_ino = kFileIno});
-  ASSERT_THAT(cache::DeleteInode(ctx_, f), IsOk());
+      {.outcome = IdentityCheck::Outcome::kStaleHandle, .row_ino = kFileIno});
+  ASSERT_THAT(DeleteInode(ctx_, f), IsOk());
   recorder_->Destroyed(ctx_);
   ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());
   recorder_->RunStarting(ctx_);
@@ -1246,13 +1209,13 @@ TEST_F(TraceRecorderTest, IdentityTraceRecordsResolutionsAndRowsGoing) {
 // Without `directories`, no directory's trace is written (an identity
 // scenario's invalidation would cut them), and the other traces are.
 TEST_F(TraceRecorderTest, WithoutDirectoriesOnlyTheOtherTracesAreWritten) {
-  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(cache::kRootInode, "d", 72));
+  ASSERT_OK_AND_ASSIGN(InodeId d, MakeDir(kRootInode, "d", 72));
   ASSERT_OK_AND_ASSIGN(InodeId f, Make(73, S_IFREG | 0644));
-  ASSERT_THAT(cache::LinkDentry(ctx_, d, "f", f), IsOk());
+  ASSERT_THAT(LinkDentry(ctx_, d, "f", f), IsOk());
   StartTrace(/*files=*/false, /*lifetimes=*/true, /*identities=*/true,
              /*directories=*/false);
-  Step(*recorder_, ctx_, f, events::LifetimeStep::kLookup, 0, Kept(1));
-  ASSERT_THAT(cache::DeleteInode(ctx_, f), IsOk());
+  Step(*recorder_, ctx_, f, LifetimeStep::kLookup, 0, Kept(1));
+  ASSERT_THAT(DeleteInode(ctx_, f), IsOk());
   Tick();
   EXPECT_THAT(LinesWithPrefix("DCFS-TRACE "), IsEmpty());
   EXPECT_THAT(IdentLines(f), SizeIs(3));

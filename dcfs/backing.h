@@ -62,8 +62,6 @@
 // as root; see the project's root/kernel design decision).
 namespace dcfs::backing {
 
-using cache::InodeId;
-
 // What RecordNewChild learns about (and records for) a freshly created
 // child: its nodeid, the fuse_gen of the row it now has (0 if it already
 // existed -- see UpsertInode -- which a truly fresh child never does, but
@@ -120,10 +118,10 @@ absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
 // the atime included; the row is then left unknown, not adopted. Issues no
 // syscall of its own; a no-op when
 // `cached` is not valid, or when a mutation of `id` may explain the
-// difference (!cache::CanFill(ctx, snapshot, id), `snapshot` taken before
+// difference (!CanFill(ctx, snapshot, id), `snapshot` taken before
 // `cached` was read).
-absl::Status ReconcileAttrs(Context &ctx, cache::FillSnapshot snapshot,
-                            InodeId id, const cache::CachedAttr &cached,
+absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
+                            const CachedAttr &cached,
                             const struct statx &fresh);
 
 // Reopens inode `id` with open(2) `flags`, after checking that the object
@@ -140,12 +138,12 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags);
 absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id);
 
 // Refreshes `id`'s cached attributes from the backing filesystem (StatNode
-// followed by cache::UpdateAttr). Called when CachedAttr.valid is false.
+// followed by UpdateAttr). Called when CachedAttr.valid is false.
 // If `id` is in ctx.open_for_write (a writable open is outstanding), the
 // fresh values are stored but stay marked unknown, in the same transaction
 // (true of RefreshAttrsFromFd, RecordPhase3Attrs and PopulateDirectory too).
 //
-// A fill (see cache::CanFill): if a mutation of `id` began, ended or is in
+// A fill (see CanFill): if a mutation of `id` began, ended or is in
 // flight while the statx was under way, nothing is recorded. Either way,
 // if `fetched` is given it receives the statx, for the caller to answer
 // from (so it never depends on the cache having recorded it).
@@ -185,7 +183,7 @@ absl::StatusOr<struct statx> ReadPhase3Attrs(
 // stay unknown, as phase 1 left them (another mutation of `id` overlapped
 // this one, and `stx` may predate its change). Model: Phase3DAttrs under
 // Owned.
-absl::Status RecordPhase3Attrs(Context &ctx, const cache::Mutation &mutation,
+absl::Status RecordPhase3Attrs(Context &ctx, const Mutation &mutation,
                                InodeId id, const struct statx &stx);
 
 // Xattr `name` of `id` for its mutation's phase 3, with the mutation in
@@ -198,7 +196,7 @@ absl::StatusOr<std::optional<std::string>> ReadPhase3Xattr(
 
 // Inside a mutation's phase-3 transaction: `value` (ReadPhase3Xattr's) as
 // xattr `name` of `id`, present or absent, if `mutation` Owns `id`.
-absl::Status RecordPhase3Xattr(Context &ctx, const cache::Mutation &mutation,
+absl::Status RecordPhase3Xattr(Context &ctx, const Mutation &mutation,
                                InodeId id, std::string_view name,
                                const std::optional<std::string> &value);
 
@@ -210,8 +208,8 @@ void LogPhase3Failure(std::string_view op, const absl::Status &status);
 // One step of a mutation's phase-3 transaction (inside it): a failure is
 // undone alone and logged (LogPhase3Failure), and OK returned. `step` must
 // be atomic: one statement, or one call whose writes run in a Transaction
-// of their own (a savepoint here), as every cache:: write does. A failure
-// that rolled the whole transaction back (SQLITE_FULL, an I/O error,
+// of their own (a savepoint here), as every metadata cache write does. A
+// failure that rolled the whole transaction back (SQLITE_FULL, an I/O error,
 // RAISE(ROLLBACK): https://sqlite.org/lang_transaction.html, "Response To
 // Errors Within A Transaction") is returned, not logged: phase 3 stops and
 // records nothing (the model's CRecFailed, U3Failed, R3Failed, A3Failed).
@@ -237,7 +235,7 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
 // Otherwise, in one transaction: the attributes (as WriteAttrs: kept unknown
 // while open for writing) if CanFill holds for the snapshot taken before
 // the statx, else the attributes marked unknown; and the row dirty, atime
-// only (cache::MarkAtimeDirty: the backing filesystem writes the access time
+// only (MarkAtimeDirty: the backing filesystem writes the access time
 // back lazily, so only a later sync point's syncfs makes it durable, and
 // recovery forgets it after a crash before then). A failed statx also marks
 // the attributes unknown and the row dirty, then returns the error.
@@ -411,7 +409,7 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
     Context &ctx, InodeId id);
 
 // Refreshes `id`'s cached xattr set from the backing filesystem (ReadXattrs
-// followed by cache::FillXattrs, as a fill: see cache::CanFill). Called when
+// followed by FillXattrs, as a fill: see CanFill). Called when
 // the cached set is unknown (ListXattrs returned nullopt). Returns what it
 // read, for the caller to answer from; ERANGE if the backing changed between
 // its sizing and its read, which records nothing and leaves the set unknown.
@@ -431,7 +429,7 @@ absl::StatusOr<XattrBytes> ListXattrsSized(Context &ctx,
                                            InodeId id, size_t size);
 
 // Reads xattr `name` of `id` from the backing filesystem and records it in
-// the cache as present or absent (cache::SetXattr/RemoveXattr), resolving
+// the cache as present or absent (CachedSetXattr/RemoveXattr), resolving
 // just that one name; returns what it read (nullopt: absent, including on
 // a filesystem without xattrs). Reads through `open_fd` if given (any fd
 // on `id`, O_PATH included), else through an O_PATH OpenNode. Used when
@@ -472,7 +470,7 @@ using XattrReadBack = absl::StatusOr<std::optional<std::string>>;
 
 // Applies setxattr(2)/removexattr(2) for `id` -- phase 2 of
 // DirCacheFS::Setxattr/Removexattr's write-through rule, run between their
-// own cache::ForgetXattr (phase 1) and cache::SetXattr/RemoveXattr (phase
+// own ForgetXattr (phase 1) and CachedSetXattr/RemoveXattr (phase
 // 3); does not touch the cache. If `open_fd` is given (an already-open,
 // identity-verified fd on `id`, e.g. DirCacheFS's shared per-inode backing
 // fd), it is used directly -- any access mode works, fsetxattr/fremovexattr
@@ -516,7 +514,7 @@ inline constexpr size_t kProbesPerInterruptionPoint = 16;
 // one point where a directory's disk is read, once, so later lookups and
 // listings are answered from the cache.
 //
-// A fill (see cache::CanFill): the listing (dentries, completeness) is
+// A fill (see CanFill): the listing (dentries, completeness) is
 // recorded only if no mutation of `dir` began, ended or is in flight during
 // the I/O and nothing cleared `dir`'s completeness meanwhile; each child's
 // attributes, symlink target and xattrs only if the same holds for that
@@ -533,7 +531,7 @@ struct Populated {
   // Every name listed: kFound with the child's row, kRefused with its stub
   // (id 0 if the listing was not recorded: no stub was), or kUnknown for a
   // subvolume that could not be identified.
-  absl::flat_hash_map<std::string, cache::LookupResult> entries;
+  absl::flat_hash_map<std::string, LookupResult> entries;
   // Why the first such subvolume could not be identified (OK if none was):
   // the listing is not complete, and this is why it cannot be served.
   absl::Status unidentified;
@@ -554,9 +552,8 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir);
 // Every object it records is checked against the backing inode numbers
 // reserved for stubs (>= 2^63): one in that range fails the lookup (and
 // the listing that met it) with ENOTSUP, logged at ERROR.
-absl::StatusOr<cache::LookupResult> LookupOrPopulate(Context &ctx,
-                                                     InodeId parent,
-                                                     std::string_view name);
+absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
+                                              std::string_view name);
 
 // The directory containing directory `dir` (the root is its own parent).
 // From the cache when `dir`'s own dentry is cached present; otherwise
@@ -582,11 +579,11 @@ absl::StatusOr<InodeId> ParentOf(
 // `interruption_point` comes before the backing reads: there, EINTR.
 struct FoundSubvolume {
   SubvolumeIdentity identity;  // `id` and the generation of its uuid
-  cache::ReplyAttr attr;       // the stub's: its root's statx, as SetRefused's
+  ReplyAttr attr;              // the stub's: its root's statx, as SetRefused's
   DeviceId device;             // SOURCE's, which `holder` is on
   FileDescriptor holder;       // O_PATH, the directory holding its root
 };
-// `id` is a subvolume stub's (cache::IsSubvolumeStub).
+// `id` is a subvolume stub's (IsSubvolumeStub).
 absl::StatusOr<FoundSubvolume> FindSubvolume(
     Context &ctx, InodeId id, InterruptionPoint interruption_point);
 
@@ -597,13 +594,13 @@ absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id,
 
 // Probes just `name` in `parent` on the backing filesystem (as
 // PopulateDirectory probes each child) and records it as present, absent
-// or refused -- a fill (see cache::CanFill): nothing is recorded about
+// or refused -- a fill (see CanFill): nothing is recorded about
 // `parent`'s dentry if a mutation of `parent` ran concurrently. Returns
 // kFound, kNegative or kRefused (with its stub, or 0 if nothing could be
 // recorded). Used for an unknown name in an otherwise complete listing
 // (audit F7).
-absl::StatusOr<cache::LookupResult> ResolveName(Context &ctx, InodeId parent,
-                                                std::string_view name);
+absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
+                                         std::string_view name);
 
 // --- Create-family ops (step 4.2) ------------------------------------------
 //
@@ -631,9 +628,9 @@ absl::StatusOr<cache::LookupResult> ResolveName(Context &ctx, InodeId parent,
 // attributes are marked unknown again in that same transaction, since the
 // caller is about to hand the kernel a writable passthrough fd on it.
 //
-// `mutation` is the create's (from cache::BeginCreate): the dentry is
+// `mutation` is the create's (from BeginCreate): the dentry is
 // linked only if it Owns(parent); the new row's own state is a fill (see
-// cache::CanFill). The create's whole phase 3 (row F1513): after the probe,
+// CanFill). The create's whole phase 3 (row F1513): after the probe,
 // `parent`'s statx through `parent_fd` (ReadPhase3Attrs), recorded in the
 // same transaction if it Owns(parent) (RecordPhase3Attrs, a Phase3Step).
 //
@@ -643,7 +640,7 @@ absl::StatusOr<cache::LookupResult> ResolveName(Context &ctx, InodeId parent,
 // without it is the probe's own (ENOENT: the name is gone; EIO: the backing
 // filesystem fails).
 absl::StatusOr<NewChild> RecordNewChild(
-    Context &ctx, const cache::Mutation &mutation, InodeId parent,
+    Context &ctx, const Mutation &mutation, InodeId parent,
     const DeviceId &parent_device, const FileDescriptor &parent_fd,
     std::string_view name, bool open_for_write = false, bool *probed = nullptr);
 
@@ -702,19 +699,16 @@ absl::Status LinkFd(Context &ctx, const FileDescriptor &fd, InodeId newparent,
 
 // Step 23.9, phase 3 of a LinkFd that succeeded: the removed object (its
 // record's descriptor `fd`) has a name again. Its row comes back with its
-// nodeid `id` and FUSE generation `fuse_gen` (cache::ReinstateInode, from a
+// nodeid `id` and FUSE generation `fuse_gen` (ReinstateInode, from a
 // statx and probe of `fd`), newname links to it if `mutation` still Owns
 // newparent, and the row is dirty, all in one transaction, as
 // RecordNewChild records a created object, with newparent's attributes
 // (its statx read before, with the mutation in flight; recorded if
 // `mutation` Owns newparent). The name and newparent's attributes are each
 // a Phase3Step. Returns the statx.
-absl::StatusOr<struct statx> RecordRelinked(Context &ctx,
-                                            const cache::Mutation &mutation,
-                                            InodeId id, uint32_t fuse_gen,
-                                            const FileDescriptor &fd,
-                                            InodeId newparent,
-                                            std::string_view newname);
+absl::StatusOr<struct statx> RecordRelinked(
+    Context &ctx, const Mutation &mutation, InodeId id, uint32_t fuse_gen,
+    const FileDescriptor &fd, InodeId newparent, std::string_view newname);
 
 // After LinkAt(src, newparent, newname) has succeeded, the link's phase 3
 // (row F1513): the statx of `src` (its nlink just changed) and of
@@ -722,9 +716,9 @@ absl::StatusOr<struct statx> RecordRelinked(Context &ctx,
 // one transaction, LinkDentry(newparent, newname, src) and the attributes
 // of both (RecordPhase3Attrs), each a Phase3Step, so the new dentry and the
 // bumped nlink land together -- each only if `mutation` (the link's, from
-// cache::BeginLink) Owns the inode it writes. Returns src's statx.
+// BeginLink) Owns the inode it writes. Returns src's statx.
 absl::StatusOr<struct statx> RecordNewLink(Context &ctx,
-                                           const cache::Mutation &mutation,
+                                           const Mutation &mutation,
                                            InodeId src, InodeId newparent,
                                            std::string_view newname);
 
@@ -800,15 +794,14 @@ struct PinnedRoot {
 // or holds another object is an out-of-band change: the name is marked
 // unknown, so that the kernel's LOOKUP_REVAL retry probes it again, and the
 // result is ESTALE.
-absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx,
-                                       const cache::SubvolumeRow &stub);
+absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx, const SubvolumeRow &stub);
 
 // OK while `stub`'s pinned root lives: `handle` (PinnedRoot::handle)
 // reopens through the clone of SOURCE, which reads no disk for a pinned
 // root, and the reopened descriptor is closed at once. ESTALE once the
 // subvolume is deleted, with the name marked unknown, as PinBoundary does.
 // Any other error comes back as it is: it says nothing of the subvolume.
-absl::Status CheckPinLive(Context &ctx, const cache::SubvolumeRow &stub,
+absl::Status CheckPinLive(Context &ctx, const SubvolumeRow &stub,
                           const FileHandle &handle);
 
 // --- Removed objects the kernel still references --------------------------
@@ -885,7 +878,7 @@ absl::Status StartupPurge(Context &ctx);
 // the attributes the last Release records -- and except for inodes a mutation
 // was changing while the sync point ran (in flight, or begun or ended since
 // just before the first syncfs), or whose writable open ended meanwhile
-// (cache::BeginSync/ClearDirty, cache::EndWrites), whose backing syscall or
+// (BeginSync/ClearDirty, EndWrites), whose backing syscall or
 // writes the syncfs may not cover. On a failure nothing is cleared (the dirty
 // entries only cost a larger re-read after a crash) and the error is returned.
 // Logs the sync point at INFO.
@@ -894,10 +887,10 @@ absl::Status SyncBacking(Context &ctx);
 // Startup, after Migrate() and before InitRoot()/StartupPurge(): if the
 // last run did not shut down cleanly (cache_state.clean_shutdown is 0), or
 // the dirty set is not empty for any other reason, runs
-// cache::RecoverDirty and logs at WARNING how many entries it recovered
+// RecoverDirty and logs at WARNING how many entries it recovered
 // and whether the machine rebooted meanwhile (cache_state.boot_id differs
 // from `boot_id`, the current /proc/sys/kernel/random/boot_id). Sweeps the
-// unnamed rows (cache::ForgetUnnamedRows) at every start. Then records
+// unnamed rows (ForgetUnnamedRows) at every start. Then records
 // clean_shutdown 0 and `boot_id`, durably (Durability::kSync), so a crash
 // from here on is detected at the next start. Returns the inodes that were
 // dirty, after an unclean shutdown (none otherwise): Startup probes them

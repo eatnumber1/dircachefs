@@ -53,8 +53,6 @@ enum class Durability {
   kSync,
 };
 
-namespace internal {
-
 // Trait used to give Bind()/Column() a single overload that handles
 // std::optional<T> generically (bind NULL / report nullopt for an empty
 // optional, delegate to the T overload otherwise), instead of writing out
@@ -65,8 +63,6 @@ template <typename T>
 struct IsOptional<std::optional<T>> : std::true_type {
   using value_type = T;
 };
-
-}  // namespace internal
 
 // A single prepared SQL statement. Owns a `sqlite3_stmt*`.
 //
@@ -124,7 +120,7 @@ class Statement {
   // Binds NULL for an empty optional, or delegates to the Bind() overload
   // for T otherwise.
   template <typename T>
-    requires internal::IsOptional<T>::value
+    requires IsOptional<T>::value
   absl::Status Bind(int index, const T &value);
 
   // Binds args... to parameters 1..sizeof...(args), in order. Stops (without
@@ -161,7 +157,7 @@ class Statement {
   // apart NULL from e.g. a zero-length blob). Otherwise delegates to
   // Column<T>().
   template <typename T>
-    requires internal::IsOptional<T>::value
+    requires IsOptional<T>::value
   T Column(int index);
 
   bool ColumnIsNull(int index);
@@ -389,7 +385,7 @@ bool IsStorageFailure(const absl::Status &status);
 // Implementation details below.
 
 template <typename T>
-  requires internal::IsOptional<T>::value
+  requires IsOptional<T>::value
 absl::Status Statement::Bind(int index, const T &value) {
   if (!value.has_value()) return Null(index);
   return Bind(index, *value);
@@ -461,10 +457,10 @@ T Statement::Column(int index) {
 }
 
 template <typename T>
-  requires internal::IsOptional<T>::value
+  requires IsOptional<T>::value
 T Statement::Column(int index) {
   if (ColumnIsNull(index)) return std::nullopt;
-  return Column<typename internal::IsOptional<T>::value_type>(index);
+  return Column<typename IsOptional<T>::value_type>(index);
 }
 
 }  // namespace sqlite3

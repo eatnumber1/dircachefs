@@ -124,56 +124,53 @@ class TraceRecorder final : public ProtocolEvents {
   // flight; the daemon's recorder does it when StartRun completes.
   void BeginAll(Context &ctx);
 
-  void RequestBegin(Context &ctx, const events::Request &request) override;
+  void RequestBegin(Context &ctx, const ProtocolRequest &request) override;
   void RequestEnd(Context &ctx, const absl::Status &status) override;
   void Replied(Context &ctx, int errnum) override;
-  void GetattrBegin(Context &ctx, events::Ino id, bool valid) override;
+  void GetattrBegin(Context &ctx, Ino id, bool valid) override;
   void GetattrEnd(Context &ctx, const absl::Status &status) override;
-  void LookupBegin(Context &ctx, events::Ino parent,
-                   std::string_view name) override;
+  void LookupBegin(Context &ctx, Ino parent, std::string_view name) override;
   void LookupEnd(Context &ctx, const absl::Status &status) override;
-  void LookupAnswered(Context &ctx, events::Ino parent, std::string_view name,
-                      events::LookupOutcome answer, events::Ino child) override;
-  void RefreshBegin(Context &ctx, events::Ino id) override;
+  void LookupAnswered(Context &ctx, Ino parent, std::string_view name,
+                      LookupOutcome answer, Ino child) override;
+  void RefreshBegin(Context &ctx, Ino id) override;
   void RefreshEnd(Context &ctx, const absl::Status &status) override;
   void SyncBegin(Context &ctx) override;
   void SyncEnd(Context &ctx, const absl::Status &status) override;
 
-  void LookupDecided(Context &ctx, events::Ino parent, std::string_view name,
-                     events::LookupOutcome outcome, events::Ino child) override;
-  void ResolveProbed(Context &ctx, events::Ino parent, std::string_view name,
-                     const events::Probe &probe) override;
-  void ResolveCommitted(Context &ctx, events::Ino parent, std::string_view name,
+  void LookupDecided(Context &ctx, Ino parent, std::string_view name,
+                     LookupOutcome outcome, Ino child) override;
+  void ResolveProbed(Context &ctx, Ino parent, std::string_view name,
+                     const NameProbe &probe) override;
+  void ResolveCommitted(Context &ctx, Ino parent, std::string_view name,
                         uint64_t snapshot, bool recorded) override;
-  void ChildRowRecorded(Context &ctx, events::Ino dir, events::Ino child,
-                        bool filled, bool created) override;
-  void PopulateStarted(Context &ctx, events::Ino dir) override;
-  void PopulateRead(Context &ctx, events::Ino dir,
-                    events::ListingFn listing) override;
-  void PopulateCommitted(Context &ctx, events::Ino dir, uint64_t snapshot,
+  void ChildRowRecorded(Context &ctx, Ino dir, Ino child, bool filled,
+                        bool created) override;
+  void PopulateStarted(Context &ctx, Ino dir) override;
+  void PopulateRead(Context &ctx, Ino dir, ListingFn listing) override;
+  void PopulateCommitted(Context &ctx, Ino dir, uint64_t snapshot,
                          bool recorded) override;
-  void ListChecked(Context &ctx, events::Ino dir, bool complete) override;
-  void AttrsStatted(Context &ctx, events::Ino id, bool bad) override;
-  void AttrsFilled(Context &ctx, events::Ino id, bool recorded) override;
-  void AttrsWritten(Context &ctx, events::Ino id) override;
-  void ParentLookupStarted(Context &ctx, events::Ino dir) override;
-  void ParentRecorded(Context &ctx, events::Ino dir, events::Ino parent,
-                      uint64_t snapshot, bool filled) override;
+  void ListChecked(Context &ctx, Ino dir, bool complete) override;
+  void AttrsStatted(Context &ctx, Ino id, bool bad) override;
+  void AttrsFilled(Context &ctx, Ino id, bool recorded) override;
+  void AttrsWritten(Context &ctx, Ino id) override;
+  void ParentLookupStarted(Context &ctx, Ino dir) override;
+  void ParentRecorded(Context &ctx, Ino dir, Ino parent, uint64_t snapshot,
+                      bool filled) override;
   void RootRecorded(Context &ctx, bool filled) override;
 
-  void MutationBegun(Context &ctx, events::IdsFn ids, bool synced) override;
+  void MutationBegun(Context &ctx, IdsFn ids, bool synced) override;
   void MutationSyscallStarting(Context &ctx) override;
   void MutationSyscall(Context &ctx, const absl::Status &status) override;
-  void NewChildProbed(Context &ctx, events::Ino parent, std::string_view name,
-                      const events::Probe &probe) override;
-  void MutationEnding(Context &ctx, events::IdsFn ids,
-                      absl::FunctionRef<bool(events::Ino)> owns) override;
-  void MutationEnded(Context &ctx, events::IdsFn ids) override;
-  void NameResolved(Context &ctx, events::Ino parent, std::string_view name,
+  void NewChildProbed(Context &ctx, Ino parent, std::string_view name,
+                      const NameProbe &probe) override;
+  void MutationEnding(Context &ctx, IdsFn ids,
+                      absl::FunctionRef<bool(Ino)> owns) override;
+  void MutationEnded(Context &ctx, IdsFn ids) override;
+  void NameResolved(Context &ctx, Ino parent, std::string_view name,
                     bool found) override;
-  void Reresolve(Context &ctx, events::Ino parent,
-                 std::string_view name) override;
-  void WritesEnded(Context &ctx, events::Ino id) override;
+  void Reresolve(Context &ctx, Ino parent, std::string_view name) override;
+  void WritesEnded(Context &ctx, Ino id) override;
 
   void SyncSnapshotTaken(Context &ctx) override;
   void SyncfsStarting(Context &ctx) override;
@@ -189,31 +186,30 @@ class TraceRecorder final : public ProtocolEvents {
   void Checkpointed(Context &ctx) override;
   void CleanShutdownRecorded(Context &ctx) override;
 
-  void OutOfBandChange(Context &ctx, events::Ino id) override;
-  void InodeForgetting(Context &ctx, events::Ino id) override;
-  void InodeForgotten(Context &ctx, events::Ino id) override;
+  void OutOfBandChange(Context &ctx, Ino id) override;
+  void InodeForgetting(Context &ctx, Ino id) override;
+  void InodeForgotten(Context &ctx, Ino id) override;
 
-  void FileOpened(Context &ctx, events::Ino id, int flags, bool shared,
-                  const absl::Status &status,
-                  const events::SharedFd &after) override;
-  void FileReleased(Context &ctx, events::Ino id, bool writable,
-                    const events::SharedFd &after) override;
+  void FileOpened(Context &ctx, Ino id, int flags, bool shared,
+                  const absl::Status &status, const SharedFd &after) override;
+  void FileReleased(Context &ctx, Ino id, bool writable,
+                    const SharedFd &after) override;
 
   void Interrupted(Context &ctx) override;
 
-  void LifetimeChanged(Context &ctx, events::Ino id, events::LifetimeStep step,
-                       uint64_t arg, events::LifetimeFn after) override;
+  void LifetimeChanged(Context &ctx, Ino id, LifetimeStep step, uint64_t arg,
+                       LifetimeFn after) override;
   void Destroyed(Context &ctx) override;
-  void IdentityResolved(Context &ctx, events::Ino id,
-                        const events::IdentityCheck &check) override;
+  void IdentityResolved(Context &ctx, Ino id,
+                        const IdentityCheck &check) override;
 
   // For a test: the backing file `id` changed behind dcfs's back (a flag or
   // mode change made directly on the backing filesystem). Its trace, if
   // one began, gets an "oob" line: the model's out-of-band change.
-  void NoteOutOfBand(events::Ino id);
+  void NoteOutOfBand(Ino id);
 
  private:
-  using Ino = events::Ino;
+  using Ino = Ino;
 
   // One request slot of one directory's trace.
   struct Req {
@@ -245,7 +241,7 @@ class TraceRecorder final : public ProtocolEvents {
     enum class Kind { kRequest, kGetattr, kLookup, kRefresh, kSync };
     Kind kind = Kind::kRequest;
     // kRequest: the request.
-    events::Op op = events::Op::kOther;
+    Op op = Op::kOther;
     Ino ino = 0;
     Ino newparent = 0;
     std::string name, newname;  // raw bytes
@@ -476,8 +472,7 @@ class TraceRecorder final : public ProtocolEvents {
                  std::string_view more = "");
   // The identity lines of a step of LifetimeChanged: an entry reply or a
   // FORGET (the trace begins at the reply dcfs counts first).
-  void IdentStep(Context &ctx, Ino id, events::LifetimeStep step,
-                 const events::Lifetime &kept);
+  void IdentStep(Context &ctx, Ino id, LifetimeStep step, const Lifetime &kept);
   // The lines of the run's steps (crash, restart, start, destroy) for
   // every identity trace.
   void IdentRunLines(Context &ctx, std::string_view cause, std::string_view ev);

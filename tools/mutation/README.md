@@ -228,7 +228,7 @@ rerun):
 - `dcfs/backing.cc:672` `InitRoot`: negate-if `!inserted.ok() && !absl::IsAlreadyExists(inserted)` -> `!(!inserted.ok() && !absl::IsAlreadyExists(inserte`
 - `dcfs/backing.cc:1974` `ProbeRecoveredRows`: delete-statement `gone = true` -> `(void)0`
 - `dcfs/backing.cc:1999` `ProbeRecoveredRows`: relational > `>` -> `>=`
-- `dcfs/backing.cc:1586` `RecordNewChild`: swap kAbsent/kPresent `events::Probe::Kind::kAbsent` -> `events::Probe::Kind::kPresent`
+- `dcfs/backing.cc:1586` `RecordNewChild`: swap kAbsent/kPresent `Probe::Kind::kAbsent` -> `Probe::Kind::kPresent`
 - `dcfs/backing.cc:510` `RefuseReservedIno`: swap-args `"Backing inode number ", stx.stx_ino` -> `stx.stx_ino, "Backing inode number "`
 - `dcfs/backing.cc:1750` `UnlinkAt`: delete-call BackingCall `BackingCall(ctx, "unlinkat")` -> `(void)0`
 - `dcfs/metadata_cache.cc:312` `WithStatx`: swap-args `stx.stx_rdev_major, stx.stx_rdev_minor` -> `stx.stx_rdev_minor, stx.stx_rdev_major`

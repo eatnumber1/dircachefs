@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A fault for trace validation (formal/README.md, "Trace validation"): a
-// sync point whose snapshot (cache::BeginSync) is taken after its syncfs
+// sync point whose snapshot (BeginSync) is taken after its syncfs
 // calls, as if BeginSync had been moved below the syncfs loop in
 // backing::SyncBacking, with the protocol events that mark each (the
 // syncfs calls' start, which precedes them; the snapshot's, which follows
@@ -19,15 +19,15 @@
 namespace dcfs {
 
 // The wrapped function (external linkage: the linker resolves this name).
-absl::StatusOr<cache::SyncSnapshot> RealBeginSync(Context &ctx) asm(
-    "__real__ZN4dcfs5cache9BeginSyncERNS_7ContextE");
+absl::StatusOr<SyncSnapshot> RealBeginSync(Context &ctx) asm(
+    "__real__ZN4dcfs9BeginSyncERNS_7ContextE");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
-absl::StatusOr<cache::SyncSnapshot> WrapBeginSync(Context &ctx) asm(
-    "__wrap__ZN4dcfs5cache9BeginSyncERNS_7ContextE");
+absl::StatusOr<SyncSnapshot> WrapBeginSync(Context &ctx) asm(
+    "__wrap__ZN4dcfs9BeginSyncERNS_7ContextE");
 // NOLINTEND(misc-use-internal-linkage)
-absl::StatusOr<cache::SyncSnapshot> WrapBeginSync(Context &ctx) {
+absl::StatusOr<SyncSnapshot> WrapBeginSync(Context &ctx) {
   // The syncfs calls, moved above the snapshot with their event. (The
   // calls SyncBacking still makes afterwards find nothing more to write.)
   ctx.events->SyncfsStarting(ctx);

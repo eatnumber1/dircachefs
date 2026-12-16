@@ -78,7 +78,7 @@ absl::StatusOr<SubvolumeIdentity> DeriveSubvolumeIdentity(
 // fs/btrfs/inode.c:new_simple_dir, Linux v6.18) has no tree or uuid of its
 // own to derive an identity from. Each gets a nodeid of its own from
 // kPlaceholderNodeidBase up, from a counter in the cache, and a random
-// generation (cache::SetRefused): one nodeid for two would make the kernel
+// generation (SetRefused): one nodeid for two would make the kernel
 // move one directory's dentry to the other (fs/dcache.c:__d_unalias, Linux
 // v6.18). Slice S5c decides what dcfs serves for one (the plan's Q4).
 struct Placeholder {

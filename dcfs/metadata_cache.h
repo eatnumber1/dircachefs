@@ -55,7 +55,7 @@
 //  - The number of cached dentries for an inode is not its link count (only
 //    some of its links may be cached), so removing a dentry never deletes
 //    the inode row by itself; see DeleteInode().
-namespace dcfs::cache {
+namespace dcfs {
 
 using InodeId = int64_t;
 inline constexpr InodeId kRootInode = 1;
@@ -171,7 +171,7 @@ struct ReplyAttr {
 // The birth time as the fields that carry only values spell it (the trace's
 // key and the identity events' sec/nsec): 0,0 when `attr` has none
 // (nullopt). Known-versus-unknown travels beside the values, in
-// events::Probe::btime_known and events::IdentityCheck's row_btime_known.
+// NameProbe::btime_known and IdentityCheck's row_btime_known.
 struct timespec BtimeOrZero(std::optional<absl::Time> btime);
 struct timespec BtimeOrZero(const CachedAttr &attr);
 
@@ -265,8 +265,8 @@ struct FilesystemRow {
 // What is cached about (parent, name); see the identity model above. A
 // name with no row reads kNegative in a complete listing, kUnknown
 // otherwise.
-absl::StatusOr<LookupResult> Lookup(Context &ctx, InodeId parent,
-                                    std::string_view name);
+absl::StatusOr<LookupResult> CachedLookup(Context &ctx, InodeId parent,
+                                          std::string_view name);
 
 // NotFound if there is no row for `id` (e.g. it was invalidated; the FUSE
 // layer answers ESTALE).
@@ -328,7 +328,7 @@ absl::StatusOr<bool> ChildrenComplete(Context &ctx, InodeId dir);
 absl::StatusOr<bool> IsDirComplete(Context &ctx, InodeId dir);
 
 // NotFound if no target is cached for `id`.
-absl::StatusOr<std::string> Readlink(Context &ctx, InodeId id);
+absl::StatusOr<std::string> CachedReadlink(Context &ctx, InodeId id);
 
 // Xattrs: each name is present (with a value), absent, or unknown. A name
 // with an xattrs row has the row's state; a name without one is absent if
@@ -368,7 +368,8 @@ absl::StatusOr<DeviceId> SourceDevice(Context &ctx);
 // dentry pointing at it. The root is its own parent. nullopt (unknown) if
 // no present dentry for `dir` is cached (see backing::ParentOf, which then
 // asks the backing filesystem); NotFound if there is no row for `dir`.
-absl::StatusOr<std::optional<InodeId>> ParentOf(Context &ctx, InodeId dir);
+absl::StatusOr<std::optional<InodeId>> CachedParentOf(Context &ctx,
+                                                      InodeId dir);
 
 // The names to ask the backing filesystem about `id` when its handle fails
 // with ESTALE (step 11.3b, backing::OpenNode): one present dentry pointing
@@ -569,13 +570,13 @@ absl::Status ReplaceXattrs(
 // Records xattr `name` as present with `value`: phase 3 of Setxattr, with
 // the value read back from the backing filesystem. Does not change whether
 // the set is complete. NotFound if no row.
-absl::Status SetXattr(Context &ctx, InodeId id, std::string_view name,
-                      std::string_view value);
+absl::Status CachedSetXattr(Context &ctx, InodeId id, std::string_view name,
+                            std::string_view value);
 
 // Records xattr `name` as absent: phase 3 of Removexattr (or of a
 // Setxattr whose read-back found nothing stored). Does not change whether
 // the set is complete. NotFound if no row.
-absl::Status RemoveXattr(Context &ctx, InodeId id, std::string_view name);
+absl::Status CachedRemoveXattr(Context &ctx, InodeId id, std::string_view name);
 
 // Records xattr `name` as unknown (inserting a row if it has none, so this
 // holds even while the set is complete): phase 1 of a mutation that is
@@ -630,7 +631,7 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
 // `id` (the record stays as the mutation left it: unknown while in flight,
 // its fresh result once done) and answers its own caller from what it read.
 //
-// A mutation is a cache::Mutation, from phase 1 (BeginMutation) to End().
+// A mutation is a Mutation, from phase 1 (BeginMutation) to End().
 // Its phase-3 writes that are not fills themselves (its own dentry
 // changes, a read-back value) are made only if Owns(id): no other mutation
 // of `id` began since its phase 1, and none other is in flight. Phase-3
@@ -952,6 +953,6 @@ absl::Status AddFilesystem(Context &ctx, const DeviceId &device, int64_t fstype,
 // device. NotFound if `device` is not registered.
 absl::Status PurgeFilesystem(Context &ctx, const DeviceId &device);
 
-}  // namespace dcfs::cache
+}  // namespace dcfs
 
 #endif  // DCFS_METADATA_CACHE_H_

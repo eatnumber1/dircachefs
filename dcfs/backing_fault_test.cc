@@ -75,7 +75,6 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
-using cache::InodeId;
 using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::Field;
@@ -862,9 +861,9 @@ class BackingBtimeFaultTest : public BackingFaultTest {
 
   // The inode of `name` in the root, populating the root if it is unknown.
   absl::StatusOr<InodeId> Id(std::string_view name) {
-    ASSIGN_OR_RETURN(cache::LookupResult result,
-                     backing::LookupOrPopulate(ctx_, cache::kRootInode, name));
-    if (result.kind != cache::LookupResult::Kind::kFound) {
+    ASSIGN_OR_RETURN(LookupResult result,
+                     backing::LookupOrPopulate(ctx_, kRootInode, name));
+    if (result.kind != LookupResult::Kind::kFound) {
       return absl::NotFoundError(absl::StrCat(name, " not found"));
     }
     return result.id;
@@ -922,15 +921,13 @@ class BackingBtimeFaultTest : public BackingFaultTest {
 // ESTALE.
 TEST_F(BackingBtimeFaultTest, PoisonedProbeDoesNotStaleALiveObject) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
-  ASSERT_THAT(cache::MarkUnknown(ctx_, cache::kRootInode,
-                                 std::vector<std::string>{"file"}),
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"file"}),
               IsOk());
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_OK_AND_ASSIGN(
-      cache::LookupResult looked,
-      backing::LookupOrPopulate(ctx_, cache::kRootInode, "file"));
+  ASSERT_OK_AND_ASSIGN(LookupResult looked,
+                       backing::LookupOrPopulate(ctx_, kRootInode, "file"));
   GetFaultState().btime_fault = BtimeFault::kNone;
-  ASSERT_EQ(looked.kind, cache::LookupResult::Kind::kFound);
+  ASSERT_EQ(looked.kind, LookupResult::Kind::kFound);
   EXPECT_THAT(backing::OpenNode(ctx_, file, O_PATH), IsOk());
 }
 
@@ -939,11 +936,10 @@ TEST_F(BackingBtimeFaultTest, PoisonedProbeDoesNotStaleALiveObject) {
 // listing's upsert stores the dummy and the reopen answers ESTALE.
 TEST_F(BackingBtimeFaultTest, PoisonedListingDoesNotStaleALiveObject) {
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_OK_AND_ASSIGN(
-      cache::LookupResult looked,
-      backing::LookupOrPopulate(ctx_, cache::kRootInode, "file"));
+  ASSERT_OK_AND_ASSIGN(LookupResult looked,
+                       backing::LookupOrPopulate(ctx_, kRootInode, "file"));
   GetFaultState().btime_fault = BtimeFault::kNone;
-  ASSERT_EQ(looked.kind, cache::LookupResult::Kind::kFound);
+  ASSERT_EQ(looked.kind, LookupResult::Kind::kFound);
   EXPECT_THAT(backing::OpenNode(ctx_, looked.id, O_PATH), IsOk());
 }
 
@@ -975,16 +971,16 @@ TEST_F(BackingBtimeFaultTest, PoisonedRefreshDoesNotStaleALiveObject) {
 }
 
 // The seam that observes a resolve's probe: ProtocolEvents::ResolveProbed,
-// which backing::ResolveName calls with ProbeOf's result, the events::Probe
+// which backing::ResolveName calls with ProbeOf's result, the NameProbe
 // of the statx the probe read.
 class ProbeCapture final : public ProtocolEvents {
  public:
   // The probe of the last ResolveProbed (nullopt before it).
-  std::optional<events::Probe> probe;
+  std::optional<NameProbe> probe;
 
-  void ResolveProbed(Context & /*ctx*/, events::Ino /*parent*/,
+  void ResolveProbed(Context & /*ctx*/, Ino /*parent*/,
                      std::string_view /*name*/,
-                     const events::Probe &probed) override {
+                     const NameProbe &probed) override {
     probe = probed;
   }
 };
@@ -994,19 +990,17 @@ class ProbeCapture final : public ProtocolEvents {
 // 0,0 and btime_known is false: ProbeOf must not copy the dummy.
 TEST_F(BackingBtimeFaultTest, ProbeCarriesNoUnreportedBirthTime) {
   ASSERT_THAT(Id("file"), IsOk());
-  ASSERT_THAT(cache::MarkUnknown(ctx_, cache::kRootInode,
-                                 std::vector<std::string>{"file"}),
+  ASSERT_THAT(MarkUnknown(ctx_, kRootInode, std::vector<std::string>{"file"}),
               IsOk());
   ProbeCapture capture;
   ctx_.events = &capture;
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_THAT(backing::LookupOrPopulate(ctx_, cache::kRootInode, "file"),
-              IsOk());
+  ASSERT_THAT(backing::LookupOrPopulate(ctx_, kRootInode, "file"), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
   EXPECT_THAT(capture.probe,
-              Optional(AllOf(Field(&events::Probe::btime_known, false),
-                             Field(&events::Probe::btime_sec, 0),
-                             Field(&events::Probe::btime_nsec, 0u))));
+              Optional(AllOf(Field(&NameProbe::btime_known, false),
+                             Field(&NameProbe::btime_sec, 0),
+                             Field(&NameProbe::btime_nsec, 0u))));
 }
 
 // Birth-time design note T27 (C9d, C9e): a refresh of the root row records
@@ -1015,16 +1009,16 @@ TEST_F(BackingBtimeFaultTest, ProbeCarriesNoUnreportedBirthTime) {
 // stored in the root row.
 TEST_F(BackingBtimeFaultTest, RootRefreshKeepsOnlyAReportedBirthTime) {
   using BtimeValue = std::optional<std::pair<int64_t, int64_t>>;
-  ASSERT_THAT(backing::RefreshAttrs(ctx_, cache::kRootInode, nullptr), IsOk());
+  ASSERT_THAT(backing::RefreshAttrs(ctx_, kRootInode, nullptr), IsOk());
   ASSERT_OK_AND_ASSIGN(BtimeValue reported, RootBtime());
   ASSERT_TRUE(reported.has_value()) << "the backing reports no birth time";
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_THAT(backing::RefreshAttrs(ctx_, cache::kRootInode, nullptr), IsOk());
+  ASSERT_THAT(backing::RefreshAttrs(ctx_, kRootInode, nullptr), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
   ASSERT_OK_AND_ASSIGN(BtimeValue poisoned, RootBtime());
   EXPECT_EQ(poisoned, reported);
   GetFaultState().btime_fault = BtimeFault::kOmit;
-  ASSERT_THAT(backing::RefreshAttrs(ctx_, cache::kRootInode, nullptr), IsOk());
+  ASSERT_THAT(backing::RefreshAttrs(ctx_, kRootInode, nullptr), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
   ASSERT_OK_AND_ASSIGN(poisoned, RootBtime());
   EXPECT_EQ(poisoned, reported);
@@ -1046,8 +1040,8 @@ TEST_F(BackingBtimeFaultTest, IdentityResolvedTellsAnEpochZeroRowFromAnother) {
   recorder_->BeginAll(ctx_);
   // An identity trace begins at the entry reply dcfs counts first; the
   // backing layer runs no FUSE requests, so the test steps it.
-  recorder_->LifetimeChanged(ctx_, file, events::LifetimeStep::kLookup, 0,
-                             [] { return events::Lifetime{.lookups = 1}; });
+  recorder_->LifetimeChanged(ctx_, file, LifetimeStep::kLookup, 0,
+                             [] { return Lifetime{.lookups = 1}; });
   // The row's birth time, a known epoch: 0,0, distinct from NULL (S4).
   ASSERT_THAT(
       db_.ExecScript(absl::StrCat(
@@ -1066,16 +1060,16 @@ TEST_F(BackingBtimeFaultTest, IdentityResolvedTellsAnEpochZeroRowFromAnother) {
 class IdentityCapture final : public ProtocolEvents {
  public:
   // The last IdentityResolved (nullopt before one).
-  std::optional<events::IdentityCheck> check;
+  std::optional<IdentityCheck> check;
 
-  void IdentityResolved(Context & /*ctx*/, events::Ino /*id*/,
-                        const events::IdentityCheck &resolved) override {
+  void IdentityResolved(Context & /*ctx*/, Ino /*id*/,
+                        const IdentityCheck &resolved) override {
     check = resolved;
   }
 };
 
 // The found side of an identity check carries its birth time only when it
-// is known: an unreported one zeroes the fields, as events::Probe does, so
+// is known: an unreported one zeroes the fields, as NameProbe does, so
 // a poisoned statx's dummy is never read as a value.
 TEST_F(BackingBtimeFaultTest, IdentityCheckZeroesAnUnreportedBirthTime) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
@@ -1084,13 +1078,12 @@ TEST_F(BackingBtimeFaultTest, IdentityCheckZeroesAnUnreportedBirthTime) {
   GetFaultState().btime_fault = BtimeFault::kPoison;
   ASSERT_THAT(backing::OpenNode(ctx_, file, O_PATH), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
-  EXPECT_THAT(
-      capture.check,
-      Optional(AllOf(Field(&events::IdentityCheck::outcome,
-                           events::IdentityCheck::Outcome::kServed),
-                     Field(&events::IdentityCheck::found_btime_known, false),
-                     Field(&events::IdentityCheck::found_btime_sec, 0),
-                     Field(&events::IdentityCheck::found_btime_nsec, 0))));
+  EXPECT_THAT(capture.check,
+              Optional(AllOf(Field(&IdentityCheck::outcome,
+                                   IdentityCheck::Outcome::kServed),
+                             Field(&IdentityCheck::found_btime_known, false),
+                             Field(&IdentityCheck::found_btime_sec, 0),
+                             Field(&IdentityCheck::found_btime_nsec, 0))));
 }
 
 // A mismatch found while the backing reports no birth time still forgets
@@ -1109,12 +1102,11 @@ TEST_F(BackingBtimeFaultTest, MismatchWithAnUnreportedBirthTimeIsEstale) {
       backing::OpenNode(ctx_, file, O_PATH);
   GetFaultState().btime_fault = BtimeFault::kNone;
   EXPECT_EQ(StatusToErrno(reopened.status()), stale) << reopened.status();
-  EXPECT_THAT(
-      capture.check,
-      Optional(AllOf(Field(&events::IdentityCheck::outcome,
-                           events::IdentityCheck::Outcome::kMismatch),
-                     Field(&events::IdentityCheck::found_btime_known, false),
-                     Field(&events::IdentityCheck::found_btime_nsec, 0))));
+  EXPECT_THAT(capture.check,
+              Optional(AllOf(Field(&IdentityCheck::outcome,
+                                   IdentityCheck::Outcome::kMismatch),
+                             Field(&IdentityCheck::found_btime_known, false),
+                             Field(&IdentityCheck::found_btime_nsec, 0))));
 }
 
 }  // namespace

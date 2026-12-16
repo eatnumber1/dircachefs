@@ -186,12 +186,11 @@ class BackingTest : public ::testing::Test {
     locked_.clear();
   }
 
-  absl::StatusOr<cache::InodeId> Id(std::string_view name,
-                                    cache::InodeId dir = cache::kRootInode) {
-    absl::StatusOr<cache::LookupResult> result =
+  absl::StatusOr<InodeId> Id(std::string_view name, InodeId dir = kRootInode) {
+    absl::StatusOr<LookupResult> result =
         backing::LookupOrPopulate(ctx_, dir, name);
     if (!result.ok()) return result.status();
-    if (result->kind != cache::LookupResult::Kind::kFound) {
+    if (result->kind != LookupResult::Kind::kFound) {
       return absl::NotFoundError(absl::StrCat(name, " not found"));
     }
     return result->id;

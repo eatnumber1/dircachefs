@@ -39,14 +39,12 @@
 
 namespace dcfs {
 
-using cache::InodeId;
-
 // DirCacheFS is the low-level FUSE filesystem: every op below reads and
-// writes through cache::/backing:: against `ctx_`, never touching the
-// backing filesystem or ctx_.mounts directly itself -- that is backing.cc's
-// job. Every op has its own DirCacheFS method and an entry in the ops table
-// (see fuse_ops.h); none reply ENOSYS any more as of step 4.4.
-class DirCacheFS : private events::Bookkeeping {
+// writes through the metadata cache and backing:: against `ctx_`, never
+// touching the backing filesystem or ctx_.mounts directly itself -- that is
+// backing.cc's job. Every op has its own DirCacheFS method and an entry in the
+// ops table (see fuse_ops.h); none reply ENOSYS any more as of step 4.4.
+class DirCacheFS : private Bookkeeping {
  public:
   // dcfs has exclusive access to the backing tree (nothing else is supposed
   // to modify it out from under the cache), so these default to long: the
@@ -295,40 +293,32 @@ class DirCacheFS : private events::Bookkeeping {
   // view: what fuse_ops.cc hands the runtime invariant checks' hooks
   // (ProtocolEvents::CheckRequestEnd and the others; docs/design.md,
   // "Runtime invariant checks").
-  const events::Bookkeeping &bookkeeping() const { return *this; }
+  const Bookkeeping &bookkeeping() const { return *this; }
 
  private:
-  // events::Bookkeeping, over the members below.
-  std::optional<uint64_t> Lookups(events::Ino id) const override;
+  // Bookkeeping, over the members below.
+  std::optional<uint64_t> Lookups(Ino id) const override;
   size_t LookupEntries() const override { return lookups_.size(); }
   void ForEachLookup(
-      absl::FunctionRef<void(events::Ino, uint64_t)> each) const override;
-  bool IsWritten(events::Ino id) const override {
-    return written_.Contains(id);
-  }
+      absl::FunctionRef<void(Ino, uint64_t)> each) const override;
+  bool IsWritten(Ino id) const override { return written_.Contains(id); }
   size_t WrittenEntries() const override { return written_.entries(); }
-  void ForEachWritten(
-      absl::FunctionRef<void(events::Ino, bool)> each) const override;
+  void ForEachWritten(absl::FunctionRef<void(Ino, bool)> each) const override;
   size_t HeldFdCount() const override { return written_.held(); }
   size_t HeldFdLimit() const override { return written_.max_held(); }
-  bool IsOpenForWrite(events::Ino id) const override {
+  bool IsOpenForWrite(Ino id) const override {
     return open_for_write_.contains(id);
   }
   size_t OpenForWriteEntries() const override { return open_for_write_.size(); }
-  void ForEachOpenForWrite(
-      absl::FunctionRef<void(events::Ino)> each) const override;
+  void ForEachOpenForWrite(absl::FunctionRef<void(Ino)> each) const override;
   const void *OpenForWriteSet() const override { return &open_for_write_; }
-  bool IsRemoved(events::Ino id) const override {
-    return removed_.contains(id);
-  }
+  bool IsRemoved(Ino id) const override { return removed_.contains(id); }
   size_t RemovedEntries() const override { return removed_.size(); }
-  void ForEachRemoved(absl::FunctionRef<void(events::Ino)> each) const override;
-  std::optional<events::Bookkeeping::SharedFile> SharedFileOf(
-      events::Ino id) const override;
+  void ForEachRemoved(absl::FunctionRef<void(Ino)> each) const override;
+  std::optional<Bookkeeping::SharedFile> SharedFileOf(Ino id) const override;
   void ForEachSharedFile(
-      absl::FunctionRef<void(events::Ino,
-                             const events::Bookkeeping::SharedFile &)>
-          each) const override;
+      absl::FunctionRef<void(Ino, const Bookkeeping::SharedFile &)> each)
+      const override;
 
   // The runtime invariant checks' hook (ProtocolEvents::BackingCall), called
   // right before each backing:: helper that takes only a descriptor
@@ -340,15 +330,15 @@ class DirCacheFS : private events::Bookkeeping {
     ctx_.events->BackingCall(ctx_, what, site);
   }
 
-  // cache::GetAttr(ctx_, id), except that NotFound from a non-root id is
+  // GetAttr(ctx_, id), except that NotFound from a non-root id is
   // reported as ESTALE, not NotFound: that is what a nodeid the kernel is
   // still holding, but this cache no longer has a row for (e.g. its
   // backing inode number was recycled and invalidated the row, or the
   // kernel's automatic LOOKUP_REVAL retry of an open that already failed
   // ESTALE once), means to the kernel -- not ENOENT. Every op that starts
-  // from an inode id should go through this rather than cache::GetAttr()
+  // from an inode id should go through this rather than GetAttr()
   // directly.
-  absl::StatusOr<cache::CachedAttr> RequireAttr(InodeId id);
+  absl::StatusOr<CachedAttr> RequireAttr(InodeId id);
 
   // As RequireAttr, but also answers for a removed object the kernel still
   // references (removed_): its current attributes, read through the
@@ -358,11 +348,11 @@ class DirCacheFS : private events::Bookkeeping {
   // apply changes to a removed object through that descriptor, step
   // 23.2); Lookup and Link keep using RequireAttr (ESTALE). A removed
   // object's statx time that is no time is in the result's raw_times.
-  absl::StatusOr<cache::ReplyAttr> RequireAttrOrRemoved(InodeId id);
+  absl::StatusOr<ReplyAttr> RequireAttrOrRemoved(InodeId id);
 
   // Boundary stubs (step 23.5; docs/design.md, "Boundaries"). A refused
-  // dentry is served as a stub directory (cache::SubvolumeRow) with its
-  // subvolume's nodeid, at or above 2^63 (cache::IsStub). Its own reads
+  // dentry is served as a stub directory (SubvolumeRow) with its
+  // subvolume's nodeid, at or above 2^63 (IsStub). Its own reads
   // (GETATTR, LOOKUP of "..", STATFS, GETXATTR, LISTXATTR, ACCESS, FORGET)
   // are answered from its row and its pinned root; a subvolume's LOOKUP of
   // "." (and of ".." with no row) from its tree, below SOURCE
@@ -377,7 +367,7 @@ class DirCacheFS : private events::Bookkeeping {
   // row any more (its dentry stopped being refused).
   absl::StatusOr<fuse_entry_param> StubEntry(InodeId id);
 
-  // The entry for subvolume stub `id` (cache::IsSubvolumeStub) as its
+  // The entry for subvolume stub `id` (IsSubvolumeStub) as its
   // subvolume is now, row or none: the answer to LOOKUP(id, "."), the decode
   // of an NFS handle (backing::FindSubvolume; formal/ident.tla, DotAnswer).
   // ESTALE if no subvolume of its tree id lies below SOURCE.
@@ -388,7 +378,7 @@ class DirCacheFS : private events::Bookkeeping {
   // (backing::CheckPinLive; russ, 2026-12-15: "Check on each stat, accept
   // residue"), and dropped if its subvolume is gone (ESTALE). Neither the
   // check nor the pin's statx reads the disk.
-  absl::StatusOr<struct statx> PinnedRootStat(const cache::SubvolumeRow &stub);
+  absl::StatusOr<struct statx> PinnedRootStat(const SubvolumeRow &stub);
 
   // Drops `id`'s pin if the kernel holds no lookup of it: a reply that
   // pinned it did not reach the kernel (PinsOnlyWhileHeld).
@@ -431,7 +421,7 @@ class DirCacheFS : private events::Bookkeeping {
   // EntryFor with `id`'s row already read (`attr`): the same reply, the
   // same getattr events, without the second read.
   absl::StatusOr<fuse_entry_param> EntryForAttr(
-      InodeId id, cache::CachedAttr attr,
+      InodeId id, CachedAttr attr,
       std::optional<InterruptionPoint> interruption_point);
 
   // Refreshes `id`'s cached attributes when they are not valid: from the
@@ -465,21 +455,20 @@ class DirCacheFS : private events::Bookkeeping {
   // is outstanding, else opts_.attr_timeout.
   absl::Duration AttrTimeoutFor(InodeId id) const;
 
-  // cache::WithStatx of inode `id`'s row, logging a time that is no time
+  // WithStatx of inode `id`'s row, logging a time that is no time
   // (LogBadTimes); the reply carries it as reported, uncached.
-  cache::ReplyAttr WithStatxLogged(InodeId id, cache::CachedAttr attr,
-                                   const struct statx &stx);
+  ReplyAttr WithStatxLogged(InodeId id, CachedAttr attr,
+                            const struct statx &stx);
 
   // Warns when `reply` carries raw_times (a statx time that is no time),
   // naming the inode, the fields and the raw values: once per lookup
   // lifetime of the inode (bad_time_warned_), and at every stat of an inode
   // the kernel holds no lookup of, which is not recorded.
-  void LogBadTimes(InodeId id, const cache::ReplyAttr &reply);
+  void LogBadTimes(InodeId id, const ReplyAttr &reply);
 
   // AttrTimeoutFor, but none for a reply of times as the backing reported
   // them, uncached (ReplyAttr::raw_times).
-  absl::Duration ReplyTimeoutFor(InodeId id,
-                                 const cache::ReplyAttr &reply) const;
+  absl::Duration ReplyTimeoutFor(InodeId id, const ReplyAttr &reply) const;
 
   // One reply's worth of `dir`'s cached entries after `cursor` (a ListDir
   // cursor), as many as fit in `budget` bytes by `entry_size`, populating
@@ -493,7 +482,7 @@ class DirCacheFS : private events::Bookkeeping {
     int64_t next_cursor = 0;
     // The child's attributes if the cache had them valid (read with the
     // dentry), else nullopt: the caller reads them its own way.
-    std::optional<cache::CachedAttr> attr;
+    std::optional<CachedAttr> attr;
   };
   absl::StatusOr<std::vector<Listed>> ListCached(
       InodeId dir, int64_t cursor, size_t budget,
@@ -511,7 +500,7 @@ class DirCacheFS : private events::Bookkeeping {
 
   // `current` (id's row, or a removed object's statx) if valid, else
   // refreshed (RefreshAttrsOf) and answered from the fresh statx itself,
-  // whether or not the cache recorded it (see cache::CanFill). Step 23.8:
+  // whether or not the cache recorded it (see CanFill). Step 23.8:
   // while dcfs holds a descriptor for `id` (OpenFdOf: an open file; a
   // written file's O_PATH descriptor is no reason, as no read can move its
   // access time) and no writable open is outstanding, an attribute reply
@@ -527,8 +516,8 @@ class DirCacheFS : private events::Bookkeeping {
   // (std::nullopt) for one that must not stop there (a mutation past its
   // syscall: EntryAfterPhase2) or whose model request has replied before it
   // (a LOOKUP's reply entry).
-  absl::StatusOr<cache::ReplyAttr> FreshAttr(
-      InodeId id, cache::ReplyAttr current, bool reply = false,
+  absl::StatusOr<ReplyAttr> FreshAttr(
+      InodeId id, ReplyAttr current, bool reply = false,
       std::optional<InterruptionPoint> interruption_point = std::nullopt);
 
   // Step 23.8: a held fill of `id` through `fd` at a FLUSH or RELEASE (`op`,
@@ -540,7 +529,7 @@ class DirCacheFS : private events::Bookkeeping {
 
   // Step 23.8: directory or symlink `id` was read from the cache (READDIR,
   // READDIRPLUS, READLINK): the access time a backing read would have given
-  // it, recorded in the cache only (cache::TouchAtime). A failure is logged.
+  // it, recorded in the cache only (TouchAtime). A failure is logged.
   void StampAtime(InodeId id);
 
   // Phase 3 for writes to `id` by any descriptor, called by Flush, Fsync
@@ -599,7 +588,7 @@ class DirCacheFS : private events::Bookkeeping {
 
   // The other end: the last writable open of `id` is going away (Release,
   // or an open or create that fails after BeginWriting). Tells the fill
-  // guards the writes are over (cache::EndWrites) and removes `id` from
+  // guards the writes are over (EndWrites) and removes `id` from
   // open_for_write_, with nothing in between, before anything about `id`
   // is recorded: a fill or sync point snapshot taken while the open was
   // outstanding then cannot record or clear anything about it.
@@ -620,7 +609,7 @@ class DirCacheFS : private events::Bookkeeping {
   // Shared phase-1/2/3 wiring for Create/Mkdir/Mknod/Symlink (see
   // dir_cache_fs.cc's "write-through op" rule for what those phases are):
   // checks the parent row exists (NotFound -> ESTALE, the same pattern
-  // EntryFor uses), runs cache::MarkUnknown(parent, {name}) (phase 1), opens
+  // EntryFor uses), runs MarkUnknown(parent, {name}) (phase 1), opens
   // the parent directory once and hands its fd to `do_create` -- the
   // op-specific backing syscall (mkdirat/mknodat/symlinkat/openat), phase 2
   // -- and, if that succeeds, probes and records the newly created child in
@@ -650,7 +639,7 @@ class DirCacheFS : private events::Bookkeeping {
   absl::Status ReresolveAfterFailure(InodeId parent,
                                      std::span<const std::string> names);
 
-  // cache::DeleteInode(id), treating an already-missing row as success.
+  // DeleteInode(id), treating an already-missing row as success.
   // For an object known to be gone from the backing filesystem.
   absl::Status ForgetRemoved(InodeId id);
 
@@ -677,7 +666,7 @@ class DirCacheFS : private events::Bookkeeping {
   void ReadAttrs(InodeId id, absl::optional_ref<const FileDescriptor> fd,
                  std::string_view op, std::vector<AttrsRead> &reads);
   // Inside phase 3's transaction: each of `reads`, a Phase3Step each.
-  absl::Status RecordAttrs(const cache::Mutation &mutation,
+  absl::Status RecordAttrs(const Mutation &mutation,
                            std::span<const AttrsRead> reads,
                            std::string_view op);
 
@@ -697,7 +686,7 @@ class DirCacheFS : private events::Bookkeeping {
     // Set inside the transaction when the row was deleted, with the row it
     // had (nullopt: already gone): for the removed record, after the commit.
     bool retired = false;
-    std::optional<cache::CachedAttr> retired_row;
+    std::optional<CachedAttr> retired_row;
     // Whether the row knew, before phase 1 made its attributes unknown,
     // that the removed name was the object's last link (KnownLastLink).
     bool last_link = false;
@@ -717,7 +706,7 @@ class DirCacheFS : private events::Bookkeeping {
   void ReadRemoval(Removal &removal, bool is_dir, std::string_view op);
   // Inside phase 3's transaction: the row deleted or its attributes
   // recorded, as `removal` says (a Phase3Step).
-  absl::Status RecordRemoval(const cache::Mutation &mutation, Removal &removal,
+  absl::Status RecordRemoval(const Mutation &mutation, Removal &removal,
                              std::string_view op);
   // After phase 3 committed: a retired row's in-memory state
   // (RetiredInMemory).
@@ -729,7 +718,7 @@ class DirCacheFS : private events::Bookkeeping {
   // In memory, once that deletion committed: `id` is no unnamed file and
   // no written file, and becomes a removed record if `held` and `row` and
   // the kernel still holds its nodeid.
-  void RetiredInMemory(InodeId id, const std::optional<cache::CachedAttr> &row,
+  void RetiredInMemory(InodeId id, const std::optional<CachedAttr> &row,
                        std::optional<FileDescriptor> held);
 
   // Phase 3 of a change of `id`'s attributes (Setattr, Setxattr,
@@ -739,17 +728,17 @@ class DirCacheFS : private events::Bookkeeping {
   // recording, under Owns(id), `own` (the request's own records, run first,
   // as a Phase3Step), the attributes and the xattrs; then End. Returns the
   // statx read (stx_mask 0 if it failed), for the reply.
-  struct statx AttrChangePhase3(cache::Mutation &mutation, InodeId id,
+  struct statx AttrChangePhase3(Mutation &mutation, InodeId id,
                                 absl::optional_ref<const FileDescriptor> fd,
                                 std::span<const std::string_view> xattrs,
                                 std::string_view op,
                                 absl::FunctionRef<absl::Status()> own);
   // AttrChangePhase3 of a change with no records of its own (Setattr,
   // Fallocate, CopyFileRange), `xattrs` being those its phase 1 forgot
-  // (cache::SideEffectXattrs's `forgotten`). While `id` is open for
+  // (SideEffectXattrs's `forgotten`). While `id` is open for
   // writing with none to read back, it records nothing and begins no
   // transaction: it reads the statx, for the reply, and ends the mutation.
-  struct statx AttrChangePhase3(cache::Mutation &mutation, InodeId id,
+  struct statx AttrChangePhase3(Mutation &mutation, InodeId id,
                                 absl::optional_ref<const FileDescriptor> fd,
                                 std::span<const std::string_view> xattrs,
                                 std::string_view op);
@@ -765,13 +754,13 @@ class DirCacheFS : private events::Bookkeeping {
   // backing_files_, valid until that map next changes.
   absl::optional_ref<const FileDescriptor> OpenFdOf(InodeId id) const;
   // `id`'s shared backing descriptor, for the protocol events.
-  events::SharedFd SharedFdOf(InodeId id) const;
+  SharedFd SharedFdOf(InodeId id) const;
   // What dcfs keeps for nodeid `id` (lookups_, removed_, written_, open
   // files), for the protocol events.
-  events::Lifetime LifetimeOf(InodeId id) const;
+  Lifetime LifetimeOf(InodeId id) const;
   // The lifetime model's step `step` of `id` (formal/lifetime.tla): the
   // protocol event, with what dcfs keeps for it now.
-  void NoteLifetime(InodeId id, events::LifetimeStep step, uint64_t arg = 0);
+  void NoteLifetime(InodeId id, LifetimeStep step, uint64_t arg = 0);
   // Open() of a file that is not a boundary stub.
   absl::Status OpenInode(FuseRequest &req, InodeId id, fuse_file_info &fi);
 
@@ -948,7 +937,7 @@ class DirCacheFS : private events::Bookkeeping {
   // caches no attribute or xattr (every read goes to `fd`), so a change
   // through `fd` leaves nothing stale and needs no unknown state (23.2).
   struct Removed {
-    cache::CachedAttr row;
+    CachedAttr row;
     FileDescriptor fd;
   };
   absl::flat_hash_map<InodeId, Removed> removed_;

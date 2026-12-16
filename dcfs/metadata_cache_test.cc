@@ -37,7 +37,7 @@
 #include "gtest/gtest.h"
 #include "sqlite3.h"
 
-namespace dcfs::cache {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -208,7 +208,7 @@ constexpr int64_t kStxCtimeSeconds = 1'700'000'003;
 constexpr int64_t kStxCtimeNanoseconds = 333;
 
 // The times a statx carries, as the cache holds them (written out here, not
-// through cache::StatxTimes, which the tests check).
+// through StatxTimes, which the tests check).
 StatxTimeSet TimesOf(const struct statx &stx) {
   return {.atime = TimeAt(stx.stx_atime.tv_sec, stx.stx_atime.tv_nsec),
           .mtime = TimeAt(stx.stx_mtime.tv_sec, stx.stx_mtime.tv_nsec),
@@ -391,9 +391,9 @@ TEST_F(MetadataCacheTest, DifferentHandleOrBirthTimeIsANewObject) {
   EXPECT_NE(by_handle.id, old.id);
   EXPECT_NE(by_handle.fuse_gen, old.fuse_gen);
   EXPECT_THAT(GetAttr(ctx_, old.id), StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(Readlink(ctx_, by_handle.id),
+  EXPECT_THAT(CachedReadlink(ctx_, by_handle.id),
               StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(Lookup(ctx_, dir, "s"),
+  EXPECT_THAT(CachedLookup(ctx_, dir, "s"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(false));
   EXPECT_THAT(GetHandle(ctx_, by_handle.id),
@@ -446,34 +446,36 @@ TEST_F(MetadataCacheTest, HardLinksShareOneRow) {
   EXPECT_EQ(again.id, file.id);
   ASSERT_THAT(LinkDentry(ctx_, b, "two", again.id), IsOk());
 
-  EXPECT_THAT(Lookup(ctx_, a, "one"), IsOkAndHolds(IsFoundAs(file.id)));
-  EXPECT_THAT(Lookup(ctx_, b, "two"), IsOkAndHolds(IsFoundAs(file.id)));
+  EXPECT_THAT(CachedLookup(ctx_, a, "one"), IsOkAndHolds(IsFoundAs(file.id)));
+  EXPECT_THAT(CachedLookup(ctx_, b, "two"), IsOkAndHolds(IsFoundAs(file.id)));
   EXPECT_THAT(CountRows(db_, "inodes WHERE backing_ino = 30"), IsOkAndHolds(1));
 }
 
 TEST_F(MetadataCacheTest, NegativeEntries) {
-  EXPECT_THAT(Lookup(ctx_, kRootInode, "x"),
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "x"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   ASSERT_THAT(SetNegative(ctx_, kRootInode, "x"), IsOk());
-  EXPECT_THAT(Lookup(ctx_, kRootInode, "x"),
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "x"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
 
   ASSERT_OK_AND_ASSIGN(UpsertResult file, Make(30));
   ASSERT_THAT(LinkDentry(ctx_, kRootInode, "x", file.id), IsOk());
-  EXPECT_THAT(Lookup(ctx_, kRootInode, "x"), IsOkAndHolds(IsFoundAs(file.id)));
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "x"),
+              IsOkAndHolds(IsFoundAs(file.id)));
 
   // And back: a negative entry replaces a positive one.
   ASSERT_THAT(SetNegative(ctx_, kRootInode, "x"), IsOk());
-  EXPECT_THAT(Lookup(ctx_, kRootInode, "x"),
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "x"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
-  EXPECT_THAT(Lookup(ctx_, kRootInode, "never"),
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "never"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
 
   // Names are byte strings, including embedded NULs.
   std::string odd("a\0b\xff", 4);
   ASSERT_THAT(LinkDentry(ctx_, kRootInode, odd, file.id), IsOk());
-  EXPECT_THAT(Lookup(ctx_, kRootInode, odd), IsOkAndHolds(IsFoundAs(file.id)));
-  EXPECT_THAT(Lookup(ctx_, kRootInode, "a"),
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, odd),
+              IsOkAndHolds(IsFoundAs(file.id)));
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "a"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
 
   EXPECT_THAT(SetNegative(ctx_, 999, "x"),
@@ -491,25 +493,25 @@ TEST_F(MetadataCacheTest, RenameAcrossParents) {
   ASSERT_THAT(LinkDentry(ctx_, b, "g", g.id), IsOk());
 
   ASSERT_THAT(RenameDentry(ctx_, a, "f", b, "moved"), IsOk());
-  EXPECT_THAT(Lookup(ctx_, a, "f"),
+  EXPECT_THAT(CachedLookup(ctx_, a, "f"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  EXPECT_THAT(Lookup(ctx_, b, "moved"), IsOkAndHolds(IsFoundAs(f.id)));
+  EXPECT_THAT(CachedLookup(ctx_, b, "moved"), IsOkAndHolds(IsFoundAs(f.id)));
 
   // Replacing an existing target.
   ASSERT_THAT(RenameDentry(ctx_, b, "moved", b, "g"), IsOk());
-  EXPECT_THAT(Lookup(ctx_, b, "g"), IsOkAndHolds(IsFoundAs(f.id)));
-  EXPECT_THAT(Lookup(ctx_, b, "moved"),
+  EXPECT_THAT(CachedLookup(ctx_, b, "g"), IsOkAndHolds(IsFoundAs(f.id)));
+  EXPECT_THAT(CachedLookup(ctx_, b, "moved"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   // The replaced inode's row survives (it may have other links).
   EXPECT_THAT(GetAttr(ctx_, g.id), IsOk());
 
   // Renaming onto itself is a no-op.
   ASSERT_THAT(RenameDentry(ctx_, b, "g", b, "g"), IsOk());
-  EXPECT_THAT(Lookup(ctx_, b, "g"), IsOkAndHolds(IsFoundAs(f.id)));
+  EXPECT_THAT(CachedLookup(ctx_, b, "g"), IsOkAndHolds(IsFoundAs(f.id)));
 
   // A directory's parent follows its dentry.
   ASSERT_THAT(RenameDentry(ctx_, kRootInode, "b", a, "b"), IsOk());
-  EXPECT_THAT(ParentOf(ctx_, b), IsOkAndHolds(Optional(a)));
+  EXPECT_THAT(CachedParentOf(ctx_, b), IsOkAndHolds(Optional(a)));
 
   EXPECT_THAT(RenameDentry(ctx_, a, "missing", b, "x"),
               StatusIs(absl::StatusCode::kNotFound));
@@ -522,7 +524,7 @@ TEST_F(MetadataCacheTest, UnlinkDentryLeavesInodeRow) {
   ASSERT_OK_AND_ASSIGN(UpsertResult f, Make(30));
   ASSERT_THAT(LinkDentry(ctx_, kRootInode, "f", f.id), IsOk());
   ASSERT_THAT(UnlinkDentry(ctx_, kRootInode, "f"), IsOk());
-  EXPECT_THAT(Lookup(ctx_, kRootInode, "f"),
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "f"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   EXPECT_THAT(GetAttr(ctx_, f.id), IsOk());
   // Absent: no-op.
@@ -539,18 +541,19 @@ TEST_F(MetadataCacheTest, DeleteInodeRemovesEverything) {
   ASSERT_THAT(LinkDentry(ctx_, a, "l1", link.id), IsOk());
   ASSERT_THAT(LinkDentry(ctx_, b, "l2", link.id), IsOk());
   ASSERT_THAT(SetSymlink(ctx_, link.id, "target"), IsOk());
-  ASSERT_THAT(SetXattr(ctx_, link.id, "user.k", "v"), IsOk());
-  ASSERT_THAT(SetXattr(ctx_, d, "user.k", "v"), IsOk());
+  ASSERT_THAT(CachedSetXattr(ctx_, link.id, "user.k", "v"), IsOk());
+  ASSERT_THAT(CachedSetXattr(ctx_, d, "user.k", "v"), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, a, true), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, b, true), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, d, true), IsOk());
 
   ASSERT_THAT(DeleteInode(ctx_, link.id), IsOk());
   EXPECT_THAT(GetAttr(ctx_, link.id), StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(Readlink(ctx_, link.id), StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(Lookup(ctx_, a, "l1"),
+  EXPECT_THAT(CachedReadlink(ctx_, link.id),
+              StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(CachedLookup(ctx_, a, "l1"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  EXPECT_THAT(Lookup(ctx_, b, "l2"),
+  EXPECT_THAT(CachedLookup(ctx_, b, "l2"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   EXPECT_THAT(IsDirComplete(ctx_, a), IsOkAndHolds(false));
   EXPECT_THAT(IsDirComplete(ctx_, b), IsOkAndHolds(false));
@@ -560,7 +563,7 @@ TEST_F(MetadataCacheTest, DeleteInodeRemovesEverything) {
   // A directory takes its directories row, xattrs and child dentries with
   // it, but not the child's inode row.
   ASSERT_THAT(DeleteInode(ctx_, d), IsOk());
-  EXPECT_THAT(Lookup(ctx_, a, "d"),
+  EXPECT_THAT(CachedLookup(ctx_, a, "d"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   EXPECT_THAT(CountRows(db_, absl::StrCat("directories WHERE inode = ", d)),
               IsOkAndHolds(0));
@@ -587,9 +590,9 @@ TEST_F(MetadataCacheTest, ForgetNegativeDentriesKeepsPositiveOnes) {
   ASSERT_THAT(MarkDirComplete(ctx_, dir, true), IsOk());
 
   ASSERT_THAT(ForgetNegativeDentries(ctx_, dir), IsOk());
-  EXPECT_THAT(Lookup(ctx_, dir, "ghost"),
+  EXPECT_THAT(CachedLookup(ctx_, dir, "ghost"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  EXPECT_THAT(Lookup(ctx_, dir, "f"), IsOkAndHolds(IsFoundAs(file.id)));
+  EXPECT_THAT(CachedLookup(ctx_, dir, "f"), IsOkAndHolds(IsFoundAs(file.id)));
   EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(false));
   EXPECT_THAT(ForgetNegativeDentries(ctx_, 999),
               StatusIs(absl::StatusCode::kNotFound));
@@ -599,7 +602,7 @@ TEST_F(MetadataCacheTest, RecycledBackingInodeGetsNewRow) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 20));
   ASSERT_OK_AND_ASSIGN(UpsertResult old, Make(30, S_IFREG, kSource, 1));
   ASSERT_THAT(LinkDentry(ctx_, dir, "f", old.id), IsOk());
-  ASSERT_THAT(SetXattr(ctx_, old.id, "user.k", "v"), IsOk());
+  ASSERT_THAT(CachedSetXattr(ctx_, old.id, "user.k", "v"), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, dir, true), IsOk());
 
   ASSERT_OK_AND_ASSIGN(UpsertResult fresh, Make(30, S_IFREG, kSource, 2));
@@ -607,7 +610,7 @@ TEST_F(MetadataCacheTest, RecycledBackingInodeGetsNewRow) {
   EXPECT_NE(fresh.id, old.id);
   EXPECT_NE(fresh.fuse_gen, old.fuse_gen);
   EXPECT_THAT(GetAttr(ctx_, old.id), StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(Lookup(ctx_, dir, "f"),
+  EXPECT_THAT(CachedLookup(ctx_, dir, "f"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   EXPECT_THAT(IsDirComplete(ctx_, dir), IsOkAndHolds(false));
   EXPECT_THAT(CountRows(db_, "xattrs"), IsOkAndHolds(0));
@@ -620,7 +623,7 @@ TEST_F(MetadataCacheTest, PurgeFilesystem) {
   // Root rows that must survive.
   ASSERT_OK_AND_ASSIGN(UpsertResult keep, Make(40));
   ASSERT_THAT(LinkDentry(ctx_, kRootInode, "keep", keep.id), IsOk());
-  ASSERT_THAT(SetXattr(ctx_, keep.id, "user.k", "v"), IsOk());
+  ASSERT_THAT(CachedSetXattr(ctx_, keep.id, "user.k", "v"), IsOk());
 
   // Second filesystem mounted at /mnt.
   ASSERT_THAT(AddFilesystem(ctx_, kSecond, 0x9123683E, kRootInode, "mnt"),
@@ -628,7 +631,7 @@ TEST_F(MetadataCacheTest, PurgeFilesystem) {
   ASSERT_OK_AND_ASSIGN(InodeId mnt, MakeDir(kRootInode, "mnt", 256, kSecond));
   ASSERT_OK_AND_ASSIGN(UpsertResult f2, Make(300, S_IFREG, kSecond));
   ASSERT_THAT(LinkDentry(ctx_, mnt, "f", f2.id), IsOk());
-  ASSERT_THAT(SetXattr(ctx_, f2.id, "user.k", "v"), IsOk());
+  ASSERT_THAT(CachedSetXattr(ctx_, f2.id, "user.k", "v"), IsOk());
   ASSERT_THAT(SetNegative(ctx_, mnt, "neg"), IsOk());
 
   // Third filesystem mounted at /mnt/sub.
@@ -642,7 +645,7 @@ TEST_F(MetadataCacheTest, PurgeFilesystem) {
               StatusIs(absl::StatusCode::kInternal));
 
   ASSERT_THAT(PurgeFilesystem(ctx_, kSecond), IsOk());
-  EXPECT_THAT(Lookup(ctx_, kRootInode, "mnt"),
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "mnt"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
   for (InodeId id : {mnt, f2.id, sub, f3.id}) {
@@ -657,7 +660,7 @@ TEST_F(MetadataCacheTest, PurgeFilesystem) {
   EXPECT_THAT(CountRows(db_, "dentries"), IsOkAndHolds(2));
   EXPECT_THAT(CountRows(db_, "xattrs"), IsOkAndHolds(1));
   EXPECT_THAT(CountRows(db_, "directories"), IsOkAndHolds(1));
-  EXPECT_THAT(Lookup(ctx_, kRootInode, "keep"),
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "keep"),
               IsOkAndHolds(IsFoundAs(keep.id)));
 
   EXPECT_THAT(PurgeFilesystem(ctx_, kSecond),
@@ -698,11 +701,12 @@ TEST_F(MetadataCacheTest, MarkUnknownIsPhaseOne) {
   std::vector<std::string> names = {"f", "g", "n", "absent"};
   ASSERT_THAT(MarkUnknown(ctx_, kRootInode, names), IsOk());
   for (const std::string &name : names) {
-    EXPECT_THAT(Lookup(ctx_, kRootInode, name),
+    EXPECT_THAT(CachedLookup(ctx_, kRootInode, name),
                 IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)))
         << name;
   }
-  EXPECT_THAT(Lookup(ctx_, kRootInode, "stays"), IsOkAndHolds(IsFoundAs(g.id)));
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "stays"),
+              IsOkAndHolds(IsFoundAs(g.id)));
   EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
   EXPECT_THAT(GetAttr(ctx_, f.id), IsOk());
   EXPECT_THAT(GetAttr(ctx_, g.id), IsOk());
@@ -773,7 +777,7 @@ TEST_F(MetadataCacheTest, ListDirSpansBatchesAndAllowsWritesInCallback) {
             EXPECT_EQ(name, absl::StrCat("e", count));
             ++count;
             // Reads and writes from inside the callback.
-            RETURN_IF_ERROR(Lookup(ctx_, kRootInode, name).status());
+            RETURN_IF_ERROR(CachedLookup(ctx_, kRootInode, name).status());
             RETURN_IF_ERROR(
                 SetNegative(ctx_, kRootInode, absl::StrCat("neg", count)));
             return true;
@@ -1661,7 +1665,7 @@ TEST_F(MetadataCacheTest, StubsLiveWithTheirRefusals) {
   EXPECT_EQ(row.attr.st.st_mode, S_IFDIR | 0751u);
   EXPECT_EQ(row.attr.st.st_uid, 1001u);
   EXPECT_THAT(
-      Lookup(ctx_, dir, "mp"),
+      CachedLookup(ctx_, dir, "mp"),
       IsOkAndHolds(::testing::AllOf(IsLookup(LookupResult::Kind::kRefused),
                                     ::testing::Field(&LookupResult::id, mp))));
 
@@ -1680,7 +1684,7 @@ TEST_F(MetadataCacheTest, StubsLiveWithTheirRefusals) {
   EXPECT_THAT(GetSubvolume(ctx_, mp), IsOk());
   ASSERT_THAT(ForgetNegativeDentries(ctx_, dir), IsOk());
   EXPECT_THAT(GetSubvolume(ctx_, sv), IsOk());
-  EXPECT_THAT(Lookup(ctx_, dir, "sv"),
+  EXPECT_THAT(CachedLookup(ctx_, dir, "sv"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   ASSERT_THAT(SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0751), Sub(300)),
               IsOkAndHolds(mp));
@@ -1718,7 +1722,7 @@ TEST_F(MetadataCacheTest, ANameRefusedAsAnotherSubvolumeTakesItsIdentity) {
   ASSERT_OK_AND_ASSIGN(SubvolumeRow row, GetSubvolume(ctx_, made));
   EXPECT_EQ(row.attr.fuse_gen, Sub(301).generation);
   EXPECT_EQ(row.attr.st.st_mode, S_IFDIR | 0755u);
-  EXPECT_THAT(Lookup(ctx_, dir, "sv"),
+  EXPECT_THAT(CachedLookup(ctx_, dir, "sv"),
               IsOkAndHolds(::testing::Field(&LookupResult::id, made)));
 }
 
@@ -1831,11 +1835,11 @@ TEST_F(MetadataCacheTest, RecoveryForgetsStubs) {
   ASSERT_THAT(MarkDirty(ctx_, ids), IsOk());
   ASSERT_THAT(RecoverDirty(ctx_), IsOkAndHolds(1));
   EXPECT_THAT(GetSubvolume(ctx_, mp), StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(Lookup(ctx_, dir, "mp"),
+  EXPECT_THAT(CachedLookup(ctx_, dir, "mp"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
 }
 
-// Step 23.3: the access time a read open records (cache::TouchAtime).
+// Step 23.3: the access time a read open records (TouchAtime).
 TEST_F(MetadataCacheTest, TouchAtimeFollowsTheMountsRule) {
   // Stx's times: atime ...001.111, mtime ...002.222, ctime ...003.333.
   struct statx stx = Stx(50, S_IFREG | 0644);
@@ -2130,11 +2134,12 @@ TEST_F(MetadataCacheTest, WithStatxTakesEachAttributeFromItsOwnField) {
 
 TEST_F(MetadataCacheTest, Symlinks) {
   ASSERT_OK_AND_ASSIGN(UpsertResult l, Make(50, S_IFLNK | 0777));
-  EXPECT_THAT(Readlink(ctx_, l.id), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(CachedReadlink(ctx_, l.id),
+              StatusIs(absl::StatusCode::kNotFound));
   ASSERT_THAT(SetSymlink(ctx_, l.id, "../a"), IsOk());
-  EXPECT_THAT(Readlink(ctx_, l.id), IsOkAndHolds("../a"));
+  EXPECT_THAT(CachedReadlink(ctx_, l.id), IsOkAndHolds("../a"));
   ASSERT_THAT(SetSymlink(ctx_, l.id, "/b"), IsOk());
-  EXPECT_THAT(Readlink(ctx_, l.id), IsOkAndHolds("/b"));
+  EXPECT_THAT(CachedReadlink(ctx_, l.id), IsOkAndHolds("/b"));
   EXPECT_THAT(SetSymlink(ctx_, 999, "x"),
               StatusIs(absl::StatusCode::kNotFound));
 }
@@ -2188,13 +2193,14 @@ TEST_F(MetadataCacheTest, SourceDeviceIsTheContextsCopyElseTheTables) {
 }
 
 TEST_F(MetadataCacheTest, ParentOf) {
-  EXPECT_THAT(ParentOf(ctx_, kRootInode), IsOkAndHolds(Optional(kRootInode)));
+  EXPECT_THAT(CachedParentOf(ctx_, kRootInode),
+              IsOkAndHolds(Optional(kRootInode)));
   ASSERT_OK_AND_ASSIGN(InodeId a, MakeDir(kRootInode, "a", 20));
   ASSERT_OK_AND_ASSIGN(InodeId b, MakeDir(a, "b", 21));
-  EXPECT_THAT(ParentOf(ctx_, a), IsOkAndHolds(Optional(kRootInode)));
-  EXPECT_THAT(ParentOf(ctx_, b), IsOkAndHolds(Optional(a)));
+  EXPECT_THAT(CachedParentOf(ctx_, a), IsOkAndHolds(Optional(kRootInode)));
+  EXPECT_THAT(CachedParentOf(ctx_, b), IsOkAndHolds(Optional(a)));
   ASSERT_THAT(UnlinkDentry(ctx_, a, "b"), IsOk());
-  EXPECT_THAT(ParentOf(ctx_, b), IsOkAndHolds(std::nullopt));
+  EXPECT_THAT(CachedParentOf(ctx_, b), IsOkAndHolds(std::nullopt));
 }
 
 TEST_F(MetadataCacheTest, XattrGetSetIndividualValue) {
@@ -2203,7 +2209,7 @@ TEST_F(MetadataCacheTest, XattrGetSetIndividualValue) {
   EXPECT_THAT(GetXattr(ctx_, r.id, "user.a"), IsOkAndHolds(std::nullopt));
 
   // An individually cached value is served even while the set is incomplete.
-  ASSERT_THAT(SetXattr(ctx_, r.id, "user.a", "1"), IsOk());
+  ASSERT_THAT(CachedSetXattr(ctx_, r.id, "user.a", "1"), IsOk());
   EXPECT_THAT(GetXattr(ctx_, r.id, "user.a"),
               IsOkAndHolds(Optional(std::string("1"))));
   EXPECT_THAT(ListXattrs(ctx_, r.id), IsOkAndHolds(std::nullopt));
@@ -2230,12 +2236,12 @@ TEST_F(MetadataCacheTest, XattrSetAndRemoveKeepSetComplete) {
                                                           {"user.c", binary}};
   ASSERT_THAT(ReplaceXattrs(ctx_, r.id, all), IsOk());
 
-  ASSERT_THAT(SetXattr(ctx_, r.id, "user.b", "22"), IsOk());
-  ASSERT_THAT(SetXattr(ctx_, r.id, "user.d", "4"), IsOk());
+  ASSERT_THAT(CachedSetXattr(ctx_, r.id, "user.b", "22"), IsOk());
+  ASSERT_THAT(CachedSetXattr(ctx_, r.id, "user.d", "4"), IsOk());
   EXPECT_THAT(GetXattr(ctx_, r.id, "user.b"),
               IsOkAndHolds(Optional(std::string("22"))));
-  ASSERT_THAT(RemoveXattr(ctx_, r.id, "user.c"), IsOk());
-  ASSERT_THAT(RemoveXattr(ctx_, r.id, "user.zz"), IsOk());
+  ASSERT_THAT(CachedRemoveXattr(ctx_, r.id, "user.c"), IsOk());
+  ASSERT_THAT(CachedRemoveXattr(ctx_, r.id, "user.zz"), IsOk());
   EXPECT_THAT(ListXattrs(ctx_, r.id),
               IsOkAndHolds(Optional(ElementsAre("user.b", "user.d"))));
   EXPECT_THAT(GetXattr(ctx_, r.id, "user.c"),
@@ -2261,7 +2267,7 @@ TEST_F(MetadataCacheTest, XattrEmptySetIsComplete) {
 
 TEST_F(MetadataCacheTest, XattrOpsOnMissingInode) {
   EXPECT_THAT(ListXattrs(ctx_, 999), StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(SetXattr(ctx_, 999, "a", "b"),
+  EXPECT_THAT(CachedSetXattr(ctx_, 999, "a", "b"),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -2287,7 +2293,7 @@ TEST_F(MetadataCacheTest, XattrStatesArePerName) {
   EXPECT_THAT(GetXattr(ctx_, r.id, "user.never"),
               StatusIs(absl::StatusCode::kNotFound));
   // Phase 3: present. The set is complete again with no refresh.
-  ASSERT_THAT(SetXattr(ctx_, r.id, "user.new", "3"), IsOk());
+  ASSERT_THAT(CachedSetXattr(ctx_, r.id, "user.new", "3"), IsOk());
   EXPECT_THAT(
       ListXattrs(ctx_, r.id),
       IsOkAndHolds(Optional(ElementsAre("user.a", "user.b", "user.new"))));
@@ -2296,7 +2302,7 @@ TEST_F(MetadataCacheTest, XattrStatesArePerName) {
   ASSERT_THAT(BeginXattrChange(ctx_, r.id, "user.a"), IsOk());
   EXPECT_THAT(GetXattr(ctx_, r.id, "user.a"), IsOkAndHolds(std::nullopt));
   EXPECT_THAT(ListXattrs(ctx_, r.id), IsOkAndHolds(std::nullopt));
-  ASSERT_THAT(RemoveXattr(ctx_, r.id, "user.a"), IsOk());
+  ASSERT_THAT(CachedRemoveXattr(ctx_, r.id, "user.a"), IsOk());
   EXPECT_THAT(GetXattr(ctx_, r.id, "user.a"),
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(ListXattrs(ctx_, r.id),
@@ -2316,7 +2322,7 @@ TEST_F(MetadataCacheTest, XattrStatesArePerName) {
 TEST_F(MetadataCacheTest, XattrAbsentIsKnownWhileTheSetIsIncomplete) {
   ASSERT_OK_AND_ASSIGN(UpsertResult r, Make(72));
   ASSERT_THAT(BeginXattrChange(ctx_, r.id, "user.a"), IsOk());
-  ASSERT_THAT(RemoveXattr(ctx_, r.id, "user.a"), IsOk());
+  ASSERT_THAT(CachedRemoveXattr(ctx_, r.id, "user.a"), IsOk());
   EXPECT_THAT(GetXattr(ctx_, r.id, "user.a"),
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(GetXattr(ctx_, r.id, "user.other"), IsOkAndHolds(std::nullopt));
@@ -2340,7 +2346,7 @@ TEST_F(MetadataCacheTest, WriteRollsBackWithCallersTransaction) {
   EXPECT_THAT(status, StatusIs(absl::StatusCode::kAborted));
   EXPECT_FALSE(db_.InTransaction());
   EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(1));
-  EXPECT_THAT(Lookup(ctx_, kRootInode, "n"),
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "n"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
 
   // And a failing nested write unwinds only itself.
@@ -2354,7 +2360,7 @@ TEST_F(MetadataCacheTest, WriteRollsBackWithCallersTransaction) {
   });
   EXPECT_THAT(status, IsOk());
   EXPECT_FALSE(db_.InTransaction());
-  EXPECT_THAT(Lookup(ctx_, kRootInode, "kept"),
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "kept"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
 }
 
@@ -2389,15 +2395,15 @@ TEST_F(MetadataCacheTest, PruneDentriesNotIn) {
 
   const std::vector<std::string> names = {"keep", "neg_keep", "not_cached"};
   ASSERT_THAT(PruneDentriesNotIn(ctx_, a, names), IsOk());
-  EXPECT_THAT(Lookup(ctx_, a, "keep"), IsOkAndHolds(IsFoundAs(f.id)));
-  EXPECT_THAT(Lookup(ctx_, a, "neg_keep"),
+  EXPECT_THAT(CachedLookup(ctx_, a, "keep"), IsOkAndHolds(IsFoundAs(f.id)));
+  EXPECT_THAT(CachedLookup(ctx_, a, "neg_keep"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
-  EXPECT_THAT(Lookup(ctx_, a, "drop"),
+  EXPECT_THAT(CachedLookup(ctx_, a, "drop"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  EXPECT_THAT(Lookup(ctx_, a, "neg_drop"),
+  EXPECT_THAT(CachedLookup(ctx_, a, "neg_drop"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   // Other directories and the inode row are untouched.
-  EXPECT_THAT(Lookup(ctx_, b, "drop"), IsOkAndHolds(IsFoundAs(f.id)));
+  EXPECT_THAT(CachedLookup(ctx_, b, "drop"), IsOkAndHolds(IsFoundAs(f.id)));
   EXPECT_THAT(GetAttr(ctx_, f.id), IsOk());
 
   // An empty listing forgets everything.
@@ -2494,8 +2500,8 @@ TEST_F(MetadataCacheTest, EveryMutationKindDirtiesWhatItChanges) {
   ASSERT_OK_AND_ASSIGN(UpsertResult g, Make(31));
   ASSERT_THAT(LinkDentry(ctx_, a, "f", f.id), IsOk());
   ASSERT_THAT(LinkDentry(ctx_, b, "g", g.id), IsOk());
-  ASSERT_THAT(SetXattr(ctx_, f.id, "user.k", "v"), IsOk());
-  ASSERT_THAT(SetXattr(ctx_, f.id, "user.other", "w"), IsOk());
+  ASSERT_THAT(CachedSetXattr(ctx_, f.id, "user.k", "v"), IsOk());
+  ASSERT_THAT(CachedSetXattr(ctx_, f.id, "user.other", "w"), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, a, true), IsOk());
   ASSERT_THAT(MarkDirComplete(ctx_, b, true), IsOk());
 
@@ -2519,7 +2525,7 @@ TEST_F(MetadataCacheTest, EveryMutationKindDirtiesWhatItChanges) {
   ASSERT_THAT(BeginCreate(ctx_, a, "new"), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(a)));
   EXPECT_TRUE(ctx_.dirty.durable.contains(a));
-  EXPECT_THAT(Lookup(ctx_, a, "new"),
+  EXPECT_THAT(CachedLookup(ctx_, a, "new"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   EXPECT_THAT(IsDirComplete(ctx_, a), IsOkAndHolds(false));
 
@@ -2527,7 +2533,7 @@ TEST_F(MetadataCacheTest, EveryMutationKindDirtiesWhatItChanges) {
   ASSERT_THAT(reset(), IsOk());
   ASSERT_THAT(BeginRemove(ctx_, a, "f", f.id), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(a, f.id)));
-  EXPECT_THAT(Lookup(ctx_, a, "f"),
+  EXPECT_THAT(CachedLookup(ctx_, a, "f"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   EXPECT_FALSE(valid(a));
   EXPECT_FALSE(valid(f.id));
@@ -2538,9 +2544,9 @@ TEST_F(MetadataCacheTest, EveryMutationKindDirtiesWhatItChanges) {
   ASSERT_THAT(reset(), IsOk());
   ASSERT_THAT(BeginRename(ctx_, a, "f", b, "g", f.id, g.id), IsOk());
   EXPECT_THAT(ListDirty(ctx_), IsOkAndHolds(ElementsAre(a, b, f.id, g.id)));
-  EXPECT_THAT(Lookup(ctx_, a, "f"),
+  EXPECT_THAT(CachedLookup(ctx_, a, "f"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  EXPECT_THAT(Lookup(ctx_, b, "g"),
+  EXPECT_THAT(CachedLookup(ctx_, b, "g"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   for (InodeId id : {a, b, f.id, g.id}) EXPECT_FALSE(valid(id)) << id;
   // And without a destination.
@@ -2938,7 +2944,7 @@ TEST_F(MetadataCacheTest, RecoverDirtyForgetsExactlyTheDirtyEntries) {
   EXPECT_THAT(CountRows(db_, absl::StrCat("dentries WHERE parent = ", d)),
               IsOkAndHolds(0));
   EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
-  EXPECT_THAT(Lookup(ctx_, kRootInode, "d"),
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "d"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   EXPECT_THAT(IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
   // f: attributes and xattrs unknown (rows gone), every dentry to it gone.
@@ -2949,7 +2955,8 @@ TEST_F(MetadataCacheTest, RecoverDirtyForgetsExactlyTheDirtyEntries) {
   EXPECT_THAT(CountRows(db_, absl::StrCat("dentries WHERE inode = ", f.id)),
               IsOkAndHolds(0));
   // s: target forgotten.
-  EXPECT_THAT(Readlink(ctx_, s.id), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(CachedReadlink(ctx_, s.id),
+              StatusIs(absl::StatusCode::kNotFound));
   // The rows themselves (and their generations) are kept.
   EXPECT_THAT(GetGeneration(ctx_, f.id), IsOkAndHolds(f.fuse_gen));
   EXPECT_THAT(GetAttr(ctx_, dchild.id), IsOk());
@@ -2960,11 +2967,12 @@ TEST_F(MetadataCacheTest, RecoverDirtyForgetsExactlyTheDirtyEntries) {
     EXPECT_TRUE(attr.valid) << id;
   }
   EXPECT_THAT(IsDirComplete(ctx_, c), IsOkAndHolds(true));
-  EXPECT_THAT(Lookup(ctx_, c, "y"), IsOkAndHolds(IsFoundAs(cchild.id)));
-  EXPECT_THAT(Lookup(ctx_, c, "neg"),
+  EXPECT_THAT(CachedLookup(ctx_, c, "y"), IsOkAndHolds(IsFoundAs(cchild.id)));
+  EXPECT_THAT(CachedLookup(ctx_, c, "neg"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
-  EXPECT_THAT(Lookup(ctx_, kRootInode, "c"), IsOkAndHolds(IsFoundAs(c)));
-  EXPECT_THAT(Lookup(ctx_, kRootInode, "k"), IsOkAndHolds(IsFoundAs(k.id)));
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "c"), IsOkAndHolds(IsFoundAs(c)));
+  EXPECT_THAT(CachedLookup(ctx_, kRootInode, "k"),
+              IsOkAndHolds(IsFoundAs(k.id)));
   EXPECT_THAT(ListXattrs(ctx_, k.id),
               IsOkAndHolds(Optional(ElementsAre("user.b"))));
 
@@ -3007,7 +3015,7 @@ TEST_F(MetadataCacheTest, PhaseThreeDoesNotUndoAnotherInvalidation) {
   ASSERT_THAT(BeginCreate(ctx_, d, "new"), IsOk());
   ASSERT_THAT(InvalidateInode(ctx_, s.id), IsOk());
   ASSERT_THAT(SetNegative(ctx_, d, "new"), IsOk());  // phase 3
-  EXPECT_THAT(Lookup(ctx_, d, "s"),
+  EXPECT_THAT(CachedLookup(ctx_, d, "s"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
 
@@ -3017,7 +3025,7 @@ TEST_F(MetadataCacheTest, PhaseThreeDoesNotUndoAnotherInvalidation) {
   ASSERT_THAT(ForgetNegativeDentries(ctx_, d), IsOk());
   ASSERT_THAT(SetNegative(ctx_, d, "new2"), IsOk());
   EXPECT_THAT(ChildrenComplete(ctx_, d), IsOkAndHolds(false));
-  EXPECT_THAT(Lookup(ctx_, d, "other"),
+  EXPECT_THAT(CachedLookup(ctx_, d, "other"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
 }
 
@@ -3129,7 +3137,7 @@ TEST_F(MetadataCacheTest, DeletingAnInodeRowLeavesItsDentriesUnknown) {
   ASSERT_THAT(MarkDirComplete(ctx_, d, true), IsOk());
   ASSERT_THAT(db_.Exec(absl::StrCat("DELETE FROM inodes WHERE id = ", x.id)),
               IsOk());
-  EXPECT_THAT(Lookup(ctx_, d, "x"),
+  EXPECT_THAT(CachedLookup(ctx_, d, "x"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
   // A listing with an unknown name in it is not complete.
   EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
@@ -3145,11 +3153,11 @@ TEST_F(MetadataCacheTest, PhaseOneMarksOnlyItsOwnNameUnknown) {
   ASSERT_THAT(MarkDirComplete(ctx_, d, true), IsOk());
 
   ASSERT_THAT(BeginCreate(ctx_, d, "new"), IsOk());
-  EXPECT_THAT(Lookup(ctx_, d, "new"),
+  EXPECT_THAT(CachedLookup(ctx_, d, "new"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  EXPECT_THAT(Lookup(ctx_, d, "other"),
+  EXPECT_THAT(CachedLookup(ctx_, d, "other"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
-  EXPECT_THAT(Lookup(ctx_, d, "x"), IsOkAndHolds(IsFoundAs(x.id)));
+  EXPECT_THAT(CachedLookup(ctx_, d, "x"), IsOkAndHolds(IsFoundAs(x.id)));
   // Not listable while "new" is unknown...
   EXPECT_THAT(IsDirComplete(ctx_, d), IsOkAndHolds(false));
   // ...and complete again once phase 3 resolves it, with nothing to
@@ -3159,9 +3167,9 @@ TEST_F(MetadataCacheTest, PhaseOneMarksOnlyItsOwnNameUnknown) {
 
   // Invalidating a child makes just its name unknown, too.
   ASSERT_THAT(InvalidateInode(ctx_, x.id), IsOk());
-  EXPECT_THAT(Lookup(ctx_, d, "x"),
+  EXPECT_THAT(CachedLookup(ctx_, d, "x"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  EXPECT_THAT(Lookup(ctx_, d, "other"),
+  EXPECT_THAT(CachedLookup(ctx_, d, "other"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
 }
 
@@ -3236,4 +3244,4 @@ TEST_F(MetadataCacheTest, UnknownGenerationDoesNotSplitAnInode) {
 }
 
 }  // namespace
-}  // namespace dcfs::cache
+}  // namespace dcfs

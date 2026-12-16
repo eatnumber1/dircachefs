@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A fault for trace validation's test-first check (formal/README.md, "Trace
 // validation"): phase 1 no longer marks names unknown. Every statement that
-// would store a dentry as 'unknown' (cache::MarkUnknown, via PutDentry) is
+// would store a dentry as 'unknown' (MarkUnknown, via PutDentry) is
 // skipped as if it had run. Linked, with -Wl,--wrap=sqlite3_step, only into
 // //dcfs:dir_cache_fs_fault_skip_mark_unknown_test, whose trace validation
 // (//dcfs:trace_fault_skip_mark_unknown_test) must reject the trace at that

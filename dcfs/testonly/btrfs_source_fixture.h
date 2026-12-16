@@ -76,8 +76,8 @@ class BtrfsSourceTest : public BackingTest {
 
   // Makes the subvolume `name` in the directory `dir`; returns the stub dcfs
   // derives for it.
-  static absl::StatusOr<cache::InodeId> MakeSubvolume(const FileDescriptor &dir,
-                                                      std::string_view name) {
+  static absl::StatusOr<InodeId> MakeSubvolume(const FileDescriptor &dir,
+                                               std::string_view name) {
     struct btrfs_ioctl_vol_args args = {};
     name.copy(args.name, sizeof(args.name) - 1);
     RETURN_IF_ERROR(
@@ -85,7 +85,7 @@ class BtrfsSourceTest : public BackingTest {
     ASSIGN_OR_RETURN(FileDescriptor root, backing::Openat(dir, name, O_PATH));
     ASSIGN_OR_RETURN(SubvolumeInfo info, GetSubvolumeInfo(root));
     ASSIGN_OR_RETURN(SubvolumeIdentity identity, DeriveSubvolumeIdentity(info));
-    return cache::StubId(identity);
+    return StubId(identity);
   }
 
   // The identity dcfs derives for "boundary".
@@ -100,11 +100,11 @@ class BtrfsSourceTest : public BackingTest {
     return *identity;
   }
 
-  absl::StatusOr<backing::FoundSubvolume> Find(cache::InodeId id) {
+  absl::StatusOr<backing::FoundSubvolume> Find(InodeId id) {
     return backing::FindSubvolume(ctx_, id, InterruptionPoint("a test"));
   }
-  int FindErrno(cache::InodeId id) { return StatusToErrno(Find(id).status()); }
-  absl::StatusOr<cache::InodeId> Parent(cache::InodeId id) {
+  int FindErrno(InodeId id) { return StatusToErrno(Find(id).status()); }
+  absl::StatusOr<InodeId> Parent(InodeId id) {
     return backing::SubvolumeParent(ctx_, id, InterruptionPoint("a test"));
   }
 

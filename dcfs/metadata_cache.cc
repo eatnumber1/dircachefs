@@ -45,7 +45,7 @@
 #include "dcfs/time_convert.h"
 #include "sqlite3.h"  // SQLITE_CORRUPT, for ReadTime's corrupt row
 
-namespace dcfs::cache {
+namespace dcfs {
 namespace {
 
 using sqlite3::Statement;
@@ -208,8 +208,8 @@ absl::StatusOr<FilesystemRow> ReadFilesystemRow(Statement &row) {
 
 // --- Reads ----------------------------------------------------------------
 
-absl::StatusOr<LookupResult> Lookup(Context &ctx, InodeId parent,
-                                    std::string_view name) {
+absl::StatusOr<LookupResult> CachedLookup(Context &ctx, InodeId parent,
+                                          std::string_view name) {
   ASSIGN_OR_RETURN(Statement * stmt,
                    Query(ctx, kSqlLookup, parent, Blob(name)));
   LookupResult result;
@@ -642,7 +642,7 @@ absl::StatusOr<bool> IsDirComplete(Context &ctx, InodeId dir) {
   return complete;
 }
 
-absl::StatusOr<std::string> Readlink(Context &ctx, InodeId id) {
+absl::StatusOr<std::string> CachedReadlink(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlReadLink, id));
   std::string target;
   ASSIGN_OR_RETURN(bool found, ReadOne(*stmt, [&](Statement &row) {
@@ -795,7 +795,8 @@ absl::StatusOr<NamesToAsk> NamesToAskAbout(Context &ctx, InodeId id,
   return result;
 }
 
-absl::StatusOr<std::optional<InodeId>> ParentOf(Context &ctx, InodeId dir) {
+absl::StatusOr<std::optional<InodeId>> CachedParentOf(Context &ctx,
+                                                      InodeId dir) {
   if (dir == kRootInode) return kRootInode;
   // One statement for "is there such an inode" (NotFound if not, as
   // RequireInode says) and its parents: the LEFT JOIN gives one NULL row for
@@ -1185,7 +1186,7 @@ absl::Status UnlinkDentry(Context &ctx, InodeId parent, std::string_view name) {
 absl::Status RenameDentry(Context &ctx, InodeId parent, std::string_view name,
                           InodeId newparent, std::string_view newname) {
   return ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(LookupResult source, Lookup(ctx, parent, name));
+    ASSIGN_OR_RETURN(LookupResult source, CachedLookup(ctx, parent, name));
     if (source.kind != LookupResult::Kind::kFound) {
       return NotFoundErrorBuilder()
              << "No cached positive dentry " << EscapeBytes(name) << " in "
@@ -1403,15 +1404,16 @@ absl::Status ReplaceXattrs(
   });
 }
 
-absl::Status SetXattr(Context &ctx, InodeId id, std::string_view name,
-                      std::string_view value) {
+absl::Status CachedSetXattr(Context &ctx, InodeId id, std::string_view name,
+                            std::string_view value) {
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, id));
     return PutXattr(ctx, id, name, "present", value);
   });
 }
 
-absl::Status RemoveXattr(Context &ctx, InodeId id, std::string_view name) {
+absl::Status CachedRemoveXattr(Context &ctx, InodeId id,
+                               std::string_view name) {
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, id));
     return PutXattr(ctx, id, name, "absent", std::nullopt);
@@ -1664,9 +1666,9 @@ absl::StatusOr<bool> FillXattr(Context &ctx, FillSnapshot snapshot, InodeId id,
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     if (!CanFill(ctx, snapshot, id)) return absl::OkStatus();
     if (value.has_value()) {
-      RETURN_IF_ERROR(SetXattr(ctx, id, name, *value));
+      RETURN_IF_ERROR(CachedSetXattr(ctx, id, name, *value));
     } else {
-      RETURN_IF_ERROR(RemoveXattr(ctx, id, name));
+      RETURN_IF_ERROR(CachedRemoveXattr(ctx, id, name));
     }
     filled = true;
     return absl::OkStatus();
@@ -2082,4 +2084,4 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx) {
   return count;
 }
 
-}  // namespace dcfs::cache
+}  // namespace dcfs

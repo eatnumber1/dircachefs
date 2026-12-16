@@ -2,7 +2,7 @@
 // A fault for trace validation (formal/README.md, "Trace validation"): an
 // unlink whose backing unlinkat runs before its phase 1, as if the syscall
 // (and its protocol event, which follows it) had been moved above
-// cache::BeginRemove in DirCacheFS::RemoveChild. Linked, with
+// BeginRemove in DirCacheFS::RemoveChild. Linked, with
 // -Wl,--wrap of BeginRemove and backing::UnlinkAt (their mangled names, see
 // dcfs/BUILD.bazel), only into
 // //dcfs:dir_cache_fs_fault_syscall_before_phase1_test, whose trace validation
@@ -18,15 +18,12 @@
 
 namespace dcfs {
 
-using cache::InodeId;
-using cache::Mutation;
-
 // The wrapped functions (external linkage: the linker resolves these names).
 
 absl::StatusOr<Mutation>
 RealBeginRemove(Context &ctx, InodeId parent, std::string_view name, InodeId child) asm(
-    "__real__ZN4dcfs5cache11BeginRemoveERNS_7ContextElNSt3__117basic_string_"
-    "viewIcNS3_11char_traitsIcEEEEl");
+    "__real__ZN4dcfs11BeginRemoveERNS_7ContextElNSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEl");
 absl::Status
 RealUnlinkAt(Context &ctx, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
     "__real__ZN4dcfs7backing8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__"
@@ -37,8 +34,8 @@ RealUnlinkAt(Context &ctx, const Credentials &caller, InodeId parent, std::strin
 // must be external
 absl::StatusOr<Mutation>
 WrapBeginRemove(Context &ctx, InodeId parent, std::string_view name, InodeId child) asm(
-    "__wrap__ZN4dcfs5cache11BeginRemoveERNS_7ContextElNSt3__117basic_string_"
-    "viewIcNS3_11char_traitsIcEEEEl");
+    "__wrap__ZN4dcfs11BeginRemoveERNS_7ContextElNSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEl");
 // NOLINTEND(misc-use-internal-linkage)
 absl::StatusOr<Mutation> WrapBeginRemove(Context &ctx, InodeId parent,
                                          std::string_view name, InodeId child) {

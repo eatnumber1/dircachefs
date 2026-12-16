@@ -10,8 +10,6 @@
 
 namespace dcfs {
 
-namespace internal {
-
 // Fragments for attribute columns, matching the order BindAttrs binds them,
 // joined into the statements below at compile time.
 inline constexpr auto kAttrExcluded = FixedString(
@@ -64,8 +62,6 @@ inline constexpr auto kAttrNulls = FixedString(
 inline constexpr auto kAttrPlaceholders =
     FixedString("?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?");
 
-}  // namespace internal
-
 inline constexpr int kNumAttrColumns = 16;
 
 // SQL statements prepared by dcfs/metadata_cache.cc.
@@ -81,50 +77,41 @@ inline constexpr std::string_view kSqlLookup =
     "LEFT JOIN subvolumes s ON s.parent = d.parent AND s.name = d.name "
     "WHERE d.parent = ? AND d.name = ?";
 
-namespace internal {
 inline constexpr auto kSqlGetAttrText =
     FixedString(
         "SELECT attrs_valid, fuse_gen, device_id, backing_ino, "
         "backing_gen, ") +
     kAttrColumns + FixedString(" FROM inodes WHERE id = ?");
-}  // namespace internal
 
-inline constexpr std::string_view kSqlGetAttr = internal::kSqlGetAttrText;
+inline constexpr std::string_view kSqlGetAttr = kSqlGetAttrText;
 
 // kSqlGetAttr's columns and the handle's type and bytes (its device is the
 // row's device_id, already among them).
-namespace internal {
 inline constexpr auto kSqlGetAttrAndHandleText =
     FixedString(
         "SELECT attrs_valid, fuse_gen, device_id, backing_ino, "
         "backing_gen, ") +
     kAttrColumns +
     FixedString(", handle_type, handle FROM inodes WHERE id = ?");
-}  // namespace internal
 
 inline constexpr std::string_view kSqlGetAttrAndHandle =
-    internal::kSqlGetAttrAndHandleText;
+    kSqlGetAttrAndHandleText;
 
 // The row of subvolume nodeid ?1: the one inserted last, if another name
 // holds it too (schema.sql's `subvolumes`).
-namespace internal {
 inline constexpr auto kSqlGetSubvolumeText =
     FixedString("SELECT parent, name, id, fuse_gen, ") + kAttrColumns +
     FixedString(" FROM subvolumes WHERE id = ? ORDER BY rowid DESC LIMIT 1");
 inline constexpr auto kSqlFindSubvolumeText =
     FixedString("SELECT parent, name, id, fuse_gen, ") + kAttrColumns +
     FixedString(" FROM subvolumes WHERE parent = ? AND name = ?");
-}  // namespace internal
 
-inline constexpr std::string_view kSqlGetSubvolume =
-    internal::kSqlGetSubvolumeText;
-inline constexpr std::string_view kSqlFindSubvolume =
-    internal::kSqlFindSubvolumeText;
+inline constexpr std::string_view kSqlGetSubvolume = kSqlGetSubvolumeText;
+inline constexpr std::string_view kSqlFindSubvolume = kSqlFindSubvolumeText;
 
 inline constexpr std::string_view kSqlGetGeneration =
     "SELECT fuse_gen FROM inodes WHERE id = ?";
 
-namespace internal {
 inline constexpr auto kSqlListDirText =
     FixedString(
         "SELECT d.rowid, d.name, d.inode, i.attrs_valid, i.fuse_gen, "
@@ -142,9 +129,8 @@ inline constexpr auto kSqlListDirText =
         "s.name = d.name "
         "WHERE d.parent = ?1 AND d.rowid > ?2 AND d.state = 'refused' "
         "ORDER BY 1 LIMIT ?3");
-}  // namespace internal
 
-inline constexpr std::string_view kSqlListDir = internal::kSqlListDirText;
+inline constexpr std::string_view kSqlListDir = kSqlListDirText;
 
 inline constexpr std::string_view kSqlChildrenComplete =
     "SELECT children_complete FROM directories WHERE inode = ?";
@@ -200,16 +186,14 @@ inline constexpr std::string_view kSqlFindMatchingInodes =
     "btime_s, btime_ns FROM inodes "
     "WHERE device_id = ? AND backing_ino = ?";
 
-namespace internal {
 inline constexpr auto kSqlUpdateMatchingRowText =
     FixedString(
         "UPDATE inodes SET handle_type = ?, handle = "
         "?, ") +
     kAttrAssignments + FixedString(" WHERE id = ?");
-}  // namespace internal
 
 inline constexpr std::string_view kSqlUpdateMatchingRow =
-    internal::kSqlUpdateMatchingRowText;
+    kSqlUpdateMatchingRowText;
 
 // UpdateMatchingRow and UpsertRoot for a statx whose times are not times
 // (StatxTimesAreTimes): the identity and the handle are written, the row's
@@ -222,7 +206,6 @@ inline constexpr std::string_view kSqlUpdateRootIdentity =
     "UPDATE inodes SET backing_ino = ?, backing_gen = ?, handle_type = ?, "
     "handle = ?, attrs_valid = 0 WHERE id = ?";
 
-namespace internal {
 inline constexpr auto kSqlInsertNewRowText =
     FixedString(
         "INSERT INTO inodes (device_id, backing_ino, "
@@ -230,12 +213,9 @@ inline constexpr auto kSqlInsertNewRowText =
         "attrs_valid, ") +
     kAttrColumns + FixedString(") VALUES (?, ?, ?, ?, ?, ?, 1, ") +
     kAttrPlaceholders + FixedString(")");
-}  // namespace internal
 
-inline constexpr std::string_view kSqlInsertNewRow =
-    internal::kSqlInsertNewRowText;
+inline constexpr std::string_view kSqlInsertNewRow = kSqlInsertNewRowText;
 
-namespace internal {
 inline constexpr auto kSqlReinstateInodeText =
     FixedString(
         "INSERT INTO inodes (id, device_id, backing_ino, "
@@ -243,10 +223,8 @@ inline constexpr auto kSqlReinstateInodeText =
         "attrs_valid, ") +
     kAttrColumns + FixedString(") VALUES (?, ?, ?, ?, ?, ?, ?, 1, ") +
     kAttrPlaceholders + FixedString(")");
-}  // namespace internal
 
-inline constexpr std::string_view kSqlReinstateInode =
-    internal::kSqlReinstateInodeText;
+inline constexpr std::string_view kSqlReinstateInode = kSqlReinstateInodeText;
 
 inline constexpr std::string_view kSqlFilesystemExists =
     "SELECT 1 FROM filesystems WHERE device_id = ?";
@@ -255,15 +233,13 @@ inline constexpr std::string_view kSqlFindStaleRootInodes =
     "SELECT id FROM inodes "
     "WHERE device_id = ? AND backing_ino = ? AND id != ?";
 
-namespace internal {
 inline constexpr auto kSqlUpdateRootText =
     FixedString(
         "UPDATE inodes SET backing_ino = ?, backing_gen = ?, "
         "handle_type = ?, handle = ?, ") +
     kAttrAssignments + FixedString(" WHERE id = ?");
-}  // namespace internal
 
-inline constexpr std::string_view kSqlUpdateRoot = internal::kSqlUpdateRootText;
+inline constexpr std::string_view kSqlUpdateRoot = kSqlUpdateRootText;
 
 inline constexpr std::string_view kSqlPutDentry =
     "INSERT INTO dentries (parent, name, state, inode) "
@@ -272,8 +248,7 @@ inline constexpr std::string_view kSqlPutDentry =
     "state = excluded.state, inode = excluded.inode";
 
 // A refused dentry's subvolume: written in place, or put in place of
-// another's (cache::SetRefused).
-namespace internal {
+// another's (SetRefused).
 inline constexpr auto kSqlPutSubvolumeText =
     FixedString("INSERT INTO subvolumes (parent, name, id, fuse_gen, ") +
     kAttrColumns + FixedString(") VALUES (?, ?, ?, ?, ") + kAttrPlaceholders +
@@ -281,10 +256,8 @@ inline constexpr auto kSqlPutSubvolumeText =
         ") ON CONFLICT (parent, name) DO UPDATE SET id = excluded.id, "
         "fuse_gen = excluded.fuse_gen, ") +
     kAttrExcluded;
-}  // namespace internal
 
-inline constexpr std::string_view kSqlPutSubvolume =
-    internal::kSqlPutSubvolumeText;
+inline constexpr std::string_view kSqlPutSubvolume = kSqlPutSubvolumeText;
 
 inline constexpr std::string_view kSqlMarkDirComplete =
     "INSERT INTO directories (inode, children_complete) "
@@ -315,13 +288,11 @@ inline constexpr std::string_view kSqlRefusedDentriesToUnknown =
 inline constexpr std::string_view kSqlInvalidateAttr =
     "UPDATE inodes SET attrs_valid = 0 WHERE id = ?";
 
-namespace internal {
 inline constexpr auto kSqlUpdateAttrText = FixedString("UPDATE inodes SET ") +
                                            kAttrAssignments +
                                            FixedString(" WHERE id = ?");
-}  // namespace internal
 
-inline constexpr std::string_view kSqlUpdateAttr = internal::kSqlUpdateAttrText;
+inline constexpr std::string_view kSqlUpdateAttr = kSqlUpdateAttrText;
 
 // A row that holds no times (its time pairs NULL) keeps none: the stamp
 // written alone would give it an atime with no mtime or ctime.

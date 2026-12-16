@@ -21,20 +21,19 @@ namespace dcfs {
 
 // The wrapped function (external linkage: the linker resolves this name).
 absl::Status
-RealUnlinkAt(Context &ctx, const Credentials &caller, cache::InodeId parent, std::string_view name, int flags) asm(
+RealUnlinkAt(Context &ctx, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
     "__real__ZN4dcfs7backing8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__"
     "117basic_string_viewIcNS6_11char_traitsIcEEEEi");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
 absl::Status
-WrapUnlinkAt(Context &ctx, const Credentials &caller, cache::InodeId parent, std::string_view name, int flags) asm(
+WrapUnlinkAt(Context &ctx, const Credentials &caller, InodeId parent, std::string_view name, int flags) asm(
     "__wrap__ZN4dcfs7backing8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__"
     "117basic_string_viewIcNS6_11char_traitsIcEEEEi");
 // NOLINTEND(misc-use-internal-linkage)
 absl::Status WrapUnlinkAt(Context &ctx, const Credentials &caller,
-                          cache::InodeId parent, std::string_view name,
-                          int flags) {
+                          InodeId parent, std::string_view name, int flags) {
   absl::Status status = RealUnlinkAt(ctx, caller, parent, name, flags);
   // The error the syscall reported, which the request then ignores.
   ctx.events->MutationSyscall(ctx, ErrnoToStatus(EBUSY, "unlinkat"));

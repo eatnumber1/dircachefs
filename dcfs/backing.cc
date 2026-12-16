@@ -518,7 +518,7 @@ bool IsBoundary(const struct statx &parent, const struct statx &child) {
 // pins the object it cannot have been replaced, so there is nothing to
 // verify.
 absl::StatusOr<FileDescriptor> OpenRoot(Context &ctx, int flags) {
-  ASSIGN_OR_RETURN(DeviceId source, cache::SourceDevice(ctx));
+  ASSIGN_OR_RETURN(DeviceId source, SourceDevice(ctx));
   ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, ctx.mounts.Get(source));
   BackingCall(ctx, "openat");
   return Openat(*mount_fd, ".", flags);
@@ -527,7 +527,7 @@ absl::StatusOr<FileDescriptor> OpenRoot(Context &ctx, int flags) {
 // Forgets `id` after the backing layer found it gone. Already being gone
 // from the cache is fine: this is only ever cleanup on an error path.
 absl::Status ForgetStale(Context &ctx, InodeId id) {
-  absl::Status status = cache::InvalidateInode(ctx, id);
+  absl::Status status = InvalidateInode(ctx, id);
   if (absl::IsNotFound(status)) return absl::OkStatus();
   return status;
 }
@@ -551,24 +551,24 @@ bool OpenForWrite(const Context &ctx, InodeId id) {
 // (audit F8).
 //
 // The caller must already have established it may write (a fill's
-// cache::CanFill, a mutation's Owns), in the same transaction.
+// CanFill, a mutation's Owns), in the same transaction.
 absl::Status WriteAttrs(Context &ctx, InodeId id, const struct statx &stx) {
   return ctx.db.Transaction([&]() -> absl::Status {
-    RETURN_IF_ERROR(cache::UpdateAttr(ctx, id, stx));
+    RETURN_IF_ERROR(UpdateAttr(ctx, id, stx));
     if (OpenForWrite(ctx, id) || stx.stx_nlink == 0) {
-      RETURN_IF_ERROR(cache::MarkAttrsUnknown(ctx, id));
+      RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
     }
     return absl::OkStatus();
   });
 }
 
-// WriteAttrs as a fill that took `snapshot` (see cache::CanFill): records
+// WriteAttrs as a fill that took `snapshot` (see CanFill): records
 // nothing if a mutation of `id` began, ended or is in flight since.
-absl::Status FillAttrs(Context &ctx, cache::FillSnapshot snapshot, InodeId id,
+absl::Status FillAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
                        const struct statx &stx) {
   bool recorded = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    if (!cache::CanFill(ctx, snapshot, id)) {
+    if (!CanFill(ctx, snapshot, id)) {
       VLOG(1) << "inode " << id
               << ": not caching attributes read concurrently with a "
                  "mutation of it";
@@ -576,7 +576,7 @@ absl::Status FillAttrs(Context &ctx, cache::FillSnapshot snapshot, InodeId id,
     }
     // A statx whose times are not times leaves the row unknown (UpdateAttr):
     // the same outcome as a fill that could not record.
-    recorded = cache::StatxTimesAreTimes(stx);
+    recorded = StatxTimesAreTimes(stx);
     return WriteAttrs(ctx, id, stx);
   }));
   // Model: the fill that ends a getattr, readdirplus or mutation.
@@ -587,10 +587,10 @@ absl::Status FillAttrs(Context &ctx, cache::FillSnapshot snapshot, InodeId id,
 // What a probe's statx says the name holds, for the protocol events. The
 // birth time is P2's decision (KnownBtime): 0,0 and unknown when the statx
 // does not report it, whatever the field holds.
-events::Probe ProbeOf(const struct statx &stx) {
-  std::optional<absl::Time> btime = cache::KnownBtime(stx);
-  struct timespec btime_ts = cache::BtimeOrZero(btime);
-  return {.kind = events::Probe::Kind::kPresent,
+NameProbe ProbeOf(const struct statx &stx) {
+  std::optional<absl::Time> btime = KnownBtime(stx);
+  struct timespec btime_ts = BtimeOrZero(btime);
+  return {.kind = NameProbe::Kind::kPresent,
           .ino = stx.stx_ino,
           .btime_known = btime.has_value(),
           .btime_sec = btime_ts.tv_sec,
@@ -679,9 +679,9 @@ struct ChildRecord {
 // not read them whole, so that no stale set stays complete.
 absl::Status RecordXattrs(Context &ctx, InodeId id, const ChildRecord &record) {
   if (record.xattrs.has_value()) {
-    return cache::ReplaceXattrs(ctx, id, *record.xattrs);
+    return ReplaceXattrs(ctx, id, *record.xattrs);
   }
-  return cache::MarkXattrsUnknown(ctx, id);
+  return MarkXattrsUnknown(ctx, id);
 }
 
 // Backing inode numbers at or above 2^63 are reserved: the subvolume
@@ -740,7 +740,7 @@ absl::StatusOr<ChildRecord> ProbeObject(const FileDescriptor &fd,
 // Limitations: dcfs requires one backing filesystem below SOURCE, since
 // one st_dev is what makes backing inode numbers (st_ino, shown to users
 // unchanged) unambiguous. No de-duplication: once `dir` is fully populated
-// and the refusal is persisted (see PopulateDirectory/cache::SetRefused),
+// and the refusal is persisted (see PopulateDirectory/SetRefused),
 // a later lookup answers straight from the cache without ever calling this
 // again, so in practice this logs at most once per (dir, name) per
 // populate of `dir` -- which itself only happens again if something marks
@@ -793,7 +793,7 @@ absl::StatusOr<BoundaryIdentity> IdentifyBoundary(const FileDescriptor &fd,
 // (IsBoundary), which is not cached as a normal child: `refused` tells the
 // two apart (set only for a boundary, to its root and identity) so the
 // caller (PopulateDirectory, ResolveName) can persist the refusal and its
-// stub instead of just dropping the name: see cache::SetRefused and this
+// stub instead of just dropping the name: see SetRefused and this
 // file's top comment on why it must never be cached as a plain negative
 // entry.
 //
@@ -804,7 +804,7 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
     const FileDescriptor &dir_fd, const struct statx &dir_stx,
     const DeviceId &dir_device, InodeId dir, std::string_view name,
     std::optional<RefusedBoundary> &refused,
-    absl::FunctionRef<void(const events::Probe &)> on_read) {
+    absl::FunctionRef<void(const NameProbe &)> on_read) {
   refused.reset();
   // Everything below reads through this one fd, so all of it describes the
   // same object even if `name` is replaced meanwhile.
@@ -814,7 +814,7 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
     if (ErrnoOf(child.status()) == ENOENT) {
       VLOG(1) << "child " << EscapeBytes(name)
               << " vanished while listing its directory";
-      on_read({.kind = events::Probe::Kind::kAbsent});
+      on_read({.kind = NameProbe::Kind::kAbsent});
       return std::nullopt;
     }
     return child.status();
@@ -826,7 +826,7 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
     refused =
         RefusedBoundary{.root = stx, .identity = IdentifyBoundary(*child, stx)};
     LogRefusedBoundary(dir, name);
-    on_read({.kind = events::Probe::Kind::kRefused});
+    on_read({.kind = NameProbe::Kind::kRefused});
     return std::nullopt;
   }
   on_read(ProbeOf(stx));
@@ -858,7 +858,7 @@ absl::StatusOr<RootProbe> Probe(Context &ctx, const FileDescriptor &source_fd) {
   probe.identity.backing_ino = probe.stx.stx_ino;
   ASSIGN_OR_RETURN(probe.identity.backing_gen,
                    ReadGeneration(source_fd, probe.stx.stx_mode));
-  probe.identity.btime = cache::KnownBtime(probe.stx);
+  probe.identity.btime = KnownBtime(probe.stx);
   return probe;
 }
 
@@ -883,10 +883,8 @@ absl::Status CheckRootMatchesCache(Context &ctx,
                                    const FileDescriptor &source_fd,
                                    const RootIdentity &root,
                                    std::string_view cache_db) {
-  ASSIGN_OR_RETURN(cache::CachedAttr stored_root,
-                   cache::GetAttr(ctx, cache::kRootInode));
-  absl::StatusOr<FileHandle> stored_handle =
-      cache::GetHandle(ctx, cache::kRootInode);
+  ASSIGN_OR_RETURN(CachedAttr stored_root, GetAttr(ctx, kRootInode));
+  absl::StatusOr<FileHandle> stored_handle = GetHandle(ctx, kRootInode);
   if (!stored_handle.ok() && !absl::IsNotFound(stored_handle.status())) {
     return stored_handle.status();
   }
@@ -896,11 +894,11 @@ absl::Status CheckRootMatchesCache(Context &ctx,
   bool same = stored_root.backing_ino == root.backing_ino &&
               (stored_root.backing_gen == 0 || root.backing_gen == 0 ||
                stored_root.backing_gen == root.backing_gen) &&
-              cache::BtimesAgree(stored_root.btime, root.btime) &&
+              BtimesAgree(stored_root.btime, root.btime) &&
               (!stored_handle.ok() || *stored_handle == handle);
   if (!same) {
     auto birth_time = [](const std::optional<absl::Time> &btime) {
-      struct timespec ts = cache::BtimeOrZero(btime);
+      struct timespec ts = BtimeOrZero(btime);
       return btime ? FormatTime(ts.tv_sec, ts.tv_nsec) : std::string("unknown");
     };
     return FailedPreconditionErrorBuilder()
@@ -931,12 +929,12 @@ absl::Status InitRoot(Context &ctx, FileDescriptor source_fd) {
   ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(source_fd, device));
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(
-        cache::UpsertRoot(ctx, handle, probe.stx, probe.identity.backing_gen));
-    return cache::EnsureDirectory(ctx, cache::kRootInode);
+        UpsertRoot(ctx, handle, probe.stx, probe.identity.backing_gen));
+    return EnsureDirectory(ctx, kRootInode);
   }));
   // Model: a whole getattr fill of the root (nothing is in flight yet); a
   // statx whose times are not times leaves the root's attributes unknown.
-  ctx.events->RootRecorded(ctx, cache::StatxTimesAreTimes(probe.stx));
+  ctx.events->RootRecorded(ctx, StatxTimesAreTimes(probe.stx));
   // The access-time rule reads mirror (step 23.3): the source mount's.
   BackingCall(ctx, "fstatvfs");
   ASSIGN_OR_RETURN(struct statvfs vfs, Fstatvfs(source_fd));
@@ -981,8 +979,8 @@ absl::StatusOr<uint64_t> ReadGeneration(const FileDescriptor &opath_fd,
   }
 }
 
-absl::Status ReconcileAttrs(Context &ctx, cache::FillSnapshot snapshot,
-                            InodeId id, const cache::CachedAttr &cached,
+absl::Status ReconcileAttrs(Context &ctx, FillSnapshot snapshot, InodeId id,
+                            const CachedAttr &cached,
                             const struct statx &fresh) {
   // Out-of-band change detection, only where it is free: dcfs requires
   // exclusive access to the backing trees, but whenever it holds a fresh
@@ -997,14 +995,14 @@ absl::Status ReconcileAttrs(Context &ctx, cache::FillSnapshot snapshot,
   if (!cached.valid || !cached.times.has_value()) return absl::OkStatus();
   // A mutation of `id` since `cached` was read (or still in flight) is not
   // an out-of-band change, and `fresh` may predate it: nothing to learn.
-  if (!cache::CanFill(ctx, snapshot, id)) return absl::OkStatus();
+  if (!CanFill(ctx, snapshot, id)) return absl::OkStatus();
   std::vector<std::string> diffs;
   auto check = [&](unsigned int mask, std::string_view field, bool differs,
                    const std::string &from, const std::string &to) {
     if ((fresh.stx_mask & mask) != mask || !differs) return;
     diffs.push_back(absl::StrCat(field, " ", from, " -> ", to));
   };
-  const cache::StatFields &st = cached.st;
+  const StatFields &st = cached.st;
   check(STATX_TYPE | STATX_MODE, "mode", st.st_mode != fresh.stx_mode,
         absl::StrFormat("0%o", st.st_mode),
         absl::StrFormat("0%o", fresh.stx_mode));
@@ -1021,7 +1019,7 @@ absl::Status ReconcileAttrs(Context &ctx, cache::FillSnapshot snapshot,
   // says, so a directory whose mtime or ctime is no time is relisted; the
   // fields that are times are compared as usual and named only if they
   // differ.
-  cache::RawTimes raw = cache::RawTimesOf(fresh);
+  RawTimes raw = RawTimesOf(fresh);
   auto time_differs = [&](unsigned int mask, std::string_view field,
                           absl::Time cached_time,
                           const struct timespec &raw_time) {
@@ -1058,7 +1056,7 @@ absl::Status ReconcileAttrs(Context &ctx, cache::FillSnapshot snapshot,
                << ": out-of-band change on the backing filesystem "
                   "(unsupported): "
                << absl::StrJoin(diffs, ", ") << "; "
-               << (cache::StatxTimesAreTimes(fresh)
+               << (StatxTimesAreTimes(fresh)
                        ? "adopting the new attributes"
                        : "leaving the attributes unknown (a time that is no "
                          "time is not adopted)")
@@ -1071,10 +1069,10 @@ absl::Status ReconcileAttrs(Context &ctx, cache::FillSnapshot snapshot,
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(WriteAttrs(ctx, id, fresh));
     if (relist) {
-      RETURN_IF_ERROR(cache::ForgetNegativeDentries(ctx, id));
+      RETURN_IF_ERROR(ForgetNegativeDentries(ctx, id));
     }
     if (ctime_differs) {
-      RETURN_IF_ERROR(cache::MarkXattrsUnknown(ctx, id));
+      RETURN_IF_ERROR(MarkXattrsUnknown(ctx, id));
     }
     return absl::OkStatus();
   }));
@@ -1090,9 +1088,11 @@ absl::Status ReconcileAttrs(Context &ctx, cache::FillSnapshot snapshot,
 // was cached. The statx asks for every attribute the cache stores (the same
 // single syscall either way), so that a still-matching object's attributes
 // are also checked against the cache for free (ReconcileAttrs).
-absl::StatusOr<FileDescriptor> VerifyBackingIdentity(
-    Context &ctx, cache::FillSnapshot snapshot, InodeId id,
-    const cache::CachedAttr &attr, FileDescriptor fd) {
+absl::StatusOr<FileDescriptor> VerifyBackingIdentity(Context &ctx,
+                                                     FillSnapshot snapshot,
+                                                     InodeId id,
+                                                     const CachedAttr &attr,
+                                                     FileDescriptor fd) {
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx stx, Statx(fd, "", AT_EMPTY_PATH, kAttrMask));
   bool same = stx.stx_ino == attr.backing_ino;
@@ -1108,21 +1108,21 @@ absl::StatusOr<FileDescriptor> VerifyBackingIdentity(
   // after its own power loss (audit F6). Free: the statx above asked for
   // it. BtimesAgree (the model's BtAgree): unknown on either side agrees,
   // and two known ones -- a reported epoch included -- only when equal.
-  struct timespec row_btime = cache::BtimeOrZero(attr);
-  // The found side's birth time, as ProbeOf's (events::Probe): carried
+  struct timespec row_btime = BtimeOrZero(attr);
+  // The found side's birth time, as ProbeOf's (NameProbe): carried
   // only when the statx reports one, zeroed otherwise, so an unreported
   // one is never read as a value.
-  std::optional<absl::Time> found_btime = cache::KnownBtime(stx);
-  struct timespec found_btime_ts = cache::BtimeOrZero(found_btime);
+  std::optional<absl::Time> found_btime = KnownBtime(stx);
+  struct timespec found_btime_ts = BtimeOrZero(found_btime);
   if (same) {
-    same = cache::BtimesAgree(attr.btime, found_btime);
+    same = BtimesAgree(attr.btime, found_btime);
   }
   // Model: the identity model's resolution (formal/ident.tla's Resolve),
   // before a mismatched row is forgotten.
   ctx.events->IdentityResolved(
       ctx, id,
-      {.outcome = same ? events::IdentityCheck::Outcome::kServed
-                       : events::IdentityCheck::Outcome::kMismatch,
+      {.outcome = same ? IdentityCheck::Outcome::kServed
+                       : IdentityCheck::Outcome::kMismatch,
        .row_ino = attr.backing_ino,
        .row_gen = attr.backing_gen,
        .row_btime_known = attr.btime.has_value(),
@@ -1186,15 +1186,15 @@ constexpr size_t kUnknownNamesToAsk = 16;
 
 absl::Status StaleOrUnreadable(Context &ctx, InodeId id,
                                const FileHandle &handle) {
-  ASSIGN_OR_RETURN(cache::NamesToAsk ask,
-                   cache::NamesToAskAbout(ctx, id, kUnknownNamesToAsk));
+  ASSIGN_OR_RETURN(NamesToAsk ask,
+                   NamesToAskAbout(ctx, id, kUnknownNamesToAsk));
   if (ask.names.empty() && !ask.more) return absl::OkStatus();
   // The first name that still holds the object, or that could not be
   // checked (with why).
-  const cache::NamedIn *still = nullptr;
-  const cache::NamedIn *unchecked = nullptr;
+  const NamedIn *still = nullptr;
+  const NamedIn *unchecked = nullptr;
   std::string why;
-  for (const cache::NamedIn &named : ask.names) {
+  for (const NamedIn &named : ask.names) {
     absl::StatusOr<FileDescriptor> parent =
         OpenNode(ctx, named.parent, O_PATH | O_DIRECTORY);
     if (!parent.ok()) {
@@ -1222,7 +1222,7 @@ absl::Status StaleOrUnreadable(Context &ctx, InodeId id,
     return absl::OkStatus();
   }
   // Best effort: a row gone meanwhile has nothing to keep unknown.
-  if (absl::Status marked = cache::MarkAttrsUnknown(ctx, id);
+  if (absl::Status marked = MarkAttrsUnknown(ctx, id);
       !marked.ok() && !absl::IsNotFound(marked)) {
     return marked;
   }
@@ -1253,11 +1253,11 @@ absl::Status StaleOrUnreadable(Context &ctx, InodeId id,
 }  // namespace
 
 absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags) {
-  if (id == cache::kRootInode) return OpenRoot(ctx, flags);
+  if (id == kRootInode) return OpenRoot(ctx, flags);
   // ReconcileAttrs compares `attr` with a statx taken after the open's I/O.
-  const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
-  ASSIGN_OR_RETURN(cache::AttrAndHandle row, cache::GetAttrAndHandle(ctx, id));
-  const cache::CachedAttr &attr = row.attr;
+  const FillSnapshot snapshot = BeginFill(ctx);
+  ASSIGN_OR_RETURN(AttrAndHandle row, GetAttrAndHandle(ctx, id));
+  const CachedAttr &attr = row.attr;
   const FileHandle &handle = row.handle;
 
   BackingCall(ctx, "open_by_handle_at");
@@ -1270,12 +1270,12 @@ absl::StatusOr<FileDescriptor> OpenNode(Context &ctx, InodeId id, int flags) {
       // Model: as in VerifyBackingIdentity (nothing was reached).
       ctx.events->IdentityResolved(
           ctx, id,
-          {.outcome = events::IdentityCheck::Outcome::kStaleHandle,
+          {.outcome = IdentityCheck::Outcome::kStaleHandle,
            .row_ino = attr.backing_ino,
            .row_gen = attr.backing_gen,
            .row_btime_known = attr.btime.has_value(),
-           .row_btime_sec = cache::BtimeOrZero(attr).tv_sec,
-           .row_btime_nsec = cache::BtimeOrZero(attr).tv_nsec});
+           .row_btime_sec = BtimeOrZero(attr).tv_sec,
+           .row_btime_nsec = BtimeOrZero(attr).tv_nsec});
       RETURN_IF_ERROR(ForgetStale(ctx, id));
       return fd.status();
     }
@@ -1299,14 +1299,14 @@ absl::StatusOr<struct statx> StatNode(Context &ctx, InodeId id) {
 }
 
 absl::Status RefreshAttrs(Context &ctx, InodeId id, struct statx *fetched) {
-  events::Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
-                      &ProtocolEvents::RefreshEnd, id);
+  Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
+              &ProtocolEvents::RefreshEnd, id);
   // The frame's result is its End's status.
   return scope.Finish([&]() -> absl::Status {
-    const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
+    const FillSnapshot snapshot = BeginFill(ctx);
     ASSIGN_OR_RETURN(struct statx stx, StatNode(ctx, id));
     // Model: the refresh's statx (GA_stat, ..., R_stat).
-    ctx.events->AttrsStatted(ctx, id, !cache::StatxTimesAreTimes(stx));
+    ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(stx));
     if (fetched != nullptr) *fetched = stx;
     return FillAttrs(ctx, snapshot, id, stx);
   }());
@@ -1315,15 +1315,15 @@ absl::Status RefreshAttrs(Context &ctx, InodeId id, struct statx *fetched) {
 absl::Status RefreshAttrsFromFd(Context &ctx, InodeId id,
                                 const FileDescriptor &fd,
                                 struct statx *fetched) {
-  events::Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
-                      &ProtocolEvents::RefreshEnd, id);
+  Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
+              &ProtocolEvents::RefreshEnd, id);
   // The frame's result is its End's status.
   return scope.Finish([&]() -> absl::Status {
-    const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
+    const FillSnapshot snapshot = BeginFill(ctx);
     BackingCall(ctx, "statx");
     ASSIGN_OR_RETURN(struct statx stx, Statx(fd, "", AT_EMPTY_PATH, kAttrMask));
     // Model: as in RefreshAttrs.
-    ctx.events->AttrsStatted(ctx, id, !cache::StatxTimesAreTimes(stx));
+    ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(stx));
     if (fetched != nullptr) *fetched = stx;
     return FillAttrs(ctx, snapshot, id, stx);
   }());
@@ -1339,11 +1339,11 @@ absl::StatusOr<struct statx> ReadPhase3Attrs(
     ASSIGN_OR_RETURN(stx, StatNode(ctx, id));
   }
   // Model: the mutation's DirStat step (rdBad).
-  ctx.events->AttrsStatted(ctx, id, !cache::StatxTimesAreTimes(stx));
+  ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(stx));
   return stx;
 }
 
-absl::Status RecordPhase3Attrs(Context &ctx, const cache::Mutation &mutation,
+absl::Status RecordPhase3Attrs(Context &ctx, const Mutation &mutation,
                                InodeId id, const struct statx &stx) {
   if (!mutation.Owns(id)) {
     // A VLOG_IS_ON guard on LOG(INFO), not VLOG(1): the style check counts
@@ -1387,8 +1387,8 @@ absl::Status Phase3Step(Context &ctx, std::string_view op,
 
 absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
                                              const FileDescriptor &fd) {
-  events::Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
-                      &ProtocolEvents::RefreshEnd, id);
+  Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
+              &ProtocolEvents::RefreshEnd, id);
   // The frame's result is its End's status.
   return scope.Finish([&]() -> absl::StatusOr<struct statx> {
     // As FillHeldAttrs: a descriptor dcfs holds, so no disk access, and not
@@ -1397,7 +1397,7 @@ absl::StatusOr<struct statx> ReadAttrsFromFd(Context &ctx, InodeId id,
     ASSIGN_OR_RETURN(struct statx stx, Statx(fd, "", AT_EMPTY_PATH, kAttrMask));
     // Model: the read's statx (FG_wstat), then WritingFill, which records
     // nothing.
-    ctx.events->AttrsStatted(ctx, id, !cache::StatxTimesAreTimes(stx));
+    ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(stx));
     ctx.events->AttrsFilled(ctx, id, false);
     return stx;
   }());
@@ -1411,32 +1411,32 @@ namespace {
 // failed statx leaves it.
 absl::Status HeldAttrsUnreadable(Context &ctx, InodeId id) {
   return ctx.db.Transaction([&]() -> absl::Status {
-    absl::Status unknown = cache::MarkAttrsUnknown(ctx, id);
+    absl::Status unknown = MarkAttrsUnknown(ctx, id);
     if (absl::IsNotFound(unknown)) return absl::OkStatus();
     RETURN_IF_ERROR(unknown);
-    return cache::MarkAtimeDirty(ctx, id, cache::GuardTouch::kAlways);
+    return MarkAtimeDirty(ctx, id, GuardTouch::kAlways);
   });
 }
 
 // Whether a held fill of `row` against the statx it just read would record
 // nothing: the row's attributes are current, the inode is not open for
 // writing and not unlinked, and the statx agrees. A statx time that is no
-// time never agrees (cache::SameAttrs): recording it leaves the row unknown.
-bool HeldAttrsUnchanged(const cache::CachedAttr &row, bool open_for_write,
+// time never agrees (SameAttrs): recording it leaves the row unknown.
+bool HeldAttrsUnchanged(const CachedAttr &row, bool open_for_write,
                         const struct statx &stx) {
   if (!row.valid || open_for_write || stx.stx_nlink == 0) return false;
-  return cache::SameAttrs(row, stx);
+  return SameAttrs(row, stx);
 }
 
 }  // namespace
 
 absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
                            struct statx *fetched) {
-  events::Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
-                      &ProtocolEvents::RefreshEnd, id);
+  Scope scope(*ctx.events, ctx, &ProtocolEvents::RefreshBegin,
+              &ProtocolEvents::RefreshEnd, id);
   // The frame's result is its End's status.
   return scope.Finish([&]() -> absl::Status {
-    const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
+    const FillSnapshot snapshot = BeginFill(ctx);
     // A statx of a descriptor dcfs holds: the inode is pinned in memory, so
     // the filesystem answers it without a disk access. The checks' hook
     // runs (no transaction may be open across it), but it is not noted as
@@ -1450,12 +1450,12 @@ absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
       return stx.status();
     }
     // Model: the held fill's statx (FR_stat, FG_stat).
-    ctx.events->AttrsStatted(ctx, id, !cache::StatxTimesAreTimes(*stx));
+    ctx.events->AttrsStatted(ctx, id, !StatxTimesAreTimes(*stx));
     if (fetched != nullptr) *fetched = *stx;
     // Nothing changed since the last record (the common case: a stat of an
     // open file nobody read since, lsattr's private open): no transaction.
     // The row's dirty mark, if it needs one, was made with that record.
-    absl::StatusOr<cache::CachedAttr> row = cache::GetAttr(ctx, id);
+    absl::StatusOr<CachedAttr> row = GetAttr(ctx, id);
     if (absl::IsNotFound(row.status())) {
       ctx.events->AttrsFilled(ctx, id, false);
       return absl::OkStatus();
@@ -1468,10 +1468,10 @@ absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
     }
     bool recorded = false;
     absl::Status committed = ctx.db.Transaction([&]() -> absl::Status {
-      if (cache::CanFill(ctx, snapshot, id)) {
-        recorded = cache::StatxTimesAreTimes(*stx);
+      if (CanFill(ctx, snapshot, id)) {
+        recorded = StatxTimesAreTimes(*stx);
         RETURN_IF_ERROR(WriteAttrs(ctx, id, *stx));
-        return cache::MarkAtimeDirty(ctx, id);
+        return MarkAtimeDirty(ctx, id);
       }
       // A mutation of `id` began or ended since the snapshot, or is in
       // flight: what was read may predate it, and its own record may
@@ -1479,15 +1479,15 @@ absl::Status FillHeldAttrs(Context &ctx, InodeId id, const FileDescriptor &fd,
       VLOG(1) << "inode " << id
               << ": not caching attributes read through a held descriptor "
                  "concurrently with a mutation of it";
-      RETURN_IF_ERROR(cache::MarkAttrsUnknown(ctx, id));
-      return cache::MarkAtimeDirty(ctx, id, cache::GuardTouch::kAlways);
+      RETURN_IF_ERROR(MarkAttrsUnknown(ctx, id));
+      return MarkAtimeDirty(ctx, id, GuardTouch::kAlways);
     });
     if (!committed.ok()) {
       // Rolled back: the row would stay valid with the access time from
       // before the reads just seen. Unknown instead (best effort: the
       // record's own failure is what is returned); the row is dirty since
       // the cold open, which is what makes a crash forget it anyway.
-      cache::MarkAttrsUnknown(ctx, id).IgnoreError();
+      MarkAttrsUnknown(ctx, id).IgnoreError();
       return committed;
     }
     // Model: the held fill's commit (FR_fill, FG_fill).
@@ -1701,10 +1701,10 @@ absl::StatusOr<std::vector<std::pair<std::string, std::string>>> ReadXattrs(
 
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>> RefreshXattrs(
     Context &ctx, InodeId id) {
-  const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
+  const FillSnapshot snapshot = BeginFill(ctx);
   ASSIGN_OR_RETURN((std::vector<std::pair<std::string, std::string>> xattrs),
                    ReadXattrs(ctx, id));
-  ASSIGN_OR_RETURN(bool filled, cache::FillXattrs(ctx, snapshot, id, xattrs));
+  ASSIGN_OR_RETURN(bool filled, FillXattrs(ctx, snapshot, id, xattrs));
   if (!filled) {
     VLOG(1) << "inode " << id
             << ": not caching xattrs read concurrently with a mutation of it";
@@ -1747,7 +1747,7 @@ absl::StatusOr<std::optional<std::string>> XattrOf(const FileDescriptor &fd,
 absl::StatusOr<std::optional<std::string>> RefreshXattr(
     Context &ctx, InodeId id, std::string_view name,
     absl::optional_ref<const FileDescriptor> open_fd) {
-  const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
+  const FillSnapshot snapshot = BeginFill(ctx);
   std::optional<FileDescriptor> opened;
   ASSIGN_OR_RETURN(const FileDescriptor *absl_nonnull fd,
                    XattrFdOf(ctx, id, open_fd, opened));
@@ -1755,10 +1755,9 @@ absl::StatusOr<std::optional<std::string>> RefreshXattr(
   ASSIGN_OR_RETURN(std::optional<std::string> value, XattrOf(*fd, name));
   ASSIGN_OR_RETURN(
       bool filled,
-      cache::FillXattr(ctx, snapshot, id, name,
-                       value.has_value()
-                           ? std::optional<std::string_view>(*value)
-                           : std::nullopt));
+      FillXattr(ctx, snapshot, id, name,
+                value.has_value() ? std::optional<std::string_view>(*value)
+                                  : std::nullopt));
   if (!filled) {
     VLOG(1) << "inode " << id << ": not caching xattr " << EscapeBytes(name)
             << " read concurrently with a mutation of it";
@@ -1776,7 +1775,7 @@ absl::StatusOr<std::optional<std::string>> ReadPhase3Xattr(
   return XattrOf(*fd, name);
 }
 
-absl::Status RecordPhase3Xattr(Context &ctx, const cache::Mutation &mutation,
+absl::Status RecordPhase3Xattr(Context &ctx, const Mutation &mutation,
                                InodeId id, std::string_view name,
                                const std::optional<std::string> &value) {
   if (!mutation.Owns(id)) {
@@ -1787,8 +1786,8 @@ absl::Status RecordPhase3Xattr(Context &ctx, const cache::Mutation &mutation,
     }
     return absl::OkStatus();
   }
-  if (value.has_value()) return cache::SetXattr(ctx, id, name, *value);
-  return cache::RemoveXattr(ctx, id, name);
+  if (value.has_value()) return CachedSetXattr(ctx, id, name, *value);
+  return CachedRemoveXattr(ctx, id, name);
 }
 
 absl::StatusOr<std::optional<XattrBytes>> ReadXattrSized(
@@ -1967,7 +1966,7 @@ absl::Status RemoveXattrFd(const Credentials &caller, const FileDescriptor &fd,
 }
 
 absl::StatusOr<struct statvfs> StatFilesystem(Context &ctx, InodeId id) {
-  ASSIGN_OR_RETURN(cache::CachedAttr attr, cache::GetAttr(ctx, id));
+  ASSIGN_OR_RETURN(CachedAttr attr, GetAttr(ctx, id));
   ASSIGN_OR_RETURN(const FileDescriptor *mount_fd, ctx.mounts.Get(attr.device));
   BackingCall(ctx, "fstatvfs");
   return Fstatvfs(*mount_fd);
@@ -1978,7 +1977,7 @@ namespace {
 // Phase B of PopulateDirectory (and ResolveName) for one probed child of
 // `dir`, inside the caller's transaction: upserts its row, recording its
 // attributes, symlink target and xattrs only if it may be filled (see
-// cache::CanFill; otherwise its attributes are left unknown), and links it
+// CanFill; otherwise its attributes are left unknown), and links it
 // into `dir` if `dir_ok`. Returns the child's row.
 //
 // Born dirty (step 23.11, the fill rule; docs/design.md, "Born-dirty
@@ -1990,7 +1989,7 @@ namespace {
 // power loss. `dir_marked` caches `dir`'s mark for the transaction (read at
 // the first insert; it cannot change inside it). A row already there keeps
 // whatever mark it has.
-absl::StatusOr<InodeId> RecordChild(Context &ctx, cache::FillSnapshot snapshot,
+absl::StatusOr<InodeId> RecordChild(Context &ctx, FillSnapshot snapshot,
                                     InodeId dir, const ChildRecord &child,
                                     bool dir_ok,
                                     std::optional<bool> &dir_marked) {
@@ -2001,56 +2000,54 @@ absl::StatusOr<InodeId> RecordChild(Context &ctx, cache::FillSnapshot snapshot,
   // birth times compare as BtimesAgree (the model's BtAgree, C1c): unknown
   // on either side agrees, so a row without a reported one still gets its
   // out-of-band changes reconciled.
-  ASSIGN_OR_RETURN(cache::LookupResult cached_dentry,
-                   cache::Lookup(ctx, dir, child.name));
-  if (cached_dentry.kind == cache::LookupResult::Kind::kFound) {
-    ASSIGN_OR_RETURN(cache::CachedAttr cached,
-                     cache::GetAttr(ctx, cached_dentry.id));
+  ASSIGN_OR_RETURN(LookupResult cached_dentry,
+                   CachedLookup(ctx, dir, child.name));
+  if (cached_dentry.kind == LookupResult::Kind::kFound) {
+    ASSIGN_OR_RETURN(CachedAttr cached, GetAttr(ctx, cached_dentry.id));
     if (cached.device == child.handle.device &&
         cached.backing_ino == child.stx.stx_ino &&
         cached.backing_gen == child.backing_gen &&
-        cache::BtimesAgree(cached.btime, cache::KnownBtime(child.stx))) {
+        BtimesAgree(cached.btime, KnownBtime(child.stx))) {
       RETURN_IF_ERROR(
           ReconcileAttrs(ctx, snapshot, cached_dentry.id, cached, child.stx));
     }
   }
-  ASSIGN_OR_RETURN(
-      cache::UpsertResult row,
-      cache::UpsertInode(ctx, child.handle, child.stx, child.backing_gen));
-  const bool child_ok = cache::CanFill(ctx, snapshot, row.id);
+  ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, child.handle, child.stx,
+                                                 child.backing_gen));
+  const bool child_ok = CanFill(ctx, snapshot, row.id);
   // UpsertInode marks the attributes current; a child that is open for
   // writing keeps them unknown (see WriteAttrs), as does one a mutation
   // may have changed since the probe and one whose statx times are not
   // times (UpsertInode updates no attribute of a matching row from it, and
   // gives a row it inserts the statx's other attributes and no times, its
   // time columns NULL, which it marks unknown).
-  const bool filled = child_ok && !OpenForWrite(ctx, row.id) &&
-                      cache::StatxTimesAreTimes(child.stx);
+  const bool filled =
+      child_ok && !OpenForWrite(ctx, row.id) && StatxTimesAreTimes(child.stx);
   if (!filled) {
-    RETURN_IF_ERROR(cache::MarkAttrsUnknown(ctx, row.id));
+    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
   }
   if (row.created) {
     if (!dir_marked.has_value()) {
-      ASSIGN_OR_RETURN(dir_marked, cache::HasMutationMark(ctx, dir));
+      ASSIGN_OR_RETURN(dir_marked, HasMutationMark(ctx, dir));
     }
     if (*dir_marked) {
       // Model: FillMarks (the fill's commit, FLCommit).
       const InodeId born[] = {row.id};
-      RETURN_IF_ERROR(cache::MarkDirty(ctx, born));
+      RETURN_IF_ERROR(MarkDirty(ctx, born));
     }
   }
   // Model: a whole getattr fill of the child (its line once the caller's
   // transaction committed).
   ctx.events->ChildRowRecorded(ctx, dir, row.id, filled, row.created);
   if (S_ISDIR(child.stx.stx_mode)) {
-    RETURN_IF_ERROR(cache::EnsureDirectory(ctx, row.id));
+    RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));
   }
   if (dir_ok) {
-    RETURN_IF_ERROR(cache::LinkDentry(ctx, dir, child.name, row.id));
+    RETURN_IF_ERROR(LinkDentry(ctx, dir, child.name, row.id));
   }
   if (child_ok) {
     if (child.symlink_target.has_value()) {
-      RETURN_IF_ERROR(cache::SetSymlink(ctx, row.id, *child.symlink_target));
+      RETURN_IF_ERROR(SetSymlink(ctx, row.id, *child.symlink_target));
     }
     RETURN_IF_ERROR(RecordXattrs(ctx, row.id, child));
   }
@@ -2069,21 +2066,21 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
                    OpenNode(ctx, dir, O_RDONLY | O_DIRECTORY));
   // Taken after OpenNode, whose own ReconcileAttrs may legitimately clear
   // `dir`'s completeness first, and before the listing's I/O.
-  const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
-  ASSIGN_OR_RETURN(int64_t dir_epoch, cache::DirEpoch(ctx, dir));
+  const FillSnapshot snapshot = BeginFill(ctx);
+  ASSIGN_OR_RETURN(int64_t dir_epoch, DirEpoch(ctx, dir));
   // Model: PopulateRead takes place here (the snapshot and the epoch; the
   // reads below return what the directory holds now: PopulateRead).
   ctx.events->PopulateStarted(ctx, dir);
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx dir_stx,
                    Statx(dir_fd, "", AT_EMPTY_PATH, kDeviceMask));
-  ASSIGN_OR_RETURN(cache::CachedAttr dir_attr, cache::GetAttr(ctx, dir));
+  ASSIGN_OR_RETURN(CachedAttr dir_attr, GetAttr(ctx, dir));
   ASSIGN_OR_RETURN(std::vector<std::string> names, ReadDirNames(ctx, dir_fd));
 
   // A child left out of `children` below is either a vanished dirent
   // (raced ENOENT), dropped entirely, or a refused subvolume boundary (see
   // ProbeChild), collected into `refused_names` instead so phase B can
-  // persist the refusal (cache::SetRefused) rather than just dropping the
+  // persist the refusal (SetRefused) rather than just dropping the
   // name -- see this file's top comment on why a refused name must never be
   // cached as a plain negative entry.
   std::vector<ChildRecord> children;
@@ -2105,7 +2102,7 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
     BackingCall(ctx, "ProbeChild");
     ASSIGN_OR_RETURN(std::optional<ChildRecord> child,
                      ProbeChild(dir_fd, dir_stx, dir_attr.device, dir, name,
-                                refused, [](const events::Probe &) {}));
+                                refused, [](const NameProbe &) {}));
     if (child.has_value()) {
       children.push_back(*std::move(child));
     } else if (refused.has_value() && !refused->identity.ok()) {
@@ -2124,23 +2121,22 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
   // probe, as one step: see formal/README.md).
   ctx.events->PopulateRead(
       ctx, dir,
-      [&](absl::FunctionRef<void(std::string_view, const events::Probe &)>
-              each) {
+      [&](absl::FunctionRef<void(std::string_view, const NameProbe &)> each) {
         for (const ChildRecord &child : children) {
           each(child.name, ProbeOf(child.stx));
         }
         for (const auto &[name, boundary] : refused_names) {
-          each(name, {.kind = events::Probe::Kind::kRefused});
+          each(name, {.kind = NameProbe::Kind::kRefused});
         }
         // Not cached as a child, as a refused one: the trace recorder cuts
         // a listing with either (dcfs.tla has no boundaries).
         for (const std::string &name : unidentified) {
-          each(name, {.kind = events::Probe::Kind::kRefused});
+          each(name, {.kind = NameProbe::Kind::kRefused});
         }
       });
 
   // Phase B: one transaction, no syscalls. What it may record is decided
-  // per inode (see cache::CanFill): `dir`'s dentries and completeness only
+  // per inode (see CanFill): `dir`'s dentries and completeness only
   // if no mutation of `dir` began, ended or is in flight since the snapshot
   // and nothing cleared its completeness since (its epoch), and each
   // child's attributes, symlink target and xattrs only if the same holds
@@ -2149,17 +2145,16 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
   // unknown).
   Populated result{.unidentified = why_unidentified};
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(int64_t epoch_now, cache::DirEpoch(ctx, dir));
-    const bool dir_ok =
-        cache::CanFill(ctx, snapshot, dir) && epoch_now == dir_epoch;
+    ASSIGN_OR_RETURN(int64_t epoch_now, DirEpoch(ctx, dir));
+    const bool dir_ok = CanFill(ctx, snapshot, dir) && epoch_now == dir_epoch;
     std::optional<bool> dir_marked;  // Read by the first insert, if any.
     std::vector<std::string> seen;
     seen.reserve(children.size() + refused_names.size() + unidentified.size());
     for (const ChildRecord &child : children) {
       ASSIGN_OR_RETURN(InodeId id, RecordChild(ctx, snapshot, dir, child,
                                                dir_ok, dir_marked));
-      result.entries[child.name] = cache::LookupResult{
-          .kind = cache::LookupResult::Kind::kFound, .id = id};
+      result.entries[child.name] =
+          LookupResult{.kind = LookupResult::Kind::kFound, .id = id};
       seen.push_back(child.name);
     }
     for (const auto &[name, boundary] : refused_names) {
@@ -2167,18 +2162,18 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
       // recorded has none to serve (id 0: see LookupOrPopulate).
       InodeId stub = 0;
       if (dir_ok) {
-        ASSIGN_OR_RETURN(stub, cache::SetRefused(ctx, dir, name, boundary.root,
-                                                 *boundary.identity));
+        ASSIGN_OR_RETURN(stub, SetRefused(ctx, dir, name, boundary.root,
+                                          *boundary.identity));
       }
-      result.entries[name] = cache::LookupResult{
-          .kind = cache::LookupResult::Kind::kRefused, .id = stub};
+      result.entries[name] =
+          LookupResult{.kind = LookupResult::Kind::kRefused, .id = stub};
       seen.push_back(name);
     }
     // Named, so never absent, recorded or not (LookupOrPopulate resolves
     // such a name alone).
     for (const std::string &name : unidentified) {
-      result.entries[name] = cache::LookupResult{
-          .kind = cache::LookupResult::Kind::kUnknown, .id = 0};
+      result.entries[name] =
+          LookupResult{.kind = LookupResult::Kind::kUnknown, .id = 0};
       seen.push_back(name);
     }
     if (!dir_ok) {
@@ -2187,13 +2182,13 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
                  "of it";
       return absl::OkStatus();
     }
-    RETURN_IF_ERROR(cache::PruneDentriesNotIn(ctx, dir, seen));
+    RETURN_IF_ERROR(PruneDentriesNotIn(ctx, dir, seen));
     // An unknown name keeps the listing from being complete
-    // (cache::IsDirComplete), and a lookup of it resolves it alone.
+    // (IsDirComplete), and a lookup of it resolves it alone.
     if (!unidentified.empty()) {
-      RETURN_IF_ERROR(cache::MarkUnknown(ctx, dir, unidentified));
+      RETURN_IF_ERROR(MarkUnknown(ctx, dir, unidentified));
     }
-    RETURN_IF_ERROR(cache::MarkDirComplete(ctx, dir, true));
+    RETURN_IF_ERROR(MarkDirComplete(ctx, dir, true));
     result.cached = true;
     return absl::OkStatus();
   }));
@@ -2209,10 +2204,9 @@ namespace {
 // mutation of the directory overlapped it, which only coroutines make
 // possible) has none to give. EAGAIN then, as for a listing that keeps
 // being invalidated (TODO(coroutines): wait for the mutation instead).
-absl::StatusOr<cache::LookupResult> WithStub(cache::LookupResult result,
-                                             InodeId parent,
-                                             std::string_view name) {
-  if (result.kind == cache::LookupResult::Kind::kRefused && result.id == 0) {
+absl::StatusOr<LookupResult> WithStub(LookupResult result, InodeId parent,
+                                      std::string_view name) {
+  if (result.kind == LookupResult::Kind::kRefused && result.id == 0) {
     return ProducedErrnoToStatus(
         EAGAIN, absl::StrCat("Boundary ", EscapeBytes(name), " in ", parent,
                              ": its stub could not be recorded"));
@@ -2222,9 +2216,8 @@ absl::StatusOr<cache::LookupResult> WithStub(cache::LookupResult result,
 
 }  // namespace
 
-absl::StatusOr<cache::LookupResult> LookupOrPopulate(Context &ctx,
-                                                     InodeId parent,
-                                                     std::string_view name) {
+absl::StatusOr<LookupResult> LookupOrPopulate(Context &ctx, InodeId parent,
+                                              std::string_view name) {
   // A name longer than the backing's limit skips the cache and is resolved
   // alone on the backing, which answers ENAMETOOLONG (ext4, xfs and btrfs
   // check the length before any I/O: Linux v7.3-rc7 fs/ext4/namei.c:1768,
@@ -2232,32 +2225,29 @@ absl::StatusOr<cache::LookupResult> LookupOrPopulate(Context &ctx,
   // would answer ENOENT (pjdfstest chmod/02.t); the error is recorded nowhere
   // (docs/design.md, "Name limits are the backing's").
   bool long_name = name.size() > ctx.name_max;
-  events::Scope scope(*ctx.events, ctx, &ProtocolEvents::LookupBegin,
-                      &ProtocolEvents::LookupEnd, parent, name);
+  Scope scope(*ctx.events, ctx, &ProtocolEvents::LookupBegin,
+              &ProtocolEvents::LookupEnd, parent, name);
   // The frame's result is its End's status.
-  absl::StatusOr<cache::LookupResult> answer =
-      [&]() -> absl::StatusOr<cache::LookupResult> {
-    cache::LookupResult result{.kind = cache::LookupResult::Kind::kUnknown,
-                               .id = 0};
+  absl::StatusOr<LookupResult> answer = [&]() -> absl::StatusOr<LookupResult> {
+    LookupResult result{.kind = LookupResult::Kind::kUnknown, .id = 0};
     if (!long_name) {
-      ASSIGN_OR_RETURN(result, cache::Lookup(ctx, parent, name));
+      ASSIGN_OR_RETURN(result, CachedLookup(ctx, parent, name));
     }
-    // `name` is a persisted refusal (see ProbeChild/cache::SetRefused): it
+    // `name` is a persisted refusal (see ProbeChild/SetRefused): it
     // exists on the backing filesystem but dcfs will not cache across it, so
     // this must never be reported as absent -- it is its stub, straight from
     // the cache, every time. Checked before the kUnknown fast-out below since
     // kRefused is never kUnknown, but also never worth re-populating for.
-    if (result.kind == cache::LookupResult::Kind::kRefused) {
-      ctx.events->LookupDecided(ctx, parent, name,
-                                events::LookupOutcome::kRefused, 0);
+    if (result.kind == LookupResult::Kind::kRefused) {
+      ctx.events->LookupDecided(ctx, parent, name, LookupOutcome::kRefused, 0);
       return result;
     }
-    if (result.kind != cache::LookupResult::Kind::kUnknown) {
+    if (result.kind != LookupResult::Kind::kUnknown) {
       // Model: LookupStep (or the request's Arrive) serving from the cache.
       ctx.events->LookupDecided(ctx, parent, name,
-                                result.kind == cache::LookupResult::Kind::kFound
-                                    ? events::LookupOutcome::kFound
-                                    : events::LookupOutcome::kNegative,
+                                result.kind == LookupResult::Kind::kFound
+                                    ? LookupOutcome::kFound
+                                    : LookupOutcome::kNegative,
                                 result.id);
       return result;
     }
@@ -2265,15 +2255,14 @@ absl::StatusOr<cache::LookupResult> LookupOrPopulate(Context &ctx,
     // An unknown name in a complete listing (e.g. left by a mutation's phase
     // 1, or an invalidation): everything else is known, so resolve just it
     // (audit F7) rather than relisting the directory.
-    ASSIGN_OR_RETURN(bool complete, cache::ChildrenComplete(ctx, parent));
+    ASSIGN_OR_RETURN(bool complete, ChildrenComplete(ctx, parent));
     // Whatever the listing, a name past the limit is resolved alone.
     bool resolve_alone = complete || long_name;
     // Model: LookupStep (or the request's Arrive) going to the backing
     // filesystem; no syscall since the cache read.
-    ctx.events->LookupDecided(ctx, parent, name,
-                              resolve_alone ? events::LookupOutcome::kResolve
-                                            : events::LookupOutcome::kPopulate,
-                              0);
+    ctx.events->LookupDecided(
+        ctx, parent, name,
+        resolve_alone ? LookupOutcome::kResolve : LookupOutcome::kPopulate, 0);
     if (resolve_alone) {
       // Before the probe (formal/dcfs.tla's Interrupt at RN_probe); a
       // population has its own (PD_read).
@@ -2289,32 +2278,30 @@ absl::StatusOr<cache::LookupResult> LookupOrPopulate(Context &ctx,
       // listing itself, caching nothing about `name`.
       auto it = populated.entries.find(name);
       if (it == populated.entries.end()) {
-        return cache::LookupResult{.kind = cache::LookupResult::Kind::kNegative,
-                                   .id = 0};
+        return LookupResult{.kind = LookupResult::Kind::kNegative, .id = 0};
       }
       result = it->second;
     } else {
       // A recorded listing names every child, and makes every other name
       // absent.
-      ASSIGN_OR_RETURN(result, cache::Lookup(ctx, parent, name));
+      ASSIGN_OR_RETURN(result, CachedLookup(ctx, parent, name));
     }
     // But a subvolume it could not identify, which it left unknown: resolved
     // alone, which answers why.
-    if (result.kind == cache::LookupResult::Kind::kUnknown) {
+    if (result.kind == LookupResult::Kind::kUnknown) {
       ASSIGN_OR_RETURN(result, ResolveName(ctx, parent, name));
     }
     return WithStub(result, parent, name);
   }();
   // Model: the answer the request's reply carries.
   if (answer.ok()) {
-    ctx.events->LookupAnswered(
-        ctx, parent, name,
-        answer->kind == cache::LookupResult::Kind::kFound
-            ? events::LookupOutcome::kFound
-        : answer->kind == cache::LookupResult::Kind::kRefused
-            ? events::LookupOutcome::kRefused
-            : events::LookupOutcome::kNegative,
-        answer->id);
+    ctx.events->LookupAnswered(ctx, parent, name,
+                               answer->kind == LookupResult::Kind::kFound
+                                   ? LookupOutcome::kFound
+                               : answer->kind == LookupResult::Kind::kRefused
+                                   ? LookupOutcome::kRefused
+                                   : LookupOutcome::kNegative,
+                               answer->id);
   }
   return scope.Finish(std::move(answer));
 }
@@ -2324,8 +2311,7 @@ namespace {
 // The parent of `dir` (an inode or a subvolume stub) once its ".." is open
 // as `up_fd`, on the filesystem `device` names: identified, and recorded as
 // a fill begun at `snapshot` (the root, or a row found or added).
-absl::StatusOr<InodeId> ParentOf(Context &ctx,
-                                 const cache::FillSnapshot &snapshot,
+absl::StatusOr<InodeId> ParentOf(Context &ctx, const FillSnapshot &snapshot,
                                  InodeId dir, const DeviceId &device,
                                  const FileDescriptor &up_fd);
 
@@ -2334,7 +2320,7 @@ absl::StatusOr<InodeId> ParentOf(Context &ctx,
 absl::StatusOr<InodeId> ParentOf(
     Context &ctx, InodeId dir,
     std::optional<InterruptionPoint> interruption_point) {
-  ASSIGN_OR_RETURN(std::optional<InodeId> cached, cache::ParentOf(ctx, dir));
+  ASSIGN_OR_RETURN(std::optional<InodeId> cached, CachedParentOf(ctx, dir));
   if (cached.has_value()) return *cached;
 
   // `dir`'s own dentry is unknown (audit F6): ask the backing filesystem,
@@ -2342,11 +2328,11 @@ absl::StatusOr<InodeId> ParentOf(
   if (interruption_point.has_value()) {
     RETURN_IF_ERROR(CheckInterrupted(ctx, *interruption_point));
   }
-  const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
+  const FillSnapshot snapshot = BeginFill(ctx);
   ctx.events->ParentLookupStarted(ctx, dir);
   ASSIGN_OR_RETURN(FileDescriptor dir_fd,
                    OpenNode(ctx, dir, O_PATH | O_DIRECTORY));
-  ASSIGN_OR_RETURN(cache::CachedAttr dir_attr, cache::GetAttr(ctx, dir));
+  ASSIGN_OR_RETURN(CachedAttr dir_attr, GetAttr(ctx, dir));
   // No database access until the GetAttr below.
   BackingCall(ctx, "openat, statx");
   ASSIGN_OR_RETURN(FileDescriptor up_fd,
@@ -2356,8 +2342,7 @@ absl::StatusOr<InodeId> ParentOf(
 
 namespace {
 
-absl::StatusOr<InodeId> ParentOf(Context &ctx,
-                                 const cache::FillSnapshot &snapshot,
+absl::StatusOr<InodeId> ParentOf(Context &ctx, const FillSnapshot &snapshot,
                                  InodeId dir, const DeviceId &device,
                                  const FileDescriptor &up_fd) {
   ASSIGN_OR_RETURN(struct statx stx,
@@ -2366,10 +2351,9 @@ absl::StatusOr<InodeId> ParentOf(Context &ctx,
       RefuseReservedIno(stx, absl::StrCat("the parent of directory ", dir)));
   // Submounts are refused, so ".." is on `dir`'s filesystem; `dir` is not
   // the root, so ".." is at most the root.
-  ASSIGN_OR_RETURN(cache::CachedAttr root_attr,
-                   cache::GetAttr(ctx, cache::kRootInode));
+  ASSIGN_OR_RETURN(CachedAttr root_attr, GetAttr(ctx, kRootInode));
   if (root_attr.device == device && root_attr.backing_ino == stx.stx_ino) {
-    return cache::kRootInode;
+    return kRootInode;
   }
   BackingCall(ctx, "FileHandle::FromFd, ReadGeneration");
   ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(up_fd, device));
@@ -2380,12 +2364,11 @@ absl::StatusOr<InodeId> ParentOf(Context &ctx,
   InodeId parent = 0;
   bool filled = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    ASSIGN_OR_RETURN(cache::UpsertResult row,
-                     cache::UpsertInode(ctx, handle, stx, gen));
-    filled = cache::CanFill(ctx, snapshot, row.id) &&
-             !OpenForWrite(ctx, row.id) && cache::StatxTimesAreTimes(stx);
+    ASSIGN_OR_RETURN(UpsertResult row, UpsertInode(ctx, handle, stx, gen));
+    filled = CanFill(ctx, snapshot, row.id) && !OpenForWrite(ctx, row.id) &&
+             StatxTimesAreTimes(stx);
     if (!filled) {
-      RETURN_IF_ERROR(cache::MarkAttrsUnknown(ctx, row.id));
+      RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
     }
     // Step 23.11: a row inserted here is born dirty, whatever the
     // grandparent's mark (which this cannot see). Through dcfs it cannot be
@@ -2396,9 +2379,9 @@ absl::StatusOr<InodeId> ParentOf(Context &ctx,
     // (docs/design.md, "Born-dirty create").
     if (row.created) {
       const InodeId born[] = {row.id};
-      RETURN_IF_ERROR(cache::MarkDirty(ctx, born));
+      RETURN_IF_ERROR(MarkDirty(ctx, born));
     }
-    RETURN_IF_ERROR(cache::EnsureDirectory(ctx, row.id));
+    RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));
     parent = row.id;
     return absl::OkStatus();
   }));
@@ -2480,7 +2463,7 @@ namespace {
 // FindSubvolume after its interruption point.
 absl::StatusOr<FoundSubvolume> FindSubvolumeNow(Context &ctx, InodeId id) {
   uint64_t tree_id = static_cast<uint64_t>(id) - kSubvolumeNodeidBase;
-  ASSIGN_OR_RETURN(DeviceId device, cache::SourceDevice(ctx));
+  ASSIGN_OR_RETURN(DeviceId device, SourceDevice(ctx));
   ASSIGN_OR_RETURN(const FileDescriptor *source, ctx.mounts.Get(device));
   // No database access below.
   BackingCall(ctx,
@@ -2508,12 +2491,12 @@ absl::StatusOr<FoundSubvolume> FindSubvolumeNow(Context &ctx, InodeId id) {
   // from the handle, so `id`'s; the kernel checks that a reply's nodeid is
   // the handle's (fs/fuse/inode.c:fuse_get_dentry).
   ASSIGN_OR_RETURN(SubvolumeIdentity identity, DeriveSubvolumeIdentity(info));
-  cache::CachedAttr attr{.valid = true,
-                         .fuse_gen = identity.generation,
-                         .backing_ino = identity.nodeid};
+  CachedAttr attr{.valid = true,
+                  .fuse_gen = identity.generation,
+                  .backing_ino = identity.nodeid};
   attr.st.st_ino = static_cast<ino_t>(identity.nodeid);
   return FoundSubvolume{.identity = identity,
-                        .attr = cache::WithStatx(attr, root_stx),
+                        .attr = WithStatx(attr, root_stx),
                         .device = device,
                         .holder = std::move(holder)};
 }
@@ -2531,63 +2514,62 @@ absl::StatusOr<FoundSubvolume> FindSubvolume(
 absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id,
                                         InterruptionPoint interruption_point) {
   RETURN_IF_ERROR(CheckInterrupted(ctx, interruption_point));
-  cache::FillSnapshot snapshot = cache::BeginFill(ctx);
+  FillSnapshot snapshot = BeginFill(ctx);
   ctx.events->ParentLookupStarted(ctx, id);
   ASSIGN_OR_RETURN(FoundSubvolume found, FindSubvolumeNow(ctx, id));
   // The holder is on SOURCE's own st_dev (HolderBelowSource).
   return ParentOf(ctx, snapshot, id, found.device, found.holder);
 }
 
-absl::StatusOr<cache::LookupResult> ResolveName(Context &ctx, InodeId parent,
-                                                std::string_view name) {
+absl::StatusOr<LookupResult> ResolveName(Context &ctx, InodeId parent,
+                                         std::string_view name) {
   // As PopulateDirectory, for one name: open the parent, probe `name` in
   // it (openat O_PATH, statx, handle, generation, symlink target, xattrs),
   // and record it as present, absent (ENOENT) or refused (a boundary), as
-  // a fill (cache::CanFill).
+  // a fill (CanFill).
   ASSIGN_OR_RETURN(FileDescriptor dir_fd,
                    OpenNode(ctx, parent, O_RDONLY | O_DIRECTORY));
-  const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
+  const FillSnapshot snapshot = BeginFill(ctx);
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx dir_stx,
                    Statx(dir_fd, "", AT_EMPTY_PATH, kDeviceMask));
-  ASSIGN_OR_RETURN(cache::CachedAttr dir_attr, cache::GetAttr(ctx, parent));
+  ASSIGN_OR_RETURN(CachedAttr dir_attr, GetAttr(ctx, parent));
   std::optional<RefusedBoundary> refused;
   BackingCall(ctx, "ProbeChild");
   ASSIGN_OR_RETURN(std::optional<ChildRecord> child,
                    ProbeChild(dir_fd, dir_stx, dir_attr.device, parent, name,
-                              refused, [&](const events::Probe &probe) {
+                              refused, [&](const NameProbe &probe) {
                                 // Model: ResolveProbe.
                                 ctx.events->ResolveProbed(ctx, parent, name,
                                                           probe);
                               }));
   VLOG(1) << "resolving " << EscapeBytes(name) << " in directory " << parent;
 
-  cache::LookupResult result;
+  LookupResult result;
   bool recorded = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    const bool dir_ok = cache::CanFill(ctx, snapshot, parent);
+    const bool dir_ok = CanFill(ctx, snapshot, parent);
     recorded = dir_ok;
     if (child.has_value()) {
       std::optional<bool> parent_marked;
       ASSIGN_OR_RETURN(InodeId id, RecordChild(ctx, snapshot, parent, *child,
                                                dir_ok, parent_marked));
-      result = {cache::LookupResult::Kind::kFound, id};
+      result = {LookupResult::Kind::kFound, id};
     } else if (refused.has_value()) {
       // A subvolume that could not be identified is the lookup's error, and
       // its name stays unknown.
       RETURN_IF_ERROR(refused->identity.status());
       InodeId stub = 0;  // None unless recorded (see LookupOrPopulate).
       if (dir_ok) {
-        ASSIGN_OR_RETURN(stub,
-                         cache::SetRefused(ctx, parent, name, refused->root,
-                                           *refused->identity));
+        ASSIGN_OR_RETURN(stub, SetRefused(ctx, parent, name, refused->root,
+                                          *refused->identity));
       }
-      result = {cache::LookupResult::Kind::kRefused, stub};
+      result = {LookupResult::Kind::kRefused, stub};
     } else {
       if (dir_ok) {
-        RETURN_IF_ERROR(cache::SetNegative(ctx, parent, name));
+        RETURN_IF_ERROR(SetNegative(ctx, parent, name));
       }
-      result = {cache::LookupResult::Kind::kNegative, 0};
+      result = {LookupResult::Kind::kNegative, 0};
     }
     if (!dir_ok) {
       VLOG(1) << "directory " << parent << ": not caching " << EscapeBytes(name)
@@ -2600,11 +2582,13 @@ absl::StatusOr<cache::LookupResult> ResolveName(Context &ctx, InodeId parent,
   return result;
 }
 
-absl::StatusOr<NewChild> RecordNewChild(
-    Context &ctx, const cache::Mutation &mutation, InodeId parent,
-    const DeviceId &parent_device, const FileDescriptor &parent_fd,
-    std::string_view name, bool open_for_write, bool *probed) {
-  const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
+absl::StatusOr<NewChild> RecordNewChild(Context &ctx, const Mutation &mutation,
+                                        InodeId parent,
+                                        const DeviceId &parent_device,
+                                        const FileDescriptor &parent_fd,
+                                        std::string_view name,
+                                        bool open_for_write, bool *probed) {
+  const FillSnapshot snapshot = BeginFill(ctx);
   // Phase A: I/O -- probe the object just created, exactly like ProbeChild
   // does for an existing directory entry, minus the boundary check (a
   // subvolume cannot be what an ordinary create made).
@@ -2615,7 +2599,7 @@ absl::StatusOr<NewChild> RecordNewChild(
     if (ErrnoOf(child_fd.status()) == ENOENT) {
       // Model: CreateProbe finding nothing.
       ctx.events->NewChildProbed(ctx, parent, name,
-                                 {.kind = events::Probe::Kind::kAbsent});
+                                 {.kind = NameProbe::Kind::kAbsent});
     }
     return child_fd.status();
   }
@@ -2647,15 +2631,15 @@ absl::StatusOr<NewChild> RecordNewChild(
   bool created = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(
-        cache::UpsertResult row,
-        cache::UpsertInode(ctx, record.handle, record.stx, record.backing_gen));
+        UpsertResult row,
+        UpsertInode(ctx, record.handle, record.stx, record.backing_gen));
     created = row.created;
     // The new object is a fill (another request may already have reached
     // it, e.g. by listing `parent`); its dentry in `parent` is this
     // mutation's own phase-3 write.
-    const bool child_ok = cache::CanFill(ctx, snapshot, row.id);
+    const bool child_ok = CanFill(ctx, snapshot, row.id);
     if (S_ISDIR(record.stx.stx_mode)) {
-      RETURN_IF_ERROR(cache::EnsureDirectory(ctx, row.id));
+      RETURN_IF_ERROR(EnsureDirectory(ctx, row.id));
     }
     if (S_ISDIR(record.stx.stx_mode) && child_ok) {
       // Unlike EnsureDirectory's usual caller (PopulateDirectory,
@@ -2664,14 +2648,14 @@ absl::StatusOr<NewChild> RecordNewChild(
       // same op: nothing has had a chance to put anything in it yet, so it
       // is already known to have zero children -- no separate populate is
       // needed before a listing of it can be served from the cache.
-      RETURN_IF_ERROR(cache::MarkDirComplete(ctx, row.id, true));
+      RETURN_IF_ERROR(MarkDirComplete(ctx, row.id, true));
     }
     if (mutation.Owns(parent)) {
-      RETURN_IF_ERROR(cache::LinkDentry(ctx, parent, name, row.id));
+      RETURN_IF_ERROR(LinkDentry(ctx, parent, name, row.id));
     }
     if (child_ok) {
       if (record.symlink_target.has_value()) {
-        RETURN_IF_ERROR(cache::SetSymlink(ctx, row.id, *record.symlink_target));
+        RETURN_IF_ERROR(SetSymlink(ctx, row.id, *record.symlink_target));
       }
       RETURN_IF_ERROR(RecordXattrs(ctx, row.id, record));
     }
@@ -2681,9 +2665,9 @@ absl::StatusOr<NewChild> RecordNewChild(
     // 1; this insert cannot outlive the row, being in the same
     // transaction.)
     const InodeId new_id[] = {row.id};
-    RETURN_IF_ERROR(cache::MarkDirty(ctx, new_id));
+    RETURN_IF_ERROR(MarkDirty(ctx, new_id));
     if (open_for_write || OpenForWrite(ctx, row.id) || !child_ok) {
-      RETURN_IF_ERROR(cache::MarkAttrsUnknown(ctx, row.id));
+      RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
     }
     result =
         NewChild{.id = row.id, .fuse_gen = row.fuse_gen, .stx = record.stx};
@@ -2756,26 +2740,26 @@ absl::StatusOr<FileDescriptor> TmpfileAt(Context &ctx,
 
 absl::StatusOr<NewChild> RecordTmpfile(Context &ctx, InodeId parent,
                                        const FileDescriptor &fd) {
-  const cache::FillSnapshot snapshot = cache::BeginFill(ctx);
+  const FillSnapshot snapshot = BeginFill(ctx);
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx stx, Statx(fd, "", AT_EMPTY_PATH, kAttrMask));
-  ASSIGN_OR_RETURN(cache::CachedAttr parent_attr, cache::GetAttr(ctx, parent));
+  ASSIGN_OR_RETURN(CachedAttr parent_attr, GetAttr(ctx, parent));
   BackingCall(ctx, "ProbeObject");
   ASSIGN_OR_RETURN(ChildRecord record,
                    ProbeObject(fd, "", parent_attr.device, stx));
   NewChild result;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(
-        cache::UpsertResult row,
-        cache::UpsertInode(ctx, record.handle, record.stx, record.backing_gen));
-    if (cache::CanFill(ctx, snapshot, row.id)) {
+        UpsertResult row,
+        UpsertInode(ctx, record.handle, record.stx, record.backing_gen));
+    if (CanFill(ctx, snapshot, row.id)) {
       RETURN_IF_ERROR(RecordXattrs(ctx, row.id, record));
     }
     // Dirty as a created row is (RecordNewChild): a power loss that keeps
     // this transaction and loses the file must not serve its attributes.
     const InodeId ids[] = {row.id};
-    RETURN_IF_ERROR(cache::MarkDirty(ctx, ids));
-    RETURN_IF_ERROR(cache::MarkAttrsUnknown(ctx, row.id));
+    RETURN_IF_ERROR(MarkDirty(ctx, ids));
+    RETURN_IF_ERROR(MarkAttrsUnknown(ctx, row.id));
     result =
         NewChild{.id = row.id, .fuse_gen = row.fuse_gen, .stx = record.stx};
     return absl::OkStatus();
@@ -2801,16 +2785,12 @@ absl::Status LinkAt(Context &ctx, InodeId src, InodeId newparent,
   return Linkat(src_fd, "", newparent_fd, newname, AT_EMPTY_PATH);
 }
 
-absl::StatusOr<struct statx> RecordRelinked(Context &ctx,
-                                            const cache::Mutation &mutation,
-                                            InodeId id, uint32_t fuse_gen,
-                                            const FileDescriptor &fd,
-                                            InodeId newparent,
-                                            std::string_view newname) {
+absl::StatusOr<struct statx> RecordRelinked(
+    Context &ctx, const Mutation &mutation, InodeId id, uint32_t fuse_gen,
+    const FileDescriptor &fd, InodeId newparent, std::string_view newname) {
   BackingCall(ctx, "statx");
   ASSIGN_OR_RETURN(struct statx stx, Statx(fd, "", AT_EMPTY_PATH, kAttrMask));
-  ASSIGN_OR_RETURN(cache::CachedAttr parent_attr,
-                   cache::GetAttr(ctx, newparent));
+  ASSIGN_OR_RETURN(CachedAttr parent_attr, GetAttr(ctx, newparent));
   BackingCall(ctx, "ProbeObject");
   ASSIGN_OR_RETURN(ChildRecord record,
                    ProbeObject(fd, "", parent_attr.device, stx));
@@ -2820,16 +2800,16 @@ absl::StatusOr<struct statx> RecordRelinked(Context &ctx,
   absl::StatusOr<struct statx> parent_stx = ReadPhase3Attrs(ctx, newparent);
   LogPhase3Failure("Link", parent_stx.status());
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    RETURN_IF_ERROR(cache::ReinstateInode(ctx, id, fuse_gen, record.handle,
-                                          record.stx, record.backing_gen));
+    RETURN_IF_ERROR(ReinstateInode(ctx, id, fuse_gen, record.handle, record.stx,
+                                   record.backing_gen));
     RETURN_IF_ERROR(RecordXattrs(ctx, id, record));
     // Dirty as a created row is (RecordNewChild): a power loss that keeps
     // this transaction and loses the link must not serve the row.
     const InodeId ids[] = {id};
-    RETURN_IF_ERROR(cache::MarkDirty(ctx, ids));
+    RETURN_IF_ERROR(MarkDirty(ctx, ids));
     if (mutation.Owns(newparent)) {
       RETURN_IF_ERROR(Phase3Step(ctx, "Link", [&] {
-        return cache::LinkDentry(ctx, newparent, newname, id);
+        return LinkDentry(ctx, newparent, newname, id);
       }));
     }
     // A failed statx (logged above) leaves the attributes unknown.
@@ -2844,7 +2824,7 @@ absl::StatusOr<struct statx> RecordRelinked(Context &ctx,
 }
 
 absl::StatusOr<struct statx> RecordNewLink(Context &ctx,
-                                           const cache::Mutation &mutation,
+                                           const Mutation &mutation,
                                            InodeId src, InodeId newparent,
                                            std::string_view newname) {
   // Both reads first, with the mutation in flight: `src` (its nlink and
@@ -2857,7 +2837,7 @@ absl::StatusOr<struct statx> RecordNewLink(Context &ctx,
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     if (mutation.Owns(newparent)) {
       RETURN_IF_ERROR(Phase3Step(ctx, "Link", [&] {
-        return cache::LinkDentry(ctx, newparent, newname, src);
+        return LinkDentry(ctx, newparent, newname, src);
       }));
     }
     RETURN_IF_ERROR(Phase3Step(ctx, "Link", [&] {
@@ -2916,7 +2896,7 @@ absl::StatusOr<std::optional<uint64_t>> BackingNlink(Context &ctx, InodeId id) {
 }
 
 absl::StatusOr<RemovedRead> ReadRemovedAttrs(Context &ctx, InodeId id) {
-  ASSIGN_OR_RETURN(cache::AttrAndHandle row, cache::GetAttrAndHandle(ctx, id));
+  ASSIGN_OR_RETURN(AttrAndHandle row, GetAttrAndHandle(ctx, id));
   BackingCall(ctx, "open_by_handle_at");
   absl::StatusOr<FileDescriptor> fd =
       row.handle.Open(ctx.mounts, O_PATH | O_NOFOLLOW);
@@ -2938,14 +2918,14 @@ namespace {
 // `stub`'s name no longer holds its subvolume (gone, or another object): an
 // out-of-band change. The name is marked unknown, so that the kernel's
 // LOOKUP_REVAL retry probes it again; ESTALE.
-absl::Status StubNameMoved(Context &ctx, const cache::SubvolumeRow &stub) {
+absl::Status StubNameMoved(Context &ctx, const SubvolumeRow &stub) {
   LOG(WARNING) << "boundary stub " << static_cast<uint64_t>(stub.id) << " ("
                << EscapeBytes(stub.name) << " in directory " << stub.parent
                << "): out-of-band change on the backing filesystem "
                   "(unsupported): the name no longer holds its subvolume; "
                   "marking it unknown (ESTALE)";
-  RETURN_IF_ERROR(cache::MarkUnknown(
-      ctx, stub.parent, std::span<const std::string>(&stub.name, 1)));
+  RETURN_IF_ERROR(MarkUnknown(ctx, stub.parent,
+                              std::span<const std::string>(&stub.name, 1)));
   // Not a step of the model (it has no out-of-band changes).
   ctx.events->OutOfBandChange(ctx, stub.parent);
   return ErrnoToStatus(
@@ -2955,8 +2935,7 @@ absl::Status StubNameMoved(Context &ctx, const cache::SubvolumeRow &stub) {
 
 }  // namespace
 
-absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx,
-                                       const cache::SubvolumeRow &stub) {
+absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx, const SubvolumeRow &stub) {
   BoundaryIdentity want =
       SubvolumeIdentity{.nodeid = static_cast<uint64_t>(stub.id),
                         .generation = stub.attr.fuse_gen};
@@ -2977,14 +2956,14 @@ absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx,
   ASSIGN_OR_RETURN(BoundaryIdentity found, IdentifyBoundary(*root, stx));
   if (found != want) return StubNameMoved(ctx, stub);
   // Reopened through the clone of SOURCE, as every handle is.
-  ASSIGN_OR_RETURN(DeviceId source, cache::SourceDevice(ctx));
+  ASSIGN_OR_RETURN(DeviceId source, SourceDevice(ctx));
   ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(*root, source));
   return PinnedRoot{.fd = *std::move(root), .stx = stx, .handle = handle};
 }
 
-absl::Status CheckPinLive(Context &ctx, const cache::SubvolumeRow &stub,
+absl::Status CheckPinLive(Context &ctx, const SubvolumeRow &stub,
                           const FileHandle &handle) {
-  BackingCall(ctx, events::kPinnedRootCall);
+  BackingCall(ctx, kPinnedRootCall);
   absl::StatusOr<FileDescriptor> root = handle.Open(ctx.mounts, O_PATH);
   if (!root.ok() && ErrnoOf(root.status()) == ESTALE) {
     return StubNameMoved(ctx, stub);
@@ -3183,7 +3162,7 @@ absl::Status StartupPurge(Context &ctx) {
   // Every non-source row left in the filesystems table is purged
   // unconditionally. Since amendment 12, ProbeChild/PopulateDirectory never
   // add one (a subvolume boundary is refused, not cached --
-  // see LogRefusedBoundary/cache::SetRefused), so any row found here can
+  // see LogRefusedBoundary/SetRefused), so any row found here can
   // only be left over from a database built before that change, back when
   // such a boundary was cached like any other filesystem. Nothing recorded
   // there is ever
@@ -3201,16 +3180,16 @@ absl::Status StartupPurge(Context &ctx) {
   bool purged = true;
   while (purged) {
     purged = false;
-    ASSIGN_OR_RETURN(std::vector<cache::FilesystemRow> filesystems,
-                     cache::ListFilesystems(ctx));
-    for (const cache::FilesystemRow &fs : filesystems) {
+    ASSIGN_OR_RETURN(std::vector<FilesystemRow> filesystems,
+                     ListFilesystems(ctx));
+    for (const FilesystemRow &fs : filesystems) {
       if (!fs.parent_inode.has_value()) continue;  // The source.
       LOG(INFO) << "forgetting filesystem " << fs.device.ToString() << " ("
                 << FstypeName(fs.fstype) << ") mounted on inode "
                 << *fs.parent_inode << " name "
                 << fs.boundary_name.value_or("<unknown>")
                 << ": submounts are no longer supported (see README)";
-      absl::Status status = cache::PurgeFilesystem(ctx, fs.device);
+      absl::Status status = PurgeFilesystem(ctx, fs.device);
       // Opening the parent may itself have invalidated it (ESTALE), which
       // already cascaded to this filesystem.
       if (!status.ok() && !absl::IsNotFound(status)) return status;
@@ -3281,14 +3260,14 @@ absl::Status SyncEveryBacking(Context &ctx) {
 
 absl::Status SyncBacking(Context &ctx) {
   const absl::Time began = ctx.clock->TimeNow();
-  events::Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
-                      &ProtocolEvents::SyncEnd);
+  Scope scope(*ctx.events, ctx, &ProtocolEvents::SyncBegin,
+              &ProtocolEvents::SyncEnd);
   // The frame's result is its End's status.
   return scope.Finish([&]() -> absl::Status {
     // Taken before the first syncfs: whatever is dirty now, is not mutated
     // again before ClearDirty and is not open for writing at either end is
-    // covered by the syncfs calls below (see cache::BeginSync).
-    ASSIGN_OR_RETURN(cache::SyncSnapshot synced, cache::BeginSync(ctx));
+    // covered by the syncfs calls below (see BeginSync).
+    ASSIGN_OR_RETURN(SyncSnapshot synced, BeginSync(ctx));
     // Model: the sync request's first step (S1From), or StopSync.
     ctx.events->SyncSnapshotTaken(ctx);
     ctx.events->SyncfsStarting(ctx);
@@ -3301,7 +3280,7 @@ absl::Status SyncBacking(Context &ctx) {
       keep.assign(ctx.open_for_write->begin(), ctx.open_for_write->end());
     }
     int64_t cleared = 0;
-    RETURN_IF_ERROR(cache::ClearDirty(ctx, synced, keep, &cleared));
+    RETURN_IF_ERROR(ClearDirty(ctx, synced, keep, &cleared));
     // Model: SyncClearDirty, or StopClear.
     ctx.events->SyncCleared(ctx);
     LOG(INFO) << "sync point: cleared " << cleared << " of "
@@ -3349,9 +3328,9 @@ void ProbeRecoveredRows(Context &ctx, std::span<const InodeId> dirty) {
   int64_t forgotten = 0;
   int64_t failed = 0;
   for (InodeId id : dirty) {
-    if (id == cache::kRootInode) continue;
+    if (id == kRootInode) continue;
     // Gone already (the sweep, or a cascade from its directory's row).
-    absl::StatusOr<cache::CachedAttr> row = cache::GetAttr(ctx, id);
+    absl::StatusOr<CachedAttr> row = GetAttr(ctx, id);
     if (absl::IsNotFound(row.status())) continue;
     absl::StatusOr<bool> gone = row.ok() ? ProbeRecoveredRow(ctx, id)
                                          : absl::StatusOr<bool>(row.status());
@@ -3368,9 +3347,8 @@ void ProbeRecoveredRows(Context &ctx, std::span<const InodeId> dirty) {
     if (*gone) ++forgotten;
     // The lifetime model's probe (formal/lifetime.tla's ProbeRow): a new
     // process keeps nothing for the nodeid.
-    ctx.events->LifetimeChanged(ctx, id, events::LifetimeStep::kProbed,
-                                *gone ? 1 : 0,
-                                [] { return events::Lifetime{}; });
+    ctx.events->LifetimeChanged(ctx, id, LifetimeStep::kProbed, *gone ? 1 : 0,
+                                [] { return Lifetime{}; });
   }
   if (!dirty.empty()) {
     LOG(INFO) << "recovery: probed " << dirty.size() << " recovered rows, "
@@ -3397,18 +3375,18 @@ absl::StatusOr<std::vector<InodeId>> StartRun(Context &ctx,
   // The rows ProbeRecoveredRows probes (RecoverDirty keeps them dirty): not
   // the atime-only ones (step 23.8), whose names RecoverDirty keeps.
   ASSIGN_OR_RETURN(std::vector<InodeId> dirty,
-                   cache::ListDirty(ctx, /*mutations_only=*/true));
-  ASSIGN_OR_RETURN(int64_t recovered, cache::RecoverDirty(ctx));
+                   ListDirty(ctx, /*mutations_only=*/true));
+  ASSIGN_OR_RETURN(int64_t recovered, RecoverDirty(ctx));
   // Model: Recover.
   ctx.events->Recovered(ctx);
   // Rows whose last release never came (review L5): see
-  // cache::ForgetUnnamedRows. At every start, clean or not: a DESTROY with
+  // ForgetUnnamedRows. At every start, clean or not: a DESTROY with
   // an unlinked file still open for reading ends in a clean shutdown
   // (formal/findings/lifetime_destroy_with_open_files, step 12.4b); the
   // partial index keeps it from reading the whole table. Best effort: a
   // row left behind only costs a re-probe, so a failure is logged and
   // startup goes on.
-  absl::StatusOr<int64_t> forgotten = cache::ForgetUnnamedRows(ctx);
+  absl::StatusOr<int64_t> forgotten = ForgetUnnamedRows(ctx);
   if (!forgotten.ok()) {
     LOG(WARNING) << "could not forget the rows of unnamed or unlinked "
                     "files left by the last run (they stay until a probe "

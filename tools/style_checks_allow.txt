@@ -361,12 +361,12 @@ dcfs/metadata_cache.cc|IsDirComplete|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|KnownBtime|status_dropped|1
 dcfs/metadata_cache.cc|ListDir|const_local_value|1
 dcfs/metadata_cache.cc|ListDir|modernize-use-integer-sign-comparison|1
-dcfs/metadata_cache.cc|Lookup|capturing_mutating_lambda|1
-dcfs/metadata_cache.cc|Lookup|const_local_value|1
-dcfs/metadata_cache.cc|ParentOf|capturing_mutating_lambda|1
+dcfs/metadata_cache.cc|CachedLookup|capturing_mutating_lambda|1
+dcfs/metadata_cache.cc|CachedLookup|const_local_value|1
+dcfs/metadata_cache.cc|CachedParentOf|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|PruneDentriesNotIn|const_local_value|1
 dcfs/metadata_cache.cc|ReadFilesystemRow|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/metadata_cache.cc|Readlink|capturing_mutating_lambda|1
+dcfs/metadata_cache.cc|CachedReadlink|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|RecoverDirty|capturing_mutating_lambda|2
 dcfs/metadata_cache.cc|RecoverDirty|const_local_value|1
 dcfs/metadata_cache.cc|ReinstateInode|const_local_value|1
@@ -379,9 +379,7 @@ dcfs/metadata_cache.cc|UpsertInode|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|UpsertInode|const_local_value|2
 dcfs/metadata_cache.cc|UpsertRoot|const_local_value|1
 dcfs/metadata_cache.cc|XattrsComplete|capturing_mutating_lambda|1
-dcfs/metadata_cache.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/metadata_cache.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/metadata_cache.h|<file scope>|nested_dcfs_namespace|1
 dcfs/metadata_cache_test.cc|<file scope>|misc-unused-using-decls|1
 dcfs/metadata_cache_test.cc|Make|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/metadata_cache_test.cc|Stx|cppcoreguidelines-avoid-magic-numbers|10
@@ -391,7 +389,6 @@ dcfs/metadata_cache_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|18
 dcfs/metadata_cache_test.cc|TEST_F|modernize-use-emplace|1
 dcfs/metadata_cache_test.cc|TEST_F|readability-isolate-declaration|1
 dcfs/metadata_cache_test.cc|TEST_F|status_uninitialized|1
-dcfs/metadata_cache_test.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/migrate_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|6
 dcfs/migrate_test.cc|TestRoot|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/mount_dcfs.cc|ParseHelperArgsImpl|const_local_value|1
@@ -419,7 +416,6 @@ dcfs/proc_file.cc|ReadProcFile|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/proc_file_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/proc_status.cc|ParseProcStatus|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/proc_status_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/protocol_events.h|<file scope>|nested_dcfs_namespace|2
 dcfs/query_plan_test.cc|SetUp|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/remount.cc|RemountDcfs|google-runtime-int|1
 dcfs/ret_check.h|<file scope>|modernize-use-constraints|2
@@ -437,7 +433,6 @@ dcfs/session_loop_test.cc|FakeWritev|misc-include-cleaner|1
 dcfs/session_loop_test.cc|RunLoop|status_uninitialized|1
 dcfs/session_loop_test.cc|TEST|readability-implicit-bool-conversion|1
 dcfs/smoke_test.cc|TEST|misc-use-internal-linkage|1
-dcfs/sql_statements.h|<file scope>|nested_dcfs_namespace|11
 dcfs/sqlite.cc|ApplyOpenPragmas|const_local_value|1
 dcfs/sqlite.cc|Connection::RunTransaction|happy_path_nested|1
 dcfs/sqlite.cc|Statement::Step|const_local_value|2
@@ -447,7 +442,6 @@ dcfs/sqlite.h|<file scope>|readability-identifier-naming|1
 dcfs/sqlite.h|Statement::BindAll|capturing_mutating_lambda|1
 dcfs/sqlite.h|Statement::BindAll|status_dropped|1
 dcfs/sqlite.h|Statement::BindAll|status_uninitialized|1
-dcfs/sqlite.h|<file scope>|nested_dcfs_namespace|1
 dcfs/sqlite_test.cc|RowExists|status_dropped|1
 dcfs/sqlite_test.cc|TEST|capturing_mutating_lambda|4
 dcfs/sqlite_test.cc|TEST|const_local_value|1
@@ -843,7 +837,6 @@ dcfs/mount_dcfs_test.cc|TEST|char_pointer_string|1
 dcfs/mount_options_test.cc|TEST|char_pointer_string|1
 dcfs/mounts_below_test.cc|SetUp|char_pointer_string|1
 dcfs/ret_check.h|RetCheckStreamable|char_pointer_string|1
-dcfs/ret_check.h|<file scope>|nested_dcfs_namespace|1
 dcfs/session_loop_test.cc|RunLoop|char_pointer_string|1
 dcfs/sqlite_test.cc|TestTmpFile|char_pointer_string|1
 dcfs/status_test.cc|TEST|char_pointer_string|1

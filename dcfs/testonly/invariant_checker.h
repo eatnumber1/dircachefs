@@ -23,7 +23,7 @@
 //       :3811), and every change of a directory's entries takes its lock
 //       (a create's filename_create :5121), so what the request's resolve
 //       found is what the names hold at its phase 1, and phase 1 verifies
-//       nothing (cache::BeginRemove). What takes none of those locks may
+//       nothing (BeginRemove). What takes none of those locks may
 //       come in between: an open, a release, a write, a setattr of the
 //       child, or a rename of a parent directory in its own parent
 //       (vfs_rename locks a moved directory only between two parents,
@@ -142,10 +142,8 @@
 
 namespace dcfs {
 
-using cache::InodeId;
-
 // The FUSE opcode name of `op` ("LOOKUP", "BATCH_FORGET", ...).
-std::string_view OpName(events::Op op);
+std::string_view OpName(Op op);
 
 class InvariantChecker final : public ProtocolEvents {
  public:
@@ -168,21 +166,21 @@ class InvariantChecker final : public ProtocolEvents {
   // The ProtocolEvents check hooks: each aborts on a violation.
   void BackingCall(Context &ctx, std::string_view what,
                    absl::SourceLocation site) override;
-  void CheckRequestBegin(Context &ctx, const events::Bookkeeping &fs,
-                         const events::Request &request) override;
-  void CheckRequestEnd(Context &ctx, const events::Bookkeeping &fs,
-                       const events::Request &request) override;
-  void CheckForgetting(Context &ctx, const events::Bookkeeping &fs,
-                       uint64_t ino, uint64_t nlookup) override;
+  void CheckRequestBegin(Context &ctx, const Bookkeeping &fs,
+                         const ProtocolRequest &request) override;
+  void CheckRequestEnd(Context &ctx, const Bookkeeping &fs,
+                       const ProtocolRequest &request) override;
+  void CheckForgetting(Context &ctx, const Bookkeeping &fs, uint64_t ino,
+                       uint64_t nlookup) override;
   void CheckRunStarting(Context &ctx) override;
   void CheckRunStarted(Context &ctx) override;
-  void CheckDestroying(Context &ctx, const events::Bookkeeping &fs) override;
-  void CheckDestroyed(Context &ctx, const events::Bookkeeping &fs) override;
-  void ChildRowRecorded(Context &ctx, events::Ino dir, events::Ino child,
-                        bool filled, bool created) override;
+  void CheckDestroying(Context &ctx, const Bookkeeping &fs) override;
+  void CheckDestroyed(Context &ctx, const Bookkeeping &fs) override;
+  void ChildRowRecorded(Context &ctx, Ino dir, Ino child, bool filled,
+                        bool created) override;
   // The no-phase-1-refusal check and the entries clocks it reads.
-  void MutationBegun(Context &ctx, events::IdsFn ids, bool synced) override;
-  void MutationEnded(Context &ctx, events::IdsFn ids) override;
+  void MutationBegun(Context &ctx, IdsFn ids, bool synced) override;
+  void MutationEnded(Context &ctx, IdsFn ids) override;
 
   // Every statement the checker runs starts with this comment, so that the
   // cost counter (testonly/cost_counter.h) leaves the checker's own steps
@@ -199,11 +197,11 @@ class InvariantChecker final : public ProtocolEvents {
   absl::Status CheckBackingCall(Context &ctx);
   // What RequestEnd checks: the rows changed since the last check, and the
   // inodes `ids`; forgets those rows.
-  absl::Status CheckChanged(Context &ctx, const events::Bookkeeping *fs,
+  absl::Status CheckChanged(Context &ctx, const Bookkeeping *fs,
                             std::span<const InodeId> ids);
   // What RunStarted and Destroyed check: everything; forgets the changed
   // rows.
-  absl::Status CheckAll(Context &ctx, const events::Bookkeeping *fs);
+  absl::Status CheckAll(Context &ctx, const Bookkeeping *fs);
 
   // For the step 26.6 fault sweep (dcfs/dir_cache_fs_test.cc,
   // FaultSitesTest). `observer` is called with each backing call's site,
@@ -229,7 +227,7 @@ class InvariantChecker final : public ProtocolEvents {
   // Startup's or DESTROY's check (`label`).
   struct Frame {
     std::string_view label;
-    events::Op op = events::Op::kOther;
+    Op op = Op::kOther;
     uint64_t nodeid = 0;
     // The inodes it named (its nodeid, a rename's or link's new parent,
     // what a FORGET forgot), checked at its end with the rows it changed.
@@ -264,11 +262,11 @@ class InvariantChecker final : public ProtocolEvents {
 
   // The per-inode checks of `id`: its row's columns if `row_changed`, and
   // what being open for writing or durably dirty requires.
-  absl::Status CheckInode(Context &ctx, const events::Bookkeeping *fs,
-                          InodeId id, bool row_changed);
+  absl::Status CheckInode(Context &ctx, const Bookkeeping *fs, InodeId id,
+                          bool row_changed);
   // The checks of an inodes row's own columns: `row` is (id, attrs_valid,
   // fuse_gen, nlink, whether an attribute column is NULL).
-  absl::Status CheckInodeRow(const Context &ctx, const events::Bookkeeping *fs,
+  absl::Status CheckInodeRow(const Context &ctx, const Bookkeeping *fs,
                              sqlite3::Statement &row);
   // The dentry with rowid `rowid`, if it still exists: refused only with
   // a stub, present or absent only without one. Adds its parent and child
@@ -278,16 +276,15 @@ class InvariantChecker final : public ProtocolEvents {
   // CheckAll; `destroyed`: after DirCacheFS::Destroy, which empties
   // written_ by design (an inode still open for writing then is not in
   // it).
-  absl::Status CheckEverything(Context &ctx, const events::Bookkeeping *fs,
+  absl::Status CheckEverything(Context &ctx, const Bookkeeping *fs,
                                bool destroyed);
   // DirCacheFS's bookkeeping: for the inodes in `interest` (and the
   // recounts below kRecountLimit), or everything if it is null.
-  absl::Status CheckBookkeeping(const Context &ctx,
-                                const events::Bookkeeping &fs,
+  absl::Status CheckBookkeeping(const Context &ctx, const Bookkeeping &fs,
                                 const absl::flat_hash_set<InodeId> *interest,
                                 bool destroyed);
   // removed-record, for the removed record of `id`.
-  absl::Status CheckRemoved(const events::Bookkeeping &fs, InodeId id);
+  absl::Status CheckRemoved(const Bookkeeping &fs, InodeId id);
 
   // Whether `id` is open for writing (Context::open_for_write), as the
   // checks see it: not if the open is older than the run (see
@@ -327,8 +324,8 @@ class InvariantChecker final : public ProtocolEvents {
 
   // The bookkeeping a hook checks: `real`, or a copy of it with tamper_
   // applied, kept in `storage`.
-  const events::Bookkeeping &Seen(const events::Bookkeeping &real,
-                                  std::optional<FakeBookkeeping> &storage);
+  const Bookkeeping &Seen(const Bookkeeping &real,
+                          std::optional<FakeBookkeeping> &storage);
 
   absl::optional_ref<const FileDescriptor> console_fd_;
   absl::AnyInvocable<void(FakeBookkeeping &)> tamper_;

@@ -36,9 +36,9 @@ namespace dcfs {
 namespace {
 
 // FUSE_ROOT_ID: the mount root's nodeid (fuse(4)).
-constexpr events::Ino kRootNodeId = 1;
+constexpr Ino kRootNodeId = 1;
 
-int64_t RootLookupsOf(const events::Bookkeeping &fs) {
+int64_t RootLookupsOf(const Bookkeeping &fs) {
   return static_cast<int64_t>(fs.Lookups(kRootNodeId).value_or(0));
 }
 
@@ -58,7 +58,7 @@ void CostCounter::BackingCall(Context &ctx, std::string_view what,
                               absl::SourceLocation site) {
   // A call on a pinned root reads no disk, which is what the count measures
   // (deployment_test's warm walk lists a pinned stub).
-  if (what == events::kPinnedRootCall) return;
+  if (what == kPinnedRootCall) return;
   ++counts_.backing_calls;
 }
 
@@ -67,8 +67,8 @@ void CostCounter::CacheMadeDurable(Context & /*ctx*/) {
   Write();
 }
 
-void CostCounter::CheckRequestBegin(Context &ctx, const events::Bookkeeping &fs,
-                                    const events::Request &request) {
+void CostCounter::CheckRequestBegin(Context &ctx, const Bookkeeping &fs,
+                                    const ProtocolRequest &request) {
   op_in_request_ = std::string(OpName(request.op));
   ++counts_.requests[op_in_request_];
   in_request_ = &fs;
@@ -79,8 +79,8 @@ void CostCounter::Replied(Context & /*ctx*/, int errnum) {
   if (publishing_ == Publishing::kEveryRequest) Write();
 }
 
-void CostCounter::CheckRequestEnd(Context &ctx, const events::Bookkeeping &fs,
-                                  const events::Request &request) {
+void CostCounter::CheckRequestEnd(Context &ctx, const Bookkeeping &fs,
+                                  const ProtocolRequest &request) {
   ++counts_.ended[std::string(OpName(request.op))];
   lookup_nodes_ = static_cast<int64_t>(fs.LookupEntries());
   root_lookups_ = RootLookupsOf(fs);
@@ -90,8 +90,7 @@ void CostCounter::CheckRequestEnd(Context &ctx, const events::Bookkeeping &fs,
 
 void CostCounter::CheckRunStarted(Context &ctx) { Write(); }
 
-void CostCounter::CheckDestroyed(Context & /*ctx*/,
-                                 const events::Bookkeeping &fs) {
+void CostCounter::CheckDestroyed(Context & /*ctx*/, const Bookkeeping &fs) {
   lookup_nodes_ = static_cast<int64_t>(fs.LookupEntries());
   root_lookups_ = RootLookupsOf(fs);
   Write();
@@ -148,9 +147,9 @@ std::string CostCounter::Text() const {
   // shell). Each write is a whole new file, so no reader sees a stale tail.
   std::map<std::string, int64_t> requests;
   std::map<std::string, int64_t> ended;
-  for (int op = 0; op < static_cast<int>(events::Op::kCount); ++op) {
-    requests[std::string(OpName(static_cast<events::Op>(op)))] = 0;
-    ended[std::string(OpName(static_cast<events::Op>(op)))] = 0;
+  for (int op = 0; op < static_cast<int>(Op::kCount); ++op) {
+    requests[std::string(OpName(static_cast<Op>(op)))] = 0;
+    ended[std::string(OpName(static_cast<Op>(op)))] = 0;
   }
   for (const auto &[op, n] : counts_.requests) requests[op] = n;
   for (const auto &[op, n] : counts_.ended) ended[op] = n;

@@ -38,8 +38,6 @@
 namespace dcfs {
 namespace {
 
-using events::Ino;
-
 // `s` as a JSON string literal.
 std::string JsonStr(std::string_view s) {
   // Control characters are escaped: RFC 8259 section 7 requires the escapes
@@ -84,14 +82,14 @@ std::string Key(uint64_t ino, bool btime_known, int64_t btime_sec,
   return absl::StrCat("k:", ino, ".", btime_sec, ".", btime_nsec);
 }
 
-std::string ProbeValue(const events::Probe &probe) {
+std::string ProbeValue(const NameProbe &probe) {
   switch (probe.kind) {
-    case events::Probe::Kind::kPresent:
+    case NameProbe::Kind::kPresent:
       return JsonStr(
           Key(probe.ino, probe.btime_known, probe.btime_sec, probe.btime_nsec));
-    case events::Probe::Kind::kAbsent:
+    case NameProbe::Kind::kAbsent:
       return JsonStr("absent");
-    case events::Probe::Kind::kRefused:
+    case NameProbe::Kind::kRefused:
       return JsonStr("refused");
   }
   return JsonStr("?");
@@ -114,7 +112,7 @@ bool IsMutation(const std::string &kind) {
 }
 
 // Distinct ids, in order of first appearance.
-std::vector<Ino> Distinct(events::IdsFn ids) {
+std::vector<Ino> Distinct(IdsFn ids) {
   std::vector<Ino> out;
   ids([&](Ino id) {
     for (Ino seen : out) {
@@ -150,7 +148,6 @@ void TraceRecorder::BeginAll(Context &ctx) {
 // --- Helpers ---------------------------------------------------------------
 
 TraceRecorder::Mapping TraceRecorder::Map(const Frame &r, Ino dir) {
-  using events::Op;
   Mapping m;
   auto request = [&](std::string kind, std::string n = "",
                      std::string mm = "") {
@@ -334,7 +331,7 @@ void TraceRecorder::Close(
       const std::string why = req.interrupted && ErrnoOf(status) == EINTR
                                   ? ""
                                   : unmodelled_end(req);
-      if (why.empty() && frame.sent_errno == events::kNotReplied) {
+      if (why.empty() && frame.sent_errno == kNotReplied) {
         // ~FuseRequest sends ECOMM, which no model request replies.
         Unexplained(ctx, dir, "its request returned OK without replying");
       } else if (why.empty()) {
@@ -569,7 +566,7 @@ std::string TraceRecorder::Origin() {
   if (cause == "BeginAll" || cause == "RunStarted") return "existing";
   if (cause == "MutationEnded") {
     const Frame *rf = InnermostRequest();
-    if (rf != nullptr && rf->op == events::Op::kMkdir) return "mkdir";
+    if (rf != nullptr && rf->op == Op::kMkdir) return "mkdir";
   }
   if (cause == "PopulateCommitted" || cause == "ResolveCommitted") {
     return "listing";
@@ -608,8 +605,7 @@ void TraceRecorder::After(Context &ctx) {
     // row's.
     std::string marked;
     if (origin == "listing") {
-      absl::StatusOr<bool> parent_marked =
-          cache::HasMutationMark(ctx, filling_dir_);
+      absl::StatusOr<bool> parent_marked = HasMutationMark(ctx, filling_dir_);
       CHECK_OK(parent_marked.status());
       marked = absl::StrCat(",\"parent_marked\":", Bool(*parent_marked));
     }
@@ -674,7 +670,7 @@ void TraceRecorder::After(Context &ctx) {
 
 // --- Frames ----------------------------------------------------------------
 
-void TraceRecorder::RequestBegin(Context &ctx, const events::Request &r) {
+void TraceRecorder::RequestBegin(Context &ctx, const ProtocolRequest &r) {
   Enter("RequestBegin");
   Frame frame;
   frame.kind = Frame::Kind::kRequest;
@@ -813,8 +809,8 @@ void TraceRecorder::LookupEnd(Context &ctx, const absl::Status &status) {
 }
 
 void TraceRecorder::LookupAnswered(Context &ctx, Ino parent,
-                                   std::string_view name,
-                                   events::LookupOutcome answer, Ino child) {
+                                   std::string_view name, LookupOutcome answer,
+                                   Ino child) {
   // A lookup request's answer, for its reply line (T_Reply compares it with
   // the model's). An unlink's or rename's resolve answers nothing they
   // reply but its ENOENT, which their errno says. Only noted, as Replied:
@@ -822,10 +818,10 @@ void TraceRecorder::LookupAnswered(Context &ctx, Ino parent,
   if (Req *req = Traced(parent) ? Find(parent) : nullptr;
       req != nullptr && req->kind == "lookup") {
     switch (answer) {
-      case events::LookupOutcome::kFound:
+      case LookupOutcome::kFound:
         req->answer = JsonStr(KeyOf(ctx, child));
         break;
-      case events::LookupOutcome::kNegative:
+      case LookupOutcome::kNegative:
         req->answer = JsonStr("neg");
         break;
       default:
@@ -851,7 +847,7 @@ void TraceRecorder::RefreshBegin(Context &ctx, Ino id) {
       if (frames_[i].kind == Frame::Kind::kRequest) break;
     }
     if (!expected) {
-      absl::StatusOr<cache::CachedAttr> attr = cache::GetAttr(ctx, id);
+      absl::StatusOr<CachedAttr> attr = GetAttr(ctx, id);
       if (attr.ok() && attr->valid) {
         // Of valid attributes: the model would serve them, and refreshing
         // a correct value changes nothing it can see. Its fill must record
@@ -899,15 +895,15 @@ void TraceRecorder::SyncEnd(Context &ctx, const absl::Status &status) {
 // --- Reading -----------------------------------------------------------------
 
 void TraceRecorder::LookupDecided(Context &ctx, Ino parent,
-                                  std::string_view name,
-                                  events::LookupOutcome outcome, Ino child) {
+                                  std::string_view name, LookupOutcome outcome,
+                                  Ino child) {
   Enter("LookupDecided");
-  if (outcome == events::LookupOutcome::kFound) {
+  if (outcome == LookupOutcome::kFound) {
     Resolved(ctx, parent, name, KeyOf(ctx, child));
   }
   // ResolveName takes its fill snapshot after this (with nothing that
   // emits a line between): marking here is the earlier, stricter point.
-  if (outcome == events::LookupOutcome::kResolve) {
+  if (outcome == LookupOutcome::kResolve) {
     listing_marks_[parent] = mutation_seq_;
   }
   if (Traced(parent)) {
@@ -935,36 +931,35 @@ void TraceRecorder::LookupDecided(Context &ctx, Ino parent,
     if (req != nullptr) {
       std::string fields = absl::StrCat(",\"n\":", Name(name));
       switch (outcome) {
-        case events::LookupOutcome::kFound: {
-          absl::StatusOr<cache::CachedAttr> attr = cache::GetAttr(ctx, child);
+        case LookupOutcome::kFound: {
+          absl::StatusOr<CachedAttr> attr = GetAttr(ctx, child);
           CHECK_OK(attr.status());
-          struct timespec bt = cache::BtimeOrZero(*attr);
+          struct timespec bt = BtimeOrZero(*attr);
           absl::StrAppend(
               &fields, R"(,"out":"found","key":)",
               JsonStr(Key(attr->backing_ino, attr->btime.has_value(), bt.tv_sec,
                           bt.tv_nsec)));
           break;
         }
-        case events::LookupOutcome::kNegative:
+        case LookupOutcome::kNegative:
           absl::StrAppend(&fields, R"(,"out":"neg")");
           break;
-        case events::LookupOutcome::kResolve:
+        case LookupOutcome::kResolve:
           absl::StrAppend(&fields, R"(,"out":"resolve")");
           break;
-        case events::LookupOutcome::kPopulate:
+        case LookupOutcome::kPopulate:
           absl::StrAppend(&fields, R"(,"out":"populate")");
           break;
-        case events::LookupOutcome::kRefused:
+        case LookupOutcome::kRefused:
           break;
       }
-      if (outcome == events::LookupOutcome::kRefused) {
+      if (outcome == LookupOutcome::kRefused) {
         Cut(ctx, parent, "boundary: a refused boundary");
       } else {
         Emit(ctx, parent, req, "lookup", fields);
         // A lookup request's answer; a mutation's resolve goes on.
-        if (req->kind == "lookup" &&
-            (outcome == events::LookupOutcome::kFound ||
-             outcome == events::LookupOutcome::kNegative)) {
+        if (req->kind == "lookup" && (outcome == LookupOutcome::kFound ||
+                                      outcome == LookupOutcome::kNegative)) {
           req->terminal = true;
         }
       }
@@ -975,9 +970,9 @@ void TraceRecorder::LookupDecided(Context &ctx, Ino parent,
 
 void TraceRecorder::ResolveProbed(Context &ctx, Ino parent,
                                   std::string_view name,
-                                  const events::Probe &probe) {
+                                  const NameProbe &probe) {
   Enter("ResolveProbed");
-  if (probe.kind == events::Probe::Kind::kPresent) {
+  if (probe.kind == NameProbe::Kind::kPresent) {
     Resolved(
         ctx, parent, name,
         Key(probe.ino, probe.btime_known, probe.btime_sec, probe.btime_nsec));
@@ -986,7 +981,7 @@ void TraceRecorder::ResolveProbed(Context &ctx, Ino parent,
     Req *req = Find(parent);
     if (req == nullptr) {
       Unexplained(ctx, parent, "a resolve outside a request");
-    } else if (probe.kind == events::Probe::Kind::kRefused) {
+    } else if (probe.kind == NameProbe::Kind::kRefused) {
       Cut(ctx, parent, "boundary: a refused boundary");
     } else {
       Emit(
@@ -1053,7 +1048,7 @@ void TraceRecorder::Fill(Context &ctx, Ino dir, int64_t mark, bool filled) {
   // although a mutation of the directory began or ended since the fill's
   // snapshot event, or is in flight, is unexplained (the model's whole
   // getattr would not record, and over valid attributes it would not even
-  // run). The recorder's own record, not cache::CanFill, so that a fault in
+  // run). The recorder's own record, not CanFill, so that a fault in
   // the guard or a snapshot taken late is not judged by itself.
   const Dir &state = dirs_[dir];
   if (filled && mark < 0) {
@@ -1093,16 +1088,15 @@ void TraceRecorder::PopulateStarted(Context &ctx, Ino dir) {
   After(ctx);
 }
 
-void TraceRecorder::PopulateRead(Context &ctx, Ino dir,
-                                 events::ListingFn listing) {
+void TraceRecorder::PopulateRead(Context &ctx, Ino dir, ListingFn listing) {
   Enter("PopulateRead");
   if (Traced(dir)) {
     Dir &state = dirs_[dir];
     std::string list;
     bool refused = false;
-    listing([&](std::string_view name, const events::Probe &probe) {
-      if (probe.kind == events::Probe::Kind::kRefused) refused = true;
-      if (probe.kind == events::Probe::Kind::kPresent) {
+    listing([&](std::string_view name, const NameProbe &probe) {
+      if (probe.kind == NameProbe::Kind::kRefused) refused = true;
+      if (probe.kind == NameProbe::Kind::kPresent) {
         Resolved(ctx, dir, name,
                  Key(probe.ino, probe.btime_known, probe.btime_sec,
                      probe.btime_nsec));
@@ -1280,8 +1274,8 @@ void TraceRecorder::RootRecorded(Context &ctx, bool filled) {
   Enter("RootRecorded");
   // UpsertRoot records the root's attributes at startup, with nothing in
   // flight, unless its statx had a time that is no time.
-  if (Traced(cache::kRootInode)) {
-    Emit(ctx, cache::kRootInode, nullptr, "child_fill",
+  if (Traced(kRootInode)) {
+    Emit(ctx, kRootInode, nullptr, "child_fill",
          filled ? ",\"filled\":true" : ",\"filled\":false");
   }
   After(ctx);
@@ -1290,9 +1284,9 @@ void TraceRecorder::RootRecorded(Context &ctx, bool filled) {
 // --- Mutations ---------------------------------------------------------------
 
 std::string TraceRecorder::KeyOf(Context &ctx, Ino id) {
-  absl::StatusOr<cache::CachedAttr> attr = cache::GetAttr(ctx, id);
+  absl::StatusOr<CachedAttr> attr = GetAttr(ctx, id);
   if (!attr.ok()) return "";
-  struct timespec bt = cache::BtimeOrZero(*attr);
+  struct timespec bt = BtimeOrZero(*attr);
   return Key(attr->backing_ino, attr->btime.has_value(), bt.tv_sec, bt.tv_nsec);
 }
 
@@ -1324,8 +1318,7 @@ void TraceRecorder::ItselfOrUnexplained(Context &ctx, const Frame &rf,
   }
 }
 
-void TraceRecorder::MutationBegun(Context &ctx, events::IdsFn ids,
-                                  bool synced) {
+void TraceRecorder::MutationBegun(Context &ctx, IdsFn ids, bool synced) {
   Enter("MutationBegun");
   Frame *rf = InnermostRequest();
   for (Ino dir : Distinct(ids)) {
@@ -1431,14 +1424,14 @@ void TraceRecorder::MutationSyscall(Context &ctx, const absl::Status &status) {
 
 void TraceRecorder::NewChildProbed(Context &ctx, Ino parent,
                                    std::string_view name,
-                                   const events::Probe &probe) {
+                                   const NameProbe &probe) {
   Enter("NewChildProbed");
   if (Traced(parent)) {
     Req *req = RequestReq(parent);
     if (req == nullptr || req->kind != "create") {
       Unexplained(ctx, parent, "a create's probe outside its request");
     } else {
-      req->probe_absent = probe.kind == events::Probe::Kind::kAbsent;
+      req->probe_absent = probe.kind == NameProbe::Kind::kAbsent;
       Emit(
           ctx, parent, req, "probe",
           absl::StrCat(",\"n\":", Name(name), ",\"what\":", ProbeValue(probe)));
@@ -1447,7 +1440,7 @@ void TraceRecorder::NewChildProbed(Context &ctx, Ino parent,
   After(ctx);
 }
 
-void TraceRecorder::MutationEnding(Context &ctx, events::IdsFn ids,
+void TraceRecorder::MutationEnding(Context &ctx, IdsFn ids,
                                    absl::FunctionRef<bool(Ino)> owns) {
   Enter("MutationEnding");
   for (Ino dir : Distinct(ids)) {
@@ -1457,7 +1450,7 @@ void TraceRecorder::MutationEnding(Context &ctx, events::IdsFn ids,
   // committed, and its line is MutationEnded's (one model step).
 }
 
-void TraceRecorder::MutationEnded(Context &ctx, events::IdsFn ids) {
+void TraceRecorder::MutationEnded(Context &ctx, IdsFn ids) {
   Enter("MutationEnded");
   for (Ino dir : Distinct(ids)) {
     if (!Traced(dir)) continue;
@@ -1766,8 +1759,8 @@ const char *ModeOf(int flags) {
   return (flags & O_APPEND) != 0 ? "wa" : "w";
 }
 
-std::string FdJson(const events::SharedFd &fd) {
-  using WriteFd = events::SharedFd::WriteFd;
+std::string FdJson(const SharedFd &fd) {
+  using WriteFd = SharedFd::WriteFd;
   const char *sfd = !fd.held ? "none" : fd.writable ? "rw" : "ro";
   const char *wfd = fd.write_fd == WriteFd::kNone    ? "none"
                     : fd.write_fd == WriteFd::kPlain ? "plain"
@@ -1798,7 +1791,7 @@ void TraceRecorder::FileCut(Ino id, std::string_view why) {
 
 void TraceRecorder::FileOpened(Context &ctx, Ino id, int flags, bool shared,
                                const absl::Status &status,
-                               const events::SharedFd &after) {
+                               const SharedFd &after) {
   Enter("FileOpened");
   // An open stopped at its interruption point (EINTR) opened nothing.
   if (ErrnoOf(status) == EINTR) {
@@ -1829,7 +1822,7 @@ void TraceRecorder::FileOpened(Context &ctx, Ino id, int flags, bool shared,
 }
 
 void TraceRecorder::FileReleased(Context &ctx, Ino id, bool writable,
-                                 const events::SharedFd &after) {
+                                 const SharedFd &after) {
   Enter("FileReleased");
   if (FileTraced(id)) {
     FileLine(id, "release",
@@ -1895,7 +1888,7 @@ void TraceRecorder::FileRequestEnd(const Frame &request, int err) {
   const Ino id = request.ino;
   const std::string errno_field = absl::StrCat(",\"errno\":", err);
   switch (request.op) {
-    case events::Op::kIoctl:
+    case Op::kIoctl:
       if (request.flags == FS_IOC_SETFLAGS) {
         FileLine(
             id, "setflags",
@@ -1911,7 +1904,7 @@ void TraceRecorder::FileRequestEnd(const Frame &request, int err) {
         FileLine(id, "getflags", errno_field);
       }
       break;
-    case events::Op::kSetattr:
+    case Op::kSetattr:
       // A change of the mode or owner: what the kernel's permission check
       // reads (the model's "mode", left free: the trace does not know the
       // caller).
@@ -1920,9 +1913,9 @@ void TraceRecorder::FileRequestEnd(const Frame &request, int err) {
         FileLine(id, "chmod", errno_field);
       }
       break;
-    case events::Op::kWrite:
-    case events::Op::kFallocate:
-    case events::Op::kCopyFileRange:
+    case Op::kWrite:
+    case Op::kFallocate:
+    case Op::kCopyFileRange:
       // What dcfs writes itself, through the file's write fd (WriteFd):
       // EBADF if it has none that can write. Other errors are not the
       // model's.
@@ -1941,13 +1934,13 @@ void TraceRecorder::FileRequestEnd(const Frame &request, int err) {
 
 namespace {
 
-const char *WrittenName(events::Lifetime::Written written) {
+const char *WrittenName(Lifetime::Written written) {
   switch (written) {
-    case events::Lifetime::Written::kNo:
+    case Lifetime::Written::kNo:
       return "no";
-    case events::Lifetime::Written::kNoFd:
+    case Lifetime::Written::kNoFd:
       return "nofd";
-    case events::Lifetime::Written::kHeld:
+    case Lifetime::Written::kHeld:
       return "held";
   }
   return "?";
@@ -1955,7 +1948,7 @@ const char *WrittenName(events::Lifetime::Written written) {
 
 // What DirCacheFS keeps for a nodeid, as a line's "st" spells it (the row
 // follows: RowJson).
-std::string KeptJson(const events::Lifetime &kept) {
+std::string KeptJson(const Lifetime &kept) {
   return absl::StrCat("\"lk\":", kept.lookups, ",\"rec\":", Bool(kept.removed),
                       ",\"wr\":", JsonStr(WrittenName(kept.written)),
                       ",\"refs\":", kept.refs);
@@ -1964,7 +1957,7 @@ std::string KeptJson(const events::Lifetime &kept) {
 }  // namespace
 
 std::string TraceRecorder::RowJson(Context &ctx, Ino id) {
-  absl::StatusOr<cache::CachedAttr> attr = cache::GetAttr(ctx, id);
+  absl::StatusOr<CachedAttr> attr = GetAttr(ctx, id);
   if (!attr.ok()) {
     CHECK(absl::IsNotFound(attr.status())) << attr.status();
     return R"("row":false,"nl0":false)";
@@ -1986,16 +1979,14 @@ void TraceRecorder::LifeRunLines(Context &ctx, std::string_view cause,
   }
 }
 
-void TraceRecorder::LifetimeChanged(Context &ctx, Ino id,
-                                    events::LifetimeStep step, uint64_t arg,
-                                    events::LifetimeFn after) {
+void TraceRecorder::LifetimeChanged(Context &ctx, Ino id, LifetimeStep step,
+                                    uint64_t arg, LifetimeFn after) {
   // Not Enter(): no directory's trace sees these, and the callback count
   // is the sync points' (SyncfsStarting).
-  if (cache::IsStub(id) || (!lifetimes_enabled_ && !identities_enabled_)) {
+  if (IsStub(id) || (!lifetimes_enabled_ && !identities_enabled_)) {
     return;
   }
-  using events::LifetimeStep;
-  const events::Lifetime kept = after();
+  const Lifetime kept = after();
   if (identities_enabled_) IdentStep(ctx, id, step, kept);
   if (!lifetimes_enabled_) return;
   const bool creates =
@@ -2009,7 +2000,7 @@ void TraceRecorder::LifetimeChanged(Context &ctx, Ino id,
     lives_.insert(id);
     // The state before the step: a created nodeid had nothing (and no
     // row); a looked-up one what it has now, less the lookup.
-    events::Lifetime before;
+    Lifetime before;
     if (!creates) {
       before = kept;
       before.lookups = 0;
@@ -2028,10 +2019,9 @@ void TraceRecorder::LifetimeChanged(Context &ctx, Ino id,
       // of "." or ".." (by no name of the object), or by a name.
       std::string via = "lookup";
       if (const Frame *request = InnermostRequest(); request != nullptr) {
-        if (request->op == events::Op::kLink ||
-            request->op == events::Op::kLinkTmpfile) {
+        if (request->op == Op::kLink || request->op == Op::kLinkTmpfile) {
           via = "link";
-        } else if (request->op == events::Op::kLookup &&
+        } else if (request->op == Op::kLookup &&
                    (request->name == "." || request->name == "..")) {
           via = "dot";
         }
@@ -2095,7 +2085,7 @@ const char *Compare(bool known, bool equal) {
 }  // namespace
 
 std::string TraceRecorder::IdentRowJson(Context &ctx, Ino id) {
-  absl::StatusOr<cache::CachedAttr> attr = cache::GetAttr(ctx, id);
+  absl::StatusOr<CachedAttr> attr = GetAttr(ctx, id);
   CHECK(attr.ok() || absl::IsNotFound(attr.status())) << attr.status();
   if (!attr.ok()) return R"("row":false)";
   // The row's birth time as P2's decision spells it (S4: NULL unknown, a
@@ -2118,9 +2108,8 @@ void TraceRecorder::IdentRunLines(Context &ctx, std::string_view cause,
   for (Ino id : idents_) IdentLine(ctx, id, cause, ev);
 }
 
-void TraceRecorder::IdentStep(Context &ctx, Ino id, events::LifetimeStep step,
-                              const events::Lifetime &kept) {
-  using events::LifetimeStep;
+void TraceRecorder::IdentStep(Context &ctx, Ino id, LifetimeStep step,
+                              const Lifetime &kept) {
   const bool creates =
       step == LifetimeStep::kCreated || step == LifetimeStep::kTmpfile;
   const bool reply = step == LifetimeStep::kLookup || creates;
@@ -2150,10 +2139,9 @@ void TraceRecorder::IdentStep(Context &ctx, Ino id, events::LifetimeStep step,
                                                      : "lookup";
   if (const Frame *request = InnermostRequest();
       request != nullptr && step == LifetimeStep::kLookup) {
-    if (request->op == events::Op::kLink ||
-        request->op == events::Op::kLinkTmpfile) {
+    if (request->op == Op::kLink || request->op == Op::kLinkTmpfile) {
       via = "link";
-    } else if (request->op == events::Op::kLookup &&
+    } else if (request->op == Op::kLookup &&
                (request->name == "." || request->name == "..")) {
       via = "dot";
     }
@@ -2161,7 +2149,7 @@ void TraceRecorder::IdentStep(Context &ctx, Ino id, events::LifetimeStep step,
   // The generation the reply carried: the row's (EntryFor read it, and
   // nothing wrote it since). None if the row is gone (the model rejects a
   // reply without one).
-  absl::StatusOr<uint32_t> gen = cache::GetGeneration(ctx, id);
+  absl::StatusOr<uint32_t> gen = GetGeneration(ctx, id);
   CHECK(gen.ok() || absl::IsNotFound(gen.status())) << gen.status();
   IdentLine(ctx, id, "LifetimeChanged", "reply",
             absl::StrCat(",\"via\":", JsonStr(via), R"(,"fgen":")",
@@ -2170,9 +2158,9 @@ void TraceRecorder::IdentStep(Context &ctx, Ino id, events::LifetimeStep step,
 }
 
 void TraceRecorder::IdentityResolved(Context &ctx, Ino id,
-                                     const events::IdentityCheck &check) {
+                                     const IdentityCheck &check) {
   if (!identities_enabled_ || !idents_.contains(id)) return;
-  using Outcome = events::IdentityCheck::Outcome;
+  using Outcome = IdentityCheck::Outcome;
   if (check.outcome == Outcome::kStaleHandle) {
     IdentLine(ctx, id, "IdentityResolved", "resolve",
               R"(,"outcome":"stale_handle")");

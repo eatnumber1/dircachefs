@@ -24,8 +24,8 @@
 namespace dcfs {
 
 // In-memory bookkeeping for the durable dirty set (the `dirty` table; see
-// schema.sql and the README's "Crash robustness"). Only cache::BeginMutation,
-// cache::MarkDirty, cache::ClearDirty and cache::RecoverDirty change it.
+// schema.sql and the README's "Crash robustness"). Only BeginMutation,
+// MarkDirty, ClearDirty and RecoverDirty change it.
 struct DirtyState {
   // Whether the dirty table may hold a row that is not atime_only (a
   // mutation's). Conservatively true until startup recovery or a sync point
@@ -34,10 +34,10 @@ struct DirtyState {
   // sync point run (step 23.8): an atime_only row waits for one that runs
   // for another reason, for the clean shutdown's, or for recovery.
   bool any = true;
-  // Whether it may hold an atime_only row (cache::MarkAtimeDirty), likewise
+  // Whether it may hold an atime_only row (MarkAtimeDirty), likewise
   // conservative: a clean shutdown needs both false.
   bool atime = true;
-  // How many inserts into the dirty table were made (cache::MarkAtimeDirty,
+  // How many inserts into the dirty table were made (MarkAtimeDirty,
   // and every mutation's mark: BeginMutation, MarkDirty): a sync point's
   // ClearDirty takes its fast path only if none was made since its
   // BeginSync (a cold open's or a fill's insert advances no fill guard).
@@ -54,15 +54,15 @@ struct DirtyState {
   // sqlite3::Durability::kSync since the table was last cleared. A phase 1
   // touching only these needs no WAL fsync of its own, since startup
   // recovery will treat all of their cached state as unknown anyway (see
-  // cache::BeginMutation).
+  // BeginMutation).
   absl::flat_hash_set<int64_t> durable;
 };
 
 // In-memory bookkeeping that keeps a cache fill (a population: reading the
 // backing filesystem, then recording what it read as present) from
 // overwriting a newer mutation's result, or caching data read while a
-// mutation was changing it (audit-tristate F1). Only cache::BeginMutation,
-// cache::Mutation and cache::BeginFill/CanFill use it; see them.
+// mutation was changing it (audit-tristate F1). Only BeginMutation,
+// Mutation and BeginFill/CanFill use it; see them.
 //
 // Deliberately not in the database: it guards only in-process concurrency
 // (a crash makes everything a mutation touched unknown through the dirty
@@ -91,7 +91,7 @@ struct FillGuards {
 // When the backing filesystem updates an access time on a read (its
 // mount's atime option: statvfs's ST_NOATIME and ST_RELATIME). dcfs applies
 // it to the reads it serves from the cache itself, a directory's listing and
-// a symlink's target (step 23.8; cache::TouchAtime), and records the result
+// a symlink's target (step 23.8; TouchAtime), and records the result
 // in the cache only. A regular file's reads go through passthrough and the
 // backing filesystem stamps them; dcfs reads that back (DirCacheFS's held
 // fills) and predicts nothing.
@@ -113,12 +113,12 @@ enum class AtimePolicy {
 struct Context {
   sqlite3::Connection &db;
   MountFds &mounts;
-  // The source of every new row's FUSE generation (cache::UpsertInode): a
+  // The source of every new row's FUSE generation (UpsertInode): a
   // uniformly random 32-bit value, never 0 (the root's). Owned by whoever
   // builds the Context (main() owns an absl::BitGen; tests may pass a
   // seeded one).
   absl::BitGenRef rng;
-  // The inode ids (cache::InodeId) that currently have at least one
+  // The inode ids (InodeId) that currently have at least one
   // writable open outstanding, owned by DirCacheFS (which points this at
   // its own set in its constructor); null means none (e.g. in unit tests).
   // While an inode is in here the kernel may be writing to it behind the
@@ -131,7 +131,7 @@ struct Context {
   // likewise; null means none. The kernel may read such a file at any
   // moment, and the backing filesystem then changes its access time in
   // memory and writes it back lazily, so (step 23.8) any record of its
-  // attributes marks its row dirty, atime only (cache::MarkAtimeDirty), and
+  // attributes marks its row dirty, atime only (MarkAtimeDirty), and
   // a sync point keeps its dirty row (backing::SyncBacking).
   const absl::flat_hash_set<int64_t> *open_files = nullptr;
   // Owned here (unlike the members above): per-connection state that must
@@ -145,7 +145,7 @@ struct Context {
   // InitRoot, and no later statement updates it; the instance lock keeps
   // every other writer out), so reading it again per request would find the
   // same value. Empty before InitRoot, and in a Context nothing has
-  // initialised: cache::SourceDevice then reads the table.
+  // initialised: SourceDevice then reads the table.
   std::optional<DeviceId> source_device;
   // The source filesystem's atime policy, from its mount options
   // (backing::InitRoot).

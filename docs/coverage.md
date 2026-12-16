@@ -109,7 +109,7 @@ add its row here.
 
 | File | Text of the line | Reason |
 |---|---|---|
-| `dcfs/dir_cache_fs.cc` | `ASSIGN_OR_RETURN(entry.attr, cache::StatOf(found.attr));` | StatOf fails only for a reply with no times (its RET_CHECK) or a time TimespecFromTime refuses; FindSubvolume's attributes come from a statx through cache::WithStatx, which keeps times FromTimespec accepted or carries the raw ones, which StatOf copies unchecked |
+| `dcfs/dir_cache_fs.cc` | `ASSIGN_OR_RETURN(entry.attr, StatOf(found.attr));` | StatOf fails only for a reply with no times (its RET_CHECK) or a time TimespecFromTime refuses; FindSubvolume's attributes come from a statx through WithStatx, which keeps times FromTimespec accepted or carries the raw ones, which StatOf copies unchecked |
 | `dcfs/dir_cache_fs.cc` | `EntryFor(up, InterruptionPoint("a lookup of \"..\"'s refresh")));` | after backing::SubvolumeParent, `up` is the root or the row it just recorded; EntryFor then fails only if the request is interrupted before a refresh, or the refresh fails, and this path runs only over a real btrfs subvolume, which dir_cache_fs_test (ext4, fake subvolumes) has not; subvolume_test reaches the success (HandleSurvivesRestartAndWipe) |
 | `dcfs/testonly/btrfs_source_fixture.h` | `ASSIGN_OR_RETURN(` | a fixture's own setup call failing fails the test that made it; nothing injects that |
 | `dcfs/testonly/btrfs_source_fixture.h` | `RETURN_IF_ERROR(` | a fixture's own setup call failing fails the test that made it; nothing injects that |

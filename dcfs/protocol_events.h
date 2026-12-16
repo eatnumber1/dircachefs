@@ -58,9 +58,7 @@ namespace dcfs {
 
 struct Context;
 
-namespace events {
-
-// A cache::InodeId (not included here: metadata_cache.h includes
+// An InodeId (not included here: metadata_cache.h includes
 // context.h, which includes this file).
 using Ino = int64_t;
 
@@ -241,7 +239,7 @@ void AbslStringify(Sink &sink, Op op) {
 // namespace operation), `name` its name argument; `newparent`/`newname`
 // for a rename or link (for a link, `ino` is the source). The views are
 // valid until RequestBegin returns.
-struct Request {
+struct ProtocolRequest {
   Op op = Op::kOther;
   Ino ino = 0;
   std::string_view name;
@@ -254,7 +252,7 @@ struct Request {
       0;  // the FUSE header's unique; 0 if no SessionLoop published one
 
   template <typename Sink>
-  friend void AbslStringify(Sink &sink, const Request &request) {
+  friend void AbslStringify(Sink &sink, const ProtocolRequest &request) {
     std::string out = absl::StrCat(request.op, "(ino=", request.ino);
     if (!request.name.empty()) {
       absl::StrAppend(&out, ", name=\"", EscapeBytes(request.name), "\"");
@@ -271,11 +269,11 @@ struct Request {
 // What a probe of a name read: the object it holds (by its backing inode
 // number and birth time, which is what a recorder compares with the cached
 // rows), nothing, or a refused mount/subvolume boundary. The birth time
-// carries P2's decision (cache::KnownBtime): btime_known says the statx
+// carries P2's decision (KnownBtime): btime_known says the statx
 // set STATX_BTIME, the epoch included; when it is false the fields spell
 // nothing (0,0), whatever the reply held there -- a value the backing did
 // not report is never traced as known.
-struct Probe {
+struct NameProbe {
   enum class Kind { kPresent, kAbsent, kRefused };
   Kind kind = Kind::kAbsent;
   uint64_t ino = 0;
@@ -385,7 +383,7 @@ enum class LifetimeStep {
 // model (formal/ident.tla): the row's recorded identity and what the
 // reopened object reported, which a recorder compares. 0 is "unknown" for
 // a generation, as in the cache; the birth times carry their known flags
-// (cache::KnownBtime, the epoch included), so a known epoch differs from
+// (KnownBtime, the epoch included), so a known epoch differs from
 // an unknown one and from another known birth time.
 struct IdentityCheck {
   enum class Outcome {
@@ -402,7 +400,7 @@ struct IdentityCheck {
   // The reopened object's (kStaleHandle: none). found_gen is 0 if it was
   // not read: another inode number, or a row without a generation. An
   // unreported birth time zeroes found_btime_sec and found_btime_nsec
-  // with its flag, as Probe's fields do above.
+  // with its flag, as NameProbe's fields do above.
   uint64_t found_ino = 0;
   uint64_t found_gen = 0;
   bool found_btime_known = false;
@@ -433,11 +431,10 @@ enum class LookupOutcome {
 
 // Calls `each(name, probe)` for every name a listing read.
 using ListingFn = absl::FunctionRef<void(
-    absl::FunctionRef<void(std::string_view name, const Probe &probe)> each)>;
+    absl::FunctionRef<void(std::string_view name, const NameProbe &probe)>
+        each)>;
 // Calls `each(id)` for a set of inode ids.
 using IdsFn = absl::FunctionRef<void(absl::FunctionRef<void(Ino id)> each)>;
-
-}  // namespace events
 
 class ProtocolEvents {
  public:
@@ -458,11 +455,11 @@ class ProtocolEvents {
 
   // A FUSE request (fuse_ops.cc), from dispatch to reply. The status is
   // what was replied (OK also for a reply sent by the handler itself).
-  virtual void RequestBegin(Context &ctx, const events::Request &request) {}
+  virtual void RequestBegin(Context &ctx, const ProtocolRequest &request) {}
   virtual void RequestEnd(Context &ctx, const absl::Status &status) {}
   // The request's reply was sent (fuse_ops.cc's Serve, right after it,
   // before RequestEnd): `errnum` is the errno it carried, 0 for a reply that
-  // is not an error, or events::kNotReplied if the handler returned OK
+  // is not an error, or kNotReplied if the handler returned OK
   // without replying (~FuseRequest then sends ECOMM). Model: the errno class
   // of the request's reply (ReplyObservable, step 12.7b).
   virtual void Replied(Context &ctx, int errnum) {}
@@ -471,31 +468,28 @@ class ProtocolEvents {
   // and are `valid` (served) or not (refreshed: RefreshBegin follows).
   // Model: Arrive of a getattr (GAFrom), or Readdirplus's check of "."'s
   // attributes (part of RDFrom).
-  virtual void GetattrBegin(Context &ctx, events::Ino id, bool valid) {}
+  virtual void GetattrBegin(Context &ctx, Ino id, bool valid) {}
   virtual void GetattrEnd(Context &ctx, const absl::Status &status) {}
 
   // backing::LookupOrPopulate(parent, name). Model: a LookupOrPopulate
   // (LK and what follows): a lookup request's, an unlink's or a rename's
   // resolve, or a failed mutation's re-resolve.
-  virtual void LookupBegin(Context &ctx, events::Ino parent,
-                           std::string_view name) {}
+  virtual void LookupBegin(Context &ctx, Ino parent, std::string_view name) {}
   virtual void LookupEnd(Context &ctx, const absl::Status &status) {}
   // LookupOrPopulate answers `name`, just before it returns: kFound with
   // the child, kNegative, or kRefused with the stub. Model: the answer the
   // request's reply carries (ReplyObservable, step 12.7b).
-  virtual void LookupAnswered(Context &ctx, events::Ino parent,
-                              std::string_view name,
-                              events::LookupOutcome answer, events::Ino child) {
-  }
+  virtual void LookupAnswered(Context &ctx, Ino parent, std::string_view name,
+                              LookupOutcome answer, Ino child) {}
 
   // backing::RefreshAttrs/RefreshAttrsFromFd of `id`, from its fill
   // snapshot (taken right after this call) to its end. Model: the statx and
   // the fill that end a getattr, a readdirplus or a mutation (GA_stat ...
   // R_fill).
-  virtual void RefreshBegin(Context &ctx, events::Ino id) {}
+  virtual void RefreshBegin(Context &ctx, Ino id) {}
   virtual void RefreshEnd(Context &ctx, const absl::Status &status) {}
 
-  // backing::SyncBacking (a sync point), from before cache::BeginSync to
+  // backing::SyncBacking (a sync point), from before BeginSync to
   // its return. Model: a sync request (S1, S2), or StopSync/StopClear
   // inside FinishRun.
   virtual void SyncBegin(Context &ctx) {}
@@ -507,24 +501,20 @@ class ProtocolEvents {
   // listing was complete, for an unknown name). Model: LookupStep (or the
   // Arrive of a lookup, unlink or rename): serve, ResolveProbe next, or
   // PopulateRead next. `child` is the cached row for kFound.
-  virtual void LookupDecided(Context &ctx, events::Ino parent,
-                             std::string_view name,
-                             events::LookupOutcome outcome, events::Ino child) {
-  }
+  virtual void LookupDecided(Context &ctx, Ino parent, std::string_view name,
+                             LookupOutcome outcome, Ino child) {}
 
   // ResolveName's probe of `name` read what it holds (ProbeChild, right
   // after its openat and statx: the read; the identity cannot change after
   // it). Model: ResolveProbe (the fill snapshot and the probe).
-  virtual void ResolveProbed(Context &ctx, events::Ino parent,
-                             std::string_view name,
-                             const events::Probe &probe) {}
+  virtual void ResolveProbed(Context &ctx, Ino parent, std::string_view name,
+                             const NameProbe &probe) {}
 
   // ResolveName's transaction committed: the name was recorded iff
-  // `recorded` (cache::CanFill of `parent`). `snapshot` is the fill
+  // `recorded` (CanFill of `parent`). `snapshot` is the fill
   // snapshot (FillSnapshot::seq). Model: ResolveCommit.
-  virtual void ResolveCommitted(Context &ctx, events::Ino parent,
-                                std::string_view name, uint64_t snapshot,
-                                bool recorded) {}
+  virtual void ResolveCommitted(Context &ctx, Ino parent, std::string_view name,
+                                uint64_t snapshot, bool recorded) {}
 
   // Inside a listing's or a resolve's transaction (RecordChild): the row of
   // `child`, an entry of `dir`, was upserted (inserted iff `created`; then
@@ -533,56 +523,55 @@ class ProtocolEvents {
   // not open for writing). PopulateCommitted or ResolveCommitted follows
   // once the transaction committed. Model: a whole getattr fill of `child`
   // (and, for an inserted row, FLCommit's FillMarks).
-  virtual void ChildRowRecorded(Context &ctx, events::Ino dir,
-                                events::Ino child, bool filled, bool created) {}
+  virtual void ChildRowRecorded(Context &ctx, Ino dir, Ino child, bool filled,
+                                bool created) {}
 
   // PopulateDirectory took its fill snapshot and the directory's epoch;
   // its reads (getdents64, then a probe of every name) follow. Model: where
   // PopulateRead takes place (see PopulateRead below).
-  virtual void PopulateStarted(Context &ctx, events::Ino dir) {}
+  virtual void PopulateStarted(Context &ctx, Ino dir) {}
 
   // PopulateDirectory's phase A read the whole listing (getdents64 and the
   // probe of every name). Model: PopulateRead, at PopulateStarted: the
   // model reads the listing in one step, the code over several syscalls, at
   // which other requests may run (formal/README.md, "Trace validation").
-  virtual void PopulateRead(Context &ctx, events::Ino dir,
-                            events::ListingFn listing) {}
+  virtual void PopulateRead(Context &ctx, Ino dir, ListingFn listing) {}
 
   // PopulateDirectory's phase B committed; the listing was recorded iff
   // `recorded`. Model: PopulateCommit.
-  virtual void PopulateCommitted(Context &ctx, events::Ino dir,
-                                 uint64_t snapshot, bool recorded) {}
+  virtual void PopulateCommitted(Context &ctx, Ino dir, uint64_t snapshot,
+                                 bool recorded) {}
 
   // DirCacheFS::ListCached checked whether `dir`'s listing can be served
-  // (cache::IsDirComplete); if `complete`, the listing it serves was taken
+  // (IsDirComplete); if `complete`, the listing it serves was taken
   // right after. Model: ReaddirStep (or the Arrive of a readdir).
-  virtual void ListChecked(Context &ctx, events::Ino dir, bool complete) {}
+  virtual void ListChecked(Context &ctx, Ino dir, bool complete) {}
 
   // A refresh's statx of `id` returned, or (row F1513) a mutation's
   // phase-3 statx, with the mutation in flight (backing::ReadPhase3Attrs);
-  // `bad` if one of its times is no time (cache::StatxTimesAreTimes is
+  // `bad` if one of its times is no time (StatxTimesAreTimes is
   // false), which nothing records. Model: GetattrStat, ReaddirplusStat,
   // CreateDirStat, UnlinkDirStat, RenameDirStat, AttrChangeDirStat (rdBad).
-  virtual void AttrsStatted(Context &ctx, events::Ino id, bool bad) {}
+  virtual void AttrsStatted(Context &ctx, Ino id, bool bad) {}
 
   // backing::FillAttrs committed; the attributes were recorded iff
   // `recorded` (CanFill). Model: GetattrFill, ReaddirplusFill.
-  virtual void AttrsFilled(Context &ctx, events::Ino id, bool recorded) {}
+  virtual void AttrsFilled(Context &ctx, Ino id, bool recorded) {}
 
   // backing::RecordPhase3Attrs wrote `id`'s attributes (a WriteAttrs the
   // mutation owned), inside its mutation's phase-3 transaction, reported
   // there as AttrsFilled is on the listing and resolve paths (the btime
   // note's section 3.5). Model: Refresh.
-  virtual void AttrsWritten(Context &ctx, events::Ino id) {}
+  virtual void AttrsWritten(Context &ctx, Ino id) {}
 
   // backing::ParentOf(dir) took the fill snapshot for the parent row it is
   // about to record (no model step: where the whole getattr's snapshot is).
-  virtual void ParentLookupStarted(Context &ctx, events::Ino dir) {}
+  virtual void ParentLookupStarted(Context &ctx, Ino dir) {}
   // backing::ParentOf(dir) recorded the parent row `parent` from the backing
   // filesystem, its attributes as current iff `filled` (the code's own
   // decision). `snapshot` is its fill snapshot. Model: a whole getattr
   // fill of that directory.
-  virtual void ParentRecorded(Context &ctx, events::Ino dir, events::Ino parent,
+  virtual void ParentRecorded(Context &ctx, Ino dir, Ino parent,
                               uint64_t snapshot, bool filled) {}
 
   // backing::InitRoot recorded the root's identity and attributes (fresh,
@@ -593,10 +582,10 @@ class ProtocolEvents {
 
   // --- Mutations ------------------------------------------------------
 
-  // cache::BeginMutation committed phase 1 for `ids` (with a WAL fsync iff
+  // BeginMutation committed phase 1 for `ids` (with a WAL fsync iff
   // `synced`) and registered the mutation. Model: the create's Arrive
   // (C1From), UnlinkPhase1, RenamePhase1 (each: the BeginMutation branch).
-  virtual void MutationBegun(Context &ctx, events::IdsFn ids, bool synced) {}
+  virtual void MutationBegun(Context &ctx, IdsFn ids, bool synced) {}
 
   // The phase-2 syscall of the request's mutation is about to be issued
   // (no model step: a recorder checks that phase 1 has begun).
@@ -609,35 +598,33 @@ class ProtocolEvents {
 
   // RecordNewChild probed the created name (right after its openat and
   // statx, or the openat's ENOENT). Model: CreateProbe.
-  virtual void NewChildProbed(Context &ctx, events::Ino parent,
-                              std::string_view name,
-                              const events::Probe &probe) {}
+  virtual void NewChildProbed(Context &ctx, Ino parent, std::string_view name,
+                              const NameProbe &probe) {}
 
-  // cache::Mutation::End, about to change the guards: `owns(id)` is what
+  // Mutation::End, about to change the guards: `owns(id)` is what
   // Mutation::Owns says now (what the phase 3 just committed went by). No
   // model step of its own; MutationEnded follows.
-  virtual void MutationEnding(Context &ctx, events::IdsFn ids,
-                              absl::FunctionRef<bool(events::Ino)> owns) {}
-  // cache::Mutation::End changed the guards: the mutation of `ids` is no
+  virtual void MutationEnding(Context &ctx, IdsFn ids,
+                              absl::FunctionRef<bool(Ino)> owns) {}
+  // Mutation::End changed the guards: the mutation of `ids` is no
   // longer in flight. Model: CreatePhase3, UnlinkPhase3, RenamePhase3
   // (commit, End and the refresh's snapshot), or CreateFailed,
   // UnlinkFailed, RenameFailed.
-  virtual void MutationEnded(Context &ctx, events::IdsFn ids) {}
+  virtual void MutationEnded(Context &ctx, IdsFn ids) {}
 
   // RemoveChild or Rename resolved the (source) name: `found` or not
   // (ENOENT). Model: UnlinkPhase1's ENOENT branch, RenameResolveDst.
-  virtual void NameResolved(Context &ctx, events::Ino parent,
-                            std::string_view name, bool found) {}
+  virtual void NameResolved(Context &ctx, Ino parent, std::string_view name,
+                            bool found) {}
 
   // DirCacheFS::ReresolveAfterFailure is about to resolve `name` again.
   // Model: RenameFailed2 for a rename's destination; nothing otherwise.
-  virtual void Reresolve(Context &ctx, events::Ino parent,
-                         std::string_view name) {}
+  virtual void Reresolve(Context &ctx, Ino parent, std::string_view name) {}
 
-  // cache::EndWrites: the writes through `id`'s writable opens ended (a
+  // EndWrites: the writes through `id`'s writable opens ended (a
   // guard event, like Mutation::End). Not modelled (writable opens are a
   // file's, see formal/README.md); recorded so a trace shows it.
-  virtual void WritesEnded(Context &ctx, events::Ino id) {}
+  virtual void WritesEnded(Context &ctx, Ino id) {}
 
   // --- Files: the revalidation model (formal/reval.tla) --------------
   //
@@ -652,13 +639,12 @@ class ProtocolEvents {
   // (OK: the open was granted; Open refuses with EPERM where the backing
   // file's flags do). `shared`: a shared backing fd existed when it began;
   // `after`: the shared backing fd now. Model: OpenF.
-  virtual void FileOpened(Context &ctx, events::Ino id, int flags, bool shared,
-                          const absl::Status &status,
-                          const events::SharedFd &after) {}
+  virtual void FileOpened(Context &ctx, Ino id, int flags, bool shared,
+                          const absl::Status &status, const SharedFd &after) {}
   // DirCacheFS::Release of an open of `id` (one that may write iff
   // `writable`) ended; `after`: the shared backing fd now. Model: ReleaseF.
-  virtual void FileReleased(Context &ctx, events::Ino id, bool writable,
-                            const events::SharedFd &after) {}
+  virtual void FileReleased(Context &ctx, Ino id, bool writable,
+                            const SharedFd &after) {}
 
   // --- Nodeids: the lifetime model (formal/lifetime.tla) ------------
   //
@@ -668,14 +654,13 @@ class ProtocolEvents {
   // changes them. A recorder projects these onto one trace per nodeid.
 
   // DirCacheFS (or, for kProbed, backing::Startup) finished `step` of
-  // nodeid `id` (see events::LifetimeStep; `arg` is the step's), right
+  // nodeid `id` (see LifetimeStep; `arg` is the step's), right
   // after the code the model's step stands for; `after` reads what dcfs
   // keeps for it now. Model: Lookup, Create, Tmpfile, Link (a kLookup of a
   // LINK), Open, Release, Remove and Settle (kRemoved), Forget,
   // ForgetMulti, and Restart's probe (kProbed).
-  virtual void LifetimeChanged(Context &ctx, events::Ino id,
-                               events::LifetimeStep step, uint64_t arg,
-                               events::LifetimeFn after) {}
+  virtual void LifetimeChanged(Context &ctx, Ino id, LifetimeStep step,
+                               uint64_t arg, LifetimeFn after) {}
   // DirCacheFS::Destroy let go of every nodeid (the kernel sends no
   // FORGETs at unmount). Model: Destroy.
   virtual void Destroyed(Context &ctx) {}
@@ -694,12 +679,12 @@ class ProtocolEvents {
   // (backing::OpenNode), right after the decision and before the row of a
   // stale or mismatched one is forgotten. Model: the resolution an Access
   // or a request takes (Resolve), and IdentTrace.tla's resolve step.
-  virtual void IdentityResolved(Context &ctx, events::Ino id,
-                                const events::IdentityCheck &check) {}
+  virtual void IdentityResolved(Context &ctx, Ino id,
+                                const IdentityCheck &check) {}
 
   // --- Sync points ----------------------------------------------------
 
-  // cache::BeginSync took its snapshot; the syncfs calls follow. Model: a
+  // BeginSync took its snapshot; the syncfs calls follow. Model: a
   // sync request's Arrive (S1From), or StopSync.
   virtual void SyncSnapshotTaken(Context &ctx) {}
   // The syncfs calls are about to be issued (no model step: a recorder
@@ -708,7 +693,7 @@ class ProtocolEvents {
   // Every syncfs returned. Model: nothing (the model's syncfs takes effect
   // at S1, which only allows more crash outcomes).
   virtual void SyncfsDone(Context &ctx) {}
-  // cache::ClearDirty committed. Model: SyncClearDirty, or StopClear.
+  // ClearDirty committed. Model: SyncClearDirty, or StopClear.
   virtual void SyncCleared(Context &ctx) {}
 
   // --- Startup and shutdown -------------------------------------------
@@ -717,7 +702,7 @@ class ProtocolEvents {
   // or the crash, left it). Model: Crash (if the last run did not shut down
   // cleanly) and Restart.
   virtual void RunStarting(Context &ctx) {}
-  // cache::RecoverDirty committed. Model: Recover.
+  // RecoverDirty committed. Model: Recover.
   virtual void Recovered(Context &ctx) {}
   // StartRun's last transaction (clean_shutdown = 0) committed. Model:
   // StartRun.
@@ -741,19 +726,19 @@ class ProtocolEvents {
   // --- Steps the model does not have ---------------------------------
 
   // backing::ReconcileAttrs adopted an out-of-band change of `id`.
-  virtual void OutOfBandChange(Context &ctx, events::Ino id) {}
-  // cache::InvalidateInode/DeleteInode is about to delete `id`'s row,
+  virtual void OutOfBandChange(Context &ctx, Ino id) {}
+  // InvalidateInode/DeleteInode is about to delete `id`'s row,
   // inside its transaction (which may be nested in a caller's): every
   // dentry that points at it will become unknown.
-  virtual void InodeForgetting(Context &ctx, events::Ino id) {}
+  virtual void InodeForgetting(Context &ctx, Ino id) {}
   // ... and deleted it (the caller's transaction, if any, has not
   // committed yet).
-  virtual void InodeForgotten(Context &ctx, events::Ino id) {}
+  virtual void InodeForgotten(Context &ctx, Ino id) {}
 
   // --- The runtime invariant checks' hooks (step 26.2) ------------------
   //
   // dcfs/testonly/invariant_checker.h checks at each; nothing records them.
-  // The hooks that look at DirCacheFS's own state get its events::Bookkeeping
+  // The hooks that look at DirCacheFS's own state get its Bookkeeping
   // view (DirCacheFS::bookkeeping()).
 
   // A syscall that can reach the backing filesystem, or a call into code
@@ -773,15 +758,15 @@ class ProtocolEvents {
   // BATCH_FORGET included. Requests nest when one runs inside another's
   // backing syscall (the forged-request harness does that today,
   // coroutines will).
-  virtual void CheckRequestBegin(Context &ctx, const events::Bookkeeping &fs,
-                                 const events::Request &request) {}
-  virtual void CheckRequestEnd(Context &ctx, const events::Bookkeeping &fs,
-                               const events::Request &request) {}
+  virtual void CheckRequestBegin(Context &ctx, const Bookkeeping &fs,
+                                 const ProtocolRequest &request) {}
+  virtual void CheckRequestEnd(Context &ctx, const Bookkeeping &fs,
+                               const ProtocolRequest &request) {}
 
   // fuse_ops.cc, inside a FORGET's or BATCH_FORGET's frame: the kernel is
   // about to drop `nlookup` of its lookups of nodeid `ino` (before
   // DirCacheFS counts them down).
-  virtual void CheckForgetting(Context &ctx, const events::Bookkeeping &fs,
+  virtual void CheckForgetting(Context &ctx, const Bookkeeping &fs,
                                uint64_t ino, uint64_t nlookup) {}
 
   // backing::StartRun has recovered the dirty set and started the run
@@ -796,11 +781,11 @@ class ProtocolEvents {
   // fuse_ops.cc: DESTROY is about to call DirCacheFS::Destroy, which
   // reconciles and empties the written files, the lookups and the removed
   // records: the last moment the bookkeeping is as the run left it.
-  virtual void CheckDestroying(Context &ctx, const events::Bookkeeping &fs) {}
+  virtual void CheckDestroying(Context &ctx, const Bookkeeping &fs) {}
 
   // fuse_ops.cc: DESTROY's DirCacheFS::Destroy has returned (the kernel
   // holds no nodeid any more).
-  virtual void CheckDestroyed(Context &ctx, const events::Bookkeeping &fs) {}
+  virtual void CheckDestroyed(Context &ctx, const Bookkeeping &fs) {}
 
   // --- Cost counters (step 26.4b) -----------------------------------------
   //
@@ -831,13 +816,11 @@ inline ProtocolEvents &NoProtocolEvents() {
 // Link-time selection: a binary links exactly one.
 ProtocolEvents &MainProtocolEvents();
 
-namespace events {
-
 // RAII frames (see ProtocolEvents' frame methods).
 
 class RequestScope {
  public:
-  RequestScope(ProtocolEvents &ev, Context &ctx, const Request &request)
+  RequestScope(ProtocolEvents &ev, Context &ctx, const ProtocolRequest &request)
       : ev_(ev), ctx_(ctx) {
     ev_.RequestBegin(ctx_, request);
   }
@@ -894,8 +877,6 @@ class Scope {
   void (ProtocolEvents::*end_)(Context &, const absl::Status &);
   absl::Status status_;
 };
-
-}  // namespace events
 }  // namespace dcfs
 
 #endif  // DCFS_PROTOCOL_EVENTS_H_

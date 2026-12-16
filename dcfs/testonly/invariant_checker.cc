@@ -59,22 +59,22 @@ constexpr std::string_view kRemovedRecord = "removed-record";
 constexpr std::string_view kNoPhase1Refusal = "no-phase-1-refusal";
 
 // The directories whose entries `request` changes: its parents.
-std::vector<InodeId> ParentsOf(const events::Request &request) {
+std::vector<InodeId> ParentsOf(const ProtocolRequest &request) {
   auto ino = static_cast<InodeId>(request.ino);
   auto newparent = static_cast<InodeId>(request.newparent);
   switch (request.op) {
-    case events::Op::kMknod:
-    case events::Op::kMkdir:
-    case events::Op::kSymlink:
-    case events::Op::kCreate:
-    case events::Op::kUnlink:
-    case events::Op::kRmdir:
+    case Op::kMknod:
+    case Op::kMkdir:
+    case Op::kSymlink:
+    case Op::kCreate:
+    case Op::kUnlink:
+    case Op::kRmdir:
       return {ino};
-    case events::Op::kRename:
+    case Op::kRename:
       return ino == newparent ? std::vector<InodeId>{ino}
                               : std::vector<InodeId>{ino, newparent};
-    case events::Op::kLink:
-    case events::Op::kLinkTmpfile:
+    case Op::kLink:
+    case Op::kLinkTmpfile:
       return {newparent};
     default:
       return {};
@@ -82,15 +82,14 @@ std::vector<InodeId> ParentsOf(const events::Request &request) {
 }
 
 // Whether no-phase-1-refusal checks the phase 1 of an `op`.
-bool ChecksPhase1(events::Op op) {
-  return op == events::Op::kUnlink || op == events::Op::kRmdir ||
-         op == events::Op::kRename;
+bool ChecksPhase1(Op op) {
+  return op == Op::kUnlink || op == Op::kRmdir || op == Op::kRename;
 }
 
 // A mutation's inodes, sorted, each once.
-std::vector<InodeId> SortedIds(events::IdsFn ids) {
+std::vector<InodeId> SortedIds(IdsFn ids) {
   std::vector<InodeId> out;
-  ids([&](events::Ino id) { out.push_back(static_cast<InodeId>(id)); });
+  ids([&](Ino id) { out.push_back(static_cast<InodeId>(id)); });
   std::ranges::sort(out);
   out.erase(std::ranges::unique(out).begin(), out.end());
   return out;
@@ -225,8 +224,7 @@ absl::Status InFlightAreDirty(Context &ctx) {
 
 }  // namespace
 
-std::string_view OpName(events::Op op) {
-  using events::Op;
+std::string_view OpName(Op op) {
   switch (op) {
     case Op::kOther:
       return "OTHER";
@@ -478,17 +476,16 @@ void InvariantChecker::BackingCall(Context &ctx, std::string_view what,
   if (on_backing_call_) on_backing_call_(site);
 }
 
-const events::Bookkeeping &InvariantChecker::Seen(
-    const events::Bookkeeping &real, std::optional<FakeBookkeeping> &storage) {
+const Bookkeeping &InvariantChecker::Seen(
+    const Bookkeeping &real, std::optional<FakeBookkeeping> &storage) {
   if (!tamper_) return real;
   storage.emplace(FakeBookkeeping::CopyOf(real));
   tamper_(*storage);
   return *storage;
 }
 
-void InvariantChecker::CheckRequestBegin(Context &ctx,
-                                         const events::Bookkeeping &fs,
-                                         const events::Request &request) {
+void InvariantChecker::CheckRequestBegin(Context &ctx, const Bookkeeping &fs,
+                                         const ProtocolRequest &request) {
   Attach(ctx);
   Frame frame{.op = request.op, .nodeid = static_cast<uint64_t>(request.ino)};
   if (request.ino != 0) frame.ids.push_back(request.ino);
@@ -502,17 +499,15 @@ void InvariantChecker::CheckRequestBegin(Context &ctx,
   frames_.push_back(std::move(frame));
 }
 
-void InvariantChecker::CheckRequestEnd(Context &ctx,
-                                       const events::Bookkeeping &fs,
-                                       const events::Request &request) {
+void InvariantChecker::CheckRequestEnd(Context &ctx, const Bookkeeping &fs,
+                                       const ProtocolRequest &request) {
   Attach(ctx);
   std::optional<FakeBookkeeping> tampered;
   FailIfNotOk(CheckChanged(ctx, &Seen(fs, tampered), frames_.back().ids));
   frames_.pop_back();
 }
 
-void InvariantChecker::CheckForgetting(Context &ctx,
-                                       const events::Bookkeeping &fs,
+void InvariantChecker::CheckForgetting(Context &ctx, const Bookkeeping &fs,
                                        uint64_t ino, uint64_t nlookup) {
   Attach(ctx);
   const InodeId id = static_cast<InodeId>(ino);
@@ -534,9 +529,8 @@ void InvariantChecker::CheckForgetting(Context &ctx,
   }
 }
 
-void InvariantChecker::ChildRowRecorded(Context &ctx, events::Ino dir,
-                                        events::Ino child, bool /*filled*/,
-                                        bool created) {
+void InvariantChecker::ChildRowRecorded(Context &ctx, Ino dir, Ino child,
+                                        bool /*filled*/, bool created) {
   if (!created) return;
   Attach(ctx);
   absl::Status status = FillBornDirty(ctx, dir, child);
@@ -572,8 +566,7 @@ absl::Status InvariantChecker::CheckPhase1(const Frame &frame) const {
   return absl::OkStatus();
 }
 
-void InvariantChecker::MutationBegun(Context &ctx, events::IdsFn ids,
-                                     bool /*synced*/) {
+void InvariantChecker::MutationBegun(Context &ctx, IdsFn ids, bool /*synced*/) {
   Attach(ctx);
   std::vector<InodeId> sorted = SortedIds(ids);
   std::vector<InodeId> dirs = EntriesDirs(sorted);
@@ -594,7 +587,7 @@ void InvariantChecker::MutationBegun(Context &ctx, events::IdsFn ids,
       InFlight{.ids = std::move(sorted), .dirs = std::move(dirs)});
 }
 
-void InvariantChecker::MutationEnded(Context &ctx, events::IdsFn ids) {
+void InvariantChecker::MutationEnded(Context &ctx, IdsFn ids) {
   Attach(ctx);
   std::vector<InodeId> sorted = SortedIds(ids);
   // The latest begun of those with these inodes: mutations nest as the
@@ -648,8 +641,7 @@ void InvariantChecker::ForgetReleasedStaleOpens(const Context &ctx) {
   });
 }
 
-void InvariantChecker::CheckDestroying(Context &ctx,
-                                       const events::Bookkeeping &fs) {
+void InvariantChecker::CheckDestroying(Context &ctx, const Bookkeeping &fs) {
   Attach(ctx);
   frames_.push_back(Frame{.label = "DESTROY"});
   std::optional<FakeBookkeeping> tampered;
@@ -659,8 +651,7 @@ void InvariantChecker::CheckDestroying(Context &ctx,
   frames_.pop_back();
 }
 
-void InvariantChecker::CheckDestroyed(Context &ctx,
-                                      const events::Bookkeeping &fs) {
+void InvariantChecker::CheckDestroyed(Context &ctx, const Bookkeeping &fs) {
   Attach(ctx);
   frames_.push_back(Frame{.label = "DESTROY"});
   std::optional<FakeBookkeeping> tampered;
@@ -696,8 +687,7 @@ absl::Status InvariantChecker::CheckBackingCall(Context &ctx) {
   return InFlightAreDirty(ctx);
 }
 
-absl::Status InvariantChecker::CheckChanged(Context &ctx,
-                                            const events::Bookkeeping *fs,
+absl::Status InvariantChecker::CheckChanged(Context &ctx, const Bookkeeping *fs,
                                             std::span<const InodeId> ids) {
   RETURN_IF_ERROR(NoTransaction(ctx, kNoTransactionAtRequestEnd));
   RETURN_IF_ERROR(SeeEveryDirtyDelete(ctx));
@@ -750,13 +740,12 @@ absl::Status InvariantChecker::CheckChanged(Context &ctx,
   return absl::OkStatus();
 }
 
-absl::Status InvariantChecker::CheckAll(Context &ctx,
-                                        const events::Bookkeeping *fs) {
+absl::Status InvariantChecker::CheckAll(Context &ctx, const Bookkeeping *fs) {
   return CheckEverything(ctx, fs, /*destroyed=*/false);
 }
 
 absl::Status InvariantChecker::CheckEverything(Context &ctx,
-                                               const events::Bookkeeping *fs,
+                                               const Bookkeeping *fs,
                                                bool destroyed) {
   RETURN_IF_ERROR(NoTransaction(ctx, kNoTransactionAtRequestEnd));
   RETURN_IF_ERROR(SeeEveryDirtyDelete(ctx));
@@ -846,8 +835,7 @@ absl::Status InvariantChecker::CheckEverything(Context &ctx,
   return absl::OkStatus();
 }
 
-absl::Status InvariantChecker::CheckInode(Context &ctx,
-                                          const events::Bookkeeping *fs,
+absl::Status InvariantChecker::CheckInode(Context &ctx, const Bookkeeping *fs,
                                           InodeId id, bool row_changed) {
   // A row's own columns can only have broken their rules when it changed
   // (the update hook saw it, or the full check reads it); what else needs
@@ -902,7 +890,7 @@ absl::Status InvariantChecker::CheckInode(Context &ctx,
 }
 
 absl::Status InvariantChecker::CheckInodeRow(const Context &ctx,
-                                             const events::Bookkeeping *fs,
+                                             const Bookkeeping *fs,
                                              sqlite3::Statement &row) {
   const InodeId id = row.Column<int64_t>(0);
   const bool valid = row.Column<bool>(1);
@@ -927,8 +915,7 @@ absl::Status InvariantChecker::CheckInodeRow(const Context &ctx,
   // docs/design.md, "Generations": a non-root node's generation is a nonzero
   // 32-bit value.
   constexpr int64_t kMaxFuseGeneration = 0xffffffff;
-  if (id != cache::kRootInode &&
-      (fuse_gen <= 0 || fuse_gen > kMaxFuseGeneration)) {
+  if (id != kRootInode && (fuse_gen <= 0 || fuse_gen > kMaxFuseGeneration)) {
     return Violation(kIdentity, "inode ", id, " has FUSE generation ", fuse_gen,
                      " (only the root's is 0; others are 1 to "
                      "2^32-1)");
@@ -980,7 +967,7 @@ absl::Status InvariantChecker::CheckDentry(
 }
 
 absl::Status InvariantChecker::CheckBookkeeping(
-    const Context &ctx, const events::Bookkeeping &fs,
+    const Context &ctx, const Bookkeeping &fs,
     const absl::flat_hash_set<InodeId> *interest, bool destroyed) {
   // Calls `each` for every id of a collection that is to be looked at: all
   // of them if there are at most `limit` entries (or nothing is of
@@ -1006,9 +993,7 @@ absl::Status InvariantChecker::CheckBookkeeping(
   // lookup-count: a count of 0 is erased (DropLookups), never kept.
   RETURN_IF_ERROR(for_each_id(
       fs.LookupEntries(), 0,
-      [&](auto each) {
-        fs.ForEachLookup([&](events::Ino id, uint64_t) { each(id); });
-      },
+      [&](auto each) { fs.ForEachLookup([&](Ino id, uint64_t) { each(id); }); },
       [&](InodeId id) { return fs.Lookups(id).has_value(); },
       [&](InodeId id) {
         if (fs.Lookups(id).value_or(0) > 0) return absl::OkStatus();
@@ -1026,8 +1011,7 @@ absl::Status InvariantChecker::CheckBookkeeping(
   // its own tests prove it), counted again only by the whole check.
   if (interest == nullptr) {
     size_t holding = 0;
-    fs.ForEachWritten(
-        [&](events::Ino, bool holds) { holding += holds ? 1 : 0; });
+    fs.ForEachWritten([&](Ino, bool holds) { holding += holds ? 1 : 0; });
     if (holding != held) {
       return Violation(kHeldFds, "held_fds_ is ", held, " but ", holding,
                        " entries of written_ hold a descriptor");
@@ -1056,9 +1040,7 @@ absl::Status InvariantChecker::CheckBookkeeping(
   }
   RETURN_IF_ERROR(for_each_id(
       fs.OpenForWriteEntries(), kRecountLimit,
-      [&](auto each) {
-        fs.ForEachOpenForWrite([&](events::Ino id) { each(id); });
-      },
+      [&](auto each) { fs.ForEachOpenForWrite([&](Ino id) { each(id); }); },
       [&](InodeId id) { return fs.IsOpenForWrite(id); },
       [&](InodeId id) {
         // DirCacheFS::Destroy reconciles and empties written_ (no FORGET
@@ -1070,7 +1052,7 @@ absl::Status InvariantChecker::CheckBookkeeping(
                          " is open for writing but not in written_");
       }));
   auto check_shared = [&](InodeId id) -> absl::Status {
-    std::optional<events::Bookkeeping::SharedFile> shared = fs.SharedFileOf(id);
+    std::optional<Bookkeeping::SharedFile> shared = fs.SharedFileOf(id);
     if (!shared.has_value()) return absl::OkStatus();
     if (shared->refs <= 0 || shared->writable_refs < 0 ||
         shared->writable_refs > shared->refs) {
@@ -1086,10 +1068,9 @@ absl::Status InvariantChecker::CheckBookkeeping(
   };
   if (interest == nullptr) {
     absl::Status found;
-    fs.ForEachSharedFile(
-        [&](InodeId id, const events::Bookkeeping::SharedFile &) {
-          if (found.ok()) found = check_shared(id);
-        });
+    fs.ForEachSharedFile([&](InodeId id, const Bookkeeping::SharedFile &) {
+      if (found.ok()) found = check_shared(id);
+    });
     RETURN_IF_ERROR(found);
   } else {
     for (InodeId id : *interest) RETURN_IF_ERROR(check_shared(id));
@@ -1097,8 +1078,7 @@ absl::Status InvariantChecker::CheckBookkeeping(
   return absl::OkStatus();
 }
 
-absl::Status InvariantChecker::CheckRemoved(const events::Bookkeeping &fs,
-                                            InodeId id) {
+absl::Status InvariantChecker::CheckRemoved(const Bookkeeping &fs, InodeId id) {
   if (fs.Lookups(id).value_or(0) == 0) {
     return Violation(kRemovedRecord, "nodeid ", static_cast<uint64_t>(id),
                      " has a removed record but the kernel holds no lookup "
