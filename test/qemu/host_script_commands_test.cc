@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Every command run-qemu.sh and cov-lcov.sh run by name is an applet that
-// //test/qemu:host_tools links (row F1523): their PATH is that directory alone.
-// Read from the text: a line's first word, and the one after | & ; && || ( {
-// $( then do. Not seen: commands built at run time (QEMU_TIMEOUT), $(( )),
-// backticks, the sourced library's commands (its functions are known by
-// name). Read wrongly: a here-document's body (lexed as commands), and a case
-// with unparenthesised patterns inside a $( ) in double quotes (a junk word,
-// a false positive; with (a) patterns it is read). Variables and paths as
-// words are the caller's to declare.
-// Environment: RUN_QEMU, STRACE_LIB, COV_LCOV, DCFS_HOST_TOOLS (APPLETS).
+// Every command a host script runs by name is an applet that
+// //test/qemu:host_tools links (row F1523): its PATH is that directory alone.
+// A missing command is exit 127, which `cmd || true`, `if ! cmd`, `$(cmd)` in a
+// condition and `command -v` swallow, so the text is read: a line's first word
+// and the one after | & ; && || ( { $( then do. Not seen: commands built at
+// run time, $(( )), backticks, a sourced library's commands. Read wrongly: a
+// here-document's body. Variables and paths as words are the caller's. A
+// host_sh_test's script sets PATH from DCFS_HOST_TOOLS first.
+// Environment: HOST_SCRIPTS, HOST_SH_ENTRIES (runfiles paths, space-separated),
+// STRACE_LIB, DCFS_HOST_TOOLS (APPLETS).
 #include <cctype>
 #include <cstddef>
 #include <fstream>
@@ -20,6 +20,7 @@
 #include <vector>
 
 #include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -457,26 +458,80 @@ std::set<std::string> Applets() {
   return names;
 }
 
-TEST(RunQemuCommands, EveryCommandOfTheScriptIsAnApplet) {
-  std::set<std::string> applets = Applets();
-  ASSERT_TRUE(applets.contains("awk"));
-  // The script sources the budget library, whose functions it then calls.
-  EXPECT_THAT(
-      UnknownCommands(ReadFile(TestEnvironmentValue("RUN_QEMU")), applets,
-                      Functions(ReadFile(TestEnvironmentValue("STRACE_LIB")))),
-      IsEmpty());
+std::vector<std::string> PathsOf(std::string_view variable) {
+  return absl::StrSplit(TestEnvironmentValue(variable), ' ', absl::SkipEmpty());
 }
 
-// What run-qemu.sh runs by path under its PATH: cov-lcov.sh (a shell script),
-// and the guests' tools, the LLVM tools and the flight checks (binaries).
-TEST(RunQemuCommands, EveryCommandOfTheCoverageScriptIsAnApplet) {
-  EXPECT_THAT(
-      UnknownCommands(ReadFile(TestEnvironmentValue("COV_LCOV")), Applets()),
-      IsEmpty());
+std::string BaseName(std::string_view path) {
+  return std::string(path.substr(path.rfind('/') + 1));
+}
+
+// The functions a script gets from a library it sources: run-qemu.sh's
+// budget library, a guest library whose other commands run in guests.
+std::set<std::string> SourcedFunctions(const std::string &script) {
+  if (BaseName(script) != "run-qemu.sh") return {};
+  return Functions(ReadFile(TestEnvironmentValue("STRACE_LIB")));
+}
+
+// The code lines of a script, without blank lines and comments.
+std::vector<std::string_view> CodeLines(std::string_view script) {
+  std::vector<std::string_view> lines;
+  for (std::string_view line : absl::StrSplit(script, '\n')) {
+    if (!line.empty() && line[0] != '#') lines.push_back(line);
+  }
+  return lines;
+}
+
+constexpr std::string_view kRequireTools =
+    ": \"${DCFS_HOST_TOOLS:?is required}\"";
+constexpr std::string_view kSetPath =
+    "PATH=$(cd \"${DCFS_HOST_TOOLS%/*}\" && pwd)";
+
+// Whether the first statements of `script` are, after an optional `set`, the
+// two lines that make PATH the directory of the declared tools.
+bool SetsPathFirst(std::string_view script) {
+  std::vector<std::string_view> lines = CodeLines(script);
+  size_t at = !lines.empty() && absl::StartsWith(lines[0], "set -") ? 1 : 0;
+  return lines.size() >= at + 2 && lines[at] == kRequireTools &&
+         lines[at + 1] == kSetPath;
+}
+
+// Every host script, run-qemu.sh, its library and cov-lcov.sh included.
+TEST(HostScriptCommands, EveryCommandOfEveryScriptIsAnApplet) {
+  std::set<std::string> applets = Applets();
+  ASSERT_TRUE(applets.contains("awk"));
+  std::vector<std::string> scripts = PathsOf("HOST_SCRIPTS");
+  ASSERT_THAT(scripts, testing::Contains(testing::EndsWith("/run-qemu.sh")));
+  for (const std::string &path : scripts) {
+    // run-qemu.sh sources the budget library, whose functions it then calls.
+    EXPECT_THAT(
+        UnknownCommands(ReadFile(path), applets, SourcedFunctions(path)),
+        IsEmpty())
+        << path;
+  }
+}
+
+TEST(HostScriptCommands, EveryHostShellTestSetsItsPathFirst) {
+  std::vector<std::string> entries = PathsOf("HOST_SH_ENTRIES");
+  ASSERT_FALSE(entries.empty());
+  for (const std::string &path : entries) {
+    EXPECT_TRUE(SetsPathFirst(ReadFile(path))) << path;
+  }
+}
+
+TEST(HostScriptCommands, ThePathLineMustComeBeforeAnyCommand) {
+  std::string line = absl::StrCat(kRequireTools, "\n", kSetPath, "\n");
+  EXPECT_TRUE(SetsPathFirst(absl::StrCat("# c\n\nset -eu\n", line, "cat x\n")));
+  EXPECT_TRUE(SetsPathFirst(line));
+  EXPECT_FALSE(SetsPathFirst(absl::StrCat("set -eu\ncat x\n", line)));
+  EXPECT_FALSE(SetsPathFirst(absl::StrCat(kRequireTools, "\ncat x\n")));
+  EXPECT_FALSE(SetsPathFirst(absl::StrCat(kSetPath, "\n", kRequireTools)));
+  EXPECT_FALSE(SetsPathFirst("set -eu\n"));
+  EXPECT_FALSE(SetsPathFirst(""));
 }
 
 // The reading finds a command a script adds, wherever it stands.
-TEST(RunQemuCommands, FindsACommandWhereverItStands) {
+TEST(HostScriptCommands, FindsACommandWhereverItStands) {
   std::set<std::string> applets = {"cat", "grep"};
   EXPECT_THAT(UnknownCommands("foo a b\n", applets), ElementsAre("foo"));
   EXPECT_THAT(UnknownCommands("cat x | foo\n", applets), ElementsAre("foo"));
@@ -530,7 +585,7 @@ TEST(RunQemuCommands, FindsACommandWhereverItStands) {
 }
 
 // ... and passes what is not a command.
-TEST(RunQemuCommands, PassesWhatIsNotACommandWord) {
+TEST(HostScriptCommands, PassesWhatIsNotACommandWord) {
   std::set<std::string> applets = {"cat", "grep"};
   EXPECT_THAT(
       UnknownCommands("# foo\ncat 'foo bar | foo'\ngrep -q foo \"$x\"\n"

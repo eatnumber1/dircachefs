@@ -2177,6 +2177,7 @@ filegroup(
     name = "all_build_files",
     testonly = True,
     srcs = TREE_BUILD_FILES,
+    visibility = ["//test/qemu:__pkg__"],  # host_sh_structure_test
 )
 
 filegroup(
@@ -2285,6 +2286,37 @@ genquery(
     expression = "tests(set(%s))" % " ".join(TEST_ROOTS),
     opts = ["--output=label"],
     scope = TEST_ROOTS,
+)
+
+# The sh_tests of the tree that are not host_sh_tests (test/qemu/host_sh.bzl,
+# which tags its tests) and do not run scripts/run-qemu.sh, which sets its own
+# PATH, and the scripts of those that are host_sh_tests, for
+# //test/qemu:host_sh_structure_test.
+genquery(
+    name = "untagged_sh_tests",
+    expression = ("kind('sh_test rule', tests(set(%s))) except " +
+                  "attr(tags, 'dcfs-host-sh', tests(set(%s))) except " +
+                  "attr(srcs, 'scripts/run-qemu\\.sh', tests(set(%s)))") % (
+        " ".join(TEST_ROOTS),
+        " ".join(TEST_ROOTS),
+        " ".join(TEST_ROOTS),
+    ),
+    opts = ["--output=label"],
+    scope = TEST_ROOTS,
+    visibility = ["//test/qemu:__pkg__"],
+)
+
+genquery(
+    name = "host_sh_scripts",
+    expression = "labels(srcs, attr(tags, 'dcfs-host-sh', tests(set(%s))))" % (
+        " ".join(TEST_ROOTS)
+    ),
+    opts = [
+        "--noimplicit_deps",
+        "--output=label",
+    ],
+    scope = TEST_ROOTS,
+    visibility = ["//test/qemu:__pkg__"],
 )
 
 # The manual guest tests and what they link, as test_graph has the others

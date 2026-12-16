@@ -5,6 +5,7 @@ load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
@@ -14,6 +15,13 @@ load(":trixie_packages.bzl", "TRIXIE_GUEST", "TRIXIE_HOST", "TRIXIE_PYTHON", "TR
 load(":trixie.bzl", "HOST_TOOL_PROGRAMS", "PYTHON_PATH", "trixie_host_tools", "trixie_python_tool")
 
 tree_files()
+
+# The scripts of host_sh_test targets and the scripts they run: read by
+# //test/qemu:host_script_commands_test.
+exports_files(
+    ["scripts/ownership_test.sh"],
+    visibility = ["//test/qemu:__pkg__"],
+)
 
 # Phase 4, part c (docs/plan/phases/04-pinned-host-tools.md): the Debian
 # NFS-test rootfs image, built by Bazel from packages rules_distroless
@@ -212,7 +220,7 @@ sh_test(
 # spot-checks root:root on a few paths, /bin/mount's setuid bit and the ext4
 # features the checked-in mke2fs.conf asks for; rootfs_invariant_test (below)
 # checks every path against the tar.
-sh_test(
+host_sh_test(
     name = "ownership_test",
     size = "small",
     srcs = ["scripts/ownership_test.sh"],

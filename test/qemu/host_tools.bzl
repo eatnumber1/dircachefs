@@ -1,13 +1,15 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""The commands scripts/run-qemu.sh runs on the host: one directory of them.
+"""The commands the host scripts run: one directory of them.
 
 Each name is a link to the declared static busybox (@alpine_busybox), which
-runs the applet its argv[0] names. run-qemu.sh sets PATH to this directory
-alone, so no command comes from the machine that runs the test.
+runs the applet its argv[0] names. run-qemu.sh and the host_sh_test scripts
+(host_sh.bzl) set PATH to this directory alone, so no command comes from the
+machine that runs the test.
 """
 
-# The commands run-qemu.sh, and cov-lcov.sh which it runs, run by name.
-# //test/qemu:run_qemu_commands_test fails when either names another.
+# The commands the host scripts run by name (run-qemu.sh, cov-lcov.sh,
+# the host_sh_test scripts).
+# //test/qemu:host_script_commands_test fails when a host script names another.
 HOST_TOOL_APPLETS = [
     "awk",
     "basename",

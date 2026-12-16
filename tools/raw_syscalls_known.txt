@@ -16,6 +16,7 @@ test/qemu/flight_check_main.cc 2
 test/qemu/guest_margin_test.cc 2
 test/qemu/gzip_unpacked_size_main.cc 2
 test/qemu/harness_waits_test.cc 26
+test/qemu/host_script_commands_test.cc 1
 test/qemu/idle_helpers_test.cc 4
 test/qemu/ltp_locks_initramfs_test.cc 2
 test/qemu/make_scripts_archive.cc 2
@@ -25,7 +26,6 @@ test/qemu/pressure_probe_test.cc 13
 test/qemu/pynfs_shards_test.cc 2
 test/qemu/run_qemu_accel_test.cc 2
 test/qemu/run_qemu_archives_test.cc 5
-test/qemu/run_qemu_commands_test.cc 1
 test/qemu/run_qemu_disks_test.cc 2
 test/qemu/run_qemu_fake.h 20
 test/qemu/run_qemu_limit_test.cc 10
