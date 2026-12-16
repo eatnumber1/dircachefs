@@ -3438,8 +3438,8 @@ absl::StatusOr<std::optional<std::vector<std::string>>> RefreshedXattrNames(
 
 // Whether the backing filesystem `id` is on lists its trusted.* names to
 // `caller`: kAnyone for a caller that ListsTrustedXattrs, else the rule of
-// that filesystem's type (a submount's may differ from the source's), from
-// its row in the cache: two cache reads, no backing call.
+// that filesystem's type (the source's, now that no other filesystem is
+// served), from its row in the cache: two cache reads, no backing call.
 absl::StatusOr<TrustedNamesListedTo> TrustedNamesListedToCaller(
     Context &ctx, const Credentials &caller, InodeId id) {
   if (ListsTrustedXattrs(caller)) return TrustedNamesListedTo::kAnyone;

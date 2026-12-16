@@ -736,16 +736,15 @@ absl::StatusOr<ChildRecord> ProbeObject(const FileDescriptor &fd,
 }
 
 // Logs that `name` under `dir` is refused because it is a subvolume
-// boundary -- see amendment 12 in the plan and the README's
-// Limitations: dcfs requires one backing filesystem below SOURCE, since
-// one st_dev is what makes backing inode numbers (st_ino, shown to users
-// unchanged) unambiguous. No de-duplication: once `dir` is fully populated
-// and the refusal is persisted (see PopulateDirectory/SetRefused),
-// a later lookup answers straight from the cache without ever calling this
-// again, so in practice this logs at most once per (dir, name) per
-// populate of `dir` -- which itself only happens again if something marks
-// `dir` incomplete (e.g. an out-of-band change; see ReconcileAttrs), a rare
-// enough event that re-logging then is fine.
+// boundary -- see the README's Limitations: a subvolume has an st_dev of
+// its own, and one st_dev is what makes backing inode numbers (st_ino,
+// shown to users unchanged) unambiguous. No de-duplication: once `dir` is
+// fully populated and the refusal is persisted (see
+// PopulateDirectory/SetRefused), a later lookup answers straight from the
+// cache without ever calling this again, so in practice this logs at most
+// once per (dir, name) per populate of `dir` -- which itself only happens
+// again if something marks `dir` incomplete (e.g. an out-of-band change; see
+// ReconcileAttrs), a rare enough event that re-logging then is fine.
 void LogRefusedBoundary(InodeId dir, std::string_view name) {
   LOG(ERROR) << "refusing to cache " << EscapeBytes(name) << " under inode "
              << dir
@@ -2349,8 +2348,9 @@ absl::StatusOr<InodeId> ParentOf(Context &ctx, const FillSnapshot &snapshot,
                    Statx(up_fd, "", AT_EMPTY_PATH, kAttrMask));
   RETURN_IF_ERROR(
       RefuseReservedIno(stx, absl::StrCat("the parent of directory ", dir)));
-  // Submounts are refused, so ".." is on `dir`'s filesystem; `dir` is not
-  // the root, so ".." is at most the root.
+  // The clone holds no mount below SOURCE, and a subvolume is a stub that is
+  // never entered, so ".." is on `dir`'s filesystem; `dir` is not the root,
+  // so ".." is at most the root.
   ASSIGN_OR_RETURN(CachedAttr root_attr, GetAttr(ctx, kRootInode));
   if (root_attr.device == device && root_attr.backing_ino == stx.stx_ino) {
     return kRootInode;
@@ -3160,23 +3160,18 @@ absl::Status FsyncDirFd(const FileDescriptor &fd, bool datasync) {
 
 absl::Status StartupPurge(Context &ctx) {
   // Every non-source row left in the filesystems table is purged
-  // unconditionally. Since amendment 12, ProbeChild/PopulateDirectory never
-  // add one (a subvolume boundary is refused, not cached --
-  // see LogRefusedBoundary/SetRefused), so any row found here can
-  // only be left over from a database built before that change, back when
-  // such a boundary was cached like any other filesystem. Nothing recorded
-  // there is ever
-  // legitimate to keep any more, regardless of whether it happens to still
-  // be mounted where it was found -- amendment 12 forbids serving cached
-  // content across a filesystem boundary at all -- so this no longer
-  // re-probes each one (CheckFilesystem, which used to do that, is gone);
-  // it just forgets it, the same way an unmounted or replaced filesystem
-  // used to be forgotten. (In the common case there is nothing to do here:
-  // dcfs reads through a clone of SOURCE's mount with no mounts below it
-  // (CloneSource), so a fresh database's filesystems table holds only the
-  // source row.) Each purge can cascade to filesystems that
-  // were mounted beneath the one just purged, so the list is re-read after
-  // every purge.
+  // unconditionally. Nothing writes one: ProbeChild/PopulateDirectory refuse
+  // a subvolume boundary rather than cache it (LogRefusedBoundary,
+  // SetRefused), the clone has no mount below it (CloneSource), and
+  // AddFilesystem has no caller outside tests; a database of an older schema
+  // starts fresh (Migrate). So the table of a cache this build made holds
+  // only the source row and this finds nothing; it is kept, with
+  // AddFilesystem and PurgeFilesystem, until a reviewed change deletes them.
+  // Serving cached content across a filesystem boundary is not done at all,
+  // so a row found would be forgotten whether or not its filesystem is still
+  // mounted where it was found, without a re-probe. Each purge can cascade
+  // to filesystems that were mounted beneath the one just purged, so the
+  // list is re-read after every purge.
   bool purged = true;
   while (purged) {
     purged = false;

@@ -1012,6 +1012,18 @@ without opening by inode number.
 
 ### Why submounts are refused
 
+**History, with what replaced it.** dcfs refused a mount below SOURCE until
+row F1346's slice S4b (2026-12-15; russ: "I think we can remove all of that,
+including the mount rejection."). Since slice S4a dcfs reads the backing
+only through a private, non-recursive clone of SOURCE's mount, which holds
+no mount below SOURCE, so a directory a mount covers is served as the
+directory it covers and nothing is refused at the start or at runtime: see
+[Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source).
+The reasoning below is still why one filesystem is one `st_dev`, and so why a
+btrfs subvolume, which is in the clone, is a stub. What it describes of the
+refusal (`MountsBelow`, `RefuseMountsBelow`, `IsBoundary`'s mount id and the
+`refused` dentries of mounts) is gone.
+
 A FUSE mount is one superblock with one `st_dev`. dcfs shows backing inode
 numbers as `st_ino`, and inode numbers are only unique within one
 filesystem: every ext4 root directory is inode 2, for example. If dcfs
@@ -1022,7 +1034,7 @@ GNU `find`'s loop detection (which was observed to refuse to descend
 across such a boundary over NFS). Offsetting or remapping inode numbers
 would break the promise that `st_ino` is the backing inode number.
 
-So (amendment 12 of the plan):
+So, until slice S4b (amendment 12 of the plan):
 
 - At startup, before mounting, `MountsBelow()` (`dcfs/mounts_below.h`)
   reads `/proc/self/mountinfo` and dcfs refuses to start if any mount
@@ -1046,15 +1058,31 @@ So (amendment 12 of the plan):
 - **Trees need a mount order.** Mount order (parents first) and unmount order
   (children first, `umount -R`) are the administrator's, expressed by fstab
   order or, under systemd, by the path-prefix dependencies of mount units.
-  dcfs serves a directory of the caller's namespace and so meets real mounts
-  below it: it refuses, as above. The plan's stub records for the submounts
-  present at start (which only the removed clone form needed, step 15.9) and
-  the rest of step 15.4 are not built; the only stubs today are the runtime
-  ones.
+  dcfs served a directory of the caller's namespace and so met real mounts
+  below it: it refused, as above. Now it serves the clone, and the
+  administrator binds over the dcfs mount: a mount over a name of dcfs
+  costs dcfs no request and keeps dcfs's own mount busy
+  (`test/qemu/guest/deployment_test.cc`). The plan's stub records for the
+  submounts present at start (which only the removed clone form needed, step
+  15.9) and the rest of step 15.4 were not built.
 
 ### Boundary stubs
 
-Step 23.5 (Phase 15's decision 3, pulled forward): a refused name is shown
+**History.** This is the design of the stubs before row F1346's slice S5a
+(2026-12-15): a stub's nodeid was a counter in the cache (`last_stub_id`),
+its row was written by `SetRefused` in the `stubs` table, and a boundary
+could be a mount as well as a subvolume. Today only a btrfs subvolume (and a
+snapshot's placeholder of a nested one) is a stub, its identity is derived
+from the subvolume, and the `stubs` table, `cache_state.last_stub_id`
+and the high-water mark `SetRefused` kept are gone (`SetRefused` writes the
+dentry and a `subvolumes` row): see
+[Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source),
+which says what holds now. What stays as it was: the range at or above 2^63
+for nodeids, `RefuseStub`'s refusals inside a stub (`ENOTSUP`, `EBUSY`,
+`EXDEV`, `ENOTTY`), and the compat `getdents`'s `EOVERFLOW`. The rest of this
+section is the older design, kept for its reasons.
+
+Step 23.5 (Phase 15's decision 3, pulled forward): a refused name was shown
 as a stub directory, so that it appears in listings and can serve as a
 mount point for another instance, while nothing behind it is cached or
 served.
@@ -1121,35 +1149,140 @@ served.
 
 The machinery for several filesystems is kept rather than deleted: device
 ids in every row, the `filesystems` table, `MountFds` keyed by device id,
-`IsBoundary`, and `StartupPurge`, which today only forgets
-`filesystems` rows left by databases built before submounts were refused.
+`IsBoundary` (now a different `st_dev` alone: a subvolume), and
+`StartupPurge`. Nothing writes a non-source `filesystems` row any more
+(`AddFilesystem` has no caller outside tests), and a cache of an older schema
+starts fresh, so `StartupPurge` has nothing to forget in a cache this build
+made. It, `AddFilesystem` and `PurgeFilesystem` remain, with their tests,
+until a reviewed change deletes them.
 
-### Subvolumes and the clone of SOURCE (planned, not built)
+### Subvolumes and the clone of SOURCE
 
-Row F1346 replaces the boundary stubs; its model is built
-(`formal/ident.tla`, `formal/README.md`, "The identity model"), the code
-is not. dcfs will read the backing only through a private, non-recursive
-clone of SOURCE's mount (`open_tree` with `OPEN_TREE_CLONE` and no
-`AT_RECURSIVE`, then `mount_setattr` to make it private), so no mount
-below SOURCE is in it and a directory another filesystem covers is served
-as itself. A btrfs subvolume below SOURCE gets an identity derived from
-it and stored nowhere: nodeid 2^63 plus its tree id, generation 32 bits
-of a hash of its uuid, never 0 (russ, 2026-12-04, "Yes to using the UUID
-hash"), and a tree id at or above 2^63 refused with `ENOTSUP`. The stubs
-table and `cache_state.last_stub_id` go, with no migration: dcfs has not
-shipped (russ, 2026-12-10, "We haven't shipped dcfs yet, so schema
-migrations are not yet necessary."), so a cache of the old schema starts
-fresh.
+Row F1346, built in slices S4a to S5d (2026-12-15 and -16; the plan is
+`docs/plan/notes/clone-of-source-plan-2026-12-15.md`; the model is
+`formal/ident.tla` and `formal/subvol_pins.tla`, `formal/README.md`, "The
+identity model"). It replaced the mount refusal and the boundary stubs above.
 
-The clone is another mount and does not keep SOURCE's own mount busy.
-dcfs will also hold a descriptor on SOURCE as opened in the caller's
-mount namespace (russ, 2026-12-10: "Keep it. Hold a descriptor on the
-original mount."), so unmounting SOURCE while dcfs runs still fails with
-`EBUSY` (`fs/namespace.c:do_umount`, Linux v6.18), as README.md says, and
-the unmount order above (children first, dcfs before the mounts it
-requires) still guards the disk. The model checks it as
-`SourceBusyWhileServing` (`MC_ident_mounts.cfg`;
-`known_bugs/ident_source_not_held` is the clone alone).
+**The clone.** `backing::CloneSource` (`dcfs/clone_source.h`) makes, before
+the daemon serves, a private, non-recursive clone of SOURCE's mount
+(`open_tree` with `OPEN_TREE_CLONE` and no `AT_RECURSIVE`) rooted at SOURCE,
+and every backing call goes through its root. It makes the clone in a mount
+namespace of its own, whose mounts it made private (`MS_REC | MS_PRIVATE`),
+so no mount made outside reaches the clone on any kernel (russ, 2026-12-15,
+"Clone in a private namespace"; `kernel_facts_clone_test`), finds SOURCE
+again there by the path `/proc/self/fd` shows for the descriptor it opened,
+and returns to the caller's namespace, root and working directory; failing
+to return is the start's error, so dcfs never serves from the private
+namespace (`HostMountsKept`). The clone is in no namespace anyone sees, so it
+is not in `/proc/self/mountinfo`: the checks that read mountinfo
+(`ForcedReadOnly`, `BackingStackDepth`) run on the descriptor opened on
+SOURCE's own mount (`HeldSourceMount`), never on the clone. The start refuses
+a SOURCE whose path names another directory, or another mount of it with
+other per-mount flags (its whole `statvfs` `f_flag` differs), by then. The
+other mount with the same flags that an idmapped bind of SOURCE over itself
+is, made at that moment, is not told apart: a known, accepted race (russ,
+2026-12-15: "Just let the race exist, but add a test to show that the race is
+present"; `ACloneOfAnIdmappedBindOverTheSourceIsAccepted`).
+
+**What the clone shows.** A mount below SOURCE is not in it, so its covered
+directory is served as itself (the model's `cview`), and a file made through
+the clone there lands in the covered directory (`kernel_facts_clone_test`, C8).
+`rmdir`, `rename` and `unlink` of a name the host has a mount on fail with
+`EBUSY`, because dcfs is back in the host's namespace when it makes them
+(C6). The clone takes SOURCE's per-mount flags as they are when it is made
+(C7): a later bind remount of that mount does not reach it, a remount of the
+filesystem itself does (russ, 2026-12-15: "Accept and document"), and the
+access-time policy (`Context::atime`) is read from the clone once, at the
+start. The clone is another mount and does not keep SOURCE's own mount busy.
+dcfs also holds a descriptor on SOURCE as opened in the caller's mount
+namespace (russ, 2026-12-10: "Keep it. Hold a descriptor on the original
+mount."), so unmounting SOURCE while dcfs runs still fails with `EBUSY`
+(`fs/namespace.c:do_umount`, Linux v6.18), as README.md says, and the unmount
+order above (children first, dcfs before the mounts it requires) still
+guards the disk. The model checks it as `SourceBusyWhileServing`
+(`MC_ident_mounts.cfg`; `known_bugs/ident_source_not_held` is the clone
+alone).
+
+**A subvolume's identity** is derived from it and stored nowhere
+(`DeriveSubvolumeIdentity`, `dcfs/subvolume.h`): nodeid 2^63 plus its tree id,
+generation the XOR of the four little-endian 32-bit words of its uuid
+(`BTRFS_IOC_GET_SUBVOL_INFO`), never 0 (0 maps to 1; russ, 2026-12-04, "Yes
+to using the UUID hash"). A tree id of 2^62 or more is refused with
+`ENOTSUP`, so that subvolume nodeids stay below 2^63 + 2^62, where a
+snapshot's placeholder takes its own (below). A derived identity is the same
+after a restart and after a cache wipe. It differs from the native
+filesystem's on both numbers: btrfs's `getdents` gives the tree id as `d_ino`
+and the root's `st_ino` is 256 (B2, `kernel_facts_btrfs_subvol_test`), dcfs
+gives 2^63 plus the tree id for both. The cache still has a `refused` dentry
+and a `subvolumes` row for each stub name (see the schema), which a request
+that names the stub by its nodeid is answered from; the `stubs` table, its
+counter `cache_state.last_stub_id` and the high-water mark `SetRefused` kept are gone,
+with no migration: dcfs has not shipped (russ, 2026-12-10, "We haven't shipped
+dcfs yet, so schema migrations are not yet necessary."), so a cache of an
+older schema starts fresh (`Migrate`, with a WARNING).
+
+**Attributes are live.** Writes inside a subvolume never pass through dcfs
+(it refuses them; the administrator's bind of the subvolume carries them), so
+the row's attributes, from the probe, would go stale. dcfs pins each subvolume
+root it has looked up with a held `O_PATH` descriptor and answers GETATTR,
+LOOKUP and the READDIRPLUS entry of the stub from a `statx` of it, with an
+attribute timeout of 0 (`DirCacheFS::StubEntry`, `PinnedRootStat`; russ,
+2026-12-15, "Yes. Option 2."; model `formal/subvol_pins.tla`: `AttrsLive`).
+Before each reply its handle is reopened through the clone
+(`backing::CheckPinLive`), which reads no disk; a subvolume deleted or
+replaced at its name is `ESTALE` and the name unknown (russ: "Check on each
+stat, accept residue"). A pin goes at the last FORGET, at DESTROY, when a
+reply did not reach the kernel, when the check finds it dead, and when its row
+is gone. The accepted residue: a pin of a deleted subvolume that no request
+touches stays until the kernel's last FORGET or a listing that drops its row.
+Calls on a pinned root are left out of the cost counter.
+
+**The handle** of a stub at nodeid 2^63 + T decodes from T alone
+(`backing::FindSubvolume`): the btrfs handle of tree T's root (type `0x4d`,
+objectid 256, generation 0), opened on the clone, then one `..`. It is
+`ESTALE` when the subvolume is deleted (B7), and refused when the root is on
+SOURCE's own device (SOURCE itself, or above it), when `..` is `ENOENT`
+(outside the clone, B5) and when the parent is on another device (nested in
+another subvolume): the `OnlySourceDecoded` check, which is dcfs's own because
+`open_by_handle_at` on a clone opens a subvolume outside it. Any other
+failure is returned as it is: it is no evidence that the subvolume is gone.
+A subvolume whose root item an older kernel wrote has no uuid of its own:
+btrfs draws a random one at each mount until it writes the item back, so its
+handles are `ESTALE` after a remount, never another object's (russ,
+2026-12-04, "Yes"; `formal/README.md`, `OldRootItems`).
+
+**A snapshot's placeholder.** A snapshot of a subvolume that holds a nested
+subvolume shows an empty directory, inode 2, where it was (B9; its handle
+does not decode). dcfs serves it as a stub with a nodeid of its own from
+2^63 + 2^62 up, from `cache_state.last_placeholder_id`, and a random
+generation drawn with its row, so that a wiped cache does not make its handle
+the other placeholder's. Its attributes are made as btrfs makes them at each
+lookup (`fs/btrfs/inode.c:new_simple_dir`; `DirCacheFS::PlaceholderAttr`):
+mode 0755, one link, owner and access time those of its parent as dcfs serves
+them (an access time that is no time as replied), change and modification
+time the time of the lookup, and no birth time, with no backing call. The
+instance is kept while the kernel holds the nodeid, as btrfs keeps a held
+one, and the entry timeout is 0, so each walk looks the name up again.
+FUSE keeps an unused dentry with a zero timeout unless `delete_stale`, which
+only virtiofs sets (`fs/fuse/dir.c:fuse_dentry_settime`), so a LOOKUP is the
+only sign of a new walk, and the bounded gap is that a walk of a name the
+kernel holds makes a new instance where btrfs finds the held one, so a held
+descriptor then follows it (russ, 2026-12-16: "Maybe synthesize snapshot
+placeholders from the parent in the same way btrfs does?").
+
+**Refused inside, and `rmdir`.** Everything inside a stub is refused as
+[Boundary stubs](#boundary-stubs) says (`ENOTSUP`, `EXDEV` for a rename of
+the stub). `rmdir` of a stub is `EBUSY`, stricter than btrfs, where it
+deletes an empty subvolume (B8, `kernel_facts_btrfs_subvol_test`).
+
+**Creating and deleting a subvolume through dcfs** is not forwarded:
+`BTRFS_IOC_SUBVOL_CREATE` and `BTRFS_IOC_SNAP_DESTROY` are not in the ioctls
+dcfs forwards, so dcfs answers `ENOTTY` (russ, 2026-12-15, chose to forward
+them; 2026-12-16: "Let's defer creating and deleting subvolumes to later";
+row F1545). A subvolume made on the backing in a directory dcfs has not
+listed is seen at the next probe (`ASubvolumeMadeWhileRunningIsSeen`); in a
+directory it has listed, it is an out-of-band change, unseen until the cache
+is wiped. One deleted on the backing is gone at the next stat.
 
 ### How kernel submount support would plug in (not built)
 
@@ -1169,18 +1302,22 @@ forget the ones that are not. The comment at `LogRefusedBoundary()` in
 
 ## The schema
 
-`dcfs/schema.sql` is the full definition, schema version 7. All tables are
+`dcfs/schema.sql` is the full definition, schema version 8. All tables are
 `STRICT`. `Migrate()` (`dcfs/migrate.cc`) creates a fresh database in one
-transaction, or upgrades an older one (one version step at a time) to
-version 7 in one transaction, and refuses versions it does not understand.
-The step to version 4 adds the `stubs` table; a version 3 cache's refused
-dentries, which have no stub, become unknown and are probed again. The step
-to version 5 adds `cache_state.last_stub_id` (a stub's nodeid is never handed
-out again) and the partial index `inodes_unlinked`. The step to version 6
-adds `dirty.atime_only`: a row that stands for an access time only and does
-not drive sync points. The step to version 7 makes an unknown birth time NULL
-in `inodes` and `stubs` (rebuilt with nullable `btime_*`) where a version 6
-cache stored 0,0: each 0,0 pair becomes NULL, and every other pair is kept.
+transaction, keeps one of this version, and refuses a version newer than the
+build's. A cache of an older version is not upgraded: dcfs keeps no
+migrations before it ships (russ, 2026-12-10), so every table goes and the
+database is created again for the source, in one transaction, with a WARNING
+(and `sync_owed` set if the old run did not end cleanly, so the start syncs
+the backing once before serving). The history, for reading an old cache
+(`kSchemaVersion` in `dcfs/migrate.h`): version 4 added the `stubs` table;
+version 5 `cache_state.last_stub_id` (a stub's nodeid is never handed out
+again) and the partial index `inodes_unlinked`; version 6 `dirty.atime_only`:
+a row that stands for an access time only and does not drive sync points;
+version 7 made an unknown birth time NULL in `inodes` and `stubs` (rebuilt
+with nullable `btime_*`); version 8 replaced `stubs` with `subvolumes` (a
+nodeid derived from the tree id, not handed out), `last_stub_id` with
+`cache_state.last_placeholder_id`, and added `cache_state.sync_owed`.
 
 ### `cache_state`: one row of cache-wide state
 
@@ -1191,7 +1328,12 @@ cache stored 0,0: each 0,0 pair becomes NULL, and every other pair is kept.
 | `source_device_id` | `DeviceId::Serialize()` of the source filesystem, written once at creation. |
 | `clean_shutdown` | 1 after a clean shutdown (backing synced, dirty set empty, WAL checkpointed); set to 0, durably, at every start. 0 at the next start means the last run crashed. |
 | `boot_id` | `/proc/sys/kernel/random/boot_id` at the last start, so that recovery can log whether the machine rebooted (a kernel crash or power loss) or only the daemon died. |
-| `last_stub_id` | The highest boundary stub nodeid ever handed out (NULL before the first): the next stub's is the one above, so none is handed out twice ([Boundary stubs](#boundary-stubs)). |
+| `sync_owed` | 1 when this cache replaced an older one that did not end cleanly (or held dirty rows): the start syncs the backing once before serving, then clears it. |
+| `last_placeholder_id` | The highest nodeid ever handed to a snapshot's placeholder of a nested subvolume (NULL before the first): the next one's is the one above, so none is handed out twice, even after one went ([Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source)). A wipe resets it and a power loss may roll it back: the new row's random generation keeps an old handle of the nodeid stale. |
+
+History: until version 8 this table had `last_stub_id`, the highest boundary
+stub nodeid ever handed out ([Boundary stubs](#boundary-stubs)). A subvolume's
+nodeid is derived from its tree id now, and needs no counter.
 
 Access goes through typed accessors in `dcfs/migrate.h`.
 
@@ -1204,7 +1346,8 @@ Access goes through typed accessors in `dcfs/migrate.h`.
 | `parent_inode` | The directory containing the filesystem's mount point; NULL for the source. Deleting that inode cascades to this row. |
 | `boundary_name` | The mount point's name in that directory; NULL for the source. |
 
-Today it only ever holds the source.
+Today it only ever holds the source: nothing writes another row (see the end of
+[Boundary stubs](#boundary-stubs)).
 
 ### `inodes`: one row per backing object
 
@@ -1236,10 +1379,11 @@ Unique on `(device_id, backing_ino, backing_gen)`.
 - `absent`: the name is known not to exist (a negative entry).
 - `unknown`: nothing is known (for example, phase 1 of a mutation that is
   about to change it, or the object it named was invalidated).
-- `refused`: the name exists but is a mount point or subvolume boundary
-  that dcfs will not cache behind. Never reported absent; served as its
-  stub directory (its `stubs` row; see
-  [Boundary stubs](#boundary-stubs)).
+- `refused`: the name exists but is a btrfs subvolume (or a snapshot's
+  placeholder of one) that dcfs will not cache behind. Never reported absent;
+  served as its stub directory (its `subvolumes` row; see
+  [Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source)).
+  Until version 8 a mount point was one too.
 
 A name with **no** row is absent if its directory's `children_complete` is
 set, and unknown otherwise. The table is an ordinary rowid table on
@@ -1290,21 +1434,25 @@ A listing can be served from the cache only if the directory is complete
 **and** none of its rows is `unknown` (`IsDirComplete`): a listing
 must neither include nor silently omit a name whose state is unknown.
 
-### `stubs`
+### `subvolumes`
 
 | Column | Meaning |
 |---|---|
-| `id` | The stub's nodeid: at or above 2^63, so negative as a SQLite integer. |
-| `parent`, `name` | The `refused` dentry it stands for (unique). Deleting the parent cascades. |
-| `fuse_gen` | Random, nonzero. |
-| `mode`, ..., `ctime_*` | The boundary root's attributes, from the last probe. |
+| `parent`, `name` | The `refused` dentry it stands for (its primary key). Deleting the parent cascades. |
+| `id` | The stub's nodeid, negative as a SQLite integer: 2^63 plus the subvolume's tree id, derived and not handed out (not unique: a subvolume moved behind dcfs's back is at its old name until that is relisted); a placeholder's is its own, from 2^63 + 2^62 up (`cache_state.last_placeholder_id`). Indexed by `subvolumes_id`. |
+| `fuse_gen` | Nonzero: derived from the subvolume's uuid; a placeholder's is random, drawn with its row. |
+| `mode`, ..., `ctime_*` | The subvolume root's attributes from the last probe. A reply uses the pinned root's `statx` instead (a placeholder's are made as btrfs makes them), and a READDIR reads only the type here. |
 | `btime_*` | Its birth time, both NULL when the backing reported none. |
 
 A row exists while its dentry is `refused`, or `unknown` since it was
-(`SetRefused` and the triggers `dentries_unrefused` and
-`dentries_refused_deleted`); `cache_state.last_stub_id` is the highest id
-ever handed out. See
-[Boundary stubs](#boundary-stubs).
+(`cache::SetRefused` writes both, and the triggers `dentries_unrefused` and
+`dentries_refused_deleted` delete it when the dentry is recorded present or
+absent, or deleted). See
+[Subvolumes and the clone of SOURCE](#subvolumes-and-the-clone-of-source).
+
+History: until version 8 this was the `stubs` table, whose `id` was handed out
+from `cache_state.last_stub_id`, with a random `fuse_gen`, for a mount point
+as well. See [Boundary stubs](#boundary-stubs).
 
 ### `symlinks`
 
@@ -4207,10 +4355,12 @@ fork):
 1. `umask(0)`, logging set up (`WARNING` and above to standard error until
    the syslog sink replaces it), the open-file limit raised.
 2. Open the backing tree (`openat` on SOURCE directly in place in the
-   caller's namespace) with the start checks: nothing mounted below SOURCE, no
-   superblock that went read-only by itself (see "A filesystem that went
-   read-only by itself"). After this the daemon holds the tree by
-   descriptor only.
+   caller's namespace), hold that descriptor on SOURCE's own mount, and make
+   the clone of it (`backing::CloneSource`, "Subvolumes and the clone of
+   SOURCE"), with the start checks: no superblock that went read-only by
+   itself (see "A filesystem that went read-only by itself"), run on the held
+   mount. A mount below SOURCE is no check: the clone does not hold it. After
+   this the daemon holds the tree by descriptor only: the clone's root.
 3. Cache database directory: create it mode 0700 if it does not exist; warn
    (but still start) if an existing one is group- or world-accessible. The
    cache holds metadata as sensitive as SOURCE's -- every cached name,
@@ -4244,9 +4394,9 @@ fork):
    on btrfs -- see "Device ids" above), filesystem type,
    inode number and generation.
 7. `Migrate()`: create the schema and seed the `cache_state` row, the
-   source's `filesystems` row and the root row, or upgrade an older
-   schema (a schema newer than the build is refused), then check that the
-   root row exists.
+   source's `filesystems` row and the root row, or start a cache of an older
+   schema fresh in the same way (a schema newer than the build is refused),
+   then check that the root row exists.
 8. Refuse a database built for a different filesystem
    (`source_device_id`), or for a different directory on the same one (the
    root row's inode number, generation and handle).
@@ -4255,10 +4405,10 @@ fork):
    `clean_shutdown = 0` and the boot id.
 10. `backing::InitRoot`: refresh the root row's handle and attributes and
     register the source descriptor as the source filesystem's mount fd.
-11. `backing::StartupPurge`: forget any non-source `filesystems` row (left
-    by databases built before submounts were refused). The plan said this
-    would go with `--source`; it stays until the cache path and instance
-    identity (step 15.3) decide what a database may be reused for.
+11. `backing::StartupPurge`: forget any non-source `filesystems` row. Nothing
+    writes one any more and an older cache starts fresh, so it finds none (see
+    the end of "Boundary stubs"). The plan said this would go with
+    `--source`; it stays until a reviewed change deletes it.
 12. Mount FUSE with `default_permissions` and `allow_other` (always: "Why
     `allow_other` is always on"), plus `dcfs.fuse_opt`, `fsname`,
     `subtype=dcfs` and `ro` if `dcfs.ro`;
@@ -4643,8 +4793,10 @@ database. "Zero sectors" below means the backing device's read counter in
 | `boot_test` | The guest environment works: dcfs and helpers are present, disks mount. |
 | `mount_dcfs_test` | The `mount.dcfs` wrapper, run as mount(8) runs it, on an ext4 disk: the tree is served (the FUSE source is the spec as written, unmount stops dcfs, a SIGKILLed dcfs releases the superblock); the option split (`ro` and `dcfs.ro`, unknown `dcfs.` options mount nothing and say why, native options refused, libmount's own accepted); remount changes only the dcfs mount and ignores native options with a warning; daemonization (returns when dcfs serves, stdio on `/dev/null`, session leader, cwd `/`, syslog follows the threshold, a late failure is the exit status 32, `dcfs.foreground` stays and logs to stderr); a directory opened in place, also over the same path; relative paths; a file mounted below SOURCE refused; non-root refused with the reason; `mount.fuse.dcfs`; `umount.fuse.dcfs` and `umount.fuse` (step 15.6b: unmounts as `umount -i`, waits for the daemon of a dcfs mount whose superblock the unmount ended (fusectl says so), which is made slow to exit with a dm-delay backing device: a mount of the same instance right after it works, a crashed daemon's mount unmounts and mounts again, one of two bind copies, `umount -r` on a busy mount and a copy in another mount namespace return at once with the daemon alive, the last copy's unmount waits, `-l` detaches without waiting, with fusectl not mounted nothing waits, a busy mount fails with umount's own status, usage errors are 1, a mount that is not dcfs's is just unmounted), and `fsck.dcfs` (step 15.5: a garbage cache is reported by `-n` and deleted by `-y`, a held database is reported and left, usage errors; a source directory has no device to check, and no backing checker runs). It runs under busybox's `mount`, which runs no `mount.<type>` helpers, so step 15.6 runs the util-linux path. |
 | `crashed_daemon_test` | The umount helper with real daemons (step 26.46): for a SIGKILLed daemon it returns only once the cache database is free (the moment of a dying daemon with one lock released and the database's still held, made to last with `pidfd_getfd(2)` copies of its descriptors: deterministic, idle or loaded); a healthy unmount writes nothing without `-v`; `-v` says what it does in lines with no log prefix; it does not wait for another daemon of the same database that took it after a kill; a cache database under the mount being unmounted does not keep the mount busy. |
-| `readonly_test` | Read-only operations are served from the cache with backing inode numbers; a warm metadata pass reads zero sectors, also after a restart; startup refuses a mount below `SOURCE`, and a boundary that appears at runtime is refused rather than cached (a stub). |
-| `subvolume_test` | A btrfs subvolume below the source is a stub directory: listed, a directory with the subvolume root's mode, owner and times, inode number 2^63 plus its tree id (`d_ino` agrees) and a FUSE generation from its uuid; `ENOTSUP` for everything inside (logged once per stub), `EXDEV` for renaming the stub, `EBUSY` for removing it, nothing reaching either side; the same identity after a restart and after the cache is wiped; a snapshot's placeholder of a nested subvolume is a stub too, its attributes made from its parent's at each lookup as btrfs makes them, field for field, with no backing call, and kept while it is held; subvolumes made and deleted in the host while dcfs runs. Cold and warm. |
+| `readonly_test` | Read-only operations are served from the cache with backing inode numbers; a warm metadata pass reads zero sectors, also after a restart; a filesystem mounted below `SOURCE` after dcfs started is not seen: the directory it covers is listed, written and logged no ERROR. |
+| `subvolume_test` | A btrfs subvolume below the source is a stub directory: listed, a directory with the subvolume root's mode, owner and times, inode number 2^63 plus its tree id (`d_ino` agrees; the native filesystem's differ) and a FUSE generation from its uuid; `ENOTSUP` for everything inside (logged once per stub), `EXDEV` for renaming the stub, `EBUSY` for removing it, nothing reaching either side; the same identity after a restart and after the cache is wiped; a snapshot's placeholder of a nested subvolume is a stub too, its attributes made from its parent's at each lookup as btrfs makes them, field for field, with no backing call, and kept while it is held; handles that decode from the tree id after a restart and a wipe and are stale for a deleted, replaced, moved-out, nested or SOURCE subvolume; a write inside seen at the next stat and a deleted subvolume gone at the next stat (live attributes); subvolumes made and deleted in the host while dcfs runs (one made in a directory already listed is the out-of-band change F1545 covers). Cold and warm. |
+| `deployment_test` | An administrator's layout over dcfs: a filesystem mounted below `SOURCE` before the start, or after dcfs listed the name, is served as the covered directory; its mount bound over that name of the dcfs mount costs no request, nor does anything under it; a walk of the cached tree after the kernel's caches are dropped makes no backing call; `umount` of dcfs under the bind is `EBUSY`, and unmounting the bind and then dcfs ends with status 0 and a clean shutdown. ext4, xfs and btrfs. |
+| `kernel_facts_clone_test`, `kernel_facts_btrfs_subvol_test` | The kernel's behaviour the clone of SOURCE and the subvolume identity rest on (`docs/plan/notes/clone-of-source-plan-2026-12-15.md`, C1 to C8 and B1 to B9), pinned on a real kernel: what a non-recursive clone shows, that a private namespace keeps host mounts out of it, that a descriptor on SOURCE keeps its mount busy and the clone alone does not, the mount flags the clone takes, `EBUSY` on removing a host mount point, a subvolume's `st_ino`, `d_ino`, handle and `GET_SUBVOL_INFO`, deletion, nesting and a snapshot's placeholder. Manual (`manual` tag), run by the kernel-facts suites of the CI job. |
 | `passthrough_test` | File contents go through passthrough: reads match, move the backing read counter, and cost the daemon almost no CPU for 64 MiB; opens do not leak descriptors; all of it survives a restart. |
 | `lifecycle_test` | Option validation, a bad SOURCE, a database for another filesystem refused, `dcfs.fuse_opt`, clean `SIGTERM` shutdown (exit 0, unmounted, WAL checkpointed), mounting over the source, restarting against a used database. |
 | `handles_test` | NFS-style handles via `name_to_handle_at`/`open_by_handle_at`: generation 0 for the root and nonzero and stable otherwise; handles survive a restart; a doctored generation, a recycled inode number and a wiped database each give `ESTALE`; no handle can be made behind a boundary, and the stub's own handle decodes to the stub. |

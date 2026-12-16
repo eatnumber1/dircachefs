@@ -385,18 +385,38 @@ error.
 
 ### The bind form and the native bind recipe
 
-SOURCE is a directory: dcfs **opens it in place**, in
-the caller's mount namespace, and serves what it finds. Nothing is captured or
-cloned. What that means:
+SOURCE is a directory: dcfs **opens it in place**, in the caller's mount
+namespace, and holds that descriptor while it runs. It then reads and writes
+the backing tree through a **private, non-recursive clone** of the mount that
+holds SOURCE, rooted at SOURCE (`open_tree` with `OPEN_TREE_CLONE`, made in a
+mount namespace of its own whose mounts are private, which dcfs leaves again
+before it serves: `dcfs/clone_source.h`). The clone is in no namespace you can
+see, so it is not in `/proc/self/mountinfo`. What that means:
 
 - The mount that holds SOURCE belongs to the administrator and stays where it
   is: reachable at its path, and **busy** while dcfs runs (`umount` of it fails
-  with `EBUSY`; dcfs holds a descriptor on it), which also guards the disk from
-  being unmounted under the daemon. It can be remounted with its own options
-  (`mount -o remount,ro /srv/media`: dcfs sees the filesystem go read-only).
-- A mount made below SOURCE after dcfs started is a **boundary**, shown as an
-  empty stub (see [Instances, trees and boundaries](#instances-trees-and-boundaries));
-  one that is there at the start is refused.
+  with `EBUSY`, because dcfs holds the descriptor it opened; the clone alone
+  would not keep it busy), which also guards the disk from being unmounted
+  under the daemon. A remount of the filesystem itself, as
+  `mount -o remount,ro /srv/media` does, reaches the clone: dcfs's writes then
+  fail with `EROFS`. A bind remount of that one mount does not: see "Mount
+  flags" below.
+- A mount below SOURCE, made before dcfs started or after, is **not in the
+  clone**: dcfs serves the directory it covers, as its own directory of the
+  filesystem. See "What a mount below SOURCE does" in
+  [Instances, trees and boundaries](#instances-trees-and-boundaries).
+- **Mount flags** are SOURCE's mount's, as they are when dcfs starts: `ro`,
+  `nosuid`, `nodev`, `noexec`, `noatime` or `relatime`, `nosymfollow`, and the
+  rest of the per-mount ones. dcfs reads its access-time policy from the clone
+  once, at the start. A later bind remount of SOURCE's mount (to read-only,
+  or to `noatime`) changes that mount alone and dcfs does not see it; stop
+  dcfs and start it again. A remount of the filesystem itself, which changes
+  its superblock (`mount -o remount,ro` without `bind`), applies to the clone
+  at once
+  (`test/qemu/guest/kernel_facts_clone_test.cc`:
+  `TheCloneHasTheSourcesMountFlagsAtCloneTime`,
+  `ABindRemountOfTheSourceDoesNotReachTheClone`,
+  `ASuperblockRemountReadOnlyReachesTheClone`).
 - `dcfs.ro` makes the dcfs mount read-only at the FUSE layer only. The backing
   directory is not made read-only: remount its mount for that.
 - Native mount options (`ro`, `noatime`, ...) are refused: dcfs makes no mount
@@ -479,15 +499,46 @@ parent must be mounted before the child (an earlier fstab line does that for
 `mount -a`; systemd orders mount units by path) and `umount -R /data` unmounts
 the child first.
 
-dcfs serves a directory of the caller's mount namespace, so a filesystem
-mounted below SOURCE would put two filesystems under one `st_dev`. dcfs refuses
-to start in that case, whether the mount is a directory or a file, and the error
-names the mount points found: unmount them, or choose a SOURCE below them.
+**What a mount below SOURCE does.** dcfs serves a non-recursive clone of
+SOURCE's mount (see [The bind form](#the-bind-form-and-the-native-bind-recipe)),
+so a mount below SOURCE is not in what it serves, whether it was made before
+dcfs started or after, and whether it is on a directory or on a file: dcfs
+shows the directory or file the mount **covers**, as a name of SOURCE's own
+filesystem, and starts without complaint. Three consequences:
 
-A mount or btrfs subvolume that appears below SOURCE after dcfs started is
-a **boundary**: dcfs shows it as an empty stub directory, usable as a mount
-point, logs an ERROR once for it, and answers anything inside it with
-`ENOTSUP` (rename or link across it with `EXDEV`). See
+- Two filesystems never share one `st_dev` in a dcfs mount, so the
+  `(st_dev, st_ino)` pairs `tar`, `rsync` and `cp -a` rely on stay unique.
+- A file made through dcfs at such a name goes into the covered directory. The
+  host does not see it at the mount point's path while its mount is there,
+  and sees it once the mount is gone (`kernel_facts_clone_test`:
+  `AFileMadeThroughTheCloneLandsInTheCoveredDirectory`).
+- `rmdir`, `rename` and `unlink` of a name the host has a mount on fail with
+  `EBUSY`, as they do on the native filesystem (`kernel_facts_clone_test`:
+  `AHostMountBlocksRmdirRenameAndUnlinkThroughTheClone`).
+
+The administrator builds the hierarchy over dcfs, not inside it: mount
+(or bind-mount) what should appear at a name on that name of the dcfs mount,
+in an fstab line after dcfs's, as the tree above does. Requests below that
+mount never reach dcfs, `umount` of dcfs while the bind is over it fails
+with `EBUSY`, and unmounting the bind first, then dcfs, ends with status 0
+and a clean shutdown record (`test/qemu/guest/deployment_test.cc`, on ext4,
+xfs and btrfs).
+
+**What a btrfs subvolume below SOURCE does.** A subvolume is not a mount, so
+it is in the clone, and dcfs treats it as a **boundary** (a stub): it is
+listed, can be looked up and `stat`ed, and is a mount point for what the
+administrator binds over it, but nothing inside it is served. dcfs logs an
+ERROR once for it, when it first lists the directory that holds it (not when
+a warm cache already has the listing; `subvolume_test`: `RefusedInside`).
+Everything about a subvolume's identity is derived from it, never stored (so
+the identity is the same across restarts and after the cache is wiped): the
+inode number is 2^63 plus its tree id, and the NFS generation 32 bits of a
+hash of its uuid. The native filesystem differs on both numbers: its `getdents`
+reports the tree id as `d_ino` and its root's `st_ino` is 256
+(`kernel_facts_btrfs_subvol_test`:
+`TheParentListsASubvolumeWithItsTreeIdAsDIno`,
+`ASubvolumeRootIsInode256OnADeviceOfItsOwn`), and dcfs shows 2^63 plus the
+tree id for both. The details, and what it costs, are in
 [Limitations](#limitations).
 
 ### Running under systemd
@@ -788,9 +839,10 @@ sudo mount -a      # or per instance, parents first
 `/sbin/fsck.dcfs` (and `/sbin/umount.fuse`, if you chose it) are symbolic links to the
 binary (see [Building](#building)) and need no change. Unmounting shuts the
 daemon down cleanly (see "Shutdown, crashes and restarts"), so the cache is
-kept; a new version upgrades the database's schema at its first start, and
-refuses a database whose schema is newer than it knows (after a downgrade,
-delete the database). Exported instances need `sudo exportfs
+kept; a version with a newer schema than the database's starts a cold cache
+in its place (dcfs keeps no migrations before it ships; a WARNING says so),
+and one refuses a database whose schema is newer than it knows (after a
+downgrade, delete the database). Exported instances need `sudo exportfs
 -f` afterwards (see "Exporting over NFS"). Programs using the mount have to
 be stopped, or the unmount fails with `EBUSY`.
 
@@ -836,8 +888,12 @@ common reasons:
   directory ...`: the database belongs to another filesystem or directory
   (wrong `dcfs.cache_db`, or the source was replaced); delete it only if the
   new source is the intended one.
-- `dcfs does not yet support filesystems mounted below SOURCE`: unmount them
-  or choose another SOURCE.
+- `... is not the directory dcfs opened as SOURCE`, and
+  `... is another mount of SOURCE ...` (naming the flags): SOURCE's path was
+  replaced, or a bind of it with other mount flags was made over it, between
+  dcfs opening it and making its clone. Start dcfs again once SOURCE is as
+  you want it. (A mount below SOURCE is no longer a reason to refuse: see
+  [Instances, trees and boundaries](#instances-trees-and-boundaries).)
 - `... is on a filesystem whose superblock is read-only under a read-write
   mount`: the filesystem went read-only after an error; unmount, check and
   mount it again.
@@ -904,7 +960,7 @@ tests) in `bazel-testlogs/<package>/<target>/test.outputs/serial.log`.
 
 - **Unit tests** (`dcfs/*_test.cc`, Bazel macro `qemu_cc_test`): the
   SQLite wrapper, schema migration, the metadata cache, the backing layer,
-  file handles, filesystem identity, the submount check, the syscall
+  file handles, filesystem identity, the clone of SOURCE, the syscall
   wrappers (including fault injection through link-time wrappers), and
   status and errno handling. Tests that need real filesystem semantics get
   a scratch ext4 disk.
@@ -1488,43 +1544,90 @@ recovery protocol, concurrency, and the test strategy.
   evicts them. This is a deliberate decision: sending invalidations safely
   needs a separate notifier thread, and out-of-band changes are
   unsupported anyway.
-- **No filesystems mounted below the source, and no btrfs subvolumes.**
-  All objects in a FUSE mount share one `st_dev`, and dcfs shows backing
-  inode numbers as `st_ino`, so two filesystems could produce colliding
-  `(st_dev, st_ino)` pairs and confuse hard-link detection in `tar`,
-  `rsync` and `cp -a`. dcfs refuses to start if anything is mounted below
-  SOURCE, checked against `/proc/self/mountinfo` -- which, because a
-  btrfs subvolume is not a separate mount, cannot catch a subvolume that
-  already exists under SOURCE before dcfs starts: this is a real gap,
-  not an oversight, and there is no way to detect it at startup short of
-  walking the whole tree first (which dcfs deliberately never does: it lists a
-  directory only when a request needs it, `docs/design.md`, "Population
-  policy"). What dcfs *does* catch, for a subvolume exactly as
-  for a real mount, is the boundary appearing at runtime -- a new mount, or
-  a btrfs subvolume (pre-existing or freshly created), the first time dcfs
-  lists the directory it lives in: logged as an error and shown as an
-  empty **stub directory** with the boundary root's mode, owner and times
-  as of the last time dcfs probed the name (they are not refreshed when the
-  other filesystem's root changes through its own mount, until the
-  directory is listed again) and an inode number of 2^63 plus the
-  subvolume's tree id (a range no backing inode number may use; dcfs
-  refuses, with `ENOTSUP`, any object whose backing inode number is in
-  it). A 32-bit program built without large-file support cannot list a
-  directory that holds a stub: the kernel's compat `getdents` returns
-  `EOVERFLOW` for its inode number (`fs/readdir.c:524`, Linux v7.3-rc7). The
-  stub can be looked up, `stat`ed and used as a mount point; anything inside
-  it (listing it, looking up, creating, opening) fails with `ENOTSUP`, logged
-  once per stub, removing it with `EBUSY` (as a mount point), and renaming it
-  with `EXDEV`. A link or rename *into* a stub fails with `ENOTSUP` rather
-  than `EXDEV`, because the kernel looks the target name up in the stub first.
-  The stub's inode number and NFS generation (from the subvolume's uuid) are
-  derived from the subvolume, not stored, so they are the same across
-  restarts, relistings and a cache wipe. Its NFS handle still stops working
-  after a cache wipe.
-  Mount another dcfs (or the native filesystem) on the stub to reach what
-  is behind it (`subvolume_test` covers btrfs subvolumes). Kernel support
-  for FUSE submounts (`FUSE_ATTR_SUBMOUNT`, today used only by virtiofs)
-  would allow lifting this.
+- **A mount below the source is not served, and a btrfs subvolume is a
+  stub.** dcfs reads the backing through a non-recursive clone of SOURCE's
+  mount, so a mount below SOURCE shows the directory it covers, never the
+  mounted filesystem (see [Instances, trees and
+  boundaries](#instances-trees-and-boundaries)): bind the filesystem you want
+  over that name of the dcfs mount. The clone is made at the start from what
+  SOURCE's mount is then, which has two limits.
+  - Its per-mount flags are SOURCE's as they are at the start. A later bind
+    remount of SOURCE's mount (`mount -o remount,bind,ro`, `noatime`) is not
+    seen, and neither is the access-time policy it sets (a remount of the
+    filesystem itself is).
+  - A bind of SOURCE over itself with an idmapped mount (`mount_setattr` with
+    `MOUNT_ATTR_IDMAP`), made after dcfs opened SOURCE and before it made
+    the clone, is not noticed: dcfs then serves the mapped owners that the
+    mount it holds does not show. A bind with other mount flags is noticed and
+    refuses the start. russ accepted the race (2026-12-15: "Just let the race
+    exist, but add a test to show that the race is present"); the test is
+    `dcfs/backing_test.cc`: `ACloneOfAnIdmappedBindOverTheSourceIsAccepted`.
+
+  A btrfs subvolume is not a mount, so it is in the clone, and all objects
+  of a FUSE mount share one `st_dev`: so dcfs shows it as a **stub**, an
+  empty directory that is a mount point for what you bind over it, and
+  serves nothing behind it. This is what a stub is, as the code makes it:
+  - **Identity.** The inode number (`st_ino` and `d_ino`) is 2^63 plus the
+    subvolume's tree id; the NFS generation is 32 bits of a hash of its
+    uuid, never 0. Both are derived from the subvolume, stored nowhere, so
+    they are the same across restarts, relistings and a cache wipe, and an NFS
+    handle of a subvolume still works after a wipe. The native filesystem
+    differs: its `getdents` gives the tree id as `d_ino` and the root's
+    `st_ino` is 256 (`kernel_facts_btrfs_subvol_test`), so on dcfs both
+    numbers differ from the native filesystem's. dcfs refuses with `ENOTSUP`
+    a subvolume whose tree id is 2^62 or more, and any object whose backing
+    inode number is 2^63 or more. A 32-bit program built without large-file
+    support cannot list a directory that holds a stub: the kernel's compat
+    `getdents` returns `EOVERFLOW` for the inode number (`fs/readdir.c:524`,
+    Linux v7.3-rc7).
+  - **Attributes are live.** Writes inside a subvolume never pass through
+    dcfs, so the stub's attributes (mode, owner, size, times) are not cached:
+    dcfs holds a descriptor on the subvolume's root and answers each `stat`
+    from it (attribute timeout 0), so a write inside, made through the
+    subvolume's own bind mount, shows at the next `stat`. A subvolume deleted
+    or replaced behind dcfs's back is `ESTALE` at the next request that
+    reaches it, and is then absent; its descriptor stays held until the
+    kernel forgets the stub or a listing drops it.
+  - **Inside.** Listing it, looking up, creating, opening, `chmod` and so on
+    fail with `ENOTSUP`, logged once per stub; `rmdir` of the stub fails with
+    `EBUSY` (as for a mount point; the native filesystem deletes an empty
+    subvolume with `rmdir`, so this is stricter and pinned by
+    `kernel_facts_btrfs_subvol_test`'s
+    `RmdirOfAnEmptySubvolumeThroughTheCloneDeletesIt`); renaming it fails with
+    `EXDEV`; a link or rename *into* a stub fails with `ENOTSUP` rather than
+    `EXDEV`, because the kernel looks the target name up in the stub first.
+  - **NFS handles.** A stub's handle decodes from its tree id alone, after a
+    restart and after a wipe. It is `ESTALE` once the subvolume is deleted,
+    made again under a new tree id, moved out of SOURCE, nested in another
+    subvolume, or SOURCE itself (`subvolume_test`). A subvolume whose root
+    item an older kernel wrote has no uuid of its own: btrfs draws one at each
+    mount until it writes the item back, so its handles are `ESTALE` after a
+    remount, never another object's (russ, 2026-12-04: "Yes", accepting it;
+    `formal/README.md`, "The identity model").
+  - **A snapshot's placeholder.** A snapshot of a subvolume that holds a
+    nested subvolume shows an empty directory where it was (inode 2). dcfs
+    serves it as a stub too, with a nodeid of its own from 2^63 + 2^62 up
+    (a counter in the cache) and a random generation, so its handle is
+    `ESTALE` after a wipe. Its attributes are made as btrfs makes them, with
+    no backing call: mode 0755, one link, the owner and access time of its
+    parent as dcfs serves them, and the time of the lookup as its change and
+    modification times; each lookup of the name makes a new one, as btrfs
+    does, and a held one keeps its own while the kernel holds the nodeid. The
+    bounded gap: FUSE gives dcfs no sign of a walk of a name the kernel holds,
+    so such a walk makes a new instance where btrfs would find the held one,
+    and a descriptor held on the placeholder then follows it
+    (`subvolume_test`: `APlaceholderIsMadeAsTheBackingMakesIt`,
+    `AHeldPlaceholderKeepsItsInstance`).
+  - **Creating and deleting a subvolume through dcfs is not forwarded.**
+    `btrfs subvolume create` and `delete` on a directory of the dcfs mount
+    fail with `ENOTTY`: dcfs forwards only the ioctls named in the
+    "Ioctls" item of `docs/design.md` (russ, 2026-12-16: "Let's defer
+    creating and deleting subvolumes to later"; row F1545). A subvolume made
+    on the backing in a directory dcfs has not listed is seen at the next
+    lookup or listing; in a directory it has already listed (complete in the
+    cache) it is an out-of-band change, unseen until the cache is wiped
+    (`subvolume_test`: `ASubvolumeMadeWhileRunningIsSeen`). A deleted one is
+    gone at the next `stat`, as above.
 - **Writes through a shared writable `mmap` after the last `close()` are
   seen late.** With passthrough, the mapping holds only the backing file,
   so the kernel releases the dcfs file at `close()` and later stores reach

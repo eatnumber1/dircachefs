@@ -66,7 +66,11 @@ CREATE TABLE cache_state (
 
 -- Every backing filesystem under the source, plus the dentry through which
 -- it was entered. The source filesystem itself has NULL parent_inode and
--- boundary_name. This forms a reference cycle with inodes (inodes.device_id
+-- boundary_name, and is the only row dcfs writes: a mount below SOURCE is not
+-- in the clone dcfs reads through, and a subvolume is a stub (`subvolumes`),
+-- not a filesystem of its own. The other columns are unused today
+-- (backing::StartupPurge forgets any other row).
+-- This forms a reference cycle with inodes (inodes.device_id
 -- references filesystems.device_id, and filesystems.parent_inode
 -- references inodes.id) -- SQLite permits this because foreign keys are
 -- only enforced at statement end, not at CREATE TABLE time, and the source

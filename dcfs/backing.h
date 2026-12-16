@@ -855,7 +855,8 @@ absl::StatusOr<std::vector<gid_t>> GetGroups();
 absl::Status RequireCapFsetid(std::string_view program);
 
 // Run at startup, after InitRoot: forgets every non-source filesystem row,
-// whether or not its filesystem is still mounted.
+// whether or not its filesystem is still mounted. Nothing writes such a row
+// (a cache of an older schema starts fresh), so it finds none; see the body.
 absl::Status StartupPurge(Context &ctx);
 
 // --- Durability: sync points and unclean-shutdown recovery (step 4.10) -----
