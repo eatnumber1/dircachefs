@@ -15,6 +15,8 @@ dcfs/subprocess.cc|ReadAll|thin_syscall_twin|1
 # syscalls_test.cc tests the thin read itself, on a socket pair, a directory and a duplicated descriptor.
 dcfs/syscalls_test.cc|TEST|thin_syscall_twin|4
 test/qemu/guest/crashed_daemon_test.cc|ReadUntil|thin_syscall_twin|1
+# The QEMU boot init runs these on the guest's own devices and pseudo-
+# filesystems, not on a backing filesystem; row F1543 decides each.
 third_party/linux/qemu_boot_init.cc|CheckDmTarget|thin_syscall_twin|1
 third_party/linux/qemu_boot_init.cc|CheckFusePassthrough|thin_syscall_twin|3
 third_party/linux/qemu_boot_init.cc|CheckLoop|thin_syscall_twin|2
