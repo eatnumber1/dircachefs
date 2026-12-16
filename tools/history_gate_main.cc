@@ -122,6 +122,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <ctime>
+#include <map>
 #include <optional>
 #include <ranges>
 #include <string>
@@ -153,6 +154,7 @@
 #include "tools/gate_child.h"
 #include "tools/history_gate.h"
 #include "tools/process_runner.h"
+#include "tools/unchanged_lines.h"
 
 namespace {
 
@@ -183,6 +185,10 @@ constexpr int kToolRefusal = 3;
 // with exit 1, and its exit 2 is no verdict).
 constexpr char kCoverageNoVerdict[] = "the coverage run gave no verdict";
 constexpr char kDiffCoverageTool[] = "diff_coverage/check";
+// The tool that tells which added lines change no behaviour, built at BASE
+// when a range needs it (it gives no refusal: any failure is no verdict).
+constexpr char kUnchangedTool[] = "unchanged_lines";
+constexpr int kNoRefusal = -1;
 constexpr int kSubjectsRefusal = 1;
 // What Bazel exits with when a test failed, and when a tag filter left no test
 // to run (`bazel help test`, "Exit codes").
@@ -439,7 +445,9 @@ class Gate {
   bool Prepare();
   bool BuildTool(std::string_view name);
   bool RunBuiltTool(std::string_view name, std::vector<std::string> args,
-                    int refusal_code, bool *refused);
+                    int refusal_code, bool *refused,
+                    std::string *output = nullptr);
+  bool BuildAtBase(std::string_view name);
   bool Delegate(std::string_view program, std::vector<std::string> args,
                 const std::string &head);
   bool RunLegacy();
@@ -454,6 +462,7 @@ class Gate {
                        std::string *report);
   bool CheckDiffCoverage(const std::vector<std::string> &judged,
                          std::vector<std::string> tests);
+  bool UnchangedLines(std::map<std::string, dcfs::AddedLines> *files);
   bool DiffCoverage();
   bool DeferRange(std::string_view reasons);
   bool ReadRoots();
@@ -762,17 +771,29 @@ bool Gate::BuildTool(std::string_view name) {
   return CopyTool(name, bin, *text);
 }
 
+// Builds the tool `name` at BASE and puts TIP back (a self-check brings its
+// own tools).
+bool Gate::BuildAtBase(std::string_view name) {
+  if (!Env(kToolsVariable).empty()) return true;
+  return Checkout(base_) && BuildTool(name) && Checkout(tip_);
+}
+
 // Runs one tool of the range checks (`--workspace` is the checkout, which the
 // tool's own working directory is not); its refusal code is `refusal_code`,
-// any other failure is no verdict. The tool's messages are shown when it ends.
+// any other failure is no verdict. The tool's messages are shown when it ends;
+// with `output`, its standard output is collected there instead (and its
+// messages are the gate's own as they come).
 bool Gate::RunBuiltTool(std::string_view name, std::vector<std::string> args,
-                        int refusal_code, bool *refused) {
+                        int refusal_code, bool *refused, std::string *output) {
   std::string errors;
+  std::string *sink = output == nullptr ? &errors : output;
   args.insert(args.begin(), absl::StrCat("--workspace=", wt_));
   args.insert(args.begin(), absl::StrCat(tools_, "/", name));
+  gate::Streams streams =
+      output == nullptr ? gate::Streams::kStderr : gate::Streams::kStdout;
   absl::StatusOr<gate::ChildResult> run = gate::RunWatched(
-      args.front(), args, {.streams = gate::Streams::kStderr, .path = path_},
-      signals_, [&errors](std::string_view chunk) { errors.append(chunk); });
+      args.front(), args, {.streams = streams, .path = path_}, signals_,
+      [sink](std::string_view chunk) { sink->append(chunk); });
   if (!run.ok()) {
     return Die(
         absl::StrCat(name, " gave no verdict (", run.status().ToString(), ")"));
@@ -1443,13 +1464,8 @@ bool Gate::CheckDiffCoverage(const std::vector<std::string> &judged,
                              std::vector<std::string> tests) {
   absl::c_sort(tests);
   tests.erase(std::ranges::unique(tests).begin(), tests.end());
-  // The check is built at BASE like the other tools (a self-check brings its
-  // own).
-  if (Env(kToolsVariable).empty()) {
-    if (!Checkout(base_) || !BuildTool(kDiffCoverageTool) || !Checkout(tip_)) {
-      return false;
-    }
-  }
+  // The check is built at BASE like the other tools.
+  if (!BuildAtBase(kDiffCoverageTool)) return false;
   std::string report;
   if (!MeasureCoverage(tests, &report)) return false;
   if (report.empty()) return true;
@@ -1470,17 +1486,50 @@ bool Gate::CheckDiffCoverage(const std::vector<std::string> &judged,
   return true;
 }
 
+// What the range changes of the lines it adds, from the tool that the check
+// asks too (tools/unchanged_lines.h): `files` has a row for each file with a
+// hunk. The tool is built at BASE like the others (a self-check brings its
+// own); its failure is no verdict.
+bool Gate::UnchangedLines(std::map<std::string, dcfs::AddedLines> *files) {
+  std::string rows;
+  bool refused = false;
+  if (!BuildAtBase(kUnchangedTool) ||
+      !RunBuiltTool(
+          kUnchangedTool,
+          {absl::StrCat("--base=", base_), absl::StrCat("--head=", tip_)},
+          kNoRefusal, &refused, &rows)) {
+    return false;
+  }
+  *files = dcfs::ParseUnchangedRows(rows);
+  return true;
+}
+
 // Diff coverage (the header): the check of CI's coverage job, early, for the
-// changed files whose every dependent test the gate can run.
+// changed files whose every dependent test the gate can run, and which have a
+// line that changes behaviour (tools/unchanged_lines.h: not only a dropped
+// qualifier of a retired namespace, a reflow or a comment). The tests of the
+// others are not run for them; the check reads the same lines itself.
 bool Gate::DiffCoverage() {
   std::vector<std::string> files = DiffCoverageFiles();
   if (files.empty()) return true;
   std::int64_t started = Monotonic();
   if (!AtTip()) return false;
+  std::map<std::string, dcfs::AddedLines> rows;
+  if (!UnchangedLines(&rows)) return false;
   std::vector<std::string> judged;
   std::vector<std::string> skipped;
   std::vector<std::string> tests;
   for (const std::string &file : files) {
+    // A file with no hunk (a mode change) is judged as it always was.
+    auto found = rows.find(file);
+    if (found != rows.end() && found->second.unchanged.size() ==
+                                   static_cast<size_t>(found->second.added)) {
+      skipped.push_back(
+          absl::StrCat(file,
+                       " (no changed line to judge: a dropped retired "
+                       "qualifier, a reflow or a comment at most)"));
+      continue;
+    }
     std::vector<std::string> own;
     std::string why = DiffCoverageSkip(file, &own);
     if (!why.empty()) {

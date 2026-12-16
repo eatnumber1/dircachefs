@@ -188,6 +188,22 @@ class GateTest(unittest.TestCase):
         status, _ = check("uncovered_line.diff", extra=["--prefix", "bench/"])
         self.assertEqual(status, 0)
 
+    def test_the_lines_the_unchanged_rows_list_are_no_changed_lines(self):
+        changed = diff_coverage_check.changed_lines(
+            read(data("uncovered_line.diff")))
+        rows = "file 1 dcfs/widget.cc\nunchanged 11 dcfs/widget.cc\n"
+        self.assertEqual(diff_coverage_check.drop_unchanged(changed, rows), {})
+        for other in ("unchanged 12 dcfs/widget.cc\n",
+                      "unchanged 11 dcfs/other.cc\n", "file 1 dcfs/widget.cc\n",
+                      ""):
+            self.assertEqual(
+                diff_coverage_check.drop_unchanged(changed, other), changed)
+
+    def test_a_bad_unchanged_row_is_refused(self):
+        for row in ("unchanged x dcfs/widget.cc", "unchanged 11"):
+            with self.assertRaises(ValueError):
+                diff_coverage_check.drop_unchanged({}, row)
+
     def test_an_empty_diff_passes(self):
         status, out = check("empty.diff", lcov="empty.diff")
         self.assertEqual(status, 0)

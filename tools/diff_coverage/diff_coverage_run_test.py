@@ -24,6 +24,10 @@ import diff_coverage_run
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 TESTDATA = pathlib.Path(__file__).resolve().parent / "testdata"
 FILTER_LCOV = ROOT / ".github" / "ci" / "filter_lcov.sh"
+# The tool that lists the added lines that change no behaviour: the runfile
+# that BUILD.bazel names, made absolute while the test still starts in its
+# runfiles.
+UNCHANGED_LINES = os.path.abspath(os.environ["UNCHANGED_LINES"])
 # The flags of CI's diff (the entry point's DIFF_COMMAND is the source).
 OLD_DIFF = ("git", "-c", "core.quotepath=off", "diff",
             "--diff-algorithm=myers", "-U0", "--no-color", "--no-ext-diff")
@@ -207,6 +211,28 @@ class VerdictTest(RangeCase):
 
         self.assertEqual(status, 0, out)
         self.assertIn("0 changed lines checked", out)
+
+    def test_a_line_that_only_loses_a_retired_qualifier_is_not_judged(self):
+        self.write("tools/names.h", "namespace dcfs::testonly {\nint One();\n}\n")
+        self.write("tools/a.cc", "int a;\nint b = testonly::One();\n")
+        self.commit("before")
+        base = self.git("rev-parse", "HEAD").strip()
+        self.change([], NO_EXEMPTIONS)
+        self.write("tools/names.h", "namespace dcfs {\nint One();\n}\n")
+        self.write("tools/a.cc", "int a;\nint b = One();\n")
+        self.commit("rename")
+        argv = ["--base", base, "--lcov", self.report(UNCOVERED)]
+
+        status, out = self.tool(argv)
+        self.assertEqual(status, 1, out)
+        self.assertIn("tools/a.cc:2: line has no hit", out)
+        status, out = self.tool(argv, UNCHANGED_LINES=UNCHANGED_LINES)
+        self.assertEqual(status, 0, out)
+        self.assertIn("0 changed lines checked", out)
+        # The tool's failure is no verdict.
+        status, out = self.tool(argv, UNCHANGED_LINES="/bin/false")
+        self.assertEqual(status, 2, out)
+        self.assertIn("unchanged_lines failed", out)
 
     def test_a_bad_revision_is_no_verdict(self):
         self.change(["tools/a.cc"])

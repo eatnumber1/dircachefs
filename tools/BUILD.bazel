@@ -454,6 +454,7 @@ SHIPPED_BINARIES = [
     "//tools:history_gate",
     "//tools:install_hooks",
     "//tools:repro_date_fixture",
+    "//tools:unchanged_lines",
     "//tools:weakens_tool",
     "//tools/kernel_bugs/btrfs_failed_inode_read:handle_helper",
     "//tools/kernel_bugs/ext4_casefold_tune:casefold_helper",
@@ -1074,6 +1075,61 @@ cc_test(
     ],
 )
 
+# The lines of a range that change no behaviour (unchanged_lines.h): what the
+# history gate's choice of files and the diff-coverage check's judgement of
+# lines both read, so that they agree.
+cc_library(
+    name = "unchanged_lines_lib",
+    srcs = ["unchanged_lines.cc"],
+    hdrs = ["unchanged_lines.h"],
+    visibility = ["//visibility:private"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_binary(
+    name = "unchanged_lines",
+    srcs = ["unchanged_lines_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":environment",
+        ":process_runner",
+        ":unchanged_lines_lib",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# Self-check of unchanged_lines.h over diffs as text, and of the command over a
+# repository made in a temporary directory (git is on the host only).
+cc_test(
+    name = "unchanged_lines_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["unchanged_lines_test.cc"],
+    data = [":unchanged_lines"],
+    env = {"UNCHANGED_LINES": "$(rootpath :unchanged_lines)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":process_runner",
+        ":script_test",
+        ":unchanged_lines_lib",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_binary(
     name = "history_gate",
     srcs = ["history_gate_main.cc"],
@@ -1083,6 +1139,7 @@ cc_binary(
         ":gate_child",
         ":history_gate_lib",
         ":process_runner",
+        ":unchanged_lines_lib",
         "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
@@ -1142,6 +1199,7 @@ cc_test(
         ":history_gate",
         ":history_gate_fixture",
         ":install_hooks",
+        ":unchanged_lines",
         ":weakens_tool",
         "//:.github/workflows/ci.yml",
         "githooks/reference-transaction",
@@ -1154,6 +1212,7 @@ cc_test(
         "HISTORY_GATE": "$(rootpath :history_gate)",
         "HOOK": "$(rootpath githooks/reference-transaction)",
         "INSTALL_HOOKS": "$(rootpath :install_hooks)",
+        "UNCHANGED_LINES": "$(rootpath :unchanged_lines)",
         "WEAKENS_TOOL": "$(rootpath :weakens_tool)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,

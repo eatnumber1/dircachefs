@@ -37,6 +37,8 @@ py_library(
 py_binary(
     name = "check",
     srcs = ["check_main.py"],
+    data = ["//tools:unchanged_lines"],
+    env = {"UNCHANGED_LINES": "$(rootpath //tools:unchanged_lines)"},
     main = "check_main.py",
     visibility = ["//tools:__pkg__"],
     deps = [":diff_coverage_lib"],
@@ -63,7 +65,11 @@ py_test(
     size = "small",
     timeout = "short",
     srcs = ["diff_coverage_run_test.py"],
-    data = glob(["testdata/*"]) + ["//:.github/ci/filter_lcov.sh"],
+    data = glob(["testdata/*"]) + [
+        "//:.github/ci/filter_lcov.sh",
+        "//tools:unchanged_lines",
+    ],
+    env = {"UNCHANGED_LINES": "$(rootpath //tools:unchanged_lines)"},
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [":diff_coverage_lib"],
 )

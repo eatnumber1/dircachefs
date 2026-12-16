@@ -4,6 +4,7 @@
 // repositories: each tool refuses its own bad range, a clean range passes, the
 // tree-wide checks run at TIP, and the hook moves main only over a range the
 // gate passed. The Bazel the gate runs is a fake (history_gate_fixtures.h).
+
 #include <algorithm>
 #include <cstddef>
 #include <initializer_list>
@@ -99,8 +100,8 @@ class HistoryGateTest : public ::testing::Test {
     cheap_ = absl::StrCat(root_, "/cheap_env");
     gate_ = PathFromEnv("HISTORY_GATE");
     Exec("mkdir", {repo_, tools_, stub_}, {}, root_);
-    for (std::string_view tool :
-         {"weakens_tool", "gated_files_tool", "commit_subjects"}) {
+    for (std::string_view tool : {"weakens_tool", "gated_files_tool",
+                                  "commit_subjects", "unchanged_lines"}) {
       Run("ln", {"-s", PathFromEnv(absl::AsciiStrToUpper(tool)),
                  absl::StrCat(tools_, "/", tool)});
       Run("ln", {"-s", PathFromEnv("FIXTURE"), absl::StrCat(stub_, "/", tool)});
@@ -1270,6 +1271,8 @@ class BuiltCheckTest : public FakeBazelBuildsTest {
     Run("mkdir", {absl::StrCat(fake_, "/diff_coverage")});
     Run("ln", {"-s", PathFromEnv("FIXTURE"),
                absl::StrCat(fake_, "/diff_coverage/check")});
+    Run("ln", {"-s", PathFromEnv("UNCHANGED_LINES"),
+               absl::StrCat(fake_, "/unchanged_lines")});
     Change("a widget", [&] {
       Put("tools/widget.cc", "int Widget() { return 1; }\n");
       Run("git", {"rm", "-q", "README.md"});
@@ -1293,9 +1296,10 @@ TEST_F(BuiltCheckTest, TheCheckIsBuiltAtBaseAndRunOverTheTipsReport) {
                       Judged({{"DIFF_COVERAGE_EXIT", "0"}}));
   EXPECT_THAT(ReadOrEmpty(absl::StrCat(root_, "/fake.env")),
               HasSubstr("diff_coverage/check unset remote\n"));
-  // The four tools and the check were all built with BASE checked out.
+  // The three tools, the tool of the unchanged lines and the check were all
+  // built with BASE checked out.
   EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.head")), fakebase_),
-            5u);
+            6u);
   // The coverage run and the check ran at TIP again, over its changed file.
   EXPECT_THAT(Log(".coverage"), HasSubstr(tip_));
   EXPECT_THAT(Log(".diffcov"), HasSubstr(absl::StrCat("--base=", fakebase_)));
@@ -1305,6 +1309,12 @@ TEST_F(BuiltCheckTest, TheCheckIsBuiltAtBaseAndRunOverTheTipsReport) {
 TEST_F(BuiltCheckTest, ACheckThatCannotBeBuiltIsNoVerdict) {
   Run("rm", {absl::StrCat(fake_, "/diff_coverage/check")});
   Expect(2, "cannot build //tools/diff_coverage:check at", {fakebase_, "HEAD"},
+         Judged());
+}
+
+TEST_F(BuiltCheckTest, AnUnchangedLinesToolThatCannotBeBuiltIsNoVerdict) {
+  Run("rm", {absl::StrCat(fake_, "/unchanged_lines")});
+  Expect(2, "cannot build //tools:unchanged_lines at", {fakebase_, "HEAD"},
          Judged());
 }
 
@@ -1923,6 +1933,146 @@ TEST_F(DiffCoverageTest, ARangeWithNoCppChangeUnderToolsPaysNothing) {
   EXPECT_EQ(Log(".rdeps"), "") << "a query was made for nothing";
   EXPECT_EQ(Log(".coverage"), "");
   EXPECT_EQ(Log(".diffcov"), "");
+}
+
+// A range that retires the namespace `testonly`: tools/names.h declares it
+// at BASE, and the range's commit removes it and edits tools/widget.cc from
+// `before` to `after`.
+class DroppedQualifierTest : public DiffCoverageTest {
+ protected:
+  static constexpr std::string_view kFlat =
+      "namespace dcfs {\nint One();\n}  // namespace dcfs\n";
+  static constexpr std::string_view kStays =
+      "namespace dcfs::testonly {\nint One();\n}  // namespace "
+      "dcfs::testonly\n";
+
+  // `names` is tools/names.h of the commit that renames.
+  Result Range(std::string_view before, std::string_view after,
+               std::string_view names = kFlat, const Vars &extra = {}) {
+    Change("the namespace and a widget", [&] {
+      Put("tools/names.h",
+          "namespace dcfs::testonly {\nint One();\n}  // namespace "
+          "dcfs::testonly\n");
+      Put("tools/widget.cc", before);
+    });
+    std::string middle = Rev("HEAD");
+    Change("a rename", [&] {
+      Put("tools/names.h", names);
+      Put("tools/widget.cc", after);
+    });
+    ForgetLogs();
+    Remove({absl::StrCat(log_, ".diffcov"), absl::StrCat(log_, ".rdeps"),
+            absl::StrCat(log_, ".coverage")});
+    return Expect(0, "PASSED", {middle, "HEAD"},
+                  Dependents("//tools:widget_test", extra));
+  }
+
+  void ExpectNothingMeasured(const Result &run) {
+    EXPECT_THAT(run.out, HasSubstr("tools/widget.cc (no changed line"));
+    EXPECT_THAT(run.out, HasSubstr("tools/names.h (no changed line"));
+    EXPECT_THAT(run.out, Not(HasSubstr("judged")));
+    EXPECT_EQ(Log(".rdeps"), "") << "a query was made for nothing";
+    EXPECT_EQ(Log(".coverage"), "");
+    EXPECT_EQ(Log(".diffcov"), "");
+  }
+};
+
+TEST_F(DroppedQualifierTest,
+       DroppingTheQualifiersOfARetiredNamespaceRunsNoTests) {
+  ExpectNothingMeasured(
+      Range("int W() { return testonly::Read(path); }\n"
+            "int V() { return dcfs::testonly::Read(path); }\n"
+            "int U() { return ::dcfs::testonly::Read(1); }\n",
+            "int W() { return Read(path); }\n"
+            "int V() { return dcfs::Read(path); }\n"
+            "int U() { return ::dcfs::Read(1); }\n"));
+}
+
+TEST_F(DroppedQualifierTest, ADroppedDcfsQualifierToo) {
+  ExpectNothingMeasured(
+      Range("int W() { return dcfs::testonly::Read(\"a::b\", 'c', 1'0); }\n",
+            "int W() { return Read(\"a::b\", 'c', 1'0); }\n"));
+}
+
+TEST_F(DroppedQualifierTest, AReflowOfTheSameTokensRunsNoTests) {
+  ExpectNothingMeasured(Range(
+      "int W() {\n  return testonly::Read(path, 1);  // read it\n}\n",
+      "int W() {\n  return Read(\n      path, 1);  // read the file\n}\n"));
+}
+
+TEST_F(DroppedQualifierTest, ALiteralChangedOnTheLineIsJudged) {
+  Result run = Range("int W() { return testonly::Read(path, 1); }\n",
+                     "int W() { return Read(path, 2); }\n");
+  EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
+  EXPECT_THAT(run.out, HasSubstr("skipped tools/names.h (no changed line"));
+  EXPECT_THAT(Log(".coverage"), HasSubstr("-- //tools:widget_test\n"));
+  EXPECT_THAT(Log(".diffcov"), HasSubstr("--prefix=tools/widget.cc"));
+}
+
+TEST_F(DroppedQualifierTest, ACallChangedOnTheLineIsJudged) {
+  Result run = Range("int W() { return testonly::Read(path); }\n",
+                     "int W() { return Write(path); }\n");
+  EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
+}
+
+TEST_F(DroppedQualifierTest, AQualifierOutsideTheSetIsJudged) {
+  Result run = Range("int W() { return other::Read(path); }\n",
+                     "int W() { return Read(path); }\n");
+  EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
+  // Nor is `testonly` of another namespace: `absl::testonly::Read`.
+  Range("int V() { return absl::testonly::Read(path); }\n",
+        "int V() { return absl::Read(path); }\n");
+}
+
+TEST_F(DroppedQualifierTest, ANamespaceThatStaysIsNoRetiredQualifier) {
+  Result run = Range("int W() { return testonly::Read(path); }\n",
+                     "int W() { return Read(path); }\n", kStays);
+  EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
+}
+
+// A declaration of `testonly` that stays, nested or inline, keeps the
+// namespace: `testonly::internal::X()` is no `internal::X()`.
+TEST_F(DroppedQualifierTest,
+       ANestedOrInlineDeclarationThatStaysKeepsTheNamespace) {
+  Result run = Range("int W() { return testonly::internal::Read(path); }\n",
+                     "int W() { return internal::Read(path); }\n",
+                     "namespace dcfs::testonly::internal {\nint One();\n}\n");
+  EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
+  run = Range("int V() { return testonly::detail::Read(path); }\n",
+              "int V() { return detail::Read(path); }\n",
+              "namespace testonly::detail {\nint One();\n}\n");
+  EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
+  run = Range("int U() { return testonly::Read(path); }\n",
+              "int U() { return Read(path); }\n",
+              "inline namespace testonly {\nint One();\n}\n");
+  EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
+}
+
+TEST_F(DroppedQualifierTest, OnlyTheLinesThatChangeBehaviourAreJudged) {
+  Result run = Range("int a = testonly::Read(x);\nint b = 1;\nint c = 3;\n",
+                     "int a = Read(x);\nint b = 2;\nint c = 3;\n");
+  EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
+}
+
+// A tool that gives no verdict gives the gate none.
+TEST_F(DroppedQualifierTest, AToolThatGivesNoVerdictIsNoVerdict) {
+  ChangeWidget();
+  Expect(2, "unchanged_lines gave no verdict (exit 5)", {base_, "HEAD"},
+         Dependents("//tools:widget_test",
+                    {{"FIXTURE_CRASH", "unchanged_lines"}}));
+  EXPECT_EQ(Log(".rdeps"), "");
+}
+
+// A file the diff shows no hunk of (a mode change) has no row: it is judged.
+TEST_F(DroppedQualifierTest, AFileWithNoHunkIsJudged) {
+  Change("a widget",
+         [&] { Put("tools/widget.cc", "int W() { return 1; }\n"); });
+  std::string middle = Rev("HEAD");
+  Change("executable", [&] { Run("chmod", {"+x", Path("tools/widget.cc")}); });
+  ForgetLogs();
+  Result run =
+      Expect(0, "PASSED", {middle, "HEAD"}, Dependents("//tools:widget_test"));
+  EXPECT_THAT(run.out, HasSubstr("judged tools/widget.cc"));
 }
 
 TEST_F(DiffCoverageTest, TheChecksExitTwoIsNoVerdict) {

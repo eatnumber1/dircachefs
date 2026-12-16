@@ -71,6 +71,26 @@ either, and the gate leaves it to CI with a line saying why. Its refusal
 refuses the range, with the check's own message; its "no verdict" is the
 gate's. A range that changes no such file pays nothing.
 
+A change that only drops the qualifier of a namespace the range retires
+(`testonly::F(x)` to `F(x)`, and `dcfs::testonly::F` to `dcfs::F` or `F`,
+when no file of the head declares the namespace `testonly`, nested or inline
+declarations included), reflows the same tokens across lines, or edits a
+comment has no changed line to judge. `//tools:unchanged_lines`
+(`tools/unchanged_lines.h`) lists them for `git diff -U0 BASE HEAD`, the
+diff CI makes: per hunk, the added lines read as the removed ones once `Q::`
+or `dcfs::Q::` is deleted for each retired Q, either all of them (the same
+tokens, reflowed) or, when the hunk adds as many lines as it removes, line by
+line in place (a line that moves past another is a change). White space and
+`//` comments are no tokens, except in a file that holds a raw string, where
+`//` may be text. The history gate asks that tool before it queries any
+tests: a file with no changed line left (a file that only loses lines too) is
+skipped, with its tests; a file with no hunk (a mode change) is judged as it
+always was. `//tools/diff_coverage:check` asks the same tool and leaves those
+lines out of the changed lines, in CI as in the gate. A reflow that also
+changes a token, a qualifier of a namespace the head still declares, and a
+qualifier that is a member of another namespace (`absl::testonly::F`) stay
+judged.
+
 ## Exempt changed lines
 
 One row per exemption: the file, a substring of the line's text (the line as
@@ -115,6 +135,8 @@ add its row here.
 | `tools/history_gate_fixtures.cc` | `(no coverage record)` | the file holds only the text of the fake Bazel gates as string constants, which the compiler initialises at build time: it has no executable line for a profile to count, and history_gate_test runs the text it holds |
 | `tools/history_gate_main.cc` | `ASSIGN_OR_RETURN(gate::ChildResult run,` | RunWatched fails only when socketpair(2) or fork(2) fails (descriptor or process exhaustion) or waitpid(2) does; none of them can be caused in a test, and the same call's failing exit status is tested (AnOutputPathBazelCannotNameIsNoVerdict) |
 | `tools/style_checks.bzl` | `(no coverage record)` | Starlark, run by Bazel's analysis; the change renames `_flags` to `compile_flags`, used by style_checks and by tools/dedup/ir.bzl (F427) |
+| `tools/unchanged_lines_main.cc` | `ASSIGN_OR_RETURN(` | the error branch of each macro has no input: the environment is /proc/self/environ (as in weakens_main.cc), and once the diff of BASE..HEAD succeeded the greps at HEAD and the spawn of git fail only on resource exhaustion; the failures that can be caused (no git on the path, a bad revision, no such workspace, a bad argument) are tested in unchanged_lines_test |
+| `tools/unchanged_lines_main.cc` | `if (run.wait_status == 0 \|\| (grep && run.wait_status == kExitedWithOne)) {` | the third operand is git grep exiting with a status other than 0 and 1, which only a bad pattern or a corrupt repository gives; a bad revision (git diff) and no match (exit 1) are tested |
 | `tools/weakens_main.cc` | `ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,` | open(2) of /proc/self/environ fails only without procfs, which the guest and the host have; the error branch of the macro has no input |
 | `tools/weakens_main.cc` | `ASSIGN_OR_RETURN(std::string text, dcfs::ReadAll(fd));` | read(2) of /proc/self/environ fails only on an I/O error or fault injection; the error branch of the macro has no input |
 | `tools/weakens_main.cc` | `if (!env_workspace.ok()) return NoVerdict(env_workspace.status());` | EnvValue fails only on the two exempt calls above; the branch has no input |

@@ -1,0 +1,302 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Self-check of tools/unchanged_lines.h over diffs as text, and of its command
+// (tools/unchanged_lines_main.cc) over repositories made in a temporary
+// directory.
+#include "tools/unchanged_lines.h"
+
+#include <cstddef>
+#include <map>
+#include <set>
+#include <span>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "tools/process_runner.h"
+#include "tools/script_test.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::testing::HasSubstr;
+using ::testing::Not;
+
+// The lines of `text` (split at `|`) as the lines of a diff, each with `mark`.
+std::string Marked(std::string_view text, char mark) {
+  std::string lines;
+  for (std::string_view line : absl::StrSplit(text, '|', absl::SkipEmpty())) {
+    absl::StrAppend(&lines, std::string(1, mark), line, "\n");
+  }
+  return lines;
+}
+
+size_t CountOf(std::string_view text) {
+  return std::vector<std::string_view>(
+             absl::StrSplit(text, '|', absl::SkipEmpty()))
+      .size();
+}
+
+TEST(AddedLinesOfTest, WhatIsAndIsNotAChangeOfBehaviour) {
+  std::vector<std::string> retired = {"testonly"};
+  std::set<std::string> raw;
+  // One hunk each: the removed lines, then the added lines.
+  auto unchanged = [&](std::string_view removed, std::string_view added) {
+    std::string diff = absl::StrCat(
+        "diff --git a/tools/x.cc b/tools/x.cc\n--- a/tools/x.cc\n",
+        "+++ b/tools/x.cc\n@@ -5,", CountOf(removed), " +5,", CountOf(added),
+        " @@\n", Marked(removed, '-'), Marked(added, '+'));
+    return AddedLinesOf(diff, retired, raw)["tools/x.cc"].unchanged;
+  };
+  using Lines = std::vector<int>;
+  EXPECT_EQ(unchanged("x = testonly::F();", "x = F();"), Lines({5}));
+  EXPECT_EQ(unchanged("x = a::testonly::F();", "x = a::F();"), Lines());
+  EXPECT_EQ(unchanged("x = testonly::F();", "x = G();"), Lines());
+  EXPECT_EQ(unchanged("x = testonly::F();", "y = F();"), Lines());
+  EXPECT_EQ(unchanged("x = testonly::F();", "x = testonly::F();"), Lines({5}));
+  EXPECT_EQ(unchanged("x = testonly;", "x = ;"), Lines());
+  EXPECT_EQ(unchanged("x = \"a\\\"b\" + 'c' + 1'0;", "x =\"a\\\"b\"+'c'+1'0;"),
+            Lines({5}));
+  EXPECT_EQ(unchanged("x = \"a\";", "x = \"b\";"), Lines());
+  EXPECT_EQ(unchanged("x = 1;  // one", "x = 1;  // uno"), Lines({5}));
+  // Reflowed: two lines of tokens become three; a comment line has no tokens.
+  EXPECT_EQ(unchanged("f(testonly::g(a,|b));", "f(g(a,|b|));"),
+            Lines({5, 6, 7}));
+  // A line that moves past another is a change, as is a brace that moves past
+  // the call it closes.
+  EXPECT_EQ(unchanged("f(a);|g(testonly::b);", "g(b);|f(a);"), Lines());
+  EXPECT_EQ(unchanged("if (testonly::Ready()) {|  }|testonly::Go();",
+                      "if (Ready()) {|Go();|}"),
+            Lines({5}));
+  EXPECT_EQ(unchanged("f(a);|f(a);", "f(a);|f(b);"), Lines({5}));
+  EXPECT_EQ(unchanged("", "f();|// c"), Lines({6}));
+  EXPECT_EQ(unchanged("namespace dcfs::testonly {", "namespace dcfs {"),
+            Lines({5}));
+  EXPECT_EQ(unchanged("namespace dcfs::other {", "namespace dcfs {"), Lines());
+  EXPECT_EQ(unchanged("a = ::dcfs::testonly::F(b::dcfs::testonly::G());",
+                      "a = F(b::dcfs::G());"),
+            Lines());
+  EXPECT_EQ(unchanged("a = ::dcfs::testonly::F(b::dcfs::testonly::G());",
+                      "a = ::dcfs::F(b::dcfs::G());"),
+            Lines());
+  EXPECT_EQ(unchanged("a = (::dcfs::testonly::F());", "a = (F());"),
+            Lines({5}));
+  EXPECT_EQ(unchanged("a = ::dcfs::testonly::F();", "a = F();"), Lines({5}));
+  EXPECT_EQ(unchanged("a = dcfs x testonly::F();", "a = dcfs x F();"),
+            Lines({5}));
+  EXPECT_EQ(unchanged("x = testonly", "x = testonly"), Lines({5}));
+  EXPECT_EQ(unchanged("x = a';", "x = a';"), Lines({5}));
+  EXPECT_EQ(unchanged("x = a'", "x = a'"), Lines({5}));
+  EXPECT_EQ(unchanged("_x = testonly::_F();", "_x = _F();"), Lines({5}));
+  EXPECT_EQ(unchanged("dcfs::testonly::F();", "F();"), Lines({5}));
+  EXPECT_EQ(unchanged("::dcfs::testonly::F();", "F();"), Lines({5}));
+  EXPECT_EQ(unchanged("return ::dcfs::testonly::F();", "return ::dcfs::F();"),
+            Lines({5}));
+  EXPECT_EQ(unchanged("a = x ::dcfs::testonly::F();", "a = x ::dcfs::F();"),
+            Lines());
+  EXPECT_EQ(unchanged("a = 1 ::dcfs::testonly::F();", "a = 1 ::dcfs::F();"),
+            Lines({5}));
+  EXPECT_EQ(unchanged("namespace dcfs::testonly", "namespace dcfs"),
+            Lines({5}));
+  EXPECT_EQ(unchanged("f(dcfs::testonly {", "f(dcfs {"), Lines());
+  // `//` of a raw string is no comment, in the files that hold one.
+  EXPECT_EQ(unchanged("http://a", "http://b"), Lines({5}));
+  raw.insert("tools/x.cc");
+  EXPECT_EQ(unchanged("http://a", "http://b"), Lines());
+  EXPECT_EQ(unchanged("http://a  ", "http://a"), Lines({5}));
+}
+
+TEST(AddedLinesOfTest, TheFilesOfADiffAndTheNamespacesItRemoves) {
+  std::string diff =
+      "diff --git a/gone.cc b/gone.cc\n--- a/gone.cc\n+++ /dev/null\n"
+      "@@ -1,2 +0,0 @@\n-namespace testonly {\n-int a;\n"
+      "diff --git a/a.cc b/a.cc\n--- a/a.cc\n+++ b/a.cc\t\n"
+      "@@ -1 +1,0 @@\n-namespace dcfs::cache {\n"
+      "@@ -3,0 +4 @@\n+namespace dcfs::events {\n\\ No newline at end of file\n"
+      "@@ -x +y @@\n@@ -1,x +1 @@\n@@ -1\n@@ -1 @@\n@@ -1 x @@\n@@ -1 +y @@\n"
+      "diff --git a/b.cc b/b.cc\n--- a/b.cc\n+++ b/b.cc\n"
+      "@@ -1,6 +1,2 @@\n-namespace events {\n-namespace dcfs::a::b {\n"
+      "-namespace {\n-namespace dcfs {\n-namespace tail\n-int namespace;\n"
+      "\\ No newline at end of file\n"
+      "+namespace events {\n+x\n";
+  EXPECT_THAT(RemovedNamespaces(diff),
+              ::testing::ElementsAre("cache", "tail", "testonly"));
+  std::map<std::string, AddedLines> files = AddedLinesOf(diff, {}, {});
+  EXPECT_THAT(files, ::testing::SizeIs(2));
+  EXPECT_EQ(files.at("a.cc").added, 1);
+  EXPECT_EQ(files.at("b.cc").added, 2);
+  // Two lines removed and two added, but the hunk removes six: no pairing.
+  EXPECT_THAT(files.at("b.cc").unchanged, ::testing::IsEmpty());
+}
+
+TEST(RowsTest, FilesWithTheirUnchangedLinesAndBack) {
+  std::map<std::string, AddedLines> files;
+  files["a b.cc"] = {.added = 2, .unchanged = {1, 2}};
+  files["c.cc"] = {.added = 1, .unchanged = {}};
+  std::string rows = FormatUnchangedRows(files);
+  EXPECT_EQ(rows,
+            "file 2 a b.cc\nunchanged 1 a b.cc\nunchanged 2 a b.cc\n"
+            "file 1 c.cc\n");
+  std::map<std::string, AddedLines> back =
+      ParseUnchangedRows(absl::StrCat(rows, "junk\nfile x y\nother 1 z\n"));
+  EXPECT_EQ(back["a b.cc"].added, 2);
+  EXPECT_EQ(back["a b.cc"].unchanged, std::vector<int>({1, 2}));
+  EXPECT_EQ(back["c.cc"].added, 1);
+  EXPECT_THAT(back, ::testing::SizeIs(2));
+}
+
+// The command, over repositories made in a temporary directory.
+class CommandTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(repo_, script_test::NewDirectory("repo"));
+    Git({"init", "-q", "-b", "main"});
+    Put("tools/names.h",
+        "namespace dcfs::testonly {\nint One();\n}  // namespace "
+        "dcfs::testonly\n");
+  }
+
+  void Put(std::string_view name, std::string_view text) {
+    ASSERT_THAT(script_test::WriteFile(absl::StrCat(repo_, "/", name), text),
+                IsOk());
+  }
+
+  std::string Git(const std::vector<std::string> &args) {
+    absl::StatusOr<std::string> git =
+        command::Resolve("git", script_test::Env("PATH"));
+    EXPECT_THAT(git, IsOk());
+    std::vector<std::pair<std::string, std::string>> environment = {
+        {"GIT_CONFIG_NOSYSTEM", "1"},
+        {"GIT_CONFIG_GLOBAL", "/dev/null"},
+        {"GIT_AUTHOR_NAME", "Test"},
+        {"GIT_AUTHOR_EMAIL", "t@example.com"},
+        {"GIT_COMMITTER_NAME", "Test"},
+        {"GIT_COMMITTER_EMAIL", "t@example.com"}};
+    absl::StatusOr<script_test::Outcome> run = script_test::RunScript(
+        git.ok() ? *git : "", args,
+        {.directory = repo_, .environment = environment});
+    EXPECT_THAT(run, IsOk());
+    return run.ok() ? run->output : "";
+  }
+
+  // Commits the files as they are, and returns the commit.
+  std::string Commit() {
+    Git({"add", "-A"});
+    Git({"commit", "-q", "-m", "c"});
+    return std::string(absl::StripAsciiWhitespace(Git({"rev-parse", "HEAD"})));
+  }
+
+  // The command in the directory of the repository, with `environment`.
+  script_test::Outcome Command(
+      const std::vector<std::string> &args,
+      std::span<const std::pair<std::string, std::string>> environment = {}) {
+    absl::StatusOr<script_test::Outcome> run = script_test::RunScript(
+        script_test::PathFromEnv("UNCHANGED_LINES"), args,
+        {.capture = script_test::Capture::kStdout,
+         .directory = repo_,
+         .environment = environment});
+    EXPECT_THAT(run, IsOk());
+    return run.ok() ? *run : script_test::Outcome{.exit_code = -1};
+  }
+
+  script_test::Outcome Rows(std::vector<std::string> args) {
+    args.insert(args.begin(), absl::StrCat("--workspace=", repo_));
+    return Command(args);
+  }
+
+  // The rows of the range `base`..HEAD.
+  std::string Range(const std::string &base) {
+    script_test::Outcome run =
+        Rows({absl::StrCat("--base=", base), "--head=HEAD"});
+    EXPECT_EQ(run.exit_code, 0);
+    return run.output;
+  }
+
+  std::string repo_;
+};
+
+TEST_F(CommandTest, ARetiredNamespacesQualifierIsUnchanged) {
+  Put("tools/w.cc", "int W() { return testonly::One(); }\n");
+  std::string base = Commit();
+  Put("tools/names.h", "namespace dcfs {\nint One();\n}  // namespace dcfs\n");
+  Put("tools/w.cc", "int W() { return One(); }\n");
+  Commit();
+  EXPECT_EQ(Range(base),
+            "file 2 tools/names.h\nunchanged 1 tools/names.h\n"
+            "unchanged 3 tools/names.h\nfile 1 tools/w.cc\n"
+            "unchanged 1 tools/w.cc\n");
+}
+
+TEST_F(CommandTest, ANamespaceThatLivesOnInANestedDeclarationIsNotRetired) {
+  Put("tools/w.cc", "int W() { return testonly::internal::One(); }\n");
+  std::string base = Commit();
+  Put("tools/names.h", "namespace dcfs::testonly::internal {\nint One();\n}\n");
+  Put("tools/w.cc", "int W() { return internal::One(); }\n");
+  Commit();
+  EXPECT_THAT(Range(base), Not(HasSubstr("unchanged 1 tools/w.cc")));
+  // Likewise for the other shapes of a declaration that stays.
+  for (std::string_view kept :
+       {"namespace testonly::detail {\n", "inline namespace testonly {\n",
+        "  namespace testonly\n{\n"}) {
+    Put("tools/names.h", kept);
+    Commit();
+    EXPECT_THAT(Range(base), Not(HasSubstr("unchanged 1 tools/w.cc"))) << kept;
+  }
+}
+
+TEST_F(CommandTest, ACommentIsNoTokenExceptInAFileWithARawString) {
+  Put("tools/w.cc", "// one\nint W();\n");
+  Put("tools/r.cc", "const char *kText = R\"(\nhttp://a\n)\";\n");
+  std::string base = Commit();
+  Put("tools/w.cc", "// two\nint W();\n");
+  Put("tools/r.cc", "const char *kText = R\"(\nhttp://b\n)\";\n");
+  Commit();
+  EXPECT_THAT(Range(base), HasSubstr("unchanged 1 tools/w.cc"));
+  EXPECT_THAT(Range(base), HasSubstr("file 1 tools/r.cc\n"));
+  EXPECT_THAT(Range(base), Not(HasSubstr("unchanged 2 tools/r.cc")));
+}
+
+TEST_F(CommandTest, TheWorkspaceIsTheCurrentDirectoryUnlessGiven) {
+  std::string base = Commit();
+  Put("tools/w.cc", "int W();\n");
+  Commit();
+  script_test::Outcome here =
+      Command({absl::StrCat("--base=", base), "--head=HEAD"});
+  EXPECT_EQ(here.exit_code, 0);
+  EXPECT_EQ(here.output, Range(base));
+  EXPECT_THAT(here.output, HasSubstr("file 1 tools/w.cc\n"));
+}
+
+TEST_F(CommandTest, WithoutGitOnThePathItIsNoVerdict) {
+  std::string head = Commit();
+  std::vector<std::pair<std::string, std::string>> environment = {{"PATH", ""}};
+  EXPECT_EQ(Command({absl::StrCat("--base=", head), "--head=HEAD"}, environment)
+                .exit_code,
+            2);
+}
+
+TEST_F(CommandTest, AFailureOfGitOrOfTheArgumentsIsNoVerdict) {
+  std::string head = Commit();
+  EXPECT_EQ(Rows({"--base=no-such-revision", "--head=HEAD"}).exit_code, 2);
+  EXPECT_EQ(Rows({absl::StrCat("--base=", head), "--head=-p"}).exit_code, 2);
+  EXPECT_EQ(Rows({absl::StrCat("--base=", head)}).exit_code, 2);
+  EXPECT_EQ(Rows({"--head=HEAD"}).exit_code, 2);
+  EXPECT_EQ(Rows({"--base=-p", "--head=HEAD"}).exit_code, 2);
+  EXPECT_EQ(Rows({"--unknown"}).exit_code, 2);
+  EXPECT_EQ(Rows({"--workspace=/no/such/directory",
+                  absl::StrCat("--base=", head), "--head=HEAD"})
+                .exit_code,
+            2);
+}
+
+}  // namespace
+}  // namespace dcfs

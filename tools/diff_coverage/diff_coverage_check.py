@@ -21,6 +21,13 @@ and tools/) are checked. A changed non-test .cc (under dcfs/, bench/ or
 tools/) that has no record in the report at all (no instrumented binary
 links it, so none of its lines ran) is named as a whole.
 
+The command people run, diff_coverage_run.py, also drops the added lines that
+change no behaviour (a dropped qualifier of a namespace the range retires, a
+reflow, a comment: tools/unchanged_lines.h), which //tools:unchanged_lines
+lists; the history gate chooses its files by the same list. They are no
+changed lines: nothing is checked on them, and a file left with none is not
+named (drop_unchanged).
+
 The listing is the table under the heading `## Exempt changed lines` of the
 exemptions file: one row per exemption, `| File | Text of the line | Reason
 |`. A changed line is listed when the row's file is the changed file and the
@@ -81,6 +88,29 @@ def changed_lines(diff_text):
             new_no = int(hunk.group(2))
             new_left = 1 if hunk.group(3) is None else int(hunk.group(3))
     return changed
+
+
+def drop_unchanged(changed, text):
+    """`changed` without the lines that `text`, the output of
+    //tools:unchanged_lines, lists as `unchanged LINE NAME` rows.
+
+    A file left with no changed line is dropped. Raises ValueError, naming the
+    row, when an `unchanged` row is no such row; other rows are not read.
+    """
+    unchanged = set()
+    for row in text.splitlines():
+        if not row.startswith("unchanged "):
+            continue
+        _, number, name = (row.split(" ", 2) + ["", ""])[:3]
+        if not name or not number.isdigit():
+            raise ValueError("bad row of the unchanged lines: %r" % row)
+        unchanged.add((name, int(number)))
+    kept = {}
+    for name, lines in changed.items():
+        rest = [line for line in lines if (name, line[0]) not in unchanged]
+        if rest:
+            kept[name] = rest
+    return kept
 
 
 def new_name(field):

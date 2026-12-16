@@ -13,6 +13,11 @@ is, and the cut of the report (.github/ci/filter_lcov.sh, the filter of
 coverage.sh; a report that is already cut is unchanged) is read from a pipe
 too. The tree it checks can be read-only.
 
+The added lines that change no behaviour are no changed lines
+(//tools:unchanged_lines, which UNCHANGED_LINES names: the check's own runfile
+under `bazel run`; without it every added line is judged). The history gate
+asks the same tool for the files it judges.
+
 The workspace is BUILD_WORKSPACE_DIRECTORY, which `bazel run` sets
 (https://bazel.build/docs/user-manual#running-executables), or --workspace.
 A relative --lcov is relative to BUILD_WORKING_DIRECTORY, where `bazel run`
@@ -125,6 +130,12 @@ def main(argv, environ=None, out=sys.stdout):
             diff, diff_coverage_check.changed_lines, "git diff")
         rules = diff_coverage_check.parsed(
             exemptions, diff_coverage_check.load_exemptions)
+        tool = environ.get("UNCHANGED_LINES")
+        if tool:
+            rows = run([os.path.abspath(tool), "--workspace=" + workspace,
+                        "--base=" + args.base, "--head=" + args.head],
+                       workspace, environ, "unchanged_lines")
+            changed = diff_coverage_check.drop_unchanged(changed, rows)
     except (NoVerdict, ValueError) as e:
         print("diff_coverage: %s" % e, file=out)
         return 2
