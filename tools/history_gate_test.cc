@@ -61,6 +61,11 @@ constexpr int kNotRun = 127;
 constexpr std::string_view kNoCoAuthor = "Co-Authored-By: N/A";
 constexpr std::string_view kRemoteFilter = "--test_tag_filters=-no-remote-exec";
 constexpr std::string_view kLocalFilter = "--test_tag_filters=no-remote-exec";
+// The words of a line of the fake's log before Bazel's flags: the commit, its
+// tree and the landing variable.
+constexpr int kLogWordsBeforeFlags = 3;
+constexpr std::string_view kRemoteDownload =
+    "--remote_download_outputs=minimal";
 
 std::string Trim(std::string_view text) {
   return std::string(absl::StripAsciiWhitespace(text));
@@ -262,7 +267,7 @@ class HistoryGateTest : public ::testing::Test {
 
   void ForgetLogs() {
     for (std::string_view suffix :
-         {"", ".order", ".tagged", ".queryenv", ".env", ".build"}) {
+         {"", ".order", ".tagged", ".queryenv", ".env"}) {
       Remove({absl::StrCat(log_, suffix)});
     }
     Remove({cheap_});
@@ -504,9 +509,9 @@ TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate) {
     absl::StrAppend(&want, " //tools:", target);
   }
   // The flags of the two parts sit between the common ones and the targets.
-  EXPECT_EQ(Log(),
-            absl::StrCat(want, "\n", prefix, " ", kRemoteFilter, " -- ", roots,
-                         "\n", prefix, " ", kLocalFilter, " -- ", roots, "\n"))
+  EXPECT_EQ(Log(), absl::StrCat(want, "\n", prefix, " ", kRemoteFilter, " ",
+                                kRemoteDownload, " -- ", roots, " //...\n",
+                                prefix, " ", kLocalFilter, " -- ", roots, "\n"))
       << "AFTER did not run the roots and the checks";
   // The gate runs in this checkout and makes no worktree.
   EXPECT_EQ(Count(Git({"worktree", "list"}), "\n"), 1u);
@@ -798,43 +803,88 @@ TEST_F(HistoryGateTest, TheTreeChecksRunFirstAndOnce) {
 }
 
 // The tests build only what they need, so a library no test depends on can
-// break `bazel build //...` unseen (the cc_library of 3d568d441 did): AFTER
-// builds every target of the tree, before the tests, and a build that fails
-// refuses the range with the targets that broke.
+// break `bazel build //...` unseen (the cc_library of 3d568d441 did): the
+// first test run of AFTER is given `//...` too, which builds every target as
+// `bazel test //...` does, and a build that fails refuses the range with the
+// targets that broke.
 TEST_F(HistoryGateTest, ALibraryNoTestDependsOnThatDoesNotBuildIsRefused) {
   Branch("broken_library", base_);
   Change("a library that does not compile",
          [&] { Put("broken/lib.cc", "#error does not compile\n"); });
-  ForgetLogs();
   Result run = Gate({base_, "HEAD"});
   EXPECT_EQ(run.code, 1) << "a tree that does not build passed: " << run.out;
   EXPECT_THAT(run.out, HasSubstr("the build of //... fails at"));
   EXPECT_THAT(run.out, HasSubstr("//broken:lib"));
   EXPECT_THAT(run.out, Not(HasSubstr("PASSED")));
-  EXPECT_THAT(Log(), Not(HasSubstr("every_test")))
-      << "the tests ran after the build of the tree failed";
-  EXPECT_THAT(run.out, ::testing::ContainsRegex(
-                           "history gate: time: AFTER build [0-9]+ s"));
 }
 
-TEST_F(HistoryGateTest, TheBuildOfTheTreeIsOneRunOfEveryTarget) {
+// The remote run is given the roots and `//...`, with the outputs left on
+// BuildBuddy (the default downloads each target's, guest kernels among them);
+// the local run only the roots. The wrapper's own weight of the remote run is
+// 0, though `//...` holds targets tagged to run here: a run that leaves out
+// the tests tagged no-remote-exec is read through its tests() only
+// (filters_out_local).
+TEST_F(HistoryGateTest, TheRemoteRunBuildsTheWholeTreeAtNoWeight) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
   ForgetLogs();
   Passes();
-  EXPECT_EQ(
-      Log(".build"),
-      absl::StrCat(Rev("HEAD"),
-                   " --keep_going --ui_event_filters=+info,+error,"
-                   "+warning --config=remote --remote_download_outputs=minimal "
-                   "-- //...\n"));
+  std::string log = Log();
+  EXPECT_THAT(log,
+              HasSubstr(absl::StrCat(" ", kRemoteFilter, " ", kRemoteDownload,
+                                     " -- //x:every_test //...\n")));
+  EXPECT_THAT(log,
+              HasSubstr(absl::StrCat(kLocalFilter, " -- //x:every_test\n")));
   ForgetLogs();
   Expect(0, "PASSED", {"--local", base_, "HEAD"});
-  EXPECT_EQ(Log(".build"),
-            absl::StrCat(Rev("HEAD"),
-                         " --keep_going --ui_event_filters=+info,+error,"
-                         "+warning -- //...\n"))
+  EXPECT_THAT(Log(), HasSubstr(" -- //x:every_test //...\n"))
       << "--local did not build the tree here";
+  EXPECT_THAT(Log(), Not(HasSubstr("--remote_download_outputs")));
+  // The weight, as the wrapper reads the argv the gate gave Bazel: it would
+  // be the full slot, 2, if its query of the targets tagged to run here were
+  // asked of `//...`.
+  ForgetLogs();
+  Passes();
+  std::string line;
+  for (std::string_view candidate : absl::StrSplit(Log(), '\n')) {
+    if (absl::StrContains(candidate, kRemoteFilter) &&
+        absl::StrContains(candidate, "//...")) {
+      line = std::string(candidate);
+    }
+  }
+  ASSERT_NE(line, "");
+  std::vector<std::string> flags = absl::StrSplit(line, ' ');
+  std::string wrapper = PathFromEnv("BAZEL_GATE_PY");
+  wrapper.erase(wrapper.rfind('/'));
+  std::vector<std::string> argv = {
+      "-I", "-c",
+      "import sys\n"
+      "sys.path.insert(0, sys.argv[1])\n"
+      "import bazel_gate as g\n"
+      "print(g.weight(sys.argv[2:], local_check=lambda targets: True,\n"
+      "               filtered_check=lambda targets: False))\n",
+      wrapper, "test"};
+  argv.insert(argv.end(), flags.begin() + kLogWordsBeforeFlags, flags.end());
+  EXPECT_EQ(Trim(Run("python3", argv)), "0")
+      << "the wrapper would admit the run as a local test run: " << line;
+}
+
+// Bazel exits 1 for a build that failed with tests that failed too, and
+// names both: the refusal names the targets that broke and the tests; the
+// run of the tests that run here, which takes a slot, is not started.
+TEST_F(HistoryGateTest, ABuildFailureWithAFailingTestNamesBothAndEndsAtOnce) {
+  Branch("broken_and_failing", base_);
+  Change("a library that does not compile",
+         [&] { Put("broken/lib.cc", "#error does not compile\n"); });
+  ForgetLogs();
+  Result run =
+      Gate({base_, "HEAD"},
+           {{"FAKE_VERDICTS", "//x:every_test=FAILED"}, {"TREE_STATUS", "3"}});
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out, HasSubstr(": //broken:lib"));
+  EXPECT_THAT(run.out, HasSubstr("//x:every_test fails at"));
+  EXPECT_THAT(Log(), Not(HasSubstr(absl::StrCat(kLocalFilter, " -- "))))
+      << "the local run was started after the build failed";
 }
 
 // More libraries than the refusal names (five): two are left over.
@@ -891,18 +941,18 @@ TEST_F(HistoryGateTest, ABuildFailureWithoutAFailedTargetShowsItsErrors) {
 TEST_F(HistoryGateTest, ABuildThatCannotRunIsNoVerdict) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });
-  Expect(2, "the build gave no verdict", {base_, "HEAD"},
+  Expect(2, "the tests gave no verdict", {base_, "HEAD"},
          {{"FAKE_BUILD_STATUS", "2"}});
   Expect(2, "no BuildBuddy key: run with --local", {base_, "HEAD"},
          {{"FAKE_BUILD_NOKEY", "1"}});
   // The wrapper exits 1 for its own refusals, with no ERROR: line: that is
   // no failure of the range.
   Result run =
-      Expect(2, "the build gave no verdict", {base_, "HEAD"},
+      Expect(2, "the tests gave no verdict", {base_, "HEAD"},
              {{"FAKE_BUILD_STATUS", "1"},
               {"FAKE_BUILD_OUT", "bazel_gate: refusing to start: no space"}});
   EXPECT_THAT(run.out, Not(HasSubstr("REFUSED: AFTER")));
-  run = Expect(2, "the build gave no verdict", {base_, "HEAD"},
+  run = Expect(2, "the tests gave no verdict", {base_, "HEAD"},
                {{"FAKE_BUILD_STATUS", "1"}});
   EXPECT_THAT(run.out, Not(HasSubstr("REFUSED: AFTER")));
 }
@@ -935,8 +985,9 @@ TEST_F(HistoryGateTest, LocalRunsNoRemoteFlag) {
       << "--local tree checks lost their targets";
   ForgetLogs();
   Expect(0, "PASSED", {base_, "HEAD"});
-  EXPECT_THAT(Log(), HasSubstr(absl::StrCat(" --config=remote ", kRemoteFilter,
-                                            " -- //x:every_test")))
+  EXPECT_THAT(Log(),
+              HasSubstr(absl::StrCat(" --config=remote ", kRemoteFilter, " ",
+                                     kRemoteDownload, " -- //x:every_test")))
       << "without --local, the tree checks lost --config=remote";
   // A remote run whose Bazel has no BuildBuddy key says so, not "no verdict".
   // Whatever status Bazel gives it.
@@ -1011,7 +1062,6 @@ TEST_F(HistoryGateTest, CiModesRunNoAfterButTheChecksAndSayAfterWasNotRun) {
     EXPECT_THAT(run.out, HasSubstr("PASSED")) << mode;
     EXPECT_THAT(Log(), Not(HasSubstr("every_test")))
         << mode << " ran the whole tree";
-    EXPECT_EQ(Log(".build"), "") << mode << " built the whole tree";
     EXPECT_EQ(Count(Log(), " -- //tools:repo_shape_test"), 1u)
         << mode << " did not run the tree checks: " << Log();
     EXPECT_THAT(ReadOrEmpty(cheap_), HasSubstr("commit_subjects"))
@@ -1701,6 +1751,18 @@ TEST_F(SplitAfterTest, TheTreeRunsAsARemoteAndALocalPart) {
       << "the local part did not run b_test";
   EXPECT_THAT(Part(kLocalFilter), Not(HasSubstr("//x:a_test")))
       << "the local part ran the untagged a_test";
+}
+
+// Only the run given `//...` can fail the build of the range: an exit 1 of
+// the run of the tests that run here, with an ERROR: line, is a fetch or a
+// sandbox that failed, no verdict.
+TEST_F(SplitAfterTest, AnErrorOfTheLocalRunIsNoVerdictNotAFailedBuild) {
+  Result run = Gate({base_, "HEAD"},
+                    Split({{"TREE_STATUS_LOCAL", "1"},
+                           {"FAKE_LOCAL_OUT", "ERROR: no such package"}}));
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("the tests gave no verdict"));
+  EXPECT_THAT(run.out, Not(HasSubstr("the build of //...")));
 }
 
 TEST_F(SplitAfterTest, AFailureInEitherPartRefusesAndTheOtherPartStillRuns) {
@@ -2474,13 +2536,6 @@ TEST_F(HistoryGateTest, ASigtermWhileTheTestsRunPutsTheBranchBack) {
   Change("docs", [&] { Append("README.md", "more\n"); });
   ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
                    {{"FAKE_TEST_HANG", "1"}});
-}
-
-TEST_F(HistoryGateTest, ASigtermWhileTheTreeIsBuiltPutsTheBranchBack) {
-  Branch("signal_build", base_);
-  Change("docs", [&] { Append("README.md", "more\n"); });
-  ExpectSignalEnds("TERM", kSigtermExit, {base_, "HEAD"},
-                   {{"FAKE_BUILDALL_HANG", "1"}});
 }
 
 TEST_F(HistoryGateTest, ASighupWhileTheTaggedTestsAreQueriedPutsTheBranchBack) {

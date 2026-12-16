@@ -40,16 +40,13 @@
 //   - the named checks of kAfterExtra, at TIP, right after the cheap checks:
 //     they need no build of the product, and one that fails refuses the
 //     range, with all their failures, before the whole tree runs;
-//   - AFTER (not in CI's modes, see below): at TIP, first `bazel build
-//     --keep_going //...`, the build of every target of the tree, tests or
-//     not, since the tests build only what they need and a library no test
-//     depends on could break the build unseen (3d568d441's did): a build
-//     that fails refuses the range, naming the first few targets, before the
-//     tests run. (`//...` leaves out the targets tagged manual; CI's `fast`
-//     job builds the rest the same way, `bazel test //...` with no
-//     --build_tests_only.) Then `bazel test
-//     --keep_going` of the test roots
-//     (tools/test_roots.bzl): every test passes, and a result Bazel serves
+//   - AFTER (not in CI's modes, see below): at TIP, `bazel test
+//     --keep_going` of the test roots (tools/test_roots.bzl) and `//...`: the
+//     tests build only what they need, so a library no test depends on could
+//     break the build unseen (3d568d441's did), and `//...` builds every
+//     target as CI's `fast` job does (it leaves out the targets tagged
+//     manual); a build failure refuses the range, naming the first few
+//     targets. Every test passes, and a result Bazel serves
 //     from its cache counts (russ, 2026-12-12: "Also, cached passes count").
 //     The gate is only as green as main (russ, 2026-12-12: "I'll take your
 //     recommendation."): a test that fails intermittently on main is a red
@@ -71,10 +68,8 @@
 // going and prints every test that failed. A gate with no verdict (exit 2)
 // ends at once.
 
-// AFTER's build of the tree is one Bazel invocation of its own (on
-// BuildBuddy, with the outputs left there, unless --local). AFTER's whole-tree
-// test run is two Bazel invocations (russ, 2026-12-12, the design note of that
-// date, section 7): the tests that run on BuildBuddy
+// AFTER's whole-tree test run is two Bazel invocations (russ, 2026-12-12, the
+// design note of that date, section 7): the tests that run on BuildBuddy
 // (--test_tag_filters=-no-remote-exec), a remote run that runs nothing here:
 // the wrapper (tools/agents/bazel_gate.py) gives it weight 0 and a landing
 // command of weight 0 takes no lock, with the landing variable left set; and
@@ -441,7 +436,7 @@ class Gate {
   void TakeFailures(const std::string &output);
   bool TakeBuildFailures(const std::string &output);
   bool TakeExit(std::string_view mode, int code, const std::string &output,
-                const std::string &no_verdict);
+                const std::string &no_verdict, bool builds);
   void TakeTime(std::string_view mode, std::int64_t seconds,
                 const std::string &output);
   bool CheckRange();
@@ -532,12 +527,12 @@ class Gate {
   // AFTER.
   dcfs::FileDescriptor log_fd_;
   std::vector<std::string> failures_;
+  bool build_failed_ = false;
   std::vector<std::string> outs_remote_;
   std::vector<std::string> outs_local_;
   std::int64_t secs_remote_ = 0;
   std::int64_t secs_local_ = 0;
   std::int64_t secs_checks_ = 0;
-  std::int64_t secs_build_ = 0;
   bool ran_remote_ = false;
   bool ran_local_ = false;
 };
@@ -1019,22 +1014,18 @@ bool Gate::RefuseFailures() {
 // The flags of one AFTER run. MODE is `whole` (the flags as given, the landing
 // lane), `remote` (only the tests that run on BuildBuddy: weight 0 to the
 // wrapper, so no lock), `local` (only the no-remote-exec tests, which Bazel
-// exits 4 for when there are none: nothing to run), `checks` (the named
-// tree checks, not timed as a part) or `build` (the build of every target of
-// the tree, tests or not: no tag filter, which is a test's). A `filtered` run
-// is the one a deferred range's tag filter applies to.
+// exits 4 for when there are none: nothing to run) or `checks` (the named
+// tree checks, not timed as a part). A `filtered` run is the one a deferred
+// range's tag filter applies to.
 std::vector<std::string> Gate::AfterFlags(std::string_view mode,
                                           bool filtered) const {
   std::vector<std::string> use = tree_flags_;
-  if (mode == "build") {
-    // The outputs of every target stay on BuildBuddy: the default downloads
-    // each top-level one (guest kernels, images), and the build asks only
-    // whether it builds.
-    if (!local_) use.emplace_back("--remote_download_outputs=minimal");
-    return use;
-  }
   if (mode == "remote") {
     use.emplace_back("--test_tag_filters=-no-remote-exec");
+    // The run builds every target of the tree (`//...`), whose outputs would
+    // all be top-level ones, downloaded by default (guest kernels, images):
+    // they stay on BuildBuddy, and a failing test's log still comes down.
+    use.emplace_back("--remote_download_outputs=minimal");
   } else if (mode == "local") {
     use.emplace_back("--test_tag_filters=no-remote-exec");
   } else if (filtered) {
@@ -1043,30 +1034,21 @@ std::vector<std::string> Gate::AfterFlags(std::string_view mode,
   return use;
 }
 
-// The arguments of `bazel test` (`bazel build` for the mode `build`) through
-// BASE's wrapper for one AFTER run (see AfterFlags).
+// The arguments of `bazel test` through BASE's wrapper for one AFTER run (see
+// AfterFlags).
 std::vector<std::string> Gate::BazelTestArguments(
     std::string_view mode, bool filtered,
     const std::vector<std::string> &targets) const {
-  // The build of the tree runs no test: no flag of the tests.
-  bool build = mode == "build";
   std::vector<std::string> argv = {
-      "python3",
-      "-I",
-      absl::StrCat(scratch_, "/agents/bazel_gate.py"),
-      "bazel",
-      build ? "build" : "test",
-      "--keep_going"};
-  // --test_summary=short on every run: a lane's user.bazelrc says terse,
-  // which prints no line for a passing test, and the gate reads PASSED lines.
-  // It also says -info, which drops a failing test's log (an INFO event,
-  // "From Testing") and the BuildBuddy link: +info keeps both in the whole
-  // output.
-  if (!build) {
-    argv.emplace_back("--test_summary=short");
-    argv.emplace_back("--test_output=errors");
-  }
-  argv.emplace_back("--ui_event_filters=+info,+error,+warning");
+      "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"), "bazel",
+      "test", "--keep_going",
+      // --test_summary=short on every run: a lane's user.bazelrc says terse,
+      // which prints no line for a passing test, and the gate reads PASSED
+      // lines. It also says -info, which drops a failing test's log (an INFO
+      // event, "From Testing") and the BuildBuddy link: +info keeps both in
+      // the whole output.
+      "--test_summary=short", "--test_output=errors",
+      "--ui_event_filters=+info,+error,+warning"};
   for (std::string &flag : AfterFlags(mode, filtered)) {
     argv.push_back(std::move(flag));
   }
@@ -1126,6 +1108,7 @@ void Gate::TakeFailures(const std::string &output) {
 bool Gate::TakeBuildFailures(const std::string &output) {
   std::vector<std::string> failed = hg::FailedBuilds(output);
   if (failed.empty()) return false;
+  build_failed_ = true;
   std::string link = hg::InvocationLink(output);
   size_t shown = std::min(failed.size(), kBuildFailuresShown);
   for (size_t n = 0; n < shown; ++n) {
@@ -1144,9 +1127,7 @@ bool Gate::TakeBuildFailures(const std::string &output) {
 // What a finished AFTER run took, and its output, kept by the part it was.
 void Gate::TakeTime(std::string_view mode, std::int64_t seconds,
                     const std::string &output) {
-  if (mode == "build") {
-    secs_build_ += seconds;
-  } else if (mode == "remote") {
+  if (mode == "remote") {
     secs_remote_ += seconds;
     outs_remote_.push_back(output);
     ran_remote_ = true;
@@ -1162,13 +1143,19 @@ void Gate::TakeTime(std::string_view mode, std::int64_t seconds,
 // What a finished AFTER run's exit status says: a pass, failures the gate
 // names (true: the caller refuses them), or no verdict.
 bool Gate::TakeExit(std::string_view mode, int code, const std::string &output,
-                    const std::string &no_verdict) {
+                    const std::string &no_verdict, bool builds) {
   if (code == 0) return true;
-  if (mode == "build" && code == kBazelBuildFailed) {
+  // Bazel exits 1 for a build that failed, whichever tests failed too (it
+  // names both): only the run given `//...` can fail the range's build; in
+  // another, exit 1 is a fetch or a sandbox that failed.
+  if (code == kBazelBuildFailed && builds) {
     if (!NoKey(output)) return false;
-    if (TakeBuildFailures(output)) return true;
+    if (TakeBuildFailures(output)) {
+      if (!hg::FailedTargets(output).empty()) TakeFailures(output);
+      return true;
+    }
   }
-  if (mode != "build" && code == kBazelTestsFailed) {
+  if (code == kBazelTestsFailed) {
     TakeFailures(output);
     return true;
   }
@@ -1203,15 +1190,14 @@ bool Gate::AfterRun(std::string_view mode, bool filtered,
                   : absl::StatusOr<gate::ChildResult>(python.status());
   if (!partial.empty() && hg::IsShownLine(partial)) Warn(partial);
   std::string no_verdict =
-      absl::StrCat(mode == "build" ? "the build gave no verdict at "
-                                   : "the tests gave no verdict at ",
-                   Short(tip_));
+      absl::StrCat("the tests gave no verdict at ", Short(tip_));
   if (!run.ok()) {
     return Die(absl::StrCat(no_verdict, " (", run.status().ToString(), ")"));
   }
   if (run->interrupted) return Interrupted();
   TakeTime(mode, Monotonic() - started, output);
-  return TakeExit(mode, run->exit_code, output, no_verdict);
+  return TakeExit(mode, run->exit_code, output, no_verdict,
+                  absl::c_linear_search(targets, "//..."));
 }
 
 bool Gate::AtTip() {
@@ -1311,17 +1297,19 @@ bool Gate::After() {
         "and ubsan run the tests");
     return true;
   }
-  // The build of every target, not only those a test needs (a library no test
-  // depends on can break the build of the tree, and the tests would not see
-  // it): its own invocation, after the checks and before the tests, since a
-  // build that fails refuses at once, with the targets that broke, and the
-  // tests of a tree that does not build say less. Remote, it
-  // runs no action here and downloads no output, and Bazel serves what it
-  // built before from its cache.
-  if (!AfterRun("build", false, {"//..."})) return false;
-  StageTime("AFTER build", secs_build_);
-  if (!failures_.empty()) return RefuseFailures();
-  if (!AfterRun(first_mode, true, roots_)) return false;
+  // `//...` joins the roots in the first run, so that a target no test
+  // depends on (a library, a binary) is built too, as `bazel test //...` does
+  // when it is not --build_tests_only: a build failure refuses with the
+  // targets that broke (TakeBuildFailures), and a test of the tree, which the
+  // roots hold, is run once. The remote run is weight 0 to the wrapper though
+  // `//...` holds targets tagged to run here: it reads the tests() of a
+  // filtered selection only (filters_out_local).
+  std::vector<std::string> tested = roots_;
+  tested.emplace_back("//...");
+  if (!AfterRun(first_mode, true, tested)) return false;
+  // A range whose build failed is refused now, with the tests of this run
+  // that failed too: the run here, which takes a slot, is no use to it.
+  if (build_failed_) return RefuseFailures();
   if (split && !AfterRun("local", true, roots_)) return false;
   if (!failures_.empty()) return RefuseFailures();
   ReportTimes();
