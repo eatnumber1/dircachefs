@@ -31,7 +31,6 @@ TREE_PACKAGES = [
     "test/qemu/cost_attribution",
     "third_party/abseil_tips",
     "third_party/act",
-    "third_party/alpine",
     "third_party/buildozer",
     "third_party/cthon04",
     "third_party/debian",

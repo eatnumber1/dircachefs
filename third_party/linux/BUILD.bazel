@@ -1,6 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
-load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load(":kernel_fragment.bzl", "kernel_fragment")
@@ -16,59 +15,6 @@ exports_files([
     "linux.bzl",
     "required_options.txt",
 ])
-
-# The test kernel is Alpine's linux-virt of the pinned branch (step 24.2;
-# third_party/alpine/README.md, third_party/linux/README.md): a bzImage
-# whose drivers are mostly modules, which each test declares and its
-# initramfs carries (test/qemu/qemu_test.bzl).
-alias(
-    name = "vmlinuz",
-    actual = "@alpine_linux_virt//:root/boot/vmlinuz-virt",
-    visibility = ["//visibility:public"],
-)
-
-# Everything the package unpacked (the module tree, /boot/config-*).
-filegroup(
-    name = "package",
-    srcs = ["@alpine_linux_virt//:root"],
-    visibility = ["//visibility:public"],
-)
-
-# The package's kernel configuration (its file name carries the release).
-genrule(
-    name = "config",
-    srcs = [":package"],
-    visibility = [
-        "//test/env:__pkg__",
-        "//test/qemu:__pkg__",
-    ],
-    outs = ["kernel_config"],
-    cmd = """
-        for f in $(locations :package); do
-            case "$$f" in
-                */boot/config-*) cp "$$f" "$@" ;;
-            esac
-        done
-    """,
-)
-
-# Every option the tests need is built in or a module in Alpine's kernel,
-# never off.
-py_test(
-    name = "kernel_config_test",
-    size = "small",
-    srcs = ["kernel_config_test.py"],
-    args = [
-        "$(location required_options.txt)",
-        "$(location :config)",
-    ],
-    data = [
-        "required_options.txt",
-        ":config",
-    ],
-    main = "kernel_config_test.py",
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-)
 
 # The User-Mode Linux kernel of the general tests (README.md, "User-Mode
 # Linux"): 6.18, the current long-term series. Another release or another

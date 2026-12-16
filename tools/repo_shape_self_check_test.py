@@ -4045,8 +4045,8 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
         self.assertEqual((1, [
             "untracked.bin: is a binary file (git: i/-text) and is not "
             "listed in tools/approved_binaries.txt; fix: remove it and add "
-            "the artifact as a pinned Bazel external (sha256-checked, or "
-            "signature-checked for an Alpine package), or ask russ to approve "
+            "the artifact as a pinned Bazel external (sha256-checked), "
+            "or ask russ to approve "
             "it and list it in tools/approved_binaries.txt; see "
             "docs/rules/style/no-binary-blobs.md"]),
                          (code, out.splitlines()))
@@ -4879,6 +4879,8 @@ MUTATIONS = {
     "approved_binaries": lambda root: write(root, "blob/x.bin"),
     "agents_md_links": lambda root: write(
         root, "AGENTS.md", "1. Gone ([gone](docs/rules/style/gone.md)).\n"),
+    "no_alpine_labels": lambda root: write(
+        root, "t/BUILD.bazel", 'cc_test(name = "t", data = ["@alpine_x//:x"])\n'),
     "carried_copies": lambda root: write(root, "tools/unlisted.c"),
     "rule_indexes_stale": lambda root: (
         write_one_rule(root),
@@ -6242,6 +6244,48 @@ class AgentsMdLinksTest(unittest.TestCase):
     def test_a_link_split_over_two_lines_is_read(self):
         problems = self.problems("See [the\nrule](docs/missing.md).\n")
         self.assertIn("AGENTS.md:2: links docs/missing.md", problems[0])
+
+
+class NoAlpineLabelsTest(unittest.TestCase):
+    """no_alpine_labels: a build file naming an Alpine repository or package
+    fails, so Alpine stays gone (F1338 S11)."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.addCleanup(self.dir.cleanup)
+        self.root = self.dir.name
+
+    def problems(self, path, text):
+        write(self.root, path, text)
+        return repo_shape.no_alpine_labels(self.root, [path])
+
+    def test_a_repository_label_in_a_build_file_fails(self):
+        problems = self.problems("t/BUILD.bazel", 'data = ["@alpine_qemu//:q"]\n')
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("t/BUILD.bazel:1: names an Alpine", problems[0])
+
+    def test_the_package_label_in_a_bzl_file_fails(self):
+        self.assertEqual(1, len(self.problems(
+            "t/x.bzl", 'load("//third_party/alpine:alpine.bzl", "p")\n')))
+
+    def test_the_module_file_is_read(self):
+        self.assertEqual(1, len(self.problems(
+            "MODULE.bazel", 'alpine_package = use_repo_rule("@alpine_x//:y")\n')))
+
+    def test_a_use_repo_of_an_alpine_name_fails(self):
+        self.assertEqual(1, len(self.problems(
+            "MODULE.bazel", 'use_repo(ext, "alpine_x")\n')))
+
+    def test_an_alpine_url_under_any_name_fails(self):
+        self.assertEqual(1, len(self.problems(
+            "MODULE.bazel",
+            'http_file(name = "x", urls = '
+            '["https://dl-cdn.alpinelinux.org/alpine/x.apk"])\n')))
+
+    def test_a_debian_label_and_other_files_pass(self):
+        self.assertEqual([], self.problems(
+            "t/BUILD.bazel", 'data = ["//test/env:qemu_system"]\n'))
+        self.assertEqual([], self.problems("t/x.cc", '"@alpine_x//:x"\n'))
 
 
 if __name__ == "__main__":

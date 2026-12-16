@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """Checks the contents and modes of //test/qemu:sqlite_rootfs (F360 slice 2b-i).
 
-Host-side: it reads the ext4 image file with Alpine's unprivileged `debugfs -R`
+Host-side: it reads the ext4 image file with Debian's unprivileged `debugfs -R`
 and needs neither root nor a kernel (docs/rules/style/tests-in-qemu.md).
 
 See docs/plan/notes/sqlite-testfixture-design-2026-10-31.md, "The production
@@ -217,7 +217,7 @@ class StageSqliteTests(unittest.TestCase):
 def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('image', help='the sqlite_rootfs ext4 image')
-    parser.add_argument('debugfs', help="Alpine's debugfs")
+    parser.add_argument('debugfs', help="Debian's debugfs")
     args = parser.parse_args(argv)
     image, debugfs = args.image, args.debugfs
     loader = unittest.TestLoader()

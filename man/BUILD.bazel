@@ -11,7 +11,7 @@ tree_files()
 # build if a named README section no longer exists.
 #
 # TODO(Phase 24): add a `groff -man -ww -z` render check once groff is
-# pinned (the Phase 24 alpine_package rule); no host groff is called.
+# pinned (a Debian package of third_party/debian); no host groff is called.
 genrule(
     name = "dcfs_8_md",
     srcs = [

@@ -3355,8 +3355,8 @@ qemu_cc_test(
 # The kernel modules of each mount kind beyond the defaults (fuse, ext4,
 # virtio_blk): nfsd and the NFSv4 client for nfs4 (nfs_test's list), and
 # for nfs3 the NFSv3 client and the kernel's lockd (NLM) on top of nfsd --
-# both modules of Alpine's linux-virt (third_party/linux/required_options.txt
-# checks they are never off).
+# both built into our kernel (third_party/linux/required_options.txt lists
+# them).
 CTHON04_MODULES = {
     "local": [],
     "nfs3": [
@@ -5250,7 +5250,7 @@ cc_test(
 
 # Step 17.1: xfstests' generic tests against dcfs. The runtime (bash, GNU
 # coreutils, util-linux's mount, xfs_io and the rest of the tests' tools from
-# Alpine, xfstests' scripts and its helper programs) is far too big for the
+# Debian, xfstests' scripts and its helper programs) is far too big for the
 # busybox initramfs, so it is a root file system image, mounted by guest/init
 # and chrooted into (qemu_test's `rootfs`), as the NFS test does with its
 # Debian image. third_party/xfstests/README.md, "The runtime", has the list of
@@ -5807,7 +5807,7 @@ genrule(
 # Self-check of the SQLite root file system image
 # (docs/plan/notes/sqlite-testfixture-design-2026-10-31.md, "The production
 # path, end to end"): host-side because it reads the ext4 image file with
-# Alpine's unprivileged `debugfs -R` and needs neither root nor a kernel.
+# Debian's unprivileged `debugfs -R` and needs neither root nor a kernel.
 # size = "small", timeout = "short": its seven tests ran in 0.638 s (the
 # unittest runner's own report, 2026-11-17); the image is built by
 # :sqlite_rootfs, not by the test.
@@ -6591,7 +6591,7 @@ alias(
 # passthrough. overlay_over_dcfs_test.cc: an overlayfs with its upper (and,
 # separately, its lower) directory on dcfs over ext4 mounts, copies up and
 # renames as over ext4 itself, since dcfs declares its backing's depth (0).
-# The overlay module is Alpine's CONFIG_OVERLAY_FS=m.
+# Overlayfs is built into our kernel (CONFIG_OVERLAY_FS=y).
 qemu_cc_test(
     name = "stacked_backing_test",
     size = "small",

@@ -54,8 +54,8 @@ the guest's tmpfs). The runtime is therefore a root file system image,
 `guest/init` mounts and chroots into, the way the NFS test runs in its Debian
 image (`qemu_test`'s `rootfs`). Every part comes through Bazel:
 
-- the **Alpine packages** of `@alpine_xfstests_tools` (`MODULE.bazel`, pinned
-  to the branch like the others, `third_party/alpine/README.md`): bash,
+- the **Debian packages** of `@trixie_xfstests` (`MODULE.bazel`, pinned to
+  one snapshot, `third_party/debian/README.md`): bash,
   coreutils, util-linux (`mount`, `umount`, `findmnt`, `mkswap`, `fallocate`,
   ...), grep, sed, gawk, findutils, diffutils, attr, acl, e2fsprogs' `chattr`
   and `lsattr`, bc, perl, fio, xfsprogs (`xfs_io` and the `mkfs`/`xfs_db`
@@ -68,14 +68,14 @@ image (`qemu_test`'s `rootfs`). Every part comes through Bazel:
   made from each test's `_begin_fstest` line), the scripts of `src/`, and the
   programs of `src/`, `src/vfs/` and `ltp/` that `BUILD.xfstests` builds
   (`helpers.bzl` lists them);
-- busybox (for the applets no Alpine package supplies, `sh` among them), a
+- busybox (for the applets no Debian package supplies, `sh` among them), a
   `mount` that gives every FUSE mount of the guest its `dcfs.cache_db`
   (named after the source directory), and `dcfs.fuse_opt=suid` and
   `=dev` unless the test asks for `nosuid` (`mount -t fuse.dcfs` is what
   xfstests runs for `FSTYP=fuse`, `FUSE_SUBTYP=.dcfs`; a few tests mount with
   `-t fuse`, or with options of their own); a `umount` that takes the source
   of a dcfs mount (a directory since step 15.11, which umount(8) would take
-  for a mount point) for its mount point and runs Alpine's `umount -c`, which
+  for a mount point) for its mount point and runs Debian's `umount -c`, which
   runs `/sbin/umount.fuse.dcfs` (step 15.6b), which returns when the daemon
   has exited (the guest mounts fusectl, which the helper asks whether the
   unmount ended the superblock), so xfstests' remounts of the same device find
@@ -101,9 +101,9 @@ position (`guest/xfstests_<n>.sh`); each shard's outcomes are held to
 the sanitizer configurations (the same section says why).
 
 generic/130 is in `xfstests.excluded` because its Append test fails with no
-dcfs on this guest's Alpine (docs/plan/notes/F1335/report.md). It is due back
-either at the Alpine switch (docs/plan/followups/F1338.tsv) or when the xfstests
-pin moves to a release that passes it (step 6 below), whichever is first; the
+dcfs on the Alpine guest it was measured on (docs/plan/notes/F1335/report.md).
+It is due back when it passes on the Debian guest (docs/plan/followups/F1338.tsv)
+or when the xfstests pin moves to a release that passes it (step 6 below), whichever is first; the
 upstream ledger entry is row 2 of docs/plan/notes/upstream-patches.md, and row
 F1356 owns choosing the upstream.
 
@@ -123,7 +123,7 @@ quotas, idmapped mounts: README.md's limitations); the rest is the runtime:
 |---|---|---|
 | 76 | `dmsetup`: the dm-flakey, dm-error and dm-thin tests put device-mapper targets under the scratch device, which a FUSE scratch file system cannot sit on | nothing: they cannot apply |
 | 32 | `src/godown` is not built (it uses XFS ioctls our shim does not declare) | nothing: dcfs has no shutdown ioctl |
-| 31 | quota tools (`quota`, `setquota`) | `quota-tools` from Alpine; dcfs has no quotas, so they would be "not run" anyway |
+| 31 | quota tools (`quota`, `setquota`) | `quota` from Debian; dcfs has no quotas, so they would be "not run" anyway |
 | 27 | xfstests cannot make a sized scratch file system for `FSTYP=fuse` (`_scratch_mkfs_sized`; generic/427 is one of them since the aio-dio-eof-race program is built) | nothing in this repository |
 | 98 | the scratch device must be a block disk (`require /backing/scratch/fs to be valid block disk`, 94; `... to be local device`, 4); generic/299, 300, 627 and 703 are four of them since libaio and liburing are built | nothing: a directory under dcfs is not a block device (`guest/xfstests.skipped_reasons`) |
 | 11 | `fsverity` | the tool; dcfs has no verity |

@@ -5,8 +5,8 @@
 #
 # Boot the dcfs QEMU guest and report the verdict. --qemu and --qboot are
 # mandatory in both modes (step 4.4): the Bazel-built
-# @alpine_qemu//:qemu_system_x86_64 and @alpine_qemu//:root/usr/share/qemu/qboot.rom
-# targets, passed as $(location ...) by qemu_test.bzl/qemu_cc_test.bzl --
+# //test/env:qemu_system and //test/env:qboot targets, passed as
+# $(location ...) by qemu_test.bzl/qemu_cc_test.bzl --
 # never a host PATH lookup or a default path. So are the mkfs tools for the
 # scratch disks (R3): --mke2fs, --mke2fs-conf (MKE2FS_CONFIG), --mkfs-xfs and
 # --mkfs-btrfs, in front of the other flags. The kernel is our own build, with
@@ -158,7 +158,8 @@
 # PC/ISA legacy devices we don't need (PIT/PIC/option ROMs), virtio-mmio
 # disks (microvm has no PCI). Firmware is qboot (QBOOT below): qboot uses
 # the kernel's PVH entry point directly when the kernel supports it (see
-# the test kernel's CONFIG_PVH=y, which Alpine's has) for an effectively firmware-less boot,
+# the test kernel's CONFIG_PVH=y, which ours has) for an effectively
+# firmware-less boot,
 # and falls back to the normal Linux/x86 real-mode boot protocol otherwise
 # -- so this one firmware choice covers both cases with no detection logic
 # needed here. (bios-microvm.bin, this host's other microvm firmware
@@ -184,19 +185,19 @@
 # device (when ACPI is on) or a `virtio_mmio.device=` kernel command-line
 # parameter added automatically to the -append string (when ACPI is off;
 # this is what CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES parses; the option list in
-# third_party/linux/required_options.txt, checked against Alpine's linux-virt
-# by //third_party/linux:kernel_config_test, has it). The first test kernel
+# third_party/linux/required_options.txt, which the QEMU guest kernels'
+# configuration checks hold built in, has it). The first test kernel
 # here had no ACPI at all and so never found its disks with acpi=on/auto,
 # confirmed experimentally (verified with `info qtree` over the QEMU monitor:
 # the virtio-blk-device is correctly attached to a virtio-mmio transport
 # either way, but without acpi=off the guest has no way to learn the
-# transport's MMIO address and /dev/vd* never appears). Alpine's kernel does
+# transport's MMIO address and /dev/vd* never appears). Our kernel does
 # have ACPI; acpi=off stays because it is what the boot was measured with and
 # leaves nothing to enumerate.
 set -eu
 
 # Step 4.4: the QEMU binary and qboot ROM are Bazel-built targets
-# (@alpine_qemu//:qemu_system_x86_64, @alpine_qemu//:root/usr/share/qemu/qboot.rom) passed
+# (//test/env:qemu_system, //test/env:qboot) passed
 # in explicitly as --qemu/--qboot by qemu_test.bzl/qemu_cc_test.bzl -- no
 # host PATH lookup, no DCFS_QBOOT-style override, no default. See
 # test/qemu/README.md.
@@ -523,14 +524,14 @@ done
 
 if [ -z "$QEMU_BIN" ] || [ -z "$QBOOT" ]; then
 	echo "run-qemu.sh: --qemu <qemu-system-x86_64> and --qboot <qboot.rom> are required" >&2
-	echo "(they must be the @alpine_qemu targets, not a host lookup)" >&2
+	echo "(they must be the //test/env targets, not a host lookup)" >&2
 	exit 1
 fi
 
 if [ -z "$MKE2FS_BIN" ] || [ -z "$MKE2FS_CONF" ] || [ -z "$MKFS_XFS_BIN" ] ||
 	[ -z "$MKFS_BTRFS_BIN" ]; then
 	echo "run-qemu.sh: --mke2fs, --mke2fs-conf, --mkfs-xfs and --mkfs-btrfs are required" >&2
-	echo "(the @alpine_fstools wrapper targets, not a host lookup)" >&2
+	echo "(the //test/env wrapper targets, not a host lookup)" >&2
 	exit 1
 fi
 
@@ -811,7 +812,7 @@ if [ -n "$SYSTEMD_IMAGE" ]; then
 		exit 1
 	fi
 	refuse_host_path "'$QEMU_IMG'" "$QEMU_IMG" \
-		"the Bazel-built @alpine_qemu_img target"
+		"the Bazel-built //test/env:qemu_img target"
 	sysd_index=$((max_index + 1))
 	sysd_letter=$(awk -v i="$sysd_index" 'BEGIN{printf "%c", 97+i}')
 	sysd_overlay="$IMGDIR/systemd.qcow2"
@@ -975,13 +976,13 @@ fi
 
 # Record exactly which binaries this run used, for anyone auditing a
 # serial log (and for the harness check below): a Bazel-fetched path is
-# a wrapper under an Alpine repository's directory (".../wrappers/..."),
+# a debian_tool wrapper under a Bazel output directory,
 # never "/usr/...".
 echo "run-qemu.sh: qemu binary: $QEMU_BIN ($("$QEMU_BIN" --version 2>&1 | head -1))" >>"$LOG"
 echo "run-qemu.sh: qboot rom: $QBOOT" >>"$LOG"
 refuse_host_path "qemu binary '$QEMU_BIN'" "$QEMU_BIN" "a Bazel-built target"
 refuse_host_path "qboot rom '$QBOOT'" "$QBOOT" \
-	"the Bazel-built @alpine_qemu//:root/usr/share/qemu/qboot.rom target"
+	"the Bazel-built //test/env:qboot target"
 
 # What a kernel failure looks like on the console (see the verdict below, which
 # also reads the kernel log's lines from the end of the serial log), and the

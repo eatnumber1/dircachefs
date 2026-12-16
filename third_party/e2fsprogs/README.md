@@ -1,8 +1,8 @@
 # e2fsprogs: the mke2fs profile
 
-mke2fs and debugfs are Alpine's e2fsprogs and e2fsprogs-extra packages
-(`@alpine_fstools`, `third_party/alpine/README.md`), run through musl's
-loader by the wrappers that repository writes. Until Phase 24 this directory
+mke2fs and debugfs are Debian trixie's e2fsprogs package
+(`//test/env:mke2fs`, `//test/env:debugfs`; `third_party/debian/README.md`),
+run through the glibc loader by `debian_tool` wrappers. Once this directory
 built e2fsprogs and libarchive from source; only the profile stays.
 
 ## `mke2fs.conf`
@@ -34,7 +34,7 @@ never shipped (`docs/licenses.md`).
 ## Why the Debian image is not made with `mke2fs -d <tarball>`
 
 e2fsprogs 1.47.1 added tarball support to `mke2fs -d` through libarchive;
-Alpine builds without it (`mke2fs -d x.tar` says "you need to compile
+Debian builds without it (`mke2fs -d x.tar` says "you need to compile
 e2fsprogs without --without-libarchive"). `mkrootfs.py` therefore unpacks the
 tar itself, uses `mke2fs -d <directory>` and corrects ownership and modes
 with `debugfs` (`third_party/debian/README.md`, "Ownership").

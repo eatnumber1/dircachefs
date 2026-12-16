@@ -2479,17 +2479,17 @@ necessary, but if you think one is necessary, come to me."
   "Updating the pin" procedure (`third_party/tlaplus/README.md`).
   Third-party code is fetched by Bazel: the Bazel Central Registry
   (`bazel_dep`), else `http_archive`/`http_file` with a sha256.
-  The exception is Alpine's packages (Phase 24), which have no sha256 and no
-  Pin section: they are pinned to a stable release branch and verified by
-  Alpine's signatures, and `third_party/alpine/README.md` says how.
+  Debian's packages are pinned to a snapshot by the lock files of
+  `third_party/debian` (each `.deb` has its sha256), and
+  `third_party/debian/README.md` says how.
   Third-party test-only code may instead be checked in, still pinned
   ([test-only code](/docs/rules/licenses/test-only-code.md)).
 - **No binary blobs in the repository without russ's permission** (russ,
   2026-10-21: "no binary blobs in the repository without my permission").
   A binary cannot be reviewed as a diff, carries content and a licence
   nobody has read, and stays in history forever. An external artifact comes
-  in as a pinned Bazel external (sha256-checked, or for an Alpine package
-  signature-checked, as `rule-third-party-by-bazel` says), not as a file.
+  in as a pinned Bazel external (sha256-checked, as
+  `rule-third-party-by-bazel` says), not as a file.
   "Binary" is git's own classification: `git ls-files --eol` shows
   `i/-text` for the index side. Every such tracked file is listed in
   `tools/approved_binaries.txt` (path, approver and date, reason), and
@@ -2608,15 +2608,14 @@ spaces."). A tab-indented file is converted, in one commit, by
 
 - **Host-side scripts are bash**: `#!/bin/bash`, then `set -euo pipefail`
   (our narrowing; the guide only says to use `set` flags sparingly). 7 do
-  today (`.github/ci/*`, `formal/trace_validate.sh`,
-  `third_party/alpine/tools_test.sh`).
+  today (`.github/ci/*`, `formal/trace_validate.sh`).
   Lines are wrapped at 80 columns.
 - **One documented deviation: scripts that run inside the busybox guest**
   (`test/qemu/guest/*`, `guest/init`) are POSIX `sh` (`#!/bin/sh`: no
   `[[`, arrays, `local` or `function`; `[ ]`, `$(...)`), because the guest
   has no bash. They still follow the guide's layout, naming and quoting, and
-  wrap lines at 80 columns. Revisit when the Alpine work (phase 24) can put
-  bash in the guest.
+  wrap lines at 80 columns. Revisit when the Debian guest can put bash in
+  every guest.
 - **Guest test scripts do not use `set -e`**: a failed check is a `TEST ...
   FAIL` line and the script goes on. They set `FAILED=0`, source `lib.sh`,
   `trap cleanup EXIT` (dumping the daemon log when something failed) and
@@ -2676,9 +2675,8 @@ spaces."). A tab-indented file is converted, in one commit, by
 - Google Python Style Guide, 80 columns; a formatter pinned through Bazel
   joins `//tools:format_test` in phase 7. Python is host-side tooling and
   tests, 13 files: `tools/sbom/` (2), `tools/man/` (1), `man/` (2),
-  `third_party/alpine/` (2: `apk.py`, `signature_test.py`),
-  `third_party/debian/scripts/` (3: `mkrootfs.py` and its two tests),
-  `third_party/linux/kernel_config_test.py` and `test/qemu/scripts/`
+  `third_party/debian/scripts/` (3: `mkrootfs.py` and its two tests)
+  and `test/qemu/scripts/`
   (`mkmodules.py` and its test). Python 3.12 from the hermetic
   `rules_python` toolchain, standard library only.
 - A module docstring says what the file does and its plan step

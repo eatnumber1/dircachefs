@@ -122,16 +122,16 @@ class HostToolsTest : public testing::Test {
   // Every path of a QEMU module (a .so in a directory named qemu) that
   // qemu-system-x86_64 run with `args` opens, tests the existence of or stats,
   // found or not, from any directory, in the order it first does. The
-  // wrapper runs under the strace of Alpine's package (musl, so through its
-  // loader), because the trixie host tree has none.
+  // wrapper runs under the strace of the trixie guest tree (through that
+  // tree's glibc loader), because the trixie host tree has none.
   std::vector<std::string> ModulePaths(const Args &args,
                                        const std::string &input = "") {
-    std::string strace = fs::absolute(script_test::Env("STRACE")).string();
-    std::string root = fs::path(strace).parent_path().parent_path().string();
+    std::string root = fs::absolute(script_test::Env("STRACE_TREE")).string();
+    std::string libraries = absl::StrCat(root, "/usr/lib/x86_64-linux-gnu");
     std::string trace = Path("modules.strace");
     Args command = {"--library-path",
-                    absl::StrCat(root, "/lib:", root, "/usr/lib"),
-                    strace,
+                    libraries,
+                    absl::StrCat(root, "/usr/bin/strace"),
                     "-f",
                     "-qq",
                     "-e",
@@ -150,8 +150,7 @@ class HostToolsTest : public testing::Test {
     options.environment = environment;
     options.replace_environment = true;
     absl::StatusOr<Outcome> outcome = script_test::RunScript(
-        fs::absolute(script_test::Env("STRACE_LOADER")).string(), command,
-        options);
+        absl::StrCat(libraries, "/ld-linux-x86-64.so.2"), command, options);
     EXPECT_THAT(outcome, IsOk());
     EXPECT_EQ(outcome.ok() ? outcome->exit_code : -1, 0)
         << (outcome.ok() ? outcome->output : "");

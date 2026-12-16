@@ -17,8 +17,8 @@ index_text: No binary blobs in the repository without russ's permission (russ, 2
 2026-10-21: "no binary blobs in the repository without my permission").
 A binary cannot be reviewed as a diff, carries content and a licence
 nobody has read, and stays in history forever. An external artifact comes
-in as a pinned Bazel external (sha256-checked, or for an Alpine package
-signature-checked, as `rule-third-party-by-bazel` says), not as a file.
+in as a pinned Bazel external (sha256-checked, as
+`rule-third-party-by-bazel` says), not as a file.
 "Binary" is git's own classification: `git ls-files --eol` shows
 `i/-text` for the index side. Every such tracked file is listed in
 `tools/approved_binaries.txt` (path, approver and date, reason), and

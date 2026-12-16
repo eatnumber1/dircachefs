@@ -1,12 +1,11 @@
 # Kernel options the dcfs QEMU tests need (step 3.1a, kept by step 24.2).
 #
-# The test kernel is Alpine's linux-virt, so this is no longer a build
-# fragment: it is the list of what the tests rely on, each with a comment
-# saying who needs it, and //third_party/linux:kernel_config_test checks it
-# against the package's /boot/config-*. An option listed `=y` must be built in
-# or a module (=m) there, never off; a module also has to be in the `modules`
-# of the tests that use it (test/qemu/qemu_test.bzl). An option listed
-# `=builtin` must be built in: nothing can load a module before it is needed
+# This is not a build fragment: it is the list of what the tests rely on,
+# each with a comment saying who needs it, and each QEMU guest kernel's
+# config test (third_party/linux/qemu_kernel.bzl) checks it against the built
+# .config, but for the options that kernel's exception file lists. An option
+# listed `=y` must be built in or a module (=m) there, never off. An option
+# listed `=builtin` must be built in: nothing can load a module before it is needed
 # (the console, the virtio-mmio devices, which the kernel learns of from its
 # command line, something insmod does not read; the initramfs; the mounts
 # guest/init does first; module loading itself). Add a line
@@ -14,8 +13,8 @@
 # phases never have to edit anything else (docs/plan/execution.md, "Kernel
 # config once").
 #
-# Left out on purpose: CONFIG_DM_DUST (Alpine does not build it; Phase 11
-# injects errors with dm-error and dm-flakey, which it does).
+# Left out on purpose: CONFIG_DM_DUST (Phase 11 injects errors with dm-error
+# and dm-flakey, which our kernel has).
 
 # --- foundational symbols tinyconfig's allnoconfig-style baseline turns off
 # that a normal defconfig gets "for free" (every one of these is a

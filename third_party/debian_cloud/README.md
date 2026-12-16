@@ -33,7 +33,7 @@ alias that names the download and this note; the download is the `http_file`
   hardware this guest does not have, and the kernel is not the image's
   anyway (below).
 - **The kernel is not the image's.** The guest boots the project's test kernel
-  (Alpine's `linux-virt`, `third_party/linux`) and switches root into the
+  (our own build, `third_party/linux`) and switches root into the
   image's userland (`test/qemu/guest/init`, the `dcfs_systemd=` branch). The
   image's own kernel is 6.12; dcfs asks for `FS_IOC_GETFSUUID` (6.13), which
   every other test already runs on, and the microvm has no bootloader to
@@ -42,7 +42,7 @@ alias that names the download and this note; the download is the `http_file`
   dcfs is on the same kernel as the rest of the suite.
 
 The image is never written: `run-qemu.sh --systemd-image` puts a qcow2
-overlay (`qemu-img` from `@alpine_qemu_img`, Alpine's package like QEMU
+overlay (`qemu-img` from `//test/env:qemu_img`, Debian's package like QEMU
 itself) in the test's own directory, so a test run changes nothing in
 Bazel's output base.
 

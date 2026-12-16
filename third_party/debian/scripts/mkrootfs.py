@@ -10,7 +10,7 @@ every resolved package's files. The image is made without privilege:
      scratch directory, never through the host's filesystem, so no entry
      can reach outside it. Directories a tar lacks are created (the tar
      does not hold ./var/lib/dpkg).
-  2. `mke2fs -d <directory>` makes the image. Alpine's mke2fs has no tar
+  2. `mke2fs -d <directory>` makes the image. Debian's mke2fs has no tar
      support (it is built without libarchive), and the directory carries the
      unpacking user's ownership and temporary modes.
   3. `debugfs -w -f` then sets owner, group and mode of every inode to what

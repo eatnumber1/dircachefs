@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-"""Tests mkrootfs.py with the real Alpine tools on a small synthetic tar.
+"""Tests mkrootfs.py with the real Debian tools on a small synthetic tar.
 
 Host-side: it needs neither root nor a kernel. Checks, through debugfs, that
 the image has the ownership, modes, links and fixed-up paths the tar asks

@@ -42,9 +42,6 @@ const Prefixes &KnownUnconverted() {
        "the host tests of the harness's shell libraries, which run under the "
        "guest's own shell; they move to C++ (F1523, Main's) or host_sh_test "
        "after F1338 S7"},
-      {"//third_party/alpine:tools_test",
-       "a bash script that runs QEMU and the Alpine tools; to become C++ "
-       "(F1523: bash scripts are rewritten to C++ only)"},
   };
   return kPrefixes;
 }

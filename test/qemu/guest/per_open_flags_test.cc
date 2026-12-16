@@ -15,7 +15,7 @@
 // What is read back is the backing file on the test disk (for the declined
 // path, the overlay's upper layer): its page cache residency (mincore(2)), its
 // dirty pages (cachestat(2)) and its access time. Kernel citations are Linux
-// v7.3-rc7; the guest runs Alpine's 6.18, and these tests are the check that
+// v7.3-rc7; the guest runs our 6.18, and these tests are the check that
 // it agrees.
 
 // <sys/uio.h> only includes this header, which defines struct iovec, with no

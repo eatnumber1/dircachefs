@@ -97,7 +97,7 @@ tests dcfs under them, not against them.
   ([reval](#the-formal-model)).
 - One daemon per cache database (an `flock`), run as root.
 - Linux 6.9 or later (`FS_IOC_GETFSUUID`, FUSE passthrough). Tests run on one
-  kernel series, Alpine's `linux-virt` 6.18
+  kernel series, the 6.18 build of `third_party/linux`
   ([QEMU guests](#qemu-guests)).
 - The backing filesystem keeps its promises: `syncfs` makes earlier changes
   durable, file handles reject stale inodes, inode numbers are unique. Nothing
@@ -228,18 +228,19 @@ formatting, the gates' Python self-checks) run on the host.
 QEMU's `microvm` machine with qboot and direct PVH kernel boot, virtio-mmio
 disks, a trimmed kernel, KVM and a small amount of memory; it reaches
 userspace in about a second (`test/qemu/README.md`, "Fast boot"). The kernel
-is Alpine's `linux-virt` of the pinned release branch (series 6.18), and QEMU,
-busybox, the mkfs tools and the firmware are Alpine packages of the same
-branch (a User-Mode Linux 6.18 kernel, built by Bazel from source, is the
-second guest kernel: `third_party/linux/README.md`, "User-Mode Linux").
-Bazel fetches them and verifies Alpine's package signatures
-(`third_party/alpine/README.md`, `//third_party/alpine:signature_test`); the
-kernel's required options are checked against the package's config
-(`//third_party/linux:kernel_config_test`). Nothing is a host tool.
+is a build of kernel.org's 6.18 release (`third_party/linux`), and QEMU,
+busybox, the mkfs tools and the firmware are Debian trixie packages of one
+snapshot
+(`third_party/debian/README.md`); a User-Mode Linux 6.18 kernel, built by
+Bazel from source, is the second guest kernel
+(`third_party/linux/README.md`, "User-Mode Linux"). Bazel fetches and
+verifies them (each `.deb` by its sha256); the kernel's required options are
+checked against the built config (`//third_party/linux:qemu_6_18_config_test`).
+Nothing is a host tool.
 `third_party/linux/README.md` says what a second kernel (to test the minimum
 supported 6.9) would need; it does not exist yet.
 
-**Filesystems under test.** Disks are made by Alpine's `mke2fs`, `mkfs.xfs` and
+**Filesystems under test.** Disks are made by Debian's `mke2fs`, `mkfs.xfs` and
 `mkfs.btrfs`, so every e2e test of the matrix macros runs on ext4, xfs and btrfs
 (for 21 of the matrices the ext4 variant is `small` and the others `medium`; the
 rest, among them xfstests, are larger throughout; pjdfstest is `medium` on
@@ -731,9 +732,9 @@ a passthrough write raises `IN_MODIFY` on both, a backing change raises no event
 on the mount. Each runs the same steps natively and through dcfs and compares.
 The tests are `manual` and run only in the weekly `noisy` job (`ci.yml`, job
 `noisy`, with `DCFS_NOISY=1`), where a test failure exits 0 as a finding
-(`.github/ci/noisy.sh`). The Alpine kernel is fetched fresh on each run
-(`ci.yml` header), so a kernel change surfaces at best as a weekly report, not
-as a red push. `tools/kernel_bugs/` holds two standalone reproducers of Linux
+(`.github/ci/noisy.sh`). The kernel is a pinned release (`ci.yml` header), so a
+newer kernel surfaces at best as a weekly report, not as a red push.
+`tools/kernel_bugs/` holds two standalone reproducers of Linux
 bugs the suite found (btrfs failed inode read, ext4 casefold tune), each with no
 dcfs in it.
 
@@ -1015,7 +1016,7 @@ Reading the table honestly:
   `docs/rules/style/deciding-measures.md`): `run-qemu.sh` prints it on every
   run (`dcfs CPU ... (reported, not held)`) and holds it to nothing (russ,
   2026-12-15, on `cpu_budgets.txt`: "Delete it").
-- Budgets are pinned to the Alpine 6.18 kernel; only a kernel bump may
+- Budgets are pinned to the 6.18 kernel build; only a kernel bump may
   re-baseline them.
 - Step 26.43 now owns `write_test_ext4`'s load-sensitive write count and the
   26.36 follow-ups.
@@ -1061,11 +1062,11 @@ instead of CPU time. Neither is built.
   can be ignored only in `osv-scanner.toml`, each with a reason and an expiry
   date, and an expired ignore fails (`tools/sbom/`, `//tools/sbom:sbom_test`).
   Test-only pins are scanned informationally.
-- **Alpine packages** (kernel, QEMU, busybox, mkfs tools) are pinned to a
-  stable branch, not a hash, and verified by Alpine's signatures
-  (`third_party/alpine/README.md`). Consequence: a rebuild inside the branch can
-  change the test kernel without a commit; the kernel-facts tests and the
-  per-kernel budgets exist partly to notice.
+- **Debian packages** (QEMU, busybox, mkfs tools) are pinned to one
+  snapshot by hashed lock files (`third_party/debian/README.md`), and the
+  kernels to a release by their tarball's sha256, so nothing in the test
+  environment changes without a commit; the kernel-facts tests and the
+  per-kernel budgets notice a deliberate bump.
 
 ## Process guarantees
 

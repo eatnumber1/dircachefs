@@ -227,7 +227,7 @@ shell script around `mke2fs -d <tarball>`) then:
      `dcfs`/`fhtest`/`testutil` there; no package in this set creates it
      (normally `base-files`' job, and nothing here depends on
      `base-files` either directly or transitively).
-3. Runs `mke2fs -q -t ext4 -d <directory>` (Alpine's, through musl's loader;
+3. Runs `mke2fs -q -t ext4 -d <directory>` (Debian's, through the glibc loader;
    fixed UUID, hash seed and clock, `E2FSPROGS_FAKE_TIME`). `MKE2FS_CONFIG`
    points at the checked-in `//third_party/e2fsprogs:mke2fs.conf` (R3/L5), so
    the image's ext4 features never depend on the host's `/etc/mke2fs.conf`;
@@ -254,7 +254,7 @@ knows how to fake). An extracted tree therefore carries the builder's
 ownership, and `mke2fs -d <directory>` copies it. Until Phase 24 the image
 was made with `mke2fs -d <tarball>` (e2fsprogs 1.47.1 and later, through
 libarchive), which reads each entry's uid/gid/mode from the tar header and
-needs no privilege; Alpine's mke2fs is built without libarchive, so
+needs no privilege; Debian's mke2fs is built without libarchive, so
 `mkrootfs.py` makes the filesystem from a directory and then sets every
 inode's owner, group and mode with `debugfs`, which writes the image file
 directly. In `@debian//:flat` all but four entries are `root:root`
@@ -271,7 +271,8 @@ besides the echoed commands as an error.
 ### Host tools
 
 `tar` is not needed: Python reads the tar. `mke2fs` and `debugfs` are
-Alpine's (`@alpine_fstools`), run through wrappers (`third_party/alpine`).
+Debian trixie's (`//test/env:mke2fs`, `//test/env:debugfs`), run through
+`debian_tool` wrappers.
 Nothing here needs root, network access or a loop mount.
 
 The image is 768 MiB nominal (`mkrootfs.py`'s `--size`, matching the old
@@ -283,7 +284,7 @@ run, since `run-qemu.sh` copies this cached image into each test's own
 ## Test
 
 `//third_party/debian:version_check_test` (host-side, no root, no kernel --
-same spirit as the Alpine repositories' `tools_test`) extracts `@debian//:dpkg_status`'s synthesized
+same spirit as the trixie sets' version checks) extracts `@debian//:dpkg_status`'s synthesized
 `/var/lib/dpkg/status` (scoped to just the 23 explicitly requested
 packages) and fails with a diff the moment any of their resolved versions
 drifts from `packages.lock`. Before `third_party/debian/BUILD.bazel`
@@ -342,14 +343,14 @@ Two of its findings do not apply any more:
   `udev`/`devtmpfs` creates them at boot). `guest/init` still bind-mounts
   the real `/dev` over the chroot before using it, unchanged.
 
-## Trixie: host tools beside Alpine (F1338 S1)
+## Trixie: host tools and guest userland (F1338)
 
-Debian 13 (trixie) packages for the test environments that leave Alpine
+Debian 13 (trixie) packages for the test environments, which left Alpine
 (`docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md`). The kernel builds
 (`third_party/linux`, UML and the QEMU kernels) use the kbuild wrappers and the
 libelf, zlib and zstd of `:trixie_host_tree` since S2b (the `kbuild` parameter
-of `linux_kernel`, `//third_party/debian`); S5 and S7 switch the tests over,
-and Alpine stays until then. A genrule's `tools` carry no runfiles, so a
+of `linux_kernel`, `//third_party/debian`); S5 and S7 switched the tests over
+and S11 deleted Alpine. A genrule's `tools` carry no runfiles, so a
 wrapper's `DefaultInfo.files` hold everything beside it (`NAME.cfg`,
 `NAME.d/...`), and the kernel build lists `:trixie_host_tree` as a tool too.
 No trixie package ships `libeu.a` (elfutils' internal library), so
@@ -383,8 +384,7 @@ Four more `apt.install` dependency sets, each an explicit package list
   with it.
 - `trixie_guest` (34): what the guest runs: `busybox-static`, `e2fsprogs`,
   `xfsprogs`, `btrfs-progs`, `strace`, `dmsetup`.
-- `trixie_xfstests` (144): the Alpine `alpine_xfstests_tools` list at
-  Debian names: `acl`, `attr`, `bash`, `bc`, `bsdextrautils` (hexdump),
+- `trixie_xfstests` (144): the xfstests userland, by Debian names: `acl`, `attr`, `bash`, `bc`, `bsdextrautils` (hexdump),
   `debianutils` (which), `dmsetup`, `file`, `fio`, `gawk`, `libaio1t64`,
   `libcap2-bin`, `mount`, `numactl`, `perl`, `procps`, `psmisc`,
   `util-linux` (losetup, lsblk, findmnt, flock, fstrim, setarch),
@@ -463,8 +463,7 @@ documentation and translations, and the merged-usr links (`/bin`, `/lib`,
 `/lib64`) that base-files carries: a consumer of a tree artifact gets each
 directory link expanded into a copy, and a guest image makes them itself.
 
-`debian_tool` is the loader wrapper of `third_party/alpine/alpine.bzl`, for
-glibc: `usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 --library-path
+`debian_tool` is a loader wrapper for glibc: `usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 --library-path
 TREE/usr/lib/x86_64-linux-gnu:TREE/usr/lib --argv0 NAME PROGRAM`, with
 `LC_ALL=C` and `LD_PRELOAD`, `LD_LIBRARY_PATH` cleared. It is `debian_exec`
 (C++, `debian_exec.cc`) under the tool's name, with its settings in
@@ -475,8 +474,8 @@ declares one wrapper per host tool (`:mke2fs`, `:qemu-system-x86_64`,
 `PERL5LIB`; `bison` and `flex` get `M4` (the `:m4` wrapper), `bison` also
 `BISON_PKGDATADIR`.
 
-Each wrapper is named for the command it runs, and each Alpine tool of
-`test/env/BUILD.bazel` has one for S7 to point its alias at: `qemu_system`
+Each wrapper is named for the command it runs, and each tool of
+`test/env/BUILD.bazel` points its alias at one: `qemu_system`
 to `:qemu-system-x86_64`, `qemu_img` to `:qemu-img`, `mke2fs`, `debugfs`,
 `busybox` and `gawk` to the same names, `mkfs_xfs` to `:mkfs.xfs`,
 `mkfs_btrfs` to `:mkfs.btrfs`. `qboot` is `usr/share/qemu/qboot.rom` of

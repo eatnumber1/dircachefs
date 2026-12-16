@@ -82,9 +82,8 @@ The repository carries forward the history of a 2023 experiment called
   FUSE passthrough (`CONFIG_FUSE_PASSTHROUGH`): both are in v6.9 and in no
   earlier release (`include/uapi/linux/fs.h` and `fs/fuse/passthrough.c` at
   the Linux v6.8 and v6.9 tags). Planned for plan step 24.2 (Thursday
-  2026-10-22): the minimum rises to Linux 6.12 LTS, and the test kernel
-  becomes Alpine's `linux-virt` 6.12 (`third_party/linux/README.md`). Until
-  that lands, the test kernel is 6.18 and 6.12 is not tested yet. dcfs
+  2026-10-22): the minimum rises to Linux 6.12 LTS, tested on our own 6.12
+  guest kernel (`third_party/linux/README.md`), beside the 6.18 one. dcfs
   declares its backing's own stack depth to the kernel, worked out at
   startup (no setting): over ext4, xfs or btrfs it is itself at depth 1,
   so overlayfs (Docker's overlay storage, for one) can use a directory of
@@ -857,10 +856,10 @@ boot), so `bazel test //...` is dominated by compilation, not booting.
 ### One-time setup
 
 1. Install `truncate` (coreutils; creates the scratch-disk images). QEMU,
-   the mkfs tools, its qboot firmware, busybox and the test kernel are all
-   Alpine packages of one pinned release branch, fetched by Bazel and checked
-   against Alpine's signing keys (`//third_party/alpine`,
-   `//third_party/linux`); there is no host QEMU,
+   the mkfs tools, its qboot firmware and busybox are Debian trixie
+   packages pinned to a snapshot and fetched by Bazel
+   (`//third_party/debian`), and the test kernels are built by Bazel from
+   kernel.org's releases (`//third_party/linux`); there is no host QEMU,
    qboot, busybox or manual kernel build step any more -- see
    `test/qemu/README.md`.
 2. Get write access to `/dev/kvm`: `sudo usermod -aG kvm "$USER"`, then log
@@ -868,7 +867,7 @@ boot), so `bazel test //...` is dominated by compilation, not booting.
    emulation (TCG), 2-9x slower (`DCFS_FORCE_TCG=1` forces this).
 3. For `nfs_test` only, the small Debian root image it chroots into is
    built by Bazel from a pinned package set (`third_party/debian/scripts/
-   mkrootfs.py`, with Alpine's `mke2fs` and `debugfs`; no host tool, no
+   mkrootfs.py`, with Debian's `mke2fs` and `debugfs`; no host tool, no
    root):
 
    ```
@@ -1104,9 +1103,9 @@ than another shard; neither is done until a `cold` run measures the shards.
   `ci_test_driver` leaves those two out.
 - **Failures** upload every test's `test.log`, `test.xml` and `test.outputs/`
   (the guest's serial console) as the `test-logs-<job>` artifact.
-- **Kernel matrix: not yet.** Every test boots Alpine's `linux-virt` of the
-  one pinned Alpine branch (`//third_party/linux:vmlinuz`, series 6.18 on
-  v3.24; CI fetches the branch's current build on each run). Testing the
+- **Kernel matrix: not yet.** Every test boots our own kernel
+  (`//test/env:kernel`, series 6.18, built from kernel.org's release by
+  `//third_party/linux`). Testing the
   minimum supported kernel (6.9) too needs a second kernel (its options
   newer than 6.9, `FUSE_IO_URING` is 6.14, must be absent) and a Bazel flag
   choosing the kernel in the `qemu_test` macros: `third_party/linux/README.md`.

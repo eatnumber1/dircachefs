@@ -28,8 +28,8 @@
 # written =y: a kernel that loads modules builds them =m instead.
 #
 # Derived from Linux v7.3-rc7 (git -C ~/Sources/linux describe). The flat list
-# third_party/linux/required_options.txt is today's list for Alpine's QEMU
-# kernel and stays as it is, until a kernel is generated from this table.
+# third_party/linux/required_options.txt is the list the QEMU guest
+# kernels start from and stays as it is, until a kernel is generated from this table.
 #
 # Checked by //tools:test_needs_test (every need of the vocabulary has one row,
 # sorted, spelled CONFIG_[A-Z0-9_]+=y or =m).

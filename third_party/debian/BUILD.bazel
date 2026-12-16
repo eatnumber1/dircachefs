@@ -355,8 +355,8 @@ py_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# F1338 S1: Debian trixie host tools, beside Alpine and used by nothing yet
-# (S5 and S7 switch the test environments over). README.md, "Trixie".
+# F1338: Debian trixie host tools and guest userland, which the test
+# environments use (//test/env). README.md, "Trixie".
 #
 # The three sets are the apt.install dependency_sets of MODULE.bazel, each an
 # explicit package list (trixie_packages.bzl): a tree holds exactly those
@@ -684,9 +684,7 @@ cc_test(
         "//test/qemu:host_tools",
         ":trixie_host_tree",
         ":trixie_python_tree",
-        "@alpine_strace//:root",
-        "@alpine_strace//:root/lib/ld-musl-x86_64.so.1",
-        "@alpine_strace//:root/usr/bin/strace",
+        ":trixie_guest_tree",
     ] + [":" + tool for tool in HOST_TOOLS + PYTHON_TOOLS],
     env = {
         "DCFS_HOST_TOOLS": "$(rootpath //test/qemu:host_tools)",
@@ -696,8 +694,7 @@ cc_test(
         ]),
         "PYTHON_TREE": "$(rootpath :trixie_python_tree)",
         "PROBE_OBJECT": "$(rootpath :probe_object)",
-        "STRACE": "$(rootpath @alpine_strace//:root/usr/bin/strace)",
-        "STRACE_LOADER": "$(rootpath @alpine_strace//:root/lib/ld-musl-x86_64.so.1)",
+        "STRACE_TREE": "$(rootpath :trixie_guest_tree)",
         "TREE": "$(rootpath :trixie_host_tree)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,

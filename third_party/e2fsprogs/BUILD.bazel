@@ -6,7 +6,7 @@ load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
 
-# e2fsprogs itself is Alpine's (@alpine_fstools, third_party/alpine); what
+# e2fsprogs itself is Debian's (//test/env:mke2fs, third_party/debian); what
 # lives here is the checked-in mke2fs profile every test image is made with
 # (MKE2FS_CONFIG), so a filesystem never depends on a host or built-in
 # default. See README.md.

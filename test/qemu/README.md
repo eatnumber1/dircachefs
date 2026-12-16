@@ -13,19 +13,18 @@ booting.
 
 ## Prerequisites
 
-QEMU, qboot, busybox, the kernel and the mkfs tools are Alpine's packages,
-fetched and signature-checked by Bazel (Phase 24, `third_party/alpine/`):
-none is a host tool, and none is built here. The Alpine binaries are linked
-against musl, so they run on the glibc host through musl's loader by small
-wrappers the repository rule writes (`@alpine_qemu//:qemu_system_x86_64`,
-`@alpine_fstools//:mke2fs`, ...). What's left:
+QEMU, qboot, busybox and the mkfs tools are Debian trixie's packages, pinned
+to a snapshot and fetched by Bazel (`third_party/debian/`), and the kernel is
+our own build (`third_party/linux/`): none is a host tool. The Debian
+programs run on the host through the tree's own glibc loader by small
+wrappers (`//test/env:qemu_system`, `//test/env:mke2fs`, ...). What's left:
 
 - `truncate` (for tests with a `disks =` attribute) creates the small
   scratch-disk images `run-qemu.sh` makes on the host before boot. They are
-  formatted by Alpine's `@alpine_fstools//:mke2fs` (with the checked-in
+  formatted by Debian's `//test/env:mke2fs` (with the checked-in
   `third_party/e2fsprogs/mke2fs.conf`, which gives even small images 4 KiB
   blocks), `:mkfs_xfs` and `:mkfs_btrfs` (R3), so the filesystems under test
-  come from the same branch everywhere; no host `mkfs.*` or
+  come from the same snapshot everywhere; no host `mkfs.*` or
   `/etc/mke2fs.conf`.
 - `/dev/kvm`, writable by you (optional: without it tests run
   under TCG). Put yourself in the `kvm` group
@@ -46,24 +45,20 @@ wrappers the repository rule writes (`@alpine_qemu//:qemu_system_x86_64`,
 
 ## The test kernel
 
-`//third_party/linux:vmlinuz` -- Alpine's `linux-virt` of the Alpine branch
-pinned in `MODULE.bazel` (Phase 24; `third_party/alpine/README.md`), fetched
-and signature-checked by Bazel. The branch carries one kernel series for its
-life (v3.24: 6.18), so a new Alpine build inside the branch is taken as it
-comes and nothing here names an exact release (`guest/boot.sh` accepts
-`6.18.*-virt`). See `third_party/linux/README.md` for the module mechanism
-and the option list (`required_options.txt`, checked against the package's
-config by `//third_party/linux:kernel_config_test`). It replaces the kernel
-Bazel used to build from source (690 s cold, with host flex, bison, libelf
-and bc).
+`//test/env:kernel` -- our own build of kernel.org's 6.18 release
+(`//third_party/linux:qemu_6_18`), pinned by its tarball's sha256 in
+`MODULE.bazel`; `guest/boot.sh` checks the release exactly. See
+`third_party/linux/README.md` for the module mechanism and the option list
+(`required_options.txt`, checked against the built `.config` by each
+kernel's `_config_test`).
 
 It is the kernel every test boots (`qemu_test`, `qemu_test_matrix` and
 `qemu_cc_test` alike; there is no other kernel to select).
 
 ### Kernel modules
 
-Most drivers are modules in Alpine's kernel, and loading them is the bulk of
-the boot time, so each test loads only what it needs. The macros take
+A driver that is a module costs boot time to load, so a test loads only what
+it needs. The macros take
 `modules = [...]`; the default is `fuse` and, when the test has `disks` (or a
 `rootfs`), `virtio_blk` and the filesystem modules of those disks (a matrix
 test's `xfs` and `btrfs` variants get `xfs` and `btrfs`, which also need
@@ -80,12 +75,9 @@ initramfs (the kernel unpacks concatenated archives into one).
 
 ### What the guest looks like
 
-Alpine's kernel is a general-purpose virtual-machine kernel (ACPI, EFI,
-PCI, many drivers): bigger than the `tinyconfig` kernel used until Phase 24
-(a 12.6 MB image against 3.5 MB), and it boots in about the same time when
-only the needed modules are loaded (spike, 2026-10-07: 1.8 s against 1.7 s
-under KVM with virtio_blk and ext4). Two properties of the guest do not
-change:
+Our kernel is `tinyconfig` plus the options of the needs the tests declare
+(`third_party/linux/README.md`), with every driver built in. Two properties
+of the guest hold:
 
 - **No ACPI power-off.** The guest cannot power off via ACPI (the
   microvm machine has `acpi=off`, see "Fast boot"). `guest/init` instead
@@ -100,12 +92,12 @@ change:
 ## Fast boot
 
 The runner (`scripts/run-qemu.sh`) boots the pinned, Bazel-built
-`@alpine_qemu//:qemu_system_x86_64` with the `microvm` machine type,
+`//test/env:qemu_system` with the `microvm` machine type,
 direct kernel boot, and no legacy PC devices this guest doesn't need:
 
 ```
 -M microvm,x-option-roms=off,pit=off,pic=off,rtc=on,isa-serial=on,acpi=off
--bios <@alpine_qemu//:root/usr/share/qemu/qboot.rom>
+-bios <//test/env:qboot>
 -nodefaults -no-user-config -nographic -serial stdio
 -accel kvm -cpu host        # falls back to -accel tcg -cpu max, with a
                              # warning line in the log, if /dev/kvm isn't
@@ -136,8 +128,7 @@ the kernel command line automatically (ACPI off; this is what
 default) the guest never learned where its disks were -- `info qtree` over
 the QEMU monitor confirmed the `virtio-blk-device` is correctly attached to
 a virtio-mmio transport either way, but `/dev/vd*` only appeared with
-`acpi=off`. Alpine's kernel has ACPI; `acpi=off` stays, as what the boot
-times were measured with.
+`acpi=off`, which stays: the boot times were measured with it.
 
 **Firmware: qboot, not `bios-microvm.bin`.** `microvm`'s other stock
 firmware option, `bios-microvm.bin` (a cut-down SeaBIOS build), turns out
@@ -146,7 +137,7 @@ is implemented as an option ROM, so with option ROMs disabled it falls
 through to normal BIOS boot-device probing and fails with "No bootable
 device" (verified experimentally while building this). qboot has no such
 dependency, and has a second advantage: it detects the kernel's PVH entry
-point (`CONFIG_PVH=y`, which Alpine's kernel has) and uses
+point (`CONFIG_PVH=y`, which our kernel has) and uses
 it directly when present -- an even faster, effectively firmware-less boot
 -- falling back to the normal Linux/x86 real-mode boot protocol for a
 kernel that lacks it. So there's no PVH-vs-not branch in `run-qemu.sh`:
@@ -155,8 +146,8 @@ one firmware choice (qboot) covers both, automatically.
 Step 4.4: `run-qemu.sh` takes the QEMU binary and the qboot ROM as
 mandatory `--qemu`/`--qboot` arguments -- `qemu_test`/`qemu_cc_test`
 (`qemu_test.bzl`/`qemu_cc_test.bzl`) pass
-`$(location @alpine_qemu//:qemu_system_x86_64)` and
-`$(location @alpine_qemu//:root/usr/share/qemu/qboot.rom)`. There is no host lookup, no
+`$(location //test/env:qemu_system)` and
+`$(location //test/env:qboot)`. There is no host lookup, no
 `PATH` search and no default path any more: `run-qemu.sh` refuses to run
 (and refuses a path that merely *looks* like a host one, e.g. under
 `/usr` or `/bin`) if either is missing, and logs the resolved binary path
@@ -962,10 +953,7 @@ gate is disabled.
 | sibylfs-suite-sane (the checker allows at least half of the backing file system's traces and gave every trace a verdict) and the regressions of the differential test (12.18b), with the exit statuses of `sibylfs_report` that `guest/sibylfs.sh` reads | `//test/qemu:sibylfs_report_test` (made-up verdicts and files on the host; exactly half passes, one less fails, a trace without a verdict fails on either side, and a failed check, an insane run and a malformed input map to 1, 2 and 3) |
 | the script selection (a misspelled, empty or out-of-range one is refused; the shards cover the suite) and `no_out_of_band` (the shared out-of-band check of `guest/lib.sh`) | `//test/qemu:sibylfs_lib_test` (the real `guest/sibylfs_lib.sh` and `guest/lib.sh` under the guest's busybox over canned input) |
 | the SibylFS wrapper's verdicts (accepted, rejected, no verdict), the tools end to end (a real run accepted, the same trace doctored rejected) and the account commands `fs_test_posix` runs (12.18b) | `//test/qemu:sibylfs_selftest_test` (a guest: the real tools need root) |
-| kernel_config_test (required kernel options) | `//third_party/linux:kernel_config_test` (BuiltinTest, CheckerTest) |
-| busybox_test (required applets present) | `//third_party/alpine:busybox_test_self_check` (the applet check over a list without `find`) |
-| signature_test (Alpine package signatures) | `//third_party/alpine:signature_test` (TestKey, tampered packages) |
-| tools_test (wrapper-outside-tree detection) | `//third_party/alpine:tools_test` (lines 50-54) |
+| required kernel options | `//third_party/linux:qemu_6_18_config_test` |
 | dcfs_8_test (man page sections/flags) | `//man:dcfs_8_test_self_check` (runs the real `dcfs_8_test.py`) |
 | flags_consistency_test (README/main.cc match) | `//man:flags_consistency_test_self_check` (runs the real `flags_consistency_test.py`) |
 | sbom_test (pins have SBOM entries) | `//tools/sbom:sbom_test` (test_every_pin_has_an_entry, test_pins_json_entry_removed_fails) |
@@ -1025,11 +1013,10 @@ features and an up interval of 0, so every I/O is in a down interval) and
 `dead` (dm-error). `fault_wrap NAME /dev/vdb` makes `/dev/mapper/NAME`
 (mount that, not the disk); `fault_mode NAME MODE` switches it;
 `fault_unwrap NAME` removes it. A test declares `modules = ["dm_flakey"]`
-(dm-error is in dm-mod). `dmsetup` is Alpine's `device-mapper` package
-(`@alpine_dmsetup` in `MODULE.bazel`: `/sbin/dmsetup` 117 KB and
-`libdevmapper` 301 KB, installed by `mkinitramfs.sh` at their Alpine paths
-beside strace's musl; the static package is 1.2 MB), in every e2e initramfs
-but the traced one.
+(dm-error is in dm-mod). `dmsetup` is Debian's `dmsetup` package
+(`//test/env:dmsetup_root`: `usr/sbin/dmsetup` and `libdevmapper`, installed
+by `mkinitramfs.sh` at their Debian paths), in every e2e initramfs but the
+traced one.
 
 An error shows up later than the table switch, because a filesystem's writes
 go to its page cache and journal: an fsync, a `sync` or the journal's own
@@ -1311,14 +1298,14 @@ test's `disks` with the guest's RAM instead of image files:
 drive and passes `dcfs_ramdisks=vdb:ext4:335544320,vdc:ext4:67108864` on the
 kernel command line (sizes in bytes: `run-qemu.sh` is the one place a "320M"
 is read); the archive (`scripts/mkfstools.py`: mke2fs, mkfs.xfs,
-mkfs.btrfs, their musl loader and libraries, the checked-in `mke2fs.conf`;
+mkfs.btrfs, their loader and libraries, the checked-in `mke2fs.conf`;
 2 MB) is appended to the initramfs. `guest/init` then makes each disk
 (`guest/ramdisk_lib.sh`) before the script starts: a sparse file in a tmpfs
 that can hold no more than the disks together, the filesystem made on that
 file (not on the device: as the host makes an image, by the same tools and
 options, so mke2fs sees a file whose discard reads as zeros, marks every
 inode table zeroed, and the kernel starts no `ext4lazyinit` writer at each
-mount), a loop device over it (Alpine's `linux-virt` has no `brd`) that says
+mount), a loop device over it (our kernel has no `brd`) that says
 it is rotational as a virtio disk does (btrfs and ext4 choose by it), and
 `/dev/vdb` as a second node for the loop device, so a script names its disks
 as before. Scripts read a disk's size with `device_sectors` and its counters
@@ -1425,12 +1412,11 @@ its cost counter (`$DCFS_COUNTERS_FILE`) is the record of dcfs's intent.
 ## Syscall traces
 
 `//test/qemu:syscall_traces_test` (step 26.3) pins the backing-filesystem
-syscalls of each operation, observed with Alpine's `strace` on the running
-daemon rather than from dcfs's own accounting. `strace` and its musl closure
-are `@alpine_strace` (`MODULE.bazel`), installed by `mkinitramfs.sh` at their
-Alpine paths (`/usr/bin/strace`, `/lib/ld-musl-x86_64.so.1`, `/usr/lib`:
-about 3.8 MB in every e2e initramfs; Alpine has no static strace, and the
-guest has no musl loader of its own, so the dynamic binary carries it).
+syscalls of each operation, observed with Debian's `strace` on the running
+daemon rather than from dcfs's own accounting. `strace` and its closure
+are in `//test/env:strace_root` (the `trixie_guest` set), installed by
+`mkinitramfs.sh` at their Debian paths (`/usr/bin/strace` and the glibc
+loader and libraries it needs).
 
 To trace one operation in a guest script (`guest/strace_lib.sh`, sourced
 after `lib.sh`; `DAEMON_PID`, `SRC` and `DB` set):
@@ -1606,8 +1592,8 @@ virtual PMU here, and the same work reads the same number under load.
 
 **Visibility.** On this host (Xeon D-2123IT, `kvm.enable_pmu=Y`) the guest's
 `perf_event_open(PERF_COUNT_HW_INSTRUCTIONS)` works with the command line
-`run-qemu.sh` already uses (`-cpu host`, QEMU 11.0.3 from Alpine: no `pmu=on`
-needed) and the kernel `linux-virt` has `CONFIG_PERF_EVENTS` and
+`run-qemu.sh` already uses (`-cpu host`, QEMU 11.0.3 when that was measured:
+no `pmu=on` needed) and a kernel with `CONFIG_PERF_EVENTS` and
 `CONFIG_CGROUP_PERF`. A probe (`testutil pmu`, run by a `pmu_test`) ran a loop
 of a million iterations and a thousand `getppid` calls: 10020151 and 10020152
 user instructions in two runs, 478605 and 501838 in the kernel. Under TCG there
@@ -1710,7 +1696,7 @@ to recover the database following a crash."
 The C++ `cost_report` reads the raw counters for every guest. Only when the
 declared attribute installed `/bin/cost_attribution` does it start that helper.
 Linux `Documentation/trace/histogram.rst`, sections 2 and 2.3, describes
-in-kernel sums and detection of full maps, but the pinned Alpine kernel has
+in-kernel sums and detection of full maps, but the kernel we build has
 `CONFIG_HIST_TRIGGERS` disabled. The helper therefore uses BPF non-LRU hash
 maps and atomic sums (Linux `Documentation/bpf/map_hash.rst`, "Examples" and
 "bpf_map_update_elem"). BTF-resolved programs at `security_file_open` and
@@ -2208,13 +2194,13 @@ own flags or binaries (the `flags_test`s, `banned_symbols_test`) are not
 host-only and say which builds they are for.
 
 The tools a guest test uses (QEMU, `mke2fs`/`debugfs`, `mkfs.xfs`,
-`mkfs.btrfs`, busybox) are downloaded Alpine packages, not built here, so
+`mkfs.btrfs`, busybox) are downloaded Debian packages, not built here, so
 the sanitizer flags cannot touch them and `--config=asan`/`--config=ubsan`
 use exactly the plain configuration's files. (Until Phase 24 they were built
 from source in the exec configuration, with `exec_file` forwarding rules and
 two tests, `tool_identity_test` and `tool_keys_test`, to prove it; all of
-that is gone.) `//third_party/alpine:tools_test` runs them: QEMU with KVM,
-the mkfs tools, busybox.
+that is gone.) `//third_party/debian:host_tools_test` runs each wrapped
+tool.
 
 ## e2e tests (`qemu_test`)
 
@@ -2834,7 +2820,7 @@ in it, what was left out and which tests that turns into "not run".
   only adds dcfs's options; its `umount` puts the mount point of a dcfs mount
   in the place of its source (`umount SOURCE` is how xfstests unmounts, and
   umount(8) takes a path that is a directory for a mount point only) and runs
-  `umount -c`, so that Alpine's umount finds the type `fuse.dcfs` and runs
+  `umount -c`, so that umount finds the type `fuse.dcfs` and runs
   `umount.fuse.dcfs` (step 15.6b; a plain `umount PATH` asks `statfs(2)`,
   which has no subtype, and would run no helper: generic/097 mounted again at
   once and was refused, "in use by another dcfs process"). The
@@ -2937,7 +2923,7 @@ longer a step run once by hand into `~/.cache/dcfs`. See
 `third_party/debian/README.md` for the package list (with each package's
 reason), the pin and its update procedure, and exactly how the image is
 assembled (`mke2fs -d` against a flattened package tree, using the
-Alpine's `@alpine_fstools//:mke2fs` since Phase 24, not
+Debian's `//test/env:mke2fs`, not
 a host tool -- no root, no network, no loop mounts in the Bazel action
 itself).
 

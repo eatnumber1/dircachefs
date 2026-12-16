@@ -19,9 +19,8 @@
 # Developed with nektos/act before publication: see "CI" in README.md and
 # third_party/act/README.md (`bazel run //third_party/act -- -j fast`).
 #
-# Kernel matrix: not yet. The tests boot Alpine's linux-virt of the one
-# pinned branch (//third_party/linux:vmlinuz, series 6.18 on v3.24, fetched
-# fresh on each run so the branch's current build is what is tested); testing
+# Kernel matrix: not yet. The tests boot our own kernel (//test/env:kernel,
+# series 6.18, built from kernel.org's release by third_party/linux); testing
 # the minimum supported kernel (6.9, README.md) as well needs a second
 # kernel, and a Bazel flag selecting it in the qemu_test macros. See
 # "Kernel matrix" in third_party/linux/README.md.
@@ -66,8 +65,8 @@
 # key starts with `bazel-disk-v2-`: an entry that grows too big is abandoned by
 # bumping that version, since a new key never matches the old entries.
 #
-# The repository cache (downloaded archives: the 1.9 GB LLVM tarball, Alpine
-# packages, the kernel sources) is a cache of its own, keyed by
+# The repository cache (downloaded archives: the 1.9 GB LLVM tarball, the
+# Debian packages, the kernel sources) is a cache of its own, keyed by
 # MODULE.bazel.lock alone and saved only on a key miss: GitHub keeps 10 GB per
 # repository, and saving it with the per-commit disk cache would store a copy
 # of the archives for every commit. A lock-file change misses once, restores
@@ -1203,21 +1202,15 @@ jobs:
     # ghcr.io/google/osv-scanner-action:v2.6.0). Fails on any shipped finding
     # that osv-scanner.toml does not ignore, and on an expired ignore.
     #
-    # The repository cache (what the test jobs download: the Alpine packages
-    # among them) is restored read-only, like theirs but never saved from
-    # here: a cold runner fetched five Alpine repositories in 63 s (measured
-    # with empty output base and caches, 2026-10-08: fetch 63 s, cquery 3 s;
-    # this sequence does not fetch the C++ toolchain). There are twelve now,
-    # each downloading its own index since F895: unmeasured. The limit is 45
+    # The repository cache (what the test jobs download) is restored
+    # read-only, like theirs but never saved from here. The limit is 45
     # minutes for what a slow mirror costs (a run was cancelled at the former
     # 20).
     runs-on: ubuntu-24.04
     timeout-minutes: 45
-    env:
-      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/osv.json.gz
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Prepare the runner (Bazelisk, which fetches the Alpine packages)
+      - name: Prepare the runner (Bazelisk)
         run: ./.github/ci/prepare.sh
       - name: Restore the repository cache (read-only)
         if: ${{ inputs.cold != true }}
@@ -1229,18 +1222,6 @@ jobs:
             bazel-repo-
       - name: Check ignores and pinned commits, generate the SBOMs and git roots
         run: ./.github/ci/osv.sh
-      - name: Where the time went (job summary)
-        if: ${{ !cancelled() }}
-        # Only the host's python3: the job runs no Bazel target that needs
-        # the hermetic interpreter, and fetching it costs more than the table.
-        run: ./.github/ci/profile.sh --python3
-      - name: Upload the Bazel profile
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: bazel-profile-osv
-          path: ci-profile
-          if-no-files-found: ignore
       - name: Scanner self-check (libfuse 3.2.0 must be found, CVE-2018-10906)
         id: seeded
         continue-on-error: true

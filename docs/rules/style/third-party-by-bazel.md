@@ -19,8 +19,8 @@ patches, config, lock files) and a `README.md` with a "Pin" section
 "Updating the pin" procedure (`third_party/tlaplus/README.md`).
 Third-party code is fetched by Bazel: the Bazel Central Registry
 (`bazel_dep`), else `http_archive`/`http_file` with a sha256.
-The exception is Alpine's packages (Phase 24), which have no sha256 and no
-Pin section: they are pinned to a stable release branch and verified by
-Alpine's signatures, and `third_party/alpine/README.md` says how.
+Debian's packages are pinned to a snapshot by the lock files of
+`third_party/debian` (each `.deb` has its sha256), and
+`third_party/debian/README.md` says how.
 Third-party test-only code may instead be checked in, still pinned
 ([test-only code](/docs/rules/licenses/test-only-code.md)).

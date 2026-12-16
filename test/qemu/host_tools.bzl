@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 """The commands the host scripts run: one directory of them.
 
-Each name is a link to the declared static busybox (@alpine_busybox), which
+Each name is a link to the declared static busybox (//test/env:busybox), which
 runs the applet its argv[0] names. run-qemu.sh and the host_sh_test scripts
 (host_sh.bzl) set PATH to this directory alone, so no command comes from the
 machine that runs the test.

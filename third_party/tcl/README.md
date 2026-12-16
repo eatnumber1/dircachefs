@@ -4,7 +4,7 @@ Why (F279, `docs/plan/notes/sqlite-testfixture-design-2026-10-31.md`): SQLite's
 own test suite is Tcl scripts run by `testfixture`, a Tcl application. It needs
 Tcl 8.5 or later (`main.mk`'s `has_tclsh85`) with threads, and `tclsh` for
 generating SQLite's sources (`third_party/sqlite_src`). Our test binaries are
-statically linked glibc programs, and Alpine's `libtcl` is a musl shared
+statically linked glibc programs, and a distribution's `libtcl` is a shared
 library, so Tcl is built here from its canonical source.
 
 The pin: `tcl8.6.18-src.tar.gz` from sourceforge's release mirror

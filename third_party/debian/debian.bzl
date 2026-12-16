@@ -25,9 +25,8 @@ merged-usr links.
 
 debian_tool is a program that runs one program of the tree on a host whose
 glibc differs from the tree's (the host and the executors have 2.39, trixie
-has 2.41) through the tree's own loader, the shape of third_party/alpine's
-wrappers (debian_exec.cc has the command line). It is debian_exec under the
-tool's name with a `NAME.cfg` beside it. A library missing from the tree is
+has 2.41) through the tree's own loader (debian_exec.cc has the command line). It is
+debian_exec under the tool's name with a `NAME.cfg` beside it. A library missing from the tree is
 taken from the host silently, so closure_check.h checks every wrapped program.
 """
 

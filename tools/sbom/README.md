@@ -62,7 +62,6 @@ What goes in (a pin missing from this list fails `//tools/sbom:sbom_test`):
 | `third_party/debian/debs.lock` and `trixie_host.lock`, `trixie_guest.lock`, `trixie_python.lock`, `trixie_xfstests.lock` (the `.deb`s Bazel fetches for each trixie dependency set of F1338, kernel build tools included; `//third_party/debian:version_check_trixie_*_test` check them against `MODULE.bazel.lock`; the SBOM reads their union, `//third_party/debian:sbom_debs`) | every `.deb`, under its **source package** name | `pkg:deb/debian/<source>@<version>?distro=trixie` |
 | the `llvm_distribution` call in `MODULE.bazel` (`sysroot_debs`, `runtime_debs`; `third_party/llvm`) | every `.deb` of the toolchain's sysroot and runtime libraries, by the same table (`debian_sources.tsv`'s optional fifth column names a release other than bookworm: the rootfs's packages and the toolchain's trixie ones, `linux-libc-dev`, `libc6` and `libc6-dev`). The sysroot's glibc (`libc6-dev`, listed under `shipped_debs` in `pins.json`) is linked statically into the dcfs binaries, so it is in the shipped SBOM too (and alone in `shipped-debs.cdx.json`, which the `osv` job scans by package: `git-roots` skips it); the rest are test-only | `pkg:deb/debian/<source>@<version>?distro=<release>` |
 | `.github/ci/prepare.sh` | Bazelisk | `pkg:github/bazelbuild/bazelisk` |
-| each `alpine_package` repository's `resolved.json` | every package the fetch took (the kernel, QEMU, the filesystem tools, busybox, strace), under its **origin** package | `pkg:apk/alpine/<origin>@<version>?distro=alpine-<release>` |
 
 Build-only .debs (the kernel build tools of `trixie_host`: bc, binutils,
 bison, flex, m4, make, patch, perl and the dev libraries) are listed as
@@ -70,20 +69,8 @@ test-only until the SBOM has a build-only class. A package that is in a lock
 and is also one of the sysroot's shipped `.deb`s (`shipped_debs` in
 `pins.json`, libc6-dev) is reported once, as shipped.
 
-Only the Debian and Alpine entries are matched by OSV; the rest are carried
-so the SBOM is complete.
-
-The Alpine entries use the origin package (`o:` in Alpine's index) because
-that is what OSV's Alpine advisories name: the binary `linux-virt` is built
-from `linux-lts`, and an SBOM entry named `linux-virt` reports "no issues",
-silently (osv-scanner v2.6.0, measured in the Phase 24 spike). `sbom_test`
-fails when a component is named after a binary subpackage, when an
-`alpine_package` in `MODULE.bazel` has no `resolved.json`, and when a
-`resolved.json` lacks a package the repository asks for. What a fetch took
-is whatever the Alpine branch had at that time; the scan sees the same.
-`sbom.py generate --alpine <repository>=<resolved.json>` takes one per
-repository (`.github/ci/osv.sh` fetches them: `sbom.py alpine-repos` lists
-the repositories).
+Only the Debian entries are matched by OSV; the rest are carried so the SBOM
+is complete.
 
 `pins.json` maps each pin to its purl. `debian_sources.tsv` maps each
 Debian binary package to its source package and source version, because

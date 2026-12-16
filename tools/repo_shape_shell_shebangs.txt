@@ -20,7 +20,6 @@ test/qemu/run_qemu_verdict_cc_test.cc 3
 test/qemu/run_qemu_verdict_test.sh 3
 test/qemu/scripts/mkxfstests_rootfs.py 2
 test/qemu/scripts/run-qemu.sh 1
-third_party/alpine/alpine.bzl 1
 third_party/linux/required_options.txt 1
 third_party/tlaplus/tlc_test_runner_test.py 1
 tools/agents/bazel_gate_test.py 4

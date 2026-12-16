@@ -6,7 +6,7 @@
 # dcfs_ramdisks= kernel command-line word, from run-qemu.sh --ram-disks), and
 # guest/sqlite_durability.sh for the log, replay and copy-on-write devices
 # it keeps beside its two virtio disks. brd, the kernel's RAM disk driver, is
-# not in Alpine's linux-virt (CONFIG_BLK_DEV_RAM is off), so it is the loop
+# not in the guest kernel (CONFIG_BLK_DEV_RAM is off), so it is the loop
 # driver (the `loop` module, which the test declares) over a tmpfs file; a loop
 # device exists as soon as losetup returns, so nothing waits for it.
 #

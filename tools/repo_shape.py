@@ -155,7 +155,7 @@ Each function takes the root of a source tree and returns a list of problems
 - one_copy_of_each_library: a library linked into or loaded by what we build
   has one provider (docs/rules/style/one-copy-of-each-library.md). Every pin
   of the module graph (MODULE.bazel.lock), MODULE.bazel, the toolchain's and
-  the rootfs's Debian packages and the Alpine repositories has a row in
+  the rootfs's Debian packages has a row in
   tools/repo_shape_libraries.txt, which names the library it supplies and
   says linked or outside (host tools and guest userlands are outside until we
   link against them); a library with more than one linked provider needs a
@@ -2684,7 +2684,7 @@ def approved_binaries(root, tracked=None):
             "is a binary file (git: i/-text) and is not listed in "
             "tools/approved_binaries.txt",
             "remove it and add the artifact as a pinned Bazel external "
-            "(sha256-checked, or signature-checked for an Alpine package), "
+            "(sha256-checked), "
             "or ask russ to approve it and list it in "
             "tools/approved_binaries.txt",
             rule_file))
@@ -4720,7 +4720,7 @@ LINKED = "linked"
 OUTSIDE = "outside"
 UNIVERSES = (LINKED, OUTSIDE)
 PROVIDER_KINDS = ("module", "repository", "toolchain", "toolchain-deb",
-                  "rootfs-deb", "alpine")
+                  "rootfs-deb")
 NO_LIBRARY = "-"
 # MODULE.bazel calls that make a repository with no sources of its own: a stub
 # (new_local_repository, for a dependency that a switched-off overlay still
@@ -4763,8 +4763,7 @@ def one_copy_providers(root):
     in two versions is reported: it is two copies), an http_archive or
     http_file, the toolchain's runtime pin, a Debian source package of the
     toolchain or of the NFS rootfs (the binary packages of one source are one
-    copy), or an alpine_package repository (the packages it asks for float
-    with the branch, so no version is known to a tree).
+    copy).
     """
     providers, duplicates = {}, []
     module = read(root, "MODULE.bazel")
@@ -4823,8 +4822,6 @@ def one_copy_providers(root):
                 "pin the entry tools/sbom/sbom_test.py asks for")]
     for name, pin in pins.get("toolchain_runtime", {}).items():
         providers["toolchain:" + name] = pin["version"]
-    for name in sbom.parse_alpine_repos(module):
-        providers["alpine:" + name] = "branch"
     return providers, duplicates
 
 
@@ -5369,6 +5366,37 @@ def agents_md_links(root, tracked=None):
     return problems
 
 
+# What a build file names when it depends on Alpine: a repository of the
+# alpine_package rule (`@alpine_qemu//:x`) or the package that held the rule.
+ALPINE_LABEL_RE = re.compile(
+    r"@alpine_|\"alpine_|//third_party/alpine\b|\balpine_package\b|"
+    r"alpinelinux\.org")
+ALPINE_RULE = "docs/plan/notes/F1338-guest-distro/plan-2026-12-15.md"
+
+
+def no_alpine_labels(root, tracked=None):
+    """No build file names an Alpine repository or package: the guests and
+    the host tools are Debian trixie's and the kernels are our own (russ,
+    2026-12-15: "I want us moved away from Alpine entirely"; F1338 S11).
+    MODULE.bazel, every BUILD.bazel and every .bzl is read."""
+    problems = []
+    for path in sorted(tracked_files(root, tracked)):
+        if not (path == "MODULE.bazel" or path.endswith(".bzl") or
+                os.path.basename(path) == "BUILD.bazel"):
+            continue
+        if not os.path.isfile(os.path.join(root, path)):
+            continue
+        for number, line in enumerate(read(root, path).splitlines(), 1):
+            if ALPINE_LABEL_RE.search(line):
+                problems.append(problem(
+                    "%s:%d" % (path, number),
+                    "names an Alpine repository or package",
+                    "use the Debian trixie tool (//test/env, "
+                    "//third_party/debian) or our own kernel",
+                    ALPINE_RULE))
+    return problems
+
+
 def rule_indexes_stale(root):
     """Every file tools/rules_gen.py writes (the guide pages, the indexes and
     the table of checked rules) is what it writes now, so a paragraph typed
@@ -5408,7 +5436,8 @@ CHECKS = (
     repo_line_citations,
     xfstests_slow_shards, gate_trace_timeout, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,
-    python_frozen, agents_md_links, waiting_loops, rule_indexes_stale)
+    python_frozen, agents_md_links, no_alpine_labels, waiting_loops,
+    rule_indexes_stale)
 
 
 def all_problems(root):

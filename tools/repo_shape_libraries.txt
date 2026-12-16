@@ -19,8 +19,7 @@
 #                  MODULE.bazel;
 #   rootfs-deb     a Debian package (by source package) of
 #                  third_party/debian/debs.lock or of a trixie set's lock
-#                  (trixie_*.lock); one source is one version across them;
-#   alpine         an alpine_package repository.
+#                  (trixie_*.lock); one source is one version across them.
 # A provider that supplies several libraries (a tarball, or a source tree that
 # bundles another) has a row for each. `kind:*` covers every provider of that
 # kind that has no row of its own, with `-` for the library.
@@ -154,4 +153,3 @@ toolchain-deb:zlib | zlib | outside | zlib1g, loaded by the prebuilt tools
 # scope note of F115 in docs/plan/phases/25-style-convergence.md, which
 # paraphrases russ's "Linked/loaded only", 2026-10-24).
 rootfs-deb:* | - | outside | the Debian NFS rootfs is a guest userland
-alpine:* | - | outside | Alpine packages are guest userland and host tools

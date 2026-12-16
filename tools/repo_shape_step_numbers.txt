@@ -8,7 +8,7 @@
 .github/ci/collect-logs.sh 1
 .github/ci/coverage.sh 4
 .github/ci/noisy.sh 1
-.github/ci/osv.sh 2
+.github/ci/osv.sh 1
 .github/ci/prepare.sh 2
 .github/ci/profile.sh 1
 dcfs/BUILD.bazel 39
@@ -139,10 +139,8 @@ test/qemu/scripts/run-qemu.sh 39
 test/qemu/scripts/xfstests-notrun.sh 1
 test/qemu/testdata/cov_fork_fixture.cc 1
 test/qemu/xfstests_notrun_test.sh 2
-third_party/alpine/BUILD.bazel 1
 third_party/debian/BUILD.bazel 1
 third_party/debian_cloud/BUILD.bazel 1
-third_party/linux/BUILD.bazel 1
 third_party/llvm/BUILD.bazel 1
 third_party/llvm/extract_test.py 1
 third_party/tlaplus/BUILD.bazel 1

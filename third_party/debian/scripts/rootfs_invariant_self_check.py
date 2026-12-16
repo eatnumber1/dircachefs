@@ -2,7 +2,7 @@
 """Self-check of rootfs_invariant_test.py (step 26.1).
 
 Builds a small synthetic tar and its image with the real mkrootfs.py and
-Alpine tools (as mkrootfs_test.py does), then runs the real
+Debian tools (as mkrootfs_test.py does), then runs the real
 expected_entries(), stat_all() and header_problems() of
 rootfs_invariant_test.py: over the tar the image was made from they report
 nothing; over a tar whose headers were altered after the image was made (a

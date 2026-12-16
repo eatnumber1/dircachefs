@@ -300,4 +300,4 @@ toolchains_llvm 1.11.1's `cc_wrapper.sh` copies a response file line by line
 with `while IFS= read -r opt`, which drops a last line without a trailing
 newline (ninja's and meson's response files have none; the link then fails
 with "clang: error: no input files"). We carried a patch while QEMU was built
-from source; with Alpine's QEMU nothing hits it, so it is dropped.
+from source; with a packaged QEMU nothing hits it, so it is dropped.

@@ -17,5 +17,5 @@ index_with: cpp-over-shell
 (`test/qemu/guest/*`, `guest/init`) are POSIX `sh` (`#!/bin/sh`: no
 `[[`, arrays, `local` or `function`; `[ ]`, `$(...)`), because the guest
 has no bash. They still follow the guide's layout, naming and quoting, and
-wrap lines at 80 columns. Revisit when the Alpine work (phase 24) can put
-bash in the guest.
+wrap lines at 80 columns. Revisit when the Debian guest can put bash in
+every guest.

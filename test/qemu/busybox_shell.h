@@ -26,7 +26,7 @@ struct ShellRun {
 
 // A host test's way to run a guest shell library: the declared busybox
 // (BUSYBOX, from BUILD.bazel: the rootpath of
-// @alpine_busybox//:root/bin/busybox.static) with a directory of applet links
+// //test/env:busybox) with a directory of applet links
 // as the whole PATH, the tools the guest has and no others. The directory
 // lives under TEST_TMPDIR and is removed with the object.
 class BusyboxShell {

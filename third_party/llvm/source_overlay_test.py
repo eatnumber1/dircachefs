@@ -54,7 +54,7 @@ def read(name):
 
 def keywords(call):
     """The call's keyword arguments: a literal as its value, anything else (a
-    name such as `ALPINE_BRANCH`) as its source text."""
+    name such as `LLVM_MAJOR`) as its source text."""
     found = {}
     for k in call.keywords:
         if k.arg:

@@ -793,10 +793,6 @@ test/qemu/uml_verdict.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/uml_verdict.h|<file scope>|nested_dcfs_namespace|1
 test/qemu/uml_verdict.h|struct Disk {|cppcoreguidelines-pro-type-member-init|1
 test/qemu/uml_verdict_test.cc|<file scope>|nested_dcfs_namespace|1
-third_party/alpine/busybox_check.cc|<file scope>|nested_dcfs_namespace|1
-third_party/alpine/busybox_check.h|<file scope>|nested_dcfs_namespace|1
-third_party/alpine/busybox_test.cc|<file scope>|nested_dcfs_namespace|1
-third_party/alpine/busybox_test_self_check.cc|<file scope>|nested_dcfs_namespace|1
 third_party/debian/closure_check.cc|ElfPrograms|char_pointer_string|1
 third_party/debian/closure_check.cc|ElfPrograms|iterator_pair_algorithm|1
 third_party/debian/closure_check.cc|List|const_local_value|1
@@ -812,7 +808,6 @@ third_party/debian/tree_links.cc|FormatReport|iterator_pair_algorithm|2
 third_party/debian/tree_links.cc|Links|iterator_pair_algorithm|1
 third_party/debian/tree_links.cc|ReversedParts|iterator_pair_algorithm|1
 third_party/debian/tree_shape_test.cc|TEST|char_pointer_string|1
-third_party/debian/trixie_lists_test.cc|TEST_F|char_pointer_string|1
 third_party/linux/need_fragment.cc|<file scope>|nested_dcfs_namespace|1
 third_party/linux/need_fragment.h|<file scope>|nested_dcfs_namespace|1
 third_party/linux/need_fragment_test.cc|<file scope>|nested_dcfs_namespace|1

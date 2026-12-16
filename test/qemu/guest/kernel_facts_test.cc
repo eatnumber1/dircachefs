@@ -12,7 +12,7 @@
 // users meet, and fails when the fact stops being true, so that a kernel
 // update which changes one is noticed here and not in the field. Kernel
 // citations are path:symbol (older ones file:line) in Linux v7.3-rc7. The
-// guest runs Alpine's 6.18; the tests are the check that it agrees.
+// guest runs our 6.18; the tests are the check that it agrees.
 //
 // Run in the guest as a qemu_cc_test (ext4, xfs and btrfs:
 // test/qemu/BUILD.bazel "kernel_facts_test"). The environment below mounts dcfs

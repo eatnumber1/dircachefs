@@ -75,7 +75,7 @@ class Classify(unittest.TestCase):
     def test_tests(self):
         self.assertEqual(self.key(target="//dcfs:x_test", mnemonic="TestRunner"), "test")
         # A test of a third-party package is still a test.
-        self.assertEqual(self.key(target="//third_party/alpine:busybox_test", mnemonic="TestRunner"), "test")
+        self.assertEqual(self.key(target="//third_party/debian:host_tools_test", mnemonic="TestRunner"), "test")
 
     def test_third_party(self):
         self.assertEqual(self.key(target="@@gawk+//:gawk"), "third_party")

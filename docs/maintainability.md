@@ -607,9 +607,8 @@ Short, because it is largely infrastructure.
   `http_archive` / `http_file` calls with a sha256; `third_party/<name>/` holds
   only overlays, patches, config, and a README that records the pin and how
   to update it (repo_shape rule 1 enforces the README). The exception is
-  Alpine's packages (test kernel, QEMU, mkfs tools, busybox), which are pinned
-  to a release branch and verified by Alpine's package signatures
-  (`third_party/alpine/README.md`, `//third_party/alpine:signature_test`).
+  Debian's packages (QEMU, mkfs tools, busybox), which are pinned to a
+  snapshot by hashed lock files (`third_party/debian/README.md`).
   `MODULE.bazel.lock` is read in `--lockfile_mode=error`, so it is never
   rewritten silently.
 - **Hermetic toolchain.** LLVM 22.1.8 and a Debian sysroot are fetched and

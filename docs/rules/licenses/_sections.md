@@ -15,7 +15,7 @@ How it was made: licences are read from the pinned archives in the Bazel
 output base (`$(bazel info output_base)/external/<repo>/`), from the
 dependency graph (`bazel mod graph`), from the link actions (`bazel aquery
 'mnemonic("CppLink", //dcfs:main) union mnemonic("CppLink",
-//dcfs:main_static)'`), from Alpine's index (the `L:` field), from the
+//dcfs:main_static)'`), from the
 `copyright` files inside the pinned `.deb`s, from the kernel tree for the
 UAPI headers, and from upstream files at the pinned tag or commit for the
 LLVM runtimes and the CI actions. Where a licence could not be read from a
@@ -40,9 +40,8 @@ the wording quoted.
   (JDK for TLC, act, cthon04, pjdfstest, pynfs, xfstests, SibylFS's
   checker, test suite and model source, the two TLA+ jars, the Debian cloud
   image).
-- **Two package sets for the test guests:** 78 Alpine origin packages (40
-  carry a GPL term, 13 are LGPL only, 24 permissive only, 1 offers GPL or a
-  permissive licence) and 137 Debian trixie `.deb`s (all on disk,
+- **The package sets for the test guests:** 137 Debian trixie `.deb`s (all
+  on disk,
   132 with a copyright file: 93 distinct files, 41 GPL, 12 LGPL, 40
   permissive by `Files: *`; the other 5 point at a package that has one;
   none unread).
@@ -92,7 +91,7 @@ libnuma) in a static link and uses the host's glibc dynamically.
 | abseil-cpp | 20260817.0 | Apache-2.0 | `external/abseil-cpp+/LICENSE` (Apache License 2.0); no NOTICE file | static objects |
 | gloop (abseil's) | 20260708.rc1 | Apache-2.0 | `external/gloop+/LICENSE`; no NOTICE file | headers only; in `//dcfs:linked_deps` |
 | SQLite | 3.53.4 | public domain (SPDX `blessing`) | `sqlite3.h`, `sqlite3.c`: "The author disclaims copyright to this source code. In place of a legal notice, here is a blessing"; the BCR archive has no LICENSE file | one object |
-| libfuse | 3.18.2 | `lib/`, `include/`: LGPL-2.1 (`LGPL2.txt` is "Version 2.1"; headers say "GNU LGPLv2" with no "or later", so read as `LGPL-2.1-only`, which is also Alpine's `L:` for fuse3); `test/test_signals.c`: LGPL-2.0-only (its header says "GNU LGPLv2" with no "or later"); everything else GPL-2.0-only; `include/fuse_kernel.h`: `(GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause` | `external/libfuse+/LICENSE`: "All files in the include/ directory. All files in the lib/ directory ... may be used under the terms of the GNU Lesser General Public License, version 2.1 ... All other files may be used only under the terms of the GNU General Public License, version 2"; `lib/util.c` has no header of its own and falls under that rule | `lib/` only; `util/` (fusermount3, mount.fuse3: GPL) is not linked |
+| libfuse | 3.18.2 | `lib/`, `include/`: LGPL-2.1 (`LGPL2.txt` is "Version 2.1"; headers say "GNU LGPLv2" with no "or later", so read as `LGPL-2.1-only`); `test/test_signals.c`: LGPL-2.0-only (its header says "GNU LGPLv2" with no "or later"); everything else GPL-2.0-only; `include/fuse_kernel.h`: `(GPL-2.0 WITH Linux-syscall-note) OR BSD-2-Clause` | `external/libfuse+/LICENSE`: "All files in the include/ directory. All files in the lib/ directory ... may be used under the terms of the GNU Lesser General Public License, version 2.1 ... All other files may be used only under the terms of the GNU General Public License, version 2"; `lib/util.c` has no header of its own and falls under that rule | `lib/` only; `util/` (fusermount3, mount.fuse3: GPL) is not linked |
 | liburing | 2.14 | MIT or LGPL-2.1 (dual); the linked sources are `SPDX-License-Identifier: MIT`; one `io_uring.h` is `(GPL-2.0 WITH Linux-syscall-note) OR MIT` | `external/liburing+/README`: "All software contained within this repo is dual licensed LGPL and MIT, see COPYING and LICENSE, except for a header coming from the kernel which is dual licensed GPL with a Linux-syscall-note exception and MIT"; `LICENSE` is the MIT text, "Copyright 2020 Jens Axboe" | five objects; dcfs elects MIT |
 | numactl (libnuma) | 2.0.19.bcr.1 | libnuma LGPL-2.1-only; the tools and demos GPL-2.0 | `external/numactl+/README.md`: "`numactl` and the demo programs are under the GNU General Public License, v.2. `libnuma` is under the GNU Lesser General Public License, v2.1"; `libnuma.c`: "... GNU Lesser General Public License as published by the Free Software Foundation; version 2.1." | six `libnuma` objects; no tool is linked |
 | glibc | 2.41-12+deb13u6 (`libc6-dev` of the Debian 13 sysroot) | LGPL-2.1-or-later; one htl file LGPL-3+; some files under LGPL-2.1+ with a link exception; BSD and others per file | `sysroot/usr/share/doc/libc6-dev/copyright` (DEP-5): "Files: * / Copyright: 1991-2025 Free Software Foundation, Inc. / License: LGPL-2.1+"; "License: LGPL-2.1+-with-link-exception"; "Files: sysdeps/htl/raise.c ... License: LGPL-3+" | statically (`libc.a`) in `main_static` and five other fully static shipped binaries, tools and probes, which `tools/licenses_violations.txt` lists |
@@ -163,101 +162,11 @@ licence file was read there.
 | TLA+ CommunityModules (`CommunityModules-deps.jar`) | 202610040242 | MIT (`LICENSE`, "Copyright (c) 2019 TLA+"); the `-deps` jar bundles Apache Commons, JGraphT, JUNGrapht, Gson and SLF4J classes whose licences are **unverified** (no per-library licence file in the jar) | inside the jar | trace validation only |
 | Debian cloud image (nocloud, Debian 13 trixie) | 20261001-2618 | per package inside the image (`/usr/share/doc/*/copyright`): **unverified**, the image is not in this output base | | boots in one systemd test guest; never distributed |
 
-### 4. Test guests: Alpine and Debian packages
+### 4. Test guests: Debian packages
 
-Neither set is linked into dcfs. They run only inside QEMU test guests (or as
-host-side helpers run through musl's loader).
-
-Alpine (branch v3.24; the `alpine_package` repositories of `MODULE.bazel`: the
-kernel, QEMU and its closure, qemu-img, the filesystem tools, busybox, strace,
-dmsetup, gawk, patchelf and the xfstests userland). `L:` is Alpine's own
-licence field. The kernel is Alpine's `linux-virt` (origin `linux-lts`,
-`GPL-2.0-only`); this repository carries no patch to it (`third_party/linux/`
-holds the option list and its test only). Versions are what the fetch took;
-the pin is the branch, and the index moves (the index read on 2026-10-16
-has `linux-virt` 6.18.57, the resolved fetch 6.18.55; three packages of QEMU's
-closure show the index's newer licence field for the same reason).
-
-| Origin package | Version | `L:` | Repositories |
-|---|---|---|---|
-| acl | 2.3.2-r1 | LGPL-2.1-or-later AND GPL-2.0-or-later | xfstests-tools |
-| attr | 2.5.2-r2 | LGPL-2.1-or-later | xfstests-tools |
-| bash | 5.3.9-r1 | GPL-3.0-or-later | xfstests-tools |
-| bc | 1.08.2-r1 | GPL-3.0-or-later | xfstests-tools |
-| brotli | 1.2.0-r1 | MIT | qemu, qemu-img |
-| btrfs-progs | 6.17.1-r1 | GPL-2.0-or-later | fstools, xfstests-tools |
-| busybox | 1.37.0-r31 | GPL-2.0-only | busybox |
-| bzip2 | 1.0.8-r6 | bzip2-1.0.6 | qemu, strace, xfstests-tools |
-| capstone | 5.0.9-r0 | BSD-3-Clause-Clear | qemu |
-| coreutils | 9.11-r0 | GPL-3.0-or-later | xfstests-tools |
-| cyrus-sasl | 2.1.28-r9 | BSD-3-Clause-Attribution AND BSD-4-Clause | qemu |
-| device-mapper | 2.03.35-r3 | GPL-2.0-or-later AND LGPL-2.1-or-later | dmsetup, xfstests-tools |
-| diffutils | 3.12-r0 | GPL-3.0-or-later | xfstests-tools |
-| dtc | 1.7.2-r1 | GPL-2.0-or-later OR BSD-2-Clause | qemu |
-| e2fsprogs | 1.47.4-r0 | GPL-2.0-or-later AND LGPL-2.0-or-later AND BSD-3-Clause AND MIT | fstools, qemu, xfstests-tools |
-| elfutils | 0.195-r0 | GPL-3.0-or-later AND ( GPL-2.0-or-later OR LGPL-3.0-or-later ) | qemu, strace |
-| eudev | 3.2.14-r6 | GPL-2.0-or-later | fstools, xfstests-tools |
-| file | 5.47-r2 | BSD-2-Clause | xfstests-tools |
-| findutils | 4.10.0-r1 | GPL-3.0-or-later | xfstests-tools |
-| fio | 3.41-r0 | GPL-2.0-only | xfstests-tools |
-| gawk | 5.3.2-r2 | GPL-3.0-or-later | gawk, xfstests-tools |
-| gcc | 15.2.0-r5 | GPL-2.0-or-later AND LGPL-2.1-or-later | patchelf, qemu |
-| gdbm | 1.26-r0 | GPL-3.0-or-later | qemu |
-| gettext | 1.0-r0 | LGPL-2.1-or-later | qemu, qemu-img, xfstests-tools |
-| glib | 2.88.1-r1 | LGPL-2.1-or-later | qemu, qemu-img |
-| gmp | 6.3.0-r4 | LGPL-3.0-or-later OR GPL-2.0-or-later | qemu, qemu-img |
-| gnutls | 3.8.13-r0 | LGPL-2.1-or-later | qemu, qemu-img |
-| grep | 3.12-r0 | GPL-3.0-or-later | xfstests-tools |
-| inih | 62-r0 | BSD-3-Clause | fstools, xfstests-tools |
-| libaio | 0.3.113-r2 | LGPL-2.1-or-later | qemu, qemu-img, xfstests-tools |
-| libbpf | 1.7.0-r1 | LGPL-2.1-only OR BSD-2-Clause | qemu |
-| libcap | 2.78-r0 | BSD-3-Clause OR GPL-2.0-only | xfstests-tools |
-| libcap-ng | 0.8.5-r2 | GPL-2.0-or-later AND LGPL-2.1-or-later | qemu |
-| libeconf | 0.8.3-r0 | MIT | fstools, qemu, qemu-img, xfstests-tools |
-| libedit | 20260508.3.1-r1 | BSD-3-Clause | xfstests-tools |
-| libffi | 3.5.2-r1 | MIT | qemu, qemu-img |
-| libidn2 | 2.3.8-r0 | GPL-2.0-or-later OR LGPL-3.0-or-later | qemu, qemu-img |
-| libjpeg-turbo | 3.1.3-r0 | BSD-3-Clause AND IJG AND Zlib | qemu |
-| libnl3 | 3.11.0-r0 | LGPL-2.1-or-later | qemu |
-| libpng | 1.6.59-r0 | Libpng | qemu |
-| libseccomp | 2.6.1-r0 | LGPL-2.1-or-later | qemu |
-| libslirp | 4.9.1-r0 | BSD-3-Clause | qemu |
-| libtasn1 | 4.21.0-r0 | LGPL-2.1-or-later | qemu, qemu-img |
-| libunistring | 1.4.2-r0 | GPL-2.0-or-later OR LGPL-3.0-or-later | qemu, qemu-img |
-| liburing | 2.14-r0 | LGPL-2.1-or-later OR MIT | qemu, qemu-img |
-| linux-lts | 6.18.55-r0 | GPL-2.0-only (index on 2026-10-16: 6.18.57-r0) | kernel |
-| lzo | 2.10-r5 | GPL-2.0-or-later | fstools, qemu, xfstests-tools |
-| musl | 1.2.6-r2 | MIT ; MIT AND BSD-2-Clause AND GPL-2.0-or-later | dmsetup, fstools, gawk, patchelf, qemu, qemu-img, strace, xfstests-tools |
-| musl-fts | 1.2.7-r7 | BSD-3-Clause | qemu, strace |
-| ncurses | 6.6_p20260516-r0 | X11 | xfstests-tools |
-| nettle | 3.10.2-r0 | GPL-2.0-or-later OR LGPL-3.0-or-later | qemu, qemu-img |
-| numactl | 2.0.19-r0 | LGPL-2.1-only | qemu, qemu-img, xfstests-tools |
-| openssl | 3.5.9-r0 | Apache-2.0 | xfstests-tools |
-| p11-kit | 0.26.2-r0 | BSD-3-Clause | qemu, qemu-img |
-| patchelf | 0.18.0-r3 | GPL-3.0-or-later | patchelf |
-| pax-utils | 1.3.9-r1 | GPL-2.0-only | xfstests-tools |
-| pcre2 | 10.49-r0 | BSD-3-Clause | qemu, qemu-img, xfstests-tools |
-| perl | 5.42.2-r1 | Artistic-1.0-Perl OR GPL-1.0-or-later | xfstests-tools |
-| pixman | 0.46.4-r0 | MIT | qemu |
-| procps-ng | 4.0.6-r0 | GPL-2.0-or-later AND LGPL-2.1-or-later | xfstests-tools |
-| psmisc | 23.7-r0 | GPL-2.0-or-later | xfstests-tools |
-| qemu | 11.0.3-r0 | GPL-2.0-only AND LGPL-2.1-only | qemu, qemu-img |
-| readline | 8.3.3-r1 | GPL-3.0-or-later | xfstests-tools |
-| sed | 4.9-r2 | GPL-3.0-or-later | xfstests-tools |
-| skalibs | 2.15.0.0-r0 | ISC | xfstests-tools |
-| snappy | 1.2.2-r0 | BSD-3-Clause | qemu |
-| strace | 6.19-r1 | BSD-3-Clause | strace |
-| userspace-rcu | 0.15.3-r0 | LGPL-2.1-or-later | fstools, xfstests-tools |
-| util-linux | 2.42.3-r1 | LGPL-2.1-or-later ; BSD-3-Clause ; GPL-3.0-or-later AND GPL-2.0-or-later AND GPL-2.0-only AND GPL-1.0-only AND LGPL-2.1-or-later AND BSD-1-Clause AND BSD-3-Clause AND BSD-4-Clause-UC AND MIT AND Public-Domain ; GPL-2.0-or-later ; MIT ; BSD-4-Clause-UC ; GPL-1.0-only | fstools, qemu, qemu-img, xfstests-tools |
-| utmps | 0.1.3.3-r0 | ISC | xfstests-tools |
-| vde2 | 2.3.3-r6 | GPL (index on 2026-10-16: 2.3.3-r7) | qemu |
-| which | 2.23-r0 | GPL-2.0-or-later | xfstests-tools |
-| xen | 4.21.2-r1 | GPL-2.0-only (index on 2026-10-16: 4.21.2-r2) | qemu |
-| xfsprogs | 7.0.1-r0 | LGPL-2.1-or-later | fstools, xfstests-tools |
-| xz | 5.8.4-r0 | GPL-2.0-or-later AND 0BSD AND Public-Domain AND LGPL-2.1-or-later | qemu, strace, xfstests-tools |
-| yajl | 2.1.0-r9 | MIT | qemu |
-| zlib | 1.3.2-r1 | Zlib | fstools, qemu, qemu-img, strace, xfstests-tools |
-| zstd | 1.5.7-r2 | BSD-3-Clause OR GPL-2.0-or-later | fstools, qemu, qemu-img, strace, xfstests-tools |
+None is linked into dcfs. They run only inside QEMU test guests (or as
+host-side helpers run through the glibc loader). The kernel is built from
+kernel.org's release (`third_party/linux/`), `GPL-2.0-only`.
 
 Debian (the NFS rootfs, `third_party/debian/debs.lock`: 137 `.deb`s of
 trixie, Debian 13, resolved from the snapshots of 2026-10-06 and, for the
@@ -497,7 +406,7 @@ one its binary packages ship, so no binary of the 105 is read apart.
   patch, perl, libelf-dev, libzstd-dev, zlib1g-dev, libcrypt-dev,
   linux-libc-dev. They run during a kernel build and put no code into dcfs
   or the guests' trees; the SBOM has no build-only mark for a `.deb`, so
-  they are test-only entries like the Alpine kbuild packages. The
+  they are test-only entries like the other trixie packages. The
   kernel they build is GPL-2.0-only with the syscall note and is not
   redistributed.
 - **`trixie_python` (F1541: the kernel build's python3):** its 25 `.deb`s
@@ -541,7 +450,7 @@ one its binary packages ship, so no binary of the 105 is read apart.
   `outputs.zip` (guest consoles), the lcov report, the badge JSON. They hold
   our coverage and log text, not third-party binaries.
 - **CI caches** (`actions/cache`): the Bazel repository cache (the downloaded
-  archives: the LLVM tarball, Alpine packages, LTP, xfstests and pjdfstest
+  archives: the LLVM tarball, LTP, xfstests and pjdfstest
   source, the Debian `.deb`s), the disk cache (compiled objects, including
   those of libfuse, abseil and the glibc pieces) and the extracted LLVM
   toolchain.
@@ -614,8 +523,8 @@ The patch files themselves carry no SPDX line (a patch is a diff that
 row above and this table.
 
 There are no kernel patches in the tree. `third_party/linux/` holds
-`required_options.txt`, a Python test and a README: the test kernel is Alpine's
-`linux-virt`, unpatched. The kernel patches russ sends upstream
+`required_options.txt`, the kernel build rules and a README: the test kernels
+are kernel.org's releases, unpatched. The kernel patches russ sends upstream
 (`docs/plan/notes/kernel-patches.md`) and their test suite
 (`~/Sources/fuse-generation-qemu`) live in other trees; a patch to the kernel
 is GPL-2.0 and would be marked so if it ever landed here.
@@ -657,6 +566,3 @@ linked into a shipped binary, and
 - **`third_party/e2fsprogs/mke2fs.conf`** is e2fsprogs's file apart from a
   header comment of ours and one change; it is test-only data. Kept with its
   `GPL-2.0-only` marking.
-- **Alpine's `vde2`** (the origin of `vde2-libs`) states `L: GPL` with no
-  version in the index, so the guest's QEMU closure has a package whose
-  licence cannot be named exactly. Test-only; noted.

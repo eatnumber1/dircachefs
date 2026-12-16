@@ -15,7 +15,6 @@ TEST_ROOT_PACKAGES = [
     "man",
     "test/qemu",
     "third_party/abseil_tips",
-    "third_party/alpine",
     "third_party/debian",
     "third_party/e2fsprogs",
     "third_party/google_styleguide",

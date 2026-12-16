@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Host-side syntax check of every shell script the guests run (step 26.33):
-# `sh -n` under the guest's own shell, Alpine's busybox-static (ash), which
+# `sh -n` under the guest's own shell, Debian's busybox-static (ash), which
 # runs on the host because it is a static binary. A parse error stops a guest
 # script at that line without a word, and everything after it never runs
 # (names_random.sh did not run past line 118 for most of the project).

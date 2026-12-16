@@ -7,7 +7,7 @@
 // noticed here.
 //
 // Citations are path:function in Linux v7.3-rc7, the same in v6.12 (the
-// minimum kernel); the guest runs Alpine's 6.18, and these tests are the
+// minimum kernel); the guest runs our 6.18, and these tests are the
 // check that it agrees:
 // - FITRIM: fs/ext4/ioctl.c:__ext4_ioctl with fs/ext4/mballoc.c:
 //   ext4_trim_fs, fs/xfs/xfs_discard.c:xfs_ioc_trim, and fs/btrfs/ioctl.c:

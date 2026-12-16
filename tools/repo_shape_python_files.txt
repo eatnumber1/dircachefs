@@ -25,16 +25,11 @@ test/qemu/xfstests_runtime_test.py
 third_party/abseil_tips/index_test.py
 third_party/abseil_tips/make_index.py
 third_party/abseil_tips/make_index_test.py
-third_party/alpine/apk.py
-third_party/alpine/download_cache_test.py
-third_party/alpine/fresh_index_test.py
-third_party/alpine/signature_test.py
 third_party/debian/scripts/mkrootfs.py
 third_party/debian/scripts/mkrootfs_test.py
 third_party/debian/scripts/rootfs_invariant_self_check.py
 third_party/debian/scripts/rootfs_invariant_test.py
 third_party/google_styleguide/headings_test.py
-third_party/linux/kernel_config_test.py
 third_party/llvm/extract.py
 third_party/llvm/extract_test.py
 third_party/llvm/source_overlay_test.py
@@ -161,7 +156,6 @@ tools/totw_citations_test.py
 //test/qemu:xfstests_costs
 //test/qemu:xfstests_costs_bin
 //third_party/abseil_tips:make_index
-//third_party/alpine:apk
 //third_party/debian:mkrootfs
 //third_party/debian:mkrootfs_lib
 //third_party/debian:rootfs_invariant_lib

@@ -196,40 +196,6 @@ TEST_F(TrixieListsTest, EveryDependencyIsListedOrNotNeeded) {
   }
 }
 
-// The tools of alpine_kbuild (MODULE.bazel) are what the kernel build runs
-// (third_party/linux/linux.bzl, qemu_kernel.bzl); S2b swaps them for the
-// wrappers of the trixie host tree, so none may be missing.
-TEST_F(TrixieListsTest, EveryAlpineKbuildToolHasAWrapper) {
-  size_t at = module_.find(R"(name = "alpine_kbuild")");
-  ASSERT_NE(at, std::string::npos);
-  size_t tools = module_.find("tools = {", at);
-  size_t end = module_.find("},", tools);
-  ASSERT_NE(tools, std::string::npos);
-  std::set<std::string> wrappers;
-  for (std::string_view name :
-       absl::StrSplit(script_test::Env("WRAPPERS"), ' ', absl::SkipEmpty())) {
-    wrappers.emplace(name);
-  }
-  std::vector<std::string> missing;
-  for (std::string_view line :
-       absl::StrSplit(module_.substr(tools, end - tools), '\n')) {
-    line = absl::StripAsciiWhitespace(line);
-    size_t colon = line.find("\": \"");
-    if (!absl::StartsWith(line, "\"") || colon == std::string_view::npos) {
-      continue;
-    }
-    std::string name(line.substr(1, colon - 1));
-    if (!wrappers.contains(name)) {
-      missing.push_back(name);
-    }
-  }
-  EXPECT_THAT(missing, IsEmpty()) << absl::StrJoin(missing, " ");
-  // What the QEMU kernel's objtool and bzImage steps run besides.
-  for (const char *name : {"awk", "dd", "diff", "install"}) {
-    EXPECT_TRUE(wrappers.contains(name)) << name;
-  }
-}
-
 // The tools the kernel builds run by bare name: the `_USED` list of linux.bzl
 // (less clang, the pinned LLVM's), the three it adds (bc, bison, m4), and what
 // qemu_kernel.bzl declares (dd, diff, install, pahole, python3) are all
@@ -245,8 +211,8 @@ TEST_F(TrixieListsTest, EveryToolOfTheKernelBuildHasAWrapper) {
        absl::StrSplit(script_test::Env("WRAPPERS"), ' ', absl::SkipEmpty())) {
     wrappers.emplace(name);
   }
-  std::set<std::string> needed = {"bc",      "bison", "dd",     "diff",
-                                  "install", "m4",    "pahole", "python3"};
+  std::set<std::string> needed = {"awk",     "bc", "bison",  "dd",     "diff",
+                                  "install", "m4", "pahole", "python3"};
   for (std::string_view part : absl::StrSplit(
            linux_bzl.substr(used, linux_bzl.find(']', used) - used), '"')) {
     // Every second piece of a split at the quotes is a quoted name.

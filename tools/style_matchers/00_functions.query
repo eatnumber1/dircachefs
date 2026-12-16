@@ -5,5 +5,5 @@
 # clang-query session, in file name order: this file sets the output.
 set output diag
 set bind-root false
-let ours isExpansionInFileMatching("(^|/)(dcfs|tools|bench|test/qemu|third_party/(alpine|debian|linux|llvm|ltp|pynfs|xfstests))/")
+let ours isExpansionInFileMatching("(^|/)(dcfs|tools|bench|test/qemu|third_party/(debian|linux|llvm|ltp|pynfs|xfstests))/")
 match functionDecl(isDefinition(), unless(cxxMethodDecl(ofClass(isLambda()))), ours).bind("function")

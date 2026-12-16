@@ -2203,8 +2203,8 @@ qemu_cc_test(
     name = "mounts_below_test",
     size = "small",
     srcs = ["mounts_below_test.cc"],
-    # BackingStackDepthFollowsRealOverlays stacks overlayfs (Alpine's
-    # CONFIG_OVERLAY_FS=m).
+    # BackingStackDepthFollowsRealOverlays stacks overlayfs (the guest kernel's
+    # CONFIG_OVERLAY_FS).
     modules = ["overlay"],
     deps = [
       ":mounts_below",
