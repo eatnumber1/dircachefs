@@ -10,6 +10,7 @@ that the anchors and fixes written in repo_shape.py itself are well formed.
 
 import ast
 import hashlib
+import inspect
 import os
 import re
 import subprocess
@@ -4883,7 +4884,7 @@ MUTATIONS = {
         root, "dcfs/block.cc", "// c\n" * 11 + "int x;\n"),
     "first_person_in_docs": lambda root: write(
         root, "docs/style.md", "We do it.\n"),
-    "approved_binaries": lambda root: write(root, "blob/x.bin"),
+    "approved_binaries": lambda root: write(root, "blob/x.bin", "\0\1\n"),
     "agents_md_links": lambda root: write(
         root, "AGENTS.md", "1. Gone ([gone](docs/rules/style/gone.md)).\n"),
     "no_alpine_labels": lambda root: write(
@@ -5828,13 +5829,59 @@ def names_a_rule(path, rule, message):
         assert re.match(r"docs/rules/[a-z]+/[a-z0-9-]+\.md$", path), message
 
 
+class EveryCheckFailsItsMutationTest(CliFixture, unittest.TestCase):
+    """Each check in CHECKS reports nothing on the tree every check passes
+    (CliFixture's, a git repository) and at least one problem once its
+    MUTATIONS entry has changed that tree: a check that always returned []
+    would fail here."""
+
+    def setUp(self):
+        pass
+
+    def tearDown(self):
+        pass
+
+    def tracked(self, check):
+        """git's list of tracked files in the form `check` takes: the
+        `--eol` entries for approved_binaries, the paths for the rest."""
+        subprocess.run(["git", "add", "-A"], cwd=self.root, check=True)
+        if check is repo_shape.approved_binaries:
+            return subprocess.run(
+                ["git", "ls-files", "-z", "--eol"], cwd=self.root,
+                capture_output=True, text=True,
+                check=True).stdout.split("\0")
+        return subprocess.run(
+            ["git", "ls-files"], cwd=self.root, capture_output=True,
+            text=True, check=True).stdout.splitlines()
+
+    def test_each_check_is_clean_then_fails_its_mutation(self):
+        for check in repo_shape.CHECKS:
+            name = check.__name__
+            with self.subTest(check=name):
+                CliFixture.setUp(self)
+                try:
+                    self.init_git()
+                    takes_tracked = ("tracked" in
+                                     inspect.signature(check).parameters)
+
+                    def run():
+                        if takes_tracked:
+                            return check(self.root, tracked=self.tracked(check))
+                        return check(self.root)
+
+                    self.assertEqual([], run())
+                    MUTATIONS[name](self.root)
+                    self.assertTrue(run(), name + " reports nothing")
+                finally:
+                    CliFixture.tearDown(self)
+
+
 class ErrorMessageTest(unittest.TestCase):
 
     def test_every_check_has_a_mutation(self):
         self.assertEqual(
             sorted(c.__name__ for c in repo_shape.CHECKS),
             sorted(MUTATIONS))
-
 
     def test_long_line_rule_names_the_rule_of_each_file_type(self):
         cases = {
