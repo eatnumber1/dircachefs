@@ -115,6 +115,16 @@ qemu_kernel(
     visibility = ["//visibility:public"],
 )
 
+# Our C++ here, for //tools:raw_syscalls_test.
+filegroup(
+    name = "all_cxx_sources",
+    srcs = glob([
+        "**/*.cc",
+        "**/*.h",
+    ]),
+    visibility = ["//tools:__pkg__"],
+)
+
 # The boot tests' guest: one static init, the only file of its initramfs.
 cc_binary(
     name = "qemu_boot_init",
@@ -122,6 +132,41 @@ cc_binary(
     srcs = ["qemu_boot_init.cc"],
     features = ["fully_static_link"],
     linkstatic = True,
+    deps = [
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# What the boot test makes of the init's QEMU-BOOT-NEED lines against the needs
+# a kernel provides.
+cc_library(
+    name = "qemu_boot_needs",
+    testonly = 1,
+    srcs = ["qemu_boot_needs.cc"],
+    hdrs = ["qemu_boot_needs.h"],
+    deps = [
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "qemu_boot_needs_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["qemu_boot_needs_test.cc"],
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+    deps = [
+        ":qemu_boot_needs",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The kernel configuration from the needs a kernel provides

@@ -50,6 +50,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/syscalls_extra.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/backing_probes.h"
@@ -67,7 +68,7 @@ absl::StatusOr<bool> HasDirtyPages(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
   struct cachestat_range range = {.off = 0, .len = 0};  // the whole file
   struct cachestat cstat = {};
-  RETURN_IF_ERROR(syscalls::cachestat(fd, range, cstat, 0));
+  RETURN_IF_ERROR(Cachestat(fd, range, cstat, 0));
   return cstat.nr_dirty > 0;
 }
 

@@ -22,11 +22,13 @@ without `std::` (a using-declaration), a raw string literal containing a
 quote, and a call whose name is a local function or lambda of the same
 spelling (a false positive: rename it).
 
-Scanned: all our C++ (every package outside third_party/): dcfs/,
-dcfs/testonly/, bench/, test/qemu/ (with guest/ and testdata/), tools/ and
-tools/agents, dedup, mutation, style_matchers and warnings.
+Scanned: all our C++ (every package outside third_party/, and
+third_party/linux): dcfs/, dcfs/testonly/, bench/, test/qemu/ (with guest/
+and testdata/), tools/ and tools/agents, dedup, mutation, style_matchers and
+warnings.
 Excluded: dcfs/syscalls.cc, dcfs/syscalls_process.cc and dcfs/syscalls_flock.cc
-(the wrappers) and their headers.
+(the wrappers), dcfs/testonly/syscalls_extra.cc (the wrappers of the calls only
+tests make) and their headers.
 Not scanned: tools/fhtest.c and tools/testutil.c (C programs run in the
 guest) and tools/banned_symbols_fixture.cc (it has banned calls on purpose).
 
@@ -53,8 +55,17 @@ EXCLUDED = (
     "dcfs/syscalls_process.h",
     "dcfs/syscalls_flock.cc",
     "dcfs/syscalls_flock.h",
+    "dcfs/testonly/syscalls_extra.cc",
+    "dcfs/testonly/syscalls_extra.h",
     "tools/banned_symbols_fixture.cc",
 )
+
+
+
+def is_excluded(path):
+    """True for the wrapper files, whose raw calls are the point."""
+    return path.endswith(EXCLUDED)
+
 
 KNOWN_LIST = "tools/raw_syscalls_known.txt"
 MIGRATE = ("use //dcfs/testonly:files (read: ReadFileToString; write: "
@@ -237,6 +248,17 @@ class FinderTest(unittest.TestCase):
         self.assertEqual([], judge(
             {"a.cc": [(1, "open")], "b.cc": []}, {"a.cc": 1}))
 
+    def test_only_the_wrapper_files_are_excluded(self):
+        for path in ("dcfs/syscalls.cc", "dcfs/syscalls_flock.h",
+                     "dcfs/testonly/syscalls_extra.cc",
+                     "dcfs/testonly/syscalls_extra.h"):
+            self.assertTrue(is_excluded(path), path)
+        # A raw call in any other testonly file is still a finding.
+        for path in ("dcfs/testonly/files.h", "dcfs/testonly/process.cc",
+                     "dcfs/testonly/syscalls_extra_test.cc",
+                     "test/qemu/syscalls_extra.cc"):
+            self.assertFalse(is_excluded(path), path)
+
     def test_reports_the_line(self):
         self.assertEqual(find_raw_calls("a;\n\nclose(1);", self.pat),
                          [(3, "close")])
@@ -283,7 +305,7 @@ def main(argv):
     known = load_known(known_file)
     found = {}
     for path in sorted(files):
-        if path.endswith(EXCLUDED):
+        if is_excluded(path):
             continue
         with open(path) as f:
             found[path] = find_raw_calls(f.read(), pat)

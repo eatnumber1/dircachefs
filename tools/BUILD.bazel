@@ -1386,6 +1386,7 @@ RAW_SYSCALLS_SOURCES = [
     "//dcfs:all_cxx_sources",
     "//dcfs/testonly:all_cxx_sources",
     "//test/qemu:all_cxx_sources",
+    "//third_party/linux:all_cxx_sources",
     "//tools/agents:all_cxx_sources",
     "//tools/dedup:all_cxx_sources",
     "//tools/mutation:all_cxx_sources",

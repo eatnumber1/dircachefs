@@ -6596,6 +6596,7 @@ qemu_cc_test(
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:syscalls_extra",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",

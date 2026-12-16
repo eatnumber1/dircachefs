@@ -181,3 +181,8 @@ uname
 signalfd
 pthread_sigmask
 waitid
+io_setup
+io_destroy
+rseq
+bpf
+reboot

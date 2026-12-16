@@ -16,7 +16,7 @@
 #     need;
 #   - a need that the sources or the arguments of the test show and no row
 #     declares: kvm (an own source reads the accelerator, as the accelerator
-#     check defines it), kprobes (an own source opens a kprobe, or the BPF cost
+#     check defines it), kprobes (an own source opens a kprobe, names /sys/kernel/tracing or calls bpf(2), or the BPF cost
 #     attribution is in the test's initramfs), module_<name> for each module of the modules
 #     bundle beyond the baseline, scsi (virtio_scsi in the bundle), nfs_server
 #     (nfsd in the bundle), virtio_devices (--flight-check), killable_machine
@@ -33,7 +33,9 @@
 # The needs:
 #   smp               two or more CPUs with real parallelism (hand-listed).
 #   kvm               reads the accelerator.
-#   kprobes           BPF kprobes (the flight probe, the cost attribution).
+#   kprobes           BPF kprobes (the flight probe, the cost attribution), and
+#                     tracefs (/sys/kernel/tracing), which the options of this
+#                     need register.
 #   virtio_devices    a QEMU-specific device beyond the virtio-blk disks every
 #                     guest test has (the virtio-serial flight channel).
 #   scsi              a virtio-scsi controller and its disks.
@@ -123,6 +125,9 @@
 # time to pass (tools/repo_shape_sleeps.txt: a verdict that holds however
 # long the wait takes is not real_time).
 //dcfs/testonly:files_test | module_btrfs | the modules bundle has btrfs
+//dcfs/testonly:syscalls_extra_test | aio | calls io_setup(2) and io_destroy(2): dcfs/testonly/syscalls_extra_test.cc IoSetupAndDestroy
+//dcfs/testonly:syscalls_extra_test | kprobes | calls bpf(2): dcfs/testonly/syscalls_extra_test.cc reads a BPF_SYSCALL answer
+//dcfs/testonly:syscalls_extra_test | rseq | calls rseq(2): dcfs/testonly/syscalls_extra_test.cc RseqOfAnUnregisteredAreaIsEinval
 //dcfs:backing_boundary_test | module_btrfs | the modules bundle has btrfs
 //dcfs:backing_fault_test | ext4_security | dcfs/backing_fault_test.cc:763 sets security.capability on an ext4 file
 //dcfs:backing_test | kprobes | BPF cost attribution reaches the guest through //test/qemu:cost_attribution
@@ -327,11 +332,14 @@
 //test/qemu:fault_shutdown_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:flight_channel_kill_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:flight_channel_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
+//test/qemu:flight_pages_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:flight_pages_test | second_cpu | pins a writer to each CPU (sched_setaffinity) and reads per_cpu/cpuN/trace_pipe_raw
 //test/qemu:flight_probe_test | kprobes | opens a kprobe: test/qemu/guest/flight_probe_test.cc reads a kprobe
+//test/qemu:flight_reader_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:flight_reader_test | second_cpu | pins a writer to each CPU (sched_setaffinity) and checks per-CPU frame counts
 //test/qemu:flight_recorder_failed_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:flight_recorder_kill_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
+//test/qemu:flight_recorder_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:flight_recorder_test | second_cpu | pins a writer to each CPU (sched_setaffinity) and reads each CPU's buffer
 //test/qemu:flight_recorder_test | virtio_devices | runner flag --flight-check (virtio-serial channel)
 //test/qemu:handles_test_btrfs | module_btrfs | the modules bundle has btrfs
@@ -344,7 +352,9 @@
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_bug_btrfs_failed_inode_read_test | module_dm_flakey | the modules bundle has dm_flakey
 //test/qemu:kernel_bug_ext4_casefold_tune_test | unicode | the reproducer turns the casefold feature on and lists a +F directory (guest/kernel_bug_repro.sh ext4_casefold_tune)
+//test/qemu:kernel_facts_btrfs_commit_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:kernel_facts_btrfs_commit_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_btrfs_dio_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:kernel_facts_btrfs_dio_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_subvol_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_clone_test_btrfs | module_btrfs | the modules bundle has btrfs
@@ -1605,4 +1615,6 @@
 //test/qemu:xfstests_slow_generic_750_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:xfstests_slow_generic_750_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:xfstests_slow_generic_750_test_xfs | module_xfs | the modules bundle has xfs
+//tools:nfs_stock_trace_no_client_test | kprobes | mounts tracefs: tools/nfs_stock_trace_no_client_test.cc reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
+//tools:nfs_stock_trace_test | kprobes | mounts tracefs: tools/nfs_stock_trace_test.cc reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //tools:nfs_stock_trace_test | module_nfsv4 | the modules bundle has nfsv4

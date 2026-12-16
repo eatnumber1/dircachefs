@@ -7,7 +7,6 @@
 #include <linux/capability.h>
 #include <linux/fuse.h>
 #include <linux/limits.h>
-#include <linux/mman.h>
 #include <linux/mount.h>
 #include <linux/prctl.h>
 #include <linux/stat.h>
@@ -610,16 +609,6 @@ absl::Status munmap(void *addr, size_t length) {
 absl::Status mincore(void *addr, size_t length, unsigned char *vec) {
   if (::mincore(addr, length, vec) == -1) {
     return ErrnoToStatus(errno, "mincore");
-  }
-  return absl::OkStatus();
-}
-
-absl::Status cachestat(const FileDescriptor &fd,
-                       const struct cachestat_range &range,
-                       struct cachestat &cstat, unsigned int flags) {
-  if (::syscall(SYS_cachestat, FdAccess::Get(fd), &range, &cstat, flags) ==
-      -1) {
-    return ErrnoToStatus(errno, "cachestat");
   }
   return absl::OkStatus();
 }

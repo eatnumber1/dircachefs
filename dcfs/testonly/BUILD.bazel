@@ -112,6 +112,7 @@ cc_library(
         "//bench:__pkg__",
         "//dcfs:__pkg__",
         "//test/qemu:__pkg__",
+        "//third_party/linux:__pkg__",
         "//third_party/pynfs:__pkg__",
         "//tools:__pkg__",
         "//tools/agents:__pkg__",
@@ -182,6 +183,42 @@ qemu_cc_test(
         "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# The wrappers of the system calls only tests make; //tools:raw_syscalls_test
+# leaves syscalls_extra.cc out as it does dcfs/syscalls.cc.
+cc_library(
+    name = "syscalls_extra",
+    srcs = ["syscalls_extra.cc"],
+    hdrs = ["syscalls_extra.h"],
+    visibility = [
+        "//test/qemu:__pkg__",
+        "//third_party/linux:__pkg__",
+    ],
+    deps = [
+        ":files",
+        "//dcfs:escape",
+        "//dcfs:status",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+qemu_cc_test(
+    name = "syscalls_extra_test",
+    size = "small",
+    srcs = ["syscalls_extra_test.cc"],
+    deps = [
+        ":assert_ok_and_assign",
+        ":files",
+        ":syscalls_extra",
+        "//dcfs:status",
+        "//dcfs:syscalls",
+        "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],

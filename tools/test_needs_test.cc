@@ -242,6 +242,8 @@ const std::vector<SwitchGroup> &SwitchGroups() {
   static const auto *const kGroups = new std::vector<SwitchGroup>{
       {.need = "kprobes",
        .switches = {{.name = "a kprobe", .words = {"kprobe"}},
+                    {.name = "tracefs", .words = {"/sys/kernel/tracing"}},
+                    {.name = "a bpf(2) call", .words = {"Bpf("}},
                     {.name = "the BPF cost attribution",
                      .words = {"cost_bpf"}}}},
       {.need = "virtio_disk_names",
@@ -306,6 +308,14 @@ std::string NeedOfRead(const std::string &read) {
   return "";
 }
 
+// The wrapper library of the calls only tests make: it defines Bpf, which
+// shows no need in the library itself, so a test that links it does not read
+// it (a call of Bpf in the test's own source is the evidence).
+bool IsWrapperFile(const std::string &file) {
+  return file == "//dcfs/testonly:syscalls_extra.cc" ||
+         file == "//dcfs/testonly:syscalls_extra.h";
+}
+
 // The needs the reads of a test's own files show: kvm for any read of the
 // accelerator, the others by the name of the switch that matched.
 void SourceNeeds(const Rule &rule, const std::vector<std::string> &own,
@@ -321,6 +331,7 @@ void SourceNeeds(const Rule &rule, const std::vector<std::string> &own,
     }
   }
   for (const std::string &file : own) {
+    if (IsWrapperFile(file)) continue;
     fs::path path = guest_graph::PathOf(file, root);
     for (const std::string &read :
          guest_graph::Reads(path, root, AllSwitches())) {
@@ -803,6 +814,38 @@ TEST_F(FixtureTest, KprobesInOwnSourcesNeedARow) {
       Check({Guest{}}, {{"a.sh", "echo p > $T/kprobe_events\n"}}, ""),
       ElementsAre("//t:a_test lacks need kprobes: t/a.sh:1 reads a kprobe"));
   EXPECT_THAT(Check({Guest{}}, {{"a.sh", "# a kprobe in a comment\n"}}, ""),
+              IsEmpty());
+}
+
+// tracefs is registered by the options of the kprobes row (TRACING, which
+// KPROBE_EVENTS selects), so a test that mounts it needs kprobes.
+TEST_F(FixtureTest, TracefsInOwnSourcesNeedsKprobes) {
+  Guest guest;
+  guest.trace = true;
+  guest.trace_source = "a.cc";
+  EXPECT_THAT(
+      Check({guest}, {{"a.cc", "auto d = \"/sys/kernel/tracing/events\";\n"}},
+            ""),
+      ElementsAre(::testing::HasSubstr("lacks need kprobes")));
+  EXPECT_THAT(Check({guest}, {{"a.cc", "// /sys/kernel/tracing\n"}}, ""),
+              IsEmpty());
+}
+
+// bpf(2) is the BPF_SYSCALL of the options of kprobes: a call of the wrapper
+// Bpf shows it however the call is qualified.
+TEST_F(FixtureTest, ABpfCallInOwnSourcesNeedsKprobes) {
+  Guest guest;
+  guest.trace = true;
+  guest.trace_source = "a.cc";
+  for (std::string_view source :
+       {"auto r = testonly::Bpf(0, attr, size);\n",
+        "using dcfs::testonly::Bpf;\nauto r = Bpf(0, attr, size);\n",
+        "namespace dcfs::testonly {\nauto r = Bpf(0, attr, size);\n}\n"}) {
+    EXPECT_THAT(Check({guest}, {{"a.cc", std::string(source)}}, ""),
+                ElementsAre(::testing::HasSubstr("lacks need kprobes")))
+        << source;
+  }
+  EXPECT_THAT(Check({guest}, {{"a.cc", "// testonly::Bpf(0, a, n)\n"}}, ""),
               IsEmpty());
 }
 

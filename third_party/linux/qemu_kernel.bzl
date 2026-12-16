@@ -208,18 +208,21 @@ def qemu_kernel(
         data = [
             ":" + name,
             ":qemu_boot_init",
+            ":" + all_provides,
             "@alpine_qemu//:qemu_system_x86_64",
             "@alpine_qemu//:root/usr/share/qemu/qboot.rom",
         ],
         env = {
             "QEMU_BOOT_INIT": "$(rootpath :qemu_boot_init)",
             "QEMU_BOOT_KERNEL": "$(rootpath :%s)" % name,
+            "QEMU_BOOT_PROVIDES": "$(rootpath :%s)" % all_provides,
             "QEMU_BOOT_QBOOT": "$(rootpath @alpine_qemu//:root/usr/share/qemu/qboot.rom)",
             "QEMU_BOOT_QEMU": "$(rootpath @alpine_qemu//:qemu_system_x86_64)",
             "QEMU_BOOT_RELEASE": release,
         },
         target_compatible_with = HOST_ONLY_COMPATIBLE,
         deps = [
+            ":qemu_boot_needs",
             "//test/qemu:cpio_newc",
             "//tools:script_test",
             "@absl//absl/status:status_matchers",

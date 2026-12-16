@@ -35,6 +35,9 @@ third_party/linux/need_fragment_cli_test.cc | ours | - | - | -
 third_party/linux/need_fragment_test.cc | ours | - | - | -
 third_party/linux/qemu/eu_search.c | ours | - | - | -
 third_party/linux/qemu_boot_init.cc | ours | - | - | -
+third_party/linux/qemu_boot_needs.cc | ours | - | - | -
+third_party/linux/qemu_boot_needs.h | ours | - | - | -
+third_party/linux/qemu_boot_needs_test.cc | ours | - | - | -
 third_party/linux/qemu_boot_test.cc | ours | - | - | -
 third_party/linux/qemu_kernel_config_test.cc | ours | - | - | -
 third_party/linux/uml_smoke_init.cc | ours | - | - | -
@@ -68,3 +71,4 @@ third_party/debian/tree_links_main.cc | ours | - | - | -
 third_party/debian/tree_links_test.cc | ours | - | - | -
 third_party/debian/tree_shape_test.cc | ours | - | - | -
 third_party/debian/trixie_lists_test.cc | ours | - | - | -
+

@@ -7,7 +7,6 @@
 #include <linux/capability.h>
 #include <linux/fs.h>
 #include <linux/limits.h>
-#include <linux/mman.h>
 #include <linux/mount.h>
 #include <linux/prctl.h>
 #include <linux/stat.h>
@@ -1076,20 +1075,6 @@ TEST_F(SyscallsTest, MmapMincoreAndMunmap) {
             EBADF);
   EXPECT_EQ(StatusToErrno(syscalls::munmap(map, 0)), EINVAL);
   EXPECT_EQ(StatusToErrno(syscalls::mincore(nullptr, kLength, vec)), ENOMEM);
-}
-
-// cachestat(2) counts the page written through the page cache; flags other
-// than 0 are EINVAL (mm/filemap.c:SYSCALL_DEFINE4(cachestat), Linux
-// v7.3-rc7).
-TEST_F(SyscallsTest, Cachestat) {
-  // The fixture's file is the same in every test: empty it first.
-  ASSERT_THAT(backing::Ftruncate(file_, 0), IsOk());
-  ASSERT_THAT(backing::Pwrite(file_, "x", 1, 0), IsOkAndHolds(1u));
-  struct cachestat_range range = {.off = 0, .len = 0};  // the whole file
-  struct cachestat cstat = {};
-  EXPECT_THAT(syscalls::cachestat(file_, range, cstat, 0), IsOk());
-  EXPECT_EQ(cstat.nr_cache, 1u);
-  EXPECT_EQ(StatusToErrno(syscalls::cachestat(file_, range, cstat, 1)), EINVAL);
 }
 
 // pwritev2(2) writes at the offset it is given; a descriptor not open for
