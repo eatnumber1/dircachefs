@@ -19,7 +19,7 @@
 (* the parent's lock across a RENAME and every other namespace operation  *)
 (* of it; real with two renames of one directory in flight at once        *)
 (* (coroutines without that lock: this configuration). Fixed by           *)
-(* cache::BeginRename's `resolved` snapshot: phase 1 verifies that no     *)
+(* BeginRename's `resolved` snapshot: phase 1 verifies that no     *)
 (* mutation of the inodes the rename names began or ended since before    *)
 (* the resolve, and none is in flight, else Rename resolves again.        *)
 (*                                                                         *)

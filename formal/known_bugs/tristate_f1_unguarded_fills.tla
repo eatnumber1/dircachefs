@@ -5,7 +5,7 @@
 (* was guarded against concurrent mutations: a fill that read the backing *)
 (* filesystem before a mutation's syscall could commit after the          *)
 (* mutation's phase 3, recording the old state as current forever. Fixed  *)
-(* by the fill guards (cache::BeginFill, CanFill; FillGuards in           *)
+(* by the fill guards (BeginFill, CanFill; FillGuards in           *)
 (* dcfs/context.h) and the epoch compare-and-set in PopulateDirectory.    *)
 (*                                                                         *)
 (* Re-introduced by BugUnguardedFills (CanFill always true; the epoch     *)

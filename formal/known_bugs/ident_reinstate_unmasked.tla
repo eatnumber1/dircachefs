@@ -1,7 +1,7 @@
 \* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE ident_reinstate_unmasked ----------------------
 (***************************************************************************)
-(* cache::ReinstateInode (LINK of a removed record: the model's Relink)    *)
+(* ReinstateInode (LINK of a removed record: the model's Relink)    *)
 (* stores a poisoned statx's dummy; the next reopen replies ESTALE for the *)
 (* live object.                                                            *)
 (*                                                                         *)

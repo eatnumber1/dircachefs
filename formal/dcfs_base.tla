@@ -100,7 +100,7 @@ ClientSyncKinds == {"syncfs", "ffsync"}
 SyncKinds == {"sync", "fsync", "fsyncdir"} \cup ClientSyncKinds
 \* The guard events of D that the kernel does not exclude by D's lock
 \* (EntriesKinds below; NotRefusedUnderTheLock): "drename", a rename of D
-\* itself within its parent (cache::BeginRename marks D's attributes
+\* itself within its parent (BeginRename marks D's attributes
 \* unknown and is in flight on D; vfs_rename locks a moved directory only
 \* when it changes parent), and "prune", the prune of the fill guards
 \* (Touch of any other inode, at FillGuards::max_touched entries), which
@@ -409,7 +409,7 @@ TypeOK ==
     /\ ge \in [seq : Nat, inflight : Nat, durable : BOOLEAN]
 
 -----------------------------------------------------------------------------
-(* Reading the cache: cache::Lookup's three-way answer. *)
+(* Reading the cache: CachedLookup's three-way answer. *)
 
 \* A name with no row is absent if the listing is complete, else unknown.
 \* (D's listing: E's is never complete, P6-S7.)
@@ -418,10 +418,10 @@ ReadState(d, n) ==
     THEN (IF d.complete /\ n \notin ENames THEN Absent ELSE Unknown)
     ELSE d.dent[n]
 
-\* cache::IsDirComplete: complete, and no row is unknown.
+\* IsDirComplete: complete, and no row is unknown.
 DirListable(d) == d.complete /\ \A x \in DNames : d.dent[x] # Unknown
 
-\* cache::ListDir: the present rows.
+\* ListDir: the present rows.
 Listing(d) == {x \in DNames : d.dent[x] \in Objs}
 
 FoundOrNeg(n, o) ==
@@ -704,8 +704,8 @@ SyncBarrier(r) == Syncfs
 \* the answers its reply may carry are those, and the ones they have now).
 Remember(r, b2) == [r EXCEPT !.win = r.win \cup (BAns(r, bCur) \ BAns(r, b2))]
 
-(* The fill guard (cache::CanFill) and mutation ownership                    *)
-(* (cache::Mutation::Owns), for D. Every phase 1 and every end of a         *)
+(* The fill guard (CanFill) and mutation ownership                    *)
+(* (Mutation::Owns), for D. Every phase 1 and every end of a         *)
 (* mutation touches D here (every modelled mutation names D), so            *)
 (* FillGuards::touched[D] is always `seq` and "touched[D] <= snapshot" is   *)
 (* "seq <= snapshot".                                                       *)
@@ -718,7 +718,7 @@ CanFillAt(n, s) == IF n \in ENames THEN CanFillE(s) ELSE CanFill(s)
 OwnsE(r) == ge.inflight = 1 /\ ge.seq = r.emseq
 
 (* D's entries: what a name of D holds changes only by a mutation that     *)
-(* changes D's entries, one of EntriesKinds (cache::MarkUnknown of D: its  *)
+(* changes D's entries, one of EntriesKinds (MarkUnknown of D: its  *)
 (* BeginCreate, BeginRemove, BeginRename and BeginLink). `eseq` is their   *)
 (* clock, as `seq` is every guard event's; an attribute change of D, a      *)
 (* rename of D itself in its parent ("drename") and a prune of the guards  *)
@@ -876,7 +876,7 @@ LKFrom(p, r) ==
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED stamp
 
-\* ResolveName: the fill snapshot (cache::BeginFill, after OpenNode), and
+\* ResolveName: the fill snapshot (BeginFill, after OpenNode), and
 \* the probe of the name (openat(D, name, O_PATH), statx, ...). (The
 \* snapshot of E's guard clock for a name of E.)
 RNProbe(p) ==

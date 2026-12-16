@@ -1475,7 +1475,7 @@ fails the caller with EOVERFLOW first, fs/fuse/dev.c), and
      `RETURN_IF_ERROR`/`ASSIGN_OR_RETURN`, and the caller handles the
      failure once. A lambda that captures and changes the caller's
      locals, or a copied handler, is the sign.
-  2. A type whose destructor does the scope-exit work (`cache::Mutation`
+  2. A type whose destructor does the scope-exit work (`Mutation`
      ends itself) is the Cleanup: no explicit call before an early
      return. An explicit call only where the work must happen before
      later code in the same scope, with a comment saying what must
@@ -1586,7 +1586,7 @@ The review checklist of `docs/plan/process.md`; the reviewer greps for
 each.
 - **`Context &ctx` first** in every function that reads or writes the
   cache database, mount table, fill guards or dirty set (`const Context &`
-  to only read, `cache::BeginFill`). Backing helpers that touch only a
+  to only read, `BeginFill`). Backing helpers that touch only a
   descriptor take none (`backing::ReadFile(int fd, ...)`). Exception: the
   protocol-event scopes take the recorder first (`protocol_events.h:381`).
 - **No globals, singletons or `thread_local`** (0 of each, but the backing
@@ -1627,7 +1627,8 @@ each.
   `backing::Openat` of `/dev/null`; its pipe read is a listed site) and `fsck`
   are on it too; `absolute_paths` is not (only its test is).
   Only the three wrapper files call libc
-  directly. `cache::` is pure SQLite: it never sees a descriptor.
+  directly. The cache (`dcfs/metadata_cache.h`) is pure SQLite: it never
+  sees a descriptor.
 - **A cache database is locked only through `InstanceLock`** (orchestrator
   ruling, 2026-10-21, from the 26.46 reviews, under russ's "add a single
   source of truth for the lock"). `dcfs/instance_lock.h` is the one
@@ -2934,7 +2935,7 @@ for tests.
   production class declares a `friend` of anything in a `testonly`
   namespace, and a test never reaches a private member. What a check or a
   test reads is a feature of the class: `DirCacheFS::bookkeeping()` hands
-  the invariant checks' hooks an `events::Bookkeeping` view
+  the invariant checks' hooks a `Bookkeeping` view
   (`protocol_events.h`), and a test that needs a state the class never
   reaches edits a copy (`FakeBookkeeping` (dcfs/testonly),
   `InvariantChecker::TamperBookkeeping`).

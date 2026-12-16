@@ -5,7 +5,7 @@
 (* mutation committed at normal durability, so a power loss could keep    *)
 (* the backing syscall and lose phase 1 ("cache behind": a removed name   *)
 (* still cached, a created name still cached absent). Fixed by the        *)
-(* durable dirty set: cache::BeginMutation commits with                   *)
+(* durable dirty set: BeginMutation commits with                   *)
 (* sqlite3::Durability::kSync before the syscall.                         *)
 (*                                                                         *)
 (* Re-introduced by BugPhase1NotDurable (BeginMutation never commits      *)

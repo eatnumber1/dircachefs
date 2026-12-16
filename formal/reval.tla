@@ -396,7 +396,7 @@ SetFlags(imm, app) ==
 Expire ==
     /\ kAttr.valid /\ kAttr' = Unknown
     /\ UNCHANGED <<bF, cF, sfd, wfd, hs, lastOpen, writeErr, dirVars, changes>>
-\* dcfs forgets F's cached attributes (cache::InvalidateInode, a cache
+\* dcfs forgets F's cached attributes (InvalidateInode, a cache
 \* rebuild), or D's answer for a name.
 EvictF ==
     /\ cF.valid /\ cF' = Unknown

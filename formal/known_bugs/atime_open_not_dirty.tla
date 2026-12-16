@@ -2,7 +2,7 @@
 ----------------------- MODULE atime_open_not_dirty -----------------------
 (***************************************************************************)
 (* Not the code (step 23.8): a cold read-only open does not mark the       *)
-(* file's row dirty (DirCacheFS::OpenInode without cache::MarkAtimeDirty). *)
+(* file's row dirty (DirCacheFS::OpenInode without MarkAtimeDirty). *)
 (*                                                                         *)
 (* Put in by OpenMark <- OpenMarkNotDirty. Expected: FileExact is          *)
 (* violated: F's attributes recorded (valid, not dirty), F opened, a read  *)

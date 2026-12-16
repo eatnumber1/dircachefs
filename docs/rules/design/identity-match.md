@@ -14,7 +14,7 @@ index_with: identity-model
 ---
 
 A row describes the same backing object only if all of these hold
-(`cache::UpsertInode` when recording, `VerifyBackingIdentity` in
+(`UpsertInode` when recording, `VerifyBackingIdentity` in
 `backing.cc` when reopening):
 
 - the device and inode number match;
@@ -47,7 +47,7 @@ dcfs for it.
 and dcfs used to forget the row and reply `ENOENT` for a name that
 exists: an unknown answered as negative. Now `OpenNode` asks the parent,
 through its own descriptor, about the object's name
-(`cache::NamesToAskAbout`, `FileHandle::FromDirEntry`): if its present name
+(`NamesToAskAbout`, `FileHandle::FromDirEntry`): if its present name
 is gone (`ENOENT` from a readable parent) or names another handle, the
 object is gone, the row is forgotten and the reply is `ESTALE`, as before;
 if it names the same handle, or the parent cannot be opened or read, the

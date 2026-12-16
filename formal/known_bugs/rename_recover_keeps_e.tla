@@ -2,7 +2,7 @@
 ---------------------- MODULE rename_recover_keeps_e ----------------------
 (***************************************************************************)
 (* P6-S7: recovery forgets the rows of a dirty D and keeps those of a      *)
-(* dirty E (cache::RecoverDirty clearing E's mark and nothing it covers).  *)
+(* dirty E (RecoverDirty clearing E's mark and nothing it covers).  *)
 (* Put in by overriding RecoverE with RecoverKeepsE.                       *)
 (*                                                                         *)
 (* Expected: DotDotFollows is violated: a rename moves the directory o1    *)

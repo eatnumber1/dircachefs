@@ -38,7 +38,7 @@ to one backing file share one row.
 
 The FUSE generation dcfs reports for a node is `inodes.fuse_gen`, a
 uniformly random, nonzero 32-bit value drawn when the row is created
-(`cache::UpsertInode`, from `Context::rng`). The root reports 0. The pair
+(`UpsertInode`, from `Context::rng`). The root reports 0. The pair
 `(node id, generation)` is what the kernel puts in an NFS file handle.
 
 Why random rather than a counter: under `synchronous=NORMAL`, a power loss

@@ -268,7 +268,7 @@ DcfsRecords(t, sees, opens) ==
         dRecord == sees /\ d.writer # "kernel" /\ DStamps
         \* the kernel writer's listing of a directory from the cache: the
         \* cache's own access time (DirCacheFS::StampAtime,
-        \* cache::TouchAtime), with no row marked and no backing write
+        \* TouchAtime), with no row marked and no backing write
         touch == sees /\ ~opens /\ d.writer = "kernel" /\ fine.dir
                  /\ DStamps /\ ca # U
         c2 == CASE kRecord /\ d.record = "unknown" -> U

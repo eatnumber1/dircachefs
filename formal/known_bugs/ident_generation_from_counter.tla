@@ -3,7 +3,7 @@
 (***************************************************************************)
 (* A row's FUSE generation that follows from its id (a counter, so that    *)
 (* id - generation is constant) instead of a random draw                   *)
-(* (cache::InsertNewRow). Under synchronous=NORMAL a power loss can roll   *)
+(* (InsertNewRow). Under synchronous=NORMAL a power loss can roll   *)
 (* back a row insert whose (nodeid, generation) an NFS client already      *)
 (* holds; AUTOINCREMENT then hands the id out again, with the same         *)
 (* generation (docs/design.md, "Generations").                             *)

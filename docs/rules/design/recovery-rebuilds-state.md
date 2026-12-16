@@ -36,7 +36,7 @@ The rule binds recovery work that a change adds or changes from
 2026-12-07 on: a recovery-only branch that such a change adds or changes,
 a path that only recovery takes, needs a stated reason why that state
 cannot be rebuilt. Today's recovery
-(`dcfs/metadata_cache.h:cache::RecoverDirty`,
+(`dcfs/metadata_cache.h:RecoverDirty`,
 `dcfs/backing.cc:ProbeRecoveredRows`) keeps the dirty rows and rebuilds
 no opens or held descriptors; 25.28g's crash repair is the first work
 held to the rule (row F1414).

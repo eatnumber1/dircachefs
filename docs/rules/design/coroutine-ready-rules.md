@@ -24,7 +24,7 @@ VFS. The code already follows the rules that make that safe:
   first, then one short synchronous transaction. Connection pooling is only
   needed if transactions must span awaits, which write-through never
   requires.
-- **Fill guards** (`cache::BeginFill`, `CanFill`, `Mutation`;
+- **Fill guards** (`BeginFill`, `CanFill`, `Mutation`;
   `FillGuards` in `dcfs/context.h`). A *fill* reads the backing filesystem
   and then records what it read as present: an attribute refresh, an xattr
   refresh, a directory population. Without a guard, a fill that read before
@@ -36,7 +36,7 @@ VFS. The code already follows the rules that make that safe:
   - `touched[id]`: `seq` at the latest phase 1 or end of a mutation of the
     inode (pruned past `max_touched` entries, 65536 by default, by raising
     a `floor` below which every snapshot is invalid; also the end of a
-    file's writable open, `cache::EndWrites`);
+    file's writable open, `EndWrites`);
   - a fill takes a snapshot of `seq` before its first syscall, and may
     record something about inode `id` only if, at commit time and in the
     commit's transaction, no mutation of `id` is in flight and none began
@@ -65,12 +65,12 @@ VFS. The code already follows the rules that make that safe:
   resolves its source and destination (which may take syscalls) and phase
   3 links the names to those ids, but `Mutation::Owns` only notices
   overlaps from phase 1 on. So `Rename` takes a fill snapshot before
-  resolving, and `cache::BeginRename` checks, in phase 1's transaction,
+  resolving, and `BeginRename` checks, in phase 1's transaction,
   that no mutation of the parents, the source or the destination began or
   ended since or is in flight; if one did, it writes nothing and `Rename`
   resolves again (a few times, then `EAGAIN`). `RemoveChild` (unlink,
   rmdir) does the same for the parent and the child it resolved
-  (`cache::BeginRemove`): its `unlinkat` removes whatever the name holds
+  (`BeginRemove`): its `unlinkat` removes whatever the name holds
   when it runs, while phase 1 marks the resolved child's attributes
   unknown and phase 3 settles that child's row. Without the check, a
   rename onto the name between the resolve and phase 1 would make the

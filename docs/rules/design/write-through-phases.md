@@ -29,14 +29,14 @@ Every mutation runs in three phases:
 
 ### Phase 1
 
-`cache::BeginMutation` runs the "mark unknown" writes and inserts the
+`BeginMutation` runs the "mark unknown" writes and inserts the
 affected inodes into `dirty`, in one transaction committed with
 `sqlite3::Durability::kSync`: `PRAGMA synchronous=FULL` just before
 `BEGIN` and `synchronous=NORMAL` again after `COMMIT` (SQLite refuses to
 change it inside a transaction). With WAL and `FULL`, the commit fsyncs the
 WAL. The phase 1 of each mutation kind is one named function:
 
-| Mutation | Phase 1 (`cache::Begin*`) | Dirty |
+| Mutation | Phase 1 (`Begin*`) | Dirty |
 |---|---|---|
 | create, mknod, mkdir, symlink | the new name unknown; parent's attributes unknown | parent (the new child is added in phase 3) |
 | unlink, rmdir | the name unknown; parent's and child's attributes unknown (after verifying the resolved child, see below) | parent, child |
@@ -258,7 +258,7 @@ attributes unknown, the parent dirty: the object has no row a link could be
 recorded against). After a failure, the name is resolved again; after a
 success, phase 3 records it as `RecordNewChild` records a created object
 (`backing::RecordRelinked`): the object's row comes back under the record's
-nodeid and FUSE generation (`cache::ReinstateInode`), the name links to it
+nodeid and FUSE generation (`ReinstateInode`), the name links to it
 if the mutation still owns the parent, and the row is dirty, in one
 transaction, with no interruption point after the syscall; the record goes.
 

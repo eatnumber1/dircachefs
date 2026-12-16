@@ -9,7 +9,7 @@
 (* and no unknown row), then replied "." with EntryFor(dir), which        *)
 (* refreshes the directory's attributes with syscalls if they are         *)
 (* unknown, then ParentOf (syscalls if the directory's own dentry is      *)
-(* unknown), and only then cache::ListDir, which yields the present rows  *)
+(* unknown), and only then ListDir, which yields the present rows  *)
 (* and skips every other state. A name that became unknown in between (a  *)
 (* mutation's phase 1) was left out although it might exist. Readdir had  *)
 (* the same shape for a non-root directory (ParentOf). Unreachable        *)

@@ -5,7 +5,7 @@
 (* tri-state F5). CreateChild's phase 1 did not mark the parent's         *)
 (* attributes unknown, so between the create syscall and the parent's     *)
 (* refresh (or forever, after a crash there) the parent's old mtime,      *)
-(* ctime and nlink were served as current. Fixed: cache::BeginCreate      *)
+(* ctime and nlink were served as current. Fixed: BeginCreate      *)
 (* marks them unknown.                                                    *)
 (*                                                                         *)
 (* Re-introduced by BugCreateKeepsParentAttrs. Expected: TriState is      *)

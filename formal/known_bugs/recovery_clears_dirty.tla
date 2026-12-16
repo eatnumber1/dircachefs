@@ -2,7 +2,7 @@
 ------------------------ MODULE recovery_clears_dirty ------------------------
 (***************************************************************************)
 (* The start takes the recovered rows out of the dirty set when its probe  *)
-(* ends (step 12.6b's first version, cache::ClearDirtyRows), with no       *)
+(* ends (step 12.6b's first version, ClearDirtyRows), with no       *)
 (* syncfs since the crashed run's backing syscalls. After a daemon crash   *)
 (* those syscalls may still be in the backing filesystem's page cache      *)
 (* only: a power loss later can lose them while the database, no longer    *)

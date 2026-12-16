@@ -84,7 +84,7 @@ Arrive(p) ==
           /\ A1From(p, NewReq("attrchange", None, None, "A1", None, None,
                               KernelDirLock))
        \* A rename of D within its parent: under the parent's lock, not D's.
-       \* As an attribute change of D to the cache (cache::BeginRename's
+       \* As an attribute change of D to the cache (BeginRename's
        \* source), with no name of D.
        \/ /\ "drename" \in Requests
           /\ muts < MaxMutations /\ muts' = muts + 1
@@ -310,7 +310,7 @@ Restart ==
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, durableD, ge,
                    fm, running, ps, servedWrong, stamp, muts, crashes>>
 
-\* cache::RecoverDirty, one transaction at normal durability: for a dirty
+\* RecoverDirty, one transaction at normal durability: for a dirty
 \* D, forget every dentry of it and mark its listing incomplete (epoch
 \* bump), mark its attributes unknown. As an image of what a recovery
 \* makes of a crash state it is also not dirty (the code keeps the dirty
@@ -330,7 +330,7 @@ RecoverD(d) ==
 \* (Step 23.11: and every dentry pointing at a dirty F, its name in D,
 \* becomes unknown.)
 \* (And F's xattrs, its security.capability, for a mutation's row:
-\* cache::RecoverDirty's kSqlRecoverResetXattrs, rows with atime_only = 0.)
+\* RecoverDirty's kSqlRecoverResetXattrs, rows with atime_only = 0.)
 RecoverF(d) ==
     IF d.fDirty # "no"
     THEN [d EXCEPT !.fValid = FALSE, !.fAttr = 0, !.fDirty = "no",
@@ -348,7 +348,7 @@ RecoverE(d) ==
     ELSE d
 RecoverDirty(d) == RecoverF(RecoverE(RecoverD(d)))
 
-\* cache::RecoverDirty also makes unknown every dentry that points at a
+\* RecoverDirty also makes unknown every dentry that points at a
 \* dirty inode, wherever it is (the inode may have been renamed or
 \* unlinked), even in a clean directory. Child objects are not in the
 \* model's dirty set (README: abstractions), so recovery may make unknown

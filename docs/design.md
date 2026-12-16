@@ -9,7 +9,7 @@ dcfs; this covers the reasoning. Where something is planned but not built,
 it says so.
 
 File and function names refer to the source tree: `dcfs/schema.sql`,
-`dcfs/metadata_cache.{h,cc}` (namespace `cache::`), `dcfs/backing.{h,cc}`
+`dcfs/metadata_cache.{h,cc}` (the cache, in `dcfs`), `dcfs/backing.{h,cc}`
 (namespace `backing::`), `dcfs/dir_cache_fs.{h,cc}` (class `DirCacheFS`),
 `dcfs/main.cc`. The `mount.dcfs` wrapper is `dcfs/mount_dcfs.{h,cc}` (options,
 statuses), `dcfs/startup_channel.{h,cc}` (daemonization), `dcfs/syslog_sink.{h,cc}`
@@ -468,7 +468,7 @@ model that relies on it lists it as temporary
                open files, passthrough registrations, replies
                  |                              |
                  v                              v
-      backing:: (backing.cc)            cache:: (metadata_cache.cc)
+      backing:: (backing.cc)            cache (metadata_cache.cc)
       the only module that does         pure SQLite: typed reads and
       request work on the backing       writes over schema.sql, no
       filesystem; population policy;    syscalls; fill guards and the
@@ -498,7 +498,7 @@ Rules that keep the layering honest:
   (`docs/style.md` 1.6b) refuses a call of a thin function that has a
   `backing::` twin outside the two layers, bar a short, shrinking list of
   sites on dcfs's own descriptors.
-- **`cache::` is pure SQLite.** It never sees a file descriptor. Each write
+- **The cache is pure SQLite.** It never sees a file descriptor. Each write
   function is one transaction, which nests as a savepoint inside a
   caller's transaction.
 - **Every cache and backing call takes an explicit `Context&`**
@@ -541,7 +541,7 @@ to one backing file share one row.
 
 The FUSE generation dcfs reports for a node is `inodes.fuse_gen`, a
 uniformly random, nonzero 32-bit value drawn when the row is created
-(`cache::UpsertInode`, from `Context::rng`). The root reports 0. The pair
+(`UpsertInode`, from `Context::rng`). The root reports 0. The pair
 `(node id, generation)` is what the kernel puts in an NFS file handle.
 
 Why random rather than a counter: under `synchronous=NORMAL`, a power loss
@@ -567,7 +567,7 @@ FUSE mount's.
 ### Matching a row to a backing object
 
 A row describes the same backing object only if all of these hold
-(`cache::UpsertInode` when recording, `VerifyBackingIdentity` in
+(`UpsertInode` when recording, `VerifyBackingIdentity` in
 `backing.cc` when reopening):
 
 - the device and inode number match;
@@ -600,7 +600,7 @@ dcfs for it.
 and dcfs used to forget the row and reply `ENOENT` for a name that
 exists: an unknown answered as negative. Now `OpenNode` asks the parent,
 through its own descriptor, about the object's name
-(`cache::NamesToAskAbout`, `FileHandle::FromDirEntry`): if its present name
+(`NamesToAskAbout`, `FileHandle::FromDirEntry`): if its present name
 is gone (`ENOENT` from a readable parent) or names another handle, the
 object is gone, the row is forgotten and the reply is `ESTALE`, as before;
 if it names the same handle, or the parent cannot be opened or read, the
@@ -1041,7 +1041,7 @@ as a stub directory, so that it appears in listings and can serve as a
 mount point for another instance, while nothing behind it is cached or
 served.
 
-- **Identity.** A stub's nodeid is at or above 2^63 (`cache::IsStub`: a
+- **Identity.** A stub's nodeid is at or above 2^63 (`IsStub`: a
   negative `InodeId`), a range `inodes.id` never reaches. Its inode
   number (`st_ino`, `d_ino`) is its nodeid, so a 32-bit program built
   without large-file support gets `EOVERFLOW` listing a directory that
@@ -1053,7 +1053,7 @@ served.
   inode numbers are 32-bit, xfs's below 2^56, btrfs's objectids count up
   from 256, so none is ever met). A directory containing one cannot be
   listed.
-- **Record.** `cache::SetRefused` writes the dentry and its `stubs` row in
+- **Record.** `SetRefused` writes the dentry and its `stubs` row in
   one transaction: the next nodeid up from the highest ever handed out
   (`cache_state.last_stub_id`, advanced in the same transaction, from
   2^63; step 12.4b: a stub's nodeid is never handed out again, since a
@@ -1269,7 +1269,7 @@ have turned those names into negative entries, which read as absent.
 | `epoch` | Bumped by every write that clears `children_complete`. A listing records itself as complete only if the epoch did not move while it was reading (a compare-and-set; see [Concurrency](#concurrency-today-and-with-coroutines)). |
 
 A listing can be served from the cache only if the directory is complete
-**and** none of its rows is `unknown` (`cache::IsDirComplete`): a listing
+**and** none of its rows is `unknown` (`IsDirComplete`): a listing
 must neither include nor silently omit a name whose state is unknown.
 
 ### `stubs`
@@ -1283,7 +1283,7 @@ must neither include nor silently omit a name whose state is unknown.
 | `btime_*` | Its birth time, both NULL when the backing reported none. |
 
 A row exists while its dentry is `refused`, or `unknown` since it was
-(`cache::SetRefused` and the triggers `dentries_unrefused` and
+(`SetRefused` and the triggers `dentries_unrefused` and
 `dentries_refused_deleted`); `cache_state.last_stub_id` is the highest id
 ever handed out. See
 [Boundary stubs](#boundary-stubs).
@@ -1306,7 +1306,7 @@ A row exists only where the name's state differs from what
 `inodes.xattrs_complete` says about names without a row: `present` with
 its value, `absent` while the set is incomplete, or `unknown` while the
 set is complete (for example, during phase 1 of a mutation that is about to
-change it). Only a full listing (`cache::ReplaceXattrs`) makes the set
+change it). Only a full listing (`ReplaceXattrs`) makes the set
 complete; only `MarkXattrsUnknown` and recovery make it incomplete.
 
 ### `dirty`: the durable dirty set
@@ -1373,7 +1373,7 @@ which may need `ParentOf` or an attribute refresh, come after): a name made
 unknown in between would otherwise be left out, since a listing skips
 every entry that is not present (the model's finding
 `readdirplus_unlocked`). The listing statement is one join of the
-dentries with the children's inode rows (`cache::ListDir`), so a child whose
+dentries with the children's inode rows (`ListDir`), so a child whose
 attributes are valid arrives with them (plain READDIR needs only the inode
 number and type; READDIRPLUS the whole entry, through the same
 `FreshAttr` as any other entry), and only a child with unknown attributes
@@ -1415,14 +1415,14 @@ Every mutation runs in three phases:
 
 ### Phase 1
 
-`cache::BeginMutation` runs the "mark unknown" writes and inserts the
+`BeginMutation` runs the "mark unknown" writes and inserts the
 affected inodes into `dirty`, in one transaction committed with
 `sqlite3::Durability::kSync`: `PRAGMA synchronous=FULL` just before
 `BEGIN` and `synchronous=NORMAL` again after `COMMIT` (SQLite refuses to
 change it inside a transaction). With WAL and `FULL`, the commit fsyncs the
 WAL. The phase 1 of each mutation kind is one named function:
 
-| Mutation | Phase 1 (`cache::Begin*`) | Dirty |
+| Mutation | Phase 1 (`Begin*`) | Dirty |
 |---|---|---|
 | create, mknod, mkdir, symlink | the new name unknown; parent's attributes unknown | parent (the new child is added in phase 3) |
 | unlink, rmdir | the name unknown; parent's and child's attributes unknown (after verifying the resolved child, see below) | parent, child |
@@ -1644,7 +1644,7 @@ attributes unknown, the parent dirty: the object has no row a link could be
 recorded against). After a failure, the name is resolved again; after a
 success, phase 3 records it as `RecordNewChild` records a created object
 (`backing::RecordRelinked`): the object's row comes back under the record's
-nodeid and FUSE generation (`cache::ReinstateInode`), the name links to it
+nodeid and FUSE generation (`ReinstateInode`), the name links to it
 if the mutation still owns the parent, and the row is dirty, in one
 transaction, with no interruption point after the syscall; the record goes.
 
@@ -1698,7 +1698,7 @@ The durable dirty set closes both:
   removed them since).
 
 At startup, if `clean_shutdown` is 0 or the dirty set is not empty,
-`cache::RecoverDirty` forgets everything cached about each dirty inode, in one
+`RecoverDirty` forgets everything cached about each dirty inode, in one
 transaction: attributes unknown, xattr rows deleted and the set incomplete,
 the symlink target dropped, every dentry in it (as a directory) forgotten and
 the listing incomplete (a lost change may have added names), and every dentry
@@ -1859,7 +1859,7 @@ The rule binds recovery work that a change adds or changes from
 2026-12-07 on: a recovery-only branch that such a change adds or changes,
 a path that only recovery takes, needs a stated reason why that state
 cannot be rebuilt. Today's recovery
-(`dcfs/metadata_cache.h:cache::RecoverDirty`,
+(`dcfs/metadata_cache.h:RecoverDirty`,
 `dcfs/backing.cc:ProbeRecoveredRows`) keeps the dirty rows and rebuilds
 no opens or held descriptors; 25.28g's crash repair is the first work
 held to the rule (row F1414).
@@ -1912,8 +1912,8 @@ and with no running transaction that commit has nothing to do.
 
 A dirty row may go only once a `syncfs` that began after its mutation's
 backing syscall has returned. So the sync point first takes a snapshot
-(`cache::BeginSync`: the fill guards' clock and the dirty set), then runs
-`syncfs`, then (`cache::ClearDirty`) removes only rows that were in the
+(`BeginSync`: the fill guards' clock and the dirty set), then runs
+`syncfs`, then (`ClearDirty`) removes only rows that were in the
 snapshot and whose inode no mutation began or ended since the snapshot or
 has in flight (`CanFill`'s test). A row added after the snapshot, or whose
 inode a mutation was changing meanwhile, waits for the next sync point.
@@ -1930,7 +1930,7 @@ at any moment between the snapshot and the clear: open at the snapshot
 (the snapshot lists `Context::open_for_write`), open at the clear (the
 writable opens outstanding then), or opened or released in between (both
 are guard events: `BeginWriting` is a phase 1, and the last release calls
-`cache::EndWrites`, which advances the clock and touches the inode before
+`EndWrites`, which advances the clock and touches the inode before
 the release records anything). Without that, a release while the sync
 point waits on `syncfs` could let the clear drop the row of a file whose
 last writes the `syncfs` did not cover, and a power loss could then keep
@@ -1944,7 +1944,7 @@ only at the next held fill ([Access times](#access-times)). So a row also
 stays if its inode was open at all at the snapshot
 (`SyncSnapshot::open_files`) or at the clear (`Context::open_files`), and
 every record of an open file's attributes touches the inode
-(`cache::MarkAtimeDirty`), so that a row recorded after the snapshot stays
+(`MarkAtimeDirty`), so that a row recorded after the snapshot stays
 too. A file's row is therefore dirty from its cold open until the first
 sync point after its last release.
 
@@ -2247,7 +2247,7 @@ VFS. The code already follows the rules that make that safe:
   first, then one short synchronous transaction. Connection pooling is only
   needed if transactions must span awaits, which write-through never
   requires.
-- **Fill guards** (`cache::BeginFill`, `CanFill`, `Mutation`;
+- **Fill guards** (`BeginFill`, `CanFill`, `Mutation`;
   `FillGuards` in `dcfs/context.h`). A *fill* reads the backing filesystem
   and then records what it read as present: an attribute refresh, an xattr
   refresh, a directory population. Without a guard, a fill that read before
@@ -2259,7 +2259,7 @@ VFS. The code already follows the rules that make that safe:
   - `touched[id]`: `seq` at the latest phase 1 or end of a mutation of the
     inode (pruned past `max_touched` entries, 65536 by default, by raising
     a `floor` below which every snapshot is invalid; also the end of a
-    file's writable open, `cache::EndWrites`);
+    file's writable open, `EndWrites`);
   - a fill takes a snapshot of `seq` before its first syscall, and may
     record something about inode `id` only if, at commit time and in the
     commit's transaction, no mutation of `id` is in flight and none began
@@ -2288,12 +2288,12 @@ VFS. The code already follows the rules that make that safe:
   resolves its source and destination (which may take syscalls) and phase
   3 links the names to those ids, but `Mutation::Owns` only notices
   overlaps from phase 1 on. So `Rename` takes a fill snapshot before
-  resolving, and `cache::BeginRename` checks, in phase 1's transaction,
+  resolving, and `BeginRename` checks, in phase 1's transaction,
   that no mutation of the parents, the source or the destination began or
   ended since or is in flight; if one did, it writes nothing and `Rename`
   resolves again (a few times, then `EAGAIN`). `RemoveChild` (unlink,
   rmdir) does the same for the parent and the child it resolved
-  (`cache::BeginRemove`): its `unlinkat` removes whatever the name holds
+  (`BeginRemove`): its `unlinkat` removes whatever the name holds
   when it runs, while phase 1 marks the resolved child's attributes
   unknown and phase 3 settles that child's row. Without the check, a
   rename onto the name between the resolve and phase 1 would make the
@@ -2589,7 +2589,7 @@ back. A crash while the file is open leaves its attributes unknown, never
 the pre-write size and mtime marked current.
 
 The last writable `Release` first tells the fill guards the writes are over
-(`DirCacheFS::EndWriting`: `cache::EndWrites` touches the inode, and it
+(`DirCacheFS::EndWriting`: `EndWrites` touches the inode, and it
 leaves `open_for_write` in the same synchronous step), and only then
 refreshes the attributes. A fill that read them while the file was open
 can then not record them over the release's fresher ones, and a sync point
@@ -2640,8 +2640,8 @@ file", `formal/dcfs.tla`):
 - The backing filesystem writes the access time back lazily, and only a
   `syncfs` makes it durable. So every record of the attributes of a file
   dcfs holds open (`Context::open_files`), by the held fill or by any other
-  path (a population's probe, a mutation's refresh: `cache::UpdateAttr` and
-  `UpsertInode` call `cache::MarkAtimeDirty`), marks its row dirty with the
+  path (a population's probe, a mutation's refresh: `UpdateAttr` and
+  `UpsertInode` call `MarkAtimeDirty`), marks its row dirty with the
   reason `atime_only` and touches the inode's fill guard in the same
   transaction. A power loss that keeps the record and loses the backing
   filesystem's write-back then finds the row dirty, and recovery forgets
@@ -2696,12 +2696,12 @@ reads the directory). dcfs applies the backing mount's rule
 default: if the cached access time is not after the modification or change
 time, or is a day old; strictatime: always; noatime: never) at every
 `READDIR`, `READDIRPLUS` and `READLINK` it serves, with the injected clock,
-and records the result in the database only (`cache::TouchAtime`: a read,
+and records the result in the database only (`TouchAtime`: a read,
 and a write transaction only when the time changes). Every later record of
 the row's attributes keeps the cached access time when it is the later one,
 so a refresh from the backing filesystem does not take it back; an explicit
 access time (`SETATTR` with `ATIME` or `ATIME_NOW`) drops the stamp first
-(`cache::DropAtimeStamp`), so the backing filesystem's value wins, earlier
+(`DropAtimeStamp`), so the backing filesystem's value wins, earlier
 or not. The stamp survives restarts and is lost with the cache. It is never
 written to the backing filesystem: `utimensat` would bump the change time,
 which a real read never does (alternative 4 of the note). The fault tests'
@@ -2737,7 +2737,7 @@ that had a writable open during this run is in `written_`, and at its last
 `FORGET` (and at `DESTROY`, since the kernel sends no `FORGET`s at
 unmount) dcfs re-reads its attributes. If they match the cache nothing
 happens. If they differ, or are unknown, they are recorded as a mutation
-records them: a phase 1 (`cache::BeginAttrChange`: unknown, durably
+records them: a phase 1 (`BeginAttrChange`: unknown, durably
 dirty), then a refresh as a fill, so that a power loss before the next
 sync point cannot keep the new attributes and lose the stores. If the
 backing object has no link left (removed behind dcfs's back since), the
@@ -3006,7 +3006,7 @@ Step 23.4.
   kernel refuses before asking dcfs). A tmpfile whose create fails after
   its row was recorded deletes the row again, and `StartRun` deletes the
   rows whose last release never came (a non-directory with no link and no
-  name: `cache::ForgetUnnamedRows`, review L5), so crashed tmpfiles do not
+  name: `ForgetUnnamedRows`, review L5), so crashed tmpfiles do not
   accumulate rows. It does at every start (step 12.4b), not only after an
   unclean shutdown: a `DESTROY` with an unlinked file or a tmpfile still
   open for reading ends in a clean shutdown. The partial index
@@ -3759,7 +3759,7 @@ contents bypass the cache.
   None of those ever adds `security.capability`
   (`kernel_facts_test.cc`: `SetidFactsTest.NoChangeGivesAFileACapability`),
   so a record of it held absent stays absent across them: phase 1 keeps it
-  and phase 3 reads nothing back (`cache::SideEffectXattrs`'s `removed`;
+  and phase 3 reads nothing back (`SideEffectXattrs`'s `removed`;
   `formal/dcfs_atime.tla`, "The capability xattr"). A present or unknown
   one is forgotten and read back. The kernel removes it through the mount
   before its own syscalls (`setattr_prepare`'s REMOVEXATTR, with

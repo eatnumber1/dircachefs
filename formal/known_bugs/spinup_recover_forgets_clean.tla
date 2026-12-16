@@ -2,7 +2,7 @@
 -------------------- MODULE spinup_recover_forgets_clean --------------------
 (***************************************************************************)
 (* Not the code (step 25.28g): a recovery that forgets D's attributes      *)
-(* though D's row is clean (cache::RecoverDirty forgetting every row).     *)
+(* though D's row is clean (RecoverDirty forgetting every row).     *)
 (*                                                                         *)
 (* Put in by RecoverMore <- ForgetsClean, in MC_spinup_recovery.cfg's     *)
 (* configuration. Expected: RecoverySpinBound is violated: a power loss   *)

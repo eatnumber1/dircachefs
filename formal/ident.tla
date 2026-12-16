@@ -19,7 +19,7 @@
 (*                                                                         *)
 (* dcfs today (Target = FALSE; docs/design.md "Identity model"): a        *)
 (* nodeid is a row id (AUTOINCREMENT), its generation a random number     *)
-(* drawn when the row is made (cache::UpsertInode); a row records the     *)
+(* drawn when the row is made (UpsertInode); a row records the     *)
 (* backing object's inode number, generation (FS_IOC_GETVERSION, 0 if it  *)
 (* cannot be read), file handle and birth time, read by one probe through  *)
 (* one O_PATH descriptor (ProbeObject). A request reaching the backing    *)
@@ -725,7 +725,7 @@ Freed(bs) ==
 
 FileRowIds(rs) == {r \in Ids : rs[r].ex}
 
-\* cache::UpsertInode over rows rs, for an object seen as i (ghost x):
+\* UpsertInode over rows rs, for an object seen as i (ghost x):
 \* [rows, nextId, mints, id], and ok FALSE if a bound stops it.
 Upsert(rs, i, x) ==
     IF Target
@@ -817,7 +817,7 @@ SubLookup(n) ==
 \* or with placeholder_fixed_gen 1 for every one.
 PlaceGen == IF "placeholder_fixed_gen" \in SubvolBugs THEN 1 ELSE mints + 1
 
-\* LOOKUP of a snapshot's placeholder at n (cache::SetRefused with a
+\* LOOKUP of a snapshot's placeholder at n (SetRefused with a
 \* Placeholder): the nodeid and generation of its row, or a new row: the
 \* next nodeid of the counter and a generation drawn (PlaceGen).
 PlaceLookup(n) ==
@@ -958,7 +958,7 @@ DotLookup(h) ==
 \* A request on nodeid r that reaches its object through an
 \* identity-verified descriptor and stats it (every WriteAttrs caller on a
 \* file row: RefreshAttrs, RefreshAttrsFromFd, FillHeldAttrs,
-\* RecordNewLink, ReconcileAttrs): cache::UpdateAttr writes the birth time
+\* RecordNewLink, ReconcileAttrs): UpdateAttr writes the birth time
 \* it saw. Not on a removed record's nodeid (its row is gone).
 Refresh(r) ==
     /\ Up /\ Idle /\ Answering /\ rec[r] = None
@@ -973,7 +973,7 @@ Refresh(r) ==
                    mints, probe, run, clean, countVars, badMade>>
 
 \* LINK of the object a removed record holds (rec[r], still alive) to a
-\* free name n (LinkRemoved, RecordRelinked, cache::ReinstateInode): its
+\* free name n (LinkRemoved, RecordRelinked, ReinstateInode): its
 \* row comes back with the nodeid's generation and the birth time a statx
 \* of the held descriptor saw, and the removed record goes.
 Relink(r, n) ==
@@ -1395,8 +1395,8 @@ ServerUp ==
                    dbSid, swaps, outages, rootVars, cmpSplit>>
 
 \* A write of the root row's attributes (RefreshAttrs of
-\* cache::kRootInode, a GETATTR of /: through OpenRoot, no
-\* VerifyBackingIdentity), from the root's probe: cache::UpdateAttr, as
+\* kRootInode, a GETATTR of /: through OpenRoot, no
+\* VerifyBackingIdentity), from the root's probe: UpdateAttr, as
 \* Refresh.
 RefreshRoot ==
     /\ Up /\ Idle /\ Answering

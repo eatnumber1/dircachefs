@@ -2,7 +2,7 @@
 ---------------------------- MODULE dcfs_phase1 -----------------------------
 EXTENDS dcfs_ns_reads
 (***************************************************************************)
-(* Mutations: phase 1 (cache::BeginMutation and the Begin* functions).    *)
+(* Mutations: phase 1 (BeginMutation and the Begin* functions).    *)
 (***************************************************************************)
 
 \* The "mark unknown" writes: each named row unknown, and (if `attrs`) D's
@@ -40,7 +40,7 @@ MarkAbsentEarly(d, names, attrs) ==
 \* names names of D changes D's entries (`eseq`); one that names none (an
 \* attribute change, a rename of D itself) does not. BeginWith takes phase
 \* 1's writes as given: `new` is the cache after them.
-\* P6-S7: a rename that names a name of E (cache::BeginRename of D and E)
+\* P6-S7: a rename that names a name of E (BeginRename of D and E)
 \* touches E too, and commits at normal durability only if E is durably
 \* dirty as well (Phase1Known: every id it marks is in
 \* Context::dirty.durable; known_bugs/rename_cross_fast_path overrides it

@@ -3,7 +3,7 @@
 (***************************************************************************)
 (* Not the code (step 23.8): a record of F's attributes by another path    *)
 (* than a held fill while F is open (a refresh by handle: a population's   *)
-(* probe, a mutation's refresh; cache::UpdateAttr's MarkIfOpen) marks the  *)
+(* probe, a mutation's refresh; UpdateAttr's MarkIfOpen) marks the  *)
 (* row dirty but does not advance F's guard.                               *)
 (*                                                                         *)
 (* Put in by FillF <- FillFNoTouch. Expected: CrashSafe is violated: F's   *)

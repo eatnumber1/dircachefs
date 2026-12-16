@@ -6,7 +6,7 @@
 (* the dirty set and the second forgetting D's dentries and attributes. A  *)
 (* crash between them leaves a database whose dirty set no longer says     *)
 (* what the forgetting was for, so the next recovery does nothing and the  *)
-(* stale entries are served. cache::RecoverDirty does both in one          *)
+(* stale entries are served. RecoverDirty does both in one          *)
 (* transaction.                                                            *)
 (*                                                                         *)
 (* Put in by overriding Recover with dcfs.tla's RecoverClearsDirtyFirst  *)

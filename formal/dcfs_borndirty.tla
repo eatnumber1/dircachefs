@@ -4,7 +4,7 @@ EXTENDS dcfs_atime
 (***************************************************************************)
 (* Born-dirty create (step 23.11; docs/design.md, "Phase 3"). F may not   *)
 (* exist yet: `fcreate` creates it under its name in D. Its phase 1 is    *)
-(* D's (cache::BeginCreate: F's name and D's attributes unknown, D dirty, *)
+(* D's (BeginCreate: F's name and D's attributes unknown, D dirty, *)
 (* kSync unless D is durably dirty); then the syscall; then              *)
 (* backing::RecordNewChild: a probe, and phase 3, ONE transaction at      *)
 (* normal durability inserting F's row (its attributes, if F's guard      *)
@@ -164,7 +164,7 @@ FLookupFrom(p, r) ==
 \* (if D's guard allows); else RecordChild: F's row upserted, its
 \* attributes recorded or unknown (ChildFilled), born dirty if new and
 \* FillMarks says so (else, if F is held, atime-only and its guard touched,
-\* cache::UpsertInode's MarkAtimeDirty), and the dentry if D's guard
+\* UpsertInode's MarkAtimeDirty), and the dentry if D's guard
 \* allows.
 FLCommit(p) ==
     /\ At(p, "FL_commit")

@@ -44,4 +44,5 @@ mount.dcfs wrapper's modules `remount` (a mount), `startup_channel` (a
 `backing::Openat` of `/dev/null`; its pipe read is a listed site) and `fsck`
 are on it too; `absolute_paths` is not (only its test is).
 Only the three wrapper files call libc
-directly. `cache::` is pure SQLite: it never sees a descriptor.
+directly. The cache (`dcfs/metadata_cache.h`) is pure SQLite: it never
+sees a descriptor.

@@ -21,7 +21,7 @@ index_note: (orchestrator ruling, 2026-10-10)
    `RETURN_IF_ERROR`/`ASSIGN_OR_RETURN`, and the caller handles the
    failure once. A lambda that captures and changes the caller's
    locals, or a copied handler, is the sign.
-2. A type whose destructor does the scope-exit work (`cache::Mutation`
+2. A type whose destructor does the scope-exit work (`Mutation`
    ends itself) is the Cleanup: no explicit call before an early
    return. An explicit call only where the work must happen before
    later code in the same scope, with a comment saying what must

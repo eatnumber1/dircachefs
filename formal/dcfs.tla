@@ -668,7 +668,7 @@ RenameCrashAtomic ==
 
 (***************************************************************************)
 (* The `..` of a moved directory (P6-S7; the design note's R10 and R12).   *)
-(* dcfs answers a directory's `..` from the cache: cache::ParentOf is the  *)
+(* dcfs answers a directory's `..` from the cache: CachedParentOf is the  *)
 (* directory holding the one present row that names it (a RET_CHECK: at    *)
 (* most one), and only with none does it ask the backing filesystem        *)
 (* (backing::ParentOf). So for every directory object X the backing        *)

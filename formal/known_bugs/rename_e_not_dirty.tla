@@ -2,7 +2,7 @@
 ------------------------ MODULE rename_e_not_dirty ------------------------
 (***************************************************************************)
 (* P6-S7: phase 1 of a rename across D and E makes E's attributes unknown  *)
-(* but does not mark E dirty (cache::BeginRename inserting D's dirty row   *)
+(* but does not mark E dirty (BeginRename inserting D's dirty row   *)
 (* alone). Put in by overriding MarkUnknownE with MarkUnknownNotDirtyE.    *)
 (*                                                                         *)
 (* Expected: CrashSafe is violated: a rename of a in D to c in E runs      *)

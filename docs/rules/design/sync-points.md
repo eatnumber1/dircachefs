@@ -39,8 +39,8 @@ and with no running transaction that commit has nothing to do.
 
 A dirty row may go only once a `syncfs` that began after its mutation's
 backing syscall has returned. So the sync point first takes a snapshot
-(`cache::BeginSync`: the fill guards' clock and the dirty set), then runs
-`syncfs`, then (`cache::ClearDirty`) removes only rows that were in the
+(`BeginSync`: the fill guards' clock and the dirty set), then runs
+`syncfs`, then (`ClearDirty`) removes only rows that were in the
 snapshot and whose inode no mutation began or ended since the snapshot or
 has in flight (`CanFill`'s test). A row added after the snapshot, or whose
 inode a mutation was changing meanwhile, waits for the next sync point.
@@ -57,7 +57,7 @@ at any moment between the snapshot and the clear: open at the snapshot
 (the snapshot lists `Context::open_for_write`), open at the clear (the
 writable opens outstanding then), or opened or released in between (both
 are guard events: `BeginWriting` is a phase 1, and the last release calls
-`cache::EndWrites`, which advances the clock and touches the inode before
+`EndWrites`, which advances the clock and touches the inode before
 the release records anything). Without that, a release while the sync
 point waits on `syncfs` could let the clear drop the row of a file whose
 last writes the `syncfs` did not cover, and a power loss could then keep
@@ -71,7 +71,7 @@ only at the next held fill ([Access times](#access-times)). So a row also
 stays if its inode was open at all at the snapshot
 (`SyncSnapshot::open_files`) or at the clear (`Context::open_files`), and
 every record of an open file's attributes touches the inode
-(`cache::MarkAtimeDirty`), so that a row recorded after the snapshot stays
+(`MarkAtimeDirty`), so that a row recorded after the snapshot stays
 too. A file's row is therefore dirty from its cold open until the first
 sync point after its last release.
 

@@ -285,7 +285,7 @@ StepsPersist(r, ok) ==
                        \cup (IF "fsyncD" \in ok /\ DirFsyncPersistsFiles
                              THEN NamedObjs ELSE {}))
 
-\* cache::BeginSync (the guards' clock, in `snap`; D's row in the snapshot
+\* BeginSync (the guards' clock, in `snap`; D's row in the snapshot
 \* of the dirty set is implied: D only becomes dirty through a phase 1,
 \* which moves the clock; E's clock, P6-S7, in `snapE`, likewise), then
 \* the backing steps (PointSteps; before step 25.28f syncfs(2), every
@@ -331,7 +331,7 @@ SyncTrustsClock(r) == FALSE
 \* known_bugs/sync_born_row_on_file_fsync overrides it with TRUE.
 FNameDurable(r, done) == CoversD(done) \/ ~r.ddirty
 
-\* cache::ClearDirty, at normal durability: D's row goes only if no mutation
+\* ClearDirty, at normal durability: D's row goes only if no mutation
 \* of D began or ended since BeginSync and none is in flight (CanFill's
 \* test, with the snapshot); otherwise its syscall may have come after the
 \* syncfs started. Context::dirty.durable is cleared either way.
@@ -340,13 +340,13 @@ FNameDurable(r, done) == CoversD(done) \/ ~r.ddirty
 \* F's row (step 23.8) is covered on the same terms (it was in BeginSync's
 \* snapshot of the dirty set: `fdirty`; a cold open's mark moves no clock),
 \* and goes only if F was not open (dcfs held no descriptor for it) at
-\* BeginSync nor now (cache::SyncSnapshot::open_files, Context::open_files):
+\* BeginSync nor now (SyncSnapshot::open_files, Context::open_files):
 \* the kernel may have read it after the syncfs began. A covered row of an
 \* open F stays as atime-only (the syncfs covered the mutation it stood
 \* for: it must not drive further sync points). SyncKeepsHeld(r) is the
 \* test; known_bugs/atime_sync_clears_held overrides it.
 SyncKeepsHeld(r) == r.fheld \/ fm.held > 0
-\* A row of F open for writing stays whole (cache::ClearDirty keeps every
+\* A row of F open for writing stays whole (ClearDirty keeps every
 \* inode of SyncSnapshot::open_for_write): the kernel may have written to
 \* F after the syncfs began. The code reads BeginSync's snapshot; the model
 \* reads `writers` now, the same rows: a writable open since BeginSync

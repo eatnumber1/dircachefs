@@ -41,7 +41,7 @@ Phase3EAttrs(d, r) ==
                 TimeRecordable([r EXCEPT !.rdBad = r.rdEBad]))
     ELSE d
 
-\* Phase 1 (cache::BeginCreate): the name unknown, D's attributes unknown
+\* Phase 1 (BeginCreate): the name unknown, D's attributes unknown
 \* (not with BugCreateKeepsParentAttrs), D dirty. Then OpenNode(D) and the
 \* create syscall.
 C1From(p, r) ==
@@ -116,7 +116,7 @@ Fail(p, label, name, cont) ==
 (* then Mutation::End. The model's attribute change never fails (a trace   *)
 (* with a failed one is cut there).                                        *)
 
-\* Phase 1 (cache::BeginAttrChange, BeginXattrChange): D's attributes
+\* Phase 1 (BeginAttrChange, BeginXattrChange): D's attributes
 \* unknown, D dirty. Then the interruption point and the syscall.
 A1From(p, r) ==
     /\ BeginMutation({}, TRUE)
@@ -152,7 +152,7 @@ A3(p) ==
 
 (* Unlink and Rmdir (DirCacheFS::RemoveChild). *)
 
-\* After resolving the name: ENOENT, or phase 1 (cache::BeginRemove: the
+\* After resolving the name: ENOENT, or phase 1 (BeginRemove: the
 \* name and D's attributes unknown, D dirty), then the unlinkat syscall.
 \* The code's phase 1 cannot refuse: with the kernel's lock no change of
 \* D's entries overlaps the resolve (Phase1Verifies, NotRefusedUnderTheLock).
@@ -248,7 +248,7 @@ R0(p) ==
     /\ UNCHANGED <<servedWrong, stamp>>
 
 \* After resolving the destination: a RENAME_EXCHANGE with none replies
-\* ENOENT. Else phase 1 (cache::BeginRename): both names and D's
+\* ENOENT. Else phase 1 (BeginRename): both names and D's
 \* attributes unknown, D dirty (RenameMarks: what phase 1 writes of cache
 \* d), then renameat2; an exchange keeps the destination it resolved
 \* (`dst`). As in U1, the code's cannot refuse; without the lock,
@@ -417,7 +417,7 @@ REStatInPhase3(p) ==
 (* "erename" (EKinds; row F1513): a rename of E within its own parent, an  *)
 (* attribute change of E (its ctime) under no lock that excludes a rename  *)
 (* across D and E (dcfs_base.tla's EKinds says why). As drename for D:     *)
-(* phase 1 (cache::BeginRename of E's parent: E's attributes unknown, E    *)
+(* phase 1 (BeginRename of E's parent: E's attributes unknown, E    *)
 (* dirty, kSync unless E is durably dirty) puts the mutation in flight on  *)
 (* E alone (`emseq`); the syscall changes E's attributes; E's statx; phase *)
 (* 3 records them if the mutation still Owns E (EAttrsOwned), Ends and     *)

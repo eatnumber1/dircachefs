@@ -3,7 +3,7 @@
 (***************************************************************************)
 (* Not the code (step 23.8): the held fill (backing::FillHeldAttrs)       *)
 (* records what its statx read, and marks the row dirty, but does not      *)
-(* advance F's guard (cache::MarkAtimeDirty's touch). The backing          *)
+(* advance F's guard (MarkAtimeDirty's touch). The backing          *)
 (* filesystem writes a read's access time back lazily; only a later        *)
 (* syncfs makes it durable, and the touch is what keeps a row recorded     *)
 (* after a sync point's snapshot from being cleared by it.                *)

@@ -270,10 +270,10 @@ RelatimeDay ==
 
 \* Requests the protocol model has no step for, which the code serves from
 \* the cache with no backing syscall once the row is cached
-\* (dcfs/dir_cache_fs.cc): READLINK replies cache::Readlink's target and
-\* stamps only the cache's access time (StampAtime: cache::TouchAtime marks
+\* (dcfs/dir_cache_fs.cc): READLINK replies CachedReadlink's target and
+\* stamps only the cache's access time (StampAtime: TouchAtime marks
 \* no row dirty, and nothing under noatime); GETXATTR and LISTXATTR reply
-\* cache::GetXattr's and cache::ListXattrs's; ACCESS replies EACCES with no
+\* GetXattr's and ListXattrs's; ACCESS replies EACCES with no
 \* syscall (dcfs mounts with default_permissions, so the kernel does not
 \* send it). The model has no symlink and no xattr: such a request stands
 \* for one of a cached object, D or F. None by default; MC_spinup_meta.cfg

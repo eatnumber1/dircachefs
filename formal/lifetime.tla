@@ -32,7 +32,7 @@
 (*    link drops (ReconcileWritten, RetireRemoved).                       *)
 (*  - An O_TMPFILE file is a row without a name, with nlink 0 in its      *)
 (*    attributes; at the start after an unclean shutdown, rows with nlink *)
-(*    0 and no name are swept (cache::ForgetUnnamedRows, review L5).      *)
+(*    0 and no name are swept (ForgetUnnamedRows, review L5).      *)
 (*                                                                         *)
 (* Invariants (the PROPERTIES section): a nodeid the kernel holds         *)
 (* resolves to the object it was handed out for, or to ESTALE, never to   *)
@@ -232,7 +232,7 @@ AfterReset(s) ==
 AfterProbe(s, freed) ==
     IF s.row /\ freed THEN [s EXCEPT !.row = FALSE, !.nl0 = FALSE] ELSE s
 
-\* The start's sweep (cache::ForgetUnnamedRows): a row with nlink 0 and no
+\* The start's sweep (ForgetUnnamedRows): a row with nlink 0 and no
 \* name goes.
 AfterSweep(s, named) ==
     IF s.row /\ s.nl0 /\ ~named THEN [s EXCEPT !.row = FALSE, !.nl0 = FALSE]
@@ -513,7 +513,7 @@ Crash ==
     /\ Freed(bState)
 
 \* The next start (StartRun): at every start, the sweep of unnamed rows
-\* (cache::ForgetUnnamedRows; BugSweepOnlyUnclean puts back its running
+\* (ForgetUnnamedRows; BugSweepOnlyUnclean puts back its running
 \* only after an unclean shutdown, before step 12.4b); after an unclean
 \* shutdown, the rows recovery found dirty are listed for ProbeRecoveredRows
 \* (the row of a removal the crash cut; the code lists every dirty row,

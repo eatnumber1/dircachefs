@@ -11,7 +11,7 @@ EXTENDS dcfs_interrupt
 (* attributes come from a statx of it, a "held fill", which is always     *)
 (* current: at the release (FR_ steps) and for a getattr (FG_). Any      *)
 (* F's attributes while it is held marks its row dirty, atime only, and    *)
-(* advances its guard (cache::MarkAtimeDirty), so that a sync point that   *)
+(* advances its guard (MarkAtimeDirty), so that a sync point that   *)
 (* began before keeps the row; so does a cold open, before the kernel can *)
 (* read; a sync point keeps the row while F is held. An atime-only row     *)
 (* does not drive a sync point (SyncDriven). The F requests interleave     *)
@@ -54,7 +54,7 @@ AtimeExpiry ==
                    durableD, ge, running, ps, servedWrong, stamp, muts,
                    crashes>>
 
-\* cache::CanFill for F.
+\* CanFill for F.
 CanFillF(s) == fm.inflight = 0 /\ fm.seq <= s
 
 \* F's row marked dirty, atime only (a mutation's row stays one).
@@ -120,7 +120,7 @@ HeldFill(r) ==
 
 \* backing::FillAttrs of F (a refresh by handle): if CanFill(F), the
 \* attributes; if F is held then (Context::open_files), also the row dirty,
-\* atime only, and F's guard advanced (cache::UpdateAttr's MarkIfOpen).
+\* atime only, and F's guard advanced (UpdateAttr's MarkIfOpen).
 FillFCode(r) ==
     IF CanFillF(r.fsnap)
     THEN /\ Commit([FAttrs(dbCur, r, TimeRecordable(r))
@@ -145,7 +145,7 @@ FStat(p, label, next) ==
 \* DirCacheFS::Release of F (one open): the kernel's file is gone; the held
 \* fill, through the descriptor dcfs still holds; then the hold ends.
 \* (Writable opens, below: the release of a writable one, `w`, also ends
-\* its writes; the last such is EndWriting, cache::EndWrites's guard event,
+\* its writes; the last such is EndWriting, EndWrites's guard event,
 \* before the held fill, so that a fill that read while F was written
 \* cannot record after it.)
 FReleaseFrom(p, r) ==
@@ -348,7 +348,7 @@ FGWFill(p) ==
 (* ATTR_SIZE and no ATTR_KILL_PRIV), after which dcfs's ftruncate of the   *)
 (* backing file removes it there alone (fs/open.c:do_truncate). So phase 1 *)
 (* forgets it unless the row holds it absent (CapPhase1, at FSetFrom;      *)
-(* cache::SideEffectXattrs's `removed`), and phase 3 reads it back only if *)
+(* SideEffectXattrs's `removed`), and phase 3 reads it back only if *)
 (* phase 1 forgot it: absent stays absent, whatever the op.                *)
 (* known_bugs/cap_kept_present_over_truncate keeps a present record too,   *)
 (* and CacheNeverWrong (CapOK) finds it. A writable open forgets it        *)
@@ -364,7 +364,7 @@ FGWFill(p) ==
 
 \* A GETXATTR of F's security.capability (DirCacheFS::Getxattr): from the
 \* cache if known, else a read of the backing (FX_stat, with F's snapshot)
-\* and a fill (cache::FillXattr) if CanFill(F) (FX_fill).
+\* and a fill (FillXattr) if CanFill(F) (FX_fill).
 FCapFrom(p, r) ==
     /\ IF dbCur.fCap # "unknown"
        THEN /\ servedWrong' = (servedWrong

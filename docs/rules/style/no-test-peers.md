@@ -18,7 +18,7 @@ reach into the private internals of a class. Don't do that."): no
 production class declares a `friend` of anything in a `testonly`
 namespace, and a test never reaches a private member. What a check or a
 test reads is a feature of the class: `DirCacheFS::bookkeeping()` hands
-the invariant checks' hooks an `events::Bookkeeping` view
+the invariant checks' hooks a `Bookkeeping` view
 (`protocol_events.h`), and a test that needs a state the class never
 reaches edits a copy (`FakeBookkeeping` (dcfs/testonly),
 `InvariantChecker::TamperBookkeeping`).

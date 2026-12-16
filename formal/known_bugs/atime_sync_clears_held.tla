@@ -2,7 +2,7 @@
 ---------------------- MODULE atime_sync_clears_held ----------------------
 (***************************************************************************)
 (* Not the code (step 23.8): a sync point clears the dirty row of a file   *)
-(* dcfs holds open (cache::ClearDirty without SyncSnapshot::open_files and *)
+(* dcfs holds open (ClearDirty without SyncSnapshot::open_files and *)
 (* Context::open_files in its keep set). The kernel may read the file      *)
 (* after the syncfs; the access time of those reads is in no record yet.   *)
 (*                                                                         *)

@@ -1,7 +1,7 @@
 \* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 ---------------------- MODULE ident_refresh_overwrite -----------------------
 (***************************************************************************)
-(* cache::UpdateAttr (every WriteAttrs caller on a file row: the model's   *)
+(* UpdateAttr (every WriteAttrs caller on a file row: the model's   *)
 (* Refresh) writes an attribute statx's unknown birth time over the row's  *)
 (* known one.                                                              *)
 (*                                                                         *)

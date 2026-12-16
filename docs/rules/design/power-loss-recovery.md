@@ -45,7 +45,7 @@ The durable dirty set closes both:
   removed them since).
 
 At startup, if `clean_shutdown` is 0 or the dirty set is not empty,
-`cache::RecoverDirty` forgets everything cached about each dirty inode, in one
+`RecoverDirty` forgets everything cached about each dirty inode, in one
 transaction: attributes unknown, xattr rows deleted and the set incomplete,
 the symlink target dropped, every dentry in it (as a directory) forgotten and
 the listing incomplete (a lost change may have added names), and every dentry

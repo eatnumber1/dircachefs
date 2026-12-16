@@ -15,6 +15,6 @@ index_text: `Context &ctx` first, no globals or `thread_local`, no database tran
 
 **`Context &ctx` first** in every function that reads or writes the
 cache database, mount table, fill guards or dirty set (`const Context &`
-to only read, `cache::BeginFill`). Backing helpers that touch only a
+to only read, `BeginFill`). Backing helpers that touch only a
 descriptor take none (`backing::ReadFile(int fd, ...)`). Exception: the
 protocol-event scopes take the recorder first (`protocol_events.h:381`).

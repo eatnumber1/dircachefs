@@ -10,7 +10,7 @@
 (* A probe of a name that holds a subvolume (a listing, or a lookup of an  *)
 (* unknown name) caches the name as refused, with a `subvolumes` row: the  *)
 (* subvolume's identity and its root's attributes as the probe read them  *)
-(* (cache::SetRefused). Writes inside a subvolume never pass through dcfs *)
+(* (SetRefused). Writes inside a subvolume never pass through dcfs *)
 (* (it refuses them; the administrator's bind of the subvolume carries    *)
 (* them), so the row's attributes go stale. dcfs therefore pins the root  *)
 (* of each stub it hands out (DirCacheFS::PinnedRootStat): an O_PATH      *)
@@ -133,7 +133,7 @@ Init ==
 
 Up == run = "up"
 
-\* Subvolume s has a row (cache::GetSubvolume finds one for its nodeid).
+\* Subvolume s has a row (GetSubvolume finds one for its nodeid).
 Listed(s) == \E m \in SubNames : row[m].s = s
 
 -----------------------------------------------------------------------------
@@ -164,7 +164,7 @@ StubReply(s, m) ==
          /\ pin' = [pin EXCEPT ![s] = TRUE]
          /\ Served(s, attrs[s])
 
-\* A probe of name m (PopulateDirectory, ResolveName: cache::SetRefused):
+\* A probe of name m (PopulateDirectory, ResolveName: SetRefused):
 \* its row records what is there now; a name that holds no subvolume any
 \* more loses it (schema.sql's dentries_unrefused, dentries_refused_deleted).
 Probe(m) ==
