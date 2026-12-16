@@ -51,8 +51,7 @@ cc_library(
 # differential"), the code pynfs_runner.cc. Fully static outside the
 # sanitizer builds -- it is exec'd inside the Debian chroot, where only the
 # image's own glibc exists, and a sanitizer build is dynamic against the
-# toolchain's newer glibc (test/qemu/xfstests.bzl's XFSTESTS_COMPATIBLE, the
-# same reasoning) -- and //test/qemu:pynfs_test declares itself incompatible
+# toolchain's newer glibc -- and //test/qemu:pynfs_test declares itself incompatible
 # with those builds, so the dynamic variant is never shipped.
 cc_binary(
     name = "runner",

@@ -536,15 +536,17 @@ TEST_F(XfstestsShardTest, TheSlowShardsAreToldTheUmlOwnCases) {
 // that target must fail at once (Bazel: incompatible with the platform), and
 // a wildcard skips it. The UML guest stays as it was.
 TEST_F(XfstestsShardTest, TheQemuRowBearerOfAnOwnCaseIsNeverRunnable) {
-  // Bazel shows a list as an unconditional select: the constraint with no
-  // condition is the one the row-bearer alone has (the others name it behind
-  // sanitizer and coverage conditions).
+  // The row-bearer's constraint is the incompatible platform with no
+  // condition at all (a tuple, not a select: qemu_test's uml_only). The
+  // guest's own constraints are not it; Bazel shows a list that is a select
+  // as an unconditional one, which is the form the UML guest must not have.
+  std::string never = "(\"@@platforms//:incompatible\",)";
   std::string always =
-      "select({Label(\"//conditions:default\"): "
-      "(\"@@platforms//:incompatible\",)})";
+      "select({Label(\"//conditions:default\"): " + never + "})";
   std::string qemu = TestEnvironmentValue("XFSTESTS_UML_OWN_QEMU_COMPATIBLE");
   std::string uml = TestEnvironmentValue("XFSTESTS_UML_OWN_UML_COMPATIBLE");
-  EXPECT_TRUE(absl::StrContains(qemu, always)) << qemu;
+  EXPECT_EQ(qemu, never);
+  EXPECT_NE(uml, never) << uml;
   EXPECT_FALSE(absl::StrContains(uml, always)) << uml;
 }
 

@@ -37,7 +37,11 @@ tests need (everything readable and traversable by the test users).
 The Debian packages arrive as one tree artifact (debian_tree), whose own
 symlinks are relative and stay symlinks (stage_debian).
 
-usage: mkxfstests_rootfs.py --out IMAGE --size 512M --mke2fs PROG
+The image is as large as what it holds plus --margin, the room the guest
+writes into it (guest/init copies dcfs and, under a sanitizer, its libraries
+in); --size SIZE fixes the size instead (the SQLite image).
+
+usage: mkxfstests_rootfs.py --out IMAGE --margin 128M --mke2fs PROG
            --mke2fs-conf FILE --busybox FILE --debian TREE
            --xfstests FILE... --helpers FILE... [--list FILE...]
 
@@ -424,7 +428,13 @@ def _write_image(work, root, args, mount_points, label, uuid, hash_seed):
     os.chmod(os.path.join(root, 'tmp'), 0o1777)
     image = os.path.join(work, 'rootfs.ext4')
     with open(image, 'wb') as f:
-        f.truncate(_size(args.size))
+        if args.size is not None:
+            f.truncate(_size(args.size))
+        else:
+            size = image_bytes(root, _size(args.margin))
+            print('mkxfstests_rootfs.py: tree %d MiB, image %d MiB' %
+                  (tree_bytes(root) // _MIB, size // _MIB), file=sys.stderr)
+            f.truncate(size)
     subprocess.run([
         args.mke2fs, '-q', '-t', 'ext4', '-L', label, '-U', uuid, '-E',
         'hash_seed=%s,root_owner=0:0' % hash_seed, '-O', '^has_journal', '-d',
@@ -466,6 +476,51 @@ def _sparse_copy(source, dest):
             else:
                 dst.write(chunk)
         dst.truncate(src.tell())
+
+
+_BLOCK = 4096
+_MIB = 1 << 20
+
+
+def tree_bytes(root):
+    """The bytes the staged tree takes in ext4: its blocks, whole.
+
+    A regular file takes its size rounded up to whole 4096-byte blocks, a
+    directory takes one block (more when its entries do not fit: counted by
+    the entry names' bytes, 8 + the name per entry, rounded up), and a symlink
+    longer than 59 bytes takes a block (shorter ones live in the inode).
+    """
+    total = 0
+    for directory, dirs, files in os.walk(root):
+        entries = dirs + files
+        names = sum(8 + len(n.encode()) for n in entries) + 24
+        total += -(-names // _BLOCK) * _BLOCK
+        for name in files:
+            path = os.path.join(directory, name)
+            if os.path.islink(path):
+                if len(os.readlink(path)) > 59:
+                    total += _BLOCK
+            else:
+                total += -(-os.lstat(path).st_size // _BLOCK) * _BLOCK
+    return total
+
+
+def image_bytes(root, margin):
+    """The size of the image for the staged tree: what it holds plus `margin`.
+
+    The tree's blocks (tree_bytes), a sixteenth more for what mke2fs keeps
+    besides (inode tables at the one inode per 16 KiB of mke2fs.conf's
+    default, a 256-byte inode each, are a sixty-fourth; bitmaps, group
+    descriptors and the reserved descriptor blocks are less than that) and
+    `margin`, the room the guest needs to write into the image, rounded up to
+    whole MiB. So the image follows its contents: a larger build of a helper
+    program makes a larger image. mke2fs sees only the staged tree, so a
+    margin too small for the guest's own files does not fail the build: it
+    shows in the guest, as guest/init's install_dcfs_into failing on a cp
+    ("rootfs margin too small").
+    """
+    base = tree_bytes(root)
+    return -(-(base + base // 16 + margin) // _MIB) * _MIB
 
 
 def _size(text):
@@ -573,12 +628,14 @@ def build_sqlite(args):
                      '6dcf5000-0000-4000-8000-000000000006')
 
 
-def main(argv):
+def make_parser():
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--image', choices=['xfstests', 'sqlite'],
                         default='xfstests')
     parser.add_argument('--out', required=True)
-    parser.add_argument('--size', required=True)
+    sizes = parser.add_mutually_exclusive_group(required=True)
+    sizes.add_argument('--size')
+    sizes.add_argument('--margin')
     parser.add_argument('--mke2fs', required=True)
     parser.add_argument('--mke2fs-conf', required=True)
     parser.add_argument('--busybox', required=True)
@@ -589,6 +646,11 @@ def main(argv):
     parser.add_argument('--testfixture')
     parser.add_argument('--tcl-library', nargs='+')
     parser.add_argument('--tests', nargs='+')
+    return parser
+
+
+def main(argv):
+    parser = make_parser()
     args = parser.parse_args(argv)
     needed = {
         'xfstests': ['debian', 'xfstests', 'helpers'],

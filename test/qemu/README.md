@@ -713,7 +713,7 @@ ext4/xfs/btrfs variants) and the allowances (`mem=` plain, `asan_mem=` for
 | unit tests (`qemu_cc_test`) | 22-35 | 52-612 (`dir_cache_fs_test` 612 under ASan, 383 without ReaddirWorkTest, `metadata_cache_test` 224, `backing_test` 187, the rest under 125) | 192 | 640 default; 960 with dcfs; `dir_cache_fs_test` explicitly 1088 |
 | boot, cache_permissions, lifecycle, atime, copy, boundary, credentials, create, crash, handles, power, readonly, rename, setattr, release_leak, nfs, passthrough (60-102 plain) | 52-102 | 179-224 (145-190 before the SibylFS files of step 12.18b, 2026-10-17; nfs 221) | 256 | 704 default; explicit allowances override it |
 | names, names_random, readdir_boundary, idle_short, pjdfstest (3 shards; idle_long runs on UML, sampled once a second) | 57-75 | 433-570 | 256 | 832 |
-| xfstests (6 shards per file system; step 17.1, 122-123 tests each; `holetest` and `fsx` in shards 3 and 5 hold 460-520 MiB of anonymous memory) | 716-739 at 1024 (min available 231 MiB, no OOM kill; the guest's MemTotal is 971 MiB; at 512 the OOM killer took `holetest`, at 768 min available fell to 33 MiB); `reclaim_scans` is nonzero in shards 3, 5 and 6 (xfstests drops the caches itself and the tests write more than the guest holds), which does not matter here: no check counts held inodes or FORGETs | not run (incompatible with `--config=asan` and `--config=ubsan`) | 1024 | - |
+| xfstests (6 shards per file system; step 17.1, 122-123 tests each; `holetest` and `fsx` in shards 3 and 5 hold 460-520 MiB of anonymous memory) | 716-739 at 1024 (min available 231 MiB, no OOM kill; the guest's MemTotal is 971 MiB; at 512 the OOM killer took `holetest`, at 768 min available fell to 33 MiB); `reclaim_scans` is nonzero in shards 3, 5 and 6 (xfstests drops the caches itself and the tests write more than the guest holds), which does not matter here: no check counts held inodes or FORGETs | ASan: 386 (ext4 shard 1), 821 (btrfs shard 11; lowest MemAvailable 161 MiB); UBSan: 228 and 713 (2026-12-16) | 1024 | 1024 |
 | enospc_backing (step 11.4c; ASan measured at 1536, 2026-10-08) | 72-90 | 286-314 ext4/xfs, 486 btrfs (`reclaim_scans=0`; 384 ran out on btrfs in CI) | 256 | 832 |
 | enospc_cache (step 11.4c, the same way) | 69-88 | 284-312 | 256 | 576 |
 | fault_* and ACE tests on RAM disks (step 26.17; plain measured at 1024, ASan at 2048; see "RAM disks") | 176-333 (ext4 176-243, btrfs 193-226, xfs 243-333) | 306-519 | 384-576 | 512-832 |
@@ -2876,14 +2876,13 @@ in it, what was left out and which tests that turns into "not run".
   `//test/qemu:xfstests_tags_test` check it). The `xfstests` job of
   `.github/workflows/ci.yml` runs `ci_test_driver --tag=xfstests-<fstype>` on
   one runner per backing file system, and does nothing without KVM.
-- **Sanitizers**: the shards are `target_compatible_with`-incompatible under
-  `--config=asan` and `--config=ubsan` (the 6.4a pattern). Under a sanitizer
-  the helper programs are linked dynamically against glibc, which the musl
-  image does not have, and the preloaded error-message library would carry
-  undefined sanitizer symbols into every tool; a shard run under ASan failed
-  within 36 s with `Error relocating /usr/lib/glibc_strerror.so: __asan_*:
-  symbol not found`. A curated sanitizer subset (a rootfs whose helpers are
-  built the sanitizer way) is step 17.1c.
+- **Sanitizers**: the shards build and run under `--config=asan` and
+  `--config=ubsan` (the guests are glibc throughout). The sanitizer builds'
+  helper programs and dcfs are larger, so the image is not a constant size:
+  `mkxfstests_rootfs.py --margin` makes it the staged tree plus the room the
+  guest writes into it (`guest/init` copies dcfs and, under a sanitizer, its
+  libraries into the image), and the guest's memory is E2E_ASAN_MEM or
+  larger.
 - For working on the suite, the guest reads words from the kernel command line
   (`cmdline = "..."` of `qemu_test`): `xfstests_run=generic/001,generic/002` runs
   just those tests (no gate), `xfstests_native=1` runs them on the backing file

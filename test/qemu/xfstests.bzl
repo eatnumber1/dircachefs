@@ -4,7 +4,7 @@
 Every target that runs xfstests goes through this macro, so that it always has
 the tags the CI test driver keys on (the `xfstests` job runs them, the full,
 asan and ubsan partitions leave them out), one vCPU (two for the shard of
-generic/650, see cpus) and the incompatibility with the sanitizer configurations
+generic/650, see cpus); the sanitizer configurations run them too
 (test/qemu/README.md, "xfstests (Phase 17)").
 //test/qemu:xfstests_tags_test fails if BUILD.bazel starts an xfstests guest
 script any other way.
@@ -38,16 +38,6 @@ def xfstests_shard_of(test_id, shards):
     for c in test_id.elems():
         h = (h * 31 + 32 + _ASCII.index(c)) % 4294967296
     return h % shards + 1
-
-# Not under the sanitizers: the helpers and the tools of the guest's image are
-# glibc programs next to a musl userland, which the sanitizer builds (dynamic,
-# with the sanitizer runtime) cannot be put in; a shard run under ASan failed
-# within 36 s relocating the preloaded error-message library.
-XFSTESTS_COMPATIBLE = select({
-    "//test/qemu:asan_build": ["@platforms//:incompatible"],
-    "//test/qemu:ubsan_build": ["@platforms//:incompatible"],
-    "//conditions:default": [],
-})
 
 # The kernel modules of every xfstests guest beyond its file systems: loop
 # (tests that mount a loop device, and generic/564's losetup) and overlay
@@ -87,6 +77,5 @@ def xfstests_test(
         rootfs = "//test/qemu:xfstests_rootfs",
         size = "enormous",
         tags = ["xfstests", "xfstests-" + fstype] + tags,
-        target_compatible_with = XFSTESTS_COMPATIBLE,
         **kwargs
     )

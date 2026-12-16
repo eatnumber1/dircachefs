@@ -20,5 +20,23 @@ cc_library(
     ],
     includes = ["shim"],
     visibility = ["//visibility:public"],
+    # Every xfstests program depends on this target (BUILD.xfstests).
+    deps = select({
+        "//test/qemu:asan_build": [":no_leak_check"],
+        "//conditions:default": [],
+    }),
+)
+
+# The helpers are not linked with the sanitizer's compile flag
+# (BUILD.xfstests, _NO_SAN) but --config=asan's --linkopt still links its
+# runtime, whose leak check at exit dies ("LeakSanitizer has encountered a
+# fatal error") in a helper that changed its uid, as runas and vfstest do
+# (generic/126 and 633 failed that way), however the test's `su` set the
+# environment. A leak in a test helper is not what the run looks for.
+cc_library(
+    name = "no_leak_check",
+    testonly = 1,
+    srcs = ["no_leak_check.c"],
+    alwayslink = True,
 )
 

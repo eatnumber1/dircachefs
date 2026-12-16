@@ -3169,8 +3169,7 @@ qemu_test(
     size = "small",  # 39 s four at a time (f304-sizing-2026-10-31.md)
 )
 
-# Not under the sanitizers, for xfstests.bzl's XFSTESTS_COMPATIBLE's reason:
-# the runner (//third_party/pynfs:runner) is guest software exec'd inside the
+# Not under the sanitizers: the runner (//third_party/pynfs:runner) is guest software exec'd inside the
 # Debian chroot, where only the image's own glibc exists, and a sanitizer
 # build is dynamic against the toolchain's newer glibc. (bazel coverage is
 # fine: the runner is built without coverage instrumentation, features
@@ -5277,6 +5276,16 @@ filegroup(
     ]),
 )
 
+# The image is its contents plus --margin (mkxfstests_rootfs.py, image_bytes),
+# so a larger build of the helpers (the sanitizer builds') makes a larger image.
+# The margin is the room guest/init's install_dcfs_into writes into it: dcfs
+# and the other test binaries and, under a sanitizer, the libraries of the
+# initramfs (/usr/lib, copied to /opt/dcfs-libs); both are in the initramfs,
+# unpacked at most 170 MiB under ASan (README.md, "Sanitizer memory budget":
+# 168.5 MiB for the shared e2e image, 170.5 for the checking one), so 256 MiB
+# holds them with room for what a test writes besides. A constant 640M held
+# that for the plain build and overflowed under UBSan (cp: No space left on
+# device in the guest) and ASan (mke2fs, writing the staged helpers).
 genrule(
     name = "xfstests_rootfs",
     testonly = 1,
@@ -5297,7 +5306,7 @@ genrule(
         for name in XFSTESTS_AIO_DIO_REGRESS
     ],
     outs = ["xfstests-rootfs.ext4"],
-    cmd = "$(location :mkxfstests_rootfs) --out $@ --size 640M " +
+    cmd = "$(location :mkxfstests_rootfs) --out $@ --margin 256M " +
           "--mke2fs $(location //test/env:mke2fs) " +
           "--mke2fs-conf $(location //third_party/e2fsprogs:mke2fs.conf) " +
           "--busybox $(location //test/env:busybox) " +
@@ -5829,6 +5838,23 @@ py_test(
     ],
     imports = ["."],
     main = "sqlite_rootfs_test.py",
+    target_compatible_with = HOST_ONLY_COMPATIBLE,
+)
+
+# The xfstests image's size follows its contents (image_bytes); size =
+# "small", timeout = "short": no image, a few temporary files.
+py_test(
+    name = "mkxfstests_rootfs_image_test",
+    size = "small",
+    timeout = "short",
+    srcs = [
+        "mkxfstests_rootfs_image_test.py",
+        "scripts/mkxfstests_rootfs.py",
+    ],
+    args = ["$(location guest/init)"],
+    data = ["guest/init"],
+    imports = ["."],
+    main = "mkxfstests_rootfs_image_test.py",
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
