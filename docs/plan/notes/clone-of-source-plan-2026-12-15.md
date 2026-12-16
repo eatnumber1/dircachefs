@@ -418,10 +418,12 @@ slice (S2b), because it needs the tools in the guest. Until it runs, the
 all-zero-otransid branch is built only if the model's `ZeroUuid` case is
 kept (F1346, question (1)).
 
-What the design relies on that needs no test: a tree id never reaches
-2^63, because btrfs objectids end at `BTRFS_LAST_FREE_OBJECTID`
-(2^64 - 256), and the design refuses T at or above 2^63 with `ENOTSUP`.
-A unit test of the refusal is enough.
+What the design relies on that needs no test: a real tree id is far
+below the bound. As landed (S5a), T at or above 2^62 is refused with
+`ENOTSUP`, so that subvolume nodeids 2^63 + T stay below 2^63 + 2^62,
+where snapshot placeholders take their own counter-issued nodeids
+(formal/ident.tla, PlaceBase and Servable). A unit test of the refusal is
+enough.
 
 ## 3. The tests russ asked for
 
@@ -631,7 +633,7 @@ B1-B9, btrfs vdb).
     choice: use a fixed function of the 16 bytes (for example, the first
     32 bits of SHA-256, or a 128-to-32 XOR fold), with 0 mapped to a
     fixed nonzero value, and a unit test with known vectors.
-  - T at or above 2^63 is refused with `ENOTSUP`.
+  - T at or above 2^62 is refused with `ENOTSUP` (as landed; see above).
 - Test first: `subvolume_test` cases `ListedAndStated...`, `RefusedInside`,
   `SameIdentityAfterRestart` and `SameIdentityAfterCacheWipe` (red: today
   the stub id comes from a counter and a wipe changes it), and
@@ -651,7 +653,8 @@ B1-B9, btrfs vdb).
     probing (Q3).
 
 **S5b. Handles of subvolumes** (the NFS path).
-- `LOOKUP(nodeid, ".")` for a nodeid at or above 2^63 with no row: build
+- `LOOKUP(nodeid, ".")` for a subvolume nodeid (2^63 up to 2^63 + 2^62)
+  with no row: build
   the btrfs handle, open it, check the tree id, check that it is below
   SOURCE, and reply with the derived generation; `ESTALE` on any failure.
   A deleted root's handle is already `ESTALE` (B7).
