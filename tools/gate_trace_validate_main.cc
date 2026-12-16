@@ -3,8 +3,9 @@
 // check each test's trace against formal/GateTrace.tla (formal/README.md,
 // "Trace validation of the gate"). //formal:trace.bzl's tla_gate_trace_test
 // runs it, with the options file it writes named by
-// $DCFS_GATE_TRACE_OPTIONS (tools/gate_trace_validate.h, Options). The exit
-// code is 0 for a pass, 1 for a failure and 2 when the check could not be made.
+// $DCFS_GATE_TRACE_OPTIONS (tools/gate_trace_validate.h, GateTraceOptions). The
+// exit code is 0 for a pass, 1 for a failure and 2 when the check could not be
+// made.
 #include <sys/stat.h>
 #include <sys/wait.h>
 
@@ -27,9 +28,9 @@
 
 namespace {
 
-using ::dcfs::gate_trace::Options;
-using ::dcfs::gate_trace::Tally;
-using ::dcfs::gate_trace::TraceResult;
+using ::dcfs::GateTraceOptions;
+using ::dcfs::TraceResult;
+using ::dcfs::TraceTally;
 
 // The path of env(1), which sets what a child's environment holds: the tool
 // has no setenv (clang-tidy's concurrency-mt-unsafe, enabled in .clang-tidy,
@@ -53,7 +54,7 @@ absl::StatusOr<dcfs::ProgramRun> RunWith(
 // flags (-Xmx1g, -Xss16m, -coverage 60) are chosen: the ones
 // formal/trace_validate.sh:259-261 runs TLC with on the traces of the other
 // specs; no source gives better ones for this spec.
-absl::StatusOr<TraceResult> CheckTrace(const Options &options,
+absl::StatusOr<TraceResult> CheckTrace(const GateTraceOptions &options,
                                        std::string_view name,
                                        const std::string &path,
                                        std::string_view trace) {
@@ -88,12 +89,11 @@ absl::StatusOr<TraceResult> CheckTrace(const Options &options,
            << "TLC died on " << name << " (wait status " << run.wait_status
            << ")";
   }
-  return dcfs::gate_trace::Judge(WEXITSTATUS(run.wait_status), run.output,
-                                 trace);
+  return dcfs::JudgeTrace(WEXITSTATUS(run.wait_status), run.output, trace);
 }
 
 // Runs the test with its trace directory set; whether it passed.
-absl::StatusOr<bool> RunTest(const Options &options,
+absl::StatusOr<bool> RunTest(const GateTraceOptions &options,
                              const std::string &traces) {
   // F941/Main 388: a timeout used to erase all progress. Inherit the test's
   // output (subprocess.h: Capture::kNothing), and name each unittest before
@@ -117,25 +117,23 @@ absl::StatusOr<bool> RunTest(const Options &options,
 }
 
 // The files the map of actions is checked against.
-absl::StatusOr<std::vector<std::string>> MapFailures(const Options &options,
-                                                     const Tally &tally) {
-  ASSIGN_OR_RETURN(std::string map,
-                   dcfs::gate_trace::ReadFile(options.actions));
+absl::StatusOr<std::vector<std::string>> MapFailures(
+    const GateTraceOptions &options, const TraceTally &tally) {
+  ASSIGN_OR_RETURN(std::string map, dcfs::ReadTraceFile(options.actions));
   std::string model_file = absl::StrCat(options.model, ".tla");
   std::string trace_file = absl::StrCat(options.spec, ".tla");
-  ASSIGN_OR_RETURN(std::string gate_tla,
-                   dcfs::gate_trace::ReadFile(
-                       absl::StrCat(options.spec_dir, "/", model_file)));
-  ASSIGN_OR_RETURN(std::string trace_tla,
-                   dcfs::gate_trace::ReadFile(
-                       absl::StrCat(options.spec_dir, "/", trace_file)));
-  return dcfs::gate_trace::CheckActionMap(options.actions, map, gate_tla,
-                                          trace_tla, tally.taken(), model_file,
-                                          trace_file);
+  ASSIGN_OR_RETURN(
+      std::string gate_tla,
+      dcfs::ReadTraceFile(absl::StrCat(options.spec_dir, "/", model_file)));
+  ASSIGN_OR_RETURN(
+      std::string trace_tla,
+      dcfs::ReadTraceFile(absl::StrCat(options.spec_dir, "/", trace_file)));
+  return dcfs::CheckActionMap(options.actions, map, gate_tla, trace_tla,
+                              tally.taken(), model_file, trace_file);
 }
 
 // Runs the test and checks the traces it wrote; whether the run passed.
-absl::StatusOr<bool> Validate(const Options &options) {
+absl::StatusOr<bool> Validate(const GateTraceOptions &options) {
   if (options.tmpdir.empty()) {
     return dcfs::InvalidArgumentErrorBuilder() << "TEST_TMPDIR is not set";
   }
@@ -145,14 +143,14 @@ absl::StatusOr<bool> Validate(const Options &options) {
   RETURN_IF_ERROR(dcfs::syscalls::mkdir(traces, kPrivate));
   ASSIGN_OR_RETURN(bool test_passed, RunTest(options, traces));
   if (!test_passed) return false;
-  Tally tally(options.reject_trace, options.reject_event);
+  TraceTally tally(options.reject_trace, options.reject_event);
   ASSIGN_OR_RETURN(std::vector<std::string> names,
-                   dcfs::gate_trace::ListDirectoryNames(traces));
+                   dcfs::ListDirectoryNames(traces));
   for (const std::string &file : names) {
     std::string_view name = file;
     if (!absl::ConsumeSuffix(&name, ".jsonl")) continue;
     std::string path = absl::StrCat(traces, "/", file);
-    ASSIGN_OR_RETURN(std::string trace, dcfs::gate_trace::ReadFile(path));
+    ASSIGN_OR_RETURN(std::string trace, dcfs::ReadTraceFile(path));
     if (trace.empty()) continue;
     auto events = absl::c_count(trace, '\n');
     absl::FPrintF(stderr,
@@ -174,19 +172,18 @@ absl::StatusOr<bool> Validate(const Options &options) {
 }
 
 // The options the rule wrote, with the test's own directory.
-absl::StatusOr<Options> ReadOptions() {
+absl::StatusOr<GateTraceOptions> ReadOptions() {
   ASSIGN_OR_RETURN(std::string environment,
-                   dcfs::gate_trace::ReadFile("/proc/self/environ"));
-  std::string path = dcfs::gate_trace::EnvironmentValue(
-      environment, "DCFS_GATE_TRACE_OPTIONS");
+                   dcfs::ReadTraceFile("/proc/self/environ"));
+  std::string path =
+      dcfs::EnvironmentValue(environment, "DCFS_GATE_TRACE_OPTIONS");
   if (path.empty()) {
     return dcfs::InvalidArgumentErrorBuilder()
            << "DCFS_GATE_TRACE_OPTIONS names no options file";
   }
-  ASSIGN_OR_RETURN(std::string text, dcfs::gate_trace::ReadFile(path));
-  ASSIGN_OR_RETURN(Options options, dcfs::gate_trace::ParseOptions(text));
-  options.tmpdir =
-      dcfs::gate_trace::EnvironmentValue(environment, "TEST_TMPDIR");
+  ASSIGN_OR_RETURN(std::string text, dcfs::ReadTraceFile(path));
+  ASSIGN_OR_RETURN(GateTraceOptions options, dcfs::ParseGateTraceOptions(text));
+  options.tmpdir = dcfs::EnvironmentValue(environment, "TEST_TMPDIR");
   return options;
 }
 
@@ -196,7 +193,7 @@ absl::StatusOr<Options> ReadOptions() {
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main() {
-  absl::StatusOr<Options> options = ReadOptions();
+  absl::StatusOr<GateTraceOptions> options = ReadOptions();
   absl::StatusOr<bool> passed = options.ok()
                                     ? Validate(*options)
                                     : absl::StatusOr<bool>(options.status());

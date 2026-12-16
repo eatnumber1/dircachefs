@@ -89,23 +89,23 @@ std::string WithNoHash(std::string_view text) {
 }
 
 absl::StatusOr<int> Run(std::string_view mode, std::string_view path) {
-  std::vector<dcfs::commit_subjects::Message> messages;
+  std::vector<dcfs::CommitMessage> messages;
   bool trailers = true;
   if (mode == "--stdin" || mode == "--stdin-log") {
     ASSIGN_OR_RETURN(std::string text, ReadStandardInput());
-    messages = dcfs::commit_subjects::ParseLog(
-        mode == "--stdin" ? WithNoHash(text) : text);
+    messages =
+        dcfs::ParseCommitLog(mode == "--stdin" ? WithNoHash(text) : text);
     trailers = false;
   } else if (mode == "--stdin-messages") {
     ASSIGN_OR_RETURN(std::string text, ReadStandardInput());
-    messages = dcfs::commit_subjects::ParseMessages(text);
+    messages = dcfs::ParseCommitMessages(text);
   } else {
     ASSIGN_OR_RETURN(std::string text, RangeMessages(mode, path));
-    messages = dcfs::commit_subjects::ParseMessages(text);
+    messages = dcfs::ParseCommitMessages(text);
   }
   dcfs::command::ProcessRunner runner{std::string(path)};
   std::vector<std::string> problems =
-      dcfs::commit_subjects::CheckAll(messages, trailers, runner);
+      dcfs::CheckCommitMessages(messages, trailers, runner);
   for (const std::string &problem : problems) {
     absl::FPrintF(stderr, "%s\n", problem);
   }

@@ -17,10 +17,10 @@
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
 
-namespace dcfs::gate {
+namespace dcfs {
 
 // Which of the child's streams reach the sink; the other is the gate's own.
-enum class Streams {
+enum class ChildStreams {
   kBoth,    // standard output and error, interleaved
   kStderr,  // standard error alone
   kStdout,  // standard output alone
@@ -29,7 +29,7 @@ enum class Streams {
 struct ChildOptions {
   // Variables (name, value) added to, or replacing in, the gate's environment.
   std::span<const std::pair<std::string, std::string>> environment;
-  Streams streams = Streams::kBoth;
+  ChildStreams streams = ChildStreams::kBoth;
   // The directories `ps` and the program names are searched for in.
   std::string_view path;
 };
@@ -52,7 +52,7 @@ absl::StatusOr<ChildResult> RunWatched(
 
 // The parent of process `pid` from /proc/PID/stat, 0 if it cannot be read (the
 // process is gone).
-pid_t ParentOf(pid_t pid);
+pid_t ProcessParentOf(pid_t pid);
 
 // Sends `sig` to `pid` only if it is a child of `parent`: a pid that has been
 // reused by another process, whose parent differs, is not signalled, nor is a
@@ -60,6 +60,6 @@ pid_t ParentOf(pid_t pid);
 // ESRCH.
 absl::Status SignalChildOf(pid_t pid, pid_t parent, int sig);
 
-}  // namespace dcfs::gate
+}  // namespace dcfs
 
 #endif  // DCFS_TOOLS_GATE_CHILD_H_

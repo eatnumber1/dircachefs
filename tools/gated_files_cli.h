@@ -8,26 +8,27 @@
 
 #include "tools/command_runner.h"
 
-namespace dcfs::gated_files {
+namespace dcfs {
 
-struct ToolArgs {
+struct GatedFilesToolArgs {
   std::string first;
   std::string last;
   std::string workspace;  // the directory to work in; empty: the current one
 };
 
 // What the command writes and returns.
-struct ToolResult {
+struct GatedFilesToolResult {
   int exit_code = 0;  // 0 accepted, 3 refused; 2: no verdict
   std::string out;    // the report, for standard output
   std::string err;    // the reason it could not be made, for standard error
 };
 
-inline constexpr char kUsage[] =
+inline constexpr char kGatedFilesUsage[] =
     "usage: gated_files_tool --first=REV --last=REV [--workspace=DIR]\n";
 
-ToolResult RunTool(const ToolArgs &args, command::CommandRunner &runner);
+GatedFilesToolResult RunGatedFilesTool(const GatedFilesToolArgs &args,
+                                       command::CommandRunner &runner);
 
-}  // namespace dcfs::gated_files
+}  // namespace dcfs
 
 #endif  // DCFS_TOOLS_GATED_FILES_CLI_H_

@@ -150,7 +150,7 @@ class HistoryGateTest : public ::testing::Test {
     Put("tools/test_roots.bzl", "TEST_ROOT_PACKAGES = [\n    \"x\",\n]\n");
     // tools/ is a Bazel package (a file elsewhere in it names none).
     Put("tools/BUILD.bazel", "# a package\n");
-    Put("tools/agents/bazel_gate.py", history_gate_fixtures::kBazelGateOfTests);
+    Put("tools/agents/bazel_gate.py", kBazelGateOfTests);
     Put("tools/githooks/reference-transaction",
         ReadOrEmpty(PathFromEnv("HOOK")));
     Run("chmod", {"+x", Path("tools/githooks/reference-transaction")});
@@ -1093,12 +1093,10 @@ class FakeBazelBuildsTest : public HistoryGateTest {
   void SetUp() override {
     HistoryGateTest::SetUp();
     Branch("fakebazel", base_);
-    Put("tools/agents/bazel_gate.py",
-        history_gate_fixtures::kBazelGateOfBuilds);
+    Put("tools/agents/bazel_gate.py", kBazelGateOfBuilds);
     // The fake of the builds answers the queries and the coverage run as the
     // fake of the tests does.
-    Put("tools/agents/bazel_gate_tests.py",
-        history_gate_fixtures::kBazelGateOfTests);
+    Put("tools/agents/bazel_gate_tests.py", kBazelGateOfTests);
     Put(".gitignore", "out/\n");
     Change("a fake Bazel", [&] {});
     fakebase_ = Rev("HEAD");
@@ -1665,6 +1663,27 @@ TEST_F(HistoryGateTest, ADeferredRowOnlyCommitIsDeferred) {
       << "a deferred row-only commit was not deferred";
 }
 
+// A TIP without tools/test_roots.bzl has no test roots to run: no verdict, not
+// a pass of nothing.
+TEST_F(HistoryGateTest, ATipWithoutTheRootsFileIsNoVerdict) {
+  Branch("no_roots", base_);
+  Change("drops the roots", [&] { Remove({Path("tools/test_roots.bzl")}); });
+  ForgetLogs();
+  Result run =
+      Expect(2, "has no test roots (tools/test_roots.bzl)", {base_, "HEAD"});
+  EXPECT_THAT(run.out, Not(HasSubstr("PASSED")));
+}
+
+// The gated-files tool given an argument that is no flag prints its usage and
+// exits 2 before it reads any commit.
+TEST_F(HistoryGateTest, TheGatedFilesToolRefusesAPositionalArgument) {
+  Result run =
+      Exec(PathFromEnv("GATED_FILES_TOOL"), {"--first=A", "--last=B", "stray"});
+  EXPECT_EQ(run.code, 2) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("usage: gated_files_tool --first=REV"));
+  EXPECT_THAT(run.out, Not(HasSubstr("gated-files:")));
+}
+
 // The roots are read as test_scope_test reads them: whitespace stripped.
 TEST_F(HistoryGateTest, TheRootsAreReadWithWhitespaceStripped) {
   Branch("roots_spaced", base_);
@@ -1751,6 +1770,47 @@ TEST_F(SplitAfterTest, TheTreeRunsAsARemoteAndALocalPart) {
       << "the local part did not run b_test";
   EXPECT_THAT(Part(kLocalFilter), Not(HasSubstr("//x:a_test")))
       << "the local part ran the untagged a_test";
+}
+
+// A last line of Bazel's output with no newline (Bazel killed mid-line) is
+// shown when it is one the gate shows, and not otherwise.
+TEST_F(SplitAfterTest, AnUnfinishedLastLineIsShownOnlyIfItIsAShownLine) {
+  Result run = Expect(0, "ERROR: cut off here", {base_, "HEAD"},
+                      Split({{"FAKE_PARTIAL", "ERROR: cut off here"}}));
+  EXPECT_THAT(run.out, Not(HasSubstr("noise cut off")));
+  run = Expect(0, "PASSED", {base_, "HEAD"},
+               Split({{"FAKE_PARTIAL", "noise cut off here"}}));
+  EXPECT_THAT(run.out, Not(HasSubstr("noise cut off here")));
+}
+
+// A python3 that goes away once the remote part has run: the local part finds
+// none, which is no verdict that names why.
+TEST_F(SplitAfterTest, APartThatFindsNoPython3IsNoVerdict) {
+  std::string directory = absl::StrCat(root_, "/vanishing");
+  Run("mkdir", {directory});
+  for (std::string_view program : {"git", "rm", "cp", "ps", "sh", "bash", "env",
+                                   "mkdir", "cat", "dirname"}) {
+    ASSERT_OK_AND_ASSIGN(std::string found,
+                         command::Resolve(program, script_test::Env("PATH")));
+    Run("ln", {"-s", found, absl::StrCat(directory, "/", program)});
+  }
+  ASSERT_OK_AND_ASSIGN(std::string python,
+                       command::Resolve("python3", script_test::Env("PATH")));
+  ASSERT_THAT(WriteFile(absl::StrCat(directory, "/python3"),
+                        absl::StrCat("#!", python, R"py(
+import os, sys
+if "--test_tag_filters=-no-remote-exec" in sys.argv:
+    os.remove(sys.argv[0])
+os.execv(")py",
+                                     python, R"py(", [")py", python,
+                                     R"py("] + sys.argv[1:])
+)py")),
+              IsOk());
+  Run("chmod", {"+x", absl::StrCat(directory, "/python3")});
+  Result run = Expect(2, "the tests gave no verdict", {base_, "HEAD"},
+                      Split({{"PATH", directory}}));
+  EXPECT_THAT(run.out, HasSubstr("NOT_FOUND"));
+  EXPECT_THAT(run.out, Not(HasSubstr("PASSED")));
 }
 
 // Only the run given `//...` can fail the build of the range: an exit 1 of

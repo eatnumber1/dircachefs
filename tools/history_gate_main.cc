@@ -155,8 +155,6 @@
 namespace {
 
 using Pairs = std::vector<std::pair<std::string, std::string>>;
-namespace gate = dcfs::gate;
-namespace hg = dcfs::history_gate;
 namespace backing = dcfs::backing;
 namespace syscalls = dcfs::syscalls;
 
@@ -304,12 +302,13 @@ void StageTime(std::string_view stage, std::int64_t seconds) {
 }
 
 // The Bazel summary lines of the tests of `outputs`, summed (history_gate.h).
-std::optional<hg::Counts> CountTests(const std::vector<std::string> &outputs) {
-  std::optional<hg::Counts> sum;
+std::optional<dcfs::GateCounts> CountTests(
+    const std::vector<std::string> &outputs) {
+  std::optional<dcfs::GateCounts> sum;
   for (const std::string &output : outputs) {
-    std::optional<hg::Counts> counts = hg::ExecutedCounts(output);
+    std::optional<dcfs::GateCounts> counts = dcfs::ExecutedCounts(output);
     if (!counts.has_value()) continue;
-    if (!sum.has_value()) sum = hg::Counts{};
+    if (!sum.has_value()) sum = dcfs::GateCounts{};
     sum->run += counts->run;
     sum->total += counts->total;
   }
@@ -708,7 +707,7 @@ bool Gate::BazelRun(std::string_view name, std::string_view script) {
   argv.emplace_back(absl::StrCat("--script_path=", script));
   argv.push_back(target);
   Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
-  absl::StatusOr<gate::ChildResult> run = gate::RunWatched(
+  absl::StatusOr<dcfs::ChildResult> run = dcfs::RunWatched(
       *python, argv, {.environment = environment, .path = path_}, signals_,
       [](std::string_view chunk) { absl::FPrintF(stderr, "%s", chunk); });
   if (run.ok() && run->interrupted) return Interrupted();
@@ -807,9 +806,9 @@ bool Gate::RunBuiltTool(std::string_view name, std::vector<std::string> args,
   std::string *sink = output == nullptr ? &errors : output;
   args.insert(args.begin(), absl::StrCat("--workspace=", wt_));
   args.insert(args.begin(), absl::StrCat(tools_, "/", name));
-  gate::Streams streams =
-      output == nullptr ? gate::Streams::kStderr : gate::Streams::kStdout;
-  absl::StatusOr<gate::ChildResult> run = gate::RunWatched(
+  dcfs::ChildStreams streams = output == nullptr ? dcfs::ChildStreams::kStderr
+                                                 : dcfs::ChildStreams::kStdout;
+  absl::StatusOr<dcfs::ChildResult> run = dcfs::RunWatched(
       args.front(), args, {.streams = streams, .path = path_}, signals_,
       [sink](std::string_view chunk) { sink->append(chunk); });
   if (!run.ok()) {
@@ -842,7 +841,7 @@ bool Gate::NoKey(std::string_view output) {
 
 bool Gate::ReadRoots() {
   absl::StatusOr<std::string> text = ReadFile("tools/test_roots.bzl");
-  roots_ = text.ok() ? hg::ReadRoots(*text) : std::vector<std::string>();
+  roots_ = text.ok() ? dcfs::ReadRoots(*text) : std::vector<std::string>();
   if (roots_.empty()) {
     return Die(
         absl::StrCat(Short(tip_), " has no test roots (tools/test_roots.bzl)"));
@@ -864,7 +863,7 @@ bool Gate::DeferRange(std::string_view reasons) {
   if (!found.ok()) {
     if (SignalPending()) return Interrupted();
     refusals_.push_back(
-        absl::StrCat(hg::kDeferred,
+        absl::StrCat(dcfs::kLocalTestsDeferred,
                      ": the tests tagged no-remote-exec cannot be read at the "
                      "commit, so none is left out (",
                      found.status().ToString(), ")"));
@@ -872,7 +871,7 @@ bool Gate::DeferRange(std::string_view reasons) {
   }
   filter_flags_ = {"--test_tag_filters=-no-remote-exec"};
   std::vector<std::string> tagged;
-  Say(absl::StrCat("history gate: ", hg::kDeferred, ": ", reasons));
+  Say(absl::StrCat("history gate: ", dcfs::kLocalTestsDeferred, ": ", reasons));
   Say("  not run for this range (tagged no-remote-exec); run those this change "
       "can affect on main after landing, a red one is fixed first:");
   for (std::string_view line : SplitLines(*found)) {
@@ -917,7 +916,7 @@ std::string Gate::DeferredReason(const std::string &commit) const {
   std::string reason;
   GitResult trailers =
       Git({"log", "-1",
-           absl::StrCat("--format=%(trailers:key=", hg::kDeferred,
+           absl::StrCat("--format=%(trailers:key=", dcfs::kLocalTestsDeferred,
                         ",valueonly,unfold)"),
            commit});
   for (const std::string &line : SplitLines(trailers.out)) {
@@ -943,7 +942,7 @@ bool Gate::RangeChecks() {
         Git({"-c", "core.quotePath=false", "diff-tree", "--no-commit-id",
              "--name-only", "-r", "--no-renames", commit});
     for (std::string &refusal :
-         hg::DeferredRefusals(commit, reason, SplitLines(names.out))) {
+         dcfs::DeferredRefusals(commit, reason, SplitLines(names.out))) {
       refusals_.push_back(std::move(refusal));
     }
   }
@@ -970,7 +969,7 @@ void Gate::FlushRefusals() {
 void Gate::ReportTimes() {
   auto counts_line = [](std::string_view stage,
                         const std::vector<std::string> &outputs) {
-    std::optional<hg::Counts> counts = CountTests(outputs);
+    std::optional<dcfs::GateCounts> counts = CountTests(outputs);
     if (!counts.has_value()) return;
     Say(absl::StrCat("history gate: tests: ", stage, ": ", counts->run,
                      " run, ", counts->total - counts->run,
@@ -984,7 +983,7 @@ void Gate::ReportTimes() {
     StageTime("AFTER local part", secs_local_);
     counts_line("AFTER local part", outs_local_);
   }
-  for (const std::string &slow : hg::SlowTests(Outputs())) {
+  for (const std::string &slow : dcfs::SlowTests(Outputs())) {
     size_t space = slow.find(' ');
     Say(absl::StrCat("history gate: slow: ", slow.substr(0, space), " ",
                      slow.substr(space + 1), " s"));
@@ -1070,7 +1069,7 @@ void Gate::TakeOutput(std::string_view chunk, std::string *output,
   for (size_t newline = partial->find('\n'); newline != std::string::npos;
        newline = partial->find('\n')) {
     std::string_view line = std::string_view(*partial).substr(0, newline);
-    if (hg::IsShownLine(line)) Warn(line);
+    if (dcfs::IsShownLine(line)) Warn(line);
     partial->erase(0, newline + 1);
   }
 }
@@ -1079,21 +1078,21 @@ void Gate::TakeOutput(std::string_view chunk, std::string *output,
 // Bazel's summary names, with the run's BuildBuddy link, and the tail of its
 // log.
 void Gate::TakeFailures(const std::string &output) {
-  std::vector<std::string> failed = hg::FailedTargets(output);
+  std::vector<std::string> failed = dcfs::FailedTargets(output);
   if (failed.empty()) failed.emplace_back("a test of the tree");
-  std::string link = hg::InvocationLink(output);
+  std::string link = dcfs::InvocationLink(output);
   for (const std::string &target : failed) {
     failures_.push_back(
         absl::StrCat("AFTER: ", target, " fails at ", Short(tip_),
                      link.empty() ? "" : absl::StrCat(" (", link, ")")));
-    std::vector<std::string> verdicts = hg::FailingVerdicts(target, output);
+    std::vector<std::string> verdicts = dcfs::FailingVerdicts(target, output);
     if (!verdicts.empty()) {
       Warn(
           absl::StrCat("history gate: the failing verdict lines of the log of ",
                        target, ":"));
       for (const std::string &line : verdicts) Warn(absl::StrCat("  ", line));
     }
-    std::vector<std::string> tail = hg::LogTail(target, output);
+    std::vector<std::string> tail = dcfs::LogTail(target, output);
     if (tail.empty()) continue;
     Warn(absl::StrCat("history gate: the last lines of the log of ", target,
                       ":"));
@@ -1106,10 +1105,10 @@ void Gate::TakeFailures(const std::string &output) {
 // False if Bazel names none: the wrapper exits 1 too, for its own refusals,
 // and a refusal of the range must come from the build.
 bool Gate::TakeBuildFailures(const std::string &output) {
-  std::vector<std::string> failed = hg::FailedBuilds(output);
+  std::vector<std::string> failed = dcfs::FailedBuilds(output);
   if (failed.empty()) return false;
   build_failed_ = true;
-  std::string link = hg::InvocationLink(output);
+  std::string link = dcfs::InvocationLink(output);
   size_t shown = std::min(failed.size(), kBuildFailuresShown);
   for (size_t n = 0; n < shown; ++n) {
     failures_.push_back(absl::StrCat(
@@ -1151,7 +1150,7 @@ bool Gate::TakeExit(std::string_view mode, int code, const std::string &output,
   if (code == kBazelBuildFailed && builds) {
     if (!NoKey(output)) return false;
     if (TakeBuildFailures(output)) {
-      if (!hg::FailedTargets(output).empty()) TakeFailures(output);
+      if (!dcfs::FailedTargets(output).empty()) TakeFailures(output);
       return true;
     }
   }
@@ -1180,15 +1179,15 @@ bool Gate::AfterRun(std::string_view mode, bool filtered,
                        {"DCFS_BAZEL_GATE_LANDING", "1"}};
   std::string output;
   std::string partial;
-  absl::StatusOr<gate::ChildResult> run =
-      python.ok() ? gate::RunWatched(
+  absl::StatusOr<dcfs::ChildResult> run =
+      python.ok() ? dcfs::RunWatched(
                         *python, argv,
                         {.environment = environment, .path = path_}, signals_,
                         [&](std::string_view chunk) {
                           TakeOutput(chunk, &output, &partial);
                         })
-                  : absl::StatusOr<gate::ChildResult>(python.status());
-  if (!partial.empty() && hg::IsShownLine(partial)) Warn(partial);
+                  : absl::StatusOr<dcfs::ChildResult>(python.status());
+  if (!partial.empty() && dcfs::IsShownLine(partial)) Warn(partial);
   std::string no_verdict =
       absl::StrCat("the tests gave no verdict at ", Short(tip_));
   if (!run.ok()) {
@@ -1315,7 +1314,7 @@ bool Gate::After() {
   ReportTimes();
   // Bazel's last line says how many of the tests it ran (`Executed 11 out of
   // 1453 tests: ...`): the rest were served from its cache, or skipped.
-  std::optional<hg::Counts> counts = CountTests(Outputs());
+  std::optional<dcfs::GateCounts> counts = CountTests(Outputs());
   if (counts.has_value()) {
     Say(absl::StrCat("history gate: AFTER: PASSED ", counts->total, " tests, ",
                      counts->run, " run, ", counts->total - counts->run,
@@ -1348,11 +1347,11 @@ absl::StatusOr<std::string> Gate::BazelOutput(
   Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"}};
   std::string output;
   auto collect = [&output](std::string_view chunk) { output.append(chunk); };
-  gate::ChildOptions options = {.environment = environment,
-                                .streams = gate::Streams::kStdout,
+  dcfs::ChildOptions options = {.environment = environment,
+                                .streams = dcfs::ChildStreams::kStdout,
                                 .path = path_};
-  ASSIGN_OR_RETURN(gate::ChildResult run,
-                   gate::RunWatched(*python, argv, options, signals_, collect));
+  ASSIGN_OR_RETURN(dcfs::ChildResult run,
+                   dcfs::RunWatched(*python, argv, options, signals_, collect));
   // The signal stays on its descriptor: the gate ends at its next look.
   if (run.interrupted) return absl::CancelledError("a signal ended the run");
   if (run.exit_code != 0) {
@@ -1368,7 +1367,7 @@ std::vector<std::string> Gate::DiffCoverageFiles() const {
            "--diff-filter=AM", base_, tip_, "--"});
   std::vector<std::string> files = SplitLines(names.out);
   std::erase_if(files, [](const std::string &file) {
-    return !hg::IsDiffCoverageFile(file);
+    return !dcfs::IsDiffCoverageFile(file);
   });
   return files;
 }
@@ -1386,7 +1385,7 @@ std::vector<std::string> Gate::DiffCoverageFiles() const {
 absl::StatusOr<std::string> Gate::DiffCoverageSkip(
     const std::string &file, const std::string &package,
     std::vector<std::string> *tests) const {
-  std::string label = hg::SourceLabel(package, file);
+  std::string label = dcfs::SourceLabel(package, file);
   // Bazel fails a query of a source file that no target names (`no such
   // target ... however, a source file of this name exists`): such a file has no
   // test to ask about, and is told from the others by the package's targets.
@@ -1454,13 +1453,13 @@ bool Gate::RunCoverage(const std::vector<std::string> &tests,
   absl::StatusOr<std::string> python = dcfs::command::Resolve("python3", path_);
   Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"},
                        {"DCFS_BAZEL_GATE_LANDING", "1"}};
-  absl::StatusOr<gate::ChildResult> run =
+  absl::StatusOr<dcfs::ChildResult> run =
       python.ok()
-          ? gate::RunWatched(
+          ? dcfs::RunWatched(
                 *python, argv, {.environment = environment, .path = path_},
                 signals_,
                 [output](std::string_view chunk) { output->append(chunk); })
-          : absl::StatusOr<gate::ChildResult>(python.status());
+          : absl::StatusOr<dcfs::ChildResult>(python.status());
   if (!run.ok()) {
     return Die(
         absl::StrCat(kCoverageNoVerdict, " (", run.status().ToString(), ")"));
@@ -1485,7 +1484,7 @@ bool Gate::MeasureCoverage(const std::vector<std::string> &tests,
   }
   if (code != 0) {
     for (const std::string &line : SplitLines(output)) {
-      if (hg::IsShownLine(line)) Warn(line);
+      if (dcfs::IsShownLine(line)) Warn(line);
     }
     if (!NoKey(output)) return false;
     return Die(absl::StrCat(kCoverageNoVerdict, " (bazel exit ", code, ")"));
@@ -1682,10 +1681,10 @@ bool Gate::Delegate(std::string_view program, std::vector<std::string> args,
   // Bazel's script runs the gate from the runfiles of its binary.
   environment.emplace_back(kCheckoutVariable, wt_);
   args.insert(args.begin(), std::string(program));
-  absl::StatusOr<gate::ChildResult> run = gate::RunWatched(
+  absl::StatusOr<dcfs::ChildResult> run = dcfs::RunWatched(
       program, args,
       {.environment = environment,
-       .streams = gate::Streams::kStderr,
+       .streams = dcfs::ChildStreams::kStderr,
        .path = path_},
       signals_,
       [](std::string_view chunk) { absl::FPrintF(stderr, "%s", chunk); });

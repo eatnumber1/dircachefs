@@ -21,7 +21,7 @@
 #include "tools/test_needs_vocabulary.h"
 #include "tools/weakens.h"
 
-namespace dcfs::weakens {
+namespace dcfs {
 namespace {
 
 constexpr std::string_view kGuestDirectory = "test/qemu/guest";
@@ -274,15 +274,16 @@ EntryMap Index(const std::vector<Entry> &entries) {
   return map;
 }
 
-Finding Loosening(const FileDiff &file, const Entry &entry, const Entry *before,
-                  const Entry *after, std::string_view rule) {
-  return Finding{.kind = FindingKind::kLoosened,
-                 .name = entry.key,
-                 .file = file.path,
-                 .line = entry.line,
-                 .old_text = before == nullptr ? "" : before->text,
-                 .new_text = after == nullptr ? "" : after->text,
-                 .rule = std::string(rule)};
+WeakensFinding Loosening(const FileDiff &file, const Entry &entry,
+                         const Entry *before, const Entry *after,
+                         std::string_view rule) {
+  return WeakensFinding{.kind = WeakensFindingKind::kLoosened,
+                        .name = entry.key,
+                        .file = file.path,
+                        .line = entry.line,
+                        .old_text = before == nullptr ? "" : before->text,
+                        .new_text = after == nullptr ? "" : after->text,
+                        .rule = std::string(rule)};
 }
 
 // Lists of tests allowed to fail, not run, be excluded or be slow
@@ -302,7 +303,7 @@ Finding Loosening(const FileDiff &file, const Entry &entry, const Entry *before,
 // old entries.
 void HeldLessFindings(Kind kind, const FileDiff &file,
                       const std::vector<Entry> &old_entries,
-                      const EntryMap &now, std::vector<Finding> &out) {
+                      const EntryMap &now, std::vector<WeakensFinding> &out) {
   bool budget = kind == Kind::kBudget;
   for (const Entry &was : old_entries) {
     auto at = now.find(was.key);
@@ -329,7 +330,7 @@ void HeldLessFindings(Kind kind, const FileDiff &file,
 // a case already given) is a finding too, and stands for the case it names.
 void CountFindings(const FileDiff &file, const std::vector<Entry> &old_entries,
                    const EntryMap &now, const std::vector<Entry> &unread,
-                   std::vector<Finding> &out) {
+                   std::vector<WeakensFinding> &out) {
   absl::flat_hash_set<std::string> unreadable;
   for (const Entry &entry : unread) unreadable.insert(entry.key);
   for (const Entry &was : old_entries) {
@@ -382,7 +383,7 @@ std::string_view AddedRule(Kind kind) {
 // A need row or a golden line that is gone, going through the old entries.
 void RemovedFindings(Kind kind, const FileDiff &file,
                      const std::vector<Entry> &old_entries, const EntryMap &now,
-                     std::vector<Finding> &out) {
+                     std::vector<WeakensFinding> &out) {
   for (const Entry &was : old_entries) {
     if (now.contains(was.key)) continue;
     out.push_back(Loosening(
@@ -397,7 +398,7 @@ void RemovedFindings(Kind kind, const FileDiff &file,
 // A row of the kernel configuration of the needs that is gone or has lost an
 // option.
 void OptionFindings(const FileDiff &file, const std::vector<Entry> &old_entries,
-                    const EntryMap &now, std::vector<Finding> &out) {
+                    const EntryMap &now, std::vector<WeakensFinding> &out) {
   for (const Entry &was : old_entries) {
     auto at = now.find(was.key);
     const Entry *is = at == now.end() ? nullptr : at->second;
@@ -419,7 +420,7 @@ void OptionFindings(const FileDiff &file, const std::vector<Entry> &old_entries,
 // going through the new entries.
 void AddedFindings(Kind kind, const FileDiff &file,
                    const std::vector<Entry> &new_entries, const EntryMap &was,
-                   std::vector<Finding> &out) {
+                   std::vector<WeakensFinding> &out) {
   for (const Entry &is : new_entries) {
     auto at = was.find(is.key);
     if (at == was.end()) {
@@ -437,11 +438,11 @@ void AddedFindings(Kind kind, const FileDiff &file,
 
 bool IsListFile(std::string_view path) { return KindOf(path) != Kind::kNone; }
 
-std::vector<Finding> ListFindings(
+std::vector<WeakensFinding> ListFindings(
     const FileDiff &file,
     const absl::flat_hash_set<std::string> &added_targets) {
   Kind kind = KindOf(file.path);
-  std::vector<Finding> findings;
+  std::vector<WeakensFinding> findings;
   if (kind == Kind::kNone) return findings;
   std::vector<Entry> was = ReadEntries(kind, file.old_contents);
   std::vector<Entry> unread;
@@ -469,4 +470,4 @@ std::vector<Finding> ListFindings(
   return findings;
 }
 
-}  // namespace dcfs::weakens
+}  // namespace dcfs

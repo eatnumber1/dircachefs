@@ -9,23 +9,23 @@
 #include <string>
 #include <string_view>
 
-namespace dcfs::verdict_lines {
+namespace dcfs {
 
 // `line` without its ANSI colour sequences (`ESC [ ... m`).
-std::string WithoutColour(std::string_view line);
+std::string LineWithoutColour(std::string_view line);
 
 // Whether `line`, which has no colour, is a verdict line: a
 // TEST/xfstests/gtest/TAP line, the summary of trace_validate.sh,
 // run-qemu.sh's `== RESULT:` and kill lines, ALL-TESTS-PASSED and the
 // expected-oops line.
-bool IsVerdict(std::string_view line);
+bool IsVerdictLine(std::string_view line);
 
 // Whether `line`, which has no colour, is a verdict line of a failure:
 // `TEST X FAIL`, `xfstests: X fail`, `[  FAILED  ]`, `not ok N`, `FAIL:`,
 // `== RESULT: FAIL` or `HANG-SUSPECTED`, trace_validate.sh's `FAIL` and
 // `rejected:`, and run-qemu.sh's `ERROR:` lines.
-bool IsFailure(std::string_view line);
+bool IsFailureLine(std::string_view line);
 
-}  // namespace dcfs::verdict_lines
+}  // namespace dcfs
 
 #endif  // DCFS_TOOLS_VERDICT_LINES_H_

@@ -20,7 +20,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::gate {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -45,9 +45,9 @@ int EndedBy(pid_t child, bool kill_it) {
 
 TEST(GateChildTest, ParentOfIsTheProcessThatStartedIt) {
   pid_t child = Sleeper();
-  EXPECT_EQ(ParentOf(child), syscalls::getpid());
+  EXPECT_EQ(ProcessParentOf(child), syscalls::getpid());
   EndedBy(child, true);
-  EXPECT_EQ(ParentOf(child), 0) << "a reaped process has a parent";
+  EXPECT_EQ(ProcessParentOf(child), 0) << "a reaped process has a parent";
 }
 
 TEST(GateChildTest, AChildOfTheParentIsSignalled) {
@@ -70,4 +70,4 @@ TEST(GateChildTest, AProcessThatIsGoneIsNoError) {
 }
 
 }  // namespace
-}  // namespace dcfs::gate
+}  // namespace dcfs

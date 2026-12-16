@@ -25,7 +25,7 @@
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
 
-namespace dcfs::atime_survey {
+namespace dcfs {
 namespace {
 
 // What Bazel prints before each test's output, after a run of '='.
@@ -149,9 +149,9 @@ std::optional<std::pair<std::string_view, std::string_view>> Maximum(
 absl::Status AddMaximum(
     std::string_view label,
     const std::pair<std::string_view, std::string_view> &maximum,
-    RunResult &result) {
+    AtimeRunResult &result) {
   ASSIGN_OR_RETURN(size_t index,
-                   IndexIn(kCounters, maximum.first, "counter", label));
+                   IndexIn(kAtimeCounters, maximum.first, "counter", label));
   int64_t value = 0;
   if (!absl::SimpleAtoi(maximum.second, &value)) {
     return InvalidArgumentErrorBuilder()
@@ -164,8 +164,8 @@ absl::Status AddMaximum(
 
 // What a run's lines have said so far.
 struct Reading {
-  std::array<bool, kProperties.size()> violated{};
-  RunResult result;
+  std::array<bool, kAtimeProperties.size()> violated{};
+  AtimeRunResult result;
   bool done = false;     // TLC printed kDone
   bool counted = false;  // and its final states line
 };
@@ -175,7 +175,7 @@ absl::Status ReadLine(std::string_view label, std::string_view line,
                       Reading &reading) {
   if (std::optional<std::string_view> property = Violated(line)) {
     ASSIGN_OR_RETURN(size_t index,
-                     IndexIn(kProperties, *property, "property", label));
+                     IndexIn(kAtimeProperties, *property, "property", label));
     reading.violated.at(index) = true;
     return absl::OkStatus();
   }
@@ -204,7 +204,7 @@ absl::Status ReadLine(std::string_view label, std::string_view line,
 }
 
 // One section's run.
-absl::StatusOr<RunResult> ParseSection(const Section &section) {
+absl::StatusOr<AtimeRunResult> ParseSection(const Section &section) {
   Reading reading;
   for (std::string_view line : section.lines) {
     RETURN_IF_ERROR(ReadLine(section.label, line, reading));
@@ -214,9 +214,9 @@ absl::StatusOr<RunResult> ParseSection(const Section &section) {
            << section.label << ": TLC did not finish (no line " << kDone
            << ", or no final states line)";
   }
-  for (size_t i = 0; i < kProperties.size(); ++i) {
+  for (size_t i = 0; i < kAtimeProperties.size(); ++i) {
     if (reading.violated.at(i)) {
-      reading.result.violated.emplace_back(kProperties.at(i));
+      reading.result.violated.emplace_back(kAtimeProperties.at(i));
     }
   }
   return std::move(reading.result);
@@ -235,7 +235,7 @@ std::string List(const std::vector<std::string> &items, char quote) {
 }
 
 // One entry of ATIME_RESULTS, with its newline.
-std::string Entry(const std::string &name, const RunResult &result) {
+std::string Entry(const std::string &name, const AtimeRunResult &result) {
   std::string violated = List(result.violated, '"');
   std::string maxima =
       absl::StrCat("(", absl::StrJoin(result.maxima, ", "), ")");
@@ -263,8 +263,8 @@ std::string Entry(const std::string &name, const RunResult &result) {
 
 }  // namespace
 
-absl::StatusOr<Results> ParseRuns(std::span<const std::string> logs) {
-  Results results;
+absl::StatusOr<AtimeResults> ParseAtimeRuns(std::span<const std::string> logs) {
+  AtimeResults results;
   for (const std::string &log : logs) {
     for (const Section &section : Sections(log)) {
       std::string_view name = section.label;
@@ -274,7 +274,7 @@ absl::StatusOr<Results> ParseRuns(std::span<const std::string> logs) {
         return InvalidArgumentErrorBuilder()
                << section.label << ": not a test's name (NAME_test)";
       }
-      ASSIGN_OR_RETURN(RunResult result, ParseSection(section));
+      ASSIGN_OR_RETURN(AtimeRunResult result, ParseSection(section));
       if (!results.try_emplace(name, std::move(result)).second) {
         return InvalidArgumentErrorBuilder()
                << name << ": two runs in the logs";
@@ -287,7 +287,7 @@ absl::StatusOr<Results> ParseRuns(std::span<const std::string> logs) {
   return results;
 }
 
-absl::StatusOr<std::string> FormatResults(const Results &results) {
+absl::StatusOr<std::string> FormatAtimeResults(const AtimeResults &results) {
   std::string text(kPreamble);
   for (const auto &[name, result] : results) {
     for (const std::string &line : result.reached) {
@@ -303,4 +303,4 @@ absl::StatusOr<std::string> FormatResults(const Results &results) {
   return text;
 }
 
-}  // namespace dcfs::atime_survey
+}  // namespace dcfs

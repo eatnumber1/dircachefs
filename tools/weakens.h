@@ -18,11 +18,11 @@
 #include "absl/status/statusor.h"
 #include "tools/command_runner.h"
 
-namespace dcfs::weakens {
+namespace dcfs {
 
 // A line of a diff hunk: `-` (removed), `+` (added) or ` ` (context); the text
 // without the sign.
-struct HunkLine {
+struct DiffHunkLine {
   char marker = ' ';
   std::string text;
   int old_line = 0;  // the line in the old file (a `-` or ` ` line)
@@ -30,18 +30,18 @@ struct HunkLine {
 };
 
 // A hunk of a file diff, as `git diff -U0` prints it.
-struct Hunk {
+struct DiffHunk {
   int old_start = 0;  // the first line of the hunk in the old file
   int old_count = 0;  // and its lines there
   int new_start = 0;  // in the new file
   int new_count = 0;
-  std::vector<HunkLine> lines;
+  std::vector<DiffHunkLine> lines;
 };
 
 // One file of a commit's diff.
 struct FileDiff {
   std::string path;
-  std::vector<Hunk> hunks;
+  std::vector<DiffHunk> hunks;
   // The file before and after the commit, read to see which multi-line
   // literal a hunk starts inside (empty when it is absent or not read).
   std::string old_contents;
@@ -50,7 +50,7 @@ struct FileDiff {
 
 // The files a commit changes, read from the `git diff-tree -p -U0` output of
 // the commit. An error Status is a diff git printed that cannot be read.
-absl::StatusOr<std::vector<FileDiff>> ParseDiff(std::string_view diff);
+absl::StatusOr<std::vector<FileDiff>> ParseWeakensDiff(std::string_view diff);
 
 // The test a removed or added line declares, or none:
 //
@@ -79,20 +79,20 @@ bool IsAssertion(std::string_view line);
 // literals by N, its EXPECT_ and ASSERT_ macro names by M and its Python
 // assert methods by `assert`, so that two assertion lines that differ only in
 // a literal or in the operator they assert normalize alike.
-std::string Normalize(std::string_view text);
+std::string NormalizeAssertion(std::string_view text);
 
 // The reason of the commit's `Weakens:` trailer, or none: the trailer is a
 // line `Weakens: REASON` of the message's last paragraph, with a non-empty
 // REASON.
-std::optional<std::string> Waiver(std::string_view message);
+std::optional<std::string> WeakensWaiver(std::string_view message);
 
-enum class FindingKind { kDeletedTest, kChangedValue, kLoosened };
+enum class WeakensFindingKind { kDeletedTest, kChangedValue, kLoosened };
 
 // What a commit does to a test: a test case it deletes (name set, new_text
 // empty), an expected value it changes (name empty, the two lines set) or an
 // expectation it loosens (kLoosened).
-struct Finding {
-  FindingKind kind;
+struct WeakensFinding {
+  WeakensFindingKind kind;
   std::string name;  // the test case, for kDeletedTest
   std::string file;
   int line = 0;  // the removed line, in the old file
@@ -104,32 +104,32 @@ struct Finding {
   std::string rule;
   // For a kDeletedTest or kChangedValue of a test source other than a BUILD
   // file: the test case the removed line is in, in the commit's parent (empty
-  // when none, or when the finding is of another kind). Check drops a finding
-  // whose case the slice's base lacks: the slice added it.
+  // when none, or when the finding is of another kind). CheckWeakens drops a
+  // finding whose case the slice's base lacks: the slice added it.
   std::string test_case;
 };
 
 // One commit of the slice that weakens a test.
-struct Commit {
+struct WeakensCommit {
   std::string id;
-  std::vector<Finding> findings;
+  std::vector<WeakensFinding> findings;
   std::optional<std::string> waiver;  // the Weakens: reason, when it waives
 
   bool Accepted() const { return findings.empty() || waiver.has_value(); }
 };
 
-struct Options {
+struct WeakensOptions {
   std::string first;  // the slice's first commit (any revision git resolves)
   std::string last;   // the slice's last commit
 };
 
 // The commits of the slice that weaken a test, each with its findings and its
 // waiver. An error Status means the check could not be made; a slice that
-// fails it is a Report that is rejected.
-struct Report {
+// fails it is a WeakensReport that is rejected.
+struct WeakensReport {
   std::string first;  // full commit ids
   std::string last;
-  std::vector<Commit> commits;  // the commits that have findings
+  std::vector<WeakensCommit> commits;  // the commits that have findings
   // When some finding has no trailer of its own: the Weakens: reasons of the
   // range's commits, by commit id. One covers every finding of the range.
   std::vector<std::pair<std::string, std::string>> range_waivers;
@@ -139,16 +139,16 @@ struct Report {
 
 // The exit code of a rejected slice: the contract the tool states (0
 // accepted, 3 rejected, 2 no verdict), as the test-first check's.
-inline constexpr int kRejected = 3;
+inline constexpr int kWeakensRejected = 3;
 
 // Checks every commit of the slice, from the first (included) to the last
 // (included).
-absl::StatusOr<Report> Check(command::CommandRunner &runner,
-                             const Options &options);
+absl::StatusOr<WeakensReport> CheckWeakens(command::CommandRunner &runner,
+                                           const WeakensOptions &options);
 
 // The report as the text a merge record quotes.
-std::string FormatReport(const Report &report);
+std::string FormatWeakensReport(const WeakensReport &report);
 
-}  // namespace dcfs::weakens
+}  // namespace dcfs
 
 #endif  // DCFS_TOOLS_WEAKENS_H_

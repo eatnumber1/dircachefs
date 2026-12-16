@@ -19,7 +19,7 @@
 #include "absl/container/flat_hash_set.h"
 #include "tools/weakens.h"
 
-namespace dcfs::weakens {
+namespace dcfs {
 
 // Whether `path` is an expectation file the check reads.
 bool IsListFile(std::string_view path);
@@ -30,10 +30,10 @@ bool IsListFile(std::string_view path);
 // `rule`. A row of the needs file for a label in `added_targets` (the targets
 // the commit's BUILD files add) is no finding: the test ran in no
 // environment before.
-std::vector<Finding> ListFindings(
+std::vector<WeakensFinding> ListFindings(
     const FileDiff &file,
     const absl::flat_hash_set<std::string> &added_targets);
 
-}  // namespace dcfs::weakens
+}  // namespace dcfs
 
 #endif  // DCFS_TOOLS_WEAKENS_LISTS_H_

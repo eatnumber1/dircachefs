@@ -709,10 +709,6 @@ third_party/linux/need_fragment.h|<file scope>|nested_dcfs_namespace|1
 third_party/linux/need_fragment_test.cc|<file scope>|nested_dcfs_namespace|1
 third_party/linux/need_fragment_test.cc|ReadPath|status_dropped|1
 third_party/linux/qemu_boot_init.cc|main|status_dropped|1
-tools/atime_results_main_test.cc|<file scope>|nested_dcfs_namespace|1
-tools/atime_survey.cc|<file scope>|nested_dcfs_namespace|1
-tools/atime_survey.h|<file scope>|nested_dcfs_namespace|1
-tools/atime_survey_test.cc|<file scope>|nested_dcfs_namespace|1
 tools/banned_symbols_fixture.cc|main|concurrency-mt-unsafe|1
 tools/banned_symbols_fixture.cc|main|cppcoreguidelines-avoid-magic-numbers|2
 tools/banned_symbols_fixture.cc|main|misc-include-cleaner|1
@@ -728,38 +724,18 @@ tools/ci_test_driver.h|<file scope>|nested_dcfs_namespace|1
 tools/ci_test_driver_test.cc|<file scope>|nested_dcfs_namespace|1
 tools/collect_logs_test.cc|<file scope>|nested_dcfs_namespace|1
 tools/command_runner.h|<file scope>|nested_dcfs_namespace|1
-tools/commit_subjects.cc|<file scope>|nested_dcfs_namespace|1
-tools/commit_subjects.h|<file scope>|nested_dcfs_namespace|1
 tools/commit_subjects_test.cc|<file scope>|nested_dcfs_namespace|1
 tools/environment.cc|<file scope>|nested_dcfs_namespace|1
 tools/environment.h|<file scope>|nested_dcfs_namespace|1
-tools/gate_child.cc|<file scope>|nested_dcfs_namespace|1
-tools/gate_child.h|<file scope>|nested_dcfs_namespace|1
-tools/gate_child_test.cc|<file scope>|nested_dcfs_namespace|1
-tools/gate_trace_validate.cc|<file scope>|nested_dcfs_namespace|1
-tools/gate_trace_validate.h|<file scope>|nested_dcfs_namespace|1
-tools/gate_trace_validate_test.cc|<file scope>|nested_dcfs_namespace|1
-tools/gated_files.cc|CheckRange|const_local_value|1
-tools/gated_files.cc|<file scope>|nested_dcfs_namespace|1
-tools/gated_files.h|<file scope>|nested_dcfs_namespace|1
-tools/gated_files_cli.cc|<file scope>|nested_dcfs_namespace|1
-tools/gated_files_cli.h|<file scope>|nested_dcfs_namespace|1
+tools/gated_files.cc|CheckGatedFilesRange|const_local_value|1
 tools/gated_files_main.cc|main|const_local_value|2
 tools/gated_files_test.cc|HistoryRunner|const_local_value|2
 tools/gated_files_test.cc|ParseFixture|const_local_value|1
 tools/gated_files_test.cc|ReadRange|const_local_value|1
 tools/gated_files_test.cc|Run|const_local_value|2
 tools/gated_files_test.cc|TEST|const_local_value|5
-tools/gated_files_test.cc|<file scope>|nested_dcfs_namespace|1
-tools/history_gate.cc|<file scope>|nested_dcfs_namespace|1
-tools/history_gate.h|<file scope>|nested_dcfs_namespace|1
-tools/history_gate_fixtures.cc|<file scope>|nested_dcfs_namespace|1
-tools/history_gate_fixtures.h|<file scope>|nested_dcfs_namespace|1
 tools/history_gate_test.cc|<file scope>|nested_dcfs_namespace|1
 tools/host_sh_structure_test.cc|<file scope>|nested_dcfs_namespace|1
-tools/noisy_verdicts.cc|<file scope>|nested_dcfs_namespace|1
-tools/noisy_verdicts.h|<file scope>|nested_dcfs_namespace|1
-tools/noisy_verdicts_test.cc|<file scope>|nested_dcfs_namespace|1
 tools/process_runner.cc|<file scope>|nested_dcfs_namespace|1
 tools/process_runner.h|<file scope>|nested_dcfs_namespace|1
 tools/process_runner_test.cc|RunSh|const_local_value|1
@@ -875,16 +851,3 @@ tools/toolchain_hermetic_test.cc|<file scope>|nested_dcfs_namespace|1
 tools/toolchain_libs_declared_test.cc|<file scope>|nested_dcfs_namespace|1
 tools/tree_files_test.cc|<file scope>|nested_dcfs_namespace|1
 tools/trim_disk_cache_test.cc|<file scope>|nested_dcfs_namespace|1
-tools/verdict_lines.cc|<file scope>|nested_dcfs_namespace|1
-tools/verdict_lines.h|<file scope>|nested_dcfs_namespace|1
-tools/verdict_lines_test.cc|<file scope>|nested_dcfs_namespace|1
-tools/weakens.cc|<file scope>|nested_dcfs_namespace|1
-tools/weakens.h|<file scope>|nested_dcfs_namespace|1
-tools/weakens_build.cc|<file scope>|nested_dcfs_namespace|1
-tools/weakens_build.h|<file scope>|nested_dcfs_namespace|1
-tools/weakens_lists.cc|<file scope>|nested_dcfs_namespace|1
-tools/weakens_lists.h|<file scope>|nested_dcfs_namespace|1
-tools/weakens_main_test.cc|<file scope>|nested_dcfs_namespace|1
-tools/weakens_skips.cc|<file scope>|nested_dcfs_namespace|1
-tools/weakens_skips.h|<file scope>|nested_dcfs_namespace|1
-tools/weakens_test.cc|<file scope>|nested_dcfs_namespace|1

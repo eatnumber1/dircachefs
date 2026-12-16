@@ -14,7 +14,7 @@
 #include "absl/strings/str_cat.h"
 #include "tools/weakens.h"
 
-namespace dcfs::weakens {
+namespace dcfs {
 namespace {
 
 // The attributes that hold a skip list, a dict from the name of a check to
@@ -448,11 +448,11 @@ Sites ReadSites(std::string_view contents) {
   return sites;
 }
 
-Finding Loosening(const FileDiff &file, const Site &site,
-                  std::string_view check, const Skip *was, const Skip *is,
-                  std::string_view rule) {
-  return Finding{
-      .kind = FindingKind::kLoosened,
+WeakensFinding Loosening(const FileDiff &file, const Site &site,
+                         std::string_view check, const Skip *was,
+                         const Skip *is, std::string_view rule) {
+  return WeakensFinding{
+      .kind = WeakensFindingKind::kLoosened,
       .name = absl::StrCat(site.target, " ", site.attribute, "[", check, "]"),
       .file = file.path,
       .line = is == nullptr ? site.line : is->line,
@@ -463,23 +463,23 @@ Finding Loosening(const FileDiff &file, const Site &site,
 
 // The finding of a skip list that cannot be read, when it is new or changed.
 void CompareUnreadable(const FileDiff &file, const Site &is, const Site *before,
-                       std::vector<Finding> &findings) {
+                       std::vector<WeakensFinding> &findings) {
   if (before != nullptr && !before->readable && before->text == is.text) return;
   findings.push_back(
-      Finding{.kind = FindingKind::kLoosened,
-              .name = absl::StrCat("cannot read the skip list of ", is.target,
-                                   " (", is.attribute, ")"),
-              .file = file.path,
-              .line = is.line,
-              .old_text = before == nullptr ? "" : before->text,
-              .new_text = is.text,
-              .rule = std::string(kUnreadableRule)});
+      WeakensFinding{.kind = WeakensFindingKind::kLoosened,
+                     .name = absl::StrCat("cannot read the skip list of ",
+                                          is.target, " (", is.attribute, ")"),
+                     .file = file.path,
+                     .line = is.line,
+                     .old_text = before == nullptr ? "" : before->text,
+                     .new_text = is.text,
+                     .rule = std::string(kUnreadableRule)});
 }
 
 // The loosenings of a site of the new file, set against the site of the same
 // target and attribute in the old file (none when it is new).
 void CompareSite(const FileDiff &file, const Site &is, const Site *before,
-                 std::vector<Finding> &findings) {
+                 std::vector<WeakensFinding> &findings) {
   if (!is.readable) {
     CompareUnreadable(file, is, before, findings);
     return;
@@ -505,8 +505,8 @@ bool IsSkipFile(std::string_view path) {
   return base == "BUILD.bazel" || base.ends_with(".bzl");
 }
 
-std::vector<Finding> SkipFindings(const FileDiff &file) {
-  std::vector<Finding> findings;
+std::vector<WeakensFinding> SkipFindings(const FileDiff &file) {
+  std::vector<WeakensFinding> findings;
   Sites was = ReadSites(file.old_contents);
   for (const auto &[key, is] : ReadSites(file.new_contents)) {
     auto at = was.find(key);
@@ -523,4 +523,4 @@ int UnreadableSkipLists(std::string_view contents) {
   return count;
 }
 
-}  // namespace dcfs::weakens
+}  // namespace dcfs

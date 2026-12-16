@@ -16,7 +16,7 @@
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
 
-namespace dcfs::noisy_verdicts {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -53,7 +53,8 @@ class NoisyVerdictsTest : public ::testing::Test {
   }
 
   std::vector<std::string> Problems() {
-    absl::StatusOr<std::vector<std::string>> problems = Compare(logs_);
+    absl::StatusOr<std::vector<std::string>> problems =
+        CompareNoisyVerdicts(logs_);
     EXPECT_THAT(problems, IsOk());
     return problems.ok() ? *problems : std::vector<std::string>{};
   }
@@ -208,16 +209,16 @@ TEST_F(NoisyVerdictsTest, ALogThatCannotBeReadIsAnError) {
   ASSERT_THAT(
       WriteFile(absl::StrCat(logs_, "/tools/a_test/run_3_of_3/other"), "x"),
       IsOk());
-  EXPECT_THAT(Compare(logs_), Not(IsOk()));
+  EXPECT_THAT(CompareNoisyVerdicts(logs_), Not(IsOk()));
 }
 
 TEST(NoisyVerdictsLines, TheVerdictLinesAreSortedAndTheRestIsDropped) {
   EXPECT_THAT(
-      VerdictLines("noise\nTEST b PASS\nnot ok 3 - x\nTEST a SKIP\n"
-                   "ok 1 - y\nPASS: foo\nFAIL: bar\n"
-                   "trace_validate.sh: 12 valid\n"
-                   "run-qemu.sh: the guest's kernel oops is expected\n"
-                   "[  FAILED  ] S.C\n"),
+      NoisyVerdictLines("noise\nTEST b PASS\nnot ok 3 - x\nTEST a SKIP\n"
+                        "ok 1 - y\nPASS: foo\nFAIL: bar\n"
+                        "trace_validate.sh: 12 valid\n"
+                        "run-qemu.sh: the guest's kernel oops is expected\n"
+                        "[  FAILED  ] S.C\n"),
       ElementsAre("FAIL: bar", "PASS: foo", "TEST a SKIP", "TEST b PASS",
                   "[  FAILED  ] S.C", "not ok 3 - x", "ok 1 - y",
                   "run-qemu.sh: the guest's kernel oops is expected",
@@ -266,4 +267,4 @@ TEST(NoisyJob, NoisyShRunsTheCheckAndFailsTheJobOnADifference) {
 }
 
 }  // namespace
-}  // namespace dcfs::noisy_verdicts
+}  // namespace dcfs

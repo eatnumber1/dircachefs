@@ -14,7 +14,7 @@
 
 #include "tools/weakens.h"
 
-namespace dcfs::weakens {
+namespace dcfs {
 
 // Whether `path` is a BUILD.bazel or .bzl file, where a skip list may be.
 bool IsSkipFile(std::string_view path);
@@ -23,12 +23,12 @@ bool IsSkipFile(std::string_view path);
 // findings), from its `old_contents` and `new_contents`: `name` is the
 // target, the attribute and the check, `new_text` the check's reason, `rule`
 // what it breaks.
-std::vector<Finding> SkipFindings(const FileDiff &file);
+std::vector<WeakensFinding> SkipFindings(const FileDiff &file);
 
 // The number of skip lists in `contents` that the reader cannot read
 // statically (a dict built by a comprehension, a variable or a call).
 int UnreadableSkipLists(std::string_view contents);
 
-}  // namespace dcfs::weakens
+}  // namespace dcfs
 
 #endif  // DCFS_TOOLS_WEAKENS_SKIPS_H_

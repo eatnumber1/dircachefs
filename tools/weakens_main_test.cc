@@ -22,7 +22,7 @@
 #include "tools/command_runner.h"
 #include "tools/process_runner.h"
 
-namespace dcfs::weakens {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -224,14 +224,14 @@ TEST_F(MainTest, AFailingGitIsNoVerdictNeverAPass) {
 }
 
 }  // namespace
-}  // namespace dcfs::weakens
+}  // namespace dcfs
 
 // The fake git shares the test executable so the guest needs no interpreter.
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc escapes.
 int main(int argc, char **argv) {
   std::vector<std::string> args(argv, argv + argc);
   if (args.front() == "git") {
-    absl::Status result = dcfs::weakens::FakeGit(args[1]);
+    absl::Status result = dcfs::FakeGit(args[1]);
     if (!result.ok()) {
       absl::FPrintF(stderr, "%s\n", result.ToString());
       return 1;

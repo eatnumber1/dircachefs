@@ -31,7 +31,7 @@
 #include "tools/command_runner.h"
 #include "tools/gated_files_cli.h"
 
-namespace dcfs::gated_files {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -135,20 +135,21 @@ Commit Touching(std::string path, std::string message = "a commit") {
   return {.message = std::move(message), .files = {std::move(path)}};
 }
 
-absl::StatusOr<Report> CheckOf(const History &history) {
+absl::StatusOr<GatedFilesReport> CheckOf(const History &history) {
   HistoryRunner runner(history);
-  return CheckRange(runner, {.first = "FIRST", .last = "LAST"});
+  return CheckGatedFilesRange(runner, {.first = "FIRST", .last = "LAST"});
 }
 
 // ---- the check ----------------------------------------------------------
 
 TEST(CheckTest, ARangeThatTouchesNoGatedFileIsAccepted) {
   ASSERT_OK_AND_ASSIGN(
-      Report report,
+      GatedFilesReport report,
       CheckOf({.commits = {Touching("dcfs/a.cc"), Touching("dcfs/b.cc")}}));
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(report.reasons, IsEmpty());
-  EXPECT_THAT(FormatReport(report), HasSubstr("gated-files: ACCEPTED"));
+  EXPECT_THAT(FormatGatedFilesReport(report),
+              HasSubstr("gated-files: ACCEPTED"));
 }
 
 TEST(CheckTest, AFirstCommitThatIsNotAnAncestorIsNoVerdict) {
@@ -177,7 +178,7 @@ constexpr char kRunCited[] =
 
 TEST(BaselineTest, ALoweredValueIsRefusedEvenWhenARunIsCited) {
   ASSERT_OK_AND_ASSIGN(
-      Report report,
+      GatedFilesReport report,
       CheckOf(BaselineChange("lines 97.20\nbranches 83.97\n",
                              "a commit\n\n"
                              "Coverage-run: lines 97.20 branches 83.97 "
@@ -191,7 +192,7 @@ TEST(BaselineTest, ALoweredValueIsRefusedEvenWhenARunIsCited) {
 
 TEST(BaselineTest, OneValueLoweredWhileTheOtherRisesIsRefused) {
   ASSERT_OK_AND_ASSIGN(
-      Report report,
+      GatedFilesReport report,
       CheckOf(BaselineChange("lines 97.31\nbranches 83.90\n",
                              "a commit\n\n"
                              "Coverage-run: lines 97.31 branches 83.90 "
@@ -202,7 +203,8 @@ TEST(BaselineTest, OneValueLoweredWhileTheOtherRisesIsRefused) {
 
 TEST(BaselineTest, AnUnmeasuredRaiseIsRefused) {
   ASSERT_OK_AND_ASSIGN(
-      Report report, CheckOf(BaselineChange("lines 97.31\nbranches 84.05\n")));
+      GatedFilesReport report,
+      CheckOf(BaselineChange("lines 97.31\nbranches 84.05\n")));
   EXPECT_FALSE(report.Accepted());
   ASSERT_THAT(report.reasons, SizeIs(1));
   EXPECT_THAT(report.reasons[0], HasSubstr(kBaseline));
@@ -211,42 +213,42 @@ TEST(BaselineTest, AnUnmeasuredRaiseIsRefused) {
 
 TEST(BaselineTest, ARaiseThatDiffersFromTheCitedRunIsRefused) {
   ASSERT_OK_AND_ASSIGN(
-      Report report,
+      GatedFilesReport report,
       CheckOf(BaselineChange("lines 97.40\nbranches 84.05\n", kRunCited)));
   EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("no Coverage-run line")));
 }
 
 TEST(BaselineTest, AMeasuredRaiseIsAccepted) {
   ASSERT_OK_AND_ASSIGN(
-      Report report,
+      GatedFilesReport report,
       CheckOf(BaselineChange("lines 97.31\nbranches 84.05\n", kRunCited)));
-  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
-  EXPECT_THAT(FormatReport(report),
+  EXPECT_TRUE(report.Accepted()) << FormatGatedFilesReport(report);
+  EXPECT_THAT(FormatGatedFilesReport(report),
               HasSubstr("coverage-baseline: lines 97.27 -> 97.31, "
                         "branches 83.97 -> 84.05, run (CI run 18342) in c0"));
 }
 
 TEST(BaselineTest, ARaiseOfOneValueNeedsOnlyThatValueToMatchTheRun) {
   ASSERT_OK_AND_ASSIGN(
-      Report report,
+      GatedFilesReport report,
       CheckOf(BaselineChange("lines 97.31\nbranches 83.97\n", kRunCited)));
-  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_TRUE(report.Accepted()) << FormatGatedFilesReport(report);
 }
 
 TEST(BaselineTest, ABranchesOnlyRaiseNeedsOnlyBranchesToMatchTheRun) {
   ASSERT_OK_AND_ASSIGN(
-      Report report,
+      GatedFilesReport report,
       CheckOf(BaselineChange("lines 97.27\nbranches 84.05\n", kRunCited)));
-  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_TRUE(report.Accepted()) << FormatGatedFilesReport(report);
   EXPECT_THAT(report.baseline,
               Optional(Field(&BaselineChange::after,
-                             AllOf(Field(&Coverage::lines, 9727),
-                                   Field(&Coverage::branches, 8405)))));
+                             AllOf(Field(&BaselineCoverage::lines, 9727),
+                                   Field(&BaselineCoverage::branches, 8405)))));
 }
 
 TEST(BaselineTest, MatchingLinesDoNotExcuseMismatchedBranchesInTheRun) {
   ASSERT_OK_AND_ASSIGN(
-      Report report,
+      GatedFilesReport report,
       CheckOf(BaselineChange("lines 97.31\nbranches 84.06\n", kRunCited)));
   EXPECT_FALSE(report.Accepted());
   EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("no Coverage-run line")));
@@ -255,35 +257,37 @@ TEST(BaselineTest, MatchingLinesDoNotExcuseMismatchedBranchesInTheRun) {
 
 TEST(BaselineTest, TheCitedRunMayBeInAnyCommitOfTheRange) {
   ASSERT_OK_AND_ASSIGN(
-      Report report,
+      GatedFilesReport report,
       CheckOf(
           {.commits = {Touching(kBaseline), Touching("dcfs/a.cc", kRunCited)},
            .baseline_before = kOldBaseline,
            .baseline_after = "lines 97.31\nbranches 84.05\n"}));
-  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
-  EXPECT_THAT(FormatReport(report), HasSubstr("in c1"));
+  EXPECT_TRUE(report.Accepted()) << FormatGatedFilesReport(report);
+  EXPECT_THAT(FormatGatedFilesReport(report), HasSubstr("in c1"));
 }
 
 TEST(BaselineTest, TheValuesAreComparedAcrossTheRangeNotCommitByCommit) {
   // The first commit lowers the baseline and the second raises it above where
   // it was: only the range's net change counts.
   ASSERT_OK_AND_ASSIGN(
-      Report report,
+      GatedFilesReport report,
       CheckOf({.commits = {Touching(kBaseline), Touching(kBaseline, kRunCited)},
                .baseline_before = kOldBaseline,
                .baseline_after = "lines 97.31\nbranches 84.05\n"}));
-  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+  EXPECT_TRUE(report.Accepted()) << FormatGatedFilesReport(report);
 }
 
 TEST(BaselineTest, AChangeThatKeepsTheValuesNeedsNoRun) {
   ASSERT_OK_AND_ASSIGN(
-      Report report, CheckOf(BaselineChange("branches 83.97\nlines 97.27\n")));
-  EXPECT_TRUE(report.Accepted()) << FormatReport(report);
+      GatedFilesReport report,
+      CheckOf(BaselineChange("branches 83.97\nlines 97.27\n")));
+  EXPECT_TRUE(report.Accepted()) << FormatGatedFilesReport(report);
 }
 
 TEST(BaselineTest, ARangeThatDoesNotTouchTheBaselineDoesNotReadIt) {
   HistoryRunner runner({.commits = {Touching("dcfs/a.cc")}});
-  ASSERT_THAT(CheckRange(runner, {.first = "FIRST", .last = "LAST"}), IsOk());
+  ASSERT_THAT(CheckGatedFilesRange(runner, {.first = "FIRST", .last = "LAST"}),
+              IsOk());
   EXPECT_THAT(runner.calls,
               Not(Contains(HasSubstr(absl::StrCat(":", kBaseline)))));
 }
@@ -302,7 +306,7 @@ TEST(BaselineTest, ABaselineThatIsNotOfTheFormIsRefused) {
            "lines 97.31 extra\nbranches 84.05\n",
            "",
        }) {
-    ASSERT_OK_AND_ASSIGN(Report report,
+    ASSERT_OK_AND_ASSIGN(GatedFilesReport report,
                          CheckOf(BaselineChange(std::string(bad), kRunCited)));
     EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("is not of the form")))
         << bad;
@@ -312,7 +316,7 @@ TEST(BaselineTest, ABaselineThatIsNotOfTheFormIsRefused) {
 TEST(BaselineTest, ADeletedBaselineIsRefused) {
   History history = BaselineChange("");
   history.baseline_after = std::nullopt;
-  ASSERT_OK_AND_ASSIGN(Report report, CheckOf(history));
+  ASSERT_OK_AND_ASSIGN(GatedFilesReport report, CheckOf(history));
   EXPECT_THAT(report.reasons, ElementsAre(HasSubstr("cannot be read at c0")));
 }
 
@@ -335,9 +339,10 @@ TEST(BaselineTest, FailureToStartEitherBaselineReadIsNoVerdict) {
     HistoryRunner runner(
         BaselineChange("lines 97.31\nbranches 84.05\n", kRunCited));
     runner.Fail(absl::StrCat("git show ", revision, ":", kBaseline));
-    EXPECT_THAT(CheckRange(runner, {.first = "FIRST", .last = "LAST"}),
-                StatusIs(absl::StatusCode::kUnavailable,
-                         HasSubstr("git could not start")))
+    EXPECT_THAT(
+        CheckGatedFilesRange(runner, {.first = "FIRST", .last = "LAST"}),
+        StatusIs(absl::StatusCode::kUnavailable,
+                 HasSubstr("git could not start")))
         << revision;
     if (revision == "c0^") {
       EXPECT_THAT(runner.calls,
@@ -353,17 +358,19 @@ TEST(CheckTest, FailureToReadACommitIsNoVerdictAndStopsTheRange) {
     HistoryRunner runner(
         {.commits = {Touching("dcfs/a.cc"), Touching("dcfs/b.cc")}});
     runner.Fail(std::string(command));
-    EXPECT_THAT(CheckRange(runner, {.first = "FIRST", .last = "LAST"}),
-                StatusIs(absl::StatusCode::kUnavailable,
-                         HasSubstr("git could not start")))
+    EXPECT_THAT(
+        CheckGatedFilesRange(runner, {.first = "FIRST", .last = "LAST"}),
+        StatusIs(absl::StatusCode::kUnavailable,
+                 HasSubstr("git could not start")))
         << command;
     EXPECT_THAT(runner.calls, Not(Contains(HasSubstr("--root -m c1"))));
   }
 }
 
 TEST(ParseBaselineTest, TheLongestAcceptedFigureFitsExactlyInHundredths) {
-  ASSERT_OK_AND_ASSIGN(Coverage coverage,
-                       ParseBaseline("lines 99999.99\nbranches 0.00\n"));
+  ASSERT_OK_AND_ASSIGN(
+      BaselineCoverage coverage,
+      ParseCoverageBaseline("lines 99999.99\nbranches 0.00\n"));
   EXPECT_EQ(coverage.lines, 9999999);
   EXPECT_EQ(coverage.branches, 0);
 }
@@ -381,7 +388,7 @@ TEST(BaselineTest, AMalformedCoverageRunLineRefusesEvenWhenAnotherLineIsGood) {
            "Coverage-run:",
        }) {
     ASSERT_OK_AND_ASSIGN(
-        Report report,
+        GatedFilesReport report,
         CheckOf(BaselineChange("lines 97.31\nbranches 84.05\n",
                                absl::StrCat(kRunCited, bad, "\n"))));
     EXPECT_FALSE(report.Accepted()) << bad;
@@ -394,7 +401,7 @@ TEST(BaselineTest, AMalformedCoverageRunLineRefusesEvenWhenAnotherLineIsGood) {
 
 TEST(BaselineTest, OnlyALineThatStartsWithTheKeywordCitesARun) {
   ASSERT_OK_AND_ASSIGN(
-      Report report,
+      GatedFilesReport report,
       CheckOf(BaselineChange(
           "lines 97.31\nbranches 84.05\n",
           "a commit\n\n"
@@ -406,7 +413,8 @@ TEST(BaselineTest, OnlyALineThatStartsWithTheKeywordCitesARun) {
 
 TEST(BaselineTest, TheCommandRefusesALoweredBaselineWithExitThree) {
   HistoryRunner runner(BaselineChange("lines 97.20\nbranches 83.97\n"));
-  ToolResult result = RunTool({.first = "FIRST", .last = "LAST"}, runner);
+  GatedFilesToolResult result =
+      RunGatedFilesTool({.first = "FIRST", .last = "LAST"}, runner);
   EXPECT_EQ(result.exit_code, 3);
   EXPECT_THAT(result.out, HasSubstr("lowers the baseline"));
 }
@@ -414,7 +422,8 @@ TEST(BaselineTest, TheCommandRefusesALoweredBaselineWithExitThree) {
 TEST(BaselineTest, TheCommandAcceptsAMeasuredRaise) {
   HistoryRunner runner(
       BaselineChange("lines 97.31\nbranches 84.05\n", kRunCited));
-  ToolResult result = RunTool({.first = "FIRST", .last = "LAST"}, runner);
+  GatedFilesToolResult result =
+      RunGatedFilesTool({.first = "FIRST", .last = "LAST"}, runner);
   EXPECT_EQ(result.exit_code, 0) << result.out;
   EXPECT_THAT(result.out, HasSubstr("gated-files: ACCEPTED"));
 }
@@ -536,8 +545,8 @@ TEST(FixturesTest, EveryScriptedHistoryGetsItsVerdict) {
     ASSERT_OK_AND_ASSIGN(std::string text,
                          ReadFileToString(absl::StrCat(kFixtures, "/", name)));
     ASSERT_OK_AND_ASSIGN(Fixture fixture, ParseFixture(name, text));
-    ASSERT_OK_AND_ASSIGN(Report report, CheckOf(fixture.history));
-    const std::string text_report = FormatReport(report);
+    ASSERT_OK_AND_ASSIGN(GatedFilesReport report, CheckOf(fixture.history));
+    const std::string text_report = FormatGatedFilesReport(report);
     EXPECT_EQ(report.Accepted(), !fixture.expect_refused) << name << "\n"
                                                           << text_report;
     for (const std::string &reason : fixture.reasons) {
@@ -558,7 +567,8 @@ History Slice(std::string path) {
 
 TEST(RunToolTest, AnAcceptedRangeExitsZeroAndPrintsTheReport) {
   HistoryRunner runner(Slice("dcfs/a.cc"));
-  const ToolResult result = RunTool({.first = "FIRST", .last = "LAST"}, runner);
+  const GatedFilesToolResult result =
+      RunGatedFilesTool({.first = "FIRST", .last = "LAST"}, runner);
   EXPECT_EQ(result.exit_code, 0);
   EXPECT_THAT(result.out, HasSubstr("gated-files: ACCEPTED"));
   EXPECT_THAT(result.err, IsEmpty());
@@ -568,7 +578,8 @@ TEST(RunToolTest, ACheckThatCannotBeMadeExitsTwoAndSaysWhy) {
   HistoryRunner runner({.commits = {Touching(kBaseline)},
                         .baseline_before = std::nullopt,
                         .baseline_after = kOldBaseline});
-  const ToolResult result = RunTool({.first = "FIRST", .last = "LAST"}, runner);
+  const GatedFilesToolResult result =
+      RunGatedFilesTool({.first = "FIRST", .last = "LAST"}, runner);
   EXPECT_EQ(result.exit_code, 2);
   EXPECT_THAT(result.err, HasSubstr(kBaseline));
   EXPECT_THAT(result.out, IsEmpty());
@@ -576,7 +587,8 @@ TEST(RunToolTest, ACheckThatCannotBeMadeExitsTwoAndSaysWhy) {
 
 TEST(RunToolTest, MissingRevisionsAreAUsageErrorBeforeAnyCommandRuns) {
   HistoryRunner runner(Slice("dcfs/a.cc"));
-  const ToolResult result = RunTool({.first = "FIRST"}, runner);
+  const GatedFilesToolResult result =
+      RunGatedFilesTool({.first = "FIRST"}, runner);
   EXPECT_EQ(result.exit_code, 2);
   EXPECT_THAT(result.err, HasSubstr("usage: gated_files_tool --first=REV"));
   EXPECT_THAT(runner.calls, IsEmpty());
@@ -598,10 +610,10 @@ TEST(RunToolTest, WorkspaceIsTheDirectoryTheCommandsRunIn) {
     }
     std::string cwd;
   } runner(Slice("dcfs/a.cc"));
-  EXPECT_EQ(
-      RunTool({.first = "FIRST", .last = "LAST", .workspace = dir}, runner)
-          .exit_code,
-      0);
+  EXPECT_EQ(RunGatedFilesTool(
+                {.first = "FIRST", .last = "LAST", .workspace = dir}, runner)
+                .exit_code,
+            0);
   EXPECT_EQ(runner.cwd, real);
   EXPECT_THAT(syscalls::chdir("/"), IsOk());
   RemoveAll(dir);
@@ -609,7 +621,7 @@ TEST(RunToolTest, WorkspaceIsTheDirectoryTheCommandsRunIn) {
 
 TEST(RunToolTest, AWorkspaceThatCannotBeEnteredExitsTwoWithoutRunning) {
   HistoryRunner runner(Slice("dcfs/a.cc"));
-  const ToolResult result = RunTool(
+  const GatedFilesToolResult result = RunGatedFilesTool(
       {.first = "FIRST", .last = "LAST", .workspace = "/nonexistent-workspace"},
       runner);
   EXPECT_EQ(result.exit_code, 2);
@@ -618,4 +630,4 @@ TEST(RunToolTest, AWorkspaceThatCannotBeEnteredExitsTwoWithoutRunning) {
 }
 
 }  // namespace
-}  // namespace dcfs::gated_files
+}  // namespace dcfs

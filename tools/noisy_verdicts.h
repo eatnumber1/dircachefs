@@ -16,7 +16,7 @@
 
 #include "absl/status/statusor.h"
 
-namespace dcfs::noisy_verdicts {
+namespace dcfs {
 
 // The verdict lines of `log`, sorted (so the order the tests of one target
 // finished in does not matter, and a line that repeats counts as often as it
@@ -25,14 +25,15 @@ namespace dcfs::noisy_verdicts {
 // ALL-TESTS-PASSED and the expected-oops line. What differs between runs of
 // a correct test is removed: colour, durations, I/O counts, `(see ...)`,
 // pressure figures and ` [load-starved]`.
-std::vector<std::string> VerdictLines(std::string_view log);
+std::vector<std::string> NoisyVerdictLines(std::string_view log);
 
 // One problem per target (per shard of a sharded one) under `testlogs`,
 // with two runs or more, whose runs' verdict lines differ: its label, and
 // for each run the lines the other runs did not all have. Empty if every
 // target agrees with itself. An error if a log cannot be read.
-absl::StatusOr<std::vector<std::string>> Compare(std::string_view testlogs);
+absl::StatusOr<std::vector<std::string>> CompareNoisyVerdicts(
+    std::string_view testlogs);
 
-}  // namespace dcfs::noisy_verdicts
+}  // namespace dcfs
 
 #endif  // DCFS_TOOLS_NOISY_VERDICTS_H_

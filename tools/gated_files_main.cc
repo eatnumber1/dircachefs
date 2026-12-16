@@ -50,22 +50,21 @@ std::string Env(char **envp, std::string_view name) {
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv, char **envp) {
-  absl::SetProgramUsageMessage(dcfs::gated_files::kUsage);
+  absl::SetProgramUsageMessage(dcfs::kGatedFilesUsage);
   const std::vector<char *> rest = absl::ParseCommandLine(argc, argv);
   if (rest.size() > 1) {
-    absl::FPrintF(stderr, "%s", dcfs::gated_files::kUsage);
+    absl::FPrintF(stderr, "%s", dcfs::kGatedFilesUsage);
     return 2;
   }
-  dcfs::gated_files::ToolArgs args = {
-      .first = absl::GetFlag(FLAGS_first),
-      .last = absl::GetFlag(FLAGS_last),
-      .workspace = absl::GetFlag(FLAGS_workspace)};
+  dcfs::GatedFilesToolArgs args = {.first = absl::GetFlag(FLAGS_first),
+                                   .last = absl::GetFlag(FLAGS_last),
+                                   .workspace = absl::GetFlag(FLAGS_workspace)};
   if (args.workspace.empty()) {
     args.workspace = Env(envp, "BUILD_WORKSPACE_DIRECTORY");
   }
   dcfs::command::ProcessRunner runner(Env(envp, "PATH"));
-  const dcfs::gated_files::ToolResult result =
-      dcfs::gated_files::RunTool(args, runner);
+  const dcfs::GatedFilesToolResult result =
+      dcfs::RunGatedFilesTool(args, runner);
   absl::PrintF("%s", result.out);
   absl::FPrintF(stderr, "%s", result.err);
   return result.exit_code;

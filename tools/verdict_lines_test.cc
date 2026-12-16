@@ -8,7 +8,7 @@
 
 #include "gtest/gtest.h"
 
-namespace dcfs::verdict_lines {
+namespace dcfs {
 namespace {
 
 TEST(VerdictLines, EachFailurePatternIsAFailureAndAVerdict) {
@@ -24,8 +24,9 @@ TEST(VerdictLines, EachFailurePatternIsAFailureAndAVerdict) {
            "trace_validate.sh: rejected: step 3",
            "run-qemu.sh: ERROR: the guest kernel logged a failure",
        }) {
-    EXPECT_TRUE(IsFailure(line)) << line;
-    EXPECT_TRUE(IsVerdict(line) || line.find("ERROR:") != line.npos) << line;
+    EXPECT_TRUE(IsFailureLine(line)) << line;
+    EXPECT_TRUE(IsVerdictLine(line) || line.find("ERROR:") != line.npos)
+        << line;
   }
 }
 
@@ -40,8 +41,8 @@ TEST(VerdictLines, APassingVerdictIsNoFailure) {
            "trace_validate.sh: 12 valid",
            "ALL-TESTS-PASSED",
        }) {
-    EXPECT_TRUE(IsVerdict(line)) << line;
-    EXPECT_FALSE(IsFailure(line)) << line;
+    EXPECT_TRUE(IsVerdictLine(line)) << line;
+    EXPECT_FALSE(IsFailureLine(line)) << line;
   }
 }
 
@@ -49,17 +50,17 @@ TEST(VerdictLines, AnOrdinaryLineIsNeither) {
   for (std::string_view line :
        {"mounting the volume", "the test did not FAIL: it printed TEST x",
         " TEST a FAIL", ""}) {
-    EXPECT_FALSE(IsVerdict(line)) << line;
-    EXPECT_FALSE(IsFailure(line)) << line;
+    EXPECT_FALSE(IsVerdictLine(line)) << line;
+    EXPECT_FALSE(IsFailureLine(line)) << line;
   }
 }
 
 TEST(VerdictLines, ColourIsRemovedBeforeALineIsRead) {
   std::string_view coloured = "\x1b[31;1mTEST generic/001 FAIL\x1b[0m";
-  EXPECT_FALSE(IsFailure(coloured));
-  EXPECT_EQ(WithoutColour(coloured), "TEST generic/001 FAIL");
-  EXPECT_TRUE(IsFailure(WithoutColour(coloured)));
+  EXPECT_FALSE(IsFailureLine(coloured));
+  EXPECT_EQ(LineWithoutColour(coloured), "TEST generic/001 FAIL");
+  EXPECT_TRUE(IsFailureLine(LineWithoutColour(coloured)));
 }
 
 }  // namespace
-}  // namespace dcfs::verdict_lines
+}  // namespace dcfs

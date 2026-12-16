@@ -18,7 +18,7 @@
 #include "dcfs/testonly/files.h"
 #include "tools/verdict_lines.h"
 
-namespace dcfs::noisy_verdicts {
+namespace dcfs {
 namespace {
 
 // At most this many differing lines are printed per run.
@@ -68,7 +68,7 @@ bool ParseRunDirectory(const std::string &name, std::string *shard,
 absl::StatusOr<std::vector<std::string>> LinesOf(const std::string &log) {
   absl::StatusOr<std::string> text = ReadFileToString(log);
   if (!text.ok()) return text.status();
-  return VerdictLines(*text);
+  return NoisyVerdictLines(*text);
 }
 
 // The lines of `lines` that `common` does not account for (a multiset
@@ -144,18 +144,19 @@ absl::StatusOr<RunGroups> Groups(std::string_view root) {
 
 }  // namespace
 
-std::vector<std::string> VerdictLines(std::string_view log) {
+std::vector<std::string> NoisyVerdictLines(std::string_view log) {
   std::vector<std::string> out;
   for (std::string_view raw : absl::StrSplit(log, '\n')) {
-    std::string line = Without(verdict_lines::WithoutColour(raw), kLoadStarved);
-    if (!verdict_lines::IsVerdict(line)) continue;
+    std::string line = Without(LineWithoutColour(raw), kLoadStarved);
+    if (!IsVerdictLine(line)) continue;
     out.push_back(std::regex_replace(line, Varying(), "<t>"));
   }
   absl::c_sort(out);
   return out;
 }
 
-absl::StatusOr<std::vector<std::string>> Compare(std::string_view testlogs) {
+absl::StatusOr<std::vector<std::string>> CompareNoisyVerdicts(
+    std::string_view testlogs) {
   absl::StatusOr<RunGroups> groups = Groups(testlogs);
   if (!groups.ok()) return groups.status();
   std::vector<std::string> problems;
@@ -171,4 +172,4 @@ absl::StatusOr<std::vector<std::string>> Compare(std::string_view testlogs) {
   return problems;
 }
 
-}  // namespace dcfs::noisy_verdicts
+}  // namespace dcfs

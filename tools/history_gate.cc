@@ -20,7 +20,7 @@
 #include "tools/command_runner.h"
 #include "tools/verdict_lines.h"
 
-namespace dcfs::history_gate {
+namespace dcfs {
 namespace {
 
 // What a reason names: the tag, or a need of test/qemu/test_needs.txt (its
@@ -95,14 +95,14 @@ std::vector<std::string> DeferredRefusals(
   std::string_view shortened = commit.substr(0, command::kShortIdLength);
   for (const std::string &path : changed) {
     if (absl::StartsWith(path, "dcfs/")) {
-      return {absl::StrCat(shortened, ": ", kDeferred,
+      return {absl::StrCat(shortened, ": ", kLocalTestsDeferred,
                            ": covers only work that moves tests off this "
                            "machine, and this commit changes ",
                            path)};
     }
   }
   if (!NamesANeed(reason)) {
-    return {absl::StrCat(shortened, ": the reason of ", kDeferred,
+    return {absl::StrCat(shortened, ": the reason of ", kLocalTestsDeferred,
                          ": must name no-remote-exec or a need (",
                          absl::StrJoin(kNeeds, ", "), "): '", reason, "'")};
   }
@@ -113,7 +113,7 @@ std::vector<std::string> DeferredRefusals(
            absl::StartsWith(path, "third_party/linux/");
   });
   if (code && !qemu) {
-    return {absl::StrCat(shortened, ": ", kDeferred,
+    return {absl::StrCat(shortened, ": ", kLocalTestsDeferred,
                          ": needs a change under test/qemu or "
                          "third_party/linux")};
   }
@@ -154,12 +154,12 @@ std::vector<std::string> ReadRoots(std::string_view text) {
   return roots;
 }
 
-std::optional<Counts> ExecutedCounts(std::string_view output) {
-  std::optional<Counts> found;
+std::optional<GateCounts> ExecutedCounts(std::string_view output) {
+  std::optional<GateCounts> found;
   for (std::string_view line : Lines(output)) {
     // `Executed N out of M test(s)...`
     if (!absl::ConsumePrefix(&line, "Executed ")) continue;
-    Counts counts;
+    GateCounts counts;
     std::string_view run = line.substr(0, line.find(' '));
     if (!absl::SimpleAtoi(run, &counts.run)) continue;
     line.remove_prefix(run.size());
@@ -266,8 +266,8 @@ std::vector<std::string> FailingVerdicts(std::string_view target,
                                          std::string_view output) {
   std::vector<std::string> found;
   for (const std::string &raw : LogLines(target, output)) {
-    std::string line = verdict_lines::WithoutColour(raw);
-    if (verdict_lines::IsFailure(line) && !absl::c_linear_search(found, line)) {
+    std::string line = LineWithoutColour(raw);
+    if (IsFailureLine(line) && !absl::c_linear_search(found, line)) {
       found.push_back(std::move(line));
     }
   }
@@ -370,4 +370,4 @@ std::vector<std::string> SlowTests(const std::vector<std::string> &outputs) {
   return report;
 }
 
-}  // namespace dcfs::history_gate
+}  // namespace dcfs

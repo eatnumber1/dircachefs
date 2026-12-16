@@ -11,11 +11,11 @@
 #include <string_view>
 #include <vector>
 
-namespace dcfs::history_gate {
+namespace dcfs {
 
 // The trailer of a commit that moves tests off this machine
 // (`Local-tests-deferred: REASON`, russ, 2026-12-11).
-inline constexpr std::string_view kDeferred = "Local-tests-deferred";
+inline constexpr std::string_view kLocalTestsDeferred = "Local-tests-deferred";
 
 // Whether `path` is no code and no test: docs, the rows of the plan and the
 // ratchet lists. A deferred commit that changes only these needs no change
@@ -51,11 +51,11 @@ std::vector<std::string> ReadRoots(std::string_view text);
 
 // The Bazel summary line of the tests a run executed (`Executed 11 out of
 // 1453 tests: ...`) in `output`: {run, total}; nothing if it has none.
-struct Counts {
+struct GateCounts {
   int run = 0;
   int total = 0;
 };
-std::optional<Counts> ExecutedCounts(std::string_view output);
+std::optional<GateCounts> ExecutedCounts(std::string_view output);
 
 // The targets of `output` that Bazel reports FAILED or TIMEOUT in its summary
 // (`//x:y FAILED in 1.2s`).
@@ -91,6 +91,6 @@ bool IsShownLine(std::string_view line);
 // reported), as `LABEL SECONDS`, slowest first.
 std::vector<std::string> SlowTests(const std::vector<std::string> &outputs);
 
-}  // namespace dcfs::history_gate
+}  // namespace dcfs
 
 #endif  // DCFS_TOOLS_HISTORY_GATE_H_

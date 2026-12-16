@@ -5,7 +5,7 @@
 #include <string>
 #include <string_view>
 
-namespace dcfs::verdict_lines {
+namespace dcfs {
 namespace {
 
 // What counts as a verdict (the TEST/xfstests/gtest/TAP lines of the guest
@@ -37,16 +37,16 @@ const std::regex &Colour() {
 
 }  // namespace
 
-std::string WithoutColour(std::string_view line) {
+std::string LineWithoutColour(std::string_view line) {
   return std::regex_replace(std::string(line), Colour(), "");
 }
 
-bool IsVerdict(std::string_view line) {
+bool IsVerdictLine(std::string_view line) {
   return std::regex_search(std::string(line), Verdict());
 }
 
-bool IsFailure(std::string_view line) {
+bool IsFailureLine(std::string_view line) {
   return std::regex_search(std::string(line), Failure());
 }
 
-}  // namespace dcfs::verdict_lines
+}  // namespace dcfs

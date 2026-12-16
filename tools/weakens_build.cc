@@ -19,7 +19,7 @@
 #include "absl/strings/strip.h"
 #include "tools/weakens.h"
 
-namespace dcfs::weakens {
+namespace dcfs {
 namespace {
 
 // The rule: in a test rule, a removed element of `srcs` or `data` (a case or
@@ -226,8 +226,8 @@ bool Contains(const std::vector<std::string> &strings, std::string_view s) {
 // The literals of the lines of `file` with `marker`.
 std::vector<std::string> LiteralsOf(const FileDiff &file, char marker) {
   std::vector<std::string> all;
-  for (const Hunk &hunk : file.hunks) {
-    for (const HunkLine &line : hunk.lines) {
+  for (const DiffHunk &hunk : file.hunks) {
+    for (const DiffHunkLine &line : hunk.lines) {
       if (line.marker != marker) continue;
       for (std::string &s : Strip(line.text).strings) {
         all.push_back(std::move(s));
@@ -303,10 +303,10 @@ std::vector<std::string> LineLiterals(const Place &place,
 
 // The findings of the changed line `line`; `other` holds the literals of the
 // diff's other side (added back, or removed).
-void LineFindings(const FileDiff &file, const HunkLine &line,
+void LineFindings(const FileDiff &file, const DiffHunkLine &line,
                   const absl::flat_hash_set<std::string> &macros,
                   const std::vector<std::string> &other,
-                  std::vector<Finding> &findings) {
+                  std::vector<WeakensFinding> &findings) {
   bool is_added = line.marker == '+';
   int number = is_added ? line.new_line : line.old_line;
   Place place =
@@ -320,8 +320,8 @@ void LineFindings(const FileDiff &file, const HunkLine &line,
                    : IsJudgedRemovalAt(place, literal, other))) {
       continue;
     }
-    findings.push_back(Finding{
-        .kind = FindingKind::kChangedValue,
+    findings.push_back(WeakensFinding{
+        .kind = WeakensFindingKind::kChangedValue,
         .file = file.path,
         .line = number,
         .old_text = is_added ? "" : line.text,
@@ -333,7 +333,7 @@ void LineFindings(const FileDiff &file, const HunkLine &line,
 
 }  // namespace
 
-bool IsWiringLine(const FileDiff &file, const HunkLine &line) {
+bool IsWiringLine(const FileDiff &file, const DiffHunkLine &line) {
   std::string_view contents =
       line.marker == '+' ? file.new_contents : file.old_contents;
   int number = line.marker == '+' ? line.new_line : line.old_line;
@@ -370,13 +370,13 @@ absl::flat_hash_set<std::string> AddedTargets(const FileDiff &file) {
   return added;
 }
 
-std::vector<Finding> BuildFindings(
+std::vector<WeakensFinding> BuildFindings(
     const FileDiff &file, const absl::flat_hash_set<std::string> &macros) {
   std::vector<std::string> removed = LiteralsOf(file, '-');
   std::vector<std::string> added = LiteralsOf(file, '+');
-  std::vector<Finding> findings;
-  for (const Hunk &hunk : file.hunks) {
-    for (const HunkLine &line : hunk.lines) {
+  std::vector<WeakensFinding> findings;
+  for (const DiffHunk &hunk : file.hunks) {
+    for (const DiffHunkLine &line : hunk.lines) {
       if (line.marker != '-' && line.marker != '+') continue;
       // An addition to a new target weakens no test.
       if (line.marker == '+' && IsInNewTarget(file, line.new_line)) continue;
@@ -791,13 +791,13 @@ class Matcher {
         package_(PackageOfPath(file.path)),
         relative_ok_(file.path.ends_with("BUILD.bazel")) {}
 
-  Shape ShapeOfLine(const HunkLine &line) const {
+  Shape ShapeOfLine(const DiffHunkLine &line) const {
     return ShapeOf(package_, relative_ok_, line.text);
   }
 
   // Whether the added line `now` says what the removed line `before` said.
-  bool Equivalent(const HunkLine &before, const Shape &before_shape,
-                  const HunkLine &now, const Shape &now_shape) {
+  bool Equivalent(const DiffHunkLine &before, const Shape &before_shape,
+                  const DiffHunkLine &now, const Shape &now_shape) {
     if (absl::StripLeadingAsciiWhitespace(before.text) ==
         absl::StripLeadingAsciiWhitespace(now.text)) {
       return false;
@@ -807,7 +807,7 @@ class Matcher {
 
   // Whether the added line `now` is an env entry whose value is one path
   // expansion and whose key the test's sources newly read in this commit.
-  bool PathAdded(const HunkLine &now) {
+  bool PathAdded(const DiffHunkLine &now) {
     std::optional<KeyedLine> entry = SplitKey(now.text);
     if (!entry) return false;
     std::optional<std::string_view> value = EntryValue(entry->rest);
@@ -817,7 +817,7 @@ class Matcher {
 
   // Whether the plain-string sources of the call of `now`, an env line, name
   // `key` as a word at the commit and none of them did at its parent.
-  bool NewlyRead(const HunkLine &now, std::string_view key) {
+  bool NewlyRead(const DiffHunkLine &now, std::string_view key) {
     if (PlaceOf(file_.new_contents, now.new_line).attribute != "env") {
       return false;
     }
@@ -872,7 +872,7 @@ class Matcher {
 
   // Whether the two lines are an env entry with the same value under another
   // key that the test's sources, in this commit, spell the new way.
-  bool KeyRenamed(const HunkLine &before, const HunkLine &now) {
+  bool KeyRenamed(const DiffHunkLine &before, const DiffHunkLine &now) {
     std::optional<KeyedLine> old_key = SplitKey(before.text);
     std::optional<KeyedLine> new_key = SplitKey(now.text);
     if (!old_key || !new_key || old_key->key == new_key->key ||
@@ -886,7 +886,7 @@ class Matcher {
     return SourcesRenamed(now, old_key->key, new_key->key);
   }
 
-  bool SourcesRenamed(const HunkLine &now, std::string_view old_key,
+  bool SourcesRenamed(const DiffHunkLine &now, std::string_view old_key,
                       std::string_view new_key) {
     if (PlaceOf(file_.new_contents, now.new_line).attribute != "env") {
       return false;
@@ -924,17 +924,17 @@ class Matcher {
 
 // Marks in `mine` the pairs of one hunk (Matcher::Equivalent): each added
 // line with the first removed line not yet paired that it says the same as.
-void PairHunk(Matcher &matcher, const std::vector<HunkLine> &lines,
+void PairHunk(Matcher &matcher, const std::vector<DiffHunkLine> &lines,
               std::vector<bool> &mine) {
   std::vector<Shape> shapes;
   shapes.reserve(lines.size());
-  for (const HunkLine &line : lines) {
+  for (const DiffHunkLine &line : lines) {
     shapes.push_back(matcher.ShapeOfLine(line));
   }
   // An entry that replaces a removed line is a change of value, not an
   // addition.
   bool any_removed = absl::c_any_of(
-      lines, [](const HunkLine &line) { return line.marker == '-'; });
+      lines, [](const DiffHunkLine &line) { return line.marker == '-'; });
   for (size_t added = 0; added < lines.size(); ++added) {
     if (lines[added].marker != '+') continue;
     for (size_t removed = 0; removed < lines.size(); ++removed) {
@@ -959,7 +959,7 @@ std::vector<std::vector<bool>> SamePairs(const FileDiff &file,
                                          const Texts &texts, Wanted &wanted) {
   Matcher matcher(file, texts, wanted);
   std::vector<std::vector<bool>> paired;
-  for (const Hunk &hunk : file.hunks) {
+  for (const DiffHunk &hunk : file.hunks) {
     PairHunk(matcher, hunk.lines,
              paired.emplace_back(hunk.lines.size(), false));
   }
@@ -981,7 +981,7 @@ void DropSameTarget(FileDiff &file, const FileTexts &texts) {
   Wanted wanted;
   std::vector<std::vector<bool>> paired = SamePairs(file, texts, wanted);
   for (size_t h = 0; h < file.hunks.size(); ++h) {
-    std::vector<HunkLine> kept;
+    std::vector<DiffHunkLine> kept;
     for (size_t i = 0; i < file.hunks[h].lines.size(); ++i) {
       if (!paired[h][i]) kept.push_back(std::move(file.hunks[h].lines[i]));
     }
@@ -1102,4 +1102,4 @@ absl::flat_hash_set<std::string> JudgedMacros(
   return judged;
 }
 
-}  // namespace dcfs::weakens
+}  // namespace dcfs

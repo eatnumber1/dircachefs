@@ -9,7 +9,7 @@
 
 #include <string_view>
 
-namespace dcfs::history_gate_fixtures {
+namespace dcfs {
 
 // The fake of the tests: it logs the commit, tree, Bazel wrapper and arguments
 // of each run to TREE_LOG, and exits TREE_STATUS (3: Bazel's tests failed),
@@ -23,6 +23,6 @@ extern const std::string_view kBazelGateOfTests;
 // --script_path` does, from the file of that name in FAKE_TOOLS.
 extern const std::string_view kBazelGateOfBuilds;
 
-}  // namespace dcfs::history_gate_fixtures
+}  // namespace dcfs
 
 #endif  // DCFS_TOOLS_HISTORY_GATE_FIXTURES_H_

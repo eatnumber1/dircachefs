@@ -34,7 +34,7 @@
 #include "tools/weakens_lists.h"
 #include "tools/weakens_skips.h"
 
-namespace dcfs::weakens {
+namespace dcfs {
 namespace {
 
 // The output of a command that has to succeed, without the final newline.
@@ -122,7 +122,7 @@ bool ParseSide(std::string_view side, int &start, int &count) {
 constexpr size_t kHunkPrefix = 3;
 
 // A hunk header `@@ -old[,count] +new[,count] @@`, read to the second @@.
-std::optional<Hunk> ParseHunkHeader(std::string_view line) {
+std::optional<DiffHunk> ParseHunkHeader(std::string_view line) {
   size_t space = line.find(' ', kHunkPrefix);
   if (space == std::string_view::npos) return std::nullopt;
   std::string_view old_side = line.substr(kHunkPrefix, space - kHunkPrefix);
@@ -131,7 +131,7 @@ std::optional<Hunk> ParseHunkHeader(std::string_view line) {
   if (size_t tail = new_side.find(" @@"); tail != std::string_view::npos) {
     new_side = new_side.substr(0, tail);
   }
-  Hunk hunk;
+  DiffHunk hunk;
   if (!absl::ConsumePrefix(&old_side, "-") ||
       !ParseSide(old_side, hunk.old_start, hunk.old_count) ||
       !ParseSide(new_side, hunk.new_start, hunk.new_count)) {
@@ -182,12 +182,12 @@ bool IsTestFile(std::string_view path) {
 
 // The lines of the Starlark call that starts at `lines[i]`: the contiguous
 // run of the same marker, to the line that closes the call's parens.
-std::vector<std::string> CallLines(const std::vector<HunkLine> &lines,
+std::vector<std::string> CallLines(const std::vector<DiffHunkLine> &lines,
                                    size_t i) {
   std::vector<std::string> call;
   int depth = 0;
   for (size_t at = i; at < lines.size(); ++at) {
-    const HunkLine &line = lines[at];
+    const DiffHunkLine &line = lines[at];
     if (line.marker != lines[i].marker) break;
     call.push_back(line.text);
     for (char c : line.text) {
@@ -203,7 +203,7 @@ std::vector<std::string> CallLines(const std::vector<HunkLine> &lines,
 // declarations anywhere, and a Starlark test macro call in a BUILD file, whose
 // identity is its name attribute or its macro's name.
 std::optional<std::string> IdentityOf(std::string_view path,
-                                      const std::vector<HunkLine> &lines,
+                                      const std::vector<DiffHunkLine> &lines,
                                       size_t i) {
   std::string_view text = lines[i].text;
   if (std::optional<std::string> identity = GtestCase(text)) {
@@ -356,7 +356,7 @@ std::string CloserBefore(std::string_view contents, int line) {
 // starts inside (empty: none), as the lines before it in its side of the file
 // leave it.
 struct SideLine {
-  const HunkLine *line = nullptr;
+  const DiffHunkLine *line = nullptr;
   std::string closer;
 };
 
@@ -418,12 +418,12 @@ std::string Squeeze(std::span<const SideLine> lines) {
   return out;
 }
 
-// Normalize, for a line that starts inside the raw string literal `closer`
-// closes: that literal's rest normalizes to S.
+// NormalizeAssertion, for a line that starts inside the raw string literal
+// `closer` closes: that literal's rest normalizes to S.
 std::string NormalizeFrom(std::string_view text, std::string_view closer) {
   size_t i = OpenLiteralEnd(text, closer);
-  if (i == 0) return Normalize(text);
-  return absl::StrCat("S ", Normalize(text.substr(i)));
+  if (i == 0) return NormalizeAssertion(text);
+  return absl::StrCat("S ", NormalizeAssertion(text.substr(i)));
 }
 
 // The test identities the commit adds, anywhere in it.
@@ -431,9 +431,9 @@ absl::flat_hash_set<std::string> AddedIdentities(
     const std::vector<FileDiff> &files) {
   absl::flat_hash_set<std::string> added;
   for (const FileDiff &file : files) {
-    for (const Hunk &hunk : file.hunks) {
+    for (const DiffHunk &hunk : file.hunks) {
       for (size_t i = 0; i < hunk.lines.size(); ++i) {
-        const HunkLine &line = hunk.lines[i];
+        const DiffHunkLine &line = hunk.lines[i];
         if (line.marker != '+') continue;
         if (std::optional<std::string> identity =
                 IdentityOf(file.path, hunk.lines, i)) {
@@ -449,15 +449,15 @@ absl::flat_hash_set<std::string> AddedIdentities(
 // (when the commit does not re-add it with the same identity), or none; an
 // assertion line is also collected in `removed_assertions`, for the pairing
 // with the added lines.
-std::optional<Finding> RemovedLineFinding(
-    const FileDiff &file, const std::vector<HunkLine> &lines, size_t i,
+std::optional<WeakensFinding> RemovedLineFinding(
+    const FileDiff &file, const std::vector<DiffHunkLine> &lines, size_t i,
     const absl::flat_hash_set<std::string> &added, const std::string &closer,
     std::vector<SideLine> &removed_assertions) {
-  const HunkLine &line = lines[i];
+  const DiffHunkLine &line = lines[i];
   if (std::optional<std::string> identity = IdentityOf(file.path, lines, i)) {
     if (added.contains(*identity)) return std::nullopt;
-    return Finding{
-        .kind = FindingKind::kDeletedTest,
+    return WeakensFinding{
+        .kind = WeakensFindingKind::kDeletedTest,
         .name = std::move(*identity),
         .file = file.path,
         .line = line.old_line,
@@ -482,7 +482,7 @@ struct HunkSides {
 // A line of the pairing of removed and added lines: its text squeezed and
 // normalized, and whether it is paired yet.
 struct PairLine {
-  const HunkLine *line = nullptr;
+  const DiffHunkLine *line = nullptr;
   size_t hunk = 0;  // the index of its hunk
   std::string squeezed;
   std::string normalized;
@@ -540,8 +540,8 @@ std::optional<size_t> Pair(
 // line pairs once. A hunk with an unpaired removed assertion line whose two
 // sides normalize alike as a whole is re-wrapped with a changed literal or
 // operator: one finding for the hunk.
-std::vector<Finding> ChangedValues(std::string_view file,
-                                   std::vector<HunkSides> hunks) {
+std::vector<WeakensFinding> ChangedValues(std::string_view file,
+                                          std::vector<HunkSides> hunks) {
   std::erase_if(hunks, [](const HunkSides &hunk) {
     return Squeeze(hunk.removed) == Squeeze(hunk.added);
   });
@@ -553,7 +553,7 @@ std::vector<Finding> ChangedValues(std::string_view file,
              new_line.squeezed == old_line.squeezed;
     });
   }
-  std::vector<Finding> findings;
+  std::vector<WeakensFinding> findings;
   for (PairLine &old_line : removed) {
     if (old_line.paired) continue;
     if (std::optional<size_t> i =
@@ -561,8 +561,8 @@ std::vector<Finding> ChangedValues(std::string_view file,
               return new_line.normalized == old_line.normalized &&
                      new_line.squeezed != old_line.squeezed;
             })) {
-      findings.push_back(Finding{
-          .kind = FindingKind::kChangedValue,
+      findings.push_back(WeakensFinding{
+          .kind = WeakensFindingKind::kChangedValue,
           .file = std::string(file),
           .line = old_line.line->old_line,
           .old_text = old_line.line->text,
@@ -578,8 +578,8 @@ std::vector<Finding> ChangedValues(std::string_view file,
     if (!unpaired || NormalizeSide(hunk.removed) != NormalizeSide(hunk.added)) {
       continue;
     }
-    findings.push_back(Finding{
-        .kind = FindingKind::kChangedValue,
+    findings.push_back(WeakensFinding{
+        .kind = WeakensFindingKind::kChangedValue,
         .file = std::string(file),
         .line = hunk.removed.front().line->old_line,
         .old_text = JoinTexts(hunk.removed),
@@ -591,12 +591,13 @@ std::vector<Finding> ChangedValues(std::string_view file,
 
 // Appends the findings of `more` whose added line no finding of `findings`
 // has: a changed value the line pairing found is not reported twice.
-void AppendNew(std::vector<Finding> more, std::vector<Finding> &findings) {
+void AppendNew(std::vector<WeakensFinding> more,
+               std::vector<WeakensFinding> &findings) {
   size_t known = findings.size();
-  for (Finding &finding : more) {
+  for (WeakensFinding &finding : more) {
     bool seen = std::any_of(
         findings.begin(), findings.begin() + static_cast<ptrdiff_t>(known),
-        [&](const Finding &f) {
+        [&](const WeakensFinding &f) {
           return !f.new_text.empty() && f.new_text == finding.new_text;
         });
     if (!seen) findings.push_back(std::move(finding));
@@ -605,19 +606,19 @@ void AppendNew(std::vector<Finding> more, std::vector<Finding> &findings) {
 
 // The findings of one file's diff: the test cases it deletes (not re-added
 // with the same identity in the commit) and the expected values it changes.
-std::vector<Finding> FileFindings(
+std::vector<WeakensFinding> FileFindings(
     const FileDiff &file, const absl::flat_hash_set<std::string> &added,
     const absl::flat_hash_set<std::string> &macros) {
-  std::vector<Finding> findings;
+  std::vector<WeakensFinding> findings;
   std::vector<HunkSides> hunks;
-  for (const Hunk &hunk : file.hunks) {
+  for (const DiffHunk &hunk : file.hunks) {
     HunkSides &sides = hunks.emplace_back();
     // What closes the literal open on each side, from the file's top to the
     // hunk, then line by line.
     std::string old_closer = CloserBefore(file.old_contents, hunk.old_start);
     std::string new_closer = CloserBefore(file.new_contents, hunk.new_start);
     for (size_t i = 0; i < hunk.lines.size(); ++i) {
-      const HunkLine &line = hunk.lines[i];
+      const DiffHunkLine &line = hunk.lines[i];
       if (line.marker == '+') {
         sides.added.push_back({.line = &line, .closer = new_closer});
         new_closer = CloserAtEnd(line.text, new_closer);
@@ -629,14 +630,15 @@ std::vector<Finding> FileFindings(
         continue;
       }
       sides.removed.push_back({.line = &line, .closer = old_closer});
-      if (std::optional<Finding> finding = RemovedLineFinding(
+      if (std::optional<WeakensFinding> finding = RemovedLineFinding(
               file, hunk.lines, i, added, old_closer, sides.assertions)) {
         findings.push_back(std::move(*finding));
       }
       old_closer = CloserAtEnd(line.text, old_closer);
     }
   }
-  std::vector<Finding> changed = ChangedValues(file.path, std::move(hunks));
+  std::vector<WeakensFinding> changed =
+      ChangedValues(file.path, std::move(hunks));
   findings.insert(findings.end(), changed.begin(), changed.end());
   if (IsBuildFile(file.path)) {
     AppendNew(BuildFindings(file, macros), findings);
@@ -647,12 +649,14 @@ std::vector<Finding> FileFindings(
 // What a commit's diff does to the tests: the test cases it deletes (not
 // re-added with the same identity in the commit) and the expected values it
 // changes (ChangedValues).
-std::vector<Finding> Findings(const std::vector<FileDiff> &files,
-                              const absl::flat_hash_set<std::string> &macros) {
-  std::vector<Finding> findings;
+std::vector<WeakensFinding> Findings(
+    const std::vector<FileDiff> &files,
+    const absl::flat_hash_set<std::string> &macros) {
+  std::vector<WeakensFinding> findings;
   absl::flat_hash_set<std::string> added = AddedIdentities(files);
   for (const FileDiff &file : files) {
-    std::vector<Finding> file_findings = FileFindings(file, added, macros);
+    std::vector<WeakensFinding> file_findings =
+        FileFindings(file, added, macros);
     findings.insert(findings.end(), file_findings.begin(), file_findings.end());
   }
   return findings;
@@ -761,7 +765,7 @@ absl::Status AppendHunk(std::string_view line, std::vector<FileDiff> &files) {
     return InternalErrorBuilder()
            << "a hunk before any file of git diff: " << line;
   }
-  std::optional<Hunk> hunk = ParseHunkHeader(line);
+  std::optional<DiffHunk> hunk = ParseHunkHeader(line);
   if (!hunk.has_value()) {
     return InternalErrorBuilder()
            << "unreadable hunk header of git diff: " << line;
@@ -773,13 +777,14 @@ absl::Status AppendHunk(std::string_view line, std::vector<FileDiff> &files) {
 // Whether `line` is a line of the hunk `hunk`: it adds the line to it and
 // counts its sign into `added` and `removed`. False is a file-level line,
 // which ends the hunk.
-bool HunkLineOf(std::string_view line, Hunk &hunk, int &added, int &removed) {
+bool HunkLineOf(std::string_view line, DiffHunk &hunk, int &added,
+                int &removed) {
   char marker = line.front();
   if (marker != '-' && marker != '+' && marker != ' ' && marker != '\\') {
     return false;
   }
   if (marker == '\\') return true;  // `\ No newline at end of file`
-  HunkLine hunk_line;
+  DiffHunkLine hunk_line;
   hunk_line.marker = marker;
   hunk_line.text = std::string(line.substr(1));
   if (marker == '-') {
@@ -901,7 +906,7 @@ std::vector<DeclaredCase> DeclaredCases(std::string_view path,
   std::vector<std::string_view> lines = absl::StrSplit(contents, '\n');
   std::vector<DeclaredCase> cases;
   for (size_t i = 0; i < lines.size(); ++i) {
-    std::vector<HunkLine> one = {{.text = std::string(lines[i])}};
+    std::vector<DiffHunkLine> one = {{.text = std::string(lines[i])}};
     std::optional<std::string> identity = IdentityOf(path, one, 0);
     if (!identity) continue;
     cases.push_back({.first = static_cast<int>(i) + 1,
@@ -913,17 +918,17 @@ std::vector<DeclaredCase> DeclaredCases(std::string_view path,
 
 // Names, in the findings of a commit's non-BUILD test sources (a loosened
 // expectation is not among them), the test case
-// each is about (Finding::test_case): a deleted case itself, a changed value's
-// case whose own lines (its declaration to its closing brace) hold its line in
-// the file before the commit; a changed value outside every case (a helper, a
-// fixture, a table) is about none.
+// each is about (WeakensFinding::test_case): a deleted case itself, a changed
+// value's case whose own lines (its declaration to its closing brace) hold its
+// line in the file before the commit; a changed value outside every case (a
+// helper, a fixture, a table) is about none.
 void NameCases(const std::vector<FileDiff> &files,
-               std::vector<Finding> &findings) {
-  for (Finding &finding : findings) {
+               std::vector<WeakensFinding> &findings) {
+  for (WeakensFinding &finding : findings) {
     if (IsBuildFile(finding.file)) {
       continue;
     }
-    if (finding.kind == FindingKind::kDeletedTest) {
+    if (finding.kind == WeakensFindingKind::kDeletedTest) {
       finding.test_case = finding.name;
       continue;
     }
@@ -942,12 +947,12 @@ void NameCases(const std::vector<FileDiff> &files,
 // The findings that are about a test case `base` has, or about no case: a
 // case the slice adds has nothing to weaken however often the slice changes
 // it, and one it adds and deletes is no deletion.
-absl::StatusOr<std::vector<Finding>> DropAddedCases(
+absl::StatusOr<std::vector<WeakensFinding>> DropAddedCases(
     command::CommandRunner &runner, const std::string &base,
-    std::vector<Finding> findings) {
+    std::vector<WeakensFinding> findings) {
   absl::flat_hash_map<std::string, absl::flat_hash_set<std::string>> at_base;
-  std::vector<Finding> kept;
-  for (Finding &finding : findings) {
+  std::vector<WeakensFinding> kept;
+  for (WeakensFinding &finding : findings) {
     if (!finding.test_case.empty()) {
       auto at = at_base.find(finding.file);
       if (at == at_base.end()) {
@@ -999,16 +1004,16 @@ absl::Status ElideSameTarget(command::CommandRunner &runner,
 // look at the commit's test area only (IsTestFile): a
 // reworded string in production code is no changed expectation. The expectation
 // files are read whatever their directory.
-absl::StatusOr<std::vector<Finding>> CommitFindings(
+absl::StatusOr<std::vector<WeakensFinding>> CommitFindings(
     command::CommandRunner &runner, const std::string &id) {
   ASSIGN_OR_RETURN(
       std::string diff,
       Capture(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
                        "--no-renames", "--root", id}));
-  ASSIGN_OR_RETURN(std::vector<FileDiff> files, ParseDiff(diff));
+  ASSIGN_OR_RETURN(std::vector<FileDiff> files, ParseWeakensDiff(diff));
   std::vector<FileDiff> tests;
   std::vector<FileDiff> lists;
-  std::vector<Finding> loosened;
+  std::vector<WeakensFinding> loosened;
   for (FileDiff &file : files) {
     bool is_test = IsTestFile(file.path);
     bool is_list = IsListFile(file.path);
@@ -1018,7 +1023,7 @@ absl::StatusOr<std::vector<Finding>> CommitFindings(
                      FileAt(runner, absl::StrCat(id, "^"), file.path));
     ASSIGN_OR_RETURN(file.new_contents, FileAt(runner, id, file.path));
     if (is_skips) {
-      std::vector<Finding> found = SkipFindings(file);
+      std::vector<WeakensFinding> found = SkipFindings(file);
       loosened.insert(loosened.end(), found.begin(), found.end());
     }
     if (is_list) lists.push_back(file);
@@ -1032,7 +1037,7 @@ absl::StatusOr<std::vector<Finding>> CommitFindings(
     added_targets.insert(added.begin(), added.end());
   }
   for (const FileDiff &file : lists) {
-    std::vector<Finding> found = ListFindings(file, added_targets);
+    std::vector<WeakensFinding> found = ListFindings(file, added_targets);
     loosened.insert(loosened.end(), found.begin(), found.end());
   }
   for (FileDiff &file : tests) {
@@ -1040,7 +1045,7 @@ absl::StatusOr<std::vector<Finding>> CommitFindings(
   }
   ASSIGN_OR_RETURN(absl::flat_hash_set<std::string> macros,
                    JudgedMacrosAt(runner, id, tests));
-  std::vector<Finding> findings = Findings(tests, macros);
+  std::vector<WeakensFinding> findings = Findings(tests, macros);
   NameCases(tests, findings);
   findings.insert(findings.end(), loosened.begin(), loosened.end());
   return findings;
@@ -1130,7 +1135,7 @@ bool IsAssertion(std::string_view line) {
          absl::StrContains(line, "self.assert");
 }
 
-std::string Normalize(std::string_view text) {
+std::string NormalizeAssertion(std::string_view text) {
   std::string out;
   size_t i = 0;
   while (i < text.size()) {
@@ -1164,7 +1169,7 @@ std::string Normalize(std::string_view text) {
   return std::string(absl::StripAsciiWhitespace(out));
 }
 
-std::optional<std::string> Waiver(std::string_view message) {
+std::optional<std::string> WeakensWaiver(std::string_view message) {
   message = absl::StripTrailingAsciiWhitespace(message);
   std::vector<std::string_view> lines;
   for (std::string_view line : absl::StrSplit(message, '\n')) {
@@ -1189,7 +1194,7 @@ std::optional<std::string> Waiver(std::string_view message) {
   return std::nullopt;
 }
 
-absl::StatusOr<std::vector<FileDiff>> ParseDiff(std::string_view diff) {
+absl::StatusOr<std::vector<FileDiff>> ParseWeakensDiff(std::string_view diff) {
   std::vector<FileDiff> files;
   bool in_hunk = false;
   int added = 0;    // the + lines of the hunk being read, so far
@@ -1222,20 +1227,21 @@ absl::StatusOr<std::vector<FileDiff>> ParseDiff(std::string_view diff) {
   return files;
 }
 
-bool Report::Accepted() const {
+bool WeakensReport::Accepted() const {
   return !range_waivers.empty() ||
-         absl::c_all_of(commits,
-                        [](const Commit &commit) { return commit.Accepted(); });
+         absl::c_all_of(commits, [](const WeakensCommit &commit) {
+           return commit.Accepted();
+         });
 }
 
-absl::StatusOr<Report> Check(command::CommandRunner &runner,
-                             const Options &options) {
+absl::StatusOr<WeakensReport> CheckWeakens(command::CommandRunner &runner,
+                                           const WeakensOptions &options) {
   if (options.first.empty() || options.last.empty()) {
     return InvalidArgumentErrorBuilder()
            << "the slice's commits must be named (Options::first and "
               "Options::last)";
   }
-  Report report;
+  WeakensReport report;
   ASSIGN_OR_RETURN(report.first,
                    Capture(runner, {"git", "rev-parse", "--verify",
                                     absl::StrCat(options.first, "^{commit}")}));
@@ -1252,7 +1258,8 @@ absl::StatusOr<Report> Check(command::CommandRunner &runner,
     ids.emplace_back(id);
   }
   for (const std::string &id : ids) {
-    ASSIGN_OR_RETURN(std::vector<Finding> findings, CommitFindings(runner, id));
+    ASSIGN_OR_RETURN(std::vector<WeakensFinding> findings,
+                     CommitFindings(runner, id));
     if (id != report.first) {
       ASSIGN_OR_RETURN(findings,
                        DropAddedCases(runner, absl::StrCat(report.first, "^"),
@@ -1261,10 +1268,10 @@ absl::StatusOr<Report> Check(command::CommandRunner &runner,
     if (findings.empty()) continue;
     ASSIGN_OR_RETURN(std::string message,
                      Capture(runner, {"git", "log", "-1", "--format=%B", id}));
-    Commit commit;
+    WeakensCommit commit;
     commit.id = id;
     commit.findings = std::move(findings);
-    commit.waiver = Waiver(message);
+    commit.waiver = WeakensWaiver(message);
     report.commits.push_back(std::move(commit));
   }
   // The gate judges the range as one (russ, 2026-12-12: "A full stack should
@@ -1274,7 +1281,7 @@ absl::StatusOr<Report> Check(command::CommandRunner &runner,
       ASSIGN_OR_RETURN(
           std::string message,
           Capture(runner, {"git", "log", "-1", "--format=%B", id}));
-      if (std::optional<std::string> waiver = Waiver(message)) {
+      if (std::optional<std::string> waiver = WeakensWaiver(message)) {
         report.range_waivers.emplace_back(id, *std::move(waiver));
       }
     }
@@ -1290,13 +1297,13 @@ std::string Indented(std::string_view text) {
 }
 
 // The finding as the report prints it.
-std::string FormatFinding(const Finding &finding) {
+std::string FormatFinding(const WeakensFinding &finding) {
   switch (finding.kind) {
-    case FindingKind::kDeletedTest:
+    case WeakensFindingKind::kDeletedTest:
       return absl::StrCat("  deleted test case: ", finding.name, " at ",
                           finding.file, ":", finding.line, "\n    - ",
                           finding.old_text, "\n");
-    case FindingKind::kLoosened: {
+    case WeakensFindingKind::kLoosened: {
       std::string text = absl::StrCat(
           "  loosened expectation at ", finding.file, ":", finding.line, ": ",
           finding.name, "\n    ", finding.rule, "\n");
@@ -1308,7 +1315,7 @@ std::string FormatFinding(const Finding &finding) {
       }
       return text;
     }
-    case FindingKind::kChangedValue:
+    case WeakensFindingKind::kChangedValue:
       break;
   }
   return absl::StrCat("  changed expected value at ", finding.file, ":",
@@ -1323,11 +1330,11 @@ constexpr int kLoosenedShownPerFile = 20;
 
 // The findings of a commit as the report prints them; of the loosened
 // expectations of one file it prints the first few and counts the rest.
-std::string FormatFindings(const std::vector<Finding> &findings) {
+std::string FormatFindings(const std::vector<WeakensFinding> &findings) {
   std::string text;
   absl::btree_map<std::string, int> loosened;
-  for (const Finding &finding : findings) {
-    if (finding.kind == FindingKind::kLoosened &&
+  for (const WeakensFinding &finding : findings) {
+    if (finding.kind == WeakensFindingKind::kLoosened &&
         ++loosened[finding.file] > kLoosenedShownPerFile) {
       continue;
     }
@@ -1344,7 +1351,7 @@ std::string FormatFindings(const std::vector<Finding> &findings) {
 
 }  // namespace
 
-std::string FormatReport(const Report &report) {
+std::string FormatWeakensReport(const WeakensReport &report) {
   std::string text = absl::StrCat(
       "weakens: ", report.Accepted() ? "ACCEPTED" : "REJECTED",
       "\nslice: ", ShortId(report.first), "..", ShortId(report.last), "\n");
@@ -1352,7 +1359,7 @@ std::string FormatReport(const Report &report) {
     absl::StrAppend(&text, "no findings\n");
     return text;
   }
-  for (const Commit &commit : report.commits) {
+  for (const WeakensCommit &commit : report.commits) {
     absl::StrAppend(&text, "commit ", ShortId(commit.id), ":\n");
     absl::StrAppend(&text, FormatFindings(commit.findings));
     std::optional<std::string> waiver = commit.waiver;
@@ -1366,4 +1373,4 @@ std::string FormatReport(const Report &report) {
   return text;
 }
 
-}  // namespace dcfs::weakens
+}  // namespace dcfs

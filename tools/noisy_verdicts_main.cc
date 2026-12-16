@@ -34,7 +34,7 @@ int main(int argc, char **argv) {
     return kNoVerdict;
   }
   absl::StatusOr<std::vector<std::string>> problems =
-      dcfs::noisy_verdicts::Compare(
+      dcfs::CompareNoisyVerdicts(
           std::string_view(argv[1]).substr(kFlag.size()));
   if (!problems.ok()) {
     absl::FPrintF(stderr, "noisy_verdicts: %s\n", problems.status().ToString());

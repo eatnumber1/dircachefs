@@ -46,7 +46,7 @@
 #include "dcfs/syscalls_process.h"
 #include "tools/process_runner.h"
 
-namespace dcfs::gate {
+namespace dcfs {
 namespace {
 
 // The status a child that could not be executed has (subprocess.h).
@@ -65,8 +65,8 @@ constexpr int kSignalStatusBase = 128;
   sigset_t all;
   sigfillset(&all);
   syscalls::pthread_sigmask(SIG_UNBLOCK, all).IgnoreError();
-  bool out = options.streams != Streams::kStderr;
-  bool err = options.streams != Streams::kStdout;
+  bool out = options.streams != ChildStreams::kStderr;
+  bool err = options.streams != ChildStreams::kStdout;
   if ((out && !syscalls::dup2(fd, STDOUT_FILENO).ok()) ||
       (err && !syscalls::dup2(fd, STDERR_FILENO).ok())) {
     syscalls::_exit(kNotExecuted);
@@ -123,7 +123,7 @@ void KillTree(pid_t pid, std::string_view path) {
 
 }  // namespace
 
-pid_t ParentOf(pid_t pid) {
+pid_t ProcessParentOf(pid_t pid) {
   absl::StatusOr<FileDescriptor> stat =
       syscalls::open(absl::StrCat("/proc/", pid, "/stat"), O_RDONLY);
   absl::StatusOr<std::string> text =
@@ -142,7 +142,7 @@ absl::Status SignalChildOf(pid_t pid, pid_t parent, int sig) {
   // Opened first: the pidfd pins this process, so that the check and the
   // signal are about the same one, whatever happens to the pid.
   absl::StatusOr<FileDescriptor> held = syscalls::pidfd_open(pid);
-  if (!held.ok() || ParentOf(pid) != parent) return absl::OkStatus();
+  if (!held.ok() || ProcessParentOf(pid) != parent) return absl::OkStatus();
   // ESRCH (it ended after the check) is the caller's to ignore.
   return syscalls::pidfd_send_signal(*held, sig);
 }
@@ -189,4 +189,4 @@ absl::StatusOr<ChildResult> RunWatched(
   return result;
 }
 
-}  // namespace dcfs::gate
+}  // namespace dcfs

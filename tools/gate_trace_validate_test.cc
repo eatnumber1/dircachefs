@@ -19,7 +19,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::gate_trace {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -96,9 +96,9 @@ TEST(FilesTest, ReadFileAndListDirectory) {
   ASSERT_THAT(WriteFile(absl::StrCat(directory, "/a.jsonl"), ""), IsOk());
   EXPECT_THAT(ListDirectoryNames(directory),
               IsOkAndHolds(ElementsAre("a.jsonl", "b.jsonl")));
-  EXPECT_THAT(ReadFile(absl::StrCat(directory, "/b.jsonl")),
+  EXPECT_THAT(ReadTraceFile(absl::StrCat(directory, "/b.jsonl")),
               IsOkAndHolds("x\n"));
-  EXPECT_THAT(ReadFile(absl::StrCat(directory, "/missing")),
+  EXPECT_THAT(ReadTraceFile(absl::StrCat(directory, "/missing")),
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(ListDirectoryNames(absl::StrCat(directory, "/missing")),
               StatusIs(absl::StatusCode::kNotFound));
@@ -116,65 +116,68 @@ TEST(EnvironmentValueTest, FindsAnEntryByItsWholeName) {
 }
 
 TEST(ParseOptionsTest, ReadsEveryKey) {
-  EXPECT_THAT(ParseOptions("test=t\ntest_filter=a\ntest_filter=b\njava=j\n"
-                           "classpath=c\nspec_dir=s\nactions=m\ncfg=x\n"
-                           "reject_trace=r\nreject_event=e\n"),
-              IsOkAndHolds(testing::AllOf(
-                  testing::Field(&Options::test, "t"),
-                  testing::Field(&Options::test_filters, ElementsAre("a", "b")),
-                  testing::Field(&Options::java, "j"),
-                  testing::Field(&Options::classpath, "c"),
-                  testing::Field(&Options::spec_dir, "s"),
-                  testing::Field(&Options::actions, "m"),
-                  testing::Field(&Options::cfg, "x"),
-                  testing::Field(&Options::reject_trace, "r"),
-                  testing::Field(&Options::reject_event, "e"))));
+  EXPECT_THAT(
+      ParseGateTraceOptions("test=t\ntest_filter=a\ntest_filter=b\njava=j\n"
+                            "classpath=c\nspec_dir=s\nactions=m\ncfg=x\n"
+                            "reject_trace=r\nreject_event=e\n"),
+      IsOkAndHolds(testing::AllOf(
+          testing::Field(&GateTraceOptions::test, "t"),
+          testing::Field(&GateTraceOptions::test_filters,
+                         ElementsAre("a", "b")),
+          testing::Field(&GateTraceOptions::java, "j"),
+          testing::Field(&GateTraceOptions::classpath, "c"),
+          testing::Field(&GateTraceOptions::spec_dir, "s"),
+          testing::Field(&GateTraceOptions::actions, "m"),
+          testing::Field(&GateTraceOptions::cfg, "x"),
+          testing::Field(&GateTraceOptions::reject_trace, "r"),
+          testing::Field(&GateTraceOptions::reject_event, "e"))));
 }
 
 TEST(ParseOptionsTest, TheSpecModelAndTraceVariableAreTheGatesByDefault) {
-  EXPECT_THAT(
-      ParseOptions("test=t\njava=j\nclasspath=c\nspec_dir=s\n"
-                   "actions=m\n"),
-      IsOkAndHolds(testing::AllOf(
-          testing::Field(&Options::spec, "GateTrace"),
-          testing::Field(&Options::model, "gate"),
-          testing::Field(&Options::trace_env, "DCFS_BAZEL_GATE_TRACE_DIR"))));
+  EXPECT_THAT(ParseGateTraceOptions("test=t\njava=j\nclasspath=c\nspec_dir=s\n"
+                                    "actions=m\n"),
+              IsOkAndHolds(testing::AllOf(
+                  testing::Field(&GateTraceOptions::spec, "GateTrace"),
+                  testing::Field(&GateTraceOptions::model, "gate"),
+                  testing::Field(&GateTraceOptions::trace_env,
+                                 "DCFS_BAZEL_GATE_TRACE_DIR"))));
 }
 
 TEST(ParseOptionsTest, ReadsTheSpecModelAndTraceVariableOfAnotherModel) {
   EXPECT_THAT(
-      ParseOptions("test=t\njava=j\nclasspath=c\nspec_dir=s\n"
-                   "actions=m\nspec=MergeTrace\nmodel=mergegate\n"
-                   "trace_env=DCFS_MERGE_TRACE_DIR\n"),
-      IsOkAndHolds(testing::AllOf(
-          testing::Field(&Options::spec, "MergeTrace"),
-          testing::Field(&Options::model, "mergegate"),
-          testing::Field(&Options::trace_env, "DCFS_MERGE_TRACE_DIR"))));
+      ParseGateTraceOptions("test=t\njava=j\nclasspath=c\nspec_dir=s\n"
+                            "actions=m\nspec=MergeTrace\nmodel=mergegate\n"
+                            "trace_env=DCFS_MERGE_TRACE_DIR\n"),
+      IsOkAndHolds(
+          testing::AllOf(testing::Field(&GateTraceOptions::spec, "MergeTrace"),
+                         testing::Field(&GateTraceOptions::model, "mergegate"),
+                         testing::Field(&GateTraceOptions::trace_env,
+                                        "DCFS_MERGE_TRACE_DIR"))));
 }
 
 TEST(ParseOptionsTest, RefusesAMissingKeyAnUnknownKeyAndAStrayLine) {
-  EXPECT_THAT(ParseOptions("test=t\n"),
+  EXPECT_THAT(ParseGateTraceOptions("test=t\n"),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("missing key: java")));
-  EXPECT_THAT(ParseOptions("bogus=1\n"),
+  EXPECT_THAT(ParseGateTraceOptions("bogus=1\n"),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("unknown key: bogus")));
-  EXPECT_THAT(ParseOptions("no equals sign\n"),
+  EXPECT_THAT(ParseGateTraceOptions("no equals sign\n"),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("not key=value: no equals sign")));
 }
 
 TEST(JudgeTest, ADepthOfEventsPlusOneIsValid) {
-  TraceResult result = Judge(0, TlcOutput(kValidDepth), kTrace);
-  EXPECT_EQ(result.verdict, Verdict::kValid);
+  TraceResult result = JudgeTrace(0, TlcOutput(kValidDepth), kTrace);
+  EXPECT_EQ(result.verdict, TraceVerdict::kValid);
   EXPECT_THAT(result.taken,
               UnorderedElementsAre(Pair("T_Launch", kLaunchStates),
                                    Pair("T_Spawn", kSpawnStates)));
 }
 
 TEST(JudgeTest, ALowerDepthNamesTheFirstEventTheModelCannotExplain) {
-  TraceResult result = Judge(0, TlcOutput(kEvents), kTrace);
-  EXPECT_EQ(result.verdict, Verdict::kUnexplained);
+  TraceResult result = JudgeTrace(0, TlcOutput(kEvents), kTrace);
+  EXPECT_EQ(result.verdict, TraceVerdict::kUnexplained);
   EXPECT_EQ(result.depth, kEvents);
   EXPECT_EQ(result.event, kSecondEvent);
   EXPECT_EQ(result.previous, kFirstEvent);
@@ -183,30 +186,31 @@ TEST(JudgeTest, ALowerDepthNamesTheFirstEventTheModelCannotExplain) {
 }
 
 TEST(JudgeTest, TheFirstEventHasNoPredecessor) {
-  TraceResult result = Judge(0, TlcOutput(1), kTrace);
-  EXPECT_EQ(result.verdict, Verdict::kUnexplained);
+  TraceResult result = JudgeTrace(0, TlcOutput(1), kTrace);
+  EXPECT_EQ(result.verdict, TraceVerdict::kUnexplained);
   EXPECT_EQ(result.event, kFirstEvent);
   EXPECT_EQ(result.previous, "");
 }
 
 TEST(JudgeTest, ADepthPastTheTraceNamesNoEvent) {
-  TraceResult result = Judge(0, TlcOutput(kDepthPastTheTrace), kTrace);
-  EXPECT_EQ(result.verdict, Verdict::kUnexplained);
+  TraceResult result = JudgeTrace(0, TlcOutput(kDepthPastTheTrace), kTrace);
+  EXPECT_EQ(result.verdict, TraceVerdict::kUnexplained);
   EXPECT_EQ(result.event, "");
 }
 
 TEST(JudgeTest, AnInvariantViolationIsNamed) {
-  TraceResult result = Judge(
+  TraceResult result = JudgeTrace(
       kTlcInvariantStatus,
       "Loading\nError: Invariant NoLeakedUnit is violated.\nState 1\n", kTrace);
-  EXPECT_EQ(result.verdict, Verdict::kInvariant);
+  EXPECT_EQ(result.verdict, TraceVerdict::kInvariant);
   EXPECT_EQ(result.event, "Error: Invariant NoLeakedUnit is violated.");
   EXPECT_THAT(result.taken, IsEmpty());
 }
 
 TEST(JudgeTest, AnInvariantViolationWithoutTheLineNamesNothing) {
-  TraceResult result = Judge(kTlcInvariantStatus, "something else\n", kTrace);
-  EXPECT_EQ(result.verdict, Verdict::kInvariant);
+  TraceResult result =
+      JudgeTrace(kTlcInvariantStatus, "something else\n", kTrace);
+  EXPECT_EQ(result.verdict, TraceVerdict::kInvariant);
   EXPECT_EQ(result.event, "");
 }
 
@@ -215,8 +219,8 @@ TEST(JudgeTest, AFailureOfTlcKeepsTheEndOfItsOutput) {
   for (int i = 0; i < kLinesOfOutput; ++i) {
     absl::StrAppend(&output, "line ", i, "\n");
   }
-  TraceResult result = Judge(kTlcSpecError, output, kTrace);
-  EXPECT_EQ(result.verdict, Verdict::kError);
+  TraceResult result = JudgeTrace(kTlcSpecError, output, kTrace);
+  EXPECT_EQ(result.verdict, TraceVerdict::kError);
   EXPECT_EQ(result.tlc_status, kTlcSpecError);
   EXPECT_THAT(result.event,
               HasSubstr(absl::StrCat("line ", kLinesOfOutput - 1)));
@@ -225,10 +229,10 @@ TEST(JudgeTest, AFailureOfTlcKeepsTheEndOfItsOutput) {
 }
 
 TEST(JudgeTest, ARunWithoutADepthIsAnErrorEvenAtStatusZero) {
-  EXPECT_EQ(Judge(0, "nothing\n", kTrace).verdict, Verdict::kError);
+  EXPECT_EQ(JudgeTrace(0, "nothing\n", kTrace).verdict, TraceVerdict::kError);
 }
 
-TraceResult Result(Verdict verdict) {
+TraceResult Result(TraceVerdict verdict) {
   TraceResult result{.verdict = verdict, .tlc_status = 0, .depth = kEvents};
   result.event = kSecondEvent;
   result.previous = kFirstEvent;
@@ -237,8 +241,8 @@ TraceResult Result(Verdict verdict) {
 }
 
 TEST(TallyTest, ValidTracesPassWhenTheMapIsComplete) {
-  Tally tally("", "");
-  EXPECT_THAT(tally.Add("one", kEvents, Result(Verdict::kValid)),
+  TraceTally tally("", "");
+  EXPECT_THAT(tally.Add("one", kEvents, Result(TraceVerdict::kValid)),
               HasSubstr("valid: one (2 events)"));
   EXPECT_THAT(tally.Summary(), HasSubstr("T_Launch 3"));
   EXPECT_THAT(tally.Summary(), HasSubstr("1 valid, 0 invalid, 0 TLC errors"));
@@ -248,9 +252,9 @@ TEST(TallyTest, ValidTracesPassWhenTheMapIsComplete) {
 }
 
 TEST(TallyTest, AnUnexplainedTraceFails) {
-  Tally tally("", "");
+  TraceTally tally("", "");
   std::string said =
-      tally.Add("one", kTallyEvents, Result(Verdict::kUnexplained));
+      tally.Add("one", kTallyEvents, Result(TraceVerdict::kUnexplained));
   EXPECT_THAT(said, HasSubstr("INVALID: one: the model explains 1 of 4"));
   EXPECT_THAT(said, HasSubstr(absl::StrCat("after: ", kFirstEvent)));
   std::string verdict;
@@ -259,8 +263,8 @@ TEST(TallyTest, AnUnexplainedTraceFails) {
 }
 
 TEST(TallyTest, AnInvariantViolationFails) {
-  Tally tally("", "");
-  TraceResult result = Result(Verdict::kInvariant);
+  TraceTally tally("", "");
+  TraceResult result = Result(TraceVerdict::kInvariant);
   result.event = "Error: Invariant X is violated.";
   EXPECT_THAT(tally.Add("one", kTallyEvents, result),
               HasSubstr("INVALID: one: Error: Invariant X is violated."));
@@ -269,8 +273,8 @@ TEST(TallyTest, AnInvariantViolationFails) {
 }
 
 TEST(TallyTest, ATlcErrorFails) {
-  Tally tally("", "");
-  TraceResult result = Result(Verdict::kError);
+  TraceTally tally("", "");
+  TraceResult result = Result(TraceVerdict::kError);
   result.tlc_status = kTlcSpecError;
   EXPECT_THAT(tally.Add("one", kTallyEvents, result),
               HasSubstr("ERROR: TLC failed on one (exit status 75)"));
@@ -280,23 +284,24 @@ TEST(TallyTest, ATlcErrorFails) {
 }
 
 TEST(TallyTest, NoTraceFails) {
-  Tally tally("", "");
+  TraceTally tally("", "");
   std::string verdict;
   EXPECT_FALSE(tally.Passed({}, &verdict));
 }
 
 TEST(TallyTest, AGapInTheMapFails) {
-  Tally tally("", "");
-  tally.Add("one", kEvents, Result(Verdict::kValid));
+  TraceTally tally("", "");
+  tally.Add("one", kEvents, Result(TraceVerdict::kValid));
   std::string verdict;
   EXPECT_FALSE(tally.Passed({"T_Launch is not in the map"}, &verdict));
   EXPECT_THAT(verdict, HasSubstr("FAIL: T_Launch is not in the map"));
 }
 
 TEST(TallyTest, TheRejectedTraceMustBeRejectedAtTheEventAsked) {
-  Tally tally("one", std::string(kSecondEvent));
-  EXPECT_THAT(tally.Add("one", kTallyEvents, Result(Verdict::kUnexplained)),
-              HasSubstr("rejected: one: the model explains 1 of 4"));
+  TraceTally tally("one", std::string(kSecondEvent));
+  EXPECT_THAT(
+      tally.Add("one", kTallyEvents, Result(TraceVerdict::kUnexplained)),
+      HasSubstr("rejected: one: the model explains 1 of 4"));
   std::string verdict;
   EXPECT_TRUE(tally.rejecting());
   EXPECT_TRUE(tally.Passed({}, &verdict));
@@ -304,8 +309,8 @@ TEST(TallyTest, TheRejectedTraceMustBeRejectedAtTheEventAsked) {
 }
 
 TEST(TallyTest, AnInvariantMayRejectTheTraceToo) {
-  Tally tally("one", "Invariant X is violated");
-  TraceResult result = Result(Verdict::kInvariant);
+  TraceTally tally("one", "Invariant X is violated");
+  TraceResult result = Result(TraceVerdict::kInvariant);
   result.event = "Error: Invariant X is violated.";
   EXPECT_THAT(tally.Add("one", kTallyEvents, result),
               HasSubstr("rejected: one: Error: Invariant X"));
@@ -314,8 +319,8 @@ TEST(TallyTest, AnInvariantMayRejectTheTraceToo) {
 }
 
 TEST(TallyTest, ARejectionForAnotherReasonFails) {
-  Tally tally("one", "elsewhere");
-  tally.Add("one", kTallyEvents, Result(Verdict::kUnexplained));
+  TraceTally tally("one", "elsewhere");
+  tally.Add("one", kTallyEvents, Result(TraceVerdict::kUnexplained));
   std::string verdict;
   EXPECT_FALSE(tally.Passed({}, &verdict));
   EXPECT_THAT(verdict,
@@ -323,17 +328,17 @@ TEST(TallyTest, ARejectionForAnotherReasonFails) {
 }
 
 TEST(TallyTest, ARejectedTraceThatIsValidFails) {
-  Tally tally("one", "x");
-  EXPECT_THAT(tally.Add("one", kEvents, Result(Verdict::kValid)),
+  TraceTally tally("one", "x");
+  EXPECT_THAT(tally.Add("one", kEvents, Result(TraceVerdict::kValid)),
               HasSubstr("FAIL: one is valid; a rejection was expected"));
   std::string verdict;
   EXPECT_FALSE(tally.Passed({}, &verdict));
 }
 
 TEST(TallyTest, ATlcErrorFailsARejectionToo) {
-  Tally tally("one", std::string(kSecondEvent));
-  tally.Add("one", kTallyEvents, Result(Verdict::kUnexplained));
-  tally.Add("two", kTallyEvents, Result(Verdict::kError));
+  TraceTally tally("one", std::string(kSecondEvent));
+  tally.Add("one", kTallyEvents, Result(TraceVerdict::kUnexplained));
+  tally.Add("two", kTallyEvents, Result(TraceVerdict::kError));
   std::string verdict;
   EXPECT_FALSE(tally.Passed({}, &verdict));
 }
@@ -417,4 +422,4 @@ Next == \E s \in Sups : Step(s) \/ Outside(s) \/ Other(s)
 }
 
 }  // namespace
-}  // namespace dcfs::gate_trace
+}  // namespace dcfs

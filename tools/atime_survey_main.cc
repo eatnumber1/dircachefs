@@ -49,9 +49,8 @@ absl::StatusOr<std::string> Generate(std::span<const std::string> paths) {
     ASSIGN_OR_RETURN(std::string log, ReadLog(path));
     logs.push_back(std::move(log));
   }
-  ASSIGN_OR_RETURN(dcfs::atime_survey::Results results,
-                   dcfs::atime_survey::ParseRuns(logs));
-  return dcfs::atime_survey::FormatResults(results);
+  ASSIGN_OR_RETURN(dcfs::AtimeResults results, dcfs::ParseAtimeRuns(logs));
+  return dcfs::FormatAtimeResults(results);
 }
 
 }  // namespace

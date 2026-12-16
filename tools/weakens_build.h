@@ -14,13 +14,13 @@
 #include "absl/container/flat_hash_set.h"
 #include "tools/weakens.h"
 
-namespace dcfs::weakens {
+namespace dcfs {
 
 // Whether the removed line `line` of a BUILD file's diff is a wiring
 // element, not an expected value: a string of `deps`, `hdrs`, `visibility`,
 // `linkopts`, `srcs` or `data` (the last two have their own rule,
 // BuildFindings).
-bool IsWiringLine(const FileDiff &file, const HunkLine &line);
+bool IsWiringLine(const FileDiff &file, const DiffHunkLine &line);
 
 // The macros whose calls are test rules, from the text of the .bzl files:
 // every name ending in `_test` that a file defines or loads, and every `def`
@@ -38,7 +38,7 @@ absl::flat_hash_set<std::string> JudgedMacros(
 // `copts` or `defines` and not removed; and any line of its `shard_count`.
 // An addition to a target new in the diff (no call of the old file has its
 // name) is none: there was no test to weaken.
-std::vector<Finding> BuildFindings(
+std::vector<WeakensFinding> BuildFindings(
     const FileDiff &file, const absl::flat_hash_set<std::string> &macros);
 
 // The labels of the targets a BUILD.bazel file's diff adds: the literal
@@ -76,6 +76,6 @@ std::vector<std::string> SameTargetFiles(const FileDiff &file,
                                          const FileTexts &texts);
 void DropSameTarget(FileDiff &file, const FileTexts &texts);
 
-}  // namespace dcfs::weakens
+}  // namespace dcfs
 
 #endif  // DCFS_TOOLS_WEAKENS_BUILD_H_

@@ -21,7 +21,7 @@
 #include "dcfs/status.h"
 #include "tools/command_runner.h"
 
-namespace dcfs::gated_files {
+namespace dcfs {
 namespace {
 
 using ::dcfs::command::CommandResult;
@@ -101,8 +101,8 @@ absl::StatusOr<std::string> Capture(CommandRunner &runner,
 }
 
 // The commits of the range, the first one first.
-absl::StatusOr<std::vector<std::string>> RangeCommits(CommandRunner &runner,
-                                                      const Report &report) {
+absl::StatusOr<std::vector<std::string>> RangeCommits(
+    CommandRunner &runner, const GatedFilesReport &report) {
   ASSIGN_OR_RETURN(std::string listing,
                    Capture(runner, {"git", "rev-list", "--reverse", report.last,
                                     "--not", report.first}));
@@ -127,7 +127,7 @@ struct Collected {
 // Adds what `commit`'s message cites and whether it changes the baseline to
 // `collected`.
 absl::Status ReadCommit(CommandRunner &runner, const std::string &commit,
-                        Report &report, Collected &collected) {
+                        GatedFilesReport &report, Collected &collected) {
   ASSIGN_OR_RETURN(
       std::string files,
       Capture(runner, {"git", "diff-tree", "--no-commit-id", "--name-only",
@@ -154,7 +154,7 @@ absl::Status ReadCommit(CommandRunner &runner, const std::string &commit,
 // text of the baseline before the range is read at the first commit's parent
 // and after it at the last commit.
 absl::Status CheckBaseline(CommandRunner &runner, const Collected &collected,
-                           Report &report) {
+                           GatedFilesReport &report) {
   std::vector<std::string> before_argv = {
       "git", "show", absl::StrCat(report.first, "^:", kCoverageBaseline)};
   ASSIGN_OR_RETURN(CommandResult before_shown, runner.Run(before_argv));
@@ -163,7 +163,8 @@ absl::Status CheckBaseline(CommandRunner &runner, const Collected &collected,
            << kCoverageBaseline << " cannot be read before " << report.first
            << ": " << before_shown.output;
   }
-  ASSIGN_OR_RETURN(Coverage before, ParseBaseline(before_shown.output));
+  ASSIGN_OR_RETURN(BaselineCoverage before,
+                   ParseCoverageBaseline(before_shown.output));
   std::vector<std::string> after_argv = {
       "git", "show", absl::StrCat(report.last, ":", kCoverageBaseline)};
   ASSIGN_OR_RETURN(CommandResult after_shown, runner.Run(after_argv));
@@ -173,7 +174,8 @@ absl::Status CheckBaseline(CommandRunner &runner, const Collected &collected,
                                           ": ", after_shown.output));
     return absl::OkStatus();
   }
-  absl::StatusOr<Coverage> after = ParseBaseline(after_shown.output);
+  absl::StatusOr<BaselineCoverage> after =
+      ParseCoverageBaseline(after_shown.output);
   if (!after.ok()) {
     report.reasons.push_back(absl::StrCat(
         kCoverageBaseline, " at ", Short(report.last), " is not of the form ",
@@ -196,7 +198,7 @@ absl::Status CheckBaseline(CommandRunner &runner, const Collected &collected,
     return absl::OkStatus();
   }
   auto cites = [&](const auto &entry) {
-    const Coverage &run = entry.second.values;
+    const BaselineCoverage &run = entry.second.values;
     return (after->lines == before.lines || run.lines == after->lines) &&
            (after->branches == before.branches ||
             run.branches == after->branches);
@@ -208,7 +210,8 @@ absl::Status CheckBaseline(CommandRunner &runner, const Collected &collected,
         FormatHundredths(after->lines), ", branches ",
         FormatHundredths(before.branches), " -> ",
         FormatHundredths(after->branches),
-        " is a raise, and no Coverage-run line of the range cites a coverage "
+        " is a raise, and no Coverage-run line of the range cites a "
+        "coverage "
         "run with the new values (the form is: ",
         kRunForm, ")"));
     return absl::OkStatus();
@@ -222,7 +225,7 @@ absl::Status CheckBaseline(CommandRunner &runner, const Collected &collected,
 
 }  // namespace
 
-absl::StatusOr<Coverage> ParseBaseline(std::string_view text) {
+absl::StatusOr<BaselineCoverage> ParseCoverageBaseline(std::string_view text) {
   std::optional<int> lines;
   std::optional<int> branches;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
@@ -251,7 +254,7 @@ absl::StatusOr<Coverage> ParseBaseline(std::string_view text) {
     return InvalidArgumentErrorBuilder()
            << "it needs a `lines` and a `branches` value";
   }
-  return Coverage{.lines = *lines, .branches = *branches};
+  return BaselineCoverage{.lines = *lines, .branches = *branches};
 }
 
 CoverageRuns ReadCoverageRuns(std::string_view message) {
@@ -268,9 +271,9 @@ CoverageRuns ReadCoverageRuns(std::string_view message) {
   return runs;
 }
 
-absl::StatusOr<Report> CheckRange(CommandRunner &runner,
-                                  const Options &options) {
-  Report report;
+absl::StatusOr<GatedFilesReport> CheckGatedFilesRange(
+    CommandRunner &runner, const GatedFilesOptions &options) {
+  GatedFilesReport report;
   ASSIGN_OR_RETURN(report.first,
                    Capture(runner, {"git", "rev-parse", "--verify",
                                     absl::StrCat(options.first, "^{commit}")}));
@@ -297,7 +300,7 @@ absl::StatusOr<Report> CheckRange(CommandRunner &runner,
   return report;
 }
 
-std::string FormatReport(const Report &report) {
+std::string FormatGatedFilesReport(const GatedFilesReport &report) {
   std::string text = absl::StrCat(
       "gated-files: ", report.Accepted() ? "ACCEPTED" : "REFUSED",
       "\nrange: ", Short(report.first), "..", Short(report.last), "\n");
@@ -316,4 +319,4 @@ std::string FormatReport(const Report &report) {
   return text;
 }
 
-}  // namespace dcfs::gated_files
+}  // namespace dcfs

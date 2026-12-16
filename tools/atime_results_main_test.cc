@@ -21,7 +21,7 @@
 #include "tools/command_runner.h"
 #include "tools/process_runner.h"
 
-namespace dcfs::atime_survey {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -99,4 +99,4 @@ TEST(AtimeResultsMainTest, ASurveysLogPrintsTheFileExitZero) {
 }
 
 }  // namespace
-}  // namespace dcfs::atime_survey
+}  // namespace dcfs

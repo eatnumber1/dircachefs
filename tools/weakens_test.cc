@@ -28,7 +28,7 @@
 #include "tools/weakens_build.h"
 #include "tools/weakens_skips.h"
 
-namespace dcfs::weakens {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::StatusIs;
@@ -92,7 +92,7 @@ class ScriptedRunner : public command::CommandRunner {
 };
 
 // The options of a check of kFirst..kLast.
-Options MakeOptions() { return {.first = kFirst, .last = kLast}; }
+WeakensOptions MakeOptions() { return {.first = kFirst, .last = kLast}; }
 
 // git's exit code for a fatal error, a path not in the revision it shows
 // among them.
@@ -122,7 +122,7 @@ ScriptedRunner TwoCommits(std::string diff, std::string message) {
   ScriptedRunner r;
   // Each file the diff changes, read whole to see what its hunks start
   // inside: absent at both commits unless a test says.
-  if (absl::StatusOr<std::vector<FileDiff>> files = ParseDiff(diff);
+  if (absl::StatusOr<std::vector<FileDiff>> files = ParseWeakensDiff(diff);
       files.ok()) {
     for (const FileDiff &file : *files) {
       r.answers[ShowFile(true, file.path)] = NoSuchPath(true, file.path);
@@ -130,8 +130,8 @@ ScriptedRunner TwoCommits(std::string diff, std::string message) {
       // The base has what the diff removes, as the slice's first commit
       // changes nothing.
       std::string &removed = r.removed[file.path];
-      for (const Hunk &hunk : file.hunks) {
-        for (const HunkLine &line : hunk.lines) {
+      for (const DiffHunk &hunk : file.hunks) {
+        for (const DiffHunkLine &line : hunk.lines) {
           if (line.marker == '-') absl::StrAppend(&removed, line.text, "\n");
         }
       }
@@ -173,15 +173,16 @@ TEST(Weakens, ADeletedTestCaseIsAFinding) {
   ScriptedRunner runner =
       TwoCommits(kDeletedFileDiff, "1.1: delete the test\n");
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_FALSE(report.Accepted());
   ASSERT_EQ(report.commits.size(), 1);
-  const Commit &commit = report.commits[0];
+  const WeakensCommit &commit = report.commits[0];
   EXPECT_EQ(commit.id, kLast);
   ASSERT_EQ(commit.findings.size(), 1);
-  const Finding &finding = commit.findings[0];
-  EXPECT_EQ(finding.kind, FindingKind::kDeletedTest);
+  const WeakensFinding &finding = commit.findings[0];
+  EXPECT_EQ(finding.kind, WeakensFindingKind::kDeletedTest);
   EXPECT_EQ(finding.name, "FooTest.Works");
   EXPECT_EQ(finding.file, "dcfs/foo_test.cc");
   EXPECT_EQ(finding.line, 1);
@@ -257,7 +258,8 @@ TEST(Weakens, ACaseTheSliceAddsAndChangesIsNoFinding) {
       kAddsFoo, ChangeExpect(kExpectLine, kBaseValue, kNextValue), "",
       FooTest(kBaseValue));
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(report.commits, IsEmpty());
@@ -278,7 +280,8 @@ TEST(Weakens, ACaseTheSliceAddsAndDeletesIsNoFinding) {
                       "-}\n",
                       "", FooTest(kBaseValue));
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(report.commits, IsEmpty());
@@ -292,14 +295,16 @@ TEST(Weakens, ACaseTheBaseHasIsJudgedInEveryCommit) {
                       ChangeExpect(kExpectLine, kNextValue, kLastValue),
                       FooTest(kBaseValue), FooTest(kNextValue));
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_FALSE(report.Accepted());
   ASSERT_EQ(report.commits.size(), kRangeCommits);
   EXPECT_EQ(report.commits[0].id, kFirst);
   EXPECT_EQ(report.commits[1].id, kLast);
   ASSERT_EQ(report.commits[1].findings.size(), 1);
-  EXPECT_EQ(report.commits[1].findings[0].kind, FindingKind::kChangedValue);
+  EXPECT_EQ(report.commits[1].findings[0].kind,
+            WeakensFindingKind::kChangedValue);
   EXPECT_EQ(report.commits[1].findings[0].line, kExpectLine);
 }
 
@@ -310,10 +315,12 @@ TEST(Weakens, ACaseTheBaseHasAndTheSliceDeletesIsAFinding) {
       ChangeExpect(kExpectLine, kBaseValue, kNextValue), kDeletedFileDiff,
       FooTest(kBaseValue), FooTest(kNextValue));
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   ASSERT_EQ(report.commits.size(), kRangeCommits);
-  EXPECT_EQ(report.commits[1].findings[0].kind, FindingKind::kDeletedTest);
+  EXPECT_EQ(report.commits[1].findings[0].kind,
+            WeakensFindingKind::kDeletedTest);
 }
 
 // A changed value outside every case body belongs to no case: a helper after
@@ -344,11 +351,13 @@ TEST(Weakens, AChangedHelperAfterACaseTheSliceAddsIsAFinding) {
       "+    \"beta\",\n",
       base, middle);
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_FALSE(report.Accepted());
   ASSERT_EQ(report.commits.size(), 1);
-  EXPECT_EQ(report.commits[0].findings[0].kind, FindingKind::kChangedValue);
+  EXPECT_EQ(report.commits[0].findings[0].kind,
+            WeakensFindingKind::kChangedValue);
 }
 
 // The body of a Python case is its more indented lines, and a C++ case's
@@ -371,7 +380,8 @@ TEST(Weakens, ACaseTheSliceAddsIsFoundByItsBodyInPythonAndCpp) {
   py.answers[absl::StrCat("git show ", kFirst, ":", kPy)] =
       Exit(0, "import x\n");
   py.answers[absl::StrCat(kDiffTreePrefix, kFirst)] = Exit(0, "");
-  ASSERT_OK_AND_ASSIGN(Report py_report, Check(py, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport py_report,
+                       CheckWeakens(py, MakeOptions()));
   EXPECT_THAT(py_report.commits, IsEmpty());
 
   ScriptedRunner cpp =
@@ -386,7 +396,8 @@ TEST(Weakens, ACaseTheSliceAddsIsFoundByItsBodyInPythonAndCpp) {
                       "",
                       "TEST_F(FooTest, Works) {\n"
                       "  EXPECT_EQ(s, \"}\\\"{\") && c == '}';\n");
-  ASSERT_OK_AND_ASSIGN(Report cpp_report, Check(cpp, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport cpp_report,
+                       CheckWeakens(cpp, MakeOptions()));
   EXPECT_THAT(cpp_report.commits, IsEmpty());
 }
 
@@ -407,7 +418,8 @@ TEST(Weakens, AChangedTableAboveACaseIsAFindingWhateverTheBraceStyle) {
                       "+    \"beta\",\n",
                       text, text);
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_FALSE(report.Accepted());
 }
@@ -419,7 +431,7 @@ TEST(Weakens, AnUnreadableBaseFileIsAnError) {
                       FooTest(kBaseValue), FooTest(kBaseValue));
   runner.answers[ShowBase(kFooFile)] = Exit(1, "boom");
 
-  EXPECT_THAT(Check(runner, MakeOptions()),
+  EXPECT_THAT(CheckWeakens(runner, MakeOptions()),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("boom")));
 }
 
@@ -442,7 +454,8 @@ TEST(Weakens, SeveralChangesOfACaseTheBaseHasAreAllFindings) {
                       "TEST_F(FooTest, Works) {\n  EXPECT_EQ(count, 42);\n\n"
                       "  EXPECT_EQ(size, 1);\n}\n");
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   ASSERT_EQ(report.commits.size(), 1);
   EXPECT_THAT(report.commits[0].findings, SizeIs(kRangeCommits));
@@ -459,13 +472,14 @@ TEST(Weakens, AChangedExpectedValueIsAFinding) {
       "+  EXPECT_EQ(count, 43);\n";
   ScriptedRunner runner = TwoCommits(diff, "1.1: change the expectation\n");
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_FALSE(report.Accepted());
   ASSERT_EQ(report.commits.size(), 1);
   ASSERT_EQ(report.commits[0].findings.size(), 1);
-  const Finding &finding = report.commits[0].findings[0];
-  EXPECT_EQ(finding.kind, FindingKind::kChangedValue);
+  const WeakensFinding &finding = report.commits[0].findings[0];
+  EXPECT_EQ(finding.kind, WeakensFindingKind::kChangedValue);
   EXPECT_THAT(finding.name, IsEmpty());
   EXPECT_EQ(finding.file, "dcfs/foo_test.cc");
   EXPECT_EQ(finding.line, 10);
@@ -486,13 +500,14 @@ TEST(Weakens, AChangedPythonAssertMethodIsAFinding) {
       "+    self.assertNotEqual(count, 43)\n";
   ScriptedRunner runner = TwoCommits(diff, "1.1: flip the assertion\n");
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_FALSE(report.Accepted());
   ASSERT_EQ(report.commits.size(), 1);
   ASSERT_EQ(report.commits[0].findings.size(), 1);
-  const Finding &finding = report.commits[0].findings[0];
-  EXPECT_EQ(finding.kind, FindingKind::kChangedValue);
+  const WeakensFinding &finding = report.commits[0].findings[0];
+  EXPECT_EQ(finding.kind, WeakensFindingKind::kChangedValue);
   EXPECT_THAT(finding.name, IsEmpty());
   EXPECT_EQ(finding.file, "tools/foo_test.py");
   EXPECT_EQ(finding.line, 10);
@@ -519,7 +534,8 @@ TEST(Weakens, AReAddedTestCaseIsNotADeletion) {
       "+TEST_F(FooTest, Works) {\n";
   ScriptedRunner runner = TwoCommits(diff, "1.1: move the test\n");
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(report.commits, IsEmpty());
@@ -537,13 +553,14 @@ TEST(Weakens, ADeletedGuestScriptCheckIsAFinding) {
       "-check_cold() {\n";
   ScriptedRunner runner = TwoCommits(diff, "1.1: drop the cold check\n");
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_FALSE(report.Accepted());
   ASSERT_EQ(report.commits.size(), 1);
   ASSERT_EQ(report.commits[0].findings.size(), 1);
-  const Finding &finding = report.commits[0].findings[0];
-  EXPECT_EQ(finding.kind, FindingKind::kDeletedTest);
+  const WeakensFinding &finding = report.commits[0].findings[0];
+  EXPECT_EQ(finding.kind, WeakensFindingKind::kDeletedTest);
   EXPECT_EQ(finding.name, "check_cold");
   EXPECT_EQ(finding.file, "test/qemu/guest/write.sh");
   EXPECT_EQ(finding.line, 102);
@@ -566,13 +583,14 @@ TEST(Weakens, ARemovedStarlarkTestCallIsAFinding) {
       "-)\n";
   ScriptedRunner runner = TwoCommits(diff, "1.1: drop the foo test\n");
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_FALSE(report.Accepted());
   ASSERT_EQ(report.commits.size(), 1);
   ASSERT_EQ(report.commits[0].findings.size(), 1);
-  const Finding &finding = report.commits[0].findings[0];
-  EXPECT_EQ(finding.kind, FindingKind::kDeletedTest);
+  const WeakensFinding &finding = report.commits[0].findings[0];
+  EXPECT_EQ(finding.kind, WeakensFindingKind::kDeletedTest);
   EXPECT_EQ(finding.name, "foo_test");
   EXPECT_EQ(finding.file, "tools/BUILD.bazel");
 }
@@ -587,7 +605,8 @@ TEST(Weakens, AWeakensTrailerWithAReasonAccepts) {
       "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\n";
   ScriptedRunner runner = TwoCommits(kDeletedFileDiff, message);
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_TRUE(report.Accepted());
   ASSERT_EQ(report.commits.size(), 1);
@@ -602,12 +621,13 @@ TEST(Weakens, AWeakensTrailerAnywhereInTheRangeAccepts) {
   runner.answers[std::string("git log -1 --format=%B ") + kFirst] = Exit(
       0, "1.0: review fixes\n\nWeakens: the syscall it exercised is gone\n");
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_TRUE(report.Accepted());
   ASSERT_EQ(report.commits.size(), 1);
   EXPECT_EQ(report.commits[0].waiver, std::nullopt);
-  EXPECT_THAT(FormatReport(report),
+  EXPECT_THAT(FormatWeakensReport(report),
               HasSubstr("Weakens (" + std::string(kFirst).substr(0, 12) +
                         "): the syscall it exercised is gone"));
 }
@@ -616,7 +636,8 @@ TEST(Weakens, AnEmptyWeakensTrailerIsNotAWaiver) {
   std::string message = "1.1: delete the test\n\nWeakens:\n";
   ScriptedRunner runner = TwoCommits(kDeletedFileDiff, message);
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_FALSE(report.Accepted());
   ASSERT_EQ(report.commits.size(), 1);
@@ -635,7 +656,8 @@ TEST(Weakens, ADocsOnlyCommitHasNoFindings) {
       "+new text\n";
   ScriptedRunner runner = TwoCommits(diff, "1.1: edit the note\n");
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(report.commits, IsEmpty());
@@ -655,7 +677,8 @@ TEST(Weakens, AChangedStringInProductionCodeIsNotAFinding) {
       "+    \"new message line\"\n";
   ScriptedRunner runner = TwoCommits(diff, "1.1: reword the message\n");
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(report.commits, IsEmpty());
@@ -741,33 +764,39 @@ TEST(Weakens, IsAssertionRecognizesAssertions) {
 
 TEST(Weakens, NormalizeReplacesLiteralsAndOperators) {
   // A changed literal.
-  EXPECT_EQ(Normalize("EXPECT_EQ(a, 42)"), Normalize("EXPECT_EQ(a, 43)"));
+  EXPECT_EQ(NormalizeAssertion("EXPECT_EQ(a, 42)"),
+            NormalizeAssertion("EXPECT_EQ(a, 43)"));
   // A changed operator (the macro).
-  EXPECT_EQ(Normalize("EXPECT_EQ(a, 42)"), Normalize("EXPECT_NE(a, 43)"));
+  EXPECT_EQ(NormalizeAssertion("EXPECT_EQ(a, 42)"),
+            NormalizeAssertion("EXPECT_NE(a, 43)"));
   // A changed string literal.
-  EXPECT_EQ(Normalize("EXPECT_EQ(s, \"x\")"), Normalize("EXPECT_EQ(s, \"y\")"));
+  EXPECT_EQ(NormalizeAssertion("EXPECT_EQ(s, \"x\")"),
+            NormalizeAssertion("EXPECT_EQ(s, \"y\")"));
   // A changed Python assertion value.
-  EXPECT_EQ(Normalize("self.assertEqual(a, 42)"),
-            Normalize("self.assertEqual(a, 43)"));
+  EXPECT_EQ(NormalizeAssertion("self.assertEqual(a, 42)"),
+            NormalizeAssertion("self.assertEqual(a, 43)"));
   // A changed Python assert method (the operator).
-  EXPECT_EQ(Normalize("self.assertEqual(a, 42)"),
-            Normalize("self.assertNotEqual(a, 43)"));
+  EXPECT_EQ(NormalizeAssertion("self.assertEqual(a, 42)"),
+            NormalizeAssertion("self.assertNotEqual(a, 43)"));
   // A name that starts `assert` but is not an assert method stays whole.
-  EXPECT_NE(Normalize("assertion(a, 42)"), Normalize("assertEqual(a, 42)"));
+  EXPECT_NE(NormalizeAssertion("assertion(a, 42)"),
+            NormalizeAssertion("assertEqual(a, 42)"));
   // Different identifiers are not the same assertion.
-  EXPECT_NE(Normalize("EXPECT_EQ(a, 42)"), Normalize("EXPECT_EQ(b, 42)"));
+  EXPECT_NE(NormalizeAssertion("EXPECT_EQ(a, 42)"),
+            NormalizeAssertion("EXPECT_EQ(b, 42)"));
 }
 
 TEST(Weakens, WaiverReadsTheWeakensTrailer) {
   // A trailer in the last paragraph.
-  EXPECT_EQ(Waiver("subject\n\nbody\n\nWeakens: a reason\n"), "a reason");
+  EXPECT_EQ(WeakensWaiver("subject\n\nbody\n\nWeakens: a reason\n"),
+            "a reason");
   // No trailer.
-  EXPECT_EQ(Waiver("subject\n\nbody\n"), std::nullopt);
+  EXPECT_EQ(WeakensWaiver("subject\n\nbody\n"), std::nullopt);
   // An empty reason.
-  EXPECT_EQ(Waiver("subject\n\nWeakens:\n"), std::nullopt);
+  EXPECT_EQ(WeakensWaiver("subject\n\nWeakens:\n"), std::nullopt);
   // A paragraph after the trailer.
   EXPECT_FALSE(
-      Waiver("subject\n\nWeakens: a reason\n\ntrailing\n").has_value());
+      WeakensWaiver("subject\n\nWeakens: a reason\n\ntrailing\n").has_value());
 }
 
 TEST(Weakens, ParseDiffReadsHunkLineNumbers) {
@@ -781,11 +810,11 @@ TEST(Weakens, ParseDiffReadsHunkLineNumbers) {
       "-  EXPECT_EQ(b, 43);\n"
       "+  EXPECT_EQ(a, 44);\n"
       "+  EXPECT_EQ(b, 45);\n";
-  ASSERT_OK_AND_ASSIGN(std::vector<FileDiff> files, ParseDiff(diff));
+  ASSERT_OK_AND_ASSIGN(std::vector<FileDiff> files, ParseWeakensDiff(diff));
   ASSERT_EQ(files.size(), 1);
   EXPECT_EQ(files[0].path, "dcfs/foo_test.cc");
   ASSERT_EQ(files[0].hunks.size(), 1);
-  const Hunk &hunk = files[0].hunks[0];
+  const DiffHunk &hunk = files[0].hunks[0];
   EXPECT_EQ(hunk.old_start, 10);
   EXPECT_EQ(hunk.old_count, 2);
   EXPECT_EQ(hunk.new_start, 10);
@@ -816,19 +845,19 @@ TEST(Weakens, ParseDiffHandlesAddedAndDeletedFiles) {
       "+++ b/dcfs/new.cc\n"
       "@@ -0,0 +1,1 @@\n"
       "+new line\n";
-  ASSERT_OK_AND_ASSIGN(std::vector<FileDiff> files, ParseDiff(diff));
+  ASSERT_OK_AND_ASSIGN(std::vector<FileDiff> files, ParseWeakensDiff(diff));
   ASSERT_EQ(files.size(), 2);
   EXPECT_EQ(files[0].path, "dcfs/gone.cc");
   EXPECT_EQ(files[1].path, "dcfs/new.cc");
 }
 
 TEST(Weakens, FormatReportNamesTheFindings) {
-  Report report;
+  WeakensReport report;
   report.first = kFirst;
   report.last = kLast;
-  Commit commit;
+  WeakensCommit commit;
   commit.id = kLast;
-  commit.findings.push_back({.kind = FindingKind::kDeletedTest,
+  commit.findings.push_back({.kind = WeakensFindingKind::kDeletedTest,
                              .name = "FooTest.Works",
                              .file = "dcfs/foo_test.cc",
                              .line = 1,
@@ -836,7 +865,7 @@ TEST(Weakens, FormatReportNamesTheFindings) {
                              .new_text = ""});
   report.commits.push_back(std::move(commit));
 
-  std::string text = FormatReport(report);
+  std::string text = FormatWeakensReport(report);
   EXPECT_THAT(text, HasSubstr("weakens: REJECTED"));
   EXPECT_THAT(text, HasSubstr("slice: aaaaaaaaaaaa..bbbbbbbbbbbb"));
   EXPECT_THAT(text, HasSubstr("commit bbbbbbbbbbbb:"));
@@ -846,12 +875,12 @@ TEST(Weakens, FormatReportNamesTheFindings) {
 }
 
 TEST(Weakens, FormatReportShowsAChangedValueAndAWaiver) {
-  Report report;
+  WeakensReport report;
   report.first = kFirst;
   report.last = kLast;
-  Commit commit;
+  WeakensCommit commit;
   commit.id = kLast;
-  commit.findings.push_back({.kind = FindingKind::kChangedValue,
+  commit.findings.push_back({.kind = WeakensFindingKind::kChangedValue,
                              .name = "",
                              .file = "dcfs/foo_test.cc",
                              .line = 2,
@@ -860,7 +889,7 @@ TEST(Weakens, FormatReportShowsAChangedValueAndAWaiver) {
   commit.waiver = "the value moved";
   report.commits.push_back(std::move(commit));
 
-  std::string text = FormatReport(report);
+  std::string text = FormatWeakensReport(report);
   EXPECT_THAT(text, HasSubstr("weakens: ACCEPTED"));
   EXPECT_THAT(text, HasSubstr("changed expected value at dcfs/foo_test.cc:2"));
   EXPECT_THAT(text, HasSubstr("- EXPECT_EQ(a, 42);"));
@@ -869,14 +898,14 @@ TEST(Weakens, FormatReportShowsAChangedValueAndAWaiver) {
 }
 
 TEST(Weakens, ACommitWithoutFindingsIsAccepted) {
-  EXPECT_TRUE(Commit{}.Accepted());
+  EXPECT_TRUE(WeakensCommit{}.Accepted());
 }
 
 TEST(Weakens, AFailingGitLogIsAnError) {
   ScriptedRunner runner = TwoCommits(kDeletedFileDiff, "");
   runner.answers.erase(std::string("git log -1 --format=%B ") + kLast);
   EXPECT_THAT(
-      Check(runner, MakeOptions()),
+      CheckWeakens(runner, MakeOptions()),
       StatusIs(absl::StatusCode::kInternal, HasSubstr("unscripted command")));
 }
 
@@ -887,7 +916,7 @@ TEST(Weakens, AnUnreadableMessageOfAnotherCommitOfTheRangeIsAnError) {
   ScriptedRunner runner = TwoCommits(kDeletedFileDiff, "1.1: delete it\n");
   runner.answers[std::string("git log -1 --format=%B ") + kFirst] =
       Exit(kFatal, "fatal: bad object\n");
-  EXPECT_THAT(Check(runner, MakeOptions()),
+  EXPECT_THAT(CheckWeakens(runner, MakeOptions()),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("bad object")));
 }
 
@@ -909,7 +938,7 @@ TEST(Weakens, ParseDiffReadsContextNoNewlineAndSeveralHunks) {
       "-q\n"
       "+r\n"
       "\n";
-  ASSERT_OK_AND_ASSIGN(std::vector<FileDiff> files, ParseDiff(diff));
+  ASSERT_OK_AND_ASSIGN(std::vector<FileDiff> files, ParseWeakensDiff(diff));
   ASSERT_EQ(files.size(), 2);
   ASSERT_EQ(files[0].hunks.size(), 2);
   EXPECT_EQ(files[0].hunks[0].lines.size(), 3);
@@ -918,7 +947,7 @@ TEST(Weakens, ParseDiffReadsContextNoNewlineAndSeveralHunks) {
 }
 
 TEST(Weakens, ParseDiffRefusesAHunkBeforeAnyFile) {
-  EXPECT_THAT(ParseDiff("@@ -1 +1 @@\n"),
+  EXPECT_THAT(ParseWeakensDiff("@@ -1 +1 @@\n"),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("before any")));
 }
 
@@ -928,15 +957,15 @@ TEST(Weakens, ParseDiffRefusesUnreadableHunkHeaders) {
                                       "@@ -1 x1 @@", "@@ -1 +1,y @@"};
   for (const std::string &header : headers) {
     std::string file = "diff --git a/x b/x\n";
-    EXPECT_THAT(ParseDiff(absl::StrCat(file, header, "\n")),
+    EXPECT_THAT(ParseWeakensDiff(absl::StrCat(file, header, "\n")),
                 StatusIs(absl::StatusCode::kInternal,
                          HasSubstr("unreadable hunk header")))
         << header;
     // The same header after a good hunk is read at the hunk level.
-    EXPECT_THAT(
-        ParseDiff(absl::StrCat(file, "@@ -1 +1 @@\n-a\n+b\n", header, "\n")),
-        StatusIs(absl::StatusCode::kInternal,
-                 HasSubstr("unreadable hunk header")))
+    EXPECT_THAT(ParseWeakensDiff(
+                    absl::StrCat(file, "@@ -1 +1 @@\n-a\n+b\n", header, "\n")),
+                StatusIs(absl::StatusCode::kInternal,
+                         HasSubstr("unreadable hunk header")))
         << header;
   }
 }
@@ -951,28 +980,28 @@ TEST(Weakens, NameAttributeSkipsLinesThatAreNotAQuotedName) {
 }
 
 TEST(Weakens, NormalizeReadsHexDecimalAndSuffixedNumbers) {
-  EXPECT_EQ(Normalize("EXPECT_EQ(x, 0x1Fu)"), "M(x, N)");
-  EXPECT_EQ(Normalize("y = 1.5f + 2. + 30UL"), "y = N + N + N");
-  EXPECT_EQ(Normalize("foo1 + 0X"), "foo1 + N");
+  EXPECT_EQ(NormalizeAssertion("EXPECT_EQ(x, 0x1Fu)"), "M(x, N)");
+  EXPECT_EQ(NormalizeAssertion("y = 1.5f + 2. + 30UL"), "y = N + N + N");
+  EXPECT_EQ(NormalizeAssertion("foo1 + 0X"), "foo1 + N");
 }
 
 TEST(Weakens, NormalizeReadsEscapedAndUnclosedLiterals) {
-  EXPECT_EQ(Normalize(R"(a = "x\"y" + '\'')"), "a = S + S");
-  EXPECT_EQ(Normalize(R"(a = "unclosed)"), "a = S");
-  EXPECT_EQ(Normalize(R"(a = "end\)"), "a = S");
+  EXPECT_EQ(NormalizeAssertion(R"(a = "x\"y" + '\'')"), "a = S + S");
+  EXPECT_EQ(NormalizeAssertion(R"(a = "unclosed)"), "a = S");
+  EXPECT_EQ(NormalizeAssertion(R"(a = "end\)"), "a = S");
 }
 
 TEST(Weakens, NormalizeAbsorbsPythonAssertMethodsOnly) {
-  EXPECT_EQ(Normalize("self.assertEqual(a, 1)"), "self.assert(a, N)");
-  EXPECT_EQ(Normalize("assert x"), "assert x");
-  EXPECT_EQ(Normalize("assertion(x)"), "assertion(x)");
-  EXPECT_EQ(Normalize("asser(x)"), "asser(x)");
+  EXPECT_EQ(NormalizeAssertion("self.assertEqual(a, 1)"), "self.assert(a, N)");
+  EXPECT_EQ(NormalizeAssertion("assert x"), "assert x");
+  EXPECT_EQ(NormalizeAssertion("assertion(x)"), "assertion(x)");
+  EXPECT_EQ(NormalizeAssertion("asser(x)"), "asser(x)");
 }
 
 TEST(Weakens, WaiverOfAnEmptyMessageOrOnlyBlankLinesIsNone) {
-  EXPECT_EQ(Waiver(""), std::nullopt);
-  EXPECT_EQ(Waiver("\n  \n\n"), std::nullopt);
-  EXPECT_EQ(Waiver("subject\n\nWeakens: why\n\n\n"), "why");
+  EXPECT_EQ(WeakensWaiver(""), std::nullopt);
+  EXPECT_EQ(WeakensWaiver("\n  \n\n"), std::nullopt);
+  EXPECT_EQ(WeakensWaiver("subject\n\nWeakens: why\n\n\n"), "why");
 }
 
 TEST(Weakens, AStarlarkTestCallWithoutANameIsNamedByItsMacro) {
@@ -985,7 +1014,8 @@ TEST(Weakens, AStarlarkTestCallWithoutANameIsNamedByItsMacro) {
       "+other(\n"
       "-)\n";
   ScriptedRunner runner = TwoCommits(diff, "1.1: drop\n");
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
   ASSERT_EQ(report.commits.size(), 1);
   ASSERT_EQ(report.commits[0].findings.size(), 1);
   EXPECT_EQ(report.commits[0].findings[0].name, "qemu_cc_test");
@@ -1000,44 +1030,45 @@ TEST(Weakens, AnIdenticalAddedLineIsNotAChangedValue) {
       "-  EXPECT_EQ(a, 42);\n"
       "+  EXPECT_EQ(a, 42);\n";
   ScriptedRunner runner = TwoCommits(diff, "1.1: move\n");
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
   EXPECT_TRUE(report.Accepted());
   EXPECT_THAT(report.commits, IsEmpty());
 }
 
 TEST(Weakens, CheckNamesWhichGitCallFailed) {
   ScriptedRunner none;
-  Options no_last = {.first = kFirst, .last = ""};
-  EXPECT_THAT(Check(none, no_last),
+  WeakensOptions no_last = {.first = kFirst, .last = ""};
+  EXPECT_THAT(CheckWeakens(none, no_last),
               StatusIs(absl::StatusCode::kInvalidArgument));
-  EXPECT_THAT(Check(none, MakeOptions()),
+  EXPECT_THAT(CheckWeakens(none, MakeOptions()),
               StatusIs(absl::StatusCode::kInternal));
 
   ScriptedRunner first_only;
   first_only
       .answers["git rev-parse --verify " + std::string(kFirst) + "^{commit}"] =
       Exit(0, kFirst);
-  EXPECT_THAT(Check(first_only, MakeOptions()),
+  EXPECT_THAT(CheckWeakens(first_only, MakeOptions()),
               StatusIs(absl::StatusCode::kInternal));
 
   ScriptedRunner no_list = first_only;
   no_list
       .answers["git rev-parse --verify " + std::string(kLast) + "^{commit}"] =
       Exit(0, kLast);
-  EXPECT_THAT(Check(no_list, MakeOptions()),
+  EXPECT_THAT(CheckWeakens(no_list, MakeOptions()),
               StatusIs(absl::StatusCode::kInternal));
 
   ScriptedRunner lacks_diff = no_list;
   lacks_diff
       .answers["git rev-list --reverse " + std::string(kFirst) + ".." + kLast] =
       Exit(0, "");
-  EXPECT_THAT(Check(lacks_diff, MakeOptions()),
+  EXPECT_THAT(CheckWeakens(lacks_diff, MakeOptions()),
               StatusIs(absl::StatusCode::kInternal));
 }
 
 TEST(Weakens, AnUnreadableDiffIsAnError) {
   ScriptedRunner runner = TwoCommits("@@ -1 +1 @@\n", "msg\n");
-  EXPECT_THAT(Check(runner, MakeOptions()),
+  EXPECT_THAT(CheckWeakens(runner, MakeOptions()),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("before any")));
 }
 
@@ -1054,15 +1085,15 @@ TEST(Weakens, DeclarationsThatAreNotDeclarationsAreNone) {
 }
 
 TEST(Weakens, NormalizeEdgesOfNumbersNamesAndAsserts) {
-  EXPECT_EQ(Normalize("0"), "N");
-  EXPECT_EQ(Normalize("7"), "N");
-  EXPECT_EQ(Normalize("1."), "N");
-  EXPECT_EQ(Normalize("1.5"), "N");
-  EXPECT_EQ(Normalize("0y"), "Ny");
-  EXPECT_EQ(Normalize("5l + 2F"), "N + N");
-  EXPECT_EQ(Normalize("foobarbaz(x)"), "foobarbaz(x)");
-  EXPECT_EQ(Normalize("ASSERT_TRUE(x)"), "M(x)");
-  EXPECT_EQ(Normalize("_x"), "_x");
+  EXPECT_EQ(NormalizeAssertion("0"), "N");
+  EXPECT_EQ(NormalizeAssertion("7"), "N");
+  EXPECT_EQ(NormalizeAssertion("1."), "N");
+  EXPECT_EQ(NormalizeAssertion("1.5"), "N");
+  EXPECT_EQ(NormalizeAssertion("0y"), "Ny");
+  EXPECT_EQ(NormalizeAssertion("5l + 2F"), "N + N");
+  EXPECT_EQ(NormalizeAssertion("foobarbaz(x)"), "foobarbaz(x)");
+  EXPECT_EQ(NormalizeAssertion("ASSERT_TRUE(x)"), "M(x)");
+  EXPECT_EQ(NormalizeAssertion("_x"), "_x");
 }
 
 TEST(Weakens, ParseDiffReadsHeadersWithoutATailAndHunkEdges) {
@@ -1071,10 +1102,10 @@ TEST(Weakens, ParseDiffReadsHeadersWithoutATailAndHunkEdges) {
       "@@ -1 +1\n"
       "-\n"
       "@x\n";
-  ASSERT_OK_AND_ASSIGN(std::vector<FileDiff> files, ParseDiff(diff));
+  ASSERT_OK_AND_ASSIGN(std::vector<FileDiff> files, ParseWeakensDiff(diff));
   ASSERT_EQ(files.size(), 1);
   EXPECT_EQ(files[0].hunks[0].lines.size(), 1);
-  EXPECT_THAT(ParseDiff("diff --git a/x b/x\n@@ x +1 @@\n"),
+  EXPECT_THAT(ParseWeakensDiff("diff --git a/x b/x\n@@ x +1 @@\n"),
               StatusIs(absl::StatusCode::kInternal));
 }
 
@@ -1093,10 +1124,11 @@ TEST(Weakens, ADeletedPythonTestInAnUnclosedBuildCallIsFound) {
       " context\n"
       "-def test_gone(self):\n";
   ScriptedRunner runner = TwoCommits(diff, "1.1: drop\n");
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
   ASSERT_EQ(report.commits.size(), 1);
   std::vector<std::string> names;
-  for (const Finding &finding : report.commits[0].findings) {
+  for (const WeakensFinding &finding : report.commits[0].findings) {
     names.push_back(finding.name);
   }
   EXPECT_THAT(names, ::testing::ElementsAre("foo_test", "test_gone"));
@@ -1112,27 +1144,29 @@ TEST(Weakens, AnUnrelatedAddedLineDoesNotHideAChangedValue) {
       "+  int unrelated = 1;\n"
       "+  EXPECT_EQ(a, 43);\n";
   ScriptedRunner runner = TwoCommits(diff, "1.1: change\n");
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
   ASSERT_EQ(report.commits.size(), 1);
   ASSERT_EQ(report.commits[0].findings.size(), 1);
-  EXPECT_EQ(report.commits[0].findings[0].kind, FindingKind::kChangedValue);
+  EXPECT_EQ(report.commits[0].findings[0].kind,
+            WeakensFindingKind::kChangedValue);
 }
 
 // The findings of a commit whose diff is `diff`: none when it is accepted.
 // The file it changes reads `old_file` before the commit and `new_file`
 // after it, when they are given.
-std::vector<Finding> FindingsOf(
+std::vector<WeakensFinding> FindingsOf(
     const std::string &diff, const std::optional<std::string> &old_file = {},
     const std::optional<std::string> &new_file = {}) {
   ScriptedRunner runner = TwoCommits(diff, "1.1: reformat\n");
-  absl::StatusOr<std::vector<FileDiff>> files = ParseDiff(diff);
+  absl::StatusOr<std::vector<FileDiff>> files = ParseWeakensDiff(diff);
   EXPECT_TRUE(files.ok() && files->size() == 1);
   if (files.ok() && files->size() == 1) {
     std::string_view path = (*files)[0].path;
     if (old_file) runner.answers[ShowFile(true, path)] = Exit(0, *old_file);
     if (new_file) runner.answers[ShowFile(false, path)] = Exit(0, *new_file);
   }
-  absl::StatusOr<Report> report = Check(runner, MakeOptions());
+  absl::StatusOr<WeakensReport> report = CheckWeakens(runner, MakeOptions());
   EXPECT_TRUE(report.ok()) << report.status();
   if (!report.ok() || report->commits.empty()) return {};
   return report->commits[0].findings;
@@ -1177,7 +1211,7 @@ TEST(Weakens, ReWrappedLinesAreNotChangedValues) {
 // A value changed in a line that is also re-wrapped is still a change: the
 // hunk is reported whole.
 TEST(Weakens, AChangedValueInAReWrappedLineIsAFinding) {
-  std::vector<Finding> findings = FindingsOf(
+  std::vector<WeakensFinding> findings = FindingsOf(
       "diff --git a/tools/foo_test.sh b/tools/foo_test.sh\n"
       "--- a/tools/foo_test.sh\n"
       "+++ b/tools/foo_test.sh\n"
@@ -1186,21 +1220,21 @@ TEST(Weakens, AChangedValueInAReWrappedLineIsAFinding) {
       "-  \"refused\" HEAD\n"
       "+expect 1 \"rejected\" HEAD\n");
   ASSERT_EQ(findings.size(), 1);
-  EXPECT_EQ(findings[0].kind, FindingKind::kChangedValue);
+  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kChangedValue);
   EXPECT_EQ(findings[0].line, 30);
   EXPECT_EQ(findings[0].old_text, "expect 1 \\\n  \"refused\" HEAD");
   EXPECT_EQ(findings[0].new_text, "expect 1 \"rejected\" HEAD");
 
-  Report report{.first = kFirst, .last = kLast};
+  WeakensReport report{.first = kFirst, .last = kLast};
   report.commits.push_back({.id = kLast, .findings = findings});
-  EXPECT_THAT(FormatReport(report),
+  EXPECT_THAT(FormatWeakensReport(report),
               HasSubstr("    - expect 1 \\\n        \"refused\" HEAD\n"
                         "    + expect 1 \"rejected\" HEAD\n"));
 }
 
 // A value changed in a re-indented line is still a change.
 TEST(Weakens, AChangedValueInAReIndentedLineIsAFinding) {
-  std::vector<Finding> findings = FindingsOf(
+  std::vector<WeakensFinding> findings = FindingsOf(
       "diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
       "--- a/tools/foo_test.py\n"
       "+++ b/tools/foo_test.py\n"
@@ -1217,7 +1251,7 @@ TEST(Weakens, AChangedValueInAReIndentedLineIsAFinding) {
 // Whitespace inside a string literal is the literal's: "a b" becoming
 // "a  b" changes the value, though the line is also re-indented.
 TEST(Weakens, WhitespaceInsideALiteralIsAChangedValue) {
-  std::vector<Finding> findings = FindingsOf(
+  std::vector<WeakensFinding> findings = FindingsOf(
       "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
       "--- a/dcfs/foo_test.cc\n"
       "+++ b/dcfs/foo_test.cc\n"
@@ -1232,7 +1266,7 @@ TEST(Weakens, WhitespaceInsideALiteralIsAChangedValue) {
 // Two hunks that swap two expected values change both: a removed line does
 // not pair with the equal added line of another hunk.
 TEST(Weakens, ValuesSwappedBetweenHunksAreChangedValues) {
-  std::vector<Finding> findings = FindingsOf(
+  std::vector<WeakensFinding> findings = FindingsOf(
       "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
       "--- a/dcfs/foo_test.cc\n"
       "+++ b/dcfs/foo_test.cc\n"
@@ -1264,7 +1298,7 @@ TEST(Weakens, AnAssertionMovedToAnotherHunkIsNotAChangedValue) {
 // Whitespace inside a raw string literal is the literal's, quotes inside it
 // included: R"(say "a b")" becoming R"(say "a  b")" changes the value.
 TEST(Weakens, WhitespaceInsideARawLiteralIsAChangedValue) {
-  std::vector<Finding> findings = FindingsOf(
+  std::vector<WeakensFinding> findings = FindingsOf(
       "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
       "--- a/dcfs/foo_test.cc\n"
       "+++ b/dcfs/foo_test.cc\n"
@@ -1272,14 +1306,14 @@ TEST(Weakens, WhitespaceInsideARawLiteralIsAChangedValue) {
       "-  EXPECT_EQ(Render(), R\"(say \"a b\")\");\n"
       "+    EXPECT_EQ(Render(), R\"(say \"a  b\")\");\n");
   ASSERT_EQ(findings.size(), 1);
-  EXPECT_EQ(findings[0].kind, FindingKind::kChangedValue);
+  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kChangedValue);
   EXPECT_EQ(findings[0].line, 5);
 }
 
 // Whitespace inside a later line of a raw string literal that spans lines is
 // the literal's, though the line opening it is a context line.
 TEST(Weakens, WhitespaceInsideALaterLineOfARawLiteralIsAChangedValue) {
-  std::vector<Finding> findings = FindingsOf(
+  std::vector<WeakensFinding> findings = FindingsOf(
       "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
       "--- a/dcfs/foo_test.cc\n"
       "+++ b/dcfs/foo_test.cc\n"
@@ -1297,7 +1331,7 @@ TEST(Weakens, WhitespaceInsideALaterLineOfARawLiteralIsAChangedValue) {
 // A quoted line inside a raw string literal that spans lines keeps its
 // whitespace too.
 TEST(Weakens, WhitespaceInsideAQuotedLineOfARawLiteralIsAChangedValue) {
-  std::vector<Finding> findings = FindingsOf(
+  std::vector<WeakensFinding> findings = FindingsOf(
       "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
       "--- a/dcfs/foo_test.cc\n"
       "+++ b/dcfs/foo_test.cc\n"
@@ -1330,7 +1364,7 @@ TEST(Weakens, ReIndentingAroundAMultiLineRawLiteralIsNotAChangedValue) {
 // hunk's line is inside it, so its whitespace is the literal's, read from the
 // file at each side of the commit.
 TEST(Weakens, ALineInsideARawLiteralOpenedAboveTheHunkKeepsItsWhitespace) {
-  std::vector<Finding> findings = FindingsOf(
+  std::vector<WeakensFinding> findings = FindingsOf(
       "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
       "--- a/dcfs/foo_test.cc\n"
       "+++ b/dcfs/foo_test.cc\n"
@@ -1373,7 +1407,7 @@ TEST(Weakens, ALineInsideAPrefixedRawLiteralKeepsItsWhitespace) {
       "}\n";
   std::string new_file = old_file;
   new_file.replace(new_file.find('\t'), 1, " ");
-  std::vector<Finding> findings = FindingsOf(
+  std::vector<WeakensFinding> findings = FindingsOf(
       "diff --git a/dcfs/foo_test.cc b/dcfs/foo_test.cc\n"
       "--- a/dcfs/foo_test.cc\n"
       "+++ b/dcfs/foo_test.cc\n"
@@ -1397,7 +1431,7 @@ TEST(Weakens, ALineInsideATripleQuotedStringKeepsItsWhitespace) {
       "}\"\"\")\n";
   std::string new_file = old_file;
   new_file.replace(new_file.find('\t'), 1, " ");
-  std::vector<Finding> findings = FindingsOf(
+  std::vector<WeakensFinding> findings = FindingsOf(
       "diff --git a/tools/foo_test.py b/tools/foo_test.py\n"
       "--- a/tools/foo_test.py\n"
       "+++ b/tools/foo_test.py\n"
@@ -1432,7 +1466,7 @@ TEST(Weakens, TheSameLineOutsideALiteralIsLayout) {
 TEST(Weakens, AnUnscriptedCommandIsAnError) {
   ScriptedRunner runner;  // nothing scripted
   EXPECT_THAT(
-      Check(runner, MakeOptions()),
+      CheckWeakens(runner, MakeOptions()),
       StatusIs(absl::StatusCode::kInternal, HasSubstr("unscripted command")));
 }
 
@@ -1452,7 +1486,7 @@ TEST(Weakens, AFileGitCannotShowIsAnError) {
   runner.answers[ShowFile(false, "dcfs/foo_test.cc")] =
       Exit(kFatal, "fatal: unable to read 0123456789abcdef\n");
   EXPECT_THAT(
-      Check(runner, MakeOptions()),
+      CheckWeakens(runner, MakeOptions()),
       StatusIs(absl::StatusCode::kInternal, HasSubstr("unable to read")));
 }
 
@@ -1461,7 +1495,7 @@ TEST(Weakens, AnotherPathMissingIsAnError) {
   ScriptedRunner runner = TwoCommits(kChangedLineDiff, "1.1: change\n");
   runner.answers[ShowFile(true, "dcfs/foo_test.cc")] =
       NoSuchPath(true, "dcfs/other_test.cc");
-  EXPECT_THAT(Check(runner, MakeOptions()),
+  EXPECT_THAT(CheckWeakens(runner, MakeOptions()),
               StatusIs(absl::StatusCode::kInternal));
 }
 
@@ -1470,7 +1504,8 @@ TEST(Weakens, ARootCommitsParentHasNoFiles) {
   ScriptedRunner runner = TwoCommits(kChangedLineDiff, "1.1: change\n");
   runner.answers[ShowFile(true, "dcfs/foo_test.cc")] = Exit(
       kFatal, absl::StrCat("fatal: invalid object name '", kLast, "^'.\n"));
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
   ASSERT_EQ(report.commits.size(), 1);
   EXPECT_EQ(report.commits[0].findings.size(), 1);
 }
@@ -1483,14 +1518,15 @@ TEST(Weakens, APathNotInTheRevisionIsAnAbsentFile) {
       kFatal, absl::StrCat("fatal: path 'dcfs/foo_test.cc' exists on disk, "
                            "but not in '",
                            kLast, "^'\n"));
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
   ASSERT_EQ(report.commits.size(), 1);
 }
 
 TEST(Weakens, AnEmptyFirstIsAnError) {
   ScriptedRunner runner;
-  Options options = {.first = "", .last = kLast};
-  EXPECT_THAT(Check(runner, options),
+  WeakensOptions options = {.first = "", .last = kLast};
+  EXPECT_THAT(CheckWeakens(runner, options),
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
@@ -1530,9 +1566,10 @@ ScriptedRunner EditCommit(const std::vector<FileEdit> &edits,
 
 // The findings of the commit that changes the file `path` from `before` to
 // `after`.
-std::vector<Finding> FindingsOfEdits(const std::vector<FileEdit> &edits) {
+std::vector<WeakensFinding> FindingsOfEdits(
+    const std::vector<FileEdit> &edits) {
   ScriptedRunner runner = EditCommit(edits);
-  absl::StatusOr<Report> report = Check(runner, MakeOptions());
+  absl::StatusOr<WeakensReport> report = CheckWeakens(runner, MakeOptions());
   EXPECT_TRUE(report.ok()) << report.status();
   if (!report.ok() || report->commits.empty()) return {};
   return report->commits[0].findings;
@@ -1543,8 +1580,9 @@ std::vector<std::string> Loosened(const std::string &path,
                                   const std::string &before,
                                   const std::string &after) {
   std::vector<std::string> names;
-  for (const Finding &finding : FindingsOfEdits({Edit(path, before, after)})) {
-    EXPECT_EQ(finding.kind, FindingKind::kLoosened);
+  for (const WeakensFinding &finding :
+       FindingsOfEdits({Edit(path, before, after)})) {
+    EXPECT_EQ(finding.kind, WeakensFindingKind::kLoosened);
     EXPECT_EQ(finding.file, path);
     EXPECT_THAT(finding.rule, Not(IsEmpty()));
     names.push_back(finding.name);
@@ -1569,9 +1607,10 @@ TEST(Weakens, AModuleBumpAndAFormalHarnessStringAreNoFinding) {
       "-\"x\"\n"
       "+\"y\"\n";
   ScriptedRunner runner = TwoCommits(diff, "1.1: bump\n");
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
   EXPECT_TRUE(report.Accepted());
-  for (const Commit &commit : report.commits) {
+  for (const WeakensCommit &commit : report.commits) {
     EXPECT_THAT(commit.findings, IsEmpty());
   }
 }
@@ -1584,13 +1623,13 @@ constexpr char kExt4Failures[] =
 constexpr char kExt4Notrun[] = "test/qemu/guest/xfstests.ext4.notrun";
 
 TEST(WeakensLists, ARaisedBudgetIsAFinding) {
-  std::vector<Finding> findings = FindingsOfEdits(
+  std::vector<WeakensFinding> findings = FindingsOfEdits(
       {Edit(kIoBudgets,
             "# header\n//t:a reads 43   # observed 42..43\n//t:a writes 7\n",
             "# header\n//t:a reads 44   # observed 42..44\n//t:a writes 7\n")});
 
   ASSERT_EQ(findings.size(), 1);
-  EXPECT_EQ(findings[0].kind, FindingKind::kLoosened);
+  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kLoosened);
   EXPECT_EQ(findings[0].name, "//t:a reads");
   EXPECT_EQ(findings[0].file, kIoBudgets);
   EXPECT_EQ(findings[0].line, 2);
@@ -1626,7 +1665,7 @@ TEST(WeakensLists, AReorderedOrCommentedBudgetFileIsNoFinding) {
 }
 
 TEST(WeakensLists, AnAddedExpectedFailureIsAFinding) {
-  std::vector<Finding> findings = FindingsOfEdits(
+  std::vector<WeakensFinding> findings = FindingsOfEdits(
       {Edit(kExt4Failures, "# header\ngeneric/001 a\n",
             "# header\ngeneric/001 a\ngeneric/002 now it fails\n")});
 
@@ -1684,7 +1723,7 @@ TEST(WeakensLists, ARewordedReasonIsNoFindingWhereTheRunnerDoesNotCheckIt) {
 }
 
 TEST(WeakensLists, AChangedNotRunReasonIsAFinding) {
-  std::vector<Finding> findings = FindingsOfEdits(
+  std::vector<WeakensFinding> findings = FindingsOfEdits(
       {Edit(kExt4Notrun, "generic/009 fiemap failed\ngeneric/010 not built\n",
             "generic/009 a reason that skips more\ngeneric/010 not built\n")});
 
@@ -1696,7 +1735,7 @@ TEST(WeakensLists, AChangedNotRunReasonIsAFinding) {
 }
 
 TEST(WeakensLists, AnEntryMovedBetweenListsIsAnAdditionInTheSecond) {
-  std::vector<Finding> findings = FindingsOfEdits(
+  std::vector<WeakensFinding> findings = FindingsOfEdits(
       {Edit(kExt4Failures, "generic/001 a\ngeneric/002 b\n", "generic/001 a\n"),
        Edit("test/qemu/guest/xfstests.xfs.expected_failures", "generic/001 a\n",
             "generic/001 a\ngeneric/002 b\n")});
@@ -1750,7 +1789,7 @@ std::vector<std::string> LoosenedNeeds(const std::string &old_build,
                                        const std::string &before,
                                        const std::string &after) {
   std::vector<std::string> names;
-  for (const Finding &finding :
+  for (const WeakensFinding &finding :
        FindingsOfEdits({Edit(kQemuBuildFile, old_build, new_build),
                         Edit(kNeeds, before, after)})) {
     if (finding.file == kNeeds) names.push_back(finding.name);
@@ -1804,7 +1843,7 @@ TEST(WeakensLists, ANeedRowOfATargetAddedByAnotherBuildFileIsNoFinding) {
   EXPECT_THAT(
       LoosenedNeeds("", "", "", "//tools:added_test | real_time | races\n"),
       ElementsAre("//tools:added_test | real_time"));
-  std::vector<Finding> findings = FindingsOfEdits(
+  std::vector<WeakensFinding> findings = FindingsOfEdits(
       {Edit(kNeeds, "", "//tools:added_test | real_time | races\n"),
        Edit("tools/BUILD.bazel", "",
             "cc_test(\n    name = \"added_test\",\n)\n")});
@@ -1944,7 +1983,8 @@ TEST(WeakensLists, ATrailerWaivesTheLoosening) {
       EditCommit({Edit(kIoBudgets, "//t:a reads 43\n", "//t:a reads 44\n")},
                  "1.1: a new test\n\nWeakens: the test now also writes\n");
 
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
   EXPECT_TRUE(report.Accepted());
   ASSERT_EQ(report.commits.size(), 1);
@@ -1956,9 +1996,10 @@ TEST(WeakensLists, AFileOfManyLoosenedEntriesIsReportedInPart) {
   std::string after;
   for (int i = 0; i < kMany; ++i) absl::StrAppend(&after, "generic/", i, "\n");
   ScriptedRunner runner = EditCommit({Edit(kExt4Failures, "", after)});
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
-  std::string text = FormatReport(report);
+  std::string text = FormatWeakensReport(report);
 
   EXPECT_FALSE(report.Accepted());
   EXPECT_EQ(report.commits[0].findings.size(), kMany);
@@ -1971,12 +2012,12 @@ TEST(WeakensLists, AFileOfManyLoosenedEntriesIsReportedInPart) {
 constexpr char kCounts[] = "dcfs/transaction_counts.txt";
 
 TEST(WeakensLists, ARaisedTransactionOrCommitCountIsAFinding) {
-  std::vector<Finding> findings = FindingsOfEdits(
+  std::vector<WeakensFinding> findings = FindingsOfEdits(
       {Edit(kCounts, "# header\nunlink 4 4\ncreate 5 5   # why\n",
             "# header\nunlink 5 4\ncreate 5 6   # why\n")});
 
   ASSERT_EQ(findings.size(), 2);
-  EXPECT_EQ(findings[0].kind, FindingKind::kLoosened);
+  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kLoosened);
   EXPECT_EQ(findings[0].name, "unlink");
   EXPECT_EQ(findings[0].line, 2);
   EXPECT_EQ(findings[0].old_text, "unlink 4 4");
@@ -2017,9 +2058,10 @@ TEST(WeakensLists, ADeletedTransactionCountsFileReportsEveryCase) {
   }
   ScriptedRunner runner = EditCommit({Edit(kCounts, before, "")});
   runner.answers[ShowFile(false, kCounts)] = NoSuchPath(false, kCounts);
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
-  std::string text = FormatReport(report);
+  std::string text = FormatWeakensReport(report);
 
   EXPECT_FALSE(report.Accepted());
   EXPECT_EQ(report.commits[0].findings.size(), kCases);
@@ -2029,7 +2071,7 @@ TEST(WeakensLists, ADeletedTransactionCountsFileReportsEveryCase) {
 TEST(WeakensLists, AMalformedTransactionLineIsAFindingNamingTheRule) {
   for (std::string bad : {"unlink 4", "unlink four 4", "unlink 4 4 4", "4 4 4",
                           "unlink 4 -", "unlink"}) {
-    std::vector<Finding> findings =
+    std::vector<WeakensFinding> findings =
         FindingsOfEdits({Edit(kCounts, "unlink 4 4\n", "create 1 1\n" + bad)});
     ASSERT_THAT(findings, Not(IsEmpty())) << bad;
     EXPECT_THAT(findings.back().rule, HasSubstr("cannot be read as a count"))
@@ -2040,7 +2082,7 @@ TEST(WeakensLists, AMalformedTransactionLineIsAFindingNamingTheRule) {
 }
 
 TEST(WeakensLists, ADuplicateTransactionCaseIsAFinding) {
-  std::vector<Finding> findings = FindingsOfEdits(
+  std::vector<WeakensFinding> findings = FindingsOfEdits(
       {Edit(kCounts, "unlink 4 4\n", "unlink 4 4\nunlink 1 1\n")});
 
   ASSERT_EQ(findings.size(), 1);
@@ -2070,9 +2112,10 @@ TEST(WeakensLists, ATransactionCountsFileOfTheSameNameElsewhereIsNotRead) {
 TEST(WeakensLists, TheReportNamesTheEntryAndTheRule) {
   ScriptedRunner runner =
       EditCommit({Edit(kIoBudgets, "//t:a reads 43\n", "//t:a reads 44\n")});
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
 
-  std::string text = FormatReport(report);
+  std::string text = FormatWeakensReport(report);
 
   EXPECT_THAT(text, HasSubstr("loosened expectation at " +
                               std::string(kIoBudgets) + ":1: //t:a reads"));
@@ -2098,8 +2141,9 @@ std::vector<std::string> SkipLoosened(const std::string &before,
                                       const std::string &after,
                                       const std::string &path = kQemuBuild) {
   std::vector<std::string> names;
-  for (const Finding &finding : FindingsOfEdits({Edit(path, before, after)})) {
-    EXPECT_EQ(finding.kind, FindingKind::kLoosened);
+  for (const WeakensFinding &finding :
+       FindingsOfEdits({Edit(path, before, after)})) {
+    EXPECT_EQ(finding.kind, WeakensFindingKind::kLoosened);
     EXPECT_EQ(finding.file, path);
     EXPECT_THAT(finding.rule, Not(IsEmpty()));
     names.push_back(finding.name);
@@ -2108,14 +2152,14 @@ std::vector<std::string> SkipLoosened(const std::string &before,
 }
 
 TEST(WeakensSkips, AnAddedKeyIsAFinding) {
-  std::vector<Finding> findings = FindingsOfEdits(
+  std::vector<WeakensFinding> findings = FindingsOfEdits(
       {Edit(kQemuBuild, Target("t", "expected_skips", "{'a': 'no disk'}"),
             Target("t", "expected_skips",
                    "{\n        'a': 'no disk',\n        'b': 'no "
                    "btrfs',\n    }"))});
 
   ASSERT_EQ(findings.size(), 1);
-  EXPECT_EQ(findings[0].kind, FindingKind::kLoosened);
+  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kLoosened);
   EXPECT_EQ(findings[0].file, kQemuBuild);
   EXPECT_THAT(findings[0].name, HasSubstr("t"));
   EXPECT_THAT(findings[0].name, HasSubstr("expected_skips"));
@@ -2163,7 +2207,7 @@ TEST(WeakensSkips, AnAddedAsanKeyIsAFinding) {
 }
 
 TEST(WeakensSkips, AStrictEntryMadeMayPassIsAFinding) {
-  std::vector<Finding> findings = FindingsOfEdits({Edit(
+  std::vector<WeakensFinding> findings = FindingsOfEdits({Edit(
       kQemuBuild, Target("t", "expected_skips", "{'a': 'no device I/O'}"),
       Target("t", "expected_skips", "{'a': 'may pass: no device I/O'}"))});
 
@@ -2279,12 +2323,22 @@ TEST(WeakensSkips, AComprehensionOfTargetsIsReadThroughItsConditional) {
 }
 
 TEST(WeakensSkips, ADictBuiltByAComprehensionCannotBeRead) {
-  std::vector<Finding> findings = FindingsOfEdits(
+  std::vector<WeakensFinding> findings = FindingsOfEdits(
       {Edit(kQemuBuild, Target("t", "expected_skips", "{'a': 'x'}"),
             Target("t", "expected_skips", "{c: 'why' for c in CHECKS}"))});
   ASSERT_EQ(findings.size(), 1);
-  EXPECT_EQ(findings[0].kind, FindingKind::kLoosened);
+  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kLoosened);
   EXPECT_THAT(findings[0].name, HasSubstr("cannot read the skip list of t"));
+}
+
+TEST(WeakensSkips, ANewTargetWithAListThatCannotBeReadHasNothingBefore) {
+  std::vector<WeakensFinding> findings = FindingsOfEdits(
+      {Edit(kQemuBuild, "", Target("t", "expected_skips", "SKIPS"))});
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kLoosened);
+  EXPECT_THAT(findings[0].name, HasSubstr("cannot read the skip list of t"));
+  EXPECT_EQ(findings[0].old_text, "");
+  EXPECT_THAT(findings[0].new_text, HasSubstr("SKIPS"));
 }
 
 TEST(WeakensSkips, AVariableOrACallCannotBeRead) {
@@ -2376,8 +2430,8 @@ constexpr char kTargetBefore[] =
 
 // The findings of the commit that changes the target to `after`, whose
 // `git diff -U0` is `hunks` (lines of `@@` headers, `-` and `+` lines).
-std::vector<Finding> BuildChange(const std::string &after,
-                                 const std::string &hunks) {
+std::vector<WeakensFinding> BuildChange(const std::string &after,
+                                        const std::string &hunks) {
   std::string diff =
       "diff --git a/t/BUILD.bazel b/t/BUILD.bazel\n"
       "--- a/t/BUILD.bazel\n"
@@ -2386,7 +2440,7 @@ std::vector<Finding> BuildChange(const std::string &after,
   ScriptedRunner runner = TwoCommits(diff, "1.1: change\n");
   runner.answers[ShowFile(true, "t/BUILD.bazel")] = Exit(0, kTargetBefore);
   runner.answers[ShowFile(false, "t/BUILD.bazel")] = Exit(0, after);
-  absl::StatusOr<Report> report = Check(runner, MakeOptions());
+  absl::StatusOr<WeakensReport> report = CheckWeakens(runner, MakeOptions());
   EXPECT_TRUE(report.ok()) << report.status();
   if (!report.ok() || report->commits.empty()) return {};
   return report->commits[0].findings;
@@ -2413,12 +2467,12 @@ TEST(WeakensBuild, ADepAddedOrDroppedIsNoFinding) {
 }
 
 TEST(WeakensBuild, ASrcsOrDataElementRemovedIsAFinding) {
-  std::vector<Finding> findings =
+  std::vector<WeakensFinding> findings =
       BuildChange(TargetWith("['a.cc', 'b.cc']", "['a.cc']"),
                   "@@ -6 +6 @@\n-    srcs = ['a.cc', 'b.cc'],\n+    srcs = "
                   "['a.cc'],\n");
   ASSERT_EQ(findings.size(), 1);
-  EXPECT_EQ(findings[0].kind, FindingKind::kChangedValue);
+  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kChangedValue);
   EXPECT_EQ(findings[0].file, "t/BUILD.bazel");
 }
 
@@ -2432,9 +2486,9 @@ TEST(WeakensBuild, ASrcsElementAddedIsNoFinding) {
 
 // The findings of the commit that changes a BUILD file from `before` to
 // `after`, whose `git diff -U0` is `hunks`.
-std::vector<Finding> SuiteChange(const std::string &before,
-                                 const std::string &after,
-                                 const std::string &hunks) {
+std::vector<WeakensFinding> SuiteChange(const std::string &before,
+                                        const std::string &after,
+                                        const std::string &hunks) {
   std::string diff =
       "diff --git a/t/BUILD.bazel b/t/BUILD.bazel\n"
       "--- a/t/BUILD.bazel\n"
@@ -2443,7 +2497,7 @@ std::vector<Finding> SuiteChange(const std::string &before,
   ScriptedRunner runner = TwoCommits(diff, "1.1: change\n");
   runner.answers[ShowFile(true, "t/BUILD.bazel")] = Exit(0, before);
   runner.answers[ShowFile(false, "t/BUILD.bazel")] = Exit(0, after);
-  absl::StatusOr<Report> report = Check(runner, MakeOptions());
+  absl::StatusOr<WeakensReport> report = CheckWeakens(runner, MakeOptions());
   EXPECT_TRUE(report.ok()) << report.status();
   if (!report.ok() || report->commits.empty()) return {};
   return report->commits[0].findings;
@@ -2474,10 +2528,10 @@ constexpr char kSuiteSwapped[] =
     ")\n";
 
 TEST(WeakensBuild, AnEntryRemovedFromATestSuiteIsAFinding) {
-  std::vector<Finding> findings =
+  std::vector<WeakensFinding> findings =
       SuiteChange(kSuiteTwo, kSuiteOne, "@@ -5 +4,0 @@\n-        ':b_test',\n");
   ASSERT_EQ(findings.size(), 1);
-  EXPECT_EQ(findings[0].kind, FindingKind::kChangedValue);
+  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kChangedValue);
   EXPECT_EQ(findings[0].file, "t/BUILD.bazel");
 }
 
@@ -2520,10 +2574,10 @@ constexpr char kDailySwapped[] =
     ")\n";
 
 TEST(WeakensBuild, ANameAddedToNotDailyIsAFinding) {
-  std::vector<Finding> findings = SuiteChange(
+  std::vector<WeakensFinding> findings = SuiteChange(
       kDailyOne, kDailyTwo, "@@ -4,0 +5 @@\n+        'b_test': 'why',\n");
   ASSERT_EQ(findings.size(), 1);
-  EXPECT_EQ(findings[0].kind, FindingKind::kChangedValue);
+  EXPECT_EQ(findings[0].kind, WeakensFindingKind::kChangedValue);
   EXPECT_EQ(findings[0].file, "t/BUILD.bazel");
 }
 
@@ -2698,7 +2752,8 @@ TEST(WeakensBuild, AMacroThatCallsATestRuleIsJudgedAsOne) {
            "def helper(name):\n    q_test(name = name)\n"
            "def my_matrix(name, tags):\n    helper(name)\n"
            "def other(name):\n    native.cc_library(name = name)\n");
-  ASSERT_OK_AND_ASSIGN(Report report, Check(runner, MakeOptions()));
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
   ASSERT_EQ(report.commits.size(), 1);
   EXPECT_THAT(report.commits[0].findings, SizeIs(1));
 }
@@ -2725,11 +2780,11 @@ TEST(WeakensBuild, ANdebugDefineOnATestIsAFinding) {
 
 // ---- A line that names the same target or value (weakens_build.h) ----------
 
-// The Check of the commit that changes the file `path` (t/BUILD.bazel) from
-// `before` to `after`, whose `git diff -U0` is `hunks`, with `files` the
+// The CheckWeakens of the commit that changes the file `path` (t/BUILD.bazel)
+// from `before` to `after`, whose `git diff -U0` is `hunks`, with `files` the
 // other files the check may read at the commit, by path (any other of the
 // few the tests name is absent there).
-absl::StatusOr<Report> SameTargetReport(
+absl::StatusOr<WeakensReport> SameTargetReport(
     const std::string &before, const std::string &after,
     const std::string &hunks,
     const absl::flat_hash_map<std::string, std::string> &files,
@@ -2758,16 +2813,16 @@ absl::StatusOr<Report> SameTargetReport(
       runner.answers[ShowFile(true, file)] = NoSuchPath(true, file);
     }
   }
-  return Check(runner, MakeOptions());
+  return CheckWeakens(runner, MakeOptions());
 }
 
 // The findings of SameTargetReport.
-std::vector<Finding> SameTargetChange(
+std::vector<WeakensFinding> SameTargetChange(
     const std::string &before, const std::string &after,
     const std::string &hunks,
     const absl::flat_hash_map<std::string, std::string> &files,
     std::string_view path = "t/BUILD.bazel") {
-  absl::StatusOr<Report> report =
+  absl::StatusOr<WeakensReport> report =
       SameTargetReport(before, after, hunks, files, path);
   EXPECT_TRUE(report.ok()) << report.status();
   if (!report.ok() || report->commits.empty()) return {};
@@ -2998,7 +3053,7 @@ TEST(WeakensSameTarget, AnAliasFileGitCannotShowIsAnError) {
   runner.answers[ShowFile(false, "t/BUILD.bazel")] =
       Exit(0, DataNow("//env:x"));
   runner.answers[ShowFile(false, "env/BUILD.bazel")] = Exit(1, "boom\n");
-  EXPECT_THAT(Check(runner, MakeOptions()),
+  EXPECT_THAT(CheckWeakens(runner, MakeOptions()),
               StatusIs(absl::StatusCode::kInternal, HasSubstr("boom")));
 }
 
@@ -3106,10 +3161,10 @@ std::string EnvAddedHunk(std::string_view value) {
   return absl::StrCat("@@ -3,0 +4 @@\n+    env = {'KEY': '", value, "'},\n");
 }
 
-std::vector<Finding> EnvAddedChange(std::string_view srcs,
-                                    std::string_view value,
-                                    std::string_view parent_source,
-                                    std::string_view source) {
+std::vector<WeakensFinding> EnvAddedChange(std::string_view srcs,
+                                           std::string_view value,
+                                           std::string_view parent_source,
+                                           std::string_view source) {
   return SameTargetChange(kEnvBefore, EnvAdded(srcs, value),
                           EnvAddedHunk(value),
                           {{"t/t.cc", std::string(source)},
@@ -3155,11 +3210,11 @@ TEST(WeakensSameTarget, AnAddedEnvPathOfSourcesThatAreNotPlainIsAFinding) {
 
 // An env entry line `entry` added to a test whose source t.cc newly reads
 // KEY (and KEY only), in the attribute `attribute`.
-std::vector<Finding> EnvEntryAdded(std::string_view attribute,
-                                   std::string_view entry,
-                                   std::string_view srcs = "['t.cc']",
-                                   std::string_view source = "Env(\"KEY\")",
-                                   std::string_view path = "t/BUILD.bazel") {
+std::vector<WeakensFinding> EnvEntryAdded(
+    std::string_view attribute, std::string_view entry,
+    std::string_view srcs = "['t.cc']",
+    std::string_view source = "Env(\"KEY\")",
+    std::string_view path = "t/BUILD.bazel") {
   std::string after =
       absl::StrCat("cc_test(\n    name = 't',\n    srcs = ", srcs, ",\n    ",
                    attribute, " = {", entry, "},\n)\n");
@@ -3214,7 +3269,7 @@ TEST(WeakensSameTarget, LinesThatAreNoEnvEntryKeepTheirFindings) {
       "cc_test(\n    name = 't',\n    env = {\n        'A B': 'x',\n"
       "        'z',\n        '': 'x',\n        {'E': 'x',\n"
       "        'abd\n    },\n)\n";
-  std::vector<Finding> findings =
+  std::vector<WeakensFinding> findings =
       SameTargetChange(before, after,
                        "@@ -4 +4 @@\n-        'A': 'x',\n+        'A B': 'x',\n"
                        "@@ -5 +5 @@\n-        'a',\n+        'z',\n"
@@ -3226,4 +3281,4 @@ TEST(WeakensSameTarget, LinesThatAreNoEnvEntryKeepTheirFindings) {
 }
 
 }  // namespace
-}  // namespace dcfs::weakens
+}  // namespace dcfs

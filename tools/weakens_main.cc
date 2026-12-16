@@ -96,11 +96,11 @@ int main(int argc, char **argv) {
   absl::StatusOr<std::string> path = EnvValue("PATH");
   if (!path.ok()) return NoVerdict(path.status());
   dcfs::command::ProcessRunner runner(std::move(*path));
-  dcfs::weakens::Options options = {.first = absl::GetFlag(FLAGS_first),
-                                    .last = absl::GetFlag(FLAGS_last)};
-  absl::StatusOr<dcfs::weakens::Report> report =
-      dcfs::weakens::Check(runner, options);
+  dcfs::WeakensOptions options = {.first = absl::GetFlag(FLAGS_first),
+                                  .last = absl::GetFlag(FLAGS_last)};
+  absl::StatusOr<dcfs::WeakensReport> report =
+      dcfs::CheckWeakens(runner, options);
   if (!report.ok()) return NoVerdict(report.status());
-  absl::PrintF("%s", dcfs::weakens::FormatReport(*report));
-  return report->Accepted() ? 0 : dcfs::weakens::kRejected;
+  absl::PrintF("%s", dcfs::FormatWeakensReport(*report));
+  return report->Accepted() ? 0 : dcfs::kWeakensRejected;
 }

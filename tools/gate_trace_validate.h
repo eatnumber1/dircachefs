@@ -15,11 +15,11 @@
 // "Trace validation of the gate"): TLC checks each trace the gate wrote
 // against formal/GateTrace.tla, and this code reads TLC's answer. The tool
 // that runs TLC is gate_trace_validate_main.cc.
-namespace dcfs::gate_trace {
+namespace dcfs {
 
 // What the tool runs, from the options file the Bazel rule writes: one
 // `key=value` per line, `test_filter` as often as there are filters.
-struct Options {
+struct GateTraceOptions {
   std::string test;                       // the test whose gate writes traces
   std::vector<std::string> test_filters;  // unittest -k patterns for it
   std::string java;
@@ -42,7 +42,7 @@ struct Options {
 // (sorted): what the tool reads. They are here, not in the tool, so that the
 // tool does not link //dcfs/testonly:files. `ListDirectoryNames`, not
 // `ListDirectory`, which is that library's name in dcfs too.
-absl::StatusOr<std::string> ReadFile(std::string_view path);
+absl::StatusOr<std::string> ReadTraceFile(std::string_view path);
 absl::StatusOr<std::vector<std::string>> ListDirectoryNames(
     std::string_view path);
 
@@ -54,9 +54,9 @@ std::string EnvironmentValue(std::string_view entries, std::string_view name);
 
 // An error for a missing required key, an unknown one or a line that is not
 // `key=value`.
-absl::StatusOr<Options> ParseOptions(std::string_view text);
+absl::StatusOr<GateTraceOptions> ParseGateTraceOptions(std::string_view text);
 
-enum class Verdict {
+enum class TraceVerdict {
   kValid,        // the model explains every event
   kUnexplained,  // the model explains the events before `event`, not it
   kInvariant,    // a state of the trace breaks an invariant of the model
@@ -64,7 +64,7 @@ enum class Verdict {
 };
 
 struct TraceResult {
-  Verdict verdict = Verdict::kError;
+  TraceVerdict verdict = TraceVerdict::kError;
   int tlc_status = 0;
   int64_t depth = 0;  // TLC's depth: events matched plus one
   // kUnexplained: the first event the model cannot explain; kInvariant: the
@@ -80,13 +80,13 @@ struct TraceResult {
 // up errors in the specification), its output and the trace's lines. TLC
 // reports the depth of its search, one more than the number of events it could
 // match, so all of them if the trace is valid.
-TraceResult Judge(int tlc_status, std::string_view output,
-                  std::string_view trace);
+TraceResult JudgeTrace(int tlc_status, std::string_view output,
+                       std::string_view trace);
 
-// What `Judge` found over the traces of a run, and what the run must show.
-class Tally {
+// What `JudgeTrace` found over the traces of a run, and what the run must show.
+class TraceTally {
  public:
-  Tally(std::string reject_trace, std::string reject_event)
+  TraceTally(std::string reject_trace, std::string reject_event)
       : reject_trace_(std::move(reject_trace)),
         reject_event_(std::move(reject_event)) {}
 
@@ -128,6 +128,6 @@ std::vector<std::string> CheckActionMap(
     std::string_view model_file = "gate.tla",
     std::string_view trace_file = "GateTrace.tla");
 
-}  // namespace dcfs::gate_trace
+}  // namespace dcfs
 
 #endif  // TOOLS_GATE_TRACE_VALIDATE_H_

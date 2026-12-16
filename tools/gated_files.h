@@ -17,7 +17,7 @@
 #include "absl/status/statusor.h"
 #include "tools/command_runner.h"
 
-namespace dcfs::gated_files {
+namespace dcfs {
 
 // The coverage baseline (docs/rules/process/coverage-baseline.md): a raise that
 // equals a cited coverage run needs no ruling.
@@ -25,7 +25,7 @@ inline constexpr char kCoverageBaseline[] = "dcfs/coverage_baseline.txt";
 
 // The two values of the baseline, or of a coverage run, in hundredths of a
 // percent: 97.27 is 9727.
-struct Coverage {
+struct BaselineCoverage {
   int lines = 0;
   int branches = 0;
 };
@@ -33,7 +33,7 @@ struct Coverage {
 // The text of dcfs/coverage_baseline.txt: `lines 97.27` and `branches 83.97`,
 // each once, in either order, each value with two decimals. An error Status
 // says what is wrong.
-absl::StatusOr<Coverage> ParseBaseline(std::string_view text);
+absl::StatusOr<BaselineCoverage> ParseCoverageBaseline(std::string_view text);
 
 // A coverage run cited in a commit message, at the start of a line:
 //
@@ -45,7 +45,7 @@ absl::StatusOr<Coverage> ParseBaseline(std::string_view text);
 // run measures fails the coverage gate of CI, so a false citation is found
 // there.
 struct CoverageRun {
-  Coverage values;
+  BaselineCoverage values;
   std::string source;  // between the parentheses
 };
 
@@ -58,7 +58,7 @@ struct CoverageRuns {
 
 CoverageRuns ReadCoverageRuns(std::string_view message);
 
-struct Options {
+struct GatedFilesOptions {
   std::string first;  // the range's first commit (any revision git resolves)
   std::string last;   // the range's last commit
 };
@@ -66,13 +66,13 @@ struct Options {
 // A change of the coverage baseline that the range may make: no value lower,
 // and one cited run's values equal to every value that changed.
 struct BaselineChange {
-  Coverage before;
-  Coverage after;
+  BaselineCoverage before;
+  BaselineCoverage after;
   CoverageRun run;
   std::string run_in;  // the commit that cites the run
 };
 
-struct Report {
+struct GatedFilesReport {
   std::string first;  // full commit ids
   std::string last;
   std::optional<BaselineChange> baseline;  // set when the values changed
@@ -82,14 +82,14 @@ struct Report {
 };
 
 // Checks the commits from `first` to `last`, both included. An error Status
-// means the check could not be made; a range that fails it is a Report that
-// is refused.
-absl::StatusOr<Report> CheckRange(command::CommandRunner &runner,
-                                  const Options &options);
+// means the check could not be made; a range that fails it is a
+// GatedFilesReport that is refused.
+absl::StatusOr<GatedFilesReport> CheckGatedFilesRange(
+    command::CommandRunner &runner, const GatedFilesOptions &options);
 
 // The report as the text a merge record quotes.
-std::string FormatReport(const Report &report);
+std::string FormatGatedFilesReport(const GatedFilesReport &report);
 
-}  // namespace dcfs::gated_files
+}  // namespace dcfs
 
 #endif  // DCFS_TOOLS_GATED_FILES_H_

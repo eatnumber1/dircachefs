@@ -28,7 +28,7 @@
 #include "dcfs/status.h"
 #include "dcfs/testonly/files.h"
 
-namespace dcfs::gate_trace {
+namespace dcfs {
 namespace {
 
 // The program's name in the lines it prints.
@@ -194,25 +194,26 @@ std::vector<MapLine> MapLines(std::string_view map) {
   return lines;
 }
 
-// The keys of Options' strings, each with the member it sets.
-constexpr std::array<std::pair<std::string_view, std::string Options::*>, 11>
-    kFields = {{{"test", &Options::test},
-                {"spec", &Options::spec},
-                {"model", &Options::model},
-                {"trace_env", &Options::trace_env},
-                {"java", &Options::java},
-                {"classpath", &Options::classpath},
-                {"spec_dir", &Options::spec_dir},
-                {"actions", &Options::actions},
-                {"cfg", &Options::cfg},
-                {"reject_trace", &Options::reject_trace},
-                {"reject_event", &Options::reject_event}}};
+// The keys of GateTraceOptions' strings, each with the member it sets.
+constexpr std::array<
+    std::pair<std::string_view, std::string GateTraceOptions::*>, 11>
+    kFields = {{{"test", &GateTraceOptions::test},
+                {"spec", &GateTraceOptions::spec},
+                {"model", &GateTraceOptions::model},
+                {"trace_env", &GateTraceOptions::trace_env},
+                {"java", &GateTraceOptions::java},
+                {"classpath", &GateTraceOptions::classpath},
+                {"spec_dir", &GateTraceOptions::spec_dir},
+                {"actions", &GateTraceOptions::actions},
+                {"cfg", &GateTraceOptions::cfg},
+                {"reject_trace", &GateTraceOptions::reject_trace},
+                {"reject_event", &GateTraceOptions::reject_event}}};
 
 constexpr std::array<std::string_view, 5> kRequired = {
     "test", "java", "classpath", "spec_dir", "actions"};
 
 // Sets what the line `key=value` says in `options` and notes the key in `seen`.
-absl::Status SetOption(std::string_view line, Options *options,
+absl::Status SetOption(std::string_view line, GateTraceOptions *options,
                        std::set<std::string_view> *seen) {
   size_t equals = line.find('=');
   if (equals == std::string_view::npos) {
@@ -304,7 +305,7 @@ std::vector<std::string> UnmappedActions(std::string_view name,
 
 }  // namespace
 
-absl::StatusOr<std::string> ReadFile(std::string_view path) {
+absl::StatusOr<std::string> ReadTraceFile(std::string_view path) {
   return ReadFileToString(path);
 }
 
@@ -322,8 +323,8 @@ std::string EnvironmentValue(std::string_view entries, std::string_view name) {
   return "";
 }
 
-absl::StatusOr<Options> ParseOptions(std::string_view text) {
-  Options options;
+absl::StatusOr<GateTraceOptions> ParseGateTraceOptions(std::string_view text) {
+  GateTraceOptions options;
   std::set<std::string_view> seen;
   for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
     RETURN_IF_ERROR(SetOption(line, &options, &seen));
@@ -336,18 +337,18 @@ absl::StatusOr<Options> ParseOptions(std::string_view text) {
   return options;
 }
 
-TraceResult Judge(int tlc_status, std::string_view output,
-                  std::string_view trace) {
+TraceResult JudgeTrace(int tlc_status, std::string_view output,
+                       std::string_view trace) {
   TraceResult result{.tlc_status = tlc_status};
   if (tlc_status == kTlcInvariantViolated) {
     // An invariant of the model is false in a state of the trace.
-    result.verdict = Verdict::kInvariant;
+    result.verdict = TraceVerdict::kInvariant;
     result.event = InvariantLine(output);
     return result;
   }
   std::optional<int64_t> depth = Depth(output);
   if (tlc_status != 0 || !depth.has_value()) {
-    result.verdict = Verdict::kError;
+    result.verdict = TraceVerdict::kError;
     result.event = ErrorTail(output);
     return result;
   }
@@ -355,24 +356,24 @@ TraceResult Judge(int tlc_status, std::string_view output,
   result.depth = *depth;
   int64_t events = absl::c_count(trace, '\n');
   if (*depth == events + 1) {
-    result.verdict = Verdict::kValid;
+    result.verdict = TraceVerdict::kValid;
     return result;
   }
-  result.verdict = Verdict::kUnexplained;
+  result.verdict = TraceVerdict::kUnexplained;
   result.event = Line(trace, *depth);
   result.previous = Line(trace, *depth - 1);
   return result;
 }
 
-std::string Tally::Add(std::string_view name, int64_t events,
-                       const TraceResult &result) {
+std::string TraceTally::Add(std::string_view name, int64_t events,
+                            const TraceResult &result) {
   bool expected_rejection = name == reject_trace_;
   switch (result.verdict) {
-    case Verdict::kError:
+    case TraceVerdict::kError:
       ++errors_;
       return absl::StrCat(result.event, "\n", kName, "ERROR: TLC failed on ",
                           name, " (exit status ", result.tlc_status, ")\n");
-    case Verdict::kInvariant:
+    case TraceVerdict::kInvariant:
       if (expected_rejection) {
         rejected_as_expected_ = absl::StrContains(result.event, reject_event_);
         return absl::StrCat(kName, "rejected: ", name, ": ", result.event,
@@ -380,12 +381,12 @@ std::string Tally::Add(std::string_view name, int64_t events,
       }
       ++invalid_;
       return absl::StrCat(kName, "INVALID: ", name, ": ", result.event, "\n");
-    case Verdict::kValid:
-    case Verdict::kUnexplained:
+    case TraceVerdict::kValid:
+    case TraceVerdict::kUnexplained:
       break;
   }
   for (const auto &[action, count] : result.taken) taken_[action] += count;
-  if (result.verdict == Verdict::kValid) {
+  if (result.verdict == TraceVerdict::kValid) {
     if (expected_rejection) {
       ++invalid_;
       return absl::StrCat(kName, "FAIL: ", name,
@@ -411,7 +412,7 @@ std::string Tally::Add(std::string_view name, int64_t events,
   return out;
 }
 
-std::string Tally::Summary() const {
+std::string TraceTally::Summary() const {
   std::string out =
       absl::StrCat(kName,
                    "action coverage (over the traces that ended without a "
@@ -424,8 +425,8 @@ std::string Tally::Summary() const {
   return out;
 }
 
-bool Tally::Passed(const std::vector<std::string> &map_failures,
-                   std::string *out) const {
+bool TraceTally::Passed(const std::vector<std::string> &map_failures,
+                        std::string *out) const {
   if (rejecting()) {
     if (rejected_as_expected_ && errors_ == 0) {
       absl::StrAppend(out, kName, "PASS: ", reject_trace_,
@@ -469,4 +470,4 @@ std::vector<std::string> CheckActionMap(
   return failures;
 }
 
-}  // namespace dcfs::gate_trace
+}  // namespace dcfs

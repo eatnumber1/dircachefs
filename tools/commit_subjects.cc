@@ -20,7 +20,7 @@
 #include "dcfs/syscalls.h"
 #include "tools/command_runner.h"
 
-namespace dcfs::commit_subjects {
+namespace dcfs {
 namespace {
 
 // The trailer keys the history gate (tools/history_gate.cc) and this check
@@ -86,19 +86,19 @@ bool IsCoAuthor(std::string_view value) {
 
 }  // namespace
 
-std::vector<std::string> CheckColumns(const Message &message) {
+std::vector<std::string> CheckCommitColumns(const CommitMessage &message) {
   std::vector<std::string> problems;
-  if (message.subject.size() > kMaxColumns) {
+  if (message.subject.size() > kMaxCommitColumns) {
     problems.push_back(absl::StrCat("subject is ", message.subject.size(),
-                                    " columns (max ", kMaxColumns,
+                                    " columns (max ", kMaxCommitColumns,
                                     "): ", message.hash, " ", message.subject));
   }
   size_t number = 0;
   for (std::string_view line : absl::StrSplit(message.body, '\n')) {
     ++number;
-    if (ExemptFromWidth(line) || line.size() <= kMaxColumns) continue;
+    if (ExemptFromWidth(line) || line.size() <= kMaxCommitColumns) continue;
     problems.push_back(absl::StrCat("body line ", number, " is ", line.size(),
-                                    " columns (max ", kMaxColumns,
+                                    " columns (max ", kMaxCommitColumns,
                                     "): ", message.hash, " ", line));
   }
   return problems;
@@ -109,7 +109,7 @@ namespace {
 // git's reading of the final trailer block of `message`
 // (git-interpret-trailers(1)): its output, or nothing if git failed. The
 // message is handed over in a file, as git reads one.
-std::optional<std::string> ReadTrailers(const Message &message,
+std::optional<std::string> ReadTrailers(const CommitMessage &message,
                                         command::CommandRunner &runner) {
   std::string pattern = "/tmp/commit_subjects.XXXXXX";
   absl::StatusOr<FileDescriptor> file = syscalls::mkstemp(pattern);
@@ -131,7 +131,7 @@ std::optional<std::string> ReadTrailers(const Message &message,
 
 // A known trailer key that starts a line outside the final trailer block is
 // ignored by the gate, which reads them from that block only.
-std::vector<std::string> CheckKeys(const Message &message,
+std::vector<std::string> CheckKeys(const CommitMessage &message,
                                    std::string_view trailers,
                                    std::string_view subject_line) {
   std::vector<std::string> problems;
@@ -174,8 +174,8 @@ std::vector<std::string> CheckCoAuthors(std::string_view trailers,
 
 }  // namespace
 
-std::vector<std::string> CheckTrailers(const Message &message,
-                                       command::CommandRunner &runner) {
+std::vector<std::string> CheckCommitTrailers(const CommitMessage &message,
+                                             command::CommandRunner &runner) {
   std::string subject_line = absl::StrCat(message.hash, " ", message.subject);
   std::optional<std::string> trailers = ReadTrailers(message, runner);
   if (!trailers.has_value()) {
@@ -189,11 +189,11 @@ std::vector<std::string> CheckTrailers(const Message &message,
   return problems;
 }
 
-std::vector<Message> ParseMessages(std::string_view text) {
-  std::vector<Message> messages;
+std::vector<CommitMessage> ParseCommitMessages(std::string_view text) {
+  std::vector<CommitMessage> messages;
   for (std::string_view record : absl::StrSplit(text, '\0')) {
     if (record.empty()) continue;
-    Message message;
+    CommitMessage message;
     size_t tab = record.find('\t');
     message.hash = std::string(record.substr(0, tab));
     std::string_view rest =
@@ -208,12 +208,12 @@ std::vector<Message> ParseMessages(std::string_view text) {
   return messages;
 }
 
-std::vector<Message> ParseLog(std::string_view text) {
-  std::vector<Message> messages;
+std::vector<CommitMessage> ParseCommitLog(std::string_view text) {
+  std::vector<CommitMessage> messages;
   std::vector<std::string_view> lines = absl::StrSplit(text, '\n');
   if (!lines.empty() && lines.back().empty()) lines.pop_back();
   for (std::string_view line : lines) {
-    Message message;
+    CommitMessage message;
     size_t tab = line.find('\t');
     message.hash = std::string(line.substr(0, tab));
     message.subject =
@@ -223,20 +223,20 @@ std::vector<Message> ParseLog(std::string_view text) {
   return messages;
 }
 
-std::vector<std::string> CheckAll(const std::vector<Message> &messages,
-                                  bool trailers,
-                                  command::CommandRunner &runner) {
+std::vector<std::string> CheckCommitMessages(
+    const std::vector<CommitMessage> &messages, bool trailers,
+    command::CommandRunner &runner) {
   std::vector<std::string> problems;
-  for (const Message &message : messages) {
-    for (std::string &problem : CheckColumns(message)) {
+  for (const CommitMessage &message : messages) {
+    for (std::string &problem : CheckCommitColumns(message)) {
       problems.push_back(std::move(problem));
     }
     if (!trailers) continue;
-    for (std::string &problem : CheckTrailers(message, runner)) {
+    for (std::string &problem : CheckCommitTrailers(message, runner)) {
       problems.push_back(std::move(problem));
     }
   }
   return problems;
 }
 
-}  // namespace dcfs::commit_subjects
+}  // namespace dcfs

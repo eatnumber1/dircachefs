@@ -3,7 +3,7 @@
 
 #include <string_view>
 
-namespace dcfs::history_gate_fixtures {
+namespace dcfs {
 namespace {
 
 const char kTests[] =
@@ -252,6 +252,11 @@ const char kTests[] =
     "    print(\"Executed %d out of %d tests: all pass.\" % (ran, len(entries"
     ")),\n"
     "          file=sys.stderr)\n"
+    "# FAKE_PARTIAL: the text the run ends with, without a newline, as a Baz"
+    "el killed mid-line does.\n"
+    "if os.environ.get(\"FAKE_PARTIAL\"):\n"
+    "    sys.stderr.write(os.environ[\"FAKE_PARTIAL\"])\n"
+    "    sys.stderr.flush()\n"
     "targets = sys.argv[sys.argv.index(\"--\") + 1:]\n"
     "# TREE_STATUS_REMOTE and TREE_STATUS_LOCAL set the exit of the part a ta"
     "g\n"
@@ -355,4 +360,4 @@ const char kBuilds[] =
 const std::string_view kBazelGateOfTests = kTests;
 const std::string_view kBazelGateOfBuilds = kBuilds;
 
-}  // namespace dcfs::history_gate_fixtures
+}  // namespace dcfs
