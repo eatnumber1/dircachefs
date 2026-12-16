@@ -1154,9 +1154,12 @@ or unmodelled and the planned step that would address it, if there is one.
 - The daemon is single-threaded and requests are never concurrent in the real
   code; the concurrent behaviours (coroutines, io_uring) exist only in the
   model and the forged-request harness. No race detector runs.
-- Tests run on one kernel series, 6.18. The minimum supported kernel, 6.9, is
-  not tested (a second kernel and a Bazel flag are needed; `ci.yml` header,
-  `third_party/linux/README.md`, "Kernel matrix").
+- Every test runs on 6.18, the default kernel; the kernel facts tests also
+  run on 6.12 (the minimum supported kernel) and on the newest stable
+  release, weekly (`test/env/kernel.bzl`). Kernels between two tested ones
+  are assumed to work (`docs/design.md`, "Kernels between two tested kernels
+  are assumed to work"); the rest of the suite is not run on 6.12 or the
+  newest release.
 - Power loss is simulated (dm-flakey drops, QEMU kill), not real; the
   hardware trial (21.1) was a manual run on one server, and the final
   hardware check (21.2) and the soak test (19) are not done. dcfs has not seen

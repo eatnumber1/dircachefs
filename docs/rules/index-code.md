@@ -30,8 +30,8 @@ indexes to read for which task.
   touches. [design](/docs/rules/design/bounded-memory.md)
 - Root is required; there are no unprivileged fallbacks.
   [design](/docs/rules/design/root-required.md)
-- Test against the minimum supported kernel, and keep our kernel headers
-  matching the tested kernel (russ, 2026-10-18).
+- Test the minimum supported kernel and the newest; every kernel between two
+  tested kernels is assumed to work (russ, 2026-10-18, 2026-12-16).
   [design](/docs/rules/design/test-minimum-kernel.md)
 - A design relies on kernel facts only when no documented API gives the feature,
   no redesign avoids it without costing another requirement, and robust kernel
