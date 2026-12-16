@@ -9,6 +9,7 @@
 // Reads //tools:test_graph and the tree's sources and BUILD files from the
 // runfiles
 // (//tools:guest_test_sources, //tools:all_build_files).
+#include <sys/stat.h>
 #include <sys/wait.h>
 
 #include <algorithm>
@@ -26,6 +27,8 @@
 #include <vector>
 
 #include "absl/algorithm/container.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
@@ -35,6 +38,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "dcfs/subprocess.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -102,11 +106,12 @@ std::vector<std::string> ListIds(const fs::path &path, const fs::path &root,
 // The test whose shard hot-plugs CPU 1 and is notrun on one vCPU.
 constexpr std::string_view kHotPlug = "generic/650";
 
-// The groups of generic/650 in the suite's own script: its _begin_fstest
-// line, as mkxfstests_rootfs.py reads it to build the group list.
-// `tests` is the suite's tests directory. Nothing if it has none.
-std::optional<std::vector<std::string>> GroupsOf(const fs::path &tests) {
-  std::ifstream in(tests / kHotPlug);
+// The groups of a test in the suite's own script: its _begin_fstest line, as
+// mkxfstests_rootfs.py reads it to build the group list. `tests` is the
+// suite's tests directory. Nothing if it has none.
+std::optional<std::vector<std::string>> GroupsOf(const fs::path &tests,
+                                                 std::string_view id) {
+  std::ifstream in(tests / id);
   std::string line;
   while (std::getline(in, line)) {
     std::string_view text = line;
@@ -173,29 +178,65 @@ std::vector<std::string> ListedIds(const fs::path &guest,
   return ids;
 }
 
-// Why the slow set of the shard runs generic/650, or "".
+// The tests of the suite that need transparent huge pages: those whose script
+// calls _require_thp (xfstests' common/rc: "not run" without
+// /sys/kernel/mm/transparent_hugepage/enabled), as ids (generic/759).
+absl::StatusOr<bool> RequiresThp(const fs::path &script) {
+  ASSIGN_OR_RETURN(std::string text, dcfs::ReadFileToString(script.string()));
+  return absl::c_any_of(absl::StrSplit(text, '\n'), [](absl::string_view line) {
+    return absl::StripAsciiWhitespace(line) == "_require_thp";
+  });
+}
+
+absl::Status AddThpCasesOf(const fs::path &tests, const std::string &group,
+                           std::vector<std::string> *ids) {
+  ASSIGN_OR_RETURN(std::vector<std::string> names,
+                   dcfs::ListDirectory((tests / group).string()));
+  for (const std::string &name : names) {
+    ASSIGN_OR_RETURN(bool thp, RequiresThp(tests / group / name));
+    if (thp) ids->push_back(absl::StrCat(group, "/", name));
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<std::vector<std::string>> ThpCases(const fs::path &tests) {
+  std::vector<std::string> ids;
+  ASSIGN_OR_RETURN(std::vector<std::string> groups,
+                   dcfs::ListDirectory(tests.string()));
+  for (const std::string &group : groups) {
+    ASSIGN_OR_RETURN(struct stat st,
+                     dcfs::syscalls::stat((tests / group).string()));
+    // The tests directory also holds plain files (its Makefile).
+    if (!S_ISDIR(st.st_mode)) continue;
+    RETURN_IF_ERROR(AddThpCasesOf(tests, group, &ids));
+  }
+  absl::c_sort(ids);
+  return ids;
+}
+
+// Why the slow set of the shard runs the test, or "".
 std::string SlowSetReason(const std::vector<std::string> &slow, int shard,
-                          int shards) {
-  auto at = absl::c_find(slow, kHotPlug);
+                          int shards, std::string_view id) {
+  auto at = absl::c_find(slow, id);
   if (at != slow.end() && (at - slow.begin()) % shards == shard - 1) {
-    return absl::StrCat("generic/650 is in position ", at - slow.begin() + 1,
+    return absl::StrCat(id, " is in position ", at - slow.begin() + 1,
                         " of the slow list, shard ", shard, " of ", shards);
   }
   return "";
 }
 
-// Why an xfstests guest runs generic/650, or "": the same selection as
+// Why an xfstests guest runs the test `id`, or "": the same selection as
 // guest/xfstests.sh makes, from the command line, the lists, the groups the
 // suite gives the test and the hash of the name (guest/xfstests.shard.awk).
-std::string RunsHotPlug(const std::string &label, const Rule &rule,
-                        const fs::path &root, const fs::path &xfstests_tests,
-                        std::vector<std::string> *problems) {
+std::string RunsCase(const std::string &label, const Rule &rule,
+                     const fs::path &root, const fs::path &xfstests_tests,
+                     std::string_view id, std::vector<std::string> *problems) {
   if (!absl::c_linear_search(rule.args, "xfstests.sh")) return "";
   XfstestsArgs parsed = ParseXfstestsArgs(rule.args);
   std::map<std::string, std::string> &words = parsed.words;
   if (words.contains("xfstests_run")) {
-    for (std::string_view id : absl::StrSplit(words["xfstests_run"], ',')) {
-      if (id == kHotPlug) return "xfstests_run names generic/650";
+    for (std::string_view run : absl::StrSplit(words["xfstests_run"], ',')) {
+      if (run == id) return absl::StrCat("xfstests_run names ", id);
     }
     return "";
   }
@@ -209,23 +250,22 @@ std::string RunsHotPlug(const std::string &label, const Rule &rule,
   std::vector<std::string> slow =
       ListedIds(guest, "slow", parsed.fstype, root, label, problems);
   if (words["xfstests_set"] == "slow") {
-    return SlowSetReason(slow, shard, shards);
+    return SlowSetReason(slow, shard, shards, id);
   }
   std::vector<std::string> out =
       ListedIds(guest, "excluded", parsed.fstype, root, label, problems);
   out.insert(out.end(), slow.begin(), slow.end());
-  if (absl::c_linear_search(out, kHotPlug)) return "";
-  std::optional<std::vector<std::string>> groups = GroupsOf(xfstests_tests);
+  if (absl::c_linear_search(out, id)) return "";
+  std::optional<std::vector<std::string>> groups = GroupsOf(xfstests_tests, id);
   if (!groups.has_value()) {
-    problems->push_back(absl::StrCat(
-        label,
-        ": cannot read the groups of generic/650 (its _begin_fstest "
-        "line) under the suite's tests"));
+    problems->push_back(
+        absl::StrCat(label, ": cannot read the groups of ", id,
+                     " (its _begin_fstest line) under the suite's tests"));
     return "";
   }
   if (!absl::c_linear_search(*groups, "auto")) return "";
-  if (test_needs::ShardOf(kHotPlug, shards) != shard) return "";
-  return absl::StrCat("generic/650 is in shard ", shard, " of ", shards);
+  if (test_needs::ShardOf(std::string(id), shards) != shard) return "";
+  return absl::StrCat(id, " is in shard ", shard, " of ", shards);
 }
 
 // The switches whose read shows a need, by need.
@@ -392,6 +432,7 @@ void ModuleNeeds(const std::string &label, const Rule &rule,
 std::map<std::string, std::string> Derived(
     const std::string &label, const std::map<std::string, Rule> &rules,
     const fs::path &root, const fs::path &xfstests_tests,
+    const std::vector<std::string> &thp_cases,
     std::vector<std::string> *problems) {
   const Rule &rule = rules.at(label);
   std::map<std::string, std::string> needs;
@@ -401,9 +442,16 @@ std::map<std::string, std::string> Derived(
       guest_graph::ExistingOwnFiles(label, rules, root, problems);
   SourceNeeds(rule, own, root, &needs);
   if (std::string hot_plug =
-          RunsHotPlug(label, rule, root, xfstests_tests, problems);
+          RunsCase(label, rule, root, xfstests_tests, kHotPlug, problems);
       !hot_plug.empty()) {
     needs["second_cpu"] = absl::StrCat(hot_plug, ": it hot-plugs CPU 1");
+  }
+  for (const std::string &id : thp_cases) {
+    std::string runs =
+        RunsCase(label, rule, root, xfstests_tests, id, problems);
+    if (runs.empty()) continue;
+    needs["thp"] = absl::StrCat(runs, ": it requires transparent huge pages");
+    break;
   }
   AttributionNeeds(label, rule, rules, &needs);
   ModuleNeeds(label, rule, problems, &needs);
@@ -508,13 +556,20 @@ std::vector<std::string> Problems(const std::map<std::string, Rule> &rules,
   std::vector<Row> rows = ParseRows(text, &problems);
   std::map<std::string, std::map<std::string, const Row *>> declared =
       DeclaredRows(rules, rows, &problems);
+  absl::StatusOr<std::vector<std::string>> listed = ThpCases(xfstests_tests);
+  if (!listed.ok()) {
+    problems.push_back(absl::StrCat("the xfstests tests can't be read: ",
+                                    listed.status().ToString()));
+  }
+  std::vector<std::string> thp_cases =
+      listed.value_or(std::vector<std::string>());
   for (const auto &[label, rule] : rules) {
     if (!guest_graph::IsGuestTest(rule)) continue;
     std::map<std::string, const Row *> none;
     auto found = declared.find(label);
     const auto &mine = found == declared.end() ? none : found->second;
     std::map<std::string, std::string> derived =
-        Derived(label, rules, root, xfstests_tests, &problems);
+        Derived(label, rules, root, xfstests_tests, thp_cases, &problems);
     DerivedProblems(label, derived, mine, &problems);
     CpuRowProblems(label, rule, mine, &problems);
   }
@@ -735,6 +790,8 @@ class FixtureTest : public ::testing::Test {
     root_ = fs::path(dcfs::tools::RequiredVariable("TEST_TMPDIR")) /
             ::testing::UnitTest::GetInstance()->current_test_info()->name();
     fs::create_directories(root_ / "t");
+    // An xfstests tree with no tests: a tree that can't be read is a problem.
+    fs::create_directories(root_ / "xfstests/tests");
   }
 
   // The problems of one tree: guests, files (a name without a directory is in
@@ -1083,9 +1140,10 @@ TEST_F(FixtureTest, AGuestTestWithoutAModulesBundleIsAProblem) {
 
 // Removing a need from IsDerivedBothWays must fail one of these.
 TEST_F(FixtureTest, ADerivedNeedWithNothingBehindItFails) {
-  for (std::string need : {"killable_machine", "kprobes", "nfs_server", "scsi",
-                           "systemd_image", "virtio_devices", "module_xfs",
-                           "virtio_disk_names", "io_counters", "second_cpu"}) {
+  for (std::string need :
+       {"killable_machine", "kprobes", "nfs_server", "scsi", "systemd_image",
+        "virtio_devices", "module_xfs", "virtio_disk_names", "io_counters",
+        "second_cpu", "thp"}) {
     SCOPED_TRACE(need);
     Guest guest;
     if (need == "second_cpu") guest.cpus = 2;  // or the CPUs are the problem
@@ -1218,7 +1276,20 @@ class SecondCpuTest : public FixtureTest {
       files[absl::StrCat("test/qemu/guest/", name)] = text;
     }
     if (!group.empty()) files["xfstests/tests/generic/650"] = group;
+    for (const auto &[name, text] : suite_tests_) {
+      files[absl::StrCat("xfstests/tests/", name)] = text;
+    }
     return Check({guest}, files, rows);
+  }
+
+  // Other tests of the suite (name under tests/, text), for Run.
+  std::map<std::string, std::string> suite_tests_;
+
+  // Whether the guest has the need thp.
+  static bool NeedsThp(const std::vector<std::string> &problems) {
+    return absl::c_any_of(problems, [](const std::string &p) {
+      return absl::StrContains(p, "lacks need thp");
+    });
   }
 
   // Whether the guest has the need: the row second_cpu is missing, or the
@@ -1326,6 +1397,37 @@ TEST_F(SecondCpuTest, AMissingListIsAProblem) {
 TEST_F(SecondCpuTest, ARunNamedOnTheCommandLine) {
   EXPECT_TRUE(Needs(Run("xfstests_run=generic/001,generic/650")));
   EXPECT_FALSE(Needs(Run("xfstests_run=generic/001,generic/002")));
+}
+
+// thp from the same selection: a guest that runs a test the suite gives
+// _require_thp needs transparent huge pages. Position 1 of 2 in the slow list
+// is shard 1 of the slow set.
+TEST_F(SecondCpuTest, AGuestThatRunsATestRequiringThpNeedsThp) {
+  suite_tests_ = {{"generic/759", "_begin_fstest auto\n_require_thp\n"},
+                  {"generic/760", "_begin_fstest auto\n_require_scratch\n"}};
+  std::map<std::string, std::string> lists = {
+      {"xfstests.slow", "generic/759 a\ngeneric/760 b\n"}};
+  constexpr char kSlow[] =
+      "xfstests_set=slow xfstests_shards=2 xfstests_shard=";
+  std::vector<std::string> first = Run(absl::StrCat(kSlow, 1), "ext4", lists);
+  EXPECT_TRUE(NeedsThp(first)) << ::testing::PrintToString(first);
+  EXPECT_THAT(first, ::testing::Contains(::testing::HasSubstr(
+                         "generic/759 is in position 1 of the slow list")));
+  // generic/760 does not require it: its shard needs nothing.
+  EXPECT_FALSE(NeedsThp(Run(absl::StrCat(kSlow, 2), "ext4", lists)));
+}
+
+TEST_F(SecondCpuTest, ARunNamedOnTheCommandLineNeedsThpToo) {
+  suite_tests_ = {{"generic/759", "_begin_fstest auto\n_require_thp\n"}};
+  EXPECT_TRUE(NeedsThp(Run("xfstests_run=generic/001,generic/759")));
+  EXPECT_FALSE(NeedsThp(Run("xfstests_run=generic/001,generic/002")));
+}
+
+TEST_F(SecondCpuTest, ADeclaredThpRowSatisfiesTheDerivation) {
+  suite_tests_ = {{"generic/759", "_begin_fstest auto\n_require_thp\n"}};
+  EXPECT_THAT(Run("xfstests_run=generic/759", "ext4", {},
+                  "//t:a_test | cpus_faster | x\n//t:a_test | thp | y\n"),
+              IsEmpty());
 }
 
 TEST_F(SecondCpuTest, ADeclaredRowSatisfiesTheDerivation) {
@@ -2013,6 +2115,10 @@ TEST_F(RealTreeTest, TheOptionNeedsAreInTheVocabularyAndTheTable) {
                                        "CONFIG_XFS_QUOTA=y"}));
   EXPECT_THAT(options.at("aio"), ElementsAre("CONFIG_AIO=y"));
   EXPECT_THAT(options.at("compaction"), ElementsAre("CONFIG_COMPACTION=y"));
+  EXPECT_THAT(Vocabulary(), ::testing::Contains("thp"));
+  EXPECT_THAT(options.at("thp"),
+              ElementsAre("CONFIG_HUGETLBFS=y", "CONFIG_TRANSPARENT_HUGEPAGE=y",
+                          "CONFIG_TRANSPARENT_HUGEPAGE_MADVISE=y"));
   EXPECT_THAT(options.at("fuse_io_uring"),
               ElementsAre("CONFIG_FUSE_IO_URING=y"));
   EXPECT_THAT(options.at("systemd_image"),

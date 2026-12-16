@@ -265,6 +265,32 @@ absl::Status CheckSysfsFile(std::string_view path) {
   return dcfs::Access(path, R_OK);
 }
 
+// thp: the sysfs file xfstests' _require_thp looks for exists only with
+// TRANSPARENT_HUGEPAGE and reads "always [madvise] never" (the row asks for
+// MADVISE, not the choice's default ALWAYS: every guest's anonymous memory
+// would get huge pages); /proc/meminfo has the Hugepagesize: line that
+// get_hugepage_size reads only with HUGETLB_PAGE, which HUGETLBFS turns on
+// (mm/hugetlb.c:hugetlb_report_meminfo). Under 512 MiB the kernel starts
+// with huge pages off whatever the .config says (mm/huge_memory.c:
+// hugepage_init), so qemu_boot_test gives this check more memory.
+absl::Status CheckThp() {
+  constexpr std::string_view kEnabled =
+      "/sys/kernel/mm/transparent_hugepage/enabled";
+  RETURN_IF_ERROR(CheckSysfsFile(kEnabled));
+  ASSIGN_OR_RETURN(std::string enabled, dcfs::ReadFileToString(kEnabled));
+  if (!absl::StrContains(enabled, "[madvise]")) {
+    return absl::FailedPreconditionError(
+        absl::StrCat(kEnabled, " reads ", enabled, ", not [madvise]"));
+  }
+  RETURN_IF_ERROR(MountPseudo("proc", "/proc"));
+  ASSIGN_OR_RETURN(std::string meminfo,
+                   dcfs::ReadFileToString("/proc/meminfo"));
+  if (!absl::StrContains(meminfo, "Hugepagesize:")) {
+    return absl::NotFoundError("/proc/meminfo has no Hugepagesize: line");
+  }
+  return absl::OkStatus();
+}
+
 // fuse_io_uring: fs/fuse/dev_uring.c registers the module parameter
 // enable_uring only with CONFIG_FUSE_IO_URING (Linux 6.18).
 absl::Status CheckFuseIoUring() {
@@ -371,6 +397,7 @@ constexpr NeedCheck kNeedChecks[] = {
     {.name = "MODULE_XFS", .check = CheckXfs},
     {.name = "PROC_CHILDREN", .check = CheckProcChildren},
     {.name = "RSEQ", .check = CheckRseq},
+    {.name = "THP", .check = CheckThp},
     {.name = "UNICODE", .check = CheckUnicode},
 };
 

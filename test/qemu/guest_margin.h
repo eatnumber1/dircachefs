@@ -42,20 +42,19 @@ struct Overhead {
 // test/env/kernel.bzl: 6.18.68), every driver built in.
 inline constexpr std::string_view kMeasuredSeries = "6.18";
 
-// Measured on the remote executors (TCG) on our 6.18.68 kernel, 2026-12-15
+// Measured on the remote executors (TCG) on our 6.18.68 kernel, 2026-12-16
 // (the boots' own lines are in guest_margin_boots.txt, and
 // guest_margin_boots_test derives this table from them):
-// each guest booted with ignore_loglevel and the pages are the "Memory:" line's
-// "reserved" K less "Freeing initrd memory: 27436K", over 4, plus the 98
-// pages (392 KiB) that the line's total is short of the memory (the same at
-// every size). 1 and 2 CPUs differ by 36 pages (144 KiB) at 256, 320 and 1024
-// MiB, and 3 CPUs at 384 read the same as 2 at 320; a section of memmap steps
-// at 288, 448, 576 and 704 MiB.
+// the pages are the "Memory:" line's "reserved" K less "Freeing initrd
+// memory: 27484K", over 4, plus the 98 pages (392 KiB) that the line's total
+// is short of the memory (the same at every size). 1 and 2 CPUs differ by 47
+// pages at 256, 320 and 1024 MiB, and 3 CPUs at 384 read the same as 2 at
+// 320; a section of memmap steps at 288, 448, 576 and 704 MiB.
 inline constexpr Overhead kOverheads[] = {
-    {256, 1, 5260},  {256, 2, 5296},  {288, 1, 5772}, {320, 1, 5868},
-    {320, 2, 5904},  {384, 1, 5868},  {384, 3, 5904}, {448, 1, 6380},
-    {512, 1, 6380},  {576, 1, 7084},  {704, 1, 7596}, {896, 2, 8144},
-    {1024, 1, 8620}, {1024, 2, 8656},
+    {256, 1, 7829},   {256, 2, 7876},   {288, 1, 8341},  {320, 1, 8437},
+    {320, 2, 8484},   {384, 1, 8437},   {384, 3, 8484},  {448, 1, 8949},
+    {512, 1, 8949},   {576, 1, 9653},   {704, 1, 10165}, {896, 2, 10724},
+    {1024, 1, 11189}, {1024, 2, 11236},
 };
 
 // What one archive weighs, from gzip_unpacked_size.

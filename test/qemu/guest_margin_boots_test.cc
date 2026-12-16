@@ -12,6 +12,7 @@
 
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
@@ -22,9 +23,9 @@
 namespace dcfs::guest_margin {
 namespace {
 
-// What the kernel frees of the initramfs in every measured boot ("Freeing
-// initrd memory: 27436K"), in KiB.
-constexpr int64_t kFreedInitrdKib = 27436;
+// The header line that says what the kernel frees of the initramfs in every
+// measured boot (the kernel's "Freeing initrd memory: 27484K"), in KiB.
+constexpr std::string_view kFreedHeader = "# Freeing initrd memory: ";
 constexpr int64_t kKibPerPage = 4;
 constexpr int kMibKib = 1024;
 
@@ -44,8 +45,15 @@ TEST(GuestMarginBootsTest, TheTableIsWhatTheMeasuredBootsGive) {
       std::string boots,
       ReadFileToString(TestEnvironmentValue("GUEST_MARGIN_BOOTS")));
   std::map<std::pair<int, int>, uint64_t> derived;
+  int64_t freed_initrd_kib = -1;
   for (std::string_view row : absl::StrSplit(boots, '\n')) {
+    if (absl::ConsumePrefix(&row, kFreedHeader)) {
+      ASSERT_TRUE(absl::ConsumeSuffix(&row, "K")) << row;
+      ASSERT_TRUE(absl::SimpleAtoi(row, &freed_initrd_kib)) << row;
+      continue;
+    }
     if (row.empty() || row[0] == '#') continue;
+    ASSERT_GT(freed_initrd_kib, 0) << "no \"" << kFreedHeader << "\" header";
     std::string line(row);
     std::vector<std::string> fields = absl::StrSplit(line, ' ');
     ASSERT_GT(fields.size(), 3U) << line;
@@ -58,11 +66,11 @@ TEST(GuestMarginBootsTest, TheTableIsWhatTheMeasuredBootsGive) {
     size_t slash = line.find('/');
     ASSERT_NE(slash, std::string::npos) << line;
     int64_t total = KibBefore(line.substr(slash + 1), "K available");
-    ASSERT_GE(reserved, kFreedInitrdKib) << line;
+    ASSERT_GE(reserved, freed_initrd_kib) << line;
     ASSERT_GT(total, 0) << line;
     int64_t short_kib = (int64_t{mem} * kMibKib) - total;
     derived[{mem, cpus}] = static_cast<uint64_t>(
-        (reserved - kFreedInitrdKib + short_kib) / kKibPerPage);
+        (reserved - freed_initrd_kib + short_kib) / kKibPerPage);
   }
   std::map<std::pair<int, int>, uint64_t> table;
   for (const Overhead &overhead : kOverheads) {

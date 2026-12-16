@@ -72,6 +72,13 @@
 #                     No test uses them yet.
 #   compaction        memory compaction (CONFIG_COMPACTION): xfstests' generic/750
 #                     triggers it through /proc/sys/vm/compact_memory.
+#   thp               transparent huge pages (CONFIG_TRANSPARENT_HUGEPAGE) and
+#                     the huge page size in /proc/meminfo (CONFIG_HUGETLBFS):
+#                     xfstests' generic/759 and generic/760 are "not run"
+#                     without /sys/kernel/mm/transparent_hugepage/enabled
+#                     (_require_thp) and fail without the Hugepagesize: line.
+#                     UML cannot provide it: arch/um does not select
+#                     HAVE_ARCH_TRANSPARENT_HUGEPAGE or ARCH_SUPPORTS_HUGETLBFS.
 #   aio               POSIX AIO (CONFIG_AIO): the xfstests guests (fsstress,
 #                     fsx, the aio-dio programs and src/feature -A) and the
 #                     stress tests (every fsstress worker calls io_setup).
@@ -1379,24 +1386,29 @@
 //test/qemu:xfstests_slow_15_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:xfstests_slow_15_test_btrfs | module_loop | the modules bundle has loop
 //test/qemu:xfstests_slow_15_test_btrfs | module_overlay | the modules bundle has overlay
+//test/qemu:xfstests_slow_15_test_btrfs | thp | generic/760 requires transparent huge pages (_require_thp), and is "not run" without them
 //test/qemu:xfstests_slow_15_test_ext4 | aio | the xfstests guest runs fsstress and fsx with libaio and liburing and src/feature, which ask the kernel for AIO (guest/xfstests.sh)
 //test/qemu:xfstests_slow_15_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..23_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_slow_15_test_ext4 | module_loop | the modules bundle has loop
 //test/qemu:xfstests_slow_15_test_ext4 | module_overlay | the modules bundle has overlay
+//test/qemu:xfstests_slow_15_test_ext4 | thp | generic/760 requires transparent huge pages (_require_thp), and is "not run" without them
 //test/qemu:xfstests_slow_15_test_xfs | aio | the xfstests guest runs fsstress and fsx with libaio and liburing and src/feature, which ask the kernel for AIO (guest/xfstests.sh)
 //test/qemu:xfstests_slow_15_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..23_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_slow_15_test_xfs | module_loop | the modules bundle has loop
 //test/qemu:xfstests_slow_15_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:xfstests_slow_15_test_xfs | module_xfs | the modules bundle has xfs
+//test/qemu:xfstests_slow_15_test_xfs | thp | generic/759 and generic/760 require transparent huge pages (_require_thp), and are "not run" without them
 //test/qemu:xfstests_slow_16_test_btrfs | aio | the xfstests guest runs fsstress and fsx with libaio and liburing and src/feature, which ask the kernel for AIO (guest/xfstests.sh)
 //test/qemu:xfstests_slow_16_test_btrfs | cpus_faster | not measured: the xfstests runner of xfstests_1..23_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_slow_16_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:xfstests_slow_16_test_btrfs | module_loop | the modules bundle has loop
 //test/qemu:xfstests_slow_16_test_btrfs | module_overlay | the modules bundle has overlay
+//test/qemu:xfstests_slow_16_test_btrfs | thp | generic/759 requires transparent huge pages (_require_thp), and is "not run" without them
 //test/qemu:xfstests_slow_16_test_ext4 | aio | the xfstests guest runs fsstress and fsx with libaio and liburing and src/feature, which ask the kernel for AIO (guest/xfstests.sh)
 //test/qemu:xfstests_slow_16_test_ext4 | cpus_faster | not measured: the xfstests runner of xfstests_1..23_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_slow_16_test_ext4 | module_loop | the modules bundle has loop
 //test/qemu:xfstests_slow_16_test_ext4 | module_overlay | the modules bundle has overlay
+//test/qemu:xfstests_slow_16_test_ext4 | thp | generic/759 requires transparent huge pages (_require_thp), and is "not run" without them
 //test/qemu:xfstests_slow_16_test_xfs | aio | the xfstests guest runs fsstress and fsx with libaio and liburing and src/feature, which ask the kernel for AIO (guest/xfstests.sh)
 //test/qemu:xfstests_slow_16_test_xfs | cpus_faster | not measured: the xfstests runner of xfstests_1..23_test_*, which are faster with 2 (manual target)
 //test/qemu:xfstests_slow_16_test_xfs | module_loop | the modules bundle has loop

@@ -32,8 +32,11 @@ using ::testing::IsEmpty;
 // An executable file of an initramfs.
 constexpr unsigned kExecutableFile = 0100755;
 
-// Guest memory, as run-qemu.sh gives a one-CPU unit test.
-constexpr int kMemoryMiB = 192;
+// Guest memory. The kernel turns transparent huge pages off by default below
+// 512 MiB of RAM (mm/huge_memory.c:hugepage_init), whatever the choice in
+// mm/Kconfig says, so the thp check, which reads the default the .config
+// chose, needs a guest above that: 640 MiB leaves about 570 MiB.
+constexpr int kMemoryMiB = 640;
 
 // The needs of qemu/provides.txt that the guest has no runtime check for, each
 // with why (qemu_boot_init.cc checks the others; a need added to provides.txt
