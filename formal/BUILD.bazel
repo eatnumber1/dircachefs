@@ -2265,7 +2265,8 @@ IDENT = [
 # and the root's birth time at the start; row F1346's subvolumes and mounts
 # on the source; row F1416's files and subvolumes together, and a power
 # loss that takes back a subvolume create; the clone-of-SOURCE plan's
-# slice S3: the decode's below-SOURCE check.
+# slice S3: the decode's below-SOURCE check; slice S5a's snapshot
+# placeholders.
 [
     tlc_test(
         name = "ident%s_test" % suffix,
@@ -2288,6 +2289,8 @@ IDENT = [
         "_files_subvols": "moderate",
         "_subvol_rollback": "moderate",
         "_decode": "moderate",
+        "_placeholders": "moderate",
+        "_placeholder_subvol": "moderate",
         "_target": "moderate",
         "_net": "moderate",
         "_net_root_btime": "moderate",
@@ -2384,6 +2387,9 @@ IDENT_KNOWN_BUGS = {
     "ident_decode_crosses_subvols": "Invariant OnlySourceDecoded is violated",
     "ident_clone_window": "Invariant NoMountServed is violated",
     "ident_requests_in_private_ns": "Invariant HostMountsKept is violated",
+    # S5a's review: a snapshot placeholder's generation fixed at 1.
+    "ident_placeholder_fixed_generation": "Invariant HandlesResolveToTheirObject is violated",
+    "ident_tree_limit_at_subbase": "Invariant NodeidKindsDisjoint is violated",
 }
 
 [

@@ -9,6 +9,7 @@
 
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
+#include "dcfs/subvolume.h"
 
 namespace dcfs {
 
@@ -59,6 +60,14 @@ struct DeviceId {
 // in Linux 6.9, and as of this writing OpenZFS does not implement it at
 // all.
 absl::StatusOr<DeviceId> GetDeviceId(const FileDescriptor &fd);
+
+// The tree id and uuid of the btrfs subvolume `fd` (which may be O_PATH) is
+// in, from BTRFS_IOC_GET_SUBVOL_INFO (fs/btrfs/ioctl.c:
+// btrfs_ioctl_get_subvol_info, Linux v6.18). ENOTTY for an inode on another
+// filesystem, and for a snapshot's placeholder of a nested subvolume
+// (kernel_facts_btrfs_subvol_test's
+// ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume).
+absl::StatusOr<SubvolumeInfo> GetSubvolumeInfo(const FileDescriptor &fd);
 
 // Returns a human-readable name for a statfs(2) f_type magic number, e.g.
 // "ext4", falling back to "fstype 0x<hex>" for magics not in the table.

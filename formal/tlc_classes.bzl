@@ -32,6 +32,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "ident_net_root_btime_test": "small",  # 1,123
     "ident_net_test": "small",  # 63,030
     "ident_oob_test": "small",  # 69,511
+    "ident_placeholder_subvol_test": "small",  # 8
+    "ident_placeholders_test": "small",  # 2,830
     "ident_power_test": "default",  # 389,565
     "ident_subvol_redrawn_test": "default",  # 155,725
     "ident_subvol_rollback_test": "small",  # 640
@@ -93,6 +95,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_ident_clone_window_test": "small",  # 839
     "known_bug_ident_decode_crosses_subvols_test": "small",  # 3
     "known_bug_ident_decode_outside_source_test": "small",  # 3
+    "known_bug_ident_placeholder_fixed_generation_test": "small",  # 133
+    "known_bug_ident_tree_limit_at_subbase_test": "small",  # 2
     "known_bug_ident_files_subvols_wrap_test": "small",  # 57
     "known_bug_ident_generation_from_counter_test": "small",  # 2,248
     "known_bug_ident_net_forget_on_error_test": "small",  # 990

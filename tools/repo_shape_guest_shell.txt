@@ -15,7 +15,6 @@ test/qemu/guest/bench_readdir.sh
 test/qemu/guest/bench_smoke.sh
 test/qemu/guest/bench_write.sh
 test/qemu/guest/boot.sh
-test/qemu/guest/boundary.sh
 test/qemu/guest/cache_permissions.sh
 test/qemu/guest/cancel.sh
 test/qemu/guest/cancel_inventory.sh

@@ -1,0 +1,531 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// btrfs subvolumes below SOURCE through dcfs
+// (docs/plan/notes/clone-of-source-plan-2026-12-15.md, section 3,
+// subvolume_test; slice S5a's cases). A subvolume is a stub directory:
+// listed and stat'ed, refused inside, with an identity derived from the
+// subvolume (nodeid 2^63 + its tree id, a generation from its uuid;
+// dcfs/subvolume.h), so the same after a restart and after the database is
+// wiped. Each case runs cold (a new database, nothing listed) and warm (the
+// tree listed through dcfs, dcfs unmounted cleanly and started again over
+// the database), with names of its own.
+#include "dcfs/subvolume.h"
+
+#include <asm-generic/errno.h>
+#include <fcntl.h>
+#include <linux/btrfs.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+
+#include <algorithm>
+#include <array>
+#include <cerrno>
+#include <climits>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <string_view>
+#include <utility>
+#include <vector>
+
+#include "absl/algorithm/container.h"
+#include "absl/cleanup/cleanup.h"
+#include "absl/container/flat_hash_map.h"
+#include "absl/status/status.h"
+#include "absl/status/status_macros.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/match.h"
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+using ::testing::Contains;
+
+// include/linux/exportfs.h:fid_type, which is not UAPI: FUSE's handle of a
+// nodeid and a generation, in three 32-bit words
+// (fs/fuse/inode.c:fuse_encode_fh, Linux v6.18).
+constexpr int kFileidIno64Gen = 0x81;
+constexpr uint32_t kFuseHandleBytes = 12;
+// The handle's size is at most MAX_HANDLE_SZ (name_to_handle_at(2)).
+constexpr uint32_t kMaxHandleBytes = 128;
+
+// A file handle of at most kMaxHandleBytes bytes.
+struct Handle {
+  Handle() { get().handle_bytes = kMaxHandleBytes; }
+  file_handle &get() { return *reinterpret_cast<file_handle *>(buf.data()); }
+  const file_handle &get() const {
+    return *reinterpret_cast<const file_handle *>(buf.data());
+  }
+  alignas(file_handle)
+      std::array<unsigned char, sizeof(file_handle) + kMaxHandleBytes> buf = {};
+};
+
+absl::StatusOr<Handle> HandleOf(std::string_view path) {
+  Handle handle;
+  int mount_id = 0;
+  RETURN_IF_ERROR(
+      backing::NameToHandleAt(DirFd::Cwd(), path, handle.get(), mount_id));
+  return handle;
+}
+
+// The nodeid and generation FUSE's handle of `path` (on a dcfs mount)
+// carries: fh[0] the nodeid's high word, fh[1] its low word, fh[2] the
+// generation.
+absl::StatusOr<SubvolumeIdentity> FuseIdentityOf(std::string_view path) {
+  ASSIGN_OR_RETURN(Handle handle, HandleOf(path));
+  if (handle.get().handle_type != kFileidIno64Gen ||
+      handle.get().handle_bytes != kFuseHandleBytes) {
+    return absl::InternalError(absl::StrCat(
+        path, ": handle type ", handle.get().handle_type, " of ",
+        handle.get().handle_bytes, " bytes, not FUSE's nodeid and generation"));
+  }
+  std::array<uint32_t, kFuseHandleBytes / sizeof(uint32_t)> words = {};
+  std::copy_n(handle.buf.begin() + offsetof(file_handle, f_handle),
+              sizeof(words), reinterpret_cast<unsigned char *>(words.data()));
+  return SubvolumeIdentity{
+      .nodeid =
+          (uint64_t{words[0]} << (CHAR_BIT * sizeof(uint32_t))) | words[1],
+      .generation = words[2]};
+}
+
+// BTRFS_IOC_GET_SUBVOL_INFO of `path` on the backing: what the identity dcfs
+// shows is derived from.
+absl::StatusOr<btrfs_ioctl_get_subvol_info_args> InfoOf(std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   backing::Openat(DirFd::Cwd(), path, O_RDONLY));
+  btrfs_ioctl_get_subvol_info_args info = {};
+  RETURN_IF_ERROR(
+      backing::Ioctl(fd, BTRFS_IOC_GET_SUBVOL_INFO, &info).status());
+  return info;
+}
+
+// The identity the design gives the subvolume at `path` on the backing.
+absl::StatusOr<SubvolumeIdentity> DerivedIdentityOf(std::string_view path) {
+  ASSIGN_OR_RETURN(btrfs_ioctl_get_subvol_info_args info, InfoOf(path));
+  return SubvolumeIdentity{
+      .nodeid = kSubvolumeNodeidBase + info.treeid,
+      .generation = SubvolumeGeneration(std::to_array(info.uuid))};
+}
+
+// Copies `name` into an ioctl's fixed name field, keeping its last byte the
+// NUL that ends it (the names here are a few bytes long).
+template <typename Args>
+void SetName(Args &args, std::string_view name) {
+  name.copy(args.name, sizeof(args.name) - 1);
+}
+
+// An empty subvolume `name` in the directory `dir`
+// (fs/btrfs/ioctl.c:btrfs_ioctl_snap_create, create_subvol).
+absl::Status MakeSubvolume(std::string_view dir, std::string_view name) {
+  btrfs_ioctl_vol_args args = {};
+  SetName(args, name);
+  ASSIGN_OR_RETURN(FileDescriptor at,
+                   backing::Openat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  return backing::Ioctl(at, BTRFS_IOC_SUBVOL_CREATE, &args).status();
+}
+
+// A writable snapshot `name` in `dir` of the subvolume at `source`
+// (fs/btrfs/ioctl.c:btrfs_ioctl_snap_create_v2).
+absl::Status MakeSnapshot(std::string_view source, std::string_view dir,
+                          std::string_view name) {
+  btrfs_ioctl_vol_args_v2 args = {};
+  SetName(args, name);
+  ASSIGN_OR_RETURN(
+      FileDescriptor from,
+      backing::Openat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor at,
+                   backing::Openat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  return testonly::IoctlNamingDescriptor(at, BTRFS_IOC_SNAP_CREATE_V2, args,
+                                         from);
+}
+
+// Each name in the directory `path` with the d_ino getdents64(2) gives it.
+absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> DirentInos(
+    std::string_view path) {
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   backing::Openat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY));
+  absl::flat_hash_map<std::string, uint64_t> inos;
+  // chosen: room for every entry these tests make in one call; the loop
+  // reads to the end, so any size gives the same map.
+  constexpr size_t kBufferBytes = 4096;
+  std::vector<char> buf(kBufferBytes);
+  while (true) {
+    ASSIGN_OR_RETURN(ssize_t n,
+                     backing::Getdents64(fd, buf.data(), buf.size()));
+    if (n == 0) return inos;
+    for (ssize_t pos = 0; pos < n;) {
+      const auto *entry =
+          reinterpret_cast<const syscalls::linux_dirent64 *>(buf.data() + pos);
+      pos += entry->d_reclen;
+      std::string_view name(entry->d_name);
+      if (name != "." && name != "..") inos[name] = entry->d_ino;
+    }
+  }
+}
+
+absl::StatusOr<struct stat> StatOf(std::string_view path) {
+  return backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+}
+
+int StatErrno(std::string_view path) {
+  return StatusToErrno(StatOf(path).status());
+}
+
+// How many lines of `log` hold `text`.
+int LinesWith(std::string_view log, std::string_view text) {
+  return static_cast<int>(absl::c_count_if(
+      absl::StrSplit(log, '\n'),
+      [&](std::string_view line) { return absl::StrContains(line, text); }));
+}
+
+enum class Start { kCold, kWarm };
+
+// SOURCE is `src`, a writable snapshot of the subvolume `a`, which held the
+// subvolumes `s1/n` and `s2/n`: so SOURCE is a subvolume itself, and holds
+// their empty placeholders (B9 of the plan). In it, the file `f`, the
+// directory `d` and the subvolume `sv`, with the file `inner` and mode 0705.
+class SubvolumeTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    const ::testing::TestInfo *test =
+        ::testing::UnitTest::GetInstance()->current_test_info();
+    std::string name = absl::StrCat(test->test_suite_name(), "-", test->name());
+    base_ = absl::StrCat(TestTmp(), "/", name);
+    cached_ = absl::StrCat("/mnt/", name, ".cached");
+    std::string cache_dir = absl::StrCat("/tmp/", name, "-cache");
+    db_ = absl::StrCat(cache_dir, "/db");
+    ASSERT_THAT(Mkdir(base_), IsOk());
+    ASSERT_THAT(Mkdir(cached_), IsOk());
+    ASSERT_THAT(Mkdir(cache_dir), IsOk());
+    ASSERT_THAT(MakeSubvolume(base_, "a"), IsOk());
+    for (std::string_view dir : {"a/s1", "a/s2"}) {
+      ASSERT_THAT(Mkdir(InBase(dir)), IsOk());
+      ASSERT_THAT(MakeSubvolume(InBase(dir), "n"), IsOk());
+    }
+    ASSERT_THAT(MakeSnapshot(InBase("a"), base_, "src"), IsOk());
+    ASSERT_THAT(WriteFile(Src("f"), "data"), IsOk());
+    ASSERT_THAT(Mkdir(Src("d")), IsOk());
+    ASSERT_THAT(MakeSubvolume(Src(), "sv"), IsOk());
+    ASSERT_THAT(WriteFile(Src("sv/inner"), "inner"), IsOk());
+    ASSERT_THAT(backing::Fchmodat(DirFd::Cwd(), Src("sv"), 0705, 0), IsOk());
+
+    ASSERT_THAT(StartDaemon(), IsOk());
+    if (start() == Start::kWarm) {
+      ASSERT_THAT(testonly::ListDirectory(cached_), IsOk());
+      ASSERT_THAT(StatOf(Cached("sv")), IsOk());
+      ASSERT_THAT(Restart(), IsOk());
+    }
+  }
+
+  void TearDown() override {
+    if (mount_ != nullptr) EXPECT_THAT(mount_->Unmount(), IsOk());
+    testonly::RemoveAll(base_);
+  }
+
+  // How the case starts: cold or warm.
+  virtual Start start() const = 0;
+
+  // The cases, each run cold and warm (TEST_F below).
+  void ListedAndStatedWithItsDerivedIdentity();
+  void RefusedInside();
+  void SameIdentityAfterRestart();
+  void SameIdentityAfterCacheWipe();
+  void HandleDecodesToTheStubAfterRestart();
+  void ASnapshotsPlaceholderIsAStub();
+  void TwoPlaceholdersAreTwoDirectories();
+  void APlaceholdersHandleIsStaleAfterAWipe();
+
+  std::string InBase(std::string_view rel) const {
+    return absl::StrCat(base_, "/", rel);
+  }
+  std::string Src(std::string_view rel = "") const {
+    return rel.empty() ? absl::StrCat(base_, "/src")
+                       : absl::StrCat(base_, "/src/", rel);
+  }
+  std::string Cached(std::string_view rel) const {
+    return absl::StrCat(cached_, "/", rel);
+  }
+
+  absl::Status StartDaemon() {
+    ASSIGN_OR_RETURN(
+        mount_, DcfsMount::Start(
+                    {.source = Src(), .mountpoint = cached_, .cache_db = db_}));
+    return absl::OkStatus();
+  }
+
+  // A clean unmount, then a start over the same database.
+  absl::Status Restart() {
+    RETURN_IF_ERROR(mount_->Unmount());
+    mount_.reset();
+    return StartDaemon();
+  }
+
+  // A clean unmount, the database deleted, then a start: a cold cache.
+  absl::Status RestartWiped() {
+    RETURN_IF_ERROR(mount_->Unmount());
+    mount_.reset();
+    for (std::string_view suffix : {"", "-wal", "-shm"}) {
+      absl::Status gone =
+          backing::Unlinkat(DirFd::Cwd(), absl::StrCat(db_, suffix), 0);
+      if (!gone.ok() && StatusToErrno(gone) != ENOENT) return gone;
+    }
+    return StartDaemon();
+  }
+
+  std::string base_;
+  std::string cached_;
+  std::string db_;
+  std::unique_ptr<DcfsMount> mount_;
+};
+
+// readdir lists `sv` with d_ino 2^63 + its tree id; stat gives a directory
+// of that st_ino, with the subvolume root's mode, owner and times; its FUSE
+// generation is the hash of its uuid. Ordinary names keep their backing
+// numbers.
+void SubvolumeTest::ListedAndStatedWithItsDerivedIdentity() {
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity want, DerivedIdentityOf(Src("sv")));
+  ASSERT_OK_AND_ASSIGN(struct stat root, StatOf(Src("sv")));
+  ASSERT_OK_AND_ASSIGN(struct stat file, StatOf(Src("f")));
+  ASSERT_OK_AND_ASSIGN(struct stat dir, StatOf(Src("d")));
+
+  ASSERT_OK_AND_ASSIGN(auto inos, DirentInos(cached_));
+  EXPECT_THAT(inos, Contains(std::pair<const std::string, uint64_t>(
+                        "sv", want.nodeid)));
+  EXPECT_THAT(
+      inos, Contains(std::pair<const std::string, uint64_t>("f", file.st_ino)));
+  EXPECT_THAT(
+      inos, Contains(std::pair<const std::string, uint64_t>("d", dir.st_ino)));
+
+  ASSERT_OK_AND_ASSIGN(struct stat stub, StatOf(Cached("sv")));
+  EXPECT_TRUE(S_ISDIR(stub.st_mode));
+  EXPECT_EQ(stub.st_ino, want.nodeid);
+  EXPECT_EQ(stub.st_mode, root.st_mode);
+  EXPECT_EQ(stub.st_uid, root.st_uid);
+  EXPECT_EQ(stub.st_gid, root.st_gid);
+  EXPECT_EQ(stub.st_mtim.tv_sec, root.st_mtim.tv_sec);
+  EXPECT_EQ(stub.st_mtim.tv_nsec, root.st_mtim.tv_nsec);
+  EXPECT_EQ(stub.st_ctim.tv_sec, root.st_ctim.tv_sec);
+  EXPECT_EQ(stub.st_ctim.tv_nsec, root.st_ctim.tv_nsec);
+  ASSERT_OK_AND_ASSIGN(struct stat served_file, StatOf(Cached("f")));
+  EXPECT_EQ(served_file.st_ino, file.st_ino);
+
+  EXPECT_NE(want.generation, 0U);
+  EXPECT_THAT(FuseIdentityOf(Cached("sv")), IsOkAndHolds(want));
+}
+
+// Anything inside `sv` is ENOTSUP, a rename or link into it too (the kernel
+// looks the target name up in it first); renaming it is EXDEV, removing it
+// EBUSY, changing it ENOTSUP. Nothing reached the backing. The listing
+// that met it logged one ERROR (cold; warm, the listing came from the
+// cache), and the refusals one per subvolume in this run. These were
+// boundary.sh's and create.sh's subvolume checks.
+void SubvolumeTest::RefusedInside() {
+  EXPECT_EQ(StatusToErrno(testonly::ListDirectory(Cached("sv")).status()),
+            ENOTSUP);
+  EXPECT_EQ(StatErrno(Cached("sv/inner")), ENOTSUP);
+  EXPECT_EQ(StatusToErrno(backing::Openat(DirFd::Cwd(), Cached("sv/new"),
+                                          O_CREAT | O_EXCL | O_WRONLY, 0644)
+                              .status()),
+            ENOTSUP);
+  EXPECT_EQ(
+      StatusToErrno(backing::Mkdirat(DirFd::Cwd(), Cached("sv/newdir"), 0755)),
+      ENOTSUP);
+  EXPECT_EQ(StatusToErrno(backing::Linkat(DirFd::Cwd(), Cached("f"),
+                                          DirFd::Cwd(), Cached("sv/f"), 0)),
+            ENOTSUP);
+  EXPECT_EQ(StatusToErrno(backing::Renameat2(DirFd::Cwd(), Cached("f"),
+                                             DirFd::Cwd(), Cached("sv/f"), 0)),
+            ENOTSUP);
+  EXPECT_EQ(StatusToErrno(backing::Renameat2(DirFd::Cwd(), Cached("sv"),
+                                             DirFd::Cwd(), Cached("moved"), 0)),
+            EXDEV);
+  EXPECT_EQ(StatusToErrno(
+                backing::Unlinkat(DirFd::Cwd(), Cached("sv"), AT_REMOVEDIR)),
+            EBUSY);
+  EXPECT_EQ(
+      StatusToErrno(backing::Fchmodat(DirFd::Cwd(), Cached("sv"), 0700, 0)),
+      ENOTSUP);
+
+  for (std::string_view gone : {"sv/new", "sv/newdir", "sv/f", "moved"}) {
+    EXPECT_EQ(StatErrno(Src(gone)), ENOENT) << gone;
+  }
+  EXPECT_THAT(StatOf(Src("f")), IsOk());
+  EXPECT_THAT(StatOf(Src("sv/inner")), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat root, StatOf(Src("sv")));
+  EXPECT_EQ(root.st_mode & kModeBits, 0705U);
+
+  ASSERT_OK_AND_ASSIGN(std::string log, mount_->Log());
+  EXPECT_EQ(LinesWith(log, "refusing to cache sv "),
+            start() == Start::kCold ? 1 : 0)
+      << log;
+  EXPECT_EQ(LinesWith(log, "the boundary stub sv "), 1) << log;
+}
+
+// The nodeid and generation are the same after a clean restart over the
+// same database.
+void SubvolumeTest::SameIdentityAfterRestart() {
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity before, FuseIdentityOf(Cached("sv")));
+  ASSERT_THAT(Restart(), IsOk());
+  EXPECT_THAT(FuseIdentityOf(Cached("sv")), IsOkAndHolds(before));
+  ASSERT_OK_AND_ASSIGN(struct stat stub, StatOf(Cached("sv")));
+  EXPECT_EQ(stub.st_ino, before.nodeid);
+}
+
+// ... and after the database is deleted between the runs, which a stub's
+// stored nodeid and random generation could not give.
+void SubvolumeTest::SameIdentityAfterCacheWipe() {
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity before, FuseIdentityOf(Cached("sv")));
+  ASSERT_THAT(RestartWiped(), IsOk());
+  EXPECT_THAT(FuseIdentityOf(Cached("sv")), IsOkAndHolds(before));
+  ASSERT_OK_AND_ASSIGN(struct stat stub, StatOf(Cached("sv")));
+  EXPECT_EQ(stub.st_ino, before.nodeid);
+}
+
+// A handle of `sv` taken before a restart decodes after it, in a kernel that
+// holds no inode for it: the decode is LOOKUP(nodeid, "."), which answers
+// the stub, and the open is then refused like any other (EOPNOTSUPP, not
+// ESTALE). This was boundary.sh's handle-boundary-stub-decodes.
+void SubvolumeTest::HandleDecodesToTheStubAfterRestart() {
+  ASSERT_OK_AND_ASSIGN(Handle handle, HandleOf(Cached("sv")));
+  ASSERT_THAT(Restart(), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor mount,
+      backing::Openat(DirFd::Cwd(), cached_, O_RDONLY | O_DIRECTORY));
+  EXPECT_EQ(
+      StatusToErrno(
+          backing::OpenByHandleAt(mount, handle.get(), O_RDONLY).status()),
+      EOPNOTSUPP);
+}
+
+// The snapshot's placeholder of `s1/n` (an empty directory, inode 2 on the
+// superblock's device) is no subvolume to identify: a stub with a nodeid of
+// its own from kPlaceholderNodeidBase up (dcfs/subvolume.h, Placeholder),
+// listed and stat'ed, and refused inside, rather than a listing that fails.
+void SubvolumeTest::ASnapshotsPlaceholderIsAStub() {
+  ASSERT_OK_AND_ASSIGN(struct stat native, StatOf(Src("s1/n")));
+  ASSERT_EQ(native.st_ino, 2U) << "not the placeholder";
+  ASSERT_OK_AND_ASSIGN(struct stat stub, StatOf(Cached("s1/n")));
+  EXPECT_TRUE(S_ISDIR(stub.st_mode));
+  EXPECT_GE(stub.st_ino, kPlaceholderNodeidBase);
+  EXPECT_EQ(stub.st_mode, native.st_mode);
+  ASSERT_OK_AND_ASSIGN(auto inos, DirentInos(Cached("s1")));
+  EXPECT_THAT(
+      inos, Contains(std::pair<const std::string, uint64_t>("n", stub.st_ino)));
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity fuse, FuseIdentityOf(Cached("s1/n")));
+  EXPECT_EQ(fuse.nodeid, stub.st_ino);
+  EXPECT_NE(fuse.generation, 0U);
+  EXPECT_EQ(StatusToErrno(
+                backing::Mkdirat(DirFd::Cwd(), Cached("s1/n/newdir"), 0755)),
+            ENOTSUP);
+}
+
+// Two placeholders are two directories to the kernel: their nodeids differ,
+// so looking one up never moves the other's dentry (fs/dcache.c:
+// d_splice_alias_ops, __d_unalias, Linux v6.18, move a directory's one
+// alias to wherever its inode is found again). With one nodeid for both, a
+// stat of s2/n moved the working directory s1/n to s2/n.
+void SubvolumeTest::TwoPlaceholdersAreTwoDirectories() {
+  ASSERT_THAT(syscalls::chdir(Cached("s1/n")), IsOk());
+  absl::Cleanup back = [] { EXPECT_THAT(syscalls::chdir("/"), IsOk()); };
+  ASSERT_OK_AND_ASSIGN(struct stat second, StatOf(Cached("s2/n")));
+  ASSERT_OK_AND_ASSIGN(std::string cwd, syscalls::getcwd());
+  EXPECT_TRUE(absl::EndsWith(cwd, "/s1/n")) << cwd;
+  ASSERT_OK_AND_ASSIGN(struct stat first, StatOf(Cached("s1/n")));
+  EXPECT_NE(first.st_ino, second.st_ino);
+  EXPECT_GE(first.st_ino, kPlaceholderNodeidBase);
+  EXPECT_GE(second.st_ino, kPlaceholderNodeidBase);
+}
+
+// A placeholder's handle taken before the cache is wiped is stale after
+// it, even when its nodeid is handed out again to the other placeholder:
+// the generation is drawn anew (fs/fuse/inode.c:fuse_get_dentry compares
+// it; formal/known_bugs/ident_placeholder_fixed_generation).
+void SubvolumeTest::APlaceholdersHandleIsStaleAfterAWipe() {
+  ASSERT_OK_AND_ASSIGN(Handle handle, HandleOf(Cached("s1/n")));
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity before,
+                       FuseIdentityOf(Cached("s1/n")));
+  ASSERT_THAT(RestartWiped(), IsOk());
+  // s2/n first: the counter hands it s1/n's old nodeid.
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity other, FuseIdentityOf(Cached("s2/n")));
+  EXPECT_EQ(other.nodeid, before.nodeid);
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor mount,
+      backing::Openat(DirFd::Cwd(), cached_, O_RDONLY | O_DIRECTORY));
+  EXPECT_EQ(
+      StatusToErrno(
+          backing::OpenByHandleAt(mount, handle.get(), O_RDONLY).status()),
+      ESTALE);
+}
+
+class ColdSubvolumeTest : public SubvolumeTest {
+ protected:
+  Start start() const override { return Start::kCold; }
+};
+
+class WarmSubvolumeTest : public SubvolumeTest {
+ protected:
+  Start start() const override { return Start::kWarm; }
+};
+
+TEST_F(ColdSubvolumeTest, ListedAndStatedWithItsDerivedIdentity) {
+  ListedAndStatedWithItsDerivedIdentity();
+}
+TEST_F(WarmSubvolumeTest, ListedAndStatedWithItsDerivedIdentity) {
+  ListedAndStatedWithItsDerivedIdentity();
+}
+TEST_F(ColdSubvolumeTest, RefusedInside) { RefusedInside(); }
+TEST_F(WarmSubvolumeTest, RefusedInside) { RefusedInside(); }
+TEST_F(ColdSubvolumeTest, SameIdentityAfterRestart) {
+  SameIdentityAfterRestart();
+}
+TEST_F(WarmSubvolumeTest, SameIdentityAfterRestart) {
+  SameIdentityAfterRestart();
+}
+TEST_F(ColdSubvolumeTest, SameIdentityAfterCacheWipe) {
+  SameIdentityAfterCacheWipe();
+}
+TEST_F(WarmSubvolumeTest, SameIdentityAfterCacheWipe) {
+  SameIdentityAfterCacheWipe();
+}
+TEST_F(ColdSubvolumeTest, HandleDecodesToTheStubAfterRestart) {
+  HandleDecodesToTheStubAfterRestart();
+}
+TEST_F(WarmSubvolumeTest, HandleDecodesToTheStubAfterRestart) {
+  HandleDecodesToTheStubAfterRestart();
+}
+TEST_F(ColdSubvolumeTest, ASnapshotsPlaceholderIsAStub) {
+  ASnapshotsPlaceholderIsAStub();
+}
+TEST_F(WarmSubvolumeTest, ASnapshotsPlaceholderIsAStub) {
+  ASnapshotsPlaceholderIsAStub();
+}
+TEST_F(ColdSubvolumeTest, TwoPlaceholdersAreTwoDirectories) {
+  TwoPlaceholdersAreTwoDirectories();
+}
+TEST_F(WarmSubvolumeTest, TwoPlaceholdersAreTwoDirectories) {
+  TwoPlaceholdersAreTwoDirectories();
+}
+
+TEST_F(ColdSubvolumeTest, APlaceholdersHandleIsStaleAfterAWipe) {
+  APlaceholdersHandleIsStaleAfterAWipe();
+}
+TEST_F(WarmSubvolumeTest, APlaceholdersHandleIsStaleAfterAWipe) {
+  APlaceholdersHandleIsStaleAfterAWipe();
+}
+
+}  // namespace
+}  // namespace dcfs

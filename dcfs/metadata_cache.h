@@ -22,6 +22,7 @@
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/file_handle.h"
+#include "dcfs/subvolume.h"
 
 // The metadata cache: typed reads and writes over the SQLite schema in
 // dcfs/schema.sql. This layer is pure SQLite -- it performs no syscalls and
@@ -41,9 +42,9 @@
 //  - A row's backing identity is (device, backing_ino, backing_gen); hard
 //    links to one backing file share one row.
 //  - Each dentry is present (-> an inode), absent, unknown, or refused
-//    (the name exists but dcfs refuses to cache it: a mount point or
-//    subvolume boundary below --source, see amendment 12 and README.md's
-//    Limitations; it must never be reported as absent). A name with no row
+//    (the name exists but dcfs refuses to cache it: a btrfs subvolume below
+//    --source, see README.md's Limitations; it must never be reported as
+//    absent). A name with no row
 //    is absent if its directory's listing is complete (children_complete)
 //    and unknown otherwise. Only a full listing (PopulateDirectory) sets
 //    children_complete; no single-name operation clears it: phase 1 of a
@@ -59,15 +60,22 @@ namespace dcfs::cache {
 using InodeId = int64_t;
 inline constexpr InodeId kRootInode = 1;
 
-// Boundary stubs (step 23.5; schema.sql's `stubs`): a refused dentry is
-// served as a stub directory whose nodeid is at or above 2^63 as the
-// kernel sees it (an unsigned 64-bit fuse_ino_t), which is a negative
-// InodeId. inodes.id (AUTOINCREMENT) is always positive, so the two never
-// meet, and backing.cc refuses backing inode numbers in that range (from
-// Phase 14 on, nodeids are backing inode numbers).
-inline constexpr InodeId kFirstStubId = INT64_MIN;
-inline constexpr uint64_t kFirstStubNodeid = uint64_t{1} << 63;
+// Boundary stubs (schema.sql's `subvolumes`): a refused dentry is served as
+// a stub directory whose nodeid is a subvolume's, 2^63 plus its tree id
+// (dcfs/subvolume.h), as the kernel sees it (an unsigned 64-bit fuse_ino_t),
+// which is a negative InodeId. inodes.id (AUTOINCREMENT) is always positive,
+// so the two never meet, and backing.cc refuses backing inode numbers in that
+// range (from Phase 14 on, nodeids are backing inode numbers).
 inline bool IsStub(InodeId id) { return id < 0; }
+inline InodeId StubId(const SubvolumeIdentity &subvolume) {
+  return static_cast<InodeId>(subvolume.nodeid);
+}
+// Whether stub `id` is a snapshot placeholder's (kPlaceholderNodeidBase up).
+inline constexpr InodeId kFirstPlaceholderStub =
+    static_cast<InodeId>(kPlaceholderNodeidBase);
+inline bool IsPlaceholderStub(InodeId id) {
+  return id >= kFirstPlaceholderStub && id < 0;
+}
 
 // Returns the reported birth time, including the epoch, or nullopt when
 // STATX_BTIME is clear, regardless of the field's value. A reported
@@ -209,9 +217,9 @@ struct LookupResult {
   enum class Kind {
     kFound,     // A positive dentry; `id` is its inode.
     kNegative,  // A cached negative dentry: the name is known to be absent.
-    kRefused,   // The name exists but is a refused mount/subvolume boundary
-                // (amendment 12): it must never be reported absent. It is
-                // served as a stub directory; `id` is the stub's (IsStub).
+    kRefused,   // The name exists but is a refused subvolume boundary: it
+                // must never be reported absent. It is served as a stub
+                // directory; `id` is the stub's (IsStub).
     kUnknown,   // Nothing is known about this name: an unknown row, or no
                 // row while the listing is incomplete.
   };
@@ -221,12 +229,12 @@ struct LookupResult {
   InodeId id = 0;
 };
 
-// A boundary stub (schema.sql's `stubs`): the refused dentry (parent, name)
-// it stands for, and its attributes, as GetAttr reads an inode's: valid,
-// st_ino the stub's nodeid, fuse_gen its generation, backing_ino the same
-// nodeid (a stub has no backing inode of its own; its inode number is its
-// nodeid).
-struct StubRow {
+// A boundary stub's row (schema.sql's `subvolumes`): the refused dentry
+// (parent, name) it stands for, and its attributes, as GetAttr reads an
+// inode's: valid, st_ino the stub's nodeid, fuse_gen its generation,
+// backing_ino the same nodeid (a stub has no backing inode of its own; its
+// inode number is its nodeid).
+struct SubvolumeRow {
   InodeId id = 0;
   InodeId parent = 0;
   std::string name;
@@ -261,9 +269,10 @@ absl::StatusOr<LookupResult> Lookup(Context &ctx, InodeId parent,
 // layer answers ESTALE).
 absl::StatusOr<CachedAttr> GetAttr(Context &ctx, InodeId id);
 
-// The stub `id` (IsStub). NotFound if it has no row (its dentry is no
-// longer refused, or never was).
-absl::StatusOr<StubRow> GetStub(Context &ctx, InodeId id);
+// The row of stub `id` (IsStub): the one inserted last, if another name
+// holds it too. NotFound if it has none (its dentry is no longer refused, or
+// never was).
+absl::StatusOr<SubvolumeRow> GetSubvolume(Context &ctx, InodeId id);
 
 // NotFound if there is no row for `id`. No production caller reads the
 // generation on its own today (GetAttr's CachedAttr::fuse_gen covers every
@@ -419,22 +428,20 @@ absl::Status LinkDentry(Context &ctx, InodeId parent, std::string_view name,
 // Caches (parent, name) as known-absent. NotFound if `parent` is missing.
 absl::Status SetNegative(Context &ctx, InodeId parent, std::string_view name);
 
-// Caches (parent, name) as a refused mount/subvolume boundary (amendment
-// 12): the name exists on the backing filesystem but dcfs will not cache
-// across it. Unlike SetNegative, this must never be read back as "absent" --
-// see LookupResult::Kind::kRefused. Replaces whatever was cached for that name,
-// same as LinkDentry/SetNegative, and records the stub it is served as, in
-// the same transaction, with `root` (a statx of the boundary's root
-// directory) as its attributes: the stub it already had, if the name was
-// refused already or forgotten since (same nodeid and generation,
-// attributes refreshed), else a new one (the next nodeid up from the
-// highest ever handed out, cache_state.last_stub_id, from kFirstStubId:
-// never one a stub that went had; and a random nonzero generation from
-// ctx.rng, as for inode rows).
-// Returns the stub. NotFound if `parent` is missing.
+// Caches (parent, name) as a refused subvolume boundary: the name exists on
+// the backing filesystem but dcfs will not cache across it. Unlike
+// SetNegative, this must never be read back as "absent" -- see
+// LookupResult::Kind::kRefused. Replaces whatever was cached for that name,
+// and records in the same transaction the stub it is served as, replacing
+// the name's row: `boundary`'s nodeid and generation (a subvolume's derived
+// ones; for a snapshot's placeholder its row's, or the counter's next nodeid
+// and a random generation), and `root` (a statx of its root directory) as
+// its attributes.
+// Returns the stub's id. NotFound if `parent` is missing.
 absl::StatusOr<InodeId> SetRefused(Context &ctx, InodeId parent,
                                    std::string_view name,
-                                   const struct statx &root);
+                                   const struct statx &root,
+                                   const BoundaryIdentity &boundary);
 
 // Marks (parent, name) unknown. Never deletes the inode row it pointed at,
 // since other (possibly uncached) links may remain. NotFound if `parent`
@@ -491,9 +498,9 @@ absl::Status MarkUnknown(Context &ctx, InodeId parent,
 
 // Forgets every cached negative or refused dentry of `dir` (see
 // LookupResult::Kind::kRefused: a refused one becomes unknown and keeps its
-// stub, so that a boundary found again keeps its nodeid) and marks `dir`
-// incomplete, leaving its positive dentries alone. For a directory found to
-// have changed on the backing filesystem behind dcfs's back (see
+// row, so that a kernel holding its nodeid is answered meanwhile) and marks
+// `dir` incomplete, leaving its positive dentries alone. For a directory found
+// to have changed on the backing filesystem behind dcfs's back (see
 // backing::ReconcileAttrs): a new name may have appeared that a negative entry
 // would otherwise keep hiding, a refused boundary may no longer be one (or a
 // new one may have appeared), but the names already cached positive still point

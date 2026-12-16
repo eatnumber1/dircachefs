@@ -16,33 +16,16 @@
 
 namespace dcfs {
 
-// The schema version this build of dcfs creates. Bump when schema.sql
-// changes in a way that requires a migration, and add the upgrade step from
-// the previous version to Migrate() (migrate.cc UpgradeSchema).
-//
-// v1: the original schema: cache-wide state in a key/value `meta` table,
-//     FUSE generations from its gen_counter.
-// v2: the typed single-row `cache_state` table replaces `meta`; random FUSE
-//     generations (gen_counter gone); the durable dirty set (table `dirty`,
-//     cache_state.clean_shutdown and boot_id); an explicit per-name
-//     present/absent/unknown state on xattrs rows; the directories
-//     completeness epoch; explicit present/absent/unknown/refused states
-//     on dentries rows, and the inodes_delete_unknowns trigger.
-// v3: the partial indexes dentries_present and dentries_unknown (readdir
-//     costs a page of rows per query, not a whole directory).
-// v4: boundary stubs (step 23.5): the `stubs` table, its triggers and the
-//     partial index dentries_refused; refused dentries of an older cache
-//     become unknown (they had no stub, and are probed again).
-// v5: cache_state.last_stub_id, the stub nodeids' high-water mark (step
-//     12.4b: a stub's nodeid is never handed out again), stubs kept while
-//     their dentry is only forgotten (the triggers), and the partial index
-//     inodes_unlinked (the sweep of unnamed rows at every start).
-// v6: dirty.atime_only (step 23.8): rows that stand for an access time only
-//     and do not drive sync points.
-// v7: an unknown birth time is NULL in `inodes` and `stubs` (whose btime
-//     columns are now nullable), no longer 0,0; the upgrade turns each 0,0
-//     pair into NULL, NULL (btime design note, S4).
-inline constexpr int kSchemaVersion = 7;
+// The schema version this build of dcfs creates. Bump it whenever schema.sql
+// changes: a cache of an older version starts fresh (Migrate), since dcfs
+// keeps no migrations before it ships (russ, 2026-12-10). The history, for
+// reading an old cache: v1 a key/value `meta` table; v2 `cache_state`, the
+// dirty set and explicit dentry states; v3 the readdir indexes; v4 boundary
+// stubs; v5 their nodeids' high-water mark; v6 dirty.atime_only; v7 an
+// unknown birth time stored NULL; v8 `subvolumes` (nodeids derived, but a
+// placeholder's: cache_state.last_placeholder_id) in place of `stubs`, and
+// cache_state.sync_owed.
+inline constexpr int kSchemaVersion = 8;
 
 // Identifies the root of the cache: the backing filesystem being cached,
 // and the backing (ino, generation) of its root directory. Only consulted
@@ -70,10 +53,11 @@ struct RootIdentity {
 //     backing_ino/backing_gen from `root`, attrs_valid 0.
 //   - the root directories row (children_complete 0).
 //
-// If `db` already has a schema, this instead upgrades it to kSchemaVersion
-// (one transaction, one version step at a time; a version newer than this
-// build's, or garbage, is absl::FailedPreconditionError naming both) and
-// validates it: the root inode row (id 1) must exist (else
+// If `db` already has a schema of an older version, every table goes and
+// the database is created again for `root`, as a fresh one is, in one
+// transaction: a cold cache. A version newer than this build's, or garbage,
+// is absl::FailedPreconditionError naming both. A database of this build's
+// version is validated: the root inode row (id 1) must exist (else
 // absl::FailedPreconditionError: corrupt cache). Calling Migrate() again on
 // an already-migrated, uncorrupted database is a no-op.
 //
@@ -105,6 +89,12 @@ absl::Status SetCleanShutdown(sqlite3::Connection &db, bool clean);
 // start; nullopt before the first.
 absl::StatusOr<std::optional<std::string>> GetBootId(sqlite3::Connection &db);
 absl::Status SetBootId(sqlite3::Connection &db, std::string_view boot_id);
+
+// cache_state.sync_owed: whether the start must sync the backing once
+// before serving (Migrate's fresh start over a cache whose last run did not
+// end cleanly; backing::Startup clears it).
+absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db);
+absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed);
 
 }  // namespace dcfs
 

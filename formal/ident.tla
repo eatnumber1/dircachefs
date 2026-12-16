@@ -55,8 +55,12 @@
 (* uuid, or for an all-zero uuid the low 32 bits of its otransid (GenOf,  *)
 (* SubGen; dcfs makes 0 another value; only if btrfs-progs can write such *)
 (* a root item, which row F1346 step (b)(v) decides, and the model takes  *)
-(* the case where it can), and a tree id at or above SubBase              *)
-(* refused with ENOTSUP. dcfs reads the backing through a                 *)
+(* the case where it can), and a tree id from PlaceBase - SubBase (2^62) *)
+(* up refused with ENOTSUP. A snapshot's placeholder of a nested          *)
+(* subvolume (Placeholders: inode 2, no tree or uuid) has a nodeid from   *)
+(* PlaceBase (2^63 + 2^62) up, from a counter in the database, and a      *)
+(* random generation, both stored in its row (pRows). dcfs reads the      *)
+(* backing through a                                                       *)
 (* private, non-recursive clone of its mount, made in a mount namespace   *)
 (* whose mounts are private (russ, 2026-12-15, the clone-of-SOURCE plan's *)
 (* Q1), so no filesystem mounted below the backing appears (cview), and a *)
@@ -126,10 +130,10 @@
 (*    host's, cview what dcfs's clone shows (nothing, in the design).     *)
 (*  - A subvolume elsewhere (SubParent: beside SOURCE, or nested one level *)
 (*    in another) is static and reached only by a handle a client builds  *)
-(*    (Forged). Nested subvolumes below the directory, the empty          *)
-(*    directory a snapshot shows where a nested subvolume was (inode 2,   *)
-(*    the plan's B9 and Q4: slice S5c), and dcfs's RMDIR of a subvolume   *)
-(*    (EBUSY, the plan's B8) are not modelled.                            *)
+(*    (Forged). Nested subvolumes below the directory and dcfs's RMDIR of *)
+(*    a subvolume (EBUSY, the plan's B8) are not modelled; a placeholder  *)
+(*    (the plan's B9) only for its identity: its handle never decodes on  *)
+(*    btrfs, so dcfs's LOOKUP(nodeid, ".") answers from its row.          *)
 (***************************************************************************)
 EXTENDS Naturals, FiniteSets
 
@@ -151,6 +155,10 @@ CONSTANTS
     OldRootItems,  \* subvolumes whose root item an older kernel wrote: a
                    \* uuid drawn at each open of the superblock
     SubBase,       \* 2^63: a subvolume's nodeid is SubBase + its tree id
+    Placeholders,  \* objects that are snapshot placeholders of nested
+                   \* subvolumes (inode 2 on btrfs): no tree, no uuid
+    PlaceBase,     \* 2^63 + 2^62: placeholders' nodeids count up from here
+    MaxPlaceIds,   \* bound on placeholder nodeids handed out
     MountRoots,    \* roots of other filesystems the host may mount at a name
     InitMnt,       \* the host's mount at each name at the start (or None)
     Evidence,     \* what identifies an object besides its inode number:
@@ -200,7 +208,11 @@ CONSTANTS
                        \* private namespace it made its clone in),
                        \* "no_below_check" (a handle's subvolume served
                        \* wherever it is), "walk_crosses_subvols" (the
-                       \* decode's walk up from it crosses subvolumes)
+                       \* decode's walk up from it crosses subvolumes),
+                       \* "placeholder_fixed_gen" (generation 1 for every
+                       \* placeholder, not a random one),
+                       \* "tree_limit_at_subbase" (tree ids refused only
+                       \* from SubBase, 2^63, not PlaceBase - SubBase)
     Unassume,          \* assumptions taken back, by name:
                        \* "tree_reuse_while_up" (treeSeen)
     BugRowIdFromMax,   \* a row's id is MAX(id) + 1, not AUTOINCREMENT
@@ -224,7 +236,7 @@ Estale == "estale"
 \* or waits until it ends (hard mount); either way it reaches no object.
 Eio == "eio"
 
-Files == Objs \ Subvols
+Files == Objs \ (Subvols \cup Placeholders)
 \* The objects only the other backing has (Swap brings them).
 SwapObjs == {SwapBName[n] : n \in Names} \ {None}
 RowIds == 1..MaxRowId
@@ -232,15 +244,26 @@ Inos == {InoOf[o] : o \in Files}
 \* The nodeids of files and directories: row ids, or (Phase 14) inode numbers.
 Ids == IF Target THEN Inos ELSE RowIds
 
-\* A subvolume dcfs serves (a tree id at or above SubBase is refused with
-\* ENOTSUP), and its nodeid: SubBase + tree id, which no_tree_limit lets
-\* wrap past 2^64, and shared_nodeid makes SubBase for every one.
-Servable(s) == TreeOf[s] < SubBase \/ "no_tree_limit" \in SubvolBugs
+\* A subvolume dcfs serves (a tree id from PlaceBase - SubBase, 2^62, up is
+\* refused with ENOTSUP: dcfs/subvolume.cc, DeriveSubvolumeIdentity), and
+\* its nodeid: SubBase + tree id, which no_tree_limit lets wrap past 2^64,
+\* and shared_nodeid makes SubBase for every one; tree_limit_at_subbase
+\* refuses only from SubBase up, which leaves the placeholders' nodeids open.
+Servable(s) ==
+    \/ "no_tree_limit" \in SubvolBugs
+    \/ /\ "tree_limit_at_subbase" \in SubvolBugs
+       /\ TreeOf[s] < SubBase
+    \/ TreeOf[s] < PlaceBase - SubBase
 SubId(s) ==
     IF "shared_nodeid" \in SubvolBugs THEN SubBase
     ELSE (SubBase + TreeOf[s]) % (2 * SubBase)
 SubIds == {SubId(s) : s \in {x \in Subvols : Servable(x)}}
-AllIds == Ids \cup SubIds
+\* The placeholders' nodeids, PlaceBase up (cache_state.last_placeholder_id).
+PlaceIds == {PlaceBase + k : k \in 0..(MaxPlaceIds - 1)}
+AllIds == Ids \cup SubIds \cup PlaceIds
+\* Placeholders' nodeids are above every subvolume's and below 2^64.
+ASSUME /\ SubBase < PlaceBase /\ PlaceBase + MaxPlaceIds <= 2 * SubBase
+       /\ Placeholders \subseteq Objs /\ Placeholders \cap Subvols = {}
 
 \* Row ids and Phase 14's inode numbers are below 2^63 (an int64 row id; an
 \* inode number of ext4 or xfs), so only a subvolume's nodeid is above.
@@ -353,6 +376,11 @@ FileRow(x, i, g) ==
 \* reply that made it (checking only).
 NoK == [held |-> FALSE, gen |-> 0, obj |-> None]
 
+\* A placeholder's row (subvolumes): the object at its name (checking only)
+\* and its generation.
+NoPRow == [ex |-> FALSE, obj |-> None, gen |-> 0]
+NoPRows == [p \in PlaceIds |-> NoPRow]
+
 \* Two values of one field agree unless both are known and differ.
 Agree(x, y) == x = 0 \/ y = 0 \/ x = y
 
@@ -420,7 +448,11 @@ VARIABLES
     \* A power loss of the backing (row F1416):
     fsNew,     \* the subvolumes made behind dcfs's back since the last
                \* power loss: btrfs may not have committed their create
-    rolled     \* the subvolumes a power loss took back (history)
+    rolled,    \* the subvolumes a power loss took back (history)
+    \* Snapshot placeholders (the plan's B9):
+    pRows,     \* pRows[p]: placeholder nodeid p's row, or NoPRow
+    nextPlace  \* the next placeholder nodeid's offset from PlaceBase
+               \* (cache_state.last_placeholder_id + 1)
 
 countVars == <<crashes, powers, wipes>>
 netVars == <<sid, dbSid, srv, hep, swaps, outages>>
@@ -428,9 +460,10 @@ rootVars == <<rootBt, dbRootBt, dbRootOf>>
 mntVars == <<mnt, cview, treeSeen, mntServed, redrawn, srcMounted>>
 fsVars == <<fsNew, rolled>>
 nsVars == <<nsMnt, hostMntMoved>>
+placeVars == <<pRows, nextPlace>>
 vars == <<bName, bState, rows, nextId, dirty, dur, rec, kin, nfs, mints,
           probe, run, clean, countVars, badMade, netVars, rootVars, cmpSplit,
-          mntVars, fsVars, srcHeld, nsVars>>
+          mntVars, fsVars, srcHeld, nsVars, placeVars>>
 
 \* What a probe of o that reports everything sees: `bt` is the birth time
 \* the code decides it knows, `raw` the statx field (a dummy when
@@ -460,7 +493,11 @@ RootSeen ==
 NoProbe == [n |-> None, st |-> None, ino |-> 0, bt |-> 0, raw |-> 0,
             hino |-> 0, hgen |-> 0, hep |-> 0, gen |-> 0, step |-> 0]
 
-Durable == [rows |-> rows, nextId |-> nextId, dirty |-> dirty]
+Durable == [rows |-> rows, nextId |-> nextId, dirty |-> dirty,
+            pRows |-> pRows, nextPlace |-> nextPlace]
+\* The durable copy of a new database.
+FreshDurable == [rows |-> [r \in Ids |-> NoRow], nextId |-> 1, dirty |-> {},
+                 pRows |-> NoPRows, nextPlace |-> 0]
 
 RowType == [ex : BOOLEAN, obj : Files \cup {None}, ino : Nat, hino : Nat,
             hgen : Nat, hep : Nat, gen : Nat, bt : Nat, fgen : Nat]
@@ -520,6 +557,9 @@ TypeOK ==
     /\ fsNew \subseteq Subvols /\ rolled \subseteq Subvols
     /\ nsMnt \in [Names -> MountRoots \cup {None}]
     /\ hostMntMoved \in BOOLEAN
+    /\ pRows \in [PlaceIds -> [ex : BOOLEAN, obj : Placeholders \cup {None},
+                                gen : Nat]]
+    /\ nextPlace \in 0..MaxPlaceIds
 
 Up == run = "up"
 \* The server answers (no outage).
@@ -578,9 +618,14 @@ SubAt(r) ==
 \* the server is out (nothing reached). Phase 14, without a row: the inode
 \* found by number (its plan: "any request for an uncached nodeid resolves
 \* through 14.2"). A subvolume's nodeid: the live subvolume with its tree
-\* id, or ESTALE.
+\* id, or ESTALE. A placeholder's nodeid: the placeholder its row was made
+\* for (the stub is answered from the row), or ESTALE without one.
 Resolve(r) ==
-    IF r \notin Ids
+    IF r \in PlaceIds
+    THEN IF ~pRows[r].ex THEN Estale
+         ELSE IF ~Answering THEN IF TransientEstale THEN Estale ELSE Eio
+         ELSE pRows[r].obj
+    ELSE IF r \notin Ids
     THEN IF ~Answering THEN IF TransientEstale THEN Estale ELSE Eio
          ELSE IF SubAt(r) = {} THEN Estale
          ELSE CHOOSE s \in SubAt(r) : TRUE
@@ -600,9 +645,11 @@ NotServed == IF Answering THEN {Estale} ELSE {Estale, Eio}
 \* The generation of dcfs's reply to LOOKUP(r, "."), or 0 for ESTALE
 \* (RequireAttr: no row). From the row (EntryFor); Phase 14, without a
 \* row: the generation of the inode found by number; a subvolume's
-\* nodeid: the live subvolume's derived generation.
+\* nodeid: the live subvolume's derived generation; a placeholder's: its
+\* row's.
 DotAnswer(r) ==
-    IF r \notin Ids
+    IF r \in PlaceIds THEN pRows[r].gen
+    ELSE IF r \notin Ids
     THEN IF Answering /\ SubAt(r) # {}
          THEN SubGen(CHOOSE s \in SubAt(r) : TRUE) ELSE 0
     ELSE IF rows[r].ex THEN rows[r].fgen
@@ -755,6 +802,33 @@ SubLookup(n) ==
     /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, nfs, mints,
                    probe, run, clean, countVars>>
 
+\* The generation a new placeholder row gets: a random one (a fresh draw),
+\* or with placeholder_fixed_gen 1 for every one.
+PlaceGen == IF "placeholder_fixed_gen" \in SubvolBugs THEN 1 ELSE mints + 1
+
+\* LOOKUP of a snapshot's placeholder at n (cache::SetRefused with a
+\* Placeholder): the nodeid and generation of its row, or a new row: the
+\* next nodeid of the counter and a generation drawn (PlaceGen).
+PlaceLookup(n) ==
+    /\ Up /\ Idle /\ Answering /\ Shown(n) /\ bName[n] \in Placeholders
+    /\ LET x == bName[n]
+           had == {p \in PlaceIds : pRows[p].ex /\ pRows[p].obj = x}
+       IN IF had # {}
+          THEN LET p == CHOOSE p \in had : TRUE IN
+               /\ Reply(p, pRows[p].gen, x)
+               /\ UNCHANGED <<pRows, nextPlace, mints>>
+          ELSE LET p == PlaceBase + nextPlace IN
+               /\ nextPlace < MaxPlaceIds
+               /\ "placeholder_fixed_gen" \in SubvolBugs \/ mints < MaxMints
+               /\ pRows' = [pRows EXCEPT ![p] = [ex |-> TRUE, obj |-> x,
+                                                 gen |-> PlaceGen]]
+               /\ nextPlace' = nextPlace + 1
+               /\ mints' = IF "placeholder_fixed_gen" \in SubvolBugs
+                           THEN mints ELSE mints + 1
+               /\ Reply(p, PlaceGen, x)
+    /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, nfs,
+                   probe, run, clean, countVars>>
+
 \* LOOKUP of a name where the clone shows a mount (recursive_clone,
 \* shared_propagation): dcfs serves another filesystem's root.
 MountLookup(n) ==
@@ -854,7 +928,10 @@ DotLookup(h) ==
     /\ Up /\ Idle /\ h \in nfs \cup Forged
     /\ ~(kin[h.id].held /\ kin[h.id].gen = h.gen)
     /\ DotAnswer(h.id) # 0
-    /\ IF h.id \notin Ids
+    /\ IF h.id \in PlaceIds
+       THEN /\ Reply(h.id, pRows[h.id].gen, pRows[h.id].obj)
+            /\ UNCHANGED rows
+       ELSE IF h.id \notin Ids
        THEN /\ Reply(h.id, DotAnswer(h.id), CHOOSE s \in SubAt(h.id) : TRUE)
             /\ UNCHANGED rows
        ELSE IF rows[h.id].ex
@@ -1141,6 +1218,7 @@ PowerLoss ==
     /\ Reset /\ clean' = FALSE /\ powers' = powers + 1
     /\ rows' = dur.rows /\ nextId' = dur.nextId
     /\ dirty' = dur.dirty
+    /\ pRows' = dur.pRows /\ nextPlace' = dur.nextPlace
     /\ \E R \in SUBSET {s \in fsNew :
                           bState[s] = "alive"
                           /\ \A n \in Names : bName[n] = s => mnt[n] = None} :
@@ -1164,10 +1242,8 @@ Wipe ==
     /\ run = "down" /\ wipes < MaxWipes
     /\ rows' = [r \in Ids |-> NoRow] /\ nextId' = 1
     /\ dirty' = {}
-    /\ dur' = IF Track
-              THEN [rows |-> [r \in Ids |-> NoRow], nextId |-> 1,
-                    dirty |-> {}]
-              ELSE dur
+    /\ pRows' = NoPRows /\ nextPlace' = 0
+    /\ dur' = IF Track THEN FreshDurable ELSE dur
     /\ clean' = TRUE /\ wipes' = wipes + 1
     /\ dbSid' = 0 /\ dbRootBt' = 0 /\ dbRootOf' = 0
     /\ UNCHANGED <<bName, bState, rec, kin, nfs, mints, probe, run, crashes,
@@ -1253,10 +1329,8 @@ StartRefused ==
     /\ Started /\ clean' = FALSE /\ dbSid' = sid
     /\ rows' = [r \in Ids |-> NoRow] /\ nextId' = 1
     /\ dirty' = {}
-    /\ dur' = IF Track
-              THEN [rows |-> [r \in Ids |-> NoRow], nextId |-> 1,
-                    dirty |-> {}]
-              ELSE dur
+    /\ pRows' = NoPRows /\ nextPlace' = 0
+    /\ dur' = IF Track THEN FreshDurable ELSE dur
     /\ NewClone
     /\ UNCHANGED <<bName, bState, rec, kin, nfs, mints, probe, countVars,
                    badMade, sid, srv, hep, swaps, outages, rootBt, cmpSplit>>
@@ -1333,6 +1407,7 @@ Init ==
     /\ rows = [r \in Ids |-> NoRow]
     /\ nextId = 1
     /\ dirty = {}
+    /\ pRows = NoPRows /\ nextPlace = 0
     /\ dur = Durable
     /\ rec = [r \in Ids |-> None]
     /\ kin = [r \in AllIds |-> NoK]
@@ -1372,30 +1447,38 @@ Next ==
           \/ \E h \in nfs \cup Forged : DotLookup(h)
           \/ ProbeRead \/ Sync \/ Persist
        /\ UNCHANGED <<netVars, rootVars, cmpSplit, mntVars, fsVars, srcHeld,
+                      nsVars, placeVars>>
+    \/ /\ \E n \in Names : PlaceLookup(n)
+       /\ UNCHANGED <<netVars, rootVars, cmpSplit, mntVars, fsVars, srcHeld,
                       nsVars>>
     \/ /\ \/ \E n \in Names : Unlink(n)
           \/ \E n, m \in Names : Rename(n, m)
        /\ UNCHANGED <<netVars, rootVars, cmpSplit, cview, treeSeen, mntServed,
-                      redrawn, srcMounted, fsVars, srcHeld, nsMnt>>
+                      redrawn, srcMounted, fsVars, srcHeld, nsMnt, placeVars>>
     \/ /\ Crash \/ Stop
-       /\ UNCHANGED <<netVars, rootVars, cmpSplit, mntVars, fsVars, nsVars>>
+       /\ UNCHANGED <<netVars, rootVars, cmpSplit, mntVars, fsVars, nsVars,
+                      placeVars>>
     \/ /\ PowerLoss
        /\ UNCHANGED <<netVars, rootVars, cmpSplit, mntVars, nsVars>>
     \/ /\ \E n \in Names : Lookup(n)
-       /\ UNCHANGED <<netVars, rootVars, mntVars, fsVars, srcHeld, nsVars>>
+       /\ UNCHANGED <<netVars, rootVars, mntVars, fsVars, srcHeld, nsVars,
+                      placeVars>>
     \/ /\ \/ \E n \in Names : OobUnlink(n) \/ OobCreate(n) \/ OobMount(n)
                               \/ OobUmount(n) \/ MountLookup(n)
           \/ \E n, m \in Names : OobRename(n, m)
           \/ SourceUmount \/ SourceMount
-       /\ UNCHANGED <<netVars, rootVars, cmpSplit, rolled, srcHeld, nsVars>>
-    \/ /\ Start \/ StartRefused
-       /\ UNCHANGED fsVars
+       /\ UNCHANGED <<netVars, rootVars, cmpSplit, rolled, srcHeld, nsVars,
+                      placeVars>>
+    \/ /\ Start /\ UNCHANGED <<fsVars, placeVars>>
+    \/ /\ StartRefused /\ UNCHANGED fsVars
     \/ /\ MadePrivate
        /\ UNCHANGED <<bName, bState, rows, nextId, dirty, dur, rec, kin, nfs,
                       mints, probe, clean, countVars, badMade, netVars,
-                      rootVars, cmpSplit, mntVars, fsVars, srcHeld, nsVars>>
-    \/ /\ Wipe \/ Swap \/ ServerDown \/ ServerUp \/ RefreshRoot
-       /\ UNCHANGED <<mntVars, fsVars, srcHeld, nsVars>>
+                      rootVars, cmpSplit, mntVars, fsVars, srcHeld, nsVars,
+                      placeVars>>
+    \/ /\ Wipe /\ UNCHANGED <<mntVars, fsVars, srcHeld, nsVars>>
+    \/ /\ \/ Swap \/ ServerDown \/ ServerUp \/ RefreshRoot
+       /\ UNCHANGED <<mntVars, fsVars, srcHeld, nsVars, placeVars>>
 
 Spec == Init /\ [][Next]_vars
 
@@ -1500,13 +1583,16 @@ RecordedOutcomeAgrees ==
 \* mounted below the backing, whether mounted before its start or after.
 NoMountServed == ~mntServed
 
-\* (7) Files and subvolumes (row F1416): every nodeid the kernel or the
-\* client holds for a subvolume is SubBase or above, and every one held for
-\* a file below, so no nodeid stands for one of each. It rests on row ids
-\* and inode numbers below 2^63 (the ASSUME on Ids) and on the refusal of a
-\* tree id at or above SubBase (Servable).
+\* (7) Files, subvolumes and placeholders (row F1416): every nodeid the
+\* kernel or the client holds for a subvolume is from SubBase up to below
+\* PlaceBase, every one for a placeholder PlaceBase or above, and every one
+\* for a file below SubBase, so no nodeid stands for two kinds. It rests
+\* on row ids and inode numbers below 2^63 (the ASSUME on Ids) and on the
+\* refusal of a tree id from PlaceBase - SubBase up (Servable).
 NodeidKindsDisjoint ==
-    \A h \in Refs : (h.obj \in Subvols) = (h.id >= SubBase)
+    \A h \in Refs :
+      /\ (h.obj \in Subvols \cup Placeholders) = (h.id >= SubBase)
+      /\ (h.obj \in Placeholders) = (h.id >= PlaceBase)
 
 \* (8) SOURCE's own mount cannot be unmounted while dcfs serves (russ,
 \* 2026-12-10: "Keep it. Hold a descriptor on the original mount."): an

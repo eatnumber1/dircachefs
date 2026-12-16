@@ -37,6 +37,7 @@
 #include "dcfs/dir_cache_fs.h"
 
 #include <fcntl.h>
+#include <linux/btrfs.h>
 #include <linux/capability.h>
 #include <linux/fs.h>
 #include <linux/fscrypt.h>
@@ -57,7 +58,9 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
+#include <climits>
 #include <cstdarg>
 #include <cstddef>
 #include <cstdint>
@@ -90,6 +93,7 @@
 #include "absl/base/nullability.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
+#include "absl/container/flat_hash_map.h"
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/any_invocable.h"
 #include "absl/functional/function_ref.h"
@@ -132,6 +136,7 @@
 #include "dcfs/session_loop.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
+#include "dcfs/subvolume.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -215,12 +220,54 @@ absl::AnyInvocable<void()> &StatxHook() {
 
 // The directories, by device and inode number, whose every statx reports a
 // device of their own, as a btrfs subvolume root's does: a boundary on any
-// backing filesystem. A mount below the source is none: the tests read the
-// source through a clone of its mount, which has no mounts below it
-// (backing::CloneSource).
-absl::flat_hash_set<std::pair<dev_t, ino_t>> &FakeSubvolumes() {
-  static auto *roots = new absl::flat_hash_set<std::pair<dev_t, ino_t>>();
+// backing filesystem. Each has its tree id, which BTRFS_IOC_GET_SUBVOL_INFO
+// on it answers, with FakeUuid of it. A mount below the source is none: the
+// tests read the source through a clone of its mount, which has no mounts
+// below it (backing::CloneSource).
+absl::flat_hash_map<std::pair<dev_t, ino_t>, uint64_t> &FakeSubvolumes() {
+  static auto *roots =
+      new absl::flat_hash_map<std::pair<dev_t, ino_t>, uint64_t>();
   return *roots;
+}
+
+// The uuid of fake subvolume `tree`: its tree id, little-endian, twice.
+SubvolumeUuid FakeUuid(uint64_t tree) {
+  SubvolumeUuid uuid = {};
+  for (size_t i = 0; i < uuid.size(); ++i) {
+    uuid[i] = static_cast<uint8_t>(tree >> (CHAR_BIT * (i % sizeof(tree))));
+  }
+  return uuid;
+}
+
+extern "C" int __real_ioctl(int fd, uint64_t request, ...);
+
+// BTRFS_IOC_GET_SUBVOL_INFO's answer for `fd` into `arg`, if `request` is
+// it and `fd` is a fake subvolume's root: whether it answered.
+bool AnswerFakeSubvolumeInfo(int fd, uint64_t request, void *arg) {
+  if (static_cast<uint32_t>(request) !=
+      static_cast<uint32_t>(BTRFS_IOC_GET_SUBVOL_INFO)) {
+    return false;
+  }
+  BorrowedFd borrowed(fd);
+  absl::StatusOr<struct stat> st = backing::Fstat(borrowed.get());
+  if (!st.ok()) {
+    ADD_FAILURE() << "fstat of an ioctl's descriptor: " << st.status();
+    return false;
+  }
+  auto it = FakeSubvolumes().find({st->st_dev, st->st_ino});
+  if (it == FakeSubvolumes().end()) return false;
+  auto *info = static_cast<btrfs_ioctl_get_subvol_info_args *>(arg);
+  *info = {};
+  info->treeid = it->second;
+  absl::c_copy(FakeUuid(it->second), info->uuid);
+  return true;
+}
+
+// ioctl(2) of `request` on `fd`, but a fake subvolume's root (FakeSubvolumes)
+// answers BTRFS_IOC_GET_SUBVOL_INFO as btrfs would.
+int FakeSubvolumeOrRealIoctl(int fd, uint64_t request, void *arg) {
+  if (AnswerFakeSubvolumeInfo(fd, request, arg)) return 0;
+  return __real_ioctl(fd, request, arg);
 }
 
 // The hooks the next getxattr and listxattr that ask only for the size
@@ -463,7 +510,6 @@ extern "C" {
 // other request goes to the real ioctl, its one argument passed on.
 // The request is ioctl(2)'s unsigned long, which is uint64_t on the 64-bit
 // targets dcfs builds for.
-int __real_ioctl(int fd, uint64_t request, ...);
 int __wrap_ioctl(int fd, uint64_t request, ...) {
   va_list args;
   va_start(args, request);
@@ -496,7 +542,7 @@ int __wrap_ioctl(int fd, uint64_t request, ...) {
   }
   dcfs::FakePassthrough &fake = dcfs::Passthrough();
   if (request != FUSE_DEV_IOC_BACKING_OPEN || !fake.enabled) {
-    return __real_ioctl(fd, request, arg);
+    return dcfs::FakeSubvolumeOrRealIoctl(fd, request, arg);
   }
   ++fake.asked;
   if (fake.refuse_errno != 0) {
@@ -572,8 +618,8 @@ int __wrap_statx(int dirfd, const char *path, int flags, unsigned int mask,
   if (ret == 0) {
     // chosen: a bit of the 20-bit minor number, so the device differs.
     constexpr uint32_t kOtherMinor = 1U << 19;
-    if (dcfs::FakeSubvolumes().contains(
-            {makedev(buf->stx_dev_major, buf->stx_dev_minor), buf->stx_ino})) {
+    if (dcfs::FakeSubvolumes().contains(std::pair<dev_t, ino_t>(
+            makedev(buf->stx_dev_major, buf->stx_dev_minor), buf->stx_ino))) {
       buf->stx_dev_minor ^= kOtherMinor;
     }
     auto it = dcfs::FakeInodeNumbers().find(buf->stx_ino);
@@ -1614,13 +1660,19 @@ class DirCacheFSTest : public ::testing::Test {
   }
 
   // Makes the directory `rel` of the source a boundary below it, as a btrfs
-  // subvolume root is one (FakeSubvolumes), with mode 0751. Undone at
-  // TearDown.
-  void FakeSubvolume(std::string_view rel) {
+  // subvolume root is one (FakeSubvolumes), with mode 0751 and the next tree
+  // id from 300. Undone at TearDown. The identity dcfs derives for it.
+  SubvolumeIdentity FakeSubvolume(std::string_view rel) {
     std::string path = Path(rel);
-    ASSERT_THAT(backing::Fchmodat(DirFd::Cwd(), path, 0751, 0), IsOk());
-    ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstatat(DirFd::Cwd(), path));
-    FakeSubvolumes().insert({st.st_dev, st.st_ino});
+    EXPECT_THAT(backing::Fchmodat(DirFd::Cwd(), path, 0751, 0), IsOk());
+    absl::StatusOr<struct stat> st = backing::Fstatat(DirFd::Cwd(), path);
+    EXPECT_THAT(st, IsOk());
+    // chosen: a tree id of the range btrfs hands subvolumes, from 256.
+    constexpr uint64_t kFirstTree = 300;
+    uint64_t tree = kFirstTree + FakeSubvolumes().size();
+    if (st.ok()) FakeSubvolumes()[{st->st_dev, st->st_ino}] = tree;
+    return {.nodeid = kSubvolumeNodeidBase + tree,
+            .generation = SubvolumeGeneration(FakeUuid(tree))};
   }
 
   Reply Unlink(InodeId parent, std::string_view name) {
@@ -4881,8 +4933,9 @@ class ScopedVerbosity {
 };
 
 // A stub whose row cannot be read (a stored birth time with nanoseconds of a
-// second or more, which GetStub refuses) is refused like any other stub: the
-// request gets ENOTSUP, and the log names the stub as unreadable, not gone.
+// second or more, which GetSubvolume refuses) is refused like any other stub:
+// the request gets ENOTSUP, and the log names the stub as unreadable, not
+// gone.
 TEST_F(DirCacheFSTest, AStubWhoseRowCannotBeReadIsStillRefused) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
   Start();
@@ -4890,7 +4943,7 @@ TEST_F(DirCacheFSTest, AStubWhoseRowCannotBeReadIsStillRefused) {
   auto [lookup, entry] = Lookup(kRootInode, "mp");
   ASSERT_EQ(lookup.error, 0);
   InodeId stub = static_cast<InodeId>(entry.nodeid);
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE stubs SET btime_ns = ",
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE subvolumes SET btime_ns = ",
                                     kNanosPerSecond, " WHERE id = ", stub)),
               IsOk());
   AllLogCapture log;
@@ -5353,7 +5406,7 @@ TEST_F(DirCacheFSTest, ABoundaryRootsNotATimeKeepsTheStubsTimes) {
   FakeSubvolume("mp");
   auto [first, first_entry] = Lookup(kRootInode, "mp");
   ASSERT_EQ(first.error, 0);
-  ASSERT_GE(first_entry.nodeid, cache::kFirstStubNodeid);
+  ASSERT_GE(first_entry.nodeid, kSubvolumeNodeidBase);
   ASSERT_NE(first_entry.attr.mtime, 0u);
   InodeId stub = static_cast<InodeId>(first_entry.nodeid);
 
@@ -5370,14 +5423,16 @@ TEST_F(DirCacheFSTest, ABoundaryRootsNotATimeKeepsTheStubsTimes) {
   EXPECT_EQ(second_entry.attr.mtimensec, first_entry.attr.mtimensec);
   EXPECT_EQ(second_entry.attr.atime, first_entry.attr.atime);
   EXPECT_EQ(second_entry.attr.ctime, first_entry.attr.ctime);
-  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning,
-                      absl::StrCat("boundary stub ", stub, " (mp in directory ",
-                                   kRootInode,
-                                   "): the backing root reports a time "
-                                   "that is no time")),
-            1)
+  EXPECT_EQ(
+      log.Count(absl::LogSeverity::kWarning,
+                absl::StrCat("boundary stub ", static_cast<uint64_t>(stub),
+                             " (mp in directory ", kRootInode,
+                             "): the backing root reports a time "
+                             "that is no time")),
+      1)
       << log.Dump();
-  ASSERT_OK_AND_ASSIGN(cache::StubRow row, cache::GetStub(ctx_, stub));
+  ASSERT_OK_AND_ASSIGN(cache::SubvolumeRow row,
+                       cache::GetSubvolume(ctx_, stub));
   EXPECT_THAT(row.attr.times, Optional(Field(&cache::StatxTimeSet::mtime,
                                              Not(absl::UnixEpoch()))))
       << "no epoch overwrites";
@@ -6984,11 +7039,10 @@ TEST_F(DirCacheFSTest, AMountBelowTheSourceServesTheDirectoryItCovers) {
 // --- Boundary stubs (step 23.5) -------------------------------------------
 //
 // A subvolume boundary below the source is served as a stub directory:
-// listed, looked up as a directory with a nodeid at or above 2^63 (as its
-// inode number too), and anything inside it ENOTSUP; renaming it, or a
+// listed, looked up as a directory with its subvolume's nodeid, 2^63 plus
+// its tree id (as its inode number too), and generation, from its uuid
+// (dcfs/subvolume.h), and anything inside it ENOTSUP; renaming it, or a
 // rename or link into it, EXDEV.
-
-constexpr uint64_t kFirstStubNodeid = uint64_t{1} << 63;
 
 TEST_F(DirCacheFSTest, BoundaryIsAStubDirectory) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
@@ -6996,7 +7050,8 @@ TEST_F(DirCacheFSTest, BoundaryIsAStubDirectory) {
   WriteFile(Path("d/f"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  FakeSubvolume("d/mp");  // After d's row, before its listing.
+  // After d's row, before its listing.
+  SubvolumeIdentity mp = FakeSubvolume("d/mp");
   WriteFile(Path("d/mp/inside"));
 
   EXPECT_THAT(List(d, false),
@@ -7005,9 +7060,9 @@ TEST_F(DirCacheFSTest, BoundaryIsAStubDirectory) {
               IsOkAndHolds(UnorderedElementsAre(".", "..", "f", "mp")));
   auto [lookup, entry] = Lookup(d, "mp");
   ASSERT_EQ(lookup.error, 0);
-  EXPECT_GE(entry.nodeid, kFirstStubNodeid);
+  EXPECT_EQ(entry.nodeid, mp.nodeid);
   EXPECT_EQ(entry.attr.ino, entry.nodeid);
-  EXPECT_NE(entry.generation, 0u);
+  EXPECT_EQ(entry.generation, mp.generation);
   EXPECT_TRUE(S_ISDIR(entry.attr.mode));
   EXPECT_EQ(entry.attr.mode & 07777, 0751u);  // The boundary root's.
   const InodeId stub = static_cast<InodeId>(entry.nodeid);
@@ -7051,6 +7106,149 @@ TEST_F(DirCacheFSTest, BoundaryIsAStubDirectory) {
   EXPECT_FALSE(backing::Fstatat(DirFd::Cwd(), Path("d/mp/f")).ok());
   EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), Path("d/f")), IsOk());
   EXPECT_FALSE(backing::Fstatat(DirFd::Cwd(), Path("d/mp2")).ok());
+}
+
+// Inode 2 is a btrfs snapshot's placeholder of a nested subvolume only on
+// btrfs: ext4's root directory is inode 2 too (fs/ext4/ext4.h:
+// EXT4_ROOT_INO). A boundary of inode 2 on another filesystem is a
+// subvolume like any other, its identity asked of it.
+TEST_F(DirCacheFSTest, InodeTwoIsAPlaceholderOnlyOnBtrfs) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("p"), 0755), IsOk());
+  Start();
+  SubvolumeIdentity p = FakeSubvolume("p");
+  FakeInodeNumbers()[InoOf(Path("p"))] = 2;
+  auto [lookup, entry] = Lookup(kRootInode, "p");
+  ASSERT_EQ(lookup.error, 0);
+  EXPECT_EQ(entry.nodeid, p.nodeid);
+  EXPECT_EQ(entry.generation, p.generation);
+}
+
+// A boundary whose subvolume cannot be read (BTRFS_IOC_GET_SUBVOL_INFO
+// fails) is left unknown, with the ioctl's errno for a lookup of it, and
+// the rest of the listing is served: the most useful answer. The listing is
+// not complete (its one name is unknown), so a readdir is EAGAIN.
+TEST_F(DirCacheFSTest, ABoundaryWhoseSubvolumeCannotBeReadIsLeftUnknown) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  WriteFile(Path("f"));
+  Start();
+  FakeSubvolume("mp");
+  FsIoctl() = {.enabled = true,
+               .cmd = static_cast<uint32_t>(BTRFS_IOC_GET_SUBVOL_INFO),
+               .err = EIO};
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  EXPECT_EQ(entry.attr.ino, InoOf(Path("f")));
+  EXPECT_EQ(Cached(kRootInode, "f").first, LookupResult::Kind::kFound);
+  EXPECT_EQ(Cached(kRootInode, "mp").first, LookupResult::Kind::kUnknown);
+  EXPECT_EQ(Lookup(kRootInode, "mp").first.error, -EIO);
+  EXPECT_EQ(Cached(kRootInode, "mp").first, LookupResult::Kind::kUnknown);
+  EXPECT_THAT(cache::IsDirComplete(ctx_, kRootInode), IsOkAndHolds(false));
+  // The listing cannot be served whole: the ioctl's errno, not EAGAIN (the
+  // directory did not change while it was listed).
+  EXPECT_EQ(ErrnoOf(List(kRootInode, false).status()), EIO);
+  EXPECT_EQ(ErrnoOf(List(kRootInode, true).status()), EIO);
+
+  // Once it can be read, it is the stub it is.
+  FsIoctl() = {};
+  auto [later, stub] = Lookup(kRootInode, "mp");
+  ASSERT_EQ(later.error, 0);
+  EXPECT_GE(stub.nodeid, kSubvolumeNodeidBase);
+}
+
+// Counts the syncfs calls announced (ProtocolEvents::BackingCall).
+class SyncfsCalls final : public ProtocolEvents {
+ public:
+  void BackingCall(Context & /*ctx*/, std::string_view what,
+                   absl::SourceLocation /*loc*/) override {
+    if (what == "syncfs") ++count;
+  }
+  int count = 0;
+};
+
+// A fresh start over an older cache that did not end cleanly first makes
+// the backing durable, once (one syncfs): the dropped dirty set can no
+// longer say what the last run changed, so nothing the new cache reads may
+// be lost by a power loss after it. Over a clean older cache, no syncfs.
+TEST_F(DirCacheFSTest, AFreshStartOverAnUncleanCacheSyncsTheSourceOnce) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+  ASSERT_OK_AND_ASSIGN(RootIdentity root, backing::ProbeRoot(ctx_, source));
+  // An older cache whose run did not end cleanly.
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                            kSchemaVersion - 1, ", clean_shutdown = 0")),
+      IsOk());
+  ASSERT_THAT(Migrate(db_, root), IsOk());
+  SyncfsCalls unclean;
+  ctx_.events = &unclean;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_EQ(unclean.count, 1);
+  // Owed once: the next start over the same cache syncs nothing.
+  SyncfsCalls again;
+  ctx_.events = &again;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_EQ(again.count, 0);
+
+  // A clean older cache: no syncfs.
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                            kSchemaVersion - 1, ", clean_shutdown = 1")),
+      IsOk());
+  ASSERT_THAT(db_.Exec("DELETE FROM dirty"), IsOk());
+  ASSERT_THAT(Migrate(db_, root), IsOk());
+  SyncfsCalls clean;
+  ctx_.events = &clean;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_EQ(clean.count, 0);
+  ctx_.events = &NoProtocolEvents();
+}
+
+// A listing that met an unidentifiable subvolume and could not be recorded
+// (a mutation of the directory overlapped it: here its completeness
+// cleared during the probes) still names it: a lookup of it is the ioctl's
+// error, never ENOENT for a name that exists.
+TEST_F(DirCacheFSTest, AnUnidentifiedNameOfAListingNotRecordedIsNotAbsent) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  WriteFile(Path("f"));
+  Start();
+  FakeSubvolume("mp");
+  FsIoctl() = {.enabled = true,
+               .cmd = static_cast<uint32_t>(BTRFS_IOC_GET_SUBVOL_INFO),
+               .err = EIO};
+  StatxHook() = [this] {
+    EXPECT_THAT(cache::MarkDirComplete(ctx_, kRootInode, false), IsOk());
+  };
+  EXPECT_EQ(Lookup(kRootInode, "mp").first.error, -EIO);
+}
+
+// The sync a fresh start owes, failed: the backing went read-only during it
+// (SyncfsMadeDurable: its syncfs made nothing durable), so the start fails
+// and the debt stays; the next start pays it, once.
+TEST_F(DirCacheFSTest, AnOwedSyncThatFailsFailsTheStartAndStaysOwed) {
+  Start();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+  ASSERT_OK_AND_ASSIGN(RootIdentity root, backing::ProbeRoot(ctx_, source));
+  ASSERT_THAT(
+      db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                            kSchemaVersion - 1, ", clean_shutdown = 0")),
+      IsOk());
+  ASSERT_THAT(Migrate(db_, root), IsOk());
+  SyncfsHook() = [] { StatvfsReadOnly() = true; };
+  SyncfsCalls failed;
+  ctx_.events = &failed;
+  EXPECT_EQ(ErrnoOf(Restart("boot")), EROFS);
+  EXPECT_EQ(failed.count, 1);
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
+
+  StatvfsReadOnly() = false;
+  SyncfsCalls paid;
+  ctx_.events = &paid;
+  ASSERT_THAT(Restart("boot"), IsOk());
+  EXPECT_EQ(paid.count, 1);
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(false));
+  ctx_.events = &NoProtocolEvents();
 }
 
 // Every refused operation on a stub, with its errno (review L2): removing
@@ -7137,7 +7335,7 @@ TEST_F(DirCacheFSTest, BoundaryStubIsRecordedWithItsDentry) {
   ASSERT_THAT(Id("a"), IsOk());  // Populates the root.
   auto [first, first_entry] = Lookup(kRootInode, "mp");
   ASSERT_EQ(first.error, 0);
-  ASSERT_GE(first_entry.nodeid, kFirstStubNodeid);
+  ASSERT_GE(first_entry.nodeid, kSubvolumeNodeidBase);
 
   // Forgotten and probed again: the same stub, refreshed in place.
   ASSERT_THAT(
@@ -7156,7 +7354,7 @@ TEST_F(DirCacheFSTest, BoundaryStubIsRecordedWithItsDentry) {
   ASSERT_THAT(cache::ForgetNegativeDentries(ctx_, kRootInode), IsOk());
   auto [plain, plain_entry] = Lookup(kRootInode, "mp");
   ASSERT_EQ(plain.error, 0);
-  EXPECT_LT(plain_entry.nodeid, kFirstStubNodeid);
+  EXPECT_LT(plain_entry.nodeid, kSubvolumeNodeidBase);
   EXPECT_EQ(plain_entry.attr.ino, InoOf(Path("mp")));
   // The old stub's nodeid is stale now.
   EXPECT_EQ(Getattr(static_cast<InodeId>(second_entry.nodeid)).first.error,
@@ -7215,14 +7413,14 @@ TEST_F(DirCacheFSTest, BackingInodeNumbersInTheStubRangeAreRefused) {
   WriteFile(Path("d/small"));
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
-  FakeInodeNumbers()[InoOf(Path("d/big"))] = kFirstStubNodeid + 5;
+  FakeInodeNumbers()[InoOf(Path("d/big"))] = kSubvolumeNodeidBase + 5;
   // Listing d probes every name, so the whole listing is refused (and
   // recorded as nothing: neither name is cached absent).
   AllLogCapture capture;
   EXPECT_EQ(Lookup(d, "big").first.error, -ENOTSUP);
   EXPECT_GE(capture.Count(absl::LogSeverity::kError,
                           absl::StrCat("Backing inode number ",
-                                       kFirstStubNodeid + 5, " of ")),
+                                       kSubvolumeNodeidBase + 5, " of ")),
             1)
       << "the ERROR names the number after its label\n"
       << capture.Dump();
@@ -8614,7 +8812,7 @@ TEST_F(DirCacheFSDeathTest, RefusedDentryWithoutAStub) {
       },
       "invariant violated: FAILED_PRECONDITION: tri-state: dentry \"f\" of "
       "inode 1 is "
-      "refused but has no stub");
+      "refused but has no subvolume row");
 }
 
 TEST_F(DirCacheFSDeathTest, NonRootGenerationZero) {
@@ -9042,8 +9240,8 @@ TEST_F(DirCacheFSDeathTest, DurableDirtyRowTruncatedAway) {
 }
 
 constexpr std::string_view kInsertStub =
-    "INSERT INTO stubs (id, parent, name, fuse_gen, mode, nlink, uid, gid, "
-    "rdev, size, blocks, blksize, atime_s, atime_ns, mtime_s, mtime_ns, "
+    "INSERT INTO subvolumes (id, parent, name, fuse_gen, mode, nlink, uid, "
+    "gid, rdev, size, blocks, blksize, atime_s, atime_ns, mtime_s, mtime_ns, "
     "ctime_s, ctime_ns, btime_s, btime_ns) VALUES (-5, 1, CAST('";
 constexpr std::string_view kInsertStubEnd =
     "' AS BLOB), 7, 16877, 2, 0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 0, 0, 0, 0)";
@@ -9290,13 +9488,13 @@ TEST_F(DirCacheFSTest, StubOfAnUnknownDentryIsLegal) {
               IsOk());
   EXPECT_THAT(checker_->CheckChanged(ctx_, Book(), {}), IsOk());
   EXPECT_THAT(checker_->CheckAll(ctx_, Book()), IsOk());
-  ASSERT_THAT(db_.Exec("DELETE FROM stubs WHERE id = -5"), IsOk());
+  ASSERT_THAT(db_.Exec("DELETE FROM subvolumes WHERE id = -5"), IsOk());
   ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = CAST('u' AS BLOB)"),
               IsOk());
 }
 
 // Schema v7: the both-or-neither rule holds for a stub's birth time too, which
-// `GetStub` reads as unknown whenever the seconds are NULL.
+// `GetSubvolume` reads as unknown whenever the seconds are NULL.
 TEST_F(DirCacheFSDeathTest, StubWithHalfABirthTimeSeconds) {
   WriteFile(Path("f"));
   Start();

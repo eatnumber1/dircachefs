@@ -6,9 +6,8 @@
 # Builds a tree on vdb, mounts dcfs over it, and exercises every
 # create-family op *through* dcfs (never directly against /src, except to
 # confirm the backing side agrees): mkdir (plain, nested, EEXIST,
-# ENOENT-missing-parent, and refused by a btrfs subvolume boundary -- see
-# below), create via a shell redirect (content, size right after close,
-# O_EXCL/noclobber -> EEXIST), mknod (a FIFO; a regular file is Create, not
+# ENOENT-missing-parent), create via a shell redirect (content, size right
+# after close, O_EXCL/noclobber -> EEXIST), mknod (a FIFO; a regular file is Create, not
 # mknod -- busybox mknod cannot make one), symlink (resolving and dangling),
 # link (nlink/inode agreement). Each check
 # compares /src and /mnt directly. Finally, a full metadata pass over the
@@ -131,9 +130,6 @@ run_pass() {
 
 "$TESTUTIL" mount-long-commit /dev/vdb /src || fail setup /src
 FSTYPE=$(backing_fstype "$SRC")
-# "d2" is for btrfs-subvol-boundary-refused below (btrfs only): it must never
-# be listed through dcfs before the subvolume is created in it.
-[ "$FSTYPE" = btrfs ] && mkdir -p /src/d2
 sync
 
 mkdir -p /cache /mnt
@@ -282,48 +278,12 @@ else
 	fail link "ln failed"
 fi
 
-# --- btrfs-subvol-boundary-refused: a btrfs subvolume created directly ----
-# --- under the source, at runtime, is refused (amendment 12) ---------------
-#
-# A btrfs subvolume's root directory reports a different st_dev than its
-# parent (each subvolume gets its own pseudo-device number, though it is
-# not a separate block device or mount), so ProbeChild refuses it
-# (backing::IsBoundary), with no dcfs code path specific to btrfs. "d2"
-# (btrfs only; see above) is never listed through dcfs before the
-# subvolume is created in it.
-if [ "$FSTYPE" = btrfs ]; then
-	if "$TESTUTIL" btrfs-subvol-create /src/d2/subvol >/tmp/subvol_create.out 2>&1; then
-		expect_fail btrfs-subvol-boundary-refused "ot supported" mkdir "$MNT/d2/subvol/x"
-		listing=$(ls -1 "$MNT/d2" 2>&1)
-		case "$listing" in
-		*subvol*) pass btrfs-subvol-listed-as-stub ;;
-		*) fail btrfs-subvol-listed-as-stub "subvol missing from /mnt/d2: $listing" ;;
-		esac
-		errors=$(grep -c "refusing to cache subvol" "$LOG1")
-		if [ "$errors" -eq 1 ]; then
-			pass btrfs-subvol-error-logged-once
-		else
-			fail btrfs-subvol-error-logged-once "want 1 ERROR line, got $errors"
-		fi
-	else
-		fail btrfs-subvol-create "testutil btrfs-subvol-create failed: $(cat /tmp/subvol_create.out)"
-		fail btrfs-subvol-boundary-refused "no subvolume to test against"
-		fail btrfs-subvol-listed-as-stub "no subvolume to test against"
-		fail btrfs-subvol-error-logged-once "no subvolume to test against"
-	fi
-else
-	skip btrfs-subvol-boundary-refused "backing filesystem is $FSTYPE, not btrfs"
-	skip btrfs-subvol-listed-as-stub "backing filesystem is $FSTYPE, not btrfs"
-	skip btrfs-subvol-error-logged-once "backing filesystem is $FSTYPE, not btrfs"
-fi
-
 # --- listing-matches: everything created above agrees between /src/ and
-# /mnt -- on btrfs "d2" is excluded: its subvolume is a stub through dcfs
-# and a directory with contents in /src.
+# /mnt.
 # -----------------------------------------------------------------------
 
-find /src -path /src/d2 -prune -o -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/src_stat.txt
-find /mnt -path /mnt/d2 -prune -o -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/mnt_stat.txt
+find /src -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/src_stat.txt
+find /mnt -exec stat -c '%i %A %h %u %g %s %N' {} + >/tmp/mnt_stat.txt
 normalize_stat /tmp/src_stat.txt "$SRC" | sort >/tmp/src_stat_norm.txt
 normalize_stat /tmp/mnt_stat.txt "$MNT" | sort >/tmp/mnt_stat_norm.txt
 set -- $(md5sum /tmp/src_stat_norm.txt)

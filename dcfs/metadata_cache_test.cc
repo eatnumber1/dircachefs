@@ -31,6 +31,7 @@
 #include "dcfs/mount_fds.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/sqlite.h"
+#include "dcfs/subvolume.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -50,7 +51,14 @@ using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::Ne;
 using ::testing::Optional;
-using ::testing::Pair;
+
+// The identity of a subvolume of tree id `tree` (chosen: a generation that
+// is the tree id's, distinct for each, as dcfs/subvolume.h derives a
+// distinct one from each uuid).
+SubvolumeIdentity Sub(uint64_t tree) {
+  return {.nodeid = kSubvolumeNodeidBase + tree,
+          .generation = static_cast<uint32_t>(tree)};
+}
 
 constexpr int64_t kBtimeSeconds = -5;
 constexpr uint32_t kBtimeNanoseconds = 123;
@@ -878,7 +886,8 @@ TEST_F(MetadataCacheTest, ListDirOrderSurvivesStateChanges) {
               IsOk());
   ASSERT_THAT(SetNegative(ctx_, kRootInode, "d"), IsOk());
   ASSERT_OK_AND_ASSIGN(
-      InodeId stub, SetRefused(ctx_, kRootInode, "e", Stx(31, S_IFDIR | 0755)));
+      InodeId stub,
+      SetRefused(ctx_, kRootInode, "e", Stx(31, S_IFDIR | 0755), Sub(303)));
   EXPECT_TRUE(IsStub(stub));
   EXPECT_THAT(ListNames(ctx_, kRootInode), ElementsAre("a", "b", "e"));
   std::vector<std::string> rest;
@@ -954,10 +963,10 @@ TEST_F(MetadataCacheTest, UpsertStoresNullForAnUnreportedBirthTime) {
 TEST_F(MetadataCacheTest, SetRefusedStoresNullForAnUnknownBirthTime) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 41));
   ASSERT_OK_AND_ASSIGN(
-      InodeId mp,
-      SetRefused(ctx_, dir, "mp", WithoutBtime(Stx(2, S_IFDIR | 0755))));
+      InodeId mp, SetRefused(ctx_, dir, "mp",
+                             WithoutBtime(Stx(2, S_IFDIR | 0755)), Sub(300)));
   EXPECT_THAT(
-      CountRows(db_, absl::StrCat("stubs WHERE id = ", mp,
+      CountRows(db_, absl::StrCat("subvolumes WHERE id = ", mp,
                                   " AND btime_s IS NULL AND btime_ns IS NULL")),
       IsOkAndHolds(1));
 }
@@ -971,13 +980,14 @@ TEST_F(MetadataCacheTest, AStubKeepsItsTimesOverARootsNotATime) {
   constexpr mode_t kBefore = 0755;
   constexpr mode_t kAfter = 0700;
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", kDirIno));
-  ASSERT_OK_AND_ASSIGN(InodeId mp,
-                       SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | kBefore)));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId mp,
+      SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | kBefore), Sub(300)));
   struct statx bad = Stx(2, S_IFDIR | kAfter);
   bad.stx_mtime.tv_nsec = kNanosPerSecond;
   bad.stx_atime = {.tv_sec = 1, .tv_nsec = 1};
-  ASSERT_THAT(SetRefused(ctx_, dir, "mp", bad), IsOkAndHolds(mp));
-  ASSERT_OK_AND_ASSIGN(StubRow kept, GetStub(ctx_, mp));
+  ASSERT_THAT(SetRefused(ctx_, dir, "mp", bad, Sub(300)), IsOkAndHolds(mp));
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow kept, GetSubvolume(ctx_, mp));
   EXPECT_THAT(
       kept.attr.times,
       Optional(AllOf(Field(&StatxTimeSet::mtime,
@@ -986,11 +996,19 @@ TEST_F(MetadataCacheTest, AStubKeepsItsTimesOverARootsNotATime) {
                            TimeAt(kStxAtimeSeconds, kStxAtimeNanoseconds)))));
   EXPECT_EQ(kept.attr.st.st_mode, S_IFDIR | kAfter) << "the rest is rewritten";
 
-  ASSERT_OK_AND_ASSIGN(InodeId fresh, SetRefused(ctx_, dir, "mp2", bad));
-  ASSERT_OK_AND_ASSIGN(StubRow epoch, GetStub(ctx_, fresh));
+  ASSERT_OK_AND_ASSIGN(InodeId fresh,
+                       SetRefused(ctx_, dir, "mp2", bad, Sub(302)));
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow epoch, GetSubvolume(ctx_, fresh));
   EXPECT_THAT(epoch.attr.times,
               Optional(AllOf(Field(&StatxTimeSet::mtime, absl::UnixEpoch()),
                              Field(&StatxTimeSet::atime, absl::UnixEpoch()))));
+
+  // Another subvolume at the name: the times were not its own to keep.
+  ASSERT_OK_AND_ASSIGN(InodeId other,
+                       SetRefused(ctx_, dir, "mp", bad, Sub(304)));
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow replaced, GetSubvolume(ctx_, other));
+  EXPECT_THAT(replaced.attr.times,
+              Optional(Field(&StatxTimeSet::mtime, absl::UnixEpoch())));
 }
 
 // An inode row inserted from a statx whose time is no time holds no times:
@@ -1124,16 +1142,18 @@ TEST_F(MetadataCacheTest, AStoredNanosecondOfASecondOrMoreIsRefused) {
       StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
-// The same for a stub row, which GetStub reads with its own column list.
+// The same for a stub row, which GetSubvolume reads with its own column list.
 TEST_F(MetadataCacheTest, AStubWithAStoredNanosecondOfASecondOrMoreIsRefused) {
   constexpr uint64_t kBadStubIno = 51;
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", kBadStubIno));
-  ASSERT_OK_AND_ASSIGN(InodeId mp,
-                       SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0755)));
-  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE stubs SET btime_ns = ",
+  ASSERT_OK_AND_ASSIGN(
+      InodeId mp,
+      SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0755), Sub(300)));
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE subvolumes SET btime_ns = ",
                                     kNanosPerSecond, " WHERE id = ", mp)),
               IsOk());
-  EXPECT_THAT(GetStub(ctx_, mp), StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(GetSubvolume(ctx_, mp),
+              StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 // The stub directory's and the plain file's modes, and the inode number,
@@ -1171,25 +1191,25 @@ TEST_F(MetadataCacheTest, AStoredTimeOfASecondOrMoreIsACorruptRow) {
   EXPECT_THAT(GetAttr(ctx_, row.id), IsOk());
 }
 
-// The same for a stub row, which GetStub reads with its own column list.
+// The same for a stub row, which GetSubvolume reads with its own column list.
 TEST_F(MetadataCacheTest, AStubWithAStoredTimeOfASecondOrMoreIsACorruptRow) {
   constexpr uint64_t kBadStubIno = 53;
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", kBadStubIno));
-  ASSERT_OK_AND_ASSIGN(InodeId mp,
-                       SetRefused(ctx_, dir, "mp", Stx(2, kStubDirMode)));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId mp, SetRefused(ctx_, dir, "mp", Stx(2, kStubDirMode), Sub(300)));
   for (std::string_view column : {"atime_ns", "mtime_ns", "ctime_ns"}) {
-    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE stubs SET ", column, " = ",
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE subvolumes SET ", column, " = ",
                                       kNanosPerSecond, " WHERE id = ", mp)),
                 IsOk());
-    absl::StatusOr<StubRow> stub = GetStub(ctx_, mp);
+    absl::StatusOr<SubvolumeRow> stub = GetSubvolume(ctx_, mp);
     EXPECT_THAT(stub.status(), StatusIs(absl::StatusCode::kInternal));
     EXPECT_THAT(sqlite3::GetSqliteCodeFromStatus(stub.status()),
                 IsOkAndHolds(SQLITE_CORRUPT));
-    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE stubs SET ", column,
+    ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE subvolumes SET ", column,
                                       " = 0 WHERE id = ", mp)),
                 IsOk());
   }
-  EXPECT_THAT(GetStub(ctx_, mp), IsOk());
+  EXPECT_THAT(GetSubvolume(ctx_, mp), IsOk());
 }
 
 // The row's access, modification and change times, read back as absl::Time
@@ -1204,13 +1224,13 @@ TEST_F(MetadataCacheTest, GetAttrHoldsTheStoredTimes) {
   EXPECT_THAT(attr.times, Optional(TimesOf(Stx(kTimesIno, S_IFREG))));
 }
 
-// The same for a stub row, which GetStub reads with its own column list.
-TEST_F(MetadataCacheTest, GetStubHoldsTheStoredTimes) {
+// The same for a stub row, which GetSubvolume reads with its own column list.
+TEST_F(MetadataCacheTest, GetSubvolumeHoldsTheStoredTimes) {
   constexpr uint64_t kTimesStubIno = 55;
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", kTimesStubIno));
-  ASSERT_OK_AND_ASSIGN(InodeId mp,
-                       SetRefused(ctx_, dir, "mp", Stx(2, kStubDirMode)));
-  ASSERT_OK_AND_ASSIGN(StubRow stub, GetStub(ctx_, mp));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId mp, SetRefused(ctx_, dir, "mp", Stx(2, kStubDirMode), Sub(300)));
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow stub, GetSubvolume(ctx_, mp));
   EXPECT_THAT(stub.attr.times, Optional(TimesOf(Stx(2, kStubDirMode))));
 }
 
@@ -1432,12 +1452,14 @@ TEST_F(MetadataCacheTest, SameAttrsComparesUnknownAndNanosecondBirthTimes) {
 // none; it does not keep the birth time it had.
 TEST_F(MetadataCacheTest, SetRefusedOverwritesAnotherRootsBirthTime) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 42));
-  ASSERT_OK_AND_ASSIGN(InodeId mp,
-                       SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0755)));
-  ASSERT_THAT(SetRefused(ctx_, dir, "mp", WithoutBtime(Stx(2, S_IFDIR | 0755))),
+  ASSERT_OK_AND_ASSIGN(
+      InodeId mp,
+      SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0755), Sub(300)));
+  ASSERT_THAT(SetRefused(ctx_, dir, "mp", WithoutBtime(Stx(2, S_IFDIR | 0755)),
+                         Sub(300)),
               IsOkAndHolds(mp));
   EXPECT_THAT(
-      CountRows(db_, absl::StrCat("stubs WHERE id = ", mp,
+      CountRows(db_, absl::StrCat("subvolumes WHERE id = ", mp,
                                   " AND btime_s IS NULL AND btime_ns IS NULL")),
       IsOkAndHolds(1));
 }
@@ -1547,17 +1569,17 @@ TEST_F(MetadataCacheTest, SameAttrsIgnoresAnUnreportedBirthTime) {
 TEST_F(MetadataCacheTest, SetRefusedIgnoresAnUnreportedBirthTime) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 52));
   ASSERT_OK_AND_ASSIGN(
-      InodeId mp,
-      SetRefused(ctx_, dir, "mp", PoisonBtime(Stx(2, S_IFDIR | 0755))));
+      InodeId mp, SetRefused(ctx_, dir, "mp",
+                             PoisonBtime(Stx(2, S_IFDIR | 0755)), Sub(300)));
   EXPECT_THAT(
-      CountRows(db_, absl::StrCat("stubs WHERE id = ", mp,
+      CountRows(db_, absl::StrCat("subvolumes WHERE id = ", mp,
                                   " AND btime_s IS NULL AND btime_ns IS NULL")),
       IsOkAndHolds(1));
-  ASSERT_THAT(
-      SetRefused(ctx_, dir, "mp", PoisonBtime(Stx(2, S_IFDIR | 0755, 5))),
-      IsOkAndHolds(mp));
+  ASSERT_THAT(SetRefused(ctx_, dir, "mp",
+                         PoisonBtime(Stx(2, S_IFDIR | 0755, 5)), Sub(300)),
+              IsOkAndHolds(mp));
   EXPECT_THAT(
-      CountRows(db_, absl::StrCat("stubs WHERE id = ", mp,
+      CountRows(db_, absl::StrCat("subvolumes WHERE id = ", mp,
                                   " AND btime_s IS NULL AND btime_ns IS NULL")),
       IsOkAndHolds(1));
 }
@@ -1613,26 +1635,29 @@ TEST_F(MetadataCacheTest, SameAttrsLearnsAReportedBirthTime) {
   EXPECT_FALSE(SameAttrs(attr, Stx(53, S_IFREG)));
 }
 
-// Step 23.5: a refused dentry's stub. SetRefused records it with the
-// refusal (nodeids from 2^63 up, a random nonzero generation, the boundary
-// root's attributes), keeps it while the name stays refused (refreshing the
-// attributes), and drops it with the refusal, however that goes.
+// A refused dentry's stub. SetRefused records it with the refusal (the
+// subvolume's nodeid and generation, its root's attributes), keeps it while
+// the name stays refused (refreshing the attributes), and drops it with the
+// refusal, however that goes.
 TEST_F(MetadataCacheTest, StubsLiveWithTheirRefusals) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 40));
-  ASSERT_OK_AND_ASSIGN(InodeId mp,
-                       SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0751, 1)));
   ASSERT_OK_AND_ASSIGN(
-      InodeId sv, SetRefused(ctx_, dir, "sv", Stx(256, S_IFDIR | 0700, 2)));
-  EXPECT_EQ(mp, kFirstStubId);
-  EXPECT_EQ(sv, kFirstStubId + 1);
-  EXPECT_EQ(static_cast<uint64_t>(mp), kFirstStubNodeid);
+      InodeId mp,
+      SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0751, 1), Sub(300)));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId sv,
+      SetRefused(ctx_, dir, "sv", Stx(256, S_IFDIR | 0700, 2), Sub(301)));
+  EXPECT_EQ(mp, StubId(Sub(300)));
+  EXPECT_EQ(sv, StubId(Sub(301)));
+  EXPECT_EQ(static_cast<uint64_t>(mp), kSubvolumeNodeidBase + 300);
 
-  ASSERT_OK_AND_ASSIGN(StubRow row, GetStub(ctx_, mp));
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow row, GetSubvolume(ctx_, mp));
+  EXPECT_EQ(row.id, mp);
   EXPECT_EQ(row.parent, dir);
   EXPECT_EQ(row.name, "mp");
   EXPECT_TRUE(row.attr.valid);
-  EXPECT_NE(row.attr.fuse_gen, 0u);
-  EXPECT_EQ(row.attr.st.st_ino, kFirstStubNodeid);
+  EXPECT_EQ(row.attr.fuse_gen, Sub(300).generation);
+  EXPECT_EQ(row.attr.st.st_ino, kSubvolumeNodeidBase + 300);
   EXPECT_EQ(row.attr.st.st_mode, S_IFDIR | 0751u);
   EXPECT_EQ(row.attr.st.st_uid, 1001u);
   EXPECT_THAT(
@@ -1641,54 +1666,171 @@ TEST_F(MetadataCacheTest, StubsLiveWithTheirRefusals) {
                                     ::testing::Field(&LookupResult::id, mp))));
 
   // Refused again: the same stub, attributes refreshed.
-  ASSERT_THAT(SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0755, 3)),
+  ASSERT_THAT(SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0755, 3), Sub(300)),
               IsOkAndHolds(mp));
-  ASSERT_OK_AND_ASSIGN(StubRow again, GetStub(ctx_, mp));
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow again, GetSubvolume(ctx_, mp));
   EXPECT_EQ(again.attr.fuse_gen, row.attr.fuse_gen);
   EXPECT_EQ(again.attr.st.st_mode, S_IFDIR | 0755u);
   EXPECT_EQ(again.attr.st.st_uid, 1003u);
 
   // Merely forgotten (a mutation's phase 1, ForgetNegativeDentries before
-  // a relisting): the stub stays, the name reads unknown, and refusing the
-  // same name again keeps its nodeid and generation (the kernel's
-  // revalidation must not see a new nodeid: it would detach a mount on it).
+  // a relisting): the row stays, so a kernel holding the nodeid is still
+  // answered, and the name reads unknown.
   ASSERT_THAT(MarkUnknown(ctx_, dir, std::vector<std::string>{"mp"}), IsOk());
-  EXPECT_THAT(GetStub(ctx_, mp), IsOk());
+  EXPECT_THAT(GetSubvolume(ctx_, mp), IsOk());
   ASSERT_THAT(ForgetNegativeDentries(ctx_, dir), IsOk());
-  EXPECT_THAT(GetStub(ctx_, sv), IsOk());
+  EXPECT_THAT(GetSubvolume(ctx_, sv), IsOk());
   EXPECT_THAT(Lookup(ctx_, dir, "sv"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
-  ASSERT_THAT(SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0751)),
+  ASSERT_THAT(SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0751), Sub(300)),
               IsOkAndHolds(mp));
-  ASSERT_OK_AND_ASSIGN(StubRow kept, GetStub(ctx_, mp));
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow kept, GetSubvolume(ctx_, mp));
   EXPECT_EQ(kept.attr.fuse_gen, row.attr.fuse_gen);
 
   // Relisted as something else, or gone: no stub.
   ASSERT_THAT(SetNegative(ctx_, dir, "mp"), IsOk());
-  EXPECT_THAT(GetStub(ctx_, mp), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(GetSubvolume(ctx_, mp), StatusIs(absl::StatusCode::kNotFound));
   ASSERT_THAT(PruneDentriesNotIn(ctx_, dir, {}), IsOk());
-  EXPECT_THAT(GetStub(ctx_, sv), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(GetSubvolume(ctx_, sv), StatusIs(absl::StatusCode::kNotFound));
 
-  // A stub's nodeid is never handed out again (formal/lifetime.tla's
-  // NodeidStable): the next one is past every stub's so far, whichever
-  // boundary it is for.
-  ASSERT_OK_AND_ASSIGN(InodeId again_id,
-                       SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0751)));
-  EXPECT_EQ(again_id, kFirstStubId + 2);
+  // The same subvolume refused again after its row went: the same identity,
+  // derived again, not stored (a wiped cache derives it too).
+  ASSERT_THAT(SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0751), Sub(300)),
+              IsOkAndHolds(mp));
   // And it goes with its directory.
   ASSERT_THAT(InvalidateInode(ctx_, dir), IsOk());
-  EXPECT_THAT(GetStub(ctx_, again_id), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(GetSubvolume(ctx_, mp), StatusIs(absl::StatusCode::kNotFound));
+}
+
+// A name refused as another subvolume than its row's (deleted and made
+// again behind dcfs's back, on a new tree id) is that one's stub: the old
+// nodeid has no row any more, so a kernel holding it gets ESTALE.
+TEST_F(MetadataCacheTest, ANameRefusedAsAnotherSubvolumeTakesItsIdentity) {
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 40));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId old,
+      SetRefused(ctx_, dir, "sv", Stx(256, S_IFDIR | 0700), Sub(300)));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId made,
+      SetRefused(ctx_, dir, "sv", Stx(256, S_IFDIR | 0755), Sub(301)));
+  EXPECT_EQ(made, StubId(Sub(301)));
+  EXPECT_THAT(GetSubvolume(ctx_, old), StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow row, GetSubvolume(ctx_, made));
+  EXPECT_EQ(row.attr.fuse_gen, Sub(301).generation);
+  EXPECT_EQ(row.attr.st.st_mode, S_IFDIR | 0755u);
+  EXPECT_THAT(Lookup(ctx_, dir, "sv"),
+              IsOkAndHolds(::testing::Field(&LookupResult::id, made)));
+}
+
+// One nodeid at two names (every snapshot placeholder's, or a subvolume
+// moved behind dcfs's back): each name has its row, and the nodeid answers
+// with the one inserted last.
+TEST_F(MetadataCacheTest, ANodeidAtTwoNamesAnswersWithTheLastInserted) {
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 40));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId first,
+      SetRefused(ctx_, dir, "p1", Stx(2, S_IFDIR | 0700), Sub(2)));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId second,
+      SetRefused(ctx_, dir, "p2", Stx(2, S_IFDIR | 0755), Sub(2)));
+  EXPECT_EQ(first, second);
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow row, GetSubvolume(ctx_, first));
+  EXPECT_EQ(row.name, "p2");
+  EXPECT_EQ(row.attr.st.st_mode, S_IFDIR | 0755u);
+  EXPECT_THAT(ListNames(ctx_, dir), ElementsAre("p1", "p2"));
+  // Either name gone leaves the other's row.
+  ASSERT_THAT(SetNegative(ctx_, dir, "p2"), IsOk());
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow left, GetSubvolume(ctx_, first));
+  EXPECT_EQ(left.name, "p1");
+}
+
+// Snapshot placeholders have no identity to derive: each gets its own
+// nodeid from kPlaceholderNodeidBase up, kept while its name is refused or
+// forgotten, and not handed out again in the cache once its row went.
+TEST_F(MetadataCacheTest, EachPlaceholderHasANodeidOfItsOwn) {
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 40));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId p1,
+      SetRefused(ctx_, dir, "p1", Stx(2, S_IFDIR | 0755), Placeholder{}));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId p2,
+      SetRefused(ctx_, dir, "p2", Stx(2, S_IFDIR | 0755), Placeholder{}));
+  EXPECT_EQ(static_cast<uint64_t>(p1), kPlaceholderNodeidBase);
+  EXPECT_EQ(static_cast<uint64_t>(p2), kPlaceholderNodeidBase + 1);
+  EXPECT_TRUE(IsPlaceholderStub(p1));
+  EXPECT_FALSE(IsPlaceholderStub(StubId(Sub(300))));
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow row, GetSubvolume(ctx_, p1));
+  EXPECT_EQ(row.name, "p1");
+  EXPECT_NE(row.attr.fuse_gen, 0U);
+  // Refused again, or forgotten and refused again: the same nodeid.
+  EXPECT_THAT(
+      SetRefused(ctx_, dir, "p1", Stx(2, S_IFDIR | 0755), Placeholder{}),
+      IsOkAndHolds(p1));
+  ASSERT_THAT(ForgetNegativeDentries(ctx_, dir), IsOk());
+  EXPECT_THAT(
+      SetRefused(ctx_, dir, "p1", Stx(2, S_IFDIR | 0755), Placeholder{}),
+      IsOkAndHolds(p1));
+  // Gone and back: a new one, never p1 again.
+  ASSERT_THAT(SetNegative(ctx_, dir, "p1"), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      InodeId back,
+      SetRefused(ctx_, dir, "p1", Stx(2, S_IFDIR | 0755), Placeholder{}));
+  EXPECT_EQ(static_cast<uint64_t>(back), kPlaceholderNodeidBase + 2);
+  // A subvolume made at a placeholder's name takes its derived identity,
+  // and a placeholder there again a new nodeid.
+  EXPECT_THAT(SetRefused(ctx_, dir, "p2", Stx(256, S_IFDIR | 0755), Sub(300)),
+              IsOkAndHolds(StubId(Sub(300))));
+  EXPECT_THAT(
+      SetRefused(ctx_, dir, "p2", Stx(2, S_IFDIR | 0755), Placeholder{}),
+      IsOkAndHolds(static_cast<InodeId>(kPlaceholderNodeidBase + 3)));
+}
+
+// A placeholder's generation is drawn at random and nonzero, as an inode
+// row's is (schema.sql's identity model), and kept with its nodeid: when
+// the counter hands the nodeid out again (a wipe resets it, a power loss
+// rolls it back), the new placeholder has another generation, so an NFS
+// handle of the old one is stale (fs/fuse/inode.c:fuse_get_dentry compares
+// only the generation; formal/known_bugs/ident_placeholder_fixed_generation).
+TEST_F(MetadataCacheTest, APlaceholdersGenerationIsDrawnForEachNewRow) {
+  ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 40));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId p1,
+      SetRefused(ctx_, dir, "p1", Stx(2, S_IFDIR | 0755), Placeholder{}));
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow first, GetSubvolume(ctx_, p1));
+  EXPECT_NE(first.attr.fuse_gen, 0U);
+  ASSERT_THAT(
+      SetRefused(ctx_, dir, "p1", Stx(2, S_IFDIR | 0755), Placeholder{}),
+      IsOkAndHolds(p1));
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow again, GetSubvolume(ctx_, p1));
+  EXPECT_EQ(again.attr.fuse_gen, first.attr.fuse_gen);
+
+  // The counter handing p1's nodeid out again, to another placeholder, as
+  // after a wipe: no subvolume row and no counter.
+  ASSERT_THAT(SetNegative(ctx_, dir, "p1"), IsOk());
+  ASSERT_THAT(
+      db_.ExecScript("DELETE FROM subvolumes; "
+                     "UPDATE cache_state SET last_placeholder_id = NULL"),
+      IsOk());
+  ASSERT_THAT(CountRows(db_, "subvolumes"), IsOkAndHolds(0));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId p2,
+      SetRefused(ctx_, dir, "p2", Stx(2, S_IFDIR | 0755), Placeholder{}));
+  ASSERT_EQ(p2, p1);
+  ASSERT_OK_AND_ASSIGN(SubvolumeRow second, GetSubvolume(ctx_, p2));
+  EXPECT_NE(second.attr.fuse_gen, 0U);
+  EXPECT_NE(second.attr.fuse_gen, first.attr.fuse_gen);
 }
 
 // Recovery forgets a dirty directory's dentries, stubs included.
 TEST_F(MetadataCacheTest, RecoveryForgetsStubs) {
   ASSERT_OK_AND_ASSIGN(InodeId dir, MakeDir(kRootInode, "dir", 40));
-  ASSERT_OK_AND_ASSIGN(InodeId mp,
-                       SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0751)));
+  ASSERT_OK_AND_ASSIGN(
+      InodeId mp,
+      SetRefused(ctx_, dir, "mp", Stx(2, S_IFDIR | 0751), Sub(300)));
   const InodeId ids[] = {dir};
   ASSERT_THAT(MarkDirty(ctx_, ids), IsOk());
   ASSERT_THAT(RecoverDirty(ctx_), IsOkAndHolds(1));
-  EXPECT_THAT(GetStub(ctx_, mp), StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(GetSubvolume(ctx_, mp), StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(Lookup(ctx_, dir, "mp"),
               IsOkAndHolds(IsLookup(LookupResult::Kind::kUnknown)));
 }

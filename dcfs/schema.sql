@@ -1,6 +1,6 @@
 -- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
--- dcfs schema v7 (see kSchemaVersion in dcfs/migrate.h for the history;
--- Migrate() upgrades older databases in place).
+-- dcfs schema v8 (see kSchemaVersion in dcfs/migrate.h for the history;
+-- Migrate() starts a cache of an older version fresh).
 --
 -- Executed as a script against a fresh database by Migrate() (see
 -- dcfs/migrate.h). PRAGMA foreign_keys is already ON, set by the connection
@@ -40,19 +40,28 @@
 --                     start (backing::StartRun), so the next start can
 --                     tell a machine crash from a daemon crash in its log.
 --                     NULL until the first start.
---   last_stub_id      the highest stub nodeid (stubs.id) ever handed out,
---                     NULL before the first: cache::SetRefused hands out
---                     the next one up and advances it in the same
---                     transaction, so a stub's nodeid is never handed out
---                     again, even after its stub went (a kernel may still
---                     hold it; formal/lifetime.tla's NodeidStable).
+--   sync_owed         1 when this cache replaced an older one that did not
+--                     end cleanly, or held dirty rows (Migrate's fresh
+--                     start): what that run changed may not be durable,
+--                     and nothing now says what, so the start syncs the
+--                     backing once before serving (backing::Startup) and
+--                     clears it. 0 otherwise.
+--   last_placeholder_id  the highest nodeid (subvolumes.id) ever handed to
+--                     a snapshot's placeholder of a nested subvolume, NULL
+--                     before the first: cache::SetRefused hands out the
+--                     next one up, so no two placeholders share a nodeid,
+--                     even after one went (a kernel may still hold it). A
+--                     wipe resets it and a power loss may roll it back:
+--                     the new row's random generation (fuse_gen) keeps an
+--                     old handle of the nodeid stale.
 CREATE TABLE cache_state (
   id INTEGER PRIMARY KEY CHECK (id = 1),
   schema_version INTEGER NOT NULL,
   source_device_id BLOB NOT NULL,
   clean_shutdown INTEGER NOT NULL,  -- bool
   boot_id TEXT NULL,
-  last_stub_id INTEGER NULL
+  sync_owed INTEGER NOT NULL DEFAULT 0,  -- bool
+  last_placeholder_id INTEGER NULL
 ) STRICT;
 
 -- Every backing filesystem under the source, plus the dentry through which
@@ -120,10 +129,10 @@ CREATE INDEX inodes_unlinked ON inodes (id) WHERE nlink = 0;
 --   unknown  nothing is known about the name (e.g. phase 1 of a mutation
 --            that is about to change it; its inode row was deleted);
 --   refused  the name exists on the backing filesystem but dcfs refuses to
---            cache what is behind it (a mount point or subvolume boundary
---            below SOURCE; see amendment 12 and README.md's
---            Limitations): it is served as a stub directory (its `stubs`
---            row) and must never be reported absent (ENOENT).
+--            cache what is behind it (a btrfs subvolume below SOURCE; see
+--            README.md's Limitations): it is served as a stub directory
+--            (its `subvolumes` row) and must never be reported absent
+--            (ENOENT).
 -- A name with no row is absent if its directory's children_complete is set,
 -- unknown otherwise. Deliberately an ordinary rowid table, not WITHOUT
 -- ROWID: the readdir cursor is defined as a dentry's rowid, so the implicit
@@ -155,7 +164,7 @@ CREATE INDEX dentries_inode ON dentries (inode);
 -- are indexed by, or SQLite will not use the index.
 CREATE INDEX dentries_present ON dentries (parent) WHERE state = 'present';
 CREATE INDEX dentries_unknown ON dentries (parent) WHERE state = 'unknown';
--- The stubs a listing shows next to the present names (cache::ListDir
+-- The subvolumes a listing shows next to the present names (cache::ListDir
 -- merges the two in rowid order); a directory rarely has any.
 CREATE INDEX dentries_refused ON dentries (parent) WHERE state = 'refused';
 
@@ -166,30 +175,35 @@ CREATE TRIGGER inodes_delete_unknowns BEFORE DELETE ON inodes BEGIN
   UPDATE dentries SET state = 'unknown', inode = NULL WHERE inode = OLD.id;
 END;
 
--- The stub directory a refused dentry is served as (step 23.5; docs/
--- design.md, "Boundaries"): a row here exists while dentry (parent, name)
--- is 'refused', or 'unknown' since it was (forgotten: a mutation's phase 1,
--- cache::ForgetNegativeDentries before a relisting), so that refusing the
--- name again keeps its nodeid and generation. cache::SetRefused writes
--- both in one transaction; the triggers below delete the stub when the
--- dentry is recorded present or absent (relisted as something else, or
--- gone) or deleted, and the foreign key with its parent.
---   id        the stub's FUSE nodeid (and the inode number it reports),
---             from the range at or above 2^63, which no backing inode
---             number may use (backing.cc refuses one): as a signed 64-bit
---             SQLite integer, always negative. Kept for as long as the
---             stub, across restarts, and never handed out again
---             (cache_state.last_stub_id).
---   fuse_gen  its FUSE generation: random, nonzero, as inodes.fuse_gen.
---   the attribute columns: the boundary root's statx when the name was
---             last probed. Nothing dcfs does changes them (every operation
+-- The stub directory a refused dentry is served as: the btrfs subvolume at
+-- the name (docs/plan/notes/clone-of-source-plan-2026-12-15.md, slice S5a).
+-- A row exists while dentry (parent, name) is 'refused', or 'unknown' since
+-- it was (forgotten: a mutation's phase 1, cache::ForgetNegativeDentries
+-- before a relisting), so that a kernel holding its nodeid is answered
+-- meanwhile. cache::SetRefused writes both in one transaction; the triggers
+-- below delete the row when the dentry is recorded present or absent
+-- (relisted as something else, or gone) or deleted, and the foreign key with
+-- its parent.
+--   id        its FUSE nodeid (and the inode number it reports): 2^63 plus
+--             its tree id (dcfs/subvolume.h), so negative as a signed 64-bit
+--             SQLite integer. Derived from the subvolume, not handed out: a
+--             wiped or fresh cache derives the same one. Not unique: a
+--             subvolume moved behind dcfs's back is at its old name until
+--             that is relisted. A snapshot's placeholder of a nested
+--             subvolume has none to derive: its own, from 2^63 + 2^62 up,
+--             handed out once (cache_state.last_placeholder_id).
+--   fuse_gen  its FUSE generation, derived from its uuid (a placeholder's:
+--             random, drawn with its row, as inodes.fuse_gen): nonzero.
+--   the attribute columns: the subvolume root's statx when the name was
+--             last probed, cached as any directory's (russ, 2026-12-15, Q3:
+--             "Cache them"). Nothing dcfs does changes them (every operation
 --             on the stub but a read is refused), so they need no unknown
 --             state of their own: the dentry's state is the record.
-CREATE TABLE stubs (
-  id INTEGER PRIMARY KEY CHECK (id < 0),
+CREATE TABLE subvolumes (
   parent INTEGER NOT NULL REFERENCES inodes (id) ON DELETE CASCADE,
   name BLOB NOT NULL,
-  fuse_gen INTEGER NOT NULL,
+  id INTEGER NOT NULL CHECK (id < 0),
+  fuse_gen INTEGER NOT NULL CHECK (fuse_gen > 0),
   mode INTEGER NOT NULL,
   nlink INTEGER NOT NULL,
   uid INTEGER NOT NULL,
@@ -207,18 +221,21 @@ CREATE TABLE stubs (
   -- Both NULL when the backing reported no birth time, as inodes.
   btime_s INTEGER NULL,
   btime_ns INTEGER NULL,
-  UNIQUE (parent, name)
+  PRIMARY KEY (parent, name)
 ) STRICT;
+
+-- A request names a stub by its nodeid (cache::GetSubvolume).
+CREATE INDEX subvolumes_id ON subvolumes (id);
 
 CREATE TRIGGER dentries_unrefused AFTER UPDATE OF state ON dentries
     WHEN OLD.state IN ('refused', 'unknown')
          AND NEW.state IN ('present', 'absent') BEGIN
-  DELETE FROM stubs WHERE parent = OLD.parent AND name = OLD.name;
+  DELETE FROM subvolumes WHERE parent = OLD.parent AND name = OLD.name;
 END;
 
 CREATE TRIGGER dentries_refused_deleted AFTER DELETE ON dentries
     WHEN OLD.state IN ('refused', 'unknown') BEGIN
-  DELETE FROM stubs WHERE parent = OLD.parent AND name = OLD.name;
+  DELETE FROM subvolumes WHERE parent = OLD.parent AND name = OLD.name;
 END;
 
 -- epoch: bumped by every write that clears children_complete, so that a

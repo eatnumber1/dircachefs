@@ -884,6 +884,31 @@ qemu_cc_test(
 )
 
 cc_library(
+    name = "subvolume",
+    visibility = ["//test/qemu:__pkg__"],
+    srcs = ["subvolume.cc"],
+    hdrs = ["subvolume.h"],
+    deps = [
+      ":status",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_cc_test(
+    name = "subvolume_test",
+    size = "small",
+    srcs = ["subvolume_test.cc"],
+    deps = [
+      ":status",
+      ":subvolume",
+      "@absl//absl/status:status_matchers",
+      "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
     name = "device_id",
     visibility = [
         "//dcfs/testonly:__pkg__",
@@ -893,6 +918,7 @@ cc_library(
     hdrs = ["device_id.h"],
     deps = [
       ":status",
+      ":subvolume",
       ":syscalls",
       ":backing_syscalls",
       "@absl//absl/algorithm:container",
@@ -929,8 +955,10 @@ qemu_cc_test(
     deps = [
       ":device_id",
       ":status",
+      ":subvolume",
       ":syscalls",
       ":backing_syscalls",
+      "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/hash",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
@@ -1593,6 +1621,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":protocol_events",
     ":sqlite",
     ":status",
+    ":subvolume",
     ":syscalls",
     ":syscalls_process",
     ":backing_syscalls",
@@ -1611,6 +1640,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     "@absl//absl/base:nullability",
     "@absl//absl/cleanup",
     "@absl//absl/container:fixed_array",
+    "@absl//absl/container:flat_hash_map",
     "@absl//absl/container:flat_hash_set",
     "@absl//absl/functional:any_invocable",
     "@absl//absl/functional:function_ref",
@@ -2300,6 +2330,7 @@ cc_library(
       ":sql_statements",
       ":sqlite",
       ":status",
+      "@absl//absl/log",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
@@ -2421,6 +2452,7 @@ cc_library(
       ":sql_statements",
       ":sqlite",
       ":status",
+      ":subvolume",
       ":time_convert",
       "@absl//absl/algorithm:container",
       "@absl//absl/cleanup",
@@ -2452,6 +2484,7 @@ qemu_cc_test(
       ":mount_fds",
       ":ret_check",
       ":sqlite",
+      ":subvolume",
       "//dcfs/testonly:assert_ok_and_assign",
       "@absl//absl/container:flat_hash_set",
       "@absl//absl/random",
@@ -2512,6 +2545,7 @@ cc_library(
       ":proc_status",
       ":ret_check",
       ":status",
+      ":subvolume",
       ":syscalls",
       ":backing_syscalls",
       ":time_convert",
@@ -2534,6 +2568,37 @@ cc_library(
       "@absl//absl/types:optional_ref",
       "@absl//absl/types:source_location",
       "@libfuse//:libfuse",
+    ],
+)
+
+# The backing layer at a btrfs subvolume below the source
+# (backing_boundary_test.cc): vdc is its btrfs.
+qemu_cc_test(
+    name = "backing_boundary_test",
+    size = "small",
+    srcs = ["backing_boundary_test.cc"],
+    disks = [
+        ("vdb", "ext4", "32M"),
+        ("vdc", "btrfs", "320M"),
+    ],
+    deps = [
+      ":backing",
+      ":context",
+      ":device_id",
+      ":metadata_cache",
+      ":mount_fds",
+      ":subvolume",
+      ":syscalls",
+      ":backing_syscalls",
+      "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:backing_fixture",
+      "@absl//absl/algorithm:container",
+      "@absl//absl/base:log_severity",
+      "@absl//absl/log:scoped_mock_log",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@googletest//:gtest_main",
     ],
 )
 

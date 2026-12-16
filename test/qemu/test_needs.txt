@@ -123,6 +123,7 @@
 # time to pass (tools/repo_shape_sleeps.txt: a verdict that holds however
 # long the wait takes is not real_time).
 //dcfs/testonly:files_test | module_btrfs | the modules bundle has btrfs
+//dcfs:backing_boundary_test | module_btrfs | the modules bundle has btrfs
 //dcfs:backing_fault_test | ext4_security | dcfs/backing_fault_test.cc:763 sets security.capability on an ext4 file
 //dcfs:backing_test | kprobes | BPF cost attribution reaches the guest through //test/qemu:cost_attribution
 //dcfs:backing_test | virtio_disk_names | dcfs/backing_test.cc:1304 names a disk by its kernel name in sysfs
@@ -151,8 +152,6 @@
 //test/qemu:boot_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:boot_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:boot_test | scsi | the modules bundle has virtio_scsi
-//test/qemu:boundary_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:boundary_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:caller_capabilities_test | ext4_acl | guest/caller_capabilities_test.cc:1999 sets system.posix_acl_access on an ext4 file
 //test/qemu:caller_capabilities_test | ext4_security | guest/caller_capabilities_test.cc:117 sets security.capability on an ext4 file
 //test/qemu:caller_capabilities_test | fuse_passthrough | guest/caller_capabilities_test.cc:1385 expects the passthrough write to succeed with root's reserve, which only a passthrough write runs as root
@@ -565,6 +564,7 @@
 //test/qemu:stress_short_test_xfs | aio | fsstress workers call io_setup when they start and exit 1 if it fails (ltp/fsstress.c, built with -DAIO), guest/stress.sh
 //test/qemu:stress_short_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:stress_short_test_xfs | smp | fsstress -p 4 workers in parallel in the kernel
+//test/qemu:subvolume_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:sync_point_cost_test | kprobes | opens a kprobe: test/qemu/guest/sync_point_cost_test.cc reads a kprobe
 //test/qemu:sync_point_cost_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:sync_point_cost_test | module_xfs | the modules bundle has xfs

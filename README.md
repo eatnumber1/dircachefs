@@ -1500,25 +1500,25 @@ recovery protocol, concurrency, and the test strategy.
   empty **stub directory** with the boundary root's mode, owner and times
   as of the last time dcfs probed the name (they are not refreshed when the
   other filesystem's root changes through its own mount, until the
-  directory is listed again) and an inode number at or above 2^63 (a range
-  no backing inode number may use; dcfs refuses, with `ENOTSUP`, any object
-  whose backing inode number is in it). A 32-bit program built without
-  large-file support cannot list a directory that holds a stub: the
-  kernel's compat `getdents` returns `EOVERFLOW` for its inode number
-  (`fs/readdir.c:524`, Linux v7.3-rc7). The stub can be looked up, `stat`ed and used as a
-  mount point; anything inside it (listing it, looking up, creating,
-  opening) fails with `ENOTSUP`, logged once per stub, removing it with
-  `EBUSY` (as a mount point), and renaming it
+  directory is listed again) and an inode number of 2^63 plus the
+  subvolume's tree id (a range no backing inode number may use; dcfs
+  refuses, with `ENOTSUP`, any object whose backing inode number is in
+  it). A 32-bit program built without large-file support cannot list a
+  directory that holds a stub: the kernel's compat `getdents` returns
+  `EOVERFLOW` for its inode number (`fs/readdir.c:524`, Linux v7.3-rc7). The
+  stub can be looked up, `stat`ed and used as a mount point; anything inside
+  it (listing it, looking up, creating, opening) fails with `ENOTSUP`, logged
+  once per stub, removing it with `EBUSY` (as a mount point), and renaming it
   with `EXDEV`. A link or rename *into* a stub fails with `ENOTSUP` rather
-  than `EXDEV`, because the kernel looks the target name up in the stub
-  first. The stub keeps its inode number across restarts and relistings
-  (until the name is found to be no boundary any more), and no other stub
-  ever gets it. Its NFS handle stops working after a cache wipe.
+  than `EXDEV`, because the kernel looks the target name up in the stub first.
+  The stub's inode number and NFS generation (from the subvolume's uuid) are
+  derived from the subvolume, not stored, so they are the same across
+  restarts, relistings and a cache wipe. Its NFS handle still stops working
+  after a cache wipe.
   Mount another dcfs (or the native filesystem) on the stub to reach what
-  is behind it (`boundary_test` covers mounts on all three filesystems and
-  btrfs subvolumes). Kernel support for FUSE submounts
-  (`FUSE_ATTR_SUBMOUNT`, today used only by virtiofs) would allow lifting
-  this.
+  is behind it (`subvolume_test` covers btrfs subvolumes). Kernel support
+  for FUSE submounts (`FUSE_ATTR_SUBMOUNT`, today used only by virtiofs)
+  would allow lifting this.
 - **Writes through a shared writable `mmap` after the last `close()` are
   seen late.** With passthrough, the mapping holds only the backing file,
   so the kernel releases the dcfs file at `close()` and later stores reach

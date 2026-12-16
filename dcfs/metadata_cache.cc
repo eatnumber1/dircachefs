@@ -16,6 +16,7 @@
 #include <string>
 #include <string_view>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "absl/algorithm/container.h"
@@ -40,6 +41,7 @@
 #include "dcfs/sql_statements.h"
 #include "dcfs/sqlite.h"
 #include "dcfs/status.h"
+#include "dcfs/subvolume.h"
 #include "dcfs/time_convert.h"
 #include "sqlite3.h"  // SQLITE_CORRUPT, for ReadTime's corrupt row
 
@@ -137,7 +139,7 @@ absl::Status BindAttrs(Statement &stmt, int first, const struct statx &stx) {
   // is never stored: the three time pairs bind NULL, no time, and an inodes
   // writer leaves the row's attributes unknown (NoteUncachedTimes). A row
   // read back holds no times (CachedAttr::times is nullopt), so no reply
-  // takes a stand-in for them (StatOf). The stubs' time columns
+  // takes a stand-in for them (StatOf). The subvolumes' time columns
   // are NOT NULL: SetRefused binds a statx whose times are times.
   const std::array<int64_t, kNumStatColumns> fields = {
       static_cast<int64_t>(stx.stx_mode),
@@ -219,10 +221,11 @@ absl::StatusOr<LookupResult> Lookup(Context &ctx, InodeId parent,
         } else if (state == "absent") {
           result = {LookupResult::Kind::kNegative, 0};
         } else if (state == "refused") {
-          // schema.sql: a refused dentry always has its stub.
+          // schema.sql: a refused dentry always has its subvolume's row.
           std::optional<int64_t> stub = row.Column<std::optional<int64_t>>(2);
-          RET_CHECK(stub.has_value()) << "refused dentry " << EscapeBytes(name)
-                                      << " of " << parent << " has no stub";
+          RET_CHECK(stub.has_value())
+              << "refused dentry " << EscapeBytes(name) << " of " << parent
+              << " has no subvolume row";
           result = {LookupResult::Kind::kRefused, *stub};
         } else {
           RET_CHECK_EQ(state, "unknown") << "bad dentries.state";
@@ -335,42 +338,63 @@ absl::StatusOr<CachedAttr> GetAttr(Context &ctx, InodeId id) {
   return attr;
 }
 
-absl::StatusOr<StubRow> GetStub(Context &ctx, InodeId id) {
-  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetStub, id));
-  StubRow stub;
-  ASSIGN_OR_RETURN(
-      bool found, ReadOne(*stmt, [&](Statement &row) -> absl::Status {
-        stub.id = id;
-        stub.parent = row.Column<int64_t>(0);
-        stub.name = row.Column<std::string>(1);
-        CachedAttr &attr = stub.attr;
-        attr.valid = true;
-        attr.fuse_gen = static_cast<uint32_t>(row.Column<int64_t>(2));
-        attr.backing_ino = static_cast<uint64_t>(id);
-        StatFields &st = attr.st;
-        st.st_ino = static_cast<ino_t>(static_cast<uint64_t>(id));
-        st.st_mode = row.Column<int64_t>(3);
-        st.st_nlink = row.Column<int64_t>(4);
-        st.st_uid = row.Column<int64_t>(5);
-        st.st_gid = row.Column<int64_t>(6);
-        st.st_rdev = row.Column<uint64_t>(7);
-        st.st_size = row.Column<int64_t>(8);
-        st.st_blocks = row.Column<int64_t>(9);
-        st.st_blksize = row.Column<int64_t>(10);
-        // The stubs' time columns are NOT NULL (schema.sql), so a stub
-        // always holds times.
-        constexpr int kStubFirstAttrColumn = 3;
-        ASSIGN_OR_RETURN(attr.times,
-                         ReadTimes(row, kStubFirstAttrColumn + kAtimeColumn));
-        RET_CHECK(attr.times.has_value()) << "boundary stub " << id;
-        ASSIGN_OR_RETURN(attr.btime,
-                         ReadBtime(row, kStubFirstAttrColumn + kBtimeColumn));
-        return absl::OkStatus();
-      }));
+namespace {
+
+// The columns of kSqlGetSubvolume and kSqlFindSubvolume, the attribute
+// columns (kAttrColumns) from kSubvolumeMode on.
+enum SubvolumeColumn : int {
+  kSubvolumeParent,
+  kSubvolumeName,
+  kSubvolumeId,
+  kSubvolumeFuseGen,
+  kSubvolumeMode,
+  kSubvolumeNlink,
+  kSubvolumeUid,
+  kSubvolumeGid,
+  kSubvolumeRdev,
+  kSubvolumeSize,
+  kSubvolumeBlocks,
+  kSubvolumeBlksize,
+};
+
+// A row of kSqlGetSubvolume or kSqlFindSubvolume.
+absl::Status ReadSubvolumeRow(Statement &row, SubvolumeRow &subvolume) {
+  subvolume.parent = row.Column<int64_t>(kSubvolumeParent);
+  subvolume.name = row.Column<std::string>(kSubvolumeName);
+  subvolume.id = row.Column<int64_t>(kSubvolumeId);
+  CachedAttr &attr = subvolume.attr;
+  attr.valid = true;
+  attr.fuse_gen = static_cast<uint32_t>(row.Column<int64_t>(kSubvolumeFuseGen));
+  attr.backing_ino = static_cast<uint64_t>(subvolume.id);
+  StatFields &st = attr.st;
+  st.st_ino = static_cast<ino_t>(static_cast<uint64_t>(subvolume.id));
+  st.st_mode = row.Column<int64_t>(kSubvolumeMode);
+  st.st_nlink = row.Column<int64_t>(kSubvolumeNlink);
+  st.st_uid = row.Column<int64_t>(kSubvolumeUid);
+  st.st_gid = row.Column<int64_t>(kSubvolumeGid);
+  st.st_rdev = row.Column<uint64_t>(kSubvolumeRdev);
+  st.st_size = row.Column<int64_t>(kSubvolumeSize);
+  st.st_blocks = row.Column<int64_t>(kSubvolumeBlocks);
+  st.st_blksize = row.Column<int64_t>(kSubvolumeBlksize);
+  // The time columns are NOT NULL (schema.sql), so a row always holds times.
+  ASSIGN_OR_RETURN(attr.times, ReadTimes(row, kSubvolumeMode + kAtimeColumn));
+  RET_CHECK(attr.times.has_value()) << "subvolume row " << subvolume.id;
+  ASSIGN_OR_RETURN(attr.btime, ReadBtime(row, kSubvolumeMode + kBtimeColumn));
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::StatusOr<SubvolumeRow> GetSubvolume(Context &ctx, InodeId id) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetSubvolume, id));
+  SubvolumeRow subvolume;
+  ASSIGN_OR_RETURN(bool found, ReadOne(*stmt, [&](Statement &row) {
+                     return ReadSubvolumeRow(row, subvolume);
+                   }));
   if (!found) {
     return NotFoundErrorBuilder() << "No boundary stub " << id;
   }
-  return stub;
+  return subvolume;
 }
 
 std::optional<absl::Time> KnownBtime(const struct statx &stx) {
@@ -1065,85 +1089,90 @@ absl::Status SetNegative(Context &ctx, InodeId parent, std::string_view name) {
   });
 }
 
+namespace {
+
+// A new placeholder's nodeid: the next up from the highest ever handed out
+// (cache_state.last_placeholder_id), from kPlaceholderNodeidBase. A wipe
+// resets the counter and a power loss may roll it back, so a nodeid may come
+// again: its new generation is what tells it from the old (SetRefused).
+absl::StatusOr<InodeId> NextPlaceholderId(Context &ctx) {
+  ASSIGN_OR_RETURN(Statement * last, Query(ctx, kSqlGetLastPlaceholderId));
+  ASSIGN_OR_RETURN(bool has_state, last->Step());
+  RET_CHECK(has_state) << "the cache_state row is missing";
+  std::optional<int64_t> highest = last->Column<std::optional<int64_t>>(0);
+  RETURN_IF_ERROR(last->Reset());
+  // 2^62 placeholders before the range ends: none reaches it.
+  RET_CHECK(highest != -1) << "no placeholder nodeid left";
+  InodeId id = highest.has_value() ? *highest + 1 : kFirstPlaceholderStub;
+  RETURN_IF_ERROR(Execute(ctx, kSqlSetLastPlaceholderId, id).status());
+  return id;
+}
+
+}  // namespace
+
 absl::StatusOr<InodeId> SetRefused(Context &ctx, InodeId parent,
                                    std::string_view name,
-                                   const struct statx &root) {
-  InodeId stub = 0;
+                                   const struct statx &root,
+                                   const BoundaryIdentity &boundary) {
+  InodeId id = 0;
   bool kept = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, parent));
-    // The dentry first. A stub of the same name exists only if the dentry
-    // was refused, or forgotten since (unknown): the triggers delete it
-    // when the dentry is recorded present or absent. That stub is kept,
-    // with its nodeid and generation (the kernel's revalidation of the name
-    // must find the nodeid it holds).
     RETURN_IF_ERROR(PutDentry(ctx, parent, name, "refused", std::nullopt));
     ASSIGN_OR_RETURN(Statement * existing,
-                     Query(ctx, kSqlFindStub, parent, Blob(name)));
-    ASSIGN_OR_RETURN(bool found, ReadOne(*existing, [&](Statement &row) {
-                       stub = row.Column<int64_t>(0);
-                       return absl::OkStatus();
-                     }));
-    // A root whose statx times are not times: an existing stub keeps the
-    // good times it holds, a new one gets the epoch (its columns are NOT
-    // NULL), the reply carries the row's times with the normal timeout, and
-    // nothing stats the root again (russ, 2026-12-01, option (a) of row
-    // F1357). Once another filesystem is mounted at the name, its stub keeps
-    // the times of the one before; the ruling accepts that
-    // (formal/limitations/ident_stub_time_kept.cfg).
+                     Query(ctx, kSqlFindSubvolume, parent, Blob(name)));
+    std::optional<SubvolumeRow> row;
+    RETURN_IF_ERROR(ReadOne(*existing, [&](Statement &r) {
+                      return ReadSubvolumeRow(r, row.emplace());
+                    }).status());
+    uint32_t generation = 0;
+    if (const auto *subvolume = std::get_if<SubvolumeIdentity>(&boundary)) {
+      id = StubId(*subvolume);
+      generation = subvolume->generation;
+    } else if (row.has_value() && IsPlaceholderStub(row->id)) {
+      // The placeholder at this name already (refused, or forgotten since).
+      id = row->id;
+      generation = row->attr.fuse_gen;
+    } else {
+      // A random nonzero generation, as an inode row's (schema.sql's
+      // identity model): its nodeid may have been handed out before.
+      ASSIGN_OR_RETURN(id, NextPlaceholderId(ctx));
+      generation = absl::Uniform(absl::IntervalClosedClosed, ctx.rng,
+                                 uint32_t{1}, UINT32_MAX);
+    }
+    // A root whose statx times are not times keeps the good times the row
+    // holds if the row is this stub's (refused, or forgotten since); a row of
+    // another, or none, gets the epoch (its columns are NOT NULL). The reply
+    // carries the row's times with the normal timeout, and nothing stats the
+    // root again (russ, 2026-12-01, option (a) of row F1357).
     struct statx stored = root;
+    kept = row.has_value() && row->id == id;
     if (!StatxTimesAreTimes(root)) {
       stored.stx_atime = {};
       stored.stx_mtime = {};
       stored.stx_ctime = {};
-      if (found) {
-        ASSIGN_OR_RETURN(StubRow row, GetStub(ctx, stub));
-        stored.stx_atime = ToStatxTimestamp(row.attr.times->atime);
-        stored.stx_mtime = ToStatxTimestamp(row.attr.times->mtime);
-        stored.stx_ctime = ToStatxTimestamp(row.attr.times->ctime);
+      if (kept) {
+        stored.stx_atime = ToStatxTimestamp(row->attr.times->atime);
+        stored.stx_mtime = ToStatxTimestamp(row->attr.times->mtime);
+        stored.stx_ctime = ToStatxTimestamp(row->attr.times->ctime);
       }
     }
-    kept = found;
-    if (found) {
-      ASSIGN_OR_RETURN(Statement * update, ctx.db.Prepared(kSqlUpdateStubAttr));
-      RETURN_IF_ERROR(BindAttrs(*update, 1, stored));
-      RETURN_IF_ERROR(update->Bind(1 + kNumAttrColumns, stub));
-      return update->ExecuteOnce();
-    }
-    // The next nodeid up from the highest ever handed out
-    // (cache_state.last_stub_id), or kFirstStubId (2^63): never one a
-    // stub that went had, which a kernel may still hold
-    // (formal/lifetime.tla's NodeidStable).
-    ASSIGN_OR_RETURN(Statement * last, Query(ctx, kSqlGetLastStubId));
-    std::optional<int64_t> highest;
-    ASSIGN_OR_RETURN(bool has_state, ReadOne(*last, [&](Statement &row) {
-                       highest = row.Column<std::optional<int64_t>>(0);
-                       return absl::OkStatus();
-                     }));
-    RET_CHECK(has_state) << "the cache_state row is missing";
-    if (highest.has_value() && *highest == -1) {
-      return ResourceExhaustedErrorBuilder() << "No boundary stub nodeid left";
-    }
-    stub = highest.has_value() ? *highest + 1 : kFirstStubId;
-    RETURN_IF_ERROR(Execute(ctx, kSqlSetLastStubId, stub).status());
-    const uint32_t fuse_gen = absl::Uniform(absl::IntervalClosedClosed, ctx.rng,
-                                            uint32_t{1}, UINT32_MAX);
-    ASSIGN_OR_RETURN(Statement * insert, ctx.db.Prepared(kSqlInsertStub));
-    RETURN_IF_ERROR(insert->BindAll(stub, parent, Blob(name),
-                                    static_cast<int64_t>(fuse_gen)));
-    RETURN_IF_ERROR(BindAttrs(*insert, 5, stored));
-    return insert->ExecuteOnce();
+    ASSIGN_OR_RETURN(Statement * put, ctx.db.Prepared(kSqlPutSubvolume));
+    RETURN_IF_ERROR(
+        put->BindAll(parent, Blob(name), id, static_cast<int64_t>(generation)));
+    RETURN_IF_ERROR(BindAttrs(*put, 5, stored));
+    return put->ExecuteOnce();
   }));
   if (!StatxTimesAreTimes(root)) {
-    LOG(WARNING) << "boundary stub " << stub << " (" << EscapeBytes(name)
-                 << " in directory " << parent
+    LOG(WARNING) << "boundary stub " << static_cast<uint64_t>(id) << " ("
+                 << EscapeBytes(name) << " in directory " << parent
                  << "): the backing root reports a time that is no time (a "
                     "nanosecond field of a second or more): "
                  << FormatRawTimes(RawTimesOf(root))
                  << (kept ? "; keeping the stub's times"
-                          : "; the new stub holds the epoch");
+                          : "; the stub holds the epoch");
   }
-  return stub;
+  return id;
 }
 
 absl::Status UnlinkDentry(Context &ctx, InodeId parent, std::string_view name) {
@@ -1230,9 +1259,9 @@ absl::Status ForgetNegativeDentries(Context &ctx, InodeId dir) {
   return ctx.db.Transaction([&]() -> absl::Status {
     RETURN_IF_ERROR(RequireInode(ctx, dir));
     RETURN_IF_ERROR(Execute(ctx, kSqlDeleteAbsentDentries, dir).status());
-    // A refusal is forgotten, not deleted: its stub stays (schema.sql), so
-    // that the relisting, if it finds the name refused again, keeps its
-    // nodeid and generation.
+    // A refusal is forgotten, not deleted: its subvolume row stays
+    // (schema.sql), so that a kernel holding the stub's nodeid is answered
+    // until the relisting finds what the name is now.
     RETURN_IF_ERROR(Execute(ctx, kSqlRefusedDentriesToUnknown, dir).status());
     return MarkIncomplete(ctx, dir);
   });

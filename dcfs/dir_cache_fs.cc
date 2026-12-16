@@ -397,7 +397,7 @@ absl::StatusOr<cache::CachedAttr> DirCacheFS::RequireAttr(InodeId id) {
   if (cache::IsStub(id)) {
     // A stub's row (the reads that list it need its type and number);
     // every op that would change it refuses it before getting here.
-    absl::StatusOr<cache::StubRow> stub = cache::GetStub(ctx_, id);
+    absl::StatusOr<cache::SubvolumeRow> stub = cache::GetSubvolume(ctx_, id);
     if (!stub.ok() && absl::IsNotFound(stub.status())) {
       return ErrnoToStatus(ESTALE, absl::StrCat("No boundary stub for nodeid ",
                                                 static_cast<uint64_t>(id)));
@@ -654,12 +654,12 @@ absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
   // A stub whose row is gone (its dentry relisted, or recovered) is a stale
   // nodeid like any other: ESTALE makes the kernel's path walk look the
   // name up again (LOOKUP_REVAL) and find what it is now (review L3).
-  absl::StatusOr<cache::StubRow> current = cache::GetStub(ctx_, id);
+  absl::StatusOr<cache::SubvolumeRow> current = cache::GetSubvolume(ctx_, id);
   if (!current.ok() && absl::IsNotFound(current.status())) {
     return req.ReplyErrno(ESTALE);
   }
   if (stubs_logged_.insert(id).second) {
-    const absl::StatusOr<cache::StubRow> &stub = current;
+    const absl::StatusOr<cache::SubvolumeRow> &stub = current;
     LOG(ERROR) << "refusing " << op << " on or inside the boundary stub "
                << (stub.ok() ? EscapeBytes(stub->name) : "(unreadable)")
                << " (nodeid " << static_cast<uint64_t>(id) << ", in directory "
@@ -1346,7 +1346,8 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, fuse_ino_t parent_ino,
   if (cache::IsStub(parent)) {
     if (name != "..") return RefuseStub(req, parent, "lookup");
     RETURN_IF_ERROR(RequireAttr(parent).status());  // ESTALE if gone
-    ASSIGN_OR_RETURN(cache::StubRow stub, cache::GetStub(ctx_, parent));
+    ASSIGN_OR_RETURN(cache::SubvolumeRow stub,
+                     cache::GetSubvolume(ctx_, parent));
     ASSIGN_OR_RETURN(
         fuse_entry_param entry,
         EntryFor(stub.parent,
@@ -2858,10 +2859,14 @@ absl::StatusOr<std::vector<DirCacheFS::Listed>> DirCacheFS::ListCached(
   if (!complete) {
     // Recorded or not, completeness is checked again: only that check may
     // vouch for the listing.
-    RETURN_IF_ERROR(backing::PopulateDirectory(ctx_, dir).status());
+    ASSIGN_OR_RETURN(backing::Populated populated,
+                     backing::PopulateDirectory(ctx_, dir));
     ASSIGN_OR_RETURN(complete, cache::IsDirComplete(ctx_, dir));
     // Model: ReaddirStep after the population.
     ctx_.events->ListChecked(ctx_, dir, complete);
+    // A subvolume it could not identify (left unknown) keeps the listing
+    // incomplete for as long as it cannot be: why, not EAGAIN.
+    if (!complete) RETURN_IF_ERROR(populated.unidentified);
   }
   if (!complete) {
     return ProducedErrnoToStatus(
@@ -2914,7 +2919,7 @@ absl::Status DirCacheFS::AppendDirEntries(InodeId dir, off_t off,
     entries.push_back({.name = "..", .stbuf = DotStat(attr), .off = 2});
   }
   for (const Listed &e : listed) {
-    // A stub's backing_ino is its nodeid (cache::StubRow). Rows with valid
+    // A stub's backing_ino is its nodeid (cache::SubvolumeRow). Rows with valid
     // attributes came with the listing; the rest are read as before.
     std::optional<cache::CachedAttr> attr = e.attr;
     if (!attr.has_value()) {

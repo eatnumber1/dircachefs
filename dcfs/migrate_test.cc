@@ -27,7 +27,6 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
-using ::testing::Not;
 
 // Views the bytes of `s` as a blob for Statement::Bind() -- see the
 // AsBlob() comment in migrate.cc. Several schema columns exercised directly
@@ -116,75 +115,11 @@ TEST_F(MigrateTest, MigratingAgainIsANoOp) {
   EXPECT_THAT(CountRows(db_, "directories"), IsOkAndHolds(dirs_before));
 }
 
-// Phase 6.2: a cache made before the readdir indexes existed (schema v2)
-// gets them when the new code opens it, and is then at version 3; its rows
-// are untouched.
-TEST_F(MigrateTest, V2DatabaseGainsTheReaddirIndexes) {
-  RootIdentity root = TestRoot();
-  ASSERT_THAT(Migrate(db_, root), IsOk());
-  ASSERT_THAT(db_.ExecScript("DROP INDEX dentries_present; "
-                             "DROP INDEX dentries_unknown; "
-                             "UPDATE cache_state SET schema_version = 2;"),
-              IsOk());
-  ASSERT_THAT(GetSchemaVersion(db_), IsOkAndHolds(2));
-  ASSERT_THAT(CountRows(db_,
-                        "sqlite_master WHERE name IN "
-                        "('dentries_present', 'dentries_unknown')"),
-              IsOkAndHolds(0));
-  ASSERT_THAT(db_.Exec("INSERT INTO dentries (parent, name, state, inode) "
-                       "VALUES (1, x'61', 'absent', NULL)"),
-              IsOk());
-
-  ASSERT_THAT(Migrate(db_, root), IsOk());
-  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
-  EXPECT_THAT(CountRows(db_,
-                        "sqlite_master WHERE type = 'index' AND name IN "
-                        "('dentries_present', 'dentries_unknown')"),
-              IsOkAndHolds(2));
-  EXPECT_THAT(CountRows(db_, "dentries"), IsOkAndHolds(1));
-  // Opening it again is a no-op.
-  EXPECT_THAT(Migrate(db_, root), IsOk());
-  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
-}
-
-// Step 23.5: a v3 cache gains the stubs table, its triggers and index, and
-// its refused dentries (which had no stub) become unknown, never absent.
-TEST_F(MigrateTest, V3DatabaseGainsStubsAndForgetsItsRefusals) {
-  RootIdentity root = TestRoot();
-  ASSERT_THAT(Migrate(db_, root), IsOk());
-  ASSERT_THAT(db_.ExecScript("DROP TRIGGER dentries_unrefused; "
-                             "DROP TRIGGER dentries_refused_deleted; "
-                             "DROP TABLE stubs; "
-                             "DROP INDEX dentries_refused; "
-                             "UPDATE cache_state SET schema_version = 3;"),
-              IsOk());
-  ASSERT_THAT(db_.Exec("INSERT INTO dentries (parent, name, state, inode) "
-                       "VALUES (1, x'6d70', 'refused', NULL), "
-                       "(1, x'61', 'absent', NULL)"),
-              IsOk());
-
-  ASSERT_THAT(Migrate(db_, root), IsOk());
-  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
-  EXPECT_THAT(CountRows(db_,
-                        "sqlite_master WHERE name IN ('stubs', "
-                        "'dentries_refused', 'dentries_unrefused', "
-                        "'dentries_refused_deleted')"),
-              IsOkAndHolds(4));
-  EXPECT_THAT(CountRows(db_,
-                        "dentries WHERE name = x'6d70' AND "
-                        "state = 'unknown'"),
-              IsOkAndHolds(1));
-  EXPECT_THAT(CountRows(db_,
-                        "dentries WHERE name = x'61' AND "
-                        "state = 'absent'"),
-              IsOkAndHolds(1));
-}
-
-// The stubs triggers: a stub goes when its dentry is recorded present or
+// The subvolumes triggers: a row goes when its dentry is recorded present or
 // absent (relisted as something else, or gone) and when the dentry is
 // deleted; a dentry merely forgotten (unknown) keeps it. (That it goes with
 // its parent's row is metadata_cache_test's StubsLiveWithTheirRefusals.)
-TEST_F(MigrateTest, StubsGoWithTheirRefusals) {
+TEST_F(MigrateTest, SubvolumeRowsGoWithTheirRefusals) {
   ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
   auto add = [&](std::string_view name_hex, int64_t id) {
     ASSERT_THAT(db_.Exec(absl::StrCat(
@@ -192,321 +127,48 @@ TEST_F(MigrateTest, StubsGoWithTheirRefusals) {
                     "VALUES (1, x'",
                     name_hex, "', 'refused', NULL)")),
                 IsOk());
-    ASSERT_THAT(db_.Exec(absl::StrCat("INSERT INTO stubs VALUES (", id,
-                                      ", 1, x'", name_hex,
-                                      "', 7, 16877, 2, 0, 0, 0, 0, 0, 4096, "
+    ASSERT_THAT(db_.Exec(absl::StrCat("INSERT INTO subvolumes VALUES (1, x'",
+                                      name_hex, "', ", id,
+                                      ", 7, 16877, 2, 0, 0, 0, 0, 0, 4096, "
                                       "0, 0, 0, 0, 0, 0, 0, 0)")),
                 IsOk());
   };
   add("61", -9223372036854775807 - 1);
   add("62", -9223372036854775807);
-  ASSERT_THAT(CountRows(db_, "stubs"), IsOkAndHolds(2));
+  ASSERT_THAT(CountRows(db_, "subvolumes"), IsOkAndHolds(2));
   ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'unknown' "
                        "WHERE name = x'61'"),
               IsOk());
-  EXPECT_THAT(CountRows(db_, "stubs"), IsOkAndHolds(2));
+  EXPECT_THAT(CountRows(db_, "subvolumes"), IsOkAndHolds(2));
   ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'absent' "
                        "WHERE name = x'61'"),
               IsOk());
-  EXPECT_THAT(CountRows(db_, "stubs"), IsOkAndHolds(1));
+  EXPECT_THAT(CountRows(db_, "subvolumes"), IsOkAndHolds(1));
   ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = x'62'"), IsOk());
-  EXPECT_THAT(CountRows(db_, "stubs"), IsOkAndHolds(0));
+  EXPECT_THAT(CountRows(db_, "subvolumes"), IsOkAndHolds(0));
   // ... and a forgotten one deleted (a relisting that does not find it).
   add("65", -9223372036854775807 + 3);
   ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'unknown' "
                        "WHERE name = x'65'"),
               IsOk());
   ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = x'65'"), IsOk());
-  EXPECT_THAT(CountRows(db_, "stubs"), IsOkAndHolds(0));
-  // A refused dentry staying refused keeps its stub.
+  EXPECT_THAT(CountRows(db_, "subvolumes"), IsOkAndHolds(0));
+  // A refused dentry staying refused keeps its row.
   add("63", -9223372036854775807 + 1);
   ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'refused' "
                        "WHERE name = x'63'"),
               IsOk());
-  EXPECT_THAT(CountRows(db_, "stubs"), IsOkAndHolds(1));
-  // Nodeids below 2^63 (non-negative) are not stubs'.
-  EXPECT_FALSE(db_.Exec("INSERT INTO stubs VALUES (5, 1, x'64', 7, 16877, "
-                        "2, 0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 0, 0, 0, 0)")
+  EXPECT_THAT(CountRows(db_, "subvolumes"), IsOkAndHolds(1));
+  // Nodeids below 2^63 (non-negative) are not subvolumes', and a
+  // generation is never 0.
+  EXPECT_FALSE(db_.Exec("INSERT INTO subvolumes VALUES (1, x'64', 5, 7, "
+                        "16877, 2, 0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 0, 0, 0, "
+                        "0)")
                    .ok());
-}
-
-// Step 12.4b: a v4 cache gains the stub high-water mark (the highest stub
-// nodeid it ever handed out, so that none is handed out again), the
-// triggers that keep a forgotten refusal's stub, and the index of rows with
-// nlink 0.
-TEST_F(MigrateTest, V4DatabaseGainsTheStubHighWaterMark) {
-  RootIdentity root = TestRoot();
-  ASSERT_THAT(Migrate(db_, root), IsOk());
-  ASSERT_THAT(db_.ExecScript(R"sql(
-    ALTER TABLE cache_state DROP COLUMN last_stub_id;
-    DROP INDEX inodes_unlinked;
-    DROP TRIGGER dentries_unrefused;
-    DROP TRIGGER dentries_refused_deleted;
-    CREATE TRIGGER dentries_unrefused AFTER UPDATE OF state ON dentries
-        WHEN OLD.state = 'refused' AND NEW.state != 'refused' BEGIN
-      DELETE FROM stubs WHERE parent = OLD.parent AND name = OLD.name;
-    END;
-    CREATE TRIGGER dentries_refused_deleted AFTER DELETE ON dentries
-        WHEN OLD.state = 'refused' BEGIN
-      DELETE FROM stubs WHERE parent = OLD.parent AND name = OLD.name;
-    END;
-    INSERT INTO dentries (parent, name, state, inode)
-        VALUES (1, x'61', 'refused', NULL);
-    INSERT INTO stubs VALUES (-9223372036854775806, 1, x'61', 7, 16877, 2,
-        0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 0, 0, 0, 0);
-    UPDATE cache_state SET schema_version = 4;
-  )sql"),
-              IsOk());
-
-  ASSERT_THAT(Migrate(db_, root), IsOk());
-  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
-  EXPECT_THAT(CountRows(db_,
-                        "cache_state WHERE "
-                        "last_stub_id = -9223372036854775806"),
-              IsOkAndHolds(1));
-  EXPECT_THAT(CountRows(db_,
-                        "sqlite_master WHERE type = 'index' AND "
-                        "name = 'inodes_unlinked'"),
-              IsOkAndHolds(1));
-  ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'unknown'"), IsOk());
-  EXPECT_THAT(CountRows(db_, "stubs"), IsOkAndHolds(1));
-  // Opening it again is a no-op.
-  EXPECT_THAT(Migrate(db_, root), IsOk());
-  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
-}
-
-// Step 23.8: a v5 cache's dirty rows all stand for mutations: they gain
-// atime_only = 0, and the column refuses anything but 0 and 1.
-TEST_F(MigrateTest, V5DatabaseGainsTheDirtyRowsReason) {
-  RootIdentity root = TestRoot();
-  ASSERT_THAT(Migrate(db_, root), IsOk());
-  ASSERT_THAT(db_.ExecScript(R"sql(
-    ALTER TABLE dirty DROP COLUMN atime_only;
-    INSERT INTO dirty (inode) VALUES (1);
-    UPDATE cache_state SET schema_version = 5;
-  )sql"),
-              IsOk());
-
-  ASSERT_THAT(Migrate(db_, root), IsOk());
-  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
-  EXPECT_THAT(CountRows(db_, "dirty WHERE inode = 1 AND atime_only = 0"),
-              IsOkAndHolds(1));
-  EXPECT_THAT(db_.Exec("UPDATE dirty SET atime_only = 2"), Not(IsOk()));
-  EXPECT_THAT(Migrate(db_, root), IsOk());
-  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
-}
-
-// A fresh database made a v6 one, for the part of v6 that v7 changed: `stubs`
-// with NOT NULL birth-time columns, and cache_state's version. The two
-// triggers that name `stubs` are dropped and made again around it, as the
-// upgrade must (SQLite's ALTER TABLE RENAME fails on a trigger that names a
-// table that does not exist).
-absl::Status DowngradeToV6(sqlite3::Connection &db) {
-  return db.ExecScript(R"sql(
-    DROP TRIGGER dentries_unrefused;
-    DROP TRIGGER dentries_refused_deleted;
-    DROP TABLE stubs;
-    CREATE TABLE stubs (
-      id INTEGER PRIMARY KEY CHECK (id < 0),
-      parent INTEGER NOT NULL REFERENCES inodes (id) ON DELETE CASCADE,
-      name BLOB NOT NULL,
-      fuse_gen INTEGER NOT NULL,
-      mode INTEGER NOT NULL,
-      nlink INTEGER NOT NULL,
-      uid INTEGER NOT NULL,
-      gid INTEGER NOT NULL,
-      rdev INTEGER NOT NULL,
-      size INTEGER NOT NULL,
-      blocks INTEGER NOT NULL,
-      blksize INTEGER NOT NULL,
-      atime_s INTEGER NOT NULL,
-      atime_ns INTEGER NOT NULL,
-      mtime_s INTEGER NOT NULL,
-      mtime_ns INTEGER NOT NULL,
-      ctime_s INTEGER NOT NULL,
-      ctime_ns INTEGER NOT NULL,
-      btime_s INTEGER NOT NULL,
-      btime_ns INTEGER NOT NULL,
-      UNIQUE (parent, name)
-    ) STRICT;
-    CREATE TRIGGER dentries_unrefused AFTER UPDATE OF state ON dentries
-        WHEN OLD.state IN ('refused', 'unknown')
-             AND NEW.state IN ('present', 'absent') BEGIN
-      DELETE FROM stubs WHERE parent = OLD.parent AND name = OLD.name;
-    END;
-    CREATE TRIGGER dentries_refused_deleted AFTER DELETE ON dentries
-        WHEN OLD.state IN ('refused', 'unknown') BEGIN
-      DELETE FROM stubs WHERE parent = OLD.parent AND name = OLD.name;
-    END;
-    UPDATE cache_state SET schema_version = 6 WHERE id = 1;
-  )sql");
-}
-
-// Schema v7 (btime design note, T16): a v6 writer stored 0,0 for a birth time
-// the backing did not report; v7 stores NULL for unknown and reads a stored
-// 0,0 as the epoch. The upgrade therefore turns 0,0 into NULL, in `inodes` and
-// in `stubs` (rebuilt with nullable columns, its triggers made again), and
-// keeps every other birth time, a zero in one column included.
-TEST_F(MigrateTest, V6RowWithZeroBirthTimeReadsUnknown) {
-  RootIdentity root = TestRoot();
-  ASSERT_THAT(Migrate(db_, root), IsOk());
-  ASSERT_THAT(DowngradeToV6(db_), IsOk());
-  std::string device_bytes = root.device_id.Serialize();
-  // The ids and birth times of the rows below; the queries after the upgrade
-  // name the same ones in SQL.
-  constexpr int64_t kZeroBtimeInode = 7;
-  constexpr int64_t kKnownBtimeInode = 8;
-  constexpr int64_t kHalfBtimeInode = 9;
-  constexpr int64_t kBackingInoPerId = 10;
-  constexpr int64_t kBtimeSeconds = 1700000000;
-  constexpr int64_t kBtimeNanoseconds = 5;
-  constexpr int64_t kZeroBtimeStub = -5;
-  constexpr int64_t kKnownBtimeStub = -6;
-  constexpr int64_t kHalfBtimeStub = -7;
-  constexpr int64_t kStubBtimeSeconds = 100;
-  constexpr int64_t kStubBtimeNanoseconds = 200;
-  auto add_inode = [&](int64_t id, int64_t btime_s, int64_t btime_ns) {
-    ASSERT_OK_AND_ASSIGN(
-        sqlite3::Statement * insert,
-        db_.Prepared("INSERT INTO inodes (id, device_id, backing_ino, "
-                     "backing_gen, fuse_gen, btime_s, btime_ns) "
-                     "VALUES (?, ?, ?, 0, 1, ?, ?)"));
-    ASSERT_THAT(insert->Bind(1, id), IsOk());
-    ASSERT_THAT(insert->Bind(2, Blob(device_bytes)), IsOk());
-    ASSERT_THAT(insert->Bind(3, id * kBackingInoPerId), IsOk());
-    ASSERT_THAT(insert->Bind(4, btime_s), IsOk());
-    ASSERT_THAT(insert->Bind(5, btime_ns), IsOk());
-    ASSERT_THAT(insert->ExecuteOnce(), IsOk());
-  };
-  add_inode(kZeroBtimeInode, 0, 0);
-  add_inode(kKnownBtimeInode, kBtimeSeconds, kBtimeNanoseconds);
-  add_inode(kHalfBtimeInode, 0, kBtimeNanoseconds);
-  auto add_stub = [&](int64_t id, std::string_view name_hex, int64_t btime_s,
-                      int64_t btime_ns) {
-    ASSERT_THAT(db_.Exec(absl::StrCat(
-                    "INSERT INTO dentries (parent, name, state, inode) "
-                    "VALUES (1, x'",
-                    name_hex, "', 'refused', NULL)")),
-                IsOk());
-    // Every other column distinct, to see that the rebuild keeps them.
-    ASSERT_THAT(db_.Exec(absl::StrCat(
-                    "INSERT INTO stubs VALUES (", id, ", 1, x'", name_hex,
-                    "', 7, 16877, 2, 3, 4, 5, 6, 7, 8, 11, 12, 13, 14, 15, "
-                    "16, ",
-                    btime_s, ", ", btime_ns, ")")),
-                IsOk());
-  };
-  add_stub(kZeroBtimeStub, "61", 0, 0);
-  add_stub(kKnownBtimeStub, "62", kStubBtimeSeconds, kStubBtimeNanoseconds);
-  add_stub(kHalfBtimeStub, "63", 0, kBtimeNanoseconds);
-
-  ASSERT_THAT(Migrate(db_, root), IsOk());
-  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
-
-  EXPECT_THAT(CountRows(db_,
-                        "inodes WHERE id = 7 AND btime_s IS NULL AND "
-                        "btime_ns IS NULL"),
-              IsOkAndHolds(1));
-  EXPECT_THAT(CountRows(db_,
-                        "inodes WHERE id = 8 AND btime_s = 1700000000 AND "
-                        "btime_ns = 5"),
-              IsOkAndHolds(1));
-  EXPECT_THAT(CountRows(db_,
-                        "inodes WHERE id = 9 AND btime_s = 0 AND "
-                        "btime_ns = 5"),
-              IsOkAndHolds(1));
-  // The root, which no writer had set, was NULL and still is.
-  EXPECT_THAT(CountRows(db_,
-                        "inodes WHERE id = 1 AND btime_s IS NULL AND "
-                        "btime_ns IS NULL"),
-              IsOkAndHolds(1));
-
-  EXPECT_THAT(CountRows(db_,
-                        "stubs WHERE id = -5 AND btime_s IS NULL AND "
-                        "btime_ns IS NULL"),
-              IsOkAndHolds(1));
-  EXPECT_THAT(CountRows(db_,
-                        "stubs WHERE id = -6 AND btime_s = 100 AND "
-                        "btime_ns = 200"),
-              IsOkAndHolds(1));
-  EXPECT_THAT(CountRows(db_,
-                        "stubs WHERE id = -7 AND btime_s = 0 AND "
-                        "btime_ns = 5"),
-              IsOkAndHolds(1));
-  EXPECT_THAT(CountRows(db_,
-                        "stubs WHERE parent = 1 AND fuse_gen = 7 AND "
-                        "mode = 16877 AND nlink = 2 AND uid = 3 AND gid = 4 "
-                        "AND rdev = 5 AND size = 6 AND blocks = 7 AND "
-                        "blksize = 8 AND atime_s = 11 AND atime_ns = 12 AND "
-                        "mtime_s = 13 AND mtime_ns = 14 AND ctime_s = 15 AND "
-                        "ctime_ns = 16"),
-              IsOkAndHolds(3));
-  // The rebuilt table takes an unknown birth time (the v6 columns were NOT
-  // NULL).
-  EXPECT_THAT(db_.Exec("INSERT INTO dentries (parent, name, state, inode) "
-                       "VALUES (1, x'64', 'refused', NULL)"),
-              IsOk());
-  EXPECT_THAT(db_.Exec("INSERT INTO stubs VALUES (-8, 1, x'64', 7, 16877, 2, "
-                       "0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 0, 0, NULL, NULL)"),
-              IsOk());
-
-  // And its triggers were made again with it: a stub goes with its refusal.
-  EXPECT_THAT(CountRows(db_,
-                        "sqlite_master WHERE type = 'trigger' AND name IN "
-                        "('dentries_unrefused', 'dentries_refused_deleted')"),
-              IsOkAndHolds(2));
-  ASSERT_THAT(db_.Exec("UPDATE dentries SET state = 'absent' "
-                       "WHERE name = x'61'"),
-              IsOk());
-  EXPECT_THAT(CountRows(db_, "stubs WHERE id = -5"), IsOkAndHolds(0));
-  ASSERT_THAT(db_.Exec("DELETE FROM dentries WHERE name = x'62'"), IsOk());
-  EXPECT_THAT(CountRows(db_, "stubs WHERE id = -6"), IsOkAndHolds(0));
-}
-
-// The upgrade runs in one transaction: a step that fails leaves the database
-// as it was, at version 6, with its zero birth time still 0,0 and its
-// triggers still there. Here the step's scratch table already exists.
-TEST_F(MigrateTest, AFailedV6UpgradeLeavesTheDatabaseAtV6) {
-  RootIdentity root = TestRoot();
-  ASSERT_THAT(Migrate(db_, root), IsOk());
-  ASSERT_THAT(DowngradeToV6(db_), IsOk());
-  ASSERT_THAT(db_.Exec("UPDATE inodes SET btime_s = 0, btime_ns = 0 "
-                       "WHERE id = 1"),
-              IsOk());
-  ASSERT_THAT(db_.Exec("CREATE TABLE stubs_v7 (x INTEGER)"), IsOk());
-
-  EXPECT_THAT(Migrate(db_, root), Not(IsOk()));
-
-  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(6));
-  EXPECT_THAT(CountRows(db_,
-                        "inodes WHERE id = 1 AND btime_s = 0 AND "
-                        "btime_ns = 0"),
-              IsOkAndHolds(1));
-  EXPECT_THAT(CountRows(db_,
-                        "sqlite_master WHERE type = 'trigger' AND name "
-                        "IN ('dentries_unrefused', "
-                        "'dentries_refused_deleted')"),
-              IsOkAndHolds(2));
-}
-
-// The same when the script succeeds and the version it wrote cannot be read
-// back: a trigger deletes the cache_state row as the version becomes 7.
-TEST_F(MigrateTest, AV6UpgradeWhoseVersionCannotBeReadLeavesTheDatabaseAtV6) {
-  RootIdentity root = TestRoot();
-  ASSERT_THAT(Migrate(db_, root), IsOk());
-  ASSERT_THAT(DowngradeToV6(db_), IsOk());
-  ASSERT_THAT(db_.ExecScript(R"sql(
-    CREATE TRIGGER drop_state AFTER UPDATE OF schema_version ON cache_state
-        WHEN NEW.schema_version = 7 BEGIN
-      DELETE FROM cache_state;
-    END;
-  )sql"),
-              IsOk());
-
-  EXPECT_THAT(Migrate(db_, root),
-              StatusIs(absl::StatusCode::kFailedPrecondition));
-
-  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(6));
+  EXPECT_FALSE(db_.Exec("INSERT INTO subvolumes VALUES (1, x'64', -5, 0, "
+                        "16877, 2, 0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 0, 0, 0, "
+                        "0)")
+                   .ok());
 }
 
 TEST_F(MigrateTest, WrongSchemaVersionFailsPrecondition) {
@@ -592,7 +254,10 @@ absl::Status DowngradeToV1(sqlite3::Connection &db, const DeviceId &device) {
   return stmt->ExecuteOnce();
 }
 
-TEST_F(MigrateTest, UpgradesV1ToCurrentKeepingRows) {
+// A v1 cache starts fresh: dcfs keeps no migrations before it ships (russ,
+// 2026-12-10, "We haven't shipped dcfs yet, so schema migrations are not yet
+// necessary."). Its tables are gone and the new one holds only the root.
+TEST_F(MigrateTest, AV1CacheStartsFresh) {
   RootIdentity root = TestRoot();
   ASSERT_THAT(Migrate(db_, root), IsOk());
   ASSERT_THAT(DowngradeToV1(db_, root.device_id), IsOk());
@@ -604,35 +269,93 @@ TEST_F(MigrateTest, UpgradesV1ToCurrentKeepingRows) {
                    "VALUES (7, ?, 70, 0, 12345)"));
   ASSERT_THAT(insert->Bind(1, Blob(device_bytes)), IsOk());
   ASSERT_THAT(insert->ExecuteOnce(), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      sqlite3::Statement * xattr,
-      db_.Prepared("INSERT INTO xattrs (inode, name, value) VALUES (7, ?, ?)"));
-  ASSERT_THAT(xattr->Bind(1, Blob("user.k")), IsOk());
-  ASSERT_THAT(xattr->Bind(2, Blob("v")), IsOk());
-  ASSERT_THAT(xattr->ExecuteOnce(), IsOk());
 
   ASSERT_THAT(Migrate(db_, root), IsOk());
 
   EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
   EXPECT_THAT(CountRows(db_, "sqlite_master WHERE name = 'meta'"),
               IsOkAndHolds(0));
-  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
-  EXPECT_THAT(GetBootId(db_), IsOkAndHolds(std::nullopt));
-  EXPECT_THAT(CountRows(db_, "inodes WHERE id = 7 AND fuse_gen = 12345"),
-              IsOkAndHolds(1));
+  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(1));
   EXPECT_THAT(CountRows(db_, "inodes WHERE id = 1 AND fuse_gen = 0"),
               IsOkAndHolds(1));
   EXPECT_THAT(GetSourceDeviceId(db_), IsOkAndHolds(root.device_id));
-  EXPECT_THAT(CountRows(db_, "dirty"), IsOkAndHolds(0));
-  // A v1 xattr row is a present one.
-  EXPECT_THAT(CountRows(db_,
-                        "xattrs WHERE inode = 7 AND state = 'present' "
-                        "AND value = CAST('v' AS BLOB)"),
-              IsOkAndHolds(1));
-
-  // And the upgraded database is now current: migrating again is a no-op.
+  // v1 kept no clean-shutdown flag or dirty set: a sync is owed.
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
   ASSERT_THAT(Migrate(db_, root), IsOk());
+  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(1));
+}
+
+// An older cache whose last run ended cleanly with no dirty row owes no
+// sync; one that ended cleanly but holds a dirty row does.
+TEST_F(MigrateTest, AFreshStartOwesASyncOnlyAfterAnUncleanRun) {
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(false));
+  auto older = [&] {
+    return db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                                 kSchemaVersion - 1, ", clean_shutdown = 1"));
+  };
+  ASSERT_THAT(older(), IsOk());
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(false));
+
+  ASSERT_THAT(older(), IsOk());
+  ASSERT_THAT(db_.Exec("INSERT INTO dirty (inode) VALUES (1)"), IsOk());
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
+  ASSERT_THAT(SetSyncOwed(db_, false), IsOk());
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(false));
+}
+
+// A cache of any version older than this build's starts fresh, whatever it
+// holds (rows that reference one another, a run that did not end cleanly),
+// for the source the new start names: its root is the only row.
+TEST_F(MigrateTest, AnOlderCacheStartsFresh) {
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  std::string device_bytes = TestRoot().device_id.Serialize();
+  ASSERT_OK_AND_ASSIGN(
+      sqlite3::Statement * insert,
+      db_.Prepared("INSERT INTO inodes "
+                   "(id, device_id, backing_ino, backing_gen, fuse_gen) "
+                   "VALUES (7, ?, 70, 0, 12345)"));
+  ASSERT_THAT(insert->Bind(1, Blob(device_bytes)), IsOk());
+  ASSERT_THAT(insert->ExecuteOnce(), IsOk());
+  ASSERT_THAT(
+      db_.ExecScript("INSERT INTO dentries VALUES (1, x'64', 'present', 7); "
+                     "INSERT INTO directories (inode) VALUES (7); "
+                     "INSERT INTO xattrs VALUES (7, x'6b', 'absent', NULL); "
+                     "INSERT INTO dirty (inode) VALUES (7); "
+                     "UPDATE cache_state SET clean_shutdown = 0;"),
+      IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                                    kSchemaVersion - 1)),
+              IsOk());
+  // chosen: another filesystem than TestRoot's: a btrfs whose root is the
+  // top-level subvolume's root directory (BTRFS_FIRST_FREE_OBJECTID).
+  constexpr uint8_t kOtherFill = 0xCD;
+  constexpr int64_t kBtrfsMagic = 0x9123683E;
+  constexpr uint64_t kBtrfsRootIno = 256;
+  RootIdentity other = {.device_id = TestDeviceId(kOtherFill),
+                        .fstype = kBtrfsMagic,
+                        .backing_ino = kBtrfsRootIno,
+                        .backing_gen = 0};
+
+  ASSERT_THAT(Migrate(db_, other), IsOk());
+
   EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
+  EXPECT_THAT(GetSourceDeviceId(db_), IsOkAndHolds(other.device_id));
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(true));
+  // Its last run did not end cleanly: the start syncs the backing once.
+  EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
+  EXPECT_THAT(
+      CountRows(db_, absl::StrCat("inodes WHERE id = 1 AND backing_ino = ",
+                                  kBtrfsRootIno)),
+      IsOkAndHolds(1));
+  EXPECT_THAT(CountRows(db_, "inodes"), IsOkAndHolds(1));
+  EXPECT_THAT(CountRows(db_, "dentries"), IsOkAndHolds(0));
+  EXPECT_THAT(CountRows(db_, "directories"), IsOkAndHolds(1));
+  EXPECT_THAT(CountRows(db_, "xattrs"), IsOkAndHolds(0));
+  EXPECT_THAT(CountRows(db_, "dirty"), IsOkAndHolds(0));
+  EXPECT_THAT(CountRows(db_, "filesystems"), IsOkAndHolds(1));
 }
 
 TEST_F(MigrateTest, OlderThanV1FailsPrecondition) {

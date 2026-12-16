@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// russ's layout under the clone of SOURCE, layout (b), the submount
+// russ's layouts under the clone of SOURCE
 // (docs/plan/notes/clone-of-source-plan-2026-12-15.md, section 3,
-// deployment_test): dcfs over a directory of vdb with vdc, another file
-// system, mounted below it, and the administrator's bind of vdc's mount over
-// the same relative path in the dcfs mount. dcfs serves the directory vdc
-// covers, read through its clone of SOURCE (backing::CloneSource); the bind
-// serves vdc itself, uncached, at no FUSE request; the rest stays cached.
-// Each case runs cold (a new database) and then warm (dcfs restarted over the
-// same database with vdc still mounted below SOURCE).
+// deployment_test). (b), the submount: dcfs over a directory of vdb with vdc,
+// another file system, mounted below it, and the administrator's bind of
+// vdc's mount over the same relative path in the dcfs mount; dcfs serves the
+// directory vdc covers, read through its clone of SOURCE
+// (backing::CloneSource). (a), the subvolume: dcfs over the whole btrfs, and
+// the bind of a subvolume over its stub in the dcfs mount. The bind serves
+// what is below it uncached, at no FUSE request; the rest stays cached. Each
+// case runs cold (a new database) and then warm (dcfs restarted over it).
 #include <fcntl.h>
+#include <linux/btrfs.h>
+#include <linux/magic.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 // include-cleaner looks for setenv in <stdlib.h>, not <cstdlib>.
 // NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
 #include <stdlib.h>
@@ -53,6 +57,7 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::Contains;
+using ::testing::Each;
 using ::testing::ElementsAre;
 using ::testing::Eq;
 using ::testing::HasSubstr;
@@ -71,19 +76,32 @@ constexpr std::string_view kSub = "sub";
 constexpr std::string_view kCoveredFile = "covered";
 constexpr std::string_view kCoveredContents = "the covered directory's own";
 
+// The subvolume of layout (a), below SOURCE and bound in the dcfs mount.
+constexpr std::string_view kSubvolume = "subvol";
+// A subvolume's nodeid is this plus its tree id (dcfs/subvolume.h).
+constexpr uint64_t kSubvolumeNodeidBase = uint64_t{1} << 63;
+
+// What is below SOURCE at `sub`, which the administrator binds.
+enum class UnderSource {
+  kSubmount,  // layout (b): vdc mounted over a directory
+  kSubvolume  // layout (a): a btrfs subvolume
+};
+
 // One case's places: SOURCE, the dcfs mount and its database, and the
 // counters file of the daemon running now.
 struct Layout {
-  std::string src;     // SOURCE, a directory of vdb
+  UnderSource below = UnderSource::kSubmount;
+  std::string src;     // SOURCE: a directory of vdb, or all of it for (a)
   std::string cached;  // the dcfs mount
   std::string db;
   std::string name;
+  std::string sub;  // the name below SOURCE the bind is made at
   std::string counters;
   int generation = 0;  // daemons started so far
 
-  std::string Below() const { return absl::StrCat(src, "/", kSub); }
-  std::string BindTarget() const { return absl::StrCat(cached, "/", kSub); }
-  // A file of vdc's, which only the bind shows.
+  std::string Below() const { return absl::StrCat(src, "/", sub); }
+  std::string BindTarget() const { return absl::StrCat(cached, "/", sub); }
+  // A file of vdc's or the subvolume's, which only the bind shows.
   std::string VdcFile() const { return absl::StrCat("vdc-", name); }
 };
 
@@ -91,6 +109,7 @@ struct Layout {
 absl::StatusOr<Layout> NewLayout(std::string_view name) {
   Layout l;
   l.name = std::string(name);
+  l.sub = std::string(kSub);
   l.src = absl::StrCat(TestTmp(), "/", name);
   l.cached = absl::StrCat("/mnt/", name, ".cached");
   l.db = absl::StrCat("/tmp/", name, "-cache/db");
@@ -104,6 +123,33 @@ absl::StatusOr<Layout> NewLayout(std::string_view name) {
   RETURN_IF_ERROR(Mkdir(l.Below()));
   RETURN_IF_ERROR(
       WriteFile(absl::StrCat(l.Below(), "/", kCoveredFile), kCoveredContents));
+  return l;
+}
+
+// Layout (a): SOURCE is the whole btrfs of vdb, holding files and the
+// subvolume kSubvolume with a file of its own
+// (fs/btrfs/ioctl.c:btrfs_ioctl_snap_create, create_subvol).
+absl::StatusOr<Layout> NewSubvolumeLayout(std::string_view name) {
+  Layout l;
+  l.below = UnderSource::kSubvolume;
+  l.name = std::string(name);
+  l.sub = std::string(kSubvolume);
+  l.src = TestTmp();
+  l.cached = absl::StrCat("/mnt/", name, ".cached");
+  l.db = absl::StrCat("/tmp/", name, "-cache/db");
+  RETURN_IF_ERROR(Mkdir(l.cached));
+  RETURN_IF_ERROR(
+      testonly::MakeDirectory(absl::StrCat("/tmp/", name, "-cache")));
+  RETURN_IF_ERROR(Mkdir(absl::StrCat(l.src, "/d")));
+  RETURN_IF_ERROR(WriteFile(absl::StrCat(l.src, "/f"), "data"));
+  RETURN_IF_ERROR(WriteFile(absl::StrCat(l.src, "/d/x"), "x"));
+  btrfs_ioctl_vol_args args = {};
+  kSubvolume.copy(args.name, sizeof(args.name) - 1);
+  ASSIGN_OR_RETURN(FileDescriptor top, backing::Openat(DirFd::Cwd(), l.src,
+                                                       O_RDONLY | O_DIRECTORY));
+  RETURN_IF_ERROR(backing::Ioctl(top, BTRFS_IOC_SUBVOL_CREATE, &args).status());
+  RETURN_IF_ERROR(
+      WriteFile(absl::StrCat(l.Below(), "/", l.VdcFile()), "in the subvolume"));
   return l;
 }
 
@@ -294,8 +340,22 @@ absl::Status Walk(const std::string &root) {
 }
 
 // dcfs serves `sub` as the directory vdc covers: its own file, none of vdc's,
-// which vdc's mount below SOURCE does show.
+// which vdc's mount below SOURCE does show. A subvolume is listed and stat'ed
+// as its stub, a directory of nodeid 2^63 + its tree id; nothing inside it is
+// asked for, so no refusal is logged.
 void ExpectCoveredServed(const Layout &l) {
+  if (l.below == UnderSource::kSubvolume) {
+    EXPECT_THAT(ExpectListed(l.cached, l.sub), IsOk());
+    ASSERT_OK_AND_ASSIGN(struct stat stub,
+                         backing::Fstatat(DirFd::Cwd(), l.BindTarget()));
+    EXPECT_TRUE(S_ISDIR(stub.st_mode));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                         backing::Openat(DirFd::Cwd(), l.Below(), O_RDONLY));
+    btrfs_ioctl_get_subvol_info_args info = {};
+    ASSERT_THAT(backing::Ioctl(root, BTRFS_IOC_GET_SUBVOL_INFO, &info), IsOk());
+    EXPECT_EQ(stub.st_ino, kSubvolumeNodeidBase + info.treeid);
+    return;
+  }
   ASSERT_THAT(ExpectListed(l.Below(), l.VdcFile()), IsOk())
       << "vdc is not mounted below SOURCE";
   EXPECT_THAT(testonly::ListDirectory(l.BindTarget()),
@@ -375,7 +435,15 @@ void RunPass(Layout &l, Submount submount) {
   ASSERT_THAT(backing::Umount2(l.BindTarget(), 0), IsOk());
   ASSERT_THAT(mount->Unmount(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
-  EXPECT_THAT(testonly::ErrorLines(log), IsEmpty());
+  if (l.below == UnderSource::kSubvolume) {
+    // Only the listing's refusal to cache the subvolume, never one of
+    // something asked of its stub.
+    EXPECT_THAT(
+        testonly::ErrorLines(log),
+        Each(HasSubstr(absl::StrCat("refusing to cache ", l.sub, " "))));
+  } else {
+    EXPECT_THAT(testonly::ErrorLines(log), IsEmpty());
+  }
   if (submount == Submount::kMountedOverCachedName) {
     ASSERT_THAT(backing::Umount2(l.Below(), 0), IsOk());
   }
@@ -407,6 +475,23 @@ TEST(DeploymentSubmountTest, MountedAfterStartOverACachedNameColdThenWarm) {
   ASSERT_OK_AND_ASSIGN(Layout l, NewLayout("after"));
   ASSERT_NO_FATAL_FAILURE(RunPass(l, Submount::kMountedOverCachedName));
   ASSERT_NO_FATAL_FAILURE(RunPass(l, Submount::kMountedOverCachedName));
+  ASSERT_NO_FATAL_FAILURE(ExpectCleanStart(l));
+}
+
+// Layout (a): dcfs over the whole btrfs, and the subvolume bound over its stub
+// in the dcfs mount, cold then warm. btrfs only.
+TEST(DeploymentSubvolumeTest, ColdThenWarm) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor disk,
+      backing::Openat(DirFd::Cwd(), TestTmp(), O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, backing::Fstatfs(disk));
+  if (std::cmp_not_equal(fs.f_type, BTRFS_SUPER_MAGIC)) {
+    GTEST_SKIP() << "vdb is not btrfs";
+  }
+  ASSERT_OK_AND_ASSIGN(Layout l, NewSubvolumeLayout("whole"));
+  // A subvolume is below SOURCE before dcfs starts, as an already mounted vdc.
+  ASSERT_NO_FATAL_FAILURE(RunPass(l, Submount::kAlreadyMounted));
+  ASSERT_NO_FATAL_FAILURE(RunPass(l, Submount::kAlreadyMounted));
   ASSERT_NO_FATAL_FAILURE(ExpectCleanStart(l));
 }
 

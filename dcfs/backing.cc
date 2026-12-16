@@ -13,10 +13,11 @@
 #define FUSE_USE_VERSION FUSE_MAKE_VERSION(3, 18)
 
 #include <fcntl.h>
+#include <linux/btrfs_tree.h>  // BTRFS_EMPTY_SUBVOL_DIR_OBJECTID
 #include <linux/capability.h>  // CAP_FSETID
 #include <linux/fs.h>          // FS_IOC_GETVERSION, FSLABEL_MAX
 #include <linux/limits.h>      // PATH_MAX, XATTR_*
-#include <linux/magic.h>       // PROC_SUPER_MAGIC
+#include <linux/magic.h>       // PROC_SUPER_MAGIC, BTRFS_SUPER_MAGIC
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
@@ -69,6 +70,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
+#include "dcfs/subvolume.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/time_convert.h"
 #include "fuse_lowlevel.h"
@@ -680,16 +682,16 @@ absl::Status RecordXattrs(Context &ctx, InodeId id, const ChildRecord &record) {
   return cache::MarkXattrsUnknown(ctx, id);
 }
 
-// Backing inode numbers at or above 2^63 are reserved (step 23.5): the
-// boundary stubs' nodeids are there (cache::kFirstStubNodeid), and from
-// Phase 14 on a nodeid is the backing inode number, so an object with such
-// a number could be confused with a stub. No supported filesystem hands
-// one out (ext4's are 32-bit, xfs's below 2^56, btrfs's objectids count up
-// from 256), so the object is refused, loudly, rather than served:
-// ENOTSUP for whatever operation reached it. `what` names the object in the
-// status, which the request's handler logs at ERROR (docs/style.md 1.7).
+// Backing inode numbers at or above 2^63 are reserved: the subvolume
+// stubs' nodeids are there (kSubvolumeNodeidBase), and from Phase 14 on a
+// nodeid is the backing inode number, so an object with such a number could
+// be confused with a stub. No supported filesystem hands one out (ext4's
+// are 32-bit, xfs's below 2^56, btrfs's objectids count up from 256), so the
+// object is refused, loudly, rather than served: ENOTSUP for whatever
+// operation reached it. `what` names the object in the status, which the
+// request's handler logs at ERROR (docs/style.md 1.7).
 absl::Status RefuseReservedIno(const struct statx &stx, std::string_view what) {
-  if (stx.stx_ino < cache::kFirstStubNodeid) return absl::OkStatus();
+  if (stx.stx_ino < kSubvolumeNodeidBase) return absl::OkStatus();
   return ProducedErrnoToStatus(
       ENOTSUP, absl::StrCat("Backing inode number ", stx.stx_ino, " of ", what,
                             " is at or above 2^63, the range reserved for "
@@ -758,17 +760,40 @@ void LogRefusedBoundary(InodeId dir, std::string_view name) {
   // left for later.
 }
 
+// A subvolume boundary a probe met: its root's statx (the stub's
+// attributes) and the stub's identity, or why it could not be had (a failed
+// BTRFS_IOC_GET_SUBVOL_INFO): the name is then left unknown.
+struct RefusedBoundary {
+  struct statx root{};
+  absl::StatusOr<BoundaryIdentity> identity;
+};
+
+// The identity of the stub served for the boundary open as `fd` (statx'd
+// into `stx`): on btrfs, inode 2 is a snapshot's placeholder of a nested
+// subvolume, with no subvolume of its own to ask (on the superblock's
+// st_dev, so IsBoundary takes it for one; kernel_facts_btrfs_subvol_test's
+// ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume); elsewhere inode 2
+// may be anything (ext4's root). A subvolume's is derived from its tree id
+// and uuid.
+absl::StatusOr<BoundaryIdentity> IdentifyBoundary(const FileDescriptor &fd,
+                                                  const struct statx &stx) {
+  if (stx.stx_ino == BTRFS_EMPTY_SUBVOL_DIR_OBJECTID) {
+    ASSIGN_OR_RETURN(struct statfs fs, Fstatfs(fd));
+    if (std::cmp_equal(fs.f_type, BTRFS_SUPER_MAGIC)) return Placeholder{};
+  }
+  ASSIGN_OR_RETURN(SubvolumeInfo info, GetSubvolumeInfo(fd));
+  return DeriveSubvolumeIdentity(info);
+}
+
 // Reads everything the cache stores about child `name` of `dir_fd`
 // (InodeId `dir`). nullopt if the child vanished before it could be opened
 // (ENOENT racing the listing) or if it is a subvolume boundary
-// (IsBoundary): amendment 12 refuses to cache across a boundary,
-// so it is neither registered as a filesystem nor cached as a normal child,
-// and this returns nullopt for it too -- exactly as for a vanished child.
-// `refused` tells the two apart (set, to the boundary root's statx, only
-// for a boundary) so the caller (PopulateDirectory, ResolveName) can
-// persist the refusal and its stub instead of just dropping the name: see
-// cache::SetRefused and this file's top comment on why it must never be
-// cached as a plain negative entry.
+// (IsBoundary), which is not cached as a normal child: `refused` tells the
+// two apart (set only for a boundary, to its root and identity) so the
+// caller (PopulateDirectory, ResolveName) can persist the refusal and its
+// stub instead of just dropping the name: see cache::SetRefused and this
+// file's top comment on why it must never be cached as a plain negative
+// entry.
 //
 // `on_read` is called with what the probe read as soon as it is known (after
 // the openat and statx, before anything else): the read point a protocol
@@ -776,7 +801,7 @@ void LogRefusedBoundary(InodeId dir, std::string_view name) {
 absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
     const FileDescriptor &dir_fd, const struct statx &dir_stx,
     const DeviceId &dir_device, InodeId dir, std::string_view name,
-    std::optional<struct statx> &refused,
+    std::optional<RefusedBoundary> &refused,
     absl::FunctionRef<void(const events::Probe &)> on_read) {
   refused.reset();
   // Everything below reads through this one fd, so all of it describes the
@@ -796,7 +821,8 @@ absl::StatusOr<std::optional<ChildRecord>> ProbeChild(
                    Statx(*child, "", AT_EMPTY_PATH, kAttrMask));
 
   if (IsBoundary(dir_stx, stx)) {
-    refused = stx;
+    refused =
+        RefusedBoundary{.root = stx, .identity = IdentifyBoundary(*child, stx)};
     LogRefusedBoundary(dir, name);
     on_read({.kind = events::Probe::Kind::kRefused});
     return std::nullopt;
@@ -2053,15 +2079,17 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
   ASSIGN_OR_RETURN(std::vector<std::string> names, ReadDirNames(ctx, dir_fd));
 
   // A child left out of `children` below is either a vanished dirent
-  // (raced ENOENT), dropped entirely, or a refused mount/subvolume boundary
-  // (see ProbeChild), collected into `refused_names` instead so phase B can
+  // (raced ENOENT), dropped entirely, or a refused subvolume boundary (see
+  // ProbeChild), collected into `refused_names` instead so phase B can
   // persist the refusal (cache::SetRefused) rather than just dropping the
   // name -- see this file's top comment on why a refused name must never be
   // cached as a plain negative entry.
   std::vector<ChildRecord> children;
-  // Each refused name with its boundary root's statx (the stub's
-  // attributes).
-  std::vector<std::pair<std::string, struct statx>> refused_names;
+  // Each refused name with its boundary, and each whose subvolume could not
+  // be identified: left unknown, the rest of the listing served.
+  std::vector<std::pair<std::string, RefusedBoundary>> refused_names;
+  std::vector<std::string> unidentified;
+  absl::Status why_unidentified = absl::OkStatus();  // the first, if any
   children.reserve(names.size());
   for (size_t i = 0; i < names.size(); ++i) {
     // Between probe batches (formal/dcfs.tla's Interrupt at PD_commit):
@@ -2071,15 +2099,21 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
           CheckInterrupted(ctx, InterruptionPoint("a directory's probes")));
     }
     const std::string &name = names[i];
-    std::optional<struct statx> refused;
+    std::optional<RefusedBoundary> refused;
     BackingCall(ctx, "ProbeChild");
     ASSIGN_OR_RETURN(std::optional<ChildRecord> child,
                      ProbeChild(dir_fd, dir_stx, dir_attr.device, dir, name,
                                 refused, [](const events::Probe &) {}));
     if (child.has_value()) {
       children.push_back(*std::move(child));
+    } else if (refused.has_value() && !refused->identity.ok()) {
+      LOG(ERROR) << "leaving " << EscapeBytes(name) << " in directory " << dir
+                 << " unknown, and its listing incomplete: "
+                 << refused->identity.status();
+      why_unidentified.Update(refused->identity.status());
+      unidentified.push_back(name);
     } else if (refused.has_value()) {
-      refused_names.emplace_back(name, *refused);
+      refused_names.emplace_back(name, *std::move(refused));
     }
   }
   VLOG(1) << "populating directory " << dir << ": " << children.size()
@@ -2093,7 +2127,12 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
         for (const ChildRecord &child : children) {
           each(child.name, ProbeOf(child.stx));
         }
-        for (const auto &[name, root] : refused_names) {
+        for (const auto &[name, boundary] : refused_names) {
+          each(name, {.kind = events::Probe::Kind::kRefused});
+        }
+        // Not cached as a child, as a refused one: the trace recorder cuts
+        // a listing with either (dcfs.tla has no boundaries).
+        for (const std::string &name : unidentified) {
           each(name, {.kind = events::Probe::Kind::kRefused});
         }
       });
@@ -2106,14 +2145,14 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
   // for that child. Child rows are upserted regardless (their identity is
   // what the caller's reply needs; attributes that may be stale are left
   // unknown).
-  Populated result;
+  Populated result{.unidentified = why_unidentified};
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
     ASSIGN_OR_RETURN(int64_t epoch_now, cache::DirEpoch(ctx, dir));
     const bool dir_ok =
         cache::CanFill(ctx, snapshot, dir) && epoch_now == dir_epoch;
     std::optional<bool> dir_marked;  // Read by the first insert, if any.
     std::vector<std::string> seen;
-    seen.reserve(children.size() + refused_names.size());
+    seen.reserve(children.size() + refused_names.size() + unidentified.size());
     for (const ChildRecord &child : children) {
       ASSIGN_OR_RETURN(InodeId id, RecordChild(ctx, snapshot, dir, child,
                                                dir_ok, dir_marked));
@@ -2121,15 +2160,23 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
           .kind = cache::LookupResult::Kind::kFound, .id = id};
       seen.push_back(child.name);
     }
-    for (const auto &[name, root] : refused_names) {
-      // The stub's nodeid is recorded with the refusal; one that could not
-      // be recorded has none (id 0: see LookupOrPopulate).
+    for (const auto &[name, boundary] : refused_names) {
+      // The stub's row is recorded with the refusal; one that could not be
+      // recorded has none to serve (id 0: see LookupOrPopulate).
       InodeId stub = 0;
       if (dir_ok) {
-        ASSIGN_OR_RETURN(stub, cache::SetRefused(ctx, dir, name, root));
+        ASSIGN_OR_RETURN(stub, cache::SetRefused(ctx, dir, name, boundary.root,
+                                                 *boundary.identity));
       }
       result.entries[name] = cache::LookupResult{
           .kind = cache::LookupResult::Kind::kRefused, .id = stub};
+      seen.push_back(name);
+    }
+    // Named, so never absent, recorded or not (LookupOrPopulate resolves
+    // such a name alone).
+    for (const std::string &name : unidentified) {
+      result.entries[name] = cache::LookupResult{
+          .kind = cache::LookupResult::Kind::kUnknown, .id = 0};
       seen.push_back(name);
     }
     if (!dir_ok) {
@@ -2139,6 +2186,11 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
       return absl::OkStatus();
     }
     RETURN_IF_ERROR(cache::PruneDentriesNotIn(ctx, dir, seen));
+    // An unknown name keeps the listing from being complete
+    // (cache::IsDirComplete), and a lookup of it resolves it alone.
+    if (!unidentified.empty()) {
+      RETURN_IF_ERROR(cache::MarkUnknown(ctx, dir, unidentified));
+    }
     RETURN_IF_ERROR(cache::MarkDirComplete(ctx, dir, true));
     result.cached = true;
     return absl::OkStatus();
@@ -2151,7 +2203,7 @@ absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir) {
 namespace {
 
 // A refused boundary is served as its stub, which needs the stub's
-// recorded nodeid: a listing or probe that could not record its result (a
+// recorded row: a listing or probe that could not record its result (a
 // mutation of the directory overlapped it, which only coroutines make
 // possible) has none to give. EAGAIN then, as for a listing that keeps
 // being invalidated (TODO(coroutines): wait for the mutation instead).
@@ -2238,15 +2290,18 @@ absl::StatusOr<cache::LookupResult> LookupOrPopulate(Context &ctx,
         return cache::LookupResult{.kind = cache::LookupResult::Kind::kNegative,
                                    .id = 0};
       }
-      return WithStub(it->second, parent, name);
+      result = it->second;
+    } else {
+      // A recorded listing names every child, and makes every other name
+      // absent.
+      ASSIGN_OR_RETURN(result, cache::Lookup(ctx, parent, name));
     }
-    ASSIGN_OR_RETURN(result, cache::Lookup(ctx, parent, name));
-    // A recorded listing names every child, and makes every other name
-    // absent.
-    RET_CHECK_NE(result.kind, cache::LookupResult::Kind::kUnknown)
-        << "name " << EscapeBytes(name) << " of directory " << parent
-        << " still unknown after its listing was recorded";
-    return result;
+    // But a subvolume it could not identify, which it left unknown: resolved
+    // alone, which answers why.
+    if (result.kind == cache::LookupResult::Kind::kUnknown) {
+      ASSIGN_OR_RETURN(result, ResolveName(ctx, parent, name));
+    }
+    return WithStub(result, parent, name);
   }();
   // Model: the answer the request's reply carries.
   if (answer.ok()) {
@@ -2344,7 +2399,7 @@ absl::StatusOr<cache::LookupResult> ResolveName(Context &ctx, InodeId parent,
   ASSIGN_OR_RETURN(struct statx dir_stx,
                    Statx(dir_fd, "", AT_EMPTY_PATH, kDeviceMask));
   ASSIGN_OR_RETURN(cache::CachedAttr dir_attr, cache::GetAttr(ctx, parent));
-  std::optional<struct statx> refused;
+  std::optional<RefusedBoundary> refused;
   BackingCall(ctx, "ProbeChild");
   ASSIGN_OR_RETURN(std::optional<ChildRecord> child,
                    ProbeChild(dir_fd, dir_stx, dir_attr.device, parent, name,
@@ -2366,9 +2421,14 @@ absl::StatusOr<cache::LookupResult> ResolveName(Context &ctx, InodeId parent,
                                                dir_ok, parent_marked));
       result = {cache::LookupResult::Kind::kFound, id};
     } else if (refused.has_value()) {
+      // A subvolume that could not be identified is the lookup's error, and
+      // its name stays unknown.
+      RETURN_IF_ERROR(refused->identity.status());
       InodeId stub = 0;  // None unless recorded (see LookupOrPopulate).
       if (dir_ok) {
-        ASSIGN_OR_RETURN(stub, cache::SetRefused(ctx, parent, name, *refused));
+        ASSIGN_OR_RETURN(stub,
+                         cache::SetRefused(ctx, parent, name, refused->root,
+                                           *refused->identity));
       }
       result = {cache::LookupResult::Kind::kRefused, stub};
     } else {
@@ -2994,6 +3054,18 @@ absl::Status SyncfsMadeDurable(Context &ctx, const FileDescriptor &fd) {
   return absl::OkStatus();
 }
 
+// syncfs(2) of every backing filesystem (every fd in ctx.mounts), each
+// checked to have made it durable (SyncfsMadeDurable): a sync point's, and
+// the one a fresh start owes (SyncIfOwed).
+absl::Status SyncEveryBacking(Context &ctx) {
+  for (const FileDescriptor *fd : ctx.mounts.Fds()) {
+    BackingCall(ctx, "syncfs");
+    RETURN_IF_ERROR(Syncfs(*fd));
+    RETURN_IF_ERROR(SyncfsMadeDurable(ctx, *fd));
+  }
+  return absl::OkStatus();
+}
+
 }  // namespace
 
 absl::Status SyncBacking(Context &ctx) {
@@ -3009,11 +3081,7 @@ absl::Status SyncBacking(Context &ctx) {
     // Model: the sync request's first step (S1From), or StopSync.
     ctx.events->SyncSnapshotTaken(ctx);
     ctx.events->SyncfsStarting(ctx);
-    for (const FileDescriptor *fd : ctx.mounts.Fds()) {
-      BackingCall(ctx, "syncfs");
-      RETURN_IF_ERROR(Syncfs(*fd));
-      RETURN_IF_ERROR(SyncfsMadeDurable(ctx, *fd));
-    }
+    RETURN_IF_ERROR(SyncEveryBacking(ctx));
     ctx.events->SyncfsDone(ctx);
     // Open for writing now. (Open at all now, step 23.8: ClearDirty reads
     // Context::open_files itself, keeping such rows as atime-only.)
@@ -3165,10 +3233,31 @@ absl::StatusOr<std::vector<InodeId>> StartRun(Context &ctx,
   return std::vector<InodeId>{};
 }
 
+namespace {
+
+// The sync a fresh start owes (cache_state.sync_owed, set by Migrate over an
+// older cache whose last run did not end cleanly): one syncfs of each
+// backing filesystem, checked as a sync point's (SyncEveryBacking), before
+// anything is served from what the backing now holds, then the debt cleared
+// durably. A failure fails the start and leaves the debt for the next.
+absl::Status SyncIfOwed(Context &ctx) {
+  ASSIGN_OR_RETURN(bool owed, GetSyncOwed(ctx.db));
+  if (!owed) return absl::OkStatus();
+  RETURN_IF_ERROR(SyncEveryBacking(ctx)) << "the sync a fresh start owes";
+  RETURN_IF_ERROR(ctx.db.Transaction([&] { return SetSyncOwed(ctx.db, false); },
+                                     sqlite3::Durability::kSync));
+  LOG(INFO) << "startup: synced the backing once, for the older cache this "
+               "one replaced, whose last run did not end cleanly";
+  return absl::OkStatus();
+}
+
+}  // namespace
+
 absl::Status Startup(Context &ctx, FileDescriptor source_fd,
                      std::string_view boot_id) {
   ASSIGN_OR_RETURN(std::vector<InodeId> recovered, StartRun(ctx, boot_id));
   RETURN_IF_ERROR(InitRoot(ctx, std::move(source_fd)));
+  RETURN_IF_ERROR(SyncIfOwed(ctx));
   RETURN_IF_ERROR(StartupPurge(ctx));
   ProbeRecoveredRows(ctx, recovered);
   // After the probe: the start-up's full check sees the state the first

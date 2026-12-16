@@ -13,6 +13,7 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
+#include <tuple>
 
 #include "absl/algorithm/container.h"
 #include "absl/status/status.h"
@@ -24,6 +25,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
+#include "dcfs/subvolume.h"
 
 namespace dcfs {
 
@@ -184,6 +186,16 @@ absl::StatusOr<DeviceId> GetDeviceId(const FileDescriptor &fd) {
 
   absl::c_copy(fsuuid.uuid, id.uuid.begin());
   return id;
+}
+
+absl::StatusOr<SubvolumeInfo> GetSubvolumeInfo(const FileDescriptor &fd) {
+  struct btrfs_ioctl_get_subvol_info_args args{};
+  RETURN_IF_ERROR(IoctlAllowingOPath(fd, BTRFS_IOC_GET_SUBVOL_INFO, &args))
+      << "BTRFS_IOC_GET_SUBVOL_INFO";
+  SubvolumeInfo info{.tree_id = args.treeid};
+  static_assert(sizeof(args.uuid) == std::tuple_size_v<decltype(info.uuid)>);
+  absl::c_copy(args.uuid, info.uuid.begin());
+  return info;
 }
 
 }  // namespace dcfs

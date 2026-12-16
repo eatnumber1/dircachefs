@@ -528,9 +528,13 @@ inline constexpr size_t kProbesPerInterruptionPoint = 16;
 struct Populated {
   // Whether `dir`'s listing was recorded (and `dir` is now complete).
   bool cached = false;
-  // Every name listed: kFound with the child's row, or kRefused with its
-  // stub (id 0 if the listing was not recorded: no stub was).
+  // Every name listed: kFound with the child's row, kRefused with its stub
+  // (id 0 if the listing was not recorded: no stub was), or kUnknown for a
+  // subvolume that could not be identified.
   absl::flat_hash_map<std::string, cache::LookupResult> entries;
+  // Why the first such subvolume could not be identified (OK if none was):
+  // the listing is not complete, and this is why it cannot be served.
+  absl::Status unidentified;
 };
 absl::StatusOr<Populated> PopulateDirectory(Context &ctx, InodeId dir);
 
@@ -842,7 +846,8 @@ absl::StatusOr<std::vector<InodeId>> StartRun(Context &ctx,
                                               std::string_view boot_id);
 
 // The whole start, after Migrate(), in the one order main.cc and the tests
-// use: StartRun, InitRoot(source_fd), StartupPurge, then the probe of the
+// use: StartRun, InitRoot(source_fd), the sync a fresh start owes
+// (cache_state.sync_owed), StartupPurge, then the probe of the
 // rows StartRun recovered (by handle: the mount fds must exist), which
 // deletes those whose object is gone or has no link left (a removal a
 // crash cut between its syscall and its phase 3; step 12.4b).

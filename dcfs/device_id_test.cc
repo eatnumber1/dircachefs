@@ -2,6 +2,7 @@
 #include "dcfs/device_id.h"
 
 #include <fcntl.h>
+#include <linux/btrfs.h>
 
 #include <array>
 #include <cerrno>
@@ -9,6 +10,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <string>
+#include <string_view>
 
 #include "absl/hash/hash.h"
 #include "absl/status/status.h"
@@ -17,6 +19,9 @@
 #include "absl/status/statusor.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/status.h"
+#include "dcfs/subvolume.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -176,6 +181,47 @@ TEST(DeviceIdTest, GetDeviceIdBtrfsUsesFsInfoFallback) {
   EXPECT_EQ(*id, *id2);
 
   EXPECT_THAT(backing::Umount2(mnt, 0), IsOk());
+}
+
+// GetSubvolumeInfo names the subvolume an inode is in: the top-level one
+// (tree id 5, BTRFS_FS_TREE_OBJECTID) at the mount's root, and a subvolume
+// made in it, through an O_PATH descriptor of its root, its own tree id
+// (from 256, BTRFS_FIRST_FREE_OBJECTID) and a uuid btrfs drew for it.
+TEST(DeviceIdTest, GetSubvolumeInfoNamesTheTreeAndUuid) {
+  std::string mnt = ::testing::TempDir() + "btrfs_subvol";
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), mnt, 0755), IsOk());
+  ASSERT_THAT(backing::Mount("/dev/vdc", mnt, "btrfs", 0, nullptr), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor top,
+      backing::Openat(DirFd::Cwd(), mnt, O_RDONLY | O_DIRECTORY));
+  struct btrfs_ioctl_vol_args args = {};
+  std::string_view("sv").copy(args.name, sizeof(args.name) - 1);
+  ASSERT_THAT(backing::Ioctl(top, BTRFS_IOC_SUBVOL_CREATE, &args), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(SubvolumeInfo at_top, GetSubvolumeInfo(top));
+  EXPECT_EQ(at_top.tree_id, 5u);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor sv,
+                       backing::Openat(top, "sv", O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(SubvolumeInfo info, GetSubvolumeInfo(sv));
+  EXPECT_GE(info.tree_id, 256u);
+  EXPECT_NE(info.uuid, kZeroUuid);
+  EXPECT_NE(info.uuid, at_top.uuid);
+  ASSERT_OK_AND_ASSIGN(SubvolumeInfo again, GetSubvolumeInfo(sv));
+  EXPECT_EQ(again.tree_id, info.tree_id);
+  EXPECT_EQ(again.uuid, info.uuid);
+
+  sv = FileDescriptor();
+  EXPECT_THAT(backing::Ioctl(top, BTRFS_IOC_SNAP_DESTROY, &args), IsOk());
+  top = FileDescriptor();
+  EXPECT_THAT(backing::Umount2(mnt, 0), IsOk());
+}
+
+// On another filesystem there is no subvolume: the ioctl's ENOTTY.
+TEST(DeviceIdTest, GetSubvolumeInfoOffBtrfsIsEnotty) {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd,
+      backing::Openat(DirFd::Cwd(), ::testing::TempDir(), O_PATH));
+  EXPECT_EQ(StatusToErrno(GetSubvolumeInfo(fd).status()), ENOTTY);
 }
 
 // Asserts the *current* pre-FS_IOC_GETFSUUID-support OpenZFS behavior.

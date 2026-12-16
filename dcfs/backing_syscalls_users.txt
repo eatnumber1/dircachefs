@@ -26,6 +26,7 @@
 
 # testonly code and benchmark driver (trace file, invariant-violation console line, fault wraps, test fixtures)
 //dcfs/testonly:backing_fixture
+//dcfs:backing_boundary_test_bin
 //dcfs/testonly:checking_observers
 //dcfs/testonly:cost_counter
 //dcfs/testonly:files
@@ -162,6 +163,7 @@
 //dcfs:sqlite_durable_test_bin
 //dcfs:absolute_paths_test_bin
 //dcfs:session_loop_test_bin
+//test/qemu:subvolume_test_bin
 //dcfs:startup_channel_test_bin
 //dcfs:syscalls_process_test_bin
 //dcfs:syscalls_signals_test_bin

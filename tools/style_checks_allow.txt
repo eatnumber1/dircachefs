@@ -96,11 +96,10 @@ dcfs/backing_test.cc|AddFakeMount|cppcoreguidelines-avoid-magic-numbers|7
 dcfs/backing_test.cc|DbPath|concurrency-mt-unsafe|1
 dcfs/backing_test.cc|OtherDevice|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/backing_test.cc|SetUp|cppcoreguidelines-avoid-magic-numbers|2
-dcfs/backing_test.cc|TEST_F|status_uninitialized|3
 dcfs/backing_test.cc|TEST|capturing_mutating_lambda|1
 dcfs/backing_test.cc|TEST|const_local_value|1
 dcfs/backing_test.cc|TEST_F|bugprone-unchecked-optional-access|2
-dcfs/backing_test.cc|TEST_F|const_local_value|17
+dcfs/backing_test.cc|TEST_F|const_local_value|16
 dcfs/backing_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|12
 dcfs/backing_test.cc|TEST_F|misc-include-cleaner|1
 dcfs/backing_test.cc|WaitForNextTimestamp|cppcoreguidelines-avoid-magic-numbers|1
@@ -365,8 +364,7 @@ dcfs/metadata_cache.cc|Readlink|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|RecoverDirty|capturing_mutating_lambda|2
 dcfs/metadata_cache.cc|RecoverDirty|const_local_value|1
 dcfs/metadata_cache.cc|ReinstateInode|const_local_value|1
-dcfs/metadata_cache.cc|SetRefused|capturing_mutating_lambda|3
-dcfs/metadata_cache.cc|SetRefused|const_local_value|1
+dcfs/metadata_cache.cc|SetRefused|capturing_mutating_lambda|1
 dcfs/metadata_cache.cc|TouchAtime|bugprone-implicit-widening-of-multiplication-result|1
 dcfs/metadata_cache.cc|TouchAtime|capturing_mutating_lambda|2
 dcfs/metadata_cache.cc|TouchAtime|const_local_value|1
@@ -376,7 +374,7 @@ dcfs/metadata_cache.cc|UpsertInode|const_local_value|2
 dcfs/metadata_cache.cc|UpsertRoot|const_local_value|1
 dcfs/metadata_cache.cc|XattrsComplete|capturing_mutating_lambda|1
 dcfs/metadata_cache.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/metadata_cache_test.cc|<file scope>|misc-unused-using-decls|2
+dcfs/metadata_cache_test.cc|<file scope>|misc-unused-using-decls|1
 dcfs/metadata_cache_test.cc|Make|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/metadata_cache_test.cc|Stx|cppcoreguidelines-avoid-magic-numbers|10
 dcfs/metadata_cache_test.cc|TEST_F|capturing_mutating_lambda|10
@@ -545,10 +543,6 @@ dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckInode|status_uninitial
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckRemoved|readability-convert-member-functions-to-static|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckRequestBegin|misc-unused-parameters|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckRequestEnd|misc-unused-parameters|1
-dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckStub|capturing_mutating_lambda|1
-dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckStub|const_local_value|1
-dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckStub|readability-convert-member-functions-to-static|1
-dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckStub|status_uninitialized|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::Fail|const_local_value|2
 dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|const_local_value|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|misc-unused-parameters|1

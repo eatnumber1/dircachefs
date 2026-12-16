@@ -8,7 +8,7 @@
 (***************************************************************************)
 EXTENDS ident, TLC
 
-CONSTANTS o1, o2, o3, o4, s1, s2, s3, s4, s5, r1, a, b
+CONSTANTS o1, o2, o3, o4, s1, s2, s3, s4, s5, p1, p2, r1, a, b
 
 \* The directory at the start: a and b name o1 and o2; o3 is not created
 \* yet, and gets o1's inode number (a recycling) once o1 is freed.
@@ -20,8 +20,10 @@ MCInitBName == (a :> o1) @@ (b :> o2)
 \* subvolumes' generations below may collide.
 MCInoOf == (o1 :> 1) @@ (o2 :> 2) @@ (o3 :> 1) @@ (o4 :> 1) @@ (s1 :> 0)
            @@ (s2 :> 0) @@ (s3 :> 0) @@ (s4 :> 0) @@ (s5 :> 0)
+           @@ (p1 :> 0) @@ (p2 :> 0)
 MCGenOf == (o1 :> 1) @@ (o2 :> 2) @@ (o3 :> 3) @@ (o4 :> 1) @@ (s1 :> 4)
            @@ (s2 :> 4) @@ (s3 :> 5) @@ (s4 :> 6) @@ (s5 :> 7)
+           @@ (p1 :> 0) @@ (p2 :> 0)
 \* No other backing; the other backing (o4 at a).
 MCNoSwap == (a :> None) @@ (b :> None)
 MCSwapBName == (a :> o4) @@ (b :> None)
@@ -59,6 +61,15 @@ MCInitBNameEmpty == (a :> None) @@ (b :> None)
 \* s2 beside SOURCE (outside it), s4 nested in s1.
 MCSrcParent == [s \in Subvols |-> "src"]
 MCDecodeParent == (s1 :> "src") @@ (s2 :> "out") @@ (s4 :> s1)
+\* Two snapshot placeholders of nested subvolumes (the plan's B9), p1 at a
+\* and p2 at b: no tree id or uuid; GenOf 0 is unused (their generation is
+\* their row's).
+MCInitBNamePlaceholders == (a :> p1) @@ (b :> p2)
+\* p1 at a, and at b s1 on a tree id from PlaceBase - SubBase (4, with
+\* PlaceBase 12) up but below SubBase: refused, or its nodeid 13 would be a
+\* placeholder's.
+MCInitBNamePlaceSubvol == (a :> p1) @@ (b :> s1)
+MCTreeOfHigh == [MCTreeOf EXCEPT ![s1] = 5]
 \* The host's mounts: none, or r1 on the directory at a.
 MCNoMounts == (a :> None) @@ (b :> None)
 MCMountAtA == (a :> r1) @@ (b :> None)

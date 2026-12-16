@@ -59,10 +59,10 @@
 //   no-transaction-at-request-end  as above, once the request is over.
 //   tri-state  an inode's attributes recorded as current have every column
 //       and a link count above 0 (backing::WriteAttrs keeps nlink 0
-//       unknown); a refused dentry has its stub row, and a stub row's
-//       dentry is refused or unknown (schema v5: a stub outlives its
-//       refusal while the name is unknown; recording it present or absent
-//       deletes the stub).
+//       unknown); a refused dentry has its subvolume row, and a subvolume
+//       row's dentry is refused or unknown (the row outlives its refusal
+//       while the name is unknown; recording it present or absent deletes
+//       the row).
 //   identity  only the root has FUSE generation 0.
 //   dirty-set  as above; an inode in Context::dirty.durable has its dirty
 //       row (phase 1's fast path skips the insert for those); if
@@ -275,8 +275,6 @@ class InvariantChecker final : public ProtocolEvents {
   // to `interest`.
   absl::Status CheckDentry(Context &ctx, int64_t rowid,
                            absl::flat_hash_set<InodeId> &interest);
-  // The stub `id`, if it still exists: its dentry is refused or unknown.
-  absl::Status CheckStub(Context &ctx, int64_t id);
   // CheckAll; `destroyed`: after DirCacheFS::Destroy, which empties
   // written_ by design (an inode still open for writing then is not in
   // it).
@@ -348,11 +346,11 @@ class InvariantChecker final : public ProtocolEvents {
   // mutations in flight. A run starts with none (CheckRunStarting).
   absl::flat_hash_map<InodeId, Entries> entries_;
   std::vector<InFlight> in_flight_;
-  // The rows changed since the last check, by table (rowids; an inode's,
-  // a stub's and a dirty row's rowid is its id).
+  // The rows changed since the last check, by table (rowids; an inode's
+  // and a dirty row's rowid is its id).
   absl::flat_hash_set<int64_t> inodes_;
   absl::flat_hash_set<int64_t> dentries_;
-  absl::flat_hash_set<int64_t> stubs_;
+  absl::flat_hash_set<int64_t> subvolumes_;
   absl::flat_hash_set<int64_t> dirty_;
   absl::flat_hash_set<int64_t> xattrs_;
   absl::flat_hash_set<int64_t> directories_;

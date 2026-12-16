@@ -117,6 +117,39 @@ absl::Status Violation(std::string_view invariant, const Args &...what) {
          << absl::StrCat(invariant, ": ", what...);
 }
 
+// The subvolume row `rowid`, if it still exists: its dentry is refused or
+// unknown, and its birth time both NULL or both set.
+absl::Status CheckSubvolume(Context &ctx, int64_t rowid) {
+  ASSIGN_OR_RETURN(
+      sqlite3::Statement * stmt,
+      ctx.db.Prepared(
+          kCheckerSql +
+          FixedString("SELECT s.id, s.name, d.state, s.parent, "
+                      "((s.btime_s IS NULL) != (s.btime_ns IS NULL)) "
+                      "FROM subvolumes AS s "
+                      "LEFT JOIN dentries AS d ON d.parent = s.parent AND "
+                      "d.name = s.name WHERE s.rowid = ?")));
+  RETURN_IF_ERROR(stmt->Bind(1, rowid));
+  // The columns, in the order selected.
+  enum Column : int { kId, kName, kState, kParent, kHalfBtimeSet };
+  return stmt->ForEachRow([](sqlite3::Statement &row) -> absl::Status {
+    std::optional<std::string> state =
+        row.Column<std::optional<std::string>>(kState);
+    auto nodeid = static_cast<uint64_t>(row.Column<int64_t>(kId));
+    if (row.Column<bool>(kHalfBtimeSet)) {
+      return Violation(kTriState, "stub ", nodeid,
+                       ": btime_s and btime_ns are not both NULL or both set");
+    }
+    if (state != "refused" && state != "unknown") {
+      return Violation(kTriState, "stub ", nodeid, " of dentry \"",
+                       EscapeBytes(row.Column<std::string>(kName)),
+                       "\" of inode ", row.Column<int64_t>(kParent),
+                       " whose dentry is ", state.value_or("missing"));
+    }
+    return absl::OkStatus();
+  });
+}
+
 absl::StatusOr<bool> HasDirtyRow(Context &ctx, InodeId id) {
   ASSIGN_OR_RETURN(
       sqlite3::Statement * stmt,
@@ -305,8 +338,8 @@ void InvariantChecker::OnUpdate(void *self, int op, const char *db,
     checker->inodes_.insert(rowid);
   } else if (name == "dentries") {
     checker->dentries_.insert(rowid);
-  } else if (name == "stubs") {
-    checker->stubs_.insert(rowid);
+  } else if (name == "subvolumes") {
+    checker->subvolumes_.insert(rowid);
   } else if (name == "dirty") {
     checker->dirty_.insert(rowid);
   } else if (name == "xattrs") {
@@ -672,7 +705,7 @@ absl::Status InvariantChecker::CheckChanged(Context &ctx,
   // a violation must not leave rows behind for the next check either.
   absl::flat_hash_set<int64_t> inodes = std::exchange(inodes_, {});
   absl::flat_hash_set<int64_t> dentries = std::exchange(dentries_, {});
-  absl::flat_hash_set<int64_t> stubs = std::exchange(stubs_, {});
+  absl::flat_hash_set<int64_t> subvolumes = std::exchange(subvolumes_, {});
   absl::flat_hash_set<int64_t> dirty = std::exchange(dirty_, {});
   absl::flat_hash_set<int64_t> xattrs = std::exchange(xattrs_, {});
   absl::flat_hash_set<int64_t> directories = std::exchange(directories_, {});
@@ -694,7 +727,9 @@ absl::Status InvariantChecker::CheckChanged(Context &ctx,
   for (int64_t rowid : dentries) {
     RETURN_IF_ERROR(CheckDentry(ctx, rowid, interest));
   }
-  for (int64_t id : stubs) RETURN_IF_ERROR(CheckStub(ctx, id));
+  for (int64_t rowid : subvolumes) {
+    RETURN_IF_ERROR(CheckSubvolume(ctx, rowid));
+  }
   for (int64_t rowid : xattrs) {
     ASSIGN_OR_RETURN(
         sqlite3::Statement * stmt,
@@ -727,7 +762,7 @@ absl::Status InvariantChecker::CheckEverything(Context &ctx,
   RETURN_IF_ERROR(SeeEveryDirtyDelete(ctx));
   inodes_.clear();
   dentries_.clear();
-  stubs_.clear();
+  subvolumes_.clear();
   dirty_.clear();
   xattrs_.clear();
   directories_.clear();
@@ -753,8 +788,9 @@ absl::Status InvariantChecker::CheckEverything(Context &ctx,
     }));
     RETURN_IF_ERROR(found);
   }
-  // Every dentry that is refused without a stub, or present or absent
-  // with one; every stub whose dentry is not refused or unknown.
+  // Every dentry that is refused without a subvolume row, or present or
+  // absent with one; every subvolume row whose dentry is not refused or
+  // unknown.
   {
     ASSIGN_OR_RETURN(
         sqlite3::Statement * stmt,
@@ -762,10 +798,12 @@ absl::Status InvariantChecker::CheckEverything(Context &ctx,
             kCheckerSql +
             FixedString(
                 "SELECT rowid FROM dentries AS d WHERE (d.state = 'refused') > "
-                "EXISTS (SELECT 1 FROM stubs AS s WHERE s.parent = d.parent "
+                "EXISTS (SELECT 1 FROM subvolumes AS s WHERE s.parent = "
+                "d.parent "
                 "AND "
                 "s.name = d.name) OR (d.state IN ('present', 'absent') AND "
-                "EXISTS (SELECT 1 FROM stubs AS s WHERE s.parent = d.parent "
+                "EXISTS (SELECT 1 FROM subvolumes AS s WHERE s.parent = "
+                "d.parent "
                 "AND "
                 "s.name = d.name))")));
     std::vector<int64_t> rowids;
@@ -781,13 +819,16 @@ absl::Status InvariantChecker::CheckEverything(Context &ctx,
   {
     ASSIGN_OR_RETURN(
         sqlite3::Statement * stmt,
-        ctx.db.Prepared(kCheckerSql + FixedString("SELECT id FROM stubs")));
-    std::vector<int64_t> ids;
+        ctx.db.Prepared(kCheckerSql +
+                        FixedString("SELECT rowid FROM subvolumes")));
+    std::vector<int64_t> rowids;
     RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
-      ids.push_back(row.Column<int64_t>(0));
+      rowids.push_back(row.Column<int64_t>(0));
       return absl::OkStatus();
     }));
-    for (int64_t id : ids) RETURN_IF_ERROR(CheckStub(ctx, id));
+    for (int64_t rowid : rowids) {
+      RETURN_IF_ERROR(CheckSubvolume(ctx, rowid));
+    }
   }
   // Every inode with in-memory state about it.
   absl::flat_hash_set<InodeId> interest;
@@ -907,10 +948,11 @@ absl::Status InvariantChecker::CheckDentry(
       sqlite3::Statement * stmt,
       ctx.db.Prepared(
           kCheckerSql +
-          FixedString("SELECT d.parent, d.name, d.state, d.inode, EXISTS "
-                      "(SELECT 1 FROM stubs AS s WHERE s.parent = d.parent "
-                      "AND s.name = d.name) FROM dentries AS d "
-                      "WHERE d.rowid = ?")));
+          FixedString(
+              "SELECT d.parent, d.name, d.state, d.inode, EXISTS "
+              "(SELECT 1 FROM subvolumes AS s WHERE s.parent = d.parent "
+              "AND s.name = d.name) FROM dentries AS d "
+              "WHERE d.rowid = ?")));
   RETURN_IF_ERROR(stmt->Bind(1, rowid));
   absl::Status found;
   RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
@@ -922,44 +964,15 @@ absl::Status InvariantChecker::CheckDentry(
     interest.insert(parent);
     if (inode.has_value()) interest.insert(*inode);
     if (state == "refused" && !stub) {
-      found = Violation(kTriState, "dentry \"", EscapeBytes(name),
-                        "\" of inode ", parent, " is refused but has no stub");
+      found =
+          Violation(kTriState, "dentry \"", EscapeBytes(name), "\" of inode ",
+                    parent, " is refused but has no subvolume row");
     } else if ((state == "present" || state == "absent") && stub) {
-      // A stub outlives its refusal only while the name is unknown (schema
-      // v5: forgotten, so that refusing it again keeps its nodeid).
+      // A subvolume row outlives its refusal only while the name is unknown
+      // (forgotten, so that a kernel holding the stub is answered meanwhile).
       found =
           Violation(kTriState, "dentry \"", EscapeBytes(name), "\" of inode ",
                     parent, " is ", state, " but has a stub");
-    }
-    return absl::OkStatus();
-  }));
-  return found;
-}
-
-absl::Status InvariantChecker::CheckStub(Context &ctx, int64_t id) {
-  ASSIGN_OR_RETURN(
-      sqlite3::Statement * stmt,
-      ctx.db.Prepared(
-          kCheckerSql +
-          FixedString("SELECT s.parent, s.name, d.state, "
-                      "((s.btime_s IS NULL) != (s.btime_ns IS NULL)) "
-                      "FROM stubs AS s "
-                      "LEFT JOIN dentries AS d ON d.parent = s.parent AND "
-                      "d.name = s.name WHERE s.id = ?")));
-  RETURN_IF_ERROR(stmt->Bind(1, id));
-  absl::Status found;
-  RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
-    const std::optional<std::string> state =
-        row.Column<std::optional<std::string>>(2);
-    if (row.Column<bool>(3)) {
-      found = Violation(kTriState, "stub ", static_cast<uint64_t>(id),
-                        ": btime_s and btime_ns are not both NULL or both set");
-    } else if (state != "refused" && state != "unknown") {
-      found =
-          Violation(kTriState, "stub ", static_cast<uint64_t>(id),
-                    " of dentry \"", EscapeBytes(row.Column<std::string>(1)),
-                    "\" of inode ", row.Column<int64_t>(0), " whose dentry is ",
-                    state.value_or("missing"));
     }
     return absl::OkStatus();
   }));

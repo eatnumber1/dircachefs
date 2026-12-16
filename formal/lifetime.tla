@@ -116,8 +116,9 @@ SubIds == {SubBase + t : t \in Trees}
 AllIds == Ids \cup SubIds
 
 \* Row ids are below SubBase, so no nodeid is both (ident.tla's
-\* NodeidKindsDisjoint checks the refusal of a tree id at or above 2^63
-\* that makes it so); the names are numbered from 1.
+\* NodeidKindsDisjoint checks the refusal of a tree id from 2^62 up that
+\* makes it so, and keeps subvolumes' nodeids below the placeholders',
+\* which this model leaves out); the names are numbered from 1.
 ASSUME /\ MaxId < SubBase
        /\ SubNames = 1..Cardinality(SubNames)
        /\ SubNames \subseteq Trees

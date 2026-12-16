@@ -14,11 +14,14 @@ namespace internal {
 
 // Fragments for attribute columns, matching the order BindAttrs binds them,
 // joined into the statements below at compile time.
-inline constexpr auto kAttrValues = FixedString(
-    "mode = ?, nlink = ?, uid = ?, gid = ?, rdev = ?, "
-    "size = ?, blocks = ?, blksize = ?, atime_s = ?, atime_ns = ?, "
-    "mtime_s = ?, mtime_ns = ?, ctime_s = ?, ctime_ns = ?, btime_s = ?, "
-    "btime_ns = ?");
+inline constexpr auto kAttrExcluded = FixedString(
+    "mode = excluded.mode, nlink = excluded.nlink, uid = excluded.uid, "
+    "gid = excluded.gid, rdev = excluded.rdev, size = excluded.size, "
+    "blocks = excluded.blocks, blksize = excluded.blksize, "
+    "atime_s = excluded.atime_s, atime_ns = excluded.atime_ns, "
+    "mtime_s = excluded.mtime_s, mtime_ns = excluded.mtime_ns, "
+    "ctime_s = excluded.ctime_s, ctime_ns = excluded.ctime_ns, "
+    "btime_s = excluded.btime_s, btime_ns = excluded.btime_ns");
 
 inline constexpr auto kKeepStamp = FixedString(
     "(mode & 61440) IN (16384, 40960) AND (mode & 61440) = (:mode & 61440) "
@@ -29,9 +32,9 @@ inline constexpr auto kKeepStamp = FixedString(
 // design note): kSqlUpdateMatchingRow (UpsertInode's match), kSqlUpdateRoot
 // (UpsertRoot) and kSqlUpdateAttr (UpdateAttr). The birth time a reply does
 // not report binds NULL, and COALESCE keeps the row's known one over it; a
-// reported one, the epoch included, overwrites. kAttrValues (only
-// kSqlUpdateStubAttr) overwrites instead: a stub stands for a name, and the
-// filesystem mounted there may be another.
+// reported one, the epoch included, overwrites. kAttrExcluded (only
+// kSqlPutSubvolume) overwrites instead: the row stands for a name, and the
+// subvolume there may be another.
 inline constexpr auto kAttrAssignments =
     FixedString(
         "attrs_valid = 1, "
@@ -75,7 +78,7 @@ inline constexpr std::string_view kSqlMarkIncomplete =
 
 inline constexpr std::string_view kSqlLookup =
     "SELECT d.state, d.inode, s.id FROM dentries d "
-    "LEFT JOIN stubs s ON s.parent = d.parent AND s.name = d.name "
+    "LEFT JOIN subvolumes s ON s.parent = d.parent AND s.name = d.name "
     "WHERE d.parent = ? AND d.name = ?";
 
 namespace internal {
@@ -102,13 +105,21 @@ inline constexpr auto kSqlGetAttrAndHandleText =
 inline constexpr std::string_view kSqlGetAttrAndHandle =
     internal::kSqlGetAttrAndHandleText;
 
+// The row of subvolume nodeid ?1: the one inserted last, if another name
+// holds it too (schema.sql's `subvolumes`).
 namespace internal {
-inline constexpr auto kSqlGetStubText =
-    FixedString("SELECT parent, name, fuse_gen, ") + kAttrColumns +
-    FixedString(" FROM stubs WHERE id = ?");
+inline constexpr auto kSqlGetSubvolumeText =
+    FixedString("SELECT parent, name, id, fuse_gen, ") + kAttrColumns +
+    FixedString(" FROM subvolumes WHERE id = ? ORDER BY rowid DESC LIMIT 1");
+inline constexpr auto kSqlFindSubvolumeText =
+    FixedString("SELECT parent, name, id, fuse_gen, ") + kAttrColumns +
+    FixedString(" FROM subvolumes WHERE parent = ? AND name = ?");
 }  // namespace internal
 
-inline constexpr std::string_view kSqlGetStub = internal::kSqlGetStubText;
+inline constexpr std::string_view kSqlGetSubvolume =
+    internal::kSqlGetSubvolumeText;
+inline constexpr std::string_view kSqlFindSubvolume =
+    internal::kSqlFindSubvolumeText;
 
 inline constexpr std::string_view kSqlGetGeneration =
     "SELECT fuse_gen FROM inodes WHERE id = ?";
@@ -127,8 +138,8 @@ inline constexpr auto kSqlListDirText =
         "NULL, ") +
     kAttrNulls +
     FixedString(
-        " FROM dentries d JOIN stubs s ON s.parent = d.parent AND s.name = "
-        "d.name "
+        " FROM dentries d JOIN subvolumes s ON s.parent = d.parent AND "
+        "s.name = d.name "
         "WHERE d.parent = ?1 AND d.rowid > ?2 AND d.state = 'refused' "
         "ORDER BY 1 LIMIT ?3");
 }  // namespace internal
@@ -260,32 +271,20 @@ inline constexpr std::string_view kSqlPutDentry =
     "ON CONFLICT (parent, name) DO UPDATE SET "
     "state = excluded.state, inode = excluded.inode";
 
-inline constexpr std::string_view kSqlFindStub =
-    "SELECT id FROM stubs WHERE parent = ? AND name = ?";
-
+// A refused dentry's subvolume: written in place, or put in place of
+// another's (cache::SetRefused).
 namespace internal {
-inline constexpr auto kSqlUpdateStubAttrText =
-    FixedString("UPDATE stubs SET ") + kAttrValues +
-    FixedString(" WHERE id = ?");
-}  // namespace internal
-
-inline constexpr std::string_view kSqlUpdateStubAttr =
-    internal::kSqlUpdateStubAttrText;
-
-inline constexpr std::string_view kSqlGetLastStubId =
-    "SELECT last_stub_id FROM cache_state WHERE id = 1";
-
-inline constexpr std::string_view kSqlSetLastStubId =
-    "UPDATE cache_state SET last_stub_id = ? WHERE id = 1";
-
-namespace internal {
-inline constexpr auto kSqlInsertStubText =
-    FixedString("INSERT INTO stubs (id, parent, name, fuse_gen, ") +
+inline constexpr auto kSqlPutSubvolumeText =
+    FixedString("INSERT INTO subvolumes (parent, name, id, fuse_gen, ") +
     kAttrColumns + FixedString(") VALUES (?, ?, ?, ?, ") + kAttrPlaceholders +
-    FixedString(")");
+    FixedString(
+        ") ON CONFLICT (parent, name) DO UPDATE SET id = excluded.id, "
+        "fuse_gen = excluded.fuse_gen, ") +
+    kAttrExcluded;
 }  // namespace internal
 
-inline constexpr std::string_view kSqlInsertStub = internal::kSqlInsertStubText;
+inline constexpr std::string_view kSqlPutSubvolume =
+    internal::kSqlPutSubvolumeText;
 
 inline constexpr std::string_view kSqlMarkDirComplete =
     "INSERT INTO directories (inode, children_complete) "
@@ -477,14 +476,6 @@ inline constexpr std::string_view kSqlCreateSchemaDirectory =
     "INSERT INTO directories (inode, children_complete) "
     "VALUES (1, 0)";
 
-inline constexpr std::string_view kSqlMigrateV4CheckColumn =
-    "SELECT 1 FROM pragma_table_info('cache_state') "
-    "WHERE name = 'last_stub_id'";
-
-inline constexpr std::string_view kSqlMigrateV5CheckColumn =
-    "SELECT 1 FROM pragma_table_info('dirty') "
-    "WHERE name = 'atime_only'";
-
 inline constexpr std::string_view kSqlGetSchemaVersion =
     "SELECT schema_version FROM cache_state WHERE id = 1";
 
@@ -503,6 +494,29 @@ inline constexpr std::string_view kSqlGetBootId =
 inline constexpr std::string_view kSqlSetBootId =
     "UPDATE cache_state SET boot_id = ? WHERE id = 1";
 
+inline constexpr std::string_view kSqlGetLastPlaceholderId =
+    "SELECT last_placeholder_id FROM cache_state WHERE id = 1";
+
+inline constexpr std::string_view kSqlSetLastPlaceholderId =
+    "UPDATE cache_state SET last_placeholder_id = ? WHERE id = 1";
+
+inline constexpr std::string_view kSqlGetSyncOwed =
+    "SELECT sync_owed FROM cache_state WHERE id = 1";
+
+inline constexpr std::string_view kSqlSetSyncOwed =
+    "UPDATE cache_state SET sync_owed = ? WHERE id = 1";
+
+// Whether a cache of v2 or later holds a dirty row (migrate.cc's fresh
+// start); the table is there from v2.
+inline constexpr std::string_view kSqlMigrateAnyDirty =
+    "SELECT EXISTS (SELECT 1 FROM dirty)";
+
+// Every table of a database, whatever its schema (migrate.cc's fresh start
+// drops them); SQLite's own (sqlite_sequence) cannot be dropped.
+inline constexpr std::string_view kSqlListTables =
+    "SELECT name FROM sqlite_schema WHERE type = 'table' "
+    "AND name NOT LIKE 'sqlite\\_%' ESCAPE '\\'";
+
 inline constexpr std::string_view kSqlMigrateSelectMetaSchemaVersion =
     "SELECT value FROM meta WHERE key = 'schema_version'";
 
@@ -518,7 +532,8 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlLookup,
     kSqlGetAttr,
     kSqlGetAttrAndHandle,
-    kSqlGetStub,
+    kSqlGetSubvolume,
+    kSqlFindSubvolume,
     kSqlGetGeneration,
     kSqlListDir,
     kSqlChildrenComplete,
@@ -544,11 +559,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlFindStaleRootInodes,
     kSqlUpdateRoot,
     kSqlPutDentry,
-    kSqlFindStub,
-    kSqlUpdateStubAttr,
-    kSqlGetLastStubId,
-    kSqlSetLastStubId,
-    kSqlInsertStub,
+    kSqlPutSubvolume,
     kSqlMarkDirComplete,
     kSqlDirEpoch,
     kSqlEnsureDirectory,
@@ -596,14 +607,18 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlCreateSchemaFilesystem,
     kSqlCreateSchemaInode,
     kSqlCreateSchemaDirectory,
-    kSqlMigrateV4CheckColumn,
-    kSqlMigrateV5CheckColumn,
+    kSqlListTables,
     kSqlGetSchemaVersion,
     kSqlGetSourceDeviceId,
     kSqlGetCleanShutdown,
     kSqlSetCleanShutdown,
     kSqlGetBootId,
     kSqlSetBootId,
+    kSqlGetLastPlaceholderId,
+    kSqlSetLastPlaceholderId,
+    kSqlGetSyncOwed,
+    kSqlSetSyncOwed,
+    kSqlMigrateAnyDirty,
     kSqlFsckInspectDirty,
 };
 

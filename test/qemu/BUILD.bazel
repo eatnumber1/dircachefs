@@ -2709,9 +2709,11 @@ qemu_cc_test(
     ],
 )
 
-# russ's layout under the clone of SOURCE (guest/deployment_test.cc; the
-# plan's layout (b)): dcfs over a directory of vdb, vdc mounted below it, and
-# vdc's mount bound over the same name in the dcfs mount, cold and warm.
+# russ's layouts under the clone of SOURCE (guest/deployment_test.cc; the
+# plan's layouts (a) and (b)): (b) dcfs over a directory of vdb, vdc mounted
+# below it, and vdc's mount bound over the same name in the dcfs mount; (a), on
+# btrfs, dcfs over all of vdb and a subvolume bound over its stub; cold and
+# warm.
 [qemu_cc_test(
     name = "deployment_test_" + fstype,
     size = "small",
@@ -2723,6 +2725,9 @@ qemu_cc_test(
         ("vdb", fstype, "320M"),
         ("vdc", "ext4", "64M"),
     ],
+    expected_skips = {} if fstype == "btrfs" else {
+        "DeploymentSubvolumeTest.ColdThenWarm": "needs btrfs subvolumes",
+    },
     mem = MEM_BIG_MODULES,
     deps = [
         ":guest",
@@ -2744,6 +2749,37 @@ qemu_cc_test(
         "@googletest//:gtest_main",
     ],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
+
+# btrfs subvolumes below SOURCE through dcfs (guest/subvolume_test.cc; the
+# plan's slice S5a): stubs with an identity derived from the subvolume, the
+# same across a restart and a wiped database, refused inside; cold and warm.
+qemu_cc_test(
+    name = "subvolume_test",
+    size = "small",
+    srcs = ["guest/subvolume_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "btrfs", "320M")],
+    mem = MEM_BIG_MODULES,
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:subvolume",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/cleanup",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
 
 test_suite(
     name = "deployment_test",
@@ -2982,18 +3018,6 @@ qemu_test_matrix(
     name = "create_test",
     disks = [("vdb", "ext4", "320M")],
     guest_script = "guest/create.sh",
-    expected_skips_by_fstype = {
-        "ext4": {
-            "btrfs-subvol-boundary-refused": "needs btrfs subvolumes",
-            "btrfs-subvol-error-logged-once": "needs btrfs subvolumes",
-            "btrfs-subvol-listed-as-stub": "needs btrfs subvolumes",
-        },
-        "xfs": {
-            "btrfs-subvol-boundary-refused": "needs btrfs subvolumes",
-            "btrfs-subvol-error-logged-once": "needs btrfs subvolumes",
-            "btrfs-subvol-listed-as-stub": "needs btrfs subvolumes",
-        },
-    },
     mem = MEM_BIG_MODULES,
     size = "small",
     other_size = "medium",
@@ -3688,34 +3712,6 @@ qemu_test_matrix(
     # this machine (no-remote-exec, row F1510).
     tags = ["manual"] + (["no-remote-exec"] if fstype == "ext4" else []),
 ) for fstype in ["ext4", "xfs", "btrfs"]]
-
-# Step 23.5: a btrfs subvolume below the source is a stub directory:
-# listed, a lookup succeeds (nodeid >= 2^63), anything inside gets ENOTSUP,
-# renaming it EXDEV; stable across a restart -- see guest/boundary.sh.
-qemu_test_matrix(
-    name = "boundary_test",
-    disks = [("vdb", "ext4", "320M")],
-    guest_script = "guest/boundary.sh",
-    expected_skips_by_fstype = {
-        "ext4": {
-            "subvol": (
-                "needs btrfs subvolumes; btrfs runs its subvol-* checks " +
-                "instead"
-            ),
-            "handle-boundary-stub-decodes": "needs btrfs subvolumes",
-        },
-        "xfs": {
-            "subvol": (
-                "needs btrfs subvolumes; btrfs runs its subvol-* checks " +
-                "instead"
-            ),
-            "handle-boundary-stub-decodes": "needs btrfs subvolumes",
-        },
-    },
-    mem = MEM_BIG_MODULES,
-    size = "small",
-    other_size = "medium",
-)
 
 # Step 23.4: copy_file_range (shares extents on btrfs and xfs), FICLONE
 # (EOPNOTSUPP: the VFS answers it), the forwarded ioctls (chattr +i) and
@@ -4665,11 +4661,6 @@ TRACED_GUEST_SCRIPTS = {
         cuts = ["link", "out-of-band", "dir-itself", "failed"],
         root_cuts = ["link"],
         size = "small",
-        expected_skips = {
-            "btrfs-subvol-boundary-refused": "needs btrfs subvolumes",
-            "btrfs-subvol-error-logged-once": "needs btrfs subvolumes",
-            "btrfs-subvol-listed-as-stub": "needs btrfs subvolumes",
-        },
     ),
 }
 
