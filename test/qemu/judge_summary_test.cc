@@ -238,6 +238,15 @@ class RunTest : public ::testing::Test {
                 ::absl_testing::IsOk());
     return path;
   }
+  // failures-with-entries over the results files, with entries 0 and 1 of a
+  // log of two.
+  int Failures(const std::vector<std::string> &results) {
+    std::vector<std::string> args = {
+        "failures-with-entries",
+        File("entries.list", {"0 100 8 FLUSH|FUA", "1 200 8 NONE"}), "0", "2"};
+    args.insert(args.end(), results.begin(), results.end());
+    return Run(args);
+  }
   int Run(const std::vector<std::string> &args) {
     out_.str("");
     err_.str("");
@@ -252,12 +261,147 @@ TEST_F(RunTest, FailuresPrintsTheViolationsBeforeAndAfterABadLine) {
       File("failures.results",
            {Line("2 state-1 lost 20 20 31 33 60 0"), "not a result",
             Line("3 state-2 nomount - - 31 33 60 0")});
-  EXPECT_EQ(Run({"failures", results}), 0) << err_.str();
+  EXPECT_EQ(Failures({results}), 0) << err_.str();
   EXPECT_THAT(out_.str(),
               AllOf(HasSubstr("TEST state-1 FAIL (an acknowledged synced"),
                     HasSubstr("TEST state-2 FAIL (the crash state does not "
                               "mount"),
                     HasSubstr("TEST judge-results FAIL (")));
+}
+
+// A failure's report: the states' FAIL lines, then the entries of the epoch
+// (index, sector, sectors, flags), and nothing at all when every state passed.
+TEST_F(RunTest, FailuresWithEntriesPrintsTheEpochsEntriesAfterAFailure) {
+  std::string entries =
+      File("entries", {"9 100 8 NONE", "10 200 8 FLUSH|FUA", "11 0 0 MARK op3",
+                       "12 300 24 NONE", "13 400 8 FUA", "14 500 8 NONE"});
+  std::string results =
+      File("with_entries.results", {Line("2 state-1 lost 20 20 31 33 60 0")});
+  EXPECT_EQ(Run({"failures-with-entries", entries, "10", "13", results}), 0)
+      << err_.str();
+  EXPECT_THAT(out_.str(),
+              AllOf(HasSubstr("TEST state-1 FAIL (an acknowledged synced"),
+                    HasSubstr("entries [10, 13) of the log"),
+                    HasSubstr("SQLITE-DURABILITY   10 200 8 FLUSH|FUA\n"),
+                    HasSubstr("SQLITE-DURABILITY   11 0 0 MARK op3\n"),
+                    HasSubstr("SQLITE-DURABILITY   12 300 24 NONE\n"),
+                    testing::Not(HasSubstr("SQLITE-DURABILITY   9 ")),
+                    testing::Not(HasSubstr("SQLITE-DURABILITY   13 "))));
+}
+
+TEST_F(RunTest, FailuresWithEntriesPrintsNothingWhenEveryStatePassed) {
+  std::string entries = File("entries_ok", {"10 200 8 FLUSH|FUA"});
+  std::string results =
+      File("with_entries_ok.results", {Line("1 state-1 ok 5 5 0 0 9 0")});
+  EXPECT_EQ(Run({"failures-with-entries", entries, "10", "11", results}), 0)
+      << err_.str();
+  EXPECT_THAT(out_.str(), testing::IsEmpty());
+}
+
+// The pairs of entries that write a common sector are listed after the
+// entries, a FUA write with an ordinary one marked: their log order is not
+// their completion order. A MARK and a DISCARD write nothing.
+TEST_F(RunTest, FailuresWithEntriesListsTheOverlappingPairs) {
+  std::string entries = File(
+      "overlaps.list",
+      {"0 100 8 FLUSH|FUA", "1 104 8 NONE", "2 0 0 MARK op3", "3 108 8 FUA",
+       "4 112 4 NONE", "5 112 4 NONE", "6 120 4 DISCARD", "7 120 4 NONE"});
+  std::string results =
+      File("overlaps.results", {Line("2 state-1 lost 20 20 31 33 60 0")});
+  EXPECT_EQ(Run({"failures-with-entries", entries, "0", "8", results}), 0)
+      << err_.str();
+  EXPECT_THAT(
+      out_.str(),
+      AllOf(HasSubstr("SQLITE-DURABILITY overlap: entry 0 (FLUSH|FUA) and "
+                      "entry 1 (NONE) both write sectors [104, 108): a FUA "
+                      "write and an ordinary one, whose log order is not "
+                      "their completion order\n"),
+            HasSubstr("overlap: entry 1 (NONE) and entry 3 (FUA) both write "
+                      "sectors [108, 112)"),
+            HasSubstr("overlap: entry 4 (NONE) and entry 5 (NONE) both write "
+                      "sectors [112, 116)\n"),
+            testing::Not(HasSubstr("entry 6 (")),
+            testing::Not(HasSubstr("entry 2 ("))));
+}
+
+// An ordinary write, a FLUSH, then a FUA write to the same sector: the
+// ordinary one was logged before the FLUSH, so it completed before the FUA
+// write that was logged after it. That pair is listed but not marked; the
+// FUA write first and the ordinary one after is marked, and so is an ordinary
+// write and a FUA write with no FLUSH between them.
+TEST_F(RunTest, AFlushBetweenAnOrdinaryWriteAndAFuaWriteOrdersThem) {
+  std::string entries =
+      File("ordered.list",
+           {"0 100 8 NONE", "1 0 0 FLUSH", "2 104 8 FUA", "3 200 8 FUA",
+            "4 204 8 NONE", "5 300 8 NONE", "6 304 8 FUA"});
+  std::string results =
+      File("ordered.results", {Line("2 state-1 lost 20 20 31 33 60 0")});
+  EXPECT_EQ(Run({"failures-with-entries", entries, "0", "7", results}), 0)
+      << err_.str();
+  EXPECT_THAT(
+      out_.str(),
+      AllOf(HasSubstr("overlap: entry 0 (NONE) and entry 2 (FUA) both write "
+                      "sectors [104, 108)\n"),
+            HasSubstr("overlap: entry 3 (FUA) and entry 4 (NONE) both write "
+                      "sectors [204, 208): a FUA write and an ordinary one"),
+            HasSubstr("overlap: entry 5 (NONE) and entry 6 (FUA) both write "
+                      "sectors [304, 308): a FUA write and an ordinary one")));
+}
+
+// Pairs that are not marked are printed up to 64, then counted; the marked
+// ones are always printed, however many unmarked pairs come first.
+TEST_F(RunTest, MarkedPairsArePrintedWhateverTheUnmarkedOnesCome) {
+  // More ordinary writes of one sector than the 64 unmarked pairs shown.
+  constexpr int kOrdinaryWrites = 20;
+  std::vector<std::string> list;
+  list.reserve(kOrdinaryWrites + 1);
+  for (int i = 0; i < kOrdinaryWrites; ++i) {
+    list.emplace_back(absl::StrCat(i, " 100 8 NONE"));
+  }
+  list.emplace_back("20 100 8 FUA");
+  std::string entries = File("many.list", list);
+  std::string results =
+      File("many.results", {Line("2 state-1 lost 20 20 31 33 60 0")});
+  EXPECT_EQ(Run({"failures-with-entries", entries, "0", "21", results}), 0)
+      << err_.str();
+  // 190 pairs of ordinary writes: 64 shown, 126 counted; 20 marked pairs.
+  EXPECT_THAT(out_.str(),
+              AllOf(HasSubstr("SQLITE-DURABILITY 126 more overlapping pairs, "
+                              "none of them a FUA write and an ordinary one, "
+                              "not shown\n"),
+                    HasSubstr("overlap: entry 0 (NONE) and entry 20 (FUA) "
+                              "both write sectors [100, 108): a FUA write")));
+  EXPECT_THAT(out_.str(),
+              HasSubstr("overlap: entry 19 (NONE) and entry 20 (FUA) both "
+                        "write sectors [100, 108): a FUA write"));
+}
+
+// A line that does not parse is a FAIL line of its own: the entries follow.
+TEST_F(RunTest, FailuresWithEntriesPrintsABadLineAndTheEntries) {
+  EXPECT_EQ(Failures({File("bad_only.results", {"not a result"})}), 0)
+      << err_.str();
+  EXPECT_THAT(out_.str(), AllOf(HasSubstr("TEST judge-results FAIL ("),
+                                HasSubstr("SQLITE-DURABILITY   1 200 8 NONE")));
+}
+
+TEST_F(RunTest, FailuresWithEntriesRefusesWhatItCannotRead) {
+  std::string results =
+      File("refused.results", {Line("1 state-1 ok 5 5 0 0 9 0")});
+  EXPECT_EQ(Run({"failures-with-entries", File("e.list", {"0 1 1 NONE"}), "a",
+                 "2", results}),
+            1);
+  EXPECT_THAT(err_.str(), HasSubstr("not two numbers"));
+  EXPECT_EQ(Run({"failures-with-entries", File("e.list", {"0 1 1 NONE"}), "0",
+                 "b", results}),
+            1);
+  EXPECT_THAT(err_.str(), HasSubstr("not two numbers"));
+  EXPECT_EQ(Run({"failures-with-entries",
+                 absl::StrCat(::testing::TempDir(), "/no-entries"), "0", "2",
+                 results}),
+            1);
+  EXPECT_THAT(err_.str(), HasSubstr("cannot read"));
+  EXPECT_EQ(Run({"failures-with-entries", "e.list", "0", "2"}), 1);
+  EXPECT_THAT(err_.str(), HasSubstr("usage: judge_summary"));
 }
 
 // A worker writes one line per state: an empty line is a damaged file,
@@ -266,16 +410,16 @@ TEST_F(RunTest, AnEmptyLineIsABadLine) {
   std::string results = File(
       "empty.results",
       {Line("1 state-1 ok 5 5 0 0 9 0"), "", Line("2 state-2 ok 6 6 0 0 9 0")});
-  EXPECT_EQ(Run({"failures", results}), 0) << err_.str();
+  EXPECT_EQ(Failures({results}), 0) << err_.str();
   EXPECT_THAT(out_.str(), HasSubstr("TEST judge-results FAIL"));
 }
 
 // A file of one empty line is damaged too; only an empty file has no states.
 TEST_F(RunTest, AFileOfOneEmptyLineIsABadLine) {
-  EXPECT_EQ(Run({"failures", File("newline.results", {""})}), 0) << err_.str();
+  EXPECT_EQ(Failures({File("newline.results", {""})}), 0) << err_.str();
   EXPECT_THAT(out_.str(), HasSubstr("TEST judge-results FAIL"));
   out_.str("");
-  EXPECT_EQ(Run({"failures", File("nothing.results", {})}), 0) << err_.str();
+  EXPECT_EQ(Failures({File("nothing.results", {})}), 0) << err_.str();
   EXPECT_THAT(out_.str(), testing::Not(HasSubstr("FAIL")));
 }
 
@@ -307,7 +451,7 @@ TEST_F(RunTest, TotalsPrintsTheFailOfTheModelCheckWhenAStateViolatesIt) {
 }
 
 TEST_F(RunTest, AFileThatCannotBeReadIsRefused) {
-  EXPECT_EQ(Run({"failures", absl::StrCat(::testing::TempDir(), "/nope")}), 1);
+  EXPECT_EQ(Failures({absl::StrCat(::testing::TempDir(), "/nope")}), 1);
   EXPECT_THAT(err_.str(), HasSubstr("cannot read"));
   EXPECT_EQ(Run({"totals", absl::StrCat(::testing::TempDir(), "/v"), "0",
                  absl::StrCat(::testing::TempDir(), "/nope")}),

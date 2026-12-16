@@ -107,11 +107,12 @@
  *   testutil syncfs <path>
  *       syncfs(2) on the filesystem <path> is on (what a dcfs sync point does
  *       to the backing filesystem); prints "ERR <errno-name>" on failure.
- *   testutil fsfreeze <path> <freeze|thaw>
+ *   testutil fsfreeze <path> <freeze|thaw|cycle>
  *       FIFREEZE/FITHAW on the filesystem <path> is on: while frozen, every
  *       write to it (a rename, say) blocks until it is thawed -- a way to
  *       hold a dcfs mutation inside its backing syscall (busybox has no
- *       fsfreeze applet).
+ *       fsfreeze applet). cycle: a freeze, then at once a thaw, which writes
+ *       back every dirty page and metadata buffer of the filesystem.
  *   testutil mount-long-commit <dev> <dir>
  *       mounts <dev> at <dir> with a journal commit interval that never
  *       fires and no background reads: ext4 (commit=2147483 and
@@ -236,11 +237,14 @@
  *       needs). Exits 0 when they have all exited, 2 for an argument that is
  *       not a pid. guest/lib.sh wait_exit: a daemon that failed to start or
  *       was killed, which umount.fuse.dcfs cannot wait for.
- *   testutil judge-summary failures <results>...
+ *   testutil judge-summary failures-with-entries <entries> <from> <to>
+ *       <results>...
  *   testutil judge-summary totals <variables> <expected> <results>...
  *       The crash states guest/sqlite_durability.sh judged in several
- *       workers at once: each violating state's FAIL line, or the totals
- *       and the shell variables they set (test/qemu/judge_summary.h).
+ *       workers at once: each violating state's FAIL line and, if any,
+ *       the log entries from <entries> (crash_states log-list's output)
+ *       <from> to <to>, or the totals and the shell variables they set
+ *       (test/qemu/judge_summary.h).
  *   testutil waitcount <file> <predicate>...
  *       Waits, with no timeout and no polling interval, until every
  *       predicate holds over <file>, a counters file of lines "<key>
@@ -970,7 +974,7 @@ static int cmd_fsfreeze(const char *path, const char *how) {
   unsigned long request;
   int fd;
 
-  if (strcmp(how, "freeze") == 0) {
+  if (strcmp(how, "freeze") == 0 || strcmp(how, "cycle") == 0) {
     request = FIFREEZE;
   } else if (strcmp(how, "thaw") == 0) {
     request = FITHAW;
@@ -983,7 +987,8 @@ static int cmd_fsfreeze(const char *path, const char *how) {
     print_err(errno);
     return 1;
   }
-  if (ioctl(fd, request, 0) == -1) {
+  if (ioctl(fd, request, 0) == -1 ||
+      (strcmp(how, "cycle") == 0 && ioctl(fd, FITHAW, 0) == -1)) {
     print_err(errno);
     close(fd);
     return 1;
@@ -3062,14 +3067,15 @@ int main(int argc, char *argv[]) {
       "       testutil waitline <file> <text> [pid]\n"
       "       testutil waitpath <path> [pid]\n"
       "       testutil waitexit <pid>...\n"
-      "       testutil judge-summary <failures|totals> <argument>...\n"
+      "       testutil judge-summary <failures-with-entries|totals> "
+      "<argument>...\n"
       "       testutil waitcount <file> <predicate>...\n"
       "       testutil count <file> <key>\n"
       "       testutil waithandles <file> <before> [nodes]\n"
       "       testutil fsync <path>\n"
       "       testutil nfs-trace <arm|freeze|dump|verify|disarm>\n"
       "       testutil syncfs <path>\n"
-      "       testutil fsfreeze <path> <freeze|thaw>\n"
+      "       testutil fsfreeze <path> <freeze|thaw|cycle>\n"
       "       testutil shutdown <path> <default|logflush|nologflush>\n"
       "       testutil fallocate <path> <0|keep_size|punch_hole> <offset> "
       "<len>\n"

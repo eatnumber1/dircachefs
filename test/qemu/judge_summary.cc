@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "test/qemu/judge_summary.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <iostream>
@@ -14,6 +15,7 @@
 #include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -296,6 +298,135 @@ std::vector<std::string> FailureLines(std::vector<StateResult> results) {
   return lines;
 }
 
+namespace {
+
+// The fields of a line of crash_states log-list.
+enum ListingField : size_t {
+  kIndexField,
+  kSectorField,
+  kSectorsField,
+  kFlagsField,
+  kListingFields,
+};
+
+// One line of crash_states log-list that writes sectors.
+struct ListedWrite {
+  int64_t index = 0;
+  int64_t sector = 0;
+  int64_t sectors = 0;
+  std::string flags;
+};
+
+// The entries [from, to) of a listing: their lines, those that write
+// sectors, and the indices of those with a FLUSH.
+struct Listing {
+  std::vector<std::string> lines;
+  std::vector<ListedWrite> writes;
+  std::vector<int64_t> flushes;
+};
+
+// Whether the line's fields name a write of sectors (not a MARK or a
+// DISCARD) and, if so, what it writes.
+bool ParseWrite(const std::vector<std::string_view> &fields,
+                ListedWrite &write) {
+  return absl::SimpleAtoi(fields[kSectorField], &write.sector) &&
+         absl::SimpleAtoi(fields[kSectorsField], &write.sectors) &&
+         write.sectors > 0 && !absl::StrContains(write.flags, "MARK") &&
+         !absl::StrContains(write.flags, "DISCARD");
+}
+
+Listing ParseListing(std::string_view listing, int64_t from, int64_t to) {
+  Listing parsed;
+  for (std::string_view line : absl::StrSplit(listing, '\n')) {
+    std::vector<std::string_view> fields =
+        absl::StrSplit(line, ' ', absl::SkipEmpty());
+    ListedWrite write;
+    if (fields.size() < kListingFields ||
+        !absl::SimpleAtoi(fields[kIndexField], &write.index) ||
+        write.index < from || write.index >= to) {
+      continue;
+    }
+    parsed.lines.push_back(absl::StrCat("SQLITE-DURABILITY   ", line));
+    write.flags = std::string(fields[kFlagsField]);
+    if (absl::StrContains(write.flags, "FLUSH")) {
+      parsed.flushes.push_back(write.index);
+    }
+    if (ParseWrite(fields, write)) parsed.writes.push_back(write);
+  }
+  return parsed;
+}
+
+// Whether the log order of two writes that share a sector, `a` the earlier,
+// is not the order they completed in. dm-log-writes logs a FUA write (with a
+// FLUSH or without) when it completes and an ordinary one at the next FLUSH,
+// so it is not, unless the ordinary one is the earlier and a FLUSH is logged
+// between them: it was logged before that FLUSH, so it completed before it,
+// and the FUA write after it.
+bool Marked(const ListedWrite &a, const ListedWrite &b,
+            const std::vector<int64_t> &flushes) {
+  bool a_fua = absl::StrContains(a.flags, "FUA");
+  bool b_fua = absl::StrContains(b.flags, "FUA");
+  bool flush_between = absl::c_any_of(flushes, [&](int64_t flush) {
+    return flush > a.index && flush < b.index;
+  });
+  return a_fua != b_fua && (a_fua || !flush_between);
+}
+
+std::string OverlapLine(const ListedWrite &a, const ListedWrite &b, int64_t low,
+                        int64_t high, bool marked) {
+  return absl::StrCat(
+      "SQLITE-DURABILITY overlap: entry ", a.index, " (", a.flags,
+      ") and entry ", b.index, " (", b.flags, ") both write sectors [", low,
+      ", ", high, ")",
+      marked ? ": a FUA write and an ordinary one, whose log order is not "
+               "their completion order"
+             : "");
+}
+
+// A line for each pair of writes that share a sector: every marked pair, the
+// others up to kMaxPairs, then a count.
+std::vector<std::string> OverlapLines(const Listing &listing) {
+  constexpr size_t kMaxPairs = 64;
+  std::vector<std::string> lines;
+  size_t unmarked = 0;
+  size_t not_shown = 0;
+  const std::vector<ListedWrite> &writes = listing.writes;
+  for (size_t i = 0; i < writes.size(); ++i) {
+    for (size_t j = i + 1; j < writes.size(); ++j) {
+      int64_t low = std::max(writes[i].sector, writes[j].sector);
+      int64_t high = std::min(writes[i].sector + writes[i].sectors,
+                              writes[j].sector + writes[j].sectors);
+      if (low >= high) continue;
+      bool marked = Marked(writes[i], writes[j], listing.flushes);
+      if (!marked && ++unmarked > kMaxPairs) {
+        ++not_shown;
+      } else {
+        lines.push_back(OverlapLine(writes[i], writes[j], low, high, marked));
+      }
+    }
+  }
+  if (not_shown > 0) {
+    lines.push_back(absl::StrCat("SQLITE-DURABILITY ", not_shown,
+                                 " more overlapping pairs, none of them a FUA "
+                                 "write and an ordinary one, not shown"));
+  }
+  return lines;
+}
+
+}  // namespace
+
+std::vector<std::string> EntryLines(std::string_view listing, int64_t from,
+                                    int64_t to) {
+  Listing parsed = ParseListing(listing, from, to);
+  std::vector<std::string> lines = {
+      absl::StrCat("SQLITE-DURABILITY entries [", from, ", ", to,
+                   ") of the log (index sector sectors flags [mark]):")};
+  lines.insert(lines.end(), parsed.lines.begin(), parsed.lines.end());
+  std::vector<std::string> overlaps = OverlapLines(parsed);
+  lines.insert(lines.end(), overlaps.begin(), overlaps.end());
+  return lines;
+}
+
 std::string ShellAssignments(const JudgeSummary &summary) {
   return absl::StrCat("STATES=", summary.states,
                       "\nVIOLATIONS=", summary.violations,
@@ -353,21 +484,62 @@ void Print(const std::vector<std::string> &lines, std::ostream &out) {
 
 }  // namespace
 
+namespace {
+
+// The arguments of `failures-with-entries ENTRIES FROM TO RESULTS...`, and of
+// `totals VARIABLES EXPECTED RESULTS...`.
+enum Argument : size_t {
+  kCommandArg,
+  kEntriesArg,
+  kFromArg,
+  kToArg,
+  kEntriesFixed,  // the arguments before the results files
+};
+constexpr size_t kExpectedArg = 2;
+constexpr size_t kTotalsFixed = 3;  // the command, VARIABLES and EXPECTED
+
+int RunFailuresWithEntries(const std::vector<std::string> &args,
+                           std::ostream &out, std::ostream &err) {
+  int64_t from = 0;
+  int64_t to = 0;
+  if (!absl::SimpleAtoi(args[kFromArg], &from) ||
+      !absl::SimpleAtoi(args[kToArg], &to)) {
+    err << "judge_summary: the entry range is not two numbers\n";
+    return 1;
+  }
+  absl::StatusOr<std::string> listing =
+      testonly::ReadFileToString(args[kEntriesArg]);
+  if (!listing.ok()) {
+    err << "judge_summary: cannot read " << args[kEntriesArg] << ": "
+        << listing.status() << "\n";
+    return 1;
+  }
+  Files files;
+  if (!ReadFiles(absl::MakeConstSpan(args).subspan(kEntriesFixed), files,
+                 err)) {
+    return 1;
+  }
+  std::vector<std::string> lines = FailureLines(std::move(files.results));
+  lines.insert(lines.begin(), files.bad_lines.begin(), files.bad_lines.end());
+  Print(lines, out);
+  if (!lines.empty()) Print(EntryLines(*listing, from, to), out);
+  return 0;
+}
+
+}  // namespace
+
 int RunJudgeSummary(const std::vector<std::string> &args, std::ostream &out,
                     std::ostream &err) {
-  constexpr size_t kTotalsFixed = 3;  // the command, VARIABLES and EXPECTED
   Files files;
-  if (!args.empty() && args[0] == "failures") {
-    if (!ReadFiles(absl::MakeConstSpan(args).subspan(1), files, err)) return 1;
-    Print(files.bad_lines, out);
-    Print(FailureLines(std::move(files.results)), out);
-    return 0;
+  if (args.size() > kEntriesFixed &&
+      args[kCommandArg] == "failures-with-entries") {
+    return RunFailuresWithEntries(args, out, err);
   }
   int64_t expected = 0;
-  if (args.size() <= kTotalsFixed || args[0] != "totals" ||
-      !absl::SimpleAtoi(args[2], &expected)) {
-    err << "usage: judge_summary failures RESULTS... | totals VARIABLES "
-           "EXPECTED RESULTS...\n";
+  if (args.size() <= kTotalsFixed || args[kCommandArg] != "totals" ||
+      !absl::SimpleAtoi(args[kExpectedArg], &expected)) {
+    err << "usage: judge_summary failures-with-entries ENTRIES FROM TO "
+           "RESULTS... | totals VARIABLES EXPECTED RESULTS...\n";
     return 1;
   }
   if (!ReadFiles(absl::MakeConstSpan(args).subspan(kTotalsFixed), files, err)) {

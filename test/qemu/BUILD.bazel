@@ -4977,6 +4977,35 @@ cc_test(
     ],
 )
 
+# Self-check of crash_states' log-range-image and log-range-diff,
+# the comparison guest/sqlite_durability.sh makes of what log-apply and
+# replay-log leave on a disk: over a synthetic log and files for disks.
+cc_test(
+    name = "crash_states_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["crash_states_test.cc"],
+    data = [
+        ":crash_states",
+        "//test/env:busybox",
+    ],
+    env = {
+        "BUSYBOX": "$(rootpath //test/env:busybox)",
+        "CRASH_STATES": "$(rootpath :crash_states)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":busybox_shell",
+        ":test_environment_value",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Step 11.2b: self-check of the fsstress/fsx test's checks: the real
 # guest/stress_lib.sh functions over trees and logs damaged on purpose.
 cc_test(

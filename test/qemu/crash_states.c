@@ -32,6 +32,35 @@
  *       nothing (a discarded range keeps its old content, one of the two it
  *       may read back as; replay-log --no-discard does the same). Then
  *       fsync(2)s <device>.
+ *   crash_states log-range-image <log> <device> <from> <to> <out>
+ *       <out> holds a hash of every 64 KiB block of the whole of <device>
+ *       (zero for a block of zeros), then what <device> has at the sectors
+ *       the entries [from, to) write (the union of their ranges, sorted by
+ *       sector, each sector once): what log-apply or replay-log left there.
+ *   crash_states log-range-diff <log> <from> <to> <image> <device>
+ *       Compares <image> (log-range-image's) with <device>: every block's
+ *       hash, then the same sectors one by one. Prints nothing and exits 0
+ *       if they are equal. Else it prints each differing block (the first
+ *       16: its sectors, both hashes and the entries of [from, to) covering
+ *       it), each run of differing sectors (the entries covering its first
+ *       sector, with whose data each is there: the image's, the device's,
+ *       both or neither, which names the writer that won on each side),
+ *       the entries [from, to) in full (index, sector, sectors, flags) and
+ *       each pair of them that write a common sector (a pair of a FUA
+ *       write, with or without FLUSH, and an ordinary one is marked:
+ *       dm-log-writes logs the first when it completes and the second only
+ *       at the next FLUSH, so their log order is not their completion
+ *       order), and exits 1. Exits 1 and says why if it cannot compare.
+ *   crash_states log-cross-check <log> <replay> <cow> <from> <to>
+ *                 <dmsetup> <replay-log> <mapper-dir> <snapshot-name>
+ *       Both replayers on the entries [from, to): log-apply (the same
+ *       function) onto a dm-snapshot of <replay> (its store <cow>) that
+ *       <dmsetup> makes as <snapshot-name> and finds at <mapper-dir>/<name>,
+ *       its image taken and the snapshot removed, then <replay-log> onto
+ *       <replay> itself (whatever became of the snapshot: the disk must reach
+ *       the epoch's end), and log-range-diff's comparison of the two. Silent
+ *       and exit 0 if they agree; else it prints what differs, or which step
+ *       failed, and exits 1.
  *   crash_states copy-sparse <src> <dst>
  *       Creates the file <dst> the size of <src> (a device or a file) with
  *       <src>'s content, writing only the 64 KiB blocks that are not all
@@ -89,6 +118,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <sys/types.h>
+#include <sys/wait.h>
 #include <unistd.h>
 
 static int fail_errno(const char *what, const char *path) {
@@ -404,12 +435,56 @@ static int parse_item(const struct lw_log *log, const char *arg,
   return 0;
 }
 
+/* Writes the data of <items> (sorted here into log order: a later write to a
+ * sector must land last) to <out>, a file open on <dev>. */
+static int apply_items(const struct lw_log *log, const char *path,
+                       const char *dev, int out, struct apply_item *items,
+                       int n) {
+  unsigned char *buf = NULL;
+  size_t buf_len = 0;
+
+  qsort(items, (size_t)n, sizeof(*items), cmp_item);
+  for (int i = 0; i < n; i++) {
+    const struct lw_entry *e = &log->entries[items[i].idx];
+    size_t len = (size_t)((items[i].to - items[i].from) * log->sectorsize);
+
+    if ((e->flags & (LW_MARK | LW_DISCARD)) || len == 0) continue;
+    if (len > buf_len) {
+      free(buf);
+      buf = malloc(len);
+      if (buf == NULL) return fail_errno("allocate a write of", path);
+      buf_len = len;
+    }
+    if (pread_full(log->fd, buf, len,
+                   e->offset + (1 + items[i].from) * log->sectorsize) != 0)
+      return fail_errno("read an entry's data from", path);
+    if (pwrite_full(out, buf, len,
+                    (e->sector + items[i].from) * log->sectorsize) != 0)
+      return fail_errno("write", dev);
+  }
+  free(buf);
+  return 0;
+}
+
+/* fsync(2)s and closes <out>, a file open on <dev>; it is closed whether the
+ * fsync worked or not (a snapshot held open cannot be removed). */
+static int finish_device(int out, const char *dev) {
+  int synced = fsync(out) == 0;
+  int saved = errno;
+  int closed = close(out) == 0;
+
+  if (!synced) {
+    errno = saved;
+    return fail_errno("fsync", dev);
+  }
+  if (!closed) return fail_errno("close", dev);
+  return 0;
+}
+
 static int cmd_log_apply(const char *path, const char *dev, int n,
                          char **args) {
   struct lw_log log;
   struct apply_item *items;
-  unsigned char *buf = NULL;
-  size_t buf_len = 0;
   int out;
 
   if (lw_open(path, &log) != 0) return 1;
@@ -424,33 +499,563 @@ static int cmd_log_apply(const char *path, const char *dev, int n,
       return 1;
     }
   }
-  /* Log order: a later write to a sector must land last. */
-  qsort(items, (size_t)n, sizeof(*items), cmp_item);
   out = open(dev, O_WRONLY | O_CLOEXEC);
   if (out < 0) return fail_errno("open", dev);
-  for (int i = 0; i < n; i++) {
-    const struct lw_entry *e = &log.entries[items[i].idx];
-    size_t len = (size_t)((items[i].to - items[i].from) * log.sectorsize);
-
-    if ((e->flags & (LW_MARK | LW_DISCARD)) || len == 0) continue;
-    if (len > buf_len) {
-      free(buf);
-      buf = malloc(len);
-      if (buf == NULL) return fail_errno("allocate a write of", path);
-      buf_len = len;
-    }
-    if (pread_full(log.fd, buf, len,
-                   e->offset + (1 + items[i].from) * log.sectorsize) != 0)
-      return fail_errno("read an entry's data from", path);
-    if (pwrite_full(out, buf, len,
-                    (e->sector + items[i].from) * log.sectorsize) != 0)
-      return fail_errno("write", dev);
-  }
-  if (fsync(out) != 0) return fail_errno("fsync", dev);
-  if (close(out) != 0) return fail_errno("close", dev);
-  free(buf);
+  if (apply_items(&log, path, dev, out, items, n) != 0) return 1;
+  if (finish_device(out, dev) != 0) return 1;
   free(items);
   return 0;
+}
+
+/* The sectors the entries [from, to) write, as sorted runs without overlap
+ * (a DISCARD, a MARK and an empty FLUSH write nothing). */
+struct run {
+  uint64_t sector;
+  uint64_t count;
+};
+
+static int cmp_run(const void *a, const void *b) {
+  const struct run *x = a, *y = b;
+
+  return x->sector < y->sector ? -1 : x->sector > y->sector;
+}
+
+static int entry_writes(const struct lw_entry *e) {
+  return !(e->flags & (LW_MARK | LW_DISCARD)) && e->nr_sectors > 0;
+}
+
+static int epoch_runs(const struct lw_log *log, uint64_t from, uint64_t to,
+                      struct run **out, size_t *n_out) {
+  struct run *runs;
+  size_t n = 0, merged = 0;
+
+  if (from > to || to > log->nr_entries)
+    return fail_msg("the entries asked for are not in the log");
+  runs = calloc(to - from ? to - from : 1, sizeof(*runs));
+  if (runs == NULL) return fail_msg("allocating the runs failed");
+  for (uint64_t i = from; i < to; i++) {
+    if (!entry_writes(&log->entries[i])) continue;
+    runs[n].sector = log->entries[i].sector;
+    runs[n].count = log->entries[i].nr_sectors;
+    n++;
+  }
+  qsort(runs, n, sizeof(*runs), cmp_run);
+  for (size_t i = 0; i < n; i++) {
+    if (merged > 0 &&
+        runs[i].sector <= runs[merged - 1].sector + runs[merged - 1].count) {
+      uint64_t end = runs[i].sector + runs[i].count;
+
+      if (end > runs[merged - 1].sector + runs[merged - 1].count)
+        runs[merged - 1].count = end - runs[merged - 1].sector;
+    } else {
+      runs[merged++] = runs[i];
+    }
+  }
+  *out = runs;
+  *n_out = merged;
+  return 0;
+}
+
+static int parse_epoch(const char *from_s, const char *to_s, uint64_t *from,
+                       uint64_t *to) {
+  if (parse_u64(from_s, from) != 0 || parse_u64(to_s, to) != 0)
+    return fail_msg("the entry range is not two numbers");
+  return 0;
+}
+
+/*
+ * What a replayer left on a disk, for comparing with what another left: a
+ * hash of every 64 KiB block of the whole disk (zero for a block of zeros, so
+ * most of a sparse disk costs a read and a compare), and the bytes of the
+ * sectors the entries [from, to) write. In a file: the block count, the
+ * hashes, then the bytes (all native 64-bit words and bytes).
+ */
+#define HASH_BLOCK (64 * 1024)
+
+struct image {
+  uint64_t nblocks;
+  uint64_t *hashes;
+  unsigned char *data;
+  size_t data_len;
+};
+
+/* splitmix64's finalizer: a bit flipped in a word changes about half the
+ * bits of what is mixed into the hash, so flips in several words do not
+ * cancel. */
+static uint64_t mix64(uint64_t z) {
+  z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
+  z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
+  return z ^ (z >> 31);
+}
+
+/* FNV-1a over the block's words, each mixed, and where it is; zero for
+ * zeros. */
+static uint64_t block_hash(const unsigned char *buf, size_t len,
+                           uint64_t index) {
+  static const unsigned char zeros[HASH_BLOCK];
+  uint64_t h = 1469598103934665603ULL;
+
+  if (memcmp(buf, zeros, len) == 0) return 0;
+  h = (h ^ mix64(index)) * 1099511628211ULL;
+  for (size_t i = 0; i < len; i += 8) {
+    uint64_t word = 0;
+
+    memcpy(&word, buf + i, len - i < 8 ? len - i : 8);
+    h = (h ^ mix64(word + i)) * 1099511628211ULL;
+  }
+  return h != 0 ? h : 1;
+}
+
+static int device_hashes(int fd, uint64_t **hashes, uint64_t *nblocks) {
+  static unsigned char buf[HASH_BLOCK];
+  off_t size = lseek(fd, 0, SEEK_END);
+
+  if (size < 0) return -1;
+  *nblocks = ((uint64_t)size + HASH_BLOCK - 1) / HASH_BLOCK;
+  *hashes = calloc(*nblocks ? *nblocks : 1, sizeof(**hashes));
+  if (*hashes == NULL) return -1;
+  for (uint64_t b = 0; b < *nblocks; b++) {
+    uint64_t off = b * HASH_BLOCK;
+    size_t len = (uint64_t)size - off < HASH_BLOCK
+                     ? (size_t)((uint64_t)size - off)
+                     : HASH_BLOCK;
+
+    if (pread_full(fd, buf, len, off) != 0) return -1;
+    (*hashes)[b] = block_hash(buf, len, b);
+  }
+  return 0;
+}
+
+static int image_build(const struct lw_log *log, int fd, uint64_t from,
+                       uint64_t to, struct image *img) {
+  struct run *runs;
+  size_t n, at = 0;
+
+  memset(img, 0, sizeof(*img));
+  if (epoch_runs(log, from, to, &runs, &n) != 0) return -1;
+  for (size_t i = 0; i < n; i++)
+    img->data_len += runs[i].count * log->sectorsize;
+  img->data = malloc(img->data_len ? img->data_len : 1);
+  if (img->data == NULL) return fail_msg("allocating the image failed");
+  for (size_t i = 0; i < n; i++) {
+    size_t bytes = runs[i].count * log->sectorsize;
+
+    if (pread_full(fd, img->data + at, bytes,
+                   runs[i].sector * log->sectorsize) != 0)
+      return fail_msg("reading the sectors of the epoch failed");
+    at += bytes;
+  }
+  free(runs);
+  if (device_hashes(fd, &img->hashes, &img->nblocks) != 0)
+    return fail_msg("hashing the disk failed");
+  return 0;
+}
+
+/* Whether entry <e>'s data at <sector> is the <len> bytes at <bytes>. */
+static int entry_has(const struct lw_log *log, const struct lw_entry *e,
+                     uint64_t sector, const unsigned char *bytes, size_t len,
+                     int *err) {
+  unsigned char *data = malloc(len);
+  int same;
+
+  if (data == NULL ||
+      pread_full(log->fd, data, len,
+                 e->offset + (1 + sector - e->sector) * log->sectorsize) != 0) {
+    free(data);
+    *err = 1;
+    return 0;
+  }
+  same = memcmp(data, bytes, len) == 0;
+  free(data);
+  return same;
+}
+
+/* Whether an entry lies between entries <i> and <j> that has a FLUSH. */
+static int flush_between(const struct lw_log *log, uint64_t i, uint64_t j) {
+  for (uint64_t k = i + 1; k < j; k++)
+    if (log->entries[k].flags & LW_FLUSH) return 1;
+  return 0;
+}
+
+/* Prints each pair of entries of [from, to) that write a common sector (the
+ * earlier in the log first), with the sectors they share. A pair is marked if
+ * their log order is not the order they completed in: one is a FUA write (with
+ * or without FLUSH: dm-log-writes logs it when it completes) and the other an
+ * ordinary one (logged at the next FLUSH, after every FUA write that
+ * completed meanwhile), unless the ordinary one is the earlier in the log and
+ * a FLUSH is logged between them: it was logged before that FLUSH, so it
+ * completed before it, and the FUA write after it. Every marked pair is
+ * printed, the others up to 64 and then a count. */
+static void print_overlaps(const struct lw_log *log, uint64_t from,
+                           uint64_t to) {
+  enum { kMaxUnmarked = 64 };
+  uint64_t unmarked = 0, not_shown = 0;
+
+  for (uint64_t i = from; i < to; i++) {
+    const struct lw_entry *a = &log->entries[i];
+
+    if (!entry_writes(a)) continue;
+    for (uint64_t j = i + 1; j < to; j++) {
+      const struct lw_entry *b = &log->entries[j];
+      uint64_t lo, hi;
+      char fa[96], fb[96];
+      int a_fua = (a->flags & LW_FUA) != 0;
+      int b_fua = (b->flags & LW_FUA) != 0;
+      int unordered = a_fua != b_fua && (a_fua || !flush_between(log, i, j));
+
+      if (!entry_writes(b)) continue;
+      lo = a->sector > b->sector ? a->sector : b->sector;
+      hi = a->sector + a->nr_sectors < b->sector + b->nr_sectors
+               ? a->sector + a->nr_sectors
+               : b->sector + b->nr_sectors;
+      if (lo >= hi) continue;
+      if (!unordered && ++unmarked > kMaxUnmarked) {
+        not_shown++;
+        continue;
+      }
+      lw_flags(a->flags, fa, sizeof(fa));
+      lw_flags(b->flags, fb, sizeof(fb));
+      printf(
+          "overlap: entry %llu (%s) and entry %llu (%s) both write sectors "
+          "[%llu, %llu)%s\n",
+          (unsigned long long)i, fa, (unsigned long long)j, fb,
+          (unsigned long long)lo, (unsigned long long)hi,
+          unordered ? ": a FUA write and an ordinary one, whose log "
+                      "order is not their completion order"
+                    : "");
+    }
+  }
+  if (not_shown > 0)
+    printf(
+        "%llu more overlapping pairs, none of them a FUA write and an "
+        "ordinary one, not shown\n",
+        (unsigned long long)not_shown);
+}
+
+/* Compares <img> with what <fd> holds; prints what differs and returns 1 if
+ * something does, 0 if not, -1 if reading failed. */
+static int image_compare(const struct lw_log *log, uint64_t from, uint64_t to,
+                         const struct image *img, int fd) {
+  struct run *runs;
+  size_t n, at = 0;
+  uint64_t *hashes = NULL, nblocks = 0;
+  unsigned char *disk;
+  int differs = 0, err = 0, shown = 0;
+  uint64_t bad_blocks = 0;
+
+  if (device_hashes(fd, &hashes, &nblocks) != 0)
+    return (fail_msg("hashing the device failed"), -1);
+  if (nblocks != img->nblocks)
+    return (fail_msg("the image and the device are not the same size"), -1);
+  for (uint64_t b = 0; b < nblocks; b++) {
+    uint64_t first_sector, last_sector;
+    int covered = 0;
+
+    if (hashes[b] == img->hashes[b]) continue;
+    differs = 1;
+    bad_blocks++;
+    if (shown >= 16) continue;
+    shown++;
+    first_sector = b * HASH_BLOCK / log->sectorsize;
+    last_sector = (b + 1) * HASH_BLOCK / log->sectorsize;
+    printf(
+        "differs: block %llu (sectors [%llu, %llu)): image (log-apply) "
+        "%016llx, device (replay-log) %016llx; entries of [%llu, %llu) "
+        "covering it:",
+        (unsigned long long)b, (unsigned long long)first_sector,
+        (unsigned long long)last_sector, (unsigned long long)img->hashes[b],
+        (unsigned long long)hashes[b], (unsigned long long)from,
+        (unsigned long long)to);
+    for (uint64_t j = from; j < to; j++) {
+      const struct lw_entry *e = &log->entries[j];
+
+      if (!entry_writes(e) || e->sector >= last_sector ||
+          e->sector + e->nr_sectors <= first_sector)
+        continue;
+      printf(" %llu", (unsigned long long)j);
+      covered = 1;
+    }
+    printf("%s\n", covered ? "" : " none");
+  }
+  if (bad_blocks > 0)
+    printf(
+        "differs: %llu of %llu blocks of 64 KiB (%d shown); a block no "
+        "entry covers was written by one replayer and not by the log\n",
+        (unsigned long long)bad_blocks, (unsigned long long)nblocks, shown);
+  free(hashes);
+  if (epoch_runs(log, from, to, &runs, &n) != 0) return -1;
+  disk = malloc(log->sectorsize);
+  if (disk == NULL) return (fail_msg("allocating a sector failed"), -1);
+  for (size_t i = 0; i < n; i++) {
+    uint64_t bad_from = 0;
+    int in_bad = 0;
+
+    for (uint64_t k = 0; k <= runs[i].count; k++) {
+      int bad = 0;
+      uint64_t sector = runs[i].sector + k;
+
+      if (k < runs[i].count) {
+        if (pread_full(fd, disk, log->sectorsize, sector * log->sectorsize) !=
+            0)
+          return (fail_errno("read", "the device"), -1);
+        bad = memcmp(disk, img->data + at + k * log->sectorsize,
+                     log->sectorsize) != 0;
+      }
+      if (bad && !in_bad) {
+        in_bad = 1;
+        bad_from = sector;
+      }
+      if (!bad && in_bad) {
+        const unsigned char *ours =
+            img->data + at + (bad_from - runs[i].sector) * log->sectorsize;
+        unsigned char *theirs = malloc(log->sectorsize);
+
+        in_bad = 0;
+        differs = 1;
+        printf("differs: sectors [%llu, %llu) (%llu)\n",
+               (unsigned long long)bad_from, (unsigned long long)sector,
+               (unsigned long long)(sector - bad_from));
+        if (theirs == NULL || pread_full(fd, theirs, log->sectorsize,
+                                         bad_from * log->sectorsize) != 0)
+          return (fail_msg("reading the first differing sector failed"), -1);
+        printf(
+            "  first sector %llu: image (log-apply) %02x%02x%02x%02x.., "
+            "device (replay-log) %02x%02x%02x%02x..\n",
+            (unsigned long long)bad_from, ours[0], ours[1], ours[2], ours[3],
+            theirs[0], theirs[1], theirs[2], theirs[3]);
+        for (uint64_t j = from; j < to; j++) {
+          const struct lw_entry *e = &log->entries[j];
+          int is_image, is_device;
+          char flags[96];
+
+          if (!entry_writes(e) || bad_from < e->sector ||
+              bad_from >= e->sector + e->nr_sectors)
+            continue;
+          is_image = entry_has(log, e, bad_from, ours, log->sectorsize, &err);
+          is_device =
+              entry_has(log, e, bad_from, theirs, log->sectorsize, &err);
+          lw_flags(e->flags, flags, sizeof(flags));
+          printf(
+              "  entry %llu: sector %llu, %llu sectors, %s: its data here is "
+              "%s\n",
+              (unsigned long long)j, (unsigned long long)e->sector,
+              (unsigned long long)e->nr_sectors, flags,
+              is_image && is_device ? "both"
+              : is_image            ? "the image's"
+              : is_device           ? "the device's"
+                                    : "neither");
+        }
+        free(theirs);
+      }
+    }
+    at += runs[i].count * log->sectorsize;
+  }
+  if (differs) {
+    printf("entries [%llu, %llu) (index sector sectors flags):\n",
+           (unsigned long long)from, (unsigned long long)to);
+    for (uint64_t j = from; j < to; j++) {
+      char flags[96];
+
+      lw_flags(log->entries[j].flags, flags, sizeof(flags));
+      printf("  %llu %llu %llu %s\n", (unsigned long long)j,
+             (unsigned long long)log->entries[j].sector,
+             (unsigned long long)log->entries[j].nr_sectors, flags);
+    }
+    print_overlaps(log, from, to);
+  }
+  free(disk);
+  free(runs);
+  if (err) return (fail_msg("reading an entry's data failed"), -1);
+  return differs;
+}
+
+static int cmd_log_range_image(const char *path, const char *dev,
+                               const char *from_s, const char *to_s,
+                               const char *out_path) {
+  struct lw_log log;
+  struct image img;
+  uint64_t from, to;
+  unsigned char *file;
+  size_t len, at;
+  int fd, rc;
+
+  if (parse_epoch(from_s, to_s, &from, &to) != 0) return 1;
+  if (lw_open(path, &log) != 0) return 1;
+  fd = open(dev, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return fail_errno("open", dev);
+  if (image_build(&log, fd, from, to, &img) != 0) return 1;
+  close(fd);
+  len = sizeof(uint64_t) * (1 + img.nblocks) + img.data_len;
+  file = malloc(len);
+  if (file == NULL) return fail_msg("allocating the image file failed");
+  memcpy(file, &img.nblocks, sizeof(uint64_t));
+  at = sizeof(uint64_t);
+  memcpy(file + at, img.hashes, sizeof(uint64_t) * img.nblocks);
+  at += sizeof(uint64_t) * img.nblocks;
+  memcpy(file + at, img.data, img.data_len);
+  rc = write_file(out_path, file, len);
+  free(file);
+  return rc;
+}
+
+static int cmd_log_range_diff(const char *path, const char *from_s,
+                              const char *to_s, const char *image_path,
+                              const char *dev) {
+  struct lw_log log;
+  struct image img;
+  struct run *runs;
+  size_t n, file_len = 0, expected;
+  uint64_t from, to;
+  unsigned char *file;
+  int fd, rc;
+
+  if (parse_epoch(from_s, to_s, &from, &to) != 0) return 1;
+  if (lw_open(path, &log) != 0) return 1;
+  if (epoch_runs(&log, from, to, &runs, &n) != 0) return 1;
+  memset(&img, 0, sizeof(img));
+  for (size_t i = 0; i < n; i++) img.data_len += runs[i].count * log.sectorsize;
+  file = read_file(image_path, &file_len);
+  if (file == NULL) return fail_errno("read", image_path);
+  if (file_len < sizeof(uint64_t)) return fail_msg("the image has no hashes");
+  memcpy(&img.nblocks, file, sizeof(uint64_t));
+  expected = sizeof(uint64_t) * (1 + img.nblocks) + img.data_len;
+  if (img.nblocks > file_len || file_len != expected)
+    return fail_msg(
+        "the image is not the size of its hashes and the "
+        "entries' sectors");
+  img.hashes = (uint64_t *)(void *)(file + sizeof(uint64_t));
+  img.data = file + sizeof(uint64_t) * (1 + img.nblocks);
+  fd = open(dev, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return fail_errno("open", dev);
+  rc = image_compare(&log, from, to, &img, fd);
+  close(fd);
+  return rc < 0 ? 1 : rc;
+}
+
+/* Runs <argv>, with its standard output on /dev/null if <quiet>; its exit
+ * status, 127 if it could not be run, or -1 if it did not exit. */
+static int run_program(char *const argv[], int quiet) {
+  int status;
+  pid_t pid;
+
+  fflush(stdout);
+  pid = fork();
+  if (pid < 0) return -1;
+  if (pid == 0) {
+    if (quiet) {
+      int null = open("/dev/null", O_WRONLY | O_CLOEXEC);
+
+      if (null >= 0) dup2(null, 1);
+    }
+    execv(argv[0], argv);
+    _exit(127);
+  }
+  if (waitpid(pid, &status, 0) != pid || !WIFEXITED(status)) return -1;
+  return WEXITSTATUS(status);
+}
+
+/*
+ * Both replayers on the epoch [from, to): the entries applied (by
+ * apply_items, as log-apply applies them) to <name>, a dm-snapshot of
+ * <replay> (its store <cow>) made and removed with <dmsetup> and found in
+ * <mapper>, its image taken; then <replay_log> on <replay> itself; the two
+ * disks compared as image_compare says. Exit 0 if they are equal (nothing
+ * printed), 1 if not (what differs printed) or if a step failed (and why).
+ * replay-log runs whatever became of the snapshot: the replay disk must reach
+ * the epoch's end for the next epoch.
+ */
+static int cmd_log_cross_check(char **a) {
+  const char *path = a[0], *replay = a[1], *cow = a[2];
+  const char *dmsetup = a[5], *replay_log = a[6], *mapper = a[7];
+  const char *name = a[8];
+  struct lw_log log;
+  struct image img;
+  struct apply_item *items;
+  uint64_t from, to;
+  char table[512], start[32], limit[32], snapshot[512];
+  int fd, failed = 0, created;
+  off_t size;
+
+  if (parse_epoch(a[3], a[4], &from, &to) != 0) return 1;
+  if (lw_open(path, &log) != 0) return 1;
+  if (from > to || to > log.nr_entries)
+    return fail_msg("the entries asked for are not in the log");
+  fd = open(replay, O_RDONLY | O_CLOEXEC);
+  if (fd < 0) return fail_errno("open", replay);
+  size = lseek(fd, 0, SEEK_END);
+  if (size < 0) return fail_errno("lseek", replay);
+  snprintf(table, sizeof(table), "0 %llu snapshot %s %s N 8",
+           (unsigned long long)size / 512, replay, cow);
+  snprintf(snapshot, sizeof(snapshot), "%s/%s", mapper, name);
+  items = calloc(to - from ? to - from : 1, sizeof(*items));
+  if (items == NULL) return fail_msg("allocating the entries failed");
+  for (uint64_t i = from; i < to; i++) {
+    items[i - from].idx = i;
+    items[i - from].to = log.entries[i].nr_sectors;
+  }
+  {
+    char *create[] = {
+        (char *)dmsetup, "create", "--noudevsync", (char *)name, "--table",
+        table,           NULL};
+
+    created = run_program(create, 0) == 0;
+    if (!created) failed = fail_msg("dmsetup create of the snapshot failed");
+  }
+  if (created) {
+    int out = open(snapshot, O_RDWR | O_CLOEXEC);
+
+    if (out < 0) {
+      failed = fail_errno("open", snapshot);
+    } else if (apply_items(&log, path, snapshot, out, items,
+                           (int)(to - from)) != 0) {
+      close(out);
+      failed = 1;
+    } else if (finish_device(out, snapshot) != 0) {
+      failed = 1;
+    } else {
+      int snap = open(snapshot, O_RDONLY | O_CLOEXEC);
+
+      if (snap < 0) {
+        failed = fail_errno("open", snapshot);
+      } else {
+        if (image_build(&log, snap, from, to, &img) != 0) failed = 1;
+        close(snap);
+      }
+    }
+    {
+      char *remove[] = {(char *)dmsetup, "remove", "--noudevsync", (char *)name,
+                        NULL};
+
+      if (run_program(remove, 0) != 0)
+        failed = fail_msg("dmsetup remove of the snapshot failed");
+    }
+  }
+  free(items);
+  if (to > from) {
+    char *replay_log_argv[] = {(char *)replay_log,
+                               "--log",
+                               (char *)path,
+                               "--replay",
+                               (char *)replay,
+                               "--no-discard",
+                               "--start-entry",
+                               start,
+                               "--limit",
+                               limit,
+                               NULL};
+
+    snprintf(start, sizeof(start), "%llu", (unsigned long long)from);
+    snprintf(limit, sizeof(limit), "%llu", (unsigned long long)(to - from));
+    if (run_program(replay_log_argv, 1) != 0)
+      failed = fail_msg("replay-log failed");
+  }
+  if (failed) return 1;
+  {
+    int rc = image_compare(&log, from, to, &img, fd);
+
+    close(fd);
+    return rc < 0 ? 1 : rc;
+  }
 }
 
 static int cmd_copy_sparse(const char *src, const char *dst) {
@@ -786,6 +1391,12 @@ int main(int argc, char *argv[]) {
     return cmd_log_list(argv[2]);
   if (argc >= 4 && strcmp(argv[1], "log-apply") == 0)
     return cmd_log_apply(argv[2], argv[3], argc - 4, argv + 4);
+  if (argc == 7 && strcmp(argv[1], "log-range-image") == 0)
+    return cmd_log_range_image(argv[2], argv[3], argv[4], argv[5], argv[6]);
+  if (argc == 7 && strcmp(argv[1], "log-range-diff") == 0)
+    return cmd_log_range_diff(argv[2], argv[3], argv[4], argv[5], argv[6]);
+  if (argc == 11 && strcmp(argv[1], "log-cross-check") == 0)
+    return cmd_log_cross_check(argv + 2);
   if (argc == 4 && strcmp(argv[1], "copy-sparse") == 0)
     return cmd_copy_sparse(argv[2], argv[3]);
   if (argc == 3 && strcmp(argv[1], "wal-info") == 0)
@@ -798,16 +1409,23 @@ int main(int argc, char *argv[]) {
     return cmd_wal_skip(argv[2], argv[3], argv[4]);
   if (argc == 3 && strcmp(argv[1], "db-fingerprint") == 0)
     return cmd_db_fingerprint(argv[2]);
-  fprintf(stderr,
-          "usage: crash_states log-info <log>\n"
-          "       crash_states log-list <log>\n"
-          "       crash_states log-apply <log> <device> "
-          "[<index>[:<from>-<to>]...]\n"
-          "       crash_states copy-sparse <src> <dst>\n"
-          "       crash_states wal-info <wal>\n"
-          "       crash_states wal-commits <wal>\n"
-          "       crash_states wal-truncate <wal> <k> <out>\n"
-          "       crash_states wal-skip <wal> <j> <out>\n"
-          "       crash_states db-fingerprint <db>\n");
+  fprintf(
+      stderr,
+      "usage: crash_states log-info <log>\n"
+      "       crash_states log-list <log>\n"
+      "       crash_states log-apply <log> <device> "
+      "[<index>[:<from>-<to>]...]\n"
+      "       crash_states log-range-image <log> <device> <from> <to> "
+      "<out>\n"
+      "       crash_states log-range-diff <log> <from> <to> <image> "
+      "<device>\n"
+      "       crash_states log-cross-check <log> <replay> <cow> <from> <to> "
+      "<dmsetup> <replay-log> <mapper-dir> <snapshot-name>\n"
+      "       crash_states copy-sparse <src> <dst>\n"
+      "       crash_states wal-info <wal>\n"
+      "       crash_states wal-commits <wal>\n"
+      "       crash_states wal-truncate <wal> <k> <out>\n"
+      "       crash_states wal-skip <wal> <j> <out>\n"
+      "       crash_states db-fingerprint <db>\n");
   return 2;
 }

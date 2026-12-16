@@ -89,17 +89,27 @@ std::vector<std::string> SummaryLines(const JudgeSummary &summary);
 // model, in sequence order.
 std::vector<std::string> FailureLines(std::vector<StateResult> results);
 
+// The entries [from, to) of `listing` (crash_states log-list's output), one
+// line each after a heading line, then a line for each pair of them that write
+// a common sector, for a failure's report to print beside the states' own
+// lines (each names its entries by index).
+std::vector<std::string> EntryLines(std::string_view listing, int64_t from,
+                                    int64_t to);
+
 // Shell assignments (STATES, VIOLATIONS, LOST_ACKED, DISTINCT, MIN_MARGIN,
 // REACH_BEYOND, REACH_GAP, REACH_GAP_SCRIPT, REACH_EXAMPLE, FULL), one per
 // line, each text value single-quoted.
 std::string ShellAssignments(const JudgeSummary &summary);
 
-// The program: `failures RESULTS...` prints the FAIL line of each violating
-// state of the files (a line that does not parse is a FAIL line of its own),
-// and `totals VARIABLES EXPECTED RESULTS...` prints the FAIL line of a count
-// of states other than EXPECTED, then the totals' lines, and writes the shell
-// assignments to VARIABLES. Output on `out`; 1, and the reason on `err`, for
-// a file that cannot be read or written or for arguments that are no command.
+// The program: `failures-with-entries ENTRIES FROM TO RESULTS...` prints the
+// FAIL line of each violating state of the files (a line that does not parse
+// is a FAIL line of its own) and, only if there is one, the entries [FROM, TO)
+// of the log-list output in the file ENTRIES after them, with the pairs of
+// them that write a common sector; and `totals VARIABLES EXPECTED RESULTS...`
+// prints the FAIL line of a count of states other than EXPECTED, then the
+// totals' lines, and writes the shell assignments to VARIABLES. Output on
+// `out`; 1, and the reason on `err`, for a file that cannot be read or written
+// or for arguments that are no command.
 int RunJudgeSummary(const std::vector<std::string> &args, std::ostream &out,
                     std::ostream &err);
 

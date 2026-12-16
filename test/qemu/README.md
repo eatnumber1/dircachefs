@@ -986,7 +986,7 @@ gate is disabled.
 | the fault-injection harness injects (11.1) | `//test/qemu:fault_selftest_test` (each mode of `guest/fault_lib.sh` on a filesystem over the wrapped disk; with `fault_table` answering `healthy` for every mode, 6 of its checks and the checks of all three failure tests below fail) |
 | a power cut's first boot has a verdict (11.2) | `//test/qemu:run_qemu_verdict_test` (fake QEMUs: no marker, the marker only inside another line, a failed check, an oops on the console, a `KERNEL-OOPS:` or `MEM-OOM:` line (the guest prints the kernel log's failures and OOM-killer lines itself before the marker, from `guest/lib.sh`, whose OOM pattern the test checks is `guest/init`'s; the kernel-failure pattern is `kernel_oops`'s, checked by `//test/qemu:kernel_oops_test`), an invariant violation, a QEMU that ended on its own: each fails; QEMU must die of our SIGKILL, status 137) |
 | the kill-mode cut keeps what was synced and loses the rest (11.2) | `//test/qemu:fault_power_kill_test_ext4` and its xfs and btrfs variants (the `before` scenario: a file synced before the cut must survive it and a file written after must not) |
-| the cache database's crash oracle can fail (12.14) | `sqlite_durability_test`'s in-run self-checks: `oracle-refuses-a-commit-kept-after-a-lost-one` (a forged WAL that opens), `oracle-refuses-a-lost-synced-commit`, `log-apply-agrees-with-replay-log`, `some-state-kept-a-later-frame` (the reordering reached SQLite); `sqlite_durability_lib_test` (every write of an epoch, the first included, reaches its crash states) |
+| the cache database's crash oracle can fail (12.14) | `sqlite_durability_test`'s in-run self-checks: `oracle-refuses-a-commit-kept-after-a-lost-one` (a forged WAL that opens), `oracle-refuses-a-lost-synced-commit`, `log-apply-agrees-with-replay-log` (every epoch), `some-state-kept-a-later-frame` (the reordering reached SQLite); `sqlite_durability_lib_test` (every write of an epoch, the first included, reaches its crash states) |
 | the ACE checker can fail (11.2) | `fault_ace_a_test`'s `fixtures` kind (a persistence point that was not made, and a name added behind dcfs's back, must each be reported) and `fault_power_test`'s `comparison-detects-*` checks (a name, a mode, a link count) and `snapshot-sees-contents` |
 | the fsstress/fsx test's checks (11.2b: tree digests, fsx's A-OK line and disabled set, fsstress's successes and EIO, the random seed) | `//test/qemu:stress_checks_test` (the real `guest/stress_lib.sh` under the guest's busybox over trees differing in one byte, a mode, a name, a symlink target, an mtime, an xattr or a file type, empty trees, and fsx and fsstress logs that are bad, short, empty, all-failed or EIO; with the success count made to count failures, it fails on the all-failed log) |
 | the noisy run's knob takes effect (26.14e: sysctls, vCPUs, command-line word) | `//test/qemu:kernel_mode_test` (the real `guest/kernel_mode_lib.sh` over canned `/proc` trees: each mode rejects a guest of the other and every single departure), `//test/qemu:run_qemu_verdict_test` (`DCFS_NOISY` to `-smp` and `dcfs_noisy=1`), and the pair `quiet_kernel_test` / `noisy_kernel_test`, each failing under the other mode (the noisy job runs the second first) |
@@ -1406,10 +1406,21 @@ its cost counter (`$DCFS_COUNTERS_FILE`) is the record of dcfs's intent.
   state, and dcfs started on it serves what the backing filesystem holds.
 - **Self-checks.** In the run: a WAL with a commit lost and the next kept
   (`crash_states wal-skip`, one that opens) matches no state; the state
-  before a synced commit is refused against it as the bound; our
-  `log-apply` of a whole epoch leaves the disk `replay-log` does. On the
-  host, `sqlite_durability_lib_test` runs `guest/sqlite_durability_lib.sh`'s
-  `epoch_states` over a synthetic log.
+  before a synced commit is refused against it as the bound; in every epoch, our
+  `log-apply` of the whole epoch leaves the disk `replay-log` does
+  (`crash_states log-cross-check`: a hash of every 64 KiB block of the whole
+  disk, and the sectors the epoch's entries write one by one). When it does
+  not, the failure lists the differing blocks and sectors, the entries
+  covering them (whose data each side holds), every entry of the epoch and
+  the pairs of entries that overlap; a violating state's failure line is
+  followed by the epoch's entries and their overlapping pairs. A freeze and
+  thaw of the cache filesystem in the script (`cache-writeback`, and
+  `cache-writeback-2` with commits still in the page cache) makes the epoch
+  of the filesystem's own metadata writeback (xfs's AGF and AGI) on
+  purpose. On the
+  host, `crash_states_test` checks the comparison and `judge_summary_test`
+  the report, and `sqlite_durability_lib_test` runs
+  `guest/sqlite_durability_lib.sh`'s `epoch_states` over a synthetic log.
 
 ## Syscall traces
 

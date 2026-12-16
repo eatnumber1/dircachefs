@@ -107,9 +107,12 @@
 # the next one kept (crash_states wal-skip: a state no real power loss
 # leaves; one whose database opens) must match no state; the state before
 # the last synced commit, judged against it as the bound, must be refused;
-# the state after it must be accepted. During it: our log-apply of one whole
-# epoch must leave the disk replay-log leaves. The crash states themselves
-# are checked on the host (//test/qemu:sqlite_durability_lib_test).
+# the state after it must be accepted. During it: in every epoch, our
+# log-apply of the whole epoch must leave the disk replay-log leaves
+# (crash_states log-cross-check: a hash of every 64 KiB block of the whole
+# disk, and the sectors the epoch's entries write one by one). The crash
+# states themselves are checked on the host
+# (//test/qemu:sqlite_durability_lib_test).
 #
 # The positive case: the whole log recovers exactly the final reference
 # state, and dcfs started on it recovers (StartRun) to what the backing
@@ -346,6 +349,11 @@ script_full() {
 	op unlink-d1-a normal rm "$MNT/d1/a"
 	op rename-d1-b-c normal mv "$MNT/d1/b" "$MNT/d1/c"
 	op wal-writeback - "$TESTUTIL" fsync "$DB-wal"
+	# A freeze and thaw of the cache filesystem writes back every dirty page
+	# and metadata buffer (xfs's AGF and AGI among them: the 512-byte
+	# writes the log worker's timer made, 30 seconds in, in the one
+	# recording that failed), under a FLUSH of its own.
+	op cache-writeback - "$TESTUTIL" fsfreeze "$CACHE_DIR" cycle
 	op create-d3-g1-g2 normal creates "$MNT/d3" g1 g2
 	# An FSYNC: the commits since the last durable point made durable, and
 	# no sync point: d3 stays durably dirty, so g3's phase 1 is fast.
@@ -356,6 +364,11 @@ script_full() {
 	op write-d4-w synced write_file "$MNT/d4/w"
 	op chmod-d4-keep synced chmod 600 "$MNT/d4/keep"
 	op setxattr-d4-keep normal "$TESTUTIL" setxattr "$MNT/d4/keep" user.k v
+	# The same with the chmod's and the setxattr's commits still in the page
+	# cache: the epoch holds WAL frames as well as metadata, as the failed
+	# one did. (Not before an fsync or a sync point: it would leave them
+	# nothing of the WAL to write.)
+	op cache-writeback-2 - "$TESTUTIL" fsfreeze "$CACHE_DIR" cycle
 	# x is born dirty by mkdir's phase 3, a normal commit; no phase 1 named
 	# it, so it is not durably dirty and the rmdir's phase 1 is synced.
 	op rmdir-d2-x synced rmdir "$MNT/d2/x"
@@ -867,6 +880,10 @@ judge_share() {
 	return "$FAILED"
 }
 
+# judge_failures FROM TO RESULTS...: the FAIL lines of the states in the
+# results files and, if any, the log entries FROM to TO beside them.
+judge_failures() { "$TESTUTIL" judge-summary failures-with-entries "$ENTRIES" "$@"; }
+
 replay_to() {
 	[ "$2" -gt "$1" ] || return 0
 	"$REPLAY_LOG" --log "$LOG_DEV" --replay "$REPLAY_DEV" --no-discard \
@@ -876,7 +893,7 @@ replay_to() {
 T2=$(cut -d' ' -f1 /proc/uptime)
 EPOCHS=$NFLUSH
 REMAINING=$BUDGET
-CROSS_DONE=0
+CROSS_FAILED=0
 replay_to 0 "$(echo $FLUSHES | cut -d' ' -f1)" || fail replay "replay-log to the first FLUSH failed"
 e=0
 set -- $FLUSHES
@@ -908,39 +925,25 @@ for flush in $FLUSHES; do
 	for pid in $pids; do
 		wait "$pid" || fail judge-worker "a worker failed a check or died ($?)"
 	done
-	"$TESTUTIL" judge-summary failures "$RESULTS" "$WORK"/w*/results.$e || fail judge-summary "reading the epoch's results failed"
+	judge_failures "$flush" "$next" "$RESULTS" "$WORK"/w*/results.$e || fail judge-summary "reading the epoch's results failed"
 	EXPECTED=$((EXPECTED + 1 + es_taken))
 	REMAINING=$((REMAINING - es_taken))
 	[ "$REMAINING" -lt 0 ] && REMAINING=0
-	# Once, on the first epoch with two ordinary writes or more (any epoch:
-	# the recording's timer commits decide which of the script's have them):
-	# our log-apply of the whole epoch must leave the disk replay-log leaves
-	# (same bytes), or the states judged are not the log's.
-	cross=0
-	if [ "$CROSS_DONE" = 0 ] && [ "$es_ord" -ge 2 ]; then
-		cross=1 CROSS_DONE=1
-		"$DMSETUP" create --noudevsync "$SNAP" \
-			--table "0 $SECTORS snapshot $REPLAY_DEV $COW_DEV N 8" &&
-			"$CS" log-apply "$LOG_DEV" "/dev/mapper/$SNAP" $(seq "$flush" $((next - 1))) &&
-			cross_ours=$(md5sum "/dev/mapper/$SNAP" | cut -d' ' -f1)
-		"$DMSETUP" remove --noudevsync "$SNAP"
-	fi
-	replay_to "$flush" "$next" || fail replay "replay-log from $flush to $next failed"
-	if [ "$cross" = 1 ]; then
-		cross_theirs=$(md5sum "$REPLAY_DEV" | cut -d' ' -f1)
-		if [ -n "${cross_ours:-}" ] && [ "$cross_ours" = "$cross_theirs" ]; then
-			pass log-apply-agrees-with-replay-log
-		else
-			fail log-apply-agrees-with-replay-log "epoch [$flush, $next): log-apply ${cross_ours:-failed}, replay-log $cross_theirs"
-		fi
-	fi
+	# In every epoch: our log-apply of the whole epoch must leave the disk
+	# replay-log leaves (every block of it, and the sectors the epoch writes),
+	# or the states judged are not the log's. It also replays the epoch onto
+	# the replay disk, for the next one.
+	cross=$("$CS" log-cross-check "$LOG_DEV" "$REPLAY_DEV" "$COW_DEV" "$flush" "$next" "$DMSETUP" "$REPLAY_LOG" /dev/mapper "$SNAP" 2>&1) || {
+		CROSS_FAILED=1
+		fail log-apply-agrees-with-replay-log "epoch [$flush, $next): $cross"
+	}
 	e=$((e + 1))
 done
-[ "$CROSS_DONE" = 1 ] || fail log-apply-agrees-with-replay-log "no epoch has two ordinary writes"
+[ "$CROSS_FAILED" = 0 ] && pass log-apply-agrees-with-replay-log
 set -- $(bounds "$N" "$N")
 SEQ=99999999 RESULTS=$WORK/results.full
 check_state full-log "$1" "$2" "$3"
-"$TESTUTIL" judge-summary failures "$RESULTS" || fail judge-summary "reading the full log's result failed"
+judge_failures "$(echo "$FLUSHES" | tail -n 1)" "$N" "$RESULTS" || fail judge-summary "reading the full log's result failed"
 T3=$(cut -d' ' -f1 /proc/uptime)
 # The totals of every worker's states (and the prefixes' and the whole log's,
 # judged here), against the count the replay took: STATES, VIOLATIONS, ... FULL.
