@@ -682,5 +682,76 @@ class SanitizerCoptsTest(unittest.TestCase):
         self.assertEqual([], style_checks.sanitizer_copt_problems(bzl, rc))
 
 
+class SanitizedTransitionTest(unittest.TestCase):
+    """The flags test/qemu/sanitized.bzl adds are .bazelrc's, in both
+    sanitizer configs: a drift would build the guest's dcfs unsanitized."""
+
+    BZL = ('SANITIZER_COPTS = {"asan": ["-fsanitize=address"],'
+           ' "ubsan": ["-fsanitize=undefined"]}\n'
+           'SANITIZER_LINKOPTS = {"asan": ["-fsanitize=address"],'
+           ' "ubsan": ["-fsanitize=undefined", "-x"]}\n')
+    RC = ("build:asan --copt -fsanitize=address\n"
+          "build:asan --linkopt -fsanitize=address\n"
+          "build:ubsan --copt -fsanitize=undefined\n"
+          "build:ubsan --linkopt -fsanitize=undefined\n"
+          "build:ubsan --linkopt -x\n")
+
+    def test_matching_lines_pass(self):
+        self.assertEqual([], style_checks.sanitized_transition_problems(
+            self.BZL, self.RC))
+
+    def test_a_differing_copt_is_named(self):
+        rc = self.RC.replace("--copt -fsanitize=undefined", "--copt -g")
+        problems = style_checks.sanitized_transition_problems(self.BZL, rc)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("SANITIZER_COPTS", problems[0])
+        self.assertIn("ubsan", problems[0])
+
+    def test_a_differing_linkopt_is_named(self):
+        rc = self.RC + "build:asan --linkopt -y\n"
+        problems = style_checks.sanitized_transition_problems(self.BZL, rc)
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("SANITIZER_LINKOPTS", problems[0])
+        self.assertIn("asan", problems[0])
+
+    def test_what_the_transition_reproduces_besides_the_tables_passes(self):
+        rc = (self.RC + "build:asan --strip=never\n"
+              "build:asan --//test/qemu:sanitizer=asan\n"
+              "build:ubsan --strip=never\n"
+              "build:ubsan --//test/qemu:sanitizer=ubsan\n")
+        self.assertEqual([], style_checks.sanitized_transition_problems(
+            self.BZL, rc))
+
+    def test_a_line_of_another_kind_is_named(self):
+        for line in ("build:asan --features=asan\n",
+                     "build:ubsan --define=x=y\n",
+                     "build:asan --per_file_copt=a@-O0\n",
+                     "build:asan --host_copt -g\n",
+                     "build:ubsan --strip=sometimes\n",
+                     "build:asan --//test/qemu:sanitizer=ubsan\n"):
+            problems = style_checks.sanitized_transition_problems(
+                self.BZL, self.RC + line)
+            self.assertEqual(1, len(problems), (line, problems))
+            self.assertIn(line.strip(), problems[0])
+
+    def test_the_equals_form_of_a_copt_is_named(self):
+        problems = style_checks.sanitized_transition_problems(
+            self.BZL, self.RC + "build:asan --copt=-fno-foo\n")
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("--copt=-fno-foo", problems[0])
+
+    def test_a_missing_table_is_named(self):
+        problems = style_checks.sanitized_transition_problems("", self.RC)
+        self.assertEqual(2, len(problems), problems)
+
+    def test_the_repository_agrees(self):
+        with open(os.environ["SANITIZED_BZL"], encoding="utf-8") as f:
+            bzl = f.read()
+        with open(os.environ["BAZELRC"], encoding="utf-8") as f:
+            rc = f.read()
+        self.assertEqual([], style_checks.sanitized_transition_problems(
+            bzl, rc))
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -732,9 +732,9 @@ def run_scoped(output_paths, scope, allowlist_text, tidy_config_text, sources,
                     stale_suffixes=(".cc",)))
 
 
-def bazelrc_copts(bazelrc_text, config):
-    """The `build:<config> --copt X` lines of .bazelrc, in order."""
-    prefix = "build:%s --copt " % config
+def bazelrc_copts(bazelrc_text, config, option="copt"):
+    """The `build:<config> --<option> X` lines of .bazelrc, in order."""
+    prefix = "build:%s --%s " % (config, option)
     return [line[len(prefix):].strip()
             for line in bazelrc_text.splitlines()
             if line.startswith(prefix)]
@@ -760,6 +760,55 @@ def sanitizer_copt_problems(bzl_text, bazelrc_text):
              bazelrc_copts(bazelrc_text, config))
             for config in ("asan", "ubsan")
             if table.get(config) != bazelrc_copts(bazelrc_text, config)]
+
+
+def sanitized_transition_problems(bzl_text, bazelrc_text):
+    """test/qemu/sanitized.bzl's SANITIZER_COPTS and SANITIZER_LINKOPTS,
+    which its transition adds to the guest's dcfs, must be the --copt and
+    --linkopt lines of .bazelrc's build:asan and build:ubsan: a drift builds
+    the guest's dcfs without the sanitizer the test is there for. Any other
+    line of those configs must be one the transition reproduces
+    (--strip=never and the sanitizer flag), or it is named: the transition
+    would silently leave it out (a --copt=X form, --features, --define,
+    --per_file_copt, --host_copt, another --strip)."""
+    import ast
+    tables = {}
+    for node in ast.parse(bzl_text).body:
+        if isinstance(node, ast.Assign):
+            for target in node.targets:
+                if (isinstance(target, ast.Name) and
+                        target.id.startswith("SANITIZER_")):
+                    tables[target.id] = ast.literal_eval(node.value)
+    problems = []
+    for config in ("asan", "ubsan"):
+        reproduced = ("--strip=never",
+                      "--//test/qemu:sanitizer=%s" % config)
+        prefix = "build:%s " % config
+        for line in bazelrc_text.splitlines():
+            if not line.startswith(prefix):
+                continue
+            flag = line[len(prefix):].strip()
+            if (flag.startswith(("--copt ", "--linkopt ")) or
+                    flag in reproduced):
+                continue
+            problems.append(
+                "%s: sanitized.bzl does not reproduce this line (add it to "
+                "the transition and to style_checks.py's list): %s" %
+                (config, line.strip()))
+    for name, option in (("SANITIZER_COPTS", "copt"),
+                         ("SANITIZER_LINKOPTS", "linkopt")):
+        if name not in tables:
+            problems.append("sanitized.bzl has no %s" % name)
+            continue
+        for config in ("asan", "ubsan"):
+            want = bazelrc_copts(bazelrc_text, config, option)
+            if tables[name].get(config) != want:
+                problems.append(
+                    "sanitized.bzl's %s[%r] is %s, but .bazelrc's "
+                    "build:%s --%s lines are %s" %
+                    (name, config, tables[name].get(config), config, option,
+                     want))
+    return problems
 
 
 def analysed_files(output_paths):

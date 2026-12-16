@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+load("@bazel_skylib//rules:common_settings.bzl", "string_flag")
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
@@ -11,6 +12,7 @@ load(":guest_daemon.bzl", "guest_daemon")
 load(
     ":guest_daemon_test.bzl",
     "guest_daemon_optimized_test",
+    "guest_daemon_sanitized_test",
     "guest_daemon_untransitioned_test",
     "guest_image_daemon_test",
 )
@@ -25,6 +27,7 @@ load(":modules.bzl", "modules_cpio", "test_modules")
 load(":qemu_cc_test.bzl", "qemu_cc_test")
 load(":qemu_test.bzl", "IMAGE_SCRIPTS", "qemu_test", "qemu_test_matrix")
 load(":refusals_test.bzl", "refusals_test_suite")
+load(":sanitized.bzl", "sanitized")
 load(":xfstests.bzl", "xfstests_shard_of", "xfstests_test")
 load(
     "//third_party/xfstests:helpers.bzl",
@@ -111,19 +114,32 @@ exports_files([
     "scripts/cov-lcov.sh",
     "scripts/check-lcov.sh",
     "need_kernel_config.txt",
+    "sanitized.bzl",
     "test_needs.txt",
     "uml_provides.txt",
 ])
 
-# Set by --define=dcfs_sanitizer=asan/ubsan (see .bazelrc's build:asan /
-# build:ubsan). qemu_cc_test uses these to skip the fully_static_link
-# feature under a sanitizer: glibc cannot be fully statically linked with
-# ASan (and in practice UBSan's runtime has the same problem), so those
-# builds link dynamically and mkinitramfs.sh copies the libraries and the
-# loader from the toolchain's glibc sysroot into the initramfs instead.
+# Set by --//test/qemu:sanitizer=asan/ubsan (see .bazelrc's build:asan /
+# build:ubsan; a flag and not a --define, because a configuration transition
+# can set a flag: sanitized.bzl). qemu_cc_test uses these to skip the
+# fully_static_link feature under a sanitizer: glibc cannot be fully
+# statically linked with ASan (and in practice UBSan's runtime has the same
+# problem), so those builds link dynamically and mkinitramfs.sh copies the
+# libraries and the loader from the toolchain's glibc sysroot into the
+# initramfs instead.
+string_flag(
+    name = "sanitizer",
+    build_setting_default = "",
+    values = [
+        "",
+        "asan",
+        "ubsan",
+    ],
+)
+
 config_setting(
     name = "asan_build",
-    values = {"define": "dcfs_sanitizer=asan"},
+    flag_values = {":sanitizer": "asan"},
 )
 
 # `bazel coverage` (step 7.2): the QEMU test macros then
@@ -136,7 +152,7 @@ config_setting(
 
 config_setting(
     name = "ubsan_build",
-    values = {"define": "dcfs_sanitizer=ubsan"},
+    flag_values = {":sanitizer": "ubsan"},
 )
 
 # Coverage with sanitizers (step 7.2/7.4): combining coverage instrumentation
@@ -144,18 +160,14 @@ config_setting(
 # sysroot libraries), requiring extra guest RAM to unpack and run.
 config_setting(
     name = "coverage_asan_build",
-    values = {
-        "collect_code_coverage": "true",
-        "define": "dcfs_sanitizer=asan",
-    },
+    flag_values = {":sanitizer": "asan"},
+    values = {"collect_code_coverage": "true"},
 )
 
 config_setting(
     name = "coverage_ubsan_build",
-    values = {
-        "collect_code_coverage": "true",
-        "define": "dcfs_sanitizer=ubsan",
-    },
+    flag_values = {":sanitizer": "ubsan"},
+    values = {"collect_code_coverage": "true"},
 )
 
 # Guest initramfs shared by every qemu_test in this package: busybox,
@@ -231,7 +243,26 @@ config_setting(
     ("initramfs_checked", ":guest_main_static_checked"),
     ("initramfs_read_attribution", ":guest_main_static_checked"),
     ("initramfs_no_dcfs", ":no_dcfs"),
+    ("initramfs_sanitized", ":guest_main_static_sanitized"),
 ]]
+
+# The dcfs daemon built under ASan and UBSan in every invocation, for the one
+# xfstests shard that runs in the gate's own configuration
+# (xfstests_smoke_sanitizers_test_ext4; sanitized.bzl). :initramfs_sanitized
+# takes it; fhtest, testutil, busybox and the helpers stay as the invocation
+# builds them.
+sanitized(
+    name = "guest_main_static_sanitized",
+    testonly = 1,
+    files = "//dcfs:main_static",
+)
+
+guest_daemon_sanitized_test(
+    name = "guest_daemon_sanitized_test",
+    size = "small",
+    timeout = "short",
+    target_under_test = ":initramfs_sanitized",
+)
 
 # The daemons of the guests, optimized (-O2, asserts kept; guest_daemon.bzl).
 guest_daemon(
@@ -278,6 +309,7 @@ guest_daemon_optimized_test(
         "initramfs",
         "initramfs_checked",
         "initramfs_read_attribution",
+        "initramfs_sanitized",
         "initramfs_traced",
     ]
 ]
@@ -5528,6 +5560,27 @@ _POSTSUBMIT_TAGS = ["manual", "postsubmit"]
     tags = _POSTSUBMIT_TAGS if (shard, fstype) in _XFSTESTS_POSTSUBMIT else [],
     uml = shard == 1 and fstype == "ext4",
 ) for shard in XFSTESTS_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
+
+# A smoke test against obvious breakage of dcfs under the sanitizers (russ,
+# 2026-12-16): shard 1, the cheapest on ext4, with the guest's dcfs, libraries
+# built under ASan and UBSan by a configuration transition (sanitized.bzl), so
+# the gate's single invocation runs it. A sanitizer report ends the daemon
+# (ASan's default, UBSan's -fno-sanitize-recover=all) and the shard fails.
+# Not under `bazel coverage`: it would get the wrong coverage object and not
+# the coverage builds' extra memory (qemu_test.bzl mem_args_for).
+xfstests_test(
+    name = "xfstests_smoke_sanitizers_test_ext4",
+    target_compatible_with = select({
+        ":coverage_build": ["@platforms//:incompatible"],
+        ":coverage_asan_build": ["@platforms//:incompatible"],
+        ":coverage_ubsan_build": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+    cmdline = _XFSTESTS_SHARD_FLAGS % 1,
+    fstype = "ext4",
+    guest_script = "guest/xfstests.sh",
+    sanitized = True,
+)
 
 [xfstests_test(
     name = "xfstests_%s_test_%s" % (test_id.replace("/", "_"), fstype),

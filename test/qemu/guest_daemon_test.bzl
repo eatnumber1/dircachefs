@@ -54,6 +54,7 @@ _ImageSrcsInfo = provider(
     fields = {
         "raw_daemons": "srcs that are a //dcfs daemon binary taken directly",
         "wrapped": "srcs that carry GuestDaemonInfo",
+        "copts": "the copts of each wrapped src, by label",
     },
 )
 
@@ -66,6 +67,11 @@ def _image_srcs_impl(_target, ctx):
             if s.label.package == "dcfs" and s.label.name in _DAEMONS
         ],
         wrapped = [str(s.label) for s in srcs if GuestDaemonInfo in s],
+        copts = {
+            str(s.label): s[GuestDaemonInfo].copts
+            for s in srcs
+            if GuestDaemonInfo in s
+        },
     )]
 
 _image_srcs = aspect(implementation = _image_srcs_impl)
@@ -90,5 +96,31 @@ def _image_impl(ctx):
 # daemon binary directly (which would boot the -O0 build).
 guest_image_daemon_test = analysistest.make(
     _image_impl,
+    extra_target_under_test_aspects = [_image_srcs],
+)
+
+def _sanitized_impl(ctx):
+    env = analysistest.begin(ctx)
+    copts = analysistest.target_under_test(env)[_ImageSrcsInfo].copts
+    asserts.true(env, len(copts) > 0, "the image takes no guest daemon")
+    for label, flags in copts.items():
+        for flag in ("-fsanitize=address", "-fsanitize=undefined", "-O1"):
+            asserts.true(
+                env,
+                flag in flags,
+                "%s missing from the daemon %s: %s" % (flag, label, flags),
+            )
+        asserts.false(
+            env,
+            OPTIMIZE_FLAG in flags,
+            "%s on the sanitized daemon %s: %s" % (OPTIMIZE_FLAG, label, flags),
+        )
+    return analysistest.end(env)
+
+# Every daemon of :initramfs_sanitized is built with both sanitizers (at -O1,
+# not the guest's -O2), whatever --config the invocation has: the image's
+# own srcs, so a swapped daemon in its genrule row fails here.
+guest_daemon_sanitized_test = analysistest.make(
+    _sanitized_impl,
     extra_target_under_test_aspects = [_image_srcs],
 )

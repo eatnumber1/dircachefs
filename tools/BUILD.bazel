@@ -2203,10 +2203,12 @@ py_test(
         "style_checks.bzl",
         "//:.bazelrc",
         "//:.clang-tidy",
+        "//test/qemu:sanitized.bzl",
     ],
     env = {
         "CLANG_TIDY": "$(rootpath //:.clang-tidy)",
         "BAZELRC": "$(rootpath //:.bazelrc)",
+        "SANITIZED_BZL": "$(rootpath //test/qemu:sanitized.bzl)",
         "STYLE_BZL": "$(rootpath style_checks.bzl)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,

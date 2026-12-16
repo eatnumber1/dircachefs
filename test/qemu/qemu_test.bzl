@@ -374,7 +374,8 @@ def qemu_test(
         uml = False,
         uml_only = False,
         time_travel = False,
-        uml_sanitizers = False):
+        uml_sanitizers = False,
+        sanitized = False):
     """Declares a QEMU end-to-end test.
 
     Args:
@@ -515,7 +516,17 @@ def qemu_test(
             --config=ubsan builds too (its guest gets dcfs_sanitizer=, as a
             QEMU guest does), which the other UML targets do not yet. Needs
             `uml = True` (uml_sanitizers_refusal).
+        sanitized: boot :initramfs_sanitized, whose dcfs is built under
+            ASan and UBSan by a configuration transition (sanitized.bzl),
+            whatever --config the invocation has (its other binaries are not);
+            the guest gets the ASan build's memory and dcfs_sanitizer=asan.
+            For the plain (:initramfs) tier only, not with `uml`.
     """
+    if sanitized and (
+        uml or no_dcfs or checked_dcfs or read_attribution or
+        size != "enormous"
+    ):
+        fail("qemu_test(%s): sanitized needs enormous :initramfs" % name)
     refusal = qemu_test_refusal(name, size, timeout, kernel_failure, systemd_image, rootfs, boots, power_cut, ram_disks, mem, disks)
     if refusal:
         fail(refusal)
@@ -641,6 +652,11 @@ def qemu_test(
 
     mem, asan_mem = resolve_mem(mem, asan_mem, E2E_MEM, E2E_ASAN_MEM)
     mem_args = mem_args_for(mem, asan_mem)
+    sanitizer_cmdline = sanitizer_args()
+    if sanitized:
+        mem = asan_mem
+        mem_args = ["--mem", str(asan_mem)]
+        sanitizer_cmdline = ["--cmdline", "dcfs_sanitizer=asan"]
     resource_tags = ["cpu:%d" % cpus, "resources:memory:%d" % (mem + QEMU_OVERHEAD_MB)]
 
     # A test that needs two vCPUs running at the same time stays on KVM:
@@ -654,6 +670,8 @@ def qemu_test(
             concurrency_tags.append("no-remote-exec")
 
     initramfs = initramfs_for(size, plain_dcfs, checked_dcfs, no_dcfs)
+    if sanitized:
+        initramfs = ":initramfs_sanitized"
     if read_attribution:
         initramfs = ":initramfs_read_attribution"
     # Under `bazel coverage`, the dcfs that wrote the profiles: the one this
@@ -702,7 +720,7 @@ def qemu_test(
             initramfs,
             guest_script,
         ] + rootfs_data + systemd_data + ram_disks_data + coverage_data(cov_objects),
-        args = qemu_args + ["--cpus", str(cpus)] + coverage_args(cov_objects) + kernel_failure_args + power_cut_args + expected_skips_select(expected_skips, expected_skips_asan) + boots_args + rootfs_args + systemd_args + ram_disks_args + mem_args + sanitizer_args() + kernel_args + [
+        args = qemu_args + ["--cpus", str(cpus)] + coverage_args(cov_objects) + kernel_failure_args + power_cut_args + expected_skips_select(expected_skips, expected_skips_asan) + boots_args + rootfs_args + systemd_args + ram_disks_args + mem_args + sanitizer_cmdline + kernel_args + [
             "$(location " + initramfs + ")",
             guest_script_basename,
         ] + disk_args,

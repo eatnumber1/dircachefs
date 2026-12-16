@@ -53,6 +53,7 @@ def xfstests_test(
         tags = [],
         mem = 1024,
         cpus = 1,
+        sanitized = False,
         **kwargs):
     """A qemu_test of an xfstests guest script on a backing file system.
 
@@ -65,10 +66,13 @@ def xfstests_test(
         mem: guest RAM in MiB (measured: README.md, "Guest memory").
         cpus: the guest's vCPUs: one, or two for the shard that runs
             generic/650, which hot-plugs CPU 1 (BUILD.bazel).
+        sanitized: the guest's dcfs is built under ASan and UBSan whatever
+            --config the run has (qemu_test's `sanitized`).
         **kwargs: for qemu_test (cmdline, `uml`, ...).
     """
     qemu_test(
         name = name,
+        sanitized = sanitized,
         disks = [("vda", fstype, "1G"), ("vdb", fstype, "1G")],
         cpus = cpus,
         guest_script = guest_script,

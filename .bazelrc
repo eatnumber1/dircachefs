@@ -114,7 +114,7 @@ build:asan --linkopt -fsanitize-link-c++-runtime
 # cannot be fully statically linked with ASan, so qemu_cc_test links
 # dynamically under this config instead and ships its libraries and loader,
 # from the toolchain's glibc sysroot, in the initramfs.
-build:asan --define=dcfs_sanitizer=asan
+build:asan --//test/qemu:sanitizer=asan
 
 build:ubsan --strip=never
 build:ubsan --copt -fsanitize=undefined
@@ -133,7 +133,7 @@ build:ubsan --linkopt -fsanitize-link-c++-runtime
 build:ubsan --linkopt -fno-sanitize-recover=all
 # See test:asan's --define above; UBSan's runtime has the same problem in
 # practice.
-build:ubsan --define=dcfs_sanitizer=ubsan
+build:ubsan --//test/qemu:sanitizer=ubsan
 
 # Step 7.2: `bazel coverage //...` measures our code (dcfs, bench, tools; not
 # tests and not external repositories) with clang's source-based coverage
