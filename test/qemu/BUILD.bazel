@@ -6715,6 +6715,30 @@ qemu_cc_test(
     ],
 )
 
+# DESTROY with a file open: a SIGTERM while a reader holds a file leaves the
+# kernel no RELEASE to send, so DirCacheFS::Destroy takes its last look at the
+# file and the shutdown is recorded clean. A close before an unmount would make
+# that a race (guest/destroy_open_file_test.cc says why), so the file stays open.
+qemu_cc_test(
+    name = "destroy_open_file_test",
+    size = "small",
+    srcs = ["guest/destroy_open_file_test.cc"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":guest",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A name the host mounts on after dcfs started is neither removed nor moved by
 # a request through dcfs (formal/ident.tla, HostMountsKept): its requests run
 # in the host's mount namespace, not the clone's.

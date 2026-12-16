@@ -337,7 +337,9 @@ boot1() {
 	mnt -o remount,rw "$MNT"
 
 	# --- umount ---
-	umount "$MNT" 2>"$OUT"
+	# The touch's RELEASE goes in the background: a STATFS queues behind it,
+	# so the daemon has served it before the unmount (mount_dcfs.sh's barrier).
+	stat -f "$MNT" >/dev/null; umount "$MNT" 2>"$OUT"
 	urc=$?
 	# At once: umount.fuse.dcfs returned when the daemon had exited.
 	if [ "$urc" -eq 0 ] && [ -z "$(daemons)" ] && [ "$(mount_count "$MNT")" -eq 0 ]; then

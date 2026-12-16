@@ -104,8 +104,16 @@ daemons() {
 }
 
 # unmount_check NAME DIR: umount DIR, then the daemon (the pid in DPID) is gone.
+# The `stat -f` before each unmount here is a request queued behind the RELEASE
+# of every file closed before it (a close sends FUSE_RELEASE in the background
+# on a plain fuse mount: fs/fuse/file.c fuse_file_put, v6.12 and v6.18), so
+# its reply means the daemon served them: the unmount aborts the connection
+# (fs/fuse/inode.c fuse_conn_destroy -> fuse_abort_conn) and ends a RELEASE
+# not read yet, which makes DESTROY find the file open on some runs only
+# (F1553). The list fiq->pending is FIFO (fs/fuse/dev.c) and dcfs serves one
+# request at a time (dcfs/session_loop.cc).
 unmount_check() {
-	umount "$2" 2>"$OUT"
+	stat -f "$2" >/dev/null 2>&1; umount "$2" 2>"$OUT"
 	urc=$?
 	if [ "$urc" -eq 0 ] && wait_exit "$DPID"; then
 		pass "$1"
@@ -577,7 +585,7 @@ else
 	only_one_daemon
 	FIXTURE_PID=$DPID
 	FIXTURE_DEV=$(mount_device "$MNT")
-	echo dirty >"$MNT/umount_dirty"
+	echo dirty >"$MNT/umount_dirty"; stat -f "$MNT" >/dev/null 2>&1
 	slow_writes "$SLOW_WRITE_MS"
 	umount "$MNT" 2>"$OUT"
 	if [ -n "$FIXTURE_PID" ] && [ -d "/proc/$FIXTURE_PID" ] && [ "$(mount_count "$MNT")" -eq 0 ]; then
@@ -595,7 +603,7 @@ else
 	only_one_daemon
 	WAIT_PID=$DPID
 	WAIT_DEV=$(mount_device "$MNT")
-	echo dirty >"$MNT/umount_dirty"
+	echo dirty >"$MNT/umount_dirty"; stat -f "$MNT" >/dev/null 2>&1
 	slow_writes "$SLOW_WRITE_MS"
 	started=$(uptime_ms)
 	"$UMOUNT_HELPER" "$MNT" >"$OUT" 2>&1
@@ -617,7 +625,7 @@ else
 	# Through a symbolic link to the mount point (the helper resolves it only
 	# when nothing is mounted at the path as given), and by the other name.
 	ln -sf "$MNT" /tmp/mnt_link
-	echo dirty2 >"$MNT/umount_dirty2"
+	echo dirty2 >"$MNT/umount_dirty2"; stat -f "$MNT" >/dev/null 2>&1
 	only_one_daemon
 	LINK_PID=$DPID
 	LINK_DEV=$(mount_device "$MNT")
@@ -675,7 +683,7 @@ else
 	conn_before=no
 	[ -d "$FUSECTL/${KEEP_DEV#*:}" ] && conn_before=yes
 	slow_writes "$SLOW_WRITE_MS"
-	echo more >/tmp/bindcopy/more.txt
+	echo more >/tmp/bindcopy/more.txt; stat -f /tmp/bindcopy >/dev/null 2>&1
 	started=$(uptime_ms)
 	"$UMOUNT_HELPER" /tmp/bindcopy >"$OUT" 2>&1
 	hrc=$?
@@ -768,7 +776,7 @@ else
 	only_one_daemon
 	NOCTL_PID=$DPID
 	NOCTL_DEV=$(mount_device "$MNT")
-	echo dirty3 >"$MNT/umount_dirty3"
+	echo dirty3 >"$MNT/umount_dirty3"; stat -f "$MNT" >/dev/null 2>&1
 	slow_writes "$SLOW_WRITE_MS"
 	"$UMOUNT_HELPER" "$MNT" >"$OUT" 2>&1
 	hrc=$?
