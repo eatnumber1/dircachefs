@@ -2,7 +2,8 @@
 // Boots a QEMU guest kernel (qemu_kernel.bzl) the way test/qemu/scripts/
 // run-qemu.sh boots a guest (microvm, virtio-mmio, qboot, TCG) with an
 // initramfs of one static init, and checks what the guest reports: the
-// kernel's exact release, and that it reached userspace. It prints the time
+// kernel's exact release, that it has its BTF (the need kprobes), and that it
+// reached userspace. It prints the time
 // the boot took and the kernel's size as a report; no verdict depends on
 // either (the only time limit is Bazel's).
 #include <string>
@@ -89,6 +90,8 @@ TEST(QemuBootTest, TheKernelBootsToUserspaceWithTheReleaseOfItsPin) {
       outcome->output,
       HasSubstr(absl::StrCat("QEMU-BOOT-RELEASE [",
                              dcfs::script_test::Env("QEMU_BOOT_RELEASE"), "]")))
+      << outcome->output;
+  EXPECT_THAT(outcome->output, HasSubstr("QEMU-BOOT-BTF [present]"))
       << outcome->output;
   EXPECT_THAT(outcome->output, HasSubstr("QEMU-BOOT-USERSPACE"))
       << outcome->output;

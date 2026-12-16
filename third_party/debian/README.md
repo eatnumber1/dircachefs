@@ -368,7 +368,7 @@ bookworm predecessor needed a second, isolated instance
 (`isolate = True`, `--experimental_isolated_extension_usages`) while the
 bookworm and trixie sources shared the extension; both are gone with it.
 
-Three more `apt.install` dependency sets, each an explicit package list
+Four more `apt.install` dependency sets, each an explicit package list
 (`include_transitive = False`):
 
 - `trixie_host` (158 packages): the tools that run on the host through the
@@ -389,6 +389,22 @@ Three more `apt.install` dependency sets, each an explicit package list
   `libcap2-bin`, `mount`, `numactl`, `perl`, `procps`, `psmisc`,
   `util-linux` (losetup, lsblk, findmnt, flock, fstrim, setarch),
   `uuid-runtime`, `xz-utils` and the coreutils family.
+
+- `trixie_python` (21): the python3 of the kernel builds and nothing else
+  (F1541): `python3.13-minimal`, `libpython3.13-minimal`,
+  `libpython3.13-stdlib` and the libraries of its extension modules
+  (`libexpat1`, `libssl3t64`, `libsqlite3-0`, `libreadline8t64`, ...). The
+  kernel's `resolve_btfids` runs `scripts/bpf_doc.py` for BTF. Its tree,
+  `:trixie_python_tree`, is a tool of the QEMU kernels' build only, and the
+  `:python3` wrapper runs `usr/bin/python3.13` with `PYTHONHOME`, no script
+  directory and no user site on `sys.path`, and `sitecustomize` dropping every
+  other entry and making `sys.executable` the wrapper (the way perl's
+  `DebianConfine` does). `host_tools_test` asserts all of it;
+  `trixie_python_closure_test` checks the interpreter and every module of
+  `lib-dynload`. No host tool, guest tree or UML kernel has it. Its 25 `.deb`s
+  are in `trixie_python.lock` (with `trixie_python_packages.lock` and
+  `version_check_trixie_python_test`), part of `:sbom_debs`; all are in the
+  rootfs's `debs.lock` too, so the SBOM needs no new row.
 
 The lists are in `MODULE.bazel` and, as the data a tree is made from, in
 `trixie_packages.bzl`. They are the closure of the plan's packages less what

@@ -197,6 +197,41 @@ _UML_TOOLCHAIN = (
          '--end-no-unused-arguments" HOSTLDFLAGS=-static ' +
          'KCFLAGS=-momit-leaf-frame-pointer ')
 
+# A kernel script that starts with `#!` and is executable is run by the kernel
+# itself, through the interpreter it names: `#!/usr/bin/perl` is the image's
+# perl, outside every check of `used` and `path`. `#!/usr/bin/env NAME` looks
+# NAME up on the PATH (the wrappers only), so it is safe; the host's /bin/sh
+# and /bin/bash are the shells the actions run in anyway. Every other script
+# (awk, sed, make, perl and python3 by an absolute path: the Makefiles that
+# run one name its interpreter as `perl FILE` or `awk -f FILE`, and the kernel
+# never execs it) loses its execute permission after unpacking, so that a build
+# that did exec one would fail, not run the image's interpreter.
+_DEFANG = """
+find "$$src" -type f -perm /111 | while IFS= read -r file; do
+  IFS= read -r line <"$$file" || true
+  case "$$line" in
+    '#!'*)
+      set -- $${line#'#!'}
+      case "$${1:-}" in
+        /usr/bin/env|/bin/sh|/bin/bash) ;;
+        *) chmod a-x "$$file" ;;
+      esac ;;
+  esac
+done
+"""
+
+# `shebang LINE FILE` for each executable script of the unpacked source (after
+# _DEFANG), for uml_toolenv_test: the `#!` line of every file the kernel would
+# exec itself.
+_SHEBANGS = """
+find "$$src" -type f -perm /111 | sort | while IFS= read -r file; do
+  IFS= read -r line <"$$file" || true
+  case "$$line" in
+    '#!'*) echo "shebang $$line $${file#"$$src"/}" ;;
+  esac
+done
+"""
+
 # The tools the kernel build runs: each must resolve to a declared input of
 # the action (a path under external/), never to the executor image's.
 _USED = [
@@ -221,8 +256,17 @@ _KBUILD_TOOLS = [t for t in _USED if t != "clang"] + ["bc", "bison", "m4"]
 # PAHOLE_VERSION gates the BTF options; a kernel with BTF names it in
 # extra_used and so leaves this list); rustc and bindgen
 # (scripts/Kconfig.include, availability probes: UML selects HAVE_RUST); git (scripts/setlocalversion appends its
-# state to the release); python3 (drivers/gpu/drm/msm/Kconfig probes
-# `import lxml`: a symbol UML cannot have, kept out so the answer is fixed).
+# state to the release); python3 of the image (drivers/gpu/drm/msm/Kconfig
+# probes `import lxml`, and a host's python3 could answer it differently on
+# two executors).
+
+# python3 is exempt where a kernel names it in extra_used (BTF: F1541, because
+# resolve_btfids' libbpf runs scripts/bpf_doc.py): the one it runs is the
+# wrapper of //third_party/debian:python3, a pinned python3.13 in a tree of its
+# own, so the Kconfig probes stay stable (python3 is always there, at one
+# version, with no lxml). It is the kernel's own build dependency, not Python
+# of ours (the repository's Python freeze does not apply), and nothing else
+# uses it: no guest tree, no other host tool, no UML kernel (still absent).
 _ABSENT = [
     "bindgen", "c++", "cc", "g++", "git", "ld.bfd", "ld.gold", "objdump",
     "pahole", "python3", "ranlib", "readelf", "rustc", "strip",
@@ -284,7 +328,8 @@ def linux_kernel(
     make = ('make -s -C "$$src" O="$$work/build" ARCH=%s ' % arch +
             toolchain)
     env = _ENV.replace("__KBUILD__", kbuild)
-    prologue = env + _UNPACK.format(tarball = tarball) + (setup + "\n" if setup else "")
+    prologue = (env + _UNPACK.format(tarball = tarball) + _DEFANG +
+                (setup + "\n" if setup else ""))
     # A genrule's tools bring no runfiles, and a wrapper finds its tree beside
     # it, in its own (the exec) configuration: the tree is a tool as well.
     kbuild_root = kbuild + ":trixie_host_tree"
@@ -350,10 +395,12 @@ def linux_kernel(
     native.genrule(
         name = name + "_toolenv",
         testonly = 1,
-        srcs = llvm_inputs + setup_srcs,
+        srcs = [tarball] + llvm_inputs + setup_srcs,
         outs = [name + ".toolenv"],
-        cmd = (env + (setup + "\n" if setup else "") +
+        cmd = (env + _UNPACK.format(tarball = tarball) + _DEFANG +
+               (setup + "\n" if setup else "") +
                '{\n' +
+               _SHEBANGS +
                'for tool in %s; do\n' % " ".join(_USED + extra_used) +
                '  echo "used $$tool $$(type -P "$$tool" || true)"\n' +
                'done\n' +

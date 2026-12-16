@@ -35,19 +35,24 @@ _EXTRA_USED = _LLVM_TOOL_NAMES + [
     "install",
     "ld.lld",
     "pahole",
+    "python3",
     "sh",
 ]
 
 # What an x86-64 kernel's build runs besides the UML kernel's: objtool, which
 # it always builds, needs libelf (below) and `install` (its libsubcmd's
 # Makefile), its sync check runs `diff`, the bzImage is padded with `dd`, and
-# BTF (DEBUG_INFO_BTF) runs pahole.
+# BTF (DEBUG_INFO_BTF) runs pahole, and resolve_btfids' libbpf runs
+# scripts/bpf_doc.py with python3 (F1541: a tool of the kernel build only,
+# linux.bzl's _ABSENT).
 _TRIXIE = "//third_party/debian"
 _OBJTOOL_NEEDS = [
     _TRIXIE + ":dd",
     _TRIXIE + ":diff",
     _TRIXIE + ":install",
     _TRIXIE + ":pahole",
+    _TRIXIE + ":python3",
+    _TRIXIE + ":trixie_python_tree",
 ]
 
 # libelf.a of Debian calls two functions of elfutils' libeu.a, which no trixie

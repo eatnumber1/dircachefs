@@ -76,7 +76,7 @@ Lists ListsIn(std::string_view text, std::string_view before,
               std::string_view after) {
   Lists lists;
   for (std::string_view name :
-       {"trixie_host", "trixie_guest", "trixie_xfstests"}) {
+       {"trixie_host", "trixie_guest", "trixie_python", "trixie_xfstests"}) {
     std::string marker = absl::StrCat(before, name, after);
     size_t at = text.find(marker);
     if (at == std::string_view::npos) continue;
@@ -145,7 +145,7 @@ class TrixieListsTest : public testing::Test {
 
 TEST_F(TrixieListsTest, EachSetIsInMODULEWithoutTransitiveDependencies) {
   Lists in_module = ListsIn(module_, R"(dependency_set = ")", R"(",)");
-  EXPECT_THAT(in_module, testing::SizeIs(3));
+  EXPECT_THAT(in_module, testing::SizeIs(4));
   size_t installs = 0;
   size_t at = 0;
   while ((at = module_.find(R"(dependency_set = "trixie_)", at)) !=
@@ -156,14 +156,14 @@ TEST_F(TrixieListsTest, EachSetIsInMODULEWithoutTransitiveDependencies) {
     at = end;
     ++installs;
   }
-  EXPECT_EQ(installs, 3u);
+  EXPECT_EQ(installs, 4u);
 }
 
 TEST_F(TrixieListsTest, TheListsOfMODULEAndOfTheBzlAreTheSame) {
   Lists in_module = ListsIn(module_, R"(dependency_set = ")", R"(",)");
   Lists in_bzl;
   for (const std::string &name :
-       {"trixie_host", "trixie_guest", "trixie_xfstests"}) {
+       {"trixie_host", "trixie_guest", "trixie_python", "trixie_xfstests"}) {
     std::string constant = name;
     for (char &c : constant) c = absl::ascii_toupper(c);
     in_bzl[name] = QuotedNames(bzl_, bzl_.find(constant + " = ["));
@@ -232,8 +232,8 @@ TEST_F(TrixieListsTest, EveryAlpineKbuildToolHasAWrapper) {
 
 // The tools the kernel builds run by bare name: the `_USED` list of linux.bzl
 // (less clang, the pinned LLVM's), the three it adds (bc, bison, m4), and what
-// qemu_kernel.bzl declares (dd, diff, install, pahole) are all wrappers of the
-// trixie host tree, now that `kbuild` is //third_party/debian.
+// qemu_kernel.bzl declares (dd, diff, install, pahole, python3) are all
+// wrappers of the trixie host tree, now that `kbuild` is //third_party/debian.
 TEST_F(TrixieListsTest, EveryToolOfTheKernelBuildHasAWrapper) {
   ASSERT_OK_AND_ASSIGN(
       std::string linux_bzl,
@@ -245,8 +245,8 @@ TEST_F(TrixieListsTest, EveryToolOfTheKernelBuildHasAWrapper) {
        absl::StrSplit(script_test::Env("WRAPPERS"), ' ', absl::SkipEmpty())) {
     wrappers.emplace(name);
   }
-  std::set<std::string> needed = {"bc",      "bison", "dd",    "diff",
-                                  "install", "m4",    "pahole"};
+  std::set<std::string> needed = {"bc",      "bison", "dd",     "diff",
+                                  "install", "m4",    "pahole", "python3"};
   for (std::string_view part : absl::StrSplit(
            linux_bzl.substr(used, linux_bzl.find(']', used) - used), '"')) {
     // Every second piece of a split at the quotes is a quoted name.

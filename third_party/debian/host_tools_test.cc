@@ -19,6 +19,7 @@
 
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
@@ -392,6 +393,78 @@ TEST_F(HostToolsTest, PerlFindsItsOwnModules) {
   EXPECT_THAT(Ok("perl", {"-MConfig", "-MFile::Find", "-MData::Dumper", "-e",
                           R"(print "$Config{version}\n")"}),
               ContainsRegex("^5\\.40\\.[0-9]+\n$"));
+}
+
+// python3 is the kernel build's alone (its own tree, trixie_python_tree). A
+// loader-run python3 would take its prefix from /proc/self/exe (the loader), so
+// the wrapper names the stdlib itself; sys.path must hold nothing outside the
+// tree (no /usr/lib/python3, no user site, no script directory), and
+// sys.executable is the wrapper, so a script that runs sys.executable runs
+// python3 again.
+TEST_F(HostToolsTest, Python3SeesOnlyItsTreeAndRunsItselfAsTheWrapper) {
+  std::string tree = fs::canonical(script_test::Env("PYTHON_TREE")).string();
+  std::string path =
+      Ok("python3", {"-c", "import sys; print(*sys.path, sep='\\n')"});
+  int entries = 0;
+  for (std::string_view entry : absl::StrSplit(path, '\n', absl::SkipEmpty())) {
+    EXPECT_THAT(std::string(entry), testing::StartsWith(tree + "/"));
+    ++entries;
+  }
+  EXPECT_GT(entries, 0);
+  EXPECT_THAT(path, Not(HasSubstr("/etc/")));
+  std::string self = Ok("python3", {"-c", "import sys; print(sys.executable)"});
+  EXPECT_EQ(fs::path(absl::StripAsciiWhitespace(self)).filename(), "python3");
+  EXPECT_THAT(self, Not(HasSubstr("ld-linux")));
+  EXPECT_EQ(
+      Ok("python3", {"-c",
+                     "import subprocess, sys; print(subprocess.check_"
+                     "output([sys.executable, '-c', 'print(5)']).decode())"}),
+      "5\n\n");
+}
+
+// A script's own directory and the working directory are not on sys.path
+// either (PYTHONSAFEPATH): the kernel's scripts import only the stdlib, and a
+// planted module must not be found.
+TEST_F(HostToolsTest, Python3DoesNotImportFromTheScriptOrTheWorkingDirectory) {
+  ASSERT_THAT(script_test::WriteFile(Path("planted.py"), "print('planted')\n"),
+              IsOk());
+  ASSERT_THAT(script_test::WriteFile(Path("run.py"), "import planted\n"),
+              IsOk());
+  EXPECT_NE(Try("python3", {Path("run.py")}).exit_code, 0);
+  EXPECT_NE(Try("python3", {"-c", "import planted"}).exit_code, 0);
+}
+
+// What scripts/bpf_doc.py of the kernel needs, as a script of the same shape:
+// argparse, re, sys, os and subprocess, a class hierarchy and a printer.
+TEST_F(HostToolsTest, Python3RunsAKernelDocScript) {
+  ASSERT_THAT(script_test::WriteFile(Path("doc.py"), R"(#!/usr/bin/env python3
+import argparse, os, re, subprocess, sys
+class Printer:
+    def __init__(self, parser):
+        self.parser = parser
+    def print_header(self):
+        print('#define FN(x) x')
+parser = argparse.ArgumentParser(description='bpf_doc-like')
+parser.add_argument('--header', action='store_true')
+args = parser.parse_args()
+words = re.findall(r'[a-z]+', 'bpf probe read')
+Printer(parser).print_header()
+print(len(words), os.path.basename('/a/b'))
+print(subprocess.run([sys.executable, '-c', 'print(1)'],
+                     capture_output=True, text=True).stdout.strip())
+)"),
+              IsOk());
+  EXPECT_EQ(Ok("python3", {Path("doc.py"), "--header"}),
+            "#define FN(x) x\n3 b\n1\n");
+}
+
+// Every extension module of the tree loads: lib-dynload is dlopen'd, so
+// ld.so --list of python3 does not see its libraries.
+TEST_F(HostToolsTest, Python3LoadsItsExtensionModules) {
+  EXPECT_EQ(Ok("python3", {"-c",
+                           "import _ssl, _sqlite3, _ctypes, zlib, bz2, lzma, "
+                           "pyexpat, readline, _hashlib, _uuid; print('ok')"}),
+            "ok\n");
 }
 
 TEST_F(HostToolsTest, BisonAndFlexFindTheirM4) {

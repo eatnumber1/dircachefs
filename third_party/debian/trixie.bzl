@@ -116,6 +116,52 @@ HOST_TOOL_PATHS = _all_tools()
 # The distinct programs the wrappers run, as tree paths (closure_check).
 HOST_TOOL_PROGRAMS = sorted({p: None for p in HOST_TOOL_PATHS.values()})
 
+# The kernel builds' python3 (a tree of its own, trixie_python_tree): a tool of
+# the kernel build only, which linux.bzl's `_ABSENT` explains. The wrapper
+# runs usr/bin/python3.13 as `python3`.
+PYTHON_PATH = "usr/bin/python3.13"
+
+# A loader-run python3 takes its prefix from /proc/self/exe, the loader, and
+# finds no stdlib; and its search path would name the host's /usr/lib/python3
+# and the user's site. PYTHONHOME names the tree's stdlib; PYTHONSAFEPATH and
+# PYTHONNOUSERSITE leave out the script's directory (the kernel's scripts
+# import nothing of their own) and the user site; no bytecode is written into
+# the read-only tree. DebianConfine (sitecustomize, found through PYTHONPATH
+# and so before Debian's, which would read /etc/python3.13) drops every
+# sys.path entry outside the tree, itself included, and makes sys.executable
+# the wrapper, so a script that runs sys.executable runs python3 again.
+
+# This sitecustomize is an interpreter shim like DebianConfine.pm, not a new
+# tool of ours: the Python freeze (russ, F187: no new Python files) does not
+# apply to it.
+_PYTHON_CONFINE = """import os
+import sys
+
+_root = os.environ["DEBIAN_TREE"] + "/"
+sys.path[:] = [p for p in sys.path if p.startswith(_root)]
+sys.executable = os.environ["DEBIAN_PYTHON"]
+"""
+
+def trixie_python_tool(tree):
+    """Declares the python3 wrapper over `tree`; returns its name."""
+    debian_tool(
+        name = "python3",
+        tree = tree,
+        path = PYTHON_PATH,
+        env = {
+            "DEBIAN_PYTHON": "{bin}/python3",
+            "DEBIAN_TREE": "{root}",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "PYTHONHOME": "{root}/usr",
+            "PYTHONNOUSERSITE": "1",
+            "PYTHONPATH": "{bin}/python3.d",
+            "PYTHONSAFEPATH": "1",
+        },
+        files = {"sitecustomize.py": _PYTHON_CONFINE},
+        visibility = ["//visibility:public"],
+    )
+    return "python3"
+
 def trixie_host_tools(tree):
     """Declares one debian_tool per host tool; returns their names."""
     for name, path in HOST_TOOL_PATHS.items():

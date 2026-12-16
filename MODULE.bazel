@@ -151,11 +151,12 @@ http_archive(
 bazel_dep(name = "rules_distroless", version = "0.9.4")
 
 # F1338 S1 and S10: Debian trixie. One rules_distroless apt extension
-# instance, four dependency sets (third_party/debian/README.md, "Trixie"): the
+# instance, five dependency sets (third_party/debian/README.md, "Trixie"): the
 # NFS-test rootfs (debian, with its transitive packages), the tools that run on
 # the host through the glibc loader (trixie_host, beside Alpine and unused
 # until S5 and S7), the programs the guest runs (trixie_guest) and xfstests'
-# (trixie_xfstests). trixie and trixie-updates come from archive run
+# (trixie_xfstests), and the python3 of the kernel builds alone (trixie_python,
+# F1541). trixie and trixie-updates come from archive run
 # 20261006T082722Z; trixie-security from its own archive run, the run of the
 # sysroot libc6 below.
 trixie = use_extension("@rules_distroless//apt:extensions.bzl", "apt")
@@ -559,7 +560,35 @@ trixie.install(
     include_transitive = False,
     suites = ["trixie", "trixie-updates", "trixie-security"],
 )
-use_repo(trixie, "debian", "trixie_guest", "trixie_host", "trixie_xfstests")
+trixie.install(
+    dependency_set = "trixie_python",
+    packages = [
+        "gcc-14-base",
+        "libbz2-1.0",
+        "libc6",
+        "libdb5.3t64",
+        "libexpat1",
+        "libffi8",
+        "libgcc-s1",
+        "liblzma5",
+        "libncursesw6",
+        "libpython3.13-minimal",
+        "libpython3.13-stdlib",
+        "libreadline8t64",
+        "libsqlite3-0",
+        "libssl3t64",
+        "libtinfo6",
+        "libuuid1",
+        "libzstd1",
+        "openssl-provider-legacy",
+        "python3.13-minimal",
+        "readline-common",
+        "zlib1g",
+    ],
+    include_transitive = False,
+    suites = ["trixie", "trixie-updates", "trixie-security"],
+)
+use_repo(trixie, "debian", "trixie_guest", "trixie_host", "trixie_python", "trixie_xfstests")
 
 # Phase 12.1: the TLA+ model checker (third_party/tlaplus/). TLC ships as
 # one jar (tla2tools.jar, the v1.7.4 stable release; v1.8.0 is a rolling

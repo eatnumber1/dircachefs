@@ -503,6 +503,15 @@ one its binary packages ship, so no binary of the 105 is read apart.
   they are test-only entries like the Alpine kbuild packages. The
   kernel they build is GPL-2.0-only with the syscall note and is not
   redistributed.
+- **`trixie_python` (F1541: the kernel build's python3):** its 25 `.deb`s
+  (`third_party/debian/trixie_python.lock`) are all in the NFS rootfs's
+  `debs.lock` at the same versions, so every source package of it (python3.13,
+  PSF-2.0 with the GPL-free packaging noted above, expat, openssl, sqlite3,
+  readline, ncurses, libffi, db5.3, bzip2, xz-utils, zstd, zlib, util-linux,
+  gcc-14, glibc, tzdata, netbase, media-types, debconf) was read in that
+  audit; nothing is new to read and no `debian_sources.tsv` row is added. It
+  runs only during a QEMU kernel build and puts no code into dcfs or the
+  guests.
 - **Not audited per binary package**: the summary groups by source package,
   so a binary of a source with several licences (util-linux, glibc, qemu,
   perl) is as wide as the source. A binary-by-binary reading would

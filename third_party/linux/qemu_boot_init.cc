@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The first process of the QEMU boot test's guest (qemu_boot_test.cc): it
-// opens the console, prints the kernel's release as uname(2) reports it, and
-// reboots, which `reboot=t` and QEMU's -no-reboot turn into QEMU's exit.
-// Linked statically: the guest's initramfs holds this one file.
+// opens the console, prints the kernel's release as uname(2) reports it and
+// whether the kernel's BTF (/sys/kernel/btf/vmlinux, what the need kprobes
+// reads) is there, and reboots, which `reboot=t` and QEMU's -no-reboot turn
+// into QEMU's exit. Linked statically: the guest's initramfs holds this one
+// file.
 #include <fcntl.h>
+#include <sys/mount.h>
 #include <sys/reboot.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
@@ -39,6 +42,16 @@ bool OpenConsole() {
          dup2(console, 2) == 2;
 }
 
+// Whether the kernel's BTF is readable: sysfs shows it only for a kernel built
+// with DEBUG_INFO_BTF.
+bool HasBtf() {
+  if (mkdir("/sys", kDirectoryMode) != 0 && errno != EEXIST) return false;
+  if (mount("sysfs", "/sys", "sysfs", 0, nullptr) != 0 && errno != EBUSY) {
+    return false;
+  }
+  return access("/sys/kernel/btf/vmlinux", R_OK) == 0;
+}
+
 }  // namespace
 
 int main() {
@@ -49,6 +62,7 @@ int main() {
     return 1;
   }
   std::printf("QEMU-BOOT-RELEASE [%s]\n", name.release);
+  std::printf("QEMU-BOOT-BTF [%s]\n", HasBtf() ? "present" : "absent");
   std::printf("QEMU-BOOT-USERSPACE\n");
   (void)std::fflush(stdout);
   sync();

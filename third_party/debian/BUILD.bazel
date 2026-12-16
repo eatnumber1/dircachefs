@@ -10,8 +10,8 @@ load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:tree_files.bzl", "tree_files")
 load(":debian.bzl", "debian_tree")
-load(":trixie_packages.bzl", "TRIXIE_GUEST", "TRIXIE_HOST", "TRIXIE_XFSTESTS")
-load(":trixie.bzl", "HOST_TOOL_PROGRAMS", "trixie_host_tools")
+load(":trixie_packages.bzl", "TRIXIE_GUEST", "TRIXIE_HOST", "TRIXIE_PYTHON", "TRIXIE_XFSTESTS")
+load(":trixie.bzl", "HOST_TOOL_PROGRAMS", "PYTHON_PATH", "trixie_host_tools", "trixie_python_tool")
 
 tree_files()
 
@@ -234,6 +234,7 @@ exports_files([
     "debs.lock",
     "trixie_guest.lock",
     "trixie_host.lock",
+    "trixie_python.lock",
     "trixie_xfstests.lock",
 ])
 
@@ -246,6 +247,7 @@ genrule(
         "debs.lock",
         "trixie_guest.lock",
         "trixie_host.lock",
+        "trixie_python.lock",
         "trixie_xfstests.lock",
     ],
     outs = ["sbom_debs.lock"],
@@ -282,6 +284,7 @@ genrule(
     for name in [
         "trixie_guest",
         "trixie_host",
+        "trixie_python",
         "trixie_xfstests",
     ]
 ]
@@ -393,6 +396,15 @@ debian_tree(
     visibility = ["//visibility:public"],
 )
 
+# The python3 of the kernel builds, in a tree of its own: only the kernel
+# build runs it (third_party/linux/linux.bzl, _ABSENT), and no other tool's
+# inputs change with it.
+debian_tree(
+    name = "trixie_python_tree",
+    debs = ["@trixie_python//%s:data" % p for p in TRIXIE_PYTHON],
+    visibility = ["//visibility:public"],
+)
+
 debian_tree(
     name = "trixie_xfstests_tree",
     debs = ["@trixie_xfstests//%s:data" % p for p in TRIXIE_XFSTESTS],
@@ -405,6 +417,7 @@ filegroup(
     srcs = [
         ":trixie_guest_tree",
         ":trixie_host_tree",
+        ":trixie_python_tree",
         ":trixie_xfstests_tree",
     ],
     output_group = "report",
@@ -412,6 +425,9 @@ filegroup(
 
 # One debian_tool per host tool (trixie.bzl).
 HOST_TOOLS = trixie_host_tools(":trixie_host_tree")
+
+# The kernel builds' python3, over its own tree.
+PYTHON_TOOLS = [trixie_python_tool(":trixie_python_tree")]
 
 # An object with DWARF for pahole's test.
 cc_library(
@@ -518,6 +534,15 @@ cc_test(
         },
     ),
     (
+        "trixie_python_closure_test",
+        "python",
+        {
+            "OBJECTS": "usr/lib/python3.13/lib-dynload",
+            "PROGRAMS": PYTHON_PATH,
+            "TREE": "$(rootpath :trixie_python_tree)",
+        },
+    ),
+    (
         "trixie_guest_closure_test",
         "guest",
         {
@@ -545,11 +570,13 @@ cc_test(
     data = [
         ":trixie_guest_tree",
         ":trixie_host_tree",
+        ":trixie_python_tree",
         ":trixie_xfstests_tree",
     ],
     env = {"TREES": " ".join([
         "$(rootpath :trixie_guest_tree)",
         "$(rootpath :trixie_host_tree)",
+        "$(rootpath :trixie_python_tree)",
         "$(rootpath :trixie_xfstests_tree)",
     ])},
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
@@ -592,7 +619,7 @@ cc_test(
         "LOCK": "$(rootpath module_lock_copy.txt)",
         "MODULE": "$(rootpath module_copy.txt)",
         "PACKAGES": "$(rootpath trixie_packages.bzl)",
-        "WRAPPERS": " ".join(HOST_TOOLS),
+        "WRAPPERS": " ".join(HOST_TOOLS + PYTHON_TOOLS),
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
@@ -614,15 +641,17 @@ cc_test(
     data = [
         ":probe_object",
         ":trixie_host_tree",
+        ":trixie_python_tree",
         "@alpine_strace//:root",
         "@alpine_strace//:root/lib/ld-musl-x86_64.so.1",
         "@alpine_strace//:root/usr/bin/strace",
-    ] + [":" + tool for tool in HOST_TOOLS],
+    ] + [":" + tool for tool in HOST_TOOLS + PYTHON_TOOLS],
     env = {
         "HOST_TOOLS": " ".join([
             "%s=$(rootpath :%s)" % (tool, tool)
-            for tool in HOST_TOOLS
+            for tool in HOST_TOOLS + PYTHON_TOOLS
         ]),
+        "PYTHON_TREE": "$(rootpath :trixie_python_tree)",
         "PROBE_OBJECT": "$(rootpath :probe_object)",
         "STRACE": "$(rootpath @alpine_strace//:root/usr/bin/strace)",
         "STRACE_LOADER": "$(rootpath @alpine_strace//:root/lib/ld-musl-x86_64.so.1)",

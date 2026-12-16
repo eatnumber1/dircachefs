@@ -353,3 +353,28 @@ TRIXIE_XFSTESTS = [
     "xz-utils",
     "zlib1g",
 ]
+
+# The python3 of the kernel builds only (third_party/linux/linux.bzl, _ABSENT).
+TRIXIE_PYTHON = [
+    "gcc-14-base",
+    "libbz2-1.0",
+    "libc6",
+    "libdb5.3t64",
+    "libexpat1",
+    "libffi8",
+    "libgcc-s1",
+    "liblzma5",
+    "libncursesw6",
+    "libpython3.13-minimal",
+    "libpython3.13-stdlib",
+    "libreadline8t64",
+    "libsqlite3-0",
+    "libssl3t64",
+    "libtinfo6",
+    "libuuid1",
+    "libzstd1",
+    "openssl-provider-legacy",
+    "python3.13-minimal",
+    "readline-common",
+    "zlib1g",
+]
