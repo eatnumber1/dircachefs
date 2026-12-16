@@ -629,8 +629,9 @@ So, until slice S4b (amendment 12 of the plan):
   is detected when its parent is listed or the name is probed:
   `IsBoundary()` in `backing.cc` compares the child's device numbers and
   mount id (`STATX_MNT_ID_UNIQUE`) with its parent's. The name is
-  recorded as a `refused` dentry and logged at ERROR, and served as a
-  stub directory (below). It is never reported as absent.
+  recorded as a `refused` dentry, logged only at `dcfs.v=1` (it is the
+  intended layout, not an error: russ, 2026-12-16, F1550), and served
+  as a stub directory (below). It is never reported as absent.
 - **One instance per filesystem** (plan phase 15, decision 1, russ
   2026-10-04). Submounts and btrfs subvolumes are boundaries
   (`IsBoundary`: a different `st_dev` or mount id), and each filesystem

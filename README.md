@@ -283,7 +283,7 @@ Abseil's semantics:
 
 - `dcfs.stderrthreshold` (default `WARNING`): Log lines at this level or above go to standard error (in a daemon: to syslog). `dcfs.stderrthreshold=0` (or `INFO`) adds the lifecycle lines: start with the source, cache and mount point, the recovery summary, each sync point with the rows it cleared and its duration, shutdown clean or unclean and why, and the first backing access after an idle period. `ERROR` hides warnings. (dcfs's default is `WARNING` where Abseil's is `ERROR`.)
 - `dcfs.minloglevel` (default `0`): Lines below this level (0 INFO, 1 WARNING, 2 ERROR, 3 FATAL) are dropped everywhere, whatever the threshold.
-- `dcfs.v` (default `0`): Enables verbose lines up to this level: `1` is one line per request that reached the backing filesystem, and why; `2` is every request with its reply; `3` adds the SQL statements. Verbose lines are INFO lines: also pass `dcfs.stderrthreshold=0`.
+- `dcfs.v` (default `0`): Enables verbose lines up to this level: `1` is one line per request that reached the backing filesystem, and why (and, on a cold listing, each subvolume below SOURCE that dcfs serves as an empty stub directory: see Limitations); `2` is every request with its reply; `3` adds the SQL statements. Verbose lines are INFO lines: also pass `dcfs.stderrthreshold=0`.
 - `dcfs.vmodule` (default (empty)): Per source file verbosity, e.g. `dcfs.vmodule=backing=2`, overriding `dcfs.v` for those files.
 
 At the default level the daemon only logs warnings and errors: errors are
@@ -527,9 +527,10 @@ xfs and btrfs).
 **What a btrfs subvolume below SOURCE does.** A subvolume is not a mount, so
 it is in the clone, and dcfs treats it as a **boundary** (a stub): it is
 listed, can be looked up and `stat`ed, and is a mount point for what the
-administrator binds over it, but nothing inside it is served. dcfs logs an
-ERROR once for it, when it first lists the directory that holds it (not when
-a warm cache already has the listing; `subvolume_test`: `RefusedInside`).
+administrator binds over it, but nothing inside it is served. dcfs logs a
+line at `dcfs.v=1` (not an error, and not shown at the default level), when
+it first lists the directory that holds it (not when a warm cache already has
+the listing; `subvolume_test`: `RefusedInside`).
 Everything about a subvolume's identity is derived from it, never stored (so
 the identity is the same across restarts and after the cache is wiped): the
 inode number is 2^63 plus its tree id, and the NFS generation 32 bits of a
@@ -856,7 +857,6 @@ dcfs itself failed at; warnings are what it noticed or survived.
 |---|---|
 | WARNING `inode N: out-of-band change on the backing filesystem (unsupported): ...; adopting the new attributes` | Something changed the backing tree behind dcfs and dcfs read the new state. Find the writer and stop it; to resynchronise everything, see "After an out-of-band change". |
 | WARNING `... its handle now reaches a different object ...; forgetting it (ESTALE)` | The object a cached row names was replaced behind dcfs (an inode number reused). Clients holding it get `ESTALE`. Same cause and remedy as above. |
-| ERROR `refusing to cache NAME under inode N: it is a subvolume boundary; it is shown as an empty stub directory...` | A btrfs subvolume exists below the source of a running instance. The name is a stub that returns `ENOTSUP` inside. Bind-mount the subvolume over the stub. Once per stub. (A filesystem mounted below the source after the start is not seen: the directory it covers is served.) |
 | ERROR `refusing OP on or inside the boundary stub ...` | A process used a stub (listing or creating inside it). Same remedy. |
 | WARNING `the last run did not shut down cleanly (... a crash or power loss / the daemon died; same boot); recovered N dirty cache entries` | At start: the previous run ended without its clean-shutdown record. dcfs forgot what it had cached about the entries changed since the last sync point; they are re-read as needed. Nothing to do unless it recurs; then find out why the daemon dies (the kernel log, the syslog before the line). |
 | ERROR `could not probe recovered inode N ...` | During that recovery the backing filesystem could not be read for an entry (printed for the first ten). The entry stays dirty and is re-checked on access. Check the backing filesystem's health. |

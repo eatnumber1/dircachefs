@@ -2649,6 +2649,7 @@ qemu_cc_test(
       "//dcfs/testonly:btrfs_source_fixture",
       "@absl//absl/algorithm:container",
       "@absl//absl/base:log_severity",
+      "@absl//absl/log:globals",
       "@absl//absl/log:scoped_mock_log",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",

@@ -746,12 +746,16 @@ absl::StatusOr<ChildRecord> ProbeObject(const FileDescriptor &fd,
 // again if something marks `dir` incomplete (e.g. an out-of-band change; see
 // ReconcileAttrs), a rare enough event that re-logging then is fine.
 void LogRefusedBoundary(InodeId dir, std::string_view name) {
-  LOG(ERROR) << "refusing to cache " << EscapeBytes(name) << " under inode "
-             << dir
-             << ": it is a subvolume boundary; it is shown as an empty "
-                "stub directory, and anything inside it gets ENOTSUP (one "
-                "dcfs serves one filesystem: bind-mount the subvolume over "
-                "the stub; see README)";
+  // Shown at --v=1, not as an error: the layout asks for the refusal on
+  // every cold listing (README, dcfs.v). A VLOG_IS_ON guard on LOG(INFO), not
+  // VLOG(1): the style check counts a VLOG as a const local
+  // (tools/style_checks_allow.txt).
+  if (VLOG_IS_ON(1)) {
+    LOG(INFO) << "boundary " << EscapeBytes(name) << " under inode " << dir
+              << " is served as an empty stub directory: nothing inside it "
+                 "is cached or served (ENOTSUP); bind-mount the subvolume "
+                 "over it (one dcfs serves one filesystem; see README)";
+  }
   // Kernel-supported FUSE submounts would plug in here: given
   // FUSE_ATTR_SUBMOUNT on this entry's fuse_entry_out and a distinct
   // st_dev the kernel assigns it, the kernel treats the entry as the root

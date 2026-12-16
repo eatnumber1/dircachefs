@@ -17,6 +17,7 @@
 
 #include "absl/algorithm/container.h"
 #include "absl/base/log_severity.h"
+#include "absl/log/globals.h"
 #include "absl/log/scoped_mock_log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -64,22 +65,36 @@ std::vector<std::string> ListNames(Context &ctx, InodeId dir) {
 // (BtrfsSourceTest), with the subvolume "boundary" in it.
 using BoundaryTest = BtrfsSourceTest;
 
-// Expects exactly `times` "refusing to cache" ERROR log lines while it is
-// alive, and allows any other log line (backing_test.cc's OutOfBandLog,
-// the same pattern).
+// Expects exactly `times` "boundary ... is served as an empty stub directory"
+// lines at INFO (a VLOG(1) line, shown with --v=1) while it is alive, and none
+// at WARNING or ERROR: a refusal is the layout asking for it, not a fault.
+// Allows any other log line (backing_test.cc's OutOfBandLog, the same pattern).
 class RefusalLog {
  public:
   explicit RefusalLog(int times)
-      : log_(absl::MockLogDefault::kIgnoreUnexpected) {
+      : log_(absl::MockLogDefault::kIgnoreUnexpected),
+        saved_(absl::SetGlobalVLogLevel(1)) {
     EXPECT_CALL(log_, Log(_, _, _)).Times(AnyNumber());
-    EXPECT_CALL(
-        log_, Log(absl::LogSeverity::kError, _, HasSubstr("refusing to cache")))
+    EXPECT_CALL(log_, Log(absl::LogSeverity::kWarning, _,
+                          HasSubstr("is served as an empty stub directory")))
+        .Times(0);
+    EXPECT_CALL(log_, Log(absl::LogSeverity::kError, _,
+                          HasSubstr("is served as an empty stub directory")))
+        .Times(0);
+    EXPECT_CALL(log_, Log(absl::LogSeverity::kInfo, _,
+                          HasSubstr("is served as an empty stub directory")))
         .Times(times);
     log_.StartCapturingLogs();
   }
+  RefusalLog(const RefusalLog &) = delete;
+  RefusalLog &operator=(const RefusalLog &) = delete;
+  RefusalLog(RefusalLog &&) = delete;
+  RefusalLog &operator=(RefusalLog &&) = delete;
+  ~RefusalLog() { absl::SetGlobalVLogLevel(saved_); }
 
  private:
   absl::ScopedMockLog log_;
+  int saved_;
 };
 
 // The listing shows the boundary, as its stub.

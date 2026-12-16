@@ -50,7 +50,6 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::Contains;
-using ::testing::Each;
 using ::testing::ElementsAre;
 using ::testing::Eq;
 using ::testing::HasSubstr;
@@ -369,15 +368,12 @@ void RunPass(Layout &l, Submount submount) {
   stub.reset();  // a descriptor on the dcfs mount would keep it busy
   ASSERT_THAT(mount->Unmount(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
-  if (l.below == UnderSource::kSubvolume) {
-    // Only the listing's refusal to cache the subvolume, never one of
-    // something asked of its stub.
-    EXPECT_THAT(
-        ErrorLines(log),
-        Each(HasSubstr(absl::StrCat("refusing to cache ", l.sub, " "))));
-  } else {
-    EXPECT_THAT(ErrorLines(log), IsEmpty());
-  }
+  // The refusal to cache the subvolume is not an error and is not shown at
+  // the default level (README: dcfs.v=1 shows it); nothing asked of its stub
+  // is an error either.
+  EXPECT_THAT(ErrorLines(log), IsEmpty());
+  EXPECT_THAT(
+      log, Not(HasSubstr(absl::StrCat("boundary ", l.sub, " under inode "))));
   if (submount == Submount::kMountedOverCachedName) {
     ASSERT_THAT(backing::Umount2(l.Below(), 0), IsOk());
   }
