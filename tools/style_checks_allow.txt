@@ -833,3 +833,13 @@ tools/test_environment.cc|<file scope>|nested_dcfs_namespace|1
 tools/test_environment.h|<file scope>|nested_dcfs_namespace|1
 tools/testutil.h|<file scope>|char_pointer_string|2
 tools/trim_disk_cache_test.cc|<file scope>|nested_dcfs_namespace|1
+bench/dcfs_bench.cc|<file scope>|top_level_namespace|1
+bench/dm_delay.cc|<file scope>|top_level_namespace|1
+bench/dm_delay.h|<file scope>|top_level_namespace|1
+bench/process.cc|<file scope>|top_level_namespace|1
+bench/process.h|<file scope>|top_level_namespace|1
+bench/tree.cc|<file scope>|top_level_namespace|1
+bench/tree.h|<file scope>|top_level_namespace|1
+test/qemu/guest/pynfs_rpc_timeout_probes.h|<file scope>|top_level_namespace|1
+tools/progress.cc|<file scope>|top_level_namespace|1
+tools/progress.h|<file scope>|top_level_namespace|1

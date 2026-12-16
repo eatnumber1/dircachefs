@@ -1,0 +1,15 @@
+# docs/style.md 1.3: all code is in `namespace dcfs`. A named namespace
+# with no namespace around it that is not `dcfs` is a finding, also
+# `inline namespace`, a reopened `namespace std` and a namespace inside a
+# linkage block (`extern "C++" { namespace x {`: a namespace lies only in
+# a namespace or in such a block, so no namespace around it means the top
+# level); `namespace a::b {` is one finding, on `a` (`b` lies inside `a`).
+# Not findings: an anonymous namespace, a namespace alias
+# (`namespace fs = std::filesystem;` is a NamespaceAliasDecl, not a
+# namespace definition) and anything inside `dcfs`, which
+# nested_dcfs_namespace.query judges. Nor the empty `namespace absl {}`
+# that ABSL_FLAG and ABSL_DECLARE_FLAG expand to where they are used
+# (ABSL_FLAG_IMPL, ABSL_DECLARE_FLAG_INTERNAL): nobody wrote it; a
+# `namespace absl` written by hand is a finding. Existing findings are in
+# tools/style_checks_allow.txt, which only shrinks.
+match namespaceDecl(unless(isAnonymous()), unless(hasAncestor(namespaceDecl())), unless(hasName("::dcfs")), unless(allOf(hasName("::absl"), anyOf(isExpandedFromMacro("ABSL_FLAG_IMPL"), isExpandedFromMacro("ABSL_DECLARE_FLAG_INTERNAL")))), ours).bind("top_level_namespace")

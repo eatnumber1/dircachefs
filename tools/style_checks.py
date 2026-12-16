@@ -92,6 +92,7 @@ MATCHER_RULES = (
     "status_dropped",
     "status_uninitialized",
     "thin_syscall_twin",
+    "top_level_namespace",
 )
 
 TIDY_RE = re.compile(

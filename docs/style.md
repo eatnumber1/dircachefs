@@ -724,6 +724,14 @@ the C++ of `third_party/`. An anonymous namespace stays legal. The sites that
 existed when the check was switched on are in the shrink-only
 `tools/style_checks_allow.txt`; each retired namespace takes its lines out.
 
+Enforced by `tools/style_matchers/top_level_namespace.query` too: a named
+namespace with no namespace around it that is not `dcfs` (also `inline`, a
+reopened `std`, and one inside an `extern` block) is a finding of
+`//tools:style_checks_test`, under the same paths. Not findings: anonymous
+namespaces, namespace aliases (`namespace fs = std::filesystem;`) and the
+empty `namespace absl {}` that `ABSL_FLAG` expands to. Its sites are in the
+shrink-only `tools/style_checks_allow.txt` as well.
+
 **Inside `namespace dcfs`, names of `dcfs` are not qualified** (russ,
 2026-10-10, on `dcfs::DcfsErrnoToStatus(...)` in `backing.cc`: "We're
 already inside the dcfs namespace, so unless ambiguous, you should not

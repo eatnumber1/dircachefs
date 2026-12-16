@@ -292,6 +292,7 @@ with the `docs/style.md` section it enforces, and each has a `_bad.cc` and a
 | `iterator_pair_algorithm` | `absl::c_sort(v)`, not `std::sort(v.begin(), v.end())` (1.2) | enforced; no allowlist entries now |
 | `dcfs_qualified_inside_dcfs` | no `dcfs::` qualifier inside `namespace dcfs` (1.3); replaced a regex that guessed the namespace | enforced; zero sites |
 | `nested_dcfs_namespace` | no named namespace inside `dcfs` but `syscalls` and `sqlite3` (1.3) | enforced; known sites in the allowlist, shrinking |
+| `top_level_namespace` | no named top-level namespace but `dcfs` (1.3) | enforced; known sites in the allowlist, shrinking |
 | `check_in_production` | no `CHECK`, `LOG(FATAL)`, `assert`, `abort`, `exit` and similar outside tests (1.6b) | enforced; zero sites (25.9 removed all 23) |
 | `status_message` | never `absl::Status::message()`, which drops the code and errno payload (1.6, 1.7) | enforced |
 | `backing_door_guard` | every `backing::` function has a statement calling `BackingDoor` in its body (not that it comes before the syscall; `BackingSyscallsTest` shows the order), so a poisoned door refuses them all (1.6b) | enforced |
