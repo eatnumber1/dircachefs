@@ -22,9 +22,9 @@
 #include "absl/strings/strip.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
-#include "test/qemu/test_environment_value.h"
+#include "tools/test_environment.h"
 
-namespace dcfs::testonly {
+namespace dcfs::tools {
 namespace {
 
 using Prefixes = std::map<std::string_view, std::string_view>;
@@ -42,10 +42,6 @@ const Prefixes &KnownUnconverted() {
        "the host tests of the harness's shell libraries, which run under the "
        "guest's own shell; they move to C++ (F1523, Main's) or host_sh_test "
        "after F1338 S7"},
-      {"//third_party/debian:version_check", "F1523 step 3, next commit"},
-      {"//third_party/e2fsprogs:", "F1523 step 3, next commit"},
-      {"//tools:coverage_gate_self_check_test", "F1523 step 3, next commit"},
-      {"//tools:toolchain", "F1523 step 3, next commit"},
       {"//third_party/alpine:tools_test",
        "a bash script that runs QEMU and the Alpine tools; to become C++ "
        "(F1523: bash scripts are rewritten to C++ only)"},
@@ -74,7 +70,7 @@ std::string ReadFile(const std::string &path) {
 }
 
 std::vector<std::string> Words(std::string_view variable) {
-  return absl::StrSplit(TestEnvironmentValue(variable), ' ', absl::SkipEmpty());
+  return absl::StrSplit(RequiredVariable(variable), ' ', absl::SkipEmpty());
 }
 
 std::vector<std::string> Lines(const std::string &text) {
@@ -146,7 +142,7 @@ std::map<std::string, int> ShBinaryCounts(
 
 TEST(HostShStructure, EveryShTestIsAHostShTestOrKnownUnconverted) {
   std::vector<std::string> untagged =
-      Lines(ReadFile(TestEnvironmentValue("UNTAGGED_SH_TESTS")));
+      Lines(ReadFile(RequiredVariable("UNTAGGED_SH_TESTS")));
   EXPECT_THAT(Converted(untagged, KnownUnconverted()), IsEmpty())
       << "an sh_test that is not a host_sh_test (test/qemu/host_sh.bzl)";
   EXPECT_THAT(StalePrefixes(untagged, KnownUnconverted()), IsEmpty())
@@ -155,7 +151,7 @@ TEST(HostShStructure, EveryShTestIsAHostShTestOrKnownUnconverted) {
 
 TEST(HostShStructure, EveryHostShTestScriptIsReadAsOne) {
   std::vector<std::string> scripts =
-      PathsOfLabels(Lines(ReadFile(TestEnvironmentValue("HOST_SH_SCRIPTS"))));
+      PathsOfLabels(Lines(ReadFile(RequiredVariable("HOST_SH_SCRIPTS"))));
   EXPECT_THAT(scripts, UnorderedElementsAreArray(Words("HOST_SH_ENTRIES")))
       << "//test/qemu:host_entry_scripts is not the host_sh_test scripts";
 }
@@ -193,4 +189,4 @@ TEST(HostShStructure, ReadsLabelsAndShBinaryCalls) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs::tools

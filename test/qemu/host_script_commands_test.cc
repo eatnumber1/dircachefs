@@ -4,9 +4,9 @@
 // A missing command is exit 127, which `cmd || true`, `if ! cmd`, `$(cmd)` in a
 // condition and `command -v` swallow, so the text is read: a line's first word
 // and the one after | & ; && || ( { $( then do. Not seen: commands built at
-// run time, $(( )), backticks, a sourced library's commands. Read wrongly: a
-// here-document's body. Variables and paths as words are the caller's. A
-// host_sh_test's script sets PATH from DCFS_HOST_TOOLS first.
+// run time, $(( )), backticks, a sourced library's commands, a here-document's
+// body. Variables and paths as words are the caller's. A host_sh_test's script
+// sets PATH from DCFS_HOST_TOOLS first.
 // Environment: HOST_SCRIPTS, HOST_SH_ENTRIES (runfiles paths, space-separated),
 // STRACE_LIB, DCFS_HOST_TOOLS (APPLETS).
 #include <cctype>
@@ -19,9 +19,11 @@
 #include <utility>
 #include <vector>
 
+#include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "absl/strings/strip.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/test_environment_value.h"
@@ -431,12 +433,50 @@ class CommandScanner {
   bool pending_ = false;      // A command is due when that word ends.
 };
 
+// The delimiter a here-document operator in `line` names, or "" if it has
+// none: <<EOT, <<-EOT, <<'EOT'. A << after a $(( is a shift, not an operator.
+std::string HereDocumentDelimiter(std::string_view line, bool &strip_tabs) {
+  if (!absl::StrContains(line, "<<")) return "";
+  size_t at = line.find("<<");
+  if (absl::StrContains(line.substr(0, at), "$((")) return "";
+  std::string_view rest = line.substr(at + 2);
+  strip_tabs = absl::ConsumePrefix(&rest, "-");
+  rest = absl::StripLeadingAsciiWhitespace(rest);
+  if (rest.empty() || rest[0] == '<') return "";
+  char quote = rest[0] == '\'' || rest[0] == '"' ? rest[0] : '\0';
+  if (quote != '\0') rest.remove_prefix(1);
+  size_t end = rest.find_first_of(quote != '\0' ? std::string_view(&quote, 1)
+                                                : " \t;&|)<>");
+  return std::string(rest.substr(0, end));
+}
+
+// `script` without the bodies of its here-documents, which are text and not
+// commands. (The commands of an unquoted body's $( ) are not seen.)
+std::string WithoutHereDocuments(std::string_view script) {
+  std::string out;
+  std::string delimiter;
+  bool strip_tabs = false;
+  for (std::string_view line : absl::StrSplit(script, '\n')) {
+    if (!delimiter.empty()) {
+      if (strip_tabs) line.remove_prefix(line.find_first_not_of('\t'));
+      if (line == delimiter) delimiter.clear();
+      continue;
+    }
+    absl::StrAppend(&out, line, "\n");
+    if (!absl::StartsWith(line, "#")) {
+      delimiter = HereDocumentDelimiter(line, strip_tabs);
+    }
+  }
+  return out;
+}
+
 // The command words of `script` that are none of: an applet in `applets`, a
 // shell builtin or keyword, a function the script defines, a variable's or a
 // path.
-std::vector<std::string> UnknownCommands(std::string_view script,
+std::vector<std::string> UnknownCommands(std::string_view text,
                                          const std::set<std::string> &applets,
                                          std::set<std::string> functions = {}) {
+  std::string script = WithoutHereDocuments(text);
   std::set<std::string> defined = Functions(script);
   functions.insert(defined.begin(), defined.end());
   std::vector<Token> tokens = Lex(script);
@@ -581,6 +621,25 @@ TEST(HostScriptCommands, FindsACommandWhereverItStands) {
       UnknownCommands("case $x in\na) cat ;;\nesac\ncat | foo\n", applets),
       ElementsAre("foo"));
   EXPECT_THAT(UnknownCommands("cat x >foo\ncat 2>&1 | foo\n", applets),
+              ElementsAre("foo"));
+}
+
+// ... and reads past here-documents, whose bodies are text.
+TEST(HostScriptCommands, SkipsHereDocumentBodies) {
+  std::set<std::string> applets = {"cat"};
+  EXPECT_THAT(
+      UnknownCommands("cat >x <<'EOT'\n[a]\n\tfoo b\nEOT\nbar\n", applets),
+      ElementsAre("bar"));
+  EXPECT_THAT(UnknownCommands("cat <<-EOT\n\tfoo\n\tEOT\ncat <<EOT\nfoo\n"
+                              "EOT\nbar\n",
+                              applets),
+              ElementsAre("bar"));
+  EXPECT_THAT(UnknownCommands("cat <<\"EOT\" | foo\nbar\nEOT\n", applets),
+              ElementsAre("foo"));
+  // A shift and a here-string are no here-document.
+  EXPECT_THAT(UnknownCommands("x=$((1 << 3))\nfoo\ncat <<< x\nbar\n", applets),
+              ElementsAre("foo", "bar"));
+  EXPECT_THAT(UnknownCommands("# cat <<EOT\nfoo\n", applets),
               ElementsAre("foo"));
 }
 

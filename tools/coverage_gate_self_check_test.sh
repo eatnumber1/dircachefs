@@ -7,6 +7,11 @@
 # must not turn a push red) and appends it to $GITHUB_STEP_SUMMARY, a drop
 # on either metric fails, bench/ and tools/ records and headers do not count.
 set -eu
+# Row F1523: every command this script runs by name is a link to the declared
+# busybox, in the directory of the file $DCFS_HOST_TOOLS names (//test/qemu:
+# host_tools); PATH is that directory alone.
+: "${DCFS_HOST_TOOLS:?is required}"
+PATH=$(cd "${DCFS_HOST_TOOLS%/*}" && pwd)
 
 gate=$1
 dir=$2

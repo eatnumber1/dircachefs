@@ -11,6 +11,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <filesystem>
+#include <fstream>
 #include <map>
 #include <string>
 #include <string_view>
@@ -346,6 +347,23 @@ TEST_F(HostToolsTest, BusyboxHasTheAppletsTheGuestUses) {
     EXPECT_THAT(applets, testing::Contains(applet));
   }
   EXPECT_EQ(Ok("busybox", {"echo", "ok"}), "ok\n");
+}
+
+// F1338 S7 makes this busybox the host_tools one: every applet the host
+// scripts run (//test/qemu:host_tools, the APPLETS file DCFS_HOST_TOOLS names)
+// must be in it.
+TEST_F(HostToolsTest, BusyboxHasTheAppletsTheHostScriptsRun) {
+  std::vector<std::string> have =
+      absl::StrSplit(Ok("busybox", {"--list"}), '\n', absl::SkipEmpty());
+  std::ifstream list(script_test::Env("DCFS_HOST_TOOLS"));
+  ASSERT_TRUE(list.is_open());
+  std::vector<std::string> missing;
+  for (std::string applet; std::getline(list, applet);) {
+    if (!applet.empty() && std::ranges::find(have, applet) == have.end()) {
+      missing.push_back(applet);
+    }
+  }
+  EXPECT_THAT(missing, testing::IsEmpty());
 }
 
 TEST_F(HostToolsTest, GawkAndPatchelfRun) {

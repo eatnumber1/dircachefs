@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_shell//shell:sh_binary.bzl", "sh_binary")
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
+load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
 load("//tools:first_party_objects.bzl", "linked_objects")
 load("//tools:shipped_sources.bzl", "shipped_sources")
@@ -22,6 +22,17 @@ load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
 
 tree_files()
+
+# The scripts of host_sh_tests and the scripts they run: read by
+# //test/qemu:host_script_commands_test.
+exports_files(
+    [
+        "coverage_gate_self_check_test.sh",
+        "toolchain_self_check_test.sh",
+        "toolchain_test.sh",
+    ],
+    visibility = ["//test/qemu:__pkg__"],
+)
 
 # File-handle test client (name_to_handle_at / open_by_handle_at /
 # FS_IOC_GETVERSION). Used by the QEMU suite (see
@@ -1410,7 +1421,7 @@ genrule(
     toolchains = ["@bazel_tools//tools/cpp:current_cc_toolchain"],
 )
 
-sh_test(
+host_sh_test(
     name = "toolchain_test",
     size = "small",
     timeout = "short",
@@ -1618,7 +1629,7 @@ cc_test(
 
 # Self-check of toolchain_test: it must reject a host gcc and a clang of
 # another version (tools/toolchain_fixtures/; the version one moves with the pin).
-sh_test(
+host_sh_test(
     name = "toolchain_self_check_test",
     size = "small",
     timeout = "short",
@@ -1694,7 +1705,7 @@ py_test(
 # canned lcovs below, equal to, within tolerance of and above a canned baseline.
 exports_files(["coverage_gate.sh"])
 
-sh_test(
+host_sh_test(
     name = "coverage_gate_self_check_test",
     size = "small",
     timeout = "short",
@@ -2177,7 +2188,6 @@ filegroup(
     name = "all_build_files",
     testonly = True,
     srcs = TREE_BUILD_FILES,
-    visibility = ["//test/qemu:__pkg__"],  # host_sh_structure_test
 )
 
 filegroup(
@@ -2291,7 +2301,7 @@ genquery(
 # The sh_tests of the tree that are not host_sh_tests (test/qemu/host_sh.bzl,
 # which tags its tests) and do not run scripts/run-qemu.sh, which sets its own
 # PATH, and the scripts of those that are host_sh_tests, for
-# //test/qemu:host_sh_structure_test.
+# host_sh_structure_test.
 genquery(
     name = "untagged_sh_tests",
     expression = ("kind('sh_test rule', tests(set(%s))) except " +
@@ -2303,7 +2313,6 @@ genquery(
     ),
     opts = ["--output=label"],
     scope = TEST_ROOTS,
-    visibility = ["//test/qemu:__pkg__"],
 )
 
 genquery(
@@ -2316,7 +2325,35 @@ genquery(
         "--output=label",
     ],
     scope = TEST_ROOTS,
-    visibility = ["//test/qemu:__pkg__"],
+)
+
+# Every sh_test is a host_sh_test or a known-unconverted one, every sh_binary
+# an excluded one, each with its reason (host_sh_structure_test.cc). Not in
+# test/qemu: its closure reaches the whole tree through the genqueries'
+# scope, and //dcfs's golden lists of users read that closure.
+cc_test(
+    name = "host_sh_structure_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["host_sh_structure_test.cc"],
+    data = [
+        ":all_build_files",
+        ":host_sh_scripts",
+        ":untagged_sh_tests",
+        "//test/qemu:host_entry_scripts",
+    ],
+    env = {
+        "BUILD_FILES": "$(rootpaths :all_build_files)",
+        "HOST_SH_ENTRIES": "$(rootpaths //test/qemu:host_entry_scripts)",
+        "HOST_SH_SCRIPTS": "$(rootpath :host_sh_scripts)",
+        "UNTAGGED_SH_TESTS": "$(rootpath :untagged_sh_tests)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The manual guest tests and what they link, as test_graph has the others

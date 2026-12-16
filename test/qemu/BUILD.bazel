@@ -4151,14 +4151,24 @@ filegroup(
     testonly = True,
     srcs = [
         "//third_party/debian:scripts/ownership_test.sh",
+        "//third_party/debian:scripts/version_check.sh",
+        "//third_party/e2fsprogs:mke2fs_conf_test.sh",
+        "//tools:coverage_gate_self_check_test.sh",
+        "//tools:toolchain_self_check_test.sh",
+        "//tools:toolchain_test.sh",
     ],
+    visibility = ["//tools:__pkg__"],
 )
 
 # The scripts a host script runs or sources, which no host_sh_test names.
 filegroup(
     name = "host_library_scripts",
     testonly = True,
-    srcs = ["scripts/cov-lcov.sh"],
+    srcs = [
+        "scripts/cov-lcov.sh",
+        "//third_party/debian:scripts/lock_debs.sh",
+        "//tools:coverage_gate.sh",
+    ],
 )
 
 # Every command of every host script is an applet host_tools links
@@ -4184,33 +4194,6 @@ cc_test(
             "$(rootpath scripts/run-qemu.sh)",
         ]),
         "HOST_SH_ENTRIES": "$(rootpaths :host_entry_scripts)",
-    },
-    target_compatible_with = HOST_ONLY_COMPATIBLE,
-    deps = [
-        ":test_environment_value",
-        "@absl//absl/strings",
-        "@googletest//:gtest_main",
-    ],
-)
-
-# Every sh_test is a host_sh_test or a known-unconverted one, every sh_binary
-# an excluded one, each with its reason (host_sh_structure_test.cc).
-cc_test(
-    name = "host_sh_structure_test",
-    size = "small",
-    timeout = "short",
-    srcs = ["host_sh_structure_test.cc"],
-    data = [
-        ":host_entry_scripts",
-        "//tools:all_build_files",
-        "//tools:host_sh_scripts",
-        "//tools:untagged_sh_tests",
-    ],
-    env = {
-        "BUILD_FILES": "$(rootpaths //tools:all_build_files)",
-        "HOST_SH_ENTRIES": "$(rootpaths :host_entry_scripts)",
-        "HOST_SH_SCRIPTS": "$(rootpath //tools:host_sh_scripts)",
-        "UNTAGGED_SH_TESTS": "$(rootpath //tools:untagged_sh_tests)",
     },
     target_compatible_with = HOST_ONLY_COMPATIBLE,
     deps = [

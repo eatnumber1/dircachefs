@@ -3,6 +3,11 @@
 # Self-check of //tools:toolchain_test (step 26.1 rule): the checker must pass
 # the pinned clang's info file and reject a host gcc and another clang version.
 set -eu
+# Row F1523: every command this script runs by name is a link to the declared
+# busybox, in the directory of the file $DCFS_HOST_TOOLS names (//test/qemu:
+# host_tools); PATH is that directory alone.
+: "${DCFS_HOST_TOOLS:?is required}"
+PATH=$(cd "${DCFS_HOST_TOOLS%/*}" && pwd)
 
 check=$1
 dir=$2

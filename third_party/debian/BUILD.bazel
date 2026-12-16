@@ -3,7 +3,6 @@ load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
-load("@rules_shell//shell:sh_test.bzl", "sh_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE")
 load("//test/qemu:host_sh.bzl", "host_sh_test")
 load("//test/qemu:qemu_cc_test.bzl", "qemu_cc_test")
@@ -19,7 +18,11 @@ tree_files()
 # The scripts of host_sh_test targets and the scripts they run: read by
 # //test/qemu:host_script_commands_test.
 exports_files(
-    ["scripts/ownership_test.sh"],
+    [
+        "scripts/lock_debs.sh",
+        "scripts/ownership_test.sh",
+        "scripts/version_check.sh",
+    ],
     visibility = ["//test/qemu:__pkg__"],
 )
 
@@ -192,7 +195,7 @@ py_test(
 # MODULE.bazel's apt.install (not their transitive dependencies), so the full
 # list comes from MODULE.bazel.lock via scripts/lock_debs.sh. The lock itself
 # is made authoritative by `common --lockfile_mode=error` (.bazelrc).
-sh_test(
+host_sh_test(
     name = "version_check_test",
     size = "small",
     srcs = ["scripts/version_check.sh"],
@@ -267,7 +270,7 @@ genrule(
 # MODULE.bazel.lock, and the versions of the packages MODULE.bazel names), the
 # way version_check_test checks the NFS rootfs's.
 [
-    sh_test(
+    host_sh_test(
         name = "version_check_%s_test" % name,
         size = "small",
         timeout = "short",
@@ -648,6 +651,7 @@ cc_test(
     srcs = ["host_tools_test.cc"],
     data = [
         ":probe_object",
+        "//test/qemu:host_tools",
         ":trixie_host_tree",
         ":trixie_python_tree",
         "@alpine_strace//:root",
@@ -655,6 +659,7 @@ cc_test(
         "@alpine_strace//:root/usr/bin/strace",
     ] + [":" + tool for tool in HOST_TOOLS + PYTHON_TOOLS],
     env = {
+        "DCFS_HOST_TOOLS": "$(rootpath //test/qemu:host_tools)",
         "HOST_TOOLS": " ".join([
             "%s=$(rootpath :%s)" % (tool, tool)
             for tool in HOST_TOOLS + PYTHON_TOOLS

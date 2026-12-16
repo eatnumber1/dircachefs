@@ -17,6 +17,11 @@
 #   version_check.sh <dpkg_status.tar> <packages.lock> <lock_debs.sh> \
 #                    <MODULE.bazel.lock> <debs.lock> <dependency set>
 set -eu
+# Row F1523: every command this script runs by name is a link to the declared
+# busybox, in the directory of the file $DCFS_HOST_TOOLS names (//test/qemu:
+# host_tools); PATH is that directory alone.
+: "${DCFS_HOST_TOOLS:?is required}"
+PATH=$(cd "${DCFS_HOST_TOOLS%/*}" && pwd)
 export LC_ALL=C
 
 STATUS_TAR=$1

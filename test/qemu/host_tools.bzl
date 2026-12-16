@@ -17,6 +17,7 @@ HOST_TOOL_APPLETS = [
     "chmod",
     "cp",
     "cut",
+    "diff",
     "dirname",
     "grep",
     "head",
@@ -25,6 +26,7 @@ HOST_TOOL_APPLETS = [
     "mktemp",
     "rm",
     "sed",
+    "sh",
     "sha256sum",
     "sleep",
     "sort",
@@ -34,6 +36,7 @@ HOST_TOOL_APPLETS = [
     "timeout",
     "tr",
     "truncate",
+    "wc",
 ]
 
 def _host_tools_impl(ctx):

@@ -158,6 +158,9 @@ TEST_F(RunQemuLimitTest, NoCommandIsTakenFromPath) {
   std::filesystem::create_directories(bin);
   std::filesystem::create_directories(markers);
   std::vector<std::string> names = HostToolNames();
+  // sh starts run-qemu.sh here (the host_sh_test scripts run it, run-qemu.sh
+  // does not), so a stand-in for it would be run by the test, not the script.
+  std::erase(names, "sh");
   names.emplace_back("date");
   for (const std::string &name : names) {
     std::filesystem::create_symlink(

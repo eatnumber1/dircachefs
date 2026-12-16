@@ -51,6 +51,7 @@ tools/commit_subjects_test.cc 1
 tools/guest_script_closure_test.cc 2
 tools/guest_test_graph.cc 3
 tools/guest_test_graph.h 7
+tools/host_sh_structure_test.cc 1
 tools/no_remote_exec_accel_test.cc 4
 tools/no_remote_exec_budgets_test.cc 1
 tools/script_test.cc 11
