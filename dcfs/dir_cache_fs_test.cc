@@ -14641,14 +14641,28 @@ bool WithinBounds(const SlopeBound &bound, int64_t n, const Slope &s) {
   return within;
 }
 
-TEST(SlopeTest, EveryOperationClassIsBoundedByANPlusB) {
-  for (const SlopeBound &bound : kSlopeBounds) {
-    for (int64_t n : {100, 1000}) {
-      SlopeRun run;
-      WithinBounds(bound, n, run.Measure(bound.op, static_cast<int>(n)));
-    }
+// One case per operation class, so that the target's shards run the
+// classes side by side: each class costs tens of seconds in an emulated
+// guest, and all fifteen in one case took ten minutes.
+class SlopeClassTest : public testing::TestWithParam<SlopeBound> {};
+
+// NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
+TEST_P(SlopeClassTest, IsBoundedByANPlusB) {
+  const SlopeBound &bound = GetParam();
+  for (int64_t n : {100, 1000}) {
+    SlopeRun run;
+    WithinBounds(bound, n, run.Measure(bound.op, static_cast<int>(n)));
   }
 }
+
+// NOLINTNEXTLINE(modernize-type-traits): gtest macro expansion.
+INSTANTIATE_TEST_SUITE_P(Classes, SlopeClassTest,
+                         testing::ValuesIn(kSlopeBounds),
+                         [](const testing::TestParamInfo<SlopeBound> &info) {
+                           std::string name(info.param.op);
+                           absl::c_replace(name, '-', '_');
+                           return name;
+                         });
 
 // The bounds' self-check: two more statement steps per create (a
 // regression's cost) is caught.

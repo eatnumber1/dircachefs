@@ -1749,6 +1749,7 @@ qemu_cc_test(
         "FaultSitesTest.*",
         "InterruptSweepTest.*",
         "SlopeTest.*",
+        "Classes/SlopeClassTest.*",
         "TransactionCountTest.*",
         "PoisonedBackingTest.*",
     ])],
@@ -1779,14 +1780,19 @@ qemu_cc_test(
 # in transaction_counts.txt.
 qemu_cc_test(
     name = "dir_cache_fs_slope_test",
-    # About 70 s at load 19 (the N = 1000 runs): presubmit, not fast.
     size = "medium",
     # Under ASan it peaks at 642 MiB in use (MEM peak_used=656992 KiB at
     # -m 1536, 2026-10-08); with the kernel's 18.5 MiB, 660 + 50% rounds up
     # to 1024 (test/qemu/README.md, "Guest memory").
     asan_mem = 1024,
     srcs = ["dir_cache_fs_test.cc"],
-    args = ["--gtest_filter=SlopeTest.*:TransactionCountTest.*"],
+    args = [
+        "--gtest_filter=SlopeTest.*:Classes/SlopeClassTest.*:" +
+        "TransactionCountTest.*",
+    ],
+    # Fifteen operation classes, tens of seconds each when emulated: 610 s
+    # in one guest on 2026-12-16, so five guests of three or four cases.
+    shard_count = 5,
     data = ["transaction_counts.txt"],
     disks = [("vdb", "ext4", "32M")],
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
@@ -1881,6 +1887,7 @@ TRACE_GROUP_FILTERS = {
         "FaultSitesTest.*",
         "InterruptSweepTest.*",
         "SlopeTest.*",
+        "Classes/SlopeClassTest.*",
         "TransactionCountTest.*",
         "PoisonedBackingTest.*",
     ]),
