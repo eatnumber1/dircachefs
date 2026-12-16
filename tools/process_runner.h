@@ -10,14 +10,14 @@
 #include "absl/status/statusor.h"
 #include "tools/command_runner.h"
 
-namespace dcfs::command {
+namespace dcfs {
 
 // The path of the program `name`: itself when it has a '/', else the first
 // executable regular file of that name in a directory of `path` (an empty
 // component is the current directory; a directory that does not exist is
 // skipped).
-absl::StatusOr<std::string> Resolve(std::string_view name,
-                                    std::string_view path);
+absl::StatusOr<std::string> ResolveProgram(std::string_view name,
+                                           std::string_view path);
 
 // Runs the programs of the test-first check as child processes: argv[0] is
 // searched for in `path` (a ':'-separated list, as PATH) unless it has a '/',
@@ -33,6 +33,6 @@ class ProcessRunner : public CommandRunner {
   std::string path_;
 };
 
-}  // namespace dcfs::command
+}  // namespace dcfs
 
 #endif  // DCFS_TOOLS_PROCESS_RUNNER_H_

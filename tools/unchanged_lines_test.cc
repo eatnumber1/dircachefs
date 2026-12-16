@@ -203,7 +203,7 @@ class CommandTest : public ::testing::Test {
 
   std::string Git(const std::vector<std::string> &args) {
     absl::StatusOr<std::string> git =
-        command::Resolve("git", script_test::Env("PATH"));
+        ResolveProgram("git", script_test::Env("PATH"));
     EXPECT_THAT(git, IsOk());
     std::vector<std::pair<std::string, std::string>> environment = {
         {"GIT_CONFIG_NOSYSTEM", "1"},

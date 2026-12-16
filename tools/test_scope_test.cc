@@ -31,7 +31,7 @@
 #include "tools/process_runner.h"
 #include "tools/test_environment.h"
 
-namespace dcfs::command {
+namespace dcfs {
 namespace {
 
 using ::testing::IsEmpty;
@@ -155,4 +155,4 @@ TEST(TestScopeTest, EveryPackageWithTestsIsATestRoot) {
 }
 
 }  // namespace
-}  // namespace dcfs::command
+}  // namespace dcfs

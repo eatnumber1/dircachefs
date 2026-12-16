@@ -1395,6 +1395,45 @@ cc_binary(
     ],
 )
 
+# The driver linked statically for its CLI test in a guest with no loader.
+cc_binary(
+    name = "ci_test_driver_static",
+    testonly = 1,
+    srcs = ["ci_test_driver_main.cc"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        ":ci_system_host",
+        ":ci_driver",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The command's exits over the real host: printed queries (0), a listing that
+# cannot run Bazel (1, the reason on standard error) and a workspace that
+# cannot be entered (1).
+qemu_cc_test(
+    name = "ci_test_driver_main_test",
+    size = "small",
+    srcs = ["ci_test_driver_main_test.cc"],
+    cov_objects = [":ci_test_driver_static"],
+    data = [":ci_test_driver_static"],
+    deps = [
+        ":command_runner",
+        ":process_runner",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The cases that pin the driver and the stand-in for the Bazel gate they run
 # against; goldens in testdata/ci_test_driver/.
 cc_library(

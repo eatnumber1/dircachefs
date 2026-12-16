@@ -24,9 +24,6 @@
 namespace dcfs {
 namespace {
 
-using ::dcfs::command::CommandResult;
-using ::dcfs::command::CommandRunner;
-
 constexpr std::string_view kRunKeyword = "Coverage-run:";
 constexpr std::string_view kRunForm =
     "Coverage-run: lines 97.31 branches 84.05 (CI RUN ID OR URL)";
@@ -113,9 +110,9 @@ absl::StatusOr<std::vector<std::string>> RangeCommits(
   return commits;
 }
 
-// The commit id the report prints, at command::kShortIdLength.
+// The commit id the report prints, at kShortIdLength.
 std::string_view Short(std::string_view commit) {
-  return commit.substr(0, command::kShortIdLength);
+  return commit.substr(0, kShortIdLength);
 }
 
 // What the commits of a range say and change besides the gated files.

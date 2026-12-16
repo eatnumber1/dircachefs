@@ -20,7 +20,7 @@
 #include "gtest/gtest.h"
 #include "tools/command_runner.h"
 
-namespace dcfs::command {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -109,12 +109,13 @@ TEST_F(ResolveTest, AnEmptyComponentOfThePathIsTheCurrentDirectory) {
   MakeFile("prog", kExecutableMode);
   ASSERT_THAT(syscalls::chdir(dir_), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string found,
-                       Resolve("prog", "/nonexistent::/bin"));
+                       ResolveProgram("prog", "/nonexistent::/bin"));
   EXPECT_EQ(found, "./prog");
 }
 
 TEST_F(ResolveTest, ANameWithASlashIsReturnedAsGiven) {
-  ASSERT_OK_AND_ASSIGN(std::string found, Resolve("./x", "/nonexistent"));
+  ASSERT_OK_AND_ASSIGN(std::string found,
+                       ResolveProgram("./x", "/nonexistent"));
   EXPECT_EQ(found, "./x");
 }
 
@@ -126,7 +127,7 @@ TEST_F(ResolveTest, AFileThatIsNotExecutableIsSkipped) {
   MakeFile("a/prog", kDataMode);
   MakeFile("b/prog", kExecutableMode);
   ASSERT_OK_AND_ASSIGN(std::string found,
-                       Resolve("prog", dir_ + "/a:" + dir_ + "/b"));
+                       ResolveProgram("prog", dir_ + "/a:" + dir_ + "/b"));
   EXPECT_EQ(found, dir_ + "/b/prog");
 }
 
@@ -139,14 +140,15 @@ TEST_F(ResolveTest, ADirectoryOfThatNameIsSkipped) {
               IsOk());
   MakeFile("b/prog", kExecutableMode);
   ASSERT_OK_AND_ASSIGN(std::string found,
-                       Resolve("prog", dir_ + "/a:" + dir_ + "/b"));
+                       ResolveProgram("prog", dir_ + "/a:" + dir_ + "/b"));
   EXPECT_EQ(found, dir_ + "/b/prog");
 }
 
 TEST_F(ResolveTest, ADirectoryThatDoesNotExistIsSkipped) {
-  ASSERT_OK_AND_ASSIGN(std::string found, Resolve("echo", "/nonexistent:/bin"));
+  ASSERT_OK_AND_ASSIGN(std::string found,
+                       ResolveProgram("echo", "/nonexistent:/bin"));
   EXPECT_EQ(found, "/bin/echo");
 }
 
 }  // namespace
-}  // namespace dcfs::command
+}  // namespace dcfs

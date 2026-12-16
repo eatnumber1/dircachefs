@@ -17,10 +17,10 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 
-namespace dcfs::ci {
+namespace dcfs {
 
 // What the stand-in answers.
-struct Canned {
+struct CiCanned {
   std::map<std::string, std::vector<std::string>> labels_of_size;
   std::map<std::string, int> query_status_of_size;  // absent: 0
   // A cquery of a set that holds one of these labels fails.
@@ -29,17 +29,17 @@ struct Canned {
   int test_status = 0;
 };
 
-struct Case {
+struct CiCase {
   std::string name;
   std::vector<std::string> args;
   bool kvm = false;     // DCFS_CI_KVM=1
   std::string profile;  // DCFS_CI_PROFILE, or empty: unset
-  Canned canned;
+  CiCanned canned;
 };
 
-std::vector<Case> Cases();
+std::vector<CiCase> CiCases();
 
-struct Reply {
+struct CiReply {
   int exit_code = 0;
   std::string out;
   std::string err;
@@ -49,11 +49,11 @@ struct Reply {
 // It answers from `canned` and records every call it gets in log(), in the
 // form the goldens hold. The path of a --query_file is replaced by
 // QUERY_FILE there, and the file's contents follow the call.
-class GateDouble {
+class CiGateDouble {
  public:
-  explicit GateDouble(Canned canned) : canned_(std::move(canned)) {}
+  explicit CiGateDouble(CiCanned canned) : canned_(std::move(canned)) {}
 
-  Reply Handle(
+  CiReply Handle(
       std::span<const std::string> argv,
       absl::FunctionRef<absl::StatusOr<std::string>(const std::string &)>
           read_file);
@@ -61,19 +61,19 @@ class GateDouble {
 
  private:
   // `bazel query` and `bazel cquery`, as the gate passes them on.
-  Reply Query(std::string_view expression) const;
-  Reply Cquery(std::string_view query_file) const;
+  CiReply Query(std::string_view expression) const;
+  CiReply Cquery(std::string_view query_file) const;
 
   // The exit status of a command the stand-in does not know: the shell's
   // "command not found".
   static constexpr int kUnknownCall = 127;
 
-  Canned canned_;
+  CiCanned canned_;
   std::string log_;
 };
 
 // What a run did, as far as the goldens see it.
-struct Outcome {
+struct CiOutcome {
   int exit_code = 0;
   std::string out;     // standard output
   std::string output;  // standard output and error, in the order written
@@ -82,8 +82,8 @@ struct Outcome {
 };
 
 // The text of a golden: the case, then the outcome.
-std::string Golden(const Case &test_case, const Outcome &outcome);
+std::string CiGolden(const CiCase &test_case, const CiOutcome &outcome);
 
-}  // namespace dcfs::ci
+}  // namespace dcfs
 
 #endif  // DCFS_TOOLS_CI_DRIVER_CASES_H_

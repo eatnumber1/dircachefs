@@ -13,22 +13,24 @@
 #include "gtest/gtest.h"
 #include "tools/toolchain_hermetic.h"
 
-namespace dcfs::toolchain {
+namespace dcfs {
 namespace {
 
 using ::testing::IsEmpty;
 
 TEST(ToolchainLibsDeclaredTest, EveryFileSetHasTheRuntimeLibraries) {
-  std::string runtime = ReadFileOrEmpty(EnvOrEmpty("RUNTIME"));
+  std::string runtime =
+      ToolchainReadFileOrEmpty(ToolchainEnvOrEmpty("RUNTIME"));
   std::vector<std::pair<std::string, std::string>> file_sets;
-  for (std::string_view arg : absl::StrSplit(EnvOrEmpty("FILE_SETS"), ' ')) {
+  for (std::string_view arg :
+       absl::StrSplit(ToolchainEnvOrEmpty("FILE_SETS"), ' ')) {
     std::pair<std::string, std::string> name_and_file =
         absl::StrSplit(arg, absl::MaxSplits('=', 1));
     file_sets.emplace_back(name_and_file.first,
-                           ReadFileOrEmpty(name_and_file.second));
+                           ToolchainReadFileOrEmpty(name_and_file.second));
   }
-  EXPECT_THAT(CheckDeclared(runtime, file_sets), IsEmpty());
+  EXPECT_THAT(CheckToolchainDeclared(runtime, file_sets), IsEmpty());
 }
 
 }  // namespace
-}  // namespace dcfs::toolchain
+}  // namespace dcfs

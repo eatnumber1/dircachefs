@@ -24,11 +24,11 @@
 #include "dcfs/syscalls.h"
 #include "tools/command_runner.h"
 
-namespace dcfs::command {
+namespace dcfs {
 // The path of the program `name`: itself when it has a '/', else the first
 // executable regular file of that name in a directory of `path`.
-absl::StatusOr<std::string> Resolve(std::string_view name,
-                                    std::string_view path) {
+absl::StatusOr<std::string> ResolveProgram(std::string_view name,
+                                           std::string_view path) {
   if (absl::StrContains(name, '/')) return std::string(name);
   for (std::string_view directory : absl::StrSplit(path, ':')) {
     std::string candidate =
@@ -48,7 +48,7 @@ absl::StatusOr<std::string> Resolve(std::string_view name,
 absl::StatusOr<CommandResult> ProcessRunner::Run(
     std::span<const std::string> argv) {
   if (argv.empty()) return InvalidArgumentErrorBuilder() << "no program";
-  ASSIGN_OR_RETURN(std::string program, Resolve(argv.front(), path_));
+  ASSIGN_OR_RETURN(std::string program, ResolveProgram(argv.front(), path_));
   ASSIGN_OR_RETURN(ProgramRun run, RunProgram(program, argv, Capture::kOutput));
   // As a shell reports it: 128 plus the signal for a death by signal (bash(1),
   // "Exit Status": 128+N for a fatal signal N).
@@ -60,4 +60,4 @@ absl::StatusOr<CommandResult> ProcessRunner::Run(
       .output = std::move(run.output)};
 }
 
-}  // namespace dcfs::command
+}  // namespace dcfs

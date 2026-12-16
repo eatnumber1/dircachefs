@@ -30,11 +30,11 @@
 #include "tools/ci_test_driver.h"
 #include "tools/process_runner.h"
 
-namespace dcfs::ci {
-absl::StatusOr<ProcessResult> SystemHost::Run(std::span<const std::string> argv,
-                                              bool capture_stdout) {
+namespace dcfs {
+absl::StatusOr<CiProcessResult> CiSystemHost::Run(
+    std::span<const std::string> argv, bool capture_stdout) {
   if (argv.empty()) return InvalidArgumentErrorBuilder() << "no program";
-  ASSIGN_OR_RETURN(std::string program, command::Resolve(argv.front(), path_));
+  ASSIGN_OR_RETURN(std::string program, ResolveProgram(argv.front(), path_));
   // What this process wrote so far comes before what the child writes; a
   // failed flush loses output no more than a shell's would.
   (void)std::fflush(stdout);
@@ -46,14 +46,14 @@ absl::StatusOr<ProcessResult> SystemHost::Run(std::span<const std::string> argv,
   // As a shell reports it: 128 plus the signal for a death by signal (bash(1),
   // "Exit Status": 128+N for a fatal signal N).
   constexpr int kSignalStatusBase = 128;
-  return ProcessResult{
+  return CiProcessResult{
       .exit_code = WIFSIGNALED(run.wait_status)
                        ? kSignalStatusBase + WTERMSIG(run.wait_status)
                        : WEXITSTATUS(run.wait_status),
       .output = std::move(run.output)};
 }
 
-absl::Status SystemHost::MakeDirectories(std::string_view path) {
+absl::Status CiSystemHost::MakeDirectories(std::string_view path) {
   std::string prefix = path.starts_with('/') ? "/" : "";
   for (std::string_view part : absl::StrSplit(path, '/', absl::SkipEmpty())) {
     absl::StrAppend(&prefix, part);
@@ -72,7 +72,7 @@ absl::Status SystemHost::MakeDirectories(std::string_view path) {
   return absl::OkStatus();
 }
 
-absl::StatusOr<std::string> SystemHost::WriteTemporaryFile(
+absl::StatusOr<std::string> CiSystemHost::WriteTemporaryFile(
     std::string_view contents) {
   std::string path = absl::StrCat(temporary_directory_, "/tmp.XXXXXXXXXX");
   ASSIGN_OR_RETURN(FileDescriptor file, syscalls::mkstemp(path));
@@ -89,21 +89,21 @@ absl::StatusOr<std::string> SystemHost::WriteTemporaryFile(
   return path;
 }
 
-void SystemHost::RemoveFile(std::string_view path) {
+void CiSystemHost::RemoveFile(std::string_view path) {
   syscalls::unlink(path).IgnoreError();
 }
 
-void SystemHost::Out(std::string_view text) {
+void CiSystemHost::Out(std::string_view text) {
   absl::FPrintF(stdout, "%s", text);
   (void)std::fflush(stdout);
 }
 
-void SystemHost::Err(std::string_view text) {
+void CiSystemHost::Err(std::string_view text) {
   absl::FPrintF(stderr, "%s", text);
   (void)std::fflush(stderr);
 }
 
-SystemHost HostFor(const Variables &variables) {
+CiSystemHost CiHostFor(const CiVariables &variables) {
   auto path = variables.find("PATH");
   auto temporary = variables.find("TMPDIR");
   return {path == variables.end() ? "" : path->second,
@@ -112,8 +112,8 @@ SystemHost HostFor(const Variables &variables) {
               : temporary->second};
 }
 
-Environment EnvironmentFor(const Variables &variables) {
-  Environment environment;
+CiEnvironment CiEnvironmentFor(const CiVariables &variables) {
+  CiEnvironment environment;
   auto kvm = variables.find("DCFS_CI_KVM");
   environment.kvm = kvm != variables.end() && kvm->second == "1";
   auto profile = variables.find("DCFS_CI_PROFILE");
@@ -121,7 +121,7 @@ Environment EnvironmentFor(const Variables &variables) {
   return environment;
 }
 
-absl::Status EnterWorkspace(const Variables &variables) {
+absl::Status CiEnterWorkspace(const CiVariables &variables) {
   auto workspace = variables.find("BUILD_WORKSPACE_DIRECTORY");
   if (workspace == variables.end() || workspace->second.empty()) {
     return absl::OkStatus();
@@ -129,4 +129,4 @@ absl::Status EnterWorkspace(const Variables &variables) {
   return syscalls::chdir(workspace->second);
 }
 
-}  // namespace dcfs::ci
+}  // namespace dcfs

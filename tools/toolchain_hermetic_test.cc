@@ -16,7 +16,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::toolchain {
+namespace dcfs {
 namespace {
 
 using ::testing::ElementsAre;
@@ -25,10 +25,10 @@ using ::testing::IsEmpty;
 
 TEST(ToolchainHermeticTest, TheProbeOfTheToolchainIsHermetic) {
   std::vector<std::string> tools =
-      absl::StrSplit(EnvOrEmpty("PROBE_TOOLS"), ' ');
-  std::string probe = ReadFileOrEmpty(EnvOrEmpty("PROBE"));
+      absl::StrSplit(ToolchainEnvOrEmpty("PROBE_TOOLS"), ' ');
+  std::string probe = ToolchainReadFileOrEmpty(ToolchainEnvOrEmpty("PROBE"));
   ASSERT_FALSE(probe.empty());
-  EXPECT_THAT(CheckProbe(probe, tools), IsEmpty());
+  EXPECT_THAT(CheckToolchainProbe(probe, tools), IsEmpty());
 }
 
 // The tools a probe built by Probe() must have run and have records of.
@@ -65,44 +65,45 @@ std::string Probe(std::string_view roots, std::string_view linker,
 }
 
 TEST(ToolchainHermeticTest, OwnAndGlibcLibrariesAreHermetic) {
-  EXPECT_THAT(
-      CheckProbe(Probe(kRoots, kRecords,
-                       "  60:\tcalling init: /lib/x86_64-linux-gnu/libm.so.6\n"
-                       "  61:\tcalling init: /w/lib/libz.so\n"
-                       "real: /cache/lib/libz.so\n"),
-                 Tools()),
-      IsEmpty());
+  EXPECT_THAT(CheckToolchainProbe(
+                  Probe(kRoots, kRecords,
+                        "  60:\tcalling init: /lib/x86_64-linux-gnu/libm.so.6\n"
+                        "  61:\tcalling init: /w/lib/libz.so\n"
+                        "real: /cache/lib/libz.so\n"),
+                  Tools()),
+              IsEmpty());
 }
 
 TEST(ToolchainHermeticTest, ALibraryWithNoDirectoryIsJudgedByItsName) {
-  EXPECT_THAT(CheckProbe(Probe(kRoots, kRecords,
-                               "  60:\tcalling init: libz.so\n"
-                               "real: libz.so\n"),
-                         Tools()),
+  EXPECT_THAT(CheckToolchainProbe(Probe(kRoots, kRecords,
+                                        "  60:\tcalling init: libz.so\n"
+                                        "real: libz.so\n"),
+                                  Tools()),
               ElementsAre(HasSubstr("loads libz.so (libz.so)")));
 }
 
 TEST(ToolchainHermeticTest, ALibraryAtTheEndWithNoRealPathIsUnresolved) {
-  EXPECT_THAT(CheckProbe(Probe(kRoots, kRecords,
-                               "  60:\tcalling init: /w/lib/libq.so\n"),
-                         Tools()),
-              ElementsAre(HasSubstr("loads /w/lib/libq.so (unresolved)")));
+  EXPECT_THAT(
+      CheckToolchainProbe(
+          Probe(kRoots, kRecords, "  60:\tcalling init: /w/lib/libq.so\n"),
+          Tools()),
+      ElementsAre(HasSubstr("loads /w/lib/libq.so (unresolved)")));
 }
 
 TEST(ToolchainHermeticTest, ALibraryNotFollowedByARealLineIsUnresolved) {
-  EXPECT_THAT(CheckProbe(Probe(kRoots, kRecords,
-                               "  60:\tcalling init: /w/lib/libq.so\n"
-                               "  61:\tsomething else\n"),
-                         Tools()),
+  EXPECT_THAT(CheckToolchainProbe(Probe(kRoots, kRecords,
+                                        "  60:\tcalling init: /w/lib/libq.so\n"
+                                        "  61:\tsomething else\n"),
+                                  Tools()),
               ElementsAre(HasSubstr("loads /w/lib/libq.so (unresolved)")));
 }
 
 TEST(ToolchainHermeticTest, ALibraryOutsideTheRepositoryIsFound) {
   EXPECT_THAT(
-      CheckProbe(Probe(kRoots, kRecords,
-                       "  60:\tcalling init: /w/lib/libq.so\n"
-                       "real: /elsewhere/libq.so\n"),
-                 Tools()),
+      CheckToolchainProbe(Probe(kRoots, kRecords,
+                                "  60:\tcalling init: /w/lib/libq.so\n"
+                                "real: /elsewhere/libq.so\n"),
+                          Tools()),
       ElementsAre(HasSubstr(
           "loads /w/lib/libq.so (/elsewhere/libq.so), neither glibc's")));
 }
@@ -111,20 +112,20 @@ TEST(ToolchainHermeticTest, AProbeWithNoRootsSaysSo) {
   // Without the roots no library is the repository's, and the linker is not
   // the toolchain's either.
   EXPECT_THAT(
-      CheckProbe(Probe("", kRecords,
-                       "  60:\tcalling init: /w/lib/libz.so\n"
-                       "real: /cache/lib/libz.so\n"),
-                 Tools()),
+      CheckToolchainProbe(Probe("", kRecords,
+                                "  60:\tcalling init: /w/lib/libz.so\n"
+                                "real: /cache/lib/libz.so\n"),
+                          Tools()),
       ElementsAre(HasSubstr("does not say where the toolchain is"),
                   HasSubstr("loads /w/lib/libz.so (/cache/lib/libz.so)"),
                   HasSubstr("the link step ran /w/bin/ld.lld")));
 }
 
 TEST(ToolchainHermeticTest, AProbeWithNoBinRootSaysSo) {
-  EXPECT_THAT(CheckProbe(Probe("lib_real=/cache/lib\n", kRecords,
-                               "  60:\tcalling init: /w/lib/libz.so\n"
-                               "real: /cache/lib/libz.so\n"),
-                         Tools()),
+  EXPECT_THAT(CheckToolchainProbe(Probe("lib_real=/cache/lib\n", kRecords,
+                                        "  60:\tcalling init: /w/lib/libz.so\n"
+                                        "real: /cache/lib/libz.so\n"),
+                                  Tools()),
               ElementsAre(HasSubstr("does not say where the toolchain is"),
                           HasSubstr("the link step ran /w/bin/ld.lld")));
 }
@@ -138,7 +139,7 @@ TEST(ToolchainHermeticTest, TheLinkerMustBeTheToolchainsOwn) {
       "  59:\tinitialize program: /w/bin/llvm-ar\n"
       "real: /cache/bin/llvm-ar\n";
   EXPECT_THAT(
-      CheckProbe(Probe(kRoots, linker, ""), Tools()),
+      CheckToolchainProbe(Probe(kRoots, linker, ""), Tools()),
       ElementsAre(HasSubstr(
           "the link step ran /w/bin/ld.lld, not the toolchain's linker")));
 }
@@ -149,7 +150,7 @@ TEST(ToolchainHermeticTest, ALinkStepWithNoLinkerRecordIsFound) {
       "real: /cache/bin/clang\n"
       "  59:\tinitialize program: /w/bin/llvm-ar\n"
       "real: /cache/bin/llvm-ar\n";
-  EXPECT_THAT(CheckProbe(Probe(kRoots, linker, ""), Tools()),
+  EXPECT_THAT(CheckToolchainProbe(Probe(kRoots, linker, ""), Tools()),
               ElementsAre(HasSubstr("no LD_DEBUG record of ld.lld"),
                           HasSubstr("no record of the linker")));
 }
@@ -169,4 +170,4 @@ TEST(ToolchainHermeticTest, AddRealPathsFollowsEachFileLine) {
 }
 
 }  // namespace
-}  // namespace dcfs::toolchain
+}  // namespace dcfs

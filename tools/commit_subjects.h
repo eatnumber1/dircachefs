@@ -31,7 +31,7 @@ std::vector<std::string> CheckCommitColumns(const CommitMessage &message);
 // The problems of the trailers of `message`: git's own reading of its final
 // trailer block (git-interpret-trailers(1)) is asked of `runner`.
 std::vector<std::string> CheckCommitTrailers(const CommitMessage &message,
-                                             command::CommandRunner &runner);
+                                             CommandRunner &runner);
 
 // Splits NUL-terminated records, each `HASH<TAB>SUBJECT`, a newline and the
 // body (as `git log -z --format='%h%x09%B'` prints them).
@@ -43,7 +43,7 @@ std::vector<CommitMessage> ParseCommitLog(std::string_view text);
 // Every problem of `messages`; with `trailers`, their trailers too.
 std::vector<std::string> CheckCommitMessages(
     const std::vector<CommitMessage> &messages, bool trailers,
-    command::CommandRunner &runner);
+    CommandRunner &runner);
 
 }  // namespace dcfs
 

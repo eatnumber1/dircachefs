@@ -15,9 +15,8 @@
 int main() {
   std::string text{std::istreambuf_iterator<char>(std::cin),
                    std::istreambuf_iterator<char>()};
-  std::cout << dcfs::toolchain::AddRealPaths(
-      dcfs::toolchain::FilterToolchainProcesses(text),
-      [](std::string_view path) {
+  std::cout << dcfs::AddRealPaths(
+      dcfs::FilterToolchainProcesses(text), [](std::string_view path) {
         absl::StatusOr<std::string> real = dcfs::syscalls::realpath(path);
         return real.ok() ? *real : std::string();
       });

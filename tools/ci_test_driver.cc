@@ -26,7 +26,7 @@
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
 
-namespace dcfs::ci {
+namespace dcfs {
 namespace {
 
 // The exit status of a shell that could not run a command (bash(1), "Exit
@@ -157,7 +157,7 @@ bool IsSanitizer(const Options &options) {
 // In the order the lists give them, a label in both twice: it is the order of
 // the `-LABEL` arguments of `bazel test`.
 std::vector<std::string> ExcludedLabels(const Options &options,
-                                        const Environment &environment) {
+                                        const CiEnvironment &environment) {
   std::vector<std::string> excluded;
   if (!environment.kvm) {
     excluded.insert(excluded.end(), std::begin(kWithoutKvmExcluded),
@@ -180,9 +180,9 @@ std::vector<std::string> Argv(std::span<const std::string_view> prefix,
 
 // The output of a Bazel command of the listing, or why it failed. A command
 // that ran and failed is Aborted: Bazel said why on standard error.
-absl::StatusOr<std::string> Capture(Host &host,
+absl::StatusOr<std::string> Capture(CiHost &host,
                                     std::vector<std::string> command) {
-  ASSIGN_OR_RETURN(ProcessResult result,
+  ASSIGN_OR_RETURN(CiProcessResult result,
                    host.Run(Argv(kGate, std::move(command)), true));
   if (result.exit_code != 0) {
     return AbortedErrorBuilder() << "exit " << result.exit_code;
@@ -193,8 +193,8 @@ absl::StatusOr<std::string> Capture(Host &host,
 // The `SIZE LABEL` pairs of one size the configuration can build: the labels
 // `bazel query` lists, less the ones `bazel cquery` of exactly those labels
 // finds incompatible.
-absl::Status ListSize(const Options &options, std::string_view size, Host &host,
-                      std::vector<SuiteTest> &listing) {
+absl::Status ListSize(const Options &options, std::string_view size,
+                      CiHost &host, std::vector<SuiteTest> &listing) {
   ASSIGN_OR_RETURN(
       std::string output,
       Capture(host, {"query", Query(options, size), "--output=label"}));
@@ -236,7 +236,7 @@ absl::Status ListSize(const Options &options, std::string_view size, Host &host,
 // would analyse `tests(//...)` and fail. Either failing fails the listing (no
 // --keep_going: a test whose analysis breaks must not drop out).
 absl::StatusOr<std::vector<SuiteTest>> ListSuite(const Options &options,
-                                                 Host &host) {
+                                                 CiHost &host) {
   std::vector<SuiteTest> listing;
   for (const std::string &size : SizeList(options)) {
     RETURN_IF_ERROR(ListSize(options, size, host, listing));
@@ -256,7 +256,7 @@ bool IsNumber(std::string_view text) {
 // The exit status of a command that cannot deal (2 for a `shard` that is no
 // I/N, 1 for an unknown size), with the reason written, else 0.
 int Deal(std::string_view shard, const std::vector<SuiteTest> &listing,
-         Host &host, std::vector<std::string> &targets) {
+         CiHost &host, std::vector<std::string> &targets) {
   std::string_view index_text = shard.substr(0, shard.rfind('/'));
   std::string_view count_text = shard.substr(shard.find('/') + 1);
   uint64_t index = 0;
@@ -306,7 +306,7 @@ void Filter(const Options &options, const std::vector<std::string> &excluded,
 
 // The listing failed: say so, and why where Bazel did not.
 int ListingFailed(const Options &options, const absl::Status &failed,
-                  Host &host) {
+                  CiHost &host) {
   if (!absl::IsAborted(failed)) {
     host.Err(absl::StrCat(kLogPrefix, failed.ToString(), "\n"));
   }
@@ -320,7 +320,8 @@ int ListingFailed(const Options &options, const absl::Status &failed,
 // run that goes no further, or none to go on with `targets`.
 std::optional<int> ChooseShard(const Options &options, std::string_view shard,
                                const std::vector<std::string> &excluded,
-                               Host &host, std::vector<std::string> &targets) {
+                               CiHost &host,
+                               std::vector<std::string> &targets) {
   absl::StatusOr<std::vector<SuiteTest>> listing = ListSuite(options, host);
   if (!listing.ok()) return ListingFailed(options, listing.status(), host);
   Filter(options, excluded, *listing);
@@ -360,7 +361,7 @@ std::optional<int> ChooseShard(const Options &options, std::string_view shard,
 // The options of `bazel test` that write the profile: where CI wants it.
 // Fails when the directory of the profile cannot be made.
 absl::StatusOr<std::vector<std::string>> ProfileArgs(std::string_view profile,
-                                                     Host &host) {
+                                                     CiHost &host) {
   std::string directory = std::filesystem::path(profile).parent_path().string();
   RETURN_IF_ERROR(host.MakeDirectories(directory.empty() ? "." : directory));
   // The label and primary output let tools/ci_profile.py tell a third-party
@@ -394,8 +395,8 @@ std::string LogLabel(std::span<const std::string> args) {
 
 // `bazel test` of `targets`, and when it fails the logs of the run kept.
 int RunTest(std::span<const std::string> args, const Options &options,
-            const Environment &environment,
-            const std::vector<std::string> &targets, Host &host) {
+            const CiEnvironment &environment,
+            const std::vector<std::string> &targets, CiHost &host) {
   std::vector<std::string> test = {"test", "--keep_going"};
   if (!environment.profile.empty()) {
     absl::StatusOr<std::vector<std::string>> profile =
@@ -409,7 +410,7 @@ int RunTest(std::span<const std::string> args, const Options &options,
   test.insert(test.end(), options.bazel_args.begin(), options.bazel_args.end());
   test.emplace_back("--");
   test.insert(test.end(), targets.begin(), targets.end());
-  absl::StatusOr<ProcessResult> ran = host.Run(Argv(kGate, test), false);
+  absl::StatusOr<CiProcessResult> ran = host.Run(Argv(kGate, test), false);
   int status = kCommandNotRun;
   if (ran.ok()) {
     status = ran->exit_code;
@@ -433,8 +434,8 @@ int RunTest(std::span<const std::string> args, const Options &options,
 // KVM: under TCG one takes hours (the generic tests are file system work for
 // the guest's own CPU) and a backing file system's six would not fit a job.
 // Says so in the log.
-bool SkipsXfstests(const Options &options, const Environment &environment,
-                   Host &host) {
+bool SkipsXfstests(const Options &options, const CiEnvironment &environment,
+                   CiHost &host) {
   if (!absl::StartsWith(options.tag, "xfstests") || options.list ||
       options.print_queries || environment.kvm) {
     return false;
@@ -456,8 +457,8 @@ std::vector<std::string> WholeSuite(const std::vector<std::string> &excluded) {
 
 }  // namespace
 
-int Drive(std::span<const std::string> args, const Environment &environment,
-          Host &host) {
+int DriveCiTest(std::span<const std::string> args,
+                const CiEnvironment &environment, CiHost &host) {
   Options options = ParseOptions(args);
   if (SkipsXfstests(options, environment, host)) return 0;
   if (options.print_queries) {
@@ -489,4 +490,4 @@ int Drive(std::span<const std::string> args, const Environment &environment,
   return RunTest(args, options, environment, targets, host);
 }
 
-}  // namespace dcfs::ci
+}  // namespace dcfs

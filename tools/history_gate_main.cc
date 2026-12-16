@@ -281,7 +281,7 @@ std::string Trimmed(std::string_view text) {
 
 // The text of a refusal's reason: a commit's first digits.
 std::string Short(std::string_view id) {
-  return std::string(id.substr(0, dcfs::command::kShortIdLength));
+  return std::string(id.substr(0, dcfs::kShortIdLength));
 }
 
 // Seconds of CLOCK_MONOTONIC, for the length of a stage.
@@ -338,7 +338,7 @@ class Gate {
       }
     }
     if (!scratch_.empty()) {
-      absl::StatusOr<std::string> rm = dcfs::command::Resolve("rm", path_);
+      absl::StatusOr<std::string> rm = dcfs::ResolveProgram("rm", path_);
       if (rm.ok()) {
         std::vector<std::string> argv = {"rm", "-rf", scratch_};
         dcfs::RunProgram(*rm, argv, dcfs::Capture::kNothing).IgnoreError();
@@ -363,7 +363,7 @@ class Gate {
   // gate's own.
   GitResult Git(std::vector<std::string> args) const {
     args.insert(args.begin(), "git");
-    absl::StatusOr<std::string> git = dcfs::command::Resolve("git", path_);
+    absl::StatusOr<std::string> git = dcfs::ResolveProgram("git", path_);
     absl::StatusOr<dcfs::ProgramRun> run =
         git.ok() ? dcfs::RunProgram(*git, args, dcfs::Capture::kStdout)
                  : absl::StatusOr<dcfs::ProgramRun>(git.status());
@@ -694,7 +694,7 @@ std::string ToolTarget(std::string_view name) {
 bool Gate::BazelRun(std::string_view name, std::string_view script) {
   std::string target = ToolTarget(name);
   std::string failure = absl::StrCat("cannot build ", target, " at ", base_);
-  absl::StatusOr<std::string> python = dcfs::command::Resolve("python3", path_);
+  absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
   if (!python.ok()) {
     return Die(absl::StrCat(failure, ": ", python.status().ToString()));
   }
@@ -740,7 +740,7 @@ bool Gate::CopyTool(std::string_view name, const std::string &bin,
   std::string copy = absl::StrCat(tools_, "/bin/tools", directory);
   MakeDirectories(copy);
   MakeDirectories(absl::StrCat(tools_, directory));
-  absl::StatusOr<std::string> cp = dcfs::command::Resolve("cp", path_);
+  absl::StatusOr<std::string> cp = dcfs::ResolveProgram("cp", path_);
   std::string uncopied = absl::StrCat("cannot copy ", target, " out of ", bin);
   if (!cp.ok()) {
     return Die(absl::StrCat(uncopied, ": ", cp.status().ToString()));
@@ -1174,7 +1174,7 @@ bool Gate::AfterRun(std::string_view mode, bool filtered,
                     const std::vector<std::string> &targets) {
   std::int64_t started = Monotonic();
   std::vector<std::string> argv = BazelTestArguments(mode, filtered, targets);
-  absl::StatusOr<std::string> python = dcfs::command::Resolve("python3", path_);
+  absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
   Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"},
                        {"DCFS_BAZEL_GATE_LANDING", "1"}};
   std::string output;
@@ -1338,7 +1338,7 @@ std::vector<std::string> NonBlankLines(std::string_view text) {
 // as it is; nothing if Bazel failed.
 absl::StatusOr<std::string> Gate::BazelOutput(
     std::vector<std::string> args) const {
-  absl::StatusOr<std::string> python = dcfs::command::Resolve("python3", path_);
+  absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
   if (!python.ok()) return python.status();
   std::vector<std::string> argv = {
       "python3", "-I", absl::StrCat(scratch_, "/agents/bazel_gate.py"),
@@ -1450,7 +1450,7 @@ bool Gate::RunCoverage(const std::vector<std::string> &tests,
     argv.emplace_back(flag);
   }
   argv.insert(argv.end(), tests.begin(), tests.end());
-  absl::StatusOr<std::string> python = dcfs::command::Resolve("python3", path_);
+  absl::StatusOr<std::string> python = dcfs::ResolveProgram("python3", path_);
   Pairs environment = {{"BAZELISK_SKIP_WRAPPER", "1"},
                        {"DCFS_BAZEL_GATE_LANDING", "1"}};
   absl::StatusOr<dcfs::ChildResult> run =
@@ -1709,7 +1709,7 @@ bool Gate::RunLegacy() {
   }
   std::string pattern = "/tmp/history_gate_legacy.XXXXXX";
   absl::StatusOr<dcfs::FileDescriptor> file = syscalls::mkstemp(pattern);
-  absl::StatusOr<std::string> bash = dcfs::command::Resolve("bash", path_);
+  absl::StatusOr<std::string> bash = dcfs::ResolveProgram("bash", path_);
   if (!file.ok() || !bash.ok() ||
       !WriteFile(pattern, script.out, kFileMode).ok()) {
     return Die("cannot run BASE's tools/history_gate.sh");

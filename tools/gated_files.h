@@ -85,7 +85,7 @@ struct GatedFilesReport {
 // means the check could not be made; a range that fails it is a
 // GatedFilesReport that is refused.
 absl::StatusOr<GatedFilesReport> CheckGatedFilesRange(
-    command::CommandRunner &runner, const GatedFilesOptions &options);
+    CommandRunner &runner, const GatedFilesOptions &options);
 
 // The report as the text a merge record quotes.
 std::string FormatGatedFilesReport(const GatedFilesReport &report);

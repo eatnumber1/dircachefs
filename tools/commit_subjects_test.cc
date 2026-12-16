@@ -379,5 +379,16 @@ TEST_F(CommitSubjectsTest, AFailingGitIsReportedAsSuch) {
                  {{"PATH", path}});
 }
 
+// A range is read with git: a PATH with none is no verdict (2) that names git,
+// not an accepted range.
+TEST_F(CommitSubjectsTest, ARangeWithNoGitOnPathIsNoVerdict) {
+  std::string no_bin = absl::StrCat(work_, "/no-bin");
+  fs::create_directories(no_bin);
+  Outcome run = RunOver("HEAD~1..HEAD", "", {{"PATH", no_bin}});
+  EXPECT_EQ(run.exit_code, 2) << run.output;
+  EXPECT_THAT(run.output, HasSubstr("commit_subjects: "));
+  EXPECT_THAT(run.output, HasSubstr("git"));
+}
+
 }  // namespace
 }  // namespace dcfs::script_test

@@ -25,8 +25,6 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
-using command::CommandResult;
-using command::ProcessRunner;
 using ::testing::EndsWith;
 using ::testing::HasSubstr;
 using ::testing::Not;

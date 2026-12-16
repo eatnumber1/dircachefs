@@ -12,7 +12,7 @@
 
 #include "absl/functional/function_ref.h"
 
-namespace dcfs::toolchain {
+namespace dcfs {
 
 // What tools/cc_toolchain_probe.txt, which the genrule of that name makes with
 // the toolchain's $(CC), says against the hermetic toolchain, one sentence per
@@ -21,8 +21,8 @@ namespace dcfs::toolchain {
 // read and the shared libraries the toolchain's processes load, in sections
 // headed `== name`. `tools` are the tools the probe must have run
 // (tools/toolchain_probe.bzl).
-std::vector<std::string> CheckProbe(std::string_view probe,
-                                    std::span<const std::string> tools);
+std::vector<std::string> CheckToolchainProbe(
+    std::string_view probe, std::span<const std::string> tools);
 
 // `runtime_labels` is the labels of @dcfs_llvm's runtime_libs and each
 // (name, labels) of `file_sets` the labels a file set of the toolchain reaches
@@ -30,7 +30,7 @@ std::vector<std::string> CheckProbe(std::string_view probe,
 // that lacks a library. The probe cannot show that the archiver's or strip's
 // own file set has the libraries: a genrule takes the toolchain's all_files,
 // which holds them through the linker's.
-std::vector<std::string> CheckDeclared(
+std::vector<std::string> CheckToolchainDeclared(
     std::string_view runtime_labels,
     std::span<const std::pair<std::string, std::string>> file_sets);
 
@@ -53,11 +53,11 @@ std::string AddRealPaths(
     absl::FunctionRef<std::string(std::string_view)> resolve);
 
 // The environment variable `name`, or "" if it is not set.
-std::string EnvOrEmpty(std::string_view name);
+std::string ToolchainEnvOrEmpty(std::string_view name);
 
 // The whole contents of the file at `path` (empty if it cannot be read).
-std::string ReadFileOrEmpty(std::string_view path);
+std::string ToolchainReadFileOrEmpty(std::string_view path);
 
-}  // namespace dcfs::toolchain
+}  // namespace dcfs
 
 #endif  // DCFS_TOOLS_TOOLCHAIN_HERMETIC_H_

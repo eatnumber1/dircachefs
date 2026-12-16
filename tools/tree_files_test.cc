@@ -23,7 +23,7 @@
 #include "gtest/gtest.h"
 #include "tools/test_environment.h"
 
-namespace dcfs::command {
+namespace dcfs {
 namespace {
 
 using ::testing::IsEmpty;
@@ -199,4 +199,4 @@ TEST_F(TreeFilesTest, TheDocumentsAndSettingsAreTracked) {
 }
 
 }  // namespace
-}  // namespace dcfs::command
+}  // namespace dcfs

@@ -110,20 +110,19 @@ namespace {
 // (git-interpret-trailers(1)): its output, or nothing if git failed. The
 // message is handed over in a file, as git reads one.
 std::optional<std::string> ReadTrailers(const CommitMessage &message,
-                                        command::CommandRunner &runner) {
+                                        CommandRunner &runner) {
   std::string pattern = "/tmp/commit_subjects.XXXXXX";
   absl::StatusOr<FileDescriptor> file = syscalls::mkstemp(pattern);
   std::string text = absl::StrCat(message.subject, "\n", message.body, "\n");
   absl::StatusOr<size_t> written =
       file.ok() ? backing::Write(*file, text.data(), text.size())
                 : absl::StatusOr<size_t>(file.status());
-  absl::StatusOr<command::CommandResult> run =
+  absl::StatusOr<CommandResult> run =
       written.ok() && *written == text.size()
           ? runner.Run(std::vector<std::string>{"git", "interpret-trailers",
                                                 "--parse", "--no-divider",
                                                 pattern})
-          : absl::StatusOr<command::CommandResult>(
-                absl::InternalError("short write"));
+          : absl::StatusOr<CommandResult>(absl::InternalError("short write"));
   if (file.ok()) syscalls::unlink(pattern).IgnoreError();
   if (!run.ok() || run->exit_code != 0) return std::nullopt;
   return std::move(run->output);
@@ -175,7 +174,7 @@ std::vector<std::string> CheckCoAuthors(std::string_view trailers,
 }  // namespace
 
 std::vector<std::string> CheckCommitTrailers(const CommitMessage &message,
-                                             command::CommandRunner &runner) {
+                                             CommandRunner &runner) {
   std::string subject_line = absl::StrCat(message.hash, " ", message.subject);
   std::optional<std::string> trailers = ReadTrailers(message, runner);
   if (!trailers.has_value()) {
@@ -225,7 +224,7 @@ std::vector<CommitMessage> ParseCommitLog(std::string_view text) {
 
 std::vector<std::string> CheckCommitMessages(
     const std::vector<CommitMessage> &messages, bool trailers,
-    command::CommandRunner &runner) {
+    CommandRunner &runner) {
   std::vector<std::string> problems;
   for (const CommitMessage &message : messages) {
     for (std::string &problem : CheckCommitColumns(message)) {

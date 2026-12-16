@@ -11,7 +11,7 @@
 
 #include "absl/status/statusor.h"
 
-namespace dcfs::command {
+namespace dcfs {
 
 struct CommandResult {
   int exit_code = 0;
@@ -41,6 +41,6 @@ inline constexpr int kGitFatal = 128;
 // The width of the commit ids a report prints: chosen, 12 hex digits.
 inline constexpr std::size_t kShortIdLength = 12;
 
-}  // namespace dcfs::command
+}  // namespace dcfs
 
 #endif  // DCFS_TOOLS_COMMAND_RUNNER_H_

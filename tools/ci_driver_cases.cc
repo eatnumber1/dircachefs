@@ -16,14 +16,14 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 
-namespace dcfs::ci {
+namespace dcfs {
 namespace {
 
 // The suite the stand-in's `bazel query` lists: two of the weekly deferred
 // tests, two of the pjdfstests that need KVM, and a test that is incompatible
 // with the configuration.
-Canned Suite() {
-  Canned canned;
+CiCanned Suite() {
+  CiCanned canned;
   canned.labels_of_size = {
       {"small", {"//a:small_1", "//a:small_2"}},
       {"medium", {"//m:medium_1"}},
@@ -40,8 +40,8 @@ Canned Suite() {
   return canned;
 }
 
-Case Make(std::string name, std::vector<std::string> args, bool kvm = false,
-          std::string profile = "") {
+CiCase Make(std::string name, std::vector<std::string> args, bool kvm = false,
+            std::string profile = "") {
   return {.name = std::move(name),
           .args = std::move(args),
           .kvm = kvm,
@@ -71,8 +71,8 @@ constexpr int kShardTestExit = 4;
 
 }  // namespace
 
-std::vector<Case> Cases() {
-  std::vector<Case> cases;
+std::vector<CiCase> CiCases() {
+  std::vector<CiCase> cases;
   cases.push_back(Make("print_queries_default_sizes", {"--print-queries"}));
   cases.push_back(Make("print_queries_three_sizes",
                        {"--print-queries", "--sizes=small,large,enormous"}));
@@ -181,7 +181,7 @@ std::vector<Case> Cases() {
   return cases;
 }
 
-Reply GateDouble::Handle(
+CiReply CiGateDouble::Handle(
     std::span<const std::string> argv,
     absl::FunctionRef<absl::StatusOr<std::string>(const std::string &)>
         read_file) {
@@ -217,7 +217,7 @@ Reply GateDouble::Handle(
 }
 
 // `bazel query` of the tests of one size: the labels of that size.
-Reply GateDouble::Query(std::string_view expression) const {
+CiReply CiGateDouble::Query(std::string_view expression) const {
   absl::ConsumePrefix(&expression, "attr(size, '^");
   std::string size(expression.substr(0, expression.find("$'")));
   auto status = canned_.query_status_of_size.find(size);
@@ -225,7 +225,7 @@ Reply GateDouble::Query(std::string_view expression) const {
     return {.exit_code = status->second,
             .err = "ERROR: query failed (stand-in)\n"};
   }
-  Reply reply;
+  CiReply reply;
   auto labels = canned_.labels_of_size.find(size);
   if (labels == canned_.labels_of_size.end()) return reply;
   for (const std::string &label : labels->second) {
@@ -237,10 +237,10 @@ Reply GateDouble::Query(std::string_view expression) const {
 // `bazel cquery` of the labels of a query file `set(LABEL ...)`: the
 // expression prints '' for an incompatible target, and the label of one in
 // the main repository with its canonical `@@` prefix.
-Reply GateDouble::Cquery(std::string_view query_file) const {
+CiReply CiGateDouble::Cquery(std::string_view query_file) const {
   absl::ConsumePrefix(&query_file, "set(");
   std::string_view labels = query_file.substr(0, query_file.rfind(')'));
-  Reply reply;
+  CiReply reply;
   for (std::string_view label :
        absl::StrSplit(labels, absl::ByAnyChar(" \n"), absl::SkipEmpty())) {
     if (canned_.cquery_fails_for.contains(std::string(label))) {
@@ -256,7 +256,7 @@ Reply GateDouble::Cquery(std::string_view query_file) const {
   return reply;
 }
 
-std::string Golden(const Case &test_case, const Outcome &outcome) {
+std::string CiGolden(const CiCase &test_case, const CiOutcome &outcome) {
   return absl::StrCat(
       "args: ", Bracketed(test_case.args), "\n",
       "DCFS_CI_KVM: ", test_case.kvm ? "1" : "unset", "\n", "DCFS_CI_PROFILE: ",
@@ -268,4 +268,4 @@ std::string Golden(const Case &test_case, const Outcome &outcome) {
       "== calls ==\n", outcome.calls);
 }
 
-}  // namespace dcfs::ci
+}  // namespace dcfs

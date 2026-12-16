@@ -92,7 +92,7 @@ bool NamesANeed(std::string_view reason) {
 std::vector<std::string> DeferredRefusals(
     std::string_view commit, std::string_view reason,
     const std::vector<std::string> &changed) {
-  std::string_view shortened = commit.substr(0, command::kShortIdLength);
+  std::string_view shortened = commit.substr(0, kShortIdLength);
   for (const std::string &path : changed) {
     if (absl::StartsWith(path, "dcfs/")) {
       return {absl::StrCat(shortened, ": ", kLocalTestsDeferred,

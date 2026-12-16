@@ -38,10 +38,10 @@ namespace dcfs {
 namespace {
 
 // The output of a command that has to succeed, without the final newline.
-absl::StatusOr<std::string> Capture(command::CommandRunner &runner,
+absl::StatusOr<std::string> Capture(CommandRunner &runner,
                                     std::vector<std::string> argv) {
   std::string line = absl::StrJoin(argv, " ");
-  ASSIGN_OR_RETURN(command::CommandResult result, runner.Run(argv));
+  ASSIGN_OR_RETURN(CommandResult result, runner.Run(argv));
   if (result.exit_code != 0) {
     return InternalErrorBuilder() << "`" << line << "` exit "
                                   << result.exit_code << ": " << result.output;
@@ -70,13 +70,13 @@ bool IsAbsentFile(std::string_view output, std::string_view revision,
 // The file `path` at `revision`: empty when it is not there (a root
 // commit's parent, a file the commit adds or deletes). Any other failure of
 // git is an error: the check cannot be made.
-absl::StatusOr<std::string> FileAt(command::CommandRunner &runner,
+absl::StatusOr<std::string> FileAt(CommandRunner &runner,
                                    std::string_view revision,
                                    std::string_view path) {
   constexpr int kFatal = 128;  // git's exit code for a fatal error
   std::vector<std::string> argv = {"git", "show",
                                    absl::StrCat(revision, ":", path)};
-  ASSIGN_OR_RETURN(command::CommandResult result, runner.Run(argv));
+  ASSIGN_OR_RETURN(CommandResult result, runner.Run(argv));
   if (result.exit_code == 0) return std::move(result.output);
   if (result.exit_code == kFatal &&
       IsAbsentFile(result.output, revision, path)) {
@@ -754,8 +754,7 @@ size_t AppendName(std::string &out, std::string_view text, size_t i) {
 // The first characters of a commit id, as the reports quote them (the width
 // the test-first check chose).
 std::string ShortId(std::string_view id) {
-  return std::string(
-      id.substr(0, std::min(id.size(), command::kShortIdLength)));
+  return std::string(id.substr(0, std::min(id.size(), kShortIdLength)));
 }
 
 // The hunk header line, appended to the last file of the diff: an error when
@@ -824,7 +823,7 @@ absl::StatusOr<bool> HunkLevel(std::string_view line,
 // (JudgedMacros); empty, and no git call made, when the commit changes no
 // BUILD file.
 absl::StatusOr<absl::flat_hash_set<std::string>> JudgedMacrosAt(
-    command::CommandRunner &runner, const std::string &id,
+    CommandRunner &runner, const std::string &id,
     const std::vector<FileDiff> &files) {
   if (!absl::c_any_of(
           files, [](const FileDiff &file) { return IsBuildFile(file.path); })) {
@@ -948,7 +947,7 @@ void NameCases(const std::vector<FileDiff> &files,
 // case the slice adds has nothing to weaken however often the slice changes
 // it, and one it adds and deletes is no deletion.
 absl::StatusOr<std::vector<WeakensFinding>> DropAddedCases(
-    command::CommandRunner &runner, const std::string &base,
+    CommandRunner &runner, const std::string &base,
     std::vector<WeakensFinding> findings) {
   absl::flat_hash_map<std::string, absl::flat_hash_set<std::string>> at_base;
   std::vector<WeakensFinding> kept;
@@ -974,8 +973,8 @@ absl::StatusOr<std::vector<WeakensFinding>> DropAddedCases(
 // Removes from the BUILD.bazel or .bzl `file` of the commit `id` the lines
 // that name the same target or value as a line they replace
 // (SameTargetFiles), reading at `id` the files that judgement wants.
-absl::Status ElideSameTarget(command::CommandRunner &runner,
-                             const std::string &id, FileDiff &file) {
+absl::Status ElideSameTarget(CommandRunner &runner, const std::string &id,
+                             FileDiff &file) {
   if (!IsBuildFile(file.path) && !file.path.ends_with(".bzl")) {
     return absl::OkStatus();
   }
@@ -1005,7 +1004,7 @@ absl::Status ElideSameTarget(command::CommandRunner &runner,
 // reworded string in production code is no changed expectation. The expectation
 // files are read whatever their directory.
 absl::StatusOr<std::vector<WeakensFinding>> CommitFindings(
-    command::CommandRunner &runner, const std::string &id) {
+    CommandRunner &runner, const std::string &id) {
   ASSIGN_OR_RETURN(
       std::string diff,
       Capture(runner, {"git", "diff-tree", "-p", "-U0", "--no-commit-id",
@@ -1234,7 +1233,7 @@ bool WeakensReport::Accepted() const {
          });
 }
 
-absl::StatusOr<WeakensReport> CheckWeakens(command::CommandRunner &runner,
+absl::StatusOr<WeakensReport> CheckWeakens(CommandRunner &runner,
                                            const WeakensOptions &options) {
   if (options.first.empty() || options.last.empty()) {
     return InvalidArgumentErrorBuilder()

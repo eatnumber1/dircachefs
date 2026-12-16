@@ -22,7 +22,7 @@ constexpr int kExitRefused = 3;
 }  // namespace
 
 GatedFilesToolResult RunGatedFilesTool(const GatedFilesToolArgs &args,
-                                       command::CommandRunner &runner) {
+                                       CommandRunner &runner) {
   if (args.first.empty() || args.last.empty()) {
     return {.exit_code = 2, .err = kGatedFilesUsage};
   }

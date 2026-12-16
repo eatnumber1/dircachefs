@@ -27,7 +27,7 @@ inline constexpr char kGatedFilesUsage[] =
     "usage: gated_files_tool --first=REV --last=REV [--workspace=DIR]\n";
 
 GatedFilesToolResult RunGatedFilesTool(const GatedFilesToolArgs &args,
-                                       command::CommandRunner &runner);
+                                       CommandRunner &runner);
 
 }  // namespace dcfs
 

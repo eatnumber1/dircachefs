@@ -64,7 +64,7 @@ absl::StatusOr<std::string> RangeMessages(std::string_view range,
   } else {
     argv.emplace_back(range);
   }
-  ASSIGN_OR_RETURN(std::string git, dcfs::command::Resolve("git", path));
+  ASSIGN_OR_RETURN(std::string git, dcfs::ResolveProgram("git", path));
   ASSIGN_OR_RETURN(dcfs::ProgramRun run,
                    dcfs::RunProgram(git, argv, dcfs::Capture::kStdout));
   if (run.wait_status != 0) {
@@ -103,7 +103,7 @@ absl::StatusOr<int> Run(std::string_view mode, std::string_view path) {
     ASSIGN_OR_RETURN(std::string text, RangeMessages(mode, path));
     messages = dcfs::ParseCommitMessages(text);
   }
-  dcfs::command::ProcessRunner runner{std::string(path)};
+  dcfs::ProcessRunner runner{std::string(path)};
   std::vector<std::string> problems =
       dcfs::CheckCommitMessages(messages, trailers, runner);
   for (const std::string &problem : problems) {

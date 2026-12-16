@@ -41,7 +41,7 @@ constexpr char kUsage[] =
 // Runs `git args`; its output, or "" for the no match (exit 1) of a `grep`.
 absl::StatusOr<std::string> Git(std::string_view path,
                                 std::vector<std::string> args) {
-  ASSIGN_OR_RETURN(std::string git, dcfs::command::Resolve("git", path));
+  ASSIGN_OR_RETURN(std::string git, dcfs::ResolveProgram("git", path));
   args.insert(args.begin(), "git");
   ASSIGN_OR_RETURN(dcfs::ProgramRun run,
                    dcfs::RunProgram(git, args, dcfs::Capture::kStdout));

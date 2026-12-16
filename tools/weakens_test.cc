@@ -45,26 +45,26 @@ using ::testing::SizeIs;
 constexpr char kFirst[] = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
 constexpr char kLast[] = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
 
-command::CommandResult Exit(int exit_code, std::string output = "") {
+CommandResult Exit(int exit_code, std::string output = "") {
   return {.exit_code = exit_code, .output = std::move(output)};
 }
 
 // A runner that answers the scripted command lines (the argv joined with
 // spaces) and makes every other command an internal error, so a command the
 // check did not expect is a test failure and not a silent pass.
-class ScriptedRunner : public command::CommandRunner {
+class ScriptedRunner : public CommandRunner {
  public:
-  absl::StatusOr<command::CommandResult> Run(
+  absl::StatusOr<CommandResult> Run(
       std::span<const std::string> argv) override {
     std::string line = absl::StrJoin(argv, " ");
-    if (std::optional<command::CommandResult> base = AtBase(line)) {
+    if (std::optional<CommandResult> base = AtBase(line)) {
       return *base;
     }
     if (auto at = answers.find(line); at != answers.end()) return at->second;
     return absl::InternalError("unscripted command: " + line);
   }
 
-  absl::flat_hash_map<std::string, command::CommandResult> answers;
+  absl::flat_hash_map<std::string, CommandResult> answers;
   // The lines each file's diff removes, by path: what the slice's base has of
   // a file when no test scripts it.
   absl::flat_hash_map<std::string, std::string> removed;
@@ -74,7 +74,7 @@ class ScriptedRunner : public command::CommandRunner {
   // `line` is that command and no test scripts it: the file at kLast's
   // parent when a test scripts that (the slice's first commit then changes
   // nothing), else the lines the last commit's diff removes.
-  std::optional<command::CommandResult> AtBase(std::string_view line) const {
+  std::optional<CommandResult> AtBase(std::string_view line) const {
     std::string prefix = absl::StrCat("git show ", kFirst, "^:");
     if (!absl::ConsumePrefix(&line, prefix) ||
         answers.contains(absl::StrCat(prefix, line))) {
@@ -105,7 +105,7 @@ std::string ShowFile(bool old, std::string_view path) {
 }
 
 // git's answer to ShowFile for a path not in the revision (git 2.43).
-command::CommandResult NoSuchPath(bool old, std::string_view path) {
+CommandResult NoSuchPath(bool old, std::string_view path) {
   return Exit(kFatal,
               absl::StrCat("fatal: path '", path, "' does not exist in '",
                            kLast, old ? "^" : "", "'\n"));

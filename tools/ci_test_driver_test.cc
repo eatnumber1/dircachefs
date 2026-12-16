@@ -26,7 +26,7 @@
 #include "tools/ci_driver_cases.h"
 #include "tools/ci_system_host.h"
 
-namespace dcfs::ci {
+namespace dcfs {
 namespace {
 
 using ::testing::AllOf;
@@ -50,16 +50,16 @@ struct Faults {
   absl::Status temporary_file;
 };
 
-// A Host whose programs are the GateDouble, whose files are in memory and
+// A CiHost whose programs are the CiGateDouble, whose files are in memory and
 // whose output is recorded, both apart and in the order written.
-class ScriptedHost : public Host {
+class ScriptedHost : public CiHost {
  public:
-  explicit ScriptedHost(Canned canned, Faults faults = {})
+  explicit ScriptedHost(CiCanned canned, Faults faults = {})
       : gate_(std::move(canned)), faults_(std::move(faults)) {}
 
-  absl::StatusOr<ProcessResult> Run(std::span<const std::string> argv,
-                                    bool capture_stdout) override {
-    Reply reply = gate_.Handle(
+  absl::StatusOr<CiProcessResult> Run(std::span<const std::string> argv,
+                                      bool capture_stdout) override {
+    CiReply reply = gate_.Handle(
         argv, [this](const std::string &) -> absl::StatusOr<std::string> {
           return query_file_;
         });
@@ -70,11 +70,11 @@ class ScriptedHost : public Host {
     }
     if (capture_stdout) {
       Err(reply.err);
-      return ProcessResult{.exit_code = reply.exit_code, .output = reply.out};
+      return CiProcessResult{.exit_code = reply.exit_code, .output = reply.out};
     }
     Out(reply.out);
     Err(reply.err);
-    return ProcessResult{.exit_code = reply.exit_code};
+    return CiProcessResult{.exit_code = reply.exit_code};
   }
   absl::Status MakeDirectories(std::string_view path) override {
     made_directory_ = std::string(path);
@@ -93,7 +93,7 @@ class ScriptedHost : public Host {
   }
   void Err(std::string_view text) override { output_ += text; }
 
-  Outcome Finish(int exit_code) const {
+  CiOutcome Finish(int exit_code) const {
     return {.exit_code = exit_code,
             .out = out_,
             .output = output_,
@@ -102,7 +102,7 @@ class ScriptedHost : public Host {
   }
 
  private:
-  GateDouble gate_;
+  CiGateDouble gate_;
   Faults faults_;
   std::string query_file_;
   std::string out_;
@@ -111,17 +111,17 @@ class ScriptedHost : public Host {
 };
 
 TEST(CiTestDriverTest, EveryCaseDoesWhatItsGoldenSays) {
-  std::vector<Case> cases = Cases();
+  std::vector<CiCase> cases = CiCases();
   ASSERT_FALSE(cases.empty());
-  for (const Case &test_case : cases) {
+  for (const CiCase &test_case : cases) {
     ScriptedHost host(test_case.canned);
     int exit_code =
-        Drive(test_case.args,
-              {.kvm = test_case.kvm, .profile = test_case.profile}, host);
+        DriveCiTest(test_case.args,
+                    {.kvm = test_case.kvm, .profile = test_case.profile}, host);
     absl::StatusOr<std::string> golden = ReadFileToString(
         absl::StrCat(kGoldens, "/", test_case.name, ".golden"));
     ASSERT_TRUE(golden.ok()) << test_case.name << ": " << golden.status();
-    EXPECT_EQ(Golden(test_case, host.Finish(exit_code)), *golden)
+    EXPECT_EQ(CiGolden(test_case, host.Finish(exit_code)), *golden)
         << test_case.name;
   }
 }
@@ -129,14 +129,14 @@ TEST(CiTestDriverTest, EveryCaseDoesWhatItsGoldenSays) {
 // The outcome of the driver on `args` over a host with `faults`.
 struct Faulty {
   int exit_code = 0;
-  Outcome outcome;
+  CiOutcome outcome;
 };
 
 Faulty DriveWithFaults(std::vector<std::string> args, std::string profile,
                        Faults faults) {
-  ScriptedHost host(Cases().front().canned, std::move(faults));
+  ScriptedHost host(CiCases().front().canned, std::move(faults));
   int exit_code =
-      Drive(args, {.kvm = true, .profile = std::move(profile)}, host);
+      DriveCiTest(args, {.kvm = true, .profile = std::move(profile)}, host);
   return {.exit_code = exit_code, .outcome = host.Finish(exit_code)};
 }
 
@@ -180,19 +180,20 @@ TEST(CiTestDriverFaultTest, ABazelTestThatCannotStartStillKeepsTheLogs) {
 }
 
 TEST(SystemHostTest, RunsAProgramFoundOnPathAndCapturesItsOutput) {
-  SystemHost host("/bin:/usr/bin", "/tmp");
+  CiSystemHost host("/bin:/usr/bin", "/tmp");
   std::vector<std::string> echo = {"echo", "hello"};
   EXPECT_THAT(host.Run(echo, true),
               ::absl_testing::IsOkAndHolds(
-                  AllOf(Field(&ProcessResult::exit_code, 0),
-                        Field(&ProcessResult::output, "hello\n"))));
+                  AllOf(Field(&CiProcessResult::exit_code, 0),
+                        Field(&CiProcessResult::output, "hello\n"))));
   std::vector<std::string> exit_three = {"sh", "-c", "exit 3"};
-  EXPECT_THAT(host.Run(exit_three, false), ::absl_testing::IsOkAndHolds(Field(
-                                               &ProcessResult::exit_code, 3)));
-  std::vector<std::string> killed = {"sh", "-c", "kill -9 $$"};
   EXPECT_THAT(
-      host.Run(killed, false),
-      ::absl_testing::IsOkAndHolds(Field(&ProcessResult::exit_code, 128 + 9)));
+      host.Run(exit_three, false),
+      ::absl_testing::IsOkAndHolds(Field(&CiProcessResult::exit_code, 3)));
+  std::vector<std::string> killed = {"sh", "-c", "kill -9 $$"};
+  EXPECT_THAT(host.Run(killed, false),
+              ::absl_testing::IsOkAndHolds(
+                  Field(&CiProcessResult::exit_code, 128 + 9)));
   std::vector<std::string> missing = {"no-such-program"};
   EXPECT_THAT(host.Run(missing, false),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
@@ -202,7 +203,7 @@ TEST(SystemHostTest, RunsAProgramFoundOnPathAndCapturesItsOutput) {
 
 TEST(SystemHostTest, MakesNestedDirectoriesAndTemporaryFiles) {
   ASSERT_OK_AND_ASSIGN(std::string root, syscalls::mkdtemp("/tmp/host.XXXXXX"));
-  SystemHost host("/bin", root);
+  CiSystemHost host("/bin", root);
   std::string nested = absl::StrCat(root, "/a/b/c");
   EXPECT_THAT(host.MakeDirectories(nested), ::absl_testing::IsOk());
   // Once more: a directory that exists is no error, as in mkdir -p.
@@ -224,7 +225,7 @@ TEST(SystemHostTest, MakesNestedDirectoriesAndTemporaryFiles) {
 
 TEST(SystemHostTest, ADirectoryUnderAFileIsAnError) {
   ASSERT_OK_AND_ASSIGN(std::string root, syscalls::mkdtemp("/tmp/host.XXXXXX"));
-  SystemHost host("/bin", root);
+  CiSystemHost host("/bin", root);
   ASSERT_OK_AND_ASSIGN(std::string file, host.WriteTemporaryFile("x"));
   // Not EEXIST, which is no error for mkdir -p: the file is in the way, and
   // the error is the mkdir's, not that of the stat that follows it.
@@ -239,7 +240,7 @@ TEST(SystemHostTest, AFileThatCannotBeWrittenIsRemoved) {
   // One page of tmpfs, and the contents are larger.
   ASSERT_THAT(backing::Mount("tmpfs", root, "tmpfs", 0, "size=4k"),
               ::absl_testing::IsOk());
-  SystemHost host("/bin", root);
+  CiSystemHost host("/bin", root);
   EXPECT_THAT(host.WriteTemporaryFile(std::string(kTooLarge, 'x')),
               ::absl_testing::StatusIs(absl::StatusCode::kResourceExhausted));
   EXPECT_THAT(ListDirectory(root),
@@ -249,25 +250,25 @@ TEST(SystemHostTest, AFileThatCannotBeWrittenIsRemoved) {
 }
 
 TEST(SystemHostTest, TakesItsSettingsFromTheEnvironmentVariables) {
-  Variables variables = {{"PATH", "/bin"},
-                         {"TMPDIR", "/var/tmp"},
-                         {"DCFS_CI_KVM", "1"},
-                         {"DCFS_CI_PROFILE", "p.json.gz"}};
-  Environment environment = EnvironmentFor(variables);
+  CiVariables variables = {{"PATH", "/bin"},
+                           {"TMPDIR", "/var/tmp"},
+                           {"DCFS_CI_KVM", "1"},
+                           {"DCFS_CI_PROFILE", "p.json.gz"}};
+  CiEnvironment environment = CiEnvironmentFor(variables);
   EXPECT_TRUE(environment.kvm);
   EXPECT_EQ(environment.profile, "p.json.gz");
-  Variables bare = {{"DCFS_CI_KVM", "0"}};
-  EXPECT_FALSE(EnvironmentFor(bare).kvm);
-  EXPECT_EQ(EnvironmentFor(bare).profile, "");
-  EXPECT_FALSE(EnvironmentFor({}).kvm);
+  CiVariables bare = {{"DCFS_CI_KVM", "0"}};
+  EXPECT_FALSE(CiEnvironmentFor(bare).kvm);
+  EXPECT_EQ(CiEnvironmentFor(bare).profile, "");
+  EXPECT_FALSE(CiEnvironmentFor({}).kvm);
   // The directory of the temporary files: TMPDIR, else /tmp.
   ASSERT_OK_AND_ASSIGN(std::string root, syscalls::mkdtemp("/tmp/host.XXXXXX"));
-  Variables with_directory = {{"TMPDIR", root}};
-  SystemHost host = HostFor(with_directory);
+  CiVariables with_directory = {{"TMPDIR", root}};
+  CiSystemHost host = CiHostFor(with_directory);
   ASSERT_OK_AND_ASSIGN(std::string made, host.WriteTemporaryFile("a"));
   EXPECT_THAT(made, ::testing::StartsWith(absl::StrCat(root, "/tmp.")));
   host.RemoveFile(made);
-  SystemHost default_host = HostFor({});
+  CiSystemHost default_host = CiHostFor({});
   ASSERT_OK_AND_ASSIGN(std::string in_tmp,
                        default_host.WriteTemporaryFile("b"));
   EXPECT_THAT(in_tmp, ::testing::StartsWith("/tmp/tmp."));
@@ -277,17 +278,17 @@ TEST(SystemHostTest, TakesItsSettingsFromTheEnvironmentVariables) {
 
 TEST(SystemHostTest, GoesToTheWorkspaceItIsGiven) {
   ASSERT_OK_AND_ASSIGN(std::string root, syscalls::mkdtemp("/tmp/host.XXXXXX"));
-  EXPECT_THAT(EnterWorkspace({}), ::absl_testing::IsOk());
-  EXPECT_THAT(EnterWorkspace({{"BUILD_WORKSPACE_DIRECTORY", ""}}),
+  EXPECT_THAT(CiEnterWorkspace({}), ::absl_testing::IsOk());
+  EXPECT_THAT(CiEnterWorkspace({{"BUILD_WORKSPACE_DIRECTORY", ""}}),
               ::absl_testing::IsOk());
-  ASSERT_THAT(EnterWorkspace({{"BUILD_WORKSPACE_DIRECTORY", root}}),
+  ASSERT_THAT(CiEnterWorkspace({{"BUILD_WORKSPACE_DIRECTORY", root}}),
               ::absl_testing::IsOk());
   EXPECT_THAT(syscalls::getcwd(), ::absl_testing::IsOkAndHolds(root));
-  EXPECT_THAT(EnterWorkspace({{"BUILD_WORKSPACE_DIRECTORY", "/no/such"}}),
+  EXPECT_THAT(CiEnterWorkspace({{"BUILD_WORKSPACE_DIRECTORY", "/no/such"}}),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(syscalls::chdir("/"), ::absl_testing::IsOk());
   RemoveAll(root);
 }
 
 }  // namespace
-}  // namespace dcfs::ci
+}  // namespace dcfs

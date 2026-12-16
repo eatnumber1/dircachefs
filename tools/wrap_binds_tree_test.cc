@@ -51,10 +51,10 @@ TEST(WrapBinds, EveryWrapBindsInItsLinkedBinary) {
   std::vector<std::string> problems;
   std::vector<WrapTarget> targets = ParseWrapManifest(
       ReadFile(tools::RequiredVariable("MANIFEST")), problems);
-  command::ProcessRunner runner("");
+  ProcessRunner runner("");
   std::string nm = tools::RequiredVariable("NM");
   for (const WrapTarget &target : targets) {
-    absl::StatusOr<command::CommandResult> result =
+    absl::StatusOr<CommandResult> result =
         runner.Run(std::vector<std::string>{nm, "-P", target.path});
     if (!result.ok() || result->exit_code != 0) {
       problems.push_back(absl::StrCat(

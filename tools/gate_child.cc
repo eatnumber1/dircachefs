@@ -87,7 +87,7 @@ std::vector<pid_t> ChildrenOf(pid_t pid, std::string_view path) {
   std::vector<pid_t> children;
   std::vector<std::string> argv = {"ps", "-o", "pid=", "--ppid",
                                    std::to_string(pid)};
-  absl::StatusOr<std::string> ps = command::Resolve("ps", path);
+  absl::StatusOr<std::string> ps = ResolveProgram("ps", path);
   absl::StatusOr<ProgramRun> run =
       ps.ok() ? RunProgram(*ps, argv, Capture::kStdout)
               : absl::StatusOr<ProgramRun>(ps.status());

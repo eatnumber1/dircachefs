@@ -36,8 +36,6 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
-using ::dcfs::command::CommandResult;
-using ::dcfs::command::CommandRunner;
 using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::ElementsAre;
@@ -125,7 +123,7 @@ class HistoryRunner : public CommandRunner {
   }
 
   static CommandResult Shown(const std::optional<std::string> &text) {
-    return text ? Ok(*text) : CommandResult{.exit_code = command::kGitFatal};
+    return text ? Ok(*text) : CommandResult{.exit_code = kGitFatal};
   }
 
   absl::flat_hash_map<std::string, absl::StatusOr<CommandResult>> answers_;

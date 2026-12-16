@@ -195,7 +195,7 @@ class HistoryGateTest : public ::testing::Test {
   Result Exec(std::string_view program, const std::vector<std::string> &args,
               const Vars &extra = {}, std::string_view directory = "") {
     absl::StatusOr<std::string> path =
-        command::Resolve(program, script_test::Env("PATH"));
+        ResolveProgram(program, script_test::Env("PATH"));
     if (!path.ok()) {
       ADD_FAILURE() << program << ": " << path.status();
       return {.code = kNotRun, .out = ""};
@@ -1674,6 +1674,21 @@ TEST_F(HistoryGateTest, ATipWithoutTheRootsFileIsNoVerdict) {
   EXPECT_THAT(run.out, Not(HasSubstr("PASSED")));
 }
 
+// install_hooks finds git on its PATH: with none it fails (1) naming git and
+// leaves the checkout's configuration alone.
+TEST_F(HistoryGateTest, InstallHooksWithNoGitOnPathFailsNamingIt) {
+  std::string no_bin = absl::StrCat(root_, "/no-bin");
+  Run("mkdir", {no_bin});
+  Result run =
+      Exec(PathFromEnv("INSTALL_HOOKS"), {"--guard-main"}, {{"PATH", no_bin}});
+  EXPECT_EQ(run.code, 1) << run.out;
+  EXPECT_THAT(run.out, HasSubstr("install_hooks: "));
+  EXPECT_THAT(run.out, HasSubstr("git"));
+  EXPECT_EQ(Trim(Run("git", {"-C", repo_, "config", "--local", "--default",
+                             "unset", "dcfs.guardMain"})),
+            "unset");
+}
+
 // The gated-files tool given an argument that is no flag prints its usage and
 // exits 2 before it reads any commit.
 TEST_F(HistoryGateTest, TheGatedFilesToolRefusesAPositionalArgument) {
@@ -1791,11 +1806,11 @@ TEST_F(SplitAfterTest, APartThatFindsNoPython3IsNoVerdict) {
   for (std::string_view program : {"git", "rm", "cp", "ps", "sh", "bash", "env",
                                    "mkdir", "cat", "dirname"}) {
     ASSERT_OK_AND_ASSIGN(std::string found,
-                         command::Resolve(program, script_test::Env("PATH")));
+                         ResolveProgram(program, script_test::Env("PATH")));
     Run("ln", {"-s", found, absl::StrCat(directory, "/", program)});
   }
   ASSERT_OK_AND_ASSIGN(std::string python,
-                       command::Resolve("python3", script_test::Env("PATH")));
+                       ResolveProgram("python3", script_test::Env("PATH")));
   ASSERT_THAT(WriteFile(absl::StrCat(directory, "/python3"),
                         absl::StrCat("#!", python, R"py(
 import os, sys
@@ -2399,14 +2414,14 @@ class VanishingPythonTest : public DiffCoverageTest {
     for (std::string_view program : {"git", "rm", "cp", "ps", "sh", "bash",
                                      "env", "mkdir", "cat", "dirname"}) {
       absl::StatusOr<std::string> found =
-          command::Resolve(program, script_test::Env("PATH"));
+          ResolveProgram(program, script_test::Env("PATH"));
       EXPECT_THAT(found, IsOk()) << program;
       if (found.ok()) {
         Run("ln", {"-s", *found, absl::StrCat(directory, "/", program)});
       }
     }
     absl::StatusOr<std::string> python =
-        command::Resolve("python3", script_test::Env("PATH"));
+        ResolveProgram("python3", script_test::Env("PATH"));
     EXPECT_THAT(python, IsOk());
     EXPECT_THAT(
         WriteFile(absl::StrCat(directory, "/python3"),
@@ -2461,7 +2476,7 @@ TEST_F(DiffCoverageTest, ASigtermEndsTheCoverageRunAndPutsTheCheckoutBack) {
 TEST_F(DiffCoverageTest, ALeftoverOfARangeCheckIsRefusedBeforeItIsRead) {
   ChangeWidget();
   ASSERT_OK_AND_ASSIGN(std::string python,
-                       command::Resolve("python3", script_test::Env("PATH")));
+                       ResolveProgram("python3", script_test::Env("PATH")));
   std::string leaving = absl::StrCat(root_, "/leaving");
   Run("mkdir", {leaving});
   for (std::string_view tool :

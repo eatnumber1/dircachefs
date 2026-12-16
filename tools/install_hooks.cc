@@ -36,7 +36,7 @@ constexpr char kUsage[] = "usage: install_hooks [--guard-main]\n";
 // Runs `argv` (argv[0] found on `path`) with its output the caller's own.
 absl::Status Run(std::string_view path, const std::vector<std::string> &argv) {
   ASSIGN_OR_RETURN(std::string program,
-                   dcfs::command::Resolve(argv.front(), path));
+                   dcfs::ResolveProgram(argv.front(), path));
   ASSIGN_OR_RETURN(dcfs::ProgramRun run,
                    dcfs::RunProgram(program, argv, dcfs::Capture::kNothing));
   if (run.wait_status != 0) {
@@ -49,7 +49,7 @@ absl::Status Run(std::string_view path, const std::vector<std::string> &argv) {
 absl::StatusOr<std::string> Git(std::string_view path,
                                 std::vector<std::string> args) {
   args.insert(args.begin(), "git");
-  ASSIGN_OR_RETURN(std::string git, dcfs::command::Resolve("git", path));
+  ASSIGN_OR_RETURN(std::string git, dcfs::ResolveProgram("git", path));
   ASSIGN_OR_RETURN(dcfs::ProgramRun run,
                    dcfs::RunProgram(git, args, dcfs::Capture::kStdout));
   if (run.wait_status != 0) {

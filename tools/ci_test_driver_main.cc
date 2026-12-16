@@ -24,17 +24,17 @@
 // not handle (no catch: style 1.2).
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv, char **envp) {
-  dcfs::ci::Variables variables;
+  dcfs::CiVariables variables;
   for (size_t i = 0; envp[i] != nullptr; ++i) {
     std::pair<std::string_view, std::string_view> entry =
         absl::StrSplit(envp[i], absl::MaxSplits('=', 1));
     variables[std::string(entry.first)] = std::string(entry.second);
   }
-  if (absl::Status moved = dcfs::ci::EnterWorkspace(variables); !moved.ok()) {
+  if (absl::Status moved = dcfs::CiEnterWorkspace(variables); !moved.ok()) {
     absl::FPrintF(stderr, "test.sh: %s\n", moved.ToString());
     return 1;
   }
-  dcfs::ci::SystemHost host = dcfs::ci::HostFor(variables);
+  dcfs::CiSystemHost host = dcfs::CiHostFor(variables);
   std::vector<std::string> args(argv + 1, argv + argc);
-  return dcfs::ci::Drive(args, dcfs::ci::EnvironmentFor(variables), host);
+  return dcfs::DriveCiTest(args, dcfs::CiEnvironmentFor(variables), host);
 }

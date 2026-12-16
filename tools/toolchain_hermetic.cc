@@ -23,7 +23,7 @@
 #include "absl/strings/string_view.h"
 #include "absl/strings/strip.h"
 
-namespace dcfs::toolchain {
+namespace dcfs {
 namespace {
 
 constexpr std::string_view kCallingInit = "calling init: ";
@@ -286,8 +286,8 @@ std::string PidOf(const std::string &line) {
 
 }  // namespace
 
-std::vector<std::string> CheckProbe(std::string_view probe,
-                                    std::span<const std::string> tools) {
+std::vector<std::string> CheckToolchainProbe(
+    std::string_view probe, std::span<const std::string> tools) {
   std::vector<std::string> found;
   Roots roots;
   std::vector<std::string_view> root_lines = Section(probe, "roots");
@@ -302,7 +302,7 @@ std::vector<std::string> CheckProbe(std::string_view probe,
   return found;
 }
 
-std::vector<std::string> CheckDeclared(
+std::vector<std::string> CheckToolchainDeclared(
     std::string_view runtime_labels,
     std::span<const std::pair<std::string, std::string>> file_sets) {
   std::vector<std::string> found;
@@ -364,16 +364,16 @@ std::string AddRealPaths(
   return out;
 }
 
-std::string EnvOrEmpty(std::string_view name) {
+std::string ToolchainEnvOrEmpty(std::string_view name) {
   std::string key(name);
   // NOLINTNEXTLINE(concurrency-mt-unsafe): the tests have one thread.
   return std::string(absl::NullSafeStringView(std::getenv(key.c_str())));
 }
 
-std::string ReadFileOrEmpty(std::string_view path) {
+std::string ToolchainReadFileOrEmpty(std::string_view path) {
   std::ifstream in{std::string(path), std::ios::binary};
   return std::string{std::istreambuf_iterator<char>(in),
                      std::istreambuf_iterator<char>()};
 }
 
-}  // namespace dcfs::toolchain
+}  // namespace dcfs

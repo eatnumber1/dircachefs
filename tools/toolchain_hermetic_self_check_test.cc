@@ -17,7 +17,7 @@
 #include "gtest/gtest.h"
 #include "tools/toolchain_hermetic.h"
 
-namespace dcfs::toolchain {
+namespace dcfs {
 namespace {
 
 using ::testing::Each;
@@ -33,8 +33,8 @@ const std::vector<std::string> &Tools() {
 // The fixture `name`; an empty one is not a fixture, so a test that reads one
 // is made to fail by the empty text it gets.
 std::string Fixture(const std::string &name) {
-  std::string text =
-      ReadFileOrEmpty(absl::StrCat(EnvOrEmpty("FIXTURES"), "/", name));
+  std::string text = ToolchainReadFileOrEmpty(
+      absl::StrCat(ToolchainEnvOrEmpty("FIXTURES"), "/", name));
   EXPECT_FALSE(text.empty()) << name;
   return text;
 }
@@ -64,14 +64,14 @@ TEST(ToolchainHermeticSelfCheckTest, TheRealPathFollowsEachFileLine) {
 
 TEST(ToolchainHermeticSelfCheckTest, TheGoodProbeIsAccepted) {
   std::string probe = Fixture("probe_good.txt");
-  EXPECT_THAT(CheckProbe(probe, Tools()), IsEmpty());
+  EXPECT_THAT(CheckToolchainProbe(probe, Tools()), IsEmpty());
 }
 
 // On a GitHub runner the toolchain runs from the output base's external/,
 // and its libraries resolve there too.
 TEST(ToolchainHermeticSelfCheckTest, AToolchainLoadedFromTheOutputBaseIsOwn) {
   std::string probe = Fixture("probe_good_output_base.txt");
-  EXPECT_THAT(CheckProbe(probe, Tools()), IsEmpty());
+  EXPECT_THAT(CheckToolchainProbe(probe, Tools()), IsEmpty());
 }
 
 // A local run (a GitHub runner's) probes from a sandbox: its exec root is
@@ -79,7 +79,7 @@ TEST(ToolchainHermeticSelfCheckTest, AToolchainLoadedFromTheOutputBaseIsOwn) {
 // libraries resolve into OUTPUT_BASE/external.
 TEST(ToolchainHermeticSelfCheckTest, AToolchainLoadedFromASandboxsBaseIsOwn) {
   std::string probe = Fixture("probe_good_sandbox.txt");
-  EXPECT_THAT(CheckProbe(probe, Tools()), IsEmpty());
+  EXPECT_THAT(CheckToolchainProbe(probe, Tools()), IsEmpty());
 }
 
 class BadProbeTest : public ::testing::TestWithParam<std::string> {};
@@ -87,7 +87,7 @@ class BadProbeTest : public ::testing::TestWithParam<std::string> {};
 // NOLINTNEXTLINE(misc-override-with-different-visibility): gtest macro code
 TEST_P(BadProbeTest, IsRejectedWithAReason) {
   std::string probe = Fixture(absl::StrCat("probe_bad_", GetParam(), ".txt"));
-  std::vector<std::string> found = CheckProbe(probe, Tools());
+  std::vector<std::string> found = CheckToolchainProbe(probe, Tools());
   EXPECT_THAT(found, Not(IsEmpty()));
   EXPECT_THAT(found, Each(Not(IsEmpty())));
 }
@@ -102,4 +102,4 @@ INSTANTIATE_TEST_SUITE_P(
                       "loaded_root_lib", "linker_host_only", "loaded_symlink"));
 
 }  // namespace
-}  // namespace dcfs::toolchain
+}  // namespace dcfs
