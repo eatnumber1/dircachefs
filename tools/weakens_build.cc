@@ -342,6 +342,34 @@ bool IsWiringLine(const FileDiff &file, const HunkLine &line) {
          place.attribute == "srcs" || place.attribute == "data";
 }
 
+absl::flat_hash_set<std::string> AddedTargets(const FileDiff &file) {
+  absl::flat_hash_set<std::string> added;
+  std::string_view path = file.path;
+  size_t slash = path.rfind('/');
+  std::string_view base =
+      path.substr(slash == std::string_view::npos ? 0 : slash + 1);
+  if (base != "BUILD.bazel") return added;
+  std::string_view package = slash == std::string_view::npos
+                                 ? std::string_view()
+                                 : path.substr(0, slash);
+  absl::flat_hash_set<std::string> before;
+  for (std::string_view line : absl::StrSplit(file.old_contents, '\n')) {
+    Code code = Strip(line);
+    if (AssignedName(code.text) == "name" && !code.strings.empty()) {
+      before.insert(code.strings.front());
+    }
+  }
+  for (std::string_view line : absl::StrSplit(file.new_contents, '\n')) {
+    Code code = Strip(line);
+    if (AssignedName(code.text) != "name" || code.strings.empty()) continue;
+    const std::string &name = code.strings.front();
+    // A name built with `%` is a pattern, not a label.
+    if (before.contains(name) || absl::StrContains(name, '%')) continue;
+    added.insert(absl::StrCat("//", package, ":", name));
+  }
+  return added;
+}
+
 std::vector<Finding> BuildFindings(
     const FileDiff &file, const absl::flat_hash_set<std::string> &macros) {
   std::vector<std::string> removed = LiteralsOf(file, '-');

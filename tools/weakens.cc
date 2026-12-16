@@ -1007,6 +1007,7 @@ absl::StatusOr<std::vector<Finding>> CommitFindings(
                        "--no-renames", "--root", id}));
   ASSIGN_OR_RETURN(std::vector<FileDiff> files, ParseDiff(diff));
   std::vector<FileDiff> tests;
+  std::vector<FileDiff> lists;
   std::vector<Finding> loosened;
   for (FileDiff &file : files) {
     bool is_test = IsTestFile(file.path);
@@ -1016,15 +1017,23 @@ absl::StatusOr<std::vector<Finding>> CommitFindings(
     ASSIGN_OR_RETURN(file.old_contents,
                      FileAt(runner, absl::StrCat(id, "^"), file.path));
     ASSIGN_OR_RETURN(file.new_contents, FileAt(runner, id, file.path));
-    if (is_list) {
-      std::vector<Finding> found = ListFindings(file);
-      loosened.insert(loosened.end(), found.begin(), found.end());
-    }
     if (is_skips) {
       std::vector<Finding> found = SkipFindings(file);
       loosened.insert(loosened.end(), found.begin(), found.end());
     }
+    if (is_list) lists.push_back(file);
     if (is_test) tests.push_back(std::move(file));
+  }
+  // The targets the commit adds, wherever its BUILD files are: a need row of
+  // one of them is no loosening.
+  absl::flat_hash_set<std::string> added_targets;
+  for (const FileDiff &file : tests) {
+    absl::flat_hash_set<std::string> added = AddedTargets(file);
+    added_targets.insert(added.begin(), added.end());
+  }
+  for (const FileDiff &file : lists) {
+    std::vector<Finding> found = ListFindings(file, added_targets);
+    loosened.insert(loosened.end(), found.begin(), found.end());
   }
   for (FileDiff &file : tests) {
     RETURN_IF_ERROR(ElideSameTarget(runner, id, file));

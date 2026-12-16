@@ -1735,6 +1735,82 @@ TEST(WeakensLists, AnAddedNeedThatNarrowsWhereATestRunsIsAFinding) {
               ElementsAre("//a:t | real_time", "//b:t | kvm"));
 }
 
+constexpr char kQemuBuildFile[] = "test/qemu/BUILD.bazel";
+constexpr char kOldBuild[] =
+    "xfstests_test(\n    name = \"old_test\",\n    fstype = \"ext4\",\n)\n";
+constexpr char kNewBuild[] =
+    "xfstests_test(\n    name = \"old_test\",\n    fstype = \"ext4\",\n)\n"
+    "xfstests_test(\n    name = \"added_test\",\n    fstype = \"ext4\",\n)\n";
+
+// The names of the needs findings of a commit that changes the BUILD file
+// from `old_build` to `new_build` and the needs file from `before` to
+// `after`.
+std::vector<std::string> LoosenedNeeds(const std::string &old_build,
+                                       const std::string &new_build,
+                                       const std::string &before,
+                                       const std::string &after) {
+  std::vector<std::string> names;
+  for (const Finding &finding :
+       FindingsOfEdits({Edit(kQemuBuildFile, old_build, new_build),
+                        Edit(kNeeds, before, after)})) {
+    if (finding.file == kNeeds) names.push_back(finding.name);
+  }
+  return names;
+}
+
+TEST(WeakensLists, ANeedRowOfATestTheCommitAddsIsNoFinding) {
+  EXPECT_THAT(LoosenedNeeds(kOldBuild, kNewBuild, "//a:t | smp | x\n",
+                            "//a:t | smp | x\n"
+                            "//test/qemu:added_test | aio | libaio\n"
+                            "//test/qemu:added_test | real_time | races\n"),
+              IsEmpty());
+}
+
+TEST(WeakensLists, ANeedRowOfATestThatExistedIsAFindingEvenWithAnAddedTest) {
+  EXPECT_THAT(LoosenedNeeds(kOldBuild, kNewBuild, "",
+                            "//test/qemu:added_test | real_time | races\n"
+                            "//test/qemu:old_test | real_time | races\n"),
+              ElementsAre("//test/qemu:old_test | real_time"));
+}
+
+TEST(WeakensLists, ANeedRowOfALabelNoBuildFileHasIsAFinding) {
+  // The commit adds `added_test`, not `other_test`; and a name in another
+  // package is another label.
+  EXPECT_THAT(LoosenedNeeds(kOldBuild, kNewBuild, "",
+                            "//test/qemu:other_test | real_time | races\n"
+                            "//tools:added_test | real_time | races\n"),
+              ElementsAre("//test/qemu:other_test | real_time",
+                          "//tools:added_test | real_time"));
+}
+
+TEST(WeakensLists, ANameBuiltWithAPercentIsNoLabelAndExemptsNoRow) {
+  // A generated target's name is a pattern: its rows are judged as before.
+  EXPECT_THAT(
+      LoosenedNeeds(kOldBuild,
+                    absl::StrCat(kOldBuild,
+                                 "xfstests_test(\n    name = \"gen_%s_test\" % "
+                                 "x,\n)\n"),
+                    "", "//test/qemu:gen_%s_test | real_time | races\n"),
+      ElementsAre("//test/qemu:gen_%s_test | real_time"));
+}
+
+TEST(WeakensLists, ANeedRowIsAFindingWhenTheBuildFileAddsNoTarget) {
+  EXPECT_THAT(LoosenedNeeds(kNewBuild, kNewBuild, "",
+                            "//test/qemu:added_test | real_time | races\n"),
+              ElementsAre("//test/qemu:added_test | real_time"));
+}
+
+TEST(WeakensLists, ANeedRowOfATargetAddedByAnotherBuildFileIsNoFinding) {
+  EXPECT_THAT(
+      LoosenedNeeds("", "", "", "//tools:added_test | real_time | races\n"),
+      ElementsAre("//tools:added_test | real_time"));
+  std::vector<Finding> findings = FindingsOfEdits(
+      {Edit(kNeeds, "", "//tools:added_test | real_time | races\n"),
+       Edit("tools/BUILD.bazel", "",
+            "cc_test(\n    name = \"added_test\",\n)\n")});
+  EXPECT_THAT(findings, IsEmpty());
+}
+
 TEST(WeakensLists, ANeedTheCheckDerivesBothWaysIsNoFinding) {
   EXPECT_THAT(Loosened(kNeeds, "//a:t | smp | two CPUs\n",
                        "//a:t | smp | two CPUs\n//a:t | module_btrfs | b\n"

@@ -138,7 +138,9 @@ std::optional<Entry> NumberedEntry(std::string_view text, size_t words_count,
 // without smp, kvm or real_time) are both findings. The needs
 // //tools:test_needs_test derives both ways (and cpus_faster, which that test
 // holds to the CPU count) are held by it, and are none. A changed need is a
-// removal and an addition.
+// removal and an addition. An added row of a label the commit adds as a
+// target (its BUILD file's literal `name`) is none: the test ran nowhere
+// before.
 std::optional<Entry> NeedsEntry(std::string_view text) {
   std::vector<std::string_view> fields =
       absl::StrSplit(text, '|', absl::SkipEmpty());
@@ -435,7 +437,9 @@ void AddedFindings(Kind kind, const FileDiff &file,
 
 bool IsListFile(std::string_view path) { return KindOf(path) != Kind::kNone; }
 
-std::vector<Finding> ListFindings(const FileDiff &file) {
+std::vector<Finding> ListFindings(
+    const FileDiff &file,
+    const absl::flat_hash_set<std::string> &added_targets) {
   Kind kind = KindOf(file.path);
   std::vector<Finding> findings;
   if (kind == Kind::kNone) return findings;
@@ -451,6 +455,14 @@ std::vector<Finding> ListFindings(const FileDiff &file) {
   } else {
     if (kind == Kind::kNeeds || kind == Kind::kGolden) {
       RemovedFindings(kind, file, was, Index(is), findings);
+    }
+    if (kind == Kind::kNeeds) {
+      // A row of a test the commit adds keeps it off no environment it ran
+      // in before (a new target's attributes are no finding either).
+      std::erase_if(is, [&](const Entry &entry) {
+        return added_targets.contains(
+            entry.key.substr(0, entry.key.find(" | ")));
+      });
     }
     AddedFindings(kind, file, is, Index(was), findings);
   }

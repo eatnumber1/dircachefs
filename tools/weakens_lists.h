@@ -12,9 +12,11 @@
 #ifndef DCFS_TOOLS_WEAKENS_LISTS_H_
 #define DCFS_TOOLS_WEAKENS_LISTS_H_
 
+#include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/container/flat_hash_set.h"
 #include "tools/weakens.h"
 
 namespace dcfs::weakens {
@@ -25,8 +27,12 @@ bool IsListFile(std::string_view path);
 // The loosenings a commit makes to an expectation file (kLoosened findings),
 // from its `old_contents` and `new_contents`: the budget, count, list or need
 // each names in `name`, its lines in the texts, and the rule it breaks in
-// `rule`.
-std::vector<Finding> ListFindings(const FileDiff &file);
+// `rule`. A row of the needs file for a label in `added_targets` (the targets
+// the commit's BUILD files add) is no finding: the test ran in no
+// environment before.
+std::vector<Finding> ListFindings(
+    const FileDiff &file,
+    const absl::flat_hash_set<std::string> &added_targets);
 
 }  // namespace dcfs::weakens
 

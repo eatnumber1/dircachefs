@@ -41,6 +41,15 @@ absl::flat_hash_set<std::string> JudgedMacros(
 std::vector<Finding> BuildFindings(
     const FileDiff &file, const absl::flat_hash_set<std::string> &macros);
 
+// The labels of the targets a BUILD.bazel file's diff adds: the literal
+// `name` of a call, in the new file and in no call of the old one (the
+// notion BuildFindings uses for a new target), as `//package:name`; a
+// name built with `%` is a pattern and no label. Empty for any other file.
+// A test the diff renames is added under its new name, so a need row the
+// renamed test gains is exempt though it loosens an existing test: the
+// rename shows in the diff, and that is the reader's to catch.
+absl::flat_hash_set<std::string> AddedTargets(const FileDiff &file);
+
 // The text of files at the commit, by path (empty: not in it).
 using FileTexts = absl::flat_hash_map<std::string, std::string>;
 
