@@ -682,8 +682,11 @@ void SubvolumeTest::ASubvolumeMadeAgainAtItsNameIsSeen() {
   EXPECT_THAT(FuseIdentityOf(Cached("sv")), IsOkAndHolds(want));
 }
 
-// The descriptors the daemon has open.
-absl::StatusOr<size_t> DaemonFds(const DcfsMount &mount) {
+// The descriptors the daemon has open, once it has released every handle
+// (WaitForReleases: a close's RELEASE reaches it in the background).
+absl::StatusOr<size_t> DaemonFds(const DcfsMount &mount,
+                                 const DaemonCounters &counters) {
+  RETURN_IF_ERROR(WaitForReleases(counters));
   ASSIGN_OR_RETURN(pid_t pid, mount.Running());
   ASSIGN_OR_RETURN(std::vector<std::string> fds,
                    ListDirectory(absl::StrCat("/proc/", pid, "/fd")));
@@ -695,9 +698,10 @@ absl::StatusOr<size_t> DaemonFds(const DcfsMount &mount) {
 // is released (russ, 2026-12-15: "Check on each stat, accept residue";
 // formal/subvol_pins.tla, DeadNotServed).
 void SubvolumeTest::ADeletedSubvolumeIsGoneAtTheNextStat() {
-  ASSERT_OK_AND_ASSIGN(size_t base, DaemonFds(*mount_));
+  ASSERT_OK_AND_ASSIGN(size_t base, DaemonFds(*mount_, counters()));
   ASSERT_THAT(StatOf(Cached("sv")), IsOk());
-  ASSERT_THAT(DaemonFds(*mount_), IsOkAndHolds(base + 1)) << "not pinned";
+  ASSERT_THAT(DaemonFds(*mount_, counters()), IsOkAndHolds(base + 1))
+      << "not pinned";
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor src,
       backing::Openat(DirFd::Cwd(), Src(), O_RDONLY | O_DIRECTORY));
@@ -707,7 +711,8 @@ void SubvolumeTest::ADeletedSubvolumeIsGoneAtTheNextStat() {
   ASSERT_EQ(StatErrno(Src("sv")), ENOENT);
 
   EXPECT_EQ(StatErrno(Cached("sv")), ENOENT);
-  EXPECT_THAT(DaemonFds(*mount_), IsOkAndHolds(base)) << "the pin stays";
+  EXPECT_THAT(DaemonFds(*mount_, counters()), IsOkAndHolds(base))
+      << "the pin stays";
 }
 
 // A handle of `sv` decoded after the database is wiped, then a write

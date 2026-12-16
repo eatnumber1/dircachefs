@@ -27,6 +27,16 @@ struct DaemonCounters {
   std::string mount;
 };
 
+// Waits until the daemon has ended a RELEASE for every OPEN and CREATE and
+// a RELEASEDIR for every OPENDIR it replied since it started (testutil
+// waithandles). A close sends its release in the background
+// (fs/fuse/file.c: fuse_file_put, sync false; Linux v6.18), and a
+// background request may wait in the kernel's background queue while a
+// later synchronous one overtakes it (fs/fuse/dev.c: flush_bg_queue), so
+// only the daemon's own count says it is done. The caller holds nothing
+// open on the mount.
+absl::Status WaitForReleases(const DaemonCounters &daemon);
+
 // What the daemon did, by counter: "request.<OP>" (but the barrier's
 // STATFS) and kBackingCalls, its calls on the backing filesystem.
 using Costs = std::map<std::string, uint64_t, std::less<>>;

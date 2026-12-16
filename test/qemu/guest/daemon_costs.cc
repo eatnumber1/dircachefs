@@ -92,6 +92,14 @@ Costs Delta(const Costs &from, const Costs &to) {
 
 }  // namespace
 
+absl::Status WaitForReleases(const DaemonCounters &daemon) {
+  // An empty "before": every handle since the daemon started.
+  std::string none = absl::StrCat(daemon.counters, ".none");
+  RETURN_IF_ERROR(WriteStringToFile(none, ""));
+  return RunCommand(
+      {std::string(kTestutil), "waithandles", daemon.counters, none});
+}
+
 absl::Status CountInto(const std::string &counters) {
   // NOLINTBEGIN(concurrency-mt-unsafe): the tests that start daemons are
   // single-threaded
