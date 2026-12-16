@@ -3093,8 +3093,18 @@ FROM_CWD_OR_ROOT_RE = re.compile(
 # does not allow and that is listed only until its owner fixes it (russ,
 # 2026-12-11: "Agreed. FDs only.").
 FINDING_OWNERS = frozenset({"owner: Product", "owner: Mechanization"})
-# A namespace whose code calls the backing wrappers unqualified.
-BACKING_NAMESPACE_RE = re.compile(r"\bnamespace\s+(?:dcfs::)?backing\s*\{")
+# The sources whose bare calls of a backing wrapper's name are read as calls
+# of the wrapper: a .cc file that includes the wrappers' header, and every
+# header. Keyed on the include, not on a namespace, so that it holds when
+# the wrappers are plain dcfs functions. clang-tidy's misc-include-cleaner
+# (.clang-tidy, misc-*) makes a .cc file that names a wrapper include that
+# header itself, so no .cc caller escapes by reaching it through another
+# header; a header is not a main file of clang-tidy (tools/style_checks.bzl
+# tidies the headers of a target with no .cc file only), so headers are
+# all read. A bare call of another function of the same name in such a
+# file is read as the wrapper's: a false finding, never a missed one.
+BACKING_WRAPPERS_INCLUDE_RE = re.compile(
+    r'^[ \t]*#[ \t]*include[ \t]+"dcfs/backing_syscalls\.h"', re.MULTILINE)
 # A function header's names that are not the function's: `requires(` of a
 # constrained template, attributes and the rest.
 NOT_A_FUNCTION_NAME = frozenset({
@@ -3197,15 +3207,18 @@ def path_call_sites(display, text, wrappers):
     that resolves a path from the current directory or from /: a
     path-only wrapper always, an *at wrapper when FROM_CWD_OR_ROOT_RE
     matches its arguments. `call` is the call as written (syscalls::open,
-    backing::Openat, or the bare name inside namespace backing); `function`
-    is its function's name (function_spans), or "(file scope)"."""
+    backing::Openat, or the bare name in a header or in a source that
+    includes dcfs/backing_syscalls.h, BACKING_WRAPPERS_INCLUDE_RE);
+    `function` is its function's name (function_spans), or "(file
+    scope)"."""
     path_only, at, backing_path_only, backing_at = wrappers
     blank = code_only(text)
     code = without_comments(text)
     patterns = [(re.compile(
         r"(?<![\w.:])(?<!->)(?:(?:::)?dcfs::)?(syscalls|backing)::(\w+)"
         r"\s*\("), True)]
-    if BACKING_NAMESPACE_RE.search(blank):
+    if (display.endswith(".h") or
+            BACKING_WRAPPERS_INCLUDE_RE.search(code)):
         patterns.append((re.compile(r"(?<![\w.:])(?<!->)()(\w+)\s*\("),
                          False))
     spans = None

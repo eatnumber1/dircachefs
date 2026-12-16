@@ -49,8 +49,10 @@ pointer: the loop that owns the session ends it. The poisoned flag is
 the one global of the daemon (1.8). The door stays free functions, not
 an injected `Backing` object (1.6, "Decision, no `Backing` class").
 `tools/style_matchers/backing_door_guard.query` reports a function of
-`dcfs::backing` in `backing_syscalls.cc` or `.h` whose body does not
-call `BackingDoor()`;
+a named namespace other than `dcfs::syscalls` (`dcfs::backing` today)
+defined in `backing_syscalls.cc` or `.h` whose body does not call
+`BackingDoor()`: the file makes a function a door, not the namespace's
+name, and a helper there has internal linkage;
 `tools/style_matchers/thin_syscall_twin.query` reports a call of a thin
 `syscalls::` function that has a `backing::` twin (its names are checked
 against `backing_syscalls.h`) anywhere but in the two layers themselves,

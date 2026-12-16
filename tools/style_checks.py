@@ -566,8 +566,10 @@ THIN_CALL_RE = re.compile(r"\bsyscalls::(\w+)")
 
 def door_called_names(findings):
     """The thin `dcfs::syscalls` names the door functions call: those of the
-    door_twin_call matcher's reports (the calls made inside a dcfs::backing
-    function of backing_syscalls.{h,cc}), read from the call's source line."""
+    door_twin_call matcher's reports (the calls made inside a function of a
+    named namespace other than dcfs::syscalls defined in
+    backing_syscalls.{h,cc}, a door function), read from the call's source
+    line."""
     names = set()
     for f in findings:
         if f.rule == DOOR_CALL_RULE:
@@ -587,8 +589,8 @@ def twin_list_problems(query_text, called):
         return ["thin_syscall_twin.query lists no thin function, or "
                 "door_twin_call reports no call in backing_syscalls.{h,cc}"]
     return (["thin_syscall_twin.query does not list syscalls::%s, which a "
-             "backing:: function calls" % n for n in sorted(called - listed)] +
-            ["thin_syscall_twin.query lists syscalls::%s, which no backing:: "
+             "door function calls" % n for n in sorted(called - listed)] +
+            ["thin_syscall_twin.query lists syscalls::%s, which no door "
              "function calls" % n for n in sorted(listed - called)])
 
 

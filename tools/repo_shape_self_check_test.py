@@ -6168,11 +6168,52 @@ class FdsNeverPathsTest(unittest.TestCase):
                                   "absl::Status Reopen(int fd) {\n"
                                   "  return Openat(DirFd::Cwd(), p, 0);\n"
                                   "}\n"
+                                  # Where the include stands does not
+                                  # matter to the check; here, the calls
+                                  # above keep their line numbers.
+                                  "#include \"dcfs/backing_syscalls.h\"\n"
                                   "}  // namespace dcfs::backing\n"})
         self.assertEqual(2, len(problems), problems)
         self.assertIn("dcfs/backing.cc:3: TruncateOPath calls Truncate",
                       problems[0])
         self.assertIn("dcfs/backing.cc:6: Reopen calls Openat", problems[1])
+
+    def test_a_bare_call_in_a_source_that_includes_the_wrappers_is_a_call(self):
+        # Flat dcfs, as the wrappers will be once namespace backing goes: the
+        # include, not a namespace, says a bare name may be a wrapper's.
+        problems = self.problems({"dcfs/clone.cc":
+                                  "#include \"dcfs/backing_syscalls.h\"\n"
+                                  "namespace dcfs {\n"
+                                  "absl::Status Reopen(int fd) {\n"
+                                  "  return Openat(DirFd::Cwd(), p, 0);\n"
+                                  "}\n"
+                                  "}  // namespace dcfs\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/clone.cc:4: Reopen calls Openat", problems[0])
+
+    def test_a_bare_call_in_a_header_is_a_call(self):
+        # misc-include-cleaner does not read a header as a main file, so a
+        # header may reach the wrappers through another header: every
+        # header's bare calls are read, include or not.
+        problems = self.problems({"dcfs/a.h":
+                                  "namespace dcfs {\n"
+                                  "inline absl::Status Cut(int fd) {\n"
+                                  "  return Truncate(ProcFdPath(fd), 0);\n"
+                                  "}\n"
+                                  "}  // namespace dcfs\n"})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("dcfs/a.h:3: Cut calls Truncate", problems[0])
+
+    def test_namespace_backing_without_the_include_is_not_read_bare(self):
+        # A .cc file that calls a wrapper includes its header itself
+        # (misc-include-cleaner), so without the include a bare name in
+        # namespace backing is some other function's (backing.h has many).
+        self.assertEqual([], self.problems({"dcfs/b.cc":
+                                            "namespace dcfs::backing {\n"
+                                            "absl::Status Cut(int fd) {\n"
+                                            "  return Truncate(p, 0);\n"
+                                            "}\n"
+                                            "}  // namespace dcfs::backing\n"}))
 
     def test_the_wrappers_own_definitions_are_not_read(self):
         self.assertEqual([], self.problems({

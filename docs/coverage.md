@@ -158,6 +158,11 @@ add its row here.
 | `tools/style_matchers/top_level_namespace_good.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/friend_of_testonly_bad.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/friend_of_testonly_good.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/backing_door_guard_bad.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/backing_door_guard_good.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/door_twin_call_bad.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/door_twin_call_good.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/thin_syscall_twin_layer_bad.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 
 ## Known coverage artifacts
 
