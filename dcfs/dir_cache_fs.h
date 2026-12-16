@@ -613,6 +613,13 @@ class DirCacheFS : private Bookkeeping {
   // outstanding then cannot record or clear anything about it.
   void EndWriting(InodeId id);
 
+  // DESTROY with `id` still open for writing (F1555): the phase 1 of a
+  // write through the dead mount, which may remove security.capability on
+  // the backing filesystem alone (its file_remove_privs of the FUSE file
+  // gets ENOTCONN): the capability unknown unless held absent, and the
+  // attributes unknown (they are already). The mutation ends at once.
+  absl::Status DestroyPhase1(InodeId id);
+
   // The cache's durable point (step 25.28b): if anything committed since the
   // last one, fsyncs the cache database's WAL (sqlite3::Connection::
   // MakeDurable), after which a power cut loses no commit made so far. The

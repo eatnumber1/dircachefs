@@ -145,8 +145,9 @@ T_LifeForget ==
 
 \* DESTROY, a crash, a start after a clean shutdown: the kernel holds
 \* nothing, dcfs's memory is gone; the row stays. Whether the shutdown
-\* after a DESTROY is clean depends on every nodeid's writable opens, not
-\* only this one's: the next run's crash or restart line says.
+\* after a DESTROY is clean depends on FinishRun, whose sync point may fail
+\* (a backing filesystem gone read-only), not on this nodeid alone: the
+\* next run's crash or restart line says.
 T_LifeDestroy ==
     /\ Ev("destroy") /\ nd' = AfterReset(nd) /\ cln' \in BOOLEAN
     /\ UNCHANGED named

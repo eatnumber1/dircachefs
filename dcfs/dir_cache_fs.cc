@@ -369,8 +369,22 @@ absl::Status DirCacheFS::Destroy() {
   // A read the kernel still makes afterwards is not seen, as a write
   // through a mapping after unmount is not (README "Limitations").
   for (const auto &[id, backing_file] : backing_files_) {
-    if (backing_file.writable_refs > 0) continue;
-    RecordHeldAttrs(id, backing_file.fd, "Destroy");
+    if (backing_file.writable_refs > 0) {
+      // Still open for writing, through the dead mount too: a phase 1 makes
+      // its capability unknown again, then its writes end, so the sync
+      // point clears its row (design.md, "Access times";
+      // formal/dcfs_steps.tla, DestroyWriting). If phase 1 fails, the file
+      // stays open for writing: its row stays dirty, for the next start.
+      if (absl::Status begun = DestroyPhase1(id); !begun.ok()) {
+        LOG(ERROR) << "Destroy: could not forget the security.capability "
+                   << "of inode " << id << ", still open for writing, so "
+                   << "the shutdown will not be clean: " << begun;
+        continue;
+      }
+      EndWriting(id);
+    } else {
+      RecordHeldAttrs(id, backing_file.fd, "Destroy");
+    }
     open_files_held_.erase(id);
   }
   // The kernel has let go of every nodeid (it sends no FORGETs at
@@ -395,6 +409,15 @@ absl::Status DirCacheFS::Destroy() {
   // The lifetime model's Destroy (formal/lifetime.tla).
   ctx_.events->Destroyed(ctx_);
   return absl::OkStatus();
+}
+
+absl::Status DirCacheFS::DestroyPhase1(InodeId id) {
+  absl::StatusOr<Mutation> begun = BeginAttrChange(
+      ctx_, id, SideEffectXattrs{.removed = kXattrsRemovedByWrite});
+  // NotFound: no row (a removed object's, or one invalidated meanwhile);
+  // nothing to forget.
+  if (!begun.ok() && absl::IsNotFound(begun.status())) return absl::OkStatus();
+  return begun.status();
 }
 
 absl::StatusOr<CachedAttr> DirCacheFS::RequireAttr(InodeId id) {

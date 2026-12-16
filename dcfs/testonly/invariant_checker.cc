@@ -1043,8 +1043,9 @@ absl::Status InvariantChecker::CheckBookkeeping(
       [&](auto each) { fs.ForEachOpenForWrite([&](Ino id) { each(id); }); },
       [&](InodeId id) { return fs.IsOpenForWrite(id); },
       [&](InodeId id) {
-        // DirCacheFS::Destroy reconciles and empties written_ (no FORGET
-        // follows), also of a file still open (after a lazy unmount).
+        // DirCacheFS::Destroy empties written_ and ends the writes of the
+        // files still open for writing, but one whose phase 1 there failed
+        // stays open for writing.
         if (destroyed || fs.IsRemoved(id) || fs.IsWritten(id)) {
           return absl::OkStatus();
         }
@@ -1060,7 +1061,9 @@ absl::Status InvariantChecker::CheckBookkeeping(
                        "'s shared backing file has refs ", shared->refs,
                        " and writable_refs ", shared->writable_refs);
     }
-    if (shared->writable_refs > 0 && !fs.IsOpenForWrite(id)) {
+    // DirCacheFS::Destroy ends the writes of a file still open for writing
+    // (F1555): its opens stay counted, but no request follows.
+    if (shared->writable_refs > 0 && !destroyed && !fs.IsOpenForWrite(id)) {
       return Violation(kWritableOpen, "inode ", id,
                        " has writable opens but is not open for writing");
     }

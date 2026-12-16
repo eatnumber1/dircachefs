@@ -330,10 +330,12 @@ NoE == [seq |-> 0, inflight |-> 0, durable |-> FALSE]
 \* "none" without it): the last of the kernel's writeback and the
 \* periodic sync points since the run began. `writers`, how many of
 \* `opens` are writable (Context::open_for_write holds F while it is above
-\* 0; dcfs_atime.tla, "Writable opens").
+\* 0; dcfs_atime.tla, "Writable opens"). `dead` (F1555), the last run
+\* stopped with a writable open of F left on its dead mount, which may
+\* still write F until the next start (dcfs_steps.tla, DeadWrite).
 NoF == [opens |-> 0, held |-> 0, seq |-> 0, inflight |-> 0,
          durable |-> FALSE, lost |-> FALSE, expired |-> FALSE,
-         young |-> FALSE, clk |-> "none", writers |-> 0]
+         young |-> FALSE, clk |-> "none", writers |-> 0, dead |-> FALSE]
 
 \* A request slot's local state. `pc` is where its code is; `locked` whether
 \* it holds the kernel's lock on D; `lk`/`cont` are the name and the
@@ -402,7 +404,7 @@ TypeOK ==
     /\ fm \in [opens : Nat, held : Nat, seq : Nat, inflight : Nat,
               durable : BOOLEAN, lost : BOOLEAN, expired : BOOLEAN,
               young : BOOLEAN, clk : {"none", "kw", "point", "ypoint"},
-              writers : Nat]
+              writers : Nat, dead : BOOLEAN]
     /\ fm.opens <= fm.held /\ fm.writers <= fm.opens
     /\ stamp \in 1..(MaxStamp + 1) /\ muts \in 0..MaxMutations
     /\ crashes \in 0..MaxCrashes

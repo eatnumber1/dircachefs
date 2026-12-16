@@ -736,10 +736,12 @@ unmounts itself: the mount stays, dead
 (`Transport endpoint is not connected`), until you unmount it
 (`umount -l MOUNTPOINT` if it is busy), and dcfs logs that it left it.
 dcfs ends its FUSE connection before its last work, so requests to the
-dead mount fail at once instead of waiting. If a file was still open for
-writing (possible after a lazy unmount), dcfs leaves the clean-shutdown
-flag unset so that the next start re-reads what that file's writes may
-have changed. On a system where `/etc/mtab` is a regular file rather
+dead mount fail at once instead of waiting. A file still open for
+writing, or for reading, does not keep the shutdown from being clean: dcfs
+records the access time of a file open for reading, and leaves the
+attributes of a file open for writing unknown, so that the next start
+reads them from the backing filesystem when they are first asked for. On
+a system where `/etc/mtab` is a regular file rather
 than a link to `/proc/self/mounts`, the line libfuse added there when
 dcfs mounted stays after dcfs exits.
 
@@ -1689,10 +1691,14 @@ recovery protocol, concurrency, and the test strategy.
   the next access and reads the disk). Until then the file's cached mtime and ctime stay
   as they were at `close()`, and NFS clients, which detect changes through
   ctime, may serve stale data. A mapping that is still writing when dcfs
-  is unmounted keeps writing to the backing file afterwards, and the next
-  run does not know. While the file is still open for writing, attributes
-  are current. Fixing this fully needs a kernel change (docs/design.md,
-  "mmap after close").
+  is unmounted, or a file still open on the dead mount a signal left
+  (passthrough writes and reads go on without the daemon), keeps changing
+  the backing file afterwards, and the next run does not know once it has
+  read the file's attributes (or its `security.capability`) again; a power
+  loss before the backing filesystem writes such a change back can lose it
+  while dcfs keeps what it read. While the file is still open for
+  writing, attributes are current. Fixing this fully needs a kernel
+  change (docs/design.md, "mmap after close").
 - **NFS handles do not survive deleting the cache database.** They fail
   with `ESTALE`, never by resolving to a different file. Handles do survive
   restarts of dcfs, and crashes, but a power loss can lose those of rows

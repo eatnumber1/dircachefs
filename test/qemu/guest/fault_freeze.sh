@@ -420,15 +420,13 @@ DAEMON_PID=""
 # dcfs never unmounts itself: its mount, dead, is unmounted here.
 umount "$MNT" 2>/dev/null || true
 MOUNTED=0
-# The shutdown is clean, or says why it is not: a writable open of the created
-# file still outstanding when the loop ended (its RELEASE and the signal race,
-# so neither outcome alone is pinned).
+# The shutdown is clean, whether or not the created file's writable open was
+# still outstanding when the loop ended (its RELEASE and the signal race):
+# DirCacheFS::Destroy ends the writes of a file still open (F1555).
 if ! grep -q "clean shutdown incomplete" "$held_log"; then
-	pass term-held-shutdown-clean-or-says-why
-elif grep "clean shutdown incomplete" "$held_log" | grep -q "Dirty cache entries remain"; then
-	pass term-held-shutdown-clean-or-says-why
+	pass term-held-shutdown-clean
 else
-	fail term-held-shutdown-clean-or-says-why "an incomplete shutdown without the dirty-entries reason: $(grep 'clean shutdown incomplete' "$held_log")"
+	fail term-held-shutdown-clean "$(grep 'clean shutdown incomplete' "$held_log")"
 fi
 if [ -e "$SRC/d2/held" ]; then
 	pass term-held-mutation-reached-backing

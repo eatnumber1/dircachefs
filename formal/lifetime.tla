@@ -45,9 +45,11 @@
 (* than dcfs counted (ForgetKnown); dcfs's count is the kernel's and      *)
 (* nothing it keeps outlives the kernel's references (LookupsExact,       *)
 (* NothingLeaks); after a crash the kernel holds nothing and the start    *)
-(* sweeps every unnamed row (KernelForgotAfterCrash, UnnamedRowsSwept).   *)
+(* sweeps every unnamed row (KernelForgotAfterCrash, UnnamedRowsSwept);   *)
+(* a run that ends without a crash records a clean shutdown, files still  *)
+(* open or not (the action property DestroyRecordsClean).                 *)
 (*                                                                         *)
-(* Abstractions:                                                           *)
+(* Abstractions:                                                         *)
 (*  - Each request is one step, except an unlink's or rename's removal,   *)
 (*    which is two (the backing syscall, then phase 3's settling of the   *)
 (*    removed object) so that a crash can fall between them: dcfs serves  *)
@@ -106,7 +108,9 @@ CONSTANTS
     BugTreeReuseWhileUp,        \* btrfs hands a tree id out again while
                                 \* dcfs's clone keeps it mounted
     BugNoRecoveredProbe,        \* no probe of recovered rows (12.4b)
-    BugSweepOnlyUnclean         \* the sweep only after a crash (12.4b)
+    BugSweepOnlyUnclean,        \* the sweep only after a crash (12.4b)
+    BugWritableOpenUnclean      \* a writable open at DESTROY keeps its
+                                \* row dirty (before F1555)
 
 None == "none"
 
@@ -483,15 +487,19 @@ ForgetMulti(f) ==
 \* everything (it sends no FORGETs at unmount). With DestroyWithOpens,
 \* files may still be open (SIGTERM, or a lazy unmount: libfuse aborts the
 \* connection); dcfs exits and closes them. FinishRun records a clean
-\* shutdown only with nothing left dirty (ctx.dirty.any): a writable open
-\* keeps its row durably dirty through the sync point (BeginWriting; the
-\* last writable release's EndWriting lets it go), so a row with a
-\* writable open left makes the next start unclean.
+\* shutdown only with nothing left dirty (ctx.dirty.any). Destroy stops
+\* counting every open as open, a writable one included: it ends its
+\* writes (EndWriting), leaving its attributes unknown as BeginWriting's
+\* phase 1 made them, so FinishRun's sync point clears its row and the
+\* shutdown is clean (F1555). BugWritableOpenUnclean puts back the code
+\* before it, which kept the row of a writable open dirty through the
+\* sync point, so that the next start was unclean.
 Destroy ==
     /\ Up /\ (DestroyWithOpens \/ \A i \in AllIds : st[i].op = 0)
     /\ st' = [i \in AllIds |-> AfterReset(st[i])]
     /\ run' = "down"
-    /\ clean' = ~(\E i \in Ids : st[i].wo > 0 /\ st[i].row)
+    /\ clean' = (~BugWritableOpenUnclean \/
+                 ~(\E i \in Ids : st[i].wo > 0 /\ st[i].row))
     /\ UNCHANGED <<obj, nextId, subVars, bName, pend, crashVars, forgetErr>>
     /\ Freed(bState)
 
@@ -712,5 +720,12 @@ RowsNameLiveObjects ==
 \* probed is still in the dirty set (cut). Since step 12.6b
 \* (known_bugs/lifetime_probe_list_in_memory: before it).
 RecoveryIdempotent == \A i \in queued : i = cut
+
+\* (8) A run that ends without a crash (DESTROY, then FinishRun) records a
+\* clean shutdown, whatever files are still open (F1555): the next start
+\* recovers nothing. The run ends at Destroy or at Crash, and only Crash
+\* counts a crash.
+DestroyRecordsClean ==
+    [][run = "up" /\ run' = "down" /\ crashes' = crashes => clean']_vars
 
 =============================================================================

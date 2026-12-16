@@ -79,6 +79,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_borndirty_trusts_any_row_test": "small",  # 338
     "known_bug_borndirty_two_commits_test": "small",  # 171
     "known_bug_cap_kept_present_over_truncate_test": "small",  # not yet measured
+    "known_bug_destroy_writing_keeps_cap_test": "small",  # not yet measured
     "known_bug_crash_f1_phase1_not_durable_test": "small",  # 31,957
     "known_bug_crash_f3_create_keeps_parent_attrs_test": "small",  # 1,388
     "known_bug_durability_never_checkpoint_test": "small",  # 372
@@ -145,6 +146,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_lifetime_probe_list_in_memory_test": "small",  # 1,992
     "known_bug_lifetime_stub_nodeid_reused_test": "small",  # 340
     "known_bug_lifetime_tmpfile_row_survives_crash_test": "small",  # 624
+    "known_bug_lifetime_writable_open_unclean_test": "small",  # 42
     "known_bug_linkcreate_failed_phase3_eexist_test": "small",  # not yet measured
     "known_bug_phase1_reads_every_guard_event_test": "small",  # 1,163
     "known_bug_phase3_attrs_seq_only_test": "small",  # not yet measured

@@ -519,6 +519,19 @@ tlc_test(
     srcs = DCFS_MODULES,
 )
 
+# F1555: a stop with F still open for writing, and the kernel's writes
+# through the dead mount until the next start (dcfs_steps.tla, DeadWrite):
+# what the cache serves stays the backing's.
+tlc_test(
+    name = "cap_dead_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_cap_dead.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
 tlc_test(
     name = "atime_crash_test",
     resources = "small",
@@ -858,6 +871,10 @@ KNOWN_BUGS = {
     # security.capability record, which an nfsd truncate then leaves
     # stale (MC_cap.cfg; dcfs_atime.tla, "The capability xattr").
     "cap_kept_present_over_truncate": "Invariant CacheNeverWrong is violated",
+    # F1555's first version: DESTROY with F open for writing keeps its
+    # security.capability record, which a write through the dead mount
+    # then leaves stale (MC_cap.cfg; dcfs_steps.tla, DeadWrite).
+    "destroy_writing_keeps_cap": "Invariant CacheNeverWrong is violated",
     # Step 12.8, not historical: a sync point after FSYNC with the file's
     # fsync as its only barrier, under the ext4 regime.
     "sync_by_file_fsync": "Invariant CrashSafe is violated",
@@ -1203,6 +1220,19 @@ ATIME_LIMITATIONS = {
     )
     for limitation, violation in ATIME_LIMITATIONS.items()
 ]
+
+# What F1555's clean stop with a file open for writing does not deliver
+# (limitations/dead_write_limits.tla).
+tlc_test(
+    name = "limitation_dead_write_power_loss_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/dead_write_power_loss.cfg",
+    expect_violation = "Invariant CrashSafe is violated",
+    spec = "limitations/dead_write_limits.tla",
+    srcs = MODEL,
+)
 
 # The backing disk's spin-ups (spinup.tla; README.md, "Spin-ups").
 SPINUP = MODEL + ["spinup.tla"]
@@ -2236,6 +2266,8 @@ LIFETIME_KNOWN_BUGS = {
     "lifetime_destroy_with_open_files": "Invariant UnnamedRowsSwept is violated",
     # Found by step 12.6 (formerly findings/); fixed in step 12.6b.
     "lifetime_probe_list_in_memory": "Invariant RowsNameLiveObjects is violated",
+    # Before F1555: a writable open at DESTROY kept its row dirty.
+    "lifetime_writable_open_unclean": "Action property DestroyRecordsClean is violated",
 }
 
 [

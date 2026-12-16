@@ -2844,16 +2844,40 @@ file", `formal/dcfs.tla`):
   stay, and the start does not probe it (`ListDirty(mutations_only)`). A
   read-mostly workload thus costs, after a crash, one `statx` per file read
   since the last sync point, when it is next looked at.
-- At `DESTROY` with files still open for reading (a `SIGTERM`, a lazy
-  unmount), the kernel sends no more requests: dcfs makes a last held fill
-  of each and stops counting them as open, so that the shutdown's sync
-  point clears their rows and the shutdown is clean (the lifetime model's
-  `DestroyWithOpens`). Passthrough reads go on without the daemon, so a
-  read the kernel still makes after that is not seen, as a write through a
-  mapping after the unmount is not: after the restart dcfs may serve that
-  file's access time from before it, until its next open and close (README
-  "Limitations"). Not modelled (`dcfs.tla`'s `BeginShutdown` waits for the
-  release).
+- At `DESTROY` with files still open (a `SIGTERM`, a lazy unmount), the
+  kernel sends no more requests: dcfs makes a last held fill of each file
+  open only for reading, and for each file open for writing makes the
+  phase 1 of a write (`DestroyPhase1`: its `security.capability` unknown
+  unless held absent; its attributes are unknown already, as
+  `BeginWriting`'s phase 1 left them) and ends its writes (`EndWriting`).
+  It stops counting them as open, so that the shutdown's sync point clears
+  their rows and the shutdown is clean (the lifetime model's
+  `DestroyWithOpens` and `DestroyRecordsClean`; `dcfs_steps.tla`'s
+  `DestroyWriting`; `destroy_open_file_test`). If that phase 1 fails, the
+  file stays open for writing and its row dirty, and the next start
+  recovers it. Passthrough reads and writes go on without the daemon: the
+  FUSE write path checks no connection
+  (`fs/fuse/file.c:fuse_file_write_iter`,
+  `fs/fuse/passthrough.c:fuse_passthrough_write_iter`, Linux v6.18 and
+  v7.3-rc7), and a write's `file_remove_privs` of the FUSE file reads the
+  capability through the dead mount, gets `ENOTCONN`, counts it as none
+  (`security/commoncap.c:cap_inode_need_killpriv`), and lets the backing
+  filesystem remove it alone; a setuid bit a caller without
+  `CAP_FSETID` must clear is a `SETATTR` the dead mount refuses, so that
+  write fails with `ENOTCONN` (`kernel_facts_test`,
+  `DeadMountFactsTest`). So a read the kernel still makes after that is
+  not seen, as a write through a mapping after the unmount is not: after
+  the restart dcfs may serve that file's access time from before it, until
+  its next open and close, and a write after the restart's first read of
+  the file's attributes or capability is not seen either (README
+  "Limitations"). The dead mount's writes are out of band to the dirty
+  set: the stop cleared the row, so a power loss before the backing
+  filesystem writes one back may lose it while the next run has recorded
+  what it read (`formal/limitations/dead_write_limits.tla`; before F1555
+  the row stayed dirty into the next run until its first sync point).
+  `dcfs.tla` models the stop with a writable open and the dead mount's
+  writes until the next start (`DeadWrite`, `MC_cap_dead.cfg`); its
+  `BeginShutdown` still waits for the release of a read-only open.
 
 **Directories and symlinks: stamped in the cache only.** A listing and a
 symlink's target are served from the cache, so the backing filesystem's

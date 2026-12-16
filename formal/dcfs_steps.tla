@@ -307,8 +307,10 @@ Crash ==
 \* succeeds once the umount helper has returned).
 Restart ==
     /\ mode = "down" /\ mode' = "recover"
+    \* (The dead mount's writes end here: DeadWrite.)
+    /\ fm' = [fm EXCEPT !.dead = FALSE]
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, durableD, ge,
-                   fm, running, ps, servedWrong, stamp, muts, crashes>>
+                   running, ps, servedWrong, stamp, muts, crashes>>
 
 \* RecoverDirty, one transaction at normal durability: for a dirty
 \* D, forget every dentry of it and mark its listing incomplete (epoch
@@ -452,16 +454,56 @@ ProbesDoneClearing ==
                    ps, servedWrong, stamp, muts, crashes>>
 
 \* Unmount: the session loop has stopped, no request is in flight. (With F
-\* still open, DirCacheFS::Destroy makes a last held fill of it and stops
-\* counting it as open, so that the shutdown is clean; not modelled apart:
-\* BeginShutdown waits for F's release. A read the kernel makes through F
-\* after the daemon is gone is not seen: README "Limitations".)
+\* still open only for reading, DirCacheFS::Destroy makes a last held fill
+\* of it and stops counting it as open, so that the shutdown is clean; not
+\* modelled apart: BeginShutdown waits for such an open's release. A read
+\* the kernel makes through F after the daemon is gone is not seen: README
+\* "Limitations".)
+\* F1555: with every open of F left a writable one (fm.held = fm.writers,
+\* none of them released), Destroy ends their writes (EndWriting, a guard
+\* event) and makes F's security.capability unknown again unless the row
+\* holds it absent, as a write's phase 1 does (DestroyCap): a getxattr
+\* during the open may have recorded it, and the kernel may still write F
+\* through the dead mount, which removes it on the backing alone
+\* (DeadWrite). F's attributes are unknown already (WritableOpenUnknown).
+\* The row stays dirty for StopClear to clear after StopSync's syncfs.
+DestroyCapCode(c) == CapPhase1Code(c)
+DestroyCap(c) == DestroyCapCode(c)
+DestroyWriting ==
+    /\ Commit([dbCur EXCEPT !.fDirty = "mut", !.fCap = DestroyCap(dbCur.fCap)],
+              FSetSync)
+    /\ fm' = [fm EXCEPT !.opens = 0, !.held = 0, !.writers = 0,
+                        !.seq = @ + 1, !.durable = @ \/ FSetSync,
+                        !.dead = TRUE]
 BeginShutdown ==
     /\ mode = "up" /\ \A p \in Procs : ps[p].pc = "idle"
-    /\ fm.held = 0
+    /\ fm.held = fm.writers
+    /\ IF fm.writers > 0
+       THEN DestroyWriting
+       ELSE UNCHANGED <<dbCur, dbOpts, fm>>
     /\ mode' = "stop_sync"
-    /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, durableD, ge,
-                   fm, running, ps, servedWrong, stamp, muts, crashes>>
+    /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge,
+                   running, ps, servedWrong, stamp, muts, crashes>>
+
+\* F1555: a write through a writable open of F that the stop left on its
+\* dead mount, between the stop and the next start: passthrough writes
+\* need no daemon (fs/fuse/passthrough.c:fuse_passthrough_write_iter
+\* checks no connection), and the kernel's file_remove_privs of the FUSE
+\* file gets ENOTCONN, so the backing filesystem removes F's
+\* security.capability itself (fs/backing-file.c:backing_file_write_iter;
+\* kernel_facts_test, DeadMountFactsTest). dcfs sees nothing of it.
+\* Out of band to the dirty set: the stop cleared F's row, so a power loss
+\* before the backing writes it back may lose it while a fill of the next
+\* run has recorded it (limitations/dead_write_power_loss). Off unless a
+\* configuration puts it in (DeadWrites <- DeadWrite: MC_cap_dead.cfg).
+DeadWrites == FALSE
+DeadWrite ==
+    /\ mode = "down" /\ fm.dead /\ muts < MaxMutations
+    /\ BWrite([bCur EXCEPT !.f = stamp, !.fs = stamp, !.fw = stamp,
+                           !.fc = FALSE])
+    /\ stamp' = stamp + 1 /\ muts' = muts + 1
+    /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge, fm,
+                   running, ps, servedWrong, crashes>>
 
 \* FinishRun: a sync point (syncfs, then ClearDirty) ...
 StopSync ==
@@ -486,14 +528,14 @@ StopCkpt ==
     /\ UNCHANGED <<bCur, bSeq, dbCur, seq, inflight, eseq, durableD, ge, fm,
                    running, ps, servedWrong, stamp, muts, crashes>>
 
-\* ... and clean_shutdown = 1, kSync (the dirty set is empty: no writable
-\* opens are modelled). The process exits.
+\* ... and clean_shutdown = 1, kSync (the dirty set is empty: Destroy
+\* ended every writable open's writes). The process exits.
 StopFlag ==
     /\ mode = "stop_flag"
     /\ Commit([dbCur EXCEPT !.clean = TRUE], TRUE)
     /\ mode' = "down"
     /\ ResetMemory
-    /\ fm' = [NoF EXCEPT !.lost = fm.lost]
+    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dead = fm.dead]
     /\ UNCHANGED <<bCur, bSeq, servedWrong, stamp, muts, crashes>>
 
 -----------------------------------------------------------------------------
@@ -585,6 +627,7 @@ Next ==
     \/ CrashServing \/ CrashRecovering \/ CrashStopping
     \/ Restart \/ Recover \/ StartRun \/ ProbesDone
     \/ BeginShutdown \/ StopSync \/ StopClear \/ StopCkpt \/ StopFlag
+    \/ DeadWrites
 
 \* Startup and shutdown steps are never postponed forever.
 Fairness ==

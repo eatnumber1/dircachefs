@@ -6803,10 +6803,11 @@ qemu_cc_test(
     ],
 )
 
-# DESTROY with a file open: a SIGTERM while a reader holds a file leaves the
-# kernel no RELEASE to send, so DirCacheFS::Destroy takes its last look at the
-# file and the shutdown is recorded clean. A close before an unmount would make
-# that a race (guest/destroy_open_file_test.cc says why), so the file stays open.
+# DESTROY with files open: a SIGTERM while a reader and a writer hold files
+# leaves the kernel no RELEASE to send, so DirCacheFS::Destroy takes its last
+# look at the read file (its access time), ends the written one's writes, and
+# the shutdown is recorded clean. A close before an unmount would make that a
+# race (guest/destroy_open_file_test.cc says why), so the files stay open.
 qemu_cc_test(
     name = "destroy_open_file_test",
     size = "small",
@@ -6815,6 +6816,8 @@ qemu_cc_test(
     disks = [("vdb", "ext4", "64M")],
     deps = [
         ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -6822,6 +6825,7 @@ qemu_cc_test(
         "//dcfs/testonly:process",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],

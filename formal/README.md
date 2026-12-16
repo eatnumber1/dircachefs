@@ -373,6 +373,17 @@ on the detail:
   modelled: the kernel's own REMOVEXATTR before a passthrough write (it
   only adds a request that makes the record absent) and the last writable
   release's read-back of it (a fill, as `fgetcap`'s).
+- F1555: the stop may come with F open for writing (`BeginShutdown`'s
+  `DestroyWriting`: the writes end, and the capability is forgotten
+  unless held absent), and the kernel may then write F through the dead
+  mount until the next start (`DeadWrite`, which removes the capability
+  on the backing; off unless a configuration puts it in,
+  `DeadWrites <- DeadWrite`: `MC_cap_dead.cfg`, no power loss). Its known
+  bug is the stop keeping a present record
+  (`known_bugs/destroy_writing_keeps_cap`), and a power loss after a dead
+  write is a limitation (`limitations/dead_write_power_loss`, `CrashSafe`:
+  the stop cleared F's row, so the dirty set does not cover the dead
+  write).
 - R13 across directories is not modelled: E's listing is never complete or
   populated (`formal/dcfs_base.tla:ENames`), so E staying complete after a
   rename across D and E, and a negative answer that comes from E being
@@ -3217,7 +3228,7 @@ dcfs counted).
 | `Release(i, w)` | the last release of a row with no link left retires it (into a removed record if dcfs counts lookups); that of a written file otherwise takes the held descriptor, or none (the cap) | `Release`, `RetireRemoved` |
 | `Remove(n, src)`, `Settle` | an unlink of n (or a rename of src over it): the resolve, `HoldForRemoval` if dcfs counts lookups, the syscall; then phase 3: an open object keeps its row (nlink 0 if no link is left), otherwise the row goes if no link is left, into a removed record if held, and the `written_` entry with it | `RemoveChild`, `RefreshAfterRename`, `SettleUnlinkedFile`, `RetireRemoved` |
 | `Forget(i, n)`, `ForgetMulti(f)` | the kernel gives back n lookups (all of them only with no file open); dcfs takes them off, and at its last ends the removed record and the `written_` entry (a batch: each entry's count, in one step) | `Forget`, `ForgetMulti`, `DropLookups`, `ReconcileWritten` |
-| `Destroy` | unmount: the kernel holds nothing (no `FORGET`s), dcfs's memory is cleared; the shutdown is clean unless a row still has a writable open (it keeps the row durably dirty, and `FinishRun` leaves the flag unset then). With `DestroyWithOpens`, files may still be open | `Destroy`, `FinishRun` |
+| `Destroy` | unmount: the kernel holds nothing (no `FORGET`s), dcfs's memory is cleared; the shutdown is clean, a writable open still outstanding included (`Destroy` ends its writes, its attributes left unknown, so `FinishRun`'s sync point clears its row: F1555; `BugWritableOpenUnclean` puts back the code before, which kept that row dirty and the flag unset). With `DestroyWithOpens`, files may still be open | `Destroy`, `FinishRun` |
 | `Crash`, `Restart`, `ProbeRow(i)`, `ProbesDone`, `SyncPoint` | the daemon dies (also between a removal's two steps, and during the start's probe): the kernel's and dcfs's memory go, the database stays; the next start sweeps rows with nlink 0 and no name and, after an unclean shutdown, lists the recovered rows (the row of a removal the crash cut), which stay dirty; it probes each listed row by handle (it goes once its object is freed) and serves; a sync point takes the row out of the dirty set (step 12.6b) | `StartRun`, `ProbeRecoveredRows`, `ForgetUnnamedRows`, `SyncBacking` |
 | `LookupSub(m)`, `SubDeleted(m)`, `SubMade(m)` | the stub of the subvolume at m, its nodeid derived (`SubBase` + tree id, nothing stored), handed out; with `OutOfBand`, the host deletes a subvolume, or makes one on the next tree id btrfs hands out (with `BugTreeReuseWhileUp`, on any tree id no live subvolume has), running or not; a start (`Restart`) may find the superblock mounted again, which hands tree ids out from past the highest live one (`NewTreeCounter`) | the plan's slices S5a and S5c (`docs/plan/notes/clone-of-source-plan-2026-12-15.md`) |
 
@@ -3233,6 +3244,7 @@ dcfs counted).
 | `KernelForgotAfterCrash`, `UnnamedRowsSwept` | (6) after a crash the kernel holds nothing and dcfs's memory is empty; once started, no row with nlink 0 and no name is left that nothing has open |
 | `RowsNameLiveObjects` | stronger than `UnnamedRowsSwept`: no row of a freed object (since step 12.4b's probe of the recovered rows) |
 | `RecoveryIdempotent` | (7) recovery may crash and start again (step 12.6): every row the start still has to probe is still in the dirty set, so a crash during the probe leaves it to the next start (since step 12.6b) |
+| `DestroyRecordsClean` | (8) an action property: a run that ends without a crash (`Destroy`) records a clean shutdown, files still open or not (F1555) |
 
 Two of them hold by construction and are there to say so: `NodeidStable`
 for rows (ids come from a counter that never goes back, `AUTOINCREMENT`,
@@ -3275,6 +3287,7 @@ tier, a few seconds each).
 | `known_bugs/lifetime_crash_before_settle` | found by this model (formerly a finding), fixed in step 12.4b: a crash between an unlink's (rmdir's, rename's) backing syscall and its phase 3 left the row of an object with no name left, its nlink column still not 0, so the start's sweep kept it. Fixed by `ProbeRecoveredRows` (`backing.cc`), which `Startup` runs after `InitRoot` and `StartupPurge` (the mount fds): at a start after an unclean shutdown, every row recovery found dirty is probed by handle, and goes if its object is gone or has no link left, directories included | `RowsNameLiveObjects` | unlink a (nothing held); crash; start: a's row stays, its object freed |
 | `known_bugs/lifetime_probe_list_in_memory` | found by this model (step 12.6, formerly `findings/lifetime_crash_during_probe`), fixed in step 12.6b: the start's probe worked from a list in memory, `RecoverDirty` having emptied the dirty set, so a crash during the probe lost the rows not yet probed (`Restart <- RestartForgetsProbeList`) | `RowsNameLiveObjects` (with two crashes; `RecoveryIdempotent` already at the first unclean start) | unlink a (nothing held); crash before its phase 3; the start lists a's row (no longer dirty); crash before the probe; the next start probes nothing |
 | `known_bugs/lifetime_destroy_with_open_files` | found by this model (formerly a finding), fixed in step 12.4b: DESTROY with a file still open (SIGTERM, a lazy unmount) and a clean shutdown (no writable open left: one keeps its row durably dirty); the start swept unnamed rows only after an unclean shutdown, so the row of an unlinked file open only for reading (nlink 0 since its phase 3), or of an `O_TMPFILE` file reopened read-only after its writable descriptor closed, stayed. Fixed by sweeping at every start, through the partial index `inodes_unlinked` (`nlink = 0`) | `UnnamedRowsSwept` (with `DestroyWithOpens`) | look a up; open it read-only; unlink it (phase 3 keeps the row, nlink 0); DESTROY; the start (clean, no sweep) |
+| `known_bugs/lifetime_writable_open_unclean` | the code before F1555: `DESTROY` with a file still open for writing (SIGTERM, a lazy unmount) left it in `open_for_write_`, so `FinishRun`'s sync point kept its row dirty and the flag unset, and the next start recovered a run that had not crashed (`BugWritableOpenUnclean`) | `DestroyRecordsClean` (with `DestroyWithOpens`) | `TMPFILE` (open for writing); DESTROY |
 
 ### Findings of the lifetime model
 

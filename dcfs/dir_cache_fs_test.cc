@@ -10282,9 +10282,9 @@ TEST_F(DirCacheFSTest, AttributesCurrentWithAnUnknownBirthTimeAreLegal) {
               IsOk());
 }
 
-// DESTROY's full check names itself, and its exemption (written_, which
-// Destroy empties) does not cover a file still open for writing without
-// its dirty row.
+// DESTROY's full check names itself, and finds a file that was still open
+// for writing without its dirty row (Destroy ended its writes, so the dirty
+// set's check names it, not the open's).
 TEST_F(DirCacheFSDeathTest, FullCheckAtDestroy) {
   WriteFile(Path("f"));
   Start();
@@ -10299,14 +10299,15 @@ TEST_F(DirCacheFSDeathTest, FullCheckAtDestroy) {
             IsOk());
         fuse_session_destroy(se_);
       },
-      absl::StrCat(
-          "invariant violated: FAILED_PRECONDITION: writable-open: inode ", f,
-          " is open for writing but has no dirty row \\(in "
-          "DESTROY\\)"));
+      absl::StrCat("invariant violated: FAILED_PRECONDITION: dirty-set: inode ",
+                   f,
+                   " is in Context::dirty.durable but has no dirty row \\(in "
+                   "DESTROY\\)"));
 }
 
 // The exemption itself: DESTROY with a file still open for writing (a lazy
-// unmount) passes, although Destroy emptied written_.
+// unmount, a SIGTERM) passes, although Destroy emptied written_ and ended
+// the file's writes while its opens are still counted.
 TEST_F(DirCacheFSTest, DestroyWithAFileStillOpenForWriting) {
   WriteFile(Path("f"));
   Start();
@@ -10317,6 +10318,51 @@ TEST_F(DirCacheFSTest, DestroyWithAFileStillOpenForWriting) {
   fuse_session_destroy(se_);  // Would abort on a violation.
   se_ = nullptr;
   EXPECT_EQ(fs_->bookkeeping().WrittenEntries(), 0u);
+}
+
+// DESTROY with a file open for writing whose phase 1 there cannot be
+// recorded (the cache database refuses it): the file stays open for writing,
+// so its row stays dirty and the shutdown is not recorded clean, for the
+// next start to recover the capability a write through the dead mount may
+// remove.
+TEST_F(DirCacheFSTest, DestroyWhosePhase1FailsLeavesTheShutdownUnclean) {
+  WriteFile(Path("f"));
+  Start();
+  ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_EQ(Open(f, O_WRONLY).first.error, 0);
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_update BEFORE UPDATE ON inodes "
+                       "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
+              IsOk());
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER no_update"), IsOk());
+  EXPECT_TRUE(fs_->bookkeeping().IsOpenForWrite(f));
+  EXPECT_THAT(FinishRun(ctx_), Not(IsOk()));
+  EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
+}
+
+// DESTROY with a removed object open for writing (its last link gone, the
+// kernel still holding its nodeid): it has no row for DESTROY's phase 1 to
+// mark, which is no failure, so its writes end there as any other's.
+TEST_F(DirCacheFSTest, DestroyEndsTheWritesOfARemovedObject) {
+  WriteFile(Path("f"));
+  WriteFile(Path("g"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  auto [open, fh] = Open(f, O_RDONLY);
+  ASSERT_EQ(open.error, 0);
+  ASSERT_EQ(Rename(kRootInode, "g", kRootInode, "f").error, 0);
+  ASSERT_EQ(Release(f, fh).error, 0);
+  ASSERT_THAT(GetAttr(ctx_, f).status(),
+              ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_EQ(Open(f, O_WRONLY).first.error, 0);
+  ASSERT_TRUE(fs_->bookkeeping().IsOpenForWrite(f));
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  EXPECT_FALSE(fs_->bookkeeping().IsOpenForWrite(f));
 }
 
 // An open older than the run (the harness standing for a crash: StartRun

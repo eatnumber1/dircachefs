@@ -90,6 +90,7 @@
 //test/qemu:deployment_test_btrfs_bin
 //test/qemu:deployment_test_ext4_bin
 //test/qemu:deployment_test_xfs_bin
+//test/qemu:destroy_open_file_test_bin
 
 # the guest helper of nfs_backing.sh (step 25.201): it writes the control files of a tracefs instance (openat, write, mkdirat, unlinkat) and mounts tracefs
 //tools:nfs_stock_trace
