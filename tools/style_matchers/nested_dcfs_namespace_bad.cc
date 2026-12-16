@@ -16,7 +16,7 @@ int Third();
 
 namespace outer {  // HIT
 namespace {
-int Hidden();
+[[maybe_unused]] int Hidden();
 }  // namespace
 }  // namespace outer
 

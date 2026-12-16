@@ -8,7 +8,7 @@ int Flat();
 namespace syscalls {
 int Wrapped();
 namespace {
-int Local();
+[[maybe_unused]] int Local();
 }  // namespace
 }  // namespace syscalls
 
@@ -17,7 +17,7 @@ class Connection;
 }  // namespace sqlite3
 
 namespace {
-int FileLocal();
+[[maybe_unused]] int FileLocal();
 }  // namespace
 
 }  // namespace dcfs
