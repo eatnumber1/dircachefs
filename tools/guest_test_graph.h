@@ -13,10 +13,10 @@
 #include <string_view>
 #include <vector>
 
-namespace guest_graph {
+namespace dcfs {
 
-constexpr std::string_view kRunner = "//test/qemu:scripts/run-qemu.sh";
-constexpr std::string_view kForceTcg = "DCFS_FORCE_TCG";
+constexpr std::string_view kGuestRunner = "//test/qemu:scripts/run-qemu.sh";
+constexpr std::string_view kGuestForceTcg = "DCFS_FORCE_TCG";
 // The initramfs every script-driven trace test shares: what it packs is not
 // a test's own.
 constexpr std::string_view kTracedBaseInitramfs =
@@ -28,7 +28,7 @@ constexpr std::string_view kTracedBaseInitramfs =
 // exports DCFS_ACCEL from dcfs_accel= on the kernel command line), and what
 // the guest sees of
 // the hypervisor. A line reads a switch when it holds all the words of one.
-struct Switch {
+struct GuestSwitch {
   std::string_view name;
   std::vector<std::string_view> words;
   // If not empty, a line must also match this regular expression.
@@ -36,9 +36,9 @@ struct Switch {
 };
 
 // Every switch the accelerator reads are made of.
-const std::vector<Switch> &Switches();
+const std::vector<GuestSwitch> &GuestSwitches();
 
-struct Rule {
+struct GuestRule {
   std::string kind;
   std::string generator;
   std::string location;
@@ -59,66 +59,66 @@ struct Rule {
 };
 
 // The rules of the XML a genquery of the test graph prints, by label.
-std::map<std::string, Rule> ReadGraph(const std::string &xml);
+std::map<std::string, GuestRule> ReadGuestGraph(const std::string &xml);
 
 // The file a label names, under the repository root.
-std::filesystem::path PathOf(const std::string &label,
-                             const std::filesystem::path &root);
+std::filesystem::path GuestPathOf(const std::string &label,
+                                  const std::filesystem::path &root);
 
 // The labels of the sources of one guest test: a qemu_cc_test's binary and
 // the repository libraries it links, a qemu_test's guest script and the files
 // it sources. A file a script sources that is in none of the places the guest
 // finds it is dropped (by the callers that pass no `problems`:
 // guest_script_closure_test) or, with `problems`, added to it as a line.
-std::vector<std::string> OwnFiles(const std::string &label,
-                                  const std::map<std::string, Rule> &rules,
-                                  const std::filesystem::path &root,
-                                  std::vector<std::string> *problems = nullptr);
+std::vector<std::string> GuestOwnFiles(
+    const std::string &label, const std::map<std::string, GuestRule> &rules,
+    const std::filesystem::path &root,
+    std::vector<std::string> *problems = nullptr);
 
 // The own files of a guest test that are files of the tree (a label that is a
 // rule is generated: not one), each as its label. One that is not under the
 // root, and a sourced file that is not, add a line to problems: a check never
 // skips a file it cannot read.
-std::vector<std::string> ExistingOwnFiles(
-    const std::string &label, const std::map<std::string, Rule> &rules,
+std::vector<std::string> ExistingGuestOwnFiles(
+    const std::string &label, const std::map<std::string, GuestRule> &rules,
     const std::filesystem::path &root, std::vector<std::string> *problems);
 
 // "file:line: reads SWITCH" for each code line of the file that reads one of
 // the switches; a comment is not a read.
-std::vector<std::string> Reads(const std::filesystem::path &path,
-                               const std::filesystem::path &root,
-                               const std::vector<Switch> &switches);
+std::vector<std::string> GuestReads(const std::filesystem::path &path,
+                                    const std::filesystem::path &root,
+                                    const std::vector<GuestSwitch> &switches);
 
 // Whether the rule boots QEMU through run-qemu.sh: a qemu_test's _host_sh_test
 // (test/qemu/host_sh.bzl), or formal/trace.bzl's _tla_trace_test, which builds
 // its arguments in its implementation. The host-only tests of the runner (a
 // fake qemu) are the first kind too.
-bool RunsQemu(const Rule &rule);
+bool RunsQemu(const GuestRule &rule);
 
 // The genrule that makes the initramfs of a guest test, or null: for a
 // qemu_cc_test the `<name>_initramfs` beside it, for a _tla_trace_test the
 // genrule whose output is its `initramfs` label, or the genrule it names.
-const Rule *InitramfsOf(const std::string &label,
-                        const std::map<std::string, Rule> &rules);
+const GuestRule *GuestInitramfsOf(
+    const std::string &label, const std::map<std::string, GuestRule> &rules);
 
 // A guest test: a rule that boots QEMU with a modules bundle (the host-only
 // tests of the runner use a fake qemu and have none).
-bool IsGuestTest(const Rule &rule);
+bool IsGuestTest(const GuestRule &rule);
 
 // The name of the modules bundle of a guest test (modules_<name>.cpio.gz): in
 // the `modules` attribute of a _tla_trace_test, in the arguments of a
 // qemu_test. Empty for a guest test that names none.
-std::optional<std::string> ModulesBundle(const Rule &rule);
+std::optional<std::string> GuestModulesBundle(const GuestRule &rule);
 
 // The guest's CPUs, from the cpu:N tag qemu_test sets; 1 without one.
-int Cpus(const Rule &rule);
+int GuestCpus(const GuestRule &rule);
 
-// What the own files of a guest test read of the accelerator, as Reads
+// What the own files of a guest test read of the accelerator, as GuestReads
 // returns it. A file that does not exist adds a line to problems.
 std::vector<std::string> AcceleratorReads(
-    const std::string &label, const std::map<std::string, Rule> &rules,
+    const std::string &label, const std::map<std::string, GuestRule> &rules,
     const std::filesystem::path &root, std::vector<std::string> *problems);
 
-}  // namespace guest_graph
+}  // namespace dcfs
 
 #endif  // TOOLS_GUEST_TEST_GRAPH_H_

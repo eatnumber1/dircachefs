@@ -148,7 +148,7 @@ std::optional<Entry> NeedsEntry(std::string_view text) {
   if (fields.size() < kLabelAndNeed) return std::nullopt;
   std::string_view label = absl::StripAsciiWhitespace(fields[0]);
   std::string need(absl::StripAsciiWhitespace(fields[1]));
-  if (test_needs::IsDerivedBothWays(need) || need == "cpus_faster") {
+  if (IsDerivedBothWays(need) || need == "cpus_faster") {
     return std::nullopt;
   }
   return Entry{.key = absl::StrCat(label, " | ", need)};

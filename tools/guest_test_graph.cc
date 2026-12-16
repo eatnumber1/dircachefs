@@ -22,12 +22,12 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 
-namespace guest_graph {
+namespace dcfs {
 
 namespace fs = std::filesystem;
 
-const std::vector<Switch> &Switches() {
-  static const auto *const kSwitches = new std::vector<Switch>{
+const std::vector<GuestSwitch> &GuestSwitches() {
+  static const auto *const kSwitches = new std::vector<GuestSwitch>{
       {.name = "DCFS_FORCE_TCG", .words = {"DCFS_FORCE_TCG"}},
       {.name = "DCFS_ACCEL", .words = {"DCFS_ACCEL"}},
       {.name = "dcfs_accel= on the kernel command line",
@@ -66,7 +66,7 @@ namespace {
 
 // The list of a rule that the XML list `name` fills, or null for a list the
 // graph does not keep.
-std::vector<std::string> *ListNamed(Rule *rule, std::string_view name) {
+std::vector<std::string> *ListNamed(GuestRule *rule, std::string_view name) {
   if (name == "srcs") return &rule->srcs;
   if (name == "hdrs") return &rule->hdrs;
   if (name == "deps") return &rule->deps;
@@ -92,14 +92,14 @@ class GraphReader {
     }
   }
 
-  std::map<std::string, Rule> Take() { return std::move(rules_); }
+  std::map<std::string, GuestRule> Take() { return std::move(rules_); }
 
  private:
   void StartRule(std::string_view line) {
     // The same rule in two graphs (their deps overlap) is read once.
     std::string name = Attribute(line, " name");
     if (rules_.contains(name)) {
-      duplicate_ = Rule();
+      duplicate_ = GuestRule();
       rule_ = &duplicate_;
       return;
     }
@@ -174,9 +174,9 @@ class GraphReader {
     }
   }
 
-  std::map<std::string, Rule> rules_;
-  Rule *rule_ = nullptr;
-  Rule duplicate_;
+  std::map<std::string, GuestRule> rules_;
+  GuestRule *rule_ = nullptr;
+  GuestRule duplicate_;
   std::string list_;
   bool in_env_ = false;
   bool key_next_ = false;
@@ -184,7 +184,7 @@ class GraphReader {
 
 }  // namespace
 
-std::map<std::string, Rule> ReadGraph(const std::string &xml) {
+std::map<std::string, GuestRule> ReadGuestGraph(const std::string &xml) {
   GraphReader reader;
   for (std::string_view raw : absl::StrSplit(xml, '\n')) {
     reader.Read(absl::StripAsciiWhitespace(raw));
@@ -209,7 +209,7 @@ bool DefinesSwitch(const std::string &label) {
 
 }  // namespace
 
-fs::path PathOf(const std::string &label, const fs::path &root) {
+fs::path GuestPathOf(const std::string &label, const fs::path &root) {
   size_t colon = label.find(':');
   return root / label.substr(2, colon - 2) / label.substr(colon + 1);
 }
@@ -239,8 +239,8 @@ namespace {
 // comprehension has a binary whose generator is named for the binary, so the
 // binary named for the test counts too.
 std::vector<std::string> BinariesBeside(
-    const std::string &label, const Rule &test,
-    const std::map<std::string, Rule> &rules) {
+    const std::string &label, const GuestRule &test,
+    const std::map<std::string, GuestRule> &rules) {
   std::string package = label.substr(0, label.find(':') + 1);
   std::vector<std::string> binaries;
   for (const auto &[other, rule] : rules) {
@@ -258,10 +258,10 @@ std::vector<std::string> BinariesBeside(
 // initramfs genrule packs are its own when the genrule is its alone (it makes
 // the initramfs file), not when it is the shared initramfs_traced.
 std::vector<std::string> TracedBinaries(
-    const std::string &label, const Rule &test,
-    const std::map<std::string, Rule> &rules) {
+    const std::string &label, const GuestRule &test,
+    const std::map<std::string, GuestRule> &rules) {
   std::vector<std::string> binaries;
-  const Rule *initramfs = InitramfsOf(label, rules);
+  const GuestRule *initramfs = GuestInitramfsOf(label, rules);
   if (initramfs == nullptr ||
       !absl::c_linear_search(initramfs->outs, test.initramfs)) {
     return binaries;
@@ -281,7 +281,7 @@ std::vector<std::string> TracedBinaries(
 
 // The sources and headers of the rule that are files of the repository, and
 // not the files that define a switch.
-void AddOwnFiles(const Rule &rule, std::vector<std::string> *files) {
+void AddOwnFiles(const GuestRule &rule, std::vector<std::string> *files) {
   for (const auto *list : {&rule.srcs, &rule.hdrs}) {
     for (const std::string &file : *list) {
       if (absl::StartsWith(file, "//") && !DefinesSwitch(file)) {
@@ -293,9 +293,9 @@ void AddOwnFiles(const Rule &rule, std::vector<std::string> *files) {
 
 // The sources and headers of the rules `pending` names and of the repository
 // libraries they link, each rule once; `seen` holds the rules it reached.
-std::vector<std::string> LinkedFiles(const std::map<std::string, Rule> &rules,
-                                     std::vector<std::string> pending,
-                                     std::set<std::string> *seen) {
+std::vector<std::string> LinkedFiles(
+    const std::map<std::string, GuestRule> &rules,
+    std::vector<std::string> pending, std::set<std::string> *seen) {
   std::vector<std::string> files;
   while (!pending.empty()) {
     std::string rule_label = pending.back();
@@ -303,7 +303,7 @@ std::vector<std::string> LinkedFiles(const std::map<std::string, Rule> &rules,
     if (!seen->insert(rule_label).second || !rules.contains(rule_label)) {
       continue;
     }
-    const Rule &rule = rules.at(rule_label);
+    const GuestRule &rule = rules.at(rule_label);
     AddOwnFiles(rule, &files);
     for (const std::string &dep : rule.deps) {
       if (absl::StartsWith(dep, "//")) pending.push_back(dep);
@@ -327,7 +327,7 @@ bool FollowSourced(const std::string &file, const std::string &name,
        {absl::StrCat("//test/qemu:guest/", name), beside}) {
     if (DefinesSwitch(candidate)) {
       found = true;
-    } else if (fs::exists(PathOf(candidate, root))) {
+    } else if (fs::exists(GuestPathOf(candidate, root))) {
       found = true;
       pending->push_back(candidate);
     }
@@ -349,7 +349,8 @@ std::vector<std::string> SourcedNames(const fs::path &script) {
 
 // A qemu_test's: its guest script and the files in its `data` that the script
 // sources, as far as they go.
-std::vector<std::string> ScriptFiles(const std::string &label, const Rule &test,
+std::vector<std::string> ScriptFiles(const std::string &label,
+                                     const GuestRule &test,
                                      const fs::path &root,
                                      std::vector<std::string> *problems) {
   std::vector<std::string> files;
@@ -368,7 +369,7 @@ std::vector<std::string> ScriptFiles(const std::string &label, const Rule &test,
     pending.pop_back();
     if (!seen.insert(file).second) continue;
     files.push_back(file);
-    for (const std::string &name : SourcedNames(PathOf(file, root))) {
+    for (const std::string &name : SourcedNames(GuestPathOf(file, root))) {
       if (!FollowSourced(file, name, root, &pending) && problems != nullptr) {
         problems->push_back(absl::StrCat(label, ": ", file, " sources ", name,
                                          ", which is no file of the tree"));
@@ -384,11 +385,10 @@ std::vector<std::string> ScriptFiles(const std::string &label, const Rule &test,
 // the cc_binary its macro call defines beside it, and the srcs and hdrs of the
 // libraries of the repository it links. A qemu_test's: its guest script and
 // the files in its `data` that the script sources, as far as they go.
-std::vector<std::string> OwnFiles(const std::string &label,
-                                  const std::map<std::string, Rule> &rules,
-                                  const fs::path &root,
-                                  std::vector<std::string> *problems) {
-  const Rule &test = rules.at(label);
+std::vector<std::string> GuestOwnFiles(
+    const std::string &label, const std::map<std::string, GuestRule> &rules,
+    const fs::path &root, std::vector<std::string> *problems) {
+  const GuestRule &test = rules.at(label);
   std::vector<std::string> pending = BinariesBeside(label, test, rules);
   if (test.kind == "_tla_trace_test") {
     for (std::string &binary : TracedBinaries(label, test, rules)) {
@@ -430,7 +430,7 @@ bool IsComment(std::string_view line, bool cxx, bool *in_block) {
   return false;
 }
 
-bool ReadsSwitch(std::string_view line, const Switch &s) {
+bool ReadsSwitch(std::string_view line, const GuestSwitch &s) {
   return absl::c_all_of(
              s.words,
              [&](std::string_view w) { return absl::StrContains(line, w); }) &&
@@ -444,8 +444,8 @@ bool ReadsSwitch(std::string_view line, const Switch &s) {
 // "file:line: reads SWITCH" for each code line of the file that reads one; a
 // comment is not a read. So a line starting with `*` is code in shell (a case
 // pattern) and in C++ (a dereference) alike.
-std::vector<std::string> Reads(const fs::path &path, const fs::path &root,
-                               const std::vector<Switch> &switches) {
+std::vector<std::string> GuestReads(const fs::path &path, const fs::path &root,
+                                    const std::vector<GuestSwitch> &switches) {
   bool cxx = IsCxx(path);
   std::vector<std::string> reads;
   std::ifstream in(path);
@@ -454,7 +454,7 @@ std::vector<std::string> Reads(const fs::path &path, const fs::path &root,
   for (int number = 1; std::getline(in, raw); ++number) {
     std::string_view line = absl::StripLeadingAsciiWhitespace(raw);
     if (IsComment(line, cxx, &in_block)) continue;
-    for (const Switch &s : switches) {
+    for (const GuestSwitch &s : switches) {
       if (ReadsSwitch(line, s)) {
         reads.push_back(absl::StrCat(path.lexically_relative(root).string(),
                                      ":", number, " reads ", s.name));
@@ -464,9 +464,9 @@ std::vector<std::string> Reads(const fs::path &path, const fs::path &root,
   return reads;
 }
 
-const Rule *InitramfsOf(const std::string &label,
-                        const std::map<std::string, Rule> &rules) {
-  const Rule &test = rules.at(label);
+const GuestRule *GuestInitramfsOf(
+    const std::string &label, const std::map<std::string, GuestRule> &rules) {
+  const GuestRule &test = rules.at(label);
   if (test.kind != "_tla_trace_test") {
     auto beside = rules.find(absl::StrCat(label, "_initramfs"));
     return beside == rules.end() ? nullptr : &beside->second;
@@ -481,18 +481,18 @@ const Rule *InitramfsOf(const std::string &label,
   return named == rules.end() ? nullptr : &named->second;
 }
 
-bool RunsQemu(const Rule &rule) {
+bool RunsQemu(const GuestRule &rule) {
   return rule.kind == "_tla_trace_test" ||
          (rule.kind == "_host_sh_test" &&
-          absl::c_linear_search(rule.srcs, kRunner));
+          absl::c_linear_search(rule.srcs, kGuestRunner));
 }
 
-bool IsGuestTest(const Rule &rule) {
+bool IsGuestTest(const GuestRule &rule) {
   return rule.kind == "_tla_trace_test" ||
          (RunsQemu(rule) && absl::c_linear_search(rule.args, "--modules"));
 }
 
-std::optional<std::string> ModulesBundle(const Rule &rule) {
+std::optional<std::string> GuestModulesBundle(const GuestRule &rule) {
   constexpr std::string_view kPrefix = "modules_";
   constexpr std::string_view kSuffix = ".cpio.gz";
   std::vector<std::string> candidates = rule.args;
@@ -509,7 +509,7 @@ std::optional<std::string> ModulesBundle(const Rule &rule) {
   return std::nullopt;
 }
 
-int Cpus(const Rule &rule) {
+int GuestCpus(const GuestRule &rule) {
   for (const std::string &tag : rule.tags) {
     int cpus = 0;
     std::string_view count = tag;
@@ -520,14 +520,14 @@ int Cpus(const Rule &rule) {
   return 1;
 }
 
-std::vector<std::string> ExistingOwnFiles(
-    const std::string &label, const std::map<std::string, Rule> &rules,
+std::vector<std::string> ExistingGuestOwnFiles(
+    const std::string &label, const std::map<std::string, GuestRule> &rules,
     const fs::path &root, std::vector<std::string> *problems) {
   std::vector<std::string> existing;
-  for (const std::string &file : OwnFiles(label, rules, root, problems)) {
+  for (const std::string &file : GuestOwnFiles(label, rules, root, problems)) {
     // A label that is a rule is a generated file: not a source to read.
     if (!absl::StartsWith(file, "//") || rules.contains(file)) continue;
-    if (fs::exists(PathOf(file, root))) {
+    if (fs::exists(GuestPathOf(file, root))) {
       existing.push_back(file);
     } else {
       problems->push_back(
@@ -538,16 +538,17 @@ std::vector<std::string> ExistingOwnFiles(
 }
 
 std::vector<std::string> AcceleratorReads(
-    const std::string &label, const std::map<std::string, Rule> &rules,
+    const std::string &label, const std::map<std::string, GuestRule> &rules,
     const fs::path &root, std::vector<std::string> *problems) {
   std::vector<std::string> reads;
   for (const std::string &file :
-       ExistingOwnFiles(label, rules, root, problems)) {
-    for (std::string &read : Reads(PathOf(file, root), root, Switches())) {
+       ExistingGuestOwnFiles(label, rules, root, problems)) {
+    for (std::string &read :
+         GuestReads(GuestPathOf(file, root), root, GuestSwitches())) {
       reads.push_back(std::move(read));
     }
   }
   return reads;
 }
 
-}  // namespace guest_graph
+}  // namespace dcfs

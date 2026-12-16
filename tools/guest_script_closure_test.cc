@@ -31,8 +31,8 @@
 namespace {
 
 namespace fs = std::filesystem;
-using guest_graph::ReadGraph;
-using guest_graph::Rule;
+using ::dcfs::GuestRule;
+using ::dcfs::ReadGuestGraph;
 
 constexpr std::string_view kGuest = "//test/qemu:guest/";
 constexpr std::string_view kArchive = "//test/qemu:scripts_";
@@ -51,7 +51,7 @@ std::string Slurp(const fs::path &path) {
 }
 
 // The archive a qemu_test boots its scripts from, or "".
-std::string ArchiveOf(const Rule &rule) {
+std::string ArchiveOf(const GuestRule &rule) {
   for (const std::string &data : rule.data) {
     if (absl::StartsWith(data, kArchive) &&
         absl::EndsWith(data, kArchiveSuffix)) {
@@ -79,9 +79,9 @@ class GuestScriptClosure : public ::testing::Test {
   void SetUp() override {
     root_ = fs::path(dcfs::tools::RequiredVariable("TEST_SRCDIR")) /
             dcfs::tools::RequiredVariable("TEST_WORKSPACE");
-    rules_ = ReadGraph(Slurp(dcfs::tools::RequiredVariable("TEST_GRAPH")));
+    rules_ = ReadGuestGraph(Slurp(dcfs::tools::RequiredVariable("TEST_GRAPH")));
     for (const auto &[label, rule] : rules_) {
-      if (rule.kind == "_host_sh_test" && guest_graph::IsGuestTest(rule) &&
+      if (rule.kind == "_host_sh_test" && dcfs::IsGuestTest(rule) &&
           !absl::c_linear_search(rule.args, "--unit")) {
         tests_.push_back(label);
       }
@@ -89,7 +89,7 @@ class GuestScriptClosure : public ::testing::Test {
   }
 
   fs::path root_;
-  std::map<std::string, Rule> rules_;
+  std::map<std::string, GuestRule> rules_;
   std::vector<std::string> tests_;
 };
 
@@ -104,7 +104,7 @@ TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
     }
     std::set<std::string> list = ListOf(archive, root_);
     std::vector<std::string> missing;
-    for (const std::string &own : guest_graph::OwnFiles(label, rules_, root_)) {
+    for (const std::string &own : dcfs::GuestOwnFiles(label, rules_, root_)) {
       if (!absl::StartsWith(own, kGuest) || !absl::EndsWith(own, ".sh")) {
         continue;
       }

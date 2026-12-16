@@ -10,20 +10,20 @@
 #include <string>
 #include <vector>
 
-namespace test_needs {
+namespace dcfs {
 
 // The modules every guest test loads for its filesystems and disks; a row
 // names the modules beyond these.
-const std::set<std::string> &Baseline();
+const std::set<std::string> &NeedBaseline();
 
 // Module names as the bundle a qemu_test loads spells them
 // (modules_<name>_<name>.cpio.gz); names contain underscores.
-const std::vector<std::string> &KnownModules();
+const std::vector<std::string> &NeedKnownModules();
 
 // The needs a row may name. cpus_faster is not a need: it marks a test with
 // two or more CPUs that keeps them because it is faster or behaves differently
 // with one, and needs no real parallelism.
-const std::set<std::string> &Vocabulary();
+const std::set<std::string> &NeedVocabulary();
 
 // Needs the check derives both ways: a row exists exactly when the derivation
 // finds the need (one module_<name> for each module of the bundle beyond the
@@ -31,6 +31,6 @@ const std::set<std::string> &Vocabulary();
 // are hand-listed: a row of one is a person's claim.
 bool IsDerivedBothWays(const std::string &need);
 
-}  // namespace test_needs
+}  // namespace dcfs
 
 #endif  // TOOLS_TEST_NEEDS_VOCABULARY_H_

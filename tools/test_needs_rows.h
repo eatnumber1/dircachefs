@@ -14,9 +14,9 @@
 
 #include "tools/guest_test_graph.h"
 
-namespace test_needs {
+namespace dcfs {
 
-struct Row {
+struct NeedRow {
   int line = 0;
   std::string label;
   std::string need;
@@ -24,20 +24,20 @@ struct Row {
 };
 
 // The rows of the file and a problem for each line that is not one.
-std::vector<Row> ParseRows(const std::string &text,
-                           std::vector<std::string> *problems);
+std::vector<NeedRow> ParseNeedRows(const std::string &text,
+                                   std::vector<std::string> *problems);
 
 // The hash of a test's name that shards the xfstests lists
 // (guest/xfstests.shard.awk): Java's String.hashCode over the bytes.
 uint32_t NameHash(std::string_view name);
 
 // The shard, 1..k, of a test's name when the lists are sharded k ways.
-int ShardOf(std::string_view name, int k);
+int NeedShardOf(std::string_view name, int k);
 
 // A guest kernel, by the label a guest test names it with among its inputs
 // (//test/env:kernel), and the needs it provides (the needs of the files of
 // `need | why` rows that build it, third_party/linux/qemu/provides*.txt).
-struct Kernel {
+struct NeedKernel {
   std::string label;
   std::set<std::string> provides;
 };
@@ -50,9 +50,9 @@ struct Kernel {
 // client) must have a row of it, or it would be listed as fitting any
 // kernel. A test that names two kernels is a problem too, and so is an empty
 // list of kernels: with none, no test could be checked.
-std::vector<std::string> KernelProblems(
-    const std::map<std::string, guest_graph::Rule> &rules,
-    const std::vector<Row> &rows, const std::vector<Kernel> &kernels);
+std::vector<std::string> NeedKernelProblems(
+    const std::map<std::string, GuestRule> &rules,
+    const std::vector<NeedRow> &rows, const std::vector<NeedKernel> &kernels);
 
 // The tests of a family (guest tests on the first kernel whose target name
 // starts with `family`: the kernel facts) that lack a variant they can have.
@@ -61,23 +61,21 @@ std::vector<std::string> KernelProblems(
 // such a kernel provides must have the variant `LABEL_SUFFIX` on it, where
 // SUFFIX is what follows `kernel_` in the kernel's label, so that its facts
 // are pinned on every series; a test with a row the kernel lacks (6.18's
-// fuse_io_uring on 6.12) has none, and KernelProblems refuses one made.
-std::vector<std::string> VariantProblems(
-    const std::map<std::string, guest_graph::Rule> &rules,
-    const std::vector<Row> &rows, const std::vector<Kernel> &kernels,
+// fuse_io_uring on 6.12) has none, and NeedKernelProblems refuses one made.
+std::vector<std::string> NeedVariantProblems(
+    const std::map<std::string, GuestRule> &rules,
+    const std::vector<NeedRow> &rows, const std::vector<NeedKernel> &kernels,
     std::string_view family);
 
 // The guest tests of the graph with no row, or only cpus_faster rows: the
 // ones that can run in any environment, since cpus_faster is not a need.
-std::set<std::string> FitsAsItIs(
-    const std::map<std::string, guest_graph::Rule> &rules,
-    const std::vector<Row> &rows);
+std::set<std::string> FitsAsItIs(const std::map<std::string, GuestRule> &rules,
+                                 const std::vector<NeedRow> &rows);
 
 // The guest tests of the graph with a row of a need other than cpus_faster.
-std::set<std::string> WithNeeds(
-    const std::map<std::string, guest_graph::Rule> &rules,
-    const std::vector<Row> &rows);
+std::set<std::string> WithNeeds(const std::map<std::string, GuestRule> &rules,
+                                const std::vector<NeedRow> &rows);
 
-}  // namespace test_needs
+}  // namespace dcfs
 
 #endif  // TOOLS_TEST_NEEDS_ROWS_H_

@@ -53,13 +53,13 @@ int main(int argc, char **argv) {
   auto manual_graph = Slurp(argv[2]);
   auto needs = Slurp(argv[kNeedsArgument]);
   if (!graph || !manual_graph || !needs) return 1;
-  auto rules = guest_graph::ReadGraph(absl::StrCat(*graph, *manual_graph));
+  auto rules = dcfs::ReadGuestGraph(absl::StrCat(*graph, *manual_graph));
   std::vector<std::string> problems;
-  auto rows = test_needs::ParseRows(*needs, &problems);
+  auto rows = dcfs::ParseNeedRows(*needs, &problems);
   for (const std::string &problem : problems) std::cerr << problem << "\n";
   if (!problems.empty()) return 1;
   std::ofstream out(argv[kOutputArgument]);
-  for (const std::string &label : test_needs::FitsAsItIs(rules, rows)) {
+  for (const std::string &label : dcfs::FitsAsItIs(rules, rows)) {
     out << label << "\n";
   }
   return out ? 0 : 1;

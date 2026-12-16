@@ -31,30 +31,30 @@
 namespace {
 
 namespace fs = std::filesystem;
-using guest_graph::kForceTcg;
-using guest_graph::kRunner;
-using guest_graph::ReadGraph;
-using guest_graph::Rule;
-using guest_graph::Switches;
+using ::dcfs::GuestRule;
+using ::dcfs::GuestSwitches;
+using ::dcfs::kGuestForceTcg;
+using ::dcfs::kGuestRunner;
+using ::dcfs::ReadGuestGraph;
 
 constexpr std::string_view kTag = "no-remote-exec";
 
 // One line for each guest test without the tag whose own files read the
 // accelerator, naming the file and line.
 std::vector<std::string> UntaggedReaders(
-    const std::map<std::string, Rule> &rules,
+    const std::map<std::string, GuestRule> &rules,
     const std::set<std::string> &tagged, const fs::path &root) {
   std::vector<std::string> problems;
   for (const auto &[label, rule] : rules) {
-    if (!guest_graph::RunsQemu(rule)) continue;
+    if (!dcfs::RunsQemu(rule)) continue;
     if (tagged.contains(label) ||
-        rule.env_names.contains(std::string(kForceTcg))) {
+        rule.env_names.contains(std::string(kGuestForceTcg))) {
       // Nothing to read, but the files are still the check's to find.
-      guest_graph::ExistingOwnFiles(label, rules, root, &problems);
+      dcfs::ExistingGuestOwnFiles(label, rules, root, &problems);
       continue;
     }
     for (const std::string &read :
-         guest_graph::AcceleratorReads(label, rules, root, &problems)) {
+         dcfs::AcceleratorReads(label, rules, root, &problems)) {
       problems.push_back(
           absl::StrCat(label, " lacks the tag ", kTag, ": ", read));
     }
@@ -96,7 +96,7 @@ std::string ShTest(const std::string &name,
   return absl::StrCat(
       R"(<rule class="_host_sh_test" location="t:1:1" name=")", Label(name),
       "\">\n", Generated(name), "<list name=\"srcs\">\n<label value=\"",
-      kRunner, "\"/>\n</list>\n", Labels("data", data),
+      kGuestRunner, "\"/>\n</list>\n", Labels("data", data),
       "<list name=\"args\">\n", args, "</list>\n<dict name=\"env\">\n", env,
       "</dict>\n</rule>\n");
 }
@@ -144,7 +144,7 @@ class FixtureTest : public ::testing::Test {
       fs::create_directories(path.parent_path());
       std::ofstream(path) << text;
     }
-    return UntaggedReaders(ReadGraph(xml), tagged, root_);
+    return UntaggedReaders(ReadGuestGraph(xml), tagged, root_);
   }
 
   fs::path root_;
@@ -290,11 +290,13 @@ TEST_F(FixtureTest, ATlaTraceTestReadsThroughItsInitramfsBinary) {
 }
 
 TEST(ReadGraph, ATlaTraceTestIsAUnitGuestOnlyWhereUnitIsTrue) {
-  auto unit = ReadGraph(TraceRule("<boolean name=\"unit\" value=\"true\"/>\n"));
+  auto unit =
+      ReadGuestGraph(TraceRule("<boolean name=\"unit\" value=\"true\"/>\n"));
   EXPECT_TRUE(unit.at(Label("a_test")).unit);
-  auto e2e = ReadGraph(TraceRule("<boolean name=\"unit\" value=\"false\"/>\n"));
+  auto e2e =
+      ReadGuestGraph(TraceRule("<boolean name=\"unit\" value=\"false\"/>\n"));
   EXPECT_FALSE(e2e.at(Label("a_test")).unit);
-  EXPECT_FALSE(ReadGraph(TraceRule("")).at(Label("a_test")).unit);
+  EXPECT_FALSE(ReadGuestGraph(TraceRule("")).at(Label("a_test")).unit);
 }
 
 TEST_F(FixtureTest, ATlaTraceTestDoesNotReadTheBinariesEveryTracedGuestHas) {
@@ -358,7 +360,7 @@ TEST_F(FixtureTest, ASymlinkedFileIsNamedByItsPathUnderTheRoot) {
   std::ofstream(checkout / "a.sh") << "[ -n \"$DCFS_FORCE_TCG\" ]\n";
   fs::remove(root_ / "t" / "a.sh");
   fs::create_symlink(checkout / "a.sh", root_ / "t" / "a.sh");
-  EXPECT_THAT(UntaggedReaders(ReadGraph(ShCase()), {}, root_),
+  EXPECT_THAT(UntaggedReaders(ReadGuestGraph(ShCase()), {}, root_),
               ElementsAre("//t:a_test lacks the tag no-remote-exec: "
                           "t/a.sh:1 reads DCFS_FORCE_TCG"));
 }
@@ -378,7 +380,7 @@ TEST_F(FixtureTest, EachSwitchIsFound) {
       {"cc", "constexpr char kSig[] = \"TCGTCGTCGTCG\";"},
       {"sh", "grep hypervisor /proc/cpuinfo"},
   };
-  EXPECT_EQ(cases.size(), Switches().size());
+  EXPECT_EQ(cases.size(), GuestSwitches().size());
   for (const auto &[kind, text] : cases) {
     SCOPED_TRACE(text);
     std::string file = kind == "sh" ? "a.sh" : "a.cc";
@@ -410,15 +412,15 @@ class RealTreeTest : public ::testing::Test {
     for (std::string_view line : absl::StrSplit(Slurp("TAGGED_TESTS"), '\n')) {
       if (!line.empty()) tagged_.insert(std::string(line));
     }
-    rules_ = ReadGraph(Slurp("TEST_GRAPH"));
+    rules_ = ReadGuestGraph(Slurp("TEST_GRAPH"));
     ASSERT_TRUE(absl::c_any_of(rules_, [](const auto &entry) {
-      return absl::c_linear_search(entry.second.srcs, kRunner);
+      return absl::c_linear_search(entry.second.srcs, kGuestRunner);
     }));
   }
 
   fs::path root_;
   std::set<std::string> tagged_;
-  std::map<std::string, Rule> rules_;
+  std::map<std::string, GuestRule> rules_;
 };
 
 TEST_F(RealTreeTest, EveryTestThatReadsTheAcceleratorIsTagged) {

@@ -16,11 +16,10 @@
 #include "absl/strings/str_split.h"
 #include "tools/guest_test_graph.h"
 
-namespace cache_trust {
+namespace dcfs {
 
 namespace {
 
-using guest_graph::Rule;
 using Key = std::pair<std::string, std::string>;  // tag, label
 
 constexpr std::string_view kAllowlist = "tools/cache_trust_allow.txt";
@@ -52,7 +51,7 @@ struct Line {
 // Whether a rule is handed MODULE.bazel, in its args, its environment or its
 // data: the only way it reaches the workspace through the file's real path.
 // (//:MODULE.bazel.lock is another file and does not count.)
-bool HandedModuleFile(const Rule &rule) {
+bool HandedModuleFile(const GuestRule &rule) {
   auto names_file = [](const std::string &value) {
     size_t at = value.find(kModuleLabel);
     return at != std::string::npos &&
@@ -66,14 +65,14 @@ bool HandedModuleFile(const Rule &rule) {
 
 // Whether the rule has the tag, the pseudo-tag module-file being the hand-over
 // of MODULE.bazel.
-bool CarriesTag(const Rule &rule, std::string_view tag) {
+bool CarriesTag(const GuestRule &rule, std::string_view tag) {
   if (tag == kModuleFile) return HandedModuleFile(rule);
   return absl::c_linear_search(rule.tags, std::string(tag));
 }
 
 // A guest test's no-sandbox is covered by the one guest line.
-bool IsGuestSandbox(const Rule &rule, std::string_view tag) {
-  return tag == kNoSandbox && guest_graph::IsGuestTest(rule);
+bool IsGuestSandbox(const GuestRule &rule, std::string_view tag) {
+  return tag == kNoSandbox && IsGuestTest(rule);
 }
 
 // The lines of the allowlist, and a message for each that is not one.
@@ -127,10 +126,10 @@ void CheckFields(const Line &line,
 
 // Whether the line is still true of the tests: the guest line while a guest
 // test carries no-sandbox, any other while its test carries its tag.
-void CheckStale(const Line &line, const std::map<std::string, Rule> &rules,
+void CheckStale(const Line &line, const std::map<std::string, GuestRule> &rules,
                 bool guest_sandbox, std::vector<std::string> *problems) {
   std::string stale = absl::StrCat(Where(line), " is stale: ");
-  if (line.label == kGuestTests) {
+  if (line.label == kCacheTrustGuestTests) {
     if (line.tag != kNoSandbox || !guest_sandbox) {
       problems->push_back(absl::StrCat(stale, "no guest test carries ",
                                        line.tag, "; delete the line"));
@@ -148,7 +147,7 @@ void CheckStale(const Line &line, const std::map<std::string, Rule> &rules,
   }
 }
 
-void CheckTest(const std::string &label, const Rule &rule,
+void CheckTest(const std::string &label, const GuestRule &rule,
                const std::set<Key> &listed,
                std::vector<std::string> *problems) {
   for (const std::string &tag : rule.tags) {
@@ -175,8 +174,8 @@ void CheckTest(const std::string &label, const Rule &rule,
 
 }  // namespace
 
-std::vector<std::string> Problems(
-    const std::map<std::string, Rule> &rules, std::string_view allowlist,
+std::vector<std::string> CacheTrustProblems(
+    const std::map<std::string, GuestRule> &rules, std::string_view allowlist,
     absl::FunctionRef<bool(const std::string &)> row_exists) {
   std::vector<std::string> problems;
   std::vector<Line> lines = Parse(allowlist, &problems);
@@ -190,11 +189,11 @@ std::vector<std::string> Problems(
     guest_sandbox = guest_sandbox || (CarriesTag(rule, kNoSandbox) &&
                                       IsGuestSandbox(rule, kNoSandbox));
   }
-  if (guest_sandbox &&
-      !listed.contains({std::string(kNoSandbox), std::string(kGuestTests)})) {
+  if (guest_sandbox && !listed.contains({std::string(kNoSandbox),
+                                         std::string(kCacheTrustGuestTests)})) {
     problems.push_back(absl::StrCat(
         "a guest test carries no-sandbox with no line `no-sandbox | ",
-        kGuestTests, " | reason | row` in ", kAllowlist,
+        kCacheTrustGuestTests, " | reason | row` in ", kAllowlist,
         ": add the guest line"));
   }
   for (const Line &line : lines) {
@@ -204,4 +203,4 @@ std::vector<std::string> Problems(
   return problems;
 }
 
-}  // namespace cache_trust
+}  // namespace dcfs

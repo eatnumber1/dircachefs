@@ -51,13 +51,13 @@
 namespace {
 
 namespace fs = std::filesystem;
-using guest_graph::Rule;
-using test_needs::Baseline;
-using test_needs::IsDerivedBothWays;
-using test_needs::KnownModules;
-using test_needs::ParseRows;
-using test_needs::Row;
-using test_needs::Vocabulary;
+using ::dcfs::GuestRule;
+using ::dcfs::IsDerivedBothWays;
+using ::dcfs::NeedBaseline;
+using ::dcfs::NeedKnownModules;
+using ::dcfs::NeedRow;
+using ::dcfs::NeedVocabulary;
+using ::dcfs::ParseNeedRows;
 using ::testing::Contains;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
@@ -69,11 +69,11 @@ using ::testing::SizeIs;
 bool BundleModules(const std::string &bundle, std::set<std::string> *modules) {
   std::string_view rest = bundle;
   while (!rest.empty()) {
-    auto module = absl::c_find_if(KnownModules(), [&](const auto &m) {
+    auto module = absl::c_find_if(NeedKnownModules(), [&](const auto &m) {
       return absl::StartsWith(rest, m) &&
              (rest.size() == m.size() || rest[m.size()] == '_');
     });
-    if (module == KnownModules().end()) return false;
+    if (module == NeedKnownModules().end()) return false;
     modules->insert(*module);
     rest.remove_prefix(std::min(rest.size(), module->size() + 1));
   }
@@ -228,7 +228,7 @@ std::string SlowSetReason(const std::vector<std::string> &slow, int shard,
 // Why an xfstests guest runs the test `id`, or "": the same selection as
 // guest/xfstests.sh makes, from the command line, the lists, the groups the
 // suite gives the test and the hash of the name (guest/xfstests.shard.awk).
-std::string RunsCase(const std::string &label, const Rule &rule,
+std::string RunsCase(const std::string &label, const GuestRule &rule,
                      const fs::path &root, const fs::path &xfstests_tests,
                      std::string_view id, std::vector<std::string> *problems) {
   if (!absl::c_linear_search(rule.args, "xfstests.sh")) return "";
@@ -264,14 +264,14 @@ std::string RunsCase(const std::string &label, const Rule &rule,
     return "";
   }
   if (!absl::c_linear_search(*groups, "auto")) return "";
-  if (test_needs::ShardOf(std::string(id), shards) != shard) return "";
+  if (dcfs::NeedShardOf(std::string(id), shards) != shard) return "";
   return absl::StrCat(id, " is in shard ", shard, " of ", shards);
 }
 
 // The switches whose read shows a need, by need.
 struct SwitchGroup {
   std::string_view need;
-  std::vector<guest_graph::Switch> switches;
+  std::vector<dcfs::GuestSwitch> switches;
 };
 
 const std::vector<SwitchGroup> &SwitchGroups() {
@@ -328,9 +328,9 @@ const std::vector<SwitchGroup> &SwitchGroups() {
 
 // Every switch of every group, in the groups' order: one pass over a file
 // reads them all.
-const std::vector<guest_graph::Switch> &AllSwitches() {
+const std::vector<dcfs::GuestSwitch> &AllSwitches() {
   static const auto *const kAll = [] {
-    auto *all = new std::vector<guest_graph::Switch>();
+    auto *all = new std::vector<dcfs::GuestSwitch>();
     for (const SwitchGroup &group : SwitchGroups()) {
       all->insert(all->end(), group.switches.begin(), group.switches.end());
     }
@@ -342,7 +342,7 @@ const std::vector<guest_graph::Switch> &AllSwitches() {
 // The need that the switch a read names shows, or "".
 std::string NeedOfRead(const std::string &read) {
   for (const SwitchGroup &group : SwitchGroups()) {
-    for (const guest_graph::Switch &s : group.switches) {
+    for (const dcfs::GuestSwitch &s : group.switches) {
       if (absl::EndsWith(read, absl::StrCat(" reads ", s.name))) {
         return std::string(group.need);
       }
@@ -361,13 +361,13 @@ bool IsWrapperFile(const std::string &file) {
 
 // The needs the reads of a test's own files show: kvm for any read of the
 // accelerator, the others by the name of the switch that matched.
-void SourceNeeds(const Rule &rule, const std::vector<std::string> &own,
+void SourceNeeds(const GuestRule &rule, const std::vector<std::string> &own,
                  const fs::path &root,
                  std::map<std::string, std::string> *needs) {
-  if (!rule.env_names.contains(std::string(guest_graph::kForceTcg))) {
+  if (!rule.env_names.contains(std::string(dcfs::kGuestForceTcg))) {
     for (const std::string &file : own) {
-      std::vector<std::string> reads = guest_graph::Reads(
-          guest_graph::PathOf(file, root), root, guest_graph::Switches());
+      std::vector<std::string> reads = dcfs::GuestReads(
+          dcfs::GuestPathOf(file, root), root, dcfs::GuestSwitches());
       if (!reads.empty() && !needs->contains("kvm")) {
         (*needs)["kvm"] = reads.front();
       }
@@ -375,9 +375,9 @@ void SourceNeeds(const Rule &rule, const std::vector<std::string> &own,
   }
   for (const std::string &file : own) {
     if (IsWrapperFile(file)) continue;
-    fs::path path = guest_graph::PathOf(file, root);
+    fs::path path = dcfs::GuestPathOf(file, root);
     for (const std::string &read :
-         guest_graph::Reads(path, root, AllSwitches())) {
+         dcfs::GuestReads(path, root, AllSwitches())) {
       needs->emplace(NeedOfRead(read), read);
     }
   }
@@ -386,12 +386,11 @@ void SourceNeeds(const Rule &rule, const std::vector<std::string> &own,
 // The needs of the attribution tool and its BPF programs, which reach a test
 // through its data or through the initramfs genrule qemu_cc_test makes beside
 // it.
-void AttributionNeeds(const std::string &label, const Rule &rule,
-                      const std::map<std::string, Rule> &rules,
+void AttributionNeeds(const std::string &label, const GuestRule &rule,
+                      const std::map<std::string, GuestRule> &rules,
                       std::map<std::string, std::string> *needs) {
   std::vector<std::string> inputs = rule.inputs;
-  if (const guest_graph::Rule *initramfs =
-          guest_graph::InitramfsOf(label, rules);
+  if (const dcfs::GuestRule *initramfs = dcfs::GuestInitramfsOf(label, rules);
       initramfs != nullptr) {
     inputs.insert(inputs.end(), initramfs->inputs.begin(),
                   initramfs->inputs.end());
@@ -405,11 +404,11 @@ void AttributionNeeds(const std::string &label, const Rule &rule,
 }
 
 // The needs of the kernel modules the test's bundle loads.
-void ModuleNeeds(const std::string &label, const Rule &rule,
+void ModuleNeeds(const std::string &label, const GuestRule &rule,
                  std::vector<std::string> *problems,
                  std::map<std::string, std::string> *needs) {
   std::set<std::string> modules;
-  if (std::optional<std::string> bundle = guest_graph::ModulesBundle(rule);
+  if (std::optional<std::string> bundle = dcfs::GuestModulesBundle(rule);
       !bundle.has_value()) {
     problems->push_back(absl::StrCat(label, " has no modules bundle"));
   } else if (!BundleModules(*bundle, &modules)) {
@@ -419,7 +418,7 @@ void ModuleNeeds(const std::string &label, const Rule &rule,
     modules.clear();
   }
   for (const std::string &module : modules) {
-    if (!Baseline().contains(module)) {
+    if (!NeedBaseline().contains(module)) {
       (*needs)["module_" + module] =
           absl::StrCat("the modules bundle has ", module);
     }
@@ -430,16 +429,16 @@ void ModuleNeeds(const std::string &label, const Rule &rule,
 
 // What the sources of a test show it needs: need -> evidence.
 std::map<std::string, std::string> Derived(
-    const std::string &label, const std::map<std::string, Rule> &rules,
+    const std::string &label, const std::map<std::string, GuestRule> &rules,
     const fs::path &root, const fs::path &xfstests_tests,
     const std::vector<std::string> &thp_cases,
     std::vector<std::string> *problems) {
-  const Rule &rule = rules.at(label);
+  const GuestRule &rule = rules.at(label);
   std::map<std::string, std::string> needs;
   // Every own file is read, here and below; one that is missing is a
   // problem (once), also for a test that forces TCG.
   std::vector<std::string> own =
-      guest_graph::ExistingOwnFiles(label, rules, root, problems);
+      dcfs::ExistingGuestOwnFiles(label, rules, root, problems);
   SourceNeeds(rule, own, root, &needs);
   if (std::string hot_plug =
           RunsCase(label, rule, root, xfstests_tests, kHotPlug, problems);
@@ -469,12 +468,12 @@ std::map<std::string, std::string> Derived(
 
 // The rows of the file by test and need; a row that names no guest test, an
 // unknown need, a row out of order or a repeated one is a problem.
-std::map<std::string, std::map<std::string, const Row *>> DeclaredRows(
-    const std::map<std::string, Rule> &rules, const std::vector<Row> &rows,
-    std::vector<std::string> *problems) {
-  std::map<std::string, std::map<std::string, const Row *>> declared;
+std::map<std::string, std::map<std::string, const NeedRow *>> DeclaredRows(
+    const std::map<std::string, GuestRule> &rules,
+    const std::vector<NeedRow> &rows, std::vector<std::string> *problems) {
+  std::map<std::string, std::map<std::string, const NeedRow *>> declared;
   std::string previous;
-  for (const Row &row : rows) {
+  for (const NeedRow &row : rows) {
     std::string line =
         absl::StrCat(row.label, " | ", row.need, " | ", row.evidence);
     if (!previous.empty() && line < previous) {
@@ -483,12 +482,12 @@ std::map<std::string, std::map<std::string, const Row *>> DeclaredRows(
     }
     previous = line;
     auto rule = rules.find(row.label);
-    if (rule == rules.end() || !guest_graph::IsGuestTest(rule->second)) {
+    if (rule == rules.end() || !dcfs::IsGuestTest(rule->second)) {
       problems->push_back(absl::StrCat("line ", row.line, ": ", row.label,
                                        " is not a guest test (stale row)"));
       continue;
     }
-    if (!Vocabulary().contains(row.need)) {
+    if (!NeedVocabulary().contains(row.need)) {
       problems->push_back(absl::StrCat("line ", row.line, ": ", row.label,
                                        ": unknown need ", row.need));
       continue;
@@ -502,26 +501,26 @@ std::map<std::string, std::map<std::string, const Row *>> DeclaredRows(
 }
 
 // 1 if the test has a row of the need, else 0.
-int HasRow(const std::map<std::string, const Row *> &mine,
+int HasRow(const std::map<std::string, const NeedRow *> &mine,
            const std::string &need) {
   return mine.contains(need) ? 1 : 0;
 }
 
 // The problems of the CPU rows of a test: smp covers second_cpu (parallelism
 // needs the CPU), and a test of 2 or more CPUs declares exactly one of them.
-void CpuRowProblems(const std::string &label, const Rule &rule,
-                    const std::map<std::string, const Row *> &mine,
+void CpuRowProblems(const std::string &label, const GuestRule &rule,
+                    const std::map<std::string, const NeedRow *> &mine,
                     std::vector<std::string> *problems) {
   int accounts = std::min(HasRow(mine, "smp") + HasRow(mine, "second_cpu"), 1) +
                  HasRow(mine, "cpus_faster");
   int any = HasRow(mine, "smp") + HasRow(mine, "cpus_faster") +
             HasRow(mine, "second_cpu");
-  if (guest_graph::Cpus(rule) >= 2 && accounts != 1) {
-    problems->push_back(absl::StrCat(label, " has ", guest_graph::Cpus(rule),
+  if (dcfs::GuestCpus(rule) >= 2 && accounts != 1) {
+    problems->push_back(absl::StrCat(label, " has ", dcfs::GuestCpus(rule),
                                      " CPUs: declare exactly one of smp, ",
                                      "cpus_faster and second_cpu"));
   }
-  if (guest_graph::Cpus(rule) < 2 && any > 0) {
+  if (dcfs::GuestCpus(rule) < 2 && any > 0) {
     problems->push_back(absl::StrCat(label, " has fewer than 2 CPUs: no smp, ",
                                      "cpus_faster or second_cpu row"));
   }
@@ -531,7 +530,7 @@ void CpuRowProblems(const std::string &label, const Rule &rule,
 // without a row, and a row of a need derived both ways that nothing shows.
 void DerivedProblems(const std::string &label,
                      const std::map<std::string, std::string> &derived,
-                     const std::map<std::string, const Row *> &mine,
+                     const std::map<std::string, const NeedRow *> &mine,
                      std::vector<std::string> *problems) {
   for (const auto &[need, evidence] : derived) {
     if (!mine.contains(need)) {
@@ -549,12 +548,12 @@ void DerivedProblems(const std::string &label,
 }
 
 // One line for each way the file and the tree disagree.
-std::vector<std::string> Problems(const std::map<std::string, Rule> &rules,
+std::vector<std::string> Problems(const std::map<std::string, GuestRule> &rules,
                                   const std::string &text, const fs::path &root,
                                   const fs::path &xfstests_tests) {
   std::vector<std::string> problems;
-  std::vector<Row> rows = ParseRows(text, &problems);
-  std::map<std::string, std::map<std::string, const Row *>> declared =
+  std::vector<NeedRow> rows = ParseNeedRows(text, &problems);
+  std::map<std::string, std::map<std::string, const NeedRow *>> declared =
       DeclaredRows(rules, rows, &problems);
   absl::StatusOr<std::vector<std::string>> listed = ThpCases(xfstests_tests);
   if (!listed.ok()) {
@@ -564,8 +563,8 @@ std::vector<std::string> Problems(const std::map<std::string, Rule> &rules,
   std::vector<std::string> thp_cases =
       listed.value_or(std::vector<std::string>());
   for (const auto &[label, rule] : rules) {
-    if (!guest_graph::IsGuestTest(rule)) continue;
-    std::map<std::string, const Row *> none;
+    if (!dcfs::IsGuestTest(rule)) continue;
+    std::map<std::string, const NeedRow *> none;
     auto found = declared.find(label);
     const auto &mine = found == declared.end() ? none : found->second;
     std::map<std::string, std::string> derived =
@@ -761,7 +760,7 @@ std::string Xml(const Guest &guest) {
   }
   absl::StrAppend(&args, "<string value=\"", guest.script, "\"/>\n");
   std::string data =
-      absl::StrCat("<label value=\"", guest_graph::kRunner, "\"/>\n");
+      absl::StrCat("<label value=\"", dcfs::kGuestRunner, "\"/>\n");
   std::string files;
   std::string inputs;
   for (const std::string &file : guest.data) {
@@ -809,7 +808,7 @@ class FixtureTest : public ::testing::Test {
     }
     std::string xml = extra_xml;
     for (const Guest &guest : guests) absl::StrAppend(&xml, Xml(guest));
-    return Problems(guest_graph::ReadGraph(xml), text, root_,
+    return Problems(dcfs::ReadGuestGraph(xml), text, root_,
                     root_ / "xfstests/tests");
   }
 
@@ -1316,7 +1315,7 @@ TEST_F(SecondCpuTest, TheShardOfGeneric650NeedsASecondCpu) {
 
 // Changing the shard count moves the shard of generic/650.
 TEST_F(SecondCpuTest, AnotherShardCountMovesTheRow) {
-  int shard = test_needs::ShardOf("generic/650", kOtherShards);
+  int shard = dcfs::NeedShardOf("generic/650", kOtherShards);
   EXPECT_TRUE(
       Needs(Run(absl::StrCat("xfstests_shard=", shard, " xfstests_shards=7"))));
   EXPECT_FALSE(Needs(Run(absl::StrCat(
@@ -1498,12 +1497,13 @@ TEST_F(FixtureTest, AMalformedRowFails) {
 // evidence have to be said.
 TEST(ParseRowsTest, ARowOfThreeFieldsStillNeedsALabelANeedAndEvidence) {
   std::vector<std::string> problems;
-  EXPECT_THAT(ParseRows("a_test | real_time | e\n//t:a |  | e\n//t:a | r | \n",
-                        &problems),
-              IsEmpty());
+  EXPECT_THAT(
+      ParseNeedRows("a_test | real_time | e\n//t:a |  | e\n//t:a | r | \n",
+                    &problems),
+      IsEmpty());
   EXPECT_THAT(problems, SizeIs(3));
   problems.clear();
-  EXPECT_THAT(ParseRows("//t:a | real_time | e\n", &problems), SizeIs(1));
+  EXPECT_THAT(ParseNeedRows("//t:a | real_time | e\n", &problems), SizeIs(1));
   EXPECT_THAT(problems, IsEmpty());
 }
 
@@ -1536,39 +1536,37 @@ std::string Guests(const std::vector<Guest> &guests) {
 // A guest with no row, one with only a cpus_faster row, one with a need and
 // one with smp: the first two fit as they are.
 TEST(FitTest, TestsWithNoRowOrOnlyCpusFasterFit) {
-  auto rules = guest_graph::ReadGraph(
+  auto rules = dcfs::ReadGuestGraph(
       Guests({Guest{.name = "none"}, Guest{.name = "faster", .cpus = 2},
               Guest{.name = "xfs", .bundle = "ext4_fuse_virtio_blk_xfs"},
               Guest{.name = "parallel", .cpus = 2}}));
   std::vector<std::string> problems;
-  auto rows = ParseRows(
+  auto rows = ParseNeedRows(
       "//t:faster | cpus_faster | measured\n"
       "//t:parallel | smp | races\n"
       "//t:xfs | module_xfs | the bundle has xfs\n",
       &problems);
   ASSERT_THAT(problems, IsEmpty());
-  EXPECT_THAT(test_needs::FitsAsItIs(rules, rows),
+  EXPECT_THAT(dcfs::FitsAsItIs(rules, rows),
               ::testing::ElementsAre("//t:faster", "//t:none"));
-  EXPECT_THAT(test_needs::WithNeeds(rules, rows),
+  EXPECT_THAT(dcfs::WithNeeds(rules, rows),
               ::testing::ElementsAre("//t:parallel", "//t:xfs"));
 }
 
 // A test with cpus_faster and a need has a need.
 TEST(FitTest, ACpusFasterTestWithAnotherRowHasNeeds) {
-  auto rules =
-      guest_graph::ReadGraph(Guests({Guest{.name = "both", .cpus = 2}}));
+  auto rules = dcfs::ReadGuestGraph(Guests({Guest{.name = "both", .cpus = 2}}));
   std::vector<std::string> problems;
-  auto rows = ParseRows(
+  auto rows = ParseNeedRows(
       "//t:both | cpus_faster | measured\n//t:both | kvm | reads /dev/kvm\n",
       &problems);
-  EXPECT_THAT(test_needs::FitsAsItIs(rules, rows), IsEmpty());
-  EXPECT_THAT(test_needs::WithNeeds(rules, rows),
-              ::testing::ElementsAre("//t:both"));
+  EXPECT_THAT(dcfs::FitsAsItIs(rules, rows), IsEmpty());
+  EXPECT_THAT(dcfs::WithNeeds(rules, rows), ::testing::ElementsAre("//t:both"));
 }
 
 // The kernels of the real tree, by the names the tests below use: the default
 // one provides NFS, the other does not and provides no_nfs_client.
-std::vector<test_needs::Kernel> TwoKernels() {
+std::vector<dcfs::NeedKernel> TwoKernels() {
   return {{.label = "//test/env:kernel",
            .provides = {"aio", "module_nfsv4", "nfs_server"}},
           {.label = "//test/env:kernel_no_nfs",
@@ -1577,11 +1575,11 @@ std::vector<test_needs::Kernel> TwoKernels() {
 
 std::vector<std::string> KernelProblemsOf(const std::vector<Guest> &guests,
                                           const std::string &rows_text) {
-  auto rules = guest_graph::ReadGraph(Guests(guests));
+  auto rules = dcfs::ReadGuestGraph(Guests(guests));
   std::vector<std::string> problems;
-  auto rows = ParseRows(rows_text, &problems);
+  auto rows = ParseNeedRows(rows_text, &problems);
   EXPECT_THAT(problems, IsEmpty());
-  return test_needs::KernelProblems(rules, rows, TwoKernels());
+  return dcfs::NeedKernelProblems(rules, rows, TwoKernels());
 }
 
 // A test that names the kernel with no NFS and declares the need that kernel
@@ -1638,14 +1636,14 @@ TEST(KernelTest, ATestThatNamesTwoKernelsIsAProblem) {
 
 // With no kernel, nothing is checked: that is a problem, not a pass.
 TEST(KernelTest, NoKernelIsAProblem) {
-  auto rules = guest_graph::ReadGraph(Guests({Guest{.name = "plain"}}));
-  EXPECT_THAT(test_needs::KernelProblems(rules, {}, {}),
+  auto rules = dcfs::ReadGuestGraph(Guests({Guest{.name = "plain"}}));
+  EXPECT_THAT(dcfs::NeedKernelProblems(rules, {}, {}),
               ElementsAre("no kernel to check the guest tests against"));
 }
 
 // The kernels as the variants' tests see them: the default, an older series
 // that lacks one need of it, and the one with no NFS client.
-std::vector<test_needs::Kernel> ThreeKernels() {
+std::vector<dcfs::NeedKernel> ThreeKernels() {
   return {{.label = "//test/env:kernel", .provides = {"aio", "newer", "nfs"}},
           {.label = "//test/env:kernel_older", .provides = {"aio", "nfs"}},
           {.label = "//test/env:kernel_no_nfs",
@@ -1654,19 +1652,19 @@ std::vector<test_needs::Kernel> ThreeKernels() {
 
 std::vector<std::string> VariantProblemsOf(const std::vector<Guest> &guests,
                                            const std::string &rows_text) {
-  auto rules = guest_graph::ReadGraph(Guests(guests));
+  auto rules = dcfs::ReadGuestGraph(Guests(guests));
   std::vector<std::string> problems;
-  auto rows = ParseRows(rows_text, &problems);
+  auto rows = ParseNeedRows(rows_text, &problems);
   EXPECT_THAT(problems, IsEmpty());
-  return test_needs::VariantProblems(rules, rows, ThreeKernels(), "facts_");
+  return dcfs::NeedVariantProblems(rules, rows, ThreeKernels(), "facts_");
 }
 
 const char kOlder[] = "//test/env:kernel_older";
 
 // With no kernel, no variant is checked: that is a problem, not a pass.
 TEST(VariantTest, NoKernelIsAProblem) {
-  auto rules = guest_graph::ReadGraph(Guests({Guest{.name = "facts_a"}}));
-  EXPECT_THAT(test_needs::VariantProblems(rules, {}, {}, "facts_"),
+  auto rules = dcfs::ReadGuestGraph(Guests({Guest{.name = "facts_a"}}));
+  EXPECT_THAT(dcfs::NeedVariantProblems(rules, {}, {}, "facts_"),
               ElementsAre("no kernel to check the variants against"));
 }
 
@@ -1749,11 +1747,11 @@ TEST(VariantTest, OnlyTheFamilyAndOnlySeriesKernelsHaveVariants) {
 
 // A rule that is not a guest test is in neither set.
 TEST(FitTest, ARuleThatIsNotAGuestTestIsInNeitherSet) {
-  auto rules = guest_graph::ReadGraph(
+  auto rules = dcfs::ReadGuestGraph(
       "<rule class=\"cc_test\" location=\"t:1:1\" name=\"//t:unit\">"
       "</rule>\n");
-  EXPECT_THAT(test_needs::FitsAsItIs(rules, {}), IsEmpty());
-  EXPECT_THAT(test_needs::WithNeeds(rules, {}), IsEmpty());
+  EXPECT_THAT(dcfs::FitsAsItIs(rules, {}), IsEmpty());
+  EXPECT_THAT(dcfs::WithNeeds(rules, {}), IsEmpty());
 }
 
 const std::set<std::string> kSmallNeeds = {"kvm", "module_xfs"};
@@ -1790,16 +1788,16 @@ TEST(KernelConfigTest, ATableThatDoesNotParseIsAProblem) {
 // which is no need, second_cpu is one.
 TEST(FitTest, ATestThatNeedsASecondCpuDoesNotFit) {
   auto rules =
-      guest_graph::ReadGraph(Guests({Guest{.name = "second", .cpus = 2},
-                                     Guest{.name = "faster", .cpus = 2}}));
+      dcfs::ReadGuestGraph(Guests({Guest{.name = "second", .cpus = 2},
+                                   Guest{.name = "faster", .cpus = 2}}));
   std::vector<std::string> problems;
-  auto rows = ParseRows(
+  auto rows = ParseNeedRows(
       "//t:faster | cpus_faster | x\n"
       "//t:second | second_cpu | y\n",
       &problems);
-  EXPECT_THAT(test_needs::FitsAsItIs(rules, rows),
+  EXPECT_THAT(dcfs::FitsAsItIs(rules, rows),
               ::testing::ElementsAre("//t:faster"));
-  EXPECT_THAT(test_needs::WithNeeds(rules, rows),
+  EXPECT_THAT(dcfs::WithNeeds(rules, rows),
               ::testing::ElementsAre("//t:second"));
 }
 
@@ -1820,7 +1818,7 @@ TEST(ShardTest, TheShardOfAnIdIsTheGuestsAwk) {
        {"generic/650", "generic/001", "generic/476", "generic/999", "xfs/123",
         "btrfs/007", "generic/1"}) {
     for (int k : {1, 7, 20, 21}) {
-      int n = test_needs::ShardOf(id, k);
+      int n = dcfs::NeedShardOf(id, k);
       ASSERT_GE(n, 1);
       ASSERT_LE(n, k);
       std::ofstream(dir / "ids") << id << "\n";
@@ -1961,12 +1959,12 @@ class RealTreeTest : public ::testing::Test {
         dcfs::tools::TestVariable("TREE_ANCHOR");
     if (!anchor.has_value()) FAIL() << "TREE_ANCHOR is not set";
     root_ = fs::absolute(*anchor).parent_path();
-    rules_ = guest_graph::ReadGraph(
+    rules_ = dcfs::ReadGuestGraph(
         absl::StrCat(Slurp("TEST_GRAPH"), Slurp("MANUAL_TEST_GRAPH")));
   }
 
   fs::path root_;
-  std::map<std::string, Rule> rules_;
+  std::map<std::string, GuestRule> rules_;
 };
 
 TEST_F(RealTreeTest, TheNeedsFileMatchesTheTree) {
@@ -1993,8 +1991,8 @@ std::set<std::string> ProvidedBy(std::string_view file) {
 // The kernels of the real tree, the default first: //test/env/kernel.bzl's
 // list, which tools/BUILD.bazel passes as `label=file` words, so that every
 // kernel is paired with its file of needs by the one list.
-std::vector<test_needs::Kernel> RealKernels() {
-  std::vector<test_needs::Kernel> kernels;
+std::vector<dcfs::NeedKernel> RealKernels() {
+  std::vector<dcfs::NeedKernel> kernels;
   std::optional<std::string> list = dcfs::tools::TestVariable("KERNELS");
   EXPECT_TRUE(list.has_value());
   for (std::string_view word : absl::StrSplit(list.value_or(""), ' ')) {
@@ -2025,11 +2023,11 @@ TEST_F(RealTreeTest, TheKernelAliasesComeFromTheOneList) {
 
 // Every kernel has its needs file, and the default is the first.
 TEST_F(RealTreeTest, EveryKernelOfTheListHasItsNeeds) {
-  std::vector<test_needs::Kernel> kernels = RealKernels();
+  std::vector<dcfs::NeedKernel> kernels = RealKernels();
   ASSERT_GE(kernels.size(), 3u);
   EXPECT_EQ(kernels.front().label, "//test/env:kernel");
   std::vector<std::string> labels;
-  for (const test_needs::Kernel &kernel : kernels) {
+  for (const dcfs::NeedKernel &kernel : kernels) {
     EXPECT_FALSE(kernel.provides.empty()) << kernel.label;
     labels.push_back(kernel.label);
   }
@@ -2042,10 +2040,11 @@ TEST_F(RealTreeTest, EveryKernelOfTheListHasItsNeeds) {
 // every series kernel that provides its needs (kernel_facts_test.bzl).
 TEST_F(RealTreeTest, EveryKernelFactsTestHasAVariantOnEverySeriesItCanRunOn) {
   std::vector<std::string> problems;
-  std::vector<test_needs::Row> rows = ParseRows(Slurp("TEST_NEEDS"), &problems);
+  std::vector<dcfs::NeedRow> rows =
+      ParseNeedRows(Slurp("TEST_NEEDS"), &problems);
   ASSERT_THAT(problems, IsEmpty());
   EXPECT_THAT(
-      test_needs::VariantProblems(rules_, rows, RealKernels(), "kernel_facts_"),
+      dcfs::NeedVariantProblems(rules_, rows, RealKernels(), "kernel_facts_"),
       IsEmpty());
   EXPECT_TRUE(rules_.contains("//test/qemu:kernel_facts_test_ext4_6_12"));
   EXPECT_TRUE(rules_.contains("//test/qemu:kernel_facts_test_ext4_latest"));
@@ -2056,10 +2055,10 @@ TEST_F(RealTreeTest, EveryKernelFactsTestHasAVariantOnEverySeriesItCanRunOn) {
 // it runs, and a test on the kernel with no NFS has the row that says so.
 TEST_F(RealTreeTest, EveryGuestTestRunsOnAKernelThatProvidesItsNeeds) {
   std::vector<std::string> problems;
-  std::vector<test_needs::Row> rows = ParseRows(Slurp("TEST_NEEDS"), &problems);
+  std::vector<dcfs::NeedRow> rows =
+      ParseNeedRows(Slurp("TEST_NEEDS"), &problems);
   ASSERT_THAT(problems, IsEmpty());
-  EXPECT_THAT(test_needs::KernelProblems(rules_, rows, RealKernels()),
-              IsEmpty());
+  EXPECT_THAT(dcfs::NeedKernelProblems(rules_, rows, RealKernels()), IsEmpty());
   // The test the kernel with no NFS is for is on it, and declares why.
   EXPECT_THAT(rules_.at("//tools:nfs_stock_trace_no_client_test").inputs,
               Contains("//test/env:kernel_no_nfs"));
@@ -2069,7 +2068,7 @@ TEST_F(RealTreeTest, TheTlaTraceTestsAreGuestTests) {
   for (std::string label :
        {"//dcfs:dir_cache_fs_trace_a_test", "//test/qemu:trace_create_test"}) {
     ASSERT_TRUE(rules_.contains(label)) << label;
-    EXPECT_TRUE(guest_graph::IsGuestTest(rules_.at(label))) << label;
+    EXPECT_TRUE(dcfs::IsGuestTest(rules_.at(label))) << label;
   }
 }
 
@@ -2107,8 +2106,7 @@ TEST_F(RealTreeTest, EveryE2eGuestOfTestQemuIsInTheGuestMarginTable) {
   ASSERT_GT(table.size(), 100u);
   int guests = 0;
   for (const auto &[label, rule] : rules_) {
-    if (!absl::StartsWith(label, "//test/qemu:") ||
-        !guest_graph::IsGuestTest(rule) ||
+    if (!absl::StartsWith(label, "//test/qemu:") || !dcfs::IsGuestTest(rule) ||
         !absl::c_linear_search(rule.tags, "e2e")) {
       continue;
     }
@@ -2131,7 +2129,7 @@ TEST_F(RealTreeTest, TheManualGuestTestsAreInTheGraph) {
         "//test/qemu:xfstests_slow_1_test_ext4",
         "//test/qemu:memory_selection_test_unit_fixture_test"}) {
     ASSERT_TRUE(rules_.contains(label)) << label;
-    EXPECT_TRUE(guest_graph::IsGuestTest(rules_.at(label))) << label;
+    EXPECT_TRUE(dcfs::IsGuestTest(rules_.at(label))) << label;
   }
 }
 
@@ -2139,10 +2137,10 @@ TEST_F(RealTreeTest, TheManualGuestTestsAreInTheGraph) {
 // its initramfs and its guest script.
 TEST_F(RealTreeTest, TheOwnFilesOfTheTlaTraceTestsAreRead) {
   EXPECT_THAT(
-      guest_graph::OwnFiles("//dcfs:dir_cache_fs_trace_a_test", rules_, root_),
+      dcfs::GuestOwnFiles("//dcfs:dir_cache_fs_trace_a_test", rules_, root_),
       ::testing::Contains("//dcfs:dir_cache_fs_test.cc"));
   EXPECT_THAT(
-      guest_graph::OwnFiles("//test/qemu:trace_create_test", rules_, root_),
+      dcfs::GuestOwnFiles("//test/qemu:trace_create_test", rules_, root_),
       ::testing::Contains("//test/qemu:guest/create.sh"));
 }
 
@@ -2150,16 +2148,16 @@ TEST_F(RealTreeTest, TheOwnFilesOfTheTlaTraceTestsAreRead) {
 TEST_F(RealTreeTest, TheKernelConfigTableCoversTheNeeds) {
   std::vector<std::string> problems;
   std::set<std::string> used;
-  for (const Row &row : ParseRows(Slurp("TEST_NEEDS"), &problems)) {
+  for (const NeedRow &row : ParseNeedRows(Slurp("TEST_NEEDS"), &problems)) {
     used.insert(row.need);
   }
   ASSERT_THAT(problems, IsEmpty());
   std::string table = Slurp("NEED_KERNEL_CONFIG");
-  EXPECT_THAT(KernelConfigProblems(table, Vocabulary()), IsEmpty());
+  EXPECT_THAT(KernelConfigProblems(table, NeedVocabulary()), IsEmpty());
   EXPECT_THAT(
       KernelConfigProblems(table, used),
       ::testing::Not(::testing::Contains(::testing::HasSubstr("has no row"))));
-  EXPECT_THAT(Vocabulary(), ::testing::IsSupersetOf(used));
+  EXPECT_THAT(NeedVocabulary(), ::testing::IsSupersetOf(used));
 }
 
 // //tools:guest_tests_without_needs.txt, as the genrule made it, against the
@@ -2168,7 +2166,7 @@ TEST_F(RealTreeTest, TheKernelConfigTableCoversTheNeeds) {
 TEST_F(RealTreeTest, TheGeneratedFitFileHoldsTheGuestTestsWithNoNeeds) {
   std::vector<std::string> problems;
   std::set<std::string> needy;
-  for (const Row &row : ParseRows(Slurp("TEST_NEEDS"), &problems)) {
+  for (const NeedRow &row : ParseNeedRows(Slurp("TEST_NEEDS"), &problems)) {
     if (row.need != "cpus_faster") needy.insert(row.label);
   }
   ASSERT_THAT(problems, IsEmpty());
@@ -2181,11 +2179,11 @@ TEST_F(RealTreeTest, TheGeneratedFitFileHoldsTheGuestTestsWithNoNeeds) {
   std::set<std::string> fit(lines.begin(), lines.end());
   for (const std::string &label : fit) {
     ASSERT_TRUE(rules_.contains(label)) << label << " is not in the graphs";
-    EXPECT_TRUE(guest_graph::IsGuestTest(rules_.at(label))) << label;
+    EXPECT_TRUE(dcfs::IsGuestTest(rules_.at(label))) << label;
     EXPECT_FALSE(needy.contains(label)) << label << " has a need";
   }
   for (const auto &[label, rule] : rules_) {
-    if (guest_graph::IsGuestTest(rule) && !needy.contains(label)) {
+    if (dcfs::IsGuestTest(rule) && !needy.contains(label)) {
       EXPECT_TRUE(fit.contains(label)) << label << " has no need: not listed";
     }
   }
@@ -2264,7 +2262,7 @@ std::map<std::string, std::set<std::string>> OptionsOf(
 // The needs that a kernel option provides are in the vocabulary, with the
 // options their tests rely on.
 TEST_F(RealTreeTest, TheOptionNeedsAreInTheVocabularyAndTheTable) {
-  EXPECT_THAT(Vocabulary(),
+  EXPECT_THAT(NeedVocabulary(),
               ::testing::IsSupersetOf({"unicode", "fscrypt", "quota", "aio",
                                        "fuse_io_uring", "rseq", "compaction"}));
   auto options = OptionsOf(Slurp("NEED_KERNEL_CONFIG"));
@@ -2275,7 +2273,7 @@ TEST_F(RealTreeTest, TheOptionNeedsAreInTheVocabularyAndTheTable) {
                                        "CONFIG_XFS_QUOTA=y"}));
   EXPECT_THAT(options.at("aio"), ElementsAre("CONFIG_AIO=y"));
   EXPECT_THAT(options.at("compaction"), ElementsAre("CONFIG_COMPACTION=y"));
-  EXPECT_THAT(Vocabulary(), ::testing::Contains("thp"));
+  EXPECT_THAT(NeedVocabulary(), ::testing::Contains("thp"));
   EXPECT_THAT(options.at("thp"),
               ElementsAre("CONFIG_HUGETLBFS=y", "CONFIG_TRANSPARENT_HUGEPAGE=y",
                           "CONFIG_TRANSPARENT_HUGEPAGE_MADVISE=y"));
@@ -2304,7 +2302,7 @@ TEST_F(RealTreeTest, TheOptionNeedsAreInTheVocabularyAndTheTable) {
 TEST_F(RealTreeTest, TheTestsOfTheOptionNeedsDeclareThem) {
   std::vector<std::string> problems;
   std::set<std::pair<std::string, std::string>> declared;
-  for (const Row &row : ParseRows(Slurp("TEST_NEEDS"), &problems)) {
+  for (const NeedRow &row : ParseNeedRows(Slurp("TEST_NEEDS"), &problems)) {
     declared.emplace(row.label, row.need);
   }
   for (std::string label :

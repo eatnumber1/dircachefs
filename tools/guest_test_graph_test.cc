@@ -22,9 +22,9 @@
 namespace {
 
 using dcfs::DirFd;
-using guest_graph::OwnFiles;
-using guest_graph::ReadGraph;
-using guest_graph::Rule;
+using ::dcfs::GuestOwnFiles;
+using ::dcfs::GuestRule;
+using ::dcfs::ReadGuestGraph;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -51,7 +51,7 @@ std::string ListXml(const std::string &list, const std::string &tag,
 }
 
 TEST(ReadGraphTest, OnlyAnOutsListTakesOutputs) {
-  std::map<std::string, Rule> rules = ReadGraph(RuleXml(
+  std::map<std::string, GuestRule> rules = ReadGuestGraph(RuleXml(
       "genrule", "//t:g",
       absl::StrCat("<list name=\"outs\">\n<output value=\"//t:a.out\"/>\n",
                    "<label value=\"//t:not_an_output\"/>\n</list>\n",
@@ -94,16 +94,16 @@ std::string TracedGraph(bool with_base) {
 }
 
 TEST(OwnFilesTest, ATracedTestOwnsItsBinariesAndTheirLibrariesNotTheBase) {
-  std::map<std::string, Rule> rules = ReadGraph(TracedGraph(true));
+  std::map<std::string, GuestRule> rules = ReadGuestGraph(TracedGraph(true));
   // The shared hypervisor.h defines a switch and gen.cc is no file of the
   // repository: neither is a file of the test; a dep is read once.
-  EXPECT_THAT(OwnFiles("//t:trace", rules, "/nowhere"),
+  EXPECT_THAT(GuestOwnFiles("//t:trace", rules, "/nowhere"),
               UnorderedElementsAre("//t:bin.cc", "//t:lib.cc"));
 }
 
 TEST(OwnFilesTest, WithNoSharedInitramfsEveryPackedBinaryIsOwn) {
-  std::map<std::string, Rule> rules = ReadGraph(TracedGraph(false));
-  EXPECT_THAT(OwnFiles("//t:trace", rules, "/nowhere"),
+  std::map<std::string, GuestRule> rules = ReadGuestGraph(TracedGraph(false));
+  EXPECT_THAT(GuestOwnFiles("//t:trace", rules, "/nowhere"),
               UnorderedElementsAre("//t:bin.cc", "//t:lib.cc", "//t:base.cc"));
 }
 
@@ -129,41 +129,41 @@ class ScriptTest : public ::testing::Test {
                 absl_testing::IsOk());
     ASSERT_THAT(dcfs::WriteStringToFile(guest_ + "/lib.sh", "echo lib\n"),
                 absl_testing::IsOk());
-    rules_ =
-        ReadGraph(RuleXml("sh_test", "//t:script_test",
-                          "<string name=\"guest_script\" value=\"a.sh\"/>\n"));
+    rules_ = ReadGuestGraph(
+        RuleXml("sh_test", "//t:script_test",
+                "<string name=\"guest_script\" value=\"a.sh\"/>\n"));
   }
 
   void TearDown() override { dcfs::RemoveAll(root_); }
 
   std::string root_;
   std::string guest_;
-  std::map<std::string, Rule> rules_;
+  std::map<std::string, GuestRule> rules_;
 };
 
 TEST_F(ScriptTest, ASourcedFileThatIsNoFileOfTheTreeIsAProblem) {
   std::vector<std::string> problems;
-  EXPECT_THAT(OwnFiles("//t:script_test", rules_, root_, &problems),
+  EXPECT_THAT(GuestOwnFiles("//t:script_test", rules_, root_, &problems),
               UnorderedElementsAre("//test/qemu:guest/a.sh",
                                    "//test/qemu:guest/lib.sh"));
   EXPECT_THAT(problems, ElementsAre(HasSubstr("sources missing.sh")));
 }
 
 TEST_F(ScriptTest, WithNoProblemsListASourcedFileThatIsMissingIsDropped) {
-  EXPECT_THAT(OwnFiles("//t:script_test", rules_, root_),
+  EXPECT_THAT(GuestOwnFiles("//t:script_test", rules_, root_),
               UnorderedElementsAre("//test/qemu:guest/a.sh",
                                    "//test/qemu:guest/lib.sh"));
 }
 
 TEST(CpusTest, TheCountOfTheCpuTagOrOne) {
-  Rule rule;
-  EXPECT_EQ(guest_graph::Cpus(rule), 1);
+  GuestRule rule;
+  EXPECT_EQ(dcfs::GuestCpus(rule), 1);
   rule.tags = {"local", "cpu:many"};
-  EXPECT_EQ(guest_graph::Cpus(rule), 1);
+  EXPECT_EQ(dcfs::GuestCpus(rule), 1);
   rule.tags = {"local", "cpu:many", "cpu:4"};
-  EXPECT_EQ(guest_graph::Cpus(rule), kFourCpus);
+  EXPECT_EQ(dcfs::GuestCpus(rule), kFourCpus);
   rule.tags = {"cpu:3"};
-  EXPECT_EQ(guest_graph::Cpus(rule), kThreeCpus);
+  EXPECT_EQ(dcfs::GuestCpus(rule), kThreeCpus);
 }
 
 }  // namespace

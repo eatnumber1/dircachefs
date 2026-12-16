@@ -73,7 +73,7 @@ std::string Xml(const Spec &test) {
                               test.env_value, "\"/>\n</pair>\n");
   std::string srcs = test.kind == "_host_sh_test"
                          ? absl::StrCat("<list name=\"srcs\">\n<label value=\"",
-                                        guest_graph::kRunner, "\"/>\n</list>\n")
+                                        dcfs::kGuestRunner, "\"/>\n</list>\n")
                          : "";
   return absl::StrCat(
       "<rule class=\"", test.kind, "\" name=\"//t:", test.name, "\">\n",
@@ -98,8 +98,8 @@ std::vector<std::string> Check(const std::vector<Spec> &tests,
   for (const Spec &test : tests) {
     absl::StrAppend(&xml, Xml(test));
   }
-  return cache_trust::Problems(
-      guest_graph::ReadGraph(xml), allowlist,
+  return dcfs::CacheTrustProblems(
+      dcfs::ReadGuestGraph(xml), allowlist,
       [&rows](const std::string &row) { return rows.contains(row); });
 }
 
@@ -275,10 +275,10 @@ TEST(CacheTrustTest, EveryTestOfTheTreeIsTrusted) {
       dcfs::tools::TestVariable("ROW_EXAMPLE");
   if (!followups.has_value()) FAIL() << "ROW_EXAMPLE is not set";
   std::string directory = followups->substr(0, followups->rfind('/') + 1);
-  auto rules = guest_graph::ReadGraph(ReadFile("TEST_GRAPH"));
-  rules.merge(guest_graph::ReadGraph(ReadFile("MANUAL_TEST_GRAPH")));
+  auto rules = dcfs::ReadGuestGraph(ReadFile("TEST_GRAPH"));
+  rules.merge(dcfs::ReadGuestGraph(ReadFile("MANUAL_TEST_GRAPH")));
   ASSERT_THAT(rules.size(), testing::Gt(0u));
-  std::vector<std::string> problems = cache_trust::Problems(
+  std::vector<std::string> problems = dcfs::CacheTrustProblems(
       rules, ReadFile("CACHE_TRUST_ALLOW"),
       [&directory](const std::string &id) {
         return std::ifstream(absl::StrCat(directory, id, ".tsv")).is_open();

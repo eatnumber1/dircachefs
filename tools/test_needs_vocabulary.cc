@@ -8,15 +8,15 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 
-namespace test_needs {
+namespace dcfs {
 
-const std::set<std::string> &Baseline() {
+const std::set<std::string> &NeedBaseline() {
   static const auto *const kModules =
       new std::set<std::string>{"ext4", "fuse", "virtio_blk"};
   return *kModules;
 }
 
-const std::vector<std::string> &KnownModules() {
+const std::vector<std::string> &NeedKnownModules() {
   static const auto *const kModules = new std::vector<std::string>{
       "dm_log_writes", "dm_snapshot", "dm_flakey", "dm_delay", "virtio_scsi",
       "virtio_blk",    "overlay",     "lockd",     "btrfs",    "nfsv3",
@@ -34,7 +34,7 @@ std::string Probes() { return absl::StrCat("k", "probes"); }
 
 }  // namespace
 
-const std::set<std::string> &Vocabulary() {
+const std::set<std::string> &NeedVocabulary() {
   static const auto *const kNeeds = [] {
     auto *needs = new std::set<std::string>{"aio",
                                             "cachestat",
@@ -67,8 +67,8 @@ const std::set<std::string> &Vocabulary() {
                                             "unicode",
                                             "virtio_devices",
                                             "virtio_disk_names"};
-    for (const std::string &module : KnownModules()) {
-      if (!Baseline().contains(module)) needs->insert("module_" + module);
+    for (const std::string &module : NeedKnownModules()) {
+      if (!NeedBaseline().contains(module)) needs->insert("module_" + module);
     }
     return needs;
   }();
@@ -83,4 +83,4 @@ bool IsDerivedBothWays(const std::string &need) {
   return kNeeds->contains(need) || absl::StartsWith(need, "module_");
 }
 
-}  // namespace test_needs
+}  // namespace dcfs

@@ -1891,9 +1891,9 @@ TEST(WeakensLists, ANeedOutsideTheVocabularyIsFlaggedBothWays) {
 }
 
 TEST(WeakensLists, EveryNeedOfTheVocabularyIsDerivedOrFlaggedBothWays) {
-  for (const std::string &need : test_needs::Vocabulary()) {
+  for (const std::string &need : NeedVocabulary()) {
     std::string row = absl::StrCat("//a:t | ", need, " | x\n");
-    bool held = test_needs::IsDerivedBothWays(need) || need == "cpus_faster";
+    bool held = IsDerivedBothWays(need) || need == "cpus_faster";
     SCOPED_TRACE(need);
     EXPECT_EQ(Loosened(kNeeds, "", row).empty(), held);
     EXPECT_EQ(Loosened(kNeeds, row, "").empty(), held);
