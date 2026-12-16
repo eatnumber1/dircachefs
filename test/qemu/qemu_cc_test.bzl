@@ -267,6 +267,10 @@ def qemu_cc_test(
     if refusal:
         fail(refusal)
     bin_name = name + "_bin"
+
+    # //tools:wrap_manifest reads the linked binary of each test that wraps a
+    # symbol (F1546); a package's own `visibility` stays what it gave.
+    kwargs.setdefault("visibility", ["//tools:__pkg__"])
     initramfs_out = name + ".cpio.gz"
 
     cc_binary(

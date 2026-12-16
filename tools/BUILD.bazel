@@ -19,6 +19,7 @@ load(
 load("//tools:style_checks.bzl", "style_findings_here")
 load("//tools:test_roots.bzl", "MANUAL_TEST_ROOTS", "TEST_ROOTS")
 load("//tools:tree_files.bzl", "TREE_BUILD_FILES", "TREE_CPP_FILES")
+load("//tools:wrap_binaries.bzl", "wrap_manifest")
 load("//test/qemu:manual_tests.bzl", "manual_guest_tests_suite")
 load("//tools:tree_files.bzl", "tree_files")
 
@@ -2435,6 +2436,124 @@ genquery(
         "--noimplicit_deps",
     ],
     scope = MANUAL_TEST_ROOTS,
+)
+
+# The linked test binaries that carry a -Wl,--wrap (F1546): the cc rules of
+# the closure of every test, manual ones included, whose linkopts mention
+# "wrap". A --wrap of a symbol that does not exist links and wraps nothing,
+# so wrap_binds_tree_test reads each binary's symbols. The list is kept
+# complete by that test against :wrap_linkopt_rules: a new test with a --wrap
+# fails it until its binary is added here.
+WRAP_BINARIES = [
+    "//dcfs:backing_fault_test_bin",
+    "//dcfs:backing_subvolume_fault_test_bin",
+    "//dcfs:backing_test_bin",
+    "//dcfs:backing_version_gate_test_bin",
+    "//dcfs:clone_source_test_bin",
+    "//dcfs:device_id_fault_test_bin",
+    "//dcfs:dir_cache_fs_crash_during_recovery_test_bin",
+    "//dcfs:dir_cache_fs_fault_create_syscall_before_phase1_test_bin",
+    "//dcfs:dir_cache_fs_fault_interruption_point_ignored_population_test_bin",
+    "//dcfs:dir_cache_fs_fault_interruption_point_ignored_test_bin",
+    "//dcfs:dir_cache_fs_fault_phase3_before_syscall_test_bin",
+    "//dcfs:dir_cache_fs_fault_rename_phase3_before_syscall_test_bin",
+    "//dcfs:dir_cache_fs_fault_sites_test_bin",
+    "//dcfs:dir_cache_fs_fault_skip_mark_unknown_test_bin",
+    "//dcfs:dir_cache_fs_fault_snapshot_after_syncfs_test_bin",
+    "//dcfs:dir_cache_fs_fault_swallow_syscall_error_test_bin",
+    "//dcfs:dir_cache_fs_fault_syscall_before_phase1_test_bin",
+    "//dcfs:dir_cache_fs_interrupt_sweep_test_bin",
+    "//dcfs:dir_cache_fs_poisoned_test_bin",
+    "//dcfs:dir_cache_fs_slope_test_bin",
+    "//dcfs:dir_cache_fs_test_bin",
+    "//dcfs:fsck_test_bin",
+    "//dcfs:fuse_request_test_bin",
+    "//dcfs:main_static_hold",
+    "//dcfs:sqlite_durable_test_bin",
+    "//dcfs:startup_channel_fault_test_bin",
+    "//dcfs:subprocess_test_bin",
+    "//dcfs:syslog_sink_test_bin",
+    "//dcfs:umount_helper_test_bin",
+    "//test/qemu:cthon04_failure_test_bin",
+    "//test/qemu:waitexit_test_bin",
+    "//third_party/pynfs:pynfs_runner_cleanup_test_bin",
+    "//tools:nfs_stock_trace_test_bin",
+]
+
+wrap_manifest(
+    name = "wrap_manifest",
+    testonly = True,
+    binaries = WRAP_BINARIES,
+)
+
+genquery(
+    name = "wrap_linkopt_rules",
+    expression = ("attr(linkopts, 'wrap', filter('^//', " +
+                  "kind('^cc_.* rule', deps(set(%s)))))") % (
+        " ".join(TEST_ROOTS + MANUAL_TEST_ROOTS)
+    ),
+    opts = [
+        "--noimplicit_deps",
+        "--output=label",
+    ],
+    scope = TEST_ROOTS + MANUAL_TEST_ROOTS,
+)
+
+cc_library(
+    name = "wrap_binds",
+    srcs = ["wrap_binds.cc"],
+    hdrs = ["wrap_binds.h"],
+    deps = [
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "wrap_binds_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["wrap_binds_test.cc"],
+    deps = [
+        ":wrap_binds",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# Each --wrap=X of each listed binary has a defined __wrap_X and an X in the
+# binary (the symbols are llvm-nm's of the linked file; the sanitizer configs
+# link dynamically, where a libc X is imported and counts), and the list is
+# every such binary. Binaries are ordinary data, so a remote build serves
+# them like any input.
+cc_test(
+    name = "wrap_binds_tree_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["wrap_binds_tree_test.cc"],
+    data = [
+        ":wrap_linkopt_rules",
+        ":wrap_manifest",
+        "@dcfs_llvm//:bin/llvm-nm",
+        "@dcfs_llvm//:runtime_libs",
+    ],
+    env = {
+        "MANIFEST": "$(rootpath :wrap_manifest)",
+        "NM": "$(rootpath @dcfs_llvm//:bin/llvm-nm)",
+        "QUERIED": "$(rootpath :wrap_linkopt_rules)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":command_runner",
+        ":process_runner",
+        ":test_environment",
+        ":wrap_binds",
+        "//dcfs/testonly:files",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
 )
 
 # The tests tagged no-remote-exec, for no_remote_exec_budgets_test.
