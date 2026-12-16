@@ -9,7 +9,7 @@
 //
 // Anything else is a benchmark run; this binary's own flags (below) are
 // removed before google/benchmark sees the command line (--dcfs_flags=A,B
-// gives the daemons of Setup extra flags, e.g. --v=2 for the request log).
+// gives the daemons of SetupBench extra flags, e.g. --v=2 for the request log).
 //
 // Write and SetidWrite overwrite a MiB of a plain file, and of one with
 // setuid and setgid, which the kernel checks for privileges to remove
@@ -52,7 +52,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 
-namespace dcfs_bench {
+namespace dcfs {
 namespace {
 
 // /proc/sys/vm/drop_caches takes a bit set: 1 frees the page cache, 2 the
@@ -67,7 +67,7 @@ constexpr mode_t kFileMode = 0644;
 constexpr int kDecimalBase = 10;
 // chosen: a prime above the 16 inodes of an ext4 block (see Stride).
 constexpr uint64_t kFirstStride = 97;
-// chosen: one page, far more than kFileBytes.
+// chosen: one page, far more than kBenchFileBytes.
 constexpr size_t kReadBufBytes = 4096;
 // chosen: one getdents64 call's worth of records.
 constexpr size_t kDirentBufBytes = 32768;
@@ -100,7 +100,7 @@ struct Config {
   uint64_t big = 10000;
   uint64_t dirty = 10000;
   bool smoke = false;
-  // Extra flags for the daemons Setup starts (--dcfs_flags=--v=2,...).
+  // Extra flags for the daemons SetupBench starts (--dcfs_flags=--v=2,...).
   std::vector<std::string> dcfs_flags;
 };
 Config cfg;
@@ -111,8 +111,8 @@ struct Target {
   uint64_t entries;
 };
 std::vector<Target> targets;
-std::vector<std::unique_ptr<DcfsProcess>> daemons;
-std::map<std::string, DcfsProcess *> by_name;
+std::vector<std::unique_ptr<BenchDcfsProcess>> bench_daemons;
+std::map<std::string, BenchDcfsProcess *> by_name;
 
 uint64_t Stride(uint64_t n) {
   // Coprime to n, larger than an inode block's worth of entries (a 4 KiB
@@ -123,15 +123,11 @@ uint64_t Stride(uint64_t n) {
   return s;
 }
 
-namespace syscalls = dcfs::syscalls;
-namespace backing = dcfs::backing;
-using dcfs::FileDescriptor;
-
 // Calls `visit(name)` for every entry of the directory `dir_fd` except "."
 // and "..", read with getdents64. Returns false if the directory cannot be
 // read.
 template <typename Visit>
-bool ForEachEntry(const dcfs::FileDescriptor &dir_fd, Visit visit) {
+bool ForEachEntry(const FileDescriptor &dir_fd, Visit visit) {
   std::vector<char> buf(kDirentBufBytes);
   while (true) {
     absl::StatusOr<ssize_t> n =
@@ -151,7 +147,7 @@ bool ForEachEntry(const dcfs::FileDescriptor &dir_fd, Visit visit) {
 
 // The objects at and below directory `dir_fd`, each lstat'ed as nftw's
 // FTW_PHYS walk does; adds them to `walked`.
-void WalkDir(const dcfs::FileDescriptor &dir_fd, uint64_t &walked) {
+void WalkDir(const FileDescriptor &dir_fd, uint64_t &walked) {
   std::vector<std::string> subdirs;
   ForEachEntry(dir_fd, [&](std::string_view name) {
     ++walked;
@@ -171,22 +167,22 @@ void WalkDir(const dcfs::FileDescriptor &dir_fd, uint64_t &walked) {
 uint64_t Walk(const std::string &root) {
   uint64_t walked = 1;  // ROOT itself
   absl::StatusOr<FileDescriptor> dir =
-      backing::Openat(dcfs::DirFd::Cwd(), root, O_RDONLY | O_DIRECTORY);
+      backing::Openat(DirFd::Cwd(), root, O_RDONLY | O_DIRECTORY);
   if (dir.ok()) WalkDir(*dir, walked);
   return walked;
 }
 
 bool StartDcfs(const std::string &name, const std::string &src,
                const std::vector<std::string> &flags, bool fresh_db = true) {
-  auto d = std::make_unique<DcfsProcess>();
+  auto d = std::make_unique<BenchDcfsProcess>();
   std::string mnt = cfg.mnt_dir + "/" + name;
   std::string db = cfg.cache_dir + "/" + name + ".db";
   if (fresh_db) {
     for (const char *suffix : {"", "-wal", "-shm"}) {
-      backing::Unlinkat(dcfs::DirFd::Cwd(), db + suffix, 0).IgnoreError();
+      backing::Unlinkat(DirFd::Cwd(), db + suffix, 0).IgnoreError();
     }
   }
-  backing::Mkdirat(dcfs::DirFd::Cwd(), mnt, kDirMode).IgnoreError();
+  backing::Mkdirat(DirFd::Cwd(), mnt, kDirMode).IgnoreError();
   if (!d->Start(cfg.dcfs, src, db, mnt, flags) ||
       !d->WaitMounted(kMountTimeoutSec)) {
     fprintf(stderr, "dcfs %s did not mount (see /tmp/dcfs-bench.log)\n",
@@ -194,7 +190,7 @@ bool StartDcfs(const std::string &name, const std::string &src,
     return false;
   }
   by_name[name] = d.get();
-  daemons.push_back(std::move(d));
+  bench_daemons.push_back(std::move(d));
   return true;
 }
 
@@ -211,14 +207,14 @@ constexpr std::pair<std::string_view, mode_t> kWriteFiles[] = {
 bool MakeWriteFiles(const std::string &src) {
   for (const auto &[name, mode] : kWriteFiles) {
     absl::StatusOr<FileDescriptor> fd =
-        backing::Openat(dcfs::DirFd::Cwd(), absl::StrCat(src, "/", name),
+        backing::Openat(DirFd::Cwd(), absl::StrCat(src, "/", name),
                         O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
     if (!fd.ok() || !backing::Fchmod(*fd, mode).ok()) return false;
   }
   return true;
 }
 
-bool Setup() {
+bool SetupBench() {
   struct Backing {
     std::string prefix, src;
     uint64_t entries;
@@ -231,7 +227,7 @@ bool Setup() {
   }
   for (const auto &b : backings) {
     uint64_t big = std::min(cfg.big, b.entries);
-    if (!MakeTree(b.src, b.entries, big) || !MakeWriteFiles(b.src)) {
+    if (!MakeBenchTree(b.src, b.entries, big) || !MakeWriteFiles(b.src)) {
       return false;
     }
     syscalls::sync();
@@ -260,9 +256,9 @@ void Cycle(benchmark::State &state, const Target &t, Op op) {
   const uint64_t n = t.entries;
   const uint64_t stride = Stride(n);
   uint64_t i = 0, count = 0;
-  DropCaches(kDropCachesAll);
+  BenchDropCaches(kDropCachesAll);
   for (auto _ : state) {
-    std::string path = t.root + "/" + EntryPath((i * stride) % n);
+    std::string path = t.root + "/" + BenchEntryPath((i * stride) % n);
     if (!op(path)) {
       state.SkipWithError("operation failed on " + path);
       return;
@@ -270,7 +266,7 @@ void Cycle(benchmark::State &state, const Target &t, Op op) {
     ++i;
     if (++count % n == 0) {
       state.PauseTiming();
-      DropCaches(kDropCachesAll);
+      BenchDropCaches(kDropCachesAll);
       state.ResumeTiming();
     }
   }
@@ -278,36 +274,36 @@ void Cycle(benchmark::State &state, const Target &t, Op op) {
 
 void BM_Stat(benchmark::State &state, const Target *t) {
   Cycle(state, *t, [](const std::string &p) {
-    return backing::Fstatat(dcfs::DirFd::Cwd(), p).ok();
+    return backing::Fstatat(DirFd::Cwd(), p).ok();
   });
 }
 
 void BM_OpenClose(benchmark::State &state, const Target *t) {
   Cycle(state, *t, [](const std::string &p) {
-    return backing::Openat(dcfs::DirFd::Cwd(), p, O_RDONLY).ok();
+    return backing::Openat(DirFd::Cwd(), p, O_RDONLY).ok();
   });
 }
 
 void BM_SmallRead(benchmark::State &state, const Target *t) {
   Cycle(state, *t, [](const std::string &p) {
     absl::StatusOr<FileDescriptor> fd =
-        backing::Openat(dcfs::DirFd::Cwd(), p, O_RDONLY);
+        backing::Openat(DirFd::Cwd(), p, O_RDONLY);
     if (!fd.ok()) return false;
     char buf[kReadBufBytes];
     absl::StatusOr<size_t> r = backing::Pread(*fd, buf, sizeof buf, 0);
-    return r.ok() && *r == kFileBytes;
+    return r.ok() && *r == kBenchFileBytes;
   });
 }
 
 // An eight-component path walk, cold in the kernel (and the backing
 // filesystem's) caches each time.
 void BM_Lookup(benchmark::State &state, const Target *t) {
-  std::string p = t->root + "/" + DeepPath();
+  std::string p = t->root + "/" + BenchDeepPath();
   for (auto _ : state) {
     state.PauseTiming();
-    DropCaches(kDropCachesAll);
+    BenchDropCaches(kDropCachesAll);
     state.ResumeTiming();
-    if (!backing::Fstatat(dcfs::DirFd::Cwd(), p).ok()) {
+    if (!backing::Fstatat(DirFd::Cwd(), p).ok()) {
       state.SkipWithError("stat failed");
       return;
     }
@@ -320,10 +316,10 @@ void BM_Readdir(benchmark::State &state, const Target *t) {
   uint64_t seen = 0;
   for (auto _ : state) {
     state.PauseTiming();
-    DropCaches(kDropCachesAll);
+    BenchDropCaches(kDropCachesAll);
     state.ResumeTiming();
     absl::StatusOr<FileDescriptor> d =
-        backing::Openat(dcfs::DirFd::Cwd(), p, O_RDONLY | O_DIRECTORY);
+        backing::Openat(DirFd::Cwd(), p, O_RDONLY | O_DIRECTORY);
     if (!d.ok()) {
       state.SkipWithError("opening the directory failed");
       return;
@@ -346,7 +342,7 @@ void WriteMiB(benchmark::State &state, const Target &t, std::string_view name) {
   std::string path = absl::StrCat(t.root, "/", name);
   std::string chunk(kWriteChunkBytes, 'x');
   absl::StatusOr<FileDescriptor> fd =
-      backing::Openat(dcfs::DirFd::Cwd(), path, O_WRONLY);
+      backing::Openat(DirFd::Cwd(), path, O_WRONLY);
   if (!fd.ok()) {
     state.SkipWithError(absl::StrCat("open ", path, " failed"));
     return;
@@ -380,15 +376,15 @@ void BM_SetidWrite(benchmark::State &state, const Target *t) {
 // Time from exec to the first stat served, on the warm database of the
 // "dcfs" instance (cfg.entries entries).
 void BM_Startup(benchmark::State &state) {
-  DcfsProcess *d = by_name["dcfs"];
+  BenchDcfsProcess *d = by_name["dcfs"];
   std::string db = cfg.cache_dir + "/dcfs.db";
   std::string mnt = d->mnt();
   d->Stop();
   for (auto _ : state) {
-    DcfsProcess p;
+    BenchDcfsProcess p;
     bool ok = p.Start(cfg.dcfs, cfg.src, db, mnt, {}) &&
               p.WaitMounted(kStartupTimeoutSec) &&
-              backing::Fstatat(dcfs::DirFd::Cwd(), mnt + "/" + DeepPath()).ok();
+              backing::Fstatat(DirFd::Cwd(), mnt + "/" + BenchDeepPath()).ok();
     state.PauseTiming();
     p.Stop();
     state.ResumeTiming();
@@ -404,30 +400,30 @@ void BM_Startup(benchmark::State &state) {
 void BM_Recovery(benchmark::State &state) {
   std::string mnt = cfg.mnt_dir + "/recovery";
   std::string db = cfg.cache_dir + "/recovery.db";
-  backing::Mkdirat(dcfs::DirFd::Cwd(), mnt, kDirMode).IgnoreError();
-  backing::Unlinkat(dcfs::DirFd::Cwd(), db, 0).IgnoreError();
+  backing::Mkdirat(DirFd::Cwd(), mnt, kDirMode).IgnoreError();
+  backing::Unlinkat(DirFd::Cwd(), db, 0).IgnoreError();
   int round = 0;
   for (auto _ : state) {
     state.PauseTiming();
-    DcfsProcess p;
+    BenchDcfsProcess p;
     bool ok =
         p.Start(cfg.dcfs, cfg.src, db, mnt, {"--sync_interval_sec=100000"}) &&
         p.WaitMounted(kStartupTimeoutSec);
     if (ok) {
       std::string dir = mnt + "/recovery" + std::to_string(round++);
-      ok = backing::Mkdirat(dcfs::DirFd::Cwd(), dir, kDirMode).ok();
+      ok = backing::Mkdirat(DirFd::Cwd(), dir, kDirMode).ok();
       for (uint64_t i = 0; ok && i < cfg.dirty; ++i) {
-        ok = backing::Openat(dcfs::DirFd::Cwd(), dir + "/f" + std::to_string(i),
+        ok = backing::Openat(DirFd::Cwd(), dir + "/f" + std::to_string(i),
                              O_WRONLY | O_CREAT, kFileMode)
                  .ok();
       }
     }
     p.Crash();
     state.ResumeTiming();
-    DcfsProcess q;
+    BenchDcfsProcess q;
     ok = ok && q.Start(cfg.dcfs, cfg.src, db, mnt, {}) &&
          q.WaitMounted(kRecoveryTimeoutSec) &&
-         backing::Fstatat(dcfs::DirFd::Cwd(), mnt).ok();
+         backing::Fstatat(DirFd::Cwd(), mnt).ok();
     state.PauseTiming();
     q.Stop();
     state.ResumeTiming();
@@ -447,15 +443,15 @@ void BM_Memory(benchmark::State &state) {
       state.SkipWithError("mount failed");
       return;
     }
-    DcfsProcess *d = by_name["memory"];
-    uint64_t rss0 = RssBytes(d->pid());
+    BenchDcfsProcess *d = by_name["memory"];
+    uint64_t rss0 = BenchRssBytes(d->pid());
     state.ResumeTiming();
     uint64_t found = Walk(d->mnt());
     state.PauseTiming();
-    uint64_t rss1 = RssBytes(d->pid());
-    DropCaches(kDropCachesSlab);
-    SleepMicros(kRssSettleMicros);
-    uint64_t rss2 = RssBytes(d->pid());
+    uint64_t rss1 = BenchRssBytes(d->pid());
+    BenchDropCaches(kDropCachesSlab);
+    BenchSleepMicros(kRssSettleMicros);
+    uint64_t rss2 = BenchRssBytes(d->pid());
     d->Stop();
     state.counters["rss_mount_MiB"] = static_cast<double>(rss0) / kMiB;
     state.counters["rss_find_MiB"] = static_cast<double>(rss1) / kMiB;
@@ -467,7 +463,7 @@ void BM_Memory(benchmark::State &state) {
   }
 }
 
-void Register() {
+void RegisterBenchmarks() {
   using Fn = void (*)(benchmark::State &, const Target *);
   struct Case {
     const char *name;
@@ -525,7 +521,7 @@ bool TakeFlag(const char *arg, const char *name, std::string *value) {
   return false;
 }
 
-void ParseOwnFlags(int *argc, char **argv) {
+void ParseBenchFlags(int *argc, char **argv) {
   int out = 1;
   for (int i = 1; i < *argc; ++i) {
     std::string v;
@@ -559,7 +555,7 @@ void ParseOwnFlags(int *argc, char **argv) {
 }
 
 }  // namespace
-}  // namespace dcfs_bench
+}  // namespace dcfs
 
 int main(int argc, char **argv) {
   // The helpers are argv[0], the subcommand argv[1], then three arguments:
@@ -569,32 +565,31 @@ int main(int argc, char **argv) {
   constexpr int kHelperSecondArg = 3;  // ENTRIES, or DEV
   constexpr int kHelperThirdArg = 4;   // BIG, or MS
   if (argc == kHelperArgc && strcmp(argv[1], "mktree") == 0) {
-    return dcfs_bench::MakeTree(argv[kHelperFirstArg],
-                                strtoull(argv[kHelperSecondArg], nullptr,
-                                         dcfs_bench::kDecimalBase),
-                                strtoull(argv[kHelperThirdArg], nullptr,
-                                         dcfs_bench::kDecimalBase))
+    return dcfs::MakeBenchTree(
+               argv[kHelperFirstArg],
+               strtoull(argv[kHelperSecondArg], nullptr, dcfs::kDecimalBase),
+               strtoull(argv[kHelperThirdArg], nullptr, dcfs::kDecimalBase))
                ? 0
                : 1;
   }
   if (argc == kHelperArgc && strcmp(argv[1], "dm-delay") == 0) {
-    std::string node = dcfs_bench::CreateDelayDevice(
-        argv[kHelperFirstArg], argv[kHelperSecondArg],
-        atoi(argv[kHelperThirdArg]));
+    std::string node =
+        dcfs::CreateDelayDevice(argv[kHelperFirstArg], argv[kHelperSecondArg],
+                                atoi(argv[kHelperThirdArg]));
     if (node.empty()) return 1;
     printf("%s\n", node.c_str());
     return 0;
   }
-  dcfs_bench::ParseOwnFlags(&argc, argv);
+  dcfs::ParseBenchFlags(&argc, argv);
   benchmark::Initialize(&argc, argv);
   int rc = 0;
-  if (!dcfs_bench::Setup()) {
+  if (!dcfs::SetupBench()) {
     rc = 1;
   } else {
-    dcfs_bench::Register();
+    dcfs::RegisterBenchmarks();
     benchmark::RunSpecifiedBenchmarks();
   }
-  for (auto &d : dcfs_bench::daemons) d->Stop();
+  for (auto &d : dcfs::bench_daemons) d->Stop();
   benchmark::Shutdown();
   return rc;
 }

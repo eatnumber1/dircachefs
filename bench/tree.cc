@@ -16,7 +16,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 
-namespace dcfs_bench {
+namespace dcfs {
 namespace {
 
 // The layout tree.h draws: two decimal digits per path component (chosen: 100
@@ -33,7 +33,7 @@ constexpr mode_t kFileMode = 0644;
 
 }  // namespace
 
-std::string EntryPath(uint64_t i) {
+std::string BenchEntryPath(uint64_t i) {
   char buf[kPathBufBytes];
   snprintf(buf, sizeof buf, "t/%03u/%02u/f%02u",
            static_cast<unsigned>(i / (kEntriesPerDir * kDirsPerTop)),
@@ -42,7 +42,7 @@ std::string EntryPath(uint64_t i) {
   return buf;
 }
 
-std::string BigPath(uint64_t j) {
+std::string BenchBigPath(uint64_t j) {
   char buf[kPathBufBytes];
   snprintf(buf, sizeof buf, "big/f%06u", static_cast<unsigned>(j));
   return buf;
@@ -50,7 +50,7 @@ std::string BigPath(uint64_t j) {
 
 namespace {
 
-bool MkdirP(const dcfs::FileDescriptor &rootfd, const std::string &rel) {
+bool MkdirP(const FileDescriptor &rootfd, const std::string &rel) {
   std::string cur;
   size_t pos = 0;
   while (pos <= rel.size()) {
@@ -58,8 +58,8 @@ bool MkdirP(const dcfs::FileDescriptor &rootfd, const std::string &rel) {
     if (next == std::string::npos) next = rel.size();
     cur = rel.substr(0, next);
     if (!cur.empty()) {
-      absl::Status made = dcfs::backing::Mkdirat(rootfd, cur, kDirMode);
-      if (!made.ok() && dcfs::StatusToErrno(made) != EEXIST) {
+      absl::Status made = backing::Mkdirat(rootfd, cur, kDirMode);
+      if (!made.ok() && StatusToErrno(made) != EEXIST) {
         fprintf(stderr, "mkdir %s: %s\n", cur.c_str(), made.ToString().c_str());
         return false;
       }
@@ -69,17 +69,17 @@ bool MkdirP(const dcfs::FileDescriptor &rootfd, const std::string &rel) {
   return true;
 }
 
-bool WriteFile(const dcfs::FileDescriptor &rootfd, const std::string &rel) {
-  absl::StatusOr<dcfs::FileDescriptor> fd = dcfs::backing::Openat(
-      rootfd, rel, O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
+bool WriteFile(const FileDescriptor &rootfd, const std::string &rel) {
+  absl::StatusOr<FileDescriptor> fd =
+      backing::Openat(rootfd, rel, O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
   if (!fd.ok()) {
     fprintf(stderr, "create %s: %s\n", rel.c_str(),
             fd.status().ToString().c_str());
     return false;
   }
-  char data[kFileBytes];
+  char data[kBenchFileBytes];
   memset(data, 'x', sizeof data);
-  absl::StatusOr<size_t> n = dcfs::backing::Write(*fd, data, sizeof data);
+  absl::StatusOr<size_t> n = backing::Write(*fd, data, sizeof data);
   const bool ok = n.ok() && *n == sizeof data;
   if (!ok) {
     fprintf(stderr, "write %s: wrote %zu of %zu bytes: %s\n", rel.c_str(),
@@ -91,21 +91,21 @@ bool WriteFile(const dcfs::FileDescriptor &rootfd, const std::string &rel) {
 
 }  // namespace
 
-bool MakeTree(const std::string &root, uint64_t entries, uint64_t big) {
-  absl::StatusOr<dcfs::FileDescriptor> root_fd =
-      dcfs::backing::Openat(dcfs::DirFd::Cwd(), root, O_RDONLY | O_DIRECTORY);
+bool MakeBenchTree(const std::string &root, uint64_t entries, uint64_t big) {
+  absl::StatusOr<FileDescriptor> root_fd =
+      backing::Openat(DirFd::Cwd(), root, O_RDONLY | O_DIRECTORY);
   if (!root_fd.ok()) {
     fprintf(stderr, "open %s: %s\n", root.c_str(),
             root_fd.status().ToString().c_str());
     return false;
   }
-  const dcfs::FileDescriptor &rootfd = *root_fd;
+  const FileDescriptor &rootfd = *root_fd;
   bool ok = MkdirP(rootfd, "t") && MkdirP(rootfd, "big") &&
             MkdirP(rootfd, "deep/l1/l2/l3/l4/l5/l6") &&
-            WriteFile(rootfd, DeepPath());
+            WriteFile(rootfd, BenchDeepPath());
   std::string last_dir;
   for (uint64_t i = 0; ok && i < entries; ++i) {
-    std::string p = EntryPath(i);
+    std::string p = BenchEntryPath(i);
     std::string dir = p.substr(0, p.rfind('/'));
     if (dir != last_dir) {
       ok = MkdirP(rootfd, dir);
@@ -113,8 +113,10 @@ bool MakeTree(const std::string &root, uint64_t entries, uint64_t big) {
     }
     ok = ok && WriteFile(rootfd, p);
   }
-  for (uint64_t j = 0; ok && j < big; ++j) ok = WriteFile(rootfd, BigPath(j));
+  for (uint64_t j = 0; ok && j < big; ++j) {
+    ok = WriteFile(rootfd, BenchBigPath(j));
+  }
   return ok;
 }
 
-}  // namespace dcfs_bench
+}  // namespace dcfs

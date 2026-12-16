@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
-namespace dcfs_bench {
+namespace dcfs {
 
-class DcfsProcess {
+class BenchDcfsProcess {
  public:
   // Forks and execs `mount.dcfs -o dcfs.fstype=bind,dcfs.cache_db=db,... src
   // mnt` (each flag a dcfs.<flag> option). Does not
@@ -35,17 +35,17 @@ class DcfsProcess {
   std::string mnt_;
 };
 
-bool IsMounted(const std::string &mnt);
+bool BenchIsMounted(const std::string &mnt);
 
 // Sleeps for `micros` microseconds.
-void SleepMicros(long micros);
+void BenchSleepMicros(long micros);
 
 // VmRSS of `pid` in bytes, or 0.
-uint64_t RssBytes(pid_t pid);
+uint64_t BenchRssBytes(pid_t pid);
 
 // sync(); echo `what` > /proc/sys/vm/drop_caches.
-void DropCaches(int what);
+void BenchDropCaches(int what);
 
-}  // namespace dcfs_bench
+}  // namespace dcfs
 
 #endif  // DCFS_BENCH_PROCESS_H_

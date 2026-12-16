@@ -12,7 +12,7 @@ bench/dcfs_bench.cc|Cycle|const_local_value|2
 bench/dcfs_bench.cc|Cycle|readability-isolate-declaration|1
 bench/dcfs_bench.cc|ForEachEntry|const_local_value|1
 bench/dcfs_bench.cc|ForEachEntry|status_dropped|1
-bench/dcfs_bench.cc|Register|const_local_value|1
+bench/dcfs_bench.cc|RegisterBenchmarks|const_local_value|1
 bench/dcfs_bench.cc|StartDcfs|cert-err33-c|1
 bench/dcfs_bench.cc|WalkDir|capturing_mutating_lambda|1
 bench/dcfs_bench.cc|WalkDir|misc-no-recursion|1
@@ -24,20 +24,20 @@ bench/dm_delay.cc|CreateDelayDevice|const_local_value|1
 bench/dm_delay.cc|Init|cert-err33-c|1
 bench/dm_delay.cc|OpenControl|const_local_value|1
 bench/process.cc|<file scope>|modernize-deprecated-headers|1
-bench/process.cc|DcfsProcess::Start|status_dropped|1
-bench/process.cc|DcfsProcess::WaitMounted|misc-include-cleaner|1
-bench/process.cc|DropCaches|cert-err33-c|1
-bench/process.cc|DropCaches|status_dropped|1
-bench/process.cc|IsMounted|const_local_value|1
-bench/process.cc|IsMounted|readability-use-anyofallof|1
-bench/process.cc|IsMounted|status_dropped|1
-bench/process.cc|RssBytes|status_dropped|1
-bench/process.cc|SleepMicros|const_local_value|1
-bench/process.cc|SleepMicros|google-runtime-int|1
+bench/process.cc|BenchDcfsProcess::Start|status_dropped|1
+bench/process.cc|BenchDcfsProcess::WaitMounted|misc-include-cleaner|1
+bench/process.cc|BenchDropCaches|cert-err33-c|1
+bench/process.cc|BenchDropCaches|status_dropped|1
+bench/process.cc|BenchIsMounted|const_local_value|1
+bench/process.cc|BenchIsMounted|readability-use-anyofallof|1
+bench/process.cc|BenchIsMounted|status_dropped|1
+bench/process.cc|BenchRssBytes|status_dropped|1
+bench/process.cc|BenchSleepMicros|const_local_value|1
+bench/process.cc|BenchSleepMicros|google-runtime-int|1
 bench/process.h|<file scope>|google-runtime-int|1
-bench/tree.cc|BigPath|cert-err33-c|1
-bench/tree.cc|EntryPath|cert-err33-c|1
-bench/tree.cc|MakeTree|cert-err33-c|1
+bench/tree.cc|BenchBigPath|cert-err33-c|1
+bench/tree.cc|BenchEntryPath|cert-err33-c|1
+bench/tree.cc|MakeBenchTree|cert-err33-c|1
 bench/tree.cc|MkdirP|cert-err33-c|1
 bench/tree.cc|WriteFile|cert-err33-c|2
 bench/tree.cc|WriteFile|const_local_value|1
@@ -730,16 +730,16 @@ tools/history_gate_test.cc|<file scope>|nested_dcfs_namespace|1
 tools/host_sh_structure_test.cc|<file scope>|nested_dcfs_namespace|1
 tools/process_runner_test.cc|RunSh|const_local_value|1
 tools/process_runner_test.cc|TEST|const_local_value|4
-bench/dcfs_bench.cc|ParseOwnFlags|char_pointer_string|1
-bench/dcfs_bench.cc|Register|char_pointer_string|2
-bench/dcfs_bench.cc|Setup|char_pointer_string|1
+bench/dcfs_bench.cc|ParseBenchFlags|char_pointer_string|1
+bench/dcfs_bench.cc|RegisterBenchmarks|char_pointer_string|2
+bench/dcfs_bench.cc|SetupBench|char_pointer_string|1
 bench/dcfs_bench.cc|StartDcfs|char_pointer_string|1
 bench/dcfs_bench.cc|TakeFlag|char_pointer_string|3
 bench/dm_delay.cc|Check|char_pointer_string|1
 bench/dm_delay.cc|CreateDelayDevice|char_pointer_string|1
 bench/dm_delay.cc|Exists|char_pointer_string|1
 bench/dm_delay.cc|OpenControl|status_dropped|1
-bench/tree.h|DeepPath|char_pointer_string|1
+bench/tree.h|BenchDeepPath|char_pointer_string|1
 dcfs/backing.cc|ReadDirNames|char_pointer_string|1
 dcfs/backing.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/backing_fault_test.cc|<file scope>|char_pointer_string|7
@@ -833,13 +833,6 @@ tools/test_environment.cc|<file scope>|nested_dcfs_namespace|1
 tools/test_environment.h|<file scope>|nested_dcfs_namespace|1
 tools/testutil.h|<file scope>|char_pointer_string|2
 tools/trim_disk_cache_test.cc|<file scope>|nested_dcfs_namespace|1
-bench/dcfs_bench.cc|<file scope>|top_level_namespace|1
-bench/dm_delay.cc|<file scope>|top_level_namespace|1
-bench/dm_delay.h|<file scope>|top_level_namespace|1
-bench/process.cc|<file scope>|top_level_namespace|1
-bench/process.h|<file scope>|top_level_namespace|1
-bench/tree.cc|<file scope>|top_level_namespace|1
-bench/tree.h|<file scope>|top_level_namespace|1
 test/qemu/guest/pynfs_rpc_timeout_probes.h|<file scope>|top_level_namespace|1
 tools/progress.cc|<file scope>|top_level_namespace|1
 tools/progress.h|<file scope>|top_level_namespace|1

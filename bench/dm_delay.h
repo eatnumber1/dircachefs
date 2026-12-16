@@ -6,7 +6,7 @@
 
 #include <string>
 
-namespace dcfs_bench {
+namespace dcfs {
 
 // Creates and resumes a dm device `name` that passes everything through to
 // `device` with every read and write delayed by `delay_ms`. Returns the
@@ -14,6 +14,6 @@ namespace dcfs_bench {
 std::string CreateDelayDevice(const std::string &name,
                               const std::string &device, int delay_ms);
 
-}  // namespace dcfs_bench
+}  // namespace dcfs
 
 #endif  // DCFS_BENCH_DM_DELAY_H_

@@ -25,11 +25,8 @@
 #include "dcfs/fd.h"
 #include "dcfs/testonly/files.h"
 
-namespace dcfs_bench {
+namespace dcfs {
 namespace {
-
-using dcfs::FileDescriptor;
-namespace backing = dcfs::backing;
 
 // The dm ioctl interface version this code speaks: DM_VERSION_MAJOR 4 in
 // include/uapi/linux/dm-ioctl.h:288 (Linux v6.8 UAPI header).
@@ -60,11 +57,11 @@ constexpr int64_t kNodePollMicros = 50'000;
 
 absl::StatusOr<FileDescriptor> OpenControl() {
   absl::StatusOr<FileDescriptor> fd =
-      backing::Openat(dcfs::DirFd::Cwd(), "/dev/mapper/control", O_RDWR);
+      backing::Openat(DirFd::Cwd(), "/dev/mapper/control", O_RDWR);
   if (fd.ok()) return fd;
   // devtmpfs makes the node for the misc device on its own; this is the
   // fallback for a guest where it did not.
-  absl::StatusOr<std::string> misc = dcfs::ReadFileToString("/proc/misc");
+  absl::StatusOr<std::string> misc = ReadFileToString("/proc/misc");
   if (!misc.ok()) return fd.status();
   for (std::string_view line :
        absl::StrSplit(*misc, '\n', absl::SkipWhitespace())) {
@@ -74,13 +71,12 @@ absl::StatusOr<FileDescriptor> OpenControl() {
     unsigned minor = 0;
     if (fields.size() != 2 || !absl::SimpleAtoi(fields[0], &minor)) continue;
     if (fields[1] == "device-mapper") {
-      backing::Mkdirat(dcfs::DirFd::Cwd(), "/dev/mapper", kDirMode)
-          .IgnoreError();
+      backing::Mkdirat(DirFd::Cwd(), "/dev/mapper", kDirMode).IgnoreError();
       absl::Status made =
-          backing::Mknodat(dcfs::DirFd::Cwd(), "/dev/mapper/control",
+          backing::Mknodat(DirFd::Cwd(), "/dev/mapper/control",
                            S_IFCHR | kNodeMode, makedev(kMiscMajor, minor));
       if (!made.ok()) return made;
-      return backing::Openat(dcfs::DirFd::Cwd(), "/dev/mapper/control", O_RDWR);
+      return backing::Openat(DirFd::Cwd(), "/dev/mapper/control", O_RDWR);
     }
   }
   return fd.status();
@@ -97,7 +93,7 @@ void Init(dm_ioctl *io, size_t size, const std::string &name) {
 }
 
 bool Exists(const char *path) {
-  return backing::Fstatat(dcfs::DirFd::Cwd(), path).ok();
+  return backing::Fstatat(DirFd::Cwd(), path).ok();
 }
 
 // Reports a failed step on stderr; true when `rc` is ok.
@@ -116,7 +112,7 @@ std::string CreateDelayDevice(const std::string &name,
   uint64_t bytes = 0;
   {
     absl::StatusOr<FileDescriptor> dev =
-        backing::Openat(dcfs::DirFd::Cwd(), device, O_RDONLY);
+        backing::Openat(DirFd::Cwd(), device, O_RDONLY);
     if (!Check(dev, ("open " + device).c_str())) return "";
     if (!Check(backing::Ioctl(*dev, BLKGETSIZE64, &bytes),
                ("BLKGETSIZE64 " + device).c_str())) {
@@ -125,7 +121,7 @@ std::string CreateDelayDevice(const std::string &name,
   }
   absl::StatusOr<FileDescriptor> control_fd = OpenControl();
   if (!Check(control_fd, "no /dev/mapper/control")) return "";
-  const dcfs::FileDescriptor &control = *control_fd;
+  const FileDescriptor &control = *control_fd;
 
   std::vector<char> buf(kIoctlBufBytes);
   auto *io = reinterpret_cast<dm_ioctl *>(buf.data());
@@ -163,13 +159,13 @@ std::string CreateDelayDevice(const std::string &name,
   char node[kNodeNameBytes];
   snprintf(node, sizeof node, "/dev/dm-%u", minor(dev));
   for (int i = 0; i < kNodePolls && !Exists(node); ++i) {
-    SleepMicros(kNodePollMicros);
+    BenchSleepMicros(kNodePollMicros);
   }
   if (!Exists(node)) {
-    backing::Mknodat(dcfs::DirFd::Cwd(), node, S_IFBLK | kNodeMode, dev)
+    backing::Mknodat(DirFd::Cwd(), node, S_IFBLK | kNodeMode, dev)
         .IgnoreError();
   }
   return node;
 }
 
-}  // namespace dcfs_bench
+}  // namespace dcfs
