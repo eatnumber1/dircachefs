@@ -626,6 +626,15 @@ for artifact in kernel:"$KERNEL" initramfs-base:"$BASE_INITRD" \
 done >>"$LOG"
 
 # --- lay out the disks in letter order, one -drive/-device pair per index -
+# Every disk is cache=unsafe: QEMU acknowledges the guest's flushes without
+# an fdatasync on the host. A raw image's contents are the same either way
+# (QEMU keeps no write cache of its own for raw, so a killed QEMU leaves
+# every write in the image); only a crash of the host itself would differ,
+# and no test crashes the host. Flush counts are the guest's own
+# (/proc/diskstats). The host fdatasyncs made a disk-heavy test wait on the
+# executor's disk: //dcfs:dir_cache_fs_fault_sites_test was 491 s of guest
+# wall for 104 s of host CPU on 2026-12-16, and 36 s for 35 with this.
+DISK_OPTS=format=raw,if=none,cache=unsafe
 specs_file="$WORKDIR/disk-specs"
 scsi_specs_file="$WORKDIR/scsi-disk-specs"
 : >"$specs_file"
@@ -707,8 +716,7 @@ mkdir -p "$IMGDIR"
 # make_image IMAGE FSTYPE SIZE MKFS-OPTIONS: a sparse file of SIZE, formatted,
 # unless --keep-disks keeps an earlier boot's.
 make_image() {
-	img=$1; fstype=$2; size=$3
-	opts=$4
+	img=$1; fstype=$2; size=$3; opts=$4
 	# --keep-disks: the images of an earlier boot are used as they are.
 	if [ -n "$KEEP_DISKS" ] && [ -f "$img" ]; then
 		echo "run-qemu.sh: keeping $img"
@@ -756,7 +764,7 @@ while [ "$idx" -le "$max_index" ]; do
 		img="$IMGDIR/filler-$idx.img"
 		[ -n "$KEEP_DISKS" ] && [ -f "$img" ] || truncate -s 1M "$img"
 	fi
-	drive_args="$drive_args -drive id=$dev,file=$img,format=raw,if=none -device $VBLK,drive=$dev${line:+${DCFS_BLOCK_SIZE:+,logical_block_size=$DCFS_BLOCK_SIZE,physical_block_size=$DCFS_BLOCK_SIZE}}"
+	drive_args="$drive_args -drive id=$dev,file=$img,$DISK_OPTS -device $VBLK,drive=$dev${line:+${DCFS_BLOCK_SIZE:+,logical_block_size=$DCFS_BLOCK_SIZE,physical_block_size=$DCFS_BLOCK_SIZE}}"
 	idx=$((idx + 1))
 done
 
@@ -772,7 +780,7 @@ if [ -s "$scsi_specs_file" ]; then
 		img="$IMGDIR/$dev.img"
 		make_image "$img" "$(echo "$line" | cut -d: -f3)" \
 			"$(echo "$line" | cut -d: -f4)" "$(echo "$line" | cut -d: -f5-)"
-		drive_args="$drive_args -drive id=$dev,file=$img,format=raw,if=none -device scsi-hd,drive=$dev,bus=scsi0.0,scsi-id=0,lun=$lun"
+		drive_args="$drive_args -drive id=$dev,file=$img,$DISK_OPTS -device scsi-hd,drive=$dev,bus=scsi0.0,scsi-id=0,lun=$lun"
 	done
 fi
 
@@ -794,7 +802,7 @@ if [ -n "$ROOTFS" ]; then
 	# "Permission denied" opening it.
 	cp "$ROOTFS" "$rootfs_img"
 	chmod u+w "$rootfs_img"
-	drive_args="$drive_args -drive id=$rootfs_dev,file=$rootfs_img,format=raw,if=none -device $VBLK,drive=$rootfs_dev"
+	drive_args="$drive_args -drive id=$rootfs_dev,file=$rootfs_img,$DISK_OPTS -device $VBLK,drive=$rootfs_dev"
 	rootfs_append=" dcfs_rootfs=/dev/$rootfs_dev"
 fi
 
@@ -848,7 +856,7 @@ if [ -n "${COVERAGE_DIR:-}" ] && [ -n "$COV_OBJECTS" ] &&
 	cov_letter=$(awk -v i="$cov_index" 'BEGIN{printf "%c", 97+i}')
 	COVDISK_IMG="$WORKDIR/coverage.img"
 	truncate -s 256M "$COVDISK_IMG"
-	drive_args="$drive_args -drive id=covdisk,file=$COVDISK_IMG,format=raw,if=none -device $VBLK,drive=covdisk"
+	drive_args="$drive_args -drive id=covdisk,file=$COVDISK_IMG,$DISK_OPTS -device $VBLK,drive=covdisk"
 	cov_append=" dcfs_cov=/dev/vd$cov_letter"
 fi
 
