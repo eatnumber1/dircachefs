@@ -108,7 +108,8 @@ on:
       weekly:
         description: >-
           Also run the weekly sanitizer tests (step 5.13: ASan and UBSan runs of
-          idle_long_test, pjdfstest and bench_full_test).
+          idle_long_test, pjdfstest and bench_full_test) and the xfstests
+          shards under ASan and UBSan on each backing file system.
         type: boolean
         default: false
       cold:
@@ -1631,6 +1632,80 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: test-logs-sanitizers-weekly-${{ matrix.config }}
+          path: ci-test-logs
+          if-no-files-found: ignore
+
+  xfstests-sanitizers-weekly:
+    # xfstests' generic tests through dcfs under ASan and UBSan, one runner per
+    # sanitizer and backing file system (//tools:ci_test_driver
+    # --tag=xfstests-<fstype>, which takes every xfstests shard that
+    # xfstests_test tags, so a new shard joins by itself). Weekly because
+    # the per-push partitions leave the tag out (ci_test_driver) and the
+    # `xfstests` job runs unsanitized.
+    if: ${{ github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.weekly) }}
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        config: [asan, ubsan]
+        backing: [ext4, xfs, btrfs]
+    # Limit = 1.6x the upper estimate. A cell is 23 shards of 27 to 175 s unsanitized (about 20 minutes a file system on the `xfstests` job's runner), taken as 2 to 3 times that under ASan (40 to 60 minutes) and 1.5 times under UBSan; plus a cold fetch and sanitizer build of 45 to 60 minutes: 120 minutes at most, so 180. No run has measured a cell on a runner.
+    timeout-minutes: 180
+    env:
+      DCFS_CI_PROFILE: ${{ github.workspace }}/ci-profile/xfstests-sanitizers-weekly-${{ matrix.config }}-${{ matrix.backing }}.json.gz
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Prepare the runner (KVM, Bazelisk, user.bazelrc)
+        run: ./.github/ci/prepare.sh
+      - name: Restore the repository cache
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/bazel-repo-cache
+          key: bazel-repo-${{ hashFiles('MODULE.bazel.lock') }}
+          restore-keys: |
+            bazel-repo-
+      - name: Restore the extracted LLVM toolchain
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/+llvm_distribution+dcfs_llvm
+            ${{ env.DCFS_BAZEL_EXTERNAL }}/@+llvm_distribution+dcfs_llvm.marker
+          key: bazel-llvm-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion', 'third_party/llvm/*') }}
+      - name: Restore Bazel caches (read-only)
+        if: ${{ inputs.cold != true }}
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cache/bazel-disk-cache
+            ~/.cache/bazelisk
+          key: bazel-disk-v2-xfstests-sanitizers-weekly-${{ matrix.config }}-${{ matrix.backing }}-restore-only-${{ github.sha }}
+          restore-keys: |
+            bazel-disk-v2-${{ matrix.config }}-0-${{ hashFiles('MODULE.bazel', 'MODULE.bazel.lock', '.bazelversion') }}-
+            bazel-disk-v2-${{ matrix.config }}-0-
+            bazel-disk-v2-${{ matrix.config }}-
+            bazel-disk-v2-
+      - name: Test (${{ matrix.config }}, ${{ matrix.backing }})
+        run: python3 -I tools/agents/bazel_gate.py bazel run //tools:ci_test_driver -- --config=${{ matrix.config }} --tag=xfstests-${{ matrix.backing }}
+      - name: Report the accelerator
+        if: ${{ !cancelled() }}
+        run: ./.github/ci/accelerator.sh
+      - name: Where the time went (job summary)
+        if: ${{ !cancelled() }}
+        run: ./.github/ci/profile.sh
+      - name: Upload the Bazel profile
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: bazel-profile-xfstests-sanitizers-weekly-${{ matrix.config }}-${{ matrix.backing }}
+          path: ci-profile
+          if-no-files-found: ignore
+      - name: Upload test logs
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: test-logs-xfstests-sanitizers-weekly-${{ matrix.config }}-${{ matrix.backing }}
           path: ci-test-logs
           if-no-files-found: ignore
 
