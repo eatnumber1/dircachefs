@@ -27,6 +27,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/fd.h"
+#include "dcfs/file_handle.h"
 #include "dcfs/fuse_request.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
@@ -363,14 +364,17 @@ class DirCacheFS : private events::Bookkeeping {
   // dentry is served as a stub directory (cache::SubvolumeRow) with its
   // subvolume's nodeid, at or above 2^63 (cache::IsStub). Its own reads
   // (GETATTR, LOOKUP of "..", STATFS, GETXATTR, LISTXATTR, ACCESS, FORGET)
-  // are answered from its row; a subvolume's LOOKUP of "." (and of ".."
-  // with no row) from its tree, below SOURCE (SubvolumeEntry). Everything
-  // else -- anything inside it, and any change to it -- is refused through
-  // RefuseStub: ENOTSUP, or EXDEV for a rename or link across it. Every op
-  // that takes a nodeid checks IsStub before it would reach the backing.
+  // are answered from its row and its pinned root; a subvolume's LOOKUP of
+  // "." (and of ".." with no row) from its tree, below SOURCE
+  // (SubvolumeEntry). Everything else -- anything inside it, and any change
+  // to it -- is refused through RefuseStub: ENOTSUP, or EXDEV for a rename
+  // or link across it. Every op that takes a nodeid checks IsStub before it
+  // would reach the backing.
 
-  // The entry for stub `id`, from its row (ESTALE if it has none any more:
-  // its dentry stopped being refused).
+  // The entry for stub `id`: its identity from its row, its attributes its
+  // root's now (PinnedRootStat), with no attribute timeout, since writes
+  // inside it never reach dcfs. ESTALE, and its pin dropped, if it has no
+  // row any more (its dentry stopped being refused).
   absl::StatusOr<fuse_entry_param> StubEntry(InodeId id);
 
   // The entry for subvolume stub `id` (cache::IsSubvolumeStub) as its
@@ -378,6 +382,17 @@ class DirCacheFS : private events::Bookkeeping {
   // of an NFS handle (backing::FindSubvolume; formal/ident.tla, DotAnswer).
   // ESTALE if no subvolume of its tree id lies below SOURCE.
   absl::StatusOr<fuse_entry_param> SubvolumeEntry(InodeId id);
+
+  // A statx of `stub`'s root through its pin (pins_), pinning it first if
+  // it has none (backing::PinBoundary). A pin is first checked live
+  // (backing::CheckPinLive; russ, 2026-12-15: "Check on each stat, accept
+  // residue"), and dropped if its subvolume is gone (ESTALE). Neither the
+  // check nor the pin's statx reads the disk.
+  absl::StatusOr<struct statx> PinnedRootStat(const cache::SubvolumeRow &stub);
+
+  // Drops `id`'s pin if the kernel holds no lookup of it: a reply that
+  // pinned it did not reach the kernel (PinsOnlyWhileHeld).
+  void SettlePin(InodeId id);
 
   // Replies `err` to `op` on or inside stub `id`, logging it at ERROR the
   // first time per stub in this run (stubs_logged_), naming the boundary;
@@ -962,6 +977,19 @@ class DirCacheFS : private events::Bookkeeping {
 
   // The stubs whose refusal RefuseStub has logged in this run.
   absl::flat_hash_set<InodeId> stubs_logged_;
+
+  // An O_PATH descriptor on the root of each stub the kernel holds
+  // (PinnedRootStat; formal/subvol_pins.tla): writes inside a subvolume
+  // never pass through dcfs, and the pinned inode, which the kernel keeps
+  // in memory, is the one they change. Invariant (PinsOnlyWhileHeld): after
+  // each request, every key is in lookups_; the last FORGET, DESTROY, a
+  // reply that did not reach the kernel (SettlePin), and a stub with no
+  // row any more (StubEntry, RefuseStub) drop one.
+  struct Pin {
+    FileDescriptor fd;
+    FileHandle handle;  // its root's, which backing::CheckPinLive reopens
+  };
+  absl::flat_hash_map<InodeId, Pin> pins_;
 
   // The inodes whose backing has reported a time that is no time, warned
   // about since their last lookup began (LogBadTimes): once each, so a

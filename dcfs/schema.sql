@@ -195,10 +195,11 @@ END;
 --   fuse_gen  its FUSE generation, derived from its uuid (a placeholder's:
 --             random, drawn with its row, as inodes.fuse_gen): nonzero.
 --   the attribute columns: the subvolume root's statx when the name was
---             last probed, cached as any directory's (russ, 2026-12-15, Q3:
---             "Cache them"). Nothing dcfs does changes them (every operation
---             on the stub but a read is refused), so they need no unknown
---             state of their own: the dentry's state is the record.
+--             last probed. Writes inside it never reach dcfs, so a reply
+--             carries the statx of a descriptor pinned on the root instead
+--             (russ, 2026-12-15, Q3 refined: "Yes. Option 2.";
+--             DirCacheFS::PinnedRootStat), and a READDIR reads only the
+--             type here.
 CREATE TABLE subvolumes (
   parent INTEGER NOT NULL REFERENCES inodes (id) ON DELETE CASCADE,
   name BLOB NOT NULL,

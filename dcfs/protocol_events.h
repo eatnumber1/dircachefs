@@ -414,6 +414,13 @@ struct IdentityCheck {
 // without replying (no errno is negative).
 inline constexpr int kNotReplied = -1;
 
+// ProtocolEvents::BackingCall's `what` for a call on a pinned subvolume
+// root: its statx (DirCacheFS::PinnedRootStat) and its handle's reopen
+// (backing::CheckPinLive). The pin keeps the root and its inode in memory,
+// so neither reads the disk (kernel_facts_btrfs_subvol_test's
+// DecodingAPinnedRootsHandleReadsNothingAndSeesItsEnd).
+inline constexpr std::string_view kPinnedRootCall = "PinnedRootCall";
+
 // The decision LookupOrPopulate takes after reading the cache.
 enum class LookupOutcome {
   kFound,     // served from the cache: present

@@ -2933,6 +2933,65 @@ absl::StatusOr<struct statx> StatFd(const FileDescriptor &fd) {
   return Statx(fd, "", AT_EMPTY_PATH, kAttrMask);
 }
 
+namespace {
+
+// `stub`'s name no longer holds its subvolume (gone, or another object): an
+// out-of-band change. The name is marked unknown, so that the kernel's
+// LOOKUP_REVAL retry probes it again; ESTALE.
+absl::Status StubNameMoved(Context &ctx, const cache::SubvolumeRow &stub) {
+  LOG(WARNING) << "boundary stub " << static_cast<uint64_t>(stub.id) << " ("
+               << EscapeBytes(stub.name) << " in directory " << stub.parent
+               << "): out-of-band change on the backing filesystem "
+                  "(unsupported): the name no longer holds its subvolume; "
+                  "marking it unknown (ESTALE)";
+  RETURN_IF_ERROR(cache::MarkUnknown(
+      ctx, stub.parent, std::span<const std::string>(&stub.name, 1)));
+  // Not a step of the model (it has no out-of-band changes).
+  ctx.events->OutOfBandChange(ctx, stub.parent);
+  return ErrnoToStatus(
+      ESTALE, absl::StrCat("Boundary stub ", static_cast<uint64_t>(stub.id),
+                           " no longer stands for what its name holds"));
+}
+
+}  // namespace
+
+absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx,
+                                       const cache::SubvolumeRow &stub) {
+  BoundaryIdentity want =
+      SubvolumeIdentity{.nodeid = static_cast<uint64_t>(stub.id),
+                        .generation = stub.attr.fuse_gen};
+  ASSIGN_OR_RETURN(FileDescriptor dir,
+                   OpenNode(ctx, stub.parent, O_PATH | O_DIRECTORY));
+  BackingCall(ctx, "openat");
+  absl::StatusOr<FileDescriptor> root =
+      Openat(dir, stub.name, O_PATH | O_NOFOLLOW | O_DIRECTORY);
+  // ENOENT: the name is gone; ENOTDIR: it holds a file or a symlink now.
+  if (!root.ok() &&
+      (ErrnoOf(root.status()) == ENOENT || ErrnoOf(root.status()) == ENOTDIR)) {
+    return StubNameMoved(ctx, stub);
+  }
+  RETURN_IF_ERROR(root.status());
+  BackingCall(ctx, "statx, BTRFS_IOC_GET_SUBVOL_INFO, name_to_handle_at");
+  ASSIGN_OR_RETURN(struct statx stx,
+                   Statx(*root, "", AT_EMPTY_PATH, kAttrMask));
+  ASSIGN_OR_RETURN(BoundaryIdentity found, IdentifyBoundary(*root, stx));
+  if (found != want) return StubNameMoved(ctx, stub);
+  // Reopened through the clone of SOURCE, as every handle is.
+  ASSIGN_OR_RETURN(DeviceId source, cache::SourceDevice(ctx));
+  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(*root, source));
+  return PinnedRoot{.fd = *std::move(root), .stx = stx, .handle = handle};
+}
+
+absl::Status CheckPinLive(Context &ctx, const cache::SubvolumeRow &stub,
+                          const FileHandle &handle) {
+  BackingCall(ctx, events::kPinnedRootCall);
+  absl::StatusOr<FileDescriptor> root = handle.Open(ctx.mounts, O_PATH);
+  if (!root.ok() && ErrnoOf(root.status()) == ESTALE) {
+    return StubNameMoved(ctx, stub);
+  }
+  return root.status();
+}
+
 absl::StatusOr<std::optional<XattrBytes>> ReadXattrFdSized(
     const FileDescriptor &fd, std::string_view name, size_t size) {
   absl::StatusOr<XattrBytes> read = GetXattrOPath(fd, name, size);

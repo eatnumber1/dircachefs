@@ -73,7 +73,9 @@ class CostCounter final : public ProtocolEvents {
     int64_t steps = 0;                 // SQLite statement steps
     int64_t transactions = 0;          // outermost transactions begun
     int64_t durable_transactions = 0;  // ... of them committed with a WAL fsync
-    int64_t backing_calls = 0;         // ProtocolEvents::BackingCall hooks
+    // ProtocolEvents::BackingCall hooks, but a pinned subvolume root's
+    // calls (events::kPinnedRootCall), which read no disk.
+    int64_t backing_calls = 0;
     int64_t cache_durable_points = 0;  // ProtocolEvents::CacheMadeDurable hooks
     std::map<std::string, int64_t> requests;  // FUSE requests, by opcode
     // ... of them, the ones whose CheckRequestEnd has run, by opcode: a

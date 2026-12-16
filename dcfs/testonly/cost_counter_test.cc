@@ -268,6 +268,16 @@ TEST_F(CostCounterTest, ABackingCallAfterTheReplyIsWrittenAtTheRequestsEnd) {
   EXPECT_THAT(counter.Text(), ::testing::HasSubstr("backing_calls 1\n"));
 }
 
+// A call on a pinned subvolume root reads no disk: it is no backing call.
+TEST_F(CostCounterTest, APinnedRootsCallIsNoBackingCall) {
+  CostCounter counter;
+  counter.BackingCall(ctx_, events::kPinnedRootCall,
+                      absl::SourceLocation::current());
+  EXPECT_EQ(counter.counts().backing_calls, 0);
+  counter.BackingCall(ctx_, "StatFd", absl::SourceLocation::current());
+  EXPECT_EQ(counter.counts().backing_calls, 1);
+}
+
 // A request that never replies through the checked path (fuse_ops.cc's
 // Forget: FUSE has no reply for it) is begun and ended, and its end is the
 // one write it gets.

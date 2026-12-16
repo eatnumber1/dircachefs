@@ -868,6 +868,7 @@ using ::testing::ElementsAre;
 using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Key;
 using ::testing::Ne;
 using ::testing::Not;
 using ::testing::Optional;
@@ -1753,6 +1754,29 @@ class DirCacheFSTest : public ::testing::Test {
     return names;
   }
 
+  // A READDIRPLUS of `dir`: each name with its fuse_entry_out.
+  absl::StatusOr<std::map<std::string, struct fuse_entry_out>> PlusEntries(
+      InodeId dir) {
+    // chosen: room for every entry these tests list, as List's.
+    constexpr uint32_t kReplyBytes = 64 * 1024;
+    struct fuse_read_in in = {};
+    in.size = kReplyBytes;
+    std::string body;
+    AppendBytes(body, in);
+    Reply reply = Send(FUSE_READDIRPLUS, static_cast<uint64_t>(dir), body);
+    if (reply.error != 0) return ErrnoToStatus(-reply.error, "readdirplus");
+    std::map<std::string, struct fuse_entry_out> entries;
+    const std::string &p = reply.payload;
+    for (size_t pos = 0; pos + FUSE_NAME_OFFSET_DIRENTPLUS <= p.size();) {
+      struct fuse_direntplus d{};
+      std::memcpy(&d, p.data() + pos, FUSE_NAME_OFFSET_DIRENTPLUS);
+      entries[p.substr(pos + FUSE_NAME_OFFSET_DIRENTPLUS, d.dirent.namelen)] =
+          d.entry_out;
+      pos += FUSE_DIRENT_ALIGN(FUSE_NAME_OFFSET_DIRENTPLUS + d.dirent.namelen);
+    }
+    return entries;
+  }
+
   // The cached answer for (dir, name), and the backing inode number of the
   // row it points at (0 if not kFound).
   std::pair<LookupResult::Kind, uint64_t> Cached(InodeId dir,
@@ -1827,6 +1851,10 @@ class DirCacheFSTest : public ::testing::Test {
     in_flight_at_reply_ = ctx_.fills.inflight.size();
     replies_[hdr.unique] =
         Reply{.error = hdr.error, .payload = out.substr(sizeof(hdr))};
+    if (int err = std::exchange(fail_next_reply_, 0); err != 0) {
+      errno = err;
+      return -1;
+    }
     return static_cast<ssize_t>(out.size());
   }
 
@@ -1837,6 +1865,11 @@ class DirCacheFSTest : public ::testing::Test {
  protected:
   // The mutations in flight when the last reply was written (Capture).
   size_t in_flight_at_reply_ = 0;
+  // The errno the next reply's write fails with (0: none), as the kernel's
+  // for a request it no longer waits for (ENOENT: interrupted or aborted;
+  // fs/fuse/dev.c:fuse_dev_do_write, Linux v6.18). Capture still records
+  // the reply.
+  int fail_next_reply_ = 0;
 
  private:
   // Messages "the kernel" queued for the next read of the device
@@ -7120,6 +7153,230 @@ TEST_F(DirCacheFSTest, StubsWithNoRowAreStaleOffBtrfs) {
   InodeId placeholder = static_cast<InodeId>(kPlaceholderNodeidBase);
   EXPECT_EQ(Lookup(placeholder, ".").first.error, -ESTALE);
   EXPECT_EQ(Lookup(placeholder, "..").first.error, -ESTALE);
+}
+
+// Writes inside a subvolume never pass through dcfs: a stub's replies carry
+// its root's attributes as they are now, read through a descriptor pinned
+// on the root, with no attribute timeout, so that the kernel asks again at
+// each stat (formal/subvol_pins.tla, AttrsLive).
+TEST_F(DirCacheFSTest, AStubAnswersItsRootsAttributesNow) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  Start();
+  FakeSubvolume("mp");
+  auto [lookup, entry] = Lookup(kRootInode, "mp");
+  ASSERT_EQ(lookup.error, 0);
+  EXPECT_EQ(entry.attr_valid, 0u);
+  EXPECT_EQ(entry.attr_valid_nsec, 0u);
+  InodeId stub = static_cast<InodeId>(entry.nodeid);
+
+  // Behind dcfs's back: a file written inside, and the root's mode (which,
+  // unlike its times, always differs afterwards).
+  WriteFile(Path("mp/written"));
+  ASSERT_THAT(backing::Fchmodat(DirFd::Cwd(), Path("mp"), 0700, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat root,
+                       backing::Fstatat(DirFd::Cwd(), Path("mp")));
+  auto [getattr, attr] = Getattr(stub);
+  ASSERT_EQ(getattr.error, 0);
+  EXPECT_EQ(attr.ino, entry.nodeid);
+  EXPECT_EQ(attr.mode, root.st_mode);
+  EXPECT_EQ(attr.size, static_cast<uint64_t>(root.st_size));
+  EXPECT_EQ(attr.mtime, static_cast<uint64_t>(root.st_mtim.tv_sec));
+  EXPECT_EQ(attr.mtimensec, static_cast<uint32_t>(root.st_mtim.tv_nsec));
+  EXPECT_EQ(attr.ctime, static_cast<uint64_t>(root.st_ctim.tv_sec));
+  EXPECT_EQ(attr.ctimensec, static_cast<uint32_t>(root.st_ctim.tv_nsec));
+  auto [again, again_entry] = Lookup(kRootInode, "mp");
+  ASSERT_EQ(again.error, 0);
+  EXPECT_EQ(again_entry.attr.mode, root.st_mode);
+}
+
+// One pin per stub the kernel holds, taken by its first entry reply (a
+// LOOKUP, a READDIRPLUS entry) and dropped by its last FORGET or DESTROY;
+// a reply that did not reach the kernel, or a GETATTR of a nodeid it holds
+// no lookup of, leaves none (formal/subvol_pins.tla, PinsOnlyWhileHeld).
+TEST_F(DirCacheFSTest, AStubIsPinnedWhileTheKernelHoldsIt) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  Start();
+  FakeSubvolume("mp");
+  ASSERT_THAT(List(kRootInode, false), IsOk());
+  int base = OpenFdCount();
+  auto [lookup, entry] = Lookup(kRootInode, "mp");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId stub = static_cast<InodeId>(entry.nodeid);
+  EXPECT_EQ(OpenFdCount(), base + 1);
+  ASSERT_EQ(Lookup(kRootInode, "mp").first.error, 0);
+  ASSERT_EQ(Getattr(stub).first.error, 0);
+  EXPECT_EQ(OpenFdCount(), base + 1) << "one pin per stub";
+  Forget(stub, 1);
+  EXPECT_EQ(OpenFdCount(), base + 1) << "after a FORGET that is not the last";
+  Forget(stub, 1);
+  EXPECT_EQ(OpenFdCount(), base) << "after the last FORGET";
+
+  EXPECT_EQ(Getattr(stub).first.error, 0);
+  EXPECT_EQ(OpenFdCount(), base) << "after a GETATTR of a stub not held";
+  fail_next_reply_ = ENOENT;
+  Lookup(kRootInode, "mp");
+  EXPECT_EQ(OpenFdCount(), base) << "after a LOOKUP reply that failed";
+  fail_next_reply_ = ENOENT;
+  ASSERT_THAT(List(kRootInode, true), IsOkAndHolds(Contains("mp")));
+  EXPECT_EQ(OpenFdCount(), base) << "after a READDIRPLUS reply that failed";
+
+  ASSERT_THAT(List(kRootInode, true), IsOkAndHolds(Contains("mp")));
+  EXPECT_EQ(OpenFdCount(), base + 1) << "a READDIRPLUS entry";
+  EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
+  EXPECT_EQ(OpenFdCount(), base) << "after DESTROY";
+}
+
+// A stub not pinned yet whose name no longer holds its subvolume (gone,
+// another subvolume, a file) is an out-of-band change: ESTALE, and the
+// name is marked unknown, so that the kernel's LOOKUP_REVAL retry finds
+// what it holds now. Each change is made after a listing, as the parent's
+// own out-of-band change makes the next request relist it.
+TEST_F(DirCacheFSTest, AStubWhoseNameNoLongerHoldsItIsStale) {
+  for (std::string_view name : {"gone", "other", "file"}) {
+    ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+  }
+  Start();
+  for (std::string_view name : {"gone", "other", "file"}) {
+    FakeSubvolume(name);
+  }
+  ASSERT_THAT(List(kRootInode, false), IsOk());
+  int base = OpenFdCount();
+  AllLogCapture log;
+
+  ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), Path("gone"), AT_REMOVEDIR),
+              IsOk());
+  EXPECT_EQ(Lookup(kRootInode, "gone").first.error, -ESTALE);
+  EXPECT_EQ(Cached(kRootInode, "gone").first, LookupResult::Kind::kUnknown);
+  auto [absent, absent_entry] = Lookup(kRootInode, "gone");
+  EXPECT_EQ(absent.error, 0);
+  EXPECT_EQ(absent_entry.nodeid, 0u) << "a negative entry";
+
+  ASSERT_THAT(List(kRootInode, false), IsOk());
+  ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), Path("other"), AT_REMOVEDIR),
+              IsOk());
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("other"), 0755), IsOk());
+  SubvolumeIdentity other = FakeSubvolume("other");
+  EXPECT_EQ(Lookup(kRootInode, "other").first.error, -ESTALE);
+  auto [now, now_entry] = Lookup(kRootInode, "other");
+  ASSERT_EQ(now.error, 0);
+  EXPECT_EQ(now_entry.nodeid, other.nodeid);
+  EXPECT_EQ(now_entry.generation, other.generation);
+  Forget(static_cast<InodeId>(now_entry.nodeid), 1);
+
+  ASSERT_THAT(List(kRootInode, false), IsOk());
+  ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), Path("file"), AT_REMOVEDIR),
+              IsOk());
+  WriteFile(Path("file"));
+  EXPECT_EQ(Lookup(kRootInode, "file").first.error, -ESTALE);
+  auto [file, file_entry] = Lookup(kRootInode, "file");
+  ASSERT_EQ(file.error, 0);
+  EXPECT_TRUE(S_ISREG(file_entry.attr.mode));
+
+  EXPECT_EQ(OpenFdCount(), base);
+  EXPECT_EQ(
+      log.Count(absl::LogSeverity::kWarning, "no longer holds its subvolume"),
+      3)
+      << log.Dump();
+}
+
+// A READDIRPLUS that meets a stub whose name no longer holds its subvolume
+// (PinBoundary: ESTALE, the name marked unknown) lists it as a READDIR
+// would, from its row, with no entry for the kernel to link (nodeid 0), and
+// goes on with the rest: getdents is not retried, so failing it would lose
+// the listing. A lookup of the name then finds what it holds now.
+TEST_F(DirCacheFSTest, AReaddirplusMeetingAMovedStubListsItPlainly) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  WriteFile(Path("a"));
+  WriteFile(Path("z"));
+  Start();
+  SubvolumeIdentity mp = FakeSubvolume("mp");
+  ASSERT_THAT(List(kRootInode, false), IsOk());
+  ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), Path("mp"), AT_REMOVEDIR),
+              IsOk());
+  WriteFile(Path("mp"));  // behind dcfs's back
+
+  ASSERT_OK_AND_ASSIGN(auto entries, PlusEntries(kRootInode));
+  EXPECT_THAT(entries,
+              ElementsAre(Key("."), Key(".."), Key("a"), Key("mp"), Key("z")));
+  EXPECT_EQ(entries["mp"].nodeid, 0u) << "nothing for the kernel to link";
+  EXPECT_EQ(entries["mp"].attr.ino, mp.nodeid) << "the row's, as READDIR's";
+  EXPECT_EQ(Cached(kRootInode, "mp").first, LookupResult::Kind::kUnknown);
+  auto [lookup, entry] = Lookup(kRootInode, "mp");
+  ASSERT_EQ(lookup.error, 0);
+  EXPECT_TRUE(S_ISREG(entry.attr.mode));
+}
+
+// A pinned stub's root is checked live before each reply, by reopening its
+// handle (backing::CheckPinLive; russ, 2026-12-15: "Check on each stat,
+// accept residue"). ESTALE means it is gone: the pin goes, the name is
+// marked unknown, and the reply is ESTALE, as for any name that changed.
+// Any other error (EMFILE here) says nothing of the subvolume: it comes
+// back as it is, and the pin stays.
+TEST_F(DirCacheFSTest, APinnedStubIsCheckedLiveBeforeEachReply) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
+  Start();
+  FakeSubvolume("mp");
+  ASSERT_THAT(List(kRootInode, false), IsOk());
+  int base = OpenFdCount();
+  auto [lookup, entry] = Lookup(kRootInode, "mp");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId stub = static_cast<InodeId>(entry.nodeid);
+  ASSERT_EQ(OpenFdCount(), base + 1);
+
+  OpenByHandleFailures() = {EMFILE};
+  EXPECT_EQ(Getattr(stub).first.error, -EMFILE);
+  EXPECT_EQ(OpenFdCount(), base + 1) << "the pin stays";
+  EXPECT_EQ(Cached(kRootInode, "mp").first, LookupResult::Kind::kRefused);
+  EXPECT_EQ(Getattr(stub).first.error, 0);
+
+  AllLogCapture log;
+  OpenByHandleFailures() = {ESTALE};
+  EXPECT_EQ(Getattr(stub).first.error, -ESTALE);
+  EXPECT_EQ(OpenFdCount(), base) << "the pin goes";
+  EXPECT_EQ(Cached(kRootInode, "mp").first, LookupResult::Kind::kUnknown);
+  EXPECT_EQ(
+      log.Count(absl::LogSeverity::kWarning, "no longer holds its subvolume"),
+      1)
+      << log.Dump();
+}
+
+// A root moved out of SOURCE behind dcfs's back still lives, so its pin
+// still answers; dcfs learns its name is gone from a listing of the
+// parent, which drops the stub's row. From then on the stub is ESTALE and
+// its pin is gone, through a GETATTR or any request on it
+// (formal/subvol_pins.tla, UnlistedNotServed).
+TEST_F(DirCacheFSTest, AStubsPinGoesOnceAListingFindsItGone) {
+  for (std::string_view name : {"a", "b"}) {
+    ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path(name), 0755), IsOk());
+  }
+  Start();
+  FakeSubvolume("a");
+  FakeSubvolume("b");
+  ASSERT_THAT(List(kRootInode, false), IsOk());
+  int base = OpenFdCount();
+  std::map<std::string, InodeId> stubs;
+  for (std::string_view name : {"a", "b"}) {
+    auto [lookup, entry] = Lookup(kRootInode, name);
+    ASSERT_EQ(lookup.error, 0);
+    stubs[std::string(name)] = static_cast<InodeId>(entry.nodeid);
+    ASSERT_THAT(backing::Renameat2(DirFd::Cwd(), Path(name), DirFd::Cwd(),
+                                   absl::StrCat(source_, "-moved-", name), 0),
+                IsOk());
+  }
+  absl::Cleanup moved = [this] {
+    for (std::string_view name : {"a", "b"}) {
+      testonly::RemoveAll(absl::StrCat(source_, "-moved-", name));
+    }
+  };
+  EXPECT_EQ(Getattr(stubs["a"]).first.error, 0) << "the pin still answers";
+  ASSERT_THAT(cache::ForgetNegativeDentries(ctx_, kRootInode), IsOk());
+  EXPECT_THAT(List(kRootInode, false),
+              IsOkAndHolds(UnorderedElementsAre(".", "..")));
+  EXPECT_EQ(OpenFdCount(), base + 2);
+  EXPECT_EQ(Getattr(stubs["a"]).first.error, -ESTALE);
+  EXPECT_EQ(OpenFdCount(), base + 1);
+  EXPECT_EQ(Opendir(stubs["b"]).error, -ESTALE);
+  EXPECT_EQ(OpenFdCount(), base);
 }
 
 // Inode 2 is a btrfs snapshot's placeholder of a nested subvolume only on

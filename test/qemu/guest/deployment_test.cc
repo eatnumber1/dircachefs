@@ -23,6 +23,7 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -64,6 +65,7 @@ using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Key;
 using ::testing::Not;
+using ::testing::Pair;
 using ::testing::StartsWith;
 
 constexpr std::string_view kTestutil = "/test/data/testutil";
@@ -342,10 +344,16 @@ absl::Status Walk(const std::string &root) {
 // dcfs serves `sub` as the directory vdc covers: its own file, none of vdc's,
 // which vdc's mount below SOURCE does show. A subvolume is listed and stat'ed
 // as its stub, a directory of nodeid 2^63 + its tree id; nothing inside it is
-// asked for, so no refusal is logged.
+// asked for, so no refusal is logged. The stub's first reply of the run (a
+// READDIRPLUS entry) pins its root, at a cost the counter sees
+// (ExpectStubLive's control).
 void ExpectCoveredServed(const Layout &l) {
   if (l.below == UnderSource::kSubvolume) {
-    EXPECT_THAT(ExpectListed(l.cached, l.sub), IsOk());
+    ASSERT_OK_AND_ASSIGN(
+        Costs first, CostsOf(l, [&] { return ExpectListed(l.cached, l.sub); }));
+    EXPECT_THAT(first, Contains(Key(kBackingCalls)))
+        << "the stub's first reply of the run opened nothing: the counter "
+           "is blind";
     ASSERT_OK_AND_ASSIGN(struct stat stub,
                          backing::Fstatat(DirFd::Cwd(), l.BindTarget()));
     EXPECT_TRUE(S_ISDIR(stub.st_mode));
@@ -363,6 +371,26 @@ void ExpectCoveredServed(const Layout &l) {
   EXPECT_THAT(ExpectContents(absl::StrCat(l.BindTarget(), "/", kCoveredFile),
                              kCoveredContents),
               IsOk());
+}
+
+// Layout (a): the writes under the bind changed the subvolume root's times,
+// and never reached dcfs. A stat of the stub, through `stub`, a descriptor
+// taken before the bind covered it, shows them: one GETATTR, which dcfs
+// answers from its pin of the root, with no backing call
+// (formal/subvol_pins.tla, AttrsLive).
+void ExpectStubLive(const Layout &l, const FileDescriptor &stub) {
+  ASSERT_OK_AND_ASSIGN(struct stat root,
+                       backing::Fstatat(DirFd::Cwd(), l.Below()));
+  ASSERT_OK_AND_ASSIGN(
+      Costs made, CostsOf(l, [&] { return backing::Fstat(stub).status(); }));
+  EXPECT_THAT(made, ElementsAre(Pair("request.GETATTR", 1)));
+  // Again, for what it answers (one more GETATTR, not measured).
+  ASSERT_OK_AND_ASSIGN(struct stat served, backing::Fstat(stub));
+  EXPECT_EQ(served.st_size, root.st_size);
+  EXPECT_EQ(served.st_mtim.tv_sec, root.st_mtim.tv_sec);
+  EXPECT_EQ(served.st_mtim.tv_nsec, root.st_mtim.tv_nsec);
+  EXPECT_EQ(served.st_ctim.tv_sec, root.st_ctim.tv_sec);
+  EXPECT_EQ(served.st_ctim.tv_nsec, root.st_ctim.tv_nsec);
 }
 
 // The rest of the dcfs mount is served from the cache: after the kernel's
@@ -405,6 +433,12 @@ void RunPass(Layout &l, Submount submount) {
     ASSERT_THAT(MountSubmount(l), IsOk());
   }
   ASSERT_NO_FATAL_FAILURE(ExpectCoveredServed(l));
+  // (a): a descriptor on the stub, which the bind is about to cover.
+  std::optional<FileDescriptor> stub;
+  if (l.below == UnderSource::kSubvolume) {
+    ASSERT_OK_AND_ASSIGN(stub, backing::Openat(DirFd::Cwd(), l.BindTarget(),
+                                               O_PATH | O_DIRECTORY));
+  }
 
   // The bind. Its path walk costs no request: ExpectCoveredServed looked
   // `sub` up, and the kernel keeps that entry for dcfs's entry timeout
@@ -422,6 +456,7 @@ void RunPass(Layout &l, Submount submount) {
   made = CostsOf(l, [&] { return OperateUnderBind(l); });
   ASSERT_THAT(made, IsOk());
   EXPECT_THAT(*made, IsEmpty()) << "operations under the bind reached dcfs";
+  if (stub.has_value()) ASSERT_NO_FATAL_FAILURE(ExpectStubLive(l, *stub));
 
   ASSERT_NO_FATAL_FAILURE(ExpectRestStaysCached(l));
 
@@ -433,6 +468,7 @@ void RunPass(Layout &l, Submount submount) {
 
   // busybox's umount has no -R: the bind first, then dcfs, as -R orders it.
   ASSERT_THAT(backing::Umount2(l.BindTarget(), 0), IsOk());
+  stub.reset();  // a descriptor on the dcfs mount would keep it busy
   ASSERT_THAT(mount->Unmount(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
   if (l.below == UnderSource::kSubvolume) {

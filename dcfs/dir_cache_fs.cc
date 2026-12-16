@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "absl/base/log_severity.h"
+#include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_map.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/check.h"
@@ -386,6 +387,7 @@ absl::Status DirCacheFS::Destroy() {
   }
   removed_.clear();
   lookups_.clear();
+  pins_.clear();
   bad_time_warned_.clear();
   written_.Clear();
   // The lifetime model's Destroy (formal/lifetime.tla).
@@ -455,6 +457,7 @@ absl::StatusOr<cache::ReplyAttr> DirCacheFS::RequireAttrOrRemoved(InodeId id) {
 absl::Status DirCacheFS::ReplyEntry(FuseRequest &req,
                                     const fuse_entry_param &entry) {
   RET_CHECK_NE(entry.ino, 0u);
+  absl::Cleanup settle = [&] { SettlePin(static_cast<InodeId>(entry.ino)); };
   RETURN_IF_ERROR(req.ReplyEntry(entry.ino, entry.generation, entry.attr,
                                  absl::Seconds(entry.attr_timeout),
                                  opts_.entry_timeout));
@@ -639,12 +642,39 @@ void DirCacheFS::SettleRemoval(Removal &removal) {
 }
 
 absl::StatusOr<fuse_entry_param> DirCacheFS::StubEntry(InodeId id) {
-  ASSIGN_OR_RETURN(cache::CachedAttr attr, RequireAttr(id));
+  absl::StatusOr<cache::SubvolumeRow> stub = cache::GetSubvolume(ctx_, id);
+  if (!stub.ok() && absl::IsNotFound(stub.status())) {
+    // A listing found it gone: its pin, which would still answer
+    // (kernel_facts_btrfs_subvol_test's B7), goes with it
+    // (formal/subvol_pins.tla, UnlistedNotServed).
+    pins_.erase(id);
+    return ErrnoToStatus(ESTALE, absl::StrCat("No boundary stub for nodeid ",
+                                              static_cast<uint64_t>(id)));
+  }
+  RETURN_IF_ERROR(stub.status());
+  // A snapshot's placeholder is no subvolume, and its handle never reopens
+  // (kernel_facts_btrfs_subvol_test's B9), so nothing pins it: it is
+  // answered from its row, the probe's snapshot. btrfs makes it anew at each
+  // instantiation (APlaceholderIsMadeAnewAtEachInstantiation), so after an
+  // eviction the backing's times and owner differ: a known divergence that
+  // slice S5c owns (the clone-of-SOURCE plan's Q4).
+  cache::ReplyAttr reply{.attr = stub->attr};
+  if (!cache::IsPlaceholderStub(id)) {
+    ASSIGN_OR_RETURN(struct statx root, PinnedRootStat(*stub));
+    // A root time that is no time is replied as the row's, as the probe
+    // that recorded the row keeps it (russ, 2026-12-01, option (a) of row
+    // F1357; cache::SetRefused).
+    reply = WithStatxLogged(id, stub->attr, root);
+    reply.raw_times.reset();
+  }
   fuse_entry_param entry{};
   entry.ino = static_cast<fuse_ino_t>(id);
-  entry.generation = attr.fuse_gen;
-  ASSIGN_OR_RETURN(entry.attr, cache::StatOf(attr));
-  entry.attr_timeout = absl::ToDoubleSeconds(opts_.attr_timeout);
+  entry.generation = stub->attr.fuse_gen;
+  ASSIGN_OR_RETURN(entry.attr, cache::StatOf(reply));
+  // Writes inside the subvolume never reach dcfs: the kernel asks again at
+  // each stat, which the pin answers from memory (formal/subvol_pins.tla,
+  // AttrsLive).
+  entry.attr_timeout = 0;
   entry.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
   return entry;
 }
@@ -658,9 +688,37 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::SubvolumeEntry(InodeId id) {
   entry.ino = static_cast<fuse_ino_t>(found.identity.nodeid);
   entry.generation = found.identity.generation;
   ASSIGN_OR_RETURN(entry.attr, cache::StatOf(found.attr));
+  // Not 0, as a stub's StubEntry is: the kernel's reconnection of the
+  // decoded directory asks its attributes (fs/exportfs/expfs.c:get_name,
+  // vfs_getattr_nosec, Linux v6.18) before it lists the parent, which
+  // records the row StubEntry needs; that listing's READDIRPLUS entry then
+  // replaces this timeout with 0.
   entry.attr_timeout = absl::ToDoubleSeconds(ReplyTimeoutFor(id, found.attr));
   entry.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
   return entry;
+}
+
+absl::StatusOr<struct statx> DirCacheFS::PinnedRootStat(
+    const cache::SubvolumeRow &stub) {
+  if (auto pin = pins_.find(stub.id); pin != pins_.end()) {
+    // A deleted subvolume's pin would still answer (B7 of
+    // kernel_facts_btrfs_subvol_test; formal/subvol_pins.tla,
+    // DeadNotServed).
+    absl::Status live = backing::CheckPinLive(ctx_, stub, pin->second.handle);
+    if (GetErrnoFromStatus(live).value_or(0) == ESTALE) pins_.erase(pin);
+    RETURN_IF_ERROR(live);
+    BackingCall(events::kPinnedRootCall);
+    return backing::StatFd(pin->second.fd);
+  }
+  ASSIGN_OR_RETURN(backing::PinnedRoot pinned,
+                   backing::PinBoundary(ctx_, stub));
+  pins_.emplace(stub.id, Pin{.fd = std::move(pinned.fd),
+                             .handle = std::move(pinned.handle)});
+  return pinned.stx;
+}
+
+void DirCacheFS::SettlePin(InodeId id) {
+  if (!lookups_.contains(id)) pins_.erase(id);
 }
 
 absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
@@ -670,6 +728,7 @@ absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
   // name up again (LOOKUP_REVAL) and find what it is now (review L3).
   absl::StatusOr<cache::SubvolumeRow> current = cache::GetSubvolume(ctx_, id);
   if (!current.ok() && absl::IsNotFound(current.status())) {
+    pins_.erase(id);  // as StubEntry's
     return req.ReplyErrno(ESTALE);
   }
   if (stubs_logged_.insert(id).second) {
@@ -1122,6 +1181,9 @@ absl::Status DirCacheFS::Getattr(FuseRequest &req, fuse_ino_t ino,
     ASSIGN_OR_RETURN(struct stat st, cache::StatOf(reply));
     return req.ReplyAttr(st, ReplyTimeoutFor(id, reply));
   }
+  // A stub's pin taken for a nodeid the kernel holds no counted lookup of
+  // goes again.
+  absl::Cleanup settle = [&] { SettlePin(static_cast<InodeId>(ino)); };
   // An interruption point before the refresh, if one is needed
   // (formal/dcfs.tla's Interrupt at GA_stat).
   ASSIGN_OR_RETURN(fuse_entry_param entry,
@@ -1551,6 +1613,7 @@ void DirCacheFS::Forget(FuseRequest &req, fuse_ino_t ino, uint64_t nlookup) {
   // See design.md "mmap after close" (held-fd workaround).
   if (DropLookups(lookups_, id, nlookup)) {
     removed_.erase(id);
+    pins_.erase(id);
     const InodeId ids[] = {id};
     ReconcileWritten(ids);
     bad_time_warned_.erase(id);
@@ -1571,6 +1634,7 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
     InodeId id = static_cast<InodeId>(forget.ino);
     if (DropLookups(lookups_, id, forget.nlookup)) {
       removed_.erase(id);
+      pins_.erase(id);
       dropped.push_back(id);
       if (written_.Contains(id)) forgotten.push_back(id);
     }
@@ -2990,11 +3054,24 @@ absl::Status DirCacheFS::AppendDirEntriesPlus(
   for (const Listed &e : listed) {
     std::optional<InterruptionPoint> point =
         OnceListingHasEntries(entries, kRefresh);
-    ASSIGN_OR_RETURN(fuse_entry_param entry,
-                     e.attr.has_value() ? EntryForAttr(e.child, *e.attr, point)
-                                        : EntryFor(e.child, point));
+    absl::StatusOr<fuse_entry_param> entry =
+        e.attr.has_value() ? EntryForAttr(e.child, *e.attr, point)
+                           : EntryFor(e.child, point);
+    // A stub whose name no longer holds its subvolume (backing::PinBoundary
+    // marked the name unknown, so the next lookup probes it): listed as
+    // READDIR lists it, from its row, with nodeid 0, which the kernel links
+    // nothing for (fs/fuse/readdir.c:fuse_direntplus_link, Linux v6.18).
+    // getdents is not retried, so failing would lose the whole listing.
+    if (!entry.ok() && cache::IsStub(e.child) &&
+        GetErrnoFromStatus(entry.status()).value_or(0) == ESTALE) {
+      ASSIGN_OR_RETURN(cache::CachedAttr row, RequireAttr(e.child));
+      entry = fuse_entry_param{};
+      entry->attr.st_ino = row.backing_ino;
+      entry->attr.st_mode = row.st.st_mode;
+    }
+    RETURN_IF_ERROR(entry.status());
     entries.push_back(
-        {.name = e.name, .entry = entry, .off = e.next_cursor + 2});
+        {.name = e.name, .entry = *entry, .off = e.next_cursor + 2});
   }
   return absl::OkStatus();
 }
@@ -3040,6 +3117,12 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, fuse_ino_t ino,
   if (off == 0) StampAtime(dir);
 
   std::vector<FuseDirEntryPlus> entries;
+  // The pins of stubs listed in a reply that did not reach the kernel go.
+  absl::Cleanup settle = [&] {
+    for (const FuseDirEntryPlus &e : entries) {
+      SettlePin(static_cast<InodeId>(e.entry.ino));
+    }
+  };
   // Between the failure and the reply: an interrupt after some entries
   // were built replies those.
   absl::Status built = AppendDirEntriesPlus(dir, off, listed, entries);

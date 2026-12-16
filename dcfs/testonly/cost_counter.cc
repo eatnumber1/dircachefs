@@ -56,6 +56,9 @@ void CostCounter::SqliteTransaction(bool durable) {
 
 void CostCounter::BackingCall(Context &ctx, std::string_view what,
                               absl::SourceLocation site) {
+  // A call on a pinned root reads no disk, which is what the count measures
+  // (deployment_test's warm walk lists a pinned stub).
+  if (what == events::kPinnedRootCall) return;
   ++counts_.backing_calls;
 }
 

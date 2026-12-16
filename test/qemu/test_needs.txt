@@ -368,6 +368,7 @@
 //test/qemu:kernel_facts_btrfs_commit_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_btrfs_dio_test | kprobes | mounts tracefs: test/qemu/guest/tracefs.h reads /sys/kernel/tracing, which only a kernel with the options of kprobes has
 //test/qemu:kernel_facts_btrfs_dio_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:kernel_facts_btrfs_subvol_test | io_counters | guest/kernel_facts_btrfs_subvol_test.cc:797 compares the cost cgroup's io.stat read count for a verdict
 //test/qemu:kernel_facts_btrfs_subvol_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_clone_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:kernel_facts_clone_test_xfs | module_xfs | the modules bundle has xfs

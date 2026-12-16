@@ -19,6 +19,7 @@
 #include <linux/btrfs.h>
 #include <linux/btrfs_tree.h>
 #include <linux/stat.h>
+#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
 #include <sys/types.h>
@@ -29,6 +30,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <future>
 #include <string>
 #include <string_view>
@@ -709,6 +711,160 @@ TEST_F(SubvolFactsTest, ASubvolumeDeletedWhileTheCloneIsHeldGoesStale) {
   EXPECT_EQ(OpenErrno(root_, file_handle), ESTALE);
 }
 
+// The inotify events queued on `inotify` (IN_NONBLOCK), by mask; none if
+// it has none.
+absl::StatusOr<std::vector<uint32_t>> Events(const FileDescriptor &inotify) {
+  // chosen: room for more events than any test here expects.
+  constexpr size_t kEventBufferBytes = 4096;
+  alignas(inotify_event) std::array<char, kEventBufferBytes> buf = {};
+  absl::StatusOr<size_t> n = backing::Read(inotify, buf.data(), buf.size());
+  if (!n.ok() && StatusToErrno(n.status()) == EAGAIN) {
+    return std::vector<uint32_t>();
+  }
+  RETURN_IF_ERROR(n.status());
+  std::vector<uint32_t> masks;
+  for (size_t at = 0; at < *n;) {
+    const auto *event = reinterpret_cast<const inotify_event *>(&buf[at]);
+    masks.push_back(event->mask);
+    at += sizeof(inotify_event) + event->len;
+  }
+  return masks;
+}
+
+// What tells dcfs a root it pins (an O_PATH descriptor) is dead: deleting
+// it, by BTRFS_IOC_SNAP_DESTROY or rmdir(2) (B8), queues no event on it.
+// IN_DELETE_SELF needs the unlinked inode's last link gone
+// (fs/dcache.c:dentry_unlink_inode), which btrfs_delete_subvolume
+// (fs/btrfs/inode.c) leaves; fanotify's FAN_DELETE_SELF is the same hook
+// (include/linux/fsnotify.h:fsnotify_inoderemove). Nor does a statx of the
+// pin change: the same link count, attributes and mask.
+TEST_F(SubvolFactsTest, DeletingAPinnedRootSignalsNothingOnIt) {
+  for (bool by_rmdir : {false, true}) {
+    std::string name = by_rmdir ? "removed" : "destroyed";
+    ASSERT_THAT(subvolumes_.Create(Src(), name), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor pin,
+                         backing::Openat(root_, name, O_PATH | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(
+        struct statx before,
+        backing::Statx(pin, "", AT_EMPTY_PATH, STATX_BASIC_STATS));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor inotify,
+                         syscalls::inotify_init1(IN_NONBLOCK));
+    ASSERT_THAT(
+        syscalls::inotify_add_watch(inotify, InSrc(name), IN_ALL_EVENTS),
+        IsOk());
+
+    if (by_rmdir) {
+      ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), InSrc(name), AT_REMOVEDIR),
+                  IsOk());
+      subvolumes_.Forget(Src(), name);
+    } else {
+      ASSERT_THAT(subvolumes_.Delete(Src(), name), IsOk());
+    }
+
+    EXPECT_EQ(StatErrno(root_, name), ENOENT) << name;
+    EXPECT_THAT(Events(inotify), IsOkAndHolds(IsEmpty())) << name;
+    ASSERT_OK_AND_ASSIGN(
+        struct statx after,
+        backing::Statx(pin, "", AT_EMPTY_PATH, STATX_BASIC_STATS));
+    EXPECT_EQ(after.stx_nlink, before.stx_nlink) << name;
+    EXPECT_EQ(after.stx_attributes, before.stx_attributes) << name;
+    EXPECT_EQ(after.stx_attributes_mask, before.stx_attributes_mask) << name;
+    EXPECT_EQ(after.stx_mask, before.stx_mask) << name;
+  }
+}
+
+// What B7's two answers for a dead root cost on a live pinned one, in the
+// cost cgroup's reads of vdb with the caches dropped: an fstat of the pin
+// reads nothing. GET_SUBVOL_INFO searches the root tree for the back
+// reference (fs/btrfs/ioctl.c:btrfs_ioctl_get_subvol_info): here that tree
+// is its root node, kept in memory, so nothing is read; one of many
+// subvolumes has leaves that can be. getdents of a root spanning leaves
+// reads them (fs/btrfs/inode.c:btrfs_real_readdir), as the control does.
+TEST_F(SubvolFactsTest, WhatAskingALivePinnedRootReads) {
+  ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
+  // chosen: names enough for several 16 KiB leaves (each file is an inode
+  // item, an inode ref, a dir item and a dir index).
+  constexpr int kNames = 400;
+  for (int i = 0; i < kNames; ++i) {
+    ASSERT_THAT(WriteFile(InSrc(absl::StrCat("sv/file-", i))), IsOk());
+  }
+  ASSERT_OK_AND_ASSIGN(FileDescriptor pin,
+                       backing::Openat(root_, "sv", O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
+                       backing::Openat(root_, "sv", O_RDONLY | O_DIRECTORY));
+  // The read requests `fn` costs after the caches are dropped.
+  auto reads = [&](auto fn) -> absl::StatusOr<uint64_t> {
+    RETURN_IF_ERROR(DropCachesQuiesced(Src()));
+    ASSIGN_OR_RETURN(uint64_t before, CostCgroupReadRequests("vdb"));
+    RETURN_IF_ERROR(fn());
+    ASSIGN_OR_RETURN(uint64_t after, CostCgroupReadRequests("vdb"));
+    return after - before;
+  };
+  EXPECT_THAT(reads([&] { return backing::Fstat(pin).status(); }),
+              IsOkAndHolds(0u));
+  EXPECT_THAT(reads([&] { return InfoOf(dir).status(); }), IsOkAndHolds(0u));
+  // chosen: one getdents64 call's worth, enough to reach a leaf.
+  constexpr size_t kRecordBytes = 32768;
+  std::vector<char> buf(kRecordBytes);
+  EXPECT_THAT(
+      reads([&] {
+        return backing::Getdents64(dir, buf.data(), buf.size()).status();
+      }),
+      IsOkAndHolds(Not(0u)));
+  EXPECT_THAT(
+      reads([&] {
+        return StatAt(root_, absl::StrCat("sv/file-", kNames - 1)).status();
+      }),
+      IsOkAndHolds(Not(0u)))
+      << "the counter is blind";
+}
+
+// What a decode of a pinned root's handle costs, with a root tree of many
+// subvolumes and the caches dropped: fs/btrfs/export.c:btrfs_get_dentry
+// takes the root from memory (fs/btrfs/disk-io.c:btrfs_get_root_ref,
+// btrfs_lookup_fs_root, before any read) and the pinned inode from the
+// inode cache (btrfs_iget), so it reads nothing, while GET_SUBVOL_INFO,
+// the control, reads the root tree's leaves. Once the subvolume is deleted
+// the decode is ESTALE with the pin still held: btrfs_get_root_ref refuses
+// a root of no references (check_ref) before it reaches the inode.
+TEST_F(SubvolFactsTest, DecodingAPinnedRootsHandleReadsNothingAndSeesItsEnd) {
+  // chosen: enough subvolumes that the root tree, which holds a root item
+  // and two references for each, has leaves below its root node.
+  constexpr int kSubvolumes = 200;
+  for (int i = 0; i < kSubvolumes; ++i) {
+    ASSERT_THAT(subvolumes_.Create(Src(), absl::StrCat("many-", i)), IsOk());
+  }
+  ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor pin,
+                       backing::Openat(root_, "sv", O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
+                       backing::Openat(root_, "sv", O_RDONLY | O_DIRECTORY));
+  // The handle name_to_handle_at gives, with its generation, as
+  // backing::PinBoundary keeps it for backing::CheckPinLive.
+  ASSERT_OK_AND_ASSIGN(Handle handle, HandleOf(root_, "sv"));
+  // The read requests `fn` costs after the caches are dropped.
+  auto reads = [&](auto fn) -> absl::StatusOr<uint64_t> {
+    RETURN_IF_ERROR(DropCachesQuiesced(Src()));
+    ASSIGN_OR_RETURN(uint64_t before, CostCgroupReadRequests("vdb"));
+    RETURN_IF_ERROR(fn());
+    ASSIGN_OR_RETURN(uint64_t after, CostCgroupReadRequests("vdb"));
+    return after - before;
+  };
+  EXPECT_THAT(
+      reads([&] {
+        return backing::OpenByHandleAt(root_, handle.get(), O_PATH).status();
+      }),
+      IsOkAndHolds(0u));
+  EXPECT_THAT(reads([&] { return InfoOf(dir).status(); }),
+              IsOkAndHolds(Not(0u)))
+      << "the counter is blind, or the root tree has no leaves";
+
+  ASSERT_THAT(subvolumes_.Delete(Src(), "sv"), IsOk());
+  EXPECT_EQ(OpenErrno(root_, handle), ESTALE);
+  ASSERT_OK_AND_ASSIGN(struct stat of_pin, backing::Fstat(pin));
+  EXPECT_EQ(of_pin.st_ino, BTRFS_FIRST_FREE_OBJECTID) << "still pinned";
+}
+
 // B8. rmdir(2) of an empty subvolume deletes it: fs/btrfs/inode.c:btrfs_rmdir
 // calls btrfs_delete_subvolume for inode 256. One that holds a file is
 // ENOTEMPTY, and stays.
@@ -843,6 +999,49 @@ TEST_F(SubvolFactsTest, ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume) {
   EXPECT_EQ(handle.objectid(), uint64_t{BTRFS_EMPTY_SUBVOL_DIR_OBJECTID});
   EXPECT_EQ(handle.root(), snap.treeid);
   EXPECT_EQ(OpenErrno(root_, handle), ESTALE);
+}
+
+// B9. The placeholder inode is made anew at each instantiation
+// (fs/btrfs/inode.c:new_simple_dir): its ctime and mtime are the time then
+// (its i_otime too, which no statx reports: generic_fillattr fills it, as
+// B9 says), its atime and owner its parent's then. So after
+// an eviction a stat answers with the parent's new owner and atime, and
+// times of the new instantiation, which dcfs's row of the placeholder (the
+// probe's) does not follow: slice S5c owns that (the plan's Q4).
+TEST_F(SubvolFactsTest, APlaceholderIsMadeAnewAtEachInstantiation) {
+  ASSERT_THAT(MakeSnapshotOfANest(), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat first, StatAt(root_, "snap/b"));
+  ASSERT_OK_AND_ASSIGN(struct stat of_snap, StatAt(root_, "snap"));
+  EXPECT_EQ(first.st_uid, of_snap.st_uid);
+  ASSERT_NE(of_snap.st_uid, kNobody);
+
+  ASSERT_THAT(
+      backing::Fchownat(root_, "snap", kNobody, kNobody, AT_SYMLINK_NOFOLLOW),
+      IsOk());
+  // chosen: an atime no clock gives now.
+  constexpr struct timespec kAtime = {.tv_sec = 1000000000, .tv_nsec = 7};
+  struct timespec times[2] = {kAtime, {.tv_nsec = UTIME_OMIT}};
+  ASSERT_THAT(backing::Utimensat(root_, "snap", times, AT_SYMLINK_NOFOLLOW),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat changed, StatAt(root_, "snap"));
+  ASSERT_THAT(DropCaches(Src()), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(struct statx again,
+                       backing::Statx(root_, "snap/b", AT_SYMLINK_NOFOLLOW,
+                                      STATX_BASIC_STATS | STATX_BTIME));
+  EXPECT_EQ(again.stx_ino, uint64_t{BTRFS_EMPTY_SUBVOL_DIR_OBJECTID});
+  EXPECT_EQ(again.stx_uid, kNobody);
+  EXPECT_EQ(again.stx_gid, kNobody);
+  EXPECT_EQ(again.stx_atime.tv_sec, kAtime.tv_sec);
+  EXPECT_EQ(again.stx_atime.tv_nsec, static_cast<uint32_t>(kAtime.tv_nsec));
+  // Times of the new instantiation: no earlier than the parent's change,
+  // which came after the first, and the same three.
+  EXPECT_GE(std::pair(again.stx_ctime.tv_sec, again.stx_ctime.tv_nsec),
+            std::pair(changed.st_ctim.tv_sec,
+                      static_cast<uint32_t>(changed.st_ctim.tv_nsec)));
+  EXPECT_EQ(again.stx_mtime.tv_sec, again.stx_ctime.tv_sec);
+  EXPECT_EQ(again.stx_mtime.tv_nsec, again.stx_ctime.tv_nsec);
+  EXPECT_EQ(again.stx_mask & STATX_BTIME, 0U);
 }
 
 // B9. Nothing can be made in the placeholder: mkdir is EPERM, as

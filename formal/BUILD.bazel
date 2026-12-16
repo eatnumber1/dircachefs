@@ -2252,6 +2252,44 @@ LIFETIME_KNOWN_BUGS = {
     for bug, violation in LIFETIME_KNOWN_BUGS.items()
 ]
 
+# The pinned subvolume roots model (subvol_pins.tla; README.md, "The pinned
+# subvolume roots model"; the clone-of-SOURCE plan's slice S5d): a stub's
+# replies carry its root's current attributes, from a pin the kernel's
+# references bound. Every invariant; a few seconds.
+tlc_test(
+    name = "subvol_pins_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "MC_subvol_pins.cfg",
+    spec = "subvol_pins.tla",
+)
+
+# Its known bugs: the code before slice S5d (the row's attributes), a pin
+# that answers with no liveness check, and three ways to get the pin's
+# lifetime wrong.
+SUBVOL_PINS_KNOWN_BUGS = {
+    "subvol_pins_attrs_from_row": "Invariant AttrsLive is violated",
+    "subvol_pins_no_liveness_check": "Invariant DeadNotServed is violated",
+    "subvol_pins_no_settle": "Invariant PinsOnlyWhileHeld is violated",
+    "subvol_pins_pin_kept_after_forget": "Invariant PinsOnlyWhileHeld is violated",
+    "subvol_pins_pin_without_row": "Invariant UnlistedNotServed is violated",
+}
+
+[
+    tlc_test(
+        name = "known_bug_%s_test" % bug,
+        resources = tlc_class("known_bug_%s_test" % bug),
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/%s.cfg" % bug,
+        expect_violation = violation,
+        spec = "known_bugs/%s.tla" % bug,
+        srcs = ["subvol_pins.tla"],
+    )
+    for bug, violation in SUBVOL_PINS_KNOWN_BUGS.items()
+]
+
 IDENT = [
     "MCident.tla",
     "ident.tla",

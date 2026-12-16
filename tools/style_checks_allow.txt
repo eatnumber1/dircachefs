@@ -528,7 +528,7 @@ dcfs/testonly/btrfs_source_fixture.h|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/capabilities.h|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/checking_observers.cc|CheckingObservers|concurrency-mt-unsafe|1
 dcfs/testonly/checking_observers.h|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/cost_counter.cc|CostCounter::BackingCall|misc-unused-parameters|3
+dcfs/testonly/cost_counter.cc|CostCounter::BackingCall|misc-unused-parameters|2
 dcfs/testonly/cost_counter.cc|CostCounter::CheckRequestBegin|misc-unused-parameters|1
 dcfs/testonly/cost_counter.cc|CostCounter::CheckRequestEnd|misc-unused-parameters|1
 dcfs/testonly/cost_counter.cc|CostCounter::CheckRunStarted|misc-unused-parameters|1

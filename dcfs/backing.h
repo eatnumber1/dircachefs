@@ -25,6 +25,7 @@
 #include "dcfs/credentials.h"
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
+#include "dcfs/file_handle.h"
 #include "dcfs/interruption_point.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -776,6 +777,39 @@ struct RemovedRead {
 // it still holds the object (its name is gone, and the kernel holds the
 // parent's lock until the reply).
 absl::StatusOr<RemovedRead> ReadRemovedAttrs(Context &ctx, InodeId id);
+
+// --- Pinned subvolume roots -----------------------------------------------
+//
+// A stub's attributes are its subvolume root's as they are now, read
+// through a descriptor held on the root (DirCacheFS::PinnedRootStat;
+// formal/subvol_pins.tla).
+
+// A descriptor on a boundary's root, its statx, and its handle, which
+// CheckPinLive reopens.
+struct PinnedRoot {
+  FileDescriptor fd;
+  struct statx stx{};
+  FileHandle handle;
+};
+
+// Opens `stub`'s root by its name (O_PATH) and checks that it is still the
+// subvolume the row stands for (IdentifyBoundary: the same tree id and
+// generation). A placeholder's stub is never pinned: it is answered from
+// its row, the probe's snapshot, a known divergence from the backing after
+// an eviction that slice S5c owns (the plan's Q4). One that is gone
+// or holds another object is an out-of-band change: the name is marked
+// unknown, so that the kernel's LOOKUP_REVAL retry probes it again, and the
+// result is ESTALE.
+absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx,
+                                       const cache::SubvolumeRow &stub);
+
+// OK while `stub`'s pinned root lives: `handle` (PinnedRoot::handle)
+// reopens through the clone of SOURCE, which reads no disk for a pinned
+// root, and the reopened descriptor is closed at once. ESTALE once the
+// subvolume is deleted, with the name marked unknown, as PinBoundary does.
+// Any other error comes back as it is: it says nothing of the subvolume.
+absl::Status CheckPinLive(Context &ctx, const cache::SubvolumeRow &stub,
+                          const FileHandle &handle);
 
 // --- Removed objects the kernel still references --------------------------
 //

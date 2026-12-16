@@ -280,6 +280,10 @@ class SubvolumeTest : public ::testing::Test {
   void HandleOfASubvolumeMovedOutIsStale();
   void HandleOfANestedSubvolumeIsRefused();
   void HandleOfSourceItselfIsRefused();
+  void AWriteInsideIsSeenOnTheStub();
+  void ASubvolumeMadeAgainAtItsNameIsSeen();
+  void ADeletedSubvolumeIsGoneAtTheNextStat();
+  void AStatThroughADecodedHandleIsLive();
 
   std::string InBase(std::string_view rel) const {
     return absl::StrCat(base_, "/", rel);
@@ -614,6 +618,97 @@ void SubvolumeTest::HandleOfSourceItselfIsRefused() {
   EXPECT_EQ(OpenByHandleErrno(FuseHandle(source)), ESTALE);
 }
 
+// A file written inside `sv` on the backing, which never passes through
+// dcfs, changes the subvolume root's size, mtime and ctime: the next stat
+// of the stub shows them (formal/subvol_pins.tla, AttrsLive).
+void SubvolumeTest::AWriteInsideIsSeenOnTheStub() {
+  ASSERT_OK_AND_ASSIGN(struct stat before, StatOf(Cached("sv")));
+  ASSERT_THAT(WriteFile(Src("sv/written"), "x"), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat root, StatOf(Src("sv")));
+  // btrfs counts a directory's size in its names' bytes, twice
+  // (fs/btrfs/inode.c:btrfs_add_link, Linux v6.18).
+  ASSERT_NE(root.st_size, before.st_size) << "the write changed no size";
+  ASSERT_OK_AND_ASSIGN(struct stat stub, StatOf(Cached("sv")));
+  EXPECT_EQ(stub.st_size, root.st_size);
+  EXPECT_EQ(stub.st_mtim.tv_sec, root.st_mtim.tv_sec);
+  EXPECT_EQ(stub.st_mtim.tv_nsec, root.st_mtim.tv_nsec);
+  EXPECT_EQ(stub.st_ctim.tv_sec, root.st_ctim.tv_sec);
+  EXPECT_EQ(stub.st_ctim.tv_nsec, root.st_ctim.tv_nsec);
+}
+
+// `sv` deleted and made again (a new tree id) while dcfs is stopped: the
+// stub dcfs recorded for the name is not what it holds any more, so the
+// first stat finds it out (backing::PinBoundary: ESTALE, the name marked
+// unknown, the kernel's LOOKUP_REVAL retry) and shows the new subvolume.
+void SubvolumeTest::ASubvolumeMadeAgainAtItsNameIsSeen() {
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity before, FuseIdentityOf(Cached("sv")));
+  ASSERT_THAT(mount_->Unmount(), IsOk());
+  mount_.reset();
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor src,
+      backing::Openat(DirFd::Cwd(), Src(), O_RDONLY | O_DIRECTORY));
+  btrfs_ioctl_vol_args args = {};
+  SetName(args, "sv");
+  ASSERT_THAT(backing::Ioctl(src, BTRFS_IOC_SNAP_DESTROY, &args), IsOk());
+  ASSERT_THAT(MakeSubvolume(Src(), "sv"), IsOk());
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity want, DerivedIdentityOf(Src("sv")));
+  ASSERT_NE(want.nodeid, before.nodeid);
+  ASSERT_THAT(StartDaemon(), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat stub, StatOf(Cached("sv")));
+  EXPECT_EQ(stub.st_ino, want.nodeid);
+  EXPECT_THAT(FuseIdentityOf(Cached("sv")), IsOkAndHolds(want));
+}
+
+// The descriptors the daemon has open.
+absl::StatusOr<size_t> DaemonFds(const DcfsMount &mount) {
+  ASSIGN_OR_RETURN(pid_t pid, mount.Running());
+  ASSIGN_OR_RETURN(std::vector<std::string> fds,
+                   testonly::ListDirectory(absl::StrCat("/proc/", pid, "/fd")));
+  return fds.size();
+}
+
+// `sv`, its root pinned by a stat through dcfs, deleted on the backing: the
+// next stat through dcfs answers as the backing does (ENOENT), and the pin
+// is released (russ, 2026-12-15: "Check on each stat, accept residue";
+// formal/subvol_pins.tla, DeadNotServed).
+void SubvolumeTest::ADeletedSubvolumeIsGoneAtTheNextStat() {
+  ASSERT_OK_AND_ASSIGN(size_t base, DaemonFds(*mount_));
+  ASSERT_THAT(StatOf(Cached("sv")), IsOk());
+  ASSERT_THAT(DaemonFds(*mount_), IsOkAndHolds(base + 1)) << "not pinned";
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor src,
+      backing::Openat(DirFd::Cwd(), Src(), O_RDONLY | O_DIRECTORY));
+  btrfs_ioctl_vol_args args = {};
+  SetName(args, "sv");
+  ASSERT_THAT(backing::Ioctl(src, BTRFS_IOC_SNAP_DESTROY, &args), IsOk());
+  ASSERT_EQ(StatErrno(Src("sv")), ENOENT);
+
+  EXPECT_EQ(StatErrno(Cached("sv")), ENOENT);
+  EXPECT_THAT(DaemonFds(*mount_), IsOkAndHolds(base)) << "the pin stays";
+}
+
+// A handle of `sv` decoded after the database is wiped, then a write
+// inside `sv` on the backing: a stat through the decoded descriptor shows
+// the new size and times. A guard: the kernel reconnects a decoded
+// directory (fs/exportfs/expfs.c:exportfs_decode_fh_raw, reconnect_path,
+// Linux v6.18) and, FUSE having no get_name, lists the parent for its name
+// (fs/exportfs/expfs.c:get_name) by a READDIRPLUS at offset 0
+// (fs/fuse/readdir.c:fuse_use_readdirplus), which records the row, pins
+// the root and sets the inode's attribute timeout to 0.
+void SubvolumeTest::AStatThroughADecodedHandleIsLive() {
+  ASSERT_OK_AND_ASSIGN(Handle handle, HandleOf(Cached("sv")));
+  ASSERT_THAT(RestartWiped(), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd, OpenByHandle(handle));
+  ASSERT_OK_AND_ASSIGN(struct stat before, backing::Fstat(fd));
+  ASSERT_THAT(WriteFile(Src("sv/written"), "x"), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat root, StatOf(Src("sv")));
+  ASSERT_NE(root.st_size, before.st_size) << "the write changed no size";
+  ASSERT_OK_AND_ASSIGN(struct stat after, backing::Fstat(fd));
+  EXPECT_EQ(after.st_size, root.st_size);
+  EXPECT_EQ(after.st_mtim.tv_sec, root.st_mtim.tv_sec);
+  EXPECT_EQ(after.st_mtim.tv_nsec, root.st_mtim.tv_nsec);
+}
+
 class ColdSubvolumeTest : public SubvolumeTest {
  protected:
   Start start() const override { return Start::kCold; }
@@ -710,6 +805,31 @@ TEST_F(ColdSubvolumeTest, HandleOfSourceItselfIsRefused) {
 }
 TEST_F(WarmSubvolumeTest, HandleOfSourceItselfIsRefused) {
   HandleOfSourceItselfIsRefused();
+}
+
+TEST_F(ColdSubvolumeTest, AWriteInsideIsSeenOnTheStub) {
+  AWriteInsideIsSeenOnTheStub();
+}
+TEST_F(WarmSubvolumeTest, AWriteInsideIsSeenOnTheStub) {
+  AWriteInsideIsSeenOnTheStub();
+}
+TEST_F(ColdSubvolumeTest, ASubvolumeMadeAgainAtItsNameIsSeen) {
+  ASubvolumeMadeAgainAtItsNameIsSeen();
+}
+TEST_F(WarmSubvolumeTest, ASubvolumeMadeAgainAtItsNameIsSeen) {
+  ASubvolumeMadeAgainAtItsNameIsSeen();
+}
+TEST_F(ColdSubvolumeTest, ADeletedSubvolumeIsGoneAtTheNextStat) {
+  ADeletedSubvolumeIsGoneAtTheNextStat();
+}
+TEST_F(WarmSubvolumeTest, ADeletedSubvolumeIsGoneAtTheNextStat) {
+  ADeletedSubvolumeIsGoneAtTheNextStat();
+}
+TEST_F(ColdSubvolumeTest, AStatThroughADecodedHandleIsLive) {
+  AStatThroughADecodedHandleIsLive();
+}
+TEST_F(WarmSubvolumeTest, AStatThroughADecodedHandleIsLive) {
+  AStatThroughADecodedHandleIsLive();
 }
 
 }  // namespace
