@@ -18,7 +18,8 @@
 #   toolchain-deb  a Debian source package of the llvm_distribution call in
 #                  MODULE.bazel;
 #   rootfs-deb     a Debian package (by source package) of
-#                  third_party/debian/debs.lock;
+#                  third_party/debian/debs.lock or of a trixie set's lock
+#                  (trixie_*.lock); one source is one version across them;
 #   alpine         an alpine_package repository.
 # A provider that supplies several libraries (a tarball, or a source tree that
 # bundles another) has a row for each. `kind:*` covers every provider of that

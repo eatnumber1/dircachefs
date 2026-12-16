@@ -227,8 +227,64 @@ sh_test(
     target_compatible_with = HOST_ONLY_COMPATIBLE,
 )
 
-# The pinned package list, read by //tools/sbom:sbom_test.
-exports_files(["debs.lock"])
+# The pinned package lists, read by //tools/sbom:sbom_test: the NFS rootfs's
+# (debs.lock) and the .deb files of each trixie dependency set (F1338;
+# set_locks_test checks them against MODULE.bazel.lock).
+exports_files([
+    "debs.lock",
+    "trixie_guest.lock",
+    "trixie_host.lock",
+    "trixie_xfstests.lock",
+])
+
+# Every .deb the SBOM covers, one line each: the SBOM's input
+# (tools/sbom/sbom.py reads one lock; .github/ci/osv.sh builds the same file
+# with the same command).
+genrule(
+    name = "sbom_debs",
+    srcs = [
+        "debs.lock",
+        "trixie_guest.lock",
+        "trixie_host.lock",
+        "trixie_xfstests.lock",
+    ],
+    outs = ["sbom_debs.lock"],
+    cmd = "cat $(SRCS) | LC_ALL=C sort -u > $@",
+    visibility = ["//tools/sbom:__pkg__"],
+)
+
+# Test first: the SBOM's input for each trixie set (the set's closure in
+# MODULE.bazel.lock, and the versions of the packages MODULE.bazel names), the
+# way version_check_test checks the NFS rootfs's.
+[
+    sh_test(
+        name = "version_check_%s_test" % name,
+        size = "small",
+        timeout = "short",
+        srcs = ["scripts/version_check.sh"],
+        args = [
+            "$(location @%s//:dpkg_status)" % name,
+            "$(location %s_packages.lock)" % name,
+            "$(location scripts/lock_debs.sh)",
+            "$(location //:MODULE.bazel.lock)",
+            "$(location %s.lock)" % name,
+            name,
+        ],
+        data = [
+            "scripts/lock_debs.sh",
+            "%s.lock" % name,
+            "%s_packages.lock" % name,
+            "//:MODULE.bazel.lock",
+            "@%s//:dpkg_status" % name,
+        ],
+        target_compatible_with = HOST_ONLY_COMPATIBLE,
+    )
+    for name in [
+        "trixie_guest",
+        "trixie_host",
+        "trixie_xfstests",
+    ]
+]
 
 # The real image against the tar it was made from: for every member of
 # @debian//:flat (resolved through the tar's own symlinks), one batched

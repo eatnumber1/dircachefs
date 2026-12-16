@@ -455,12 +455,15 @@ def build(module_text, lock_text, graph_text, debs_lock, sources_tsv,
             raise SbomError(
                 f"pins.json lists {binary} as a shipped Debian package but"
                 " the llvm_distribution call in MODULE.bazel has none")
-    for deb in toolchain_debs:
-        if deb[0] in shipped_debs:
-            shipped.append(deb_component(*deb, scope="shipped"))
+    shipped_list = [d for d in toolchain_debs if d[0] in shipped_debs]
+    for deb in shipped_list:
+        shipped.append(deb_component(*deb, scope="shipped"))
+    # A package of a lock that is the same .deb as a shipped one (the trixie
+    # sets hold the sysroot's libc6-dev) is reported once, as shipped.
     for deb in parse_debs(debs_lock, sources_tsv) + [
             d for d in toolchain_debs if d[0] not in shipped_debs]:
-        comps.append(deb_component(*deb))
+        if deb not in shipped_list:
+            comps.append(deb_component(*deb))
 
     comps += alpine_components(parse_alpine_repos(module_text), alpine or {})
 

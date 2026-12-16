@@ -4705,7 +4705,15 @@ ONE_COPY_CLOSURE_PATH = "/".join(ONE_COPY_CLOSURE)
 ONE_COPY_INPUTS = (
     "MODULE.bazel", "MODULE.bazel.lock", "tools/sbom/pins.json",
     "tools/sbom/debian_sources.tsv", "third_party/debian/debs.lock",
-    ONE_COPY_CLOSURE_PATH)
+    "third_party/debian/trixie_host.lock",
+    "third_party/debian/trixie_guest.lock",
+    "third_party/debian/trixie_xfstests.lock", ONE_COPY_CLOSURE_PATH)
+# The .deb locks of the rootfs and of the trixie sets (F1338): each source
+# package is one provider, at one version across all of them.
+ONE_COPY_DEB_LOCKS = (
+    "third_party/debian/debs.lock", "third_party/debian/trixie_host.lock",
+    "third_party/debian/trixie_guest.lock",
+    "third_party/debian/trixie_xfstests.lock")
 LINKED = "linked"
 OUTSIDE = "outside"
 UNIVERSES = (LINKED, OUTSIDE)
@@ -4756,7 +4764,7 @@ def one_copy_providers(root):
     copy), or an alpine_package repository (the packages it asks for float
     with the branch, so no version is known to a tree).
     """
-    providers = {}
+    providers, duplicates = {}, []
     module = read(root, "MODULE.bazel")
     pins = json.loads(read(root, "tools/sbom/pins.json"))
     table = read(root, "tools/sbom/debian_sources.tsv")
@@ -4780,9 +4788,25 @@ def one_copy_providers(root):
             providers["toolchain-deb:" + source] = source_version
 
     def rootfs_debs():
-        for _, source, _, source_version, _ in sbom.parse_debs(
-                read(root, "third_party/debian/debs.lock"), table):
-            providers["rootfs-deb:" + source] = source_version
+        # The NFS rootfs's packages and the trixie sets': a source package at
+        # two versions is two copies of a library in the tree.
+        versions = {}
+        for path in ONE_COPY_DEB_LOCKS:
+            for _, source, _, source_version, _ in sbom.parse_debs(
+                    read(root, path), table):
+                versions.setdefault(source, {}).setdefault(
+                    source_version, []).append(os.path.basename(path))
+        for source, found in sorted(versions.items()):
+            providers["rootfs-deb:" + source] = max(found)
+            if len(found) > 1:
+                where = "; ".join(
+                    "%s in %s" % (version, ", ".join(locks))
+                    for version, locks in sorted(found.items()))
+                duplicates.append(one_copy_problem(
+                    "third_party/debian",
+                    "has %s at %d versions (%s)" % (source, len(found),
+                                                    where),
+                    "move every lock to one snapshot version of %s" % source))
 
     for path, step in (("MODULE.bazel.lock", modules),
                        ("MODULE.bazel", repositories),
@@ -4799,7 +4823,7 @@ def one_copy_providers(root):
         providers["toolchain:" + name] = pin["version"]
     for name in sbom.parse_alpine_repos(module):
         providers["alpine:" + name] = "branch"
-    return providers, []
+    return providers, duplicates
 
 
 def pipe_rows(root, parts, path, what, width):

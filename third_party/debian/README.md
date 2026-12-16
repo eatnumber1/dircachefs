@@ -406,6 +406,24 @@ in the test's `NotNeeded()`. rules_distroless's `:flat` of a set holds
 everything a listed package depends on (python3 included), so trees are made
 from the listed packages' `:data` alone.
 
+### Locks and the SBOM
+
+`trixie_host.lock` (172 `.deb`s), `trixie_guest.lock` (64) and
+`trixie_xfstests.lock` (159) list, as `debs.lock` does for the NFS rootfs,
+every `.deb` Bazel fetches for the set: the listed packages and everything
+`depends_on` reaches, python3 included (`scripts/lock_debs.sh
+MODULE.bazel.lock <set>`). `version_check_trixie_*_test` (`version_check.sh`,
+as for the rootfs, with `trixie_*_packages.lock` for the named packages'
+versions) fail when MODULE.bazel.lock and a lock differ.
+
+`tools/sbom` reads the union with `debs.lock` (`:sbom_debs`: 242 `.deb`s;
+the sysroot's libc6-dev is reported once, as shipped; the three
+sets hold 221, 116 of them also in the rootfs), so each is an SBOM entry
+under its source package. A package with no row in
+`tools/sbom/debian_sources.tsv` fails `//tools/sbom:sbom_test`. After a
+snapshot or list change, regenerate the locks, then the rows (the rule is in
+`tools/sbom/README.md`).
+
 ### debian_tree and debian_tool
 
 `debian.bzl`:

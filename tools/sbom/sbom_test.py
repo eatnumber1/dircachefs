@@ -305,6 +305,14 @@ class Shipped(unittest.TestCase):
         self.assertTrue(any(c["name"] == "icu"
                             for c in docs["testonly"]["components"]))
 
+    def test_a_deb_in_a_lock_and_shipped_is_reported_once_as_shipped(self):
+        # The trixie sets hold the sysroot's libc6-dev: the same .deb.
+        line = [l for l in sbom.parse_toolchain_debs(read("module")).splitlines()
+                if l.startswith("libc6-dev_")][0]
+        docs = build(debs=read("debs") + line + "\n")
+        self.assertIn("deb:libc6-dev", sbom.pins_covered(docs["shipped"]))
+        self.assertNotIn("deb:libc6-dev", sbom.pins_covered(docs["testonly"]))
+
     def test_a_shipped_deb_the_module_does_not_have_fails(self):
         pins = self.pins()
         pins["shipped_debs"] = {"libnotthere-dev": "x"}

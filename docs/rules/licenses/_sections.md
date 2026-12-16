@@ -444,6 +444,67 @@ libicu72 72.1-3+deb12u1, libxml2 2.9.14+dfsg-1.3~deb12u6, liblzma5
 5.4.1-1+deb12u2 and zlib1g) are bookworm packages and did not move; section
 3 describes them and they stay unread.
 
+Debian trixie sets for the test environments (F1338 S1: `trixie_host`,
+`trixie_guest`, `trixie_xfstests`; nothing uses them until S5 and S7). Their
+`.deb`s are the closure Bazel fetches for each set, listed in
+`third_party/debian/trixie_{host,guest,xfstests}.lock` (172, 64 and 159, 221
+distinct; 116 are also in the NFS rootfs's `debs.lock`, so 105 are new to
+this file, from 75 source packages). All 221 are in the SBOM
+(`tools/sbom`). Read on 2026-12-15, not from the output base: from each
+source package's `debian/copyright` at the pinned version (75 files, 71 from
+`metadata.ftp-master.debian.org/changelogs`; brltty, libxcrypt, linux and
+patch from the pinned `.deb` itself, its sha256 checked against the lock,
+since the archive keeps no copy of that version). A source's file is the
+one its binary packages ship, so no binary of the 105 is read apart.
+
+- **No AGPL, no non-free, no unclear licence.** "noncommercially" in
+  libunistring's file belongs to a permissive licence text ("commercially or
+  noncommercially"), and "non-free" in xz-utils' is advice, as for liblzma5
+  above. Every `GPL-3` is a paragraph for one file, a Debian packaging
+  file, or a program that is not linked into dcfs.
+- **GPL, run as separate programs (test-only, never linked into dcfs):**
+  qemu (GPL-2, with LGPL-2.1+ and BSD paragraphs; seabios LGPL-3, ipxe
+  GPL-2+, device-tree-compiler GPL-2+ or BSD-2, libslirp BSD-3-clause),
+  dwarves (GPL-2.0-only), patchelf (GPL-3.0+), bc (GPL-2.0+), bison, gawk,
+  gzip, make-dfsg, patch, sed (GPL-3+), flex (the FLEX licence), m4 (GPL-3+),
+  binutils (GPL-3 with the LGPL parts), elfutils (GPL-3+, LGPL-3+ or
+  GPL-2+), busybox (GPL-2), numactl (GPL-2; libnuma LGPL-2.1), fio (GPL-2),
+  psmisc (GPL-2+), util-linux (GPL-2+), acl (GPL-2+), file (BSD-2-Clause
+  alike), perl (GPL-1+ or Artistic).
+- **Libraries (LGPL or permissive; used by the programs above):** glibc
+  (LGPL-2.1+), libaio, kmod, libexecs, libusb-1.0, alsa-lib, libnbd,
+  libnfs, usbredir, vdeplug4, libnl3 (LGPL-2.1), libcacard, libxcrypt
+  (LGPL-2.1+ with BSD parts), libtasn1-6 (LGPL-2.1+; GPL-3+ for the tools),
+  mpfr4 (LGPL-3+), nettle (LGPL-3+ or GPL-2+), gnutls28 (LGPL-2.1+ and
+  LGPL-3+ or GPL-2+), libidn2 (LGPL-3+ or GPL-2+), libunistring (GPL-3+
+  or LGPL-3+ choices in the file), libgc (permissive), guile-3.0 (LGPL-3+
+  with GPL-3 parts), gdbm (GPL-3+), libsigsegv (GPL-2+), glusterfs
+  (LGPL-3+ or GPL-2), ceph (LGPL-2.1 with Apache-2.0, APSL-2.0, BSL-1.0,
+  CC-BY-SA-3.0 and BSD paragraphs), rdma-core (BSD-MIT or GPL-2), boost1.83
+  (BSL-1.0), fmtlib (MIT-like with an embedded exception), capstone,
+  pcsc-lite, p11-kit, pmdk (BSD-3-clause; one CDDL paragraph), libjpeg-turbo
+  (IJG, BSD-3-clause, zlib), libpng1.6, pixman (MIT), jansson and json-c
+  (MIT), liburing (MIT; LGPL-2.1+ or MIT), libzstd and zlib as above.
+  libnfs and cryptsetup (GPL-2+ with an OpenSSL exception) carry GPL
+  paragraphs for tools; the libraries are LGPL.
+- **MPL-2.0:** nss and nspr (the Mozilla crypto and runtime libraries QEMU's
+  dependencies pull in): used unmodified as shared libraries, so the file-level
+  copyleft is not triggered.
+- **Build-only packages (trixie_host).** The kernel build tools are
+  pinned inputs and in the SBOM like the rest: bc, binutils (with
+  binutils-common and binutils-x86-64-linux-gnu), bison, flex, m4,
+  make-dfsg (`make` resolves to make-guile) with guile-3.0 and libgc,
+  patch, perl, libelf-dev, libzstd-dev, zlib1g-dev, libcrypt-dev,
+  linux-libc-dev. They run during a kernel build and put no code into dcfs
+  or the guests' trees; the SBOM has no build-only mark for a `.deb`, so
+  they are test-only entries like the Alpine kbuild packages. The
+  kernel they build is GPL-2.0-only with the syscall note and is not
+  redistributed.
+- **Not audited per binary package**: the summary groups by source package,
+  so a binary of a source with several licences (util-linux, glibc, qemu,
+  perl) is as wide as the source. A binary-by-binary reading would
+  need the `.deb`s themselves; it is left until a set is shipped (S7).
+
 ### 5. CI
 
 | Input | Pin | Licence as read | Use |

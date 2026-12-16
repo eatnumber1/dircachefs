@@ -114,6 +114,9 @@ ONE_COPY_FILES = {
         "libc6\tglibc\t2.41-12\t2.41-12\ttrixie\n"
         "bash\tbash\t5.2.15-2\t5.2.15-2\n"),
     "third_party/debian/debs.lock": "bash_5.2.15-2_amd64.deb 00\n",
+    "third_party/debian/trixie_host.lock": "bash_5.2.15-2_amd64.deb 00\n",
+    "third_party/debian/trixie_guest.lock": "bash_5.2.15-2_amd64.deb 00\n",
+    "third_party/debian/trixie_xfstests.lock": "bash_5.2.15-2_amd64.deb 00\n",
     # third_party_readmes wants one in every third_party/ directory.
     "third_party/debian/README.md": "# Debian\n",
     "dcfs/shipped_deps.txt": "# linked\nsqlite3+\n",
@@ -4396,6 +4399,18 @@ class OneCopyOfEachLibraryTest(unittest.TestCase):
               ONE_COPY_FILES["tools/sbom/debian_sources.tsv"] +
               "libc6-dev\tglibc\t2.41-12\t2.41-12\ttrixie\n")
         self.assertEqual([], repo_shape.one_copy_of_each_library(self.root))
+
+    def test_a_source_at_two_versions_in_two_sets_is_refused(self):
+        # The same library in the rootfs and a trixie set, or in two sets,
+        # at two versions is two copies.
+        write(self.root, "tools/sbom/debian_sources.tsv",
+              ONE_COPY_FILES["tools/sbom/debian_sources.tsv"] +
+              "bash\tbash\t5.2.37-2\t5.2.37-2\n")
+        write(self.root, "third_party/debian/trixie_guest.lock",
+              "bash_5.2.37-2_amd64.deb 00\n")
+        self.only("third_party/debian", "bash at 2 versions",
+                  "5.2.15-2 in debs.lock, trixie_host.lock, "
+                  "trixie_xfstests.lock", "5.2.37-2 in trixie_guest.lock")
 
     def test_an_overlay_and_a_stub_are_pins_that_need_a_row(self):
         # llvm_configure lays the overlay over the llvm-raw source, and
