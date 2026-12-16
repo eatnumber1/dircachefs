@@ -52,21 +52,21 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
-using ::dcfs::testonly::DecodeFlightStream;
-using ::dcfs::testonly::DrainFlightPages;
-using ::dcfs::testonly::FlightCpuStats;
-using ::dcfs::testonly::FlightDrainStats;
-using ::dcfs::testonly::FlightFrameEvent;
-using ::dcfs::testonly::FlightStream;
-using ::dcfs::testonly::ListFlightCpus;
-using ::dcfs::testonly::NewInstance;
-using ::dcfs::testonly::ParseFlightCpuStats;
-using ::dcfs::testonly::Path;
-using ::dcfs::testonly::RemoveInstance;
-using ::dcfs::testonly::Tracefs;
-using ::dcfs::testonly::Write;
-using ::dcfs::testonly::WriteFlightSetupRecord;
-using ::dcfs::testonly::WriteFlightStatsRecord;
+using ::dcfs::DecodeFlightStream;
+using ::dcfs::DrainFlightPages;
+using ::dcfs::FlightCpuStats;
+using ::dcfs::FlightDrainStats;
+using ::dcfs::FlightFrameEvent;
+using ::dcfs::FlightStream;
+using ::dcfs::ListFlightCpus;
+using ::dcfs::NewInstance;
+using ::dcfs::ParseFlightCpuStats;
+using ::dcfs::RemoveInstance;
+using ::dcfs::Tracefs;
+using ::dcfs::TracefsPath;
+using ::dcfs::Write;
+using ::dcfs::WriteFlightSetupRecord;
+using ::dcfs::WriteFlightStatsRecord;
 using ::testing::AnyOf;
 using ::testing::ContainsRegex;
 using ::testing::Eq;
@@ -162,9 +162,9 @@ absl::StatusOr<MarkerInfo> ParseMarker(std::string_view text) {
 // the caller removes the instance.
 absl::Status StartInstance() {
   RETURN_IF_ERROR(NewInstance());
-  RETURN_IF_ERROR(Write(Path("trace_clock"), "counter"));
-  RETURN_IF_ERROR(Write(Path("options/overwrite"), "0"));
-  return Write(Path("tracing_on"), "1");
+  RETURN_IF_ERROR(Write(TracefsPath("trace_clock"), "counter"));
+  RETURN_IF_ERROR(Write(TracefsPath("options/overwrite"), "0"));
+  return Write(TracefsPath("tracing_on"), "1");
 }
 
 // Writes `count` markers to trace_marker pinned to `cpu`.
@@ -176,7 +176,7 @@ absl::Status WriteMarkers(int cpu, int count) {
 
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      backing::Openat(DirFd::Cwd(), Path("trace_marker"), O_WRONLY, 0));
+      backing::Openat(DirFd::Cwd(), TracefsPath("trace_marker"), O_WRONLY, 0));
 
   for (int i = 0; i < count; ++i) {
     std::string marker = absl::StrFormat("flight-cpu%d-%06d\n", cpu, i);
@@ -194,14 +194,13 @@ struct DrainArtifact {
 // back: a pipe could fill before the test reads it, since the drain writes
 // with nobody reading the other end until it returns.
 absl::StatusOr<DrainArtifact> DrainToFile(std::string_view path) {
-  ASSIGN_OR_RETURN(
-      FileDescriptor fd,
-      backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC,
-                      testonly::kFileMode));
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   backing::Openat(DirFd::Cwd(), path,
+                                   O_WRONLY | O_CREAT | O_TRUNC, kFileMode));
   DrainArtifact artifact;
   RETURN_IF_ERROR(DrainFlightPages(Tracefs(), fd, &artifact.stats));
   RETURN_IF_ERROR(fd.Close());
-  ASSIGN_OR_RETURN(artifact.wire, testonly::ReadFileToString(path));
+  ASSIGN_OR_RETURN(artifact.wire, ReadFileToString(path));
   return artifact;
 }
 
@@ -244,7 +243,7 @@ TEST(FlightReaderTest, DrainsEveryCpuIntoExactlyTheMarkersInCounterOrder) {
   for (int cpu = 0; cpu < kCpus; ++cpu) {
     ASSERT_THAT(WriteMarkers(cpu, kMarkersPerCpu), IsOk());
   }
-  ASSERT_THAT(Write(Path("tracing_on"), "0"), IsOk());
+  ASSERT_THAT(Write(TracefsPath("tracing_on"), "0"), IsOk());
 
   ASSERT_OK_AND_ASSIGN(
       DrainArtifact artifact,
@@ -294,7 +293,7 @@ TEST(FlightReaderTest, ASecondDrainIsEmpty) {
   for (int cpu = 0; cpu < kCpus; ++cpu) {
     ASSERT_THAT(WriteMarkers(cpu, 1), IsOk());
   }
-  ASSERT_THAT(Write(Path("tracing_on"), "0"), IsOk());
+  ASSERT_THAT(Write(TracefsPath("tracing_on"), "0"), IsOk());
 
   ASSERT_OK_AND_ASSIGN(
       DrainArtifact first,
@@ -317,7 +316,7 @@ TEST(FlightReaderTest, AClosedReadEndAnswersTheWriteError) {
   ASSERT_THAT(StartInstance(), IsOk());
   absl::Cleanup cleanup = [] { RemoveInstance(); };
   ASSERT_THAT(WriteMarkers(0, 1), IsOk());
-  ASSERT_THAT(Write(Path("tracing_on"), "0"), IsOk());
+  ASSERT_THAT(Write(TracefsPath("tracing_on"), "0"), IsOk());
 
   // A write to a socket whose peer is closed raises SIGPIPE and fails EPIPE;
   // the signal is ignored so the error reaches the drain's return instead of
@@ -348,12 +347,12 @@ TEST(FlightReaderTest, SetupRecordReportsOnlineCpuCount) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
       backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC,
-                      testonly::kFileMode));
+                      kFileMode));
   ASSERT_THAT(WriteFlightSetupRecord(Tracefs(), fd, "test-kernel-release"),
               IsOk());
   ASSERT_THAT(fd.Close(), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(std::string wire, testonly::ReadFileToString(path));
+  ASSERT_OK_AND_ASSIGN(std::string wire, ReadFileToString(path));
   ASSERT_OK_AND_ASSIGN(FlightStream stream, DecodeFlightStream(wire));
   EXPECT_FALSE(stream.cut);
   EXPECT_THAT(stream.events, IsEmpty());
@@ -450,19 +449,19 @@ TEST(FlightReaderTest, StatsRecordSumsToDecodedEventCount) {
   for (int cpu = 0; cpu < kCpus; ++cpu) {
     ASSERT_THAT(WriteMarkers(cpu, kMarkersPerCpu), IsOk());
   }
-  ASSERT_THAT(Write(Path("tracing_on"), "0"), IsOk());
+  ASSERT_THAT(Write(TracefsPath("tracing_on"), "0"), IsOk());
 
   std::string path = absl::StrCat(kTestTmpDir, "/flight_reader_stats.raw");
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
       backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC,
-                      testonly::kFileMode));
+                      kFileMode));
   FlightDrainStats drain_stats;
   ASSERT_THAT(DrainFlightPages(Tracefs(), fd, &drain_stats), IsOk());
   ASSERT_THAT(WriteFlightStatsRecord(Tracefs(), fd), IsOk());
   ASSERT_THAT(fd.Close(), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(std::string wire, testonly::ReadFileToString(path));
+  ASSERT_OK_AND_ASSIGN(std::string wire, ReadFileToString(path));
   ASSERT_OK_AND_ASSIGN(FlightStream stream, DecodeFlightStream(wire));
   EXPECT_FALSE(stream.cut);
   EXPECT_EQ(stream.events.size(), static_cast<size_t>(kCpus * kMarkersPerCpu));
@@ -496,17 +495,17 @@ TEST(FlightReaderTest, StatsRecordCarriesTheEntriesLeftInTheRing) {
   for (int cpu = 0; cpu < kCpus; ++cpu) {
     ASSERT_THAT(WriteMarkers(cpu, kMarkersPerCpu), IsOk());
   }
-  ASSERT_THAT(Write(Path("tracing_on"), "0"), IsOk());
+  ASSERT_THAT(Write(TracefsPath("tracing_on"), "0"), IsOk());
 
   std::string path = absl::StrCat(kTestTmpDir, "/flight_reader_entries.raw");
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
       backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC,
-                      testonly::kFileMode));
+                      kFileMode));
   ASSERT_THAT(WriteFlightStatsRecord(Tracefs(), fd), IsOk());
   ASSERT_THAT(fd.Close(), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(std::string wire, testonly::ReadFileToString(path));
+  ASSERT_OK_AND_ASSIGN(std::string wire, ReadFileToString(path));
   ASSERT_OK_AND_ASSIGN(FlightStream stream, DecodeFlightStream(wire));
   ASSERT_TRUE(stream.stats.has_value());
   std::string stats_text = stream.stats.value_or("");

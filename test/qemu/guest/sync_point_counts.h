@@ -12,7 +12,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 struct SyncBio {
   uint64_t data_sectors = 0;
@@ -86,6 +86,6 @@ absl::StatusOr<std::string> BdiName(
     SyncFilesystem filesystem, unsigned disk_major, unsigned disk_minor,
     std::string_view btrfs_sysfs = "/sys/fs/btrfs");
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_SYNC_POINT_COUNTS_H_

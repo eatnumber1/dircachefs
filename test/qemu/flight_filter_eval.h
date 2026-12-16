@@ -14,7 +14,7 @@
 
 #include "absl/status/statusor.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The fields of a sched_switch event the recorder's filters name.
 struct SwitchFields {
@@ -31,6 +31,6 @@ struct SwitchFields {
 absl::StatusOr<bool> FilterAdmits(std::string_view filter,
                                   const SwitchFields &event);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_FLIGHT_FILTER_EVAL_H_

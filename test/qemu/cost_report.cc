@@ -93,8 +93,7 @@ absl::StatusOr<DiskCounts> Counts(const std::vector<std::string> &disks) {
       {kFlushesCompleted, kFlushes},
   };
   for (const auto &disk : disks) {
-    ASSIGN_OR_RETURN(auto text,
-                     dcfs::testonly::ReadFileToString(disk + "/stat"));
+    ASSIGN_OR_RETURN(auto text, dcfs::ReadFileToString(disk + "/stat"));
     std::vector<std::string_view> words =
         absl::StrSplit(text, absl::ByAsciiWhitespace(), absl::SkipEmpty());
     // The last required field, flushes, is field 16 in iostats.rst.
@@ -111,8 +110,8 @@ absl::StatusOr<DiskCounts> Counts(const std::vector<std::string> &disks) {
 
 absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> Counters(
     std::string_view cgroup, std::string_view devices) {
-  ASSIGN_OR_RETURN(auto text, dcfs::testonly::ReadFileToString(
-                                  absl::StrCat(cgroup, "/io.stat")));
+  ASSIGN_OR_RETURN(auto text,
+                   dcfs::ReadFileToString(absl::StrCat(cgroup, "/io.stat")));
   absl::flat_hash_set<std::string_view> wanted =
       absl::StrSplit(devices, ' ', absl::SkipEmpty());
   absl::flat_hash_map<std::string, uint64_t> result;
@@ -156,7 +155,7 @@ constexpr char kHelper[] = "/bin/cost_attribution";
 // The test disks other than the two the arguments leave out: a disk named
 // by /sys/block, its /dev node and its SCSI LUN.
 absl::StatusOr<DiskSet> FindTestDisks(std::span<const std::string_view> args) {
-  ASSIGN_OR_RETURN(auto names, dcfs::testonly::ListDirectory("/sys/block"));
+  ASSIGN_OR_RETURN(auto names, dcfs::ListDirectory("/sys/block"));
   DiskSet found;
   for (const auto &name : names) {
     if (!dcfs::cost::IsTestDisk(name) ||
@@ -165,7 +164,7 @@ absl::StatusOr<DiskSet> FindTestDisks(std::span<const std::string_view> args) {
       continue;
     }
     std::string disk = absl::StrCat("/sys/block/", name);
-    ASSIGN_OR_RETURN(auto dev, dcfs::testonly::ReadFileToString(disk + "/dev"));
+    ASSIGN_OR_RETURN(auto dev, dcfs::ReadFileToString(disk + "/dev"));
     absl::StrAppend(&found.devices, absl::StripAsciiWhitespace(dev), " ");
     // guest/init names a SCSI disk by the LUN its sysfs device link ends in.
     if (name.starts_with("sd")) {
@@ -186,7 +185,7 @@ absl::StatusOr<DiskSet> FindTestDisks(std::span<const std::string_view> args) {
 // names the disk its own way (vd on QEMU, ubd on UML), and when none was
 // found the disk counters are unknown, which prints ?, not 0.
 absl::StatusOr<bool> DisksKnown(const DiskSet &disks) {
-  auto named_disk = dcfs::testonly::ReadFileToString("/test/disk0");
+  auto named_disk = dcfs::ReadFileToString("/test/disk0");
   if (!named_disk.ok() && !absl::IsNotFound(named_disk.status())) {
     return named_disk.status();
   }
@@ -208,7 +207,7 @@ absl::Status RunCounts(std::span<const std::string_view> args,
   if (attribute) {
     ASSIGN_OR_RETURN(auto st,
                      dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), args[2]));
-    RETURN_IF_ERROR(dcfs::testonly::RunCommand(
+    RETURN_IF_ERROR(dcfs::RunCommand(
         {kHelper, "start", disks.devices, absl::StrCat(st.st_ino)}));
   }
   ASSIGN_OR_RETURN(auto counts, Counts(disks.disks));
@@ -229,9 +228,9 @@ struct Attribution {
 absl::StatusOr<Attribution> ReportAttribution(
     absl::flat_hash_map<std::string, uint64_t> &io, bool reads_only) {
   Attribution attribution;
-  RETURN_IF_ERROR(dcfs::testonly::RunCommand({kHelper, "finish"}));
+  RETURN_IF_ERROR(dcfs::RunCommand({kHelper, "finish"}));
   ASSIGN_OR_RETURN(auto ledger,
-                   dcfs::testonly::ReadFileToString("/tmp/cost-file-writes"));
+                   dcfs::ReadFileToString("/tmp/cost-file-writes"));
   ASSIGN_OR_RETURN(auto result, dcfs::cost::ReadCostLedger(ledger));
   RETURN_IF_ERROR(dcfs::cost::ReconcileWrites(result, io["wbytes"]));
   if (!reads_only) {
@@ -240,14 +239,12 @@ absl::StatusOr<Attribution> ReportAttribution(
   absl::FPrintF(
       stderr, "COST-ATTRIBUTION raw_write_bytes=%u sqlite_wal_index_bytes=%u\n",
       result.raw_bytes, attribution.excluded);
-  ASSIGN_OR_RETURN(auto reads,
-                   dcfs::testonly::ReadFileToString("/tmp/cost-file-reads"));
+  ASSIGN_OR_RETURN(auto reads, dcfs::ReadFileToString("/tmp/cost-file-reads"));
   absl::FPrintF(stderr, "%s", reads);
   ASSIGN_OR_RETURN(auto writes,
-                   dcfs::testonly::ReadFileToString("/tmp/cost-file-details"));
+                   dcfs::ReadFileToString("/tmp/cost-file-details"));
   absl::FPrintF(stderr, "%s", writes);
-  ASSIGN_OR_RETURN(auto vfs_file,
-                   dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+  ASSIGN_OR_RETURN(auto vfs_file, dcfs::ReadFileToString("/tmp/cost-file-vfs"));
   ASSIGN_OR_RETURN(attribution.vfs, dcfs::cost::ReadVfsCounts(vfs_file));
   absl::FPrintF(stderr, "%s", vfs_file);
   if (auto vfs_files = dcfs::cost::SumVfsFiles(vfs_file); vfs_files.ok()) {
@@ -283,8 +280,8 @@ absl::Status RunReport(std::span<const std::string_view> args,
   }
   std::optional<DiskCounts> disk_counts;
   if (disks_known) disk_counts = counts;
-  ASSIGN_OR_RETURN(auto cpu, dcfs::testonly::ReadFileToString(
-                                 absl::StrCat(args[2], "/cpu.stat")));
+  ASSIGN_OR_RETURN(auto cpu,
+                   dcfs::ReadFileToString(absl::StrCat(args[2], "/cpu.stat")));
   ASSIGN_OR_RETURN(auto cpu_stat, dcfs::cost::ParseCpuStat(cpu));
   uint64_t usage = cpu_stat.usage_usec;
   std::string split = dcfs::cost::CostCpuLine(cpu_stat);
@@ -306,8 +303,7 @@ absl::Status Run(std::span<const std::string_view> args) {
   ASSIGN_OR_RETURN(DiskSet disks, FindTestDisks(args));
   ASSIGN_OR_RETURN(bool disks_known, DisksKnown(disks));
   ASSIGN_OR_RETURN(bool attribute, AttributionInstalled(disks));
-  ASSIGN_OR_RETURN(auto cmdline,
-                   dcfs::testonly::ReadFileToString("/proc/cmdline"));
+  ASSIGN_OR_RETURN(auto cmdline, dcfs::ReadFileToString("/proc/cmdline"));
   bool reads_only = absl::StrContains(cmdline, "dcfs_read_attribution=1");
   if (args[1] == "counts") {
     return RunCounts(args, disks, attribute);

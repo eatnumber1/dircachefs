@@ -24,8 +24,6 @@
 #include "test/qemu/busybox_shell.h"
 #include "test/qemu/test_environment_value.h"
 
-using ::dcfs::testonly::TestEnvironmentValue;
-
 namespace dcfs {
 namespace {
 
@@ -40,11 +38,11 @@ class SibylfsLibTest : public testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(
-        testonly::BusyboxShell shell,
-        testonly::BusyboxShell::Create({"awk", "basename", "cat", "cut",
-                                        "dirname", "grep", "head", "sed", "sh",
-                                        "sort", "tr", "uniq", "wc"}));
-    shell_ = std::make_unique<testonly::BusyboxShell>(std::move(shell));
+        BusyboxShell shell,
+        BusyboxShell::Create({"awk", "basename", "cat", "cut", "dirname",
+                              "grep", "head", "sed", "sh", "sort", "tr", "uniq",
+                              "wc"}));
+    shell_ = std::make_unique<BusyboxShell>(std::move(shell));
     lib_sh_ = TestEnvironmentValue("LIB_SH");
     sibylfs_lib_ = TestEnvironmentValue("SIBYLFS_LIB");
   }
@@ -83,7 +81,7 @@ class SibylfsLibTest : public testing::Test {
     return lines;
   }
 
-  std::unique_ptr<testonly::BusyboxShell> shell_;
+  std::unique_ptr<BusyboxShell> shell_;
   std::string lib_sh_;
   std::string sibylfs_lib_;
 };

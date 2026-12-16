@@ -323,12 +323,12 @@ absl::Status Workload() {
   // Lookups and reads of what was there before the mount, then a directory
   // listing of everything.
   RETURN_IF_ERROR(syscalls::stat(Mnt("dir/old")).status());
-  RETURN_IF_ERROR(testonly::ReadFileToString(Mnt("dir/old")).status());
+  RETURN_IF_ERROR(ReadFileToString(Mnt("dir/old")).status());
   RETURN_IF_ERROR(Snapshot(kMnt).status());
   // Creates, writes and reads.
   RETURN_IF_ERROR(Mkdir(Mnt("new")));
   RETURN_IF_ERROR(WriteFile(Mnt("new/f"), "written"));
-  RETURN_IF_ERROR(testonly::ReadFileToString(Mnt("new/f")).status());
+  RETURN_IF_ERROR(ReadFileToString(Mnt("new/f")).status());
   RETURN_IF_ERROR(syscalls::chmod(Mnt("new/f"), 0600));
   RETURN_IF_ERROR(backing::Fchownat(DirFd::Cwd(), Mnt("new/f"), 1, 1, 0));
   RETURN_IF_ERROR(backing::Truncate(Mnt("new/f"), 1));
@@ -458,7 +458,7 @@ absl::StatusOr<std::unique_ptr<DcfsMount>> StartTraced(std::string_view name,
 // not explain and, for the full Workload (`every_row`), with each row no use
 // needs.
 void ExpectNoPathUses(const std::string &log, bool every_row) {
-  ASSERT_OK_AND_ASSIGN(std::string trace, testonly::ReadFileToString(log));
+  ASSERT_OK_AND_ASSIGN(std::string trace, ReadFileToString(log));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> uses,
                        PathUsesAfterMount(trace));
   // libfuse's mtab handling, the rule's one exemption (russ, 2026-12-11:
@@ -557,7 +557,7 @@ TEST(FdsNeverPathsTest, ADaemonLogsToSyslogWithoutAPath) {
   // the verdict does not hang on the default of 10.
   constexpr std::string_view kQueueLength = "/proc/sys/net/unix/max_dgram_qlen";
   ASSERT_OK_AND_ASSIGN(std::string queue_length,
-                       testonly::ReadFileToString(kQueueLength));
+                       ReadFileToString(kQueueLength));
   ASSERT_THAT(WriteFile(kQueueLength, "512"), IsOk());
   absl::Cleanup restore_queue = [&queue_length, kQueueLength] {
     WriteFile(kQueueLength, queue_length).IgnoreError();
@@ -588,7 +588,7 @@ TEST(FdsNeverPathsTest, ADaemonLogsToSyslogWithoutAPath) {
   EXPECT_EQ(StatusToErrno(syscalls::stat(Mnt("dir/none")).status()), ENOENT);
   ASSERT_THAT(mount->Unmount(), IsOk());
   ExpectNoPathUses(log, /*every_row=*/false);
-  ASSERT_OK_AND_ASSIGN(std::string trace, testonly::ReadFileToString(log));
+  ASSERT_OK_AND_ASSIGN(std::string trace, ReadFileToString(log));
   EXPECT_THAT(trace, HasSubstr("ECONNREFUSED"))
       << "no send failed after the logger went away";
 }
@@ -662,8 +662,8 @@ TEST(FdsNeverPathsTest, TheDaemonStoppedBySignalLeavesADeadMount) {
   // The daemon is strace's child (dcfs.foreground: it does not fork).
   ASSERT_OK_AND_ASSIGN(pid_t strace, mount->Running());
   ASSERT_OK_AND_ASSIGN(std::string children,
-                       testonly::ReadFileToString(absl::StrCat(
-                           "/proc/", strace, "/task/", strace, "/children")));
+                       ReadFileToString(absl::StrCat("/proc/", strace, "/task/",
+                                                     strace, "/children")));
   pid_t daemon = 0;
   ASSERT_TRUE(absl::SimpleAtoi(absl::StripAsciiWhitespace(children), &daemon))
       << children;
@@ -798,7 +798,7 @@ TEST(FdsNeverPathsTest, StartupErrorsMountNothing) {
 // directory is not there.
 absl::StatusOr<std::vector<std::string>> DaemonFilesLeft() {
   absl::StatusOr<std::vector<std::string>> names =
-      testonly::ListDirectory(kDaemonLockDir);
+      ListDirectory(kDaemonLockDir);
   if (!names.ok() && StatusToErrno(names.status()) == ENOENT) {
     return std::vector<std::string>();
   }
@@ -1034,7 +1034,7 @@ TEST(FdsNeverPathsTest, ACacheDirectoryThatCannotBeNamedMountsNothing) {
                                      {.trace = {"-e", "trace=readlink"}}));
     ASSERT_THAT(mount->Unmount(), IsOk());
   }
-  ASSERT_OK_AND_ASSIGN(std::string trace, testonly::ReadFileToString(counted));
+  ASSERT_OK_AND_ASSIGN(std::string trace, ReadFileToString(counted));
   int when = OrdinalOfCall(trace, "readlink", "\"/proc/self/fd/");
   ASSERT_GT(when, 0) << trace;
   std::string log = absl::StrCat(TestTmp(), "/strace_readlink.log");

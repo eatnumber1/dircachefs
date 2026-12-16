@@ -18,7 +18,7 @@
 #include "test/qemu/flight_filter_eval.h"
 #include "test/qemu/guest/flight_recorder.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -139,4 +139,4 @@ TEST(FlightFilterTest, ACloseWithoutAnOpenIsTextAfterTheFilter) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

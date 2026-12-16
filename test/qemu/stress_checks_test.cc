@@ -31,8 +31,6 @@
 #include "test/qemu/busybox_shell.h"
 #include "test/qemu/test_environment_value.h"
 
-using ::dcfs::testonly::TestEnvironmentValue;
-
 namespace dcfs {
 namespace {
 
@@ -78,13 +76,13 @@ class StressChecksTest : public testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(
-        testonly::BusyboxShell shell,
-        testonly::BusyboxShell::Create(
-            {"awk",    "basename", "cat",  "chmod", "cut",    "diff",
-             "find",   "grep",     "head", "ln",    "md5sum", "mkdir",
-             "mkfifo", "rm",       "sed",  "seq",   "sh",     "sort",
-             "tail",   "touch",    "tr",   "uniq",  "wc"}));
-    shell_ = std::make_unique<testonly::BusyboxShell>(std::move(shell));
+        BusyboxShell shell,
+        BusyboxShell::Create({"awk",    "basename", "cat",    "chmod", "cut",
+                              "diff",   "find",     "grep",   "head",  "ln",
+                              "md5sum", "mkdir",    "mkfifo", "rm",    "sed",
+                              "seq",    "sh",       "sort",   "tail",  "touch",
+                              "tr",     "uniq",     "wc"}));
+    shell_ = std::make_unique<BusyboxShell>(std::move(shell));
     lib_sh_ = TestEnvironmentValue("LIB_SH");
     stress_lib_ = TestEnvironmentValue("STRESS_LIB");
     testutil_ = fs::absolute(TestEnvironmentValue("TESTUTIL")).string();
@@ -94,9 +92,9 @@ class StressChecksTest : public testing::Test {
   // `mutation` on it (as $dir); a failing script fails
   // the test.
   void Tree(const std::string &name, const std::string &mutation = "") {
-    absl::StatusOr<testonly::ShellRun> run =
+    absl::StatusOr<ShellRun> run =
         shell_->Sh(absl::StrCat(kMakeTree, mutation), {shell_->Path(name)},
-                   testonly::ShellCapture::kOutput);
+                   ShellCapture::kOutput);
     ASSERT_THAT(run, absl_testing::IsOk());
     ASSERT_TRUE(WIFEXITED(run->wait_status) &&
                 WEXITSTATUS(run->wait_status) == 0)
@@ -159,7 +157,7 @@ shift 2
   // A negative result is minus the errno: res=-5 is an EIO.
   void ExpectAFailedAsyncOperationRejected(const std::string &good);
 
-  std::unique_ptr<testonly::BusyboxShell> shell_;
+  std::unique_ptr<BusyboxShell> shell_;
   std::string lib_sh_;
   std::string stress_lib_;
   std::string testutil_;
@@ -205,17 +203,17 @@ TEST_F(StressChecksTest, ADifferingMtimeIsRejected) {
 TEST_F(StressChecksTest, AFileWithAnExtraXattrIsRejected) {
   Tree("a");
   Tree("xattr");
-  absl::StatusOr<testonly::ShellRun> set =
+  absl::StatusOr<ShellRun> set =
       shell_->Sh(R"("$1" setxattr "$2/f" user.k v)", {testutil_, P("xattr")},
-                 testonly::ShellCapture::kOutput);
+                 ShellCapture::kOutput);
   ASSERT_THAT(set, absl_testing::IsOk());
   ASSERT_TRUE(WIFEXITED(set->wait_status) && WEXITSTATUS(set->wait_status) == 0)
       << "this test's temporary directory does not take user xattrs: the "
          "xattr fixture cannot run: "
       << set->output;
-  absl::StatusOr<testonly::ShellRun> touched =
+  absl::StatusOr<ShellRun> touched =
       shell_->Sh("find \"$1\" -exec touch -h -d @1700000000 {} +", {P("xattr")},
-                 testonly::ShellCapture::kOutput);
+                 ShellCapture::kOutput);
   ASSERT_THAT(touched, absl_testing::IsOk());
   ASSERT_TRUE(WIFEXITED(touched->wait_status) &&
               WEXITSTATUS(touched->wait_status) == 0)
@@ -231,9 +229,8 @@ TEST_F(StressChecksTest, AFifoWhereAFileWasIsRejected) {
 }
 
 TEST_F(StressChecksTest, TwoEmptyTreesAreRejected) {
-  absl::StatusOr<testonly::ShellRun> made =
-      shell_->Sh(R"(mkdir "$1" "$2")", {P("empty1"), P("empty2")},
-                 testonly::ShellCapture::kOutput);
+  absl::StatusOr<ShellRun> made = shell_->Sh(
+      R"(mkdir "$1" "$2")", {P("empty1"), P("empty2")}, ShellCapture::kOutput);
   ASSERT_THAT(made, absl_testing::IsOk());
   ASSERT_TRUE(WIFEXITED(made->wait_status) &&
               WEXITSTATUS(made->wait_status) == 0)

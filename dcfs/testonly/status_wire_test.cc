@@ -19,8 +19,7 @@ using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 
 absl::Status RoundTrip(const absl::Status &status) {
-  absl::StatusOr<absl::Status> parsed =
-      testonly::ParseStatus(testonly::SerializeStatus(status));
+  absl::StatusOr<absl::Status> parsed = ParseStatus(SerializeStatus(status));
   EXPECT_TRUE(parsed.ok()) << parsed.status();
   return parsed.ok() ? *parsed : absl::InternalError("did not parse");
 }
@@ -58,7 +57,7 @@ TEST(StatusWireTest, AnErrnoStatusKeepsItsExactMessageAndItsErrno) {
 }
 
 TEST(StatusWireTest, BytesThatAreNotAStatusAreRejected) {
-  EXPECT_THAT(testonly::ParseStatus("\xff\xff\xff"),
+  EXPECT_THAT(ParseStatus("\xff\xff\xff"),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("not a serialized Status")));
 }

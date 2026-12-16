@@ -1,0 +1,15 @@
+# docs/rules/style/no-test-only-things.md (docs/style.md 1.2): a production
+# class does not declare a friend that a test or testonly file declares: the
+# class (also a specialization of a template: `friend class R<int>`), or a
+# member function of one. The AST knows what the
+# friend names, whatever its spelling or qualifier: the befriended declaration
+# (the class of the type, the class of the member function) is in a file under
+# testonly/ or test/, or a *_test.{cc,h}. The friend itself is in a file that
+# is not. A production TU that does not include the testonly header sees only
+# its own declaration of the name, so the check judges the translation units
+# that do: the tests that need the friend. A friend free function is not
+# found, nor a friend declaration of a whole template (`template <class T>
+# friend class R;`): clang-query has no matcher for the file of their first
+# declaration. repo_shape's no_testonly_friends judges those two by name
+# (tools/repo_shape.py).
+match friendDecl(anyOf(hasType(hasDeclaration(namedDecl(isExpansionInFileMatching("(^|/)(testonly|test)/|_test[.](cc|h)$")))), has(cxxMethodDecl(ofClass(cxxRecordDecl(isExpansionInFileMatching("(^|/)(testonly|test)/|_test[.](cc|h)$")))))), ours, unless(isExpansionInFileMatching("(^|/)(testonly|test)/|_test[.](cc|h)$"))).bind("friend_of_testonly")

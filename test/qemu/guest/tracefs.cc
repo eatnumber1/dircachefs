@@ -12,7 +12,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 std::string InstanceDir(std::string_view instance) {
@@ -35,9 +35,9 @@ std::string Tracefs::Path(std::string_view name) const {
   return absl::StrCat(InstanceDir(instance_), "/", name);
 }
 
-std::string Path(std::string_view name) { return Tracefs().Path(name); }
+std::string TracefsPath(std::string_view name) { return Tracefs().Path(name); }
 
-std::string Path(std::string_view instance, std::string_view name) {
+std::string TracefsPath(std::string_view instance, std::string_view name) {
   return Tracefs(instance).Path(name);
 }
 
@@ -64,4 +64,4 @@ absl::Status NewInstance(std::string_view instance) {
   return backing::Mkdirat(DirFd::Cwd(), InstanceDir(instance), kDirMode);
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

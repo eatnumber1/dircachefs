@@ -161,7 +161,7 @@ namespace {
 using ::absl_testing::IsOk;
 using cache::InodeId;
 
-class SubvolumeFaultTest : public testonly::BtrfsSourceTest {
+class SubvolumeFaultTest : public BtrfsSourceTest {
  protected:
   void TearDown() override {
     g_fault = Fault{};

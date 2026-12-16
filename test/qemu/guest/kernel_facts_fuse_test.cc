@@ -70,7 +70,7 @@ absl::StatusOr<uint64_t> Counter(std::string_view text, std::string_view key) {
 }
 
 absl::StatusOr<uint64_t> CounterOf(const Scenario &s, std::string_view key) {
-  ASSIGN_OR_RETURN(std::string text, testonly::ReadFileToString(s.counters));
+  ASSIGN_OR_RETURN(std::string text, ReadFileToString(s.counters));
   return Counter(text, key);
 }
 
@@ -95,8 +95,8 @@ absl::StatusOr<Scenario> NewScenario(std::string_view name) {
 
 // Waits, with no timer, until the daemon's counters file says `predicate`.
 absl::Status WaitForCounters(const Scenario &s, std::string_view predicate) {
-  return testonly::RunCommand({std::string(kTestutil), "waitcount", s.counters,
-                               std::string(predicate)});
+  return RunCommand({std::string(kTestutil), "waitcount", s.counters,
+                     std::string(predicate)});
 }
 
 // A mount of `s`, d's handle taken, the daemon killed and a new one started
@@ -173,8 +173,7 @@ TEST(KernelFactsFuseRootTest,
   // One of them is the root (nodeid 1): the ".." reply counted it.
   EXPECT_EQ(root_with_fd_open, 1u);
 
-  ASSERT_THAT(testonly::WriteStringToFile(kDropCaches, kDropDentriesAndInodes),
-              IsOk());
+  ASSERT_THAT(WriteStringToFile(kDropCaches, kDropDentriesAndInodes), IsOk());
   // The directory's inode is evicted and forgotten; the root is not. Every
   // lookup the daemon still holds is the root's once d's FORGET is done, also
   // if the root were forgotten with it (0 is 0: the EXPECT_EQ below fails at
@@ -220,8 +219,7 @@ TEST(KernelFactsFuseRootTest, WithNoHandleTheSameDropLeavesNoLookup) {
   EXPECT_EQ(lookups, 1u);
   ASSERT_OK_AND_ASSIGN(uint64_t nodes, CounterOf(s, "lookup_nodes"));
   EXPECT_EQ(nodes, 1u);
-  ASSERT_THAT(testonly::WriteStringToFile(kDropCaches, kDropDentriesAndInodes),
-              IsOk());
+  ASSERT_THAT(WriteStringToFile(kDropCaches, kDropDentriesAndInodes), IsOk());
   ASSERT_THAT(WaitForCounters(s, "lookup_nodes-0==root_lookups-0"), IsOk());
   ASSERT_OK_AND_ASSIGN(uint64_t root, CounterOf(s, "root_lookups"));
   EXPECT_EQ(root, 0u);

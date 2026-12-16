@@ -33,7 +33,7 @@
 #include "dcfs/testonly/files.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // The program a qemu_cc_test guest runs from /bin (its data pair,
@@ -369,7 +369,7 @@ TEST_F(MemSamplerTest, EachLineIsANewWholeFile) {
       backing::Openat(DirFd::Cwd(), out, O_RDONLY);
   ASSERT_TRUE(held.ok()) << held.status();  // a reader that opened the first
   Publish(out, "second\n");
-  absl::StatusOr<std::string> line = testonly::ReadAll(*held);
+  absl::StatusOr<std::string> line = ReadAllFromBacking(*held);
   ASSERT_TRUE(line.ok()) << line.status();
   EXPECT_EQ(*line, "first\n");  // not truncated under the reader
   EXPECT_EQ(ReadText(out), "second\n");
@@ -520,4 +520,4 @@ TEST_F(MemSamplerTest, AnAnnounceThatCannotBeFlushedEndsTheProgram) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

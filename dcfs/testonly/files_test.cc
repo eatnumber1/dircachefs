@@ -56,12 +56,12 @@ TEST(ListDirectoryTest, NamesAreSortedBytesWithoutDots) {
   Touch(dir + "/b");
   Touch(dir + "/a\nc");
   Touch(dir + "/\xff");
-  EXPECT_THAT(testonly::ListDirectory(dir),
+  EXPECT_THAT(ListDirectory(dir),
               IsOkAndHolds(ElementsAre("a\nc", "b", "\xff")));
 }
 
 TEST(ListDirectoryTest, AMissingDirectoryIsNotFound) {
-  EXPECT_THAT(testonly::ListDirectory(absl::StrCat(::testing::TempDir(), "/x")),
+  EXPECT_THAT(ListDirectory(absl::StrCat(::testing::TempDir(), "/x")),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -70,21 +70,18 @@ TEST(WriteStringToFileTest, ReplacesTheFileWithTheText) {
   // chosen: more than one 4 KiB page, so the write is not one block.
   constexpr size_t kTextBytes = 10000;
   std::string text(kTextBytes, 'y');
-  ASSERT_THAT(testonly::WriteStringToFile(path, "longer, to be replaced"),
-              IsOk());
-  ASSERT_THAT(testonly::WriteStringToFile(path, text), IsOk());
-  EXPECT_THAT(testonly::ReadFileToString(path), IsOkAndHolds(text));
+  ASSERT_THAT(WriteStringToFile(path, "longer, to be replaced"), IsOk());
+  ASSERT_THAT(WriteStringToFile(path, text), IsOk());
+  EXPECT_THAT(ReadFileToString(path), IsOkAndHolds(text));
 }
 
 TEST(MakeTempDirectoryTest, EachCallMakesANewEmptyDirectory) {
   std::string parent = NewDirectory("temp");
-  ASSERT_OK_AND_ASSIGN(std::string first,
-                       testonly::MakeTempDirectory(parent, "t."));
-  ASSERT_OK_AND_ASSIGN(std::string second,
-                       testonly::MakeTempDirectory(parent, "t."));
+  ASSERT_OK_AND_ASSIGN(std::string first, MakeTempDirectory(parent, "t."));
+  ASSERT_OK_AND_ASSIGN(std::string second, MakeTempDirectory(parent, "t."));
   EXPECT_NE(first, second);
   EXPECT_TRUE(absl::StartsWith(first, absl::StrCat(parent, "/t.")));
-  EXPECT_THAT(testonly::ListDirectory(first), IsOkAndHolds(ElementsAre()));
+  EXPECT_THAT(ListDirectory(first), IsOkAndHolds(ElementsAre()));
 }
 
 TEST(ReadAllTest, ReadsEverythingUpToTheEnd) {
@@ -100,7 +97,7 @@ TEST(ReadAllTest, ReadsEverythingUpToTheEnd) {
   ASSERT_THAT(syscalls::send(pair.first, contents.data(), kHalfBytes, 0),
               IsOk());
   ASSERT_THAT(pair.first.Close(), IsOk());
-  EXPECT_THAT(testonly::ReadAll(pair.second), IsOkAndHolds(contents));
+  EXPECT_THAT(ReadAllFromBacking(pair.second), IsOkAndHolds(contents));
 }
 
 // The uuid of the btrfs subvolume `fd` is in (BTRFS_IOC_GET_SUBVOL_INFO).
@@ -132,9 +129,8 @@ TEST(IoctlNamingDescriptorTest, ASnapshotIsOfTheNamedSubvolume) {
   struct btrfs_ioctl_vol_args_v2 args = {};
   std::string_view("snap").copy(args.name, sizeof(args.name) - 1);
 
-  ASSERT_THAT(
-      testonly::IoctlNamingDescriptor(dir, BTRFS_IOC_SNAP_CREATE_V2, args, sv),
-      IsOk());
+  ASSERT_THAT(IoctlNamingDescriptor(dir, BTRFS_IOC_SNAP_CREATE_V2, args, sv),
+              IsOk());
 
   absl::Cleanup delete_snap = [&dir] {
     struct btrfs_ioctl_vol_args snap = {};
@@ -157,18 +153,17 @@ TEST(IoctlNamingDescriptorTest, ASnapshotIsOfTheNamedSubvolume) {
 // mm/shmem.c:shmem_fs_type, Linux v6.18).
 TEST(IdmapDetachedMountTest, TheCloneShowsTheMappedOwners) {
   constexpr uid_t kRootOutside = 1000;
-  ASSERT_OK_AND_ASSIGN(std::string dir,
-                       testonly::MakeTempDirectory("/tmp", "idmap"));
+  ASSERT_OK_AND_ASSIGN(std::string dir, MakeTempDirectory("/tmp", "idmap"));
   absl::Cleanup remove = [&dir] {
     EXPECT_THAT(backing::Unlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(FileDescriptor userns,
-                       testonly::UserNamespaceMappingRootTo(kRootOutside));
+                       UserNamespaceMappingRootTo(kRootOutside));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor clone,
       syscalls::open_tree(DirFd::Cwd(), "/tmp", OPEN_TREE_CLONE));
 
-  ASSERT_THAT(testonly::IdmapDetachedMount(clone, userns), IsOk());
+  ASSERT_THAT(IdmapDetachedMount(clone, userns), IsOk());
   ASSERT_OK_AND_ASSIGN(
       struct stat seen,
       backing::Fstatat(clone, absl::StripPrefix(dir, "/tmp/"), 0));

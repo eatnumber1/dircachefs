@@ -79,7 +79,7 @@ constexpr std::string_view kMemLine =
 class RunQemuVerdictTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(env_, testonly::EnvironmentOfThisProcess());
+    ASSERT_OK_AND_ASSIGN(env_, EnvironmentOfThisProcess());
     std::optional<std::string> tmpdir = env_.Get("TEST_TMPDIR");
     ASSERT_TRUE(tmpdir.has_value()) << "TEST_TMPDIR is not set (Bazel sets it)";
     std::string pattern = absl::StrCat(tmpdir.value_or(""), "/verdict.XXXXXX");
@@ -201,7 +201,7 @@ class RunQemuVerdictTest : public testing::Test {
           false);
     Write("object", "", false);
     fs::create_directories(work_ / "coverage");
-    testonly::Environment without_coverage = env_;
+    Environment without_coverage = env_;
     env_ = env_.With("COVERAGE_DIR", (work_ / "coverage").string());
     PointPressureAtCannedFiles();
     std::string tool = work_ / "bin/mke2fs";
@@ -304,7 +304,7 @@ class RunQemuVerdictTest : public testing::Test {
   std::string run_qemu_;
   // What run-qemu.sh runs with: this process's own, less and plus what a test
   // changes.
-  testonly::Environment env_;
+  Environment env_;
 };
 
 // A failed boot 1 says the host's IO pressure beside its CPU pressure (a 10 s

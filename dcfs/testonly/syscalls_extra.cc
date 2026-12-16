@@ -33,8 +33,8 @@ absl::Status Access(std::string_view path, int mode) {
 absl::Status Cachestat(const FileDescriptor &fd,
                        const struct cachestat_range &range,
                        struct cachestat &cstat, unsigned int flags) {
-  if (::syscall(SYS_cachestat, testonly::DescriptorNumber(fd), &range, &cstat,
-                flags) == -1) {
+  if (::syscall(SYS_cachestat, DescriptorNumber(fd), &range, &cstat, flags) ==
+      -1) {
     return ErrnoToStatus(errno, "cachestat");
   }
   return absl::OkStatus();

@@ -1257,7 +1257,7 @@ TEST(CallerCapabilitiesTest, ProtectedLinksAndFilesGoAsNatively) {
     }
   };
   for (std::string_view sysctl : kSysctls) {
-    ASSERT_OK_AND_ASSIGN(std::string value, testonly::ReadFileToString(sysctl));
+    ASSERT_OK_AND_ASSIGN(std::string value, ReadFileToString(sysctl));
     found.emplace_back(sysctl, std::move(value));
     ASSERT_THAT(WriteProc(sysctl, "1"), IsOk()) << sysctl;
   }

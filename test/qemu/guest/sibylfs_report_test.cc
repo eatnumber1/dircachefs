@@ -17,7 +17,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
@@ -379,4 +379,4 @@ TEST(SibylfsExitStatusTest, AnUnreadableOrMalformedInputMapsTo3) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

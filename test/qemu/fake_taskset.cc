@@ -24,8 +24,8 @@ constexpr int kNotRunExit = 127;
 }  // namespace
 
 int main(int argc, char **argv) {
-  absl::StatusOr<dcfs::testonly::Environment> environment =
-      dcfs::testonly::EnvironmentOfThisProcess();
+  absl::StatusOr<dcfs::Environment> environment =
+      dcfs::EnvironmentOfThisProcess();
   std::string record =
       environment.ok() ? environment->Get("TASKSET_ARGS").value_or("") : "";
   if (argc <= kCommandIndex || std::string_view(argv[1]) != "-c" ||

@@ -45,7 +45,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The modes of the files and directories the fixture creates.
 inline constexpr mode_t kDirMode = 0755;
@@ -70,7 +70,8 @@ inline absl::Status SetUserXattr(const std::string &path, std::string_view name,
       0);
 }
 
-inline void WriteFile(const std::string &path, std::string_view contents) {
+inline void WriteFixtureFile(const std::string &path,
+                             std::string_view contents) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
       backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC,
@@ -99,16 +100,16 @@ class BackingTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(source_, MakeSource(SourceParent(tmpdir)));
 
     // The source tree every test starts from.
-    WriteFile(Path("file"), "hello");
+    WriteFixtureFile(Path("file"), "hello");
     ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("dir"), kDirMode),
                 ::absl_testing::IsOk());
-    WriteFile(Path("dir/inner"), "inner");
+    WriteFixtureFile(Path("dir/inner"), "inner");
     ASSERT_THAT(backing::Symlinkat("file", DirFd::Cwd(), Path("link")),
                 ::absl_testing::IsOk());
     ASSERT_THAT(
         backing::Mknodat(DirFd::Cwd(), Path("fifo"), S_IFIFO | kFileMode, 0),
         ::absl_testing::IsOk());
-    WriteFile(Path("hl1"), "linked");
+    WriteFixtureFile(Path("hl1"), "linked");
     ASSERT_THAT(backing::Linkat(DirFd::Cwd(), Path("hl1"), DirFd::Cwd(),
                                 Path("hl2"), 0),
                 ::absl_testing::IsOk());
@@ -202,7 +203,7 @@ class BackingTest : public ::testing::Test {
     struct statx before = StatPath(Path(name));
     EXPECT_THAT(backing::Unlinkat(DirFd::Cwd(), Path(name), 0),
                 ::absl_testing::IsOk());
-    WriteFile(Path(name), "recreated");
+    WriteFixtureFile(Path(name), "recreated");
     struct statx after = StatPath(Path(name));
     return before.stx_ino == after.stx_ino;
   }
@@ -229,6 +230,6 @@ class BackingTest : public ::testing::Test {
   static constexpr unsigned kSeedSecond = 10;
 };
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_BACKING_FIXTURE_H_

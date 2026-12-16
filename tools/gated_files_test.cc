@@ -529,13 +529,12 @@ TEST(FixturesTest, AMisspelledOrMissingExpectationIsAnError) {
 
 TEST(FixturesTest, EveryScriptedHistoryGetsItsVerdict) {
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
-                       testonly::ListDirectory(kFixtures));
+                       ListDirectory(kFixtures));
   int refused = 0;
   int accepted = 0;
   for (const std::string &name : names) {
-    ASSERT_OK_AND_ASSIGN(
-        std::string text,
-        testonly::ReadFileToString(absl::StrCat(kFixtures, "/", name)));
+    ASSERT_OK_AND_ASSIGN(std::string text,
+                         ReadFileToString(absl::StrCat(kFixtures, "/", name)));
     ASSERT_OK_AND_ASSIGN(Fixture fixture, ParseFixture(name, text));
     ASSERT_OK_AND_ASSIGN(Report report, CheckOf(fixture.history));
     const std::string text_report = FormatReport(report);
@@ -605,7 +604,7 @@ TEST(RunToolTest, WorkspaceIsTheDirectoryTheCommandsRunIn) {
       0);
   EXPECT_EQ(runner.cwd, real);
   EXPECT_THAT(syscalls::chdir("/"), IsOk());
-  testonly::RemoveAll(dir);
+  RemoveAll(dir);
 }
 
 TEST(RunToolTest, AWorkspaceThatCannotBeEnteredExitsTwoWithoutRunning) {

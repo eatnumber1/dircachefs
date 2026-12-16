@@ -24,7 +24,7 @@
 #include "test/qemu/spawn.h"
 #include "test/qemu/test_environment_value.h"
 
-using ::dcfs::testonly::TestEnvironmentValue;
+using ::dcfs::TestEnvironmentValue;
 
 namespace {
 
@@ -76,12 +76,12 @@ class IdleHelpersTest : public testing::Test {
         << commands << "\n";
     // The guest's tools only: the work directory is the whole PATH.
     std::vector<std::string> argv = {"sh", (work_ / "run.sh").string()};
-    absl::StatusOr<dcfs::testonly::SpawnResult> result = dcfs::testonly::Spawn(
-        (work_ / "sh").string(), argv,
-        {.environment =
-             std::vector<std::pair<std::string, std::string>>{
-                 {"PATH", work_.string()}},
-         .replace_environment = true});
+    absl::StatusOr<dcfs::SpawnResult> result =
+        dcfs::Spawn((work_ / "sh").string(), argv,
+                    {.environment =
+                         std::vector<std::pair<std::string, std::string>>{
+                             {"PATH", work_.string()}},
+                     .replace_environment = true});
     if (!result.ok()) {
       ADD_FAILURE() << "spawn failed: " << result.status();
       return "";

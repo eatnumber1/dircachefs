@@ -174,8 +174,7 @@ absl::Status MakeSnapshot(std::string_view source, std::string_view dir,
       backing::Openat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY));
   ASSIGN_OR_RETURN(FileDescriptor at,
                    backing::Openat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
-  return testonly::IoctlNamingDescriptor(at, BTRFS_IOC_SNAP_CREATE_V2, args,
-                                         from);
+  return IoctlNamingDescriptor(at, BTRFS_IOC_SNAP_CREATE_V2, args, from);
 }
 
 // Each name in the directory `path` with the d_ino getdents64(2) gives it.
@@ -250,7 +249,7 @@ class SubvolumeTest : public ::testing::Test {
 
     ASSERT_THAT(StartDaemon(), IsOk());
     if (start() == Start::kWarm) {
-      ASSERT_THAT(testonly::ListDirectory(cached_), IsOk());
+      ASSERT_THAT(ListDirectory(cached_), IsOk());
       ASSERT_THAT(StatOf(Cached("sv")), IsOk());
       ASSERT_THAT(Restart(), IsOk());
     }
@@ -258,7 +257,7 @@ class SubvolumeTest : public ::testing::Test {
 
   void TearDown() override {
     if (mount_ != nullptr) EXPECT_THAT(mount_->Unmount(), IsOk());
-    testonly::RemoveAll(base_);
+    RemoveAll(base_);
   }
 
   // How the case starts: cold or warm.
@@ -382,8 +381,7 @@ void SubvolumeTest::ListedAndStatedWithItsDerivedIdentity() {
 // cache), and the refusals one per subvolume in this run. These were
 // boundary.sh's and create.sh's subvolume checks.
 void SubvolumeTest::RefusedInside() {
-  EXPECT_EQ(StatusToErrno(testonly::ListDirectory(Cached("sv")).status()),
-            ENOTSUP);
+  EXPECT_EQ(StatusToErrno(ListDirectory(Cached("sv")).status()), ENOTSUP);
   EXPECT_EQ(StatErrno(Cached("sv/inner")), ENOTSUP);
   EXPECT_EQ(StatusToErrno(backing::Openat(DirFd::Cwd(), Cached("sv/new"),
                                           O_CREAT | O_EXCL | O_WRONLY, 0644)
@@ -663,7 +661,7 @@ void SubvolumeTest::ASubvolumeMadeAgainAtItsNameIsSeen() {
 absl::StatusOr<size_t> DaemonFds(const DcfsMount &mount) {
   ASSIGN_OR_RETURN(pid_t pid, mount.Running());
   ASSIGN_OR_RETURN(std::vector<std::string> fds,
-                   testonly::ListDirectory(absl::StrCat("/proc/", pid, "/fd")));
+                   ListDirectory(absl::StrCat("/proc/", pid, "/fd")));
   return fds.size();
 }
 

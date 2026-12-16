@@ -21,7 +21,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/run_qemu_fake.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -98,4 +98,4 @@ TEST_F(RunQemuDisksTest, BlockSizeIsOnTheSpecDisksOnly) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

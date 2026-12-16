@@ -19,7 +19,7 @@
 #include "absl/types/source_location.h"
 #include "dcfs/protocol_events.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 class Observers final : public ProtocolEvents {
  public:
@@ -285,6 +285,6 @@ class Observers final : public ProtocolEvents {
   std::vector<ProtocolEvents *> observers_;
 };
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_OBSERVERS_H_

@@ -17,8 +17,8 @@
 namespace {
 
 int Entries() {
-  absl::StatusOr<dcfs::testonly::Environment> environment =
-      dcfs::testonly::EnvironmentOfThisProcess();
+  absl::StatusOr<dcfs::Environment> environment =
+      dcfs::EnvironmentOfThisProcess();
   if (!environment.ok()) {
     absl::PrintF("error: %v\n", environment.status());
     return 1;

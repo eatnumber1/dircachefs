@@ -21,7 +21,7 @@
 namespace dcfs {
 namespace {
 
-using ::dcfs::testonly::TestEnvironmentValue;
+using ::dcfs::TestEnvironmentValue;
 
 // The codes of the checked-in list: its lines but the blank ones and the
 // comments (third_party/pynfs/pynfs_tests.cc:ParsePynfsTestList).

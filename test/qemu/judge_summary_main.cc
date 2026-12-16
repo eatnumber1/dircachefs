@@ -18,5 +18,5 @@ int JudgeSummaryMain(const void *args, size_t size) {
   }
   // Each argument ends in a NUL, so the last piece is empty.
   if (!split.empty()) split.pop_back();
-  return dcfs::testonly::RunJudgeSummary(split, std::cout, std::cerr);
+  return dcfs::RunJudgeSummary(split, std::cout, std::cerr);
 }

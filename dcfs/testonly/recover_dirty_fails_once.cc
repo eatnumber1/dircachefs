@@ -14,7 +14,7 @@
 #include "absl/status/statusor.h"
 #include "dcfs/context.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The wrapped function (external linkage: the linker resolves this name).
 absl::StatusOr<int64_t> RealRecoverDirty(Context &ctx) asm(
@@ -34,4 +34,4 @@ absl::StatusOr<int64_t> WrapRecoverDirty(Context &ctx) {
   return RealRecoverDirty(ctx);
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

@@ -208,7 +208,7 @@ void RunGetattr(FakeChannel &channel) {
       backing::Openat(DirFd::Cwd(), "/dev/null", O_RDWR);
   ASSERT_THAT(dummy, IsOk());
   const int dummy_fd =
-      testonly::ReleaseDescriptor(std::move(*dummy));  // the session owns it
+      ReleaseDescriptor(std::move(*dummy));  // the session owns it
   ASSERT_EQ(fuse_session_custom_io(se, &io, sizeof(io), dummy_fd), 0);
 
   // FUSE_INIT: mandatory first request, and its reply must succeed (via
@@ -404,12 +404,11 @@ TEST(FuseRequestChannelTest, ACallerInDcfssNamespaceIsNoNamespacedHolder) {
 
 // A thread whose effective set lacks CAP_FSETID has none, as its own uid.
 TEST(FuseRequestChannelTest, CallerWithoutCapFsetidInProcHasNone) {
-  testonly::ThreadAtFsuid thread(testonly::kThreadFsuid,
-                                 testonly::CapFsetid::kDropped);
+  ThreadAtFsuid thread(kThreadFsuid, CapFsetid::kDropped);
   FakeChannel channel;
   channel.read_cap_fsetid = true;
   channel.request_pid = static_cast<uint32_t>(thread.tid());
-  channel.request_uid = testonly::kThreadFsuid;
+  channel.request_uid = kThreadFsuid;
   channel.request_gid = 0;
   RunGetattr(channel);
   EXPECT_THAT(channel.cap_fsetid,
@@ -421,20 +420,19 @@ TEST(FuseRequestChannelTest, CallerWithoutCapFsetidInProcHasNone) {
 // raised CAP_FSETID alone of the filesystem ones and kept the rest of this
 // process's; under another uid, none.
 TEST(FuseRequestChannelTest, ACallersCapabilitiesAreTheOnesProcShowsForItsUid) {
-  testonly::ThreadAtFsuid thread(testonly::kThreadFsuid,
-                                 testonly::CapFsetid::kRaised);
+  ThreadAtFsuid thread(kThreadFsuid, CapFsetid::kRaised);
   ASSERT_OK_AND_ASSIGN(syscalls::CapabilitySets mine, syscalls::capget());
   uint64_t shown =
       (mine.effective.ToKernel() & ~kFilesystemCapabilities.ToKernel()) |
       (uint64_t{1} << CAP_FSETID);
-  for (uid_t uid : {testonly::kThreadFsuid, testonly::kThreadFsuid + 1}) {
+  for (uid_t uid : {kThreadFsuid, kThreadFsuid + 1}) {
     FakeChannel channel;
     channel.read_caller = true;
     channel.request_pid = static_cast<uint32_t>(thread.tid());
     channel.request_uid = uid;
     channel.request_gid = 0;
     RunGetattr(channel);
-    uint64_t want = uid == testonly::kThreadFsuid ? shown : 0;
+    uint64_t want = uid == kThreadFsuid ? shown : 0;
     EXPECT_THAT(channel.caller,
                 testing::Optional(absl_testing::IsOkAndHolds(testing::Field(
                     &Credentials::capabilities,

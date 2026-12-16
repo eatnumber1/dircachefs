@@ -19,7 +19,7 @@
 namespace {
 
 absl::Status Expand(const std::string &path) {
-  ASSIGN_OR_RETURN(std::string golden, dcfs::testonly::ReadFileToString(path));
+  ASSIGN_OR_RETURN(std::string golden, dcfs::ReadFileToString(path));
   ASSIGN_OR_RETURN(struct utsname kernel, dcfs::syscalls::uname());
   ASSIGN_OR_RETURN(std::string expanded,
                    dcfs::ExpandGolden(golden, kernel.release));

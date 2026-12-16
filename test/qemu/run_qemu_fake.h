@@ -24,7 +24,7 @@
 #include "test/qemu/spawn.h"
 #include "test/qemu/test_environment_value.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 class RunQemuFake : public testing::Test {
  protected:
@@ -148,6 +148,6 @@ class RunQemuFake : public testing::Test {
   bool xfs_word_ = true;
 };
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_RUN_QEMU_FAKE_H_

@@ -537,7 +537,7 @@ TEST(InotifyTest, APassthroughWriteRaisesModifyOnTheMountAndOnTheBacking) {
 
 // The integer in the sysctl file at `path`.
 absl::StatusOr<int64_t> ReadSysctl(const std::string &path) {
-  ASSIGN_OR_RETURN(std::string text, testonly::ReadFileToString(path));
+  ASSIGN_OR_RETURN(std::string text, ReadFileToString(path));
   int64_t value = 0;
   if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(text), &value)) {
     return absl::InternalError(absl::StrCat(path, " holds: ", text));
@@ -747,7 +747,7 @@ TEST(SysctlInotifyTest, PollOfASysctlWithoutPollTableReportsNoChange) {
   std::string path = "/proc/sys/vm/dirty_expire_centisecs";
   ASSERT_OK_AND_ASSIGN(int64_t old_value, ReadSysctl(path));
   ASSERT_OK_AND_ASSIGN(FileDescriptor watcher, syscalls::open(path, O_RDONLY));
-  ASSERT_OK_AND_ASSIGN(std::string first, testonly::ReadAll(watcher));
+  ASSERT_OK_AND_ASSIGN(std::string first, ReadAllFromBacking(watcher));
   EXPECT_FALSE(first.empty());
   EXPECT_THAT(syscalls::poll(watcher, POLLPRI, 0), IsOkAndHolds(0));
 
@@ -766,12 +766,12 @@ TEST(SysctlInotifyTest, PollOfASysctlWithoutPollTableReportsNoChange) {
   // (kernel/utsname_sysctl.c), do report POLLPRI, so the 0 above is the
   // table's and not the poll call's.
   std::string hostname_path = "/proc/sys/kernel/hostname";
-  ASSERT_OK_AND_ASSIGN(std::string old_name,
-                       testonly::ReadFileToString(hostname_path));
+  ASSERT_OK_AND_ASSIGN(std::string old_name, ReadFileToString(hostname_path));
   old_name = std::string(absl::StripAsciiWhitespace(old_name));
   ASSERT_OK_AND_ASSIGN(FileDescriptor name_watcher,
                        syscalls::open(hostname_path, O_RDONLY));
-  ASSERT_OK_AND_ASSIGN(std::string first_name, testonly::ReadAll(name_watcher));
+  ASSERT_OK_AND_ASSIGN(std::string first_name,
+                       ReadAllFromBacking(name_watcher));
   EXPECT_FALSE(first_name.empty());
   EXPECT_THAT(syscalls::poll(name_watcher, POLLPRI, 0), IsOkAndHolds(0));
   ASSERT_OK_AND_ASSIGN(FileDescriptor name_writer,
@@ -788,7 +788,7 @@ TEST(SysctlInotifyTest, PollOfASysctlWithoutPollTableReportsNoChange) {
 
 // Reads every entry of the directory `path` (and drops them): a listing the
 // mount has to answer, as a user's would be.
-absl::Status ListDirectory(std::string_view path) {
+absl::Status ListDirectoryStatus(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_RDONLY | O_DIRECTORY));
   // chosen: one getdents64 call's worth of records.
@@ -842,7 +842,7 @@ TEST(InotifyTest, ABackingChangeRaisesNoEventOnTheMount) {
   ASSERT_THAT(syscalls::unlink(created), IsOk());
 
   ASSERT_THAT(syscalls::stat(Path(kMnt, "oob")), IsOk());
-  ASSERT_THAT(ListDirectory(kMnt), IsOk());
+  ASSERT_THAT(ListDirectoryStatus(kMnt), IsOk());
 
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor marker,
@@ -930,8 +930,8 @@ std::string ResultAs(absl::FunctionRef<absl::Status()> fn,
 // Takes `cap` out of this thread's effective and permitted sets.
 absl::Status DropMyCapability(int cap) {
   ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
-  sets.effective = testonly::Without(sets.effective, cap);
-  sets.permitted = testonly::Without(sets.permitted, cap);
+  sets.effective = Without(sets.effective, cap);
+  sets.permitted = Without(sets.permitted, cap);
   return syscalls::capset(sets);
 }
 
@@ -1371,10 +1371,8 @@ TEST(ProcFactsTest, AStatusFileIsAnyonesButANamespaceLinkNeedsPtrace) {
                                     syscalls::getpid(), "/status");
   std::string ns = absl::StrCat("/proc/", syscalls::getpid(), "/task/",
                                 syscalls::getpid(), "/ns/user");
-  EXPECT_EQ(
-      ResultAs([&] { return testonly::ReadFileToString(status).status(); },
-               Bob()),
-      "ok");
+  EXPECT_EQ(ResultAs([&] { return ReadFileToString(status).status(); }, Bob()),
+            "ok");
   EXPECT_EQ(ResultAs([&] { return syscalls::stat(ns).status(); }, Bob()),
             "EACCES");
   EXPECT_EQ(ResultWithout(CAP_SYS_PTRACE,
@@ -1435,10 +1433,10 @@ absl::StatusOr<Holder> StartHolder(const std::vector<std::string> &paths) {
   RETURN_IF_ERROR(syscalls::waitpid(pid, &wait_status, WUNTRACED).status());
   if (!WIFSTOPPED(wait_status)) {
     return InternalErrorBuilder() << "The holder ended instead of stopping: "
-                                  << testonly::DescribeWaitStatus(wait_status);
+                                  << DescribeWaitStatus(wait_status);
   }
   for (const std::string &path : paths) {
-    ASSIGN_OR_RETURN(std::vector<int> fds, testonly::DescriptorsOn(pid, path));
+    ASSIGN_OR_RETURN(std::vector<int> fds, DescriptorsOn(pid, path));
     if (fds.size() != 1) {
       return InternalErrorBuilder()
              << "The holder has " << fds.size() << " descriptors on " << path;
@@ -1659,9 +1657,8 @@ class ShutDownXfsFactsTest : public ::testing::Test {
 // stopped.
 TEST_F(ShutDownXfsFactsTest, SyncfsFails) {
   ASSERT_EQ(Result(backing::Syncfs(root_)), "ok");
-  ASSERT_THAT(
-      testonly::RunCommand({kTestutil, "shutdown", mount_point_, "nologflush"}),
-      IsOk());
+  ASSERT_THAT(RunCommand({kTestutil, "shutdown", mount_point_, "nologflush"}),
+              IsOk());
   EXPECT_EQ(Result(backing::Syncfs(root_)), "EIO");
 }
 
@@ -1722,15 +1719,14 @@ class AbortedJournalFactsTest : public ::testing::Test {
         ExpectVdcMagic(kExt4MagicOffset, std::string_view("\x53\xEF", 2)));
     // The cache flush through dm-flakey is what fails a syncfs while the disk
     // fails writes: a write-through disk has no flush to fail.
-    ASSERT_OK_AND_ASSIGN(
-        std::string cache,
-        testonly::ReadFileToString("/sys/block/vdc/queue/write_cache"));
+    ASSERT_OK_AND_ASSIGN(std::string cache,
+                         ReadFileToString("/sys/block/vdc/queue/write_cache"));
     ASSERT_EQ(cache, "write back\n");
-    ASSERT_OK_AND_ASSIGN(uint64_t sectors, testonly::DiskSectors("vdc"));
-    ASSERT_OK_AND_ASSIGN(testonly::DmDevice dm,
-                         testonly::DmDevice::Create("aborted_journal", sectors,
-                                                    "linear", kWorks));
-    dm_ = std::make_unique<testonly::DmDevice>(std::move(dm));
+    ASSERT_OK_AND_ASSIGN(uint64_t sectors, DiskSectors("vdc"));
+    ASSERT_OK_AND_ASSIGN(
+        DmDevice dm,
+        DmDevice::Create("aborted_journal", sectors, "linear", kWorks));
+    dm_ = std::make_unique<DmDevice>(std::move(dm));
     ASSERT_OK_AND_ASSIGN(mount_point_, syscalls::mkdtemp(absl::StrCat(
                                            TestTmp(), "/aborted_XXXXXX")));
   }
@@ -1758,7 +1754,7 @@ class AbortedJournalFactsTest : public ::testing::Test {
                         dm_->path().substr(dm_->path().rfind('/') + 1));
   }
 
-  std::unique_ptr<testonly::DmDevice> dm_;
+  std::unique_ptr<DmDevice> dm_;
   std::string mount_point_;
 };
 
@@ -1818,11 +1814,9 @@ TEST_F(AbortedJournalFactsTest, AnIdleExt4ReportsSuccessOverALostChange) {
 // would the next test run's).
 TEST(DmDeviceTest, AFailedCreateLeavesNoDeviceBehind) {
   constexpr std::string_view kName = "dm_failed_create";
-  EXPECT_THAT(
-      testonly::DmDevice::Create(kName, 8, "linear", "/dev/no_such_device 0"),
-      Not(IsOk()));
-  ASSERT_OK_AND_ASSIGN(testonly::DmDevice dm,
-                       testonly::DmDevice::Create(kName, 8, "error", ""));
+  EXPECT_THAT(DmDevice::Create(kName, 8, "linear", "/dev/no_such_device 0"),
+              Not(IsOk()));
+  ASSERT_OK_AND_ASSIGN(DmDevice dm, DmDevice::Create(kName, 8, "error", ""));
   EXPECT_THAT(dm.Remove(), IsOk());
 }
 
@@ -1950,7 +1944,7 @@ TEST_F(AbortedJournalFactsTest, WritesAfterTheAbortAreRefused) {
 // first depends on which ran before.
 absl::StatusOr<uint32_t> ReadErrorCount(std::string_view sysfs) {
   ASSIGN_OR_RETURN(std::string text,
-                   testonly::ReadFileToString(Path(sysfs, "errors_count")));
+                   ReadFileToString(Path(sysfs, "errors_count")));
   uint32_t count = 0;
   if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(text), &count)) {
     return InternalErrorBuilder() << "errors_count: " << text;
@@ -2147,7 +2141,7 @@ TEST(FuseDeviceFactsTest, AReplyWithNoPendingRequestFailsWithEnoent) {
   };
   ASSERT_OK_AND_ASSIGN(FileDescriptor device,
                        backing::Openat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
-  std::string data = testonly::FuseMountData(device);
+  std::string data = FuseMountData(device);
   ASSERT_THAT(backing::Mount("device-fact", mnt, "fuse", 0, data.c_str()),
               IsOk());
   absl::Cleanup unmount = [&] {
@@ -2268,7 +2262,7 @@ class RecordingFuseServer {
     RETURN_IF_ERROR(Mkdir(mountpoint));
     ASSIGN_OR_RETURN(FileDescriptor device,
                      backing::Openat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
-    std::string data = absl::StrCat(testonly::FuseMountData(device), options);
+    std::string data = absl::StrCat(FuseMountData(device), options);
     RETURN_IF_ERROR(
         backing::Mount("recording-fact", mountpoint, "fuse", 0, data.c_str()));
     return std::unique_ptr<RecordingFuseServer>(new RecordingFuseServer(
@@ -2880,7 +2874,7 @@ TEST(PassthroughCapabilityFactsTest, AWriteRemovesItThroughTheMount) {
   ASSERT_THAT(MakeFile(backing_file, 0, 0, 0644), IsOk());
   ASSERT_THAT(SetFileCapability(backing_file), IsOk());
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> before,
-                       testonly::ListDirectory(kCounters));
+                       ListDirectory(kCounters));
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> daemon,
                        DcfsMount::Start({.source = source,
                                          .mountpoint = mnt,
@@ -2893,14 +2887,14 @@ TEST(PassthroughCapabilityFactsTest, AWriteRemovesItThroughTheMount) {
   ASSERT_THAT(daemon->Unmount(), IsOk());
   EXPECT_EQ(Capability(backing_file), "ENODATA");
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> after,
-                       testonly::ListDirectory(kCounters));
+                       ListDirectory(kCounters));
   std::vector<std::string> added;
   for (const std::string &name : after) {
     if (!absl::c_linear_search(before, name)) added.push_back(name);
   }
   ASSERT_EQ(added.size(), 1u) << absl::StrJoin(added, " ");
   ASSERT_OK_AND_ASSIGN(std::string text,
-                       testonly::ReadFileToString(Path(kCounters, added[0])));
+                       ReadFileToString(Path(kCounters, added[0])));
   // The write went through passthrough: dcfs saw none.
   EXPECT_THAT(CounterValue(text, "request.WRITE"), IsOkAndHolds(0));
   EXPECT_THAT(CounterValue(text, "request.REMOVEXATTR"), IsOkAndHolds(1));
@@ -3204,8 +3198,7 @@ class FactsEnvironment : public ::testing::Environment {
   }
 
   static absl::StatusOr<uint64_t> PagesScanned() {
-    ASSIGN_OR_RETURN(std::string vmstat,
-                     testonly::ReadFileToString("/proc/vmstat"));
+    ASSIGN_OR_RETURN(std::string vmstat, ReadFileToString("/proc/vmstat"));
     uint64_t scanned = 0;
     for (std::string_view line : absl::StrSplit(vmstat, '\n')) {
       std::vector<std::string_view> kv = absl::StrSplit(line, ' ');

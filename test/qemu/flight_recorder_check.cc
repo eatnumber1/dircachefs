@@ -24,7 +24,7 @@
 #include "absl/strings/str_split.h"
 #include "test/qemu/flight_stream.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // The text of a decode or check failure, which is itself what the verdict
@@ -382,4 +382,4 @@ absl::Status CheckNoRecorderStream(std::string_view bytes) {
       absl::StrCat("the failed recorder sent ", bytes.size(), " bytes"));
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

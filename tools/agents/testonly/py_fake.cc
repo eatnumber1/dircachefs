@@ -52,8 +52,8 @@ constexpr int kRefused = 127;
 absl::Status Launch(std::string_view invoked,
                     const std::vector<std::string_view> &args) {
   std::string script = absl::StrCat(invoked, ".py");
-  ASSIGN_OR_RETURN(std::string line, dcfs::testonly::ReadFileToString(
-                                         absl::StrCat(invoked, ".interp")));
+  ASSIGN_OR_RETURN(std::string line,
+                   dcfs::ReadFileToString(absl::StrCat(invoked, ".interp")));
   std::string interpreter(absl::StripSuffix(line, "\n"));
   // The interpreter would say it cannot open the script and end with 2; the
   // fake says which file is missing.

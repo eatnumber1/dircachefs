@@ -38,8 +38,8 @@ absl::Status WriteMarkers(int cpu) {
   RETURN_IF_ERROR(syscalls::sched_setaffinity(0, mask));
   ASSIGN_OR_RETURN(
       FileDescriptor marker,
-      backing::Openat(DirFd::Cwd(), testonly::Path("trace_marker"), O_WRONLY));
-  for (int i = 0; i < testonly::kFlightMarkersPerCpu; ++i) {
+      backing::Openat(DirFd::Cwd(), TracefsPath("trace_marker"), O_WRONLY));
+  for (int i = 0; i < kFlightMarkersPerCpu; ++i) {
     std::string text = absl::StrFormat("flight-cpu%d-%06d\n", cpu, i);
     RETURN_IF_ERROR(backing::Write(marker, text.data(), text.size()).status());
   }
@@ -47,11 +47,10 @@ absl::Status WriteMarkers(int cpu) {
 }
 
 TEST(FlightRecorderTest, MarkersOfEveryCpuAreWrittenWhileTheRecorderRuns) {
-  ASSERT_THAT(testonly::ReadFileToString(testonly::kFlightRecorderPidFile),
-              IsOk())
+  ASSERT_THAT(ReadFileToString(kFlightRecorderPidFile), IsOk())
       << "init did not start the recorder (is /dev/hvc0 there, and "
          "dcfs_flight_recorder unset?)";
-  for (int cpu = 0; cpu < testonly::kFlightMarkerCpus; ++cpu) {
+  for (int cpu = 0; cpu < kFlightMarkerCpus; ++cpu) {
     ASSERT_THAT(WriteMarkers(cpu), IsOk());
   }
 }

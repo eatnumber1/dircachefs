@@ -26,7 +26,7 @@
 namespace dcfs {
 namespace {
 
-using ::dcfs::testonly::TestEnvironmentValue;
+using ::dcfs::TestEnvironmentValue;
 using ::testing::Eq;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -118,9 +118,9 @@ std::string MakeLog(const std::vector<Write> &writes) {
 class CrashStatesTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(testonly::BusyboxShell shell,
-                         testonly::BusyboxShell::Create(
-                             {"sh", "cp", "rm", "seq", "ln", "ls", "grep"}));
+    ASSERT_OK_AND_ASSIGN(
+        BusyboxShell shell,
+        BusyboxShell::Create({"sh", "cp", "rm", "seq", "ln", "ls", "grep"}));
     shell_.emplace(std::move(shell));
   }
 
@@ -131,9 +131,9 @@ class CrashStatesTest : public testing::Test {
     int exit_status = -1;
   };
   Result Run(const std::vector<std::string> &args) {
-    absl::StatusOr<testonly::ShellRun> run = Shell().Sh(
-        "\"$CRASH_STATES\" \"$@\"\n", args, testonly::ShellCapture::kOutput,
-        {{"CRASH_STATES", TestEnvironmentValue("CRASH_STATES")}});
+    absl::StatusOr<ShellRun> run =
+        Shell().Sh("\"$CRASH_STATES\" \"$@\"\n", args, ShellCapture::kOutput,
+                   {{"CRASH_STATES", TestEnvironmentValue("CRASH_STATES")}});
     EXPECT_THAT(run, absl_testing::IsOk());
     Result result;
     if (!run.ok()) {
@@ -171,12 +171,12 @@ class CrashStatesTest : public testing::Test {
     return Shell().Path("log");
   }
 
-  testonly::BusyboxShell &Shell() {
+  BusyboxShell &Shell() {
     if (!shell_.has_value()) std::terminate();
     return *shell_;
   }
 
-  std::optional<testonly::BusyboxShell> shell_;
+  std::optional<BusyboxShell> shell_;
 };
 
 // Entries 0 and 1 write sector 10, entry 1 later in the log: log-apply leaves
@@ -327,7 +327,7 @@ TEST_F(CrashStatesTest, LogApplyWritesInLogOrderWhateverTheArgumentOrder) {
 
   ASSERT_THAT(Run({"log-apply", log, disk, "2", "1", "0"}).exit_status, Eq(0));
 
-  absl::StatusOr<std::string> after = testonly::ReadFileToString(disk);
+  absl::StatusOr<std::string> after = ReadFileToString(disk);
   ASSERT_THAT(after, absl_testing::IsOk());
   EXPECT_THAT(after->substr(10 * kSector, 1), Eq("B"));
   EXPECT_THAT(after->substr(11 * kSector, 1), Eq("C"));
@@ -391,7 +391,7 @@ class CrossCheckTest : public CrashStatesTest {
                 absl_testing::IsOk());
     EXPECT_THAT(Shell()
                     .Sh("chmod 755 \"$1\"\n", {Shell().Path(name)},
-                        testonly::ShellCapture::kOutput)
+                        ShellCapture::kOutput)
                     .status(),
                 absl_testing::IsOk());
     return Shell().Path(name);
@@ -447,7 +447,7 @@ esac
   }
 
   static std::string ReadSector(const std::string &disk, size_t sector) {
-    absl::StatusOr<std::string> content = testonly::ReadFileToString(disk);
+    absl::StatusOr<std::string> content = ReadFileToString(disk);
     EXPECT_THAT(content, absl_testing::IsOk());
     return content.ok() ? content->substr(sector * kSector, 1) : "";
   }

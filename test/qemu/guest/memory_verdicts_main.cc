@@ -48,7 +48,7 @@ int main(int argc, char *argv[]) {
         "DROPPED SECOND\n"));
     return kUsage;
   }
-  dcfs::testonly::MemoryMeasures measures;
+  dcfs::MemoryMeasures measures;
   measures.asan = numbers[kAsan] == 1;
   measures.entries = numbers[kEntries];
   measures.grew_kib = numbers[kGrewKib];
@@ -60,14 +60,13 @@ int main(int argc, char *argv[]) {
   std::printf(
       "memory.sh: bytes per referenced inode: %lld (find added %lld KiB for "
       "%lld entries)\n",
-      static_cast<long long>(dcfs::testonly::BytesPerInode(measures)),
+      static_cast<long long>(dcfs::BytesPerInode(measures)),
       static_cast<long long>(measures.grew_kib),
       static_cast<long long>(measures.entries));
   int status = 0;
-  for (const dcfs::testonly::MemoryVerdict &verdict :
-       dcfs::testonly::MemoryVerdicts(measures)) {
-    std::printf("%s", dcfs::testonly::FormatVerdict(verdict).c_str());
-    if (verdict.kind == dcfs::testonly::MemoryVerdict::Kind::kFail) {
+  for (const dcfs::MemoryVerdict &verdict : dcfs::MemoryVerdicts(measures)) {
+    std::printf("%s", dcfs::FormatVerdict(verdict).c_str());
+    if (verdict.kind == dcfs::MemoryVerdict::Kind::kFail) {
       status = kFailed;
     }
   }

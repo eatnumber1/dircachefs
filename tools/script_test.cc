@@ -37,14 +37,13 @@ absl::StatusOr<Outcome> RunScript(std::string_view path,
                                   const Options &options) {
   std::vector<std::string> argv = {std::string(path)};
   argv.insert(argv.end(), args.begin(), args.end());
-  ASSIGN_OR_RETURN(
-      testonly::SpawnResult run,
-      testonly::Spawn(path, argv,
-                      {.capture = options.capture,
-                       .stdin_file = options.stdin_file,
-                       .directory = options.directory,
-                       .environment = options.environment,
-                       .replace_environment = options.replace_environment}));
+  ASSIGN_OR_RETURN(SpawnResult run,
+                   Spawn(path, argv,
+                         {.capture = options.capture,
+                          .stdin_file = options.stdin_file,
+                          .directory = options.directory,
+                          .environment = options.environment,
+                          .replace_environment = options.replace_environment}));
   // As a shell reports it: 128 plus the signal for a death by signal (bash(1),
   // "Exit Status": 128+N for a fatal signal N).
   constexpr int kSignalStatusBase = 128;

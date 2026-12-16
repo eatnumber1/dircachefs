@@ -36,7 +36,7 @@
 #include "dcfs/testonly/fake_bookkeeping.h"
 #include "sqlite3.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // The prefix of every statement the checker runs (InvariantChecker::
@@ -1111,4 +1111,4 @@ absl::Status InvariantChecker::CheckRemoved(const events::Bookkeeping &fs,
   return absl::OkStatus();
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

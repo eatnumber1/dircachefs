@@ -147,7 +147,7 @@ absl::StatusOr<bool> Validate(const Options &options) {
   if (!test_passed) return false;
   Tally tally(options.reject_trace, options.reject_event);
   ASSIGN_OR_RETURN(std::vector<std::string> names,
-                   dcfs::gate_trace::ListDirectory(traces));
+                   dcfs::gate_trace::ListDirectoryNames(traces));
   for (const std::string &file : names) {
     std::string_view name = file;
     if (!absl::ConsumeSuffix(&name, ".jsonl")) continue;

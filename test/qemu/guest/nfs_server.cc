@@ -42,8 +42,7 @@ absl::StatusOr<std::string> StartNfsd(std::vector<std::string> command,
   if (!WIFEXITED(run.wait_status) || WEXITSTATUS(run.wait_status) != 0) {
     return InternalErrorBuilder()
            << "`" << absl::StrJoin(command, " ") << "` "
-           << testonly::DescribeWaitStatus(run.wait_status) << ": "
-           << run.output;
+           << DescribeWaitStatus(run.wait_status) << ": " << run.output;
   }
   return std::move(run.output);
 }

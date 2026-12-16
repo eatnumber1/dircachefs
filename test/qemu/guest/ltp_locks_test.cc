@@ -292,7 +292,7 @@ TEST(LtpLocks, EveryLockCaseRunsOnceOnTheDcfsMount) {
   // The cases: the case binaries the BUILD ships beside the dcfs binary, in
   // LTP's own name order (ListDirectory sorts).
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> entries,
-                       testonly::ListDirectory(kDataDir));
+                       ListDirectory(kDataDir));
   std::vector<std::string> cases;
   for (const std::string &entry : entries) {
     if (IsLtpCaseName(entry)) cases.push_back(entry);

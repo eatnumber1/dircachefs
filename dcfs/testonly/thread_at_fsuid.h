@@ -12,7 +12,7 @@
 #include "absl/synchronization/notification.h"
 #include "dcfs/syscalls.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // A filesystem uid for a ThreadAtFsuid other than root's. chosen: any uid
 // but 0, which takes the filesystem capabilities out of the effective set.
@@ -68,6 +68,6 @@ class ThreadAtFsuid {
   std::thread thread_;
 };
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_THREAD_AT_FSUID_H_

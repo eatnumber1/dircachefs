@@ -30,7 +30,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/test_environment_value.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using testing::ElementsAre;
@@ -963,4 +963,4 @@ TEST(HostScriptCommands, PassesWhatIsNotACommandWord) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

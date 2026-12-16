@@ -133,10 +133,9 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
   absl::StatusOr<FileDescriptor> dummy =
       backing::Openat(DirFd::Cwd(), "/dev/null", O_RDWR);
   EXPECT_THAT(dummy, absl_testing::IsOk());
-  EXPECT_EQ(
-      fuse_session_custom_io(se, &io, sizeof(io),
-                             testonly::ReleaseDescriptor(std::move(*dummy))),
-      0);
+  EXPECT_EQ(fuse_session_custom_io(se, &io, sizeof(io),
+                                   ReleaseDescriptor(std::move(*dummy))),
+            0);
   if (before.exited) fuse_session_exit(se);
   if (before.poisoned) PoisonBacking();
   absl::Status served;

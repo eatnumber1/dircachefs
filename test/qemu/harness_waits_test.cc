@@ -36,9 +36,9 @@
 
 namespace {
 
-using ::dcfs::testonly::Environment;
-using ::dcfs::testonly::EnvironmentOfThisProcess;
-using ::dcfs::testonly::TestEnvironmentValue;
+using ::dcfs::Environment;
+using ::dcfs::EnvironmentOfThisProcess;
+using ::dcfs::TestEnvironmentValue;
 using ::testing::HasSubstr;
 
 // The mode of the file a spawned process writes its output to.

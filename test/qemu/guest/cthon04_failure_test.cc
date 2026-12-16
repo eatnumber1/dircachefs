@@ -100,7 +100,7 @@ ssize_t __wrap_read(int fd, void *absl_nonnull data, size_t size) {
 }
 }
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -468,4 +468,4 @@ TEST_F(Cthon04FailureTest, AFailingLockProgramIsAnErrorThatIsNotAMissingOne) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

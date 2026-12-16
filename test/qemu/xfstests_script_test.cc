@@ -36,7 +36,7 @@
 
 namespace {
 
-using ::dcfs::testonly::TestEnvironmentValue;
+using ::dcfs::TestEnvironmentValue;
 
 namespace fs = std::filesystem;
 
@@ -118,11 +118,11 @@ class GuestToolsTest : public testing::Test {
         {"PATH", work_.string()}};
     std::vector<std::string> argv = {(work_ / "sh").string(),
                                      (work_ / "run.sh").string()};
-    absl::StatusOr<dcfs::testonly::SpawnResult> result =
-        dcfs::testonly::Spawn(argv[0], argv,
-                              {.capture = dcfs::testonly::SpawnCapture::kStdout,
-                               .environment = environment,
-                               .replace_environment = true});
+    absl::StatusOr<dcfs::SpawnResult> result =
+        dcfs::Spawn(argv[0], argv,
+                    {.capture = dcfs::SpawnCapture::kStdout,
+                     .environment = environment,
+                     .replace_environment = true});
     if (!result.ok()) {
       ADD_FAILURE() << result.status();
       return "";

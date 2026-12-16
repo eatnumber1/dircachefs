@@ -22,8 +22,6 @@
 #include "gtest/gtest.h"
 #include "test/qemu/test_environment_value.h"
 
-using ::dcfs::testonly::TestEnvironmentValue;
-
 namespace dcfs {
 namespace {
 

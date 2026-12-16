@@ -10,7 +10,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using Kind = MemoryVerdict::Kind;
@@ -161,4 +161,4 @@ TEST(MemoryVerdictsTest, FormatIsTheTestLineOfLibSh) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

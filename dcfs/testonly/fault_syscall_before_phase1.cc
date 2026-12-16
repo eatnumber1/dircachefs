@@ -16,7 +16,7 @@
 #include "dcfs/credentials.h"
 #include "dcfs/metadata_cache.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 using cache::InodeId;
 using cache::Mutation;
@@ -62,4 +62,4 @@ absl::Status WrapUnlinkAt(Context &ctx, const Credentials &caller,
   return absl::OkStatus();
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

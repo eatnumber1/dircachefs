@@ -41,13 +41,9 @@ class FdAccess {
   }
 };
 
-namespace testonly {
-
 int DescriptorNumber(const FileDescriptor &fd);
 int ReleaseDescriptor(FileDescriptor fd);
 int LowestFreeDescriptor();
-
-}  // namespace testonly
 
 namespace syscalls {
 
@@ -76,15 +72,15 @@ int ThroughDirFd(const DirFd &dir) {
 }
 
 int ThroughDescriptorNumber(const FileDescriptor &fd) {
-  return testonly::DescriptorNumber(fd);  // HIT
+  return DescriptorNumber(fd);  // HIT
 }
 
 int ThroughReleaseDescriptor(FileDescriptor fd) {
-  return testonly::ReleaseDescriptor(std::move(fd));  // HIT
+  return ReleaseDescriptor(std::move(fd));  // HIT
 }
 
 int ThroughLowestFreeDescriptor() {
-  return testonly::LowestFreeDescriptor();  // HIT
+  return LowestFreeDescriptor();  // HIT
 }
 
 int ThroughCallWithFd(const FileDescriptor &fd) {

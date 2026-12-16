@@ -38,7 +38,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using ::testing::Contains;
@@ -171,9 +171,9 @@ WrapRunProgram(std::string_view path, std::span<const std::string> argv, Capture
     "9allocatorIcEEEELm18446744073709551615EEE"
     "NS_7CaptureERKNS_14ProgramSettingE");
 absl::Status WrapRunCommand(const std::vector<std::string> &argv) asm(
-    "__wrap__ZN4dcfs8testonly10RunCommandERKNSt3__16vectorINS1_12basic_"
-    "stringIcNS1_"
-    "11char_traitsIcEENS1_9allocatorIcEEEENS6_IS8_EEEE");
+    "__wrap__ZN4dcfs10RunCommandERKNSt3__16vectorINS0_12basic_"
+    "stringIcNS0_"
+    "11char_traitsIcEENS0_9allocatorIcEEEENS5_IS7_EEEE");
 absl::StatusOr<FileDescriptor> WrapPidfdOpen(pid_t pid) asm(
     "__wrap__ZN4dcfs8syscalls10pidfd_openEi");
 absl::Status WrapPidfdSignal(const FileDescriptor &fd, int signal) asm(
@@ -268,7 +268,7 @@ absl::Status WrapPidfdSignal(const FileDescriptor &fd, int) {
   return absl::OkStatus();
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 extern "C" {
 int __real_main(int argc, char **argv);
@@ -289,9 +289,8 @@ int __wrap_open64(const char *path, int flags, ...) {
     mode = va_arg(args, mode_t);
     va_end(args);
   }
-  if (dcfs::testonly::guest != nullptr &&
-      std::string_view(path) != "/dev/null") {
-    return dcfs::testonly::FixtureFile(path);
+  if (dcfs::guest != nullptr && std::string_view(path) != "/dev/null") {
+    return dcfs::FixtureFile(path);
   }
   return __real_open64(path, flags, mode);
 }
@@ -304,37 +303,36 @@ int __wrap_openat64(int dirfd, const char *path, int flags, ...) {
     mode = va_arg(args, mode_t);
     va_end(args);
   }
-  if (dcfs::testonly::guest != nullptr)
-    return dcfs::testonly::FixtureFile(path);
+  if (dcfs::guest != nullptr) return dcfs::FixtureFile(path);
   return __real_openat64(dirfd, path, flags, mode);
 }
 
 int __wrap_stat64(const char *path, struct stat *st) {
-  if (dcfs::testonly::guest == nullptr) return __real_stat64(path, st);
+  if (dcfs::guest == nullptr) return __real_stat64(path, st);
   *st = {};
   st->st_mode = S_IFREG | 0755;
   return 0;
 }
 
 int __wrap_mkdir(const char *path, mode_t mode) {
-  if (dcfs::testonly::guest == nullptr) return __real_mkdir(path, mode);
-  int error = dcfs::testonly::guest->Call(absl::StrCat("mkdir ", path));
+  if (dcfs::guest == nullptr) return __real_mkdir(path, mode);
+  int error = dcfs::guest->Call(absl::StrCat("mkdir ", path));
   if (error == 0) return 0;
   errno = error;
   return -1;
 }
 
 int __wrap_rmdir(const char *path) {
-  if (dcfs::testonly::guest == nullptr) return __real_rmdir(path);
-  int error = dcfs::testonly::guest->Call(absl::StrCat("rmdir ", path));
+  if (dcfs::guest == nullptr) return __real_rmdir(path);
+  int error = dcfs::guest->Call(absl::StrCat("rmdir ", path));
   if (error == 0) return 0;
   errno = error;
   return -1;
 }
 
 pid_t __wrap_fork() {
-  if (dcfs::testonly::guest == nullptr) return __real_fork();
-  auto &g = *dcfs::testonly::guest;
+  if (dcfs::guest == nullptr) return __real_fork();
+  auto &g = *dcfs::guest;
   const pid_t pid = ++g.forks;
   int error = g.Call(absl::StrCat("fork#", pid));
   if (error != 0) {
@@ -347,9 +345,8 @@ pid_t __wrap_fork() {
 }
 
 pid_t __wrap_waitpid(pid_t pid, int *status, int options) {
-  if (dcfs::testonly::guest == nullptr)
-    return __real_waitpid(pid, status, options);
-  auto &g = *dcfs::testonly::guest;
+  if (dcfs::guest == nullptr) return __real_waitpid(pid, status, options);
+  auto &g = *dcfs::guest;
   if ((options & WNOHANG) != 0) {
     // The question "has it ended yet?": counted apart from the reap.
     g.Call(absl::StrCat("poll-wait#", pid));
@@ -364,9 +361,9 @@ pid_t __wrap_waitpid(pid_t pid, int *status, int options) {
 }
 
 int __wrap_kill(pid_t pid, int signal) {
-  if (dcfs::testonly::guest == nullptr) return __real_kill(pid, signal);
-  dcfs::testonly::guest->Call(absl::StrCat("kill#", pid));
-  dcfs::testonly::guest->children.at(pid).signaled = true;
+  if (dcfs::guest == nullptr) return __real_kill(pid, signal);
+  dcfs::guest->Call(absl::StrCat("kill#", pid));
+  dcfs::guest->children.at(pid).signaled = true;
   return 0;
 }
 
@@ -378,7 +375,7 @@ int __wrap_main(int argc, char **argv) {
 }
 }
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 struct RunResult {
@@ -867,4 +864,4 @@ TEST(RunnerCleanup, AttemptsEveryReleaseAndKeepsTheFirstFailure) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

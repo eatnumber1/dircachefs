@@ -1070,22 +1070,68 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
             repo_shape.no_test_only_comments(
                 self.root, {("dcfs/f.h", "only in tests"): ""})
 
-    def test_friend_of_a_testonly_class_is_reported(self):
-        write(self.root, "dcfs/g.h",
-              "class G {\n  friend struct testonly::GPeer;\n"
-              "  friend class ::dcfs::testonly::Other;\n"
-              "  friend class H;\n};\n"
-              "// friend testonly::NotCode is only a comment.\n")
+    def test_friend_template_or_function_of_a_test_file_is_reported(self):
         write(self.root, "dcfs/testonly/p.h",
-              "struct P { friend struct testonly::Q; };\n")
+              "namespace dcfs {\ntemplate <typename T>\nclass Rec {};\n"
+              "int Peek(int value);\nabsl::Status Poke(int value) {\n"
+              "  return {};\n}\nclass Plain;\n}  // namespace dcfs\n")
+        write(self.root, "test/qemu/s.h",
+              "namespace dcfs {\ntemplate <class T, class U>\n"
+              "struct Spawner {};\nvoid Launch();\n}\n")
+        write(self.root, "dcfs/g.h",
+              "class G {\n"
+              "  template <typename T>\n  friend class Rec;\n"
+              "  friend int Peek(int value);\n"
+              "  friend absl::Status ::dcfs::Poke(int value);\n"
+              "  template <class T, class U> friend struct testing::Spawner;\n"
+              "  friend void Launch();\n"
+              "  friend class Plain;\n"
+              "  // template <class T> friend class Rec;\n"
+              "};\n")
         write(self.root, "dcfs/g_test.cc",
-              "struct T { friend struct testonly::Q; };\n")
+              "class H { friend int Peek(int value); };\n")
         problems = repo_shape.no_testonly_friends(self.root)
-        self.assertEqual(2, len(problems), problems)
-        self.assertIn("dcfs/g.h:2:", problems[0])
-        self.assertIn("dcfs/g.h:3:", problems[1])
+        self.assertEqual([2, 4, 5, 6, 7], sorted(
+            int(p.split(":")[1]) for p in problems), problems)
+        self.assertTrue(all(p.startswith("dcfs/g.h:") for p in problems))
 
-    def test_good_tree_has_no_testonly_friends(self):
+    def test_a_forward_declaration_does_not_exempt_a_friend(self):
+        write(self.root, "dcfs/testonly/p.h",
+              "namespace dcfs {\ntemplate <class T>\nclass Rec {};\n"
+              "int Poke(int value) { return value; }\n"
+              "template <class T> void Peek(T value) {}\n}\n")
+        write(self.root, "third_party/x/y.h",
+              "namespace dcfs {\nint Poke(int value) { return value; }\n"
+              "template <class T> class Rec {};\n}\n")
+        write(self.root, "dcfs/g.h",
+              "namespace dcfs {\n"
+              "template <class T> class Rec;\n"
+              "int Poke(int value);\n"
+              "template <class T> void Peek(T value);\n"
+              "class G {\n"
+              "  template <class T> friend class ::dcfs::Rec;\n"
+              "  friend int ::dcfs::Poke(int value);\n"
+              "  friend void Peek<>(int);\n"
+              "  friend void Peek<int>(int);\n"
+              "  template <class T> class Inner;\n"
+              "};\n}\n")
+        problems = repo_shape.no_testonly_friends(self.root)
+        self.assertEqual([6, 7, 8, 9], sorted(
+            int(p.split(":")[1]) for p in problems), problems)
+
+    def test_a_name_that_production_declares_too_is_not_refused(self):
+        write(self.root, "dcfs/testonly/p.h",
+              "namespace dcfs {\ntemplate <class T>\nclass Box {};\n"
+              "int Probe(int);\ntemplate <class T> class Rec {};\n}\n")
+        write(self.root, "dcfs/box.h",
+              "namespace dcfs {\ntemplate <class T>\nclass Box {};\n"
+              "int Probe(int value) { return value; }\n}\n")
+        write(self.root, "dcfs/g.h",
+              "class G {\n  template <class T>\n  friend class Box;\n"
+              "  friend int Probe(int value);\n"
+              "  friend bool operator==(const G &, const G &) = default;\n"
+              "  template <class T> friend class Own;\n"
+              "  friend void Other(int);\n};\n")
         self.assertEqual([], repo_shape.no_testonly_friends(self.root))
 
     def test_an_identifier_with_the_dcfs_prefix_is_reported(self):
@@ -4856,8 +4902,10 @@ MUTATIONS = {
         root, "test/qemu/guest/c.sh", "disabled other-bug why\n"),
     "no_test_only_comments": lambda root: write(
         root, "dcfs/t.h", "// only in tests\n"),
-    "no_testonly_friends": lambda root: write(
-        root, "dcfs/g.h", "friend class testonly::X;\n"),
+    "no_testonly_friends": lambda root: (
+        write(root, "dcfs/testonly/t.h",
+              "namespace dcfs {\nint Peek(int);\n}\n"),
+        write(root, "dcfs/g.h", "class G { friend int Peek(int); };\n")),
     "spdx_licenses": lambda root: write(root, "dcfs/nospdx.cc"),
     "long_lines": lambda root: write(root, "docs/long.md", "word " * 17 + "\n"),
     "split_code_spans": lambda root: write(

@@ -21,7 +21,7 @@
 #include "test/qemu/run_qemu_fake.h"
 #include "test/qemu/spawn.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 class RunQemuLimitTest : public RunQemuFake {};
@@ -261,4 +261,4 @@ TEST_F(RunQemuLimitTest, AnExplicitTimeoutIsEachBoots) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

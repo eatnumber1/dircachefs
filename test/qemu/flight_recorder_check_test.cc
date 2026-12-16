@@ -18,7 +18,7 @@
 #include "test/qemu/flight_decoder_test_helpers.h"
 #include "test/qemu/flight_stream.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -402,4 +402,4 @@ TEST(FlightRecorderKilledTest, RefusesAStreamThatDoesNotDecode) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

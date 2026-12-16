@@ -34,6 +34,7 @@ cc_library(
             "*_test.cc",
             "*_paths/dcfs/*.cc",
             "testonly/*.cc",
+            "testonly/*.h",
         ],
         exclude = ["tidy_*.cc"],
     ),

@@ -12,7 +12,7 @@
 
 #include "absl/status/status.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 inline constexpr std::string_view kTracing = "/sys/kernel/tracing";
 // Guest tests share this default instance. A guest is isolated, so the name
@@ -44,11 +44,11 @@ absl::Status Write(std::string_view path, std::string_view text);
 
 // Returns the full path to `name` inside the default instance directory
 // (/sys/kernel/tracing/instances/dcfs_flight/<name>).
-std::string Path(std::string_view name);
+std::string TracefsPath(std::string_view name);
 
 // Returns the full path to `name` inside the given instance directory
 // (/sys/kernel/tracing/instances/<instance>/<name>).
-std::string Path(std::string_view instance, std::string_view name);
+std::string TracefsPath(std::string_view instance, std::string_view name);
 
 // Removes the tracefs instance and disables its events
 // (Documentation/trace/ftrace.rst, "Instances", Linux v6.18.59).
@@ -58,6 +58,6 @@ void RemoveInstance(std::string_view instance = kDefaultInstance);
 // fresh instance directory.
 absl::Status NewInstance(std::string_view instance = kDefaultInstance);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_TRACEFS_H_

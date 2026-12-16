@@ -12,7 +12,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/run_qemu_fake.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 class RunQemuBootTest : public RunQemuFake {};
@@ -63,4 +63,4 @@ TEST_F(RunQemuBootTest, ALogWithNoMemLineSaysSo) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

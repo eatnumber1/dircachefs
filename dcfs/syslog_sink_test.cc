@@ -159,9 +159,8 @@ TEST(SyslogSinkTest, ALoggerThatWentAwayIsNeverReachedByPathAgain) {
 TEST(SyslogSinkTest, AFullLoggerLosesLinesInsteadOfWaiting) {
   std::string path = absl::StrCat(SocketDir(), "/log");
   ASSERT_OK_AND_ASSIGN(FileDescriptor logger, BindLogger(path));
-  ASSERT_OK_AND_ASSIGN(
-      std::string queue_length,
-      testonly::ReadFileToString("/proc/sys/net/unix/max_dgram_qlen"));
+  ASSERT_OK_AND_ASSIGN(std::string queue_length,
+                       ReadFileToString("/proc/sys/net/unix/max_dgram_qlen"));
   int queued = 0;
   ASSERT_TRUE(
       absl::SimpleAtoi(absl::StripAsciiWhitespace(queue_length), &queued))

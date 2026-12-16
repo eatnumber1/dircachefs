@@ -86,7 +86,7 @@ int StatErrno(DirFd dir, std::string_view path) {
 // each line of /proc/thread-self/mountinfo (proc_pid_mountinfo(5)).
 absl::StatusOr<std::vector<uint64_t>> ListedMountIds() {
   ASSIGN_OR_RETURN(std::string text,
-                   testonly::ReadFileToString("/proc/thread-self/mountinfo"));
+                   ReadFileToString("/proc/thread-self/mountinfo"));
   std::vector<uint64_t> ids;
   for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
     std::string_view first = *absl::StrSplit(line, ' ').begin();
@@ -140,8 +140,7 @@ class CloneFactsTest : public ::testing::Test {
     ASSERT_THAT(Mkdir(absl::StrCat(Src(), "/covered")), IsOk());
     ASSERT_THAT(WriteFile(absl::StrCat(Src(), "/covered/own")), IsOk());
     ASSERT_THAT(WriteFile(absl::StrCat(Src(), "/file")), IsOk());
-    ASSERT_OK_AND_ASSIGN(mounts_,
-                         testonly::MakeTempDirectory("/tmp", "clone_facts"));
+    ASSERT_OK_AND_ASSIGN(mounts_, MakeTempDirectory("/tmp", "clone_facts"));
     ASSERT_THAT(Mkdir(Source()), IsOk());
     ASSERT_THAT(
         backing::Mount(Src().c_str(), Source(), nullptr, MS_BIND, nullptr),
@@ -154,8 +153,8 @@ class CloneFactsTest : public ::testing::Test {
     if (source_mounted_) {
       EXPECT_THAT(backing::Umount2(Source(), MNT_DETACH), IsOk());
     }
-    testonly::RemoveAll(mounts_);
-    testonly::RemoveAll(base_);
+    RemoveAll(mounts_);
+    RemoveAll(base_);
   }
 
   std::string Src() const { return absl::StrCat(base_, "/src"); }
@@ -273,7 +272,7 @@ TEST_F(CloneFactsTest, TheCloneIsNotInMountinfo) {
 // and the "-" separator), such as "shared:N" for a mount in peer group N.
 absl::StatusOr<std::vector<std::string>> OptionalFields(uint64_t id) {
   ASSIGN_OR_RETURN(std::string text,
-                   testonly::ReadFileToString("/proc/thread-self/mountinfo"));
+                   ReadFileToString("/proc/thread-self/mountinfo"));
   std::string prefix = absl::StrCat(id, " ");
   for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
     if (!absl::StartsWith(line, prefix)) continue;

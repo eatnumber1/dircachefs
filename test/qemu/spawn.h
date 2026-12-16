@@ -9,7 +9,7 @@
 
 #include "absl/status/statusor.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // What of a child's output Spawn collects.
 enum class SpawnCapture {
@@ -50,6 +50,6 @@ absl::StatusOr<SpawnResult> Spawn(std::string_view path,
                                   std::span<const std::string> argv,
                                   const SpawnOptions &options = {});
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_SPAWN_H_

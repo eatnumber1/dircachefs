@@ -18,7 +18,7 @@
 #include "test/qemu/spawn.h"
 #include "test/qemu/test_environment_value.h"
 
-using ::dcfs::testonly::TestEnvironmentValue;
+using ::dcfs::TestEnvironmentValue;
 
 namespace {
 
@@ -44,8 +44,7 @@ Ran RunScript(bool lib_there) {
   EXPECT_FALSE(busybox_name.empty()) << "BUSYBOX is unset";
   std::string busybox = fs::absolute(busybox_name).string();
   std::vector<std::string> argv = {busybox, "sh", (dir / "cancel.sh").string()};
-  absl::StatusOr<dcfs::testonly::SpawnResult> result =
-      dcfs::testonly::Spawn(busybox, argv);
+  absl::StatusOr<dcfs::SpawnResult> result = dcfs::Spawn(busybox, argv);
   Ran ran{.status = -1, .output = ""};
   EXPECT_TRUE(result.ok()) << result.status();
   if (!result.ok()) return ran;

@@ -28,8 +28,6 @@
 #include "test/qemu/guest/flight_recorder.h"
 #include "test/qemu/test_environment_value.h"
 
-using ::dcfs::testonly::TestEnvironmentValue;
-
 namespace dcfs {
 namespace {
 
@@ -107,20 +105,16 @@ constexpr size_t kCutBytes = 10;
 // A stream like the one a two-CPU guest sends: a setup record, one page of
 // events for each CPU, and the stats record.
 std::string GoodStream() {
-  return testonly::EncodeFlightRecord(testonly::FlightRecordKind::kSetup,
-                                      "uname=6.18.55-0-virt\ncpus=2\n")
+  return EncodeFlightRecord(FlightRecordKind::kSetup,
+                            "uname=6.18.55-0-virt\ncpus=2\n")
              .value() +
-         testonly::EncodeFlightFrame(
-             0, testonly::Page(kCpu0PageTime,
-                               testonly::PrintEvent(0, "aaaaaaaa"))) +
-         testonly::EncodeFlightFrame(
-             1, testonly::Page(kCpu1PageTime,
-                               testonly::PrintEvent(0, "bbbbbbbb"))) +
-         testonly::EncodeFlightRecord(testonly::FlightRecordKind::kStats,
-                                      "cpu0 read_events=1 dropped=0 overrun=0 "
-                                      "commit_overrun=0 entries=0\n"
-                                      "cpu1 read_events=1 dropped=0 overrun=0 "
-                                      "commit_overrun=0 entries=0\n")
+         EncodeFlightFrame(0, Page(kCpu0PageTime, PrintEvent(0, "aaaaaaaa"))) +
+         EncodeFlightFrame(1, Page(kCpu1PageTime, PrintEvent(0, "bbbbbbbb"))) +
+         EncodeFlightRecord(FlightRecordKind::kStats,
+                            "cpu0 read_events=1 dropped=0 overrun=0 "
+                            "commit_overrun=0 entries=0\n"
+                            "cpu1 read_events=1 dropped=0 overrun=0 "
+                            "commit_overrun=0 entries=0\n")
              .value();
 }
 
@@ -167,22 +161,21 @@ std::string MarkerStream(int per_cpu) {
   std::string pages;
   uint64_t time_stamp = kCpu0PageTime;
   for (int first = 0; first < per_cpu; first += kMarkersPerPage) {
-    for (int cpu = 0; cpu < testonly::kFlightMarkerCpus; ++cpu) {
+    for (int cpu = 0; cpu < kFlightMarkerCpus; ++cpu) {
       std::string records;
       for (int i = first; i < per_cpu && i < first + kMarkersPerPage; ++i) {
-        records += testonly::MarkerEvent(cpu, i);
+        records += MarkerEvent(cpu, i);
       }
-      pages +=
-          testonly::EncodeFlightFrame(cpu, testonly::Page(time_stamp, records));
+      pages += EncodeFlightFrame(cpu, Page(time_stamp, records));
     }
     time_stamp += kPageTimeStep;
   }
-  return testonly::EncodeFlightRecord(testonly::FlightRecordKind::kSetup,
-                                      "uname=6.18.55-0-virt\ncpus=2\n")
+  return EncodeFlightRecord(FlightRecordKind::kSetup,
+                            "uname=6.18.55-0-virt\ncpus=2\n")
              .value() +
          pages +
-         testonly::EncodeFlightRecord(
-             testonly::FlightRecordKind::kStats,
+         EncodeFlightRecord(
+             FlightRecordKind::kStats,
              absl::StrCat("cpu0 read_events=", per_cpu,
                           " dropped=0 overrun=0 commit_overrun=0 entries=0\n",
                           "cpu1 read_events=", per_cpu,
@@ -191,14 +184,14 @@ std::string MarkerStream(int per_cpu) {
 }
 
 TEST_F(FlightRecorderCheckBinaryTest, TheMarkersCheckAcceptsEveryMarker) {
-  WriteFile("flight.raw", MarkerStream(testonly::kFlightMarkersPerCpu));
+  WriteFile("flight.raw", MarkerStream(kFlightMarkersPerCpu));
   Result result = Run("flight_recorder_markers_check", "--check", "serial.log");
   EXPECT_EQ(result.status, 0) << result.err;
   EXPECT_THAT(result.out, StartsWith("flight_recorder_markers_check: "));
 }
 
 TEST_F(FlightRecorderCheckBinaryTest, TheMarkersCheckRefusesALostMarker) {
-  WriteFile("flight.raw", MarkerStream(testonly::kFlightMarkersPerCpu - 1));
+  WriteFile("flight.raw", MarkerStream(kFlightMarkersPerCpu - 1));
   Result result = Run("flight_recorder_markers_check", "--check", "serial.log");
   EXPECT_EQ(result.status, 1);
   EXPECT_THAT(result.err, HasSubstr("cpu0 has 299 markers, want 300"));

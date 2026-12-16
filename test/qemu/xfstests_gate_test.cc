@@ -31,7 +31,7 @@
 namespace dcfs {
 namespace {
 
-using ::dcfs::testonly::TestEnvironmentValue;
+using ::dcfs::TestEnvironmentValue;
 
 using ::testing::Eq;
 
@@ -92,10 +92,10 @@ class XfstestsGateTest : public testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(
-        testonly::BusyboxShell shell,
-        testonly::BusyboxShell::Create({"awk", "basename", "cat", "cut",
-                                        "dirname", "grep", "head", "readlink",
-                                        "sed", "sh", "sort", "tr", "wc"}));
+        BusyboxShell shell,
+        BusyboxShell::Create({"awk", "basename", "cat", "cut", "dirname",
+                              "grep", "head", "readlink", "sed", "sh", "sort",
+                              "tr", "wc"}));
     shell_.emplace(std::move(shell));
     Write("shard", kShard);
     Write("expected", kExpected);
@@ -108,7 +108,7 @@ class XfstestsGateTest : public testing::Test {
   }
 
   // The shell SetUp made; the tests do not run if it failed.
-  testonly::BusyboxShell &Shell() {
+  BusyboxShell &Shell() {
     if (!shell_.has_value()) std::terminate();
     return *shell_;
   }
@@ -147,7 +147,7 @@ class XfstestsGateTest : public testing::Test {
     Write(name, absl::StrReplaceAll(kGood, {{from, to}}));
   }
 
-  std::optional<testonly::BusyboxShell> shell_;
+  std::optional<BusyboxShell> shell_;
 };
 
 TEST_F(XfstestsGateTest, ARunFailingAndNotRunningExactlyTheListedTestsPasses) {

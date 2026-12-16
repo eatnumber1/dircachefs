@@ -16,7 +16,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/metadata_cache.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The wrapped function (external linkage: the linker resolves this name).
 absl::StatusOr<cache::SyncSnapshot> RealBeginSync(Context &ctx) asm(
@@ -37,4 +37,4 @@ absl::StatusOr<cache::SyncSnapshot> WrapBeginSync(Context &ctx) {
   return RealBeginSync(ctx);
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

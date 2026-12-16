@@ -15,7 +15,7 @@
 namespace {
 
 absl::StatusOr<std::string> CheckEmpty(std::string_view bytes) {
-  absl::Status status = dcfs::testonly::CheckNoRecorderStream(bytes);
+  absl::Status status = dcfs::CheckNoRecorderStream(bytes);
   if (!status.ok()) return status;
   return "the stream is empty, as a failed recorder leaves it";
 }
@@ -24,6 +24,5 @@ absl::StatusOr<std::string> CheckEmpty(std::string_view bytes) {
 
 int main(int argc, char **argv) {
   std::vector<std::string_view> args(argv, argv + argc);
-  return dcfs::testonly::RunFlightCheck("flight_recorder_failed_check", args,
-                                        CheckEmpty);
+  return dcfs::RunFlightCheck("flight_recorder_failed_check", args, CheckEmpty);
 }

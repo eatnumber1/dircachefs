@@ -16,7 +16,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
@@ -751,4 +751,4 @@ TEST(JudgeTrippedCellsTest, AKnownCellThatDoesNotTripFailsAndIsNamed) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

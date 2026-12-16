@@ -16,7 +16,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/run_qemu_fake.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 constexpr std::string_view kUnitPassed =
@@ -233,4 +233,4 @@ TEST_F(RunQemuShardsTest, AMissingProbeIsNamedBeforeTheShardIsAsked) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

@@ -18,7 +18,7 @@
 #include "test/qemu/spawn.h"
 #include "test/qemu/test_environment_value.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -57,4 +57,4 @@ TEST(EnvironmentProbeTest, AnEmptyEnvironmentIsEmptyNotAnError) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

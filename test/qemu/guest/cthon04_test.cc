@@ -6,7 +6,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/nfs_server.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // Each target runs its lock test on the plain backing and through dcfs.
@@ -23,4 +23,4 @@ TEST_F(Cthon04Test, Tlock1PassesOnBothVariantsOverNfs4) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

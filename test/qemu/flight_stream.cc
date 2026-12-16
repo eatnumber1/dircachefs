@@ -16,7 +16,7 @@
 #include "dcfs/status.h"
 #include "test/qemu/flight_decoder.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // FLT1 layout documented by EncodeFlightFrame in flight_stream.h.
@@ -165,4 +165,4 @@ absl::StatusOr<FlightStream> DecodeFlightStream(std::string_view bytes) {
   return out;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

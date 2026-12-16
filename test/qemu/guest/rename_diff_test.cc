@@ -495,8 +495,7 @@ absl::StatusOr<std::vector<std::string>> Observe(
       }
     }
     if (S_ISDIR(st->st_mode)) {
-      ASSIGN_OR_RETURN(std::vector<std::string> entries,
-                       testonly::ListDirectory(path));
+      ASSIGN_OR_RETURN(std::vector<std::string> entries, ListDirectory(path));
       absl::StrAppend(&line, " entries=[", absl::StrJoin(entries, ","), "]");
     }
     lines.push_back(std::move(line));

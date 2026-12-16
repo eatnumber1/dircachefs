@@ -15,7 +15,7 @@
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The wrapped function (external linkage: the linker resolves this name).
 absl::StatusOr<cache::Mutation>
@@ -37,4 +37,4 @@ absl::StatusOr<cache::Mutation> WrapBeginCreate(Context &ctx,
   return RealBeginCreate(ctx, parent, name);
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

@@ -8,7 +8,7 @@
 #include <string>
 #include <vector>
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // What guest/memory.sh measured, in KiB unless named otherwise.
 struct MemoryMeasures {
@@ -46,6 +46,6 @@ std::vector<MemoryVerdict> MemoryVerdicts(const MemoryMeasures &measures);
 // The TEST line of guest/lib.sh's pass, fail and skip, with its newline.
 std::string FormatVerdict(const MemoryVerdict &verdict);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_MEMORY_VERDICTS_H_

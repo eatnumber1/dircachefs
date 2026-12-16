@@ -19,7 +19,7 @@
 #include "absl/functional/function_ref.h"
 #include "dcfs/protocol_events.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 struct FakeBookkeeping final : events::Bookkeeping {
   absl::flat_hash_map<events::Ino, uint64_t> lookups;
@@ -107,6 +107,6 @@ struct FakeBookkeeping final : events::Bookkeeping {
   }
 };
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_FAKE_BOOKKEEPING_H_

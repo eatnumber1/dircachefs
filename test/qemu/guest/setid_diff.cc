@@ -253,9 +253,9 @@ absl::Status BecomeNoFsetid() {
   RETURN_IF_ERROR(syscalls::prctl<PR_CAPBSET_DROP>(CAP_FSETID));
   ASSIGN_OR_RETURN(syscalls::CapabilitySets have, syscalls::capget());
   return syscalls::capset(
-      {.effective = testonly::Without(have.effective, CAP_FSETID),
-       .permitted = testonly::Without(have.permitted, CAP_FSETID),
-       .inheritable = testonly::Without(have.inheritable, CAP_FSETID)});
+      {.effective = Without(have.effective, CAP_FSETID),
+       .permitted = Without(have.permitted, CAP_FSETID),
+       .inheritable = Without(have.inheritable, CAP_FSETID)});
 }
 
 // What `op` returns, run as bob holding `capability`, as `testutil runascap`

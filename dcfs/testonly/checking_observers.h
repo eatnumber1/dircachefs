@@ -4,7 +4,7 @@
 
 #include "dcfs/testonly/observers.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The testonly daemon's checker and cost counter, as one observer (one
 // process-wide instance, made on first use): an InvariantChecker that also
@@ -15,6 +15,6 @@ namespace dcfs::testonly {
 // marker //test/qemu:invariant_checks_on_test looks for.
 Observers &CheckingObservers();
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_CHECKING_OBSERVERS_H_

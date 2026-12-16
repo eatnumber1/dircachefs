@@ -382,11 +382,11 @@ TEST(CostReportTest, ShardWordFromEnvironmentReadsGtestsVariables) {
   // Chosen: the shard count and the index (zero-based) the environment names.
   constexpr std::string_view kShards = "5";
   constexpr std::string_view kIndex = "2";
-  EXPECT_EQ(CostShardWordFromEnvironment(testonly::Environment(
-                {{"GTEST_TOTAL_SHARDS", std::string(kShards)},
-                 {"GTEST_SHARD_INDEX", std::string(kIndex)}})),
+  EXPECT_EQ(CostShardWordFromEnvironment(
+                Environment({{"GTEST_TOTAL_SHARDS", std::string(kShards)},
+                             {"GTEST_SHARD_INDEX", std::string(kIndex)}})),
             " shard=3/5");
-  EXPECT_EQ(CostShardWordFromEnvironment(testonly::Environment()), "");
+  EXPECT_EQ(CostShardWordFromEnvironment(Environment()), "");
 }
 
 // The disk of a User-Mode Linux guest is ubd<letter>, not vd<letter>: its
@@ -607,9 +607,8 @@ TEST(DaemonCountsTest, ADaemonsTemporaryFileIsNotRead) {
       syscalls::mkdtemp(absl::StrCat(
           absl::StripSuffix(::testing::TempDir(), "/"), "/counters.XXXXXX")));
   std::string text = "steps 3\n";
-  ASSERT_THAT(testonly::WriteStringToFile(directory + "/daemon.1.1", text),
-              IsOk());
-  ASSERT_THAT(testonly::MakeDirectory(directory + "/daemon.1.1.tmp"), IsOk());
+  ASSERT_THAT(WriteStringToFile(directory + "/daemon.1.1", text), IsOk());
+  ASSERT_THAT(MakeDirectory(directory + "/daemon.1.1.tmp"), IsOk());
   EXPECT_THAT(
       ReadDaemonCountersFiles(directory),
       IsOkAndHolds(testing::ElementsAre(testing::Pair("daemon.1.1", text))));

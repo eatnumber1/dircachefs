@@ -31,7 +31,7 @@
 #include "dcfs/protocol_events.h"
 #include "dcfs/testonly/invariant_checker.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 namespace {
 
@@ -235,4 +235,4 @@ std::unique_ptr<CostCounter> MakeCostCounter(const std::string &path,
   return counter;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

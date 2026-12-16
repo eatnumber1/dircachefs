@@ -874,25 +874,143 @@ def no_test_only_comments(root, allowlist=None):
     return problems
 
 
-FRIEND_OF_TESTONLY = re.compile(
-    r"\bfriend\b[^;{]*\btestonly\s*::")
+# What tools/style_matchers/friend_of_testonly.query cannot see: a friend
+# declaration of a whole class template (`template <class T> friend class R;`)
+# and a friend free function, whose first declaration's file clang-query
+# cannot ask for. They are judged by name: the class templates and free
+# functions that files of tests declare (under testonly/ or test/, or *_test.*),
+# less the names a production file declares too, so that a production `State`
+# or `Check` that a test also has is not refused.
+TEMPLATE_FRIEND_RE = re.compile(
+    r"\btemplate\s*<[^;{]*?>\s*friend\s+(?:class|struct)\s+(?:::)?"
+    r"((?:\w+::)*\w+)\s*;")
+FUNCTION_FRIEND_RE = re.compile(
+    r"\bfriend\s+[^;{()]*?((?:\w+::)*\w+)\s*(?:<[^;{()]*>)?\s*\(")
+TEMPLATE_PREFIX_RE = re.compile(r"template\s*<(?:[^<>]|<[^<>]*>)*>\s*")
+CLASS_HEAD_RE = re.compile(r"(?:class|struct)\s+(?:\w+\s+)?(\w+)\b")
+NOT_A_FUNCTION = frozenset({
+    "if", "for", "while", "switch", "return", "sizeof", "static_assert",
+    "decltype", "alignof", "noexcept", "operator"})
+
+
+def _code_only(text):
+    text = re.sub(r"//[^\n]*", "", text)
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r'"(?:\\.|[^"\\\n])*"', '""', text)
+
+
+def _declared_names(text):
+    """(class templates, free functions) declared at namespace scope of C++
+    `text`, each as a pair (every name, the names that a definition gives):
+    a statement of a return type, a name and `(`, or `template <...> class`,
+    ended by `;` (a declaration) or `{` (a definition; for a class template
+    also what a base list `:` leads into)."""
+    templates, functions = (set(), set()), (set(), set())
+    stack, start = [], 0
+    code = _code_only(text)
+    for i, ch in enumerate(code):
+        if ch not in "{};":
+            continue
+        head = code[start:i]
+        at_namespace = all(kind == "ns" for kind in stack)
+        if ch == "{":
+            kind = "ns" if re.search(r"\bnamespace\b[^;]*$", head) else "blk"
+            if kind == "blk" and at_namespace:
+                _add_declared(templates, functions, head, True)
+            stack.append(kind)
+        elif ch == "}":
+            if stack:
+                stack.pop()
+        elif at_namespace:
+            _add_declared(templates, functions, head, False)
+        start = i + 1
+    return templates, functions
+
+
+def _add_declared(templates, functions, head, definition):
+    head = head.strip()
+    templated = TEMPLATE_PREFIX_RE.match(head)
+    if templated:
+        head = head[templated.end():]
+    if (not head or head.startswith(("union", "enum", "using", "typedef",
+                                     "friend", "namespace", "extern", "#"))
+            or "=" in head.split("(")[0]):
+        return
+    if head.startswith(("class", "struct")):
+        named = CLASS_HEAD_RE.match(head)
+        if templated and named:
+            templates[0].add(named.group(1))
+            if definition:
+                templates[1].add(named.group(1))
+        return
+    match = re.match(r"(?:[\w:<>,*&\s\[\]]+?[\s*&>])((?:\w+::)*(\w+))\s*\(",
+                     head)
+    if match and match.group(2) not in NOT_A_FUNCTION:
+        functions[0].add(match.group(2))
+        if definition:
+            functions[1].add(match.group(2))
+
+
+def _is_test_file(rel):
+    parts = rel.split("/")
+    return ("testonly" in parts[:-1] or "test" in parts[:-1] or
+            rel.endswith(("_test.cc", "_test.h")))
+
+
+def testonly_template_and_function_names(root):
+    """The class templates and free functions that test files declare, less
+    those that a production file defines (a forward declaration does not
+    count: a qualified friend only compiles after one, and production cannot
+    include a testonly header, so it declares the name itself). third_party
+    is neither."""
+    tests = [set(), set()]
+    production = [set(), set()]
+    for top in ("dcfs", "bench", "tools", "test", "third_party"):
+        for dirpath, _, files in os.walk(os.path.join(root, top)):
+            for name in files:
+                if not name.endswith((".h", ".cc")):
+                    continue
+                full = os.path.join(dirpath, name)
+                rel = os.path.relpath(full, root)
+                is_test = _is_test_file(rel)
+                if top == "third_party" and not is_test:
+                    continue
+                with open(full, encoding="utf-8", errors="replace") as f:
+                    found = _declared_names(f.read())
+                for kind in (0, 1):
+                    if is_test:
+                        tests[kind].update(found[kind][0])
+                    else:
+                        production[kind].update(found[kind][1])
+    return tests[0] - production[0], tests[1] - production[1]
 
 
 def no_testonly_friends(root):
+    """A production class does not befriend a template or a free function of
+    a test file (the matcher friend_of_testonly judges the classes)."""
     problems = []
+    templates, functions = testonly_template_and_function_names(root)
     for rel, full in production_sources(root):
         with open(full, encoding="utf-8") as f:
-            for number, line in enumerate(f, 1):
-                code = line.split("//", 1)[0]
-                if FRIEND_OF_TESTONLY.search(code):
-                    problems.append(problem(
-                        "%s:%d" % (rel, number),
-                        "a production class names a testonly class as a "
-                        "friend",
-                        "expose what the test reads through a real feature, "
-                        "such as a ProtocolEvents hook",
-                        "docs/rules/style/no-test-only-things.md"))
+            text = _code_only(f.read())
+        for friend in TEMPLATE_FRIEND_RE.finditer(text):
+            if friend.group(1).split("::")[-1] in templates:
+                problems.append(_friend_problem(rel, text, friend))
+        for friend in FUNCTION_FRIEND_RE.finditer(text):
+            name = friend.group(1).split("::")[-1]
+            if name in functions and not name.startswith("operator"):
+                problems.append(_friend_problem(rel, text, friend))
     return problems
+
+
+def _friend_problem(rel, text, match):
+    return problem(
+        "%s:%d" % (rel, text.count("\n", 0, match.start()) + 1),
+        "a production class names a template or function of a test file "
+        "as a friend",
+        "expose what the test reads through a real feature, such as a "
+        "ProtocolEvents hook",
+        "docs/rules/style/no-test-only-things.md")
 
 
 FIXED_ARRAYS_LIST = ("tools", "repo_shape_fixed_arrays.txt")

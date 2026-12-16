@@ -36,9 +36,9 @@ int Fail(const std::string &what) {
 }
 
 int Listed(std::string_view path) {
-  absl::StatusOr<std::string> file = dcfs::testonly::ReadOrEmpty(path);
+  absl::StatusOr<std::string> file = dcfs::ReadOrEmpty(path);
   if (!file.ok()) return Fail(file.status().ToString());
-  for (const std::string &script : dcfs::testonly::ListedScripts(*file)) {
+  for (const std::string &script : dcfs::ListedScripts(*file)) {
     std::printf("%s\n", script.c_str());
   }
   return 0;
@@ -47,16 +47,15 @@ int Listed(std::string_view path) {
 // The arguments of `report`: mode, fstype, then the verdicts, the listed
 // scripts and the expected regressions.
 int Report(const std::vector<std::string_view> &args) {
-  absl::StatusOr<dcfs::testonly::SibylfsReport> report =
-      dcfs::testonly::ReportFromFiles(args[kModeArg], args[kFstypeArg],
-                                      args[kVerdictsArg], args[kListedArg],
-                                      args[kExpectedArg]);
+  absl::StatusOr<dcfs::SibylfsReport> report = dcfs::ReportFromFiles(
+      args[kModeArg], args[kFstypeArg], args[kVerdictsArg], args[kListedArg],
+      args[kExpectedArg]);
   if (!report.ok()) return Fail(report.status().ToString());
   for (const std::string &line : report->lines) {
     std::printf("%s\n", line.c_str());
   }
   if (std::fflush(stdout) == EOF) return Fail("cannot write the report");
-  return dcfs::testonly::SibylfsExitStatus(report);
+  return dcfs::SibylfsExitStatus(report);
 }
 
 }  // namespace

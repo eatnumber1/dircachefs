@@ -39,11 +39,12 @@ struct Options {
 };
 
 // The contents of the file at `path`, and the names in the directory at `path`
-// (sorted): what the tool reads. They are here, not in the tool, because
-// //dcfs:subprocess and //dcfs/testonly:files both define ReadAll, and the tool
-// needs the first.
+// (sorted): what the tool reads. They are here, not in the tool, so that the
+// tool does not link //dcfs/testonly:files. `ListDirectoryNames`, not
+// `ListDirectory`, which is that library's name in dcfs too.
 absl::StatusOr<std::string> ReadFile(std::string_view path);
-absl::StatusOr<std::vector<std::string>> ListDirectory(std::string_view path);
+absl::StatusOr<std::vector<std::string>> ListDirectoryNames(
+    std::string_view path);
 
 // The value of `name` in `entries`, the contents of /proc/self/environ: NAME=
 // VALUE entries, each ended by a NUL (proc_pid_environ(5)); "" for a name that

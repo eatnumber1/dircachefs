@@ -12,7 +12,7 @@
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // How a child ended, from the status waitpid(2) stored: "exited with status N"
 // or "was killed by signal N", for a message.
@@ -42,6 +42,6 @@ absl::StatusOr<FileDescriptor> BoundUnixDatagramSocket(std::string_view path);
 // reaped, which it is on every return.
 absl::StatusOr<FileDescriptor> UserNamespaceMappingRootTo(uid_t outside);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_PROCESS_H_

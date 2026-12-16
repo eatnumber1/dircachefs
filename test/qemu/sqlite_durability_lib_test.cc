@@ -29,7 +29,7 @@
 namespace dcfs {
 namespace {
 
-using ::dcfs::testonly::TestEnvironmentValue;
+using ::dcfs::TestEnvironmentValue;
 
 using ::testing::Contains;
 using ::testing::Eq;
@@ -81,8 +81,7 @@ struct States {
 class SqliteDurabilityLibTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(testonly::BusyboxShell shell,
-                         testonly::BusyboxShell::Create({"awk"}));
+    ASSERT_OK_AND_ASSIGN(BusyboxShell shell, BusyboxShell::Create({"awk"}));
     shell_.emplace(std::move(shell));
   }
 
@@ -117,12 +116,12 @@ class SqliteDurabilityLibTest : public testing::Test {
   }
 
   // The shell SetUp made; the tests do not run if it failed.
-  testonly::BusyboxShell &Shell() {
+  BusyboxShell &Shell() {
     if (!shell_.has_value()) std::terminate();
     return *shell_;
   }
 
-  std::optional<testonly::BusyboxShell> shell_;
+  std::optional<BusyboxShell> shell_;
 };
 
 // Arguments: from, to, cap, seed, exhaustive, sectors per block.

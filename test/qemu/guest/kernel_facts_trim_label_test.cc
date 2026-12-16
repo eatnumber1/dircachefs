@@ -124,9 +124,9 @@ class TrimLabelFactsTest : public ::testing::Test {
           IsOk());
     }
     ASSERT_OK_AND_ASSIGN(root_, OpenRoot());
-    ASSERT_OK_AND_ASSIGN(std::string sectors,
-                         testonly::ReadFileToString(
-                             absl::StrCat("/sys/block/", kDisk, "/size")));
+    ASSERT_OK_AND_ASSIGN(
+        std::string sectors,
+        ReadFileToString(absl::StrCat("/sys/block/", kDisk, "/size")));
     uint64_t n = 0;
     ASSERT_TRUE(absl::SimpleAtoi(sectors, &n)) << sectors;
     disk_bytes_ = n * kSectorBytes;

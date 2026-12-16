@@ -4,7 +4,7 @@
 
 #include "dcfs/capability_set.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // `set` without capability `cap`: what a test that drops one capability
 // hands to capset.
@@ -13,6 +13,6 @@ inline CapabilitySet Without(CapabilitySet set, int cap) {
   return set;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_CAPABILITIES_H_

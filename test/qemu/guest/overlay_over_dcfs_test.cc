@@ -212,8 +212,7 @@ absl::StatusOr<std::string> UseOverlay(std::string_view name,
             Outcome(syscalls::rename(Path(merged, "d"), Path(merged, "e")));
         return absl::StrCat("copy-up ", copyup, ", rename ", rename);
       }));
-  ASSIGN_OR_RETURN(std::string contents,
-                   testonly::ReadFileToString(Path(merged, "a")));
+  ASSIGN_OR_RETURN(std::string contents, ReadFileToString(Path(merged, "a")));
   RETURN_IF_ERROR(backing::Umount2(merged, 0));
   std::string upper_on_disk =
       Path(layers.upper_on_disk, absl::StrCat(name, "_upper"));

@@ -38,13 +38,13 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
-using ::dcfs::testonly::kDirMode;
-using ::dcfs::testonly::kFileMode;
-using ::dcfs::testonly::kTracing;
-using ::dcfs::testonly::NewInstance;
-using ::dcfs::testonly::Path;
-using ::dcfs::testonly::RemoveInstance;
-using ::dcfs::testonly::Write;
+using ::dcfs::kDirMode;
+using ::dcfs::kFileMode;
+using ::dcfs::kTracing;
+using ::dcfs::NewInstance;
+using ::dcfs::RemoveInstance;
+using ::dcfs::TracefsPath;
+using ::dcfs::Write;
 using ::testing::Gt;
 using ::testing::HasSubstr;
 using ::testing::Lt;
@@ -74,18 +74,19 @@ std::vector<std::pair<double, std::string>> Events(const std::string &trace) {
 TEST(FlightProbeTest, InstanceWithCounterClockRecordsMarkersInOrder) {
   ASSERT_THAT(NewInstance(), IsOk());
   absl::Cleanup cleanup = [] { RemoveInstance(); };
-  ASSERT_THAT(Write(Path("trace_clock"), "counter"), IsOk());
+  ASSERT_THAT(Write(TracefsPath("trace_clock"), "counter"), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string clock,
-                       testonly::ReadFileToString(Path("trace_clock")));
+                       ReadFileToString(TracefsPath("trace_clock")));
   EXPECT_THAT(clock, HasSubstr("[counter]"));
-  ASSERT_THAT(Write(Path("options/overwrite"), "0"), IsOk());
-  ASSERT_THAT(Write(Path("events/sched/sched_switch/enable"), "1"), IsOk());
-  ASSERT_THAT(Write(Path("tracing_on"), "1"), IsOk());
-  ASSERT_THAT(Write(Path("trace_marker"), "flight-probe-a"), IsOk());
-  ASSERT_THAT(Write(Path("trace_marker"), "flight-probe-b"), IsOk());
-  ASSERT_THAT(Write(Path("tracing_on"), "0"), IsOk());
+  ASSERT_THAT(Write(TracefsPath("options/overwrite"), "0"), IsOk());
+  ASSERT_THAT(Write(TracefsPath("events/sched/sched_switch/enable"), "1"),
+              IsOk());
+  ASSERT_THAT(Write(TracefsPath("tracing_on"), "1"), IsOk());
+  ASSERT_THAT(Write(TracefsPath("trace_marker"), "flight-probe-a"), IsOk());
+  ASSERT_THAT(Write(TracefsPath("trace_marker"), "flight-probe-b"), IsOk());
+  ASSERT_THAT(Write(TracefsPath("tracing_on"), "0"), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string trace,
-                       testonly::ReadFileToString(Path("trace")));
+                       ReadFileToString(TracefsPath("trace")));
   auto events = Events(trace);
   ASSERT_THAT(events.size(), Gt(1u)) << trace;
   // The first count of a fresh instance is not 1 (the guest printed 2): the
@@ -110,7 +111,7 @@ TEST(FlightProbeTest, StatsNamesTheLossCounters) {
   ASSERT_THAT(NewInstance(), IsOk());
   absl::Cleanup cleanup = [] { RemoveInstance(); };
   ASSERT_OK_AND_ASSIGN(std::string stats,
-                       testonly::ReadFileToString(Path("per_cpu/cpu0/stats")));
+                       ReadFileToString(TracefsPath("per_cpu/cpu0/stats")));
   EXPECT_THAT(stats, HasSubstr("overrun:"));
   EXPECT_THAT(stats, HasSubstr("dropped events:"));
   EXPECT_THAT(stats, HasSubstr("commit overrun:"));
@@ -121,12 +122,14 @@ TEST(FlightProbeTest, StatsNamesTheLossCounters) {
 TEST(FlightProbeTest, FuseEventsExistInTheInstance) {
   ASSERT_THAT(NewInstance(), IsOk());
   absl::Cleanup cleanup = [] { RemoveInstance(); };
-  EXPECT_THAT(Write(Path("events/fuse/fuse_request_send/enable"), "1"), IsOk());
-  EXPECT_THAT(Write(Path("events/fuse/fuse_request_end/enable"), "1"), IsOk());
+  EXPECT_THAT(Write(TracefsPath("events/fuse/fuse_request_send/enable"), "1"),
+              IsOk());
+  EXPECT_THAT(Write(TracefsPath("events/fuse/fuse_request_end/enable"), "1"),
+              IsOk());
 }
 
 std::string ErrorLog() {
-  auto log = testonly::ReadFileToString(absl::StrCat(kTracing, "/error_log"));
+  auto log = ReadFileToString(absl::StrCat(kTracing, "/error_log"));
   return log.ok() ? *log : std::string("(no error_log)");
 }
 
@@ -137,12 +140,12 @@ absl::StatusOr<std::string> TraceOneRename(std::string_view probe,
   RETURN_IF_ERROR(NewInstance());
   RETURN_IF_ERROR(Write(absl::StrCat(kTracing, "/kprobe_events"), probe))
       << " error_log: " << ErrorLog();
-  RETURN_IF_ERROR(Write(Path("trace_clock"), "counter"));
-  RETURN_IF_ERROR(
-      Write(Path(absl::StrCat("events/kprobes/", event, "/enable")), "1"));
-  RETURN_IF_ERROR(Write(Path("tracing_on"), "1"));
+  RETURN_IF_ERROR(Write(TracefsPath("trace_clock"), "counter"));
+  RETURN_IF_ERROR(Write(
+      TracefsPath(absl::StrCat("events/kprobes/", event, "/enable")), "1"));
+  RETURN_IF_ERROR(Write(TracefsPath("tracing_on"), "1"));
   std::string root = "/tmp/flight_probe_rename";
-  testonly::RemoveAll(root);
+  RemoveAll(root);
   RETURN_IF_ERROR(backing::Mkdirat(DirFd::Cwd(), root, kDirMode));
   RETURN_IF_ERROR(backing::Mkdirat(DirFd::Cwd(), root + "/from_dir", kDirMode));
   RETURN_IF_ERROR(backing::Mkdirat(DirFd::Cwd(), root + "/to_dir", kDirMode));
@@ -152,8 +155,8 @@ absl::StatusOr<std::string> TraceOneRename(std::string_view probe,
   (void)file;
   RETURN_IF_ERROR(backing::Renameat2(DirFd::Cwd(), root + "/from_dir/f",
                                      DirFd::Cwd(), root + "/to_dir/f", 0));
-  RETURN_IF_ERROR(Write(Path("tracing_on"), "0"));
-  return testonly::ReadFileToString(Path("trace"));
+  RETURN_IF_ERROR(Write(TracefsPath("tracing_on"), "0"));
+  return ReadFileToString(TracefsPath("trace"));
 }
 
 // Claim: a kprobe on vfs_rename, which runs with both parents locked, prints

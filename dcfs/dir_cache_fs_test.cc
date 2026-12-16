@@ -898,7 +898,7 @@ void WriteFile(const std::string &path, std::string_view contents = "") {
 // A write the kernel would make through a passthrough fd, which dcfs never
 // sees.
 std::string ReadWholeFile(const std::string &path) {
-  absl::StatusOr<std::string> contents = testonly::ReadFileToString(path);
+  absl::StatusOr<std::string> contents = ReadFileToString(path);
   EXPECT_THAT(contents, IsOk()) << path;
   return contents.value_or("");
 }
@@ -939,8 +939,8 @@ class DirCacheFSTest : public ::testing::Test {
                          sqlite3::ConnectionFactory{.path = DbPath()}.Open());
     // Every request (and backing syscall) checks the invariants
     // (dcfs/testonly/invariant_checker.h); a violation aborts the test.
-    checker_ = std::make_unique<testonly::InvariantChecker>();
-    observers_ = std::make_unique<testonly::Observers>(
+    checker_ = std::make_unique<InvariantChecker>();
+    observers_ = std::make_unique<Observers>(
         std::vector<ProtocolEvents *>{checker_.get(), &counter_});
     Observe(ctx_, observers_.get());
     HarnessDb() = db_.Get();
@@ -989,7 +989,7 @@ class DirCacheFSTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(FileDescriptor dummy,
                          backing::Openat(DirFd::Cwd(), "/dev/null", O_RDWR));
     const int dummy_fd =
-        testonly::ReleaseDescriptor(std::move(dummy));  // the session owns it
+        ReleaseDescriptor(std::move(dummy));  // the session owns it
     current_ = this;
     ASSERT_EQ(fuse_session_custom_io(se_, &io, sizeof(io), dummy_fd), 0);
 
@@ -1044,9 +1044,9 @@ class DirCacheFSTest : public ::testing::Test {
     // poisons the backing door leaves both).
     if (db_.Get() != nullptr) {
       EXPECT_THAT(db_.Close(), IsOk());
-      testonly::RemoveAll(DbPath());
+      RemoveAll(DbPath());
     }
-    if (!source_.empty()) testonly::RemoveAll(source_);
+    if (!source_.empty()) RemoveAll(source_);
   }
 
   // The daemon starting again after its process died, as main.cc starts
@@ -1099,7 +1099,7 @@ class DirCacheFSTest : public ::testing::Test {
     const ::testing::TestInfo *info =
         ::testing::UnitTest::GetInstance()->current_test_info();
     std::fflush(stdout);
-    recorder_ = std::make_unique<testonly::TraceRecorder>(
+    recorder_ = std::make_unique<TraceRecorder>(
         stdout_fd_.get(),
         absl::StrCat(info->test_suite_name(), ".", info->name()),
         /*files=*/!identities_only, /*lifetimes=*/!identities_only,
@@ -1823,12 +1823,12 @@ class DirCacheFSTest : public ::testing::Test {
   }
   // The test process's stdout, which the recorder writes the trace to.
   const BorrowedFd stdout_fd_{STDOUT_FILENO};
-  std::unique_ptr<testonly::TraceRecorder> recorder_;
-  std::unique_ptr<testonly::InvariantChecker> checker_;
+  std::unique_ptr<TraceRecorder> recorder_;
+  std::unique_ptr<InvariantChecker> checker_;
   // The cost counters (step 26.4b), and the one observer Context::events
   // is: the checker, the counter and, after StartTrace, the recorder.
-  testonly::CostCounter counter_;
-  std::unique_ptr<testonly::Observers> observers_;
+  CostCounter counter_;
+  std::unique_ptr<Observers> observers_;
   fuse_lowlevel_ops ops_{};
   struct fuse_session *se_ = nullptr;
 
@@ -1938,9 +1938,9 @@ class DirCacheFSTest : public ::testing::Test {
     };
     absl::StatusOr<FileDescriptor> dummy =
         backing::Openat(DirFd::Cwd(), "/dev/null", O_RDWR);
-    if (!dummy.ok() || fuse_session_custom_io(se, &io, sizeof(io),
-                                              testonly::ReleaseDescriptor(
-                                                  std::move(*dummy))) != 0) {
+    if (!dummy.ok() ||
+        fuse_session_custom_io(se, &io, sizeof(io),
+                               ReleaseDescriptor(std::move(*dummy))) != 0) {
       fuse_session_destroy(se);
       return nullptr;
     }
@@ -3146,7 +3146,7 @@ TEST_F(DirCacheFSTest, CreateThatCannotBeRecordedEndsItsTraceFailed) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
       backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, 0600));
-  recorder_ = std::make_unique<testonly::TraceRecorder>(
+  recorder_ = std::make_unique<TraceRecorder>(
       fd, "selfcheck", /*files=*/false, /*lifetimes=*/false,
       /*identities=*/false, /*directories=*/true);
   // The recorder refers to `fd`, which dies with this body: a failed
@@ -3540,7 +3540,7 @@ TEST_F(DirCacheFSTest, CopyFileRangeCopiesOnTheBackingFiles) {
   ASSERT_EQ(out.error, 0);
   ASSERT_THAT(backing::SyncBacking(ctx_), IsOk());
   EXPECT_EQ(CopyFileRange(src, in_fh, dst, out_fh, 100), 10);
-  EXPECT_EQ(testonly::FileSize(Path("dst")).value_or(-1), 10);
+  EXPECT_EQ(FileSize(Path("dst")).value_or(-1), 10);
   EXPECT_THAT(Dirty(), Contains(dst));  // The copy's phase 1.
   EXPECT_EQ(Release(dst, out_fh).error, 0);
   ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, dst));
@@ -3560,7 +3560,7 @@ TEST_F(DirCacheFSTest, CopyFileRangeCopiesOnTheBackingFiles) {
   ASSERT_EQ(ro.error, 0);
   ASSERT_THAT(backing::Ioctl(raw_fd, FS_IOC_SETFLAGS, &flags), IsOk());
   EXPECT_EQ(CopyFileRange(src, in_fh, dst, ro_fh, 100), -EBADF);
-  EXPECT_EQ(testonly::FileSize(Path("dst")).value_or(-1), 10);
+  EXPECT_EQ(FileSize(Path("dst")).value_or(-1), 10);
   EXPECT_EQ(Release(dst, ro_fh).error, 0);
   EXPECT_EQ(Release(src, in_fh).error, 0);
 }
@@ -3701,7 +3701,7 @@ std::invoke_result_t<Request &> AsRootWithout(int cap, Request request) {
   absl::StatusOr<syscalls::CapabilitySets> sets = syscalls::capget();
   CHECK_OK(sets);
   syscalls::CapabilitySets without = *sets;
-  without.effective = testonly::Without(without.effective, cap);
+  without.effective = Without(without.effective, cap);
   CHECK_OK(syscalls::capset(without));
   dropped.Notify();
   daemon.join();
@@ -5321,8 +5321,8 @@ TEST_F(DirCacheFSTest, ASetattrWhoseStatxesFailRepliesWithNoTimeout) {
   std::string body;
   AppendBytes(body, truncate);
   std::string path = Path("f");
-  StatxHook() = FailEveryStatxFrom(
-      [path] { return testonly::FileSize(path).value_or(-1) == 0; });
+  StatxHook() =
+      FailEveryStatxFrom([path] { return FileSize(path).value_or(-1) == 0; });
   Reply reply = Send(FUSE_SETATTR, static_cast<uint64_t>(f), body);
   StatxHook() = {};
   ASSERT_EQ(reply.error, 0) << "the truncate happened on the backing";
@@ -6382,7 +6382,7 @@ TEST_F(DirCacheFSTest, WritableOpenAfterChattrMinusIWritesThroughItsFd) {
   std::string body;
   AppendBytes(body, falloc);
   EXPECT_EQ(Send(FUSE_FALLOCATE, static_cast<uint64_t>(f), body).error, 0);
-  EXPECT_EQ(testonly::FileSize(Path("f")).value_or(-1), 4096);
+  EXPECT_EQ(FileSize(Path("f")).value_or(-1), 4096);
   auto [in, in_fh] = Open(src, O_RDONLY);
   ASSERT_EQ(in.error, 0);
   EXPECT_EQ(CopyFileRange(src, in_fh, f, rw_fh, 3), 3);
@@ -6394,8 +6394,7 @@ TEST_F(DirCacheFSTest, WritableOpenAfterChattrMinusIWritesThroughItsFd) {
 
 // The descriptors this process has open.
 int OpenFdCount() {
-  absl::StatusOr<std::vector<std::string>> fds =
-      testonly::ListDirectory("/proc/self/fd");
+  absl::StatusOr<std::vector<std::string>> fds = ListDirectory("/proc/self/fd");
   EXPECT_THAT(fds, IsOk());
   // The listing's own descriptor is among them, as in the iterator's.
   return fds.ok() ? static_cast<int>(fds->size()) : 0;
@@ -6571,7 +6570,7 @@ TEST_F(DirCacheFSTest, LastForgetWithoutAHeldDescriptorMarksUnknown) {
   auto [open, fh] = Open(f, O_RDWR);
   ASSERT_EQ(open.error, 0);
   ASSERT_OK_AND_ASSIGN(struct rlimit saved, syscalls::getrlimit(RLIMIT_NOFILE));
-  ASSERT_OK_AND_ASSIGN(int lowest_free, testonly::LowestFreeDescriptor());
+  ASSERT_OK_AND_ASSIGN(int lowest_free, LowestFreeDescriptor());
   struct rlimit tight = saved;
   tight.rlim_cur = static_cast<rlim_t>(lowest_free);
   ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, tight), IsOk());
@@ -6615,7 +6614,7 @@ TEST_F(DirCacheFSTest, HeldDescriptorsStopAtTheCap) {
   const InodeId later = lookup("later");
 
   ASSERT_OK_AND_ASSIGN(struct rlimit saved, syscalls::getrlimit(RLIMIT_NOFILE));
-  ASSERT_OK_AND_ASSIGN(int lowest_free, testonly::LowestFreeDescriptor());
+  ASSERT_OK_AND_ASSIGN(int lowest_free, LowestFreeDescriptor());
   struct rlimit tight = saved;
   tight.rlim_cur = static_cast<rlim_t>(lowest_free + kCap + kReaders + 2);
   ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, tight), IsOk());
@@ -6801,7 +6800,7 @@ TEST_F(DirCacheFSTest, WrittenAgainKeepsItsHeldDescriptor) {
   auto [again, again_fh] = Open(f, O_RDWR);
   ASSERT_EQ(again.error, 0);
   ASSERT_OK_AND_ASSIGN(struct rlimit saved, syscalls::getrlimit(RLIMIT_NOFILE));
-  ASSERT_OK_AND_ASSIGN(int lowest_free, testonly::LowestFreeDescriptor());
+  ASSERT_OK_AND_ASSIGN(int lowest_free, LowestFreeDescriptor());
   struct rlimit tight = saved;
   tight.rlim_cur = static_cast<rlim_t>(lowest_free);
   ASSERT_THAT(syscalls::setrlimit(RLIMIT_NOFILE, tight), IsOk());
@@ -7365,7 +7364,7 @@ TEST_F(DirCacheFSTest, AStubsPinGoesOnceAListingFindsItGone) {
   }
   absl::Cleanup moved = [this] {
     for (std::string_view name : {"a", "b"}) {
-      testonly::RemoveAll(absl::StrCat(source_, "-moved-", name));
+      RemoveAll(absl::StrCat(source_, "-moved-", name));
     }
   };
   EXPECT_EQ(Getattr(stubs["a"]).first.error, 0) << "the pin still answers";
@@ -8761,7 +8760,6 @@ class DirCacheFSDeathTest : public DirCacheFSTest {
     EXPECT_DEATH(request(), violation);
   }
 };
-using testonly::FakeBookkeeping;
 
 // A regex for "in request <op> nodeid <id>" in a violation's message.
 std::string InRequest(std::string_view op, InodeId id) {
@@ -9252,7 +9250,7 @@ TEST_F(DirCacheFSTest, CostCounterCountsRequestsStepsAndTransactions) {
   ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
   ASSERT_EQ(Lookup(kRootInode, "f").first.error, 0);
   ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0);
-  const testonly::CostCounter::Counts counts = counter_.counts();
+  const CostCounter::Counts counts = counter_.counts();
   EXPECT_EQ(counts.requests.at("LOOKUP"), 2);
   EXPECT_EQ(counts.requests.at("MKDIR"), 1);
   EXPECT_GT(counts.steps, 0);
@@ -9276,7 +9274,7 @@ TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor dir,
       backing::Openat(DirFd::Cwd(), Path("."), O_RDONLY | O_DIRECTORY));
-  testonly::CostCounter killed(dir, "cost-counters");
+  CostCounter killed(dir, "cost-counters");
   events::Request request{.op = events::Op::kLookup};
   killed.CheckRequestBegin(ctx_, *Book(), request);
   killed.SqliteStep("SELECT 1");
@@ -9285,7 +9283,7 @@ TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
   killed.SqliteStep("SELECT 2");
   killed.Replied(ctx_, 0);
   // No CheckRequestEnd: the daemon is gone.
-  ASSERT_OK_AND_ASSIGN(std::string text, testonly::ReadFileToString(counters));
+  ASSERT_OK_AND_ASSIGN(std::string text, ReadFileToString(counters));
   EXPECT_EQ(text, killed.Text());
   EXPECT_THAT(text, HasSubstr("steps 2\n"));
   EXPECT_THAT(text, HasSubstr("transactions 1\n"));
@@ -9300,7 +9298,7 @@ TEST_F(DirCacheFSTest, CostCounterFileHasTheCountsOfARepliedRequest) {
 // request came.
 TEST_F(DirCacheFSTest, CostCounterValuesHaveNoLeadingZero) {
   Start();
-  testonly::CostCounter counter;
+  CostCounter counter;
   std::string empty = counter.Text();
   EXPECT_THAT(empty, HasSubstr("request.LOOKUP 0\n"));
   EXPECT_THAT(empty, HasSubstr("request.FORGET 0\n"));
@@ -9321,8 +9319,7 @@ TEST_F(DirCacheFSTest, CostCounterValuesHaveNoLeadingZero) {
   for (int op = 0; op < static_cast<int>(events::Op::kCount); ++op) {
     EXPECT_THAT(empty,
                 HasSubstr(absl::StrCat(
-                    "request.", testonly::OpName(static_cast<events::Op>(op)),
-                    " 0\n")));
+                    "request.", OpName(static_cast<events::Op>(op)), " 0\n")));
   }
   for (std::string_view line : absl::StrSplit(later, '\n', absl::SkipEmpty())) {
     size_t space = line.rfind(' ');
@@ -9412,8 +9409,8 @@ TEST_F(DirCacheFSTest, CostCounterEndedCountsCompletedRequests) {
 
 // The sentinel of the enum has no name.
 TEST(OpNameTest, TheSentinelHasNoName) {
-  EXPECT_EQ(testonly::OpName(events::Op::kCount), "?");
-  EXPECT_EQ(testonly::OpName(events::Op::kLookup), "LOOKUP");
+  EXPECT_EQ(OpName(events::Op::kCount), "?");
+  EXPECT_EQ(OpName(events::Op::kLookup), "LOOKUP");
 }
 
 // A daemon's file is named by its pid and the process's own start time (field
@@ -9421,10 +9418,9 @@ TEST(OpNameTest, TheSentinelHasNoName) {
 // process, not a reading of the clock; a pid that comes round again in a long
 // guest starts later): it must not open the counts of an earlier daemon.
 TEST_F(DirCacheFSTest, CostCounterFileOfAReusedPidHasAnotherName) {
-  EXPECT_EQ(testonly::CountersFileIn("/tmp/c", 516, 1000),
-            "/tmp/c/daemon.516.1000");
-  EXPECT_NE(testonly::CountersFileIn("/tmp/c", 516, 1000),
-            testonly::CountersFileIn("/tmp/c", 516, 2000));
+  EXPECT_EQ(CountersFileIn("/tmp/c", 516, 1000), "/tmp/c/daemon.516.1000");
+  EXPECT_NE(CountersFileIn("/tmp/c", 516, 1000),
+            CountersFileIn("/tmp/c", 516, 2000));
 }
 
 // proc(5): the command name is in parentheses and may hold spaces and
@@ -9439,9 +9435,9 @@ TEST_F(DirCacheFSTest, ProcessStartTicksIsField22OfProcStat) {
     absl::StrAppend(&stat, " ", field);
   }
   absl::StrAppend(&stat, " ", kStart, " 99 100\n");
-  EXPECT_THAT(testonly::ProcessStartTicks(stat), testing::Optional(kStart));
-  EXPECT_EQ(testonly::ProcessStartTicks("123 (x) S 1 2\n"), std::nullopt);
-  EXPECT_EQ(testonly::ProcessStartTicks("no parenthesis"), std::nullopt);
+  EXPECT_THAT(ProcessStartTicks(stat), testing::Optional(kStart));
+  EXPECT_EQ(ProcessStartTicks("123 (x) S 1 2\n"), std::nullopt);
+  EXPECT_EQ(ProcessStartTicks("no parenthesis"), std::nullopt);
 }
 
 // What step 26.6 calls after an injected fault: the checks as a status.
@@ -10654,10 +10650,9 @@ TEST_F(DirCacheFSTest,
     {
       auto restore_groups = WithThreadGroups(c.groups);
       // Started here, the thread has this thread's groups.
-      std::optional<testonly::ThreadAtFsuid> thread;
+      std::optional<ThreadAtFsuid> thread;
       if (c.without_cap_fsetid) {
-        request_pid_ =
-            thread.emplace(c.uid, testonly::CapFsetid::kDropped).tid();
+        request_pid_ = thread.emplace(c.uid, CapFsetid::kDropped).tid();
       }
       if (c.capability) {
         EXPECT_EQ(Removexattr(f, "security.capability", c.uid, c.gid).error, 0);
@@ -10724,8 +10719,8 @@ TEST_F(DirCacheFSTest, AChownKeepsSetgidExactlyWhereTheCallerHoldsCapFsetid) {
   // the gid most requests carry for their caller, and the supplementary group
   // of the test's thread (WithThreadGroups below), which each ThreadAtFsuid
   // started from it inherits. chosen: kThreadFsuid's id.
-  constexpr uid_t kUser = testonly::kThreadFsuid;
-  constexpr gid_t kGroup = testonly::kThreadFsuid;
+  constexpr uid_t kUser = kThreadFsuid;
+  constexpr gid_t kGroup = kThreadFsuid;
   enum class Thread { kThisProcess, kWithoutCapFsetid, kWithCapFsetid };
   struct Case {
     std::string name;
@@ -10827,13 +10822,11 @@ TEST_F(DirCacheFSTest, AChownKeepsSetgidExactlyWhereTheCallerHoldsCapFsetid) {
     SCOPED_TRACE(c.name);
     ASSERT_OK_AND_ASSIGN(InodeId f, Id(c.name));
     // Started here, a thread has this thread's groups.
-    std::optional<testonly::ThreadAtFsuid> thread;
+    std::optional<ThreadAtFsuid> thread;
     if (c.thread == Thread::kWithoutCapFsetid) {
-      request_pid_ =
-          thread.emplace(c.caller_uid, testonly::CapFsetid::kDropped).tid();
+      request_pid_ = thread.emplace(c.caller_uid, CapFsetid::kDropped).tid();
     } else if (c.thread == Thread::kWithCapFsetid) {
-      request_pid_ =
-          thread.emplace(c.caller_uid, testonly::CapFsetid::kRaised).tid();
+      request_pid_ = thread.emplace(c.caller_uid, CapFsetid::kRaised).tid();
     }
     struct fuse_setattr_in in = {};
     // The kernel sends a chown of the owner or group with FATTR_KILL_SUIDGID
@@ -11096,9 +11089,9 @@ TEST_F(DirCacheFSTest, TruncateKillCostsAFileWithoutSetidBitsNothing) {
   };
   for (uid_t uid : uids) {
     SCOPED_TRACE(uid);
-    const testonly::CostCounter::Counts with =
+    const CostCounter::Counts with =
         costs_of_truncate(absl::StrCat("kill", uid), uid, FATTR_KILL_SUIDGID);
-    const testonly::CostCounter::Counts without =
+    const CostCounter::Counts without =
         costs_of_truncate(absl::StrCat("plain", uid), uid, 0);
     EXPECT_EQ(with.backing_calls, without.backing_calls);
     EXPECT_EQ(with.steps, without.steps);
@@ -11116,8 +11109,8 @@ TEST_F(DirCacheFSTest, ATruncateFailsWhereTheDaemonLacksCapFsetid) {
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
   std::thread([&] {
     ASSERT_OK_AND_ASSIGN(syscalls::CapabilitySets sets, syscalls::capget());
-    sets.effective = testonly::Without(sets.effective, CAP_FSETID);
-    sets.permitted = testonly::Without(sets.permitted, CAP_FSETID);
+    sets.effective = Without(sets.effective, CAP_FSETID);
+    sets.permitted = Without(sets.permitted, CAP_FSETID);
     ASSERT_THAT(syscalls::capset(sets), IsOk());
     struct fuse_setattr_in in = {};
     in.valid = FATTR_SIZE;
@@ -12286,8 +12279,7 @@ TEST_F(DirCacheFSTest, ALinkWhoseValueGrowsWhileItIsReadLeavesXattrsUnknown) {
   // source's clone, in no mount table, shows from its own root,
   // fs/d_path.c:__prepend_path, Linux v6.18).
   std::string held;
-  absl::StatusOr<std::vector<std::string>> fds =
-      testonly::ListDirectory("/proc/self/fd");
+  absl::StatusOr<std::vector<std::string>> fds = ListDirectory("/proc/self/fd");
   ASSERT_THAT(fds, IsOk());
   for (const std::string &fd : *fds) {
     char link[PATH_MAX];
@@ -14283,7 +14275,7 @@ class SlopeRun : public DirCacheFSTest {
       }
       if (extra) extra(*this);
     }
-    const testonly::CostCounter::Counts &c = counter_.counts();
+    const CostCounter::Counts &c = counter_.counts();
     const Slope slope{.steps = c.steps,
                       .transactions = c.transactions,
                       .durable = c.durable_transactions,
@@ -15588,8 +15580,8 @@ std::span<const TransactionCase> TransactionRun::Cases() {
 // tools/weakens_lists.cc:TransactionEntry).
 absl::StatusOr<std::map<std::string, std::pair<int64_t, int64_t>, std::less<>>>
 ReadTransactionCounts() {
-  ASSIGN_OR_RETURN(std::string text, testonly::ReadFileToString(
-                                         "/test/data/transaction_counts.txt"));
+  ASSIGN_OR_RETURN(std::string text,
+                   ReadFileToString("/test/data/transaction_counts.txt"));
   constexpr size_t kWords = 3;  // the case and its two counts
   std::map<std::string, std::pair<int64_t, int64_t>, std::less<>> counts;
   for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {

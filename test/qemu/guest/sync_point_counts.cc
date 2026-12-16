@@ -23,7 +23,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // Expected counts: docs/plan/notes/sync-point-counts-2026-11-07.md, S1.4.
@@ -546,4 +546,4 @@ absl::Status EqualExactSyncCounts(const SyncCase &spec, const SyncCounts &a,
   }
   return absl::OkStatus();
 }
-}  // namespace dcfs::testonly
+}  // namespace dcfs

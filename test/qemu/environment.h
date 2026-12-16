@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // A process environment as a value: a test builds the one a child gets
 // (ProgramSetting::environment with replace_environment) instead of changing
@@ -47,6 +47,6 @@ class Environment {
   std::map<std::string, std::string, std::less<>> variables_;
 };
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_ENVIRONMENT_H_

@@ -26,11 +26,13 @@
 #include "dcfs/fd_raw.h"
 #include "dcfs/syscalls.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // Everything `fd` yields from its offset to the end of the file, or to the
-// peer's close for a socket.
-inline absl::StatusOr<std::string> ReadAll(const FileDescriptor &fd) {
+// peer's close for a socket. Not `ReadAll`: dcfs::ReadAll (dcfs/subprocess.h)
+// takes the same argument.
+inline absl::StatusOr<std::string> ReadAllFromBacking(
+    const FileDescriptor &fd) {
   // chosen: 4 KiB, one page on x86-64; the contents read do not depend on it.
   constexpr size_t kChunkBytes = 4096;
   std::string contents;
@@ -100,9 +102,7 @@ inline absl::StatusOr<int> LowestFreeDescriptor() {
 inline absl::StatusOr<std::string> ReadFileToString(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    backing::Openat(DirFd::Cwd(), path, O_RDONLY));
-  // Qualified: argument-dependent lookup would also find dcfs::ReadAll
-  // (dcfs/subprocess.h) in a test that includes both.
-  return testonly::ReadAll(fd);
+  return ReadAllFromBacking(fd);
 }
 
 // A new directory at `path` (mode 0700).
@@ -202,6 +202,6 @@ inline absl::StatusOr<std::string> MakeTempDirectory(std::string_view parent,
   return syscalls::mkdtemp(absl::StrCat(parent, "/", prefix, "XXXXXX"));
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_FILES_H_

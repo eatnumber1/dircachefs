@@ -8,7 +8,7 @@
 #include <cstring>
 #include <string>
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The hypervisor signature x86 CPUID leaf 0x40000000 returns in EBX, ECX and
 // EDX: "KVMKVMKVM" under KVM, "TCGTCGTCGTCG" under QEMU's TCG (QEMU's
@@ -28,6 +28,6 @@ inline std::string HypervisorSignature() {
   return {raw, std::find(raw, raw + sizeof(raw), '\0')};
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_HYPERVISOR_H_

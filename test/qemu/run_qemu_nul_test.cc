@@ -17,7 +17,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/run_qemu_fake.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using std::literals::string_view_literals::operator""sv;
@@ -84,4 +84,4 @@ TEST_F(RunQemuNulTest, AFailLineIsReadInALogWithANul) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

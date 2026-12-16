@@ -35,8 +35,6 @@ bool g_uname_fails = false;
 
 using ::absl_testing::IsOk;
 using ::testing::ElementsAre;
-using testonly::BackingCallNames;
-using testonly::BackingTest;
 
 // A sync point fsyncs the source's root after its syncfs unless the source is
 // a filesystem known to fail syncfs once stopped (an ext4 on Linux 6.13 or

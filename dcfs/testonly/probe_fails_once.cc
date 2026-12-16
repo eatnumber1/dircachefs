@@ -14,7 +14,7 @@
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The wrapped function (external linkage: the linker resolves this name).
 absl::StatusOr<std::optional<uint64_t>>
@@ -37,4 +37,4 @@ absl::StatusOr<std::optional<uint64_t>> WrapBackingNlink(Context &ctx,
   return RealBackingNlink(ctx, id);
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

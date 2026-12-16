@@ -18,21 +18,20 @@
 namespace {
 
 absl::StatusOr<std::string> CheckStreamAndMarkers(std::string_view bytes) {
-  absl::Status status = dcfs::testonly::CheckRecorderStream(bytes);
+  absl::Status status = dcfs::CheckRecorderStream(bytes);
   if (!status.ok()) return status;
-  status =
-      dcfs::testonly::CheckMarkers(bytes, dcfs::testonly::kFlightMarkerCpus,
-                                   dcfs::testonly::kFlightMarkersPerCpu);
+  status = dcfs::CheckMarkers(bytes, dcfs::kFlightMarkerCpus,
+                              dcfs::kFlightMarkersPerCpu);
   if (!status.ok()) return status;
   return absl::StrCat(
       "the stream (", bytes.size(), " bytes) is an answer and has all ",
-      dcfs::testonly::kFlightMarkersPerCpu, " markers of each CPU, in order");
+      dcfs::kFlightMarkersPerCpu, " markers of each CPU, in order");
 }
 
 }  // namespace
 
 int main(int argc, char **argv) {
   std::vector<std::string_view> args(argv, argv + argc);
-  return dcfs::testonly::RunFlightCheck("flight_recorder_markers_check", args,
-                                        CheckStreamAndMarkers);
+  return dcfs::RunFlightCheck("flight_recorder_markers_check", args,
+                              CheckStreamAndMarkers);
 }

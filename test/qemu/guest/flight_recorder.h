@@ -11,7 +11,7 @@
 
 #include "absl/strings/str_format.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The program (guest/init runs its start and stop; the kill test its flush).
 inline constexpr std::string_view kFlightRecorderProgram =
@@ -62,6 +62,6 @@ inline std::string FlightSchedSwitchFilter(pid_t self) {
       kFlightHungComm, self, self);
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_FLIGHT_RECORDER_H_

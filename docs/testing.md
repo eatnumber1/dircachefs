@@ -354,7 +354,7 @@ review, `docs/plan/phases/25-style-convergence.md:1881`) proposes replacing
 the wraps with injected syscall interfaces; it is not built.
 
 **Runtime invariant checks (step 26.2).** The testonly checking build and the
-forged-request harness install `testonly::InvariantChecker`
+forged-request harness install `InvariantChecker` (dcfs/testonly)
 (`dcfs/testonly/invariant_checker.{h,cc}`). It checks, at every backing
 syscall, that no transaction or cursor is open and that every inode with a
 mutation in flight has its dirty row; and, after every request for the rows it

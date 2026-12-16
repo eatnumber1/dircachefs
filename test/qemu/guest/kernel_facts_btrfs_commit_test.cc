@@ -122,9 +122,8 @@ class CommitEvents {
  public:
   absl::Status Open() {
     ASSIGN_OR_RETURN(
-        pipe_,
-        backing::Openat(DirFd::Cwd(), testonly::Path(kInstance, "trace_pipe"),
-                        O_RDONLY));
+        pipe_, backing::Openat(DirFd::Cwd(),
+                               TracefsPath(kInstance, "trace_pipe"), O_RDONLY));
     return absl::OkStatus();
   }
 
@@ -176,7 +175,7 @@ class BtrfsCommitFactsTest : public ::testing::Test {
 
   void TearDown() override {
     events_.Close();  // An open trace_pipe keeps the instance.
-    testonly::RemoveInstance(kInstance);
+    RemoveInstance(kInstance);
   }
 
   // Remounts with commit=`seconds`, commits what there is, and only then
@@ -190,12 +189,11 @@ class BtrfsCommitFactsTest : public ::testing::Test {
                                absl::StrCat("commit=", seconds).c_str()),
                 IsOk());
     ASSERT_THAT(backing::Ioctl(root_, BTRFS_IOC_SYNC), IsOk());
-    ASSERT_THAT(testonly::NewInstance(kInstance), IsOk());
+    ASSERT_THAT(NewInstance(kInstance), IsOk());
     ASSERT_THAT(
-        testonly::Write(
-            testonly::Path(kInstance,
-                           "events/btrfs/btrfs_transaction_commit/enable"),
-            "1"),
+        Write(TracefsPath(kInstance,
+                          "events/btrfs/btrfs_transaction_commit/enable"),
+              "1"),
         IsOk());
     ASSERT_THAT(events_.Open(), IsOk());
   }

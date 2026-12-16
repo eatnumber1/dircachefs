@@ -26,8 +26,6 @@
 #include "test/qemu/flight_channel_pattern.h"
 #include "test/qemu/test_environment_value.h"
 
-using ::dcfs::testonly::TestEnvironmentValue;
-
 namespace dcfs {
 namespace {
 
@@ -96,9 +94,7 @@ class FlightChannelCheckTest : public testing::Test {
   std::string check_;
 };
 
-std::string Pattern() {
-  return testonly::FlightPattern(testonly::kFlightPatternBytes);
-}
+std::string Pattern() { return FlightPattern(kFlightPatternBytes); }
 
 TEST_F(FlightChannelCheckTest, AcceptsExactlyThePattern) {
   WriteFile("flight.raw", Pattern());

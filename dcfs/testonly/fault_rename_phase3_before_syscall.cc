@@ -15,7 +15,7 @@
 #include "dcfs/context.h"
 #include "dcfs/metadata_cache.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 using cache::InodeId;
 using cache::Mutation;
@@ -58,4 +58,4 @@ absl::StatusOr<Mutation> WrapBeginRename(Context &ctx, InodeId parent,
   return mutation;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

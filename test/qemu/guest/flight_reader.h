@@ -16,7 +16,7 @@
 #include "dcfs/fd.h"
 #include "test/qemu/guest/tracefs.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 struct FlightDrainStats {
   uint64_t frames = 0;  // the frames written to out_fd
@@ -69,6 +69,6 @@ absl::Status WriteFlightSetupRecord(const Tracefs &tracefs,
 absl::Status WriteFlightStatsRecord(const Tracefs &tracefs,
                                     const FileDescriptor &out);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_FLIGHT_READER_H_

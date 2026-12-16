@@ -21,12 +21,11 @@ using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 
 TEST(FlightRecorderFailedTest, TheTestPassesThoughTheRecorderFailed) {
-  ASSERT_OK_AND_ASSIGN(
-      std::string failure,
-      testonly::ReadFileToString(testonly::kFlightRecorderFailureFile));
+  ASSERT_OK_AND_ASSIGN(std::string failure,
+                       ReadFileToString(kFlightRecorderFailureFile));
   EXPECT_THAT(failure,
               HasSubstr("flight_recorder: INTERNAL: failing on purpose"));
-  EXPECT_THAT(testonly::ReadFileToString(testonly::kFlightRecorderPidFile),
+  EXPECT_THAT(ReadFileToString(kFlightRecorderPidFile),
               StatusIs(absl::StatusCode::kNotFound));
 }
 

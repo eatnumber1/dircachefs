@@ -23,7 +23,7 @@
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 absl::Status ErrnoStatus(std::string_view what, int error) {
@@ -135,4 +135,4 @@ absl::StatusOr<SpawnResult> Spawn(std::string_view path,
   return result;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

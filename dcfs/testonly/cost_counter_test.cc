@@ -35,7 +35,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -106,7 +106,7 @@ TEST_F(CostCounterTest, AnOpenReaderKeepsOneCompleteEarlierText) {
   Request(counter, events::Op::kGetattr);
   Request(counter, events::Op::kLookup);
   ASSERT_NE(before, counter.Text());
-  EXPECT_THAT(ReadAll(reader), ::absl_testing::IsOkAndHolds(before));
+  EXPECT_THAT(ReadAllFromBacking(reader), ::absl_testing::IsOkAndHolds(before));
 }
 
 TEST_F(CostCounterTest, NoTemporaryFileIsLeftBehind) {
@@ -551,4 +551,4 @@ TEST_F(CostCounterTest, ACounterThatCanPublishWritesItsFileFromTheStart) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

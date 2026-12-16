@@ -43,13 +43,13 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
-using ::dcfs::testonly::DecodeFlightPage;
-using ::dcfs::testonly::FlightEvent;
-using ::dcfs::testonly::FlightPage;
-using ::dcfs::testonly::NewInstance;
-using ::dcfs::testonly::Path;
-using ::dcfs::testonly::RemoveInstance;
-using ::dcfs::testonly::Write;
+using ::dcfs::DecodeFlightPage;
+using ::dcfs::FlightEvent;
+using ::dcfs::FlightPage;
+using ::dcfs::NewInstance;
+using ::dcfs::RemoveInstance;
+using ::dcfs::TracefsPath;
+using ::dcfs::Write;
 using ::testing::Gt;
 
 // Chosen: 500 markers per CPU. The event and page header sizes are the ring
@@ -145,7 +145,7 @@ absl::Status WriteMarkers(int cpu, int count) {
 
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      backing::Openat(DirFd::Cwd(), Path("trace_marker"), O_WRONLY, 0));
+      backing::Openat(DirFd::Cwd(), TracefsPath("trace_marker"), O_WRONLY, 0));
 
   for (int i = 0; i < count; ++i) {
     std::string marker = absl::StrFormat("flight-cpu%d-%06d\n", cpu, i);
@@ -161,7 +161,8 @@ struct CpuDrainResult {
 
 absl::StatusOr<CpuDrainResult> DrainCpu(int cpu) {
   CpuDrainResult result;
-  std::string path = Path(absl::StrCat("per_cpu/cpu", cpu, "/trace_pipe_raw"));
+  std::string path =
+      TracefsPath(absl::StrCat("per_cpu/cpu", cpu, "/trace_pipe_raw"));
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
       backing::Openat(DirFd::Cwd(), path, O_RDONLY | O_NONBLOCK, 0));
@@ -191,9 +192,9 @@ TEST(FlightPagesTest, DecodesRealKernelPagesFromTracePipeRaw) {
   ASSERT_THAT(NewInstance(), IsOk());
   absl::Cleanup cleanup = [] { RemoveInstance(); };
 
-  ASSERT_THAT(Write(Path("trace_clock"), "counter"), IsOk());
-  ASSERT_THAT(Write(Path("options/overwrite"), "0"), IsOk());
-  ASSERT_THAT(Write(Path("tracing_on"), "1"), IsOk());
+  ASSERT_THAT(Write(TracefsPath("trace_clock"), "counter"), IsOk());
+  ASSERT_THAT(Write(TracefsPath("options/overwrite"), "0"), IsOk());
+  ASSERT_THAT(Write(TracefsPath("tracing_on"), "1"), IsOk());
 
   std::future<absl::Status> w0 = std::async(
       std::launch::async, [] { return WriteMarkers(0, kMarkersPerCpu); });
@@ -204,7 +205,7 @@ TEST(FlightPagesTest, DecodesRealKernelPagesFromTracePipeRaw) {
   ASSERT_THAT(s0, IsOk());
   ASSERT_THAT(s1, IsOk());
 
-  ASSERT_THAT(Write(Path("tracing_on"), "0"), IsOk());
+  ASSERT_THAT(Write(TracefsPath("tracing_on"), "0"), IsOk());
 
   ASSERT_OK_AND_ASSIGN(CpuDrainResult drain0, DrainCpu(0));
   ASSERT_OK_AND_ASSIGN(CpuDrainResult drain1, DrainCpu(1));
@@ -278,8 +279,8 @@ TEST(FlightPagesTest, DecodesRealKernelPagesFromTracePipeRaw) {
     size_t decoded_events =
         cpu == 0 ? drain0.data_events.size() : drain1.data_events.size();
     ASSERT_OK_AND_ASSIGN(std::string stats,
-                         testonly::ReadFileToString(
-                             Path(absl::StrCat("per_cpu/cpu", cpu, "/stats"))));
+                         ReadFileToString(TracefsPath(
+                             absl::StrCat("per_cpu/cpu", cpu, "/stats"))));
     ASSERT_OK_AND_ASSIGN(int64_t read_events, ParseStat(stats, "read events"));
     ASSERT_OK_AND_ASSIGN(int64_t dropped_events,
                          ParseStat(stats, "dropped events"));

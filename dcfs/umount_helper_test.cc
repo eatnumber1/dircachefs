@@ -240,7 +240,7 @@ absl::StatusOr<DaemonLock> Hold(std::string_view mountinfo,
 // The names in `dir` that start with "pending-": none once a start has
 // published its files or failed.
 std::vector<std::string> PendingIn(const std::string &dir) {
-  absl::StatusOr<std::vector<std::string>> names = testonly::ListDirectory(dir);
+  absl::StatusOr<std::vector<std::string>> names = ListDirectory(dir);
   EXPECT_THAT(names, IsOk());
   std::vector<std::string> pending;
   for (const std::string &name : names.value_or(std::vector<std::string>())) {
@@ -477,11 +477,11 @@ TEST(PrepareDaemonFilesTest, MakesItsLockFileAloneUnderANameOfItsOwn) {
                 testing::MatchesRegex("pending-[0-9a-f]{32}\\.lock"));
     std::string pending_lock = absl::StrCat(dir, "/", pending.lock_name);
     EXPECT_THAT(LockedAt(pending_lock), IsOkAndHolds(true));
-    EXPECT_THAT(testonly::ReadFileToString(pending_lock), IsOkAndHolds(""));
-    EXPECT_THAT(testonly::ListDirectory(dir),
+    EXPECT_THAT(ReadFileToString(pending_lock), IsOkAndHolds(""));
+    EXPECT_THAT(ListDirectory(dir),
                 IsOkAndHolds(testing::ElementsAre(pending.lock_name)));
   }
-  EXPECT_THAT(testonly::ListDirectory(dir), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(ListDirectory(dir), IsOkAndHolds(IsEmpty()));
 }
 
 // Pending files of another process (here named as a daemon of an earlier
@@ -650,7 +650,7 @@ TEST(RemoveDaemonFilesTest, RemovesTheLockFile) {
   absl::StatusOr<DaemonLock> lock = Hold(Info(89), dir);
   ASSERT_THAT(lock, IsOk());
   RemoveDaemonFiles(*lock);
-  EXPECT_THAT(testonly::ListDirectory(dir), IsOkAndHolds(IsEmpty()));
+  EXPECT_THAT(ListDirectory(dir), IsOkAndHolds(IsEmpty()));
   EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), LockFileIn(dir, *lock)),
               StatusIs(absl::StatusCode::kNotFound));
 }

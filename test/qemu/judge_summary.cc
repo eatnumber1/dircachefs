@@ -25,7 +25,7 @@
 #include "absl/types/span.h"
 #include "dcfs/testonly/files.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // The fields of a results line, in StateResult's order.
@@ -454,7 +454,7 @@ struct Files {
 bool ReadFiles(absl::Span<const std::string> paths, Files &files,
                std::ostream &err) {
   for (const std::string &path : paths) {
-    absl::StatusOr<std::string> text = testonly::ReadFileToString(path);
+    absl::StatusOr<std::string> text = ReadFileToString(path);
     if (!text.ok()) {
       err << "judge_summary: cannot read " << path << ": " << text.status()
           << "\n";
@@ -507,8 +507,7 @@ int RunFailuresWithEntries(const std::vector<std::string> &args,
     err << "judge_summary: the entry range is not two numbers\n";
     return 1;
   }
-  absl::StatusOr<std::string> listing =
-      testonly::ReadFileToString(args[kEntriesArg]);
+  absl::StatusOr<std::string> listing = ReadFileToString(args[kEntriesArg]);
   if (!listing.ok()) {
     err << "judge_summary: cannot read " << args[kEntriesArg] << ": "
         << listing.status() << "\n";
@@ -557,7 +556,7 @@ int RunJudgeSummary(const std::vector<std::string> &args, std::ostream &out,
   }
   Print(SummaryLines(summary), out);
   if (absl::Status written =
-          testonly::WriteStringToFile(args[1], ShellAssignments(summary));
+          WriteStringToFile(args[1], ShellAssignments(summary));
       !written.ok()) {
     err << "judge_summary: cannot write " << args[1] << ": " << written << "\n";
     return 1;
@@ -565,4 +564,4 @@ int RunJudgeSummary(const std::vector<std::string> &args, std::ostream &out,
   return 0;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

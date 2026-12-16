@@ -117,8 +117,7 @@ absl::StatusOr<Layout> NewLayout(std::string_view name) {
   l.db = absl::StrCat("/tmp/", name, "-cache/db");
   RETURN_IF_ERROR(Mkdir(l.src));
   RETURN_IF_ERROR(Mkdir(l.cached));
-  RETURN_IF_ERROR(
-      testonly::MakeDirectory(absl::StrCat("/tmp/", name, "-cache")));
+  RETURN_IF_ERROR(MakeDirectory(absl::StrCat("/tmp/", name, "-cache")));
   RETURN_IF_ERROR(Mkdir(absl::StrCat(l.src, "/d")));
   RETURN_IF_ERROR(WriteFile(absl::StrCat(l.src, "/f"), "data"));
   RETURN_IF_ERROR(WriteFile(absl::StrCat(l.src, "/d/x"), "x"));
@@ -140,8 +139,7 @@ absl::StatusOr<Layout> NewSubvolumeLayout(std::string_view name) {
   l.cached = absl::StrCat("/mnt/", name, ".cached");
   l.db = absl::StrCat("/tmp/", name, "-cache/db");
   RETURN_IF_ERROR(Mkdir(l.cached));
-  RETURN_IF_ERROR(
-      testonly::MakeDirectory(absl::StrCat("/tmp/", name, "-cache")));
+  RETURN_IF_ERROR(MakeDirectory(absl::StrCat("/tmp/", name, "-cache")));
   RETURN_IF_ERROR(Mkdir(absl::StrCat(l.src, "/d")));
   RETURN_IF_ERROR(WriteFile(absl::StrCat(l.src, "/f"), "data"));
   RETURN_IF_ERROR(WriteFile(absl::StrCat(l.src, "/d/x"), "x"));
@@ -200,15 +198,15 @@ absl::StatusOr<uint64_t> Counter(std::string_view text, std::string_view key) {
 absl::Status Barrier(const Layout &l) {
   uint64_t done = 0;
   // No file yet: the daemon has ended no request, so no STATFS.
-  if (absl::StatusOr<std::string> text = testonly::ReadFileToString(l.counters);
+  if (absl::StatusOr<std::string> text = ReadFileToString(l.counters);
       text.ok()) {
     done = Counter(*text, "ended.STATFS").value_or(0);
   }
   ASSIGN_OR_RETURN(FileDescriptor root, backing::Openat(DirFd::Cwd(), l.cached,
                                                         O_PATH | O_DIRECTORY));
   RETURN_IF_ERROR(backing::Fstatfs(root).status());
-  return testonly::RunCommand({std::string(kTestutil), "waitcount", l.counters,
-                               absl::StrCat("ended.STATFS>=", done + 1)});
+  return RunCommand({std::string(kTestutil), "waitcount", l.counters,
+                     absl::StrCat("ended.STATFS>=", done + 1)});
 }
 
 // What the daemon did, by counter: "request.<OP>" (but the barrier's
@@ -220,7 +218,7 @@ constexpr std::string_view kBackingCalls = "backing_calls";
 // The daemon's costs so far, after a barrier.
 absl::StatusOr<Costs> CostCounts(const Layout &l) {
   RETURN_IF_ERROR(Barrier(l));
-  ASSIGN_OR_RETURN(std::string text, testonly::ReadFileToString(l.counters));
+  ASSIGN_OR_RETURN(std::string text, ReadFileToString(l.counters));
   Costs counts;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     std::pair<std::string_view, std::string_view> kv =
@@ -273,7 +271,7 @@ absl::StatusOr<Costs> CostsOf(const Layout &l,
 }
 
 absl::Status ExpectContents(std::string_view path, std::string_view want) {
-  ASSIGN_OR_RETURN(std::string got, testonly::ReadFileToString(path));
+  ASSIGN_OR_RETURN(std::string got, ReadFileToString(path));
   if (got != want) {
     return absl::DataLossError(
         absl::StrCat(path, " holds '", got, "', not '", want, "'"));
@@ -289,8 +287,7 @@ absl::Status ExpectGone(std::string_view path) {
 }
 
 absl::Status ExpectListed(std::string_view dir, std::string_view name) {
-  ASSIGN_OR_RETURN(std::vector<std::string> names,
-                   testonly::ListDirectory(dir));
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(dir));
   if (!absl::c_linear_search(names, name)) {
     return absl::NotFoundError(absl::StrCat(name, " is not listed in ", dir,
                                             ": ", absl::StrJoin(names, " ")));
@@ -327,8 +324,7 @@ absl::Status Walk(const std::string &root) {
   while (!to_visit.empty()) {
     std::string dir = std::move(to_visit.back());
     to_visit.pop_back();
-    ASSIGN_OR_RETURN(std::vector<std::string> names,
-                     testonly::ListDirectory(dir));
+    ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(dir));
     for (const std::string &name : names) {
       std::string child = absl::StrCat(dir, "/", name);
       ASSIGN_OR_RETURN(struct stat st, backing::Fstatat(DirFd::Cwd(), child,
@@ -366,7 +362,7 @@ void ExpectCoveredServed(const Layout &l) {
   }
   ASSERT_THAT(ExpectListed(l.Below(), l.VdcFile()), IsOk())
       << "vdc is not mounted below SOURCE";
-  EXPECT_THAT(testonly::ListDirectory(l.BindTarget()),
+  EXPECT_THAT(ListDirectory(l.BindTarget()),
               IsOkAndHolds(ElementsAre(kCoveredFile)));
   EXPECT_THAT(ExpectContents(absl::StrCat(l.BindTarget(), "/", kCoveredFile),
                              kCoveredContents),
@@ -428,7 +424,7 @@ void RunPass(Layout &l, Submount submount) {
     EXPECT_THAT(log, HasSubstr("recovery: the last run ended cleanly"));
   }
   if (submount == Submount::kMountedOverCachedName) {
-    ASSERT_THAT(testonly::ListDirectory(l.BindTarget()),
+    ASSERT_THAT(ListDirectory(l.BindTarget()),
                 IsOkAndHolds(ElementsAre(kCoveredFile)));
     ASSERT_THAT(MountSubmount(l), IsOk());
   }
@@ -475,10 +471,10 @@ void RunPass(Layout &l, Submount submount) {
     // Only the listing's refusal to cache the subvolume, never one of
     // something asked of its stub.
     EXPECT_THAT(
-        testonly::ErrorLines(log),
+        ErrorLines(log),
         Each(HasSubstr(absl::StrCat("refusing to cache ", l.sub, " "))));
   } else {
-    EXPECT_THAT(testonly::ErrorLines(log), IsEmpty());
+    EXPECT_THAT(ErrorLines(log), IsEmpty());
   }
   if (submount == Submount::kMountedOverCachedName) {
     ASSERT_THAT(backing::Umount2(l.Below(), 0), IsOk());

@@ -116,11 +116,6 @@ using ::testing::HasSubstr;
 using ::testing::Ne;
 using ::testing::Not;
 using ::testing::Optional;
-using testonly::BackingCallNames;
-using testonly::BackingTest;
-using testonly::SetUserXattr;
-using testonly::StatPath;
-using testonly::WriteFile;
 
 MATCHER_P(IsLookup, kind, "") { return arg.kind == kind; }
 
@@ -250,7 +245,7 @@ TEST_F(BackingTest, RepopulationTracksChangesOnDisk) {
   ASSERT_THAT(cache::SetNegative(ctx_, kRootInode, "ghost"), IsOk());
 
   ASSERT_THAT(Unlinkat(DirFd::Cwd(), Path("fifo"), 0), IsOk());
-  WriteFile(Path("new"), "new");
+  WriteFixtureFile(Path("new"), "new");
   ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
 
   // Gone from the listing, which is complete: absent.
@@ -633,7 +628,7 @@ TEST_F(BackingTest, FsyncDirFdReportsTheFsyncsFailure) {
 TEST_F(BackingTest, RefreshAttrsFromFdMarksValid) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_THAT(cache::MarkAttrsUnknown(ctx_, file), IsOk());
-  WriteFile(Path("file"), "longer contents");
+  WriteFixtureFile(Path("file"), "longer contents");
   ASSERT_OK_AND_ASSIGN(FileDescriptor owned,
                        Openat(DirFd::Cwd(), Path("file"), O_RDONLY));
 
@@ -649,7 +644,7 @@ TEST_F(BackingTest, AttrsOfAFileOpenForWriteStayUnknown) {
   ctx_.open_for_write = &open_for_write;
   ASSERT_OK_AND_ASSIGN(FileDescriptor owned,
                        Openat(DirFd::Cwd(), Path("file"), O_RDONLY));
-  WriteFile(Path("file"), "longer contents");
+  WriteFixtureFile(Path("file"), "longer contents");
 
   // Every way of recording fresh attributes stores them (so they can be
   // served) but leaves them unknown while the file is open for writing.
@@ -769,7 +764,7 @@ TEST_F(BackingTest, OpenNodeDetectsANewFileInADirectory) {
               IsOkAndHolds(IsLookup(LookupResult::Kind::kNegative)));
   ASSERT_THAT(cache::IsDirComplete(ctx_, dir), IsOkAndHolds(true));
   WaitForNextTimestamp();
-  WriteFile(Path("dir/newfile"), "new");
+  WriteFixtureFile(Path("dir/newfile"), "new");
   {
     OutOfBandLog log(1);
     ASSERT_THAT(OpenNode(ctx_, dir, O_RDONLY | O_DIRECTORY), IsOk());
@@ -892,7 +887,7 @@ TEST_F(BackingTest, ListingReconcilesARowWithAnUnknownBirthTime) {
               IsOk());
   ASSERT_THAT(cache::SetNegative(ctx_, dir, "gone"), IsOk());
   WaitForNextTimestamp();
-  WriteFile(Path("dir/appeared"), "x");
+  WriteFixtureFile(Path("dir/appeared"), "x");
   ASSERT_THAT(PopulateDirectory(ctx_, kRootInode), IsOk());
   // The reconcile forgot the negative dentry and marked `dir` incomplete,
   // so the name reads unknown; today it is still cached absent.
@@ -1341,7 +1336,7 @@ TEST_F(StoppedExt4Test, ASyncPointKeepsTheDirtySetAndTheRunEndsUnclean) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   ASSERT_THAT(StartRun(ctx_, "boot-1"), IsOk());
   ASSERT_THAT(cache::BeginAttrChange(ctx_, file), IsOk());
-  WriteFile(Path("file"), "changed");  // In the page cache only.
+  WriteFixtureFile(Path("file"), "changed");  // In the page cache only.
   ASSERT_NO_FATAL_FAILURE(Stop());
 
   EXPECT_THAT(SyncBacking(ctx_), Not(IsOk()));
@@ -1376,12 +1371,12 @@ absl::StatusOr<Place> Here() {
 // mount: its own file and not the mount's, on the source's filesystem.
 TEST_F(BackingTest, TheCloneServesTheDirectoryAMountBelowCovers) {
   ASSERT_THAT(Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
-  WriteFile(Path("mp/covered"), "covered");
+  WriteFixtureFile(Path("mp/covered"), "covered");
   ASSERT_THAT(Mount("tmpfs", Path("mp"), "tmpfs", 0, nullptr), IsOk());
   absl::Cleanup unmount = [this] {
     EXPECT_THAT(Umount2(Path("mp"), 0), IsOk());
   };
-  WriteFile(Path("mp/on_tmpfs"), "on tmpfs");
+  WriteFixtureFile(Path("mp/on_tmpfs"), "on tmpfs");
   ASSERT_OK_AND_ASSIGN(FileDescriptor source,
                        Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
 
@@ -1469,11 +1464,11 @@ TEST_F(BackingTest, ACloneOfAnIdmappedBindOverTheSourceIsAccepted) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor source,
                        Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(FileDescriptor userns,
-                       testonly::UserNamespaceMappingRootTo(kRootOutside));
+                       UserNamespaceMappingRootTo(kRootOutside));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor bind,
       syscalls::open_tree(DirFd::Cwd(), source_, OPEN_TREE_CLONE));
-  ASSERT_THAT(testonly::IdmapDetachedMount(bind, userns), IsOk());
+  ASSERT_THAT(IdmapDetachedMount(bind, userns), IsOk());
   ASSERT_THAT(syscalls::move_mount(bind, "", DirFd::Cwd(), source_,
                                    MOVE_MOUNT_F_EMPTY_PATH),
               IsOk());
@@ -1687,7 +1682,7 @@ TEST(BackingCredentialsTest, SetgroupsIsPerThread) {
     std::string status_path =
         "/proc/self/task/" + std::to_string(syscalls::getpid()) + "/status";
     ASSERT_OK_AND_ASSIGN(std::string status_text,
-                         testonly::ReadFileToString(status_path));
+                         ReadFileToString(status_path));
     for (std::string_view line : absl::StrSplit(status_text, '\n')) {
       if (!absl::ConsumePrefix(&line, "Groups:")) continue;
       for (std::string_view word :
@@ -1714,7 +1709,7 @@ class NameLimitTest : public BackingTest {
   void SetUp() override {
     g_fake_namelen = 16;
     ASSERT_NO_FATAL_FAILURE(BackingTest::SetUp());
-    WriteFile(Path(std::string(17, 'e')), "long");
+    WriteFixtureFile(Path(std::string(17, 'e')), "long");
   }
   void TearDown() override {
     BackingTest::TearDown();
@@ -1915,7 +1910,7 @@ TEST(ProcDirTest, OpenRefusesAProcOfAnAncestorPidNamespaceAtTheSamePid) {
   EXPECT_THAT(
       WaitStatusOfChild([] {
         absl::StatusOr<std::string> max_text =
-            testonly::ReadFileToString("/proc/sys/kernel/pid_max");
+            ReadFileToString("/proc/sys/kernel/pid_max");
         pid_t max = 0;
         if (!max_text.ok() ||
             !absl::SimpleAtoi(absl::StripAsciiWhitespace(*max_text), &max) ||

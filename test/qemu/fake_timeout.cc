@@ -13,8 +13,8 @@
 #include "test/qemu/environment_of_this_process.h"
 
 int main() {
-  absl::StatusOr<dcfs::testonly::Environment> environment =
-      dcfs::testonly::EnvironmentOfThisProcess();
+  absl::StatusOr<dcfs::Environment> environment =
+      dcfs::EnvironmentOfThisProcess();
   if (!environment.ok()) return 1;
   std::optional<std::string> status = environment->Get("FAKE_TIMEOUT_STATUS");
   int code = 0;

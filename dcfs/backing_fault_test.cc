@@ -431,7 +431,7 @@ TEST_F(BackingFaultTest, ASymlinkTargetLongerThanTheOldCapIsReadWhole) {
       FileDescriptor link,
       backing::Openat(tmpdir_fd_, "long_link", O_PATH | O_NOFOLLOW));
   FaultState &st = GetFaultState();
-  st.fake_link_fd = testonly::DescriptorNumber(link);
+  st.fake_link_fd = DescriptorNumber(link);
   st.fake_target = target;
   st.fake_statx_size = target.size();
 
@@ -447,7 +447,7 @@ TEST_F(BackingFaultTest, ASymlinkTargetThatFillsTheBufferIsReportedChanged) {
       FileDescriptor link,
       backing::Openat(tmpdir_fd_, "full_link", O_PATH | O_NOFOLLOW));
   FaultState &st = GetFaultState();
-  st.fake_link_fd = testonly::DescriptorNumber(link);
+  st.fake_link_fd = DescriptorNumber(link);
   st.fake_target = "abcdefgh";
 
   absl::StatusOr<std::string> target = backing::ReadSymlinkFd(link);
@@ -462,7 +462,7 @@ TEST_F(BackingFaultTest, ASizeZeroLinkThatFillsTheBufferSaysItDoesNotFit) {
       FileDescriptor link,
       backing::Openat(tmpdir_fd_, "zero_link", O_PATH | O_NOFOLLOW));
   FaultState &st = GetFaultState();
-  st.fake_link_fd = testonly::DescriptorNumber(link);
+  st.fake_link_fd = DescriptorNumber(link);
   st.fake_target = std::string(PATH_MAX, 'a');
   st.fake_statx_size = 0;
 
@@ -618,12 +618,12 @@ TEST_F(BackingFaultTest, ACapabilityTheDaemonLacksIsNotRaisedForTheCaller) {
     absl::StatusOr<syscalls::CapabilitySets> have = syscalls::capget();
     EXPECT_THAT(have, IsOk());
     if (have.ok()) {
-      EXPECT_THAT(syscalls::capset({.effective = testonly::Without(
-                                        have->effective, CAP_LINUX_IMMUTABLE),
-                                    .permitted = testonly::Without(
-                                        have->permitted, CAP_LINUX_IMMUTABLE),
-                                    .inheritable = have->inheritable}),
-                  IsOk());
+      EXPECT_THAT(
+          syscalls::capset(
+              {.effective = Without(have->effective, CAP_LINUX_IMMUTABLE),
+               .permitted = Without(have->permitted, CAP_LINUX_IMMUTABLE),
+               .inheritable = have->inheritable}),
+          IsOk());
     }
     EXPECT_THAT(backing::SetAttrFd(caller, file_fd_, /*attr=*/{},
                                    /*to_set=*/0),
@@ -841,7 +841,7 @@ class BackingBtimeFaultTest : public BackingFaultTest {
   void TearDown() override {
     ctx_.events = &NoProtocolEvents();
     BackingFaultTest::TearDown();
-    if (!source_.empty()) testonly::RemoveAll(source_);
+    if (!source_.empty()) RemoveAll(source_);
   }
 
   // TEST_TMPDIR, from the base fixture's descriptor: no getenv here (the
@@ -892,7 +892,7 @@ class BackingBtimeFaultTest : public BackingFaultTest {
   // The identity lines of nodeid `id` written so far.
   std::vector<std::string> IdentLines(InodeId id) {
     std::vector<std::string> lines;
-    absl::StatusOr<std::string> contents = testonly::ReadFileToString(path_);
+    absl::StatusOr<std::string> contents = ReadFileToString(path_);
     EXPECT_THAT(contents, IsOk());
     for (std::string_view line :
          absl::StrSplit(contents.value_or(""), '\n', absl::SkipEmpty())) {
@@ -913,7 +913,7 @@ class BackingBtimeFaultTest : public BackingFaultTest {
   // declared before recorder_, which writes to it.
   std::string path_;
   FileDescriptor fd_;
-  std::unique_ptr<testonly::TraceRecorder> recorder_;
+  std::unique_ptr<TraceRecorder> recorder_;
 };
 
 // Birth-time design note T2 (C1b): a lookup whose probe statx is poisoned
@@ -1040,7 +1040,7 @@ TEST_F(BackingBtimeFaultTest, IdentityResolvedTellsAnEpochZeroRowFromAnother) {
   ASSERT_OK_AND_ASSIGN(
       fd_,
       backing::Openat(DirFd::Cwd(), path_, O_WRONLY | O_CREAT | O_TRUNC, 0600));
-  recorder_ = std::make_unique<testonly::TraceRecorder>(
+  recorder_ = std::make_unique<TraceRecorder>(
       fd_, "test", /*files=*/false, /*lifetimes=*/false, /*identities=*/true);
   ctx_.events = recorder_.get();
   recorder_->BeginAll(ctx_);

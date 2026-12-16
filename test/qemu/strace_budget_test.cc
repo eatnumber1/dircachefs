@@ -20,12 +20,12 @@
 #include "test/qemu/spawn.h"
 #include "test/qemu/test_environment_value.h"
 
-using ::dcfs::testonly::TestEnvironmentValue;
+using ::dcfs::TestEnvironmentValue;
 
 namespace {
 
-using ::dcfs::testonly::Spawn;
-using ::dcfs::testonly::SpawnResult;
+using ::dcfs::Spawn;
+using ::dcfs::SpawnResult;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 

@@ -31,14 +31,13 @@ constexpr size_t kEventIdxBit = 29;
 constexpr char kDevices[] = "/sys/bus/virtio/devices";
 
 TEST(VirtioEventIdxTest, NoDeviceNegotiatedIt) {
-  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names,
-                       testonly::ListDirectory(kDevices));
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> names, ListDirectory(kDevices));
   // The test's virtio-blk disk and its SCSI controller, at least.
   ASSERT_THAT(names, SizeIs(Ge(2))) << testing::PrintToString(names);
   for (const std::string &name : names) {
-    ASSERT_OK_AND_ASSIGN(std::string features,
-                         testonly::ReadFileToString(
-                             absl::StrCat(kDevices, "/", name, "/features")));
+    ASSERT_OK_AND_ASSIGN(
+        std::string features,
+        ReadFileToString(absl::StrCat(kDevices, "/", name, "/features")));
     ASSERT_THAT(features, SizeIs(Gt(kEventIdxBit))) << name;
     EXPECT_THAT(features[kEventIdxBit], Eq('0')) << name << ": " << features;
   }

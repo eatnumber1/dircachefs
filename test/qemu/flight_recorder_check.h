@@ -9,7 +9,7 @@
 
 #include "absl/status/status.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // Ok when the stream has a setup record with a uname and a cpus count, a stats
 // record with every counter of each of the setup's CPUs, is not cut, holds at
@@ -42,6 +42,6 @@ absl::Status CheckKilledStream(std::string_view bytes, std::string_view comm);
 // must have sent nothing.
 absl::Status CheckNoRecorderStream(std::string_view bytes);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_FLIGHT_RECORDER_CHECK_H_

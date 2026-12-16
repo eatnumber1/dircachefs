@@ -35,7 +35,7 @@
 #include "dcfs/status.h"
 #include "fuse_lowlevel.h"  // FUSE_SET_ATTR_*
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using events::Ino;
@@ -2197,4 +2197,4 @@ void TraceRecorder::IdentityResolved(Context &ctx, Ino id,
                           same_btime))));
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

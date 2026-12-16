@@ -63,7 +63,7 @@ constexpr std::string_view kMnt = "/mnt";
 // The names in /run/dcfs.
 std::vector<std::string> LockDirNames() {
   absl::StatusOr<std::vector<std::string>> names =
-      testonly::ListDirectory(kDaemonLockDir);
+      ListDirectory(kDaemonLockDir);
   return names.value_or(std::vector<std::string>());
 }
 
@@ -134,7 +134,7 @@ class HeldStart {
     if ((wait[0].revents & POLLIN) == 0) {
       return absl::FailedPreconditionError(absl::StrCat(
           "the mount wrapper ended before the daemon stopped at a rename: ",
-          testonly::ReadFileToString(wrapper_out_).value_or("")));
+          ReadFileToString(wrapper_out_).value_or("")));
     }
     char reported = 0;
     RETURN_IF_ERROR(backing::Read(event_, &reported, 1).status());
@@ -161,7 +161,7 @@ class HeldStart {
     if (wait_status != 0) {
       return absl::InternalError("the wrapper's child failed");
     }
-    return testonly::ReadFileToString(wrapper_out_);
+    return ReadFileToString(wrapper_out_);
   }
 
  private:

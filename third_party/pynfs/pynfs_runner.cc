@@ -203,7 +203,7 @@ constexpr std::string_view kDaemonLogs[] = {"dcfs.log", "mountd.log",
 void DumpDaemonLogs() {
   for (std::string_view name : kDaemonLogs) {
     std::string path = absl::StrCat(kWork, "/", name);
-    absl::StatusOr<std::string> text = testonly::ReadFileToString(path);
+    absl::StatusOr<std::string> text = ReadFileToString(path);
     // Setup failed before that daemon started.
     if (absl::IsNotFound(text.status())) continue;
     Log(absl::StrCat("--- ", path, " ---"));
@@ -222,7 +222,7 @@ absl::Status ExitedZero(std::string_view what, int wait_status) {
     return absl::OkStatus();
   }
   return InternalErrorBuilder()
-         << what << " " << testonly::DescribeWaitStatus(wait_status);
+         << what << " " << DescribeWaitStatus(wait_status);
 }
 
 // The Debian tools, each found through the guest's PATH and not by one
@@ -371,7 +371,7 @@ absl::StatusOr<int> Daemon::SignalAndReap() {
   RETURN_IF_ERROR(syscalls::poll(pidfd_, POLLIN, -1).status()) << name_;
   int wait_status = 0;
   RETURN_IF_ERROR(syscalls::waitpid(pid_, &wait_status, 0).status()) << name_;
-  Log(absl::StrCat(name_, " ", testonly::DescribeWaitStatus(wait_status)));
+  Log(absl::StrCat(name_, " ", DescribeWaitStatus(wait_status)));
   return wait_status;
 }
 
@@ -386,7 +386,7 @@ absl::Status Daemon::StopExpectingCleanExit() {
   if (ended == pid_) {
     return InternalErrorBuilder()
            << name_ << " had already ended before it was stopped: "
-           << testonly::DescribeWaitStatus(early_status);
+           << DescribeWaitStatus(early_status);
   }
   ASSIGN_OR_RETURN(int wait_status, SignalAndReap());
   return ExitedZero(absl::StrCat(name_, " on SIGTERM"), wait_status);
@@ -396,8 +396,7 @@ absl::Status Daemon::StopExpectingCleanExit() {
 // present, a mount of that device. Each line starts "<device> <mount point> ".
 absl::StatusOr<bool> Mounted(std::string_view mnt,
                              std::optional<std::string_view> device) {
-  ASSIGN_OR_RETURN(std::string mounts,
-                   testonly::ReadFileToString("/proc/mounts"));
+  ASSIGN_OR_RETURN(std::string mounts, ReadFileToString("/proc/mounts"));
   for (std::string_view line :
        absl::StrSplit(mounts, '\n', absl::SkipEmpty())) {
     std::pair<std::string_view, std::string_view> fields =
@@ -415,8 +414,7 @@ absl::StatusOr<bool> Mounted(std::string_view mnt,
 // kernel command line splits on spaces): the way a run of this target asks
 // for a subset without touching the BUILD file. Empty when absent.
 absl::StatusOr<std::vector<std::string>> CmdlineCodes() {
-  ASSIGN_OR_RETURN(std::string cmdline,
-                   testonly::ReadFileToString("/proc/cmdline"));
+  ASSIGN_OR_RETURN(std::string cmdline, ReadFileToString("/proc/cmdline"));
   for (std::string_view word :
        absl::StrSplit(cmdline, ' ', absl::SkipEmpty())) {
     if (absl::ConsumePrefix(&word, "dcfs_pynfs_codes=")) {
@@ -548,10 +546,9 @@ absl::StatusOr<std::vector<SuiteRequest>> SplitRequest(
 absl::Status MountBacking(const Tools &tools) {
   RETURN_IF_ERROR(syscalls::mkdir(kSrc, 0755));
   Log(absl::StrCat("mounting the backing (", kBackingDev, ", ext4) at ", kSrc));
-  RETURN_IF_ERROR(testonly::RunCommand({tools.mount, kBackingDev, kSrc}));
+  RETURN_IF_ERROR(RunCommand({tools.mount, kBackingDev, kSrc}));
   absl::Cleanup unmount = [&tools] {
-    LogCleanup("unmounting the backing",
-               testonly::RunCommand({tools.umount, kSrc}));
+    LogCleanup("unmounting the backing", RunCommand({tools.umount, kSrc}));
   };
   ASSIGN_OR_RETURN(bool mounted, Mounted(kSrc, kBackingDev));
   if (!mounted) {
@@ -574,7 +571,7 @@ absl::Status StopDcfs(const Tools &tools, Daemon &dcfs, DcfsStop how) {
   absl::StatusOr<bool> mounted = Mounted(kMnt, std::nullopt);
   absl::Status unmounted;
   if (!mounted.ok() || *mounted) {
-    unmounted = testonly::RunCommand({tools.umount, "-f", kMnt});
+    unmounted = RunCommand({tools.umount, "-f", kMnt});
   }
   RETURN_IF_ERROR(stopped);
   RETURN_IF_ERROR(mounted.status());
@@ -585,9 +582,9 @@ absl::Status StopDcfs(const Tools &tools, Daemon &dcfs, DcfsStop how) {
 // with the daemons' logs (RunnerMain). Read once dcfs has stopped, when its
 // log is complete.
 absl::Status CheckDcfsLog() {
-  ASSIGN_OR_RETURN(std::string log, testonly::ReadFileToString(
-                                        absl::StrCat(kWork, "/dcfs.log")));
-  std::vector<std::string> errors = testonly::ErrorLines(log);
+  ASSIGN_OR_RETURN(std::string log,
+                   ReadFileToString(absl::StrCat(kWork, "/dcfs.log")));
+  std::vector<std::string> errors = ErrorLines(log);
   if (errors.empty()) return absl::OkStatus();
   return InternalErrorBuilder()
          << "dcfs logged " << errors.size()
@@ -610,7 +607,7 @@ absl::StatusOr<Daemon> StartDcfs(const Tools &tools) {
   absl::Cleanup stop = [&tools, &dcfs] {
     LogCleanup("stopping dcfs", StopDcfs(tools, dcfs, DcfsStop::kLenient));
   };
-  RETURN_IF_ERROR(testonly::RunCommand(
+  RETURN_IF_ERROR(RunCommand(
       {kTestutil, "waitmount", kMnt, "present", absl::StrCat(dcfs.pid())}))
       << "dcfs did not mount " << kMnt;
   std::move(stop).Cancel();
@@ -625,18 +622,15 @@ struct NfsServer {
 };
 
 absl::StatusOr<NfsServer> StartKnfsd(const Tools &tools) {
-  RETURN_IF_ERROR(
-      testonly::RunCommand({tools.mount, "-t", "nfsd", "nfsd", kNfsdFs}));
+  RETURN_IF_ERROR(RunCommand({tools.mount, "-t", "nfsd", "nfsd", kNfsdFs}));
   absl::Cleanup unmount_nfsd = [&tools] {
-    LogCleanup("unmounting nfsd",
-               testonly::RunCommand({tools.umount, kNfsdFs}));
+    LogCleanup("unmounting nfsd", RunCommand({tools.umount, kNfsdFs}));
   };
   RETURN_IF_ERROR(syscalls::mkdir(kRpcPipefs, 0755));
-  RETURN_IF_ERROR(testonly::RunCommand(
-      {tools.mount, "-t", "rpc_pipefs", "sunrpc", kRpcPipefs}));
+  RETURN_IF_ERROR(
+      RunCommand({tools.mount, "-t", "rpc_pipefs", "sunrpc", kRpcPipefs}));
   absl::Cleanup unmount_rpc = [&tools] {
-    LogCleanup("unmounting rpc_pipefs",
-               testonly::RunCommand({tools.umount, kRpcPipefs}));
+    LogCleanup("unmounting rpc_pipefs", RunCommand({tools.umount, kRpcPipefs}));
   };
   ASSIGN_OR_RETURN(Daemon rpcbind,
                    Daemon::Start({tools.rpcbind, "-f"},
@@ -657,9 +651,9 @@ absl::StatusOr<NfsServer> StartKnfsd(const Tools &tools) {
   // after earlier threads started. Arm cleanup before the call; the full
   // source chain is in docs/plan/notes/F1131/nfsd-startup.md.
   absl::Cleanup stop_threads = [&tools] {
-    LogCleanup("stopping knfsd", testonly::RunCommand({tools.nfsd, "0"}));
+    LogCleanup("stopping knfsd", RunCommand({tools.nfsd, "0"}));
   };
-  RETURN_IF_ERROR(testonly::RunCommand(NfsdCommand(tools)));
+  RETURN_IF_ERROR(RunCommand(NfsdCommand(tools)));
   ASSIGN_OR_RETURN(Daemon mountd,
                    Daemon::Start({tools.mountd, "--no-nfs-version", "3",
                                   "--nfs-version", "4", "--foreground"},
@@ -684,23 +678,22 @@ absl::Status GenerateXdr(const Tools &tools) {
 
 absl::Status Export(const Tools &tools, std::string_view path) {
   Log(absl::StrCat("exporting ", path));
-  RETURN_IF_ERROR(testonly::RunCommand(
+  RETURN_IF_ERROR(RunCommand(
       {tools.exportfs, "-o", kExportOpts, absl::StrCat("127.0.0.1:", path)}));
   absl::Cleanup unexport = [&tools, path] {
-    LogCleanup("removing export",
-               testonly::RunCommand(
-                   {tools.exportfs, "-u", absl::StrCat("127.0.0.1:", path)}));
+    LogCleanup(
+        "removing export",
+        RunCommand({tools.exportfs, "-u", absl::StrCat("127.0.0.1:", path)}));
   };
   // nfs.sh's flush after touching an export: makes nfsd re-resolve the
   // export path fresh instead of at its own leisure.
-  RETURN_IF_ERROR(testonly::RunCommand({tools.exportfs, "-f"}));
+  RETURN_IF_ERROR(RunCommand({tools.exportfs, "-f"}));
   std::move(unexport).Cancel();
   return absl::OkStatus();
 }
 
 absl::Status Unexport(const Tools &tools, std::string_view path) {
-  return testonly::RunCommand(
-      {tools.exportfs, "-u", absl::StrCat("127.0.0.1:", path)});
+  return RunCommand({tools.exportfs, "-u", absl::StrCat("127.0.0.1:", path)});
 }
 
 // nfs.sh's grace wait, as an event: a fresh nfsd answers every state-
@@ -715,12 +708,11 @@ absl::Status Unexport(const Tools &tools, std::string_view path) {
 absl::Status WaitOutGrace(const Tools &tools) {
   RETURN_IF_ERROR(syscalls::mkdir(kProbe, 0755));
   Log("waiting out the grace period (probe mount)");
-  RETURN_IF_ERROR(
-      testonly::RunCommand({tools.mount, "-t", "nfs4", "-o", "vers=4.0,nolock",
-                            "127.0.0.1:/", kProbe}))
+  RETURN_IF_ERROR(RunCommand({tools.mount, "-t", "nfs4", "-o",
+                              "vers=4.0,nolock", "127.0.0.1:/", kProbe}))
       << "the probe mount; nfsd's export or the grace wait failed";
   absl::Cleanup unmount = [&tools] {
-    absl::Status unmounted = testonly::RunCommand({tools.umount, kProbe});
+    absl::Status unmounted = RunCommand({tools.umount, kProbe});
     if (!unmounted.ok()) Log(absl::StrCat("unmounting the probe: ", unmounted));
   };
   RETURN_IF_ERROR(syscalls::mkdir(kProbeDir, 0755))
@@ -728,7 +720,7 @@ absl::Status WaitOutGrace(const Tools &tools) {
          "writes";
   RETURN_IF_ERROR(syscalls::rmdir(kProbeDir));
   std::move(unmount).Cancel();
-  return testonly::RunCommand({tools.umount, kProbe});
+  return RunCommand({tools.umount, kProbe});
 }
 
 // What one export gave: the outcomes of the suites that produced results,
@@ -961,13 +953,13 @@ Tally Compare(const std::vector<PynfsBaselineEntry> &baseline,
 
 // Attempt every release even when an earlier one fails.
 absl::Status StopKnfsd(const Tools &tools, NfsServer &server) {
-  absl::Status unexported = testonly::RunCommand({tools.exportfs, "-ua"});
-  absl::Status stopped_threads = testonly::RunCommand({tools.nfsd, "0"});
+  absl::Status unexported = RunCommand({tools.exportfs, "-ua"});
+  absl::Status stopped_threads = RunCommand({tools.nfsd, "0"});
   absl::Status stopped_mountd = server.mountd.Stop();
   absl::Status stopped_idmapd = server.idmapd.Stop();
   absl::Status stopped_rpcbind = server.rpcbind.Stop();
-  absl::Status unmounted_rpc = testonly::RunCommand({tools.umount, kRpcPipefs});
-  absl::Status unmounted_nfsd = testonly::RunCommand({tools.umount, kNfsdFs});
+  absl::Status unmounted_rpc = RunCommand({tools.umount, kRpcPipefs});
+  absl::Status unmounted_nfsd = RunCommand({tools.umount, kNfsdFs});
   RETURN_IF_ERROR(unexported);
   RETURN_IF_ERROR(stopped_threads);
   RETURN_IF_ERROR(stopped_mountd);
@@ -994,8 +986,7 @@ absl::StatusOr<bool> RunDifferentialTest(const Tools &tools,
 
   RETURN_IF_ERROR(MountBacking(tools));
   absl::Cleanup unmount_backing = [&tools] {
-    LogCleanup("unmounting the backing",
-               testonly::RunCommand({tools.umount, kSrc}));
+    LogCleanup("unmounting the backing", RunCommand({tools.umount, kSrc}));
   };
   ASSIGN_OR_RETURN(NfsServer server, StartKnfsd(tools));
   absl::Cleanup stop_knfsd = [&tools, &server] {
@@ -1020,7 +1011,7 @@ absl::StatusOr<bool> RunDifferentialTest(const Tools &tools,
   absl::Status stopped_knfsd = StopKnfsd(tools, server);
   absl::Status stopped_dcfs = StopDcfs(tools, dcfs, DcfsStop::kJudged);
   absl::Status dcfs_log = CheckDcfsLog();
-  absl::Status unmounted_backing = testonly::RunCommand({tools.umount, kSrc});
+  absl::Status unmounted_backing = RunCommand({tools.umount, kSrc});
   RETURN_IF_ERROR(stopped_knfsd);
   RETURN_IF_ERROR(stopped_dcfs);
   RETURN_IF_ERROR(dcfs_log);
@@ -1037,8 +1028,8 @@ absl::StatusOr<bool> RunDifferentialTest(const Tools &tools,
 // what the reboot tests then run in.
 absl::Status BounceKnfsd(const Tools &tools) {
   Log("serverhelper: rebooting the server (bouncing knfsd)");
-  RETURN_IF_ERROR(testonly::RunCommand({tools.nfsd, "0"}));
-  RETURN_IF_ERROR(testonly::RunCommand(NfsdCommand(tools)));
+  RETURN_IF_ERROR(RunCommand({tools.nfsd, "0"}));
+  RETURN_IF_ERROR(RunCommand(NfsdCommand(tools)));
   Log("serverhelper: knfsd is back up");
   return absl::OkStatus();
 }

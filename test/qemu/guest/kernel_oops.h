@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // How many lines dump_stack's header (CPU, Hardware name, Workqueue, ...) may
 // take between warn_alloc's header and its trace, and how many advisory lines
@@ -30,6 +30,6 @@ std::vector<std::string> KernelOopsReport(std::string_view kernel_log);
 // message's "<level>" prefix on, and dmesg takes it off.
 std::string StripLogLevels(std::string_view kernel_log);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_KERNEL_OOPS_H_

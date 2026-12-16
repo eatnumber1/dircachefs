@@ -648,8 +648,8 @@ TEST(SyscallsCredentialsTest, CapsetRaisesOnlyAPermittedCapability) {
     EXPECT_TRUE(raised.effective.Has(CAP_FSETID));
     EXPECT_EQ(raised.permitted.ToKernel(), root.permitted.ToKernel());
     EXPECT_EQ(raised.inheritable.ToKernel(), root.inheritable.ToKernel());
-    sets.effective = testonly::Without(sets.effective, CAP_FSETID);
-    sets.permitted = testonly::Without(sets.permitted, CAP_FSETID);
+    sets.effective = Without(sets.effective, CAP_FSETID);
+    sets.permitted = Without(sets.permitted, CAP_FSETID);
     ASSERT_THAT(syscalls::capset(sets), IsOk());
     sets.effective.Add(CAP_FSETID);
     EXPECT_EQ(StatusToErrno(syscalls::capset(sets)), EPERM);
@@ -747,7 +747,7 @@ TEST(SyscallsMountTest, MountSetattrMakesACloneOfTheMountPrivate) {
 // then has the clone's mount id.
 TEST(SyscallsMountTest, MoveMountAttachesACloneOnADirectory) {
   ASSERT_OK_AND_ASSIGN(std::string target,
-                       testonly::MakeTempDirectory("/tmp", "move_mount"));
+                       MakeTempDirectory("/tmp", "move_mount"));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor clone,
       syscalls::open_tree(DirFd::Cwd(), "/tmp", OPEN_TREE_CLONE));
@@ -973,9 +973,8 @@ TEST(SyscallsWrapperTest, PidfdGetfdCopiesADescriptorOfThisProcess) {
   auto &[mine, other] = pair;
   ASSERT_OK_AND_ASSIGN(FileDescriptor self,
                        syscalls::pidfd_open(syscalls::getpid()));
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor copy,
-      syscalls::pidfd_getfd(self, testonly::DescriptorNumber(other)));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor copy,
+                       syscalls::pidfd_getfd(self, DescriptorNumber(other)));
   ASSERT_THAT(syscalls::send(mine, "x", 1, MSG_NOSIGNAL), IsOk());
   char byte = 0;
   EXPECT_THAT(syscalls::read(copy, &byte, 1), IsOkAndHolds(1u));

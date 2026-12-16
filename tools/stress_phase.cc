@@ -19,8 +19,8 @@ absl::Status Compare(std::string_view left, std::string_view right) {
   // stress.sh's fsx -l bounds the data file by FSX_LEN: 128 KiB short
   // (stress.sh:88), 1 MiB long and random (:96, :108). A missing or unreadable
   // file is a failure, so two missing files must never compare equal.
-  ASSIGN_OR_RETURN(std::string a, dcfs::testonly::ReadFileToString(left));
-  ASSIGN_OR_RETURN(std::string b, dcfs::testonly::ReadFileToString(right));
+  ASSIGN_OR_RETURN(std::string a, dcfs::ReadFileToString(left));
+  ASSIGN_OR_RETURN(std::string b, dcfs::ReadFileToString(right));
   if (a != b) {
     return dcfs::FailedPreconditionErrorBuilder()
            << left << " differs from " << right;

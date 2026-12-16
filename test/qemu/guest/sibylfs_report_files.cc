@@ -9,7 +9,7 @@
 #include "dcfs/testonly/files.h"
 #include "test/qemu/guest/sibylfs_report.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 absl::StatusOr<std::string> ReadOrEmpty(std::string_view path) {
   absl::StatusOr<std::string> contents = ReadFileToString(path);
@@ -34,4 +34,4 @@ absl::StatusOr<SibylfsReport> ReportFromFiles(std::string_view mode,
   return ReportFromTexts(mode, fstype, *verdicts, *listed, *expected);
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

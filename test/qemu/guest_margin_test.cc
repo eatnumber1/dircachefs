@@ -39,7 +39,7 @@ std::string ReadFile(const std::string &path) {
 }
 
 TEST(GuestMarginTest, EveryGuestHasRoomForWhatItUnpacks) {
-  std::string size_files = testonly::TestEnvironmentValue("GUEST_MARGIN_SIZES");
+  std::string size_files = TestEnvironmentValue("GUEST_MARGIN_SIZES");
   ASSERT_FALSE(size_files.empty()) << "GUEST_MARGIN_SIZES is unset";
   std::string sizes_text;
   std::string suffix = ".unpacked";
@@ -60,13 +60,13 @@ TEST(GuestMarginTest, EveryGuestHasRoomForWhatItUnpacks) {
   absl::StatusOr<std::map<std::string, ArchiveSize>> sizes =
       ParseSizes(sizes_text);
   ASSERT_TRUE(sizes.ok()) << sizes.status();
-  absl::StatusOr<std::vector<Guest>> guests = ParseGuests(
-      ReadFile(testonly::TestEnvironmentValue("GUEST_MARGIN_TABLE")));
+  absl::StatusOr<std::vector<Guest>> guests =
+      ParseGuests(ReadFile(TestEnvironmentValue("GUEST_MARGIN_TABLE")));
   ASSERT_TRUE(guests.ok()) << guests.status();
   ASSERT_FALSE(guests->empty()) << "no guest in the table";
   double floor_mb = 0;
-  ASSERT_TRUE(absl::SimpleAtod(
-      testonly::TestEnvironmentValue("GUEST_MARGIN_FLOOR_MB"), &floor_mb));
+  ASSERT_TRUE(absl::SimpleAtod(TestEnvironmentValue("GUEST_MARGIN_FLOOR_MB"),
+                               &floor_mb));
 
   Report report = CheckMargins(*guests, *sizes, kOverheads, floor_mb);
   std::cout << report.rows.size() << " guests, the nearest first (floor "
@@ -84,7 +84,7 @@ TEST(GuestMarginTest, EveryGuestHasRoomForWhatItUnpacks) {
 // to within a page, as 6.18.67 and 6.18.68 were.
 TEST(GuestMarginTest, TheKernelIsTheSeriesTheOverheadsWereMeasuredOn) {
   std::string config =
-      ReadFile(testonly::TestEnvironmentValue("GUEST_MARGIN_KERNEL_CONFIG"));
+      ReadFile(TestEnvironmentValue("GUEST_MARGIN_KERNEL_CONFIG"));
   std::string_view mark = "# Linux/x86_64 ";
   size_t at = config.find(mark);
   ASSERT_NE(at, std::string::npos) << "no release in the kernel configuration";
@@ -102,12 +102,11 @@ TEST(GuestMarginTest, TheKernelIsTheSeriesTheOverheadsWereMeasuredOn) {
 // The rows of a qemu_test guest and of a tla_trace_test one, as the
 // parsing of their rules' arguments finds them.
 TEST(GuestMarginTest, TheTableHasTheRowsOfPinnedGuests) {
-  std::string table =
-      ReadFile(testonly::TestEnvironmentValue("GUEST_MARGIN_TABLE"));
+  std::string table = ReadFile(TestEnvironmentValue("GUEST_MARGIN_TABLE"));
   std::vector<std::string_view> lines = absl::StrSplit(table, '\n');
   int pins = 0;
   for (std::string_view pin :
-       absl::StrSplit(testonly::TestEnvironmentValue("GUEST_MARGIN_PINS"), '\n',
+       absl::StrSplit(TestEnvironmentValue("GUEST_MARGIN_PINS"), '\n',
                       absl::SkipEmpty())) {
     ++pins;
     EXPECT_TRUE(absl::c_linear_search(lines, pin))

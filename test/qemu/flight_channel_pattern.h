@@ -12,7 +12,7 @@
 #include <cstddef>
 #include <string>
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // chosen: 300000 bytes, about seventy times the hvc output buffer and more
 // than four periods of the pattern's 64 KiB, and small enough to cross the
@@ -47,6 +47,6 @@ inline std::string FlightPattern(size_t bytes) {
   return pattern;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_FLIGHT_CHANNEL_PATTERN_H_

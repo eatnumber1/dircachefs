@@ -17,7 +17,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/status.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The wrapped function (external linkage: the linker resolves this name).
 absl::Status
@@ -41,4 +41,4 @@ absl::Status WrapUnlinkAt(Context &ctx, const Credentials &caller,
   return status;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

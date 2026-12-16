@@ -18,7 +18,7 @@
 
 #include "absl/status/statusor.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 struct StateResult {
   // The state's place in the replay (distinct per state).
@@ -113,6 +113,6 @@ std::string ShellAssignments(const JudgeSummary &summary);
 int RunJudgeSummary(const std::vector<std::string> &args, std::ostream &out,
                     std::ostream &err);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TEST_QEMU_JUDGE_SUMMARY_H_

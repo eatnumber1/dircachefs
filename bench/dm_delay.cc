@@ -64,8 +64,7 @@ absl::StatusOr<FileDescriptor> OpenControl() {
   if (fd.ok()) return fd;
   // devtmpfs makes the node for the misc device on its own; this is the
   // fallback for a guest where it did not.
-  absl::StatusOr<std::string> misc =
-      dcfs::testonly::ReadFileToString("/proc/misc");
+  absl::StatusOr<std::string> misc = dcfs::ReadFileToString("/proc/misc");
   if (!misc.ok()) return fd.status();
   for (std::string_view line :
        absl::StrSplit(*misc, '\n', absl::SkipWhitespace())) {

@@ -13,7 +13,7 @@
 #include "dcfs/context.h"
 #include "dcfs/interruption_point.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The wrapped function (external linkage: the linker resolves this name).
 absl::Status RealCheckInterrupted(Context &ctx, InterruptionPoint point) asm(
@@ -30,4 +30,4 @@ absl::Status WrapCheckInterrupted(Context &ctx, InterruptionPoint point) {
   return absl::OkStatus();
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

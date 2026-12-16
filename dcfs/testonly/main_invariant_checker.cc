@@ -8,6 +8,6 @@
 
 namespace dcfs {
 
-ProtocolEvents &MainProtocolEvents() { return testonly::CheckingObservers(); }
+ProtocolEvents &MainProtocolEvents() { return CheckingObservers(); }
 
 }  // namespace dcfs

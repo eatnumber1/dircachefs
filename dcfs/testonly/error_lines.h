@@ -10,7 +10,7 @@
 
 #include "absl/strings/str_split.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // Whether `line` starts with Abseil's error severity prefix `EMMDD `: the
 // letter, four digits of the month and day, and a space. (A test of the
@@ -35,6 +35,6 @@ inline std::vector<std::string> ErrorLines(std::string_view log) {
   return lines;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_ERROR_LINES_H_

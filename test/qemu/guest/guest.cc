@@ -112,7 +112,7 @@ absl::StatusOr<MountWait> WaitForMount(const FileDescriptor &mounts,
   std::string needle = absl::StrCat(" ", mountpoint, " fuse.dcfs ");
   for (;;) {
     RETURN_IF_ERROR(backing::Lseek(mounts, 0, SEEK_SET).status());
-    ASSIGN_OR_RETURN(std::string table, testonly::ReadAll(mounts));
+    ASSIGN_OR_RETURN(std::string table, ReadAllFromBacking(mounts));
     if (absl::StrContains(table, needle)) return MountWait::kMounted;
     syscalls::PollEntry fds[2] = {{.fd = mounts, .events = POLLPRI | POLLERR},
                                   {.fd = pidfd, .events = POLLIN}};
@@ -139,7 +139,7 @@ absl::StatusOr<std::string> RunAs(
 // 'R' and the value, or 'F' and the serialized Status.
 std::string EncodeChildResult(const absl::StatusOr<std::string> &res) {
   if (res.ok()) return absl::StrCat("R", *res);
-  return absl::StrCat("F", testonly::SerializeStatus(res.status()));
+  return absl::StrCat("F", SerializeStatus(res.status()));
 }
 
 absl::StatusOr<std::string> DecodeChildMessage(std::string_view got) {
@@ -150,7 +150,7 @@ absl::StatusOr<std::string> DecodeChildMessage(std::string_view got) {
   std::string_view payload = got.substr(1);
   if (got.front() == 'R') return std::string(payload);
   RET_CHECK_EQ(got.front(), 'F') << "a child's answer starts with R or F";
-  ASSIGN_OR_RETURN(absl::Status status, testonly::ParseStatus(payload));
+  ASSIGN_OR_RETURN(absl::Status status, ParseStatus(payload));
   return status;
 }
 
@@ -188,12 +188,12 @@ absl::StatusOr<std::string> InChild(
     // exit.
     FileDescriptor closing = std::move(child_end);
   }
-  ASSIGN_OR_RETURN(std::string got, testonly::ReadAll(parent_end));
+  ASSIGN_OR_RETURN(std::string got, ReadAllFromBacking(parent_end));
   ASSIGN_OR_RETURN(int wait_status, Wait(pid));
   std::move(reap).Cancel();
   if (!WIFEXITED(wait_status) || WEXITSTATUS(wait_status) != 0) {
     return InternalErrorBuilder()
-           << "The child " << testonly::DescribeWaitStatus(wait_status)
+           << "The child " << DescribeWaitStatus(wait_status)
            << " before its function returned";
   }
   return DecodeChildMessage(got);
@@ -214,8 +214,7 @@ DcfsMount::~DcfsMount() {
       LOG(ERROR) << "Cleaning up the dcfs mount on " << spec_.mountpoint << ": "
                  << s;
     }
-    if (absl::Status s =
-            testonly::RunCommand({"/bin/umount", "-l", spec_.mountpoint});
+    if (absl::Status s = RunCommand({"/bin/umount", "-l", spec_.mountpoint});
         !s.ok()) {
       LOG(ERROR) << "Cleaning up the dcfs mount on " << spec_.mountpoint << ": "
                  << s;
@@ -321,14 +320,14 @@ absl::Status DcfsMount::DaemonEnded(int wait_status,
                                     std::string_view when) const {
   absl::StatusOr<std::string> log = Log();
   return InternalErrorBuilder()
-         << "dcfs " << testonly::DescribeWaitStatus(wait_status) << " " << when
+         << "dcfs " << DescribeWaitStatus(wait_status) << " " << when
          << "; its stderr: "
          << (log.ok() ? *log : absl::StrCat("unreadable (", log.status(), ")"));
 }
 
 absl::Status DcfsMount::Unmount() {
   ASSIGN_OR_RETURN(pid_t pid, Running());
-  RETURN_IF_ERROR(testonly::RunCommand({"/bin/umount", spec_.mountpoint}));
+  RETURN_IF_ERROR(RunCommand({"/bin/umount", spec_.mountpoint}));
   ASSIGN_OR_RETURN(int wait_status, Wait(pid));
   pid_.reset();
   if (!WIFEXITED(wait_status) || WEXITSTATUS(wait_status) != 0) {
@@ -352,11 +351,11 @@ absl::StatusOr<int> DcfsMount::Reap() {
 absl::Status DcfsMount::Crash() {
   RETURN_IF_ERROR(Kill());
   RETURN_IF_ERROR(Reap().status());
-  return testonly::RunCommand({"/bin/umount", "-l", spec_.mountpoint});
+  return RunCommand({"/bin/umount", "-l", spec_.mountpoint});
 }
 
 absl::StatusOr<std::string> DcfsMount::Log() const {
-  return testonly::ReadFileToString(log_path_);
+  return ReadFileToString(log_path_);
 }
 
 absl::Status StatTopmostRoot(std::string_view mountpoint) {
@@ -390,7 +389,7 @@ absl::Status WriteFile(std::string_view path, std::string_view contents) {
 }
 
 absl::StatusOr<std::vector<std::string>> Snapshot(std::string_view dir) {
-  ASSIGN_OR_RETURN(std::vector<std::string> paths, testonly::ListTree(dir));
+  ASSIGN_OR_RETURN(std::vector<std::string> paths, ListTree(dir));
   std::vector<std::string> lines;
   lines.reserve(paths.size());
   for (const std::string &path : paths) {
@@ -402,7 +401,7 @@ absl::StatusOr<std::vector<std::string>> Snapshot(std::string_view dir) {
         TypeLetter(st.st_mode), st.st_size,
         absl::StrFormat("%o", st.st_mode & kModeBits), st.st_nlink);
     if (S_ISREG(st.st_mode)) {
-      ASSIGN_OR_RETURN(std::string contents, testonly::ReadFileToString(path));
+      ASSIGN_OR_RETURN(std::string contents, ReadFileToString(path));
       absl::StrAppend(&line, " ", absl::ComputeCrc32c(contents));
     }
     lines.push_back(std::move(line));
@@ -455,8 +454,8 @@ absl::StatusOr<uint64_t> CostCgroupReadRequests(std::string_view device) {
                               ? std::string(device)
                               : absl::StrCat("/dev/", device);
   ASSIGN_OR_RETURN(struct stat node, syscalls::stat(node_path));
-  ASSIGN_OR_RETURN(std::string io_stat, testonly::ReadFileToString(absl::StrCat(
-                                            kCostCgroup, "/io.stat")));
+  ASSIGN_OR_RETURN(std::string io_stat,
+                   ReadFileToString(absl::StrCat(kCostCgroup, "/io.stat")));
   return CgroupReadRequests(io_stat, major(node.st_rdev), minor(node.st_rdev));
 }
 

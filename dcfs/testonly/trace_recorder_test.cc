@@ -55,7 +55,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -1260,4 +1260,4 @@ TEST_F(TraceRecorderTest, WithoutDirectoriesOnlyTheOtherTracesAreWritten) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

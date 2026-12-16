@@ -21,7 +21,7 @@ namespace {
 // environment block, NUL-separated.
 void ExpectGivenAShard() {
   absl::StatusOr<std::string> environment =
-      testonly::ReadFileToString("/proc/self/environ");
+      ReadFileToString("/proc/self/environ");
   ASSERT_TRUE(environment.ok()) << environment.status();
   std::vector<std::string_view> words =
       absl::StrSplit(*environment, '\0', absl::SkipEmpty());

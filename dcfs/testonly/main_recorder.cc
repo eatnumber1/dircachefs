@@ -25,7 +25,7 @@
 namespace dcfs {
 
 ProtocolEvents &MainProtocolEvents() {
-  static testonly::Observers *observers = [] {
+  static Observers *observers = [] {
     const char *path = std::getenv("DCFS_TRACE_FILE");
     if (path == nullptr || *path == '\0') path = "/dev/console";
     // chosen: 0600, owner-only: a test log that the root daemon writes and
@@ -38,10 +38,9 @@ ProtocolEvents &MainProtocolEvents() {
     // Never closed: the recorder lives for the life of the process.
     const auto *fd = new FileDescriptor(std::move(*opened));
     const char *id = std::getenv("DCFS_TRACE_ID");
-    return new testonly::Observers(
-        {new testonly::TraceRecorder(*fd,
-                                     id != nullptr && *id != '\0' ? id : "e2e"),
-         &testonly::CheckingObservers()});
+    return new Observers(
+        {new TraceRecorder(*fd, id != nullptr && *id != '\0' ? id : "e2e"),
+         &CheckingObservers()});
   }();
   return *observers;
 }

@@ -71,10 +71,9 @@ TEST(SyscallsExtraTest, RebootOfAnUnknownCommandIsRefused) {
 // than 0 are EINVAL (mm/filemap.c:SYSCALL_DEFINE4(cachestat), Linux
 // v7.3-rc7).
 TEST(SyscallsExtraTest, Cachestat) {
-  ASSERT_OK_AND_ASSIGN(std::string directory,
-                       testonly::MakeTempDirectory("/tmp", "x"));
+  ASSERT_OK_AND_ASSIGN(std::string directory, MakeTempDirectory("/tmp", "x"));
   std::string path = absl::StrCat(directory, "/file");
-  ASSERT_THAT(testonly::WriteStringToFile(path, "x"), IsOk());
+  ASSERT_THAT(WriteStringToFile(path, "x"), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor file, syscalls::open(path, O_RDONLY));
   struct cachestat_range range = {.off = 0, .len = 0};  // the whole file
   struct cachestat cstat = {};

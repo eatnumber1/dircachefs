@@ -399,7 +399,7 @@ test calls separately:
 | 4 | `no_new_guest_shell` | a `*.sh` under `test/qemu/` not on the list (guest tests are C++ from step 25.34) | `tools/repo_shape_guest_shell.txt`: 124 scripts; only shrinks |
 | 5 | `disabled_checks_listed` | a guest check marked `disabled` that the README's Limitations section does not name | none |
 | 6 | `no_test_only_comments` | a production comment that gives tests as the reason for code, or a `ForTest` / `_for_test` name (style section 8) | none |
-| 7 | `no_testonly_friends` | a production class that declares a `testonly::` class as a friend (step 25.7b) | none |
+| 7 | `no_testonly_friends` | a production class that declares a class template or free function of a test file as a friend, by name (the `friend_of_testonly` matcher judges classes, from the AST) | none |
 | 8 | `fixed_arrays` | a local buffer sized once as `std::vector<T> v(n);` or `std::string s(n, '\0');` instead of `absl::FixedArray` (style 1.2, step 25.12) | `tools/repo_shape_fixed_arrays.txt`: 1 entry (a vector that is a caller's `Credentials::groups`, resized after construction) |
 | 9 | `project_prefix` | an identifier beginning `Dcfs` + capital in `dcfs/` (the namespace says it, style 1.3, step 25.14) | none |
 | 10 | `absl_prefixed_status_macros` | `ABSL_RETURN_IF_ERROR` / `ABSL_ASSIGN_OR_RETURN`; use the short names from `//dcfs:status` (style 1.6, step 25.17) | `tools/repo_shape_absl_macros.txt`: empty |
@@ -508,7 +508,7 @@ The conventions are `docs/style.md` 1.5 to 1.7. Their enforcement is mixed.
 | An errno becomes a Status through `dcfs::ErrnoToStatus` (a forwarded errno) or `ProducedErrnoToStatus` (an errno dcfs chose), never `absl::ErrnoToStatus` directly | syscalls go through wrappers (section 8), which call `ErrnoToStatus`; the direct use is not separately checked |
 | The short propagation macros `RETURN_IF_ERROR`, `ASSIGN_OR_RETURN` | enforced: repo_shape rule 10, empty allowlist |
 | `[[nodiscard]]` is not written on `Status` returns | enforced: repo_shape rule 11 |
-| `Status::message()` is never read; the whole Status goes into the replacement message | enforced: `status_message` matcher (exceptions: `StatusToString(const absl::Status&)` and `testonly::SerializeStatus`) |
+| `Status::message()` is never read; the whole Status goes into the replacement message | enforced: `status_message` matcher (exceptions: `StatusToString(const absl::Status&)` and `SerializeStatus (dcfs/testonly)`) |
 | A failed Status is returned, logged or put whole into the replacement, never dropped | **report-only**: `status_dropped`, 23 findings |
 | Function shape: guards, then a straight line of effects; no `else` after `return` | `readability-else-after-return` (enforced, 0 findings), `readability-function-cognitive-complexity` at 15 (39 backlog), `happy_path_nested` (heuristic; 1); the rest is review |
 | Production code has no crash sites | enforced: `check_in_production` and the banned-symbols list (section 6) |

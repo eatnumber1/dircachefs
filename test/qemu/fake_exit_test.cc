@@ -19,7 +19,7 @@
 #include "test/qemu/spawn.h"
 #include "test/qemu/test_environment_value.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // The exit status of `argv` run with exactly `environment`, or -1.
@@ -84,4 +84,4 @@ TEST(FakeQemuTest, ItsArgumentsThatCannotBeWrittenAreAnError) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

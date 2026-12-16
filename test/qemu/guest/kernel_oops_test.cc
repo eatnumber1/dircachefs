@@ -12,7 +12,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 using ::testing::Contains;
 using ::testing::ElementsAre;
@@ -317,4 +317,4 @@ TEST(StripLogLevelsTest, TakesOffEachLinesLevelPrefixOnly) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

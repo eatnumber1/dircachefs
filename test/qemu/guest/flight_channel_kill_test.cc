@@ -32,8 +32,8 @@ using ::absl_testing::IsOk;
 constexpr std::string_view kMarker = "DCFS-FLIGHT-CUT-NOW";
 
 TEST(FlightChannelKillTest, TheFileSurvivesAKillAfterTheDrain) {
-  ASSERT_OK_AND_ASSIGN(FileDescriptor port, testonly::OpenFlightPort());
-  ASSERT_THAT(testonly::SendPatternAndDrain(port), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor port, OpenFlightPort());
+  ASSERT_THAT(SendPatternAndDrain(port), IsOk());
   ASSERT_GT(
       std::printf("%.*s\n", static_cast<int>(kMarker.size()), kMarker.data()),
       0);

@@ -27,7 +27,7 @@
 #include "dcfs/fd.h"
 #include "test/qemu/flight_channel_pattern.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The first virtconsole port is hvc0 (the kernel console is ttyS0).
 inline constexpr std::string_view kFlightPort = "/dev/hvc0";
@@ -60,6 +60,6 @@ inline absl::Status SendPatternAndDrain(const FileDescriptor &port) {
   return DrainFlightPort(port);
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_FLIGHT_CHANNEL_SENDER_H_

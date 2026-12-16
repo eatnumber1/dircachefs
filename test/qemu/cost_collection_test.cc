@@ -67,7 +67,7 @@ constexpr mode_t kOwnerReadWrite = 0600;
 // The guest test's environment, read by EnvironmentOfThisProcess rather than
 // getenv(3), which is not thread-safe.
 absl::StatusOr<std::string> EnvValue(std::string_view name) {
-  ASSIGN_OR_RETURN(auto env, dcfs::testonly::EnvironmentOfThisProcess());
+  ASSIGN_OR_RETURN(auto env, dcfs::EnvironmentOfThisProcess());
   std::optional<std::string> value = env.Get(name);
   if (!value.has_value()) {
     return absl::NotFoundError(absl::StrCat(name, " is not set"));
@@ -122,10 +122,9 @@ TEST(CostCollectionGuestTest, ReadsRingLossCounters) {
 
 TEST(CostCollectionGuestTest, OrdinaryDiskGuestHasNoAttribution) {
   ASSERT_OK_AND_ASSIGN(std::string cgroup, EnvValue("COST_CGROUP"));
-  EXPECT_THAT(dcfs::testonly::RunCommand(
-                  {"/bin/cost_report", "counts", cgroup, "", ""}),
+  EXPECT_THAT(dcfs::RunCommand({"/bin/cost_report", "counts", cgroup, "", ""}),
               IsOk());
-  EXPECT_THAT(dcfs::testonly::RunCommand(
+  EXPECT_THAT(dcfs::RunCommand(
                   {"/bin/cost_report", "report", cgroup, "", "", "0 0 0 0 0"}),
               IsOk());
   EXPECT_THAT(
@@ -138,27 +137,26 @@ TEST(CostCollectionGuestTest, OrdinaryDiskGuestHasNoAttribution) {
       dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), "/tmp/cost-attribution.sock")
           .status(),
       absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  ASSERT_OK_AND_ASSIGN(auto mounts,
-                       dcfs::testonly::ReadFileToString("/proc/mounts"));
+  ASSERT_OK_AND_ASSIGN(auto mounts, dcfs::ReadFileToString("/proc/mounts"));
   EXPECT_FALSE(absl::StrContains(mounts, " tracefs "));
 }
 
 TEST(CostCollectionGuestTest, DuplicateAndStaleStartsFail) {
   ASSERT_OK_AND_ASSIGN(auto device,
-                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+                       dcfs::ReadFileToString("/sys/block/vdb/dev"));
   ASSERT_OK_AND_ASSIGN(auto st, CgroupStat());
   std::vector<std::string> start = {
       kHelper, "start", std::string(absl::StripAsciiWhitespace(device)),
       absl::StrCat(st.st_ino)};
-  ASSERT_THAT(dcfs::testonly::RunCommand(start), IsOk());
-  EXPECT_THAT(dcfs::testonly::RunCommand(start),
+  ASSERT_THAT(dcfs::RunCommand(start), IsOk());
+  EXPECT_THAT(dcfs::RunCommand(start),
               absl_testing::StatusIs(absl::StatusCode::kInternal));
-  ASSERT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
+  ASSERT_THAT(dcfs::RunCommand({kHelper, "finish"}), IsOk());
   ASSERT_OK_AND_ASSIGN(
       auto stale,
       dcfs::backing::Openat(dcfs::DirFd::Cwd(), "/tmp/cost-attribution.sock",
                             O_WRONLY | O_CREAT | O_EXCL, kOwnerReadWrite));
-  EXPECT_THAT(dcfs::testonly::RunCommand(start),
+  EXPECT_THAT(dcfs::RunCommand(start),
               absl_testing::StatusIs(absl::StatusCode::kInternal));
   EXPECT_THAT(dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(),
                                       "/tmp/cost-attribution.sock", 0),
@@ -167,27 +165,26 @@ TEST(CostCollectionGuestTest, DuplicateAndStaleStartsFail) {
 
 TEST(CostCollectionGuestTest, FailedStartCleansUpBeforeAnotherStart) {
   ASSERT_OK_AND_ASSIGN(auto device,
-                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+                       dcfs::ReadFileToString("/sys/block/vdb/dev"));
   ASSERT_OK_AND_ASSIGN(auto st, CgroupStat());
   device = std::string(absl::StripAsciiWhitespace(device));
   for (bool early : {true, false}) {
     // Invalid cgroup fails after mount; invalid buffer size fails after both
     // probes and the instance exist. These are real command validation paths.
-    EXPECT_THAT(
-        dcfs::testonly::RunCommand({kHelper, "start", device,
-                                    early ? "invalid" : absl::StrCat(st.st_ino),
-                                    early ? "1" : "invalid"}),
-        absl_testing::StatusIs(absl::StatusCode::kInternal));
+    EXPECT_THAT(dcfs::RunCommand({kHelper, "start", device,
+                                  early ? "invalid" : absl::StrCat(st.st_ino),
+                                  early ? "1" : "invalid"}),
+                absl_testing::StatusIs(absl::StatusCode::kInternal));
     EXPECT_THAT(
         dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), "/tmp/cost-attribution.sock")
             .status(),
         absl_testing::StatusIs(absl::StatusCode::kNotFound));
     EXPECT_THAT(dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kInstance).status(),
                 absl_testing::StatusIs(absl::StatusCode::kNotFound));
-    ASSERT_THAT(dcfs::testonly::RunCommand(
-                    {kHelper, "start", device, absl::StrCat(st.st_ino)}),
-                IsOk());
-    ASSERT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
+    ASSERT_THAT(
+        dcfs::RunCommand({kHelper, "start", device, absl::StrCat(st.st_ino)}),
+        IsOk());
+    ASSERT_THAT(dcfs::RunCommand({kHelper, "finish"}), IsOk());
   }
 }
 
@@ -201,7 +198,7 @@ void WriteControl(const std::string &path, const std::string &value) {
 
 TEST(CostCollectionGuestTest, ReportsNamedAndUnnamedFileReads) {
   ASSERT_OK_AND_ASSIGN(auto device,
-                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+                       dcfs::ReadFileToString("/sys/block/vdb/dev"));
   ASSERT_OK_AND_ASSIGN(auto st, CgroupStat());
   ASSERT_OK_AND_ASSIGN(std::string root, EnvValue("TEST_TMPDIR"));
   std::string page(kPageSize, 'r');
@@ -221,11 +218,10 @@ TEST(CostCollectionGuestTest, ReportsNamedAndUnnamedFileReads) {
       dcfs::backing::Openat(dcfs::DirFd::Cwd(),
                             absl::StrCat(root, "/unnamed-read"), O_RDONLY));
   WriteControl("/proc/sys/vm/drop_caches", "3");
-  ASSERT_THAT(
-      dcfs::testonly::RunCommand(
-          {kHelper, "start", std::string(absl::StripAsciiWhitespace(device)),
-           absl::StrCat(st.st_ino)}),
-      IsOk());
+  ASSERT_THAT(dcfs::RunCommand({kHelper, "start",
+                                std::string(absl::StripAsciiWhitespace(device)),
+                                absl::StrCat(st.st_ino)}),
+              IsOk());
   ASSERT_OK_AND_ASSIGN(
       auto named,
       dcfs::backing::Openat(dcfs::DirFd::Cwd(),
@@ -235,9 +231,9 @@ TEST(CostCollectionGuestTest, ReportsNamedAndUnnamedFileReads) {
         auto n, dcfs::backing::Pread(*fd, page.data(), page.size(), 0));
     EXPECT_EQ(n, page.size());
   }
-  ASSERT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      auto report, dcfs::testonly::ReadFileToString("/tmp/cost-file-reads"));
+  ASSERT_THAT(dcfs::RunCommand({kHelper, "finish"}), IsOk());
+  ASSERT_OK_AND_ASSIGN(auto report,
+                       dcfs::ReadFileToString("/tmp/cost-file-reads"));
   for (std::string_view name : {"named-read", "unnamed-read"}) {
     ASSERT_OK_AND_ASSIGN(auto info,
                          dcfs::backing::Fstatat(dcfs::DirFd::Cwd(),
@@ -293,12 +289,11 @@ void BallastMix(const std::string &ballast, std::string &page,
 void VfsWindow(const std::string &device, uint64_t cgroup_ino,
                const std::string &target, const std::string &ballast,
                std::string &page, std::string &scratch, bool read) {
-  EXPECT_THAT(dcfs::testonly::RunCommand(
-                  {kHelper, "start", device, absl::StrCat(cgroup_ino)}),
-              IsOk());
-  auto finish = absl::Cleanup([] {
-    EXPECT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
-  });
+  EXPECT_THAT(
+      dcfs::RunCommand({kHelper, "start", device, absl::StrCat(cgroup_ino)}),
+      IsOk());
+  auto finish = absl::Cleanup(
+      [] { EXPECT_THAT(dcfs::RunCommand({kHelper, "finish"}), IsOk()); });
   ASSERT_OK_AND_ASSIGN(auto fd,
                        dcfs::backing::Openat(dcfs::DirFd::Cwd(), target,
                                              read ? O_RDONLY : O_WRONLY));
@@ -413,7 +408,7 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   ASSERT_OK_AND_ASSIGN(std::string cgroup, EnvValue("COST_CGROUP"));
   ASSERT_OK_AND_ASSIGN(std::string tmpdir, EnvValue("TEST_TMPDIR"));
   ASSERT_OK_AND_ASSIGN(auto device,
-                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+                       dcfs::ReadFileToString("/sys/block/vdb/dev"));
   device = std::string(absl::StripAsciiWhitespace(device));
   ASSERT_OK_AND_ASSIGN(auto cgroup_st,
                        dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), cgroup));
@@ -467,17 +462,14 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   std::string wrote;
   VfsWindow(device, cgroup_st.st_ino, target, ballast, page, scratch,
             /*read=*/true);
-  ASSERT_OK_AND_ASSIGN(warm,
-                       dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+  ASSERT_OK_AND_ASSIGN(warm, dcfs::ReadFileToString("/tmp/cost-file-vfs"));
   WriteControl("/proc/sys/vm/drop_caches", "3");
   VfsWindow(device, cgroup_st.st_ino, target, ballast, page, scratch,
             /*read=*/true);
-  ASSERT_OK_AND_ASSIGN(cold,
-                       dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+  ASSERT_OK_AND_ASSIGN(cold, dcfs::ReadFileToString("/tmp/cost-file-vfs"));
   VfsWindow(device, cgroup_st.st_ino, target, ballast, page, scratch,
             /*read=*/false);
-  ASSERT_OK_AND_ASSIGN(wrote,
-                       dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+  ASSERT_OK_AND_ASSIGN(wrote, dcfs::ReadFileToString("/tmp/cost-file-vfs"));
   // Read window: the target's 8 full preads (32768) plus the 2048-byte pread
   // across EOF are 34816 bytes in 9 reads; the ballast adds 3 reads (12288)
   // and 3 writes (12288).
@@ -520,16 +512,14 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
 // counts every write. 200 pipes exceed the 64 rows the map holds.
 TEST(CostCollectionGuestTest, PipeWritesDoNotFillThePerFileRows) {
   ASSERT_OK_AND_ASSIGN(auto device,
-                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+                       dcfs::ReadFileToString("/sys/block/vdb/dev"));
   ASSERT_OK_AND_ASSIGN(auto st, CgroupStat());
-  ASSERT_THAT(
-      dcfs::testonly::RunCommand(
-          {kHelper, "start", std::string(absl::StripAsciiWhitespace(device)),
-           absl::StrCat(st.st_ino), "8192", "64"}),
-      IsOk());
-  auto finish = absl::Cleanup([] {
-    EXPECT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
-  });
+  ASSERT_THAT(dcfs::RunCommand({kHelper, "start",
+                                std::string(absl::StripAsciiWhitespace(device)),
+                                absl::StrCat(st.st_ino), "8192", "64"}),
+              IsOk());
+  auto finish = absl::Cleanup(
+      [] { EXPECT_THAT(dcfs::RunCommand({kHelper, "finish"}), IsOk()); });
   for (size_t i = 0; i < kManyFiles; ++i) {
     int ends[2];
     ASSERT_EQ(::pipe2(ends, O_CLOEXEC), 0);
@@ -539,7 +529,7 @@ TEST(CostCollectionGuestTest, PipeWritesDoNotFillThePerFileRows) {
   }
   std::move(finish).Invoke();
   ASSERT_OK_AND_ASSIGN(auto report,
-                       dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+                       dcfs::ReadFileToString("/tmp/cost-file-vfs"));
   ExpectHeaderAtLeast(report, 0, 0, kManyFiles, kManyFiles);
 }
 
@@ -551,24 +541,22 @@ TEST(CostCollectionGuestTest, PipeWritesDoNotFillThePerFileRows) {
 // write. 200 files exceed the 64 rows the map holds.
 TEST(CostCollectionGuestTest, WritesToTmpfsFilesDoNotFillThePerFileRows) {
   ASSERT_OK_AND_ASSIGN(auto device,
-                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+                       dcfs::ReadFileToString("/sys/block/vdb/dev"));
   ASSERT_OK_AND_ASSIGN(auto st, CgroupStat());
-  ASSERT_THAT(
-      dcfs::testonly::RunCommand(
-          {kHelper, "start", std::string(absl::StripAsciiWhitespace(device)),
-           absl::StrCat(st.st_ino), "8192", "64"}),
-      IsOk());
-  auto finish = absl::Cleanup([] {
-    EXPECT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
-  });
+  ASSERT_THAT(dcfs::RunCommand({kHelper, "start",
+                                std::string(absl::StripAsciiWhitespace(device)),
+                                absl::StrCat(st.st_ino), "8192", "64"}),
+              IsOk());
+  auto finish = absl::Cleanup(
+      [] { EXPECT_THAT(dcfs::RunCommand({kHelper, "finish"}), IsOk()); });
   for (size_t i = 0; i < kManyFiles; ++i) {
-    ASSERT_THAT(dcfs::testonly::WriteStringToFile(
-                    absl::StrCat("/tmp/no-device-", i), "x"),
-                IsOk());
+    ASSERT_THAT(
+        dcfs::WriteStringToFile(absl::StrCat("/tmp/no-device-", i), "x"),
+        IsOk());
   }
   std::move(finish).Invoke();
   ASSERT_OK_AND_ASSIGN(auto report,
-                       dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+                       dcfs::ReadFileToString("/tmp/cost-file-vfs"));
   ExpectHeaderAtLeast(report, 0, 0, kManyFiles, kManyFiles);
 }
 
@@ -578,20 +566,18 @@ TEST(CostCollectionGuestTest, WritesToTmpfsFilesDoNotFillThePerFileRows) {
 TEST(CostCollectionGuestTest,
      WritesToAnAnonymousDeviceFileOtherThanTmpfsHaveARow) {
   ASSERT_OK_AND_ASSIGN(auto device,
-                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+                       dcfs::ReadFileToString("/sys/block/vdb/dev"));
   ASSERT_OK_AND_ASSIGN(auto st, CgroupStat());
-  ASSERT_THAT(
-      dcfs::testonly::RunCommand(
-          {kHelper, "start", std::string(absl::StripAsciiWhitespace(device)),
-           absl::StrCat(st.st_ino), "8192", "64"}),
-      IsOk());
-  auto finish = absl::Cleanup([] {
-    EXPECT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}), IsOk());
-  });
+  ASSERT_THAT(dcfs::RunCommand({kHelper, "start",
+                                std::string(absl::StripAsciiWhitespace(device)),
+                                absl::StrCat(st.st_ino), "8192", "64"}),
+              IsOk());
+  auto finish = absl::Cleanup(
+      [] { EXPECT_THAT(dcfs::RunCommand({kHelper, "finish"}), IsOk()); });
   WriteControl("/proc/sys/vm/drop_caches", "1");
   std::move(finish).Invoke();
   ASSERT_OK_AND_ASSIGN(auto report,
-                       dcfs::testonly::ReadFileToString("/tmp/cost-file-vfs"));
+                       dcfs::ReadFileToString("/tmp/cost-file-vfs"));
   EXPECT_THAT(absl::StrSplit(report, '\n'),
               Contains(AllOf(HasSubstr("COST-FILE-VFS-WRITE file=0:"),
                              HasSubstr("/drop_caches bytes=1 count=1"))))
@@ -604,13 +590,13 @@ TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
   ASSERT_OK_AND_ASSIGN(auto st,
                        dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), cgroup));
   ASSERT_OK_AND_ASSIGN(auto device,
-                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+                       dcfs::ReadFileToString("/sys/block/vdb/dev"));
   device = std::string(absl::StripAsciiWhitespace(device));
   // ftrace.rst buffer_size_kb: 1 requests the minimum sub-buffer allocation.
   // No trace reader is ever opened. Enabling bio events deliberately fills
   // the tiny ring, while BPF maps must continue counting independently.
   for (std::string size : {"8192", "1"}) {
-    ASSERT_THAT(dcfs::testonly::RunCommand(
+    ASSERT_THAT(dcfs::RunCommand(
                     {kHelper, "start", device, absl::StrCat(st.st_ino), size}),
                 IsOk());
     WriteControl(absl::StrCat(kInstance, "/events/dcfs_cost/bio_queue/enable"),
@@ -661,20 +647,19 @@ TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
         EXPECT_THAT(dcfs::backing::Fsync(filler), IsOk());
       }
     }
-    ASSERT_OK_AND_ASSIGN(auto stats,
-                         dcfs::testonly::ReadFileToString(
-                             absl::StrCat(kInstance, "/per_cpu/cpu0/stats")));
+    ASSERT_OK_AND_ASSIGN(auto stats, dcfs::ReadFileToString(absl::StrCat(
+                                         kInstance, "/per_cpu/cpu0/stats")));
     if (size == "1") {
       EXPECT_THAT(CheckTraceStats(stats),
                   absl_testing::StatusIs(absl::StatusCode::kDataLoss));
     } else {
       EXPECT_THAT(CheckTraceStats(stats), IsOk());
     }
-    ASSERT_THAT(dcfs::testonly::RunCommand(
-                    {kHelper, "finish", device, absl::StrCat(st.st_ino)}),
-                IsOk());
-    ASSERT_OK_AND_ASSIGN(
-        auto ledger, dcfs::testonly::ReadFileToString("/tmp/cost-file-writes"));
+    ASSERT_THAT(
+        dcfs::RunCommand({kHelper, "finish", device, absl::StrCat(st.st_ino)}),
+        IsOk());
+    ASSERT_OK_AND_ASSIGN(auto ledger,
+                         dcfs::ReadFileToString("/tmp/cost-file-writes"));
     std::string excluded =
         absl::StrCat("excluded_bytes=", kShmWrites * kPageSize, "\n");
     EXPECT_NE(ledger.find(excluded), std::string::npos) << ledger;
@@ -683,15 +668,14 @@ TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
 
 TEST(CostCollectionGuestTest, FullKernelMapFailsClosed) {
   ASSERT_OK_AND_ASSIGN(auto device,
-                       dcfs::testonly::ReadFileToString("/sys/block/vdb/dev"));
+                       dcfs::ReadFileToString("/sys/block/vdb/dev"));
   ASSERT_OK_AND_ASSIGN(auto st, CgroupStat());
   ASSERT_OK_AND_ASSIGN(std::string tmpdir, EnvValue("TEST_TMPDIR"));
   // One raw device key and one file key cannot fit in a one-entry sum map.
-  ASSERT_THAT(
-      dcfs::testonly::RunCommand(
-          {kHelper, "start", std::string(absl::StripAsciiWhitespace(device)),
-           absl::StrCat(st.st_ino), "1", "1"}),
-      IsOk());
+  ASSERT_THAT(dcfs::RunCommand({kHelper, "start",
+                                std::string(absl::StripAsciiWhitespace(device)),
+                                absl::StrCat(st.st_ino), "1", "1"}),
+              IsOk());
   ASSERT_OK_AND_ASSIGN(
       auto fd, dcfs::backing::Openat(
                    dcfs::DirFd::Cwd(), absl::StrCat(tmpdir, "/full-shm"),
@@ -701,7 +685,7 @@ TEST(CostCollectionGuestTest, FullKernelMapFailsClosed) {
                        dcfs::backing::Write(fd, page.data(), page.size()));
   ASSERT_EQ(n, page.size());
   EXPECT_THAT(dcfs::backing::Fsync(fd), IsOk());
-  EXPECT_THAT(dcfs::testonly::RunCommand({kHelper, "finish"}),
+  EXPECT_THAT(dcfs::RunCommand({kHelper, "finish"}),
               absl_testing::StatusIs(absl::StatusCode::kInternal));
 }
 

@@ -16,7 +16,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/strip.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // The text of a decode or check failure, which is itself what the verdict
@@ -91,4 +91,4 @@ int RunFlightCheck(std::string_view program,
   return 0;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

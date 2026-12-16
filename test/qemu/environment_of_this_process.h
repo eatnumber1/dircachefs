@@ -8,7 +8,7 @@
 #include "absl/status/statusor.h"
 #include "test/qemu/environment.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The environment this process was started with, read from
 // /proc/self/environ (getenv(3) is not thread-safe to read): empty when it
@@ -29,6 +29,6 @@ absl::StatusOr<std::string> ValueInEnvironment(
 absl::StatusOr<std::string> EnvironmentValueOfThisProcess(
     std::string_view name);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_ENVIRONMENT_OF_THIS_PROCESS_H_

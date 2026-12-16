@@ -10,7 +10,7 @@
 
 #include "absl/status/statusor.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // FLT1 frame kind (the header's u32 kind field, formerly reserved):
 // 0 = a page (unmodified trace_pipe_raw read)
@@ -53,6 +53,6 @@ struct FlightStream {
 // then arrival order. See FlightStreamTest for the wire and truncation cases.
 absl::StatusOr<FlightStream> DecodeFlightStream(std::string_view bytes);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_FLIGHT_STREAM_H_

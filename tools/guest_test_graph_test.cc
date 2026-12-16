@@ -113,7 +113,7 @@ class ScriptTest : public ::testing::Test {
   static constexpr mode_t kDirectoryMode = 0755;
 
   void SetUp() override {
-    absl::StatusOr<std::string> root = dcfs::testonly::MakeTempDirectory(
+    absl::StatusOr<std::string> root = dcfs::MakeTempDirectory(
         dcfs::tools::RequiredVariable("TEST_TMPDIR"), "guest_graph_");
     ASSERT_THAT(root, absl_testing::IsOk());
     root_ = *root;
@@ -123,19 +123,18 @@ class ScriptTest : public ::testing::Test {
       ASSERT_THAT(dcfs::backing::Mkdirat(DirFd::Cwd(), dir, kDirectoryMode),
                   absl_testing::IsOk());
     }
-    ASSERT_THAT(dcfs::testonly::WriteStringToFile(
+    ASSERT_THAT(dcfs::WriteStringToFile(
                     guest_ + "/a.sh",
                     ". ./missing.sh\n. lib.sh\n. strace_lib.sh\necho done\n"),
                 absl_testing::IsOk());
-    ASSERT_THAT(
-        dcfs::testonly::WriteStringToFile(guest_ + "/lib.sh", "echo lib\n"),
-        absl_testing::IsOk());
+    ASSERT_THAT(dcfs::WriteStringToFile(guest_ + "/lib.sh", "echo lib\n"),
+                absl_testing::IsOk());
     rules_ =
         ReadGraph(RuleXml("sh_test", "//t:script_test",
                           "<string name=\"guest_script\" value=\"a.sh\"/>\n"));
   }
 
-  void TearDown() override { dcfs::testonly::RemoveAll(root_); }
+  void TearDown() override { dcfs::RemoveAll(root_); }
 
   std::string root_;
   std::string guest_;

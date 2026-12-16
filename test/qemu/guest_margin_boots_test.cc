@@ -42,8 +42,7 @@ int64_t KibBefore(const std::string &line, const std::string &after) {
 TEST(GuestMarginBootsTest, TheTableIsWhatTheMeasuredBootsGive) {
   ASSERT_OK_AND_ASSIGN(
       std::string boots,
-      testonly::ReadFileToString(
-          testonly::TestEnvironmentValue("GUEST_MARGIN_BOOTS")));
+      ReadFileToString(TestEnvironmentValue("GUEST_MARGIN_BOOTS")));
   std::map<std::pair<int, int>, uint64_t> derived;
   for (std::string_view row : absl::StrSplit(boots, '\n')) {
     if (row.empty() || row[0] == '#') continue;

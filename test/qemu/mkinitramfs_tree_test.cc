@@ -65,7 +65,7 @@ class MkinitramfsTreeTest : public testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(work_, NewDirectory("mkinitramfs"));
-    ASSERT_THAT(testonly::MakeDirectory(work_ + "/tools"), IsOk());
+    ASSERT_THAT(MakeDirectory(work_ + "/tools"), IsOk());
     for (std::string_view tool : kTools) {
       std::string path = HostTool(tool);
       ASSERT_FALSE(path.empty()) << "the host has no " << tool;
@@ -108,7 +108,7 @@ class MkinitramfsTreeTest : public testing::Test {
         {"PATH", work_ + "/tools"},
         {"DCFS_READELF", PathFromEnv("DCFS_READELF")},
         {"DCFS_SYSROOT", PathFromEnv("DCFS_SYSROOT")}};
-    testonly::RemoveAll(work_ + "/out.cpio.gz");
+    RemoveAll(work_ + "/out.cpio.gz");
     return RunScript(work_ + "/tools/sh",
                      {PathFromEnv("MKINITRAMFS"), "--unit", "out.cpio.gz",
                       PathFromEnv("BUSYBOX"), work_ + "/init",
@@ -179,7 +179,7 @@ TEST_F(MkinitramfsTreeTest, ALibraryTheTreeLacksIsAnErrorNamingTheTree) {
   EXPECT_NE(outcome.exit_code, 0);
   EXPECT_THAT(outcome.output, HasSubstr("needs lib"));
   EXPECT_THAT(outcome.output, HasSubstr(absl::StrCat("not in ", tree)));
-  absl::StatusOr<off_t> size = testonly::FileSize(work_ + "/out.cpio.gz");
+  absl::StatusOr<off_t> size = FileSize(work_ + "/out.cpio.gz");
   EXPECT_TRUE(!size.ok() || *size == 0) << "an archive was left behind";
 }
 

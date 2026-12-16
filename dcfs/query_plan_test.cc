@@ -59,7 +59,7 @@ absl::StatusOr<std::string> LoadAllowlistContent() {
       "query_plan_allowlist.txt",
   };
   for (std::string_view path : kPaths) {
-    absl::StatusOr<std::string> content = testonly::ReadFileToString(path);
+    absl::StatusOr<std::string> content = ReadFileToString(path);
     if (content.ok()) return *content;
   }
   return NotFoundErrorBuilder() << "Could not find query_plan_allowlist.txt";

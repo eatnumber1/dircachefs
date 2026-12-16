@@ -13,7 +13,7 @@
 #include "absl/strings/str_split.h"
 #include "test/qemu/environment.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // Read with std::ifstream, not the dcfs::syscalls wrappers: host tests use
 // this, and a host test may not link //dcfs:syscalls (repo_shape_test).
@@ -42,4 +42,4 @@ absl::StatusOr<std::string> EnvironmentValueOfThisProcess(
   return ValueInEnvironment(EnvironmentOfThisProcess(), name);
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

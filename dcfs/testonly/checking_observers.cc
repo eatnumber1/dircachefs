@@ -22,7 +22,7 @@
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/observers.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // Where the counters go: `file` if it is set, else a file of the daemon's own
@@ -64,8 +64,7 @@ Observers &CheckingObservers() {
     std::string file = environment("DCFS_COUNTERS_FILE");
     // The process's own start time, which a pid that comes round again does
     // not share (0 if /proc has none: the name then repeats).
-    absl::StatusOr<std::string> stat =
-        testonly::ReadFileToString("/proc/self/stat");
+    absl::StatusOr<std::string> stat = ReadFileToString("/proc/self/stat");
     std::string path = CountersPath(
         file, environment("DCFS_COUNTERS_DIR"), syscalls::getpid(),
         (stat.ok() ? ProcessStartTicks(*stat) : std::nullopt).value_or(0));
@@ -75,4 +74,4 @@ Observers &CheckingObservers() {
   return *observers;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

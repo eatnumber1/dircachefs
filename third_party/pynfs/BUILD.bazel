@@ -140,7 +140,7 @@ qemu_cc_test(
         "-Wl,--wrap=_ZN4dcfs8syscalls10pidfd_openEi",
         "-Wl,--wrap=_ZN4dcfs8syscalls17pidfd_send_signalERKNS_14FileDescriptorEi",
         "-Wl,--wrap=_ZN4dcfs10RunProgramENSt3__117basic_string_viewIcNS0_11char_traitsIcEEEENS0_4spanIKNS0_12basic_stringIcS3_NS0_9allocatorIcEEEELm18446744073709551615EEENS_7CaptureERKNS_14ProgramSettingE",
-        "-Wl,--wrap=_ZN4dcfs8testonly10RunCommandERKNSt3__16vectorINS1_12basic_stringIcNS1_11char_traitsIcEENS1_9allocatorIcEEEENS6_IS8_EEEE",
+        "-Wl,--wrap=_ZN4dcfs10RunCommandERKNSt3__16vectorINS0_12basic_stringIcNS0_11char_traitsIcEENS0_9allocatorIcEEEENS5_IS7_EEEE",
     ],
     deps = [
         ":pynfs_files",

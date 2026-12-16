@@ -52,7 +52,7 @@ void SleepMicros(long micros) {
 
 bool IsMounted(const std::string &mnt) {
   absl::StatusOr<std::string> info =
-      dcfs::testonly::ReadFileToString("/proc/self/mountinfo");
+      dcfs::ReadFileToString("/proc/self/mountinfo");
   if (!info.ok()) return false;
   const std::string needle = " " + mnt + " ";
   for (std::string_view line : absl::StrSplit(*info, '\n')) {
@@ -127,8 +127,8 @@ void DcfsProcess::Crash() {
 }
 
 uint64_t RssBytes(pid_t pid) {
-  absl::StatusOr<std::string> status = dcfs::testonly::ReadFileToString(
-      "/proc/" + std::to_string(pid) + "/status");
+  absl::StatusOr<std::string> status =
+      dcfs::ReadFileToString("/proc/" + std::to_string(pid) + "/status");
   if (!status.ok()) return 0;
   for (std::string_view line : absl::StrSplit(*status, '\n')) {
     if (absl::ConsumePrefix(&line, "VmRSS:")) {

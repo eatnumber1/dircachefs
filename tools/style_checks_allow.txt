@@ -524,33 +524,17 @@ dcfs/syscalls_test.cc|TEST_F|readability-math-missing-parentheses|1
 dcfs/testonly/assert_ok_and_assign.h|<file scope>|bugprone-macro-parentheses|2
 dcfs/testonly/assert_ok_and_assign.h|<file scope>|misc-include-cleaner|2
 dcfs/testonly/backing_fixture.h|SetUp|concurrency-mt-unsafe|1
-dcfs/testonly/btrfs_source_fixture.h|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/capabilities.h|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/checking_observers.cc|CheckingObservers|concurrency-mt-unsafe|1
-dcfs/testonly/checking_observers.h|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/cost_counter.cc|CostCounter::BackingCall|misc-unused-parameters|2
 dcfs/testonly/cost_counter.cc|CostCounter::CheckRequestBegin|misc-unused-parameters|1
 dcfs/testonly/cost_counter.cc|CostCounter::CheckRequestEnd|misc-unused-parameters|1
 dcfs/testonly/cost_counter.cc|CostCounter::CheckRunStarted|misc-unused-parameters|1
-dcfs/testonly/cost_counter.cc|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/cost_counter.h|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/cost_counter_test.cc|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/create_syscall_before_phase1.cc|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/dm_device.h|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/error_lines.h|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/fake_bookkeeping.h|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/fault_phase3_before_syscall.cc|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/fault_rename_phase3_before_syscall.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/fault_syscall_before_phase1.cc|WrapBeginRemove|const_local_value|1
 dcfs/testonly/fault_syscall_before_phase1.cc|WrapUnlinkAt|misc-unused-parameters|5
-dcfs/testonly/fault_syscall_before_phase1.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/files.h|ListDirectory|const_local_value|1
 dcfs/testonly/files.h|ListTree|const_local_value|1
 dcfs/testonly/files.h|ListTree|misc-no-recursion|1
 dcfs/testonly/files.h|RemoveAll|const_local_value|1
-dcfs/testonly/files.h|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/hypervisor.h|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/interruption_point_ignored.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/invariant_checker.cc|HasDirtyRow|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|HasMutationRow|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::CheckBookkeeping|capturing_mutating_lambda|4
@@ -577,18 +561,8 @@ dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|misc-unused-parame
 dcfs/testonly/invariant_checker.cc|InvariantChecker::SeeEveryDirtyDelete|capturing_mutating_lambda|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::Seen|bugprone-return-const-ref-from-parameter|1
 dcfs/testonly/main_recorder.cc|MainProtocolEvents|concurrency-mt-unsafe|2
-dcfs/testonly/observers.h|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/probe_fails_once.cc|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/process.cc|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/process.h|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/recover_dirty_fails_once.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|const_local_value|1
-dcfs/testonly/snapshot_after_syncfs.cc|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/status_wire.cc|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/status_wire.h|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/status_wire_test.cc|TEST|const_local_value|1
-dcfs/testonly/swallow_syscall_error.cc|<file scope>|nested_dcfs_namespace|1
-dcfs/testonly/thread_at_fsuid.h|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/trace_recorder.cc|FdJson|readability-avoid-nested-conditional-operator|2
 dcfs/testonly/trace_recorder.cc|JsonStr|cert-err33-c|1
 dcfs/testonly/trace_recorder.cc|JsonStr|const_local_value|1
@@ -647,8 +621,6 @@ dcfs/umount_helper_test.cc|ForkHolder|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/umount_helper_test.cc|ForkHolder|status_dropped|1
 dcfs/umount_helper_test.cc|LockDir|concurrency-mt-unsafe|1
 dcfs/umount_helper_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|4
-test/qemu/busybox_shell.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/busybox_shell.h|<file scope>|nested_dcfs_namespace|1
 test/qemu/cost_attribution.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/cost_attribution.cc|CostShardWordFromEnvironment|status_dropped|1
 test/qemu/cost_attribution.cc|DaemonCountsReport|status_dropped|1
@@ -663,59 +635,17 @@ test/qemu/cost_cpu_stat_test.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/cpio_newc.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/cpio_newc.h|<file scope>|nested_dcfs_namespace|1
 test/qemu/cpio_newc_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/environment.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/environment.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/environment_of_this_process.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/environment_of_this_process.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/environment_probe_test.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/environment_probe_test.cc|Probe|status_dropped|1
-test/qemu/environment_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/expected_skips_args_test.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/fake_clock.cc|main|status_dropped|1
-test/qemu/fake_exit_test.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/fake_qemu.cc|main|status_dropped|1
 test/qemu/fake_timeout.cc|main|status_dropped|1
 test/qemu/flight_channel_check_test.cc|Check|status_dropped|1
 test/qemu/flight_channel_check_test.cc|Run|status_dropped|1
-test/qemu/flight_channel_pattern.h|<file scope>|nested_dcfs_namespace|1
 test/qemu/flight_check_binaries_test.cc|Run|status_dropped|1
-test/qemu/flight_check_main.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/flight_check_main.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/flight_decoder.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/flight_decoder.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/flight_decoder_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/flight_decoder_test_helpers.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/flight_filter_eval.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/flight_filter_eval.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/flight_filter_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/flight_recorder_check.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/flight_recorder_check.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/flight_recorder_check_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/flight_stream.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/flight_stream.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/flight_stream_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/cthon04_failure_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/cthon04_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/cthon04_test.h|<file scope>|nested_dcfs_namespace|1
 test/qemu/guest/dio_alignment_test.cc|StatxAlignment|status_dropped|1
-test/qemu/guest/flight_channel_sender.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/flight_reader.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/flight_reader.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/flight_recorder.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/flight_recorder.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/kernel_oops.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/kernel_oops.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/kernel_oops_guest_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/kernel_oops_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/mem_sampler.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/guest/mem_sampler.cc|Pids|status_dropped|1
 test/qemu/guest/mem_sampler.cc|RamdisksKib|status_dropped|2
 test/qemu/guest/mem_sampler.cc|ReadFile|status_dropped|1
-test/qemu/guest/mem_sampler.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/mem_sampler_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/memory_verdicts.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/memory_verdicts.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/memory_verdicts_test.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/guest/rename_diff_test.cc|BindReadOnly|status_dropped|1
 test/qemu/guest/rename_observer_test.cc|RunScenario|status_uninitialized|3
 test/qemu/guest/setid_diff.cc|<file scope>|nested_dcfs_namespace|1
@@ -729,25 +659,13 @@ test/qemu/guest/setid_diff_setacl.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/guest/setid_diff_truncate.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/guest/setid_diff_write.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/guest/setid_diff_zero.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/sibylfs_report.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/guest/sibylfs_report.cc|SibylfsExitStatus|status_dropped|1
-test/qemu/guest/sibylfs_report.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/sibylfs_report_files.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/sibylfs_report_files.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/sibylfs_report_files_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/sibylfs_report_test.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/guest/stacked_backing_test.cc|Differential|const_local_value|1
 test/qemu/guest/stacked_backing_test.cc|Stack|const_local_value|1
 test/qemu/guest/startup_window_test.cc|DeviceAtMnt|status_dropped|1
-test/qemu/guest/sync_point_cost_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/sync_point_counts.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/guest/sync_point_counts.cc|BdiName|status_dropped|1
-test/qemu/guest/sync_point_counts.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/sync_point_counts_test.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/guest/sync_point_counts_test.cc|TEST|status_dropped|5
 test/qemu/guest/time_travel_iowait_test.cc|ReadOnce|status_dropped|1
-test/qemu/guest/tracefs.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/tracefs.h|<file scope>|nested_dcfs_namespace|1
 test/qemu/guest/xattr_limits_test.cc|TEST_F|status_dropped|3
 test/qemu/guest_closure.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/guest_closure.h|<file scope>|nested_dcfs_namespace|1
@@ -762,29 +680,13 @@ test/qemu/gzip_unpacked_size.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/gzip_unpacked_size.h|<file scope>|nested_dcfs_namespace|1
 test/qemu/gzip_unpacked_size_test.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/harness_waits_test.cc|Spawn|status_dropped|1
-test/qemu/host_script_commands_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/judge_summary.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/judge_summary.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/judge_summary_test.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/missing_source_test.cc|RunScript|status_dropped|1
 test/qemu/mkinitramfs_tree_test.cc|MakeTree|status_dropped|2
 test/qemu/mkinitramfs_tree_test.cc|Unpack|status_dropped|1
 test/qemu/pressure_probe_test.cc|Probe|status_dropped|1
-test/qemu/run_qemu_accel_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/run_qemu_archives_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/run_qemu_boot_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/run_qemu_disks_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/run_qemu_fake.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/run_qemu_limit_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/run_qemu_nul_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/run_qemu_shards_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/run_qemu_skips_test.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/run_qemu_verdict_cc_test.cc|RunQemu|status_dropped|1
-test/qemu/spawn.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/spawn.h|<file scope>|nested_dcfs_namespace|1
 test/qemu/sqlite_durability_lib_test.cc|EpochStates|status_dropped|1
 test/qemu/strace_budget_test.cc|Compare|status_dropped|1
-test/qemu/test_environment_value.h|<file scope>|nested_dcfs_namespace|1
 test/qemu/tmpfs_pages.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/tmpfs_pages.h|<file scope>|nested_dcfs_namespace|1
 test/qemu/tmpfs_pages_test.cc|<file scope>|nested_dcfs_namespace|1
@@ -948,13 +850,9 @@ dcfs/status_test.cc|TEST|char_pointer_string|1
 dcfs/syscalls.h|<file scope>|char_pointer_string|5
 dcfs/syscalls_test.cc|SetUp|char_pointer_string|1
 dcfs/testonly/backing_fixture.h|SetUp|char_pointer_string|1
-dcfs/testonly/backing_fixture.h|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/checking_observers.cc|CheckingObservers|char_pointer_string|1
-dcfs/testonly/checking_observers.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/invariant_checker.cc|InvariantChecker::OnUpdate|char_pointer_string|2
-dcfs/testonly/invariant_checker.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/invariant_checker.h|<file scope>|char_pointer_string|2
-dcfs/testonly/invariant_checker.h|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/main_recorder.cc|MainProtocolEvents|char_pointer_string|2
 dcfs/testonly/skip_mark_unknown.cc|__wrap_sqlite3_step|char_pointer_string|1
 dcfs/testonly/trace_recorder.cc|Bool|char_pointer_string|1
@@ -963,11 +861,8 @@ dcfs/testonly/trace_recorder.cc|FdJson|char_pointer_string|2
 dcfs/testonly/trace_recorder.cc|ModeOf|char_pointer_string|1
 dcfs/testonly/trace_recorder.cc|TraceRecorder::Enter|char_pointer_string|1
 dcfs/testonly/trace_recorder.cc|WrittenName|char_pointer_string|1
-dcfs/testonly/trace_recorder.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/trace_recorder.h|<file scope>|char_pointer_string|2
-dcfs/testonly/trace_recorder.h|<file scope>|nested_dcfs_namespace|1
 dcfs/testonly/trace_recorder_test.cc|SetUp|char_pointer_string|1
-dcfs/testonly/trace_recorder_test.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/umount_helper_test.cc|LockDir|char_pointer_string|1
 test/qemu/guest/kernel_facts_test.cc|Describe|char_pointer_string|1
 tools/banned_symbols_fixture.cc|main|char_pointer_string|1

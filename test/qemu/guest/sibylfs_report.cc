@@ -15,7 +15,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // The exit statuses guest/sibylfs.sh reads (sibylfs_report.h).
@@ -262,4 +262,4 @@ int SibylfsExitStatus(const absl::StatusOr<SibylfsReport> &report) {
   return report->failed ? kFailed : 0;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

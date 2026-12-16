@@ -10,7 +10,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // What of a child's output Sh collects.
 enum class ShellCapture {
@@ -97,6 +97,6 @@ class BusyboxShell {
   std::string functions_;
 };
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_BUSYBOX_SHELL_H_

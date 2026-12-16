@@ -62,16 +62,16 @@ FaultDisk::FaultDisk(std::string name, std::string device, uint64_t sectors)
 absl::StatusOr<std::unique_ptr<FaultDisk> absl_nonnull> FaultDisk::Wrap(
     std::string_view name, std::string_view device) {
   ASSIGN_OR_RETURN(uint64_t sectors, Sectors(device));
-  RETURN_IF_ERROR(testonly::RunCommand(
-      {std::string(kDmsetup), "create", "--noudevsync", std::string(name),
-       "--table", Table(device, sectors, Mode::kHealthy)}));
+  RETURN_IF_ERROR(RunCommand({std::string(kDmsetup), "create", "--noudevsync",
+                              std::string(name), "--table",
+                              Table(device, sectors, Mode::kHealthy)}));
   return std::unique_ptr<FaultDisk>(
       new FaultDisk(std::string(name), std::string(device), sectors));
 }
 
 FaultDisk::~FaultDisk() {
-  absl::Status removed = testonly::RunCommand(
-      {std::string(kDmsetup), "remove", "--noudevsync", name_});
+  absl::Status removed =
+      RunCommand({std::string(kDmsetup), "remove", "--noudevsync", name_});
   if (!removed.ok()) LOG(ERROR) << "FaultDisk " << name_ << ": " << removed;
 }
 
@@ -83,20 +83,17 @@ std::string FaultDisk::Path() const {
 // flush, and the point is to leave the mounted filesystem's writes in flight),
 // load the table, resume.
 absl::Status FaultDisk::Switch(Mode mode) {
-  RETURN_IF_ERROR(testonly::RunCommand(
+  RETURN_IF_ERROR(RunCommand(
       {std::string(kDmsetup), "suspend", "--nolockfs", "--noudevsync", name_}));
   // A failed load still resumes the device, with its old table.
   absl::Cleanup resume_after_failure = [this] {
-    testonly::RunCommand(
-        {std::string(kDmsetup), "resume", "--noudevsync", name_})
+    RunCommand({std::string(kDmsetup), "resume", "--noudevsync", name_})
         .IgnoreError();
   };
-  RETURN_IF_ERROR(
-      testonly::RunCommand({std::string(kDmsetup), "load", name_, "--table",
-                            Table(device_, sectors_, mode)}));
+  RETURN_IF_ERROR(RunCommand({std::string(kDmsetup), "load", name_, "--table",
+                              Table(device_, sectors_, mode)}));
   std::move(resume_after_failure).Cancel();
-  return testonly::RunCommand(
-      {std::string(kDmsetup), "resume", "--noudevsync", name_});
+  return RunCommand({std::string(kDmsetup), "resume", "--noudevsync", name_});
 }
 
 }  // namespace dcfs

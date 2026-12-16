@@ -14,7 +14,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 constexpr std::size_t kMaxMatches = 20;
@@ -161,4 +161,4 @@ std::vector<std::string> KernelOopsReport(std::string_view kernel_log) {
   return report;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

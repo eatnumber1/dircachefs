@@ -56,7 +56,7 @@ there.
 
 The checking build (`//dcfs:main_static_checked`, linking
 `dcfs/testonly/main_invariant_checker.cc`) and the harness install
-`testonly::InvariantChecker`, which checks:
+`InvariantChecker` (dcfs/testonly), which checks:
 
 - at every backing syscall: no transaction is open and no statement is
   part way through its rows (a read cursor holds a read transaction):

@@ -46,7 +46,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
-using ::dcfs::testonly::ErrorLines;
+using ::dcfs::ErrorLines;
 
 // Where the rootfs image (//test/qemu:sqlite_rootfs) is mounted: the
 // testfixture, the test files and Tcl's library are read from there.
@@ -58,8 +58,7 @@ constexpr std::string_view kMnt = "/mnt";
 // The kernel command line's word NAME=VALUE: its VALUE, or nothing if there is
 // no such word.
 absl::StatusOr<std::optional<std::string>> CmdlineValue(std::string_view name) {
-  ASSIGN_OR_RETURN(std::string cmdline,
-                   testonly::ReadFileToString("/proc/cmdline"));
+  ASSIGN_OR_RETURN(std::string cmdline, ReadFileToString("/proc/cmdline"));
   std::string prefix = absl::StrCat(name, "=");
   for (std::string_view word :
        absl::StrSplit(cmdline, absl::ByAnyChar(" \n"), absl::SkipEmpty())) {

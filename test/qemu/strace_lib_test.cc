@@ -25,7 +25,7 @@
 namespace dcfs {
 namespace {
 
-using ::dcfs::testonly::TestEnvironmentValue;
+using ::dcfs::TestEnvironmentValue;
 
 using ::testing::Eq;
 using ::testing::HasSubstr;
@@ -102,10 +102,10 @@ class StraceLibTest : public testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(
-        testonly::BusyboxShell shell,
-        testonly::BusyboxShell::Create(
-            {"awk", "basename", "cat", "cp", "cut", "diff", "dirname", "grep",
-             "head", "mkdir", "rm", "sed", "sh", "sort", "tr", "uniq", "wc"}));
+        BusyboxShell shell,
+        BusyboxShell::Create({"awk", "basename", "cat", "cp", "cut", "diff",
+                              "dirname", "grep", "head", "mkdir", "rm", "sed",
+                              "sh", "sort", "tr", "uniq", "wc"}));
     shell_.emplace(std::move(shell));
     Write("raw", kRaw);
     Write("probe", kProbe);
@@ -149,12 +149,12 @@ cp raw "$STRACE_DIR/op.raw"
 )";
 
   // The shell SetUp made; the tests do not run if it failed.
-  testonly::BusyboxShell &Shell() {
+  BusyboxShell &Shell() {
     if (!shell_.has_value()) std::terminate();
     return *shell_;
   }
 
-  std::optional<testonly::BusyboxShell> shell_;
+  std::optional<BusyboxShell> shell_;
 };
 
 TEST_F(StraceLibTest, EverySyscallIsClassified) {

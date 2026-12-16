@@ -37,36 +37,35 @@ using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
 
 TEST(RunCommandTest, ASucceedingCommandIsOk) {
-  EXPECT_THAT(testonly::RunCommand({"/bin/true"}), IsOk());
+  EXPECT_THAT(RunCommand({"/bin/true"}), IsOk());
 }
 
 TEST(RunCommandTest, ANonZeroExitNamesTheCommandAndItsStatus) {
-  EXPECT_THAT(testonly::RunCommand({"/bin/sh", "-c", "exit 3"}),
+  EXPECT_THAT(RunCommand({"/bin/sh", "-c", "exit 3"}),
               StatusIs(absl::StatusCode::kInternal,
                        HasSubstr("`/bin/sh -c exit 3` exited with status 3")));
 }
 
 TEST(RunCommandTest, ASignalNamesTheCommandAndTheSignal) {
-  EXPECT_THAT(testonly::RunCommand({"/bin/sh", "-c", "kill -9 $$"}),
+  EXPECT_THAT(RunCommand({"/bin/sh", "-c", "kill -9 $$"}),
               StatusIs(absl::StatusCode::kInternal,
                        HasSubstr("was killed by signal 9")));
 }
 
 TEST(RunCommandTest, AMissingProgramExitsWith127) {
-  EXPECT_THAT(testonly::RunCommand({"/no/such/program"}),
+  EXPECT_THAT(RunCommand({"/no/such/program"}),
               StatusIs(absl::StatusCode::kInternal,
                        HasSubstr("exited with status 127")));
 }
 
 TEST(RunCommandTest, NoCommandIsAnError) {
-  EXPECT_THAT(testonly::RunCommand({}),
-              StatusIs(absl::StatusCode::kInternal,
-                       HasSubstr("RunCommand of no command")));
+  EXPECT_THAT(RunCommand({}), StatusIs(absl::StatusCode::kInternal,
+                                       HasSubstr("RunCommand of no command")));
 }
 
 TEST(DescribeWaitStatusTest, SaysHowAChildEnded) {
-  EXPECT_EQ(testonly::DescribeWaitStatus(7 << 8), "exited with status 7");
-  EXPECT_EQ(testonly::DescribeWaitStatus(9), "was killed by signal 9");
+  EXPECT_EQ(DescribeWaitStatus(7 << 8), "exited with status 7");
+  EXPECT_EQ(DescribeWaitStatus(9), "was killed by signal 9");
 }
 
 // A directory of its own on the guest's disk (TEST_TMPDIR).
@@ -81,21 +80,19 @@ std::string NewDirectory(std::string_view name) {
 // bound to a path, which then names a socket.
 TEST(BoundUnixDatagramSocketTest, LeavesASocketAtItsPath) {
   std::string path = absl::StrCat(NewDirectory("notify"), "/socket");
-  ASSERT_OK_AND_ASSIGN(FileDescriptor bound,
-                       testonly::BoundUnixDatagramSocket(path));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor bound, BoundUnixDatagramSocket(path));
   ASSERT_OK_AND_ASSIGN(struct stat st, syscalls::stat(path));
   EXPECT_TRUE(S_ISSOCK(st.st_mode));
-  EXPECT_EQ(StatusToErrno(testonly::BoundUnixDatagramSocket(path).status()),
-            EADDRINUSE);
+  EXPECT_EQ(StatusToErrno(BoundUnixDatagramSocket(path).status()), EADDRINUSE);
 }
 
 TEST(BoundUnixDatagramSocketTest, AnOverlongPathIsRefused) {
-  EXPECT_THAT(testonly::BoundUnixDatagramSocket(std::string(200, 'x')),
+  EXPECT_THAT(BoundUnixDatagramSocket(std::string(200, 'x')),
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 TEST(BoundUnixDatagramSocketTest, AnUnreachablePathKeepsItsErrno) {
-  EXPECT_THAT(testonly::BoundUnixDatagramSocket("/no-such-dir/socket"),
+  EXPECT_THAT(BoundUnixDatagramSocket("/no-such-dir/socket"),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -122,13 +119,13 @@ absl::StatusOr<std::string> HowAChildEnded(absl::FunctionRef<int()> in_child) {
   }
   int wait_status = -1;
   RETURN_IF_ERROR(syscalls::waitpid(child, &wait_status, 0).status());
-  return testonly::DescribeWaitStatus(wait_status);
+  return DescribeWaitStatus(wait_status);
 }
 
 // The namespace is made and its child reaped.
 TEST(UserNamespaceMappingRootToTest, TheChildIsReapedWhenTheNamespaceIsMade) {
   EXPECT_THAT(HowAChildEnded([] {
-                return testonly::UserNamespaceMappingRootTo(kAnyOutside).ok()
+                return UserNamespaceMappingRootTo(kAnyOutside).ok()
                            ? kAsRequired
                            : kAnotherAnswer;
               }),
@@ -144,7 +141,7 @@ TEST(UserNamespaceMappingRootToTest, AChildThatCannotUnshareIsAnError) {
   EXPECT_THAT(HowAChildEnded([&jail] {
                 if (!syscalls::chroot(jail).ok()) return kNoChroot;
                 absl::Status made =
-                    testonly::UserNamespaceMappingRootTo(kAnyOutside).status();
+                    UserNamespaceMappingRootTo(kAnyOutside).status();
                 bool the_error =
                     absl::IsInternal(made) &&
                     absl::StrContains(absl::StrCat(made), "before it unshared");

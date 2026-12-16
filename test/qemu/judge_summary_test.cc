@@ -22,7 +22,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using ::testing::AllOf;
@@ -232,10 +232,10 @@ class RunTest : public ::testing::Test {
   static std::string File(const std::string &name,
                           const std::vector<std::string> &lines) {
     std::string path = absl::StrCat(::testing::TempDir(), "/", name);
-    EXPECT_THAT(testonly::WriteStringToFile(
-                    path, absl::StrCat(absl::StrJoin(lines, "\n"),
-                                       lines.empty() ? "" : "\n")),
-                ::absl_testing::IsOk());
+    EXPECT_THAT(
+        WriteStringToFile(path, absl::StrCat(absl::StrJoin(lines, "\n"),
+                                             lines.empty() ? "" : "\n")),
+        ::absl_testing::IsOk());
     return path;
   }
   // failures-with-entries over the results files, with entries 0 and 1 of a
@@ -431,7 +431,7 @@ TEST_F(RunTest, TotalsWritesTheVariablesAndPrintsTheCountMismatch) {
   EXPECT_EQ(Run({"totals", variables, "3", results}), 0) << err_.str();
   EXPECT_THAT(out_.str(), HasSubstr("TEST judge-states FAIL (judged 2 states, "
                                     "the replay took 3)"));
-  EXPECT_THAT(testonly::ReadFileToString(variables),
+  EXPECT_THAT(ReadFileToString(variables),
               ::absl_testing::IsOkAndHolds(
                   AllOf(HasSubstr("STATES=2\n"), HasSubstr("VIOLATIONS=1\n"))));
 }
@@ -475,4 +475,4 @@ TEST_F(RunTest, ArgumentsThatAreNoCommandAreRefused) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

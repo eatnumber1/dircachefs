@@ -24,7 +24,7 @@
 #include "test/qemu/environment_of_this_process.h"
 #include "test/qemu/spawn.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 namespace fs = std::filesystem;
@@ -149,4 +149,4 @@ absl::StatusOr<std::string> BusyboxShell::RunFunction(
   return Output(script, argv);
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

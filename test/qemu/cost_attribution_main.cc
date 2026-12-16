@@ -160,8 +160,7 @@ absl::Status Lookup(const dcfs::FileDescriptor &map, const void *key,
 }
 
 absl::StatusOr<uint64_t> Symbol(std::string_view name) {
-  ASSIGN_OR_RETURN(auto symbols,
-                   dcfs::testonly::ReadFileToString("/proc/kallsyms"));
+  ASSIGN_OR_RETURN(auto symbols, dcfs::ReadFileToString("/proc/kallsyms"));
   for (std::string_view line : absl::StrSplit(symbols, '\n')) {
     std::vector<std::string_view> fields =
         absl::StrSplit(line, absl::ByAsciiWhitespace(), absl::SkipEmpty());
@@ -177,7 +176,7 @@ absl::StatusOr<uint64_t> Symbol(std::string_view name) {
 
 absl::StatusOr<dcfs::FileDescriptor> Program(const std::string &path,
                                              const Maps &maps) {
-  ASSIGN_OR_RETURN(auto bytes, dcfs::testonly::ReadFileToString(path));
+  ASSIGN_OR_RETURN(auto bytes, dcfs::ReadFileToString(path));
   if (bytes.empty() || bytes.size() % sizeof(bpf_insn) != 0) {
     return dcfs::InvalidArgumentErrorBuilder() << "invalid BPF instructions";
   }
@@ -224,7 +223,7 @@ absl::StatusOr<dcfs::FileDescriptor> Program(const std::string &path,
 absl::Status Attach(const dcfs::FileDescriptor &program, std::string_view event,
                     std::vector<dcfs::FileDescriptor> &events) {
   ASSIGN_OR_RETURN(auto text,
-                   dcfs::testonly::ReadFileToString(absl::StrCat(
+                   dcfs::ReadFileToString(absl::StrCat(
                        kInstance, "/events/dcfs_cost/", event, "/id")));
   uint64_t id = 0;
   if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(text), &id)) {
@@ -304,8 +303,7 @@ absl::Status AddKprobes(TracingState &state) {
     RETURN_IF_ERROR(Write(absl::StrCat(kTracing, "/kprobe_events"),
                           absl::StrCat("p:dcfs_cost/", definition), O_APPEND))
         << " error_log: "
-        << dcfs::testonly::ReadFileToString(
-               absl::StrCat(kTracing, "/error_log"))
+        << dcfs::ReadFileToString(absl::StrCat(kTracing, "/error_log"))
                .value_or("(none)");
     state.probes.emplace_back(definition.substr(0, definition.find(' ')));
   }
@@ -332,8 +330,7 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
   // The guest kernels are built with everything in (CONFIG_EXT4_FS=y), so
   // ext4_io_end is in vmlinux's BTF: no module has a split BTF to read
   // (Documentation/bpf/btf.rst, "kernel module BTF").
-  ASSIGN_OR_RETURN(auto btf,
-                   dcfs::testonly::ReadFileToString("/sys/kernel/btf/vmlinux"));
+  ASSIGN_OR_RETURN(auto btf, dcfs::ReadFileToString("/sys/kernel/btf/vmlinux"));
   ASSIGN_OR_RETURN(auto layout, dcfs::cost::ReadLayout(btf));
   CostConfig config = {};
   if (!absl::SimpleAtoi(cgroup, &config.cgroup)) {
@@ -485,7 +482,7 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
   uint64_t lost = 0;
   RETURN_IF_ERROR(Lookup(maps[4], &zero, &lost));
   RETURN_IF_ERROR(dcfs::cost::CheckAggregationErrors(lost));
-  ASSIGN_OR_RETURN(auto profile, dcfs::testonly::ReadFileToString(absl::StrCat(
+  ASSIGN_OR_RETURN(auto profile, dcfs::ReadFileToString(absl::StrCat(
                                      kTracing, "/kprobe_profile")));
   RETURN_IF_ERROR(dcfs::cost::CheckProbeProfile(profile));
   dcfs::cost::Attribution result;
@@ -620,7 +617,7 @@ absl::Status Signal(const dcfs::FileDescriptor &fd,
   // status_wire.h preserves code and errno payload across the control socket.
   // Separate seqpackets frame the length and the serialized status, with no
   // partial-stream reads or retry loop. OK serializes to an empty payload.
-  std::string text = dcfs::testonly::SerializeStatus(status);
+  std::string text = dcfs::SerializeStatus(status);
   uint64_t size = text.size();
   ASSIGN_OR_RETURN(auto n, dcfs::backing::Write(fd, &size, sizeof(size)));
   if (n != sizeof(size)) {
@@ -650,7 +647,7 @@ absl::Status Await(const dcfs::FileDescriptor &fd) {
       return dcfs::InternalErrorBuilder() << "short collector status";
     }
   }
-  ASSIGN_OR_RETURN(auto status, dcfs::testonly::ParseStatus(text));
+  ASSIGN_OR_RETURN(auto status, dcfs::ParseStatus(text));
   return status;
 }
 

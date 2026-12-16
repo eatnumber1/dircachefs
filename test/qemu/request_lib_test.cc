@@ -19,8 +19,6 @@
 #include "test/qemu/busybox_shell.h"
 #include "test/qemu/test_environment_value.h"
 
-using ::dcfs::testonly::TestEnvironmentValue;
-
 namespace dcfs {
 namespace {
 
@@ -29,10 +27,9 @@ using ::testing::Eq;
 class RequestLibTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(
-        testonly::BusyboxShell shell,
-        testonly::BusyboxShell::Create({"awk", "cat", "grep", "tr"}));
-    shell_ = std::make_unique<testonly::BusyboxShell>(std::move(shell));
+    ASSERT_OK_AND_ASSIGN(BusyboxShell shell,
+                         BusyboxShell::Create({"awk", "cat", "grep", "tr"}));
+    shell_ = std::make_unique<BusyboxShell>(std::move(shell));
     strace_lib_ = TestEnvironmentValue("STRACE_LIB");
     ASSERT_FALSE(strace_lib_.empty()) << "STRACE_LIB is not set";
     request_lib_ = TestEnvironmentValue("REQUEST_LIB");
@@ -60,7 +57,7 @@ class RequestLibTest : public testing::Test {
     return out.ok() ? *out : "";
   }
 
-  std::unique_ptr<testonly::BusyboxShell> shell_;
+  std::unique_ptr<BusyboxShell> shell_;
   std::string strace_lib_;
   std::string request_lib_;
 };

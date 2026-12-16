@@ -85,7 +85,7 @@ absl::StatusOr<std::string> Exercise(const std::string &path) {
   absl::StrAppendFormat(&out, " truncated=%d", st.st_size);
   RETURN_IF_ERROR(backing::Fsync(fd));
   fd = FileDescriptor();
-  ASSIGN_OR_RETURN(std::string contents, testonly::ReadFileToString(path));
+  ASSIGN_OR_RETURN(std::string contents, ReadFileToString(path));
   absl::StrAppendFormat(
       &out, " read=%d,%s", contents.size(),
       absl::StrCat(contents.substr(0, kHello.size()), "|",

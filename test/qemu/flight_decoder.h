@@ -14,7 +14,7 @@
 
 #include "absl/status/statusor.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // One data event: its timestamp (the trace clock's value when the event was
 // written: the counter, with the "counter" trace_clock) and its payload, which
@@ -43,6 +43,6 @@ void AppendLittleEndian(std::string &out, uint64_t value, size_t width);
 // a record that runs past the committed bytes.
 absl::StatusOr<FlightPage> DecodeFlightPage(std::string_view page);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_FLIGHT_DECODER_H_

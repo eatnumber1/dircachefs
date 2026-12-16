@@ -17,7 +17,7 @@
 namespace {
 
 absl::StatusOr<std::string> CheckStream(std::string_view bytes) {
-  absl::Status status = dcfs::testonly::CheckRecorderStream(bytes);
+  absl::Status status = dcfs::CheckRecorderStream(bytes);
   if (!status.ok()) return status;
   return absl::StrCat("the stream (", bytes.size(),
                       " bytes) has a setup, a stats record, no loss and the "
@@ -28,6 +28,5 @@ absl::StatusOr<std::string> CheckStream(std::string_view bytes) {
 
 int main(int argc, char **argv) {
   std::vector<std::string_view> args(argv, argv + argc);
-  return dcfs::testonly::RunFlightCheck("flight_recorder_check", args,
-                                        CheckStream);
+  return dcfs::RunFlightCheck("flight_recorder_check", args, CheckStream);
 }

@@ -22,13 +22,12 @@ using ::testing::Eq;
 using ::testing::HasSubstr;
 
 TEST(TcgBootTest, TheGuestIsToldItRunsUnderTcg) {
-  ASSERT_OK_AND_ASSIGN(std::string cmdline,
-                       testonly::ReadFileToString("/proc/cmdline"));
+  ASSERT_OK_AND_ASSIGN(std::string cmdline, ReadFileToString("/proc/cmdline"));
   EXPECT_THAT(cmdline, HasSubstr("dcfs_accel=tcg"));
 }
 
 TEST(TcgBootTest, QemuReportsTcgAsTheHypervisor) {
-  EXPECT_THAT(testonly::HypervisorSignature(), Eq("TCGTCGTCGTCG"));
+  EXPECT_THAT(HypervisorSignature(), Eq("TCGTCGTCGTCG"));
 }
 
 }  // namespace

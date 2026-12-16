@@ -202,10 +202,10 @@ TEST(SyscallsProcessTest, PosixSpawnChdirStartsTheChildInTheDirectory) {
 
 TEST(SyscallsProcessTest, PosixSpawnOpenMakesTheFileTheChildsDescriptor) {
   ASSERT_OK_AND_ASSIGN(std::string directory,
-                       testonly::MakeTempDirectory("/tmp", "spawn_open_"));
+                       MakeTempDirectory("/tmp", "spawn_open_"));
   std::string input = absl::StrCat(directory, "/input");
   std::string output = absl::StrCat(directory, "/output");
-  ASSERT_THAT(testonly::WriteStringToFile(input, "hello\n"), IsOk());
+  ASSERT_THAT(WriteStringToFile(input, "hello\n"), IsOk());
   // chosen: rw-------, a file only the test reads back.
   constexpr mode_t kOutputMode = 0600;
   EXPECT_EQ(SpawnShellExitStatus(
@@ -215,16 +215,16 @@ TEST(SyscallsProcessTest, PosixSpawnOpenMakesTheFileTheChildsDescriptor) {
                                              O_WRONLY | O_CREAT | O_TRUNC,
                                              kOutputMode)}),
             0);
-  EXPECT_THAT(testonly::ReadFileToString(output), IsOkAndHolds("got hello\n"));
+  EXPECT_THAT(ReadFileToString(output), IsOkAndHolds("got hello\n"));
   EXPECT_EQ(SpawnFailureErrno({syscalls::SpawnAction::Open(
                 STDIN_FILENO, directory + "/missing", O_RDONLY, 0)}),
             ENOENT);
-  testonly::RemoveAll(directory);
+  RemoveAll(directory);
 }
 
 TEST(SyscallsProcessTest, PosixSpawnDup2CopiesTheCallersDescriptor) {
   ASSERT_OK_AND_ASSIGN(std::string directory,
-                       testonly::MakeTempDirectory("/tmp", "spawn_dup2_"));
+                       MakeTempDirectory("/tmp", "spawn_dup2_"));
   std::string output = absl::StrCat(directory, "/output");
   // chosen: rw-------, a file only the test reads back.
   constexpr mode_t kOutputMode = 0600;
@@ -232,20 +232,18 @@ TEST(SyscallsProcessTest, PosixSpawnDup2CopiesTheCallersDescriptor) {
       FileDescriptor file,
       backing::Openat(DirFd::Cwd(), output, O_WRONLY | O_CREAT | O_TRUNC,
                       kOutputMode));
-  EXPECT_EQ(
-      SpawnShellExitStatus(
-          "echo copied", {syscalls::SpawnAction::Dup2(
-                             testonly::DescriptorNumber(file), STDOUT_FILENO)}),
-      0);
-  EXPECT_THAT(testonly::ReadFileToString(output), IsOkAndHolds("copied\n"));
-  testonly::RemoveAll(directory);
+  EXPECT_EQ(SpawnShellExitStatus("echo copied",
+                                 {syscalls::SpawnAction::Dup2(
+                                     DescriptorNumber(file), STDOUT_FILENO)}),
+            0);
+  EXPECT_THAT(ReadFileToString(output), IsOkAndHolds("copied\n"));
+  RemoveAll(directory);
 }
 
 TEST(SyscallsProcessTest, PosixSpawnRunsTheActionsInTheOrderGiven) {
   ASSERT_OK_AND_ASSIGN(std::string directory,
-                       testonly::MakeTempDirectory("/tmp", "spawn_order_"));
-  ASSERT_THAT(testonly::WriteStringToFile(directory + "/relative", "ordered\n"),
-              IsOk());
+                       MakeTempDirectory("/tmp", "spawn_order_"));
+  ASSERT_THAT(WriteStringToFile(directory + "/relative", "ordered\n"), IsOk());
   std::string script = "read word; test \"$word\" = ordered";
   // A relative path opens in the directory the earlier Chdir made current.
   EXPECT_EQ(SpawnShellExitStatus(
@@ -258,7 +256,7 @@ TEST(SyscallsProcessTest, PosixSpawnRunsTheActionsInTheOrderGiven) {
                                    STDIN_FILENO, "relative", O_RDONLY, 0),
                                syscalls::SpawnAction::Chdir(directory)}),
             ENOENT);
-  testonly::RemoveAll(directory);
+  RemoveAll(directory);
 }
 
 TEST(SyscallsProcessTest, PosixSpawnDup2OfAnInvalidDescriptorIsEbadf) {
@@ -273,12 +271,11 @@ TEST(SyscallsProcessTest, Dup2ReplacesTheTargetDescriptor) {
       backing::Openat(DirFd::Cwd(), "/dev/zero", O_RDONLY);
   ASSERT_THAT(a, IsOk());
   ASSERT_THAT(b, IsOk());
-  ASSERT_THAT(syscalls::dup2(*a, testonly::DescriptorNumber(*b)), IsOk());
+  ASSERT_THAT(syscalls::dup2(*a, DescriptorNumber(*b)), IsOk());
   char c = 'x';
   // The target now reads like /dev/null: end of file at once.
   EXPECT_THAT(backing::Read(*b, &c, 1), ::absl_testing::IsOkAndHolds(0u));
-  EXPECT_FALSE(
-      syscalls::dup2(FileDescriptor(), testonly::DescriptorNumber(*b)).ok());
+  EXPECT_FALSE(syscalls::dup2(FileDescriptor(), DescriptorNumber(*b)).ok());
 }
 
 // A child stopped on SIGSTOP has not exited: WNOHANG reports nothing (si_pid

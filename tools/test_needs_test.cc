@@ -843,7 +843,7 @@ TEST_F(FixtureTest, ABpfCallInOwnSourcesNeedsKprobes) {
   for (std::string_view source :
        {"auto r = testonly::Bpf(0, attr, size);\n",
         "using dcfs::testonly::Bpf;\nauto r = Bpf(0, attr, size);\n",
-        "namespace dcfs::testonly {\nauto r = Bpf(0, attr, size);\n}\n"}) {
+        "namespace dcfs {\nauto r = Bpf(0, attr, size);\n}\n"}) {
     EXPECT_THAT(Check({guest}, {{"a.cc", std::string(source)}}, ""),
                 ElementsAre(::testing::HasSubstr("lacks need kprobes")))
         << source;
@@ -1776,7 +1776,7 @@ std::set<std::string> ProvidedBy(std::string_view files_variable) {
   std::optional<std::string> files = dcfs::tools::TestVariable(files_variable);
   EXPECT_TRUE(files.has_value()) << files_variable;
   for (std::string_view file : absl::StrSplit(files.value_or(""), ' ')) {
-    absl::StatusOr<std::string> text = dcfs::testonly::ReadFileToString(file);
+    absl::StatusOr<std::string> text = dcfs::ReadFileToString(file);
     EXPECT_THAT(text, absl_testing::IsOk()) << file;
     for (std::string_view line : absl::StrSplit(text.value_or(""), '\n')) {
       if (line.empty() || line.front() == '#') continue;

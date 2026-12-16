@@ -94,13 +94,13 @@ TEST(FilesTest, ReadFileAndListDirectory) {
   ASSERT_THAT(syscalls::mkdir(directory, 0700), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(directory, "/b.jsonl"), "x\n"), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(directory, "/a.jsonl"), ""), IsOk());
-  EXPECT_THAT(ListDirectory(directory),
+  EXPECT_THAT(ListDirectoryNames(directory),
               IsOkAndHolds(ElementsAre("a.jsonl", "b.jsonl")));
   EXPECT_THAT(ReadFile(absl::StrCat(directory, "/b.jsonl")),
               IsOkAndHolds("x\n"));
   EXPECT_THAT(ReadFile(absl::StrCat(directory, "/missing")),
               StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(ListDirectory(absl::StrCat(directory, "/missing")),
+  EXPECT_THAT(ListDirectoryNames(absl::StrCat(directory, "/missing")),
               StatusIs(absl::StatusCode::kNotFound));
 }
 

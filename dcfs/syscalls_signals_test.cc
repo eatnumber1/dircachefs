@@ -72,9 +72,8 @@ TEST(SyscallsWrapperTest, PidfdSendSignalSignalsTheProcessThePidfdNames) {
 // (`uname -r` and the file print it).
 TEST(SyscallsWrapperTest, UnameReleaseIsTheKernelsOsrelease) {
   ASSERT_OK_AND_ASSIGN(struct utsname names, syscalls::uname());
-  ASSERT_OK_AND_ASSIGN(
-      std::string osrelease,
-      testonly::ReadFileToString("/proc/sys/kernel/osrelease"));
+  ASSERT_OK_AND_ASSIGN(std::string osrelease,
+                       ReadFileToString("/proc/sys/kernel/osrelease"));
   EXPECT_EQ(std::string(names.release) + "\n", osrelease);
 }
 

@@ -33,19 +33,19 @@ constexpr double kBytesPerKib = 1024.0;
 constexpr double kNanosPerSecond = 1e9;
 
 TEST(FlightChannelTest, ThePatternReachesTheHostByteForByte) {
-  ASSERT_OK_AND_ASSIGN(FileDescriptor port, testonly::OpenFlightPort());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor port, OpenFlightPort());
   ASSERT_OK_AND_ASSIGN(struct timespec start,
                        syscalls::clock_gettime(CLOCK_MONOTONIC));
-  ASSERT_THAT(testonly::SendPatternAndDrain(port), IsOk());
+  ASSERT_THAT(SendPatternAndDrain(port), IsOk());
   ASSERT_OK_AND_ASSIGN(struct timespec end,
                        syscalls::clock_gettime(CLOCK_MONOTONIC));
   double seconds =
       static_cast<double>(end.tv_sec - start.tv_sec) +
       (static_cast<double>(end.tv_nsec - start.tv_nsec) / kNanosPerSecond);
-  std::printf("FLIGHT-CHANNEL bytes=%zu seconds=%.3f kib_per_second=%.0f\n",
-              testonly::kFlightPatternBytes, seconds,
-              static_cast<double>(testonly::kFlightPatternBytes) /
-                  kBytesPerKib / seconds);
+  std::printf(
+      "FLIGHT-CHANNEL bytes=%zu seconds=%.3f kib_per_second=%.0f\n",
+      kFlightPatternBytes, seconds,
+      static_cast<double>(kFlightPatternBytes) / kBytesPerKib / seconds);
 }
 
 }  // namespace

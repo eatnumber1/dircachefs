@@ -27,7 +27,7 @@
 #include "dcfs/testonly/backing_fixture.h"
 #include "gmock/gmock.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The source is a directory of a btrfs of its own (the test's disk vdc),
 // read as main.cc reads it: through a clone of its mount
@@ -112,6 +112,6 @@ class BtrfsSourceTest : public BackingTest {
   bool mounted_ = false;
 };
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_BTRFS_SOURCE_FIXTURE_H_

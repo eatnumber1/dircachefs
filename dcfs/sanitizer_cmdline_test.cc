@@ -29,7 +29,7 @@ constexpr std::string_view kBuiltWith = "dcfs_sanitizer=ubsan";
 
 TEST(SanitizerCmdlineTest, TheGuestNamesTheSanitizerTheBinaryWasBuiltWith) {
   ASSERT_OK_AND_ASSIGN(std::string cmdline,
-                       dcfs::testonly::ReadFileToString("/proc/cmdline"));
+                       dcfs::ReadFileToString("/proc/cmdline"));
   std::vector<std::string_view> words =
       absl::StrSplit(absl::StripAsciiWhitespace(cmdline), ' ');
   EXPECT_THAT(words, Contains(kBuiltWith)) << cmdline;

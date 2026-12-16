@@ -90,8 +90,7 @@ constexpr uint64_t kUnpackedCopies = 2;
 // The value of the environment variable `name`, which the BUILD's env= sets
 // to an input of this target.
 std::string Env(std::string_view name) {
-  absl::StatusOr<testonly::Environment> environment =
-      testonly::EnvironmentOfThisProcess();
+  absl::StatusOr<Environment> environment = EnvironmentOfThisProcess();
   if (!environment.ok()) {
     ADD_FAILURE() << environment.status();
     return "";

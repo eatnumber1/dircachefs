@@ -29,7 +29,7 @@
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/files.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 std::string DescribeWaitStatus(int wait_status) {
   if (WIFEXITED(wait_status)) {
@@ -131,4 +131,4 @@ absl::StatusOr<FileDescriptor> UserNamespaceMappingRootTo(uid_t outside) {
   return syscalls::open(absl::StrCat("/proc/", pid, "/ns/user"), O_RDONLY);
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

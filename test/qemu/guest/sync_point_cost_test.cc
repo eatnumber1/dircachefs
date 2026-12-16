@@ -42,7 +42,7 @@
 #include "test/qemu/guest/sync_point_counts.h"
 #include "test/qemu/guest/tracefs.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // Workload sizes from the measurement note, S4.1. The trace buffer is a
@@ -618,4 +618,4 @@ TEST(SyncPointCostTest, MatrixHasIdenticalExactCountsInTwoFreshRuns) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

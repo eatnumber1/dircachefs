@@ -174,7 +174,7 @@ TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
                                 .cache_db = absl::StrCat(TestTmp(), "/dcfs.db"),
                                 // No periodic sync point by the clock.
                                 .flags = {"sync_interval_sec=1000000"}}));
-  ASSERT_THAT(testonly::ListDirectory(kMnt), IsOk());
+  ASSERT_THAT(ListDirectory(kMnt), IsOk());
 
   ASSERT_THAT(DropCachesQuiesced(kSrc), IsOk());
   ASSERT_THAT(disk_->ErrorReads(), IsOk());
@@ -198,7 +198,7 @@ TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
                        backing::Fstatat(DirFd::Cwd(), served_known, 0));
   EXPECT_EQ(healed.st_size, static_cast<off_t>(kKnownContents.size()))
       << "the lookup after the heal: the failed lookup was recorded";
-  EXPECT_THAT(testonly::ListDirectory(absl::StrCat(kMnt, "/d1")),
+  EXPECT_THAT(ListDirectory(absl::StrCat(kMnt, "/d1")),
               IsOkAndHolds(ElementsAre("known")));
   EXPECT_THAT(mount_->Running(), IsOk()) << "the daemon died after the heal";
 }

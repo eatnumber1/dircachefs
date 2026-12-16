@@ -82,9 +82,8 @@ class OrderedExtentEvents {
  public:
   absl::Status Open() {
     ASSIGN_OR_RETURN(
-        pipe_,
-        backing::Openat(DirFd::Cwd(), testonly::Path(kInstance, "trace_pipe"),
-                        O_RDONLY));
+        pipe_, backing::Openat(DirFd::Cwd(),
+                               TracefsPath(kInstance, "trace_pipe"), O_RDONLY));
     return absl::OkStatus();
   }
 
@@ -149,12 +148,12 @@ class BtrfsDioFactsTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(TestTmp()));
     ASSERT_EQ(static_cast<uint32_t>(fs.f_type), BTRFS_SUPER_MAGIC);
-    ASSERT_THAT(testonly::NewInstance(kInstance), IsOk());
+    ASSERT_THAT(NewInstance(kInstance), IsOk());
   }
 
   void TearDown() override {
     events_.Close();  // An open trace_pipe keeps the instance.
-    testonly::RemoveInstance(kInstance);
+    RemoveInstance(kInstance);
   }
 
   // Enables the ordered-extent event and starts to record it. Called after
@@ -165,10 +164,9 @@ class BtrfsDioFactsTest : public ::testing::Test {
   void RecordOrderedExtents() {
     ASSERT_THAT(events_.Open(), IsOk());
     ASSERT_THAT(
-        testonly::Write(
-            testonly::Path(kInstance,
-                           "events/btrfs/btrfs_ordered_extent_add/enable"),
-            "1"),
+        Write(TracefsPath(kInstance,
+                          "events/btrfs/btrfs_ordered_extent_add/enable"),
+              "1"),
         IsOk());
   }
 

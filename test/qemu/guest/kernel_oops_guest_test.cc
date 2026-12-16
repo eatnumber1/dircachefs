@@ -14,7 +14,7 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 TEST(KernelOopsGuestTest, ACleanBootPrintsNothingAndExitsZero) {
@@ -27,4 +27,4 @@ TEST(KernelOopsGuestTest, ACleanBootPrintsNothingAndExitsZero) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

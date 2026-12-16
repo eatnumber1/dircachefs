@@ -240,7 +240,7 @@ absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> DirentInos(
 // namespace: the superblock's s_dev (fs/proc_namespace.c:show_mountinfo).
 absl::StatusOr<std::string> MountinfoDevice(uint64_t id) {
   ASSIGN_OR_RETURN(std::string text,
-                   testonly::ReadFileToString("/proc/thread-self/mountinfo"));
+                   ReadFileToString("/proc/thread-self/mountinfo"));
   std::string prefix = absl::StrCat(id, " ");
   for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
     if (!absl::StartsWith(line, prefix)) continue;
@@ -291,8 +291,8 @@ class MadeSubvolumes {
     SetName(args, name);
     ASSIGN_OR_RETURN(FileDescriptor from, OpenDirectory(source));
     ASSIGN_OR_RETURN(FileDescriptor at, OpenDirectory(dir));
-    RETURN_IF_ERROR(testonly::IoctlNamingDescriptor(
-        at, BTRFS_IOC_SNAP_CREATE_V2, args, from));
+    RETURN_IF_ERROR(
+        IoctlNamingDescriptor(at, BTRFS_IOC_SNAP_CREATE_V2, args, from));
     made_.emplace_back(dir, name);
     return absl::OkStatus();
   }
@@ -345,7 +345,7 @@ class SubvolFactsTest : public ::testing::Test {
   // No mount is made below base_, so RemoveAll removes only directories.
   void TearDown() override {
     subvolumes_.DeleteAll();
-    testonly::RemoveAll(base_);
+    RemoveAll(base_);
   }
 
   std::string Src() const { return absl::StrCat(base_, "/src"); }
@@ -1071,7 +1071,7 @@ class SubvolRemountFactsTest : public ::testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(mount_point_,
-                         testonly::MakeTempDirectory("/tmp", "subvol_remount"));
+                         MakeTempDirectory("/tmp", "subvol_remount"));
     ASSERT_THAT(Mount(), IsOk());
   }
 
@@ -1083,7 +1083,7 @@ class SubvolRemountFactsTest : public ::testing::Test {
       subvolumes_.DeleteAll();
       EXPECT_THAT(Unmount(), IsOk());
     }
-    if (!mounted_) testonly::RemoveAll(mount_point_);
+    if (!mounted_) RemoveAll(mount_point_);
   }
 
   absl::Status Mount() {

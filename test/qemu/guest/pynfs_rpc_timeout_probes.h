@@ -100,7 +100,7 @@ inline constexpr char kClient41[] = "/opt/pynfs/nfs4.1/nfs4client.py";
 
 inline absl::Status MountDebian() {
   ASSIGN_OR_RETURN(std::string cmdline,
-                   dcfs::testonly::ReadFileToString("/proc/cmdline"));
+                   dcfs::ReadFileToString("/proc/cmdline"));
   constexpr std::string_view kWord = "dcfs_rootfs=";
   std::optional<std::string> device;
   for (std::string_view word :
@@ -115,8 +115,7 @@ inline absl::Status MountDebian() {
         "rootfs");
   }
   // The 4.0 probe connects to a socket of its own on the loopback.
-  RETURN_IF_ERROR(
-      dcfs::testonly::RunCommand({"/bin/ip", "link", "set", "lo", "up"}));
+  RETURN_IF_ERROR(dcfs::RunCommand({"/bin/ip", "link", "set", "lo", "up"}));
   RETURN_IF_ERROR(dcfs::Mkdir(kDebian));
   return dcfs::backing::Mount(device->c_str(), kDebian, "ext4", MS_RDONLY,
                               nullptr);
@@ -132,9 +131,8 @@ inline absl::Status PrepareDebian() {
 // in the image) as its argument.
 inline absl::Status RunPython(std::string_view script, std::string_view file) {
   RETURN_IF_ERROR(PrepareDebian());
-  return dcfs::testonly::RunCommand({"/bin/chroot", kDebian, "/usr/bin/python3",
-                                     "-I", "-c", std::string(script),
-                                     std::string(file)});
+  return dcfs::RunCommand({"/bin/chroot", kDebian, "/usr/bin/python3", "-I",
+                           "-c", std::string(script), std::string(file)});
 }
 
 }  // namespace pynfs_probes

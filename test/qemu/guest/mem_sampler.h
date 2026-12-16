@@ -13,7 +13,7 @@
 #include "absl/base/nullability.h"
 #include "absl/time/time.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The extremes of a guest's memory over the samples taken so far, in KiB
 // (guest/init, "Guest memory sampler", names each field of the MEM line).
@@ -123,6 +123,6 @@ bool ReportFirstLine(bool announce, int64_t iterations, std::ostream &out,
 // which a rewrite in place leaves between its truncate and its write.
 void Publish(std::string_view out, std::string_view line);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_MEM_SAMPLER_H_

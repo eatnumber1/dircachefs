@@ -66,7 +66,7 @@ bool ParseRunDirectory(const std::string &name, std::string *shard,
 }
 
 absl::StatusOr<std::vector<std::string>> LinesOf(const std::string &log) {
-  absl::StatusOr<std::string> text = testonly::ReadFileToString(log);
+  absl::StatusOr<std::string> text = ReadFileToString(log);
   if (!text.ok()) return text.status();
   return VerdictLines(*text);
 }
@@ -128,7 +128,7 @@ using RunGroups =
     std::map<std::pair<std::string, std::string>, std::vector<Run>>;
 
 absl::StatusOr<RunGroups> Groups(std::string_view root) {
-  absl::StatusOr<std::vector<std::string>> tree = testonly::ListTree(root);
+  absl::StatusOr<std::vector<std::string>> tree = ListTree(root);
   if (!tree.ok()) return tree.status();
   RunGroups groups;
   for (const std::string &path : *tree) {

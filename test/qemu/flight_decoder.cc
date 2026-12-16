@@ -12,7 +12,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // ring_buffer.c:343-347: the page header is a u64 time stamp and a 64-bit
@@ -219,4 +219,4 @@ void AppendLittleEndian(std::string &out, uint64_t value, size_t width) {
   }
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

@@ -11,7 +11,7 @@
 #include "absl/status/statusor.h"
 #include "test/qemu/guest/sibylfs_report.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The text of the file `path`: empty if there is no such file (a run with no
 // expected divergences), an error if it is not a readable regular file.
@@ -25,6 +25,6 @@ absl::StatusOr<SibylfsReport> ReportFromFiles(std::string_view mode,
                                               std::string_view listed_path,
                                               std::string_view expected_path);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_SIBYLFS_REPORT_FILES_H_

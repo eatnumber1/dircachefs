@@ -20,7 +20,7 @@
 #include "test/qemu/run_qemu_fake.h"
 #include "test/qemu/spawn.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using ::testing::HasSubstr;
@@ -102,4 +102,4 @@ TEST_F(RunQemuArchivesTest, ScriptsAloneAreAppendedToo) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

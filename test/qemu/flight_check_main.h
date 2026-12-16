@@ -16,7 +16,7 @@
 #include "absl/functional/function_ref.h"
 #include "absl/status/statusor.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // What a binary says of the bytes of its boot's file: the line to print when
 // they are what the guest was to send, or the failure (its message is printed,
@@ -31,6 +31,6 @@ int RunFlightCheck(std::string_view program,
                    std::span<const std::string_view> args,
                    FlightFileCheck check);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_FLIGHT_CHECK_MAIN_H_

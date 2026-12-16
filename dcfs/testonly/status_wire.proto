@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 syntax = "proto3";
 
-package dcfs.testonly;
+package dcfs;
 
 // An absl::Status on the wire: its code, its message (bytes: a message is not
 // text) and its payloads, in the order ForEachPayload visits them.

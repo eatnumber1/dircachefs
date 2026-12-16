@@ -68,11 +68,11 @@ constexpr std::string_view kWaiting =
 // superblock: without it the helper never waits (docs/design.md, "Unmount").
 absl::Status MountFusectl() {
   ASSIGN_OR_RETURN(std::string mountinfo,
-                   testonly::ReadFileToString("/proc/self/mountinfo"));
+                   ReadFileToString("/proc/self/mountinfo"));
   if (absl::StrContains(mountinfo, absl::StrCat(" ", kFusectl, " "))) {
     return absl::OkStatus();
   }
-  return testonly::RunCommand(
+  return RunCommand(
       {"/bin/mount", "-t", "fusectl", "fusectl", std::string(kFusectl)});
 }
 
@@ -80,7 +80,7 @@ absl::Status MountFusectl() {
 // `path`.
 absl::StatusOr<std::vector<FileDescriptor>> CopyDescriptorsOn(
     pid_t pid, const FileDescriptor &pidfd, std::string_view path) {
-  ASSIGN_OR_RETURN(std::vector<int> fds, testonly::DescriptorsOn(pid, path));
+  ASSIGN_OR_RETURN(std::vector<int> fds, DescriptorsOn(pid, path));
   std::vector<FileDescriptor> copies;
   copies.reserve(fds.size());
   for (int fd : fds) {
@@ -234,7 +234,8 @@ TEST_F(CrashedDaemonTest, AHealthyUnmountWritesNothingWithoutV) {
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(mnt));
   ASSERT_THAT(syscalls::poll(pidfd, POLLIN, -1), IsOkAndHolds(POLLIN));
   copies.clear();
-  ASSERT_OK_AND_ASSIGN(std::string said, testonly::ReadAll(helper.stderr_read));
+  ASSERT_OK_AND_ASSIGN(std::string said,
+                       ReadAllFromBacking(helper.stderr_read));
   // A failed unmount leaves the daemon serving: the mount's destructor ends it.
   ASSERT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
   EXPECT_EQ(said, "");
@@ -252,7 +253,8 @@ TEST_F(CrashedDaemonTest, UnderVTheHelperSaysWhatItDoes) {
                                          .mountpoint = mnt,
                                          .cache_db = "/cache/verbose.db"}));
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(mnt, {"-v"}));
-  ASSERT_OK_AND_ASSIGN(std::string said, testonly::ReadAll(helper.stderr_read));
+  ASSERT_OK_AND_ASSIGN(std::string said,
+                       ReadAllFromBacking(helper.stderr_read));
   ASSERT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
   ASSERT_OK_AND_ASSIGN(int daemon_status, daemon->Reap());
   EXPECT_EQ(WIFEXITED(daemon_status) ? WEXITSTATUS(daemon_status) : -1, 0);
@@ -279,7 +281,8 @@ TEST_F(CrashedDaemonTest, AfterAnOrderlyStopTheHelpersReturnFindsTheCacheFree) {
       DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
   ASSERT_OK_AND_ASSIGN(std::string lock_file, LockFileOf(mnt));
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(mnt));
-  ASSERT_OK_AND_ASSIGN(std::string said, testonly::ReadAll(helper.stderr_read));
+  ASSERT_OK_AND_ASSIGN(std::string said,
+                       ReadAllFromBacking(helper.stderr_read));
   ASSERT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
   EXPECT_THAT(CacheIsFree(cache), IsOkAndHolds(true));
   EXPECT_THAT(syscalls::stat(lock_file), StatusIs(absl::StatusCode::kNotFound));
@@ -314,7 +317,8 @@ TEST_F(CrashedDaemonTest, TheHelperDoesNotWaitForAnotherMountOfTheDatabase) {
   // it returns while the live daemon still serves (waiting for that one, it
   // would not return until the test's end).
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(dead_mnt, {"-v"}));
-  ASSERT_OK_AND_ASSIGN(std::string said, testonly::ReadAll(helper.stderr_read));
+  ASSERT_OK_AND_ASSIGN(std::string said,
+                       ReadAllFromBacking(helper.stderr_read));
   EXPECT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
   EXPECT_THAT(said, HasSubstr("its daemon has exited; returning"));
   EXPECT_THAT(live->Running(), IsOk());
@@ -333,8 +337,7 @@ TEST_F(CrashedDaemonTest, TheHelperWaitsOnlyWhenTheUnmountEndsTheMount) {
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<DcfsMount> daemon,
       DcfsMount::Start({.source = src_, .mountpoint = mnt, .cache_db = cache}));
-  ASSERT_THAT(testonly::RunCommand({"/bin/mount", "--bind", mnt, copy}),
-              IsOk());
+  ASSERT_THAT(RunCommand({"/bin/mount", "--bind", mnt, copy}), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string lock_file, LockFileOf(mnt));
   ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
   ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
@@ -343,7 +346,7 @@ TEST_F(CrashedDaemonTest, TheHelperWaitsOnlyWhenTheUnmountEndsTheMount) {
 
   ASSERT_OK_AND_ASSIGN(Helper first, StartHelper(mnt, {"-v"}));
   ASSERT_OK_AND_ASSIGN(std::string first_said,
-                       testonly::ReadAll(first.stderr_read));
+                       ReadAllFromBacking(first.stderr_read));
   ASSERT_THAT(HelperExit(first.pid), IsOkAndHolds(0)) << first_said;
   EXPECT_THAT(first_said, HasSubstr("is still mounted elsewhere"));
   EXPECT_THAT(first_said, Not(HasSubstr(kWaiting)));
@@ -375,7 +378,8 @@ TEST_F(CrashedDaemonTest, ACacheUnderTheMountDoesNotKeepItBusy) {
       DcfsMount::Start(
           {.source = dir, .mountpoint = dir, .cache_db = dir + "/cache.db"}));
   ASSERT_OK_AND_ASSIGN(Helper helper, StartHelper(dir));
-  ASSERT_OK_AND_ASSIGN(std::string said, testonly::ReadAll(helper.stderr_read));
+  ASSERT_OK_AND_ASSIGN(std::string said,
+                       ReadAllFromBacking(helper.stderr_read));
   ASSERT_THAT(HelperExit(helper.pid), IsOkAndHolds(0)) << said;
   ASSERT_OK_AND_ASSIGN(int daemon_status, daemon->Reap());
   EXPECT_EQ(WIFEXITED(daemon_status) ? WEXITSTATUS(daemon_status) : -1, 0);

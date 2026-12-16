@@ -17,7 +17,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/flight_decoder_test_helpers.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -350,4 +350,4 @@ TEST(FlightDecoderTest, RefusesRecordsThatAreCutOrTooShort) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

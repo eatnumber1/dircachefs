@@ -12,8 +12,8 @@
 #include "test/qemu/environment_of_this_process.h"
 
 int main(int, char **argv) {
-  absl::StatusOr<dcfs::testonly::Environment> environment =
-      dcfs::testonly::EnvironmentOfThisProcess();
+  absl::StatusOr<dcfs::Environment> environment =
+      dcfs::EnvironmentOfThisProcess();
   std::string dir = environment.ok()
                         ? environment->Get("FAKE_TOOL_MARKERS").value_or("")
                         : "";

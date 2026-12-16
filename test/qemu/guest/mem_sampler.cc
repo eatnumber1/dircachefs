@@ -31,7 +31,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // chosen: one kernel thread in ten is read on each full scan (see Sample);
@@ -376,4 +376,4 @@ SamplerFlags ParseFlags(const std::vector<std::string_view> &args) {
   return flags;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

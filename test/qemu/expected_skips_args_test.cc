@@ -12,7 +12,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/test_environment_value.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 TEST(ExpectedSkipsArgsTest, AMatrixTargetCarriesItsOwnFileSystemsNamesSorted) {
@@ -54,4 +54,4 @@ TEST(ExpectedSkipsArgsTest, UnderAsanTheListHoldsTheAsanNamesToo) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

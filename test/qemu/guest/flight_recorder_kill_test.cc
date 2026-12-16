@@ -49,8 +49,8 @@ constexpr int kFlushRounds = 5;
 absl::Status RunFlush() {
   ASSIGN_OR_RETURN(pid_t flusher, syscalls::fork());
   if (flusher == 0) {
-    syscalls::execv(testonly::kFlightRecorderProgram,
-                    {{std::string(testonly::kFlightRecorderProgram), "flush"}})
+    syscalls::execv(kFlightRecorderProgram,
+                    {{std::string(kFlightRecorderProgram), "flush"}})
         .IgnoreError();
     syscalls::_exit(kExecFailed);
   }
@@ -63,8 +63,7 @@ absl::Status RunFlush() {
 }
 
 TEST(FlightRecorderKillTest, AHungTaskIsInTheFileOfAKilledRun) {
-  ASSERT_THAT(testonly::ReadFileToString(testonly::kFlightRecorderPidFile),
-              IsOk())
+  ASSERT_THAT(ReadFileToString(kFlightRecorderPidFile), IsOk())
       << "init did not start the recorder";
   ASSERT_OK_AND_ASSIGN(auto pair,
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
@@ -76,9 +75,9 @@ TEST(FlightRecorderKillTest, AHungTaskIsInTheFileOfAKilledRun) {
     // flake would: the child ends at once instead (the parent still holds the
     // pair's other end, so its read then waits for the test's time limit).
     auto comm = backing::Openat(DirFd::Cwd(), "/proc/self/comm", O_WRONLY);
-    if (!comm.ok() || !backing::Write(*comm, testonly::kFlightHungComm.data(),
-                                      testonly::kFlightHungComm.size())
-                           .ok()) {
+    if (!comm.ok() ||
+        !backing::Write(*comm, kFlightHungComm.data(), kFlightHungComm.size())
+             .ok()) {
       syscalls::_exit(1);
     }
     // Named: tell the parent, then block in a read nobody answers.
@@ -98,7 +97,7 @@ TEST(FlightRecorderKillTest, AHungTaskIsInTheFileOfAKilledRun) {
   for (int round = 0; round < kFlushRounds; ++round) {
     ASSERT_THAT(RunFlush(), IsOk());
   }
-  ASSERT_GT(absl::PrintF("%s\n", testonly::kFlightKillMarker), 0);
+  ASSERT_GT(absl::PrintF("%s\n", kFlightKillMarker), 0);
   ASSERT_EQ(std::fflush(stdout), 0);
   // The host kills QEMU now; a pause that returns would be a pass.
   while (true) {

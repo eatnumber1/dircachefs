@@ -26,7 +26,7 @@
 #include "test/qemu/flight_stream.h"
 #include "test/qemu/guest/tracefs.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // One read of trace_pipe_raw returns at most one page, 4096 bytes on x86_64
@@ -162,8 +162,7 @@ absl::Status WriteFlightStatsRecord(const Tracefs &tracefs,
   for (int cpu : cpus) {
     std::string stats_path =
         tracefs.Path(absl::StrCat("per_cpu/cpu", cpu, "/stats"));
-    ASSIGN_OR_RETURN(std::string content,
-                     testonly::ReadFileToString(stats_path));
+    ASSIGN_OR_RETURN(std::string content, ReadFileToString(stats_path));
     ASSIGN_OR_RETURN(FlightCpuStats stats, ParseFlightCpuStats(content));
     absl::StrAppend(&text, "cpu", cpu, " read_events=", stats.read_events,
                     " dropped=", stats.dropped, " overrun=", stats.overrun,
@@ -175,4 +174,4 @@ absl::Status WriteFlightStatsRecord(const Tracefs &tracefs,
   return WriteFrame(out, frame);
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

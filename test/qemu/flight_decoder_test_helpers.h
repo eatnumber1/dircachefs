@@ -10,7 +10,7 @@
 #include "absl/strings/str_format.h"
 #include "test/qemu/flight_decoder.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // Page layout from ring_buffer.c, v6.18.59; shared by the page and stream
 // tests.
@@ -104,6 +104,6 @@ inline std::string Page(uint64_t time_stamp, const std::string &records,
   return p;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_FLIGHT_DECODER_TEST_HELPERS_H_

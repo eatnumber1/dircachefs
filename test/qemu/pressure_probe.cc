@@ -43,7 +43,7 @@
 
 namespace {
 
-using ::dcfs::testonly::Environment;
+using ::dcfs::Environment;
 
 // The "some" total of a PSI file is in microseconds (the kernel's
 // Documentation/accounting/psi.rst).

@@ -13,7 +13,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // An evaluator over the filter text. Parentheses open a level on a stack, so
@@ -155,4 +155,4 @@ absl::StatusOr<bool> FilterAdmits(std::string_view filter,
   return Evaluator(filter, event).Run();
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

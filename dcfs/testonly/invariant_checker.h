@@ -140,7 +140,7 @@
 #include "dcfs/testonly/fake_bookkeeping.h"
 #include "sqlite3.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 using cache::InodeId;
 
@@ -367,6 +367,6 @@ class InvariantChecker final : public ProtocolEvents {
   bool dirty_rows_known_ = false;
 };
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_INVARIANT_CHECKER_H_

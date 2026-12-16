@@ -35,7 +35,7 @@ namespace fs = std::filesystem;
 class PressureProbeTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(env_, testonly::EnvironmentOfThisProcess());
+    ASSERT_OK_AND_ASSIGN(env_, EnvironmentOfThisProcess());
     std::string srcdir = env_.Get("TEST_SRCDIR").value_or("");
     ASSERT_FALSE(srcdir.empty());
     probe_ = fs::path(srcdir) / "pressure_probe";
@@ -89,7 +89,7 @@ class PressureProbeTest : public testing::Test {
   fs::path work_;
   std::string probe_;
   // What the probe runs with: this process's own, less what a test changes.
-  testonly::Environment env_;
+  Environment env_;
 };
 
 std::string Psi(std::string_view total) {

@@ -17,18 +17,16 @@
 namespace {
 
 absl::StatusOr<std::string> CheckKilled(std::string_view bytes) {
-  absl::Status status =
-      dcfs::testonly::CheckKilledStream(bytes, dcfs::testonly::kFlightHungComm);
+  absl::Status status = dcfs::CheckKilledStream(bytes, dcfs::kFlightHungComm);
   if (!status.ok()) return status;
   return absl::StrCat("the killed run's stream (", bytes.size(),
-                      " bytes) holds an event of ",
-                      dcfs::testonly::kFlightHungComm);
+                      " bytes) holds an event of ", dcfs::kFlightHungComm);
 }
 
 }  // namespace
 
 int main(int argc, char **argv) {
   std::vector<std::string_view> args(argv, argv + argc);
-  return dcfs::testonly::RunFlightCheck("flight_recorder_killed_check", args,
-                                        CheckKilled);
+  return dcfs::RunFlightCheck("flight_recorder_killed_check", args,
+                              CheckKilled);
 }

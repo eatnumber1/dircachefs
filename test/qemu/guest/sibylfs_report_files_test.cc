@@ -9,7 +9,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/sibylfs_report.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 class SibylfsFilesTest : public testing::Test {};
@@ -37,4 +37,4 @@ TEST_F(SibylfsFilesTest, AnUnreadableFileMapsTo3) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

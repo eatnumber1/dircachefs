@@ -64,8 +64,8 @@ std::vector<std::string> ListNames(Context &ctx, InodeId dir) {
 }
 
 // The source is on vdc's btrfs, read through a clone of its mount
-// (testonly::BtrfsSourceTest), with the subvolume "boundary" in it.
-using BoundaryTest = testonly::BtrfsSourceTest;
+// (BtrfsSourceTest), with the subvolume "boundary" in it.
+using BoundaryTest = BtrfsSourceTest;
 
 // Expects exactly `times` "refusing to cache" ERROR log lines while it is
 // alive, and allows any other log line (backing_test.cc's OutOfBandLog,

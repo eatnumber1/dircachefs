@@ -305,11 +305,12 @@ std::vector<std::string> UnmappedActions(std::string_view name,
 }  // namespace
 
 absl::StatusOr<std::string> ReadFile(std::string_view path) {
-  return testonly::ReadFileToString(path);
+  return ReadFileToString(path);
 }
 
-absl::StatusOr<std::vector<std::string>> ListDirectory(std::string_view path) {
-  return testonly::ListDirectory(path);
+absl::StatusOr<std::vector<std::string>> ListDirectoryNames(
+    std::string_view path) {
+  return ListDirectory(path);
 }
 
 std::string EnvironmentValue(std::string_view entries, std::string_view name) {

@@ -34,8 +34,8 @@ int Fail(const std::string &message, int code) {
 }  // namespace
 
 int main(int argc, char **argv) {
-  absl::StatusOr<dcfs::testonly::Environment> environment =
-      dcfs::testonly::EnvironmentOfThisProcess();
+  absl::StatusOr<dcfs::Environment> environment =
+      dcfs::EnvironmentOfThisProcess();
   if (!environment.ok()) {
     return Fail(absl::StrCat(environment.status()), kUsageExit);
   }

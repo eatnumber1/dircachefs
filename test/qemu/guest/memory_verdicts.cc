@@ -9,7 +9,7 @@
 
 #include "absl/strings/str_cat.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using Kind = MemoryVerdict::Kind;
@@ -108,4 +108,4 @@ std::string FormatVerdict(const MemoryVerdict &verdict) {
   return "";
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

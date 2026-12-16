@@ -35,8 +35,7 @@ TEST(ChrootedDaemonTest, ADaemonChrootedAtAPlainDirectoryServes) {
                                "/run", "/src", "/mnt", "/cache"}) {
     ASSERT_THAT(Mkdir(absl::StrCat(root, dir)), IsOk());
   }
-  ASSERT_OK_AND_ASSIGN(std::string binary,
-                       testonly::ReadFileToString(kDcfsBinary));
+  ASSERT_OK_AND_ASSIGN(std::string binary, ReadFileToString(kDcfsBinary));
   std::string copy = absl::StrCat(root, kDcfsBinary);
   ASSERT_THAT(WriteFile(copy, binary), IsOk());
   ASSERT_THAT(backing::Fchmodat(DirFd::Cwd(), copy, 0755, 0), IsOk());
@@ -60,10 +59,10 @@ TEST(ChrootedDaemonTest, ADaemonChrootedAtAPlainDirectoryServes) {
                         .mountpoint = absl::StrCat(root, "/mnt"),
                         .cache_db = absl::StrCat(root, "/cache/dcfs.db"),
                         .root = root}));
-  EXPECT_THAT(testonly::ReadFileToString(absl::StrCat(root, "/mnt/file")),
+  EXPECT_THAT(ReadFileToString(absl::StrCat(root, "/mnt/file")),
               IsOkAndHolds("served"));
   ASSERT_THAT(WriteFile(absl::StrCat(root, "/mnt/made"), "made"), IsOk());
-  EXPECT_THAT(testonly::ReadFileToString(absl::StrCat(root, "/src/made")),
+  EXPECT_THAT(ReadFileToString(absl::StrCat(root, "/src/made")),
               IsOkAndHolds("made"));
   EXPECT_THAT(mount->Unmount(), IsOk());
 }

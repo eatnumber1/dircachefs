@@ -12,7 +12,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/environment_of_this_process.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOkAndHolds;
@@ -88,4 +88,4 @@ TEST(EnvironmentTest, TheValueOfAnUnreadableEnvironmentIsItsError) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

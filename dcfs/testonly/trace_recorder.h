@@ -106,7 +106,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/protocol_events.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 class TraceRecorder final : public ProtocolEvents {
  public:
@@ -487,6 +487,6 @@ class TraceRecorder final : public ProtocolEvents {
   static std::string IdentRowJson(Context &ctx, Ino id);
 };
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_TRACE_RECORDER_H_

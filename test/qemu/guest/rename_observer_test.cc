@@ -71,8 +71,7 @@ absl::Status Probe(std::string_view root, const struct stat &first,
   }
 
   if (!list) return absl::OkStatus();
-  ASSIGN_OR_RETURN(std::vector<std::string> names,
-                   testonly::ListDirectory(root));
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(root));
   if (!absl::c_linear_search(names, "b")) {
     return absl::InternalError("list: ENOENT for b (missing directory entry)");
   }

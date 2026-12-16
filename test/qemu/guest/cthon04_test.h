@@ -58,7 +58,7 @@
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/nfs_server.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 using ::absl_testing::IsOk;
 using ::testing::IsEmpty;
@@ -83,7 +83,7 @@ inline std::string Outside(std::string_view in_debian) {
 // it ended.
 inline absl::Status InDebian(std::vector<std::string> argv) {
   argv.insert(argv.begin(), {std::string(kChroot), std::string(kDebian)});
-  return testonly::RunCommand(argv);
+  return RunCommand(argv);
 }
 
 inline std::vector<std::string> Command(std::string program,
@@ -214,8 +214,7 @@ inline absl::StatusOr<std::unique_ptr<Background> absl_nonnull> StartRpcbind() {
 // The device of the Debian image: run-qemu.sh --rootfs attaches it and names
 // it as dcfs_rootfs= on the kernel command line.
 inline absl::StatusOr<std::string> RootfsDevice() {
-  ASSIGN_OR_RETURN(std::string cmdline,
-                   testonly::ReadFileToString("/proc/cmdline"));
+  ASSIGN_OR_RETURN(std::string cmdline, ReadFileToString("/proc/cmdline"));
   for (std::string_view word :
        absl::StrSplit(cmdline, absl::ByAnyChar(" \n"), absl::SkipEmpty())) {
     if (absl::ConsumePrefix(&word, "dcfs_rootfs=")) return std::string(word);
@@ -291,7 +290,7 @@ inline absl::Status EnterDebian() {
                 IsOk());
   };
 
-  RETURN_IF_ERROR(testonly::RunCommand({"/bin/ip", "link", "set", "lo", "up"}));
+  RETURN_IF_ERROR(RunCommand({"/bin/ip", "link", "set", "lo", "up"}));
 
   std::move(remove_test_dir).Cancel();
   std::move(unmount_src).Cancel();
@@ -578,7 +577,7 @@ class Cthon04Test : public testing::Test {
   // the control file system was never mounted.
   static absl::StatusOr<int> NfsdThreads() {
     absl::StatusOr<std::string> threads =
-        testonly::ReadFileToString(Outside("/proc/fs/nfsd/threads"));
+        ReadFileToString(Outside("/proc/fs/nfsd/threads"));
     if (absl::IsNotFound(threads.status())) return 0;
     RETURN_IF_ERROR(threads.status());
     int count = 0;
@@ -639,6 +638,6 @@ class Cthon04Test : public testing::Test {
   bool nfsd_started_ = false;
 };
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_CTHON04_TEST_H_

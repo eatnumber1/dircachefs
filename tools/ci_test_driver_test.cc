@@ -118,7 +118,7 @@ TEST(CiTestDriverTest, EveryCaseDoesWhatItsGoldenSays) {
     int exit_code =
         Drive(test_case.args,
               {.kvm = test_case.kvm, .profile = test_case.profile}, host);
-    absl::StatusOr<std::string> golden = testonly::ReadFileToString(
+    absl::StatusOr<std::string> golden = ReadFileToString(
         absl::StrCat(kGoldens, "/", test_case.name, ".golden"));
     ASSERT_TRUE(golden.ok()) << test_case.name << ": " << golden.status();
     EXPECT_EQ(Golden(test_case, host.Finish(exit_code)), *golden)
@@ -209,17 +209,17 @@ TEST(SystemHostTest, MakesNestedDirectoriesAndTemporaryFiles) {
   EXPECT_THAT(host.MakeDirectories(nested), ::absl_testing::IsOk());
   ASSERT_OK_AND_ASSIGN(std::string path,
                        host.WriteTemporaryFile("set(//a:b)\n"));
-  EXPECT_THAT(testonly::ReadFileToString(path),
+  EXPECT_THAT(ReadFileToString(path),
               ::absl_testing::IsOkAndHolds("set(//a:b)\n"));
   host.RemoveFile(path);
-  EXPECT_THAT(testonly::ReadFileToString(path),
+  EXPECT_THAT(ReadFileToString(path),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   std::string file = absl::StrCat(root, "/a/file");
   ASSERT_OK_AND_ASSIGN(std::string made, host.WriteTemporaryFile("x"));
   EXPECT_THAT(syscalls::rename(made, file), ::absl_testing::IsOk());
   EXPECT_THAT(host.MakeDirectories(file),
               ::absl_testing::StatusIs(absl::StatusCode::kFailedPrecondition));
-  testonly::RemoveAll(root);
+  RemoveAll(root);
 }
 
 TEST(SystemHostTest, ADirectoryUnderAFileIsAnError) {
@@ -231,7 +231,7 @@ TEST(SystemHostTest, ADirectoryUnderAFileIsAnError) {
   EXPECT_THAT(host.MakeDirectories(absl::StrCat(file, "/below")),
               ::absl_testing::StatusIs(absl::StatusCode::kFailedPrecondition,
                                        HasSubstr("mkdir(")));
-  testonly::RemoveAll(root);
+  RemoveAll(root);
 }
 
 TEST(SystemHostTest, AFileThatCannotBeWrittenIsRemoved) {
@@ -242,10 +242,10 @@ TEST(SystemHostTest, AFileThatCannotBeWrittenIsRemoved) {
   SystemHost host("/bin", root);
   EXPECT_THAT(host.WriteTemporaryFile(std::string(kTooLarge, 'x')),
               ::absl_testing::StatusIs(absl::StatusCode::kResourceExhausted));
-  EXPECT_THAT(testonly::ListDirectory(root),
+  EXPECT_THAT(ListDirectory(root),
               ::absl_testing::IsOkAndHolds(::testing::IsEmpty()));
   EXPECT_THAT(backing::Umount2(root, 0), ::absl_testing::IsOk());
-  testonly::RemoveAll(root);
+  RemoveAll(root);
 }
 
 TEST(SystemHostTest, TakesItsSettingsFromTheEnvironmentVariables) {
@@ -272,7 +272,7 @@ TEST(SystemHostTest, TakesItsSettingsFromTheEnvironmentVariables) {
                        default_host.WriteTemporaryFile("b"));
   EXPECT_THAT(in_tmp, ::testing::StartsWith("/tmp/tmp."));
   default_host.RemoveFile(in_tmp);
-  testonly::RemoveAll(root);
+  RemoveAll(root);
 }
 
 TEST(SystemHostTest, GoesToTheWorkspaceItIsGiven) {
@@ -286,7 +286,7 @@ TEST(SystemHostTest, GoesToTheWorkspaceItIsGiven) {
   EXPECT_THAT(EnterWorkspace({{"BUILD_WORKSPACE_DIRECTORY", "/no/such"}}),
               ::absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(syscalls::chdir("/"), ::absl_testing::IsOk());
-  testonly::RemoveAll(root);
+  RemoveAll(root);
 }
 
 }  // namespace

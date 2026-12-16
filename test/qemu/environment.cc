@@ -7,7 +7,7 @@
 #include <string>
 #include <string_view>
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 Environment Environment::FromAssignments(
     std::span<const std::string_view> list) {
@@ -43,4 +43,4 @@ Environment Environment::Without(std::string_view name) const {
   return copy;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

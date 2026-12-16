@@ -35,7 +35,7 @@ int main() {
   if (read < 0) return Fail("klogctl(READ_ALL)");
   log.resize(static_cast<std::size_t>(read));
   for (const std::string &line :
-       dcfs::testonly::KernelOopsReport(dcfs::testonly::StripLogLevels(log))) {
+       dcfs::KernelOopsReport(dcfs::StripLogLevels(log))) {
     absl::FPrintF(stdout, "%s\n", line);
   }
   return 0;

@@ -24,7 +24,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The size of the guest's disk `disk` (vdc, say), in 512-byte sectors.
 inline absl::StatusOr<uint64_t> DiskSectors(std::string_view disk) {
@@ -139,6 +139,6 @@ class DmDevice {
   std::string path_;
 };
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_DM_DEVICE_H_

@@ -10,7 +10,7 @@
 #include "dcfs/status.h"
 #include "dcfs/testonly/status_wire.pb.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 std::string SerializeStatus(const absl::Status &status) {
   StatusWire wire;
@@ -39,4 +39,4 @@ absl::StatusOr<absl::Status> ParseStatus(std::string_view bytes) {
   return status;
 }
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs

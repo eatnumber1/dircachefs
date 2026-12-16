@@ -8,7 +8,7 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // `status` as bytes: its code, its message and every payload, so that what
 // reads a Status (StatusToErrno reads the errno payload) reads the same from
@@ -19,6 +19,6 @@ std::string SerializeStatus(const absl::Status &status);
 // not one.
 absl::StatusOr<absl::Status> ParseStatus(std::string_view bytes);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_STATUS_WIRE_H_

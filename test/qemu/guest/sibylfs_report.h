@@ -11,7 +11,7 @@
 
 #include "absl/status/statusor.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // One script's verdicts, each a sibylfs_check status (guest/sibylfs_lib.sh):
 // 0 the model accepts the trace, 1 it rejects it, 2 it gave no verdict.
@@ -76,6 +76,6 @@ absl::StatusOr<SibylfsReport> ReportFromTexts(std::string_view mode,
 // proves nothing), 3 the report could not be made.
 int SibylfsExitStatus(const absl::StatusOr<SibylfsReport> &report);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_SIBYLFS_REPORT_H_

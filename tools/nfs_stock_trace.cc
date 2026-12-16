@@ -120,7 +120,7 @@ absl::Status Freeze() {
 }
 
 absl::StatusOr<std::string> ReadTrace() {
-  return testonly::ReadFileToString(absl::StrCat(kInstance, "/trace"));
+  return ReadFileToString(absl::StrCat(kInstance, "/trace"));
 }
 
 absl::Status Dump() {

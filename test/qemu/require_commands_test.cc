@@ -17,8 +17,6 @@
 #include "test/qemu/busybox_shell.h"
 #include "test/qemu/test_environment_value.h"
 
-using ::dcfs::testonly::TestEnvironmentValue;
-
 namespace dcfs {
 namespace {
 
@@ -29,9 +27,8 @@ class RequireCommandsTest : public testing::Test {
   void SetUp() override {
     lib_sh_ = TestEnvironmentValue("LIB_SH");
     // No applets: the PATH holds two commands that exist and nothing else.
-    ASSERT_OK_AND_ASSIGN(testonly::BusyboxShell shell,
-                         testonly::BusyboxShell::Create({}));
-    shell_ = std::make_unique<testonly::BusyboxShell>(std::move(shell));
+    ASSERT_OK_AND_ASSIGN(BusyboxShell shell, BusyboxShell::Create({}));
+    shell_ = std::make_unique<BusyboxShell>(std::move(shell));
     ASSERT_THAT(shell_->AddCommand("present-a", "exit 0\n"),
                 absl_testing::IsOk());
     ASSERT_THAT(shell_->AddCommand("present-b", "exit 0\n"),
@@ -57,7 +54,7 @@ class RequireCommandsTest : public testing::Test {
   }
 
   std::string lib_sh_;
-  std::unique_ptr<testonly::BusyboxShell> shell_;
+  std::unique_ptr<BusyboxShell> shell_;
 };
 
 TEST_F(RequireCommandsTest, MissingCommandsAreNamedAndFailTheRun) {

@@ -81,6 +81,7 @@ MATCHER_RULES = (
     "const_local_value",
     "dcfs_qualified_inside_dcfs",
     "door_twin_call",
+    "friend_of_testonly",
     "function_names",
     "happy_path_nested",
     "iterator_pair_algorithm",
@@ -378,6 +379,10 @@ OURS_FILTER = "(^|/)" + OURS.pattern[1:]
 # The two matchers of the door layer, which read dcfs/backing_syscalls.{h,cc}
 # only: a path filter of their own is their scope, not a tree of OURS skipped.
 DOOR_LAYER_MATCHERS = frozenset({"backing_door_guard", "door_twin_call"})
+# A matcher with a location condition on the declaration its match refers to
+# (the befriended class), not on the match itself: it still says `ours` for
+# the match, and the condition is not a filter that skips trees.
+DECLARATION_LOCATION_MATCHERS = frozenset({"friend_of_testonly"})
 # What narrows the files a matcher reports in. The pinned clang-query takes
 # (checked by //tools:style_matchers_test, forms/forms.query): `m` and `l` for
 # `match` and `let`; leading blanks; a `#` as a comment anywhere outside a
@@ -513,7 +518,8 @@ def path_filter_problems(query_texts):
                 lets[let_name] = _effects(body, lets)
             elif word in MATCH_WORDS:
                 includes, _ = _effects(rest, lets)
-                if includes and name not in DOOR_LAYER_MATCHERS:
+                if includes and name not in (DOOR_LAYER_MATCHERS |
+                                             DECLARATION_LOCATION_MATCHERS):
                     problems.append(
                         "%s: a path filter of its own narrows what the "
                         "matcher reports in: say `ours`, the trees of OURS"

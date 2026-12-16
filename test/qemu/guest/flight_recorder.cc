@@ -53,7 +53,7 @@
 #include "test/qemu/guest/tracefs.h"
 #include "tools/testutil.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 // The ring buffer of each CPU, in KiB. Not measured: S6 of the design note
@@ -340,7 +340,7 @@ int Stop() {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 int main(int argc, char **argv) {
   std::string_view command = argc >= 2 ? argv[1] : "";
@@ -348,10 +348,10 @@ int main(int argc, char **argv) {
   // that have no testutil.
   if (command == "waitexit") return cmd_waitexit(argv + 2, argc - 2);
   if (argc != 2) command = "";
-  if (command == "start") return dcfs::testonly::Start();
-  if (command == "stop") return dcfs::testonly::Stop();
-  if (command == "flush") return dcfs::testonly::Flush();
-  if (command == "drain") return dcfs::testonly::Drain();
+  if (command == "start") return dcfs::Start();
+  if (command == "stop") return dcfs::Stop();
+  if (command == "flush") return dcfs::Flush();
+  if (command == "drain") return dcfs::Drain();
   absl::FPrintF(stderr,
                 "usage: flight_recorder start | stop | flush | drain | "
                 "waitexit PID...\n");

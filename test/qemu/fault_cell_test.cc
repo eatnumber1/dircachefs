@@ -28,7 +28,7 @@ namespace {
 
 namespace fs = std::filesystem;
 
-using ::dcfs::testonly::TestEnvironmentValue;
+using ::dcfs::TestEnvironmentValue;
 
 // The length of "\n}\n", which ends a shell function in the scripts.
 constexpr std::size_t kFunctionEndLength = 3;
@@ -59,11 +59,11 @@ class FaultCellTest : public testing::Test {
         {"PATH", work_.string()}};
     std::vector<std::string> argv = {(work_ / "sh").string(),
                                      (work_ / "run.sh").string()};
-    absl::StatusOr<dcfs::testonly::SpawnResult> result =
-        dcfs::testonly::Spawn(argv[0], argv,
-                              {.capture = dcfs::testonly::SpawnCapture::kOutput,
-                               .environment = environment,
-                               .replace_environment = true});
+    absl::StatusOr<dcfs::SpawnResult> result =
+        dcfs::Spawn(argv[0], argv,
+                    {.capture = dcfs::SpawnCapture::kOutput,
+                     .environment = environment,
+                     .replace_environment = true});
     if (!result.ok()) {
       ADD_FAILURE() << result.status();
       return "";

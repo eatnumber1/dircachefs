@@ -512,7 +512,7 @@ struct ErrorLines : public absl::LogSink {
 class FsckMainTest : public ::testing::Test {
  protected:
   static std::string Contents(const std::string &path) {
-    absl::StatusOr<std::string> text = testonly::ReadFileToString(path);
+    absl::StatusOr<std::string> text = ReadFileToString(path);
     CHECK_OK(text.status());
     return *text;
   }

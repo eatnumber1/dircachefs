@@ -17,7 +17,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/run_qemu_fake.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 namespace {
 
 constexpr std::string_view kPassed =
@@ -89,4 +89,4 @@ TEST_F(RunQemuAccelTest, ForcedTcgBeatsAUsableKvmDeviceAndSaysSo) {
 }
 
 }  // namespace
-}  // namespace dcfs::testonly
+}  // namespace dcfs

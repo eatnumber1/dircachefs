@@ -57,7 +57,7 @@ constexpr int kArgcPlain = 3;
 
 int main(int argc, char *argv[]) {
   std::vector<std::string_view> args(argv, argv + argc);
-  dcfs::testonly::SamplerFlags flags = dcfs::testonly::ParseFlags(args);
+  dcfs::SamplerFlags flags = dcfs::ParseFlags(args);
   bool announce = flags.announce;
   if (argc != kArgcPlain + flags.count) {
     absl::FPrintF(stderr,
@@ -66,27 +66,25 @@ int main(int argc, char *argv[]) {
   }
   std::string_view out = argv[argc - 2];
   bool ramdisks = std::string_view(argv[argc - 1]) == "1";
-  dcfs::testonly::MemPeaks peaks;
-  dcfs::testonly::Activity reported = dcfs::testonly::ReadActivity("/proc");
+  dcfs::MemPeaks peaks;
+  dcfs::Activity reported = dcfs::ReadActivity("/proc");
   double reported_at = 0;
   for (;;) {
-    dcfs::testonly::Sample(
-        "/proc", ramdisks ? dcfs::testonly::RamdisksKib("/", "/ramdisks") : 0,
-        &peaks);
-    dcfs::testonly::Publish(out, dcfs::testonly::MemLine(peaks));
+    dcfs::Sample("/proc", ramdisks ? dcfs::RamdisksKib("/", "/ramdisks") : 0,
+                 &peaks);
+    dcfs::Publish(out, dcfs::MemLine(peaks));
     if (peaks.samples == 1 &&
-        !dcfs::testonly::ReportFirstLine(announce, kCalibrationIterations,
-                                         std::cout, std::cerr)) {
+        !dcfs::ReportFirstLine(announce, kCalibrationIterations, std::cout,
+                               std::cerr)) {
       return kAnnounceFailed;
     }
     double up = 0;
     if (absl::SimpleAtod(peaks.up, &up) &&
         up - reported_at >= kActivityEverySeconds) {
-      dcfs::testonly::Activity now = dcfs::testonly::ReadActivity("/proc");
+      dcfs::Activity now = dcfs::ReadActivity("/proc");
       // On standard error, the guest's console: standard output may be the
       // pipe of --announce's reader, which reads one line and goes.
-      absl::FPrintF(stderr, "%s",
-                    dcfs::testonly::ActivityLine(peaks.up, reported, now));
+      absl::FPrintF(stderr, "%s", dcfs::ActivityLine(peaks.up, reported, now));
       reported = now;
       reported_at = up;
     }

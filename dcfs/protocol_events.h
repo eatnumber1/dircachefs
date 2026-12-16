@@ -322,7 +322,7 @@ class Bookkeeping {
     int writable_refs = 0;  // ... that may write
   };
 
-  // Copyable and movable: testonly::FakeBookkeeping, a value, derives from it.
+  // Copyable and movable: FakeBookkeeping, a value, derives from it.
   Bookkeeping() = default;
   Bookkeeping(const Bookkeeping &) = default;
   Bookkeeping &operator=(const Bookkeeping &) = default;

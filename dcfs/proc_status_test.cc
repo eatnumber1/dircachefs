@@ -104,12 +104,11 @@ TEST(ProcStatusTest, ReadsThisProcess) {
 // (Linux v7.3-rc7)), and /proc shows both, for another thread of this
 // process.
 TEST(ProcStatusTest, ReadsAThreadThatDroppedCapFsetid) {
-  testonly::ThreadAtFsuid thread(testonly::kThreadFsuid,
-                                 testonly::CapFsetid::kDropped);
+  ThreadAtFsuid thread(kThreadFsuid, CapFsetid::kDropped);
   ASSERT_OK_AND_ASSIGN(backing::ProcDir proc, backing::ProcDir::Open());
   ASSERT_OK_AND_ASSIGN(ProcCredentials read,
                        proc.ReadCredentials(thread.tid()));
-  EXPECT_EQ(read.fsuid, testonly::kThreadFsuid);
+  EXPECT_EQ(read.fsuid, kThreadFsuid);
   EXPECT_FALSE(read.cap_effective.Has(CAP_FSETID));
   EXPECT_THAT(proc.SharesMyUserNamespace(thread.tid()), IsOkAndHolds(true));
 }

@@ -51,9 +51,8 @@ TEST(ExpandGoldenTest, AnUnknownPredicateOrAMissingLineIsAnError) {
 // compares with the daemon's backing syscalls: for an ext4 source, the fsync
 // of the source's root follows the syncfs before 6.13 only.
 TEST(ExpandGoldenTest, TheSyncPointGoldenHasTheFsyncBeforeLinux6Point13Only) {
-  ASSERT_OK_AND_ASSIGN(
-      std::string golden,
-      testonly::ReadFileToString("/test/data/guest/sync_point.golden"));
+  ASSERT_OK_AND_ASSIGN(std::string golden,
+                       ReadFileToString("/test/data/guest/sync_point.golden"));
   EXPECT_THAT(ExpandGolden(golden, kBefore),
               IsOkAndHolds("syncfs(backing)\nfstatfs(backing)\n"
                            "fsync(backing)\nfstatfs(backing)\n"));

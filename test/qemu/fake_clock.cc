@@ -19,8 +19,8 @@
 #include "test/qemu/environment_of_this_process.h"
 
 int main(int argc, char **argv) {
-  absl::StatusOr<dcfs::testonly::Environment> environment =
-      dcfs::testonly::EnvironmentOfThisProcess();
+  absl::StatusOr<dcfs::Environment> environment =
+      dcfs::EnvironmentOfThisProcess();
   if (!environment.ok()) return 1;
   std::optional<std::string> real = environment->Get("FAKE_CLOCK_PROBE");
   std::optional<std::string> path = environment->Get("FAKE_CLOCK_FILE");

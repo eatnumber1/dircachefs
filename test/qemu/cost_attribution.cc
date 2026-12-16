@@ -463,13 +463,12 @@ absl::StatusOr<DaemonCounts> SumVfsFiles(std::string_view vfs_file) {
 
 absl::StatusOr<std::vector<std::pair<std::string, std::string>>>
 ReadDaemonCountersFiles(std::string_view directory) {
-  ASSIGN_OR_RETURN(std::vector<std::string> names,
-                   testonly::ListDirectory(directory));
+  ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(directory));
   std::vector<std::pair<std::string, std::string>> files;
   for (const std::string &name : names) {
     if (absl::EndsWith(name, ".tmp")) continue;
-    ASSIGN_OR_RETURN(std::string text, testonly::ReadFileToString(
-                                           absl::StrCat(directory, "/", name)));
+    ASSIGN_OR_RETURN(std::string text,
+                     ReadFileToString(absl::StrCat(directory, "/", name)));
     files.emplace_back(name, std::move(text));
   }
   return files;
@@ -571,15 +570,13 @@ std::string CostShardWord(std::string_view total, std::string_view index) {
   return absl::StrCat(" shard=", shard + 1, "/", shards);
 }
 
-std::string CostShardWordFromEnvironment(
-    const testonly::Environment &environment) {
+std::string CostShardWordFromEnvironment(const Environment &environment) {
   return CostShardWord(environment.Get("GTEST_TOTAL_SHARDS").value_or(""),
                        environment.Get("GTEST_SHARD_INDEX").value_or(""));
 }
 
 std::string CostShardWordFromEnvironment() {
-  absl::StatusOr<testonly::Environment> environment =
-      testonly::EnvironmentOfThisProcess();
+  absl::StatusOr<Environment> environment = EnvironmentOfThisProcess();
   if (!environment.ok()) return "";
   return CostShardWordFromEnvironment(*environment);
 }

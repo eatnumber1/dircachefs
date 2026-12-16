@@ -88,8 +88,8 @@ int main(int argc, char **argv) {
     std::puts("fake qemu 0");
     return 0;
   }
-  absl::StatusOr<dcfs::testonly::Environment> environment =
-      dcfs::testonly::EnvironmentOfThisProcess();
+  absl::StatusOr<dcfs::Environment> environment =
+      dcfs::EnvironmentOfThisProcess();
   if (!environment.ok()) return 1;
   std::optional<std::string> path = environment->Get("FAKE_QEMU_SERIAL");
   if (!path.has_value()) return 0;

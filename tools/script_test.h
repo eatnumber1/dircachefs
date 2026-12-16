@@ -21,7 +21,7 @@ namespace dcfs::script_test {
 // How a program ended and what it printed: the exit status, or 128 plus the
 // signal for a death by signal as a shell reports it.
 // What of the child's output a run collects (test/qemu/spawn.h).
-using Capture = testonly::SpawnCapture;
+using Capture = SpawnCapture;
 
 struct Outcome {
   int exit_code = 0;

@@ -246,10 +246,10 @@ TEST_F(NfsStockTraceTest, ArmReportsTraceBufferAllocationFailure) {
 
 TEST_F(NfsStockTraceTest, ArmEnablesTheClientEventsAndDisarmRemovesThem) {
   ASSERT_EQ(RunNfsStockTrace("arm"), 0);
-  EXPECT_THAT(testonly::ReadFileToString(absl::StrCat(
+  EXPECT_THAT(ReadFileToString(absl::StrCat(
                   kInstance, "/events/nfs/nfs_getattr_exit/enable")),
               absl_testing::IsOkAndHolds("1\n"));
-  EXPECT_THAT(testonly::ReadFileToString(
+  EXPECT_THAT(ReadFileToString(
                   absl::StrCat(kInstance, "/events/nfs4/nfs4_getattr/enable")),
               absl_testing::IsOkAndHolds("1\n"));
   // A second arm replaces what a killed earlier run left.
@@ -262,9 +262,8 @@ TEST_F(NfsStockTraceTest, ArmEnablesTheClientEventsAndDisarmRemovesThem) {
 TEST_F(NfsStockTraceTest, FreezeStopsRecording) {
   ASSERT_EQ(RunNfsStockTrace("arm"), 0);
   ASSERT_EQ(RunNfsStockTrace("freeze"), 0);
-  EXPECT_THAT(
-      testonly::ReadFileToString(absl::StrCat(kInstance, "/tracing_on")),
-      absl_testing::IsOkAndHolds("0\n"));
+  EXPECT_THAT(ReadFileToString(absl::StrCat(kInstance, "/tracing_on")),
+              absl_testing::IsOkAndHolds("0\n"));
 }
 
 TEST_F(NfsStockTraceTest, DumpSucceedsOnAFrozenInstance) {
@@ -294,7 +293,7 @@ TEST_F(NfsStockTraceTest, VerifyPrintsTheFrozenCaptureSummary) {
   // mount is needed, and Verify still opens, reads, summarizes and prints it.
   ASSERT_OK_AND_ASSIGN(std::string dir,
                        syscalls::mkdtemp("/tmp/nfs-trace.XXXXXX"));
-  absl::Cleanup remove = [&] { testonly::RemoveAll(dir); };
+  absl::Cleanup remove = [&] { RemoveAll(dir); };
   std::string trace_path = absl::StrCat(dir, "/trace");
   ASSERT_OK_AND_ASSIGN(auto trace, backing::Openat(DirFd::Cwd(), trace_path,
                                                    O_CREAT | O_WRONLY, 0600));
@@ -317,7 +316,7 @@ TEST_F(NfsStockTraceTest, VerifyPrintsTheFrozenCaptureSummary) {
   };
   EXPECT_EQ(RunNfsStockTrace("verify"), 0);
   std::move(restore).Invoke();
-  EXPECT_THAT(testonly::ReadFileToString(output_path),
+  EXPECT_THAT(ReadFileToString(output_path),
               absl_testing::IsOkAndHolds(testing::AllOf(
                   HasSubstr("stock-trace:"), HasSubstr("2 events"),
                   HasSubstr("1 nfs_getattr_exit"))));

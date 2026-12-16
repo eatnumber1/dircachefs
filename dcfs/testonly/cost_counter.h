@@ -53,7 +53,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/protocol_events.h"
 
-namespace dcfs::testonly {
+namespace dcfs {
 
 // The start time, in clock ticks since boot, of the process whose
 // /proc/<pid>/stat is `stat` (its field 22: an attribute of the process, which
@@ -177,6 +177,6 @@ class CostCounter final : public ProtocolEvents {
 std::unique_ptr<CostCounter> MakeCostCounter(const std::string &path,
                                              bool named);
 
-}  // namespace dcfs::testonly
+}  // namespace dcfs
 
 #endif  // DCFS_TESTONLY_COST_COUNTER_H_

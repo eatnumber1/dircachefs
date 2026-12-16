@@ -182,16 +182,16 @@ absl::Status CheckLoop() {
                    dcfs::syscalls::open("/dev/loop-control", O_RDWR));
   ASSIGN_OR_RETURN(int number,
                    dcfs::syscalls::ioctl(control, LOOP_CTL_GET_FREE));
-  RETURN_IF_ERROR(dcfs::testonly::WriteStringToFile(
-      "/loop.img", std::string(kImageBytes, '\0')));
+  RETURN_IF_ERROR(
+      dcfs::WriteStringToFile("/loop.img", std::string(kImageBytes, '\0')));
   ASSIGN_OR_RETURN(dcfs::FileDescriptor image,
                    dcfs::syscalls::open("/loop.img", O_RDWR));
   ASSIGN_OR_RETURN(
       dcfs::FileDescriptor loop,
       dcfs::syscalls::open(absl::StrCat("/dev/loop", number), O_RDWR));
   loop_config config = {};
-  RETURN_IF_ERROR(dcfs::testonly::IoctlNamingDescriptor(loop, LOOP_CONFIGURE,
-                                                        config, image));
+  RETURN_IF_ERROR(
+      dcfs::IoctlNamingDescriptor(loop, LOOP_CONFIGURE, config, image));
   return dcfs::syscalls::ioctl(loop, LOOP_CLR_FD, 0).status();
 }
 
@@ -211,7 +211,7 @@ absl::Status CheckOverlay() {
 absl::Status CheckFilesystem(std::string_view name) {
   RETURN_IF_ERROR(MountPseudo("proc", "/proc"));
   ASSIGN_OR_RETURN(std::string listed,
-                   dcfs::testonly::ReadFileToString("/proc/filesystems"));
+                   dcfs::ReadFileToString("/proc/filesystems"));
   if (!absl::StrContains(listed, absl::StrCat("\t", name, "\n"))) {
     return absl::NotFoundError(
         absl::StrCat(name, " is not in /proc/filesystems"));
@@ -295,7 +295,7 @@ absl::Status CheckFusePassthrough() {
   RETURN_IF_ERROR(MakeDirectory("/fuse"));
   ASSIGN_OR_RETURN(dcfs::FileDescriptor device,
                    dcfs::syscalls::open("/dev/fuse", O_RDWR));
-  std::string data = dcfs::testonly::FuseMountData(device);
+  std::string data = dcfs::FuseMountData(device);
   RETURN_IF_ERROR(
       dcfs::syscalls::mount("fuse", "/fuse", "fuse", 0, data.c_str()));
   std::vector<char> request(kReadBytes);

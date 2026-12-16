@@ -147,7 +147,7 @@ absl::StatusOr<std::string> RemovedCwd(const std::string &dir) {
 
 absl::StatusOr<std::string> RemovedCwdListing(const std::string &dir) {
   RETURN_IF_ERROR(RemoveCwd(dir));
-  absl::StatusOr<std::vector<std::string>> names = testonly::ListDirectory(".");
+  absl::StatusOr<std::vector<std::string>> names = ListDirectory(".");
   return names.ok() ? absl::StrJoin(*names, ",") : ErrText(names.status());
 }
 
@@ -446,7 +446,7 @@ TEST_F(RemovedTest, ListingARemovedWorkingDirectoryAnswersAsTheBackingDoes) {
 TEST_F(RemovedTest, ARemovedListedWorkingDirectoryAnswersAsTheBackingDoes) {
   ASSERT_THAT(Mkdir(Mnt("listed")), IsOk());
   ASSERT_THAT(WriteFile(Mnt("listed/x")), IsOk());
-  ASSERT_THAT(testonly::ListDirectory(Mnt("listed")), IsOk());
+  ASSERT_THAT(ListDirectory(Mnt("listed")), IsOk());
   ASSERT_THAT(syscalls::unlink(Mnt("listed/x")), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string served,
                        InChild([] { return RemovedCwd(Mnt("listed")); }));
@@ -504,7 +504,7 @@ TEST_F(RemovedTest, ChangingARemovedWorkingDirectoryAnswersAsTheBackingDoes) {
 // removed-cwd-mutate-listed: with the directory listed first.
 TEST_F(RemovedTest, ChangingARemovedListedWorkingDirectoryAnswersLikewise) {
   ASSERT_THAT(Mkdir(Mnt("cmut2")), IsOk());
-  ASSERT_THAT(testonly::ListDirectory(Mnt("cmut2")), IsOk());
+  ASSERT_THAT(ListDirectory(Mnt("cmut2")), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string served,
                        InChild([] { return RemovedCwdMutate(Mnt("cmut2")); }));
   ExpectSameAsBacking(Suite().ref.working_directory_mutation, served);
