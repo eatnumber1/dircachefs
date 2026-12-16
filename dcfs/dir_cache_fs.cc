@@ -54,6 +54,7 @@
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/time_convert.h"
 #include "fuse_lowlevel.h"
 
 namespace dcfs {
@@ -388,6 +389,7 @@ absl::Status DirCacheFS::Destroy() {
   removed_.clear();
   lookups_.clear();
   pins_.clear();
+  placeholders_.clear();
   bad_time_warned_.clear();
   written_.Clear();
   // The lifetime model's Destroy (formal/lifetime.tla).
@@ -457,9 +459,11 @@ absl::Status DirCacheFS::ReplyEntry(FuseRequest &req,
                                     const fuse_entry_param &entry) {
   RET_CHECK_NE(entry.ino, 0u);
   absl::Cleanup settle = [&] { SettlePin(static_cast<InodeId>(entry.ino)); };
+  // Each entry's own timeout: --entry_timeout_sec, but a placeholder's 0
+  // (StubEntry).
   RETURN_IF_ERROR(req.ReplyEntry(entry.ino, entry.generation, entry.attr,
                                  absl::Seconds(entry.attr_timeout),
-                                 opts_.entry_timeout));
+                                 absl::Seconds(entry.entry_timeout)));
   ++lookups_[static_cast<InodeId>(entry.ino)];
   NoteLifetime(static_cast<InodeId>(entry.ino), LifetimeStep::kLookup);
   return absl::OkStatus();
@@ -647,18 +651,17 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::StubEntry(InodeId id) {
     // (kernel_facts_btrfs_subvol_test's B7), goes with it
     // (formal/subvol_pins.tla, UnlistedNotServed).
     pins_.erase(id);
+    placeholders_.erase(id);
     return ErrnoToStatus(ESTALE, absl::StrCat("No boundary stub for nodeid ",
                                               static_cast<uint64_t>(id)));
   }
   RETURN_IF_ERROR(stub.status());
   // A snapshot's placeholder is no subvolume, and its handle never reopens
-  // (kernel_facts_btrfs_subvol_test's B9), so nothing pins it: it is
-  // answered from its row, the probe's snapshot. btrfs makes it anew at each
-  // instantiation (APlaceholderIsMadeAnewAtEachInstantiation), so after an
-  // eviction the backing's times and owner differ: a known divergence that
-  // slice S5c owns (the clone-of-SOURCE plan's Q4).
-  ReplyAttr reply{.attr = stub->attr};
-  if (!IsPlaceholderStub(id)) {
+  // (kernel_facts_btrfs_subvol_test's B9), so nothing pins it.
+  ReplyAttr reply;
+  if (IsPlaceholderStub(id)) {
+    ASSIGN_OR_RETURN(reply, PlaceholderAttr(*stub));
+  } else {
     ASSIGN_OR_RETURN(struct statx root, PinnedRootStat(*stub));
     // A root time that is no time is replied as the row's, as the probe
     // that recorded the row keeps it (russ, 2026-12-01, option (a) of row
@@ -674,8 +677,59 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::StubEntry(InodeId id) {
   // each stat, which the pin answers from memory (formal/subvol_pins.tla,
   // AttrsLive).
   entry.attr_timeout = 0;
-  entry.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
+  // Each walk of a placeholder's name looks it up again (fs/fuse/dir.c:
+  // fuse_dentry_revalidate), which makes a new one (PlaceholderAttr).
+  entry.entry_timeout =
+      IsPlaceholderStub(id) ? 0 : absl::ToDoubleSeconds(opts_.entry_timeout);
   return entry;
+}
+
+absl::StatusOr<ReplyAttr> DirCacheFS::PlaceholderAttr(
+    const SubvolumeRow &stub) {
+  bool remake = remaking_placeholder_ == stub.id;
+  if (auto made = placeholders_.find(stub.id);
+      !remake && made != placeholders_.end()) {
+    return made->second;
+  }
+  // The parent is no stub: a stub refuses everything inside it.
+  ASSIGN_OR_RETURN(CachedAttr parent_row, RequireAttr(stub.parent));
+  ASSIGN_OR_RETURN(fuse_entry_param parent,
+                   EntryForAttr(stub.parent, parent_row, std::nullopt));
+  // The row keeps the placeholder's nodeid (st_ino) and generation.
+  ReplyAttr reply{.attr = stub.attr};
+  CachedAttr &attr = reply.attr;
+  attr.valid = true;
+  // S_IFDIR | S_IRUGO | S_IWUSR | S_IXUGO (fs/btrfs/inode.c:new_simple_dir).
+  attr.st.st_mode = S_IFDIR | S_IRUSR | S_IRGRP | S_IROTH | S_IWUSR | S_IXUSR |
+                    S_IXGRP | S_IXOTH;
+  // fs/inode.c:inode_init_always_gfp, Linux v6.18.
+  attr.st.st_nlink = 1;
+  attr.st.st_rdev = 0;
+  attr.st.st_size = 0;
+  attr.st.st_blocks = 0;
+  // The superblock's block size (fs/stat.c:generic_fillattr), as the
+  // parent's.
+  attr.st.st_blksize = parent.attr.st_blksize;
+  attr.st.st_uid = parent.attr.st_uid;
+  attr.st.st_gid = parent.attr.st_gid;
+  attr.btime.reset();
+  absl::Time now = ctx_.clock->TimeNow();
+  // btrfs copies the parent's atime field as it is, one that is no time
+  // too: then the reply carries the three times as they are.
+  if (absl::StatusOr<absl::Time> atime = FromTimespec(parent.attr.st_atim);
+      atime.ok()) {
+    attr.times = StatxTimeSet{.atime = *atime, .mtime = now, .ctime = now};
+  } else {
+    reply.raw_times = RawTimes{.atime = parent.attr.st_atim,
+                               .mtime = absl::ToTimespec(now),
+                               .ctime = absl::ToTimespec(now)};
+  }
+  if (remake) {
+    remade_placeholder_ = reply;
+  } else {
+    placeholders_.emplace(stub.id, reply);
+  }
+  return reply;
 }
 
 absl::StatusOr<fuse_entry_param> DirCacheFS::SubvolumeEntry(InodeId id) {
@@ -717,7 +771,9 @@ absl::StatusOr<struct statx> DirCacheFS::PinnedRootStat(
 }
 
 void DirCacheFS::SettlePin(InodeId id) {
-  if (!lookups_.contains(id)) pins_.erase(id);
+  if (lookups_.contains(id)) return;
+  pins_.erase(id);
+  placeholders_.erase(id);
 }
 
 absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
@@ -728,6 +784,7 @@ absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
   absl::StatusOr<SubvolumeRow> current = GetSubvolume(ctx_, id);
   if (!current.ok() && absl::IsNotFound(current.status())) {
     pins_.erase(id);  // as StubEntry's
+    placeholders_.erase(id);
     return req.ReplyErrno(ESTALE);
   }
   if (stubs_logged_.insert(id).second) {
@@ -1456,8 +1513,21 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, fuse_ino_t parent_ino,
   // positive entry, a (possibly freshly-cached) negative one, or a refused
   // boundary with its stub (EntryFor answers a stub from its row).
   RET_CHECK_NE(result.kind, LookupResult::Kind::kUnknown);
+  // A lookup of a placeholder's name makes a new one, as btrfs makes one at
+  // each lookup that finds no dentry of it (PlaceholderAttr). It replaces
+  // the one the kernel holds only once its reply reaches the kernel: a
+  // failed lookup leaves the held one, as btrfs does.
+  if (IsPlaceholderStub(result.id)) remaking_placeholder_ = result.id;
+  absl::Cleanup remade = [&] {
+    remaking_placeholder_.reset();
+    remade_placeholder_.reset();
+  };
   ASSIGN_OR_RETURN(fuse_entry_param entry, EntryFor(result.id));
-  return ReplyEntry(req, entry);
+  RETURN_IF_ERROR(ReplyEntry(req, entry));
+  if (remade_placeholder_.has_value()) {
+    placeholders_.insert_or_assign(result.id, *std::move(remade_placeholder_));
+  }
+  return absl::OkStatus();
 }
 
 namespace {
@@ -1601,6 +1671,7 @@ void DirCacheFS::Forget(FuseRequest &req, fuse_ino_t ino, uint64_t nlookup) {
   if (DropLookups(lookups_, id, nlookup)) {
     removed_.erase(id);
     pins_.erase(id);
+    placeholders_.erase(id);
     const InodeId ids[] = {id};
     ReconcileWritten(ids);
     bad_time_warned_.erase(id);
@@ -1622,6 +1693,7 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
     if (DropLookups(lookups_, id, forget.nlookup)) {
       removed_.erase(id);
       pins_.erase(id);
+      placeholders_.erase(id);
       dropped.push_back(id);
       if (written_.Contains(id)) forgotten.push_back(id);
     }

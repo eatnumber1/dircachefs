@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // btrfs subvolumes below SOURCE through dcfs (the clone-of-source plan,
 // docs/plan/notes/clone-of-source-plan-2026-12-15.md, section 3; slices S5a
-// and S5b). A subvolume is a stub directory, listed and stat'ed and refused
+// to S5d). A subvolume is a stub directory, listed and stat'ed and refused
 // inside, whose identity is derived from it (nodeid 2^63 + its tree id, a
 // generation from its uuid; dcfs/subvolume.h): the same after a restart or a
 // wiped database, and its handle decodes from its tree id alone. Each case
@@ -11,8 +11,11 @@
 #include "dcfs/subvolume.h"
 
 #include <asm-generic/errno.h>
+// include-cleaner attributes the CLOCK_ ids to this header, not <ctime>.
+#include <bits/time.h>
 #include <fcntl.h>
 #include <linux/btrfs.h>
+#include <linux/stat.h>
 #include <sys/stat.h>
 #include <sys/types.h>
 
@@ -22,6 +25,7 @@
 #include <climits>
 #include <cstddef>
 #include <cstdint>
+#include <ctime>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -46,6 +50,7 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/daemon_costs.h"
 #include "test/qemu/guest/guest.h"
 
 namespace dcfs {
@@ -54,6 +59,8 @@ namespace {
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::testing::Contains;
+using ::testing::Key;
+using ::testing::Not;
 
 // include/linux/exportfs.h:fid_type, which is not UAPI: FUSE's handle of a
 // nodeid and a generation, in three 32-bit words
@@ -216,6 +223,10 @@ int LinesWith(std::string_view log, std::string_view text) {
       [&](std::string_view line) { return absl::StrContains(line, text); }));
 }
 
+// The overflow uid and gid (include/linux/highuid.h:DEFAULT_OVERFLOWUID,
+// Linux v6.18): an owner no test runs as.
+constexpr uid_t kNobody = 65534;
+
 enum class Start { kCold, kWarm };
 
 // SOURCE is `src`, a writable snapshot of the subvolume `a`, which held the
@@ -283,6 +294,10 @@ class SubvolumeTest : public ::testing::Test {
   void ASubvolumeMadeAgainAtItsNameIsSeen();
   void ADeletedSubvolumeIsGoneAtTheNextStat();
   void AStatThroughADecodedHandleIsLive();
+  void ASubvolumeMadeWhileRunningIsSeen();
+  void ADeletedSubvolumeIsStaleThenUnlisted();
+  void APlaceholderIsMadeAsTheBackingMakesIt();
+  void AHeldPlaceholderKeepsItsInstance();
 
   std::string InBase(std::string_view rel) const {
     return absl::StrCat(base_, "/", rel);
@@ -296,6 +311,10 @@ class SubvolumeTest : public ::testing::Test {
   }
 
   absl::Status StartDaemon() {
+    // A counters file of its own for each daemon: a new daemon's counts
+    // start at 0.
+    counters_file_ = absl::StrCat(db_, "-counters-", ++starts_);
+    RETURN_IF_ERROR(CountInto(counters_file_));
     ASSIGN_OR_RETURN(
         mount_, DcfsMount::Start(
                     {.source = Src(), .mountpoint = cached_, .cache_db = db_}));
@@ -333,9 +352,16 @@ class SubvolumeTest : public ::testing::Test {
     return StatusToErrno(OpenByHandle(handle).status());
   }
 
+  // The running daemon's counters (test/qemu/guest/daemon_costs.h).
+  DaemonCounters counters() const {
+    return {.counters = counters_file_, .mount = cached_};
+  }
+
   std::string base_;
   std::string cached_;
   std::string db_;
+  std::string counters_file_;
+  int starts_ = 0;  // daemons started so far
   std::unique_ptr<DcfsMount> mount_;
 };
 
@@ -551,8 +577,8 @@ void SubvolumeTest::HandleOfDeletedSubvolumeIsStale() {
 }
 
 // `sv` deleted and made again gets a new tree id (B6): the old handle is
-// ESTALE, and once dcfs reads the name again (a wiped database: a relisting
-// of a cached directory is slice S5c's) it has the new identity.
+// ESTALE, and once dcfs reads the name again (a wiped database: dcfs never
+// lists again a directory it holds complete) it has the new identity.
 void SubvolumeTest::HandleOfRecreatedNameIsStale() {
   ASSERT_OK_AND_ASSIGN(SubvolumeIdentity old, DerivedIdentityOf(Src("sv")));
   ASSERT_OK_AND_ASSIGN(Handle handle, HandleOf(Cached("sv")));
@@ -707,6 +733,122 @@ void SubvolumeTest::AStatThroughADecodedHandleIsLive() {
   EXPECT_EQ(after.st_mtim.tv_nsec, root.st_mtim.tv_nsec);
 }
 
+// A subvolume made in the host while dcfs runs, in `d`, whose names dcfs has
+// not read: a lookup of its name probes it and shows a stub with the
+// identity derived from the new tree id, which the listing of `d` gives too
+// (the plan's CreatedWhileRunning; formal/ident.tla, OobCreate).
+void SubvolumeTest::ASubvolumeMadeWhileRunningIsSeen() {
+  ASSERT_THAT(StatOf(Cached("d")), IsOk());
+  ASSERT_THAT(MakeSubvolume(Src("d"), "made"), IsOk());
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity want,
+                       DerivedIdentityOf(Src("d/made")));
+  ASSERT_OK_AND_ASSIGN(struct stat stub, StatOf(Cached("d/made")));
+  EXPECT_TRUE(S_ISDIR(stub.st_mode));
+  EXPECT_EQ(stub.st_ino, want.nodeid);
+  EXPECT_THAT(FuseIdentityOf(Cached("d/made")), IsOkAndHolds(want));
+  ASSERT_OK_AND_ASSIGN(auto inos, DirentInos(Cached("d")));
+  EXPECT_THAT(inos, Contains(std::pair<const std::string, uint64_t>(
+                        "made", want.nodeid)));
+}
+
+// `sv`, held open through dcfs (O_PATH) and listed, deleted in the host:
+// a stat of its nodeid is ESTALE, not the attributes the held root would
+// still give (B7; formal/subvol_pins.tla, DeadNotServed), and the name then
+// resolves as absent, and the parent's listing no longer holds it (the
+// plan's DeletedWhileRunning; formal/ident.tla, OobUnlink).
+void SubvolumeTest::ADeletedSubvolumeIsStaleThenUnlisted() {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor held,
+      backing::Openat(DirFd::Cwd(), Cached("sv"), O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(auto before, DirentInos(cached_));
+  ASSERT_TRUE(before.contains("sv"));
+  ASSERT_THAT(DeleteSubvolume(Src(), "sv"), IsOk());
+  EXPECT_EQ(StatusToErrno(backing::Fstat(held).status()), ESTALE);
+  // ADeletedSubvolumeIsGoneAtTheNextStat tests this answer; here it is the
+  // walk that finds the name gone before the listing.
+  ASSERT_EQ(StatErrno(Cached("sv")), ENOENT);
+  ASSERT_OK_AND_ASSIGN(auto after, DirentInos(cached_));
+  EXPECT_FALSE(after.contains("sv"));
+}
+
+// A placeholder through dcfs is made as btrfs makes one at each lookup
+// (kernel_facts_btrfs_subvol_test's APlaceholderIsMadeAnewAtEachInstantiation;
+// DirCacheFS::PlaceholderAttr): after its parent's owner and atime change
+// through dcfs, a stat shows every field the backing's stat shows, ctime and
+// mtime one time no earlier than the stat, and it reaches no backing call.
+void SubvolumeTest::APlaceholderIsMadeAsTheBackingMakesIt() {
+  ASSERT_OK_AND_ASSIGN(struct stat first, StatOf(Cached("s1/n")));
+  ASSERT_NE(first.st_uid, kNobody);
+  ASSERT_THAT(backing::Fchownat(DirFd::Cwd(), Cached("s1"), kNobody, kNobody,
+                                AT_SYMLINK_NOFOLLOW),
+              IsOk());
+  // chosen: an atime no clock gives now.
+  constexpr struct timespec kAtime = {.tv_sec = 1000000000, .tv_nsec = 7};
+  std::array<struct timespec, 2> times = {kAtime,
+                                          {.tv_sec = 0, .tv_nsec = UTIME_OMIT}};
+  ASSERT_THAT(backing::Utimensat(DirFd::Cwd(), Cached("s1"), times.data(),
+                                 AT_SYMLINK_NOFOLLOW),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat native, StatOf(Src("s1/n")));
+  ASSERT_EQ(native.st_uid, kNobody) << "the backing kept its old placeholder";
+
+  ASSERT_OK_AND_ASSIGN(Costs costs, CostsOf(counters(), [&] {
+                         return StatOf(Cached("s1/n")).status();
+                       }));
+  EXPECT_THAT(costs, Not(Contains(Key(kBackingCalls)))) << "a disk read";
+  ASSERT_OK_AND_ASSIGN(struct timespec start,
+                       syscalls::clock_gettime(CLOCK_REALTIME));
+  ASSERT_OK_AND_ASSIGN(struct stat served, StatOf(Cached("s1/n")));
+  EXPECT_EQ(served.st_ino, first.st_ino);
+  EXPECT_EQ(served.st_mode, native.st_mode);
+  EXPECT_EQ(served.st_nlink, native.st_nlink);
+  EXPECT_EQ(served.st_uid, native.st_uid);
+  EXPECT_EQ(served.st_gid, native.st_gid);
+  EXPECT_EQ(served.st_rdev, native.st_rdev);
+  EXPECT_EQ(served.st_size, native.st_size);
+  EXPECT_EQ(served.st_blocks, native.st_blocks);
+  EXPECT_EQ(served.st_blksize, native.st_blksize);
+  EXPECT_EQ(served.st_atim.tv_sec, native.st_atim.tv_sec);
+  EXPECT_EQ(served.st_atim.tv_nsec, native.st_atim.tv_nsec);
+  EXPECT_EQ(served.st_mtim.tv_sec, served.st_ctim.tv_sec);
+  EXPECT_EQ(served.st_mtim.tv_nsec, served.st_ctim.tv_nsec);
+  EXPECT_GE(std::pair(served.st_ctim.tv_sec, served.st_ctim.tv_nsec),
+            std::pair(start.tv_sec, start.tv_nsec));
+  // No birth time, as the backing's statx reports none
+  // (APlaceholderIsMadeAnewAtEachInstantiation).
+  ASSERT_OK_AND_ASSIGN(struct statx with_btime,
+                       backing::Statx(DirFd::Cwd(), Cached("s1/n"),
+                                      AT_SYMLINK_NOFOLLOW, STATX_BTIME));
+  EXPECT_EQ(with_btime.stx_mask & STATX_BTIME, 0U);
+}
+
+// A placeholder held open through dcfs keeps the instance it was made as,
+// as one held on the backing does (kernel_facts_btrfs_subvol_test's
+// AHeldPlaceholderIsNotMadeAnew): after its parent's owner changes, the
+// held descriptor's fstat gives the owner and times it had.
+void SubvolumeTest::AHeldPlaceholderKeepsItsInstance() {
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor held,
+      backing::Openat(DirFd::Cwd(), Cached("s1/n"), O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor native_held,
+      backing::Openat(DirFd::Cwd(), Src("s1/n"), O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct stat before, backing::Fstat(held));
+  ASSERT_NE(before.st_uid, kNobody);
+  ASSERT_THAT(backing::Fchownat(DirFd::Cwd(), Cached("s1"), kNobody, kNobody,
+                                AT_SYMLINK_NOFOLLOW),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat native, backing::Fstat(native_held));
+  ASSERT_OK_AND_ASSIGN(struct stat after, backing::Fstat(held));
+  EXPECT_EQ(after.st_uid, native.st_uid);
+  EXPECT_EQ(after.st_gid, native.st_gid);
+  EXPECT_EQ(after.st_uid, before.st_uid);
+  EXPECT_EQ(after.st_ctim.tv_sec, before.st_ctim.tv_sec);
+  EXPECT_EQ(after.st_ctim.tv_nsec, before.st_ctim.tv_nsec);
+  EXPECT_EQ(after.st_mtim.tv_sec, before.st_mtim.tv_sec);
+  EXPECT_EQ(after.st_mtim.tv_nsec, before.st_mtim.tv_nsec);
+}
+
 class ColdSubvolumeTest : public SubvolumeTest {
  protected:
   Start start() const override { return Start::kCold; }
@@ -828,6 +970,30 @@ TEST_F(ColdSubvolumeTest, AStatThroughADecodedHandleIsLive) {
 }
 TEST_F(WarmSubvolumeTest, AStatThroughADecodedHandleIsLive) {
   AStatThroughADecodedHandleIsLive();
+}
+TEST_F(ColdSubvolumeTest, ASubvolumeMadeWhileRunningIsSeen) {
+  ASubvolumeMadeWhileRunningIsSeen();
+}
+TEST_F(WarmSubvolumeTest, ASubvolumeMadeWhileRunningIsSeen) {
+  ASubvolumeMadeWhileRunningIsSeen();
+}
+TEST_F(ColdSubvolumeTest, APlaceholderIsMadeAsTheBackingMakesIt) {
+  APlaceholderIsMadeAsTheBackingMakesIt();
+}
+TEST_F(WarmSubvolumeTest, APlaceholderIsMadeAsTheBackingMakesIt) {
+  APlaceholderIsMadeAsTheBackingMakesIt();
+}
+TEST_F(ColdSubvolumeTest, AHeldPlaceholderKeepsItsInstance) {
+  AHeldPlaceholderKeepsItsInstance();
+}
+TEST_F(WarmSubvolumeTest, AHeldPlaceholderKeepsItsInstance) {
+  AHeldPlaceholderKeepsItsInstance();
+}
+TEST_F(ColdSubvolumeTest, ADeletedSubvolumeIsStaleThenUnlisted) {
+  ADeletedSubvolumeIsStaleThenUnlisted();
+}
+TEST_F(WarmSubvolumeTest, ADeletedSubvolumeIsStaleThenUnlisted) {
+  ADeletedSubvolumeIsStaleThenUnlisted();
 }
 
 }  // namespace

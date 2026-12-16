@@ -1581,6 +1581,7 @@ cc_library(
       ":ret_check",
       ":status",
       ":syscalls",
+      ":time_convert",
       "@absl//absl/cleanup",
       "@absl//absl/container:flat_hash_map",
       "@absl//absl/container:flat_hash_set",

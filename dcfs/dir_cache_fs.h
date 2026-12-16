@@ -362,10 +362,21 @@ class DirCacheFS : private Bookkeeping {
   // would reach the backing.
 
   // The entry for stub `id`: its identity from its row, its attributes its
-  // root's now (PinnedRootStat), with no attribute timeout, since writes
-  // inside it never reach dcfs. ESTALE, and its pin dropped, if it has no
-  // row any more (its dentry stopped being refused).
+  // root's now (PinnedRootStat), or a placeholder's made now
+  // (PlaceholderAttr), with no attribute timeout, since writes inside a
+  // subvolume never reach dcfs and a placeholder's GETATTR answers the
+  // instance its last LOOKUP made; a placeholder's entry timeout is 0.
+  // ESTALE, and its pin dropped, if it has no row any more (its dentry
+  // stopped being refused).
   absl::StatusOr<fuse_entry_param> StubEntry(InodeId id);
+
+  // The attributes of `stub`, a snapshot's placeholder, as btrfs makes one
+  // at each lookup that finds no dentry of it (fs/btrfs/inode.c:
+  // new_simple_dir; APlaceholderIsMadeAnewAtEachInstantiation): mode 040755,
+  // nlink 1, no size, blocks or birth time, owner and atime its parent's as
+  // dcfs serves them, ctime and mtime now (russ, 2026-12-16). No disk. The
+  // instance is kept in placeholders_ while the kernel holds the nodeid.
+  absl::StatusOr<ReplyAttr> PlaceholderAttr(const SubvolumeRow &stub);
 
   // The entry for subvolume stub `id` (IsSubvolumeStub) as its
   // subvolume is now, row or none: the answer to LOOKUP(id, "."), the decode
@@ -380,8 +391,9 @@ class DirCacheFS : private Bookkeeping {
   // check nor the pin's statx reads the disk.
   absl::StatusOr<struct statx> PinnedRootStat(const SubvolumeRow &stub);
 
-  // Drops `id`'s pin if the kernel holds no lookup of it: a reply that
-  // pinned it did not reach the kernel (PinsOnlyWhileHeld).
+  // Drops `id`'s pin and placeholder instance if the kernel holds no lookup
+  // of it: a reply that made them did not reach the kernel
+  // (PinsOnlyWhileHeld).
   void SettlePin(InodeId id);
 
   // Replies `err` to `op` on or inside stub `id`, logging it at ERROR the
@@ -979,6 +991,22 @@ class DirCacheFS : private Bookkeeping {
     FileHandle handle;  // its root's, which backing::CheckPinLive reopens
   };
   absl::flat_hash_map<InodeId, Pin> pins_;
+
+  // The instance of each placeholder the kernel holds (PlaceholderAttr):
+  // btrfs keeps a held one (AHeldPlaceholderIsNotMadeAnew). A LOOKUP of its
+  // name makes a new one, which replaces it once the reply reaches the
+  // kernel: each walk looks the name up again (entry timeout 0), and FUSE
+  // has no other sign that the dentry went unused (fs/fuse/dir.c:
+  // fuse_dentry_settime keeps an unused one unless delete_stale). The
+  // bounded gap: a walk of a name the kernel holds makes a new one where
+  // btrfs finds the held one, and a held descriptor then follows it. Kept
+  // as pins_ are (PinsOnlyWhileHeld), and dropped with them.
+  absl::flat_hash_map<InodeId, ReplyAttr> placeholders_;
+
+  // The placeholder a LOOKUP of its name is making anew (Lookup), and the
+  // instance PlaceholderAttr made for it, not yet replied.
+  std::optional<InodeId> remaking_placeholder_;
+  std::optional<ReplyAttr> remade_placeholder_;
 
   // The inodes whose backing has reported a time that is no time, warned
   // about since their last lookup began (LogBadTimes): once each, so a

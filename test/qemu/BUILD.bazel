@@ -2794,6 +2794,27 @@ kernel_facts_test(
     ],
 )
 
+# What a daemon under test did, by its counters file (guest/daemon_costs.h).
+cc_library(
+    name = "daemon_costs",
+    testonly = 1,
+    srcs = ["guest/daemon_costs.cc"],
+    hdrs = ["guest/daemon_costs.h"],
+    # Its users carry //tools:testutil as data: waitcount waits on the
+    # counters file.
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 # russ's layouts under the clone of SOURCE (guest/deployment_test.cc; the
 # plan's layouts (a) and (b)): (b) dcfs over a directory of vdb, vdc mounted
 # below it, and vdc's mount bound over the same name in the dcfs mount; (a), on
@@ -2815,6 +2836,7 @@ kernel_facts_test(
     },
     mem = MEM_BIG_MODULES,
     deps = [
+        ":daemon_costs",
         ":guest",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
@@ -2822,7 +2844,6 @@ kernel_facts_test(
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:error_lines",
         "//dcfs/testonly:files",
-        "//dcfs/testonly:process",
         "@absl//absl/algorithm:container",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
@@ -2842,10 +2863,13 @@ qemu_cc_test(
     name = "subvolume_test",
     size = "small",
     srcs = ["guest/subvolume_test.cc"],
+    # testutil: waitcount waits on the daemon's counters file.
+    data = ["//tools:testutil"],
     dcfs = True,
     disks = [("vdb", "btrfs", "320M")],
     mem = MEM_BIG_MODULES,
     deps = [
+        ":daemon_costs",
         ":guest",
         "//dcfs:backing_syscalls",
         "//dcfs:status",

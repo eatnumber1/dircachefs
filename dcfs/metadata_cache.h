@@ -160,11 +160,12 @@ struct CachedAttr {
 // statx, and a CachedAttr is what they read back.
 struct ReplyAttr {
   CachedAttr attr;
-  // Set only by WithStatx, for a statx whose times are not all times (a
+  // Set by WithStatx, for a statx whose times are not all times (a
   // nanosecond field of a second or more): atime, mtime and ctime as the
   // backing reported them, which the reply carries as reported (StatOf)
   // with no attribute timeout (DirCacheFS::ReplyTimeoutFor). `attr`'s
-  // times then stay the row's, none if it holds none.
+  // times then stay the row's, none if it holds none. Also set for a
+  // placeholder whose parent's atime is such (DirCacheFS::PlaceholderAttr).
   std::optional<RawTimes> raw_times;
 };
 

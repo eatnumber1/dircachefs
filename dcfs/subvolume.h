@@ -80,7 +80,8 @@ absl::StatusOr<SubvolumeIdentity> DeriveSubvolumeIdentity(
 // kPlaceholderNodeidBase up, from a counter in the cache, and a random
 // generation (SetRefused): one nodeid for two would make the kernel
 // move one directory's dentry to the other (fs/dcache.c:__d_unalias, Linux
-// v6.18). Slice S5c decides what dcfs serves for one (the plan's Q4).
+// v6.18). Its attributes are made from its parent's at each reply, as
+// btrfs makes them (DirCacheFS::PlaceholderAttr).
 struct Placeholder {
   friend bool operator==(const Placeholder &, const Placeholder &) = default;
 };

@@ -730,6 +730,14 @@ B1-B9, btrfs vdb).
   pinned by
   `dcfs/backing_test.cc:ACloneOfAnIdmappedBindOverTheSourceIsAccepted`.
 - Q4 stays open until S5c.
+- Subvolumes made or deleted while dcfs runs: forwarding
+  `BTRFS_IOC_SUBVOL_CREATE` and `BTRFS_IOC_SNAP_DESTROY` through dcfs, as
+  write-through mutations of the parent, was chosen by russ on 2026-12-15
+  and deferred on 2026-12-16 ("Let's defer creating and deleting subvolumes
+  to later"). Until then a subvolume made on the backing in a directory
+  dcfs has already listed is an out-of-band change, invisible until a cache
+  wipe; in a directory dcfs has not listed it is seen, as
+  `subvolume_test`'s `ASubvolumeMadeWhileRunningIsSeen` tests.
 
 Q1. **Linux 6.15 propagates into the clone in a short window.**
 Between `open_tree` and `mount_setattr`, a mount made below SOURCE in the

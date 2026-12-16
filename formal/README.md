@@ -3656,9 +3656,10 @@ deep) lives from the start to the end and only a built handle reaches it;
 the subvolumes of the directory are not nested in one another (a nested
 one is unreachable by name, behind its parent's stub); the empty directory
 with inode 2 that a snapshot shows where a nested subvolume was (the plan's
-B9) is left to slice S5c, whose answer to Q4 decides whether it needs a
-model; an `RMDIR` of a subvolume through dcfs is refused with `EBUSY` (the
-plan's B8: stricter than btrfs, which deletes an empty one) and is no step;
+B9) is modelled only for its identity: dcfs makes its attributes from its
+parent's at each lookup, as btrfs does (`DirCacheFS::PlaceholderAttr`);
+an `RMDIR` of a subvolume through dcfs is refused with `EBUSY` (the plan's
+B8: stricter than btrfs, which deletes an empty one) and is no step;
 the window between `open_tree` and `mount_setattr` is taken on Linux 6.15,
 the one release where it propagates; a `LOOKUP(nodeid, "..")` of a
 subvolume is not modelled.
@@ -4232,9 +4233,15 @@ It shares no module with the other models. A subvolume is its own nodeid
 attributes are a version that a write inside it advances, and a probe of a
 name may come at any time (when a listing runs is `dcfs.tla`'s business).
 Moves, snapshot placeholders and nested subvolumes are left out. A
-placeholder is not pinned (its handle never decodes): dcfs answers it from
-its row, the probe's snapshot, which differs from the backing once btrfs
-makes the placeholder anew after an eviction; slice S5c owns that (Q4). No
+placeholder is not pinned (its handle never decodes): btrfs makes it anew
+at each lookup that finds no dentry of it, from its parent's owner and
+atime and the time then, and dcfs makes it the same way at each `LOOKUP`
+of its name, from the parent it serves, and keeps it until the kernel
+forgets the nodeid (`DirCacheFS::PlaceholderAttr`; russ, 2026-12-16:
+"synthesize snapshot placeholders from the parent in the same way btrfs
+does"). The bounded simplification: a walk of a name the kernel holds makes
+a new one where btrfs finds the held one, and a descriptor held on it then
+follows the newest lookup's instance. No
 `*Trace.tla` replays it: the writes that change the attributes never reach
 dcfs (`tools/repo_shape_models.txt`'s gap line).
 

@@ -76,6 +76,8 @@
 //dcfs:syslog_sink_test_bin
 //test/qemu:setid_diff_lib_zero
 //test/qemu:source_clone
+# daemon_costs (the clone-of-SOURCE plan's S5c): its barrier opens the dcfs mount (openat) and fstatfs's it
+//test/qemu:daemon_costs
 //test/qemu:stacked_backing_test_bin
 //test/qemu:sync_point_counts_test_bin
 //test/qemu:tracefs

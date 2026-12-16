@@ -788,12 +788,9 @@ struct PinnedRoot {
 
 // Opens `stub`'s root by its name (O_PATH) and checks that it is still the
 // subvolume the row stands for (IdentifyBoundary: the same tree id and
-// generation). A placeholder's stub is never pinned: it is answered from
-// its row, the probe's snapshot, a known divergence from the backing after
-// an eviction that slice S5c owns (the plan's Q4). One that is gone
-// or holds another object is an out-of-band change: the name is marked
-// unknown, so that the kernel's LOOKUP_REVAL retry probes it again, and the
-// result is ESTALE.
+// generation). One that is gone or holds another object is an out-of-band
+// change: the name is marked unknown, so that the kernel's LOOKUP_REVAL
+// retry probes it again, and the result is ESTALE.
 absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx, const SubvolumeRow &stub);
 
 // OK while `stub`'s pinned root lives: `handle` (PinnedRoot::handle)

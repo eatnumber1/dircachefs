@@ -38,6 +38,7 @@
 
 #include <fcntl.h>
 #include <linux/btrfs.h>
+#include <linux/btrfs_tree.h>
 #include <linux/capability.h>
 #include <linux/fs.h>
 #include <linux/fscrypt.h>
@@ -237,6 +238,15 @@ SubvolumeUuid FakeUuid(uint64_t tree) {
     uuid[i] = static_cast<uint8_t>(tree >> (CHAR_BIT * (i % sizeof(tree))));
   }
   return uuid;
+}
+
+// The (device, inode) pairs of the fake subvolume roots fstatfs reports on
+// btrfs: with FakeInodeNumbers giving one inode 2, it is a snapshot's
+// placeholder (backing::IdentifyBoundary; FakePlaceholder).
+absl::flat_hash_set<std::pair<dev_t, ino_t>> &FakePlaceholders() {
+  static auto *placeholders =
+      new absl::flat_hash_set<std::pair<dev_t, ino_t>>();
+  return *placeholders;
 }
 
 extern "C" int __real_ioctl(int fd, uint64_t request, ...);
@@ -740,7 +750,21 @@ DCFS_BACKSTOP(int, setxattr,
               (const char *p, const char *n, const void *v, size_t s, int f),
               (p, n, v, s, f))
 DCFS_BACKSTOP(int, removexattr, (const char *p, const char *n), (p, n))
-DCFS_BACKSTOP(int, fstatfs64, (int d, struct statfs64 *b), (d, b))
+int __wrap_fstatfs64(int d, struct statfs64 *b) {
+  if (dcfs::BeneathProcfs(d, b)) return __real_fstatfs64(d, b);
+  dcfs::NoTransactionAt("fstatfs64");
+  if (dcfs::FailInjected("fstatfs64")) return -1;
+  int ret = __real_fstatfs64(d, b);
+  if (ret == 0 && !dcfs::FakePlaceholders().empty()) {
+    dcfs::BorrowedFd borrowed(d);
+    absl::StatusOr<struct stat> st = dcfs::backing::Fstat(borrowed.get());
+    if (st.ok() &&
+        dcfs::FakePlaceholders().contains({st->st_dev, st->st_ino})) {
+      b->f_type = BTRFS_SUPER_MAGIC;
+    }
+  }
+  return ret;
+}
 DCFS_BACKSTOP(int, fstatat64, (int d, const char *p, struct stat64 *b, int f),
               (d, p, b, f))
 int __real_fstatvfs64(int d, struct statvfs64 *b);
@@ -1027,6 +1051,7 @@ class DirCacheFSTest : public ::testing::Test {
     Passthrough() = FakePassthrough();
     FsIoctl() = {};
     FakeSubvolumes().clear();
+    FakePlaceholders().clear();
     if (se_ != nullptr) fuse_session_destroy(se_);
     current_ = nullptr;
     fs_.reset();
@@ -1671,6 +1696,16 @@ class DirCacheFSTest : public ::testing::Test {
     if (st.ok()) FakeSubvolumes()[{st->st_dev, st->st_ino}] = tree;
     return {.nodeid = kSubvolumeNodeidBase + tree,
             .generation = SubvolumeGeneration(FakeUuid(tree))};
+  }
+
+  // Makes the directory `rel` a snapshot's placeholder to dcfs's probe: a
+  // boundary (FakeSubvolume's device), inode 2, on btrfs.
+  void FakePlaceholder(std::string_view rel) {
+    FakeSubvolume(rel);
+    absl::StatusOr<struct stat> st = backing::Fstatat(DirFd::Cwd(), Path(rel));
+    ASSERT_THAT(st, IsOk());
+    FakeInodeNumbers()[st->st_ino] = BTRFS_EMPTY_SUBVOL_DIR_OBJECTID;
+    FakePlaceholders().insert({st->st_dev, st->st_ino});
   }
 
   Reply Unlink(InodeId parent, std::string_view name) {
@@ -7374,6 +7409,111 @@ TEST_F(DirCacheFSTest, InodeTwoIsAPlaceholderOnlyOnBtrfs) {
   ASSERT_EQ(lookup.error, 0);
   EXPECT_EQ(entry.nodeid, p.nodeid);
   EXPECT_EQ(entry.generation, p.generation);
+}
+
+// A placeholder is made at each LOOKUP of its name, its atime its parent's
+// then, and kept until the kernel forgets it: a GETATTR in between answers
+// the instance the lookup made, as btrfs answers a held one
+// (kernel_facts_btrfs_subvol_test's AHeldPlaceholderIsNotMadeAnew).
+TEST_F(DirCacheFSTest, APlaceholderIsMadeAtEachLookupAndKeptBetween) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("p"), 0755), IsOk());
+  Start();
+  FakePlaceholder("p");
+  // chosen: atimes no clock gives now.
+  constexpr int64_t kFirstAtime = 1000000000;
+  constexpr int64_t kSecondAtime = 1100000000;
+  absl::Time first_atime = absl::FromUnixSeconds(kFirstAtime);
+  absl::Time second_atime = absl::FromUnixSeconds(kSecondAtime);
+  ASSERT_EQ(SetAtime(kRootInode, first_atime).error, 0);
+  auto [lookup, entry] = Lookup(kRootInode, "p");
+  ASSERT_EQ(lookup.error, 0);
+  ASSERT_GE(entry.nodeid, kPlaceholderNodeidBase);
+  InodeId p = static_cast<InodeId>(entry.nodeid);
+  EXPECT_EQ(entry.attr.atime, uint64_t{kFirstAtime});
+  EXPECT_EQ(entry.entry_valid, 0U) << "each walk looks it up again";
+  EXPECT_EQ(entry.entry_valid_nsec, 0U);
+
+  ASSERT_EQ(SetAtime(kRootInode, second_atime).error, 0);
+  auto [held, attr] = Getattr(p);
+  ASSERT_EQ(held.error, 0);
+  EXPECT_EQ(attr.atime, uint64_t{kFirstAtime})
+      << "the instance the lookup made";
+  EXPECT_EQ(attr.ctime, entry.attr.ctime);
+  EXPECT_EQ(attr.ctimensec, entry.attr.ctimensec);
+
+  auto [again, next] = Lookup(kRootInode, "p");
+  ASSERT_EQ(again.error, 0);
+  EXPECT_EQ(next.attr.atime, uint64_t{kSecondAtime}) << "a new instance";
+  // The kernel's held inode follows the newest lookup's instance: the
+  // documented gap (DirCacheFS::placeholders_).
+  auto [after, newest] = Getattr(p);
+  ASSERT_EQ(after.error, 0);
+  EXPECT_EQ(newest.atime, uint64_t{kSecondAtime});
+  EXPECT_EQ(newest.ctime, next.attr.ctime);
+  EXPECT_EQ(newest.ctimensec, next.attr.ctimensec);
+  // The kernel forgets both lookups: the next GETATTR's instance is new.
+  Forget(p, 2);
+  ASSERT_EQ(SetAtime(kRootInode, first_atime).error, 0);
+  EXPECT_EQ(Getattr(p).second.atime, uint64_t{kFirstAtime});
+}
+
+// A LOOKUP of a held placeholder's name that fails (here its parent's
+// refresh) leaves the instance the kernel holds, as btrfs keeps a held one:
+// only a lookup whose reply reaches the kernel makes a new one.
+TEST_F(DirCacheFSTest, AFailedLookupKeepsAPlaceholdersInstance) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("p"), 0755), IsOk());
+  Start();
+  FakePlaceholder("p");
+  // chosen: an atime no clock gives now.
+  constexpr int64_t kLaterAtime = 1100000000;
+  auto [lookup, entry] = Lookup(kRootInode, "p");
+  ASSERT_EQ(lookup.error, 0);
+  ASSERT_GE(entry.nodeid, kPlaceholderNodeidBase);
+  InodeId p = static_cast<InodeId>(entry.nodeid);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
+  StatxFailure() = EIO;
+  ASSERT_EQ(Lookup(kRootInode, "p").first.error, -EIO);
+  StatxFailure() = 0;
+  ASSERT_EQ(SetAtime(kRootInode, absl::FromUnixSeconds(kLaterAtime)).error, 0);
+  auto [held, attr] = Getattr(p);
+  ASSERT_EQ(held.error, 0);
+  EXPECT_EQ(attr.atime, entry.attr.atime);
+  EXPECT_EQ(attr.atimensec, entry.attr.atimensec);
+  EXPECT_EQ(attr.ctime, entry.attr.ctime);
+  EXPECT_EQ(attr.ctimensec, entry.attr.ctimensec);
+}
+
+// A placeholder's atime is its parent's as dcfs replies it: when that is no
+// time (a nanosecond field of a second or more), the placeholder's is the
+// same, as btrfs copies the field (fs/btrfs/inode.c:new_simple_dir), and
+// its ctime and mtime are now.
+TEST_F(DirCacheFSTest, APlaceholderTakesItsParentsAtimeAsReplied) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("p"), 0755), IsOk());
+  Start();
+  FakePlaceholder("p");
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
+  NotATime().atime = true;
+  auto [lookup, entry] = Lookup(kRootInode, "p");
+  ASSERT_EQ(lookup.error, 0);
+  ASSERT_GE(entry.nodeid, kPlaceholderNodeidBase);
+  EXPECT_EQ(entry.attr.atimensec, kNotATimeNanoseconds);
+  EXPECT_LT(entry.attr.ctimensec, kNotATimeNanoseconds);
+  EXPECT_EQ(entry.attr.mtime, entry.attr.ctime);
+  EXPECT_EQ(entry.attr.mtimensec, entry.attr.ctimensec);
+}
+
+// A placeholder's attributes need its parent's: a parent whose refresh
+// fails fails the placeholder's reply with the refresh's errno.
+TEST_F(DirCacheFSTest, APlaceholderWhoseParentCannotBeReadFails) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("p"), 0755), IsOk());
+  Start();
+  FakePlaceholder("p");
+  auto [first, entry] = Lookup(kRootInode, "p");
+  ASSERT_EQ(first.error, 0);
+  ASSERT_GE(entry.nodeid, kPlaceholderNodeidBase);
+  ASSERT_THAT(MarkAttrsUnknown(ctx_, kRootInode), IsOk());
+  StatxFailure() = EIO;
+  EXPECT_EQ(Lookup(kRootInode, "p").first.error, -EIO);
 }
 
 // A boundary whose subvolume cannot be read (BTRFS_IOC_GET_SUBVOL_INFO

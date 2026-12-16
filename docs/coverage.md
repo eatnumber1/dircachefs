@@ -109,6 +109,7 @@ add its row here.
 
 | File | Text of the line | Reason |
 |---|---|---|
+| `dcfs/dir_cache_fs.cc` | `ASSIGN_OR_RETURN(CachedAttr parent_row, RequireAttr(stub.parent));` | a placeholder's `subvolumes` row cascades from its parent's `inodes` row (dcfs/schema.sql, `ON DELETE CASCADE`), and StubEntry has just read it in the same request, so the parent's row exists; only a failed database read remains, which no fault fake of dir_cache_fs_test injects between two reads of one request. The refresh's failure after it is tested (`DirCacheFSTest.APlaceholderWhoseParentCannotBeReadFails`) |
 | `dcfs/dir_cache_fs.cc` | `ASSIGN_OR_RETURN(entry.attr, StatOf(found.attr));` | StatOf fails only for a reply with no times (its RET_CHECK) or a time TimespecFromTime refuses; FindSubvolume's attributes come from a statx through WithStatx, which keeps times FromTimespec accepted or carries the raw ones, which StatOf copies unchecked |
 | `dcfs/dir_cache_fs.cc` | `EntryFor(up, InterruptionPoint("a lookup of \"..\"'s refresh")));` | after backing::SubvolumeParent, `up` is the root or the row it just recorded; EntryFor then fails only if the request is interrupted before a refresh, or the refresh fails, and this path runs only over a real btrfs subvolume, which dir_cache_fs_test (ext4, fake subvolumes) has not; subvolume_test reaches the success (HandleSurvivesRestartAndWipe) |
 | `dcfs/testonly/btrfs_source_fixture.h` | `ASSIGN_OR_RETURN(` | a fixture's own setup call failing fails the test that made it; nothing injects that |

@@ -15,6 +15,8 @@
 // here waits for anything: each fact follows from syscalls that have returned.
 
 #include <asm-generic/errno.h>
+// include-cleaner attributes the CLOCK_ ids to this header, not <ctime>.
+#include <bits/time.h>
 #include <fcntl.h>
 #include <linux/btrfs.h>
 #include <linux/btrfs_tree.h>
@@ -1001,13 +1003,16 @@ TEST_F(SubvolFactsTest, ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume) {
   EXPECT_EQ(OpenErrno(root_, handle), ESTALE);
 }
 
-// B9. The placeholder inode is made anew at each instantiation
-// (fs/btrfs/inode.c:new_simple_dir): its ctime and mtime are the time then
-// (its i_otime too, which no statx reports: generic_fillattr fills it, as
-// B9 says), its atime and owner its parent's then. So after
-// an eviction a stat answers with the parent's new owner and atime, and
-// times of the new instantiation, which dcfs's row of the placeholder (the
-// probe's) does not follow: slice S5c owns that (the plan's Q4).
+// B9. The placeholder is made anew at each lookup that finds no dentry of
+// it, and its dentry is never kept unused (fs/btrfs/inode.c:
+// btrfs_dentry_delete), so a stat with no cache dropped already shows the
+// parent's new owner and atime. Its fields are new_simple_dir's through
+// fs/stat.c:generic_fillattr: mode 040755; nlink 1, size, blocks and rdev 0
+// (fs/inode.c:inode_init_always_gfp); blksize the superblock's, as its
+// parent's; ctime and mtime one time, the coarse clock then
+// (fs/inode.c:inode_set_ctime_current; btrfs is FS_MGTIME); no birth time
+// (its i_otime no statx reports). What dcfs serves for one is made the same
+// way (DirCacheFS::PlaceholderAttr).
 TEST_F(SubvolFactsTest, APlaceholderIsMadeAnewAtEachInstantiation) {
   ASSERT_THAT(MakeSnapshotOfANest(), IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat first, StatAt(root_, "snap/b"));
@@ -1023,25 +1028,71 @@ TEST_F(SubvolFactsTest, APlaceholderIsMadeAnewAtEachInstantiation) {
   struct timespec times[2] = {kAtime, {.tv_nsec = UTIME_OMIT}};
   ASSERT_THAT(backing::Utimensat(root_, "snap", times, AT_SYMLINK_NOFOLLOW),
               IsOk());
-  ASSERT_OK_AND_ASSIGN(struct stat changed, StatAt(root_, "snap"));
-  ASSERT_THAT(DropCaches(Src()), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      struct statx parent,
+      backing::Statx(root_, "snap", AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS));
 
+  ASSERT_OK_AND_ASSIGN(struct timespec before,
+                       syscalls::clock_gettime(CLOCK_REALTIME_COARSE));
   ASSERT_OK_AND_ASSIGN(struct statx again,
                        backing::Statx(root_, "snap/b", AT_SYMLINK_NOFOLLOW,
                                       STATX_BASIC_STATS | STATX_BTIME));
+  ASSERT_OK_AND_ASSIGN(struct timespec after,
+                       syscalls::clock_gettime(CLOCK_REALTIME));
   EXPECT_EQ(again.stx_ino, uint64_t{BTRFS_EMPTY_SUBVOL_DIR_OBJECTID});
+  EXPECT_EQ(again.stx_mode, S_IFDIR | 0755);
+  EXPECT_EQ(again.stx_nlink, 1U);
+  EXPECT_EQ(again.stx_size, 0U);
+  EXPECT_EQ(again.stx_blocks, 0U);
+  EXPECT_EQ(again.stx_rdev_major, 0U);
+  EXPECT_EQ(again.stx_rdev_minor, 0U);
+  EXPECT_EQ(again.stx_blksize, parent.stx_blksize);
   EXPECT_EQ(again.stx_uid, kNobody);
   EXPECT_EQ(again.stx_gid, kNobody);
   EXPECT_EQ(again.stx_atime.tv_sec, kAtime.tv_sec);
   EXPECT_EQ(again.stx_atime.tv_nsec, static_cast<uint32_t>(kAtime.tv_nsec));
-  // Times of the new instantiation: no earlier than the parent's change,
-  // which came after the first, and the same three.
-  EXPECT_GE(std::pair(again.stx_ctime.tv_sec, again.stx_ctime.tv_nsec),
-            std::pair(changed.st_ctim.tv_sec,
-                      static_cast<uint32_t>(changed.st_ctim.tv_nsec)));
   EXPECT_EQ(again.stx_mtime.tv_sec, again.stx_ctime.tv_sec);
   EXPECT_EQ(again.stx_mtime.tv_nsec, again.stx_ctime.tv_nsec);
+  // The time of this lookup, between the clocks read around it, and no
+  // earlier than the parent's change: the coarse clock btrfs reads is never
+  // behind a fine time already handed out
+  // (kernel/time/timekeeping.c:ktime_get_coarse_real_ts64_mg).
+  std::pair ctime(again.stx_ctime.tv_sec, again.stx_ctime.tv_nsec);
+  EXPECT_GE(ctime,
+            std::pair(parent.stx_ctime.tv_sec, parent.stx_ctime.tv_nsec));
+  EXPECT_GE(ctime,
+            std::pair(before.tv_sec, static_cast<uint32_t>(before.tv_nsec)));
+  EXPECT_LE(ctime,
+            std::pair(after.tv_sec, static_cast<uint32_t>(after.tv_nsec)));
   EXPECT_EQ(again.stx_mask & STATX_BTIME, 0U);
+}
+
+// B9. A placeholder held open is not made anew: its dentry is in use, which
+// fs/btrfs/inode.c:btrfs_dentry_delete never drops, so after a change of
+// its parent's owner the held descriptor's fstat gives the instance it was,
+// owner and times. A stat by name finds the held dentry too (fs/namei.c:
+// lookup_fast); dcfs makes an instance at each LOOKUP of the name, so it
+// follows the held descriptor, not the name (DirCacheFS::PlaceholderAttr).
+TEST_F(SubvolFactsTest, AHeldPlaceholderIsNotMadeAnew) {
+  ASSERT_THAT(MakeSnapshotOfANest(), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       backing::Openat(root_, "snap/b", O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct stat before, backing::Fstat(held));
+  ASSERT_NE(before.st_uid, kNobody);
+  ASSERT_THAT(
+      backing::Fchownat(root_, "snap", kNobody, kNobody, AT_SYMLINK_NOFOLLOW),
+      IsOk());
+  for (bool by_name : {false, true}) {
+    SCOPED_TRACE(by_name ? "by name" : "held");
+    ASSERT_OK_AND_ASSIGN(struct stat after, by_name ? StatAt(root_, "snap/b")
+                                                    : backing::Fstat(held));
+    EXPECT_EQ(after.st_uid, before.st_uid);
+    EXPECT_EQ(after.st_gid, before.st_gid);
+    EXPECT_EQ(after.st_ctim.tv_sec, before.st_ctim.tv_sec);
+    EXPECT_EQ(after.st_ctim.tv_nsec, before.st_ctim.tv_nsec);
+    EXPECT_EQ(after.st_mtim.tv_sec, before.st_mtim.tv_sec);
+    EXPECT_EQ(after.st_mtim.tv_nsec, before.st_mtim.tv_nsec);
+  }
 }
 
 // B9. Nothing can be made in the placeholder: mkdir is EPERM, as
