@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// btrfs subvolumes below SOURCE through dcfs
-// (docs/plan/notes/clone-of-source-plan-2026-12-15.md, section 3,
-// subvolume_test; slice S5a's cases). A subvolume is a stub directory:
-// listed and stat'ed, refused inside, with an identity derived from the
-// subvolume (nodeid 2^63 + its tree id, a generation from its uuid;
-// dcfs/subvolume.h), so the same after a restart and after the database is
-// wiped. Each case runs cold (a new database, nothing listed) and warm (the
-// tree listed through dcfs, dcfs unmounted cleanly and started again over
-// the database), with names of its own.
+// btrfs subvolumes below SOURCE through dcfs (the clone-of-source plan,
+// docs/plan/notes/clone-of-source-plan-2026-12-15.md, section 3; slices S5a
+// and S5b). A subvolume is a stub directory, listed and stat'ed and refused
+// inside, whose identity is derived from it (nodeid 2^63 + its tree id, a
+// generation from its uuid; dcfs/subvolume.h): the same after a restart or a
+// wiped database, and its handle decodes from its tree id alone. Each case
+// runs cold (a new database, nothing listed) and warm (the tree listed
+// through dcfs, dcfs unmounted cleanly and started again over the database),
+// with names of its own.
 #include "dcfs/subvolume.h"
 
 #include <asm-generic/errno.h>
@@ -74,6 +74,21 @@ struct Handle {
       std::array<unsigned char, sizeof(file_handle) + kMaxHandleBytes> buf = {};
 };
 
+// A FUSE handle of `identity` built by hand, as a client may build one: its
+// nodeid in two words, then its generation (fs/fuse/inode.c:fuse_encode_fh).
+Handle FuseHandle(const SubvolumeIdentity &identity) {
+  Handle handle;
+  handle.get().handle_bytes = kFuseHandleBytes;
+  handle.get().handle_type = kFileidIno64Gen;
+  std::array<uint32_t, kFuseHandleBytes / sizeof(uint32_t)> words = {
+      static_cast<uint32_t>(identity.nodeid >> (CHAR_BIT * sizeof(uint32_t))),
+      static_cast<uint32_t>(identity.nodeid), identity.generation};
+  std::copy_n(reinterpret_cast<const unsigned char *>(words.data()),
+              sizeof(words),
+              handle.buf.begin() + offsetof(file_handle, f_handle));
+  return handle;
+}
+
 absl::StatusOr<Handle> HandleOf(std::string_view path) {
   Handle handle;
   int mount_id = 0;
@@ -136,6 +151,16 @@ absl::Status MakeSubvolume(std::string_view dir, std::string_view name) {
   ASSIGN_OR_RETURN(FileDescriptor at,
                    backing::Openat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
   return backing::Ioctl(at, BTRFS_IOC_SUBVOL_CREATE, &args).status();
+}
+
+// Deletes the subvolume `name` in the directory `dir`
+// (fs/btrfs/ioctl.c:btrfs_ioctl_snap_destroy).
+absl::Status DeleteSubvolume(std::string_view dir, std::string_view name) {
+  btrfs_ioctl_vol_args args = {};
+  SetName(args, name);
+  ASSIGN_OR_RETURN(FileDescriptor at,
+                   backing::Openat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  return backing::Ioctl(at, BTRFS_IOC_SNAP_DESTROY, &args).status();
 }
 
 // A writable snapshot `name` in `dir` of the subvolume at `source`
@@ -248,6 +273,13 @@ class SubvolumeTest : public ::testing::Test {
   void ASnapshotsPlaceholderIsAStub();
   void TwoPlaceholdersAreTwoDirectories();
   void APlaceholdersHandleIsStaleAfterAWipe();
+  void HandleSurvivesRestartAndWipe();
+  void HandleOfDeletedSubvolumeIsStale();
+  void HandleOfRecreatedNameIsStale();
+  void HandleOutsideSourceIsRefused();
+  void HandleOfASubvolumeMovedOutIsStale();
+  void HandleOfANestedSubvolumeIsRefused();
+  void HandleOfSourceItselfIsRefused();
 
   std::string InBase(std::string_view rel) const {
     return absl::StrCat(base_, "/", rel);
@@ -284,6 +316,18 @@ class SubvolumeTest : public ::testing::Test {
       if (!gone.ok() && StatusToErrno(gone) != ENOENT) return gone;
     }
     return StartDaemon();
+  }
+
+  // open_by_handle_at(2) of `handle` on the dcfs mount, O_PATH: the decode
+  // alone, no FUSE open of the stub (which is refused).
+  absl::StatusOr<FileDescriptor> OpenByHandle(const Handle &handle) const {
+    ASSIGN_OR_RETURN(
+        FileDescriptor mount,
+        backing::Openat(DirFd::Cwd(), cached_, O_RDONLY | O_DIRECTORY));
+    return backing::OpenByHandleAt(mount, handle.get(), O_PATH);
+  }
+  int OpenByHandleErrno(const Handle &handle) const {
+    return StatusToErrno(OpenByHandle(handle).status());
   }
 
   std::string base_;
@@ -471,6 +515,105 @@ void SubvolumeTest::APlaceholdersHandleIsStaleAfterAWipe() {
       ESTALE);
 }
 
+// A handle of `sv` taken before opens after a restart and after the
+// database is wiped, each a new mount whose kernel holds no inode of it: the
+// decode is LOOKUP(nodeid, "."), and the directory's reconnection
+// LOOKUP(nodeid, ".."), both answered from the tree id alone after the wipe
+// (fs/fuse/inode.c:fuse_get_dentry, fuse_get_parent; fs/exportfs/expfs.c:
+// reconnect_path). It reaches the same subvolume.
+void SubvolumeTest::HandleSurvivesRestartAndWipe() {
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity want, DerivedIdentityOf(Src("sv")));
+  ASSERT_OK_AND_ASSIGN(Handle handle, HandleOf(Cached("sv")));
+  for (bool wipe : {false, true}) {
+    SCOPED_TRACE(wipe ? "after a wipe" : "after a restart");
+    ASSERT_THAT(wipe ? RestartWiped() : Restart(), IsOk());
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd, OpenByHandle(handle));
+    ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(fd));
+    EXPECT_EQ(st.st_ino, want.nodeid);
+    EXPECT_TRUE(S_ISDIR(st.st_mode));
+    EXPECT_THAT(FuseIdentityOf(Cached("sv")), IsOkAndHolds(want));
+  }
+}
+
+// After `sv` is deleted in the host, its old handle is ESTALE: with the
+// kernel's caches dropped, so it holds no inode of it, and after a restart.
+// The row the warm start keeps for `sv` does not answer it (B7: the btrfs
+// handle of a deleted subvolume is ESTALE).
+void SubvolumeTest::HandleOfDeletedSubvolumeIsStale() {
+  ASSERT_OK_AND_ASSIGN(Handle handle, HandleOf(Cached("sv")));
+  ASSERT_THAT(DeleteSubvolume(Src(), "sv"), IsOk());
+  ASSERT_THAT(DropCaches(Src()), IsOk());
+  EXPECT_EQ(OpenByHandleErrno(handle), ESTALE);
+  ASSERT_THAT(Restart(), IsOk());
+  EXPECT_EQ(OpenByHandleErrno(handle), ESTALE);
+}
+
+// `sv` deleted and made again gets a new tree id (B6): the old handle is
+// ESTALE, and once dcfs reads the name again (a wiped database: a relisting
+// of a cached directory is slice S5c's) it has the new identity.
+void SubvolumeTest::HandleOfRecreatedNameIsStale() {
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity old, DerivedIdentityOf(Src("sv")));
+  ASSERT_OK_AND_ASSIGN(Handle handle, HandleOf(Cached("sv")));
+  ASSERT_THAT(DeleteSubvolume(Src(), "sv"), IsOk());
+  ASSERT_THAT(MakeSubvolume(Src(), "sv"), IsOk());
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity now, DerivedIdentityOf(Src("sv")));
+  ASSERT_NE(now.nodeid, old.nodeid);
+  ASSERT_THAT(DropCaches(Src()), IsOk());
+  EXPECT_EQ(OpenByHandleErrno(handle), ESTALE);
+  ASSERT_THAT(RestartWiped(), IsOk());
+  EXPECT_EQ(OpenByHandleErrno(handle), ESTALE);
+  EXPECT_THAT(FuseIdentityOf(Cached("sv")), IsOkAndHolds(now));
+}
+
+// A subvolume beside SOURCE is no stub of this dcfs: a FUSE handle built for
+// it, with the generation its uuid gives, is ESTALE (formal/ident.tla,
+// OnlySourceDecoded). This is the outcome end to end: the kernel's reconnect
+// of a directory its parent does not list refuses it too
+// (fs/exportfs/expfs.c:reconnect_one), so dcfs's own below-SOURCE check is
+// tested in dcfs/backing_boundary_test.cc, and here by the moved subvolume.
+void SubvolumeTest::HandleOutsideSourceIsRefused() {
+  ASSERT_THAT(MakeSubvolume(base_, "out"), IsOk());
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity out, DerivedIdentityOf(InBase("out")));
+  EXPECT_EQ(OpenByHandleErrno(FuseHandle(out)), ESTALE);
+}
+
+// `sv` moved out of SOURCE in the host (a subvolume's root may change trees,
+// fs/btrfs/inode.c:btrfs_rename) leaves the listing dcfs cached naming it,
+// so the kernel's reconnect would find it there: only dcfs's below-SOURCE
+// check makes the old handle ESTALE (formal/known_bugs/
+// ident_decode_outside_source).
+void SubvolumeTest::HandleOfASubvolumeMovedOutIsStale() {
+  ASSERT_OK_AND_ASSIGN(Handle handle, HandleOf(Cached("sv")));
+  ASSERT_THAT(backing::Renameat2(DirFd::Cwd(), Src("sv"), DirFd::Cwd(),
+                                 InBase("moved"), 0),
+              IsOk());
+  ASSERT_THAT(DropCaches(Src()), IsOk());
+  EXPECT_EQ(OpenByHandleErrno(handle), ESTALE);
+}
+
+// A subvolume nested in `sv` is inside a stub, which dcfs does not serve: its
+// handle is ESTALE too, though every directory above it is below SOURCE.
+// End to end, as HandleOutsideSourceIsRefused: the kernel's reconnect would
+// refuse it too; dcfs's own check is backing_boundary_test's
+// ASubvolumeNestedInAnotherIsStale (ident_decode_crosses_subvols).
+void SubvolumeTest::HandleOfANestedSubvolumeIsRefused() {
+  ASSERT_THAT(MakeSubvolume(Src("sv"), "nested"), IsOk());
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity nested,
+                       DerivedIdentityOf(Src("sv/nested")));
+  EXPECT_EQ(OpenByHandleErrno(FuseHandle(nested)), ESTALE);
+}
+
+// SOURCE here is a subvolume itself, served as the root (nodeid 1): a handle
+// built for its tree id is ESTALE, not a second nodeid for the root. End to
+// end: the kernel's reconnect refuses it too (the root lists no entry of
+// that nodeid; fs/exportfs/expfs.c:reconnect_one); dcfs's own check is
+// backing_boundary_test's SourceIsASubvolumeTest
+// (ident_decode_own_subvolume).
+void SubvolumeTest::HandleOfSourceItselfIsRefused() {
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity source, DerivedIdentityOf(Src()));
+  EXPECT_EQ(OpenByHandleErrno(FuseHandle(source)), ESTALE);
+}
+
 class ColdSubvolumeTest : public SubvolumeTest {
  protected:
   Start start() const override { return Start::kCold; }
@@ -525,6 +668,48 @@ TEST_F(ColdSubvolumeTest, APlaceholdersHandleIsStaleAfterAWipe) {
 }
 TEST_F(WarmSubvolumeTest, APlaceholdersHandleIsStaleAfterAWipe) {
   APlaceholdersHandleIsStaleAfterAWipe();
+}
+TEST_F(ColdSubvolumeTest, HandleSurvivesRestartAndWipe) {
+  HandleSurvivesRestartAndWipe();
+}
+TEST_F(WarmSubvolumeTest, HandleSurvivesRestartAndWipe) {
+  HandleSurvivesRestartAndWipe();
+}
+TEST_F(ColdSubvolumeTest, HandleOfDeletedSubvolumeIsStale) {
+  HandleOfDeletedSubvolumeIsStale();
+}
+TEST_F(WarmSubvolumeTest, HandleOfDeletedSubvolumeIsStale) {
+  HandleOfDeletedSubvolumeIsStale();
+}
+TEST_F(ColdSubvolumeTest, HandleOfRecreatedNameIsStale) {
+  HandleOfRecreatedNameIsStale();
+}
+TEST_F(WarmSubvolumeTest, HandleOfRecreatedNameIsStale) {
+  HandleOfRecreatedNameIsStale();
+}
+TEST_F(ColdSubvolumeTest, HandleOutsideSourceIsRefused) {
+  HandleOutsideSourceIsRefused();
+}
+TEST_F(WarmSubvolumeTest, HandleOutsideSourceIsRefused) {
+  HandleOutsideSourceIsRefused();
+}
+TEST_F(ColdSubvolumeTest, HandleOfASubvolumeMovedOutIsStale) {
+  HandleOfASubvolumeMovedOutIsStale();
+}
+TEST_F(WarmSubvolumeTest, HandleOfASubvolumeMovedOutIsStale) {
+  HandleOfASubvolumeMovedOutIsStale();
+}
+TEST_F(ColdSubvolumeTest, HandleOfANestedSubvolumeIsRefused) {
+  HandleOfANestedSubvolumeIsRefused();
+}
+TEST_F(WarmSubvolumeTest, HandleOfANestedSubvolumeIsRefused) {
+  HandleOfANestedSubvolumeIsRefused();
+}
+TEST_F(ColdSubvolumeTest, HandleOfSourceItselfIsRefused) {
+  HandleOfSourceItselfIsRefused();
+}
+TEST_F(WarmSubvolumeTest, HandleOfSourceItselfIsRefused) {
+  HandleOfSourceItselfIsRefused();
 }
 
 }  // namespace

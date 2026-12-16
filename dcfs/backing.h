@@ -29,6 +29,7 @@
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
 #include "dcfs/proc_status.h"
+#include "dcfs/subvolume.h"
 
 // The backing layer: the layering rule is that the cache (metadata_cache.h)
 // and the FUSE-op layer (dir_cache_fs.cc) never touch the backing
@@ -567,6 +568,31 @@ absl::StatusOr<cache::LookupResult> LookupOrPopulate(Context &ctx,
 absl::StatusOr<InodeId> ParentOf(
     Context &ctx, InodeId dir,
     std::optional<InterruptionPoint> interruption_point);
+
+// The decode of a subvolume stub's nodeid (an NFS handle's LOOKUP(nodeid,
+// "."); formal/ident.tla, DotLookup; the plan's slice S5b): the btrfs handle
+// of tree `id` - 2^63's root directory (objectid 256, generation 0) is
+// opened through the clone, and its subvolume is answered only if it lies
+// below SOURCE with no other subvolume between (Below, OnlySourceDecoded).
+// ESTALE for any other: none of that tree id (deleted, or off btrfs),
+// outside SOURCE, nested in another subvolume, or the one SOURCE is in. A
+// failure to read (EMFILE, ENOMEM, EIO) is returned as it is: it is no
+// evidence that the subvolume is gone.
+// `interruption_point` comes before the backing reads: there, EINTR.
+struct FoundSubvolume {
+  SubvolumeIdentity identity;  // `id` and the generation of its uuid
+  cache::ReplyAttr attr;       // the stub's: its root's statx, as SetRefused's
+  DeviceId device;             // SOURCE's, which `holder` is on
+  FileDescriptor holder;       // O_PATH, the directory holding its root
+};
+// `id` is a subvolume stub's (cache::IsSubvolumeStub).
+absl::StatusOr<FoundSubvolume> FindSubvolume(
+    Context &ctx, InodeId id, InterruptionPoint interruption_point);
+
+// The directory holding subvolume stub `id` (its ".."), found by
+// FindSubvolume and identified and recorded as ParentOf records one.
+absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id,
+                                        InterruptionPoint interruption_point);
 
 // Probes just `name` in `parent` on the backing filesystem (as
 // PopulateDirectory probes each child) and records it as present, absent

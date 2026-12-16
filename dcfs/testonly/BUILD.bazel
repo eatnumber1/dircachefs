@@ -66,6 +66,34 @@ cc_library(
     visibility = ["//test/qemu:__pkg__"],
 )
 
+# The backing layer over a btrfs source read through a clone of its mount,
+# with a subvolume in it (backing_boundary_test, backing_subvolume_fault_test).
+cc_library(
+    name = "btrfs_source_fixture",
+    testonly = 1,
+    hdrs = ["btrfs_source_fixture.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        ":assert_ok_and_assign",
+        ":backing_fixture",
+        "//dcfs:backing",
+        "//dcfs:backing_syscalls",
+        "//dcfs:clone_source",
+        "//dcfs:device_id",
+        "//dcfs:interruption_point",
+        "//dcfs:metadata_cache",
+        "//dcfs:mount_fds",
+        "//dcfs:status",
+        "//dcfs:subvolume",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+    ],
+)
+
 # The source directory, cache database and root of the backing layer's tests
 # (backing_test, backing_version_gate_test).
 cc_library(

@@ -2266,7 +2266,7 @@ IDENT = [
 # on the source; row F1416's files and subvolumes together, and a power
 # loss that takes back a subvolume create; the clone-of-SOURCE plan's
 # slice S3: the decode's below-SOURCE check; slice S5a's snapshot
-# placeholders.
+# placeholders; slice S5b's review: SOURCE's own subvolume.
 [
     tlc_test(
         name = "ident%s_test" % suffix,
@@ -2289,6 +2289,7 @@ IDENT = [
         "_files_subvols": "moderate",
         "_subvol_rollback": "moderate",
         "_decode": "moderate",
+        "_decode_own": "moderate",
         "_placeholders": "moderate",
         "_placeholder_subvol": "moderate",
         "_target": "moderate",
@@ -2385,6 +2386,8 @@ IDENT_KNOWN_BUGS = {
     # from the private namespace (russ's answer to Q1, 2026-12-15).
     "ident_decode_outside_source": "Invariant OnlySourceDecoded is violated",
     "ident_decode_crosses_subvols": "Invariant OnlySourceDecoded is violated",
+    # S5b's review: the decode without its refusal of SOURCE's own subvolume.
+    "ident_decode_own_subvolume": "Invariant OnlySourceDecoded is violated",
     "ident_clone_window": "Invariant NoMountServed is violated",
     "ident_requests_in_private_ns": "Invariant HostMountsKept is violated",
     # S5a's review: a snapshot placeholder's generation fixed at 1.

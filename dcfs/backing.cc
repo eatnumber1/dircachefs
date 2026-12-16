@@ -24,6 +24,8 @@
 #include <sys/utsname.h>
 
 #include <algorithm>
+#include <array>
+#include <bit>
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
@@ -2317,6 +2319,18 @@ absl::StatusOr<cache::LookupResult> LookupOrPopulate(Context &ctx,
   return scope.Finish(std::move(answer));
 }
 
+namespace {
+
+// The parent of `dir` (an inode or a subvolume stub) once its ".." is open
+// as `up_fd`, on the filesystem `device` names: identified, and recorded as
+// a fill begun at `snapshot` (the root, or a row found or added).
+absl::StatusOr<InodeId> ParentOf(Context &ctx,
+                                 const cache::FillSnapshot &snapshot,
+                                 InodeId dir, const DeviceId &device,
+                                 const FileDescriptor &up_fd);
+
+}  // namespace
+
 absl::StatusOr<InodeId> ParentOf(
     Context &ctx, InodeId dir,
     std::optional<InterruptionPoint> interruption_point) {
@@ -2337,6 +2351,15 @@ absl::StatusOr<InodeId> ParentOf(
   BackingCall(ctx, "openat, statx");
   ASSIGN_OR_RETURN(FileDescriptor up_fd,
                    Openat(dir_fd, "..", O_PATH | O_DIRECTORY));
+  return ParentOf(ctx, snapshot, dir, dir_attr.device, up_fd);
+}
+
+namespace {
+
+absl::StatusOr<InodeId> ParentOf(Context &ctx,
+                                 const cache::FillSnapshot &snapshot,
+                                 InodeId dir, const DeviceId &device,
+                                 const FileDescriptor &up_fd) {
   ASSIGN_OR_RETURN(struct statx stx,
                    Statx(up_fd, "", AT_EMPTY_PATH, kAttrMask));
   RETURN_IF_ERROR(
@@ -2345,13 +2368,11 @@ absl::StatusOr<InodeId> ParentOf(
   // the root, so ".." is at most the root.
   ASSIGN_OR_RETURN(cache::CachedAttr root_attr,
                    cache::GetAttr(ctx, cache::kRootInode));
-  if (root_attr.device == dir_attr.device &&
-      root_attr.backing_ino == stx.stx_ino) {
+  if (root_attr.device == device && root_attr.backing_ino == stx.stx_ino) {
     return cache::kRootInode;
   }
   BackingCall(ctx, "FileHandle::FromFd, ReadGeneration");
-  ASSIGN_OR_RETURN(FileHandle handle,
-                   FileHandle::FromFd(up_fd, dir_attr.device));
+  ASSIGN_OR_RETURN(FileHandle handle, FileHandle::FromFd(up_fd, device));
   ASSIGN_OR_RETURN(uint64_t gen, ReadGeneration(up_fd, stx.stx_mode));
   VLOG(1) << "directory " << dir
           << ": dentry unknown, resolved its parent from the backing "
@@ -2384,6 +2405,137 @@ absl::StatusOr<InodeId> ParentOf(
   // Model: a whole getattr fill of the parent (see formal/README.md).
   ctx.events->ParentRecorded(ctx, dir, parent, snapshot.seq, filled);
   return parent;
+}
+
+// include/linux/exportfs.h:fid_type, which is not UAPI: a btrfs handle of an
+// objectid, its tree's objectid and its generation, the first 20 bytes of
+// fs/btrfs/export.h:struct btrfs_fid (packed, native byte order;
+// fs/btrfs/export.c:btrfs_encode_fh, BTRFS_FID_SIZE_NON_CONNECTABLE, v6.18).
+constexpr int kFileidBtrfsWithoutParent = 0x4d;
+
+// The btrfs handle of tree `tree_id`'s root directory on `device`: objectid
+// 256 and generation 0, which fs/btrfs/export.c:btrfs_get_dentry does not
+// check (kernel_facts_btrfs_subvol_test's B4).
+FileHandle SubvolumeRootHandle(const DeviceId &device, uint64_t tree_id) {
+  auto objectid = std::bit_cast<std::array<uint8_t, sizeof(uint64_t)>>(
+      uint64_t{BTRFS_FIRST_FREE_OBJECTID});
+  auto root = std::bit_cast<std::array<uint8_t, sizeof(uint64_t)>>(tree_id);
+  FileHandle handle{.device = device, .handle_type = kFileidBtrfsWithoutParent};
+  handle.bytes.insert(handle.bytes.end(), objectid.begin(), objectid.end());
+  handle.bytes.insert(handle.bytes.end(), root.begin(), root.end());
+  handle.bytes.resize(handle.bytes.size() + sizeof(uint32_t));  // generation
+  return handle;
+}
+
+bool SameDevice(const struct statx &a, const struct statx &b) {
+  return a.stx_dev_major == b.stx_dev_major &&
+         a.stx_dev_minor == b.stx_dev_minor;
+}
+
+absl::Status NotBelowSource(InodeId id, std::string_view why) {
+  return ErrnoToStatus(
+      ESTALE,
+      absl::StrCat("Subvolume nodeid ", static_cast<uint64_t>(id), " ", why));
+}
+
+// The directory holding the subvolume root `root` (statx'd into `root_stx`)
+// if the subvolume lies below SOURCE (`source`: the clone's root) with no
+// other subvolume between (formal/ident.tla, Below); ESTALE otherwise. One
+// ".." settles it: through the clone, a parent outside the clone's root is
+// ENOENT (fs/namei.c:follow_dotdot, path_connected's is_subdir, Linux v6.18;
+// kernel_facts_btrfs_subvol_test's B5), so a parent that opens is below
+// SOURCE, and one on SOURCE's st_dev is in SOURCE's own tree, with no other
+// subvolume between; one nested in a subvolume below SOURCE is on that
+// subvolume's st_dev (ident_decode_crosses_subvols).
+absl::StatusOr<FileDescriptor> HolderBelowSource(InodeId id,
+                                                 const FileDescriptor &root,
+                                                 const struct statx &root_stx,
+                                                 const struct statx &source) {
+  // The root of the subvolume SOURCE is in: SOURCE itself, served as the
+  // root (nodeid 1), whose ".." through the clone is itself (follow_dotdot,
+  // in_root), or one above SOURCE (ident_decode_own_subvolume).
+  if (SameDevice(root_stx, source)) {
+    return NotBelowSource(id, "is SOURCE's own subvolume");
+  }
+  // ENOENT only: any other failure (EMFILE, ENOMEM) says nothing of where
+  // the subvolume is, and is returned as it is.
+  absl::StatusOr<FileDescriptor> up = Openat(root, "..", O_PATH | O_DIRECTORY);
+  if (!up.ok() && ErrnoOf(up.status()) == ENOENT) {
+    return NotBelowSource(
+        id, absl::StrCat("is outside SOURCE (its \"..\" is ENOENT): ",
+                         up.status()));
+  }
+  if (!up.ok()) return up.status();
+  ASSIGN_OR_RETURN(struct statx stx, Statx(*up, "", AT_EMPTY_PATH, 0));
+  if (!SameDevice(stx, source)) {
+    return NotBelowSource(id, "is inside another subvolume");
+  }
+  return *std::move(up);
+}
+
+}  // namespace
+
+namespace {
+
+// FindSubvolume after its interruption point.
+absl::StatusOr<FoundSubvolume> FindSubvolumeNow(Context &ctx, InodeId id) {
+  uint64_t tree_id = static_cast<uint64_t>(id) - kSubvolumeNodeidBase;
+  ASSIGN_OR_RETURN(DeviceId device, cache::SourceDevice(ctx));
+  ASSIGN_OR_RETURN(const FileDescriptor *source, ctx.mounts.Get(device));
+  // No database access below.
+  BackingCall(ctx,
+              "statx, open_by_handle_at, BTRFS_IOC_GET_SUBVOL_INFO, openat");
+  ASSIGN_OR_RETURN(struct statx source_stx,
+                   Statx(*source, "", AT_EMPTY_PATH, 0));
+  // ESTALE: no tree of that id, a deleted subvolume's (B7) or any handle off
+  // btrfs (fs/fhandle.c:do_handle_to_path makes every decode error but
+  // ENOMEM ESTALE, Linux v6.18). Any other failure (ENOMEM, EMFILE) says
+  // nothing of the subvolume, and is returned as it is.
+  absl::StatusOr<FileDescriptor> root =
+      SubvolumeRootHandle(device, tree_id)
+          .Open(ctx.mounts, O_PATH | O_DIRECTORY);
+  if (!root.ok() && ErrnoOf(root.status()) == ESTALE) {
+    return NotBelowSource(id,
+                          absl::StrCat("names no subvolume: ", root.status()));
+  }
+  if (!root.ok()) return root.status();
+  ASSIGN_OR_RETURN(struct statx root_stx,
+                   Statx(*root, "", AT_EMPTY_PATH, kAttrMask));
+  ASSIGN_OR_RETURN(FileDescriptor holder,
+                   HolderBelowSource(id, *root, root_stx, source_stx));
+  ASSIGN_OR_RETURN(SubvolumeInfo info, GetSubvolumeInfo(*root));
+  // The tree btrfs opened, which fs/btrfs/export.c:btrfs_get_dentry takes
+  // from the handle, so `id`'s; the kernel checks that a reply's nodeid is
+  // the handle's (fs/fuse/inode.c:fuse_get_dentry).
+  ASSIGN_OR_RETURN(SubvolumeIdentity identity, DeriveSubvolumeIdentity(info));
+  cache::CachedAttr attr{.valid = true,
+                         .fuse_gen = identity.generation,
+                         .backing_ino = identity.nodeid};
+  attr.st.st_ino = static_cast<ino_t>(identity.nodeid);
+  return FoundSubvolume{.identity = identity,
+                        .attr = cache::WithStatx(attr, root_stx),
+                        .device = device,
+                        .holder = std::move(holder)};
+}
+
+}  // namespace
+
+absl::StatusOr<FoundSubvolume> FindSubvolume(
+    Context &ctx, InodeId id, InterruptionPoint interruption_point) {
+  RETURN_IF_ERROR(CheckInterrupted(ctx, interruption_point));
+  return FindSubvolumeNow(ctx, id);
+}
+
+// In ParentOf's order: the interruption point, then the fill's snapshot and
+// its event, then the backing reads.
+absl::StatusOr<InodeId> SubvolumeParent(Context &ctx, InodeId id,
+                                        InterruptionPoint interruption_point) {
+  RETURN_IF_ERROR(CheckInterrupted(ctx, interruption_point));
+  cache::FillSnapshot snapshot = cache::BeginFill(ctx);
+  ctx.events->ParentLookupStarted(ctx, id);
+  ASSIGN_OR_RETURN(FoundSubvolume found, FindSubvolumeNow(ctx, id));
+  // The holder is on SOURCE's own st_dev (HolderBelowSource).
+  return ParentOf(ctx, snapshot, id, found.device, found.holder);
 }
 
 absl::StatusOr<cache::LookupResult> ResolveName(Context &ctx, InodeId parent,

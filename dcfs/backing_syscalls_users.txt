@@ -26,7 +26,9 @@
 
 # testonly code and benchmark driver (trace file, invariant-violation console line, fault wraps, test fixtures)
 //dcfs/testonly:backing_fixture
+//dcfs/testonly:btrfs_source_fixture
 //dcfs:backing_boundary_test_bin
+//dcfs:backing_subvolume_fault_test_bin
 //dcfs/testonly:checking_observers
 //dcfs/testonly:cost_counter
 //dcfs/testonly:files

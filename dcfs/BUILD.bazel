@@ -885,7 +885,10 @@ qemu_cc_test(
 
 cc_library(
     name = "subvolume",
-    visibility = ["//test/qemu:__pkg__"],
+    visibility = [
+      "//dcfs/testonly:__pkg__",
+      "//test/qemu:__pkg__",
+    ],
     srcs = ["subvolume.cc"],
     hdrs = ["subvolume.h"],
     deps = [
@@ -2118,6 +2121,7 @@ tla_trace_test(
 # does (dir_cache_fs_test).
 cc_library(
     name = "clone_source",
+    visibility = ["//dcfs/testonly:__pkg__"],
     srcs = ["clone_source.cc"],
     hdrs = ["clone_source.h"],
     deps = [
@@ -2571,6 +2575,52 @@ cc_library(
     ],
 )
 
+# The decode of a subvolume's nodeid (backing::FindSubvolume, the plan's
+# slice S5b) when each of its calls fails, failed on demand by their
+# mangled names (backing_subvolume_fault_test.cc). vdc is its btrfs.
+qemu_cc_test(
+    name = "backing_subvolume_fault_test",
+    size = "small",
+    srcs = ["backing_subvolume_fault_test.cc"],
+    disks = [
+        ("vdb", "ext4", "32M"),
+        ("vdc", "btrfs", "320M"),
+    ],
+    linkopts = ["-Wl,--wrap=" + symbol for symbol in [
+      "_ZN4dcfs7backing5StatxENS_5DirFdENSt3__117basic_string_viewIcNS2_11" +
+      "char_traitsIcEEEEij",
+      "_ZN4dcfs5cache12SourceDeviceERNS_7ContextE",
+      "_ZNK4dcfs8MountFds3GetERKNS_8DeviceIdE",
+      "_ZN4dcfs16GetSubvolumeInfoERKNS_14FileDescriptorE",
+      "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorENS_8DeviceIdE",
+      "_ZN4dcfs7backing14OpenByHandleAtERKNS_14FileDescriptorERK11file_" +
+      "handlei",
+      "_ZN4dcfs7backing6OpenatENS_5DirFdENSt3__117basic_string_viewIcNS2_11" +
+      "char_traitsIcEEEEij",
+    ]],
+    deps = [
+      ":backing_syscalls",
+      ":context",
+      ":device_id",
+      ":file_handle",
+      ":interrupts",
+      ":metadata_cache",
+      ":mount_fds",
+      ":protocol_events",
+      ":status",
+      ":subvolume",
+      ":syscalls",
+      "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:btrfs_source_fixture",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+      "@googletest//:gtest",
+      "@googletest//:gtest_main",
+    ],
+)
+
 # The backing layer at a btrfs subvolume below the source
 # (backing_boundary_test.cc): vdc is its btrfs.
 qemu_cc_test(
@@ -2587,17 +2637,21 @@ qemu_cc_test(
       ":device_id",
       ":metadata_cache",
       ":mount_fds",
+      ":status",
       ":subvolume",
       ":syscalls",
       ":backing_syscalls",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:backing_fixture",
+      "//dcfs/testonly:btrfs_source_fixture",
       "@absl//absl/algorithm:container",
       "@absl//absl/base:log_severity",
       "@absl//absl/log:scoped_mock_log",
       "@absl//absl/status",
+      "@absl//absl/status:status_macros",
       "@absl//absl/status:status_matchers",
       "@absl//absl/status:statusor",
+      "@absl//absl/strings",
       "@googletest//:gtest_main",
     ],
 )

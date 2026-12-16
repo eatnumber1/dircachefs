@@ -61,6 +61,11 @@ MCInitBNameEmpty == (a :> None) @@ (b :> None)
 \* s2 beside SOURCE (outside it), s4 nested in s1.
 MCSrcParent == [s \in Subvols |-> "src"]
 MCDecodeParent == (s1 :> "src") @@ (s2 :> "out") @@ (s4 :> s1)
+\* SOURCE's own subvolume (slice S5b's review): s1 at a, s3 the subvolume
+\* SOURCE is the root of, s5 one SOURCE is a directory inside, on tree ids
+\* 4 and 5 (servable with PlaceBase 16).
+MCOwnParent == (s1 :> "src") @@ (s3 :> "self") @@ (s5 :> "above")
+MCTreeOfOwn == [MCTreeOf EXCEPT ![s3] = 4, ![s5] = 5]
 \* Two snapshot placeholders of nested subvolumes (the plan's B9), p1 at a
 \* and p2 at b: no tree id or uuid; GenOf 0 is unused (their generation is
 \* their row's).

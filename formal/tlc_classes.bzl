@@ -26,6 +26,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "ident_btime_drop_test": "default",  # 183,493
     "ident_btime_test": "small",  # 69,511
     "ident_decode_test": "small",  # 64
+    "ident_decode_own_test": "small",  # 120
     "ident_files_subvols_test": "default",  # 1,074,402
     "ident_mounts_test": "small",  # 60,785
     "ident_net_root_btime_drop_test": "small",  # 2,377
@@ -95,6 +96,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_ident_clone_window_test": "small",  # 839
     "known_bug_ident_decode_crosses_subvols_test": "small",  # 3
     "known_bug_ident_decode_outside_source_test": "small",  # 3
+    "known_bug_ident_decode_own_subvolume_test": "small",  # 3
     "known_bug_ident_placeholder_fixed_generation_test": "small",  # 133
     "known_bug_ident_tree_limit_at_subbase_test": "small",  # 2
     "known_bug_ident_files_subvols_wrap_test": "small",  # 57

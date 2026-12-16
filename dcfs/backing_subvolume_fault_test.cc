@@ -1,0 +1,272 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// backing::FindSubvolume and SubvolumeParent (the decode of a subvolume's
+// nodeid, the plan's slice S5b) when one of their calls fails: each is
+// wrapped by its mangled name (--wrap in dcfs/BUILD.bazel, as
+// clone_source_test does) and failed on demand with EIO, which comes back
+// unchanged: a failure to read is no evidence that the subvolume is gone,
+// so it is not turned into ESTALE.
+
+#include <fcntl.h>
+#include <linux/stat.h>
+
+#include <cerrno>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/context.h"
+#include "dcfs/device_id.h"
+#include "dcfs/fd.h"
+#include "dcfs/file_handle.h"
+#include "dcfs/interrupts.h"
+#include "dcfs/metadata_cache.h"
+#include "dcfs/mount_fds.h"
+#include "dcfs/protocol_events.h"
+#include "dcfs/status.h"
+#include "dcfs/subvolume.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/btrfs_source_fixture.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace {
+
+// The wrapped call that fails next, after `skip` of its calls succeed, and
+// its errno.
+struct Fault {
+  std::string_view call;
+  int skip = 0;
+  int err = EIO;
+};
+Fault g_fault;
+
+// Whether this call of `call` is the one to fail.
+bool FailsNow(std::string_view call) {
+  if (g_fault.call != call) return false;
+  if (g_fault.skip-- > 0) return false;
+  g_fault.call = "";
+  return true;
+}
+
+// chosen: a tree id at 2^62, the first DeriveSubvolumeIdentity refuses.
+constexpr uint64_t kTreeIdPastTheBound = uint64_t{1} << 62;
+
+absl::Status Injected(std::string_view call) {
+  return dcfs::ErrnoToStatus(g_fault.err,
+                             absl::StrCat(call, " (failed by the test)"));
+}
+
+}  // namespace
+
+namespace dcfs {
+
+// NOLINTBEGIN(misc-use-internal-linkage): the linker resolves these names, so
+// they must be external
+absl::StatusOr<struct statx>
+RealStatx(DirFd, std::string_view, int, unsigned int) asm(
+    "__real__ZN4dcfs7backing5StatxENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEij");
+absl::StatusOr<struct statx>
+WrapStatx(DirFd dirfd, std::string_view path, int flags, unsigned int mask) asm(
+    "__wrap__ZN4dcfs7backing5StatxENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEij");
+absl::StatusOr<struct statx> WrapStatx(DirFd dirfd, std::string_view path,
+                                       int flags, unsigned int mask) {
+  if (FailsNow("statx")) return Injected("statx");
+  return RealStatx(dirfd, path, flags, mask);
+}
+
+absl::StatusOr<DeviceId> RealSourceDevice(Context &) asm(
+    "__real__ZN4dcfs5cache12SourceDeviceERNS_7ContextE");
+absl::StatusOr<DeviceId> WrapSourceDevice(Context &ctx) asm(
+    "__wrap__ZN4dcfs5cache12SourceDeviceERNS_7ContextE");
+absl::StatusOr<DeviceId> WrapSourceDevice(Context &ctx) {
+  if (FailsNow("SourceDevice")) return Injected("SourceDevice");
+  return RealSourceDevice(ctx);
+}
+
+// MountFds::Get, a const member: `this` is its first argument.
+absl::StatusOr<const FileDescriptor *> RealGet(
+    const MountFds *,
+    const DeviceId &) asm("__real__ZNK4dcfs8MountFds3GetERKNS_8DeviceIdE");
+absl::StatusOr<const FileDescriptor *> WrapGet(
+    const MountFds *mounts,
+    const DeviceId &id) asm("__wrap__ZNK4dcfs8MountFds3GetERKNS_8DeviceIdE");
+absl::StatusOr<const FileDescriptor *> WrapGet(const MountFds *mounts,
+                                               const DeviceId &id) {
+  if (FailsNow("Get")) return Injected("Get");
+  return RealGet(mounts, id);
+}
+
+absl::StatusOr<SubvolumeInfo> RealGetSubvolumeInfo(const FileDescriptor &) asm(
+    "__real__ZN4dcfs16GetSubvolumeInfoERKNS_14FileDescriptorE");
+absl::StatusOr<SubvolumeInfo> WrapGetSubvolumeInfo(
+    const FileDescriptor
+        &fd) asm("__wrap__ZN4dcfs16GetSubvolumeInfoERKNS_14FileDescriptorE");
+absl::StatusOr<SubvolumeInfo> WrapGetSubvolumeInfo(const FileDescriptor &fd) {
+  if (FailsNow("GetSubvolumeInfo")) return Injected("GetSubvolumeInfo");
+  absl::StatusOr<SubvolumeInfo> info = RealGetSubvolumeInfo(fd);
+  if (info.ok() && FailsNow("tree id")) info->tree_id = kTreeIdPastTheBound;
+  return info;
+}
+
+absl::StatusOr<FileDescriptor>
+RealOpenByHandleAt(const FileDescriptor &, const file_handle &, int) asm(
+    "__real__ZN4dcfs7backing14OpenByHandleAtERKNS_14FileDescriptorERK11file_"
+    "handlei");
+absl::StatusOr<FileDescriptor>
+WrapOpenByHandleAt(const FileDescriptor &mount, const file_handle &handle, int flags) asm(
+    "__wrap__ZN4dcfs7backing14OpenByHandleAtERKNS_14FileDescriptorERK11file_"
+    "handlei");
+absl::StatusOr<FileDescriptor> WrapOpenByHandleAt(const FileDescriptor &mount,
+                                                  const file_handle &handle,
+                                                  int flags) {
+  if (FailsNow("open_by_handle_at")) return Injected("open_by_handle_at");
+  return RealOpenByHandleAt(mount, handle, flags);
+}
+
+absl::StatusOr<FileDescriptor>
+RealOpenat(DirFd, std::string_view, int, mode_t) asm(
+    "__real__ZN4dcfs7backing6OpenatENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEij");
+absl::StatusOr<FileDescriptor>
+WrapOpenat(DirFd dirfd, std::string_view path, int flags, mode_t mode) asm(
+    "__wrap__ZN4dcfs7backing6OpenatENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS2_11char_traitsIcEEEEij");
+absl::StatusOr<FileDescriptor> WrapOpenat(DirFd dirfd, std::string_view path,
+                                          int flags, mode_t mode) {
+  if (FailsNow("openat")) return Injected("openat");
+  return RealOpenat(dirfd, path, flags, mode);
+}
+
+absl::StatusOr<FileHandle> RealFromFd(const FileDescriptor &, DeviceId) asm(
+    "__real__ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorENS_8DeviceIdE");
+absl::StatusOr<FileHandle>
+WrapFromFd(const FileDescriptor &fd, DeviceId device) asm(
+    "__wrap__ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorENS_8DeviceIdE");
+absl::StatusOr<FileHandle> WrapFromFd(const FileDescriptor &fd,
+                                      DeviceId device) {
+  if (FailsNow("FromFd")) return Injected("FromFd");
+  return RealFromFd(fd, device);
+}
+// NOLINTEND(misc-use-internal-linkage)
+
+namespace backing {
+namespace {
+
+using ::absl_testing::IsOk;
+using cache::InodeId;
+
+class SubvolumeFaultTest : public testonly::BtrfsSourceTest {
+ protected:
+  void TearDown() override {
+    g_fault = Fault{};
+    BtrfsSourceTest::TearDown();
+  }
+
+  // The errno of a decode of `id` whose `skip`+1th call of `call` fails
+  // with `err`.
+  int FindErrnoFailing(InodeId id, std::string_view call, int skip = 0,
+                       int err = EIO) {
+    g_fault = Fault{.call = call, .skip = skip, .err = err};
+    int got = FindErrno(id);
+    EXPECT_EQ(g_fault.call, "") << call << " was not called";
+    return got;
+  }
+};
+
+TEST_F(SubvolumeFaultTest, TheSourceDeviceUnreadIsReturned) {
+  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "SourceDevice"), EIO);
+}
+
+TEST_F(SubvolumeFaultTest, TheMountFdNotFoundIsReturned) {
+  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "Get"), EIO);
+}
+
+// The decode's statx calls, in order: SOURCE's, the subvolume root's, its
+// "..".
+TEST_F(SubvolumeFaultTest, TheSourcesStatxFailureIsReturned) {
+  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "statx", 0), EIO);
+}
+TEST_F(SubvolumeFaultTest, TheRootsStatxFailureIsReturned) {
+  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "statx", 1), EIO);
+}
+TEST_F(SubvolumeFaultTest, TheHoldersStatxFailureIsReturned) {
+  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "statx", 2), EIO);
+}
+
+TEST_F(SubvolumeFaultTest, GetSubvolumeInfoFailureIsReturned) {
+  InodeId id = cache::StubId(Boundary());
+  EXPECT_EQ(FindErrnoFailing(id, "GetSubvolumeInfo"), EIO);
+}
+
+// A tree id DeriveSubvolumeIdentity refuses (2^62 up, past the subvolume
+// nodeids) is its ENOTSUP. btrfs hands none out; the wrap reports one.
+TEST_F(SubvolumeFaultTest, ATreeIdPastTheBoundIsRefused) {
+  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "tree id"), ENOTSUP);
+}
+
+// Only ESTALE from open_by_handle_at and ENOENT from ".." mean the
+// subvolume is not below SOURCE: a descriptor table that is full (EMFILE)
+// says nothing of it, and comes back as it is, so an NFS client does not
+// drop a live subvolume's handle.
+TEST_F(SubvolumeFaultTest, OpenByHandleAtsOwnFailureIsReturned) {
+  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "open_by_handle_at", 0,
+                             EMFILE),
+            EMFILE);
+}
+TEST_F(SubvolumeFaultTest, TheHoldersOpenFailureIsReturned) {
+  EXPECT_EQ(FindErrnoFailing(cache::StubId(Boundary()), "openat", 0, EMFILE),
+            EMFILE);
+}
+
+// Every request interrupted (dcfs/interrupts.h).
+class AlwaysInterrupted final : public Interrupts {
+ public:
+  bool Interrupted() override { return true; }
+};
+
+// Counts the fills of a parent begun (ParentOf's and SubvolumeParent's).
+class ParentLookups final : public ProtocolEvents {
+ public:
+  void ParentLookupStarted(Context &, events::Ino) override { ++started; }
+  int started = 0;
+};
+
+// The decode's interruption point comes before its first read, and
+// SubvolumeParent's before its fill begins (ParentOf's order): EINTR, with
+// no statx made and no ParentLookupStarted.
+TEST_F(SubvolumeFaultTest, AnInterruptedDecodeReadsNothing) {
+  InodeId id = cache::StubId(Boundary());
+  AlwaysInterrupted interrupted;
+  ParentLookups lookups;
+  ctx_.interrupts = &interrupted;
+  ctx_.events = &lookups;
+  for (bool parent : {false, true}) {
+    SCOPED_TRACE(parent ? "SubvolumeParent" : "FindSubvolume");
+    g_fault = Fault{.call = "statx"};
+    absl::Status status = parent ? Parent(id).status() : Find(id).status();
+    EXPECT_EQ(StatusToErrno(status), EINTR) << status;
+    EXPECT_EQ(g_fault.call, "statx") << "a statx ran";
+  }
+  EXPECT_EQ(lookups.started, 0);
+}
+
+// The parent of a subvolume in a directory is recorded as a row, with its
+// handle: a failure to take it comes back.
+TEST_F(SubvolumeFaultTest, TheHoldersHandleFailureIsReturned) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir, OpenDirectory(Path("dir")));
+  ASSERT_OK_AND_ASSIGN(InodeId id, MakeSubvolume(dir, "sub"));
+  g_fault = Fault{.call = "FromFd"};
+  EXPECT_EQ(StatusToErrno(Parent(id).status()), EIO);
+  EXPECT_EQ(g_fault.call, "");
+  EXPECT_THAT(Parent(id), IsOk()) << "once the fault is spent";
+}
+
+}  // namespace
+}  // namespace backing
+}  // namespace dcfs

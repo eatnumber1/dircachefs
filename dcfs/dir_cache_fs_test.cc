@@ -7076,9 +7076,6 @@ TEST_F(DirCacheFSTest, BoundaryIsAStubDirectory) {
   ASSERT_EQ(getattr.error, 0);
   EXPECT_EQ(attr.ino, entry.nodeid);
   EXPECT_TRUE(S_ISDIR(attr.mode));
-  auto [dot, dot_entry] = Lookup(stub, ".");
-  ASSERT_EQ(dot.error, 0);
-  EXPECT_EQ(dot_entry.nodeid, entry.nodeid);
   auto [dotdot, dotdot_entry] = Lookup(stub, "..");
   ASSERT_EQ(dotdot.error, 0);
   EXPECT_EQ(dotdot_entry.nodeid, static_cast<uint64_t>(d));
@@ -7106,6 +7103,23 @@ TEST_F(DirCacheFSTest, BoundaryIsAStubDirectory) {
   EXPECT_FALSE(backing::Fstatat(DirFd::Cwd(), Path("d/mp/f")).ok());
   EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), Path("d/f")), IsOk());
   EXPECT_FALSE(backing::Fstatat(DirFd::Cwd(), Path("d/mp2")).ok());
+}
+
+// For coverage only: the branches of Lookup's "." and ".." on a stub with
+// no row, off btrfs. All answer ESTALE, as they did before subvolume
+// handles decoded (RequireAttr's), so this shows no behaviour: a
+// subvolume's ".." asks the backing (backing::SubvolumeParent), where no
+// btrfs tree opens on ext4, and a placeholder has no tree to ask (B9). The
+// decode itself is tested in backing_boundary_test and subvolume_test.
+TEST_F(DirCacheFSTest, StubsWithNoRowAreStaleOffBtrfs) {
+  Start();
+  // chosen: a tree id no subvolume has here (nothing is made).
+  constexpr uint64_t kTreeId = 5;
+  InodeId stub = static_cast<InodeId>(kSubvolumeNodeidBase + kTreeId);
+  EXPECT_EQ(Lookup(stub, "..").first.error, -ESTALE);
+  InodeId placeholder = static_cast<InodeId>(kPlaceholderNodeidBase);
+  EXPECT_EQ(Lookup(placeholder, ".").first.error, -ESTALE);
+  EXPECT_EQ(Lookup(placeholder, "..").first.error, -ESTALE);
 }
 
 // Inode 2 is a btrfs snapshot's placeholder of a nested subvolume only on

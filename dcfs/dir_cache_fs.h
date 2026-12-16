@@ -362,15 +362,22 @@ class DirCacheFS : private events::Bookkeeping {
   // Boundary stubs (step 23.5; docs/design.md, "Boundaries"). A refused
   // dentry is served as a stub directory (cache::SubvolumeRow) with its
   // subvolume's nodeid, at or above 2^63 (cache::IsStub). Its own reads
-  // (GETATTR, LOOKUP of "." and "..", STATFS, GETXATTR, LISTXATTR, ACCESS,
-  // FORGET) are answered from its row, and everything else -- anything inside
-  // it, and any change to it -- is refused through RefuseStub: ENOTSUP, or
-  // EXDEV for a rename or link across it. Every op that takes a nodeid checks
-  // IsStub before anything that would reach the backing filesystem.
+  // (GETATTR, LOOKUP of "..", STATFS, GETXATTR, LISTXATTR, ACCESS, FORGET)
+  // are answered from its row; a subvolume's LOOKUP of "." (and of ".."
+  // with no row) from its tree, below SOURCE (SubvolumeEntry). Everything
+  // else -- anything inside it, and any change to it -- is refused through
+  // RefuseStub: ENOTSUP, or EXDEV for a rename or link across it. Every op
+  // that takes a nodeid checks IsStub before it would reach the backing.
 
   // The entry for stub `id`, from its row (ESTALE if it has none any more:
   // its dentry stopped being refused).
   absl::StatusOr<fuse_entry_param> StubEntry(InodeId id);
+
+  // The entry for subvolume stub `id` (cache::IsSubvolumeStub) as its
+  // subvolume is now, row or none: the answer to LOOKUP(id, "."), the decode
+  // of an NFS handle (backing::FindSubvolume; formal/ident.tla, DotAnswer).
+  // ESTALE if no subvolume of its tree id lies below SOURCE.
+  absl::StatusOr<fuse_entry_param> SubvolumeEntry(InodeId id);
 
   // Replies `err` to `op` on or inside stub `id`, logging it at ERROR the
   // first time per stub in this run (stubs_logged_), naming the boundary;

@@ -76,6 +76,9 @@ inline constexpr InodeId kFirstPlaceholderStub =
 inline bool IsPlaceholderStub(InodeId id) {
   return id >= kFirstPlaceholderStub && id < 0;
 }
+// Whether stub `id` is a subvolume's (2^63 + its tree id, below the
+// placeholders): every negative id below kFirstPlaceholderStub.
+inline bool IsSubvolumeStub(InodeId id) { return id < kFirstPlaceholderStub; }
 
 // Returns the reported birth time, including the epoch, or nullopt when
 // STATX_BTIME is clear, regardless of the field's value. A reported

@@ -89,6 +89,10 @@ add its row here.
 
 | File | Text of the line | Reason |
 |---|---|---|
+| `dcfs/dir_cache_fs.cc` | `ASSIGN_OR_RETURN(entry.attr, cache::StatOf(found.attr));` | StatOf fails only for a reply with no times (its RET_CHECK) or a time TimespecFromTime refuses; FindSubvolume's attributes come from a statx through cache::WithStatx, which keeps times FromTimespec accepted or carries the raw ones, which StatOf copies unchecked |
+| `dcfs/dir_cache_fs.cc` | `EntryFor(up, InterruptionPoint("a lookup of \"..\"'s refresh")));` | after backing::SubvolumeParent, `up` is the root or the row it just recorded; EntryFor then fails only if the request is interrupted before a refresh, or the refresh fails, and this path runs only over a real btrfs subvolume, which dir_cache_fs_test (ext4, fake subvolumes) has not; subvolume_test reaches the success (HandleSurvivesRestartAndWipe) |
+| `dcfs/testonly/btrfs_source_fixture.h` | `ASSIGN_OR_RETURN(` | a fixture's own setup call failing fails the test that made it; nothing injects that |
+| `dcfs/testonly/btrfs_source_fixture.h` | `RETURN_IF_ERROR(` | a fixture's own setup call failing fails the test that made it; nothing injects that |
 | `dcfs/main.cc` | `ASSIGN_OR_RETURN(FileDescriptor source_fd,` | the daemon meets a CloneSource error when SOURCE is covered by a mount or removed between PrepareDaemon's open of it and the clone (backing_test: ACloneOfACoveredSourceIsRefused, ACloneOfARemovedSourceFails), or when a call fails that clone_source_test fails by --wrap; no test can make that window or wrap the daemon's own calls |
 | `dcfs/syscalls.cc` | `if (::uname(&names) == -1) return ErrnoToStatus(errno, "uname");` | uname(2) fails only with EFAULT for a bad pointer, and the buffer is a local struct |
 | `dcfs/umount_helper.cc` | `while (true) {` | the false branch of an infinite loop does not exist (ReadFileAt reads until it returns); russ, 2026-12-12 |

@@ -649,6 +649,20 @@ absl::StatusOr<fuse_entry_param> DirCacheFS::StubEntry(InodeId id) {
   return entry;
 }
 
+absl::StatusOr<fuse_entry_param> DirCacheFS::SubvolumeEntry(InodeId id) {
+  ASSIGN_OR_RETURN(
+      backing::FoundSubvolume found,
+      backing::FindSubvolume(ctx_, id,
+                             InterruptionPoint("a lookup of \".\"'s decode")));
+  fuse_entry_param entry{};
+  entry.ino = static_cast<fuse_ino_t>(found.identity.nodeid);
+  entry.generation = found.identity.generation;
+  ASSIGN_OR_RETURN(entry.attr, cache::StatOf(found.attr));
+  entry.attr_timeout = absl::ToDoubleSeconds(ReplyTimeoutFor(id, found.attr));
+  entry.entry_timeout = absl::ToDoubleSeconds(opts_.entry_timeout);
+  return entry;
+}
+
 absl::Status DirCacheFS::RefuseStub(FuseRequest &req, InodeId id,
                                     std::string_view op, int err) {
   // A stub whose row is gone (its dentry relisted, or recovered) is a stale
@@ -1337,6 +1351,10 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, fuse_ino_t parent_ino,
   // "." and "..": an interruption point before a refresh, if one is
   // needed (for ".", formal/dcfs.tla's Interrupt at GA_stat), and before
   // ParentOf's backing reads.
+  if (name == "." && cache::IsSubvolumeStub(parent)) {
+    ASSIGN_OR_RETURN(fuse_entry_param entry, SubvolumeEntry(parent));
+    return ReplyEntry(req, entry);
+  }
   if (name == ".") {
     ASSIGN_OR_RETURN(
         fuse_entry_param entry,
@@ -1345,6 +1363,20 @@ absl::Status DirCacheFS::Lookup(FuseRequest &req, fuse_ino_t parent_ino,
   }
   if (cache::IsStub(parent)) {
     if (name != "..") return RefuseStub(req, parent, "lookup");
+    // A subvolume's row is gone after a wipe: its ".." is found again from
+    // its tree id (the kernel reconnecting a directory decoded from a
+    // handle, fs/exportfs/expfs.c:reconnect_path).
+    if (cache::IsSubvolumeStub(parent) &&
+        absl::IsNotFound(cache::GetSubvolume(ctx_, parent).status())) {
+      ASSIGN_OR_RETURN(
+          InodeId up,
+          backing::SubvolumeParent(ctx_, parent,
+                                   InterruptionPoint("a subvolume's parent")));
+      ASSIGN_OR_RETURN(
+          fuse_entry_param entry,
+          EntryFor(up, InterruptionPoint("a lookup of \"..\"'s refresh")));
+      return ReplyEntry(req, entry);
+    }
     RETURN_IF_ERROR(RequireAttr(parent).status());  // ESTALE if gone
     ASSIGN_OR_RETURN(cache::SubvolumeRow stub,
                      cache::GetSubvolume(ctx_, parent));

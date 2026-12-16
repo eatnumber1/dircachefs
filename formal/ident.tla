@@ -128,8 +128,9 @@
 (*    kernel's side, the rulings and the assumptions.                     *)
 (*  - A mount is the root of another filesystem, at a name: mnt is the   *)
 (*    host's, cview what dcfs's clone shows (nothing, in the design).     *)
-(*  - A subvolume elsewhere (SubParent: beside SOURCE, or nested one level *)
-(*    in another) is static and reached only by a handle a client builds  *)
+(*  - A subvolume elsewhere (SubParent: beside SOURCE, nested one level   *)
+(*    in another, or the one SOURCE is in: SOURCE's own root, or a root   *)
+(*    above SOURCE) is static and reached only by a handle a client builds *)
 (*    (Forged). Nested subvolumes below the directory and dcfs's RMDIR of *)
 (*    a subvolume (EBUSY, the plan's B8) are not modelled; a placeholder  *)
 (*    (the plan's B9) only for its identity: its handle never decodes on  *)
@@ -149,6 +150,8 @@ CONSTANTS
     TreeOf,        \* each subvolume's tree id
     SubParent,     \* where each subvolume is: "src" (in the directory, on
                    \* SOURCE's filesystem), "out" (beside SOURCE: outside
+                   \* it), "self" (SOURCE is its root, served as the root
+                   \* directory), "above" (SOURCE is a directory inside
                    \* it), or the subvolume it is nested in
     ZeroUuid,      \* subvolumes whose root item holds an all-zero uuid:
                    \* GenOf is the low 32 bits of their otransid
@@ -209,6 +212,8 @@ CONSTANTS
                        \* "no_below_check" (a handle's subvolume served
                        \* wherever it is), "walk_crosses_subvols" (the
                        \* decode's walk up from it crosses subvolumes),
+                       \* "no_own_check" (the decode does not refuse a root
+                       \* on SOURCE's own st_dev),
                        \* "placeholder_fixed_gen" (generation 1 for every
                        \* placeholder, not a random one),
                        \* "tree_limit_at_subbase" (tree ids refused only
@@ -290,7 +295,8 @@ ASSUME /\ ZeroUuid \subseteq Subvols /\ OldRootItems \subseteq Subvols
 \* at the start, or one outside), is live from the start, is at no name
 \* of the directory, and is neither made nor deleted: only the decode of
 \* a handle reaches it (DotLookup, Forged).
-ASSUME /\ SubParent \in [Subvols -> {"src", "out"} \cup Subvols]
+ASSUME /\ SubParent \in [Subvols -> {"src", "out", "self", "above"} \cup
+                                    Subvols]
        /\ \A s \in Subvols :
             SubParent[s] \in Subvols =>
               /\ SubParent[SubParent[s]] \in {"src", "out"}
@@ -587,23 +593,28 @@ ByIno(i) ==
     IN IF c = {} \/ ~OpenByIno THEN None ELSE CHOOSE x \in c : TRUE
 
 \* The decode's check that a subvolume found by tree id is below SOURCE
-\* (the plan's slice S5b, step 3): from its root, openat(fd, "..") up to
-\* the clone's root, whose ".." is itself, every step on the clone root's
-\* st_dev. Through the clone, ".." from a subvolume outside SOURCE is
-\* ENOENT (fs/namei.c:follow_dotdot, path_connected: the clone's root is
-\* not the superblock's; kernel_facts_btrfs_subvol_test's B5), and from
-\* one nested in a subvolume below SOURCE it reaches that subvolume's
-\* directory, on another st_dev; either is ESTALE. A root caller's
+\* (the plan's slice S5b): one openat(fd, "..") from its root, on the
+\* clone root's st_dev. Through the clone, ".." from a subvolume outside
+\* SOURCE is ENOENT (fs/namei.c:follow_dotdot, path_connected's
+\* is_subdir: the clone's root is not the superblock's;
+\* kernel_facts_btrfs_subvol_test's B5), so a parent that opens is below
+\* SOURCE; from one nested in a subvolume below SOURCE it is that
+\* subvolume's directory, on another st_dev; either is ESTALE. The root of
+\* the subvolume SOURCE is in is on SOURCE's own st_dev and is refused for
+\* that: SOURCE's own ("self", served as the root directory, nodeid 1),
+\* whose ".." through the clone is itself (follow_dotdot's in_root), or
+\* one above SOURCE ("above"), whose ".." is ENOENT. A root caller's
 \* open_by_handle_at makes no subtree check of its own
 \* (fs/fhandle.c:may_decode_fh, Linux v6.18), and a subvolume's
-\* generation is predictable from its uuid. "walk_crosses_subvols" walks
-\* on across another st_dev up to the clone's root; "no_below_check" does
-\* not walk.
+\* generation is predictable from its uuid. "walk_crosses_subvols" accepts
+\* a parent on another st_dev; "no_below_check" does not look;
+\* "no_own_check" lets SOURCE's own subvolume through.
 Below(s) ==
     \/ SubParent[s] = "src"
     \/ "no_below_check" \in SubvolBugs
     \/ /\ "walk_crosses_subvols" \in SubvolBugs
        /\ SubParent[s] \in Subvols /\ SubParent[SubParent[s]] = "src"
+    \/ "no_own_check" \in SubvolBugs /\ SubParent[s] = "self"
 
 \* The live subvolumes dcfs serves at nodeid r (one, but for
 \* shared_nodeid): found by tree id, nothing stored, and below SOURCE.
@@ -1604,7 +1615,8 @@ SourceBusyWhileServing == Up => srcMounted
 \* (9) The decode of a handle (the plan's slice S5b): dcfs never answers
 \* LOOKUP(nodeid, ".") with a subvolume outside SOURCE, nor with one nested
 \* in a subvolume below it, which it shows as a stub and refuses inside
-\* (and whose ".." is inside that stub): the kernel holds no inode of one.
+\* (and whose ".." is inside that stub), nor with the one SOURCE is in
+\* (SOURCE itself is the root, nodeid 1): the kernel holds no inode of one.
 OnlySourceDecoded ==
     \A r \in AllIds : kin[r].held => ~Elsewhere(kin[r].obj)
 

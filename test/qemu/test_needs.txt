@@ -130,6 +130,7 @@
 //dcfs/testonly:syscalls_extra_test | rseq | calls rseq(2): dcfs/testonly/syscalls_extra_test.cc RseqOfAnUnregisteredAreaIsEinval
 //dcfs:backing_boundary_test | module_btrfs | the modules bundle has btrfs
 //dcfs:backing_fault_test | ext4_security | dcfs/backing_fault_test.cc:763 sets security.capability on an ext4 file
+//dcfs:backing_subvolume_fault_test | module_btrfs | the modules bundle has btrfs
 //dcfs:backing_test | kprobes | BPF cost attribution reaches the guest through //test/qemu:cost_attribution
 //dcfs:backing_test | virtio_disk_names | dcfs/backing_test.cc:1304 names a disk by its kernel name in sysfs
 //dcfs:device_id_test | module_btrfs | the modules bundle has btrfs

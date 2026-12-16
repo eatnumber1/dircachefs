@@ -96,8 +96,7 @@ class BackingTest : public ::testing::Test {
   void SetUp() override {
     const char *tmpdir = std::getenv("TEST_TMPDIR");
     ASSERT_NE(tmpdir, nullptr);
-    std::string templ = absl::StrCat(SourceParent(tmpdir), "/backing_XXXXXX");
-    ASSERT_OK_AND_ASSIGN(source_, syscalls::mkdtemp(templ));
+    ASSERT_OK_AND_ASSIGN(source_, MakeSource(SourceParent(tmpdir)));
 
     // The source tree every test starts from.
     WriteFile(Path("file"), "hello");
@@ -122,9 +121,7 @@ class BackingTest : public ::testing::Test {
     // refuses an O_PATH one (fs/fhandle.c:170-179, get_path_anchor, whose
     // CLASS(fd) is fdget, which refuses FMODE_PATH files: fs/file.c:1208;
     // Linux v7.3-rc7).
-    ASSERT_OK_AND_ASSIGN(
-        FileDescriptor owned,
-        backing::Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor owned, OpenSource());
     ASSERT_OK_AND_ASSIGN(RootIdentity root, backing::ProbeRoot(ctx_, owned));
     ASSERT_THAT(Migrate(db_, root), ::absl_testing::IsOk());
     ASSERT_THAT(backing::InitRoot(ctx_, std::move(owned)),
@@ -145,6 +142,18 @@ class BackingTest : public ::testing::Test {
   // (TEST_TMPDIR), unless a test needs a filesystem of its own.
   virtual std::string SourceParent(std::string_view tmpdir) const {
     return std::string(tmpdir);
+  }
+
+  // Makes the source directory in `parent`: a new one of its own, unless a
+  // test needs it to be something else (a subvolume's root).
+  virtual absl::StatusOr<std::string> MakeSource(std::string_view parent) {
+    return syscalls::mkdtemp(absl::StrCat(parent, "/backing_XXXXXX"));
+  }
+
+  // The source directory InitRoot is given: opened by its path, unless a
+  // test reads it through a clone as main.cc does.
+  virtual absl::StatusOr<FileDescriptor> OpenSource() const {
+    return backing::Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY);
   }
 
   // The cache database: in memory, unless a test needs a file (a second

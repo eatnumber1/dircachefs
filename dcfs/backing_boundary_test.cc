@@ -3,9 +3,13 @@
 // a listing or lookup records as refused, with the stub's derived identity
 // (dcfs/subvolume.h). Moved from backing_test.cc, whose disks are all taken,
 // when the boundaries became subvolumes only.
+#include <asm-generic/errno.h>
 #include <fcntl.h>
 #include <linux/btrfs.h>
+#include <linux/btrfs_tree.h>
 
+#include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <string>
 #include <string_view>
@@ -15,19 +19,20 @@
 #include "absl/base/log_severity.h"
 #include "absl/log/scoped_mock_log.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "dcfs/backing.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/metadata_cache.h"
-#include "dcfs/mount_fds.h"
+#include "dcfs/status.h"
 #include "dcfs/subvolume.h"
-#include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
-#include "dcfs/testonly/backing_fixture.h"
+#include "dcfs/testonly/btrfs_source_fixture.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -43,7 +48,6 @@ using ::testing::_;
 using ::testing::AnyNumber;
 using ::testing::Contains;
 using ::testing::HasSubstr;
-using testonly::BackingTest;
 
 MATCHER_P(IsLookup, kind, "") { return arg.kind == kind; }
 
@@ -59,55 +63,9 @@ std::vector<std::string> ListNames(Context &ctx, InodeId dir) {
   return names;
 }
 
-// The source here is on a btrfs of its own (the test's second disk, vdc),
-// and "boundary" in it is a subvolume (fs/btrfs/ioctl.c:create_subvol, Linux
-// v6.18): a directory with its own st_dev, as IsBoundary sees one. A mount
-// below the source is none in production (dcfs reads a clone of SOURCE's
-// mount), so no test makes one here.
-class BoundaryTest : public BackingTest {
- protected:
-  void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(mount_point_,
-                         syscalls::mkdtemp("/tmp/boundary_btrfs_XXXXXX"));
-    ASSERT_THAT(Mount("/dev/vdc", mount_point_, "btrfs", 0, nullptr), IsOk());
-    mounted_ = true;
-    BackingTest::SetUp();
-    struct btrfs_ioctl_vol_args args = {};
-    std::string_view("boundary").copy(args.name, sizeof(args.name) - 1);
-    ASSERT_OK_AND_ASSIGN(FileDescriptor source,
-                         Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
-    ASSERT_THAT(Ioctl(source, BTRFS_IOC_SUBVOL_CREATE, &args), IsOk());
-  }
-
-  // The source's mount fd holds the superblock: closed first, so that the
-  // unmount can end it. RemoveAll removes the subvolume as an rmdir does
-  // (fs/btrfs/inode.c:btrfs_rmdir; kernel_facts_btrfs_subvol_test's
-  // RmdirOfAnEmptySubvolumeThroughTheCloneDeletesIt).
-  void TearDown() override {
-    BackingTest::TearDown();
-    mounts_ = MountFds();
-    if (mounted_) EXPECT_THAT(Umount2(mount_point_, 0), IsOk());
-  }
-
-  std::string SourceParent(std::string_view /*tmpdir*/) const override {
-    return mount_point_;
-  }
-
-  // The identity dcfs derives for "boundary".
-  SubvolumeIdentity Boundary() {
-    absl::StatusOr<FileDescriptor> fd =
-        Openat(DirFd::Cwd(), Path("boundary"), O_PATH);
-    EXPECT_THAT(fd, IsOk());
-    absl::StatusOr<SubvolumeInfo> info = GetSubvolumeInfo(*fd);
-    EXPECT_THAT(info, IsOk());
-    absl::StatusOr<SubvolumeIdentity> identity = DeriveSubvolumeIdentity(*info);
-    EXPECT_THAT(identity, IsOk());
-    return *identity;
-  }
-
-  std::string mount_point_;
-  bool mounted_ = false;
-};
+// The source is on vdc's btrfs, read through a clone of its mount
+// (testonly::BtrfsSourceTest), with the subvolume "boundary" in it.
+using BoundaryTest = testonly::BtrfsSourceTest;
 
 // Expects exactly `times` "refusing to cache" ERROR log lines while it is
 // alive, and allows any other log line (backing_test.cc's OutOfBandLog,
@@ -204,6 +162,102 @@ TEST_F(BoundaryTest, BoundaryDoesNotRegisterAFilesystem) {
                        cache::ListFilesystems(ctx_));
   ASSERT_EQ(filesystems.size(), 1u);  // The source only.
   EXPECT_FALSE(filesystems[0].parent_inode.has_value());
+}
+
+// --- The decode of a subvolume's nodeid (the plan's slice S5b) ------------
+//
+// FindSubvolume opens the btrfs handle of the nodeid's tree id and answers
+// only a subvolume below the source with no other subvolume between
+// (formal/ident.tla, Below), by one ".." through the clone.
+
+// A subvolume below the source is found from its nodeid alone: its derived
+// identity and its root's attributes; its directory is the root.
+TEST_F(BoundaryTest, ASubvolumeBelowTheSourceIsFoundByItsTreeId) {
+  InodeId id = cache::StubId(Boundary());
+  ASSERT_OK_AND_ASSIGN(FoundSubvolume found, Find(id));
+  EXPECT_EQ(found.identity, Boundary());
+  ASSERT_OK_AND_ASSIGN(struct stat root,
+                       Fstatat(DirFd::Cwd(), Path("boundary")));
+  EXPECT_EQ(found.attr.attr.st.st_ino, Boundary().nodeid);
+  EXPECT_EQ(found.attr.attr.st.st_mode, root.st_mode);
+  EXPECT_EQ(found.attr.attr.st.st_uid, root.st_uid);
+  EXPECT_EQ(found.attr.attr.fuse_gen, Boundary().generation);
+  EXPECT_EQ(found.device, source_device_);
+  EXPECT_THAT(Parent(id), IsOkAndHolds(kRootInode));
+}
+
+// One in a directory: its ".." is that directory, recorded as a row of its
+// own.
+TEST_F(BoundaryTest, ASubvolumeInADirectoryHasThatDirectoryForParent) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir, OpenDirectory(Path("dir")));
+  ASSERT_OK_AND_ASSIGN(InodeId id, MakeSubvolume(dir, "sub"));
+  ASSERT_THAT(Find(id), IsOk());
+  ASSERT_OK_AND_ASSIGN(InodeId parent, Parent(id));
+  ASSERT_OK_AND_ASSIGN(cache::CachedAttr attr, cache::GetAttr(ctx_, parent));
+  ASSERT_OK_AND_ASSIGN(struct stat st, Fstatat(DirFd::Cwd(), Path("dir")));
+  EXPECT_EQ(attr.backing_ino, st.st_ino);
+}
+
+// A deleted subvolume's tree id opens nothing (B7): ESTALE, for ".." too.
+TEST_F(BoundaryTest, ADeletedSubvolumeIsStale) {
+  InodeId id = cache::StubId(Boundary());
+  struct btrfs_ioctl_vol_args args = {};
+  std::string_view("boundary").copy(args.name, sizeof(args.name) - 1);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenDirectory(source_));
+  ASSERT_THAT(Ioctl(source, BTRFS_IOC_SNAP_DESTROY, &args), IsOk());
+  EXPECT_EQ(FindErrno(id), ESTALE);
+  EXPECT_EQ(StatusToErrno(Parent(id).status()), ESTALE);
+}
+
+// A subvolume nested in another below the source is inside a stub: its ".."
+// is on that subvolume's st_dev (ident_decode_crosses_subvols).
+TEST_F(BoundaryTest, ASubvolumeNestedInAnotherIsStale) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor boundary,
+                       OpenDirectory(Path("boundary")));
+  ASSERT_OK_AND_ASSIGN(InodeId id, MakeSubvolume(boundary, "nested"));
+  EXPECT_EQ(FindErrno(id), ESTALE);
+}
+
+// A subvolume beside the source is not below it: through the clone its ".."
+// is ENOENT (B5), however deep the source lies (ident_decode_outside_source).
+TEST_F(BoundaryTest, ASubvolumeBesideTheSourceIsStale) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor top, OpenDirectory(mount_point_));
+  ASSERT_OK_AND_ASSIGN(InodeId id, MakeSubvolume(top, "beside"));
+  EXPECT_EQ(FindErrno(id), ESTALE);
+}
+
+// The subvolume the source is in (here vdc's top, BTRFS_FS_TREE_OBJECTID,
+// whose root is above the source) is no stub. Its root is on the source's
+// st_dev, which refuses it; its ".." would be ENOENT too (it is the
+// superblock's root, outside the clone). SourceIsASubvolumeTest is the
+// case only the st_dev check refuses.
+TEST_F(BoundaryTest, TheSourcesOwnSubvolumeIsStale) {
+  EXPECT_EQ(FindErrno(static_cast<InodeId>(kSubvolumeNodeidBase +
+                                           BTRFS_FS_TREE_OBJECTID)),
+            ESTALE);
+}
+
+// SOURCE is itself a subvolume's root (vdc's subvolume "source"): a handle of
+// that tree decodes to the clone's root, whose ".." through the clone is
+// itself (fs/namei.c:follow_dotdot, in_root, Linux v6.18), on SOURCE's
+// st_dev; only the refusal of SOURCE's own subvolume makes it ESTALE, not a
+// second nodeid for the root (formal/known_bugs/ident_decode_own_subvolume).
+class SourceIsASubvolumeTest : public BoundaryTest {
+ protected:
+  absl::StatusOr<std::string> MakeSource(std::string_view parent) override {
+    ASSIGN_OR_RETURN(FileDescriptor at, OpenDirectory(parent));
+    RETURN_IF_ERROR(MakeSubvolume(at, "source").status());
+    return absl::StrCat(parent, "/source");
+  }
+};
+
+TEST_F(SourceIsASubvolumeTest, ItsOwnTreeIsStale) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenDirectory(source_));
+  ASSERT_OK_AND_ASSIGN(SubvolumeInfo info, GetSubvolumeInfo(source));
+  ASSERT_OK_AND_ASSIGN(SubvolumeIdentity identity,
+                       DeriveSubvolumeIdentity(info));
+  EXPECT_EQ(FindErrno(cache::StubId(identity)), ESTALE);
+  EXPECT_THAT(Find(cache::StubId(Boundary())), IsOk()) << "below it";
 }
 
 }  // namespace
