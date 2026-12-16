@@ -9,7 +9,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::linux_boot {
+namespace dcfs {
 namespace {
 
 using ::testing::AllOf;
@@ -88,4 +88,4 @@ TEST(NeedProblemsTest, ALineOfANeedThatDoesNotParseIsAProblem) {
 }
 
 }  // namespace
-}  // namespace dcfs::linux_boot
+}  // namespace dcfs

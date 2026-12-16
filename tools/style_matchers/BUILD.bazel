@@ -89,3 +89,24 @@ filegroup(
     srcs = glob(["**/*.cc"]),
     visibility = ["//tools:__pkg__"],
 )
+
+# What the pinned clang-query makes of the forms of a query script that
+# style_checks.py's scanner assumes (forms/forms.query).
+genrule(
+    name = "query_forms",
+    testonly = True,
+    srcs = [
+        "forms/forms.query",
+        "forms/forms_fixture.cpp",
+    ],
+    outs = ["query_forms.txt"],
+    cmd = "$(location @dcfs_llvm//:bin/clang-query) " +
+          "-f $(location forms/forms.query) " +
+          "$(location forms/forms_fixture.cpp) -- -std=c++20 " +
+          "> $@ 2>&1 < /dev/null || echo \"rc=$$?\" >> $@",
+    tools = [
+        "@dcfs_llvm//:bin/clang-query",
+        "@dcfs_llvm//:runtime_libs",
+    ],
+    visibility = ["//tools:__pkg__"],
+)

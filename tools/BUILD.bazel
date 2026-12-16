@@ -1981,11 +1981,13 @@ py_test(
         "$(rootpaths //tools/style_matchers:fixture_sources)",
         "$(rootpaths //tools/style_matchers:matcher_findings)",
         "$(rootpaths //tools/style_matchers:tidy_findings)",
+        "$(rootpath //tools/style_matchers:query_forms)",
     ],
     data = [
         "//tools/style_matchers:fixture_sources",
         "//tools/style_matchers:matcher_findings",
         "//tools/style_matchers:matchers",
+        "//tools/style_matchers:query_forms",
         "//tools/style_matchers:tidy_findings",
     ],
     main = "style_matchers_test.py",
@@ -2138,8 +2140,10 @@ py_test(
     data = [
         "style_checks.bzl",
         "//:.bazelrc",
+        "//:.clang-tidy",
     ],
     env = {
+        "CLANG_TIDY": "$(rootpath //:.clang-tidy)",
         "BAZELRC": "$(rootpath //:.bazelrc)",
         "STYLE_BZL": "$(rootpath style_checks.bzl)",
     },

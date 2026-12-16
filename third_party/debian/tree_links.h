@@ -17,7 +17,7 @@
 
 #include "absl/status/statusor.h"
 
-namespace dcfs::debian {
+namespace dcfs {
 
 // What NormaliseTree changed, as lines for a report.
 struct TreeReport {
@@ -37,6 +37,6 @@ absl::StatusOr<TreeReport> NormaliseTree(const std::filesystem::path &root);
 // diff.
 std::string FormatReport(const TreeReport &report);
 
-}  // namespace dcfs::debian
+}  // namespace dcfs
 
 #endif  // DCFS_THIRD_PARTY_DEBIAN_TREE_LINKS_H_

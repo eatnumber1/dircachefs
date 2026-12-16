@@ -16,7 +16,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 
-namespace dcfs::debian {
+namespace dcfs {
 namespace {
 
 namespace fs = std::filesystem;
@@ -271,4 +271,4 @@ std::string FormatReport(const TreeReport &report) {
   return text;
 }
 
-}  // namespace dcfs::debian
+}  // namespace dcfs

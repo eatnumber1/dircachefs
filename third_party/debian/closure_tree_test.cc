@@ -18,7 +18,7 @@
 #include "third_party/debian/closure_check.h"
 #include "tools/script_test.h"
 
-namespace dcfs::debian {
+namespace dcfs {
 namespace {
 
 std::vector<std::string> Words(const std::string &name) {
@@ -51,4 +51,4 @@ TEST(ClosureTreeTest, NoProgramResolvesOutsideTheTree) {
 }
 
 }  // namespace
-}  // namespace dcfs::debian
+}  // namespace dcfs

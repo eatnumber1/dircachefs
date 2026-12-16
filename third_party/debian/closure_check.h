@@ -16,7 +16,7 @@
 
 #include "absl/status/statusor.h"
 
-namespace dcfs::debian {
+namespace dcfs {
 
 // The tree-relative paths of the libraries `program` (a path in `tree`) needs
 // that resolve inside the tree. `extra_dirs` are tree directories searched
@@ -50,6 +50,6 @@ absl::StatusOr<std::vector<std::string>> SharedObjects(std::string_view tree,
 // program or a shared object, not a static program.
 absl::StatusOr<bool> NeedsLoader(std::string_view path);
 
-}  // namespace dcfs::debian
+}  // namespace dcfs
 
 #endif  // DCFS_THIRD_PARTY_DEBIAN_CLOSURE_CHECK_H_

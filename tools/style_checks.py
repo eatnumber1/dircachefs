@@ -84,6 +84,7 @@ MATCHER_RULES = (
     "function_names",
     "happy_path_nested",
     "iterator_pair_algorithm",
+    "nested_dcfs_namespace",
     "pointer_without_nullability",
     "raw_fd_access",
     "status_message",
@@ -226,12 +227,7 @@ def read_outputs(paths):
             more = []
         else:
             found, more, bad = parse_query(text)
-        # thin_syscall_twin's trees are the matcher's own file filter
-        # (tools/style_matchers/thin_syscall_twin.query), test/qemu included:
-        # its sites are judged wherever the matcher matched them, not only
-        # where OURS reads.
-        findings.update(f for f in found
-                        if OURS.match(f.file) or f.rule == THIN_TWIN_RULE)
+        findings.update(f for f in found if OURS.match(f.file))
         functions.update(more)
         failures += ["%s: %s" % (path, line) for line in bad]
     failures += [
@@ -370,10 +366,178 @@ def fixture_problems(findings, sources):
     return problems
 
 
+# The path filter of the matchers: one copy, `let ours` in 00_functions.query
+# (the first file of the one clang-query session), spelled as clang-query's
+# isExpansionInFileMatching takes it: OURS with `(^|/)` for `^`. Every matcher
+# says `ours`, because a matcher with no location filter reports in every
+# header of the toolchain and abseil too: measured over this tree, 9 GB of
+# query output against 41 MB and a style_checks_test that ran 12 minutes, not
+# seconds (an `ours` of `anything()`). So the filter stays in the queries and
+# is checked here.
+OURS_FILTER = "(^|/)" + OURS.pattern[1:]
+# The two matchers of the door layer, which read dcfs/backing_syscalls.{h,cc}
+# only: a path filter of their own is their scope, not a tree of OURS skipped.
+DOOR_LAYER_MATCHERS = frozenset({"backing_door_guard", "door_twin_call"})
+# What narrows the files a matcher reports in. The pinned clang-query takes
+# (checked by //tools:style_matchers_test, forms/forms.query): `m` and `l` for
+# `match` and `let`; leading blanks; a `#` as a comment anywhere outside a
+# string, to the end of the line, also inside a matcher; and a command that
+# goes on over lines while its parentheses are open. A `.bind` alone on the
+# next line is an error, which ends the script.
+LOCATION_RE = re.compile(r"\bis(?:Expansion)?In(?:Main|System|File)\w*")
+OURS_NAME = "ours"
+MATCH_WORDS = ("m", "match")
+LET_WORDS = ("l", "let")
+
+
+def _tokens(line):
+    """The tokens of a query command (comments already removed): `(`, `)`,
+    names, and strings (kept whole, `\\"` an escape inside one); anything
+    else is dropped."""
+    out, i = [], 0
+    while i < len(line):
+        c = line[i]
+        if c == '"':
+            j = i + 1
+            while j < len(line) and line[j] != '"':
+                j += 2 if line[j] == "\\" else 1
+            out.append(("str", line[i:j + 1]))
+            i = j + 1
+        elif c in "()":
+            out.append((c, c))
+            i += 1
+        elif c.isalnum() or c == "_":
+            j = i
+            while j < len(line) and (line[j].isalnum() or line[j] == "_"):
+                j += 1
+            out.append(("name", line[i:j]))
+            i = j
+        else:
+            i += 1
+    return out
+
+
+def _without_comment(line):
+    """The line up to a `#` outside a string."""
+    i = 0
+    while i < len(line):
+        if line[i] == '"':
+            i += 1
+            while i < len(line) and line[i] != '"':
+                i += 2 if line[i] == "\\" else 1
+        elif line[i] == "#":
+            return line[:i]
+        i += 1
+    return line
+
+
+def _commands(text):
+    """[(word, rest)] of the commands of a query file: comments removed, and
+    the lines of a command joined while its parentheses are open."""
+    cmds, pending, depth = [], "", 0
+    for line in text.splitlines():
+        line = _without_comment(line)
+        pending += " " + line
+        depth = 0
+        for kind, _ in _tokens(pending):
+            depth += (kind == "(") - (kind == ")")
+        if depth > 0:
+            continue
+        pending = pending.strip()
+        if pending:
+            word, _, rest = pending.partition(" ")
+            cmds.append((word, rest))
+        pending = ""
+    if pending.strip():
+        word, _, rest = pending.strip().partition(" ")
+        cmds.append((word, rest))
+    return cmds
+
+
+def _effects(rest, lets):
+    """What the matcher text `rest` does to the files a matcher reports in,
+    as (includes, excludes): `includes` if a location filter (or a `let` that
+    holds one) narrows to some files, `excludes` if one exempts some. Each
+    `unless(` flips the sense of what it holds. `lets` is {name: (includes,
+    excludes)}; `ours` is the one allowed inclusion."""
+    includes = excludes = False
+    stack = []  # for each open paren: does it close an unless?
+    flips = 0
+    previous = None
+    for kind, token in _tokens(rest):
+        if kind == "(":
+            is_unless = previous == "unless"
+            stack.append(is_unless)
+            flips += is_unless
+        elif kind == ")" and stack:
+            flips -= stack.pop()
+        elif kind == "name":
+            effect = None
+            if LOCATION_RE.fullmatch(token):
+                effect = (True, False)
+            elif token in lets and token != OURS_NAME:
+                effect = lets[token]
+            if effect:
+                inc, exc = effect
+                if flips % 2:
+                    inc, exc = exc, inc
+                includes |= inc
+                excludes |= exc
+        previous = token if kind == "name" else None
+    return includes, excludes
+
+
+def path_filter_problems(query_texts):
+    """Problems with the path filters of the matchers {name: text}. clang-query
+    runs every file in one session, so a `let` of one file is seen by all
+    that follow. (1) 00_functions.query has exactly one `let ours`, whose
+    isExpansionInFileMatching is OURS_FILTER, and no other file redefines
+    `ours`. (2) No command of a matcher file narrows the files it reports in
+    (a location matcher, or a `let` that holds one, outside an even number of
+    `unless(`) except through `ours`, and each says `ours`. Exemptions
+    (`unless(isExpansionInFileMatching(...))`) are fine. The door-layer
+    matchers have a scope of their own, named in DOOR_LAYER_MATCHERS."""
+    problems = []
+    lets = {}
+    names = sorted(query_texts, key=lambda n: (n != "00_functions", n))
+    defined = []
+    for name in names:
+        where = "tools/style_matchers/%s.query" % name
+        uses_ours = False
+        for word, rest in _commands(query_texts[name]):
+            if word in LET_WORDS:
+                let_name, _, body = rest.strip().partition(" ")
+                if let_name == OURS_NAME:
+                    defined.append((name, body.strip()))
+                    continue
+                lets[let_name] = _effects(body, lets)
+            elif word in MATCH_WORDS:
+                includes, _ = _effects(rest, lets)
+                if includes and name not in DOOR_LAYER_MATCHERS:
+                    problems.append(
+                        "%s: a path filter of its own narrows what the "
+                        "matcher reports in: say `ours`, the trees of OURS"
+                        % where)
+                uses_ours |= any(k == "name" and t == OURS_NAME
+                                 for k, t in _tokens(rest))
+        if (name not in DOOR_LAYER_MATCHERS and name != "00_functions"
+                and not uses_ours):
+            problems.append("%s: says no `ours`, so it reports in every "
+                            "header of the toolchain" % where)
+    want = 'isExpansionInFileMatching("%s")' % OURS_FILTER
+    if defined != [("00_functions", want)]:
+        problems.append(
+            "tools/style_matchers/00_functions.query: needs exactly one "
+            "command `let ours %s`, and no other file may define `ours`"
+            % want)
+    return problems
+
+
 def matcher_file_problems(query_texts):
     """Every matcher file {name: text} is a known rule and begins with a
-    comment that names the style section it enforces; every rule has a file."""
-    problems = []
+    comment that names the style section it enforces; every rule has a file;
+    and each judges the trees of OURS (path_filter_problems)."""
+    problems = path_filter_problems(query_texts)
     for name, text in sorted(query_texts.items()):
         if name == "00_functions":
             continue

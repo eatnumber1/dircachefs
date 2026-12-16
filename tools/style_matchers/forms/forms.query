@@ -1,0 +1,17 @@
+# Forms of a clang-query script, as the pinned clang-query takes them.
+set output diag
+set bind-root false
+  l isA hasName("a_one")
+  m functionDecl(isA).bind("l_and_m_with_leading_blanks")
+match functionDecl(hasName("b_two")).bind("trailing_comment") # unless(x)
+# a comment line: match functionDecl(hasName("c_three")).bind("in_comment")
+match functionDecl(
+    hasName("d_four")).bind("two_lines")
+match functionDecl(hasName("e_five") # , hasName("zzz")
+  ).bind("hash_in_a_matcher")
+match functionDecl(hasName("f_six")).bind("after_the_hash_in_a_matcher")
+let isG hasName("g_seven") # trailing comment on a let
+match functionDecl(isG).bind("let_with_trailing_comment")
+# Last: it is an error, and an error ends the script.
+match functionDecl(hasName("c_three"))
+  .bind("dot_on_the_next_line")

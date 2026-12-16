@@ -143,9 +143,7 @@ TEST(QemuBootTest, TheKernelBootsToUserspaceWithTheReleaseOfItsPin) {
   for (const Exemption &exemption : kExemptions) {
     exempt.push_back(exemption.need);
   }
-  EXPECT_THAT(
-      dcfs::linux_boot::NeedProblems(outcome->output, *provides, exempt),
-      IsEmpty())
+  EXPECT_THAT(dcfs::NeedProblems(outcome->output, *provides, exempt), IsEmpty())
       << outcome->output;
   EXPECT_THAT(outcome->output, HasSubstr("QEMU-BOOT-USERSPACE"))
       << outcome->output;

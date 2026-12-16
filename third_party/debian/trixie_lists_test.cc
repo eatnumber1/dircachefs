@@ -25,7 +25,7 @@
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
 
-namespace dcfs::debian {
+namespace dcfs {
 namespace {
 
 using ::testing::IsEmpty;
@@ -270,4 +270,4 @@ TEST_F(TrixieListsTest, WhatIsLeftOutIsLeftOut) {
 }
 
 }  // namespace
-}  // namespace dcfs::debian
+}  // namespace dcfs

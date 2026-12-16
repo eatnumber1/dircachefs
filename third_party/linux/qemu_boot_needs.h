@@ -12,7 +12,7 @@
 #include <string_view>
 #include <vector>
 
-namespace dcfs::linux_boot {
+namespace dcfs {
 
 // The problems of `output`, the guest's console, against `provides`, the text
 // of the files of `need | why` rows that the kernel provides (blank lines and
@@ -23,6 +23,6 @@ std::vector<std::string> NeedProblems(std::string_view output,
                                       std::string_view provides,
                                       std::span<const std::string_view> exempt);
 
-}  // namespace dcfs::linux_boot
+}  // namespace dcfs
 
 #endif  // THIRD_PARTY_LINUX_QEMU_BOOT_NEEDS_H_

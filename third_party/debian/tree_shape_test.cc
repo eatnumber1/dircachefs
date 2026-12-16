@@ -12,7 +12,7 @@
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
 
-namespace dcfs::debian {
+namespace dcfs {
 namespace {
 
 namespace fs = std::filesystem;
@@ -35,4 +35,4 @@ TEST(TreeShapeTest, TheTreesAreShapedForTheirUsers) {
 }
 
 }  // namespace
-}  // namespace dcfs::debian
+}  // namespace dcfs

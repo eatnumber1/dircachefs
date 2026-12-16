@@ -25,3 +25,10 @@ N2, N3, N5, N6). `backing` folds into `dcfs` as free functions (russ,
 and `backing` (`ParentOf`, `SetXattr`, `RemoveXattr`) get distinguishing
 names (e.g. `BackingSetXattr`). A wrapper class is allowed only if the
 clashes turn out to be more than those three and renaming reads worse.
+
+Enforced by `tools/style_matchers/nested_dcfs_namespace.query`: a named
+namespace inside `dcfs` other than `syscalls` and `sqlite3` is a finding of
+`//tools:style_checks_test`, in `dcfs/`, `bench/`, `tools/`, `test/qemu/` and
+the C++ of `third_party/`. An anonymous namespace stays legal. The sites that
+existed when the check was switched on are in the shrink-only
+`tools/style_checks_allow.txt`; each retired namespace takes its lines out.

@@ -8,6 +8,7 @@ each report what they are for and nothing on a good input.
 """
 
 import os
+import re
 import tempfile
 import unittest
 
@@ -173,15 +174,16 @@ class ReadOutputsTest(unittest.TestCase):
         self.assertEqual(1, len(failures))
         self.assertIn("dcfs/a.h:9: clang-diagnostic-unused-variable", failures[0])
 
-    def test_a_thin_syscall_twin_site_outside_ours_is_judged(self):
+    def test_a_thin_syscall_twin_site_outside_ours_is_not_judged(self):
         with tempfile.TemporaryDirectory() as root:
             path = os.path.join(root, "c.cc.query.txt")
             with open(path, "w", encoding="utf-8") as f:
                 f.write(TWIN_OUTSIDE_OURS)
             findings, _, _ = style_checks.read_outputs([path])
-        self.assertEqual(
-            [("test/other/c.cc", 273, "thin_syscall_twin")],
-            [(f.file, f.line, f.rule) for f in findings])
+        # Its matcher says `ours` like the others, so a path outside OURS is
+        # not ours to judge (it was the one exception while the matcher had
+        # a filter of its own).
+        self.assertEqual([], [(f.file, f.line, f.rule) for f in findings])
 
 
 class AllowlistTest(unittest.TestCase):
@@ -453,14 +455,109 @@ class FixtureTest(unittest.TestCase):
         self.assertEqual(1, len(self.problems([], {path: "int x;\n"})))
 
     def test_matcher_files_name_their_style_section_and_are_all_there(self):
-        texts = {rule: "# docs/style.md 1.2: why.\nmatch x\n"
+        texts = {rule: "# docs/style.md 1.2: why.\nmatch x, ours\n"
                  for rule in style_checks.MATCHER_RULES}
-        texts["00_functions"] = "set output diag\n"
+        texts["00_functions"] = (
+            'let ours isExpansionInFileMatching("%s")\n'
+            % style_checks.OURS_FILTER)
         self.assertEqual([], style_checks.matcher_file_problems(texts))
-        texts["banned_std"] = "# a comment\nmatch x\n"
-        texts["stray"] = "# docs/style.md\nmatch x\n"
+        texts["banned_std"] = "# a comment\nmatch x, ours\n"
+        texts["stray"] = "# docs/style.md\nmatch x, ours\n"
         del texts["status_uninitialized"]
         self.assertEqual(3, len(style_checks.matcher_file_problems(texts)))
+
+    def test_the_path_filter_of_the_matchers_is_one_copy_of_ours(self):
+        let = 'let ours isExpansionInFileMatching("%s")\n' % (
+            style_checks.OURS_FILTER)
+        first = {"00_functions": let + "match x, ours\n"}
+
+        def problems(**more):
+            return style_checks.path_filter_problems(dict(first, **more))
+
+        ok = dict(
+            a="match y, ours\n",
+            b="let ex isExpansionInFileMatching(\"x\")\n"
+              "match z, ours, unless(ex), unless(isExpansionInFileMatching"
+              "(\"(^|/)dcfs/syscalls[.]cc$\"))\n",
+            c="# a comment: isExpansionInFileMatching(\"x\")\n"
+              "match q, ours, hasName(\"isExpansionInMainFile\")\n")
+        self.assertEqual([], problems(**ok))
+        # A filter of a matcher's own, in the spellings that narrowed
+        # silently: fewer trees, a reordered list, a blank in the call, the
+        # main file only, system headers, `unless(unless(...))`.
+        for call in ('isExpansionInFileMatching("(^|/)(dcfs|tools)/")',
+                     'isExpansionInFileMatching("(^|/)dcfs/")',
+                     'isExpansionInFileMatching("(^|/)(tools|dcfs|bench)/")',
+                     'isExpansionInFileMatching( "x")',
+                     "isExpansionInMainFile()",
+                     "isExpansionInSystemHeader()",
+                     'unless(unless(isExpansionInFileMatching("x")))'):
+            self.assertEqual(
+                1, len(problems(a="match y, ours, %s\n" % call)),
+                call)
+            self.assertEqual(
+                1, len(problems(a="  m y, ours, %s\n" % call)), call)
+        # clang-query takes `l` and leading blanks too: such a let narrows
+        # every later file of the session; a let used in another file,
+        # directly or through a let of its own, is the same filter.
+        self.assertEqual(1, len(problems(
+            a="  l narrow isExpansionInMainFile()\nmatch y, ours\n",
+            b="match z, ours, narrow\n")))
+        self.assertEqual(1, len(problems(
+            a="l one isExpansionInMainFile()\n"
+              "  l two allOf(one, anything())\nmatch y, ours, two\n")))
+        # A let that exempts, used negated twice, includes.
+        self.assertEqual(1, len(problems(
+            a="let ex unless(isExpansionInMainFile())\n"
+              "match y, ours, unless(ex)\n")))
+        # Strings and comments: a quote, a paren and a location name inside a
+        # string, an escaped quote, and a comment line hide nothing and show
+        # nothing; a trailing comment shows nothing either.
+        self.assertEqual([], problems(
+            a='match y, ours, hasName("a\\"b(isExpansionInMainFile")\n'
+              '# unless(\n'))
+        self.assertEqual(1, len(problems(
+            a='match y, ours, hasName("a\\"b("), isExpansionInMainFile() '
+              '# unless(\n')))
+        self.assertEqual([], problems(
+            a='match y, ours # isExpansionInMainFile()\n'))
+        # What the pinned clang-query does (style_matchers_test, forms): a
+        # `#` begins a comment outside a string, also inside a matcher; a
+        # command goes on over lines while its parentheses are open.
+        self.assertEqual(1, len(problems(
+            a="match y(ours,\n  isExpansionInMainFile())\n")))
+        self.assertEqual(1, len(problems(
+            a="match y(ours, unless(anything() # )\n"
+              "  ), isExpansionInMainFile())\n")))
+        self.assertEqual([], problems(
+            a="match y(ours # isExpansionInMainFile(\n  )\n"))
+        self.assertEqual([], problems(
+            a="match y(ours, hasName(\"#\"))\n"))
+        self.assertEqual(1, len(problems(
+            a="match y(ours, hasName(\"#\"), isExpansionInMainFile())\n")))
+        # A matcher with no `ours` reports in every header.
+        self.assertEqual(1, len(problems(a="match y\n")))
+        # The one copy: missing, wrong, a second, or `ours` redefined (also
+        # as `l` or with blanks) elsewhere.
+        self.assertEqual(1, len(style_checks.path_filter_problems(
+            {"00_functions": "match x\n"})))
+        self.assertEqual(1, len(style_checks.path_filter_problems(
+            {"00_functions": let.replace("debian|", "") + "match x, ours\n"})))
+        self.assertEqual(1, len(problems(a=let + "match y, ours\n")))
+        self.assertEqual(1, len(problems(
+            a=" l ours anything()\nmatch y, ours\n")))
+        # The door layer's scope is its own.
+        self.assertEqual([], problems(
+            backing_door_guard='match y, isExpansionInFileMatching("x")\n'))
+
+    def test_header_filter_of_clang_tidy_is_ours(self):
+        expected = "^(\\./)?" + style_checks.OURS.pattern[1:]
+        with open(os.environ["CLANG_TIDY"], encoding="utf-8") as f:
+            yaml = re.search(r"^HeaderFilterRegex: '(.*)'$", f.read(), re.M)
+        with open(os.environ["STYLE_BZL"], encoding="utf-8") as f:
+            bzl = re.search(r'"HeaderFilterRegex": "(.*)",', f.read())
+        self.assertEqual(expected, yaml.group(1))
+        self.assertEqual(expected, bzl.group(1).replace("\\\\", "\\"))
 
     def test_a_suppression_names_its_checks_and_gives_a_reason(self):
         good = {

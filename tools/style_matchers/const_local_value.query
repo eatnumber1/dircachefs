@@ -13,4 +13,4 @@
 # defined, not once per instantiation. A `const` that a later line relies on
 # is a deliberate const local; how it is marked is open (style.md 1.1 says the
 # allowlist never gains a line), so until that is settled it stays in the list.
-match varDecl(hasLocalStorage(), unless(parmVarDecl()), unless(isImplicit()), unless(isConstexpr()), unless(matchesName("(^|::)gtest_")), unless(hasAncestor(functionDecl(isTemplateInstantiation()))), hasType(isConstQualified()), unless(hasType(isAnyPointer())), unless(hasType(hasCanonicalType(referenceType()))), isExpansionInFileMatching("(^|/)(dcfs|tools|bench|test/qemu|third_party/(alpine|linux|llvm|ltp|pynfs|xfstests))/")).bind("const_local_value")
+match varDecl(hasLocalStorage(), unless(parmVarDecl()), unless(isImplicit()), unless(isConstexpr()), unless(matchesName("(^|::)gtest_")), unless(hasAncestor(functionDecl(isTemplateInstantiation()))), hasType(isConstQualified()), unless(hasType(isAnyPointer())), unless(hasType(hasCanonicalType(referenceType()))), ours).bind("const_local_value")

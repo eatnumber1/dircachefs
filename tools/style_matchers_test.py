@@ -121,11 +121,31 @@ class StyleMatchersTest(unittest.TestCase):
             self.fail("\n" + "\n".join(problems))
 
 
+class QueryFormsTest(unittest.TestCase):
+
+    def test_the_pinned_clang_query_takes_the_forms_the_scanner_assumes(self):
+        """forms/forms.query run by the pinned clang-query over a fixture:
+        `l` and `m` are `let` and `match`, with leading blanks; a `#` begins
+        a comment anywhere outside a string, to the end of the line, also
+        after a command and inside a matcher, whose text goes on at the next
+        line; a command goes on over lines while its parentheses are open,
+        and a `.bind` on the next line goes on the matcher. These are what
+        style_checks.py's _commands and _tokens read the matchers as."""
+        bound = set(re.findall(r'"(\w+)" binds here', read(ARGS["forms"])))
+        self.assertEqual({
+            "l_and_m_with_leading_blanks", "trailing_comment", "two_lines",
+            "hash_in_a_matcher", "after_the_hash_in_a_matcher",
+            "let_with_trailing_comment"
+        }, bound, read(ARGS["forms"]))
+
+
 def main():
     rest = [sys.argv[0]]
     for arg in sys.argv[1:]:
         if arg.endswith((".tidy.txt", ".query.txt")):
             ARGS["outputs"].append(arg)
+        elif arg.endswith("query_forms.txt"):
+            ARGS["forms"] = arg
         elif arg.endswith((".flags.txt", ".macros.txt", ".expected.txt")):
             # The compile flags of each file, for tools/style_fix.py (25.23),
             # and macro-usage's output (25.64): not this test's.

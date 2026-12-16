@@ -14,7 +14,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 
-namespace dcfs::linux_boot {
+namespace dcfs {
 namespace {
 
 constexpr std::string_view kNeedPrefix = "QEMU-BOOT-NEED-";
@@ -91,4 +91,4 @@ std::vector<std::string> NeedProblems(
   return problems;
 }
 
-}  // namespace dcfs::linux_boot
+}  // namespace dcfs

@@ -44,7 +44,7 @@ StyleInfo = provider(
 # the options .clang-tidy gives it otherwise (25.64).
 _MACRO_USAGE_CONFIG = json.encode({
     "Checks": "-*,cppcoreguidelines-macro-usage",
-    "HeaderFilterRegex": "^(\\./)?(dcfs|tools|bench|test/qemu/guest|third_party/(alpine|linux|llvm|ltp|pynfs|xfstests))/",
+    "HeaderFilterRegex": "^(\\./)?(dcfs|tools|bench|test/qemu|third_party/(alpine|debian|linux|llvm|ltp|pynfs|xfstests))/",
     "CheckOptions": {
         "cppcoreguidelines-macro-usage.CheckCapsOnly": "false",
         "cppcoreguidelines-macro-usage.AllowedRegexp": "^$",

@@ -30,7 +30,7 @@
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
 
-namespace dcfs::debian {
+namespace dcfs {
 namespace {
 
 namespace fs = std::filesystem;
@@ -560,4 +560,4 @@ TEST_F(HostToolsTest, AWrapperWithoutItsTreeRunsNothing) {
 }
 
 }  // namespace
-}  // namespace dcfs::debian
+}  // namespace dcfs

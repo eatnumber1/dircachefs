@@ -2,7 +2,7 @@
 // An object with DWARF for a struct, which host_tools_test gives pahole.
 #include <cstdint>
 
-namespace dcfs::debian {
+namespace dcfs {
 namespace {
 
 // The members differ in size, so the struct has padding for pahole to show.
@@ -16,4 +16,4 @@ struct ProbeStruct {
 [[gnu::used]] constexpr ProbeStruct kProbe{};
 
 }  // namespace
-}  // namespace dcfs::debian
+}  // namespace dcfs

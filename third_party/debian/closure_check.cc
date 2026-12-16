@@ -23,7 +23,7 @@
 #include "absl/strings/str_split.h"
 #include "tools/script_test.h"
 
-namespace dcfs::debian {
+namespace dcfs {
 namespace {
 
 namespace fs = std::filesystem;
@@ -173,9 +173,9 @@ absl::StatusOr<std::vector<std::string>> ElfPrograms(std::string_view tree) {
   return programs;
 }
 
-}  // namespace dcfs::debian
+}  // namespace dcfs
 
-namespace dcfs::debian {
+namespace dcfs {
 
 absl::StatusOr<std::vector<std::string>> SharedObjects(std::string_view tree,
                                                        std::string_view spec) {
@@ -215,4 +215,4 @@ absl::StatusOr<std::vector<std::string>> SharedObjects(std::string_view tree,
   return found;
 }
 
-}  // namespace dcfs::debian
+}  // namespace dcfs

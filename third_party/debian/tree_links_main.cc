@@ -22,13 +22,12 @@ int main(int argc, char **argv) {
     static_cast<void>(std::fputs("usage: tree_links TREE REPORT\n", stderr));
     return kUsage;
   }
-  absl::StatusOr<dcfs::debian::TreeReport> report =
-      dcfs::debian::NormaliseTree(argv[1]);
+  absl::StatusOr<dcfs::TreeReport> report = dcfs::NormaliseTree(argv[1]);
   if (!report.ok()) {
     static_cast<void>(std::fprintf(stderr, "tree_links: %s\n",
                                    report.status().ToString().c_str()));
     return 1;
   }
-  std::ofstream(argv[2]) << dcfs::debian::FormatReport(*report);
+  std::ofstream(argv[2]) << dcfs::FormatReport(*report);
   return 0;
 }
