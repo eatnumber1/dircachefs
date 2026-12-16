@@ -696,12 +696,14 @@ absl::StatusOr<size_t> DaemonFds(const DcfsMount &mount,
 // `sv`, its root pinned by a stat through dcfs, deleted on the backing: the
 // next stat through dcfs answers as the backing does (ENOENT), and the pin
 // is released (russ, 2026-12-15: "Check on each stat, accept residue";
-// formal/subvol_pins.tla, DeadNotServed).
+// formal/subvol_pins.tla, DeadNotServed). The pin outlives the kernel's
+// nodeid (russ, 2026-12-16: "Pin for dcfs's lifetime"; PinsKept), so a pin
+// the daemon took before this case (the warm start's listing and stat)
+// may already be held when it begins: the count is read after the stat,
+// whatever the start, and the release is the drop from it.
 void SubvolumeTest::ADeletedSubvolumeIsGoneAtTheNextStat() {
-  ASSERT_OK_AND_ASSIGN(size_t base, DaemonFds(*mount_, counters()));
   ASSERT_THAT(StatOf(Cached("sv")), IsOk());
-  ASSERT_THAT(DaemonFds(*mount_, counters()), IsOkAndHolds(base + 1))
-      << "not pinned";
+  ASSERT_OK_AND_ASSIGN(size_t pinned, DaemonFds(*mount_, counters()));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor src,
       backing::Openat(DirFd::Cwd(), Src(), O_RDONLY | O_DIRECTORY));
@@ -711,7 +713,7 @@ void SubvolumeTest::ADeletedSubvolumeIsGoneAtTheNextStat() {
   ASSERT_EQ(StatErrno(Src("sv")), ENOENT);
 
   EXPECT_EQ(StatErrno(Cached("sv")), ENOENT);
-  EXPECT_THAT(DaemonFds(*mount_, counters()), IsOkAndHolds(base))
+  EXPECT_THAT(DaemonFds(*mount_, counters()), IsOkAndHolds(pinned - 1))
       << "the pin stays";
 }
 

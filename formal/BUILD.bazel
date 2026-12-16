@@ -2254,8 +2254,8 @@ LIFETIME_KNOWN_BUGS = {
 
 # The pinned subvolume roots model (subvol_pins.tla; README.md, "The pinned
 # subvolume roots model"; the clone-of-SOURCE plan's slice S5d): a stub's
-# replies carry its root's current attributes, from a pin the kernel's
-# references bound. Every invariant; a few seconds.
+# replies carry its root's current attributes, from a pin kept until dcfs
+# stops. Every invariant; a few seconds.
 tlc_test(
     name = "subvol_pins_test",
     resources = "small",
@@ -2266,13 +2266,13 @@ tlc_test(
 )
 
 # Its known bugs: the code before slice S5d (the row's attributes), a pin
-# that answers with no liveness check, and three ways to get the pin's
+# that answers with no liveness check, and two ways to get the pin's
 # lifetime wrong.
 SUBVOL_PINS_KNOWN_BUGS = {
     "subvol_pins_attrs_from_row": "Invariant AttrsLive is violated",
     "subvol_pins_no_liveness_check": "Invariant DeadNotServed is violated",
-    "subvol_pins_no_settle": "Invariant PinsOnlyWhileHeld is violated",
-    "subvol_pins_pin_kept_after_forget": "Invariant PinsOnlyWhileHeld is violated",
+    "subvol_pins_no_sweep": "Temporal properties were violated",
+    "subvol_pins_pin_dropped_at_forget": "Invariant PinsKept is violated",
     "subvol_pins_pin_without_row": "Invariant UnlistedNotServed is violated",
 }
 

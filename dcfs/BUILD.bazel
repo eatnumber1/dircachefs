@@ -2344,6 +2344,7 @@ cc_library(
       ":sql_statements",
       ":sqlite",
       ":status",
+      "@absl//absl/algorithm:container",
       "@absl//absl/log",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",

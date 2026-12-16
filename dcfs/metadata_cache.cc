@@ -397,6 +397,14 @@ absl::StatusOr<SubvolumeRow> GetSubvolume(Context &ctx, InodeId id) {
   return subvolume;
 }
 
+absl::StatusOr<int64_t> GetSubvolumeRowsDropped(Context &ctx) {
+  ASSIGN_OR_RETURN(Statement * stmt, Query(ctx, kSqlGetSubvolumeRowsDropped));
+  absl::Cleanup reset_when_done = [stmt] { stmt->Reset().IgnoreError(); };
+  ASSIGN_OR_RETURN(bool found, stmt->Step());
+  RET_CHECK(found) << "no cache_state row";
+  return stmt->Column<int64_t>(0);
+}
+
 std::optional<absl::Time> KnownBtime(const struct statx &stx) {
   if ((stx.stx_mask & STATX_BTIME) == 0) return std::nullopt;
   absl::StatusOr<absl::Time> time = FromTimespec(timespec{

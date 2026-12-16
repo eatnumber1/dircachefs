@@ -106,6 +106,11 @@ inline constexpr auto kSqlFindSubvolumeText =
     FixedString("SELECT parent, name, id, fuse_gen, ") + kAttrColumns +
     FixedString(" FROM subvolumes WHERE parent = ? AND name = ?");
 
+// How many `subvolumes` rows have been deleted: the sweep of the pins whose
+// row went (DirCacheFS::SweepPins) looks only once it has moved.
+inline constexpr std::string_view kSqlGetSubvolumeRowsDropped =
+    "SELECT subvolume_rows_dropped FROM cache_state WHERE id = 1";
+
 inline constexpr std::string_view kSqlGetSubvolume = kSqlGetSubvolumeText;
 inline constexpr std::string_view kSqlFindSubvolume = kSqlFindSubvolumeText;
 
@@ -504,6 +509,7 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlGetAttr,
     kSqlGetAttrAndHandle,
     kSqlGetSubvolume,
+    kSqlGetSubvolumeRowsDropped,
     kSqlFindSubvolume,
     kSqlGetGeneration,
     kSqlListDir,

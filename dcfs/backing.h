@@ -801,6 +801,12 @@ absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx, const SubvolumeRow &stub);
 absl::Status CheckPinLive(Context &ctx, const SubvolumeRow &stub,
                           const FileHandle &handle);
 
+// Whether the subvolume `handle` (PinnedRoot::handle) names is deleted:
+// the reopen CheckPinLive makes, for a pin whose stub has no row any more,
+// so that nothing is marked unknown. True on ESTALE; any other error comes
+// back as it is.
+absl::StatusOr<bool> PinGone(Context &ctx, const FileHandle &handle);
+
 // --- Removed objects the kernel still references --------------------------
 //
 // Reads through a descriptor dcfs holds on an object that no longer has a

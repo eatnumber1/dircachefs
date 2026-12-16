@@ -2965,14 +2965,18 @@ absl::StatusOr<PinnedRoot> PinBoundary(Context &ctx, const SubvolumeRow &stub) {
   return PinnedRoot{.fd = *std::move(root), .stx = stx, .handle = handle};
 }
 
-absl::Status CheckPinLive(Context &ctx, const SubvolumeRow &stub,
-                          const FileHandle &handle) {
+absl::StatusOr<bool> PinGone(Context &ctx, const FileHandle &handle) {
   BackingCall(ctx, kPinnedRootCall);
   absl::StatusOr<FileDescriptor> root = handle.Open(ctx.mounts, O_PATH);
-  if (!root.ok() && ErrnoOf(root.status()) == ESTALE) {
-    return StubNameMoved(ctx, stub);
-  }
+  if (root.ok()) return false;
+  if (ErrnoOf(root.status()) == ESTALE) return true;
   return root.status();
+}
+
+absl::Status CheckPinLive(Context &ctx, const SubvolumeRow &stub,
+                          const FileHandle &handle) {
+  ASSIGN_OR_RETURN(bool gone, PinGone(ctx, handle));
+  return gone ? StubNameMoved(ctx, stub) : absl::OkStatus();
 }
 
 absl::StatusOr<std::optional<XattrBytes>> ReadXattrFdSized(

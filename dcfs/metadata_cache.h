@@ -278,6 +278,10 @@ absl::StatusOr<CachedAttr> GetAttr(Context &ctx, InodeId id);
 // never was).
 absl::StatusOr<SubvolumeRow> GetSubvolume(Context &ctx, InodeId id);
 
+// How many stub rows have been deleted since the cache was made (a trigger
+// counts them), a point read.
+absl::StatusOr<int64_t> GetSubvolumeRowsDropped(Context &ctx);
+
 // NotFound if there is no row for `id`. No production caller reads the
 // generation on its own today (GetAttr's CachedAttr::fuse_gen covers every
 // current need); kept as the single-field counterpart to GetAttr, exercised

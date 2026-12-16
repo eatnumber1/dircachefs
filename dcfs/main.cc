@@ -239,9 +239,12 @@ void InstallFlagsUsageConfig() {
 // may also set as the hard limit). DirCacheFS holds one descriptor per file
 // written during the run until the kernel forgets the file -- design.md
 // "mmap after close" (held-fd workaround) -- as many as the kernel's inode
-// cache keeps, which the default soft limit of 1024 would cap. A failure
-// only means fewer held descriptors (those files' FORGET then marks their
-// attributes unknown instead), so it is logged, not fatal.
+// cache keeps, which the default soft limit of 1024 would cap. It also
+// holds one for each btrfs subvolume it has handed out, until it stops
+// (DirCacheFS::pins_; F1549), from the reserve the held-file cap leaves
+// (DirCacheFS::DefaultMaxHeldFds). A failure only means fewer held
+// descriptors (those files' FORGET then marks their attributes unknown
+// instead), so it is logged, not fatal.
 void RaiseFileLimit() {
   absl::StatusOr<struct rlimit> current = syscalls::getrlimit(RLIMIT_NOFILE);
   if (!current.ok()) {

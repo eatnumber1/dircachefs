@@ -1613,9 +1613,28 @@ recovery protocol, concurrency, and the test strategy.
     dcfs holds a descriptor on the subvolume's root and answers each `stat`
     from it (attribute timeout 0), so a write inside, made through the
     subvolume's own bind mount, shows at the next `stat`. A subvolume deleted
-    or replaced behind dcfs's back is `ESTALE` at the next request that
-    reaches it, and is then absent; its descriptor stays held until the
-    kernel forgets the stub or a listing drops it.
+    behind dcfs's back is `ESTALE` at the next request that reaches it, and
+    is then absent. One renamed or replaced behind dcfs's back is **not
+    noticed** while dcfs holds its descriptor: the old name keeps answering
+    with the old subvolume's attributes, as a plain directory renamed behind
+    dcfs is not noticed either (only subvolumes may be modified behind
+    dcfs; `formal/subvol_pins.tla`'s assumptions).
+  - **The descriptor is held until dcfs stops** (russ, 2026-12-16: "Pin for
+    dcfs's lifetime"), not only while the kernel holds the stub, so that a
+    scan that stats the subvolumes does not spin the disks up once the host
+    has evicted their inodes (`unbound_subvolume_idle_test`). Cost: one
+    descriptor and one inode in memory for each subvolume dcfs has handed
+    out; dcfs raises its open-file limit at the start (to `fs.nr_open`, or
+    the hard limit), and the held written files leave at least 16384
+    descriptors of it for these. **A snapshot deleted behind dcfs's back
+    keeps its space allocated until dcfs next stats that name, or until its
+    next sync point finds its descriptor unlisted and dead**
+    (`DirCacheFS::SweepPins`, which reads no disk, run by the first request
+    after each `dcfs.sync_interval_sec`): btrfs frees a deleted
+    subvolume's tree only when its last inode is gone
+    (`fs/btrfs/inode.c:btrfs_del_inode_from_root` adds it to the dead
+    roots then, Linux v6.18). Until then, an unlisted subvolume's
+    descriptor is held; a live one's is kept.
   - **Inside.** Listing it, looking up, creating, opening, `chmod` and so on
     fail with `ENOTSUP`, logged once per stub; `rmdir` of the stub fails with
     `EBUSY` (as for a mount point; the native filesystem deletes an empty

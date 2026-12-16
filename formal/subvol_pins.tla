@@ -16,14 +16,18 @@
 (* of each stub it hands out (DirCacheFS::PinnedRootStat): an O_PATH      *)
 (* descriptor opened by the row's name and checked against the row's      *)
 (* identity (backing::PinBoundary) at the first entry or attribute reply, *)
-(* kept until the kernel's last FORGET of the nodeid, and dropped at       *)
-(* DESTROY or a crash, or once the subvolume has no row (a listing found  *)
-(* it gone). The pin is the same inode the writes reach, which the kernel *)
-(* keeps in memory, so every reply's attributes are an fstat of it.       *)
+(* kept from then until dcfs stops (DESTROY or a crash), through the      *)
+(* kernel's FORGETs of the nodeid, and dropped sooner only when a request *)
+(* finds the subvolume deleted, or finds it with no row (a listing found  *)
+(* it gone). The pin is the same inode the writes reach, and, held, the   *)
+(* host cannot evict it (drop_caches, memory pressure): so every reply's  *)
+(* attributes are an fstat of it, and none reads the disk after the first *)
+(* (russ, 2026-12-16: "Pin for dcfs's lifetime"; F1549).                  *)
 (*                                                                         *)
 (* Invariants (the PROPERTIES section): every reply carries the current   *)
 (* attributes of the subvolume its nodeid stands for (AttrsLive); a pin   *)
-(* exists only while the kernel holds the nodeid (PinsOnlyWhileHeld); no  *)
+(* is kept until dcfs stops or a request finds its subvolume dead or      *)
+(* unlisted (PinsKept); no                                                 *)
 (* reply answers for a subvolume whose row a listing dropped              *)
 (* (UnlistedNotServed); no reply carries a deleted subvolume's           *)
 (* attributes (DeadNotServed).                                            *)
@@ -43,10 +47,15 @@
 (*  - A pin's open that finds the name gone or holding another object is  *)
 (*    ESTALE, and the code then marks the name unknown so that the        *)
 (*    kernel's retry probes it: here that probe is a Probe step.          *)
-(*  - The residue russ accepted (2026-12-15): a pin of a deleted           *)
-(*    subvolume that no request touches stays until the kernel's last     *)
-(*    FORGET or a listing that drops its row, its space allocated until   *)
-(*    then, as for any process holding that directory open.               *)
+(*  - The residue russ accepted (2026-12-15, widened 2026-12-16): a pin of *)
+(*    a deleted subvolume that no request touches stays until the next    *)
+(*    sweep or dcfs stops, its space allocated until then, as for any     *)
+(*    process holding that                                                *)
+(*    directory open (fs/btrfs/inode.c:btrfs_del_inode_from_root frees a  *)
+(*    deleted root only when its last inode is gone). A request on its    *)
+(*    name finds it dead and drops it (StaleCheck); a sync point's sweep  *)
+(*    does too once its row is gone (Sweep). Each pin is one descriptor   *)
+(*    of a subvolume dcfs has handed out: no more than those.             *)
 (*  - A snapshot's placeholder is not pinned: btrfs makes it anew at each *)
 (*    lookup that finds no dentry of it, from its parent and the time     *)
 (*    then, and dcfs makes it the same way at each LOOKUP of its name,    *)
@@ -55,8 +64,12 @@
 (*    simplification, not modelled: a walk of a name the kernel holds     *)
 (*    makes a new one where btrfs finds the held one, and a descriptor    *)
 (*    held on it then follows the newest lookup's instance.               *)
-(*  - A subvolume moved behind dcfs's back, a snapshot's placeholder and  *)
-(*    nested subvolumes are not modelled.                                  *)
+(*  - A subvolume renamed or replaced behind dcfs's back while its pin is *)
+(*    held is not detected, as a plain directory renamed behind dcfs is   *)
+(*    not (russ: only subvolumes may be modified behind it): a LOOKUP of *)
+(*    its old name reuses the pin. A deleted one is (PinLive). Moved      *)
+(*    subvolumes, a snapshot's placeholder and nested subvolumes are not  *)
+(*    modelled.                                                            *)
 (*                                                                         *)
 (* The Bug* constants put back the code before slice S5d, or a change the *)
 (* properties must catch; every real configuration sets them FALSE.       *)
@@ -71,10 +84,12 @@ CONSTANTS
     MaxLookups,    \* bound on the kernel's lookup count of a nodeid
     MaxStops,      \* bound on DESTROYs and crashes
     BugAttrsFromRow,       \* replies carry the row's attributes (no pin)
-    BugPinKeptAfterForget, \* the last FORGET leaves the pin open
+    BugPinDroppedAtForget, \* the last FORGET drops the pin (the code
+                           \* before F1549)
     BugPinWithoutRow,      \* a pin answers after its row is gone
-    BugNoSettle,           \* a reply that hands the kernel no lookup
-                           \* keeps the pin it took
+    BugNoSweep,            \* nothing drops the pin of a deleted subvolume
+                           \* whose row is gone (no request names it: the
+                           \* kernel forgot it)
     BugNoLivenessCheck     \* a pin answers with no check that its root
                            \* lives (the code before russ's "Check on
                            \* each stat", 2026-12-15)
@@ -99,13 +114,16 @@ VARIABLES
     row,      \* row[m]: name m's subvolumes row (the database), or NoRow
     k,        \* k[s]: the kernel's lookups of s's nodeid
     pin,      \* pin[s]: dcfs holds a pin on s's root (DirCacheFS::pins_)
+    opened,   \* opened[s]: dcfs pinned s's root in this run and has not
+              \* found it dead or unlisted since (history)
     run,      \* "up" or "down" (after a DESTROY or a crash)
     stops,    \* DESTROYs and crashes so far (for the bound)
     stale,    \* a reply carried attributes that were not current (history)
     unlisted, \* a reply answered for a subvolume with no row (history)
     dead      \* a reply carried a deleted subvolume's attributes (history)
 
-vars == <<at, life, attrs, row, k, pin, run, stops, stale, unlisted, dead>>
+vars == <<at, life, attrs, row, k, pin, opened, run, stops, stale, unlisted,
+          dead>>
 
 TypeOK ==
     /\ at \in [SubNames -> Subvols \cup {None}]
@@ -114,6 +132,7 @@ TypeOK ==
     /\ row \in [SubNames -> [s : Subvols \cup {None}, a : 0..MaxWrites]]
     /\ k \in [Subvols -> 0..MaxLookups]
     /\ pin \in [Subvols -> BOOLEAN]
+    /\ opened \in [Subvols -> BOOLEAN]
     /\ run \in {"up", "down"}
     /\ stops \in 0..MaxStops
     /\ stale \in BOOLEAN /\ unlisted \in BOOLEAN /\ dead \in BOOLEAN
@@ -127,6 +146,7 @@ Init ==
     /\ row = [m \in SubNames |-> NoRow]
     /\ k = [s \in Subvols |-> 0]
     /\ pin = [s \in Subvols |-> FALSE]
+    /\ opened = [s \in Subvols |-> FALSE]
     /\ run = "up"
     /\ stops = 0
     /\ stale = FALSE /\ unlisted = FALSE /\ dead = FALSE
@@ -158,10 +178,13 @@ PinLive(s) == life[s] = "alive" \/ BugNoLivenessCheck
 \* name that holds another object or none is ESTALE: no reply (FALSE).
 \* BugAttrsFromRow: the row's attributes, nothing pinned.
 StubReply(s, m) ==
-    IF BugAttrsFromRow THEN Served(s, row[m].a) /\ UNCHANGED pin
-    ELSE IF pin[s] THEN PinLive(s) /\ Served(s, attrs[s]) /\ UNCHANGED pin
+    IF BugAttrsFromRow
+    THEN Served(s, row[m].a) /\ UNCHANGED <<pin, opened>>
+    ELSE IF pin[s]
+    THEN PinLive(s) /\ Served(s, attrs[s]) /\ UNCHANGED <<pin, opened>>
     ELSE /\ at[m] = s
          /\ pin' = [pin EXCEPT ![s] = TRUE]
+         /\ opened' = [opened EXCEPT ![s] = TRUE]
          /\ Served(s, attrs[s])
 
 \* A probe of name m (PopulateDirectory, ResolveName: SetRefused):
@@ -171,7 +194,8 @@ Probe(m) ==
     /\ Up
     /\ row' = [row EXCEPT ![m] = IF at[m] = None THEN NoRow
                                   ELSE [s |-> at[m], a |-> attrs[at[m]]]]
-    /\ UNCHANGED <<at, life, attrs, k, pin, run, stops, stale, unlisted, dead>>
+    /\ UNCHANGED <<at, life, attrs, k, pin, opened, run, stops, stale, unlisted,
+                   dead>>
 
 \* LOOKUP of name m cached as refused, or its READDIRPLUS entry: the stub
 \* of its row's subvolume, handed out (ReplyEntry, Readdirplus).
@@ -181,19 +205,6 @@ Lookup(m) ==
     /\ k' = [k EXCEPT ![row[m].s] = @ + 1]
     /\ UNCHANGED <<at, life, attrs, row, run, stops>>
 
-\* A reply for s, whose row is at m, that hands the kernel no lookup: a
-\* LOOKUP's or READDIRPLUS's reply that did not reach it (the kernel no
-\* longer waited: ENOENT), or a GETATTR of a nodeid it holds no counted
-\* lookup of. The pin the reply took, opened as StubReply opens it, goes
-\* again (DirCacheFS::SettlePin); BugNoSettle keeps it.
-Unheld(s, m) ==
-    /\ Up /\ row[m].s = s /\ ~BugAttrsFromRow
-    /\ IF pin[s] THEN PinLive(s) ELSE at[m] = s
-    /\ pin' = [pin EXCEPT ![s] = k[s] > 0 \/ BugNoSettle]
-    /\ UNCHANGED <<at, life, attrs, row, k, run, stops, stale, unlisted, dead>>
-LostReply(m) == row[m].s # None /\ Unheld(row[m].s, m)
-StrayGetattr(s) == k[s] = 0 /\ \E m \in SubNames : Unheld(s, m)
-
 \* GETATTR of a stub the kernel holds (Getattr, EntryFor): ESTALE once no
 \* row names it, and its pin goes. BugPinWithoutRow answers from the pin.
 Getattr(s) ==
@@ -201,8 +212,9 @@ Getattr(s) ==
     /\ IF Listed(s)
        THEN \E m \in SubNames : row[m].s = s /\ StubReply(s, m)
        ELSE IF BugPinWithoutRow /\ pin[s]
-       THEN Served(s, attrs[s]) /\ UNCHANGED pin
+       THEN Served(s, attrs[s]) /\ UNCHANGED <<pin, opened>>
        ELSE /\ pin' = [pin EXCEPT ![s] = FALSE]
+            /\ opened' = [opened EXCEPT ![s] = FALSE]
             /\ UNCHANGED <<stale, unlisted, dead>>
     /\ UNCHANGED <<at, life, attrs, row, k, run, stops>>
 
@@ -210,21 +222,36 @@ Getattr(s) ==
 \* pinned root's check finds it dead: the pin goes, the name is marked
 \* unknown, and the reply is ESTALE (a READDIRPLUS lists the name plainly),
 \* as the backing answers for a name that holds nothing now.
-\* Accepted residue (russ, 2026-12-15): a pin of a deleted subvolume that
-\* no request touches stays until the kernel's last FORGET or a listing
-\* that drops its row, and keeps its space allocated until then, as any
-\* process holding the directory open would.
+\* Accepted residue (russ, 2026-12-15, 2026-12-16): a pin of a deleted
+\* subvolume that no request touches stays until a sweep or dcfs stops, and
+\* keeps its space allocated until then, as any process holding the directory open
+\* would.
 StaleCheck(s) ==
     /\ Up /\ pin[s] /\ ~PinLive(s) /\ (k[s] > 0 \/ Listed(s))
     /\ pin' = [pin EXCEPT ![s] = FALSE]
+    /\ opened' = [opened EXCEPT ![s] = FALSE]
     /\ UNCHANGED <<at, life, attrs, row, k, run, stops, stale, unlisted, dead>>
 
-\* FORGET of n lookups (Forget, ForgetMulti): the last one drops the pin.
+\* FORGET of n lookups (Forget, ForgetMulti): the pin stays, whichever
+\* lookup was the last. BugPinDroppedAtForget: the last drops it.
 Forget(s, n) ==
     /\ Up /\ 1 <= n /\ n <= k[s]
     /\ k' = [k EXCEPT ![s] = @ - n]
-    /\ pin' = [pin EXCEPT ![s] = @ /\ (n < k[s] \/ BugPinKeptAfterForget)]
-    /\ UNCHANGED <<at, life, attrs, row, run, stops, stale, unlisted, dead>>
+    /\ pin' = [pin EXCEPT ![s] = @ /\ (n < k[s] \/ ~BugPinDroppedAtForget)]
+    /\ UNCHANGED <<at, life, attrs, row, opened, run, stops, stale, unlisted,
+                   dead>>
+
+\* The sweep of a sync point (DirCacheFS::SweepPins): a pin whose row is
+\* gone, because a relisting or the cascade of its parent's inode row
+\* dropped it after the kernel forgot the nodeid, so that no request names
+\* it any more, is checked live, and goes if its subvolume is deleted. A
+\* live subvolume's pin stays: a row made again derives the same nodeid.
+Sweep(s) ==
+    /\ ~BugNoSweep
+    /\ Up /\ pin[s] /\ ~Listed(s) /\ ~PinLive(s)
+    /\ pin' = [pin EXCEPT ![s] = FALSE]
+    /\ opened' = [opened EXCEPT ![s] = FALSE]
+    /\ UNCHANGED <<at, life, attrs, row, k, run, stops, stale, unlisted, dead>>
 
 \* DESTROY, or a crash: the kernel lets go of every nodeid, and dcfs's
 \* memory goes with its pins (Destroy clears pins_); the rows stay.
@@ -233,11 +260,13 @@ Stop ==
     /\ run' = "down" /\ stops' = stops + 1
     /\ k' = [s \in Subvols |-> 0]
     /\ pin' = [s \in Subvols |-> FALSE]
+    /\ opened' = [s \in Subvols |-> FALSE]
     /\ UNCHANGED <<at, life, attrs, row, stale, unlisted, dead>>
 
 Start ==
     /\ run = "down" /\ run' = "up"
-    /\ UNCHANGED <<at, life, attrs, row, k, pin, stops, stale, unlisted, dead>>
+    /\ UNCHANGED <<at, life, attrs, row, k, pin, opened, stops, stale,
+                   unlisted, dead>>
 
 -----------------------------------------------------------------------------
 (* The host, running or not.                                               *)
@@ -247,14 +276,16 @@ Start ==
 Write(s) ==
     /\ life[s] = "alive" /\ attrs[s] < MaxWrites
     /\ attrs' = [attrs EXCEPT ![s] = @ + 1]
-    /\ UNCHANGED <<at, life, row, k, pin, run, stops, stale, unlisted, dead>>
+    /\ UNCHANGED <<at, life, row, k, pin, opened, run, stops, stale, unlisted,
+                   dead>>
 
 \* btrfs subvolume delete of the subvolume at m.
 Delete(m) ==
     /\ at[m] # None
     /\ at' = [at EXCEPT ![m] = None]
     /\ life' = [life EXCEPT ![at[m]] = "dead"]
-    /\ UNCHANGED <<attrs, row, k, pin, run, stops, stale, unlisted, dead>>
+    /\ UNCHANGED <<attrs, row, k, pin, opened, run, stops, stale, unlisted,
+                   dead>>
 
 \* btrfs subvolume create at a free name m: a new subvolume.
 Make(m) ==
@@ -262,19 +293,22 @@ Make(m) ==
     /\ LET s == CHOOSE s \in Subvols : life[s] = "unborn" IN
        /\ at' = [at EXCEPT ![m] = s]
        /\ life' = [life EXCEPT ![s] = "alive"]
-    /\ UNCHANGED <<attrs, row, k, pin, run, stops, stale, unlisted, dead>>
+    /\ UNCHANGED <<attrs, row, k, pin, opened, run, stops, stale, unlisted,
+                   dead>>
 
 -----------------------------------------------------------------------------
 
 Next ==
-    \/ \E m \in SubNames : Probe(m) \/ Lookup(m) \/ LostReply(m)
-                           \/ Delete(m) \/ Make(m)
-    \/ \E s \in Subvols : Getattr(s) \/ StrayGetattr(s) \/ StaleCheck(s)
+    \/ \E m \in SubNames : Probe(m) \/ Lookup(m) \/ Delete(m) \/ Make(m)
+    \/ \E s \in Subvols : Getattr(s) \/ StaleCheck(s) \/ Sweep(s)
                           \/ Write(s)
     \/ \E s \in Subvols, n \in 1..MaxLookups : Forget(s, n)
     \/ Stop \/ Start
 
-Spec == Init /\ [][Next]_vars
+\* The sweep is fair: a sync point runs at a request (MaybeSyncNow, the first
+\* request after each sync interval), so the fairness assumes requests keep
+\* arriving; an idle dcfs holds the pin until the next request.
+Spec == Init /\ [][Next]_vars /\ \A s \in Subvols : WF_vars(Sweep(s))
 
 -----------------------------------------------------------------------------
 (* Properties.                                                             *)
@@ -283,9 +317,11 @@ Spec == Init /\ [][Next]_vars
 \* stands for: a write inside it is seen at the next reply.
 AttrsLive == ~stale
 
-\* A pin exists only while the kernel holds the nodeid: at most one per
-\* stub the kernel holds, and none after DESTROY or a crash.
-PinsOnlyWhileHeld == \A s \in Subvols : pin[s] => k[s] > 0
+\* A pin, once taken, is kept until dcfs stops or a request finds its
+\* subvolume dead or unlisted: the kernel's FORGETs do not drop it, so a
+\* stat after the host evicted the inode reads no disk. At most one pin
+\* per subvolume dcfs has pinned (a function of the subvolume).
+PinsKept == \A s \in Subvols : opened[s] => pin[s]
 
 \* Once a listing found a subvolume gone (its row dropped), no reply
 \* answers for it: the kernel's references to it get ESTALE.
@@ -294,5 +330,15 @@ UnlistedNotServed == ~unlisted
 \* No reply carries the attributes of a deleted subvolume: once deleted,
 \* the next request on its stub is answered as the backing answers.
 DeadNotServed == ~dead
+
+\* A deleted subvolume's pin that no row lists is dropped, though no request
+\* names it (the kernel forgot the nodeid, and a relisting dropped the row):
+\* its space is freed (btrfs_del_inode_from_root) and the descriptors do not
+\* grow without bound. Needs the sweep's fairness: sync points come with
+\* requests, so it holds while requests keep arriving, and an idle dcfs holds
+\* the pin until the next request. A stop drops it too.
+DeadUnlistedPinDropped ==
+    \A s \in Subvols :
+        [](pin[s] /\ life[s] = "dead" /\ ~Listed(s) => <>(~pin[s]))
 
 =============================================================================

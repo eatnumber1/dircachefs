@@ -2912,6 +2912,36 @@ qemu_cc_test(
     ],
 )
 
+# Whether subvolumes nobody binds over wake an idle disk
+# (guest/unbound_subvolume_idle_test.cc; F1549): with the caches dropped, the
+# scan of a pool's stubs reads no more than the scan of ordinary directories.
+qemu_cc_test(
+    name = "unbound_subvolume_idle_test",
+    size = "small",
+    srcs = ["guest/unbound_subvolume_idle_test.cc"],
+    # testutil: waitcount waits on the daemon's counters file.
+    data = ["//tools:testutil"],
+    dcfs = True,
+    disks = [("vdb", "btrfs", "320M")],
+    mem = MEM_BIG_MODULES,
+    deps = [
+        ":daemon_costs",
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 test_suite(
     name = "deployment_test",
     tests = [

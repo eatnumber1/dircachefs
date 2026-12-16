@@ -42,7 +42,7 @@ behind: see
 
 `subvol_pins.tla` covers the attributes of the btrfs subvolumes dcfs
 serves as stubs: every reply carries the current ones, from a descriptor
-pinned on the subvolume's root while the kernel holds the stub: see
+pinned on the subvolume's root until dcfs stops: see
 [The pinned subvolume roots model](#the-pinned-subvolume-roots-model).
 
 A seventh, `gate.tla`, is not about dcfs: it models the Bazel gate
@@ -4229,26 +4229,34 @@ subvolume never pass through dcfs (it refuses them; the administrator's
 bind of the subvolume carries them), so those attributes go stale. dcfs
 pins the root of each stub it hands out instead: an `O_PATH` descriptor,
 opened by the row's name and checked against the row's identity
-(`backing::PinBoundary`), from the first entry or attribute reply to the
-kernel's last `FORGET` of the nodeid, `DESTROY`, or the moment the
-subvolume has no row any more. Every reply's attributes are an `fstat` of
-the pin (`DirCacheFS::PinnedRootStat`), with a zero attribute timeout: the
-pin is the inode the writes reach, and the kernel keeps it in memory, so
-only the first reply after a start reads the disk. A pin on a deleted
+(`backing::PinBoundary`), from the first entry or attribute reply to
+`DESTROY` or a crash, through the kernel's `FORGET`s of the nodeid (russ,
+2026-12-16: "Pin for dcfs's lifetime"; F1549), unless a request finds the
+subvolume deleted or with no row. Every reply's attributes are an `fstat`
+of the pin (`DirCacheFS::PinnedRootStat`), with a zero attribute timeout:
+the pin is the inode the writes reach, and, held, the host cannot evict
+it, so only the first reply after a start reads the disk. The pins are one
+descriptor and one inode for each subvolume dcfs handed out. A pin on a deleted
 subvolume's root still answers (`kernel_facts_btrfs_subvol_test`'s B7),
 so before it answers, a pinned root is checked live by reopening its own
 handle, which reads no disk (russ, 2026-12-15: "Check on each stat, accept
 residue"; `backing::CheckPinLive`); a dead one is dropped and its stub
 answered as the backing answers for the name. The accepted residue: a pin
-of a deleted subvolume that no request touches stays until the kernel's
-last `FORGET` or a listing that drops its row, and its space stays
-allocated until then, as for any process holding that directory open.
+of a deleted subvolume that no request touches stays until the next sync
+point's sweep finds it dead and unlisted (`DirCacheFS::SweepPins`), or dcfs
+stops, and
+its space stays allocated until then (`btrfs_del_inode_from_root` in
+`fs/btrfs/inode.c` frees a deleted root only when its last inode is gone,
+Linux v6.18), as for any process holding that directory open.
 
 It shares no module with the other models. A subvolume is its own nodeid
 (`lifetime.tla`'s `NodeidStable` is why that is sound), a root's
 attributes are a version that a write inside it advances, and a probe of a
 name may come at any time (when a listing runs is `dcfs.tla`'s business).
-Moves, snapshot placeholders and nested subvolumes are left out. A
+A subvolume renamed or replaced behind dcfs while its pin is held is not
+detected, as a plain directory renamed behind dcfs is not (only
+subvolumes may be modified behind it): a `LOOKUP` of the old name reuses
+the pin. Moves, snapshot placeholders and nested subvolumes are left out. A
 placeholder is not pinned (its handle never decodes): btrfs makes it anew
 at each lookup that finds no dentry of it, from its parent's owner and
 atime and the time then, and dcfs makes it the same way at each `LOOKUP`
@@ -4268,6 +4276,7 @@ dcfs (`tools/repo_shape_models.txt`'s gap line).
 | `row` | each name's `subvolumes` row: the subvolume and the attributes its probe read | `SetRefused`, `GetSubvolume` |
 | `k` | the kernel's lookups of each stub | `lookups_` (counted exactly: `lifetime.tla`) |
 | `pin` | a pin held on the root | `DirCacheFS::pins_` |
+| `opened` | dcfs pinned the root in this run and has not found it dead or unlisted since | (checking only) |
 | `stale`, `unlisted`, `dead` | a reply carried attributes that were not current; one answered for a subvolume with no row; one carried a deleted subvolume's attributes | (checking only) |
 
 | Action | What it does | dcfs |
@@ -4275,29 +4284,30 @@ dcfs (`tools/repo_shape_models.txt`'s gap line).
 | `Probe(m)` | a listing's or a lookup's probe of name m records what is there; a name that holds no subvolume loses its row | `PopulateDirectory`, `ResolveName`, `SetRefused`, the triggers on `dentries` |
 | `Lookup(m)` | a `LOOKUP` of a name cached as refused, or its `READDIRPLUS` entry: the stub handed out with its attributes (`StubReply`: from the pin, or the root opened by name, checked and pinned; another object or none at the name is `ESTALE`) | `ReplyEntry`, `Readdirplus`, `StubEntry`, `PinnedRootStat`, `backing::PinBoundary` |
 | `Getattr(s)` | `GETATTR` of a stub the kernel holds: `StubReply`, or `ESTALE` and the pin dropped once no row names it | `Getattr`, `StubEntry` |
-| `LostReply(m)`, `StrayGetattr(s)` | a reply that hands the kernel no lookup (`Unheld`): a `LOOKUP` or `READDIRPLUS` reply it no longer waited for, or a `GETATTR` of a stub it holds no counted lookup of; the pin the reply took goes again | `SettlePin` in `ReplyEntry`, `Readdirplus`, `Getattr` |
 | `StaleCheck(s)` | a request on a stub whose pinned root's check finds it dead (`PinLive`): the pin goes, `ESTALE` (a `READDIRPLUS` lists the name plainly) | `PinnedRootStat`, `backing::CheckPinLive` |
-| `Forget(s, n)` | the kernel gives back n lookups; the last drops the pin | `Forget`, `ForgetMulti` |
+| `Sweep(s)` | a sync point drops the pin of a deleted subvolume that no row lists (a relisting or a cascade dropped the row after the kernel forgot the nodeid, so no request names it); a live one stays | `DirCacheFS::SweepPins`, `backing::PinGone` |
+| `Forget(s, n)` | the kernel gives back n lookups; the pin stays | `Forget`, `ForgetMulti` |
 | `Stop`, `Start` | `DESTROY` or a crash: the kernel lets go of everything and the pins go; the rows stay | `Destroy` |
 | `Write(s)`, `Delete(m)`, `Make(m)` | the host writes inside a live subvolume, deletes one, or makes one at a free name, running or not | |
 
 | Property | Says |
 |---|---|
 | `AttrsLive` | every reply carries the current attributes of the subvolume its nodeid stands for |
-| `PinsOnlyWhileHeld` | a pin exists only while the kernel holds the stub: one per stub it holds, none after `DESTROY` or a crash |
+| `PinsKept` | a pin, once taken, is kept until `DESTROY`, a crash, or a request that finds its subvolume dead or unlisted: the kernel's `FORGET`s do not drop it |
 | `UnlistedNotServed` | once a listing dropped a subvolume's row, no reply answers for it |
 | `DeadNotServed` | no reply carries a deleted subvolume's attributes |
+| `DeadUnlistedPinDropped` | (liveness, under `Sweep`'s weak fairness) the pin of a deleted subvolume that no row lists is eventually dropped: sync points come with requests, so this holds while requests keep arriving, and an idle dcfs holds the pin until the next request |
 
 | Configuration | Test (tier) | Checks | States |
 |---|---|---|---|
-| `MC_subvol_pins.cfg` | `subvol_pins_test` (small) | names 1 and 2 holding subvolumes at the start, a third one the host may make, one write inside each, lookups to 2, one `DESTROY` or crash; every property | 59,662 |
+| `MC_subvol_pins.cfg` | `subvol_pins_test` (small) | names 1 and 2 holding subvolumes at the start, a third one the host may make, one write inside each, lookups to 2, one `DESTROY` or crash; every property | 103,682 |
 
 | Variant | Bug | Expected | The counterexample |
 |---|---|---|---|
 | `known_bugs/subvol_pins_attrs_from_row` | the code before slice S5d: replies carry the row's attributes (`BugAttrsFromRow`) | `AttrsLive` | the probe of name 1 records v1's attributes; a write inside v1; a `LOOKUP` of name 1 replies the recorded ones |
-| `known_bugs/subvol_pins_pin_kept_after_forget` | the last `FORGET` leaves the pin open (`BugPinKeptAfterForget`) | `PinsOnlyWhileHeld` | a `LOOKUP` of name 1 pins v1; the kernel forgets it |
+| `known_bugs/subvol_pins_pin_dropped_at_forget` | the last `FORGET` drops the pin, the code before F1549 (`BugPinDroppedAtForget`) | `PinsKept` | a `LOOKUP` of name 1 pins v1; the kernel forgets it |
 | `known_bugs/subvol_pins_no_liveness_check` | the code before russ's "Check on each stat": a pin answers with no check (`BugNoLivenessCheck`) | `DeadNotServed` | a probe and a `LOOKUP` of name 1 pin v1; the host deletes it; a `GETATTR` replies from the pin |
-| `known_bugs/subvol_pins_no_settle` | a reply that hands the kernel no lookup keeps the pin it took (`BugNoSettle`: no `SettlePin`) | `PinsOnlyWhileHeld` | a probe of name 1; a `LOOKUP` of it whose reply does not reach the kernel pins v1 |
+| `known_bugs/subvol_pins_no_sweep` | nothing drops a deleted, unlisted subvolume's pin (`BugNoSweep`) | `DeadUnlistedPinDropped` | a `LOOKUP` of name 1 pins v1; the kernel forgets it; the host deletes it; a probe drops the row; the pin stays for ever |
 | `known_bugs/subvol_pins_pin_without_row` | the pin answers after the row is gone (`BugPinWithoutRow`) | `UnlistedNotServed` | a probe and a `LOOKUP` of name 1 pin v1; the host deletes it; a probe drops its row; a `GETATTR` replies from the pin |
 
 ## The foreman model

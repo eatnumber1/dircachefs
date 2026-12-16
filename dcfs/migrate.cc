@@ -8,6 +8,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -127,6 +128,10 @@ absl::Status DropAllTables(sqlite3::Connection &db) {
     tables.push_back(row.Column<std::string>(0));
     return absl::OkStatus();
   }));
+  // cache_state last: dropping `subvolumes` (or `dentries`, whose triggers
+  // delete from it) fires the trigger that counts the dropped rows in it.
+  absl::c_stable_partition(
+      tables, [](const std::string &table) { return table != "cache_state"; });
   for (const std::string &table : tables) {
     RETURN_IF_ERROR(db.ExecScript(absl::StrCat(
         "DROP TABLE \"", absl::StrReplaceAll(table, {{"\"", "\"\""}}), "\"")));

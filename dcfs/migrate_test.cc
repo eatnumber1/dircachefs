@@ -239,6 +239,7 @@ absl::Status DowngradeToV1(sqlite3::Connection &db, const DeviceId &device) {
       "ALTER TABLE dentries_v1 RENAME TO dentries; "
       "CREATE INDEX dentries_inode ON dentries (inode); "
       "ALTER TABLE directories DROP COLUMN epoch; "
+      "DROP TRIGGER subvolumes_dropped; "
       "DROP TABLE dirty; DROP TABLE cache_state; DROP TABLE xattrs; "
       "CREATE TABLE xattrs (inode INTEGER NOT NULL REFERENCES inodes (id) "
       "ON DELETE CASCADE, name BLOB NOT NULL, value BLOB NOT NULL, "
@@ -304,6 +305,30 @@ TEST_F(MigrateTest, AFreshStartOwesASyncOnlyAfterAnUncleanRun) {
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(true));
   ASSERT_THAT(SetSyncOwed(db_, false), IsOk());
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(false));
+}
+
+// A subvolume row of an older cache does not stop it starting fresh: dropping
+// its tables deletes the row, which fires the trigger that counts the dropped
+// rows in cache_state (DropAllTables drops cache_state last).
+TEST_F(MigrateTest, AnOlderCacheWithASubvolumeRowStartsFresh) {
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+  ASSERT_THAT(
+      db_.ExecScript(
+          "INSERT INTO dentries (parent, name, state) "
+          "VALUES (1, x'73', 'refused'); "
+          "INSERT INTO subvolumes (id, parent, name, fuse_gen, mode, nlink, "
+          "uid, gid, rdev, size, blocks, blksize, atime_s, atime_ns, mtime_s, "
+          "mtime_ns, ctime_s, ctime_ns, btime_s, btime_ns) VALUES (-5, 1, "
+          "x'73', 7, 16877, 2, 0, 0, 0, 0, 0, 4096, 0, 0, 0, 0, 0, 0, 0, 0);"),
+      IsOk());
+  ASSERT_THAT(db_.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                                    kSchemaVersion - 1)),
+              IsOk());
+
+  ASSERT_THAT(Migrate(db_, TestRoot()), IsOk());
+
+  EXPECT_THAT(GetSchemaVersion(db_), IsOkAndHolds(kSchemaVersion));
+  EXPECT_THAT(CountRows(db_, "subvolumes"), IsOkAndHolds(0));
 }
 
 // A cache of any version older than this build's starts fresh, whatever it
@@ -575,6 +600,7 @@ TEST_F(MigrateTest, CacheStateIsTypedAndMetaIsGone) {
   ASSERT_THAT(
       db_.ExecScript(
           "DROP TABLE IF EXISTS dirty; "
+          "DROP TRIGGER subvolumes_dropped; "
           "DROP TABLE IF EXISTS cache_state; "
           "DROP TABLE IF EXISTS meta; "
           "DROP TRIGGER inodes_delete_unknowns; "

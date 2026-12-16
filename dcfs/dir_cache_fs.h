@@ -388,13 +388,27 @@ class DirCacheFS : private Bookkeeping {
   // it has none (backing::PinBoundary). A pin is first checked live
   // (backing::CheckPinLive; russ, 2026-12-15: "Check on each stat, accept
   // residue"), and dropped if its subvolume is gone (ESTALE). Neither the
-  // check nor the pin's statx reads the disk.
+  // check nor the pin's statx reads the disk, and the pin outlives the
+  // kernel's nodeid (russ, 2026-12-16: "Pin for dcfs's lifetime"): a LOOKUP
+  // after the last FORGET reuses it, so that a stat after the host evicted
+  // the root's inode reads nothing.
   absl::StatusOr<struct statx> PinnedRootStat(const SubvolumeRow &stub);
 
-  // Drops `id`'s pin and placeholder instance if the kernel holds no lookup
-  // of it: a reply that made them did not reach the kernel
-  // (PinsOnlyWhileHeld).
-  void SettlePin(InodeId id);
+  // Lets go of the pin of each stub that has no row (a relisting, or the
+  // cascade of its parent's inode row, dropped it after the kernel forgot
+  // the nodeid, so that no request names it) whose subvolume is deleted: its
+  // space is freed then (fs/btrfs/inode.c:btrfs_del_inode_from_root, Linux
+  // v6.18), and the descriptors do not grow. A live subvolume's pin stays,
+  // as a row made again derives the same nodeid. Reads no disk (a pinned
+  // root's handle reopens from memory), and makes one point read, and no
+  // lookup of a pin, unless a row was dropped since the last sweep. Run at
+  // each sync point (MaybeSyncNow), which comes with a request;
+  // formal/subvol_pins.tla, Sweep.
+  void SweepPins();
+
+  // Drops `id`'s placeholder instance if the kernel holds no lookup of it: a
+  // reply that made it did not reach the kernel. A pin stays.
+  void SettlePlaceholder(InodeId id);
 
   // Replies `err` to `op` on or inside stub `id`, logging it at ERROR the
   // first time per stub in this run (stubs_logged_), naming the boundary;
@@ -979,18 +993,23 @@ class DirCacheFS : private Bookkeeping {
   // The stubs whose refusal RefuseStub has logged in this run.
   absl::flat_hash_set<InodeId> stubs_logged_;
 
-  // An O_PATH descriptor on the root of each stub the kernel holds
+  // An O_PATH descriptor on the root of each stub dcfs has handed out
   // (PinnedRootStat; formal/subvol_pins.tla): writes inside a subvolume
-  // never pass through dcfs, and the pinned inode, which the kernel keeps
-  // in memory, is the one they change. Invariant (PinsOnlyWhileHeld): after
-  // each request, every key is in lookups_; the last FORGET, DESTROY, a
-  // reply that did not reach the kernel (SettlePin), and a stub with no
-  // row any more (StubEntry, RefuseStub) drop one.
+  // never pass through dcfs, and the pinned inode, which the pin keeps in
+  // memory, is the one they change. Invariant (PinsKept): a pin stays from
+  // the first reply that made it until DESTROY, a stub with no row any more
+  // (StubEntry, RefuseStub) or a check that finds its subvolume deleted
+  // (PinnedRootStat); the kernel's FORGETs do not drop it. So there is at
+  // most one descriptor per subvolume dcfs has seen, which RaiseFileLimit's
+  // limit (dcfs/main.cc) bounds as it does the held written files'.
   struct Pin {
     FileDescriptor fd;
     FileHandle handle;  // its root's, which backing::CheckPinLive reopens
   };
   absl::flat_hash_map<InodeId, Pin> pins_;
+  // cache_state.subvolume_rows_dropped as of the last complete sweep
+  // (SweepPins).
+  int64_t rows_dropped_at_sweep_ = 0;
 
   // The instance of each placeholder the kernel holds (PlaceholderAttr):
   // btrfs keeps a held one (AHeldPlaceholderIsNotMadeAnew). A LOOKUP of its
@@ -1000,7 +1019,7 @@ class DirCacheFS : private Bookkeeping {
   // fuse_dentry_settime keeps an unused one unless delete_stale). The
   // bounded gap: a walk of a name the kernel holds makes a new one where
   // btrfs finds the held one, and a held descriptor then follows it. Kept
-  // as pins_ are (PinsOnlyWhileHeld), and dropped with them.
+  // and dropped with the kernel's last lookup of the nodeid.
   absl::flat_hash_map<InodeId, ReplyAttr> placeholders_;
 
   // The placeholder a LOOKUP of its name is making anew (Lookup), and the

@@ -46,6 +46,11 @@
 --                     and nothing now says what, so the start syncs the
 --                     backing once before serving (backing::Startup) and
 --                     clears it. 0 otherwise.
+--   subvolume_rows_dropped  how many `subvolumes` rows have been deleted
+--                     (trigger subvolumes_dropped: a relisting, a cascade
+--                     from a parent's inode row, an invalidation). The
+--                     sweep of the stub pins (DirCacheFS::SweepPins) looks
+--                     for a pin whose row went only once it has moved.
 --   last_placeholder_id  the highest nodeid (subvolumes.id) ever handed to
 --                     a snapshot's placeholder of a nested subvolume, NULL
 --                     before the first: cache::SetRefused hands out the
@@ -61,7 +66,8 @@ CREATE TABLE cache_state (
   clean_shutdown INTEGER NOT NULL,  -- bool
   boot_id TEXT NULL,
   sync_owed INTEGER NOT NULL DEFAULT 0,  -- bool
-  last_placeholder_id INTEGER NULL
+  last_placeholder_id INTEGER NULL,
+  subvolume_rows_dropped INTEGER NOT NULL DEFAULT 0
 ) STRICT;
 
 -- Every backing filesystem under the source, plus the dentry through which
@@ -231,6 +237,11 @@ CREATE TABLE subvolumes (
 
 -- A request names a stub by its nodeid (cache::GetSubvolume).
 CREATE INDEX subvolumes_id ON subvolumes (id);
+
+CREATE TRIGGER subvolumes_dropped AFTER DELETE ON subvolumes BEGIN
+  UPDATE cache_state SET subvolume_rows_dropped = subvolume_rows_dropped + 1
+    WHERE id = 1;
+END;
 
 CREATE TRIGGER dentries_unrefused AFTER UPDATE OF state ON dentries
     WHEN OLD.state IN ('refused', 'unknown')

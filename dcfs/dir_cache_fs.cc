@@ -458,7 +458,9 @@ absl::StatusOr<ReplyAttr> DirCacheFS::RequireAttrOrRemoved(InodeId id) {
 absl::Status DirCacheFS::ReplyEntry(FuseRequest &req,
                                     const fuse_entry_param &entry) {
   RET_CHECK_NE(entry.ino, 0u);
-  absl::Cleanup settle = [&] { SettlePin(static_cast<InodeId>(entry.ino)); };
+  absl::Cleanup settle = [&] {
+    SettlePlaceholder(static_cast<InodeId>(entry.ino));
+  };
   // Each entry's own timeout: --entry_timeout_sec, but a placeholder's 0
   // (StubEntry).
   RETURN_IF_ERROR(req.ReplyEntry(entry.ino, entry.generation, entry.attr,
@@ -770,9 +772,46 @@ absl::StatusOr<struct statx> DirCacheFS::PinnedRootStat(
   return pinned.stx;
 }
 
-void DirCacheFS::SettlePin(InodeId id) {
+void DirCacheFS::SweepPins() {
+  if (pins_.empty()) return;
+  // One point read: no row went since the last sweep, so no pin lost its.
+  absl::StatusOr<int64_t> dropped = GetSubvolumeRowsDropped(ctx_);
+  if (!dropped.ok()) {
+    LOG(WARNING) << "could not read the dropped subvolume rows to sweep the "
+                    "pins, which stay: "
+                 << dropped.status();
+    return;
+  }
+  if (*dropped == rows_dropped_at_sweep_) return;
+  bool all_checked = true;
+  for (auto pin = pins_.begin(); pin != pins_.end();) {
+    InodeId id = pin->first;
+    if (absl::StatusOr<SubvolumeRow> row = GetSubvolume(ctx_, id);
+        row.ok() || !absl::IsNotFound(row.status())) {
+      all_checked = all_checked && row.ok();  // unreadable: ask again
+      ++pin;
+      continue;
+    }
+    absl::StatusOr<bool> gone = backing::PinGone(ctx_, pin->second.handle);
+    if (!gone.ok()) {
+      LOG(WARNING) << "could not check the pin of subvolume nodeid "
+                   << static_cast<uint64_t>(id)
+                   << " with no row: " << gone.status();
+    }
+    // A live subvolume's pin without a row stays, and is asked about again
+    // at the next sweep: the subvolume may be deleted meanwhile.
+    if (gone.value_or(false)) {
+      pins_.erase(pin++);
+    } else {
+      all_checked = false;
+      ++pin;
+    }
+  }
+  if (all_checked) rows_dropped_at_sweep_ = *dropped;
+}
+
+void DirCacheFS::SettlePlaceholder(InodeId id) {
   if (lookups_.contains(id)) return;
-  pins_.erase(id);
   placeholders_.erase(id);
 }
 
@@ -1100,6 +1139,7 @@ void DirCacheFS::MaybeSyncNow() {
   const absl::Time now = ctx_.clock->TimeNow();
   if (now - last_sync_ < opts_.sync_interval) return;
   last_sync_ = now;
+  SweepPins();
   // With nothing dirty no backing syscall is made: the disks may be spun
   // down.
   absl::Status synced =
@@ -1232,9 +1272,9 @@ absl::Status DirCacheFS::Getattr(FuseRequest &req, fuse_ino_t ino,
     ASSIGN_OR_RETURN(struct stat st, StatOf(reply));
     return req.ReplyAttr(st, ReplyTimeoutFor(id, reply));
   }
-  // A stub's pin taken for a nodeid the kernel holds no counted lookup of
-  // goes again.
-  absl::Cleanup settle = [&] { SettlePin(static_cast<InodeId>(ino)); };
+  // A placeholder made for a nodeid the kernel holds no counted lookup of
+  // goes again (a pin stays).
+  absl::Cleanup settle = [&] { SettlePlaceholder(static_cast<InodeId>(ino)); };
   // An interruption point before the refresh, if one is needed
   // (formal/dcfs.tla's Interrupt at GA_stat).
   ASSIGN_OR_RETURN(fuse_entry_param entry,
@@ -1670,7 +1710,6 @@ void DirCacheFS::Forget(FuseRequest &req, fuse_ino_t ino, uint64_t nlookup) {
   // See design.md "mmap after close" (held-fd workaround).
   if (DropLookups(lookups_, id, nlookup)) {
     removed_.erase(id);
-    pins_.erase(id);
     placeholders_.erase(id);
     const InodeId ids[] = {id};
     ReconcileWritten(ids);
@@ -1692,7 +1731,6 @@ void DirCacheFS::ForgetMulti(FuseRequest &req,
     InodeId id = static_cast<InodeId>(forget.ino);
     if (DropLookups(lookups_, id, forget.nlookup)) {
       removed_.erase(id);
-      pins_.erase(id);
       placeholders_.erase(id);
       dropped.push_back(id);
       if (written_.Contains(id)) forgotten.push_back(id);
@@ -3168,10 +3206,10 @@ absl::Status DirCacheFS::Readdirplus(FuseRequest &req, fuse_ino_t ino,
   if (off == 0) StampAtime(dir);
 
   std::vector<FuseDirEntryPlus> entries;
-  // The pins of stubs listed in a reply that did not reach the kernel go.
+  // The placeholders listed in a reply that did not reach the kernel go.
   absl::Cleanup settle = [&] {
     for (const FuseDirEntryPlus &e : entries) {
-      SettlePin(static_cast<InodeId>(e.entry.ino));
+      SettlePlaceholder(static_cast<InodeId>(e.entry.ino));
     }
   };
   // Between the failure and the reply: an interrupt after some entries

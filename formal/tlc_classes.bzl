@@ -187,8 +187,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_spinup_sync_without_due_test": "small",  # 3
     "known_bug_subvol_pins_attrs_from_row_test": "small",  # 20
     "known_bug_subvol_pins_no_liveness_check_test": "small",  # 7
-    "known_bug_subvol_pins_no_settle_test": "small",  # 36
-    "known_bug_subvol_pins_pin_kept_after_forget_test": "small",  # 18
+    "known_bug_subvol_pins_no_sweep_test": "small",  # 696
+    "known_bug_subvol_pins_pin_dropped_at_forget_test": "small",  # 18
     "known_bug_subvol_pins_pin_without_row_test": "small",  # 64
     "known_bug_sync_aged_clears_young_test": "small",  # 1,259
     "known_bug_sync_clears_before_return_test": "small",  # 106

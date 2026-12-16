@@ -7206,11 +7206,12 @@ TEST_F(DirCacheFSTest, AStubAnswersItsRootsAttributesNow) {
   EXPECT_EQ(again_entry.attr.mode, root.st_mode);
 }
 
-// One pin per stub the kernel holds, taken by its first entry reply (a
-// LOOKUP, a READDIRPLUS entry) and dropped by its last FORGET or DESTROY;
-// a reply that did not reach the kernel, or a GETATTR of a nodeid it holds
-// no lookup of, leaves none (formal/subvol_pins.tla, PinsOnlyWhileHeld).
-TEST_F(DirCacheFSTest, AStubIsPinnedWhileTheKernelHoldsIt) {
+// One pin per stub dcfs has handed out, taken by its first entry reply (a
+// LOOKUP, a READDIRPLUS entry) and kept until DESTROY, through the kernel's
+// FORGETs (so that a stat after the host evicted the root's inode reads
+// nothing: F1549, formal/subvol_pins.tla, PinsKept); a reply that did not
+// reach the kernel keeps the pin it took, and no stub has more than one.
+TEST_F(DirCacheFSTest, AStubIsPinnedUntilDcfsStops) {
   ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mp"), 0755), IsOk());
   Start();
   FakeSubvolume("mp");
@@ -7226,21 +7227,171 @@ TEST_F(DirCacheFSTest, AStubIsPinnedWhileTheKernelHoldsIt) {
   Forget(stub, 1);
   EXPECT_EQ(OpenFdCount(), base + 1) << "after a FORGET that is not the last";
   Forget(stub, 1);
-  EXPECT_EQ(OpenFdCount(), base) << "after the last FORGET";
+  EXPECT_EQ(OpenFdCount(), base + 1) << "after the last FORGET";
 
+  ASSERT_EQ(Lookup(kRootInode, "mp").first.error, 0);
+  EXPECT_EQ(OpenFdCount(), base + 1) << "a LOOKUP after it reuses the pin";
+  Forget(stub, 1);
   EXPECT_EQ(Getattr(stub).first.error, 0);
-  EXPECT_EQ(OpenFdCount(), base) << "after a GETATTR of a stub not held";
+  EXPECT_EQ(OpenFdCount(), base + 1) << "after a GETATTR of a stub not held";
   fail_next_reply_ = ENOENT;
   Lookup(kRootInode, "mp");
-  EXPECT_EQ(OpenFdCount(), base) << "after a LOOKUP reply that failed";
+  EXPECT_EQ(OpenFdCount(), base + 1) << "after a LOOKUP reply that failed";
   fail_next_reply_ = ENOENT;
   ASSERT_THAT(List(kRootInode, true), IsOkAndHolds(Contains("mp")));
-  EXPECT_EQ(OpenFdCount(), base) << "after a READDIRPLUS reply that failed";
+  EXPECT_EQ(OpenFdCount(), base + 1) << "after a READDIRPLUS reply that failed";
 
   ASSERT_THAT(List(kRootInode, true), IsOkAndHolds(Contains("mp")));
   EXPECT_EQ(OpenFdCount(), base + 1) << "a READDIRPLUS entry";
   EXPECT_EQ(Send(FUSE_DESTROY, 0, "").error, 0);
   EXPECT_EQ(OpenFdCount(), base) << "after DESTROY";
+}
+
+// A stub whose row went after the kernel forgot its nodeid (a relisting, or
+// the cascade of its parent's inode row) is named by no request any more:
+// the next sync point's sweep checks its pin live and lets go of a deleted
+// subvolume's, so that its space is freed and the descriptors do not grow
+// (formal/subvol_pins.tla, Sweep; DeadUnlistedPinDropped). A live
+// subvolume's pin stays: its row, made again, has the same nodeid.
+TEST_F(ClockTest, ASweepDropsTheUnlistedPinOfADeletedSubvolume) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+  FakeSubvolume("d/mp");
+  int base = OpenFdCount();
+  auto [lookup, entry] = Lookup(d, "mp");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId stub = static_cast<InodeId>(entry.nodeid);
+  ASSERT_EQ(OpenFdCount(), base + 1);
+  Forget(stub, 1);
+  ASSERT_THAT(DeleteInode(ctx_, d), IsOk());
+  ASSERT_TRUE(absl::IsNotFound(GetSubvolume(ctx_, stub).status()))
+      << "its row went with its parent's";
+
+  clock_.AdvanceTime(options_.sync_interval);
+  Tick();
+  EXPECT_EQ(OpenFdCount(), base + 1) << "a live subvolume's pin stays";
+
+  OpenByHandleFailures() = {ESTALE};
+  clock_.AdvanceTime(options_.sync_interval);
+  Tick();
+  EXPECT_EQ(OpenFdCount(), base) << "a deleted one's goes";
+}
+
+// The sweep's other cases, over the same stub whose row went with its
+// parent's.
+class SweepTest : public ClockTest {
+ protected:
+  // A pinned stub the kernel forgot, whose row went; `base_` is the fd count
+  // without its pin.
+  void PinAStubAndLoseItsRow(bool count_the_drop = true) {
+    ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d"), 0755), IsOk());
+    ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d/mp"), 0755), IsOk());
+    Start();
+    ASSERT_OK_AND_ASSIGN(InodeId d, Id("d"));
+    FakeSubvolume("d/mp");
+    base_ = OpenFdCount();
+    auto [lookup, entry] = Lookup(d, "mp");
+    ASSERT_EQ(lookup.error, 0);
+    stub_ = static_cast<InodeId>(entry.nodeid);
+    Forget(stub_, 1);
+    if (!count_the_drop) {
+      ASSERT_THAT(db_.Exec("DROP TRIGGER subvolumes_dropped"), IsOk());
+    }
+    ASSERT_THAT(DeleteInode(ctx_, d), IsOk());
+  }
+
+  int base_ = 0;
+  InodeId stub_ = 0;
+};
+
+// The sweep looks at the pins only once a row was dropped since the last
+// sweep (cache_state.subvolume_rows_dropped, a trigger's count). Here the
+// trigger is dropped, so that a row goes with the count unmoved: the sweep
+// makes no per-pin lookup, so the pin of the row-less stub is not reopened
+// (a failing reopen stays unused) and stays.
+TEST_F(SweepTest, ASweepWithNoRowDroppedLooksAtNoPin) {
+  ASSERT_NO_FATAL_FAILURE(PinAStubAndLoseItsRow(/*count_the_drop=*/false));
+  ASSERT_TRUE(absl::IsNotFound(GetSubvolume(ctx_, stub_).status()));
+  OpenByHandleFailures() = {EIO};
+  AllLogCapture log;
+  clock_.AdvanceTime(options_.sync_interval);
+  Tick();
+  EXPECT_EQ(OpenFdCount(), base_ + 1);
+  EXPECT_THAT(OpenByHandleFailures(), ::testing::SizeIs(1))
+      << "no pin was reopened";
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "could not check the pin"),
+            0)
+      << log.Dump();
+  OpenByHandleFailures().clear();
+}
+
+// A sweep that settled every pin records the counter it saw: a row that goes
+// afterwards without moving it (the trigger is dropped here) is not looked
+// for, so the pin of the second stub is not reopened and stays.
+TEST_F(SweepTest, ASettledSweepRecordsTheCounter) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d2"), 0755), IsOk());
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("d2/mp2"), 0755), IsOk());
+  FakeSubvolume("d2/mp2");
+  ASSERT_NO_FATAL_FAILURE(PinAStubAndLoseItsRow());
+  ASSERT_OK_AND_ASSIGN(InodeId d2, Id("d2"));
+  auto [lookup, entry] = Lookup(d2, "mp2");
+  ASSERT_EQ(lookup.error, 0);
+  Forget(static_cast<InodeId>(entry.nodeid), 1);
+  ASSERT_EQ(OpenFdCount(), base_ + 2);
+
+  // The first sweep: the first stub's row is gone and it is deleted.
+  OpenByHandleFailures() = {ESTALE};
+  clock_.AdvanceTime(options_.sync_interval);
+  Tick();
+  ASSERT_EQ(OpenFdCount(), base_ + 1) << "the deleted subvolume's pin went";
+  ASSERT_THAT(OpenByHandleFailures(), ::testing::IsEmpty());
+
+  // The second stub's row goes, uncounted: the next sweep does not look.
+  ASSERT_THAT(db_.Exec("DROP TRIGGER subvolumes_dropped"), IsOk());
+  ASSERT_THAT(DeleteInode(ctx_, d2), IsOk());
+  OpenByHandleFailures() = {EIO};
+  clock_.AdvanceTime(options_.sync_interval);
+  Tick();
+  EXPECT_EQ(OpenFdCount(), base_ + 1);
+  EXPECT_THAT(OpenByHandleFailures(), ::testing::SizeIs(1))
+      << "no pin was reopened";
+  OpenByHandleFailures().clear();
+}
+
+// A row dropped for another subvolume makes the sweep look at the pins: the
+// one whose row is gone is checked (deleted: dropped), the one whose row is
+// listed stays unchecked and held.
+TEST_F(SweepTest, ADroppedRowOfAnotherSubvolumeMakesTheSweepLook) {
+  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("live"), 0755), IsOk());
+  FakeSubvolume("live");
+  ASSERT_NO_FATAL_FAILURE(PinAStubAndLoseItsRow());
+  // The pin of "live", whose row stays.
+  ASSERT_EQ(Lookup(kRootInode, "live").first.error, 0);
+  ASSERT_EQ(OpenFdCount(), base_ + 2);
+  OpenByHandleFailures() = {ESTALE};
+  clock_.AdvanceTime(options_.sync_interval);
+  Tick();
+  EXPECT_EQ(OpenFdCount(), base_ + 1)
+      << "the deleted subvolume's pin went, the listed one's stayed";
+  EXPECT_THAT(OpenByHandleFailures(), ::testing::IsEmpty())
+      << "one pin was reopened: the one with no row";
+}
+
+// A pin whose reopen fails other than with ESTALE says nothing of its
+// subvolume: it stays, and the failure is logged.
+TEST_F(SweepTest, ASweepKeepsAPinItCannotCheck) {
+  ASSERT_NO_FATAL_FAILURE(PinAStubAndLoseItsRow());
+  ASSERT_TRUE(absl::IsNotFound(GetSubvolume(ctx_, stub_).status()));
+  OpenByHandleFailures() = {EIO};
+  AllLogCapture log;
+  clock_.AdvanceTime(options_.sync_interval);
+  Tick();
+  EXPECT_EQ(OpenFdCount(), base_ + 1) << "the pin stays";
+  EXPECT_EQ(log.Count(absl::LogSeverity::kWarning, "could not check the pin"),
+            1)
+      << log.Dump();
 }
 
 // A stub not pinned yet whose name no longer holds its subvolume (gone,
@@ -7289,7 +7440,7 @@ TEST_F(DirCacheFSTest, AStubWhoseNameNoLongerHoldsItIsStale) {
   ASSERT_EQ(file.error, 0);
   EXPECT_TRUE(S_ISREG(file_entry.attr.mode));
 
-  EXPECT_EQ(OpenFdCount(), base);
+  EXPECT_EQ(OpenFdCount(), base + 1) << "the pin of the new subvolume";
   EXPECT_EQ(
       log.Count(absl::LogSeverity::kWarning, "no longer holds its subvolume"),
       3)
@@ -7455,6 +7606,78 @@ TEST_F(DirCacheFSTest, APlaceholderIsMadeAtEachLookupAndKeptBetween) {
   Forget(p, 2);
   ASSERT_EQ(SetAtime(kRootInode, first_atime).error, 0);
   EXPECT_EQ(Getattr(p).second.atime, uint64_t{kFirstAtime});
+}
+
+// A placeholder instance made for a reply that never counted a lookup (a
+// LOOKUP or READDIRPLUS reply the kernel no longer waited for, a GETATTR of
+// a nodeid it holds no lookup of) is dropped again (SettlePlaceholder): the
+// next GETATTR makes a new one, from the parent's atime then, where a kept
+// instance would answer the old atime for as long as dcfs runs, as btrfs
+// makes a placeholder anew at each instantiation.
+class UnheldPlaceholderTest : public DirCacheFSTest {
+ protected:
+  // chosen: atimes no clock gives now.
+  static constexpr int64_t kFirstAtime = 1000000000;
+  static constexpr int64_t kSecondAtime = 1100000000;
+
+  // The placeholder `p`, its nodeid known and no lookup of it held, and the
+  // root's atime the first one.
+  InodeId StartWithAnUnheldPlaceholder() {
+    EXPECT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("p"), 0755), IsOk());
+    Start();
+    FakePlaceholder("p");
+    EXPECT_EQ(SetAtime(kRootInode, absl::FromUnixSeconds(kFirstAtime)).error,
+              0);
+    auto [lookup, entry] = Lookup(kRootInode, "p");
+    EXPECT_EQ(lookup.error, 0);
+    InodeId p = static_cast<InodeId>(entry.nodeid);
+    Forget(p, 1);
+    return p;
+  }
+
+  // After the instance made, the root's atime moves: a GETATTR then answers
+  // the new atime if no instance was kept.
+  void ExpectNoInstanceKept(InodeId p) {
+    ASSERT_EQ(SetAtime(kRootInode, absl::FromUnixSeconds(kSecondAtime)).error,
+              0);
+    EXPECT_EQ(Getattr(p).second.atime, uint64_t{kSecondAtime});
+  }
+};
+
+// A LOOKUP of its own name makes the instance only once its reply reached
+// the kernel (Lookup); a LOOKUP of "." of its nodeid, the decode of a handle,
+// makes it before.
+TEST_F(UnheldPlaceholderTest, ALookupReplyThatFailedKeepsNoInstance) {
+  InodeId p = StartWithAnUnheldPlaceholder();
+  fail_next_reply_ = ENOENT;
+  Lookup(p, ".");
+  ExpectNoInstanceKept(p);
+}
+
+// A LOOKUP of a held placeholder's name whose reply fails leaves the held
+// instance: the new one replaces it only once its reply reached the kernel
+// (Lookup's insert_or_assign), as btrfs keeps a held one.
+TEST_F(UnheldPlaceholderTest, ALostLookupReplyKeepsTheHeldInstance) {
+  InodeId p = StartWithAnUnheldPlaceholder();
+  ASSERT_EQ(Lookup(kRootInode, "p").first.error, 0);  // held again
+  ASSERT_EQ(SetAtime(kRootInode, absl::FromUnixSeconds(kSecondAtime)).error, 0);
+  fail_next_reply_ = ENOENT;
+  Lookup(kRootInode, "p");
+  EXPECT_EQ(Getattr(p).second.atime, uint64_t{kFirstAtime})
+      << "the held instance";
+}
+
+TEST_F(UnheldPlaceholderTest, AReaddirplusReplyThatFailedKeepsNoInstance) {
+  InodeId p = StartWithAnUnheldPlaceholder();
+  fail_next_reply_ = ENOENT;
+  ASSERT_THAT(List(kRootInode, true), IsOkAndHolds(Contains("p")));
+  ExpectNoInstanceKept(p);
+}
+
+TEST_F(UnheldPlaceholderTest, AGetattrOfAnUnheldNodeidKeepsNoInstance) {
+  InodeId p = StartWithAnUnheldPlaceholder();
+  ASSERT_EQ(Getattr(p).first.error, 0);
+  ExpectNoInstanceKept(p);
 }
 
 // A LOOKUP of a held placeholder's name that fails (here its parent's
