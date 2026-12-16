@@ -937,9 +937,16 @@ class RepoShapeSelfCheckTest(unittest.TestCase):
 
     def test_missing_readme_is_reported(self):
         os.remove(os.path.join(self.root, "third_party/pin/README.md"))
-        problems = repo_shape.third_party_readmes(self.root)
+        problems = repo_shape.third_party_readmes(
+            self.root, tracked=["third_party/pin/BUILD.bazel"])
         self.assertEqual(1, len(problems), problems)
         self.assertIn("third_party/pin/", problems[0])
+
+    def test_a_directory_git_does_not_track_needs_no_readme(self):
+        # What a deleted package leaves in an old checkout: an ignored cache.
+        write(self.root, "third_party/gone/__pycache__/x.pyc", "")
+        self.assertEqual([], repo_shape.third_party_readmes(
+            self.root, tracked=["third_party/pin/README.md"]))
 
     def test_long_status_macro_is_reported_and_comments_are_not(self):
         write(self.root, "bench/new.cc",
@@ -4822,8 +4829,8 @@ MUTATIONS = {
                      "region two becomes re-lockable in the DUP and OPEN "
                      "cases); flock03 (a forked child).\n"),
     ),
-    "third_party_readmes": lambda root: os.makedirs(
-        os.path.join(root, "third_party", "bare")),
+    "third_party_readmes": lambda root: write(
+        root, "third_party/bare/BUILD.bazel"),
     "guest_scripts_used": lambda root: write(
         root, "test/qemu/guest/orphan.sh"),
     "guest_sleeps": lambda root: write(

@@ -4,7 +4,8 @@
 Each function takes the root of a source tree and returns a list of problems
 (empty: the rule holds):
 
-- third_party_readmes: every third_party/<name>/ directory has a README.md;
+- third_party_readmes: every third_party/<name>/ directory git tracks a file
+  in has a README.md;
 - guest_scripts_used: every test/qemu/guest/*.sh is used by a test in
   test/qemu/BUILD.bazel, unless it is `lib.sh`, `pjdfstest_lib.sh`,
   `init`, `systemd_install.sh` or `systemd_run.sh` (the last two are run
@@ -259,12 +260,15 @@ def guest_scripts(root):
     return sorted(n for n in os.listdir(guest) if n.endswith(".sh"))
 
 
-def third_party_readmes(root):
+def third_party_readmes(root, tracked=None):
+    """A directory of third_party/ counts if git tracks a file in it: an
+    ignored leftover (a __pycache__ of a deleted package) is not a pin."""
     problems = []
     base = os.path.join(root, "third_party")
-    for name in sorted(os.listdir(base)):
-        if (os.path.isdir(os.path.join(base, name)) and
-                not os.path.isfile(os.path.join(base, name, "README.md"))):
+    names = {path.split("/")[1] for path in tracked_files(root, tracked)
+             if path.startswith("third_party/") and path.count("/") >= 2}
+    for name in sorted(names):
+        if not os.path.isfile(os.path.join(base, name, "README.md")):
             problems.append(problem(
                 "third_party/%s/" % name,
                 "has no README.md (a pin's README says what it is and how "
