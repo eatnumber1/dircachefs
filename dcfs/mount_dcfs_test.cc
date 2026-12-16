@@ -12,6 +12,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/flags/flag.h"
@@ -19,6 +20,7 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "dcfs/status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -127,10 +129,10 @@ TEST(SplitHelperOptionsTest, PrefixedOptionsGoToDcfsTheRestStayNative) {
                                  Field(&HelperOptions::foreground, true))));
 }
 
-TEST(SplitHelperOptionsTest, RoIsTheUnderlyingMountsAndDcfsRoIsDcfs) {
+TEST(SplitHelperOptionsTest, RemountRoAndDcfsRoBothSetReadOnly) {
   EXPECT_THAT(SplitHelperOptions(Strings{"remount", "ro"}),
               IsOkAndHolds(AllOf(
-                  Field(&HelperOptions::read_only, false),
+                  Field(&HelperOptions::read_only, true),
                   Field(&HelperOptions::native_options, ElementsAre("ro")))));
   EXPECT_THAT(
       SplitHelperOptions(Strings{"remount", "dcfs.ro"}),
@@ -265,14 +267,58 @@ TEST(SplitHelperOptionsTest, BindStillRefusesOthersByName) {
                              Not(HasSubstr("rw")))));
 }
 
-// libmount merges fstab's options into a remount, so a native ro there is
-// what the line always had, not a request: ignored (main.cc logs a warning
-// naming UnhonoredNativeOptions).
+// libmount merges fstab's options into a remount, so a native option there
+// is what the line always had, not a request: ignored (main.cc logs a
+// warning naming UnhonoredNativeOptions).
 TEST(SplitHelperOptionsTest, RemountAcceptsNativeOptions) {
   absl::StatusOr<HelperOptions> options =
-      SplitHelperOptions(Strings{"remount", "ro", "noatime", "nofail"});
+      SplitHelperOptions(Strings{"remount", "vers=4.2", "noatime", "nofail"});
   ASSERT_THAT(options, absl_testing::IsOk());
-  EXPECT_THAT(UnhonoredNativeOptions(*options), ElementsAre("ro", "noatime"));
+  EXPECT_THAT(UnhonoredNativeOptions(*options),
+              ElementsAre("vers=4.2", "noatime"));
+}
+
+// util-linux 2.41 puts `ro` in a remount's option string: the kernel parses it
+// as the VFS read-only flag (vfs_parse_sb_flag, fs/fs_context.c, v6.18), not
+// as an option of the underlying mount, so it is not reported as one;
+// `noatime` still is.
+TEST(SplitHelperOptionsTest, RemountDoesNotCountVfsReadOnlyAsNative) {
+  absl::StatusOr<HelperOptions> only_ro =
+      SplitHelperOptions(Strings{"remount", "ro", "nofail"});
+  ASSERT_THAT(only_ro, absl_testing::IsOk());
+  EXPECT_THAT(UnhonoredNativeOptions(*only_ro), IsEmpty());
+  absl::StatusOr<HelperOptions> with_noatime =
+      SplitHelperOptions(Strings{"remount", "ro", "noatime"});
+  ASSERT_THAT(with_noatime, absl_testing::IsOk());
+  EXPECT_THAT(UnhonoredNativeOptions(*with_noatime), ElementsAre("noatime"));
+}
+
+// A first mount's dcfs.ro is not undone by a rw after it: only a remount
+// applies the order.
+TEST(SplitHelperOptionsTest, FirstMountKeepsDcfsRoWhateverRwFollows) {
+  EXPECT_THAT(SplitHelperOptions(Strings{"dcfs.ro", "rw"}),
+              IsOkAndHolds(Field(&HelperOptions::read_only, true)));
+}
+
+// A remount's plain ro and rw are the VFS read-only flag, as dcfs.ro is
+// (both reach mount(2) as MS_RDONLY): the last of them wins, as the kernel
+// applies them in order (vfs_parse_sb_flag sets or clears SB_RDONLY).
+TEST(SplitHelperOptionsTest, RemountRoAndRwSetReadOnlyLastWins) {
+  std::pair<Strings, bool> cases[] = {
+      {{"remount", "ro"}, true},
+      {{"remount", "ro", "noatime"}, true},
+      {{"remount", "rw"}, false},
+      {{"remount", "ro", "rw"}, false},
+      {{"remount", "rw", "ro"}, true},
+      {{"remount", "dcfs.ro", "rw"}, false},
+      {{"remount", "rw", "dcfs.ro"}, true},
+      {{"remount", "ro", "dcfs.ro=false"}, false},
+  };
+  for (const auto &[options, read_only] : cases) {
+    EXPECT_THAT(SplitHelperOptions(options),
+                IsOkAndHolds(Field(&HelperOptions::read_only, read_only)))
+        << absl::StrJoin(options, ",");
+  }
 }
 
 TEST(SplitHelperOptionsTest, RemountIsRecognizedAndNotPassedOn) {

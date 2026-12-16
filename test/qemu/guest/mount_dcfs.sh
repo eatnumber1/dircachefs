@@ -460,14 +460,15 @@ if [ "$WRC" -eq 0 ]; then
 else
 	fail bind-accepts-libmount-options "rc=$WRC out=$(cat "$OUT")"
 fi
-# A remount cannot change the underlying mount: a native ro that libmount
-# merged in from fstab is ignored, with a warning naming it, and the dcfs
-# mount stays as it was.
-wrapper -o remount,ro,noatime,nofail "$SRC" "$MNT"
-if [ "$WRC" -eq 0 ] && grep -q 'ro, noatime' "$OUT" && touch "$MNT/after_remount_ro" 2>/dev/null; then
-	pass remount-ignores-native-options
-else
-	fail remount-ignores-native-options "rc=$WRC out=$(cat "$OUT")"
+# A remount cannot change the underlying mount: a native option that libmount
+# merged in from fstab is ignored, with a warning naming it. ro is the VFS
+# flag, as for mount(8) on any filesystem: the dcfs mount goes read-only, and
+# rw makes it writable again.
+ok=; wrapper -o remount,ro,noatime,nofail "$SRC" "$MNT"; first=$WRC
+grep -q "s noatime" "$OUT" && touch "$MNT/x" 2>&1 | grep -q Read-only && ok=1
+wrapper -o remount,rw "$SRC" "$MNT"
+if [ "$first$WRC$ok" = 001 ] && touch "$MNT/rw"; then pass remount-ro-then-rw
+else fail remount-ro-then-rw "rc=$first,$WRC ok=$ok out=$(cat "$OUT")"
 fi
 [ -n "$DPID" ] && unmount_check remount-native-umount "$MNT"
 

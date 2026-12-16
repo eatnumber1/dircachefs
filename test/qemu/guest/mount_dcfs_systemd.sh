@@ -502,11 +502,19 @@ EOF
 		fail fstab-bind-nested-served "type=$1 source=$2 $(ls -l /data/sub 2>&1)"
 	fi
 	touch /data/sub/x 2>"$OUT"
-	if grep -q 'Read-only file system' "$OUT"; then
-		pass fstab-bind-dcfs-ro
-	else
-		fail fstab-bind-dcfs-ro "touch said: $(cat "$OUT")"
-	fi
+	grep -q 'Read-only file system' "$OUT"
+	verdict $? fstab-bind-dcfs-ro "touch said: $(cat "$OUT")"
+	# remount through mount(8) over an fstab dcfs.ro: libmount merges the line
+	# after the user's options, so the helper's last dcfs.ro is the fstab's.
+	LIBMOUNT_DEBUG=all mnt -o remount,rw /data/sub
+	grep -h 'argv\[4\]' "$OUT" | cut -c1-150 >/tmp/rw.argv
+	touch /data/sub/x2 2>/dev/null; rw_wrote=$?
+	LIBMOUNT_DEBUG=all mnt -o remount,dcfs.ro=false /data/sub
+	grep -h 'argv\[4\]' "$OUT" | cut -c1-150 >>/tmp/rw.argv
+	touch /data/sub/x3 2>/dev/null; false_wrote=$?
+	[ "$rw_wrote$false_wrote" = 10 ]
+	verdict $? remount-fstab-dcfs-ro-beats-rw "$(cat /tmp/rw.argv)"
+	mnt -o remount,dcfs.ro /data/sub
 	set -- $(fs_of /mnt/live)
 	if [ "$1" = fuse.dcfs ] && [ "$2" = "$SRC" ] && [ "$(cat /mnt/live/live.txt 2>&1)" = live ]; then
 		pass fstab-bind-served
@@ -527,11 +535,8 @@ EOF
 	fi
 	n=$(daemons | wc -l)
 	dbs=$(ls "$CACHE"/data.db "$CACHE"/sub.db "$CACHE"/live.db "$CACHE"/xfs.db "$CACHE"/btrfs.db "$CACHE"/missing.db 2>/dev/null | wc -l)
-	if [ "$n" -eq 6 ] && [ "$dbs" -eq 6 ]; then
-		pass fstab-one-instance-each
-	else
-		fail fstab-one-instance-each "$n daemons, $dbs cache databases: $(daemons)"
-	fi
+	[ "$n" -eq 6 ] && [ "$dbs" -eq 6 ]
+	verdict $? fstab-one-instance-each "$n daemons, $dbs cache databases: $(daemons)"
 	umount /data/sub /mnt/live /mnt/xfs /mnt/btrfs /mnt/missing /data 2>"$OUT"
 	urc=$?
 	if [ "$urc" -eq 0 ] && [ -z "$(daemons)" ] && [ "$(findmnt -rn -t fuse.dcfs | wc -l)" -eq 0 ]; then
@@ -715,11 +720,8 @@ EOF
 	else
 		fail systemd-stop-child-leaves-parent "$(systemctl is-active data-sub.mount data.mount)"
 	fi
-	if grep -q '^umount.fuse.dcfs /data/sub' /tmp/helper.log; then
-		pass systemd-stop-runs-umount-fuse-dcfs
-	else
-		fail systemd-stop-runs-umount-fuse-dcfs "helper log: $(cat /tmp/helper.log)"
-	fi
+	grep -q '^umount.fuse.dcfs /data/sub' /tmp/helper.log
+	verdict $? systemd-stop-runs-umount-fuse-dcfs "helper log: $(cat /tmp/helper.log)"
 	restore_helpers
 	systemctl start data-sub.mount
 	both_up=0

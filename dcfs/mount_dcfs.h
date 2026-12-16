@@ -126,7 +126,9 @@ absl::StatusOr<HelperArgs> ParseHelperArgs(std::span<const std::string> args);
 // underlying mount, verbatim, in order.
 struct HelperOptions {
   std::vector<std::string> native_options;
-  bool read_only = false;   // dcfs.ro: the dcfs mount, not the backing one
+  // dcfs.ro, or in a remount the last of ro and rw: the dcfs mount, not the
+  // backing one.
+  bool read_only = false;
   bool foreground = false;  // dcfs.foreground
   bool remount = false;     // the remount option: only the dcfs mount changes
   // dcfs.cache_db (step 15.3 derives a default from the instance identity).
@@ -148,7 +150,8 @@ absl::StatusOr<HelperOptions> SplitHelperOptions(
 
 // The native options of a mount that dcfs does not honor (all but what
 // libmount adds to a helper's options or fstab says for mount(8) itself:
-// rw, defaults, nofail, _netdev, noauto, auto, the user options, x-*).
+// rw, defaults, nofail, _netdev, noauto, auto, the user options, x-*, and in
+// a remount ro, which is the VFS read-only flag there, applied as dcfs.ro).
 std::vector<std::string> UnhonoredNativeOptions(const HelperOptions &options);
 
 // The payload that marks a status as a usage mistake or a refusal to run

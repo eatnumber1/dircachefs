@@ -252,6 +252,9 @@ absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
     std::span<const std::string> options) {
   HelperOptions split;
   std::optional<std::string_view> bare_allow_other;
+  // The read-only flag after the last of ro, rw and dcfs.ro, in order: what a
+  // remount applies.
+  std::optional<bool> ordered_read_only;
   for (const std::string &option : options) {
     if (option.empty()) continue;
     if (option == "remount") {
@@ -265,6 +268,12 @@ absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
       continue;
     }
     if (!absl::StartsWith(option, kDcfsPrefix)) {
+      // ro and rw are the VFS read-only flag, which dcfs.ro also sets: the
+      // kernel applies them in order, so the last one wins
+      // (vfs_parse_sb_flag, fs/fs_context.c, Linux v6.18). Only a remount
+      // acts on it (a first mount keeps dcfs.ro whatever rw follows); a bind
+      // mount refuses ro as a native option below.
+      if (option == "ro" || option == "rw") ordered_read_only = option == "ro";
       split.native_options.push_back(option);
       continue;
     }
@@ -277,6 +286,7 @@ absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
     }
     if (name == "ro") {
       ASSIGN_OR_RETURN(split.read_only, ParseBoolOption(option, value));
+      ordered_read_only = split.read_only;
     } else if (name == "foreground") {
       ASSIGN_OR_RETURN(split.foreground, ParseBoolOption(option, value));
     } else if (name == "cache_db") {
@@ -308,6 +318,9 @@ absl::StatusOr<HelperOptions> SplitHelperOptionsImpl(
       if (!value.has_value()) return BadOption(option, "needs a value");
       split.flags.emplace_back(std::string(name), std::string(*value));
     }
+  }
+  if (split.remount && ordered_read_only.has_value()) {
+    split.read_only = *ordered_read_only;
   }
   if (bare_allow_other.has_value() && !split.remount) {
     return AllowOtherRefused(*bare_allow_other);
@@ -349,6 +362,9 @@ std::vector<std::string> UnhonoredNativeOptions(const HelperOptions &options) {
     if (absl::StartsWith(option, "x-") || absl::c_contains(kMountOwn, option)) {
       continue;
     }
+    // In a remount `ro` is the VFS read-only flag, which dcfs applies
+    // (read_only), not an option of the underlying mount.
+    if (options.remount && option == "ro") continue;
     unhonored.push_back(option);
   }
   return unhonored;

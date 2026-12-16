@@ -317,19 +317,26 @@ file for reading or writing does spin the disk up.
 
 ### Remounting
 
-`mount -o remount,dcfs.ro /data` makes the dcfs mount read-only, and a
-remount without `dcfs.ro` makes it read-write again. That is all a remount
-does: it never reaches the underlying filesystem and it does not restart or
-reconfigure the daemon, so it keeps the mount's `nosuid`, `nodev`, `noexec`,
-`noatime` and `nodiratime` as they are and ignores the rest.
+`mount -o remount,ro /data` (or `remount,dcfs.ro`) makes the dcfs mount
+read-only, and `remount,rw` or a remount with neither makes it read-write
+again; of `ro`, `rw` and `dcfs.ro` the last one named wins. Through
+mount(8), which merges the matching fstab line after the options you gave,
+an fstab `dcfs.ro` therefore wins over `remount,rw` (it exits 0 and the mount
+stays read-only): use `remount,dcfs.ro=false` to make it writable. That is
+all a remount does: it never reaches the underlying filesystem and it does not
+restart or reconfigure the daemon, so it keeps the mount's `nosuid`,
+`nodev`, `noexec`, `noatime` and `nodiratime` as they are and ignores the
+rest.
 
-- Native options in a remount (`ro`, `noatime`, `vers=4.2`, ...) are
+- Native options in a remount (`noatime`, `vers=4.2`, ...) are
   ignored with a WARNING that names them (`a remount of dcfs changes only the
-  dcfs mount (dcfs.ro); ignoring the underlying mount's options ro,
-  noatime`), because mount(8) may merge the options of the matching fstab
+  dcfs mount (dcfs.ro); ignoring the underlying mount's options noatime,
+  vers=4.2`), because mount(8) may merge the options of the matching fstab
   line into the ones you gave. What mount(8) itself consumes (`rw`,
   `defaults`, `nofail`, `_netdev`, `noauto`, `auto`, the `user` family and
-  `x-*` options) is not reported.
+  `x-*` options) is not reported, and neither is `ro`, the VFS read-only
+  flag that dcfs applies. The other VFS flags (`sync`, `dirsync`, `lazytime`,
+  `mand` and their negations) are reported, as dcfs does not apply them.
 - The other `dcfs.` options (`dcfs.cache_db`, the
   timeouts) are checked and ignored without a message: to change them,
   unmount and mount again.
@@ -1723,11 +1730,8 @@ recovery protocol, concurrency, and the test strategy.
   cleared, as natively. `O_TMPFILE`, and linking such a file into a name,
   work. File
   locks are handled by the kernel, locally within the mount.
-- **`mount -o remount,ro` does not make a dcfs mount read-only, and
-  `statx(2)` does not report the `chattr` attributes.** A remount changes only
-  the dcfs mount (`dcfs.ro`): the underlying mount's `ro` is ignored, with a
-  warning, so a program that remounts read-only (xfstests' generic/003, 294,
-  306) still writes. `chattr +a +i +d` reaches the backing file, but the
+- **`statx(2)` does not report the `chattr` attributes.** `chattr +a +i +d`
+  reaches the backing file, but the
   attributes (`STATX_ATTR_APPEND`, `_IMMUTABLE`, `_NODUMP`, `_COMPRESSED`) are
   not in `statx(2)`'s answer through dcfs: FUSE has no way to carry them
   (generic/424). A
