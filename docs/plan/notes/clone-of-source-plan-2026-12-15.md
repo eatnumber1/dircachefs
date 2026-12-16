@@ -417,6 +417,24 @@ B10. **All-zero uuid**: F1346 (b)(v), whether `mkfs.btrfs` or
 slice (S2b), because it needs the tools in the guest. Until it runs, the
 all-zero-otransid branch is built only if the model's `ZeroUuid` case is
 kept (F1346, question (1)).
+**Answered (S2b, 2026-12-16):**
+- No kernel writes an all-zero uuid. The kernel draws a random uuid for
+  every new subvolume. Reading a root item draws one only for an item an
+  older kernel wrote; a full-size zero uuid is kept as it is.
+- btrfs-progs from v6.10 rebuilds the uuid tree, which replaces every
+  zero uuid.
+- Before v6.10, two kinds of root item were left with an all-zero uuid:
+  - tree 5, by mkfs.btrfs v3.12 to v4.15 and by btrfs-convert;
+  - btrfs-convert's image subvolume (`ext2_saved`).
+- Only the image subvolume can be below SOURCE, and its otransid is 0,
+  because nothing sets one on a root it did not make. Ruling (1) gives
+  the low 32 bits of otransid, so it gives the fixed value the code
+  already gives an all-zero uuid. No otransid branch is built.
+- Pinned by `kernel_facts_btrfs_subvol_test`'s
+  `AnAllZeroUuidIsReportedAndKeptAsItIs`.
+- Modelled in `formal/ident.tla`: such a subvolume may appear at any
+  time as the first on its tree id (`ZeroFirstOnTree`). One that follows
+  another on its tree id is a limitation, since no writer makes one.
 
 What the design relies on that needs no test: a real tree id is far
 below the bound. As landed (S5a), T at or above 2^62 is refused with
@@ -529,7 +547,7 @@ B1-B9, btrfs vdb).
   - B5 needs a subvolume outside the clone's root on the same disk:
     SOURCE must be a directory, not the btrfs top.
 
-**S2b. All-zero uuid** (F1346 (b)(v)).
+**S2b. All-zero uuid** (F1346 (b)(v)). Landed (46cd41b30): see B10's answer.
 - Prerequisites: none. It may run after S5, since question (1) of F1346
   makes the otransid branch conditional.
 - Size: about 200.
