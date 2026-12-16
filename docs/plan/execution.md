@@ -248,9 +248,11 @@ Phase 18 (EDQUOT; Sonnet), then Phase 19 (soak test; Sonnet). One lane.
 The soak test is run by hand, for hours, and its result recorded in
 `log.md`.
 
-**S13:** every phase done, every tier green, a soak run passed. russ
-runs the final hardware check (21.2) after upgrading the server's kernel
-to at least 6.9; only then is dcfs deployed on the server.
+**S13:** every correctness phase done (russ, 2026-12-16), every tier
+green, a soak run passed. russ runs the final hardware check (21.2) on a
+tested kernel or one between two tested kernels
+(docs/rules/design/test-minimum-kernel.md); only then is dcfs deployed
+on the server.
 
 ## Side track: review fixes (review-fixes.md)
 

@@ -29,9 +29,12 @@ use). Its kernel is upgraded to at least 6.9 before 21.2 (dcfs needs FUSE
 passthrough and `FS_IOC_GETFSUUID`); the same applies to the machine used
 for 21.1.
 
-**Deployment rule (russ):** dcfs goes on the server with precious data
-only after all phases are done, all tests pass (including the slow tier
-and a soak run), and 21.2 passes.
+**Deployment rule (russ; amended 2026-12-16):** dcfs goes on the server
+with precious data only after every correctness phase is done, all tests
+pass (including the slow tier and a soak run), and 21.2 passes. russ,
+2026-12-16: "Drop the \"until every phase is done\" rule. Replace it with
+\"until every correctness phase is done\"". Work that is not a correctness
+issue, such as multi-threading (F1552), waits until after deployment.
 
 ## 21.1 notes for russ's setup (2026-10-10)
 

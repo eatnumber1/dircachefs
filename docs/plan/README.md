@@ -64,8 +64,8 @@ it runs on a stock kernel with pinned tools, the cache permissions are
 fixed, coverage is near 100% under ASan and UBSan, file names are
 handled as bytes, the idle test proves no background disk I/O, and the
 crash, power-loss and failure tests pass. Deployment on a server with
-precious data waits for every phase, including the soak test, and the
-final hardware check (Phase 21.2).
+precious data waits for every correctness phase (russ, 2026-12-16),
+the soak test, and the final hardware check (Phase 21.2).
 
 ## Milestones (russ, 2026-10-17: "Agreed with your milestones")
 
