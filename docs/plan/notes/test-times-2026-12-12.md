@@ -6,69 +6,44 @@ figure out how to speed them up or move them into postsubmit".
 
 ## The measurement
 
-The time of every test in lane 68's `bazel-testlogs` after a whole-tree
-`bazel test --config=remote --keep_going //...` at 5aa6e566e: the `time`
-of each `test.xml`, the largest shard or run of a target. One sample each,
-as the cache served it: a result may come from an emulating executor or
-from this machine with KVM, and the two differ (`destroy_test` is 445 s
-here and took 2562 s emulated on 12-11). Measure again after each
-whole-tree run and replace the table; a row follows a test that stays
-long.
+Measured again on 2026-12-16 at 762d3af41: a whole-tree
+`bazel test --config=remote --keep_going --test_summary=short //...` right
+after the gate passed that tree, so every result came from the cache and
+the summary line of each test gives the time of the run that made it (a
+sharded target: its longest shard). One sample each; a result may come
+from an emulating executor or from this machine with KVM, and the two
+differ. Measure again after each whole-tree run and replace the table; a
+row follows a test that stays long.
 
-| | |
-|---|---|
-| Tests with a time | 1517 |
-| Sum of their times | 44,344 s (12.3 hours, one after another) |
-| Over 15 minutes | 2 |
-| Over 5 minutes | 33 |
-| Over 1 minute | 167 |
+| | 2026-12-12 (5aa6e566e) | 2026-12-16 (762d3af41) |
+|---|---|---|
+| Tests with a time | 1517 | 1710 |
+| Sum of their times | 44,344 s (12.3 hours) | 37,387 s (10.4 hours) |
+| Over 15 minutes | 2 | 0 |
+| Over 5 minutes | 33 | 6 |
+| Over 3 minutes | | 43 |
+| Over 1 minute | 167 | 207 |
 
 A change under `dcfs/` reruns nearly every guest test. The executors run
 them side by side, so such a landing cannot take less than its longest
-test: 27 minutes today.
+test: 27 minutes on 12-12, about 10 minutes on 12-16.
 
-## The tests over 5 minutes
+## The tests over 5 minutes (2026-12-16)
 
-| Seconds | Test |
-|---|---|
-| 1612 | `//test/qemu:xfstests_3_test_xfs` |
-| 991 | `//test/qemu:idle_long_test` |
-| 858 | `//test/qemu:pjdfstest_rename_test_btrfs` |
-| 825 | `//test/qemu:sibylfs_sample_test` |
-| 705 | `//test/qemu:pynfs_test` |
-| 698 | `//test/qemu:pjdfstest_rename_test_xfs` |
-| 678 | `//test/qemu:xfstests_17_test_xfs` |
-| 674 | `//test/qemu:setid_diff_test_xfs_copy_file_range` |
-| 662 | `//test/qemu:xfstests_17_test_ext4` |
-| 641 | `//test/qemu:xfstests_3_test_ext4` |
-| 569 | `//test/qemu:pjdfstest_rest_test_xfs` |
-| 494 | `//test/qemu:bench_full_test` |
-| 490 | `//test/qemu:setid_diff_test_xfs_zero` |
-| 453 | `//formal:small_coverage_test` |
-| 445 | `//test/qemu:destroy_test` |
-| 428 | `//test/qemu:sqlite_durability_test_xfs` |
-| 425 | `//test/qemu:setid_diff_test_xfs_fallocate` |
-| 418 | `//test/qemu:setid_diff_test_ext4_otrunc` |
-| 417 | `//test/qemu:xfstests_13_test_xfs` |
-| 415 | `//test/qemu:sqlite_durability_test_btrfs` |
-| 407 | `//test/qemu:setid_diff_test_btrfs_truncate` |
-| 404 | `//test/qemu:xfstests_21_test_xfs` |
-| 404 | `//test/qemu:setid_diff_test_btrfs_write` |
-| 374 | `//test/qemu:setid_diff_test_xfs_truncate` |
-| 370 | `//test/qemu:pjdfstest_rename_test_ext4` |
-| 361 | `//test/qemu:cancel_inventory_test` |
-| 347 | `//test/qemu:xfstests_2_test_ext4` |
-| 331 | `//test/qemu:setid_diff_test_ext4_zero` |
-| 329 | `//formal:rename2_nolock_test` |
-| 324 | `//formal:large_test` |
-| 318 | `//test/qemu:xfstests_17_test_btrfs` |
-| 314 | `//test/qemu:pjdfstest_rest_test_btrfs` |
-| 312 | `//test/qemu:pjdfstest_rest_test_ext4` |
+| Seconds | Test | What next |
+|---|---|---|
+| 610 | `//dcfs:dir_cache_fs_slope_test` | one case ran all fifteen operation classes (586 s, 421 s of it dcfs's CPU, emulated): one case per class, five shards |
+| 346 | `//test/qemu:sqlite_durability_test_ext4` | |
+| 346 | `//test/qemu:sqlite_durability_test` | |
+| 339 | `//formal:rename2_nolock_test` | |
+| 338 | `//formal:large_test` | |
+| 315 | `//test/qemu:xfstests_generic_551_test_ext4` | |
 
-By kind: 11 xfstests shards, 6 pjdfstest targets, 9 `setid_diff_test`
-cells, 2 `sqlite_durability_test`, 3 TLA+ checks under `//formal`, and
-`idle_long_test`, `sibylfs_sample_test`, `pynfs_test`, `bench_full_test`,
-`destroy_test`, `cancel_inventory_test`.
+Of the 12-12 table's 33 tests, two are still over 5 minutes (the two
+TLA+ checks above, 329 and 324 s then); 27 now take 50 to 283 s; and
+four are not in the run of `//...` now (`sibylfs_sample_test`,
+`pynfs_test`, `idle_long_test`, `bench_full_test`: split, or tagged
+manual). Which cut (below) moved which test is not measured here.
 
 ## What to do with a long test
 
