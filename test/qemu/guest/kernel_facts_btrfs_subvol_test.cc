@@ -56,6 +56,7 @@
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/guest/btrfs_root_item.h"
 #include "test/qemu/guest/guest.h"
 #include "test/qemu/guest/source_clone.h"
 
@@ -1174,6 +1175,48 @@ TEST_F(SubvolRemountFactsTest, TreeIdUuidAndOtransidSurviveAnUnmount) {
           O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(InfoOf(opened),
               IsOkAndHolds(Field(&SubvolInfo::treeid, Eq(before.treeid))));
+}
+
+// F1346 (b)(v): a root item written whole with an all-zero uuid and
+// otransid 0, as btrfs-progs left on tree 5 (mkfs.btrfs v3.12 to v4.15,
+// btrfs-convert before v6.10) and on btrfs-convert's image subvolume
+// (before v6.10). No tool in the guest writes one (formal/README.md, "The
+// identity model", gives the sources), so the test zeroes them on the
+// unmounted disk. The kernel reports the item as it is and writes it back
+// as it is (fs/btrfs/root-tree.c:btrfs_read_root_item draws a uuid only for
+// an item an older kernel wrote; btrfs_update_root), across remounts.
+TEST_F(SubvolRemountFactsTest, AnAllZeroUuidIsReportedAndKeptAsItIs) {
+  ASSERT_THAT(subvolumes_.Create(mount_point_, "converted"), IsOk());
+  std::string converted = absl::StrCat(mount_point_, "/converted");
+  ASSERT_OK_AND_ASSIGN(SubvolInfo made, InfoAt(DirFd::Cwd(), converted));
+  constexpr std::array<uint8_t, BTRFS_UUID_SIZE> kZeros = {};
+  ASSERT_NE(Uuid(made.uuid), kZeros);
+  ASSERT_NE(made.otransid, 0U);
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_THAT(EditRootItem("/dev/vdc", made.treeid,
+                           [](btrfs_root_item &item) {
+                             absl::c_fill(item.uuid, 0);
+                             item.otransid = 0;
+                           }),
+              IsOk());
+  ASSERT_THAT(Mount(), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(SubvolInfo read, InfoAt(DirFd::Cwd(), converted));
+  EXPECT_EQ(read.treeid, made.treeid);
+  EXPECT_EQ(Uuid(read.uuid), kZeros);
+  EXPECT_EQ(read.otransid, 0U);
+  // A change in its tree: the commit writes its root item back.
+  ASSERT_THAT(WriteFile(absl::StrCat(converted, "/file")), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor in_it, OpenDirectory(converted));
+  ASSERT_THAT(backing::Syncfs(in_it), IsOk());
+  in_it = FileDescriptor();
+  ASSERT_THAT(Unmount(), IsOk());
+  ASSERT_THAT(Mount(), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(SubvolInfo kept, InfoAt(DirFd::Cwd(), converted));
+  EXPECT_EQ(kept.treeid, made.treeid);
+  EXPECT_EQ(Uuid(kept.uuid), kZeros);
+  EXPECT_EQ(kept.otransid, 0U);
 }
 
 }  // namespace

@@ -2714,6 +2714,26 @@ cc_library(
     ],
 )
 
+# Rewriting a root item of an unmounted btrfs (guest/btrfs_root_item.h): for
+# kernel_facts_btrfs_subvol_test's all-zero uuid, which no tool in the guest
+# writes.
+cc_library(
+    name = "btrfs_root_item",
+    testonly = 1,
+    srcs = ["guest/btrfs_root_item.cc"],
+    hdrs = ["guest/btrfs_root_item.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/crc:crc32c",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
 # What btrfs subvolumes look like through a clone of SOURCE
 # (guest/kernel_facts_btrfs_subvol_test.cc): the facts the derived identity of
 # a subvolume rests on (docs/plan/notes/clone-of-source-plan-2026-12-15.md,
@@ -2724,6 +2744,7 @@ cc_library(
     srcs = ["guest/kernel_facts_btrfs_subvol_test.cc"],
     alwayslink = True,
     deps = [
+        ":btrfs_root_item",
         ":guest",
         ":source_clone",
         "//dcfs:backing_syscalls",

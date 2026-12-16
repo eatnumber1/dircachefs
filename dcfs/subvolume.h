@@ -62,7 +62,12 @@ struct SubvolumeIdentity {
 // 2^-32 (formal/limitations/ident_subvol_generation_collision.cfg).
 uint32_t SubvolumeGeneration(const SubvolumeUuid &uuid);
 
-// chosen: any nonzero value; the fold of an all-zero uuid.
+// chosen: any nonzero value; the fold of an all-zero uuid. Below SOURCE,
+// only btrfs-convert's image subvolume before btrfs-progs v6.10 has one
+// (btrfs-progs also leaves one on tree 5, never below SOURCE), with
+// otransid 0, so this is also what the low 32 bits of its otransid, never
+// 0, would give (row F1346, question (1); formal/README.md, "The identity
+// model").
 inline constexpr uint32_t kZeroUuidGeneration = 1;
 
 // The identity of `info`'s subvolume. ENOTSUP for a tree id at or above

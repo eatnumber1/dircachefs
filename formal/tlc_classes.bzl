@@ -38,7 +38,8 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "ident_power_test": "default",  # 389,565
     "ident_subvol_redrawn_test": "default",  # 155,725
     "ident_subvol_rollback_test": "small",  # 640
-    "ident_subvols_test": "small",  # 15,756
+    "ident_subvol_zero_uuid_test": "small",  # 22
+    "ident_subvols_test": "default",  # 243,937
     "ident_target_net_test": "small",  # 9,945
     "ident_target_test": "default",  # 255,351
     "ident_test": "small",  # 14,361
@@ -124,7 +125,6 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_ident_subvol_no_tree_limit_test": "small",  # 9
     "known_bug_ident_subvol_otransid_rollback_test": "small",  # 227
     "known_bug_ident_subvol_shared_nodeid_test": "small",  # 5
-    "known_bug_ident_subvol_zero_uuid_hash_test": "small",  # 34
     "known_bug_ident_trace_zero_unknown_test": "small",  # 6
     "known_bug_ident_unknown_as_zero_test": "small",  # 27
     "known_bug_interrupt_after_syscall_reduced_test": "small",  # 81,446
@@ -218,7 +218,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "limitation_ident_subvol_generation_collision_test": "small",  # 34
     "limitation_ident_subvol_tree_reuse_while_up_test": "small",  # 17
     "limitation_ident_subvol_uuid_redrawn_test": "small",  # 10
-    "limitation_ident_subvol_zero_uuid_otransid_test": "small",  # 34
+    "limitation_ident_subvol_zero_uuid_later_test": "small",  # 34
     "limitation_ident_target_net_wipe_test": "small",  # 432
     "limitation_ident_target_out_of_band_test": "small",  # 236
     "limitation_ident_target_uncached_nodeid_test": "small",  # 437

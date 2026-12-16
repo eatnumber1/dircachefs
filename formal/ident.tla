@@ -52,18 +52,16 @@
 (* approved on 2026-12-02, its generation as he chose on 2026-12-04) is   *)
 (* served with an identity derived from it and stored nowhere: nodeid     *)
 (* SubBase (2^63) plus its tree id, generation 32 bits of a hash of its   *)
-(* uuid, or for an all-zero uuid the low 32 bits of its otransid (GenOf,  *)
-(* SubGen; dcfs makes 0 another value; only if btrfs-progs can write such *)
-(* a root item, which row F1346 step (b)(v) decides, and the model takes  *)
-(* the case where it can), and a tree id from PlaceBase - SubBase (2^62) *)
-(* up refused with ENOTSUP. A snapshot's placeholder of a nested          *)
-(* subvolume (Placeholders: inode 2, no tree or uuid) has a nodeid from   *)
-(* PlaceBase (2^63 + 2^62) up, from a counter in the database, and a      *)
-(* random generation, both stored in its row (pRows). dcfs reads the      *)
-(* backing through a                                                       *)
-(* private, non-recursive clone of its mount, made in a mount namespace   *)
-(* whose mounts are private (russ, 2026-12-15, the clone-of-SOURCE plan's *)
-(* Q1), so no filesystem mounted below the backing appears (cview), and a *)
+(* uuid (GenOf, SubGen; dcfs makes 0 another value, and gives that value  *)
+(* to an all-zero uuid, ZeroUuid, whose otransid is 0 too: row F1346 step *)
+(* (b)(v)), and a tree id from PlaceBase - SubBase (2^62) up refused with *)
+(* ENOTSUP. A snapshot's placeholder of a nested subvolume (Placeholders: *)
+(* inode 2, no tree or uuid) has a nodeid from PlaceBase (2^63 + 2^62)    *)
+(* up, from a counter in the database, and a random generation, both      *)
+(* stored in its row (pRows). dcfs reads the backing through a private,   *)
+(* non-recursive clone of its mount, made in a mount namespace whose      *)
+(* mounts are private (russ, 2026-12-15, the clone-of-SOURCE plan's Q1),  *)
+(* so no filesystem mounted below the backing appears (cview), and a      *)
 (* directory another filesystem covers is served as itself; its requests  *)
 (* run in the host's namespace, so a name the host has a mount on is      *)
 (* EBUSY to them (Blocked). A handle of a subvolume is answered only if   *)
@@ -122,7 +120,7 @@
 (*    identity is modelled. Its tree id is not handed out again while     *)
 (*    dcfs's clone keeps the btrfs superblock open (treeSeen; Unassume    *)
 (*    takes that back). Its generation is GenOf (for an all-zero uuid,    *)
-(*    ZeroUuid, the low 32 bits of its otransid), and RedrawGen once a    *)
+(*    ZeroUuid, the fixed value ZeroHash), and RedrawGen once a          *)
 (*    start draws again the uuid of a root item an older kernel wrote     *)
 (*    (OldRootItems, redrawn). README.md, "The identity model", gives the *)
 (*    kernel's side, the rulings and the assumptions.                     *)
@@ -153,8 +151,8 @@ CONSTANTS
                    \* it), "self" (SOURCE is its root, served as the root
                    \* directory), "above" (SOURCE is a directory inside
                    \* it), or the subvolume it is nested in
-    ZeroUuid,      \* subvolumes whose root item holds an all-zero uuid:
-                   \* GenOf is the low 32 bits of their otransid
+    ZeroUuid,      \* subvolumes whose root item holds an all-zero uuid
+                   \* (and otransid 0): their generation is ZeroHash
     OldRootItems,  \* subvolumes whose root item an older kernel wrote: a
                    \* uuid drawn at each open of the superblock
     SubBase,       \* 2^63: a subvolume's nodeid is SubBase + its tree id
@@ -198,7 +196,6 @@ CONSTANTS
                        \* "no_tree_limit" (no ENOTSUP: the sum wraps),
                        \* "recursive_clone" (AT_RECURSIVE),
                        \* "shared_propagation" (no mount_setattr),
-                       \* "zero_uuid_hash" (the hash of an all-zero uuid),
                        \* "otransid_generation" (the otransid's low 32
                        \* bits as every subvolume's generation, the design
                        \* of 2026-12-02 before russ's ruling of 2026-12-04),
@@ -219,7 +216,8 @@ CONSTANTS
                        \* "tree_limit_at_subbase" (tree ids refused only
                        \* from SubBase, 2^63, not PlaceBase - SubBase)
     Unassume,          \* assumptions taken back, by name:
-                       \* "tree_reuse_while_up" (treeSeen)
+                       \* "tree_reuse_while_up" (treeSeen),
+                       \* "zero_uuid_later" (ZeroFirstOnTree)
     BugRowIdFromMax,   \* a row's id is MAX(id) + 1, not AUTOINCREMENT
     BugNoSourceCheck,  \* the start does not compare the backing's identity
     BugForgetOnError,  \* a row goes on any error from the backing, not only
@@ -314,11 +312,12 @@ Elsewhere(o) == o \in Subvols /\ SubParent[o] # "src"
 Max(S) == CHOOSE x \in S : \A y \in S : y <= x
 
 \* A subvolume's derived generation (row F1346; russ, 2026-12-04): 32 bits
-\* of a hash of its uuid, GenOf; for an all-zero uuid (ZeroUuid) the low 32
-\* bits of its otransid, GenOf too, if btrfs-progs can write such a root item
-\* (row F1346 step (b)(v) decides; the model takes the case where it can),
-\* where zero_uuid_hash gives every such subvolume the one hash of the
-\* zeros (ZeroHash); once its uuid is drawn again (redrawn, after the
+\* of a hash of its uuid, GenOf; for an all-zero uuid (ZeroUuid) the one
+\* fixed value, ZeroHash: the hash of the zeros, and the low 32 bits of its
+\* otransid, never 0, which russ's ruling (row F1346, question (1)) gives
+\* it, since every such root item has otransid 0 (step (b)(v): no
+\* btrfs-progs sets one, and the kernel sets one only on a root it makes);
+\* once its uuid is drawn again (redrawn, after the
 \* variables) the hash of the new one, above every GenOf (RedrawGen): no
 \* subvolume of its tree id had it before (two redrawn ones with one GenOf
 \* share it).
@@ -532,7 +531,7 @@ RolledOnTree(s) == {t \in rolled : TreeOf[t] = TreeOf[s] /\ t # s}
 \* A subvolume's generation, as dcfs derives it now.
 SubGen(s) ==
     IF s \in redrawn THEN RedrawGen(s)
-    ELSE IF s \in ZeroUuid /\ "zero_uuid_hash" \in SubvolBugs THEN ZeroHash
+    ELSE IF s \in ZeroUuid THEN ZeroHash
     ELSE IF "otransid_generation" \in SubvolBugs /\ RolledOnTree(s) # {}
     THEN GenOf[CHOOSE t \in RolledOnTree(s) : TRUE]
     ELSE GenOf[s]
@@ -1081,6 +1080,11 @@ OobUnlink(n) ==
                    mntServed, redrawn, srcMounted, fsNew>>
     /\ Freed(bState)
 
+\* No subvolume had o's tree id before o: none made before it on its tree
+\* id (deleted, or taken back by a power loss, which leaves it dead).
+ZeroFirstOnTree(o) ==
+    \A x \in Subvols \ {o} : TreeOf[x] = TreeOf[o] => bState[x] = "unborn"
+
 \* A new object at n, maybe on a recycled inode number, or a subvolume
 \* (btrfs subvolume create or snapshot), maybe on the tree id of one that
 \* was deleted: never one live when its superblock opened or handed out
@@ -1091,10 +1095,15 @@ OobUnlink(n) ==
 \* "tree_reuse_while_up" takes that back. The kernel draws a random uuid
 \* for every subvolume it makes (fs/btrfs/ioctl.c:create_subvol,
 \* fs/btrfs/transaction.c:create_pending_snapshot, Linux v6.18): one with
-\* an all-zero uuid
-\* (ZeroUuid) is taken to come from a tool run on the unmounted filesystem
-\* (an assumption until row F1346 step (b)(v) finds what writes one), so
-\* not while dcfs runs.
+\* an all-zero uuid (ZeroUuid) is not one either kernel or btrfs-progs
+\* makes in a filesystem that exists: btrfs-progs leaves one with the
+\* filesystem, on tree 5 (mkfs.btrfs v3.12 to v4.15, btrfs-convert before
+\* v6.10) and on btrfs-convert's image subvolume (before v6.10), and only
+\* the image subvolume can be below SOURCE (formal/README.md, "The
+\* identity model"). It can still appear at a name at any time, moved in
+\* from elsewhere in its filesystem, but its tree id had no subvolume
+\* before it (ZeroFirstOnTree); Unassume's "zero_uuid_later" takes that
+\* back.
 OobCreate(n) ==
     /\ OutOfBand /\ bName[n] = None
     /\ \E o \in Objs \ SwapObjs :
@@ -1106,16 +1115,17 @@ OobCreate(n) ==
               /\ TreeOf[o] \notin LiveTrees
               /\ Up /\ "tree_reuse_while_up" \notin Unassume
                    => TreeOf[o] \notin treeSeen
-              /\ o \in ZeroUuid => ~Up
+              /\ o \in ZeroUuid /\ "zero_uuid_later" \notin Unassume
+                   => ZeroFirstOnTree(o)
          /\ bName' = [bName EXCEPT ![n] = o]
          /\ bState' = [bState EXCEPT ![o] = "alive"]
          /\ treeSeen' = IF o \in Subvols THEN treeSeen \cup {TreeOf[o]}
                         ELSE treeSeen
          \* fs/btrfs/ioctl.c:create_subvol (Linux v6.18) ends the
          \* transaction without committing it, so a power loss can take
-         \* the create back; not an all-zero uuid's, whose tool committed
-         \* before the filesystem was mounted (README.md).
-         /\ fsNew' = IF o \in Subvols \ ZeroUuid THEN fsNew \cup {o}
+         \* the create back (and an uncommitted rename that moved a
+         \* subvolume in).
+         /\ fsNew' = IF o \in Subvols THEN fsNew \cup {o}
                      ELSE fsNew
     /\ UNCHANGED <<rows, nextId, dirty, dur, rec, kin, nfs, mints,
                    probe, run, clean, countVars, badMade, mnt, cview,

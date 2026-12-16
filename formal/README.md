@@ -3499,14 +3499,14 @@ subvolume below SOURCE (`Subvols`, with its tree id `TreeOf`) has an identity
 derived, not stored: nodeid `SubBase` + tree id (`SubBase` stands for 2^63; a
 tree id at or above it is refused with `ENOTSUP`), generation 32 bits of a hash
 of its uuid (`GenOf`, never 0; russ, 2026-12-04: "Yes to using the UUID hash"),
-and for a subvolume whose uuid is all zero (`ZeroUuid`) the low 32 bits of its
-`otransid`, never 0, if btrfs-progs can write such a root item (russ,
-2026-12-04, "Yes", to row F1346's first question, which leaves the case to
-step (b)(v) and changes nothing if it cannot; the model takes the case where
-it can), attributes from statx. Mounts made on directories below SOURCE
-(`MountRoots`, `mnt`) are the host's; the clone (`cview`) holds none of
-them, so dcfs serves each covered directory as itself. dcfs makes the clone
-in a mount namespace whose mounts it made private first (russ, 2026-12-15,
+and for a subvolume whose uuid is all zero (`ZeroUuid`) the fixed value
+`ZeroHash`, which is both the hash of the zeros and what the low 32 bits of
+its `otransid`, never 0, give (russ, 2026-12-04, "Yes", to row F1346's first
+question; its `otransid` is 0, step (b)(v)), attributes from statx. Mounts
+made on directories below SOURCE (`MountRoots`, `mnt`) are the host's; the
+clone (`cview`) holds none of them, so dcfs serves each covered directory
+as itself. dcfs makes the clone in a mount namespace whose mounts it made
+private first (russ, 2026-12-15,
 the answer to Q1 of `docs/plan/notes/clone-of-source-plan-2026-12-15.md`),
 so no mount the host makes later reaches it on any kernel; with
 `open_tree` first and `mount_setattr` after, one made between the two does
@@ -3648,7 +3648,7 @@ subvolume is a directory nobody unlinks through dcfs and nothing is ever made
 in; a mount's root is one name, not a tree; two subvolumes on one tree id
 have different generations (`limitations/ident_subvol_generation_collision`
 shows what an equal one breaks: a collision of the hashes;
-`limitations/ident_subvol_zero_uuid_otransid` the same for two all-zero
+`limitations/ident_subvol_zero_uuid_later` the same for two all-zero
 uuids), a subvolume's uuid is drawn again once at most, and dcfs's own
 subvolume ioctls are not modelled. Of the clone-of-SOURCE plan's slice S3:
 a subvolume elsewhere (`SubParent`: outside SOURCE, or nested one level
@@ -3686,30 +3686,44 @@ chance). `MC_ident_subvol_redrawn.cfg` checks that their handles never reach
 another object; `limitations/ident_subvol_uuid_redrawn` shows them lost.
 
 A root item written whole with an all-zero uuid is read as it is:
-`GET_SUBVOL_INFO` reports zeros, and the hash of the zeros would give every
-such subvolume one generation, a handle for two objects when two of them
-have one tree id in turn (`known_bugs/ident_subvol_zero_uuid_hash`). Neither
-of the kernel's creates (`fs/btrfs/ioctl.c:create_subvol`,
-`fs/btrfs/transaction.c:create_pending_snapshot`, Linux v6.18) writes such
-an item. The model takes the only writer of one to be a tool that works on
-the unmounted filesystem, so while dcfs is stopped (`OobCreate`; an
-assumption, not read: btrfs-progs is not among the sources read here, and
-row F1346 step (b)(v) checks it). If btrfs-progs can write such an item,
-such subvolumes take the low 32 bits of their `otransid` (`ZeroUuid`), with
-no refusal; if it cannot, nothing changes (russ, 2026-12-04, "Yes", to row
-F1346's first question). The model takes the case where it can. `otransid`
-is the transaction that made the subvolume and only grows, so two such
-subvolumes on one tree id get one generation only if their `otransid`s are
-a multiple of 2^32 apart, or if both are 0 (the never-0 rule maps both to
-one value): `limitations/ident_subvol_zero_uuid_otransid`. Under that
-assumption a power loss cannot take back the create of such a subvolume
-after dcfs served it, as it can a kernel's (`fs/btrfs/ioctl.c:create_subvol`
-does not commit): the tool's commit comes before the filesystem is mounted.
-Whether
-such a root item has an `otransid` at all (it sits after the uuid, among the
-fields a reset clears, `include/uapi/linux/btrfs_tree.h:btrfs_root_item`,
-Linux v6.18) is not modelled: an `otransid` of 0 is one of the cases of
-`limitations/ident_subvol_zero_uuid_otransid`.
+`GET_SUBVOL_INFO` reports zeros, and the kernel writes the item back
+unchanged (row F1346 step (b)(v), pinned by
+`kernel_facts_btrfs_subvol_test`'s `AnAllZeroUuidIsReportedAndKeptAsItIs`,
+which writes such an item on the unmounted disk itself; Linux v6.12 and
+v7.3 read and write it as v6.18 does). Neither of the kernel's creates
+(`fs/btrfs/ioctl.c:create_subvol`,
+`fs/btrfs/transaction.c:create_pending_snapshot`, Linux v6.18) writes one,
+and a root item an older kernel wrote gets a random uuid at each read
+(`OldRootItems`). btrfs-progs leaves an all-zero uuid on tree 5, the
+FS_TREE (`mkfs.btrfs` v3.12 to v4.15: v4.15's
+`mkfs/common.c:btrfs_create_tree_root` sets none, and commit 0a0a0355,
+first in v4.16, added one; `btrfs-convert` before v6.10:
+`convert/common.c:insert_temp_root_item`), and on `btrfs-convert`'s image
+subvolume before v6.10 (`convert/main.c:create_subvol` in v6.9 copies the
+FS_TREE's root item). btrfs-progs sets `generation_v2` to `generation`, so
+the kernel's read never draws a uuid for these. Since v6.10 (commit
+d3cf350e) `mkfs.btrfs` and `btrfs-convert` end with
+`common/root-tree-utils.c:btrfs_rebuild_uuid_tree`, which gives every
+all-zero uuid a random one. Tree 5 is never at a name below SOURCE, so only
+the image subvolume can reach dcfs as a subvolume. No btrfs-progs sets an
+`otransid`, and the kernel sets one only when it makes a root
+(`fs/btrfs/ioctl.c:create_subvol`,
+`fs/btrfs/transaction.c:create_pending_snapshot`, Linux v6.18), so such an
+item's is 0, and russ's ruling (row F1346's first question: the low 32 bits
+of the `otransid`, never 0) gives every such subvolume the one fixed value,
+`ZeroHash`, which is also the hash of the zeros.
+
+That is safe because such an item is written with its filesystem: no
+subvolume had its tree id before it. It may still appear at a name of
+SOURCE at any time, moved in from elsewhere in its filesystem
+(`mv /mnt/ext2_saved /mnt/data/x` with SOURCE at `/mnt/data`), which the
+model allows (`OobCreate`, with `ZeroFirstOnTree`;
+`MC_ident_subvols.cfg`'s s4). What it forbids is an all-zero uuid that
+follows another subvolume on its tree id, which no writer makes
+(`MC_ident_subvol_zero_uuid.cfg` fails without the guard); `Unassume`'s
+`"zero_uuid_later"` takes that back, and a handle then reaches the wrong
+subvolume: `limitations/ident_subvol_zero_uuid_later`. A power loss may
+take back the rename that moved it in, as it may a kernel's create.
 
 ### Configurations
 
@@ -3721,7 +3735,9 @@ lane-112, 1 worker. Rows F1346 and F1416 of 2026-12-10 (`MC_ident_mounts`,
 `MC_ident_subvols`, `MC_ident_subvol_redrawn`, `MC_ident_files_subvols`,
 `MC_ident_subvol_rollback`; the others' counts were unchanged): runs of
 2026-12-10 from lane-112 on BuildBuddy's remote executors
-(`--config=remote`).
+(`--config=remote`). Row F1346 step (b)(v) (`MC_ident_subvols`,
+`MC_ident_subvol_zero_uuid`): runs of 2026-12-16 from lane-106, the same
+way.
 
 | Configuration | Test (tier) | Checks | States | Time |
 |---|---|---|---|---|
@@ -3731,8 +3747,9 @@ lane-112, 1 worker. Rows F1346 and F1416 of 2026-12-10 (`MC_ident_mounts`,
 | `MC_ident_power_oob.cfg` | `ident_power_oob_test` (medium, `long`, `largest`) | identity resolution under out-of-band changes with generation-only evidence (`MC_ident_power.cfg` with `OutOfBand`); every property but `ServedWhileLive`. Added when a named-open design was shown to break it (Phase 13 review, 2026-10-09) | 1,562,849 | 4 min 37 s |
 | `MC_ident_btime.cfg` | `ident_btime_test` (medium) | the birth time the only evidence, changes behind dcfs's back; every property, and `LiveRowMatches`, `CompareAgrees`, `RecordedOutcomeAgrees` | 69,511 | 1 min 12 s |
 | `MC_ident_btime_drop.cfg` | `ident_btime_drop_test` (medium) | row F332: as above with every kind of evidence and a probe that may omit or poison the birth time; every property, and `KnownBtimeKept` | 183,493 | 2 min 48 s |
-| `MC_ident_subvols.cfg` | `ident_subvols_test` (medium) | row F1346: subvolumes s1 and s2 with one generation at a and b, s3 on s1's tree id later, s1 and s3 with all-zero uuids (their `otransid`s), s5 with a tree id at or above `SubBase`, no file; changes behind dcfs's back, a power loss (which may take back s5's create; s3's, an all-zero uuid's, it cannot) and a wipe; every property | 15,756 | 2 s |
+| `MC_ident_subvols.cfg` | `ident_subvols_test` (medium) | row F1346: subvolumes s1 and s2 with one generation at a and b, s3 on s1's tree id later, s1 and s2 with all-zero uuids too (one fixed generation), s4 an all-zero uuid on a tree id of its own that appears at a name later (moved in), s5 with a tree id at or above `SubBase`, no file; changes behind dcfs's back, a power loss (which may take back a create) and a wipe; every property | 243,937 | 13 s |
 | `MC_ident_subvol_redrawn.cfg` | `ident_subvol_redrawn_test` (medium) | row F1346: the above without all-zero uuids, s1 and s2 root items an older kernel wrote, whose uuids a start may draw again; every property but `ServedWhileLive` and `SubvolServedWhileLive` | 155,725 | 14 s |
+| `MC_ident_subvol_zero_uuid.cfg` | `ident_subvol_zero_uuid_test` (medium) | row F1346 step (b)(v): `limitations/ident_subvol_zero_uuid_later`'s constants (s1 and s3, all-zero uuids on one tree id) under the default assumptions: `ZeroFirstOnTree` keeps s3 from following s1; `HandlesResolveToTheirObject` (fails without the guard) | 22 | 1 s |
 | `MC_ident_mounts.cfg` | `ident_mounts_test` (medium) | row F1346: r1 mounted on a before the start, unmounted and mounted again on a or b behind dcfs's back, o3 created on o1's inode number, SOURCE's own mount unmounted and mounted again; every property, and `SourceBusyWhileServing` and `HostMountsKept` | 60,785 | 17 s |
 | `MC_ident_decode.cfg` | `ident_decode_test` (medium) | the clone-of-SOURCE plan's slice S3: s1 at a, s2 beside SOURCE, s4 nested in s1, the client's built handles of s2 and s4, renames behind dcfs's back, a crash and a wipe; every property, and `SubvolServedWhileLive` and `OnlySourceDecoded`. Run of 2026-12-15 on BuildBuddy's remote executors | 64 | 0 s |
 | `MC_ident_placeholder_subvol.cfg` | `ident_placeholder_subvol_test` (medium) | slice S5a's review: p1 at a, s1 at b on tree id 5, from `PlaceBase` - `SubBase` up but below `SubBase` (refused); the identity properties and `NodeidKindsDisjoint`. Run of 2026-12-16 on BuildBuddy's remote executors | 8 | 0 s |
@@ -3770,7 +3787,6 @@ tier, a few seconds each).
 | `known_bugs/ident_subvol_shared_nodeid` | row F1346: every subvolume at one nodeid (the rejected design) | `NoBadInode` | look a up (s1: nodeid `SubBase`, generation 4); look b up (s4: the same nodeid, generation 6) while the kernel holds s1's inode |
 | `known_bugs/ident_subvol_no_tree_limit` | row F1346: a tree id at or above 2^63 served, not refused | `NoBadInode` | look b up (s5, tree id 9 with `SubBase` 8: nodeid 1, generation 7); look a up: o1 gets row 1, nodeid 1, with another generation while the kernel holds s5's inode |
 | `known_bugs/ident_recursive_clone` | row F1346: the clone taken with `AT_RECURSIVE` | `NoMountServed` | r1 is mounted on a when dcfs starts; look a up: the clone holds r1, and the reply is its root |
-| `known_bugs/ident_subvol_zero_uuid_hash` | row F1346: an all-zero uuid's hash as the generation, not its `otransid`'s low 32 bits | `HandlesResolveToTheirObject` | look a up (s1, an all-zero uuid: generation 11, the hash of the zeros); the client takes its handle; stop; behind dcfs's back, s1 deleted and s3 made at a on its tree id, another all-zero uuid and another `otransid`; start: the client's handle of s1 decodes to s3 |
 | `known_bugs/ident_shared_propagation` | row F1346: the clone left a peer of SOURCE's mount, not made private | `NoMountServed` | dcfs starts; r1 is mounted on a behind dcfs's back and propagates into the clone; look a up: the reply is r1's root |
 | `known_bugs/ident_source_not_held` | row F1346 step (d): a start takes only its clone, no descriptor on SOURCE's own mount (`MC_ident_mounts` with `"no_source_hold"`) | `SourceBusyWhileServing` | behind dcfs's back, r1 at a unmounted, then SOURCE's mount, while dcfs runs |
 | `known_bugs/ident_clone_window` | the clone-of-SOURCE plan's slice S3: the clone made in the host's namespace, then made private (`"clone_then_private"`), on Linux 6.15 | `NoMountServed` | dcfs stops; the host unmounts r1 from a; a start clones; r1 is mounted on b before the `mount_setattr` and propagates; look b up |
@@ -3795,7 +3811,7 @@ tier, a few seconds each).
 | `limitations/ident_target_net_wipe` | step 14.10: Phase 14 on an NFS client, a cache wipe | `ServedWhileLive` | look a up; the client takes its handle; stop; wipe; start: no row, and no open by number, so `ESTALE` for a live object until something finds it by name |
 | `limitations/ident_subvol_tree_reuse_while_up` | row F1346: a tree id handed out again while dcfs runs (btrfs does not) | `HeldResolvesToItsObject` | look a up (s1: nodeid `SubBase` + 1, generation 4); behind dcfs's back, s1 deleted and s3 made at a on its tree id: the nodeid the kernel holds for s1 reaches s3 |
 | `limitations/ident_subvol_generation_collision` | row F1346: one tree id, one generation, two subvolumes (a collision of the uuids' hashes, a chance of 2^-32 per reuse) | `HandlesResolveToTheirObject` | look a up (s1); the client takes its handle; stop; behind dcfs's back, s1 deleted and s3 made at a on its tree id with its generation; start: the client's handle of s1 decodes to s3 |
-| `limitations/ident_subvol_zero_uuid_otransid` | row F1346: two all-zero uuids on one tree id whose `otransid`s agree in their low 32 bits (2^32 apart, or both 0) | `HandlesResolveToTheirObject` | look a up (s1, an all-zero uuid: generation 4, its `otransid`'s low bits); the client takes its handle; stop; behind dcfs's back, s1 deleted and s3 made at a on its tree id with an all-zero uuid and those low bits; start: the client's handle of s1 decodes to s3 |
+| `limitations/ident_subvol_zero_uuid_later` | row F1346: `Unassume`'s `"zero_uuid_later"`, two all-zero uuids on one tree id, the second following the first on that tree id (no writer makes one); TLC stops at the violation after 34 distinct states | `HandlesResolveToTheirObject` | look a up (s1, an all-zero uuid: the fixed generation); the client takes its handle; stop; behind dcfs's back, s1 deleted and s3 written at a on its tree id with an all-zero uuid; start: the client's handle of s1 decodes to s3 |
 | `limitations/ident_subvol_uuid_redrawn` | row F1346: a root item an older kernel wrote, its uuid drawn again at the next mount (accepted, russ, 2026-12-04) | `SubvolServedWhileLive` | look a up (s1, generation 4); the client takes its handle; stop; start, the superblock opened again: s1's uuid drawn again (generation 8), so the client's handle of the live s1 is `ESTALE` |
 | `limitations/ident_btime_only_drop` | row F332: the birth time the only evidence, and a probe may omit it | `ReuseDetected` | look a up, the probe omitting the birth time (the row records none); behind dcfs's back, unlink a and create o3 on o1's inode number: a probe of o3 matches o1's row. The class of `ident_no_generations` |
 

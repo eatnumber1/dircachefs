@@ -38,15 +38,14 @@ AllEvidence == {"handle_gen", "getversion", "btime"}
 NfsEvidence == {"handle_gen"}
 
 \* Subvolumes (row F1346), with SubBase = 8 standing for 2^63: s1 and s2
-\* have one generation on two tree ids (a hash collision of their uuids,
-\* or one's hash equal to the other's otransid bits); s3 has s1's tree id,
+\* have one generation on two tree ids (a hash collision of their uuids);
+\* s3 has s1's tree id,
 \* handed out again after a remount, and another generation; s4 is a
 \* third tree id and generation; s5's tree id is at or above SubBase
 \* (refused; without the limit its nodeid wraps to 1).
 MCTreeOf == (s1 :> 1) @@ (s2 :> 2) @@ (s3 :> 1) @@ (s4 :> 3) @@ (s5 :> 9)
 \* s3 with s1's generation too: a collision of 32 bits of the hashes of
-\* their uuids (a chance of 2^-32 per tree id reused), or two all-zero
-\* uuids whose otransids agree in their low 32 bits.
+\* their uuids (a chance of 2^-32 per tree id reused).
 MCGenOfCollide == [MCGenOf EXCEPT ![s3] = 4]
 MCInitBNameSubvols == (a :> s1) @@ (b :> s2)
 MCInitBNameShared == (a :> s1) @@ (b :> s4)

@@ -2324,6 +2324,7 @@ IDENT = [
         "_subvols": "moderate",
         "_mounts": "moderate",
         "_subvol_redrawn": "moderate",
+        "_subvol_zero_uuid": "moderate",
         "_files_subvols": "moderate",
         "_subvol_rollback": "moderate",
         "_decode": "moderate",
@@ -2411,8 +2412,6 @@ IDENT_KNOWN_BUGS = {
     "ident_subvol_no_tree_limit": "Invariant NoBadInode is violated",
     "ident_recursive_clone": "Invariant NoMountServed is violated",
     "ident_shared_propagation": "Invariant NoMountServed is violated",
-    # Row F1346, russ's ruling of 2026-12-04: an all-zero uuid's hash.
-    "ident_subvol_zero_uuid_hash": "Invariant HandlesResolveToTheirObject is violated",
     # Row F1416, russ's answer of 2026-12-07: files and subvolumes
     # together, and a power loss that takes back a subvolume create.
     "ident_files_subvols_wrap": "Invariant NodeidKindsDisjoint is violated",
@@ -2464,9 +2463,10 @@ IDENT_LIMITATIONS = {
     # Row F1346: what a subvolume's derived identity assumes of btrfs.
     "ident_subvol_tree_reuse_while_up": "Invariant HeldResolvesToItsObject is violated",
     "ident_subvol_generation_collision": "Invariant HandlesResolveToTheirObject is violated",
-    # Row F1346, russ's rulings of 2026-12-04: the otransid of an all-zero
-    # uuid, and a uuid an older kernel's root item gets at each mount.
-    "ident_subvol_zero_uuid_otransid": "Invariant HandlesResolveToTheirObject is violated",
+    # Row F1346, russ's rulings of 2026-12-04: an all-zero uuid following
+    # another subvolume on its tree id (no writer makes one), and a uuid an
+    # older kernel's root item gets at each mount.
+    "ident_subvol_zero_uuid_later": "Invariant HandlesResolveToTheirObject is violated",
     "ident_subvol_uuid_redrawn": "Invariant SubvolServedWhileLive is violated",
 }
 
