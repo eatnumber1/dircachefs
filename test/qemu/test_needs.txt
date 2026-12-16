@@ -230,6 +230,14 @@
 //test/qemu:cthon04_tlock1_ext4_nfs4 | module_nfsd | the modules bundle has nfsd
 //test/qemu:cthon04_tlock1_ext4_nfs4 | module_nfsv4 | the modules bundle has nfsv4
 //test/qemu:cthon04_tlock1_ext4_nfs4 | nfs_server | the modules bundle has nfsd
+//test/qemu:deployment_systemd_test | module_btrfs | the modules bundle has btrfs
+//test/qemu:deployment_systemd_test | module_nfsd | the modules bundle has nfsd
+//test/qemu:deployment_systemd_test | module_nfsv4 | the modules bundle has nfsv4
+//test/qemu:deployment_systemd_test | module_sd_mod | the modules bundle has sd_mod
+//test/qemu:deployment_systemd_test | module_virtio_scsi | the modules bundle has virtio_scsi
+//test/qemu:deployment_systemd_test | nfs_server | the modules bundle has nfsd
+//test/qemu:deployment_systemd_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:deployment_systemd_test | systemd_image | runner flag --systemd-image (the cloud image with the NFS userland, three boots)
 //test/qemu:deployment_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:deployment_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:destroy_test | io_counters | guest/destroy.sh:125 compares the disk's sectors-read counter for a verdict

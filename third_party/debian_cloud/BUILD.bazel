@@ -10,5 +10,8 @@ alias(
     name = "image",
     actual = "@debian_cloud_image//file",
     testonly = 1,
-    visibility = ["//test/qemu:__pkg__"],
+    visibility = [
+        "//test/qemu:__pkg__",
+        "//third_party/debian:__pkg__",
+    ],
 )

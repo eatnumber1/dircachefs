@@ -7,13 +7,14 @@ for, that entries behind a symlinked directory land inside the image, and
 (as a control) that without the ownership step everything belongs to the
 user who built it.
 
-usage: mkrootfs_test.py MKE2FS DEBUGFS MKE2FS_CONF
+usage: mkrootfs_test.py MKE2FS DEBUGFS MKE2FS_CONF QEMU_IMG
 """
 
 import contextlib
 import io
 import os
 import re
+import struct
 import subprocess
 import sys
 import tarfile
@@ -259,6 +260,178 @@ def run_main(entries, extra=()):
         return rc, stderr.getvalue(), os.path.join(tmp, 'out.ext4')
 
 
+def _gpt_disk(path, fs_path):
+    """A raw disk of a GPT with one partition holding the filesystem."""
+    first = 34
+    size = os.path.getsize(fs_path)
+    last = first + size // 512 - 1
+    with open(path, 'wb') as disk:
+        disk.truncate(first * 512)
+        disk.seek(512)
+        header = bytearray(92)
+        header[:8] = b'EFI PART'
+        header[72:88] = struct.pack('<QII', 2, 128, 128)
+        disk.write(header)
+        disk.seek(2 * 512)
+        entry = bytearray(128)
+        entry[32:48] = struct.pack('<QQ', first, last)
+        disk.write(entry)
+        disk.seek(first * 512)
+        with open(fs_path, 'rb') as fs:
+            disk.write(fs.read())
+
+
+class DeriveTest(unittest.TestCase):
+    """The derived image of the systemd guest: only what the base lacks."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.TemporaryDirectory()
+        base_tar = os.path.join(cls.tmp.name, 'base.tar')
+        with tarfile.open(base_tar, 'w') as t:
+            _entry(t, './', 'dir', 0o755)
+            _entry(t, './etc/', 'dir', 0o755)
+            _entry(t, './etc/passwd', 'file', data=b'root:x:0:0::/root:/bin/sh\n')
+            _entry(t, './etc/group', 'file', data=b'root:x:0:\n')
+            _entry(t, './usr/', 'dir', 0o755)
+            _entry(t, './usr/bin/', 'dir', 0o755)
+            _entry(t, './usr/bin/mount', 'file', 0o755, data=b'mount')
+        fs = os.path.join(cls.tmp.name, 'base.ext4')
+        rc = mkrootfs.main([
+            '--flat', base_tar, '--out', fs, '--size', '16M', '--mke2fs',
+            MKE2FS, '--debugfs', DEBUGFS, '--mke2fs-conf', CONF,
+            '--source-date-epoch', EPOCH
+        ])
+        assert rc == 0
+        raw = os.path.join(cls.tmp.name, 'base.raw')
+        _gpt_disk(raw, fs)
+        cls.base = os.path.join(cls.tmp.name, 'base.qcow2')
+        subprocess.run([QEMU_IMG, 'convert', '-O', 'qcow2', raw, cls.base],
+                       check=True)
+        cls.overlay = os.path.join(cls.tmp.name, 'overlay.tar')
+        with tarfile.open(cls.overlay, 'w') as t:
+            _entry(t, './usr/', 'dir', 0o755)
+            _entry(t, './usr/bin/', 'dir', 0o755)
+            _entry(t, './usr/bin/mount', 'file', 0o755, data=b'other')
+            _entry(t, './usr/sbin/', 'dir', 0o755)
+            _entry(t, './usr/sbin/rpcbind', 'file', 0o4750, gid=7,
+                   data=b'rpc')
+            _entry(t, './usr/sbin/rpcbind.link', 'symlink', 0o777,
+                   link='rpcbind')
+            _entry(t, './usr/share/doc/x/', 'dir', 0o755)
+            _entry(t, './usr/share/doc/x/copyright', 'file', data=b'c')
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.tmp.cleanup()
+
+    def derive(self, name):
+        out = os.path.join(self.tmp.name, name)
+        rc = mkrootfs.main([
+            '--base', self.base, '--qemu-img', QEMU_IMG, '--flat',
+            self.overlay, '--out', out, '--debugfs', DEBUGFS,
+            '--source-date-epoch', EPOCH, '--passwd-line',
+            '_rpc:x:989:65534::/run/rpcbind:/usr/sbin/nologin',
+            '--group-line', 'rpcgrp:x:990:'
+        ])
+        self.assertEqual(rc, 0)
+        return out
+
+    def debugfs(self, qcow2, command):
+        raw = qcow2 + '.raw'
+        subprocess.run([QEMU_IMG, 'convert', '-O', 'raw', qcow2, raw],
+                       check=True)
+        offset, _ = mkrootfs.gpt_first_partition(raw)
+        return subprocess.run([DEBUGFS, '-R', command, f'{raw}?offset={offset}'],
+                              capture_output=True, text=True,
+                              check=True).stdout
+
+    def test_what_is_missing_is_written_and_what_is_there_is_not(self):
+        out = self.derive('derived.qcow2')
+        self.assertEqual(self.debugfs(out, 'cat /usr/sbin/rpcbind'), 'rpc')
+        self.assertEqual(self.debugfs(out, 'cat /usr/bin/mount'), 'mount')
+        self.assertNotIn('Inode', self.debugfs(out, 'stat /usr/share/doc/x'))
+        stat = self.debugfs(out, 'stat /usr/sbin/rpcbind')
+        self.assertIn('04750', stat)
+        self.assertRegex(stat, r'Group:\s+7')
+
+    def test_a_symlink_missing_from_the_base_is_made(self):
+        out = self.derive('derived-link.qcow2')
+        stat = self.debugfs(out, 'stat /usr/sbin/rpcbind.link')
+        self.assertIn('Type: symlink', stat)
+        self.assertIn('Mode:  0777', stat)
+        self.assertIn('Fast link dest: "rpcbind"', stat)
+
+    def test_times_made_here_are_the_epoch_not_the_build_time(self):
+        # The files written and the file rewritten get e2fsprogs's clock,
+        # which --source-date-epoch sets: the image is reproducible.
+        out = self.derive('derived-times.qcow2')
+        for path in ('/usr/sbin/rpcbind', '/etc/passwd'):
+            text = self.debugfs(out, f'stat {path}')
+            for field in ('ctime', 'mtime'):
+                got = int(re.search(rf'{field}: 0x([0-9a-f]+)', text).group(1),
+                          16)
+                self.assertEqual(got, int(EPOCH), f'{path} {field}')
+
+    def test_lines_are_appended_to_passwd_and_group(self):
+        out = self.derive('derived-lines.qcow2')
+        self.assertEqual(
+            self.debugfs(out, 'cat /etc/passwd'),
+            'root:x:0:0::/root:/bin/sh\n'
+            '_rpc:x:989:65534::/run/rpcbind:/usr/sbin/nologin\n')
+        self.assertEqual(self.debugfs(out, 'cat /etc/group'),
+                         'root:x:0:\nrpcgrp:x:990:\n')
+
+    def test_the_image_is_reproducible(self):
+        first = self.derive('first.qcow2')
+        second = self.derive('second.qcow2')
+        with open(first, 'rb') as a, open(second, 'rb') as b:
+            self.assertEqual(a.read(), b.read())
+
+    def test_base_needs_qemu_img(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit):
+                mkrootfs.main(['--base', self.base, '--flat', self.overlay,
+                               '--out', 'o', '--debugfs', DEBUGFS,
+                               '--source-date-epoch', EPOCH])
+        self.assertIn('--base needs --qemu-img', err.getvalue())
+
+    def test_without_base_the_size_and_the_mke2fs_are_needed(self):
+        with contextlib.redirect_stderr(io.StringIO()) as err:
+            with self.assertRaises(SystemExit):
+                mkrootfs.main(['--flat', self.overlay, '--out', 'o',
+                               '--debugfs', DEBUGFS, '--source-date-epoch',
+                               EPOCH])
+        self.assertIn('--size, --mke2fs and --mke2fs-conf, or --base',
+                      err.getvalue())
+
+    def test_an_empty_first_gpt_entry_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            disk = os.path.join(tmp, 'disk')
+            with open(disk, 'wb') as f:
+                f.truncate(40 * 512)
+                f.seek(512)
+                header = bytearray(92)
+                header[:8] = b'EFI PART'
+                header[72:88] = struct.pack('<QII', 2, 128, 128)
+                f.write(header)
+            with self.assertRaises(mkrootfs.RootfsError):
+                mkrootfs.gpt_first_partition(disk)
+
+    def test_the_first_gpt_entry_is_found(self):
+        raw = os.path.join(self.tmp.name, 'found.raw')
+        fs = os.path.join(self.tmp.name, 'base.ext4')
+        _gpt_disk(raw, fs)
+        offset, size = mkrootfs.gpt_first_partition(raw)
+        self.assertEqual((offset, size),
+                         (34 * 512, os.path.getsize(fs)))
+        with open(raw, 'r+b') as f:
+            f.seek(512)
+            f.write(b'NOT A GPT')
+        with self.assertRaises(mkrootfs.RootfsError):
+            mkrootfs.gpt_first_partition(raw)
+
+
 class HostileTarTest(unittest.TestCase):
     """What a tar may not do, and what it must be refused for, cleanly."""
 
@@ -336,6 +509,6 @@ class HostileTarTest(unittest.TestCase):
 if __name__ == '__main__':
     # 1700000000 is every test entry's mtime: later, but before any real
     # build, so what the host makes is clamped to it.
-    MKE2FS, DEBUGFS, CONF = sys.argv[1:4]
+    MKE2FS, DEBUGFS, CONF, QEMU_IMG = sys.argv[1:5]
     EPOCH = '1700000100'
     unittest.main(argv=sys.argv[:1])

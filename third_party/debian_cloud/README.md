@@ -85,3 +85,14 @@ fill; `DefaultTimeoutStopSec=15s`. dcfs, `testutil` and `fhtest` are copied to
 IPv6 connectivity issues are handled by the `.bazelrc` startup option
 `-Djava.net.preferIPv4Stack=true` (step 15.6c), which makes Bazel's Java
 downloader prefer IPv4 for all network requests.
+
+## The derived image of the deployment test
+
+`//test/qemu:deployment_systemd_test` boots `//third_party/debian:cloud_nfs`,
+this image with the NFS userland and btrfs-progs added (`mkrootfs.py --base`:
+the files of `@debian//nfs-common`, `nfs-kernel-server` and `btrfs-progs`
+with what they need that the image does not have, the users `_rpc` and
+`statd`, and the test binary in `/usr/local/bin`), written as a compressed
+qcow2. The image itself is unchanged; it has udev, which the Debian rootfs of
+the NFS tests lacks, so `/etc/fstab` lines by UUID work as they do on a
+machine.

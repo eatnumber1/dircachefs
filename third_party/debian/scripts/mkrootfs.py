@@ -30,11 +30,24 @@ with the snapshot pin in MODULE.bazel.
 usage: mkrootfs.py --flat TAR --out IMAGE --size 768M --mke2fs PROG
            --debugfs PROG --mke2fs-conf FILE --source-date-epoch SECONDS
            [--tree DEST=PREFIX PATH... ...]
+
+A second mode, --base QCOW2, derives an image instead of making one (the
+systemd guest of //test/qemu:deployment_systemd_test): the released Debian
+cloud image of //third_party/debian_cloud has systemd and udev but no NFS
+userland. The mode adds to the image's root partition (the first of its GPT)
+every file of --flat and of the --tree arguments that the image does not
+have, owned as the tar says, and the --passwd-line and --group-line (users
+no maintainer script made), and writes the result as a compressed qcow2:
+
+usage: mkrootfs.py --base QCOW2 --qemu-img PROG --flat TAR --out QCOW2
+           --debugfs PROG --source-date-epoch SECONDS
+           [--passwd-line LINE ...] [--group-line LINE ...] [--tree ...]
 """
 
 import argparse
 import os
 import stat
+import struct
 import subprocess
 import sys
 import tarfile
@@ -337,6 +350,139 @@ def build(args):
                 dst.write(chunk)
 
 
+# What the derived image does not take from a package: documentation, the
+# package manager's records and the maintainer scripts' leftovers.
+SKIPPED_PREFIXES = ('usr/share/doc/', 'usr/share/man/', 'usr/share/info/',
+                    'usr/share/locale/', 'usr/share/lintian/',
+                    'var/lib/dpkg/', 'var/cache/')
+SECTOR = 512
+GPT_SIGNATURE = b'EFI PART'
+
+
+def gpt_first_partition(disk_path):
+    """Returns (byte offset, byte size) of the first entry of the disk's GPT."""
+    with open(disk_path, 'rb') as f:
+        f.seek(SECTOR)
+        header = f.read(92)
+        if header[:8] != GPT_SIGNATURE:
+            raise RootfsError(f'{disk_path} has no GPT header')
+        entries_lba, _, entry_size = struct.unpack('<QII', header[72:88])
+        f.seek(entries_lba * SECTOR)
+        entry = f.read(entry_size)
+    first, last = struct.unpack('<QQ', entry[32:48])
+    if not last >= first > 0:
+        raise RootfsError(f'{disk_path}: the first GPT entry is empty')
+    return first * SECTOR, (last - first + 1) * SECTOR
+
+
+def fake_time_env(epoch):
+    """The environment that makes e2fsprogs's clocks the epoch (as build())."""
+    return dict(os.environ, SOURCE_DATE_EPOCH=str(epoch),
+                E2FSPROGS_FAKE_TIME=str(epoch))
+
+
+def _debugfs_lines(debugfs, image, script, env=None):
+    """Runs a debugfs script; returns its output lines minus its echoes."""
+    result = subprocess.run([debugfs, '-w', '-f', '-', image], input=script,
+                            capture_output=True, text=True, check=False,
+                            env=env)
+    if result.returncode != 0:
+        raise RootfsError('debugfs failed: ' + result.stderr[:500])
+    return [
+        line for line in (result.stdout + result.stderr).splitlines()
+        if line.strip() and not line.startswith('debugfs')
+    ]
+
+
+def missing_paths(debugfs, image, paths, env=None):
+    """Which of `paths` (no leading slash) the image's filesystem lacks."""
+    script = ''.join(f'stat {_quote(p)}\n' for p in paths)
+    gone = set()
+    for line in _debugfs_lines(debugfs, image, script, env):
+        if 'File not found by ext2_lookup' in line:
+            gone.add(line.split(': File not found', 1)[0].lstrip('/'))
+    return [p for p in paths if p in gone]
+
+
+def overlay_missing(debugfs, image, tree, env=None):
+    """Writes into the image every path of `tree` it has none of.
+
+    Returns how many it wrote. Directories come before what is in them (the
+    paths are sorted); owner and mode are the tree's.
+    """
+    paths = [
+        p for p in sorted(tree.attrs)
+        if p and not (p + '/').startswith(SKIPPED_PREFIXES)
+    ]
+    todo = missing_paths(debugfs, image, paths, env)
+    commands = []
+    for rel in todo:
+        host = tree._real(rel.split('/'))
+        target = _quote(rel)
+        if os.path.islink(host):
+            commands.append(f'symlink {target} "{os.readlink(host)}"')
+        elif os.path.isdir(host):
+            commands.append(f'mkdir {target}')
+        else:
+            commands.append(f'write "{host}" {target}')
+    for rel in todo:
+        mode, uid, gid = tree.attrs[rel]
+        target = _quote(rel)
+        commands += [f'sif {target} mode 0{mode:o}', f'sif {target} uid {uid}',
+                     f'sif {target} gid {gid}']
+    problems = [
+        line for line in _debugfs_lines(debugfs, image,
+                                        '\n'.join(commands) + '\n', env)
+        if not line.startswith('Allocated inode:')
+    ]
+    if problems:
+        raise RootfsError('debugfs failed:\n' + '\n'.join(problems[:20]))
+    return len(todo)
+
+
+def append_lines(debugfs, image, path, lines, scratch, env=None):
+    """Appends `lines` to a text file of the image (kept as it was owned)."""
+    host = os.path.join(scratch, 'append.txt')
+    path = path.lstrip('/')
+    dump = _debugfs_lines(debugfs, image, f'dump {_quote(path)} "{host}"\n',
+                          env)
+    if dump:
+        raise RootfsError(f'dump {path}: {dump[:3]}')
+    with open(host, 'a') as f:
+        f.write(''.join(line + '\n' for line in lines))
+    rest = _debugfs_lines(
+        debugfs, image, f'rm {_quote(path)}\nwrite "{host}" {_quote(path)}\n'
+        f'sif {_quote(path)} mode 0100644\n', env)
+    rest = [line for line in rest if not line.startswith('Allocated inode:')]
+    if rest:
+        raise RootfsError(f'rewriting {path}: {rest[:3]}')
+
+
+def derive(args):
+    """Adds what --flat and --tree name, and the users, to the base image."""
+    with tempfile.TemporaryDirectory() as work:
+        raw = os.path.join(work, 'base.raw')
+        subprocess.run([args.qemu_img, 'convert', '-O', 'raw', args.base, raw],
+                       check=True)
+        offset, _ = gpt_first_partition(raw)
+        image = f'{raw}?offset={offset}'
+        root = os.path.join(work, 'root')
+        os.mkdir(root)
+        tree = Tree(root)
+        unpack(args.flat, tree, args.source_date_epoch)
+        for spec in args.tree or []:
+            add_tree(tree, spec, args.source_date_epoch)
+        env = fake_time_env(args.source_date_epoch)
+        overlay_missing(args.debugfs, image, tree, env)
+        for path, lines in (('/etc/passwd', args.passwd_line),
+                            ('/etc/group', args.group_line)):
+            if lines:
+                append_lines(args.debugfs, image, path, lines, work, env)
+        subprocess.run([
+            args.qemu_img, 'convert', '-c', '-O', 'qcow2', raw, args.out
+        ], check=True)
+
+
 def _size(text):
     units = {'K': 1 << 10, 'M': 1 << 20, 'G': 1 << 30}
     if text[-1] in units:
@@ -348,10 +494,16 @@ def main(argv):
     parser = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     parser.add_argument('--flat', required=True)
     parser.add_argument('--out', required=True)
-    parser.add_argument('--size', required=True)
-    parser.add_argument('--mke2fs', required=True)
+    parser.add_argument('--size')
+    parser.add_argument('--mke2fs')
     parser.add_argument('--debugfs', required=True)
-    parser.add_argument('--mke2fs-conf', required=True)
+    parser.add_argument('--mke2fs-conf')
+    parser.add_argument('--base', help='derive from this qcow2 (see above)')
+    parser.add_argument('--qemu-img', help='qemu-img, for --base')
+    parser.add_argument('--passwd-line', action='append',
+                        help='a line to append to the derived /etc/passwd')
+    parser.add_argument('--group-line', action='append',
+                        help='a line to append to the derived /etc/group')
     parser.add_argument('--source-date-epoch', required=True, type=int,
                         help='e2fsprogs clock; later than every package mtime')
     parser.add_argument('--skip-ownership', action='store_true',
@@ -364,8 +516,13 @@ def main(argv):
         '$(locations) passes; empty for files of this repository, whose '
         'basename is then the whole in-image name)')
     args = parser.parse_args(argv)
+    if args.base:
+        if not args.qemu_img:
+            parser.error('--base needs --qemu-img')
+    elif not (args.size and args.mke2fs and args.mke2fs_conf):
+        parser.error('--size, --mke2fs and --mke2fs-conf, or --base')
     try:
-        build(args)
+        derive(args) if args.base else build(args)
     except (RootfsError, subprocess.CalledProcessError) as e:
         print(f'mkrootfs.py: {e}', file=sys.stderr)
         return 1

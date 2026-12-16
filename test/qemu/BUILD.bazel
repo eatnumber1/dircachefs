@@ -3154,6 +3154,64 @@ qemu_test(
     size = "medium",
 )
 
+# F1548: russ's file server under systemd (README.md, "Exporting over NFS"):
+# a btrfs pool with a subvolume and a submount, dcfs over the pool, the two
+# bound over their names in dcfs's view, an NFS export of the dcfs mount,
+# all from /etc/fstab, and three boots: the build, a clean reboot, a power
+# cut. The image is the cloud image of mount_dcfs_systemd_test with the NFS
+# userland added (//third_party/debian:cloud_nfs), the binary in it. Static
+# against the image's own glibc, so not under the sanitizers.
+cc_binary(
+    name = "deployment_systemd",
+    testonly = 1,
+    srcs = ["guest/deployment_systemd.cc"],
+    features = ["-coverage"] + select({
+        ":asan_build": [],
+        ":ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    visibility = ["//third_party/debian:__pkg__"],
+    deps = [
+        ":nfs_server",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:process",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_test(
+    name = "deployment_systemd_test",
+    boots = 3,
+    disks = [
+        ("sda", "btrfs", "320M"),
+        ("sdb", "ext4", "128M"),
+    ],
+    guest_script = "guest/deployment_systemd.sh",
+    # peak_used 54-60 MiB of the 491 MiB total at 512 (2026-12-16).
+    mem = 384,
+    modules = [
+        "nfsd",
+        "nfsv4",
+    ],
+    size = "medium",
+    systemd_image = "//third_party/debian:cloud_nfs",
+    target_compatible_with = select({
+        ":asan_build": ["@platforms//:incompatible"],
+        ":ubsan_build": ["@platforms//:incompatible"],
+        "//conditions:default": [],
+    }),
+)
+
 qemu_test_matrix(
     name = "setattr_test",
     mem = MEM_BIG_MODULES,

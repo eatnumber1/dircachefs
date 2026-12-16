@@ -86,6 +86,7 @@
 # the benchmark binary and the testonly checking daemon, found since step 26.46 through the guest tests that carry them
 //bench:dcfs_bench
 //dcfs:main_static_checked
+//test/qemu:deployment_systemd
 //test/qemu:deployment_test_btrfs_bin
 //test/qemu:deployment_test_ext4_bin
 //test/qemu:deployment_test_xfs_bin

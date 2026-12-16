@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load("@rules_distroless//distroless:defs.bzl", "flatten")
 load("@rules_python//python:py_binary.bzl", "py_binary")
 load("@rules_python//python:py_library.bzl", "py_library")
 load("@rules_python//python:py_test.bzl", "py_test")
@@ -163,6 +164,49 @@ genrule(
     visibility = ["//test/qemu:__pkg__"],
 )
 
+# The NFS userland and btrfs-progs with what they need: what the cloud image
+# of the systemd guest lacks (third_party/debian_cloud/README.md).
+flatten(
+    name = "nfs_userland",
+    tars = [
+        "@debian//btrfs-progs/amd64",
+        "@debian//nfs-common/amd64",
+        "@debian//nfs-kernel-server/amd64",
+    ],
+    deduplicate = True,
+)
+
+# The released Debian cloud image with the files of :nfs_userland it does not
+# have, the users rpcbind and nfs-utils run as, and the test binary of
+# //test/qemu:deployment_systemd_test: its systemd guest boots it. Compressed
+# qcow2; mkrootfs.py --base says what is added and how.
+genrule(
+    name = "cloud_nfs",
+    testonly = 1,
+    srcs = [
+        ":nfs_userland",
+        "//test/qemu:deployment_systemd",
+        "//third_party/debian_cloud:image",
+    ],
+    outs = ["cloud-nfs.qcow2"],
+    cmd = "$(location :mkrootfs) " +
+          "--base $(location //third_party/debian_cloud:image) " +
+          "--qemu-img $(location //test/env:qemu_img) " +
+          "--flat $(location :nfs_userland) --out $@ " +
+          "--debugfs $(location //test/env:debugfs) " +
+          "--source-date-epoch 1796908391 " +
+          "--passwd-line '_rpc:x:989:65534::/run/rpcbind:/usr/sbin/nologin' " +
+          "--passwd-line 'statd:x:988:65534::/var/lib/nfs:/usr/sbin/nologin' " +
+          "--tree /usr/local/bin= $(location //test/qemu:deployment_systemd)",
+    tools = [
+        ":mkrootfs",
+        "//test/env:debugfs",
+        "//test/env:host_tools_root",
+        "//test/env:qemu_img",
+    ],
+    visibility = ["//test/qemu:__pkg__"],
+)
+
 # Test first: before scripts/mkrootfs.py existed the image was made by
 # `mke2fs -d <tarball>` of a source-built e2fsprogs; this checks the new
 # builder on a small tar with the real tools (ownership, modes, hard links,
@@ -175,11 +219,13 @@ py_test(
         "$(location //test/env:mke2fs)",
         "$(location //test/env:debugfs)",
         "$(location //third_party/e2fsprogs:mke2fs.conf)",
+        "$(location //test/env:qemu_img)",
     ],
     data = [
         "//third_party/e2fsprogs:mke2fs.conf",
         "//test/env:debugfs",
         "//test/env:mke2fs",
+        "//test/env:qemu_img",
     ],
     main = "scripts/mkrootfs_test.py",
     deps = [":mkrootfs_lib"],

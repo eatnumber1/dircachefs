@@ -471,7 +471,7 @@ consumers' path, with the raw mount first:
 
 ```text
 UUID=aaaa-aaaa   /srv/raw/media  ext4  defaults                                                       0 2
-/srv/raw/media   /srv/media      dcfs  x-systemd.requires-mounts-for=/srv/raw/media,dcfs.cache_db=/var/lib/dcfs/media.db  0 0
+/srv/raw/media   /srv/media      dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/media,dcfs.cache_db=/var/lib/dcfs/media.db  0 0
 ```
 
 (Mount the disk once, at the raw path; the consumers' path is dcfs's.)
@@ -490,8 +490,8 @@ parent's mount, naming the child's own device or export, not a path inside
 the parent:
 
 ```text
-/srv/raw/data  /data      dcfs  x-systemd.requires-mounts-for=/srv/raw/data,dcfs.cache_db=/var/lib/dcfs/data.db      0 0
-/srv/raw/sub   /data/sub  dcfs  x-systemd.requires-mounts-for=/srv/raw/sub,dcfs.cache_db=/var/lib/dcfs/data-sub.db  0 0
+/srv/raw/data  /data      dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/data,dcfs.cache_db=/var/lib/dcfs/data.db      0 0
+/srv/raw/sub   /data/sub  dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/sub,dcfs.cache_db=/var/lib/dcfs/data-sub.db  0 0
 ```
 
 The parent never sees the child, because each serves its own directory. The
@@ -554,11 +554,11 @@ and `umount` ends it.
 # (The two `nas` lines are not supported yet: see "Network backings" below.)
 # SOURCE          MOUNTPOINT     TYPE  OPTIONS                                                                                             DUMP PASS
 UUID=aaaa-aaaa    /srv/raw/data  ext4  defaults                                                                                            0 2
-/srv/raw/data     /data          dcfs  x-systemd.requires-mounts-for=/srv/raw/data,dcfs.cache_db=/var/lib/dcfs/data.db                    0 0
-/srv/raw/sub      /data/sub      dcfs  dcfs.ro,dcfs.cache_db=/var/lib/dcfs/sub.db                                                          0 0
+/srv/raw/data     /data          dcfs  nofail,x-systemd.requires-mounts-for=/srv/raw/data,dcfs.cache_db=/var/lib/dcfs/data.db             0 0
+/srv/raw/sub      /data/sub      dcfs  nofail,dcfs.ro,dcfs.cache_db=/var/lib/dcfs/sub.db                                                          0 0
 nas:/export       /srv/raw/nas   nfs   vers=4.2,_netdev,nofail                                                                             0 0
-/srv/raw/nas      /srv/nas       dcfs  _netdev,x-systemd.requires-mounts-for=/srv/raw/nas,dcfs.cache_db=/var/lib/dcfs/nas.db             0 0
-/mnt/disk         /mnt/fast      dcfs  dcfs.cache_db=/var/lib/dcfs/fast.db                                                                 0 0
+/srv/raw/nas      /srv/nas       dcfs  nofail,_netdev,x-systemd.requires-mounts-for=/srv/raw/nas,dcfs.cache_db=/var/lib/dcfs/nas.db             0 0
+/mnt/disk         /mnt/fast      dcfs  nofail,dcfs.cache_db=/var/lib/dcfs/fast.db                                                                 0 0
 ```
 
 - **`dcfs.cache_db` is required** on every line, one database per mount
@@ -581,6 +581,16 @@ nas:/export       /srv/raw/nas   nfs   vers=4.2,_netdev,nofail                  
   reports that there is no device to check and checks the cache database);
   `fsck -A -N` lists it (same test). Only systemd and util-linux `fsck -A` are
   tested. See [Checking a dcfs filesystem](#checking-a-dcfs-filesystem).
+- **Put `nofail` on every dcfs line.** A dcfs start refuses for many reasons
+  (a missing cache directory, a cache database in use, a backing that is
+  not there), and a mount that `local-fs.target` requires and that fails
+  sends the machine to emergency mode at boot. With `nofail` the machine
+  boots without that mount, so alert on the failure instead: an
+  `OnFailure=` drop-in on the mount unit
+  (`systemctl edit data.mount`: `[Unit]` and `OnFailure=notify-me.service`,
+  a unit of yours that mails or pages) fires when the start fails.
+  Whatever depends on the mount (a service with `RequiresMountsFor=`) is
+  then not started either, which is what you want.
 - **A line is a mount**: `mount /data`, `umount /data`, `mount -a` and
   `umount -R /data` work as for any fstab entry, and `mount /data` takes
   the line's options. Write absolute paths in the line.
@@ -664,6 +674,24 @@ each exported dcfs mount needs its own. An `/etc/exports` line:
 ```
 
 Exporting the dcfs mountpoint directly is recommended.
+
+**Binds over dcfs need `crossmnt`.** When the administrator has bound a
+btrfs subvolume or another filesystem over a name of the dcfs mount (see
+[Instances, trees and boundaries](#instances-trees-and-boundaries)), knfsd
+shows a client what dcfs itself serves there unless the export has
+`crossmnt`: the stub of the subvolume (reads of it fail with an error the
+client prints as `Unknown error 524`) or the directory the other filesystem
+covers, not what is bound. With it the client sees the bound filesystems:
+
+```text
+/mnt/btrfs.cached  192.168.1.0/24(rw,fsid=1,no_subtree_check,crossmnt)
+```
+
+(`crossmnt` shows a bound filesystem to every client the export names;
+the alternative is one export of each bound path with an `fsid=` of its own,
+and NFSv3 clients also need `nohide` on each such child export.)
+`test/qemu/guest/deployment_systemd.cc` runs this layout from `/etc/fstab`
+under systemd, through a clean reboot and a power cut.
 
 NFS clients keep their handles across dcfs restarts. When the export path
 is the dcfs mountpoint itself, restarting an instance (unmounting and mounting
