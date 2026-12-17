@@ -727,6 +727,10 @@ std::optional<std::string> RunBoot(const Options &options,
     host_status = FinishHost(&*host);
     std::printf("uml_runner: time-travel host wait status %d\n", *host_status);
   }
+  // A host that cut the power as scheduled (kUmlHostCutExitStatus) left the
+  // images of `directory` as the cut kept them. Booting again from them, and
+  // the verdict of a cut boot, are the next piece of row F1540 (b2); until
+  // then that exit fails the boot.
   return dcfs::UmlRunFailureReason(verdict.FailureReason(status), host_status);
 }
 

@@ -142,6 +142,13 @@ std::vector<std::string> UmlExtKernelWords(
 std::string UmlExtDiskRefusal(const std::vector<UmlDisk> &disks,
                               bool has_rootfs);
 
+// uml_time_travel_host's exit status when the schedule's power cut ended the
+// run as planned (UmlTimeTravelHostEnd::kCut). 1 and 2 are its failures.
+// Until a boot from the cut's images can be judged (row F1540 b2) it fails
+// a boot like any other non-zero status, and the macros refuse a schedule
+// with a cut (time_travel_schedule_refusal).
+inline constexpr int kUmlHostCutExitStatus = 3;
+
 // Why a boot failed: `guest_reason` (UmlVerdict::FailureReason) when it is not
 // empty, else the time-travel host's wait status when there was a host and it
 // did not exit 0, else "".

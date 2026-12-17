@@ -235,7 +235,9 @@ def qemu_cc_test(
             guest's disk requests complete in, as `order N before M` rules
             (";" between rules): request N, counted from boot from 0 across
             all disks, completes before request M. Each schedule is its own
-            target (time_travel_schedule_refusal).
+            target (time_travel_schedule_refusal). A `cut` rule
+            (request_schedule.h, PowerCut) is refused until a target can
+            boot again from the images it leaves (row F1540 b2).
         uml_boots: how many times the UML guest is booted (more than one
             needs time_travel = "ext"): the `TT-LOG` lines it prints must be
             the same bytes in every boot (uml_boots_refusal).

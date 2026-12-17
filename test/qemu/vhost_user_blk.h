@@ -13,6 +13,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -74,7 +75,14 @@ class GuestMemory {
                                                    std::uint64_t size) = 0;
 };
 
-// The backing image. Offsets are in bytes.
+// The backing image. Offsets are in bytes. A store may hold completed writes
+// in a volatile cache, as a disk with a writeback cache does: the virtio
+// spec's block device, "Device Requirements: Device Operation"
+// (oasis-tcs/virtio-spec device-types/blk/description.tex, read
+// 2026-12-17), makes a write stable once
+// "a VIRTIO_BLK_T_FLUSH request is sent after the write is completed and is
+// completed itself", and before that "the contents of sectors covered by a
+// volatile write are undefined in persistent device backend storage".
 class BlockStore {
  public:
   BlockStore() = default;
@@ -85,10 +93,16 @@ class BlockStore {
   virtual ~BlockStore() = default;
 
   virtual std::uint64_t size_bytes() const = 0;
+  // The latest data: a write the store took is read back, stable or not.
   virtual absl::Status Read(std::uint64_t offset, std::span<std::byte> out) = 0;
-  virtual absl::Status Write(std::uint64_t offset,
+  // A piece of the data of write `request` (the number the schedule gave
+  // it), at `offset`. A request's pieces come one after another, in order.
+  virtual absl::Status Write(std::uint64_t request, std::uint64_t offset,
                              std::span<const std::byte> data) = 0;
-  virtual absl::Status Flush() = 0;
+  // Taken when a FLUSH is submitted: what Flush is to make stable when that
+  // FLUSH completes, which is every write taken before now and no later one.
+  virtual std::uint64_t FlushPoint() const = 0;
+  virtual absl::Status Flush(std::uint64_t point) = 0;
 };
 
 // Virtual nanoseconds from a kick to the completion, by request type. A
@@ -119,9 +133,10 @@ class VhostUserBlk {
 
   // One message of the guest on the main socket. An error status is a
   // protocol violation (or a failed send); the link then drops the
-  // connection, and the guest reports it. A request that fails on the
-  // device (an address outside the guest's memory, a failed read) is not an
-  // error here: it completes with VIRTIO_BLK_S_IOERR.
+  // connection, and the guest reports it. Aborted: the kick submitted the
+  // request of the schedule's power cut (RequestSchedule::CutsAt). A request
+  // that fails on the device (an address outside the guest's memory, a failed
+  // read) is not an error here: it completes with VIRTIO_BLK_S_IOERR.
   absl::Status HandleMessage(const VhostUserMessage &message);
 
   // The guest's reply to a SLAVE_VRING_CALL, read from the backend-request
@@ -139,6 +154,15 @@ class VhostUserBlk {
   // The requests the guest kicked that have not completed: for the report of
   // a host that is killed while the guest hangs.
   int RequestsInFlight() const { return requests_in_flight_; }
+
+  // At a power cut (with a schedule): gives the store each write submitted
+  // and not completed, in submission order, as if it completed now, so a
+  // cut may keep it. Its data is the guest's memory at the cut, one outcome
+  // a real device allows; the page may have changed since the submission,
+  // as virtio_blk sets no BLK_FEAT_STABLE_WRITES and so
+  // mm/page-writeback.c:folio_wait_stable does not wait (Linux v7.3-rc7).
+  // A write the device cannot read is left out: it would write nothing.
+  absl::Status TakeWritesInFlight();
 
  private:
   struct Region {
@@ -169,6 +193,8 @@ class VhostUserBlk {
     bool malformed;
     // The number the schedule gave it at the kick; unused with no schedule.
     std::uint64_t index = 0;
+    // A FLUSH's BlockStore::FlushPoint, taken at the kick.
+    std::uint64_t flush_point = 0;
   };
 
   VhostUserBlk(VhostUserLink *link, GuestMemory *memory, BlockStore *store,
@@ -214,6 +240,10 @@ class VhostUserBlk {
   // The completion: does the I/O, fills the used ring, calls the guest.
   absl::Status Complete(const Request &request);
   std::uint8_t Execute(const Request &request, std::uint32_t &written);
+  // The guest's buffers of a read or write, if each is in its memory, goes
+  // the right way, and all of them fit the image from the request's sector.
+  std::optional<std::vector<std::span<std::byte>>> Buffers(
+      const Request &request) const;
   std::uint8_t ExecuteReadWrite(const Request &request, std::uint32_t &written);
   std::uint8_t ExecuteGetId(const Request &request, std::uint32_t &written);
 
@@ -239,6 +269,8 @@ class VhostUserBlk {
   int calls_in_flight_ = 0;
   // Requests scheduled on the controller whose completion has not run.
   int requests_in_flight_ = 0;
+  // The writes among them, by the schedule's number (TakeWritesInFlight).
+  std::map<std::uint64_t, Request> writes_in_flight_;
 };
 
 }  // namespace dcfs

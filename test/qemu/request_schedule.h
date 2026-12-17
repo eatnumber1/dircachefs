@@ -6,7 +6,8 @@
 // by its number among all the requests the guest submits since boot, or by
 // disk, kind and ordinal. One schedule serves every disk of a run, so a rule
 // may name requests of two disks. A request with no rule keeps
-// its latency and the submit order.
+// its latency and the submit order. One more rule, `cut at N keep {...}`,
+// ends the run as a power loss (PowerCut).
 #ifndef TEST_QEMU_REQUEST_SCHEDULE_H_
 #define TEST_QEMU_REQUEST_SCHEDULE_H_
 
@@ -28,6 +29,33 @@
 
 namespace dcfs {
 
+// 512-byte sectors of one write, counted from its first (0), both ends in.
+struct SectorRange {
+  std::uint64_t first;
+  std::uint64_t last;
+};
+
+// A write that reached the media before the power failed: whole, or only
+// the sectors listed (a torn write). Always `disk D write K`.
+struct KeptWrite {
+  RequestSelector write;
+  std::optional<std::vector<SectorRange>> sectors;
+};
+
+// `cut at N keep {W [sectors A[-B] ...], ...}`: the power fails on every
+// disk at once as request N is submitted, so N never reaches a disk, and
+// each disk keeps what a flush made stable plus exactly the writes of
+// `keep`; every other write the guest saw complete is lost. Which writes
+// the generator may keep is formal/cachefs_wal.tla's: a crash leaves each
+// page any content written since its last sync (PageChoices over wopts),
+// and on ext4 and xfs a page's pieces independently (a torn write).
+struct PowerCut {
+  RequestSelector at;
+  std::vector<KeptWrite> keep;
+  // The rule as written, for the report.
+  std::string text;
+};
+
 // Not thread-safe: the devices call it from the controller's one thread.
 class RequestSchedule {
  public:
@@ -37,6 +65,9 @@ class RequestSchedule {
   // of another shape, an unknown kind, a disk at or past `disk_count` (when
   // the caller knows it), N equal to M, and for rules that contain a cycle
   // (`order 1 before 2` with `order 2 before 1`): none of those can hold.
+  // Also InvalidArgument for a second `cut`, a keep entry that is not
+  // `disk D write K` or is named twice or is the cut's own request, and a
+  // sector range whose first is past its last.
   static absl::StatusOr<RequestSchedule> Parse(
       std::string_view text,
       std::optional<std::size_t> disk_count = std::nullopt);
@@ -45,6 +76,16 @@ class RequestSchedule {
   // order (the global form of a selector), and also the next of its kind on
   // that disk, counted in the guest's submission order (the kind form).
   std::uint64_t Submit(std::size_t disk, RequestKind kind);
+
+  // Whether the submitted request `index` is the cut's: then the run ends
+  // here, and cut_reached() says so from now on.
+  bool CutsAt(std::uint64_t index);
+  const std::optional<PowerCut> &cut() const { return cut_; }
+  bool cut_reached() const { return cut_reached_; }
+
+  // The index of the request `selector` names, if it has been submitted
+  // (for a kind form, only if some rule names it).
+  std::optional<std::uint64_t> Resolve(const RequestSelector &selector) const;
 
   // FailedPrecondition if `index`, which Blocked(index) says must wait,
   // would wait for itself: a rule names it after a request that, through
@@ -72,18 +113,19 @@ class RequestSchedule {
 
   // One sentence for each rule that has not held at the end of a run: a
   // request still waiting, and what for (a request not yet submitted, or
-  // not yet complete). Empty when every rule held.
+  // not yet complete), and a cut not reached. Empty when every rule held.
   std::vector<std::string> Unfinished() const;
 
  private:
   RequestSchedule() = default;
 
+  // A `cut` line: InvalidArgument for a second one, or one Parse refuses.
+  absl::Status AddCut(std::string_view line,
+                      std::optional<std::size_t> disk_count);
+
   // The selectors a request answers to: its index, and its kind form if some
   // rule names that.
   std::vector<RequestSelector> Names(std::uint64_t index) const;
-  // The index a selector means, if that request has been submitted (and, for
-  // a kind form, some rule names it).
-  std::optional<std::uint64_t> Resolve(const RequestSelector &selector) const;
   // A request `index` waits for, as the rule wrote it.
   struct Blocker {
     std::string selector;
@@ -118,6 +160,8 @@ class RequestSchedule {
   std::map<std::pair<std::size_t, RequestKind>, std::uint64_t> kind_counts_;
   std::map<std::uint64_t, absl::AnyInvocable<absl::Status()>> waiting_;
   std::uint64_t submitted_ = 0;
+  std::optional<PowerCut> cut_;
+  bool cut_reached_ = false;
 };
 
 }  // namespace dcfs

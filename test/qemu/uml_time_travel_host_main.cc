@@ -4,7 +4,8 @@
 // holds 108 bytes). Standard input and output are one socket whose other end
 // the runner holds: "READY" is written once both sockets listen, and its end
 // of file ends a wait for a guest that never came. Exits 0 when the guest ends
-// cleanly, else 1 with the status on standard error; 2 for a bad command line.
+// cleanly, else 1 with the status on standard error; 2 for a bad command line;
+// kUmlHostCutExitStatus when the schedule's power cut ended the run.
 // On SIGTERM it reports the last messages on standard error, exits 1; that is
 // acted on only at the two polls (AcceptGuest, CombinedLink::Receive): a host
 // blocked elsewhere, as in a send to a full guest socket, ends at SIGKILL.
@@ -30,6 +31,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/syscalls_extra.h"
 #include "test/qemu/uml_time_travel_host.h"
+#include "test/qemu/uml_verdict.h"
 
 // NOLINTBEGIN(misc-use-internal-linkage): the flag objects ABSL_FLAG defines
 // are looked up by name from other translation units.
@@ -45,7 +47,8 @@ ABSL_FLAG(std::uint64_t, latency_write_ns, 0, "Latency of a write request.");
 ABSL_FLAG(std::uint64_t, latency_flush_ns, 0, "Latency of a flush request.");
 ABSL_FLAG(std::string, schedule, "",
           "Rules for the completion order of the guest's requests, `order N "
-          "before M`, separated by ';' or newlines (request_schedule.h).");
+          "before M`, and at most one power cut, `cut at N keep {...}`, "
+          "separated by ';' or newlines (request_schedule.h).");
 ABSL_FLAG(std::uint64_t, epoch, 0,
           "What the guest's GET_TOD answers, in ns since 1970.");
 // NOLINTEND(misc-use-internal-linkage)
@@ -128,18 +131,23 @@ int main(int argc, char **argv) {
   options.report = &*report;
   // The ready line, then the end of this side's output: the runner reads to
   // that end, and a host that died first has no line to read.
-  absl::Status ended = dcfs::RunUmlTimeTravelHost(options, *runner, [&runner] {
-    absl::FPrintF(stdout, "READY\n");
-    if (std::fflush(stdout) != 0) {
-      return absl::UnknownError("cannot write the ready line");
-    }
-    return dcfs::Shutdown(*runner, kShutWrite);
-  });
+  absl::StatusOr<dcfs::UmlTimeTravelHostEnd> ended =
+      dcfs::RunUmlTimeTravelHost(options, *runner, [&runner] {
+        absl::FPrintF(stdout, "READY\n");
+        if (std::fflush(stdout) != 0) {
+          return absl::UnknownError("cannot write the ready line");
+        }
+        return dcfs::Shutdown(*runner, kShutWrite);
+      });
   // Told to stop: the report said so on standard error already.
-  if (absl::IsCancelled(ended)) return 1;
+  if (absl::IsCancelled(ended.status())) return 1;
   if (!ended.ok()) {
-    absl::FPrintF(stderr, "uml_time_travel_host: %s\n", ended.ToString());
+    absl::FPrintF(stderr, "uml_time_travel_host: %s\n",
+                  ended.status().ToString());
     return 1;
+  }
+  if (*ended == dcfs::UmlTimeTravelHostEnd::kCut) {
+    return dcfs::kUmlHostCutExitStatus;
   }
   return 0;
 }

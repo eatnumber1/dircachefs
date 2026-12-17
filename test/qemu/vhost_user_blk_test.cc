@@ -238,15 +238,18 @@ class FakeImage : public BlockStore {
                       out.begin());
     return absl::OkStatus();
   }
-  absl::Status Write(std::uint64_t offset,
+  absl::Status Write(std::uint64_t /*request*/, std::uint64_t offset,
                      std::span<const std::byte> data) override {
     if (fail) return absl::DataLossError("write");
     ++writes;
     std::ranges::copy(data, std::span(bytes).subspan(offset).begin());
     return absl::OkStatus();
   }
-  absl::Status Flush() override {
+  // The writes taken so far: what each flush was asked to make stable.
+  std::uint64_t FlushPoint() const override { return writes; }
+  absl::Status Flush(std::uint64_t point) override {
     ++flushes;
+    flush_points.push_back(point);
     if (fail_flush) return absl::DataLossError("flush");
     return absl::OkStatus();
   }
@@ -259,6 +262,7 @@ class FakeImage : public BlockStore {
   bool fail_flush = false;
   int writes = 0;
   int flushes = 0;
+  std::vector<std::uint64_t> flush_points;
 };
 
 // back() of an empty list is a failure of the test, not a crash.
@@ -562,6 +566,7 @@ class DeviceTest : public ::testing::Test {
   std::uint64_t reply_value_ = 0;
   absl::StatusCode reply_code_ = absl::StatusCode::kOk;
   Submitted late_read_ = {.head = 0, .status_addr = 0};
+  Submitted late_flush_ = {.head = 0, .status_addr = 0};
   int replies_checked_ = 0;
   std::uint32_t submitted_ = 0;
 };
@@ -763,6 +768,28 @@ TEST_F(DeviceTest, AFlushFlushesTheImage) {
   EXPECT_EQ(Status(f), kOk);
   EXPECT_EQ(image_.flushes, 1);
   EXPECT_EQ(Used(0), std::make_pair(std::uint32_t{f.head}, 1u));
+}
+
+// A flush makes stable the writes completed before it was submitted, and no
+// later one (virtio: a write is stable once "a VIRTIO_BLK_T_FLUSH request is
+// sent after the write is completed and is completed itself"). The first
+// write completes, then the guest submits a flush and a second write; the
+// second, faster, completes before the flush, which still covers one write.
+TEST_F(DeviceTest, AFlushCoversTheWritesCompletedBeforeItWasSubmitted) {
+  constexpr std::uint64_t kSecondSector = 2;
+  Handshake();
+  Submit(kOut, 1, {Buf(kData)});
+  ASSERT_THAT(Kick(), IsOk());
+  before_reply_ = [this] {
+    if (late_flush_.status_addr != 0) return;
+    late_flush_ = Submit(kFlush, 0, {});
+    Submit(kOut, kSecondSector, {Buf(kData)});
+    ASSERT_THAT(Kick(), IsOk());
+  };
+  Idle();
+  EXPECT_EQ(Status(late_flush_), kOk);
+  EXPECT_EQ(image_.writes, 2);
+  EXPECT_THAT(image_.flush_points, ElementsAre(1));
 }
 
 TEST_F(DeviceTest, GetIdWritesTheDeviceId) {

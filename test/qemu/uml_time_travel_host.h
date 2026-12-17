@@ -57,22 +57,32 @@ struct UmlTimeTravelHostOptions {
   // (time_travel_trace.h), each after "uml_time_travel_host: ", then one line
   // of what the controller waits for (TimeTravelController::DescribeState)
   // and each disk's requests in flight. A hang guard's report only: it
-  // decides no verdict.
+  // decides no verdict. A cut's line goes here too.
   const FileDescriptor *report = nullptr;
 };
 
-// Opens the images, listens on every socket, calls `ready` (from then on a
-// connection is queued, never refused) and serves the guest, which connects
-// to the time-travel socket first and to the devices, in any order, after
-// its START. OK when the guest ends with no I/O in flight. Otherwise the
-// status of what failed: no disk (InvalidArgument), an image or a socket,
-// `ready`, `abandon` readable or hung up before the guest connected
-// (FailedPrecondition), `options.terminate` readable (Cancelled, after the
-// report), or TimeTravelController::Run() (such as DataLoss for a guest that
-// left I/O unfinished). Both blocking polls watch `terminate`.
-absl::Status RunUmlTimeTravelHost(const UmlTimeTravelHostOptions &options,
-                                  const FileDescriptor &abandon,
-                                  absl::FunctionRef<absl::Status()> ready);
+// How a run that did not fail ended.
+enum class UmlTimeTravelHostEnd {
+  // The guest closed its sockets with no I/O in flight.
+  kGuestEnded,
+  // The schedule's `cut` rule was reached (PowerCut): the guest's sockets
+  // are closed, as a power loss leaves it a dead link, and each image holds
+  // what the cut kept. The report gets one line naming the rule.
+  kCut,
+};
+
+// Opens the images (FileBlockStores: at any end but a cut, every cached
+// write is written out), listens on every socket, calls `ready` (from then on
+// a connection is queued, never refused) and serves the guest, which
+// connects to the time-travel socket first and to the devices after its
+// START. Otherwise the status of what failed: no disk (InvalidArgument), an
+// image or a socket, `ready`, `abandon` readable or hung up before the
+// guest connected (FailedPrecondition), `options.terminate` (Cancelled,
+// after the report), TimeTravelController::Run() (such as DataLoss), a cut
+// never reached (FailedPrecondition), or a keep-set (FileBlockStore::Cut).
+absl::StatusOr<UmlTimeTravelHostEnd> RunUmlTimeTravelHost(
+    const UmlTimeTravelHostOptions &options, const FileDescriptor &abandon,
+    absl::FunctionRef<absl::Status()> ready);
 
 }  // namespace dcfs
 

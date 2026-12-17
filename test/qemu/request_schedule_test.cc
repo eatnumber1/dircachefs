@@ -3,7 +3,10 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -18,9 +21,13 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::StatusIs;
+using ::testing::AllOf;
 using ::testing::ElementsAre;
+using ::testing::Eq;
+using ::testing::Field;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Optional;
 using ::testing::UnorderedElementsAre;
 
 constexpr std::size_t kTwoDisks = 2;
@@ -323,6 +330,91 @@ TEST(RequestScheduleTest, SelectorsOfAnotherShapeAreRefused) {
     EXPECT_THAT(RequestSchedule::Parse(text),
                 StatusIs(absl::StatusCode::kInvalidArgument,
                          HasSubstr("order N before M")))
+        << text;
+  }
+}
+
+TEST(RequestScheduleCutTest, ACutRuleKeepsItsWritesAndTheirSectors) {
+  constexpr std::string_view kRule =
+      "cut at disk 0 write 1 keep {disk 0 write 0 sectors 0-1 3, "
+      "disk 1 write 2}";
+  ASSERT_OK_AND_ASSIGN(RequestSchedule schedule,
+                       RequestSchedule::Parse(kRule, kTwoDisks));
+  auto sectors = [](std::uint64_t first, std::uint64_t last) {
+    return AllOf(Field(&SectorRange::first, first),
+                 Field(&SectorRange::last, last));
+  };
+  EXPECT_THAT(
+      schedule.cut(),
+      Optional(AllOf(
+          Field(&PowerCut::at,
+                RequestSelector::OfKind(0, RequestKind::kWrite, 1)),
+          Field(&PowerCut::text, kRule),
+          Field(
+              &PowerCut::keep,
+              ElementsAre(
+                  AllOf(
+                      Field(&KeptWrite::write,
+                            RequestSelector::OfKind(0, RequestKind::kWrite, 0)),
+                      Field(&KeptWrite::sectors,
+                            Optional(ElementsAre(sectors(0, 1),
+                                                 sectors(kFourth, kFourth))))),
+                  AllOf(Field(&KeptWrite::write,
+                              RequestSelector::OfKind(1, RequestKind::kWrite,
+                                                      kThird)),
+                        Field(&KeptWrite::sectors, Eq(std::nullopt))))))));
+
+  ASSERT_OK_AND_ASSIGN(RequestSchedule none,
+                       RequestSchedule::Parse("cut at 4 keep {}"));
+  EXPECT_THAT(none.cut(), Optional(Field(&PowerCut::keep, IsEmpty())));
+}
+
+// The cut's request is found at its submission, and so are the kept writes.
+TEST(RequestScheduleCutTest, TheCutIsReachedWhenItsRequestIsSubmitted) {
+  ASSERT_OK_AND_ASSIGN(
+      RequestSchedule schedule,
+      RequestSchedule::Parse("cut at disk 0 write 1 keep {disk 0 write 0}"));
+  EXPECT_FALSE(schedule.CutsAt(schedule.Submit(0, RequestKind::kWrite)));
+  EXPECT_FALSE(schedule.CutsAt(schedule.Submit(0, RequestKind::kFlush)));
+  EXPECT_FALSE(schedule.cut_reached());
+  EXPECT_THAT(schedule.Unfinished(),
+              ElementsAre(HasSubstr("cut at disk 0 write 1 was never "
+                                    "reached")));
+  EXPECT_TRUE(schedule.CutsAt(schedule.Submit(0, RequestKind::kWrite)));
+  EXPECT_TRUE(schedule.cut_reached());
+  EXPECT_THAT(schedule.Unfinished(), IsEmpty());
+  EXPECT_EQ(
+      schedule.Resolve(RequestSelector::OfKind(0, RequestKind::kWrite, 0)), 0u);
+}
+
+TEST(RequestScheduleCutTest, KeepSetsThatCannotBeAreRefused) {
+  for (const auto &[text, why] :
+       std::vector<std::pair<std::string, std::string>>{
+           {"cut at 1 keep {0}", "names a write as `disk D write K`"},
+           {"cut at 1 keep {disk 0 read 0}",
+            "names a write as `disk D write K`"},
+           {"cut at 1 keep {disk 0 write 0, disk 0 write 0}", "named twice"},
+           {"cut at disk 0 write 0 keep {disk 0 write 0}",
+            "never reaches the disk"},
+           {"cut at 1 keep {}; cut at 2 keep {}", "one power cut"},
+           {"cut at 1 keep {disk 0 write 0 sectors 3-1}", "3-1"}}) {
+    EXPECT_THAT(RequestSchedule::Parse(text),
+                StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr(why)))
+        << text;
+  }
+}
+
+TEST(RequestScheduleCutTest, CutRulesOfAnotherShapeAreRefused) {
+  for (const std::string &text :
+       {"cut at 1", "cut 1 keep {}", "cut at 1 keep {disk 0 write 0",
+        "cut at 1 keep disk 0 write 0}", "cut at 1 keep {} 2",
+        "cut at 1 keep {disk 0 write 0 sectors}",
+        "cut at 1 keep {disk 0 write 0 sectors x}",
+        "cut at 1 keep {disk 0 write 0 sectors 1-}", "cut at 1 keep {,}",
+        "cut at 1 keep {disk 0 write 0,}"}) {
+    EXPECT_THAT(RequestSchedule::Parse(text),
+                StatusIs(absl::StatusCode::kInvalidArgument,
+                         HasSubstr("cut at N keep {")))
         << text;
   }
 }

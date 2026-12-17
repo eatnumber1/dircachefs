@@ -671,6 +671,23 @@ def _qemu_test_targets_impl(ctx):
         "qemu_cc_test(c): time_travel_schedule = 3 is not a string",
         time_travel_schedule_refusal("c", "ext", 3),
     )
+    for schedule in [
+        "cut at 1 keep {}",
+        "order 1 before 0; cut at 2 keep {disk 0 write 0}",
+        "order 1 before 0\n  cut at 2 keep {} # a comment",
+    ]:
+        asserts.equals(
+            env,
+            "qemu_cc_test(c): time_travel_schedule has a `cut` rule, which " +
+            "needs the guest booted again from the images it leaves (row " +
+            "F1540 b2, not built): a target cannot check a cut yet",
+            time_travel_schedule_refusal("c", "ext", schedule),
+        )
+    asserts.equals(
+        env,
+        None,
+        time_travel_schedule_refusal("c", "ext", "order 1 before 0 # no cut"),
+    )
     return unittest.end(env)
 
 def _time_travel_ext_impl(ctx):

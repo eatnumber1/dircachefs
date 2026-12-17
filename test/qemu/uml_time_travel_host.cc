@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -93,6 +94,79 @@ void WriteReport(const FileDescriptor *report,
   }
 }
 
+// The report of a host told to stop (UmlTimeTravelHostOptions::report).
+void ReportTerminated(const TimeTravelController &controller,
+                      const std::vector<std::unique_ptr<VhostUserBlk>> &devices,
+                      const RequestSchedule &schedule,
+                      const FileDescriptor *report) {
+  std::vector<std::string> lines = controller.trace().Lines();
+  std::string summary =
+      absl::StrCat("terminated: ", controller.DescribeState());
+  for (std::size_t i = 0; i < devices.size(); ++i) {
+    absl::StrAppend(&summary, "; disk ", i, ": ",
+                    devices[i]->RequestsInFlight(), " requests in flight");
+  }
+  for (const std::string &rule : schedule.Unfinished()) {
+    absl::StrAppend(&summary, "; ", rule);
+  }
+  lines.push_back(std::move(summary));
+  WriteReport(report, lines);
+}
+
+// The cut's keep-set, disk by disk (FileBlockStore::Cut). A rule's disk
+// is below the disk count (RequestSchedule::Parse was given it).
+// FailedPrecondition for a kept write the guest never submitted.
+absl::Status ApplyCut(const PowerCut &cut, const RequestSchedule &schedule,
+                      std::vector<HostDisk> &disks) {
+  std::vector<std::vector<CutKeep>> keeps(disks.size());
+  for (const KeptWrite &kept : cut.keep) {
+    std::optional<std::uint64_t> index = schedule.Resolve(kept.write);
+    if (!index.has_value()) {
+      return absl::FailedPreconditionError(absl::StrCat(
+          kept.write.ToString(), " was never submitted before the cut"));
+    }
+    keeps[kept.write.disk].push_back({.request = *index,
+                                      .name = kept.write.ToString(),
+                                      .sectors = kept.sectors});
+  }
+  // Every disk's set is checked before any image is written, so a refused
+  // set leaves all of them as they were.
+  for (std::size_t i = 0; i < disks.size(); ++i) {
+    RETURN_IF_ERROR(disks[i].store->CheckCut(keeps[i]));
+  }
+  for (std::size_t i = 0; i < disks.size(); ++i) {
+    RETURN_IF_ERROR(disks[i].store->Cut(keeps[i]));
+  }
+  return absl::OkStatus();
+}
+
+// A run that `ended` (Run()'s status) other than by the cut. A cache (a run
+// with a cut rule it did not reach) is written out to the images, with no
+// fsync: a later process reads them through the same host page cache. With
+// no cache there is nothing to write, as before there were cuts.
+absl::StatusOr<UmlTimeTravelHostEnd> EndWithoutCut(
+    absl::Status ended, const RequestSchedule &schedule,
+    std::vector<HostDisk> &disks) {
+  for (HostDisk &disk : disks) {
+    RETURN_IF_ERROR(disk.store->WriteOut(disk.store->FlushPoint()));
+  }
+  std::vector<std::string> unfinished = schedule.Unfinished();
+  if (absl::IsOutOfRange(ended)) {
+    // Only a cut can be unfinished here: a held request is I/O in flight.
+    if (!unfinished.empty()) {
+      return absl::FailedPreconditionError(absl::StrCat(
+          "the guest ended, but ", absl::StrJoin(unfinished, "; ")));
+    }
+    return UmlTimeTravelHostEnd::kGuestEnded;
+  }
+  // A guest that ended with a request held for a rule: say which rule.
+  if (absl::IsDataLoss(ended) && !unfinished.empty()) {
+    return absl::DataLossError(absl::StrCat(
+        ended, "; rules that did not hold: ", absl::StrJoin(unfinished, "; ")));
+  }
+  return ended;
+}
+
 }  // namespace
 
 absl::StatusOr<std::vector<UmlTimeTravelHostDisk>> PairUmlTimeTravelHostDisks(
@@ -122,9 +196,9 @@ absl::StatusOr<std::vector<UmlTimeTravelHostDisk>> PairUmlTimeTravelHostDisks(
   return disks;
 }
 
-absl::Status RunUmlTimeTravelHost(const UmlTimeTravelHostOptions &options,
-                                  const FileDescriptor &abandon,
-                                  absl::FunctionRef<absl::Status()> ready) {
+absl::StatusOr<UmlTimeTravelHostEnd> RunUmlTimeTravelHost(
+    const UmlTimeTravelHostOptions &options, const FileDescriptor &abandon,
+    absl::FunctionRef<absl::Status()> ready) {
   if (options.disks.empty()) return absl::InvalidArgumentError("no disk");
   // One schedule for every disk: a rule may name requests of two of them. It
   // outlives the devices, whose held requests call back into it.
@@ -132,10 +206,15 @@ absl::Status RunUmlTimeTravelHost(const UmlTimeTravelHostOptions &options,
       RequestSchedule schedule,
       RequestSchedule::Parse(options.schedule, options.disks.size()));
   std::vector<HostDisk> disks(options.disks.size());
+  // Only a cut needs writes held off the image; any other run writes
+  // through, as it did before there was a cut.
+  WriteCache cache =
+      schedule.cut().has_value() ? WriteCache::kVolatile : WriteCache::kNone;
   for (std::size_t i = 0; i < disks.size(); ++i) {
     ASSIGN_OR_RETURN(FileDescriptor image,
                      syscalls::open(options.disks[i].image, O_RDWR));
-    ASSIGN_OR_RETURN(disks[i].store, FileBlockStore::Create(std::move(image)));
+    ASSIGN_OR_RETURN(disks[i].store,
+                     FileBlockStore::Create(std::move(image), cache));
   }
   ASSIGN_OR_RETURN(FileDescriptor time_travel_listener,
                    ListenUnix(options.time_travel_socket, kBacklog));
@@ -181,27 +260,25 @@ absl::Status RunUmlTimeTravelHost(const UmlTimeTravelHostOptions &options,
   // is the expected end only when nothing was left in flight (OutOfRange).
   absl::Status ended = controller->Run();
   if (absl::IsCancelled(ended)) {
-    std::vector<std::string> lines = controller->trace().Lines();
-    std::string summary =
-        absl::StrCat("terminated: ", controller->DescribeState());
-    for (std::size_t i = 0; i < devices.size(); ++i) {
-      absl::StrAppend(&summary, "; disk ", i, ": ",
-                      devices[i]->RequestsInFlight(), " requests in flight");
-    }
-    for (const std::string &rule : schedule.Unfinished()) {
-      absl::StrAppend(&summary, "; ", rule);
-    }
-    lines.push_back(std::move(summary));
-    WriteReport(options.report, lines);
+    ReportTerminated(*controller, devices, schedule, options.report);
   }
-  if (absl::IsOutOfRange(ended)) return absl::OkStatus();
-  // A guest that ended with a request held for a rule: say which rule.
-  std::vector<std::string> unfinished = schedule.Unfinished();
-  if (absl::IsDataLoss(ended) && !unfinished.empty()) {
-    return absl::DataLossError(absl::StrCat(
-        ended, "; rules that did not hold: ", absl::StrJoin(unfinished, "; ")));
+  const std::optional<PowerCut> &cut = schedule.cut();
+  if (cut.has_value() && schedule.cut_reached()) {
+    // The power is gone: the writes in flight join the cache, which a cut
+    // may keep; the guest's sockets close, so that it sees a dead link (and
+    // panics); then each image gets what the cut kept.
+    for (const std::unique_ptr<VhostUserBlk> &device : devices) {
+      RETURN_IF_ERROR(device->TakeWritesInFlight());
+    }
+    devices.clear();
+    controller.reset();
+    for (HostDisk &disk : disks) disk.link.reset();
+    RETURN_IF_ERROR(ApplyCut(*cut, schedule, disks));
+    WriteReport(options.report,
+                {absl::StrCat("power cut as scheduled: ", cut->text)});
+    return UmlTimeTravelHostEnd::kCut;
   }
-  return ended;
+  return EndWithoutCut(std::move(ended), schedule, disks);
 }
 
 }  // namespace dcfs

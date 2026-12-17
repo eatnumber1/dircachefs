@@ -181,6 +181,9 @@ absl::Status VhostUserBlk::Schedule(Request request) {
       case kBlkFlush:
         latency = latencies_.flush_ns;
         kind = RequestKind::kFlush;
+        // At the submission: the writes completed before it are the ones
+        // it makes stable (BlockStore's comment).
+        request.flush_point = store_->FlushPoint();
         break;
       case kBlkGetId:
         latency = latencies_.get_id_ns;
@@ -193,6 +196,17 @@ absl::Status VhostUserBlk::Schedule(Request request) {
   std::uint64_t due = controller_->now() + latency;
   if (schedule_ == nullptr) return ScheduleCompletion(std::move(request), due);
   request.index = schedule_->Submit(disk_, kind);
+  // The power fails as the request is submitted, so it never reaches the
+  // disk: the error ends the controller's Run, and the host applies the cut
+  // (RunUmlTimeTravelHost). In cachefs_wal.tla's terms the crash is a step
+  // between two others; nothing of this request has happened.
+  if (schedule_->CutsAt(request.index)) {
+    return absl::AbortedError(absl::StrCat("the power is cut as request ",
+                                           request.index, " is submitted"));
+  }
+  if (kind == RequestKind::kWrite) {
+    writes_in_flight_.emplace(request.index, request);
+  }
   if (!schedule_->Blocked(request.index)) {
     return ScheduleCompletion(std::move(request), due);
   }
@@ -212,28 +226,54 @@ absl::Status VhostUserBlk::ScheduleCompletion(Request request,
       time, [this, request = std::move(request)] { return Complete(request); });
 }
 
-std::uint8_t VhostUserBlk::ExecuteReadWrite(const Request &request,
-                                            std::uint32_t &written) {
+std::optional<std::vector<std::span<std::byte>>> VhostUserBlk::Buffers(
+    const Request &request) const {
   bool in = request.type == kBlkIn;
   std::vector<std::span<std::byte>> buffers;
   std::uint64_t total = 0;
-  // Everything is checked before the image is touched.
   for (const Segment &segment : request.data) {
     std::optional<std::span<std::byte>> bytes =
         Lookup(segment.addr, segment.len, false);
-    if (segment.device_writes != in || !bytes.has_value()) return kStatusIoErr;
+    if (segment.device_writes != in || !bytes.has_value()) return std::nullopt;
     buffers.push_back(*bytes);
     total += segment.len;
   }
   std::uint64_t size = store_->size_bytes();
   if (request.sector > size / kBlkSectorBytes ||
       total > size - (request.sector * kBlkSectorBytes)) {
-    return kStatusIoErr;
+    return std::nullopt;
   }
+  return buffers;
+}
+
+absl::Status VhostUserBlk::TakeWritesInFlight() {
+  for (const auto &[index, request] : writes_in_flight_) {
+    std::optional<std::vector<std::span<std::byte>>> buffers = Buffers(request);
+    // A write the device cannot read would complete with IOERR, writing
+    // nothing.
+    if (!buffers.has_value()) continue;
+    std::uint64_t offset = request.sector * kBlkSectorBytes;
+    for (std::span<const std::byte> buffer : *buffers) {
+      RETURN_IF_ERROR(store_->Write(index, offset, buffer));
+      offset += buffer.size();
+    }
+  }
+  writes_in_flight_.clear();
+  return absl::OkStatus();
+}
+
+std::uint8_t VhostUserBlk::ExecuteReadWrite(const Request &request,
+                                            std::uint32_t &written) {
+  bool in = request.type == kBlkIn;
+  // Everything is checked before the image is touched.
+  std::optional<std::vector<std::span<std::byte>>> buffers = Buffers(request);
+  if (!buffers.has_value()) return kStatusIoErr;
+  std::uint64_t total = 0;
   std::uint64_t offset = request.sector * kBlkSectorBytes;
-  for (std::span<std::byte> buffer : buffers) {
-    absl::Status status =
-        in ? store_->Read(offset, buffer) : store_->Write(offset, buffer);
+  for (std::span<std::byte> buffer : *buffers) {
+    total += buffer.size();
+    absl::Status status = in ? store_->Read(offset, buffer)
+                             : store_->Write(request.index, offset, buffer);
     if (status.ok()) {
       offset += buffer.size();
       continue;
@@ -268,7 +308,7 @@ std::uint8_t VhostUserBlk::Execute(const Request &request,
     case kBlkOut:
       return ExecuteReadWrite(request, written);
     case kBlkFlush:
-      return store_->Flush().ok() ? kStatusOk : kStatusIoErr;
+      return store_->Flush(request.flush_point).ok() ? kStatusOk : kStatusIoErr;
     case kBlkGetId:
       return ExecuteGetId(request, written);
     default:
@@ -278,6 +318,7 @@ std::uint8_t VhostUserBlk::Execute(const Request &request,
 
 absl::Status VhostUserBlk::Complete(const Request &request) {
   --requests_in_flight_;
+  writes_in_flight_.erase(request.index);
   // Requests that waited for this one are queued behind it, at this time.
   if (schedule_ != nullptr) RETURN_IF_ERROR(schedule_->Complete(request.index));
   std::uint32_t written = 0;

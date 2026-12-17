@@ -417,6 +417,16 @@ def time_travel_schedule_refusal(name, time_travel, schedule, macro = "qemu_cc_t
             "%s(%s): time_travel_schedule holds a quote, which the runner's " +
             "argument is quoted with"
         ) % (macro, name)
+
+    # A cut ends the boot as cut, which the runner passes; only a boot from
+    # the images it leaves can check them (request_schedule.h, PowerCut).
+    for rule in schedule.replace("\n", ";").split(";"):
+        if rule.split("#")[0].strip().split(" ")[0] == "cut":
+            return (
+                "%s(%s): time_travel_schedule has a `cut` rule, which needs " +
+                "the guest booted again from the images it leaves (row " +
+                "F1540 b2, not built): a target cannot check a cut yet"
+            ) % (macro, name)
     return None
 
 def uml_time_travel_args(

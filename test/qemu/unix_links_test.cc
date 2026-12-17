@@ -4,16 +4,19 @@
 // the guest on the other end. Every wait is on a descriptor the test
 // controls, and a peer that must end a read closes its end.
 #include <sys/socket.h>
+#include <sys/types.h>
 
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <memory>
+#include <optional>
 #include <span>
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
@@ -25,6 +28,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/link_test_wire.h"
+#include "test/qemu/request_schedule.h"
 #include "test/qemu/socket_io.h"
 #include "test/qemu/time_travel_message.h"
 #include "test/qemu/unix_time_travel_link.h"
@@ -348,17 +352,71 @@ class FileBlockStoreTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(FileDescriptor image, MemfdCreate("image", 0));
     ASSERT_THAT(BackingFtruncate(image, kImageBytes), IsOk());
-    ASSERT_OK_AND_ASSIGN(store_, FileBlockStore::Create(std::move(image)));
+    ASSERT_OK_AND_ASSIGN(image_, syscalls::dup(image));
+    ASSERT_OK_AND_ASSIGN(store_, FileBlockStore::Create(std::move(image),
+                                                        WriteCache::kVolatile));
   }
 
+  // Sector `sector` as the image file holds it (the media, not the cache).
+  Bytes OnMedia(std::uint64_t sector) {
+    Bytes out(kSectorBytes);
+    EXPECT_THAT(BackingPread(image_, out.data(), out.size(),
+                             static_cast<off_t>(sector * kSectorBytes))
+                    .status(),
+                IsOk());
+    return out;
+  }
+  // Sector `sector` as the store reads it back.
+  Bytes ReadBack(std::uint64_t sector) {
+    Bytes out(kSectorBytes);
+    EXPECT_THAT(store_->Read(sector * kSectorBytes, out), IsOk());
+    return out;
+  }
+  // `count` sectors as request `request` at `sector`, in one piece, each
+  // sector filled with its own byte: `first`, then the bytes after it.
+  void WriteNumbered(std::uint64_t request, std::uint64_t sector,
+                     std::uint64_t count, std::uint8_t first) {
+    ASSERT_THAT(
+        store_->Write(request, sector * kSectorBytes, Numbered(count, first)),
+        IsOk());
+  }
+  static Bytes Numbered(std::uint64_t count, std::uint8_t first) {
+    Bytes data;
+    for (std::uint64_t i = 0; i < count; ++i) {
+      data.insert(data.end(), kSectorBytes, static_cast<std::byte>(first + i));
+    }
+    return data;
+  }
+  // `count` sectors read back from `sector`, in one read.
+  Bytes ReadSectors(std::uint64_t sector, std::uint64_t count) {
+    Bytes out(count * kSectorBytes);
+    EXPECT_THAT(store_->Read(sector * kSectorBytes, out), IsOk());
+    return out;
+  }
+  // `count` sectors of `fill`, written as request `request` at `sector` in
+  // two pieces when it has more than one sector, as a chain of buffers is.
+  void WriteSectors(std::uint64_t request, std::uint64_t sector,
+                    std::uint64_t count, std::byte fill) {
+    Bytes data(count * kSectorBytes, fill);
+    std::span<const std::byte> all(data);
+    std::uint64_t split = count > 1 ? kSectorBytes : all.size();
+    ASSERT_THAT(store_->Write(request, sector * kSectorBytes, all.first(split)),
+                IsOk());
+    if (split == all.size()) return;
+    ASSERT_THAT(
+        store_->Write(request, (sector + 1) * kSectorBytes, all.subspan(split)),
+        IsOk());
+  }
+
+  FileDescriptor image_;
   std::unique_ptr<FileBlockStore> store_;
 };
 
 TEST_F(FileBlockStoreTest, SizeIsTheFilesAndWhatWasWrittenReadsBack) {
   EXPECT_EQ(store_->size_bytes(), kImageBytes);
   Bytes data = ToBytes("sector data");
-  ASSERT_THAT(store_->Write(kSectorBytes, data), IsOk());
-  ASSERT_THAT(store_->Flush(), IsOk());
+  ASSERT_THAT(store_->Write(0, kSectorBytes, data), IsOk());
+  ASSERT_THAT(store_->Flush(store_->FlushPoint()), IsOk());
   Bytes out(data.size());
   ASSERT_THAT(store_->Read(kSectorBytes, out), IsOk());
   EXPECT_EQ(out, data);
@@ -376,6 +434,169 @@ TEST_F(FileBlockStoreTest, AReadPastTheEndIsOutOfRange) {
 TEST_F(FileBlockStoreTest, CreateRefusesAClosedDescriptor) {
   EXPECT_THAT(FileBlockStore::Create(FileDescriptor()).status(),
               StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+constexpr std::byte kOld{0x11};
+constexpr std::byte kNew{0x22};
+constexpr std::uint8_t kFirstWrite = 0x30;
+constexpr std::uint8_t kSecondWrite = 0x40;
+// A sector, as an iterator step.
+constexpr auto kStep = static_cast<std::ptrdiff_t>(kSectorBytes);
+
+// With no cache (a run with no cut) a write reaches the image at once.
+TEST(FileBlockStoreWriteThroughTest, AWriteReachesTheImageAtOnce) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor image, MemfdCreate("image", 0));
+  ASSERT_THAT(BackingFtruncate(image, kImageBytes), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor media, syscalls::dup(image));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<FileBlockStore> store,
+                       FileBlockStore::Create(std::move(image)));
+  Bytes data(kSectorBytes, kNew);
+  ASSERT_THAT(store->Write(0, kSectorBytes, data), IsOk());
+  ASSERT_OK_AND_ASSIGN(Bytes file, ReadFileBytes(media, 2 * kSectorBytes));
+  EXPECT_EQ(Bytes(file.begin() + kStep, file.end()), data);
+}
+
+// A read that starts inside a cached write takes the bytes at its offset.
+TEST_F(FileBlockStoreTest, AReadFromTheMiddleOfACachedWrite) {
+  constexpr std::uint64_t kFour = 4;
+  WriteNumbered(0, 0, kFour, kFirstWrite);
+  Bytes want = Numbered(kFour, kFirstWrite);
+  EXPECT_EQ(ReadSectors(1, 2), Bytes(want.begin() + kStep, want.end() - kStep));
+}
+
+// A read across two cached writes puts each at its place in the result.
+TEST_F(FileBlockStoreTest, AReadAcrossTwoCachedWrites) {
+  WriteNumbered(0, 0, 2, kFirstWrite);
+  WriteNumbered(1, 2, 2, kSecondWrite);
+  Bytes want = Numbered(1, kFirstWrite + 1);
+  Bytes second = Numbered(1, kSecondWrite);
+  want.insert(want.end(), second.begin(), second.end());
+  EXPECT_EQ(ReadSectors(1, 2), want);
+}
+
+// A later write over part of an earlier one wins where they overlap.
+TEST_F(FileBlockStoreTest, AReadOfAWritePartlyOverwrittenByALaterOne) {
+  constexpr std::uint64_t kFour = 4;
+  WriteNumbered(0, 0, kFour, kFirstWrite);
+  WriteNumbered(1, 2, 1, kSecondWrite);
+  Bytes want = Numbered(kFour, kFirstWrite);
+  Bytes later = Numbered(1, kSecondWrite);
+  absl::c_copy(later, want.begin() + (2 * kStep));
+  EXPECT_EQ(ReadSectors(1, kFour - 1), Bytes(want.begin() + kStep, want.end()));
+}
+
+// A completed write stays in the cache, off the media, and reads back.
+TEST_F(FileBlockStoreTest, AWriteIsHeldInTheCacheAndReadsBack) {
+  WriteSectors(0, 1, 1, kOld);
+  EXPECT_EQ(OnMedia(1), Bytes(kSectorBytes));
+  EXPECT_EQ(ReadBack(1), Bytes(kSectorBytes, kOld));
+  // The latest of two writes to one sector is what a read sees.
+  WriteSectors(1, 1, 1, kNew);
+  EXPECT_EQ(ReadBack(1), Bytes(kSectorBytes, kNew));
+}
+
+// A flush persists the writes taken before its point, and no later one.
+TEST_F(FileBlockStoreTest, AFlushPersistsExactlyTheWritesBeforeItsPoint) {
+  WriteSectors(0, 1, 1, kOld);
+  std::uint64_t point = store_->FlushPoint();
+  WriteSectors(1, 2, 1, kNew);
+  ASSERT_THAT(store_->Flush(point), IsOk());
+  EXPECT_EQ(OnMedia(1), Bytes(kSectorBytes, kOld));
+  EXPECT_EQ(OnMedia(2), Bytes(kSectorBytes));
+  EXPECT_EQ(ReadBack(2), Bytes(kSectorBytes, kNew));
+}
+
+// The end of a run whose cut never came writes the cache out, in order.
+TEST_F(FileBlockStoreTest, WriteOutPutsTheCachedWritesOnTheImage) {
+  WriteSectors(0, 1, 1, kOld);
+  WriteSectors(1, 1, 1, kNew);
+  WriteSectors(2, 2, 1, kOld);
+  ASSERT_THAT(store_->WriteOut(store_->FlushPoint()), IsOk());
+  EXPECT_EQ(OnMedia(1), Bytes(kSectorBytes, kNew));
+  EXPECT_EQ(OnMedia(2), Bytes(kSectorBytes, kOld));
+}
+
+TEST_F(FileBlockStoreTest, ACutWithNoKeptWriteDropsEveryUnflushedWrite) {
+  WriteSectors(0, 1, 1, kOld);
+  ASSERT_THAT(store_->Flush(store_->FlushPoint()), IsOk());
+  WriteSectors(1, 1, 1, kNew);
+  WriteSectors(2, 2, 1, kNew);
+  ASSERT_THAT(store_->Cut({}), IsOk());
+  EXPECT_EQ(OnMedia(1), Bytes(kSectorBytes, kOld));
+  EXPECT_EQ(OnMedia(2), Bytes(kSectorBytes));
+}
+
+TEST_F(FileBlockStoreTest, ACutPersistsJustTheKeptWrite) {
+  WriteSectors(0, 1, 1, kOld);
+  WriteSectors(1, 2, 1, kNew);
+  std::vector<CutKeep> keep = {
+      {.request = 1, .name = "second", .sectors = std::nullopt}};
+  ASSERT_THAT(store_->Cut(keep), IsOk());
+  EXPECT_EQ(OnMedia(1), Bytes(kSectorBytes));
+  EXPECT_EQ(OnMedia(2), Bytes(kSectorBytes, kNew));
+}
+
+// A torn write: of a four-sector write in two pieces, only sectors 1 and 3
+// reached the media.
+TEST_F(FileBlockStoreTest, ASectorMaskPersistsOnlyTheNamedSectors) {
+  constexpr std::uint64_t kAt = 4;
+  constexpr std::uint64_t kLength = 4;
+  constexpr std::uint64_t kLast = kLength - 1;
+  WriteSectors(0, kAt, kLength, kNew);
+  std::vector<CutKeep> keep = {
+      {.request = 0,
+       .name = "torn",
+       .sectors = std::vector<SectorRange>{{.first = 1, .last = 1},
+                                           {.first = kLast, .last = kLast}}}};
+  ASSERT_THAT(store_->Cut(keep), IsOk());
+  EXPECT_EQ(OnMedia(kAt), Bytes(kSectorBytes));
+  EXPECT_EQ(OnMedia(kAt + 1), Bytes(kSectorBytes, kNew));
+  EXPECT_EQ(OnMedia(kAt + 2), Bytes(kSectorBytes));
+  EXPECT_EQ(OnMedia(kAt + kLast), Bytes(kSectorBytes, kNew));
+}
+
+// Two kept writes to one sector both reached the media, the later last; a
+// keep-set of the earlier alone leaves its data (cachefs_wal.tla: a crash
+// may leave any content written since the sync).
+TEST_F(FileBlockStoreTest, OfTwoKeptWritesToASectorTheLaterLands) {
+  WriteSectors(0, 1, 1, kOld);
+  WriteSectors(1, 1, 1, kNew);
+  std::vector<CutKeep> both = {
+      {.request = 1, .name = "later", .sectors = std::nullopt},
+      {.request = 0, .name = "earlier", .sectors = std::nullopt}};
+  ASSERT_THAT(store_->Cut(both), IsOk());
+  EXPECT_EQ(OnMedia(1), Bytes(kSectorBytes, kNew));
+
+  constexpr std::uint64_t kEarlier = 2;
+  constexpr std::uint64_t kLater = kEarlier + 1;
+  WriteSectors(kEarlier, 2, 1, kOld);
+  WriteSectors(kLater, 2, 1, kNew);
+  std::vector<CutKeep> earlier = {
+      {.request = kEarlier, .name = "earlier", .sectors = std::nullopt}};
+  ASSERT_THAT(store_->Cut(earlier), IsOk());
+  EXPECT_EQ(OnMedia(2), Bytes(kSectorBytes, kOld));
+}
+
+// A keep-set that cannot be applied leaves the media as it was.
+TEST_F(FileBlockStoreTest, AKeepSetThatCannotBeAppliedIsRefusedByName) {
+  constexpr std::uint64_t kUnflushedAt = 3;
+  WriteSectors(0, 1, 2, kNew);
+  ASSERT_THAT(store_->Flush(store_->FlushPoint()), IsOk());
+  WriteSectors(1, kUnflushedAt, 2, kNew);
+  std::vector<CutKeep> flushed = {
+      {.request = 0, .name = "disk 0 write 0", .sectors = std::nullopt}};
+  EXPECT_THAT(store_->Cut(flushed),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       testing::HasSubstr("disk 0 write 0")));
+  std::vector<CutKeep> past_end = {
+      {.request = 1,
+       .name = "disk 0 write 1",
+       .sectors = std::vector<SectorRange>{{.first = 0, .last = 2}}}};
+  EXPECT_THAT(store_->Cut(past_end),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       testing::HasSubstr("disk 0 write 1")));
+  EXPECT_EQ(OnMedia(kUnflushedAt), Bytes(kSectorBytes));
+  EXPECT_EQ(ReadBack(kUnflushedAt), Bytes(kSectorBytes, kNew));
 }
 
 }  // namespace

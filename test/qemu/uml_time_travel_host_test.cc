@@ -16,9 +16,11 @@
 #include <utility>
 #include <vector>
 
+#include "absl/base/call_once.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -37,6 +39,7 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 
 constexpr std::size_t kHeaderBytes = 12;
@@ -72,15 +75,23 @@ class UmlTimeTravelHostTest : public ::testing::Test {
     ready_ = std::promise<void>();
     std::future<void> ready = ready_.get_future();
     done_ = std::async(std::launch::async, [this] {
-      return RunUmlTimeTravelHost(options_, abandon_,
-                                  [this] { return SignalReady(); });
+      absl::StatusOr<UmlTimeTravelHostEnd> end = RunUmlTimeTravelHost(
+          options_, abandon_, [this] { return SignalReady(); });
+      // A host that ended before it was ready (a refused option) ends the
+      // wait too: the test then reads its status, not a timeout.
+      MarkReady();
+      return end;
     });
     // Either the host is ready, or it ended without being (a bad option).
     ready.wait();
   }
 
+  // Once: by the host when it is ready, or by its thread when it ends.
+  void MarkReady() {
+    absl::call_once(ready_once_, [this] { ready_.set_value(); });
+  }
   absl::Status SignalReady() {
-    ready_.set_value();
+    MarkReady();
     return absl::OkStatus();
   }
 
@@ -89,7 +100,8 @@ class UmlTimeTravelHostTest : public ::testing::Test {
   FileDescriptor abandon_;
   FileDescriptor runner_end_;
   std::promise<void> ready_;
-  std::future<absl::Status> done_;
+  absl::once_flag ready_once_;
+  std::future<absl::StatusOr<UmlTimeTravelHostEnd>> done_;
 };
 
 // Both sockets exist once the ready signal is given, so the guest, which the
@@ -268,6 +280,20 @@ constexpr std::uint64_t kAvailAt = 0x200;
 constexpr std::uint64_t kUsedAt = 0x400;
 constexpr std::uint64_t kRequestAt = 0x800;
 constexpr std::uint64_t kStatusAt = 0x810;
+// A two-sector write to sectors kWriteSector and the next: descriptors
+// kWriteHead and the two after it, its header, status and data at these
+// addresses.
+constexpr std::uint16_t kWriteHead = 2;
+constexpr std::uint16_t kWriteChain = 3;
+constexpr std::uint64_t kWriteAt = 0x820;
+constexpr std::uint64_t kWriteStatusAt = 0x830;
+constexpr std::uint64_t kWriteDataAt = 0xa00;
+constexpr std::uint32_t kSectorBytes = 512;
+constexpr std::uint64_t kWriteSector = 1;
+constexpr std::uint32_t kWriteBytes = 2 * kSectorBytes;
+constexpr std::uint32_t kOutType = 1;
+constexpr std::byte kWritten{0x5a};
+constexpr std::size_t kBlkHeaderSectorAt = 8;
 constexpr std::uint64_t kDescBytes = 16;
 constexpr std::uint64_t kDescLenAt = 8;
 constexpr std::uint64_t kDescFlagsAt = 12;
@@ -307,7 +333,50 @@ class DeviceGuest {
     Put<std::uint16_t>(page, kDescBytes + kDescFlagsAt, kDescWrite);
     Put<std::uint16_t>(page, kAvailAt + kRingIdxOffset, 1);
     Put<std::uint32_t>(page, kRequestAt, kFlushType);
+    // The write's chain: header, data, status.
+    struct Descriptor {
+      std::uint64_t addr;
+      std::uint32_t len;
+      std::uint16_t flags;
+    };
+    std::array<Descriptor, kWriteChain> chain = {
+        {{.addr = kWriteAt, .len = kBlkHeaderBytes, .flags = kDescNext},
+         {.addr = kWriteDataAt, .len = kWriteBytes, .flags = kDescNext},
+         {.addr = kWriteStatusAt, .len = 1, .flags = kDescWrite}}};
+    for (std::uint16_t i = 0; i < kWriteChain; ++i) {
+      std::uint64_t at = kDescBytes * (kWriteHead + i);
+      Put<std::uint64_t>(page, at, kGuest + chain.at(i).addr);
+      Put<std::uint32_t>(page, at + kDescLenAt, chain.at(i).len);
+      Put<std::uint16_t>(page, at + kDescFlagsAt, chain.at(i).flags);
+      Put<std::uint16_t>(page, at + kDescNextAt,
+                         static_cast<std::uint16_t>(kWriteHead + i + 1));
+    }
+    Put<std::uint32_t>(page, kWriteAt, kOutType);
+    Put<std::uint64_t>(page, kWriteAt + kBlkHeaderSectorAt, kWriteSector);
+    for (std::size_t i = 0; i < kWriteBytes; ++i) {
+      page[kWriteDataAt + i] = kWritten;
+    }
     return BackingPwrite(memory_, page.data(), page.size(), 0).status();
+  }
+
+  // Puts the heads on the avail ring from its start, its index after them.
+  absl::Status Publish(const std::vector<std::uint16_t> &heads) {
+    Bytes ring = Concat(AsBytes<std::uint16_t>(0),
+                        AsBytes(static_cast<std::uint16_t>(heads.size())));
+    for (std::uint16_t head : heads) {
+      ring = Concat(std::move(ring), AsBytes(head));
+    }
+    return BackingPwrite(memory_, ring.data(), ring.size(), kAvailAt).status();
+  }
+
+  // Reads the device's call and answers it, as vhost_user_reply does.
+  absl::Status AnswerCall() {
+    Bytes call(kHeaderBytes + kVringStateBytes);
+    RETURN_IF_ERROR(ReadMessage(backend_, call));
+    return WriteAll(backend_,
+                    VhostMessage(kVhostUserSlaveVringCall,
+                                 kVhostUserVersion | kVhostUserFlagReply,
+                                 AsBytes<std::uint64_t>(0)));
   }
 
   // What virtio_uml sends from the start of the probe to SET_VRING_ADDR.
@@ -456,6 +525,177 @@ TEST_F(UmlTimeTravelHostTest, ARuleThatCanNeverHoldIsRefusedBeforeReady) {
                        testing::HasSubstr("cycle")));
   EXPECT_THAT(ConnectUnix(options_.time_travel_socket).status(),
               StatusIs(absl::StatusCode::kNotFound));
+}
+
+// --- A power cut --------------------------------------------------------
+
+class UmlTimeTravelHostCutTest : public UmlTimeTravelHostTest {
+ protected:
+  absl::StatusOr<TimeTravelMessage> ReadHost() {
+    Bytes wire(kMessageBytes);
+    RETURN_IF_ERROR(ReadMessage(time_travel_, wire));
+    TimeTravelMessage message = {};
+    std::memcpy(&message, wire.data(), wire.size());
+    return message;
+  }
+  void Say(TimeTravelOp op, std::uint32_t seq, std::uint64_t time) {
+    TimeTravelMessage message = {.op = op, .seq = seq, .time = time};
+    ASSERT_THAT(WriteAll(time_travel_, AsBytes(message)), IsOk());
+  }
+
+  // A guest whose write (request 0, `disk 0 write 0`) completes, and which
+  // then submits a flush (request 1): the time-travel steps of
+  // CombinedLinkDisksTest's KickBothAndSleep, with one disk.
+  void WriteThenSubmitAFlush() {
+    constexpr std::uint64_t kSleepUntil = 1000;
+    ASSERT_OK_AND_ASSIGN(time_travel_,
+                         ConnectUnix(options_.time_travel_socket));
+    ASSERT_NO_FATAL_FAILURE(Say(TimeTravelOp::kStart, 1, 0));
+    Bytes start_ack(kMessageBytes);
+    ASSERT_THAT(Recvmsg(time_travel_, start_ack, kStartAckFds).status(),
+                IsOk());
+    ASSERT_THAT(guest_.Connect(options_.disks[0].vhost_user_socket), IsOk());
+    ASSERT_THAT(guest_.SetUpRing(kGuest + kUsedAt), IsOk());
+    ASSERT_THAT(guest_.Enable(), IsOk());
+    ASSERT_THAT(guest_.Publish({kWriteHead}), IsOk());
+    ASSERT_THAT(guest_.Kick(), IsOk());
+    ASSERT_NO_FATAL_FAILURE(Say(TimeTravelOp::kRequest, 2, kSleepUntil));
+    ASSERT_THAT(ReadHost(), IsOk());
+    ASSERT_NO_FATAL_FAILURE(Say(TimeTravelOp::kWait, 3, 0));
+    ASSERT_THAT(ReadHost(), IsOk());
+    // The write completes at once (no latency): the call, then the RUN.
+    ASSERT_NO_FATAL_FAILURE(Say(TimeTravelOp::kGet, 4, 0));
+    ASSERT_THAT(ReadHost(), IsOk());
+    ASSERT_THAT(guest_.AnswerCall(), IsOk());
+    ASSERT_OK_AND_ASSIGN(TimeTravelMessage run, ReadHost());
+    ASSERT_EQ(run.op, TimeTravelOp::kRun);
+    ASSERT_THAT(guest_.Publish({kWriteHead, 0}), IsOk());
+    ASSERT_THAT(guest_.Kick(), IsOk());
+  }
+
+  // Sector `sector` of disk `disk`'s image on disk.
+  Bytes ImageSector(std::size_t disk, std::uint64_t sector) {
+    absl::StatusOr<std::string> image =
+        ReadFileToString(options_.disks[disk].image);
+    EXPECT_THAT(image, IsOk());
+    if (!image.ok() || image->size() < kImageBytes) return {};
+    Bytes bytes(kSectorBytes);
+    std::memcpy(bytes.data(), image->data() + (sector * kSectorBytes),
+                kSectorBytes);
+    return bytes;
+  }
+
+  // A guest on `disk` whose write is submitted, and stays in flight.
+  void SubmitAWrite(DeviceGuest &guest, std::size_t disk) {
+    ASSERT_THAT(guest.Connect(options_.disks[disk].vhost_user_socket), IsOk());
+    ASSERT_THAT(guest.SetUpRing(kGuest + kUsedAt), IsOk());
+    ASSERT_THAT(guest.Enable(), IsOk());
+    ASSERT_THAT(guest.Publish({kWriteHead}), IsOk());
+    ASSERT_THAT(guest.KickAndAwaitReply(), IsOk());
+  }
+
+  FileDescriptor time_travel_;
+  DeviceGuest guest_;
+};
+
+// The power fails as the flush is submitted, and the write is kept: the
+// image holds it, the run ends as cut, and the report names the rule.
+TEST_F(UmlTimeTravelHostCutTest, ACutKeepsTheKeptWriteAndEndsAsCut) {
+  options_.schedule = "cut at 1 keep {disk 0 write 0}";
+  ASSERT_OK_AND_ASSIGN(auto report,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  options_.report = &report.second;
+  Start();
+  ASSERT_NO_FATAL_FAILURE(WriteThenSubmitAFlush());
+  EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
+  EXPECT_EQ(ImageSector(0, kWriteSector), Bytes(kSectorBytes, kWritten));
+  report.second = FileDescriptor();
+  ASSERT_OK_AND_ASSIGN(std::string text, ReadAllFromBacking(report.first));
+  EXPECT_THAT(text, testing::HasSubstr("power cut as scheduled: cut at 1 "
+                                       "keep {disk 0 write 0}"));
+}
+
+// The same with nothing kept: the write the guest saw complete is lost.
+TEST_F(UmlTimeTravelHostCutTest, ACutWithNothingKeptLosesTheWrite) {
+  options_.schedule = "cut at 1 keep {}";
+  Start();
+  ASSERT_NO_FATAL_FAILURE(WriteThenSubmitAFlush());
+  EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
+  EXPECT_EQ(ImageSector(0, kWriteSector), Bytes(kSectorBytes));
+}
+
+// A write still in flight at the cut may have reached the media, torn: the
+// device copies its data from the guest's memory at the cut, one outcome a
+// real device allows (VhostUserBlk::TakeWritesInFlight). The rule holds the
+// write back past the cut.
+TEST_F(UmlTimeTravelHostCutTest, AWriteInFlightAtTheCutIsKeptTorn) {
+  options_.schedule =
+      "order 1 before 0; cut at 1 keep {disk 0 write 0 sectors 1}";
+  Start();
+  ASSERT_OK_AND_ASSIGN(time_travel_, ConnectUnix(options_.time_travel_socket));
+  ASSERT_NO_FATAL_FAILURE(SubmitAWrite(guest_, 0));
+  ASSERT_THAT(guest_.Publish({kWriteHead, 0}), IsOk());
+  ASSERT_THAT(guest_.Kick(), IsOk());
+  EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
+  EXPECT_EQ(ImageSector(0, kWriteSector), Bytes(kSectorBytes));
+  EXPECT_EQ(ImageSector(0, kWriteSector + 1), Bytes(kSectorBytes, kWritten));
+}
+
+// A keep-set refused on one disk leaves every image as it was, the other
+// disk's included: each disk's set is checked before any image is written.
+TEST_F(UmlTimeTravelHostCutTest, ARefusedKeepSetLeavesEveryImageUntouched) {
+  options_.disks.push_back(MakeDisk(1));
+  ASSERT_THAT(
+      WriteStringToFile(options_.disks[1].image, std::string(kImageBytes, 0)),
+      IsOk());
+  options_.schedule =
+      "order 2 before 0; order 2 before 1; cut at 2 keep {disk 0 write 0, "
+      "disk 1 write 0 sectors 2}";
+  Start();
+  ASSERT_OK_AND_ASSIGN(time_travel_, ConnectUnix(options_.time_travel_socket));
+  ASSERT_NO_FATAL_FAILURE(SubmitAWrite(guest_, 0));
+  DeviceGuest second;
+  ASSERT_NO_FATAL_FAILURE(SubmitAWrite(second, 1));
+  ASSERT_THAT(guest_.Publish({kWriteHead, 0}), IsOk());
+  ASSERT_THAT(guest_.Kick(), IsOk());
+  EXPECT_THAT(done_.get(), StatusIs(absl::StatusCode::kInvalidArgument,
+                                    testing::HasSubstr("disk 1 write 0")));
+  EXPECT_EQ(ImageSector(0, kWriteSector), Bytes(kSectorBytes));
+  EXPECT_EQ(ImageSector(0, kWriteSector + 1), Bytes(kSectorBytes));
+}
+
+// With no cut, the end of the run persists every write, flushed or not, as
+// an image written through did.
+TEST_F(UmlTimeTravelHostCutTest, WithNoCutTheEndOfTheRunPersistsEveryWrite) {
+  Start();
+  ASSERT_NO_FATAL_FAILURE(WriteThenSubmitAFlush());
+  // The guest exits with the flush in flight: data loss, but the write it
+  // saw complete is on the image.
+  time_travel_ = FileDescriptor();
+  EXPECT_THAT(done_.get(), StatusIs(absl::StatusCode::kDataLoss));
+  EXPECT_EQ(ImageSector(0, kWriteSector), Bytes(kSectorBytes, kWritten));
+}
+
+// A kept write that never completed cannot be kept: the run fails, naming it.
+TEST_F(UmlTimeTravelHostCutTest, AKeptWriteThatNeverCompletedFailsTheRun) {
+  options_.schedule = "cut at 1 keep {disk 0 write 1}";
+  Start();
+  ASSERT_NO_FATAL_FAILURE(WriteThenSubmitAFlush());
+  EXPECT_THAT(done_.get(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                                    testing::HasSubstr("disk 0 write 1")));
+}
+
+// A run that ends before its cut fails, naming the rule.
+TEST_F(UmlTimeTravelHostCutTest, ARunThatEndsBeforeItsCutFails) {
+  options_.schedule = "cut at 5 keep {}";
+  Start();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor time_travel,
+                       ConnectUnix(options_.time_travel_socket));
+  time_travel = FileDescriptor();
+  EXPECT_THAT(done_.get(),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       testing::HasSubstr("cut at request 5 was never "
+                                          "reached")));
 }
 
 // The same on the second disk, while the first is idle.
