@@ -472,6 +472,31 @@ time-travel socket at the cut, count a gtest `: Failure` line, pin the
 dead-link panic text in kernel_facts, and a marker the guest prints
 before the cut.
 
+**Reboot from the cut, b2 (2026-12-17).** A target with a `cut` needs
+`uml_boots = 2` and a seed. Boot 1 runs to the cut; boot 2 starts from
+boot 1's cut images (disks, raw vda, rootfs) with no schedule, the same
+seed and the kernel word `dcfs_after_cut`, and is judged as any boot. At
+the cut the host answers the kick, shuts down only the time-travel
+socket (the guest then panics "time-travel external link is broken",
+v6.18 arch/um/kernel/time.c:time_travel_handle_message), and waits until
+the guest has closed both channels of every disk; ECONNRESET on a device
+channel after the cut is the guest's exit. The run ends as a cut only
+then; any other end after the cut fails it. The cut boot passes only if
+the guest printed `DCFS-CUT-ARMED` (ArmCut() in test/qemu/guest/cut_arm.h,
+which first prints the kernel log's out-of-memory and oops lines, since a
+cut boot never reaches guest/init's reports) before its first kernel
+failure, that failure is the dead-link panic, and no gtest failure, exit
+or invariant line appeared. The panic text is pinned by the guest-observed
+`time_travel_cut_test_uml` (one UML kernel, so no kernel_facts series),
+which keeps write 1 of two and finds only it after the reboot. A cut
+boot's kernel also gets `panic_on_warn=1`, so a WARNING between the
+marker and the cut panics with other text and fails the boot. ArmCut
+reads the log through KernelLog() (test/qemu/guest/kernel_log.h, shared
+with the kernel_oops tool), and its OOM words are checked against
+guest/init's. Before a cut, ECONNRESET on a device channel still fails
+the run.
+
+
 **Count first, and over 100 go to russ.** russ, 2026-12-14: "If a tests's
 nondeterminism has more than say 100 possible interleaving states, come to
 me to discuss". So before any schedule is enumerated, the interleavings of
