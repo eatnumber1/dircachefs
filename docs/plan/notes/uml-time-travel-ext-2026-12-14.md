@@ -1,17 +1,21 @@
 # UML time-travel=ext for deterministic disk I/O
 
 Researched by: Sonnet 5.5 (2026-12-14)
-Fact-checked by:
+Fact-checked by: Claude Opus 5.5 (dcfs-fact-checker), 2026-12-16;
+corrections applied
 
 Decision (russ, 2026-12-14): make UML time-travel guests deterministic with
 disk I/O by following upstream's external mode, `time-travel=ext`, not a
 local idle patch.
 
 Nothing was built or run for this note. Every statement about a kernel is
-from reading source (Linux v7.3-rc7 in `~/Sources/linux`; the repo's build is
-6.18.55, and `um_timetravel.h`, `time.c` and `virtio_uml.c` carry the shared
-memory commit `bfb80d8bc92f`, in v6.11, so 6.18 has it). Statements marked
-"not verified" are guesses to settle in step 1 below. A fetch of the QEMU
+from reading source (Linux v7.3-rc7, a local clone of the kernel; the
+repo's build is 6.18.55, and `um_timetravel.h`, `time.c` and
+`virtio_uml.c` carry the shared memory commit `bfb80d8bc92f`, in v6.11,
+so 6.18 has it). The kernel claims were fact-checked against v6.12, v6.18
+and v7.3 sources on 2026-12-16.
+Statements marked "not verified" are still unchecked (usfstl's layout and
+licence, `qemu-storage-daemon`, the QEMU RFC). A fetch of the QEMU
 list thread (lore.kernel.org, vhost-user-sim RFC) was refused with HTTP 403;
 what is said of it comes from a search summary only.
 
@@ -66,8 +70,11 @@ header calls it the calendar) answers. The ops, from the header's
 | `GET_TOD` | guest to controller | time of day at boot |
 | `BROADCAST` | both | a message the guest prints |
 
-Every message but `WAIT` and `RUN` under shared memory is ACKed with the
-sender's `seq`; a wrong `seq` panics the guest (`time_travel_ext_req`).
+In message mode (no shared memory) `WAIT` is ACKed too, and the guest
+ACKs `RUN` (`time_travel_handle_message` ACKs `RUN`, `FREE_UNTIL` and
+`BROADCAST`), so the controller loop must read the ACK to each `RUN`. A
+wrong `seq` panics the guest (`time_travel_ext_req`). A `RUN` or `GET`
+time below the guest's current time panics ("time goes backwards").
 
 **What the guest does when idle.** `time_travel_sleep` asks
 `time_travel_update_time` for `S64_MAX`; the guest's own timer events sit on
@@ -85,14 +92,18 @@ follows a closed socket.
 (version 2, 4096-byte header, then one 128-byte slot per client:
 `time_travel_setup_shm`). Current time and `free_until` live there, a client
 posts its request in its slot with `FLAGS_REQ_RUN`, and `WAIT` and `RUN` get
-no ACK. This saves messages only when several clients share one calendar. A
-controller for one guest may ignore the optimisation, but it must still send
-two fds with the START ACK: `os_rcv_fd_msg` in `arch/um/os-Linux/file.c`
-leaves the caller's `fd[]` untouched when no fd arrives, and
-`time_travel_handle_message` then passes `fd[0]` to the mapping code. (Not
-verified: whether sending a memfd with version 0 makes the guest fall back; the
-guest checks `version` and "work[s] without shared memory" per the header.)
-Sending a real memfd with version 2 is the tested path upstream.
+no ACK. Even with one client, shared memory replaces `GET`, `UPDATE` and
+`REQUEST` too (`CAP_TIME_SHARE`): the controller must then maintain
+`current_time`, `running_id` and `free_until` and watch `req_time` and
+`FLAGS_REQ_RUN`. A controller that wants the message protocol must still
+send two fds with the START ACK. Sending no fds is undefined behaviour:
+`os_rcv_fd_msg` in `arch/um/os-Linux/file.c` leaves the caller's `fd[]`
+uninitialised, and
+`arch/um/kernel/time.c:time_travel_handle_message` (Linux v6.18.0) closes
+the garbage. For the message protocol send a memfd of at least 4096 bytes
+whose version is not 2; `time_travel_setup_shm` falls back cleanly
+(`arch/um/kernel/time.c:time_travel_setup_shm`, Linux v6.18.0). A valid
+version-2 memfd switches the guest to shared-memory mode.
 
 **A device places its completion at a virtual time.**
 `um_request_irq_tt` (`irq_kern.h`, `irq.c`) takes an irq, an fd, a type, a
@@ -102,8 +113,11 @@ runs `timetravel_handler`, with the irq, the fd, `dev_id` and the event,
 even with interrupts off or the guest idle
 (`sigio_run_timetravel_handlers` in `os-Linux/signal.c`). The handler reads
 the fd and calls `time_travel_add_irq_event(ev)`, which does `GET` and queues
-`ev` at the current time. The header comment requires this before the device
-ACKs on its own socket; the regular `handler` runs later, from the event, in
+`ev` at the current time. The comment in
+`arch/um/include/shared/irq_kern.h:um_request_irq_tt` (Linux v6.18.0)
+requires adding the event before
+the device ACKs on its own socket; the regular `handler` runs later, from
+the event, in
 guest context. `time_travel_add_irq_event` models no latency: its own comment
 says "we could model interrupt latency here". So the completion time is the
 guest's time at the moment the notification is handled, which is the time the
@@ -115,8 +129,12 @@ backend-request pipe with `um_request_irq_tt` and
 `arch/um/drivers/virtio_uml.c`). `vu_req_read_message` handles
 `VHOST_USER_SLAVE_VRING_CALL`, records the queue in `vq_irq_vq_map`, calls
 `time_travel_add_irq_event`, then sends the reply. `vu_notify` (guest kicks the
-device) calls `time_travel_propagate_time()`, an `UPDATE`, then writes the kick
-eventfd. Waiting for vhost-user replies uses `time_travel_wait_readable`, which
+device) calls `time_travel_propagate_time()` (an `UPDATE`, sent only in message
+mode) and then kicks. Without `VHOST_USER_PROTOCOL_F_INBAND_NOTIFICATIONS`
+the kick is a write to the kick eventfd; with it (required, see below)
+the kick is an in-band `VHOST_USER_VRING_KICK`
+(`arch/um/drivers/virtio_uml.c:vu_notify`, Linux v6.18.0).
+Waiting for vhost-user replies uses `time_travel_wait_readable`, which
 polls both the device fd and the controller socket
 (`__time_travel_wait_readable`), so a controller message cannot be starved.
 
@@ -154,11 +172,12 @@ without a second client. The state is `now`, the guest's latest `REQUEST`
 time, and a sorted list of device completions (time, action). The loop:
 
 1. `accept` the guest; on `START` reply `ACK` with `time` = client ID 0 and a
-   memfd holding a version-2 `schedshm` header plus the logfd (an `/dev/null`
-   descriptor is enough: the guest closes it).
+   memfd of at least 4096 bytes with a version other than 2 (message mode;
+   a version-2 memfd would switch the guest to shared-memory mode) plus the
+   logfd (an `/dev/null` descriptor is enough: the guest closes it).
 2. Poll the guest socket and the device fds. On `GET` reply `ACK` with
    `now`. On `UPDATE` set `now` to the message time (the guest only moves
-   forward) and ACK; a kick seen next on the eventfd is stamped `now`. On
+   forward) and ACK; a kick seen next is stamped `now`. On
    `REQUEST` store it and ACK. On `GET_TOD` reply with a fixed epoch (chosen
    once, so dates in the guest are deterministic too).
 3. On `WAIT`, loop: the next point is the smaller of the guest's request and
@@ -166,7 +185,7 @@ time, and a sorted list of device completions (time, action). The loop:
    it (see section 3: write the vring, send `VRING_CALL`), and the guest (in
    its wait loop, via the time-travel handler) answers with `GET`, which the
    controller serves, and the new `REQUEST`; recompute. If it is the guest's
-   request, set `now` and send `RUN(now)`.
+   request, set `now` and send `RUN(now)`, then read the guest's ACK of it.
 4. Never send `FREE_UNTIL` in the first version: the guest then asks for
    every step. It costs messages, not correctness.
 5. A closed guest socket ends the controller with the guest's exit status; a
@@ -206,30 +225,47 @@ is).
 
 ### Option B: virtio-blk over vhost-user
 
-`virtio_uml` (`virtio_uml.device=SOCKET:ID` on the kernel command line;
+`virtio_uml` (`virtio_uml.device=<socket>:<virtio_id>[:<platform_id>]` on
+the kernel command line, where the ID is the virtio device type, 2 for
+blk: two disks use the same id and different sockets;
 Kconfig `VIRTIO_UML`, per `third_party/linux/uml/baseline.config` an option
 the repo does not set today) makes the guest talk vhost-user to a backend
 process on a Unix socket. The path of one I/O under `ext`:
 
 1. The guest queues a request and `vu_notify` sends `UPDATE(t)` to the
-   controller, then writes the kick eventfd. `t` is the I/O's submit time.
+   controller (message mode only), then an in-band `VHOST_USER_VRING_KICK`;
+   with `REPLY_ACK` this blocks the guest until the backend replies. `t` is
+   the I/O's submit time.
 2. The backend (in the controller process) sees the kick, reads the request
    from the shared vring, does the real `pread`, `pwrite` or `fsync` on the
    image synchronously, and records a completion at `t + latency`. The
    latency is a constant per kind (read, write, flush). It is a chosen
    virtual time, so generic/192's atime deltas are exact.
 3. Until `t + latency` the controller lets the guest run, and does not grant a
-   `WAIT` past it. At that time it puts the used-ring entry in place and
+   `RUN` past it (the controller gates every `RUN`; with `FREE_UNTIL` never
+   sent, the guest `REQUEST`s and `WAIT`s for every advance).
+   At that time it puts the used-ring entry in place and
    sends `VHOST_USER_SLAVE_VRING_CALL` on the backend-request fd.
 4. The guest's handler `vu_req_interrupt_comm_handler` runs in signal
    context, asks the controller for the time with `GET`, queues the interrupt
    event at that time and ACKs; the controller then sends `RUN`.
 
-No kernel patch is involved; steps 1, 3 and 4 are the in-tree code. The one
-in-tree call to check is the order in step 3 and 4: the header says the
-handler must add its event before the device ACKs, so the controller must
-not send `RUN` until it has the guest's reply. Not verified; a small test
-guest settles it.
+No kernel patch is involved; steps 1, 3 and 4 are the in-tree code.
+
+**INBAND_NOTIFICATIONS is a requirement.** In
+`arch/um/drivers/virtio_uml.c:vu_setup_vq_call_fd` and `vu_setup_vq`
+(Linux v6.18.0), without `VHOST_USER_PROTOCOL_F_INBAND_NOTIFICATIONS` and
+`SLAVE_REQ` the call fd is a plain pipe registered with `um_request_irq`
+(no time-travel handler), so completions arrive unstamped, in real time.
+With INBAND, `kick_fd` is -1, no `SET_VRING_KICK` or `SET_VRING_CALL` is
+sent (`vu_setup_vq`), and the call arrives as `SLAVE_VRING_CALL` on the
+backend-request fd. `VHOST_USER_SUPPORTED_PROTOCOL_F`
+(`arch/um/drivers/vhost_user.h`) is MQ, REPLY_ACK, SLAVE_REQ, CONFIG,
+INBAND_NOTIFICATIONS; the feature came in commit `dd9ada562724` (v5.7).
+The order in steps 3 and 4 (the handler adds its event before the device
+ACKs, so the controller must not send
+`RUN` until it has the guest's reply) is from the comment on
+`um_request_irq_tt`; step 1 of section 6 settles it on a real guest.
 
 **Backends that exist.**
 - `qemu-storage-daemon --export type=vhost-user-blk` (QEMU docs) is a full
@@ -242,14 +278,15 @@ guest settles it.
 - usfstl's `control/` (virtio-net) and its vhost-user device library speak
   the time messages, but I found no block device. Reuse its protocol code
   as a reference, not a binary.
-- I found no `VHOST_USER_SLAVE_*` time message in `virtio_uml.c`: it handles
-  `CONFIG_CHANGE`, `VRING_CALL`, and rejects `IOTLB` and `HOST_NOTIFIER`.
-  The "extensions" usfstl mentions are between its controller and its
-  devices, not in the guest driver. Not verified in usfstl's source.
+- `virtio_uml.c` handles `CONFIG_CHANGE` and `VRING_CALL` and rejects
+  `IOTLB` and `HOST_NOTIFIER`. The usfstl README says its vhost-user
+  extensions are "implemented here and in the User-Mode-Linux virtio
+  driver": `INBAND_NOTIFICATIONS` is that extension.
 
 So the backend is ours: vhost-user's control plane (`GET_FEATURES`,
 `SET_FEATURES`, `SET_OWNER`, `SET_MEM_TABLE` with a mapped memfd,
-`SET_VRING_NUM/BASE/ADDR/KICK/CALL`, `GET_PROTOCOL_FEATURES`,
+`SET_VRING_NUM/BASE/ADDR` (no `KICK`/`CALL` under INBAND, see above),
+`GET_PROTOCOL_FEATURES`,
 `SET_SLAVE_REQ_FD`, `GET_CONFIG`) plus a split-virtqueue loop for
 `VIRTIO_BLK_T_IN`, `OUT`, `FLUSH` and `GET_ID`, plus the capacity in the
 config space. About 700 lines of C++, tested against the real guest.
@@ -302,11 +339,11 @@ how each is pinned. "Pinned" is a claim to test (step 2), not a fact yet.
 | Disk completion order and time | with a host I/O thread, the host decides | Option B: the backend does each request synchronously in the controller's one thread and delivers the completion at the controller's chosen time. No host thread races. This is the main change. |
 | Several requests in flight | the order the backend picks | the backend takes them in avail-ring order and completes them in the order the schedule names (section 3b); no unordered `poll` over eventfds |
 | The rootfs on `ubd` | its completions are untimed host events | move every disk to virtio-blk (open question 4). The root is an initramfs today (`rdinit=/init`), so only the test's disks matter; check in step 2 that nothing reads `ubd` after boot |
-| The console (`con0=fd:0,fd:1`) | a host pipe's SIGIO arrives in real time through `um_request_irq`, which has no time-travel handler | the guest only writes to it. Not verified: whether a write-ready irq fires; read `arch/um/drivers/line.c` and `chan_kern.c` in step 2 and, if it does, give it a pinned form (no irq, or a time-travel handler) |
+| The console (`con0=fd:0,fd:1`) | a host pipe's SIGIO arrives in real time through `um_request_irq`, which has no time-travel handler | `arch/um/drivers/line.c:line_setup_irq` (Linux v6.18.0) registers `IRQ_READ` and `IRQ_WRITE` with plain `um_request_irq`; write-ready fires on `EAGAIN` (`flush_buffer`), so a full host pipe gives a real-time irq. The fixes (no irq, or a time-travel handler) are not shown to be possible; step 2 must find out |
 | Other host fds with plain irqs | any `um_request_irq` fd | list them in step 2 from `/proc/interrupts` of a booted guest; each must be quiet or get a time-travel handler |
-| Guest RNG | `setup_arch` in `arch/um/kernel/um_arch.c` calls `os_getrandom` and `add_bootloader_randomness` with host entropy, so `/dev/urandom`, ASLR and the stack canary differ per run | the kernel has no switch. This is the one place a patch looks necessary: skip the host seed under `time-travel=ext` (about 3 lines; plausibly upstreamable as "reproducible simulation"). Without it, no random value may reach a verdict; `test/qemu/guest/init` sets `kernel.randomize_va_space` and a time-travel guest would set it to 0. Open question 7 |
+| Guest RNG | `setup_arch` in `arch/um/kernel/um_arch.c` calls `os_getrandom` and `add_bootloader_randomness` with host entropy, so `/dev/urandom`, ASLR and the stack canary differ per run | the kernel has no switch. This is the one place a patch looks necessary: skip the host seed under `time-travel=ext` (about 3 lines; plausibly upstreamable as "reproducible simulation"). Without it, no random value may reach a verdict; `test/qemu/guest/init` (lines 88-96) leaves `kernel.randomize_va_space` at the default 2 on purpose. Open question 7 |
 | Guest clocksource and wall time | `timer_read`, `time_travel_start` | in `ext`, `GET_TOD` gives the start and the controller returns a fixed epoch (the schedule's `epoch`). `time_travel_time` moves only by events and by `time_travel_update_time_rel(TIMER_MULTIPLIER)` on each clock read, a function of the guest's own execution |
-| Time spent in userspace | none passes: userspace runs in zero virtual time | deterministic by construction. The one nudge, `CONFIG_UML_MAX_USERSPACE_ITERATIONS` (default 10000 kernel/user switches, then a jiffy; commit `0b8b2668f998`), counts guest events only, so it is deterministic, but it is part of the kernel config and so of the cache key |
+| Time spent in userspace | none passes: userspace runs in zero virtual time | deterministic by construction. The one nudge, `CONFIG_UML_MAX_USERSPACE_ITERATIONS` (from v6.13, commit `0b8b2668f998`, so absent in 6.12; default 10000 kernel/user switches, then a jiffy), counts guest events only, so it is deterministic, but it is part of the kernel config and so of the cache key |
 | Preemption | the tick is a guest timer at fixed virtual times | deterministic given the same guest history; the controller cannot add preemption points (section 3b) |
 | `mem=` and page allocation | allocation order | fixed by the same history on one CPU; `mem=` is in the key |
 | The host | cpu count, load, `getrandom` as the controller sees them | the controller reads none of them for its decisions; its schedule file is an input |
@@ -551,7 +588,8 @@ needs first: measure the leaks, remove them, then the speed work.
 1. **Read usfstl and settle the unknowns** (about 1 day, no repo change).
    Read `control/` and the vhost-user code of usfstl; write a 100-line
    throwaway controller plus a trivial backend with one disk and boot the
-   `uml-scratch/linux-6.18` kernel (`build-6.18`) with `time-travel=ext:`
+   `uml-scratch/linux-6.18` kernel (`build-6.18`; `uml-scratch` is in
+   `lanes/lane-104/`, not the main checkout root) with `time-travel=ext:`
    and `virtio_uml.device=`. Answer: is a START ACK without memfd fatal; the
    handler/ACK ordering; whether `UPDATE` carries the submit time of every
    kick. Risk: the guest hangs on the first wrong message; keep a message
@@ -590,6 +628,35 @@ needs first: measure the leaks, remove them, then the speed work.
    then the first multi-target test (two requests in flight, both orders).
 10. **Optional:** `FREE_UNTIL`, if the guests slow down.
 
+**Step 1 done (2026-12-16, Main's worker; nothing committed but this
+paragraph).** A throwaway one-thread controller and vhost-user-blk stub
+(366 lines of C++) booted v6.18 UML (this note's base config plus
+`UML_TIME_TRAVEL_SUPPORT`, `VIRTIO_UML`, and `RAID6_PQ_BENCHMARK` off,
+which time travel depends on) with `time-travel=ext:` and
+`virtio_uml.device=SOCK:2`. Guest: a 4096-byte `O_DIRECT` write to
+`/dev/vda` while another thread sleeps 10 s. With INBAND, message mode
+(memfd version 0): the write took 1,000,448 ns of guest time at a chosen
+1 ms latency and 50,000,640 ns at 50 ms, the same in each of 5 runs; the
+sleep ended at 10,000,050,944 ns every time; the controller's message log
+was byte-identical across runs; 10 s of guest time took about 0.3 s of
+wall time. Without INBAND the guest used a kick eventfd and a plain call
+irq, the controller saw the kick with a stale time, and the write took
+928,922,624, 928,922,624 and 6,128,922,624 ns: neither deterministic nor
+the chosen latency. A version-2 memfd (shared memory) gave the same guest
+result with no REQUEST, GET or UPDATE messages. Found on the way: socket
+paths over 108 bytes fail to bind; the vhost-user header plus a u64 must be
+packed; GET_CONFIG is read in 4-byte pieces; the controller must read the
+guest's RUN ACK before sending anything else. Not yet explained: the
+guest's first clock reading differed between the two latencies (8.9 ms and
+1.1 ms after start). The production loop (steps 4, 5 and 7) must add what
+the stub left out: several requests in flight and their order from the
+schedule, flush and read latencies, VIRTIO_BLK_F_FLUSH and the config
+fields, descriptor-chain robustness, SET_MEM_TABLE with several regions,
+GET_TOD from the schedule, a non-zero exit on a closed socket, a ready
+signal and a log tail for the runner, two devices, and unit tests against a
+fake guest and a fake driver. Message mode for step 4: shared memory adds
+nothing with one client.
+
 **Failure modes.** The guest blocks forever if the controller dies: its
 `time_travel_handle_message` reads a closed socket and panics with
 `time-travel external link is broken`, so a dead controller is a prompt
@@ -617,8 +684,9 @@ backend maps the guest memory).
 
 ## Open questions
 
-1. Is the START ACK without a memfd fatal, and does `schedshm` version 0
-   fall back cleanly? (Step 1.)
+1. Settled by reading source (step 1 confirms on a guest): a START ACK
+   without fds is undefined behaviour, and a memfd with a version other
+   than 2 falls back cleanly to message mode.
 2. Does the handler/ACK order in step 3-4 of section 3 hold with a
    controller that serves `GET` while a completion is pending?
 3. What latency per kind is right for generic/192 and for the idle tests?
