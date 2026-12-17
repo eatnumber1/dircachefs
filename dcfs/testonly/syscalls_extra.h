@@ -92,6 +92,26 @@ absl::StatusOr<size_t> Sendmsg(const FileDescriptor &socket,
 // end of the stream, whoever else still holds it open.
 absl::Status Shutdown(const FileDescriptor &socket, int how);
 
+// listen(2) on a bound stream socket: up to `backlog` connections wait for
+// accept4(2), whenever it comes (unix(7)).
+absl::Status Listen(const FileDescriptor &socket, int backlog);
+
+// accept4(2) of the next connection on `listener`, blocking while there is
+// none, with SOCK_CLOEXEC added to `flags`.
+absl::StatusOr<FileDescriptor> Accept4(const FileDescriptor &listener,
+                                       int flags);
+
+// A stream socket of AF_UNIX bound to `path` and listening (socket, bind and
+// listen): the socket file exists once this returns, so a peer that connects
+// afterwards is queued, not refused. InvalidArgument for a `path` of 108
+// bytes or more (sockaddr_un's sun_path); bind(2)'s errno otherwise, as
+// EADDRINUSE for a path that is there. The caller removes the file.
+absl::StatusOr<FileDescriptor> ListenUnix(std::string_view path, int backlog);
+
+// A stream socket of AF_UNIX connected to the one at `path`: InvalidArgument
+// for a `path` that does not fit, else connect(2)'s errno.
+absl::StatusOr<FileDescriptor> ConnectUnix(std::string_view path);
+
 // The numbers of `fds`, which keep their owners: for an interface that
 // passes descriptors as ints (the vhost-user device's messages). Valid while
 // the descriptors are open.

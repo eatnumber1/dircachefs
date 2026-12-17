@@ -29,6 +29,8 @@ constexpr std::size_t kHeaderBytes = 12;
 constexpr std::size_t kFlagsAt = 4;
 constexpr std::size_t kSizeAt = 8;
 
+constexpr char kNotConnected[] = "the guest has not connected yet";
+
 // Reads the header (taking descriptors with it when `fds` is not null), then
 // the payload.
 absl::StatusOr<VhostUserMessage> ReadMessageOn(
@@ -76,13 +78,31 @@ absl::StatusOr<std::unique_ptr<UnixVhostUserLink>> UnixVhostUserLink::Create(
     FileDescriptor socket) {
   if (!socket.valid()) return absl::InvalidArgumentError("no socket");
   return std::unique_ptr<UnixVhostUserLink>(
-      new UnixVhostUserLink(std::move(socket)));
+      new UnixVhostUserLink(std::move(socket), FileDescriptor()));
 }
 
-UnixVhostUserLink::UnixVhostUserLink(FileDescriptor socket)
-    : socket_(std::move(socket)) {}
+absl::StatusOr<std::unique_ptr<UnixVhostUserLink>>
+UnixVhostUserLink::CreateListening(FileDescriptor listener) {
+  if (!listener.valid()) return absl::InvalidArgumentError("no listener");
+  return std::unique_ptr<UnixVhostUserLink>(
+      new UnixVhostUserLink(FileDescriptor(), std::move(listener)));
+}
+
+UnixVhostUserLink::UnixVhostUserLink(FileDescriptor socket,
+                                     FileDescriptor listener)
+    : socket_(std::move(socket)), listener_(std::move(listener)) {}
+
+absl::Status UnixVhostUserLink::AcceptConnection() {
+  if (!listener_.valid()) {
+    return absl::FailedPreconditionError("no listening socket to accept on");
+  }
+  ASSIGN_OR_RETURN(socket_, Accept4(listener_, 0));
+  listener_ = FileDescriptor();
+  return absl::OkStatus();
+}
 
 absl::StatusOr<VhostUserMessage> UnixVhostUserLink::ReceiveMessage() {
+  if (!connected()) return absl::FailedPreconditionError(kNotConnected);
   std::vector<FileDescriptor> fds;
   ASSIGN_OR_RETURN(VhostUserMessage message, ReadMessageOn(socket_, &fds));
   message.fds = DescriptorNumbers(fds);
@@ -104,6 +124,7 @@ absl::StatusOr<VhostUserMessage> UnixVhostUserLink::ReceiveBackendMessage() {
 }
 
 absl::Status UnixVhostUserLink::Reply(const VhostUserMessage &message) {
+  if (!connected()) return absl::FailedPreconditionError(kNotConnected);
   if (!message.fds.empty()) {
     return absl::InvalidArgumentError("the device sends no descriptors");
   }

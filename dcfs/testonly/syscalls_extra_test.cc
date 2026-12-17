@@ -170,5 +170,51 @@ TEST(SyscallsExtraTest, RecvmsgRefusesATruncatedControlMessage) {
   EXPECT_EQ(after.size(), before.size());
 }
 
+// A listening socket takes a connection made before accept4(2) is called (it
+// waits in the backlog, unix(7)), and both ends then carry bytes: the order
+// in which a peer connects and the host accepts is the caller's.
+TEST(SyscallsExtraTest, ListenUnixTakesAConnectionBeforeItIsAccepted) {
+  ASSERT_OK_AND_ASSIGN(std::string directory, MakeTempDirectory("/tmp", "x"));
+  std::string path = absl::StrCat(directory, "/sock");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor listener, ListenUnix(path, 1));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor client, ConnectUnix(path));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor accepted, Accept4(listener, 0));
+  std::array<std::byte, 1> sent = {std::byte{'x'}};
+  ASSERT_THAT(Sendmsg(client, sent, {}), IsOk());
+  std::array<std::byte, 1> received = {};
+  ASSERT_OK_AND_ASSIGN(ReceivedMessage message, Recvmsg(accepted, received, 0));
+  EXPECT_EQ(message.size, 1u);
+  EXPECT_EQ(received, sent);
+}
+
+// A path that does not fit sockaddr_un's sun_path (108 bytes with the
+// terminator, unix(7)) is refused before any socket is made; a path that is
+// bound already is EADDRINUSE; a path with no socket is ENOENT; a socket that
+// is not listening cannot accept (EINVAL).
+TEST(SyscallsExtraTest, ListenUnixAndConnectUnixReportTheirErrors) {
+  constexpr size_t kSunPathBytes = 108;
+  std::string too_long(kSunPathBytes, 'a');
+  // One byte less fits, with its terminator: a relative path, as the time-
+  // travel host's, in a directory of its own.
+  ASSERT_OK_AND_ASSIGN(std::string home, syscalls::getcwd());
+  ASSERT_OK_AND_ASSIGN(std::string where, MakeTempDirectory("/tmp", "x"));
+  ASSERT_THAT(syscalls::chdir(where), IsOk());
+  absl::StatusOr<FileDescriptor> longest =
+      ListenUnix(std::string(kSunPathBytes - 1, 'a'), 1);
+  ASSERT_THAT(syscalls::chdir(home), IsOk());
+  EXPECT_THAT(longest, IsOk());
+  EXPECT_EQ(StatusToErrno(ListenUnix(too_long, 1).status()), EINVAL);
+  EXPECT_EQ(StatusToErrno(ConnectUnix(too_long).status()), EINVAL);
+  ASSERT_OK_AND_ASSIGN(std::string directory, MakeTempDirectory("/tmp", "x"));
+  std::string path = absl::StrCat(directory, "/sock");
+  ASSERT_OK_AND_ASSIGN(FileDescriptor listener, ListenUnix(path, 1));
+  EXPECT_EQ(StatusToErrno(ListenUnix(path, 1).status()), EADDRINUSE);
+  EXPECT_EQ(StatusToErrno(ConnectUnix(absl::StrCat(path, "x")).status()),
+            ENOENT);
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  EXPECT_EQ(StatusToErrno(Accept4(pair.first, 0).status()), EINVAL);
+}
+
 }  // namespace
 }  // namespace dcfs

@@ -7641,6 +7641,34 @@ cc_test(
     ],
 )
 
+# The combined link when the guest connects to the device late (row F1540).
+cc_test(
+    name = "combined_link_accept_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["combined_link_accept_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":combined_link",
+        ":link_test_wire",
+        ":socket_io",
+        ":time_travel_controller",
+        ":unix_time_travel_link",
+        ":unix_vhost_user_link",
+        ":vhost_user_blk",
+        ":vhost_user_blk_io",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # What the tests of the real links share: the bytes a guest sends.
 cc_library(
     name = "link_test_wire",

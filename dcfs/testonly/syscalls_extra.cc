@@ -8,6 +8,7 @@
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/types.h>
+#include <sys/un.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -20,6 +21,7 @@
 #include <vector>
 
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "dcfs/escape.h"
@@ -166,6 +168,66 @@ absl::Status Shutdown(const FileDescriptor &socket, int how) {
     return ErrnoToStatus(errno, "shutdown");
   }
   return absl::OkStatus();
+}
+
+namespace {
+
+// The address of the Unix socket at `path`, or InvalidArgument for one that
+// does not fit sun_path with its terminator (unix(7)).
+absl::StatusOr<sockaddr_un> UnixAddress(std::string_view path) {
+  sockaddr_un address = {};
+  address.sun_family = AF_UNIX;
+  if (path.size() >= sizeof(address.sun_path)) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("socket path too long: ", EscapeBytes(path)));
+  }
+  std::memcpy(address.sun_path, path.data(), path.size());
+  return address;
+}
+
+absl::StatusOr<FileDescriptor> UnixStreamSocket() {
+  int fd = ::socket(AF_UNIX, SOCK_STREAM | SOCK_CLOEXEC, 0);
+  if (fd == -1) return ErrnoToStatus(errno, "socket");
+  return FdAccess::Wrap(fd);
+}
+
+}  // namespace
+
+absl::Status Listen(const FileDescriptor &socket, int backlog) {
+  if (::listen(FdAccess::Get(socket), backlog) == -1) {
+    return ErrnoToStatus(errno, "listen");
+  }
+  return absl::OkStatus();
+}
+
+absl::StatusOr<FileDescriptor> Accept4(const FileDescriptor &listener,
+                                       int flags) {
+  int fd = ::accept4(FdAccess::Get(listener), nullptr, nullptr,
+                     flags | SOCK_CLOEXEC);
+  if (fd == -1) return ErrnoToStatus(errno, "accept4");
+  return FdAccess::Wrap(fd);
+}
+
+absl::StatusOr<FileDescriptor> ListenUnix(std::string_view path, int backlog) {
+  ASSIGN_OR_RETURN(sockaddr_un address, UnixAddress(path));
+  ASSIGN_OR_RETURN(FileDescriptor socket, UnixStreamSocket());
+  if (::bind(FdAccess::Get(socket), reinterpret_cast<sockaddr *>(&address),
+             sizeof address) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("bind(", EscapeBytes(path), ")"));
+  }
+  RETURN_IF_ERROR(Listen(socket, backlog));
+  return socket;
+}
+
+absl::StatusOr<FileDescriptor> ConnectUnix(std::string_view path) {
+  ASSIGN_OR_RETURN(sockaddr_un address, UnixAddress(path));
+  ASSIGN_OR_RETURN(FileDescriptor socket, UnixStreamSocket());
+  if (::connect(FdAccess::Get(socket), reinterpret_cast<sockaddr *>(&address),
+                sizeof address) == -1) {
+    return ErrnoToStatus(errno,
+                         absl::StrCat("connect(", EscapeBytes(path), ")"));
+  }
+  return socket;
 }
 
 std::vector<int> DescriptorNumbers(std::span<const FileDescriptor> fds) {

@@ -30,6 +30,27 @@ class UnixVhostUserLink : public VhostUserLink {
   static absl::StatusOr<std::unique_ptr<UnixVhostUserLink>> Create(
       FileDescriptor socket);
 
+  // A link that has no guest yet: `listener` is a listening socket, and the
+  // guest connects to it later (virtio_uml connects after the time-travel
+  // START). Until AcceptConnection() it has no connection(), and every
+  // message call is FailedPrecondition. InvalidArgument for a descriptor
+  // that is not open.
+  static absl::StatusOr<std::unique_ptr<UnixVhostUserLink>> CreateListening(
+      FileDescriptor listener);
+
+  // Whether the guest's connection is there (always, for Create).
+  bool connected() const { return socket_.valid(); }
+  // The listening socket, for a caller that polls it with others; null once
+  // the connection is accepted, and for a link made by Create.
+  const FileDescriptor *listener() const {
+    return listener_.valid() ? &listener_ : nullptr;
+  }
+  // Takes the connection that is waiting on listener() (it blocks when none
+  // is) and closes the listener. FailedPrecondition when there is no
+  // listener.
+  absl::Status AcceptConnection();
+
+  // The connection; not valid until it is accepted (connected()).
   const FileDescriptor &connection() const { return socket_; }
   // The backend-request channel; null until SET_SLAVE_REQ_FD has arrived.
   const FileDescriptor *backend() const {
@@ -51,9 +72,10 @@ class UnixVhostUserLink : public VhostUserLink {
   absl::Status SendBackendRequest(const VhostUserMessage &message) override;
 
  private:
-  explicit UnixVhostUserLink(FileDescriptor socket);
+  UnixVhostUserLink(FileDescriptor socket, FileDescriptor listener);
 
   FileDescriptor socket_;
+  FileDescriptor listener_;
   std::optional<FileDescriptor> backend_;
   // Every other descriptor received, which the device uses by number.
   std::vector<FileDescriptor> held_;

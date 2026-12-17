@@ -48,19 +48,31 @@ CombinedLink::CombinedLink(std::unique_ptr<UnixTimeTravelLink> time_travel,
 
 absl::StatusOr<TimeTravelMessage> CombinedLink::Receive() {
   constexpr std::int16_t kReady = POLLIN | POLLHUP | POLLERR;
-  constexpr std::size_t kChannels = 3;
+  constexpr std::size_t kChannels = 4;
+  constexpr std::size_t kListener = 3;
   for (;;) {
     std::array<syscalls::PollEntry, kChannels> entries = {{
         {.fd = time_travel_->connection(), .events = POLLIN},
-        {.fd = main_closed_ ? absl::optional_ref<const FileDescriptor>()
-                            : vhost_user_->connection(),
+        {.fd = main_closed_ || !vhost_user_->connected()
+                   ? absl::optional_ref<const FileDescriptor>()
+                   : vhost_user_->connection(),
          .events = POLLIN},
         {.fd = backend_closed_ || vhost_user_->backend() == nullptr
                    ? absl::optional_ref<const FileDescriptor>()
                    : *vhost_user_->backend(),
          .events = POLLIN},
+        {.fd = vhost_user_->listener() == nullptr
+                   ? absl::optional_ref<const FileDescriptor>()
+                   : *vhost_user_->listener(),
+         .events = POLLIN},
     }};
     RETURN_IF_ERROR(syscalls::poll(entries, absl::InfiniteDuration()).status());
+    // The guest connects to the device late (after START): the connection
+    // is taken as it comes, before any message of it is served.
+    if ((entries[kListener].revents & kReady) != 0) {
+      RETURN_IF_ERROR(vhost_user_->AcceptConnection());
+      continue;
+    }
     ASSIGN_OR_RETURN(bool served,
                      ServeDevice((entries[1].revents & kReady) != 0,
                                  (entries[2].revents & kReady) != 0));

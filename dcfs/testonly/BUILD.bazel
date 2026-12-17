@@ -232,6 +232,7 @@ cc_library(
         "//dcfs:fd_raw",
         "//dcfs:status",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],

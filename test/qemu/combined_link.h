@@ -21,6 +21,9 @@
 
 namespace dcfs {
 
+// A vhost-user link made by UnixVhostUserLink::CreateListening has no
+// connection until the guest makes it (virtio_uml connects after START): its
+// listening socket is polled too, and the connection accepted as it comes.
 class CombinedLink : public TimeTravelLink {
  public:
   // The controller owns this link, and the device needs the controller, so
