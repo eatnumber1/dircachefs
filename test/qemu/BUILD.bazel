@@ -4803,6 +4803,7 @@ filegroup(
 )
 
 # The scripts a host script runs or sources, which no host_sh_test names.
+# host_sh_structure_test keeps it complete and free of stale entries.
 filegroup(
     name = "host_library_scripts",
     testonly = True,
@@ -4814,6 +4815,7 @@ filegroup(
         "//third_party/debian:scripts/lock_debs.sh",
         "//tools:coverage_gate.sh",
     ],
+    visibility = ["//tools:__pkg__"],  # host_sh_structure_test: it is complete
 )
 
 # Every command of every host script is an applet host_tools links

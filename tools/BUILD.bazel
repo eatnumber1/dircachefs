@@ -2457,6 +2457,24 @@ genquery(
     scope = TEST_ROOTS,
 )
 
+# Every .sh file of the repository in the srcs or data closure of a
+# host_sh_test, its own or a dependency's (--noimplicit_deps keeps the
+# toolchains out), for host_sh_structure_test: each is read by
+# host_script_commands_test or runs only in a guest (row F1569). Files of other
+# repositories are not ours to read.
+genquery(
+    name = "host_sh_closure",
+    expression = ("filter('^//', filter('\\.sh$', kind('source file', " +
+                  "deps(attr(tags, 'dcfs-host-sh', tests(set(%s)))))))") % (
+        " ".join(TEST_ROOTS)
+    ),
+    opts = [
+        "--noimplicit_deps",
+        "--output=label",
+    ],
+    scope = TEST_ROOTS,
+)
+
 # Every sh_test is a host_sh_test or a known-unconverted one, every sh_binary
 # an excluded one, each with its reason (host_sh_structure_test.cc). Not in
 # test/qemu: its closure reaches the whole tree through the genqueries'
@@ -2468,23 +2486,30 @@ cc_test(
     srcs = ["host_sh_structure_test.cc"],
     data = [
         ":all_build_files",
+        ":host_sh_closure",
         ":host_sh_scripts",
         ":untagged_sh_tests",
         "//formal:trace.bzl",
+        "//test/qemu:guest_scripts",
         "//test/qemu:host_entry_scripts",
+        "//test/qemu:host_library_scripts",
         "//test/qemu:run_qemu_drivers",
     ],
     env = {
         "BUILD_FILES": "$(rootpaths :all_build_files)",
         "RUN_QEMU_DRIVERS": "$(rootpaths //test/qemu:run_qemu_drivers)",
         "TRACE_BZL": "$(rootpath //formal:trace.bzl)",
+        "GUEST_SCRIPTS": "$(rootpaths //test/qemu:guest_scripts)",
+        "HOST_SH_CLOSURE": "$(rootpath :host_sh_closure)",
         "HOST_SH_ENTRIES": "$(rootpaths //test/qemu:host_entry_scripts)",
+        "HOST_SH_LIBRARIES": "$(rootpaths //test/qemu:host_library_scripts)",
         "HOST_SH_SCRIPTS": "$(rootpath :host_sh_scripts)",
         "UNTAGGED_SH_TESTS": "$(rootpath :untagged_sh_tests)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":test_environment",
+        "@absl//absl/algorithm:container",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],

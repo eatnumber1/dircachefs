@@ -1,14 +1,12 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // Every sh_test is a host_sh_test (test/qemu/host_sh.bzl, row F1523) or a
-// known-unconverted one (a list that only shrinks): run-qemu.sh's tests too
-// (qemu_test, qemu_cc_test, row F1544), so that nothing runs it by its
-// shebang, the machine's /bin/sh; each sh_binary is an excluded one, with its
-// reason.
-// Inputs: UNTAGGED_SH_TESTS, the sh_tests (//tools:untagged_sh_tests);
-// HOST_SH_SCRIPTS, the scripts of the host_sh_tests
-// (//tools:host_sh_scripts); HOST_SH_ENTRIES, the scripts
-// host_script_commands_test reads as theirs; BUILD_FILES, for the sh_binary
-// rules.
+// known-unconverted one (a list that only shrinks), run-qemu.sh's too (row
+// F1544); each sh_binary is an excluded one, with its reason.
+// Inputs: UNTAGGED_SH_TESTS (//tools:untagged_sh_tests); HOST_SH_SCRIPTS
+// (//tools:host_sh_scripts); HOST_SH_ENTRIES and HOST_SH_LIBRARIES, what
+// host_script_commands_test reads; HOST_SH_CLOSURE, every .sh in a
+// host_sh_test's srcs or data closure (//tools:host_sh_closure); GUEST_SCRIPTS
+// (//test/qemu:guest_scripts); BUILD_FILES, for the sh_binary rules.
 #include <algorithm>
 #include <fstream>
 #include <iterator>
@@ -17,6 +15,7 @@
 #include <string_view>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/strings/ascii.h"
 #include "absl/strings/match.h"
 #include "absl/strings/str_replace.h"
@@ -134,6 +133,32 @@ std::map<std::string, int> ShBinaryCounts(
   return counts;
 }
 
+// The .sh files of the closure that no host list and no guest list holds.
+std::vector<std::string> UnlistedScripts(
+    const std::vector<std::string> &closure,
+    const std::vector<std::string> &host,
+    const std::vector<std::string> &guest) {
+  std::vector<std::string> unlisted;
+  for (const std::string &path : closure) {
+    if (!absl::c_linear_search(host, path) &&
+        !absl::c_linear_search(guest, path)) {
+      unlisted.push_back(path);
+    }
+  }
+  return unlisted;
+}
+
+// The library entries that no host_sh_test's closure holds.
+std::vector<std::string> StaleLibraries(
+    const std::vector<std::string> &closure,
+    const std::vector<std::string> &libraries) {
+  std::vector<std::string> stale;
+  for (const std::string &path : libraries) {
+    if (!absl::c_linear_search(closure, path)) stale.push_back(path);
+  }
+  return stale;
+}
+
 TEST(HostShStructure, EveryShTestIsAHostShTestOrKnownUnconverted) {
   std::vector<std::string> untagged =
       Lines(ReadFile(RequiredVariable("UNTAGGED_SH_TESTS")));
@@ -192,6 +217,40 @@ TEST(HostShStructure, TheShBinariesAreTheExcludedOnes) {
   }
   EXPECT_EQ(counts, want) << "an sh_binary has its own PATH, so it is a "
                              "reasoned exclusion in ShBinaryFiles()";
+}
+
+// A shell file that a host test ships is read by host_script_commands_test
+// (a host list) or runs only in a guest (the guest scripts: guest/ of
+// test/qemu, guest/init, the kernel-bug reproducers): one that is neither is
+// a library nobody reads (row F1569).
+TEST(HostShStructure, EveryShippedShellFileIsHostListedOrGuestOnly) {
+  std::vector<std::string> closure =
+      PathsOfLabels(Lines(ReadFile(RequiredVariable("HOST_SH_CLOSURE"))));
+  std::vector<std::string> host = Words("HOST_SH_ENTRIES");
+  std::vector<std::string> libraries = Words("HOST_SH_LIBRARIES");
+  host.insert(host.end(), libraries.begin(), libraries.end());
+  EXPECT_THAT(UnlistedScripts(closure, host, Words("GUEST_SCRIPTS")), IsEmpty())
+      << "a shell file a host_sh_test ships, on no list: add it to "
+         "//test/qemu:host_library_scripts (or host_entry_scripts)";
+  EXPECT_THAT(StaleLibraries(closure, libraries), IsEmpty())
+      << "in //test/qemu:host_library_scripts, in no host_sh_test's closure";
+}
+
+// The checks find what they are for.
+TEST(HostShStructure, FindsAnUnlistedScriptAndAStaleLibrary) {
+  std::vector<std::string> closure = {"a/e.sh", "a/lib.sh", "t/guest/g.sh",
+                                      "t/guest/init", "k/reproduce.sh"};
+  std::vector<std::string> host = {"a/e.sh", "a/lib.sh"};
+  std::vector<std::string> guest = {"t/guest/g.sh", "t/guest/init",
+                                    "k/reproduce.sh"};
+  EXPECT_THAT(UnlistedScripts(closure, host, guest), IsEmpty());
+  EXPECT_THAT(UnlistedScripts(closure, {"a/e.sh"}, guest),
+              ElementsAre("a/lib.sh"));
+  EXPECT_THAT(UnlistedScripts(closure, host, {"t/guest/g.sh"}),
+              ElementsAre("t/guest/init", "k/reproduce.sh"));
+  EXPECT_THAT(StaleLibraries(closure, {"a/lib.sh"}), IsEmpty());
+  EXPECT_THAT(StaleLibraries(closure, {"a/lib.sh", "a/gone.sh"}),
+              ElementsAre("a/gone.sh"));
 }
 
 // The checks find what they are for.
