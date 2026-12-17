@@ -1202,31 +1202,34 @@ Per kind, in the words of the brief: op boundaries 46 (ext4), 54 (xfs), 47
 6 each. Writeback and commit firings are the two rows of the boundaries
 (`w`: 41, 39, 40; `c`: 5, 15, 7).
 
-**Over 100, to russ.** Three counts go over, and each is a choice the
-generator makes:
+**Torn and lost writes: russ's ruling (2026-12-17).** Asked how torn and
+lost-in-the-middle writes should be covered, russ asked "What value does
+doing every position as a target give us?", was told that recovery decides
+per frame (salts and the checksum chain), so a tear at any offset inside a
+frame of one kind runs the same path, and that the model already checks
+every position; and answered "Ok, I agree with your recommendation." So:
 
-1. With `torn` and `gap` as targets (4 survivor classes per non-empty
-   `w` shape) the totals are about 98 on ext4 and 104 on xfs; btrfs has no
-   tear (copy-on-write, `Tears` is false) and stays at 59. That is at the
-   canary on ext4 and over it on xfs. The recommendation drops both from the
-   boundaries and keeps one `gap` and one `torn` class per filesystem, at
-   the largest `u` (so the stop-before-the-lost-frame code runs once), which
-   is two more targets and is the self-check of 12.1.
-2. Every `prefix j` at every point: the sum over the 21 distinct `(d, e)`
-   of `u + 1` is about 360 for the script (the distinct unsynced counts are
-   0, 1, 3, 6, 7, 10, 13, 14, 27, 29, 31, 41, 43; sum 225, plus the eight
-   repeats). Over 100 by a factor of three to four. This is exactly the
-   enumeration the model does exhaustively (TLC over the subsets of a small
-   WAL); the guest cannot make it a set of targets without sampling, and
-   russ's rule says that means a different approach, which is the model.
-   Prefixes `d` and `e` are the two cuts above; the in-between ones are the
-   model's.
-3. The dirty run's length inside commits (about 140 lengths, section 7) and
-   the pair sequences (64 to 73 shapes each, section 11.3). Over 100 only
-   if keyed; the recommendation keys neither.
+- Every position of a tear or a lost sector is the model's (cachefs_wal,
+  `PageChoices` projected onto sectors, slice 1).
+- The guest gets one target per distinct recovery path, per filesystem
+  that tears (ext4 and xfs; btrfs does not, `Tears` is false):
+  1. a torn frame header: the frame fails its salt or checksum check;
+  2. a torn payload under an intact header: the checksum fails;
+  3. a torn commit frame: the commit before it survives;
+  4. a frame whose header straddles a sector boundary (frames are 4120
+     bytes, so 4120 mod 512 = 24 puts headers across sectors);
+  5. a lost middle sector under later frames that kept (`gap`): recovery
+     stops at the gap and ignores the valid frames after it. This is also
+     the failing-by-construction self-check of 12.1, so it is not a
+     sixth target.
+- The totals become about 63 (ext4), 71 (xfs) and 59 (btrfs), under the
+  canary. The generator's count test still fails a filesystem over 100.
 
-If russ wants any of these as targets anyway, the number is in the list
-above and the decision is his.
+The other two counts over 100 stay the model's and are not targets: every
+`prefix j` at every point (about 360; the model's exhaustive enumeration,
+with prefixes `d` and `e` as the two cuts of each firing above), and the
+dirty run's length inside commits with the pair sequences (about 140, and
+64 to 73 shapes; over 100 only if keyed, and neither is keyed).
 
 ### 12.6 What is deleted
 
