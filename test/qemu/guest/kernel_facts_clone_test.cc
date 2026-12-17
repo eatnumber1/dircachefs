@@ -211,7 +211,7 @@ TEST_F(CloneFactsTest, ANonRecursiveCloneShowsTheDirectoriesBelowItsMounts) {
 // on the clone's mount.
 TEST_F(CloneFactsTest, TheCloneIsAnOPathDescriptor) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor clone, CloneOf(Source()));
-  ASSERT_OK_AND_ASSIGN(int status_flags, syscalls::fcntl(clone, F_GETFL));
+  ASSERT_OK_AND_ASSIGN(int status_flags, syscalls::fcntl<F_GETFL>(clone));
   EXPECT_EQ(status_flags & O_PATH, O_PATH);
   std::array<unsigned char, sizeof(file_handle) + kMaxHandleBytes> buffer = {};
   auto *handle = reinterpret_cast<file_handle *>(buffer.data());

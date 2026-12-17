@@ -291,14 +291,32 @@ pid_t getpid() { return ::getpid(); }
 
 pid_t gettid() { return ::gettid(); }
 
-absl::StatusOr<int> fcntl(const FileDescriptor &fd, int cmd, int arg) {
-  RET_CHECK(cmd != F_DUPFD && cmd != F_DUPFD_CLOEXEC)
-      << "a new descriptor comes from syscalls::dup";
-  int rc = ::fcntl(FdAccess::Get(fd), cmd, arg);
+namespace {
+
+absl::StatusOr<int> FcntlStatus(const FileDescriptor &fd, int command,
+                                int arg) {
+  int rc = ::fcntl(FdAccess::Get(fd), command, arg);
   if (rc == -1) {
     return ErrnoToStatus(errno, absl::StrCat("fcntl(", FdAccess::Get(fd), ")"));
   }
   return rc;
+}
+
+}  // namespace
+
+template <>
+absl::StatusOr<int> fcntl<F_GETFD>(const FileDescriptor &fd) {
+  return FcntlStatus(fd, F_GETFD, 0);
+}
+
+template <>
+absl::StatusOr<int> fcntl<F_GETFL>(const FileDescriptor &fd) {
+  return FcntlStatus(fd, F_GETFL, 0);
+}
+
+template <>
+absl::Status fcntl<F_SETFL>(const FileDescriptor &fd, int flags) {
+  return FcntlStatus(fd, F_SETFL, flags).status();
 }
 
 absl::StatusOr<std::string> realpath(std::string_view path) {

@@ -16291,8 +16291,8 @@ TEST_F(DirCacheFSTest, ADirectReadOrWriteWhoseReopenTheBackingRefusesFails) {
   };
 
   // The backing's own answer.
-  ASSERT_OK_AND_ASSIGN(int native_flags, syscalls::fcntl(native, F_GETFL));
-  EXPECT_THAT(syscalls::fcntl(native, F_SETFL, native_flags | O_DIRECT),
+  ASSERT_OK_AND_ASSIGN(int native_flags, syscalls::fcntl<F_GETFL>(native));
+  EXPECT_THAT(syscalls::fcntl<F_SETFL>(native, native_flags | O_DIRECT),
               IsOk());
   // chosen: a page, the most any block device asks of a direct buffer's
   // address (block/blk-settings.c:blk_validate_limits, Linux v7.3-rc7).

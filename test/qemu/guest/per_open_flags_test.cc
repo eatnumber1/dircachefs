@@ -184,17 +184,17 @@ absl::StatusOr<std::vector<std::string>> DirectBySetfl(const Where &where) {
   steps.push_back(
       absl::StrCat("pwrite 8192 at 0: ",
                    Outcome(BackingPwrite(fd, buf.get(), 2 * kPage, 0))));
-  ASSIGN_OR_RETURN(int flags, syscalls::fcntl(fd, F_GETFL));
+  ASSIGN_OR_RETURN(int flags, syscalls::fcntl<F_GETFL>(fd));
   steps.push_back(
       absl::StrCat("F_SETFL O_DIRECT: ",
-                   Outcome(syscalls::fcntl(fd, F_SETFL, flags | O_DIRECT))));
+                   Outcome(syscalls::fcntl<F_SETFL>(fd, flags | O_DIRECT))));
   steps.push_back(absl::StrCat("pread 4096 at 1: ",
                                Outcome(BackingPread(fd, buf.get(), kPage, 1))));
   steps.push_back(absl::StrCat("pread 4096 at 0: ",
                                Outcome(BackingPread(fd, buf.get(), kPage, 0))));
   steps.push_back(
       absl::StrCat("F_SETFL without O_DIRECT: ",
-                   Outcome(syscalls::fcntl(fd, F_SETFL, flags & ~O_DIRECT))));
+                   Outcome(syscalls::fcntl<F_SETFL>(fd, flags & ~O_DIRECT))));
   steps.push_back(absl::StrCat("pread 4096 at 1: ",
                                Outcome(BackingPread(fd, buf.get(), kPage, 1))));
   return steps;
@@ -221,10 +221,10 @@ absl::StatusOr<std::vector<std::string>> DirectAppendBySetfl(
     ASSIGN_OR_RETURN(std::string step, write_at_0());
     steps.push_back(std::move(step));
   }
-  ASSIGN_OR_RETURN(int flags, syscalls::fcntl(fd, F_GETFL));
+  ASSIGN_OR_RETURN(int flags, syscalls::fcntl<F_GETFL>(fd));
   steps.push_back(
       absl::StrCat("F_SETFL without O_APPEND: ",
-                   Outcome(syscalls::fcntl(fd, F_SETFL, flags & ~O_APPEND))));
+                   Outcome(syscalls::fcntl<F_SETFL>(fd, flags & ~O_APPEND))));
   ASSIGN_OR_RETURN(std::string last, write_at_0());
   steps.push_back(std::move(last));
   return steps;

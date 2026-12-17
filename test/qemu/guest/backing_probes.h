@@ -47,6 +47,14 @@ std::string Outcome(const absl::StatusOr<T> &result) {
   }
 }
 
+// A call that returns nothing, as `Outcome` of its result would show a 0.
+inline std::string Outcome(const absl::Status &result) {
+  if (!result.ok()) {
+    return absl::StrCat("-1 ", ErrnoToErrorName(StatusToErrno(result)));
+  }
+  return "0";
+}
+
 // A page-aligned buffer holding a recognisable pattern, for O_DIRECT.
 using AlignedBuffer = std::unique_ptr<char[], decltype(&std::free)>;
 

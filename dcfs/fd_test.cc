@@ -111,7 +111,7 @@ TEST(FileDescriptorTest, ReleaseStopsDestructorFromClosing) {
   EXPECT_EQ(released_fd, tmp_fd);
 
   // Verify the fd is still valid (destructor didn't close it)
-  EXPECT_THAT(syscalls::fcntl(BorrowedFd(tmp_fd).get(), F_GETFD), IsOk());
+  EXPECT_THAT(syscalls::fcntl<F_GETFD>(BorrowedFd(tmp_fd).get()), IsOk());
 
   // Manual cleanup
   EXPECT_THAT(syscalls::close(FdAccess::Wrap(tmp_fd)), IsOk());
@@ -139,7 +139,7 @@ TEST(FileDescriptorTest, DestructorClosesValidFd) {
     EXPECT_TRUE(fd.valid());
   }
   // After destructor, the fd should be closed
-  auto flags = syscalls::fcntl(BorrowedFd(tmp_fd).get(), F_GETFD);
+  auto flags = syscalls::fcntl<F_GETFD>(BorrowedFd(tmp_fd).get());
   ASSERT_FALSE(flags.ok());
   EXPECT_EQ(StatusToErrno(flags.status()), EBADF);
 }
@@ -156,7 +156,7 @@ TEST(FileDescriptorTest, DefaultDestructorDoesNotClosePreviouslyReleasedFd) {
   // Destructor ran but didn't close because fd was released
 
   // Verify the fd is still valid
-  EXPECT_THAT(syscalls::fcntl(BorrowedFd(released_fd).get(), F_GETFD), IsOk());
+  EXPECT_THAT(syscalls::fcntl<F_GETFD>(BorrowedFd(released_fd).get()), IsOk());
 
   // Manual cleanup
   EXPECT_THAT(syscalls::close(FdAccess::Wrap(released_fd)), IsOk());

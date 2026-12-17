@@ -310,13 +310,13 @@ absl::StatusOr<std::vector<std::string>> ClearODirect(
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    CreateSparse(Path(dir, name), O_DIRECT, kSize));
   std::vector<std::string> steps;
-  ASSIGN_OR_RETURN(int flags, syscalls::fcntl(fd, F_GETFL));
+  ASSIGN_OR_RETURN(int flags, syscalls::fcntl<F_GETFL>(fd));
   steps.push_back(
       absl::StrCat("opened with O_DIRECT: ", YesNo((flags & O_DIRECT) != 0)));
   steps.push_back(
       absl::StrCat("F_SETFL without O_DIRECT: ",
-                   Outcome(syscalls::fcntl(fd, F_SETFL, flags & ~O_DIRECT))));
-  ASSIGN_OR_RETURN(int after, syscalls::fcntl(fd, F_GETFL));
+                   Outcome(syscalls::fcntl<F_SETFL>(fd, flags & ~O_DIRECT))));
+  ASSIGN_OR_RETURN(int after, syscalls::fcntl<F_GETFL>(fd));
   steps.push_back(
       absl::StrCat("F_GETFL has O_DIRECT: ", YesNo((after & O_DIRECT) != 0)));
   AlignedBuffer buf = MakeAlignedBuffer(kSize);
@@ -2720,18 +2720,18 @@ TEST(FuseRequestFactsTest, AReadOrWriteCarriesTheFlagsTheFileHasThen) {
   EXPECT_THAT(BackingPwrite(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
   EXPECT_THAT(server->Take(), ElementsAre("WRITE"));
 
-  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl(fd, F_GETFL));
-  ASSERT_THAT(syscalls::fcntl(fd, F_SETFL, flags | O_DIRECT), IsOk());
+  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl<F_GETFL>(fd));
+  ASSERT_THAT(syscalls::fcntl<F_SETFL>(fd, flags | O_DIRECT), IsOk());
   EXPECT_THAT(BackingPread(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
   EXPECT_THAT(BackingPwrite(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
   EXPECT_THAT(server->Take(), ElementsAre("READ O_DIRECT", "WRITE O_DIRECT"));
 
-  ASSERT_THAT(syscalls::fcntl(fd, F_SETFL, flags | O_DIRECT | O_NOATIME),
+  ASSERT_THAT(syscalls::fcntl<F_SETFL>(fd, flags | O_DIRECT | O_NOATIME),
               IsOk());
   EXPECT_THAT(BackingPread(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
   EXPECT_THAT(server->Take(), ElementsAre("READ O_DIRECT|O_NOATIME"));
 
-  ASSERT_THAT(syscalls::fcntl(fd, F_SETFL, flags), IsOk());
+  ASSERT_THAT(syscalls::fcntl<F_SETFL>(fd, flags), IsOk());
   EXPECT_THAT(BackingPwrite(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
   EXPECT_THAT(server->Take(), ElementsAre("WRITE"));
 }

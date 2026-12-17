@@ -354,7 +354,7 @@ TEST(SyscallsProcessTest, SocketAndBindKeepOwnershipAndErrors) {
   absl::StatusOr<FileDescriptor> socket =
       syscalls::socket(AF_UNIX, SOCK_DGRAM, 0);
   ASSERT_THAT(socket, IsOk());
-  EXPECT_THAT(syscalls::fcntl(*socket, F_GETFD), IsOkAndHolds(FD_CLOEXEC));
+  EXPECT_THAT(syscalls::fcntl<F_GETFD>(*socket), IsOkAndHolds(FD_CLOEXEC));
   sockaddr_un address = {};
   address.sun_family = AF_UNIX;
   // unix(7): an empty sun_path requests an unused abstract address on Linux.

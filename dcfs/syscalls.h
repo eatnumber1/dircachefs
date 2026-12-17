@@ -140,9 +140,17 @@ absl::Status nanosleep(const struct timespec &duration);
 pid_t getpid();
 pid_t gettid();
 
-// fcntl(2) with an integer argument (or none). Commands that return a new
-// descriptor (F_DUPFD) are for `dup` below, not this.
-absl::StatusOr<int> fcntl(const FileDescriptor &fd, int cmd, int arg = 0);
+// fcntl(2), one command per template argument as prctl above, the commands
+// dcfs uses: F_GETFD (the descriptor's flags, FD_CLOEXEC) and F_GETFL (the
+// file status flags) return the flags, and F_SETFL sets the file status
+// flags to `flags`. A command that returns a new descriptor (F_DUPFD) is not
+// one of them: `dup` below is the way to one.
+template <int kCommand>
+  requires(kCommand == F_GETFD || kCommand == F_GETFL)
+absl::StatusOr<int> fcntl(const FileDescriptor &fd);
+template <int kCommand>
+  requires(kCommand == F_SETFL)
+absl::Status fcntl(const FileDescriptor &fd, int flags);
 
 // realpath(3): the canonical absolute path.
 absl::StatusOr<std::string> realpath(std::string_view path);

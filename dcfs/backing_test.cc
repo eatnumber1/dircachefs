@@ -472,7 +472,7 @@ TEST_F(BackingTest, ReopenFdReopensAnOPathDescriptorForReal) {
   ASSERT_OK_AND_ASSIGN(struct stat original, BackingFstat(path));
   ASSERT_OK_AND_ASSIGN(struct stat now, BackingFstat(reopened));
   EXPECT_EQ(original.st_ino, now.st_ino);
-  ASSERT_OK_AND_ASSIGN(int fd_flags, syscalls::fcntl(reopened, F_GETFD));
+  ASSERT_OK_AND_ASSIGN(int fd_flags, syscalls::fcntl<F_GETFD>(reopened));
   EXPECT_NE(fd_flags & FD_CLOEXEC, 0);
 
   // What the reopening is for: xattr calls reject O_PATH descriptors.

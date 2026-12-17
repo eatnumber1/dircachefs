@@ -532,20 +532,33 @@ TEST_F(SyscallsTest, MkdtempAndMkstempMakeFreshNames) {
   std::string pattern = dir + "/ftemp_XXXXXX";
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::mkstemp(pattern));
   EXPECT_NE(pattern, dir + "/ftemp_XXXXXX");
-  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl(fd, F_GETFD));
+  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl<F_GETFD>(fd));
   EXPECT_NE(flags & FD_CLOEXEC, 0);
   std::string bad = "no_x_here";
   EXPECT_FALSE(syscalls::mkstemp(bad).ok());
   EXPECT_FALSE(syscalls::mkdtemp("no_x_here").ok());
 }
 
+// Whether syscalls::fcntl takes `kCommand` with one integer argument.
+template <int kCommand>
+concept FcntlTakesAnIntegerArgument = requires(const FileDescriptor &fd) {
+  syscalls::fcntl<kCommand>(fd, 0);
+};
+
+// Whether syscalls::fcntl takes `kCommand` and no argument.
+template <int kCommand>
+concept FcntlTakesNoArgument =
+    requires(const FileDescriptor &fd) { syscalls::fcntl<kCommand>(fd); };
+
 // A command that returns a new descriptor would leak it as a number: `dup`
-// is the way to one.
+// is the way to one, and no fcntl specialization takes it.
 TEST_F(SyscallsTest, FcntlRefusesTheCommandsThatReturnADescriptor) {
-  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY));
-  EXPECT_FALSE(syscalls::fcntl(fd, F_DUPFD, 0).ok());
-  EXPECT_FALSE(syscalls::fcntl(fd, F_DUPFD_CLOEXEC, 0).ok());
+  static_assert(FcntlTakesAnIntegerArgument<F_SETFL>);
+  static_assert(!FcntlTakesAnIntegerArgument<F_DUPFD>);
+  static_assert(!FcntlTakesAnIntegerArgument<F_DUPFD_CLOEXEC>);
+  static_assert(FcntlTakesNoArgument<F_GETFD>);
+  static_assert(!FcntlTakesNoArgument<F_DUPFD>);
+  static_assert(!FcntlTakesNoArgument<F_DUPFD_CLOEXEC>);
 }
 
 TEST_F(SyscallsTest, RlimitFlockClockSleepAndPid) {
@@ -587,7 +600,7 @@ TEST_F(SyscallsTest, DupIsCloexecAndSameFile) {
   auto duped = syscalls::dup(file_);
   ASSERT_THAT(duped, IsOk());
   EXPECT_NE(ProcFdPath(*duped), ProcFdPath(file_));
-  ASSERT_OK_AND_ASSIGN(int fd_flags, syscalls::fcntl(*duped, F_GETFD));
+  ASSERT_OK_AND_ASSIGN(int fd_flags, syscalls::fcntl<F_GETFD>(*duped));
   EXPECT_NE(fd_flags & FD_CLOEXEC, 0);
   auto a = BackingFstat(file_);
   auto b = BackingFstat(*duped);
@@ -718,7 +731,7 @@ TEST(SyscallsMountTest, OpenTreeReturnsTheDescriptorOfTheMountAtThePath) {
   EXPECT_EQ(of_tree.st_ino, of_dir.st_ino);
   // OPEN_TREE_CLOEXEC is O_CLOEXEC (fs/namespace.c:vfs_open_tree, Linux
   // v6.18).
-  EXPECT_THAT(syscalls::fcntl(tree, F_GETFD), IsOkAndHolds(FD_CLOEXEC));
+  EXPECT_THAT(syscalls::fcntl<F_GETFD>(tree), IsOkAndHolds(FD_CLOEXEC));
 }
 
 TEST(SyscallsMountTest, OpenTreeOfAMissingPathIsItsErrnoNamingTheCall) {
@@ -1087,7 +1100,7 @@ TEST_F(SyscallsTest, Pwritev2) {
 
 TEST_F(SyscallsTest, InotifyInitAndAddWatch) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::inotify_init1(IN_NONBLOCK));
-  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl(fd, F_GETFD));
+  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl<F_GETFD>(fd));
   EXPECT_NE(flags & FD_CLOEXEC, 0);
   const std::string dir = ProcFdPath(tmpdir_);
   ASSERT_OK_AND_ASSIGN(int wd, syscalls::inotify_add_watch(fd, dir, IN_CREATE));
