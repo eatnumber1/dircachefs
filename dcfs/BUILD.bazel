@@ -574,6 +574,37 @@ cc_library(
     ],
 )
 
+# The descriptor types of the backing filesystem (backing_fd.h). Only the
+# overloads of :backing_syscalls (later) and //dcfs/testonly:backing_adopt
+# reach into them, which tools/style_matchers/backing_access.query pins.
+cc_library(
+    name = "backing_fd",
+    hdrs = ["backing_fd.h"],
+    visibility = [
+      "//dcfs/testonly:__pkg__",
+    ],
+    deps = [
+      ":syscalls",
+      "@absl//absl/base:core_headers",
+      "@absl//absl/base:nullability",
+      "@absl//absl/status",
+    ],
+)
+
+qemu_cc_test(
+    name = "backing_fd_test",
+    size = "small",
+    srcs = ["backing_fd_test.cc"],
+    deps = [
+      ":backing_fd",
+      ":syscalls",
+      "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:backing_adopt",
+      "@absl//absl/status:status_matchers",
+      "@googletest//:gtest_main",
+    ],
+)
+
 qemu_cc_test(
     name = "fd_test",
     size = "small",

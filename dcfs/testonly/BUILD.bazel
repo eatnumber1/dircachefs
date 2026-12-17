@@ -34,6 +34,20 @@ cc_library(
     ],
 )
 
+# A backing descriptor for a test whose descriptor another call made
+# (backing_adopt.h). testonly, so no shipped target can depend on it:
+# tools/style_matchers/backing_access.query relies on that.
+cc_library(
+    name = "backing_adopt",
+    srcs = ["backing_adopt.cc"],
+    hdrs = ["backing_adopt.h"],
+    visibility = ["//dcfs:__pkg__"],
+    deps = [
+        "//dcfs:backing_fd",
+        "//dcfs:syscalls",
+    ],
+)
+
 # A capability set less one capability, for capset in tests.
 cc_library(
     name = "capabilities",
@@ -253,6 +267,20 @@ qemu_cc_test(
         "//dcfs:syscalls_process",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+qemu_cc_test(
+    name = "backing_adopt_test",
+    size = "small",
+    srcs = ["backing_adopt_test.cc"],
+    deps = [
+        ":assert_ok_and_assign",
+        ":backing_adopt",
+        "//dcfs:backing_fd",
+        "//dcfs:syscalls",
+        "@absl//absl/status:status_matchers",
         "@googletest//:gtest_main",
     ],
 )

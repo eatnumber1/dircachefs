@@ -73,6 +73,7 @@ REPORT_ONLY = frozenset({"pointer_without_nullability", "door_twin_call"})
 # The matchers (tools/style_matchers/<rule>.query), each with a known-bad and
 # a known-good fixture.
 MATCHER_RULES = (
+    "backing_access",
     "banned_std",
     "capturing_mutating_lambda",
     "char_pointer_string",
