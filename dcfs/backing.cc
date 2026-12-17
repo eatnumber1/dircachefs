@@ -29,6 +29,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <span>
@@ -45,6 +46,7 @@
 #include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/log.h"
+#include "absl/log/log_sink_registry.h"
 #include "absl/log/vlog_is_on.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -63,6 +65,7 @@
 #include "dcfs/credentials.h"
 #include "dcfs/device_id.h"
 #include "dcfs/escape.h"
+#include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
 #include "dcfs/interruption_point.h"
@@ -75,6 +78,7 @@
 #include "dcfs/status.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/time_convert.h"
 #include "fuse_lowlevel.h"
 
@@ -316,24 +320,41 @@ absl::Status FutimensOPath(const FileDescriptor &fd,
 // The thread's supplementary groups before a switch, to restore after it.
 using SavedGroups = std::vector<gid_t>;
 
-// One step of RestoreRoot. A step that failed (setgroups: ENOMEM) leaves the
-// thread with some of the caller's credentials, and every later backing
-// syscall would run with them: the backing door is poisoned (backing_door.h),
-// which no caller can ignore, and the session loop ends the daemon.
-void PoisonIfNotRestored(const absl::Status &restored) {
-  if (restored.ok()) return;
+// The one intentional crash in dcfs (russ, 2026-12-17: "I agree, and I
+// permit this to be the only place in dcfs with an intentional crash."). A
+// thread whose restore of root's credentials failed "is now poison because
+// it's running as the wrong user, and must not touch the backing again": this
+// logs why, flushes the log sinks (stderr, syslog's socket connected before
+// the mount, an in-memory sink: no file, no SQLite) and ends the process with
+// _Exit(3) and mount(8)'s failure status, as any destructor or atexit function
+// may touch the backing. A step fails for root on ENOMEM, or EPERM from a
+// security module or a lost capability (Linux v7.3-rc7 kernel/groups.c
+// setgroups, kernel/sys.c setfsuid).
+[[noreturn, gnu::noinline]] void ExitAfterFailedCredentialRestore(
+    const absl::Status &restored) {
   LOG(ERROR) << "cannot restore root's filesystem credentials after a "
-                "request, poisoning the backing filesystem: "
+                "request, exiting at once: "
              << restored;
-  PoisonBacking();
+  absl::FlushLogSinks();
+  syscalls::_Exit(kMountExitFailure);
 }
 
-// Puts the thread's credentials back after a switch, each of the three even
-// if another failed.
+// One step of RestoreRoot, and of the capability steps beside it: one that
+// failed leaves the thread with some of the caller's credentials, and every
+// later backing syscall would run with them. The credential switch brackets
+// one backing syscall (switch, the call, restore), and does no SQLite and
+// creates no file while switched, so nothing but the call is made that way.
+void ExitIfNotRestored(const absl::Status &restored) {
+  if (!restored.ok()) ExitAfterFailedCredentialRestore(restored);
+}
+
+// Puts the thread's credentials back after a switch: fsuid, then groups, then
+// fsgid. The first step that fails ends the process (ExitIfNotRestored), so
+// none after it is tried.
 void RestoreRoot(const SavedGroups &groups) {
-  PoisonIfNotRestored(syscalls::setfsuid(0));
-  PoisonIfNotRestored(syscalls::setgroups(groups));
-  PoisonIfNotRestored(syscalls::setfsgid(0));
+  ExitIfNotRestored(syscalls::setfsuid(0));
+  ExitIfNotRestored(syscalls::setgroups(groups));
+  ExitIfNotRestored(syscalls::setfsgid(0));
 }
 
 // Switches to `caller`. fsgid and groups go before fsuid so the thread is
@@ -419,7 +440,7 @@ std::invoke_result_t<Op> AsCallerRaising(const Credentials &caller,
   absl::Cleanup restore = [&saved, saved_umask, &put_back] {
     syscalls::umask(saved_umask);
     if (put_back.has_value()) {
-      PoisonIfNotRestored(syscalls::capset(*put_back));
+      ExitIfNotRestored(syscalls::capset(*put_back));
     }
     RestoreRoot(saved);
   };
@@ -501,7 +522,7 @@ std::invoke_result_t<Op> AsCallerWithCapFsetidOf(const Credentials &caller,
   if (caller.uid != 0) return AsCaller(caller, std::forward<Op>(op));
   return AsCaller(caller, [&]() -> std::invoke_result_t<Op> {
     RETURN_IF_ERROR(LowerCapFsetid());
-    absl::Cleanup raise = [] { PoisonIfNotRestored(RaiseCapFsetid()); };
+    absl::Cleanup raise = [] { ExitIfNotRestored(RaiseCapFsetid()); };
     return std::forward<Op>(op)();
   });
 }

@@ -908,7 +908,7 @@ int __wrap_openat64(int dirfd, const char *path, int flags, ...) {
 
 // The credential switch's setgroups, dcfs::syscalls::setgroups wrapped at
 // link time (DIR_CACHE_FS_TEST_WRAPS; the mangled name is libc++'s
-// std::span), and its setfsuid and setfsgid.
+// std::span).
 namespace dcfs {
 namespace {
 
@@ -924,16 +924,6 @@ struct CredentialFault {
 };
 
 CredentialFault &Setgroups() {
-  static absl::NoDestructor<CredentialFault> fault;
-  return *fault;
-}
-
-CredentialFault &Setfsuid() {
-  static absl::NoDestructor<CredentialFault> fault;
-  return *fault;
-}
-
-CredentialFault &Setfsgid() {
   static absl::NoDestructor<CredentialFault> fault;
   return *fault;
 }
@@ -960,48 +950,6 @@ absl::Status WrapSetgroups(std::span<const gid_t> groups) {
           "14spanIKjLm18446744073709551615EEE"){WrapperScope::kSuite, ""};
   calls.Fired();
   return ErrnoToStatus(fault.err, "setgroups");
-}
-
-// dcfs::syscalls::setfsuid(uid_t) and setfsgid(gid_t), mangled (as
-// BUILD.bazel's SETFSUID and SETFSGID).
-absl::Status RealSetfsuid(uid_t uid) asm("__real__ZN4dcfs8syscalls8setfsuidEj");
-// External linkage is the point, as WrapSetgroups's.
-// NOLINTNEXTLINE(misc-use-internal-linkage)
-absl::Status WrapSetfsuid(uid_t uid) asm("__wrap__ZN4dcfs8syscalls8setfsuidEj");
-absl::Status WrapSetfsuid(uid_t uid) {
-  CredentialFault &fault = Setfsuid();
-  if (++fault.calls != fault.fail_at) return RealSetfsuid(uid);
-  // Only PoisonedBackingTest injects it, which this binary's filter leaves to
-  // //dcfs:dir_cache_fs_poisoned_test.
-  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
-      calls asm(
-          "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls8setfsuidEj"){
-          WrapperScope::kOptional,
-          "fires only in PoisonedBackingTest, which another "
-          "target runs"};
-  calls.Fired();
-  return ProducedErrnoToStatus(
-      fault.err, absl::StrCat("setfsuid(", uid, ") did not take"));
-}
-
-absl::Status RealSetfsgid(gid_t gid) asm("__real__ZN4dcfs8syscalls8setfsgidEj");
-// External linkage is the point, as WrapSetgroups's.
-// NOLINTNEXTLINE(misc-use-internal-linkage)
-absl::Status WrapSetfsgid(gid_t gid) asm("__wrap__ZN4dcfs8syscalls8setfsgidEj");
-absl::Status WrapSetfsgid(gid_t gid) {
-  CredentialFault &fault = Setfsgid();
-  if (++fault.calls != fault.fail_at) return RealSetfsgid(gid);
-  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
-      calls asm(
-          "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls8setfsgidEj"){
-          WrapperScope::kOptional,
-          "fires only in PoisonedBackingTest, which another "
-          "target runs"};
-  calls.Fired();
-  return ProducedErrnoToStatus(
-      fault.err, absl::StrCat("setfsgid(", gid, ") did not take"));
 }
 
 }  // namespace dcfs
@@ -11852,185 +11800,6 @@ TEST_F(DirCacheFSTest, SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot) {
   ASSERT_OK_AND_ASSIGN(struct stat st,
                        BackingFstatat(DirFd::Cwd(), Path("pub/d")));
   EXPECT_EQ(st.st_uid, 1000u);
-}
-
-// A switch's restore that cannot put root's credentials back poisons the
-// backing door: the request fails with the door's EIO, its mutation's parent
-// stays dirty, SessionLoop serves nothing more and returns the refusal (the
-// daemon exits non-zero), and the final sync fails at the door, so the
-// clean-shutdown flag stays unset. The cache's close, at the caller's fsuid
-// after a failed setfsuid(0), leaves a cache the next start recovers. The
-// daemon runs in a forked child (the door stays poisoned for the rest of a
-// process's life), the next start in the test's process; its own target
-// (dir_cache_fs_poisoned_test).
-class PoisonedBackingTest : public DirCacheFSTest {
- protected:
-  // The caller of the request whose restore fails: not root.
-  static constexpr uid_t kCallerUid = 1000;
-  static constexpr gid_t kCallerGid = 1000;
-
-  // The filesystem ids a failed restore leaves the thread at.
-  struct LeftAt {
-    uid_t fsuid = 0;
-    gid_t fsgid = 0;
-  };
-
-  // Runs the daemon in a forked child, because a poisoned door stays
-  // poisoned for the rest of its process. The child serves a MKDIR by
-  // kCallerUid and kCallerGid, and `fail_restore` arms the failure of that
-  // MKDIR's restore. The child then shuts down as RunDaemon does, through
-  // the cache's close. Its thread must end at the ids `left`. Then this
-  // process plays the next start over the same cache.
-  void RunPoisonedThenRestart(absl::FunctionRef<void()> fail_restore,
-                              LeftAt left) {
-    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("pub"), 0777), IsOk());
-    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("pub"), 0777, 0), IsOk());
-    ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
-    if (child == 0) {
-      RunPoisoned(fail_restore, left);
-      syscalls::_exit(HasFailure() ? 1 : 0);
-    }
-    int wait_status = -1;
-    ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOkAndHolds(child));
-    // 0: exited with status 0, every check passed (the child reports any
-    // other).
-    ASSERT_EQ(wait_status, 0);
-    // The cache's close unlinks the WAL. TEST_TMPDIR is the root of the
-    // guest's ext4 disk, root's and 0755, so at the caller's fsuid the
-    // unlink is refused and the WAL stays.
-    bool wal_stays = left.fsuid != 0;
-    EXPECT_THAT(
-        BackingFstatat(DirFd::Cwd(), absl::StrCat(DbPath(), "-wal")).status(),
-        StatusIs(wal_stays ? absl::StatusCode::kOk
-                           : absl::StatusCode::kNotFound));
-
-    RestartOverTheDeadCache();
-  }
-
- private:
-  void RunPoisoned(absl::FunctionRef<void()> fail_restore, LeftAt left) {
-    Start();
-    ASSERT_OK_AND_ASSIGN(InodeId pub, Id("pub"));
-    ASSERT_THAT(List(pub, false), IsOk());
-    ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
-    struct fuse_getattr_in getattr_in = {};
-    std::string getattr_body;
-    AppendBytes(getattr_body, getattr_in);
-    uint64_t mkdir =
-        QueueRequest(FUSE_MKDIR, pub, MkdirBody("d"), kCallerUid, kCallerGid);
-    QueueRequest(FUSE_GETATTR, kRootInode, getattr_body);
-    SessionLoop loop(se_, ctx_.request_unique);
-    // So that the dirty mark the restart finds is the MKDIR's.
-    ASSERT_THAT(Dirty(), Not(Contains(pub)));
-
-    fail_restore();
-    absl::Status served = loop.Run();
-    EXPECT_EQ(KernelReadsLeft(), 1u) << "a request was served after poisoning";
-    EXPECT_EQ(TakeReply(mkdir).error, -EIO);
-    EXPECT_THAT(BackingDoor(), Not(IsOk()));
-    EXPECT_EQ(served, BackingDoor());
-    EXPECT_THAT(DaemonOutcome(served, ""), Not(IsOk()));
-    EXPECT_EQ(Cached(pub, "d").first, LookupResult::Kind::kUnknown);
-    EXPECT_THAT(Dirty(), Contains(pub));
-    EXPECT_EQ(syscalls::fsuid(), left.fsuid);
-    EXPECT_EQ(syscalls::fsgid(), left.fsgid);
-
-    // RunDaemon's shutdown: the session, the final sync, the cache's close.
-    fuse_session_destroy(se_);
-    se_ = nullptr;
-    fs_.reset();
-    // Fails, and at the door: equality alone would pass with both OK.
-    EXPECT_THAT(FinishRun(ctx_),
-                AllOf(Not(IsOk()), ::testing::Eq(BackingDoor())));
-    EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
-    Observe(ctx_, &NoProtocolEvents());
-    // As TearDown: the backstop never reads a closed connection.
-    HarnessDb() = nullptr;
-    EXPECT_THAT(db_.Close(), IsOk());
-  }
-
-  // This process as the next start over the cache the child closed.
-  void RestartOverTheDeadCache() {
-    // The dirty mark was committed: the dead daemon's database has it.
-    ASSERT_NO_FATAL_FAILURE(OpenCache());
-    ASSERT_OK_AND_ASSIGN(LookupResult pub,
-                         CachedLookup(ctx_, kRootInode, "pub"));
-    ASSERT_EQ(pub.kind, LookupResult::Kind::kFound);
-    EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
-    EXPECT_THAT(Dirty(), Contains(pub.id));
-    EXPECT_THAT(ChildrenComplete(ctx_, pub.id), IsOkAndHolds(true));
-
-    // The next start recovers it: pub's listing is to be read again.
-    ASSERT_THAT(Restart("boot"), IsOk());
-    EXPECT_THAT(ChildrenComplete(ctx_, pub.id), IsOkAndHolds(false));
-  }
-};
-
-// setgroups ENOMEM: the kernel could not allocate the list. The mkdirat's
-// switch is the first setgroups, its restore the second.
-TEST_F(PoisonedBackingTest, FailedSetgroupsRestorePoisonsTheDoor) {
-  RunPoisonedThenRestart([] { Setgroups() = {.fail_at = 2, .err = ENOMEM}; },
-                         {});
-}
-
-// setfsuid(0) does not take; the thread stays at the caller's fsuid, without
-// the filesystem capabilities, for the rest of the run. The mkdirat's switch
-// is the first setfsuid, its restore the second.
-TEST_F(PoisonedBackingTest, FailedSetfsuidRestorePoisonsTheDoor) {
-  RunPoisonedThenRestart([] { Setfsuid() = {.fail_at = 2, .err = EPERM}; },
-                         {.fsuid = kCallerUid});
-}
-
-// setfsgid(0) does not take; the thread stays at the caller's fsgid. The
-// mkdirat's switch is the first setfsgid, its restore the second.
-TEST_F(PoisonedBackingTest, FailedSetfsgidRestorePoisonsTheDoor) {
-  RunPoisonedThenRestart([] { Setfsgid() = {.fail_at = 2, .err = EPERM}; },
-                         {.fsgid = kCallerGid});
-}
-
-// A forwarded FITRIM, made as the caller, whose switch back to root fails
-// poisons the door as a mutation's switch does: the ioctl ran once, at the
-// caller's fsuid, and SessionLoop serves nothing more. Its reply is what the
-// backing answered the caller (EPERM: no CAP_SYS_ADMIN), as nothing of the
-// request comes after the ioctl to meet the door. Nothing is marked dirty: a
-// FITRIM changes nothing dcfs records. In a forked child, as the tests
-// above.
-TEST_F(PoisonedBackingTest, AForwardedTrimWhoseRestoreFailsPoisonsTheDoor) {
-  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
-  if (child == 0) {
-    [&] {
-      Start();
-      auto unprobe = ProbeIoctl(FITRIM);
-      struct fstrim_range whole = {
-          .start = 0, .len = std::numeric_limits<uint64_t>::max(), .minlen = 0};
-      struct fuse_getattr_in getattr_in = {};
-      std::string getattr_body;
-      AppendBytes(getattr_body, getattr_in);
-      uint64_t trim = QueueRequest(
-          FUSE_IOCTL, kRootInode,
-          IoctlBody(FITRIM, ArgBytes(whole), sizeof(whole), FUSE_IOCTL_DIR),
-          kCallerUid, kCallerGid);
-      QueueRequest(FUSE_GETATTR, kRootInode, getattr_body);
-      SessionLoop loop(se_, ctx_.request_unique);
-      // The ioctl's switch is the first setfsuid, its restore the second.
-      Setfsuid() = {.fail_at = 2, .err = EPERM};
-      absl::Status served = loop.Run();
-      EXPECT_EQ(KernelReadsLeft(), 1u)
-          << "a request was served after poisoning";
-      EXPECT_EQ(IoctlResult(TakeReply(trim)), -EPERM);
-      EXPECT_EQ(FsIoctl().calls, 1);
-      EXPECT_EQ(FsIoctl().fsuid, kCallerUid);
-      EXPECT_THAT(BackingDoor(), Not(IsOk()));
-      EXPECT_EQ(served, BackingDoor());
-      EXPECT_THAT(Dirty(), Not(Contains(kRootInode)));
-    }();
-    syscalls::_exit(HasFailure() ? 1 : 0);
-  }
-  int wait_status = -1;
-  ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOkAndHolds(child));
-  // 0: exited with status 0, every check passed (the child reports any
-  // other).
-  EXPECT_EQ(wait_status, 0);
 }
 
 // A RELEASE says whether the open it ends could write (the lifetime model's

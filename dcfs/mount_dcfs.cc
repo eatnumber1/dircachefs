@@ -27,6 +27,7 @@
 #include "absl/strings/str_replace.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "dcfs/exit_status.h"
 #include "dcfs/mounts_below.h"
 #include "dcfs/status.h"
 
@@ -389,15 +390,6 @@ absl::Status ApplyFlagOption(const std::string &name,
   }
   return absl::OkStatus();
 }
-
-namespace {
-
-// mount(8)'s exit status 32, "mount failure" (mount(8), EXIT STATUS): what a
-// failed start exits with. A usage mistake is 1, "incorrect invocation or
-// permissions", as the same section says.
-constexpr int kMountExitFailure = 32;
-
-}  // namespace
 
 absl::Status NativeMountError(int exit_status, std::string_view message) {
   absl::Status status = FailedPreconditionErrorBuilder() << message;

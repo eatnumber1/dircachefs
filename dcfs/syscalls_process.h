@@ -110,6 +110,9 @@ absl::Status pause();  // returns (EINTR) once a signal handler ran
 // (0 for the calling thread).
 absl::Status sched_setaffinity(pid_t pid, const cpu_set_t &mask);
 [[noreturn]] void _exit(int status);
+// _Exit(3): ends the process as _exit does. Only the exit that follows a
+// failed credential restore (backing.cc) calls it; a forked child calls _exit.
+[[noreturn]] void _Exit(int status);
 
 }  // namespace dcfs::syscalls
 

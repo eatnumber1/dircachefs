@@ -189,4 +189,6 @@ absl::Status sched_setaffinity(pid_t pid, const cpu_set_t &mask) {
 
 void _exit(int status) { ::_exit(status); }
 
+void _Exit(int status) { ::_Exit(status); }
+
 }  // namespace dcfs::syscalls

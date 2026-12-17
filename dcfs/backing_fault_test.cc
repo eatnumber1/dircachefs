@@ -26,6 +26,7 @@
 #include <linux/stat.h>
 #include <sys/stat.h>
 #include <sys/types.h>
+#include <sys/wait.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -40,6 +41,10 @@
 #include <vector>
 
 #include "absl/container/fixed_array.h"
+#include "absl/functional/function_ref.h"
+#include "absl/log/log_entry.h"
+#include "absl/log/log_sink.h"
+#include "absl/log/log_sink_registry.h"
 #include "absl/random/random.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -53,6 +58,7 @@
 #include "dcfs/capability_set.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
+#include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -614,33 +620,112 @@ TEST_F(BackingFaultTest, ARootChownWithoutCapFsetidFailsWhereCapgetFails) {
   EXPECT_THAT(BackingDoor(), IsOk());
 }
 
-// After that chown, CAP_FSETID goes back into the effective set; where it
-// cannot (capget(2) fails for the raise, after the lowering read), the
-// thread would go on as root without it, so the door is poisoned. In a
-// forked child, because a poisoned door stays poisoned for the rest of its
-// process.
-TEST_F(BackingFaultTest, ARootChownThatCannotRaiseCapFsetidAgainPoisons) {
-  ASSERT_THAT(MakeSetgidOutsideRootsGroups(file_fd_), IsOk());
+// What a child that must exit at once leaves behind, in two files of the
+// test's directory, both created before the body runs (the body may lose the
+// capabilities that creating them needs). The log sink holds its lines in
+// memory and writes them only when flushed, so the file holds them only if
+// the exit flushed the log first; the static object writes into its file
+// only if the process ran its static destructors (as exit() does and
+// _Exit() does not).
+class WritesAtFlush final : public absl::LogSink {
+ public:
+  explicit WritesAtFlush(FileDescriptor file) : file_(std::move(file)) {
+    absl::AddLogSink(this);
+  }
+  WritesAtFlush(const WritesAtFlush &) = delete;
+  WritesAtFlush &operator=(const WritesAtFlush &) = delete;
+  WritesAtFlush(WritesAtFlush &&) = delete;
+  WritesAtFlush &operator=(WritesAtFlush &&) = delete;
+  ~WritesAtFlush() override { absl::RemoveLogSink(this); }
+  void Send(const absl::LogEntry &entry) override {
+    lines_.append(entry.text_message());
+    lines_.append("\n");
+  }
+  void Flush() override {
+    BackingWrite(file_, lines_.data(), lines_.size()).status().IgnoreError();
+  }
+
+ private:
+  FileDescriptor file_;
+  std::string lines_;
+};
+
+class WritesAtStaticDestruction {
+ public:
+  explicit WritesAtStaticDestruction(FileDescriptor file)
+      : file_(std::move(file)) {}
+  ~WritesAtStaticDestruction() {
+    constexpr std::string_view kText = "static destructors ran\n";
+    BackingWrite(file_, kText.data(), kText.size()).status().IgnoreError();
+  }
+
+ private:
+  FileDescriptor file_;
+};
+
+// The exit status of the child `ExpectsAnExitAtOnce` runs when its body
+// returns: the failed restore must never let it.
+constexpr int kBodyReturned = 42;
+
+// The whole of `name` in `dir`, which exists.
+std::string ContentsOf(const FileDescriptor &dir, std::string_view name) {
+  absl::StatusOr<FileDescriptor> file = BackingOpenat(dir, name, O_RDONLY);
+  EXPECT_THAT(file, IsOk());
+  if (!file.ok()) return "";
+  std::string text(4096, '\0');
+  absl::StatusOr<size_t> got = BackingRead(*file, text.data(), text.size());
+  EXPECT_THAT(got, IsOk());
+  return got.ok() ? text.substr(0, *got) : "";
+}
+
+// A restore of root's filesystem credentials that fails ends the process at
+// once (russ, 2026-12-17: "the calling thread itself is now poison because
+// it's running as the wrong user, and must not touch the backing again"):
+// `body`, run in a forked child, causes one. The child exits with
+// kMountExitFailure, not by returning from `body`; the log line saying why has
+// been flushed to its file; and no static destructor ran.
+void ExpectsAnExitAtOnce(const FileDescriptor &dir,
+                         absl::FunctionRef<void()> body) {
+  constexpr std::string_view kLog = "exit_log";
+  constexpr std::string_view kMarker = "exit_marker";
   ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
   if (child == 0) {
-    GetFaultState().capget_errno = EACCES;
-    // The lowering's read.
-    GetFaultState().capget_calls_before_errno = 1;
-    absl::Status chowned =
-        SetAttrFd(Credentials{.uid = 0, .gid = 0, .groups = {}}, file_fd_,
-                  /*attr=*/{}, /*to_set=*/0);
-    EXPECT_THAT(chowned, IsOk());
-    EXPECT_THAT(BackingDoor(), Not(IsOk()));
-    syscalls::_exit(HasFailure() ? 1 : 0);
+    absl::StatusOr<FileDescriptor> log_file =
+        BackingOpenat(dir, kLog, O_CREAT | O_WRONLY | O_TRUNC, 0600);
+    absl::StatusOr<FileDescriptor> marker_file =
+        BackingOpenat(dir, kMarker, O_CREAT | O_WRONLY | O_TRUNC, 0600);
+    if (!log_file.ok() || !marker_file.ok()) syscalls::_exit(kBodyReturned + 1);
+    WritesAtFlush log(*std::move(log_file));
+    static WritesAtStaticDestruction marker(*std::move(marker_file));
+    body();
+    syscalls::_exit(kBodyReturned);
   }
   int wait_status = -1;
   ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOkAndHolds(child));
-  // 0: exited with status 0, every check passed (the child reports any
-  // other).
-  EXPECT_EQ(wait_status, 0);
-  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file_fd_));
-  EXPECT_EQ(st.st_mode & ALLPERMS, kReadWriteForAll);
-  EXPECT_THAT(BackingDoor(), IsOk());
+  ASSERT_TRUE(WIFEXITED(wait_status)) << wait_status;
+  EXPECT_EQ(WEXITSTATUS(wait_status), kMountExitFailure);
+  std::string logged;
+  ContentsOf(dir, kLog, logged);
+  EXPECT_THAT(logged,
+              HasSubstr("cannot restore root's filesystem credentials"));
+  EXPECT_EQ(ContentsOf(dir, kMarker), "") << "static destructors ran";
+  BackingUnlinkat(dir, kLog, 0).IgnoreError();
+  BackingUnlinkat(dir, kMarker, 0).IgnoreError();
+}
+
+// After that chown, CAP_FSETID goes back into the effective set; where it
+// cannot (capget(2) fails for the raise, after the lowering read), the
+// thread would go on as root without it: the process exits at once.
+TEST_F(BackingFaultTest, ARootChownThatCannotRaiseCapFsetidAgainExits) {
+  ASSERT_THAT(MakeSetgidOutsideRootsGroups(file_fd_), IsOk());
+  ExpectsAnExitAtOnce(tmpdir_fd_, [&] {
+    GetFaultState().capget_errno = EACCES;
+    // The lowering's read.
+    GetFaultState().capget_calls_before_errno = 1;
+    SetAttrFd(Credentials{.uid = 0, .gid = 0, .groups = {}}, file_fd_,
+              /*attr=*/{}, /*to_set=*/0)
+        .IgnoreError();
+  });
 }
 
 // A caller's filesystem capability that the daemon's thread does not hold
@@ -826,32 +911,20 @@ TEST_F(BackingFaultTest,
 // Where the capabilities taken out cannot be put back after the call (the
 // restoring capset(2) fails), the thread would go on without them (no
 // CAP_SYS_RESOURCE for root's later calls, no CAP_SETUID for the switch back
-// to fsuid 0): the door is poisoned. The call itself succeeded and says so.
-// In a forked child, because a poisoned door stays poisoned for the rest of
-// its process.
-TEST_F(BackingFaultTest, CapabilitiesThatCannotBePutBackPoison) {
+// to fsuid 0): the process exits at once.
+TEST_F(BackingFaultTest, CapabilitiesThatCannotBePutBackExit) {
   ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
-  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
-  if (child == 0) {
+  ExpectsAnExitAtOnce(tmpdir_fd_, [&] {
     FaultState &st = GetFaultState();
     st.capset_errno = EPERM;
     // The lowering.
     st.capset_calls_before_errno = 1;
-    EXPECT_THAT(SetAttrFd(Credentials{.uid = kNonRootCaller,
-                                      .gid = kNonRootCaller,
-                                      .groups = {}},
-                          file_fd_, /*attr=*/{}, /*to_set=*/0),
-                IsOk());
-    EXPECT_EQ(st.capset_effective.size(), 2u);
-    EXPECT_THAT(BackingDoor(), Not(IsOk()));
-    syscalls::_exit(HasFailure() ? 1 : 0);
-  }
-  int wait_status = -1;
-  ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOkAndHolds(child));
-  // 0: exited with status 0, every check passed (the child reports any
-  // other).
-  EXPECT_EQ(wait_status, 0);
-  EXPECT_THAT(BackingDoor(), IsOk());
+    SetAttrFd(Credentials{.uid = kNonRootCaller,
+                          .gid = kNonRootCaller,
+                          .groups = {}},
+              file_fd_, /*attr=*/{}, /*to_set=*/0)
+        .IgnoreError();
+  });
 }
 
 // --- The birth time a statx reports (the btime design note's fault tests) ---

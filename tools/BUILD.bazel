@@ -2527,7 +2527,6 @@ WRAP_BINARIES = [
     "//dcfs:dir_cache_fs_fault_swallow_syscall_error_test_bin",
     "//dcfs:dir_cache_fs_fault_syscall_before_phase1_test_bin",
     "//dcfs:dir_cache_fs_interrupt_sweep_test_bin",
-    "//dcfs:dir_cache_fs_poisoned_test_bin",
     "//dcfs:dir_cache_fs_slope_test_bin",
     "//dcfs:dir_cache_fs_test_bin",
     "//dcfs:fsck_test_bin",
