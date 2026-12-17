@@ -31,10 +31,14 @@ Excluded: dcfs/syscalls.cc, dcfs/syscalls_process.cc, dcfs/syscalls_flock.cc
 tests make) and their headers. dcfs/backing_syscalls.{h,cc} are scanned: the
 overloads of the thin names on the backing types (F1556) are declared in the
 `namespace syscalls` block of the header under the thin names, so there (and
-only there) a name directly in the block's braces and outside parentheses is
-a declaration and not a call (a name in a body, a default argument or a
-requires-clause is still checked); the
-definitions in the .cc are qualified (syscalls::read), which is no raw call.
+only there) a name is skipped when one of its own top-level parameters is
+declared as a backing type (`const BackingFd &fd`): no libc function has such
+a parameter; the definitions in the .cc are qualified (syscalls::read), which
+is no raw call. Text cannot tell every expression from a declaration: a
+backing shape after a comma inside a template argument list
+(`is_convertible_v<int, const BackingFd &>`) or a name shadowing the type
+(`BackingFd * 2`) would still be skipped there; F1572 replaces this with a
+clang matcher that judges each call by its callee.
 Not scanned: tools/fhtest.c and tools/testutil.c (C programs run in the
 guest) and tools/banned_symbols_fixture.cc (it has banned calls on purpose).
 
@@ -107,6 +111,32 @@ LIBRARY_IO = re.compile(r"\bstd::(filesystem|ifstream|ofstream|fstream)\b")
 ABSL_NOW = re.compile(r"(?<![\w.])absl::Now\s*\(")
 
 
+# A parameter declared as one of the descriptor types of dcfs/backing_fd.h
+# (`const BackingFd &fd`, `BackingDirFd dir`): the type, then `&`, `*` or a
+# name. No libc function has such a parameter, and the shape is no
+# expression (`BackingFd().valid()`, `BackingDirFd::Cwd()` and
+# `<BackingFd>` are not it).
+BACKING_PARAMETER = re.compile(
+    r"\s*(?:const\s+)?(?:dcfs::)?Backing(?:Dir)?Fd\b\s*(?:[&*]|[A-Za-z_])")
+
+
+# True when one of the top-level parameters of the list opening at
+# s[open_paren] is declared as BackingFd or BackingDirFd.
+def declares_a_backing_parameter(s, open_paren):
+    depth = 0
+    for i in range(open_paren, len(s)):
+        c = s[i]
+        if c in "([{":
+            depth += 1
+        elif c in ")]}":
+            depth -= 1
+            if depth == 0:
+                return False
+        if depth == 1 and c in "(," and BACKING_PARAMETER.match(s, i + 1):
+            return True
+    return False
+
+
 def is_digit_separator(src, i):
     """True when the `'` at src[i] sits inside a numeric literal (1'000)."""
     j = i
@@ -146,11 +176,10 @@ def blank(src):
 
 def find_raw_calls(src, pat, declarations_in_overload_block=False):
     """Returns [(line, name)] of the raw calls in `src`."""
-    # With `declarations_in_overload_block`, an unqualified name directly in
-    # the braces of the `namespace syscalls` block, outside any parentheses
-    # and not an initializer, is the declaration of an overload, not a call.
-    # Only an unqualified name is skipped: inside that namespace it names the
-    # wrapper, so `::fsync(` or `std::fsync(` there is always reported.
+    # With `declarations_in_overload_block`, a name in the `namespace
+    # syscalls` block one of whose own top-level parameters is declared as
+    # BackingFd or BackingDirFd is the declaration of an overload: no libc
+    # function has such a parameter, and the shape is no call's argument.
     s = blank(src)
     block = overload_block(s) if declarations_in_overload_block else None
     found = []
@@ -160,9 +189,8 @@ def find_raw_calls(src, pat, declarations_in_overload_block=False):
         if qualifier not in QUALIFIERS:
             continue
         name_at = m.start(2) if m.group(2) else m.start(4)
-        unqualified = qualifier == "" and not s[:name_at].endswith("::")
-        if (unqualified and block and block[0] <= m.start() < block[1]
-                and at_declaration_depth(s, block, m.start())):
+        if (block and block[0] <= name_at < block[1]
+                and declares_a_backing_parameter(s, m.end() - 1)):
             continue
         found.append((s.count("\n", 0, m.start()) + 1, name))
     for m in LIBRARY_IO.finditer(s):
@@ -184,20 +212,6 @@ def overload_block(s):
         depth += {"{": 1, "}": -1}.get(s[i], 0)
         i += 1
     return m.end(), i
-
-
-def at_declaration_depth(s, block, at):
-    """True when s[at] stands directly in the block's namespace braces and in
-    no parentheses and no initializer: where a declaration's name is. A name
-    in a function body, a default argument or a requires-clause is deeper, so
-    it is never skipped."""
-    braces = parens = 0
-    for c in s[block[0]:at]:
-        braces += {"{": 1, "}": -1}.get(c, 0)
-        parens += {"(": 1, ")": -1}.get(c, 0)
-    # An initializer at the block's depth (`int x = fsync(1);`) is a call.
-    initializer = s[:at].rstrip().endswith(("=", ",", "{"))
-    return braces == 0 and parens == 0 and not initializer
 
 
 class FinderTest(unittest.TestCase):
@@ -308,7 +322,8 @@ class FinderTest(unittest.TestCase):
             self.assertFalse(is_excluded(path), path)
 
     def test_overload_declarations_are_not_calls_but_calls_are(self):
-        pat = pattern(["read", "fsync"])
+        pat = pattern(["read", "fsync", "access", "lstat", "kill", "link",
+                       "statx", "fcntl", "close", "write", "mkdirat"])
 
         def hits(src, in_header=True):
             return [n for _, n in find_raw_calls(
@@ -341,6 +356,76 @@ class FinderTest(unittest.TestCase):
         for init in ("int x = fsync(1);", "int a = 0, b = fsync(1);",
                      "auto x{fsync(1)};", "int y = 0, z{fsync(1)};"):
             self.assertEqual(hits(block(init)), ["fsync"], init)
+        # The block's first declaration is no call, whatever came before it.
+        self.assertEqual(hits("inline int kBefore = 1;\n" + block(
+            "absl::Status fsync(const BackingFd &fd);\n")), [])
+        # An `==` in a requires-clause does not make the name a call.
+        self.assertEqual(hits(block(
+            "template <int kC>\n  requires(kC == 1 || kC == 2)\n"
+            "absl::StatusOr<int> fcntl(const BackingFd &fd);\n")), [])
+        # Unqualified lookup in the block can reach libc (a name with no
+        # wrapper, or by argument-dependent lookup), so an expression call at
+        # namespace depth is a finding whatever the name.
+        for expr, name in (
+                ("inline const bool kHasX = 0 == access(p, 0);", "access"),
+                ("inline const int kR = 0 + lstat(p, &st);", "lstat"),
+                ("inline const bool kB = !kill(1, 0);", "kill"),
+                ("inline const int kY = c ? 0 : link(a, b);", "link"),
+                ("inline const int kS = 0 + statx(1, p, 0, 0, &x);", "statx"),
+                ("int x = 1 + :: fsync(1);", "fsync"),
+                ("int y = 1 + std:: fsync(1);", "fsync")):
+            self.assertEqual(hits(block(expr)), [name], expr)
+        # Whatever stands before a raw call, it names no backing type.
+        for expr, name in (
+                ("inline const int64_t kB = int64_t{1} * lstat(p, &st);",
+                 "lstat"),
+                ("#define DCFS_B(p, s) \\\n  kBlock * lstat(p, s)", "lstat"),
+                ("#define DCFS_SYNC fsync(1)", "fsync"),
+                ("int x = 0, &y = z & fsync(1);", "fsync"),
+                ("inline const int kN = lstat(Path(BackingDirFd::Cwd()), &s);",
+                 "lstat")):
+            self.assertEqual(hits(block(expr + "\n")), [name], expr)
+        # An expression naming a backing type can still give libc a value.
+        for expr, name in (
+                ("int a = ::close(BackingFd().valid());", "close"),
+                ("int b = ::write(1, BackingDirFd::Cwd().descriptor(), 0);",
+                 "write"),
+                ("int c = ::lstat(std::is_same_v<T, BackingFd> ? a : b, s);",
+                 "lstat"),
+                ("int d = ::write(1, static_cast<const BackingFd *>(p), 0);",
+                 "write"),
+                ("int e = ::fsync([] { BackingFd f; return 0; }());", "fsync"),
+                ("#define DCFS_S(BackingFd) fsync(BackingFd)", "fsync")):
+            self.assertEqual(hits(block(expr + "\n")), [name], expr)
+        # A BackingDirFd parameter declares an overload as BackingFd does.
+        self.assertEqual(hits(block(
+            "absl::Status mkdirat(BackingDirFd dir, const char *p, int m);\n"
+            "absl::Status lstat(const dcfs::BackingDirFd &dir);\n")), [])
+        # A `*` parameter declares an overload; a longer name is no backing
+        # type.
+        self.assertEqual(hits(block("absl::Status fsync(BackingFd *p);")), [])
+        self.assertEqual(hits(block("absl::Status fsync(BackingFdSet x);")),
+                         ["fsync"])
+        # Only the call's own top-level parameters count: a backing shape in a
+        # nested list, or in brackets or braces, does not, and a call before
+        # a declaration in the block is still a call.
+        for nested in ("int a = ::write(1, sizeof(const BackingFd &), 0);",
+                       "int b = ::write(1, x[1, BackingFd *p], 0);",
+                       "int c = ::write(1, T{1, BackingFd *p}, 0);"):
+            self.assertEqual(hits(block(nested)), ["write"], nested)
+        self.assertEqual(hits(block(
+            "int x = fsync(1);\nabsl::Status fsync(const BackingFd &fd);")),
+            ["fsync"])
+        # Only the block: the same declaration before or after it is a call.
+        decl = "absl::Status fsync(const BackingFd &fd);\n"
+        self.assertEqual(hits(decl + block("absl::Status ok(int);")),
+                         ["fsync"])
+        self.assertEqual(hits(block("absl::Status ok(int);") + decl),
+                         ["fsync"])
+        # A macro's body in the block is exported to every includer.
+        for macro in ("#define DCFS_SYNC(fd) fsync(fd)",
+                      "#define DCFS_LSTAT(p, s) lstat(p, s)"):
+            self.assertEqual(len(hits(block(macro + "\n"))), 1, macro)
         # A qualified name is never a declaration of an overload, whatever
         # stands before it.
         for qualified in ("int x = 1 + ::fsync(1);", "bool b = !::fsync(1);",
