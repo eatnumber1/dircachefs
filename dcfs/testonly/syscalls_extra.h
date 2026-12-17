@@ -8,8 +8,11 @@
 #ifndef DCFS_TESTONLY_SYSCALLS_EXTRA_H_
 #define DCFS_TESTONLY_SYSCALLS_EXTRA_H_
 
+#include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -57,6 +60,37 @@ absl::StatusOr<int> Bpf(int command, void *attr, unsigned size);
 // RB_AUTOBOOT is the restart), which ends the machine the way the command
 // says. It returns only for a command it refuses: the error is why.
 absl::Status Reboot(int command);
+
+// memfd_create(2): an anonymous file named `name` (only a label) with
+// MFD_CLOEXEC added to `flags`.
+absl::StatusOr<FileDescriptor> MemfdCreate(std::string_view name,
+                                           unsigned int flags);
+
+// What one recvmsg(2) took off a socket: how many bytes of the buffer it
+// filled (0 at the end of the stream), and the descriptors (SCM_RIGHTS) that
+// arrived with them, which the caller now owns.
+struct ReceivedMessage {
+  size_t size = 0;
+  std::vector<FileDescriptor> fds;
+};
+
+// recvmsg(2) into `buffer`, taking at most `max_fds` descriptors with
+// MSG_CMSG_CLOEXEC. DataLoss if more descriptors were sent than fit (the
+// kernel closes the surplus: man 7 unix).
+absl::StatusOr<ReceivedMessage> Recvmsg(const FileDescriptor &socket,
+                                        std::span<std::byte> buffer,
+                                        size_t max_fds);
+
+// sendmsg(2) of `data` with the descriptors `fds` (SCM_RIGHTS), which stay
+// the caller's; never SIGPIPE (MSG_NOSIGNAL). The bytes sent.
+absl::StatusOr<size_t> Sendmsg(const FileDescriptor &socket,
+                               std::span<const std::byte> data,
+                               std::span<const FileDescriptor *const> fds);
+
+// The numbers of `fds`, which keep their owners: for an interface that
+// passes descriptors as ints (the vhost-user device's messages). Valid while
+// the descriptors are open.
+std::vector<int> DescriptorNumbers(std::span<const FileDescriptor> fds);
 
 }  // namespace dcfs
 

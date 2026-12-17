@@ -229,6 +229,7 @@ cc_library(
     deps = [
         ":files",
         "//dcfs:escape",
+        "//dcfs:fd_raw",
         "//dcfs:status",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
@@ -244,6 +245,7 @@ qemu_cc_test(
         ":assert_ok_and_assign",
         ":files",
         ":syscalls_extra",
+        "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:syscalls",
         "@absl//absl/status:status_matchers",

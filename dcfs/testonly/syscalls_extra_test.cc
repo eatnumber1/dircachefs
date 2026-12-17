@@ -3,15 +3,21 @@
 
 #include <fcntl.h>
 #include <linux/mman.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include <array>
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <string>
+#include <string_view>
+#include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "absl/strings/str_cat.h"
+#include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -80,6 +86,74 @@ TEST(SyscallsExtraTest, Cachestat) {
   EXPECT_THAT(Cachestat(file, range, cstat, 0), IsOk());
   EXPECT_EQ(cstat.nr_cache, 1u);
   EXPECT_EQ(StatusToErrno(Cachestat(file, range, cstat, 1)), EINVAL);
+}
+
+// A memfd sent over a socket with sendmsg(2) arrives as a new descriptor of
+// the same file, and its number is the one DescriptorNumbers reports.
+TEST(SyscallsExtraTest, SendmsgPassesAMemfdToRecvmsg) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor memfd, MemfdCreate("test", 0));
+  constexpr std::string_view kContents = "from the memfd";
+  ASSERT_OK_AND_ASSIGN(
+      size_t written,
+      backing::BackingPwrite(memfd, kContents.data(), kContents.size(), 0));
+  ASSERT_EQ(written, kContents.size());
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  std::array<std::byte, 2> data = {std::byte{1}, std::byte{2}};
+  std::array<const FileDescriptor *, 1> fds = {&memfd};
+  ASSERT_OK_AND_ASSIGN(size_t sent, Sendmsg(pair.first, data, fds));
+  EXPECT_EQ(sent, data.size());
+
+  std::array<std::byte, 2> buffer = {};
+  ASSERT_OK_AND_ASSIGN(ReceivedMessage received,
+                       Recvmsg(pair.second, buffer, 2));
+  EXPECT_EQ(received.size, data.size());
+  ASSERT_EQ(received.fds.size(), 1u);
+  std::string read_back(kContents.size(), '\0');
+  ASSERT_OK_AND_ASSIGN(size_t count,
+                       backing::BackingPread(received.fds[0], read_back.data(),
+                                             read_back.size(), 0));
+  EXPECT_EQ(count, kContents.size());
+  EXPECT_EQ(read_back, kContents);
+  EXPECT_THAT(DescriptorNumbers(received.fds), ::testing::SizeIs(1));
+}
+
+// Descriptors beyond max_fds are DataLoss: the kernel closes the surplus.
+TEST(SyscallsExtraTest, RecvmsgRefusesMoreDescriptorsThanItWasGiven) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor first, MemfdCreate("a", 0));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor second, MemfdCreate("b", 0));
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  std::array<std::byte, 1> data = {std::byte{1}};
+  std::array<const FileDescriptor *, 2> fds = {&first, &second};
+  ASSERT_THAT(Sendmsg(pair.first, data, fds), IsOk());
+  std::array<std::byte, 1> buffer = {};
+  EXPECT_EQ(Recvmsg(pair.second, buffer, 1).status().code(),
+            absl::StatusCode::kDataLoss);
+}
+
+// Three descriptors sent to a buffer that holds two: the kernel installs two,
+// drops the third and sets MSG_CTRUNC (man 7 unix). The two it installed are
+// closed again, so the refusal leaks nothing.
+TEST(SyscallsExtraTest,
+     RecvmsgRefusesATruncatedControlMessage) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor first, MemfdCreate("a", 0));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor second, MemfdCreate("b", 0));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor third, MemfdCreate("c", 0));
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  std::array<std::byte, 1> data = {std::byte{1}};
+  constexpr size_t kSent = 3;
+  std::array<const FileDescriptor *, kSent> fds = {&first, &second, &third};
+  ASSERT_THAT(Sendmsg(pair.first, data, fds), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> before,
+                       ListDirectory("/proc/self/fd"));
+  std::array<std::byte, 1> buffer = {};
+  EXPECT_EQ(Recvmsg(pair.second, buffer, 2).status().code(),
+            absl::StatusCode::kDataLoss);
+  ASSERT_OK_AND_ASSIGN(std::vector<std::string> after,
+                       ListDirectory("/proc/self/fd"));
+  EXPECT_EQ(after.size(), before.size());
 }
 
 }  // namespace

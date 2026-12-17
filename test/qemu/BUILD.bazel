@@ -7487,6 +7487,107 @@ cc_test(
     ],
 )
 
+# The real sockets under the time-travel controller and the vhost-user device
+# (row F1540, step 7a), tested over socketpairs with no UML.
+cc_library(
+    name = "socket_io",
+    testonly = 1,
+    srcs = ["socket_io.cc"],
+    hdrs = ["socket_io.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "unix_time_travel_link",
+    testonly = 1,
+    srcs = ["unix_time_travel_link.cc"],
+    hdrs = ["unix_time_travel_link.h"],
+    deps = [
+        ":socket_io",
+        ":time_travel_controller",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_library(
+    name = "unix_vhost_user_link",
+    testonly = 1,
+    srcs = ["unix_vhost_user_link.cc"],
+    hdrs = ["unix_vhost_user_link.h"],
+    deps = [
+        ":socket_io",
+        ":vhost_user_blk",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_library(
+    name = "vhost_user_blk_io",
+    testonly = 1,
+    srcs = ["vhost_user_blk_io.cc"],
+    hdrs = ["vhost_user_blk_io.h"],
+    deps = [
+        ":vhost_user_blk",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# What the tests of the real links share: the bytes a guest sends.
+cc_library(
+    name = "link_test_wire",
+    testonly = 1,
+    hdrs = ["link_test_wire.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "@absl//absl/status:statusor",
+    ],
+)
+
+cc_test(
+    name = "unix_links_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["unix_links_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":link_test_wire",
+        ":socket_io",
+        ":time_travel_controller",
+        ":unix_time_travel_link",
+        ":unix_vhost_user_link",
+        ":vhost_user_blk",
+        ":vhost_user_blk_io",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The line the guest's /init prints, which the guest and the runner share.
 cc_library(
     name = "uml_boot_marker",
