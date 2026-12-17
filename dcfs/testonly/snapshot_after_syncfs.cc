@@ -38,7 +38,7 @@ absl::StatusOr<SyncSnapshot> WrapBeginSync(Context &ctx) {
   calls.Fired();
   ctx.events->SyncfsStarting(ctx);
   for (const FileDescriptor *fd : ctx.mounts.Fds()) {
-    backing::Syncfs(*fd).IgnoreError();
+    backing::BackingSyncfs(*fd).IgnoreError();
   }
   return RealBeginSync(ctx);
 }

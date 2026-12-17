@@ -6009,11 +6009,11 @@ absl::Status mount(const char *source, std::string_view target,
 }  // namespace dcfs::syscalls
 """
 FDS_BACKING_H = """namespace dcfs::backing {
-absl::StatusOr<FileDescriptor> Openat(DirFd dirfd, std::string_view pathname,
+absl::StatusOr<FileDescriptor> BackingOpenat(DirFd dirfd, std::string_view pathname,
                                       int flags = 0, mode_t mode = 0);
-absl::Status Truncate(std::string_view path, off_t length);
-absl::Status Fsync(const FileDescriptor &fd);
-absl::StatusOr<int> Ioctl(const FileDescriptor &fd, uint64_t request,
+absl::Status BackingTruncate(std::string_view path, off_t length);
+absl::Status BackingFsync(const FileDescriptor &fd);
+absl::StatusOr<int> BackingIoctl(const FileDescriptor &fd, uint64_t request,
                           auto &&...args) {
   RETURN_IF_ERROR(BackingDoor());
   return syscalls::ioctl(fd, request, args...);
@@ -6047,7 +6047,7 @@ class FdsNeverPathsTest(unittest.TestCase):
     def test_the_path_wrappers_are_read_from_the_headers(self):
         self.assertEqual(
             ({"open", "mkdtemp", "mkstemp", "mount"}, {"openat", "symlinkat"},
-             {"Truncate"}, {"Openat"}),
+             {"BackingTruncate"}, {"BackingOpenat"}),
             repo_shape.path_wrappers(self.root))
 
     def test_a_header_with_no_path_wrapper_is_reported(self):
@@ -6084,7 +6084,7 @@ class FdsNeverPathsTest(unittest.TestCase):
         # a finding, though RunDaemon calls PrepareDaemon.
         main = ("namespace dcfs {\nnamespace {\n"
                 "absl::Status PrepareDaemon(const Args &args) {\n"
-                "  return backing::Openat(DirFd::Cwd(), args.source, 0)"
+                "  return backing::BackingOpenat(DirFd::Cwd(), args.source, 0)"
                 ".status();\n}\n"
                 "absl::Status RunDaemon(const Args &args) {\n"
                 "  RETURN_IF_ERROR(PrepareDaemon(args));\n"
@@ -6106,7 +6106,7 @@ class FdsNeverPathsTest(unittest.TestCase):
         self.assertIn("dcfs/b.cc:2: Start calls syscalls::open", problems[0])
 
     def test_an_at_call_from_the_current_directory_is_reported(self):
-        for call in ("backing::Openat(DirFd::Cwd(), name, O_RDONLY)",
+        for call in ("backing::BackingOpenat(DirFd::Cwd(), name, O_RDONLY)",
                      "syscalls::openat(DirFd::Cwd(), name)",
                      "syscalls::symlinkat(target, DirFd::Cwd(), name)"):
             with self.subTest(call=call):
@@ -6121,19 +6121,19 @@ class FdsNeverPathsTest(unittest.TestCase):
             with self.subTest(path=path):
                 problems = self.problems({"dcfs/a.cc":
                                           "void Lookup() {\n"
-                                          "  backing::Openat(dir, %s, 0);\n"
+                                          "  backing::BackingOpenat(dir, %s, 0);\n"
                                           "}\n" % path})
                 self.assertEqual(1, len(problems), problems)
-                self.assertIn("dcfs/a.cc:2: Lookup calls backing::Openat",
+                self.assertIn("dcfs/a.cc:2: Lookup calls backing::BackingOpenat",
                               problems[0])
 
     def test_an_at_call_on_a_held_directory_is_clean(self):
         self.assertEqual([], self.problems({"dcfs/a.cc":
                                             "void Lookup() {\n"
-                                            "  backing::Openat(dir, name, 0);\n"
+                                            "  backing::BackingOpenat(dir, name, 0);\n"
                                             "  syscalls::openat(\n"
                                             "      parent, \"child\");\n"
-                                            "  backing::Fsync(fd);\n"
+                                            "  backing::BackingFsync(fd);\n"
                                             "  syscalls::fstat(fd);\n"
                                             "  syscalls::syslog(1, \"/x\");\n"
                                             "}\n"}))
@@ -6142,19 +6142,19 @@ class FdsNeverPathsTest(unittest.TestCase):
         self.assertEqual([], self.problems({"dcfs/a.cc":
                                             "void F() {\n"
                                             "  // syscalls::open(p, 0)\n"
-                                            "  /* backing::Truncate(p, 0) */\n"
+                                            "  /* backing::BackingTruncate(p, 0) */\n"
                                             "  s = \"syscalls::open(p, 0)\";\n"
                                             "  file.open(p);\n"
                                             "  ptr->open(p);\n"
                                             "  std::open(p);\n"
                                             "  other::syscalls::open(p);\n"
-                                            "  Truncate(p, 0);\n"
+                                            "  BackingTruncate(p, 0);\n"
                                             "}\n"}))
 
     def test_a_declaration_is_not_a_call(self):
         self.assertEqual([], self.problems({"dcfs/a.h":
                                             "namespace dcfs::backing {\n"
-                                            "absl::Status Truncate(\n"
+                                            "absl::Status BackingTruncate(\n"
                                             "    std::string_view path, "
                                             "off_t length);\n"
                                             "}\n"}))
@@ -6163,10 +6163,10 @@ class FdsNeverPathsTest(unittest.TestCase):
         problems = self.problems({"dcfs/backing.cc":
                                   "namespace dcfs::backing {\n"
                                   "absl::Status TruncateOPath(int fd) {\n"
-                                  "  return Truncate(ProcFdPath(fd), 0);\n"
+                                  "  return BackingTruncate(ProcFdPath(fd), 0);\n"
                                   "}\n"
                                   "absl::Status Reopen(int fd) {\n"
-                                  "  return Openat(DirFd::Cwd(), p, 0);\n"
+                                  "  return BackingOpenat(DirFd::Cwd(), p, 0);\n"
                                   "}\n"
                                   # Where the include stands does not
                                   # matter to the check; here, the calls
@@ -6174,9 +6174,9 @@ class FdsNeverPathsTest(unittest.TestCase):
                                   "#include \"dcfs/backing_syscalls.h\"\n"
                                   "}  // namespace dcfs::backing\n"})
         self.assertEqual(2, len(problems), problems)
-        self.assertIn("dcfs/backing.cc:3: TruncateOPath calls Truncate",
+        self.assertIn("dcfs/backing.cc:3: TruncateOPath calls BackingTruncate",
                       problems[0])
-        self.assertIn("dcfs/backing.cc:6: Reopen calls Openat", problems[1])
+        self.assertIn("dcfs/backing.cc:6: Reopen calls BackingOpenat", problems[1])
 
     def test_a_bare_call_in_a_source_that_includes_the_wrappers_is_a_call(self):
         # Flat dcfs, as the wrappers will be once namespace backing goes: the
@@ -6185,11 +6185,11 @@ class FdsNeverPathsTest(unittest.TestCase):
                                   "#include \"dcfs/backing_syscalls.h\"\n"
                                   "namespace dcfs {\n"
                                   "absl::Status Reopen(int fd) {\n"
-                                  "  return Openat(DirFd::Cwd(), p, 0);\n"
+                                  "  return BackingOpenat(DirFd::Cwd(), p, 0);\n"
                                   "}\n"
                                   "}  // namespace dcfs\n"})
         self.assertEqual(1, len(problems), problems)
-        self.assertIn("dcfs/clone.cc:4: Reopen calls Openat", problems[0])
+        self.assertIn("dcfs/clone.cc:4: Reopen calls BackingOpenat", problems[0])
 
     def test_a_bare_call_in_a_header_is_a_call(self):
         # misc-include-cleaner does not read a header as a main file, so a
@@ -6198,11 +6198,11 @@ class FdsNeverPathsTest(unittest.TestCase):
         problems = self.problems({"dcfs/a.h":
                                   "namespace dcfs {\n"
                                   "inline absl::Status Cut(int fd) {\n"
-                                  "  return Truncate(ProcFdPath(fd), 0);\n"
+                                  "  return BackingTruncate(ProcFdPath(fd), 0);\n"
                                   "}\n"
                                   "}  // namespace dcfs\n"})
         self.assertEqual(1, len(problems), problems)
-        self.assertIn("dcfs/a.h:3: Cut calls Truncate", problems[0])
+        self.assertIn("dcfs/a.h:3: Cut calls BackingTruncate", problems[0])
 
     def test_namespace_backing_without_the_include_is_not_read_bare(self):
         # A .cc file that calls a wrapper includes its header itself
@@ -6211,7 +6211,7 @@ class FdsNeverPathsTest(unittest.TestCase):
         self.assertEqual([], self.problems({"dcfs/b.cc":
                                             "namespace dcfs::backing {\n"
                                             "absl::Status Cut(int fd) {\n"
-                                            "  return Truncate(p, 0);\n"
+                                            "  return BackingTruncate(p, 0);\n"
                                             "}\n"
                                             "}  // namespace dcfs::backing\n"}))
 
@@ -6219,7 +6219,7 @@ class FdsNeverPathsTest(unittest.TestCase):
         self.assertEqual([], self.problems({
             "dcfs/backing_syscalls.cc":
                 "namespace dcfs::backing {\n"
-                "absl::Status Truncate(std::string_view path, off_t n) {\n"
+                "absl::Status BackingTruncate(std::string_view path, off_t n) {\n"
                 "  return syscalls::truncate(path, n);\n}\n}\n",
             "dcfs/syscalls.cc":
                 "absl::Status open(std::string_view path, int flags) {\n"
@@ -6318,7 +6318,7 @@ class FdsNeverPathsTest(unittest.TestCase):
         write(self.root, "src/dcfs/injected.cc",
               "void AfterMount() {\n"
               "  syscalls::stat(\"/\");\n"
-              "  backing::Openat(DirFd::Cwd(), \"x\", 0);\n"
+              "  backing::BackingOpenat(DirFd::Cwd(), \"x\", 0);\n"
               "}\n")
         sources.append(("dcfs/injected.cc", path))
         problems = [p for p in repo_shape.fds_never_paths(REAL["root"],
@@ -6326,7 +6326,7 @@ class FdsNeverPathsTest(unittest.TestCase):
                     if p.startswith("dcfs/injected.cc")]
         self.assertEqual(
             ["dcfs/injected.cc:2: AfterMount calls syscalls::stat",
-             "dcfs/injected.cc:3: AfterMount calls backing::Openat"],
+             "dcfs/injected.cc:3: AfterMount calls backing::BackingOpenat"],
             [p.split(", which")[0] for p in problems])
 
 

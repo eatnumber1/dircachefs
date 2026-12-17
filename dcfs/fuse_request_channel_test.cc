@@ -205,7 +205,7 @@ void RunGetattr(FakeChannel &channel) {
   // below, never through this fd); /dev/null is a harmless real fd to
   // satisfy that check. fuse_session_destroy() closes it.
   absl::StatusOr<FileDescriptor> dummy =
-      backing::Openat(DirFd::Cwd(), "/dev/null", O_RDWR);
+      backing::BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR);
   ASSERT_THAT(dummy, IsOk());
   const int dummy_fd =
       ReleaseDescriptor(std::move(*dummy));  // the session owns it

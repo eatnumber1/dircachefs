@@ -242,7 +242,8 @@ absl::Status WriteFile(std::string_view path, std::string_view text,
   ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,
                    syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, mode));
   while (!text.empty()) {
-    ASSIGN_OR_RETURN(size_t n, backing::Write(fd, text.data(), text.size()));
+    ASSIGN_OR_RETURN(size_t n,
+                     backing::BackingWrite(fd, text.data(), text.size()));
     text.remove_prefix(n);
   }
   return syscalls::chmod(path, mode);
@@ -414,7 +415,7 @@ class Gate {
   // puts the checkout back.
   bool Interrupted() {
     struct signalfd_siginfo info = {.ssi_signo = SIGTERM};
-    backing::Read(signals_, &info, sizeof(info)).IgnoreError();
+    backing::BackingRead(signals_, &info, sizeof(info)).IgnoreError();
     exit_ = kSignalStatusBase + static_cast<int>(info.ssi_signo);
     return false;
   }
@@ -1067,7 +1068,7 @@ void Gate::TakeOutput(std::string_view chunk, std::string *output,
                       std::string *partial) {
   output->append(chunk);
   if (log_fd_.valid()) {
-    backing::Write(log_fd_, chunk.data(), chunk.size()).IgnoreError();
+    backing::BackingWrite(log_fd_, chunk.data(), chunk.size()).IgnoreError();
   }
   partial->append(chunk);
   for (size_t newline = partial->find('\n'); newline != std::string::npos;

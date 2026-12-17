@@ -230,8 +230,8 @@ TEST(SyscallsProcessTest, PosixSpawnDup2CopiesTheCallersDescriptor) {
   constexpr mode_t kOutputMode = 0600;
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor file,
-      backing::Openat(DirFd::Cwd(), output, O_WRONLY | O_CREAT | O_TRUNC,
-                      kOutputMode));
+      backing::BackingOpenat(DirFd::Cwd(), output, O_WRONLY | O_CREAT | O_TRUNC,
+                             kOutputMode));
   EXPECT_EQ(SpawnShellExitStatus("echo copied",
                                  {syscalls::SpawnAction::Dup2(
                                      DescriptorNumber(file), STDOUT_FILENO)}),
@@ -266,15 +266,16 @@ TEST(SyscallsProcessTest, PosixSpawnDup2OfAnInvalidDescriptorIsEbadf) {
 
 TEST(SyscallsProcessTest, Dup2ReplacesTheTargetDescriptor) {
   absl::StatusOr<FileDescriptor> a =
-      backing::Openat(DirFd::Cwd(), "/dev/null", O_RDONLY);
+      backing::BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDONLY);
   absl::StatusOr<FileDescriptor> b =
-      backing::Openat(DirFd::Cwd(), "/dev/zero", O_RDONLY);
+      backing::BackingOpenat(DirFd::Cwd(), "/dev/zero", O_RDONLY);
   ASSERT_THAT(a, IsOk());
   ASSERT_THAT(b, IsOk());
   ASSERT_THAT(syscalls::dup2(*a, DescriptorNumber(*b)), IsOk());
   char c = 'x';
   // The target now reads like /dev/null: end of file at once.
-  EXPECT_THAT(backing::Read(*b, &c, 1), ::absl_testing::IsOkAndHolds(0u));
+  EXPECT_THAT(backing::BackingRead(*b, &c, 1),
+              ::absl_testing::IsOkAndHolds(0u));
   EXPECT_FALSE(syscalls::dup2(FileDescriptor(), DescriptorNumber(*b)).ok());
 }
 

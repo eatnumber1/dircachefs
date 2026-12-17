@@ -87,7 +87,8 @@ class OrderedExtentEvents {
  public:
   absl::Status Open() {
     ASSIGN_OR_RETURN(
-        pipe_, backing::Openat(DirFd::Cwd(),
+        pipe_,
+        backing::BackingOpenat(DirFd::Cwd(),
                                TracefsPath(kInstance, "trace_pipe"), O_RDONLY));
     return absl::OkStatus();
   }
@@ -112,7 +113,8 @@ class OrderedExtentEvents {
         continue;
       }
       std::array<char, kPipeRead> buf = {};
-      ASSIGN_OR_RETURN(size_t n, backing::Read(pipe_, buf.data(), buf.size()));
+      ASSIGN_OR_RETURN(size_t n,
+                       backing::BackingRead(pipe_, buf.data(), buf.size()));
       if (n == 0) return absl::InternalError("trace_pipe ended");
       pending_.append(buf.data(), n);
     }
@@ -157,8 +159,9 @@ bool BouncesChecksummedDirectWrites(std::string_view release) {
 // (fs/btrfs/ordered-data.c:insert_ordered_extent, fs/btrfs/btrfs_inode.h,
 // Linux v6.18).
 absl::StatusOr<uint64_t> Ino(std::string_view path) {
-  ASSIGN_OR_RETURN(struct stat st,
-                   backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+  ASSIGN_OR_RETURN(
+      struct stat st,
+      backing::BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
   return st.st_ino;
 }
 
@@ -210,7 +213,8 @@ TEST_F(BtrfsDioFactsTest, AChecksummedFilesDirectWriteAddsWhatItsKernelDoes) {
   ASSERT_OK_AND_ASSIGN(uint64_t ino, Ino(path));
   AlignedBuffer buf = MakeAlignedBuffer(kPage);
 
-  ASSERT_THAT(backing::Pwrite(fd, buf.get(), kPage, 0), IsOkAndHolds(kPage));
+  ASSERT_THAT(backing::BackingPwrite(fd, buf.get(), kPage, 0),
+              IsOkAndHolds(kPage));
 
   ASSERT_OK_AND_ASSIGN(std::string line, events_.NextAdd(ino, 0));
   ASSERT_OK_AND_ASSIGN(std::string flags, EventFlags(line));
@@ -240,9 +244,9 @@ TEST_F(BtrfsDioFactsTest, ADirectWriteToANocowFileAddsADirectOrderedExtent) {
   }
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         backing::Openat(DirFd::Cwd(), path, O_RDONLY));
+                         backing::BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
     unsigned int flags = FS_NOCOW_FL;
-    ASSERT_THAT(backing::Ioctl(fd, FS_IOC_SETFLAGS, &flags), IsOk());
+    ASSERT_THAT(backing::BackingIoctl(fd, FS_IOC_SETFLAGS, &flags), IsOk());
   }
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        syscalls::open(path, O_RDWR | O_DIRECT));
@@ -250,7 +254,8 @@ TEST_F(BtrfsDioFactsTest, ADirectWriteToANocowFileAddsADirectOrderedExtent) {
   ASSERT_OK_AND_ASSIGN(uint64_t ino, Ino(path));
   AlignedBuffer buf = MakeAlignedBuffer(kPage);
 
-  ASSERT_THAT(backing::Pwrite(fd, buf.get(), kPage, 0), IsOkAndHolds(kPage));
+  ASSERT_THAT(backing::BackingPwrite(fd, buf.get(), kPage, 0),
+              IsOkAndHolds(kPage));
 
   ASSERT_OK_AND_ASSIGN(std::string line, events_.NextAdd(ino, 0));
   ASSERT_OK_AND_ASSIGN(std::string flags, EventFlags(line));

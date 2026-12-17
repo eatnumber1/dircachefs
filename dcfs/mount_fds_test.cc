@@ -35,7 +35,7 @@ DeviceId MakeId(uint8_t seed, uint64_t subvol_id = 0) {
 // Any valid, harmless fd works: MountFds never dereferences it.
 FileDescriptor OpenPlaceholderFd() {
   absl::StatusOr<FileDescriptor> opened =
-      backing::Openat(DirFd::Cwd(), "/", O_PATH);
+      backing::BackingOpenat(DirFd::Cwd(), "/", O_PATH);
   CHECK_OK(opened);
   return *std::move(opened);
 }

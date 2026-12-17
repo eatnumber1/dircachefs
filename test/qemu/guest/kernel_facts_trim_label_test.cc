@@ -119,9 +119,9 @@ class TrimLabelFactsTest : public ::testing::Test {
     // running one (fs/btrfs/super.c:btrfs_reconfigure calls
     // fs/btrfs/discard.c:btrfs_discard_cleanup).
     if (fs_type_ == BTRFS_SUPER_MAGIC) {
-      ASSERT_THAT(
-          backing::Mount(nullptr, TestTmp(), nullptr, MS_REMOUNT, "nodiscard"),
-          IsOk());
+      ASSERT_THAT(backing::BackingMount(nullptr, TestTmp(), nullptr, MS_REMOUNT,
+                                        "nodiscard"),
+                  IsOk());
     }
     ASSERT_OK_AND_ASSIGN(root_, OpenRoot());
     ASSERT_OK_AND_ASSIGN(
@@ -135,18 +135,18 @@ class TrimLabelFactsTest : public ::testing::Test {
   void TearDown() override {
     // Whatever a test changed comes back for the next one.
     if (no_discard_mounted_) {
-      EXPECT_THAT(backing::Umount2(kNoDiscardDir, 0), IsOk());
+      EXPECT_THAT(backing::BackingUmount2(kNoDiscardDir, 0), IsOk());
     }
     if (read_only_) {
-      EXPECT_THAT(
-          backing::Mount(nullptr, TestTmp(), nullptr, MS_REMOUNT, nullptr),
-          IsOk());
+      EXPECT_THAT(backing::BackingMount(nullptr, TestTmp(), nullptr, MS_REMOUNT,
+                                        nullptr),
+                  IsOk());
     }
   }
 
   static absl::StatusOr<FileDescriptor> OpenRoot() {
-    return backing::Openat(DirFd::Cwd(), TestTmp(),
-                           O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    return backing::BackingOpenat(DirFd::Cwd(), TestTmp(),
+                                  O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   }
 
   // vdc, without discard support, mounted on kNoDiscardDir.
@@ -161,8 +161,8 @@ class TrimLabelFactsTest : public ::testing::Test {
   }
 
   void RemountReadOnly() {
-    ASSERT_THAT(backing::Mount(nullptr, TestTmp(), nullptr,
-                               MS_REMOUNT | MS_RDONLY, nullptr),
+    ASSERT_THAT(backing::BackingMount(nullptr, TestTmp(), nullptr,
+                                      MS_REMOUNT | MS_RDONLY, nullptr),
                 IsOk());
     read_only_ = true;
   }
@@ -184,9 +184,10 @@ class TrimLabelFactsTest : public ::testing::Test {
       std::string_view dir = TestTmp()) {
     return InChild(
         [&]() -> absl::StatusOr<std::string> {
-          ASSIGN_OR_RETURN(FileDescriptor fd,
-                           backing::Openat(DirFd::Cwd(), dir,
-                                           O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+          ASSIGN_OR_RETURN(
+              FileDescriptor fd,
+              backing::BackingOpenat(DirFd::Cwd(), dir,
+                                     O_RDONLY | O_DIRECTORY | O_CLOEXEC));
           return fn(fd);
         },
         Identity{.uid = kAliceUid, .gid = kAliceGid, .groups = {}});
@@ -272,9 +273,10 @@ TEST_F(TrimLabelFactsTest, AHugeMinimumLengthIsInvalidOnExt4AndXfsOnly) {
 // "not supported" xfstests' _require_batched_discard looks for).
 TEST_F(TrimLabelFactsTest, ADiskWithoutDiscardIsNotSupported) {
   ASSERT_NO_FATAL_FAILURE(MountWithoutDiscard());
-  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                       backing::Openat(DirFd::Cwd(), kNoDiscardDir,
-                                       O_RDONLY | O_DIRECTORY | O_CLOEXEC));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor fd,
+      backing::BackingOpenat(DirFd::Cwd(), kNoDiscardDir,
+                             O_RDONLY | O_DIRECTORY | O_CLOEXEC));
   EXPECT_EQ(StatusToErrno(Fitrim(fd, kWholeRange).status()), EOPNOTSUPP);
 }
 

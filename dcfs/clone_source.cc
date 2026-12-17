@@ -33,14 +33,16 @@ namespace {
 // link shows from that root; `fds` is /proc/thread-self/fd, opened before.
 absl::StatusOr<FileDescriptor> CloneInNewNamespace(const FileDescriptor &source,
                                                    const FileDescriptor &fds) {
-  ASSIGN_OR_RETURN(FileDescriptor own,
-                   Openat(DirFd::Cwd(), "/proc/thread-self/ns/mnt", O_RDONLY));
+  ASSIGN_OR_RETURN(
+      FileDescriptor own,
+      BackingOpenat(DirFd::Cwd(), "/proc/thread-self/ns/mnt", O_RDONLY));
   RETURN_IF_ERROR(syscalls::setns(own, CLONE_NEWNS));
   // A private mount has no peer group, and nor has a clone of it: no mount
   // made outside propagates to it (fs/pnode.c:change_mnt_propagation; pinned
   // by kernel_facts_clone_test.cc:
   // InAPrivateNamespaceAHostMountReachesNoCopyAndNoClone).
-  RETURN_IF_ERROR(Mount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
+  RETURN_IF_ERROR(
+      BackingMount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
   // The link is read now, from the real root (d_path reads the reader's root
   // at the read: SetnsIntoItsOwnNamespaceLeavesAChroot). A path of PATH_MAX
   // bytes or more, which no open takes, is cut and then not SOURCE.
@@ -49,13 +51,14 @@ absl::StatusOr<FileDescriptor> CloneInNewNamespace(const FileDescriptor &source,
   std::array<char, PATH_MAX> link{};
   ASSIGN_OR_RETURN(
       size_t length,
-      Readlinkat(fds, std::string_view(fd_path).substr(fd_path.rfind('/') + 1),
-                 link.data(), link.size()));
+      BackingReadlinkat(
+          fds, std::string_view(fd_path).substr(fd_path.rfind('/') + 1),
+          link.data(), link.size()));
   std::string path(link.data(), length);
   ASSIGN_OR_RETURN(FileDescriptor copy,
-                   Openat(DirFd::Cwd(), path, O_PATH | O_DIRECTORY));
-  ASSIGN_OR_RETURN(struct stat held, Fstat(source));
-  ASSIGN_OR_RETURN(struct stat found, Fstat(copy));
+                   BackingOpenat(DirFd::Cwd(), path, O_PATH | O_DIRECTORY));
+  ASSIGN_OR_RETURN(struct stat held, BackingFstat(source));
+  ASSIGN_OR_RETURN(struct stat found, BackingFstat(copy));
   if (found.st_dev != held.st_dev || found.st_ino != held.st_ino) {
     return FailedPreconditionErrorBuilder()
            << path << " is not the directory dcfs opened as SOURCE: it was "
@@ -66,8 +69,8 @@ absl::StatusOr<FileDescriptor> CloneInNewNamespace(const FileDescriptor &source,
   // mount's. The whole f_flag is compared: on one superblock (equal st_dev)
   // only the per-mount bits can differ (fs/statfs.c:flags_by_mnt, Linux
   // v6.18), so every per-mount flag counts, those added later too.
-  ASSIGN_OR_RETURN(struct statvfs held_mount, Fstatvfs(source));
-  ASSIGN_OR_RETURN(struct statvfs found_mount, Fstatvfs(copy));
+  ASSIGN_OR_RETURN(struct statvfs held_mount, BackingFstatvfs(source));
+  ASSIGN_OR_RETURN(struct statvfs found_mount, BackingFstatvfs(copy));
   if (held_mount.f_flag != found_mount.f_flag) {
     return FailedPreconditionErrorBuilder()
            << path << " is another mount of SOURCE than the one dcfs opened: "
@@ -79,7 +82,7 @@ absl::StatusOr<FileDescriptor> CloneInNewNamespace(const FileDescriptor &source,
   ASSIGN_OR_RETURN(FileDescriptor clone, syscalls::open_tree(copy, "", kClone));
   // The clone's own descriptor is O_PATH, which open_by_handle_at refuses
   // as a mount fd (kernel_facts_clone_test.cc, C2).
-  return Openat(clone, ".", O_RDONLY | O_DIRECTORY);
+  return BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY);
 }
 
 // Back in the namespace `host`, at the root `root` and in the working
@@ -97,20 +100,21 @@ absl::Status ReturnTo(const FileDescriptor &host, const FileDescriptor &root,
 }  // namespace
 
 absl::StatusOr<FileDescriptor> CloneSource(const FileDescriptor &source) {
-  ASSIGN_OR_RETURN(FileDescriptor host,
-                   Openat(DirFd::Cwd(), "/proc/thread-self/ns/mnt", O_RDONLY));
+  ASSIGN_OR_RETURN(
+      FileDescriptor host,
+      BackingOpenat(DirFd::Cwd(), "/proc/thread-self/ns/mnt", O_RDONLY));
   ASSIGN_OR_RETURN(FileDescriptor root,
-                   Openat(DirFd::Cwd(), "/", O_PATH | O_DIRECTORY));
+                   BackingOpenat(DirFd::Cwd(), "/", O_PATH | O_DIRECTORY));
   ASSIGN_OR_RETURN(FileDescriptor cwd,
-                   Openat(DirFd::Cwd(), ".", O_PATH | O_DIRECTORY));
+                   BackingOpenat(DirFd::Cwd(), ".", O_PATH | O_DIRECTORY));
   // CLONE_FS: setns needs a filesystem context the caller does not share
   // (mntns_install's fs->users), which CLONE_NEWNS implies anyway.
   // Its fd directory, through which `source`'s link is read: from the
   // caller's root, where /proc is (a chroot may have it and the real root
   // not).
-  ASSIGN_OR_RETURN(
-      FileDescriptor fds,
-      Openat(DirFd::Cwd(), "/proc/thread-self/fd", O_PATH | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor fds,
+                   BackingOpenat(DirFd::Cwd(), "/proc/thread-self/fd",
+                                 O_PATH | O_DIRECTORY));
   RETURN_IF_ERROR(syscalls::unshare(CLONE_FS | CLONE_NEWNS));
   absl::StatusOr<FileDescriptor> clone = CloneInNewNamespace(source, fds);
   // Its error first: dcfs must never serve from the private namespace,

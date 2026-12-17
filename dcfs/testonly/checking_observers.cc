@@ -38,8 +38,8 @@ std::string CountersPath(std::string file, std::string_view directory,
 Observers &CheckingObservers() {
   static Observers *observers = [] {
     // No console (outside a guest): the abort on stderr is all there is.
-    absl::StatusOr<FileDescriptor> console =
-        backing::Openat(DirFd::Cwd(), "/dev/console", O_WRONLY | O_NOCTTY);
+    absl::StatusOr<FileDescriptor> console = backing::BackingOpenat(
+        DirFd::Cwd(), "/dev/console", O_WRONLY | O_NOCTTY);
     // The marker //test/qemu:invariant_checks_on_test looks for in the log
     // of a daemon in the fast tier's guest (the gate's self-check).
     LOG(WARNING) << "invariant checks: on (the testonly checking build; "

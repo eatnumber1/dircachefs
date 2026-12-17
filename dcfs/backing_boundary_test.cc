@@ -117,7 +117,7 @@ TEST_F(BoundaryTest, BoundaryIsListedAsItsStub) {
   EXPECT_EQ(stub.name, "boundary");
   EXPECT_EQ(stub.parent, kRootInode);
   ASSERT_OK_AND_ASSIGN(struct stat root,
-                       Fstatat(DirFd::Cwd(), Path("boundary")));
+                       BackingFstatat(DirFd::Cwd(), Path("boundary")));
   EXPECT_EQ(stub.attr.st.st_mode, root.st_mode);
   EXPECT_EQ(stub.attr.st.st_ino, static_cast<uint64_t>(listed.id));
   EXPECT_EQ(stub.attr.fuse_gen, Boundary().generation);
@@ -188,7 +188,7 @@ TEST_F(BoundaryTest, ASubvolumeBelowTheSourceIsFoundByItsTreeId) {
   ASSERT_OK_AND_ASSIGN(FoundSubvolume found, Find(id));
   EXPECT_EQ(found.identity, Boundary());
   ASSERT_OK_AND_ASSIGN(struct stat root,
-                       Fstatat(DirFd::Cwd(), Path("boundary")));
+                       BackingFstatat(DirFd::Cwd(), Path("boundary")));
   EXPECT_EQ(found.attr.attr.st.st_ino, Boundary().nodeid);
   EXPECT_EQ(found.attr.attr.st.st_mode, root.st_mode);
   EXPECT_EQ(found.attr.attr.st.st_uid, root.st_uid);
@@ -205,7 +205,8 @@ TEST_F(BoundaryTest, ASubvolumeInADirectoryHasThatDirectoryForParent) {
   ASSERT_THAT(Find(id), IsOk());
   ASSERT_OK_AND_ASSIGN(InodeId parent, Parent(id));
   ASSERT_OK_AND_ASSIGN(CachedAttr attr, GetAttr(ctx_, parent));
-  ASSERT_OK_AND_ASSIGN(struct stat st, Fstatat(DirFd::Cwd(), Path("dir")));
+  ASSERT_OK_AND_ASSIGN(struct stat st,
+                       BackingFstatat(DirFd::Cwd(), Path("dir")));
   EXPECT_EQ(attr.backing_ino, st.st_ino);
 }
 
@@ -215,7 +216,7 @@ TEST_F(BoundaryTest, ADeletedSubvolumeIsStale) {
   struct btrfs_ioctl_vol_args args = {};
   std::string_view("boundary").copy(args.name, sizeof(args.name) - 1);
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenDirectory(source_));
-  ASSERT_THAT(Ioctl(source, BTRFS_IOC_SNAP_DESTROY, &args), IsOk());
+  ASSERT_THAT(BackingIoctl(source, BTRFS_IOC_SNAP_DESTROY, &args), IsOk());
   EXPECT_EQ(FindErrno(id), ESTALE);
   EXPECT_EQ(StatusToErrno(Parent(id).status()), ESTALE);
 }

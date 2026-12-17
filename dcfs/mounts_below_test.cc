@@ -40,13 +40,15 @@ class MountsBelowTest : public ::testing::Test {
     ASSERT_NE(tmpdir, nullptr);
     std::string templ = absl::StrCat(tmpdir, "/mounts_below_XXXXXX");
     ASSERT_OK_AND_ASSIGN(source_, syscalls::mkdtemp(templ));
-    ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("plain"), 0755), IsOk());
-    ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("mnt"), 0755), IsOk());
+    ASSERT_THAT(backing::BackingMkdirat(DirFd::Cwd(), Path("plain"), 0755),
+                IsOk());
+    ASSERT_THAT(backing::BackingMkdirat(DirFd::Cwd(), Path("mnt"), 0755),
+                IsOk());
   }
 
   void TearDown() override {
     if (mounted_) {
-      backing::Umount2(Path("mnt"), MNT_DETACH).IgnoreError();
+      backing::BackingUmount2(Path("mnt"), MNT_DETACH).IgnoreError();
     }
   }
 
@@ -110,22 +112,22 @@ TEST(ForcedReadOnlyInTest, AnythingElseIsNot) {
 // A tmpfs whose superblock is remounted read-only under a read-write bind
 // of it: what an error-forced read-only filesystem looks like.
 TEST_F(MountsBelowTest, ForcedReadOnlyReadsTheMountOfADescriptor) {
-  ASSERT_THAT(backing::Mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
+  ASSERT_THAT(backing::BackingMount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
               IsOk());
   mounted_ = true;
-  ASSERT_THAT(backing::Mount(Path("mnt").c_str(), Path("plain"), nullptr,
-                             MS_BIND, nullptr),
+  ASSERT_THAT(backing::BackingMount(Path("mnt").c_str(), Path("plain"), nullptr,
+                                    MS_BIND, nullptr),
               IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor fd,
-      backing::Openat(DirFd::Cwd(), Path("plain"), O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       backing::BackingOpenat(DirFd::Cwd(), Path("plain"),
+                                              O_RDONLY | O_DIRECTORY));
   HeldSourceMount held(std::move(fd));
   EXPECT_THAT(ForcedReadOnly(held), IsOkAndHolds(false));
-  ASSERT_THAT(backing::Mount("tmpfs", Path("mnt"), "tmpfs",
-                             MS_REMOUNT | MS_RDONLY, nullptr),
+  ASSERT_THAT(backing::BackingMount("tmpfs", Path("mnt"), "tmpfs",
+                                    MS_REMOUNT | MS_RDONLY, nullptr),
               IsOk());
   absl::StatusOr<bool> forced = ForcedReadOnly(held);
-  EXPECT_THAT(backing::Umount2(Path("plain"), MNT_DETACH), IsOk());
+  EXPECT_THAT(backing::BackingUmount2(Path("plain"), MNT_DETACH), IsOk());
   EXPECT_THAT(forced, IsOkAndHolds(true));
 }
 
@@ -341,27 +343,27 @@ TEST(StackDepthInTest, AMountNotListedOrMalformedIsUnknown) {
 // directories (1), and an overlayfs over that one (2), each read from the
 // mount a descriptor is on.
 TEST_F(MountsBelowTest, BackingStackDepthFollowsRealOverlays) {
-  ASSERT_THAT(backing::Mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
+  ASSERT_THAT(backing::BackingMount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
               IsOk());
   mounted_ = true;
   for (std::string_view dir : {"base", "one", "one_upper", "one_work", "two",
                                "two_upper", "two_work"}) {
-    ASSERT_THAT(
-        backing::Mkdirat(DirFd::Cwd(), Path(absl::StrCat("mnt/", dir)), 0755),
-        IsOk());
+    ASSERT_THAT(backing::BackingMkdirat(DirFd::Cwd(),
+                                        Path(absl::StrCat("mnt/", dir)), 0755),
+                IsOk());
   }
   auto overlay = [&](std::string_view name, std::string_view lower) {
     std::string options =
         absl::StrCat("lowerdir=", Path(absl::StrCat("mnt/", lower)),
                      ",upperdir=", Path(absl::StrCat("mnt/", name, "_upper")),
                      ",workdir=", Path(absl::StrCat("mnt/", name, "_work")));
-    return backing::Mount("overlay", Path(absl::StrCat("mnt/", name)),
-                          "overlay", 0, options.c_str());
+    return backing::BackingMount("overlay", Path(absl::StrCat("mnt/", name)),
+                                 "overlay", 0, options.c_str());
   };
   auto depth_at = [&](std::string_view rel) -> absl::StatusOr<StackDepth> {
-    ASSIGN_OR_RETURN(
-        FileDescriptor fd,
-        backing::Openat(DirFd::Cwd(), Path(rel), O_RDONLY | O_DIRECTORY));
+    ASSIGN_OR_RETURN(FileDescriptor fd,
+                     backing::BackingOpenat(DirFd::Cwd(), Path(rel),
+                                            O_RDONLY | O_DIRECTORY));
     return BackingStackDepth(HeldSourceMount(std::move(fd)));
   };
   EXPECT_THAT(depth_at("mnt/base"), IsOkAndHolds(Exact(0)));
@@ -369,35 +371,35 @@ TEST_F(MountsBelowTest, BackingStackDepthFollowsRealOverlays) {
   EXPECT_THAT(depth_at("mnt/one"), IsOkAndHolds(Exact(1)));
   ASSERT_THAT(overlay("two", "one"), IsOk());
   EXPECT_THAT(depth_at("mnt/two"), IsOkAndHolds(Exact(2)));
-  EXPECT_THAT(backing::Umount2(Path("mnt/two"), MNT_DETACH), IsOk());
-  EXPECT_THAT(backing::Umount2(Path("mnt/one"), MNT_DETACH), IsOk());
+  EXPECT_THAT(backing::BackingUmount2(Path("mnt/two"), MNT_DETACH), IsOk());
+  EXPECT_THAT(backing::BackingUmount2(Path("mnt/one"), MNT_DETACH), IsOk());
 }
 
 // An overlayfs whose layers were on a tmpfs since detached: its mount options
 // still name them, but the paths no longer reach them.
 TEST_F(MountsBelowTest, BackingStackDepthOfLayersGoneFromView) {
-  ASSERT_THAT(backing::Mount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
+  ASSERT_THAT(backing::BackingMount("tmpfs", Path("mnt"), "tmpfs", 0, nullptr),
               IsOk());
   mounted_ = true;
   for (std::string_view dir : {"base", "upper", "work"}) {
-    ASSERT_THAT(
-        backing::Mkdirat(DirFd::Cwd(), Path(absl::StrCat("mnt/", dir)), 0755),
-        IsOk());
+    ASSERT_THAT(backing::BackingMkdirat(DirFd::Cwd(),
+                                        Path(absl::StrCat("mnt/", dir)), 0755),
+                IsOk());
   }
   std::string options = absl::StrCat("lowerdir=", Path("mnt/base"),
                                      ",upperdir=", Path("mnt/upper"),
                                      ",workdir=", Path("mnt/work"));
-  ASSERT_THAT(
-      backing::Mount("overlay", Path("plain"), "overlay", 0, options.c_str()),
-      IsOk());
-  ASSERT_THAT(backing::Umount2(Path("mnt"), MNT_DETACH), IsOk());
+  ASSERT_THAT(backing::BackingMount("overlay", Path("plain"), "overlay", 0,
+                                    options.c_str()),
+              IsOk());
+  ASSERT_THAT(backing::BackingUmount2(Path("mnt"), MNT_DETACH), IsOk());
   mounted_ = false;
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor fd,
-      backing::Openat(DirFd::Cwd(), Path("plain"), O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       backing::BackingOpenat(DirFd::Cwd(), Path("plain"),
+                                              O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(BackingStackDepth(HeldSourceMount(std::move(fd))),
               IsOkAndHolds(AtLeast(1)));
-  EXPECT_THAT(backing::Umount2(Path("plain"), MNT_DETACH), IsOk());
+  EXPECT_THAT(backing::BackingUmount2(Path("plain"), MNT_DETACH), IsOk());
 }
 
 }  // namespace

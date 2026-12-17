@@ -171,7 +171,7 @@ absl::StatusOr<ChildResult> RunWatched(
       break;
     }
     ASSIGN_OR_RETURN(size_t n,
-                     backing::Read(pipe.first, buffer, sizeof(buffer)));
+                     backing::BackingRead(pipe.first, buffer, sizeof(buffer)));
     if (n == 0) break;
     sink(std::string_view(buffer, n));
   }

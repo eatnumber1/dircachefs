@@ -146,15 +146,17 @@ absl::StatusOr<std::string> TraceOneRename(std::string_view probe,
   RETURN_IF_ERROR(Write(TracefsPath("tracing_on"), "1"));
   std::string root = "/tmp/flight_probe_rename";
   RemoveAll(root);
-  RETURN_IF_ERROR(backing::Mkdirat(DirFd::Cwd(), root, kDirMode));
-  RETURN_IF_ERROR(backing::Mkdirat(DirFd::Cwd(), root + "/from_dir", kDirMode));
-  RETURN_IF_ERROR(backing::Mkdirat(DirFd::Cwd(), root + "/to_dir", kDirMode));
+  RETURN_IF_ERROR(backing::BackingMkdirat(DirFd::Cwd(), root, kDirMode));
+  RETURN_IF_ERROR(
+      backing::BackingMkdirat(DirFd::Cwd(), root + "/from_dir", kDirMode));
+  RETURN_IF_ERROR(
+      backing::BackingMkdirat(DirFd::Cwd(), root + "/to_dir", kDirMode));
   ASSIGN_OR_RETURN(auto file,
-                   backing::Openat(DirFd::Cwd(), root + "/from_dir/f",
-                                   O_CREAT | O_WRONLY, kFileMode));
+                   backing::BackingOpenat(DirFd::Cwd(), root + "/from_dir/f",
+                                          O_CREAT | O_WRONLY, kFileMode));
   (void)file;
-  RETURN_IF_ERROR(backing::Renameat2(DirFd::Cwd(), root + "/from_dir/f",
-                                     DirFd::Cwd(), root + "/to_dir/f", 0));
+  RETURN_IF_ERROR(backing::BackingRenameat2(
+      DirFd::Cwd(), root + "/from_dir/f", DirFd::Cwd(), root + "/to_dir/f", 0));
   RETURN_IF_ERROR(Write(TracefsPath("tracing_on"), "0"));
   return ReadFileToString(TracefsPath("trace"));
 }

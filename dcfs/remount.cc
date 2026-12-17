@@ -26,7 +26,7 @@ absl::Status RemountDcfs(std::string_view mountpoint, bool read_only) {
            << "Cannot remount " << EscapeBytes(canonical)
            << ": it is not a dcfs mount";
   }
-  return backing::Mount(nullptr, canonical, nullptr, *flags, nullptr);
+  return backing::BackingMount(nullptr, canonical, nullptr, *flags, nullptr);
 }
 
 }  // namespace dcfs

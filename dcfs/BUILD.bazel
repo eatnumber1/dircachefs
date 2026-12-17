@@ -1349,17 +1349,17 @@ wrapped_qemu_cc_test(
     size = "small",
     srcs = ["umount_helper_test.cc"],
     linkopts = [
-      # Fail on demand: backing::Renameat2 by its mangled name (the lock
+      # Fail on demand: backing::BackingRenameat2 by its mangled name (the lock
       # file given its device's name).
-      "-Wl,--wrap=_ZN4dcfs7backing9Renameat2ENS_5DirFdENSt3__117basic_" +
+      "-Wl,--wrap=_ZN4dcfs7backing16BackingRenameat2ENS_5DirFdENSt3__117basic_" +
       "string_viewIcNS2_11char_traitsIcEEEES1_S6_j",
-      # Fail on demand: the lock's flock, and backing::Fstatat and
-      # backing::Fstat by their mangled names (the daemon's looks at its lock
-      # file's name and at its descriptor).
+      # Fail on demand: the lock's flock, and backing::BackingFstatat and
+      # backing::BackingFstat by their mangled names (the daemon's looks at its
+      # lock file's name and at its descriptor).
       "-Wl,--wrap=flock",
-      "-Wl,--wrap=_ZN4dcfs7backing7FstatatENS_5DirFdENSt3__117basic_string_" +
+      "-Wl,--wrap=_ZN4dcfs7backing14BackingFstatatENS_5DirFdENSt3__117basic_string_" +
       "viewIcNS2_11char_traitsIcEEEEi",
-      "-Wl,--wrap=_ZN4dcfs7backing5FstatERKNS_14FileDescriptorE",
+      "-Wl,--wrap=_ZN4dcfs7backing12BackingFstatERKNS_14FileDescriptorE",
     ],
     deps = [
       "//dcfs/testonly:wrapper_calls",
@@ -2181,9 +2181,9 @@ wrapped_qemu_cc_test(
     size = "small",
     srcs = ["clone_source_test.cc"],
     linkopts = ["-Wl,--wrap=" + symbol for symbol in [
-      "_ZN4dcfs7backing6OpenatENS_5DirFdENSt3__117basic_string_viewIcNS2_11" +
+      "_ZN4dcfs7backing13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS2_11" +
       "char_traitsIcEEEEij",
-      "_ZN4dcfs7backing5FstatERKNS_14FileDescriptorE",
+      "_ZN4dcfs7backing12BackingFstatERKNS_14FileDescriptorE",
       "_ZN4dcfs8syscalls7unshareEi",
       "_ZN4dcfs8syscalls5setnsERKNS_14FileDescriptorEi",
       "_ZN4dcfs8syscalls6fchdirERKNS_14FileDescriptorE",
@@ -2191,11 +2191,11 @@ wrapped_qemu_cc_test(
       "traitsIcEEEE",
       "_ZN4dcfs8syscalls9open_treeENS_5DirFdENSt3__117basic_string_viewIcNS2" +
       "_11char_traitsIcEEEEj",
-      "_ZN4dcfs7backing10ReadlinkatENS_5DirFdENSt3__117basic_string_viewIc" +
+      "_ZN4dcfs7backing17BackingReadlinkatENS_5DirFdENSt3__117basic_string_viewIc" +
       "NS2_11char_traitsIcEEEEPcm",
-      "_ZN4dcfs7backing5MountEPKcNSt3__117basic_string_viewIcNS3_11char_" +
+      "_ZN4dcfs7backing12BackingMountEPKcNSt3__117basic_string_viewIcNS3_11char_" +
       "traitsIcEEEES2_mPKv",
-      "_ZN4dcfs7backing8FstatvfsERKNS_14FileDescriptorE",
+      "_ZN4dcfs7backing15BackingFstatvfsERKNS_14FileDescriptorE",
     ]],
     deps = [
       "//dcfs/testonly:wrapper_calls",
@@ -2629,15 +2629,15 @@ wrapped_qemu_cc_test(
         ("vdc", "btrfs", "320M"),
     ],
     linkopts = ["-Wl,--wrap=" + symbol for symbol in [
-      "_ZN4dcfs7backing5StatxENS_5DirFdENSt3__117basic_string_viewIcNS2_11" +
+      "_ZN4dcfs7backing12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS2_11" +
       "char_traitsIcEEEEij",
       "_ZN4dcfs12SourceDeviceERNS_7ContextE",
       "_ZNK4dcfs8MountFds3GetERKNS_8DeviceIdE",
       "_ZN4dcfs16GetSubvolumeInfoERKNS_14FileDescriptorE",
       "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorENS_8DeviceIdE",
-      "_ZN4dcfs7backing14OpenByHandleAtERKNS_14FileDescriptorERK11file_" +
+      "_ZN4dcfs7backing21BackingOpenByHandleAtERKNS_14FileDescriptorERK11file_" +
       "handlei",
-      "_ZN4dcfs7backing6OpenatENS_5DirFdENSt3__117basic_string_viewIcNS2_11" +
+      "_ZN4dcfs7backing13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS2_11" +
       "char_traitsIcEEEEij",
     ]],
     deps = [
@@ -2860,8 +2860,8 @@ cc_binary(
     }),
     linkopts = [
         "-Wl,--wrap=pwrite64",
-        # backing::Renameat2, by its mangled name (see hold_hooks.cc).
-        "-Wl,--wrap=_ZN4dcfs7backing9Renameat2ENS_5DirFdENSt3__117basic_string_" +
+        # backing::BackingRenameat2, by its mangled name (see hold_hooks.cc).
+        "-Wl,--wrap=_ZN4dcfs7backing16BackingRenameat2ENS_5DirFdENSt3__117basic_string_" +
         "viewIcNS2_11char_traitsIcEEEES1_S6_j",
     ],
     linkstatic = True,

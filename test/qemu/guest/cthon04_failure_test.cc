@@ -117,27 +117,32 @@ using ::testing::Not;
 // only after its leak assertions: resetting the image must not mask a leak.
 void ResetDebianImage() {
   faults = {};
-  backing::Umount2(kDebian, MNT_DETACH).IgnoreError();
+  backing::BackingUmount2(kDebian, MNT_DETACH).IgnoreError();
   // Successful rollback now removes the mountpoint too; successful setup
   // still leaves it for the scenario to use. Reset adopts either state.
   ASSERT_THAT(Mkdir(kDebian),
               AnyOf(IsOk(), StatusIs(absl::StatusCode::kAlreadyExists)));
   absl::Cleanup remove_mountpoint = [] {
-    EXPECT_THAT(backing::Unlinkat(DirFd::Cwd(), kDebian, AT_REMOVEDIR), IsOk());
+    EXPECT_THAT(backing::BackingUnlinkat(DirFd::Cwd(), kDebian, AT_REMOVEDIR),
+                IsOk());
   };
   ASSERT_OK_AND_ASSIGN(std::string device, RootfsDevice());
-  ASSERT_THAT(backing::Mount(device.c_str(), kDebian, "ext4", 0, nullptr),
-              IsOk());
+  ASSERT_THAT(
+      backing::BackingMount(device.c_str(), kDebian, "ext4", 0, nullptr),
+      IsOk());
   absl::Cleanup unmount = [] {
-    EXPECT_THAT(backing::Umount2(kDebian, 0), IsOk());
+    EXPECT_THAT(backing::BackingUmount2(kDebian, 0), IsOk());
   };
   // Early failures need not have created these paths. A passwd left by a
   // faulty rollback has already failed ExpectNoPasswd before this reset.
   for (std::string_view dir : {kSrc, kMnt, kNfs, kRpcPipefs}) {
-    backing::Unlinkat(DirFd::Cwd(), Outside(dir), AT_REMOVEDIR).IgnoreError();
+    backing::BackingUnlinkat(DirFd::Cwd(), Outside(dir), AT_REMOVEDIR)
+        .IgnoreError();
   }
-  backing::Unlinkat(DirFd::Cwd(), Outside("/etc/passwd"), 0).IgnoreError();
-  backing::Unlinkat(DirFd::Cwd(), absl::StrCat(TestTmp(), "/t"), AT_REMOVEDIR)
+  backing::BackingUnlinkat(DirFd::Cwd(), Outside("/etc/passwd"), 0)
+      .IgnoreError();
+  backing::BackingUnlinkat(DirFd::Cwd(), absl::StrCat(TestTmp(), "/t"),
+                           AT_REMOVEDIR)
       .IgnoreError();
 }
 
@@ -147,8 +152,8 @@ void ResetDebianImage() {
 void ExpectIsolated(absl::FunctionRef<void()> scenario) {
   auto isolated = [&]() -> absl::StatusOr<std::string> {
     RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS | CLONE_NEWNET));
-    RETURN_IF_ERROR(
-        backing::Mount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
+    RETURN_IF_ERROR(backing::BackingMount(nullptr, "/", nullptr,
+                                          MS_REC | MS_PRIVATE, nullptr));
     faults = {};
     scenario();
     ResetDebianImage();
@@ -175,7 +180,7 @@ void ExpectNoMount(std::string_view path) {
 }
 
 void ExpectAbsent(std::string_view path) {
-  EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), path),
+  EXPECT_THAT(backing::BackingFstatat(DirFd::Cwd(), path),
               StatusIs(absl::StatusCode::kNotFound))
       << path;
 }
@@ -186,14 +191,15 @@ void ExpectNoImageDirectories() {
   constexpr std::string_view kInspect = "/cthon04-inspect";
   ASSERT_THAT(Mkdir(kInspect), IsOk());
   absl::Cleanup remove_mountpoint = [&] {
-    EXPECT_THAT(backing::Unlinkat(DirFd::Cwd(), kInspect, AT_REMOVEDIR),
+    EXPECT_THAT(backing::BackingUnlinkat(DirFd::Cwd(), kInspect, AT_REMOVEDIR),
                 IsOk());
   };
   ASSERT_OK_AND_ASSIGN(std::string device, RootfsDevice());
-  ASSERT_THAT(backing::Mount(device.c_str(), kInspect, "ext4", 0, nullptr),
-              IsOk());
+  ASSERT_THAT(
+      backing::BackingMount(device.c_str(), kInspect, "ext4", 0, nullptr),
+      IsOk());
   absl::Cleanup unmount = [&] {
-    EXPECT_THAT(backing::Umount2(kInspect, 0), IsOk());
+    EXPECT_THAT(backing::BackingUmount2(kInspect, 0), IsOk());
   };
   for (std::string_view dir : {kSrc, kMnt, kNfs}) {
     ExpectAbsent(absl::StrCat(kInspect, dir));
@@ -201,7 +207,7 @@ void ExpectNoImageDirectories() {
 }
 
 void ExpectNoPasswd() {
-  EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), Outside("/etc/passwd")),
+  EXPECT_THAT(backing::BackingFstatat(DirFd::Cwd(), Outside("/etc/passwd")),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -209,9 +215,10 @@ void ExpectNfsdStopped() {
   // Reopen the control filesystem only after checking that StartServer
   // unmounted its copy. A missing stop must not pass as an unmounted fs.
   std::string control = Outside("/proc/fs/nfsd");
-  ASSERT_THAT(backing::Mount("nfsd", control, "nfsd", 0, nullptr), IsOk());
+  ASSERT_THAT(backing::BackingMount("nfsd", control, "nfsd", 0, nullptr),
+              IsOk());
   absl::Cleanup unmount = [&] {
-    EXPECT_THAT(backing::Umount2(control, 0), IsOk());
+    EXPECT_THAT(backing::BackingUmount2(control, 0), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(std::string threads,
                        ReadFileToString(absl::StrCat(control, "/threads")));
@@ -242,7 +249,8 @@ TEST(Cthon04ReadinessTest, MalformedNotificationsFailAndChildIsReaped) {
       syscalls::send(channel.second, message.data(), message.size(), 0)
           .IgnoreError();
       char release = 0;
-      backing::Read(channel.second, &release, sizeof(release)).IgnoreError();
+      backing::BackingRead(channel.second, &release, sizeof(release))
+          .IgnoreError();
     };
     ASSERT_OK_AND_ASSIGN(auto child,
                          Background::Fork(notify, "malformed-ready"));
@@ -263,7 +271,8 @@ TEST(Cthon04ReadinessTest, PollAndReadErrorsKeepErrnoAndReleaseChild) {
       syscalls::send(channel.second, kReady.data(), kReady.size(), 0)
           .IgnoreError();
       char release = 0;
-      backing::Read(channel.second, &release, sizeof(release)).IgnoreError();
+      backing::BackingRead(channel.second, &release, sizeof(release))
+          .IgnoreError();
     };
     ASSERT_OK_AND_ASSIGN(auto child,
                          Background::Fork(notify, "ready-io-error"));
@@ -281,7 +290,8 @@ TEST(Cthon04ReadinessTest, UnexpectedNotificationEventFailsAndReapsChild) {
   auto wait = [&] {
     channel.first.Close().IgnoreError();
     char release = 0;
-    backing::Read(channel.second, &release, sizeof(release)).IgnoreError();
+    backing::BackingRead(channel.second, &release, sizeof(release))
+        .IgnoreError();
   };
   ASSERT_OK_AND_ASSIGN(auto child, Background::Fork(wait, "unexpected-event"));
   faults.invalid_notification_event = true;
@@ -339,9 +349,9 @@ TEST(Cthon04RollbackTest, NotifySocketIsRemovedAndClosedAfterPostBindFailure) {
     faults = {.fail_fork = 1};
     EXPECT_THAT(StatusToErrno(StartRpcbind().status()), Eq(EAGAIN));
     faults = {};
-    EXPECT_THAT(
-        backing::Fstatat(DirFd::Cwd(), Outside("/run/cthon04-rpcbind-ready")),
-        StatusIs(absl::StatusCode::kNotFound));
+    EXPECT_THAT(backing::BackingFstatat(DirFd::Cwd(),
+                                        Outside("/run/cthon04-rpcbind-ready")),
+                StatusIs(absl::StatusCode::kNotFound));
     ASSERT_OK_AND_ASSIGN(auto after, ListDirectory("/proc/self/fd"));
     EXPECT_THAT(after, Eq(before));
     ExpectNoChildren();
@@ -360,9 +370,9 @@ TEST(Cthon04RollbackTest,
       EXPECT_THAT(StatusToErrno(StartRpcbind().status()), Eq(EIO));
       faults = {};
       ExpectNoChildren();
-      EXPECT_THAT(
-          backing::Fstatat(DirFd::Cwd(), Outside("/run/cthon04-rpcbind-ready")),
-          StatusIs(absl::StatusCode::kNotFound));
+      EXPECT_THAT(backing::BackingFstatat(
+                      DirFd::Cwd(), Outside("/run/cthon04-rpcbind-ready")),
+                  StatusIs(absl::StatusCode::kNotFound));
       ASSERT_OK_AND_ASSIGN(auto after, ListDirectory("/proc/self/fd"));
       EXPECT_THAT(after, Eq(before));
     });

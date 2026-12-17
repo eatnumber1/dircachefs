@@ -63,12 +63,12 @@ volatile uint64_t calibration_sink = 0;
 // The whole of the file at `path`; empty if it cannot be opened or read.
 std::string ReadFile(std::string_view path) {
   absl::StatusOr<FileDescriptor> fd =
-      backing::Openat(DirFd::Cwd(), path, O_RDONLY);
+      backing::BackingOpenat(DirFd::Cwd(), path, O_RDONLY);
   std::string contents;
   if (!fd.ok()) return contents;
   char buf[kReadChunkBytes];
   while (true) {
-    absl::StatusOr<size_t> n = backing::Read(*fd, buf, sizeof(buf));
+    absl::StatusOr<size_t> n = backing::BackingRead(*fd, buf, sizeof(buf));
     if (!n.ok() || *n == 0) break;
     contents.append(buf, *n);
   }
@@ -113,12 +113,12 @@ int64_t Number(const std::map<std::string, std::string> &fields,
 std::vector<std::string> Pids(std::string_view proc) {
   std::vector<std::string> pids;
   absl::StatusOr<FileDescriptor> dir =
-      backing::Openat(DirFd::Cwd(), proc, O_RDONLY | O_DIRECTORY);
+      backing::BackingOpenat(DirFd::Cwd(), proc, O_RDONLY | O_DIRECTORY);
   if (!dir.ok()) return pids;
   std::vector<char> buf(kDirentBytes);
   while (true) {
     absl::StatusOr<ssize_t> n =
-        backing::Getdents64(*dir, buf.data(), buf.size());
+        backing::BackingGetdents64(*dir, buf.data(), buf.size());
     if (!n.ok() || *n <= 0) break;
     for (ssize_t pos = 0; pos < *n;) {
       const auto *entry =
@@ -190,7 +190,8 @@ void ScanProcess(std::string_view proc, const std::string &pid, bool full,
 // Writes all of `data` to `fd`; false if the file system did not take it all.
 bool WriteFully(const FileDescriptor &fd, std::string_view data) {
   while (!data.empty()) {
-    absl::StatusOr<size_t> n = backing::Write(fd, data.data(), data.size());
+    absl::StatusOr<size_t> n =
+        backing::BackingWrite(fd, data.data(), data.size());
     if (!n.ok() || *n == 0) return false;
     data.remove_prefix(*n);
   }
@@ -225,16 +226,17 @@ std::string MemLine(const MemPeaks &peaks) {
 
 int64_t RamdisksKib(std::string_view root, std::string_view ramdisks) {
   absl::StatusOr<struct stat> on_ramdisks =
-      backing::Fstatat(DirFd::Cwd(), ramdisks);
-  absl::StatusOr<struct stat> on_root = backing::Fstatat(DirFd::Cwd(), root);
+      backing::BackingFstatat(DirFd::Cwd(), ramdisks);
+  absl::StatusOr<struct stat> on_root =
+      backing::BackingFstatat(DirFd::Cwd(), root);
   if (!on_ramdisks.ok() || !on_root.ok() ||
       on_ramdisks->st_dev == on_root->st_dev) {
     return 0;
   }
   absl::StatusOr<FileDescriptor> dir =
-      backing::Openat(DirFd::Cwd(), ramdisks, O_RDONLY | O_DIRECTORY);
+      backing::BackingOpenat(DirFd::Cwd(), ramdisks, O_RDONLY | O_DIRECTORY);
   if (!dir.ok()) return 0;
-  absl::StatusOr<struct statvfs> fs = backing::Fstatvfs(*dir);
+  absl::StatusOr<struct statvfs> fs = backing::BackingFstatvfs(*dir);
   if (!fs.ok()) return 0;
   return static_cast<int64_t>(fs->f_blocks - fs->f_bfree) *
          static_cast<int64_t>(fs->f_frsize) / kBytesPerKib;
@@ -350,13 +352,14 @@ bool ReportFirstLine(bool announce, int64_t iterations, std::ostream &out,
 void Publish(std::string_view out, std::string_view line) {
   std::string beside = absl::StrCat(out, ".new");
   {
-    absl::StatusOr<FileDescriptor> fd = backing::Openat(
+    absl::StatusOr<FileDescriptor> fd = backing::BackingOpenat(
         DirFd::Cwd(), beside, O_WRONLY | O_CREAT | O_TRUNC, kLineMode);
     // A line that is not there whole (no memory left for it) is not put in
     // the place of the last whole one.
     if (!fd.ok() || !WriteFully(*fd, line)) return;
   }
-  backing::Renameat2(DirFd::Cwd(), beside, DirFd::Cwd(), out, 0).IgnoreError();
+  backing::BackingRenameat2(DirFd::Cwd(), beside, DirFd::Cwd(), out, 0)
+      .IgnoreError();
 }
 
 SamplerFlags ParseFlags(const std::vector<std::string_view> &args) {

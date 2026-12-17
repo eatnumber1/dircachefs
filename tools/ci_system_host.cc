@@ -78,7 +78,7 @@ absl::StatusOr<std::string> CiSystemHost::WriteTemporaryFile(
   ASSIGN_OR_RETURN(FileDescriptor file, syscalls::mkstemp(path));
   while (!contents.empty()) {
     absl::StatusOr<size_t> written =
-        backing::Write(file, contents.data(), contents.size());
+        backing::BackingWrite(file, contents.data(), contents.size());
     if (!written.ok()) {
       // The file is of no use to the caller, who never learns its name.
       RemoveFile(path);

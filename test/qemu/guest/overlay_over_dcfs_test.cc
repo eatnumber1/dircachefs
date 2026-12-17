@@ -70,7 +70,8 @@ std::string Names(std::string_view path) {
   // carries; a longer list fails with ERANGE, which the result then shows.
   constexpr size_t kListBytes = 4096;
   std::vector<char> list(kListBytes);
-  absl::StatusOr<size_t> n = backing::Listxattr(path, list.data(), list.size());
+  absl::StatusOr<size_t> n =
+      backing::BackingListxattr(path, list.data(), list.size());
   if (!n.ok()) return Outcome(n.status());
   std::vector<std::string> names;
   for (std::string_view name : absl::StrSplit(std::string_view(list.data(), *n),
@@ -93,7 +94,7 @@ std::string OverlayfsLog() {
   std::vector<char> record(kRecordBytes);
   for (;;) {
     absl::StatusOr<size_t> n =
-        backing::Read(*kmsg, record.data(), record.size());
+        backing::BackingRead(*kmsg, record.data(), record.size());
     if (!n.ok() || *n == 0) break;
     std::string_view line(record.data(), *n);
     if (absl::StrContains(line, "overlayfs")) {
@@ -183,7 +184,8 @@ absl::StatusOr<std::string> UseOverlay(std::string_view name,
   if (lower_xattrs) {
     constexpr uint8_t kValue[] = {'v'};
     for (std::string_view xattr : kLowerXattrs) {
-      RETURN_IF_ERROR(backing::Setxattr(Path(lower, "a"), xattr, kValue, 0));
+      RETURN_IF_ERROR(
+          backing::BackingSetxattr(Path(lower, "a"), xattr, kValue, 0));
     }
   }
   RETURN_IF_ERROR(Mkdir(Path(lower, "d")));
@@ -192,7 +194,7 @@ absl::StatusOr<std::string> UseOverlay(std::string_view name,
   std::string options = absl::StrCat("lowerdir=", lower, ",upperdir=", upper,
                                      ",workdir=", work, ",redirect_dir=on");
   absl::Status mounted =
-      backing::Mount("overlay", merged, "overlay", 0, options.c_str());
+      backing::BackingMount("overlay", merged, "overlay", 0, options.c_str());
   if (!mounted.ok()) {
     std::cout << "MEASURE kernel: " << OverlayfsLog() << "\n";
     return absl::StrCat("mount ", Outcome(mounted));
@@ -206,14 +208,14 @@ absl::StatusOr<std::string> UseOverlay(std::string_view name,
         if (!fd.ok()) {
           copyup = Outcome(fd.status());
         } else {
-          copyup = Outcome(backing::Write(*fd, "x\n", 2).status());
+          copyup = Outcome(backing::BackingWrite(*fd, "x\n", 2).status());
         }
         std::string rename =
             Outcome(syscalls::rename(Path(merged, "d"), Path(merged, "e")));
         return absl::StrCat("copy-up ", copyup, ", rename ", rename);
       }));
   ASSIGN_OR_RETURN(std::string contents, ReadFileToString(Path(merged, "a")));
-  RETURN_IF_ERROR(backing::Umount2(merged, 0));
+  RETURN_IF_ERROR(backing::BackingUmount2(merged, 0));
   std::string upper_on_disk =
       Path(layers.upper_on_disk, absl::StrCat(name, "_upper"));
   return absl::StrCat(used, "; a: ", absl::CEscape(contents),
@@ -228,7 +230,8 @@ std::string Flags(std::string_view path) {
   absl::StatusOr<FileDescriptor> fd = syscalls::open(path, O_RDONLY);
   if (!fd.ok()) return Outcome(fd.status());
   int flags = 0;
-  if (absl::Status got = backing::Ioctl(*fd, FS_IOC_GETFLAGS, &flags).status();
+  if (absl::Status got =
+          backing::BackingIoctl(*fd, FS_IOC_GETFLAGS, &flags).status();
       !got.ok()) {
     return Outcome(got);
   }
@@ -244,9 +247,9 @@ std::string Flags(std::string_view path) {
 absl::Status AddFlag(std::string_view path, int flag) {
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
   int flags = 0;
-  RETURN_IF_ERROR(backing::Ioctl(fd, FS_IOC_GETFLAGS, &flags).status());
+  RETURN_IF_ERROR(backing::BackingIoctl(fd, FS_IOC_GETFLAGS, &flags).status());
   flags |= flag;
-  return backing::Ioctl(fd, FS_IOC_SETFLAGS, &flags).status();
+  return backing::BackingIoctl(fd, FS_IOC_SETFLAGS, &flags).status();
 }
 
 // An overlayfs named `name`, laid out as `layers`, of a fresh lower directory
@@ -269,13 +272,13 @@ absl::StatusOr<std::string> SetFlagsThroughOverlay(std::string_view name,
   std::string lower_a = Path(lower, "a");
   RETURN_IF_ERROR(WriteFile(lower_a, "lower\n"));
   RETURN_IF_ERROR(
-      backing::Fchownat(DirFd::Cwd(), lower_a, kAliceUid, kAliceGid, 0));
+      backing::BackingFchownat(DirFd::Cwd(), lower_a, kAliceUid, kAliceGid, 0));
   RETURN_IF_ERROR(syscalls::chmod(lower_a, 0644));
   RETURN_IF_ERROR(AddFlag(lower_a, FS_NOATIME_FL));
   std::string options =
       absl::StrCat("lowerdir=", lower, ",upperdir=", upper, ",workdir=", work);
   absl::Status mounted =
-      backing::Mount("overlay", merged, "overlay", 0, options.c_str());
+      backing::BackingMount("overlay", merged, "overlay", 0, options.c_str());
   if (!mounted.ok()) {
     std::cout << "MEASURE kernel: " << OverlayfsLog() << "\n";
     return absl::StrCat("mount ", Outcome(mounted));
@@ -286,13 +289,14 @@ absl::StatusOr<std::string> SetFlagsThroughOverlay(std::string_view name,
   // Each step runs in a child of its own, so that root reads the upper's
   // flags between them.
   std::vector<std::string> steps;
-  ASSIGN_OR_RETURN(std::string copyup,
-                   AsHolding(uid, caps, [&]() -> absl::StatusOr<std::string> {
-                     absl::StatusOr<FileDescriptor> fd =
-                         syscalls::open(merged_a, O_WRONLY | O_APPEND);
-                     if (!fd.ok()) return Outcome(fd.status());
-                     return Outcome(backing::Write(*fd, "x\n", 2).status());
-                   }));
+  ASSIGN_OR_RETURN(
+      std::string copyup,
+      AsHolding(uid, caps, [&]() -> absl::StatusOr<std::string> {
+        absl::StatusOr<FileDescriptor> fd =
+            syscalls::open(merged_a, O_WRONLY | O_APPEND);
+        if (!fd.ok()) return Outcome(fd.status());
+        return Outcome(backing::BackingWrite(*fd, "x\n", 2).status());
+      }));
   steps.push_back(absl::StrCat("copy-up ", copyup, " ", Flags(upper_a)));
   for (const auto &[letter, flag] :
        {std::pair('d', FS_NODUMP_FL), std::pair('j', FS_JOURNAL_DATA_FL)}) {
@@ -303,7 +307,7 @@ absl::StatusOr<std::string> SetFlagsThroughOverlay(std::string_view name,
     steps.push_back(absl::StrCat("chattr +", std::string(1, letter), " ", set,
                                  " ", Flags(upper_a)));
   }
-  RETURN_IF_ERROR(backing::Umount2(merged, 0));
+  RETURN_IF_ERROR(backing::BackingUmount2(merged, 0));
   return absl::StrJoin(steps, "; ");
 }
 

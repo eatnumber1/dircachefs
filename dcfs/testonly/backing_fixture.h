@@ -54,7 +54,7 @@ inline constexpr mode_t kFileMode = 0644;
 // stat(2) of `path`, the link itself if it is one; zeroed (and the test
 // failed) if it cannot.
 inline struct statx StatPath(const std::string &path) {
-  absl::StatusOr<struct statx> stx = backing::Statx(
+  absl::StatusOr<struct statx> stx = backing::BackingStatx(
       DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS | STATX_BTIME);
   EXPECT_THAT(stx, ::absl_testing::IsOk()) << path;
   return stx.ok() ? *stx : (struct statx){};
@@ -63,7 +63,7 @@ inline struct statx StatPath(const std::string &path) {
 // setxattr(2) of a string value on `path`.
 inline absl::Status SetUserXattr(const std::string &path, std::string_view name,
                                  std::string_view value) {
-  return backing::Setxattr(
+  return backing::BackingSetxattr(
       path, name,
       std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(value.data()),
                                value.size()),
@@ -74,9 +74,9 @@ inline void WriteFixtureFile(const std::string &path,
                              std::string_view contents) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      backing::Openat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC,
-                      kFileMode));
-  EXPECT_THAT(backing::Write(fd, contents.data(), contents.size()),
+      backing::BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC,
+                             kFileMode));
+  EXPECT_THAT(backing::BackingWrite(fd, contents.data(), contents.size()),
               ::absl_testing::IsOkAndHolds(contents.size()));
 }
 
@@ -101,17 +101,17 @@ class BackingTest : public ::testing::Test {
 
     // The source tree every test starts from.
     WriteFixtureFile(Path("file"), "hello");
-    ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), Path("dir"), kDirMode),
+    ASSERT_THAT(backing::BackingMkdirat(DirFd::Cwd(), Path("dir"), kDirMode),
                 ::absl_testing::IsOk());
     WriteFixtureFile(Path("dir/inner"), "inner");
-    ASSERT_THAT(backing::Symlinkat("file", DirFd::Cwd(), Path("link")),
+    ASSERT_THAT(backing::BackingSymlinkat("file", DirFd::Cwd(), Path("link")),
                 ::absl_testing::IsOk());
-    ASSERT_THAT(
-        backing::Mknodat(DirFd::Cwd(), Path("fifo"), S_IFIFO | kFileMode, 0),
-        ::absl_testing::IsOk());
+    ASSERT_THAT(backing::BackingMknodat(DirFd::Cwd(), Path("fifo"),
+                                        S_IFIFO | kFileMode, 0),
+                ::absl_testing::IsOk());
     WriteFixtureFile(Path("hl1"), "linked");
-    ASSERT_THAT(backing::Linkat(DirFd::Cwd(), Path("hl1"), DirFd::Cwd(),
-                                Path("hl2"), 0),
+    ASSERT_THAT(backing::BackingLinkat(DirFd::Cwd(), Path("hl1"), DirFd::Cwd(),
+                                       Path("hl2"), 0),
                 ::absl_testing::IsOk());
     xattrs_supported_ = SetUserXattr(Path("file"), "user.test", "value").ok();
 
@@ -154,7 +154,8 @@ class BackingTest : public ::testing::Test {
   // The source directory InitRoot is given: opened by its path, unless a
   // test reads it through a clone as main.cc does.
   virtual absl::StatusOr<FileDescriptor> OpenSource() const {
-    return backing::Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY);
+    return backing::BackingOpenat(DirFd::Cwd(), source_,
+                                  O_RDONLY | O_DIRECTORY);
   }
 
   // The cache database: in memory, unless a test needs a file (a second
@@ -171,17 +172,18 @@ class BackingTest : public ::testing::Test {
     for (const std::string &path : paths) {
       ASSERT_OK_AND_ASSIGN(
           struct stat st,
-          backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+          backing::BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
       if (S_ISLNK(st.st_mode)) continue;
       locked_.emplace_back(path, st.st_mode & kPermissionBits);
-      ASSERT_THAT(backing::Fchmodat(DirFd::Cwd(), path, 0, 0),
+      ASSERT_THAT(backing::BackingFchmodat(DirFd::Cwd(), path, 0, 0),
                   ::absl_testing::IsOk());
     }
   }
 
   void Unlock() {
     for (auto &it : std::views::reverse(locked_)) {
-      backing::Fchmodat(DirFd::Cwd(), it.first, it.second, 0).IgnoreError();
+      backing::BackingFchmodat(DirFd::Cwd(), it.first, it.second, 0)
+          .IgnoreError();
     }
     locked_.clear();
   }
@@ -200,7 +202,7 @@ class BackingTest : public ::testing::Test {
   // file got the old inode number back (ext4 usually reuses it at once).
   bool Recreate(std::string_view name) {
     struct statx before = StatPath(Path(name));
-    EXPECT_THAT(backing::Unlinkat(DirFd::Cwd(), Path(name), 0),
+    EXPECT_THAT(backing::BackingUnlinkat(DirFd::Cwd(), Path(name), 0),
                 ::absl_testing::IsOk());
     WriteFixtureFile(Path(name), "recreated");
     struct statx after = StatPath(Path(name));

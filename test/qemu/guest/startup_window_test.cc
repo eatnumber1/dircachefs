@@ -75,7 +75,7 @@ absl::Status MountFusectl() {
   if (absl::StrContains(mountinfo, absl::StrCat(" ", kFusectl, " "))) {
     return absl::OkStatus();
   }
-  return backing::Mount("fusectl", kFusectl, "fusectl", 0, nullptr);
+  return backing::BackingMount("fusectl", kFusectl, "fusectl", 0, nullptr);
 }
 
 // A daemon started armed in the hold directory `name`, with the mount
@@ -90,14 +90,14 @@ class HeldStart {
     RETURN_IF_ERROR(Mkdir(hold_dir_));
     constexpr mode_t kFifoMode = 0600;
     for (std::string_view leaf : {"event", "gate"}) {
-      RETURN_IF_ERROR(
-          backing::Mknodat(DirFd::Cwd(), File(leaf), S_IFIFO | kFifoMode, 0));
+      RETURN_IF_ERROR(backing::BackingMknodat(DirFd::Cwd(), File(leaf),
+                                              S_IFIFO | kFifoMode, 0));
     }
     // O_RDWR: neither open waits for the daemon.
-    ASSIGN_OR_RETURN(event_,
-                     backing::Openat(DirFd::Cwd(), File("event"), O_RDWR));
-    ASSIGN_OR_RETURN(gate_,
-                     backing::Openat(DirFd::Cwd(), File("gate"), O_RDWR));
+    ASSIGN_OR_RETURN(
+        event_, backing::BackingOpenat(DirFd::Cwd(), File("event"), O_RDWR));
+    ASSIGN_OR_RETURN(
+        gate_, backing::BackingOpenat(DirFd::Cwd(), File("gate"), O_RDWR));
     // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has no other thread
     if (::setenv("DCFS_HOLD_DIR", hold_dir_.c_str(), 1) != 0) {
       return absl::InternalError("setenv DCFS_HOLD_DIR");
@@ -137,7 +137,7 @@ class HeldStart {
           ReadFileToString(wrapper_out_).value_or("")));
     }
     char reported = 0;
-    RETURN_IF_ERROR(backing::Read(event_, &reported, 1).status());
+    RETURN_IF_ERROR(backing::BackingRead(event_, &reported, 1).status());
     if (reported != expected) {
       return absl::InternalError(
           absl::StrCat("held at '", std::string_view(&reported, 1), "'"));
@@ -148,10 +148,10 @@ class HeldStart {
   // Lets the daemon go on from its hold, armed or not.
   absl::Status Release(bool stay_armed) {
     if (!stay_armed) {
-      RETURN_IF_ERROR(backing::Unlinkat(DirFd::Cwd(), File("armed"), 0));
+      RETURN_IF_ERROR(backing::BackingUnlinkat(DirFd::Cwd(), File("armed"), 0));
     }
     char go = 'g';
-    return backing::Write(gate_, &go, 1).status();
+    return backing::BackingWrite(gate_, &go, 1).status();
   }
 
   // The wrapper's wait status and output, once it has exited.
@@ -258,7 +258,8 @@ TEST(StartupWindowTest, TheHelperAfterTheLockFileIsInPlaceWaitsForItsMaker) {
   constexpr size_t kReadBytes = 256;
   std::array<char, kReadBytes> buf{};
   while (!absl::StrContains(said, kWaiting)) {
-    ASSERT_OK_AND_ASSIGN(size_t n, backing::Read(ours, buf.data(), buf.size()));
+    ASSERT_OK_AND_ASSIGN(size_t n,
+                         backing::BackingRead(ours, buf.data(), buf.size()));
     if (n == 0) break;
     said.append(buf.data(), n);
   }

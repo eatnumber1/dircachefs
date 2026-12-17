@@ -147,14 +147,14 @@ class Disk {
     if (found != 1) {
       return Unsupported(absl::StrCat(found, " root items of tree ", tree_id));
     }
-    return backing::Fsync(fd_);
+    return backing::BackingFsync(fd_);
   }
 
  private:
   absl::Status ReadFully(std::vector<uint8_t> &bytes, uint64_t offset) {
     ASSIGN_OR_RETURN(size_t read,
-                     backing::Pread(fd_, bytes.data(), bytes.size(),
-                                    static_cast<int64_t>(offset)));
+                     backing::BackingPread(fd_, bytes.data(), bytes.size(),
+                                           static_cast<int64_t>(offset)));
     if (read != bytes.size()) return Unsupported("a short read");
     return absl::OkStatus();
   }
@@ -213,7 +213,7 @@ class Disk {
     for (uint64_t physical : chunk->physical) {
       ASSIGN_OR_RETURN(
           size_t written,
-          backing::Pwrite(
+          backing::BackingPwrite(
               fd_, block.data(), block.size(),
               static_cast<int64_t>(physical + (logical - chunk->start))));
       if (written != block.size()) return Unsupported("a short write");
@@ -256,7 +256,7 @@ class Disk {
 absl::Status EditRootItem(std::string_view device, uint64_t tree_id,
                           absl::FunctionRef<void(btrfs_root_item &)> edit) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::Openat(DirFd::Cwd(), device, O_RDWR));
+                   backing::BackingOpenat(DirFd::Cwd(), device, O_RDWR));
   Disk disk(std::move(fd));
   RETURN_IF_ERROR(disk.ReadSuperblock());
   RETURN_IF_ERROR(disk.ReadChunkTree());

@@ -97,9 +97,9 @@ class ResolveTest : public ::testing::Test {
   // Makes `dir_/name` a file with `mode`.
   void MakeFile(const std::string &name, mode_t mode) {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         backing::Openat(DirFd::Cwd(), dir_ + "/" + name,
-                                         O_CREAT | O_WRONLY, mode));
-    ASSERT_THAT(backing::Fchmod(fd, mode), IsOk());
+                         backing::BackingOpenat(DirFd::Cwd(), dir_ + "/" + name,
+                                                O_CREAT | O_WRONLY, mode));
+    ASSERT_THAT(backing::BackingFchmod(fd, mode), IsOk());
   }
 
   std::string dir_;
@@ -120,10 +120,12 @@ TEST_F(ResolveTest, ANameWithASlashIsReturnedAsGiven) {
 }
 
 TEST_F(ResolveTest, AFileThatIsNotExecutableIsSkipped) {
-  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), dir_ + "/a", kExecutableMode),
-              IsOk());
-  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), dir_ + "/b", kExecutableMode),
-              IsOk());
+  ASSERT_THAT(
+      backing::BackingMkdirat(DirFd::Cwd(), dir_ + "/a", kExecutableMode),
+      IsOk());
+  ASSERT_THAT(
+      backing::BackingMkdirat(DirFd::Cwd(), dir_ + "/b", kExecutableMode),
+      IsOk());
   MakeFile("a/prog", kDataMode);
   MakeFile("b/prog", kExecutableMode);
   ASSERT_OK_AND_ASSIGN(std::string found,
@@ -132,12 +134,15 @@ TEST_F(ResolveTest, AFileThatIsNotExecutableIsSkipped) {
 }
 
 TEST_F(ResolveTest, ADirectoryOfThatNameIsSkipped) {
-  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), dir_ + "/a", kExecutableMode),
-              IsOk());
-  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), dir_ + "/a/prog", kExecutableMode),
-              IsOk());
-  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), dir_ + "/b", kExecutableMode),
-              IsOk());
+  ASSERT_THAT(
+      backing::BackingMkdirat(DirFd::Cwd(), dir_ + "/a", kExecutableMode),
+      IsOk());
+  ASSERT_THAT(
+      backing::BackingMkdirat(DirFd::Cwd(), dir_ + "/a/prog", kExecutableMode),
+      IsOk());
+  ASSERT_THAT(
+      backing::BackingMkdirat(DirFd::Cwd(), dir_ + "/b", kExecutableMode),
+      IsOk());
   MakeFile("b/prog", kExecutableMode);
   ASSERT_OK_AND_ASSIGN(std::string found,
                        ResolveProgram("prog", dir_ + "/a:" + dir_ + "/b"));

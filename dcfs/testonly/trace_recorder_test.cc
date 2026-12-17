@@ -107,8 +107,8 @@ class TraceRecorderTest : public ::testing::Test {
         tmpdir, "/trace_",
         ::testing::UnitTest::GetInstance()->current_test_info()->name());
     ASSERT_OK_AND_ASSIGN(
-        fd_, backing::Openat(DirFd::Cwd(), path_, O_WRONLY | O_CREAT | O_TRUNC,
-                             0600));
+        fd_, backing::BackingOpenat(DirFd::Cwd(), path_,
+                                    O_WRONLY | O_CREAT | O_TRUNC, 0600));
   }
 
   void TearDown() override { ctx_.events = &NoProtocolEvents(); }

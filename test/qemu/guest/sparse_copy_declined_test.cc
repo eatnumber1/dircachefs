@@ -49,17 +49,20 @@ constexpr off_t kStoreAt = kFileSize / 2;
 // Whether a walk of `path` by lseek(SEEK_DATA) and lseek(SEEK_HOLE) has
 // `offset` inside a data range, or the errno that stopped it.
 absl::StatusOr<bool> InADataRange(const std::string &path, off_t offset) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::Openat(DirFd::Cwd(), path, O_RDONLY | O_CLOEXEC));
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      backing::BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_CLOEXEC));
   off_t at = 0;
   for (;;) {
-    absl::StatusOr<off_t> data = backing::Lseek(fd, at, backing::kSeekData);
+    absl::StatusOr<off_t> data =
+        backing::BackingLseek(fd, at, backing::kSeekData);
     if (!data.ok()) {
       // ENXIO: no data at or after `at`, the end of the walk.
       if (StatusToErrno(data.status()) == ENXIO) return false;
       return data.status();
     }
-    ASSIGN_OR_RETURN(off_t hole, backing::Lseek(fd, *data, backing::kSeekHole));
+    ASSIGN_OR_RETURN(off_t hole,
+                     backing::BackingLseek(fd, *data, backing::kSeekHole));
     if (*data <= offset && offset < hole) return true;
     at = hole;
   }
@@ -77,13 +80,14 @@ TEST(SparseCopyDeclinedTest, AStoreThroughASharedMappingIsADataRange) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor made,
-        backing::Openat(DirFd::Cwd(), absl::StrCat(top, "/sparse"),
-                        O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644));
-    ASSERT_THAT(backing::Ftruncate(made, kFileSize), IsOk());
+        backing::BackingOpenat(DirFd::Cwd(), absl::StrCat(top, "/sparse"),
+                               O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644));
+    ASSERT_THAT(backing::BackingFtruncate(made, kFileSize), IsOk());
     std::string block(kBlock, 'x');
-    ASSERT_THAT(backing::Pwrite(made, block.data(), block.size(), 0).status(),
-                IsOk());
-    ASSERT_THAT(backing::Fsync(made), IsOk());
+    ASSERT_THAT(
+        backing::BackingPwrite(made, block.data(), block.size(), 0).status(),
+        IsOk());
+    ASSERT_THAT(backing::BackingFsync(made), IsOk());
   }
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<DcfsMount> mount,
@@ -95,7 +99,7 @@ TEST(SparseCopyDeclinedTest, AStoreThroughASharedMappingIsADataRange) {
   std::string served = absl::StrCat(mnt, "/sparse");
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor writer,
-      backing::Openat(DirFd::Cwd(), served, O_RDWR | O_CLOEXEC));
+      backing::BackingOpenat(DirFd::Cwd(), served, O_RDWR | O_CLOEXEC));
   ASSERT_OK_AND_ASSIGN(
       void *map, syscalls::mmap(nullptr, kFileSize, PROT_READ | PROT_WRITE,
                                 MAP_SHARED, writer, 0));

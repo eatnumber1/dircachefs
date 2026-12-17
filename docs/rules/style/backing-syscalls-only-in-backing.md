@@ -38,11 +38,12 @@ list stays the set of targets that reach the backing filesystem. That is
 why the door functions are a library of their own (section 1.5): the split
 makes the invariant a property of the build graph, which keeps the fault
 sweep and the trace recorder, both hooked at `backing.cc`, complete.
-`mounts_below` is on it for its `backing::Statx` of the source (it reads
-`/proc/self/mountinfo` through the thin `ReadProcFile`, a listed site). The
-mount.dcfs wrapper's modules `remount` (a mount), `startup_channel` (a
-`backing::Openat` of `/dev/null`; its pipe read is a listed site) and `fsck`
-are on it too; `absolute_paths` is not (only its test is).
+`mounts_below` is on it for its `backing::BackingStatx` of the source (it
+reads `/proc/self/mountinfo` through the thin `ReadProcFile`, a listed
+site). The mount.dcfs wrapper's modules `remount` (a mount),
+`startup_channel` (a `backing::BackingOpenat` of `/dev/null`; its pipe
+read is a listed site) and `fsck` are on it too; `absolute_paths` is not
+(only its test is).
 Only the three wrapper files call libc
 directly. The cache (`dcfs/metadata_cache.h`) is pure SQLite: it never
 sees a descriptor.

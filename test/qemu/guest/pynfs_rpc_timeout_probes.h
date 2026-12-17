@@ -116,8 +116,8 @@ inline absl::Status MountPynfsDebian() {
   // The 4.0 probe connects to a socket of its own on the loopback.
   RETURN_IF_ERROR(RunCommand({"/bin/ip", "link", "set", "lo", "up"}));
   RETURN_IF_ERROR(Mkdir(kPynfsDebian));
-  return backing::Mount(device->c_str(), kPynfsDebian, "ext4", MS_RDONLY,
-                        nullptr);
+  return backing::BackingMount(device->c_str(), kPynfsDebian, "ext4", MS_RDONLY,
+                               nullptr);
 }
 
 // Mounts the image once for the test binary.

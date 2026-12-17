@@ -310,7 +310,7 @@ std::string Mnt(std::string_view name) { return absl::StrCat(kMnt, "/", name); }
 
 absl::StatusOr<FileDescriptor> Open(std::string_view path, int flags,
                                     mode_t mode = 0) {
-  return backing::Openat(DirFd::Cwd(), path, flags, mode);
+  return backing::BackingOpenat(DirFd::Cwd(), path, flags, mode);
 }
 
 // Drives every operation of the daemon's fuse_lowlevel_ops (MakeFuseOps,
@@ -330,28 +330,33 @@ absl::Status Workload() {
   RETURN_IF_ERROR(WriteFile(Mnt("new/f"), "written"));
   RETURN_IF_ERROR(ReadFileToString(Mnt("new/f")).status());
   RETURN_IF_ERROR(syscalls::chmod(Mnt("new/f"), 0600));
-  RETURN_IF_ERROR(backing::Fchownat(DirFd::Cwd(), Mnt("new/f"), 1, 1, 0));
-  RETURN_IF_ERROR(backing::Truncate(Mnt("new/f"), 1));
+  RETURN_IF_ERROR(
+      backing::BackingFchownat(DirFd::Cwd(), Mnt("new/f"), 1, 1, 0));
+  RETURN_IF_ERROR(backing::BackingTruncate(Mnt("new/f"), 1));
   constexpr struct timespec kTimes[2] = {{.tv_sec = 1, .tv_nsec = 0},
                                          {.tv_sec = 2, .tv_nsec = 0}};
-  RETURN_IF_ERROR(backing::Utimensat(DirFd::Cwd(), Mnt("new/f"), kTimes, 0));
+  RETURN_IF_ERROR(
+      backing::BackingUtimensat(DirFd::Cwd(), Mnt("new/f"), kTimes, 0));
   {
     // An open that truncates, then the operations on an open file.
     ASSIGN_OR_RETURN(FileDescriptor fd, Open(Mnt("new/f"), O_RDWR | O_TRUNC));
-    RETURN_IF_ERROR(backing::Write(fd, "abc", 3).status());
-    RETURN_IF_ERROR(backing::Futimens(fd, kTimes));
-    RETURN_IF_ERROR(backing::Fallocate(fd, 0, 0, 4096));
-    RETURN_IF_ERROR(backing::Fsync(fd));
+    RETURN_IF_ERROR(backing::BackingWrite(fd, "abc", 3).status());
+    RETURN_IF_ERROR(backing::BackingFutimens(fd, kTimes));
+    RETURN_IF_ERROR(backing::BackingFallocate(fd, 0, 0, 4096));
+    RETURN_IF_ERROR(backing::BackingFsync(fd));
     int flags = 0;
-    RETURN_IF_ERROR(backing::Ioctl(fd, FS_IOC_GETFLAGS, &flags).status());
-    RETURN_IF_ERROR(backing::Ioctl(fd, FS_IOC_SETFLAGS, &flags).status());
+    RETURN_IF_ERROR(
+        backing::BackingIoctl(fd, FS_IOC_GETFLAGS, &flags).status());
+    RETURN_IF_ERROR(
+        backing::BackingIoctl(fd, FS_IOC_SETFLAGS, &flags).status());
     ASSIGN_OR_RETURN(FileDescriptor copy,
                      Open(Mnt("new/copy"), O_RDWR | O_CREAT, 0644));
-    RETURN_IF_ERROR(backing::CopyFileRange(fd, 0, copy, 0, 3, 0).status());
+    RETURN_IF_ERROR(
+        backing::BackingCopyFileRange(fd, 0, copy, 0, 3, 0).status());
   }
   RETURN_IF_ERROR(syscalls::statfs(kMnt).status());
-  RETURN_IF_ERROR(
-      backing::Mknodat(DirFd::Cwd(), Mnt("new/fifo"), S_IFIFO | 0644, 0));
+  RETURN_IF_ERROR(backing::BackingMknodat(DirFd::Cwd(), Mnt("new/fifo"),
+                                          S_IFIFO | 0644, 0));
   {
     // O_TMPFILE: the tmpfile operation.
     ASSIGN_OR_RETURN(FileDescriptor tmp,
@@ -361,33 +366,36 @@ absl::Status Workload() {
     // fsync of a directory: fsyncdir.
     ASSIGN_OR_RETURN(FileDescriptor dir,
                      Open(Mnt("new"), O_RDONLY | O_DIRECTORY));
-    RETURN_IF_ERROR(backing::Fsync(dir));
+    RETURN_IF_ERROR(backing::BackingFsync(dir));
   }
   // xattrs, which dcfs makes on a /proc/self/fd magic link where the
   // backing object is held by an O_PATH descriptor (the rule's item 5).
   std::string value = "v";
-  RETURN_IF_ERROR(backing::Setxattr(
+  RETURN_IF_ERROR(backing::BackingSetxattr(
       Mnt("new/f"), "user.dcfs",
       std::span(reinterpret_cast<const uint8_t *>(value.data()), value.size()),
       0));
   constexpr size_t kXattrBuffer = 64;  // "v" and the one name set
   char buf[kXattrBuffer];
   RETURN_IF_ERROR(
-      backing::Getxattr(Mnt("new/f"), "user.dcfs", buf, sizeof(buf)).status());
-  RETURN_IF_ERROR(backing::Listxattr(Mnt("new/f"), buf, sizeof(buf)).status());
-  RETURN_IF_ERROR(backing::Removexattr(Mnt("new/f"), "user.dcfs"));
+      backing::BackingGetxattr(Mnt("new/f"), "user.dcfs", buf, sizeof(buf))
+          .status());
+  RETURN_IF_ERROR(
+      backing::BackingListxattr(Mnt("new/f"), buf, sizeof(buf)).status());
+  RETURN_IF_ERROR(backing::BackingRemovexattr(Mnt("new/f"), "user.dcfs"));
   // Links and renames, with each flag.
   RETURN_IF_ERROR(syscalls::symlink("f", Mnt("new/link")));
   RETURN_IF_ERROR(syscalls::readlink(Mnt("new/link")).status());
-  RETURN_IF_ERROR(backing::Linkat(DirFd::Cwd(), Mnt("new/f"), DirFd::Cwd(),
-                                  Mnt("new/hard"), 0));
+  RETURN_IF_ERROR(backing::BackingLinkat(DirFd::Cwd(), Mnt("new/f"),
+                                         DirFd::Cwd(), Mnt("new/hard"), 0));
   RETURN_IF_ERROR(syscalls::rename(Mnt("new/f"), Mnt("dir/moved")));
   RETURN_IF_ERROR(syscalls::rename(Mnt("dir/old"), Mnt("new/old")));
-  RETURN_IF_ERROR(backing::Renameat2(DirFd::Cwd(), Mnt("new/old"), DirFd::Cwd(),
-                                     Mnt("new/copy"), RENAME_EXCHANGE));
-  RETURN_IF_ERROR(backing::Renameat2(DirFd::Cwd(), Mnt("new/copy"),
-                                     DirFd::Cwd(), Mnt("new/kept"),
-                                     RENAME_NOREPLACE));
+  RETURN_IF_ERROR(backing::BackingRenameat2(DirFd::Cwd(), Mnt("new/old"),
+                                            DirFd::Cwd(), Mnt("new/copy"),
+                                            RENAME_EXCHANGE));
+  RETURN_IF_ERROR(backing::BackingRenameat2(DirFd::Cwd(), Mnt("new/copy"),
+                                            DirFd::Cwd(), Mnt("new/kept"),
+                                            RENAME_NOREPLACE));
   // A directory large enough that a listing takes several READDIR (or
   // READDIRPLUS) requests, each a page of entries.
   // 300 names of 50 bytes: about 20 KiB of entries, several 4 KiB pages.
@@ -511,7 +519,8 @@ absl::StatusOr<std::vector<std::string>> Drain(const FileDescriptor &logger) {
   std::array<char, kLongest> line{};
   std::vector<std::string> lines;
   while (true) {
-    absl::StatusOr<size_t> n = backing::Read(logger, line.data(), line.size());
+    absl::StatusOr<size_t> n =
+        backing::BackingRead(logger, line.data(), line.size());
     if (!n.ok()) {
       if (StatusToErrno(n.status()) == EAGAIN) return lines;
       return n.status();
@@ -679,7 +688,7 @@ TEST(FdsNeverPathsTest, TheDaemonStoppedBySignalLeavesADeadMount) {
   // kernel's cache).
   EXPECT_EQ(StatusToErrno(Open(kMnt, O_RDONLY | O_DIRECTORY).status()),
             ENOTCONN);
-  ASSERT_THAT(backing::Umount2(kMnt, 0), IsOk());
+  ASSERT_THAT(backing::BackingUmount2(kMnt, 0), IsOk());
   EXPECT_THAT(TopmostType(kMnt), IsOkAndHolds(testing::Ne("fuse.dcfs")));
   ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
                        StartAt("signal_again", std::string(kMnt)));
@@ -721,7 +730,7 @@ TEST(FdsNeverPathsTest, APoisonedBackingDoorLeavesTheMountAndSaysSo) {
                         "the mount at ", kMnt,
                         " is left for umount: the backing door is poisoned")));
   EXPECT_THAT(TopmostType(kMnt), IsOkAndHolds("fuse.dcfs"));
-  ASSERT_THAT(backing::Umount2(kMnt, 0), IsOk());
+  ASSERT_THAT(backing::BackingUmount2(kMnt, 0), IsOk());
 }
 
 // In a child, in a mount namespace of its own: a dcfs mounted on its root,
@@ -731,8 +740,8 @@ TEST(FdsNeverPathsTest, APoisonedBackingDoorLeavesTheMountAndSaysSo) {
 absl::Status MountOnRootThenTerminate() {
   RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
   // Nothing done here reaches the test's namespace.
-  RETURN_IF_ERROR(
-      backing::Mount("none", "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
+  RETURN_IF_ERROR(backing::BackingMount("none", "/", nullptr,
+                                        MS_REC | MS_PRIVATE, nullptr));
   ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount,
                    StartAt("root", "/", {"stderrthreshold=0"}));
   ASSIGN_OR_RETURN(pid_t daemon, mount->Running());
@@ -815,15 +824,15 @@ absl::StatusOr<std::vector<std::string>> DaemonFilesLeft() {
 absl::Status StartFailsWithLockDir(bool as_file, std::string_view says,
                                    std::string_view why) {
   RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
-  RETURN_IF_ERROR(
-      backing::Mount("none", "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
-  RETURN_IF_ERROR(backing::Mount("tmpfs", "/run", "tmpfs", 0, nullptr));
+  RETURN_IF_ERROR(backing::BackingMount("none", "/", nullptr,
+                                        MS_REC | MS_PRIVATE, nullptr));
+  RETURN_IF_ERROR(backing::BackingMount("tmpfs", "/run", "tmpfs", 0, nullptr));
   if (as_file) {
     RETURN_IF_ERROR(WriteFile("/run/dcfs"));
   } else {
     RETURN_IF_ERROR(Mkdir("/run/dcfs"));
-    RETURN_IF_ERROR(
-        backing::Mount("tmpfs", "/run/dcfs", "tmpfs", MS_RDONLY, nullptr));
+    RETURN_IF_ERROR(backing::BackingMount("tmpfs", "/run/dcfs", "tmpfs",
+                                          MS_RDONLY, nullptr));
   }
   std::string src =
       absl::StrCat(TestTmp(), as_file ? "/lock_file_src" : "/lock_ro_src");
@@ -955,7 +964,7 @@ TEST(FdsNeverPathsTest, ALockFileRenameThatFailsLeavesADeadMountAndNoFile) {
                                     "start serving it"));
   EXPECT_THAT(TopmostType(kMnt), IsOkAndHolds("fuse.dcfs"));
   EXPECT_THAT(DaemonFilesLeft(), IsOkAndHolds(IsEmpty()));
-  ASSERT_THAT(backing::Umount2(kMnt, 0), IsOk());
+  ASSERT_THAT(backing::BackingUmount2(kMnt, 0), IsOk());
 }
 
 // strace's options that fail the `when`th `call` (1-based) touching `path`
@@ -1077,7 +1086,7 @@ TEST(FdsNeverPathsTest, AMountTableThatCannotBeReadAfterTheMountLeavesItDead) {
   EXPECT_THAT(
       DaemonFilesLeft(),
       IsOkAndHolds(testing::Each(testing::Not(StartsWith("pending-")))));
-  ASSERT_THAT(backing::Umount2(kMnt, 0), IsOk());
+  ASSERT_THAT(backing::BackingUmount2(kMnt, 0), IsOk());
 }
 
 // At shutdown, once the session has ended, two steps that can fail only
@@ -1120,11 +1129,11 @@ TEST(FdsNeverPathsTest, AShutdownStepThatFailsOnlyWarns) {
 // /dev/fuse's place at its end (OpenDaemonDirs).
 absl::Status StartFailsWithoutDevNull() {
   RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
-  RETURN_IF_ERROR(
-      backing::Mount("none", "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
+  RETURN_IF_ERROR(backing::BackingMount("none", "/", nullptr,
+                                        MS_REC | MS_PRIVATE, nullptr));
   std::string src = absl::StrCat(TestTmp(), "/no_dev_null_src");
   RETURN_IF_ERROR(Mkdir(src));
-  RETURN_IF_ERROR(backing::Mount("tmpfs", "/dev", "tmpfs", 0, nullptr));
+  RETURN_IF_ERROR(backing::BackingMount("tmpfs", "/dev", "tmpfs", 0, nullptr));
   std::vector<std::string> argv = {
       "mount.dcfs", "-o", "dcfs.foreground,dcfs.cache_db=/cache/nodev.db", src,
       std::string(kMnt)};

@@ -112,7 +112,7 @@ TEST(DeviceIdTest, FstypeNameUnknown) {
 // it, or the failing status (including from open() itself).
 absl::StatusOr<DeviceId> GetDeviceIdForPath(const char *path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::Openat(DirFd::Cwd(), path, O_PATH));
+                   backing::BackingOpenat(DirFd::Cwd(), path, O_PATH));
   return GetDeviceId(fd);
 }
 
@@ -164,8 +164,9 @@ TEST(DeviceIdTest, GetDeviceIdBtrfsUsesFsInfoFallback) {
   ASSERT_NE(tmpdir, nullptr)
       << "TEST_TMPDIR must be set when running under bazel test";
   std::string mnt = std::string(tmpdir) + "/btrfs_mnt";
-  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), mnt, 0755), IsOk());
-  ASSERT_THAT(backing::Mount("/dev/vdc", mnt, "btrfs", 0, nullptr), IsOk());
+  ASSERT_THAT(backing::BackingMkdirat(DirFd::Cwd(), mnt, 0755), IsOk());
+  ASSERT_THAT(backing::BackingMount("/dev/vdc", mnt, "btrfs", 0, nullptr),
+              IsOk());
 
   absl::StatusOr<DeviceId> id = GetDeviceIdForPath(mnt.c_str());
   ASSERT_THAT(id, IsOk()) << id.status();
@@ -180,7 +181,7 @@ TEST(DeviceIdTest, GetDeviceIdBtrfsUsesFsInfoFallback) {
   ASSERT_THAT(id2, IsOk());
   EXPECT_EQ(*id, *id2);
 
-  EXPECT_THAT(backing::Umount2(mnt, 0), IsOk());
+  EXPECT_THAT(backing::BackingUmount2(mnt, 0), IsOk());
 }
 
 // GetSubvolumeInfo names the subvolume an inode is in: the top-level one
@@ -189,19 +190,21 @@ TEST(DeviceIdTest, GetDeviceIdBtrfsUsesFsInfoFallback) {
 // (from 256, BTRFS_FIRST_FREE_OBJECTID) and a uuid btrfs drew for it.
 TEST(DeviceIdTest, GetSubvolumeInfoNamesTheTreeAndUuid) {
   std::string mnt = ::testing::TempDir() + "btrfs_subvol";
-  ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), mnt, 0755), IsOk());
-  ASSERT_THAT(backing::Mount("/dev/vdc", mnt, "btrfs", 0, nullptr), IsOk());
+  ASSERT_THAT(backing::BackingMkdirat(DirFd::Cwd(), mnt, 0755), IsOk());
+  ASSERT_THAT(backing::BackingMount("/dev/vdc", mnt, "btrfs", 0, nullptr),
+              IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor top,
-      backing::Openat(DirFd::Cwd(), mnt, O_RDONLY | O_DIRECTORY));
+      backing::BackingOpenat(DirFd::Cwd(), mnt, O_RDONLY | O_DIRECTORY));
   struct btrfs_ioctl_vol_args args = {};
   std::string_view("sv").copy(args.name, sizeof(args.name) - 1);
-  ASSERT_THAT(backing::Ioctl(top, BTRFS_IOC_SUBVOL_CREATE, &args), IsOk());
+  ASSERT_THAT(backing::BackingIoctl(top, BTRFS_IOC_SUBVOL_CREATE, &args),
+              IsOk());
 
   ASSERT_OK_AND_ASSIGN(SubvolumeInfo at_top, GetSubvolumeInfo(top));
   EXPECT_EQ(at_top.tree_id, 5u);
   ASSERT_OK_AND_ASSIGN(FileDescriptor sv,
-                       backing::Openat(top, "sv", O_PATH | O_NOFOLLOW));
+                       backing::BackingOpenat(top, "sv", O_PATH | O_NOFOLLOW));
   ASSERT_OK_AND_ASSIGN(SubvolumeInfo info, GetSubvolumeInfo(sv));
   EXPECT_GE(info.tree_id, 256u);
   EXPECT_NE(info.uuid, kZeroUuid);
@@ -211,16 +214,17 @@ TEST(DeviceIdTest, GetSubvolumeInfoNamesTheTreeAndUuid) {
   EXPECT_EQ(again.uuid, info.uuid);
 
   sv = FileDescriptor();
-  EXPECT_THAT(backing::Ioctl(top, BTRFS_IOC_SNAP_DESTROY, &args), IsOk());
+  EXPECT_THAT(backing::BackingIoctl(top, BTRFS_IOC_SNAP_DESTROY, &args),
+              IsOk());
   top = FileDescriptor();
-  EXPECT_THAT(backing::Umount2(mnt, 0), IsOk());
+  EXPECT_THAT(backing::BackingUmount2(mnt, 0), IsOk());
 }
 
 // On another filesystem there is no subvolume: the ioctl's ENOTTY.
 TEST(DeviceIdTest, GetSubvolumeInfoOffBtrfsIsEnotty) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      backing::Openat(DirFd::Cwd(), ::testing::TempDir(), O_PATH));
+      backing::BackingOpenat(DirFd::Cwd(), ::testing::TempDir(), O_PATH));
   EXPECT_EQ(StatusToErrno(GetSubvolumeInfo(fd).status()), ENOTTY);
 }
 

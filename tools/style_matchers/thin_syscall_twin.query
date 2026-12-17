@@ -1,6 +1,6 @@
 # docs/style.md 1.6b: a backing syscall goes through its door-guarded twin in
 # dcfs/backing_syscalls.h, never straight to the thin dcfs::syscalls function
-# of the same name, which passes no backing door. A call of a thin function
+# of its name less the Backing prefix, which passes no backing door. A call of a thin function
 # that has such a twin is reported anywhere in our C++ except in
 # dcfs/syscalls.{h,cc}, the thin layer, and inside a function whose
 # enclosing namespace is a named one other than dcfs::syscalls (`static` or

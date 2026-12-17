@@ -16,7 +16,7 @@ index_with: no-raw-syscalls
 One thin wrapper per documented Linux syscall or libc call, named for its
 manpage in lower case (`man 2 openat`, `man 3 ...`; `syscalls::setxattr`; the
 door-guarded twin of a wrapper that reaches the backing filesystem is the
-CamelCase `backing::Setxattr` of `backing_syscalls.h`, 1.6b),
+CamelCase `backing::BackingSetxattr` of `backing_syscalls.h`, 1.6b),
 returning `absl::Status` or `StatusOr` through `dcfs::ErrnoToStatus`. One
 call, no composition (no retry loops, no decoding into containers, no
 policy). **The wrapper's return type is the one place that records
@@ -32,7 +32,7 @@ wrapper into a `Status`/`StatusOr` or documented at the wrapper. Callers never n
 is which: `Status` is `[[nodiscard]]`, so a call that can fail cannot be
 dropped, and a bare call compiles only for one that cannot (1.6a). Anything else is a helper in `backing.cc` built on the door-guarded
 functions: the `/proc/self/fd/N` trick is a backing helper calling
-`backing::Getxattr(path, ...)`. A wrapper that is thin but has a
+`backing::BackingGetxattr(path, ...)`. A wrapper that is thin but has a
 non-manpage name is renamed to its manpage name, with a comment on any
 per-thread raw-syscall detail (`setgroups_thread` becomes `setgroups`).
 Nothing that is not a wrapper lives in `dcfs::syscalls`, so no ADL hook can

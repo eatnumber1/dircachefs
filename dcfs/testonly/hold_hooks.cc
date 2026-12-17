@@ -2,7 +2,7 @@
 // Test-only holds for the daemon's crash tests (test/qemu/guest/
 // rename_crash_test.cc), by link-time --wrap
 // (docs/rules/design/link-time-fault-injection.md) of `pwrite64` and
-// backing::Renameat2, in //dcfs:main_static_hold only.
+// backing::BackingRenameat2, in //dcfs:main_static_hold only.
 //
 // While `$DCFS_HOLD_DIR/armed` exists, every pwrite to a file under
 // `$DCFS_HOLD_CACHE_PREFIX` and every backing rename writes 'W' or 'R' to the
@@ -42,14 +42,14 @@ namespace dcfs {
 // The wrapped function (external linkage: the linker resolves this name).
 absl::Status
 RealRenameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd, std::string_view newpath, unsigned int flags) asm(
-    "__real__ZN4dcfs7backing9Renameat2ENS_5DirFdENSt3__117basic_string_"
+    "__real__ZN4dcfs7backing16BackingRenameat2ENS_5DirFdENSt3__117basic_string_"
     "viewIcNS2_11char_traitsIcEEEES1_S6_j");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
 absl::Status
 WrapRenameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd, std::string_view newpath, unsigned int flags) asm(
-    "__wrap__ZN4dcfs7backing9Renameat2ENS_5DirFdENSt3__117basic_string_"
+    "__wrap__ZN4dcfs7backing16BackingRenameat2ENS_5DirFdENSt3__117basic_string_"
     "viewIcNS2_11char_traitsIcEEEES1_S6_j");
 // NOLINTEND(misc-use-internal-linkage)
 
@@ -91,10 +91,10 @@ void Hold(char what) {
                << kChannel->event.status() << " " << kChannel->gate.status();
     return;
   }
-  if (!backing::Write(*kChannel->event, &what, 1).ok()) return;
+  if (!backing::BackingWrite(*kChannel->event, &what, 1).ok()) return;
   // EOF (the test is gone) also releases: nothing is left to hold for.
   char released = 0;
-  backing::Read(*kChannel->gate, &released, 1).status().IgnoreError();
+  backing::BackingRead(*kChannel->gate, &released, 1).status().IgnoreError();
 }
 
 bool UnderCachePrefix(int fd) {
@@ -115,8 +115,9 @@ bool IsCountersDir(DirFd dir) {
   const FileDescriptor *fd = dir.descriptor();
   std::string counters = Env("DCFS_COUNTERS_DIR");
   if (fd == nullptr || counters.empty()) return false;
-  absl::StatusOr<struct stat> held = backing::Fstat(*fd);
-  absl::StatusOr<struct stat> named = backing::Fstatat(DirFd::Cwd(), counters);
+  absl::StatusOr<struct stat> held = backing::BackingFstat(*fd);
+  absl::StatusOr<struct stat> named =
+      backing::BackingFstatat(DirFd::Cwd(), counters);
   return held.ok() && named.ok() && held->st_dev == named->st_dev &&
          held->st_ino == named->st_ino;
 }

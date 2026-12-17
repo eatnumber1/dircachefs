@@ -59,7 +59,7 @@ TEST_F(BackingTest, ASyncPointFsyncsTheRootOnlyIfSyncfsMissesAStoppedExt4) {
 // the run's sync points, whatever the Context said before.
 TEST_F(BackingTest, InitRootReadsWhetherSyncfsFailsOnTheStoppedSource) {
   ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
-  ASSERT_OK_AND_ASSIGN(struct statfs source_fs, Fstatfs(SourceFd()));
+  ASSERT_OK_AND_ASSIGN(struct statfs source_fs, BackingFstatfs(SourceFd()));
   bool reports = SyncfsFailsOnStoppedSource(
       uts.release, static_cast<int64_t>(source_fs.f_type));
   ctx_.syncfs_fails_if_stopped = !reports;
@@ -87,7 +87,7 @@ class F2fsSourceTest : public BackingTest {
 
 TEST_F(F2fsSourceTest, InitRootKeepsTheFsyncOnAnyKernel) {
   // The wrap took effect: the source reports f2fs, not the disk's ext4.
-  ASSERT_OK_AND_ASSIGN(struct statfs source_fs, Fstatfs(SourceFd()));
+  ASSERT_OK_AND_ASSIGN(struct statfs source_fs, BackingFstatfs(SourceFd()));
   ASSERT_EQ(static_cast<int64_t>(source_fs.f_type), F2FS_SUPER_MAGIC);
   EXPECT_FALSE(ctx_.syncfs_fails_if_stopped);
   BackingCallNames calls;
@@ -114,7 +114,7 @@ class XfsSourceTest : public BackingTest {
 };
 
 TEST_F(XfsSourceTest, InitRootSkipsTheFsync) {
-  ASSERT_OK_AND_ASSIGN(struct statfs source_fs, Fstatfs(SourceFd()));
+  ASSERT_OK_AND_ASSIGN(struct statfs source_fs, BackingFstatfs(SourceFd()));
   ASSERT_EQ(static_cast<int64_t>(source_fs.f_type), XFS_SUPER_MAGIC);
   EXPECT_TRUE(ctx_.syncfs_fails_if_stopped);
   BackingCallNames calls;

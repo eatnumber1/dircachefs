@@ -78,7 +78,7 @@ absl::StatusOr<std::string> EnvValue(std::string_view name) {
 // The cgroup the test meters: the one COST_CGROUP names.
 absl::StatusOr<struct stat> CgroupStat() {
   ASSIGN_OR_RETURN(std::string cgroup, EnvValue("COST_CGROUP"));
-  return dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), cgroup);
+  return dcfs::backing::BackingFstatat(dcfs::DirFd::Cwd(), cgroup);
 }
 
 absl::Status CheckTraceStats(std::string_view stats) {
@@ -128,15 +128,16 @@ TEST(CostCollectionGuestTest, OrdinaryDiskGuestHasNoAttribution) {
                   {"/bin/cost_report", "report", cgroup, "", "", "0 0 0 0 0"}),
               IsOk());
   EXPECT_THAT(
-      dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), "/bin/cost_attribution")
+      dcfs::backing::BackingFstatat(dcfs::DirFd::Cwd(), "/bin/cost_attribution")
           .status(),
       absl_testing::StatusIs(absl::StatusCode::kNotFound));
-  EXPECT_THAT(dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kInstance).status(),
-              absl_testing::StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(
-      dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), "/tmp/cost-attribution.sock")
-          .status(),
+      dcfs::backing::BackingFstatat(dcfs::DirFd::Cwd(), kInstance).status(),
       absl_testing::StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(dcfs::backing::BackingFstatat(dcfs::DirFd::Cwd(),
+                                            "/tmp/cost-attribution.sock")
+                  .status(),
+              absl_testing::StatusIs(absl::StatusCode::kNotFound));
   ASSERT_OK_AND_ASSIGN(auto mounts, dcfs::ReadFileToString("/proc/mounts"));
   EXPECT_FALSE(absl::StrContains(mounts, " tracefs "));
 }
@@ -152,14 +153,14 @@ TEST(CostCollectionGuestTest, DuplicateAndStaleStartsFail) {
   EXPECT_THAT(dcfs::RunCommand(start),
               absl_testing::StatusIs(absl::StatusCode::kInternal));
   ASSERT_THAT(dcfs::RunCommand({kHelper, "finish"}), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      auto stale,
-      dcfs::backing::Openat(dcfs::DirFd::Cwd(), "/tmp/cost-attribution.sock",
-                            O_WRONLY | O_CREAT | O_EXCL, kOwnerReadWrite));
+  ASSERT_OK_AND_ASSIGN(auto stale,
+                       dcfs::backing::BackingOpenat(
+                           dcfs::DirFd::Cwd(), "/tmp/cost-attribution.sock",
+                           O_WRONLY | O_CREAT | O_EXCL, kOwnerReadWrite));
   EXPECT_THAT(dcfs::RunCommand(start),
               absl_testing::StatusIs(absl::StatusCode::kInternal));
-  EXPECT_THAT(dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(),
-                                      "/tmp/cost-attribution.sock", 0),
+  EXPECT_THAT(dcfs::backing::BackingUnlinkat(dcfs::DirFd::Cwd(),
+                                             "/tmp/cost-attribution.sock", 0),
               IsOk());
 }
 
@@ -175,12 +176,13 @@ TEST(CostCollectionGuestTest, FailedStartCleansUpBeforeAnotherStart) {
                                   early ? "invalid" : absl::StrCat(st.st_ino),
                                   early ? "1" : "invalid"}),
                 absl_testing::StatusIs(absl::StatusCode::kInternal));
-    EXPECT_THAT(
-        dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), "/tmp/cost-attribution.sock")
-            .status(),
-        absl_testing::StatusIs(absl::StatusCode::kNotFound));
-    EXPECT_THAT(dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kInstance).status(),
+    EXPECT_THAT(dcfs::backing::BackingFstatat(dcfs::DirFd::Cwd(),
+                                              "/tmp/cost-attribution.sock")
+                    .status(),
                 absl_testing::StatusIs(absl::StatusCode::kNotFound));
+    EXPECT_THAT(
+        dcfs::backing::BackingFstatat(dcfs::DirFd::Cwd(), kInstance).status(),
+        absl_testing::StatusIs(absl::StatusCode::kNotFound));
     ASSERT_THAT(
         dcfs::RunCommand({kHelper, "start", device, absl::StrCat(st.st_ino)}),
         IsOk());
@@ -189,10 +191,10 @@ TEST(CostCollectionGuestTest, FailedStartCleansUpBeforeAnotherStart) {
 }
 
 void WriteControl(const std::string &path, const std::string &value) {
+  ASSERT_OK_AND_ASSIGN(auto fd, dcfs::backing::BackingOpenat(dcfs::DirFd::Cwd(),
+                                                             path, O_WRONLY));
   ASSERT_OK_AND_ASSIGN(
-      auto fd, dcfs::backing::Openat(dcfs::DirFd::Cwd(), path, O_WRONLY));
-  ASSERT_OK_AND_ASSIGN(auto n,
-                       dcfs::backing::Write(fd, value.data(), value.size()));
+      auto n, dcfs::backing::BackingWrite(fd, value.data(), value.size()));
   ASSERT_EQ(n, value.size());
 }
 
@@ -203,20 +205,20 @@ TEST(CostCollectionGuestTest, ReportsNamedAndUnnamedFileReads) {
   ASSERT_OK_AND_ASSIGN(std::string root, EnvValue("TEST_TMPDIR"));
   std::string page(kPageSize, 'r');
   for (std::string_view name : {"named-read", "unnamed-read"}) {
+    ASSERT_OK_AND_ASSIGN(auto fd,
+                         dcfs::backing::BackingOpenat(
+                             dcfs::DirFd::Cwd(), absl::StrCat(root, "/", name),
+                             O_RDWR | O_CREAT | O_TRUNC, kOwnerReadWrite));
     ASSERT_OK_AND_ASSIGN(
-        auto fd,
-        dcfs::backing::Openat(dcfs::DirFd::Cwd(), absl::StrCat(root, "/", name),
-                              O_RDWR | O_CREAT | O_TRUNC, kOwnerReadWrite));
-    ASSERT_OK_AND_ASSIGN(auto n,
-                         dcfs::backing::Write(fd, page.data(), page.size()));
+        auto n, dcfs::backing::BackingWrite(fd, page.data(), page.size()));
     ASSERT_EQ(n, page.size());
-    EXPECT_THAT(dcfs::backing::Fsync(fd), IsOk());
+    EXPECT_THAT(dcfs::backing::BackingFsync(fd), IsOk());
   }
   // Open before collection so the probe sees the inode but no basename.
   ASSERT_OK_AND_ASSIGN(
       auto unnamed,
-      dcfs::backing::Openat(dcfs::DirFd::Cwd(),
-                            absl::StrCat(root, "/unnamed-read"), O_RDONLY));
+      dcfs::backing::BackingOpenat(
+          dcfs::DirFd::Cwd(), absl::StrCat(root, "/unnamed-read"), O_RDONLY));
   WriteControl("/proc/sys/vm/drop_caches", "3");
   ASSERT_THAT(dcfs::RunCommand({kHelper, "start",
                                 std::string(absl::StripAsciiWhitespace(device)),
@@ -224,20 +226,20 @@ TEST(CostCollectionGuestTest, ReportsNamedAndUnnamedFileReads) {
               IsOk());
   ASSERT_OK_AND_ASSIGN(
       auto named,
-      dcfs::backing::Openat(dcfs::DirFd::Cwd(),
-                            absl::StrCat(root, "/named-read"), O_RDONLY));
+      dcfs::backing::BackingOpenat(
+          dcfs::DirFd::Cwd(), absl::StrCat(root, "/named-read"), O_RDONLY));
   for (const auto *fd : {&named, &unnamed}) {
     ASSERT_OK_AND_ASSIGN(
-        auto n, dcfs::backing::Pread(*fd, page.data(), page.size(), 0));
+        auto n, dcfs::backing::BackingPread(*fd, page.data(), page.size(), 0));
     EXPECT_EQ(n, page.size());
   }
   ASSERT_THAT(dcfs::RunCommand({kHelper, "finish"}), IsOk());
   ASSERT_OK_AND_ASSIGN(auto report,
                        dcfs::ReadFileToString("/tmp/cost-file-reads"));
   for (std::string_view name : {"named-read", "unnamed-read"}) {
-    ASSERT_OK_AND_ASSIGN(auto info,
-                         dcfs::backing::Fstatat(dcfs::DirFd::Cwd(),
-                                                absl::StrCat(root, "/", name)));
+    ASSERT_OK_AND_ASSIGN(
+        auto info, dcfs::backing::BackingFstatat(
+                       dcfs::DirFd::Cwd(), absl::StrCat(root, "/", name)));
     std::string identity =
         absl::StrCat("file=", major(info.st_dev), ":", minor(info.st_dev), "/",
                      info.st_ino, "/");
@@ -262,25 +264,26 @@ TEST(CostCollectionGuestTest, ReportsNamedAndUnnamedFileReads) {
 // per-file count, so either inlining split fails here.
 void BallastMix(const std::string &ballast, std::string &page,
                 std::string &scratch) {
-  ASSERT_OK_AND_ASSIGN(
-      auto fd, dcfs::backing::Openat(dcfs::DirFd::Cwd(), ballast, O_RDWR));
+  ASSERT_OK_AND_ASSIGN(auto fd, dcfs::backing::BackingOpenat(dcfs::DirFd::Cwd(),
+                                                             ballast, O_RDWR));
   struct iovec in = {.iov_base = scratch.data(), .iov_len = scratch.size()};
   struct iovec out = {.iov_base = page.data(), .iov_len = page.size()};
-  ASSERT_OK_AND_ASSIGN(auto got, dcfs::backing::Readv(fd, &in, 1));
+  ASSERT_OK_AND_ASSIGN(auto got, dcfs::backing::BackingReadv(fd, &in, 1));
   EXPECT_EQ(got, kPageSize);
-  ASSERT_OK_AND_ASSIGN(auto put, dcfs::backing::Writev(fd, &out, 1));
+  ASSERT_OK_AND_ASSIGN(auto put, dcfs::backing::BackingWritev(fd, &out, 1));
   EXPECT_EQ(put, kPageSize);
-  ASSERT_OK_AND_ASSIGN(auto gotv, dcfs::backing::Preadv(fd, &in, 1, 0));
+  ASSERT_OK_AND_ASSIGN(auto gotv, dcfs::backing::BackingPreadv(fd, &in, 1, 0));
   EXPECT_EQ(gotv, kPageSize);
-  ASSERT_OK_AND_ASSIGN(auto putv, dcfs::backing::Pwritev(fd, &out, 1, 0));
+  ASSERT_OK_AND_ASSIGN(auto putv,
+                       dcfs::backing::BackingPwritev(fd, &out, 1, 0));
   EXPECT_EQ(putv, kPageSize);
-  ASSERT_OK_AND_ASSIGN(
-      auto n, dcfs::backing::Pread(fd, scratch.data(), scratch.size(), 0));
+  ASSERT_OK_AND_ASSIGN(auto n, dcfs::backing::BackingPread(fd, scratch.data(),
+                                                           scratch.size(), 0));
   EXPECT_EQ(n, scratch.size());
-  ASSERT_OK_AND_ASSIGN(auto w,
-                       dcfs::backing::Pwrite(fd, page.data(), page.size(), 0));
+  ASSERT_OK_AND_ASSIGN(
+      auto w, dcfs::backing::BackingPwrite(fd, page.data(), page.size(), 0));
   EXPECT_EQ(w, page.size());
-  EXPECT_THAT(dcfs::backing::Fsync(fd), IsOk());
+  EXPECT_THAT(dcfs::backing::BackingFsync(fd), IsOk());
 }
 
 // The meter is never left armed: `finish` runs when `VfsWindow` returns, an
@@ -294,19 +297,19 @@ void VfsWindow(const std::string &device, uint64_t cgroup_ino,
       IsOk());
   auto finish = absl::Cleanup(
       [] { EXPECT_THAT(dcfs::RunCommand({kHelper, "finish"}), IsOk()); });
-  ASSERT_OK_AND_ASSIGN(auto fd,
-                       dcfs::backing::Openat(dcfs::DirFd::Cwd(), target,
-                                             read ? O_RDONLY : O_WRONLY));
+  ASSERT_OK_AND_ASSIGN(
+      auto fd, dcfs::backing::BackingOpenat(dcfs::DirFd::Cwd(), target,
+                                            read ? O_RDONLY : O_WRONLY));
   for (size_t i = 0; i < kWindowPages; ++i) {
     if (read) {
-      ASSERT_OK_AND_ASSIGN(auto n,
-                           dcfs::backing::Pread(fd, scratch.data(), page.size(),
-                                                i * page.size()));
+      ASSERT_OK_AND_ASSIGN(
+          auto n, dcfs::backing::BackingPread(fd, scratch.data(), page.size(),
+                                              i * page.size()));
       EXPECT_EQ(n, page.size());
     } else {
       ASSERT_OK_AND_ASSIGN(
-          auto n,
-          dcfs::backing::Pwrite(fd, page.data(), page.size(), i * page.size()));
+          auto n, dcfs::backing::BackingPwrite(fd, page.data(), page.size(),
+                                               i * page.size()));
       EXPECT_EQ(n, page.size());
     }
   }
@@ -315,7 +318,7 @@ void VfsWindow(const std::string &device, uint64_t cgroup_ino,
     // page returns the kEofReadBytes that remain. The meter counts the bytes
     // the syscall actually returned, not the count it asked for.
     ASSERT_OK_AND_ASSIGN(
-        auto n, dcfs::backing::Pread(
+        auto n, dcfs::backing::BackingPread(
                     fd, scratch.data(), page.size(),
                     ((kWindowPages - 1) * page.size()) + kEofReadBytes));
     EXPECT_EQ(n, kEofReadBytes);
@@ -323,10 +326,10 @@ void VfsWindow(const std::string &device, uint64_t cgroup_ino,
     // A read on the O_WRONLY fd fails with EBADF. The meter still counts the
     // returned call: count + 1 with zero bytes (vfs_add's max(ret, 0)), so a
     // failed read is a read that moved nothing, not a read that is skipped.
-    EXPECT_EQ(
-        dcfs::StatusToErrno(
-            dcfs::backing::Read(fd, scratch.data(), page.size()).status()),
-        EBADF);
+    EXPECT_EQ(dcfs::StatusToErrno(
+                  dcfs::backing::BackingRead(fd, scratch.data(), page.size())
+                      .status()),
+              EBADF);
   }
   BallastMix(ballast, page, scratch);
 }
@@ -410,8 +413,8 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   ASSERT_OK_AND_ASSIGN(auto device,
                        dcfs::ReadFileToString("/sys/block/vdb/dev"));
   device = std::string(absl::StripAsciiWhitespace(device));
-  ASSERT_OK_AND_ASSIGN(auto cgroup_st,
-                       dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), cgroup));
+  ASSERT_OK_AND_ASSIGN(auto cgroup_st, dcfs::backing::BackingFstatat(
+                                           dcfs::DirFd::Cwd(), cgroup));
   const std::string &root = tmpdir;
   std::string target = absl::StrCat(root, "/vfs-target");
   std::string ballast = absl::StrCat(root, "/vfs-ballast");
@@ -422,29 +425,29 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   // issues.
   {
     ASSERT_OK_AND_ASSIGN(
-        auto fd,
-        dcfs::backing::Openat(dcfs::DirFd::Cwd(), target,
-                              O_RDWR | O_CREAT | O_TRUNC, kOwnerReadWrite));
+        auto fd, dcfs::backing::BackingOpenat(dcfs::DirFd::Cwd(), target,
+                                              O_RDWR | O_CREAT | O_TRUNC,
+                                              kOwnerReadWrite));
     for (size_t i = 0; i < kWindowPages; ++i) {
       ASSERT_OK_AND_ASSIGN(
-          auto n,
-          dcfs::backing::Pwrite(fd, page.data(), page.size(), i * page.size()));
+          auto n, dcfs::backing::BackingPwrite(fd, page.data(), page.size(),
+                                               i * page.size()));
       ASSERT_EQ(n, page.size());
     }
-    EXPECT_THAT(dcfs::backing::Fsync(fd), IsOk());
+    EXPECT_THAT(dcfs::backing::BackingFsync(fd), IsOk());
   }
   {
     ASSERT_OK_AND_ASSIGN(
-        auto fd,
-        dcfs::backing::Openat(dcfs::DirFd::Cwd(), ballast,
-                              O_RDWR | O_CREAT | O_TRUNC, kOwnerReadWrite));
-    ASSERT_OK_AND_ASSIGN(auto n,
-                         dcfs::backing::Write(fd, page.data(), page.size()));
+        auto fd, dcfs::backing::BackingOpenat(dcfs::DirFd::Cwd(), ballast,
+                                              O_RDWR | O_CREAT | O_TRUNC,
+                                              kOwnerReadWrite));
+    ASSERT_OK_AND_ASSIGN(
+        auto n, dcfs::backing::BackingWrite(fd, page.data(), page.size()));
     ASSERT_EQ(n, page.size());
-    EXPECT_THAT(dcfs::backing::Fsync(fd), IsOk());
+    EXPECT_THAT(dcfs::backing::BackingFsync(fd), IsOk());
   }
-  ASSERT_OK_AND_ASSIGN(auto target_st,
-                       dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), target));
+  ASSERT_OK_AND_ASSIGN(auto target_st, dcfs::backing::BackingFstatat(
+                                           dcfs::DirFd::Cwd(), target));
   std::string identity =
       absl::StrCat("file=", major(target_st.st_dev), ":",
                    minor(target_st.st_dev), "/", target_st.st_ino, "/");
@@ -452,8 +455,8 @@ TEST(CostCollectionGuestTest, VfsMeterCountsReturnedBytesWarmAndCold) {
   // asserted: it is the only file that issues readv, writev, preadv or
   // pwritev, so a missing or inlined vfs_readv/vfs_writev return probe would
   // show up here.
-  ASSERT_OK_AND_ASSIGN(auto ballast_st,
-                       dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), ballast));
+  ASSERT_OK_AND_ASSIGN(auto ballast_st, dcfs::backing::BackingFstatat(
+                                            dcfs::DirFd::Cwd(), ballast));
   std::string ballast_identity =
       absl::StrCat("file=", major(ballast_st.st_dev), ":",
                    minor(ballast_st.st_dev), "/", ballast_st.st_ino, "/");
@@ -587,8 +590,8 @@ TEST(CostCollectionGuestTest,
 TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
   ASSERT_OK_AND_ASSIGN(std::string cgroup, EnvValue("COST_CGROUP"));
   ASSERT_OK_AND_ASSIGN(std::string tmpdir, EnvValue("TEST_TMPDIR"));
-  ASSERT_OK_AND_ASSIGN(auto st,
-                       dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), cgroup));
+  ASSERT_OK_AND_ASSIGN(
+      auto st, dcfs::backing::BackingFstatat(dcfs::DirFd::Cwd(), cgroup));
   ASSERT_OK_AND_ASSIGN(auto device,
                        dcfs::ReadFileToString("/sys/block/vdb/dev"));
   device = std::string(absl::StripAsciiWhitespace(device));
@@ -603,27 +606,27 @@ TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
                  "1");
     std::string path = absl::StrCat(tmpdir, "/buffer-", size, "-shm");
     ASSERT_OK_AND_ASSIGN(
-        auto fd,
-        dcfs::backing::Openat(dcfs::DirFd::Cwd(), path,
-                              O_RDWR | O_CREAT | O_TRUNC, kOwnerReadWrite));
+        auto fd, dcfs::backing::BackingOpenat(dcfs::DirFd::Cwd(), path,
+                                              O_RDWR | O_CREAT | O_TRUNC,
+                                              kOwnerReadWrite));
     // Repeated page-zero writeback, the budget's original regression.
     std::string page(kPageSize, 'x');
     for (size_t i = 0; i < kShmWrites; ++i) {
-      ASSERT_OK_AND_ASSIGN(
-          auto n, dcfs::backing::Pwrite(fd, page.data(), page.size(), 0));
+      ASSERT_OK_AND_ASSIGN(auto n, dcfs::backing::BackingPwrite(
+                                       fd, page.data(), page.size(), 0));
       ASSERT_EQ(n, page.size());
-      EXPECT_THAT(dcfs::backing::Fsync(fd), IsOk());
+      EXPECT_THAT(dcfs::backing::BackingFsync(fd), IsOk());
     }
     for (std::string name :
          {"db", "db-wal", "db-shm-suffix", "odd\n\xff-shm-suffix"}) {
       ASSERT_OK_AND_ASSIGN(
-          auto counted, dcfs::backing::Openat(
+          auto counted, dcfs::backing::BackingOpenat(
                             dcfs::DirFd::Cwd(), absl::StrCat(tmpdir, "/", name),
                             O_RDWR | O_CREAT | O_TRUNC, kOwnerReadWrite));
-      ASSERT_OK_AND_ASSIGN(
-          auto n, dcfs::backing::Pwrite(counted, page.data(), page.size(), 0));
+      ASSERT_OK_AND_ASSIGN(auto n, dcfs::backing::BackingPwrite(
+                                       counted, page.data(), page.size(), 0));
       ASSERT_EQ(n, page.size());
-      EXPECT_THAT(dcfs::backing::Fsync(counted), IsOk());
+      EXPECT_THAT(dcfs::backing::BackingFsync(counted), IsOk());
     }
     // The minimum ring is two sub-buffers of one page, at most 8192 bytes,
     // and a bio_queue event is at least 20 bytes (the ring's 4-byte header,
@@ -637,14 +640,14 @@ TEST(CostCollectionGuestTest, StalledReaderAndMinimumBufferPreserveCount) {
     {
       ASSERT_OK_AND_ASSIGN(
           auto filler,
-          dcfs::backing::Openat(dcfs::DirFd::Cwd(),
-                                absl::StrCat(tmpdir, "/filler-", size),
-                                O_RDWR | O_CREAT | O_TRUNC, kOwnerReadWrite));
+          dcfs::backing::BackingOpenat(
+              dcfs::DirFd::Cwd(), absl::StrCat(tmpdir, "/filler-", size),
+              O_RDWR | O_CREAT | O_TRUNC, kOwnerReadWrite));
       for (size_t i = 0; i < kFillerWrites; ++i) {
-        ASSERT_OK_AND_ASSIGN(
-            auto n, dcfs::backing::Pwrite(filler, page.data(), page.size(), 0));
+        ASSERT_OK_AND_ASSIGN(auto n, dcfs::backing::BackingPwrite(
+                                         filler, page.data(), page.size(), 0));
         ASSERT_EQ(n, page.size());
-        EXPECT_THAT(dcfs::backing::Fsync(filler), IsOk());
+        EXPECT_THAT(dcfs::backing::BackingFsync(filler), IsOk());
       }
     }
     ASSERT_OK_AND_ASSIGN(auto stats, dcfs::ReadFileToString(absl::StrCat(
@@ -677,14 +680,14 @@ TEST(CostCollectionGuestTest, FullKernelMapFailsClosed) {
                                 absl::StrCat(st.st_ino), "1", "1"}),
               IsOk());
   ASSERT_OK_AND_ASSIGN(
-      auto fd, dcfs::backing::Openat(
+      auto fd, dcfs::backing::BackingOpenat(
                    dcfs::DirFd::Cwd(), absl::StrCat(tmpdir, "/full-shm"),
                    O_WRONLY | O_CREAT | O_TRUNC, kOwnerReadWrite));
   std::string page(kPageSize, 'x');
-  ASSERT_OK_AND_ASSIGN(auto n,
-                       dcfs::backing::Write(fd, page.data(), page.size()));
+  ASSERT_OK_AND_ASSIGN(
+      auto n, dcfs::backing::BackingWrite(fd, page.data(), page.size()));
   ASSERT_EQ(n, page.size());
-  EXPECT_THAT(dcfs::backing::Fsync(fd), IsOk());
+  EXPECT_THAT(dcfs::backing::BackingFsync(fd), IsOk());
   EXPECT_THAT(dcfs::RunCommand({kHelper, "finish"}),
               absl_testing::StatusIs(absl::StatusCode::kInternal));
 }

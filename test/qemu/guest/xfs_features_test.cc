@@ -39,12 +39,13 @@ uint32_t BigEndian32(const unsigned char *bytes) {
 }
 
 TEST(XfsFeaturesTest, TheDiskHasExchangeRangeAndParentPointers) {
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor disk,
-      backing::Openat(DirFd::Cwd(), "/dev/vdb", O_RDONLY | O_CLOEXEC, 0));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor disk,
+                       backing::BackingOpenat(DirFd::Cwd(), "/dev/vdb",
+                                              O_RDONLY | O_CLOEXEC, 0));
   unsigned char superblock[kSuperblockBytes] = {};
-  ASSERT_OK_AND_ASSIGN(size_t got,
-                       backing::Pread(disk, superblock, sizeof(superblock), 0));
+  ASSERT_OK_AND_ASSIGN(
+      size_t got,
+      backing::BackingPread(disk, superblock, sizeof(superblock), 0));
   ASSERT_EQ(got, sizeof(superblock));
   ASSERT_EQ(BigEndian32(superblock), kMagic) << "vdb is not an xfs";
   uint32_t incompat = BigEndian32(superblock + kFeaturesIncompatOffset);

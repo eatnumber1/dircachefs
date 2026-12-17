@@ -286,7 +286,7 @@ TEST_F(NfsStockTraceTest, ArmEnablesTheClientEventsAndDisarmRemovesThem) {
   // A second arm replaces what a killed earlier run left.
   EXPECT_EQ(RunNfsStockTrace("arm"), 0);
   ASSERT_EQ(RunNfsStockTrace("disarm"), 0);
-  EXPECT_THAT(backing::Fstatat(DirFd::Cwd(), kInstance),
+  EXPECT_THAT(backing::BackingFstatat(DirFd::Cwd(), kInstance),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -326,19 +326,22 @@ TEST_F(NfsStockTraceTest, VerifyPrintsTheFrozenCaptureSummary) {
                        syscalls::mkdtemp("/tmp/nfs-trace.XXXXXX"));
   absl::Cleanup remove = [&] { RemoveAll(dir); };
   std::string trace_path = absl::StrCat(dir, "/trace");
-  ASSERT_OK_AND_ASSIGN(auto trace, backing::Openat(DirFd::Cwd(), trace_path,
-                                                   O_CREAT | O_WRONLY, 0600));
+  ASSERT_OK_AND_ASSIGN(auto trace,
+                       backing::BackingOpenat(DirFd::Cwd(), trace_path,
+                                              O_CREAT | O_WRONLY, 0600));
   std::string capture = absl::StrCat(kHeader, kLookupRoot, kGetattr);
-  ASSERT_THAT(backing::Write(trace, capture.data(), capture.size()),
+  ASSERT_THAT(backing::BackingWrite(trace, capture.data(), capture.size()),
               absl_testing::IsOkAndHolds(capture.size()));
   GetTraceFaults().trace_path = trace_path;
   absl::Cleanup reset = [] { GetTraceFaults().trace_path.reset(); };
 
   ASSERT_OK_AND_ASSIGN(
-      auto saved, backing::Openat(DirFd::Cwd(), "/proc/self/fd/1", O_WRONLY));
+      auto saved,
+      backing::BackingOpenat(DirFd::Cwd(), "/proc/self/fd/1", O_WRONLY));
   std::string output_path = absl::StrCat(dir, "/output");
-  ASSERT_OK_AND_ASSIGN(auto output, backing::Openat(DirFd::Cwd(), output_path,
-                                                    O_CREAT | O_WRONLY, 0600));
+  ASSERT_OK_AND_ASSIGN(auto output,
+                       backing::BackingOpenat(DirFd::Cwd(), output_path,
+                                              O_CREAT | O_WRONLY, 0600));
   ASSERT_EQ(std::fflush(stdout), 0);
   ASSERT_THAT(syscalls::dup2(output, STDOUT_FILENO), absl_testing::IsOk());
   absl::Cleanup restore = [&] {
@@ -365,9 +368,10 @@ TEST_F(NfsStockTraceTest, ControlWritesReturnTheFullCount) {
   for (const auto &[suffix, text] : kControls) {
     SCOPED_TRACE(suffix);
     ASSERT_OK_AND_ASSIGN(
-        auto fd, backing::Openat(DirFd::Cwd(), absl::StrCat(kInstance, suffix),
-                                 O_WRONLY | O_TRUNC));
-    EXPECT_THAT(backing::Write(fd, text.data(), text.size()),
+        auto fd,
+        backing::BackingOpenat(DirFd::Cwd(), absl::StrCat(kInstance, suffix),
+                               O_WRONLY | O_TRUNC));
+    EXPECT_THAT(backing::BackingWrite(fd, text.data(), text.size()),
                 absl_testing::IsOkAndHolds(text.size()));
   }
 }

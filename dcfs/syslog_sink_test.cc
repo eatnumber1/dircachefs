@@ -110,7 +110,8 @@ absl::StatusOr<FileDescriptor> BindLogger(const std::string &path) {
 absl::StatusOr<std::string> Received(const FileDescriptor &logger) {
   constexpr size_t kLongest = 4096;  // longer than any line the tests log
   std::array<char, kLongest> buf{};
-  ASSIGN_OR_RETURN(size_t n, backing::Read(logger, buf.data(), buf.size()));
+  ASSIGN_OR_RETURN(size_t n,
+                   backing::BackingRead(logger, buf.data(), buf.size()));
   return std::string(buf.data(), n);
 }
 

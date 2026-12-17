@@ -26,15 +26,16 @@ poisoned records that itself, every entry point of that subsystem refuses
 from then on, and whatever runs the subsystem asks it at its own door
 and begins the orderly shutdown. For the backing filesystem
 (`dcfs/backing_door.h`): every backing syscall is made by a door-guarded
-function of `backing_syscalls.h` (namespace `dcfs::backing`, CamelCase:
-`backing::Read`, `backing::Openat`; 25.57), whose dependents the build graph
-limits to `backing.cc` and its lower layers, startup, the mount.dcfs
-wrapper's modules and tests (`dcfs/backing_syscalls_users.txt`, 1.8), and
-each function's first line is the one guard,
-`RETURN_IF_ERROR(BackingDoor())`, followed by the thin `syscalls::` call of
-the same name (the layering is `backing::ReadFile`, `backing::Read`,
-`syscalls::read`, `::read`). The thin `syscalls::` functions pass no door,
-so one that has a `backing::` twin is called by nothing but its twin; dcfs's
+function of `backing_syscalls.h` (namespace `dcfs::backing`, CamelCase
+after a `Backing` prefix: `backing::BackingRead`, `backing::BackingOpenat`;
+25.57), whose dependents the build graph limits to `backing.cc` and its
+lower layers, startup, the mount.dcfs wrapper's modules and tests
+(`dcfs/backing_syscalls_users.txt`, 1.8), and each function's first line
+is the one guard, `RETURN_IF_ERROR(BackingDoor())`, followed by the thin
+`syscalls::` call of the name less the prefix (the layering is
+`backing::ReadFile`, `backing::BackingRead`, `syscalls::read`, `::read`).
+The thin `syscalls::` functions pass no door, so one that has a
+`backing::` twin is called by nothing but its twin; dcfs's
 own descriptors (a pipe, a socket, a procfs file, the unit tests of the thin
 `read` itself and a test's read of a guest pipe) are the listed exceptions.
 dcfs's own files off the backing filesystem (the daemon's lock

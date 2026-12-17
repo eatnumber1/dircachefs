@@ -59,8 +59,8 @@ void Touch(const std::string &path, const std::string &data = "") {
 void ExpectXattrEquals(const std::string &path, const std::string &name,
                        std::string_view expected) {
   std::vector<uint8_t> buf(expected.size() + kReadSlack);
-  ASSERT_OK_AND_ASSIGN(size_t n,
-                       backing::Getxattr(path, name, buf.data(), buf.size()));
+  ASSERT_OK_AND_ASSIGN(
+      size_t n, backing::BackingGetxattr(path, name, buf.data(), buf.size()));
   EXPECT_EQ(n, expected.size());
   EXPECT_EQ(std::string_view(reinterpret_cast<const char *>(buf.data()), n),
             expected);
@@ -73,13 +73,14 @@ class XattrLimitsTest : public ::testing::Test {
         absl::StrCat(absl::StripSuffix(::testing::TempDir(), "/"), "/backing");
     src_ = absl::StrCat(absl::StripSuffix(::testing::TempDir(), "/"), "/src");
     mnt_ = "/mnt";  // guest/init made it, and /cache
-    ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), backing_dir_, kDirMode), IsOk());
-    ASSERT_THAT(backing::Mkdirat(DirFd::Cwd(), src_, kDirMode), IsOk());
+    ASSERT_THAT(backing::BackingMkdirat(DirFd::Cwd(), backing_dir_, kDirMode),
+                IsOk());
+    ASSERT_THAT(backing::BackingMkdirat(DirFd::Cwd(), src_, kDirMode), IsOk());
 
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor src_fd,
-        backing::Openat(DirFd::Cwd(), src_, O_RDONLY | O_DIRECTORY));
-    ASSERT_OK_AND_ASSIGN(struct statfs stfs, backing::Fstatfs(src_fd));
+        backing::BackingOpenat(DirFd::Cwd(), src_, O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(struct statfs stfs, backing::BackingFstatfs(src_fd));
     fstype_ = static_cast<uint64_t>(stfs.f_type);
     // The expectations below are per backing: a run on any other
     // filesystem (a tmpfs temp dir) would assert nothing about limits.
@@ -123,9 +124,9 @@ TEST_F(XattrLimitsTest, ExactMax64KiB) {
 
   std::string val = Pattern(XATTR_SIZE_MAX, 'a');
   absl::Status backing_status =
-      backing::Setxattr(backing_file, "user.t", Bytes(val), 0);
+      backing::BackingSetxattr(backing_file, "user.t", Bytes(val), 0);
   absl::Status dcfs_status =
-      backing::Setxattr(dcfs_file, "user.t", Bytes(val), 0);
+      backing::BackingSetxattr(dcfs_file, "user.t", Bytes(val), 0);
 
   EXPECT_EQ(StatusToErrno(backing_status), StatusToErrno(dcfs_status));
   if (fstype_ == XFS_SUPER_MAGIC) {
@@ -152,9 +153,9 @@ TEST_F(XattrLimitsTest, OverVfsMax64KiBPlusOne) {
 
   std::string val = Pattern(XATTR_SIZE_MAX + 1, 'b');
   absl::Status backing_status =
-      backing::Setxattr(backing_file, "user.t", Bytes(val), 0);
+      backing::BackingSetxattr(backing_file, "user.t", Bytes(val), 0);
   absl::Status dcfs_status =
-      backing::Setxattr(dcfs_file, "user.t", Bytes(val), 0);
+      backing::BackingSetxattr(dcfs_file, "user.t", Bytes(val), 0);
 
   EXPECT_EQ(StatusToErrno(backing_status), StatusToErrno(dcfs_status));
   EXPECT_EQ(StatusToErrno(backing_status), E2BIG);
@@ -171,9 +172,9 @@ TEST_F(XattrLimitsTest, UnderVfsMax64KiBMinusOne) {
 
   std::string val = Pattern(XATTR_SIZE_MAX - 1, 'c');
   absl::Status backing_status =
-      backing::Setxattr(backing_file, "user.t", Bytes(val), 0);
+      backing::BackingSetxattr(backing_file, "user.t", Bytes(val), 0);
   absl::Status dcfs_status =
-      backing::Setxattr(dcfs_file, "user.t", Bytes(val), 0);
+      backing::BackingSetxattr(dcfs_file, "user.t", Bytes(val), 0);
 
   EXPECT_EQ(StatusToErrno(backing_status), StatusToErrno(dcfs_status));
   if (fstype_ == XFS_SUPER_MAGIC) {
@@ -200,9 +201,9 @@ TEST_F(XattrLimitsTest, SmallValueUnderExt4Limit) {
 
   std::string val = Pattern(kSmallValue, 'd');
   absl::Status backing_status =
-      backing::Setxattr(backing_file, "user.t", Bytes(val), 0);
+      backing::BackingSetxattr(backing_file, "user.t", Bytes(val), 0);
   absl::Status dcfs_status =
-      backing::Setxattr(dcfs_file, "user.t", Bytes(val), 0);
+      backing::BackingSetxattr(dcfs_file, "user.t", Bytes(val), 0);
 
   EXPECT_EQ(StatusToErrno(backing_status), StatusToErrno(dcfs_status));
   EXPECT_THAT(backing_status, IsOk());
@@ -222,9 +223,9 @@ TEST_F(XattrLimitsTest, ValueOverExt4Limit) {
 
   std::string val = Pattern(kOverExt4Value, 'e');
   absl::Status backing_status =
-      backing::Setxattr(backing_file, "user.t", Bytes(val), 0);
+      backing::BackingSetxattr(backing_file, "user.t", Bytes(val), 0);
   absl::Status dcfs_status =
-      backing::Setxattr(dcfs_file, "user.t", Bytes(val), 0);
+      backing::BackingSetxattr(dcfs_file, "user.t", Bytes(val), 0);
 
   EXPECT_EQ(StatusToErrno(backing_status), StatusToErrno(dcfs_status));
   if (fstype_ == EXT4_SUPER_MAGIC) {

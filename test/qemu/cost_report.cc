@@ -195,7 +195,7 @@ absl::StatusOr<bool> DisksKnown(const DiskSet &disks) {
 
 // Whether the attribution program is installed and there is a disk to meter.
 absl::StatusOr<bool> AttributionInstalled(const DiskSet &disks) {
-  auto helper = dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kHelper);
+  auto helper = dcfs::backing::BackingFstatat(dcfs::DirFd::Cwd(), kHelper);
   if (!helper.ok() && !absl::IsNotFound(helper.status())) {
     return helper.status();
   }
@@ -205,8 +205,8 @@ absl::StatusOr<bool> AttributionInstalled(const DiskSet &disks) {
 absl::Status RunCounts(std::span<const std::string_view> args,
                        const DiskSet &disks, bool attribute) {
   if (attribute) {
-    ASSIGN_OR_RETURN(auto st,
-                     dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), args[2]));
+    ASSIGN_OR_RETURN(
+        auto st, dcfs::backing::BackingFstatat(dcfs::DirFd::Cwd(), args[2]));
     RETURN_IF_ERROR(dcfs::RunCommand(
         {kHelper, "start", disks.devices, absl::StrCat(st.st_ino)}));
   }

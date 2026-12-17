@@ -68,17 +68,18 @@ enum class HoldPoint {
 
 absl::Status MountExt4(const FaultDisk &disk, std::string_view dir) {
   Mkdir(dir).IgnoreError();  // exists after a first run
-  return backing::Mount(disk.Path().c_str(), dir, "ext4", 0, nullptr);
+  return backing::BackingMount(disk.Path().c_str(), dir, "ext4", 0, nullptr);
 }
 
 absl::Status SyncFilesystem(std::string_view dir) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::Openat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
-  return backing::Syncfs(fd);
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      backing::BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+  return backing::BackingSyncfs(fd);
 }
 
 bool Exists(std::string_view path) {
-  return backing::Fstatat(DirFd::Cwd(), path, 0).ok();
+  return backing::BackingFstatat(DirFd::Cwd(), path, 0).ok();
 }
 
 std::string HoldFile(std::string_view leaf) {
@@ -97,20 +98,20 @@ class RenameCrashTest : public ::testing::Test {
     Mkdir(kMnt).IgnoreError();
     Mkdir(kHoldDir).IgnoreError();
     for (std::string_view leaf : {"armed", "event", "gate"}) {
-      backing::Unlinkat(DirFd::Cwd(), HoldFile(leaf), 0).IgnoreError();
+      backing::BackingUnlinkat(DirFd::Cwd(), HoldFile(leaf), 0).IgnoreError();
     }
     for (std::string_view leaf : {"event", "gate"}) {
-      ASSERT_THAT(backing::Mknodat(DirFd::Cwd(), HoldFile(leaf),
-                                   S_IFIFO | kFifoMode, 0),
+      ASSERT_THAT(backing::BackingMknodat(DirFd::Cwd(), HoldFile(leaf),
+                                          S_IFIFO | kFifoMode, 0),
                   IsOk());
     }
 
     // O_RDWR, so that neither open waits for the daemon and the FIFO never
     // reports EOF while the test is here.
+    ASSERT_OK_AND_ASSIGN(event_, backing::BackingOpenat(
+                                     DirFd::Cwd(), HoldFile("event"), O_RDWR));
     ASSERT_OK_AND_ASSIGN(
-        event_, backing::Openat(DirFd::Cwd(), HoldFile("event"), O_RDWR));
-    ASSERT_OK_AND_ASSIGN(
-        gate_, backing::Openat(DirFd::Cwd(), HoldFile("gate"), O_RDWR));
+        gate_, backing::BackingOpenat(DirFd::Cwd(), HoldFile("gate"), O_RDWR));
 
     // The daemon inherits these; the test has no other thread yet.
     // NOLINTBEGIN(concurrency-mt-unsafe): single-threaded until CutDuring
@@ -126,9 +127,9 @@ class RenameCrashTest : public ::testing::Test {
     // them, and a lazy unmount would leave them busy. Failing here is a
     // failure of the test, not a cleanup to ignore.
     mount_.reset();
-    backing::Umount2(kMnt, MNT_DETACH).IgnoreError();
-    EXPECT_THAT(backing::Umount2(kSrc, 0), IsOk());
-    EXPECT_THAT(backing::Umount2(kCacheDir, 0), IsOk());
+    backing::BackingUmount2(kMnt, MNT_DETACH).IgnoreError();
+    EXPECT_THAT(backing::BackingUmount2(kSrc, 0), IsOk());
+    EXPECT_THAT(backing::BackingUmount2(kCacheDir, 0), IsOk());
   }
 
   // The cache database of a case is its own, kept across the restart.
@@ -158,7 +159,7 @@ class RenameCrashTest : public ::testing::Test {
     std::thread operating([this, operation] {
       operation();
       char ended = 'E';
-      backing::Write(event_, &ended, 1).status().IgnoreError();
+      backing::BackingWrite(event_, &ended, 1).status().IgnoreError();
     });
 
     // Every way out of here, a failed ASSERT included, kills the daemon (the
@@ -172,7 +173,8 @@ class RenameCrashTest : public ::testing::Test {
 
     for (;;) {
       char reported = 0;
-      ASSERT_OK_AND_ASSIGN(size_t n, backing::Read(event_, &reported, 1));
+      ASSERT_OK_AND_ASSIGN(size_t n,
+                           backing::BackingRead(event_, &reported, 1));
       ASSERT_EQ(n, 1U);
       if (reported == 'E') {
         FAIL() << "the operation ended, so the daemon did not reach the hold "
@@ -186,7 +188,7 @@ class RenameCrashTest : public ::testing::Test {
         break;
       }
       char go = 'g';
-      ASSERT_THAT(backing::Write(gate_, &go, 1).status(), IsOk());
+      ASSERT_THAT(backing::BackingWrite(gate_, &go, 1).status(), IsOk());
     }
 
     if (where == HoldPoint::kAfterBackingRename) {
@@ -205,12 +207,13 @@ class RenameCrashTest : public ::testing::Test {
   // The restart: the disks keep only what reached them, the daemon starts
   // again unarmed, and the tree it serves is the backing filesystem's.
   void RecoverAndCompare() {
-    ASSERT_THAT(backing::Unlinkat(DirFd::Cwd(), HoldFile("armed"), 0), IsOk());
+    ASSERT_THAT(backing::BackingUnlinkat(DirFd::Cwd(), HoldFile("armed"), 0),
+                IsOk());
     // Plain unmounts: a lazy one would leave the old in-memory filesystem
     // alive if anything still held it, and the remount would find the state
     // from before the cut, so a lost phase 1 could look present.
-    ASSERT_THAT(backing::Umount2(kSrc, 0), IsOk());
-    ASSERT_THAT(backing::Umount2(kCacheDir, 0), IsOk());
+    ASSERT_THAT(backing::BackingUmount2(kSrc, 0), IsOk());
+    ASSERT_THAT(backing::BackingUmount2(kCacheDir, 0), IsOk());
     ASSERT_THAT(backing_->Heal(), IsOk());
     ASSERT_THAT(cache_->Heal(), IsOk());
     ASSERT_THAT(MountExt4(*backing_, kSrc), IsOk());
@@ -236,16 +239,17 @@ class RenameCrashTest : public ::testing::Test {
 
     ASSERT_THAT(StartDaemon(tag), IsOk());
     // Looks the names up, so the rename itself starts from a warm cache.
-    ASSERT_THAT(
-        backing::Fstatat(DirFd::Cwd(), absl::StrCat(served, "/d1/dir/a"), 0),
-        IsOk());
+    ASSERT_THAT(backing::BackingFstatat(DirFd::Cwd(),
+                                        absl::StrCat(served, "/d1/dir/a"), 0),
+                IsOk());
     // What the cache learned is on its disk, so that a phase 1 that is not
     // durable leaves the restart a cache that still has the old names.
     ASSERT_THAT(SyncFilesystem(kCacheDir), IsOk());
 
     CutDuring(where, absl::StrCat(base, "/d2/dir"), [&served] {
-      backing::Renameat2(DirFd::Cwd(), absl::StrCat(served, "/d1/dir"),
-                         DirFd::Cwd(), absl::StrCat(served, "/d2/dir"), 0)
+      backing::BackingRenameat2(DirFd::Cwd(), absl::StrCat(served, "/d1/dir"),
+                                DirFd::Cwd(), absl::StrCat(served, "/d2/dir"),
+                                0)
           .IgnoreError();
     });
     if (HasFatalFailure()) return;

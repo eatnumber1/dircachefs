@@ -476,7 +476,7 @@ void TraceRecorder::WriteLine(const std::string &line) {
   size_t done = 0;
   while (done < line.size()) {
     absl::StatusOr<size_t> n =
-        backing::Write(fd_, line.data() + done, line.size() - done);
+        backing::BackingWrite(fd_, line.data() + done, line.size() - done);
     if (!n.ok() && StatusToErrno(n.status()) == EINTR) continue;
     CHECK_OK(n) << "writing a trace line";
     CHECK_GT(*n, 0u) << "writing a trace line";

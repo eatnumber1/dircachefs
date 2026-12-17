@@ -71,7 +71,8 @@ absl::StatusOr<int> Wait(pid_t pid) {
 
 absl::Status WriteFully(const FileDescriptor &fd, std::string_view data) {
   while (!data.empty()) {
-    ASSIGN_OR_RETURN(size_t n, backing::Write(fd, data.data(), data.size()));
+    ASSIGN_OR_RETURN(size_t n,
+                     backing::BackingWrite(fd, data.data(), data.size()));
     data.remove_prefix(n);
   }
   return absl::OkStatus();
@@ -111,7 +112,7 @@ absl::StatusOr<MountWait> WaitForMount(const FileDescriptor &mounts,
   // proc_pid_mounts(5): the spec, the mount point, the type.
   std::string needle = absl::StrCat(" ", mountpoint, " fuse.dcfs ");
   for (;;) {
-    RETURN_IF_ERROR(backing::Lseek(mounts, 0, SEEK_SET).status());
+    RETURN_IF_ERROR(backing::BackingLseek(mounts, 0, SEEK_SET).status());
     ASSIGN_OR_RETURN(std::string table, ReadAllFromBacking(mounts));
     if (absl::StrContains(table, needle)) return MountWait::kMounted;
     syscalls::PollEntry fds[2] = {{.fd = mounts, .events = POLLPRI | POLLERR},
@@ -393,8 +394,9 @@ absl::StatusOr<std::vector<std::string>> Snapshot(std::string_view dir) {
   std::vector<std::string> lines;
   lines.reserve(paths.size());
   for (const std::string &path : paths) {
-    ASSIGN_OR_RETURN(struct stat st,
-                     backing::Fstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
+    ASSIGN_OR_RETURN(
+        struct stat st,
+        backing::BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW));
     std::string line = absl::Substitute(
         "./$0 $1 $2 $3 $4",
         EscapeBytes(absl::StripPrefix(path, absl::StrCat(dir, "/"))),
@@ -460,14 +462,14 @@ absl::StatusOr<uint64_t> CostCgroupReadRequests(std::string_view device) {
 }
 
 absl::Status DropCaches(std::string_view backing_dir) {
-  ASSIGN_OR_RETURN(
-      FileDescriptor dir,
-      backing::Openat(DirFd::Cwd(), backing_dir, O_RDONLY | O_DIRECTORY));
-  RETURN_IF_ERROR(backing::Syncfs(dir));
-  ASSIGN_OR_RETURN(
-      FileDescriptor caches,
-      backing::Openat(DirFd::Cwd(), "/proc/sys/vm/drop_caches", O_WRONLY));
-  return backing::Write(caches, "3", 1).status();
+  ASSIGN_OR_RETURN(FileDescriptor dir,
+                   backing::BackingOpenat(DirFd::Cwd(), backing_dir,
+                                          O_RDONLY | O_DIRECTORY));
+  RETURN_IF_ERROR(backing::BackingSyncfs(dir));
+  ASSIGN_OR_RETURN(FileDescriptor caches,
+                   backing::BackingOpenat(
+                       DirFd::Cwd(), "/proc/sys/vm/drop_caches", O_WRONLY));
+  return backing::BackingWrite(caches, "3", 1).status();
 }
 
 // Omits daemon quiescence (guest/lib.sh:quiesce_daemon): DropCachesQuiesced
@@ -478,13 +480,13 @@ absl::Status DropCaches(std::string_view backing_dir) {
 // FUSE interface cannot signal completion of asynchronous FORGET requests.
 absl::Status DropCachesQuiesced(std::string_view backing_dir) {
   RETURN_IF_ERROR(DropCaches(backing_dir));
-  ASSIGN_OR_RETURN(
-      FileDescriptor dir,
-      backing::Openat(DirFd::Cwd(), backing_dir, O_RDONLY | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor dir,
+                   backing::BackingOpenat(DirFd::Cwd(), backing_dir,
+                                          O_RDONLY | O_DIRECTORY));
   // A filesystem that cannot freeze (the shell ignores the same) has no
   // deferred work to drain; one that froze must thaw.
-  if (backing::Ioctl(dir, FIFREEZE, 0).ok()) {
-    RETURN_IF_ERROR(backing::Ioctl(dir, FITHAW, 0).status());
+  if (backing::BackingIoctl(dir, FIFREEZE, 0).ok()) {
+    RETURN_IF_ERROR(backing::BackingIoctl(dir, FITHAW, 0).status());
   }
   return DropCaches(backing_dir);
 }

@@ -31,9 +31,9 @@ ProtocolEvents &MainProtocolEvents() {
     // chosen: 0600, owner-only: a test log that the root daemon writes and
     // nothing in the repository reads back.
     constexpr mode_t kTraceMode = 0600;
-    absl::StatusOr<FileDescriptor> opened =
-        backing::Openat(DirFd::Cwd(), path,
-                        O_WRONLY | O_APPEND | O_CREAT | O_NOCTTY, kTraceMode);
+    absl::StatusOr<FileDescriptor> opened = backing::BackingOpenat(
+        DirFd::Cwd(), path, O_WRONLY | O_APPEND | O_CREAT | O_NOCTTY,
+        kTraceMode);
     CHECK_OK(opened) << "opening the trace file " << path;
     // Never closed: the recorder lives for the life of the process.
     const auto *fd = new FileDescriptor(std::move(*opened));

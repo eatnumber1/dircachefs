@@ -42,26 +42,31 @@ TEST(BackingSyscallsTest, FailedSyscallsCarryTheErrno) {
   FileDescriptor not_open;
   char buf[16];
   const std::span<const uint8_t> value;
-  EXPECT_EQ(StatusToErrno(backing::Read(not_open, buf, sizeof buf).status()),
-            EBADF);
   EXPECT_EQ(
-      StatusToErrno(backing::Setxattr("/no/such/file", "user.x", value, 0)),
-      ENOENT);
-  EXPECT_EQ(StatusToErrno(backing::Removexattr("/no/such/file", "user.x")),
+      StatusToErrno(backing::BackingRead(not_open, buf, sizeof buf).status()),
+      EBADF);
+  EXPECT_EQ(StatusToErrno(
+                backing::BackingSetxattr("/no/such/file", "user.x", value, 0)),
             ENOENT);
-  EXPECT_EQ(StatusToErrno(backing::Mknodat(not_open, "x", S_IFREG | 0600, 0)),
-            EBADF);
-  EXPECT_EQ(StatusToErrno(backing::Fchownat(not_open, "x", 0, 0, 0)), EBADF);
-  EXPECT_EQ(StatusToErrno(backing::Ftruncate(not_open, 0)), EBADF);
-  EXPECT_EQ(StatusToErrno(backing::Fallocate(not_open, 0, 0, 1)), EBADF);
   EXPECT_EQ(
-      StatusToErrno(backing::Pread(not_open, buf, sizeof buf, 0).status()),
-      EBADF);
+      StatusToErrno(backing::BackingRemovexattr("/no/such/file", "user.x")),
+      ENOENT);
   EXPECT_EQ(
-      StatusToErrno(backing::Pwrite(not_open, buf, sizeof buf, 0).status()),
+      StatusToErrno(backing::BackingMknodat(not_open, "x", S_IFREG | 0600, 0)),
       EBADF);
-  EXPECT_EQ(StatusToErrno(backing::Write(not_open, buf, sizeof buf).status()),
+  EXPECT_EQ(StatusToErrno(backing::BackingFchownat(not_open, "x", 0, 0, 0)),
             EBADF);
+  EXPECT_EQ(StatusToErrno(backing::BackingFtruncate(not_open, 0)), EBADF);
+  EXPECT_EQ(StatusToErrno(backing::BackingFallocate(not_open, 0, 0, 1)), EBADF);
+  EXPECT_EQ(StatusToErrno(
+                backing::BackingPread(not_open, buf, sizeof buf, 0).status()),
+            EBADF);
+  EXPECT_EQ(StatusToErrno(
+                backing::BackingPwrite(not_open, buf, sizeof buf, 0).status()),
+            EBADF);
+  EXPECT_EQ(
+      StatusToErrno(backing::BackingWrite(not_open, buf, sizeof buf).status()),
+      EBADF);
 }
 
 // Every door-guarded function of backing_syscalls.h, by name, called with
@@ -82,60 +87,68 @@ std::vector<std::pair<std::string, absl::Status>> CallEveryBackingWrapper() {
   int mount_id = 0;
   int version = 0;
   return {
-      {"Openat", backing::Openat(not_open, "x").status()},
-      {"Read", backing::Read(not_open, buf, sizeof(buf)).status()},
-      {"Readv", backing::Readv(not_open, &iov, 1).status()},
-      {"Fstatvfs", backing::Fstatvfs(not_open).status()},
-      {"Fstat", backing::Fstat(not_open).status()},
-      {"Fstatat", backing::Fstatat(not_open, "x").status()},
+      {"Openat", backing::BackingOpenat(not_open, "x").status()},
+      {"Read", backing::BackingRead(not_open, buf, sizeof(buf)).status()},
+      {"Readv", backing::BackingReadv(not_open, &iov, 1).status()},
+      {"Fstatvfs", backing::BackingFstatvfs(not_open).status()},
+      {"Fstat", backing::BackingFstat(not_open).status()},
+      {"Fstatat", backing::BackingFstatat(not_open, "x").status()},
       {"NameToHandleAt",
-       backing::NameToHandleAt(not_open, "x", *handle, mount_id)},
-      {"OpenByHandleAt", backing::OpenByHandleAt(not_open, *handle).status()},
-      {"Ioctl", backing::Ioctl(not_open, FS_IOC_GETVERSION, &version).status()},
-      {"Getdents64", backing::Getdents64(not_open, buf, sizeof(buf)).status()},
-      {"Lseek", backing::Lseek(not_open, 0, SEEK_SET).status()},
-      {"Statx", backing::Statx(not_open, "x", 0, STATX_BASIC_STATS).status()},
-      {"Fstatfs", backing::Fstatfs(not_open).status()},
+       backing::BackingNameToHandleAt(not_open, "x", *handle, mount_id)},
+      {"OpenByHandleAt",
+       backing::BackingOpenByHandleAt(not_open, *handle).status()},
+      {"Ioctl",
+       backing::BackingIoctl(not_open, FS_IOC_GETVERSION, &version).status()},
+      {"Getdents64",
+       backing::BackingGetdents64(not_open, buf, sizeof(buf)).status()},
+      {"Lseek", backing::BackingLseek(not_open, 0, SEEK_SET).status()},
+      {"Statx",
+       backing::BackingStatx(not_open, "x", 0, STATX_BASIC_STATS).status()},
+      {"Fstatfs", backing::BackingFstatfs(not_open).status()},
       {"Readlinkat",
-       backing::Readlinkat(not_open, "x", buf, sizeof(buf)).status()},
+       backing::BackingReadlinkat(not_open, "x", buf, sizeof(buf)).status()},
       {"Fgetxattr",
-       backing::Fgetxattr(not_open, "user.x", buf, sizeof(buf)).status()},
-      {"Flistxattr", backing::Flistxattr(not_open, buf, sizeof(buf)).status()},
-      {"Fsetxattr", backing::Fsetxattr(not_open, "user.x", value, 0)},
-      {"Fremovexattr", backing::Fremovexattr(not_open, "user.x")},
-      {"Getxattr",
-       backing::Getxattr(kNoPath, "user.x", buf, sizeof(buf)).status()},
-      {"Listxattr", backing::Listxattr(kNoPath, buf, sizeof(buf)).status()},
-      {"Setxattr", backing::Setxattr(kNoPath, "user.x", value, 0)},
-      {"Removexattr", backing::Removexattr(kNoPath, "user.x")},
-      {"Fchmodat", backing::Fchmodat(not_open, "x", 0600, 0)},
-      {"Utimensat", backing::Utimensat(not_open, "x", times, 0)},
-      {"Linkat", backing::Linkat(not_open, "x", not_open, "y", 0)},
-      {"Unlinkat", backing::Unlinkat(not_open, "x", 0)},
-      {"Renameat2", backing::Renameat2(not_open, "x", not_open, "y", 0)},
-      {"Mkdirat", backing::Mkdirat(not_open, "x", 0700)},
-      {"Mknodat", backing::Mknodat(not_open, "x", S_IFIFO | 0600, 0)},
-      {"Symlinkat", backing::Symlinkat("x", not_open, "y")},
-      {"Fchmod", backing::Fchmod(not_open, 0600)},
-      {"Fchownat", backing::Fchownat(not_open, "x", 0, 0, 0)},
-      {"Futimens", backing::Futimens(not_open, times)},
-      {"Ftruncate", backing::Ftruncate(not_open, 0)},
-      {"Truncate", backing::Truncate(kNoPath, 0)},
-      {"Fsync", backing::Fsync(not_open)},
-      {"Fdatasync", backing::Fdatasync(not_open)},
-      {"Syncfs", backing::Syncfs(not_open)},
-      {"Fallocate", backing::Fallocate(not_open, 0, 0, 1)},
-      {"Pread", backing::Pread(not_open, buf, sizeof(buf), 0).status()},
-      {"Preadv", backing::Preadv(not_open, &iov, 1, 0).status()},
-      {"CopyFileRange",
-       backing::CopyFileRange(not_open, 0, not_open, 0, sizeof(buf), 0)
+       backing::BackingFgetxattr(not_open, "user.x", buf, sizeof(buf))
            .status()},
-      {"Pwrite", backing::Pwrite(not_open, buf, sizeof(buf), 0).status()},
-      {"Pwritev", backing::Pwritev(not_open, &iov, 1, 0).status()},
-      {"Write", backing::Write(not_open, buf, sizeof(buf)).status()},
-      {"Writev", backing::Writev(not_open, &iov, 1).status()},
-      {"Mount", backing::Mount(nullptr, kNoPath, nullptr, 0, nullptr)},
-      {"Umount2", backing::Umount2(kNoPath, 0)},
+      {"Flistxattr",
+       backing::BackingFlistxattr(not_open, buf, sizeof(buf)).status()},
+      {"Fsetxattr", backing::BackingFsetxattr(not_open, "user.x", value, 0)},
+      {"Fremovexattr", backing::BackingFremovexattr(not_open, "user.x")},
+      {"Getxattr",
+       backing::BackingGetxattr(kNoPath, "user.x", buf, sizeof(buf)).status()},
+      {"Listxattr",
+       backing::BackingListxattr(kNoPath, buf, sizeof(buf)).status()},
+      {"Setxattr", backing::BackingSetxattr(kNoPath, "user.x", value, 0)},
+      {"Removexattr", backing::BackingRemovexattr(kNoPath, "user.x")},
+      {"Fchmodat", backing::BackingFchmodat(not_open, "x", 0600, 0)},
+      {"Utimensat", backing::BackingUtimensat(not_open, "x", times, 0)},
+      {"Linkat", backing::BackingLinkat(not_open, "x", not_open, "y", 0)},
+      {"Unlinkat", backing::BackingUnlinkat(not_open, "x", 0)},
+      {"Renameat2", backing::BackingRenameat2(not_open, "x", not_open, "y", 0)},
+      {"Mkdirat", backing::BackingMkdirat(not_open, "x", 0700)},
+      {"Mknodat", backing::BackingMknodat(not_open, "x", S_IFIFO | 0600, 0)},
+      {"Symlinkat", backing::BackingSymlinkat("x", not_open, "y")},
+      {"Fchmod", backing::BackingFchmod(not_open, 0600)},
+      {"Fchownat", backing::BackingFchownat(not_open, "x", 0, 0, 0)},
+      {"Futimens", backing::BackingFutimens(not_open, times)},
+      {"Ftruncate", backing::BackingFtruncate(not_open, 0)},
+      {"Truncate", backing::BackingTruncate(kNoPath, 0)},
+      {"Fsync", backing::BackingFsync(not_open)},
+      {"Fdatasync", backing::BackingFdatasync(not_open)},
+      {"Syncfs", backing::BackingSyncfs(not_open)},
+      {"Fallocate", backing::BackingFallocate(not_open, 0, 0, 1)},
+      {"Pread", backing::BackingPread(not_open, buf, sizeof(buf), 0).status()},
+      {"Preadv", backing::BackingPreadv(not_open, &iov, 1, 0).status()},
+      {"CopyFileRange",
+       backing::BackingCopyFileRange(not_open, 0, not_open, 0, sizeof(buf), 0)
+           .status()},
+      {"Pwrite",
+       backing::BackingPwrite(not_open, buf, sizeof(buf), 0).status()},
+      {"Pwritev", backing::BackingPwritev(not_open, &iov, 1, 0).status()},
+      {"Write", backing::BackingWrite(not_open, buf, sizeof(buf)).status()},
+      {"Writev", backing::BackingWritev(not_open, &iov, 1).status()},
+      {"Mount", backing::BackingMount(nullptr, kNoPath, nullptr, 0, nullptr)},
+      {"Umount2", backing::BackingUmount2(kNoPath, 0)},
   };
 }
 

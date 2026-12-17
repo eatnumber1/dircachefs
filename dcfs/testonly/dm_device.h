@@ -129,7 +129,7 @@ class DmDevice {
       type.copy(io.target.target_type, type.size());
       params.copy(io.params, params.size());
     }
-    RETURN_IF_ERROR(backing::Ioctl(control_, request, &io).status());
+    RETURN_IF_ERROR(backing::BackingIoctl(control_, request, &io).status());
     return io.header;
   }
 

@@ -143,13 +143,14 @@ absl::Status WriteMarkers(int cpu, int count) {
   CPU_SET(cpu, &mask);
   RETURN_IF_ERROR(syscalls::sched_setaffinity(0, mask));
 
-  ASSIGN_OR_RETURN(
-      FileDescriptor fd,
-      backing::Openat(DirFd::Cwd(), TracefsPath("trace_marker"), O_WRONLY, 0));
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   backing::BackingOpenat(
+                       DirFd::Cwd(), TracefsPath("trace_marker"), O_WRONLY, 0));
 
   for (int i = 0; i < count; ++i) {
     std::string marker = absl::StrFormat("flight-cpu%d-%06d\n", cpu, i);
-    RETURN_IF_ERROR(backing::Write(fd, marker.data(), marker.size()).status());
+    RETURN_IF_ERROR(
+        backing::BackingWrite(fd, marker.data(), marker.size()).status());
   }
   return absl::OkStatus();
 }
@@ -165,11 +166,11 @@ absl::StatusOr<CpuDrainResult> DrainCpu(int cpu) {
       TracefsPath(absl::StrCat("per_cpu/cpu", cpu, "/trace_pipe_raw"));
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      backing::Openat(DirFd::Cwd(), path, O_RDONLY | O_NONBLOCK, 0));
+      backing::BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_NONBLOCK, 0));
 
   absl::FixedArray<char> buf(kPageSize);
   while (true) {
-    auto read_res = backing::Read(fd, buf.data(), buf.size());
+    auto read_res = backing::BackingRead(fd, buf.data(), buf.size());
     if (!read_res.ok()) {
       // EWOULDBLOCK is EAGAIN on Linux.
       if (StatusToErrno(read_res.status()) == EAGAIN) break;

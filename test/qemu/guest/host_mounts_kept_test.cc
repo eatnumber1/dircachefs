@@ -44,8 +44,8 @@ constexpr std::string_view kMnt = "/mnt";
 // The mount id of `path` (statx(2), STATX_MNT_ID), or 0 on an error, which
 // the caller's comparison then reports.
 uint64_t MountIdOf(const std::string &path) {
-  absl::StatusOr<struct statx> stx =
-      backing::Statx(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW, STATX_MNT_ID);
+  absl::StatusOr<struct statx> stx = backing::BackingStatx(
+      DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW, STATX_MNT_ID);
   EXPECT_THAT(stx, IsOk()) << path;
   return stx.ok() ? stx->stx_mnt_id : 0;
 }
@@ -72,40 +72,44 @@ TEST(HostMountsKeptTest, ANameTheHostMountsOnIsNeitherRemovedNorMoved) {
       DcfsMount::Start({.source = src,
                         .mountpoint = std::string(kMnt),
                         .cache_db = absl::StrCat(TestTmp(), "/dcfs.db")}));
-  ASSERT_THAT(backing::Fstatat(DirFd::Cwd(), absl::StrCat(kMnt, "/seen")),
-              IsOk());
+  ASSERT_THAT(
+      backing::BackingFstatat(DirFd::Cwd(), absl::StrCat(kMnt, "/seen")),
+      IsOk());
 
   std::vector<std::string> host_mounts;
   absl::Cleanup unmount = [&host_mounts] {
     for (const std::string &path : host_mounts) {
-      EXPECT_THAT(backing::Umount2(path, 0), IsOk()) << path;
+      EXPECT_THAT(backing::BackingUmount2(path, 0), IsOk()) << path;
     }
   };
   for (std::string_view dir : {"seen", "unseen"}) {
     std::string path = absl::StrCat(src, "/", dir);
-    ASSERT_THAT(backing::Mount("tmpfs", path, "tmpfs", 0, nullptr), IsOk());
+    ASSERT_THAT(backing::BackingMount("tmpfs", path, "tmpfs", 0, nullptr),
+                IsOk());
     host_mounts.push_back(path);
   }
   std::string bound = absl::StrCat(src, "/bound");
-  ASSERT_THAT(backing::Mount(absl::StrCat(src, "/other").c_str(), bound,
-                             nullptr, MS_BIND, nullptr),
+  ASSERT_THAT(backing::BackingMount(absl::StrCat(src, "/other").c_str(), bound,
+                                    nullptr, MS_BIND, nullptr),
               IsOk());
   host_mounts.push_back(bound);
   uint64_t source_mount = MountIdOf(src);
 
   for (std::string_view dir : {"seen", "unseen"}) {
     std::string served = absl::StrCat(kMnt, "/", dir);
-    EXPECT_EQ(ErrnoOf(backing::Unlinkat(DirFd::Cwd(), served, AT_REMOVEDIR)),
-              EBUSY)
+    EXPECT_EQ(
+        ErrnoOf(backing::BackingUnlinkat(DirFd::Cwd(), served, AT_REMOVEDIR)),
+        EBUSY)
         << "rmdir " << served;
-    EXPECT_EQ(ErrnoOf(backing::Renameat2(DirFd::Cwd(), served, DirFd::Cwd(),
-                                         absl::StrCat(served, ".moved"), 0)),
-              EBUSY)
+    EXPECT_EQ(
+        ErrnoOf(backing::BackingRenameat2(DirFd::Cwd(), served, DirFd::Cwd(),
+                                          absl::StrCat(served, ".moved"), 0)),
+        EBUSY)
         << "rename " << served;
   }
-  EXPECT_EQ(
-      ErrnoOf(backing::Unlinkat(DirFd::Cwd(), absl::StrCat(kMnt, "/bound"), 0)),
-      EBUSY)
+  EXPECT_EQ(ErrnoOf(backing::BackingUnlinkat(DirFd::Cwd(),
+                                             absl::StrCat(kMnt, "/bound"), 0)),
+            EBUSY)
       << "unlink " << kMnt << "/bound";
 
   for (const std::string &path : host_mounts) {

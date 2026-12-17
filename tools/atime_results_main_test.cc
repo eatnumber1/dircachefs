@@ -46,10 +46,11 @@ constexpr std::string_view kSurveyLog =
     "================================================\n";
 
 absl::Status WriteFile(const std::string &path, std::string_view text) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::Openat(DirFd::Cwd(), path,
-                                   O_CREAT | O_TRUNC | O_WRONLY, kFileMode));
-  return backing::Write(fd, text.data(), text.size()).status();
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      backing::BackingOpenat(DirFd::Cwd(), path, O_CREAT | O_TRUNC | O_WRONLY,
+                             kFileMode));
+  return backing::BackingWrite(fd, text.data(), text.size()).status();
 }
 
 absl::StatusOr<CommandResult> Tool(const std::vector<std::string> &paths) {

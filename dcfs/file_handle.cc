@@ -45,8 +45,8 @@ absl::StatusOr<RawHandle> NameToHandle(DirFd dirfd, std::string_view pathname,
   handle->handle_bytes = MAX_HANDLE_SZ;
 
   int mount_id = 0;
-  RETURN_IF_ERROR(
-      backing::NameToHandleAt(dirfd, pathname, *handle, mount_id, flags));
+  RETURN_IF_ERROR(backing::BackingNameToHandleAt(dirfd, pathname, *handle,
+                                                 mount_id, flags));
 
   RawHandle raw;
   raw.handle_type = handle->handle_type;
@@ -141,7 +141,7 @@ absl::StatusOr<FileDescriptor> FileHandle::Open(const MountFds &mounts,
   // f_handle is a zero-length array: the copy runs into the buffer past it.
   absl::c_copy(bytes, static_cast<uint8_t *>(handle->f_handle));
 
-  return backing::OpenByHandleAt(*mount_fd, *handle, flags);
+  return backing::BackingOpenByHandleAt(*mount_fd, *handle, flags);
 }
 
 }  // namespace dcfs

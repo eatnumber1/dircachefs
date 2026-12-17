@@ -23,10 +23,10 @@ libc and manpage name in lower case: `read`, `write`, `openat`,
 `fstatat`, `setxattr`, ... The thin layer over libc is those members.
 Each `RealSyscalls` member makes one libc call (`RealSyscalls::read`
 calls `::read`), with a typed signature, and nothing else. The
-door-guarded `backing::Read`, `backing::Openat` and the rest (step
-25.57) sit above the seam, are not thin, and so are ordinary CamelCase
-functions in `backing::`. The lower-case names again mark exactly the
-thin kernel boundary.
+door-guarded `backing::BackingRead`, `backing::BackingOpenat` and the
+rest (step 25.57) sit above the seam, are not thin, and so are ordinary
+CamelCase functions in `backing::`. The lower-case names again mark
+exactly the thin kernel boundary.
 - Enforcing the exception (step 25.58): clang-tidy's
   `readability-identifier-naming` cannot scope a lower-case exception to
   a namespace or class (`FunctionIgnoredRegexp` is global), so it checks
@@ -71,7 +71,7 @@ thin kernel boundary.
   templates."). Whether the front ends sit on `Syscalls` or are free
   templates taking a `Syscalls &` is settled by step 25.41.
 - The layering is `backing::ReadFile(ctx, ...)`, then
-  `backing::Read(ctx, ...)` (the door check), then
+  `backing::BackingRead(ctx, ...)` (the door check), then
   `ctx.syscalls().read(...)` (the seam), then `RealSyscalls::read`, then
   `::read`. The `Syscalls` interface is the only seam. `Context` carries
   it; daemon and backing code reach the kernel only through

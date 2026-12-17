@@ -156,13 +156,13 @@ absl::Status Mount(SyncFilesystem filesystem) {
       break;
   }
   std::string device(kDevice);
-  return backing::Mount(device.c_str(), kMount, type.c_str(), 0,
-                        options.c_str());
+  return backing::BackingMount(device.c_str(), kMount, type.c_str(), 0,
+                               options.c_str());
 }
 
 absl::Status Create(const FileDescriptor &directory, std::string_view name) {
-  return backing::Openat(DirFd(directory), name, O_CREAT | O_EXCL | O_RDWR,
-                         kFileMode)
+  return backing::BackingOpenat(DirFd(directory), name,
+                                O_CREAT | O_EXCL | O_RDWR, kFileMode)
       .status();
 }
 
@@ -175,30 +175,32 @@ struct Workload {
 absl::StatusOr<Workload> Baseline(const SyncCase &spec) {
   Workload work;
   ASSIGN_OR_RETURN(work.root,
-                   backing::Openat(DirFd::Cwd(), kMount, O_DIRECTORY));
-  ASSIGN_OR_RETURN(work.client, backing::Openat(DirFd(work.root), "client",
-                                                O_CREAT | O_RDWR, kFileMode));
+                   backing::BackingOpenat(DirFd::Cwd(), kMount, O_DIRECTORY));
+  ASSIGN_OR_RETURN(work.client,
+                   backing::BackingOpenat(DirFd(work.root), "client",
+                                          O_CREAT | O_RDWR, kFileMode));
   std::string data(kClientPages * kPageBytes, 'a');
-  ASSIGN_OR_RETURN(size_t written,
-                   backing::Pwrite(work.client, data.data(), data.size(), 0));
+  ASSIGN_OR_RETURN(
+      size_t written,
+      backing::BackingPwrite(work.client, data.data(), data.size(), 0));
   if (written != data.size()) {
     return InternalErrorBuilder() << "short baseline write";
   }
   for (int i = 0; i < spec.directories; ++i) {
     std::string name = absl::StrCat("dir-", i);
-    RETURN_IF_ERROR(backing::Mkdirat(DirFd(work.root), name, kDirMode));
-    ASSIGN_OR_RETURN(auto directory,
-                     backing::Openat(DirFd(work.root), name, O_DIRECTORY));
+    RETURN_IF_ERROR(backing::BackingMkdirat(DirFd(work.root), name, kDirMode));
+    ASSIGN_OR_RETURN(auto directory, backing::BackingOpenat(DirFd(work.root),
+                                                            name, O_DIRECTORY));
     work.directories.push_back(std::move(directory));
   }
   if (spec.unlink_rename) {
     const auto &first = work.directories.front();
     RETURN_IF_ERROR(Create(first, "unlink"));
-    RETURN_IF_ERROR(
-        backing::Linkat(DirFd(first), "unlink", DirFd(first), "kept", 0));
+    RETURN_IF_ERROR(backing::BackingLinkat(DirFd(first), "unlink", DirFd(first),
+                                           "kept", 0));
     RETURN_IF_ERROR(Create(first, "rename"));
   }
-  RETURN_IF_ERROR(backing::Syncfs(work.root));
+  RETURN_IF_ERROR(backing::BackingSyncfs(work.root));
   return work;
 }
 
@@ -208,13 +210,14 @@ absl::Status Dirty(const SyncCase &spec, const Workload &work) {
   }
   if (spec.unlink_rename) {
     const auto &first = work.directories.front();
-    RETURN_IF_ERROR(backing::Unlinkat(DirFd(first), "unlink", 0));
-    RETURN_IF_ERROR(
-        backing::Renameat2(DirFd(first), "rename", DirFd(first), "renamed", 0));
+    RETURN_IF_ERROR(backing::BackingUnlinkat(DirFd(first), "unlink", 0));
+    RETURN_IF_ERROR(backing::BackingRenameat2(DirFd(first), "rename",
+                                              DirFd(first), "renamed", 0));
   }
   std::string data(kClientPages * kPageBytes, 'b');
-  ASSIGN_OR_RETURN(size_t written,
-                   backing::Pwrite(work.client, data.data(), data.size(), 0));
+  ASSIGN_OR_RETURN(
+      size_t written,
+      backing::BackingPwrite(work.client, data.data(), data.size(), 0));
   if (written != data.size()) {
     return InternalErrorBuilder() << "short dirty write";
   }
@@ -228,10 +231,11 @@ absl::Status Dirty(const SyncCase &spec, const Workload &work) {
 // appends the same way.
 absl::Status AppendProbe(std::string_view command) {
   ASSIGN_OR_RETURN(
-      auto fd,
-      backing::Openat(DirFd::Cwd(), absl::StrCat(kTracing, "/kprobe_events"),
-                      O_WRONLY | O_APPEND, kFileMode));
-  RETURN_IF_ERROR(backing::Write(fd, command.data(), command.size()).status())
+      auto fd, backing::BackingOpenat(DirFd::Cwd(),
+                                      absl::StrCat(kTracing, "/kprobe_events"),
+                                      O_WRONLY | O_APPEND, kFileMode));
+  RETURN_IF_ERROR(
+      backing::BackingWrite(fd, command.data(), command.size()).status())
       << " to kprobe_events: " << command;
   return absl::OkStatus();
 }
@@ -394,14 +398,16 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
   RETURN_IF_ERROR(RaiseDescriptorLimit(spec.directories));
   RETURN_IF_ERROR(Format(spec.filesystem));
   RETURN_IF_ERROR(Mount(spec.filesystem));
-  absl::Cleanup unmount = [] { backing::Umount2(kMount, 0).IgnoreError(); };
+  absl::Cleanup unmount = [] {
+    backing::BackingUmount2(kMount, 0).IgnoreError();
+  };
   ASSIGN_OR_RETURN(auto work, Baseline(spec));
   ASSIGN_OR_RETURN(auto dev_stat, syscalls::stat(kDevice));
   unsigned disk_major = major(dev_stat.st_rdev);
   unsigned disk_minor = minor(dev_stat.st_rdev);
   ASSIGN_OR_RETURN(std::string bdi,
                    BdiName(spec.filesystem, disk_major, disk_minor));
-  ASSIGN_OR_RETURN(auto fs, backing::Fstatfs(work.root));
+  ASSIGN_OR_RETURN(auto fs, backing::BackingFstatfs(work.root));
   ASSIGN_OR_RETURN(auto kernel, syscalls::uname());
   bool root_fsync = !SyncfsFailsOnStoppedSource(kernel.release, fs.f_type);
   Tracefs tracefs(kInstance);
@@ -421,12 +427,12 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
   ASSIGN_OR_RETURN(auto start, syscalls::clock_gettime(CLOCK_MONOTONIC));
   if (spec.arm == SyncArm::kSyncfs) {
     // dcfs/backing.cc:SyncBacking and SyncfsMadeDurable, without cache work.
-    RETURN_IF_ERROR(backing::Syncfs(work.root));
-    ASSIGN_OR_RETURN(auto vfs, backing::Fstatvfs(work.root));
+    RETURN_IF_ERROR(backing::BackingSyncfs(work.root));
+    ASSIGN_OR_RETURN(auto vfs, backing::BackingFstatvfs(work.root));
     if ((vfs.f_flag & ST_RDONLY) != 0) {
       return FailedPreconditionErrorBuilder() << "backing went read-only";
     }
-    if (root_fsync) RETURN_IF_ERROR(backing::Fsync(work.root));
+    if (root_fsync) RETURN_IF_ERROR(backing::BackingFsync(work.root));
   } else if (spec.arm == SyncArm::kCommit) {
     // BTRFS_IOC_START_SYNC attaches the running transaction and commits it
     // asynchronously (fs/btrfs/ioctl.c:3090, btrfs_ioctl_start_sync;
@@ -439,14 +445,16 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
     // sync_point_counts.cc:CheckBtrfs.
     uint64_t transid = 0;
     RETURN_IF_ERROR(
-        backing::Ioctl(work.root, BTRFS_IOC_START_SYNC, &transid).status())
+        backing::BackingIoctl(work.root, BTRFS_IOC_START_SYNC, &transid)
+            .status())
         << "while starting btrfs sync";
     RETURN_IF_ERROR(
-        backing::Ioctl(work.root, BTRFS_IOC_WAIT_SYNC, &transid).status())
+        backing::BackingIoctl(work.root, BTRFS_IOC_WAIT_SYNC, &transid)
+            .status())
         << "while waiting for btrfs transid " << transid;
   } else {
     for (size_t i = 0; i < work.directories.size(); ++i) {
-      RETURN_IF_ERROR(backing::Fsync(work.directories[i]));
+      RETURN_IF_ERROR(backing::BackingFsync(work.directories[i]));
       if (i == 0) {
         RETURN_IF_ERROR(Write(tracefs.Path("trace_marker"), "first_done"));
       }
@@ -512,8 +520,8 @@ absl::Status SetUpGuest() {
   RETURN_IF_ERROR(
       RunCommand({"/bin/sh", "-c",
                   "cd / && gzip -dc /test/data/fstools_cpio | cpio -id"}));
-  RETURN_IF_ERROR(backing::Umount2("/tmp/test_tmpdir", 0));
-  RETURN_IF_ERROR(backing::Mkdirat(DirFd::Cwd(), kMount, kDirMode));
+  RETURN_IF_ERROR(backing::BackingUmount2("/tmp/test_tmpdir", 0));
+  RETURN_IF_ERROR(backing::BackingMkdirat(DirFd::Cwd(), kMount, kDirMode));
   ASSIGN_OR_RETURN(auto cache,
                    ReadFileToString("/sys/block/vdb/queue/write_cache"));
   if (cache != "write back\n") {

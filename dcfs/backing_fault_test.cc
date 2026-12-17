@@ -193,7 +193,7 @@ ssize_t __wrap_getxattr(const char *path, const char *name, void *value,
             "__dcfs_wrapper_calls_"
             "getxattr"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    EXPECT_THAT(dcfs::backing::Setxattr(
+    EXPECT_THAT(dcfs::backing::BackingSetxattr(
                     path, name,
                     std::span<const uint8_t>(
                         reinterpret_cast<const uint8_t *>(st.grow_value.data()),
@@ -220,7 +220,7 @@ ssize_t __wrap_listxattr(const char *path, char *list, size_t size) {
     calls.Fired();
     const std::string value = "v";
     EXPECT_THAT(
-        dcfs::backing::Setxattr(
+        dcfs::backing::BackingSetxattr(
             path, st.grow_new_name,
             std::span<const uint8_t>(
                 reinterpret_cast<const uint8_t *>(value.data()), value.size()),
@@ -372,10 +372,12 @@ class BackingFaultTest : public ::testing::Test {
   void SetUp() override {
     const char *tmpdir = std::getenv("TEST_TMPDIR");
     ASSERT_NE(tmpdir, nullptr);
-    ASSERT_OK_AND_ASSIGN(tmpdir_fd_, backing::Openat(DirFd::Cwd(), tmpdir,
-                                                     O_PATH | O_DIRECTORY));
-    ASSERT_OK_AND_ASSIGN(file_fd_, backing::Openat(tmpdir_fd_, "test_file",
-                                                   O_CREAT | O_RDWR, 0600));
+    ASSERT_OK_AND_ASSIGN(
+        tmpdir_fd_,
+        backing::BackingOpenat(DirFd::Cwd(), tmpdir, O_PATH | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(file_fd_,
+                         backing::BackingOpenat(tmpdir_fd_, "test_file",
+                                                O_CREAT | O_RDWR, 0600));
   }
 
   void TearDown() override { GetFaultState() = FaultState(); }
@@ -383,7 +385,7 @@ class BackingFaultTest : public ::testing::Test {
   std::string ProcPath() const { return ProcFdPath(file_fd_); }
 
   absl::Status SetXattr(std::string_view name, std::string_view value) {
-    return backing::Fsetxattr(
+    return backing::BackingFsetxattr(
         file_fd_, name,
         std::span<const uint8_t>(
             reinterpret_cast<const uint8_t *>(value.data()), value.size()),
@@ -411,11 +413,11 @@ TEST_F(BackingFaultTest, AValueThatGrewAfterItsSizingIsErangeOnce) {
   st.getxattr_name = "user.dcfs_native";
   st.grow_value = grown_value;
   absl::StatusOr<size_t> size =
-      backing::Getxattr(ProcPath(), "user.dcfs_native", nullptr, 0);
+      backing::BackingGetxattr(ProcPath(), "user.dcfs_native", nullptr, 0);
   ASSERT_THAT(size, IsOkAndHolds(1u));
   char buf[1];
   absl::StatusOr<size_t> read =
-      backing::Getxattr(ProcPath(), "user.dcfs_native", buf, *size);
+      backing::BackingGetxattr(ProcPath(), "user.dcfs_native", buf, *size);
   EXPECT_EQ(StatusToErrno(read.status()), ERANGE) << read.status();
 
   st = FaultState();
@@ -438,11 +440,12 @@ TEST_F(BackingFaultTest, AListThatGrewAfterItsSizingIsErangeOnce) {
   FaultState &st = GetFaultState();
   st.listxattr_path = ProcPath();
   st.grow_new_name = "user.dcfs_list_b";
-  absl::StatusOr<size_t> size = backing::Listxattr(ProcPath(), nullptr, 0);
+  absl::StatusOr<size_t> size =
+      backing::BackingListxattr(ProcPath(), nullptr, 0);
   ASSERT_THAT(size, IsOk());
   absl::FixedArray<char> buf(*size);
   absl::StatusOr<size_t> read =
-      backing::Listxattr(ProcPath(), buf.data(), buf.size());
+      backing::BackingListxattr(ProcPath(), buf.data(), buf.size());
   EXPECT_EQ(StatusToErrno(read.status()), ERANGE) << read.status();
 
   st = FaultState();
@@ -473,10 +476,10 @@ TEST_F(BackingFaultTest, ASymlinkTargetLongerThanTheOldCapIsReadWhole) {
   for (size_t i = 0; i < 20000; ++i) {
     target += static_cast<char>('a' + (i % 26));
   }
-  ASSERT_THAT(backing::Symlinkat("x", tmpdir_fd_, "long_link"), IsOk());
+  ASSERT_THAT(backing::BackingSymlinkat("x", tmpdir_fd_, "long_link"), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor link,
-      backing::Openat(tmpdir_fd_, "long_link", O_PATH | O_NOFOLLOW));
+      backing::BackingOpenat(tmpdir_fd_, "long_link", O_PATH | O_NOFOLLOW));
   FaultState &st = GetFaultState();
   st.fake_link_fd = DescriptorNumber(link);
   st.fake_target = target;
@@ -489,10 +492,11 @@ TEST_F(BackingFaultTest, ASymlinkTargetLongerThanTheOldCapIsReadWhole) {
 // means the target is not the one that size described: ERANGE, as for an
 // xattr that grew between the size query and the read.
 TEST_F(BackingFaultTest, ASymlinkTargetThatFillsTheBufferIsReportedChanged) {
-  ASSERT_THAT(backing::Symlinkat("abc", tmpdir_fd_, "full_link"), IsOk());
+  ASSERT_THAT(backing::BackingSymlinkat("abc", tmpdir_fd_, "full_link"),
+              IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor link,
-      backing::Openat(tmpdir_fd_, "full_link", O_PATH | O_NOFOLLOW));
+      backing::BackingOpenat(tmpdir_fd_, "full_link", O_PATH | O_NOFOLLOW));
   FaultState &st = GetFaultState();
   st.fake_link_fd = DescriptorNumber(link);
   st.fake_target = "abcdefgh";
@@ -504,10 +508,10 @@ TEST_F(BackingFaultTest, ASymlinkTargetThatFillsTheBufferIsReportedChanged) {
 // A link that reports size 0 is read into a PATH_MAX buffer; a target that
 // fills it is reported as not fitting, not as longer than "0 bytes".
 TEST_F(BackingFaultTest, ASizeZeroLinkThatFillsTheBufferSaysItDoesNotFit) {
-  ASSERT_THAT(backing::Symlinkat("x", tmpdir_fd_, "zero_link"), IsOk());
+  ASSERT_THAT(backing::BackingSymlinkat("x", tmpdir_fd_, "zero_link"), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor link,
-      backing::Openat(tmpdir_fd_, "zero_link", O_PATH | O_NOFOLLOW));
+      backing::BackingOpenat(tmpdir_fd_, "zero_link", O_PATH | O_NOFOLLOW));
   FaultState &st = GetFaultState();
   st.fake_link_fd = DescriptorNumber(link);
   st.fake_target = std::string(PATH_MAX, 'a');
@@ -532,7 +536,7 @@ TEST_F(BackingFaultTest, AFallocateFailsWhereCapgetFails) {
                            file_fd_, 0, 0, 4096);
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(fallocated), EACCES) << fallocated;
-  ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(file_fd_));
+  ASSERT_OK_AND_ASSIGN(struct stat st, backing::BackingFstat(file_fd_));
   EXPECT_EQ(st.st_size, 0);
 }
 
@@ -595,8 +599,9 @@ constexpr mode_t kReadWriteForAll =
 // a chown by root without CAP_FSETID clears setgid from it
 // (fs/attr.c:setattr_should_drop_sgid (Linux v7.3-rc7)).
 absl::Status MakeSetgidOutsideRootsGroups(const FileDescriptor &fd) {
-  RETURN_IF_ERROR(backing::Fchownat(fd, "", 0, kOtherGroup, AT_EMPTY_PATH));
-  return backing::Fchmod(fd, S_ISGID | kReadWriteForAll);
+  RETURN_IF_ERROR(
+      backing::BackingFchownat(fd, "", 0, kOtherGroup, AT_EMPTY_PATH));
+  return backing::BackingFchmod(fd, S_ISGID | kReadWriteForAll);
 }
 
 // Root without CAP_FSETID chowns with the capability out of the effective
@@ -610,7 +615,7 @@ TEST_F(BackingFaultTest, ARootChownWithoutCapFsetidFailsWhereCapgetFails) {
                          file_fd_, /*attr=*/{}, /*to_set=*/0);
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(chowned), EACCES) << chowned;
-  ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(file_fd_));
+  ASSERT_OK_AND_ASSIGN(struct stat st, backing::BackingFstat(file_fd_));
   EXPECT_EQ(st.st_mode & ALLPERMS, S_ISGID | kReadWriteForAll);
   EXPECT_THAT(BackingDoor(), IsOk());
 }
@@ -639,7 +644,7 @@ TEST_F(BackingFaultTest, ARootChownThatCannotRaiseCapFsetidAgainPoisons) {
   // 0: exited with status 0, every check passed (the child reports any
   // other).
   EXPECT_EQ(wait_status, 0);
-  ASSERT_OK_AND_ASSIGN(struct stat st, backing::Fstat(file_fd_));
+  ASSERT_OK_AND_ASSIGN(struct stat st, backing::BackingFstat(file_fd_));
   EXPECT_EQ(st.st_mode & ALLPERMS, kReadWriteForAll);
   EXPECT_THAT(BackingDoor(), IsOk());
 }
@@ -806,13 +811,13 @@ TEST_F(BackingFaultTest,
   vfs_cap_data capability{};
   capability.magic_etc = VFS_CAP_REVISION_2;
   capability.data[0].permitted = 1U << CAP_NET_RAW;
-  ASSERT_THAT(
-      backing::Fsetxattr(file_fd_, "security.capability",
-                         std::span<const uint8_t>(
-                             reinterpret_cast<const uint8_t *>(&capability),
-                             sizeof(capability)),
-                         0),
-      IsOk());
+  ASSERT_THAT(backing::BackingFsetxattr(
+                  file_fd_, "security.capability",
+                  std::span<const uint8_t>(
+                      reinterpret_cast<const uint8_t *>(&capability),
+                      sizeof(capability)),
+                  0),
+              IsOk());
   EXPECT_THAT(backing::RemoveXattrFd(Credentials{.uid = kNonRootCaller,
                                                  .gid = kNonRootCaller,
                                                  .groups = {}},
@@ -821,10 +826,11 @@ TEST_F(BackingFaultTest,
   EXPECT_FALSE(GetFaultState().capset_effective.empty());
   EXPECT_TRUE(GetFaultState().capset_effective.front().Has(CAP_SETFCAP));
   char buf[sizeof(capability)];
-  EXPECT_EQ(StatusToErrno(backing::Getxattr(ProcPath(), "security.capability",
-                                            buf, sizeof(buf))
-                              .status()),
-            ENODATA);
+  EXPECT_EQ(
+      StatusToErrno(backing::BackingGetxattr(ProcPath(), "security.capability",
+                                             buf, sizeof(buf))
+                        .status()),
+      ENODATA);
 }
 
 // Where the capabilities taken out cannot be put back after the call (the
@@ -879,7 +885,7 @@ class BackingBtimeFaultTest : public BackingFaultTest {
     // FileHandle::Open opens handles through (dcfs/file_handle.cc).
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor owned,
-        backing::Openat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+        backing::BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
     ASSERT_OK_AND_ASSIGN(RootIdentity root, backing::ProbeRoot(ctx_, owned));
     ASSERT_THAT(Migrate(db_, root), IsOk());
     ASSERT_THAT(backing::InitRoot(ctx_, std::move(owned)), IsOk());
@@ -900,10 +906,11 @@ class BackingBtimeFaultTest : public BackingFaultTest {
   }
 
   void WriteFile(std::string_view rel, std::string_view contents) {
-    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         backing::Openat(DirFd::Cwd(), Path(rel),
-                                         O_WRONLY | O_CREAT | O_TRUNC, 0644));
-    ASSERT_THAT(backing::Write(fd, contents.data(), contents.size()),
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor fd,
+        backing::BackingOpenat(DirFd::Cwd(), Path(rel),
+                               O_WRONLY | O_CREAT | O_TRUNC, 0644));
+    ASSERT_THAT(backing::BackingWrite(fd, contents.data(), contents.size()),
                 IsOkAndHolds(contents.size()));
   }
 
@@ -1080,8 +1087,8 @@ TEST_F(BackingBtimeFaultTest, IdentityResolvedTellsAnEpochZeroRowFromAnother) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   path_ = absl::StrCat(TmpDir(), "/ident_trace");
   ASSERT_OK_AND_ASSIGN(
-      fd_,
-      backing::Openat(DirFd::Cwd(), path_, O_WRONLY | O_CREAT | O_TRUNC, 0600));
+      fd_, backing::BackingOpenat(DirFd::Cwd(), path_,
+                                  O_WRONLY | O_CREAT | O_TRUNC, 0600));
   recorder_ = std::make_unique<TraceRecorder>(
       fd_, "test", /*files=*/false, /*lifetimes=*/false, /*identities=*/true);
   ctx_.events = recorder_.get();

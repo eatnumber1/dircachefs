@@ -86,8 +86,8 @@ int Fail(const absl::Status &status) {
 int Open(const char *path, int flags, int mode) {
   std::optional<std::string_view> name = NameInDir(path);
   if (!name.has_value()) return Own<OpenCall>(g_held->open)(path, flags, mode);
-  absl::StatusOr<FileDescriptor> fd =
-      backing::Openat(g_held->dir, *name, flags, static_cast<mode_t>(mode));
+  absl::StatusOr<FileDescriptor> fd = backing::BackingOpenat(
+      g_held->dir, *name, flags, static_cast<mode_t>(mode));
   if (!fd.ok()) return Fail(fd.status());
   // SQLite owns and closes it (its "close" call).
   return FdAccess::Release(*std::move(fd));
@@ -97,7 +97,8 @@ int StatAt(const char *path, struct stat *buf, int flags,
            sqlite3_syscall_ptr own) {
   std::optional<std::string_view> name = NameInDir(path);
   if (!name.has_value()) return Own<StatCall>(own)(path, buf);
-  absl::StatusOr<struct stat> st = backing::Fstatat(g_held->dir, *name, flags);
+  absl::StatusOr<struct stat> st =
+      backing::BackingFstatat(g_held->dir, *name, flags);
   if (!st.ok()) return Fail(st.status());
   *buf = *st;
   return 0;
@@ -120,7 +121,7 @@ int Lstat(const char *path, struct stat *buf) {
 int Access(const char *path, int mode) {
   std::optional<std::string_view> name = NameInDir(path);
   if (!name.has_value()) return Own<AccessCall>(g_held->access)(path, mode);
-  absl::StatusOr<struct stat> st = backing::Fstatat(g_held->dir, *name);
+  absl::StatusOr<struct stat> st = backing::BackingFstatat(g_held->dir, *name);
   if (!st.ok()) return Fail(st.status());
   return 0;
 }
@@ -128,7 +129,7 @@ int Access(const char *path, int mode) {
 int Unlink(const char *path) {
   std::optional<std::string_view> name = NameInDir(path);
   if (!name.has_value()) return Own<UnlinkCall>(g_held->unlink)(path);
-  absl::Status removed = backing::Unlinkat(g_held->dir, *name, 0);
+  absl::Status removed = backing::BackingUnlinkat(g_held->dir, *name, 0);
   if (!removed.ok()) return Fail(removed);
   return 0;
 }
@@ -145,7 +146,7 @@ int OpenDirectory(const char *path, int *fd) {
     return Own<OpenDirectoryCall>(g_held->open_directory)(path, fd);
   }
   absl::StatusOr<FileDescriptor> opened =
-      backing::Openat(g_held->dir, ".", O_RDONLY | O_DIRECTORY);
+      backing::BackingOpenat(g_held->dir, ".", O_RDONLY | O_DIRECTORY);
   if (!opened.ok()) {
     *fd = -1;
     errno = StatusToErrno(opened.status());

@@ -5,7 +5,7 @@
 # (dcfs::backing today, flat dcfs once it goes; a nested one such as
 # dcfs::other too), defined in dcfs/backing_syscalls.{h,cc} (or this rule's
 # fixtures), CamelCase, each the door and then the thin dcfs::syscalls call
-# of the same name: the file says which functions are doors, not the
+# of its name less the Backing prefix: the file says which functions are doors, not the
 # namespace's name. Linkage does not matter: a `static` function of a named
 # namespace there is a door too (a helper written so is a false finding:
 # put helpers in an anonymous namespace). No door: a function of an

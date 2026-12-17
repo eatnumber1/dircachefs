@@ -139,14 +139,14 @@ TEST(ConnectionTest, CheckpointTruncatesWal) {
 
   std::string wal_path = absl::StrCat(path, "-wal");
   ASSERT_OK_AND_ASSIGN(struct stat before_stat,
-                       backing::Fstatat(DirFd::Cwd(), wal_path));
+                       backing::BackingFstatat(DirFd::Cwd(), wal_path));
   EXPECT_GT(before_stat.st_size, 0)
       << "expected a nonempty -wal file before checkpointing";
 
   ASSERT_THAT(conn.Checkpoint(), IsOk());
 
   ASSERT_OK_AND_ASSIGN(struct stat after_stat,
-                       backing::Fstatat(DirFd::Cwd(), wal_path));
+                       backing::BackingFstatat(DirFd::Cwd(), wal_path));
   EXPECT_EQ(after_stat.st_size, 0);
 
   // The data committed before the checkpoint must still be there.

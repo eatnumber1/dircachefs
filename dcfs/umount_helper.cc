@@ -70,13 +70,14 @@ constexpr std::string_view kInLockDir = ".";
 // The whole text of `name` under `dir` (a procfs file), read to its end.
 absl::StatusOr<std::string> ReadFileAt(const FileDescriptor &dir,
                                        std::string_view name) {
-  ASSIGN_OR_RETURN(FileDescriptor fd, backing::Openat(dir, name, O_RDONLY));
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   backing::BackingOpenat(dir, name, O_RDONLY));
   std::string contents;
   // Any size reads the file to its end; procfs makes it as it is read.
   constexpr size_t kChunk = 65536;
   char buf[kChunk];
   while (true) {
-    ASSIGN_OR_RETURN(size_t n, backing::Read(fd, buf, sizeof(buf)));
+    ASSIGN_OR_RETURN(size_t n, backing::BackingRead(fd, buf, sizeof(buf)));
     if (n == 0) return contents;
     contents.append(buf, n);
   }
@@ -87,8 +88,8 @@ absl::StatusOr<std::string> ReadFileAt(const FileDescriptor &dir,
 absl::StatusOr<bool> NameStillNames(const FileDescriptor &fd,
                                     const FileDescriptor &dir,
                                     std::string_view name) {
-  ASSIGN_OR_RETURN(struct stat held, backing::Fstat(fd));
-  absl::StatusOr<struct stat> named = backing::Fstatat(dir, name);
+  ASSIGN_OR_RETURN(struct stat held, backing::BackingFstat(fd));
+  absl::StatusOr<struct stat> named = backing::BackingFstatat(dir, name);
   if (named.ok()) return SameFile(held, *named);
   if (StatusToErrno(named.status()) == ENOENT) return false;
   return absl::StatusBuilder(named.status()) << name;
@@ -97,7 +98,7 @@ absl::StatusOr<bool> NameStillNames(const FileDescriptor &fd,
 // Removes one of the daemon's files in the lock directory. One that someone
 // else removed already is no failure; any other failure is a warning.
 void RemoveDaemonFile(const FileDescriptor &dir, std::string_view name) {
-  if (absl::Status removed = backing::Unlinkat(dir, name, 0);
+  if (absl::Status removed = backing::BackingUnlinkat(dir, name, 0);
       !removed.ok() && StatusToErrno(removed) != ENOENT) {
     LOG(WARNING) << removed;
   }
@@ -139,15 +140,15 @@ absl::Status PutLockFileInPlace(const DaemonLock &lock,
   bool announced = false;
   while (true) {
     absl::StatusOr<FileDescriptor> old =
-        backing::Openat(lock.dir, lock.lock_name, O_RDWR);
+        backing::BackingOpenat(lock.dir, lock.lock_name, O_RDWR);
     if (!old.ok()) {
       if (StatusToErrno(old.status()) != ENOENT) {
         return absl::StatusBuilder(old.status())
                << "opening " << lock.lock_name;
       }
       absl::Status renamed =
-          backing::Renameat2(lock.dir, pending.lock_name, lock.dir,
-                             lock.lock_name, RENAME_NOREPLACE);
+          backing::BackingRenameat2(lock.dir, pending.lock_name, lock.dir,
+                                    lock.lock_name, RENAME_NOREPLACE);
       // EEXIST: another start of the device number put its own there since
       // the open; its lock is the one to take.
       if (StatusToErrno(renamed) == EEXIST) continue;
@@ -163,8 +164,8 @@ absl::Status PutLockFileInPlace(const DaemonLock &lock,
     if (!current) continue;
     // Over the file whose lock this process holds; `old` closes after, so
     // its lock goes only once this daemon's own is at the name.
-    return absl::StatusBuilder(backing::Renameat2(lock.dir, pending.lock_name,
-                                                  lock.dir, lock.lock_name, 0))
+    return absl::StatusBuilder(backing::BackingRenameat2(
+               lock.dir, pending.lock_name, lock.dir, lock.lock_name, 0))
            << "putting the lock file in place as " << lock.lock_name;
   }
 }
@@ -340,7 +341,7 @@ absl::StatusOr<FileDescriptor> OpenDaemonLockDir(std::string_view dir) {
   if (!made.ok() && StatusToErrno(made) != EEXIST) {
     return absl::StatusBuilder(made) << "creating " << dir;
   }
-  return backing::Openat(DirFd::Cwd(), dir, O_PATH | O_DIRECTORY);
+  return backing::BackingOpenat(DirFd::Cwd(), dir, O_PATH | O_DIRECTORY);
 }
 
 absl::StatusOr<std::string> ReadMountinfoAt(const FileDescriptor &proc) {
@@ -364,7 +365,7 @@ absl::StatusOr<PendingDaemonFiles> PrepareDaemonFiles(FileDescriptor dir) {
                       absl::Uniform<uint64_t>(bits));
   ASSIGN_OR_RETURN(
       FileDescriptor lock,
-      backing::Openat(dir, lock_name, O_RDWR | O_CREAT | O_EXCL, 0600),
+      backing::BackingOpenat(dir, lock_name, O_RDWR | O_CREAT | O_EXCL, 0600),
       _ << "making the lock file " << kDaemonLockDir << "/" << lock_name);
   // From here its destructor removes the file on any failure.
   PendingDaemonFiles pending;

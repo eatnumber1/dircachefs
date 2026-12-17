@@ -33,19 +33,19 @@ namespace dcfs {
 inline constexpr std::string_view kFlightPort = "/dev/hvc0";
 
 inline absl::StatusOr<FileDescriptor> OpenFlightPort() {
-  ASSIGN_OR_RETURN(
-      FileDescriptor port,
-      backing::Openat(DirFd::Cwd(), kFlightPort, O_WRONLY | O_NOCTTY, 0));
+  ASSIGN_OR_RETURN(FileDescriptor port,
+                   backing::BackingOpenat(DirFd::Cwd(), kFlightPort,
+                                          O_WRONLY | O_NOCTTY, 0));
   struct termios tio = {};
-  RETURN_IF_ERROR(backing::Ioctl(port, TCGETS, &tio).status());
+  RETURN_IF_ERROR(backing::BackingIoctl(port, TCGETS, &tio).status());
   cfmakeraw(&tio);
-  RETURN_IF_ERROR(backing::Ioctl(port, TCSETS, &tio).status());
+  RETURN_IF_ERROR(backing::BackingIoctl(port, TCSETS, &tio).status());
   return port;
 }
 
 // Waits until the port's output has drained (tcdrain(3), TCSBRK with 1).
 inline absl::Status DrainFlightPort(const FileDescriptor &port) {
-  return backing::Ioctl(port, TCSBRK, 1).status();
+  return backing::BackingIoctl(port, TCSBRK, 1).status();
 }
 
 // Sends the whole pattern through `port`, then waits for the output to drain.
@@ -53,8 +53,9 @@ inline absl::Status SendPatternAndDrain(const FileDescriptor &port) {
   std::string pattern = FlightPattern(kFlightPatternBytes);
   size_t done = 0;
   while (done < pattern.size()) {
-    ASSIGN_OR_RETURN(size_t written, backing::Write(port, pattern.data() + done,
-                                                    pattern.size() - done));
+    ASSIGN_OR_RETURN(size_t written,
+                     backing::BackingWrite(port, pattern.data() + done,
+                                           pattern.size() - done));
     done += written;
   }
   return DrainFlightPort(port);

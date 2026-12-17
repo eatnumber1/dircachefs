@@ -115,7 +115,7 @@ std::optional<std::string> ReadTrailers(const CommitMessage &message,
   absl::StatusOr<FileDescriptor> file = syscalls::mkstemp(pattern);
   std::string text = absl::StrCat(message.subject, "\n", message.body, "\n");
   absl::StatusOr<size_t> written =
-      file.ok() ? backing::Write(*file, text.data(), text.size())
+      file.ok() ? backing::BackingWrite(*file, text.data(), text.size())
                 : absl::StatusOr<size_t>(file.status());
   absl::StatusOr<CommandResult> run =
       written.ok() && *written == text.size()

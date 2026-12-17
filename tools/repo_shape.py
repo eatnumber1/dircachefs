@@ -3208,7 +3208,7 @@ def path_call_sites(display, text, wrappers):
     that resolves a path from the current directory or from /: a
     path-only wrapper always, an *at wrapper when FROM_CWD_OR_ROOT_RE
     matches its arguments. `call` is the call as written (syscalls::open,
-    backing::Openat, or the bare name in a header or in a source that
+    backing::BackingOpenat, or the bare name in a header or in a source that
     includes dcfs/backing_syscalls.h, BACKING_WRAPPERS_INCLUDE_RE);
     `function` is its function's name (function_spans), or "(file
     scope)"."""

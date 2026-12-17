@@ -105,7 +105,7 @@ absl::StatusOr<std::array<uint8_t, BTRFS_UUID_SIZE>> UuidOf(
     const FileDescriptor &fd, bool parent) {
   struct btrfs_ioctl_get_subvol_info_args info = {};
   RETURN_IF_ERROR(
-      backing::Ioctl(fd, BTRFS_IOC_GET_SUBVOL_INFO, &info).status());
+      backing::BackingIoctl(fd, BTRFS_IOC_GET_SUBVOL_INFO, &info).status());
   return std::to_array(parent ? info.parent_uuid : info.uuid);
 }
 
@@ -120,9 +120,11 @@ TEST(IoctlNamingDescriptorTest, ASnapshotIsOfTheNamedSubvolume) {
                        syscalls::open(parent, O_RDONLY | O_DIRECTORY));
   struct btrfs_ioctl_vol_args create = {};
   std::string_view("sv").copy(create.name, sizeof(create.name) - 1);
-  ASSERT_THAT(backing::Ioctl(dir, BTRFS_IOC_SUBVOL_CREATE, &create), IsOk());
+  ASSERT_THAT(backing::BackingIoctl(dir, BTRFS_IOC_SUBVOL_CREATE, &create),
+              IsOk());
   absl::Cleanup delete_sv = [&dir, &create] {
-    EXPECT_THAT(backing::Ioctl(dir, BTRFS_IOC_SNAP_DESTROY, &create), IsOk());
+    EXPECT_THAT(backing::BackingIoctl(dir, BTRFS_IOC_SNAP_DESTROY, &create),
+                IsOk());
   };
   ASSERT_OK_AND_ASSIGN(FileDescriptor sv,
                        syscalls::open(parent + "/sv", O_RDONLY | O_DIRECTORY));
@@ -135,12 +137,13 @@ TEST(IoctlNamingDescriptorTest, ASnapshotIsOfTheNamedSubvolume) {
   absl::Cleanup delete_snap = [&dir] {
     struct btrfs_ioctl_vol_args snap = {};
     std::string_view("snap").copy(snap.name, sizeof(snap.name) - 1);
-    EXPECT_THAT(backing::Ioctl(dir, BTRFS_IOC_SNAP_DESTROY, &snap), IsOk());
+    EXPECT_THAT(backing::BackingIoctl(dir, BTRFS_IOC_SNAP_DESTROY, &snap),
+                IsOk());
   };
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor snap,
       syscalls::open(parent + "/snap", O_RDONLY | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(struct stat of_snap, backing::Fstat(snap));
+  ASSERT_OK_AND_ASSIGN(struct stat of_snap, backing::BackingFstat(snap));
   EXPECT_EQ(of_snap.st_ino, BTRFS_FIRST_FREE_OBJECTID);
   ASSERT_OK_AND_ASSIGN(auto sv_uuid, UuidOf(sv, /*parent=*/false));
   EXPECT_THAT(UuidOf(snap, /*parent=*/false), IsOkAndHolds(Ne(sv_uuid)));
@@ -155,7 +158,8 @@ TEST(IdmapDetachedMountTest, TheCloneShowsTheMappedOwners) {
   constexpr uid_t kRootOutside = 1000;
   ASSERT_OK_AND_ASSIGN(std::string dir, MakeTempDirectory("/tmp", "idmap"));
   absl::Cleanup remove = [&dir] {
-    EXPECT_THAT(backing::Unlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR), IsOk());
+    EXPECT_THAT(backing::BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR),
+                IsOk());
   };
   ASSERT_OK_AND_ASSIGN(FileDescriptor userns,
                        UserNamespaceMappingRootTo(kRootOutside));
@@ -166,7 +170,7 @@ TEST(IdmapDetachedMountTest, TheCloneShowsTheMappedOwners) {
   ASSERT_THAT(IdmapDetachedMount(clone, userns), IsOk());
   ASSERT_OK_AND_ASSIGN(
       struct stat seen,
-      backing::Fstatat(clone, absl::StripPrefix(dir, "/tmp/"), 0));
+      backing::BackingFstatat(clone, absl::StripPrefix(dir, "/tmp/"), 0));
   EXPECT_EQ(seen.st_uid, kRootOutside);
   EXPECT_EQ(seen.st_gid, kRootOutside);
 }

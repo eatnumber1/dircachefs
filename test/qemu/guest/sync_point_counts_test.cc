@@ -703,7 +703,7 @@ TEST(BdiNameTest, NonBtrfsIsMajorMinor) {
 TEST(BdiNameTest, BtrfsReadsTheBdiSymlinkAndFailsClosedWithoutOne) {
   std::string sysfs = absl::StrCat(TestTmp(), "/btrfs_sysfs");
   absl::Cleanup cleanup = [sysfs] { RemoveAll(sysfs); };
-  EXPECT_THAT(backing::Mkdirat(DirFd::Cwd(), sysfs, 0755), IsOk());
+  EXPECT_THAT(backing::BackingMkdirat(DirFd::Cwd(), sysfs, 0755), IsOk());
   EXPECT_THAT(
       BdiName(SyncFilesystem::kBtrfs, 253, 16, sysfs),
       StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("BDI")));
@@ -712,18 +712,18 @@ TEST(BdiNameTest, BtrfsReadsTheBdiSymlinkAndFailsClosedWithoutOne) {
       StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("BDI")));
   // features is a plain directory, not a filesystem
   // (fs/btrfs/sysfs.c:2707, btrfs_init_sysfs, Linux v6.18).
-  EXPECT_THAT(
-      backing::Mkdirat(DirFd::Cwd(), absl::StrCat(sysfs, "/features"), 0755),
-      IsOk());
+  EXPECT_THAT(backing::BackingMkdirat(DirFd::Cwd(),
+                                      absl::StrCat(sysfs, "/features"), 0755),
+              IsOk());
   std::string uuid = "5a3f95c7-0000-0000-0000-000000000000";
-  EXPECT_THAT(
-      backing::Mkdirat(DirFd::Cwd(), absl::StrCat(sysfs, "/", uuid), 0755),
-      IsOk());
+  EXPECT_THAT(backing::BackingMkdirat(DirFd::Cwd(),
+                                      absl::StrCat(sysfs, "/", uuid), 0755),
+              IsOk());
   EXPECT_THAT(
       BdiName(SyncFilesystem::kBtrfs, 253, 16, sysfs),
       StatusIs(absl::StatusCode::kFailedPrecondition, HasSubstr("BDI")));
-  EXPECT_THAT(backing::Symlinkat("/sys/class/bdi/btrfs-3", DirFd::Cwd(),
-                                 absl::StrCat(sysfs, "/", uuid, "/bdi")),
+  EXPECT_THAT(backing::BackingSymlinkat("/sys/class/bdi/btrfs-3", DirFd::Cwd(),
+                                        absl::StrCat(sysfs, "/", uuid, "/bdi")),
               IsOk());
   EXPECT_THAT(BdiName(SyncFilesystem::kBtrfs, 253, 16, sysfs),
               IsOkAndHolds("btrfs-3"));

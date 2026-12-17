@@ -120,8 +120,9 @@ class ScriptTest : public ::testing::Test {
     guest_ = absl::StrCat(root_, "/test/qemu/guest");
     for (const std::string &dir : {absl::StrCat(root_, "/test"),
                                    absl::StrCat(root_, "/test/qemu"), guest_}) {
-      ASSERT_THAT(dcfs::backing::Mkdirat(DirFd::Cwd(), dir, kDirectoryMode),
-                  absl_testing::IsOk());
+      ASSERT_THAT(
+          dcfs::backing::BackingMkdirat(DirFd::Cwd(), dir, kDirectoryMode),
+          absl_testing::IsOk());
     }
     ASSERT_THAT(dcfs::WriteStringToFile(
                     guest_ + "/a.sh",

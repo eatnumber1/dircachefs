@@ -55,7 +55,7 @@ std::string HostTool(std::string_view name) {
     if (end == std::string::npos) end = path.size();
     std::string candidate = absl::StrCat(
         std::string_view(path).substr(begin, end - begin), "/", name);
-    if (backing::Fstatat(DirFd::Cwd(), candidate).ok()) return candidate;
+    if (backing::BackingFstatat(DirFd::Cwd(), candidate).ok()) return candidate;
     begin = end + 1;
   }
   return "";
@@ -69,8 +69,8 @@ class MkinitramfsTreeTest : public testing::Test {
     for (std::string_view tool : kTools) {
       std::string path = HostTool(tool);
       ASSERT_FALSE(path.empty()) << "the host has no " << tool;
-      ASSERT_THAT(backing::Symlinkat(path, DirFd::Cwd(),
-                                     absl::StrCat(work_, "/tools/", tool)),
+      ASSERT_THAT(backing::BackingSymlinkat(
+                      path, DirFd::Cwd(), absl::StrCat(work_, "/tools/", tool)),
                   IsOk());
     }
     ASSERT_THAT(ScriptWriteFile(work_ + "/init", ""), IsOk());

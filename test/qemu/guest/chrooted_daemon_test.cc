@@ -38,17 +38,17 @@ TEST(ChrootedDaemonTest, ADaemonChrootedAtAPlainDirectoryServes) {
   ASSERT_OK_AND_ASSIGN(std::string binary, ReadFileToString(kDcfsBinary));
   std::string copy = absl::StrCat(root, kDcfsBinary);
   ASSERT_THAT(WriteFile(copy, binary), IsOk());
-  ASSERT_THAT(backing::Fchmodat(DirFd::Cwd(), copy, 0755, 0), IsOk());
+  ASSERT_THAT(backing::BackingFchmodat(DirFd::Cwd(), copy, 0755, 0), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(root, "/src/file"), "served"), IsOk());
-  ASSERT_THAT(
-      backing::Mount("proc", absl::StrCat(root, "/proc"), "proc", 0, nullptr),
-      IsOk());
-  ASSERT_THAT(backing::Mount("/dev", absl::StrCat(root, "/dev"), nullptr,
-                             MS_BIND | MS_REC, nullptr),
+  ASSERT_THAT(backing::BackingMount("proc", absl::StrCat(root, "/proc"), "proc",
+                                    0, nullptr),
+              IsOk());
+  ASSERT_THAT(backing::BackingMount("/dev", absl::StrCat(root, "/dev"), nullptr,
+                                    MS_BIND | MS_REC, nullptr),
               IsOk());
   absl::Cleanup unmount = [&root] {
     for (std::string_view dir : {"/dev", "/proc"}) {
-      EXPECT_THAT(backing::Umount2(absl::StrCat(root, dir), MNT_DETACH),
+      EXPECT_THAT(backing::BackingUmount2(absl::StrCat(root, dir), MNT_DETACH),
                   IsOk());
     }
   };

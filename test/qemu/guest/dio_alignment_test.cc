@@ -129,11 +129,11 @@ absl::StatusOr<Sectors> DiskSectors() {
 // statx(2), 0 when it reports none (an O_TMPFILE the file system cannot make,
 // or STATX_DIOALIGN left out of the answer).
 uint32_t StatxAlignment(std::string_view mount) {
-  absl::StatusOr<FileDescriptor> tmp = backing::Openat(
+  absl::StatusOr<FileDescriptor> tmp = backing::BackingOpenat(
       DirFd::Cwd(), mount, O_TMPFILE | O_RDWR | O_EXCL, kFileMode);
   if (!tmp.ok()) return 0;
   absl::StatusOr<struct statx> stx =
-      backing::Statx(*tmp, "", AT_EMPTY_PATH, STATX_DIOALIGN);
+      backing::BackingStatx(*tmp, "", AT_EMPTY_PATH, STATX_DIOALIGN);
   if (!stx.ok() || (stx->stx_mask & STATX_DIOALIGN) == 0) return 0;
   return stx->stx_dio_offset_align;
 }
@@ -145,7 +145,7 @@ absl::StatusOr<uint32_t> LogicalBlockSize(std::string_view device) {
   if (!S_ISBLK(st.st_mode)) return absl::FailedPreconditionError(device);
   ASSIGN_OR_RETURN(FileDescriptor disk, syscalls::open(device, O_RDONLY));
   int logical = 0;
-  RETURN_IF_ERROR(backing::Ioctl(disk, BLKSSZGET, &logical).status());
+  RETURN_IF_ERROR(backing::BackingIoctl(disk, BLKSSZGET, &logical).status());
   return static_cast<uint32_t>(logical);
 }
 
@@ -205,8 +205,8 @@ absl::StatusOr<Layout> WriteOps(const FileDescriptor &fd, size_t alignment) {
       layout.last_op[sector] = static_cast<int>(index);
     }
     ASSIGN_OR_RETURN(size_t put,
-                     backing::Pwrite(fd, buf.get(), placed.length,
-                                     static_cast<off_t>(placed.offset)));
+                     backing::BackingPwrite(fd, buf.get(), placed.length,
+                                            static_cast<off_t>(placed.offset)));
     if (put != placed.length) return absl::InternalError("short direct write");
   }
   return layout;
@@ -218,8 +218,9 @@ absl::Status VerifyOps(const FileDescriptor &fd, const Layout &layout) {
   AlignedBuffer buf = MakeAlignedBuffer(kMiB);
   for (size_t pos = 0; pos < layout.length; pos += kMiB) {
     size_t want_bytes = std::min(kMiB, layout.length - pos);
-    ASSIGN_OR_RETURN(size_t got, backing::Pread(fd, buf.get(), want_bytes,
-                                                static_cast<off_t>(pos)));
+    ASSIGN_OR_RETURN(size_t got,
+                     backing::BackingPread(fd, buf.get(), want_bytes,
+                                           static_cast<off_t>(pos)));
     if (got != want_bytes) return absl::InternalError("short direct read");
     for (size_t at = 0; at < want_bytes; at += kSectorBytes) {
       size_t sector = (pos + at) / kSectorBytes;
@@ -255,8 +256,8 @@ absl::StatusOr<Sectors> Measured(std::string_view dir, std::string_view file,
   ASSIGN_OR_RETURN(Sectors before, DiskSectors());
   RETURN_IF_ERROR(Job(file, alignment));
   ASSIGN_OR_RETURN(FileDescriptor fs,
-                   backing::Openat(DirFd::Cwd(), dir, O_RDONLY));
-  RETURN_IF_ERROR(backing::Syncfs(fs));
+                   backing::BackingOpenat(DirFd::Cwd(), dir, O_RDONLY));
+  RETURN_IF_ERROR(backing::BackingSyncfs(fs));
   ASSIGN_OR_RETURN(Sectors after, DiskSectors());
   return Sectors{.read = after.read - before.read,
                  .written = after.written - before.written};

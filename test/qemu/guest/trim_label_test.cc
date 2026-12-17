@@ -93,9 +93,9 @@ class TrimLabelTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(TestTmp()));
     btrfs_ = static_cast<uint32_t>(fs.f_type) == BTRFS_SUPER_MAGIC;
     if (btrfs_) {
-      ASSERT_THAT(
-          backing::Mount(nullptr, TestTmp(), nullptr, MS_REMOUNT, "nodiscard"),
-          IsOk());
+      ASSERT_THAT(backing::BackingMount(nullptr, TestTmp(), nullptr, MS_REMOUNT,
+                                        "nodiscard"),
+                  IsOk());
     }
     // Each test's own source directory and cache: the disk outlives a test.
     std::string name =
@@ -115,9 +115,9 @@ class TrimLabelTest : public ::testing::Test {
 
   void TearDown() override {
     if (read_only_) {
-      EXPECT_THAT(
-          backing::Mount(nullptr, TestTmp(), nullptr, MS_REMOUNT, nullptr),
-          IsOk());
+      EXPECT_THAT(backing::BackingMount(nullptr, TestTmp(), nullptr, MS_REMOUNT,
+                                        nullptr),
+                  IsOk());
     }
     native_ = FileDescriptor();
     served_ = FileDescriptor();
@@ -125,8 +125,8 @@ class TrimLabelTest : public ::testing::Test {
   }
 
   static absl::StatusOr<FileDescriptor> Open(std::string_view dir) {
-    return backing::Openat(DirFd::Cwd(), dir,
-                           O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    return backing::BackingOpenat(DirFd::Cwd(), dir,
+                                  O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   }
 
   // `fn` run as alice (no capabilities) on a descriptor of `dir`.
@@ -156,8 +156,8 @@ class TrimLabelTest : public ::testing::Test {
   }
 
   void RemountReadOnly() {
-    ASSERT_THAT(backing::Mount(nullptr, TestTmp(), nullptr,
-                               MS_REMOUNT | MS_RDONLY, nullptr),
+    ASSERT_THAT(backing::BackingMount(nullptr, TestTmp(), nullptr,
+                                      MS_REMOUNT | MS_RDONLY, nullptr),
                 IsOk());
     read_only_ = true;
   }
@@ -184,14 +184,14 @@ TEST_F(TrimLabelTest, FstrimOnTheMountTrimsAsNatively) {
 
   // Whatever is still to be written goes now, not between the trims, and a
   // whole trim after it: the repeats below then free nothing between them.
-  ASSERT_THAT(backing::Syncfs(native_), IsOk());
+  ASSERT_THAT(backing::BackingSyncfs(native_), IsOk());
   ASSERT_THAT(Fitrim(native_, kWholeRange), IsOk());
   std::string repeat = TrimOutcome(Fitrim(native_, kWholeRange));
   ExpectSameAsBacking(repeat, TrimOutcome(Fitrim(served_, kWholeRange)));
 
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor file,
-      backing::Openat(DirFd::Cwd(), Path(kMnt, "f"), O_RDONLY | O_CLOEXEC));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                       backing::BackingOpenat(DirFd::Cwd(), Path(kMnt, "f"),
+                                              O_RDONLY | O_CLOEXEC));
   EXPECT_THAT(Fitrim(file, kWholeRange), IsOk());
 }
 
@@ -223,7 +223,7 @@ TEST_F(TrimLabelTest, ADiskWithoutDiscardIsNotSupportedAsNatively) {
                         kNoDiscardDir, btrfs_ ? "nodiscard" : ""),
               IsOk());
   absl::Cleanup unmount_disk = [] {
-    EXPECT_THAT(backing::Umount2(kNoDiscardDir, 0), IsOk());
+    EXPECT_THAT(backing::BackingUmount2(kNoDiscardDir, 0), IsOk());
   };
   std::string source = Path(kNoDiscardDir, "src");
   ASSERT_THAT(Mkdir(source), IsOk());
@@ -305,16 +305,16 @@ TEST_F(TrimLabelTest, AReadOnlyBindOfTheMountDoesNotRefuseALabelSet) {
     RETURN_IF_ERROR(Mkdir(at));
     std::string source(of);
     RETURN_IF_ERROR(
-        backing::Mount(source.c_str(), at, nullptr, MS_BIND, nullptr));
-    absl::Status ro = backing::Mount(nullptr, at, nullptr,
-                                     MS_REMOUNT | MS_BIND | MS_RDONLY, nullptr);
+        backing::BackingMount(source.c_str(), at, nullptr, MS_BIND, nullptr));
+    absl::Status ro = backing::BackingMount(
+        nullptr, at, nullptr, MS_REMOUNT | MS_BIND | MS_RDONLY, nullptr);
     std::string answer = SetOutcome(ro);
     if (ro.ok()) {
       absl::StatusOr<FileDescriptor> fd = Open(at);
       answer = fd.ok() ? SetOutcome(SetFsLabel(*fd, "ro_view"))
                        : ErrnoOutcome(fd.status());
     }
-    RETURN_IF_ERROR(backing::Umount2(at, 0));
+    RETURN_IF_ERROR(backing::BackingUmount2(at, 0));
     return answer;
   };
   EXPECT_THAT(ro_view(TestTmp(), "/tmp/ro_native"),
@@ -327,8 +327,9 @@ TEST_F(TrimLabelTest, AReadOnlyBindOfTheMountDoesNotRefuseALabelSet) {
 TEST_F(TrimLabelTest, AMountStartedReadOnlyDoesNotRefuseALabelSet) {
   ASSERT_NO_FATAL_FAILURE(RemountReadOnly());
   EXPECT_EQ(SetOutcome(SetFsLabel(native_, "ro_native")), "-1 EROFS");
-  EXPECT_THAT(backing::Mount(nullptr, TestTmp(), nullptr, MS_REMOUNT, nullptr),
-              IsOk());
+  EXPECT_THAT(
+      backing::BackingMount(nullptr, TestTmp(), nullptr, MS_REMOUNT, nullptr),
+      IsOk());
   read_only_ = false;
   std::string source = Path(TestTmp(), "started_ro");
   std::string mountpoint = "/tmp/started_ro";
@@ -352,15 +353,17 @@ TEST_F(TrimLabelTest, AMountStartedReadOnlyDoesNotRefuseALabelSet) {
 TEST_F(TrimLabelTest, AMountRemountedReadOnlyDoesNotRefuseALabelSet) {
   ASSERT_NO_FATAL_FAILURE(RemountReadOnly());
   EXPECT_EQ(SetOutcome(SetFsLabel(native_, "ro_native")), "-1 EROFS");
-  EXPECT_THAT(backing::Mount(nullptr, TestTmp(), nullptr, MS_REMOUNT, nullptr),
-              IsOk());
-  read_only_ = false;
-  ASSERT_THAT(
-      backing::Mount(nullptr, kMnt, nullptr, MS_REMOUNT | MS_RDONLY, nullptr),
+  EXPECT_THAT(
+      backing::BackingMount(nullptr, TestTmp(), nullptr, MS_REMOUNT, nullptr),
       IsOk());
-  EXPECT_EQ(SetOutcome(SetFsLabel(served_, "ro_served")), "0");
-  EXPECT_THAT(backing::Mount(nullptr, kMnt, nullptr, MS_REMOUNT, nullptr),
+  read_only_ = false;
+  ASSERT_THAT(backing::BackingMount(nullptr, kMnt, nullptr,
+                                    MS_REMOUNT | MS_RDONLY, nullptr),
               IsOk());
+  EXPECT_EQ(SetOutcome(SetFsLabel(served_, "ro_served")), "0");
+  EXPECT_THAT(
+      backing::BackingMount(nullptr, kMnt, nullptr, MS_REMOUNT, nullptr),
+      IsOk());
 }
 
 }  // namespace

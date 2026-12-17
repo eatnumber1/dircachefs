@@ -48,15 +48,15 @@ constexpr std::string_view kAddedList(kAddedListText,
 absl::Status WriteExecutable(const std::string &path, std::string_view text) {
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      backing::Openat(DirFd::Cwd(), path, O_CREAT | O_TRUNC | O_WRONLY,
-                      kExecutableMode));
-  RETURN_IF_ERROR(backing::Write(fd, text.data(), text.size()).status());
-  return backing::Fchmod(fd, kExecutableMode);
+      backing::BackingOpenat(DirFd::Cwd(), path, O_CREAT | O_TRUNC | O_WRONLY,
+                             kExecutableMode));
+  RETURN_IF_ERROR(backing::BackingWrite(fd, text.data(), text.size()).status());
+  return backing::BackingFchmod(fd, kExecutableMode);
 }
 
 absl::StatusOr<std::string> ReadFile(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::Openat(DirFd::Cwd(), path, O_RDONLY));
+                   backing::BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
   return ReadAll(fd);
 }
 
@@ -68,10 +68,10 @@ absl::Status FakeGit(std::string_view command) {
   ASSIGN_OR_RETURN(std::string cwd, syscalls::getcwd());
   ASSIGN_OR_RETURN(
       FileDescriptor fd,
-      backing::Openat(DirFd::Cwd(), kCalls, O_CREAT | O_APPEND | O_WRONLY,
-                      kExecutableMode));
+      backing::BackingOpenat(DirFd::Cwd(), kCalls,
+                             O_CREAT | O_APPEND | O_WRONLY, kExecutableMode));
   std::string call = absl::StrCat("git ", command, " (in ", cwd, ")\n");
-  RETURN_IF_ERROR(backing::Write(fd, call.data(), call.size()).status());
+  RETURN_IF_ERROR(backing::BackingWrite(fd, call.data(), call.size()).status());
   if (command == "rev-parse") {
     absl::PrintF("aaaa\n");
     return absl::OkStatus();
@@ -91,9 +91,11 @@ class MainTest : public ::testing::Test {
  protected:
   void SetUp() override {
     // The directories may remain from an earlier case in this guest.
-    backing::Mkdirat(DirFd::Cwd(), kFakeBin, kExecutableMode).IgnoreError();
-    backing::Mkdirat(DirFd::Cwd(), kWorkspace, kExecutableMode).IgnoreError();
-    backing::Mkdirat(DirFd::Cwd(), kOtherWorkspace, kExecutableMode)
+    backing::BackingMkdirat(DirFd::Cwd(), kFakeBin, kExecutableMode)
+        .IgnoreError();
+    backing::BackingMkdirat(DirFd::Cwd(), kWorkspace, kExecutableMode)
+        .IgnoreError();
+    backing::BackingMkdirat(DirFd::Cwd(), kOtherWorkspace, kExecutableMode)
         .IgnoreError();
     syscalls::unlink(kCalls).IgnoreError();
     syscalls::unlink(kGitFails).IgnoreError();

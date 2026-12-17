@@ -96,7 +96,7 @@ class MakeDurableTest : public ::testing::Test {
   // The WAL's inode: what each recorded descriptor is compared against.
   ino_t WalInode() const {
     absl::StatusOr<struct stat> st =
-        backing::Fstatat(DirFd::Cwd(), absl::StrCat(path_, "-wal"));
+        backing::BackingFstatat(DirFd::Cwd(), absl::StrCat(path_, "-wal"));
     EXPECT_THAT(st, IsOk());
     return st.ok() ? st->st_ino : 0;
   }
@@ -105,7 +105,8 @@ class MakeDurableTest : public ::testing::Test {
   static std::vector<ino_t> FsyncedInodes() {
     std::vector<ino_t> inodes;
     for (int fd : Fsyncs()) {
-      absl::StatusOr<struct stat> st = backing::Fstat(BorrowedFd(fd).get());
+      absl::StatusOr<struct stat> st =
+          backing::BackingFstat(BorrowedFd(fd).get());
       EXPECT_THAT(st, IsOk()) << fd;
       inodes.push_back(st.ok() ? st->st_ino : 0);
     }

@@ -54,8 +54,8 @@ absl::Status Barrier(const DaemonCounters &daemon) {
   }
   ASSIGN_OR_RETURN(
       FileDescriptor root,
-      backing::Openat(DirFd::Cwd(), daemon.mount, O_PATH | O_DIRECTORY));
-  RETURN_IF_ERROR(backing::Fstatfs(root).status());
+      backing::BackingOpenat(DirFd::Cwd(), daemon.mount, O_PATH | O_DIRECTORY));
+  RETURN_IF_ERROR(backing::BackingFstatfs(root).status());
   return RunCommand({std::string(kTestutil), "waitcount", daemon.counters,
                      absl::StrCat("ended.STATFS>=", done + 1)});
 }

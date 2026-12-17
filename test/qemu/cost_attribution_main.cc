@@ -115,9 +115,10 @@ absl::StatusOr<int> Bpf(bpf_cmd command, union bpf_attr &attr) {
 absl::Status Write(std::string_view path, std::string_view text,
                    int flags = O_TRUNC) {
   ASSIGN_OR_RETURN(
-      auto fd, dcfs::backing::Openat(dcfs::DirFd::Cwd(), path, O_WRONLY | flags,
-                                     kOwnerReadWrite));
-  ASSIGN_OR_RETURN(auto n, dcfs::backing::Write(fd, text.data(), text.size()),
+      auto fd, dcfs::backing::BackingOpenat(dcfs::DirFd::Cwd(), path,
+                                            O_WRONLY | flags, kOwnerReadWrite));
+  ASSIGN_OR_RETURN(auto n,
+                   dcfs::backing::BackingWrite(fd, text.data(), text.size()),
                    _ << " to " << path << ": " << text);
   if (n != text.size()) {
     return dcfs::InternalErrorBuilder() << "short write " << path;
@@ -325,7 +326,7 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
                    std::vector<dcfs::FileDescriptor> &programs,
                    TracingState &state, uint32_t entries) {
   RETURN_IF_ERROR(
-      dcfs::backing::Mount("tracefs", kTracing, "tracefs", 0, nullptr));
+      dcfs::backing::BackingMount("tracefs", kTracing, "tracefs", 0, nullptr));
   state.mounted = true;
   // The guest kernels are built with everything in (CONFIG_EXT4_FS=y), so
   // ext4_io_end is in vmlinux's BTF: no module has a split BTF to read
@@ -387,8 +388,8 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
   RETURN_IF_ERROR(Update(maps[0], &zero, &config));
   RETURN_IF_ERROR(AllowDevices(devices, maps));
   RETURN_IF_ERROR(AddKprobes(state));
-  RETURN_IF_ERROR(
-      dcfs::backing::Mkdirat(dcfs::DirFd::Cwd(), kInstance, kDirectoryMode));
+  RETURN_IF_ERROR(dcfs::backing::BackingMkdirat(dcfs::DirFd::Cwd(), kInstance,
+                                                kDirectoryMode));
   state.instance = true;
   if (!buffer_size.empty()) {
     RETURN_IF_ERROR(
@@ -601,14 +602,16 @@ absl::Status CleanupTracing(const TracingState &state,
     if (event.valid()) IncludeError(result, event.Close());
   }
   if (state.instance) {
-    IncludeError(result, dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(), kInstance,
-                                                 AT_REMOVEDIR));
+    IncludeError(result, dcfs::backing::BackingUnlinkat(
+                             dcfs::DirFd::Cwd(), kInstance, AT_REMOVEDIR));
   }
   for (const auto &event : state.probes) {
     IncludeError(result, Write(absl::StrCat(kTracing, "/kprobe_events"),
                                absl::StrCat("-:dcfs_cost/", event), O_APPEND));
   }
-  if (state.mounted) IncludeError(result, dcfs::backing::Umount2(kTracing, 0));
+  if (state.mounted) {
+    IncludeError(result, dcfs::backing::BackingUmount2(kTracing, 0));
+  }
   return result;
 }
 
@@ -619,13 +622,14 @@ absl::Status Signal(const dcfs::FileDescriptor &fd,
   // partial-stream reads or retry loop. OK serializes to an empty payload.
   std::string text = dcfs::SerializeStatus(status);
   uint64_t size = text.size();
-  ASSIGN_OR_RETURN(auto n, dcfs::backing::Write(fd, &size, sizeof(size)));
+  ASSIGN_OR_RETURN(auto n,
+                   dcfs::backing::BackingWrite(fd, &size, sizeof(size)));
   if (n != sizeof(size)) {
     return dcfs::InternalErrorBuilder() << "short collector signal";
   }
   if (!text.empty()) {
     ASSIGN_OR_RETURN(auto written,
-                     dcfs::backing::Write(fd, text.data(), text.size()));
+                     dcfs::backing::BackingWrite(fd, text.data(), text.size()));
     if (written != text.size()) {
       return dcfs::InternalErrorBuilder() << "short collector status";
     }
@@ -635,14 +639,14 @@ absl::Status Signal(const dcfs::FileDescriptor &fd,
 
 absl::Status Await(const dcfs::FileDescriptor &fd) {
   uint64_t size = 0;
-  ASSIGN_OR_RETURN(auto n, dcfs::backing::Read(fd, &size, sizeof(size)));
+  ASSIGN_OR_RETURN(auto n, dcfs::backing::BackingRead(fd, &size, sizeof(size)));
   if (n != sizeof(size)) {
     return dcfs::InternalErrorBuilder() << "missing collector signal";
   }
   std::string text(size, '\0');
   if (size != 0) {
     ASSIGN_OR_RETURN(auto read,
-                     dcfs::backing::Read(fd, text.data(), text.size()));
+                     dcfs::backing::BackingRead(fd, text.data(), text.size()));
     if (read != size) {
       return dcfs::InternalErrorBuilder() << "short collector status";
     }
@@ -696,7 +700,8 @@ absl::Status Serve(int listener, dcfs::FileDescriptor &parent,
   absl::Status result = Collect(listener, parent, ready, devices, cgroup,
                                 buffer, directory, entries, session);
   IncludeError(result, CleanupTracing(session.state, session.events));
-  IncludeError(result, dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(), kSocket, 0));
+  IncludeError(result,
+               dcfs::backing::BackingUnlinkat(dcfs::DirFd::Cwd(), kSocket, 0));
   // Failed setup is reported only after the entire window is gone. The next
   // start cannot mistake its socket or trace resources for a live collector.
   if (!session.readiness_attempted) {
@@ -718,7 +723,7 @@ absl::Status StartCollector(const std::vector<std::string_view> &args, int raw,
       (!absl::SimpleAtoi(args[kEntriesArg], &entries) || entries == 0)) {
     return dcfs::InvalidArgumentErrorBuilder() << "invalid map capacity";
   }
-  auto existing = dcfs::backing::Fstatat(dcfs::DirFd::Cwd(), kSocket);
+  auto existing = dcfs::backing::BackingFstatat(dcfs::DirFd::Cwd(), kSocket);
   if (existing.ok()) {
     return dcfs::AlreadyExistsErrorBuilder()
            << "collector socket already exists: " << kSocket;
@@ -730,8 +735,8 @@ absl::Status StartCollector(const std::vector<std::string_view> &args, int raw,
   }
   auto setup_error = [&](int error, std::string_view operation) {
     absl::Status result = dcfs::ErrnoToStatus(error, operation);
-    IncludeError(result,
-                 dcfs::backing::Unlinkat(dcfs::DirFd::Cwd(), kSocket, 0));
+    IncludeError(
+        result, dcfs::backing::BackingUnlinkat(dcfs::DirFd::Cwd(), kSocket, 0));
     return result;
   };
   if (listen(raw, 1) < 0) {
