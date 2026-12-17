@@ -820,6 +820,41 @@ qemu_cc_test(
     ],
 )
 
+# The completion order of two requests in flight together, as a schedule says
+# (guest/time_travel_schedule_test.cc, row F1540, step 9): one target per
+# order. vda is raw, so that guest/init mounts nothing on it and the request
+# numbers are the probe's and the test's alone.
+[
+    qemu_cc_test(
+        name = "time_travel_schedule_%s_first_test" % first,
+        size = "small",
+        srcs = ["guest/time_travel_schedule_test.cc"],
+        args = ["--submit=%s-first" % first],
+        disks = [("vda", "raw", "16M")],
+        time_travel = "ext",
+        time_travel_schedule = rule,
+        uml = True,
+        deps = [
+            ":time_travel_disk",
+            "//dcfs:proc_file",
+            "//dcfs:status",
+            "//dcfs:syscalls",
+            "//dcfs/testonly:assert_ok_and_assign",
+            "//dcfs/testonly:syscalls_extra",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@googletest//:gtest",
+        ],
+    )
+    for first, rule in (
+        ("write", "order 1 before 2"),
+        ("read", "order 2 before 1"),
+    )
+]
+
 # The workload of the determinism check (guest/time_travel_determinism_test.cc):
 # disk requests of each kind with a timer pending, each logged with the guest's
 # clock. Two boots must log the same bytes. vda is raw, so that guest/init
@@ -7840,6 +7875,40 @@ cc_test(
     ],
 )
 
+# The order a time-travel=ext guest's disk requests complete in, as a rule
+# list per target (row F1540, step 9).
+cc_library(
+    name = "request_schedule",
+    testonly = 1,
+    srcs = ["request_schedule.cc"],
+    hdrs = ["request_schedule.h"],
+    deps = [
+        "//dcfs:status",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "request_schedule_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["request_schedule_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":request_schedule",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The device side of vhost-user for one virtio-blk queue, in virtual time (row
 # F1540, step 5), behind links so that vhost_user_blk_test needs no UML.
 cc_library(
@@ -7854,6 +7923,7 @@ cc_library(
         "vhost_user_blk_wire.h",
     ],
     deps = [
+        ":request_schedule",
         ":time_travel_controller",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -7869,6 +7939,7 @@ cc_test(
     srcs = ["vhost_user_blk_test.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        ":request_schedule",
         ":time_travel_controller",
         ":time_travel_message",
         ":vhost_user_blk",
@@ -8039,6 +8110,7 @@ cc_library(
     hdrs = ["uml_time_travel_host.h"],
     deps = [
         ":combined_link",
+        ":request_schedule",
         ":time_travel_controller",
         ":unix_time_travel_link",
         ":unix_vhost_user_link",

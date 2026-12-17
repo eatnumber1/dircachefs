@@ -185,9 +185,25 @@ absl::Status VhostUserBlk::Schedule(Request request) {
     }
   }
   ++requests_in_flight_;
+  std::uint64_t due = controller_->now() + latency;
+  if (schedule_ == nullptr) return ScheduleCompletion(std::move(request), due);
+  request.index = schedule_->Submit();
+  if (!schedule_->Blocked(request.index)) {
+    return ScheduleCompletion(std::move(request), due);
+  }
+  // A request named after another waits off the calendar until that one
+  // completes, then runs at its own due time or at once, whichever is later.
+  std::uint64_t index = request.index;
+  schedule_->Defer(index, [this, request = std::move(request), due] {
+    return ScheduleCompletion(request, std::max(due, controller_->now()));
+  });
+  return absl::OkStatus();
+}
+
+absl::Status VhostUserBlk::ScheduleCompletion(Request request,
+                                              std::uint64_t time) {
   return controller_->Schedule(
-      controller_->now() + latency,
-      [this, request = std::move(request)] { return Complete(request); });
+      time, [this, request = std::move(request)] { return Complete(request); });
 }
 
 std::uint8_t VhostUserBlk::ExecuteReadWrite(const Request &request,
@@ -256,6 +272,8 @@ std::uint8_t VhostUserBlk::Execute(const Request &request,
 
 absl::Status VhostUserBlk::Complete(const Request &request) {
   --requests_in_flight_;
+  // Requests that waited for this one are queued behind it, at this time.
+  if (schedule_ != nullptr) RETURN_IF_ERROR(schedule_->Complete(request.index));
   std::uint32_t written = 0;
   std::uint8_t status = Execute(request, written);
   std::uint32_t used_len = 0;

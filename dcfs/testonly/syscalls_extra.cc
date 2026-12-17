@@ -3,6 +3,7 @@
 
 #include <asm-generic/socket.h>
 #include <fcntl.h>
+#include <linux/aio_abi.h>
 #include <linux/mman.h>
 #include <sys/mman.h>
 #include <sys/reboot.h>
@@ -65,6 +66,58 @@ absl::Status IoDestroy(uint64_t context) {
     return ErrnoToStatus(errno, "io_destroy");
   }
   return absl::OkStatus();
+}
+
+namespace {
+
+absl::Status IoSubmitOne(uint64_t context, uint16_t opcode,
+                         const FileDescriptor &fd, void *buffer, size_t bytes,
+                         uint64_t offset, uint64_t tag) {
+  struct iocb request = {};
+  request.aio_data = tag;
+  request.aio_lio_opcode = opcode;
+  request.aio_fildes = static_cast<uint32_t>(DescriptorNumber(fd));
+  request.aio_buf = reinterpret_cast<uint64_t>(buffer);
+  request.aio_nbytes = bytes;
+  request.aio_offset = static_cast<int64_t>(offset);
+  struct iocb *requests[] = {&request};
+  if (::syscall(SYS_io_submit, context, 1L, requests) != 1) {
+    return ErrnoToStatus(errno, "io_submit");
+  }
+  return absl::OkStatus();
+}
+
+}  // namespace
+
+absl::Status IoSubmitRead(uint64_t context, const FileDescriptor &fd,
+                          std::span<std::byte> buffer, uint64_t offset,
+                          uint64_t tag) {
+  return IoSubmitOne(context, IOCB_CMD_PREAD, fd, buffer.data(), buffer.size(),
+                     offset, tag);
+}
+
+absl::Status IoSubmitWrite(uint64_t context, const FileDescriptor &fd,
+                           std::span<const std::byte> data, uint64_t offset,
+                           uint64_t tag) {
+  return IoSubmitOne(context, IOCB_CMD_PWRITE, fd,
+                     const_cast<std::byte *>(data.data()), data.size(), offset,
+                     tag);
+}
+
+absl::StatusOr<std::vector<IoEvent>> IoGetevents(uint64_t context,
+                                                 unsigned min_events,
+                                                 unsigned max_events) {
+  std::vector<struct io_event> events(max_events);
+  auto taken = ::syscall(SYS_io_getevents, context, min_events, max_events,
+                         events.data(), nullptr);
+  if (taken < 0) return ErrnoToStatus(errno, "io_getevents");
+  events.resize(static_cast<size_t>(taken));
+  std::vector<IoEvent> finished;
+  finished.reserve(events.size());
+  for (const struct io_event &event : events) {
+    finished.push_back({.tag = event.data, .result = event.res});
+  }
+  return finished;
 }
 
 absl::Status Rseq(void *area, uint32_t length, int flags, uint32_t signature) {

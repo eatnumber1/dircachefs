@@ -37,6 +37,7 @@ load(
     "scripts_cpio_name",
     "scripts_cpio_refusal",
     "time_travel_refusal",
+    "time_travel_schedule_refusal",
     "UML_DEFAULT_SEED",
     "uml_qemu_test_refusal",
     "uml_sanitizers_refusal",
@@ -250,6 +251,7 @@ def uml_test_target(
         time_travel = False,
         boots = 1,
         seed = UML_DEFAULT_SEED,
+        schedule = "",
         sanitizers = False):
     """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
 
@@ -284,6 +286,8 @@ def uml_test_target(
             the boots must be the same bytes (more than one needs "ext").
         seed: the seed of an "ext" guest's randomness, or None for the
             host's (uml_time_travel_args).
+        schedule: the `order N before M` rules of an "ext" guest's disk
+            request completions, "" for none (time_travel_schedule_refusal).
         sanitizers: the target also runs in the ASan and UBSan builds: the
             guest's kernel command line says which sanitizer its daemon has.
     """
@@ -351,6 +355,7 @@ def uml_test_target(
             boots,
             "$(rootpath //test/qemu:uml_time_travel_host)",
             seed,
+            schedule,
         ) + e2e_args + rootfs_args +
         append_args + scripts_args +
         mem_args_for(
@@ -405,6 +410,7 @@ def qemu_test(
         uml = False,
         uml_only = False,
         time_travel = False,
+        time_travel_schedule = "",
         uml_sanitizers = False,
         sanitized = False):
     """Declares a QEMU end-to-end test.
@@ -550,6 +556,12 @@ def qemu_test(
             real_time row). Needs `uml = True` (time_travel_refusal). A test
             that waits on events, never on a time bound (test/qemu/README.md,
             "A UML guest with time travel").
+        time_travel_schedule: with time_travel = "ext", the order the
+            guest's disk requests complete in, as `order N before M` rules
+            (N and M number the requests since boot from 0; separate rules
+            with ";"): request N completes before request M, which waits for
+            it. Each schedule is its own target and cache key. Refused with
+            any other time_travel (time_travel_schedule_refusal).
         uml_sanitizers: the UML target runs in the --config=asan and
             --config=ubsan builds too (its guest gets dcfs_sanitizer=, as a
             QEMU guest does), which the other UML targets do not yet. Needs
@@ -589,6 +601,9 @@ def qemu_test(
     if refusal:
         fail(refusal)
     refusal = time_travel_refusal(name, uml, time_travel, "qemu_test")
+    if refusal:
+        fail(refusal)
+    refusal = time_travel_schedule_refusal(name, time_travel, time_travel_schedule, "qemu_test")
     if refusal:
         fail(refusal)
     refusal = uml_sanitizers_refusal(name, uml, uml_sanitizers)
@@ -765,6 +780,7 @@ def qemu_test(
             cmdline = cmdline,
             target_compatible_with = target_compatible_with,
             time_travel = time_travel,
+            schedule = time_travel_schedule,
             sanitizers = uml_sanitizers,
         )
     if not targets["qemu"]:

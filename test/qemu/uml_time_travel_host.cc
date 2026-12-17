@@ -20,6 +20,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/backing_syscalls.h"
@@ -27,6 +28,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/syscalls_extra.h"
 #include "test/qemu/combined_link.h"
+#include "test/qemu/request_schedule.h"
 #include "test/qemu/time_travel_controller.h"
 #include "test/qemu/unix_time_travel_link.h"
 #include "test/qemu/unix_vhost_user_link.h"
@@ -124,6 +126,10 @@ absl::Status RunUmlTimeTravelHost(const UmlTimeTravelHostOptions &options,
                                   const FileDescriptor &abandon,
                                   absl::FunctionRef<absl::Status()> ready) {
   if (options.disks.empty()) return absl::InvalidArgumentError("no disk");
+  // One schedule for every disk: a rule may name requests of two of them. It
+  // outlives the devices, whose held requests call back into it.
+  ASSIGN_OR_RETURN(RequestSchedule schedule,
+                   RequestSchedule::Parse(options.schedule));
   std::vector<HostDisk> disks(options.disks.size());
   for (std::size_t i = 0; i < disks.size(); ++i) {
     ASSIGN_OR_RETURN(FileDescriptor image,
@@ -161,10 +167,11 @@ absl::Status RunUmlTimeTravelHost(const UmlTimeTravelHostOptions &options,
   // After the controller, which the devices' completions are queued on.
   std::vector<std::unique_ptr<VhostUserBlk>> devices;
   for (std::size_t i = 0; i < disks.size(); ++i) {
-    ASSIGN_OR_RETURN(std::unique_ptr<VhostUserBlk> device,
-                     VhostUserBlk::Create(disks[i].link.get(), &disks[i].memory,
-                                          disks[i].store.get(),
-                                          controller.get(), options.latencies));
+    ASSIGN_OR_RETURN(
+        std::unique_ptr<VhostUserBlk> device,
+        VhostUserBlk::Create(disks[i].link.get(), &disks[i].memory,
+                             disks[i].store.get(), controller.get(),
+                             options.latencies, &schedule));
     RETURN_IF_ERROR(link_view->SetDevice(i, device.get()));
     devices.push_back(std::move(device));
   }
@@ -180,10 +187,19 @@ absl::Status RunUmlTimeTravelHost(const UmlTimeTravelHostOptions &options,
       absl::StrAppend(&summary, "; disk ", i, ": ",
                       devices[i]->RequestsInFlight(), " requests in flight");
     }
+    for (const std::string &rule : schedule.Unfinished()) {
+      absl::StrAppend(&summary, "; ", rule);
+    }
     lines.push_back(std::move(summary));
     WriteReport(options.report, lines);
   }
   if (absl::IsOutOfRange(ended)) return absl::OkStatus();
+  // A guest that ended with a request held for a rule: say which rule.
+  std::vector<std::string> unfinished = schedule.Unfinished();
+  if (absl::IsDataLoss(ended) && !unfinished.empty()) {
+    return absl::DataLossError(absl::StrCat(
+        ended, "; rules that did not hold: ", absl::StrJoin(unfinished, "; ")));
+  }
   return ended;
 }
 

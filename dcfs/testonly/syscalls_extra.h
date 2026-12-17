@@ -45,6 +45,34 @@ absl::Status Cachestat(const FileDescriptor &fd,
 absl::StatusOr<uint64_t> IoSetup(unsigned events);
 absl::Status IoDestroy(uint64_t context);
 
+// One finished asynchronous request: the `tag` it was submitted with, and
+// its result (the bytes transferred, or a negative errno).
+struct IoEvent {
+  uint64_t tag = 0;
+  int64_t result = 0;
+};
+
+// io_submit(2) of one IOCB_CMD_PREAD of `buffer.size()` bytes from `offset`
+// of `fd`, which stays open until the request finishes, into `buffer`, which
+// the kernel fills in. `tag` comes back in its IoEvent. Linux 6.18
+// fs/aio.c:SYSCALL_DEFINE3(io_submit).
+absl::Status IoSubmitRead(uint64_t context, const FileDescriptor &fd,
+                          std::span<std::byte> buffer, uint64_t offset,
+                          uint64_t tag);
+
+// The same with IOCB_CMD_PWRITE of `data` at `offset`; `data` stays valid
+// until the request finishes.
+absl::Status IoSubmitWrite(uint64_t context, const FileDescriptor &fd,
+                           std::span<const std::byte> data, uint64_t offset,
+                           uint64_t tag);
+
+// io_getevents(2) with no timeout: blocks until at least `min_events` of the
+// context's requests have finished, then returns up to `max_events` of them,
+// in the order they finished. Linux 6.18 fs/aio.c:SYSCALL_DEFINE5.
+absl::StatusOr<std::vector<IoEvent>> IoGetevents(uint64_t context,
+                                                 unsigned min_events,
+                                                 unsigned max_events);
+
 // rseq(2) of `area` (struct rseq, <linux/rseq.h>) of `length` bytes with
 // `flags` (RSEQ_FLAG_UNREGISTER) and `signature`; no libc wrapper. A kernel
 // built without CONFIG_RSEQ answers UNIMPLEMENTED (ENOSYS).

@@ -54,6 +54,7 @@ load(
     "qemu_cc_test_refusal",
     "shard_refusal",
     "time_travel_refusal",
+    "time_travel_schedule_refusal",
     "UML_DEFAULT_SEED",
     "uml_boots_refusal",
     "uml_refusal",
@@ -118,6 +119,7 @@ def qemu_cc_test(
         rootfs = None,
         uml = False,
         time_travel = False,
+        time_travel_schedule = "",
         uml_boots = 1,
         uml_seed = UML_DEFAULT_SEED,
         expected_skips = {},
@@ -229,6 +231,11 @@ def qemu_cc_test(
             three, named vda, vdb, vdc in order; one unformatted vda when
             there are none) served in virtual time by
             uml_time_travel_host.
+        time_travel_schedule: with time_travel = "ext", the order the
+            guest's disk requests complete in, as `order N before M` rules
+            (";" between rules): request N, counted from boot from 0 across
+            all disks, completes before request M. Each schedule is its own
+            target (time_travel_schedule_refusal).
         uml_boots: how many times the UML guest is booted (more than one
             needs time_travel = "ext"): the `TT-LOG` lines it prints must be
             the same bytes in every boot (uml_boots_refusal).
@@ -272,6 +279,9 @@ def qemu_cc_test(
     if refusal:
         fail(refusal)
     refusal = time_travel_refusal(name, uml, time_travel)
+    if refusal:
+        fail(refusal)
+    refusal = time_travel_schedule_refusal(name, time_travel, time_travel_schedule)
     if refusal:
         fail(refusal)
     refusal = uml_boots_refusal(name, time_travel, uml_boots)
@@ -539,4 +549,5 @@ def qemu_cc_test(
             time_travel = time_travel,
             boots = uml_boots,
             seed = uml_seed,
+            schedule = time_travel_schedule,
         )

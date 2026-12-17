@@ -41,6 +41,11 @@ struct UmlTimeTravelHostOptions {
   // At least one. The disks share the controller and the latencies.
   std::vector<UmlTimeTravelHostDisk> disks;
   VhostUserBlkLatencies latencies;
+  // The completion order of the guest's requests, as RequestSchedule::Parse
+  // reads it (the target's schedule); empty: every request completes at its
+  // latency. A rule that cannot hold is InvalidArgument, before any socket.
+  // One that did not hold at the end of the run is added to the failure.
+  std::string schedule;
   // What the guest's GET_TOD answers: nanoseconds since 1970.
   std::uint64_t epoch_ns = 0;
   // A descriptor that polls readable when the host is to stop (the signalfd

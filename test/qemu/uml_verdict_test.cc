@@ -716,6 +716,15 @@ TEST(UmlExtTest, SeedOptionsAreRefusedWhereTheyMeanNothing) {
               HasSubstr("--boots 2 or more"));
 }
 
+// A schedule is the controller's, so only a time-travel=ext guest has one.
+TEST(UmlExtTest, ScheduleIsRefusedWhereThereIsNoController) {
+  EXPECT_THAT(UmlScheduleOptionsRefusal(true, "order 1 before 2"), IsEmpty());
+  EXPECT_THAT(UmlScheduleOptionsRefusal(true, ""), IsEmpty());
+  EXPECT_THAT(UmlScheduleOptionsRefusal(false, ""), IsEmpty());
+  EXPECT_THAT(UmlScheduleOptionsRefusal(false, "order 1 before 2"),
+              HasSubstr("--schedule needs --time-travel=ext"));
+}
+
 // The guest's clock counts in steps of 256 ns (TIMER_MULTIPLIER,
 // arch/um/include/linux/time-internal.h), so a request's latency is a whole
 // number of steps: then the same request takes the same time every time.

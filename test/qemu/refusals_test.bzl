@@ -27,6 +27,7 @@ load(
     "scripts_cpio_refusal",
     "shard_refusal",
     "time_travel_refusal",
+    "time_travel_schedule_refusal",
     "uml_boots_refusal",
     "uml_seed_refusal",
     "uml_sanitizers_refusal",
@@ -628,6 +629,47 @@ def _qemu_test_targets_impl(ctx):
         "qemu_cc_test(c): uml_seed needs time_travel = \"ext\" (only its " +
         "guest is deterministic)",
         uml_seed_refusal("c", True, "1f", 1),
+    )
+
+    # time_travel_schedule: the completion order of an "ext" guest's disk
+    # requests, passed to the runner as one argument.
+    asserts.equals(
+        env,
+        [
+            "--time-travel=ext",
+            "--time-travel-host",
+            "H",
+            "--seed",
+            "dcf5",
+            "--schedule",
+            "'order 1 before 0'",
+        ],
+        uml_time_travel_args("ext", 1, "H", "dcf5", "order 1 before 0"),
+    )
+    asserts.equals(env, None, time_travel_schedule_refusal("c", "ext", "order 1 before 0"))
+    asserts.equals(env, None, time_travel_schedule_refusal("c", False, ""))
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): time_travel_schedule needs time_travel = \"ext\" " +
+        "(only its guest's disk completions are scheduled)",
+        time_travel_schedule_refusal("c", True, "order 1 before 0"),
+    )
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): time_travel_schedule needs time_travel = \"ext\" " +
+        "(only its guest's disk completions are scheduled)",
+        time_travel_schedule_refusal("c", False, "order 1 before 0"),
+    )
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): time_travel_schedule holds a quote, which the " +
+        "runner's argument is quoted with",
+        time_travel_schedule_refusal("c", "ext", "order 1 before 0'"),
+    )
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): time_travel_schedule = 3 is not a string",
+        time_travel_schedule_refusal("c", "ext", 3),
     )
     return unittest.end(env)
 

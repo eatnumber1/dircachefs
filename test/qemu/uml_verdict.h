@@ -152,6 +152,11 @@ std::string UmlRunFailureReason(std::string_view guest_reason,
 std::string UmlBootLogsDifference(
     const std::vector<std::vector<std::string>> &logs);
 
+// "" when uml_runner's --schedule (`schedule`, empty for none) means
+// something: only a time-travel=ext guest has a controller to schedule.
+std::string UmlScheduleOptionsRefusal(bool time_travel_ext,
+                                      std::string_view schedule);
+
 // "" when uml_runner's --seed (`seed`, empty for none) and --unseeded mean
 // something, else why not: both are for a time-travel=ext guest only, they
 // exclude each other, and --unseeded checks that boots differ so it needs

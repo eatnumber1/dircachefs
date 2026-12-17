@@ -10,6 +10,7 @@
 #include <cerrno>
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -87,6 +88,83 @@ TEST(SyscallsExtraTest, Cachestat) {
   EXPECT_THAT(Cachestat(file, range, cstat, 0), IsOk());
   EXPECT_EQ(cstat.nr_cache, 1u);
   EXPECT_EQ(StatusToErrno(Cachestat(file, range, cstat, 1)), EINVAL);
+}
+
+// io_submit(2) of two reads and io_getevents(2) return each read's tag and
+// byte count (fs/aio.c: the event's data is the iocb's aio_data, res the
+// result of the read).
+TEST(SyscallsExtraTest, IoSubmitReadAndGeteventsReturnTheTagsAndSizes) {
+  ASSERT_OK_AND_ASSIGN(std::string directory, MakeTempDirectory("/tmp", "x"));
+  std::string path = absl::StrCat(directory, "/file");
+  constexpr std::string_view kContents = "abcdef";
+  constexpr unsigned kRequests = 2;
+  constexpr uint64_t kFirstTag = 11;
+  constexpr uint64_t kSecondTag = 22;
+  constexpr size_t kChunk = 4;
+  ASSERT_THAT(WriteStringToFile(path, kContents), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file, syscalls::open(path, O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(uint64_t context, IoSetup(kRequests));
+  std::array<std::byte, kChunk> first = {};
+  std::array<std::byte, kChunk> second = {};
+  ASSERT_THAT(IoSubmitRead(context, file, first, 0, kFirstTag), IsOk());
+  ASSERT_THAT(IoSubmitRead(context, file, second, kChunk, kSecondTag), IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<IoEvent> events,
+                       IoGetevents(context, kRequests, kRequests));
+  ASSERT_EQ(events.size(), kRequests);
+  // A buffered read finishes in the submit's own call, so in submit order.
+  EXPECT_EQ(events[0].tag, kFirstTag);
+  EXPECT_EQ(events[0].result, kChunk);
+  EXPECT_EQ(events[1].tag, kSecondTag);
+  EXPECT_EQ(events[1].result, kContents.size() - kChunk);
+  EXPECT_EQ(
+      std::string_view(reinterpret_cast<const char *>(first.data()), kChunk),
+      "abcd");
+  EXPECT_EQ(std::string_view(reinterpret_cast<const char *>(second.data()),
+                             kContents.size() - kChunk),
+            "ef");
+  EXPECT_THAT(IoDestroy(context), IsOk());
+}
+
+// io_submit(2) of a write puts the bytes in the file and reports their count.
+TEST(SyscallsExtraTest, IoSubmitWriteWritesTheBytes) {
+  ASSERT_OK_AND_ASSIGN(std::string directory, MakeTempDirectory("/tmp", "x"));
+  std::string path = absl::StrCat(directory, "/file");
+  constexpr std::string_view kData = "wxyz";
+  constexpr uint64_t kTag = 7;
+  ASSERT_THAT(WriteStringToFile(path, "abcdefgh"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file, syscalls::open(path, O_RDWR));
+  ASSERT_OK_AND_ASSIGN(uint64_t context, IoSetup(1));
+  ASSERT_THAT(
+      IoSubmitWrite(context, file,
+                    std::as_bytes(std::span(kData.data(), kData.size())), 2,
+                    kTag),
+      IsOk());
+  ASSERT_OK_AND_ASSIGN(std::vector<IoEvent> events, IoGetevents(context, 1, 1));
+  ASSERT_EQ(events.size(), 1u);
+  EXPECT_EQ(events[0].tag, kTag);
+  EXPECT_EQ(events[0].result, kData.size());
+  EXPECT_THAT(ReadFileToString(path), ::absl_testing::IsOkAndHolds("abwxyzgh"));
+  EXPECT_THAT(IoDestroy(context), IsOk());
+}
+
+TEST(SyscallsExtraTest, IoSubmitWriteOnAnUnknownContextIsEinval) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                       syscalls::open("/dev/null", O_WRONLY));
+  std::array<std::byte, 1> data = {};
+  EXPECT_EQ(StatusToErrno(IoSubmitWrite(0, file, data, 0, 0)), EINVAL);
+}
+
+// A context the kernel never made is EINVAL for each (fs/aio.c: lookup_ioctx
+// fails in io_submit and io_getevents).
+TEST(SyscallsExtraTest, IoSubmitReadOnAnUnknownContextIsEinval) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file,
+                       syscalls::open("/dev/null", O_RDONLY));
+  std::array<std::byte, 1> buffer = {};
+  EXPECT_EQ(StatusToErrno(IoSubmitRead(0, file, buffer, 0, 0)), EINVAL);
+}
+
+TEST(SyscallsExtraTest, IoGeteventsOnAnUnknownContextIsEinval) {
+  EXPECT_EQ(StatusToErrno(IoGetevents(0, 1, 1).status()), EINVAL);
 }
 
 // A memfd sent over a socket with sendmsg(2) arrives as a new descriptor of

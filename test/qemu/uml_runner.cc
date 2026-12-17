@@ -126,6 +126,9 @@ struct Options {
   // a vhost-user device served by `time_travel_host` (uml_time_travel_host).
   bool time_travel_ext = false;
   std::string time_travel_host;
+  // --schedule: the `order N before M` rules of the host's disk request
+  // completions (RequestSchedule::Parse); empty for none.
+  std::string schedule;
   // How many times the guest is booted (--boots): the TT-LOG lines of every
   // boot must be the same bytes.
   std::string boots = "1";
@@ -199,6 +202,7 @@ std::string *OptionValue(Options *options, const std::string &argument) {
       {"--rootfs", &options->rootfs},
       {"--append", &options->append},
       {"--time-travel-host", &options->time_travel_host},
+      {"--schedule", &options->schedule},
       {"--boots", &options->boots},
       {"--seed", &options->seed},
       {"--scripts", &options->scripts},
@@ -219,9 +223,11 @@ bool CheckTimeTravelOptions(Options *options) {
   if (options->time_travel_ext && options->time_travel_host.empty()) {
     return Fail("--time-travel=ext needs --time-travel-host");
   }
-  std::string refusal =
-      dcfs::UmlSeedOptionsRefusal(options->time_travel_ext, options->seed,
-                                  options->unseeded, options->boot_count);
+  std::string refusal = dcfs::UmlScheduleOptionsRefusal(
+      options->time_travel_ext, options->schedule);
+  if (!refusal.empty()) return Fail(refusal);
+  refusal = dcfs::UmlSeedOptionsRefusal(options->time_travel_ext, options->seed,
+                                        options->unseeded, options->boot_count);
   if (!refusal.empty()) return Fail(refusal);
   return true;
 }
@@ -408,6 +414,9 @@ std::optional<TimeTravelHost> StartHost(const Options &options,
       absl::StrCat("--latency_write_ns=", dcfs::kUmlExtDiskLatencies.write_ns),
       absl::StrCat("--latency_flush_ns=", dcfs::kUmlExtDiskLatencies.flush_ns),
       absl::StrCat("--epoch=", kEpochNs)};
+  if (!options.schedule.empty()) {
+    argv.push_back(absl::StrCat("--schedule=", options.schedule));
+  }
   // One socket is the host's standard input and output. Both ends are
   // close-on-exec, so that the kernel started later holds neither: the host
   // sees the end of its input when this runner closes its end.

@@ -17,6 +17,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "test/qemu/request_schedule.h"
 #include "test/qemu/time_travel_controller.h"
 #include "test/qemu/vhost_user_blk_wire.h"
 
@@ -102,23 +103,26 @@ absl::StatusOr<std::uint32_t> VringStateNum(const VhostUserMessage &message) {
 
 absl::StatusOr<std::unique_ptr<VhostUserBlk>> VhostUserBlk::Create(
     VhostUserLink *link, GuestMemory *memory, BlockStore *store,
-    TimeTravelController *controller, VhostUserBlkLatencies latencies) {
+    TimeTravelController *controller, VhostUserBlkLatencies latencies,
+    RequestSchedule *schedule) {
   if (link == nullptr || memory == nullptr || store == nullptr ||
       controller == nullptr) {
     return absl::InvalidArgumentError("null argument");
   }
   return std::unique_ptr<VhostUserBlk>(
-      new VhostUserBlk(link, memory, store, controller, latencies));
+      new VhostUserBlk(link, memory, store, controller, latencies, schedule));
 }
 
 VhostUserBlk::VhostUserBlk(VhostUserLink *link, GuestMemory *memory,
                            BlockStore *store, TimeTravelController *controller,
-                           VhostUserBlkLatencies latencies)
+                           VhostUserBlkLatencies latencies,
+                           RequestSchedule *schedule)
     : link_(link),
       memory_(memory),
       store_(store),
       controller_(controller),
-      latencies_(latencies) {}
+      latencies_(latencies),
+      schedule_(schedule) {}
 
 std::optional<std::span<std::byte>> VhostUserBlk::Lookup(std::uint64_t addr,
                                                          std::uint64_t len,

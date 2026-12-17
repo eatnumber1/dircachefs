@@ -25,6 +25,7 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/request_schedule.h"
 #include "test/qemu/time_travel_controller.h"
 #include "test/qemu/time_travel_message.h"
 
@@ -939,6 +940,85 @@ TEST_F(DeviceTest, RequestsDueAtTheSameTimeCompleteInSubmissionOrder) {
   EXPECT_EQ(Used(1).first, second.head);
   ASSERT_EQ(driver_.calls.size(), 2);
   EXPECT_EQ(driver_.calls[0].now, driver_.calls[1].now);
+}
+
+// The schedule: a read (1000 ns) submitted first and a write (2000 ns) second
+// complete in that order by their latencies; `order 1 before 0` reverses them.
+TEST_F(DeviceTest, ARuleCompletesALaterRequestBeforeAnEarlierOne) {
+  ASSERT_OK_AND_ASSIGN(RequestSchedule schedule,
+                       RequestSchedule::Parse("order 1 before 0"));
+  ASSERT_OK_AND_ASSIGN(
+      device_, VhostUserBlk::Create(&driver_, &driver_, &image_,
+                                    controller_.get(), kLatencies, &schedule));
+  Handshake();
+  Submitted read = Submit(kIn, 0, {Buf(kData)});
+  Submitted write = Submit(kOut, 0, {Buf(kData + (2 * kSector))});
+  kick_at_start_ = [this] { ASSERT_THAT(Kick(), IsOk()); };
+  Idle();
+  EXPECT_THAT(std::vector({Used(0).first, Used(1).first}),
+              ElementsAre(write.head, read.head));
+  EXPECT_THAT(schedule.Unfinished(), testing::IsEmpty());
+  EXPECT_EQ(device_->RequestsInFlight(), 0);
+  // The held read is not completed before the write: its call comes later.
+  ASSERT_EQ(driver_.calls.size(), 2);
+  EXPECT_EQ(driver_.calls[0].now, kKickTime + kLatencies.write_ns);
+  // The read was due long before: it completes when the write does.
+  EXPECT_EQ(driver_.calls[1].now, kKickTime + kLatencies.write_ns);
+}
+
+// A held request that is not yet due waits for its own due time as well: the
+// write (2000 ns) was held for the read (1000 ns) and still takes 2000 ns.
+TEST_F(DeviceTest, AHeldRequestNotYetDueCompletesAtItsOwnDueTime) {
+  ASSERT_OK_AND_ASSIGN(RequestSchedule schedule,
+                       RequestSchedule::Parse("order 0 before 1"));
+  ASSERT_OK_AND_ASSIGN(
+      device_, VhostUserBlk::Create(&driver_, &driver_, &image_,
+                                    controller_.get(), kLatencies, &schedule));
+  Handshake();
+  Submitted read = Submit(kIn, 0, {Buf(kData)});
+  Submitted write = Submit(kOut, 0, {Buf(kData + (2 * kSector))});
+  kick_at_start_ = [this] { ASSERT_THAT(Kick(), IsOk()); };
+  Idle();
+  EXPECT_THAT(std::vector({Used(0).first, Used(1).first}),
+              ElementsAre(read.head, write.head));
+  ASSERT_EQ(driver_.calls.size(), 2);
+  EXPECT_EQ(driver_.calls[0].now, kKickTime + kLatencies.read_ns);
+  EXPECT_EQ(driver_.calls[1].now, kKickTime + kLatencies.write_ns);
+}
+
+// A rule for requests the guest never makes changes nothing.
+TEST_F(DeviceTest, ARuleOfOtherRequestsKeepsTheLatencyOrder) {
+  ASSERT_OK_AND_ASSIGN(RequestSchedule schedule,
+                       RequestSchedule::Parse("order 7 before 8"));
+  ASSERT_OK_AND_ASSIGN(
+      device_, VhostUserBlk::Create(&driver_, &driver_, &image_,
+                                    controller_.get(), kLatencies, &schedule));
+  Handshake();
+  Submitted read = Submit(kIn, 0, {Buf(kData)});
+  Submitted write = Submit(kOut, 0, {Buf(kData + (2 * kSector))});
+  kick_at_start_ = [this] { ASSERT_THAT(Kick(), IsOk()); };
+  Idle();
+  EXPECT_THAT(std::vector({Used(0).first, Used(1).first}),
+              ElementsAre(read.head, write.head));
+}
+
+// A rule whose first request never comes cannot hold: the held request stays
+// in flight, so the guest ending is a loss of I/O, and the schedule says why.
+TEST_F(DeviceTest, ARuleWhoseFirstRequestNeverComesLeavesTheRequestInFlight) {
+  ASSERT_OK_AND_ASSIGN(RequestSchedule schedule,
+                       RequestSchedule::Parse("order 5 before 0"));
+  ASSERT_OK_AND_ASSIGN(
+      device_, VhostUserBlk::Create(&driver_, &driver_, &image_,
+                                    controller_.get(), kLatencies, &schedule));
+  Handshake();
+  Submit(kIn, 0, {Buf(kData)});
+  kick_at_start_ = [this] { ASSERT_THAT(Kick(), IsOk()); };
+  Idle();
+  EXPECT_EQ(UsedIdx(), 0);
+  EXPECT_EQ(device_->RequestsInFlight(), 1);
+  EXPECT_TRUE(device_->IoInFlight());
+  EXPECT_THAT(schedule.Unfinished(),
+              ElementsAre(testing::HasSubstr("request 0 waits for request 5")));
 }
 
 TEST_F(DeviceTest, ACallHoldsTheRunUntilTheGuestsReplyAndCarriesQueue0) {

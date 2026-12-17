@@ -384,6 +384,14 @@ std::string UmlUnseededBootsProblem(
   return "every boot logged the same bytes";
 }
 
+std::string UmlScheduleOptionsRefusal(bool time_travel_ext,
+                                      std::string_view schedule) {
+  if (!time_travel_ext && !schedule.empty()) {
+    return "--schedule needs --time-travel=ext";
+  }
+  return "";
+}
+
 std::string UmlSeedOptionsRefusal(bool time_travel_ext, std::string_view seed,
                                   bool unseeded, int boots) {
   if (!time_travel_ext && !seed.empty()) {

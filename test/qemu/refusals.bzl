@@ -394,11 +394,37 @@ def uml_seed_refusal(name, time_travel, seed, boots, macro = "qemu_cc_test"):
         ) % (macro, name)
     return None
 
+def time_travel_schedule_refusal(name, time_travel, schedule, macro = "qemu_cc_test"):
+    """Why macro(name, time_travel_schedule = schedule) refuses this call, or None.
+
+    The schedule is the completion order of a time-travel=ext guest's disk
+    requests (uml_time_travel_host, `order N before M` rules): only that
+    guest has a controller to decide it. "" is no schedule.
+    """
+    if type(schedule) != "string":
+        return "%s(%s): time_travel_schedule = %r is not a string" % (
+            macro,
+            name,
+            schedule,
+        )
+    if schedule and time_travel != "ext":
+        return (
+            "%s(%s): time_travel_schedule needs time_travel = \"ext\" " +
+            "(only its guest's disk completions are scheduled)"
+        ) % (macro, name)
+    if "'" in schedule:
+        return (
+            "%s(%s): time_travel_schedule holds a quote, which the runner's " +
+            "argument is quoted with"
+        ) % (macro, name)
+    return None
+
 def uml_time_travel_args(
         time_travel,
         boots = 1,
         host = None,
-        seed = UML_DEFAULT_SEED):
+        seed = UML_DEFAULT_SEED,
+        schedule = ""):
     """The uml_runner arguments a time-travel guest gets.
 
     Args:
@@ -408,11 +434,16 @@ def uml_time_travel_args(
         seed: the guest's random seed, for "ext" (uml_seed_refusal), or
             None to leave the host's randomness in: the runner then fails a
             run whose boots agree.
+        schedule: the completion order of the disk requests, for "ext"
+            (time_travel_schedule_refusal); "" for none.
     """
     if time_travel == "ext":
         return ["--time-travel=ext", "--time-travel-host", host] + (
             ["--boots", str(boots)] if boots > 1 else []
-        ) + (["--seed", seed] if seed else ["--unseeded"])
+        ) + (["--seed", seed] if seed else ["--unseeded"]) + (
+            # Bazel splits `args` at spaces unless quoted.
+            ["--schedule", "'" + schedule + "'"] if schedule else []
+        )
     return ["--time-travel"] if time_travel else []
 
 def uml_sanitizers_refusal(name, uml, uml_sanitizers):

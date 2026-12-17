@@ -426,6 +426,22 @@ cache key. In the Bazel macro, `schedule = "name.sched"` (a file label) or
 target per entry (`<name>_<key>_uml`), as `qemu_cc_test` already declares a
 target per file system.
 
+**What was built (2026-12-17, step 9's first piece).** Not the file above:
+one rule kind, `order N before M`, given inline as the target's
+`time_travel_schedule` string (rules split by newline or `;`) and passed to
+uml_time_travel_host as `--schedule`; latencies stay flags, and
+`complete N at +offset` and `epoch` lines are not built. N and M count the
+requests the guest submits since boot, across all disks (a kick is a synchronous
+round trip, so the count follows the guest's order). A held request is
+scheduled when its predecessor completes, at its own due time or then,
+whichever is later. A cycle is refused before READY; a rule unmet when the
+guest ends fails the run with DataLoss naming it, and the SIGTERM report
+names it too, because a guest blocked on a held read ends only at the
+Bazel limit (the controller cannot tell blocked from not yet submitted
+without a deadline). Targets: `time_travel_schedule_write_first_test_uml`
+and `time_travel_schedule_read_first_test_uml`, each a write and a read
+whose natural order is the opposite of its rule.
+
 **Count first, and over 100 go to russ.** russ, 2026-12-14: "If a tests's
 nondeterminism has more than say 100 possible interleaving states, come to
 me to discuss". So before any schedule is enumerated, the interleavings of

@@ -43,6 +43,9 @@ ABSL_FLAG(std::vector<std::string>, image, {},
 ABSL_FLAG(std::uint64_t, latency_read_ns, 0, "Latency of a read request.");
 ABSL_FLAG(std::uint64_t, latency_write_ns, 0, "Latency of a write request.");
 ABSL_FLAG(std::uint64_t, latency_flush_ns, 0, "Latency of a flush request.");
+ABSL_FLAG(std::string, schedule, "",
+          "Rules for the completion order of the guest's requests, `order N "
+          "before M`, separated by ';' or newlines (request_schedule.h).");
 ABSL_FLAG(std::uint64_t, epoch, 0,
           "What the guest's GET_TOD answers, in ns since 1970.");
 // NOLINTEND(misc-use-internal-linkage)
@@ -52,7 +55,7 @@ namespace {
 constexpr char kUsage[] =
     "usage: uml_time_travel_host --tt=SOCKET --vu=SOCKET[,SOCKET...] "
     "--image=FILE[,FILE...] --latency_read_ns=N --latency_write_ns=N "
-    "--latency_flush_ns=N --epoch=N\n"
+    "--latency_flush_ns=N --epoch=N [--schedule=RULES]\n"
     "(as many images as sockets; the paths hold no comma)\n";
 constexpr int kBadCommandLine = 2;
 // shutdown(2)'s `how` for SHUT_WR (bits/socket.h: SHUT_RD, SHUT_WR, SHUT_RDWR
@@ -88,6 +91,7 @@ int main(int argc, char **argv) {
       .latencies = {.read_ns = absl::GetFlag(FLAGS_latency_read_ns),
                     .write_ns = absl::GetFlag(FLAGS_latency_write_ns),
                     .flush_ns = absl::GetFlag(FLAGS_latency_flush_ns)},
+      .schedule = absl::GetFlag(FLAGS_schedule),
       .epoch_ns = absl::GetFlag(FLAGS_epoch)};
   options.disks = *std::move(disks);
   // The runner's end of the socket is standard input and output.

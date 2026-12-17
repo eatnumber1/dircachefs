@@ -344,6 +344,16 @@ class DeviceGuest {
 
   absl::Status Kick() { return Send(kVhostUserVringKick, State(0, 0)); }
 
+  // The kick, asking for the reply that says the host has queued the request.
+  absl::Status KickAndAwaitReply() {
+    RETURN_IF_ERROR(WriteAll(
+        device_, VhostMessage(kVhostUserVringKick,
+                              kVhostUserVersion | kVhostUserFlagNeedReply,
+                              State(0, 0))));
+    Bytes reply(kHeaderBytes + kIntegerPayloadBytes);
+    return ReadMessage(device_, reply);
+  }
+
  private:
   absl::Status Send(std::uint32_t request, const Bytes &payload) {
     return WriteAll(device_, VhostMessage(request, kVhostUserVersion, payload));
@@ -386,6 +396,66 @@ TEST_F(UmlTimeTravelHostTest, TheGuestEndingWithIoInFlightIsDataLoss) {
   ASSERT_THAT(guest.Kick(), IsOk());
   time_travel = FileDescriptor();
   EXPECT_THAT(done_.get(), StatusIs(absl::StatusCode::kDataLoss));
+}
+
+// A rule whose first request never comes holds the request back for good: the
+// guest ending is a loss of I/O, and the failure names the rule.
+TEST_F(UmlTimeTravelHostTest, ARuleThatNeverHeldIsNamedInTheFailureOfTheRun) {
+  options_.schedule = "order 5 before 0";
+  Start();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor time_travel,
+                       ConnectUnix(options_.time_travel_socket));
+  DeviceGuest guest;
+  ASSERT_THAT(guest.Connect(options_.disks[0].vhost_user_socket), IsOk());
+  ASSERT_THAT(guest.SetUpRing(kGuest + kUsedAt), IsOk());
+  ASSERT_THAT(guest.Enable(), IsOk());
+  ASSERT_THAT(guest.Kick(), IsOk());
+  time_travel = FileDescriptor();
+  EXPECT_THAT(
+      done_.get(),
+      StatusIs(absl::StatusCode::kDataLoss,
+               testing::HasSubstr("request 0 waits for request 5, which was "
+                                  "never submitted")));
+}
+
+// A host told to stop while a request waits for a rule says which rule: that
+// is all a guest blocked on it leaves to read.
+TEST_F(UmlTimeTravelHostTest, ARequestHeldForARuleIsNamedInTheStopReport) {
+  options_.schedule = "order 5 before 0";
+  ASSERT_OK_AND_ASSIGN(auto stop,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  ASSERT_OK_AND_ASSIGN(auto report,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  options_.terminate = &stop.second;
+  options_.report = &report.second;
+  Start();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor time_travel,
+                       ConnectUnix(options_.time_travel_socket));
+  DeviceGuest guest;
+  ASSERT_THAT(guest.Connect(options_.disks[0].vhost_user_socket), IsOk());
+  ASSERT_THAT(guest.SetUpRing(kGuest + kUsedAt), IsOk());
+  ASSERT_THAT(guest.Enable(), IsOk());
+  // The reply says the request is queued, before the host is told to stop.
+  ASSERT_THAT(guest.KickAndAwaitReply(), IsOk());
+  ASSERT_THAT(WriteAll(stop.first, Bytes(1)), IsOk());
+  EXPECT_THAT(done_.get(), StatusIs(absl::StatusCode::kCancelled));
+  report.second = FileDescriptor();
+  ASSERT_OK_AND_ASSIGN(std::string text, ReadAllFromBacking(report.first));
+  EXPECT_THAT(text, testing::HasSubstr("disk 0: 1 requests in flight"));
+  EXPECT_THAT(text, testing::HasSubstr("request 0 waits for request 5, which "
+                                       "was never submitted"));
+}
+
+// Rules that can never hold are refused before any socket exists.
+TEST_F(UmlTimeTravelHostTest, ARuleThatCanNeverHoldIsRefusedBeforeReady) {
+  options_.schedule = "order 1 before 2\norder 2 before 1";
+  EXPECT_THAT(RunUmlTimeTravelHost(
+                  options_, abandon_,
+                  [] { return absl::InternalError("ready was called"); }),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       testing::HasSubstr("cycle")));
+  EXPECT_THAT(ConnectUnix(options_.time_travel_socket).status(),
+              StatusIs(absl::StatusCode::kNotFound));
 }
 
 // The same on the second disk, while the first is idle.

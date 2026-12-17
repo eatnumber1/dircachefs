@@ -20,6 +20,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "test/qemu/request_schedule.h"
 #include "test/qemu/time_travel_controller.h"
 
 namespace dcfs {
@@ -106,10 +107,14 @@ struct VhostUserBlkLatencies {
 // device, which puts completions on `controller` that call back into it.
 class VhostUserBlk {
  public:
-  // InvalidArgument for a null argument.
+  // InvalidArgument for a null argument other than `schedule`. A non-null
+  // `schedule` (shared by the run's devices, and outliving them) decides the
+  // completion order of the requests it has rules for; null: every request
+  // completes at its latency.
   static absl::StatusOr<std::unique_ptr<VhostUserBlk>> Create(
       VhostUserLink *link, GuestMemory *memory, BlockStore *store,
-      TimeTravelController *controller, VhostUserBlkLatencies latencies);
+      TimeTravelController *controller, VhostUserBlkLatencies latencies,
+      RequestSchedule *schedule = nullptr);
 
   // One message of the guest on the main socket. An error status is a
   // protocol violation (or a failed send); the link then drops the
@@ -126,7 +131,8 @@ class VhostUserBlk {
   // Whether a request the guest kicked has not completed, or a call of the
   // device has no reply yet: the guest closing its sockets now loses I/O.
   bool IoInFlight() const {
-    return calls_in_flight_ > 0 || controller_->HasPending();
+    return calls_in_flight_ > 0 || requests_in_flight_ > 0 ||
+           controller_->HasPending();
   }
 
   // The requests the guest kicked that have not completed: for the report of
@@ -160,11 +166,13 @@ class VhostUserBlk {
     // The final one-byte descriptor, where the status goes.
     std::optional<Segment> status;
     bool malformed;
+    // The number the schedule gave it at the kick; unused with no schedule.
+    std::uint64_t index = 0;
   };
 
   VhostUserBlk(VhostUserLink *link, GuestMemory *memory, BlockStore *store,
                TimeTravelController *controller,
-               VhostUserBlkLatencies latencies);
+               VhostUserBlkLatencies latencies, RequestSchedule *schedule);
 
   // Negotiation and ring setup: vhost_user_blk.cc.
   absl::Status SetFeatures(const VhostUserMessage &message);
@@ -199,6 +207,8 @@ class VhostUserBlk {
                                            std::uint64_t index) const;
   Request ParseChain(std::uint16_t head) const;
   absl::Status Schedule(Request request);
+  // Puts the completion of `request` on the controller's calendar at `time`.
+  absl::Status ScheduleCompletion(Request request, std::uint64_t time);
   // The completion: does the I/O, fills the used ring, calls the guest.
   absl::Status Complete(const Request &request);
   std::uint8_t Execute(const Request &request, std::uint32_t &written);
@@ -210,6 +220,7 @@ class VhostUserBlk {
   BlockStore *store_;
   TimeTravelController *controller_;
   VhostUserBlkLatencies latencies_;
+  RequestSchedule *schedule_;
 
   bool backend_request_channel_ = false;
   std::vector<Region> regions_;
