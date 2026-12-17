@@ -79,6 +79,8 @@
 //test/qemu:source_clone
 # daemon_costs (the clone-of-SOURCE plan's S5c): its barrier opens the dcfs mount (openat) and fstatfs's it
 //test/qemu:daemon_costs
+# F1540: the late-accept test sizes its guest image (BackingFtruncate)
+//test/qemu:combined_link_accept_test
 //test/qemu:stacked_backing_test_bin
 //test/qemu:sync_point_counts_test_bin
 //test/qemu:tracefs
@@ -156,12 +158,17 @@
 //test/qemu:sparse_copy_test_ext4_bin
 //test/qemu:sparse_copy_test_xfs_bin
 //test/qemu:sparse_copy_declined_test_btrfs_bin
+# F1540: the guest disk-clock helpers write, read and fsync /dev/vda (BackingPwrite, BackingPread, BackingFsync)
+//test/qemu:time_travel_disk
 //test/qemu:sparse_copy_declined_test_ext4_bin
 //test/qemu:sparse_copy_declined_test_xfs_bin
 //test/qemu:unbound_subvolume_idle_test_bin
 //dcfs:dir_cache_fs_fault_syscall_before_phase1_test_bin
 //test/qemu:xfs_features_test_bin
 //dcfs:dir_cache_fs_test_bin
+# F1540: the UML runner sizes the time-travel disk image (BackingFtruncate); the host test sizes and writes its image (BackingFtruncate, BackingPwrite)
+//test/qemu:uml_runner_lib
+//test/qemu:uml_time_travel_host_test
 //dcfs:fd_test_bin
 //dcfs:file_handle_test_bin
 //dcfs:fuse_request_channel_test_bin
