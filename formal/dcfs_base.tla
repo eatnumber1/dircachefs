@@ -480,10 +480,16 @@ BAns(r, b) ==
 (* cachefs_wal.tla checks this rule, with PowerLoss's, against SQLite's    *)
 (* WAL on the cache filesystem (README.md, "The cache filesystem's WAL").  *)
 \* A commit after the durable states `durable` (dbOpts, unless a durable
-\* point comes first in the same step).
+\* point comes first in the same step). Any commit may also end in
+\* SQLite's autocheckpoint, a durable point (dbOpts' = {new}): once the
+\* WAL holds 1000 frames (sqliteLimit.h SQLITE_DEFAULT_WAL_AUTOCHECKPOINT),
+\* the COMMIT's own step runs a PASSIVE checkpoint (sqlite3Step ->
+\* doWalCallbacks -> sqlite3WalDefaultHook), which fsyncs the WAL before it
+\* copies a frame (walCheckpoint), and dcfs has no reader to hold the copy
+\* back. The model counts no frames, so any commit may be that one.
 CommitAfter(durable, new, sync) ==
     /\ dbCur' = new
-    /\ dbOpts' = IF sync THEN {new} ELSE durable \cup {new}
+    /\ dbOpts' \in {IF sync THEN {new} ELSE durable \cup {new}, {new}}
 Commit(new, sync) == CommitAfter(dbOpts, new, sync)
 
 (***************************************************************************)

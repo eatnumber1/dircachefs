@@ -4196,19 +4196,26 @@ which none does unless it repeats the rolled-back bytes: `Repeats` again.
   (`dcfs_steps.tla`'s `PowerLoss`, whose database is one of the set) of
   `dcfs.tla` does. So this module simulates `AxiomNext` with
   `dbOpts \supseteq opts`: the completed checkpoint is a durable point
-  here, as the shutdown's (`StopCkpt`) is there, and `dcfs.tla` takes no
-  step at the autocheckpoint, so its `dbOpts` may stay larger. A larger
-  set is sound where `dcfs.tla` reads `dbOpts` universally
+  here, and `dcfs.tla` takes one at each checkpoint the code runs: the
+  autocheckpoint's at any commit (`dcfs_base.tla`'s `CommitAfter`: the
+  model counts no WAL frames, so any commit may be the one that reaches
+  1000), the start's at `Recover`, the shutdown's at `StopCkpt`. Here a
+  checkpoint may also run between commits, where `dcfs.tla` takes none,
+  so its `dbOpts` may stay larger on such a behaviour; but every run of
+  the code has a `dcfs.tla` behaviour whose durable points are its own. A
+  larger set is sound where `dcfs.tla` reads `dbOpts` universally
   (`\A s \in dbOpts`, `PowerLoss` choosing any member, the views of
   `MCview.tla`) or resets it to `{dbCur'}`: it only adds databases a
-  property must hold for. Two kinds of use read it existentially, and for
-  them it is not: the reach witnesses (`ClearDropUnreached`,
-  `AtimeLossUnreached`), which are expected violated and only reach a
-  window more easily, and `AtimeMarkDropped`, the exception
-  `CleanNotBehind` allows, which a larger set satisfies more easily. After
-  an autocheckpoint the real set is `{dbCur}` while `dcfs.tla`'s may still
-  hold an older state with F's mark, so `CleanNotBehind` can take its
-  exception for a mark no crash can drop any more.
+  property must hold for. Two kinds of use read it existentially: the
+  reach witnesses (`ClearDropUnreached`, `AtimeLossUnreached`), which are
+  expected violated and only reach a window more easily, and
+  `AtimeMarkDropped`, the exception `CleanNotBehind` allows, which a
+  larger set satisfies more easily. That is why the autocheckpoint is a
+  step of `dcfs.tla`'s: before it was, `dcfs.tla`'s set could still
+  hold an older state with F's mark after an autocheckpoint, so
+  `CleanNotBehind` could take its exception for a mark no crash can drop
+  any more; now the behaviour with the autocheckpoint's durable point is
+  checked too.
 
 `dcfs.tla` does not `INSTANCE` this module: its chain would carry another
 file in every source list (`dcfs_modules_test.py`). The tie is the

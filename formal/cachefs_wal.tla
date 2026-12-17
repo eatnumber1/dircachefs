@@ -273,8 +273,9 @@ DurablePoint ==
 (* before its first commit (Migrate), and at shutdown                      *)
 (* (Connection::Checkpoint). Here one may start whenever the WAL has       *)
 (* frames to copy: when it runs decides nothing a crash leaves. Its end is *)
-(* a durable point, as dcfs.tla's StopCkpt (dcfs.tla takes none at the     *)
-(* autocheckpoint, so its dbOpts is a superset of `opts`).                 *)
+(* a durable point, as dcfs.tla's are at each of those checkpoints: the    *)
+(* autocheckpoint's at any commit (dcfs_base.tla's CommitAfter), the       *)
+(* start's at Recover, the shutdown's at StopCkpt.                         *)
 (***************************************************************************)
 CkptSyncWal ==
     /\ ckpt = "idle" /\ mx > 0 /\ ~ckptDone /\ ckpt' = "walsynced"
