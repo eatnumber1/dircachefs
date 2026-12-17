@@ -748,6 +748,67 @@ qemu_cc_test(
     ],
 )
 
+# What the guest tests of a time-travel=ext disk share (row F1540, step 7b):
+# the latencies on the kernel command line, the guest's clock and one direct
+# request to /dev/vda at a time.
+cc_library(
+    name = "time_travel_disk",
+    testonly = 1,
+    srcs = ["guest/time_travel_disk.cc"],
+    hdrs = ["guest/time_travel_disk.h"],
+    deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:proc_file",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# What a guest's clock does while a disk request is in flight under
+# time-travel=ext (guest/time_travel_disk_clock_test.cc): the request takes the
+# device's latency of guest time, and a pending timer fires at its own time.
+# UML only (row F1540, step 7b).
+qemu_cc_test(
+    name = "time_travel_disk_clock_test",
+    size = "small",
+    srcs = ["guest/time_travel_disk_clock_test.cc"],
+    disks = [("vda", "ext4", "16M")],
+    time_travel = True,
+    uml = True,
+    deps = [
+        ":time_travel_disk",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+    ],
+)
+
+# The workload of the determinism check (guest/time_travel_determinism_test.cc):
+# disk requests of each kind with a timer pending, each logged with the guest's
+# clock. Two boots must log the same bytes.
+qemu_cc_test(
+    name = "time_travel_determinism_test",
+    size = "small",
+    srcs = ["guest/time_travel_determinism_test.cc"],
+    disks = [("vda", "ext4", "16M")],
+    time_travel = True,
+    uml = True,
+    deps = [
+        ":time_travel_disk",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
 # What a disk's counters say about 100 known direct reads
 # (guest/disk_counters_test.cc): /sys/block/<disk>/stat and the io.stat of the
 # test's cgroup, in a QEMU guest and a UML guest (row F1503); its
