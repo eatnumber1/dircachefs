@@ -93,9 +93,8 @@ TEST(SyscallsExtraTest, Cachestat) {
 TEST(SyscallsExtraTest, SendmsgPassesAMemfdToRecvmsg) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor memfd, MemfdCreate("test", 0));
   constexpr std::string_view kContents = "from the memfd";
-  ASSERT_OK_AND_ASSIGN(
-      size_t written,
-      backing::BackingPwrite(memfd, kContents.data(), kContents.size(), 0));
+  ASSERT_OK_AND_ASSIGN(size_t written, BackingPwrite(memfd, kContents.data(),
+                                                     kContents.size(), 0));
   ASSERT_EQ(written, kContents.size());
   ASSERT_OK_AND_ASSIGN(auto pair,
                        syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
@@ -110,9 +109,9 @@ TEST(SyscallsExtraTest, SendmsgPassesAMemfdToRecvmsg) {
   EXPECT_EQ(received.size, data.size());
   ASSERT_EQ(received.fds.size(), 1u);
   std::string read_back(kContents.size(), '\0');
-  ASSERT_OK_AND_ASSIGN(size_t count,
-                       backing::BackingPread(received.fds[0], read_back.data(),
-                                             read_back.size(), 0));
+  ASSERT_OK_AND_ASSIGN(
+      size_t count,
+      BackingPread(received.fds[0], read_back.data(), read_back.size(), 0));
   EXPECT_EQ(count, kContents.size());
   EXPECT_EQ(read_back, kContents);
   EXPECT_THAT(DescriptorNumbers(received.fds), ::testing::SizeIs(1));

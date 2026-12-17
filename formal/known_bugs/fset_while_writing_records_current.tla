@@ -3,7 +3,7 @@
 (***************************************************************************)
 (* Not the code: phase 3 of a setattr, fallocate or copy_file_range of F   *)
 (* (an fset) records the attributes it read as current while F is open for *)
-(* writing, where every record keeps them unknown (backing::WriteAttrs,    *)
+(* writing, where every record keeps them unknown (WriteAttrs,    *)
 (* FAttrs). The phase 3 that commits is the one the code takes after a     *)
 (* writable open (its capability forgotten, so phase 3 reads it back), and *)
 (* FSetRecordsNothing is left as it is.                                    *)

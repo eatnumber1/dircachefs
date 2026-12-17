@@ -21,9 +21,8 @@ namespace dcfs {
 
 absl::StatusOr<FileDescriptor> CloneOf(std::string_view path,
                                        unsigned int flags) {
-  ASSIGN_OR_RETURN(
-      FileDescriptor at,
-      backing::BackingOpenat(DirFd::Cwd(), path, O_PATH | O_DIRECTORY));
+  ASSIGN_OR_RETURN(FileDescriptor at,
+                   BackingOpenat(DirFd::Cwd(), path, O_PATH | O_DIRECTORY));
   return syscalls::open_tree(at, "", OPEN_TREE_CLONE | AT_EMPTY_PATH | flags);
 }
 
@@ -33,7 +32,7 @@ absl::Status MakePrivate(const FileDescriptor &clone) {
 }
 
 absl::StatusOr<FileDescriptor> OpenRoot(const FileDescriptor &clone) {
-  return backing::BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY);
+  return BackingOpenat(clone, ".", O_RDONLY | O_DIRECTORY);
 }
 
 absl::StatusOr<FileDescriptor> NewNamespace(bool make_private) {
@@ -42,11 +41,11 @@ absl::StatusOr<FileDescriptor> NewNamespace(bool make_private) {
              [make_private]() -> absl::StatusOr<FileDescriptor> {
                RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
                if (make_private) {
-                 RETURN_IF_ERROR(backing::BackingMount(
-                     nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
+                 RETURN_IF_ERROR(BackingMount(nullptr, "/", nullptr,
+                                              MS_REC | MS_PRIVATE, nullptr));
                }
-               return backing::BackingOpenat(
-                   DirFd::Cwd(), "/proc/thread-self/ns/mnt", O_RDONLY);
+               return BackingOpenat(DirFd::Cwd(), "/proc/thread-self/ns/mnt",
+                                    O_RDONLY);
              })
       .get();
 }
@@ -54,9 +53,9 @@ absl::StatusOr<FileDescriptor> NewNamespace(bool make_private) {
 absl::StatusOr<uint64_t> MountId(DirFd dir, std::string_view path) {
   ASSIGN_OR_RETURN(
       struct statx stx,
-      backing::BackingStatx(
-          dir, path, AT_SYMLINK_NOFOLLOW | (path.empty() ? AT_EMPTY_PATH : 0),
-          STATX_MNT_ID));
+      BackingStatx(dir, path,
+                   AT_SYMLINK_NOFOLLOW | (path.empty() ? AT_EMPTY_PATH : 0),
+                   STATX_MNT_ID));
   if ((stx.stx_mask & STATX_MNT_ID) == 0) {
     return absl::InternalError("statx gave no mount id");
   }

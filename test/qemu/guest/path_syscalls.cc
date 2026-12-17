@@ -254,7 +254,7 @@ bool ResolvesFromCwdOrRoot(const std::vector<std::string_view> &arguments,
 // Whether a mount(2) with `arguments` changes only the propagation of
 // mounts that exist: its flags are one propagation type, with MS_REC or not
 // (mount(2), "Changing the propagation type of an existing mount"), as
-// backing::CloneSource's in a mount namespace of its own. It mounts nothing.
+// CloneSource's in a mount namespace of its own. It mounts nothing.
 bool ChangesPropagationOnly(std::string_view arguments) {
   // mount(2)'s fourth argument, its flags.
   constexpr size_t kFlags = 3;

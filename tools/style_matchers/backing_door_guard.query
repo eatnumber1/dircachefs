@@ -2,8 +2,8 @@
 # (dcfs/backing_door.h) before its syscall, so a poisoned door refuses them
 # all. The door-guarded functions are the functions whose enclosing
 # namespace is a named one other than dcfs::syscalls, the thin layer
-# (dcfs::backing today, flat dcfs once it goes; a nested one such as
-# dcfs::other too), defined in dcfs/backing_syscalls.{h,cc} (or this rule's
+# (dcfs itself, the doors' namespace; a nested one such as dcfs::other
+# too), defined in dcfs/backing_syscalls.{h,cc} (or this rule's
 # fixtures), CamelCase, each the door and then the thin dcfs::syscalls call
 # of its name less the Backing prefix: the file says which functions are doors, not the
 # namespace's name. Linkage does not matter: a `static` function of a named

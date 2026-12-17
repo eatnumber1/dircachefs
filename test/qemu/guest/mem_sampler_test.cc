@@ -57,19 +57,18 @@ constexpr size_t kFirstLineBytes = 6;
 
 // Creates the directory `path` unless it is there.
 void MakeDirectory(const std::string &path) {
-  if (!backing::BackingFstatat(DirFd::Cwd(), path).ok()) {
-    ASSERT_TRUE(backing::BackingMkdirat(DirFd::Cwd(), path, kDirMode).ok())
-        << path;
+  if (!BackingFstatat(DirFd::Cwd(), path).ok()) {
+    ASSERT_TRUE(BackingMkdirat(DirFd::Cwd(), path, kDirMode).ok()) << path;
   }
 }
 
 // Writes `content` to `path`, creating its directories.
 void WriteText(const std::string &path, const std::string &content) {
   MakeDirectory(path.substr(0, path.rfind('/')));
-  absl::StatusOr<FileDescriptor> fd = backing::BackingOpenat(
+  absl::StatusOr<FileDescriptor> fd = BackingOpenat(
       DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
   ASSERT_TRUE(fd.ok()) << path << ": " << fd.status();
-  ASSERT_TRUE(backing::BackingWrite(*fd, content.data(), content.size()).ok());
+  ASSERT_TRUE(BackingWrite(*fd, content.data(), content.size()).ok());
 }
 
 // The whole of the file at `path`.
@@ -269,8 +268,7 @@ void MemSamplerTest::ExpectsAnAnnouncedFirstLine(
   // Else a child that never announces leaves the read below without an end.
   pair->second.Close().IgnoreError();
   char first[kFirstLineBytes] = {};
-  absl::StatusOr<size_t> n =
-      backing::BackingRead(pair->first, first, sizeof(first));
+  absl::StatusOr<size_t> n = BackingRead(pair->first, first, sizeof(first));
   ASSERT_TRUE(n.ok()) << n.status();
   EXPECT_EQ(std::string(first, *n), "first\n");
   std::string text = ReadText(out);
@@ -368,14 +366,14 @@ TEST_F(MemSamplerTest, EachLineIsANewWholeFile) {
   std::string out = proc_ + "/memstat";
   Publish(out, "first\n");
   absl::StatusOr<FileDescriptor> held =
-      backing::BackingOpenat(DirFd::Cwd(), out, O_RDONLY);
+      BackingOpenat(DirFd::Cwd(), out, O_RDONLY);
   ASSERT_TRUE(held.ok()) << held.status();  // a reader that opened the first
   Publish(out, "second\n");
   absl::StatusOr<std::string> line = ReadAllFromBacking(*held);
   ASSERT_TRUE(line.ok()) << line.status();
   EXPECT_EQ(*line, "first\n");  // not truncated under the reader
   EXPECT_EQ(ReadText(out), "second\n");
-  EXPECT_FALSE(backing::BackingFstatat(DirFd::Cwd(), out + ".new").ok());
+  EXPECT_FALSE(BackingFstatat(DirFd::Cwd(), out + ".new").ok());
 }
 
 // The tests' made-up counts of a guest at one minute and at the next.
@@ -504,7 +502,7 @@ TEST_F(MemSamplerTest, AnAnnounceThatCannotBeWrittenIsReported) {
 TEST_F(MemSamplerTest, AnAnnounceThatCannotBeFlushedEndsTheProgram) {
   std::string out = proc_ + "/memstat";
   absl::StatusOr<FileDescriptor> full =
-      backing::BackingOpenat(DirFd::Cwd(), "/dev/full", O_WRONLY);
+      BackingOpenat(DirFd::Cwd(), "/dev/full", O_WRONLY);
   ASSERT_TRUE(full.ok()) << full.status();
   absl::StatusOr<pid_t> child = syscalls::fork();
   ASSERT_TRUE(child.ok()) << child.status();

@@ -133,10 +133,9 @@ TEST(DiskCountersTest, KnownDirectReadsAreCounted) {
                        syscalls::open(path, O_RDONLY | O_DIRECT));
   ASSERT_OK_AND_ASSIGN(Counters before, Snapshot(name, path, node));
   for (int index = 0; index < kReads; ++index) {
-    ASSERT_OK_AND_ASSIGN(
-        size_t got,
-        backing::BackingPread(disk, buffer.get(), kReadBytes,
-                              static_cast<off_t>(index * kReadBytes)));
+    ASSERT_OK_AND_ASSIGN(size_t got,
+                         BackingPread(disk, buffer.get(), kReadBytes,
+                                      static_cast<off_t>(index * kReadBytes)));
     ASSERT_EQ(got, kReadBytes);
   }
   ASSERT_OK_AND_ASSIGN(Counters after, Snapshot(name, path, node));

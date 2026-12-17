@@ -57,7 +57,7 @@ constexpr int64_t kNodePollMicros = 50'000;
 
 absl::StatusOr<FileDescriptor> OpenControl() {
   absl::StatusOr<FileDescriptor> fd =
-      backing::BackingOpenat(DirFd::Cwd(), "/dev/mapper/control", O_RDWR);
+      BackingOpenat(DirFd::Cwd(), "/dev/mapper/control", O_RDWR);
   if (fd.ok()) return fd;
   // devtmpfs makes the node for the misc device on its own; this is the
   // fallback for a guest where it did not.
@@ -71,14 +71,12 @@ absl::StatusOr<FileDescriptor> OpenControl() {
     unsigned minor = 0;
     if (fields.size() != 2 || !absl::SimpleAtoi(fields[0], &minor)) continue;
     if (fields[1] == "device-mapper") {
-      backing::BackingMkdirat(DirFd::Cwd(), "/dev/mapper", kDirMode)
-          .IgnoreError();
-      absl::Status made = backing::BackingMknodat(
-          DirFd::Cwd(), "/dev/mapper/control", S_IFCHR | kNodeMode,
-          makedev(kMiscMajor, minor));
+      BackingMkdirat(DirFd::Cwd(), "/dev/mapper", kDirMode).IgnoreError();
+      absl::Status made =
+          BackingMknodat(DirFd::Cwd(), "/dev/mapper/control",
+                         S_IFCHR | kNodeMode, makedev(kMiscMajor, minor));
       if (!made.ok()) return made;
-      return backing::BackingOpenat(DirFd::Cwd(), "/dev/mapper/control",
-                                    O_RDWR);
+      return BackingOpenat(DirFd::Cwd(), "/dev/mapper/control", O_RDWR);
     }
   }
   return fd.status();
@@ -95,7 +93,7 @@ void Init(dm_ioctl *io, size_t size, const std::string &name) {
 }
 
 bool Exists(const char *path) {
-  return backing::BackingFstatat(DirFd::Cwd(), path).ok();
+  return BackingFstatat(DirFd::Cwd(), path).ok();
 }
 
 // Reports a failed step on stderr; true when `rc` is ok.
@@ -114,9 +112,9 @@ std::string CreateDelayDevice(const std::string &name,
   uint64_t bytes = 0;
   {
     absl::StatusOr<FileDescriptor> dev =
-        backing::BackingOpenat(DirFd::Cwd(), device, O_RDONLY);
+        BackingOpenat(DirFd::Cwd(), device, O_RDONLY);
     if (!Check(dev, ("open " + device).c_str())) return "";
-    if (!Check(backing::BackingIoctl(*dev, BLKGETSIZE64, &bytes),
+    if (!Check(BackingIoctl(*dev, BLKGETSIZE64, &bytes),
                ("BLKGETSIZE64 " + device).c_str())) {
       return "";
     }
@@ -129,8 +127,7 @@ std::string CreateDelayDevice(const std::string &name,
   auto *io = reinterpret_cast<dm_ioctl *>(buf.data());
 
   Init(io, buf.size(), name);
-  if (!Check(backing::BackingIoctl(control, DM_DEV_CREATE, io),
-             "DM_DEV_CREATE")) {
+  if (!Check(BackingIoctl(control, DM_DEV_CREATE, io), "DM_DEV_CREATE")) {
     return "";
   }
   const uint64_t dev = io->dev;
@@ -147,14 +144,13 @@ std::string CreateDelayDevice(const std::string &name,
   size_t used = sizeof(dm_target_spec) + static_cast<size_t>(n) + 1;
   used = (used + kDmAlign - 1) & ~(kDmAlign - 1);
   spec->next = static_cast<uint32_t>(used);
-  if (!Check(backing::BackingIoctl(control, DM_TABLE_LOAD, io),
-             "DM_TABLE_LOAD")) {
+  if (!Check(BackingIoctl(control, DM_TABLE_LOAD, io), "DM_TABLE_LOAD")) {
     return "";
   }
 
   Init(io, buf.size(), name);
   // flags 0: resume
-  if (!Check(backing::BackingIoctl(control, DM_DEV_SUSPEND, io),
+  if (!Check(BackingIoctl(control, DM_DEV_SUSPEND, io),
              "DM_DEV_SUSPEND (resume)")) {
     return "";
   }
@@ -166,8 +162,7 @@ std::string CreateDelayDevice(const std::string &name,
     BenchSleepMicros(kNodePollMicros);
   }
   if (!Exists(node)) {
-    backing::BackingMknodat(DirFd::Cwd(), node, S_IFBLK | kNodeMode, dev)
-        .IgnoreError();
+    BackingMknodat(DirFd::Cwd(), node, S_IFBLK | kNodeMode, dev).IgnoreError();
   }
   return node;
 }

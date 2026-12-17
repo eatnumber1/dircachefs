@@ -58,7 +58,7 @@ bool MkdirP(const FileDescriptor &rootfd, const std::string &rel) {
     if (next == std::string::npos) next = rel.size();
     cur = rel.substr(0, next);
     if (!cur.empty()) {
-      absl::Status made = backing::BackingMkdirat(rootfd, cur, kDirMode);
+      absl::Status made = BackingMkdirat(rootfd, cur, kDirMode);
       if (!made.ok() && StatusToErrno(made) != EEXIST) {
         fprintf(stderr, "mkdir %s: %s\n", cur.c_str(), made.ToString().c_str());
         return false;
@@ -70,8 +70,8 @@ bool MkdirP(const FileDescriptor &rootfd, const std::string &rel) {
 }
 
 bool WriteFile(const FileDescriptor &rootfd, const std::string &rel) {
-  absl::StatusOr<FileDescriptor> fd = backing::BackingOpenat(
-      rootfd, rel, O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
+  absl::StatusOr<FileDescriptor> fd =
+      BackingOpenat(rootfd, rel, O_WRONLY | O_CREAT | O_TRUNC, kFileMode);
   if (!fd.ok()) {
     fprintf(stderr, "create %s: %s\n", rel.c_str(),
             fd.status().ToString().c_str());
@@ -79,7 +79,7 @@ bool WriteFile(const FileDescriptor &rootfd, const std::string &rel) {
   }
   char data[kBenchFileBytes];
   memset(data, 'x', sizeof data);
-  absl::StatusOr<size_t> n = backing::BackingWrite(*fd, data, sizeof data);
+  absl::StatusOr<size_t> n = BackingWrite(*fd, data, sizeof data);
   const bool ok = n.ok() && *n == sizeof data;
   if (!ok) {
     fprintf(stderr, "write %s: wrote %zu of %zu bytes: %s\n", rel.c_str(),
@@ -93,7 +93,7 @@ bool WriteFile(const FileDescriptor &rootfd, const std::string &rel) {
 
 bool MakeBenchTree(const std::string &root, uint64_t entries, uint64_t big) {
   absl::StatusOr<FileDescriptor> root_fd =
-      backing::BackingOpenat(DirFd::Cwd(), root, O_RDONLY | O_DIRECTORY);
+      BackingOpenat(DirFd::Cwd(), root, O_RDONLY | O_DIRECTORY);
   if (!root_fd.ok()) {
     fprintf(stderr, "open %s: %s\n", root.c_str(),
             root_fd.status().ToString().c_str());

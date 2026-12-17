@@ -99,7 +99,7 @@ class Injection {
  public:
   static absl::StatusOr<Injection> Start() {
     absl::Status mounted =
-        backing::BackingMount("debugfs", kDebugfs, "debugfs", 0, nullptr);
+        BackingMount("debugfs", kDebugfs, "debugfs", 0, nullptr);
     if (!mounted.ok() && StatusToErrno(mounted) != EBUSY) return mounted;
     RETURN_IF_ERROR(SetControl("verbose", "0"));
     RETURN_IF_ERROR(SetControl("ignore-gfp-wait", "Y"));
@@ -135,30 +135,28 @@ class Injection {
 // the open, which for O_DIRECT puts the request in the writer's own context.
 absl::Status WriteDurably(const std::string &path, int flags,
                           std::string_view data) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::BackingOpenat(DirFd::Cwd(), path,
-                                          O_WRONLY | O_CREAT | flags, 0644));
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | flags, 0644));
   size_t done = 0;
   while (done < kBytes) {
-    ASSIGN_OR_RETURN(
-        size_t n, backing::BackingPwrite(fd, data.data() + done, kBytes - done,
-                                         static_cast<off_t>(done)));
+    ASSIGN_OR_RETURN(size_t n,
+                     BackingPwrite(fd, data.data() + done, kBytes - done,
+                                   static_cast<off_t>(done)));
     done += n;
   }
-  return backing::BackingFsync(fd);
+  return BackingFsync(fd);
 }
 
 // The file's bytes, read with O_DIRECT so that they come from the disk.
 absl::StatusOr<AlignedBuffer> ReadFromDisk(const std::string &path) {
-  ASSIGN_OR_RETURN(
-      FileDescriptor fd,
-      backing::BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECT));
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECT));
   AlignedBuffer buf = MakeAlignedBuffer(kBytes);
   size_t done = 0;
   while (done < kBytes) {
-    ASSIGN_OR_RETURN(size_t n,
-                     backing::BackingPread(fd, buf.get() + done, kBytes - done,
-                                           static_cast<off_t>(done)));
+    ASSIGN_OR_RETURN(size_t n, BackingPread(fd, buf.get() + done, kBytes - done,
+                                            static_cast<off_t>(done)));
     if (n == 0) return absl::DataLossError(absl::StrCat(path, " is short"));
     done += n;
   }

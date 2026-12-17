@@ -155,14 +155,13 @@ absl::StatusOr<SetidFileState> SetidReadState(std::string_view path) {
   // (listxattr(2)).
   constexpr size_t kListBytes = 4096;
   absl::FixedArray<char> list(kListBytes);
-  ASSIGN_OR_RETURN(size_t n,
-                   backing::BackingListxattr(path, list.data(), list.size()));
+  ASSIGN_OR_RETURN(size_t n, BackingListxattr(path, list.data(), list.size()));
   for (size_t i = 0; i < n;) {
     std::string name(list.data() + i);
     i += name.size() + 1;
     absl::FixedArray<char> value(kListBytes);
-    ASSIGN_OR_RETURN(size_t got, backing::BackingGetxattr(
-                                     path, name, value.data(), value.size()));
+    ASSIGN_OR_RETURN(size_t got,
+                     BackingGetxattr(path, name, value.data(), value.size()));
     state.xattrs.push_back(absl::StrCat(
         name, "=",
         absl::BytesToHexString(std::string_view(value.data(), got))));
@@ -288,7 +287,7 @@ absl::StatusOr<std::string> RunAsBobHolding(
 // same namespace facts this caller's cases run among.
 absl::Status WriteProc(std::string_view path, std::string_view text) {
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_WRONLY));
-  return backing::BackingWrite(fd, text.data(), text.size()).status();
+  return BackingWrite(fd, text.data(), text.size()).status();
 }
 
 // Reads a pid from `socket`, maps that process's user namespace (uid 0
@@ -296,14 +295,14 @@ absl::Status WriteProc(std::string_view path, std::string_view text) {
 absl::Status MapUserNamespace(const FileDescriptor &socket,
                               std::string_view gid_map) {
   pid_t pid = 0;
-  ASSIGN_OR_RETURN(size_t n, backing::BackingRead(socket, &pid, sizeof(pid)));
+  ASSIGN_OR_RETURN(size_t n, BackingRead(socket, &pid, sizeof(pid)));
   if (n != sizeof(pid)) {
     return InternalErrorBuilder()
            << "The child sent no pid (" << n << " bytes)";
   }
   RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/uid_map"), "0 0 1"));
   RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/gid_map"), gid_map));
-  return backing::BackingWrite(socket, "m", 1).status();
+  return BackingWrite(socket, "m", 1).status();
 }
 
 // What `fn` returns, run in a child that is the root of a user namespace of
@@ -324,10 +323,9 @@ absl::StatusOr<std::string> InUserNamespace(
       InChild([&]() -> absl::StatusOr<std::string> {
         RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWUSER));
         pid_t pid = syscalls::getpid();
-        RETURN_IF_ERROR(
-            backing::BackingWrite(there, &pid, sizeof(pid)).status());
+        RETURN_IF_ERROR(BackingWrite(there, &pid, sizeof(pid)).status());
         char ack = 0;
-        ASSIGN_OR_RETURN(size_t n, backing::BackingRead(there, &ack, 1));
+        ASSIGN_OR_RETURN(size_t n, BackingRead(there, &ack, 1));
         if (n != 1) {
           return InternalErrorBuilder() << "The user namespace was not mapped";
         }
@@ -386,7 +384,7 @@ std::string Outcome(const absl::Status &status) {
 absl::StatusOr<std::string> WriteOutcome(std::string_view path) {
   absl::StatusOr<FileDescriptor> fd = syscalls::open(path, O_WRONLY | O_APPEND);
   if (!fd.ok()) return Outcome(fd.status());
-  return Outcome(backing::BackingWrite(*fd, "x\n", 2).status());
+  return Outcome(BackingWrite(*fd, "x\n", 2).status());
 }
 
 // The allocation cases mutate the first 4096 bytes.
@@ -395,7 +393,7 @@ constexpr off_t kAllocationBytes = 4096;
 absl::StatusOr<std::string> FallocateOutcome(std::string_view path, int mode) {
   absl::StatusOr<FileDescriptor> fd = syscalls::open(path, O_WRONLY);
   if (!fd.ok()) return Outcome(fd.status());
-  return Outcome(backing::BackingFallocate(*fd, mode, 0, kAllocationBytes));
+  return Outcome(BackingFallocate(*fd, mode, 0, kAllocationBytes));
 }
 
 constexpr std::string_view kCopySourceData = "source\n";
@@ -411,7 +409,7 @@ absl::StatusOr<std::string> CopyFileRangeOutcome(std::string_view path) {
   // dcfs/backing_syscalls.h:CopyFileRange copies up to len bytes at explicit
   // offsets without moving either descriptor's offset.
   return Outcome(
-      backing::BackingCopyFileRange(*src, 0, *dst, 0, kCopySourceData.size(), 0)
+      BackingCopyFileRange(*src, 0, *dst, 0, kCopySourceData.size(), 0)
           .status());
 }
 
@@ -419,7 +417,7 @@ absl::StatusOr<std::string> CopyFileRangeOutcome(std::string_view path) {
 constexpr off_t kTruncateBytes = 4;
 
 absl::StatusOr<std::string> TruncateOutcome(std::string_view path) {
-  return Outcome(backing::BackingTruncate(path, kTruncateBytes));
+  return Outcome(BackingTruncate(path, kTruncateBytes));
 }
 
 // The O_TRUNC open of the otrunc cases: what the shell's ": >file" does on an
@@ -436,8 +434,8 @@ absl::StatusOr<std::string> OTruncOutcome(std::string_view path) {
 // so reaches dcfs as the SETATTR that sets nothing (docs/design.md, "Caller
 // credentials"); a case with chown_uid changes the owner instead.
 absl::StatusOr<std::string> ChownOutcome(std::string_view path, uid_t uid) {
-  return Outcome(backing::BackingFchownat(
-      DirFd::Cwd(), path, uid, static_cast<gid_t>(-1), AT_SYMLINK_NOFOLLOW));
+  return Outcome(BackingFchownat(DirFd::Cwd(), path, uid,
+                                 static_cast<gid_t>(-1), AT_SYMLINK_NOFOLLOW));
 }
 
 // The setacl cases' operation: the caller sets the access ACL
@@ -462,11 +460,11 @@ absl::StatusOr<std::string> SetAclOutcome(std::string_view path) {
       .entries = {{.e_tag = ACL_USER_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
                   {.e_tag = ACL_GROUP_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
                   {.e_tag = ACL_OTHER, .e_perm = kReadWrite, .e_id = kNoId}}};
-  return Outcome(backing::BackingSetxattr(
-      path, "system.posix_acl_access",
-      std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&acl),
-                               sizeof(acl)),
-      0));
+  return Outcome(
+      BackingSetxattr(path, "system.posix_acl_access",
+                      std::span<const uint8_t>(
+                          reinterpret_cast<const uint8_t *>(&acl), sizeof(acl)),
+                      0));
 }
 
 // A version 2 file capability granting CAP_NET_RAW (struct vfs_cap_data in
@@ -481,7 +479,7 @@ vfs_cap_data FileCapability() {
 
 absl::Status SetFileCapability(std::string_view path) {
   vfs_cap_data capability = FileCapability();
-  return backing::BackingSetxattr(
+  return BackingSetxattr(
       path, "security.capability",
       std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&capability),
                                sizeof(capability)),
@@ -1025,12 +1023,11 @@ absl::Status MakeCaseFile(const SetidCaseSpec &c, std::string_view path,
     // The source is not under test: root owns it and every caller can read it.
     std::string source = absl::StrCat(path, ".source");
     RETURN_IF_ERROR(WriteFile(source, kCopySourceData));
-    RETURN_IF_ERROR(backing::BackingFchownat(DirFd::Cwd(), source, 0, 0, 0));
+    RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), source, 0, 0, 0));
     RETURN_IF_ERROR(syscalls::chmod(source, 0644));
   }
   RETURN_IF_ERROR(WriteFile(path, "test-data\n"));
-  RETURN_IF_ERROR(
-      backing::BackingFchownat(DirFd::Cwd(), path, owner, kSharedGroup, 0));
+  RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, owner, kSharedGroup, 0));
   return syscalls::chmod(
       path, c.setup == SetidSetupKind::kChmodWhileHeld ? kNoSetidMode : c.mode);
 }
@@ -1168,7 +1165,7 @@ absl::StatusOr<std::string> RunOpOnSide(const SetidCaseSpec &c,
   if (c.setup == SetidSetupKind::kWriteBeforeCapability) {
     ASSIGN_OR_RETURN(FileDescriptor fd,
                      syscalls::open(sides.op_path, O_WRONLY | O_APPEND));
-    RETURN_IF_ERROR(backing::BackingWrite(fd, "x\n", 2).status());
+    RETURN_IF_ERROR(BackingWrite(fd, "x\n", 2).status());
   }
   if (c.file_capability) {
     RETURN_IF_ERROR(SetFileCapability(sides.op_path));

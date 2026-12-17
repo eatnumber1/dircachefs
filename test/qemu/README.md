@@ -2423,7 +2423,7 @@ ext4, xfs and btrfs.
   behind a boundary vdc is mounted onto at runtime (`handle-boundary-*`).
 - `setattr_test` (`guest/setattr.sh`): step 4.1's `Setattr` write-through --
   chmod on a regular file, a directory, and a fifo (the three dispatch
-  paths in `backing::SetAttr`), plus `EOPNOTSUPP` chmod-ing a symlink
+  paths in `SetAttr`), plus `EOPNOTSUPP` chmod-ing a symlink
   itself; chown; truncate (shrink, grow, and EISDIR on a directory); and
   utimes (an explicit timestamp, "now", and a nanosecond-precision
   timestamp). Every change is checked against `/src` (it actually landed

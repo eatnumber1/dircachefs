@@ -152,7 +152,7 @@ if [ "$HAVE_STRACE" -eq 1 ]; then
 
   # fstatfs/fstatvfs/statfs are allowed even though they'd show up here: a
   # `df` on the mount is answered cheaply from the mount fd (Statfs ->
-  # backing::StatFilesystem), without opening anything under the source
+  # StatFilesystem), without opening anything under the source
   # tree. This test never actually calls df/statvfs, so in practice no line
   # should match even this exception -- it exists only to document that a
   # real dcfs run is allowed to make those calls without failing the check.

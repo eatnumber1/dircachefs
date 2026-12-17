@@ -548,7 +548,7 @@ Restart == RestartWith(FALSE)
 \* dirty set before the probe, which worked from its list in memory.
 RestartForgetsProbeList == RestartWith(TRUE)
 
-\* backing::Startup's probe of one listed row by handle
+\* Startup's probe of one listed row by handle
 \* (ProbeRecoveredRows): the row goes if its object was freed (ESTALE) or
 \* has no link left.
 ProbeRow(i) ==

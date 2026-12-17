@@ -167,7 +167,7 @@ DentVals == Objs \cup {NoRow, Unknown, Absent}
 (* names, its attributes (`eattrValid`, `eattr`), its dirty row (`edirty`) *)
 (* and its fill guards (`ge`) are their own. E's listing is never complete *)
 (* and never populated: a lookup of one of its names resolves the name     *)
-(* alone (backing::ResolveName). With ENames = {} (every configuration but *)
+(* alone (ResolveName). With ENames = {} (every configuration but *)
 (* the two-directory ones) nothing of E changes and D is what it was.      *)
 (* DirObjs are the objects that are directories: what a rename's types     *)
 (* (ENOTDIR, EISDIR) and the `..` of a moved directory (DotDotFollows)     *)
@@ -696,7 +696,7 @@ FsyncOnly(r) ==
     ELSE Force(TRUE, all, IF DirFsyncPersistsFiles THEN NamedObjs ELSE {})
 
 \* The barrier of sync point r's request, before it clears the dirty set:
-\* syncfs (backing::SyncBacking).
+\* syncfs (SyncBacking).
 SyncBarrier(r) == Syncfs
 
 \* The backing filesystem changes from bCur to b2: request r remembers the
@@ -845,13 +845,13 @@ UnchangedDB == UNCHANGED <<dbCur, dbOpts>>
 UnchangedGuards == UNCHANGED <<seq, inflight, eseq, durableD, ge, fm>>
 
 (***************************************************************************)
-(* backing::LookupOrPopulate(D, r.lk), then continue at r.cont with the   *)
+(* LookupOrPopulate(D, r.lk), then continue at r.cont with the   *)
 (* answer in `res`.                                                       *)
 (***************************************************************************)
 
 \* The cache lookup. A known answer is served from the cache; an unknown
-\* name is resolved alone (backing::ResolveName) if the listing is
-\* complete, else the directory is listed (backing::PopulateDirectory).
+\* name is resolved alone (ResolveName) if the listing is
+\* complete, else the directory is listed (PopulateDirectory).
 \* A name in LongNames (longer than the backing's f_namelen) is not looked
 \* up in the cache at all: it is resolved alone whatever the listing, and
 \* nothing is populated (the backing may answer ENAMETOOLONG, which records
@@ -938,7 +938,7 @@ EAttrs(d, r, ok) ==
     [d EXCEPT !.eattrValid = ok, !.eattr = IF ok THEN r.rdVer ELSE 0,
               !.eattrBad = ok /\ r.rdBad]
 \* F's row is never recorded current while F is open for writing
-\* (backing::WriteAttrs keeps an inode of Context::open_for_write unknown:
+\* (WriteAttrs keeps an inode of Context::open_for_write unknown:
 \* the kernel may write to it through passthrough at any moment). Unknown
 \* attributes hold no value here, so storing what a statx read while
 \* keeping it unknown, as WriteAttrs does, is the same row as storing

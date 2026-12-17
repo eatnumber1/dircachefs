@@ -322,7 +322,7 @@ class MetadataCacheTest : public ::testing::Test {
   }
 
   // A whole sync point's worth of clearing, with nothing running between
-  // its two halves (as backing::SyncBacking minus the syncfs).
+  // its two halves (as SyncBacking minus the syncfs).
   absl::Status SyncClear(std::span<const InodeId> keep = {}) {
     ASSIGN_OR_RETURN(SyncSnapshot synced, BeginSync(ctx_));
     return ClearDirty(ctx_, synced, keep);
@@ -3221,7 +3221,7 @@ TEST_F(MetadataCacheTest, ListDirCursorSurvivesRenameOverAndFailedRemove) {
 }
 
 // Audit-races "not a race": an inode generation of 0 means "could not be
-// read" (backing::ReadGeneration: no FS_IOC_GETVERSION, EACCES, ...), and
+// read" (ReadGeneration: no FS_IOC_GETVERSION, EACCES, ...), and
 // VerifyBackingIdentity already treats it as "unknown, same object". So
 // must UpsertInode: a transient failure to read the generation of an
 // object cached with its real one must not split it into a new row (and

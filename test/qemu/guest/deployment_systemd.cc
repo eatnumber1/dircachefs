@@ -138,15 +138,14 @@ absl::StatusOr<int> BootNumber() {
 // A file written whole and made durable.
 absl::Status WriteDurably(std::string_view path, std::string_view text) {
   constexpr mode_t kMode = 0644;
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::BackingOpenat(DirFd::Cwd(), path,
-                                          O_WRONLY | O_CREAT | O_TRUNC, kMode));
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, kMode));
   while (!text.empty()) {
-    ASSIGN_OR_RETURN(size_t n,
-                     backing::BackingWrite(fd, text.data(), text.size()));
+    ASSIGN_OR_RETURN(size_t n, BackingWrite(fd, text.data(), text.size()));
     text.remove_prefix(n);
   }
-  return backing::BackingFsync(fd);
+  return BackingFsync(fd);
 }
 
 absl::Status FileIs(std::string_view path, std::string_view want) {
@@ -269,25 +268,22 @@ absl::Status Build() {
   ASSIGN_OR_RETURN(std::string pool_unit, UnitOf(kPool));
   RETURN_IF_ERROR(Run({"/usr/bin/systemctl", "start", pool_unit}));
   RETURN_IF_ERROR(WriteDurably(Join(kPool, "top.txt"), "top"));
-  RETURN_IF_ERROR(
-      backing::BackingMkdirat(DirFd::Cwd(), Join(kPool, kBulk), kDirMode));
+  RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), Join(kPool, kBulk), kDirMode));
   for (int i = 0; i < kBulkFiles; ++i) {
     RETURN_IF_ERROR(WriteStringToFile(
         Join(Join(kPool, kBulk), absl::StrFormat("bulk-%04d", i)), "b"));
   }
   btrfs_ioctl_vol_args args = {};
   kSubvolume.copy(args.name, sizeof(args.name) - 1);
-  ASSIGN_OR_RETURN(
-      FileDescriptor top,
-      backing::BackingOpenat(DirFd::Cwd(), kPool, O_RDONLY | O_DIRECTORY));
-  RETURN_IF_ERROR(
-      backing::BackingIoctl(top, BTRFS_IOC_SUBVOL_CREATE, &args).status());
+  ASSIGN_OR_RETURN(FileDescriptor top,
+                   BackingOpenat(DirFd::Cwd(), kPool, O_RDONLY | O_DIRECTORY));
+  RETURN_IF_ERROR(BackingIoctl(top, BTRFS_IOC_SUBVOL_CREATE, &args).status());
   RETURN_IF_ERROR(WriteDurably(Join(Join(kPool, kSubvolume), "inside"),
                                "inside the subvolume"));
   // The covered directory of the submount: a file only dcfs's view of the
   // pool, not the mounted filesystem, has.
   std::string media = Join(kPool, kMedia);
-  RETURN_IF_ERROR(backing::BackingMkdirat(DirFd::Cwd(), media, kDirMode));
+  RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), media, kDirMode));
   RETURN_IF_ERROR(WriteDurably(Join(media, "covered"), "the covered one"));
   ASSIGN_OR_RETURN(std::string media_unit, UnitOf(media));
   RETURN_IF_ERROR(Run({"/usr/bin/systemctl", "start", media_unit}));
@@ -327,8 +323,8 @@ absl::Status ReadAllNames(const FileDescriptor &dir) {
   constexpr size_t kBufferBytes = 32768;
   std::vector<char> buffer(kBufferBytes);
   while (true) {
-    ASSIGN_OR_RETURN(ssize_t n, backing::BackingGetdents64(dir, buffer.data(),
-                                                           buffer.size()));
+    ASSIGN_OR_RETURN(ssize_t n,
+                     BackingGetdents64(dir, buffer.data(), buffer.size()));
     if (n == 0) return absl::OkStatus();
   }
 }
@@ -340,12 +336,12 @@ absl::Status ReadAllNames(const FileDescriptor &dir) {
 // the pool, which a recovery may have reset, is part of what is measured.
 absl::Status WarmListingReadsNothing() {
   ASSIGN_OR_RETURN(FileDescriptor held,
-                   backing::BackingOpenat(DirFd::Cwd(), Join(kCached, kBulk),
-                                          O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(DirFd::Cwd(), Join(kCached, kBulk),
+                                 O_RDONLY | O_DIRECTORY));
   RETURN_IF_ERROR(ColdCaches());
   ASSIGN_OR_RETURN(uint64_t before, SectorsRead(kPoolDisk));
   RETURN_IF_ERROR(ReadAllNames(held));
-  RETURN_IF_ERROR(backing::BackingFstatat(held, "bulk-0001").status());
+  RETURN_IF_ERROR(BackingFstatat(held, "bulk-0001").status());
   ASSIGN_OR_RETURN(uint64_t after, SectorsRead(kPoolDisk));
   if (after != before) {
     return absl::InternalError(
@@ -447,7 +443,7 @@ absl::Status StartNfs() {
        {std::array<std::string, 3>{"nfsd", "/proc/fs/nfsd", "nfsd"},
         {"sunrpc", "/var/lib/nfs/rpc_pipefs", "rpc_pipefs"}}) {
     absl::Status mounted =
-        backing::BackingMount(source.c_str(), target, type.c_str(), 0, nullptr);
+        BackingMount(source.c_str(), target, type.c_str(), 0, nullptr);
     if (!mounted.ok() && StatusToErrno(mounted) != EBUSY) return mounted;
   }
   RETURN_IF_ERROR(Run({"/usr/bin/systemd-tmpfiles", "--create",
@@ -530,12 +526,11 @@ absl::Status PreviousHandleStillOpens(int boot) {
   Handle handle;
   RETURN_IF_ERROR(handle.Load(saved));
   ASSIGN_OR_RETURN(FileDescriptor mount,
-                   backing::BackingOpenat(DirFd::Cwd(), kCached, O_RDONLY));
-  ASSIGN_OR_RETURN(FileDescriptor file, backing::BackingOpenByHandleAt(
-                                            mount, handle.get(), O_RDONLY));
+                   BackingOpenat(DirFd::Cwd(), kCached, O_RDONLY));
+  ASSIGN_OR_RETURN(FileDescriptor file,
+                   BackingOpenByHandleAt(mount, handle.get(), O_RDONLY));
   std::array<char, kTopFileBytes> buffer = {};
-  ASSIGN_OR_RETURN(size_t n,
-                   backing::BackingRead(file, buffer.data(), buffer.size()));
+  ASSIGN_OR_RETURN(size_t n, BackingRead(file, buffer.data(), buffer.size()));
   if (std::string_view(buffer.data(), n) != "top") {
     return absl::InternalError("the old handle opened another file");
   }
@@ -546,8 +541,8 @@ absl::Status SaveHandle(int boot) {
   Handle handle;
   handle.Reset();
   int mount_id = 0;
-  RETURN_IF_ERROR(backing::BackingNameToHandleAt(
-      DirFd::Cwd(), Join(kCached, "top.txt"), handle.get(), mount_id));
+  RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::Cwd(), Join(kCached, "top.txt"),
+                                        handle.get(), mount_id));
   return WriteDurably(HandleFile(boot), handle.Bytes());
 }
 
@@ -596,7 +591,7 @@ void ReportUnsyncedWrite() {
 }
 
 absl::Status RemoveThePowerCut() {
-  absl::Status status = backing::BackingUnlinkat(DirFd::Cwd(), kWrapperPath, 0);
+  absl::Status status = BackingUnlinkat(DirFd::Cwd(), kWrapperPath, 0);
   if (StatusToErrno(status) == ENOENT) return absl::OkStatus();
   return status;
 }
@@ -618,11 +613,11 @@ void CheckNfsSide(Report &report, int boot) {
 // Waits for the console to have written what the verdict printed: the reset
 // that follows is at once, and guest/init has lost a verdict to it before.
 absl::Status DrainConsole() {
-  ASSIGN_OR_RETURN(FileDescriptor console,
-                   backing::BackingOpenat(DirFd::Cwd(), "/dev/console",
-                                          O_WRONLY | O_NOCTTY));
+  ASSIGN_OR_RETURN(
+      FileDescriptor console,
+      BackingOpenat(DirFd::Cwd(), "/dev/console", O_WRONLY | O_NOCTTY));
   // TCSBRK with an argument other than 0 is tcdrain(3).
-  return backing::BackingIoctl(console, TCSBRK, 1).status();
+  return BackingIoctl(console, TCSBRK, 1).status();
 }
 
 int AsSystemctl(const std::vector<std::string> &given) {

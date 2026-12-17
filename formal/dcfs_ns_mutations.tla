@@ -6,7 +6,7 @@ EXTENDS dcfs_phase1
 (* DirCacheFS::Link of a file Tmpfile made). To D the second is a create  *)
 (* too: a new object appears under a name that did not exist; the only    *)
 (* difference is that the code knows which object, so its phase 3 needs  *)
-(* no probe (backing::RecordNewLink links the name to the file's row).    *)
+(* no probe (RecordNewLink links the name to the file's row).    *)
 
 (* Phase 3 is one transaction (russ, 2026-12-13, row F1513): after a       *)
 (* mutation's syscall the code reads what it will record -- a create's     *)
@@ -69,7 +69,7 @@ CSys(p) ==
                                              !.eff = "EEXIST"])
     /\ UnchangedDB /\ UnchangedGuards /\ UNCHANGED servedWrong
 
-\* Phase 3, backing::ProbeNewChild: probe the new name. Then, if it found
+\* Phase 3, ProbeNewChild: probe the new name. Then, if it found
 \* the object, D's statx (C_dstat, a Stat), with the mutation in flight;
 \* if not, the create fails at once (C_rec).
 CProbe(p) ==

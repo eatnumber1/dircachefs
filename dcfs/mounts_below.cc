@@ -91,9 +91,8 @@ bool ForcedReadOnlyIn(std::string_view mountinfo, uint64_t mount_id) {
 }
 
 absl::StatusOr<bool> ForcedReadOnly(const HeldSourceMount &source) {
-  ASSIGN_OR_RETURN(
-      struct statx stx,
-      backing::BackingStatx(source.fd_, "", AT_EMPTY_PATH, STATX_MNT_ID));
+  ASSIGN_OR_RETURN(struct statx stx,
+                   BackingStatx(source.fd_, "", AT_EMPTY_PATH, STATX_MNT_ID));
   if ((stx.stx_mask & STATX_MNT_ID) == 0) return false;
   ASSIGN_OR_RETURN(std::string contents, ReadMountinfo());
   return ForcedReadOnlyIn(contents, stx.stx_mnt_id);
@@ -311,9 +310,8 @@ StackDepth StackDepthIn(std::string_view mountinfo, uint64_t mount_id,
 // it is asked for without STATX_MNT_ID_UNIQUE (fs/stat.c:vfs_statx_path,
 // Linux v7.3-rc7).
 absl::StatusOr<StackDepth> BackingStackDepth(const HeldSourceMount &source) {
-  ASSIGN_OR_RETURN(
-      struct statx stx,
-      backing::BackingStatx(source.fd_, "", AT_EMPTY_PATH, STATX_MNT_ID));
+  ASSIGN_OR_RETURN(struct statx stx,
+                   BackingStatx(source.fd_, "", AT_EMPTY_PATH, STATX_MNT_ID));
   ASSIGN_OR_RETURN(std::string contents, ReadMountinfo());
   return StackDepthIn(
       contents, stx.stx_mnt_id,
@@ -325,9 +323,9 @@ absl::StatusOr<StackDepth> BackingStackDepth(const HeldSourceMount &source) {
         // automount: a layer's mount is held while it is a layer, so a path
         // that reaches an automount point not mounted (STATX_ATTR_AUTOMOUNT,
         // fs/stat.c:vfs_getattr_nosec) names another object: unknown.
-        ASSIGN_OR_RETURN(struct statx layer,
-                         backing::BackingStatx(DirFd::Cwd(), path,
-                                               AT_NO_AUTOMOUNT, STATX_MNT_ID));
+        ASSIGN_OR_RETURN(
+            struct statx layer,
+            BackingStatx(DirFd::Cwd(), path, AT_NO_AUTOMOUNT, STATX_MNT_ID));
         if ((layer.stx_attributes & STATX_ATTR_AUTOMOUNT) != 0) {
           return FailedPreconditionErrorBuilder()
                  << "an automount point not mounted";

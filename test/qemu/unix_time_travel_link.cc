@@ -47,10 +47,9 @@ absl::Status UnixTimeTravelLink::Send(const TimeTravelMessage &message) {
 absl::Status UnixTimeTravelLink::SendStartAck(
     const TimeTravelMessage &ack, std::span<const std::byte> shared_page) {
   ASSIGN_OR_RETURN(FileDescriptor shared, MemfdCreate("um-timetravel-shm", 0));
-  RETURN_IF_ERROR(backing::BackingFtruncate(shared, shared_page.size()));
-  ASSIGN_OR_RETURN(size_t written,
-                   backing::BackingPwrite(shared, shared_page.data(),
-                                          shared_page.size(), 0));
+  RETURN_IF_ERROR(BackingFtruncate(shared, shared_page.size()));
+  ASSIGN_OR_RETURN(size_t written, BackingPwrite(shared, shared_page.data(),
+                                                 shared_page.size(), 0));
   if (written != shared_page.size()) {
     return absl::DataLossError("short write of the shared page");
   }

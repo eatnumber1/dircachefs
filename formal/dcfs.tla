@@ -671,7 +671,7 @@ RenameCrashAtomic ==
 (* dcfs answers a directory's `..` from the cache: CachedParentOf is the  *)
 (* directory holding the one present row that names it (a RET_CHECK: at    *)
 (* most one), and only with none does it ask the backing filesystem        *)
-(* (backing::ParentOf). So for every directory object X the backing        *)
+(* (ParentOf). So for every directory object X the backing        *)
 (* filesystem names, the cache holds at most one present row of X, and     *)
 (* that row is in the directory the backing filesystem has X in: while    *)
 (* serving, and in what recovery makes of every state a crash may leave.   *)

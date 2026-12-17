@@ -31,20 +31,20 @@
 --                     startup refuses SOURCE on another filesystem.
 --   clean_shutdown    1 once a run has shut down cleanly (backing
 --                     filesystems synced, dirty set empty, WAL
---                     checkpointed: backing::FinishRun), 0 while a run is
---                     going (set durably by backing::StartRun at every
+--                     checkpointed: FinishRun), 0 while a run is
+--                     going (set durably by StartRun at every
 --                     start). 0 at the next start means the last run
 --                     crashed, or the machine lost power, and the dirty
 --                     set must be recovered. 1 at creation.
 --   boot_id           /proc/sys/kernel/random/boot_id as of the last
---                     start (backing::StartRun), so the next start can
+--                     start (StartRun), so the next start can
 --                     tell a machine crash from a daemon crash in its log.
 --                     NULL until the first start.
 --   sync_owed         1 when this cache replaced an older one that did not
 --                     end cleanly, or held dirty rows (Migrate's fresh
 --                     start): what that run changed may not be durable,
 --                     and nothing now says what, so the start syncs the
---                     backing once before serving (backing::Startup) and
+--                     backing once before serving (Startup) and
 --                     clears it. 0 otherwise.
 --   subvolume_rows_dropped  how many `subvolumes` rows have been deleted
 --                     (trigger subvolumes_dropped: a relisting, a cascade
@@ -75,7 +75,7 @@ CREATE TABLE cache_state (
 -- boundary_name, and is the only row dcfs writes: a mount below SOURCE is not
 -- in the clone dcfs reads through, and a subvolume is a stub (`subvolumes`),
 -- not a filesystem of its own. The other columns are unused today
--- (backing::StartupPurge forgets any other row).
+-- (StartupPurge forgets any other row).
 -- This forms a reference cycle with inodes (inodes.device_id
 -- references filesystems.device_id, and filesystems.parent_inode
 -- references inodes.id) -- SQLite permits this because foreign keys are
@@ -284,7 +284,7 @@ CREATE TABLE xattrs (
 
 -- The durable dirty set: every inode whose cached attributes, dentries (as
 -- a parent), symlink target or xattrs a mutation has changed since the
--- backing filesystems were last synced (backing::SyncBacking: syncfs, then
+-- backing filesystems were last synced (SyncBacking: syncfs, then
 -- DELETE FROM dirty). Phase 1 of every mutation inserts the inodes it is
 -- about to change, in a transaction committed with synchronous=FULL, before
 -- the backing syscall; phase 3 never removes rows. After an unclean

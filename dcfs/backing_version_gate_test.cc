@@ -23,7 +23,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::backing {
+namespace dcfs {
 namespace {
 
 // The f_type fstatfs(2) reports for every descriptor while set: a source of
@@ -165,4 +165,4 @@ int __wrap_fstatfs64(int fd, struct statfs *buf) {
   return rc;
 }
 }
-}  // namespace dcfs::backing
+}  // namespace dcfs

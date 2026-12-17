@@ -256,8 +256,8 @@ FileCreatePhase3Failed(p) == FCRecFailed(p) /\ F
 FileLookupCommit(p) == FLCommit(p) /\ F
 
 -----------------------------------------------------------------------------
-(* Crashes, startup recovery (backing::StartRun) and clean shutdown        *)
-(* (backing::FinishRun).                                                   *)
+(* Crashes, startup recovery (StartRun) and clean shutdown        *)
+(* (FinishRun).                                                   *)
 
 \* The daemon's memory is gone: no request, no guard, no durable-set entry.
 ResetMemory ==
@@ -384,7 +384,7 @@ Recover ==
                    ps, servedWrong, stamp, muts, crashes>>
 
 \* StartRun's last transaction, kSync: clean_shutdown = 0 (and the boot id).
-\* Then backing::Startup's probe (ProbesDone).
+\* Then Startup's probe (ProbesDone).
 StartRun ==
     /\ mode = "start"
     /\ Commit([dbCur EXCEPT !.clean = FALSE], TRUE)
@@ -417,7 +417,7 @@ RecoverClearsDirtyFirst ==
        /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm,
                       running, ps, servedWrong, stamp, muts, crashes>>
 
-\* backing::Startup, after InitRoot: the probe of the recovered rows
+\* Startup, after InitRoot: the probe of the recovered rows
 \* (ProbeRecoveredRows, not modelled for D) ends; the rows stay dirty until
 \* a sync point. Then the daemon serves.
 \* Step 23.11: for F, ProbeRecoveredRows is modelled: a row in the dirty

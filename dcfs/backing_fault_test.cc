@@ -193,7 +193,7 @@ ssize_t __wrap_getxattr(const char *path, const char *name, void *value,
             "__dcfs_wrapper_calls_"
             "getxattr"){dcfs::WrapperScope::kScenario, ""};
     calls.Fired();
-    EXPECT_THAT(dcfs::backing::BackingSetxattr(
+    EXPECT_THAT(dcfs::BackingSetxattr(
                     path, name,
                     std::span<const uint8_t>(
                         reinterpret_cast<const uint8_t *>(st.grow_value.data()),
@@ -220,7 +220,7 @@ ssize_t __wrap_listxattr(const char *path, char *list, size_t size) {
     calls.Fired();
     const std::string value = "v";
     EXPECT_THAT(
-        dcfs::backing::BackingSetxattr(
+        dcfs::BackingSetxattr(
             path, st.grow_new_name,
             std::span<const uint8_t>(
                 reinterpret_cast<const uint8_t *>(value.data()), value.size()),
@@ -373,11 +373,9 @@ class BackingFaultTest : public ::testing::Test {
     const char *tmpdir = std::getenv("TEST_TMPDIR");
     ASSERT_NE(tmpdir, nullptr);
     ASSERT_OK_AND_ASSIGN(
-        tmpdir_fd_,
-        backing::BackingOpenat(DirFd::Cwd(), tmpdir, O_PATH | O_DIRECTORY));
-    ASSERT_OK_AND_ASSIGN(file_fd_,
-                         backing::BackingOpenat(tmpdir_fd_, "test_file",
-                                                O_CREAT | O_RDWR, 0600));
+        tmpdir_fd_, BackingOpenat(DirFd::Cwd(), tmpdir, O_PATH | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(file_fd_, BackingOpenat(tmpdir_fd_, "test_file",
+                                                 O_CREAT | O_RDWR, 0600));
   }
 
   void TearDown() override { GetFaultState() = FaultState(); }
@@ -385,7 +383,7 @@ class BackingFaultTest : public ::testing::Test {
   std::string ProcPath() const { return ProcFdPath(file_fd_); }
 
   absl::Status SetXattr(std::string_view name, std::string_view value) {
-    return backing::BackingFsetxattr(
+    return BackingFsetxattr(
         file_fd_, name,
         std::span<const uint8_t>(
             reinterpret_cast<const uint8_t *>(value.data()), value.size()),
@@ -413,20 +411,20 @@ TEST_F(BackingFaultTest, AValueThatGrewAfterItsSizingIsErangeOnce) {
   st.getxattr_name = "user.dcfs_native";
   st.grow_value = grown_value;
   absl::StatusOr<size_t> size =
-      backing::BackingGetxattr(ProcPath(), "user.dcfs_native", nullptr, 0);
+      BackingGetxattr(ProcPath(), "user.dcfs_native", nullptr, 0);
   ASSERT_THAT(size, IsOkAndHolds(1u));
   char buf[1];
   absl::StatusOr<size_t> read =
-      backing::BackingGetxattr(ProcPath(), "user.dcfs_native", buf, *size);
+      BackingGetxattr(ProcPath(), "user.dcfs_native", buf, *size);
   EXPECT_EQ(StatusToErrno(read.status()), ERANGE) << read.status();
 
   st = FaultState();
   st.getxattr_path = ProcPath();
   st.getxattr_name = "user.dcfs_erange";
   st.grow_value = grown_value;
-  ASSERT_THAT(backing::ReadXattrFdSized(file_fd_, "user.dcfs_erange", 0),
-              IsOkAndHolds(Optional(Field(&backing::XattrBytes::length, 1u))));
-  auto value = backing::ReadXattrFdSized(file_fd_, "user.dcfs_erange", 1);
+  ASSERT_THAT(ReadXattrFdSized(file_fd_, "user.dcfs_erange", 0),
+              IsOkAndHolds(Optional(Field(&XattrBytes::length, 1u))));
+  auto value = ReadXattrFdSized(file_fd_, "user.dcfs_erange", 1);
   EXPECT_EQ(StatusToErrno(value.status()), ERANGE) << value.status();
   EXPECT_EQ(st.getxattr_calls, 2) << "one sizing and one read";
 }
@@ -440,19 +438,18 @@ TEST_F(BackingFaultTest, AListThatGrewAfterItsSizingIsErangeOnce) {
   FaultState &st = GetFaultState();
   st.listxattr_path = ProcPath();
   st.grow_new_name = "user.dcfs_list_b";
-  absl::StatusOr<size_t> size =
-      backing::BackingListxattr(ProcPath(), nullptr, 0);
+  absl::StatusOr<size_t> size = BackingListxattr(ProcPath(), nullptr, 0);
   ASSERT_THAT(size, IsOk());
   absl::FixedArray<char> buf(*size);
   absl::StatusOr<size_t> read =
-      backing::BackingListxattr(ProcPath(), buf.data(), buf.size());
+      BackingListxattr(ProcPath(), buf.data(), buf.size());
   EXPECT_EQ(StatusToErrno(read.status()), ERANGE) << read.status();
 
   st = FaultState();
   st.listxattr_path = ProcPath();
   st.grow_new_name = "user.dcfs_list_c";
-  ASSERT_THAT(backing::ListXattrsFdSized(file_fd_, 0), IsOk());
-  auto names = backing::ListXattrsFdSized(file_fd_, *size);
+  ASSERT_THAT(ListXattrsFdSized(file_fd_, 0), IsOk());
+  auto names = ListXattrsFdSized(file_fd_, *size);
   EXPECT_EQ(StatusToErrno(names.status()), ERANGE) << names.status();
   EXPECT_EQ(st.listxattr_calls, 2) << "one sizing and one read";
 }
@@ -463,7 +460,7 @@ TEST_F(BackingFaultTest, AListThatGrewAfterItsSizingIsErangeOnce) {
 TEST_F(BackingFaultTest, AGroupListThatGrewAfterItsCountIsEinvalOnce) {
   FaultState &st = GetFaultState();
   st.getgroups_list_grew = true;
-  absl::StatusOr<std::vector<gid_t>> groups = backing::GetGroups();
+  absl::StatusOr<std::vector<gid_t>> groups = GetGroups();
   EXPECT_EQ(StatusToErrno(groups.status()), EINVAL) << groups.status();
   EXPECT_EQ(st.getgroups_calls, 2) << "one count and one read";
 }
@@ -476,48 +473,47 @@ TEST_F(BackingFaultTest, ASymlinkTargetLongerThanTheOldCapIsReadWhole) {
   for (size_t i = 0; i < 20000; ++i) {
     target += static_cast<char>('a' + (i % 26));
   }
-  ASSERT_THAT(backing::BackingSymlinkat("x", tmpdir_fd_, "long_link"), IsOk());
+  ASSERT_THAT(BackingSymlinkat("x", tmpdir_fd_, "long_link"), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor link,
-      backing::BackingOpenat(tmpdir_fd_, "long_link", O_PATH | O_NOFOLLOW));
+      BackingOpenat(tmpdir_fd_, "long_link", O_PATH | O_NOFOLLOW));
   FaultState &st = GetFaultState();
   st.fake_link_fd = DescriptorNumber(link);
   st.fake_target = target;
   st.fake_statx_size = target.size();
 
-  EXPECT_THAT(backing::ReadSymlinkFd(link), IsOkAndHolds(target));
+  EXPECT_THAT(ReadSymlinkFd(link), IsOkAndHolds(target));
 }
 
 // readlinkat(2) filling the buffer sized from the symlink's size plus one
 // means the target is not the one that size described: ERANGE, as for an
 // xattr that grew between the size query and the read.
 TEST_F(BackingFaultTest, ASymlinkTargetThatFillsTheBufferIsReportedChanged) {
-  ASSERT_THAT(backing::BackingSymlinkat("abc", tmpdir_fd_, "full_link"),
-              IsOk());
+  ASSERT_THAT(BackingSymlinkat("abc", tmpdir_fd_, "full_link"), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor link,
-      backing::BackingOpenat(tmpdir_fd_, "full_link", O_PATH | O_NOFOLLOW));
+      BackingOpenat(tmpdir_fd_, "full_link", O_PATH | O_NOFOLLOW));
   FaultState &st = GetFaultState();
   st.fake_link_fd = DescriptorNumber(link);
   st.fake_target = "abcdefgh";
 
-  absl::StatusOr<std::string> target = backing::ReadSymlinkFd(link);
+  absl::StatusOr<std::string> target = ReadSymlinkFd(link);
   EXPECT_EQ(StatusToErrno(target.status()), ERANGE) << target.status();
 }
 
 // A link that reports size 0 is read into a PATH_MAX buffer; a target that
 // fills it is reported as not fitting, not as longer than "0 bytes".
 TEST_F(BackingFaultTest, ASizeZeroLinkThatFillsTheBufferSaysItDoesNotFit) {
-  ASSERT_THAT(backing::BackingSymlinkat("x", tmpdir_fd_, "zero_link"), IsOk());
+  ASSERT_THAT(BackingSymlinkat("x", tmpdir_fd_, "zero_link"), IsOk());
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor link,
-      backing::BackingOpenat(tmpdir_fd_, "zero_link", O_PATH | O_NOFOLLOW));
+      BackingOpenat(tmpdir_fd_, "zero_link", O_PATH | O_NOFOLLOW));
   FaultState &st = GetFaultState();
   st.fake_link_fd = DescriptorNumber(link);
   st.fake_target = std::string(PATH_MAX, 'a');
   st.fake_statx_size = 0;
 
-  absl::StatusOr<std::string> target = backing::ReadSymlinkFd(link);
+  absl::StatusOr<std::string> target = ReadSymlinkFd(link);
   EXPECT_EQ(StatusToErrno(target.status()), ERANGE) << target.status();
   EXPECT_THAT(target.status(),
               StatusIs(::testing::_,
@@ -532,20 +528,20 @@ TEST_F(BackingFaultTest, ASizeZeroLinkThatFillsTheBufferSaysItDoesNotFit) {
 TEST_F(BackingFaultTest, AFallocateFailsWhereCapgetFails) {
   GetFaultState().capget_errno = EACCES;
   absl::Status fallocated =
-      backing::FallocateFd(Credentials{.uid = 1000, .gid = 1000, .groups = {}},
-                           file_fd_, 0, 0, 4096);
+      FallocateFd(Credentials{.uid = 1000, .gid = 1000, .groups = {}}, file_fd_,
+                  0, 0, 4096);
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(fallocated), EACCES) << fallocated;
-  ASSERT_OK_AND_ASSIGN(struct stat st, backing::BackingFstat(file_fd_));
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file_fd_));
   EXPECT_EQ(st.st_size, 0);
 }
 
 // The startup check reads the same capabilities: where capget(2) fails, it
 // fails with capget's errno, not with a verdict on CAP_FSETID.
 TEST_F(BackingFaultTest, TheCapFsetidCheckFailsWhereCapgetFails) {
-  EXPECT_THAT(backing::RequireCapFsetid("dcfs"), IsOk());
+  EXPECT_THAT(RequireCapFsetid("dcfs"), IsOk());
   GetFaultState().capget_errno = EACCES;
-  absl::Status checked = backing::RequireCapFsetid("dcfs");
+  absl::Status checked = RequireCapFsetid("dcfs");
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(checked), EACCES) << checked;
 }
@@ -560,7 +556,7 @@ TEST_F(BackingFaultTest, ANonRootChownWithoutCapFsetidFailsWhereCapgetFails) {
   // chosen: any id but 0.
   constexpr uid_t kNonRoot = 1000;
   GetFaultState().capget_errno = EACCES;
-  absl::Status chowned = backing::SetAttrFd(
+  absl::Status chowned = SetAttrFd(
       Credentials{.uid = kNonRoot, .gid = kNonRoot, .groups = {}}, file_fd_,
       /*attr=*/{}, /*to_set=*/0);
   GetFaultState().capget_errno = 0;
@@ -575,12 +571,11 @@ TEST_F(BackingFaultTest, ANonRootChownWithCapFsetidFailsWhereCapgetFails) {
   // chosen: any id but 0.
   constexpr uid_t kNonRoot = 1000;
   GetFaultState().capget_errno = EACCES;
-  absl::Status chowned =
-      backing::SetAttrFd(Credentials{.uid = kNonRoot,
-                                     .gid = kNonRoot,
-                                     .groups = {},
-                                     .cap_fsetid_wrt_inode = true},
-                         file_fd_, /*attr=*/{}, /*to_set=*/0);
+  absl::Status chowned = SetAttrFd(Credentials{.uid = kNonRoot,
+                                               .gid = kNonRoot,
+                                               .groups = {},
+                                               .cap_fsetid_wrt_inode = true},
+                                   file_fd_, /*attr=*/{}, /*to_set=*/0);
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(chowned), EACCES) << chowned;
 }
@@ -599,9 +594,8 @@ constexpr mode_t kReadWriteForAll =
 // a chown by root without CAP_FSETID clears setgid from it
 // (fs/attr.c:setattr_should_drop_sgid (Linux v7.3-rc7)).
 absl::Status MakeSetgidOutsideRootsGroups(const FileDescriptor &fd) {
-  RETURN_IF_ERROR(
-      backing::BackingFchownat(fd, "", 0, kOtherGroup, AT_EMPTY_PATH));
-  return backing::BackingFchmod(fd, S_ISGID | kReadWriteForAll);
+  RETURN_IF_ERROR(BackingFchownat(fd, "", 0, kOtherGroup, AT_EMPTY_PATH));
+  return BackingFchmod(fd, S_ISGID | kReadWriteForAll);
 }
 
 // Root without CAP_FSETID chowns with the capability out of the effective
@@ -611,11 +605,11 @@ TEST_F(BackingFaultTest, ARootChownWithoutCapFsetidFailsWhereCapgetFails) {
   ASSERT_THAT(MakeSetgidOutsideRootsGroups(file_fd_), IsOk());
   GetFaultState().capget_errno = EACCES;
   absl::Status chowned =
-      backing::SetAttrFd(Credentials{.uid = 0, .gid = 0, .groups = {}},
-                         file_fd_, /*attr=*/{}, /*to_set=*/0);
+      SetAttrFd(Credentials{.uid = 0, .gid = 0, .groups = {}}, file_fd_,
+                /*attr=*/{}, /*to_set=*/0);
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(chowned), EACCES) << chowned;
-  ASSERT_OK_AND_ASSIGN(struct stat st, backing::BackingFstat(file_fd_));
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file_fd_));
   EXPECT_EQ(st.st_mode & ALLPERMS, S_ISGID | kReadWriteForAll);
   EXPECT_THAT(BackingDoor(), IsOk());
 }
@@ -633,8 +627,8 @@ TEST_F(BackingFaultTest, ARootChownThatCannotRaiseCapFsetidAgainPoisons) {
     // The lowering's read.
     GetFaultState().capget_calls_before_errno = 1;
     absl::Status chowned =
-        backing::SetAttrFd(Credentials{.uid = 0, .gid = 0, .groups = {}},
-                           file_fd_, /*attr=*/{}, /*to_set=*/0);
+        SetAttrFd(Credentials{.uid = 0, .gid = 0, .groups = {}}, file_fd_,
+                  /*attr=*/{}, /*to_set=*/0);
     EXPECT_THAT(chowned, IsOk());
     EXPECT_THAT(BackingDoor(), Not(IsOk()));
     syscalls::_exit(HasFailure() ? 1 : 0);
@@ -644,7 +638,7 @@ TEST_F(BackingFaultTest, ARootChownThatCannotRaiseCapFsetidAgainPoisons) {
   // 0: exited with status 0, every check passed (the child reports any
   // other).
   EXPECT_EQ(wait_status, 0);
-  ASSERT_OK_AND_ASSIGN(struct stat st, backing::BackingFstat(file_fd_));
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file_fd_));
   EXPECT_EQ(st.st_mode & ALLPERMS, kReadWriteForAll);
   EXPECT_THAT(BackingDoor(), IsOk());
 }
@@ -677,11 +671,10 @@ TEST_F(BackingFaultTest, ACapabilityTheDaemonLacksIsNotRaisedForTheCaller) {
                .inheritable = have->inheritable}),
           IsOk());
     }
-    EXPECT_THAT(backing::SetAttrFd(caller, file_fd_, /*attr=*/{},
-                                   /*to_set=*/0),
+    EXPECT_THAT(SetAttrFd(caller, file_fd_, /*attr=*/{},
+                          /*to_set=*/0),
                 IsOk());
-    EXPECT_THAT(backing::SetXattrFd(caller, file_fd_, "user.k", "v", 0),
-                IsOk());
+    EXPECT_THAT(SetXattrFd(caller, file_fd_, "user.k", "v", 0), IsOk());
     syscalls::_exit(HasFailure() ? 1 : 0);
   }
   int wait_status = -1;
@@ -725,9 +718,9 @@ TEST_F(BackingFaultTest, ACallerCallsWithItsOwnCapabilitiesAlone) {
     SCOPED_TRACE(fallocate ? "fallocate" : "chown");
     st.capset_effective.clear();
     st.capget_calls = 0;
-    EXPECT_THAT(fallocate ? backing::FallocateFd(caller, file_fd_, 0, 0, 1)
-                          : backing::SetAttrFd(caller, file_fd_, /*attr=*/{},
-                                               /*to_set=*/0),
+    EXPECT_THAT(fallocate ? FallocateFd(caller, file_fd_, 0, 0, 1)
+                          : SetAttrFd(caller, file_fd_, /*attr=*/{},
+                                      /*to_set=*/0),
                 IsOk());
     EXPECT_EQ(st.capget_calls, 1);
     ASSERT_EQ(st.capset_effective.size(), 2u);
@@ -750,8 +743,7 @@ TEST_F(BackingFaultTest, ACallerHoldingCapSysResourceKeepsIt) {
   Credentials caller{
       .uid = kNonRootCaller, .gid = kNonRootCaller, .groups = {}};
   caller.capabilities.Add(CAP_SYS_RESOURCE);
-  EXPECT_THAT(backing::SetAttrFd(caller, file_fd_, /*attr=*/{}, /*to_set=*/0),
-              IsOk());
+  EXPECT_THAT(SetAttrFd(caller, file_fd_, /*attr=*/{}, /*to_set=*/0), IsOk());
   const std::vector<CapabilitySet> &sets = GetFaultState().capset_effective;
   ASSERT_EQ(sets.size(), 2u);
   EXPECT_TRUE(sets[0].Has(CAP_SYS_RESOURCE));
@@ -766,7 +758,7 @@ TEST_F(BackingFaultTest, ACallerHoldingCapSysResourceKeepsIt) {
 // sets are lowered and put back either way.
 TEST_F(BackingFaultTest, AnIoctlAsACallerGoesWithItsOwnCapabilitiesAlone) {
   ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
-  absl::StatusOr<std::string> flags = backing::IoctlFd(
+  absl::StatusOr<std::string> flags = IoctlFd(
       Credentials{.uid = kNonRootCaller, .gid = kNonRootCaller, .groups = {}},
       file_fd_, FS_IOC_GETFLAGS, "", sizeof(int));
   EXPECT_TRUE(flags.ok() || StatusToErrno(flags.status()) == ENOTTY)
@@ -788,9 +780,8 @@ TEST_F(BackingFaultTest, ARootCallerKeepsItsCapabilities) {
   }
   ASSERT_THAT(HoldsRootsCapabilities(), IsOk());
   GetFaultState().capget_errno = EACCES;
-  absl::Status set =
-      backing::SetXattrFd(Credentials{.uid = 0, .gid = 0, .groups = {}},
-                          file_fd_, "user.k", "v", 0);
+  absl::Status set = SetXattrFd(Credentials{.uid = 0, .gid = 0, .groups = {}},
+                                file_fd_, "user.k", "v", 0);
   GetFaultState().capget_errno = 0;
   EXPECT_THAT(set, IsOk());
   EXPECT_THAT(GetFaultState().capset_effective, ::testing::IsEmpty());
@@ -811,26 +802,25 @@ TEST_F(BackingFaultTest,
   vfs_cap_data capability{};
   capability.magic_etc = VFS_CAP_REVISION_2;
   capability.data[0].permitted = 1U << CAP_NET_RAW;
-  ASSERT_THAT(backing::BackingFsetxattr(
-                  file_fd_, "security.capability",
-                  std::span<const uint8_t>(
-                      reinterpret_cast<const uint8_t *>(&capability),
-                      sizeof(capability)),
-                  0),
-              IsOk());
-  EXPECT_THAT(backing::RemoveXattrFd(Credentials{.uid = kNonRootCaller,
-                                                 .gid = kNonRootCaller,
-                                                 .groups = {}},
-                                     file_fd_, "security.capability"),
+  ASSERT_THAT(
+      BackingFsetxattr(file_fd_, "security.capability",
+                       std::span<const uint8_t>(
+                           reinterpret_cast<const uint8_t *>(&capability),
+                           sizeof(capability)),
+                       0),
+      IsOk());
+  EXPECT_THAT(RemoveXattrFd(Credentials{.uid = kNonRootCaller,
+                                        .gid = kNonRootCaller,
+                                        .groups = {}},
+                            file_fd_, "security.capability"),
               IsOk());
   EXPECT_FALSE(GetFaultState().capset_effective.empty());
   EXPECT_TRUE(GetFaultState().capset_effective.front().Has(CAP_SETFCAP));
   char buf[sizeof(capability)];
-  EXPECT_EQ(
-      StatusToErrno(backing::BackingGetxattr(ProcPath(), "security.capability",
-                                             buf, sizeof(buf))
-                        .status()),
-      ENODATA);
+  EXPECT_EQ(StatusToErrno(BackingGetxattr(ProcPath(), "security.capability",
+                                          buf, sizeof(buf))
+                              .status()),
+            ENODATA);
 }
 
 // Where the capabilities taken out cannot be put back after the call (the
@@ -847,10 +837,10 @@ TEST_F(BackingFaultTest, CapabilitiesThatCannotBePutBackPoison) {
     st.capset_errno = EPERM;
     // The lowering.
     st.capset_calls_before_errno = 1;
-    EXPECT_THAT(backing::SetAttrFd(Credentials{.uid = kNonRootCaller,
-                                               .gid = kNonRootCaller,
-                                               .groups = {}},
-                                   file_fd_, /*attr=*/{}, /*to_set=*/0),
+    EXPECT_THAT(SetAttrFd(Credentials{.uid = kNonRootCaller,
+                                      .gid = kNonRootCaller,
+                                      .groups = {}},
+                          file_fd_, /*attr=*/{}, /*to_set=*/0),
                 IsOk());
     EXPECT_EQ(st.capset_effective.size(), 2u);
     EXPECT_THAT(BackingDoor(), Not(IsOk()));
@@ -885,10 +875,10 @@ class BackingBtimeFaultTest : public BackingFaultTest {
     // FileHandle::Open opens handles through (dcfs/file_handle.cc).
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor owned,
-        backing::BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
-    ASSERT_OK_AND_ASSIGN(RootIdentity root, backing::ProbeRoot(ctx_, owned));
+        BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, owned));
     ASSERT_THAT(Migrate(db_, root), IsOk());
-    ASSERT_THAT(backing::InitRoot(ctx_, std::move(owned)), IsOk());
+    ASSERT_THAT(InitRoot(ctx_, std::move(owned)), IsOk());
   }
 
   void TearDown() override {
@@ -906,18 +896,17 @@ class BackingBtimeFaultTest : public BackingFaultTest {
   }
 
   void WriteFile(std::string_view rel, std::string_view contents) {
-    ASSERT_OK_AND_ASSIGN(
-        FileDescriptor fd,
-        backing::BackingOpenat(DirFd::Cwd(), Path(rel),
-                               O_WRONLY | O_CREAT | O_TRUNC, 0644));
-    ASSERT_THAT(backing::BackingWrite(fd, contents.data(), contents.size()),
+    ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                         BackingOpenat(DirFd::Cwd(), Path(rel),
+                                       O_WRONLY | O_CREAT | O_TRUNC, 0644));
+    ASSERT_THAT(BackingWrite(fd, contents.data(), contents.size()),
                 IsOkAndHolds(contents.size()));
   }
 
   // The inode of `name` in the root, populating the root if it is unknown.
   absl::StatusOr<InodeId> Id(std::string_view name) {
     ASSIGN_OR_RETURN(LookupResult result,
-                     backing::LookupOrPopulate(ctx_, kRootInode, name));
+                     LookupOrPopulate(ctx_, kRootInode, name));
     if (result.kind != LookupResult::Kind::kFound) {
       return absl::NotFoundError(absl::StrCat(name, " not found"));
     }
@@ -980,10 +969,10 @@ TEST_F(BackingBtimeFaultTest, PoisonedProbeDoesNotStaleALiveObject) {
               IsOk());
   GetFaultState().btime_fault = BtimeFault::kPoison;
   ASSERT_OK_AND_ASSIGN(LookupResult looked,
-                       backing::LookupOrPopulate(ctx_, kRootInode, "file"));
+                       LookupOrPopulate(ctx_, kRootInode, "file"));
   GetFaultState().btime_fault = BtimeFault::kNone;
   ASSERT_EQ(looked.kind, LookupResult::Kind::kFound);
-  EXPECT_THAT(backing::OpenNode(ctx_, file, O_PATH), IsOk());
+  EXPECT_THAT(OpenNode(ctx_, file, O_PATH), IsOk());
 }
 
 // Birth-time design note T4 (C1c): a listing whose child statx is poisoned
@@ -992,10 +981,10 @@ TEST_F(BackingBtimeFaultTest, PoisonedProbeDoesNotStaleALiveObject) {
 TEST_F(BackingBtimeFaultTest, PoisonedListingDoesNotStaleALiveObject) {
   GetFaultState().btime_fault = BtimeFault::kPoison;
   ASSERT_OK_AND_ASSIGN(LookupResult looked,
-                       backing::LookupOrPopulate(ctx_, kRootInode, "file"));
+                       LookupOrPopulate(ctx_, kRootInode, "file"));
   GetFaultState().btime_fault = BtimeFault::kNone;
   ASSERT_EQ(looked.kind, LookupResult::Kind::kFound);
-  EXPECT_THAT(backing::OpenNode(ctx_, looked.id, O_PATH), IsOk());
+  EXPECT_THAT(OpenNode(ctx_, looked.id, O_PATH), IsOk());
 }
 
 // Birth-time design note T9 (C3): a probe reporting a known 0,0 (the epoch,
@@ -1009,8 +998,7 @@ TEST_F(BackingBtimeFaultTest, VerifyTellsAnEpochZeroBirthTimeFromAnother) {
   GetFaultState().btime_fault = BtimeFault::kKnownZero;
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   GetFaultState().btime_fault = BtimeFault::kNone;
-  absl::StatusOr<FileDescriptor> reopened =
-      backing::OpenNode(ctx_, file, O_PATH);
+  absl::StatusOr<FileDescriptor> reopened = OpenNode(ctx_, file, O_PATH);
   EXPECT_EQ(StatusToErrno(reopened.status()), stale) << reopened.status();
 }
 
@@ -1020,13 +1008,13 @@ TEST_F(BackingBtimeFaultTest, VerifyTellsAnEpochZeroBirthTimeFromAnother) {
 TEST_F(BackingBtimeFaultTest, PoisonedRefreshDoesNotStaleALiveObject) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_THAT(backing::RefreshAttrs(ctx_, file, nullptr), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, file, nullptr), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
-  EXPECT_THAT(backing::OpenNode(ctx_, file, O_PATH), IsOk());
+  EXPECT_THAT(OpenNode(ctx_, file, O_PATH), IsOk());
 }
 
 // The seam that observes a resolve's probe: ProtocolEvents::ResolveProbed,
-// which backing::ResolveName calls with ProbeOf's result, the NameProbe
+// which ResolveName calls with ProbeOf's result, the NameProbe
 // of the statx the probe read.
 class ProbeCapture final : public ProtocolEvents {
  public:
@@ -1050,7 +1038,7 @@ TEST_F(BackingBtimeFaultTest, ProbeCarriesNoUnreportedBirthTime) {
   ProbeCapture capture;
   ctx_.events = &capture;
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_THAT(backing::LookupOrPopulate(ctx_, kRootInode, "file"), IsOk());
+  ASSERT_THAT(LookupOrPopulate(ctx_, kRootInode, "file"), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
   EXPECT_THAT(capture.probe,
               Optional(AllOf(Field(&NameProbe::btime_known, false),
@@ -1064,16 +1052,16 @@ TEST_F(BackingBtimeFaultTest, ProbeCarriesNoUnreportedBirthTime) {
 // stored in the root row.
 TEST_F(BackingBtimeFaultTest, RootRefreshKeepsOnlyAReportedBirthTime) {
   using BtimeValue = std::optional<std::pair<int64_t, int64_t>>;
-  ASSERT_THAT(backing::RefreshAttrs(ctx_, kRootInode, nullptr), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, kRootInode, nullptr), IsOk());
   ASSERT_OK_AND_ASSIGN(BtimeValue reported, RootBtime());
   ASSERT_TRUE(reported.has_value()) << "the backing reports no birth time";
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_THAT(backing::RefreshAttrs(ctx_, kRootInode, nullptr), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, kRootInode, nullptr), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
   ASSERT_OK_AND_ASSIGN(BtimeValue poisoned, RootBtime());
   EXPECT_EQ(poisoned, reported);
   GetFaultState().btime_fault = BtimeFault::kOmit;
-  ASSERT_THAT(backing::RefreshAttrs(ctx_, kRootInode, nullptr), IsOk());
+  ASSERT_THAT(RefreshAttrs(ctx_, kRootInode, nullptr), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
   ASSERT_OK_AND_ASSIGN(poisoned, RootBtime());
   EXPECT_EQ(poisoned, reported);
@@ -1086,9 +1074,8 @@ TEST_F(BackingBtimeFaultTest, RootRefreshKeepsOnlyAReportedBirthTime) {
 TEST_F(BackingBtimeFaultTest, IdentityResolvedTellsAnEpochZeroRowFromAnother) {
   ASSERT_OK_AND_ASSIGN(InodeId file, Id("file"));
   path_ = absl::StrCat(TmpDir(), "/ident_trace");
-  ASSERT_OK_AND_ASSIGN(
-      fd_, backing::BackingOpenat(DirFd::Cwd(), path_,
-                                  O_WRONLY | O_CREAT | O_TRUNC, 0600));
+  ASSERT_OK_AND_ASSIGN(fd_, BackingOpenat(DirFd::Cwd(), path_,
+                                          O_WRONLY | O_CREAT | O_TRUNC, 0600));
   recorder_ = std::make_unique<TraceRecorder>(
       fd_, "test", /*files=*/false, /*lifetimes=*/false, /*identities=*/true);
   ctx_.events = recorder_.get();
@@ -1104,14 +1091,14 @@ TEST_F(BackingBtimeFaultTest, IdentityResolvedTellsAnEpochZeroRowFromAnother) {
       IsOk());
   // The reopen is the fault-free one: the identity statx reports the
   // object's own birth time, another known value than 0,0.
-  backing::OpenNode(ctx_, file, O_PATH).IgnoreError();
+  OpenNode(ctx_, file, O_PATH).IgnoreError();
   std::vector<std::string> lines = IdentLines(file);
   ASSERT_THAT(lines, Contains(HasSubstr("\"ev\":\"resolve\"")));
   EXPECT_THAT(lines, Contains(HasSubstr("\"bt\":\"other\"")));
 }
 
 // The seam that observes a reopen's identity check: ProtocolEvents::
-// IdentityResolved, which backing::OpenNode reports with its decision.
+// IdentityResolved, which OpenNode reports with its decision.
 class IdentityCapture final : public ProtocolEvents {
  public:
   // The last IdentityResolved (nullopt before one).
@@ -1131,7 +1118,7 @@ TEST_F(BackingBtimeFaultTest, IdentityCheckZeroesAnUnreportedBirthTime) {
   IdentityCapture capture;
   ctx_.events = &capture;
   GetFaultState().btime_fault = BtimeFault::kPoison;
-  ASSERT_THAT(backing::OpenNode(ctx_, file, O_PATH), IsOk());
+  ASSERT_THAT(OpenNode(ctx_, file, O_PATH), IsOk());
   GetFaultState().btime_fault = BtimeFault::kNone;
   EXPECT_THAT(capture.check,
               Optional(AllOf(Field(&IdentityCheck::outcome,
@@ -1153,8 +1140,7 @@ TEST_F(BackingBtimeFaultTest, MismatchWithAnUnreportedBirthTimeIsEstale) {
   IdentityCapture capture;
   ctx_.events = &capture;
   GetFaultState().btime_fault = BtimeFault::kOmit;
-  absl::StatusOr<FileDescriptor> reopened =
-      backing::OpenNode(ctx_, file, O_PATH);
+  absl::StatusOr<FileDescriptor> reopened = OpenNode(ctx_, file, O_PATH);
   GetFaultState().btime_fault = BtimeFault::kNone;
   EXPECT_EQ(StatusToErrno(reopened.status()), stale) << reopened.status();
   EXPECT_THAT(capture.check,

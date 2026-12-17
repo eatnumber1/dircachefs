@@ -1296,7 +1296,7 @@ for request work:
 kernel FUSE <-> fuse_ops.cc -> DirCacheFS (dir_cache_fs.cc)
                                   |                    |
                                   v                    v
-                        backing:: (backing.cc)   cache (metadata_cache.cc)
+                        backing (backing.cc)    cache (metadata_cache.cc)
                         syscalls on the          pure SQLite, no syscalls
                         backing filesystem
 ```

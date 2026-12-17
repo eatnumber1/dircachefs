@@ -27,7 +27,7 @@ std::string ReadAll(const FileDescriptor &fd) {
   std::string bytes;
   char buf[256];
   while (true) {
-    absl::StatusOr<size_t> n = backing::BackingRead(fd, buf, sizeof(buf));
+    absl::StatusOr<size_t> n = BackingRead(fd, buf, sizeof(buf));
     if (!n.ok() || *n == 0) return bytes;
     bytes.append(buf, *n);
   }

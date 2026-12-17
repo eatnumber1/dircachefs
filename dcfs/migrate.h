@@ -36,7 +36,7 @@ struct RootIdentity {
   uint64_t backing_ino = 0;
   uint64_t backing_gen = 0;
   // The source root's known birth time (KnownBtime), compared by
-  // the start's root check, backing::CheckRootMatchesCache (audit F6).
+  // the start's root check, CheckRootMatchesCache (audit F6).
   std::optional<absl::Time> btime;
 };
 
@@ -81,7 +81,7 @@ absl::StatusOr<int> GetSchemaVersion(sqlite3::Connection &db);
 absl::StatusOr<DeviceId> GetSourceDeviceId(sqlite3::Connection &db);
 
 // cache_state.clean_shutdown: whether the last run shut down cleanly (see
-// backing::StartRun/FinishRun).
+// StartRun/FinishRun).
 absl::StatusOr<bool> GetCleanShutdown(sqlite3::Connection &db);
 absl::Status SetCleanShutdown(sqlite3::Connection &db, bool clean);
 
@@ -92,7 +92,7 @@ absl::Status SetBootId(sqlite3::Connection &db, std::string_view boot_id);
 
 // cache_state.sync_owed: whether the start must sync the backing once
 // before serving (Migrate's fresh start over a cache whose last run did not
-// end cleanly; backing::Startup clears it).
+// end cleanly; Startup clears it).
 absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db);
 absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed);
 

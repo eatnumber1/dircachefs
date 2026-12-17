@@ -141,7 +141,7 @@ SlotReads(p) ==
 \* handle reads F's inode.
 ColdOpen == fm.held = 0 /\ fm'.held = 1 /\ fm'.opens = fm.opens + 1
 
-\* The start's probe of the recovered rows (backing::ProbeRecoveredRows,
+\* The start's probe of the recovered rows (ProbeRecoveredRows,
 \* by handle: the dirty rows' inodes), as it ends (ProbesDone).
 ProbeEnds == mode = "probe" /\ mode' = "up"
 ProbeReads ==
@@ -155,7 +155,7 @@ SyncRuns ==
     \/ (dbCur.fDirty = "atime" /\ fm.expired)
 SyncArrives(p) == ArrivesAt(p, "S2") /\ ps'[p].kind = "sync"
 FsyncArrives(p) == ArrivesAt(p, "Y_reply")
-\* backing::FinishRun's syncfs: with or without anything dirty.
+\* FinishRun's syncfs: with or without anything dirty.
 StopSyncs == mode = "stop_sync" /\ mode' = "stop_clear"
 
 \* Whether a read of object x ("D", "F") stamps its access time.

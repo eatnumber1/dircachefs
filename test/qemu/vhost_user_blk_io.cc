@@ -33,7 +33,7 @@ absl::StatusOr<std::span<std::byte>> MappedGuestMemory::Map(
   BorrowedFd region(fd);
   // A shared mapping past the end of the file maps but faults (SIGBUS) on
   // first access, so it is refused here.
-  ASSIGN_OR_RETURN(struct stat info, backing::BackingFstat(region.get()));
+  ASSIGN_OR_RETURN(struct stat info, BackingFstat(region.get()));
   auto file_bytes = static_cast<std::uint64_t>(info.st_size);
   if (offset > file_bytes || size > file_bytes - offset) {
     return absl::InvalidArgumentError(
@@ -52,7 +52,7 @@ absl::StatusOr<std::span<std::byte>> MappedGuestMemory::Map(
 absl::StatusOr<std::unique_ptr<FileBlockStore>> FileBlockStore::Create(
     FileDescriptor image) {
   if (!image.valid()) return absl::InvalidArgumentError("no image");
-  ASSIGN_OR_RETURN(struct stat info, backing::BackingFstat(image));
+  ASSIGN_OR_RETURN(struct stat info, BackingFstat(image));
   return std::unique_ptr<FileBlockStore>(new FileBlockStore(
       std::move(image), static_cast<std::uint64_t>(info.st_size)));
 }
@@ -65,8 +65,8 @@ absl::Status FileBlockStore::Read(std::uint64_t offset,
   std::size_t have = 0;
   while (have < out.size()) {
     ASSIGN_OR_RETURN(std::size_t count,
-                     backing::BackingPread(image_, out.data() + have,
-                                           out.size() - have, offset + have));
+                     BackingPread(image_, out.data() + have, out.size() - have,
+                                  offset + have));
     if (count == 0) {
       return absl::OutOfRangeError(
           absl::StrCat("the image ends ", out.size() - have,
@@ -82,14 +82,14 @@ absl::Status FileBlockStore::Write(std::uint64_t offset,
   std::size_t done = 0;
   while (done < data.size()) {
     ASSIGN_OR_RETURN(std::size_t count,
-                     backing::BackingPwrite(image_, data.data() + done,
-                                            data.size() - done, offset + done));
+                     BackingPwrite(image_, data.data() + done,
+                                   data.size() - done, offset + done));
     if (count == 0) return absl::DataLossError("the image took no bytes");
     done += count;
   }
   return absl::OkStatus();
 }
 
-absl::Status FileBlockStore::Flush() { return backing::BackingFsync(image_); }
+absl::Status FileBlockStore::Flush() { return BackingFsync(image_); }
 
 }  // namespace dcfs

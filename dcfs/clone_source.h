@@ -7,7 +7,7 @@
 #include "absl/status/statusor.h"
 #include "dcfs/fd.h"
 
-namespace dcfs::backing {
+namespace dcfs {
 
 // A directory descriptor of the root of a private, non-recursive clone of
 // the mount `source` is on, rooted at `source`: no mount below SOURCE is in
@@ -20,6 +20,6 @@ namespace dcfs::backing {
 // of `source`, and must be the same directory.
 absl::StatusOr<FileDescriptor> CloneSource(const FileDescriptor &source);
 
-}  // namespace dcfs::backing
+}  // namespace dcfs
 
 #endif  // DCFS_CLONE_SOURCE_H_

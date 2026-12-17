@@ -109,7 +109,7 @@ absl::Status chroot(std::string_view path);
 // open_tree(2): the mount at `path` relative to `dirfd` (AT_EMPTY_PATH with an
 // empty `path`: `dirfd`'s own), or with OPEN_TREE_CLONE a detached copy of it.
 // OPEN_TREE_CLOEXEC is unconditionally added. The daemon reads SOURCE through
-// such a copy (backing::CloneSource).
+// such a copy (CloneSource).
 absl::StatusOr<FileDescriptor> open_tree(DirFd dirfd, std::string_view path,
                                          unsigned int flags);
 
@@ -274,7 +274,7 @@ absl::StatusOr<int> inotify_add_watch(const FileDescriptor &fd,
 // One libc call each, typed arguments and a Status, and no door: these make
 // the syscalls that take a descriptor, file handle or name of the backing
 // filesystem, so they are called only by backing_syscalls.h's door-guarded
-// twins (dcfs::backing, the same names in CamelCase after a Backing prefix:
+// twins (the same names in CamelCase after a Backing prefix:
 // BackingFsync), which pass the backing door (backing_door.h) first. Calling
 // one of them anywhere else is refused by the thin_syscall_twin check
 // (docs/style.md 1.6b), except at the sites of dcfs's own descriptors that

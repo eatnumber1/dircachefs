@@ -21,7 +21,7 @@ the mount covers the path, the path leads back into dcfs.
    opened by path once. The submount check reads SOURCE's path and
    `/proc/self/mountinfo` in the same window; it is a policy decision that
    identity never depends on. `/proc/sys/kernel/random/boot_id` is read
-   once too. procfs's root (`backing::ProcDir`, refused unless it is the
+   once too. procfs's root (`ProcDir`, refused unless it is the
    daemon's own pid namespace's) and the lock directory `/run/dcfs` are
    opened then, and the daemon reaches its callers' and its own `/proc`
    files and its lock file with `*at` calls on them (russ, 2026-12-11:
@@ -35,7 +35,7 @@ the mount covers the path, the path leads back into dcfs.
    SOURCE.
 3. Objects are reopened from their stored handles with
    `open_by_handle_at(mount_fd, handle, flags)` (`FileHandle::Open`,
-   wrapped by `backing::OpenNode`, which also verifies identity). The root
+   wrapped by `OpenNode`, which also verifies identity). The root
    is reached through the mount fd itself (`openat(mount_fd, ".")`).
 4. Children are reached with `openat(dir_fd, name, ...)`, never a joined
    path. Everything else uses `*at` calls on descriptors: `statx` with

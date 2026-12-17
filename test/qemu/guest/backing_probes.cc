@@ -63,7 +63,7 @@ absl::StatusOr<std::string> Overlay(std::string_view root,
       absl::StrCat("lowerdir=", lower, ",upperdir=", upper, ",workdir=", work,
                    ",index=on,nfs_export=on");
   RETURN_IF_ERROR(
-      backing::BackingMount("overlay", merged, "overlay", 0, options.c_str()));
+      BackingMount("overlay", merged, "overlay", 0, options.c_str()));
   return merged;
 }
 

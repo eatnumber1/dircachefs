@@ -107,24 +107,24 @@ absl::Status CostCounter::Publish() const {
   // chosen: 0644 (rw for the root daemon, r for others), a test record that
   // the guests read back (test/qemu/guest/strace_lib.sh counter_value).
   constexpr mode_t kCountersMode = 0644;
-  ASSIGN_OR_RETURN(FileDescriptor temp,
-                   backing::BackingOpenat(
-                       *dir_, temp_name_,
-                       O_WRONLY | O_CREAT | O_TRUNC | O_NOCTTY, kCountersMode));
+  ASSIGN_OR_RETURN(
+      FileDescriptor temp,
+      BackingOpenat(*dir_, temp_name_, O_WRONLY | O_CREAT | O_TRUNC | O_NOCTTY,
+                    kCountersMode));
   absl::Status published = [&]() -> absl::Status {
     ASSIGN_OR_RETURN(size_t written,
-                     backing::BackingPwrite(temp, text.data(), text.size(), 0));
+                     BackingPwrite(temp, text.data(), text.size(), 0));
     // Short only when the cache's filesystem is full (ENOSPC, EDQUOT): a
     // partial text must never be published.
     if (written != text.size()) {
       return absl::ResourceExhaustedError("short write of the counters");
     }
-    return backing::BackingRenameat2(*dir_, temp_name_, *dir_, name_, 0);
+    return BackingRenameat2(*dir_, temp_name_, *dir_, name_, 0);
   }();
   if (!published.ok()) {
     // Best effort: the failure being returned is the one to report, and a
     // temporary left behind is replaced by the next write.
-    backing::BackingUnlinkat(*dir_, temp_name_, 0).IgnoreError();
+    BackingUnlinkat(*dir_, temp_name_, 0).IgnoreError();
     return published;
   }
   return absl::OkStatus();
@@ -206,8 +206,8 @@ std::unique_ptr<CostCounter> MakeCostCounter(const std::string &path,
       slash == std::string_view::npos ? "." : full.substr(0, slash + 1);
   std::string_view name =
       slash == std::string_view::npos ? full : full.substr(slash + 1);
-  absl::StatusOr<FileDescriptor> opened = backing::BackingOpenat(
-      DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY | O_NOCTTY);
+  absl::StatusOr<FileDescriptor> opened =
+      BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY | O_NOCTTY);
   if (!opened.ok() && !named) {
     LOG(WARNING) << "no cost counters: " << opened.status();
     return std::make_unique<CostCounter>();

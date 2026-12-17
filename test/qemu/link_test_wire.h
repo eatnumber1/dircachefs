@@ -51,8 +51,7 @@ inline Bytes VhostMessage(std::uint32_t request, std::uint32_t flags,
 inline absl::StatusOr<Bytes> ReadFileBytes(const FileDescriptor &fd,
                                            std::size_t count) {
   Bytes bytes(count);
-  absl::StatusOr<std::size_t> got =
-      backing::BackingPread(fd, bytes.data(), count, 0);
+  absl::StatusOr<std::size_t> got = BackingPread(fd, bytes.data(), count, 0);
   if (!got.ok()) return got.status();
   bytes.resize(*got);
   return bytes;

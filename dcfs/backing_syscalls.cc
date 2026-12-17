@@ -23,7 +23,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 
-namespace dcfs::backing {
+namespace dcfs {
 
 absl::StatusOr<size_t> BackingRead(const FileDescriptor &fd, void *buf,
                                    size_t count) {
@@ -307,4 +307,4 @@ absl::Status BackingUmount2(std::string_view target, int flags) {
   return syscalls::umount2(target, flags);
 }
 
-}  // namespace dcfs::backing
+}  // namespace dcfs

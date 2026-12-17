@@ -326,13 +326,13 @@ GetFlagsF ==
 (* The directory's steps.                                                  *)
 
 \* A lookup of x that the cache cannot answer: a probe, recorded
-\* (backing::ResolveName).
+\* (ResolveName).
 LookupD(x) ==
     /\ cD[x] = "unknown"
     /\ cD' = [cD EXCEPT ![x] = IF BLookup(bD, x) THEN "present" ELSE "absent"]
     /\ UNCHANGED bD
 
-\* A complete listing (backing::PopulateDirectory): the names getdents64
+\* A complete listing (PopulateDirectory): the names getdents64
 \* returned are present, every other name absent.
 ListD ==
     /\ cD' = [x \in Names |-> IF x \in bD.ents THEN "present" ELSE "absent"]

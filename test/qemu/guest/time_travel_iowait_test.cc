@@ -126,8 +126,8 @@ void ReadOnce(Read *read) {
   size_t total = 0;
   for (int index = 0; index < read->chunks; ++index) {
     absl::StatusOr<size_t> got =
-        backing::BackingPread(*read->file, read->buffer, read->chunk,
-                              static_cast<off_t>(index * read->chunk));
+        BackingPread(*read->file, read->buffer, read->chunk,
+                     static_cast<off_t>(index * read->chunk));
     if (!got.ok()) break;
     total += *got;
   }
@@ -187,10 +187,10 @@ class TimeTravelIowaitTest : public ::testing::Test {
         FileDescriptor file,
         syscalls::open(DataPath(), O_RDWR | O_CREAT | O_TRUNC | O_DIRECT,
                        0644));
-    ASSERT_OK_AND_ASSIGN(
-        size_t written, backing::BackingPwrite(file, buffer_.get(), kBytes, 0));
+    ASSERT_OK_AND_ASSIGN(size_t written,
+                         BackingPwrite(file, buffer_.get(), kBytes, 0));
     ASSERT_EQ(written, kBytes);
-    ASSERT_THAT(backing::BackingFsync(file), IsOk());
+    ASSERT_THAT(BackingFsync(file), IsOk());
   }
 
   double ticks_per_second_ = 0.0;
@@ -283,13 +283,12 @@ TEST_F(TimeTravelIowaitTest, ASlowReadRacedAgainstAOneSecondTimer) {
       FileDescriptor file,
       syscalls::open(path, O_RDWR | O_CREAT | O_TRUNC | O_DIRECT, 0644));
   for (int index = 0; index < kSlowChunks; ++index) {
-    ASSERT_OK_AND_ASSIGN(
-        size_t written,
-        backing::BackingPwrite(file, big.get(), kSlowChunk,
-                               static_cast<off_t>(index * kSlowChunk)));
+    ASSERT_OK_AND_ASSIGN(size_t written,
+                         BackingPwrite(file, big.get(), kSlowChunk,
+                                       static_cast<off_t>(index * kSlowChunk)));
     ASSERT_EQ(written, kSlowChunk);
   }
-  ASSERT_THAT(backing::BackingFsync(file), IsOk());
+  ASSERT_THAT(BackingFsync(file), IsOk());
   RaceRounds("slow", path, big.get(), kSlowChunk, kSlowChunks, *this);
 }
 

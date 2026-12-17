@@ -183,9 +183,8 @@ TEST(SnapshotTest, OneLinePerEntryWithTheContentsOfFiles) {
   ASSERT_THAT(Mkdir(dir), IsOk());
   ASSERT_THAT(syscalls::mkdir(absl::StrCat(dir, "/d"), 0700), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(dir, "/d/f"), "abc"), IsOk());
-  ASSERT_THAT(
-      backing::BackingSymlinkat("d/f", DirFd::Cwd(), absl::StrCat(dir, "/l")),
-      IsOk());
+  ASSERT_THAT(BackingSymlinkat("d/f", DirFd::Cwd(), absl::StrCat(dir, "/l")),
+              IsOk());
   EXPECT_THAT(Snapshot(dir),
               IsOkAndHolds(ElementsAre("./d d 4096 700 2",
                                        StartsWith("./d/f f 3 644 1 "),
@@ -267,8 +266,7 @@ absl::StatusOr<fuse_in_header> ReadRequest(const FileDescriptor &device,
   // server that grants a max_write of 4096 needs no larger one (Linux
   // v7.3-rc7).
   std::array<char, FUSE_MIN_READ_BUFFER> buffer{};
-  ASSIGN_OR_RETURN(size_t n,
-                   backing::BackingRead(device, buffer.data(), buffer.size()));
+  ASSIGN_OR_RETURN(size_t n, BackingRead(device, buffer.data(), buffer.size()));
   fuse_in_header header = {};
   RET_CHECK_GE(n, sizeof(header)) << "a FUSE request has its header";
   std::memcpy(&header, buffer.data(), sizeof(header));
@@ -288,8 +286,7 @@ absl::Status Reply(const FileDescriptor &device, const fuse_in_header &header,
   reply.unique = header.unique;
   std::string bytes(reinterpret_cast<const char *>(&reply), sizeof(reply));
   bytes.append(static_cast<const char *>(out), size);
-  ASSIGN_OR_RETURN(size_t n,
-                   backing::BackingWrite(device, bytes.data(), bytes.size()));
+  ASSIGN_OR_RETURN(size_t n, BackingWrite(device, bytes.data(), bytes.size()));
   RET_CHECK_EQ(n, bytes.size()) << "a FUSE reply is written whole";
   return absl::OkStatus();
 }
@@ -303,13 +300,13 @@ absl::Status Reply(const FileDescriptor &device, const fuse_in_header &header,
 absl::Status StatTopmostRootAsksTheServer(std::string_view mountpoint,
                                           uint32_t stat_opcode) {
   RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
-  RETURN_IF_ERROR(backing::BackingMount("none", "/", nullptr,
-                                        MS_REC | MS_PRIVATE, nullptr));
+  RETURN_IF_ERROR(
+      BackingMount("none", "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
   ASSIGN_OR_RETURN(FileDescriptor device,
-                   backing::BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                   BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
   std::string data = FuseMountData(device);
   RETURN_IF_ERROR(
-      backing::BackingMount("stat-root", mountpoint, "fuse", 0, data.c_str()));
+      BackingMount("stat-root", mountpoint, "fuse", 0, data.c_str()));
   // A request the server has read waits for its answer even through SIGKILL
   // (fs/fuse/dev.c:request_wait_answer); the device's last release aborts
   // the connection, which ends it (fuse_dev_release). So the waiter holds no

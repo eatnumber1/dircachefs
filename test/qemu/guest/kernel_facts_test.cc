@@ -155,7 +155,7 @@ absl::StatusOr<FileDescriptor> CreateSparse(std::string_view path, int flags,
       FileDescriptor fd,
       syscalls::open(path, O_CREAT | O_EXCL | O_RDWR | flags, 0600));
   if (size > 0) {
-    RETURN_IF_ERROR(backing::BackingFtruncate(fd, static_cast<off_t>(size)));
+    RETURN_IF_ERROR(BackingFtruncate(fd, static_cast<off_t>(size)));
   }
   return fd;
 }
@@ -190,30 +190,27 @@ absl::StatusOr<std::vector<std::string>> DirectIoSession(
   AlignedBuffer in = MakeAlignedBuffer(2 * kPage);
   std::memset(in.get(), 0, 2 * kPage);
   std::vector<std::string> steps;
-  steps.push_back(absl::StrCat(
-      "pwrite 8192 at 0: ",
-      Outcome(backing::BackingPwrite(fd, out.get(), 2 * kPage, 0))));
   steps.push_back(
-      absl::StrCat("pread 8192 at 0: ",
-                   Outcome(backing::BackingPread(fd, in.get(), 2 * kPage, 0))));
+      absl::StrCat("pwrite 8192 at 0: ",
+                   Outcome(BackingPwrite(fd, out.get(), 2 * kPage, 0))));
+  steps.push_back(absl::StrCat(
+      "pread 8192 at 0: ", Outcome(BackingPread(fd, in.get(), 2 * kPage, 0))));
   steps.push_back(
       absl::StrCat("read back equals written: ",
                    YesNo(std::memcmp(in.get(), out.get(), 2 * kPage) == 0)));
+  steps.push_back(absl::StrCat(
+      "pwrite 4096 at 1: ", Outcome(BackingPwrite(fd, out.get(), kPage, 1))));
   steps.push_back(
-      absl::StrCat("pwrite 4096 at 1: ",
-                   Outcome(backing::BackingPwrite(fd, out.get(), kPage, 1))));
-  steps.push_back(absl::StrCat(
-      "pwrite 100 at 0: ",
-      Outcome(backing::BackingPwrite(fd, out.get(), kUnalignedBytes, 0))));
-  steps.push_back(absl::StrCat(
-      "pwrite 4096 from an unaligned buffer at 0: ",
-      Outcome(backing::BackingPwrite(fd, out.get() + 1, kPage, 0))));
-  steps.push_back(absl::StrCat(
-      "pread 100 at 0: ",
-      Outcome(backing::BackingPread(fd, in.get(), kUnalignedBytes, 0))));
+      absl::StrCat("pwrite 100 at 0: ",
+                   Outcome(BackingPwrite(fd, out.get(), kUnalignedBytes, 0))));
   steps.push_back(
-      absl::StrCat("pread 4096 at 1: ",
-                   Outcome(backing::BackingPread(fd, in.get(), kPage, 1))));
+      absl::StrCat("pwrite 4096 from an unaligned buffer at 0: ",
+                   Outcome(BackingPwrite(fd, out.get() + 1, kPage, 0))));
+  steps.push_back(
+      absl::StrCat("pread 100 at 0: ",
+                   Outcome(BackingPread(fd, in.get(), kUnalignedBytes, 0))));
+  steps.push_back(absl::StrCat("pread 4096 at 1: ",
+                               Outcome(BackingPread(fd, in.get(), kPage, 1))));
   return steps;
 }
 
@@ -261,12 +258,10 @@ TEST(ODirectPassthroughTest, WritesAndReadsBypassTheBackingPageCache) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        CreateSparse(Path(kMnt, "dio_bypass"), O_DIRECT, kSize));
   AlignedBuffer buf = MakeAlignedBuffer(kSize);
-  EXPECT_THAT(backing::BackingPwrite(fd, buf.get(), kSize, 0),
-              IsOkAndHolds(kSize));
+  EXPECT_THAT(BackingPwrite(fd, buf.get(), kSize, 0), IsOkAndHolds(kSize));
   EXPECT_THAT(ResidentPages(Path(Src(), "dio_bypass"), kSize),
               IsOkAndHolds(0u));
-  EXPECT_THAT(backing::BackingPread(fd, buf.get(), kSize, 0),
-              IsOkAndHolds(kSize));
+  EXPECT_THAT(BackingPread(fd, buf.get(), kSize, 0), IsOkAndHolds(kSize));
   EXPECT_THAT(ResidentPages(Path(Src(), "dio_bypass"), kSize),
               IsOkAndHolds(0u));
 }
@@ -281,8 +276,7 @@ TEST(ODirectPassthroughTest, TheProbeSeesABufferedWrite) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        CreateSparse(Path(kMnt, "dio_control"), 0, kSize));
   absl::FixedArray<char> data(kSize, 'x');
-  EXPECT_THAT(backing::BackingPwrite(fd, data.data(), kSize, 0),
-              IsOkAndHolds(kSize));
+  EXPECT_THAT(BackingPwrite(fd, data.data(), kSize, 0), IsOkAndHolds(kSize));
   EXPECT_THAT(ResidentPages(Path(Src(), "dio_control"), kSize),
               IsOkAndHolds(kSize / kPage));
 }
@@ -326,9 +320,8 @@ absl::StatusOr<std::vector<std::string>> ClearODirect(
   steps.push_back(
       absl::StrCat("F_GETFL has O_DIRECT: ", YesNo((after & O_DIRECT) != 0)));
   AlignedBuffer buf = MakeAlignedBuffer(kSize);
-  steps.push_back(
-      absl::StrCat("pwrite 16 pages: ",
-                   Outcome(backing::BackingPwrite(fd, buf.get(), kSize, 0))));
+  steps.push_back(absl::StrCat(
+      "pwrite 16 pages: ", Outcome(BackingPwrite(fd, buf.get(), kSize, 0))));
   ASSIGN_OR_RETURN(size_t resident,
                    ResidentPages(Path(backing_dir, name), kSize));
   steps.push_back(
@@ -388,7 +381,7 @@ class Notifier {
     // chosen: a page of events. inotify(7) needs room for one event only.
     alignas(inotify_event) char buf[kPage];
     for (;;) {
-      absl::StatusOr<size_t> n = backing::BackingRead(fd_, buf, sizeof(buf));
+      absl::StatusOr<size_t> n = BackingRead(fd_, buf, sizeof(buf));
       if (!n.ok()) {
         if (StatusToErrno(n.status()) == EAGAIN) return events;
         return n.status();
@@ -454,7 +447,7 @@ absl::Status ChangeTree(std::string_view dir) {
   {
     ASSIGN_OR_RETURN(FileDescriptor fd,
                      syscalls::open(f, O_CREAT | O_WRONLY, 0644));
-    RETURN_IF_ERROR(backing::BackingWrite(fd, "hello", 5).status());
+    RETURN_IF_ERROR(BackingWrite(fd, "hello", 5).status());
   }
   RETURN_IF_ERROR(syscalls::chmod(f, 0600));
   RETURN_IF_ERROR(syscalls::mkdir(d, 0755));
@@ -516,7 +509,7 @@ TEST(InotifyTest, APassthroughWriteRaisesModifyOnTheMountAndOnTheBacking) {
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        syscalls::open(Path(kMnt, "watched"), O_WRONLY));
-  ASSERT_THAT(backing::BackingPwrite(fd, "hello", 5, 0), IsOkAndHolds(5u));
+  ASSERT_THAT(BackingPwrite(fd, "hello", 5, 0), IsOkAndHolds(5u));
 
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> on_mount,
                        mount_watch.DrainText());
@@ -564,13 +557,12 @@ absl::StatusOr<std::vector<std::string>> EventsOfASysctlWrite(
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(write_path, O_RDWR));
   absl::Cleanup restore = [&] {
     std::string text = absl::StrCat(old_value);
-    (void)backing::BackingPwrite(fd, text.data(), text.size(), 0);
+    (void)BackingPwrite(fd, text.data(), text.size(), 0);
   };
   ASSIGN_OR_RETURN(Notifier notifier, Notifier::Create());
   RETURN_IF_ERROR(notifier.Watch(watch_path, mask));
   std::string text = absl::StrCat(old_value + 1);
-  ASSIGN_OR_RETURN(size_t written,
-                   backing::BackingWrite(fd, text.data(), text.size()));
+  ASSIGN_OR_RETURN(size_t written, BackingWrite(fd, text.data(), text.size()));
   if (written != text.size()) return absl::InternalError("short sysctl write");
   ASSIGN_OR_RETURN(int64_t now, ReadSysctl(watch_path));
   if (now != old_value + 1) {
@@ -600,7 +592,7 @@ absl::StatusOr<WriteAndControlEvents> EventsOfAWriteAndOfAControl(
   ASSIGN_OR_RETURN(FileDescriptor same, syscalls::open(watch_path, O_RDWR));
   absl::Cleanup restore = [&] {
     std::string text = absl::StrCat(old_value);
-    (void)backing::BackingPwrite(same, text.data(), text.size(), 0);
+    (void)BackingPwrite(same, text.data(), text.size(), 0);
   };
   ASSIGN_OR_RETURN(Notifier notifier, Notifier::Create());
   RETURN_IF_ERROR(notifier.Watch(watch_path, mask));
@@ -609,7 +601,7 @@ absl::StatusOr<WriteAndControlEvents> EventsOfAWriteAndOfAControl(
   for (const FileDescriptor *fd : {&other, &same}) {
     std::string text = absl::StrCat(++expected);
     ASSIGN_OR_RETURN(size_t written,
-                     backing::BackingWrite(*fd, text.data(), text.size()));
+                     BackingWrite(*fd, text.data(), text.size()));
     if (written != text.size()) {
       return absl::InternalError("short sysctl write");
     }
@@ -670,8 +662,8 @@ class ScratchMount {
 
   ~ScratchMount() {
     if (dir_.empty()) return;
-    (void)backing::BackingUmount2(dir_, 0);
-    (void)backing::BackingUnlinkat(DirFd::Cwd(), dir_, AT_REMOVEDIR);
+    (void)BackingUmount2(dir_, 0);
+    (void)BackingUnlinkat(DirFd::Cwd(), dir_, AT_REMOVEDIR);
   }
 
   const std::string &dir() const { return dir_; }
@@ -683,13 +675,13 @@ class ScratchMount {
       const std::string &source, std::optional<std::string_view> fstype,
       bool bind, std::string_view tag) {
     std::string dir = absl::StrCat("/tmp/", tag, "_", syscalls::getpid());
-    RETURN_IF_ERROR(backing::BackingMkdirat(DirFd::Cwd(), dir, 0755));
+    RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), dir, 0755));
     std::string type(fstype.value_or(""));
-    absl::Status mounted = backing::BackingMount(
-        source.c_str(), dir, fstype ? type.c_str() : nullptr,
-        bind ? MS_BIND : 0, nullptr);
+    absl::Status mounted =
+        BackingMount(source.c_str(), dir, fstype ? type.c_str() : nullptr,
+                     bind ? MS_BIND : 0, nullptr);
     if (!mounted.ok()) {
-      (void)backing::BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR);
+      (void)BackingUnlinkat(DirFd::Cwd(), dir, AT_REMOVEDIR);
       return mounted;
     }
     return ScratchMount(std::move(dir));
@@ -726,8 +718,8 @@ TEST(SysctlInotifyTest, AWriteThroughABindOfProcSysRaisesModifyOnTheFirst) {
 // watch on the first mount's file. Returns the events, joined by commas.
 absl::StatusOr<std::string> EventsOfAWriteFromANewMountNamespace() {
   RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
-  RETURN_IF_ERROR(backing::BackingMount(nullptr, "/", nullptr,
-                                        MS_REC | MS_PRIVATE, nullptr));
+  RETURN_IF_ERROR(
+      BackingMount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
   ASSIGN_OR_RETURN(ScratchMount second, ScratchMount::CreateProc("ns_proc"));
   ASSIGN_OR_RETURN(
       WriteAndControlEvents events,
@@ -760,10 +752,10 @@ TEST(SysctlInotifyTest, PollOfASysctlWithoutPollTableReportsNoChange) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer, syscalls::open(path, O_RDWR));
   absl::Cleanup restore = [&] {
     std::string text = absl::StrCat(old_value);
-    (void)backing::BackingPwrite(writer, text.data(), text.size(), 0);
+    (void)BackingPwrite(writer, text.data(), text.size(), 0);
   };
   std::string text = absl::StrCat(old_value + 1);
-  ASSERT_THAT(backing::BackingWrite(writer, text.data(), text.size()),
+  ASSERT_THAT(BackingWrite(writer, text.data(), text.size()),
               IsOkAndHolds(text.size()));
   EXPECT_THAT(ReadSysctl(path), IsOkAndHolds(old_value + 1));
   EXPECT_THAT(syscalls::poll(watcher, POLLPRI, 0), IsOkAndHolds(0));
@@ -783,13 +775,11 @@ TEST(SysctlInotifyTest, PollOfASysctlWithoutPollTableReportsNoChange) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor name_writer,
                        syscalls::open(hostname_path, O_RDWR));
   absl::Cleanup restore_name = [&] {
-    (void)backing::BackingPwrite(name_writer, old_name.data(), old_name.size(),
-                                 0);
+    (void)BackingPwrite(name_writer, old_name.data(), old_name.size(), 0);
   };
   std::string new_name = absl::StrCat(old_name, "x");
-  ASSERT_THAT(
-      backing::BackingWrite(name_writer, new_name.data(), new_name.size()),
-      IsOkAndHolds(new_name.size()));
+  ASSERT_THAT(BackingWrite(name_writer, new_name.data(), new_name.size()),
+              IsOkAndHolds(new_name.size()));
   ASSERT_OK_AND_ASSIGN(short revents, syscalls::poll(name_watcher, POLLPRI, 0));
   EXPECT_NE(revents & POLLPRI, 0);
 }
@@ -803,8 +793,8 @@ absl::Status ListDirectoryStatus(std::string_view path) {
   constexpr size_t kDirentBufBytes = size_t{32} * 1024;
   absl::FixedArray<char> entries(kDirentBufBytes);
   for (;;) {
-    ASSIGN_OR_RETURN(ssize_t n, backing::BackingGetdents64(fd, entries.data(),
-                                                           entries.size()));
+    ASSIGN_OR_RETURN(ssize_t n,
+                     BackingGetdents64(fd, entries.data(), entries.size()));
     if (n == 0) return absl::OkStatus();
   }
 }
@@ -841,7 +831,7 @@ TEST(InotifyTest, ABackingChangeRaisesNoEventOnTheMount) {
   std::string created = Path(Src(), "oob_created");
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd, syscalls::open(oob, O_WRONLY));
-    ASSERT_THAT(backing::BackingWrite(fd, "x", 1), IsOkAndHolds(1u));
+    ASSERT_THAT(BackingWrite(fd, "x", 1), IsOkAndHolds(1u));
   }
   ASSERT_THAT(syscalls::chmod(oob, 0600), IsOk());
   {
@@ -923,7 +913,7 @@ std::string Mode(std::string_view path) {
 absl::Status MakeFile(std::string_view path, uid_t uid, gid_t gid,
                       mode_t mode) {
   RETURN_IF_ERROR(WriteFile(path, "test-data\n"));
-  RETURN_IF_ERROR(backing::BackingFchownat(DirFd::Cwd(), path, uid, gid, 0));
+  RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, uid, gid, 0));
   return syscalls::chmod(path, mode);
 }
 
@@ -965,7 +955,7 @@ vfs_cap_data FileCapability() {
 
 absl::Status SetFileCapability(std::string_view path) {
   vfs_cap_data capability = FileCapability();
-  return backing::BackingSetxattr(
+  return BackingSetxattr(
       path, "security.capability",
       std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&capability),
                                sizeof(capability)),
@@ -977,7 +967,7 @@ std::string Capability(std::string_view path) {
   vfs_cap_data want = FileCapability();
   vfs_cap_data got{};
   absl::StatusOr<size_t> n =
-      backing::BackingGetxattr(path, "security.capability", &got, sizeof(got));
+      BackingGetxattr(path, "security.capability", &got, sizeof(got));
   if (!n.ok()) return Result(n.status());
   if (*n == sizeof(want) && std::memcmp(&got, &want, *n) == 0) return "cap";
   return "another capability";
@@ -994,18 +984,18 @@ absl::Status Make(Change change, std::string_view path) {
   // chosen: two pages, a fallocate that extends the file.
   constexpr off_t kFallocateBytes = 2 * kPage;
   if (change == Change::kTruncate) {
-    return backing::BackingTruncate(path, kChangeBytes);
+    return BackingTruncate(path, kChangeBytes);
   }
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_WRONLY));
   if (change == Change::kWrite) {
-    return backing::BackingPwrite(fd, "x\n", 2, 0).status();
+    return BackingPwrite(fd, "x\n", 2, 0).status();
   }
   if (change == Change::kFallocate) {
-    return backing::BackingFallocate(fd, 0, 0, kFallocateBytes);
+    return BackingFallocate(fd, 0, 0, kFallocateBytes);
   }
   ASSIGN_OR_RETURN(FileDescriptor src,
                    syscalls::open(Path(Native(), "src"), O_RDONLY));
-  return backing::BackingCopyFileRange(src, 0, fd, 0, kChangeBytes, 0).status();
+  return BackingCopyFileRange(src, 0, fd, 0, kChangeBytes, 0).status();
 }
 
 // A write, a truncate, a fallocate and a copy_file_range clear by one rule:
@@ -1091,7 +1081,7 @@ TEST(SetidFactsTest, NoChangeGivesAFileACapability) {
   auto in_mode = [&](int mode) {
     return [&, mode](std::string_view path) {
       return with_fd(path, [&](const FileDescriptor &fd) {
-        return backing::BackingFallocate(fd, mode, 0, kPage);
+        return BackingFallocate(fd, mode, 0, kPage);
       });
     };
   };
@@ -1113,14 +1103,12 @@ TEST(SetidFactsTest, NoChangeGivesAFileACapability) {
              return with_fd(p, [&](const FileDescriptor &fd) -> absl::Status {
                ASSIGN_OR_RETURN(FileDescriptor src,
                                 syscalls::open(capsrc, O_RDONLY));
-               return backing::BackingCopyFileRange(src, 0, fd, 0, kCopyBytes,
-                                                    0)
+               return BackingCopyFileRange(src, 0, fd, 0, kCopyBytes, 0)
                    .status();
              });
            }},
           {"chown", [](std::string_view p) {
-             return backing::BackingFchownat(DirFd::Cwd(), p, kAliceUid,
-                                             kAliceGid, 0);
+             return BackingFchownat(DirFd::Cwd(), p, kAliceUid, kAliceGid, 0);
            }}};
   // btrfs has no collapse: btrfs_fallocate refuses every mode but
   // KEEP_SIZE, PUNCH_HOLE and ZERO_RANGE with EOPNOTSUPP
@@ -1131,7 +1119,7 @@ TEST(SetidFactsTest, NoChangeGivesAFileACapability) {
   for (auto &[name, change] : changes) {
     std::string path = Path(Native(), absl::StrCat("nocap-", name));
     ASSERT_THAT(MakeFile(path, 0, 0, 0644), IsOk());
-    ASSERT_THAT(backing::BackingTruncate(path, kFileBytes), IsOk());
+    ASSERT_THAT(BackingTruncate(path, kFileBytes), IsOk());
     ASSERT_EQ(Capability(path), "ENODATA") << name;
     EXPECT_EQ(Result(change(path)),
               btrfs && name == "collapse" ? "EOPNOTSUPP" : "ok")
@@ -1146,9 +1134,8 @@ TEST(SetidFactsTest, NoChangeGivesAFileACapability) {
 TEST(SetidFactsTest, ARootChownOfNothingClearsSetuidAndSetgidByTheGroupRule) {
   auto chown_nothing = [](const std::string &path) {
     return [path] {
-      return backing::BackingFchownat(DirFd::Cwd(), path,
-                                      static_cast<uid_t>(-1),
-                                      static_cast<gid_t>(-1), 0);
+      return BackingFchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
+                             static_cast<gid_t>(-1), 0);
     };
   };
   std::string suid_sgid = Path(Native(), "chown-root-6666");
@@ -1174,9 +1161,9 @@ TEST(SetidFactsTest, ANonOwnersChownOfNothingOfASetidFileFails) {
     ASSERT_THAT(MakeFile(path, 0, 2000, mode), IsOk());
     EXPECT_EQ(ResultAs(
                   [&] {
-                    return backing::BackingFchownat(DirFd::Cwd(), path,
-                                                    static_cast<uid_t>(-1),
-                                                    static_cast<gid_t>(-1), 0);
+                    return BackingFchownat(DirFd::Cwd(), path,
+                                           static_cast<uid_t>(-1),
+                                           static_cast<gid_t>(-1), 0);
                   },
                   Bob()),
               "EPERM")
@@ -1197,22 +1184,21 @@ TEST(SetidFactsTest, ANonOwnersChownOfNothingOfASetidFileFails) {
 TEST(SetidFactsTest, AChownOfNothingAtBobsFsuidWithCapFsetidKeepsSetgid) {
   std::string path = Path(Native(), "chown-bob-fsetid-2666");
   ASSERT_THAT(MakeFile(path, 0, 2000, 02666), IsOk());
-  EXPECT_EQ(ResultAs(
-                [&]() -> absl::Status {
-                  std::vector<gid_t> groups = {kBobGid};
-                  RETURN_IF_ERROR(syscalls::setfsgid(kBobGid));
-                  RETURN_IF_ERROR(syscalls::setgroups(groups));
-                  RETURN_IF_ERROR(syscalls::setfsuid(kBobUid));
-                  ASSIGN_OR_RETURN(syscalls::CapabilitySets sets,
-                                   syscalls::capget());
-                  sets.effective.Add(CAP_FSETID);
-                  RETURN_IF_ERROR(syscalls::capset(sets));
-                  return backing::BackingFchownat(DirFd::Cwd(), path,
-                                                  static_cast<uid_t>(-1),
-                                                  static_cast<gid_t>(-1), 0);
-                },
-                std::nullopt),
-            "ok");
+  EXPECT_EQ(
+      ResultAs(
+          [&]() -> absl::Status {
+            std::vector<gid_t> groups = {kBobGid};
+            RETURN_IF_ERROR(syscalls::setfsgid(kBobGid));
+            RETURN_IF_ERROR(syscalls::setgroups(groups));
+            RETURN_IF_ERROR(syscalls::setfsuid(kBobUid));
+            ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+            sets.effective.Add(CAP_FSETID);
+            RETURN_IF_ERROR(syscalls::capset(sets));
+            return BackingFchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
+                                   static_cast<gid_t>(-1), 0);
+          },
+          std::nullopt),
+      "ok");
   EXPECT_EQ(Mode(path), "2666");
 }
 
@@ -1243,20 +1229,19 @@ TEST(SetidFactsTest, AChmodOfTheSetidBitsAloneLeavesTheAccessAclAsItWas) {
                   {.e_tag = ACL_OTHER,
                    .e_perm = ACL_READ,
                    .e_id = static_cast<uint32_t>(ACL_UNDEFINED_ID)}}};
-  ASSERT_THAT(backing::BackingSetxattr(
-                  path, "system.posix_acl_access",
-                  std::span<const uint8_t>(
-                      reinterpret_cast<const uint8_t *>(&acl), sizeof(acl)),
-                  0),
-              IsOk());
+  ASSERT_THAT(
+      BackingSetxattr(path, "system.posix_acl_access",
+                      std::span<const uint8_t>(
+                          reinterpret_cast<const uint8_t *>(&acl), sizeof(acl)),
+                      0),
+      IsOk());
   auto read_acl = [&]() -> absl::StatusOr<std::string> {
     // chosen: room for the ACL; getxattr(2) fails with ERANGE on a smaller
     // buffer.
     constexpr size_t kAclBufBytes = 256;
     std::string value(kAclBufBytes, '\0');
-    ASSIGN_OR_RETURN(size_t n,
-                     backing::BackingGetxattr(path, "system.posix_acl_access",
-                                              value.data(), value.size()));
+    ASSIGN_OR_RETURN(size_t n, BackingGetxattr(path, "system.posix_acl_access",
+                                               value.data(), value.size()));
     value.resize(n);
     return value;
   };
@@ -1285,7 +1270,7 @@ absl::Status SetMinimalAcl(std::string_view path) {
       .entries = {{.e_tag = ACL_USER_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
                   {.e_tag = ACL_GROUP_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
                   {.e_tag = ACL_OTHER, .e_perm = kReadWrite, .e_id = kNoId}}};
-  return backing::BackingSetxattr(
+  return BackingSetxattr(
       path, "system.posix_acl_access",
       std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&acl),
                                sizeof(acl)),
@@ -1317,10 +1302,10 @@ TEST(SetidFactsTest, AnAccessAclClearsSetgidOutsideTheGroupWithoutCapFsetid) {
   EXPECT_EQ(Mode(in_group), "2666");
   for (const std::string &path : {without, holder, in_group}) {
     // A size of 0 asks only for the value's size (getxattr(2)).
-    EXPECT_EQ(Result(backing::BackingGetxattr(path, "system.posix_acl_access",
-                                              nullptr, 0)
-                         .status()),
-              "ENODATA")
+    EXPECT_EQ(
+        Result(BackingGetxattr(path, "system.posix_acl_access", nullptr, 0)
+                   .status()),
+        "ENODATA")
         << path;
   }
 }
@@ -1355,7 +1340,7 @@ std::string ResultInChildUserNamespace(absl::FunctionRef<absl::Status()> fn) {
 absl::Status NsGetParentOfMine() {
   ASSIGN_OR_RETURN(FileDescriptor user,
                    syscalls::open("/proc/self/ns/user", O_RDONLY));
-  return backing::BackingIoctl(user, NS_GET_PARENT).status();
+  return BackingIoctl(user, NS_GET_PARENT).status();
 }
 
 TEST(UserNamespaceFactsTest, NsGetParentFailsWithEpermInEveryUserNamespace) {
@@ -1541,12 +1526,11 @@ absl::StatusOr<bool> VariantIsXfs() {
 
 // Fails unless vdc is readable and has `magic` at `offset` of its superblock.
 void ExpectVdcMagic(off_t offset, std::string_view magic) {
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor fd,
-      backing::BackingOpenat(DirFd::Cwd(), "/dev/vdc", O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
+                       BackingOpenat(DirFd::Cwd(), "/dev/vdc", O_RDONLY));
   std::string buf(magic.size(), '\0');
-  ASSERT_OK_AND_ASSIGN(
-      size_t n, backing::BackingPread(fd, buf.data(), buf.size(), offset));
+  ASSERT_OK_AND_ASSIGN(size_t n,
+                       BackingPread(fd, buf.data(), buf.size(), offset));
   ASSERT_EQ(n, buf.size());
   ASSERT_EQ(buf, magic);
 }
@@ -1565,18 +1549,17 @@ class StoppedExt4FactsTest : public ::testing::Test {
         ExpectVdcMagic(kExt4MagicOffset, std::string_view("\x53\xEF", 2)));
     ASSERT_OK_AND_ASSIGN(mount_point_, syscalls::mkdtemp(absl::StrCat(
                                            TestTmp(), "/stopped_XXXXXX")));
-    ASSERT_THAT(backing::BackingMount("/dev/vdc", mount_point_, "ext4", 0,
-                                      "errors=remount-ro"),
-                IsOk());
+    ASSERT_THAT(
+        BackingMount("/dev/vdc", mount_point_, "ext4", 0, "errors=remount-ro"),
+        IsOk());
     mounted_ = true;
-    ASSERT_OK_AND_ASSIGN(root_,
-                         backing::BackingOpenat(DirFd::Cwd(), mount_point_,
-                                                O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::Cwd(), mount_point_,
+                                              O_RDONLY | O_DIRECTORY));
   }
 
   void TearDown() override {
     root_ = FileDescriptor();  // Closed before the unmount.
-    if (mounted_) EXPECT_THAT(backing::BackingUmount2(mount_point_, 0), IsOk());
+    if (mounted_) EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
   }
 
   static void Stop() {
@@ -1591,9 +1574,9 @@ class StoppedExt4FactsTest : public ::testing::Test {
 };
 
 TEST_F(StoppedExt4FactsTest, FsyncOfItsRootFails) {
-  ASSERT_EQ(Result(backing::BackingFsync(root_)), "ok");
+  ASSERT_EQ(Result(BackingFsync(root_)), "ok");
   ASSERT_NO_FATAL_FAILURE(Stop());
-  EXPECT_THAT(Result(backing::BackingFsync(root_)), AnyOf("EIO", "EROFS"));
+  EXPECT_THAT(Result(BackingFsync(root_)), AnyOf("EIO", "EROFS"));
 }
 
 // Linux 150c174a6053 ("ext4: return error on syncfs after shutdown",
@@ -1606,14 +1589,14 @@ TEST_F(StoppedExt4FactsTest, FsyncOfItsRootFails) {
 // SyncfsReportsStoppedExt4 says which, by the release: a 6.12.y that took
 // the change fails here, and then the version gate must move.
 TEST_F(StoppedExt4FactsTest, SyncfsFailsFromLinux6Point13On) {
-  ASSERT_EQ(Result(backing::BackingSyncfs(root_)), "ok");
+  ASSERT_EQ(Result(BackingSyncfs(root_)), "ok");
   ASSERT_NO_FATAL_FAILURE(Stop());
   ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
   if (SyncfsReportsStoppedExt4(uts.release)) {
-    EXPECT_THAT(Result(backing::BackingSyncfs(root_)), AnyOf("EIO", "EROFS"))
+    EXPECT_THAT(Result(BackingSyncfs(root_)), AnyOf("EIO", "EROFS"))
         << uts.release;
   } else {
-    EXPECT_EQ(Result(backing::BackingSyncfs(root_)), "ok") << uts.release;
+    EXPECT_EQ(Result(BackingSyncfs(root_)), "ok") << uts.release;
   }
 }
 
@@ -1646,18 +1629,16 @@ class ShutDownXfsFactsTest : public ::testing::Test {
     ASSERT_NO_FATAL_FAILURE(ExpectVdcMagic(0, "XFSB"));
     ASSERT_OK_AND_ASSIGN(mount_point_, syscalls::mkdtemp(absl::StrCat(
                                            TestTmp(), "/shutdown_XXXXXX")));
-    ASSERT_THAT(
-        backing::BackingMount("/dev/vdc", mount_point_, "xfs", 0, nullptr),
-        IsOk());
+    ASSERT_THAT(BackingMount("/dev/vdc", mount_point_, "xfs", 0, nullptr),
+                IsOk());
     mounted_ = true;
-    ASSERT_OK_AND_ASSIGN(root_,
-                         backing::BackingOpenat(DirFd::Cwd(), mount_point_,
-                                                O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(root_, BackingOpenat(DirFd::Cwd(), mount_point_,
+                                              O_RDONLY | O_DIRECTORY));
   }
 
   void TearDown() override {
     root_ = FileDescriptor();  // Closed before the unmount.
-    if (mounted_) EXPECT_THAT(backing::BackingUmount2(mount_point_, 0), IsOk());
+    if (mounted_) EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
   }
 
   std::string mount_point_;
@@ -1672,10 +1653,10 @@ class ShutDownXfsFactsTest : public ::testing::Test {
 // xlog_is_shutdown, so an fsync of an idle root cannot say that the xfs
 // stopped.
 TEST_F(ShutDownXfsFactsTest, SyncfsFails) {
-  ASSERT_EQ(Result(backing::BackingSyncfs(root_)), "ok");
+  ASSERT_EQ(Result(BackingSyncfs(root_)), "ok");
   ASSERT_THAT(RunCommand({kTestutil, "shutdown", mount_point_, "nologflush"}),
               IsOk());
-  EXPECT_EQ(Result(backing::BackingSyncfs(root_)), "EIO");
+  EXPECT_EQ(Result(BackingSyncfs(root_)), "EIO");
 }
 
 // ---------------------------------------------------------------------------
@@ -1753,13 +1734,13 @@ class AbortedJournalFactsTest : public ::testing::Test {
   }
 
   absl::Status MountExt4(std::string_view options) const {
-    return backing::BackingMount(dm_->path().c_str(), mount_point_, "ext4", 0,
-                                 std::string(options).c_str());
+    return BackingMount(dm_->path().c_str(), mount_point_, "ext4", 0,
+                        std::string(options).c_str());
   }
 
   // "yes" if statvfs reports the filesystem read-only.
   static std::string ReadOnlyInStatvfs(const FileDescriptor &root) {
-    absl::StatusOr<struct statvfs> vfs = backing::BackingFstatvfs(root);
+    absl::StatusOr<struct statvfs> vfs = BackingFstatvfs(root);
     if (!vfs.ok()) return Result(vfs.status());
     return (vfs->f_flag & ST_RDONLY) != 0 ? "yes" : "no";
   }
@@ -1782,36 +1763,36 @@ TEST_F(AbortedJournalFactsTest, AnIdleExt4ReportsSuccessOverALostChange) {
   {
     ASSERT_THAT(MountExt4(kOptions), IsOk());
     absl::Cleanup unmount = [&] {
-      EXPECT_THAT(backing::BackingUmount2(mount_point_, 0), IsOk());
+      EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
     };
     // Declared after the cleanup, so closed before the unmount.
-    ASSERT_OK_AND_ASSIGN(FileDescriptor root,
-                         backing::BackingOpenat(DirFd::Cwd(), mount_point_,
-                                                O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor root,
+        BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
     // Whatever the mount wrote is committed: the change is all the next
     // commit holds.
-    ASSERT_EQ(Result(backing::BackingSyncfs(root)), "ok");
+    ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
     ASSERT_THAT(Mkdir(lost), IsOk());  // metadata only
     ASSERT_THAT(dm_->Switch("flakey", kFailsWrites), IsOk());
-    steps.push_back(absl::StrCat("syncfs, which commits: ",
-                                 Result(backing::BackingSyncfs(root))));
-    steps.push_back(absl::StrCat("fsync of the root: ",
-                                 Result(backing::BackingFsync(root))));
     steps.push_back(
-        absl::StrCat("syncfs again: ", Result(backing::BackingSyncfs(root))));
+        absl::StrCat("syncfs, which commits: ", Result(BackingSyncfs(root))));
+    steps.push_back(
+        absl::StrCat("fsync of the root: ", Result(BackingFsync(root))));
+    steps.push_back(
+        absl::StrCat("syncfs again: ", Result(BackingSyncfs(root))));
     ASSERT_THAT(dm_->Switch("linear", kWorks), IsOk());
-    steps.push_back(absl::StrCat("the disk works; syncfs: ",
-                                 Result(backing::BackingSyncfs(root))));
     steps.push_back(
-        absl::StrCat("syncfs again: ", Result(backing::BackingSyncfs(root))));
-    steps.push_back(absl::StrCat("fsync of the root: ",
-                                 Result(backing::BackingFsync(root))));
+        absl::StrCat("the disk works; syncfs: ", Result(BackingSyncfs(root))));
+    steps.push_back(
+        absl::StrCat("syncfs again: ", Result(BackingSyncfs(root))));
+    steps.push_back(
+        absl::StrCat("fsync of the root: ", Result(BackingFsync(root))));
     steps.push_back(absl::StrCat("stat of the change: ",
                                  Result(syscalls::stat(lost).status())));
   }
   ASSERT_THAT(MountExt4(kOptions), IsOk());
   absl::Cleanup unmount = [&] {
-    EXPECT_THAT(backing::BackingUmount2(mount_point_, 0), IsOk());
+    EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
   };
   steps.push_back(absl::StrCat("after a remount, stat of the change: ",
                                Result(syscalls::stat(lost).status())));
@@ -1912,36 +1893,35 @@ TEST_F(AbortedJournalFactsTest, WritesAfterTheAbortAreRefused) {
     std::vector<std::string> steps;
     ASSERT_THAT(MountExt4(passes[pass]), IsOk());
     absl::Cleanup unmount = [&] {
-      EXPECT_THAT(backing::BackingUmount2(mount_point_, 0), IsOk());
+      EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
     };
     std::string file = Path(mount_point_, absl::StrCat("file", pass));
     {
       // Declared after the cleanup, so closed before the unmount.
-      ASSERT_OK_AND_ASSIGN(FileDescriptor root,
-                           backing::BackingOpenat(DirFd::Cwd(), mount_point_,
-                                                  O_RDONLY | O_DIRECTORY));
+      ASSERT_OK_AND_ASSIGN(
+          FileDescriptor root,
+          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
       ASSERT_THAT(WriteFile(file, ""), IsOk());
-      ASSERT_EQ(Result(backing::BackingSyncfs(root)), "ok");
+      ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
       ASSERT_THAT(Mkdir(Path(mount_point_, absl::StrCat("lost", pass))),
                   IsOk());
       ASSERT_THAT(dm_->Switch("flakey", kFailsWrites), IsOk());
-      steps.push_back(absl::StrCat("syncfs, which commits: ",
-                                   Result(backing::BackingSyncfs(root))));
+      steps.push_back(
+          absl::StrCat("syncfs, which commits: ", Result(BackingSyncfs(root))));
       ASSERT_THAT(dm_->Switch("linear", kWorks), IsOk());
       steps.push_back(absl::StrCat(
           "the disk works; mkdir: ",
           Result(Mkdir(Path(mount_point_, absl::StrCat("after", pass))))));
       steps.push_back(absl::StrCat(
-          "chmod: ", Result(backing::BackingFchmodat(DirFd::Cwd(), file,
-                                                     S_IRUSR | S_IWUSR, 0))));
+          "chmod: ",
+          Result(BackingFchmodat(DirFd::Cwd(), file, S_IRUSR | S_IWUSR, 0))));
       steps.push_back(
           absl::StrCat("read-only in statvfs: ", ReadOnlyInStatvfs(root)));
+      steps.push_back(absl::StrCat("syncfs: ", Result(BackingSyncfs(root))));
       steps.push_back(
-          absl::StrCat("syncfs: ", Result(backing::BackingSyncfs(root))));
+          absl::StrCat("syncfs again: ", Result(BackingSyncfs(root))));
       steps.push_back(
-          absl::StrCat("syncfs again: ", Result(backing::BackingSyncfs(root))));
-      steps.push_back(absl::StrCat("fsync of the root: ",
-                                   Result(backing::BackingFsync(root))));
+          absl::StrCat("fsync of the root: ", Result(BackingFsync(root))));
     }
     EXPECT_THAT(
         steps, ElementsAre("syncfs, which commits: EIO",
@@ -2001,20 +1981,20 @@ TEST_F(AbortedJournalFactsTest, TheNextRunsSyncfsSucceedsOverTheLostChange) {
     {
       ASSERT_THAT(MountExt4(kOptions), IsOk());
       absl::Cleanup unmount = [&] {
-        EXPECT_THAT(backing::BackingUmount2(mount_point_, 0), IsOk());
+        EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
       };
       ASSERT_OK_AND_ASSIGN(at_mount, ReadErrorCount(SysfsDirectory()));
       {
         // The first run's description, declared after the cleanup, so closed
         // before the unmount.
-        ASSERT_OK_AND_ASSIGN(FileDescriptor root,
-                             backing::BackingOpenat(DirFd::Cwd(), mount_point_,
-                                                    O_RDONLY | O_DIRECTORY));
-        ASSERT_EQ(Result(backing::BackingSyncfs(root)), "ok");
+        ASSERT_OK_AND_ASSIGN(
+            FileDescriptor root,
+            BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
+        ASSERT_EQ(Result(BackingSyncfs(root)), "ok");
         ASSERT_THAT(Mkdir(lost), IsOk());  // metadata only
         ASSERT_THAT(dm_->Switch("flakey", kFailsWrites), IsOk());
         steps.push_back(absl::StrCat("syncfs, which commits: ",
-                                     Result(backing::BackingSyncfs(root))));
+                                     Result(BackingSyncfs(root))));
         ASSERT_THAT(dm_->Switch("linear", kWorks), IsOk());
         if (writes) {
           steps.push_back(absl::StrCat(
@@ -2024,25 +2004,24 @@ TEST_F(AbortedJournalFactsTest, TheNextRunsSyncfsSucceedsOverTheLostChange) {
         }
       }
       // The next run's description, opened after the error.
-      ASSERT_OK_AND_ASSIGN(FileDescriptor root,
-                           backing::BackingOpenat(DirFd::Cwd(), mount_point_,
-                                                  O_RDONLY | O_DIRECTORY));
+      ASSERT_OK_AND_ASSIGN(
+          FileDescriptor root,
+          BackingOpenat(DirFd::Cwd(), mount_point_, O_RDONLY | O_DIRECTORY));
       steps.push_back(absl::StrCat("the next run: ",
                                    RecordedSince(at_mount, SysfsDirectory())));
       steps.push_back(
           absl::StrCat("read-only in statvfs: ", ReadOnlyInStatvfs(root)));
+      steps.push_back(absl::StrCat("syncfs: ", Result(BackingSyncfs(root))));
       steps.push_back(
-          absl::StrCat("syncfs: ", Result(backing::BackingSyncfs(root))));
+          absl::StrCat("syncfs again: ", Result(BackingSyncfs(root))));
       steps.push_back(
-          absl::StrCat("syncfs again: ", Result(backing::BackingSyncfs(root))));
-      steps.push_back(absl::StrCat("fsync of the root: ",
-                                   Result(backing::BackingFsync(root))));
+          absl::StrCat("fsync of the root: ", Result(BackingFsync(root))));
       steps.push_back(absl::StrCat("stat of the change: ",
                                    Result(syscalls::stat(lost).status())));
     }
     ASSERT_THAT(MountExt4(kOptions), IsOk());
     absl::Cleanup unmount = [&] {
-      EXPECT_THAT(backing::BackingUmount2(mount_point_, 0), IsOk());
+      EXPECT_THAT(BackingUmount2(mount_point_, 0), IsOk());
     };
     steps.push_back(absl::StrCat("after a remount: ",
                                  RecordedSince(at_mount, SysfsDirectory())));
@@ -2087,7 +2066,7 @@ absl::Status MountFusectl() {
   if (absl::StrContains(mountinfo, absl::StrCat(" ", kFusectl, " "))) {
     return absl::OkStatus();
   }
-  return backing::BackingMount("fusectl", kFusectl, "fusectl", 0, nullptr);
+  return BackingMount("fusectl", kFusectl, "fusectl", 0, nullptr);
 }
 
 // What the umount helper reads to learn that an unmount ended the superblock:
@@ -2115,16 +2094,15 @@ TEST(FuseConnectionFactsTest, TheNameLeadsNowhereOnceTheLastMountIsGone) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor held,
                        syscalls::open(name, O_PATH | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(struct stat before, syscalls::stat(ProcFdPath(held)));
-  ASSERT_THAT(
-      backing::BackingMount(mnt.c_str(), bind, nullptr, MS_BIND, nullptr),
-      IsOk());
+  ASSERT_THAT(BackingMount(mnt.c_str(), bind, nullptr, MS_BIND, nullptr),
+              IsOk());
 
-  ASSERT_THAT(backing::BackingUmount2(mnt, 0), IsOk());
+  ASSERT_THAT(BackingUmount2(mnt, 0), IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat after_first, syscalls::stat(name));
   EXPECT_EQ(after_first.st_ino, before.st_ino);
   EXPECT_EQ(after_first.st_dev, before.st_dev);
 
-  ASSERT_THAT(backing::BackingUmount2(bind, 0), IsOk());
+  ASSERT_THAT(BackingUmount2(bind, 0), IsOk());
   EXPECT_EQ(StatusToErrno(syscalls::stat(name).status()), ENOENT);
   // The directory held is still there to ask, as the helper does.
   EXPECT_THAT(syscalls::stat(ProcFdPath(held)), IsOk());
@@ -2156,26 +2134,20 @@ TEST(FuseDeviceFactsTest, AReplyWithNoPendingRequestFailsWithEnoent) {
   std::string mnt = Path(TestTmp(), "device_mnt");
   ASSERT_THAT(Mkdir(mnt), IsOk());
   absl::Cleanup remove_mnt = [&] {
-    EXPECT_THAT(backing::BackingUnlinkat(DirFd::Cwd(), mnt, AT_REMOVEDIR),
-                IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), mnt, AT_REMOVEDIR), IsOk());
   };
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor device,
-      backing::BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor device,
+                       BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
   std::string data = FuseMountData(device);
-  ASSERT_THAT(
-      backing::BackingMount("device-fact", mnt, "fuse", 0, data.c_str()),
-      IsOk());
-  absl::Cleanup unmount = [&] {
-    EXPECT_THAT(backing::BackingUmount2(mnt, 0), IsOk());
-  };
+  ASSERT_THAT(BackingMount("device-fact", mnt, "fuse", 0, data.c_str()),
+              IsOk());
+  absl::Cleanup unmount = [&] { EXPECT_THAT(BackingUmount2(mnt, 0), IsOk()); };
 
   constexpr uint64_t kUnknownUnique = 0x1234;
   struct fuse_out_header out = {};
   out.len = sizeof(out);
   out.unique = kUnknownUnique;
-  absl::StatusOr<size_t> written =
-      backing::BackingWrite(device, &out, sizeof(out));
+  absl::StatusOr<size_t> written = BackingWrite(device, &out, sizeof(out));
   EXPECT_EQ(StatusToErrno(written.status()), ENOENT);
 }
 
@@ -2284,10 +2256,10 @@ class RecordingFuseServer {
       RecordingGrants grants = {}) {
     RETURN_IF_ERROR(Mkdir(mountpoint));
     ASSIGN_OR_RETURN(FileDescriptor device,
-                     backing::BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+                     BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
     std::string data = absl::StrCat(FuseMountData(device), options);
-    RETURN_IF_ERROR(backing::BackingMount("recording-fact", mountpoint, "fuse",
-                                          0, data.c_str()));
+    RETURN_IF_ERROR(
+        BackingMount("recording-fact", mountpoint, "fuse", 0, data.c_str()));
     return std::unique_ptr<RecordingFuseServer>(new RecordingFuseServer(
         std::move(mountpoint), std::move(device), grants));
   }
@@ -2300,13 +2272,12 @@ class RecordingFuseServer {
   // Unmounts, which aborts the connection (fs/fuse/inode.c:fuse_conn_destroy),
   // so the server's next read of the device fails and its thread ends.
   ~RecordingFuseServer() {
-    EXPECT_THAT(backing::BackingUmount2(mountpoint_, 0), IsOk());
+    EXPECT_THAT(BackingUmount2(mountpoint_, 0), IsOk());
     serving_.join();
     // What the server recorded after the test's last Take(): a failure.
     for (const std::string &record : Take()) ADD_FAILURE() << record;
-    EXPECT_THAT(
-        backing::BackingUnlinkat(DirFd::Cwd(), mountpoint_, AT_REMOVEDIR),
-        IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), mountpoint_, AT_REMOVEDIR),
+                IsOk());
   }
 
   // The path of the served file.
@@ -2456,7 +2427,7 @@ class RecordingFuseServer {
                                   sizeof(fuse_write_in) + kMaxWrite);
     while (true) {
       absl::StatusOr<size_t> n =
-          backing::BackingRead(device_, buffer.data(), buffer.size());
+          BackingRead(device_, buffer.data(), buffer.size());
       if (!n.ok()) {
         if (StatusToErrno(n.status()) != ENODEV) {
           Record(absl::StrCat("read of the device failed: ", n.status()));
@@ -2681,7 +2652,7 @@ class RecordingFuseServer {
 
   void WriteReply(const fuse_in_header &header, const std::string &bytes) {
     absl::StatusOr<size_t> written =
-        backing::BackingWrite(device_, bytes.data(), bytes.size());
+        BackingWrite(device_, bytes.data(), bytes.size());
     // ENOENT: the request was interrupted or aborted meanwhile.
     if (!written.ok() && StatusToErrno(written.status()) != ENOENT) {
       Record(absl::StrCat("reply to opcode ", header.opcode,
@@ -2746,27 +2717,22 @@ TEST(FuseRequestFactsTest, AReadOrWriteCarriesTheFlagsTheFileHasThen) {
   // A buffered write is written through as it is made (fs/fuse/file.c:
   // fuse_perform_write); a buffered read could be served from the page cache,
   // so the reads below are direct.
-  EXPECT_THAT(backing::BackingPwrite(fd, buf.data(), kBytes, 0),
-              IsOkAndHolds(kBytes));
+  EXPECT_THAT(BackingPwrite(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
   EXPECT_THAT(server->Take(), ElementsAre("WRITE"));
 
   ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl(fd, F_GETFL));
   ASSERT_THAT(syscalls::fcntl(fd, F_SETFL, flags | O_DIRECT), IsOk());
-  EXPECT_THAT(backing::BackingPread(fd, buf.data(), kBytes, 0),
-              IsOkAndHolds(kBytes));
-  EXPECT_THAT(backing::BackingPwrite(fd, buf.data(), kBytes, 0),
-              IsOkAndHolds(kBytes));
+  EXPECT_THAT(BackingPread(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
+  EXPECT_THAT(BackingPwrite(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
   EXPECT_THAT(server->Take(), ElementsAre("READ O_DIRECT", "WRITE O_DIRECT"));
 
   ASSERT_THAT(syscalls::fcntl(fd, F_SETFL, flags | O_DIRECT | O_NOATIME),
               IsOk());
-  EXPECT_THAT(backing::BackingPread(fd, buf.data(), kBytes, 0),
-              IsOkAndHolds(kBytes));
+  EXPECT_THAT(BackingPread(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
   EXPECT_THAT(server->Take(), ElementsAre("READ O_DIRECT|O_NOATIME"));
 
   ASSERT_THAT(syscalls::fcntl(fd, F_SETFL, flags), IsOk());
-  EXPECT_THAT(backing::BackingPwrite(fd, buf.data(), kBytes, 0),
-              IsOkAndHolds(kBytes));
+  EXPECT_THAT(BackingPwrite(fd, buf.data(), kBytes, 0), IsOkAndHolds(kBytes));
   EXPECT_THAT(server->Take(), ElementsAre("WRITE"));
 }
 
@@ -2848,16 +2814,16 @@ TEST(FuseRequestFactsTest, AChangeRemovesTheCapabilityThroughTheMountFirst) {
     server->TakeChecked("");
     auto make = [&]() -> absl::Status {
       if (change == Change::kTruncate) {
-        return backing::BackingTruncate(file, kChangeBytes);
+        return BackingTruncate(file, kChangeBytes);
       }
       ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(file, O_RDWR));
       if (change == Change::kFallocate) {
-        return backing::BackingFallocate(fd, 0, 0, kFallocateBytes);
+        return BackingFallocate(fd, 0, 0, kFallocateBytes);
       }
       // The served file is a page long (kRecordedFileSize), so the copy is
       // not clamped to nothing and reaches the server.
-      ASSIGN_OR_RETURN(size_t copied, backing::BackingCopyFileRange(
-                                          fd, 0, fd, kPage, kChangeBytes, 0));
+      ASSIGN_OR_RETURN(size_t copied,
+                       BackingCopyFileRange(fd, 0, fd, kPage, kChangeBytes, 0));
       if (copied != static_cast<size_t>(kChangeBytes)) {
         return absl::InternalError(absl::StrCat("copied ", copied));
       }
@@ -2911,7 +2877,7 @@ TEST(PassthroughCapabilityFactsTest, AWriteRemovesItThroughTheMount) {
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                          syscalls::open(Path(mnt, "f"), O_WRONLY));
-    EXPECT_THAT(backing::BackingPwrite(fd, "x\n", 2, 0), IsOkAndHolds(2));
+    EXPECT_THAT(BackingPwrite(fd, "x\n", 2, 0), IsOkAndHolds(2));
   }
   ASSERT_THAT(daemon->Unmount(), IsOk());
   EXPECT_EQ(Capability(backing_file), "ENODATA");
@@ -2971,17 +2937,15 @@ TEST(FuseCheckedCapabilityFactsTest, TrustedXattrsWithoutCapSysAdminStayLocal) {
   std::string file = server->File();
   constexpr uint8_t kValue[] = {'v'};
   auto set = [&] {
-    return backing::BackingSetxattr(file, kServedTrustedXattr, kValue, 0);
+    return BackingSetxattr(file, kServedTrustedXattr, kValue, 0);
   };
   auto get = [&]() -> absl::Status {
     std::array<char, kXattrBuffer> value = {};
-    return backing::BackingGetxattr(file, kServedTrustedXattr, value.data(),
-                                    value.size())
+    return BackingGetxattr(file, kServedTrustedXattr, value.data(),
+                           value.size())
         .status();
   };
-  auto remove = [&] {
-    return backing::BackingRemovexattr(file, kServedTrustedXattr);
-  };
+  auto remove = [&] { return BackingRemovexattr(file, kServedTrustedXattr); };
   EXPECT_EQ(ResultWithout(CAP_SYS_ADMIN, set), "EPERM");
   EXPECT_EQ(ResultWithout(CAP_SYS_ADMIN, get), "ENODATA");
   EXPECT_EQ(ResultWithout(CAP_SYS_ADMIN, remove), "EPERM");
@@ -3004,8 +2968,8 @@ TEST(FuseCheckedCapabilityFactsTest, AListingReachesTheServerAndIsNotFiltered) {
       InChild([&]() -> absl::StatusOr<std::string> {
         RETURN_IF_ERROR(DropMyCapability(CAP_SYS_ADMIN));
         std::array<char, kXattrBuffer> list = {};
-        ASSIGN_OR_RETURN(size_t n, backing::BackingListxattr(file, list.data(),
-                                                             list.size()));
+        ASSIGN_OR_RETURN(size_t n,
+                         BackingListxattr(file, list.data(), list.size()));
         return absl::StrJoin(absl::StrSplit(std::string_view(list.data(), n),
                                             '\0', absl::SkipEmpty()),
                              " ");
@@ -3021,8 +2985,8 @@ TEST(FuseCheckedCapabilityFactsTest, AChownWithoutCapChownStaysLocal) {
   std::string file = server->File();
   // The served file is root's (RecordingFuseServer::AttrOf).
   auto give_to_alice = [&] {
-    return backing::BackingFchownat(DirFd::Cwd(), file, kAliceUid,
-                                    static_cast<gid_t>(-1), 0);
+    return BackingFchownat(DirFd::Cwd(), file, kAliceUid,
+                           static_cast<gid_t>(-1), 0);
   };
   // Every checked record (an empty part matches all): the killpriv probe,
   // then, for root alone, the SETATTR.
@@ -3043,8 +3007,8 @@ TEST(FuseCheckedCapabilityFactsTest, ADeviceWithoutCapMknodStaysLocal) {
                            Path(TestTmp(), "checked_mknod"), kAsDcfsMounts));
   auto make = [&](std::string_view name, dev_t dev) {
     return [&server, name, dev] {
-      return backing::BackingMknodat(DirFd::Cwd(), server->InRoot(name),
-                                     S_IFCHR | S_IRUSR | S_IWUSR, dev);
+      return BackingMknodat(DirFd::Cwd(), server->InRoot(name),
+                            S_IFCHR | S_IRUSR | S_IWUSR, dev);
     };
   };
   // 1:3 is /dev/null's number (Documentation/admin-guide/devices.txt).
@@ -3070,7 +3034,7 @@ TEST(FuseCheckedCapabilityFactsTest,
   auto set_immutable = [&]() -> absl::Status {
     ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(file, O_RDONLY));
     int flags = FS_IMMUTABLE_FL;
-    return backing::BackingIoctl(fd, FS_IOC_SETFLAGS, &flags).status();
+    return BackingIoctl(fd, FS_IOC_SETFLAGS, &flags).status();
   };
   EXPECT_EQ(ResultWithout(CAP_LINUX_IMMUTABLE, set_immutable), "EPERM");
   EXPECT_THAT(server->TakeChecked("IOCTL"),

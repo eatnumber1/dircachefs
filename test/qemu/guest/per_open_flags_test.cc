@@ -95,9 +95,9 @@ absl::StatusOr<std::vector<std::string>> DirectIoSteps(const Where &where,
   AlignedBuffer in = MakeAlignedBuffer(2 * kPage);
   std::memset(in.get(), 0, 2 * kPage);
   std::vector<std::string> steps;
-  steps.push_back(absl::StrCat(
-      "pwrite 8192 at 0: ",
-      Outcome(backing::BackingPwrite(fd, out.get(), 2 * kPage, 0))));
+  steps.push_back(
+      absl::StrCat("pwrite 8192 at 0: ",
+                   Outcome(BackingPwrite(fd, out.get(), 2 * kPage, 0))));
   steps.push_back(
       absl::StrCat("backing pages cached after the write: ",
                    Outcome(ResidentPages(Path(where.real, name), 2 * kPage))));
@@ -108,33 +108,30 @@ absl::StatusOr<std::vector<std::string>> DirectIoSteps(const Where &where,
     // wait is set, Linux v6.18), so no ordered extent of the write is still
     // live when the read runs.
     ASSIGN_OR_RETURN(FileDescriptor fs,
-                     backing::BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY));
-    RETURN_IF_ERROR(backing::BackingSyncfs(fs));
+                     BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY));
+    RETURN_IF_ERROR(BackingSyncfs(fs));
   }
-  steps.push_back(
-      absl::StrCat("pread 8192 at 0: ",
-                   Outcome(backing::BackingPread(fd, in.get(), 2 * kPage, 0))));
+  steps.push_back(absl::StrCat(
+      "pread 8192 at 0: ", Outcome(BackingPread(fd, in.get(), 2 * kPage, 0))));
   steps.push_back(
       absl::StrCat("read back equals written: ",
                    YesNo(std::memcmp(in.get(), out.get(), 2 * kPage) == 0)));
   steps.push_back(
       absl::StrCat("backing pages cached after the read: ",
                    Outcome(ResidentPages(Path(where.real, name), 2 * kPage))));
+  steps.push_back(absl::StrCat(
+      "pwrite 4096 at 1: ", Outcome(BackingPwrite(fd, out.get(), kPage, 1))));
   steps.push_back(
-      absl::StrCat("pwrite 4096 at 1: ",
-                   Outcome(backing::BackingPwrite(fd, out.get(), kPage, 1))));
-  steps.push_back(absl::StrCat(
-      "pwrite 100 at 0: ",
-      Outcome(backing::BackingPwrite(fd, out.get(), kUnalignedBytes, 0))));
-  steps.push_back(absl::StrCat(
-      "pread 100 at 0: ",
-      Outcome(backing::BackingPread(fd, in.get(), kUnalignedBytes, 0))));
+      absl::StrCat("pwrite 100 at 0: ",
+                   Outcome(BackingPwrite(fd, out.get(), kUnalignedBytes, 0))));
   steps.push_back(
-      absl::StrCat("pread 4096 at 1: ",
-                   Outcome(backing::BackingPread(fd, in.get(), kPage, 1))));
-  steps.push_back(absl::StrCat(
-      "pread 4096 at the end: ",
-      Outcome(backing::BackingPread(fd, in.get(), kPage, 2 * kPage))));
+      absl::StrCat("pread 100 at 0: ",
+                   Outcome(BackingPread(fd, in.get(), kUnalignedBytes, 0))));
+  steps.push_back(absl::StrCat("pread 4096 at 1: ",
+                               Outcome(BackingPread(fd, in.get(), kPage, 1))));
+  steps.push_back(
+      absl::StrCat("pread 4096 at the end: ",
+                   Outcome(BackingPread(fd, in.get(), kPage, 2 * kPage))));
   return steps;
 }
 
@@ -164,12 +161,11 @@ absl::StatusOr<std::vector<std::string>> NocowDirectIo(const Where &where) {
   constexpr std::string_view kName = "direct";
   RETURN_IF_ERROR(WriteFile(Path(where.dir, kName)));
   {
-    ASSIGN_OR_RETURN(FileDescriptor fd,
-                     backing::BackingOpenat(DirFd::Cwd(),
-                                            Path(where.real, kName), O_RDONLY));
+    ASSIGN_OR_RETURN(
+        FileDescriptor fd,
+        BackingOpenat(DirFd::Cwd(), Path(where.real, kName), O_RDONLY));
     unsigned int flags = FS_NOCOW_FL;
-    RETURN_IF_ERROR(
-        backing::BackingIoctl(fd, FS_IOC_SETFLAGS, &flags).status());
+    RETURN_IF_ERROR(BackingIoctl(fd, FS_IOC_SETFLAGS, &flags).status());
   }
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(Path(where.dir, kName), O_RDWR | O_DIRECT));
@@ -185,25 +181,22 @@ absl::StatusOr<std::vector<std::string>> DirectBySetfl(const Where &where) {
       syscalls::open(Path(where.dir, kName), O_CREAT | O_EXCL | O_RDWR, 0600));
   AlignedBuffer buf = MakeAlignedBuffer(2 * kPage);
   std::vector<std::string> steps;
-  steps.push_back(absl::StrCat(
-      "pwrite 8192 at 0: ",
-      Outcome(backing::BackingPwrite(fd, buf.get(), 2 * kPage, 0))));
+  steps.push_back(
+      absl::StrCat("pwrite 8192 at 0: ",
+                   Outcome(BackingPwrite(fd, buf.get(), 2 * kPage, 0))));
   ASSIGN_OR_RETURN(int flags, syscalls::fcntl(fd, F_GETFL));
   steps.push_back(
       absl::StrCat("F_SETFL O_DIRECT: ",
                    Outcome(syscalls::fcntl(fd, F_SETFL, flags | O_DIRECT))));
-  steps.push_back(
-      absl::StrCat("pread 4096 at 1: ",
-                   Outcome(backing::BackingPread(fd, buf.get(), kPage, 1))));
-  steps.push_back(
-      absl::StrCat("pread 4096 at 0: ",
-                   Outcome(backing::BackingPread(fd, buf.get(), kPage, 0))));
+  steps.push_back(absl::StrCat("pread 4096 at 1: ",
+                               Outcome(BackingPread(fd, buf.get(), kPage, 1))));
+  steps.push_back(absl::StrCat("pread 4096 at 0: ",
+                               Outcome(BackingPread(fd, buf.get(), kPage, 0))));
   steps.push_back(
       absl::StrCat("F_SETFL without O_DIRECT: ",
                    Outcome(syscalls::fcntl(fd, F_SETFL, flags & ~O_DIRECT))));
-  steps.push_back(
-      absl::StrCat("pread 4096 at 1: ",
-                   Outcome(backing::BackingPread(fd, buf.get(), kPage, 1))));
+  steps.push_back(absl::StrCat("pread 4096 at 1: ",
+                               Outcome(BackingPread(fd, buf.get(), kPage, 1))));
   return steps;
 }
 
@@ -220,9 +213,8 @@ absl::StatusOr<std::vector<std::string>> DirectAppendBySetfl(
   AlignedBuffer buf = MakeAlignedBuffer(kPage);
   std::vector<std::string> steps;
   auto write_at_0 = [&]() -> absl::StatusOr<std::string> {
-    std::string written =
-        Outcome(backing::BackingPwrite(fd, buf.get(), kPage, 0));
-    ASSIGN_OR_RETURN(struct stat st, backing::BackingFstat(fd));
+    std::string written = Outcome(BackingPwrite(fd, buf.get(), kPage, 0));
+    ASSIGN_OR_RETURN(struct stat st, BackingFstat(fd));
     return absl::StrCat("pwrite 4096 at 0: ", written, ", size ", st.st_size);
   };
   for (int i = 0; i < 2; ++i) {
@@ -256,12 +248,11 @@ absl::StatusOr<std::vector<std::string>> Noatime(const Where &where) {
   // before it touches the upper file (fs/overlayfs/inode.c:ovl_update_time,
   // Linux v7.3-rc7), so times set on `real` behind it would leave a native
   // read on the declined path's overlay moving nothing.
-  RETURN_IF_ERROR(backing::BackingUtimensat(DirFd::Cwd(),
-                                            Path(where.dir, kName), times, 0));
+  RETURN_IF_ERROR(
+      BackingUtimensat(DirFd::Cwd(), Path(where.dir, kName), times, 0));
   auto atime = [&]() -> absl::StatusOr<int64_t> {
-    ASSIGN_OR_RETURN(
-        struct stat st,
-        backing::BackingFstatat(DirFd::Cwd(), Path(where.real, kName)));
+    ASSIGN_OR_RETURN(struct stat st,
+                     BackingFstatat(DirFd::Cwd(), Path(where.real, kName)));
     return st.st_atim.tv_sec;
   };
   std::vector<std::string> steps;
@@ -271,9 +262,9 @@ absl::StatusOr<std::vector<std::string>> Noatime(const Where &where) {
     {
       ASSIGN_OR_RETURN(FileDescriptor fd,
                        syscalls::open(Path(where.dir, kName), flags));
-      steps.push_back(absl::StrCat(
-          (flags & O_NOATIME) != 0 ? "O_NOATIME" : "plain",
-          " read: ", Outcome(backing::BackingPread(fd, &byte, 1, 0))));
+      steps.push_back(
+          absl::StrCat((flags & O_NOATIME) != 0 ? "O_NOATIME" : "plain",
+                       " read: ", Outcome(BackingPread(fd, &byte, 1, 0))));
     }
     ASSIGN_OR_RETURN(int64_t after, atime());
     steps.push_back(

@@ -106,10 +106,9 @@ absl::Status UsageError(std::string_view message) {
 // paths.
 absl::StatusOr<std::string> ReadProcValue(const char *path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
   absl::FixedArray<char> buf(64);
-  ASSIGN_OR_RETURN(size_t n,
-                   backing::BackingPread(fd, buf.data(), buf.size(), 0));
+  ASSIGN_OR_RETURN(size_t n, BackingPread(fd, buf.data(), buf.size(), 0));
   return std::string(
       absl::StripAsciiWhitespace(std::string_view(buf.data(), n)));
 }
@@ -189,7 +188,7 @@ absl::StatusOr<FileDescriptor> OpenHardenedCacheFile(
   int flags = O_RDWR | O_CLOEXEC | O_NOFOLLOW;
   if (create) flags |= O_CREAT;
   absl::StatusOr<FileDescriptor> opened =
-      backing::BackingOpenat(DirFd::Cwd(), path, flags, 0600);
+      BackingOpenat(DirFd::Cwd(), path, flags, 0600);
   if (!opened.ok()) {
     const int err = StatusToErrno(opened.status());
     if (!create && err == ENOENT) {
@@ -204,13 +203,13 @@ absl::StatusOr<FileDescriptor> OpenHardenedCacheFile(
     return opened.status();
   }
   FileDescriptor result = *std::move(opened);
-  ASSIGN_OR_RETURN(struct stat st, backing::BackingFstat(result));
+  ASSIGN_OR_RETURN(struct stat st, BackingFstat(result));
   if (!S_ISREG(st.st_mode)) {
     return FailedPreconditionErrorBuilder() << path << " is not a regular file";
   }
   RETURN_IF_ERROR(CheckNoMoreAccessThanRoot(path, st, backing_root));
   if ((st.st_mode & 07777) != 0600) {
-    RETURN_IF_ERROR(backing::BackingFchmod(result, 0600));
+    RETURN_IF_ERROR(BackingFchmod(result, 0600));
     LOG(WARNING) << path << " was mode "
                  << absl::StrFormat("0%o", st.st_mode & 07777)
                  << "; tightened to 0600 (it holds cache data as sensitive "
@@ -284,22 +283,22 @@ void RaiseFileLimit() {
 
 // What the daemon reaches after its mount by descriptor, opened at startup
 // (docs/rules/design/fds-never-paths.md): its one /proc, this pid
-// namespace's (backing::ProcDir::Open refuses any other), through which it
+// namespace's (ProcDir::Open refuses any other), through which it
 // reads its callers' credentials (DirCacheFS::Options::proc_dir), its own
 // mount table and its start time; its lock directory, /run/dcfs
 // (dcfs/umount_helper.h); and /dev/null, which takes /dev/fuse's place at
 // shutdown (AbortConnection).
 struct DaemonDirs {
-  backing::ProcDir proc;
+  ProcDir proc;
   FileDescriptor lock_dir;
   FileDescriptor dev_null;
 };
 
 absl::StatusOr<DaemonDirs> OpenDaemonDirs() {
-  ASSIGN_OR_RETURN(backing::ProcDir proc, backing::ProcDir::Open());
+  ASSIGN_OR_RETURN(ProcDir proc, ProcDir::Open());
   ASSIGN_OR_RETURN(FileDescriptor lock_dir, OpenDaemonLockDir());
   ASSIGN_OR_RETURN(FileDescriptor dev_null,
-                   backing::BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR));
+                   BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR));
   return DaemonDirs{.proc = std::move(proc),
                     .lock_dir = std::move(lock_dir),
                     .dev_null = std::move(dev_null)};
@@ -380,7 +379,7 @@ class LastErrorSink : public absl::LogSink {
 struct PreparedDaemon {
   // SOURCE's own mount, held until the daemon exits.
   HeldSourceMount held_source;
-  // The root of the clone of SOURCE's mount (backing::CloneSource), which
+  // The root of the clone of SOURCE's mount (CloneSource), which
   // every backing call goes through.
   FileDescriptor source_fd;
   StackDepth backing_stack_depth;
@@ -401,9 +400,9 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
   // back over SOURCE itself (a supported configuration) safe.
   ASSIGN_OR_RETURN(
       FileDescriptor opened,
-      backing::BackingOpenat(DirFd::Cwd(), args.source, O_RDONLY | O_DIRECTORY),
+      BackingOpenat(DirFd::Cwd(), args.source, O_RDONLY | O_DIRECTORY),
       _ << "SOURCE " << args.source);
-  ASSIGN_OR_RETURN(FileDescriptor source_fd, backing::CloneSource(opened),
+  ASSIGN_OR_RETURN(FileDescriptor source_fd, CloneSource(opened),
                    _ << "SOURCE " << args.source);
   HeldSourceMount held_source(std::move(opened));
   RETURN_IF_ERROR(RefuseIfForcedReadOnly(held_source, args.source));
@@ -412,7 +411,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
   // depth is every backing file's.
   ASSIGN_OR_RETURN(StackDepth backing_stack_depth,
                    BackingStackDepth(held_source));
-  ASSIGN_OR_RETURN(struct stat backing_root, backing::BackingFstat(source_fd));
+  ASSIGN_OR_RETURN(struct stat backing_root, BackingFstat(source_fd));
 
   // The cache database holds metadata as sensitive as the backing tree's --
   // every cached name, attribute, xattr and symlink target, including those
@@ -426,8 +425,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
     size_t slash = cache_db.find_last_of('/');
     if (slash != std::string::npos) {
       std::string parent = slash == 0 ? "/" : cache_db.substr(0, slash);
-      absl::StatusOr<struct stat> st =
-          backing::BackingFstatat(DirFd::Cwd(), parent);
+      absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), parent);
       if (!st.ok()) {
         if (StatusToErrno(st.status()) != ENOENT) {
           return absl::StatusBuilder(st.status())
@@ -435,8 +433,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
         }
         // Only root may read or search it (see above).
         constexpr mode_t kCacheDirMode = 0700;
-        RETURN_IF_ERROR(
-            backing::BackingMkdirat(DirFd::Cwd(), parent, kCacheDirMode))
+        RETURN_IF_ERROR(BackingMkdirat(DirFd::Cwd(), parent, kCacheDirMode))
             << "creating cache database directory " << parent;
       } else if ((st->st_mode & (S_IRWXG | S_IRWXO)) != 0) {
         LOG(WARNING) << "cache database directory " << parent
@@ -490,7 +487,7 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
   // tools/banned_symbols.txt).
   ASSIGN_OR_RETURN(
       FileDescriptor cache_dir_fd,
-      backing::BackingOpenat(
+      BackingOpenat(
           DirFd::Cwd(),
           cache_db.substr(0, std::max<size_t>(cache_db.find_last_of('/'), 1)),
           O_RDONLY | O_DIRECTORY),
@@ -583,9 +580,9 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
                  << absl::FormatDuration(ctx.dirty.atime_expiry);
   }
 
-  ASSIGN_OR_RETURN(RootIdentity root, backing::ProbeRoot(ctx, source_fd));
+  ASSIGN_OR_RETURN(RootIdentity root, ProbeRoot(ctx, source_fd));
   RETURN_IF_ERROR(Migrate(db, root));
-  // backing::InitRoot() also refuses a cache database built for a different
+  // InitRoot() also refuses a cache database built for a different
   // filesystem, but can't be given the cache database's path or an actionable
   // suggestion to put in its error (it only sees fds, not flags); do that
   // check here instead, before InitRoot, so the message names both.
@@ -597,12 +594,11 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
            << root.device_id.ToString()
            << "; delete the database to start a cold cache";
   }
-  RETURN_IF_ERROR(
-      backing::CheckRootMatchesCache(ctx, source_fd, root, cache_db));
+  RETURN_IF_ERROR(CheckRootMatchesCache(ctx, source_fd, root, cache_db));
   // Before anything reads the cache: after an unclean shutdown, forget
   // whatever the dirty set says a power loss may have made wrong.
   ASSIGN_OR_RETURN(std::string boot_id, ReadBootId());
-  RETURN_IF_ERROR(backing::Startup(ctx, std::move(source_fd), boot_id));
+  RETURN_IF_ERROR(Startup(ctx, std::move(source_fd), boot_id));
 
   DirCacheFS::Options opts{
       .attr_timeout = absl::Seconds(absl::GetFlag(FLAGS_attr_timeout_sec)),
@@ -744,7 +740,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
                                          daemon_lock->device,
                                          /*served=*/!last_error.has_value());
 
-  absl::Status finish_status = backing::FinishRun(ctx);
+  absl::Status finish_status = FinishRun(ctx);
   if (!finish_status.ok()) {
     LOG(WARNING) << "clean shutdown incomplete, the next start will recover "
                     "the dirty set: "
@@ -818,7 +814,7 @@ int MountHelperMain(int argc, char *argv[]) {
   absl::Status checked = options.status();
   if (checked.ok()) checked = RequireRoot(kMountHelperName);
   if (checked.ok()) checked = RequireInitUserNamespace(kMountHelperName);
-  if (checked.ok()) checked = backing::RequireCapFsetid(kMountHelperName);
+  if (checked.ok()) checked = RequireCapFsetid(kMountHelperName);
   if (checked.ok() && args->mount_namespace.has_value()) {
     checked = MarkUsageError(UnimplementedErrorBuilder()
                              << "Option -N is not supported");
@@ -836,7 +832,7 @@ int MountHelperMain(int argc, char *argv[]) {
     // A mount point that is not a directory (a file mount point is refused,
     // decision 9).
     absl::StatusOr<struct stat> st =
-        backing::BackingFstatat(DirFd::Cwd(), args->mountpoint);
+        BackingFstatat(DirFd::Cwd(), args->mountpoint);
     if (!st.ok()) {
       checked = absl::StatusBuilder(st.status())
                 << "MOUNTPOINT " << args->mountpoint;
@@ -989,7 +985,7 @@ int Main(int argc, char *argv[]) {
   InstallFlagsUsageConfig();
   // WARNING and above go to stderr by default (Abseil's own default is
   // ERROR), so that e.g. out-of-band changes to the backing filesystem
-  // (backing::ReconcileAttrs) are visible in the daemon's log. Set before
+  // (ReconcileAttrs) are visible in the daemon's log. Set before
   // the options are applied, so an explicit dcfs.stderrthreshold wins.
   absl::SetStderrThreshold(absl::LogSeverityAtLeast::kWarning);
   absl::InitializeLog();

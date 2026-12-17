@@ -77,7 +77,7 @@
 #include "dcfs/time_convert.h"
 #include "fuse_lowlevel.h"
 
-namespace dcfs::backing {
+namespace dcfs {
 namespace {
 
 // Everything the cache stores about an inode's attributes.
@@ -3650,4 +3650,4 @@ absl::Status SetAttrFd(const Credentials &caller, const FileDescriptor &fd,
   return absl::OkStatus();
 }
 
-}  // namespace dcfs::backing
+}  // namespace dcfs

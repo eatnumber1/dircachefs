@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // The backing filesystem's door, and its poisoned state (docs/style.md 1.6b,
 // the poisoned subsystem). Every syscall that reaches the backing filesystem
-// is made by a function of backing_syscalls.h (dcfs::backing), and each passes
+// is made by a function of backing_syscalls.h (Backing*), and each passes
 // BackingDoor() before its syscall. A credential switch that cannot put
 // root's filesystem credentials back (backing.cc's RestoreRoot) poisons the
 // door: from then on every one of them refuses, whatever a caller does with any

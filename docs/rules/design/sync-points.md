@@ -22,7 +22,7 @@ point, and no `syncfs`. How soon a dirty row may drive the periodic sync
 point's `syncfs` is set by the rule [A dirty row drives no syncfs before
 the kernel's own writeback](/docs/rules/design/dirty-row-no-sooner.md).
 
-`backing::SyncBacking`: `syncfs(2)` on every mount fd, each checked for the
+`SyncBacking`: `syncfs(2)` on every mount fd, each checked for the
 two known successes that made nothing durable (a filesystem that went
 read-only during the run, and a stopped ext4 on Linux 6.12 or a stopped
 f2fs, whose root then fails `fsync(2)`: [A crashed backing
@@ -89,12 +89,12 @@ Sync points run:
   while the dirty set may hold a row that is not `atime_only`
   (`Context::dirty.any`, `DirCacheFS::SyncDue`), and it ends with the
   cache's durable point (below), after its request's reply;
-- at clean shutdown (`backing::FinishRun`), which is clean only if no row
+- at clean shutdown (`FinishRun`), which is clean only if no row
   of either kind is left.
 
 The kernel's `FSYNC` and `FSYNCDIR` are sync points that run no `syncfs`
 (step 25.28b, russ's decision: a caller that asks for an fsync does not
-expect a `syncfs`). dcfs passes the fsync through (`backing::FsyncFd`, `FsyncDir`)
+expect a `syncfs`). dcfs passes the fsync through (`FsyncFd`, `FsyncDir`)
 and, before the reply, makes the cache durable (its durable point, below)
 if anything committed since the last one: what dcfs cached about the file,
 its inode number (which an NFS client's handle carries) among it, is then

@@ -476,7 +476,7 @@ void TraceRecorder::WriteLine(const std::string &line) {
   size_t done = 0;
   while (done < line.size()) {
     absl::StatusOr<size_t> n =
-        backing::BackingWrite(fd_, line.data() + done, line.size() - done);
+        BackingWrite(fd_, line.data() + done, line.size() - done);
     if (!n.ok() && StatusToErrno(n.status()) == EINTR) continue;
     CHECK_OK(n) << "writing a trace line";
     CHECK_GT(*n, 0u) << "writing a trace line";
@@ -1191,7 +1191,7 @@ void TraceRecorder::AttrsStatted(Context &ctx, Ino id, bool bad) {
   After(ctx);
 }
 
-// Row F1513: a mutation's phase-3 statx (backing::ReadPhase3Attrs), with
+// Row F1513: a mutation's phase-3 statx (ReadPhase3Attrs), with
 // the mutation in flight, after its syscall: its "stat" line, before its
 // end line (the model's CreateDirStat, UnlinkDirStat, RenameDirStat,
 // AttrChangeDirStat).
@@ -1244,7 +1244,7 @@ void TraceRecorder::AttrsFilled(Context &ctx, Ino id, bool recorded) {
   After(ctx);
 }
 
-// A mutation's phase 3 wrote the attributes (backing::RecordPhase3Attrs,
+// A mutation's phase 3 wrote the attributes (RecordPhase3Attrs,
 // inside its transaction): the same "refresh" line AttrsFilled writes for
 // the fills. Like MutationEnding, no check of the directories here: the
 // caller's phase 3 has not committed yet, and its line is MutationEnded's.

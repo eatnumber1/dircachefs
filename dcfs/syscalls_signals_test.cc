@@ -50,7 +50,7 @@ TEST(SyscallsWrapperTest, PidfdSendSignalSignalsTheProcessThePidfdNames) {
   if (child == 0) {
     mine.Close().IgnoreError();  // else it keeps the read below from EOF
     char byte = 0;
-    backing::BackingRead(other, &byte, 1).IgnoreError();  // blocks until killed
+    BackingRead(other, &byte, 1).IgnoreError();  // blocks until killed
     syscalls::_exit(0);
   }
   ASSERT_OK_AND_ASSIGN(FileDescriptor pidfd, syscalls::pidfd_open(child));
@@ -91,7 +91,7 @@ TEST(SyscallsWrapperTest, SignalfdReadsABlockedSignal) {
   absl::Cleanup restore = [&] {
     struct signalfd_siginfo discarded = {};
     if (fd.valid() && syscalls::poll(fd, POLLIN, 0).value_or(0) == POLLIN) {
-      backing::BackingRead(fd, &discarded, sizeof(discarded)).IgnoreError();
+      BackingRead(fd, &discarded, sizeof(discarded)).IgnoreError();
     }
     syscalls::pthread_sigmask(SIG_UNBLOCK, mask).IgnoreError();
   };
@@ -100,8 +100,7 @@ TEST(SyscallsWrapperTest, SignalfdReadsABlockedSignal) {
   ASSERT_THAT(syscalls::kill(syscalls::getpid(), SIGUSR1), IsOk());
   EXPECT_THAT(syscalls::poll(fd, POLLIN, -1), IsOkAndHolds(POLLIN));
   struct signalfd_siginfo info = {};
-  EXPECT_THAT(backing::BackingRead(fd, &info, sizeof(info)),
-              IsOkAndHolds(sizeof(info)));
+  EXPECT_THAT(BackingRead(fd, &info, sizeof(info)), IsOkAndHolds(sizeof(info)));
   EXPECT_EQ(info.ssi_signo, static_cast<uint32_t>(SIGUSR1));
   EXPECT_EQ(StatusToErrno(syscalls::pthread_sigmask(-1, mask)), EINVAL);
   EXPECT_THAT(syscalls::pthread_sigmask(SIG_UNBLOCK, mask), IsOk());

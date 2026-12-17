@@ -22,10 +22,9 @@ std::string InstanceDir(std::string_view instance) {
 }  // namespace
 
 absl::Status Write(std::string_view path, std::string_view text) {
-  ASSIGN_OR_RETURN(
-      auto fd, backing::BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_TRUNC,
-                                      kFileMode));
-  RETURN_IF_ERROR(backing::BackingWrite(fd, text.data(), text.size()).status())
+  ASSIGN_OR_RETURN(auto fd, BackingOpenat(DirFd::Cwd(), path,
+                                          O_WRONLY | O_TRUNC, kFileMode));
+  RETURN_IF_ERROR(BackingWrite(fd, text.data(), text.size()).status())
       << " to " << path << ": " << text;
   return absl::OkStatus();
 }
@@ -45,25 +44,23 @@ std::string TracefsPath(std::string_view instance, std::string_view name) {
 // The guest's init mounts sysfs, not tracefs (tools/nfs_stock_trace.cc has the
 // same step).
 absl::Status EnsureTracefs() {
-  auto st = backing::BackingFstatat(DirFd::Cwd(),
-                                    absl::StrCat(kTracing, "/instances"));
+  auto st = BackingFstatat(DirFd::Cwd(), absl::StrCat(kTracing, "/instances"));
   if (st.ok()) return absl::OkStatus();
   if (!absl::IsNotFound(st.status())) return st.status();
-  return backing::BackingMount("tracefs", kTracing, "tracefs", 0, nullptr);
+  return BackingMount("tracefs", kTracing, "tracefs", 0, nullptr);
 }
 
 void RemoveInstance(std::string_view instance) {
   // rmdir removes an instance and disables its events
   // (Documentation/trace/ftrace.rst, "Instances", Linux v6.18.59); none is
   // there on the first run.
-  (void)backing::BackingUnlinkat(DirFd::Cwd(), InstanceDir(instance),
-                                 AT_REMOVEDIR);
+  (void)BackingUnlinkat(DirFd::Cwd(), InstanceDir(instance), AT_REMOVEDIR);
 }
 
 absl::Status NewInstance(std::string_view instance) {
   RETURN_IF_ERROR(EnsureTracefs());
   RemoveInstance(instance);
-  return backing::BackingMkdirat(DirFd::Cwd(), InstanceDir(instance), kDirMode);
+  return BackingMkdirat(DirFd::Cwd(), InstanceDir(instance), kDirMode);
 }
 
 }  // namespace dcfs

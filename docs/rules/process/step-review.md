@@ -68,7 +68,7 @@ index_text: Review and merge procedure.
      merge;
    - a change to start-up or shutdown is tested in `main.cc`'s order
      (the harness fixture's order hid 12.4b's probe running before the
-     mount fds existed; one shared `backing::Startup()` for both);
+     mount fds existed; one shared `Startup()` for both);
    - for a new tool or check, the brief and plan entry name the mechanism
      and why the more authoritative options do not fit; a sign of
      re-deriving the model sends the step back to design

@@ -70,7 +70,7 @@ TEST(BtrfsDropCachesFacts, TheDropEvictsMetadataOnlyWithTheFix) {
   }
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor fd,
-      backing::BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(struct utsname uts, syscalls::uname());
 
   ASSERT_THAT(DropCachesQuiesced(dir), IsOk());
@@ -78,7 +78,7 @@ TEST(BtrfsDropCachesFacts, TheDropEvictsMetadataOnlyWithTheFix) {
   // chosen: one getdents64 call's worth, enough to reach a leaf.
   constexpr size_t kRecordBytes = 32768;
   std::vector<char> buf(kRecordBytes);
-  ASSERT_THAT(backing::BackingGetdents64(fd, buf.data(), buf.size()), IsOk());
+  ASSERT_THAT(BackingGetdents64(fd, buf.data(), buf.size()), IsOk());
   ASSERT_OK_AND_ASSIGN(uint64_t after, CostCgroupReadRequests("vdb"));
 
   if (EvictsBtrfsMetadata(uts.release)) {

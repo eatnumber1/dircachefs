@@ -140,11 +140,10 @@ class CombinedLinkTest : public ::testing::Test {
                          TimeTravelController::Create(std::move(link), kEpoch));
 
     ASSERT_OK_AND_ASSIGN(guest_memory_, MemfdCreate("guest", 0));
-    ASSERT_THAT(backing::BackingFtruncate(guest_memory_, kPageBytes), IsOk());
+    ASSERT_THAT(BackingFtruncate(guest_memory_, kPageBytes), IsOk());
     ASSERT_OK_AND_ASSIGN(FileDescriptor image, MemfdCreate("image", 0));
-    ASSERT_THAT(
-        backing::BackingFtruncate(image, kImageSectors * kBlkSectorBytes),
-        IsOk());
+    ASSERT_THAT(BackingFtruncate(image, kImageSectors * kBlkSectorBytes),
+                IsOk());
     ASSERT_OK_AND_ASSIGN(store_, FileBlockStore::Create(std::move(image)));
     ASSERT_OK_AND_ASSIGN(
         device_,
@@ -217,8 +216,7 @@ class CombinedLinkTest : public ::testing::Test {
     Put<std::uint16_t>(memory, kAvailAt + kRingIdxOffset, 1);
     Put<std::uint32_t>(memory, kRequestAt, kFlushType);
     Put<std::uint8_t>(memory, kStatusAt, kUnwritten);
-    return backing::BackingPwrite(guest_memory_, memory.data(), memory.size(),
-                                  0)
+    return BackingPwrite(guest_memory_, memory.data(), memory.size(), 0)
         .status();
   }
 

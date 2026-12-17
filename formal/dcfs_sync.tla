@@ -2,7 +2,7 @@
 ----------------------------- MODULE dcfs_sync ------------------------------
 EXTENDS dcfs_ns_mutations
 (***************************************************************************)
-(* A sync point (backing::SyncBacking), from the periodic                  *)
+(* A sync point (SyncBacking), from the periodic                  *)
 (* DirCacheFS::MaybeSyncNow, or a client's FUSE_SYNCFS or FSYNC of F       *)
 (* (step 25.28f). Other requests run while it waits on its backing steps,  *)
 (* as they will under coroutines. The kernel's FSYNC of a file a name of D *)

@@ -6,7 +6,7 @@
 # Builds a small backing tree on vdb (a regular file f1, a directory d1, a
 # symlink l1 -> f1, and a fifo p1), mounts dcfs over it, and exercises every
 # FUSE_SET_ATTR_* combination Setattr handles: mode (on a regular file, a
-# directory, and a fifo -- the three dispatch paths in backing::SetAttr --
+# directory, and a fifo -- the three dispatch paths in SetAttr --
 # plus EOPNOTSUPP on a symlink), uid/gid, size (shrink, grow, and EISDIR on
 # a directory), and atime/mtime (an explicit timestamp, "now", and a
 # nanosecond-precision timestamp). Every change is checked three ways:
@@ -312,7 +312,7 @@ final_mtime_epoch=$NSEC_SEC
 # lchmod syscall: fchmodat(2) with AT_SYMLINK_NOFOLLOW always fails with
 # EOPNOTSUPP for a symlink target, verified even on a plain tmpfs symlink
 # -- this is generic kernel behavior, not something specific to dcfs), so
-# backing::SetAttr rejects FUSE_SET_ATTR_MODE on a symlink the same way.
+# SetAttr rejects FUSE_SET_ATTR_MODE on a symlink the same way.
 # busybox's chmod has no -h/--no-dereference (verified: `busybox chmod
 # --help` lists only -Rcvf) so it can never even ask the kernel to target
 # the symlink itself rather than following it -- testutil lchmod uses

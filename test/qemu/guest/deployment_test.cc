@@ -5,7 +5,7 @@
 // another file system, mounted below it, and the administrator's bind of
 // vdc's mount over the same relative path in the dcfs mount; dcfs serves the
 // directory vdc covers, read through its clone of SOURCE
-// (backing::CloneSource). (a), the subvolume: dcfs over the whole btrfs, and
+// (CloneSource). (a), the subvolume: dcfs over the whole btrfs, and
 // the bind of a subvolume over its stub in the dcfs mount. The bind serves
 // what is below it uncached, at no FUSE request; the rest stays cached. Each
 // case runs cold (a new database) and then warm (dcfs restarted over it).
@@ -135,11 +135,9 @@ absl::StatusOr<Layout> NewSubvolumeLayout(std::string_view name) {
   RETURN_IF_ERROR(WriteFile(absl::StrCat(l.src, "/d/x"), "x"));
   btrfs_ioctl_vol_args args = {};
   kSubvolume.copy(args.name, sizeof(args.name) - 1);
-  ASSIGN_OR_RETURN(
-      FileDescriptor top,
-      backing::BackingOpenat(DirFd::Cwd(), l.src, O_RDONLY | O_DIRECTORY));
-  RETURN_IF_ERROR(
-      backing::BackingIoctl(top, BTRFS_IOC_SUBVOL_CREATE, &args).status());
+  ASSIGN_OR_RETURN(FileDescriptor top,
+                   BackingOpenat(DirFd::Cwd(), l.src, O_RDONLY | O_DIRECTORY));
+  RETURN_IF_ERROR(BackingIoctl(top, BTRFS_IOC_SUBVOL_CREATE, &args).status());
   RETURN_IF_ERROR(
       WriteFile(absl::StrCat(l.Below(), "/", l.VdcFile()), "in the subvolume"));
   return l;
@@ -147,9 +145,8 @@ absl::StatusOr<Layout> NewSubvolumeLayout(std::string_view name) {
 
 // vdc mounted below SOURCE, with a file of its own written through the mount.
 absl::Status MountSubmount(const Layout &l) {
-  RETURN_IF_ERROR(
-      backing::BackingMount(std::string(kSubmountDevice).c_str(), l.Below(),
-                            std::string(kSubmountType).c_str(), 0, nullptr));
+  RETURN_IF_ERROR(BackingMount(std::string(kSubmountDevice).c_str(), l.Below(),
+                               std::string(kSubmountType).c_str(), 0, nullptr));
   return WriteFile(absl::StrCat(l.Below(), "/", l.VdcFile()), "on vdc");
 }
 
@@ -183,7 +180,7 @@ absl::Status ExpectContents(std::string_view path, std::string_view want) {
 }
 
 absl::Status ExpectGone(std::string_view path) {
-  absl::StatusOr<struct stat> st = backing::BackingFstatat(DirFd::Cwd(), path);
+  absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), path);
   if (st.ok()) return absl::AlreadyExistsError(absl::StrCat(path, " exists"));
   if (StatusToErrno(st.status()) != ENOENT) return st.status();
   return absl::OkStatus();
@@ -222,8 +219,7 @@ absl::Status OperateUnderBind(const Layout &l) {
 
 // Visits every directory below `root` on its own file system (find -xdev).
 absl::Status Walk(const std::string &root) {
-  ASSIGN_OR_RETURN(struct stat top,
-                   backing::BackingFstatat(DirFd::Cwd(), root));
+  ASSIGN_OR_RETURN(struct stat top, BackingFstatat(DirFd::Cwd(), root));
   std::vector<std::string> to_visit = {root};
   while (!to_visit.empty()) {
     std::string dir = std::move(to_visit.back());
@@ -231,9 +227,8 @@ absl::Status Walk(const std::string &root) {
     ASSIGN_OR_RETURN(std::vector<std::string> names, ListDirectory(dir));
     for (const std::string &name : names) {
       std::string child = absl::StrCat(dir, "/", name);
-      ASSIGN_OR_RETURN(
-          struct stat st,
-          backing::BackingFstatat(DirFd::Cwd(), child, AT_SYMLINK_NOFOLLOW));
+      ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::Cwd(), child,
+                                                      AT_SYMLINK_NOFOLLOW));
       if (S_ISDIR(st.st_mode) && st.st_dev == top.st_dev) {
         to_visit.push_back(std::move(child));
       }
@@ -256,14 +251,12 @@ void ExpectCoveredServed(const Layout &l) {
         << "the stub's first reply of the run opened nothing: the counter "
            "is blind";
     ASSERT_OK_AND_ASSIGN(struct stat stub,
-                         backing::BackingFstatat(DirFd::Cwd(), l.BindTarget()));
+                         BackingFstatat(DirFd::Cwd(), l.BindTarget()));
     EXPECT_TRUE(S_ISDIR(stub.st_mode));
-    ASSERT_OK_AND_ASSIGN(
-        FileDescriptor root,
-        backing::BackingOpenat(DirFd::Cwd(), l.Below(), O_RDONLY));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor root,
+                         BackingOpenat(DirFd::Cwd(), l.Below(), O_RDONLY));
     btrfs_ioctl_get_subvol_info_args info = {};
-    ASSERT_THAT(backing::BackingIoctl(root, BTRFS_IOC_GET_SUBVOL_INFO, &info),
-                IsOk());
+    ASSERT_THAT(BackingIoctl(root, BTRFS_IOC_GET_SUBVOL_INFO, &info), IsOk());
     EXPECT_EQ(stub.st_ino, kSubvolumeNodeidBase + info.treeid);
     return;
   }
@@ -283,13 +276,12 @@ void ExpectCoveredServed(const Layout &l) {
 // (formal/subvol_pins.tla, AttrsLive).
 void ExpectStubLive(const Layout &l, const FileDescriptor &stub) {
   ASSERT_OK_AND_ASSIGN(struct stat root,
-                       backing::BackingFstatat(DirFd::Cwd(), l.Below()));
-  ASSERT_OK_AND_ASSIGN(Costs made, CostsOf(l, [&] {
-                         return backing::BackingFstat(stub).status();
-                       }));
+                       BackingFstatat(DirFd::Cwd(), l.Below()));
+  ASSERT_OK_AND_ASSIGN(Costs made,
+                       CostsOf(l, [&] { return BackingFstat(stub).status(); }));
   EXPECT_THAT(made, ElementsAre(Pair("request.GETATTR", 1)));
   // Again, for what it answers (one more GETATTR, not measured).
-  ASSERT_OK_AND_ASSIGN(struct stat served, backing::BackingFstat(stub));
+  ASSERT_OK_AND_ASSIGN(struct stat served, BackingFstat(stub));
   EXPECT_EQ(served.st_size, root.st_size);
   EXPECT_EQ(served.st_mtim.tv_sec, root.st_mtim.tv_sec);
   EXPECT_EQ(served.st_mtim.tv_nsec, root.st_mtim.tv_nsec);
@@ -340,17 +332,16 @@ void RunPass(Layout &l, Submount submount) {
   // (a): a descriptor on the stub, which the bind is about to cover.
   std::optional<FileDescriptor> stub;
   if (l.below == UnderSource::kSubvolume) {
-    ASSERT_OK_AND_ASSIGN(stub,
-                         backing::BackingOpenat(DirFd::Cwd(), l.BindTarget(),
-                                                O_PATH | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(stub, BackingOpenat(DirFd::Cwd(), l.BindTarget(),
+                                             O_PATH | O_DIRECTORY));
   }
 
   // The bind. Its path walk costs no request: ExpectCoveredServed looked
   // `sub` up, and the kernel keeps that entry for dcfs's entry timeout
   // (DirCacheFS::Options::entry_timeout, an hour).
   absl::StatusOr<Costs> made = CostsOf(l, [&] {
-    return backing::BackingMount(l.Below().c_str(), l.BindTarget(), nullptr,
-                                 MS_BIND, nullptr);
+    return BackingMount(l.Below().c_str(), l.BindTarget(), nullptr, MS_BIND,
+                        nullptr);
   });
   ASSERT_THAT(made, IsOk()) << "the bind of " << l.Below();
   EXPECT_THAT(*made, IsEmpty());
@@ -366,13 +357,13 @@ void RunPass(Layout &l, Submount submount) {
   ASSERT_NO_FATAL_FAILURE(ExpectRestStaysCached(l));
 
   // An umount of dcfs under the bind: EBUSY, and both keep working.
-  EXPECT_THAT(StatusToErrno(backing::BackingUmount2(l.cached, 0)), Eq(EBUSY));
+  EXPECT_THAT(StatusToErrno(BackingUmount2(l.cached, 0)), Eq(EBUSY));
   EXPECT_THAT(ExpectContents(absl::StrCat(l.cached, "/f"), "data"), IsOk());
   EXPECT_THAT(OperateUnderBind(l), IsOk());
   EXPECT_THAT(mount->Alive(), IsOk());
 
   // busybox's umount has no -R: the bind first, then dcfs, as -R orders it.
-  ASSERT_THAT(backing::BackingUmount2(l.BindTarget(), 0), IsOk());
+  ASSERT_THAT(BackingUmount2(l.BindTarget(), 0), IsOk());
   stub.reset();  // a descriptor on the dcfs mount would keep it busy
   ASSERT_THAT(mount->Unmount(), IsOk());
   ASSERT_OK_AND_ASSIGN(std::string log, mount->Log());
@@ -383,7 +374,7 @@ void RunPass(Layout &l, Submount submount) {
   EXPECT_THAT(
       log, Not(HasSubstr(absl::StrCat("boundary ", l.sub, " under inode "))));
   if (submount == Submount::kMountedOverCachedName) {
-    ASSERT_THAT(backing::BackingUmount2(l.Below(), 0), IsOk());
+    ASSERT_THAT(BackingUmount2(l.Below(), 0), IsOk());
   }
 }
 
@@ -403,7 +394,7 @@ TEST(DeploymentSubmountTest, MountedBeforeStartColdThenWarm) {
   ASSERT_NO_FATAL_FAILURE(RunPass(l, Submount::kAlreadyMounted));
   ASSERT_NO_FATAL_FAILURE(RunPass(l, Submount::kAlreadyMounted));
   ASSERT_NO_FATAL_FAILURE(ExpectCleanStart(l));
-  EXPECT_THAT(backing::BackingUmount2(l.Below(), 0), IsOk());
+  EXPECT_THAT(BackingUmount2(l.Below(), 0), IsOk());
 }
 
 // vdc is mounted after dcfs listed `sub`, from a cold cache and then a warm
@@ -421,8 +412,8 @@ TEST(DeploymentSubmountTest, MountedAfterStartOverACachedNameColdThenWarm) {
 TEST(DeploymentSubvolumeTest, ColdThenWarm) {
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor disk,
-      backing::BackingOpenat(DirFd::Cwd(), TestTmp(), O_PATH | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(struct statfs fs, backing::BackingFstatfs(disk));
+      BackingOpenat(DirFd::Cwd(), TestTmp(), O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct statfs fs, BackingFstatfs(disk));
   if (std::cmp_not_equal(fs.f_type, BTRFS_SUPER_MAGIC)) {
     GTEST_SKIP() << "vdb is not btrfs";
   }

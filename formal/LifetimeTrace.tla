@@ -171,7 +171,7 @@ T_LifeStart ==
     /\ Step
 
 \* After an unclean shutdown, the start probed the row by handle
-\* (backing::Startup, once the mount fds exist): it went (`gone`) iff its
+\* (Startup, once the mount fds exist): it went (`gone`) iff its
 \* object was freed, which after a crash is iff it has no name.
 T_LifeProbe ==
     /\ Ev("probe") /\ ~cln /\ nd.row /\ ~BugNoRecoveredProbe

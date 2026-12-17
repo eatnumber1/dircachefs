@@ -37,7 +37,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::backing {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -273,4 +273,4 @@ TEST_F(SourceIsASubvolumeTest, ItsOwnTreeIsStale) {
 }
 
 }  // namespace
-}  // namespace dcfs::backing
+}  // namespace dcfs

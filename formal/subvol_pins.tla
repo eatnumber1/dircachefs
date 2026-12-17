@@ -15,7 +15,7 @@
 (* them), so the row's attributes go stale. dcfs therefore pins the root  *)
 (* of each stub it hands out (DirCacheFS::PinnedRootStat): an O_PATH      *)
 (* descriptor opened by the row's name and checked against the row's      *)
-(* identity (backing::PinBoundary) at the first entry or attribute reply, *)
+(* identity (PinBoundary) at the first entry or attribute reply, *)
 (* kept from then until dcfs stops (DESTROY or a crash), through the      *)
 (* kernel's FORGETs of the nodeid, and dropped sooner only when a request *)
 (* finds the subvolume deleted, or finds it with no row (a listing found  *)
@@ -167,7 +167,7 @@ Served(s, v) ==
 
 \* A pinned root is checked live before it answers (russ, 2026-12-15,
 \* "Check on each stat, accept residue"): its handle reopens, from memory,
-\* while the subvolume lives (backing::CheckPinLive; kernel_facts_btrfs_
+\* while the subvolume lives (CheckPinLive; kernel_facts_btrfs_
 \* subvol_test's DecodingAPinnedRootsHandleReadsNothingAndSeesItsEnd).
 PinLive(s) == life[s] = "alive" \/ BugNoLivenessCheck
 

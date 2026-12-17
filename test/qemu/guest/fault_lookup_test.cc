@@ -81,17 +81,15 @@ constexpr int kXfsInodesPerChunk = 64;
 absl::Status MountBacking(const FaultDisk &disk) {
   Mkdir(kSrc).IgnoreError();  // the guest may have it
   if (kFstype == "xfs") {
-    return backing::BackingMount(disk.Path().c_str(), kSrc,
-                                 std::string(kFstype).c_str(), 0, nullptr);
+    return BackingMount(disk.Path().c_str(), kSrc, std::string(kFstype).c_str(),
+                        0, nullptr);
   }
   if (kFstype == "ext4") {
-    return backing::BackingMount(disk.Path().c_str(), kSrc,
-                                 std::string(kFstype).c_str(), 0,
-                                 "commit=2147483,no_prefetch_block_bitmaps");
+    return BackingMount(disk.Path().c_str(), kSrc, std::string(kFstype).c_str(),
+                        0, "commit=2147483,no_prefetch_block_bitmaps");
   }
-  return backing::BackingMount(disk.Path().c_str(), kSrc,
-                               std::string(kFstype).c_str(), 0,
-                               "commit=2147483");
+  return BackingMount(disk.Path().c_str(), kSrc, std::string(kFstype).c_str(),
+                      0, "commit=2147483");
 }
 
 absl::Status MakePadding(std::string_view dir, int files) {
@@ -103,7 +101,7 @@ absl::Status MakePadding(std::string_view dir, int files) {
 
 // The errno of a stat of `path`, 0 if it answered.
 int StatErrno(std::string_view path) {
-  return StatusToErrno(backing::BackingFstatat(DirFd::Cwd(), path, 0).status());
+  return StatusToErrno(BackingFstatat(DirFd::Cwd(), path, 0).status());
 }
 
 class FaultLookupTest : public ::testing::Test {
@@ -120,7 +118,7 @@ class FaultLookupTest : public ::testing::Test {
     // would leave it busy.
     if (mount_ != nullptr) EXPECT_THAT(mount_->Unmount(), IsOk());
     mount_.reset();
-    if (backing_mounted_) EXPECT_THAT(backing::BackingUmount2(kSrc, 0), IsOk());
+    if (backing_mounted_) EXPECT_THAT(BackingUmount2(kSrc, 0), IsOk());
   }
 
   absl_nullable std::unique_ptr<FaultDisk> disk_;
@@ -141,17 +139,15 @@ void MakeLayout() {
   ASSERT_THAT(MakePadding(d1_dir, kXfsInodesPerChunk), IsOk());
   ASSERT_THAT(WriteFile(backing_known, kKnownContents), IsOk());
   for (int i = 0; i < kXfsInodesPerChunk; ++i) {
-    ASSERT_THAT(
-        backing::BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d1_dir, "/", i), 0),
-        IsOk());
+    ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), absl::StrCat(d1_dir, "/", i), 0),
+                IsOk());
   }
   ASSERT_THAT(MakePadding(absl::StrCat(kSrc, "/pad2"), kPaddingFilesPerSide),
               IsOk());
   syscalls::sync();
-  ASSERT_OK_AND_ASSIGN(struct stat d1,
-                       backing::BackingFstatat(DirFd::Cwd(), d1_dir, 0));
+  ASSERT_OK_AND_ASSIGN(struct stat d1, BackingFstatat(DirFd::Cwd(), d1_dir, 0));
   ASSERT_OK_AND_ASSIGN(struct stat known,
-                       backing::BackingFstatat(DirFd::Cwd(), backing_known, 0));
+                       BackingFstatat(DirFd::Cwd(), backing_known, 0));
   ASSERT_GE(
       std::max(known.st_ino, d1.st_ino) - std::min(known.st_ino, d1.st_ino),
       static_cast<ino_t>(kXfsInodesPerChunk))
@@ -164,7 +160,7 @@ TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
   ASSERT_NO_FATAL_FAILURE(MakeLayout());
   // Mounted afresh, so that the backing filesystem's own caches hold nothing
   // of what the cold lookup below must read from the disk.
-  ASSERT_THAT(backing::BackingUmount2(kSrc, 0), IsOk());
+  ASSERT_THAT(BackingUmount2(kSrc, 0), IsOk());
   backing_mounted_ = false;
   ASSERT_THAT(MountBacking(*disk_), IsOk());
   backing_mounted_ = true;
@@ -196,7 +192,7 @@ TEST_F(FaultLookupTest, AReadErrorOfAColdLookupGoesBackAndIsNotRecorded) {
   ASSERT_THAT(disk_->Heal(), IsOk());
   ASSERT_THAT(DropCaches(kSrc), IsOk());
   ASSERT_OK_AND_ASSIGN(struct stat healed,
-                       backing::BackingFstatat(DirFd::Cwd(), served_known, 0));
+                       BackingFstatat(DirFd::Cwd(), served_known, 0));
   EXPECT_EQ(healed.st_size, static_cast<off_t>(kKnownContents.size()))
       << "the lookup after the heal: the failed lookup was recorded";
   EXPECT_THAT(ListDirectory(absl::StrCat(kMnt, "/d1")),

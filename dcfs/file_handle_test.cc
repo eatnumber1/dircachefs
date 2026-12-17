@@ -194,17 +194,16 @@ class FileHandleTest : public ::testing::Test {
     const ::testing::TestInfo *info =
         ::testing::UnitTest::GetInstance()->current_test_info();
     dir_path_ = absl::StrCat(tmpdir, "/", info->name());
-    ASSERT_THAT(backing::BackingMkdirat(DirFd::Cwd(), dir_path_, 0755), IsOk());
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir_path_, 0755), IsOk());
 
-    ASSERT_OK_AND_ASSIGN(dir_, backing::BackingOpenat(DirFd::Cwd(), dir_path_,
-                                                      O_PATH | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(
+        dir_, BackingOpenat(DirFd::Cwd(), dir_path_, O_PATH | O_DIRECTORY));
 
-    ASSERT_OK_AND_ASSIGN(file_, backing::BackingOpenat(dir_, "regular_file",
-                                                       O_CREAT | O_RDWR, 0600));
+    ASSERT_OK_AND_ASSIGN(
+        file_, BackingOpenat(dir_, "regular_file", O_CREAT | O_RDWR, 0600));
 
-    ASSERT_THAT(backing::BackingMkdirat(dir_, "a_dir", 0755), IsOk());
-    ASSERT_THAT(backing::BackingSymlinkat("regular_file", dir_, "a_symlink"),
-                IsOk());
+    ASSERT_THAT(BackingMkdirat(dir_, "a_dir", 0755), IsOk());
+    ASSERT_THAT(BackingSymlinkat("regular_file", dir_, "a_symlink"), IsOk());
   }
 
   FileDescriptor dir_;
@@ -228,9 +227,8 @@ TEST_F(FileHandleTest, FromFdAndFromDirEntryAgreeOnRegularFile) {
 }
 
 TEST_F(FileHandleTest, FromFdAndFromDirEntryAgreeOnDirectory) {
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor subdir,
-      backing::BackingOpenat(dir_, "a_dir", O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor subdir,
+                       BackingOpenat(dir_, "a_dir", O_PATH | O_DIRECTORY));
 
   absl::StatusOr<FileHandle> from_fd = FileHandle::FromFd(subdir);
   if (!from_fd.ok()) {
@@ -287,9 +285,8 @@ TEST_F(FileHandleTest, HardLinkYieldsEqualHandle) {
     GTEST_SKIP() << original.status();
   }
 
-  ASSERT_THAT(
-      backing::BackingLinkat(dir_, "regular_file", dir_, "hard_link", 0),
-      IsOk());
+  ASSERT_THAT(BackingLinkat(dir_, "regular_file", dir_, "hard_link", 0),
+              IsOk());
   absl::StatusOr<FileHandle> linked =
       FileHandle::FromDirEntry(dir_, "hard_link");
   ASSERT_THAT(linked, IsOk());
@@ -305,7 +302,7 @@ TEST_F(FileHandleTest, DifferentFileYieldsDifferentHandle) {
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor other_file,
-      backing::BackingOpenat(dir_, "other_file", O_CREAT | O_RDWR, 0600));
+      BackingOpenat(dir_, "other_file", O_CREAT | O_RDWR, 0600));
   absl::StatusOr<FileHandle> other = FileHandle::FromFd(other_file);
   ASSERT_THAT(other, IsOk());
   EXPECT_NE(*original, *other);
@@ -323,15 +320,15 @@ TEST_F(FileHandleTest, OpenReopensFileViaMountFds) {
   // class).
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor mount_fd,
-      backing::BackingOpenat(DirFd::Cwd(), dir_path_, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::Cwd(), dir_path_, O_RDONLY | O_DIRECTORY));
   MountFds mounts;
   ASSERT_THAT(mounts.Insert(fh->device, std::move(mount_fd)), IsOk());
 
   absl::StatusOr<FileDescriptor> opened = fh->Open(mounts, O_RDONLY);
   ASSERT_THAT(opened, IsOk());
 
-  ASSERT_OK_AND_ASSIGN(struct stat original_st, backing::BackingFstat(file_));
-  ASSERT_OK_AND_ASSIGN(struct stat opened_st, backing::BackingFstat(*opened));
+  ASSERT_OK_AND_ASSIGN(struct stat original_st, BackingFstat(file_));
+  ASSERT_OK_AND_ASSIGN(struct stat opened_st, BackingFstat(*opened));
   EXPECT_EQ(original_st.st_ino, opened_st.st_ino);
 }
 
@@ -358,7 +355,7 @@ TEST_F(FileHandleTest, OpenWithCorruptedHandleFails) {
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor mount_fd,
-      backing::BackingOpenat(DirFd::Cwd(), dir_path_, O_RDONLY | O_DIRECTORY));
+      BackingOpenat(DirFd::Cwd(), dir_path_, O_RDONLY | O_DIRECTORY));
   MountFds mounts;
   ASSERT_THAT(mounts.Insert(fh->device, std::move(mount_fd)), IsOk());
 

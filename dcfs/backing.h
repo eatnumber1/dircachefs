@@ -34,7 +34,7 @@
 
 // The backing layer: the layering rule is that the cache (metadata_cache.h)
 // and the FUSE-op layer (dir_cache_fs.cc) never touch the backing
-// filesystem directly -- they call backing:: and read the cache. This file
+// filesystem directly -- they call backing.h and read the cache. This file
 // is where the population policy lives, and where ctx.mounts is used for
 // I/O; it does its I/O first and then records the result in ONE short
 // cache transaction, never issuing a syscall inside a transaction.
@@ -46,7 +46,7 @@
 // modules backing.cc is built on top of, not application logic, so they
 // are peers of backing.cc rather than violations of the rule above.
 // main.cc also opens --source directly, once, at startup, before any
-// Context exists for backing:: functions to take.
+// Context exists for backing.h's functions to take.
 //
 // Backing syscalls whose outcome depends on who makes them -- creating an
 // object (its owner and group), removing or renaming an entry (sticky
@@ -60,7 +60,7 @@
 // relative to an fd on their directory. Filesystem identity always comes
 // from GetDeviceId (dcfs requires a kernel with FS_IOC_GETFSUUID and runs
 // as root; see the project's root/kernel design decision).
-namespace dcfs::backing {
+namespace dcfs {
 
 // What RecordNewChild learns about (and records for) a freshly created
 // child: its nodeid, the fuse_gen of the row it now has (0 if it already
@@ -201,8 +201,12 @@ absl::Status RecordPhase3Xattr(Context &ctx, const Mutation &mutation,
                                const std::optional<std::string> &value);
 
 // Logs a failure to record a backing change that happened (`op` names the
-// request): the record stays unknown. NotFound (the row is gone,
-// invalidated meanwhile: nothing to record) is not logged.
+// request): the record stays unknown (phase 1). NotFound (the row is gone,
+// invalidated meanwhile: nothing to record) is not logged. Once a
+// mutation's backing change has happened (phase 2 succeeded), a failure of
+// its bookkeeping must not be replied as the operation failing
+// (audit-races F7): the caller would believe nothing happened, and the
+// kernel would keep its old dentries.
 void LogPhase3Failure(std::string_view op, const absl::Status &status);
 
 // One step of a mutation's phase-3 transaction (inside it): a failure is
@@ -1043,6 +1047,6 @@ class ProcDir {
   ino_t user_namespace_ino_ = 0;
 };
 
-}  // namespace dcfs::backing
+}  // namespace dcfs
 
 #endif  // DCFS_BACKING_H_

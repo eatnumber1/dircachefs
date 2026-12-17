@@ -74,7 +74,7 @@ Stat(p, label, next) ==
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
 
-\* backing::FillAttrs(D) with the slot's snapshot, then the reply (for a
+\* FillAttrs(D) with the slot's snapshot, then the reply (for a
 \* getattr: what the statx read, not served from the cache; for a
 \* mutation: success).
 FillAttrsAndReply(p, label) ==

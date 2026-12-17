@@ -95,11 +95,10 @@ absl::StatusOr<Mode> ReadMode() {
 }
 
 absl::Status WriteNewFile(std::string_view path, std::string_view text) {
-  ASSIGN_OR_RETURN(
-      FileDescriptor file,
-      backing::BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC,
-                             kFileMode));
-  return backing::BackingWrite(file, text.data(), text.size()).status();
+  ASSIGN_OR_RETURN(FileDescriptor file,
+                   BackingOpenat(DirFd::Cwd(), path,
+                                 O_WRONLY | O_CREAT | O_TRUNC, kFileMode));
+  return BackingWrite(file, text.data(), text.size()).status();
 }
 
 // The instance the recorder drains, empty and ready: the counter clock (a
@@ -155,12 +154,11 @@ absl::Status RecordUntilStopped(Mode mode, FileDescriptor &ready) {
   ASSIGN_OR_RETURN(std::vector<int> cpus, ListFlightCpus(tracefs));
   std::vector<FileDescriptor> pipes;
   for (int cpu : cpus) {
-    ASSIGN_OR_RETURN(
-        FileDescriptor pipe,
-        backing::BackingOpenat(
-            DirFd::Cwd(),
-            tracefs.Path(absl::StrCat("per_cpu/cpu", cpu, "/trace_pipe_raw")),
-            O_RDONLY | O_NONBLOCK));
+    ASSIGN_OR_RETURN(FileDescriptor pipe,
+                     BackingOpenat(DirFd::Cwd(),
+                                   tracefs.Path(absl::StrCat(
+                                       "per_cpu/cpu", cpu, "/trace_pipe_raw")),
+                                   O_RDONLY | O_NONBLOCK));
     pipes.push_back(std::move(pipe));
   }
 
@@ -179,7 +177,7 @@ absl::Status RecordUntilStopped(Mode mode, FileDescriptor &ready) {
     RETURN_IF_ERROR(syscalls::poll(entries, absl::InfiniteDuration()).status());
     if (entries.back().revents != 0) {
       struct signalfd_siginfo info = {};
-      RETURN_IF_ERROR(backing::BackingRead(stop, &info, sizeof(info)).status());
+      RETURN_IF_ERROR(BackingRead(stop, &info, sizeof(info)).status());
       if (info.ssi_signo == SIGTERM) break;
       // SIGUSR1, a flush: what the rings hold now goes to the host, the port
       // is drained, and the sender is told. A sender that is gone is no error.
@@ -225,8 +223,7 @@ int Start() {
     absl::FPrintF(stderr, "flight_recorder: %s\n", mode.status().ToString());
     return 1;
   }
-  absl::StatusOr<struct stat> port =
-      backing::BackingFstatat(DirFd::Cwd(), kFlightPort);
+  absl::StatusOr<struct stat> port = BackingFstatat(DirFd::Cwd(), kFlightPort);
   if (*mode == Mode::kOff || absl::IsNotFound(port.status())) return 0;
   absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> pair =
       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
@@ -309,7 +306,7 @@ absl::Status FlushRecorder() {
   RETURN_IF_ERROR(syscalls::poll(entries, absl::InfiniteDuration()).status());
   if (entries[0].revents == 0) return absl::OkStatus();  // it died
   struct signalfd_siginfo info = {};
-  return backing::BackingRead(reply, &info, sizeof(info)).status();
+  return BackingRead(reply, &info, sizeof(info)).status();
 }
 
 // `flight_recorder flush`.

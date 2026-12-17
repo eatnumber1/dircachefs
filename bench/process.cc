@@ -78,8 +78,8 @@ bool BenchDcfsProcess::Start(const std::string &dcfs, const std::string &src,
   pid_ = *forked;
   if (pid_ == 0) {
     absl::StatusOr<FileDescriptor> log =
-        backing::BackingOpenat(DirFd::Cwd(), "/tmp/dcfs-bench.log",
-                               O_WRONLY | O_CREAT | O_APPEND, kLogMode);
+        BackingOpenat(DirFd::Cwd(), "/tmp/dcfs-bench.log",
+                      O_WRONLY | O_CREAT | O_APPEND, kLogMode);
     if (log.ok()) {
       syscalls::dup2(*log, 1).IgnoreError();
       syscalls::dup2(*log, 2).IgnoreError();
@@ -111,7 +111,7 @@ void BenchDcfsProcess::Stop() {
   syscalls::waitpid(pid_, &status, 0).IgnoreError();
   pid_ = -1;
   if (BenchIsMounted(mnt_)) {
-    backing::BackingUmount2(mnt_, MNT_DETACH).IgnoreError();
+    BackingUmount2(mnt_, MNT_DETACH).IgnoreError();
   }
 }
 
@@ -121,7 +121,7 @@ void BenchDcfsProcess::Crash() {
   int status = 0;
   syscalls::waitpid(pid_, &status, 0).IgnoreError();
   pid_ = -1;
-  backing::BackingUmount2(mnt_, MNT_DETACH).IgnoreError();
+  BackingUmount2(mnt_, MNT_DETACH).IgnoreError();
 }
 
 uint64_t BenchRssBytes(pid_t pid) {
@@ -138,12 +138,11 @@ uint64_t BenchRssBytes(pid_t pid) {
 
 void BenchDropCaches(int what) {
   syscalls::sync();
-  absl::StatusOr<FileDescriptor> fd = backing::BackingOpenat(
-      DirFd::Cwd(), "/proc/sys/vm/drop_caches", O_WRONLY);
+  absl::StatusOr<FileDescriptor> fd =
+      BackingOpenat(DirFd::Cwd(), "/proc/sys/vm/drop_caches", O_WRONLY);
   if (!fd.ok()) return;
   char c = static_cast<char>('0' + what);
-  if (absl::StatusOr<size_t> n = backing::BackingWrite(*fd, &c, 1);
-      !n.ok() || *n != 1) {
+  if (absl::StatusOr<size_t> n = BackingWrite(*fd, &c, 1); !n.ok() || *n != 1) {
     fprintf(stderr, "drop_caches: wrote %zu of 1 byte: %s\n",
             n.ok() ? *n : size_t{0}, n.status().ToString().c_str());
   }

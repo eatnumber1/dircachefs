@@ -27,21 +27,21 @@ filesystem (the daemon's lock file in `/run/dcfs`, the fusectl
 directory) and never take a backing name. The split is enforced by the
 golden and a check: the door-guarded backing functions are
 `//dcfs:backing_syscalls`
-(`backing_syscalls.h`, namespace `dcfs::backing`), the thin layer is
+(`backing_syscalls.h`, `Backing*` in flat `dcfs`), the thin layer is
 `//dcfs:syscalls` (`syscalls.h`, open to every target), and
 `//tools:backing_syscalls_users_test` compares the targets that depend on
 the former with `dcfs/backing_syscalls_users.txt` (a new dependent is a
 reviewed edit; `dir_cache_fs` and `metadata_cache` are not on the list).
-The thin functions that have a `backing::` twin are called by nothing but
+The thin functions that have a `Backing*` twin are called by nothing but
 their twins, which the `thin_syscall_twin` check enforces (1.6b), so the
 list stays the set of targets that reach the backing filesystem. That is
 why the door functions are a library of their own (section 1.5): the split
 makes the invariant a property of the build graph, which keeps the fault
 sweep and the trace recorder, both hooked at `backing.cc`, complete.
-`mounts_below` is on it for its `backing::BackingStatx` of the source (it
+`mounts_below` is on it for its `BackingStatx` of the source (it
 reads `/proc/self/mountinfo` through the thin `ReadProcFile`, a listed
 site). The mount.dcfs wrapper's modules `remount` (a mount),
-`startup_channel` (a `backing::BackingOpenat` of `/dev/null`; its pipe
+`startup_channel` (a `BackingOpenat` of `/dev/null`; its pipe
 read is a listed site) and `fsck` are on it too; `absolute_paths` is not
 (only its test is).
 Only the three wrapper files call libc

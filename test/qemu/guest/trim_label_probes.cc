@@ -26,7 +26,7 @@ namespace dcfs {
 
 absl::StatusOr<struct fstrim_range> Fitrim(const FileDescriptor &fd,
                                            struct fstrim_range range) {
-  RETURN_IF_ERROR(backing::BackingIoctl(fd, FITRIM, &range).status());
+  RETURN_IF_ERROR(BackingIoctl(fd, FITRIM, &range).status());
   return range;
 }
 
@@ -34,8 +34,7 @@ absl::StatusOr<std::string> GetFsLabelBuffer(const FileDescriptor &fd,
                                              char fill) {
   std::array<char, FSLABEL_MAX> buf{};
   buf.fill(fill);
-  RETURN_IF_ERROR(
-      backing::BackingIoctl(fd, FS_IOC_GETFSLABEL, buf.data()).status());
+  RETURN_IF_ERROR(BackingIoctl(fd, FS_IOC_GETFSLABEL, buf.data()).status());
   return std::string(buf.data(), buf.size());
 }
 
@@ -46,16 +45,15 @@ std::string LabelOf(std::string_view buffer) {
 absl::Status SetFsLabel(const FileDescriptor &fd, std::string_view label) {
   std::array<char, FSLABEL_MAX> buf = {};
   std::copy_n(label.begin(), std::min(label.size(), buf.size()), buf.begin());
-  return backing::BackingIoctl(fd, FS_IOC_SETFSLABEL, buf.data()).status();
+  return BackingIoctl(fd, FS_IOC_SETFSLABEL, buf.data()).status();
 }
 
 absl::Status TakeDiscardAway(std::string_view disk) {
   std::string path =
       absl::StrCat("/sys/block/", disk, "/queue/discard_max_bytes");
-  ASSIGN_OR_RETURN(
-      FileDescriptor fd,
-      backing::BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CLOEXEC));
-  ASSIGN_OR_RETURN(size_t written, backing::BackingWrite(fd, "0", 1));
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CLOEXEC));
+  ASSIGN_OR_RETURN(size_t written, BackingWrite(fd, "0", 1));
   if (written != 1) {
     return absl::InternalError(absl::StrCat("short write to ", path));
   }
@@ -79,14 +77,12 @@ absl::Status MountDisk(std::string_view device, std::string_view fstype,
                        std::string_view dir, std::string_view options) {
   // chosen: a mount point anyone may search.
   constexpr mode_t kMountPointMode = 0755;
-  absl::Status made =
-      backing::BackingMkdirat(DirFd::Cwd(), dir, kMountPointMode);
+  absl::Status made = BackingMkdirat(DirFd::Cwd(), dir, kMountPointMode);
   if (!made.ok() && StatusToErrno(made) != EEXIST) return made;
   std::string source(device);
   std::string type(fstype);
   std::string data(options);
-  return backing::BackingMount(source.c_str(), dir, type.c_str(), 0,
-                               data.c_str());
+  return BackingMount(source.c_str(), dir, type.c_str(), 0, data.c_str());
 }
 
 }  // namespace dcfs

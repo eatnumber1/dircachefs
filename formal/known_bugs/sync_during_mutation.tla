@@ -5,7 +5,7 @@
 (* fixed in plan step R4). A sync point that ran while a mutation was     *)
 (* between phase 1 and its end could lose the mutation's dirty row.       *)
 (*                                                                         *)
-(* backing::SyncBacking was syncfs(2) on every mount fd, then             *)
+(* SyncBacking was syncfs(2) on every mount fd, then             *)
 (* ClearDirty, which emptied the dirty set except inodes with a    *)
 (* writable open. If a mutation's phase 1 committed before the syncfs and *)
 (* its backing syscall ran after it, ClearDirty removed the dirty row of  *)

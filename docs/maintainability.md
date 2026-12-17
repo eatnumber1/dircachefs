@@ -295,9 +295,9 @@ with the `docs/style.md` section it enforces, and each has a `_bad.cc` and a
 | `top_level_namespace` | no named top-level namespace but `dcfs` (1.3) | enforced; known sites in the allowlist, shrinking |
 | `check_in_production` | no `CHECK`, `LOG(FATAL)`, `assert`, `abort`, `exit` and similar outside tests (1.6b) | enforced; zero sites (25.9 removed all 23) |
 | `status_message` | never `absl::Status::message()`, which drops the code and errno payload (1.6, 1.7) | enforced |
-| `backing_door_guard` | every `backing::` function has a statement calling `BackingDoor` in its body (not that it comes before the syscall; `BackingSyscallsTest` shows the order), so a poisoned door refuses them all (1.6b) | enforced |
-| `thin_syscall_twin` | a thin `syscalls::` function that has a `backing::` twin is called only by its twin (inside a `dcfs::backing` function of `backing_syscalls.{h,cc}`); the sites on dcfs's own descriptors are `tools/thin_syscall_twin_sites.txt`, a shrink-only list (1.6b) | enforced |
-| `door_twin_call` | the thin functions the `backing::` functions call, found from the AST; `style_checks_test` checks them against the names of `thin_syscall_twin.query` (1.6b) | report only |
+| `backing_door_guard` | every door function has a statement calling `BackingDoor` in its body (not that it comes before the syscall; `BackingSyscallsTest` shows the order), so a poisoned door refuses them all (1.6b) | enforced |
+| `thin_syscall_twin` | a thin `syscalls::` function that has a `Backing*` twin is called only by its twin (inside a door function of `backing_syscalls.{h,cc}`); the sites on dcfs's own descriptors are `tools/thin_syscall_twin_sites.txt`, a shrink-only list (1.6b) | enforced |
+| `door_twin_call` | the thin functions the door functions call, found from the AST; `style_checks_test` checks them against the names of `thin_syscall_twin.query` (1.6b) | report only |
 | `capturing_mutating_lambda` | a lambda that mutates a by-reference capture hides state change from its caller (1.12) | enforced; 91 backlog findings |
 | `happy_path_nested` | an `if (x.ok()) { ...three or more statements }` holds the rest of the function (1.6a) | enforced; heuristic; 1 backlog finding |
 | `pointer_without_nullability` | every pointer parameter, member or return says whether it may be null (1.2) | **report-only**; 455 findings; waits for step 25.16 |
@@ -535,8 +535,8 @@ can prove which code reaches the backing filesystem:
 
 | Library | Header (lines) | Contains |
 |---|---|---|
-| `//dcfs:syscalls` | `syscalls.h` | the thin layer: process-local and by-path calls, and the calls that can reach the backing filesystem, which only their `backing::` twins call (25.57) |
-| `//dcfs:backing_syscalls` | `backing_syscalls.h` | the `backing::` twins of the calls that can reach the backing filesystem; each calls `BackingDoor` first |
+| `//dcfs:syscalls` | `syscalls.h` | the thin layer: process-local and by-path calls, and the calls that can reach the backing filesystem, which only their `Backing*` twins call (25.57) |
+| `//dcfs:backing_syscalls` | `backing_syscalls.h` | the `Backing*` twins of the calls that can reach the backing filesystem; each calls `BackingDoor` first |
 | `//dcfs:syscalls_process` | `syscalls_process.h` (32) | process control |
 
 How the rules about it are held:
@@ -559,7 +559,7 @@ How the rules about it are held:
   holds the same calls without a door and any target may depend on it, so the
   `thin_syscall_twin` check (a clang-query matcher with a shrink-only list of
   sites, `tools/thin_syscall_twin_sites.txt`) refuses a call of a thin
-  function that has a `backing::` twin outside the two layers. Together they
+  function that has a `Backing*` twin outside the two layers. Together they
   are the invariant in `docs/style.md` 1.8: every syscall that can reach the
   backing is made in `backing.cc` or a layer below it, plus startup and fsck.
 - **The wrapper's return type records whether a call can fail.** A wrapper
@@ -569,7 +569,7 @@ How the rules about it are held:
   construction" (style 1.5, 1.6a).
 - **Wrappers are thin.** Names are the manpage names; no composition, retry
   or policy. Helpers built on them live in `backing.cc`. This is review; the
-  `backing_door_guard` matcher checks only that each `backing::` function
+  `backing_door_guard` matcher checks only that each door function
   calls the door.
 - **Fault injection is link-time.** The 49-site fault sweep and the unit
   tests use `-Wl,--wrap` fakes (`docs/design.md`, "Syscall fault injection

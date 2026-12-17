@@ -48,7 +48,7 @@ void SetName(Args &args, std::string_view name) {
 }
 
 absl::StatusOr<FileDescriptor> OpenDirectory(std::string_view path) {
-  return backing::BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
+  return BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
 }
 
 // An empty subvolume `name` in the directory `dir`
@@ -57,7 +57,7 @@ absl::Status MakeSubvolume(std::string_view dir, std::string_view name) {
   btrfs_ioctl_vol_args args = {};
   SetName(args, name);
   ASSIGN_OR_RETURN(FileDescriptor at, OpenDirectory(dir));
-  return backing::BackingIoctl(at, BTRFS_IOC_SUBVOL_CREATE, &args).status();
+  return BackingIoctl(at, BTRFS_IOC_SUBVOL_CREATE, &args).status();
 }
 
 // A writable snapshot `name` in `dir` of the subvolume at `source`
@@ -193,9 +193,9 @@ class UnboundSubvolumeIdleTest : public ::testing::Test {
   // Stats each of `paths` through the mount.
   absl::Status StatAll(const std::vector<std::string> &paths) const {
     for (const std::string &path : paths) {
-      RETURN_IF_ERROR(backing::BackingFstatat(DirFd::Cwd(), Cached(path),
-                                              AT_SYMLINK_NOFOLLOW)
-                          .status());
+      RETURN_IF_ERROR(
+          BackingFstatat(DirFd::Cwd(), Cached(path), AT_SYMLINK_NOFOLLOW)
+              .status());
     }
     return absl::OkStatus();
   }
@@ -242,9 +242,9 @@ class UnboundSubvolumeIdleTest : public ::testing::Test {
 // reads its inode.
 TEST_F(UnboundSubvolumeIdleTest, TheCounterSeesAReadOfTheDisk) {
   ASSERT_OK_AND_ASSIGN(uint64_t reads, ReadsAfterDrop([&]() -> absl::Status {
-                         return backing::BackingFstatat(DirFd::Cwd(),
-                                                        Src("plain/p0/file-39"),
-                                                        AT_SYMLINK_NOFOLLOW)
+                         return BackingFstatat(DirFd::Cwd(),
+                                               Src("plain/p0/file-39"),
+                                               AT_SYMLINK_NOFOLLOW)
                              .status();
                        }));
   EXPECT_GT(reads, 0u) << "the cost cgroup's counter did not see a read";

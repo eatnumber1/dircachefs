@@ -55,7 +55,7 @@ The rule does not cover two syncs: a client's own `FSYNC` or `FSYNCDIR`,
 which the caller asked for, and the clean shutdown's sync, which keeps
 dcfs's shutdown promise: after a clean shutdown the backing holds every
 mutation it acknowledged and the cache records `clean_shutdown`, so the next
-start needs no recovery (`backing::FinishRun`).
+start needs no recovery (`FinishRun`).
 
 No check enforces the rule yet, because no test of it can pass today: the
 fixed 5 s period breaks it for a mutation's row until row F1062 lands.

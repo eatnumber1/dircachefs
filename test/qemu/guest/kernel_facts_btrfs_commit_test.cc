@@ -83,7 +83,7 @@ absl::StatusOr<absl::Duration> MonotonicNow() {
 absl::StatusOr<btrfs_ioctl_fs_info_args> FsInfo(const FileDescriptor &fd) {
   btrfs_ioctl_fs_info_args args = {};
   args.flags = BTRFS_FS_INFO_FLAG_GENERATION;
-  RETURN_IF_ERROR(backing::BackingIoctl(fd, BTRFS_IOC_FS_INFO, &args).status());
+  RETURN_IF_ERROR(BackingIoctl(fd, BTRFS_IOC_FS_INFO, &args).status());
   if ((args.flags & BTRFS_FS_INFO_FLAG_GENERATION) == 0) {
     return absl::UnimplementedError("FS_INFO gave no generation");
   }
@@ -106,13 +106,12 @@ absl::StatusOr<std::string> Fsid(const FileDescriptor &fd) {
 }
 
 absl::Status WaitSync(const FileDescriptor &fd, uint64_t transid) {
-  return backing::BackingIoctl(fd, BTRFS_IOC_WAIT_SYNC, &transid).status();
+  return BackingIoctl(fd, BTRFS_IOC_WAIT_SYNC, &transid).status();
 }
 
 absl::StatusOr<uint64_t> StartSync(const FileDescriptor &fd) {
   uint64_t transid = 0;
-  RETURN_IF_ERROR(
-      backing::BackingIoctl(fd, BTRFS_IOC_START_SYNC, &transid).status());
+  RETURN_IF_ERROR(BackingIoctl(fd, BTRFS_IOC_START_SYNC, &transid).status());
   return transid;
 }
 
@@ -123,9 +122,8 @@ class CommitEvents {
  public:
   absl::Status Open() {
     ASSIGN_OR_RETURN(
-        pipe_,
-        backing::BackingOpenat(DirFd::Cwd(),
-                               TracefsPath(kInstance, "trace_pipe"), O_RDONLY));
+        pipe_, BackingOpenat(DirFd::Cwd(), TracefsPath(kInstance, "trace_pipe"),
+                             O_RDONLY));
     return absl::OkStatus();
   }
 
@@ -142,8 +140,7 @@ class CommitEvents {
         continue;
       }
       std::array<char, kReadSize> buf = {};
-      ASSIGN_OR_RETURN(size_t n,
-                       backing::BackingRead(pipe_, buf.data(), buf.size()));
+      ASSIGN_OR_RETURN(size_t n, BackingRead(pipe_, buf.data(), buf.size()));
       if (n == 0) return absl::InternalError("trace_pipe ended");
       pending_.append(buf.data(), n);
     }
@@ -177,8 +174,8 @@ class BtrfsCommitFactsTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(struct statfs fs, syscalls::statfs(TestTmp()));
     ASSERT_EQ(static_cast<uint32_t>(fs.f_type), BTRFS_SUPER_MAGIC);
-    ASSERT_OK_AND_ASSIGN(root_, backing::BackingOpenat(DirFd::Cwd(), TestTmp(),
-                                                       O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(
+        root_, BackingOpenat(DirFd::Cwd(), TestTmp(), O_RDONLY | O_DIRECTORY));
   }
 
   void TearDown() override {
@@ -193,10 +190,10 @@ class BtrfsCommitFactsTest : public ::testing::Test {
   // remount wakes the commit thread (fs/btrfs/super.c:btrfs_reconfigure), so
   // the new interval holds from here.
   void Start(int seconds) {
-    ASSERT_THAT(backing::BackingMount(nullptr, TestTmp(), nullptr, MS_REMOUNT,
-                                      absl::StrCat("commit=", seconds).c_str()),
+    ASSERT_THAT(BackingMount(nullptr, TestTmp(), nullptr, MS_REMOUNT,
+                             absl::StrCat("commit=", seconds).c_str()),
                 IsOk());
-    ASSERT_THAT(backing::BackingIoctl(root_, BTRFS_IOC_SYNC), IsOk());
+    ASSERT_THAT(BackingIoctl(root_, BTRFS_IOC_SYNC), IsOk());
     ASSERT_THAT(NewInstance(kInstance), IsOk());
     ASSERT_THAT(
         Write(TracefsPath(kInstance,

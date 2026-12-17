@@ -220,7 +220,7 @@ showed dcfs failing *fewer* checks than the backing filesystem (24 vs
 -1, the times need not be updated" TODO checks: Linux updates ctime, and
 the backing filesystem did, but dcfs silently did nothing -- the kernel
 forwards that chown as an otherwise empty SETATTR (`FATTR_CTIME` is only
-sent with writeback caching), which `backing::SetAttr` ignored. That was a
+sent with writeback caching), which `SetAttr` ignored. That was a
 real divergence from the backing filesystem, hidden only because POSIX
 also allows it; dcfs now applies such a request as the same
 `fchownat(-1, -1)`, as the caller (setattr.sh `chown-noop-ctime`), and

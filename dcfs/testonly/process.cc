@@ -100,7 +100,7 @@ absl::StatusOr<FileDescriptor> UserNamespaceMappingRootTo(uid_t outside) {
     char byte = 0;
     if (ends.first.Close().ok() && syscalls::unshare(CLONE_NEWUSER).ok() &&
         syscalls::send(ends.second, &byte, 1, MSG_NOSIGNAL).ok()) {
-      backing::BackingRead(ends.second, &byte, 1).status().IgnoreError();
+      BackingRead(ends.second, &byte, 1).status().IgnoreError();
     }
     syscalls::_exit(0);
   }
@@ -114,7 +114,7 @@ absl::StatusOr<FileDescriptor> UserNamespaceMappingRootTo(uid_t outside) {
   // The child holds the only other copy of its end: its exit is our EOF.
   RETURN_IF_ERROR(ends.second.Close());
   char byte = 0;
-  ASSIGN_OR_RETURN(size_t got, backing::BackingRead(ends.first, &byte, 1));
+  ASSIGN_OR_RETURN(size_t got, BackingRead(ends.first, &byte, 1));
   if (got == 0) {
     return InternalErrorBuilder()
            << "the child exited before it unshared a user namespace";
@@ -126,8 +126,7 @@ absl::StatusOr<FileDescriptor> UserNamespaceMappingRootTo(uid_t outside) {
     ASSIGN_OR_RETURN(
         FileDescriptor file,
         syscalls::open(absl::StrCat("/proc/", pid, "/", name), O_WRONLY));
-    RETURN_IF_ERROR(
-        backing::BackingWrite(file, map.data(), map.size()).status());
+    RETURN_IF_ERROR(BackingWrite(file, map.data(), map.size()).status());
   }
   return syscalls::open(absl::StrCat("/proc/", pid, "/ns/user"), O_RDONLY);
 }

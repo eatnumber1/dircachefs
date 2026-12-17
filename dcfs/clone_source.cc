@@ -21,7 +21,7 @@
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 
-namespace dcfs::backing {
+namespace dcfs {
 namespace {
 
 // The clone, made once the caller has entered a mount namespace of its own.
@@ -124,4 +124,4 @@ absl::StatusOr<FileDescriptor> CloneSource(const FileDescriptor &source) {
   return clone;
 }
 
-}  // namespace dcfs::backing
+}  // namespace dcfs

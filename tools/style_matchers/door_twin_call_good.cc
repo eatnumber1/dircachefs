@@ -18,17 +18,13 @@ absl::Status Helper(int fd);
 
 }  // namespace other
 
-namespace backing {
-
-absl::Status Fsync(int fd);
+absl::Status BackingFsync(int fd);
 
 absl::Status Both(int fd) {
   absl::Status status = other::Helper(fd);
-  status.Update(Fsync(fd));
+  status.Update(BackingFsync(fd));
   return status;
 }
-
-}  // namespace backing
 
 struct NotADoor {
   static absl::Status Sync(int fd) { return syscalls::fsync(fd); }

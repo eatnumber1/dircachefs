@@ -178,7 +178,7 @@ fd_fd() { echo $(($(cut -d' ' -f2 "/proc/$1/syscall" 2>/dev/null))); }
 # fd_on PID DIR: whether that descriptor is on DIR's filesystem, by device:
 # dcfs reaches the backing tree through a clone of SOURCE's mount, whose
 # descriptors /proc shows from the clone's root, not by a path under SOURCE
-# (backing::CloneSource).
+# (CloneSource).
 fd_on() {
   [ "$(stat -L -c %d "/proc/$1/fd/$(fd_fd "$1")" 2>/dev/null)" = \
     "$(stat -c %d "$2")" ]

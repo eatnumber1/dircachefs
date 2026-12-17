@@ -40,7 +40,7 @@
 namespace dcfs {
 
 // DirCacheFS is the low-level FUSE filesystem: every op below reads and
-// writes through the metadata cache and backing:: against `ctx_`, never
+// writes through the metadata cache and backing.h against `ctx_`, never
 // touching the backing filesystem or ctx_.mounts directly itself -- that is
 // backing.cc's job. Every op has its own DirCacheFS method and an entry in the
 // ops table (see fuse_ops.h); none reply ENOSYS any more as of step 4.4.
@@ -67,7 +67,7 @@ class DirCacheFS : private Bookkeeping {
 
     // The first request this long after the last sync point runs a new one,
     // whether or not anything is dirty: if the dirty set may be non-empty,
-    // its backing half (backing::SyncBacking: syncfs of the backing
+    // its backing half (SyncBacking: syncfs of the backing
     // filesystems, then the dirty set is emptied); then, after the
     // request's reply, the cache's durable point (MakeCacheDurable()). See
     // MaybeSyncNow() and FinishSyncPoint().
@@ -96,11 +96,11 @@ class DirCacheFS : private Bookkeeping {
     // declares to the kernel for passthrough (F169).
     StackDepth backing_stack_depth;
 
-    // The daemon's /proc, opened at startup (backing::ProcDir::Open, which
+    // The daemon's /proc, opened at startup (ProcDir::Open, which
     // main.cc runs before the mount): where a request's caller credentials
     // are read (FuseRequest::Caller). By default none, which leaves every
     // caller without supplementary groups and capabilities.
-    backing::ProcDir proc_dir;
+    ProcDir proc_dir;
   };
 
   // The default Options::max_held_fds for a soft descriptor limit: what
@@ -240,7 +240,7 @@ class DirCacheFS : private Bookkeeping {
 
   // Step 23.4. O_TMPFILE: an unnamed file in `parent`'s backing directory,
   // opened (like Create) and recorded as a row with no dentry
-  // (backing::RecordTmpfile). Not a mutation of `parent`: the backing
+  // (RecordTmpfile). Not a mutation of `parent`: the backing
   // filesystem changes neither its entries nor its attributes. If it is
   // linked into a name (Link), it gets a dentry; if not, its last release
   // retires its row (nlink 0, the row-lifetime rule).
@@ -321,7 +321,7 @@ class DirCacheFS : private Bookkeeping {
       const override;
 
   // The runtime invariant checks' hook (ProtocolEvents::BackingCall), called
-  // right before each backing:: helper that takes only a descriptor
+  // right before each backing.h helper that takes only a descriptor
   // (backing.cc checks the calls it makes itself).
   void BackingCall(
       std::string_view what,
@@ -380,13 +380,13 @@ class DirCacheFS : private Bookkeeping {
 
   // The entry for subvolume stub `id` (IsSubvolumeStub) as its
   // subvolume is now, row or none: the answer to LOOKUP(id, "."), the decode
-  // of an NFS handle (backing::FindSubvolume; formal/ident.tla, DotAnswer).
+  // of an NFS handle (FindSubvolume; formal/ident.tla, DotAnswer).
   // ESTALE if no subvolume of its tree id lies below SOURCE.
   absl::StatusOr<fuse_entry_param> SubvolumeEntry(InodeId id);
 
   // A statx of `stub`'s root through its pin (pins_), pinning it first if
-  // it has none (backing::PinBoundary). A pin is first checked live
-  // (backing::CheckPinLive; russ, 2026-12-15: "Check on each stat, accept
+  // it has none (PinBoundary). A pin is first checked live
+  // (CheckPinLive; russ, 2026-12-15: "Check on each stat, accept
   // residue"), and dropped if its subvolume is gone (ESTALE). Neither the
   // check nor the pin's statx reads the disk, and the pin outlives the
   // kernel's nodeid (russ, 2026-12-16: "Pin for dcfs's lifetime"): a LOOKUP
@@ -452,17 +452,10 @@ class DirCacheFS : private Bookkeeping {
 
   // Refreshes `id`'s cached attributes when they are not valid: from the
   // shared backing fd if `id` is open (a statx on an fd already open -- no
-  // reopen by handle, no disk access), else via backing::RefreshAttrs. An
+  // reopen by handle, no disk access), else via RefreshAttrs. An
   // inode with a writable open outstanding always takes the first path,
   // since its attributes stay unknown for as long as that open lasts.
   absl::Status RefreshAttrsOf(InodeId id, struct statx *fetched = nullptr);
-
-  // Once a mutation's backing change has happened (phase 2 succeeded), a
-  // failure of its bookkeeping must not be replied as the operation
-  // failing (audit-races F7): the caller would believe nothing happened,
-  // and the kernel would keep its old dentries. Logs `status` at ERROR
-  // if it is an error; what was not recorded stays unknown (phase 1).
-  void LogPhase3Failure(std::string_view op, const absl::Status &status);
 
   // The entry to reply for `id` after its mutation: from `fetched` (phase
   // 3's statx, if it got one: stx_mask nonzero) whether or not the cache
@@ -531,10 +524,10 @@ class DirCacheFS : private Bookkeeping {
   // written file's O_PATH descriptor is no reason, as no read can move its
   // access time) and no writable open is outstanding, an attribute reply
   // (`reply`: GETATTR, LOOKUP, READDIRPLUS entries...) is always a held
-  // fill of it (backing::FillHeldAttrs), answered from its statx: the
+  // fill of it (FillHeldAttrs), answered from its statx: the
   // kernel's reads since the last record moved the access time. While a
   // writable open is outstanding, unknown attributes are read through the
-  // shared descriptor and not recorded (backing::ReadAttrsFromFd).
+  // shared descriptor and not recorded (ReadAttrsFromFd).
   // `interruption_point`, if any, is the interruption point
   // (CheckInterrupted, dcfs/interruption_point.h) before either's backing
   // reads, for a request whose refresh is its own work (GETATTR, OPENDIR, a
@@ -559,7 +552,7 @@ class DirCacheFS : private Bookkeeping {
   void StampAtime(InodeId id);
 
   // Phase 3 for writes to `id` by any descriptor, called by Flush, Fsync
-  // and Release: backing::RefreshAttrsFromFd through `fd`.
+  // and Release: RefreshAttrsFromFd through `fd`.
   // A failure is logged at ERROR and the attributes are left (re-marked)
   // unknown, never returned: none of those ops may skip its bookkeeping, or
   // fail the caller's close(2)/fsync(2), over a cache refresh. `op` names
@@ -568,7 +561,7 @@ class DirCacheFS : private Bookkeeping {
                           std::string_view op);
 
   // Phase 3 for the side-effect xattrs `names` of a mutation of `id` (see
-  // XattrsChangedBySetattr in dir_cache_fs.cc): backing::RefreshXattr of
+  // XattrsChangedBySetattr in dir_cache_fs.cc): RefreshXattr of
   // each, through `fd` if given. A failure is logged at ERROR and leaves
   // that name unknown (phase 1's state), never failing the op, whose
   // backing change already happened. `op` names the caller in the log line.
@@ -639,14 +632,14 @@ class DirCacheFS : private Bookkeeping {
   // the parent directory once and hands its fd to `do_create` -- the
   // op-specific backing syscall (mkdirat/mknodat/symlinkat/openat), phase 2
   // -- and, if that succeeds, probes and records the newly created child in
-  // one transaction via backing::RecordNewChild (phase 3). On any failure
+  // one transaction via RecordNewChild (phase 3). On any failure
   // the (parent, name) state is left unknown, to repopulate on the next
   // lookup, and the failing status (with its errno payload intact) is
   // returned unchanged. Link does not go through this: it links an
   // *existing* inode, so there is no new child to probe.
   // `open_for_write` is passed through to RecordNewChild (Create() with a
   // writable access mode).
-  absl::StatusOr<backing::NewChild> CreateChild(
+  absl::StatusOr<NewChild> CreateChild(
       InodeId parent, std::string_view name,
       absl::FunctionRef<absl::Status(const FileDescriptor &parent_fd)>
           do_create,
@@ -673,7 +666,7 @@ class DirCacheFS : private Bookkeeping {
   //
   // As backing.h's "A mutation's phase 3" says: every backing read first,
   // with the mutation in flight; then one transaction recording, each
-  // record a backing::Phase3Step, the names and, under Mutation::Owns, what
+  // record a Phase3Step, the names and, under Mutation::Owns, what
   // was read (each object under its own guard); then Mutation::End; then
   // the in-memory state that mirrors a record (removed_, written_,
   // tmpfiles_), only if the transaction committed. A transaction that
@@ -682,7 +675,7 @@ class DirCacheFS : private Bookkeeping {
   // logged, never replied (audit-races F7), but for a create's (EEXIST:
   // CreatedButNotCompleted).
 
-  // The attributes phase 3 read of one object (backing::ReadPhase3Attrs).
+  // The attributes phase 3 read of one object (ReadPhase3Attrs).
   struct AttrsRead {
     InodeId id = 0;
     struct statx stx{};
@@ -1004,7 +997,7 @@ class DirCacheFS : private Bookkeeping {
   // limit (dcfs/main.cc) bounds as it does the held written files'.
   struct Pin {
     FileDescriptor fd;
-    FileHandle handle;  // its root's, which backing::CheckPinLive reopens
+    FileHandle handle;  // its root's, which CheckPinLive reopens
   };
   absl::flat_hash_map<InodeId, Pin> pins_;
   // cache_state.subvolume_rows_dropped as of the last complete sweep

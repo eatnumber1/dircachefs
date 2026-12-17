@@ -228,9 +228,8 @@ std::optional<pid_t> CallerPid(const fuse_ctx &ctx) {
 // (Linux v7.3-rc7) ask for them. The namespace is looked up
 // only for a nonempty answer.
 absl::StatusOr<CapabilitySet> CapabilitiesShown(
-    const backing::ProcDir &proc_dir,
-    const absl::StatusOr<ProcCredentials> &proc, pid_t pid, uid_t uid,
-    CapabilitySet wanted) {
+    const ProcDir &proc_dir, const absl::StatusOr<ProcCredentials> &proc,
+    pid_t pid, uid_t uid, CapabilitySet wanted) {
   RETURN_IF_ERROR(proc.status());
   if (proc->fsuid != uid) return CapabilitySet();
   CapabilitySet shown = CapabilitySet::FromKernel(
@@ -244,7 +243,7 @@ absl::StatusOr<CapabilitySet> CapabilitiesShown(
 // Whether `proc` shows CAP_FSETID for `uid` (CapabilitiesShown), as
 // setattr_should_drop_suidgid's capable(CAP_FSETID) asks for it (fs/attr.c:75
 // (Linux v7.3-rc7)).
-absl::StatusOr<bool> CapFsetidShown(const backing::ProcDir &proc_dir,
+absl::StatusOr<bool> CapFsetidShown(const ProcDir &proc_dir,
                                     const absl::StatusOr<ProcCredentials> &proc,
                                     pid_t pid, uid_t uid) {
   CapabilitySet fsetid;
@@ -263,9 +262,8 @@ absl::StatusOr<bool> CapFsetidShown(const backing::ProcDir &proc_dir,
 // SetCapFsetidWrtInode asks first, and from
 // the kernel's FATTR_KILL_SUIDGID for a truncate or write.
 absl::StatusOr<bool> NamespacedCapFsetidShownOver(
-    const backing::ProcDir &proc_dir,
-    const absl::StatusOr<ProcCredentials> &proc, pid_t pid, uid_t uid,
-    uid_t file_uid, gid_t file_gid) {
+    const ProcDir &proc_dir, const absl::StatusOr<ProcCredentials> &proc,
+    pid_t pid, uid_t uid, uid_t file_uid, gid_t file_gid) {
   RETURN_IF_ERROR(proc.status());
   if (proc->fsuid != uid) return false;
   if (!proc->cap_effective.Has(CAP_FSETID)) return false;
@@ -277,25 +275,24 @@ absl::StatusOr<bool> NamespacedCapFsetidShownOver(
 }  // namespace
 
 const absl::StatusOr<ProcCredentials> &FuseRequest::CallerProcCredentials(
-    const backing::ProcDir &proc, pid_t pid) const {
+    const ProcDir &proc, pid_t pid) const {
   if (!caller_proc_credentials_.has_value()) {
     caller_proc_credentials_ = proc.ReadCredentials(pid);
   }
   return *caller_proc_credentials_;
 }
 
-absl::StatusOr<Credentials> FuseRequest::Caller(
-    const backing::ProcDir &proc_dir) const {
+absl::StatusOr<Credentials> FuseRequest::Caller(const ProcDir &proc_dir) const {
   return CallerShowing(proc_dir, /*root_too=*/false);
 }
 
 absl::StatusOr<Credentials> FuseRequest::CallerWithItsCapabilities(
-    const backing::ProcDir &proc_dir) const {
+    const ProcDir &proc_dir) const {
   return CallerShowing(proc_dir, /*root_too=*/true);
 }
 
-absl::StatusOr<Credentials> FuseRequest::CallerShowing(
-    const backing::ProcDir &proc_dir, bool root_too) const {
+absl::StatusOr<Credentials> FuseRequest::CallerShowing(const ProcDir &proc_dir,
+                                                       bool root_too) const {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   const fuse_ctx *ctx = fuse_req_ctx(*req_);
   Credentials caller{
@@ -331,17 +328,17 @@ absl::StatusOr<Credentials> FuseRequest::CallerShowing(
 }
 
 absl::StatusOr<bool> FuseRequest::CallerHasCapFsetid(
-    const backing::ProcDir &proc) const {
+    const ProcDir &proc) const {
   return CallerCapFsetid(proc, std::nullopt);
 }
 
 absl::StatusOr<bool> FuseRequest::CallerHasNamespacedCapFsetidOver(
-    const backing::ProcDir &proc, uid_t file_uid, gid_t file_gid) const {
+    const ProcDir &proc, uid_t file_uid, gid_t file_gid) const {
   return CallerCapFsetid(proc, std::make_pair(file_uid, file_gid));
 }
 
 absl::StatusOr<bool> FuseRequest::CallerCapFsetid(
-    const backing::ProcDir &proc_dir,
+    const ProcDir &proc_dir,
     std::optional<std::pair<uid_t, gid_t>> over_owner_group) const {
   RET_CHECK(req_.has_value()) << "FuseRequest already replied";
   // The request carries no capabilities (fuse_ctx has the ids, the pid and

@@ -2,7 +2,7 @@
 // dcfs started chrooted at a directory that is no mount's root serves its
 // SOURCE (russ, 2026-12-15, on the chroot case: "Support it"). Its clone of
 // SOURCE is made from its new mount namespace's real root, where "/" is a
-// mount's root (backing::CloneSource), and it goes back to its chroot
+// mount's root (CloneSource), and it goes back to its chroot
 // before it mounts.
 
 #include <memory>
@@ -38,18 +38,17 @@ TEST(ChrootedDaemonTest, ADaemonChrootedAtAPlainDirectoryServes) {
   ASSERT_OK_AND_ASSIGN(std::string binary, ReadFileToString(kDcfsBinary));
   std::string copy = absl::StrCat(root, kDcfsBinary);
   ASSERT_THAT(WriteFile(copy, binary), IsOk());
-  ASSERT_THAT(backing::BackingFchmodat(DirFd::Cwd(), copy, 0755, 0), IsOk());
+  ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), copy, 0755, 0), IsOk());
   ASSERT_THAT(WriteFile(absl::StrCat(root, "/src/file"), "served"), IsOk());
-  ASSERT_THAT(backing::BackingMount("proc", absl::StrCat(root, "/proc"), "proc",
-                                    0, nullptr),
-              IsOk());
-  ASSERT_THAT(backing::BackingMount("/dev", absl::StrCat(root, "/dev"), nullptr,
-                                    MS_BIND | MS_REC, nullptr),
+  ASSERT_THAT(
+      BackingMount("proc", absl::StrCat(root, "/proc"), "proc", 0, nullptr),
+      IsOk());
+  ASSERT_THAT(BackingMount("/dev", absl::StrCat(root, "/dev"), nullptr,
+                           MS_BIND | MS_REC, nullptr),
               IsOk());
   absl::Cleanup unmount = [&root] {
     for (std::string_view dir : {"/dev", "/proc"}) {
-      EXPECT_THAT(backing::BackingUmount2(absl::StrCat(root, dir), MNT_DETACH),
-                  IsOk());
+      EXPECT_THAT(BackingUmount2(absl::StrCat(root, dir), MNT_DETACH), IsOk());
     }
   };
 

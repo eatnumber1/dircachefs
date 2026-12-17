@@ -1,5 +1,5 @@
 // Known-bad input of thin_syscall_twin.query: code that is not the door layer
-// calling a thin dcfs::syscalls function that has a dcfs::backing twin, so
+// calling a thin dcfs::syscalls function that has a Backing* twin, so
 // the call passes no backing door.
 #include <cstddef>
 
@@ -35,7 +35,8 @@ int IoctlIt(int fd) {
 namespace backing {
 
 // The exemption is by file and by namespace: outside the door layer's files a
-// function of dcfs::backing has no door either.
+// function of a nested namespace (backing, the doors' retired one) has no
+// door either.
 absl::Status Sneaky(int fd) {
   return syscalls::fsync(fd);  // HIT
 }

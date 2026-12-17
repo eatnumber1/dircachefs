@@ -74,22 +74,20 @@ TEST(FlightRecorderKillTest, AHungTaskIsInTheFileOfAKilledRun) {
     // A name that did not take would leave the file without the event, as a
     // flake would: the child ends at once instead (the parent still holds the
     // pair's other end, so its read then waits for the test's time limit).
-    auto comm =
-        backing::BackingOpenat(DirFd::Cwd(), "/proc/self/comm", O_WRONLY);
-    if (!comm.ok() || !backing::BackingWrite(*comm, kFlightHungComm.data(),
-                                             kFlightHungComm.size())
-                           .ok()) {
+    auto comm = BackingOpenat(DirFd::Cwd(), "/proc/self/comm", O_WRONLY);
+    if (!comm.ok() ||
+        !BackingWrite(*comm, kFlightHungComm.data(), kFlightHungComm.size())
+             .ok()) {
       syscalls::_exit(1);
     }
     // Named: tell the parent, then block in a read nobody answers.
     char byte = 'r';
-    backing::BackingWrite(other, &byte, 1).IgnoreError();
-    backing::BackingRead(other, &byte, 1).IgnoreError();  // blocks until killed
+    BackingWrite(other, &byte, 1).IgnoreError();
+    BackingRead(other, &byte, 1).IgnoreError();  // blocks until killed
     syscalls::_exit(0);
   }
   char named = 0;
-  ASSERT_THAT(backing::BackingRead(mine, &named, 1),
-              IsOkAndHolds(sizeof(named)));
+  ASSERT_THAT(BackingRead(mine, &named, 1), IsOkAndHolds(sizeof(named)));
   // Everything the recorder holds goes to the host before the kill: the
   // recorder wakes only when its rings pass the poll watermark, so without
   // this a killed run's file lacks the newest events (3 runs in 30). The child

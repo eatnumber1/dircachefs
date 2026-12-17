@@ -31,7 +31,7 @@ namespace dcfs {
 
 // The source is a directory of a btrfs of its own (the test's disk vdc),
 // read as main.cc reads it: through a clone of its mount
-// (backing::CloneSource), whose root is the source, not the superblock's,
+// (CloneSource), whose root is the source, not the superblock's,
 // so ".." from outside it is ENOENT (fs/namei.c:path_connected, Linux
 // v6.18). "boundary" in it is a subvolume (fs/btrfs/ioctl.c:create_subvol):
 // a directory with its own st_dev, as IsBoundary sees one.
@@ -40,9 +40,8 @@ class BtrfsSourceTest : public BackingTest {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(mount_point_,
                          syscalls::mkdtemp("/tmp/boundary_btrfs_XXXXXX"));
-    ASSERT_THAT(
-        backing::BackingMount("/dev/vdc", mount_point_, "btrfs", 0, nullptr),
-        ::absl_testing::IsOk());
+    ASSERT_THAT(BackingMount("/dev/vdc", mount_point_, "btrfs", 0, nullptr),
+                ::absl_testing::IsOk());
     mounted_ = true;
     BackingTest::SetUp();
     ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenDirectory(source_));
@@ -58,8 +57,7 @@ class BtrfsSourceTest : public BackingTest {
     BackingTest::TearDown();
     mounts_ = MountFds();
     if (mounted_) {
-      EXPECT_THAT(backing::BackingUmount2(mount_point_, 0),
-                  ::absl_testing::IsOk());
+      EXPECT_THAT(BackingUmount2(mount_point_, 0), ::absl_testing::IsOk());
     }
   }
 
@@ -69,11 +67,11 @@ class BtrfsSourceTest : public BackingTest {
 
   absl::StatusOr<FileDescriptor> OpenSource() const override {
     ASSIGN_OR_RETURN(FileDescriptor opened, OpenDirectory(source_));
-    return backing::CloneSource(opened);
+    return CloneSource(opened);
   }
 
   static absl::StatusOr<FileDescriptor> OpenDirectory(std::string_view path) {
-    return backing::BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
+    return BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
   }
 
   // Makes the subvolume `name` in the directory `dir`; returns the stub dcfs
@@ -82,10 +80,8 @@ class BtrfsSourceTest : public BackingTest {
                                                std::string_view name) {
     struct btrfs_ioctl_vol_args args = {};
     name.copy(args.name, sizeof(args.name) - 1);
-    RETURN_IF_ERROR(
-        backing::BackingIoctl(dir, BTRFS_IOC_SUBVOL_CREATE, &args).status());
-    ASSIGN_OR_RETURN(FileDescriptor root,
-                     backing::BackingOpenat(dir, name, O_PATH));
+    RETURN_IF_ERROR(BackingIoctl(dir, BTRFS_IOC_SUBVOL_CREATE, &args).status());
+    ASSIGN_OR_RETURN(FileDescriptor root, BackingOpenat(dir, name, O_PATH));
     ASSIGN_OR_RETURN(SubvolumeInfo info, GetSubvolumeInfo(root));
     ASSIGN_OR_RETURN(SubvolumeIdentity identity, DeriveSubvolumeIdentity(info));
     return StubId(identity);
@@ -94,7 +90,7 @@ class BtrfsSourceTest : public BackingTest {
   // The identity dcfs derives for "boundary".
   SubvolumeIdentity Boundary() {
     absl::StatusOr<FileDescriptor> fd =
-        backing::BackingOpenat(DirFd::Cwd(), Path("boundary"), O_PATH);
+        BackingOpenat(DirFd::Cwd(), Path("boundary"), O_PATH);
     EXPECT_THAT(fd, ::absl_testing::IsOk());
     absl::StatusOr<SubvolumeInfo> info = GetSubvolumeInfo(*fd);
     EXPECT_THAT(info, ::absl_testing::IsOk());
@@ -103,12 +99,12 @@ class BtrfsSourceTest : public BackingTest {
     return *identity;
   }
 
-  absl::StatusOr<backing::FoundSubvolume> Find(InodeId id) {
-    return backing::FindSubvolume(ctx_, id, InterruptionPoint("a test"));
+  absl::StatusOr<FoundSubvolume> Find(InodeId id) {
+    return FindSubvolume(ctx_, id, InterruptionPoint("a test"));
   }
   int FindErrno(InodeId id) { return StatusToErrno(Find(id).status()); }
   absl::StatusOr<InodeId> Parent(InodeId id) {
-    return backing::SubvolumeParent(ctx_, id, InterruptionPoint("a test"));
+    return SubvolumeParent(ctx_, id, InterruptionPoint("a test"));
   }
 
   std::string mount_point_;

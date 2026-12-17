@@ -260,7 +260,7 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
   CacheReport report;
   const std::string shown = EscapeBytes(path);
   absl::StatusOr<FileDescriptor> opened =
-      backing::BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_NOFOLLOW);
+      BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_NOFOLLOW);
   if (!opened.ok()) {
     if (StatusToErrno(opened.status()) == ENOENT) {
       report.lines.push_back(absl::StrCat("no cache database at ", shown,
@@ -318,7 +318,7 @@ CacheReport CheckCacheDatabase(const std::string &path, FsckMode mode) {
   // anything.
   for (const char *suffix : {"", "-wal", "-shm"}) {
     absl::Status removed =
-        backing::BackingUnlinkat(DirFd::Cwd(), absl::StrCat(path, suffix), 0);
+        BackingUnlinkat(DirFd::Cwd(), absl::StrCat(path, suffix), 0);
     if (!removed.ok() && StatusToErrno(removed) != ENOENT) {
       report.status = kFsckOperational;
       report.lines.push_back(absl::StrCat("cannot delete the corrupt cache ",

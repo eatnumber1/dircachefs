@@ -64,7 +64,7 @@ class ErrorLinesTo : public absl::LogSink {
   void Send(const absl::LogEntry &entry) override {
     if (entry.log_severity() < absl::LogSeverity::kError) return;
     const std::string line = absl::StrCat(entry.text_message(), "\n");
-    backing::BackingWrite(fd_, line.data(), line.size()).status().IgnoreError();
+    BackingWrite(fd_, line.data(), line.size()).status().IgnoreError();
   }
 
  private:
@@ -101,7 +101,7 @@ WrapperRun RunWrapper(absl::FunctionRef<void(StartupReporter &)> body,
   std::string text;
   char buf[512];
   while (true) {
-    absl::StatusOr<size_t> n = backing::BackingRead(read_end, buf, sizeof(buf));
+    absl::StatusOr<size_t> n = BackingRead(read_end, buf, sizeof(buf));
     if (!n.ok() || *n == 0) break;
     text.append(buf, *n);
   }

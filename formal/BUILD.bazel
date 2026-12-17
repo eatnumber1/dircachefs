@@ -2530,7 +2530,7 @@ TRACE_TESTS = {
     "origin_listing_dirty_under_dirty_parent": None,
     # ... clean there is rejected (formal/known_bugs/borndirty_fill_unmarked).
     "origin_listing_clean_under_dirty_parent": "\"ev\":\"begin\",\"origin\":\"listing\"",
-    # A row ParentOf inserts is always born dirty (backing::ParentOf): valid
+    # A row ParentOf inserts is always born dirty (ParentOf): valid
     # ...
     "origin_parent_born_dirty": None,
     # ... and clean, rejected.

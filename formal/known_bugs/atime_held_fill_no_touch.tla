@@ -1,7 +1,7 @@
 \* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 --------------------- MODULE atime_held_fill_no_touch ----------------------
 (***************************************************************************)
-(* Not the code (step 23.8): the held fill (backing::FillHeldAttrs)       *)
+(* Not the code (step 23.8): the held fill (FillHeldAttrs)       *)
 (* records what its statx read, and marks the row dirty, but does not      *)
 (* advance F's guard (MarkAtimeDirty's touch). The backing          *)
 (* filesystem writes a read's access time back lazily; only a later        *)

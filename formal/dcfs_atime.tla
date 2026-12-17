@@ -101,7 +101,7 @@ FRead ==
     /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge, fm,
                    running, ps, servedWrong, fm, crashes>>
 
-\* backing::FillHeldAttrs, given what its statx read (r.rdVer, its snapshot
+\* FillHeldAttrs, given what its statx read (r.rdVer, its snapshot
 \* r.fsnap): nothing if the row has exactly that; else, in one transaction,
 \* the attributes if CanFill(F) (else unknown), and the row dirty, atime
 \* only; F's guard advances (also with a mutation in flight: its phase 3
@@ -118,7 +118,7 @@ HeldFill(r) ==
     THEN UnchangedDB /\ fm' = [fm EXCEPT !.held = @ - r.frel]
     ELSE HeldFillMark(r, CanFillF(r.fsnap) /\ TimeRecordable(r))
 
-\* backing::FillAttrs of F (a refresh by handle): if CanFill(F), the
+\* FillAttrs of F (a refresh by handle): if CanFill(F), the
 \* attributes; if F is held then (Context::open_files), also the row dirty,
 \* atime only, and F's guard advanced (UpdateAttr's MarkIfOpen).
 FillFCode(r) ==
@@ -325,7 +325,7 @@ FPWrite ==
                    running, ps, servedWrong, crashes>>
 
 \* The getattr's read while F is open for writing (DirCacheFS::FreshAttr,
-\* backing::ReadAttrsFromFd): the reply is the statx; the row, unknown
+\* ReadAttrsFromFd): the reply is the statx; the row, unknown
 \* since the open's phase 1 and kept so until the last writable release,
 \* is not written (WritingFillCode). known_bugs/
 \* fgetattr_while_writing_records_current overrides it.

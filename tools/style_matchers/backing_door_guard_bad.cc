@@ -2,7 +2,8 @@
 // named namespace, in a file the matcher reads as backing_syscalls's) that
 // make their syscall without passing the backing door, next to a thin wrapper
 // in dcfs::syscalls, which has no door to pass. The file, not the namespace's
-// name, makes a function a door: one of dcfs::backing and one of flat dcfs.
+// name, makes a function a door: flat dcfs's ones and one of a nested
+// namespace.
 #include <unistd.h>
 
 #include "absl/status/status.h"
@@ -20,13 +21,9 @@ absl::Status fsync(int fd) {
 
 }  // namespace syscalls
 
-namespace backing {
-
-absl::Status Fsync(int fd) {  // HIT
+absl::Status BackingFsync(int fd) {  // HIT
   return syscalls::fsync(fd);
 }
-
-}  // namespace backing
 
 absl::Status Fdatasync(int fd) {  // HIT
   return syscalls::fsync(fd);

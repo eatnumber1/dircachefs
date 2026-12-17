@@ -3096,8 +3096,8 @@ FROM_CWD_OR_ROOT_RE = re.compile(
 FINDING_OWNERS = frozenset({"owner: Product", "owner: Mechanization"})
 # The sources whose bare calls of a backing wrapper's name are read as calls
 # of the wrapper: a .cc file that includes the wrappers' header, and every
-# header. Keyed on the include, not on a namespace, so that it holds when
-# the wrappers are plain dcfs functions. clang-tidy's misc-include-cleaner
+# header. Keyed on the include, not on a namespace: the wrappers are plain
+# dcfs functions (the Backing* names). clang-tidy's misc-include-cleaner
 # (.clang-tidy, misc-*) makes a .cc file that names a wrapper include that
 # header itself, so no .cc caller escapes by reaching it through another
 # header; a header is not a main file of clang-tidy (tools/style_checks.bzl
@@ -3207,31 +3207,29 @@ def path_call_sites(display, text, wrappers):
     """[(line, function, call)] of the calls in one C++ source of a wrapper
     that resolves a path from the current directory or from /: a
     path-only wrapper always, an *at wrapper when FROM_CWD_OR_ROOT_RE
-    matches its arguments. `call` is the call as written (syscalls::open,
-    backing::BackingOpenat, or the bare name in a header or in a source that
-    includes dcfs/backing_syscalls.h, BACKING_WRAPPERS_INCLUDE_RE);
+    matches its arguments. `call` is the call as written (syscalls::open, or
+    the bare name of a backing wrapper, BackingOpenat, in a header or in a
+    source that includes dcfs/backing_syscalls.h,
+    BACKING_WRAPPERS_INCLUDE_RE; a `dcfs::` before it is not kept);
     `function` is its function's name (function_spans), or "(file
     scope)"."""
     path_only, at, backing_path_only, backing_at = wrappers
     blank = code_only(text)
     code = without_comments(text)
     patterns = [(re.compile(
-        r"(?<![\w.:])(?<!->)(?:(?:::)?dcfs::)?(syscalls|backing)::(\w+)"
+        r"(?<![\w.:])(?<!->)(?:(?:::)?dcfs::)?(syscalls)::(\w+)"
         r"\s*\("), True)]
     if (display.endswith(".h") or
             BACKING_WRAPPERS_INCLUDE_RE.search(code)):
-        patterns.append((re.compile(r"(?<![\w.:])(?<!->)()(\w+)\s*\("),
-                         False))
+        patterns.append((re.compile(
+            r"(?<![\w.:])(?<!->)(?:(?:::)?dcfs::)?()(\w+)\s*\("), False))
     spans = None
     sites = []
     for pattern, qualified in patterns:
         for match in pattern.finditer(blank):
             space, name = match.group(1), match.group(2)
-            if qualified:
-                kinds = ((path_only, at) if space == "syscalls" else
-                         (backing_path_only, backing_at))
-            else:
-                kinds = (backing_path_only, backing_at)
+            kinds = ((path_only, at) if qualified else
+                     (backing_path_only, backing_at))
             if name not in kinds[0] | kinds[1]:
                 continue
             if spans is None:

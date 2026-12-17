@@ -80,20 +80,19 @@ class SparseCopyTest : public ::testing::Test {
   static absl::Status MakeSparse(const std::string &path) {
     ASSIGN_OR_RETURN(
         FileDescriptor fd,
-        backing::BackingOpenat(DirFd::Cwd(), path,
-                               O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644));
-    RETURN_IF_ERROR(backing::BackingFtruncate(fd, kFileSize));
+        BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC,
+                      0644));
+    RETURN_IF_ERROR(BackingFtruncate(fd, kFileSize));
     std::string block(kBlock, 'x');
+    RETURN_IF_ERROR(BackingPwrite(fd, block.data(), block.size(), 0).status());
     RETURN_IF_ERROR(
-        backing::BackingPwrite(fd, block.data(), block.size(), 0).status());
-    RETURN_IF_ERROR(backing::BackingPwrite(fd, block.data(), block.size(),
-                                           kFileSize - kBlock)
-                        .status());
+        BackingPwrite(fd, block.data(), block.size(), kFileSize - kBlock)
+            .status());
     return absl::OkStatus();
   }
 
   static absl::StatusOr<FileDescriptor> OpenFile(const std::string &path) {
-    return backing::BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_CLOEXEC);
+    return BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_CLOEXEC);
   }
 
   // The data ranges of the file at `path` as lseek(SEEK_DATA/SEEK_HOLE)
@@ -104,15 +103,13 @@ class SparseCopyTest : public ::testing::Test {
     std::string out;
     off_t at = 0;
     for (;;) {
-      absl::StatusOr<off_t> data =
-          backing::BackingLseek(*fd, at, backing::kSeekData);
+      absl::StatusOr<off_t> data = BackingLseek(*fd, at, kSeekData);
       if (!data.ok()) {
         // ENXIO: no data at or after `at`, the end of the walk.
         if (StatusToErrno(data.status()) == ENXIO) return out;
         return absl::StrCat(out, Outcome(data));
       }
-      absl::StatusOr<off_t> hole =
-          backing::BackingLseek(*fd, *data, backing::kSeekHole);
+      absl::StatusOr<off_t> hole = BackingLseek(*fd, *data, kSeekHole);
       if (!hole.ok()) return absl::StrCat(out, Outcome(hole));
       absl::StrAppend(&out, *data, "-", *hole, " ");
       at = *hole;
@@ -129,36 +126,34 @@ class SparseCopyTest : public ::testing::Test {
     ASSIGN_OR_RETURN(FileDescriptor in, OpenFile(from));
     ASSIGN_OR_RETURN(
         FileDescriptor out,
-        backing::BackingOpenat(DirFd::Cwd(), to,
-                               O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC, 0644));
-    ASSIGN_OR_RETURN(struct stat st, backing::BackingFstat(in));
-    RETURN_IF_ERROR(backing::BackingFtruncate(out, st.st_size));
+        BackingOpenat(DirFd::Cwd(), to, O_RDWR | O_CREAT | O_EXCL | O_CLOEXEC,
+                      0644));
+    ASSIGN_OR_RETURN(struct stat st, BackingFstat(in));
+    RETURN_IF_ERROR(BackingFtruncate(out, st.st_size));
     off_t at = 0;
     std::vector<char> buffer(kBlock);
     for (;;) {
-      absl::StatusOr<off_t> data =
-          backing::BackingLseek(in, at, backing::kSeekData);
+      absl::StatusOr<off_t> data = BackingLseek(in, at, kSeekData);
       if (!data.ok()) {
         if (StatusToErrno(data.status()) == ENXIO) break;
         return data.status();
       }
-      ASSIGN_OR_RETURN(off_t hole,
-                       backing::BackingLseek(in, *data, backing::kSeekHole));
+      ASSIGN_OR_RETURN(off_t hole, BackingLseek(in, *data, kSeekHole));
       for (off_t pos = *data; pos < hole;) {
         ASSIGN_OR_RETURN(
             size_t got,
-            backing::BackingPread(
+            BackingPread(
                 in, buffer.data(),
                 static_cast<size_t>(std::min<off_t>(kBlock, hole - pos)), pos));
         if (got == 0) break;
         ASSIGN_OR_RETURN(size_t put,
-                         backing::BackingPwrite(out, buffer.data(), got, pos));
+                         BackingPwrite(out, buffer.data(), got, pos));
         pos += static_cast<off_t>(put);
       }
       at = hole;
     }
-    RETURN_IF_ERROR(backing::BackingFsync(out));
-    ASSIGN_OR_RETURN(struct stat copied, backing::BackingFstat(out));
+    RETURN_IF_ERROR(BackingFsync(out));
+    ASSIGN_OR_RETURN(struct stat copied, BackingFstat(out));
     return static_cast<int64_t>(copied.st_blocks) * kStatBlockBytes;
   }
 
@@ -199,14 +194,12 @@ TEST_F(SparseCopyTest, ABlockWrittenThroughTheMountIsADataRange) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
-        backing::BackingOpenat(DirFd::Cwd(), Path(kMnt, "sparse"),
-                               O_RDWR | O_CLOEXEC));
+        BackingOpenat(DirFd::Cwd(), Path(kMnt, "sparse"), O_RDWR | O_CLOEXEC));
     std::string block(kBlock, 'y');
     ASSERT_OK_AND_ASSIGN(
-        size_t put,
-        backing::BackingPwrite(fd, block.data(), block.size(), kMiddle));
+        size_t put, BackingPwrite(fd, block.data(), block.size(), kMiddle));
     ASSERT_EQ(put, block.size());
-    ASSERT_THAT(backing::BackingFsync(fd), IsOk());
+    ASSERT_THAT(BackingFsync(fd), IsOk());
   }
   std::string native = Ranges(Path(source_, "sparse"));
   ExpectSameAsBacking(native, Ranges(Path(kMnt, "sparse")));

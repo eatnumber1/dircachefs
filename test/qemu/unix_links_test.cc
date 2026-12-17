@@ -102,7 +102,7 @@ TEST_F(TimeTravelLinkTest, TheWireMessageIsSixteenBytes) {
               IsOk());
   Bytes wire(kTimeTravelMessageBytes + 1);
   ASSERT_OK_AND_ASSIGN(std::size_t count,
-                       backing::BackingRead(peer_, wire.data(), wire.size()));
+                       BackingRead(peer_, wire.data(), wire.size()));
   EXPECT_EQ(count, kTimeTravelMessageBytes);
 }
 
@@ -125,7 +125,7 @@ TEST_F(TimeTravelLinkTest, StartAckCarriesTheSharedPageAndALogFd) {
   // The page is version 0 (the first four bytes): messages, not shared memory.
   EXPECT_EQ(shared[0], std::byte{0});
   // The log fd takes writes (it is /dev/null).
-  EXPECT_THAT(backing::BackingWrite(received.fds[1], "x", 1).status(), IsOk());
+  EXPECT_THAT(BackingWrite(received.fds[1], "x", 1).status(), IsOk());
 }
 
 TEST_F(TimeTravelLinkTest, AClosedPeerIsAnErrorNotAWait) {
@@ -172,7 +172,7 @@ TEST_F(VhostUserLinkTest, AMessageWithAPayloadAndAnFdArrivesIntact) {
   Bytes contents = ToBytes("hello");
   ASSERT_OK_AND_ASSIGN(
       std::size_t written,
-      backing::BackingPwrite(memfd, contents.data(), contents.size(), 0));
+      BackingPwrite(memfd, contents.data(), contents.size(), 0));
   ASSERT_EQ(written, contents.size());
   std::array<const FileDescriptor *, 1> fds = {&memfd};
   ASSERT_THAT(Sendmsg(peer_,
@@ -295,11 +295,10 @@ TEST_F(VhostUserLinkTest, TheBackendChannelIsTheFdOfSetSlaveReqFd) {
 
 TEST(MappedGuestMemoryTest, MapsAtANonZeroOffsetAndSeesThePeersWrites) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor memfd, MemfdCreate("guest", 0));
-  ASSERT_THAT(backing::BackingFtruncate(memfd, 3 * kPageBytes), IsOk());
+  ASSERT_THAT(BackingFtruncate(memfd, 3 * kPageBytes), IsOk());
   Bytes marker = ToBytes("second page");
   ASSERT_THAT(
-      backing::BackingPwrite(memfd, marker.data(), marker.size(), kPageBytes)
-          .status(),
+      BackingPwrite(memfd, marker.data(), marker.size(), kPageBytes).status(),
       IsOk());
   int number = DescriptorNumbers(std::span(&memfd, 1))[0];
   MappedGuestMemory memory;
@@ -316,7 +315,7 @@ TEST(MappedGuestMemoryTest, MapsAtANonZeroOffsetAndSeesThePeersWrites) {
 
 TEST(MappedGuestMemoryTest, ARefusedMappingIsAnError) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor memfd, MemfdCreate("guest", 0));
-  ASSERT_THAT(backing::BackingFtruncate(memfd, kPageBytes), IsOk());
+  ASSERT_THAT(BackingFtruncate(memfd, kPageBytes), IsOk());
   int number = DescriptorNumbers(std::span(&memfd, 1))[0];
   MappedGuestMemory memory;
   EXPECT_THAT(memory.Map(number, 0, 0).status(),
@@ -330,7 +329,7 @@ TEST(MappedGuestMemoryTest, ARefusedMappingIsAnError) {
 // it is SIGBUS; the device reads and writes guest memory, so it must refuse.
 TEST(MappedGuestMemoryTest, ARegionPastTheEndOfTheFileIsRefused) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor memfd, MemfdCreate("guest", 0));
-  ASSERT_THAT(backing::BackingFtruncate(memfd, kPageBytes), IsOk());
+  ASSERT_THAT(BackingFtruncate(memfd, kPageBytes), IsOk());
   int number = DescriptorNumbers(std::span(&memfd, 1))[0];
   MappedGuestMemory memory;
   EXPECT_THAT(memory.Map(number, 0, 2 * kPageBytes).status(),
@@ -348,7 +347,7 @@ class FileBlockStoreTest : public ::testing::Test {
  protected:
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(FileDescriptor image, MemfdCreate("image", 0));
-    ASSERT_THAT(backing::BackingFtruncate(image, kImageBytes), IsOk());
+    ASSERT_THAT(BackingFtruncate(image, kImageBytes), IsOk());
     ASSERT_OK_AND_ASSIGN(store_, FileBlockStore::Create(std::move(image)));
   }
 

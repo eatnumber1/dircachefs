@@ -3,7 +3,7 @@
 (***************************************************************************)
 (* Not the code: a getattr of F while F is open for writing records what   *)
 (* its read of the shared descriptor saw as current (the rule              *)
-(* backing::WriteAttrs keeps, that an inode of Context::open_for_write     *)
+(* WriteAttrs keeps, that an inode of Context::open_for_write     *)
 (* stays unknown, bypassed).                                               *)
 (*                                                                         *)
 (* Put in by WritingFill <- WritingFillRecords, with the kernel's reads    *)

@@ -45,16 +45,16 @@ struct Placeholder {
 };
 
 Placeholder OpenPlaceholder() {
-  absl::StatusOr<FileDescriptor> opened = backing::BackingOpenat(
+  absl::StatusOr<FileDescriptor> opened = BackingOpenat(
       DirFd::Cwd(), "/tmp", O_TMPFILE | O_RDWR | O_CLOEXEC, kFileMode);
   CHECK_OK(opened);
-  absl::StatusOr<struct stat> st = backing::BackingFstat(*opened);
+  absl::StatusOr<struct stat> st = BackingFstat(*opened);
   CHECK_OK(st);
   return Placeholder{.fd = *std::move(opened), .ino = st->st_ino};
 }
 
 ino_t InodeOf(const FileDescriptor &fd) {
-  absl::StatusOr<struct stat> st = backing::BackingFstat(fd);
+  absl::StatusOr<struct stat> st = BackingFstat(fd);
   CHECK_OK(st);
   return st->st_ino;
 }
@@ -62,14 +62,14 @@ ino_t InodeOf(const FileDescriptor &fd) {
 // How many descriptors this process has open (/proc/self/fd's entries, the
 // one it reads them through included).
 size_t OpenDescriptors() {
-  absl::StatusOr<FileDescriptor> dir = backing::BackingOpenat(
+  absl::StatusOr<FileDescriptor> dir = BackingOpenat(
       DirFd::Cwd(), "/proc/self/fd", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
   CHECK_OK(dir);
   size_t count = 0;
   alignas(uint64_t) char buffer[kDirentBytes];
   while (true) {
     absl::StatusOr<ssize_t> read =
-        backing::BackingGetdents64(*dir, buffer, sizeof buffer);
+        BackingGetdents64(*dir, buffer, sizeof buffer);
     CHECK_OK(read);
     if (*read == 0) break;
     for (ssize_t at = 0; at < *read;) {

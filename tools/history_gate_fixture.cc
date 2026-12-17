@@ -57,7 +57,6 @@ constexpr int kSignalStatusBase = 128;
 // Where `term` finds the gate in its arguments.
 constexpr size_t kGateArgument = 2;
 
-namespace backing = dcfs::backing;
 namespace syscalls = dcfs::syscalls;
 using Environment = absl::flat_hash_map<std::string, std::string>;
 
@@ -70,7 +69,7 @@ std::string Get(const Environment &environment, const std::string &name,
 absl::Status Append(const std::string &path, std::string_view text) {
   ASSIGN_OR_RETURN(dcfs::FileDescriptor fd,
                    syscalls::open(path, O_WRONLY | O_CREAT | O_APPEND, 0644));
-  return backing::BackingWrite(fd, text.data(), text.size()).status();
+  return dcfs::BackingWrite(fd, text.data(), text.size()).status();
 }
 
 int Tool(std::string_view name, const Environment &environment,

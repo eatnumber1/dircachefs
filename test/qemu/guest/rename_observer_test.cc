@@ -63,7 +63,7 @@ absl::Status Probe(std::string_view root, const struct stat &first,
   // O_PATH checks lookup/open identity without the unrelated simultaneous
   // passthrough-open limitation documented in guest/rename.sh (unlink-open).
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(b, O_PATH));
-  ASSIGN_OR_RETURN(st, backing::BackingFstat(fd));
+  ASSIGN_OR_RETURN(st, BackingFstat(fd));
   if (!allowed(st)) {
     return absl::InternalError(
         absl::StrCat("open: foreign inode for b: ", st.st_dev, ":", st.st_ino,
@@ -122,10 +122,10 @@ void RunScenario(std::string_view side, std::string_view root) {
   std::thread writer([&] {
     for (int round = 0; round < kRounds; ++round) {
       phase.arrive_and_wait();
-      writer_result.Update(backing::BackingRenameat2(
-          DirFd::Cwd(), b, DirFd::Cwd(), a, RENAME_EXCHANGE));
-      writer_result.Update(backing::BackingRenameat2(
-          DirFd::Cwd(), a, DirFd::Cwd(), b, RENAME_EXCHANGE));
+      writer_result.Update(
+          BackingRenameat2(DirFd::Cwd(), b, DirFd::Cwd(), a, RENAME_EXCHANGE));
+      writer_result.Update(
+          BackingRenameat2(DirFd::Cwd(), a, DirFd::Cwd(), b, RENAME_EXCHANGE));
       phase.arrive_and_wait();
       phase.arrive_and_wait();
     }

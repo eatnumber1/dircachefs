@@ -79,11 +79,11 @@ constexpr std::string_view kTrace = R"({"ev":"a"}
 
 absl::Status WriteFile(const std::string &path, std::string_view bytes) {
   // chosen: owner-only fixture files; the contents read do not depend on it.
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::BackingOpenat(DirFd::Cwd(), path,
-                                          O_WRONLY | O_CREAT | O_TRUNC, 0600));
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, 0600));
   ASSIGN_OR_RETURN(size_t written,
-                   backing::BackingWrite(fd, bytes.data(), bytes.size()));
+                   BackingWrite(fd, bytes.data(), bytes.size()));
   if (written != bytes.size()) return absl::InternalError("short write");
   return absl::OkStatus();
 }

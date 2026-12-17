@@ -31,7 +31,7 @@ calls twin_list_problems reads, not faults.
 
 The matcher `thin_syscall_twin` (25.57) has an allowlist of its own,
 tools/thin_syscall_twin_sites.txt, in the same format: its sites are the calls
-of a thin `syscalls::` function that has a door-guarded `backing::` twin, made
+of a thin `syscalls::` function that has a door-guarded `Backing*` twin, made
 on dcfs's own descriptors. It only shrinks, and the style allowlist cannot
 hold its keys.
 
@@ -59,7 +59,7 @@ FILE_SCOPE = "<file scope>"
 FUNCTION_RULE = "function"
 THIN_TWIN_RULE = "thin_syscall_twin"
 DOOR_CALL_RULE = "door_twin_call"
-THIN_TWIN_FIX = ("call the backing:: twin; a site on dcfs's own descriptors "
+THIN_TWIN_FIX = ("call the Backing* twin; a site on dcfs's own descriptors "
                  "is a deliberate edit of")
 STYLE_ALLOWLIST = "tools/style_checks_allow.txt"
 THIN_TWIN_ALLOWLIST = "tools/thin_syscall_twin_sites.txt"

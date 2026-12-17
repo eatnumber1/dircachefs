@@ -342,7 +342,7 @@ fi
 
 # A file mounted below SOURCE: dcfs starts and serves the file it covers,
 # since it reads SOURCE through a clone of its mount without the mounts below
-# it (backing::CloneSource).
+# it (CloneSource).
 mount -o bind "$SRC/file_1.txt" "$SRC/file_0.txt"
 wrapper -o "dcfs.cache_db=$CACHE/nonefile.db" "$SRC" "$MNT"
 [ "$WRC" -eq 0 ] && [ "$(cat "$MNT/file_0.txt" 2>&1)" = "content 0" ] &&

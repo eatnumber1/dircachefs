@@ -376,7 +376,7 @@ enum class LifetimeStep {
   kRemoved,        // phase 3 of an unlink, rmdir or rename that removed one of
                    // its names ended (arg: 1 if HoldForRemoval held it)
   kProbed,         // a start probed its recovered row by handle
-                   // (backing::Startup; arg: 1 if the row went)
+                   // (Startup; arg: 1 if the row went)
 };
 
 // What OpenNode found when it reopened a row's handle, for the identity
@@ -414,7 +414,7 @@ inline constexpr int kNotReplied = -1;
 
 // ProtocolEvents::BackingCall's `what` for a call on a pinned subvolume
 // root: its statx (DirCacheFS::PinnedRootStat) and its handle's reopen
-// (backing::CheckPinLive). The pin keeps the root and its inode in memory,
+// (CheckPinLive). The pin keeps the root and its inode in memory,
 // so neither reads the disk (kernel_facts_btrfs_subvol_test's
 // DecodingAPinnedRootsHandleReadsNothingAndSeesItsEnd).
 inline constexpr std::string_view kPinnedRootCall = "PinnedRootCall";
@@ -471,7 +471,7 @@ class ProtocolEvents {
   virtual void GetattrBegin(Context &ctx, Ino id, bool valid) {}
   virtual void GetattrEnd(Context &ctx, const absl::Status &status) {}
 
-  // backing::LookupOrPopulate(parent, name). Model: a LookupOrPopulate
+  // LookupOrPopulate(parent, name). Model: a LookupOrPopulate
   // (LK and what follows): a lookup request's, an unlink's or a rename's
   // resolve, or a failed mutation's re-resolve.
   virtual void LookupBegin(Context &ctx, Ino parent, std::string_view name) {}
@@ -482,14 +482,14 @@ class ProtocolEvents {
   virtual void LookupAnswered(Context &ctx, Ino parent, std::string_view name,
                               LookupOutcome answer, Ino child) {}
 
-  // backing::RefreshAttrs/RefreshAttrsFromFd of `id`, from its fill
+  // RefreshAttrs/RefreshAttrsFromFd of `id`, from its fill
   // snapshot (taken right after this call) to its end. Model: the statx and
   // the fill that end a getattr, a readdirplus or a mutation (GA_stat ...
   // R_fill).
   virtual void RefreshBegin(Context &ctx, Ino id) {}
   virtual void RefreshEnd(Context &ctx, const absl::Status &status) {}
 
-  // backing::SyncBacking (a sync point), from before BeginSync to
+  // SyncBacking (a sync point), from before BeginSync to
   // its return. Model: a sync request (S1, S2), or StopSync/StopClear
   // inside FinishRun.
   virtual void SyncBegin(Context &ctx) {}
@@ -548,33 +548,33 @@ class ProtocolEvents {
   virtual void ListChecked(Context &ctx, Ino dir, bool complete) {}
 
   // A refresh's statx of `id` returned, or (row F1513) a mutation's
-  // phase-3 statx, with the mutation in flight (backing::ReadPhase3Attrs);
+  // phase-3 statx, with the mutation in flight (ReadPhase3Attrs);
   // `bad` if one of its times is no time (StatxTimesAreTimes is
   // false), which nothing records. Model: GetattrStat, ReaddirplusStat,
   // CreateDirStat, UnlinkDirStat, RenameDirStat, AttrChangeDirStat (rdBad).
   virtual void AttrsStatted(Context &ctx, Ino id, bool bad) {}
 
-  // backing::FillAttrs committed; the attributes were recorded iff
+  // FillAttrs committed; the attributes were recorded iff
   // `recorded` (CanFill). Model: GetattrFill, ReaddirplusFill.
   virtual void AttrsFilled(Context &ctx, Ino id, bool recorded) {}
 
-  // backing::RecordPhase3Attrs wrote `id`'s attributes (a WriteAttrs the
+  // RecordPhase3Attrs wrote `id`'s attributes (a WriteAttrs the
   // mutation owned), inside its mutation's phase-3 transaction, reported
   // there as AttrsFilled is on the listing and resolve paths (the btime
   // note's section 3.5). Model: Refresh.
   virtual void AttrsWritten(Context &ctx, Ino id) {}
 
-  // backing::ParentOf(dir) took the fill snapshot for the parent row it is
+  // ParentOf(dir) took the fill snapshot for the parent row it is
   // about to record (no model step: where the whole getattr's snapshot is).
   virtual void ParentLookupStarted(Context &ctx, Ino dir) {}
-  // backing::ParentOf(dir) recorded the parent row `parent` from the backing
+  // ParentOf(dir) recorded the parent row `parent` from the backing
   // filesystem, its attributes as current iff `filled` (the code's own
   // decision). `snapshot` is its fill snapshot. Model: a whole getattr
   // fill of that directory.
   virtual void ParentRecorded(Context &ctx, Ino dir, Ino parent,
                               uint64_t snapshot, bool filled) {}
 
-  // backing::InitRoot recorded the root's identity and attributes (fresh,
+  // InitRoot recorded the root's identity and attributes (fresh,
   // at startup); `filled` is false when its statx had a time that is no time,
   // which leaves the attributes unknown. Model: a whole getattr fill of the
   // root (T_GetattrWhole's GetattrWholeUnknown when not filled).
@@ -653,7 +653,7 @@ class ProtocolEvents {
   // written_ entry and its held descriptor, open files) at each step that
   // changes them. A recorder projects these onto one trace per nodeid.
 
-  // DirCacheFS (or, for kProbed, backing::Startup) finished `step` of
+  // DirCacheFS (or, for kProbed, Startup) finished `step` of
   // nodeid `id` (see LifetimeStep; `arg` is the step's), right
   // after the code the model's step stands for; `after` reads what dcfs
   // keeps for it now. Model: Lookup, Create, Tmpfile, Link (a kLookup of a
@@ -676,7 +676,7 @@ class ProtocolEvents {
   // --- Identity: the identity model (formal/ident.tla) ----------------
   //
   // Not the main model's: what a reopen of nodeid `id`'s handle reached
-  // (backing::OpenNode), right after the decision and before the row of a
+  // (OpenNode), right after the decision and before the row of a
   // stale or mismatched one is forgotten. Model: the resolution an Access
   // or a request takes (Resolve), and IdentTrace.tla's resolve step.
   virtual void IdentityResolved(Context &ctx, Ino id,
@@ -698,7 +698,7 @@ class ProtocolEvents {
 
   // --- Startup and shutdown -------------------------------------------
 
-  // backing::StartRun is about to recover (the database is as the last run,
+  // StartRun is about to recover (the database is as the last run,
   // or the crash, left it). Model: Crash (if the last run did not shut down
   // cleanly) and Restart.
   virtual void RunStarting(Context &ctx) {}
@@ -707,10 +707,10 @@ class ProtocolEvents {
   // StartRun's last transaction (clean_shutdown = 0) committed. Model:
   // StartRun.
   virtual void RunStarted(Context &ctx) {}
-  // backing::Startup's probe of the recovered rows ended (they stay dirty
+  // Startup's probe of the recovered rows ended (they stay dirty
   // until a sync point, step 12.6b). Model: ProbesDone.
   virtual void RecoveryDone(Context &ctx) {}
-  // backing::FinishRun began (no request is in flight). Model:
+  // FinishRun began (no request is in flight). Model:
   // BeginShutdown.
   virtual void ShutdownBegin(Context &ctx) {}
   // FinishRun's checkpoint completed. Model: StopCkpt.
@@ -725,7 +725,7 @@ class ProtocolEvents {
 
   // --- Steps the model does not have ---------------------------------
 
-  // backing::ReconcileAttrs adopted an out-of-band change of `id`.
+  // ReconcileAttrs adopted an out-of-band change of `id`.
   virtual void OutOfBandChange(Context &ctx, Ino id) {}
   // InvalidateInode/DeleteInode is about to delete `id`'s row,
   // inside its transaction (which may be nested in a caller's): every
@@ -744,8 +744,8 @@ class ProtocolEvents {
   // A syscall that can reach the backing filesystem, or a call into code
   // without a Context that makes such syscalls, named `what`, is about to
   // be made. backing.cc calls it before each one it makes from a function
-  // holding a Context, and DirCacheFS before each call of a backing::
-  // helper that takes only a descriptor (backing::ReadFile, StatFd, ...).
+  // holding a Context, and DirCacheFS before each call of a backing.h
+  // helper that takes only a descriptor (ReadFile, StatFd, ...).
   // Code without a Context cannot open a transaction (the cache database
   // is reachable only through Context::db), so checking here covers every
   // backing syscall: none can run inside a transaction. `site` is the call
@@ -769,11 +769,11 @@ class ProtocolEvents {
   virtual void CheckForgetting(Context &ctx, const Bookkeeping &fs,
                                uint64_t ino, uint64_t nlookup) {}
 
-  // backing::StartRun has recovered the dirty set and started the run
+  // StartRun has recovered the dirty set and started the run
   // (Startup's probe of the recovered rows has not run yet).
   virtual void CheckRunStarting(Context &ctx) {}
 
-  // backing::Startup is done: StartRun, InitRoot, StartupPurge and the
+  // Startup is done: StartRun, InitRoot, StartupPurge and the
   // probe of the recovered rows, so the state is the one the first request
   // will see.
   virtual void CheckRunStarted(Context &ctx) {}

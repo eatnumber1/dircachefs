@@ -52,7 +52,7 @@ the listing incomplete (a lost change may have added names), and every dentry
 pointing at it unknown (its name may have changed). Inode rows are kept, so
 NFS handles still resolve and are verified when next opened. The dirty set is
 kept, and a WARNING reports the count and whether `boot_id` changed. Then,
-once the mount fds exist (`backing::Startup`, which main.cc and the tests
+once the mount fds exist (`Startup`, which main.cc and the tests
 call: `StartRun`, `InitRoot`, `StartupPurge`, then the probe), every inode
 that was in the set (except the root) is probed by handle
 (`ProbeRecoveredRows`, step 12.4b): a crash between a removal's backing
@@ -133,7 +133,7 @@ from 6.12.113 (`cdn.kernel.org`) do not touch the file; on 6.12.114
 is not fsynced: it has nothing to make durable, and some read-only filesystems
 have no fsync of a directory
 (erofs, `fs/erofs/dir.c:125` at v7.3-rc7: `EINVAL`) (`SyncfsMadeDurable` in
-`backing::SyncBacking`, step 24.4: before it, `fault_shutdown_test_ext4`
+`SyncBacking`, step 24.4: before it, `fault_shutdown_test_ext4`
 on 6.12 found the dirty set cleared by the clean shutdown, and after the
 remount a file served with contents the backing filesystem had lost). A
 start over the crashed filesystem without a remount fails on xfs (the
@@ -167,7 +167,7 @@ the fsync of the root on 6.12, at `syncfs` on 6.13 and 6.14, and a start
 over it succeeds). Two guards (step 11.5): a sync point fails, keeping the
 dirty set, when `fstatvfs` reports the source read-only and it was
 writable when the run started or at any sync point since
-(`SyncfsMadeDurable` in `backing::SyncBacking`; a source read-only at the
+(`SyncfsMadeDurable` in `SyncBacking`; a source read-only at the
 start is exempt only until a sync point finds it writable, step 11.5b);
 and dcfs refuses to start over a source whose superblock is read-only (or
 `emergency_ro`) under a read-write mount (`ForcedReadOnly`,

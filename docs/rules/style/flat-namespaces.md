@@ -20,8 +20,10 @@ the qualifier) and `dcfs::sqlite3` (the SQLite wrapper layer). Call them as
 `dcfs::syscalls::open` or `dcfs::sqlite3::Connection` and never with a
 `using`. The other sub-namespaces (`cache`, `backing`, `testonly`, `events`,
 `internal`) go: name things so that a flat `dcfs::` stays unambiguous (N1,
-N2, N3, N5, N6). `backing` folds into `dcfs` as free functions (russ,
-2026-10-07: no exception). The syscall-shaped door wrappers of
+N2, N3, N5, N6). `backing` folded into `dcfs` as free functions (russ,
+2026-10-07: no exception) and is gone: `nested_dcfs_namespace` (below)
+refuses it back, and `tools/style_checks_allow.txt` holds no line of it.
+The syscall-shaped door wrappers of
 `dcfs/backing_syscalls.h` all take a `Backing` prefix, uniformly
 (`BackingRead`, `BackingOpenat`, `BackingFsync`): every call site changes
 anyway, and once the qualifier goes a generic door name would bind silently

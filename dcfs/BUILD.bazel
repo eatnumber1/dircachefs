@@ -625,7 +625,7 @@ qemu_cc_test(
     deps = SYSCALLS_TEST_DEPS,
 )
 
-# The door walk (docs/style.md 1.6b): every backing:: function refuses once the
+# The door walk (docs/style.md 1.6b): every door function refuses once the
 # door is poisoned, and answers a failed syscall with its errno.
 qemu_cc_test(
     name = "backing_syscalls_test",
@@ -771,7 +771,7 @@ qemu_cc_test(
 )
 
 # Step 17.2e: a FUSE caller's ids, groups and capabilities, and its user
-# namespace, as /proc shows them (backing::ProcDir reads them).
+# namespace, as /proc shows them (ProcDir reads them).
 cc_library(
     name = "proc_status",
     # //test/qemu: kernel_facts_test pins the namespace check's kernel fact.
@@ -1349,17 +1349,17 @@ wrapped_qemu_cc_test(
     size = "small",
     srcs = ["umount_helper_test.cc"],
     linkopts = [
-      # Fail on demand: backing::BackingRenameat2 by its mangled name (the lock
+      # Fail on demand: BackingRenameat2 by its mangled name (the lock
       # file given its device's name).
-      "-Wl,--wrap=_ZN4dcfs7backing16BackingRenameat2ENS_5DirFdENSt3__117basic_" +
-      "string_viewIcNS2_11char_traitsIcEEEES1_S6_j",
-      # Fail on demand: the lock's flock, and backing::BackingFstatat and
-      # backing::BackingFstat by their mangled names (the daemon's looks at its
+      "-Wl,--wrap=_ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_" +
+      "string_viewIcNS1_11char_traitsIcEEEES0_S5_j",
+      # Fail on demand: the lock's flock, and BackingFstatat and
+      # BackingFstat by their mangled names (the daemon's looks at its
       # lock file's name and at its descriptor).
       "-Wl,--wrap=flock",
-      "-Wl,--wrap=_ZN4dcfs7backing14BackingFstatatENS_5DirFdENSt3__117basic_string_" +
-      "viewIcNS2_11char_traitsIcEEEEi",
-      "-Wl,--wrap=_ZN4dcfs7backing12BackingFstatERKNS_14FileDescriptorE",
+      "-Wl,--wrap=_ZN4dcfs14BackingFstatatENS_5DirFdENSt3__117basic_string_" +
+      "viewIcNS1_11char_traitsIcEEEEi",
+      "-Wl,--wrap=_ZN4dcfs12BackingFstatERKNS_14FileDescriptorE",
     ],
     deps = [
       "//dcfs/testonly:wrapper_calls",
@@ -2010,7 +2010,7 @@ BEGIN_SYNC = "_ZN4dcfs9BeginSyncERNS_7ContextE"
 
 BEGIN_CREATE = "_ZN4dcfs11BeginCreateERNS_7ContextElNSt3__117basic_string_viewIcNS2_11char_traitsIcEEEE"
 
-UNLINK_AT = "_ZN4dcfs7backing8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__117basic_string_viewIcNS6_11char_traitsIcEEEEi"
+UNLINK_AT = "_ZN4dcfs8UnlinkAtERNS_7ContextERKNS_11CredentialsElNSt3__117basic_string_viewIcNS5_11char_traitsIcEEEEi"
 
 CHECK_INTERRUPTED = "_ZN4dcfs16CheckInterruptedERNS_7ContextENS_17InterruptionPointE"
 
@@ -2123,7 +2123,7 @@ DIR_CACHE_FS_FAULTS = {
 # recovery in two transactions, which must reject it.
 RECOVER_DIRTY = "_ZN4dcfs12RecoverDirtyERNS_7ContextE"
 
-BACKING_NLINK = "_ZN4dcfs7backing12BackingNlinkERNS_7ContextEl"
+BACKING_NLINK = "_ZN4dcfs12BackingNlinkERNS_7ContextEl"
 
 wrapped_qemu_cc_test(
     name = "dir_cache_fs_crash_during_recovery_test",
@@ -2173,7 +2173,7 @@ cc_library(
     ],
 )
 
-# backing::CloneSource when each of its calls fails, failed on demand by
+# CloneSource when each of its calls fails, failed on demand by
 # their mangled names.
 wrapped_qemu_cc_test(
     name = "clone_source_test",
@@ -2181,9 +2181,9 @@ wrapped_qemu_cc_test(
     size = "small",
     srcs = ["clone_source_test.cc"],
     linkopts = ["-Wl,--wrap=" + symbol for symbol in [
-      "_ZN4dcfs7backing13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS2_11" +
+      "_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
       "char_traitsIcEEEEij",
-      "_ZN4dcfs7backing12BackingFstatERKNS_14FileDescriptorE",
+      "_ZN4dcfs12BackingFstatERKNS_14FileDescriptorE",
       "_ZN4dcfs8syscalls7unshareEi",
       "_ZN4dcfs8syscalls5setnsERKNS_14FileDescriptorEi",
       "_ZN4dcfs8syscalls6fchdirERKNS_14FileDescriptorE",
@@ -2191,11 +2191,11 @@ wrapped_qemu_cc_test(
       "traitsIcEEEE",
       "_ZN4dcfs8syscalls9open_treeENS_5DirFdENSt3__117basic_string_viewIcNS2" +
       "_11char_traitsIcEEEEj",
-      "_ZN4dcfs7backing17BackingReadlinkatENS_5DirFdENSt3__117basic_string_viewIc" +
-      "NS2_11char_traitsIcEEEEPcm",
-      "_ZN4dcfs7backing12BackingMountEPKcNSt3__117basic_string_viewIcNS3_11char_" +
-      "traitsIcEEEES2_mPKv",
-      "_ZN4dcfs7backing15BackingFstatvfsERKNS_14FileDescriptorE",
+      "_ZN4dcfs17BackingReadlinkatENS_5DirFdENSt3__117basic_string_viewIc" +
+      "NS1_11char_traitsIcEEEEPcm",
+      "_ZN4dcfs12BackingMountEPKcNSt3__117basic_string_viewIcNS2_11char_" +
+      "traitsIcEEEES1_mPKv",
+      "_ZN4dcfs15BackingFstatvfsERKNS_14FileDescriptorE",
     ]],
     deps = [
       "//dcfs/testonly:wrapper_calls",
@@ -2616,7 +2616,7 @@ cc_library(
     ],
 )
 
-# The decode of a subvolume's nodeid (backing::FindSubvolume, the plan's
+# The decode of a subvolume's nodeid (FindSubvolume, the plan's
 # slice S5b) when each of its calls fails, failed on demand by their
 # mangled names (backing_subvolume_fault_test.cc). vdc is its btrfs.
 wrapped_qemu_cc_test(
@@ -2629,15 +2629,15 @@ wrapped_qemu_cc_test(
         ("vdc", "btrfs", "320M"),
     ],
     linkopts = ["-Wl,--wrap=" + symbol for symbol in [
-      "_ZN4dcfs7backing12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS2_11" +
+      "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
       "char_traitsIcEEEEij",
       "_ZN4dcfs12SourceDeviceERNS_7ContextE",
       "_ZNK4dcfs8MountFds3GetERKNS_8DeviceIdE",
       "_ZN4dcfs16GetSubvolumeInfoERKNS_14FileDescriptorE",
       "_ZN4dcfs10FileHandle6FromFdERKNS_14FileDescriptorENS_8DeviceIdE",
-      "_ZN4dcfs7backing21BackingOpenByHandleAtERKNS_14FileDescriptorERK11file_" +
+      "_ZN4dcfs21BackingOpenByHandleAtERKNS_14FileDescriptorERK11file_" +
       "handlei",
-      "_ZN4dcfs7backing13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS2_11" +
+      "_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_viewIcNS1_11" +
       "char_traitsIcEEEEij",
     ]],
     deps = [
@@ -2860,9 +2860,9 @@ cc_binary(
     }),
     linkopts = [
         "-Wl,--wrap=pwrite64",
-        # backing::BackingRenameat2, by its mangled name (see hold_hooks.cc).
-        "-Wl,--wrap=_ZN4dcfs7backing16BackingRenameat2ENS_5DirFdENSt3__117basic_string_" +
-        "viewIcNS2_11char_traitsIcEEEES1_S6_j",
+        # BackingRenameat2, by its mangled name (see hold_hooks.cc).
+        "-Wl,--wrap=_ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_string_" +
+        "viewIcNS1_11char_traitsIcEEEES0_S5_j",
     ],
     linkstatic = True,
     visibility = [

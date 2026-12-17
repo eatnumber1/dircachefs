@@ -230,13 +230,13 @@ std::string TestFile(const std::string &name) {
   const char *tmp = std::getenv("TEST_TMPDIR");
   std::string path = absl::StrCat(tmp != nullptr ? tmp : "/tmp", "/", name);
   for (const char *suffix : {"", "-wal", "-shm"}) {
-    (void)backing::BackingUnlinkat(DirFd::Cwd(), path + suffix, 0);
+    (void)BackingUnlinkat(DirFd::Cwd(), path + suffix, 0);
   }
   return path;
 }
 
 bool Exists(const std::string &path) {
-  return backing::BackingFstatat(DirFd::Cwd(), path).ok();
+  return BackingFstatat(DirFd::Cwd(), path).ok();
 }
 
 RootIdentity TestRoot() {
@@ -289,9 +289,9 @@ TEST(CheckCacheDatabaseTest, NotADatabaseIsReportedThenRebuilt) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
-        backing::BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT, 0600));
+        BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT, 0600));
     const std::string junk(8192, 'x');
-    ASSERT_THAT(backing::BackingWrite(fd, junk.data(), junk.size()), IsOk());
+    ASSERT_THAT(BackingWrite(fd, junk.data(), junk.size()), IsOk());
   }
   CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
   EXPECT_EQ(report.status, kFsckUncorrected) << Joined(report);
@@ -309,10 +309,9 @@ TEST(CheckCacheDatabaseTest, AFailedIntegrityCheckIsReportedThenRebuilt) {
   const std::string path = MakeCache("fsck_corrupt.db");
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
-                         backing::BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+                         BackingOpenat(DirFd::Cwd(), path, O_RDWR));
     const std::string junk(16384, '\xff');
-    ASSERT_THAT(backing::BackingPwrite(fd, junk.data(), junk.size(), 4096),
-                IsOk());
+    ASSERT_THAT(BackingPwrite(fd, junk.data(), junk.size(), 4096), IsOk());
   }
   CacheReport report = CheckCacheDatabase(path, FsckMode::kReport);
   EXPECT_EQ(report.status, kFsckUncorrected) << Joined(report);
@@ -326,7 +325,7 @@ TEST(CheckCacheDatabaseTest, ADatabaseADaemonHoldsIsReportedNotWaitedFor) {
   const std::string path = MakeCache("fsck_held.db");
   // The daemon's instance lock (dcfs/instance_lock.h).
   ASSERT_OK_AND_ASSIGN(FileDescriptor opened,
-                       backing::BackingOpenat(DirFd::Cwd(), path, O_RDWR));
+                       BackingOpenat(DirFd::Cwd(), path, O_RDWR));
   ASSERT_OK_AND_ASSIGN(std::optional<InstanceLock> holder,
                        InstanceLock::TryAcquire(std::move(opened)));
   ASSERT_TRUE(holder.has_value());
@@ -402,12 +401,12 @@ TEST(CheckCacheDatabaseTest, ARebuildRemovesTheWalAndSharedMemoryToo) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor fd,
-        backing::BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT, 0600));
-    ASSERT_THAT(backing::BackingWrite(fd, "not sqlite", 10), IsOk());
+        BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT, 0600));
+    ASSERT_THAT(BackingWrite(fd, "not sqlite", 10), IsOk());
     for (const char *suffix : {"-wal", "-shm"}) {
-      ASSERT_THAT(backing::BackingOpenat(DirFd::Cwd(), path + suffix,
-                                         O_WRONLY | O_CREAT, 0600),
-                  IsOk());
+      ASSERT_THAT(
+          BackingOpenat(DirFd::Cwd(), path + suffix, O_WRONLY | O_CREAT, 0600),
+          IsOk());
     }
   }
   CacheReport report = CheckCacheDatabase(path, FsckMode::kRepair);
@@ -483,7 +482,7 @@ TEST(CheckCacheDatabaseTest, ADatabaseSQLiteHasLockedIsReportedNotTouched) {
 TEST(CheckCacheDatabaseTest, ALinkIsNotFollowed) {
   const std::string target = MakeCache("fsck_link_target.db");
   const std::string link = TestFile("fsck_link.db");
-  ASSERT_THAT(backing::BackingSymlinkat(target, DirFd::Cwd(), link), IsOk());
+  ASSERT_THAT(BackingSymlinkat(target, DirFd::Cwd(), link), IsOk());
   for (FsckMode mode : {FsckMode::kReport, FsckMode::kRepair}) {
     CacheReport report = CheckCacheDatabase(link, mode);
     EXPECT_EQ(report.status, kFsckOperational) << Joined(report);
@@ -510,7 +509,7 @@ class StandInPrograms {
   StandInPrograms &operator=(StandInPrograms &&) = delete;
   ~StandInPrograms() {
     for (const std::string &path : installed_) {
-      backing::BackingUnlinkat(DirFd::Cwd(), path, 0).IgnoreError();
+      BackingUnlinkat(DirFd::Cwd(), path, 0).IgnoreError();
     }
   }
 
@@ -518,16 +517,16 @@ class StandInPrograms {
   void Install(const std::string &path, std::string_view text,
                mode_t mode = 0755) {
     const std::string dir = path.substr(0, path.rfind('/'));
-    if (absl::Status made = backing::BackingMkdirat(DirFd::Cwd(), dir, 0755);
+    if (absl::Status made = BackingMkdirat(DirFd::Cwd(), dir, 0755);
         !made.ok()) {
       CHECK(StatusToErrno(made) == EEXIST) << made;
     }
     installed_.push_back(path);
-    absl::StatusOr<FileDescriptor> fd = backing::BackingOpenat(
-        DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, mode);
+    absl::StatusOr<FileDescriptor> fd =
+        BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, mode);
     CHECK_OK(fd.status());
-    CHECK_OK(backing::BackingFchmod(*fd, mode));
-    CHECK_OK(backing::BackingWrite(*fd, text.data(), text.size()).status());
+    CHECK_OK(BackingFchmod(*fd, mode));
+    CHECK_OK(BackingWrite(*fd, text.data(), text.size()).status());
   }
 
   // A shell script at `path` that writes its arguments to `log`, then runs
@@ -647,9 +646,9 @@ class FsckFaultTest : public ::testing::Test {
 
   static void Create(const std::string &path, const std::string &text) {
     absl::StatusOr<FileDescriptor> fd =
-        backing::BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT, 0600);
+        BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT, 0600);
     CHECK_OK(fd.status());
-    CHECK_OK(backing::BackingWrite(*fd, text.data(), text.size()).status());
+    CHECK_OK(BackingWrite(*fd, text.data(), text.size()).status());
   }
 
   static int Check(const std::vector<std::string> &words) {
@@ -671,7 +670,7 @@ TEST_F(FsckFaultTest, ALockThatCannotBeTakenIsReported) {
   // The status code and the errno payload.
   EXPECT_THAT(report.lines[0], HasSubstr(": UNAVAILABLE: "));
   EXPECT_THAT(report.lines[0], HasSubstr(kErrnoTypeUrl));
-  EXPECT_THAT(backing::BackingFstatat(DirFd::Cwd(), path), absl_testing::IsOk())
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), path), absl_testing::IsOk())
       << "a database that could not be locked is never deleted";
 }
 
@@ -686,8 +685,7 @@ TEST_F(FsckFaultTest, ACorruptCacheThatCannotBeDeletedIsReported) {
   EXPECT_THAT(report.lines[0], HasSubstr("cannot delete the corrupt cache"));
   EXPECT_THAT(report.lines[0], HasSubstr(": FAILED_PRECONDITION: "));
   EXPECT_THAT(report.lines[0], HasSubstr(kErrnoTypeUrl));
-  EXPECT_THAT(backing::BackingFstatat(DirFd::Cwd(), path),
-              absl_testing::IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), path), absl_testing::IsOk());
 }
 
 TEST_F(FsckFaultTest, NoProcessForFindmntIsOperational) {

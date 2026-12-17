@@ -124,7 +124,7 @@ struct Context {
   // While an inode is in here the kernel may be writing to it behind the
   // cache's back (FUSE passthrough), so the backing layer keeps its cached
   // attributes marked unknown whenever it records fresh ones (see
-  // backing::RefreshAttrsFromFd and the README's "Crash robustness").
+  // RefreshAttrsFromFd and the README's "Crash robustness").
   const absl::flat_hash_set<int64_t> *open_for_write = nullptr;
   // The inode ids that currently have an open backing file (a passthrough
   // open, read-only or not: DirCacheFS::backing_files_), owned by DirCacheFS
@@ -132,14 +132,14 @@ struct Context {
   // moment, and the backing filesystem then changes its access time in
   // memory and writes it back lazily, so (step 23.8) any record of its
   // attributes marks its row dirty, atime only (MarkAtimeDirty), and
-  // a sync point keeps its dirty row (backing::SyncBacking).
+  // a sync point keeps its dirty row (SyncBacking).
   const absl::flat_hash_set<int64_t> *open_files = nullptr;
   // Owned here (unlike the members above): per-connection state that must
   // stay in step with ctx.db's dirty table.
   DirtyState dirty;
   FillGuards fills;
   // The device of the source filesystem, as cache_state.source_device_id
-  // holds it: read once by backing::InitRoot, which refuses a cache whose
+  // holds it: read once by InitRoot, which refuses a cache whose
   // stored device is another. Nothing changes the stored value while the
   // daemon runs (Migrate writes it when it creates the cache, before
   // InitRoot, and no later statement updates it; the instance lock keeps
@@ -148,23 +148,23 @@ struct Context {
   // initialised: SourceDevice then reads the table.
   std::optional<DeviceId> source_device;
   // The source filesystem's atime policy, from its mount options
-  // (backing::InitRoot).
+  // (InitRoot).
   AtimePolicy atime = AtimePolicy::kRelative;
   // Whether the source filesystem was read-only when this run started
-  // (backing::InitRoot) and no sync point has found it writable since. If
-  // not, a sync point that finds it read-only fails (backing::SyncBacking,
+  // (InitRoot) and no sync point has found it writable since. If
+  // not, a sync point that finds it read-only fails (SyncBacking,
   // steps 11.5, 11.5b).
   bool source_read_only_at_start = false;
   // Whether the source filesystem is known to fail syncfs once stopped on the
   // running kernel (SyncfsFailsOnStoppedSource of its release and f_type, read
   // by InitRoot): ext4 from Linux 6.13, xfs from 5.17. If not, a sync point
   // fsyncs the source's root after its syncfs, which a stopped filesystem fails
-  // (backing::SyncBacking). The default is what a Context nothing has
+  // (SyncBacking). The default is what a Context nothing has
   // initialised has: the fsync stays.
   bool syncfs_fails_if_stopped = false;
   // The longest name, in bytes, the source filesystem accepts: its
   // statfs(2) f_namelen, read by InitRoot. A longer name is never answered
-  // from the cache (backing::LookupOrPopulate). The default is what a
+  // from the cache (LookupOrPopulate). The default is what a
   // Context nothing has initialised has.
   size_t name_max = NAME_MAX;
   // The protocol events (dcfs/protocol_events.h): records nothing in

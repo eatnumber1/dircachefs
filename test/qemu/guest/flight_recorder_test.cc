@@ -36,13 +36,12 @@ absl::Status WriteMarkers(int cpu) {
   CPU_ZERO(&mask);
   CPU_SET(cpu, &mask);
   RETURN_IF_ERROR(syscalls::sched_setaffinity(0, mask));
-  ASSIGN_OR_RETURN(FileDescriptor marker,
-                   backing::BackingOpenat(
-                       DirFd::Cwd(), TracefsPath("trace_marker"), O_WRONLY));
+  ASSIGN_OR_RETURN(
+      FileDescriptor marker,
+      BackingOpenat(DirFd::Cwd(), TracefsPath("trace_marker"), O_WRONLY));
   for (int i = 0; i < kFlightMarkersPerCpu; ++i) {
     std::string text = absl::StrFormat("flight-cpu%d-%06d\n", cpu, i);
-    RETURN_IF_ERROR(
-        backing::BackingWrite(marker, text.data(), text.size()).status());
+    RETURN_IF_ERROR(BackingWrite(marker, text.data(), text.size()).status());
   }
   return absl::OkStatus();
 }

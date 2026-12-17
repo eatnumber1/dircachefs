@@ -366,18 +366,18 @@ struct AttrAndHandle {
 absl::StatusOr<AttrAndHandle> GetAttrAndHandle(Context &ctx, InodeId id);
 
 // The source filesystem's device (cache_state.source_device_id): the
-// Context's copy, which backing::InitRoot made, else the table's.
+// Context's copy, which InitRoot made, else the table's.
 absl::StatusOr<DeviceId> SourceDevice(Context &ctx);
 
 // The directory containing directory `dir`: the parent of the one present
 // dentry pointing at it. The root is its own parent. nullopt (unknown) if
-// no present dentry for `dir` is cached (see backing::ParentOf, which then
+// no present dentry for `dir` is cached (see ParentOf, which then
 // asks the backing filesystem); NotFound if there is no row for `dir`.
 absl::StatusOr<std::optional<InodeId>> CachedParentOf(Context &ctx,
                                                       InodeId dir);
 
 // The names to ask the backing filesystem about `id` when its handle fails
-// with ESTALE (step 11.3b, backing::OpenNode): one present dentry pointing
+// with ESTALE (step 11.3b, OpenNode): one present dentry pointing
 // at it, or, if it has none, the unknown dentries (whose rows do not say
 // which object they named: a mutation that failed left them unknown), up
 // to `limit`; `more` if there were more unknown ones than that.
@@ -510,7 +510,7 @@ absl::Status MarkUnknown(Context &ctx, InodeId parent,
 // row, so that a kernel holding its nodeid is answered meanwhile) and marks
 // `dir` incomplete, leaving its positive dentries alone. For a directory found
 // to have changed on the backing filesystem behind dcfs's back (see
-// backing::ReconcileAttrs): a new name may have appeared that a negative entry
+// ReconcileAttrs): a new name may have appeared that a negative entry
 // would otherwise keep hiding, a refused boundary may no longer be one (or a
 // new one may have appeared), but the names already cached positive still point
 // at their objects (a repopulation corrects any that do not), and keeping them
@@ -625,7 +625,7 @@ absl::Status ReinstateInode(Context &ctx, InodeId id, uint32_t fuse_gen,
 // --- Fills vs. concurrent mutations (audit-tristate F1) --------------------
 //
 // A fill reads the backing filesystem and then records what it read as
-// present (backing::RefreshAttrs, RefreshXattrs, PopulateDirectory, ...).
+// present (RefreshAttrs, RefreshXattrs, PopulateDirectory, ...).
 // Under the planned coroutine model other requests run while it waits on
 // its I/O, so by the time it commits, a mutation may have changed (or be
 // changing) the very records it read. The rule: a fill takes a
@@ -750,7 +750,7 @@ absl::StatusOr<Mutation> BeginMutation(Context &ctx,
 // Create/Mknod/Mkdir/Symlink of (parent, name): marks `name` unknown and
 // `parent`'s attributes unknown (its mtime/ctime, and for a mkdir its
 // nlink, are about to change). Dirty: parent. (The new child's row is
-// created, and made dirty, by phase 3: backing::RecordNewChild.)
+// created, and made dirty, by phase 3: RecordNewChild.)
 absl::StatusOr<Mutation> BeginCreate(Context &ctx, InodeId parent,
                                      std::string_view name);
 // Unlink/Rmdir of (parent, name) -> child: marks `name` unknown, and both
@@ -823,8 +823,8 @@ absl::StatusOr<Mutation> BeginXattrChange(Context &ctx, InodeId id,
 // a row (the new row is dirty too, and cannot exist in any state of the
 // database where this insert does not), and for a fill that inserts a row
 // under a directory with a mutation's mark (step 23.11: born dirty, see
-// backing::RecordChild). Does not add to ctx.dirty.durable: a caller that
-// knows the mark is durable whenever the row is (backing::RecordNewChild,
+// RecordChild). Does not add to ctx.dirty.durable: a caller that
+// knows the mark is durable whenever the row is (RecordNewChild,
 // for a row its own transaction inserted) adds it there itself.
 absl::Status MarkDirty(Context &ctx, std::span<const InodeId> ids);
 
@@ -860,7 +860,7 @@ absl::StatusOr<bool> HasMutationMark(Context &ctx, InodeId id);
 absl::StatusOr<std::vector<InodeId>> ListDirty(Context &ctx,
                                                bool mutations_only = false);
 
-// A sync point (backing::SyncBacking) in two halves, around its syncfs(2)
+// A sync point (SyncBacking) in two halves, around its syncfs(2)
 // calls. The rule it keeps (formal/ finding sync_during_mutation): a dirty
 // row may be removed only by a sync point whose syncfs began after every
 // backing syscall the row stands for had returned. A mutation's syscall
@@ -899,7 +899,7 @@ absl::StatusOr<SyncSnapshot> BeginSync(Context &ctx);
 // row of `synced.dirty` unless its inode
 //  - is in `keep` (the inodes open now, which the kernel may still be
 //    changing, by writes or by reads' access times: see
-//    backing::SyncBacking),
+//    SyncBacking),
 //  - or was open for writing at BeginSync (synced.open_for_write: its last
 //    writes may have come after the syncfs began; with EndWrites this is a
 //    backstop, since a release after BeginSync also fails the next test),
@@ -926,12 +926,12 @@ absl::Status ClearDirty(Context &ctx, const SyncSnapshot &synced,
 // kept, so NFS handles still resolve (and are verified when next opened).
 // The dirty set is kept until a sync point's syncfs and ClearDirty (step
 // 12.6b): the crashed run's backing changes may not be durable yet, and the
-// start probes the same rows (backing::Startup), so a crash during
+// start probes the same rows (Startup), so a crash during
 // recovery leaves them all to the next start. Returns how many dirty
 // entries there are.
 absl::StatusOr<int64_t> RecoverDirty(Context &ctx);
 
-// Every start (backing::StartRun), after RecoverDirty: deletes every
+// Every start (StartRun), after RecoverDirty: deletes every
 // non-directory row whose recorded link count is 0 and that no present
 // dentry names -- an unnamed O_TMPFILE file, or an unlinked file dcfs still
 // had open, whose last release never came (a crash, or a DESTROY with files

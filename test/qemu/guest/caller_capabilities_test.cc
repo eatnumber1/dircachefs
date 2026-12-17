@@ -113,7 +113,7 @@ vfs_cap_data FileCapability() {
 
 absl::Status SetFileCapability(std::string_view path) {
   vfs_cap_data capability = FileCapability();
-  return backing::BackingSetxattr(
+  return BackingSetxattr(
       path, "security.capability",
       std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&capability),
                                sizeof(capability)),
@@ -128,7 +128,7 @@ std::string ModeAndCapability(std::string_view path) {
   vfs_cap_data want = FileCapability();
   vfs_cap_data got{};
   absl::StatusOr<size_t> n =
-      backing::BackingGetxattr(path, "security.capability", &got, sizeof(got));
+      BackingGetxattr(path, "security.capability", &got, sizeof(got));
   std::string capability;
   if (!n.ok()) {
     capability = Outcome(n.status());
@@ -144,7 +144,7 @@ std::string ModeAndCapability(std::string_view path) {
 absl::Status MakeFile(std::string_view path, uid_t uid, gid_t gid,
                       mode_t mode) {
   RETURN_IF_ERROR(WriteFile(path, "test-data\n"));
-  RETURN_IF_ERROR(backing::BackingFchownat(DirFd::Cwd(), path, uid, gid, 0));
+  RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, uid, gid, 0));
   return syscalls::chmod(path, mode);
 }
 
@@ -152,13 +152,13 @@ absl::Status MakeFile(std::string_view path, uid_t uid, gid_t gid,
 absl::Status Append(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_WRONLY | O_APPEND));
-  return backing::BackingWrite(fd, "x\n", 2).status();
+  return BackingWrite(fd, "x\n", 2).status();
 }
 
 // chown(path, -1, -1).
 absl::Status ChownNothing(std::string_view path) {
-  return backing::BackingFchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
-                                  static_cast<gid_t>(-1), 0);
+  return BackingFchownat(DirFd::Cwd(), path, static_cast<uid_t>(-1),
+                         static_cast<gid_t>(-1), 0);
 }
 
 // What DcfsMount::Start of `spec` says: its error, or "mounted" (and then it
@@ -218,7 +218,7 @@ class SpareMount {
 // namespace's map must be written (user_namespaces(7)).
 absl::Status WriteProc(std::string_view path, std::string_view text) {
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_WRONLY));
-  return backing::BackingWrite(fd, text.data(), text.size()).status();
+  return BackingWrite(fd, text.data(), text.size()).status();
 }
 
 // Reads a pid from `socket`, maps that process's user namespace (uid 0 alone,
@@ -229,7 +229,7 @@ absl::Status MapUserNamespace(const FileDescriptor &socket,
                               std::string_view gid_map,
                               absl::FunctionRef<absl::Status()> once_mapped) {
   pid_t pid = 0;
-  ASSIGN_OR_RETURN(size_t n, backing::BackingRead(socket, &pid, sizeof(pid)));
+  ASSIGN_OR_RETURN(size_t n, BackingRead(socket, &pid, sizeof(pid)));
   if (n != sizeof(pid)) {
     return InternalErrorBuilder()
            << "The child sent no pid (" << n << " bytes)";
@@ -237,7 +237,7 @@ absl::Status MapUserNamespace(const FileDescriptor &socket,
   RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/uid_map"), "0 0 1"));
   RETURN_IF_ERROR(WriteProc(absl::StrCat("/proc/", pid, "/gid_map"), gid_map));
   absl::Status done = once_mapped();
-  RETURN_IF_ERROR(backing::BackingWrite(socket, "m", 1).status());
+  RETURN_IF_ERROR(BackingWrite(socket, "m", 1).status());
   return done;
 }
 
@@ -262,10 +262,9 @@ absl::StatusOr<std::string> InUserNamespace(
       InChild([&]() -> absl::StatusOr<std::string> {
         RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWUSER));
         pid_t pid = syscalls::getpid();
-        RETURN_IF_ERROR(
-            backing::BackingWrite(there, &pid, sizeof(pid)).status());
+        RETURN_IF_ERROR(BackingWrite(there, &pid, sizeof(pid)).status());
         char ack = 0;
-        ASSIGN_OR_RETURN(size_t n, backing::BackingRead(there, &ack, 1));
+        ASSIGN_OR_RETURN(size_t n, BackingRead(there, &ack, 1));
         if (n != 1) {
           return InternalErrorBuilder() << "The user namespace was not mapped";
         }
@@ -331,7 +330,7 @@ TEST(CallerCapabilitiesTest, ADaemonWithoutCapSysPtraceReadsGroupsButNotCaps) {
   const MountSpec &spec = spare->spec();
   std::string grp = Path(spec.source, "grp");
   ASSERT_THAT(Mkdir(grp), IsOk());
-  ASSERT_THAT(backing::BackingFchownat(DirFd::Cwd(), grp, 0, 2000, 0), IsOk());
+  ASSERT_THAT(BackingFchownat(DirFd::Cwd(), grp, 0, 2000, 0), IsOk());
   ASSERT_THAT(syscalls::chmod(grp, 0770), IsOk());
   std::string native = Path(Native(), "noptrace-capwrite");
   ASSERT_THAT(MakeFile(native, 0, 2000, 04666), IsOk());
@@ -396,8 +395,8 @@ TEST(CallerCapabilitiesTest, MountDcfsRefusesAProcOfAnotherPidNamespace) {
                 // daemon, the namespace's first process, is gone, no
                 // `umount -l` can be forked into it.
                 RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWPID | CLONE_NEWNS));
-                RETURN_IF_ERROR(backing::BackingMount(
-                    nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
+                RETURN_IF_ERROR(BackingMount(nullptr, "/", nullptr,
+                                             MS_REC | MS_PRIVATE, nullptr));
                 return StartOutcome(spec);
               }),
               IsOkAndHolds(HasSubstr("not this pid namespace's")));
@@ -437,11 +436,10 @@ TEST(CallerCapabilitiesTest, ANamespacedCapFsetidHolderKeepsSetgidThroughDcfs) {
           [&]() -> absl::StatusOr<std::string> {
             std::string done;
             for (std::string_view dir : {std::string_view(Native()), kMnt}) {
-              absl::StrAppend(&done,
-                              Outcome(backing::BackingTruncate(
-                                  Path(dir, "userns-truncate"), 4)),
-                              " ", Outcome(Append(Path(dir, "userns-write"))),
-                              " ");
+              absl::StrAppend(
+                  &done,
+                  Outcome(BackingTruncate(Path(dir, "userns-truncate"), 4)),
+                  " ", Outcome(Append(Path(dir, "userns-write"))), " ");
             }
             return done;
           }),
@@ -472,8 +470,8 @@ TEST(CallerCapabilitiesTest, ANamespaceNotMappingTheOwnerLosesSetgid) {
             for (std::string_view dir : {std::string_view(Native()), kMnt}) {
               absl::StrAppend(
                   &done,
-                  Outcome(backing::BackingTruncate(
-                      Path(dir, "userns-owner-truncate"), 4)),
+                  Outcome(
+                      BackingTruncate(Path(dir, "userns-owner-truncate"), 4)),
                   " ", Outcome(Append(Path(dir, "userns-owner-write"))), " ");
             }
             return done;
@@ -529,19 +527,19 @@ TEST(CallerCapabilitiesTest,
     held.push_back(std::move(fd));
     ASSERT_THAT(syscalls::unlink(path), IsOk());
   }
-  EXPECT_THAT(InUserNamespace("0 0 1\n2000 2000 1\n",
-                              [&]() -> absl::StatusOr<std::string> {
-                                std::string done;
-                                for (const FileDescriptor &fd : held) {
-                                  done += Outcome(backing::BackingTruncate(
-                                      ProcFdPath(fd), 4));
-                                  done += " ";
-                                }
-                                return done;
-                              }),
-              IsOkAndHolds("ok ok "));
+  EXPECT_THAT(
+      InUserNamespace("0 0 1\n2000 2000 1\n",
+                      [&]() -> absl::StatusOr<std::string> {
+                        std::string done;
+                        for (const FileDescriptor &fd : held) {
+                          done += Outcome(BackingTruncate(ProcFdPath(fd), 4));
+                          done += " ";
+                        }
+                        return done;
+                      }),
+      IsOkAndHolds("ok ok "));
   for (size_t i = 0; i < held.size(); ++i) {
-    ASSERT_OK_AND_ASSIGN(struct stat st, backing::BackingFstat(held[i]));
+    ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(held[i]));
     EXPECT_EQ(st.st_mode & kModeBits, 02666u) << (i == 0 ? "native" : "mount");
   }
 }
@@ -564,15 +562,14 @@ TEST(CallerCapabilitiesTest, ANamespacedHolderKeepsSetgidOnAnUnlinkedOpenFile) {
                               [&]() -> absl::StatusOr<std::string> {
                                 std::string done;
                                 for (const FileDescriptor &fd : held) {
-                                  done +=
-                                      Outcome(backing::BackingFtruncate(fd, 4));
+                                  done += Outcome(BackingFtruncate(fd, 4));
                                   done += " ";
                                 }
                                 return done;
                               }),
               IsOkAndHolds("ok ok "));
   for (size_t i = 0; i < held.size(); ++i) {
-    ASSERT_OK_AND_ASSIGN(struct stat st, backing::BackingFstat(held[i]));
+    ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(held[i]));
     EXPECT_EQ(st.st_mode & kModeBits, 02666u) << (i == 0 ? "native" : "mount");
   }
 }
@@ -612,7 +609,7 @@ absl::StatusOr<std::string> InChildHolding(
 // lstat.
 std::string Owner(std::string_view path) {
   absl::StatusOr<struct stat> st =
-      backing::BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+      BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
   if (!st.ok()) return Outcome(st.status());
   return absl::StrFormat("%d:%d %o", st->st_uid, st->st_gid,
                          st->st_mode & kModeBits);
@@ -638,14 +635,13 @@ constexpr uint8_t kXattrValue[] = {'v'};
 constexpr size_t kXattrValueMax = 16;
 
 absl::Status SetUserXattr(std::string_view path) {
-  return backing::BackingSetxattr(path, "user.k", kXattrValue, 0);
+  return BackingSetxattr(path, "user.k", kXattrValue, 0);
 }
 
 // Owner(path), and the value of its xattr `name` or the errno of reading it.
 std::string OwnerAndXattr(std::string_view path, std::string_view name) {
   char value[kXattrValueMax] = {};
-  absl::StatusOr<size_t> n =
-      backing::BackingGetxattr(path, name, value, sizeof(value));
+  absl::StatusOr<size_t> n = BackingGetxattr(path, name, value, sizeof(value));
   return absl::StrCat(Owner(path), " ", name, "=",
                       n.ok() ? std::string(value, *n) : Outcome(n.status()));
 }
@@ -661,7 +657,7 @@ std::string OwnerAndTrustedXattr(std::string_view path) {
 // A directory at `path` owned by `uid`:`gid`, of mode `mode`.
 absl::Status MakeDir(std::string_view path, uid_t uid, gid_t gid, mode_t mode) {
   RETURN_IF_ERROR(Mkdir(path));
-  RETURN_IF_ERROR(backing::BackingFchownat(DirFd::Cwd(), path, uid, gid, 0));
+  RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, uid, gid, 0));
   return syscalls::chmod(path, mode);
 }
 
@@ -721,13 +717,12 @@ std::string EntryOwners(std::string_view base) {
 }
 
 absl::StatusOr<std::string> ChownToNobody(std::string_view base) {
-  return Outcome(backing::BackingFchownat(DirFd::Cwd(), base, kNobody,
-                                          static_cast<gid_t>(-1), 0));
+  return Outcome(
+      BackingFchownat(DirFd::Cwd(), base, kNobody, static_cast<gid_t>(-1), 0));
 }
 
 absl::StatusOr<std::string> ExplicitTimes(std::string_view base) {
-  return Outcome(
-      backing::BackingUtimensat(DirFd::Cwd(), base, kExplicitTimes, 0));
+  return Outcome(BackingUtimensat(DirFd::Cwd(), base, kExplicitTimes, 0));
 }
 
 // One operation by alice holding some capabilities, in base `base`: a file,
@@ -760,9 +755,9 @@ std::vector<HeldCapabilityCase> HeldCapabilityCases() {
        .made = {.uid = kAliceUid, .gid = kAliceGid, .mode = kReadOnly},
        .op = [](std::string_view base) -> absl::StatusOr<std::string> {
          ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(base, O_RDONLY));
-         std::string chowned = Outcome(backing::BackingFchownat(
+         std::string chowned = Outcome(BackingFchownat(
              fd, "", kNobody, static_cast<gid_t>(-1), AT_EMPTY_PATH));
-         ASSIGN_OR_RETURN(struct stat st, backing::BackingFstat(fd));
+         ASSIGN_OR_RETURN(struct stat st, BackingFstat(fd));
          return absl::StrCat(chowned, " fstat=", st.st_uid);
        },
        .state = Owner,
@@ -840,8 +835,7 @@ std::vector<HeldCapabilityCase> HeldCapabilityCases() {
        .caps = {CAP_DAC_OVERRIDE},
        .made = {.uid = 0, .gid = 0, .mode = kNobodyWrites, .dir = true},
        .op = [](std::string_view base) -> absl::StatusOr<std::string> {
-         return Outcome(
-             backing::BackingSymlinkat("t", DirFd::Cwd(), Path(base, "f")));
+         return Outcome(BackingSymlinkat("t", DirFd::Cwd(), Path(base, "f")));
        },
        .state = EntryOwner,
        .want = "ok 1000:1000 777"},
@@ -865,8 +859,8 @@ std::vector<HeldCapabilityCase> HeldCapabilityCases() {
                 .dir = true,
                 .entry_uid = 0},
        .op = [](std::string_view base) -> absl::StatusOr<std::string> {
-         return Outcome(backing::BackingRenameat2(
-             DirFd::Cwd(), Path(base, "f"), DirFd::Cwd(), Path(base, "g"), 0));
+         return Outcome(BackingRenameat2(DirFd::Cwd(), Path(base, "f"),
+                                         DirFd::Cwd(), Path(base, "g"), 0));
        },
        .state = EntryOwners,
        .want = "ok ENOENT g=0:0 644"},
@@ -874,7 +868,7 @@ std::vector<HeldCapabilityCase> HeldCapabilityCases() {
        .caps = {CAP_DAC_OVERRIDE},
        .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites},
        .op = [](std::string_view base) -> absl::StatusOr<std::string> {
-         return Outcome(backing::BackingTruncate(base, kShorter));
+         return Outcome(BackingTruncate(base, kShorter));
        },
        .state = OwnerAndSize,
        .want = "ok 0:0 644 size=4"},
@@ -890,8 +884,7 @@ std::vector<HeldCapabilityCase> HeldCapabilityCases() {
        .caps = {CAP_DAC_OVERRIDE},
        .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites},
        .op = [](std::string_view base) -> absl::StatusOr<std::string> {
-         return Outcome(
-             backing::BackingUtimensat(DirFd::Cwd(), base, nullptr, 0));
+         return Outcome(BackingUtimensat(DirFd::Cwd(), base, nullptr, 0));
        },
        .state = Owner,
        .want = "ok 0:0 644"},
@@ -907,7 +900,7 @@ std::vector<HeldCapabilityCase> HeldCapabilityCases() {
        .caps = {CAP_DAC_OVERRIDE},
        .made = {.uid = 0, .gid = 0, .mode = kOwnerWrites, .user_xattr = true},
        .op = [](std::string_view base) -> absl::StatusOr<std::string> {
-         return Outcome(backing::BackingRemovexattr(base, "user.k"));
+         return Outcome(BackingRemovexattr(base, "user.k"));
        },
        .state = OwnerAndUserXattr,
        .want = "ok 0:0 644 user.k=ENODATA"},
@@ -918,7 +911,7 @@ std::vector<HeldCapabilityCase> HeldCapabilityCases() {
        .op = [](std::string_view base) -> absl::StatusOr<std::string> {
          ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(base, O_RDONLY));
          char buf[kReadSize] = {};
-         ASSIGN_OR_RETURN(size_t n, backing::BackingRead(fd, buf, sizeof(buf)));
+         ASSIGN_OR_RETURN(size_t n, BackingRead(fd, buf, sizeof(buf)));
          return absl::StrCat("ok ", std::string_view(buf, n));
        },
        .state = Owner,
@@ -1013,12 +1006,12 @@ std::vector<HeldCapabilityCase> SetIdCases() {
 }
 
 absl::StatusOr<std::string> LinkFToG(std::string_view base) {
-  return Outcome(backing::BackingLinkat(DirFd::Cwd(), Path(base, "f"),
-                                        DirFd::Cwd(), Path(base, "g"), 0));
+  return Outcome(BackingLinkat(DirFd::Cwd(), Path(base, "f"), DirFd::Cwd(),
+                               Path(base, "g"), 0));
 }
 
 absl::StatusOr<std::string> SetTrustedXattr(std::string_view base) {
-  return Outcome(backing::BackingSetxattr(base, "trusted.k", kXattrValue, 0));
+  return Outcome(BackingSetxattr(base, "trusted.k", kXattrValue, 0));
 }
 
 // /dev/null's device number, 1:3.
@@ -1026,9 +1019,9 @@ constexpr unsigned int kNullMajor = 1;
 constexpr unsigned int kNullMinor = 3;
 
 absl::StatusOr<std::string> MknodNull(std::string_view base) {
-  return Outcome(backing::BackingMknodat(DirFd::Cwd(), Path(base, "f"),
-                                         S_IFCHR | kOwnerWrites,
-                                         makedev(kNullMajor, kNullMinor)));
+  return Outcome(BackingMknodat(DirFd::Cwd(), Path(base, "f"),
+                                S_IFCHR | kOwnerWrites,
+                                makedev(kNullMajor, kNullMinor)));
 }
 
 std::vector<HeldCapabilityCase> RootOnlyCases() {
@@ -1105,9 +1098,9 @@ std::vector<HeldCapabilityCase> RootOnlyCases() {
                 .dir = true,
                 .entry_uid = kAliceUid},
        .op = [](std::string_view base) -> absl::StatusOr<std::string> {
-         return Outcome(backing::BackingRenameat2(DirFd::Cwd(), Path(base, "f"),
-                                                  DirFd::Cwd(), Path(base, "g"),
-                                                  RENAME_WHITEOUT));
+         return Outcome(BackingRenameat2(DirFd::Cwd(), Path(base, "f"),
+                                         DirFd::Cwd(), Path(base, "g"),
+                                         RENAME_WHITEOUT));
        },
        .state = EntryOwners,
        .want = "ok 1000:1000 0 g=1000:1000 644"},
@@ -1159,14 +1152,14 @@ std::vector<HeldCapabilityCase> ProtectedCases() {
 absl::StatusOr<std::string> FillToTheReserve(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_CREAT | O_WRONLY, kOwnerWrites));
-  ASSIGN_OR_RETURN(struct statfs before, backing::BackingFstatfs(fd));
+  ASSIGN_OR_RETURN(struct statfs before, BackingFstatfs(fd));
   if (before.f_bavail > 0) {
-    ASSIGN_OR_RETURN(struct stat st, backing::BackingFstat(fd));
-    RETURN_IF_ERROR(backing::BackingFallocate(
-        fd, 0, st.st_size,
-        static_cast<off_t>(before.f_bavail * before.f_bsize)));
+    ASSIGN_OR_RETURN(struct stat st, BackingFstat(fd));
+    RETURN_IF_ERROR(
+        BackingFallocate(fd, 0, st.st_size,
+                         static_cast<off_t>(before.f_bavail * before.f_bsize)));
   }
-  ASSIGN_OR_RETURN(struct statfs after, backing::BackingFstatfs(fd));
+  ASSIGN_OR_RETURN(struct statfs after, BackingFstatfs(fd));
   return absl::StrCat("available blocks ", after.f_bavail, ", free blocks ",
                       after.f_bfree > 0 ? "N" : "0");
 }
@@ -1179,9 +1172,8 @@ absl::Status WriteBlock(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_CREAT | O_WRONLY, kOwnerWrites));
   std::string block(kBlock, 'x');
-  RETURN_IF_ERROR(
-      backing::BackingWrite(fd, block.data(), block.size()).status());
-  return backing::BackingFsync(fd);
+  RETURN_IF_ERROR(BackingWrite(fd, block.data(), block.size()).status());
+  return BackingFsync(fd);
 }
 
 // The three directories a case runs in: `native` beside the backing
@@ -1284,9 +1276,8 @@ class DiskUnderDcfs {
       const std::string &data, std::string_view name) {
     std::string disk = Path(TestTmp(), name);
     RETURN_IF_ERROR(Mkdir(disk));
-    RETURN_IF_ERROR(
-        backing::BackingMount(device.c_str(), disk, fstype.c_str(), 0,
-                              data.empty() ? nullptr : data.c_str()));
+    RETURN_IF_ERROR(BackingMount(device.c_str(), disk, fstype.c_str(), 0,
+                                 data.empty() ? nullptr : data.c_str()));
     // Owns the disk's mount from here on, so that a failure below unmounts it.
     std::unique_ptr<DiskUnderDcfs> mounted(
         new DiskUnderDcfs(disk, Path(disk, absl::StrCat(name, "_native")),
@@ -1310,7 +1301,7 @@ class DiskUnderDcfs {
   ~DiskUnderDcfs() {
     if (dcfs_ != nullptr) EXPECT_THAT(dcfs_->Unmount(), IsOk());
     dcfs_.reset();
-    EXPECT_THAT(backing::BackingUmount2(disk_, 0), IsOk());
+    EXPECT_THAT(BackingUmount2(disk_, 0), IsOk());
     RemoveCacheDb(cache_db_);
   }
   DiskUnderDcfs(const DiskUnderDcfs &) = delete;
@@ -1397,7 +1388,7 @@ TEST(CallerCapabilitiesTest, APassthroughWriteUsesRootsReserve) {
 absl::Status FallocateBlock(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(path, O_CREAT | O_WRONLY, kOwnerWrites));
-  return backing::BackingFallocate(fd, 0, 0, kBlock);
+  return BackingFallocate(fd, 0, 0, kBlock);
 }
 
 // The backing calls dcfs makes as the caller (backing.cc's AsCaller) decide
@@ -1453,8 +1444,7 @@ std::string Flags(std::string_view path) {
   absl::StatusOr<FileDescriptor> fd = syscalls::open(path, O_RDONLY);
   if (!fd.ok()) return Outcome(fd.status());
   int flags = 0;
-  if (absl::Status got =
-          backing::BackingIoctl(*fd, FS_IOC_GETFLAGS, &flags).status();
+  if (absl::Status got = BackingIoctl(*fd, FS_IOC_GETFLAGS, &flags).status();
       !got.ok()) {
     return Outcome(got);
   }
@@ -1493,10 +1483,9 @@ absl::StatusOr<std::string> CtimeAround(
 absl::StatusOr<std::string> AddFlag(std::string_view base, int flag) {
   return CtimeAround(base, [flag](const FileDescriptor &fd) -> absl::Status {
     int flags = 0;
-    RETURN_IF_ERROR(
-        backing::BackingIoctl(fd, FS_IOC_GETFLAGS, &flags).status());
+    RETURN_IF_ERROR(BackingIoctl(fd, FS_IOC_GETFLAGS, &flags).status());
     flags |= flag;
-    return backing::BackingIoctl(fd, FS_IOC_SETFLAGS, &flags).status();
+    return BackingIoctl(fd, FS_IOC_SETFLAGS, &flags).status();
   });
 }
 
@@ -1505,9 +1494,8 @@ absl::StatusOr<std::string> AddFlag(std::string_view base, int flag) {
 absl::StatusOr<std::string> SetSameFsxattr(std::string_view base) {
   return CtimeAround(base, [](const FileDescriptor &fd) -> absl::Status {
     fsxattr attr{};
-    RETURN_IF_ERROR(
-        backing::BackingIoctl(fd, FS_IOC_FSGETXATTR, &attr).status());
-    return backing::BackingIoctl(fd, FS_IOC_FSSETXATTR, &attr).status();
+    RETURN_IF_ERROR(BackingIoctl(fd, FS_IOC_FSGETXATTR, &attr).status());
+    return BackingIoctl(fd, FS_IOC_FSSETXATTR, &attr).status();
   });
 }
 
@@ -1625,7 +1613,7 @@ std::string NamesListedBy(std::span<const int> caps, std::string_view path) {
   absl::StatusOr<std::string> got =
       InChildHolding(Alice(), caps, [&]() -> absl::StatusOr<std::string> {
         return XattrNames([&](std::span<char> list) {
-          return backing::BackingListxattr(path, list.data(), list.size());
+          return BackingListxattr(path, list.data(), list.size());
         });
       });
   return got.ok() ? *got : Outcome(got.status());
@@ -1643,7 +1631,7 @@ std::string NamesOfRemovedListedBy(std::string_view path) {
   absl::StatusOr<std::string> got =
       InChildHolding(Alice(), {}, [&]() -> absl::StatusOr<std::string> {
         return XattrNames([&](std::span<char> list) {
-          return backing::BackingFlistxattr(*fd, list.data(), list.size());
+          return BackingFlistxattr(*fd, list.data(), list.size());
         });
       });
   return got.ok() ? *got : Outcome(got.status());
@@ -1653,7 +1641,7 @@ std::string NamesOfRemovedListedBy(std::string_view path) {
 absl::Status MakeFileWithTrustedXattr(std::string_view path) {
   RETURN_IF_ERROR(MakeFile(path, 0, 0, kOwnerWrites));
   RETURN_IF_ERROR(SetUserXattr(path));
-  return backing::BackingSetxattr(path, "trusted.k", kXattrValue, 0);
+  return BackingSetxattr(path, "trusted.k", kXattrValue, 0);
 }
 
 // The names alice lists on a MakeFileWithTrustedXattr file made in `dir`
@@ -1852,11 +1840,11 @@ std::string AsRootWithoutBothWays(
 // (fs/ext4/ioctl.c:__ext4_ioctl and ext4_ioctl_setlabel (Linux v7.3-rc7)),
 // and the kernel makes none for a FUSE ioctl (fs/fuse/ioctl.c:fuse_do_ioctl),
 // so dcfs makes them with the capabilities /proc shows for the caller, root
-// included (backing::FilesystemIoctlFd): a root that dropped CAP_SYS_ADMIN is
+// included (FilesystemIoctlFd): a root that dropped CAP_SYS_ADMIN is
 // refused through dcfs as natively, and the label stays.
 std::string LabelOfFile(std::string_view path) {
   absl::StatusOr<FileDescriptor> fd =
-      backing::BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_CLOEXEC);
+      BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_CLOEXEC);
   if (!fd.ok()) return Outcome(fd.status());
   absl::StatusOr<std::string> buffer = GetFsLabelBuffer(*fd, '\0');
   if (!buffer.ok()) return Outcome(buffer.status());
@@ -1869,9 +1857,9 @@ TEST(CallerCapabilitiesTest, ARootWithoutCapSysAdminIsRefusedATrimAsNatively) {
           "trim_without_sys_admin", CAP_SYS_ADMIN,
           {.uid = 0, .gid = 0, .mode = kOwnerWrites},
           [](std::string_view base) -> absl::StatusOr<std::string> {
-            ASSIGN_OR_RETURN(FileDescriptor fd,
-                             backing::BackingOpenat(DirFd::Cwd(), base,
-                                                    O_RDONLY | O_CLOEXEC));
+            ASSIGN_OR_RETURN(
+                FileDescriptor fd,
+                BackingOpenat(DirFd::Cwd(), base, O_RDONLY | O_CLOEXEC));
             RETURN_IF_ERROR(Fitrim(fd, kWholeRange).status());
             return "trimmed";
           },
@@ -1889,9 +1877,9 @@ TEST(CallerCapabilitiesTest,
           "label_without_sys_admin", CAP_SYS_ADMIN,
           {.uid = 0, .gid = 0, .mode = kOwnerWrites},
           [](std::string_view base) -> absl::StatusOr<std::string> {
-            ASSIGN_OR_RETURN(FileDescriptor fd,
-                             backing::BackingOpenat(DirFd::Cwd(), base,
-                                                    O_RDONLY | O_CLOEXEC));
+            ASSIGN_OR_RETURN(
+                FileDescriptor fd,
+                BackingOpenat(DirFd::Cwd(), base, O_RDONLY | O_CLOEXEC));
             RETURN_IF_ERROR(SetFsLabel(fd, "dropped"));
             return "set";
           },
@@ -2006,7 +1994,7 @@ absl::Status SetMinimalAcl(std::string_view path) {
       .entries = {{.e_tag = ACL_USER_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
                   {.e_tag = ACL_GROUP_OBJ, .e_perm = kReadWrite, .e_id = kNoId},
                   {.e_tag = ACL_OTHER, .e_perm = kReadWrite, .e_id = kNoId}}};
-  return backing::BackingSetxattr(
+  return BackingSetxattr(
       path, "system.posix_acl_access",
       std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&acl),
                                sizeof(acl)),
@@ -2110,7 +2098,7 @@ TEST(CallerCapabilitiesTest,
                     }),
       IsOkAndHolds(absl::StrCat(HoldsAllBut(CAP_FSETID), "ok ok ")));
   for (size_t i = 0; i < held.size(); ++i) {
-    ASSERT_OK_AND_ASSIGN(struct stat st, backing::BackingFstat(held[i]));
+    ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(held[i]));
     EXPECT_EQ(st.st_mode & kModeBits, 0666u) << (i == 0 ? "native" : "mount");
   }
 }
@@ -2149,7 +2137,7 @@ TEST(CallerCapabilitiesTest,
       absl::StatusOr<std::string> got =
           AsRootWithout(CAP_SYS_ADMIN, [&]() -> absl::StatusOr<std::string> {
             return XattrNames([&](std::span<char> list) {
-              return backing::BackingListxattr(path, list.data(), list.size());
+              return BackingListxattr(path, list.data(), list.size());
             });
           });
       return got.ok() ? *got : Outcome(got.status());
@@ -2194,14 +2182,14 @@ std::string AliceLinksIn(std::string_view dir) {
 // ReopenFd) stays, and every other process's /proc/<pid> is gone. Built at
 // `staging`, an empty directory, and moved over /proc whole.
 absl::Status CoverProcButFor(pid_t pid, std::string_view staging) {
-  RETURN_IF_ERROR(backing::BackingMount("tmpfs", staging, "tmpfs", 0, nullptr));
+  RETURN_IF_ERROR(BackingMount("tmpfs", staging, "tmpfs", 0, nullptr));
   std::string own = Path(staging, absl::StrCat(pid));
   RETURN_IF_ERROR(Mkdir(own));
-  RETURN_IF_ERROR(backing::BackingMount(absl::StrCat("/proc/", pid).c_str(),
-                                        own, nullptr, MS_BIND, nullptr));
+  RETURN_IF_ERROR(BackingMount(absl::StrCat("/proc/", pid).c_str(), own,
+                               nullptr, MS_BIND, nullptr));
   RETURN_IF_ERROR(syscalls::symlink(absl::StrCat(pid), Path(staging, "self")));
-  return backing::BackingMount(std::string(staging).c_str(), "/proc", nullptr,
-                               MS_MOVE, nullptr);
+  return BackingMount(std::string(staging).c_str(), "/proc", nullptr, MS_MOVE,
+                      nullptr);
 }
 
 // What `run` returns, run in a child with a mount namespace of its own, in
@@ -2227,14 +2215,14 @@ absl::StatusOr<std::string> WithProcCovered(
   return InChild([&]() -> absl::StatusOr<std::string> {
     RETURN_IF_ERROR(syscalls::unshare(CLONE_NEWNS));
     // The cover, and the dcfs mount, stay in this namespace.
-    RETURN_IF_ERROR(backing::BackingMount(nullptr, "/", nullptr,
-                                          MS_REC | MS_PRIVATE, nullptr));
+    RETURN_IF_ERROR(
+        BackingMount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr));
     ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount, DcfsMount::Start(spec));
     ASSIGN_OR_RETURN(pid_t daemon, mount->Running());
     ASSIGN_OR_RETURN(std::string outcomes, run(spec, [&] {
                        return CoverProcButFor(daemon, staging);
                      }));
-    RETURN_IF_ERROR(backing::BackingUmount2("/proc", MNT_DETACH));
+    RETURN_IF_ERROR(BackingUmount2("/proc", MNT_DETACH));
     RETURN_IF_ERROR(mount->Unmount());
     return outcomes;
   });
@@ -2252,8 +2240,8 @@ TEST(CallerCapabilitiesTest, ACallersGroupsAreReadThroughTheProcOfStartup) {
             for (std::string_view name : {"native", "shared"}) {
               std::string dir = Path(spec.source, name);
               RETURN_IF_ERROR(Mkdir(dir));
-              RETURN_IF_ERROR(backing::BackingFchownat(DirFd::Cwd(), dir, 0,
-                                                       kSharedGroup, 0));
+              RETURN_IF_ERROR(
+                  BackingFchownat(DirFd::Cwd(), dir, 0, kSharedGroup, 0));
               RETURN_IF_ERROR(syscalls::chmod(dir, 0770));
             }
             return absl::OkStatus();
@@ -2329,9 +2317,8 @@ TEST(CallerCapabilitiesTest, ANamespacesIdMapsAreReadThroughTheProcOfStartup) {
                     "0 0 1\n2000 2000 1\n",
                     [&]() -> absl::StatusOr<std::string> {
                       return absl::StrCat(
-                          Outcome(backing::BackingTruncate(native, kShorter)),
-                          " ",
-                          Outcome(backing::BackingTruncate(mounted, kShorter)));
+                          Outcome(BackingTruncate(native, kShorter)), " ",
+                          Outcome(BackingTruncate(mounted, kShorter)));
                     },
                     cover));
             return absl::StrCat(truncated, "; native ", Owner(native),
@@ -2346,7 +2333,7 @@ TEST(CallerCapabilitiesTest, ANamespacesIdMapsAreReadThroughTheProcOfStartup) {
 // a dcfs whose /proc was covered after it started. FITRIM's one check is the
 // caller's CAP_SYS_ADMIN (fs/ext4/ioctl.c:__ext4_ioctl (Linux v7.3-rc7)),
 // so dcfs makes it with the capabilities /proc shows for the caller, root's
-// included (backing::FilesystemIoctlFd), read through the /proc of startup.
+// included (FilesystemIoctlFd), read through the /proc of startup.
 // Unread, root would be refused with EPERM.
 TEST(CallerCapabilitiesTest, ARootsTrimIsVouchedThroughTheProcOfStartup) {
   EXPECT_THAT(
@@ -2365,8 +2352,8 @@ TEST(CallerCapabilitiesTest, ARootsTrimIsVouchedThroughTheProcOfStartup) {
             return NativeAndThroughDcfs(
                 Path(spec.source, "native"), Path(spec.mountpoint, "mounted"),
                 [](std::string_view path) {
-                  absl::StatusOr<FileDescriptor> fd = backing::BackingOpenat(
-                      DirFd::Cwd(), path, O_RDONLY | O_CLOEXEC);
+                  absl::StatusOr<FileDescriptor> fd =
+                      BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_CLOEXEC);
                   if (!fd.ok()) return Outcome(fd.status());
                   return Outcome(Fitrim(*fd, kWholeRange).status());
                 });

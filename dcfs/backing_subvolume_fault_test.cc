@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// backing::FindSubvolume and SubvolumeParent (the decode of a subvolume's
+// FindSubvolume and SubvolumeParent (the decode of a subvolume's
 // nodeid, the plan's slice S5b) when one of their calls fails: each is
 // wrapped by its mangled name (--wrap in dcfs/BUILD.bazel, as
 // clone_source_test does) and failed on demand with EIO, which comes back
@@ -69,20 +69,20 @@ namespace dcfs {
 // they must be external
 absl::StatusOr<struct statx>
 RealStatx(DirFd, std::string_view, int, unsigned int) asm(
-    "__real__ZN4dcfs7backing12BackingStatxENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS2_11char_traitsIcEEEEij");
+    "__real__ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEEij");
 absl::StatusOr<struct statx>
 WrapStatx(DirFd dirfd, std::string_view path, int flags, unsigned int mask) asm(
-    "__wrap__ZN4dcfs7backing12BackingStatxENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS2_11char_traitsIcEEEEij");
+    "__wrap__ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEEij");
 absl::StatusOr<struct statx> WrapStatx(DirFd dirfd, std::string_view path,
                                        int flags, unsigned int mask) {
   if (FailsNow("statx")) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs7backing12BackingStatxENS_5DirFdENSt3__117basic_string_vie"
-            "wIcNS2_11char_traitsIcEEEEij"){WrapperScope::kScenario, ""};
+            "_ZN4dcfs12BackingStatxENS_5DirFdENSt3__117basic_string_vie"
+            "wIcNS1_11char_traitsIcEEEEij"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected("statx");
   }
@@ -149,12 +149,12 @@ absl::StatusOr<SubvolumeInfo> WrapGetSubvolumeInfo(const FileDescriptor &fd) {
 
 absl::StatusOr<FileDescriptor>
 RealOpenByHandleAt(const FileDescriptor &, const file_handle &, int) asm(
-    "__real__ZN4dcfs7backing21BackingOpenByHandleAtERKNS_"
+    "__real__ZN4dcfs21BackingOpenByHandleAtERKNS_"
     "14FileDescriptorERK11file_"
     "handlei");
 absl::StatusOr<FileDescriptor>
 WrapOpenByHandleAt(const FileDescriptor &mount, const file_handle &handle, int flags) asm(
-    "__wrap__ZN4dcfs7backing21BackingOpenByHandleAtERKNS_"
+    "__wrap__ZN4dcfs21BackingOpenByHandleAtERKNS_"
     "14FileDescriptorERK11file_"
     "handlei");
 absl::StatusOr<FileDescriptor> WrapOpenByHandleAt(const FileDescriptor &mount,
@@ -164,7 +164,7 @@ absl::StatusOr<FileDescriptor> WrapOpenByHandleAt(const FileDescriptor &mount,
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs7backing21BackingOpenByHandleAtERKNS_14FileDescriptorERK1"
+            "_ZN4dcfs21BackingOpenByHandleAtERKNS_14FileDescriptorERK1"
             "1file_handlei"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected("open_by_handle_at");
@@ -174,20 +174,20 @@ absl::StatusOr<FileDescriptor> WrapOpenByHandleAt(const FileDescriptor &mount,
 
 absl::StatusOr<FileDescriptor>
 RealOpenat(DirFd, std::string_view, int, mode_t) asm(
-    "__real__ZN4dcfs7backing13BackingOpenatENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS2_11char_traitsIcEEEEij");
+    "__real__ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEEij");
 absl::StatusOr<FileDescriptor>
 WrapOpenat(DirFd dirfd, std::string_view path, int flags, mode_t mode) asm(
-    "__wrap__ZN4dcfs7backing13BackingOpenatENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS2_11char_traitsIcEEEEij");
+    "__wrap__ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEEij");
 absl::StatusOr<FileDescriptor> WrapOpenat(DirFd dirfd, std::string_view path,
                                           int flags, mode_t mode) {
   if (FailsNow("openat")) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs7backing13BackingOpenatENS_5DirFdENSt3__117basic_string_vi"
-            "ewIcNS2_11char_traitsIcEEEEij"){WrapperScope::kScenario, ""};
+            "_ZN4dcfs13BackingOpenatENS_5DirFdENSt3__117basic_string_vi"
+            "ewIcNS1_11char_traitsIcEEEEij"){WrapperScope::kScenario, ""};
     calls.Fired();
     return Injected("openat");
   }
@@ -214,7 +214,6 @@ absl::StatusOr<FileHandle> WrapFromFd(const FileDescriptor &fd,
 }
 // NOLINTEND(misc-use-internal-linkage)
 
-namespace backing {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -325,5 +324,4 @@ TEST_F(SubvolumeFaultTest, TheHoldersHandleFailureIsReturned) {
 }
 
 }  // namespace
-}  // namespace backing
 }  // namespace dcfs

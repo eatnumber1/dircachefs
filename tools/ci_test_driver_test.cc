@@ -238,14 +238,14 @@ TEST(SystemHostTest, ADirectoryUnderAFileIsAnError) {
 TEST(SystemHostTest, AFileThatCannotBeWrittenIsRemoved) {
   ASSERT_OK_AND_ASSIGN(std::string root, syscalls::mkdtemp("/tmp/host.XXXXXX"));
   // One page of tmpfs, and the contents are larger.
-  ASSERT_THAT(backing::BackingMount("tmpfs", root, "tmpfs", 0, "size=4k"),
+  ASSERT_THAT(BackingMount("tmpfs", root, "tmpfs", 0, "size=4k"),
               ::absl_testing::IsOk());
   CiSystemHost host("/bin", root);
   EXPECT_THAT(host.WriteTemporaryFile(std::string(kTooLarge, 'x')),
               ::absl_testing::StatusIs(absl::StatusCode::kResourceExhausted));
   EXPECT_THAT(ListDirectory(root),
               ::absl_testing::IsOkAndHolds(::testing::IsEmpty()));
-  EXPECT_THAT(backing::BackingUmount2(root, 0), ::absl_testing::IsOk());
+  EXPECT_THAT(BackingUmount2(root, 0), ::absl_testing::IsOk());
   RemoveAll(root);
 }
 

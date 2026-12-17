@@ -44,7 +44,7 @@
 //
 //  At a listing's or a resolve's insert of a row (ChildRowRecorded, inside
 //  its transaction, which the queries see):
-//   dirty-set  (step 23.11, backing::RecordChild's fill rule) a row a fill
+//   dirty-set  (step 23.11, RecordChild's fill rule) a row a fill
 //       inserts under a directory with a mutation's mark has a mutation's
 //       mark of its own: born dirty.
 //
@@ -58,7 +58,7 @@
 //  names every dirty row that goes (SeeEveryDirtyDelete):
 //   no-transaction-at-request-end  as above, once the request is over.
 //   tri-state  an inode's attributes recorded as current have every column
-//       and a link count above 0 (backing::WriteAttrs keeps nlink 0
+//       and a link count above 0 (WriteAttrs keeps nlink 0
 //       unknown); a refused dentry has its subvolume row, and a subvolume
 //       row's dentry is refused or unknown (the row outlives its refusal
 //       while the name is unknown; recording it present or absent deletes
@@ -95,7 +95,7 @@
 //  in the run (readdir_boundary_test's 6000 created files made its warm
 //  listing quadratic at 16384).
 //
-//  At backing::Startup's end, after its probe of the recovered rows
+//  At Startup's end, after its probe of the recovered rows
 //  (RunStarted), and after DESTROY (Destroyed): all of the above over the
 //  whole database and every DirCacheFS entry. StartRun's end
 //  (RunStarting) checks nothing: the rows it recovered are probed after

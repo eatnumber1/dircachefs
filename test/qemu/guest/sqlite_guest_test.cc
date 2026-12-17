@@ -158,8 +158,8 @@ absl::Status PrepareGuest() {
         "rootfs");
   }
   RETURN_IF_ERROR(Mkdir(kRoot));
-  RETURN_IF_ERROR(backing::BackingMount(device->c_str(), kRoot, "ext4",
-                                        MS_RDONLY, nullptr));
+  RETURN_IF_ERROR(
+      BackingMount(device->c_str(), kRoot, "ext4", MS_RDONLY, nullptr));
   return Mkdir(NativeDir());
 }
 

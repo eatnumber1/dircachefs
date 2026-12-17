@@ -185,7 +185,7 @@ DetPresent == {x \in Determined : ObservedPresent(x, FirstObs(x))}
 \* clean row under a marked parent is formal/known_bugs/
 \* borndirty_fill_unmarked, and a dirty one under a clean parent is a
 \* mark the model does not make. A row ParentOf inserts is always dirty
-\* (backing::ParentOf: its rule cannot see the grandparent's mark).
+\* (ParentOf: its rule cannot see the grandparent's mark).
 Origin == IF Has(Header, "origin") THEN Header.origin ELSE "existing"
 OriginOK ==
     CASE Origin = "mkdir" ->
@@ -244,7 +244,7 @@ TraceInit ==
     /\ okey = [o \in {InitObj(x) : x \in {y \in Names : IsKey(ObsVal(HDB, y))}}
                  |-> ObsVal(HDB, CHOOSE x \in Names : InitObj(x) = o)]
     \* A daemon's recorder begins the traces when StartRun has committed,
-    \* before backing::Startup's probe ends (ProbesDone): "probe" then.
+    \* before Startup's probe ends (ProbesDone): "probe" then.
     /\ mode \in {"up", "probe"}
     \* A row that appears while a sync point is past its snapshot (a mkdir
     \* during its syncfs; the begin line's "sync_p", step 23.11): that sync
@@ -692,7 +692,7 @@ T_Recover ==
            (rd.dent[x] \in DOMAIN okey /\ okey[rd.dent[x]] \in DirtyKeys(E))
     /\ Matches(E, {})
 T_StartRun == Ev("start_run") /\ StartRun /\ Matches(E, {})
-\* backing::Startup's probe ended (the recovered rows stay dirty).
+\* Startup's probe ended (the recovered rows stay dirty).
 T_ProbesDone == Ev("recovery_done") /\ ProbesDone /\ Matches(E, {})
 
 \* One step per event (each action checks there is a next event, and moves

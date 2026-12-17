@@ -4,7 +4,7 @@
 # backing file (fd + passthrough registration) when the attribute refresh
 # it does on the last writable close fails.
 #
-# Before 2a4f672, Release() propagated a failed backing::RefreshAttrsFromFd
+# Before 2a4f672, Release() propagated a failed RefreshAttrsFromFd
 # via ABSL_RETURN_IF_ERROR *before* decrementing BackingFile::refs -- so on
 # a refresh failure, refs never reached 0, and the fd/passthrough
 # registration for that inode were never torn down: a real, permanent

@@ -56,7 +56,7 @@ creates included since step 23.11 (their new rows are born durably dirty:
 
 ### Phase 2
 
-The backing syscall, through `backing::`. Syscalls whose outcome depends on
+The backing syscall, through `backing.h`. Syscalls whose outcome depends on
 who makes them run with the caller's filesystem credentials (see
 [Caller credentials](#caller-credentials)). A failure is replied as is,
 after re-resolving the names phase 1 made unknown (one probe each).
@@ -74,7 +74,7 @@ mutation still `Owns()` the object, each under its own guard, meaning no
 other mutation of it began since this one's phase 1 and none is in flight
 (see [Concurrency](#concurrency-today-and-with-coroutines)); otherwise the
 record stays `unknown`. Each record is a step that fails alone
-(`backing::Phase3Step`): it is undone and logged, and the rest is
+(`Phase3Step`): it is undone and logged, and the rest is
 recorded. A failure SQLite answers by rolling the whole transaction back
 (a full disk, an I/O error) records nothing, as a crash right after the
 syscall would. The mutation ends after the commit, and memory that mirrors
@@ -115,7 +115,7 @@ done, with the row's last attributes and a zero attribute timeout
 real filesystem works as much as possible (files are created dirty until
 fsync or dirty_writeback)"; checked in the model first). A create's phase
 3 inserts the new row and its dirty mark in one transaction at normal
-durability (`backing::RecordNewChild`), so every state a crash may leave
+durability (`RecordNewChild`), so every state a crash may leave
 holds the row with its mark, or no row, and with no row the cache claims
 nothing about the object (its name is covered by the parent's mark,
 durable since phase 1). Such a row therefore counts as durably dirty
@@ -231,7 +231,7 @@ nodeids), and an NFS handle to it fails with `ESTALE` as it should: the
 **Changing a removed object** (step 23.2) works as on the backing
 filesystem: `SETATTR` (truncate, chmod, chown, utimes), `SETXATTR`,
 `REMOVEXATTR` and `FSYNCDIR` are applied through the record's descriptor
-(`backing::SetAttrFd`, `SetXattrFd`, `RemoveXattrFd`, `FsyncDirFd`: the
+(`SetAttrFd`, `SetXattrFd`, `RemoveXattrFd`, `FsyncDirFd`: the
 same calls and credential rules as for an object with a row, reaching it
 through `/proc/self/fd` instead of a handle), and `OPEN` (an open of
 `/proc/<pid>/fd/<n>` of an `O_PATH` descriptor on an unlinked file)
@@ -257,7 +257,7 @@ a removed record (`RetireRemoved`), and the kernel's inode is still
 attributes unknown, the parent dirty: the object has no row a link could be
 recorded against). After a failure, the name is resolved again; after a
 success, phase 3 records it as `RecordNewChild` records a created object
-(`backing::RecordRelinked`): the object's row comes back under the record's
+(`RecordRelinked`): the object's row comes back under the record's
 nodeid and FUSE generation (`ReinstateInode`), the name links to it
 if the mutation still owns the parent, and the row is dirty, in one
 transaction, with no interruption point after the syscall; the record goes.

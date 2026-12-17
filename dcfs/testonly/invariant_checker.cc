@@ -457,7 +457,7 @@ void InvariantChecker::Fail(const absl::Status &violation) {
         // A newline first: the console may be part way through a line.
         absl::StrCat("\nDCFS-INVARIANT-VIOLATION ", what, "\n");
     // Best effort: the abort below says it all again on stderr.
-    (void)backing::BackingWrite(*console_fd_, line.data(), line.size());
+    (void)BackingWrite(*console_fd_, line.data(), line.size());
   }
   if (recording_) {
     violations_.push_back(what);

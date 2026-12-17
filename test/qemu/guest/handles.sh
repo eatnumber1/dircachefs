@@ -234,7 +234,7 @@ fi
 # The recycled *inode row* (c.txt's own row, by its own handle) is a
 # different story: opening a stale handle always requires the kernel to
 # issue a fresh FUSE OPEN to the daemon, which reopens the object through
-# the row's own backing file handle (backing::OpenNode ->
+# the row's own backing file handle (OpenNode ->
 # VerifyBackingIdentity) regardless of directory listings or attribute
 # caching -- so the ESTALE check below does not depend on the repopulate
 # actually happening, and is expected to hold either way.

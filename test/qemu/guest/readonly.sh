@@ -13,7 +13,7 @@
 # Also mounts vdc, the second filesystem, below SOURCE after dcfs started:
 # dcfs reads SOURCE through a clone of its mount without the mounts below
 # it, so the directory vdc covers is served as itself (covered-*;
-# backing::CloneSource). vdc mounted before the start is deployment_test's.
+# CloneSource). vdc mounted before the start is deployment_test's.
 #
 # Uses only busybox applets/options (verified against the exact busybox
 # baked into the initramfs: `busybox --list`, `busybox <applet> --help`) --

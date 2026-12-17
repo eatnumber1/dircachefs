@@ -888,7 +888,7 @@ absl::StatusOr<MatchingRows> FindMatchingRows(
   MatchingRows rows;
   RETURN_IF_ERROR(find->ForEachRow([&](Statement &row) {
     InodeId id = row.Column<int64_t>(0);
-    // A generation of 0 is "unknown" (backing::ReadGeneration could not
+    // A generation of 0 is "unknown" (ReadGeneration could not
     // read it), not a value, on either side: as VerifyBackingIdentity,
     // it does not tell objects apart by itself -- the handle below does.
     const uint64_t stored_gen = row.Column<uint64_t>(2);
@@ -2077,7 +2077,7 @@ absl::StatusOr<int64_t> RecoverDirty(Context &ctx) {
     RETURN_IF_ERROR(Execute(ctx, kSqlRecoverResetSymlinks).status());
     // The dirty set itself stays until a sync point's syncfs and ClearDirty
     // (step 12.6b): the crashed run's backing changes may not be durable
-    // yet, and the start's probe (backing::Startup) reads the same rows.
+    // yet, and the start's probe (Startup) reads the same rows.
     return absl::OkStatus();
   }));
   ctx.dirty.durable.clear();

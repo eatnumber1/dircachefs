@@ -6853,7 +6853,7 @@ qemu_cc_test(
 )
 
 # dcfs started chrooted at a directory that is no mount's root serves its
-# SOURCE (backing::CloneSource makes its clone from the real root).
+# SOURCE (CloneSource makes its clone from the real root).
 qemu_cc_test(
     name = "chrooted_daemon_test",
     size = "small",

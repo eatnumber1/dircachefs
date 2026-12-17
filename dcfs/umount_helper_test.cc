@@ -54,7 +54,7 @@
 
 namespace {
 
-// The errno the `g_renameat2_fail_at`th next backing::BackingRenameat2 fails
+// The errno the `g_renameat2_fail_at`th next BackingRenameat2 fails
 // with (0: none).
 int g_renameat2_error = 0;
 int g_renameat2_fail_at = 0;
@@ -65,8 +65,8 @@ bool FailsNow(int &fail_at) {
   return --fail_at == 0;
 }
 
-// The errno the next flock(2), the next backing::BackingFstatat and the next
-// backing::BackingFstat fail with (0: none); each is cleared as it is used. The
+// The errno the next flock(2), the next BackingFstatat and the next
+// BackingFstat fail with (0: none); each is cleared as it is used. The
 // flock fails at the `g_flock_fail_at`th from now if that is set.
 int g_flock_error = 0;
 int g_flock_fail_at = 0;
@@ -82,58 +82,58 @@ void (*g_before_blocking_flock)() = nullptr;
 
 namespace dcfs {
 
-// backing::BackingFstatat, by its mangled name (as dcfs/testonly/hold_hooks.cc
-// wraps backing::BackingRenameat2): the wrapped one, and the wrapper.
+// BackingFstatat, by its mangled name (as dcfs/testonly/hold_hooks.cc
+// wraps BackingRenameat2): the wrapped one, and the wrapper.
 absl::StatusOr<struct stat>
 RealFstatat(DirFd dirfd, std::string_view pathname, int flags) asm(
-    "__real__ZN4dcfs7backing14BackingFstatatENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS2_11char_traitsIcEEEEi");
+    "__real__ZN4dcfs14BackingFstatatENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEEi");
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
 absl::StatusOr<struct stat>
 WrapFstatat(DirFd dirfd, std::string_view pathname, int flags) asm(
-    "__wrap__ZN4dcfs7backing14BackingFstatatENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS2_11char_traitsIcEEEEi");
+    "__wrap__ZN4dcfs14BackingFstatatENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEEi");
 absl::StatusOr<struct stat> WrapFstatat(DirFd dirfd, std::string_view pathname,
                                         int flags) {
   if (int error = std::exchange(g_fstatat_error, 0); error != 0) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs7backing14BackingFstatatENS_5DirFdENSt3__117basic_string_"
-            "viewIcNS2_11char_traitsIcEEEEi"){WrapperScope::kScenario, ""};
+            "_ZN4dcfs14BackingFstatatENS_5DirFdENSt3__117basic_string_"
+            "viewIcNS1_11char_traitsIcEEEEi"){WrapperScope::kScenario, ""};
     calls.Fired();
     return ErrnoToStatus(error, "fstatat (failed by the test)");
   }
   return RealFstatat(dirfd, pathname, flags);
 }
 
-// backing::BackingFstat, likewise.
+// BackingFstat, likewise.
 absl::StatusOr<struct stat> RealFstat(const FileDescriptor &fd) asm(
-    "__real__ZN4dcfs7backing12BackingFstatERKNS_14FileDescriptorE");
+    "__real__ZN4dcfs12BackingFstatERKNS_14FileDescriptorE");
 absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) asm(
-    "__wrap__ZN4dcfs7backing12BackingFstatERKNS_14FileDescriptorE");
+    "__wrap__ZN4dcfs12BackingFstatERKNS_14FileDescriptorE");
 absl::StatusOr<struct stat> WrapFstat(const FileDescriptor &fd) {
   if (int error = std::exchange(g_fstat_error, 0); error != 0) {
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs7backing12BackingFstatERKNS_14FileDescriptorE"){
+            "_ZN4dcfs12BackingFstatERKNS_14FileDescriptorE"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     return ErrnoToStatus(error, "fstat (failed by the test)");
   }
   return RealFstat(fd);
 }
-// backing::BackingRenameat2, likewise: fails on demand.
+// BackingRenameat2, likewise: fails on demand.
 absl::Status
 RealRenameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd, std::string_view newpath, unsigned int flags) asm(
-    "__real__ZN4dcfs7backing16BackingRenameat2ENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS2_11char_traitsIcEEEES1_S6_j");
+    "__real__ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEES0_S5_j");
 absl::Status
 WrapRenameat2(DirFd olddirfd, std::string_view oldpath, DirFd newdirfd, std::string_view newpath, unsigned int flags) asm(
-    "__wrap__ZN4dcfs7backing16BackingRenameat2ENS_5DirFdENSt3__117basic_string_"
-    "viewIcNS2_11char_traitsIcEEEES1_S6_j");
+    "__wrap__ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_string_"
+    "viewIcNS1_11char_traitsIcEEEES0_S5_j");
 absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,
                            DirFd newdirfd, std::string_view newpath,
                            unsigned int flags) {
@@ -141,8 +141,8 @@ absl::Status WrapRenameat2(DirFd olddirfd, std::string_view oldpath,
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs7backing16BackingRenameat2ENS_5DirFdENSt3__117basic_"
-            "string_viewIcNS2_11char_traitsIcEEEES1_S6_j"){
+            "_ZN4dcfs16BackingRenameat2ENS_5DirFdENSt3__117basic_"
+            "string_viewIcNS1_11char_traitsIcEEEES0_S5_j"){
             WrapperScope::kScenario, ""};
     calls.Fired();
     return ErrnoToStatus(std::exchange(g_renameat2_error, 0),
@@ -237,20 +237,19 @@ TEST(CanonicalMountpointTest, ResolvesWhatIsThere) {
 absl::StatusOr<std::string> MakeFile(const std::string &name) {
   std::string path = LockDir(name);
   RETURN_IF_ERROR(
-      backing::BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_CREAT, 0600)
-          .status());
+      BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_CREAT, 0600).status());
   return path;
 }
 
 // The inode of the file at `path`.
 absl::StatusOr<ino_t> InodeAt(const std::string &path) {
-  ASSIGN_OR_RETURN(struct stat st, backing::BackingFstatat(DirFd::Cwd(), path));
+  ASSIGN_OR_RETURN(struct stat st, BackingFstatat(DirFd::Cwd(), path));
   return st.st_ino;
 }
 
 // procfs's root, as the daemon holds it from startup.
 absl::StatusOr<FileDescriptor> Proc() {
-  return backing::BackingOpenat(DirFd::Cwd(), "/proc", O_PATH | O_DIRECTORY);
+  return BackingOpenat(DirFd::Cwd(), "/proc", O_PATH | O_DIRECTORY);
 }
 
 // The daemon's files for the mount `mountinfo` names at /m, in the lock
@@ -280,7 +279,7 @@ std::vector<std::string> PendingIn(const std::string &dir) {
 // descriptor of its own is refused.
 absl::StatusOr<bool> LockedAt(const std::string &path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
+                   BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
   absl::Status locked = syscalls::flock(fd, LOCK_EX | LOCK_NB);
   if (locked.ok()) return false;
   if (StatusToErrno(locked) == EWOULDBLOCK) return true;
@@ -295,12 +294,11 @@ std::string LockFileIn(const std::string &dir, const DaemonLock &lock) {
 TEST(OpenDaemonLockDirTest, MakesTheDirectoryOnceAndOpensIt) {
   std::string dir = LockDir("open_dir");
   ASSERT_THAT(OpenDaemonLockDir(dir), IsOk());
-  ASSERT_OK_AND_ASSIGN(struct stat st,
-                       backing::BackingFstatat(DirFd::Cwd(), dir));
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), dir));
   EXPECT_EQ(st.st_mode & 07777, 0700);
   // There already: opened, as the next daemon's start does.
   ASSERT_OK_AND_ASSIGN(FileDescriptor again, OpenDaemonLockDir(dir));
-  ASSERT_OK_AND_ASSIGN(struct stat held, backing::BackingFstat(again));
+  ASSERT_OK_AND_ASSIGN(struct stat held, BackingFstat(again));
   EXPECT_EQ(held.st_ino, st.st_ino);
 }
 
@@ -332,9 +330,8 @@ TEST(ReadMountinfoAtTest, AMountTableThatCannotBeReadIsAnError) {
   ASSERT_THAT(syscalls::mkdir(absl::StrCat(fake, "/self"), kDirMode), IsOk());
   ASSERT_THAT(syscalls::mkdir(absl::StrCat(fake, "/self/mountinfo"), kDirMode),
               IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor proc,
-      backing::BackingOpenat(DirFd::Cwd(), fake, O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor proc,
+                       BackingOpenat(DirFd::Cwd(), fake, O_PATH | O_DIRECTORY));
   EXPECT_EQ(StatusToErrno(ReadMountinfoAt(proc).status()), EISDIR);
 }
 
@@ -343,8 +340,7 @@ TEST(DaemonFilesTest, TakesTheLockOfItsDeviceInTheDirectory) {
   absl::StatusOr<DaemonLock> lock = Hold(Info(91), dir);
   ASSERT_THAT(lock, IsOk());
   EXPECT_EQ(lock->lock_name, "./0_91.lock");
-  EXPECT_THAT(backing::BackingFstatat(DirFd::Cwd(), LockFileIn(dir, *lock)),
-              IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), LockFileIn(dir, *lock)), IsOk());
 }
 
 // After its mount the daemon reaches its lock directory by the descriptor its
@@ -359,13 +355,11 @@ TEST(DaemonFilesTest, ReachesTheDirectoryByTheDescriptorHeld) {
                        PrepareDaemonFiles(std::move(lock_dir)));
   ASSERT_OK_AND_ASSIGN(DaemonLock lock,
                        PublishDaemonFiles(std::move(pending), Info(79), "/m"));
-  EXPECT_THAT(
-      backing::BackingFstatat(DirFd::Cwd(), absl::StrCat(moved, "/0_79.lock")),
-      IsOk());
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), absl::StrCat(moved, "/0_79.lock")),
+              IsOk());
   RemoveDaemonFiles(lock);
-  EXPECT_THAT(
-      backing::BackingFstatat(DirFd::Cwd(), absl::StrCat(moved, "/0_79.lock")),
-      StatusIs(absl::StatusCode::kNotFound));
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), absl::StrCat(moved, "/0_79.lock")),
+              StatusIs(absl::StatusCode::kNotFound));
 }
 
 // A lock directory `name` with a lock file a killed daemon of device 0:`minor`
@@ -374,11 +368,10 @@ absl::StatusOr<std::string> WithStaleLockFile(const std::string &name,
                                               int minor) {
   std::string dir = LockDir(name);
   RETURN_IF_ERROR(syscalls::mkdir(dir, 0700));
-  RETURN_IF_ERROR(
-      backing::BackingOpenat(DirFd::Cwd(),
-                             DaemonLockPath(absl::StrCat("0:", minor), dir),
-                             O_RDWR | O_CREAT, 0600)
-          .status());
+  RETURN_IF_ERROR(BackingOpenat(DirFd::Cwd(),
+                                DaemonLockPath(absl::StrCat("0:", minor), dir),
+                                O_RDWR | O_CREAT, 0600)
+                      .status());
   return dir;
 }
 
@@ -403,9 +396,8 @@ TEST(DaemonFilesTest, ALockOrALookThatFailsIsAnError) {
                 StatusIs(testing::_, HasSubstr("(failed by the test)")))
         << name;
     EXPECT_THAT(PendingIn(dir), IsEmpty());
-    EXPECT_THAT(
-        backing::BackingFstatat(DirFd::Cwd(), DaemonLockPath("0:72", dir)),
-        IsOk());
+    EXPECT_THAT(BackingFstatat(DirFd::Cwd(), DaemonLockPath("0:72", dir)),
+                IsOk());
   }
 }
 
@@ -456,8 +448,8 @@ void AnotherDaemonMovesOn() {
   const std::string &dir = *g_held_dir;
   if (g_waits == 1) {
     std::string next = absl::StrCat(dir, "/next.lock");
-    absl::StatusOr<FileDescriptor> fd = backing::BackingOpenat(
-        DirFd::Cwd(), next, O_RDWR | O_CREAT, kLockFileMode);
+    absl::StatusOr<FileDescriptor> fd =
+        BackingOpenat(DirFd::Cwd(), next, O_RDWR | O_CREAT, kLockFileMode);
     if (!fd.ok() || !syscalls::flock(*fd, LOCK_EX | LOCK_NB).ok()) return;
     *g_held_next = *std::move(fd);
     (void)syscalls::rename(next, DaemonLockPath("0:123", dir));
@@ -471,10 +463,9 @@ void AnotherDaemonMovesOn() {
 TEST(DaemonFilesTest, WaitsForEachFileThatIsAtTheNameInTurn) {
   std::string dir = LockDir("in_turn");
   ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor first,
-      backing::BackingOpenat(DirFd::Cwd(), DaemonLockPath("0:123", dir),
-                             O_RDWR | O_CREAT, 0600));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor first,
+                       BackingOpenat(DirFd::Cwd(), DaemonLockPath("0:123", dir),
+                                     O_RDWR | O_CREAT, 0600));
   ASSERT_THAT(syscalls::flock(first, LOCK_EX | LOCK_NB), IsOk());
   FileDescriptor next;
   g_held_first = &first;
@@ -523,10 +514,10 @@ TEST(PrepareDaemonFilesTest, LeavesAnotherProcesssPendingFiles) {
   std::string dir = LockDir("prepare2");
   ASSERT_THAT(syscalls::mkdir(dir, 0700), IsOk());
   pid_t pid = syscalls::getpid();
-  ASSERT_THAT(backing::BackingOpenat(
-                  DirFd::Cwd(), absl::StrCat(dir, "/pending-", pid, ".lock"),
-                  O_RDWR | O_CREAT, 0600),
-              IsOk());
+  ASSERT_THAT(
+      BackingOpenat(DirFd::Cwd(), absl::StrCat(dir, "/pending-", pid, ".lock"),
+                    O_RDWR | O_CREAT, 0600),
+      IsOk());
   ASSERT_THAT(Hold(Info(71), dir), IsOk());
   EXPECT_THAT(LockedAt(DaemonLockPath("0:71", dir)), IsOkAndHolds(true));
   EXPECT_THAT(PendingIn(dir), testing::UnorderedElementsAre(
@@ -541,7 +532,7 @@ TEST(PublishDaemonFilesTest, TheLockFileAppearsAtTheNameAlreadyLocked) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor lock_dir, OpenDaemonLockDir(dir));
   ASSERT_OK_AND_ASSIGN(PendingDaemonFiles pending,
                        PrepareDaemonFiles(std::move(lock_dir)));
-  ASSERT_OK_AND_ASSIGN(struct stat made, backing::BackingFstat(pending.lock));
+  ASSERT_OK_AND_ASSIGN(struct stat made, BackingFstat(pending.lock));
   ASSERT_OK_AND_ASSIGN(DaemonLock lock,
                        PublishDaemonFiles(std::move(pending), Info(70), "/m"));
   EXPECT_THAT(InodeAt(LockFileIn(dir, lock)), IsOkAndHolds(made.st_ino));
@@ -549,7 +540,7 @@ TEST(PublishDaemonFilesTest, TheLockFileAppearsAtTheNameAlreadyLocked) {
   EXPECT_THAT(PendingIn(dir), IsEmpty());
 }
 
-// The lock file's rename that fails after the mount (backing::BackingRenameat2
+// The lock file's rename that fails after the mount (BackingRenameat2
 // failing: ENOMEM) ends the start, and no pending file is left. The file at
 // the device's name stays: it is a killed daemon's, not this one's to
 // remove, and the next start of the device number takes its lock.
@@ -582,7 +573,7 @@ TEST(PublishDaemonFilesTest, NoCodeLetsGoOfTheLockFilesFlock) {
     absl::StatusOr<DaemonLock> lock = Hold(Info(130), dir);
     EXPECT_THAT(lock, IsOk());
     absl::StatusOr<FileDescriptor> opened =
-        backing::BackingOpenat(DirFd::Cwd(), path, O_RDWR);
+        BackingOpenat(DirFd::Cwd(), path, O_RDWR);
     if (lock.ok()) RemoveDaemonFiles(*lock);
     return opened;
   }());
@@ -640,7 +631,7 @@ absl::Status MountFusectl() {
   if (absl::StrContains(mountinfo, absl::StrCat(" ", kFusectl, " "))) {
     return absl::OkStatus();
   }
-  return backing::BackingMount("fusectl", kFusectl, "fusectl", 0, nullptr);
+  return BackingMount("fusectl", kFusectl, "fusectl", 0, nullptr);
 }
 
 // What the helper must not read as "the daemon's mount is gone": fusectl
@@ -654,10 +645,9 @@ TEST(PathStillNamesTest, FusectlThatWentAwayIsNotTheOneHeld) {
                        syscalls::open(kFusectl, O_PATH | O_DIRECTORY));
   ASSERT_THAT(PathStillNames(root, kFusectl), IsOkAndHolds(true));
   // Lazily: the descriptor held keeps the mount busy.
-  ASSERT_THAT(backing::BackingUmount2(kFusectl, MNT_DETACH), IsOk());
+  ASSERT_THAT(BackingUmount2(kFusectl, MNT_DETACH), IsOk());
   EXPECT_THAT(PathStillNames(root, kFusectl), IsOkAndHolds(false));
-  ASSERT_THAT(backing::BackingMount("fusectl", kFusectl, "fusectl", 0, nullptr),
-              IsOk());
+  ASSERT_THAT(BackingMount("fusectl", kFusectl, "fusectl", 0, nullptr), IsOk());
   EXPECT_THAT(PathStillNames(root, kFusectl), IsOkAndHolds(true));
 }
 
@@ -683,7 +673,7 @@ TEST(RemoveDaemonFilesTest, RemovesTheLockFile) {
   ASSERT_THAT(lock, IsOk());
   RemoveDaemonFiles(*lock);
   EXPECT_THAT(ListDirectory(dir), IsOkAndHolds(IsEmpty()));
-  EXPECT_THAT(backing::BackingFstatat(DirFd::Cwd(), LockFileIn(dir, *lock)),
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), LockFileIn(dir, *lock)),
               StatusIs(absl::StatusCode::kNotFound));
 }
 
@@ -700,7 +690,7 @@ TEST(RemoveDaemonFilesTest, ARemovalThatFailsOnlyWarns) {
   // A directory cannot be unlinked: a warning, and the daemon goes on
   // shutting down.
   ASSERT_OK_AND_ASSIGN(FileDescriptor root,
-                       backing::BackingOpenat(DirFd::Cwd(), "/", O_PATH));
+                       BackingOpenat(DirFd::Cwd(), "/", O_PATH));
   WarningCount warnings;
   RemoveDaemonFiles({.dir = std::move(root), .lock_name = "proc"});
   EXPECT_EQ(warnings.count, 1);
@@ -708,10 +698,10 @@ TEST(RemoveDaemonFilesTest, ARemovalThatFailsOnlyWarns) {
 
 // A lock file at `path` that says `text`.
 absl::Status WriteLockFile(const std::string &path, std::string_view text) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::BackingOpenat(DirFd::Cwd(), path,
-                                          O_WRONLY | O_CREAT | O_TRUNC, 0600));
-  return backing::BackingWrite(fd, text.data(), text.size()).status();
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, 0600));
+  return BackingWrite(fd, text.data(), text.size()).status();
 }
 
 // The helper opens the lock file at the device's name before its unmount:
@@ -742,7 +732,7 @@ int g_waits_on_holder = 0;
 void TellTheHolderToExit() {
   ++g_waits_on_holder;
   char byte = 'x';
-  (void)backing::BackingWrite(*g_tell_holder, &byte, 1);
+  (void)BackingWrite(*g_tell_holder, &byte, 1);
 }
 
 // The helper's wait blocks on the lock file's flock while its maker (here a
@@ -761,17 +751,17 @@ TEST(WaitWhileMakerRunsTest, WaitsUntilTheHolderExits) {
   ASSERT_OK_AND_ASSIGN(pid_t holder, syscalls::fork());
   if (holder == 0) {
     absl::StatusOr<FileDescriptor> fd =
-        backing::BackingOpenat(DirFd::Cwd(), lock, O_RDWR);
+        BackingOpenat(DirFd::Cwd(), lock, O_RDWR);
     char byte = fd.ok() && syscalls::flock(*fd, LOCK_EX).ok() ? 'h' : 'e';
-    (void)backing::BackingWrite(from_holder.second, &byte, 1);
-    (void)backing::BackingRead(to_holder.second, &byte, 1);
+    (void)BackingWrite(from_holder.second, &byte, 1);
+    (void)BackingRead(to_holder.second, &byte, 1);
     // Its last code: said before the exit lets go of the flock.
     byte = 'd';
-    (void)backing::BackingWrite(from_holder.second, &byte, 1);
+    (void)BackingWrite(from_holder.second, &byte, 1);
     syscalls::_exit(0);
   }
   char said = 0;
-  ASSERT_THAT(backing::BackingRead(from_holder.first, &said, 1), IsOk());
+  ASSERT_THAT(BackingRead(from_holder.first, &said, 1), IsOk());
   ASSERT_EQ(said, 'h');
   std::optional<FileDescriptor> lock_file = LockFileToWaitFor("0:134", dir);
   if (!lock_file.has_value()) {
@@ -824,7 +814,7 @@ TEST(WaitWhileMakerRunsTest, AFailedWaitIsAnError) {
   syscalls::_exit(warnings.count == 1 ? 0 : 1);
 }
 
-// The lock directory is reached through the backing:: wrappers, which a
+// The lock directory is reached through the Backing* wrappers, which a
 // poisoned backing door (dcfs/backing_door.h) refuses: a daemon whose door
 // was poisoned leaves its lock file, as a killed daemon does. The helper's
 // wait for it returns at once (its maker has exited), and the next daemon of
@@ -861,16 +851,16 @@ pid_t ForkHolder(const std::string &dir, int minor, bool unlink_it,
   if (*child != 0) return *child;
   std::string path = DaemonLockPath(absl::StrCat("0:", minor), dir);
   absl::StatusOr<FileDescriptor> fd =
-      backing::BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_CREAT, 0600);
+      BackingOpenat(DirFd::Cwd(), path, O_RDWR | O_CREAT, 0600);
   char byte = 'x';
   if (!fd.ok() || !syscalls::flock(*fd, LOCK_EX).ok()) {
-    (void)backing::BackingWrite(to_parent, &byte, 1);
+    (void)BackingWrite(to_parent, &byte, 1);
     syscalls::_exit(1);
   }
   byte = 'h';
-  (void)backing::BackingWrite(to_parent, &byte, 1);
-  (void)backing::BackingRead(from_parent, &byte, 1);
-  if (unlink_it) (void)backing::BackingUnlinkat(DirFd::Cwd(), path, 0);
+  (void)BackingWrite(to_parent, &byte, 1);
+  (void)BackingRead(from_parent, &byte, 1);
+  if (unlink_it) (void)BackingUnlinkat(DirFd::Cwd(), path, 0);
   syscalls::_exit(0);
 }
 
@@ -885,7 +875,7 @@ class WaitingSink : public absl::LogSink {
   explicit WaitingSink(const FileDescriptor &fd) : fd_(fd) {}
   void Send(const absl::LogEntry &entry) override {
     if (absl::StrContains(entry.text_message(), "waiting for it to exit")) {
-      (void)backing::BackingWrite(fd_, "w", 1);
+      (void)BackingWrite(fd_, "w", 1);
     }
   }
 
@@ -895,7 +885,7 @@ class WaitingSink : public absl::LogSink {
 
 void ExpectWaitsForTheHolder(int minor, bool holder_unlinks) {
   std::string dir = LockDir(absl::StrCat("wait", minor));
-  ASSERT_THAT(backing::BackingMkdirat(DirFd::Cwd(), dir, 0700), IsOk());
+  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir, 0700), IsOk());
   auto holder_pipe = syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
   auto waiter_pipe = syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
   ASSERT_THAT(holder_pipe, IsOk());
@@ -907,7 +897,7 @@ void ExpectWaitsForTheHolder(int minor, bool holder_unlinks) {
       ForkHolder(dir, minor, holder_unlinks, holder_child, holder_child);
   ASSERT_GT(holder, 0);
   char byte = 0;
-  ASSERT_THAT(backing::BackingRead(holder_parent, &byte, 1), IsOk());
+  ASSERT_THAT(BackingRead(holder_parent, &byte, 1), IsOk());
   ASSERT_EQ(byte, 'h');
   absl::StatusOr<pid_t> waiter = syscalls::fork();
   ASSERT_THAT(waiter, IsOk());
@@ -916,25 +906,24 @@ void ExpectWaitsForTheHolder(int minor, bool holder_unlinks) {
     absl::AddLogSink(&sink);
     absl::StatusOr<DaemonLock> lock = Hold(Info(minor), dir);
     // The file it holds is the one at the path, whatever the holder did.
-    char answer = lock.ok() && backing::BackingFstatat(DirFd::Cwd(),
-                                                       LockFileIn(dir, *lock))
-                                   .ok()
-                      ? 'k'
-                      : 'e';
-    (void)backing::BackingWrite(waiter_child, &answer, 1);
+    char answer =
+        lock.ok() && BackingFstatat(DirFd::Cwd(), LockFileIn(dir, *lock)).ok()
+            ? 'k'
+            : 'e';
+    (void)BackingWrite(waiter_child, &answer, 1);
     syscalls::_exit(0);
   }
   // The holder lets go only once the waiter has said it is waiting (it
   // would otherwise pass if the holder exited first, without the wait), and
   // exiting is what lets the waiter have the lock.
-  ASSERT_THAT(backing::BackingRead(waiter_parent, &byte, 1), IsOk());
+  ASSERT_THAT(BackingRead(waiter_parent, &byte, 1), IsOk());
   ASSERT_EQ(byte, 'w');
   byte = 'r';
-  ASSERT_THAT(backing::BackingWrite(holder_parent, &byte, 1), IsOk());
+  ASSERT_THAT(BackingWrite(holder_parent, &byte, 1), IsOk());
   int status = 0;
   ASSERT_THAT(syscalls::waitpid(holder, &status, 0), IsOk());
   ASSERT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0);
-  ASSERT_THAT(backing::BackingRead(waiter_parent, &byte, 1), IsOk());
+  ASSERT_THAT(BackingRead(waiter_parent, &byte, 1), IsOk());
   EXPECT_EQ(byte, 'k');
   ASSERT_THAT(syscalls::waitpid(*waiter, &status, 0), IsOk());
 }

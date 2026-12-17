@@ -98,7 +98,7 @@ int __wrap_fstatfs64(int fd, struct statfs64 *buf) {
 }
 }
 
-namespace dcfs::backing {
+namespace dcfs {
 namespace {
 
 // The xattr the fixture sets on "file" ("user.test" = "value"): the bytes of
@@ -1849,13 +1849,12 @@ TEST(ProcDirTest, OpenRefusesAProcWithoutItsOwnUserNamespace) {
   EXPECT_THAT(
       WaitStatusOfChild([] {
         if (!syscalls::unshare(CLONE_NEWPID | CLONE_NEWNS).ok() ||
-            !backing::BackingMount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE,
-                                   nullptr)
+            !BackingMount(nullptr, "/", nullptr, MS_REC | MS_PRIVATE, nullptr)
                  .ok()) {
           return kSetupFailed;
         }
         absl::StatusOr<int> mounted = WaitStatusOfChild([] {
-          return backing::BackingMount("proc", "/proc", "proc", 0, nullptr).ok()
+          return BackingMount("proc", "/proc", "proc", 0, nullptr).ok()
                      ? 0
                      : kSetupFailed;
         });
@@ -2081,4 +2080,4 @@ TEST_F(BackingTest, ACloneWithProcOnlyInTheChrootServesTheSource) {
 }
 
 }  // namespace
-}  // namespace dcfs::backing
+}  // namespace dcfs

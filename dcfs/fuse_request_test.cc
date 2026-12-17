@@ -171,7 +171,7 @@ TEST(FuseRequestTest, ReplyNoneTwiceRepliesOnceAndLogsOnce) {
 TEST(FuseRequestTest, CapFsetidAfterTheReplyIsRefused) {
   FuseRequest req(reinterpret_cast<fuse_req_t>(0x1));
   req.ReplyNone();
-  backing::ProcDir proc;
+  ProcDir proc;
   EXPECT_FALSE(req.CallerHasCapFsetid(proc).ok());
   EXPECT_FALSE(req.CallerHasNamespacedCapFsetidOver(proc, 0, 0).ok());
 }

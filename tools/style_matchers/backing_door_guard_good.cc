@@ -1,8 +1,9 @@
 // Known-good input of backing_door_guard.query: door-guarded functions whose
-// bodies pass the backing door before their syscall (one of dcfs::backing, one
-// of flat dcfs), a thin wrapper in dcfs::syscalls, which needs no door, and
-// functions that are no door: a member function, a function of internal
-// linkage and a lambda (their thin calls are thin_syscall_twin's).
+// bodies pass the backing door before their syscall (flat dcfs's, as
+// backing_syscalls.h's are, and one of a nested namespace), a thin wrapper in
+// dcfs::syscalls, which needs no door, and functions that are no door: a member
+// function, a function of internal linkage and a lambda (their thin calls are
+// thin_syscall_twin's).
 #include <unistd.h>
 
 #include "absl/status/status.h"
@@ -20,14 +21,10 @@ absl::Status fdatasync(int fd) {
 
 }  // namespace syscalls
 
-namespace backing {
-
-absl::Status Fdatasync(int fd) {
+absl::Status BackingFdatasync(int fd) {
   if (absl::Status door = BackingDoor(); !door.ok()) return door;
   return syscalls::fdatasync(fd);
 }
-
-}  // namespace backing
 
 absl::Status Syncfs(int fd) {
   if (absl::Status door = BackingDoor(); !door.ok()) return door;

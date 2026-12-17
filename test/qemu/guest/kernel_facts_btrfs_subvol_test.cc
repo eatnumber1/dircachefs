@@ -142,25 +142,23 @@ class Handle {
 absl::StatusOr<Handle> HandleOf(DirFd dir, std::string_view path) {
   Handle handle;
   int mount_id = 0;
-  RETURN_IF_ERROR(
-      backing::BackingNameToHandleAt(dir, path, handle.get(), mount_id));
+  RETURN_IF_ERROR(BackingNameToHandleAt(dir, path, handle.get(), mount_id));
   return handle;
 }
 
 // The errno of open_by_handle_at(2) of `handle` on `mount`, 0 when it opens.
 int OpenErrno(const FileDescriptor &mount, const Handle &handle) {
   return StatusToErrno(
-      backing::BackingOpenByHandleAt(mount, handle.get(), O_RDONLY).status());
+      BackingOpenByHandleAt(mount, handle.get(), O_RDONLY).status());
 }
 
 // The errno of fstatat(2) of `path` under `dir`, 0 when it is there.
 int StatErrno(DirFd dir, std::string_view path) {
-  return StatusToErrno(
-      backing::BackingFstatat(dir, path, AT_SYMLINK_NOFOLLOW).status());
+  return StatusToErrno(BackingFstatat(dir, path, AT_SYMLINK_NOFOLLOW).status());
 }
 
 absl::StatusOr<struct stat> StatAt(DirFd dir, std::string_view path) {
-  return backing::BackingFstatat(dir, path, AT_SYMLINK_NOFOLLOW);
+  return BackingFstatat(dir, path, AT_SYMLINK_NOFOLLOW);
 }
 
 // Where an inode is: its st_dev and st_ino.
@@ -172,13 +170,13 @@ Place PlaceOf(const struct stat &st) { return {st.st_dev, st.st_ino}; }
 // above it, each reached by openat(2) of ".." from the one before.
 absl::StatusOr<std::vector<Place>> UpFrom(const FileDescriptor &dir,
                                           int steps) {
-  ASSIGN_OR_RETURN(struct stat of_dir, backing::BackingFstat(dir));
+  ASSIGN_OR_RETURN(struct stat of_dir, BackingFstat(dir));
   std::vector<Place> places = {PlaceOf(of_dir)};
   FileDescriptor at;
   for (int step = 0; step < steps; ++step) {
-    ASSIGN_OR_RETURN(at, backing::BackingOpenat(step == 0 ? dir : at, "..",
-                                                O_RDONLY | O_DIRECTORY));
-    ASSIGN_OR_RETURN(struct stat of_at, backing::BackingFstat(at));
+    ASSIGN_OR_RETURN(
+        at, BackingOpenat(step == 0 ? dir : at, "..", O_RDONLY | O_DIRECTORY));
+    ASSIGN_OR_RETURN(struct stat of_at, BackingFstat(at));
     places.push_back(PlaceOf(of_at));
   }
   return places;
@@ -188,14 +186,12 @@ absl::StatusOr<std::vector<Place>> UpFrom(const FileDescriptor &dir,
 // (fs/btrfs/ioctl.c:btrfs_ioctl_get_subvol_info).
 absl::StatusOr<SubvolInfo> InfoOf(const FileDescriptor &fd) {
   SubvolInfo info = {};
-  RETURN_IF_ERROR(
-      backing::BackingIoctl(fd, BTRFS_IOC_GET_SUBVOL_INFO, &info).status());
+  RETURN_IF_ERROR(BackingIoctl(fd, BTRFS_IOC_GET_SUBVOL_INFO, &info).status());
   return info;
 }
 
 absl::StatusOr<SubvolInfo> InfoAt(DirFd dir, std::string_view path) {
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::BackingOpenat(dir, path, O_RDONLY));
+  ASSIGN_OR_RETURN(FileDescriptor fd, BackingOpenat(dir, path, O_RDONLY));
   return InfoOf(fd);
 }
 
@@ -207,9 +203,8 @@ std::array<uint8_t, BTRFS_UUID_SIZE> Uuid(
 // The tree id statx(2) reports for `path` under `dir`: STATX_SUBVOL, set by
 // fs/btrfs/inode.c:btrfs_getattr to the tree the inode is in.
 absl::StatusOr<uint64_t> SubvolOf(DirFd dir, std::string_view path) {
-  ASSIGN_OR_RETURN(
-      struct statx stx,
-      backing::BackingStatx(dir, path, AT_SYMLINK_NOFOLLOW, STATX_SUBVOL));
+  ASSIGN_OR_RETURN(struct statx stx,
+                   BackingStatx(dir, path, AT_SYMLINK_NOFOLLOW, STATX_SUBVOL));
   if ((stx.stx_mask & STATX_SUBVOL) == 0) {
     return absl::InternalError("statx gave no subvolume");
   }
@@ -221,15 +216,14 @@ absl::StatusOr<uint64_t> SubvolOf(DirFd dir, std::string_view path) {
 absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> DirentInos(
     DirFd dir, std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::BackingOpenat(dir, path, O_RDONLY | O_DIRECTORY));
+                   BackingOpenat(dir, path, O_RDONLY | O_DIRECTORY));
   absl::flat_hash_map<std::string, uint64_t> inos;
   // chosen: room for every entry these tests make in one call; the loop
   // reads to the end, so any size gives the same map.
   constexpr size_t kBufferBytes = 4096;
   std::vector<char> buf(kBufferBytes);
   while (true) {
-    ASSIGN_OR_RETURN(ssize_t n,
-                     backing::BackingGetdents64(fd, buf.data(), buf.size()));
+    ASSIGN_OR_RETURN(ssize_t n, BackingGetdents64(fd, buf.data(), buf.size()));
     if (n == 0) return inos;
     for (ssize_t pos = 0; pos < n;) {
       const auto *entry =
@@ -269,7 +263,7 @@ void SetName(Args &args, std::string_view name) {
 }
 
 absl::StatusOr<FileDescriptor> OpenDirectory(std::string_view path) {
-  return backing::BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
+  return BackingOpenat(DirFd::Cwd(), path, O_RDONLY | O_DIRECTORY);
 }
 
 // The subvolumes a test made in the host, which it deletes again in TearDown,
@@ -282,8 +276,7 @@ class MadeSubvolumes {
     struct btrfs_ioctl_vol_args args = {};
     SetName(args, name);
     ASSIGN_OR_RETURN(FileDescriptor at, OpenDirectory(dir));
-    RETURN_IF_ERROR(
-        backing::BackingIoctl(at, BTRFS_IOC_SUBVOL_CREATE, &args).status());
+    RETURN_IF_ERROR(BackingIoctl(at, BTRFS_IOC_SUBVOL_CREATE, &args).status());
     made_.emplace_back(dir, name);
     return absl::OkStatus();
   }
@@ -328,7 +321,7 @@ class MadeSubvolumes {
     struct btrfs_ioctl_vol_args args = {};
     SetName(args, name);
     ASSIGN_OR_RETURN(FileDescriptor at, OpenDirectory(dir));
-    return backing::BackingIoctl(at, BTRFS_IOC_SNAP_DESTROY, &args).status();
+    return BackingIoctl(at, BTRFS_IOC_SNAP_DESTROY, &args).status();
   }
 
   std::vector<std::pair<std::string, std::string>> made_;
@@ -381,7 +374,7 @@ TEST_F(SubvolFactsTest, ASubvolumeRootIsInode256OnADeviceOfItsOwn) {
   ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
   ASSERT_THAT(Mkdir(InSrc("plain")), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::BackingFstat(root_));
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, BackingFstat(root_));
   ASSERT_OK_AND_ASSIGN(struct stat of_sv, StatAt(root_, "sv"));
   ASSERT_OK_AND_ASSIGN(struct stat of_plain, StatAt(root_, "plain"));
   EXPECT_TRUE(S_ISDIR(of_sv.st_mode));
@@ -417,7 +410,7 @@ TEST_F(SubvolFactsTest, TheParentListsASubvolumeWithItsTreeIdAsDIno) {
 TEST_F(SubvolFactsTest, GetSubvolInfoNamesTheTreeUuidAndWhereItIsLinked) {
   ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
   ASSERT_THAT(WriteFile(InSrc("sv/file")), IsOk());
-  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::BackingFstat(root_));
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, BackingFstat(root_));
   ASSERT_OK_AND_ASSIGN(uint64_t src_tree, SubvolOf(root_, "."));
 
   ASSERT_OK_AND_ASSIGN(SubvolInfo info, InfoAt(root_, "sv"));
@@ -441,16 +434,14 @@ TEST_F(SubvolFactsTest, GetSubvolInfoNamesTheTreeUuidAndWhereItIsLinked) {
 // uuid and otransid stay.
 TEST_F(SubvolFactsTest, GetSubvolInfosGenerationMovesButUuidAndOtransidStay) {
   ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor sv,
-      backing::BackingOpenat(root_, "sv", O_RDONLY | O_DIRECTORY));
-  ASSERT_THAT(backing::BackingSyncfs(sv), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor sv,
+                       BackingOpenat(root_, "sv", O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(BackingSyncfs(sv), IsOk());
   ASSERT_OK_AND_ASSIGN(SubvolInfo before, InfoOf(sv));
 
-  ASSERT_THAT(
-      backing::BackingOpenat(sv, "file", O_CREAT | O_EXCL | O_WRONLY, 0644),
-      IsOk());
-  ASSERT_THAT(backing::BackingSyncfs(sv), IsOk());
+  ASSERT_THAT(BackingOpenat(sv, "file", O_CREAT | O_EXCL | O_WRONLY, 0644),
+              IsOk());
+  ASSERT_THAT(BackingSyncfs(sv), IsOk());
 
   ASSERT_OK_AND_ASSIGN(SubvolInfo after, InfoOf(sv));
   EXPECT_GT(after.generation, before.generation);
@@ -467,27 +458,25 @@ TEST_F(SubvolFactsTest, GetSubvolInfosGenerationMovesButUuidAndOtransidStay) {
 // is EPERM: the drop took.
 TEST_F(SubvolFactsTest, GetSubvolInfoNeedsNoPrivilege) {
   ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor sv,
-      backing::BackingOpenat(root_, "sv", O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor sv,
+                       BackingOpenat(root_, "sv", O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(SubvolInfo as_root, InfoOf(sv));
 
   absl::StatusOr<std::pair<SubvolInfo, int>> unprivileged =
-      std::async(std::launch::async,
-                 [&]() -> absl::StatusOr<std::pair<SubvolInfo, int>> {
-                   RETURN_IF_ERROR(syscalls::setfsgid(kNobody));
-                   RETURN_IF_ERROR(syscalls::setfsuid(kNobody));
-                   ASSIGN_OR_RETURN(syscalls::CapabilitySets sets,
-                                    syscalls::capget());
-                   sets.effective = {};
-                   RETURN_IF_ERROR(syscalls::capset(sets));
-                   ASSIGN_OR_RETURN(SubvolInfo info, InfoOf(sv));
-                   struct btrfs_ioctl_search_args search = {};
-                   int search_errno = StatusToErrno(
-                       backing::BackingIoctl(sv, BTRFS_IOC_TREE_SEARCH, &search)
-                           .status());
-                   return std::pair(info, search_errno);
-                 })
+      std::async(
+          std::launch::async,
+          [&]() -> absl::StatusOr<std::pair<SubvolInfo, int>> {
+            RETURN_IF_ERROR(syscalls::setfsgid(kNobody));
+            RETURN_IF_ERROR(syscalls::setfsuid(kNobody));
+            ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
+            sets.effective = {};
+            RETURN_IF_ERROR(syscalls::capset(sets));
+            ASSIGN_OR_RETURN(SubvolInfo info, InfoOf(sv));
+            struct btrfs_ioctl_search_args search = {};
+            int search_errno = StatusToErrno(
+                BackingIoctl(sv, BTRFS_IOC_TREE_SEARCH, &search).status());
+            return std::pair(info, search_errno);
+          })
           .get();
 
   ASSERT_THAT(unprivileged, IsOk());
@@ -517,10 +506,10 @@ TEST_F(SubvolFactsTest, ASubvolumeRootsHandleIsInode256OfItsTree) {
 
   for (const Handle &handle :
        {taken, Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, info.treeid, 0)}) {
-    ASSERT_OK_AND_ASSIGN(FileDescriptor opened,
-                         backing::BackingOpenByHandleAt(
-                             root_, handle.get(), O_RDONLY | O_DIRECTORY));
-    ASSERT_OK_AND_ASSIGN(struct stat of_opened, backing::BackingFstat(opened));
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor opened,
+        BackingOpenByHandleAt(root_, handle.get(), O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(struct stat of_opened, BackingFstat(opened));
     EXPECT_EQ(of_opened.st_dev, of_sv.st_dev);
     EXPECT_EQ(of_opened.st_ino, of_sv.st_ino);
   }
@@ -549,10 +538,9 @@ TEST_F(SubvolFactsTest, AFilesHandleInASubvolumeOpensThroughTheClone) {
   EXPECT_EQ(handle.get().handle_type, kFileidBtrfsWithoutParent);
   EXPECT_EQ(handle.objectid(), of_file.st_ino);
   EXPECT_EQ(handle.root(), info.treeid);
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor opened,
-      backing::BackingOpenByHandleAt(root_, handle.get(), O_RDONLY));
-  ASSERT_OK_AND_ASSIGN(struct stat of_opened, backing::BackingFstat(opened));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor opened,
+                       BackingOpenByHandleAt(root_, handle.get(), O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(struct stat of_opened, BackingFstat(opened));
   EXPECT_EQ(of_opened.st_dev, of_file.st_dev);
   EXPECT_EQ(of_opened.st_ino, of_file.st_ino);
 }
@@ -570,23 +558,22 @@ TEST_F(SubvolFactsTest, ASubvolumeOutsideTheCloneOpensByHandleButHasNoParent) {
   ASSERT_OK_AND_ASSIGN(struct stat of_out, StatAt(DirFd::Cwd(), out));
   ASSERT_OK_AND_ASSIGN(SubvolInfo out_info, InfoAt(DirFd::Cwd(), out));
   ASSERT_OK_AND_ASSIGN(SubvolInfo sv_info, InfoAt(root_, "sv"));
-  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::BackingFstat(root_));
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, BackingFstat(root_));
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor opened_out,
-      backing::BackingOpenByHandleAt(
+      BackingOpenByHandleAt(
           root_,
           Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, out_info.treeid, 0).get(),
           O_RDONLY | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(struct stat of_opened_out,
-                       backing::BackingFstat(opened_out));
+  ASSERT_OK_AND_ASSIGN(struct stat of_opened_out, BackingFstat(opened_out));
   EXPECT_EQ(of_opened_out.st_dev, of_out.st_dev);
   EXPECT_EQ(of_opened_out.st_ino, of_out.st_ino);
   EXPECT_EQ(StatErrno(opened_out, ".."), ENOENT);
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor opened_sv,
-      backing::BackingOpenByHandleAt(
+      BackingOpenByHandleAt(
           root_,
           Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, sv_info.treeid, 0).get(),
           O_RDONLY | O_DIRECTORY));
@@ -607,7 +594,7 @@ TEST_F(SubvolFactsTest, HandlesDecodeTheSameWithNoDentryCached) {
   ASSERT_THAT(subvolumes_.Create(base_, "out"), IsOk());
   ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
   ASSERT_THAT(WriteFile(InSrc("sv/file")), IsOk());
-  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::BackingFstat(root_));
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, BackingFstat(root_));
   ASSERT_OK_AND_ASSIGN(struct stat of_sv, StatAt(root_, "sv"));
   ASSERT_OK_AND_ASSIGN(struct stat of_file, StatAt(root_, "sv/file"));
   std::string out = absl::StrCat(base_, "/out");
@@ -620,12 +607,11 @@ TEST_F(SubvolFactsTest, HandlesDecodeTheSameWithNoDentryCached) {
 
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor opened_sv,
-      backing::BackingOpenByHandleAt(
+      BackingOpenByHandleAt(
           root_,
           Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, sv_info.treeid, 0).get(),
           O_RDONLY | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(struct stat of_opened_sv,
-                       backing::BackingFstat(opened_sv));
+  ASSERT_OK_AND_ASSIGN(struct stat of_opened_sv, BackingFstat(opened_sv));
   EXPECT_EQ(of_opened_sv.st_dev, of_sv.st_dev);
   EXPECT_EQ(of_opened_sv.st_ino, of_sv.st_ino);
   ASSERT_OK_AND_ASSIGN(struct stat of_sv_parent, StatAt(opened_sv, ".."));
@@ -633,19 +619,17 @@ TEST_F(SubvolFactsTest, HandlesDecodeTheSameWithNoDentryCached) {
   EXPECT_EQ(of_sv_parent.st_ino, of_root.st_ino);
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor opened_file,
-      backing::BackingOpenByHandleAt(root_, file_handle.get(), O_RDONLY));
-  ASSERT_OK_AND_ASSIGN(struct stat of_opened_file,
-                       backing::BackingFstat(opened_file));
+      BackingOpenByHandleAt(root_, file_handle.get(), O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(struct stat of_opened_file, BackingFstat(opened_file));
   EXPECT_EQ(of_opened_file.st_dev, of_file.st_dev);
   EXPECT_EQ(of_opened_file.st_ino, of_file.st_ino);
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor opened_out,
-      backing::BackingOpenByHandleAt(
+      BackingOpenByHandleAt(
           root_,
           Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, out_info.treeid, 0).get(),
           O_RDONLY | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(struct stat of_opened_out,
-                       backing::BackingFstat(opened_out));
+  ASSERT_OK_AND_ASSIGN(struct stat of_opened_out, BackingFstat(opened_out));
   EXPECT_EQ(of_opened_out.st_dev, of_out.st_dev);
   EXPECT_EQ(StatErrno(opened_out, ".."), ENOENT);
 }
@@ -657,7 +641,7 @@ TEST_F(SubvolFactsTest, HandlesDecodeTheSameWithNoDentryCached) {
 // which only grows while the filesystem is mounted.
 TEST_F(SubvolFactsTest, ASubvolumeMadeWhileTheCloneIsHeldShowsWithANewTreeId) {
   ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
-  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::BackingFstat(root_));
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, BackingFstat(root_));
   ASSERT_OK_AND_ASSIGN(struct stat first, StatAt(root_, "sv"));
   EXPECT_EQ(first.st_ino, BTRFS_FIRST_FREE_OBJECTID);
   EXPECT_NE(first.st_dev, of_root.st_dev);
@@ -702,9 +686,8 @@ TEST_F(SubvolFactsTest, ASnapshotHasAFreshUuidAndItsSourcesAsParentUuid) {
 TEST_F(SubvolFactsTest, ASubvolumeDeletedWhileTheCloneIsHeldGoesStale) {
   ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
   ASSERT_THAT(WriteFile(InSrc("sv/file")), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor held,
-      backing::BackingOpenat(root_, "sv", O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       BackingOpenat(root_, "sv", O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(Handle root_handle, HandleOf(root_, "sv"));
   ASSERT_OK_AND_ASSIGN(Handle file_handle, HandleOf(root_, "sv/file"));
   ASSERT_EQ(OpenErrno(root_, root_handle), 0);
@@ -713,14 +696,13 @@ TEST_F(SubvolFactsTest, ASubvolumeDeletedWhileTheCloneIsHeldGoesStale) {
   ASSERT_THAT(subvolumes_.Delete(Src(), "sv"), IsOk());
 
   EXPECT_EQ(StatErrno(root_, "sv"), ENOENT);
-  ASSERT_OK_AND_ASSIGN(struct stat of_held, backing::BackingFstat(held));
+  ASSERT_OK_AND_ASSIGN(struct stat of_held, BackingFstat(held));
   EXPECT_EQ(of_held.st_ino, BTRFS_FIRST_FREE_OBJECTID);
   // chosen: room for a record; the call fails before it writes any.
   constexpr size_t kRecordBytes = 1024;
   std::array<char, kRecordBytes> buf = {};
   EXPECT_EQ(
-      StatusToErrno(
-          backing::BackingGetdents64(held, buf.data(), buf.size()).status()),
+      StatusToErrno(BackingGetdents64(held, buf.data(), buf.size()).status()),
       ENOENT);
   EXPECT_EQ(StatusToErrno(InfoOf(held).status()), ENOENT);
   EXPECT_EQ(OpenErrno(root_, root_handle), ESTALE);
@@ -733,8 +715,7 @@ absl::StatusOr<std::vector<uint32_t>> Events(const FileDescriptor &inotify) {
   // chosen: room for more events than any test here expects.
   constexpr size_t kEventBufferBytes = 4096;
   alignas(inotify_event) std::array<char, kEventBufferBytes> buf = {};
-  absl::StatusOr<size_t> n =
-      backing::BackingRead(inotify, buf.data(), buf.size());
+  absl::StatusOr<size_t> n = BackingRead(inotify, buf.data(), buf.size());
   if (!n.ok() && StatusToErrno(n.status()) == EAGAIN) {
     return std::vector<uint32_t>();
   }
@@ -759,12 +740,11 @@ TEST_F(SubvolFactsTest, DeletingAPinnedRootSignalsNothingOnIt) {
   for (bool by_rmdir : {false, true}) {
     std::string name = by_rmdir ? "removed" : "destroyed";
     ASSERT_THAT(subvolumes_.Create(Src(), name), IsOk());
-    ASSERT_OK_AND_ASSIGN(
-        FileDescriptor pin,
-        backing::BackingOpenat(root_, name, O_PATH | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor pin,
+                         BackingOpenat(root_, name, O_PATH | O_DIRECTORY));
     ASSERT_OK_AND_ASSIGN(
         struct statx before,
-        backing::BackingStatx(pin, "", AT_EMPTY_PATH, STATX_BASIC_STATS));
+        BackingStatx(pin, "", AT_EMPTY_PATH, STATX_BASIC_STATS));
     ASSERT_OK_AND_ASSIGN(FileDescriptor inotify,
                          syscalls::inotify_init1(IN_NONBLOCK));
     ASSERT_THAT(
@@ -772,9 +752,8 @@ TEST_F(SubvolFactsTest, DeletingAPinnedRootSignalsNothingOnIt) {
         IsOk());
 
     if (by_rmdir) {
-      ASSERT_THAT(
-          backing::BackingUnlinkat(DirFd::Cwd(), InSrc(name), AT_REMOVEDIR),
-          IsOk());
+      ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), InSrc(name), AT_REMOVEDIR),
+                  IsOk());
       subvolumes_.Forget(Src(), name);
     } else {
       ASSERT_THAT(subvolumes_.Delete(Src(), name), IsOk());
@@ -784,7 +763,7 @@ TEST_F(SubvolFactsTest, DeletingAPinnedRootSignalsNothingOnIt) {
     EXPECT_THAT(Events(inotify), IsOkAndHolds(IsEmpty())) << name;
     ASSERT_OK_AND_ASSIGN(
         struct statx after,
-        backing::BackingStatx(pin, "", AT_EMPTY_PATH, STATX_BASIC_STATS));
+        BackingStatx(pin, "", AT_EMPTY_PATH, STATX_BASIC_STATS));
     EXPECT_EQ(after.stx_nlink, before.stx_nlink) << name;
     EXPECT_EQ(after.stx_attributes, before.stx_attributes) << name;
     EXPECT_EQ(after.stx_attributes_mask, before.stx_attributes_mask) << name;
@@ -807,12 +786,10 @@ TEST_F(SubvolFactsTest, WhatAskingALivePinnedRootReads) {
   for (int i = 0; i < kNames; ++i) {
     ASSERT_THAT(WriteFile(InSrc(absl::StrCat("sv/file-", i))), IsOk());
   }
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor pin,
-      backing::BackingOpenat(root_, "sv", O_PATH | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor dir,
-      backing::BackingOpenat(root_, "sv", O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor pin,
+                       BackingOpenat(root_, "sv", O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
+                       BackingOpenat(root_, "sv", O_RDONLY | O_DIRECTORY));
   // The read requests `fn` costs after the caches are dropped.
   auto reads = [&](auto fn) -> absl::StatusOr<uint64_t> {
     RETURN_IF_ERROR(DropCachesQuiesced(Src()));
@@ -821,17 +798,16 @@ TEST_F(SubvolFactsTest, WhatAskingALivePinnedRootReads) {
     ASSIGN_OR_RETURN(uint64_t after, CostCgroupReadRequests("vdb"));
     return after - before;
   };
-  EXPECT_THAT(reads([&] { return backing::BackingFstat(pin).status(); }),
+  EXPECT_THAT(reads([&] { return BackingFstat(pin).status(); }),
               IsOkAndHolds(0u));
   EXPECT_THAT(reads([&] { return InfoOf(dir).status(); }), IsOkAndHolds(0u));
   // chosen: one getdents64 call's worth, enough to reach a leaf.
   constexpr size_t kRecordBytes = 32768;
   std::vector<char> buf(kRecordBytes);
-  EXPECT_THAT(
-      reads([&] {
-        return backing::BackingGetdents64(dir, buf.data(), buf.size()).status();
-      }),
-      IsOkAndHolds(Not(0u)));
+  EXPECT_THAT(reads([&] {
+                return BackingGetdents64(dir, buf.data(), buf.size()).status();
+              }),
+              IsOkAndHolds(Not(0u)));
   EXPECT_THAT(
       reads([&] {
         return StatAt(root_, absl::StrCat("sv/file-", kNames - 1)).status();
@@ -856,14 +832,12 @@ TEST_F(SubvolFactsTest, DecodingAPinnedRootsHandleReadsNothingAndSeesItsEnd) {
     ASSERT_THAT(subvolumes_.Create(Src(), absl::StrCat("many-", i)), IsOk());
   }
   ASSERT_THAT(subvolumes_.Create(Src(), "sv"), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor pin,
-      backing::BackingOpenat(root_, "sv", O_PATH | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor dir,
-      backing::BackingOpenat(root_, "sv", O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor pin,
+                       BackingOpenat(root_, "sv", O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
+                       BackingOpenat(root_, "sv", O_RDONLY | O_DIRECTORY));
   // The handle name_to_handle_at gives, with its generation, as
-  // backing::PinBoundary keeps it for backing::CheckPinLive.
+  // PinBoundary keeps it for CheckPinLive.
   ASSERT_OK_AND_ASSIGN(Handle handle, HandleOf(root_, "sv"));
   // The read requests `fn` costs after the caches are dropped.
   auto reads = [&](auto fn) -> absl::StatusOr<uint64_t> {
@@ -873,19 +847,18 @@ TEST_F(SubvolFactsTest, DecodingAPinnedRootsHandleReadsNothingAndSeesItsEnd) {
     ASSIGN_OR_RETURN(uint64_t after, CostCgroupReadRequests("vdb"));
     return after - before;
   };
-  EXPECT_THAT(reads([&] {
-                return backing::BackingOpenByHandleAt(root_, handle.get(),
-                                                      O_PATH)
-                    .status();
-              }),
-              IsOkAndHolds(0u));
+  EXPECT_THAT(
+      reads([&] {
+        return BackingOpenByHandleAt(root_, handle.get(), O_PATH).status();
+      }),
+      IsOkAndHolds(0u));
   EXPECT_THAT(reads([&] { return InfoOf(dir).status(); }),
               IsOkAndHolds(Not(0u)))
       << "the counter is blind, or the root tree has no leaves";
 
   ASSERT_THAT(subvolumes_.Delete(Src(), "sv"), IsOk());
   EXPECT_EQ(OpenErrno(root_, handle), ESTALE);
-  ASSERT_OK_AND_ASSIGN(struct stat of_pin, backing::BackingFstat(pin));
+  ASSERT_OK_AND_ASSIGN(struct stat of_pin, BackingFstat(pin));
   EXPECT_EQ(of_pin.st_ino, BTRFS_FIRST_FREE_OBJECTID) << "still pinned";
 }
 
@@ -897,11 +870,10 @@ TEST_F(SubvolFactsTest, RmdirOfAnEmptySubvolumeThroughTheCloneDeletesIt) {
   ASSERT_THAT(subvolumes_.Create(Src(), "full"), IsOk());
   ASSERT_THAT(WriteFile(InSrc("full/file")), IsOk());
 
-  EXPECT_THAT(backing::BackingUnlinkat(root_, "empty", AT_REMOVEDIR), IsOk());
+  EXPECT_THAT(BackingUnlinkat(root_, "empty", AT_REMOVEDIR), IsOk());
   subvolumes_.Forget(Src(), "empty");
-  EXPECT_EQ(
-      StatusToErrno(backing::BackingUnlinkat(root_, "full", AT_REMOVEDIR)),
-      ENOTEMPTY);
+  EXPECT_EQ(StatusToErrno(BackingUnlinkat(root_, "full", AT_REMOVEDIR)),
+            ENOTEMPTY);
 
   EXPECT_EQ(StatErrno(DirFd::Cwd(), InSrc("empty")), ENOENT);
   EXPECT_EQ(StatErrno(DirFd::Cwd(), InSrc("full")), 0);
@@ -914,7 +886,7 @@ TEST_F(SubvolFactsTest, RmdirOfAnEmptySubvolumeThroughTheCloneDeletesIt) {
 TEST_F(SubvolFactsTest, ANestedSubvolumeIsOneOfItsOwnRelativeToItsParent) {
   ASSERT_THAT(subvolumes_.Create(Src(), "a"), IsOk());
   ASSERT_THAT(subvolumes_.Create(InSrc("a"), "b"), IsOk());
-  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::BackingFstat(root_));
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, BackingFstat(root_));
   ASSERT_OK_AND_ASSIGN(struct stat of_a, StatAt(root_, "a"));
   ASSERT_OK_AND_ASSIGN(SubvolInfo a, InfoAt(root_, "a"));
 
@@ -930,10 +902,10 @@ TEST_F(SubvolFactsTest, ANestedSubvolumeIsOneOfItsOwnRelativeToItsParent) {
               IsOkAndHolds(UnorderedElementsAre(Pair("b", b.treeid))));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor opened,
-      backing::BackingOpenByHandleAt(
+      BackingOpenByHandleAt(
           root_, Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, b.treeid, 0).get(),
           O_RDONLY | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(struct stat of_opened, backing::BackingFstat(opened));
+  ASSERT_OK_AND_ASSIGN(struct stat of_opened, BackingFstat(opened));
   EXPECT_EQ(of_opened.st_dev, of_b.st_dev);
 }
 
@@ -948,7 +920,7 @@ TEST_F(SubvolFactsTest, DotDotOfANestedSubvolumeIsItsParentsRoot) {
   ASSERT_THAT(subvolumes_.Create(Src(), "a"), IsOk());
   ASSERT_THAT(subvolumes_.Create(InSrc("a"), "b"), IsOk());
   ASSERT_THAT(Mkdir(InSrc("a/plain")), IsOk());
-  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::BackingFstat(root_));
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, BackingFstat(root_));
   ASSERT_OK_AND_ASSIGN(struct stat of_a, StatAt(root_, "a"));
   ASSERT_OK_AND_ASSIGN(struct stat of_b, StatAt(root_, "a/b"));
   ASSERT_OK_AND_ASSIGN(struct stat of_plain, StatAt(root_, "a/plain"));
@@ -964,26 +936,25 @@ TEST_F(SubvolFactsTest, DotDotOfANestedSubvolumeIsItsParentsRoot) {
   {
     ASSERT_OK_AND_ASSIGN(
         FileDescriptor plain,
-        backing::BackingOpenat(root_, "a/plain", O_RDONLY | O_DIRECTORY));
+        BackingOpenat(root_, "a/plain", O_RDONLY | O_DIRECTORY));
     ASSERT_OK_AND_ASSIGN(std::vector<Place> up_from_plain, UpFrom(plain, 1));
     EXPECT_THAT(up_from_plain, ElementsAre(PlaceOf(of_plain), PlaceOf(of_a)));
-    ASSERT_OK_AND_ASSIGN(
-        FileDescriptor by_path,
-        backing::BackingOpenat(root_, "a/b", O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(FileDescriptor by_path,
+                         BackingOpenat(root_, "a/b", O_RDONLY | O_DIRECTORY));
     ASSERT_OK_AND_ASSIGN(std::vector<Place> up_by_path, UpFrom(by_path, 2));
     EXPECT_EQ(up_by_path, up_from_b);
-    ASSERT_OK_AND_ASSIGN(FileDescriptor by_handle,
-                         backing::BackingOpenByHandleAt(
-                             root_, b_handle.get(), O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(
+        FileDescriptor by_handle,
+        BackingOpenByHandleAt(root_, b_handle.get(), O_RDONLY | O_DIRECTORY));
     ASSERT_OK_AND_ASSIGN(std::vector<Place> up_by_handle, UpFrom(by_handle, 2));
     EXPECT_EQ(up_by_handle, up_from_b);
   }
 
   ASSERT_THAT(DropCaches(Src()), IsOk());
 
-  ASSERT_OK_AND_ASSIGN(FileDescriptor cold,
-                       backing::BackingOpenByHandleAt(root_, b_handle.get(),
-                                                      O_RDONLY | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor cold,
+      BackingOpenByHandleAt(root_, b_handle.get(), O_RDONLY | O_DIRECTORY));
   ASSERT_OK_AND_ASSIGN(std::vector<Place> up_cold, UpFrom(cold, 2));
   EXPECT_EQ(up_cold, up_from_b);
 }
@@ -999,7 +970,7 @@ TEST_F(SubvolFactsTest, DotDotOfANestedSubvolumeIsItsParentsRoot) {
 // objectid 2, which does not decode (fs/btrfs/export.c:btrfs_get_dentry).
 TEST_F(SubvolFactsTest, ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume) {
   ASSERT_THAT(MakeSnapshotOfANest(), IsOk());
-  ASSERT_OK_AND_ASSIGN(struct stat of_root, backing::BackingFstat(root_));
+  ASSERT_OK_AND_ASSIGN(struct stat of_root, BackingFstat(root_));
   ASSERT_OK_AND_ASSIGN(struct stat of_snap, StatAt(root_, "snap"));
   ASSERT_OK_AND_ASSIGN(SubvolInfo snap, InfoAt(root_, "snap"));
   ASSERT_OK_AND_ASSIGN(uint64_t host_mount, MountId(DirFd::Cwd(), Src()));
@@ -1012,13 +983,12 @@ TEST_F(SubvolFactsTest, ASnapshotShowsAnEmptyPlaceholderForANestedSubvolume) {
   EXPECT_THAT(MountinfoDevice(host_mount),
               IsOkAndHolds(DeviceName(of_b.st_dev)));
   EXPECT_THAT(DirentInos(root_, "snap/b"), IsOkAndHolds(IsEmpty()));
-  ASSERT_OK_AND_ASSIGN(struct statx stx,
-                       backing::BackingStatx(
-                           root_, "snap/b", AT_SYMLINK_NOFOLLOW, STATX_SUBVOL));
-  EXPECT_EQ(stx.stx_mask & STATX_SUBVOL, 0U);
   ASSERT_OK_AND_ASSIGN(
-      FileDescriptor b,
-      backing::BackingOpenat(root_, "snap/b", O_RDONLY | O_DIRECTORY));
+      struct statx stx,
+      BackingStatx(root_, "snap/b", AT_SYMLINK_NOFOLLOW, STATX_SUBVOL));
+  EXPECT_EQ(stx.stx_mask & STATX_SUBVOL, 0U);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor b,
+                       BackingOpenat(root_, "snap/b", O_RDONLY | O_DIRECTORY));
   EXPECT_EQ(StatusToErrno(InfoOf(b).status()), ENOTTY);
 
   ASSERT_OK_AND_ASSIGN(Handle handle, HandleOf(root_, "snap/b"));
@@ -1044,25 +1014,23 @@ TEST_F(SubvolFactsTest, APlaceholderIsMadeAnewAtEachInstantiation) {
   EXPECT_EQ(first.st_uid, of_snap.st_uid);
   ASSERT_NE(of_snap.st_uid, kNobody);
 
-  ASSERT_THAT(backing::BackingFchownat(root_, "snap", kNobody, kNobody,
-                                       AT_SYMLINK_NOFOLLOW),
-              IsOk());
+  ASSERT_THAT(
+      BackingFchownat(root_, "snap", kNobody, kNobody, AT_SYMLINK_NOFOLLOW),
+      IsOk());
   // chosen: an atime no clock gives now.
   constexpr struct timespec kAtime = {.tv_sec = 1000000000, .tv_nsec = 7};
   struct timespec times[2] = {kAtime, {.tv_nsec = UTIME_OMIT}};
-  ASSERT_THAT(
-      backing::BackingUtimensat(root_, "snap", times, AT_SYMLINK_NOFOLLOW),
-      IsOk());
-  ASSERT_OK_AND_ASSIGN(struct statx parent,
-                       backing::BackingStatx(root_, "snap", AT_SYMLINK_NOFOLLOW,
-                                             STATX_BASIC_STATS));
+  ASSERT_THAT(BackingUtimensat(root_, "snap", times, AT_SYMLINK_NOFOLLOW),
+              IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      struct statx parent,
+      BackingStatx(root_, "snap", AT_SYMLINK_NOFOLLOW, STATX_BASIC_STATS));
 
   ASSERT_OK_AND_ASSIGN(struct timespec before,
                        syscalls::clock_gettime(CLOCK_REALTIME_COARSE));
-  ASSERT_OK_AND_ASSIGN(
-      struct statx again,
-      backing::BackingStatx(root_, "snap/b", AT_SYMLINK_NOFOLLOW,
-                            STATX_BASIC_STATS | STATX_BTIME));
+  ASSERT_OK_AND_ASSIGN(struct statx again,
+                       BackingStatx(root_, "snap/b", AT_SYMLINK_NOFOLLOW,
+                                    STATX_BASIC_STATS | STATX_BTIME));
   ASSERT_OK_AND_ASSIGN(struct timespec after,
                        syscalls::clock_gettime(CLOCK_REALTIME));
   EXPECT_EQ(again.stx_ino, uint64_t{BTRFS_EMPTY_SUBVOL_DIR_OBJECTID});
@@ -1101,19 +1069,17 @@ TEST_F(SubvolFactsTest, APlaceholderIsMadeAnewAtEachInstantiation) {
 // follows the held descriptor, not the name (DirCacheFS::PlaceholderAttr).
 TEST_F(SubvolFactsTest, AHeldPlaceholderIsNotMadeAnew) {
   ASSERT_THAT(MakeSnapshotOfANest(), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor held,
-      backing::BackingOpenat(root_, "snap/b", O_PATH | O_DIRECTORY));
-  ASSERT_OK_AND_ASSIGN(struct stat before, backing::BackingFstat(held));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       BackingOpenat(root_, "snap/b", O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(struct stat before, BackingFstat(held));
   ASSERT_NE(before.st_uid, kNobody);
-  ASSERT_THAT(backing::BackingFchownat(root_, "snap", kNobody, kNobody,
-                                       AT_SYMLINK_NOFOLLOW),
-              IsOk());
+  ASSERT_THAT(
+      BackingFchownat(root_, "snap", kNobody, kNobody, AT_SYMLINK_NOFOLLOW),
+      IsOk());
   for (bool by_name : {false, true}) {
     SCOPED_TRACE(by_name ? "by name" : "held");
-    ASSERT_OK_AND_ASSIGN(struct stat after, by_name
-                                                ? StatAt(root_, "snap/b")
-                                                : backing::BackingFstat(held));
+    ASSERT_OK_AND_ASSIGN(struct stat after, by_name ? StatAt(root_, "snap/b")
+                                                    : BackingFstat(held));
     EXPECT_EQ(after.st_uid, before.st_uid);
     EXPECT_EQ(after.st_gid, before.st_gid);
     EXPECT_EQ(after.st_ctim.tv_sec, before.st_ctim.tv_sec);
@@ -1130,15 +1096,13 @@ TEST_F(SubvolFactsTest, AHeldPlaceholderIsNotMadeAnew) {
 TEST_F(SubvolFactsTest, NothingCanBeMadeInASnapshotsPlaceholder) {
   ASSERT_THAT(MakeSnapshotOfANest(), IsOk());
 
-  EXPECT_EQ(StatusToErrno(backing::BackingMkdirat(root_, "snap/b/dir", 0755)),
-            EPERM);
-  EXPECT_EQ(
-      StatusToErrno(backing::BackingOpenat(root_, "snap/b/file",
-                                           O_CREAT | O_EXCL | O_WRONLY, 0644)
-                        .status()),
-      EACCES);
-  EXPECT_EQ(StatusToErrno(backing::BackingRenameat2(root_, "snap/file", root_,
-                                                    "snap/b/file", 0)),
+  EXPECT_EQ(StatusToErrno(BackingMkdirat(root_, "snap/b/dir", 0755)), EPERM);
+  EXPECT_EQ(StatusToErrno(BackingOpenat(root_, "snap/b/file",
+                                        O_CREAT | O_EXCL | O_WRONLY, 0644)
+                              .status()),
+            EACCES);
+  EXPECT_EQ(StatusToErrno(
+                BackingRenameat2(root_, "snap/file", root_, "snap/b/file", 0)),
             EPERM);
   EXPECT_THAT(DirentInos(root_, "snap/b"), IsOkAndHolds(IsEmpty()));
 }
@@ -1169,12 +1133,12 @@ class SubvolRemountFactsTest : public ::testing::Test {
 
   absl::Status Mount() {
     RETURN_IF_ERROR(
-        backing::BackingMount("/dev/vdc", mount_point_, "btrfs", 0, nullptr));
+        BackingMount("/dev/vdc", mount_point_, "btrfs", 0, nullptr));
     mounted_ = true;
     return absl::OkStatus();
   }
   absl::Status Unmount() {
-    RETURN_IF_ERROR(backing::BackingUmount2(mount_point_, 0));
+    RETURN_IF_ERROR(BackingUmount2(mount_point_, 0));
     mounted_ = false;
     return absl::OkStatus();
   }
@@ -1199,7 +1163,7 @@ TEST_F(SubvolRemountFactsTest, TreeIdUuidAndOtransidSurviveAnUnmount) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor top, OpenDirectory(mount_point_));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor opened,
-      backing::BackingOpenByHandleAt(
+      BackingOpenByHandleAt(
           top, Handle::Btrfs(BTRFS_FIRST_FREE_OBJECTID, before.treeid, 0).get(),
           O_RDONLY | O_DIRECTORY));
   EXPECT_THAT(InfoOf(opened),
@@ -1237,7 +1201,7 @@ TEST_F(SubvolRemountFactsTest, AnAllZeroUuidIsReportedAndKeptAsItIs) {
   // A change in its tree: the commit writes its root item back.
   ASSERT_THAT(WriteFile(absl::StrCat(converted, "/file")), IsOk());
   ASSERT_OK_AND_ASSIGN(FileDescriptor in_it, OpenDirectory(converted));
-  ASSERT_THAT(backing::BackingSyncfs(in_it), IsOk());
+  ASSERT_THAT(BackingSyncfs(in_it), IsOk());
   in_it = FileDescriptor();
   ASSERT_THAT(Unmount(), IsOk());
   ASSERT_THAT(Mount(), IsOk());

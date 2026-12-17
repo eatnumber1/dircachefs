@@ -503,48 +503,48 @@ prints. A request's first step runs inside `Arrive`.
 | Action | What it does | `docs/design.md` | dcfs |
 |---|---|---|---|
 | `Arrive` | A request arrives and runs its first step (taking D's lock if `KernelDirLock` and the request needs it) | Concurrency | `fuse_ops.cc` dispatch |
-| `LookupStep` | Cache lookup of a name: serve a known answer, else resolve it alone (listing complete) or list the directory | Population policy | `backing::LookupOrPopulate`, `CachedLookup` |
-| `ResolveProbe` | Fill snapshot and probe of one name | Population policy, Concurrency (fill guards) | `backing::ResolveName`, `BeginFill`, `ProbeChild` |
+| `LookupStep` | Cache lookup of a name: serve a known answer, else resolve it alone (listing complete) or list the directory | Population policy | `LookupOrPopulate`, `CachedLookup` |
+| `ResolveProbe` | Fill snapshot and probe of one name | Population policy, Concurrency (fill guards) | `ResolveName`, `BeginFill`, `ProbeChild` |
 | `ResolveCommit` | Record the name if `CanFill(D)`; answer from the probe either way | same | `ResolveName`, `CanFill`, `SetNegative`/`LinkDentry` |
-| `PopulateRead` | Fill snapshot, D's epoch, getdents64 and every probe | Population policy | `backing::PopulateDirectory` phase A, `DirEpoch` |
+| `PopulateRead` | Fill snapshot, D's epoch, getdents64 and every probe | Population policy | `PopulateDirectory` phase A, `DirEpoch` |
 | `PopulateCommit` | If `CanFill(D)` and the epoch is unchanged: link the listed names, prune the rest, mark complete. Answer from the cache if recorded, else from the listing | Population policy, Concurrency (compare-and-set completeness) | `PopulateDirectory` phase B, `PruneDentriesNotIn`, `MarkDirComplete` |
 | `ReaddirStep` | If `IsDirComplete`, serve the listing (the present rows) at once, before any syscall; else populate once and check again (still not, `EAGAIN`). Readdirplus then refreshes D's attributes if unknown | Population policy | `DirCacheFS::ListCached`, `Readdir`, `Readdirplus`, `IsDirComplete`, `ListDir` |
 | `ReaddirplusStat`, `ReaddirplusFill` | Readdirplus: statx of D, then fill D's attributes and reply | same | `DirCacheFS::Readdirplus`, `EntryFor` |
-| `GetattrStat`, `GetattrFill` | Getattr of D with unknown attributes: statx, fill if `CanFill(D)`; reply what was read (a getattr with valid attributes is served in `Arrive`) | Concurrency (fill guards) | `DirCacheFS::Getattr`, `EntryFor`, `backing::RefreshAttrs`, `FillAttrs` |
+| `GetattrStat`, `GetattrFill` | Getattr of D with unknown attributes: statx, fill if `CanFill(D)`; reply what was read (a getattr with valid attributes is served in `Arrive`) | Concurrency (fill guards) | `DirCacheFS::Getattr`, `EntryFor`, `RefreshAttrs`, `FillAttrs` |
 | (create, first step) | Phase 1: the name and D's attributes unknown, D dirty, committed kSync unless D is durably dirty (fast path) | The write-through protocol: Phase 1 | `DirCacheFS::CreateChild`, `BeginCreate`, `BeginMutation` |
-| `CreateSyscall` | Phase 2: mkdirat/openat(O_CREAT)... (a linkcreate: linkat of the unnamed file, which is new to D, and its phase 3 comes next, knowing it); `EEXIST` if the name exists | Phase 2 | `backing::MkdirAt` etc.; `backing::LinkAt` |
-| `CreateProbe` | Probe the new name (not a linkcreate's); nothing found goes straight to `CreatePhase3`'s failure | Phase 3 | `backing::RecordNewChild` phase A |
-| `CreateDirStat` | Row F1513: D's statx, with the mutation in flight | Phase 3 | `backing::ReadPhase3Attrs` |
-| `CreatePhase3` (`...Owned`, `...NotOwned`) | One transaction: the dentry and D's attributes if `Owns(D)`; `Mutation::End`; the reply | Phase 3, Concurrency (`Owns`) | `RecordNewChild` phase B (a linkcreate: `backing::RecordRelinked`), `RecordPhase3Attrs`, `Mutation::Owns`, `End` |
+| `CreateSyscall` | Phase 2: mkdirat/openat(O_CREAT)... (a linkcreate: linkat of the unnamed file, which is new to D, and its phase 3 comes next, knowing it); `EEXIST` if the name exists | Phase 2 | `MkdirAt` etc.; `LinkAt` |
+| `CreateProbe` | Probe the new name (not a linkcreate's); nothing found goes straight to `CreatePhase3`'s failure | Phase 3 | `RecordNewChild` phase A |
+| `CreateDirStat` | Row F1513: D's statx, with the mutation in flight | Phase 3 | `ReadPhase3Attrs` |
+| `CreatePhase3` (`...Owned`, `...NotOwned`) | One transaction: the dentry and D's attributes if `Owns(D)`; `Mutation::End`; the reply | Phase 3, Concurrency (`Owns`) | `RecordNewChild` phase B (a linkcreate: `RecordRelinked`), `RecordPhase3Attrs`, `Mutation::Owns`, `End` |
 | `CreatePhase3Failed` | With `Phase3CanFail`: the transaction fails; nothing recorded, `End`, EEXIST (a linkcreate: 0) | Phase 3 | `CreatedButNotCompleted` |
 | `CreateFailed` | Failed phase 2: `End`, re-resolve the name, reply the error | Phase 2 | `ReresolveAfterFailure` |
 | (attrchange, first step) | Phase 1: D's attributes unknown, D dirty (kSync unless durably dirty) | The write-through protocol: Phase 1 | `DirCacheFS::Setattr`, `Setxattr`, `Removexattr`, `Ioctl` (SETFLAGS, FSSETXATTR); `BeginAttrChange`, `BeginXattrChange` |
-| `AttrChangeSyscall` | Phase 2: the syscall changes D's attributes (never fails in the model) | Phase 2 | `backing::SetAttr`, `SetXattr`, `RemoveXattr`, `IoctlFd` |
-| `AttrChangeDirStat` | Row F1513: D's statx, with the mutation in flight | Phase 3 | `backing::ReadPhase3Attrs` |
+| `AttrChangeSyscall` | Phase 2: the syscall changes D's attributes (never fails in the model) | Phase 2 | `SetAttr`, `SetXattr`, `RemoveXattr`, `IoctlFd` |
+| `AttrChangeDirStat` | Row F1513: D's statx, with the mutation in flight | Phase 3 | `ReadPhase3Attrs` |
 | `AttrChangePhase3` (`...Owned`, `...NotOwned`, `...Failed`) | D's attributes if `Owns(D)`; `Mutation::End` (`AttrChangeEnd`); the reply | Phase 3 | `RecordPhase3Attrs`, `Mutation::End` |
 | `UnlinkPhase1` | After resolving the name: `ENOENT`, or phase 1 (name and D's attributes unknown, D dirty). Without the kernel's lock only, if a change of D's entries began or ended since the request arrived (`rsnap`, of `eseq`) or is in flight (`Phase1Verifies` fails), it writes nothing and waits (`U_wait`); the code has no such branch | Phase 1 | `DirCacheFS::RemoveChild`, `BeginRemove` |
 | `UnlinkWait`, `RenameWait` | Once no change of D's entries is in flight, resolve the (first) name again with a fresh snapshot, and go on to phase 1 again: the retry without bound a multi-threaded dcfs needs (P6-S1) | Concurrency ("waiting or ... retrying without bound") | none: the code relies on the kernel's lock |
-| `UnlinkSyscall` | unlinkat; `ENOENT` if gone | Phase 2 | `backing::UnlinkAt` |
-| `UnlinkDirStat` | Row F1513: D's statx, with the mutation in flight | Phase 3 | `backing::ReadPhase3Attrs` |
+| `UnlinkSyscall` | unlinkat; `ENOENT` if gone | Phase 2 | `UnlinkAt` |
+| `UnlinkDirStat` | Row F1513: D's statx, with the mutation in flight | Phase 3 | `ReadPhase3Attrs` |
 | `UnlinkPhase3` (`...Owned`, `...NotOwned`, `...Failed`) | One transaction: name absent and D's attributes if `Owns(D)`; `End`; the reply | Phase 3 | `SetNegative`, `RecordPhase3Attrs`, `Mutation::Owns` |
 | `UnlinkFailed` | As for create | | `ReresolveAfterFailure` |
 | `RenameResolveDst` | After resolving the source: `ENOENT`, or resolve the destination. A rename arrives with flags `fl` (`RenameFlags`: `"none"`, or in the rename configurations also `"noreplace"`, `"exchange"` and `"whiteout"`) | | `DirCacheFS::Rename` |
 | `RenamePhase1` | A `RENAME_EXCHANGE` whose destination resolved absent replies `ENOENT`. Else both names and D's attributes unknown, D dirty (`RenameMarks`); an exchange keeps the destination (`dst`). Without the kernel's lock only, where `Phase1Verifies` fails, it waits (`R_wait`), as in `UnlinkPhase1` (`BugRenameStaleSource`: never) | Phase 1 | `BeginRename`, `DirCacheFS::Rename` |
-| `RenameSyscall` | renameat2 on what the names hold now (`RenamedNames`): `ENOENT` if the source is gone, or the destination for an exchange; `EEXIST` if the destination exists for `RENAME_NOREPLACE`; with `RenameCanRefuse`, `"EREFUSED"` (every other error, changing nothing). P6-S7: `ENOTDIR` or `EISDIR` if the destination exists and is not of the source's type (not for an exchange); the kernel answers those itself before FUSE (`vfs_rename`'s `may_delete_dentry`), here the backing does after phase 1, which is more than the code does. A rename across D and E changes E's attributes too | Phase 2 | `backing::RenameAt` |
+| `RenameSyscall` | renameat2 on what the names hold now (`RenamedNames`): `ENOENT` if the source is gone, or the destination for an exchange; `EEXIST` if the destination exists for `RENAME_NOREPLACE`; with `RenameCanRefuse`, `"EREFUSED"` (every other error, changing nothing). P6-S7: `ENOTDIR` or `EISDIR` if the destination exists and is not of the source's type (not for an exchange); the kernel answers those itself before FUSE (`vfs_rename`'s `may_delete_dentry`), here the backing does after phase 1, which is more than the code does. A rename across D and E changes E's attributes too | Phase 2 | `RenameAt` |
 | `RenamePhase3` | If `Owns(D)`: destination -> the resolved (and verified) source, source name absent (an exchange: the resolved destination; a whiteout: left unknown, `WhiteoutEntry`); `End`. P6-S7: each name on its own directory's guard (`R3Owns`: E's name on `OwnsE`), and `End` of E's guard too for a rename across D and E (`EndMutationOf`) | Phase 3 | `Rename`'s phase-3 transaction |
 | `RenamePhase3Failed` | With `Phase3CanFail`: phase 3's transaction fails; nothing is recorded, `End`, and the reply is 0 | Phase 3 | `LogPhase3Failure` in `DirCacheFS::Rename` |
-| `RenameDirStat`, `RenameDirStatE` | Row F1513: D's statx, then (across D and E) E's, with the mutation in flight; the phase-3 transaction records each directory's attributes on its own guard | Phase 3 | `backing::ReadPhase3Attrs` |
+| `RenameDirStat`, `RenameDirStatE` | Row F1513: D's statx, then (across D and E) E's, with the mutation in flight; the phase-3 transaction records each directory's attributes on its own guard | Phase 3 | `ReadPhase3Attrs` |
 | `RenameFailed`, `RenameFailed2` | As for create (a failure re-resolves both names) | | `ReresolveAfterFailure` |
-| (sync, syncfs, ffsync, first step) | The periodic sync point, or (step 25.28f) a client's `FUSE_SYNCFS` or `FSYNC` of F: snapshot of the fill guards' clock, then the backing steps (`SyncSteps`): syncfs, every backing write so far durable (`SyncBarrier`), or step 25.28f's arm A or C, each step able to fail (`SyncCanFail`), what succeeded persisted (`StepsPersist`) | Sync points | `backing::SyncBacking`, `BeginSync` |
+| (sync, syncfs, ffsync, first step) | The periodic sync point, or (step 25.28f) a client's `FUSE_SYNCFS` or `FSYNC` of F: snapshot of the fill guards' clock, then the backing steps (`SyncSteps`): syncfs, every backing write so far durable (`SyncBarrier`), or step 25.28f's arm A or C, each step able to fail (`SyncCanFail`), what succeeded persisted (`StepsPersist`) | Sync points | `SyncBacking`, `BeginSync` |
 | `SyncClearDirty` | Clear D's dirty row (normal durability) unless no step that persists it succeeded (`CoversD`, `DoneSteps`), or a mutation of D began or ended since the snapshot or is in flight; likewise E's and F's rows; forget `dirty.durable`; a client's request commits as the durable point and replies; a failed step's sync point replies `EIO` | Sync points | `ClearDirty` |
 | `CacheDurable` | Step 25.28b: the periodic sync point's durable point of the cache (an fsync of its WAL): every commit so far is durable (`dbOpts` becomes `{dbCur}`). At any moment no request is between two syscalls, which covers where the code runs it: after the reply of the request whose start ran the sync point, before the next request is read | Sync points (the cache's durable point) | `DirCacheFS::MakeCacheDurable`, `FinishSyncPoint`, `sqlite3::Connection::MakeDurable` |
-| (fsync, fsyncdir, first step), `FsyncReply` | Step 25.28b: the kernel's FSYNC of the file a name holds (`fsync`, step 12.8) or its FSYNCDIR of D (`fsyncdir`): the fsync passed through (`FsyncOnly`: what the regime's fsync makes durable, nothing more), then the cache's durable point (`CacheDurable`'s effect; `FsyncedCacheDurable` checks it, `known_bugs/fsync_skips_durable_point` leaves it out) and the reply. A sync point of a file, with no syncfs, the dirty set stays (`FsyncSyncPoint` is FALSE; `known_bugs/sync_by_file_fsync` sets it) | Sync points (fsync) | `DirCacheFS::Fsync`, `Fsyncdir`, `backing::FsyncFd`, `FsyncDir` |
+| (fsync, fsyncdir, first step), `FsyncReply` | Step 25.28b: the kernel's FSYNC of the file a name holds (`fsync`, step 12.8) or its FSYNCDIR of D (`fsyncdir`): the fsync passed through (`FsyncOnly`: what the regime's fsync makes durable, nothing more), then the cache's durable point (`CacheDurable`'s effect; `FsyncedCacheDurable` checks it, `known_bugs/fsync_skips_durable_point` leaves it out) and the reply. A sync point of a file, with no syncfs, the dirty set stays (`FsyncSyncPoint` is FALSE; `known_bugs/sync_by_file_fsync` sets it) | Sync points (fsync) | `DirCacheFS::Fsync`, `Fsyncdir`, `FsyncFd`, `FsyncDir` |
 | (write, first step), `WriteSyscall`, `WriteReply` | Step 12.8: a write of new contents to the file a name holds, through its writable open (passthrough; `ENOENT` if the name holds none), then the reply. It changes the file's data only, which no record of D's covers (the open's phase 1 and release are the file's, not modelled); it gives the crash regimes data to reorder | | `fuse_ops.cc` WRITE through passthrough |
 | `InterruptArrives` | With `Interrupts` (step 22.5): the kernel's FUSE_INTERRUPT for a request in flight arrives, at any step, once (in the safety configurations, only where its next step reads it: `CanArriveWhereItMatters`). Nothing changes but the request's `intr`; it goes on to its next interruption point | Cancellation | libfuse's `do_interrupt` (`SessionLoop::Drain`) |
 | `Interrupt` | An interruption point, just before a backing syscall (`RN_probe`, `PD_read`, `PD_commit`: the population's reads abandoned, `PD_commit` standing for the checks between probe batches only; `GA_stat`: the refresh not taken; `C_sys`, `U_sys`, `R_sys`, `A_sys`; F's `FC_sys`, `FS_sys`, `FG_stat`, `FG_rstat`, a write's `W_sys`), finds the request's interrupt arrived: the request replies `EINTR`; a mutation past phase 1 `End`s (D's, or F's for F's setattr) without phase 3, its names and attributes left unknown and dirty, the backing unchanged. An obligation (step 22.5): at an interruption point an interrupted request has no other step (`Proceeds`, in `At`). Never between a syscall and its phase 3 | Cancellation | `CheckInterrupted` (`dcfs/interruption_point.h`), `SessionLoop` |
 | `Crash` | A kernel crash or power loss (`PowerLoss`: each disk keeps any of its possible states, the backing filesystem's from `BCrash` under its regime, and that is now all there is) or a daemon crash (`DaemonCrash`: the disks keep everything, but nothing more is durable than before, step 12.6b); memory is lost. `Next` takes it as `CrashServing`, `CrashRecovering` (from `Restart` to `ProbesDone`) and `CrashStopping`, so that coverage shows each fires. On `MC_small.cfg` (one crash, starting up) `CrashRecovering` can only follow a clean shutdown, an empty recovery; `MC_recovery.cfg` (two crashes) has a crash during the recovery of a dirty database (step 12.6). The locks a crashed daemon held go in this one step; `instance.tla` releases them one at a time ([The instance model](#the-instance-model)) | Crashes, power loss and recovery | |
-| `Restart`, `Recover`, `StartRun`, `ProbesDone` | Start again: `RecoverDirty` (one transaction; it may also make unknown any present dentry, standing for those that point at dirty children, which the model does not track: `RecoverForgetting`; it keeps the dirty set, which only a sync point clears: step 12.6b), then `clean_shutdown = 0` with kSync, then (after `InitRoot`'s fill) the probe of the recovered rows ends | Recovery; Startup | `backing::StartRun`, `RecoverDirty`, `backing::Startup` |
-| `BeginShutdown`, `StopSync`, `StopClear`, `StopCkpt`, `StopFlag` | Unmount, sync point, TRUNCATE checkpoint, `clean_shutdown = 1` with kSync, exit | Shutdown; What the clean-shutdown flag adds | `backing::FinishRun` |
+| `Restart`, `Recover`, `StartRun`, `ProbesDone` | Start again: `RecoverDirty` (one transaction; it may also make unknown any present dentry, standing for those that point at dirty children, which the model does not track: `RecoverForgetting`; it keeps the dirty set, which only a sync point clears: step 12.6b), then `clean_shutdown = 0` with kSync, then (after `InitRoot`'s fill) the probe of the recovered rows ends | Recovery; Startup | `StartRun`, `RecoverDirty`, `Startup` |
+| `BeginShutdown`, `StopSync`, `StopClear`, `StopCkpt`, `StopFlag` | Unmount, sync point, TRUNCATE checkpoint, `clean_shutdown = 1` with kSync, exit | Shutdown; What the clean-shutdown flag adds | `FinishRun` |
 
 ## Properties
 
@@ -1478,11 +1478,11 @@ right after the code the model's step stands for, with no backing syscall
 |---|---|---|---|---|
 | `RequestBegin` / `RequestEnd` | `fuse_ops.cc` (`Serve`): dispatch, reply | `reply` (`errno`, and a lookup's `ans`) | which steps are one request; `T_Reply`: the model's request has replied, with the same errno class and answer (step 12.7b) | Concurrency |
 | `Replied` | `fuse_ops.cc` (`Serve`), after the reply: the errno sent (`FuseRequest::errno_sent`) | the `reply` line's `errno` | the class of the model's reply | Concurrency |
-| `LookupAnswered` | `backing::LookupOrPopulate`, before it returns | the `reply` line's `ans` (a lookup's) | the entry the model's lookup replied | Population policy |
+| `LookupAnswered` | `LookupOrPopulate`, before it returns | the `reply` line's `ans` (a lookup's) | the entry the model's lookup replied | Population policy |
 | `GetattrBegin` / `GetattrEnd` | `DirCacheFS::FreshAttr` | `attr_check`, `rdp_attr_check` | `Arrive` of a getattr (`GAFrom`); for Readdirplus's ".", part of its `RDFrom` (`T_ReaddirplusAttrCheck`) | Population policy; Concurrency (fill guards) |
-| `LookupBegin` / `LookupEnd` | `backing::LookupOrPopulate` | | a LookupOrPopulate of a lookup, an unlink's or rename's resolve, or a failed mutation's re-resolve | Population policy |
-| `RefreshBegin` / `RefreshEnd` | `backing::RefreshAttrs`, `RefreshAttrsFromFd` (also the refresh that ends `DirCacheFS::ReconcileWritten`, step 23.1: a file's, never a directory's, so no directory's trace has a line for it) | `attr_check` (a refresh of unknown attributes that no request of the directory expects) | the statx and fill that end a getattr, readdirplus or mutation; otherwise a getattr of its own | The write-through protocol: Phase 3 |
-| `SyncBegin` / `SyncEnd` | `backing::SyncBacking` | | a sync request (or, in `FinishRun`, `StopSync`/`StopClear`) | Sync points |
+| `LookupBegin` / `LookupEnd` | `LookupOrPopulate` | | a LookupOrPopulate of a lookup, an unlink's or rename's resolve, or a failed mutation's re-resolve | Population policy |
+| `RefreshBegin` / `RefreshEnd` | `RefreshAttrs`, `RefreshAttrsFromFd` (also the refresh that ends `DirCacheFS::ReconcileWritten`, step 23.1: a file's, never a directory's, so no directory's trace has a line for it) | `attr_check` (a refresh of unknown attributes that no request of the directory expects) | the statx and fill that end a getattr, readdirplus or mutation; otherwise a getattr of its own | The write-through protocol: Phase 3 |
+| `SyncBegin` / `SyncEnd` | `SyncBacking` | | a sync request (or, in `FinishRun`, `StopSync`/`StopClear`) | Sync points |
 | `LookupDecided` | `LookupOrPopulate`, after the cache read | `lookup` | `LookupStep`, or the `Arrive` of a lookup, unlink or rename (`LKFrom`): served, `RN_probe` next, or `PD_read` next | Population policy |
 | `ResolveProbed` | `ProbeChild` (for `ResolveName`), after its openat and statx | `probe` | `ResolveProbe` | Population policy; Concurrency |
 | `ResolveCommitted` | `ResolveName`, after its transaction | `resolve_commit`; then the `child_fill` lines of its `ChildRowRecorded` | `ResolveCommit`; `T_GetattrWhole` (below) | Population policy |
@@ -1491,10 +1491,10 @@ right after the code the model's step stands for, with no backing syscall
 | `PopulateCommitted` | `PopulateDirectory`, after phase B | `populate_commit`; then its `child_fill` lines | `PopulateCommit` | Population policy; Concurrency (completeness epoch) |
 | `ListChecked` | `DirCacheFS::ListCached`, after `IsDirComplete` | `list_check` | `ReaddirStep`, or the `Arrive` of a readdir (`RDFrom`) | Population policy (Readdir) |
 | `AttrsStatted` | `RefreshAttrs*` and `ReadPhase3Attrs`, after the statx; `bad` says the statx has a time that is no time | `stat` (`bad`) | `GetattrStat`, `ReaddirplusStat`, `CreateDirStat`, `UnlinkDirStat`, `RenameDirStat`, `AttrChangeDirStat` | Phase 3 |
-| `AttrsFilled` | `backing::FillAttrs`, after its transaction | `fill` | `GetattrFill`, `ReaddirplusFill` | Concurrency (fill guards) |
-| `ParentLookupStarted` | `backing::ParentOf`, after its fill snapshot | | (where `T_GetattrWhole`'s snapshot is) | Population policy |
-| `ParentRecorded` | `backing::ParentOf`, after recording the parent row, with the code's decision `filled` | `child_fill`, or `unexplained` if it filled against the guard's rule | `T_GetattrWhole` | Population policy |
-| `RootRecorded` | `backing::InitRoot`, with the code's decision `filled` (false for a statx time that is no time) | `child_fill` | `T_GetattrWhole` | Startup |
+| `AttrsFilled` | `FillAttrs`, after its transaction | `fill` | `GetattrFill`, `ReaddirplusFill` | Concurrency (fill guards) |
+| `ParentLookupStarted` | `ParentOf`, after its fill snapshot | | (where `T_GetattrWhole`'s snapshot is) | Population policy |
+| `ParentRecorded` | `ParentOf`, after recording the parent row, with the code's decision `filled` | `child_fill`, or `unexplained` if it filled against the guard's rule | `T_GetattrWhole` | Population policy |
+| `RootRecorded` | `InitRoot`, with the code's decision `filled` (false for a statx time that is no time) | `child_fill` | `T_GetattrWhole` | Startup |
 | `MutationBegun` | `BeginMutation`, after the commit and `RegisterMutation` (also `BeginAttrChange` in `DirCacheFS::ReconcileWritten` at a written file's last FORGET, step 23.1, outside any request: a file's, so no directory's trace has a line for it, and the recorder's check that no other directory changed covers it) | `phase1` (`begun`, `synced`) | the create's `Arrive` (`C1From`), `UnlinkPhase1`, `RenamePhase1`, the attribute change's `Arrive` (`A1From`) | Phase 1 |
 | `NameResolved` | `RemoveChild`, `Rename`, after the (source) resolve | `resolved` | `UnlinkPhase1`'s ENOENT case; `RenameResolveDst` | Phase 1 |
 | `MutationSyscallStarting` | `CreateChild`, `RemoveChild`, `Rename`, `Link`, `Setattr`, `Setxattr`, `Removexattr`, `Ioctl` (a set), before the syscall | (`unexplained` if phase 1 has not begun) | none: the recorder requires the request's phase 1 to have begun | Phase 2 |
@@ -1509,15 +1509,15 @@ right after the code the model's step stands for, with no backing syscall
 | `SyncfsDone` | `SyncBacking`, after the syncfs calls | `syncfs` | nothing (the model's syncfs takes effect at S1) | Sync points |
 | `SyncCleared` | `SyncBacking`, after `ClearDirty` | `sync_clear`, `stop_clear` | `SyncClearDirty`; `StopClear` | Sync points |
 | `CacheMadeDurable` | `DirCacheFS::MakeCacheDurable`, after the cache's durable point: the periodic sync point's, or an FSYNC's or FSYNCDIR's (step 25.28b) | `cache_durable`, in every directory's trace | `CacheDurable` | Sync points (the cache's durable point) |
-| `RunStarting` | `backing::StartRun`, first | `crash` (if the clean-shutdown flag is 0), `restart` | `Crash`, `Restart` (`instance.tla`'s steps, a dying daemon's releases and the umount helper's wait, have no event: the code records none, and `StartRun` comes after the start's instance lock check) | Crashes, power loss and recovery |
+| `RunStarting` | `StartRun`, first | `crash` (if the clean-shutdown flag is 0), `restart` | `Crash`, `Restart` (`instance.tla`'s steps, a dying daemon's releases and the umount helper's wait, have no event: the code records none, and `StartRun` comes after the start's instance lock check) | Crashes, power loss and recovery |
 | `Recovered` | `StartRun`, after `RecoverDirty` | `recover`, with the keys of the inodes that were dirty (read at `RunStarting`) | `Recover`, a dentry made unknown in a clean D only if its object's key is among them | Recovery |
 | `RunStarted` | `StartRun`, after its kSync commit | `start_run` | `StartRun` | Startup |
-| `RecoveryDone` | `backing::Startup`, after the probe of the recovered rows (step 12.6b) | `recovery_done` | `ProbesDone` | Startup |
-| `ShutdownBegin`, `Checkpointed`, `CleanShutdownRecorded` | `backing::FinishRun` | `shutdown`, `checkpoint`, `clean` | `BeginShutdown`, `StopCkpt`, `StopFlag` | Shutdown |
-| `LifetimeChanged` | after every `++lookups_` (`ReplyEntry`, `Readdirplus`'s entries, `Create`, `Tmpfile`), a successful `Open`, the end of `Release`, each `Forget` and `ForgetMulti` entry, phase 3 of `RemoveChild` and of a rename over an object (`RefreshAfterRename`), and `backing::Startup`'s probe of a recovered row | (a nodeid's trace: `lookup`, `create`, `tmpfile`, `open`, `release`, `forget`, `removed`) | none in `dcfs.tla`; `lifetime.tla`'s ([below](#trace-validation-of-nodeids)) | Row lifetime; mmap after close |
+| `RecoveryDone` | `Startup`, after the probe of the recovered rows (step 12.6b) | `recovery_done` | `ProbesDone` | Startup |
+| `ShutdownBegin`, `Checkpointed`, `CleanShutdownRecorded` | `FinishRun` | `shutdown`, `checkpoint`, `clean` | `BeginShutdown`, `StopCkpt`, `StopFlag` | Shutdown |
+| `LifetimeChanged` | after every `++lookups_` (`ReplyEntry`, `Readdirplus`'s entries, `Create`, `Tmpfile`), a successful `Open`, the end of `Release`, each `Forget` and `ForgetMulti` entry, phase 3 of `RemoveChild` and of a rename over an object (`RefreshAfterRename`), and `Startup`'s probe of a recovered row | (a nodeid's trace: `lookup`, `create`, `tmpfile`, `open`, `release`, `forget`, `removed`) | none in `dcfs.tla`; `lifetime.tla`'s ([below](#trace-validation-of-nodeids)) | Row lifetime; mmap after close |
 | `Destroyed` | the end of `DirCacheFS::Destroy` | (every nodeid's trace: `destroy`) | `lifetime.tla`'s `Destroy` | mmap after close |
 | `Interrupted` | `CheckInterrupted` (`dcfs/interruption_point.h`), when the request being served was interrupted | `interrupt` (a mutation's with its `End`, after an `interrupt_arrives` line at the interruption point, step 22.5; a population's where it started, its reads abandoned; none for a request whose model request has replied, a listing's later entries: the code replies a short listing), the request's `EINTR` reply is its `reply` | `T_Interrupt` (the arrival and the act, unless an `interrupt_arrives` line came first); `T_InterruptArrives`: from then on the interruption point's only step is `Interrupt`, so a syscall line there is rejected (`trace_fault_interruption_point_ignored_test`) | Cancellation |
-| `OutOfBandChange` | `backing::ReconcileAttrs`, when it adopts a change | `cut` | none (no out-of-band changes in the model) | Out-of-band change detection |
+| `OutOfBandChange` | `ReconcileAttrs`, when it adopts a change | `cut` | none (no out-of-band changes in the model) | Out-of-band change detection |
 | `InodeForgetting`, `InodeForgotten` | `InvalidateInode` (and `DeleteInode`), before and after its DELETE | `gone`; `cut` (`invalidated`) | none. The recorder notes the present rows that point at the inode; once the (outermost) transaction has committed, a directory whose state changed by exactly those names becoming unknown is cut, any other change is `unexplained` | Identity model |
 
 ### The projection, and why it is sound
@@ -2019,7 +2019,7 @@ counts unchanged; `MC_atime.cfg`, `MC_atime_concurrent.cfg` and
 |---|---|---|
 | `fopen` (in `Arrive`) | A cold open marks F's row dirty, atime only, at normal durability, without touching F's guard (it records nothing: `GuardTouch::kNone`) (`OpenMark`); a shared one only counts | `DirCacheFS::OpenInode`, `MarkAtimeDirty` |
 | `FRead` | The kernel reads F through an open file: the backing filesystem stamps a new access time, in memory (durable only after a `syncfs`) | passthrough |
-| `frelease` (`Arrive`), `FileReleaseStat`, `FileReleaseFill` | The kernel's file is gone; the held fill: `statx` of the held descriptor, then nothing if the row has that, else in one transaction the attributes (if F's guard allows; else unknown) and the row dirty, atime only, and F's guard touched (`HeldFillMark`); the hold ends | `DirCacheFS::Release`, `backing::FillHeldAttrs` |
+| `frelease` (`Arrive`), `FileReleaseStat`, `FileReleaseFill` | The kernel's file is gone; the held fill: `statx` of the held descriptor, then nothing if the row has that, else in one transaction the attributes (if F's guard allows; else unknown) and the row dirty, atime only, and F's guard touched (`HeldFillMark`); the hold ends | `DirCacheFS::Release`, `FillHeldAttrs` |
 | `fgetattr` (`Arrive`), `FileGetattrStat`, `FileGetattrFill`, `FileRefreshStat`, `FileRefreshFill` | While held, the held fill, answered from its `statx`; else served from the cache if valid, else a refresh by handle (a fill, which, if F is held by then, also marks the row dirty and touches the guard) | `DirCacheFS::FreshAttr`, `UpdateAttr`'s `MarkIfOpen` |
 | `fset` (`Arrive`), `FileSetSyscall`, `FileSetEnd`, `FileSetStat`, `FileSetFill` | A setattr of F: phase 1 (unknown, a mutation's row, kSync unless durable), the syscall, `End`, the refresh as a fill | `DirCacheFS::Setattr` |
 | `SyncClearDirty` | Also clears F's row if it was in the snapshot (`fdirty`: a cold open's mark moves no clock), on the same terms as D's, and only if F was held neither at the snapshot nor now (`SyncKeepsHeld`); a covered row of a held F stays, as atime-only (the syncfs covered the mutation it stood for) | `ClearDirty`, `SyncSnapshot::open_files` |
@@ -2112,13 +2112,13 @@ attributes can be checked for being behind too. The database has F's row
 | Action | What it does | dcfs |
 |---|---|---|
 | `fcreate` (`Arrive`) | Phase 1 on D (F's name and D's attributes unknown, D dirty, kSync unless D is durably dirty), under D's lock | `DirCacheFS::CreateChild`, `BeginCreate` |
-| `FileCreateSyscall` | The create: F exists, with new attributes; D changes; `EEXIST` if F exists | `backing::MkdirAt`, ... |
-| `FileCreateProbe` | `RecordNewChild`'s snapshot and probe | `backing::RecordNewChild` phase A |
+| `FileCreateSyscall` | The create: F exists, with new attributes; D changes; `EEXIST` if F exists | `MkdirAt`, ... |
+| `FileCreateProbe` | `RecordNewChild`'s snapshot and probe | `RecordNewChild` phase A |
 | `FileCreatePhase3` | One transaction: F's row (attributes if F's guard allows), its dentry if `Owns(D)`, its mark; `Mutation::End`; F durably dirty if this transaction inserted the row (`BornHere`) | `RecordNewChild` phase B |
 | `FileCreateMark` | Only with `Phase3Split` (a known bug): the mark as a second transaction | |
 | `FileCreateFailed` | `EEXIST`: `End`, the reply | |
-| `flookup` (`Arrive`), `FileLookupCommit` | A lookup of F's name (it stands for a listing of D too): the snapshots and the probe, then the record: a negative dentry, or F's row upserted with its attributes (`ChildFilled`), born dirty if new and `FillMarks` says so, and the dentry if D's guard allows | `backing::ResolveName`, `RecordChild` |
-| `ProbesDone` | Also deletes F's row if it is in the dirty set for a mutation and F is gone (and drops its mark, which covers nothing then) | `backing::ProbeRecoveredRows` |
+| `flookup` (`Arrive`), `FileLookupCommit` | A lookup of F's name (it stands for a listing of D too): the snapshots and the probe, then the record: a negative dentry, or F's row upserted with its attributes (`ChildFilled`), born dirty if new and `FillMarks` says so, and the dentry if D's guard allows | `ResolveName`, `RecordChild` |
+| `ProbesDone` | Also deletes F's row if it is in the dirty set for a mutation and F is gone (and drops its mark, which covers nothing then) | `ProbeRecoveredRows` |
 
 `fset` (a setattr, or a writable open with its writes and its last
 release, as in step 23.10) commits its phase 1 at normal durability when F
@@ -2435,7 +2435,7 @@ readdir's population, at its `populate_read` line.
 FUSE handler to an interruption point or to the named runs above, in the
 style of 25.9's backing-door matcher. A static matcher (`clang-query`) can
 say that a function calling a mutation's backing wrapper
-(`backing::MkdirAt`, `UnlinkAt`, `RenameAt`, `SetAttr`, ...) also calls
+(`MkdirAt`, `UnlinkAt`, `RenameAt`, `SetAttr`, ...) also calls
 `CheckInterrupted`, which catches the code's form of
 `interruption_point_removed_create`; it cannot follow calls into
 `backing.cc` or check order. The complete check is dynamic, on the
@@ -2527,7 +2527,7 @@ cache's `filemap_read`).
 | `limitations/spinup_strictatime_writeback` | `limitation_spinup_strictatime_writeback_test` | `NoWritebackSpinup` | an open and a read from the page cache stamp F's access time; its writeback spins the idle disk up |
 | `limitations/spinup_relatime_writeback` | `limitation_spinup_relatime_writeback_test` | `NoWritebackSpinup` | the same under relatime (the first read after a change, or a day) |
 | `limitations/spinup_noatime_open_sync` | `limitation_spinup_noatime_open_sync_test` | `NoBarrierSpinup` | under noatime, the cold open's atime-only mark, once past the dirtytime expiry, drives a sync point whose `syncfs` flushes the idle disk |
-| `limitations/spinup_shutdown` | `limitation_spinup_shutdown_test` | `NoBarrierSpinup` | the clean shutdown's `syncfs` (`backing::FinishRun`) flushes the idle disk |
+| `limitations/spinup_shutdown` | `limitation_spinup_shutdown_test` | `NoBarrierSpinup` | the clean shutdown's `syncfs` (`FinishRun`) flushes the idle disk |
 | `limitations/spinup_dir_relatime` | `limitation_spinup_dir_relatime_test` | `DirSpinOnce` | under relatime the population stamps D's access time, and its writeback spins the disk up a second time |
 
 The bound of `RecoverySpinBound`: D's row costs at most two read
@@ -3272,7 +3272,7 @@ tier, a few seconds each).
 | `known_bugs/lifetime_tmpfile_row_survives_crash` | no sweep of unnamed rows at the start, nor a probe of the recovered rows (before step 23.7, review L5) | `UnnamedRowsSwept` | `TMPFILE`; crash; start: its row stays, nothing open |
 | `known_bugs/lifetime_forget_multi_counted_as_one` | each `FORGET_MULTI` entry takes off one lookup, not its nlookup | `LookupsExact` | two lookups of a; a `FORGET_MULTI` of both: dcfs counts one left, the kernel none (and a record or held descriptor would outlive the last `FORGET`) |
 | `known_bugs/lifetime_stub_nodeid_reused` | a tree id handed out again while dcfs runs (`BugTreeReuseWhileUp`), so a subvolume's derived nodeid stands for another while the kernel holds it. btrfs does not (`fs/btrfs/disk-io.c:btrfs_get_free_objectid` only counts up while the superblock is mounted, Linux v6.18; `kernel_facts_btrfs_subvol_test`'s B6), and dcfs's clone keeps it mounted. Until the clone-of-SOURCE plan's slice S3 this variant was step 12.4b's bug, found by this model: a stub's nodeid from a counter, `MAX(id) + 1` of the live stubs, which `cache_state.last_stub_id` fixed; the counter and its table go in slice S5a, so that bug can no longer be written here | `NodeidStable` (with `OutOfBand`) | look up the subvolume at 1 (tree id 1); the host deletes it and makes another at 1 on tree id 1, with a new uuid: the nodeid the kernel holds for the first resolves to the second |
-| `known_bugs/lifetime_crash_before_settle` | found by this model (formerly a finding), fixed in step 12.4b: a crash between an unlink's (rmdir's, rename's) backing syscall and its phase 3 left the row of an object with no name left, its nlink column still not 0, so the start's sweep kept it. Fixed by `ProbeRecoveredRows` (`backing.cc`), which `backing::Startup` runs after `InitRoot` and `StartupPurge` (the mount fds): at a start after an unclean shutdown, every row recovery found dirty is probed by handle, and goes if its object is gone or has no link left, directories included | `RowsNameLiveObjects` | unlink a (nothing held); crash; start: a's row stays, its object freed |
+| `known_bugs/lifetime_crash_before_settle` | found by this model (formerly a finding), fixed in step 12.4b: a crash between an unlink's (rmdir's, rename's) backing syscall and its phase 3 left the row of an object with no name left, its nlink column still not 0, so the start's sweep kept it. Fixed by `ProbeRecoveredRows` (`backing.cc`), which `Startup` runs after `InitRoot` and `StartupPurge` (the mount fds): at a start after an unclean shutdown, every row recovery found dirty is probed by handle, and goes if its object is gone or has no link left, directories included | `RowsNameLiveObjects` | unlink a (nothing held); crash; start: a's row stays, its object freed |
 | `known_bugs/lifetime_probe_list_in_memory` | found by this model (step 12.6, formerly `findings/lifetime_crash_during_probe`), fixed in step 12.6b: the start's probe worked from a list in memory, `RecoverDirty` having emptied the dirty set, so a crash during the probe lost the rows not yet probed (`Restart <- RestartForgetsProbeList`) | `RowsNameLiveObjects` (with two crashes; `RecoveryIdempotent` already at the first unclean start) | unlink a (nothing held); crash before its phase 3; the start lists a's row (no longer dirty); crash before the probe; the next start probes nothing |
 | `known_bugs/lifetime_destroy_with_open_files` | found by this model (formerly a finding), fixed in step 12.4b: DESTROY with a file still open (SIGTERM, a lazy unmount) and a clean shutdown (no writable open left: one keeps its row durably dirty); the start swept unnamed rows only after an unclean shutdown, so the row of an unlinked file open only for reading (nlink 0 since its phase 3), or of an `O_TMPFILE` file reopened read-only after its writable descriptor closed, stayed. Fixed by sweeping at every start, through the partial index `inodes_unlinked` (`nlink = 0`) | `UnnamedRowsSwept` (with `DestroyWithOpens`) | look a up; open it read-only; unlink it (phase 3 keeps the row, nlink 0); DESTROY; the start (clean, no sweep) |
 
@@ -3289,7 +3289,7 @@ Step 12.6 (recovery idempotence) found a fourth, kept as
 `findings/lifetime_crash_during_probe` until step 12.6b fixed it: the
 start's probe of the recovered rows worked from a list in memory.
 `StartRun` read the dirty set, `RecoverDirty` emptied it and `StartRun`'s
-kSync commit made that durable before `backing::Startup` probed the listed
+kSync commit made that durable before `Startup` probed the listed
 rows, so a crash during the probe lost the rows not yet probed, and the
 next start (clean flag unset, dirty set empty) probed nothing: the row of
 an object a cut removal freed stayed (identity stayed safe: its handle is
@@ -3329,7 +3329,7 @@ counted is not traced, and neither is a stub's.
 | `forget` (`n`, `batch`) | `kForgot`, `kForgotInBatch` (after the batch's reconciliation) | `T_LifeForget`: `Forget` or a `ForgetMulti` entry; the kernel must hold n lookups |
 | `destroy` | `Destroyed` | `T_LifeDestroy` |
 | `crash`, `restart`; `start` | `RunStarting` (by the clean-shutdown flag); `RunStarted` (after the sweep) | `T_LifeCrash` (whether the object has a name is free again: a removal the crash cut leaves no line), `T_LifeRestart`; `T_LifeStart` (the sweep, at every start) |
-| `probe` (`gone`) | `LifetimeChanged` `kProbed`: `backing::Startup`'s probe of a recovered row, after an unclean shutdown | `T_LifeProbe`: the row goes iff the object has no name (after a crash: is freed) |
+| `probe` (`gone`) | `LifetimeChanged` `kProbed`: `Startup`'s probe of a recovered row, after an unclean shutdown | `T_LifeProbe`: the row goes iff the object has no name (after a crash: is freed) |
 
 Each line carries what dcfs kept after the step (`st`: `lk`, `rec`, `wr`,
 `refs` from `DirCacheFS::LifetimeOf`, and `row` and `nl0` from the
@@ -3962,7 +3962,7 @@ a discrete clock and keeps only what the question needs:
 | `Finish` | The request ends: its reply, then the durable point if one is due | `DirCacheFS::FinishSyncPoint` |
 | `DurablePointFails` | The same with a durable point that fails (an I/O error of the cache disk) | its WARNING |
 | `Tick` | One tick of time passes (saturating at `Interval`) | the clock |
-| `PowerLossAndRestart` | The commits a power loss may lose are lost; the next process's clock starts | `backing::StartRun` |
+| `PowerLossAndRestart` | The commits a power loss may lose are lost; the next process's clock starts | `StartRun` |
 
 `SyncNow` resets the clock, clears the dirty set (`ClearDirty`, a normal
 commit) if it may be non-empty, and leaves the durable point due, which
@@ -4229,7 +4229,7 @@ subvolume never pass through dcfs (it refuses them; the administrator's
 bind of the subvolume carries them), so those attributes go stale. dcfs
 pins the root of each stub it hands out instead: an `O_PATH` descriptor,
 opened by the row's name and checked against the row's identity
-(`backing::PinBoundary`), from the first entry or attribute reply to
+(`PinBoundary`), from the first entry or attribute reply to
 `DESTROY` or a crash, through the kernel's `FORGET`s of the nodeid (russ,
 2026-12-16: "Pin for dcfs's lifetime"; F1549), unless a request finds the
 subvolume deleted or with no row. Every reply's attributes are an `fstat`
@@ -4240,7 +4240,7 @@ descriptor and one inode for each subvolume dcfs handed out. A pin on a deleted
 subvolume's root still answers (`kernel_facts_btrfs_subvol_test`'s B7),
 so before it answers, a pinned root is checked live by reopening its own
 handle, which reads no disk (russ, 2026-12-15: "Check on each stat, accept
-residue"; `backing::CheckPinLive`); a dead one is dropped and its stub
+residue"; `CheckPinLive`); a dead one is dropped and its stub
 answered as the backing answers for the name. The accepted residue: a pin
 of a deleted subvolume that no request touches stays until the next sync
 point's sweep finds it dead and unlisted (`DirCacheFS::SweepPins`), or dcfs
@@ -4282,10 +4282,10 @@ dcfs (`tools/repo_shape_models.txt`'s gap line).
 | Action | What it does | dcfs |
 |---|---|---|
 | `Probe(m)` | a listing's or a lookup's probe of name m records what is there; a name that holds no subvolume loses its row | `PopulateDirectory`, `ResolveName`, `SetRefused`, the triggers on `dentries` |
-| `Lookup(m)` | a `LOOKUP` of a name cached as refused, or its `READDIRPLUS` entry: the stub handed out with its attributes (`StubReply`: from the pin, or the root opened by name, checked and pinned; another object or none at the name is `ESTALE`) | `ReplyEntry`, `Readdirplus`, `StubEntry`, `PinnedRootStat`, `backing::PinBoundary` |
+| `Lookup(m)` | a `LOOKUP` of a name cached as refused, or its `READDIRPLUS` entry: the stub handed out with its attributes (`StubReply`: from the pin, or the root opened by name, checked and pinned; another object or none at the name is `ESTALE`) | `ReplyEntry`, `Readdirplus`, `StubEntry`, `PinnedRootStat`, `PinBoundary` |
 | `Getattr(s)` | `GETATTR` of a stub the kernel holds: `StubReply`, or `ESTALE` and the pin dropped once no row names it | `Getattr`, `StubEntry` |
-| `StaleCheck(s)` | a request on a stub whose pinned root's check finds it dead (`PinLive`): the pin goes, `ESTALE` (a `READDIRPLUS` lists the name plainly) | `PinnedRootStat`, `backing::CheckPinLive` |
-| `Sweep(s)` | a sync point drops the pin of a deleted subvolume that no row lists (a relisting or a cascade dropped the row after the kernel forgot the nodeid, so no request names it); a live one stays | `DirCacheFS::SweepPins`, `backing::PinGone` |
+| `StaleCheck(s)` | a request on a stub whose pinned root's check finds it dead (`PinLive`): the pin goes, `ESTALE` (a `READDIRPLUS` lists the name plainly) | `PinnedRootStat`, `CheckPinLive` |
+| `Sweep(s)` | a sync point drops the pin of a deleted subvolume that no row lists (a relisting or a cascade dropped the row after the kernel forgot the nodeid, so no request names it); a live one stays | `DirCacheFS::SweepPins`, `PinGone` |
 | `Forget(s, n)` | the kernel gives back n lookups; the pin stays | `Forget`, `ForgetMulti` |
 | `Stop`, `Start` | `DESTROY` or a crash: the kernel lets go of everything and the pins go; the rows stay | `Destroy` |
 | `Write(s)`, `Delete(m)`, `Make(m)` | the host writes inside a live subvolume, deletes one, or makes one at a free name, running or not | |

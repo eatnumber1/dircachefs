@@ -40,7 +40,7 @@ absl::Status WriteFrame(const FileDescriptor &out, std::string_view frame) {
   size_t done = 0;
   while (done < frame.size()) {
     absl::StatusOr<size_t> written =
-        backing::BackingWrite(out, frame.data() + done, frame.size() - done);
+        BackingWrite(out, frame.data() + done, frame.size() - done);
     if (written.ok()) {
       done += *written;
       continue;
@@ -55,13 +55,11 @@ absl::Status WriteFrame(const FileDescriptor &out, std::string_view frame) {
 // number on Linux, is "no more data now"; a read of 0 bytes is the same.
 absl::Status DrainCpuPipe(std::string_view pipe_path, int cpu,
                           const FileDescriptor &out, FlightDrainStats *stats) {
-  ASSIGN_OR_RETURN(
-      FileDescriptor pipe,
-      backing::BackingOpenat(DirFd::Cwd(), pipe_path, O_RDONLY | O_NONBLOCK));
+  ASSIGN_OR_RETURN(FileDescriptor pipe, BackingOpenat(DirFd::Cwd(), pipe_path,
+                                                      O_RDONLY | O_NONBLOCK));
   absl::FixedArray<char> buf(kReadBytes);
   while (true) {
-    absl::StatusOr<size_t> page =
-        backing::BackingRead(pipe, buf.data(), buf.size());
+    absl::StatusOr<size_t> page = BackingRead(pipe, buf.data(), buf.size());
     if (!page.ok()) {
       if (StatusToErrno(page.status()) == EAGAIN) return absl::OkStatus();
       return page.status();

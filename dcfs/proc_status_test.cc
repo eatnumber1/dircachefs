@@ -88,7 +88,7 @@ TEST(ProcStatusTest, ReadsThisProcess) {
       int n,
       syscalls::getgroups(static_cast<int>(groups.size()), groups.data()));
   groups.resize(static_cast<size_t>(n));
-  ASSERT_OK_AND_ASSIGN(backing::ProcDir proc, backing::ProcDir::Open());
+  ASSERT_OK_AND_ASSIGN(ProcDir proc, ProcDir::Open());
   ASSERT_OK_AND_ASSIGN(ProcCredentials read,
                        proc.ReadCredentials(syscalls::getpid()));
   EXPECT_EQ(read.fsuid, 0u);
@@ -105,7 +105,7 @@ TEST(ProcStatusTest, ReadsThisProcess) {
 // process.
 TEST(ProcStatusTest, ReadsAThreadThatDroppedCapFsetid) {
   ThreadAtFsuid thread(kThreadFsuid, CapFsetid::kDropped);
-  ASSERT_OK_AND_ASSIGN(backing::ProcDir proc, backing::ProcDir::Open());
+  ASSERT_OK_AND_ASSIGN(ProcDir proc, ProcDir::Open());
   ASSERT_OK_AND_ASSIGN(ProcCredentials read,
                        proc.ReadCredentials(thread.tid()));
   EXPECT_EQ(read.fsuid, kThreadFsuid);
@@ -121,7 +121,7 @@ TEST(ProcStatusTest, AThreadThatExitedIsUnreadable) {
   std::promise<pid_t> tid;
   std::thread([&] { tid.set_value(syscalls::gettid()); }).join();
   pid_t gone = tid.get_future().get();
-  ASSERT_OK_AND_ASSIGN(backing::ProcDir proc, backing::ProcDir::Open());
+  ASSERT_OK_AND_ASSIGN(ProcDir proc, ProcDir::Open());
   EXPECT_THAT(proc.ReadCredentials(gone), Not(IsOk()));
   EXPECT_THAT(proc.SharesMyUserNamespace(gone), Not(IsOk()));
 }
@@ -169,7 +169,7 @@ TEST(ProcStatusTest, AnIdMapMapsTheOutsideIdsOfItsRanges) {
 // This process's user namespace is the init one: it maps every id. A thread
 // that exited has no map files.
 TEST(ProcStatusTest, ATaskMapsIdsThroughItsMapFiles) {
-  ASSERT_OK_AND_ASSIGN(backing::ProcDir proc, backing::ProcDir::Open());
+  ASSERT_OK_AND_ASSIGN(ProcDir proc, ProcDir::Open());
   EXPECT_THAT(proc.MapsUidAndGid(syscalls::getpid(), 0, 2000),
               IsOkAndHolds(true));
   std::promise<pid_t> tid;

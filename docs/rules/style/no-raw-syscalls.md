@@ -25,9 +25,9 @@ tests, `dcfs/testonly/`, `bench/`, any C++ in `tools/` and any C++ under
 and no `std::filesystem` or file stream (`std::ifstream`, `std::ofstream`,
 `std::fstream`), which open and walk files behind the wrappers
 (`dcfs/testonly/files.h` has `ReadFileToString`, `ListDirectory`, `ListTree`,
-`RemoveAll` and `FileSize` over them). A test calls the `backing::`
+`RemoveAll` and `FileSize` over them). A test calls the `Backing*`
 functions for a backing file or name, the `syscalls::` wrappers for the rest
-(a thin function that has a `backing::` twin is refused there too, 1.6b), and
+(a thin function that has a `Backing*` twin is refused there too, 1.6b), and
 checks them with `ASSERT_OK`/`ASSERT_OK_AND_ASSIGN`, or
 `.IgnoreError()` where failure is irrelevant; a missing wrapper is added to
 `syscalls.h`, not worked around.

@@ -326,7 +326,7 @@ RedrawGen(s) == MaxGen + GenOf[s]
 ZeroHash == 2 * MaxGen + 1
 
 -----------------------------------------------------------------------------
-(* What dcfs can see of an object (backing::ProbeObject): its inode number *)
+(* What dcfs can see of an object (ProbeObject): its inode number *)
 (* (statx), its file handle (name_to_handle_at: inode number and, where    *)
 (* the filesystem encodes one, generation), its generation                 *)
 (* (FS_IOC_GETVERSION) and its birth time (statx). 0 is "unknown"; a      *)
@@ -1294,14 +1294,14 @@ Started ==
 \* ... the mount_setattr that makes the clone private: the window ends.
 MadePrivate == run = "cloning" /\ run' = "up"
 
-\* The start's check of the backing (main.cc after backing::ProbeRoot) with
+\* The start's check of the backing (main.cc after ProbeRoot) with
 \* root probe p: the identity the database recorded (or none), and the
 \* root's birth time agrees with the root row's.
 RootChecked(p) ==
     /\ dbSid \in {0, sid}
     /\ "root_no_btime" \in BtimeBugs \/ BtAgree(dbRootBt, p.bt)
 
-\* The start (backing::Startup): the backing's identity is the one the
+\* The start (Startup): the backing's identity is the one the
 \* database recorded (or a new database records it), and the root row is
 \* written from the root's probe (UpsertRoot); RecoverDirty empties
 \* the dirty set, StartRun's commit is durable, and after an unclean

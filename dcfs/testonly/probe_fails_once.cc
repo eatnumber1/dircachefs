@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 // A fault for trace validation and step 12.6b: the start's first probe of a
-// recovered row (backing::BackingNlink, from ProbeRecoveredRows) fails, as
+// recovered row (BackingNlink, from ProbeRecoveredRows) fails, as
 // a crash before that probe would leave it: unprobed and in the dirty set,
 // for the next start. Linked, with -Wl,--wrap of BackingNlink (its
 // mangled name, see dcfs/BUILD.bazel), only into
@@ -20,13 +20,13 @@ namespace dcfs {
 // The wrapped function (external linkage: the linker resolves this name).
 absl::StatusOr<std::optional<uint64_t>> RealBackingNlink(
     Context &ctx,
-    InodeId id) asm("__real__ZN4dcfs7backing12BackingNlinkERNS_7ContextEl");
+    InodeId id) asm("__real__ZN4dcfs12BackingNlinkERNS_7ContextEl");
 
 // NOLINTBEGIN(misc-use-internal-linkage): the linker resolves this name, so it
 // must be external
 absl::StatusOr<std::optional<uint64_t>> WrapBackingNlink(
     Context &ctx,
-    InodeId id) asm("__wrap__ZN4dcfs7backing12BackingNlinkERNS_7ContextEl");
+    InodeId id) asm("__wrap__ZN4dcfs12BackingNlinkERNS_7ContextEl");
 // NOLINTEND(misc-use-internal-linkage)
 absl::StatusOr<std::optional<uint64_t>> WrapBackingNlink(Context &ctx,
                                                          InodeId id) {
@@ -36,8 +36,8 @@ absl::StatusOr<std::optional<uint64_t>> WrapBackingNlink(Context &ctx,
     [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
         calls asm(
             "__dcfs_wrapper_calls_"
-            "_ZN4dcfs7backing12BackingNlinkERNS_7ContextEl"){
-            WrapperScope::kScenario, ""};
+            "_ZN4dcfs12BackingNlinkERNS_7ContextEl"){WrapperScope::kScenario,
+                                                     ""};
     calls.Fired();
     return absl::UnavailableError("testonly: this probe fails once");
   }

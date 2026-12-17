@@ -65,26 +65,24 @@ absl::StatusOr<std::string> Exercise(const std::string &path) {
   absl::StrAppend(
       &out, "write=",
       ErrnoToErrorName(StatusToErrno(
-          backing::BackingPwrite(fd, kHello.data(), kHello.size(), 0)
-              .status())));
-  absl::StrAppend(&out, " fallocate=",
-                  ErrnoToErrorName(StatusToErrno(
-                      backing::BackingFallocate(fd, 0, 0, kTwoPages))));
+          BackingPwrite(fd, kHello.data(), kHello.size(), 0).status())));
+  absl::StrAppend(
+      &out, " fallocate=",
+      ErrnoToErrorName(StatusToErrno(BackingFallocate(fd, 0, 0, kTwoPages))));
   absl::StrAppend(
       &out, " punch=",
-      ErrnoToErrorName(StatusToErrno(backing::BackingFallocate(
+      ErrnoToErrorName(StatusToErrno(BackingFallocate(
           fd, FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE, 1, kHoleBytes))));
-  absl::StrAppend(
-      &out, " append=",
-      ErrnoToErrorName(StatusToErrno(
-          backing::BackingPwrite(fd, kTail.data(), kTail.size(), kTailOffset)
-              .status())));
-  ASSIGN_OR_RETURN(struct stat st, backing::BackingFstat(fd));
+  absl::StrAppend(&out, " append=",
+                  ErrnoToErrorName(StatusToErrno(
+                      BackingPwrite(fd, kTail.data(), kTail.size(), kTailOffset)
+                          .status())));
+  ASSIGN_OR_RETURN(struct stat st, BackingFstat(fd));
   absl::StrAppendFormat(&out, " size=%d", st.st_size);
-  RETURN_IF_ERROR(backing::BackingFtruncate(fd, kGrownBytes));
-  ASSIGN_OR_RETURN(st, backing::BackingFstat(fd));
+  RETURN_IF_ERROR(BackingFtruncate(fd, kGrownBytes));
+  ASSIGN_OR_RETURN(st, BackingFstat(fd));
   absl::StrAppendFormat(&out, " truncated=%d", st.st_size);
-  RETURN_IF_ERROR(backing::BackingFsync(fd));
+  RETURN_IF_ERROR(BackingFsync(fd));
   fd = FileDescriptor();
   ASSIGN_OR_RETURN(std::string contents, ReadFileToString(path));
   absl::StrAppendFormat(
@@ -130,7 +128,7 @@ class StackedBackingTest : public ::testing::Test {
         absl::StrCat("lowerdir=", one, ",upperdir=", upper, ",workdir=", work,
                      ",index=on,nfs_export=on");
     RETURN_IF_ERROR(
-        backing::BackingMount("overlay", one, "overlay", 0, options.c_str()));
+        BackingMount("overlay", one, "overlay", 0, options.c_str()));
     return one;
   }
 

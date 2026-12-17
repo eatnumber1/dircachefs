@@ -131,7 +131,7 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
   io.read = FakeRead;
   io.writev = FakeWritev;
   absl::StatusOr<FileDescriptor> dummy =
-      backing::BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR);
+      BackingOpenat(DirFd::Cwd(), "/dev/null", O_RDWR);
   EXPECT_THAT(dummy, absl_testing::IsOk());
   EXPECT_EQ(fuse_session_custom_io(se, &io, sizeof(io),
                                    ReleaseDescriptor(std::move(*dummy))),

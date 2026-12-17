@@ -384,15 +384,15 @@ absl::Status Build(std::string_view root, const std::vector<Item> &fixture) {
         RETURN_IF_ERROR(syscalls::symlink(item.arg, path));
         break;
       case Item::Kind::kHardlink:
-        RETURN_IF_ERROR(backing::BackingLinkat(
-            DirFd::Cwd(), Path(root, item.arg), DirFd::Cwd(), path, 0));
+        RETURN_IF_ERROR(BackingLinkat(DirFd::Cwd(), Path(root, item.arg),
+                                      DirFd::Cwd(), path, 0));
         break;
       case Item::Kind::kChmod:
         RETURN_IF_ERROR(syscalls::chmod(path, item.mode));
         break;
       case Item::Kind::kChown:
-        RETURN_IF_ERROR(backing::BackingFchownat(
-            DirFd::Cwd(), path, item.uid, item.gid, AT_SYMLINK_NOFOLLOW));
+        RETURN_IF_ERROR(BackingFchownat(DirFd::Cwd(), path, item.uid, item.gid,
+                                        AT_SYMLINK_NOFOLLOW));
         break;
     }
   }
@@ -433,8 +433,8 @@ absl::StatusOr<Before> Remember(std::string_view root,
                                 const std::vector<std::string> &names) {
   Before before;
   for (size_t i = 0; i < names.size(); ++i) {
-    auto st = backing::BackingFstatat(DirFd::Cwd(), Path(root, names[i]),
-                                      AT_SYMLINK_NOFOLLOW);
+    auto st =
+        BackingFstatat(DirFd::Cwd(), Path(root, names[i]), AT_SYMLINK_NOFOLLOW);
     if (st.ok()) {
       before.emplace(ObjectKey(st->st_dev, st->st_ino),
                      BeforeObject{.name_index = i, .st = *st});
@@ -469,7 +469,7 @@ absl::StatusOr<std::vector<std::string>> Observe(
   for (size_t i = 0; i < names.size(); ++i) {
     std::string path = Path(root, names[i]);
     absl::StatusOr<struct stat> st =
-        backing::BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
+        BackingFstatat(DirFd::Cwd(), path, AT_SYMLINK_NOFOLLOW);
     if (!st.ok()) {
       lines.push_back(absl::StrFormat("#%d %s", i, Outcome(st.status())));
       continue;
@@ -508,21 +508,21 @@ absl::StatusOr<std::vector<std::string>> Observe(
 absl::StatusOr<std::string> Rename(std::string_view root, const Case &c) {
   return InChild(
       [&]() -> absl::StatusOr<std::string> {
-        return Outcome(backing::BackingRenameat2(
-            DirFd::Cwd(), Path(root, c.old_path), DirFd::Cwd(),
-            Path(root, c.new_path), c.flags));
+        return Outcome(BackingRenameat2(DirFd::Cwd(), Path(root, c.old_path),
+                                        DirFd::Cwd(), Path(root, c.new_path),
+                                        c.flags));
       },
       c.caller);
 }
 
 // Binds `root` onto `mountpoint` read-only.
 absl::Status BindReadOnly(std::string_view root, std::string_view mountpoint) {
-  RETURN_IF_ERROR(backing::BackingMount(std::string(root).c_str(), mountpoint,
-                                        nullptr, MS_BIND, nullptr));
-  absl::Status remounted = backing::BackingMount(
+  RETURN_IF_ERROR(BackingMount(std::string(root).c_str(), mountpoint, nullptr,
+                               MS_BIND, nullptr));
+  absl::Status remounted = BackingMount(
       nullptr, mountpoint, nullptr, MS_BIND | MS_REMOUNT | MS_RDONLY, nullptr);
   if (!remounted.ok()) {
-    RETURN_IF_ERROR(backing::BackingUmount2(mountpoint, 0));
+    RETURN_IF_ERROR(BackingUmount2(mountpoint, 0));
   }
   return remounted;
 }
@@ -535,7 +535,7 @@ absl::StatusOr<std::string> Call(const Case &c, std::string_view root,
   std::string mountpoint = ReadOnlyMount(side);
   RETURN_IF_ERROR(BindReadOnly(root, mountpoint));
   absl::Cleanup unbind = [&] {
-    EXPECT_THAT(backing::BackingUmount2(mountpoint, 0), IsOk());
+    EXPECT_THAT(BackingUmount2(mountpoint, 0), IsOk());
   };
   return Rename(mountpoint, c);
 }

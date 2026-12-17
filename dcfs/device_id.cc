@@ -111,7 +111,7 @@ namespace {
 
 // Returns the statfs(2) f_type of the filesystem containing `fd`.
 absl::StatusOr<int64_t> GetFsType(const FileDescriptor &fd) {
-  ASSIGN_OR_RETURN(struct statfs sf, backing::BackingFstatfs(fd));
+  ASSIGN_OR_RETURN(struct statfs sf, BackingFstatfs(fd));
   return static_cast<int64_t>(sf.f_type);
 }
 
@@ -124,15 +124,15 @@ absl::StatusOr<int64_t> GetFsType(const FileDescriptor &fd) {
 // unaffected.
 absl::Status IoctlAllowingOPath(const FileDescriptor &fd, unsigned long request,
                                 void *arg) {
-  absl::StatusOr<int> rc = backing::BackingIoctl(fd, request, arg);
+  absl::StatusOr<int> rc = BackingIoctl(fd, request, arg);
   if (rc.ok()) return absl::OkStatus();
   if (StatusToErrno(rc.status()) != EBADF) return rc.status();
 
   std::string proc_path = ProcFdPath(fd);
-  ASSIGN_OR_RETURN(FileDescriptor reopened,
-                   backing::BackingOpenat(DirFd::Cwd(), proc_path,
-                                          O_RDONLY | O_NONBLOCK | O_NOCTTY));
-  return backing::BackingIoctl(reopened, request, arg).status();
+  ASSIGN_OR_RETURN(
+      FileDescriptor reopened,
+      BackingOpenat(DirFd::Cwd(), proc_path, O_RDONLY | O_NONBLOCK | O_NOCTTY));
+  return BackingIoctl(reopened, request, arg).status();
 }
 
 }  // namespace

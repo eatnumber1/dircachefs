@@ -246,7 +246,7 @@ THIN_KEY = ("dcfs/a.cc", "ReadPipe", "thin_syscall_twin")
 
 
 class ThinSyscallTwinTest(unittest.TestCase):
-    """A call of a thin syscalls:: function that has a backing:: twin (25.57):
+    """A call of a thin syscalls:: function that has a Backing* twin (25.57):
     its sites are compared with tools/thin_syscall_twin_sites.txt, a list of
     its own that only shrinks, and never with tools/style_checks_allow.txt."""
 
@@ -316,8 +316,9 @@ class TwinListTest(unittest.TestCase):
     """thin_syscall_twin.query names the thin twin of every door-guarded
     function and nothing else (25.57). The door functions are found by the
     door_twin_call matcher, which reports each syscalls:: call made inside a
-    dcfs::backing function, so a function declared with `inline`, with
-    another return type or over several lines is found too."""
+    door function of dcfs/backing_syscalls.{h,cc}, so a function declared
+    with `inline`, with another return type or over several lines is found
+    too."""
 
     QUERY = ('match callExpr(callee(functionDecl(hasAnyName('
              '"::dcfs::syscalls::read", "::dcfs::syscalls::name_to_handle_at"'

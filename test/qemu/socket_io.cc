@@ -18,8 +18,8 @@ absl::Status Read(const FileDescriptor &socket, std::span<std::byte> buffer,
                   bool begun) {
   size_t have = 0;
   while (have < buffer.size()) {
-    absl::StatusOr<size_t> count = backing::BackingRead(
-        socket, buffer.data() + have, buffer.size() - have);
+    absl::StatusOr<size_t> count =
+        BackingRead(socket, buffer.data() + have, buffer.size() - have);
     if (!count.ok()) return count.status();
     if (*count == 0) {
       if (have == 0 && !begun) return absl::OutOfRangeError("peer closed");

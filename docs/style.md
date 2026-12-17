@@ -259,9 +259,9 @@ use it as design guidance rather than firm rules."
   `fstatat`, `setxattr`, ... The thin layer over libc is those members.
   Each `RealSyscalls` member makes one libc call (`RealSyscalls::read`
   calls `::read`), with a typed signature, and nothing else. The
-  door-guarded `backing::BackingRead`, `backing::BackingOpenat` and the
+  door-guarded `BackingRead`, `BackingOpenat` and the
   rest (step 25.57) sit above the seam, are not thin, and so are ordinary
-  CamelCase functions in `backing::`. The lower-case names again mark
+  CamelCase functions (`Backing*`). The lower-case names again mark
   exactly the thin kernel boundary.
   - Enforcing the exception (step 25.58): clang-tidy's
     `readability-identifier-naming` cannot scope a lower-case exception to
@@ -306,8 +306,8 @@ use it as design guidance rather than firm rules."
     member (russ, 2026-10-18: "Yes, ioctl and fcntl become free function
     templates."). Whether the front ends sit on `Syscalls` or are free
     templates taking a `Syscalls &` is settled by step 25.41.
-  - The layering is `backing::ReadFile(ctx, ...)`, then
-    `backing::BackingRead(ctx, ...)` (the door check), then
+  - The layering is `ReadFile(ctx, ...)`, then
+    `BackingRead(ctx, ...)` (the door check), then
     `ctx.syscalls().read(...)` (the seam), then `RealSyscalls::read`, then
     `::read`. The `Syscalls` interface is the only seam. `Context` carries
     it; daemon and backing code reach the kernel only through
@@ -331,7 +331,7 @@ use it as design guidance rather than firm rules."
     down; there are no globals and no default instance.
   - Not yet true of the code: until step 25.41 lands, the code still has the
     old shape (lowercase `syscalls::` free functions, `-Wl,--wrap` fakes)
-    under the door functions `backing::` (25.57), and that step moves it.
+    under the door functions (25.57), and that step moves it.
   - History: russ, 2026-10-19: "The root of the problem is that we've added
     too many features to what are supposed to be \"thin\" syscall
     wrappers."; on the layering, "I like your recommendation. Make it so",
@@ -711,8 +711,10 @@ the qualifier) and `dcfs::sqlite3` (the SQLite wrapper layer). Call them as
 `dcfs::syscalls::open` or `dcfs::sqlite3::Connection` and never with a
 `using`. The other sub-namespaces (`cache`, `backing`, `testonly`, `events`,
 `internal`) go: name things so that a flat `dcfs::` stays unambiguous (N1,
-N2, N3, N5, N6). `backing` folds into `dcfs` as free functions (russ,
-2026-10-07: no exception). The syscall-shaped door wrappers of
+N2, N3, N5, N6). `backing` folded into `dcfs` as free functions (russ,
+2026-10-07: no exception) and is gone: `nested_dcfs_namespace` (below)
+refuses it back, and `tools/style_checks_allow.txt` holds no line of it.
+The syscall-shaped door wrappers of
 `dcfs/backing_syscalls.h` all take a `Backing` prefix, uniformly
 (`BackingRead`, `BackingOpenat`, `BackingFsync`): every call site changes
 anyway, and once the qualifier goes a generic door name would bind silently
@@ -828,7 +830,7 @@ that one in too."
 One thin wrapper per documented Linux syscall or libc call, named for its
 manpage in lower case (`man 2 openat`, `man 3 ...`; `syscalls::setxattr`; the
 door-guarded twin of a wrapper that reaches the backing filesystem is the
-CamelCase `backing::BackingSetxattr` of `backing_syscalls.h`, 1.6b),
+CamelCase `BackingSetxattr` of `backing_syscalls.h`, 1.6b),
 returning `absl::Status` or `StatusOr` through `dcfs::ErrnoToStatus`. One
 call, no composition (no retry loops, no decoding into containers, no
 policy). **The wrapper's return type is the one place that records
@@ -844,7 +846,7 @@ wrapper into a `Status`/`StatusOr` or documented at the wrapper. Callers never n
 is which: `Status` is `[[nodiscard]]`, so a call that can fail cannot be
 dropped, and a bare call compiles only for one that cannot (1.6a). Anything else is a helper in `backing.cc` built on the door-guarded
 functions: the `/proc/self/fd/N` trick is a backing helper calling
-`backing::BackingGetxattr(path, ...)`. A wrapper that is thin but has a
+`BackingGetxattr(path, ...)`. A wrapper that is thin but has a
 non-manpage name is renamed to its manpage name, with a comment on any
 per-thread raw-syscall detail (`setgroups_thread` becomes `setgroups`).
 Nothing that is not a wrapper lives in `dcfs::syscalls`, so no ADL hook can
@@ -859,13 +861,13 @@ layout is from `man 2 getdents`), not a wrapper. The process-control wrappers
 `mount.dcfs` wrapper's daemon fork, the umount helper and fsck.dcfs,
 the only one `tools/banned_symbols.txt` lets reference `execv`. `flock` is
 alone in `dcfs/syscalls_flock.h` (step 26.46). Why four libraries (25.57):
-`backing_syscalls.h` is its own target, the door-guarded `backing::`
+`backing_syscalls.h` is its own target, the door-guarded `Backing*`
 functions, so that `//tools:backing_syscalls_users_test`'s golden list
 enforces, in the build graph, that every backing-reaching syscall is made in
 `backing.cc` and its lower layers, which keeps the fault sweep and the trace
 recorder complete, since both hook `backing.cc`; `syscalls.h` is the thin
 layer, in which the calls that take a backing fd, file handle or name are
-reached only through their `backing::` twins (the `thin_syscall_twin` check,
+reached only through their `Backing*` twins (the `thin_syscall_twin` check,
 1.6b);
 `syscalls_process.h` exists so that `bench/` and the tools get wrappers
 without dcfs's libraries; and `syscalls_flock.h` is its own target so that
@@ -905,9 +907,9 @@ tests, `dcfs/testonly/`, `bench/`, any C++ in `tools/` and any C++ under
 and no `std::filesystem` or file stream (`std::ifstream`, `std::ofstream`,
 `std::fstream`), which open and walk files behind the wrappers
 (`dcfs/testonly/files.h` has `ReadFileToString`, `ListDirectory`, `ListTree`,
-`RemoveAll` and `FileSize` over them). A test calls the `backing::`
+`RemoveAll` and `FileSize` over them). A test calls the `Backing*`
 functions for a backing file or name, the `syscalls::` wrappers for the rest
-(a thin function that has a `backing::` twin is refused there too, 1.6b), and
+(a thin function that has a `Backing*` twin is refused there too, 1.6b), and
 checks them with `ASSERT_OK`/`ASSERT_OK_AND_ASSIGN`, or
 `.IgnoreError()` where failure is irrelevant; a missing wrapper is added to
 `syscalls.h`, not worked around.
@@ -1240,22 +1242,22 @@ until 2026-10-10; this section is it.)
   from then on, and whatever runs the subsystem asks it at its own door
   and begins the orderly shutdown. For the backing filesystem
   (`dcfs/backing_door.h`): every backing syscall is made by a door-guarded
-  function of `backing_syscalls.h` (namespace `dcfs::backing`, CamelCase
-  after a `Backing` prefix: `backing::BackingRead`, `backing::BackingOpenat`;
+  function of `backing_syscalls.h` (in flat `dcfs`, CamelCase after a
+  `Backing` prefix: `BackingRead`, `BackingOpenat`;
   25.57), whose dependents the build graph limits to `backing.cc` and its
   lower layers, startup, the mount.dcfs wrapper's modules and tests
   (`dcfs/backing_syscalls_users.txt`, 1.8), and each function's first line
   is the one guard, `RETURN_IF_ERROR(BackingDoor())`, followed by the thin
   `syscalls::` call of the name less the prefix (the layering is
-  `backing::ReadFile`, `backing::BackingRead`, `syscalls::read`, `::read`).
+  `ReadFile`, `BackingRead`, `syscalls::read`, `::read`).
   The thin `syscalls::` functions pass no door, so one that has a
-  `backing::` twin is called by nothing but its twin; dcfs's
+  `Backing*` twin is called by nothing but its twin; dcfs's
   own descriptors (a pipe, a socket, a procfs file, the unit tests of the thin
   `read` itself and a test's read of a guest pipe) are the listed exceptions.
   dcfs's own files off the backing filesystem (the daemon's lock
   file in `/run/dcfs`) use `syscalls.h`'s by-path calls, which have no twin,
   so a poisoned daemon still releases its lock. A credential switch that
-  cannot be undone calls `PoisonBacking()` (`RestoreRoot`), every `backing::`
+  cannot be undone calls `PoisonBacking()` (`RestoreRoot`), every door
   function then refuses with `EIO`, and `SessionLoop::Run` checks the door
   before each
   message, serves nothing more and returns the refusal, so the daemon
@@ -1265,7 +1267,7 @@ until 2026-10-10; this section is it.)
   an injected `Backing` object (1.6, "Decision, no `Backing` class").
   `tools/style_matchers/backing_door_guard.query` reports a function
   whose enclosing namespace is a named one other than `dcfs::syscalls`
-  (`dcfs::backing` today, any nested one too) defined in
+  (`dcfs` itself, any nested one too) defined in
   `backing_syscalls.cc` or `.h` whose body does not call `BackingDoor()`:
   the file makes a function a door, not the namespace's name. Linkage does
   not matter: a `static` function of a named namespace there is a door
@@ -1276,13 +1278,13 @@ until 2026-10-10; this section is it.)
   `backing_syscalls.cc` does not define (a door defined in another file
   would pass the guard check unread);
   `tools/style_matchers/thin_syscall_twin.query` reports a call of a thin
-  `syscalls::` function that has a `backing::` twin (its names are checked
+  `syscalls::` function that has a `Backing*` twin (its names are checked
   against `backing_syscalls.h`) anywhere but in the two layers themselves,
   and the sites on dcfs's own descriptors are
   `tools/thin_syscall_twin_sites.txt`, a list that only shrinks (a new site
   calls the twin); and
   `BackingSyscallsTest.EveryWrapperRefusesOnceTheDoorIsPoisoned` walks
-  every `backing::` function (a new function joins its list) to show each
+  every door function (a new function joins its list) to show each
   refuses before its syscall.
 - **Mechanically** (25.9b): `tools/banned_symbols.txt` bans `abort`,
   `exit`, `__assert_fail`, `std::terminate` and Abseil's fatal and
@@ -1613,7 +1615,7 @@ each.
 - **`Context &ctx` first** in every function that reads or writes the
   cache database, mount table, fill guards or dirty set (`const Context &`
   to only read, `BeginFill`). Backing helpers that touch only a
-  descriptor take none (`backing::ReadFile(int fd, ...)`). Exception: the
+  descriptor take none (`ReadFile(int fd, ...)`). Exception: the
   protocol-event scopes take the recorder first (`protocol_events.h:381`).
 - **No globals, singletons or `thread_local`** (0 of each, but the backing
   door's poisoned flag, `backing_door.cc`: russ, 2026-10-11, 1.6b). Shared
@@ -1636,21 +1638,21 @@ each.
   directory) and never take a backing name. The split is enforced by the
   golden and a check: the door-guarded backing functions are
   `//dcfs:backing_syscalls`
-  (`backing_syscalls.h`, namespace `dcfs::backing`), the thin layer is
+  (`backing_syscalls.h`, `Backing*` in flat `dcfs`), the thin layer is
   `//dcfs:syscalls` (`syscalls.h`, open to every target), and
   `//tools:backing_syscalls_users_test` compares the targets that depend on
   the former with `dcfs/backing_syscalls_users.txt` (a new dependent is a
   reviewed edit; `dir_cache_fs` and `metadata_cache` are not on the list).
-  The thin functions that have a `backing::` twin are called by nothing but
+  The thin functions that have a `Backing*` twin are called by nothing but
   their twins, which the `thin_syscall_twin` check enforces (1.6b), so the
   list stays the set of targets that reach the backing filesystem. That is
   why the door functions are a library of their own (section 1.5): the split
   makes the invariant a property of the build graph, which keeps the fault
   sweep and the trace recorder, both hooked at `backing.cc`, complete.
-  `mounts_below` is on it for its `backing::BackingStatx` of the source (it
+  `mounts_below` is on it for its `BackingStatx` of the source (it
   reads `/proc/self/mountinfo` through the thin `ReadProcFile`, a listed
   site). The mount.dcfs wrapper's modules `remount` (a mount),
-  `startup_channel` (a `backing::BackingOpenat` of `/dev/null`; its pipe
+  `startup_channel` (a `BackingOpenat` of `/dev/null`; its pipe
   read is a listed site) and `fsck` are on it too; `absolute_paths` is not
   (only its test is).
   Only the three wrapper files call libc
@@ -2998,7 +3000,7 @@ quoting) were not surveyed.
 | C15 | Guest helpers shared in `lib.sh` | duplicated: `cleanup` 25, `normalize_stat` 5, `populate_tree`/`run_pass`/`expect_fail` 4 each, `start_daemon` 3, six more 2 each | `grep -hE '^[a-z_]+\(\) \{' test/qemu/guest/*.sh \| sort \| uniq -c \| sort -rn` |
 | P1 | Google Python: 80 columns (5) | 47 lines over 80: `sbom.py` 24, `sbom_test.py` 23 | `grep -nE '^.{81,}$' $(git ls-files '*.py')` |
 | P2 | Google Python 3.4: 4-space indent (`rule-google-is-law`) | about 21 Python files have lines indented 2 spaces, among them the agent tools `review_findings.py`, `foreman.py`, `gemini_watchdog.py` and their tests in `tools/agents/`; `model_chain.py` and its test (step 25.85) use 4. The grep locates files, it does not count exactly: it also matches a 2-space continuation line in a 4-space file | `git ls-files '*.py' \| xargs grep -lP '^  \S'` |
-| N1 | Flat `dcfs`: remove `dcfs::cache` (1.3) (new) | 3 declarations (`metadata_cache.h/.cc/_test.cc`); 673 `cache::` uses (407 production) in 20 files. Clash if flattened: `ParentOf` (same parameters as `backing::ParentOf`, differing only in return type), `SetXattr`, `RemoveXattr` all also exist in `backing` (3 names: rename one side first) | `grep -rn 'namespace cache\|cache::' dcfs bench \| wc -l` |
+| N1 | Flat `dcfs`: remove `dcfs::cache` (1.3) (new) | 3 declarations (`metadata_cache.h/.cc/_test.cc`); 673 `cache::` uses (407 production) in 20 files. Clash if flattened: `ParentOf` (same parameters as `ParentOf`, differing only in return type), `SetXattr`, `RemoveXattr` all also exist in `backing` (3 names: rename one side first) | `grep -rn 'namespace cache\|cache::' dcfs bench \| wc -l` |
 | N2 | Remove `dcfs::backing`: it folds into `dcfs` as free functions; the syscall-shaped doors of `backing_syscalls.h` all take a `Backing` prefix (`BackingRead`), `backing.h`'s names stay and only real clashes are renamed; no wrapper class (russ, 2026-12-16) | 3 declarations; 147 uses (138 production) in 15 files; clashes: `ParentOf`, `SetXattr`, `RemoveXattr` (same 3 names as N1) | `grep -rn 'namespace backing\|backing::' dcfs bench \| wc -l` |
 | N3 | Remove `dcfs::testonly` | 8 declarations (all in `dcfs/testonly/`); 4 uses | `grep -rn 'namespace testonly\|testonly::' dcfs bench` |
 | N4 | `sqlite3::` never `dcfs::sqlite3::` or `using` (1.3) | `dcfs::sqlite3` stays (exception): 3 declarations (`sqlite.h/.cc`, `sqlite_test.cc`), 104 `sqlite3::` uses (62 production) in 13 files are fine; 1 `using sqlite3::Statement;` to drop (`metadata_cache.cc:37`) | `grep -rn 'dcfs::sqlite3::\|using .*sqlite3' dcfs bench` |

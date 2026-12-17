@@ -29,11 +29,11 @@ int CompareFiles(std::string_view left, std::string_view right) {
 
 absl::Status WriteFile(const std::string &path, std::string_view bytes) {
   // chosen: owner-only fixture files; the verdict does not depend on mode.
-  ASSIGN_OR_RETURN(FileDescriptor fd,
-                   backing::BackingOpenat(DirFd::Cwd(), path,
-                                          O_WRONLY | O_CREAT | O_TRUNC, 0600));
+  ASSIGN_OR_RETURN(
+      FileDescriptor fd,
+      BackingOpenat(DirFd::Cwd(), path, O_WRONLY | O_CREAT | O_TRUNC, 0600));
   ASSIGN_OR_RETURN(size_t written,
-                   backing::BackingWrite(fd, bytes.data(), bytes.size()));
+                   BackingWrite(fd, bytes.data(), bytes.size()));
   if (written != bytes.size()) {
     return InternalErrorBuilder() << "short fixture write to " << path << ": "
                                   << written << " of " << bytes.size();
@@ -55,7 +55,7 @@ TEST(StressFilesTest, RejectsShortFixtureWrites) {
   // would fail every later test that writes more.
   absl::Status restored = syscalls::setrlimit(RLIMIT_FSIZE, *saved);
   EXPECT_THAT(got, absl_testing::StatusIs(absl::StatusCode::kInternal));
-  auto st = backing::BackingFstatat(DirFd::Cwd(), path);
+  auto st = BackingFstatat(DirFd::Cwd(), path);
   ASSERT_THAT(st, absl_testing::IsOk());
   EXPECT_EQ(st->st_size, tight.rlim_cur);
   EXPECT_THAT(restored, absl_testing::IsOk());

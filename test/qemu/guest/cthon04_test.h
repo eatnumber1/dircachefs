@@ -148,7 +148,7 @@ class Background {
     constexpr std::string_view kReady = "READY=1";
     char state[kReady.size() + 1];  // detect an unexpected extra byte too
     ASSIGN_OR_RETURN(size_t size,
-                     backing::BackingRead(notification, state, sizeof(state)));
+                     BackingRead(notification, state, sizeof(state)));
     RET_CHECK_EQ(std::string_view(state, size), kReady);
     return absl::OkStatus();
   }
@@ -197,10 +197,10 @@ inline absl::StatusOr<std::unique_ptr<Background> absl_nonnull> StartRpcbind() {
   std::string outside = Outside(kNotification);
   ASSIGN_OR_RETURN(FileDescriptor socket, BoundUnixDatagramSocket(outside));
   absl::Cleanup remove_socket = [&] {
-    EXPECT_THAT(backing::BackingUnlinkat(DirFd::Cwd(), outside, 0), IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), outside, 0), IsOk());
   };
   // rpcbind notifies after dropping to _rpc, so it needs write permission.
-  RETURN_IF_ERROR(backing::BackingFchmodat(DirFd::Cwd(), outside, 0666, 0));
+  RETURN_IF_ERROR(BackingFchmodat(DirFd::Cwd(), outside, 0666, 0));
 
   ASSIGN_OR_RETURN(
       auto rpcbind,
@@ -232,67 +232,61 @@ inline absl::Status EnterDebian() {
   ASSIGN_OR_RETURN(std::string device, RootfsDevice());
   RETURN_IF_ERROR(Mkdir(kDebian));
   absl::Cleanup remove_root = [] {
-    EXPECT_THAT(backing::BackingUnlinkat(DirFd::Cwd(), kDebian, AT_REMOVEDIR),
-                IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), kDebian, AT_REMOVEDIR), IsOk());
+  };
+
+  RETURN_IF_ERROR(BackingMount(device.c_str(), kDebian, "ext4", 0, nullptr));
+  absl::Cleanup unmount_root = [] {
+    EXPECT_THAT(BackingUmount2(kDebian, 0), IsOk());
   };
 
   RETURN_IF_ERROR(
-      backing::BackingMount(device.c_str(), kDebian, "ext4", 0, nullptr));
-  absl::Cleanup unmount_root = [] {
-    EXPECT_THAT(backing::BackingUmount2(kDebian, 0), IsOk());
-  };
-
-  RETURN_IF_ERROR(backing::BackingMount("/proc", Outside("/proc"), nullptr,
-                                        MS_BIND, nullptr));
+      BackingMount("/proc", Outside("/proc"), nullptr, MS_BIND, nullptr));
   absl::Cleanup unmount_proc = [] {
-    EXPECT_THAT(backing::BackingUmount2(Outside("/proc"), 0), IsOk());
+    EXPECT_THAT(BackingUmount2(Outside("/proc"), 0), IsOk());
   };
 
-  RETURN_IF_ERROR(backing::BackingMount("/sys", Outside("/sys"), nullptr,
-                                        MS_BIND, nullptr));
+  RETURN_IF_ERROR(
+      BackingMount("/sys", Outside("/sys"), nullptr, MS_BIND, nullptr));
   absl::Cleanup unmount_sys = [] {
-    EXPECT_THAT(backing::BackingUmount2(Outside("/sys"), 0), IsOk());
+    EXPECT_THAT(BackingUmount2(Outside("/sys"), 0), IsOk());
   };
 
-  RETURN_IF_ERROR(backing::BackingMount("/dev", Outside("/dev"), nullptr,
-                                        MS_BIND, nullptr));
+  RETURN_IF_ERROR(
+      BackingMount("/dev", Outside("/dev"), nullptr, MS_BIND, nullptr));
   absl::Cleanup unmount_dev = [] {
-    EXPECT_THAT(backing::BackingUmount2(Outside("/dev"), 0), IsOk());
+    EXPECT_THAT(BackingUmount2(Outside("/dev"), 0), IsOk());
   };
 
   RETURN_IF_ERROR(Mkdir(Outside(kSrc)));
   absl::Cleanup remove_src = [] {
-    EXPECT_THAT(
-        backing::BackingUnlinkat(DirFd::Cwd(), Outside(kSrc), AT_REMOVEDIR),
-        IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Outside(kSrc), AT_REMOVEDIR),
+                IsOk());
   };
 
   RETURN_IF_ERROR(Mkdir(Outside(kMnt)));
   absl::Cleanup remove_mnt = [] {
-    EXPECT_THAT(
-        backing::BackingUnlinkat(DirFd::Cwd(), Outside(kMnt), AT_REMOVEDIR),
-        IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Outside(kMnt), AT_REMOVEDIR),
+                IsOk());
   };
 
   RETURN_IF_ERROR(Mkdir(Outside(kNfs)));
   absl::Cleanup remove_nfs = [] {
-    EXPECT_THAT(
-        backing::BackingUnlinkat(DirFd::Cwd(), Outside(kNfs), AT_REMOVEDIR),
-        IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Outside(kNfs), AT_REMOVEDIR),
+                IsOk());
   };
 
-  RETURN_IF_ERROR(backing::BackingMount(TestTmp().c_str(), Outside(kSrc),
-                                        nullptr, MS_BIND, nullptr));
+  RETURN_IF_ERROR(BackingMount(TestTmp().c_str(), Outside(kSrc), nullptr,
+                               MS_BIND, nullptr));
   absl::Cleanup unmount_src = [] {
-    EXPECT_THAT(backing::BackingUmount2(Outside(kSrc), 0), IsOk());
+    EXPECT_THAT(BackingUmount2(Outside(kSrc), 0), IsOk());
   };
 
   std::string test_dir = Outside(absl::StrCat(kSrc, "/t"));
   RETURN_IF_ERROR(Mkdir(test_dir));
   // This is in the backing, so remove it before undoing the src bind.
   absl::Cleanup remove_test_dir = [&] {
-    EXPECT_THAT(backing::BackingUnlinkat(DirFd::Cwd(), test_dir, AT_REMOVEDIR),
-                IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), test_dir, AT_REMOVEDIR), IsOk());
   };
 
   RETURN_IF_ERROR(RunCommand({"/bin/ip", "link", "set", "lo", "up"}));
@@ -324,18 +318,16 @@ inline absl::Status AddRpcUser() {
   // (/usr/share/base-passwd/group.master, base-passwd 3.6.3).
   constexpr std::string_view kLine = "_rpc:x:100:65534::/:/bin/false\n";
   constexpr mode_t kPasswdMode = 0644;  // passwd(5)'s, world-readable
-  ASSIGN_OR_RETURN(
-      FileDescriptor fd,
-      backing::BackingOpenat(DirFd::Cwd(), Outside("/etc/passwd"),
-                             O_WRONLY | O_CREAT | O_EXCL, kPasswdMode));
+  ASSIGN_OR_RETURN(FileDescriptor fd,
+                   BackingOpenat(DirFd::Cwd(), Outside("/etc/passwd"),
+                                 O_WRONLY | O_CREAT | O_EXCL, kPasswdMode));
   absl::Cleanup remove_passwd = [] {
-    EXPECT_THAT(
-        backing::BackingUnlinkat(DirFd::Cwd(), Outside("/etc/passwd"), 0),
-        IsOk());
+    EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Outside("/etc/passwd"), 0),
+                IsOk());
   };
 
   ASSIGN_OR_RETURN(size_t written,
-                   backing::BackingWrite(fd, kLine.data(), kLine.size()));
+                   BackingWrite(fd, kLine.data(), kLine.size()));
   RET_CHECK_EQ(written, kLine.size()) << "a short write of /etc/passwd";
   std::move(remove_passwd).Cancel();
   return absl::OkStatus();
@@ -473,28 +465,27 @@ class Cthon04Test : public testing::Test {
   absl::Status StartServer(NfsVersion version) {
     RETURN_IF_ERROR(AddRpcUser());
     absl::Cleanup remove_passwd = [] {
-      EXPECT_THAT(
-          backing::BackingUnlinkat(DirFd::Cwd(), Outside("/etc/passwd"), 0),
-          IsOk());
+      EXPECT_THAT(BackingUnlinkat(DirFd::Cwd(), Outside("/etc/passwd"), 0),
+                  IsOk());
     };
 
-    RETURN_IF_ERROR(backing::BackingMount("nfsd", Outside("/proc/fs/nfsd"),
-                                          "nfsd", 0, nullptr));
+    RETURN_IF_ERROR(
+        BackingMount("nfsd", Outside("/proc/fs/nfsd"), "nfsd", 0, nullptr));
     absl::Cleanup unmount_nfsd = [] {
-      EXPECT_THAT(backing::BackingUmount2(Outside("/proc/fs/nfsd"), 0), IsOk());
+      EXPECT_THAT(BackingUmount2(Outside("/proc/fs/nfsd"), 0), IsOk());
     };
 
     RETURN_IF_ERROR(Mkdir(Outside(kRpcPipefs)));
     absl::Cleanup remove_pipefs = [] {
-      EXPECT_THAT(backing::BackingUnlinkat(DirFd::Cwd(), Outside(kRpcPipefs),
-                                           AT_REMOVEDIR),
-                  IsOk());
+      EXPECT_THAT(
+          BackingUnlinkat(DirFd::Cwd(), Outside(kRpcPipefs), AT_REMOVEDIR),
+          IsOk());
     };
 
-    RETURN_IF_ERROR(backing::BackingMount("sunrpc", Outside(kRpcPipefs),
-                                          "rpc_pipefs", 0, nullptr));
+    RETURN_IF_ERROR(
+        BackingMount("sunrpc", Outside(kRpcPipefs), "rpc_pipefs", 0, nullptr));
     absl::Cleanup unmount_pipefs = [] {
-      EXPECT_THAT(backing::BackingUmount2(Outside(kRpcPipefs), 0), IsOk());
+      EXPECT_THAT(BackingUmount2(Outside(kRpcPipefs), 0), IsOk());
     };
 
     // Foreground flags: rpcbind(8) -f, Debian 1.2.6-6+b1, and

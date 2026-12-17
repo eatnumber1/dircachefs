@@ -27,7 +27,7 @@ constexpr inline std::string_view kErrnoTypeUrl =
 // function (dcfs::ErrnoToStatus), never via absl::ErrnoToStatus directly:
 // only this wrapper attaches the kErrnoTypeUrl payload that
 // GetErrnoFromStatus()/StatusToErrno() and callers such as
-// backing::ReadGeneration() rely on to recover the original errno.
+// ReadGeneration() rely on to recover the original errno.
 absl::Status ErrnoToStatus(int error_number, std::string_view message);
 // The payload that marks an errno status as an answer dcfs produced itself,
 // not one it forwarded from the backing filesystem (docs/style.md 1.7).

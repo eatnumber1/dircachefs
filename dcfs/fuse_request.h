@@ -88,15 +88,15 @@ class FuseRequest {
   // has, at worst a spurious EACCES for access granted only through one of
   // them; likewise for its capabilities (Credentials::capabilities). Does not
   // consume the request; must be called before a Reply*.
-  absl::StatusOr<Credentials> Caller(const backing::ProcDir &proc) const;
+  absl::StatusOr<Credentials> Caller(const ProcDir &proc) const;
 
   // Caller, with root's capabilities read from /proc too, as any other
   // caller's are (Caller asks for none of root's: its calls keep the
-  // daemon's), for backing::FilesystemIoctlFd, whose one check is the
+  // daemon's), for FilesystemIoctlFd, whose one check is the
   // caller's capability. Where /proc cannot vouch, none. Does not consume
   // the request; must be called before a Reply*.
   absl::StatusOr<Credentials> CallerWithItsCapabilities(
-      const backing::ProcDir &proc) const;
+      const ProcDir &proc) const;
 
   // Whether the caller holds CAP_FSETID, as far as /proc can vouch for it:
   // its status file shows the capability for the request's uid, and its
@@ -107,7 +107,7 @@ class FuseRequest {
   // or an access ACL's set runs with CAP_FSETID
   // (Credentials::cap_fsetid_wrt_inode). Does not consume
   // the request; must be called before a Reply*.
-  absl::StatusOr<bool> CallerHasCapFsetid(const backing::ProcDir &proc) const;
+  absl::StatusOr<bool> CallerHasCapFsetid(const ProcDir &proc) const;
 
   // Whether the caller holds CAP_FSETID in a user namespace of its own, not
   // dcfs's, that maps an inode's owner `file_uid` and group `file_gid`: what
@@ -116,8 +116,9 @@ class FuseRequest {
   // namespace, one outside its pid namespace, or an unreadable /proc (logged,
   // the safe side). Does not consume the request; must be called before a
   // Reply*.
-  absl::StatusOr<bool> CallerHasNamespacedCapFsetidOver(
-      const backing::ProcDir &proc, uid_t file_uid, gid_t file_gid) const;
+  absl::StatusOr<bool> CallerHasNamespacedCapFsetidOver(const ProcDir &proc,
+                                                        uid_t file_uid,
+                                                        gid_t file_gid) const;
 
   // Fills in a fuse_entry_param from `attr` and replies with it.
   absl::Status ReplyEntry(fuse_ino_t nodeid, uint64_t generation,
@@ -193,7 +194,7 @@ class FuseRequest {
   // CallerHasCapFsetid, or with `over_owner_group` set, the namespaced
   // variant over that owner and group; the one place either is logged.
   absl::StatusOr<bool> CallerCapFsetid(
-      const backing::ProcDir &proc,
+      const ProcDir &proc,
       std::optional<std::pair<uid_t, gid_t>> over_owner_group) const;
 
   // Sends `param` via fuse_reply_entry(); shared by ReplyEntry and
@@ -205,11 +206,11 @@ class FuseRequest {
   // CallerHasCapFsetid answer from one read of one task, with no window
   // between two reads in which its tid could name another.
   const absl::StatusOr<ProcCredentials> &CallerProcCredentials(
-      const backing::ProcDir &proc, pid_t pid) const;
+      const ProcDir &proc, pid_t pid) const;
 
   // Caller and CallerWithItsCapabilities: `root_too` reads root's
   // capabilities as well.
-  absl::StatusOr<Credentials> CallerShowing(const backing::ProcDir &proc,
+  absl::StatusOr<Credentials> CallerShowing(const ProcDir &proc,
                                             bool root_too) const;
 
   std::optional<fuse_req_t> req_;

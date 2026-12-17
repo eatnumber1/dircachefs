@@ -85,13 +85,10 @@ dcfs/backing.cc|StartRun|const_local_value|2
 dcfs/backing.cc|SyncBacking|const_local_value|1
 dcfs/backing.cc|VerifyBackingIdentity|misc-include-cleaner|1
 dcfs/backing.cc|VerifyBackingIdentity|misc-use-internal-linkage|1
-dcfs/backing.h|<file scope>|nested_dcfs_namespace|1
-dcfs/backing_boundary_test.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/backing_fault_test.cc|SetUp|concurrency-mt-unsafe|1
 dcfs/backing_fault_test.cc|TEST_F|const_local_value|1
 dcfs/backing_fault_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/backing_fault_test.cc|__wrap_listxattr|const_local_value|1
-dcfs/backing_subvolume_fault_test.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/backing_syscalls_test.cc|CallEveryBackingWrapper|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/backing_syscalls_test.cc|TEST|const_local_value|1
 dcfs/backing_syscalls_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|1
@@ -107,9 +104,6 @@ dcfs/backing_test.cc|TEST_F|const_local_value|16
 dcfs/backing_test.cc|TEST_F|cppcoreguidelines-avoid-magic-numbers|12
 dcfs/backing_test.cc|TEST_F|misc-include-cleaner|1
 dcfs/backing_test.cc|WaitForNextTimestamp|cppcoreguidelines-avoid-magic-numbers|1
-dcfs/backing_version_gate_test.cc|<file scope>|nested_dcfs_namespace|1
-dcfs/clone_source.cc|<file scope>|nested_dcfs_namespace|1
-dcfs/clone_source.h|<file scope>|nested_dcfs_namespace|1
 dcfs/context.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/device_id.cc|DeviceId::Parse|cppcoreguidelines-avoid-magic-numbers|5
 dcfs/device_id.cc|DeviceId::Serialize|cppcoreguidelines-avoid-magic-numbers|4
@@ -147,7 +141,6 @@ dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-function-cognitive-complexity
 dcfs/dir_cache_fs.cc|DirCacheFS::Ioctl|readability-implicit-bool-conversion|2
 dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|capturing_mutating_lambda|1
 dcfs/dir_cache_fs.cc|DirCacheFS::ListCached|const_local_value|3
-dcfs/dir_cache_fs.cc|DirCacheFS::LogPhase3Failure|readability-convert-member-functions-to-static|1
 dcfs/dir_cache_fs.cc|DirCacheFS::MaybeSyncNow|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::NoteBackingAccess|const_local_value|1
 dcfs/dir_cache_fs.cc|DirCacheFS::Open|const_local_value|1
@@ -695,7 +688,6 @@ bench/dm_delay.cc|Exists|char_pointer_string|1
 bench/dm_delay.cc|OpenControl|status_dropped|1
 bench/tree.h|BenchDeepPath|char_pointer_string|1
 dcfs/backing.cc|ReadDirNames|char_pointer_string|1
-dcfs/backing.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/backing_fault_test.cc|<file scope>|char_pointer_string|7
 dcfs/backing_fault_test.cc|SetUp|char_pointer_string|1
 dcfs/backing_fault_test.cc|__wrap_getxattr|char_pointer_string|2
@@ -706,11 +698,8 @@ dcfs/backing_syscalls.cc|BackingFlistxattr|char_pointer_string|1
 dcfs/backing_syscalls.cc|BackingListxattr|char_pointer_string|1
 dcfs/backing_syscalls.cc|BackingMount|char_pointer_string|2
 dcfs/backing_syscalls.cc|BackingReadlinkat|char_pointer_string|1
-dcfs/backing_syscalls.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/backing_syscalls.h|<file scope>|char_pointer_string|5
-dcfs/backing_syscalls.h|<file scope>|nested_dcfs_namespace|1
 dcfs/backing_test.cc|TEST_F|char_pointer_string|1
-dcfs/backing_test.cc|<file scope>|nested_dcfs_namespace|1
 dcfs/device_id_fault_test.cc|IdOf|char_pointer_string|1
 dcfs/device_id_fault_test.cc|TEST_F|char_pointer_string|1
 dcfs/device_id_test.cc|GetDeviceIdForPath|char_pointer_string|1

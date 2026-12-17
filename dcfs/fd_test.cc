@@ -48,7 +48,7 @@ int OpenTmpdir() {
   const char *tmpdir = std::getenv("TEST_TMPDIR");
   CHECK(tmpdir != nullptr);
   absl::StatusOr<FileDescriptor> fd =
-      backing::BackingOpenat(DirFd::Cwd(), tmpdir, O_PATH | O_DIRECTORY);
+      BackingOpenat(DirFd::Cwd(), tmpdir, O_PATH | O_DIRECTORY);
   CHECK_OK(fd);
   return FdAccess::Release(std::move(*fd));
 }

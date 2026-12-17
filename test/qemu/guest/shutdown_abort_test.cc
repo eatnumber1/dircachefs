@@ -54,17 +54,15 @@ TEST(ShutdownAbortTest, ARequestWhileTheDaemonFinishesGetsEnotconn) {
   constexpr mode_t kFifoMode = 0600;
   ASSERT_THAT(Mkdir(kHoldDir), IsOk());
   for (std::string_view leaf : {"event", "gate"}) {
-    ASSERT_THAT(backing::BackingMknodat(DirFd::Cwd(), HoldFile(leaf),
-                                        S_IFIFO | kFifoMode, 0),
-                IsOk());
+    ASSERT_THAT(
+        BackingMknodat(DirFd::Cwd(), HoldFile(leaf), S_IFIFO | kFifoMode, 0),
+        IsOk());
   }
   // O_RDWR: neither open waits for the daemon.
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor event,
-      backing::BackingOpenat(DirFd::Cwd(), HoldFile("event"), O_RDWR));
-  ASSERT_OK_AND_ASSIGN(
-      FileDescriptor gate,
-      backing::BackingOpenat(DirFd::Cwd(), HoldFile("gate"), O_RDWR));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor event,
+                       BackingOpenat(DirFd::Cwd(), HoldFile("event"), O_RDWR));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor gate,
+                       BackingOpenat(DirFd::Cwd(), HoldFile("gate"), O_RDWR));
   // The daemon inherits these.
   // NOLINTBEGIN(concurrency-mt-unsafe): the test has no other thread
   ASSERT_EQ(::setenv("DCFS_HOLD_DIR", std::string(kHoldDir).c_str(), 1), 0);
@@ -86,31 +84,30 @@ TEST(ShutdownAbortTest, ARequestWhileTheDaemonFinishesGetsEnotconn) {
   // RecordHeldAttrs): the write it stops at.
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor held,
-      backing::BackingOpenat(DirFd::Cwd(), absl::StrCat(kMnt, "/f"), O_RDONLY));
+      BackingOpenat(DirFd::Cwd(), absl::StrCat(kMnt, "/f"), O_RDONLY));
   char byte = 0;
-  ASSERT_THAT(backing::BackingRead(held, &byte, 1), IsOk());
+  ASSERT_THAT(BackingRead(held, &byte, 1), IsOk());
 
   ASSERT_THAT(WriteFile(HoldFile("armed")), IsOk());
   ASSERT_THAT(syscalls::kill(daemon, SIGTERM), IsOk());
   char reported = 0;
-  ASSERT_THAT(backing::BackingRead(event, &reported, 1), IsOk());
+  ASSERT_THAT(BackingRead(event, &reported, 1), IsOk());
   EXPECT_EQ(reported, 'W');
   // Says, in the log, where a test that hangs from here on hung.
   LOG(INFO) << "the daemon stopped at its shutdown's cache write; fsync";
   // The daemon is stopped in its shutdown's first cache write. An fsync is
   // always a request (no cache answers it): its connection is gone.
-  absl::Status synced = backing::BackingFsync(held);
+  absl::Status synced = BackingFsync(held);
   EXPECT_EQ(StatusToErrno(synced), ENOTCONN) << synced;
 
   // Unarmed, then released: its later writes go through.
-  ASSERT_THAT(backing::BackingUnlinkat(DirFd::Cwd(), HoldFile("armed"), 0),
-              IsOk());
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), HoldFile("armed"), 0), IsOk());
   char go = 'g';
-  ASSERT_THAT(backing::BackingWrite(gate, &go, 1), IsOk());
+  ASSERT_THAT(BackingWrite(gate, &go, 1), IsOk());
   ASSERT_OK_AND_ASSIGN(int wait_status, mount->Reap());
   EXPECT_EQ(wait_status, 0) << mount->Log().value_or("");
   // The dead mount, left for umount; the held file keeps it busy.
-  EXPECT_THAT(backing::BackingUmount2(kMnt, MNT_DETACH), IsOk());
+  EXPECT_THAT(BackingUmount2(kMnt, MNT_DETACH), IsOk());
 }
 
 }  // namespace
