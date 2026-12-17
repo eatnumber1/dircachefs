@@ -11,6 +11,7 @@
 # 13 files, six of them new) were written in, so the list counts 1030
 # lines in 98 files; it shrinks from there.
 # FORMAT: path count
+# shrink-only: count
 README.md 9
 bench/dm_delay.cc 4
 dcfs/backing.cc 10

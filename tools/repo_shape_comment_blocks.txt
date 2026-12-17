@@ -3,6 +3,7 @@
 # tools/repo_shape.py:
 # a file may have no more than its count here, and the count must equal
 # the file's (the list only shrinks). FORMAT: path count
+# shrink-only: count
 
 .github/ci/noisy.sh 1
 .github/ci/osv.sh 1

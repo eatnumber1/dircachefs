@@ -5,6 +5,7 @@
 # every listed path must exist. The list only shrinks: a script that is ported
 # or deleted comes off it in the same change; nothing new goes on it. FORMAT:
 # one path per line.
+# shrink-only: lines approval=russ
 
 test/qemu/cost_report_test.sh
 test/qemu/coverage_pipeline_test.sh

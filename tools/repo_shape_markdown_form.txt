@@ -2,6 +2,7 @@
 # fence with no language (docs/rules/style/markdown-style.md;
 # markdown_form in tools/repo_shape.py): the list only shrinks.
 # FORMAT: path count
+# shrink-only: count
 README.md 12
 docs/conformance.md 2
 docs/contributing.md 2

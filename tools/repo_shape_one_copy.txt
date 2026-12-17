@@ -15,6 +15,7 @@
 # The list only shrinks: a row whose library now has one linked provider is
 # stale, and a row that does not list exactly the providers that link the
 # library is refused (so a third copy cannot hide under the first two).
+# shrink-only: bars:1
 
 sqlite | module:sqlite3 repository:sqlite_src | F360 | sqlite_src is SQLite's own tree for the Tcl test fixture, built apart from dcfs's @sqlite3 and tied to it by identity_test; F360 owns the pins, no row retires the second copy yet
 zlib | module:zlib repository:tcl | F360 | Tcl 8.6.18 compiles its own compat/zlib into the test fixture (third_party/tcl/README.md) beside the zlib module the tools link; F360 owns the Tcl pin, no row builds Tcl against @zlib yet

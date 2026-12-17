@@ -3,6 +3,7 @@
 # may have no more than its count here, and the count must equal the file's
 # (the list only shrinks). FORMAT:
 # path count
+# shrink-only: count
 formal/BUILD.bazel 18
 test/qemu/BUILD.bazel 7
 test/qemu/refusals_test.bzl 1

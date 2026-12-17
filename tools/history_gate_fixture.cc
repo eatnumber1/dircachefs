@@ -2,8 +2,9 @@
 // The programs the self-check of the history gate puts in place of its tools
 // (tools/history_gate_test.cc), by the name it is run as:
 
-//   weakens_tool, gated_files_tool, commit_subjects: log the landing variable
-//     it ran with to $FIXTURE_LOG, then run $FIXTURE_DIR/NAME, unless
+//   weakens_tool, gated_files_tool, grows_tool, commit_subjects: log the
+//     landing variable it ran with to $FIXTURE_LOG, then run
+//     $FIXTURE_DIR/NAME, unless
 //     $FIXTURE_CRASH names it (exit 5, no verdict) or $FIXTURE_HANG does (it
 //     writes its pid to the fifo $FIXTURE_FIFO and never ends);
 //   check (the diff-coverage check): logs its arguments to $TREE_LOG.diffcov

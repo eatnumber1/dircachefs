@@ -4,6 +4,7 @@
 # and the count must equal the script's (the list only shrinks). The reason
 # says what the sleep waits for and the event that would replace it; the scrub
 # of plan step 6.5 removes them. FORMAT: path count | reason
+# shrink-only: count
 
 test/qemu/guest/atime.sh 1 | lets a second pass so access times can differ (time is the subject)
 test/qemu/guest/boot.sh 2 | `sleep 1000 &` twice: a background process that exists to be a process the test kills or inspects (it waits for nothing)

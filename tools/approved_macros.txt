@@ -44,6 +44,7 @@
 # Header guards need no entry: they are exempt in general. Macros defined in
 # third-party headers are never reported (clang-tidy's header filter).
 # Lines marked "candidate" look like ones to remove: russ decides.
+# shrink-only: bars:1
 RET_CHECK|exempt|2026-10-19||russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)
 RET_CHECK_EQ|exempt|2026-10-19|returns from its caller, which streams a message onto the returned builder|russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)
 RET_CHECK_GE|exempt|2026-10-19|returns from its caller, which streams a message onto the returned builder|russ, 2026-10-19: "All the google-internal names you just listed are approved." (mirrors a Google-internal name)

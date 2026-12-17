@@ -20,6 +20,7 @@
 # A row naming a model and a trace spec says the files exist and fit, not
 # that the code emits the trace: the notes above a row say where the events
 # come from.
+# shrink-only: bars:1 prefix=gap:
 
 # The Bazel gate (weighted admission of Bazel clients). Known trace gap (see
 # formal/README.md, "The gate model"): the coverage client of a pre-merge run

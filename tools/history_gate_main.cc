@@ -25,6 +25,9 @@
 //     cites a run in a `Coverage-run:` line);
 //   - //tools:weakens_tool: a commit that deletes a test case or changes an
 //     expected value carries a `Weakens: REASON` trailer;
+//   - //tools:grows_tool: a commit that adds a row to a list that only shrinks
+//     (a `# shrink-only:` line in its header), or raises a count in one,
+//     carries a `Grows: PATH REASON` trailer naming it (tools/grows.h);
 //   - the conditions of `Local-tests-deferred:` (history_gate.h);
 //   - diff coverage, a subset of CI's check by construction (docs/coverage.md,
 //     "Diff coverage"): for the changed .cc and .h files of tools/ (not
@@ -173,7 +176,7 @@ constexpr auto kAfterExtra = std::to_array<std::string_view>(
 // The tools the gate builds at BASE, and the tool of the range checks that
 // refuses with exit 3 (the others refuse with 1).
 constexpr auto kBuiltTools = std::to_array<std::string_view>(
-    {"weakens_tool", "gated_files_tool", "commit_subjects"});
+    {"weakens_tool", "gated_files_tool", "grows_tool", "commit_subjects"});
 constexpr int kToolRefusal = 3;
 // The diff-coverage check, built at BASE when a range needs it (it refuses
 // with exit 1, and its exit 2 is no verdict).
@@ -887,7 +890,7 @@ bool Gate::DeferRange(std::string_view reasons) {
 }
 
 // The tools of the range checks over the range: the commit messages, then the
-// baseline and the weakened tests over the commits.
+// baseline, the weakened tests and the grown lists over the commits.
 bool Gate::RunRangeTools() {
   bool refused = false;
   if (!RunBuiltTool("commit_subjects", {absl::StrCat(base_, "..", tip_)},
@@ -901,7 +904,8 @@ bool Gate::RunRangeTools() {
   if (commits_.empty()) return true;
   std::vector<std::string> range = {absl::StrCat("--first=", commits_.front()),
                                     absl::StrCat("--last=", tip_)};
-  for (std::string_view name : {"gated_files_tool", "weakens_tool"}) {
+  for (std::string_view name :
+       {"gated_files_tool", "weakens_tool", "grows_tool"}) {
     refused = false;
     if (!RunBuiltTool(name, range, kToolRefusal, &refused)) return false;
     if (refused) {

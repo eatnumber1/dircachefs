@@ -46,6 +46,7 @@
 # The inventory (library_copies in tools/repo_shape.py, and what
 # docs/plan/notes/llvm-from-source-2026-10-24.md section 4 surveyed) is the
 # libraries here with more than one provider, whatever the universe.
+# shrink-only: no
 
 # The module graph. Linked by at least one C++ binary or test:
 module:abseil-cpp | abseil-cpp | linked | linked by dcfs and by its tests

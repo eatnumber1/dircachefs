@@ -221,6 +221,57 @@ as no trailer can.
 Changing a hang guard is not a weakening (russ, 2026-12-11: "A hang guard
 is not a weakened test since a timeout does not test correctness.").
 
+**Lists that only shrink** (the grows check, `tools/grows.cc`, run by the
+history gate beside this one). About thirty lists of the tree are ratchets
+(`tools/style_checks_allow.txt`, the `tools/repo_shape_*.txt` lists, ...): a
+test checks each against the tree, so the list says what violations exist,
+and a commit that adds a row to one admits a new violation. A commit that
+grows a ratchet carries a `Grows: PATH REASON` line in its final paragraph,
+once for each list it grows, 72 columns at most. A line for a list the
+commit does not grow is refused, as is one with no reason.
+
+A list declares itself with a header line `# shrink-only: FORMAT`, with
+`prefix=TEXT` when only the rows that start with it shrink and
+`approval=russ` when a growth needs his word. A list whose header says it
+shrinks, only shrinks, does not grow or never grows and has no such line is
+refused when a commit touches it (`# shrink-only: no` says the words mean
+something else); a list a rule file names as a ratchet carries the marker
+whatever its header says (F1559 asks for a tree-wide check of that). The
+formats say what a row is, and growth is a group's weight above its weight
+before the commit:
+
+- `lines`: the line is the row. A new line is growth.
+- `word`: the first word is the row; the reason after it may change.
+- `count`: `PATH COUNT [| reason]`. A new path or a higher count is growth.
+- `bar-count`: `PATH|FUNCTION|CHECK|COUNT`. The counts of a path and check
+  are summed over the functions, so a function renamed, or a site fixed
+  while another of the same file and check is added, is no growth; a new
+  path or check, or a higher sum, is.
+- `bars:N`: the first N `|`-separated fields are the row; the rest is a
+  reason that may change. Growth is more rows for the first field.
+
+A file the commit renames (`git diff-tree -M`) keeps its rows, so a rename
+is no growth. A comment, a blank line, a reordering, a reason reworded, a
+row removed or a count lowered is none. A new list with rows is growth. So
+is a change of the list's own marker (its format, key fields, prefix or
+approval), taking the marker away, deleting the list and moving it out of
+`.txt`: each is judged by the marker the list had before the commit, so a
+list that asked for approval=russ is not loosened without it.
+
+A list whose marker says `approval=russ` takes only the trailer
+`Grows: PATH russ YYYY-MM-DD Fnnnn`: the date of his ruling and the
+followups row (`docs/plan/followups/Fnnnn.tsv`) that holds his verbatim
+words, in quotes, right after `russ, YYYY-MM-DD` in one field of the row.
+The check reads the row at the range's BASE, the tree main has before the
+range, so the approval is already on main and cannot arrive in the change it
+waives; it refuses a row that is missing there or has no such quote. Whether
+the words are his and allow the growth is Main's judgment, against the row
+and its source, as Main judges a `Weakens:` reason. The lists that ask for it
+are the ones whose marker says so.
+
+The gate judges each commit with the tool it built at BASE, so the check
+bites for a range whose BASE has it.
+
 Why: russ asked for the check on 2026-10-29 ("yes") and agreed to reopen it
 on 2026-11-04 ("Yes, I agree") when the 2026-10-30 process cut of the
 history checks was revisited.

@@ -4,6 +4,7 @@
 # all the same. A list that only shrinks (docs/rules/style/cpp-over-shell.md;
 # russ, 2026-10-31); Markdown and the .jsonl and
 # .tsv data are not scanned.
+# shrink-only: count
 dcfs/fsck_test.cc 1
 formal/trace.bzl 2
 test/qemu/guest/init 3

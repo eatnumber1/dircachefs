@@ -4,3 +4,4 @@
 # (tools/repo_shape.py, style_findings_last). A package leaves the list when
 # OURS covers its files, so the list only shrinks. FORMAT: package, then a
 # sentence naming the followup row (F123) that owns the gap.
+# shrink-only: word

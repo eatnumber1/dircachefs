@@ -453,6 +453,7 @@ SHIPPED_BINARIES = [
     "//tools:commit_subjects",
     "//tools:fhtest",
     "//tools:gated_files_tool",
+    "//tools:grows_tool",
     "//tools:history_gate",
     "//tools:install_hooks",
     "//tools:repro_date_fixture",
@@ -1198,6 +1199,7 @@ cc_test(
     data = [
         ":commit_subjects",
         ":gated_files_tool",
+        ":grows_tool",
         ":history_gate",
         ":history_gate_fixture",
         ":install_hooks",
@@ -1216,6 +1218,7 @@ cc_test(
         "COMMIT_SUBJECTS": "$(rootpath :commit_subjects)",
         "FIXTURE": "$(rootpath :history_gate_fixture)",
         "GATED_FILES_TOOL": "$(rootpath :gated_files_tool)",
+        "GROWS_TOOL": "$(rootpath :grows_tool)",
         "HISTORY_GATE": "$(rootpath :history_gate)",
         "HOOK": "$(rootpath githooks/reference-transaction)",
         "INSTALL_HOOKS": "$(rootpath :install_hooks)",
@@ -3186,6 +3189,132 @@ qemu_cc_test(
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# ---- The check of the lists that only shrink ------------------------------
+
+# The check of a range of commits (grows.h): a list that only shrinks does not
+# grow without a `Grows:` trailer.
+cc_library(
+    name = "grows",
+    srcs = ["grows.cc"],
+    hdrs = ["grows.h"],
+    deps = [
+        ":command_runner",
+        "//dcfs:status",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/container:btree",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# What the command does with its flags' values (tools/grows_cli.h).
+cc_library(
+    name = "grows_cli",
+    srcs = ["grows_cli.cc"],
+    hdrs = ["grows_cli.h"],
+    deps = [
+        ":command_runner",
+        ":grows",
+        "//dcfs:syscalls",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# The check, from a lane:
+#   bazel run //tools:grows_tool -- --first=REV --last=REV [--workspace=DIR]
+cc_binary(
+    name = "grows_tool",
+    srcs = ["grows_main.cc"],
+    deps = [
+        ":grows_cli",
+        ":process_runner",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The command linked statically for its CLI test in a guest with no loader.
+cc_binary(
+    name = "grows_tool_static",
+    testonly = 1,
+    srcs = ["grows_main.cc"],
+    features = select({
+        "//test/qemu:asan_build": [],
+        "//test/qemu:ubsan_build": [],
+        "//conditions:default": ["fully_static_link"],
+    }),
+    linkstatic = True,
+    deps = [
+        ":grows_cli",
+        ":process_runner",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+qemu_cc_test(
+    name = "grows_main_test",
+    size = "small",
+    srcs = ["grows_main_test.cc"],
+    cov_objects = [":grows_tool_static"],
+    data = [":grows_tool_static"],
+    deps = [
+        ":command_runner",
+        ":process_runner",
+        "//dcfs:backing_syscalls",
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+        "@googletest//:gtest",
+    ],
+)
+
+# The check and its command over a scripted git.
+qemu_cc_test(
+    name = "grows_test",
+    size = "small",
+    srcs = ["grows_test.cc"],
+    deps = [
+        ":command_runner",
+        ":grows",
+        ":grows_cli",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/container:btree",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

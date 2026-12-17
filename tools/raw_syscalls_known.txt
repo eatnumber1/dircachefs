@@ -1,5 +1,6 @@
 # path count: raw calls each file may still hold (tools/raw_syscalls_test.py).
 # The list only shrinks: lower a count as findings go, remove the row at 0.
+# shrink-only: count
 test/qemu/busybox_shell.cc 3
 test/qemu/cost_attribution_main.cc 13
 test/qemu/cost_collection_test.cc 4

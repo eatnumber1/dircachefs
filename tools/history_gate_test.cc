@@ -105,8 +105,9 @@ class HistoryGateTest : public ::testing::Test {
     cheap_ = absl::StrCat(root_, "/cheap_env");
     gate_ = PathFromEnv("HISTORY_GATE");
     Exec("mkdir", {repo_, tools_, stub_}, {}, root_);
-    for (std::string_view tool : {"weakens_tool", "gated_files_tool",
-                                  "commit_subjects", "unchanged_lines"}) {
+    for (std::string_view tool :
+         {"weakens_tool", "gated_files_tool", "grows_tool", "commit_subjects",
+          "unchanged_lines"}) {
       Run("ln", {"-s", PathFromEnv(absl::AsciiStrToUpper(tool)),
                  absl::StrCat(tools_, "/", tool)});
       Run("ln", {"-s", PathFromEnv("FIXTURE"), absl::StrCat(stub_, "/", tool)});
@@ -117,6 +118,10 @@ class HistoryGateTest : public ::testing::Test {
     Put("lib_test.py",
         "def test_value(self):\n    self.assertEqual(value(), 1)\n");
     Put("README.md", "docs\n");
+    // A followups row with russ's words, there at BASE for the russ lists.
+    Put("docs/plan/followups/F900.tsv",
+        "F900\t2026-12-16\tMechanization\tany time\tshell: russ, 2026-10-17: "
+        "\"no new shell\"\topen\n");
     // The QEMU suite's guest scripts: a test's own (atime.sh), the library it
     // sources, and the data its tests read.
     Put("test/qemu/guest/lib.sh", "log() { :; }\n. \"${DIR}/shared.sh\"\n");
@@ -688,6 +693,101 @@ TEST_F(HistoryGateTest, ARaisedTransactionCountNeedsAWeakensTrailer) {
   Passes();
 }
 
+// A list that says it only shrinks (its header has a `# shrink-only:` line,
+// tools/grows.h) is read by the grows check: a commit that adds a row to it is
+// refused without a `Grows:` trailer and passes with one; one that removes a
+// row needs none. The real tool judges.
+TEST_F(HistoryGateTest, AGrownShrinkOnlyListNeedsAGrowsTrailer) {
+  Branch("grown", base_);
+  Put("tools/known_allow.txt", "# shrink-only: lines\nold_one\n");
+  Commit("a list with one row",
+         absl::StrCat("Grows: tools/known_allow.txt the list starts\n",
+                      kNoCoAuthor));
+  Passes();
+  Branch("grown_more", "grown");
+  Append("tools/known_allow.txt", "new_one\n");
+  Commit("add a row", kNoCoAuthor);
+  Result run = Refuses("grows_tool refused");
+  EXPECT_THAT(run.out, HasSubstr("list grew: tools/known_allow.txt: new_one"))
+      << "the refusal does not name the added row";
+  Git({"commit", "-q", "--amend", "-m", "add a row", "-m",
+       absl::StrCat("Grows: tools/known_allow.txt a new site, row F999\n",
+                    kNoCoAuthor)});
+  Passes();
+  Branch("shrunk", "grown");
+  Put("tools/known_allow.txt", "# shrink-only: lines\n");
+  Commit("remove the row", kNoCoAuthor);
+  Passes();
+}
+
+// A ratchet cannot be loosened by its marker or its file: a commit that
+// changes the marker's format or options, deletes the list or moves it out of
+// .txt is refused without a `Grows:` trailer, the rows it adds as well.
+TEST_F(HistoryGateTest, ALoosenedMarkerOrAGoneRatchetNeedsAGrowsTrailer) {
+  Branch("marked", base_);
+  Put("tools/known_allow.txt", "# shrink-only: lines\nold_one\n");
+  Commit("a list with one row",
+         absl::StrCat("Grows: tools/known_allow.txt the list starts\n",
+                      kNoCoAuthor));
+  Branch("hidden", "marked");
+  Put("tools/known_allow.txt",
+      "# shrink-only: lines prefix=zzz\nold_one\nnew_one\n");
+  Commit("hide a row behind a prefix", kNoCoAuthor);
+  Result run = Refuses("grows_tool refused");
+  EXPECT_THAT(run.out, HasSubstr("marker changed: tools/known_allow.txt"));
+  Branch("deleted", "marked");
+  Remove({Path("tools/known_allow.txt")});
+  Commit("delete the list", kNoCoAuthor);
+  run = Refuses("grows_tool refused");
+  EXPECT_THAT(run.out,
+              HasSubstr("no longer shrink-only: tools/known_allow.txt"));
+  Branch("moved", "marked");
+  Run("git", {"mv", "tools/known_allow.txt", "tools/known_allow.list"});
+  Commit("move the list out of .txt", kNoCoAuthor);
+  Refuses("grows_tool refused");
+  Git({"commit", "-q", "--amend", "-m", "move the list out of .txt", "-m",
+       absl::StrCat("Grows: tools/known_allow.txt retired, row F999\n",
+                    kNoCoAuthor)});
+  Passes();
+}
+
+// russ's rulings on a list (approval=russ in its marker): a plain reason does
+// not waive its growth; a citation of the followups row that holds his words
+// does (`russ YYYY-MM-DD Fnnnn`, read at the range's BASE).
+TEST_F(HistoryGateTest, AListThatAsksForRussNeedsHisWordCitedFromARow) {
+  Branch("shell", base_);
+  Put("tools/shell_list.txt", "# shrink-only: lines approval=russ\na.sh\n");
+  Commit("a list",
+         absl::StrCat("Grows: tools/shell_list.txt russ 2026-10-17 F900\n",
+                      kNoCoAuthor));
+  Branch("shell_more", "shell");
+  Append("tools/shell_list.txt", "b.sh\n");
+  Commit("add a shell file",
+         absl::StrCat("Grows: tools/shell_list.txt we need it\n", kNoCoAuthor));
+  Result run = Refuses("grows_tool refused");
+  EXPECT_THAT(run.out, HasSubstr("russ YYYY-MM-DD Fnnnn"));
+  Git({"commit", "-q", "--amend", "-m", "add a shell file", "-m",
+       absl::StrCat("Grows: tools/shell_list.txt russ 2026-10-17 F901\n",
+                    kNoCoAuthor)});
+  run = Refuses("grows_tool refused");
+  EXPECT_THAT(run.out, HasSubstr("F901.tsv, which does not exist"));
+  Git({"commit", "-q", "--amend", "-m", "add a shell file", "-m",
+       absl::StrCat("Grows: tools/shell_list.txt russ 2026-10-17 F900\n",
+                    kNoCoAuthor)});
+  Passes();
+  // A row the change itself brings is not his word: it must be at BASE.
+  Branch("own_row", "shell");
+  Put("docs/plan/followups/F902.tsv",
+      "F902\t2026-12-17\tMechanization\tany time\tshell: russ, 2026-10-17: "
+      "\"yes\"\topen\n");
+  Append("tools/shell_list.txt", "c.sh\n");
+  Commit("add a shell file with its own row",
+         absl::StrCat("Grows: tools/shell_list.txt russ 2026-10-17 F902\n",
+                      kNoCoAuthor));
+  run = Refuses("grows_tool refused");
+  EXPECT_THAT(run.out, HasSubstr("F902.tsv, which does not exist"));
+}
+
 // The skip lists of the guest tests (`expected_skips` in BUILD.bazel) are read
 // too: a commit that adds a check to one is refused without a `Weakens:`
 // trailer and passes with one.
@@ -1104,8 +1204,8 @@ class FakeBazelBuildsTest : public HistoryGateTest {
     Run("mkdir", {fake_});
     // A tool "built" at BASE is a copy of the real one, and so is the gate
     // that is handed the range.
-    for (std::string_view tool :
-         {"weakens_tool", "gated_files_tool", "commit_subjects"}) {
+    for (std::string_view tool : {"weakens_tool", "gated_files_tool",
+                                  "grows_tool", "commit_subjects"}) {
       Run("ln", {"-s", absl::StrCat(tools_, "/", tool),
                  absl::StrCat(fake_, "/", tool)});
     }
@@ -1150,8 +1250,8 @@ TEST_F(FakeBazelBuildsTest, TheToolsAreBuiltAtBaseAndThePassIsRecorded) {
   absl::c_sort(lines);
   EXPECT_EQ(absl::StrJoin(lines, "\n"),
             "commit_subjects unset remote\ngated_files_tool unset remote\n"
-            "history_gate unset remote\ntest 1\ntest 1\ntest 1\n"
-            "weakens_tool unset remote");
+            "grows_tool unset remote\nhistory_gate unset remote\ntest 1\n"
+            "test 1\ntest 1\nweakens_tool unset remote");
 }
 
 // The gate built at BASE judges a CI mode too, and its pass is recorded in
@@ -1172,7 +1272,7 @@ TEST_F(FakeBazelBuildsTest, WithLocalTheToolsAreBuiltHere) {
   Remove({absl::StrCat(root_, "/fake.env")});
   Expect(0, "PASSED", {"--local", fakebase_, "HEAD"}, Built());
   std::string env = ReadOrEmpty(absl::StrCat(root_, "/fake.env"));
-  EXPECT_EQ(Count(env, " local\n"), 4u)
+  EXPECT_EQ(Count(env, " local\n"), 5u)
       << "--local built a tool remotely: " << env;
 }
 
@@ -1346,10 +1446,10 @@ TEST_F(BuiltCheckTest, TheCheckIsBuiltAtBaseAndRunOverTheTipsReport) {
                       Judged({{"DIFF_COVERAGE_EXIT", "0"}}));
   EXPECT_THAT(ReadOrEmpty(absl::StrCat(root_, "/fake.env")),
               HasSubstr("diff_coverage/check unset remote\n"));
-  // The three tools, the tool of the unchanged lines and the check were all
+  // The four tools, the tool of the unchanged lines and the check were all
   // built with BASE checked out.
   EXPECT_EQ(Count(ReadOrEmpty(absl::StrCat(root_, "/fake.head")), fakebase_),
-            6u);
+            7u);
   // The coverage run and the check ran at TIP again, over its changed file.
   EXPECT_THAT(Log(".coverage"), HasSubstr(tip_));
   EXPECT_THAT(Log(".diffcov"), HasSubstr(absl::StrCat("--base=", fakebase_)));
@@ -2480,7 +2580,7 @@ TEST_F(DiffCoverageTest, ALeftoverOfARangeCheckIsRefusedBeforeItIsRead) {
   std::string leaving = absl::StrCat(root_, "/leaving");
   Run("mkdir", {leaving});
   for (std::string_view tool :
-       {"weakens_tool", "gated_files_tool", "commit_subjects"}) {
+       {"weakens_tool", "gated_files_tool", "grows_tool", "commit_subjects"}) {
     std::string script = absl::StrCat(leaving, "/", tool);
     std::string real = absl::StrCat(tools_, "/", tool);
     ASSERT_THAT(WriteFile(script, absl::StrCat("#!", python, R"py(

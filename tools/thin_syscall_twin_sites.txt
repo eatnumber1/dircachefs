@@ -9,6 +9,7 @@
 #
 # The list only shrinks: a new site is fixed (call the backing:: twin), never
 # added here, and a line whose site is gone must be deleted.
+# shrink-only: bar-count
 dcfs/proc_file.cc|ReadProcFile|thin_syscall_twin|1
 dcfs/startup_channel.cc|ReadReport|thin_syscall_twin|1
 dcfs/subprocess.cc|ReadAll|thin_syscall_twin|1

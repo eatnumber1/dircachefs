@@ -18,6 +18,7 @@
 # What the check cannot catch: a test that takes the real path of some other
 # source file, or BUILD_WORKSPACE_DIRECTORY, and so reaches the tree without
 # being handed //:MODULE.bazel.
+# shrink-only: bars:2
 external | //tools/diff_coverage:no_input_dir_test | reads the files git tracks or would, through MODULE.bazel's real path | F318
 external | //tools:repo_shape_test | walks the tree through MODULE.bazel's symlink: Bazel cannot declare every directory of third_party as inputs | F996
 external | //tools:tree_files_test | compares the declared file lists with `git ls-files` of the real checkout | F1494

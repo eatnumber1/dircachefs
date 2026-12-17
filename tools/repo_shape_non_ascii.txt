@@ -3,6 +3,7 @@
 # more than its count here, and the count must equal the file's (the list
 # only shrinks). Captured outputs, generated pages and unmodified carried
 # copies are not read. FORMAT: path count
+# shrink-only: count
 
 docs/plan/README.md 4
 docs/plan/audits/crash.md 4

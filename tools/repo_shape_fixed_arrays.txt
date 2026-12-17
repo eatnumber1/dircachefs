@@ -2,4 +2,5 @@
 # become absl::FixedArray (step 25.12; docs/style.md, 1.2). tools/repo_shape.py
 # refuses a new one; a count here must equal the file's, and the list only
 # shrinks (an empty list is the goal). FORMAT: path count | reason
+# shrink-only: count
 

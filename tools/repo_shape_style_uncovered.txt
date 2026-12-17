@@ -6,6 +6,7 @@
 # .h of ours in the package, the style aspect reads C++), "known-bad
 # fixtures ..." or a sentence naming the followup row (F123, a file of
 # docs/plan/followups/) that owns the gap.
+# shrink-only: word
 third_party/pynfs/BUILD.bazel our code; 56 findings not yet fixed (row F1531)
 third_party/sqlite_src/BUILD.bazel C sources only; the style aspect reads C++
 third_party/xfstests/BUILD.bazel our stand-in headers xfs.h and xqm.h must keep xfsprogs' API names; 36 findings, 27 of them naming (row F1532)

@@ -2,6 +2,7 @@
 # outside the unmodified carried copies, and every py_binary and py_library
 # target (docs/rules/style/freeze-python.md). A new .py file is a test of, or
 # a module imported by, a listed one; a port that lands removes its lines.
+# shrink-only: lines
 docs/plan/notes/12.26_s1_cut_check.py
 docs/plan/notes/cache-gaps-2026-11-09.py
 formal/dcfs_modules_test.py

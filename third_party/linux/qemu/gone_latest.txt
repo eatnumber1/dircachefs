@@ -3,4 +3,5 @@
 # why`. The fragment of that kernel leaves them out and its config test
 # requires them absent. When the default kernel moves past them, they move
 # into the table's rows and this file shrinks.
+# shrink-only: bars:1
 CONFIG_NFS_V4_1 | Linux 7.0 and later: 7537db24806f "NFS: Merge CONFIG_NFS_V4_1 with CONFIG_NFS_V4" made NFSv4.1 always part of CONFIG_NFS_V4 (fs/nfs/Kconfig has no NFS_V4_1; NFS_V4_2 depends on NFS_V4 alone)

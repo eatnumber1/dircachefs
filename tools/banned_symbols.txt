@@ -1,6 +1,7 @@
 # Symbols the shipped binary (//dcfs:main_static) must not reference
 # (plan step 26.8; format in banned_symbols.py). Each ban names the rule it
 # enforces.
+# shrink-only: bars:1 prefix=allow
 
 # "No paths after startup": nothing resolves, walks or globs a path name
 # once the daemon runs; everything goes through file descriptors.

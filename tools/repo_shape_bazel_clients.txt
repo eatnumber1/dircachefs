@@ -16,6 +16,7 @@
 # What the scan does not see: a program held in a variable that has no
 # `bazel` in its name, a command built from a string, and a call in a file
 # type it does not read. The gate admits only what it is asked to.
+# shrink-only: bars:1
 
 # The gate and the code that names Bazel without running it.
 tools/agents/bazel_gate.py | the gate itself: it execs the Bazel it admits (its argv starts with `bazel` after admission)

@@ -3,6 +3,7 @@
 # file may have no more than its count here, and the count must equal the
 # file's (the list only shrinks). FORMAT:
 # path count
+# shrink-only: count
 docs/abseil-utilities.md 20
 docs/maintainability.md 18
 docs/plan/log.md 23

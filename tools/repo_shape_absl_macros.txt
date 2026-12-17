@@ -3,3 +3,4 @@
 # 1.6), and this list is empty: nothing is left to sweep. FORMAT: path count |
 # reason. A count here must equal the file's, and the list only grows if russ
 # rules a case in (it has never been needed).
+# shrink-only: count approval=russ

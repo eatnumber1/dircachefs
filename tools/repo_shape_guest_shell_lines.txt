@@ -10,6 +10,7 @@
 # tests moves to the C++ helpers of test/qemu/guest/guest.h, so a script
 # shrinks as it is ported and its count comes down with it, and nothing new
 # goes on this list. FORMAT: path count
+# shrink-only: count approval=russ
 
 test/qemu/cost_report_test.sh 70
 test/qemu/coverage_pipeline_test.sh 67

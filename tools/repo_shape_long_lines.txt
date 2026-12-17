@@ -2,6 +2,7 @@
 # *.md, *.py, *.sh, *.bzl, BUILD.bazel, .bazelrc). tools/repo_shape.py:
 # a file may have no more than its count here, and the count must equal
 # the file's (the list only shrinks). FORMAT: path count
+# shrink-only: count
 
 .claude/agents/dcfs-implementer.md 4
 .claude/agents/dcfs-investigator.md 5

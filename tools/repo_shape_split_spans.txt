@@ -1,6 +1,7 @@
 # Markdown files with a backtick code span split across a line break
 # (it renders with a space; plan step 25.45). tools/repo_shape.py: the
 # list only shrinks. FORMAT: path count
+# shrink-only: count
 
 docs/abseil-utilities.md 2
 docs/conformance.md 2

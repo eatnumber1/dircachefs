@@ -22,6 +22,7 @@
 # finding | path:function | owner: Product|Mechanization | ruling
 #
 # The daemon's startup, before fuse_session_mount (PrepareDaemon).
+# shrink-only: bars:2
 dcfs/main.cc | PrepareDaemon | startup: opens SOURCE and stats or makes dcfs.cache_db's directory before fuse_session_mount (the rule's item 1)
 dcfs/main.cc | OpenHardenedCacheFile | startup: opens dcfs.cache_db and its -wal and -shm files (the rule's item 1)
 dcfs/main.cc | ReadProcValue | startup: reads /proc/sys/kernel/random/boot_id (the rule's item 1), /proc/sys/fs/nr_open (RaiseFileLimit) and /proc/sys/vm/dirtytime_expire_seconds (RunDaemon, before fuse_session_mount)
