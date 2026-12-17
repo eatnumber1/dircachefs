@@ -296,7 +296,7 @@ std::vector<std::string> UmlKernelWords(bool time_travel, bool noisy) {
 
 std::vector<std::string> UmlExtKernelWords(
     std::string_view time_travel_socket,
-    const std::vector<std::string> &vhost_user_sockets) {
+    const std::vector<std::string> &vhost_user_sockets, std::string_view seed) {
   // VIRTIO_ID_BLOCK (include/uapi/linux/virtio_ids.h).
   constexpr int kVirtioBlock = 2;
   std::vector<std::string> words = {
@@ -311,6 +311,7 @@ std::vector<std::string> UmlExtKernelWords(
       absl::StrCat("dcfs_disk_write_ns=", kUmlExtDiskLatencies.write_ns));
   words.push_back(
       absl::StrCat("dcfs_disk_flush_ns=", kUmlExtDiskLatencies.flush_ns));
+  if (!seed.empty()) words.push_back(absl::StrCat("dcfs_seed=", seed));
   return words;
 }
 
@@ -364,6 +365,31 @@ std::string UmlBootLogsDifference(
       return absl::StrCat("boot ", boot + 1, " line ", line + 1, " differs: '",
                           logs[boot][line], "' against '", logs[0][line], "'");
     }
+  }
+  return "";
+}
+
+std::string UmlUnseededBootsProblem(
+    const std::vector<std::vector<std::string>> &logs) {
+  if (logs.size() < 2) return "fewer than two boots to compare";
+  if (logs[0].empty()) return "boot 1 printed no TT-LOG lines";
+  for (std::size_t boot = 1; boot < logs.size(); ++boot) {
+    if (logs[boot] != logs[0]) return "";
+  }
+  return "every boot logged the same bytes";
+}
+
+std::string UmlSeedOptionsRefusal(bool time_travel_ext, std::string_view seed,
+                                  bool unseeded, int boots) {
+  if (!time_travel_ext && !seed.empty()) {
+    return "--seed needs --time-travel=ext";
+  }
+  if (!time_travel_ext && unseeded) {
+    return "--unseeded needs --time-travel=ext";
+  }
+  if (unseeded && !seed.empty()) return "--unseeded excludes --seed";
+  if (unseeded && boots < 2) {
+    return "--unseeded needs --boots 2 or more: it checks they differ";
   }
   return "";
 }

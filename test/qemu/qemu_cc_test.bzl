@@ -54,8 +54,10 @@ load(
     "qemu_cc_test_refusal",
     "shard_refusal",
     "time_travel_refusal",
+    "UML_DEFAULT_SEED",
     "uml_boots_refusal",
     "uml_refusal",
+    "uml_seed_refusal",
     "virtio_devices",
 )
 load(
@@ -116,6 +118,7 @@ def qemu_cc_test(
         uml = False,
         time_travel = False,
         uml_boots = 1,
+        uml_seed = UML_DEFAULT_SEED,
         expected_skips = {},
         expected_skips_asan = {},
         shard_count = None,
@@ -228,6 +231,11 @@ def qemu_cc_test(
         uml_boots: how many times the UML guest is booted (more than one
             needs time_travel = "ext"): the `TT-LOG` lines it prints must be
             the same bytes in every boot (uml_boots_refusal).
+        uml_seed: the seed of a time_travel = "ext" guest's randomness (the
+            kernel's `dcfs_seed=`, hexadecimal): every boot of a target and
+            every target of the same seed gets the same random bytes. None
+            leaves the host's in, and the runner then fails a target whose
+            `uml_boots` boots agree (uml_seed_refusal).
         expected_skips: the checks that may skip, each with its reason (a
             string that must not be empty): a guest check's name, or a gtest
             test's `Suite.Test` as gtest prints it. run-qemu.sh
@@ -266,6 +274,9 @@ def qemu_cc_test(
     if refusal:
         fail(refusal)
     refusal = uml_boots_refusal(name, time_travel, uml_boots)
+    if refusal:
+        fail(refusal)
+    refusal = uml_seed_refusal(name, time_travel, uml_seed, uml_boots)
     if refusal:
         fail(refusal)
     if time_travel:
@@ -525,4 +536,5 @@ def qemu_cc_test(
             tags,
             time_travel = time_travel,
             boots = uml_boots,
+            seed = uml_seed,
         )

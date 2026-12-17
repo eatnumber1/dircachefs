@@ -666,6 +666,46 @@ TEST(UmlExtTest, EachDiskIsAVirtioUmlDeviceWordInOrder) {
                   "dcfs_disk_write_ns=2097152", "dcfs_disk_flush_ns=4194304"));
 }
 
+// The seed is one more word, at the end, and only when there is one.
+TEST(UmlExtTest, ASeedIsTheLastKernelWord) {
+  std::vector<std::string> words =
+      UmlExtKernelWords("tt.sock", {"vu0.sock"}, "dcf5");
+  EXPECT_EQ(words.back(), "dcfs_seed=dcf5");
+  EXPECT_EQ(words.size(),
+            UmlExtKernelWords("tt.sock", {"vu0.sock"}).size() + 1);
+}
+
+// Without a seed the guest takes the host's randomness, so its boots must
+// differ; a log that is empty and boots that agree are each a problem. A
+// different count of lines is a difference (the guest's I/O can split
+// differently from boot to boot), so it is no problem.
+TEST(UmlExtTest, UnseededBootsMustDifferInALine) {
+  std::vector<std::string> log = {"TT-LOG a", "TT-LOG b"};
+  EXPECT_THAT(UmlUnseededBootsProblem({log, {"TT-LOG a", "TT-LOG c"}}),
+              IsEmpty());
+  EXPECT_THAT(UmlUnseededBootsProblem({log, log}), HasSubstr("same bytes"));
+  EXPECT_THAT(UmlUnseededBootsProblem({log, {"TT-LOG a"}}), IsEmpty());
+  EXPECT_THAT(UmlUnseededBootsProblem({{}, {}}), HasSubstr("no TT-LOG"));
+  EXPECT_THAT(UmlUnseededBootsProblem({log}), HasSubstr("fewer than two"));
+}
+
+// The seed options mean something only for a time-travel=ext guest, and
+// --unseeded checks that boots differ, so it needs two of them.
+TEST(UmlExtTest, SeedOptionsAreRefusedWhereTheyMeanNothing) {
+  EXPECT_THAT(UmlSeedOptionsRefusal(true, "dcf5", false, 1), IsEmpty());
+  EXPECT_THAT(UmlSeedOptionsRefusal(true, "", true, 2), IsEmpty());
+  EXPECT_THAT(UmlSeedOptionsRefusal(true, "", false, 1), IsEmpty());
+  EXPECT_THAT(UmlSeedOptionsRefusal(false, "", false, 1), IsEmpty());
+  EXPECT_THAT(UmlSeedOptionsRefusal(false, "dcf5", false, 1),
+              HasSubstr("--seed needs --time-travel=ext"));
+  EXPECT_THAT(UmlSeedOptionsRefusal(false, "", true, 2),
+              HasSubstr("--unseeded needs --time-travel=ext"));
+  EXPECT_THAT(UmlSeedOptionsRefusal(true, "dcf5", true, 2),
+              HasSubstr("excludes"));
+  EXPECT_THAT(UmlSeedOptionsRefusal(true, "", true, 1),
+              HasSubstr("--boots 2 or more"));
+}
+
 // The guest's clock counts in steps of 256 ns (TIMER_MULTIPLIER,
 // arch/um/include/linux/time-internal.h), so a request's latency is a whole
 // number of steps: then the same request takes the same time every time.

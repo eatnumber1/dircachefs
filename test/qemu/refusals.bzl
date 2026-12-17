@@ -355,18 +355,64 @@ def uml_boots_refusal(name, time_travel, boots, macro = "qemu_cc_test"):
         ) % (macro, name, boots)
     return None
 
-def uml_time_travel_args(time_travel, boots = 1, host = None):
+# The seed of a time-travel=ext guest's randomness (a hexadecimal number: the
+# kernel's `dcfs_seed=` word, third_party/linux/0002-um-seeded-random.patch)
+# unless the target says another.
+UML_DEFAULT_SEED = "dcf5"
+
+def uml_seed_refusal(name, time_travel, seed, boots, macro = "qemu_cc_test"):
+    """Why macro(name, uml_seed = seed) refuses this call, or None.
+
+    The seed is for a time-travel=ext guest only (the one whose boots can be
+    compared): a hexadecimal number of at most 16 digits, or None for a
+    guest that takes the host's randomness, which only a target of two or
+    more boots can show (they must differ).
+    """
+    if seed == None:
+        if time_travel != "ext":
+            return (
+                "%s(%s): uml_seed = None needs time_travel = \"ext\" (only " +
+                "its guest has a seed to leave out)"
+            ) % (macro, name)
+        if boots < 2:
+            return (
+                "%s(%s): uml_seed = None says the guest's boots differ, " +
+                "which needs uml_boots = 2 or more"
+            ) % (macro, name)
+        return None
+    if type(seed) != "string" or not seed or len(seed) > 16 or any(
+        [c not in "0123456789abcdef" for c in seed.elems()],
+    ):
+        return (
+            "%s(%s): uml_seed = %r is not 1 to 16 lowercase hexadecimal " +
+            "digits"
+        ) % (macro, name, seed)
+    if seed != UML_DEFAULT_SEED and time_travel != "ext":
+        return (
+            "%s(%s): uml_seed needs time_travel = \"ext\" (only its guest " +
+            "is deterministic)"
+        ) % (macro, name)
+    return None
+
+def uml_time_travel_args(
+        time_travel,
+        boots = 1,
+        host = None,
+        seed = UML_DEFAULT_SEED):
     """The uml_runner arguments a time-travel guest gets.
 
     Args:
         time_travel: False, True or "ext".
         boots: how many times the guest boots (uml_boots_refusal).
         host: the label expression of uml_time_travel_host, for "ext".
+        seed: the guest's random seed, for "ext" (uml_seed_refusal), or
+            None to leave the host's randomness in: the runner then fails a
+            run whose boots agree.
     """
     if time_travel == "ext":
         return ["--time-travel=ext", "--time-travel-host", host] + (
             ["--boots", str(boots)] if boots > 1 else []
-        )
+        ) + (["--seed", seed] if seed else ["--unseeded"])
     return ["--time-travel"] if time_travel else []
 
 def uml_sanitizers_refusal(name, uml, uml_sanitizers):

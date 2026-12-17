@@ -3181,7 +3181,15 @@ mounts: the disk tests use it, because a mounted ext4 starts ext4lazyinit at a
 random guest time, which would shift their `TT-LOG` lines (the host seeds the
 guest's randomness). `uml_boots = 2` boots the guest twice and
 fails unless the `TT-LOG` lines of the boots are the same bytes
-(`time_travel_determinism_test`: 20 of 20 boots equal). The guest's clock
+(`time_travel_determinism_test`: 20 of 20 boots equal). The guest's
+randomness is a function of the test, not the host: uml_runner puts
+`dcfs_seed=<hex>` (`uml_seed`, default `dcf5`) on the command line, and
+`third_party/linux/0002-um-seeded-random.patch` makes the two places where
+a UML kernel takes host entropy (`setup_arch`'s seed and
+`arch_get_random_longs`, which the CRNG calls at each reseed) draw from a
+SplitMix64 stream of the seed instead (`time_travel_random_test`). With
+`uml_seed = None` the host's randomness stays in and the boots must
+differ (`time_travel_unseeded_random_test`). The guest's clock
 counts in steps of 256 ns and a read in task context adds one, or two when an
 event falls inside the step (`TIMER_MULTIPLIER`, `timer_read`;
 `time_travel_disk_clock_test`), so the latencies are whole steps (1,048,576,

@@ -144,6 +144,11 @@ struct Options {
   // boot must be the same bytes.
   std::string boots = "1";
   int boot_count = 1;
+  // --seed: the kernel's dcfs_seed= (hexadecimal), which makes the guest's
+  // randomness a function of it. --unseeded: the guest takes the host's, and
+  // its boots must then differ (uml_seed = None).
+  std::string seed;
+  bool unseeded = false;
   std::vector<std::string> disk_specs;
 };
 
@@ -207,6 +212,7 @@ std::string *OptionValue(Options *options, const std::string &argument) {
       {"--append", &options->append},
       {"--time-travel-host", &options->time_travel_host},
       {"--boots", &options->boots},
+      {"--seed", &options->seed},
       {"--scripts", &options->scripts},
       {"--needs", &options->needs_file},
       {"--provides", &options->provides_file}};
@@ -225,6 +231,10 @@ bool CheckTimeTravelOptions(Options *options) {
   if (options->time_travel_ext && options->time_travel_host.empty()) {
     return Fail("--time-travel=ext needs --time-travel-host");
   }
+  std::string refusal =
+      dcfs::UmlSeedOptionsRefusal(options->time_travel_ext, options->seed,
+                                  options->unseeded, options->boot_count);
+  if (!refusal.empty()) return Fail(refusal);
   return true;
 }
 
@@ -235,6 +245,10 @@ bool ParseArguments(const std::vector<std::string> &arguments,
     const std::string &argument = arguments[index];
     if (argument == "--time-travel") {
       options->time_travel = true;
+      continue;
+    }
+    if (argument == "--unseeded") {
+      options->unseeded = true;
       continue;
     }
     if (argument == "--time-travel=ext") {
@@ -612,8 +626,8 @@ std::vector<std::string> KernelCommand(const Options &options,
   std::vector<std::string> kernel_words = dcfs::UmlKernelWords(
       options.time_travel && !options.time_travel_ext, noisy);
   if (options.time_travel_ext) {
-    std::vector<std::string> ext =
-        dcfs::UmlExtKernelWords(kTimeTravelSocket, VhostUserSockets(options));
+    std::vector<std::string> ext = dcfs::UmlExtKernelWords(
+        kTimeTravelSocket, VhostUserSockets(options), options.seed);
     kernel_words.insert(kernel_words.end(), ext.begin(), ext.end());
   }
   std::vector<std::string> guest_words =
@@ -743,7 +757,13 @@ int RunBoots(const Options &options, const Environment &environment, bool noisy,
       return 1;
     }
   }
-  if (options.boot_count > 1) {
+  if (options.unseeded) {
+    std::string problem = dcfs::UmlUnseededBootsProblem(time_logs);
+    if (!problem.empty()) {
+      std::printf("== RESULT: FAIL (unseeded boots: %s) ==\n", problem.c_str());
+      return 1;
+    }
+  } else if (options.boot_count > 1) {
     std::string difference = dcfs::UmlBootLogsDifference(time_logs);
     if (!difference.empty()) {
       std::printf("== RESULT: FAIL (the boots differ: %s) ==\n",

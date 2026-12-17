@@ -1,0 +1,104 @@
+--- a/arch/um/include/asm/archrandom.h
++++ b/arch/um/include/asm/archrandom.h
+@@ -4,14 +4,17 @@
+
+ #include <linux/types.h>
+
+-/* This is from <os.h>, but better not to #include that in a global header here. */
+-ssize_t os_getrandom(void *buf, size_t len, unsigned int flags);
++/*
++ * The host's getrandom(), unless the command line has dcfs_seed=: then a
++ * stream that is a function of the seed (um_arch.c).
++ */
++ssize_t um_getrandom(void *buf, size_t len, unsigned int flags);
+
+ static inline size_t __must_check arch_get_random_longs(unsigned long *v, size_t max_longs)
+ {
+ 	ssize_t ret;
+
+-	ret = os_getrandom(v, max_longs * sizeof(*v), 0);
++	ret = um_getrandom(v, max_longs * sizeof(*v), 0);
+ 	if (ret < 0)
+ 		return 0;
+ 	return ret / sizeof(*v);
+--- a/arch/um/kernel/um_arch.c
++++ b/arch/um/kernel/um_arch.c
+@@ -19,6 +19,7 @@
+ #include <linux/kmsg_dump.h>
+ #include <linux/suspend.h>
+ #include <linux/random.h>
++#include <linux/atomic.h>
+
+ #include <asm/processor.h>
+ #include <asm/cpufeature.h>
+@@ -408,6 +409,61 @@
+ 	return 0;
+ }
+
++/*
++ * With dcfs_seed=<hex> on the command line, every random byte the kernel
++ * takes from the host (the seed of setup_arch and arch_get_random_longs(),
++ * which the CRNG calls at each reseed) comes from a stream that is a function
++ * of the seed instead (SplitMix64). Without it the host's getrandom() is
++ * used as before. The stream is as deterministic as the order of the calls,
++ * so it is for guests whose clock and events are (time-travel=ext).
++ */
++static bool um_random_seeded;
++static atomic64_t um_random_state = ATOMIC64_INIT(0);
++
++static int __init um_random_seed_setup(char *line, int *add)
++{
++	u64 seed;
++
++	if (kstrtou64(line, 16, &seed)) {
++		os_warn("dcfs_seed=%s is not a hexadecimal number\n", line);
++		exit(1);
++	}
++	atomic64_set(&um_random_state, seed);
++	um_random_seeded = true;
++	return 0;
++}
++
++__uml_setup("dcfs_seed=", um_random_seed_setup,
++"dcfs_seed=<hexadecimal number>\n"
++"    Makes the random bytes the guest takes from the host a function of\n"
++"    this number, so that two boots with the same events agree.\n\n"
++);
++
++static u64 um_random_next(void)
++{
++	u64 z = atomic64_add_return(0x9e3779b97f4a7c15ULL, &um_random_state);
++
++	z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ULL;
++	z = (z ^ (z >> 27)) * 0x94d049bb133111ebULL;
++	return z ^ (z >> 31);
++}
++
++ssize_t um_getrandom(void *buf, size_t len, unsigned int flags)
++{
++	u8 *out = buf;
++	size_t done;
++
++	if (!um_random_seeded)
++		return os_getrandom(buf, len, flags);
++
++	for (done = 0; done < len; done += sizeof(u64)) {
++		u64 word = um_random_next();
++
++		memcpy(out + done, &word, min(len - done, sizeof(word)));
++	}
++	return len;
++}
++
+ void __init setup_arch(char **cmdline_p)
+ {
+ 	u8 rng_seed[32];
+@@ -422,7 +478,7 @@
+ 	*cmdline_p = command_line;
+ 	setup_hostinfo(host_info, sizeof host_info);
+
+-	if (os_getrandom(rng_seed, sizeof(rng_seed), 0) == sizeof(rng_seed)) {
++	if (um_getrandom(rng_seed, sizeof(rng_seed), 0) == sizeof(rng_seed)) {
+ 		add_bootloader_randomness(rng_seed, sizeof(rng_seed));
+ 		memzero_explicit(rng_seed, sizeof(rng_seed));
+ 	}

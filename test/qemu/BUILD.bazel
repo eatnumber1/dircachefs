@@ -842,6 +842,51 @@ qemu_cc_test(
     ],
 )
 
+# The guest's randomness under time-travel=ext
+# (guest/time_travel_random_test.cc): the kernel's random numbers and an ext4's lazy initialisation, logged. With
+# the default uml_seed the two boots log the same bytes; unseeded (the host's
+# randomness) they differ, which uml_runner checks for --unseeded.
+qemu_cc_test(
+    name = "time_travel_random_test",
+    size = "small",
+    srcs = ["guest/time_travel_random_test.cc"],
+    disks = [("vda", "ext4", "16M")],
+    time_travel = "ext",
+    uml = True,
+    uml_boots = 2,
+    deps = [
+        ":time_travel_disk",
+        "//dcfs:proc_file",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+qemu_cc_test(
+    name = "time_travel_unseeded_random_test",
+    size = "small",
+    srcs = ["guest/time_travel_random_test.cc"],
+    disks = [("vda", "ext4", "16M")],
+    time_travel = "ext",
+    uml = True,
+    uml_boots = 2,
+    uml_seed = None,
+    deps = [
+        ":time_travel_disk",
+        "//dcfs:proc_file",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
 # What a disk's counters say about 100 known direct reads
 # (guest/disk_counters_test.cc): /sys/block/<disk>/stat and the io.stat of the
 # test's cgroup, in a QEMU guest and a UML guest (row F1503); its

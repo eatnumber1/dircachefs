@@ -657,6 +657,33 @@ signal and a log tail for the runner, two devices, and unit tests against a
 fake guest and a fake driver. Message mode for step 4: shared memory adds
 nothing with one client.
 
+**Step 6 findings (2026-12-16, seed).** Host entropy enters a UML guest
+by two paths, both through `os_getrandom` (a host `getrandom()`), the same
+in v6.12, v6.18 and v7.3: `setup_arch` in `arch/um/kernel/um_arch.c`
+(`os_getrandom` of 32 bytes into `add_bootloader_randomness`, once), and
+`arch_get_random_longs` in `arch/um/include/asm/archrandom.h`, which calls
+`os_getrandom` on every call; `drivers/char/random.c` calls it from
+`extract_entropy` (every CRNG reseed) and `random_init`, so host entropy
+keeps entering after boot. `arch_get_random_seed_longs` returns 0. The
+rest is a function of guest history under `time-travel=ext`: UML has no
+`get_cycles` (generic 0), so `random_get_entropy` falls back to
+`ktime_get_mono_fast_ns`, the time-travel clock; interrupt and timer
+randomness use that, `jiffies` and the instruction pointer;
+`try_to_generate_entropy` the same. `CONFIG_UML_RANDOM` (the host
+`/dev/random` driver) needs `HW_RANDOM`, which no fragment sets. The patch
+is `third_party/linux/0002-um-seeded-random.patch`: `um_getrandom()`
+replaces `os_getrandom` at both sites and, when the command line has
+`dcfs_seed=<hex>` (a `__uml_setup` word), returns a SplitMix64 stream of
+the seed (an atomic counter, so any context may call it); without the word
+it is the host's `getrandom()` as before. About 60 lines in two files;
+applies to v6.12 and v6.18 (v7.3 needs a one-line context fix of the
+`#include` hunk). `uml_runner` passes `dcfs_seed=dcf5` for
+`time_travel = "ext"` (`uml_seed` overrides; `None` leaves the host's in
+and the runner then requires the boots to differ). Measured before the
+patch (`time_travel_random_test`, two boots): the UUIDs differ, and
+ext4lazyinit's first request came at 4.40, 1.80, 2.60 and 3.80 s of guest
+time in four boots.
+
 **Failure modes.** The guest blocks forever if the controller dies: its
 `time_travel_handle_message` reads a closed socket and panics with
 `time-travel external link is broken`, so a dead controller is a prompt

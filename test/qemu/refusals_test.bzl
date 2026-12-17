@@ -28,6 +28,7 @@ load(
     "shard_refusal",
     "time_travel_refusal",
     "uml_boots_refusal",
+    "uml_seed_refusal",
     "uml_sanitizers_refusal",
     "uml_qemu_test_refusal",
     "uml_refusal",
@@ -544,17 +545,89 @@ def _qemu_test_targets_impl(ctx):
     asserts.equals(env, ["--time-travel"], uml_time_travel_args(True))
     asserts.equals(env, [], uml_time_travel_args(False))
 
-    # time_travel = "ext": the runner gets the host program, and --boots only
-    # for more than one.
+    # time_travel = "ext": the runner gets the host program, --boots only
+    # for more than one, and the seed (the default one unless told).
     asserts.equals(
         env,
-        ["--time-travel=ext", "--time-travel-host", "$(rootpath //h)"],
+        [
+            "--time-travel=ext",
+            "--time-travel-host",
+            "$(rootpath //h)",
+            "--seed",
+            "dcf5",
+        ],
         uml_time_travel_args("ext", 1, "$(rootpath //h)"),
     )
     asserts.equals(
         env,
-        ["--time-travel=ext", "--time-travel-host", "H", "--boots", "2"],
+        [
+            "--time-travel=ext",
+            "--time-travel-host",
+            "H",
+            "--boots",
+            "2",
+            "--seed",
+            "dcf5",
+        ],
         uml_time_travel_args("ext", 2, "H"),
+    )
+    asserts.equals(
+        env,
+        ["--time-travel=ext", "--time-travel-host", "H", "--seed", "1f"],
+        uml_time_travel_args("ext", 1, "H", "1f"),
+    )
+    asserts.equals(
+        env,
+        [
+            "--time-travel=ext",
+            "--time-travel-host",
+            "H",
+            "--boots",
+            "2",
+            "--unseeded",
+        ],
+        uml_time_travel_args("ext", 2, "H", None),
+    )
+
+    # uml_seed: hexadecimal, 1 to 16 digits; None needs two boots to compare.
+    asserts.equals(env, None, uml_seed_refusal("c", "ext", "dcf5", 1))
+    asserts.equals(env, None, uml_seed_refusal("c", "ext", None, 2))
+    asserts.equals(env, None, uml_seed_refusal("c", False, "dcf5", 1))
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): uml_seed = None needs time_travel = \"ext\" (only " +
+        "its guest has a seed to leave out)",
+        uml_seed_refusal("c", True, None, 2),
+    )
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): uml_seed = None needs time_travel = \"ext\" (only " +
+        "its guest has a seed to leave out)",
+        uml_seed_refusal("c", False, None, 1),
+    )
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): uml_seed = None says the guest's boots differ, " +
+        "which needs uml_boots = 2 or more",
+        uml_seed_refusal("c", "ext", None, 1),
+    )
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): uml_seed = \"xyz\" is not 1 to 16 lowercase " +
+        "hexadecimal digits",
+        uml_seed_refusal("c", "ext", "xyz", 1),
+    )
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): uml_seed = \"\" is not 1 to 16 lowercase " +
+        "hexadecimal digits",
+        uml_seed_refusal("c", "ext", "", 1),
+    )
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): uml_seed needs time_travel = \"ext\" (only its " +
+        "guest is deterministic)",
+        uml_seed_refusal("c", True, "1f", 1),
     )
     return unittest.end(env)
 

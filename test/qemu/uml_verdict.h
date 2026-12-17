@@ -116,10 +116,13 @@ inline constexpr std::size_t kUmlExtMaxDisks = 3;
 // as a virtio device (`virtio_uml.device=<socket>:2`, id 2 a block device),
 // in order, and the disks' latencies for the guest's tests. The kernel
 // registers the devices in the order of the words, so the first socket is
-// /dev/vda, the second /dev/vdb.
+// /dev/vda, the second /dev/vdb. A non-empty `seed` (hexadecimal) adds
+// `dcfs_seed=<seed>`, which makes the guest's randomness a function of it
+// (third_party/linux/0002-um-seeded-random.patch).
 std::vector<std::string> UmlExtKernelWords(
     std::string_view time_travel_socket,
-    const std::vector<std::string> &vhost_user_sockets);
+    const std::vector<std::string> &vhost_user_sockets,
+    std::string_view seed = "");
 
 // "" when the disks of a `time-travel=ext` test can be served: at most
 // kUmlExtMaxDisks, named vda, vdb, ... with no gap (in any order in
@@ -139,6 +142,19 @@ std::string UmlRunFailureReason(std::string_view guest_reason,
 // and there is something to compare, else the first difference: two boots of
 // a deterministic guest log the same clock readings.
 std::string UmlBootLogsDifference(
+    const std::vector<std::vector<std::string>> &logs);
+
+// "" when uml_runner's --seed (`seed`, empty for none) and --unseeded mean
+// something, else why not: both are for a time-travel=ext guest only, they
+// exclude each other, and --unseeded checks that boots differ so it needs
+// `boots` of 2 or more.
+std::string UmlSeedOptionsRefusal(bool time_travel_ext, std::string_view seed,
+                                  bool unseeded, int boots);
+
+// For a guest with no seed (its randomness is the host's): "" when some
+// boot's TT-LOG lines differ from the first boot's (the lines are the same
+// count and there are some), else why the boots do not show it.
+std::string UmlUnseededBootsProblem(
     const std::vector<std::vector<std::string>> &logs);
 
 // Whether DCFS_NOISY=1 is set (`get` is getenv): the weekly noisy run. UML

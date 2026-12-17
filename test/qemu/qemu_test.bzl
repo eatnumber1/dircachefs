@@ -37,6 +37,7 @@ load(
     "scripts_cpio_name",
     "scripts_cpio_refusal",
     "time_travel_refusal",
+    "UML_DEFAULT_SEED",
     "uml_qemu_test_refusal",
     "uml_sanitizers_refusal",
     "uml_time_travel_args",
@@ -239,6 +240,7 @@ def uml_test_target(
         target_compatible_with = [],
         time_travel = False,
         boots = 1,
+        seed = UML_DEFAULT_SEED,
         sanitizers = False):
     """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
 
@@ -271,6 +273,8 @@ def uml_test_target(
             (refusals.bzl, uml_time_travel_args).
         boots: how many times the runner boots the guest; the TT-LOG lines of
             the boots must be the same bytes (more than one needs "ext").
+        seed: the seed of an "ext" guest's randomness, or None for the
+            host's (uml_time_travel_args).
         sanitizers: the target also runs in the ASan and UBSan builds: the
             guest's kernel command line says which sanitizer its daemon has.
     """
@@ -336,6 +340,7 @@ def uml_test_target(
             time_travel,
             boots,
             "$(rootpath //test/qemu:uml_time_travel_host)",
+            seed,
         ) + e2e_args + rootfs_args +
         append_args + scripts_args +
         mem_args_for(
