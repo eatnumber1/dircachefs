@@ -1882,6 +1882,8 @@ recovery protocol, concurrency, and the test strategy.
 ## Further reading
 
 - [`docs/design.md`](docs/design.md): the detailed design.
+- [`docs/runbook-file-server.md`](docs/runbook-file-server.md): installing
+  and running dcfs on russ's btrfs file server, from install to recovery.
 - [`docs/contributing.md`](docs/contributing.md): setting up to
   contribute (prerequisites, lanes, local files, Claude Code trust).
 - [`docs/maintainability.md`](docs/maintainability.md): how style and code
