@@ -456,6 +456,22 @@ before any task runs), so that class is tested at the device; the
 cross-disk class runs end to end in
 `time_travel_cross_disk_{unruled,ruled}_test_uml`.
 
+**Write cache and cut, b1 (2026-12-17).** With a `cut` rule in the
+schedule, each disk's store holds completed writes in memory (without
+one it writes through, as before). A FLUSH persists the writes completed
+before it was submitted (the virtio-blk rule).
+`cut at SEL keep {disk D write K [sectors A-B ...], ...}` fires when SEL
+is submitted: the host
+writes each image as its persisted data plus the kept writes (completed
+ones in completion order, then writes in flight at the cut, copied from
+guest memory), refuses a bad keep-set before writing any image, ends the
+run and exits 3. Tear granularity is the 512-byte sector. Until b2 boots
+again from the cut images and judges a cut boot, the macros refuse
+`cut`. b2 also carries the review's open points: close only the
+time-travel socket at the cut, count a gtest `: Failure` line, pin the
+dead-link panic text in kernel_facts, and a marker the guest prints
+before the cut.
+
 **Count first, and over 100 go to russ.** russ, 2026-12-14: "If a tests's
 nondeterminism has more than say 100 possible interleaving states, come to
 me to discuss". So before any schedule is enumerated, the interleavings of
