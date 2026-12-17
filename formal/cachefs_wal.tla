@@ -1,0 +1,398 @@
+\* SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+----------------------------- MODULE cachefs_wal ------------------------------
+(***************************************************************************)
+(* The cache database's crash contract: SQLite's WAL as dcfs runs it, on   *)
+(* the cache filesystem (ext4, xfs or btrfs), and SQLite's recovery at     *)
+(* open. It turns dcfs.tla's axiom `dbOpts` (a crash leaves the last       *)
+(* synced commit or a later one: dcfs_base.tla's Commit, dcfs_steps.tla's  *)
+(* PowerLoss) into a checked statement: each step is an AxiomNext step of  *)
+(* (cur, opts, crashes), and dcfs.tla's dbOpts is a superset of `opts`     *)
+(* (SimulatesAxiom); every database a crash can leave is in `opts`         *)
+(* (CrashSound); and outside a checkpoint every one in `opts` is one a     *)
+(* crash can leave (CrashExact). README.md, "The cache filesystem's WAL",  *)
+(* has the argument, the sources and what is left out; SQLite is 3.53.4    *)
+(* (MODULE.bazel), Linux v6.18.                                            *)
+(***************************************************************************)
+EXTENDS Integers, Sequences, FiniteSets
+
+CONSTANTS
+    Regime,      \* the cache filesystem: "ext4", "xfs" or "btrfs"
+    DbPages,     \* the database's pages (positive integers)
+    Slots,       \* the WAL's frame slots
+    MaxCommits,  \* commits in a behavior
+    MaxCrashes,  \* power losses in a behavior
+    \* A commit may write the very bytes a crash left behind past the
+    \* recovered end, at the same slots: a transaction recomputed from the
+    \* same recovered database (RecoverDirty, ForgetUnnamedRows and Migrate
+    \* run before StartRun's boot id).
+    Repeats,
+    \* The rule that makes Repeats harmless: the first commit after a crash
+    \* writes content no earlier run wrote (a new boot id).
+    FreshAfterCrash,
+    \* The assumptions the property rests on, each put back by one constant
+    \* (known_bugs/cachefs_wal_*.tla); every real configuration sets them
+    \* FALSE.
+    BugNoWalSync,        \* a kSync commit returns without an fsync of the WAL
+    BugNoChain,          \* recovery checks each frame alone, not the chain
+    BugHeaderNotSynced,  \* a restart's header not fsynced before its frames
+    BugCkptNoWalSync,    \* a checkpoint copies frames the WAL has not synced
+    BugCkptNoDbSync,     \* a checkpoint completes with the database unsynced
+    BugRestartKeepsSalt  \* a restart rewrites slot 1 on under the same header
+
+ASSUME /\ Regime \in {"ext4", "xfs", "btrfs"}
+       /\ DbPages \subseteq Nat \ {0} /\ DbPages # {}
+       /\ Slots \in Nat \ {0}
+       /\ MaxCommits \in Nat /\ MaxCrashes \in Nat
+       /\ \A b \in {Repeats, FreshAfterCrash, BugNoWalSync, BugNoChain,
+                    BugHeaderNotSynced, BugCkptNoWalSync, BugCkptNoDbSync,
+                    BugRestartKeepsSalt} : b \in BOOLEAN
+
+(***************************************************************************)
+(* The WAL file. A frame is 24 bytes of header and a 4096-byte page        *)
+(* (wal.c: WAL_FRAME_HDRSIZE; sqliteLimit.h: SQLITE_DEFAULT_PAGE_SIZE),    *)
+(* after a 32-byte file header (WAL_HDRSIZE). Here frame k spans two of    *)
+(* the file's pages, k - 1 and k, and page j holds the end of frame j (the *)
+(* file header for j = 0) and the start of frame j + 1. In the real file a *)
+(* frame spans two or three pages and its header may straddle two, but a   *)
+(* page, smaller than a frame, still holds parts of at most two            *)
+(* neighbouring frames; README.md ("The bound") says why two parts per     *)
+(* frame cover that. A piece is one part, a page `<<end, start>>` the      *)
+(* pair. A piece holds what was last written there: nothing (Zero), the    *)
+(* file header of a salt generation g (Hdr(g)), or frame i of commit c     *)
+(* (<<c, i>>); a value names its bytes (RepeatStep writes a lost commit's  *)
+(* values again).                                                          *)
+(***************************************************************************)
+Zero == <<0, 0>>
+Hdr(g) == <<0, g>>
+IsFrame(x) == x[1] >= 1
+Pages == 0..Slots
+\* The database file's page versions: the commit that wrote it (0: the
+\* first), or Torn, a page a crash cut in the middle of its write.
+Torn == -1
+Versions == {Torn} \cup 0..MaxCommits
+
+VARIABLES
+    wmem,      \* the WAL file as the kernel holds it: page j's pieces
+    wopts,     \* per page, the contents a crash may leave of it: the last
+               \* synced one and each written since
+    dmem,      \* the database file as the kernel holds it, per page
+    dopts,     \* per page, the versions a crash may leave
+    info,      \* each frame written: its page, commit mark, salt
+               \* generation and the frame its checksum chains from
+    gen,       \* the writer's salt generation (0: no WAL header yet)
+    nckpt,     \* the header's nCkpt is not 0 (the salts were restarted)
+    rgens,     \* the generations a restart made (their nCkpt is not 0)
+    mx,        \* the WAL's mxFrame: the last frame of the last commit
+    ckptDone,  \* nBackfill = mxFrame > 0: the next commit restarts the WAL
+    ckpt,      \* where a checkpoint is: "idle", "walsynced", "backfilled"
+    next,      \* the next commit's number
+    nextGen,   \* the next fresh salt generation
+    cur,       \* the database as SQLite reads it now (dcfs's dbCur)
+    opts,      \* the databases dcfs's axiom lets a crash leave (dbOpts)
+    crashes,   \* power losses so far
+    crashed    \* a power loss and no commit since
+
+vars == <<wmem, wopts, dmem, dopts, info, gen, nckpt, rgens, mx, ckptDone,
+          ckpt, next, nextGen, cur, opts, crashes, crashed>>
+
+Max(S) == CHOOSE x \in S : \A y \in S : y <= x
+
+TypeOK ==
+    /\ DOMAIN wmem = Pages /\ \A j \in Pages : wmem[j] \in wopts[j]
+    /\ DOMAIN dmem = DbPages /\ \A p \in DbPages : dmem[p] \in dopts[p]
+    /\ \A p \in DbPages : dopts[p] \subseteq Versions
+    /\ cur \in [DbPages -> Versions] /\ cur \in opts
+    /\ mx \in 0..Slots /\ ckpt \in {"idle", "walsynced", "backfilled"}
+    /\ ckptDone \in BOOLEAN /\ nckpt \in BOOLEAN /\ crashed \in BOOLEAN
+    /\ next \in 1..MaxCommits + 1 /\ crashes \in 0..MaxCrashes
+
+(***************************************************************************)
+(* Writes and syncs. A write of pieces goes through the page cache one     *)
+(* piece at a time, in order, and each page's content after each write is  *)
+(* one a crash may leave (writeback may persist any of them). An fsync of  *)
+(* the file persists every page (ext4_sync_file, xfs_file_fsync,           *)
+(* btrfs_sync_file; SQLite's unixSync calls fsync, os_unix.c full_fsync).  *)
+(***************************************************************************)
+RECURSIVE Write(_, _, _)
+Write(m, o, ops) ==
+    IF ops = <<>> THEN [m |-> m, o |-> o]
+    ELSE LET i == Head(ops)[1]
+             j == i \div 2
+             m2 == [m EXCEPT ![j][(i % 2) + 1] = Head(ops)[2]]
+         IN Write(m2, [o EXCEPT ![j] = @ \cup {m2[j]}], Tail(ops))
+
+Synced(m) == [j \in Pages |-> {m[j]}]
+
+\* Slot k's frame as the writer holds it (its start and end are equal).
+SlotFrame(k) == wmem[k - 1][2]
+
+RECURSIVE AsSeq(_)
+AsSeq(S) == IF S = {} THEN <<>>
+            ELSE LET x == CHOOSE x \in S : \A y \in S : x <= y
+                 IN <<x>> \o AsSeq(S \ {x})
+
+(***************************************************************************)
+(* A commit (sqlite3WalFrames -> walFrames, SQLite 3.53.4), writing the    *)
+(* pages W in page order (one frame each, the last with the commit mark).  *)
+(* If the last checkpoint copied the whole WAL (ckptDone) the WAL restarts *)
+(* (walRestartLog, walRestartHdr: salt-1 + 1, a new generation, frames     *)
+(* from slot 1 again). The first frame of a WAL writes the file header and *)
+(* fsyncs it (syncHeader, at the checkpoint's sync flags, so also at       *)
+(* synchronous=NORMAL: wal.h CKPT_SYNC_FLAGS, pager.c                      *)
+(* sqlite3PagerSetFlags), with new random salts when nCkpt is 0 and the    *)
+(* same ones otherwise. A kSync commit (synchronous=FULL,                  *)
+(* Connection::Transaction) fsyncs the WAL after its frames               *)
+(* (WAL_SYNC_FLAGS is 0 at NORMAL); with SQLITE_POWERSAFE_OVERWRITE        *)
+(* (sqliteInt.h, 1) it pads nothing (sqlite3WalOpen: padToSectorBoundary). *)
+(***************************************************************************)
+CommitStep(W, sync) ==
+    LET c == next
+        restart == ckptDone
+        mx1 == IF restart THEN 0 ELSE mx
+        hdrW == mx1 = 0
+        fresh == IF restart THEN ~BugRestartKeepsSalt
+                 ELSE hdrW /\ ~(gen # 0 /\ nckpt)
+        g == IF fresh THEN nextGen ELSE gen
+        pgs == AsSeq(W)
+        n == Len(pgs)
+        h == IF hdrW THEN Write(wmem, wopts, <<<<0, Hdr(g)>>>>)
+             ELSE [m |-> wmem, o |-> wopts]
+        h2 == IF hdrW /\ ~BugHeaderNotSynced
+              THEN [m |-> h.m, o |-> Synced(h.m)] ELSE h
+        \* The checksum chain starts at the header (walDecodeFrame).
+        first == IF mx1 = 0 THEN Hdr(g) ELSE h2.m[mx1][1]
+        id(i) == <<c, i>>
+        \* Frame i's start (piece 2k - 1), then its end (piece 2k), k its
+        \* slot (walWriteOneFrame: the frame header, then the page).
+        ops == [x \in 1..2 * n |->
+                  LET i == (x + 1) \div 2
+                      k == mx1 + i
+                  IN IF x % 2 = 1 THEN <<2 * k - 1, id(i)>>
+                     ELSE <<2 * k, id(i)>>]
+        f == Write(h2.m, h2.o, ops)
+        f2 == IF sync /\ ~BugNoWalSync
+              THEN [m |-> f.m, o |-> Synced(f.m)] ELSE f
+        new == [p \in DbPages |-> IF p \in W THEN c ELSE cur[p]]
+        ids == {id(i) : i \in 1..n}
+    IN /\ ckpt = "idle" /\ c <= MaxCommits /\ mx1 + n <= Slots
+       /\ wmem' = f2.m /\ wopts' = f2.o
+       /\ info' = [x \in DOMAIN info \cup ids |->
+                     IF x \in DOMAIN info THEN info[x]
+                     ELSE [pg |-> pgs[x[2]], mark |-> x[2] = n, gen |-> g,
+                           prev |-> IF x[2] = 1 THEN first
+                                    ELSE id(x[2] - 1)]]
+       /\ gen' = g
+       /\ nextGen' = IF fresh THEN nextGen + 1 ELSE nextGen
+       /\ nckpt' = IF restart THEN TRUE ELSE IF fresh THEN FALSE ELSE nckpt
+       /\ rgens' = IF restart THEN rgens \cup {g} ELSE rgens
+       /\ mx' = mx1 + n /\ ckptDone' = FALSE /\ next' = c + 1
+       \* dcfs_base.tla's Commit(new, sync).
+       /\ cur' = new /\ opts' = IF sync THEN {new} ELSE opts \cup {new}
+       /\ crashed' = FALSE
+       /\ UNCHANGED <<dmem, dopts, ckpt, crashes>>
+
+(***************************************************************************)
+(* A commit that writes, at the same slots, the same bytes as commit c1, a *)
+(* commit a crash lost: it chains from the frame c1 chained from, under    *)
+(* the same salts (recovery keeps them, walIndexRecover; walFrames writes  *)
+(* at mxFrame + 1). Its frames are c1's, so the frames c1 was followed by  *)
+(* chain from it again. Each page image is the whole page, so its version  *)
+(* is c1's. It takes no new commit number, so MaxCommits does not bound   *)
+(* it; the slots and MaxCrashes do.                                       *)
+(***************************************************************************)
+RepeatStep(c1, sync) ==
+    LET n == Cardinality({x \in DOMAIN info : x[1] = c1})
+        id(i) == <<c1, i>>
+        chainEnd == IF mx = 0 THEN Hdr(gen) ELSE wmem[mx][1]
+        h2 == IF mx = 0 /\ ~BugHeaderNotSynced
+              THEN [m |-> wmem, o |-> Synced(wmem)]
+              ELSE [m |-> wmem, o |-> wopts]
+        ops == [x \in 1..2 * n |->
+                  LET i == (x + 1) \div 2
+                      k == mx + i
+                  IN IF x % 2 = 1 THEN <<2 * k - 1, id(i)>>
+                     ELSE <<2 * k, id(i)>>]
+        f == Write(h2.m, h2.o, ops)
+        f2 == IF sync /\ ~BugNoWalSync
+              THEN [m |-> f.m, o |-> Synced(f.m)] ELSE f
+        pgs == {info[id(i)].pg : i \in 1..n}
+        new == [p \in DbPages |-> IF p \in pgs THEN c1 ELSE cur[p]]
+    IN /\ Repeats /\ ~(FreshAfterCrash /\ crashed)
+       /\ ckpt = "idle" /\ ~ckptDone
+       /\ gen # 0 /\ (mx > 0 \/ nckpt)
+       /\ <<c1, 1>> \in DOMAIN info
+       /\ info[<<c1, 1>>].gen = gen /\ info[<<c1, 1>>].prev = chainEnd
+       /\ mx + n <= Slots
+       /\ wmem' = f2.m /\ wopts' = f2.o
+       /\ mx' = mx + n
+       /\ cur' = new /\ opts' = IF sync THEN {new} ELSE opts \cup {new}
+       /\ crashed' = FALSE
+       /\ UNCHANGED <<dmem, dopts, info, gen, nckpt, rgens, ckptDone, ckpt,
+                      next, nextGen, crashes>>
+
+\* The cache's durable point (Connection::MakeDurable: an fsync of the WAL;
+\* dcfs.tla's CacheDurable and FsyncDurable).
+DurablePoint ==
+    /\ ckpt = "idle"
+    /\ wopts' = Synced(wmem) /\ opts' = {cur}
+    /\ UNCHANGED <<wmem, dmem, dopts, info, gen, nckpt, rgens, mx, ckptDone,
+                   ckpt, next, nextGen, cur, crashes, crashed>>
+
+(***************************************************************************)
+(* A checkpoint (walCheckpoint): an fsync of the WAL, the copy of each     *)
+(* page's last frame into the database file, and, the whole WAL copied,    *)
+(* an fsync of the database file, after which the next commit restarts the *)
+(* WAL. dcfs runs SQLite's autocheckpoint (every 1000 pages: sqliteLimit.h *)
+(* SQLITE_DEFAULT_WAL_AUTOCHECKPOINT) and a TRUNCATE one at shutdown       *)
+(* (Connection::Checkpoint). Here one may start whenever the WAL has       *)
+(* frames to copy: when it runs decides nothing a crash leaves. Its end is *)
+(* a durable point, as dcfs.tla's StopCkpt (dcfs.tla takes none at the     *)
+(* autocheckpoint, so its dbOpts is a superset of `opts`).                 *)
+(***************************************************************************)
+CkptSyncWal ==
+    /\ ckpt = "idle" /\ mx > 0 /\ ~ckptDone /\ ckpt' = "walsynced"
+    /\ wopts' = IF BugCkptNoWalSync THEN wopts ELSE Synced(wmem)
+    /\ UNCHANGED <<wmem, dmem, dopts, info, gen, nckpt, rgens, mx, ckptDone,
+                   next, nextGen, cur, opts, crashes, crashed>>
+
+\* A database page written over in place may be cut by a crash on ext4 and
+\* xfs; btrfs writes it elsewhere and switches to it whole (copy on write).
+TearsDb == IF Regime = "btrfs" THEN {} ELSE {Torn}
+
+CkptBackfill ==
+    /\ ckpt = "walsynced" /\ ckpt' = "backfilled"
+    /\ LET ks(p) == {k \in 1..mx : info[SlotFrame(k)].pg = p}
+           v(p) == IF ks(p) = {} THEN dmem[p] ELSE SlotFrame(Max(ks(p)))[1]
+       IN /\ dmem' = [p \in DbPages |-> v(p)]
+          /\ dopts' = [p \in DbPages |->
+                         IF v(p) = dmem[p] THEN dopts[p]
+                         ELSE dopts[p] \cup {v(p)} \cup TearsDb]
+    /\ UNCHANGED <<wmem, wopts, info, gen, nckpt, rgens, mx, ckptDone,
+                   next, nextGen, cur, opts, crashes, crashed>>
+
+CkptSyncDb ==
+    /\ ckpt = "backfilled" /\ ckpt' = "idle" /\ ckptDone' = TRUE
+    /\ dopts' = IF BugCkptNoDbSync THEN dopts
+                ELSE [p \in DbPages |-> {dmem[p]}]
+    /\ opts' = {cur}
+    /\ UNCHANGED <<wmem, wopts, dmem, info, gen, nckpt, rgens, mx, next,
+                   nextGen, cur, crashes, crashed>>
+
+(***************************************************************************)
+(* A crash, and SQLite's recovery (walIndexRecover). A crash leaves each   *)
+(* page one of its `wopts`: on ext4 and xfs, which write a page over in    *)
+(* place, each of its two pieces independently (the disk keeps no write    *)
+(* whole beyond a sector); on btrfs one of the page's contents whole.      *)
+(* Recovery reads the header, then frames from slot 1 while each is valid  *)
+(* (walDecodeFrame: its salt is the header's, and its checksum, a chain    *)
+(* over the header and every frame before it, matches), and keeps the     *)
+(* frames up to the last valid commit frame. A frame whose two pieces      *)
+(* differ is cut, so its checksum fails.                                   *)
+(***************************************************************************)
+PageChoices(j) ==
+    IF Regime = "btrfs" THEN wopts[j]
+    ELSE {<<a, b>> : a \in {x[1] : x \in wopts[j]},
+                     b \in {x[2] : x \in wopts[j]}}
+
+\* w[j + 1] is page j.
+RECURSIVE WalImagesFrom(_)
+WalImagesFrom(j) ==
+    IF j > Slots THEN {<<>>}
+    ELSE {<<x>> \o r : x \in PageChoices(j), r \in WalImagesFrom(j + 1)}
+
+WalImages == WalImagesFrom(0)
+DbImages ==
+    {d \in [DbPages -> Versions] : \A p \in DbPages : d[p] \in dopts[p]}
+
+FrameAt(w, k) == IF w[k][2] = w[k + 1][1] THEN w[k][2] ELSE Zero
+
+Valid(w, k, g, prev) ==
+    LET x == FrameAt(w, k)
+    IN /\ IsFrame(x) /\ info[x].gen = g
+       /\ (BugNoChain \/ info[x].prev = prev)
+
+\* The last commit frame of the valid frames from slot k on.
+RECURSIVE ScanFrom(_, _, _, _, _)
+ScanFrom(w, g, k, prev, last) ==
+    IF k > Slots THEN last
+    ELSE IF ~Valid(w, k, g, prev) THEN last
+    ELSE ScanFrom(w, g, k + 1, FrameAt(w, k),
+                  IF info[FrameAt(w, k)].mark THEN k ELSE last)
+
+\* What SQLite opens: the database file, each page with a frame among the
+\* kept ones read from its last such frame.
+Recover(w, d) ==
+    LET h == w[1][1]
+        hv == h # Zero
+        m == IF hv THEN ScanFrom(w, h[2], 1, h, 0) ELSE 0
+        ks(p) == {k \in 1..m : info[FrameAt(w, k)].pg = p}
+        ver(p) == IF ks(p) = {} THEN d[p] ELSE FrameAt(w, Max(ks(p)))[1]
+    IN [gen |-> IF hv THEN h[2] ELSE 0, mx |-> m,
+        img |-> [p \in DbPages |-> ver(p)]]
+
+CrashOutcomes == {Recover(w, d).img : w \in WalImages, d \in DbImages}
+
+\* The next process opens what recovery found; the image it opened is now
+\* what both files hold (nBackfill is 0 after recovery, walIndexRecover).
+Crash ==
+    /\ crashes < MaxCrashes
+    /\ \E w \in WalImages, d \in DbImages :
+         LET r == Recover(w, d)
+         IN /\ wmem' = [j \in Pages |-> w[j + 1]]
+            /\ wopts' = [j \in Pages |-> {w[j + 1]}]
+            /\ dmem' = d /\ dopts' = [p \in DbPages |-> {d[p]}]
+            /\ gen' = r.gen /\ mx' = r.mx /\ nckpt' = (r.gen \in rgens)
+            /\ ckptDone' = FALSE /\ ckpt' = "idle"
+            \* dcfs_steps.tla's PowerLoss.
+            /\ cur' = r.img /\ opts' = {r.img}
+            /\ crashes' = crashes + 1 /\ crashed' = TRUE
+    /\ UNCHANGED <<info, rgens, next, nextGen>>
+
+-----------------------------------------------------------------------------
+
+Init ==
+    /\ wmem = [j \in Pages |-> <<Zero, Zero>>]
+    /\ wopts = [j \in Pages |-> {<<Zero, Zero>>}]
+    /\ dmem = [p \in DbPages |-> 0] /\ dopts = [p \in DbPages |-> {0}]
+    /\ info = [x \in {} |-> 0]
+    /\ gen = 0 /\ nckpt = FALSE /\ rgens = {} /\ mx = 0
+    /\ ckptDone = FALSE /\ ckpt = "idle"
+    /\ next = 1 /\ nextGen = 1
+    /\ cur = [p \in DbPages |-> 0] /\ opts = {[p \in DbPages |-> 0]}
+    /\ crashes = 0 /\ crashed = FALSE
+
+Next ==
+    \/ \E W \in SUBSET DbPages \ {{}}, sync \in BOOLEAN : CommitStep(W, sync)
+    \/ \E c1 \in 1..MaxCommits, sync \in BOOLEAN : RepeatStep(c1, sync)
+    \/ DurablePoint
+    \/ CkptSyncWal \/ CkptBackfill \/ CkptSyncDb
+    \/ Crash
+
+Spec == Init /\ [][Next]_vars
+
+-----------------------------------------------------------------------------
+(* Properties. *)
+
+\* Every database a crash may leave is one dcfs's axiom allows: the last
+\* synced commit or a later one, never a torn or partial commit.
+CrashSound == CrashOutcomes \subseteq opts
+
+\* And the axiom is no looser than that: outside a checkpoint (whose WAL
+\* fsync makes every commit durable before its end says so), every
+\* database it allows is one a crash may leave.
+CrashExact == ckpt = "idle" => opts \subseteq CrashOutcomes
+
+\* The simulation: each step changes (cur, opts, crashes) as one of
+\* dcfs.tla's steps changes (dbCur, dbOpts, crashes): a commit
+\* (dcfs_base.tla's Commit), a durable point (CacheDurable, FsyncDurable,
+\* StopCkpt) or a power loss (dcfs_steps.tla's PowerLoss, whose database
+\* is one of dbOpts).
+AxiomNext ==
+    \/ /\ crashes' = crashes
+       /\ \E sync \in BOOLEAN :
+            opts' = IF sync THEN {cur'} ELSE opts \cup {cur'}
+    \/ crashes' = crashes /\ cur' = cur /\ opts' = {cur}
+    \/ crashes' = crashes + 1 /\ cur' \in opts /\ opts' = {cur'}
+
+SimulatesAxiom == [][AxiomNext]_<<cur, opts, crashes>>
+=============================================================================

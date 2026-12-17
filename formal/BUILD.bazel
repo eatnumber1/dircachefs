@@ -1622,6 +1622,69 @@ tlc_test(
     }.items()
 ]
 
+# The cache filesystem's WAL (cachefs_wal.tla; README.md, "The cache
+# filesystem's WAL"): SQLite's WAL commit, checkpoint and recovery on the
+# cache filesystem, against dcfs.tla's axiom dbOpts, per filesystem.
+[
+    tlc_test(
+        name = "cachefs_wal_%s_test" % regime,
+        resources = tlc_class("cachefs_wal_%s_test" % regime),
+        size = "small",
+        timeout = "short",
+        config = "MC_cachefs_wal_%s.cfg" % regime,
+        spec = "cachefs_wal.tla",
+    )
+    for regime in ["ext4", "xfs", "btrfs"]
+]
+
+# A slot and a commit more, with the two power losses no_chain needs: no
+# outcome the three slots miss (README.md, "The cache filesystem's WAL",
+# on the bound). About 950,000 states.
+tlc_test(
+    name = "cachefs_wal_ext4_larger_test",
+    resources = "default",
+    size = "medium",
+    timeout = "long",
+    config = "MC_cachefs_wal_ext4_larger.cfg",
+    spec = "cachefs_wal.tla",
+)
+
+# Its known bugs: each assumption the property rests on, put back.
+[
+    tlc_test(
+        name = "known_bug_cachefs_wal_%s_test" % bug,
+        resources = tlc_class("known_bug_cachefs_wal_%s_test" % bug),
+        size = "small",
+        timeout = "short",
+        config = "known_bugs/cachefs_wal_%s.cfg" % bug,
+        expect_violation = "Invariant CrashSound is violated",
+        spec = "known_bugs/cachefs_wal_%s.tla" % bug,
+        srcs = ["cachefs_wal.tla"],
+    )
+    for bug in [
+        "no_wal_sync",
+        "no_chain",
+        "header_not_synced",
+        "ckpt_no_wal_sync",
+        "ckpt_no_db_sync",
+        "restart_keeps_salt",
+    ]
+]
+
+# What the property does not hold without: a commit that repeats a lost
+# commit's bytes before the first commit after a crash writes new content
+# (dcfs today: RecoverDirty, ForgetUnnamedRows and Migrate commit before
+# StartRun's boot id).
+tlc_test(
+    name = "limitation_cachefs_wal_repeated_lost_commit_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/cachefs_wal_repeated_lost_commit.cfg",
+    expect_violation = "Invariant CrashSound is violated",
+    spec = "cachefs_wal.tla",
+)
+
 # The instance model (instance.tla; README.md, "The instance model"): a
 # killed daemon's locks released one at a time, the lock files in /run/dcfs,
 # and the umount helper's one wait, for the flock of the lock file at its

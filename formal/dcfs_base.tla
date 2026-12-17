@@ -477,6 +477,8 @@ BAns(r, b) ==
 (* commit is durable (docs/design.md, "The cache's durable point";          *)
 (* durability.tla's `failed`). Not modelled here: step 25.28d's model work  *)
 (* covers it (a failed durable point ends the run, the cache discarded).    *)
+(* cachefs_wal.tla checks this rule, with PowerLoss's, against SQLite's    *)
+(* WAL on the cache filesystem (README.md, "The cache filesystem's WAL").  *)
 Commit(new, sync) ==
     /\ dbCur' = new
     /\ dbOpts' = IF sync THEN {new} ELSE dbOpts \cup {new}
