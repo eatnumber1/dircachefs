@@ -49,7 +49,6 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
-#include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/subprocess.h"
@@ -57,6 +56,7 @@
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/syscalls_extra.h"
 #include "test/qemu/cpio_newc.h"
+#include "test/qemu/uml_images.h"
 #include "test/qemu/uml_verdict.h"
 
 namespace {
@@ -96,7 +96,7 @@ constexpr std::size_t kConsoleReadBytes = 65536;
 // variable. main copies it from its envp and passes it down, so no function
 // reads or changes the process-wide environment (getenv and setenv are not
 // thread safe).
-using Environment = std::vector<std::string>;
+using Environment = dcfs::UmlEnvironment;
 
 std::optional<std::string> Lookup(const Environment &environment,
                                   std::string_view name) {
@@ -105,20 +105,6 @@ std::optional<std::string> Lookup(const Environment &environment,
     if (entry.starts_with(prefix)) return entry.substr(prefix.size());
   }
   return std::nullopt;
-}
-
-// Gives `name` the value `value`, replacing an earlier one.
-void Set(Environment *environment, std::string_view name,
-         std::string_view value) {
-  std::string prefix = absl::StrCat(name, "=");
-  std::string entry = absl::StrCat(prefix, value);
-  for (std::string &existing : *environment) {
-    if (existing.starts_with(prefix)) {
-      existing = entry;
-      return;
-    }
-  }
-  environment->push_back(entry);
 }
 
 std::string ErrnoText(int code) {
@@ -303,69 +289,6 @@ bool CheckNeeds(const Options &options) {
     refusal = dcfs::TimeTravelRefusal(options.label, needs);
   }
   return refusal.empty() || Fail(refusal);
-}
-
-// Runs `argv` in `environment` with `extra_env` set to its end; true when it
-// exits 0.
-bool Run(const std::vector<std::string> &argv, const Environment &environment,
-         const std::vector<std::pair<std::string, std::string>> &extra_env) {
-  Environment child_environment = environment;
-  for (const auto &[name, value] : extra_env) {
-    Set(&child_environment, name, value);
-  }
-  pid_t pid = fork();
-  if (pid == 0) {
-    dcfs::syscalls::execve(argv[0], argv, child_environment).IgnoreError();
-    _exit(kExecFailed);
-  }
-  int status = 0;
-  if (pid < 0 || waitpid(pid, &status, 0) != pid) {
-    return Fail(absl::StrCat("cannot run ", argv[0]));
-  }
-  if (!WIFEXITED(status) || WEXITSTATUS(status) != 0) {
-    return Fail(absl::StrCat(argv[0], " failed (wait status ", status, ")"));
-  }
-  return true;
-}
-
-// The disk as run-qemu.sh's make_image makes it: a sparse file of the size,
-// formatted by the pinned mkfs tool.
-bool MakeImage(const Options &options, const Environment &environment,
-               const UmlDisk &disk, const std::string &path) {
-  int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, kImageMode);
-  if (fd < 0 || ftruncate(fd, static_cast<off_t>(disk.bytes)) != 0) {
-    return Fail(absl::StrCat("cannot make ", path, ": ", ErrnoText(errno)));
-  }
-  close(fd);
-  // "raw": the sparse file as it is, which no init mounts.
-  if (disk.fstype == "raw") return true;
-  if (disk.fstype == "ext4") {
-    std::vector<std::string> argv = {options.mke2fs, "-q", "-F", "-t", "ext4"};
-    argv.insert(argv.end(), disk.mkfs_options.begin(), disk.mkfs_options.end());
-    argv.push_back(path);
-    return Run(argv, environment, {{"MKE2FS_CONFIG", options.mke2fs_conf}});
-  }
-  if (disk.fstype == "btrfs") {
-    return Run({options.mkfs_btrfs, "-q", "-f", path}, environment, {});
-  }
-  if (std::string refusal =
-          dcfs::XfsOptionsRefusal(disk, options.mkfs_xfs_options);
-      !refusal.empty()) {
-    return Fail(refusal);
-  }
-  if (disk.fstype == "xfs") {
-    // --mkfs-xfs-options (xfs_mkfs_options.bzl): the features xfsprogs 7.0
-    // made by default and 6.13 (trixie) does not (run-qemu.sh makes the same
-    // file system).
-    std::vector<std::string> argv = {options.mkfs_xfs, "-q", "-f"};
-    for (std::string_view word :
-         absl::StrSplit(options.mkfs_xfs_options, ',', absl::SkipEmpty())) {
-      argv.emplace_back(word);
-    }
-    argv.push_back(path);
-    return Run(argv, environment, {});
-  }
-  return Fail(absl::StrCat("unknown fstype '", disk.fstype, "'"));
 }
 
 // What the UML child does, in the child: standard input is /dev/null, and
@@ -559,12 +482,67 @@ bool CheckExtDisks(const Options &options, const std::vector<UmlDisk> &disks,
   return true;
 }
 
-// Makes the image of each disk of the test, then the rootfs one if asked, in
-// `work`; adds the kernel's ubd words for them to `ubds` and returns the
-// rootfs disk's letter ('\0' for none), or nullopt, having said why.
-std::optional<char> MakeDisks(const Options &options,
-                              const Environment &environment,
-                              const std::string &work,
+// The path of the image of `disk` in `directory`.
+std::string ImagePath(const std::string &directory, const UmlDisk &disk) {
+  return absl::StrCat(directory, "/vd", std::string(1, disk.letter), ".img");
+}
+
+// Formats each disk of the test once, in `work`: the images every boot starts
+// from (MakeDisks copies them), because two formats of one file system are
+// not the same bytes (uml_images.h) and two boots of a seeded guest log the
+// same only from the same disk. A time-travel=ext guest's ext4 disks are also
+// pinned to the seed. True, or false having said why.
+bool FormatDisks(const Options &options, const Environment &environment,
+                 const std::string &work) {
+  dcfs::UmlMkfsTools tools = {.mke2fs = options.mke2fs,
+                              .mke2fs_conf = options.mke2fs_conf,
+                              .mkfs_xfs = options.mkfs_xfs,
+                              .mkfs_xfs_options = options.mkfs_xfs_options,
+                              .mkfs_btrfs = options.mkfs_btrfs};
+  for (const std::string &spec : options.disk_specs) {
+    UmlDisk disk;
+    std::string error;
+    if (!dcfs::ParseUmlDisk(spec, &disk, &error)) return Fail(error);
+    error = dcfs::UmlMakeImage(tools, environment, disk, ImagePath(work, disk),
+                               options.time_travel_ext
+                                   ? std::string_view(options.seed)
+                                   : std::string_view());
+    if (!error.empty()) return Fail(error);
+  }
+  return true;
+}
+
+// run-qemu.sh --rootfs: the image is the next disk after the test's `disks`,
+// and dcfs_rootfs= names it for guest/init. A copy, in `directory`: UML writes
+// its disks. Adds its ubd word to `ubds` and returns its letter ('\0' for no
+// rootfs), or nullopt, having said why.
+std::optional<char> MakeRootfs(const Options &options,
+                               const std::vector<UmlDisk> &disks,
+                               const std::string &directory,
+                               std::vector<std::string> *ubds) {
+  if (options.rootfs.empty()) return '\0';
+  std::string error;
+  std::optional<char> letter = dcfs::UmlRootfsLetter(disks, &error);
+  if (!letter.has_value()) {
+    Fail(error);
+    return std::nullopt;
+  }
+  std::string image = absl::StrCat(directory, "/rootfs.img");
+  if (!dcfs::UmlCopyDiskImage(options.rootfs, image, &error)) {
+    Fail(error);
+    return std::nullopt;
+  }
+  ubds->push_back(absl::StrCat("ubd", *letter - 'a', "=", image));
+  return letter;
+}
+
+// Gives the boot its disk images in `directory`: a copy of each image
+// FormatDisks made in `work` (the images themselves when the boot runs in
+// `work`; UML writes its disks), then the rootfs one if asked; adds the
+// kernel's ubd words for them to `ubds` and returns the rootfs disk's letter
+// ('\0' for none), or nullopt, having said why.
+std::optional<char> MakeDisks(const Options &options, const std::string &work,
+                              const std::string &directory,
                               std::vector<std::string> *ubds) {
   std::vector<UmlDisk> disks;
   for (const std::string &spec : options.disk_specs) {
@@ -575,37 +553,24 @@ std::optional<char> MakeDisks(const Options &options,
       return std::nullopt;
     }
     disks.push_back(disk);
-    std::string image =
-        absl::StrCat(work, "/vd", std::string(1, disk.letter), ".img");
-    if (!MakeImage(options, environment, disk, image)) return std::nullopt;
+    std::string image = ImagePath(directory, disk);
+    if (directory != work) {
+      error = dcfs::UmlCopySparseImage(ImagePath(work, disk), image);
+      if (!error.empty()) {
+        Fail(error);
+        return std::nullopt;
+      }
+    }
     // A time-travel=ext guest has no ubd: each disk is the host program's
     // image, served over vhost-user.
     if (!options.time_travel_ext) {
       ubds->push_back(absl::StrCat("ubd", disk.letter - 'a', "=", image));
     }
   }
-  if (options.time_travel_ext && !CheckExtDisks(options, disks, work)) {
+  if (options.time_travel_ext && !CheckExtDisks(options, disks, directory)) {
     return std::nullopt;
   }
-  // run-qemu.sh --rootfs: the image is the next disk after the test's, and
-  // dcfs_rootfs= names it for guest/init. A copy: UML writes its disks.
-  char rootfs_letter = '\0';
-  if (!options.rootfs.empty()) {
-    std::string error;
-    std::optional<char> letter = dcfs::UmlRootfsLetter(disks, &error);
-    if (!letter.has_value()) {
-      Fail(error);
-      return std::nullopt;
-    }
-    rootfs_letter = *letter;
-    std::string image = absl::StrCat(work, "/rootfs.img");
-    if (!dcfs::UmlCopyDiskImage(options.rootfs, image, &error)) {
-      Fail(error);
-      return std::nullopt;
-    }
-    ubds->push_back(absl::StrCat("ubd", rootfs_letter - 'a', "=", image));
-  }
-  return rootfs_letter;
+  return MakeRootfs(options, disks, directory, ubds);
 }
 
 // The kernel's command line: its memory and console words (seccomp=on is a
@@ -686,12 +651,14 @@ void PrintGuestWall(const absl::StatusOr<timespec> &start,
               status);
 }
 
-// One boot of the guest in `directory` (made here): its disks and initramfs,
+// One boot of the guest in `directory` (made here; `work` holds the formatted
+// images): its disks and initramfs,
 // then, for time-travel=ext, the host, then the kernel. Nullopt, having said
 // why, when it could not be set up; otherwise the failure reason of the
 // boot, "" for a pass, and the guest's TT-LOG lines in `time_log`.
 std::optional<std::string> RunBoot(const Options &options,
                                    const Environment &environment, bool noisy,
+                                   const std::string &work,
                                    const std::string &directory,
                                    std::vector<std::string> *time_log) {
   absl::Status made = dcfs::syscalls::mkdir(directory, kOwnerRwxOthersRxMode);
@@ -701,7 +668,7 @@ std::optional<std::string> RunBoot(const Options &options,
   }
   std::vector<std::string> ubds;
   std::optional<char> rootfs_letter =
-      MakeDisks(options, environment, directory, &ubds);
+      MakeDisks(options, work, directory, &ubds);
   if (!rootfs_letter.has_value()) return std::nullopt;
   std::string initrd = absl::StrCat(directory, "/initrd.cpio.gz");
   if (!WriteInitrd(options, initrd)) return std::nullopt;
@@ -741,16 +708,18 @@ std::optional<std::string> RunBoot(const Options &options,
 // Boots the guest `options.boot_count` times and prints the verdict; the
 // process's exit status. One boot runs in `work`; several each in a directory
 // of their own under it, so that no boot sees another's disk or sockets. The
-// boots must agree on the guest's TT-LOG lines.
+// boots must agree on the guest's TT-LOG lines. The disks are formatted once,
+// and each boot starts from a copy.
 int RunBoots(const Options &options, const Environment &environment, bool noisy,
              const std::string &work) {
+  if (!FormatDisks(options, environment, work)) return 2;
   std::vector<std::vector<std::string>> time_logs;
   for (int boot = 1; boot <= options.boot_count; ++boot) {
     std::string directory =
         options.boot_count == 1 ? work : absl::StrCat(work, "/boot", boot);
     time_logs.emplace_back();
-    std::optional<std::string> reason =
-        RunBoot(options, environment, noisy, directory, &time_logs.back());
+    std::optional<std::string> reason = RunBoot(
+        options, environment, noisy, work, directory, &time_logs.back());
     if (!reason.has_value()) return 2;
     if (!reason->empty()) {
       std::printf("== RESULT: FAIL (%s) ==\n", reason->c_str());
@@ -809,6 +778,6 @@ int main(int argc, char **argv, char **envp) {
     return Fail(absl::StrCat("cannot make ", work, ": ", ErrnoText(errno))), 2;
   }
 
-  Set(&environment, "TMPDIR", work);
+  dcfs::UmlSetEnvironment(&environment, "TMPDIR", work);
   return RunBoots(options, environment, dcfs::UmlNoisyRequested(get), work);
 }

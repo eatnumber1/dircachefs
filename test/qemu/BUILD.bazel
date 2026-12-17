@@ -29,6 +29,7 @@ load(":qemu_test.bzl", "IMAGE_SCRIPTS", "qemu_test", "qemu_test_matrix")
 load(":refusals_test.bzl", "refusals_test_suite")
 load(":sanitized.bzl", "sanitized")
 load(":xfstests.bzl", "xfstests_shard_of", "xfstests_test")
+load(":xfs_mkfs_options.bzl", "XFS_MKFS_OPTIONS")
 load(
     "//third_party/xfstests:helpers.bzl",
     "XFSTESTS_AIO_DIO_REGRESS",
@@ -883,6 +884,62 @@ qemu_cc_test(
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+# A mounted file system's work on its disk at a seeded guest's clock
+# (guest/time_travel_mounted_test.cc, row F1540): two boots log the same bytes
+# only from the same image, which uml_runner makes once and copies for each
+# boot (uml_images.h). mkfs.xfs and mkfs.btrfs differ run to run (inode
+# generations, timestamps, chunk tree uuid), so these two fail when each boot
+# formats its own.
+[
+    qemu_cc_test(
+        name = "time_travel_mounted_%s_test" % fstype,
+        size = "small",
+        srcs = ["guest/time_travel_mounted_test.cc"],
+        disks = [("vda", fstype, "320M")],
+        time_travel = "ext",
+        uml = True,
+        uml_boots = 2,
+        deps = [
+            ":time_travel_disk",
+            "//dcfs:backing_syscalls",
+            "//dcfs:proc_file",
+            "//dcfs/testonly:assert_ok_and_assign",
+            "@absl//absl/status",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@absl//absl/strings:str_format",
+            "@googletest//:gtest",
+        ],
+    )
+    for fstype in ("xfs", "btrfs")
+]
+
+# The UUID of a seeded guest's ext4 is the one the seed and the disk's letter
+# give (guest/time_travel_image_test.cc): uml_runner passes the seed to mke2fs.
+qemu_cc_test(
+    name = "time_travel_image_test",
+    size = "small",
+    srcs = ["guest/time_travel_image_test.cc"],
+    disks = [("vda", "ext4", "16M")],
+    time_travel = "ext",
+    uml = True,
+    deps = [
+        ":uml_images_lib",
+        "//dcfs:backing_syscalls",
+        "//dcfs:device_id",
+        "//dcfs:proc_file",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
         "@googletest//:gtest",
     ],
 )
@@ -7578,11 +7635,65 @@ cc_library(
         "//dcfs/testonly:syscalls_extra",
         "@absl//absl/status",
         "@absl//absl/status:statusor",
+        ":uml_images_lib",
         ":uml_verdict_lib",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
 )
+
+# The disk images the runner makes and copies for each boot (row F1540).
+cc_library(
+    name = "uml_images_lib",
+    testonly = 1,
+    srcs = ["uml_images.cc"],
+    hdrs = ["uml_images.h"],
+    deps = [
+        ":uml_verdict_lib",
+        "//dcfs:backing_syscalls",
+        "//dcfs:status",
+        "//dcfs:subprocess",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+# The runner's images made by the real mke2fs (uml_images_test.cc).
+cc_test(
+    name = "uml_images_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["uml_images_test.cc"],
+    args = [
+        "--mke2fs",
+        "$(location //test/env:mke2fs)",
+        "--mke2fs-conf",
+        "$(location //third_party/e2fsprogs:mke2fs.conf)",
+        "--mkfs-xfs-options",
+        XFS_MKFS_OPTIONS,
+    ],
+    data = [
+        "//test/env:host_tools_root",
+        "//test/env:mke2fs",
+        "//third_party/e2fsprogs:mke2fs.conf",
+    ],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":uml_images_lib",
+        ":uml_verdict_lib",
+        "//dcfs:backing_syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
 # What the runner decides without UML: the verdict of a console, the needs
 # check, the knobs and the disk-spec (uml_verdict_test).
 cc_library(

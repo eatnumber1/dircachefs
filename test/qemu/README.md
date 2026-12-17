@@ -3189,7 +3189,25 @@ a UML kernel takes host entropy (`setup_arch`'s seed and
 `arch_get_random_longs`, which the CRNG calls at each reseed) draw from a
 SplitMix64 stream of the seed instead (`time_travel_random_test`). With
 `uml_seed = None` the host's randomness stays in and the boots must
-differ (`time_travel_unseeded_random_test`). The guest's clock
+differ (`time_travel_unseeded_random_test`). The boots of one run start from
+the same disks (`uml_images.h`): `uml_runner` formats each disk once in the
+test's directory and gives each boot a sparse copy
+(`time_travel_mounted_xfs_test`, `time_travel_mounted_btrfs_test`; the host
+test `uml_images_test` checks the copies byte for byte). A second format of
+one disk is not the same bytes, measured with the pinned tools on 320 MiB
+images. ext4 is pinned in ext mode: `-U` and `-E hash_seed=` are UUIDs derived
+from the seed and the disk's letter (`UmlSeededUuid`) and
+`E2FSPROGS_FAKE_TIME=1700000000`, and three formats gave one md5. xfs
+(6.13) and btrfs (6.14) cannot be pinned by options or environment: xfs
+gives each inode of its first chunk a random `di_gen` and the time of mkfs, to
+the nanosecond, for its three timestamps (and so a different checksum; 6 of 6
+formats differed with `-m uuid=` set); btrfs draws the chunk tree uuid and the
+FS tree's root uuid at random and writes the FS tree's creation time (`-U` and
+`--device-uuid` set only the other two uuids; 4 of 4 formats differed). So
+xfs and btrfs images differ from one test run to the next, though not from one
+boot to the next. If a verdict ever depends on those bytes, build the images
+once as a Bazel artifact, or patch mkfs. `run-qemu.sh` still formats its disks
+without any of this. The guest's clock
 counts in steps of 256 ns and a read in task context adds one, or two when an
 event falls inside the step (`TIMER_MULTIPLIER`, `timer_read`;
 `time_travel_disk_clock_test`), so the latencies are whole steps (1,048,576,
