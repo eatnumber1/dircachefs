@@ -1,0 +1,31 @@
+# docs/style.md 1.6b: the one intentional crash, ExitAfterFailedCredentialRestore
+# (dcfs/backing.cc), runs as a thread whose filesystem credentials are the
+# caller's, so it may do nothing but log, flush the log sinks and _Exit
+# (russ, 2026-12-17: future code added there would run as the wrong user).
+# Everything in the body of a function of that name is refused unless it is
+# allowed: a call (also a member call, an operator and a call through a
+# pointer: all are callExpr) of anything but absl::FlushLogSinks,
+# syscalls::_Exit and a member of absl::log_internal::LogMessage or
+# absl::log_internal::Voidify, which is what the LOG macro expands to (found by
+# the declaration the expansion calls, not by the macro, and by qualified
+# name, so a dcfs function named alike is not it); a construction of anything
+# but those two classes; a temporary with a destructor that is not the log
+# message; a local variable of any kind; a lambda, new, delete, throw, an
+# asm statement, a default argument (each runs code of its own); an operand of
+# the log message's << that is not a string literal, an integer or an
+# absl::Status variable (its AbslStringify is Abseil's); and a definition
+# of that name without [[noreturn]] or noinline (the attribute keeps the exit
+# a function of its own, which tools/banned_symbols.txt names). What this does
+# not see: the code inside Abseil that formats the Status, and any code
+# run by a function that is not in the body (a signal handler, an atexit
+# function: _Exit runs none). A second function that calls syscalls::_Exit is
+# refused by tools/banned_symbols.txt, so it is not judged here.
+let inExitAfterRestore hasAncestor(functionDecl(hasName("ExitAfterFailedCredentialRestore"), isDefinition()))
+let logMessageMember cxxMethodDecl(ofClass(hasAnyName("::absl::log_internal::LogMessage", "::absl::log_internal::Voidify")))
+match callExpr(inExitAfterRestore, unless(callee(functionDecl(hasAnyName("::absl::FlushLogSinks", "::dcfs::syscalls::_Exit")))), unless(callee(logMessageMember)), ours).bind("exit_after_failed_restore")
+match cxxConstructExpr(inExitAfterRestore, unless(hasDeclaration(cxxConstructorDecl(ofClass(hasAnyName("::absl::log_internal::LogMessage", "::absl::log_internal::Voidify"))))), ours).bind("exit_after_failed_restore")
+match cxxBindTemporaryExpr(inExitAfterRestore, unless(hasType(cxxRecordDecl(hasName("::absl::log_internal::LogMessage")))), ours).bind("exit_after_failed_restore")
+match varDecl(inExitAfterRestore, unless(parmVarDecl()), ours).bind("exit_after_failed_restore")
+match stmt(anyOf(lambdaExpr(), cxxNewExpr(), cxxDeleteExpr(), cxxThrowExpr(), cxxTryStmt(), asmStmt(), cxxDefaultArgExpr()), inExitAfterRestore, ours).bind("exit_after_failed_restore")
+match cxxOperatorCallExpr(inExitAfterRestore, callee(cxxMethodDecl(ofClass(hasName("::absl::log_internal::LogMessage")))), hasArgument(1, unless(anyOf(ignoringParenImpCasts(stringLiteral()), hasType(isInteger()), hasType(hasUnqualifiedDesugaredType(recordType(hasDeclaration(cxxRecordDecl(hasName("::absl::Status"))))))))), ours).bind("exit_after_failed_restore")
+match functionDecl(hasName("ExitAfterFailedCredentialRestore"), isDefinition(), unless(allOf(isNoReturn(), hasAttr("attr::NoInline"))), ours).bind("exit_after_failed_restore")

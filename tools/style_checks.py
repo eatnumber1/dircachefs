@@ -80,6 +80,7 @@ MATCHER_RULES = (
     "const_local_value",
     "dcfs_qualified_inside_dcfs",
     "door_twin_call",
+    "exit_after_failed_restore",
     "friend_of_testonly",
     "function_names",
     "happy_path_nested",

@@ -1,7 +1,7 @@
 ---
 id: rule-no-intentional-crashes
 kind: local
-mechanized: [//tools:banned_symbols_test, style_matcher:check_in_production]
+mechanized: [//tools:banned_symbols_test, style_matcher:check_in_production, style_matcher:exit_after_failed_restore]
 audience: [author, style-review, correctness]
 strength: rule
 section: 1.6b
@@ -47,8 +47,11 @@ until 2026-10-10; this section is it.)
   mechanism is `tools/banned_symbols.txt`: `_Exit` and the `syscalls::_Exit`
   wrapper are banned, with an `allow` for the wrapper's own object and one
   for that function in `backing`'s objects, so no other function of dcfs
-  can call it. Every other site is banned: `fuse_ops.cc`'s null checks were
-  deleted (1.10a), `FuseRequest::ReplyNone` refuses and logs a second
+  can call it; and `tools/style_matchers/exit_after_failed_restore.query`
+  fails the build if that function does anything but log, flush the log
+  sinks and `_Exit` (code added there would run as the wrong user). Every
+  other site is banned: `fuse_ops.cc`'s null checks were deleted (1.10a),
+  `FuseRequest::ReplyNone` refuses and logs a second
   reply, and `ForkSplit`'s parent returns the exit status that `ForkSplit`
   `_exit`s with. Any other fatal end of the daemon is a chain of failed
   `Status` returned up to and from `main()`, with no `exit` call (design
