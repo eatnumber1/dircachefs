@@ -38,6 +38,19 @@ issue, such as multi-threading (F1552), waits until after deployment.
 
 ## 21.1 notes for russ's setup (2026-10-10)
 
+**Superseded for 21.2 and deployment (2026-12-16).** These notes predate
+the clone of SOURCE (F1346): there is no `dcfs.fstype=bind` or directory
+form now, subvolumes are served as stubs with derived identities and live
+attributes from pins held for dcfs's lifetime (F1549), mounts below
+SOURCE show their covered directory, and the administrator binds the
+uncached subvolume or submount over dcfs. The kernel floor is the tested
+kernels (docs/rules/design/test-minimum-kernel.md), which cover russ's
+7.0. Follow docs/runbook-file-server.md (F1551), whose layout
+//test/qemu:deployment_systemd_test runs (F1548). The snapraid points
+below still hold in substance: snapper's `.snapshots` and snapraid's
+content subvolume are subvolumes dcfs does not enter, so their native
+writes do not reach the cache; noatime on the pool.
+
 - **Kernel floor.** The dev host runs 6.8.0-146-generic; dcfs needs 6.9
   (FS_IOC_GETFSUUID, FUSE passthrough). Boot an HWE kernel (6.11 or 6.14
   on 24.04) before the trial; 6.13+ only matters if the connectable-handle
