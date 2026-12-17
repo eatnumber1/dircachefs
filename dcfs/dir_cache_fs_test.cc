@@ -121,7 +121,6 @@
 #include "absl/types/source_location.h"
 #include "absl/types/span.h"
 #include "dcfs/backing.h"
-#include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
@@ -1139,8 +1138,7 @@ class DirCacheFSTest : public ::testing::Test {
     HarnessDb() = nullptr;
     // The cache database Start() made (its last close removed its WAL and
     // shared-memory files), so that the tests' databases do not fill the
-    // guest's TEST_TMPDIR; best effort, as the source tree's (a test that
-    // poisons the backing door leaves both).
+    // guest's TEST_TMPDIR; best effort, as the source tree's.
     if (db_.Get() != nullptr) {
       EXPECT_THAT(db_.Close(), IsOk());
       RemoveAll(DbPath());
@@ -11794,7 +11792,6 @@ TEST_F(DirCacheFSTest, SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot) {
   EXPECT_EQ(syscalls::fsuid(), 0u);
   EXPECT_EQ(syscalls::fsgid(), 0u);
   EXPECT_EQ(ThreadGroups(), groups);
-  EXPECT_THAT(BackingDoor(), IsOk());
 
   EXPECT_EQ(Send(FUSE_MKDIR, pub, MkdirBody("d"), 1000, 1000).error, 0);
   ASSERT_OK_AND_ASSIGN(struct stat st,

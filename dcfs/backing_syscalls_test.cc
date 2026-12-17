@@ -22,7 +22,6 @@
 #include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
-#include "dcfs/backing_door.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls_process.h"
@@ -135,40 +134,13 @@ std::vector<std::pair<std::string, absl::Status>> CallEveryBackingWrapper() {
   };
 }
 
-// The control for the next test: before the door is poisoned every wrapper
-// reaches the kernel, which refuses the descriptor or the path (the door's
-// refusal is EIO).
-TEST(BackingSyscallsTest, NoWrapperRefusesBeforeTheDoorIsPoisoned) {
-  ASSERT_THAT(BackingDoor(), IsOk());
+// Every wrapper reaches the kernel, which refuses the descriptor or the path.
+TEST(BackingSyscallsTest, EveryWrapperReachesTheKernel) {
   for (const auto &[name, status] : CallEveryBackingWrapper()) {
     EXPECT_THAT(GetErrnoFromStatus(status),
                 IsOkAndHolds(::testing::AnyOf(EBADF, ENOENT)))
         << name << ": " << status;
   }
-}
-
-// Poisons the door, calls every wrapper, logs each that was not refused with
-// the door's status, and exits with how many there were.
-[[noreturn]] void PoisonAndCallEveryBackingWrapper() {
-  PoisonBacking();
-  int let_through = 0;
-  for (const auto &[name, status] : CallEveryBackingWrapper()) {
-    if (status == BackingDoor()) continue;
-    LOG(ERROR) << name << " was not refused: " << status;
-    ++let_through;
-  }
-  syscalls::_exit(let_through);
-}
-
-// Once poisoned, every wrapper refuses with the door's status. In a child:
-// the door stays poisoned for the rest of the process's life.
-TEST(BackingSyscallsTest, EveryWrapperRefusesOnceTheDoorIsPoisoned) {
-  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
-  if (child == 0) PoisonAndCallEveryBackingWrapper();
-  int wait_status = -1;
-  ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOkAndHolds(child));
-  // 0: exited with status 0, every wrapper refused (the child logs any other).
-  EXPECT_EQ(wait_status, 0);
 }
 
 }  // namespace

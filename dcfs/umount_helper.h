@@ -46,8 +46,8 @@ absl::StatusOr<std::string> CanonicalMountpoint(std::string_view mountpoint);
 // The daemon's side, at shutdown. dcfs never unmounts itself (russ,
 // 2026-12-11: "Yes, on a signal just leave a dead mount."): if its mount, on
 // `device`, is still the topmost at `mountpoint` in `mountinfo`, says that
-// it is left for umount, at `severity` (INFO when a signal stopped it,
-// WARNING when the backing door is poisoned, ERROR when it never served).
+// it is left for umount, at `severity` (INFO when a signal stopped it, ERROR
+// when it never served).
 // Says nothing if the mount is gone or detached (an unmount from outside
 // ended the loop). Returns whether it said so: the mount is left.
 bool SayMountLeft(std::string_view mountinfo, std::string_view mountpoint,
@@ -114,8 +114,7 @@ absl::StatusOr<DaemonLock> PublishDaemonFiles(PendingDaemonFiles pending,
 // name, with unlinkat(2) on the directory's descriptor, so that nothing of it
 // is left in the lock directory. Its descriptor stays open, and its flock
 // held, until the process exits. A failure is logged at WARNING: the daemon
-// goes on shutting down. Once the backing door is poisoned
-// (dcfs/backing_door.h) the unlink is refused and the file stays, as a killed
+// goes on shutting down. Where the unlink fails the file stays, as a killed
 // daemon's does: the next daemon of the device number takes its lock once
 // this one has exited, and replaces it.
 void RemoveDaemonFiles(const DaemonLock &lock);

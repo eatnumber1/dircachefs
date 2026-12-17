@@ -331,7 +331,7 @@ TEST(SplitHelperOptionsTest, RemountIsRecognizedAndNotPassedOn) {
 // --- exit statuses and the startup report ----------------------------------
 
 // The daemon's end after its session loop: a session that ended exits 0; a
-// loop stopped by a poisoned backing door, a failed device read or a refused
+// loop stopped by a failed device read or a refused
 // INIT is a failure (MountHelperMain exits with ExitStatusFor of it).
 TEST(DaemonOutcomeTest, AnEndedSessionExitsZero) {
   EXPECT_THAT(DaemonOutcome(absl::OkStatus(), ""), IsOkAndHolds(0));

@@ -55,9 +55,7 @@ class SessionLoop final : public Interrupts, public KernelCache {
   // fuse_session_loop: serves requests until the session exits or the
   // device is gone (OK), or until something stops it: a refused FUSE_INIT
   // (an EPROTO status, what libfuse's private se->error says then), a
-  // failed read of the device (its errno), or a request that poisoned the
-  // backing door (dcfs/backing_door.h; BackingDoor()'s status), after which
-  // it serves nothing more.
+  // failed read of the device (its errno).
   absl::Status Run();
 
   // Called once, from Run, after the kernel's FUSE_INIT was answered and the

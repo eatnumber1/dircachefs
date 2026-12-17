@@ -11,7 +11,6 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
@@ -47,20 +46,6 @@ TEST(ProcFileTest, AFileLongerThanTheBufferIsReadWhole) {
                        BackingWrite(fd, contents.data(), contents.size()));
   ASSERT_EQ(written, contents.size());
   EXPECT_THAT(ReadProcFile(path), IsOkAndHolds(contents));
-}
-
-// procfs is no backing filesystem: a daemon whose backing door is poisoned
-// (dcfs/backing_door.h) still reads it, its mount table included. In a
-// child: the door stays poisoned.
-TEST(ProcFileTest, APoisonedBackingDoorDoesNotStopIt) {
-  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
-  if (child == 0) {
-    PoisonBacking();
-    syscalls::_exit(ReadMountinfo().ok() ? 0 : 1);
-  }
-  int wait_status = -1;
-  ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOk());
-  EXPECT_EQ(wait_status, 0);
 }
 
 }  // namespace

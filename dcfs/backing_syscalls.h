@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// The backing filesystem's door-guarded syscalls (docs/style.md 1.6b, 1.8):
-// each, BackingX, is `RETURN_IF_ERROR(BackingDoor())` and then the thin call
-// of X's name in dcfs::syscalls (BackingFsync calls syscalls::fsync), so a
-// poisoned door (backing_door.h) refuses every one. The Backing prefix keeps
-// a door call recognisable and stops it binding to a same-named member or
-// helper (docs/rules/style/flat-namespaces.md). A library of its own, not
+// The backing filesystem's syscalls: each, BackingX, is the thin call of X's
+// name in dcfs::syscalls (BackingFsync calls syscalls::fsync). The Backing
+// prefix keeps a call that reaches the backing filesystem recognisable, and
+// stops it binding to a same-named member or helper
+// (docs/rules/style/flat-namespaces.md). A library of its own, not
 // backing.h: file_handle and device_id, which backing depends on, call them.
 // Which targets may depend on it is the golden dcfs/backing_syscalls_users.txt.
 #ifndef DCFS_BACKING_SYSCALLS_H_
@@ -25,9 +24,7 @@
 #include <utility>
 
 #include "absl/status/status.h"
-#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
-#include "dcfs/backing_door.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 
@@ -62,7 +59,6 @@ absl::StatusOr<FileDescriptor> BackingOpenByHandleAt(
 // ioctl(2), the request and its arguments passed on as they are.
 absl::StatusOr<int> BackingIoctl(const FileDescriptor &fd, uint64_t request,
                                  auto &&...args) {
-  RETURN_IF_ERROR(BackingDoor());
   return syscalls::ioctl(fd, request, std::forward<decltype(args)>(args)...);
 }
 

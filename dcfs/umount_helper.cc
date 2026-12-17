@@ -65,7 +65,7 @@ constexpr std::string_view kInLockDir = ".";
 // The daemon's side (HoldDaemonLock and RemoveDaemonFiles): every call is
 // relative to a descriptor held from startup, the lock directory or procfs's
 // root, through the Backing* wrappers (dcfs/backing_syscalls_users.txt says
-// why): once the backing door is poisoned, they refuse.
+// why).
 
 // The whole text of `name` under `dir` (a procfs file), read to its end.
 absl::StatusOr<std::string> ReadFileAt(const FileDescriptor &dir,

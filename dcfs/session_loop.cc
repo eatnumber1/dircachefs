@@ -17,7 +17,6 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
-#include "dcfs/backing_door.h"
 #include "dcfs/fd.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/status.h"
@@ -61,9 +60,6 @@ absl::Status SessionLoop::Run() {
   struct fuse_buf fbuf = {};
   absl::Cleanup free_fbuf = [&fbuf] { std::free(fbuf.mem); };
   while (true) {
-    // The request just served may have poisoned the backing door: then no
-    // other is served, even if the session has exited meanwhile.
-    RETURN_IF_ERROR(BackingDoor());
     if (fuse_session_exited(se_) != 0) return absl::OkStatus();
     if (queued_.empty()) {
       ASSIGN_OR_RETURN(bool request_ready, WaitForRequest());

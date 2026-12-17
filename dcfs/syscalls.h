@@ -237,10 +237,8 @@ absl::StatusOr<size_t> send(const FileDescriptor &fd, const void *buf,
 // --- dcfs's own files off the backing filesystem ----------------------------
 //
 // The daemon's lock file in /run/dcfs (umount_helper.h) and the helper's
-// files, by path. They do not pass the backing door (backing_door.h), so a
-// daemon whose door is poisoned still releases its lock. Never for a name on
-// the backing filesystem: those are backing_syscalls.h's *at calls, at the
-// door.
+// files, by path. Never for a name on the backing filesystem: those are
+// backing_syscalls.h's *at calls.
 
 // open(2), O_CLOEXEC added; mkdir(2); unlink(2); stat(2); symlink(2), which
 // makes `linkpath` a symbolic link whose target is `target`; readlink(2),
@@ -286,7 +284,7 @@ absl::Status inotify_rm_watch(const FileDescriptor &fd, int wd);
 // the syscalls that take a descriptor, file handle or name of the backing
 // filesystem, so they are called only by backing_syscalls.h's door-guarded
 // twins (the same names in CamelCase after a Backing prefix:
-// BackingFsync), which pass the backing door (backing_door.h) first. Calling
+// BackingFsync). Calling
 // one of them anywhere else is refused by the thin_syscall_twin check
 // (docs/style.md 1.6b), except at the sites of dcfs's own descriptors that
 // tools/thin_syscall_twin_sites.txt lists.

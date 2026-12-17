@@ -58,7 +58,6 @@
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
 #include "absl/types/source_location.h"
-#include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/capability_set.h"
 #include "dcfs/context.h"
@@ -426,7 +425,8 @@ CapabilitySet CallerEffective(const Credentials &caller,
 // to fsuid 0 raises the filesystem capabilities alone
 // (security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7)), so a call
 // that took others out puts the sets read before back first (the switch back
-// needs CAP_SETUID and CAP_SETGID); a failure there poisons the door. Where
+// needs CAP_SETUID and CAP_SETGID); a failure there ends the process (see
+// ExitIfNotRestored). Where
 // capget(2) fails, so does the call, and `op` is not made.
 template <typename Op>
 std::invoke_result_t<Op> AsCallerRaising(const Credentials &caller,
@@ -512,7 +512,7 @@ absl::Status LowerCapFsetid() {
 // non-holder other than root the switch alone is right. Root's fsuid 0 keeps
 // it, so it is lowered, and raised before the switch back (from fsuid 0 to 0
 // the switch raises nothing); a failure there would leave the thread without
-// it, so it poisons the door.
+// it, so it ends the process (see ExitIfNotRestored).
 template <typename Op>
 std::invoke_result_t<Op> AsCallerWithCapFsetidOf(const Credentials &caller,
                                                  Op &&op) {
@@ -1711,8 +1711,6 @@ absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,
   return AsCallerRaising(
       caller, CapabilitySet(), RootCapabilities::kItsOwn,
       [&]() -> absl::StatusOr<IoctlAnswer> {
-        // A refusal at the door is dcfs's, not the backing's answer.
-        RETURN_IF_ERROR(BackingDoor());
         absl::FixedArray<char> buf = IoctlBuffer(in, out_size);
         absl::StatusOr<int> done =
             BackingIoctl(fd, static_cast<int>(cmd), buf.data());

@@ -37,7 +37,6 @@
 #include "absl/strings/match.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
-#include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/mount_dcfs.h"
@@ -796,48 +795,6 @@ TEST(WaitWhileMakerRunsTest, AFailedWaitIsAnError) {
   g_flock_error = EINTR;
   EXPECT_THAT(WaitWhileMakerRuns("/m", *lock_file),
               StatusIs(testing::_, HasSubstr("waiting for the daemon of")));
-}
-
-// Takes the lock of device 0:`minor` in `dir`, then, with the backing door
-// poisoned, removes it as a shutdown does; exits 0 if the lock was taken and
-// the removal was refused with a warning.
-[[noreturn]] void HoldThenRemoveBehindAPoisonedDoor(int minor,
-                                                    const std::string &dir) {
-  absl::StatusOr<DaemonLock> lock = Hold(Info(minor), dir);
-  if (!lock.ok()) {
-    LOG(ERROR) << lock.status();
-    syscalls::_exit(1);
-  }
-  PoisonBacking();
-  WarningCount warnings;
-  RemoveDaemonFiles(*lock);
-  syscalls::_exit(warnings.count == 1 ? 0 : 1);
-}
-
-// The lock directory is reached through the Backing* wrappers, which a
-// poisoned backing door (dcfs/backing_door.h) refuses: a daemon whose door
-// was poisoned leaves its lock file, as a killed daemon does. The helper's
-// wait for it returns at once (its maker has exited), and the next daemon of
-// the device number takes its lock and replaces it. In a child: the door
-// stays poisoned.
-TEST(RemoveDaemonFilesTest, APoisonedBackingDoorLeavesTheFileForTheNext) {
-  // The minor of the device whose lock file the poisoned daemon leaves.
-  constexpr int kMinor = 78;
-  std::string dir = LockDir("poisoned");
-  absl::StatusOr<pid_t> child = syscalls::fork();
-  ASSERT_THAT(child, IsOk());
-  if (*child == 0) HoldThenRemoveBehindAPoisonedDoor(kMinor, dir);
-  int wait_status = -1;
-  ASSERT_THAT(syscalls::waitpid(*child, &wait_status, 0), IsOk());
-  ASSERT_EQ(wait_status, 0);
-  std::optional<FileDescriptor> lock_file = LockFileToWaitFor("0:78", dir);
-  if (!lock_file.has_value()) {
-    FAIL() << "the helper finds no lock file to wait on";
-  }
-  EXPECT_THAT(WaitWhileMakerRuns("/m", *lock_file), IsOk());
-  // The next daemon of the device number.
-  ASSERT_THAT(Hold(Info(kMinor), dir), IsOk());
-  EXPECT_THAT(LockedAt(DaemonLockPath("0:78", dir)), IsOkAndHolds(true));
 }
 
 // A child that holds the lock of device 0:`minor` in `dir`, says so on

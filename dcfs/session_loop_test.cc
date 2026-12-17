@@ -26,7 +26,6 @@
 
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
-#include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/session_loop.h"
@@ -113,8 +112,6 @@ std::string InitRequest() {
 struct BeforeRun {
   // fuse_session_exit, as a SIGTERM's handler calls it.
   bool exited = false;
-  // The backing door poisoned, as a request's failed credential restore does.
-  bool poisoned = false;
 };
 
 // Runs a SessionLoop over `script`; returns Run()'s result.
@@ -137,7 +134,6 @@ absl::Status RunLoop(Script &script, bool set_callback = true,
                                    ReleaseDescriptor(std::move(*dummy))),
             0);
   if (before.exited) fuse_session_exit(se);
-  if (before.poisoned) PoisonBacking();
   absl::Status served;
   {
     SessionLoop loop(se, script.slot);
@@ -190,36 +186,13 @@ TEST(SessionLoopOnInitTest, NoCallbackIsFine) {
   EXPECT_THAT(RunLoop(script, /*set_callback=*/false), absl_testing::IsOk());
 }
 
-// The control for the next test: an exited session ends the loop, OK.
-TEST(SessionLoopPoisonTest, AnExitedSessionEndsTheLoop) {
+// An exited session ends the loop, OK.
+TEST(SessionLoopExitTest, AnExitedSessionEndsTheLoop) {
   Script script;
   script.requests = {InitRequest()};
   EXPECT_THAT(RunLoop(script, /*set_callback=*/true, {.exited = true}),
               absl_testing::IsOk());
   EXPECT_THAT(script.events, ::testing::IsEmpty());
-}
-
-// Runs the loop over an exited session with the backing door poisoned, and
-// exits 0 if the loop returned the door's refusal and served nothing.
-[[noreturn]] void RunPoisonedOverAnExitedSession() {
-  Script script;
-  script.requests = {InitRequest()};
-  absl::Status served = RunLoop(script, /*set_callback=*/true,
-                                {.exited = true, .poisoned = true});
-  syscalls::_exit(served == BackingDoor() && script.events.empty() ? 0 : 1);
-}
-
-// A poisoned backing door ends the loop with its refusal, even when the
-// session has exited meanwhile (a SIGTERM during the request that poisoned
-// it): the daemon must not report a clean end. In a child: the door stays
-// poisoned. (dir_cache_fs_poisoned_test poisons it through a request.)
-TEST(SessionLoopPoisonTest, APoisonedDoorEndsTheLoopWithItsRefusal) {
-  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
-  if (child == 0) RunPoisonedOverAnExitedSession();
-  int wait_status = -1;
-  ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0),
-              absl_testing::IsOkAndHolds(child));
-  EXPECT_EQ(wait_status, 0);
 }
 
 }  // namespace

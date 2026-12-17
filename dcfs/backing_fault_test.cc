@@ -53,7 +53,6 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing.h"
-#include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/capability_set.h"
 #include "dcfs/context.h"
@@ -567,7 +566,6 @@ TEST_F(BackingFaultTest, ANonRootChownWithoutCapFsetidFailsWhereCapgetFails) {
       /*attr=*/{}, /*to_set=*/0);
   GetFaultState().capget_errno = 0;
   EXPECT_EQ(StatusToErrno(chowned), EACCES) << chowned;
-  EXPECT_THAT(BackingDoor(), IsOk());
 }
 
 // A chown by a caller other than root that holds CAP_FSETID raises it after
@@ -617,7 +615,6 @@ TEST_F(BackingFaultTest, ARootChownWithoutCapFsetidFailsWhereCapgetFails) {
   EXPECT_EQ(StatusToErrno(chowned), EACCES) << chowned;
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file_fd_));
   EXPECT_EQ(st.st_mode & ALLPERMS, S_ISGID | kReadWriteForAll);
-  EXPECT_THAT(BackingDoor(), IsOk());
 }
 
 // What a child that must exit at once leaves behind, in two files of the
@@ -817,7 +814,6 @@ TEST_F(BackingFaultTest, ACallerCallsWithItsOwnCapabilitiesAlone) {
     EXPECT_TRUE(st.capset_effective[1].Has(CAP_SYS_ADMIN));
     EXPECT_THAT(HoldsRootsCapabilities(), IsOk());
   }
-  EXPECT_THAT(BackingDoor(), IsOk());
 }
 
 // A caller other than root that holds CAP_SYS_RESOURCE (as /proc vouched

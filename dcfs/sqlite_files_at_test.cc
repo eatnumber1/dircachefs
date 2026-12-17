@@ -20,7 +20,6 @@
 #include "absl/status/status_matchers.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
-#include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/sqlite.h"
@@ -317,64 +316,6 @@ TEST(SqliteFilesAtTest, AUnixVfsWithoutItsSystemCallsIsAnInternalError) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor held, MakeHeldDir(TestTmp("after")));
   EXPECT_THAT(SqliteFilesAt::Install(std::move(held), TestTmp("after")),
               IsOk());
-}
-
-// In a child, whose backing door stays poisoned: opens and writes the
-// database `path` in the held `dir`, poisons the door, and closes it.
-absl::Status WriteThenCloseBehindAPoisonedDoor(const std::string &dir,
-                                               const std::string &path) {
-  ASSIGN_OR_RETURN(FileDescriptor held,
-                   BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
-  ASSIGN_OR_RETURN(std::unique_ptr<SqliteFilesAt> files,
-                   SqliteFilesAt::Install(std::move(held), dir));
-  ASSIGN_OR_RETURN(sqlite3::Connection db, OpenAndWrite(path));
-  PoisonBacking();
-  // Refused now: the stat that tells SQLite the database is where it was,
-  // and the removal of the -wal and -shm. SQLite keeps the -wal, whatever
-  // the close says.
-  absl::Status closed = db.Close();
-  LOG(INFO) << "closed behind a poisoned door: " << closed;
-  // And every call on the held directory is refused: a new database's open,
-  // the -wal's removal, and a check that the database can be written.
-  if (sqlite3::ConnectionFactory{.path = absl::StrCat(dir, "/new.db")}
-          .Open()
-          .ok()) {
-    return absl::InternalError("a database opened behind a poisoned door");
-  }
-  sqlite3_vfs *vfs = sqlite3_vfs_find("unix");
-  if (vfs->xDelete(vfs, absl::StrCat(path, "-wal").c_str(), 0) == SQLITE_OK) {
-    return absl::InternalError("the -wal removed behind a poisoned door");
-  }
-  int writable = -1;
-  if (vfs->xAccess(vfs, path.c_str(), SQLITE_ACCESS_READWRITE, &writable) !=
-          SQLITE_OK ||
-      writable != 0) {
-    return absl::InternalError("the database writable behind a poisoned door");
-  }
-  return absl::OkStatus();
-}
-
-// The held directory is reached through the Backing* wrappers, which a
-// poisoned backing door (dcfs/backing_door.h) refuses: a daemon shutting down
-// behind one leaves the -wal, and what it committed is still there for the
-// next daemon, which recovers it from the -wal.
-TEST(SqliteFilesAtTest, APoisonedBackingDoorLeavesTheWalForTheNext) {
-  std::string dir = TestTmp("poisoned");
-  std::string path = absl::StrCat(dir, "/p.db");
-  ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), dir, kDirMode), IsOk());
-  ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
-  if (child == 0) {
-    absl::Status done = WriteThenCloseBehindAPoisonedDoor(dir, path);
-    if (!done.ok()) LOG(ERROR) << done;
-    syscalls::_exit(done.ok() ? 0 : 1);
-  }
-  int wait_status = -1;
-  ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOk());
-  ASSERT_EQ(wait_status, 0);
-  EXPECT_TRUE(Exists(absl::StrCat(path, "-wal")));
-  ASSERT_OK_AND_ASSIGN(sqlite3::Connection db,
-                       sqlite3::ConnectionFactory{.path = path}.Open());
-  EXPECT_THAT(CountRows(db), IsOkAndHolds(1));
 }
 
 // In a child, with no descriptor left to it (RLIMIT_NOFILE 0): a removal in

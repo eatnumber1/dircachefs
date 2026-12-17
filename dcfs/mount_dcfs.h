@@ -181,8 +181,8 @@ int ExitStatusFor(const absl::Status &status);
 
 // What the daemon's run comes to once its session loop returned `served`
 // (SessionLoop::Run): EXIT_SUCCESS for a session that ended (unmounted, or
-// stopped by a signal), otherwise the failure (a poisoned backing door, a
-// failed read of the device, a refused FUSE_INIT), which MountHelperMain
+// stopped by a signal), otherwise the failure (a failed read of the
+// device, a refused FUSE_INIT), which MountHelperMain
 // exits with ExitStatusFor of. `init_refusal`: the text of the last ERROR
 // logged before the kernel's FUSE_INIT was answered (DirCacheFS::Init's
 // reason for refusing it; libfuse gives it no other way to say), empty once

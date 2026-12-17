@@ -53,7 +53,6 @@ MAIN_DEPS = [
     ":status",
     ":syscalls",
     ":syscalls_process",
-    ":backing_door",
     ":backing_syscalls",
     ":syslog_sink",
     "@absl//absl/base:log_severity",
@@ -160,7 +159,6 @@ qemu_cc_test(
     size = "small",
     srcs = ["sqlite_files_at_test.cc"],
     deps = [
-      ":backing_door",
       ":backing_syscalls",
       ":sqlite",
       ":sqlite_files_at",
@@ -550,23 +548,10 @@ qemu_cc_test(
     ],
 )
 
-# The backing door's poisoned state (backing_door.h; docs/style.md 1.6b): the
-# guard every backing-reaching wrapper passes, which RestoreRoot poisons and
-# SessionLoop reads.
-cc_library(
-    name = "backing_door",
-    srcs = ["backing_door.cc"],
-    hdrs = ["backing_door.h"],
-    deps = [
-      ":status",
-      "@absl//absl/status",
-    ],
-)
-
-# The door-guarded backing syscalls (backing_syscalls.h): anything given a
-# backing fd, file handle or name, each passing the backing door before its thin
-# syscalls.h call. Visible to this package, testonly and bench; which targets of
-# those may depend on it is //tools:backing_syscalls_users_test's golden
+# The backing syscalls (backing_syscalls.h): anything given a backing fd, file
+# handle or name, each calling its thin syscalls.h function. Visible to this
+# package, testonly and bench; which targets of those may depend on it is
+# //tools:backing_syscalls_users_test's golden
 # (dcfs/backing_syscalls_users.txt), docs/style.md 1.8.
 cc_library(
     name = "backing_syscalls",
@@ -580,7 +565,6 @@ cc_library(
       "//tools:__pkg__",
     ],
     deps = [
-      ":backing_door",
       ":syscalls",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
@@ -634,14 +618,12 @@ qemu_cc_test(
     deps = SYSCALLS_TEST_DEPS,
 )
 
-# The door walk (docs/style.md 1.6b): every door function refuses once the
-# door is poisoned, and answers a failed syscall with its errno.
+# Every Backing* function answers a failed syscall with its errno.
 qemu_cc_test(
     name = "backing_syscalls_test",
     size = "small",
     srcs = ["backing_syscalls_test.cc"],
     deps = [
-      ":backing_door",
       ":backing_syscalls",
       ":status",
       ":syscalls_process",
@@ -688,7 +670,6 @@ wrapped_qemu_cc_test(
     deps = [
       "//dcfs/testonly:wrapper_calls",
       ":backing",
-      ":backing_door",
       ":capability_set",
       ":context",
       ":credentials",
@@ -771,7 +752,6 @@ qemu_cc_test(
     size = "small",
     srcs = ["proc_file_test.cc"],
     deps = [
-      ":backing_door",
       ":proc_file",
       ":status",
       ":syscalls",
@@ -1442,7 +1422,6 @@ wrapped_qemu_cc_test(
     ],
     deps = [
       "//dcfs/testonly:wrapper_calls",
-      ":backing_door",
       ":proc_file",
       ":status",
       ":syscalls",
@@ -1486,7 +1465,6 @@ qemu_cc_test(
     size = "small",
     srcs = ["session_loop_test.cc"],
     deps = [
-      ":backing_door",
       ":session_loop",
       ":status",
       ":syscalls",
@@ -1714,7 +1692,6 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":backing",
     ":exit_status",
     ":clone_source",
-    ":backing_door",
     ":context",
     ":dead_holders",
     ":dir_cache_fs",
@@ -2482,7 +2459,6 @@ cc_library(
     srcs = ["session_loop.cc"],
     hdrs = ["session_loop.h"],
     deps = [
-      ":backing_door",
       ":interrupts",
       ":kernel_cache",
       ":status",
@@ -2635,7 +2611,6 @@ cc_library(
     srcs = ["backing.cc"],
     hdrs = ["backing.h"],
     deps = [
-      ":backing_door",
       ":capability_set",
       ":interruption_point",
       ":kernel_release",

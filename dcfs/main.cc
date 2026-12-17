@@ -47,7 +47,6 @@
 #include "absl/time/time.h"
 #include "dcfs/absolute_paths.h"
 #include "dcfs/backing.h"
-#include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/cache_fs_regime.h"
 #include "dcfs/clone_source.h"
@@ -326,18 +325,11 @@ void AbortConnection(fuse_session *session, const FileDescriptor &dev_null) {
 }
 
 // Says, at shutdown, that the mount is left for umount (SayMountLeft): at
-// INFO, at ERROR when dcfs never `served` it (its INIT unanswered), and at
-// WARNING, without the mount table, when the backing door is poisoned: the
-// table's read goes through the door too. Returns whether the mount is gone:
-// false also when it cannot tell.
+// INFO, at ERROR when dcfs never `served` it (its INIT unanswered). Returns
+// whether the mount is gone: false also when it cannot tell.
 bool SayHowTheMountIsLeft(const FileDescriptor &proc,
                           std::string_view mountpoint, std::string_view device,
                           bool served) {
-  if (!BackingDoor().ok()) {
-    LOG(WARNING) << "the mount at " << mountpoint
-                 << " is left for umount: the backing door is poisoned";
-    return false;
-  }
   absl::StatusOr<std::string> mountinfo = ReadMountinfoAt(proc);
   if (!mountinfo.ok()) {
     LOG(WARNING) << "cannot tell whether the mount at " << mountpoint
@@ -847,8 +839,8 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // filesystems are synced, the WAL checkpointed, the shutdown marked clean
   // and the cache database closed -- nothing should still be able to write
   // to it once we start closing it. The mount stays, dead, until umount: said
-  // at INFO after a signal, at WARNING when the backing door is poisoned, and
-  // at ERROR if dcfs never served it (its INIT unanswered).
+  // at INFO after a signal, and at ERROR if dcfs never served it (its INIT
+  // unanswered).
   end_session();
   bool mount_gone = SayHowTheMountIsLeft(request.dirs.proc.fd(), *canonical,
                                          daemon_lock->device,

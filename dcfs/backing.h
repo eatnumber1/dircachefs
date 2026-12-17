@@ -352,7 +352,7 @@ struct IoctlAnswer {
 // CAP_SYS_ADMIN, which the kernel does not make on the FUSE side
 // (fs/fuse/ioctl.c:fuse_do_ioctl), so a root that dropped it must not trim
 // or relabel with the daemon's. The backing's failure is an answer, with
-// its buffer; an error Status is dcfs's own (the switch, a poisoned door).
+// its buffer; an error Status is dcfs's own (the switch).
 absl::StatusOr<IoctlAnswer> FilesystemIoctlFd(const Credentials &caller,
                                               const FileDescriptor &fd,
                                               unsigned int cmd,
@@ -992,9 +992,8 @@ absl::StatusOr<size_t> ReadInotifyEvents(const FileDescriptor &fd, void *buf,
 // never by a "/proc/..." path, which after startup may lead elsewhere (a
 // mount over /proc in the daemon's mount namespace;
 // docs/rules/style/no-paths-after-startup.md). The reads go through the
-// backing door like the rest of backing.cc's, procfs being no backing
-// filesystem: once the door is poisoned SessionLoop serves no request that
-// could ask. Copies share the one descriptor.
+// Backing* wrappers like the rest of backing.cc's. Copies share the one
+// descriptor.
 class ProcDir final : public ProcReader {
  public:
   // None opened: every read fails with EBADF, as an unreadable /proc does,

@@ -16,8 +16,7 @@ namespace dcfs {
 
 absl::StatusOr<std::string> ReadProcFile(std::string_view path) {
   // procfs is not the backing filesystem, so the open and the read are
-  // syscalls.h's, which pass no backing door: a daemon whose door is poisoned
-  // (dcfs/backing_door.h) still reads its mount table.
+  // syscalls.h's.
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
   std::string contents;
   char buf[65536];
