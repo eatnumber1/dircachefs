@@ -2,6 +2,9 @@
 #include "dcfs/fd.h"
 
 #include <fcntl.h>
+#include <poll.h>
+#include <sys/poll.h>
+#include <sys/socket.h>
 #include <unistd.h>
 
 #include <cerrno>
@@ -13,6 +16,7 @@
 #include "absl/log/check.h"
 #include "absl/log/scoped_mock_log.h"
 #include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd_raw.h"
 #include "dcfs/status.h"
@@ -115,6 +119,45 @@ TEST(FileDescriptorTest, ReleaseStopsDestructorFromClosing) {
 
   // Manual cleanup
   EXPECT_THAT(syscalls::close(FdAccess::Wrap(tmp_fd)), IsOk());
+}
+
+// A socket pair's other end polls POLLHUP once this end is closed, and not
+// before. A zero timeout asks without waiting.
+void ExpectPeerHangup(const FileDescriptor &peer, bool expected) {
+  auto revents = syscalls::poll(peer, POLLIN, 0);
+  ASSERT_THAT(revents, IsOk());
+  EXPECT_EQ((*revents & POLLHUP) != 0, expected);
+}
+
+// The source is named, not a temporary: assigning from it must leave it
+// holding nothing, and close the descriptor the target held at once.
+TEST(FileDescriptorTest, MoveAssignmentFromAnLvalueClosesTheOldAndEmptiesIt) {
+  absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> old_pair =
+      syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
+  ASSERT_THAT(old_pair, IsOk());
+  absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> new_pair =
+      syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
+  ASSERT_THAT(new_pair, IsOk());
+  FileDescriptor target = std::move(old_pair->first);
+  FileDescriptor source = std::move(new_pair->first);
+  const FileDescriptor &source_after = source;
+  target = std::move(source);
+  EXPECT_FALSE(source_after.valid());
+  EXPECT_TRUE(target.valid());
+  ExpectPeerHangup(old_pair->second, true);
+  ExpectPeerHangup(new_pair->second, false);
+}
+
+// Moving a descriptor onto itself leaves it open and valid.
+TEST(FileDescriptorTest, SelfMoveAssignmentKeepsTheDescriptor) {
+  absl::StatusOr<std::pair<FileDescriptor, FileDescriptor>> pair =
+      syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
+  ASSERT_THAT(pair, IsOk());
+  FileDescriptor fd = std::move(pair->first);
+  FileDescriptor &same = fd;
+  fd = std::move(same);
+  EXPECT_TRUE(fd.valid());
+  ExpectPeerHangup(pair->second, false);
 }
 
 TEST(FileDescriptorTest, CloseIsIdempotent) {

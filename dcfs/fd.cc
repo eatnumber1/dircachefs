@@ -50,8 +50,12 @@ FileDescriptor::FileDescriptor(FileDescriptor &&o) noexcept : FileDescriptor() {
 }
 
 FileDescriptor &FileDescriptor::operator=(FileDescriptor &&o) noexcept {
-  using std::swap;
-  swap(fd_, o.fd_);
+  // The old descriptor closes now, not when `o` dies: `o` is often an lvalue
+  // that outlives the assignment. A self-move leaves it as it was.
+  if (this == &o) return *this;
+  FileDescriptor old;
+  std::swap(old.fd_, fd_);
+  std::swap(fd_, o.fd_);
   return *this;
 }
 

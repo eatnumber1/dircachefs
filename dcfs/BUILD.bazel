@@ -619,6 +619,7 @@ qemu_cc_test(
       "@absl//absl/log:scoped_mock_log",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
       "@googletest//:gtest_main",
     ],
 )

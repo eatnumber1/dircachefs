@@ -25,12 +25,7 @@ class BackingFd {
   BackingFd() = default;
   ~BackingFd() = default;
   BackingFd(BackingFd &&) noexcept = default;
-  // Closes the descriptor it held: FileDescriptor's own move assignment
-  // swaps, which would leave the source holding it open.
-  BackingFd &operator=(BackingFd &&other) noexcept {
-    fd_ = std::exchange(other.fd_, FileDescriptor());
-    return *this;
-  }
+  BackingFd &operator=(BackingFd &&) noexcept = default;
   BackingFd(const BackingFd &) = delete;
   BackingFd &operator=(const BackingFd &) = delete;
 
