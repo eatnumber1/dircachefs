@@ -41,4 +41,13 @@ absl::Status Fsync(int fd) {
   return syscalls::fsync(fd);  // HIT
 }
 
+// A function of a named namespace nested in dcfs is a door function too.
+namespace other_layer {
+
+absl::Status Fdatasync(int fd) {
+  return syscalls::fdatasync(fd);  // HIT
+}
+
+}  // namespace other_layer
+
 }  // namespace dcfs

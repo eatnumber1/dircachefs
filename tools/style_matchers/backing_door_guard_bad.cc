@@ -32,4 +32,18 @@ absl::Status Fdatasync(int fd) {  // HIT
   return syscalls::fsync(fd);
 }
 
+// Linkage does not matter: a `static` function of a named namespace is a door.
+[[maybe_unused]] static absl::Status Syncfs(int fd) {  // HIT
+  return syscalls::fsync(fd);
+}
+
+// Nor does which named namespace: one nested in dcfs is a door's too.
+namespace other_layer {
+
+absl::Status Fsync(int fd) {  // HIT
+  return syscalls::fsync(fd);
+}
+
+}  // namespace other_layer
+
 }  // namespace dcfs

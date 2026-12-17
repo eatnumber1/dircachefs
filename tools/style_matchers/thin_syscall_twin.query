@@ -2,12 +2,13 @@
 # dcfs/backing_syscalls.h, never straight to the thin dcfs::syscalls function
 # of the same name, which passes no backing door. A call of a thin function
 # that has such a twin is reported anywhere in our C++ except in
-# dcfs/syscalls.{h,cc}, the thin layer, and inside a function of a named
-# namespace other than dcfs::syscalls defined in
-# dcfs/backing_syscalls.{h,cc}, the door layer, which
-# backing_door_guard.query holds to the door: a function of internal linkage,
-# a member function or a lambda outside such a function in that file, or a
-# function of any namespace elsewhere, has no door. The sites
+# dcfs/syscalls.{h,cc}, the thin layer, and inside a function whose
+# enclosing namespace is a named one other than dcfs::syscalls (`static` or
+# not, nested or not) defined in dcfs/backing_syscalls.{h,cc}, the door
+# layer, which backing_door_guard.query holds to the door: a function of an
+# anonymous namespace, a member function or a lambda outside such a
+# function in that file, or a function of any namespace elsewhere, has no
+# door. The sites
 # on dcfs's own descriptors (a pipe, a socket, a procfs file) are
 # tools/thin_syscall_twin_sites.txt, a list that only shrinks.
 # The list of names below is checked by //tools:style_checks_test against the

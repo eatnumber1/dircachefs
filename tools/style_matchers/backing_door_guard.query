@@ -1,14 +1,17 @@
 # docs/style.md 1.6b: every backing syscall passes the backing door
 # (dcfs/backing_door.h) before its syscall, so a poisoned door refuses them
-# all. The door-guarded functions are the functions of a named namespace
-# other than dcfs::syscalls, the thin layer (dcfs::backing today, flat dcfs
-# once it goes), defined in dcfs/backing_syscalls.{h,cc} (or this rule's
-# fixtures), CamelCase, each the
-# door and then the thin dcfs::syscalls call of the same name: the file says
-# which functions are doors, not the namespace's name. A function of internal
-# linkage (an anonymous namespace), a member function or a lambda there is no
-# door, and its thin calls are thin_syscall_twin's. A door function whose body
-# has no statement calling dcfs::BackingDoor is reported. The check
+# all. The door-guarded functions are the functions whose enclosing
+# namespace is a named one other than dcfs::syscalls, the thin layer
+# (dcfs::backing today, flat dcfs once it goes; a nested one such as
+# dcfs::other too), defined in dcfs/backing_syscalls.{h,cc} (or this rule's
+# fixtures), CamelCase, each the door and then the thin dcfs::syscalls call
+# of the same name: the file says which functions are doors, not the
+# namespace's name. Linkage does not matter: a `static` function of a named
+# namespace there is a door too (a helper written so is a false finding:
+# put helpers in an anonymous namespace). No door: a function of an
+# anonymous namespace, a member function, a lambda; their thin calls are
+# thin_syscall_twin's. A door function whose body has no statement calling
+# dcfs::BackingDoor is reported. The check
 # is that the guard is a statement of the body, not that it comes first; the
 # walk of BackingSyscallsTest.EveryWrapperRefusesOnceTheDoorIsPoisoned shows
 # each refuses before its syscall.

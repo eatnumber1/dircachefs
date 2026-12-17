@@ -35,6 +35,15 @@ absl::Status Syncfs(int fd) {
   return syscalls::fdatasync(plus_one(fd) - 1);
 }
 
+namespace other_layer {
+
+absl::Status FdatasyncNested(int fd) {
+  if (absl::Status door = BackingDoor(); !door.ok()) return door;
+  return syscalls::fdatasync(fd);
+}
+
+}  // namespace other_layer
+
 struct NotAWrapper {
   static int PlusOne(int x) { return x + 1; }
 };

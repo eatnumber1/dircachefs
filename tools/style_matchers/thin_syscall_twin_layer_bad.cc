@@ -26,6 +26,16 @@ absl::Status FsyncFlat(int fd) {
   return syscalls::fsync(fd);
 }
 
+// A door of a named namespace nested in dcfs: its thin call is exempt.
+namespace other_layer {
+
+absl::Status FsyncNested(int fd) {
+  if (absl::Status door = BackingDoor(); !door.ok()) return door;
+  return syscalls::fsync(fd);
+}
+
+}  // namespace other_layer
+
 struct Helper {
   static absl::Status Sync(int fd) {
     return syscalls::fsync(fd);  // HIT
