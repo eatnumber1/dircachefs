@@ -855,6 +855,47 @@ qemu_cc_test(
     )
 ]
 
+# A write of vda and one of vdb in flight together: with no rule vda's
+# completes first; with a rule that names them by disk, kind and ordinal vdb's
+# does (guest/time_travel_cross_disk_test.cc, row F1540).
+[
+    qemu_cc_test(
+        name = "time_travel_cross_disk_%s_test" % name,
+        size = "small",
+        srcs = ["guest/time_travel_cross_disk_test.cc"],
+        args = args,
+        disks = [
+            ("vda", "raw", "16M"),
+            ("vdb", "raw", "8M"),
+        ],
+        time_travel = "ext",
+        time_travel_schedule = rule,
+        uml = True,
+        deps = [
+            ":time_travel_disk",
+            "//dcfs:proc_file",
+            "//dcfs:status",
+            "//dcfs:syscalls",
+            "//dcfs/testonly:assert_ok_and_assign",
+            "//dcfs/testonly:syscalls_extra",
+            "@absl//absl/status",
+            "@absl//absl/status:status_macros",
+            "@absl//absl/status:status_matchers",
+            "@absl//absl/status:statusor",
+            "@absl//absl/strings",
+            "@googletest//:gtest",
+        ],
+    )
+    for name, rule, args in (
+        ("unruled", "", []),
+        (
+            "ruled",
+            "order disk 1 write 0 before disk 0 write 0",
+            ["--second-first"],
+        ),
+    )
+]
+
 # The workload of the determinism check (guest/time_travel_determinism_test.cc):
 # disk requests of each kind with a timer pending, each logged with the guest's
 # clock. Two boots must log the same bytes. vda is raw, so that guest/init
@@ -7977,12 +8018,28 @@ cc_library(
     srcs = ["request_schedule.cc"],
     hdrs = ["request_schedule.h"],
     deps = [
+        ":request_selector",
         "//dcfs:status",
         "@absl//absl/container:flat_hash_map",
         "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+# Which request a rule names: its number since boot, or its disk, kind and
+# ordinal (row F1540). Also for the later `cut at` rule.
+cc_library(
+    name = "request_selector",
+    testonly = 1,
+    srcs = ["request_selector.cc"],
+    hdrs = ["request_selector.h"],
+    deps = [
+        "@absl//absl/hash",
+        "@absl//absl/status",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
     ],
@@ -7996,6 +8053,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":request_schedule",
+        ":request_selector",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status",
         "@absl//absl/status:status_matchers",
@@ -8018,6 +8076,7 @@ cc_library(
     ],
     deps = [
         ":request_schedule",
+        ":request_selector",
         ":time_travel_controller",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -8172,6 +8231,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":combined_link",
+        ":request_schedule",
         ":link_test_wire",
         ":socket_io",
         ":time_travel_controller",

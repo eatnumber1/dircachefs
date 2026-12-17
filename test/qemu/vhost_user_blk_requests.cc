@@ -15,6 +15,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/strings/str_cat.h"
+#include "test/qemu/request_selector.h"
 #include "test/qemu/time_travel_controller.h"
 #include "test/qemu/vhost_user_blk.h"
 #include "test/qemu/vhost_user_blk_wire.h"
@@ -166,16 +167,20 @@ absl::Status VhostUserBlk::Kick() {
 
 absl::Status VhostUserBlk::Schedule(Request request) {
   std::uint64_t latency = 0;
+  RequestKind kind = RequestKind::kOther;
   if (!request.malformed) {
     switch (request.type) {
       case kBlkIn:
         latency = latencies_.read_ns;
+        kind = RequestKind::kRead;
         break;
       case kBlkOut:
         latency = latencies_.write_ns;
+        kind = RequestKind::kWrite;
         break;
       case kBlkFlush:
         latency = latencies_.flush_ns;
+        kind = RequestKind::kFlush;
         break;
       case kBlkGetId:
         latency = latencies_.get_id_ns;
@@ -187,13 +192,14 @@ absl::Status VhostUserBlk::Schedule(Request request) {
   ++requests_in_flight_;
   std::uint64_t due = controller_->now() + latency;
   if (schedule_ == nullptr) return ScheduleCompletion(std::move(request), due);
-  request.index = schedule_->Submit();
+  request.index = schedule_->Submit(disk_, kind);
   if (!schedule_->Blocked(request.index)) {
     return ScheduleCompletion(std::move(request), due);
   }
   // A request named after another waits off the calendar until that one
   // completes, then runs at its own due time or at once, whichever is later.
   std::uint64_t index = request.index;
+  RETURN_IF_ERROR(schedule_->CheckNoSelfWait(index));
   schedule_->Defer(index, [this, request = std::move(request), due] {
     return ScheduleCompletion(request, std::max(due, controller_->now()));
   });

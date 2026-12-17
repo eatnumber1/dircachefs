@@ -134,6 +134,10 @@ constexpr std::uint64_t kPatternStride = 7;
 constexpr std::uint64_t kEpoch = 1'700'000'000'000'000'000;
 constexpr std::uint64_t kKickTime = 1000;
 constexpr std::uint64_t kIdleUntil = 100'000;
+// Further sector-sized buffers of the data region, for tests with several
+// requests.
+constexpr std::uint64_t kDataSector4 = kData + (4 * kSector);
+constexpr std::uint64_t kDataSector6 = kData + (6 * kSector);
 constexpr VhostUserBlkLatencies kLatencies = {
     .read_ns = 1000, .write_ns = 2000, .flush_ns = 5000, .get_id_ns = 10};
 
@@ -482,6 +486,15 @@ class DeviceTest : public ::testing::Test {
     std::uint64_t at = kUsed + kRingEntriesAt + (kUsedEntryBytes * slot);
     return {driver_.Peek<std::uint32_t>(at),
             driver_.Peek<std::uint32_t>(at + kUsedLenAt)};
+  }
+  // The heads of the first `count` used entries, in used-ring order.
+  std::vector<std::uint32_t> UsedHeads(std::size_t count) {
+    std::vector<std::uint32_t> heads;
+    heads.reserve(count);
+    for (std::size_t slot = 0; slot < count; ++slot) {
+      heads.push_back(Used(slot).first);
+    }
+    return heads;
   }
   std::uint8_t Status(const Submitted &s) {
     return driver_.Peek<std::uint8_t>(s.status_addr);
@@ -1000,6 +1013,114 @@ TEST_F(DeviceTest, ARuleOfOtherRequestsKeepsTheLatencyOrder) {
   Idle();
   EXPECT_THAT(std::vector({Used(0).first, Used(1).first}),
               ElementsAre(read.head, write.head));
+}
+
+// A rule by kind: the write (2000 ns) is submitted first and the flush (5000
+// ns) after it, which completes later; `order disk 0 flush 0 before disk 0
+// write 0` has the flush complete first.
+TEST_F(DeviceTest, AFlushCompletesBeforeAnEarlierWriteByKind) {
+  ASSERT_OK_AND_ASSIGN(
+      RequestSchedule schedule,
+      RequestSchedule::Parse("order disk 0 flush 0 before disk 0 write 0"));
+  ASSERT_OK_AND_ASSIGN(
+      device_, VhostUserBlk::Create(&driver_, &driver_, &image_,
+                                    controller_.get(), kLatencies, &schedule));
+  Handshake();
+  Submitted write = Submit(kOut, 0, {Buf(kData)});
+  Submitted flush = Submit(kFlush, 0, {});
+  kick_at_start_ = [this] { ASSERT_THAT(Kick(), IsOk()); };
+  Idle();
+  EXPECT_THAT(std::vector({Used(0).first, Used(1).first}),
+              ElementsAre(flush.head, write.head));
+  EXPECT_THAT(schedule.Unfinished(), testing::IsEmpty());
+  ASSERT_EQ(driver_.calls.size(), 2);
+  EXPECT_EQ(driver_.calls[0].now, kKickTime + kLatencies.flush_ns);
+}
+
+// Two writes of one commit complete in reverse order; a read between them
+// does not shift the count, which a global number would.
+TEST_F(DeviceTest, TheSecondWriteCompletesBeforeTheFirstByKind) {
+  ASSERT_OK_AND_ASSIGN(
+      RequestSchedule schedule,
+      RequestSchedule::Parse("order disk 0 write 1 before disk 0 write 0"));
+  ASSERT_OK_AND_ASSIGN(
+      device_, VhostUserBlk::Create(&driver_, &driver_, &image_,
+                                    controller_.get(), kLatencies, &schedule));
+  Handshake();
+  Submitted first = Submit(kOut, 0, {Buf(kData)});
+  Submitted read = Submit(kIn, 0, {Buf(kData + (2 * kSector))});
+  Submitted second = Submit(kOut, 1, {Buf(kDataSector4)});
+  kick_at_start_ = [this] { ASSERT_THAT(Kick(), IsOk()); };
+  Idle();
+  std::vector<std::uint32_t> expected = {read.head, second.head, first.head};
+  EXPECT_EQ(UsedHeads(expected.size()), expected);
+}
+
+// GET_ID (a Debian rootfs's udev sends it), a request type the device does
+// not know and a malformed chain are not reads: they do not advance the
+// count `disk 0 read K` names.
+TEST_F(DeviceTest, RequestsOfNoKindDoNotCountAsReads) {
+  constexpr std::uint32_t kSmall = 16;
+  ASSERT_OK_AND_ASSIGN(
+      RequestSchedule schedule,
+      RequestSchedule::Parse("order disk 0 read 1 before disk 0 read 0"));
+  ASSERT_OK_AND_ASSIGN(
+      device_, VhostUserBlk::Create(&driver_, &driver_, &image_,
+                                    controller_.get(), kLatencies, &schedule));
+  Handshake();
+  // Descriptor 0 chains to itself: a malformed chain.
+  SetDesc(0, kHeaders, kBlkHeaderBytes, kNext, 0);
+  Publish(0);
+  ++next_desc_;
+  Submitted id = Submit(kGetId, 0, {Buf(kData, kIdBytes)});
+  Submitted unknown = Submit(kDiscard, 0, {Buf(kData, kSmall)});
+  Submitted first = Submit(kIn, 0, {Buf(kDataSector4)});
+  Submitted second = Submit(kIn, 1, {Buf(kDataSector6)});
+  kick_at_start_ = [this] { ASSERT_THAT(Kick(), IsOk()); };
+  Idle();
+  // The unsupported and malformed requests are answered at the kick, GET_ID
+  // after its 10 ns, then the second read before the first by the rule.
+  std::vector<std::uint32_t> expected = {0, unknown.head, id.head, second.head,
+                                         first.head};
+  EXPECT_EQ(UsedHeads(expected.size()), expected);
+}
+
+// A request that a rule makes wait for itself would hang the guest: the
+// kick fails and says which.
+TEST_F(DeviceTest, ARequestThatWaitsForItselfFailsTheKick) {
+  ASSERT_OK_AND_ASSIGN(RequestSchedule schedule,
+                       RequestSchedule::Parse("order 0 before disk 0 read 0"));
+  ASSERT_OK_AND_ASSIGN(
+      device_, VhostUserBlk::Create(&driver_, &driver_, &image_,
+                                    controller_.get(), kLatencies, &schedule));
+  Handshake();
+  Submit(kIn, 0, {Buf(kData)});
+  EXPECT_THAT(Kick(), StatusIs(absl::StatusCode::kFailedPrecondition,
+                               testing::HasSubstr("waits for itself")));
+}
+
+// A rule names a disk: this device is disk 1, so a rule of disk 0 holds
+// nothing, and the rule of disk 1 does.
+TEST_F(DeviceTest, ARuleByKindAppliesOnlyToItsOwnDisk) {
+  ASSERT_OK_AND_ASSIGN(
+      RequestSchedule schedule,
+      RequestSchedule::Parse("order disk 0 write 1 before disk 0 write 0;"
+                             "order disk 1 read 1 before disk 1 read 0"));
+  constexpr std::size_t kSecondDisk = 1;
+  ASSERT_OK_AND_ASSIGN(
+      device_,
+      VhostUserBlk::Create(&driver_, &driver_, &image_, controller_.get(),
+                           kLatencies, &schedule, kSecondDisk));
+  Handshake();
+  Submitted write = Submit(kOut, 0, {Buf(kData)});
+  Submitted other_write = Submit(kOut, 1, {Buf(kData + (2 * kSector))});
+  Submitted read = Submit(kIn, 0, {Buf(kDataSector4)});
+  Submitted other_read = Submit(kIn, 1, {Buf(kDataSector6)});
+  kick_at_start_ = [this] { ASSERT_THAT(Kick(), IsOk()); };
+  Idle();
+  std::vector<std::uint32_t> expected = {other_read.head, read.head, write.head,
+                                         other_write.head};
+  EXPECT_EQ(UsedHeads(expected.size()), expected);
 }
 
 // A rule whose first request never comes cannot hold: the held request stays

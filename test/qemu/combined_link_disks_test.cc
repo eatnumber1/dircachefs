@@ -34,6 +34,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/combined_link.h"
 #include "test/qemu/link_test_wire.h"
+#include "test/qemu/request_schedule.h"
 #include "test/qemu/socket_io.h"
 #include "test/qemu/time_travel_controller.h"
 #include "test/qemu/time_travel_message.h"
@@ -170,7 +171,7 @@ class CombinedLinkDisksTest : public ::testing::Test {
           disks_[i].device,
           VhostUserBlk::Create(disks_[i].link.get(), &disks_[i].memory,
                                disks_[i].store.get(), controller_.get(),
-                               kLatencies[i]));
+                               kLatencies[i], schedule_, i));
       ASSERT_THAT(link_->SetDevice(i, disks_[i].device.get()), IsOk());
     }
   }
@@ -321,6 +322,9 @@ class CombinedLinkDisksTest : public ::testing::Test {
                                  kVhostUserVersion | kNeedReply, State(0, 0)));
   }
 
+  // Shared by the devices; null: no rules. Set by a test fixture that has
+  // rules, before SetUp.
+  RequestSchedule *schedule_ = nullptr;
   std::array<Disk, kDisks> disks_;
   CombinedLink *link_ = nullptr;
   std::unique_ptr<TimeTravelController> controller_;
@@ -478,6 +482,48 @@ TEST_F(CombinedLinkDisksTest, CompletionsOfBothDisksComeInTimeOrder) {
     EXPECT_EQ(after[kStatusAt], std::byte{0});
     EXPECT_EQ(after[kUsedAt + kRingIdxOffset], std::byte{1});
   }
+  time_travel_peer_ = FileDescriptor();
+  runner_.join();
+  EXPECT_THAT(run_status_, StatusIs(absl::StatusCode::kOutOfRange));
+}
+
+// A rule across disks: the slow disk 0's flush completes before the fast
+// disk 1's, which would be done at kFastDone, so that its completion comes
+// at kSlowDone, after disk 0's.
+class CombinedLinkDisksScheduleTest : public CombinedLinkDisksTest {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(
+        schedule_value_,
+        RequestSchedule::Parse("order disk 0 flush 0 before disk 1 flush 0",
+                               kDisks));
+    schedule_ = &schedule_value_;
+    CombinedLinkDisksTest::SetUp();
+  }
+
+  RequestSchedule schedule_value_ = RequestSchedule::Parse("").value();
+};
+
+TEST_F(CombinedLinkDisksScheduleTest, ARuleOrdersCompletionsAcrossDisks) {
+  ASSERT_NO_FATAL_FAILURE(KickBothAndSleep());
+
+  ASSERT_NO_FATAL_FAILURE(ExpectCall(0));
+  EXPECT_FALSE(Readable(disks_[1].backend_peer));
+  ASSERT_THAT(SendGuest({.op = TimeTravelOp::kGet, .seq = 5, .time = 0}),
+              IsOk());
+  ASSERT_NO_FATAL_FAILURE(ExpectAck(5, kSlowDone));
+  ASSERT_THAT(WriteAll(disks_[0].backend_peer, ReplyToTheCall()), IsOk());
+
+  ASSERT_NO_FATAL_FAILURE(ExpectCall(1));
+  ASSERT_THAT(SendGuest({.op = TimeTravelOp::kGet, .seq = 6, .time = 0}),
+              IsOk());
+  ASSERT_NO_FATAL_FAILURE(ExpectAck(6, kSlowDone));
+  ASSERT_THAT(WriteAll(disks_[1].backend_peer, ReplyToTheCall()), IsOk());
+
+  ASSERT_OK_AND_ASSIGN(TimeTravelMessage run, ReadHost());
+  EXPECT_EQ(run.op, TimeTravelOp::kRun);
+  EXPECT_EQ(run.time, kRequestedTime);
+  EXPECT_THAT(schedule_value_.Unfinished(), testing::IsEmpty());
   time_travel_peer_ = FileDescriptor();
   runner_.join();
   EXPECT_THAT(run_status_, StatusIs(absl::StatusCode::kOutOfRange));

@@ -110,11 +110,12 @@ class VhostUserBlk {
   // InvalidArgument for a null argument other than `schedule`. A non-null
   // `schedule` (shared by the run's devices, and outliving them) decides the
   // completion order of the requests it has rules for; null: every request
-  // completes at its latency.
+  // completes at its latency. `disk` is this device's number among the
+  // run's disks, which a rule's `disk D` names.
   static absl::StatusOr<std::unique_ptr<VhostUserBlk>> Create(
       VhostUserLink *link, GuestMemory *memory, BlockStore *store,
       TimeTravelController *controller, VhostUserBlkLatencies latencies,
-      RequestSchedule *schedule = nullptr);
+      RequestSchedule *schedule = nullptr, std::size_t disk = 0);
 
   // One message of the guest on the main socket. An error status is a
   // protocol violation (or a failed send); the link then drops the
@@ -172,7 +173,8 @@ class VhostUserBlk {
 
   VhostUserBlk(VhostUserLink *link, GuestMemory *memory, BlockStore *store,
                TimeTravelController *controller,
-               VhostUserBlkLatencies latencies, RequestSchedule *schedule);
+               VhostUserBlkLatencies latencies, RequestSchedule *schedule,
+               std::size_t disk);
 
   // Negotiation and ring setup: vhost_user_blk.cc.
   absl::Status SetFeatures(const VhostUserMessage &message);
@@ -221,6 +223,7 @@ class VhostUserBlk {
   TimeTravelController *controller_;
   VhostUserBlkLatencies latencies_;
   RequestSchedule *schedule_;
+  std::size_t disk_;
 
   bool backend_request_channel_ = false;
   std::vector<Region> regions_;

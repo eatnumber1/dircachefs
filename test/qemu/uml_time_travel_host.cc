@@ -128,8 +128,9 @@ absl::Status RunUmlTimeTravelHost(const UmlTimeTravelHostOptions &options,
   if (options.disks.empty()) return absl::InvalidArgumentError("no disk");
   // One schedule for every disk: a rule may name requests of two of them. It
   // outlives the devices, whose held requests call back into it.
-  ASSIGN_OR_RETURN(RequestSchedule schedule,
-                   RequestSchedule::Parse(options.schedule));
+  ASSIGN_OR_RETURN(
+      RequestSchedule schedule,
+      RequestSchedule::Parse(options.schedule, options.disks.size()));
   std::vector<HostDisk> disks(options.disks.size());
   for (std::size_t i = 0; i < disks.size(); ++i) {
     ASSIGN_OR_RETURN(FileDescriptor image,
@@ -171,7 +172,7 @@ absl::Status RunUmlTimeTravelHost(const UmlTimeTravelHostOptions &options,
         std::unique_ptr<VhostUserBlk> device,
         VhostUserBlk::Create(disks[i].link.get(), &disks[i].memory,
                              disks[i].store.get(), controller.get(),
-                             options.latencies, &schedule));
+                             options.latencies, &schedule, i));
     RETURN_IF_ERROR(link_view->SetDevice(i, device.get()));
     devices.push_back(std::move(device));
   }
