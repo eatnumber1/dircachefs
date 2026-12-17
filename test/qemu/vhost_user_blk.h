@@ -17,6 +17,8 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -24,9 +26,17 @@
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "test/qemu/request_schedule.h"
+#include "test/qemu/request_selector.h"
 #include "test/qemu/time_travel_controller.h"
 
 namespace dcfs {
+
+// Takes one line of the request log: its `event`, TT-REQ (completed),
+// TT-HELD (held by an `order` rule), TT-CUT (cut the power) or TT-INFLIGHT
+// (open at the cut), and the `fields` after it, which the sink puts the
+// boot's number between (test/qemu/README.md, "The request log").
+using RequestLogSink =
+    absl::AnyInvocable<void(std::string_view event, std::string_view fields)>;
 
 // One vhost-user message in either direction: struct vhost_user_header's
 // request and flags, the payload after it (the header's size is the
@@ -127,11 +137,14 @@ class VhostUserBlk {
   // `schedule` (shared by the run's devices, and outliving them) decides the
   // completion order of the requests it has rules for; null: every request
   // completes at its latency. `disk` is this device's number among the
-  // run's disks, which a rule's `disk D` names.
+  // run's disks, which a rule's `disk D` names. A non-null `request_log`
+  // (outliving the device) gets the lines above; it needs a schedule, which
+  // numbers the requests, and is ignored without one.
   static absl::StatusOr<std::unique_ptr<VhostUserBlk>> Create(
       VhostUserLink *link, GuestMemory *memory, BlockStore *store,
       TimeTravelController *controller, VhostUserBlkLatencies latencies,
-      RequestSchedule *schedule = nullptr, std::size_t disk = 0);
+      RequestSchedule *schedule = nullptr, std::size_t disk = 0,
+      RequestLogSink *request_log = nullptr);
 
   // One message of the guest on the main socket. An error status is a
   // protocol violation (or a failed send); the link then drops the
@@ -163,6 +176,8 @@ class VhostUserBlk {
   // as virtio_blk sets no BLK_FEAT_STABLE_WRITES and so
   // mm/page-writeback.c:folio_wait_stable does not wait (Linux v7.3-rc7).
   // A write the device cannot read is left out: it would write nothing.
+  // First, one TT-INFLIGHT line to the request log for each request
+  // submitted and not completed, in submission order.
   absl::Status TakeWritesInFlight();
 
   // What the schedule's power cut does (RequestSchedule::CutsAt), run when
@@ -207,12 +222,29 @@ class VhostUserBlk {
     std::uint64_t index = 0;
     // A FLUSH's BlockStore::FlushPoint, taken at the kick.
     std::uint64_t flush_point = 0;
+    // What the request log says of it, set at the kick when there is a log.
+    RequestKind kind = RequestKind::kOther;
+    std::uint64_t ordinal = 0;
+    std::uint64_t submit_ns = 0;
+  };
+  // A request the log has seen submitted and not completed.
+  struct LoggedRequest {
+    Request request;
+    bool held = false;
   };
 
   VhostUserBlk(VhostUserLink *link, GuestMemory *memory, BlockStore *store,
                TimeTravelController *controller,
                VhostUserBlkLatencies latencies, RequestSchedule *schedule,
-               std::size_t disk);
+               std::size_t disk, RequestLogSink *request_log);
+
+  // The log line "EVENT <Describe>EXTRA"; nothing with no log.
+  void Log(std::string_view event, const Request &request,
+           std::string_view extra = "") const;
+  // Notes that `request` is submitted and open, held by a rule or not.
+  void Track(const Request &request, bool held);
+  // "index=N disk=D kind=KIND k=K sector=S bytes=B submit_ns=T1".
+  std::string Describe(const Request &request) const;
 
   // Negotiation and ring setup: vhost_user_blk.cc.
   absl::Status SetFeatures(const VhostUserMessage &message);
@@ -271,6 +303,10 @@ class VhostUserBlk {
     return schedule_ != nullptr && schedule_->cut_reached();
   }
   std::size_t disk_;
+  // Null: no log (also with no schedule, or an empty sink).
+  RequestLogSink *request_log_;
+  // The requests the log has seen and that have not completed, by number.
+  std::map<std::uint64_t, LoggedRequest> logged_;
 
   bool backend_request_channel_ = false;
   std::vector<Region> regions_;

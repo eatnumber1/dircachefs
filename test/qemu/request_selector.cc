@@ -21,6 +21,8 @@ constexpr std::size_t kDiskAt = 1;
 constexpr std::size_t kKindAt = 2;
 constexpr std::size_t kOrdinalAt = 3;
 
+}  // namespace
+
 std::string_view KindName(RequestKind kind) {
   switch (kind) {
     case RequestKind::kRead:
@@ -34,8 +36,6 @@ std::string_view KindName(RequestKind kind) {
   }
   return "other";
 }
-
-}  // namespace
 
 std::string RequestSelector::ToString() const {
   if (!by_kind) return absl::StrCat("request ", number);

@@ -75,6 +75,18 @@ absl::StatusOr<FileDescriptor> AcceptGuest(const FileDescriptor &listener,
 // Writes `lines` to `report`, each after the program's name. Standard error
 // is a file or a pipe, not a socket (WriteAll is for those). A report that
 // cannot be written is lost: it is a hang guard's, and decides nothing.
+void WriteText(const FileDescriptor &fd, std::string_view rest) {
+  while (!rest.empty()) {
+    absl::StatusOr<std::size_t> written =
+        BackingWrite(fd, rest.data(), rest.size());
+    if (!written.ok()) {
+      written.status().IgnoreError();
+      return;
+    }
+    rest.remove_prefix(*written);
+  }
+}
+
 void WriteReport(const FileDescriptor *report,
                  const std::vector<std::string> &lines) {
   if (report == nullptr) return;
@@ -82,16 +94,17 @@ void WriteReport(const FileDescriptor *report,
   for (const std::string &line : lines) {
     absl::StrAppend(&text, "uml_time_travel_host: ", line, "\n");
   }
-  std::string_view rest = text;
-  while (!rest.empty()) {
-    absl::StatusOr<std::size_t> written =
-        BackingWrite(*report, rest.data(), rest.size());
-    if (!written.ok()) {
-      written.status().IgnoreError();
-      return;
-    }
-    rest.remove_prefix(*written);
-  }
+  WriteText(*report, text);
+}
+
+// A sink that writes each line to `fd` as it is made (a host that is killed
+// has said what it had seen), `boot` after the event, or an empty one (no
+// log) for null. Like the report, a log that cannot be written is lost.
+RequestLogSink LineWriter(const FileDescriptor *fd, std::uint64_t boot) {
+  if (fd == nullptr) return nullptr;
+  return [fd, boot](std::string_view event, std::string_view fields) {
+    WriteText(*fd, absl::StrCat(event, " boot=", boot, " ", fields, "\n"));
+  };
 }
 
 // The report of a host told to stop (UmlTimeTravelHostOptions::report).
@@ -169,6 +182,11 @@ absl::StatusOr<UmlTimeTravelHostEnd> EndWithoutCut(
 
 }  // namespace
 
+const FileDescriptor *UmlRequestLogFor(bool requested,
+                                       const FileDescriptor &report) {
+  return requested ? &report : nullptr;
+}
+
 absl::StatusOr<std::vector<UmlTimeTravelHostDisk>> PairUmlTimeTravelHostDisks(
     const std::vector<std::string> &sockets,
     const std::vector<std::string> &images) {
@@ -244,6 +262,8 @@ absl::StatusOr<UmlTimeTravelHostEnd> RunUmlTimeTravelHost(
   ASSIGN_OR_RETURN(
       std::unique_ptr<TimeTravelController> controller,
       TimeTravelController::Create(std::move(link), options.epoch_ns));
+  RequestLogSink request_log =
+      LineWriter(options.request_log, options.request_log_boot);
   // After the controller, which the devices' completions are queued on.
   std::vector<std::unique_ptr<VhostUserBlk>> devices;
   for (std::size_t i = 0; i < disks.size(); ++i) {
@@ -251,7 +271,7 @@ absl::StatusOr<UmlTimeTravelHostEnd> RunUmlTimeTravelHost(
         std::unique_ptr<VhostUserBlk> device,
         VhostUserBlk::Create(disks[i].link.get(), &disks[i].memory,
                              disks[i].store.get(), controller.get(),
-                             options.latencies, &schedule, i));
+                             options.latencies, &schedule, i, &request_log));
     RETURN_IF_ERROR(link_view->SetDevice(i, device.get()));
     devices.push_back(std::move(device));
   }

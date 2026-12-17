@@ -9,6 +9,8 @@
 #include <cstring>
 #include <optional>
 #include <span>
+#include <string>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -197,15 +199,20 @@ absl::Status VhostUserBlk::Schedule(Request request) {
   std::uint64_t due = controller_->now() + latency;
   if (schedule_ == nullptr) return ScheduleCompletion(std::move(request), due);
   request.index = schedule_->Submit(disk_, kind);
+  request.kind = kind;
+  request.ordinal = schedule_->LastOrdinal(disk_, kind);
+  request.submit_ns = controller_->now();
   // The power fails as the request is submitted, so it never reaches the
   // disk (SetPowerCut). In cachefs_wal.tla's terms the crash is a step
   // between two others; nothing of this request has happened.
   if (schedule_->CutsAt(request.index)) {
+    Log("TT-CUT", request);
     return power_cut_ == nullptr ? absl::OkStatus() : power_cut_();
   }
   if (kind == RequestKind::kWrite) {
     writes_in_flight_.emplace(request.index, request);
   }
+  Track(request, false);
   if (!schedule_->Blocked(request.index)) {
     return ScheduleCompletion(std::move(request), due);
   }
@@ -213,10 +220,34 @@ absl::Status VhostUserBlk::Schedule(Request request) {
   // completes, then runs at its own due time or at once, whichever is later.
   std::uint64_t index = request.index;
   RETURN_IF_ERROR(schedule_->CheckNoSelfWait(index));
+  Track(request, true);
+  Log("TT-HELD", request);
   schedule_->Defer(index, [this, request = std::move(request), due] {
+    Track(request, false);
     return ScheduleCompletion(request, std::max(due, controller_->now()));
   });
   return absl::OkStatus();
+}
+
+void VhostUserBlk::Log(std::string_view event, const Request &request,
+                       std::string_view extra) const {
+  if (request_log_ == nullptr) return;
+  (*request_log_)(event, absl::StrCat(Describe(request), extra));
+}
+
+void VhostUserBlk::Track(const Request &request, bool held) {
+  if (request_log_ == nullptr) return;
+  logged_.insert_or_assign(request.index,
+                           LoggedRequest{.request = request, .held = held});
+}
+
+std::string VhostUserBlk::Describe(const Request &request) const {
+  std::uint64_t bytes = 0;
+  for (const Segment &segment : request.data) bytes += segment.len;
+  return absl::StrCat("index=", request.index, " disk=", disk_,
+                      " kind=", KindName(request.kind), " k=", request.ordinal,
+                      " sector=", request.sector, " bytes=", bytes,
+                      " submit_ns=", request.submit_ns);
 }
 
 absl::Status VhostUserBlk::ScheduleCompletion(Request request,
@@ -246,6 +277,10 @@ std::optional<std::vector<std::span<std::byte>>> VhostUserBlk::Buffers(
 }
 
 absl::Status VhostUserBlk::TakeWritesInFlight() {
+  for (const auto &[index, logged] : logged_) {
+    Log("TT-INFLIGHT", logged.request,
+        absl::StrCat(" held=", logged.held ? 1 : 0));
+  }
   for (const auto &[index, request] : writes_in_flight_) {
     std::optional<std::vector<std::span<std::byte>>> buffers = Buffers(request);
     // A write the device cannot read would complete with IOERR, writing
@@ -318,6 +353,8 @@ std::uint8_t VhostUserBlk::Execute(const Request &request,
 absl::Status VhostUserBlk::Complete(const Request &request) {
   --requests_in_flight_;
   writes_in_flight_.erase(request.index);
+  logged_.erase(request.index);
+  Log("TT-REQ", request, absl::StrCat(" complete_ns=", controller_->now()));
   // Requests that waited for this one are queued behind it, at this time.
   if (schedule_ != nullptr) RETURN_IF_ERROR(schedule_->Complete(request.index));
   std::uint32_t written = 0;

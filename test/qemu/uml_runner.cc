@@ -49,7 +49,6 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
-#include "absl/strings/str_join.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
 #include "dcfs/subprocess.h"
@@ -135,6 +134,9 @@ struct Options {
   // --schedule: the `order N before M` rules of the host's disk request
   // completions (RequestSchedule::Parse); empty for none.
   std::string schedule;
+  // --time-travel-request-log 1: the host prints a TT-REQ line per request;
+  // empty for none.
+  std::string time_travel_request_log;
   // How many times the guest is booted (--boots): the TT-LOG lines of every
   // boot must be the same bytes.
   std::string boots = "1";
@@ -209,6 +211,7 @@ std::string *OptionValue(Options *options, const std::string &argument) {
       {"--append", &options->append},
       {"--time-travel-host", &options->time_travel_host},
       {"--schedule", &options->schedule},
+      {"--time-travel-request-log", &options->time_travel_request_log},
       {"--boots", &options->boots},
       {"--seed", &options->seed},
       {"--scripts", &options->scripts},
@@ -231,6 +234,9 @@ bool CheckTimeTravelOptions(Options *options) {
   }
   std::string refusal = dcfs::UmlScheduleOptionsRefusal(
       options->time_travel_ext, options->schedule);
+  if (!refusal.empty()) return Fail(refusal);
+  refusal = dcfs::UmlRequestLogOptionRefusal(options->time_travel_ext,
+                                             options->time_travel_request_log);
   if (!refusal.empty()) return Fail(refusal);
   refusal = dcfs::UmlSeedOptionsRefusal(options->time_travel_ext, options->seed,
                                         options->unseeded, options->boot_count);
@@ -391,11 +397,11 @@ struct TimeTravelHost {
 // whose images are vda.img, vdb.img, ..., and waits for its line "READY": the
 // sockets listen from then on, so the guest, started next, is never refused.
 // Nullopt, having said why, when it ended first. `schedule` is the boot's
-// (--schedule, or none for the boot after a cut).
+// (--schedule, or none for the boot after a cut); `boot` its number from 1.
 std::optional<TimeTravelHost> StartHost(const Options &options,
                                         const Environment &environment,
                                         const std::string &directory,
-                                        const std::string &schedule) {
+                                        const std::string &schedule, int boot) {
   std::vector<std::string> images;
   images.reserve(ExtDiskCount(options));
   for (std::size_t index = 0; index < ExtDiskCount(options); ++index) {
@@ -413,16 +419,16 @@ std::optional<TimeTravelHost> StartHost(const Options &options,
     }
     program = absl::StrCat(*here, "/", program);
   }
-  std::vector<std::string> argv = {
-      program, absl::StrCat("--tt=", kTimeTravelSocket),
-      absl::StrCat("--vu=", absl::StrJoin(VhostUserSockets(options), ",")),
-      absl::StrCat("--image=", absl::StrJoin(images, ",")),
-      // absl flags are named with underscores.
-      absl::StrCat("--latency_read_ns=", dcfs::kUmlExtDiskLatencies.read_ns),
-      absl::StrCat("--latency_write_ns=", dcfs::kUmlExtDiskLatencies.write_ns),
-      absl::StrCat("--latency_flush_ns=", dcfs::kUmlExtDiskLatencies.flush_ns),
-      absl::StrCat("--epoch=", kEpochNs)};
-  if (!schedule.empty()) argv.push_back(absl::StrCat("--schedule=", schedule));
+  // Every boot logs, the one after a cut too (its numbers start again at 0).
+  std::vector<std::string> argv = dcfs::UmlTimeTravelHostArguments(
+      {.program = program,
+       .time_travel_socket = kTimeTravelSocket,
+       .vhost_user_sockets = VhostUserSockets(options),
+       .images = images,
+       .epoch_ns = kEpochNs,
+       .schedule = schedule,
+       .request_log = !options.time_travel_request_log.empty(),
+       .boot = boot});
   // One socket is the host's standard input and output. Both ends are
   // close-on-exec, so that the kernel started later holds neither: the host
   // sees the end of its input when this runner closes its end.
@@ -705,7 +711,8 @@ void PrintGuestWall(const absl::StatusOr<timespec> &start,
 
 // One boot of the guest in `directory` (made here; `work` holds the formatted
 // images): its disks and initramfs,
-// then, for time-travel=ext, the host, then the kernel. Nullopt, having said
+// then, for time-travel=ext, the host, then the kernel. `boot` is its number
+// from 1. Nullopt, having said
 // why, when it could not be set up; otherwise the failure reason of the
 // boot, "" for a pass, the guest's TT-LOG lines in `time_log`, and in `cut`
 // whether the host cut the power as scheduled. `cut_images`: the directory
@@ -714,7 +721,7 @@ void PrintGuestWall(const absl::StatusOr<timespec> &start,
 std::optional<std::string> RunBoot(const Options &options,
                                    const Environment &environment, bool noisy,
                                    const std::string &work,
-                                   const std::string &directory,
+                                   const std::string &directory, int boot,
                                    const std::string *cut_images,
                                    std::vector<std::string> *time_log,
                                    bool *cut) {
@@ -744,7 +751,7 @@ std::optional<std::string> RunBoot(const Options &options,
   std::optional<TimeTravelHost> host;
   if (options.time_travel_ext) {
     host = StartHost(options, environment, directory,
-                     cut_images != nullptr ? "" : options.schedule);
+                     cut_images != nullptr ? "" : options.schedule, boot);
     if (!host.has_value()) return std::nullopt;
   }
   absl::StatusOr<timespec> start =
@@ -803,7 +810,7 @@ int RunBoots(const Options &options, const Environment &environment, bool noisy,
     time_logs.emplace_back();
     bool cut = false;
     std::optional<std::string> reason =
-        RunBoot(options, environment, noisy, work, directory,
+        RunBoot(options, environment, noisy, work, directory, boot,
                 cuts.empty() || !cuts.back() ? nullptr : &cut_directory,
                 &time_logs.back(), &cut);
     if (!reason.has_value()) return 2;

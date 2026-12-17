@@ -444,12 +444,32 @@ def time_travel_schedule_refusal(
             ) % (macro, name)
     return None
 
+def time_travel_request_log_refusal(name, time_travel, request_log, macro = "qemu_cc_test"):
+    """Why macro(name, time_travel_request_log = request_log) refuses this call, or None.
+
+    The log is the time-travel host's (uml_time_travel_host, TT-REQ lines):
+    only a time_travel = "ext" guest has that host.
+    """
+    if type(request_log) != "bool":
+        return "%s(%s): time_travel_request_log = %r is not a bool" % (
+            macro,
+            name,
+            request_log,
+        )
+    if request_log and time_travel != "ext":
+        return (
+            "%s(%s): time_travel_request_log needs time_travel = \"ext\" " +
+            "(only its host serves the disk)"
+        ) % (macro, name)
+    return None
+
 def uml_time_travel_args(
         time_travel,
         boots = 1,
         host = None,
         seed = UML_DEFAULT_SEED,
-        schedule = ""):
+        schedule = "",
+        request_log = False):
     """The uml_runner arguments a time-travel guest gets.
 
     Args:
@@ -461,6 +481,8 @@ def uml_time_travel_args(
             run whose boots agree.
         schedule: the completion order of the disk requests, for "ext"
             (time_travel_schedule_refusal); "" for none.
+        request_log: whether the host prints a TT-REQ line per request
+            (time_travel_request_log_refusal).
     """
     if time_travel == "ext":
         return ["--time-travel=ext", "--time-travel-host", host] + (
@@ -468,7 +490,7 @@ def uml_time_travel_args(
         ) + (["--seed", seed] if seed else ["--unseeded"]) + (
             # Bazel splits `args` at spaces unless quoted.
             ["--schedule", "'" + schedule + "'"] if schedule else []
-        )
+        ) + (["--time-travel-request-log", "1"] if request_log else [])
     return ["--time-travel"] if time_travel else []
 
 def uml_sanitizers_refusal(name, uml, uml_sanitizers):

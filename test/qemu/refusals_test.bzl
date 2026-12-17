@@ -27,6 +27,7 @@ load(
     "scripts_cpio_refusal",
     "shard_refusal",
     "time_travel_refusal",
+    "time_travel_request_log_refusal",
     "time_travel_schedule_refusal",
     "uml_boots_refusal",
     "uml_seed_refusal",
@@ -714,6 +715,35 @@ def _qemu_test_targets_impl(ctx):
         env,
         None,
         time_travel_schedule_refusal("c", "ext", "order 1 before 0 # no cut"),
+    )
+
+    # time_travel_request_log: the host's TT-REQ lines, for "ext" only.
+    asserts.equals(
+        env,
+        [
+            "--time-travel=ext",
+            "--time-travel-host",
+            "H",
+            "--seed",
+            "dcf5",
+            "--time-travel-request-log",
+            "1",
+        ],
+        uml_time_travel_args("ext", 1, "H", "dcf5", "", True),
+    )
+    asserts.equals(env, None, time_travel_request_log_refusal("c", "ext", True))
+    asserts.equals(env, None, time_travel_request_log_refusal("c", False, False))
+    for time_travel in [False, True]:
+        asserts.equals(
+            env,
+            "qemu_cc_test(c): time_travel_request_log needs time_travel = " +
+            "\"ext\" (only its host serves the disk)",
+            time_travel_request_log_refusal("c", time_travel, True),
+        )
+    asserts.equals(
+        env,
+        "qemu_test(c): time_travel_request_log = 1 is not a bool",
+        time_travel_request_log_refusal("c", "ext", 1, "qemu_test"),
     )
     return unittest.end(env)
 

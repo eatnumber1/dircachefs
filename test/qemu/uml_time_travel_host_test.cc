@@ -49,6 +49,10 @@ constexpr std::size_t kMessageBytes = 16;
 constexpr std::size_t kStartAckFds = 2;
 constexpr std::uint64_t kEpoch = 1'700'000'000'000'000'000;
 constexpr std::size_t kImageBytes = 4096;
+// Latencies of the request log's tests: a write that completes before the
+// guest's sleep ends, and a flush that is due after it.
+constexpr std::uint64_t kLoggedWriteNs = 500;
+constexpr std::uint64_t kLoggedFlushNs = 2000;
 
 class UmlTimeTravelHostTest : public ::testing::Test {
  protected:
@@ -583,7 +587,9 @@ class UmlTimeTravelHostCutTest : public UmlTimeTravelHostTest {
 
   // The guest's write (request 0) completes, and the device calls it; with
   // `answer_call` the guest answers the call and is run again.
-  void CompleteAWrite(bool answer_call) {
+  // `heads` are the requests the first kick submits (the first completes).
+  void CompleteAWrite(bool answer_call,
+                      const std::vector<std::uint16_t> &heads = {kWriteHead}) {
     constexpr std::uint64_t kSleepUntil = 1000;
     ASSERT_OK_AND_ASSIGN(time_travel_,
                          ConnectUnix(options_.time_travel_socket));
@@ -594,7 +600,7 @@ class UmlTimeTravelHostCutTest : public UmlTimeTravelHostTest {
     ASSERT_THAT(guest_.Connect(options_.disks[0].vhost_user_socket), IsOk());
     ASSERT_THAT(guest_.SetUpRing(kGuest + kUsedAt), IsOk());
     ASSERT_THAT(guest_.Enable(), IsOk());
-    ASSERT_THAT(guest_.Publish({kWriteHead}), IsOk());
+    ASSERT_THAT(guest_.Publish(heads), IsOk());
     ASSERT_THAT(guest_.Kick(), IsOk());
     ASSERT_NO_FATAL_FAILURE(Say(TimeTravelOp::kRequest, 2, kSleepUntil));
     ASSERT_THAT(ReadHost(), IsOk());
@@ -885,6 +891,162 @@ TEST_F(UmlTimeTravelHostTest,
   ASSERT_THAT(guest.Kick(), IsOk());
   time_travel = FileDescriptor();
   EXPECT_THAT(done_.get(), StatusIs(absl::StatusCode::kDataLoss));
+}
+
+// --- The request log ---------------------------------------------------
+
+// The log a run wrote, whole.
+std::string TakeLog(std::pair<FileDescriptor, FileDescriptor> &log) {
+  log.second = FileDescriptor();
+  absl::StatusOr<std::string> text = ReadAllFromBacking(log.first);
+  EXPECT_THAT(text, IsOk());
+  return text.ok() ? *text : "";
+}
+
+// A write that completes after its latency, then a flush that the cut takes:
+// the write's line has its ordinal among the disk's writes, the sectors it
+// covers and its two times, and the cut's line names the request that cut the
+// power. Every line carries the boot.
+TEST_F(UmlTimeTravelHostCutTest, TheLogHasALinePerCompletionAndOneForTheCut) {
+  options_.schedule = "cut at 1 keep {}";
+  options_.latencies.write_ns = kLoggedWriteNs;
+  ASSERT_OK_AND_ASSIGN(auto log, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  options_.request_log = &log.second;
+  Start();
+  ASSERT_NO_FATAL_FAILURE(WriteThenSubmitAFlush());
+  ExitGuest();
+  EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
+  EXPECT_EQ(TakeLog(log),
+            "TT-REQ boot=1 index=0 disk=0 kind=write k=0 sector=1 "
+            "bytes=1024 submit_ns=0 complete_ns=500\n"
+            "TT-CUT boot=1 index=1 disk=0 kind=flush k=0 sector=0 bytes=0 "
+            "submit_ns=1000\n");
+}
+
+// The second write and the first flush of a disk are k=1 and k=0, whatever
+// their numbers among all the requests: the second write is still in flight
+// at the cut that the flush is.
+TEST_F(UmlTimeTravelHostCutTest, TheLogCountsEachKindOnEachDiskFromZero) {
+  options_.schedule = "cut at 2 keep {}";
+  ASSERT_OK_AND_ASSIGN(auto log, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  options_.request_log = &log.second;
+  Start();
+  ASSERT_NO_FATAL_FAILURE(CompleteAWrite(/*answer_call=*/true));
+  ASSERT_THAT(guest_.Publish({kWriteHead, kWriteHead, 0}), IsOk());
+  ASSERT_THAT(guest_.Kick(), IsOk());
+  ExitGuest();
+  EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
+  EXPECT_EQ(TakeLog(log),
+            "TT-REQ boot=1 index=0 disk=0 kind=write k=0 sector=1 "
+            "bytes=1024 submit_ns=0 complete_ns=0\n"
+            "TT-CUT boot=1 index=2 disk=0 kind=flush k=0 sector=0 bytes=0 "
+            "submit_ns=1000\n"
+            "TT-INFLIGHT boot=1 index=1 disk=0 kind=write k=1 sector=1 "
+            "bytes=1024 submit_ns=1000 held=0\n");
+}
+
+// A request a rule held and the rule released is open at the cut, not held.
+// The released flush is due at its latency, after the guest's sleep, so it is
+// still open when the second flush cuts the power.
+TEST_F(UmlTimeTravelHostCutTest, ARequestTheRuleReleasedIsInFlightNotHeld) {
+  options_.schedule = "order 0 before 1; cut at 2 keep {}";
+  options_.latencies.flush_ns = kLoggedFlushNs;
+  ASSERT_OK_AND_ASSIGN(auto log, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  options_.request_log = &log.second;
+  Start();
+  ASSERT_NO_FATAL_FAILURE(
+      CompleteAWrite(/*answer_call=*/true, {kWriteHead, 0}));
+  ASSERT_THAT(guest_.Publish({kWriteHead, 0, 0}), IsOk());
+  ASSERT_THAT(guest_.Kick(), IsOk());
+  ExitGuest();
+  EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
+  EXPECT_EQ(TakeLog(log),
+            "TT-HELD boot=1 index=1 disk=0 kind=flush k=0 sector=0 bytes=0 "
+            "submit_ns=0\n"
+            "TT-REQ boot=1 index=0 disk=0 kind=write k=0 sector=1 "
+            "bytes=1024 submit_ns=0 complete_ns=0\n"
+            "TT-CUT boot=1 index=2 disk=0 kind=flush k=1 sector=0 bytes=0 "
+            "submit_ns=1000\n"
+            "TT-INFLIGHT boot=1 index=1 disk=0 kind=flush k=0 sector=0 "
+            "bytes=0 submit_ns=0 held=0\n");
+}
+
+// Two disks: the lines name each request's disk, and the requests in flight
+// at the cut come disk by disk, each disk's in the order they were submitted.
+TEST_F(UmlTimeTravelHostCutTest, TheLogNamesTheDiskAndOrdersInFlightByDisk) {
+  options_.disks.push_back(MakeDisk(1));
+  ASSERT_THAT(
+      WriteStringToFile(options_.disks[1].image, std::string(kImageBytes, 0)),
+      IsOk());
+  options_.schedule = "order 2 before 0; order 2 before 1; cut at 2 keep {}";
+  ASSERT_OK_AND_ASSIGN(auto log, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  options_.request_log = &log.second;
+  Start();
+  ASSERT_OK_AND_ASSIGN(time_travel_, ConnectUnix(options_.time_travel_socket));
+  DeviceGuest second;
+  // Request 0 is on disk 1 and request 1 on disk 0.
+  ASSERT_NO_FATAL_FAILURE(SubmitAWrite(second, 1));
+  ASSERT_NO_FATAL_FAILURE(SubmitAWrite(guest_, 0));
+  ASSERT_THAT(guest_.Publish({kWriteHead, 0}), IsOk());
+  ASSERT_THAT(guest_.Kick(), IsOk());
+  second.Close();
+  ExitGuest();
+  EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
+  EXPECT_EQ(TakeLog(log),
+            "TT-HELD boot=1 index=0 disk=1 kind=write k=0 sector=1 "
+            "bytes=1024 submit_ns=0\n"
+            "TT-HELD boot=1 index=1 disk=0 kind=write k=0 sector=1 "
+            "bytes=1024 submit_ns=0\n"
+            "TT-CUT boot=1 index=2 disk=0 kind=flush k=0 sector=0 bytes=0 "
+            "submit_ns=0\n"
+            "TT-INFLIGHT boot=1 index=1 disk=0 kind=write k=0 sector=1 "
+            "bytes=1024 submit_ns=0 held=1\n"
+            "TT-INFLIGHT boot=1 index=0 disk=1 kind=write k=0 sector=1 "
+            "bytes=1024 submit_ns=0 held=1\n");
+}
+
+// What --request_log means: the host's standard error, or no log.
+TEST(UmlRequestLogForTest, TheFlagChoosesTheReportDescriptorOrNone) {
+  FileDescriptor report;
+  EXPECT_EQ(UmlRequestLogFor(true, report), &report);
+  EXPECT_EQ(UmlRequestLogFor(false, report), nullptr);
+}
+
+// A request an `order` rule holds back gets a line when it is held, and one
+// more at the cut, among the requests in flight.
+TEST_F(UmlTimeTravelHostCutTest, TheLogNamesAHeldRequestAndTheOnesInFlight) {
+  options_.schedule = "order 1 before 0; cut at 1 keep {}";
+  // The boot after a cut: its lines say so.
+  options_.request_log_boot = 2;
+  ASSERT_OK_AND_ASSIGN(auto log, syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  options_.request_log = &log.second;
+  Start();
+  ASSERT_OK_AND_ASSIGN(time_travel_, ConnectUnix(options_.time_travel_socket));
+  ASSERT_NO_FATAL_FAILURE(SubmitAWrite(guest_, 0));
+  ASSERT_THAT(guest_.Publish({kWriteHead, 0}), IsOk());
+  ASSERT_THAT(guest_.Kick(), IsOk());
+  ExitGuest();
+  EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
+  EXPECT_EQ(TakeLog(log),
+            "TT-HELD boot=2 index=0 disk=0 kind=write k=0 sector=1 "
+            "bytes=1024 submit_ns=0\n"
+            "TT-CUT boot=2 index=1 disk=0 kind=flush k=0 sector=0 bytes=0 "
+            "submit_ns=0\n"
+            "TT-INFLIGHT boot=2 index=0 disk=0 kind=write k=0 sector=1 "
+            "bytes=1024 submit_ns=0 held=1\n");
+}
+
+// With no log asked for, nothing is written (the report is not the log).
+TEST_F(UmlTimeTravelHostCutTest, WithNoLogAskedForNothingIsLogged) {
+  options_.schedule = "cut at 1 keep {}";
+  ASSERT_OK_AND_ASSIGN(auto report,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  options_.report = &report.second;
+  Start();
+  ASSERT_NO_FATAL_FAILURE(WriteThenSubmitAFlush());
+  ExitGuest();
+  EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
+  EXPECT_THAT(TakeLog(report), testing::Not(testing::HasSubstr("TT-")));
 }
 
 }  // namespace

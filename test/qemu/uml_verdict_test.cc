@@ -29,6 +29,7 @@
 namespace dcfs {
 namespace {
 
+using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::std::literals::string_view_literals::operator""sv;
@@ -743,6 +744,52 @@ TEST(UmlExtTest, ScheduleIsRefusedWhereThereIsNoController) {
   EXPECT_THAT(UmlScheduleOptionsRefusal(false, ""), IsEmpty());
   EXPECT_THAT(UmlScheduleOptionsRefusal(false, "order 1 before 2"),
               HasSubstr("--schedule needs --time-travel=ext"));
+}
+
+// The request log is the host's, and is on or off: any other word is a typo.
+TEST(UmlExtTest, TheRequestLogOptionIsOneAndNeedsTheHost) {
+  EXPECT_THAT(UmlRequestLogOptionRefusal(true, "1"), IsEmpty());
+  EXPECT_THAT(UmlRequestLogOptionRefusal(true, ""), IsEmpty());
+  EXPECT_THAT(UmlRequestLogOptionRefusal(false, ""), IsEmpty());
+  EXPECT_THAT(UmlRequestLogOptionRefusal(true, "0"), HasSubstr("'0' is not 1"));
+  EXPECT_THAT(UmlRequestLogOptionRefusal(true, "yes"),
+              HasSubstr("'yes' is not 1"));
+  EXPECT_THAT(UmlRequestLogOptionRefusal(false, "1"),
+              HasSubstr("--time-travel-request-log needs --time-travel=ext"));
+}
+
+constexpr std::uint64_t kAnEpochNs = 7;
+
+UmlHostCommand ACommand() {
+  return {.program = "/h",
+          .time_travel_socket = "tt.sock",
+          .vhost_user_sockets = {"a.sock", "b.sock"},
+          .images = {"a.img", "b.img"},
+          .epoch_ns = kAnEpochNs,
+          .schedule = "",
+          .request_log = false,
+          .boot = 1};
+}
+
+// The host's command line is what the runner starts it with: the request log
+// reaches it, with the boot's number, only when asked for.
+TEST(UmlExtTest, TheHostCommandCarriesTheRequestLogAndTheBoot) {
+  EXPECT_THAT(UmlTimeTravelHostArguments(ACommand()),
+              ElementsAre("/h", "--tt=tt.sock", "--vu=a.sock,b.sock",
+                          "--image=a.img,b.img", "--latency_read_ns=1048576",
+                          "--latency_write_ns=2097152",
+                          "--latency_flush_ns=4194304", "--epoch=7"));
+  UmlHostCommand logged = ACommand();
+  logged.request_log = true;
+  logged.boot = 2;
+  logged.schedule = "order 1 before 0";
+  EXPECT_THAT(
+      UmlTimeTravelHostArguments(logged),
+      ElementsAre("/h", "--tt=tt.sock", "--vu=a.sock,b.sock",
+                  "--image=a.img,b.img", "--latency_read_ns=1048576",
+                  "--latency_write_ns=2097152", "--latency_flush_ns=4194304",
+                  "--epoch=7", "--schedule=order 1 before 0", "--request_log",
+                  "--request_log_boot=2"));
 }
 
 // The guest's clock counts in steps of 256 ns (TIMER_MULTIPLIER,

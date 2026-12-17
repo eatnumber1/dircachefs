@@ -29,6 +29,7 @@
 #include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 #include "test/qemu/cut_boot.h"
@@ -449,6 +450,40 @@ std::string UmlScheduleOptionsRefusal(bool time_travel_ext,
     return "--schedule needs --time-travel=ext";
   }
   return "";
+}
+
+std::string UmlRequestLogOptionRefusal(bool time_travel_ext,
+                                       std::string_view value) {
+  if (value.empty()) return "";
+  if (value != "1") {
+    return absl::StrCat("--time-travel-request-log '", value,
+                        "' is not 1 (or absent)");
+  }
+  if (!time_travel_ext) {
+    return "--time-travel-request-log needs --time-travel=ext";
+  }
+  return "";
+}
+
+std::vector<std::string> UmlTimeTravelHostArguments(
+    const UmlHostCommand &command) {
+  std::vector<std::string> argv = {
+      command.program, absl::StrCat("--tt=", command.time_travel_socket),
+      absl::StrCat("--vu=", absl::StrJoin(command.vhost_user_sockets, ",")),
+      absl::StrCat("--image=", absl::StrJoin(command.images, ",")),
+      // absl flags are named with underscores.
+      absl::StrCat("--latency_read_ns=", kUmlExtDiskLatencies.read_ns),
+      absl::StrCat("--latency_write_ns=", kUmlExtDiskLatencies.write_ns),
+      absl::StrCat("--latency_flush_ns=", kUmlExtDiskLatencies.flush_ns),
+      absl::StrCat("--epoch=", command.epoch_ns)};
+  if (!command.schedule.empty()) {
+    argv.push_back(absl::StrCat("--schedule=", command.schedule));
+  }
+  if (command.request_log) {
+    argv.emplace_back("--request_log");
+    argv.push_back(absl::StrCat("--request_log_boot=", command.boot));
+  }
+  return argv;
 }
 
 std::string UmlSeedOptionsRefusal(bool time_travel_ext, std::string_view seed,

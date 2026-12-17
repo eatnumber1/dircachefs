@@ -59,7 +59,22 @@ struct UmlTimeTravelHostOptions {
   // and each disk's requests in flight. A hang guard's report only: it
   // decides no verdict. A cut's line goes here too.
   const FileDescriptor *report = nullptr;
+  // Where the request log goes (standard error); null: no log. One line per
+  // disk request at its completion, one when an `order` rule holds a request
+  // back, and at a power cut the request that cut it and each request in
+  // flight (VhostUserBlk's RequestLogSink, which holds the format). Each line
+  // is a function of what the guest submitted and of the controller's
+  // virtual time, so two runs of one guest print the same lines.
+  const FileDescriptor *request_log = nullptr;
+  // The number of this boot, from 1, which every line of the log carries as
+  // `boot=N` (a cut run has a second boot, whose requests count from 0 again).
+  std::uint64_t request_log_boot = 1;
 };
+
+// What `--request_log` means: the sink of the log, the host's standard
+// error (`report`), if `requested`; none otherwise.
+const FileDescriptor *UmlRequestLogFor(bool requested,
+                                       const FileDescriptor &report);
 
 // How a run that did not fail ended.
 enum class UmlTimeTravelHostEnd {

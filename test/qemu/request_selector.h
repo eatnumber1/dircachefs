@@ -27,6 +27,9 @@ namespace dcfs {
 // device as a write and then a flush, which `write` and `flush` name.
 enum class RequestKind { kRead, kWrite, kFlush, kOther };
 
+// "read", "write", "flush" or "other": the word a rule and a log line use.
+std::string_view KindName(RequestKind kind);
+
 struct RequestSelector {
   static RequestSelector Global(std::uint64_t index) {
     return {.by_kind = false,

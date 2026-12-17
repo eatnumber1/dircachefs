@@ -49,6 +49,12 @@ ABSL_FLAG(std::string, schedule, "",
           "Rules for the completion order of the guest's requests, `order N "
           "before M`, and at most one power cut, `cut at N keep {...}`, "
           "separated by ';' or newlines (request_schedule.h).");
+ABSL_FLAG(bool, request_log, false,
+          "Print one TT-REQ line per disk request to standard error "
+          "(uml_time_travel_host.h).");
+ABSL_FLAG(std::uint64_t, request_log_boot, 1,
+          "The number of this boot (from 1), which the request log's lines "
+          "carry as boot=N.");
 ABSL_FLAG(std::uint64_t, epoch, 0,
           "What the guest's GET_TOD answers, in ns since 1970.");
 // NOLINTEND(misc-use-internal-linkage)
@@ -58,7 +64,8 @@ namespace {
 constexpr char kUsage[] =
     "usage: uml_time_travel_host --tt=SOCKET --vu=SOCKET[,SOCKET...] "
     "--image=FILE[,FILE...] --latency_read_ns=N --latency_write_ns=N "
-    "--latency_flush_ns=N --epoch=N [--schedule=RULES]\n"
+    "--latency_flush_ns=N --epoch=N [--schedule=RULES] "
+    "[--request_log]\n"
     "(as many images as sockets; the paths hold no comma)\n";
 constexpr int kBadCommandLine = 2;
 // shutdown(2)'s `how` for SHUT_WR (bits/socket.h: SHUT_RD, SHUT_WR, SHUT_RDWR
@@ -129,6 +136,9 @@ int main(int argc, char **argv) {
   }
   options.terminate = &*terminate;
   options.report = &*report;
+  options.request_log =
+      dcfs::UmlRequestLogFor(absl::GetFlag(FLAGS_request_log), *report);
+  options.request_log_boot = absl::GetFlag(FLAGS_request_log_boot);
   // The ready line, then the end of this side's output: the runner reads to
   // that end, and a host that died first has no line to read.
   absl::StatusOr<dcfs::UmlTimeTravelHostEnd> ended =

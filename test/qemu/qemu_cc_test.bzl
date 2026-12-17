@@ -54,6 +54,7 @@ load(
     "qemu_cc_test_refusal",
     "shard_refusal",
     "time_travel_refusal",
+    "time_travel_request_log_refusal",
     "time_travel_schedule_refusal",
     "UML_DEFAULT_SEED",
     "uml_boots_refusal",
@@ -120,6 +121,7 @@ def qemu_cc_test(
         uml = False,
         time_travel = False,
         time_travel_schedule = "",
+        time_travel_request_log = False,
         uml_boots = 1,
         uml_seed = UML_DEFAULT_SEED,
         expected_skips = {},
@@ -239,6 +241,10 @@ def qemu_cc_test(
             (request_schedule.h, PowerCut) needs uml_boots = 2: the first
             boot is cut, and the second starts from the images it left, with
             no schedule and the kernel word dcfs_after_cut (cut_boot.h).
+        time_travel_request_log: with time_travel = "ext", the host prints
+            one `TT-REQ` line per disk request to the test's standard error
+            (`--test_output=all`; test/qemu/README.md, "The request log").
+            Default off (time_travel_request_log_refusal).
         uml_boots: how many times the UML guest is booted (more than one
             needs time_travel = "ext"): the `TT-LOG` lines it prints must be
             the same bytes in every boot (uml_boots_refusal).
@@ -291,6 +297,9 @@ def qemu_cc_test(
         boots = uml_boots,
         seed = uml_seed,
     )
+    if refusal:
+        fail(refusal)
+    refusal = time_travel_request_log_refusal(name, time_travel, time_travel_request_log)
     if refusal:
         fail(refusal)
     refusal = uml_boots_refusal(name, time_travel, uml_boots)
@@ -563,4 +572,5 @@ def qemu_cc_test(
             boots = uml_boots,
             seed = uml_seed,
             schedule = time_travel_schedule,
+            request_log = time_travel_request_log,
         )

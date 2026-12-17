@@ -104,26 +104,30 @@ absl::StatusOr<std::uint32_t> VringStateNum(const VhostUserMessage &message) {
 absl::StatusOr<std::unique_ptr<VhostUserBlk>> VhostUserBlk::Create(
     VhostUserLink *link, GuestMemory *memory, BlockStore *store,
     TimeTravelController *controller, VhostUserBlkLatencies latencies,
-    RequestSchedule *schedule, std::size_t disk) {
+    RequestSchedule *schedule, std::size_t disk, RequestLogSink *request_log) {
   if (link == nullptr || memory == nullptr || store == nullptr ||
       controller == nullptr) {
     return absl::InvalidArgumentError("null argument");
   }
   return std::unique_ptr<VhostUserBlk>(new VhostUserBlk(
-      link, memory, store, controller, latencies, schedule, disk));
+      link, memory, store, controller, latencies, schedule, disk, request_log));
 }
 
 VhostUserBlk::VhostUserBlk(VhostUserLink *link, GuestMemory *memory,
                            BlockStore *store, TimeTravelController *controller,
                            VhostUserBlkLatencies latencies,
-                           RequestSchedule *schedule, std::size_t disk)
+                           RequestSchedule *schedule, std::size_t disk,
+                           RequestLogSink *request_log)
     : link_(link),
       memory_(memory),
       store_(store),
       controller_(controller),
       latencies_(latencies),
       schedule_(schedule),
-      disk_(disk) {}
+      disk_(disk),
+      request_log_(schedule != nullptr && request_log != nullptr && *request_log
+                       ? request_log
+                       : nullptr) {}
 
 std::optional<std::span<std::byte>> VhostUserBlk::Lookup(std::uint64_t addr,
                                                          std::uint64_t len,

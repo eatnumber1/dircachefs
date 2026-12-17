@@ -77,6 +77,12 @@ class RequestSchedule {
   // that disk, counted in the guest's submission order (the kind form).
   std::uint64_t Submit(std::size_t disk, RequestKind kind);
 
+  // The ordinal (the K of `disk D KIND K`) of the request Submit(disk, kind)
+  // returned last. Call it right after that Submit.
+  std::uint64_t LastOrdinal(std::size_t disk, RequestKind kind) const {
+    return kind_counts_.at({disk, kind}) - 1;
+  }
+
   // Whether the submitted request `index` is the cut's: then the run ends
   // here, and cut_reached() says so from now on.
   bool CutsAt(std::uint64_t index);

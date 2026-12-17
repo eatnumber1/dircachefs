@@ -3217,3 +3217,43 @@ with 1,000,000 and 2,000,000 the same write took 2,000,384 ns once and
 2,000,640 the next. How many steps depends on the events inside the reads, so
 the cost is exact from boot to boot (the determinism test), not promised
 between two requests of one boot.
+
+### The request log
+
+To write a `disk D write K` rule, you must learn which write a guest's
+SQLite write is. `time_travel_request_log = True` on a `time_travel = "ext"`
+target (default off; refused with any other `time_travel`) makes the host
+print its requests to the test's standard error, which
+`bazel test --test_output=all` shows. Each line is a function of what the guest
+submitted and of the controller's virtual time (no host clock, no
+addresses), so two runs of one target print the same lines:
+
+```text
+TT-REQ boot=1 index=7 disk=0 kind=write k=3 sector=2048 bytes=4096 submit_ns=1049600 complete_ns=2098176
+TT-HELD boot=1 index=8 disk=0 kind=write k=4 sector=64 bytes=512 submit_ns=2100
+TT-CUT boot=1 index=9 disk=0 kind=flush k=2 sector=0 bytes=0 submit_ns=3000000
+TT-INFLIGHT boot=1 index=8 disk=0 kind=write k=4 sector=64 bytes=512 submit_ns=2100000 held=1
+```
+
+`TT-REQ` is a request at its completion; `TT-HELD` is a request an `order`
+rule holds back when it is submitted; `TT-CUT` is the request whose
+submission cut the power, and the `TT-INFLIGHT` lines after it are the
+requests neither completed nor cut, ordered by disk, then by `index`
+(`held=1` if a rule still holds the request). `boot` is the boot's number
+from 1: a target with a cut and `uml_boots = 2` logs its second boot too,
+whose `index` and `k` count from 0 again, so a line is named by its `boot`
+as well. `index` is the number of the rule's
+`request N` form; `kind` is read, write, flush or other; `k` is the
+ordinal among the disk's requests of that kind, so `disk 0 write 3` names
+the first line above. A `kind=other` request (GET_ID, an unsupported type
+or a malformed chain) can be named only by its `index`, as `request N`: there
+is no `disk D other K` selector, though the line shows its `k`. The times
+are the controller's virtual nanoseconds. A guest lines its own steps up
+with these lines by marking them with `CLOCK_MONOTONIC`, which is virtual
+time under `ext`, and printing the value; the guest side needs nothing else.
+`grep TT-` the output. After a cut no request is submitted, so no line
+follows the `TT-INFLIGHT` lines until the boot after the cut. `uml_time_travel_host_test`
+and `uml_verdict_test` pin the lines and the host's command line, but not the
+runner's call that fills it in: that the flag and the boot number reach the
+host is checked by hand, by setting the attribute on `time_travel_cut_test`
+and reading `boot=1` and `boot=2` in its output.

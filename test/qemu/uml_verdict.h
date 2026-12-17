@@ -181,6 +181,32 @@ std::string UmlBootLogsDifference(
 std::string UmlScheduleOptionsRefusal(bool time_travel_ext,
                                       std::string_view schedule);
 
+// "" when uml_runner's --time-travel-request-log (`value`, empty for none)
+// means something: it is "1", and only a time-travel=ext guest has a host
+// to print the log.
+std::string UmlRequestLogOptionRefusal(bool time_travel_ext,
+                                       std::string_view value);
+
+// What the host of one boot is started with.
+struct UmlHostCommand {
+  std::string program;
+  std::string time_travel_socket;
+  std::vector<std::string> vhost_user_sockets;
+  std::vector<std::string> images;
+  std::uint64_t epoch_ns;
+  // The boot's schedule, "" for none (the boot after a cut has none).
+  std::string schedule;
+  // Whether the host prints the request log, and this boot's number, from 1,
+  // which the log's lines carry.
+  bool request_log;
+  int boot;
+};
+
+// The host's argv: the program, then its flags, the disk latencies of
+// kUmlExtDiskLatencies among them.
+std::vector<std::string> UmlTimeTravelHostArguments(
+    const UmlHostCommand &command);
+
 // "" when uml_runner's --seed (`seed`, empty for none) and --unseeded mean
 // something, else why not: both are for a time-travel=ext guest only, they
 // exclude each other, and --unseeded checks that boots differ so it needs
