@@ -67,10 +67,11 @@ russ's rulings that this note answers:
    independence is a kernel fact per filesystem, pinned by a kernel-facts
    test; where it fails the count goes back over 100 and the answer is the
    model again.
-5. **Slices** (section 9): the model module first, then the class generator
-   (the C++ state generator with sorted writes and a content-keyed seed, and
-   the dirty-state key), then the targets; the QEMU targets and 1,100 lines
-   of shell are deleted.
+5. **Slices** (section 9, superseded by section 15): the model module
+   first, then the class generator, then the targets; the QEMU targets and
+   1,100 lines of shell are deleted. Since 2026-12-17 a target is a cut, not
+   a recording and a replay: sections 12 to 15 replace sections 3, 8 and 9
+   and the pipeline of section 1.
 
 ## 0. What was measured
 
@@ -204,7 +205,7 @@ two disks (`vdb` the backing, `vdc` the cache): both can be virtual-time
 disks, named `vda` and `vdb` in the new target. The log, replay and
 copy-on-write devices are already loops over a tmpfs and stay so.
 
-## 3. "Sort writes"
+## 3. "Sort writes" (superseded by section 12: there is no replay)
 
 **Where.** In the generation of the states, not in the recording and not in
 the replay. The pipeline today:
@@ -608,7 +609,7 @@ grows), which russ asked to be approached carefully: the
 sorted-write order and the content-keyed seed (section 3) are what make the
 sample a function of the epoch and not of the run.
 
-## 8. What the guest tests are, and the targets
+## 8. What the guest tests are, and the targets (superseded by 12 to 14)
 
 **A target is a class of dirty state at a firing**, from a generated table,
 not a position:
@@ -655,7 +656,7 @@ page joins no ext4 commit; an xfs log force writes no data page; a btrfs
 commit writes no delayed-allocation data without `flushoncommit`; the three
 filesystems' commits are FLUSH and FUA as read.
 
-## 9. Slice plan
+## 9. Slice plan (superseded by section 15)
 
 About 800 lines a slice. `guest/sqlite_durability.sh` is 1,020 lines,
 `guest/sqlite_durability_lib.sh` 91 and `sqlite_durability_lib_test.cc` 214.
@@ -974,3 +975,362 @@ a firing inside a commit at operations other than the fifth, and inside an
 fsync; the forced-writeback firing's effect with a transaction already
 running at the moment of the sysctl (all were measured at quiescent
 boundaries plus the held-operation runs above).
+
+## 12. How a target is made now: a cut (2026-12-17)
+
+Revision after main gained the pieces a guest test needs: `time-travel=ext`
+guests with up to three virtual-time disks, schedule selectors
+(`disk D read|write|flush K`, `test/qemu/request_selector.h`), a volatile
+write cache with `cut at SEL keep {disk D write K [sectors A-B ...]}` (the
+ext note, "Write cache and cut, b1"), and a reboot from the cut images
+(`uml_boots = 2`, `ArmCut()` in `test/qemu/guest/cut_arm.h`, `panic_on_warn`,
+the ext note's "Reboot from the cut, b2").
+
+Caveat on what was read. The main this revision starts from (465f90477)
+has b1 and does not have b2: no `cut_arm.h`, no `time_travel_cut_test_uml`,
+no "Reboot from the cut" paragraph, and the b2 commit named in the brief
+(cdfbf347d) is not an object in the main repository. Everything below that
+rests on b2 (the arm call, the second boot, the marker the guest prints
+before the cut) is from the brief and is to be checked against b2 when it
+lands. Everything on selectors and the cut rule is from
+`test/qemu/request_selector.h` and the ext note.
+
+### 12.1 The pipeline that goes, and the one that replaces it
+
+Today (sections 1 and 3): dm-log-writes records a QEMU run,
+`crash_states log-list` turns the log into entries, `epoch_states` (awk)
+picks subsets of each epoch, `crash_states log-apply` writes a subset onto
+a snapshot, the filesystem is mounted, the database copied out, `wal-info`
+and `db-fingerprint` read it, the awk `oracle` looks the fingerprint up in a
+table of reference states, and `judge_summary` totals the verdicts over
+thousands of states in several worker processes.
+
+A target now is one cut, one reboot and one verdict:
+
+1. **Boot 1.** A guest program (a C++ binary in the image, Main's
+   `guest_binary` form; no shell) mounts the cache disk and starts dcfs over
+   the backing disk, both virtual-time disks (`vda` the backing, `vdb` the
+   cache). It runs the script's operations up to the class's op boundary, or
+   holds an operation inside a commit, makes the class's firing (12.3), and
+   calls `ArmCut()`. The guest blocks in syscalls and never spins: under ext
+   a busy loop hangs the guest, because only requests and timers move the
+   clock.
+2. **The cut.** The schedule carries `cut at SEL keep {...}`. SEL is the
+   request that ends the history (12.2); the keep-set names exactly the
+   class's surviving unflushed writes, projected onto 512-byte sectors
+   (12.4). The host writes both images as persisted data plus the kept
+   writes and ends the run (exit 3); there is no recording to replay.
+3. **Boot 2** (`uml_boots = 2`). The same program, told by the image it
+   finds that this is the second boot, mounts the cut cache disk (the
+   filesystem's own recovery runs: journal replay, log recovery, tree
+   root), starts dcfs over the cut backing disk, and judges.
+
+What the judge checks in boot 2, in the order of the failures, replacing
+the awk oracle and `judge_summary`'s outcomes (ok, lost, none, nomount,
+noopen, error):
+
+- the cache filesystem mounts (was `nomount`);
+- dcfs starts: its own recovery runs, and a start that refuses is a failure
+  with dcfs's status text (the old replay judged the database a mounted
+  copy held and started dcfs only in its restart case);
+- the cache database opens and `PRAGMA integrity_check` is `ok` (was
+  `noopen`);
+- the database's fingerprint is the reference state after some commit `j`
+  (the old `fingerprint`, ported from `crash_states db-fingerprint`, and the
+  reference built by `wal-truncate`; no commit is "none");
+- `j` is allowed by the model for this class: at least the lower bound (the
+  last commit made durable at the cut, which is the model's `dbOpts`
+  lower end and `CrashSound`'s `opts`) and at most the last commit written
+  at the cut (was `lost` and the `upper` check: "a state that holds a
+  commit from after the crash"). For a class whose model outcome is one
+  commit, `j` must be that commit: this is the check that a firing
+  persisted no more and no less than the model allows, and it is exact
+  where the old one was a bound;
+- through the mount, a read of every file the script made returns the
+  backing's content or the backing's error, never the cache's stale or
+  invented bytes (`CacheNeverWrong`, which the old test never reached
+  because it judged the database and not dcfs).
+
+A failure prints the class id, the selector, the keep-set, the recovered
+commit and the allowed set. One class is one verdict, so the totals
+(`STATES`, `VIOLATIONS`) and the workers go: `judge_summary.h`, the
+`testutil judge-summary` command and the awk library are deleted (12.5).
+
+The old self-checks (a forged WAL that loses commit `j`, a test that the
+oracle can fail) become host-only unit tests of the ported library and one
+guest class that keeps a gap by construction (12.3), so the verdict code is
+shown able to fail.
+
+### 12.2 Finding K: the selector for each class
+
+A selector counts per disk and kind since boot, from 0, in the guest's
+submission order. The guest cannot read these counts. The source of truth
+is a recording run, which is the same target on the same seed with no `cut`
+rule, in which the host prints, for each request, its disk, kind, K and the
+guest marker most recently printed. The program prints a marker line at
+every point a class needs (op boundary k, "frame f of commit c held",
+"firing c done", "firing w done") before it makes the next request, and the
+recording gives, for each marker, the K of the first request after it, per
+disk and kind. Boot 1 is deterministic given pinned images (11.1) and the
+seed, so a K read from one run is the K of every run of that target.
+
+That the host prints this log is not verified: `time_travel_trace.h` keeps
+the last 32 messages and says it decides no verdict, so the full request log
+is new work, in slice 4 (15). It is not a second mechanism for the guest:
+the log is host output only.
+
+The table is generated and checked in, as the pynfs baselines are:
+`class id -> (marker, firing, selector, keep-set, allowed commits)`. A test
+regenerates it from a recording run per filesystem and compares, so a change
+of kernel, dcfs, script or image that moves a K fails there and not as a
+wrong cut. The class targets refuse to pass on a stale K by two checks that
+cost nothing: the guest prints the marker the cut must follow, and the
+program checks, in boot 2, that the marker is the last line boot 1 printed
+(the "marker before the cut" of b2); and the selector's request must be of
+the expected kind (the host's exit-3 line names the request it cut at, which
+a test compares with the table's kind).
+
+Which request selects the cut, by firing:
+
+| class | SEL | keep-set |
+|---|---|---|
+| after a sync (the durability guarantee) | the `flush` after the fsync's writes: `disk 1 flush K` | none of the volatile writes; and, in a second class, every write completed before the flush was submitted |
+| a commit firing (timer, 12.3) | the FUA superblock or log-record write of the commit (`disk 1 write K`) | the commit's own writes (journal blocks, log record, tree blocks) in one class, none in the other |
+| a writeback firing | the `flush` that ends the firing | the class's survivors of the dirty WAL run (12.4) |
+
+A FUA write reaches the device as a write and then a flush (v6.18
+`virtio_blk.c`; `request_selector.h`), so "the commit's FUA write" is the
+`write` K and the cut at the next `flush` K' is the same disk history with
+the write submitted: both selectors are in the table, because a cut at the
+write (the write still in flight, its sectors tearable) and a cut at the
+flush (the write complete, not persisted) keep different sets.
+
+### 12.3 What a class is, under the cut
+
+A class is a triple of a dirty state, a firing and a survivor class.
+
+- **Dirty state.** Section 5 stands: `(d, e)` of the WAL at the point
+  (the last durable commit and the last written) plus the filesystem's open
+  metadata. A point is an op boundary (23, 21 distinct `(d, e)`) or a held
+  `pwrite64` inside an operation (11.4).
+- **Firing.** Nothing is persisted by itself in a guest (11.0), so the
+  guest makes the event. `c`, the commit timer, by a virtual sleep of the
+  filesystem's interval (5 s on ext4, 30 s on xfs and btrfs). `w`, forced
+  writeback, by the pair `vm.dirty_expire_centisecs=1` then
+  `vm.dirty_writeback_centisecs=1`, then a flush. `s`, a sync: the
+  script's own fsync, sync point or freeze. A sleep is a virtual-time call
+  and is fine under ext; it is a blocked syscall and not a spin.
+- **Survivor class.** What of the volatile writes at the cut survives. 12.4.
+
+Two firings (`c` then `w`, `w` then `c`) are not classes of their own. Slice
+0 (11.3, 11.5 item 2) found a second firing's shape depends on the first by
+a metadata part (+8 sectors on ext4, +64 to +120 on xfs, -120 on btrfs),
+which a keyed class would count as 41 to 45 more shapes per filesystem. That
+part is the filesystem's checkpoint list, which is recovery the filesystem
+owns (xfstests'), and the dcfs property rests on the WAL part alone: the
+model's `FsCommit` leaves dirty WAL pages alone. So the key is the WAL
+component of the dirty state and the firing; the pairs are one kernel-facts
+test per filesystem (15, slice 7) that compares the WAL part of the second
+firing alone against after the first.
+
+### 12.4 The survivor classes, and the sectors
+
+The device tears at 512 bytes. `cachefs_wal.tla:PageChoices` mixes a page's
+two pieces independently, which lets a frame's first piece come from one
+write and its second from another; and the WAL's frames start at
+`32 + 4120 * (k - 1)`, so frame boundaries fall inside sectors (4120 mod 512
+is 24). The model therefore allows states a sector-atomic disk cannot make,
+and the generator never asks the cut for one: it projects each survivor
+class onto sectors by this rule, and a class whose model state has no
+sector-aligned image is dropped from the targets and left to the model.
+
+For a dirty WAL run of `u = e - d` unsynced commits the model's outcomes are
+the commit indices `d .. e`. A sector-atomic disk makes these survivor
+classes of the run:
+
+- `none`: no dirty WAL sector survives; recovery lands on `d`.
+- `all`: every dirty WAL sector survives; recovery lands on `e`.
+- `prefix j` (`d < j < e`): the sectors up to and including the one that
+  holds the last byte of commit `j`'s last frame. The sector that holds the
+  boundary may also hold the start of the next frame's header; that frame's
+  body is then missing, so its checksum fails and recovery stops at `j`.
+  The class is expressible exactly when a prefix of sectors ends there,
+  which it always does; it is the same outcome as the model's.
+- `torn`: `prefix j` plus one sector of frame `j + 1`'s body: recovery
+  stops at `j`, by a failed checksum.
+- `gap`: `prefix j` with one earlier sector removed. That is a frame's
+  first piece or second piece lost under a later frame that kept: recovery
+  stops before the removed frame. This is the class "no commit survives an
+  earlier lost one" the old script's `dirty_valid` and its self-check were
+  for.
+
+The write masks come from the host's view of the writes: the cut's keep-set
+names a write by K and its sector ranges, and a dirty WAL run is written as
+a few bios (11.1: 2424+1160+2448+1504 sectors in one run, 2128+1456+2128+1824
+in another). A bio merged by the guest's writeback into one write cannot be
+split by version: the block level sees one write of many frames, whose
+contents are the page cache's at that moment. So versions the guest wrote
+over each other before writeback (a frame page rewritten by two commits) are
+one version on the disk; the states between them are model-only. The
+generator reads each write's content back out of the recording's final
+image, so a class names only versions the disk saw.
+
+### 12.5 The counts under the cut
+
+Estimated, from the shape counts of 11.3 and the survivor classes of 12.4;
+not measured under a cut. Slice 3's generator prints the exact counts and a
+test fails when a filesystem is over 100. "Empty" shapes (a firing that
+writes nothing) are one class each: ext4 has 1 (the `c` firing at the five
+boundaries that fire nothing), xfs 1, btrfs 1 (k = 9 and 18); the `w`
+firing's empty shape is the dirty run of length 0.
+
+Recommended key: survivor classes `none` and `all` only per dirty state
+(two cuts of one firing), the rest model-only.
+
+| kind | ext4 | xfs | btrfs |
+|---|---|---|---|
+| op boundaries, `c` firing (shapes 3, 8, 4; non-empty shapes x 2 + the empty one) | 5 | 15 | 7 |
+| op boundaries, `w` firing (shapes 21, 20, 20; non-empty x 2 + 1; btrfs: with and without the superblock) | 41 | 39 | 40 |
+| after a sync (the fsync, sync-point and two freeze operations; the cut before and after the flush) | 6 | 6 | 6 |
+| inside commits, `c` firing | 0 (one shape) | 0 (its second axis is in the 8) | 0 |
+| inside commits, `w` firing: one position per structural kind (run of 1 page, a frame whose end falls in a page, a run that crosses an extent) x 2 | 6 | 6 | 6 |
+| two firings | 0 | 0 | 0 |
+| total | 58 | 66 | 59 |
+
+Per kind, in the words of the brief: op boundaries 46 (ext4), 54 (xfs), 47
+(btrfs); inside commits (writeback and commit firings) 6 each; sync points
+6 each. Writeback and commit firings are the two rows of the boundaries
+(`w`: 41, 39, 40; `c`: 5, 15, 7).
+
+**Over 100, to russ.** Three counts go over, and each is a choice the
+generator makes:
+
+1. With `torn` and `gap` as targets (4 survivor classes per non-empty
+   `w` shape) the totals are about 98 on ext4 and 104 on xfs; btrfs has no
+   tear (copy-on-write, `Tears` is false) and stays at 59. That is at the
+   canary on ext4 and over it on xfs. The recommendation drops both from the
+   boundaries and keeps one `gap` and one `torn` class per filesystem, at
+   the largest `u` (so the stop-before-the-lost-frame code runs once), which
+   is two more targets and is the self-check of 12.1.
+2. Every `prefix j` at every point: the sum over the 21 distinct `(d, e)`
+   of `u + 1` is about 360 for the script (the distinct unsynced counts are
+   0, 1, 3, 6, 7, 10, 13, 14, 27, 29, 31, 41, 43; sum 225, plus the eight
+   repeats). Over 100 by a factor of three to four. This is exactly the
+   enumeration the model does exhaustively (TLC over the subsets of a small
+   WAL); the guest cannot make it a set of targets without sampling, and
+   russ's rule says that means a different approach, which is the model.
+   Prefixes `d` and `e` are the two cuts above; the in-between ones are the
+   model's.
+3. The dirty run's length inside commits (about 140 lengths, section 7) and
+   the pair sequences (64 to 73 shapes each, section 11.3). Over 100 only
+   if keyed; the recommendation keys neither.
+
+If russ wants any of these as targets anyway, the number is in the list
+above and the decision is his.
+
+### 12.6 What is deleted
+
+All of it goes with slice 8, after the targets pass:
+
+- `test/qemu/crash_states.c` (1,431 lines) and `crash_states_test.cc`; the
+  WAL and database readers (`wal-info`, `wal-truncate`, `db-fingerprint`,
+  `wal-commits`) are ported first, in slice 2, to a C++ library the program
+  and its host tests share; the log, apply, range-image, range-diff,
+  cross-check and `copy-sparse` commands are not ported;
+- `guest/sqlite_durability.sh` (1,020 lines) and
+  `guest/sqlite_durability_lib.sh` (91), with
+  `sqlite_durability_lib_test.cc` (214), and its BUILD entry;
+- `test/qemu/judge_summary.{h,cc}`, `judge_summary_main.{h,cc}`, the
+  `testutil judge-summary` command (`tools/testutil.c`) and its line in
+  `tools/BUILD.bazel`;
+- the QEMU targets `sqlite_durability_test_{ext4,xfs,btrfs}`,
+  `sqlite_durability_short_test`, the alias `sqlite_durability_test`, the
+  `cpus_faster` row, the `dcfs_sd_*` command-line words, and the
+  dm-log-writes, snapshot and copy-on-write devices the script made;
+- `sqlite_rootfs_test.py` only if nothing else uses it (to check at the
+  time; it is named for the rootfs, not the script);
+- the `docs/testing.md` rows and the references in `docs/design.md`,
+  `docs/rules/design/power-loss-recovery.md` and `formal/README.md`.
+
+## 13. What the cut cannot reach, and what covers it
+
+- States between versions the guest merged into one write (12.4): the
+  model, which is exhaustive over page pieces.
+- States that need a tear inside a sector: the device does not make them.
+- Orders of completion: the cut keeps a set, and completion order is the
+  controller's (writes complete at kick time plus a constant), so the order
+  of a keep-set's writes is fixed. A later write to a sector wins as on a
+  disk, so the host's "completed ones in completion order, then in flight"
+  is the disk's rule.
+- The 100-count canary: counted in 12.5 before building; slice 3 makes the
+  count a test.
+
+## 14. Risks that need the first slice to answer
+
+- Boot 2's mount on a cut image must be deterministic: the same cut gives
+  the same recovery (the two-boot check, `uml_boots = 2`, compares what boot
+  2 prints; pinned images, 11.1, are a precondition, and xfs's one-in-six
+  with a pinned UUID is open).
+- The firing `w` leaves the filesystem's own state unchanged on re-run:
+  slice 0's measurements were at quiescent boundaries; a held operation
+  with a running transaction is measured only at the fifth operation.
+- A cut inside an fsync's flush (a write racing its own flush on one disk)
+  is not visible to the guest (ext note, selectors paragraph): the classes
+  of "after a sync" are the cut at the flush and the cut at the next
+  request, not a cut inside it.
+- b2 (12.1) is read from the brief.
+
+## 15. Slice plan
+
+About 800 lines a slice, model or test first, each a C++ guest test on the
+`//test/env` aliases with no new shell; the guest program is a
+`guest_binary` of `qemu_cc_test`. Slices 1, 2 and 4 are independent and run
+in parallel; 7 runs in parallel with 5 and 6.
+
+1. **Model: the sector projection and the class outcomes (about 600
+   lines of TLA+ and configs).** In `formal/cachefs_wal.tla`: the frame's
+   byte range to sectors, `SectorWalImages` (the images a sector-atomic
+   disk makes, a subset of `WalImages`: a checked property), and
+   `Allowed(d, e, class)`, the commit set recovery may land on for each
+   survivor class of 12.4; configs per regime and a known-bug config whose
+   allowed set is wrong (red first). Output: a checked-in table of allowed
+   sets for `u = 0 .. 43` that slice 3 reads. Parallel with 2 and 4.
+2. **The WAL and database library in C++ (about 700 lines).**
+   `test/qemu/wal_image.{h,cc}`: `wal-info`, `wal-truncate`,
+   `db-fingerprint`, `wal-commits` ported from `crash_states.c` with the
+   frame-to-sector layout (12.4) and the reference-state table; host tests
+   first, ported from `crash_states_test.cc`, plus the 4120-versus-512
+   cases (a frame boundary inside a sector). Parallel with 1 and 4.
+3. **The class generator (about 700 lines).** Needs 1 (allowed sets) and 2
+   (layout). From recordings (a log of requests and markers) to the class
+   table: coalescing of adjacent writes (11.1), shapes, the survivor classes
+   as `keep {...}` text, the count per filesystem and kind (12.5) with a
+   test that fails over 100, and the "table is current" test. Host-only,
+   over a synthetic log first.
+4. **Pinned images and the request log (about 500 lines).**
+   `MakeImage` with a fixed UUID, ext4's hash seed and fake time; the xfs
+   residual (11.1) found or ruled out; and the host's per-request log
+   (disk, kind, K, last marker) that slice 3 reads. A test: the same
+   target twice gives one request log (`uml_boots` comparison). Parallel
+   with 1 and 2.
+5. **Guest program, boot 1 (about 800 lines).** Needs 4 and the table's
+   format from 3: mount, start dcfs, the 22 operations as functions with
+   markers, the three firings, holds inside a commit, `ArmCut()`. One
+   gtest per firing before the judge exists: the cut happens at the
+   expected request (the host's exit-3 line).
+6. **Guest program, boot 2: the judge (about 800 lines).** Needs 2 and 5:
+   mount, dcfs start, integrity, fingerprint, allowed set, the read through
+   the mount (12.1), and the failing-by-construction gap class. Test first:
+   a forged cut whose recovery is wrong must fail.
+7. **Kernel-facts tests (about 500 lines).** Parallel with 5 and 6, on the
+   three filesystems under ext: an overwritten page joins no ext4 commit,
+   an xfs log force writes no data page, a btrfs commit writes no
+   delayed-allocation data, `w` after `c` differs from `w` alone by
+   metadata only (12.3).
+8. **Targets, rows and deletion (about 300 lines and the deletions of
+   12.6).** One `qemu_cc_test` per class from the table (on `args`, so each
+   has its own cache entry; `time_travel = "ext"`, `uml_boots = 2`),
+   `test_needs.txt` rows, docs. Last.
+
+Order: 1, 2, 4 in parallel; 3 after 1 and 2; 5 after 4 and 3's format;
+6 after 2 and 5; 7 any time after 4; 8 last.
