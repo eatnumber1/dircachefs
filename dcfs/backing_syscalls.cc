@@ -15,9 +15,12 @@
 #include <ctime>
 #include <span>
 #include <string_view>
+#include <utility>
 
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "dcfs/backing_fd.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 
@@ -256,6 +259,246 @@ absl::Status BackingMount(const char *source, std::string_view target,
 
 absl::Status BackingUmount2(std::string_view target, int flags) {
   return syscalls::umount2(target, flags);
+}
+
+// The overloads of the thin names on the backing types
+// (docs/rules/style/syscall-wrappers.md): each passes its descriptors,
+// unwrapped, to the thin call of its name and nothing else. They call the thin
+// functions, not the Backing* twins above: a link-time wrap (-Wl,--wrap)
+// rewrites only a reference from another object file, so a hook wraps the
+// overload's own symbol, and a call of a twin from here would be within this
+// file and never reach it. Defined as syscalls::name at dcfs scope, the form
+// that every call here names the thin function by its qualified name.
+namespace {
+
+// The thin `*at` argument of `dirfd`, which borrows the same descriptor.
+DirFd ThinDirFd(BackingDirFd dirfd) {
+  const BackingFd *const fd = dirfd.descriptor();
+  return fd == nullptr ? DirFd::Cwd() : DirFd(BackingAccess::Get(*fd));
+}
+
+// The descriptor `opened` made, as a backing one.
+absl::StatusOr<BackingFd> Wrapped(absl::StatusOr<FileDescriptor> opened) {
+  ASSIGN_OR_RETURN(FileDescriptor fd, std::move(opened));
+  return BackingAccess::Wrap(std::move(fd));
+}
+
+}  // namespace
+
+absl::StatusOr<size_t> syscalls::read(const BackingFd &fd, void *buf,
+                                      size_t count) {
+  return syscalls::read(BackingAccess::Get(fd), buf, count);
+}
+
+absl::StatusOr<size_t> syscalls::readv(const BackingFd &fd,
+                                       const struct iovec *iov, int iovcnt) {
+  return syscalls::readv(BackingAccess::Get(fd), iov, iovcnt);
+}
+
+absl::StatusOr<BackingFd> syscalls::openat(BackingDirFd dirfd,
+                                           std::string_view pathname, int flags,
+                                           mode_t mode) {
+  return Wrapped(syscalls::openat(ThinDirFd(dirfd), pathname, flags, mode));
+}
+
+absl::StatusOr<struct statvfs> syscalls::fstatvfs(const BackingFd &fd) {
+  return syscalls::fstatvfs(BackingAccess::Get(fd));
+}
+
+absl::StatusOr<struct stat> syscalls::fstat(const BackingFd &fd) {
+  return syscalls::fstat(BackingAccess::Get(fd));
+}
+
+absl::StatusOr<struct stat> syscalls::fstatat(BackingDirFd dirfd,
+                                              std::string_view pathname,
+                                              int flags) {
+  return syscalls::fstatat(ThinDirFd(dirfd), pathname, flags);
+}
+
+absl::Status syscalls::name_to_handle_at(BackingDirFd dirfd,
+                                         std::string_view pathname,
+                                         file_handle &handle, int &mount_id,
+                                         int flags) {
+  return syscalls::name_to_handle_at(ThinDirFd(dirfd), pathname, handle,
+                                     mount_id, flags);
+}
+
+absl::StatusOr<BackingFd> syscalls::open_by_handle_at(const BackingFd &mount_fd,
+                                                      const file_handle &handle,
+                                                      int flags) {
+  return Wrapped(
+      syscalls::open_by_handle_at(BackingAccess::Get(mount_fd), handle, flags));
+}
+
+absl::StatusOr<ssize_t> syscalls::getdents64(const BackingFd &fd, void *dirp,
+                                             size_t count) {
+  return syscalls::getdents64(BackingAccess::Get(fd), dirp, count);
+}
+
+absl::StatusOr<off_t> syscalls::lseek(const BackingFd &fd, off_t offset,
+                                      int whence) {
+  return syscalls::lseek(BackingAccess::Get(fd), offset, whence);
+}
+
+absl::StatusOr<struct statx> syscalls::statx(BackingDirFd dirfd,
+                                             std::string_view path, int flags,
+                                             unsigned int mask) {
+  return syscalls::statx(ThinDirFd(dirfd), path, flags, mask);
+}
+
+absl::StatusOr<struct statfs> syscalls::fstatfs(const BackingFd &fd) {
+  return syscalls::fstatfs(BackingAccess::Get(fd));
+}
+
+absl::StatusOr<size_t> syscalls::readlinkat(BackingDirFd dirfd,
+                                            std::string_view path, void *buf,
+                                            size_t size) {
+  return syscalls::readlinkat(ThinDirFd(dirfd), path, static_cast<char *>(buf),
+                              size);
+}
+
+absl::StatusOr<size_t> syscalls::fgetxattr(const BackingFd &fd,
+                                           std::string_view name, void *value,
+                                           size_t size) {
+  return syscalls::fgetxattr(BackingAccess::Get(fd), name, value, size);
+}
+
+absl::StatusOr<size_t> syscalls::flistxattr(const BackingFd &fd, void *list,
+                                            size_t size) {
+  return syscalls::flistxattr(BackingAccess::Get(fd), static_cast<char *>(list),
+                              size);
+}
+
+absl::Status syscalls::fsetxattr(const BackingFd &fd, std::string_view name,
+                                 std::span<const uint8_t> value, int flags) {
+  return syscalls::fsetxattr(BackingAccess::Get(fd), name, value, flags);
+}
+
+absl::Status syscalls::fremovexattr(const BackingFd &fd,
+                                    std::string_view name) {
+  return syscalls::fremovexattr(BackingAccess::Get(fd), name);
+}
+
+absl::Status syscalls::fchmodat(BackingDirFd dirfd, std::string_view path,
+                                mode_t mode, int flags) {
+  return syscalls::fchmodat(ThinDirFd(dirfd), path, mode, flags);
+}
+
+absl::Status syscalls::utimensat(BackingDirFd dirfd, std::string_view path,
+                                 const struct timespec times[2], int flags) {
+  return syscalls::utimensat(ThinDirFd(dirfd), path, times, flags);
+}
+
+absl::Status syscalls::linkat(BackingDirFd olddirfd, std::string_view oldpath,
+                              BackingDirFd newdirfd, std::string_view newpath,
+                              int flags) {
+  return syscalls::linkat(ThinDirFd(olddirfd), oldpath, ThinDirFd(newdirfd),
+                          newpath, flags);
+}
+
+absl::Status syscalls::unlinkat(BackingDirFd dirfd, std::string_view path,
+                                int flags) {
+  return syscalls::unlinkat(ThinDirFd(dirfd), path, flags);
+}
+
+absl::Status syscalls::renameat2(BackingDirFd olddirfd,
+                                 std::string_view oldpath,
+                                 BackingDirFd newdirfd,
+                                 std::string_view newpath, unsigned int flags) {
+  return syscalls::renameat2(ThinDirFd(olddirfd), oldpath, ThinDirFd(newdirfd),
+                             newpath, flags);
+}
+
+absl::Status syscalls::mkdirat(BackingDirFd dirfd, std::string_view path,
+                               mode_t mode) {
+  return syscalls::mkdirat(ThinDirFd(dirfd), path, mode);
+}
+
+absl::Status syscalls::mknodat(BackingDirFd dirfd, std::string_view path,
+                               mode_t mode, dev_t dev) {
+  return syscalls::mknodat(ThinDirFd(dirfd), path, mode, dev);
+}
+
+absl::Status syscalls::symlinkat(std::string_view target, BackingDirFd newdirfd,
+                                 std::string_view linkpath) {
+  return syscalls::symlinkat(target, ThinDirFd(newdirfd), linkpath);
+}
+
+absl::Status syscalls::fchmod(const BackingFd &fd, mode_t mode) {
+  return syscalls::fchmod(BackingAccess::Get(fd), mode);
+}
+
+absl::Status syscalls::fchownat(BackingDirFd dirfd, std::string_view path,
+                                uid_t owner, gid_t group, int flags) {
+  return syscalls::fchownat(ThinDirFd(dirfd), path, owner, group, flags);
+}
+
+absl::Status syscalls::futimens(const BackingFd &fd,
+                                const struct timespec times[2]) {
+  return syscalls::futimens(BackingAccess::Get(fd), times);
+}
+
+absl::Status syscalls::ftruncate(const BackingFd &fd, off_t length) {
+  return syscalls::ftruncate(BackingAccess::Get(fd), length);
+}
+
+absl::Status syscalls::fsync(const BackingFd &fd) {
+  return syscalls::fsync(BackingAccess::Get(fd));
+}
+
+absl::Status syscalls::fdatasync(const BackingFd &fd) {
+  return syscalls::fdatasync(BackingAccess::Get(fd));
+}
+
+absl::Status syscalls::syncfs(const BackingFd &fd) {
+  return syscalls::syncfs(BackingAccess::Get(fd));
+}
+
+absl::Status syscalls::fallocate(const BackingFd &fd, int mode, off_t offset,
+                                 off_t len) {
+  return syscalls::fallocate(BackingAccess::Get(fd), mode, offset, len);
+}
+
+absl::StatusOr<size_t> syscalls::pread(const BackingFd &fd, void *buf,
+                                       size_t count, off_t offset) {
+  return syscalls::pread(BackingAccess::Get(fd), buf, count, offset);
+}
+
+absl::StatusOr<size_t> syscalls::preadv(const BackingFd &fd,
+                                        const struct iovec *iov, int iovcnt,
+                                        off_t offset) {
+  return syscalls::preadv(BackingAccess::Get(fd), iov, iovcnt, offset);
+}
+
+absl::StatusOr<size_t> syscalls::copy_file_range(const BackingFd &fd_in,
+                                                 off_t off_in,
+                                                 const BackingFd &fd_out,
+                                                 off_t off_out, size_t len,
+                                                 unsigned int flags) {
+  return syscalls::copy_file_range(BackingAccess::Get(fd_in), off_in,
+                                   BackingAccess::Get(fd_out), off_out, len,
+                                   flags);
+}
+
+absl::StatusOr<size_t> syscalls::pwrite(const BackingFd &fd, const void *buf,
+                                        size_t count, off_t offset) {
+  return syscalls::pwrite(BackingAccess::Get(fd), buf, count, offset);
+}
+
+absl::StatusOr<size_t> syscalls::pwritev(const BackingFd &fd,
+                                         const struct iovec *iov, int iovcnt,
+                                         off_t offset) {
+  return syscalls::pwritev(BackingAccess::Get(fd), iov, iovcnt, offset);
+}
+
+absl::StatusOr<size_t> syscalls::write(const BackingFd &fd, const void *buf,
+                                       size_t count) {
+  return syscalls::write(BackingAccess::Get(fd), buf, count);
+}
+
+absl::StatusOr<size_t> syscalls::writev(const BackingFd &fd,
+                                        const struct iovec *iov, int iovcnt) {
+  return syscalls::writev(BackingAccess::Get(fd), iov, iovcnt);
 }
 
 }  // namespace dcfs

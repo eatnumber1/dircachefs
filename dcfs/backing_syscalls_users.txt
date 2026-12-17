@@ -110,6 +110,7 @@
 //dcfs/testonly:cost_counter_test_bin
 //dcfs/testonly:trace_recorder_test_bin
 //dcfs:backing_fault_test_bin
+//dcfs:backing_syscalls_hooks_test_bin
 //dcfs:backing_syscalls_test_bin
 //dcfs:backing_test_bin
 //dcfs:device_id_fault_test_bin

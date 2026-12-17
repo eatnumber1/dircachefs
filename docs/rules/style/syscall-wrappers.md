@@ -59,3 +59,11 @@ reached only through their `Backing*` twins (the `thin_syscall_twin` check,
 without dcfs's libraries; and `syscalls_flock.h` is its own target so that
 `//tools:flock_users_test`'s golden list keeps every flock in production
 code to `//dcfs:instance_lock` and the umount helper's lock files (1.8).
+
+A wrapper whose descriptor or directory argument is on the backing filesystem
+also has an overload of the same name in `dcfs/backing_syscalls.h` taking
+`BackingFd` or `BackingDirFd` (`dcfs/backing_fd.h`); the thin functions of
+`syscalls.h` do not accept those types, so a backing call reaches the
+overload. The typed overloads in that header are where fault injection and
+tracing live: each is one thin call, and the hooks are link-time wraps of its
+symbol.

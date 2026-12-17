@@ -26,9 +26,15 @@ Scanned: all our C++ (every package outside third_party/, and
 third_party/linux): dcfs/, dcfs/testonly/, bench/, test/qemu/ (with guest/
 and testdata/), tools/ and tools/agents, dedup, mutation, style_matchers and
 warnings.
-Excluded: dcfs/syscalls.cc, dcfs/syscalls_process.cc and dcfs/syscalls_flock.cc
+Excluded: dcfs/syscalls.cc, dcfs/syscalls_process.cc, dcfs/syscalls_flock.cc
 (the wrappers), dcfs/testonly/syscalls_extra.cc (the wrappers of the calls only
-tests make) and their headers.
+tests make) and their headers. dcfs/backing_syscalls.{h,cc} are scanned: the
+overloads of the thin names on the backing types (F1556) are declared in the
+`namespace syscalls` block of the header under the thin names, so there (and
+only there) a name directly in the block's braces and outside parentheses is
+a declaration and not a call (a name in a body, a default argument or a
+requires-clause is still checked); the
+definitions in the .cc are qualified (syscalls::read), which is no raw call.
 Not scanned: tools/fhtest.c and tools/testutil.c (C programs run in the
 guest) and tools/banned_symbols_fixture.cc (it has banned calls on purpose).
 
@@ -60,6 +66,9 @@ EXCLUDED = (
     "tools/banned_symbols_fixture.cc",
 )
 
+
+
+OVERLOAD_HEADER = "dcfs/backing_syscalls.h"
 
 
 def is_excluded(path):
@@ -135,14 +144,25 @@ def blank(src):
     return "".join(out)
 
 
-def find_raw_calls(src, pat):
+def find_raw_calls(src, pat, declarations_in_overload_block=False):
     """Returns [(line, name)] of the raw calls in `src`."""
+    # With `declarations_in_overload_block`, an unqualified name directly in
+    # the braces of the `namespace syscalls` block, outside any parentheses
+    # and not an initializer, is the declaration of an overload, not a call.
+    # Only an unqualified name is skipped: inside that namespace it names the
+    # wrapper, so `::fsync(` or `std::fsync(` there is always reported.
     s = blank(src)
+    block = overload_block(s) if declarations_in_overload_block else None
     found = []
     for m in pat.finditer(s):
         qualifier = m.group(1) if m.group(2) else m.group(3)
         name = m.group(2) or m.group(4)
         if qualifier not in QUALIFIERS:
+            continue
+        name_at = m.start(2) if m.group(2) else m.start(4)
+        unqualified = qualifier == "" and not s[:name_at].endswith("::")
+        if (unqualified and block and block[0] <= m.start() < block[1]
+                and at_declaration_depth(s, block, m.start())):
             continue
         found.append((s.count("\n", 0, m.start()) + 1, name))
     for m in LIBRARY_IO.finditer(s):
@@ -150,6 +170,34 @@ def find_raw_calls(src, pat):
     for m in ABSL_NOW.finditer(s):
         found.append((s.count("\n", 0, m.start()) + 1, "absl::Now"))
     return sorted(found)
+
+
+def overload_block(s):
+    """(start, end) of the first `namespace syscalls {` block of the blanked
+    source `s`, `start` just after its brace, else None: where
+    backing_syscalls.h declares the overloads."""
+    m = re.search(r"\bnamespace\s+syscalls\s*\{", s)
+    if not m:
+        return None
+    depth, i = 1, m.end()
+    while i < len(s) and depth:
+        depth += {"{": 1, "}": -1}.get(s[i], 0)
+        i += 1
+    return m.end(), i
+
+
+def at_declaration_depth(s, block, at):
+    """True when s[at] stands directly in the block's namespace braces and in
+    no parentheses and no initializer: where a declaration's name is. A name
+    in a function body, a default argument or a requires-clause is deeper, so
+    it is never skipped."""
+    braces = parens = 0
+    for c in s[block[0]:at]:
+        braces += {"{": 1, "}": -1}.get(c, 0)
+        parens += {"(": 1, ")": -1}.get(c, 0)
+    # An initializer at the block's depth (`int x = fsync(1);`) is a call.
+    initializer = s[:at].rstrip().endswith(("=", ",", "{"))
+    return braces == 0 and parens == 0 and not initializer
 
 
 class FinderTest(unittest.TestCase):
@@ -259,6 +307,68 @@ class FinderTest(unittest.TestCase):
                      "test/qemu/syscalls_extra.cc"):
             self.assertFalse(is_excluded(path), path)
 
+    def test_overload_declarations_are_not_calls_but_calls_are(self):
+        pat = pattern(["read", "fsync"])
+
+        def hits(src, in_header=True):
+            return [n for _, n in find_raw_calls(
+                src, pat, declarations_in_overload_block=in_header)]
+
+        def block(body):
+            return ("namespace syscalls {\n" + body +
+                    "\n}  // namespace syscalls\n")
+
+        # A declaration directly in the block's braces is no call.
+        self.assertEqual(
+            hits(block("absl::StatusOr<size_t> read(const BackingFd &fd);\n"
+                       "template <int k>\n"
+                       "absl::Status fsync(const BackingFd &fd);")), [])
+        # Scanned as any other file, the same declarations are findings.
+        self.assertEqual(
+            hits(block("absl::Status fsync(const BackingFd &fd);"), False),
+            ["fsync"])
+        # A call in a body of the block is a finding, whatever precedes it.
+        for call in ("a.ok() && fsync(x)", "*fsync(x)", "a > fsync(b)",
+                     "co_await fsync(x)", "fsync(x)", "MACRO fsync(x)"):
+            self.assertEqual(
+                hits(block("inline int f(int x) { return %s; }" % call)),
+                ["fsync"], call)
+        # A call after a preprocessor line is a finding too.
+        self.assertEqual(
+            hits(block("#endif\ninline void f() {\n#ifdef X\n#endif\n"
+                       "  fsync(1);\n}")), ["fsync"])
+        # An initializer at the block's depth is a call.
+        for init in ("int x = fsync(1);", "int a = 0, b = fsync(1);",
+                     "auto x{fsync(1)};", "int y = 0, z{fsync(1)};"):
+            self.assertEqual(hits(block(init)), ["fsync"], init)
+        # A qualified name is never a declaration of an overload, whatever
+        # stands before it.
+        for qualified in ("int x = 1 + ::fsync(1);", "bool b = !::fsync(1);",
+                          "int y = c ? 0 : ::fsync(1);",
+                          "absl::Status ::fsync(int);",
+                          "absl::Status std::fsync(int);"):
+            self.assertEqual(hits(block(qualified)), ["fsync"], qualified)
+        # A name in a default argument or a requires-clause is deeper.
+        self.assertEqual(
+            hits(block("absl::Status g(int mode = fsync(1));")), ["fsync"])
+        self.assertEqual(
+            hits(block("template <int k>\n  requires(fsync(1) == 0)\n"
+                       "absl::Status g();")), ["fsync"])
+        # The block ends at its closing brace: a type-preceded name after it
+        # is a finding.
+        self.assertEqual(
+            hits(block("absl::Status ok(int);") + "absl::Status fsync(int);"),
+            ["fsync"])
+        # Scanned as the header, a call outside the block is a finding.
+        self.assertEqual(
+            hits(block("absl::Status ok(int);") +
+                 "int f() { return read(1); }"),
+            ["read"])
+
+    def test_the_overload_header_is_scanned(self):
+        self.assertFalse(is_excluded("dcfs/backing_syscalls.h"))
+        self.assertFalse(is_excluded("dcfs/backing_syscalls.cc"))
+
     def test_reports_the_line(self):
         self.assertEqual(find_raw_calls("a;\n\nclose(1);", self.pat),
                          [(3, "close")])
@@ -308,7 +418,9 @@ def main(argv):
         if is_excluded(path):
             continue
         with open(path) as f:
-            found[path] = find_raw_calls(f.read(), pat)
+            found[path] = find_raw_calls(
+                f.read(), pat,
+                declarations_in_overload_block=path.endswith(OVERLOAD_HEADER))
     problems = judge(found, known)
     if problems:
         print("\n".join(problems))

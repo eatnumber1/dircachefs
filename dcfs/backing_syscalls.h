@@ -21,10 +21,12 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/backing_fd.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 
@@ -186,6 +188,126 @@ absl::StatusOr<size_t> BackingWritev(const FileDescriptor &fd,
 absl::Status BackingMount(const char *source, std::string_view target,
                           const char *fstype, uint64_t flags, const void *data);
 absl::Status BackingUmount2(std::string_view target, int flags);
+
+// The same calls as overloads of the thin functions of dcfs/syscalls.h, on
+// the descriptor types of dcfs/backing_fd.h: syscalls::read(backing_fd, ...)
+// is the thin read of the descriptor inside. The thin functions do not take a
+// BackingFd, so a raw call on one does not compile, and a fault or a trace
+// hooks the overload's own symbol (not the Backing* twin's: a link-time wrap
+// only rewrites a reference from another object file, which the twin's call
+// from these overloads is not). Only the calls that name a backing
+// descriptor have an overload: the by-path ones (getxattr, truncate, mount,
+// ...) have no argument whose type could tell them apart.
+namespace syscalls {
+
+absl::StatusOr<size_t> read(const BackingFd &fd, void *buf, size_t count);
+absl::StatusOr<size_t> readv(const BackingFd &fd, const struct iovec *iov,
+                             int iovcnt);
+// O_CLOEXEC is unconditionally added.
+absl::StatusOr<BackingFd> openat(BackingDirFd dirfd, std::string_view pathname,
+                                 int flags = 0, mode_t mode = 0);
+absl::StatusOr<struct statvfs> fstatvfs(const BackingFd &fd);
+absl::StatusOr<struct stat> fstat(const BackingFd &fd);
+absl::StatusOr<struct stat> fstatat(BackingDirFd dirfd,
+                                    std::string_view pathname, int flags = 0);
+absl::Status name_to_handle_at(BackingDirFd dirfd, std::string_view pathname,
+                               file_handle &handle, int &mount_id,
+                               int flags = 0);
+// O_CLOEXEC is unconditionally added.
+absl::StatusOr<BackingFd> open_by_handle_at(const BackingFd &mount_fd,
+                                            const file_handle &handle,
+                                            int flags = 0);
+absl::StatusOr<ssize_t> getdents64(const BackingFd &fd, void *dirp,
+                                   size_t count);
+absl::StatusOr<off_t> lseek(const BackingFd &fd, off_t offset, int whence);
+absl::StatusOr<struct statx> statx(BackingDirFd dirfd, std::string_view path,
+                                   int flags, unsigned int mask);
+absl::StatusOr<struct statfs> fstatfs(const BackingFd &fd);
+absl::StatusOr<size_t> readlinkat(BackingDirFd dirfd, std::string_view path,
+                                  void *buf, size_t size);
+absl::StatusOr<size_t> fgetxattr(const BackingFd &fd, std::string_view name,
+                                 void *value, size_t size);
+absl::StatusOr<size_t> flistxattr(const BackingFd &fd, void *list, size_t size);
+absl::Status fsetxattr(const BackingFd &fd, std::string_view name,
+                       std::span<const uint8_t> value, int flags);
+absl::Status fremovexattr(const BackingFd &fd, std::string_view name);
+absl::Status fchmodat(BackingDirFd dirfd, std::string_view path, mode_t mode,
+                      int flags);
+absl::Status utimensat(BackingDirFd dirfd, std::string_view path,
+                       const struct timespec times[2], int flags);
+absl::Status linkat(BackingDirFd olddirfd, std::string_view oldpath,
+                    BackingDirFd newdirfd, std::string_view newpath, int flags);
+absl::Status unlinkat(BackingDirFd dirfd, std::string_view path, int flags);
+absl::Status renameat2(BackingDirFd olddirfd, std::string_view oldpath,
+                       BackingDirFd newdirfd, std::string_view newpath,
+                       unsigned int flags);
+absl::Status mkdirat(BackingDirFd dirfd, std::string_view path, mode_t mode);
+absl::Status mknodat(BackingDirFd dirfd, std::string_view path, mode_t mode,
+                     dev_t dev);
+absl::Status symlinkat(std::string_view target, BackingDirFd newdirfd,
+                       std::string_view linkpath);
+absl::Status fchmod(const BackingFd &fd, mode_t mode);
+absl::Status fchownat(BackingDirFd dirfd, std::string_view path, uid_t owner,
+                      gid_t group, int flags);
+absl::Status futimens(const BackingFd &fd, const struct timespec times[2]);
+absl::Status ftruncate(const BackingFd &fd, off_t length);
+absl::Status fsync(const BackingFd &fd);
+absl::Status fdatasync(const BackingFd &fd);
+absl::Status syncfs(const BackingFd &fd);
+absl::Status fallocate(const BackingFd &fd, int mode, off_t offset, off_t len);
+absl::StatusOr<size_t> pread(const BackingFd &fd, void *buf, size_t count,
+                             off_t offset);
+absl::StatusOr<size_t> preadv(const BackingFd &fd, const struct iovec *iov,
+                              int iovcnt, off_t offset);
+absl::StatusOr<size_t> copy_file_range(const BackingFd &fd_in, off_t off_in,
+                                       const BackingFd &fd_out, off_t off_out,
+                                       size_t len, unsigned int flags);
+absl::StatusOr<size_t> pwrite(const BackingFd &fd, const void *buf,
+                              size_t count, off_t offset);
+absl::StatusOr<size_t> pwritev(const BackingFd &fd, const struct iovec *iov,
+                               int iovcnt, off_t offset);
+absl::StatusOr<size_t> write(const BackingFd &fd, const void *buf,
+                             size_t count);
+absl::StatusOr<size_t> writev(const BackingFd &fd, const struct iovec *iov,
+                              int iovcnt);
+
+// ioctl(2) of a request known only when the program runs, its arguments
+// passed on as they are (syscalls::ioctl).
+absl::StatusOr<int> ioctl(const BackingFd &fd, uint64_t request,
+                          auto &&...args) {
+  return syscalls::ioctl(BackingAccess::Get(fd), request,
+                         std::forward<decltype(args)>(args)...);
+}
+
+// ioctl(2) of `kRequest`, with the argument its IoctlRequest names, or none.
+template <uint64_t kRequest>
+  requires IoctlWithArgument<kRequest>
+absl::StatusOr<IoctlResult<kRequest>> ioctl(
+    const BackingFd &fd, typename IoctlRequest<kRequest>::Argument argument) {
+  return syscalls::ioctl<kRequest>(BackingAccess::Get(fd), argument);
+}
+// Not of a request that opens a descriptor (NS_GET_PARENT): its result would
+// be a raw FileDescriptor, and no caller makes one on a backing descriptor.
+template <uint64_t kRequest>
+  requires(IoctlWithoutArgument<kRequest> &&
+           !std::is_same_v<IoctlResult<kRequest>, FileDescriptor>)
+absl::StatusOr<IoctlResult<kRequest>> ioctl(const BackingFd &fd) {
+  return syscalls::ioctl<kRequest>(BackingAccess::Get(fd));
+}
+
+// fcntl(2), the commands of syscalls::fcntl.
+template <int kCommand>
+  requires(kCommand == F_GETFD || kCommand == F_GETFL)
+absl::StatusOr<int> fcntl(const BackingFd &fd) {
+  return syscalls::fcntl<kCommand>(BackingAccess::Get(fd));
+}
+template <int kCommand>
+  requires(kCommand == F_SETFL)
+absl::Status fcntl(const BackingFd &fd, int flags) {
+  return syscalls::fcntl<kCommand>(BackingAccess::Get(fd), flags);
+}
+
+}  // namespace syscalls
 
 }  // namespace dcfs
 

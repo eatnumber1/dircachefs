@@ -567,6 +567,7 @@ cc_library(
       "//tools:__pkg__",
     ],
     deps = [
+      ":backing_fd",
       ":syscalls",
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
@@ -575,7 +576,7 @@ cc_library(
 )
 
 # The descriptor types of the backing filesystem (backing_fd.h). Only the
-# overloads of :backing_syscalls (later) and //dcfs/testonly:backing_adopt
+# overloads of :backing_syscalls and //dcfs/testonly:backing_adopt
 # reach into them, which tools/style_matchers/backing_access.query pins.
 cc_library(
     name = "backing_fd",
@@ -657,15 +658,56 @@ qemu_cc_test(
     name = "backing_syscalls_test",
     size = "small",
     srcs = ["backing_syscalls_test.cc"],
+    # name_to_handle_at, xattrs and FS_IOC_GETVERSION need a real filesystem.
+    disks = [("vdb", "ext4", "32M")],
     deps = [
+      ":backing_fd",
       ":backing_syscalls",
       ":status",
+      ":syscalls",
       ":syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
+      "//dcfs/testonly:files",
       "@absl//absl/container:fixed_array",
       "@absl//absl/log",
       "@absl//absl/status",
       "@absl//absl/status:status_matchers",
+      "@googletest//:gtest_main",
+    ],
+)
+
+# The typed overloads of backing_syscalls.h reach the same hook as their
+# Backing* twins: a fault wrapped on the thin function fails both, by its
+# mangled name.
+wrapped_qemu_cc_test(
+    name = "backing_syscalls_hooks_test",
+    wrappers = "suite",
+    size = "small",
+    srcs = [
+      "backing_syscalls_hooks_test.cc",
+      "backing_syscalls_hooks_test_fakes.h",
+    ],
+    linkopts = ["-Wl,--wrap=" + symbol for symbol in [
+      "_ZN4dcfs8syscalls4readERKNS_14FileDescriptorEPvm",
+      "_ZN4dcfs8syscalls4readERKNS_9BackingFdEPvm",
+      "_ZN4dcfs8syscalls6openatENS_5DirFdENSt3__117basic_string_viewIcNS2_" +
+      "11char_traitsIcEEEEij",
+      "_ZN4dcfs8syscalls9renameat2ENS_5DirFdENSt3__117basic_string_viewIcNS2_" +
+      "11char_traitsIcEEEES1_S6_j",
+      "_ZN4dcfs8syscalls15copy_file_rangeERKNS_14FileDescriptorElS3_lmj",
+      "_ZN4dcfs8syscalls5fsyncERKNS_14FileDescriptorE",
+      "_ZN4dcfs8syscalls9fdatasyncERKNS_14FileDescriptorE",
+      "_ZN4dcfs8syscalls6syncfsERKNS_14FileDescriptorE",
+    ]],
+    deps = [
+      ":backing_fd",
+      ":backing_syscalls",
+      ":status",
+      ":syscalls",
+      "//dcfs/testonly:wrapper_calls",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
       "@googletest//:gtest_main",
     ],
 )

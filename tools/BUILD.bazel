@@ -2536,6 +2536,7 @@ genquery(
 WRAP_BINARIES = [
     "//dcfs:backing_fault_test_bin",
     "//dcfs:backing_subvolume_fault_test_bin",
+    "//dcfs:backing_syscalls_hooks_test_bin",
     "//dcfs:backing_test_bin",
     "//dcfs:backing_version_gate_test_bin",
     "//dcfs:clone_source_test_bin",
