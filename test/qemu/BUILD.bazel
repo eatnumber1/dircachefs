@@ -7,6 +7,7 @@ load("@rules_python//python:py_test.bzl", "py_test")
 load("//formal:trace.bzl", "tla_trace_test")
 load("//test/qemu:host_only.bzl", "HOST_ONLY_CC_COMPATIBLE", "HOST_ONLY_COMPATIBLE", "NOT_COVERAGE_COMPATIBLE")
 load(":block_size_env_test.bzl", "block_size_env_test")
+load(":exec_properties_test.bzl", "exec_properties_test")
 load(":host_sh.bzl", "host_sh_test")
 load(":guest_daemon.bzl", "guest_daemon")
 load(
@@ -7424,6 +7425,29 @@ block_size_env_test(
     target = ":xfstests_21_native_test_ext4",
 )
 
+# Every guest test target asks its executor for a grace period, so that a
+# timeout SIGTERMs uml_time_travel_host (exec_properties_test.bzl): qemu_test's
+# QEMU and UML targets and qemu_cc_test's.
+exec_properties_test(
+    name = "exec_properties_qemu_test",
+    target = ":xfstests_21_native_test_ext4",
+)
+
+exec_properties_test(
+    name = "exec_properties_qemu_uml_test",
+    target = ":idle_long_test_uml",
+)
+
+exec_properties_test(
+    name = "exec_properties_qemu_cc_test",
+    target = ":dio_alignment_test",
+)
+
+exec_properties_test(
+    name = "exec_properties_qemu_cc_uml_test",
+    target = ":time_travel_disks_test_uml",
+)
+
 # Every refusal of qemu_test, qemu_test_matrix and qemu_cc_test (step 25.56).
 refusals_test_suite(
     name = "refusals_test",
@@ -7717,6 +7741,40 @@ cc_library(
     ],
 )
 
+# The messages of UML's time-travel=ext protocol (row F1540).
+cc_library(
+    name = "time_travel_message",
+    testonly = 1,
+    hdrs = ["time_travel_message.h"],
+)
+
+# The last messages of a time-travel run, for the report of a host that is
+# killed while the guest hangs (row F1540).
+cc_library(
+    name = "time_travel_trace",
+    testonly = 1,
+    srcs = ["time_travel_trace.cc"],
+    hdrs = ["time_travel_trace.h"],
+    deps = [
+        ":time_travel_message",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "time_travel_trace_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["time_travel_trace_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":time_travel_message",
+        ":time_travel_trace",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The controller side of UML's time-travel=ext protocol for one guest (row
 # F1540), driven through a link so that time_travel_controller_test needs no
 # UML.
@@ -7726,6 +7784,8 @@ cc_library(
     srcs = ["time_travel_controller.cc"],
     hdrs = ["time_travel_controller.h"],
     deps = [
+        ":time_travel_message",
+        ":time_travel_trace",
         "//dcfs:status",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
@@ -7743,6 +7803,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":time_travel_controller",
+        ":time_travel_message",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
@@ -7781,6 +7842,7 @@ cc_test(
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
         ":time_travel_controller",
+        ":time_travel_message",
         ":vhost_user_blk",
         "//dcfs/testonly:assert_ok_and_assign",
         "@absl//absl/status",
@@ -7814,6 +7876,7 @@ cc_library(
     deps = [
         ":socket_io",
         ":time_travel_controller",
+        ":time_travel_message",
         "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "//dcfs/testonly:syscalls_extra",
@@ -7864,6 +7927,7 @@ cc_library(
     hdrs = ["combined_link.h"],
     deps = [
         ":time_travel_controller",
+        ":time_travel_message",
         ":unix_time_travel_link",
         ":unix_vhost_user_link",
         ":vhost_user_blk",
@@ -7889,6 +7953,7 @@ cc_test(
         ":link_test_wire",
         ":socket_io",
         ":time_travel_controller",
+        ":time_travel_message",
         ":unix_time_travel_link",
         ":unix_vhost_user_link",
         ":vhost_user_blk",
@@ -7917,6 +7982,7 @@ cc_test(
         ":link_test_wire",
         ":socket_io",
         ":time_travel_controller",
+        ":time_travel_message",
         ":unix_time_travel_link",
         ":unix_vhost_user_link",
         ":vhost_user_blk",
@@ -7950,6 +8016,7 @@ cc_library(
         ":unix_vhost_user_link",
         ":vhost_user_blk",
         ":vhost_user_blk_io",
+        "//dcfs:backing_syscalls",
         "//dcfs:syscalls",
         "//dcfs/testonly:syscalls_extra",
         "@absl//absl/container:flat_hash_set",
@@ -7959,6 +8026,7 @@ cc_library(
         "@absl//absl/status:statusor",
         "@absl//absl/strings",
         "@absl//absl/time",
+        "@absl//absl/types:optional_ref",
     ],
 )
 
@@ -7990,6 +8058,7 @@ cc_test(
         ":link_test_wire",
         ":socket_io",
         ":time_travel_controller",
+        ":time_travel_message",
         ":uml_time_travel_host_lib",
         ":vhost_user_blk",
         "//dcfs:backing_syscalls",
@@ -7999,6 +8068,33 @@ cc_test(
         "//dcfs/testonly:syscalls_extra",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+# What uml_time_travel_host says when it gets SIGTERM (row F1540): the real
+# program, a guest written in the test.
+cc_test(
+    name = "uml_time_travel_host_sigterm_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["uml_time_travel_host_sigterm_test.cc"],
+    data = [":uml_time_travel_host"],
+    env = {"UML_TIME_TRAVEL_HOST": "$(rootpath :uml_time_travel_host)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":environment_of_this_process",
+        ":link_test_wire",
+        ":socket_io",
+        ":time_travel_message",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest_main",
@@ -8017,6 +8113,7 @@ cc_test(
         ":link_test_wire",
         ":socket_io",
         ":time_travel_controller",
+        ":time_travel_message",
         ":unix_time_travel_link",
         ":unix_vhost_user_link",
         ":vhost_user_blk",
@@ -8054,6 +8151,7 @@ cc_test(
         ":link_test_wire",
         ":socket_io",
         ":time_travel_controller",
+        ":time_travel_message",
         ":unix_time_travel_link",
         ":unix_vhost_user_link",
         ":vhost_user_blk",

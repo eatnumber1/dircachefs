@@ -62,6 +62,7 @@ load(
 )
 load(
     "//test/qemu:qemu_test.bzl",
+    "GUEST_TEST_EXEC_PROPERTIES",
     "QEMU_OVERHEAD_MB",
     "expected_skips_select",
     "mem_args_for",
@@ -489,6 +490,7 @@ def qemu_cc_test(
     if not time_travel:
         host_sh_test(
             name = name,
+            exec_properties = GUEST_TEST_EXEC_PROPERTIES,
             srcs = ["//test/qemu:scripts/run-qemu.sh"],
             data = kernel_data + qemu_data + disk_data + [
                 ":" + initramfs_out,

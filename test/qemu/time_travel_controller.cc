@@ -7,12 +7,15 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <string>
 #include <utility>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
+#include "test/qemu/time_travel_message.h"
+#include "test/qemu/time_travel_trace.h"
 
 namespace dcfs {
 namespace {
@@ -55,14 +58,31 @@ absl::Status TimeTravelController::Schedule(std::uint64_t time,
 absl::Status TimeTravelController::Run() {
   for (;;) {
     ASSIGN_OR_RETURN(TimeTravelMessage message, link_->Receive());
+    trace_.Record(TimeTravelDirection::kGuestToHost, message, now_);
     RETURN_IF_ERROR(Handle(message));
   }
 }
 
+std::string TimeTravelController::DescribeState() const {
+  if (run_ack_seq_.has_value()) {
+    return absl::StrCat("waiting for the guest's ACK of RUN seq ",
+                        *run_ack_seq_);
+  }
+  if (waiting_) {
+    return absl::StrCat("holding a WAIT (request ", request_.value_or(0),
+                        " ns, holds=", holds_, ")");
+  }
+  return "waiting for a guest message";
+}
+
+absl::Status TimeTravelController::Send(const TimeTravelMessage &message) {
+  trace_.Record(TimeTravelDirection::kHostToGuest, message, now_);
+  return link_->Send(message);
+}
+
 absl::Status TimeTravelController::Ack(const TimeTravelMessage &message,
                                        std::uint64_t time) {
-  return link_->Send(
-      {.op = TimeTravelOp::kAck, .seq = message.seq, .time = time});
+  return Send({.op = TimeTravelOp::kAck, .seq = message.seq, .time = time});
 }
 
 absl::Status TimeTravelController::Handle(const TimeTravelMessage &message) {
@@ -81,9 +101,10 @@ absl::Status TimeTravelController::Handle(const TimeTravelMessage &message) {
     if (started_) return absl::InvalidArgumentError("START twice");
     started_ = true;
     static constexpr std::array<std::byte, kSharedPageBytes> kPage = {};
-    return link_->SendStartAck(
-        {.op = TimeTravelOp::kAck, .seq = message.seq, .time = kClientId},
-        kPage);
+    TimeTravelMessage ack = {
+        .op = TimeTravelOp::kAck, .seq = message.seq, .time = kClientId};
+    trace_.Record(TimeTravelDirection::kHostToGuest, ack, now_);
+    return link_->SendStartAck(ack, kPage);
   }
   if (!started_) return absl::InvalidArgumentError("message before START");
   switch (message.op) {
@@ -156,7 +177,7 @@ absl::Status TimeTravelController::Grant(std::uint64_t time) {
   request_.reset();
   waiting_ = false;
   run_ack_seq_ = seq;
-  return link_->Send({.op = TimeTravelOp::kRun, .seq = seq, .time = now_});
+  return Send({.op = TimeTravelOp::kRun, .seq = seq, .time = now_});
 }
 
 }  // namespace dcfs

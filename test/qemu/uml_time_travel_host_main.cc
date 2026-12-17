@@ -4,8 +4,16 @@
 // holds 108 bytes). Standard input and output are one socket whose other end
 // the runner holds: "READY" is written once both sockets listen, and its end
 // of file ends a wait for a guest that never came. Exits 0 when the guest ends
-// cleanly, else 1 with the status on standard error; 2 for a bad command
-// line.
+// cleanly, else 1 with the status on standard error; 2 for a bad command line.
+// On SIGTERM it reports the last messages on standard error, exits 1; that is
+// acted on only at the two polls (AcceptGuest, CombinedLink::Receive): a host
+// blocked elsewhere, as in a send to a full guest socket, ends at SIGKILL.
+
+// include-cleaner: sigset_t is this header's, SIGTERM the next one's.
+#include <bits/types/sigset_t.h>
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <signal.h>
+
 #include <cstdint>
 #include <cstdio>
 #include <string>
@@ -19,6 +27,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
 #include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
 #include "dcfs/testonly/syscalls_extra.h"
 #include "test/qemu/uml_time_travel_host.h"
 
@@ -51,6 +60,8 @@ constexpr int kBadCommandLine = 2;
 constexpr int kShutWrite = 1;
 // Standard input, where the runner leaves its socket.
 constexpr int kRunnerDescriptor = 0;
+// Standard error, where the report of a host told to stop goes.
+constexpr int kReportDescriptor = 2;
 
 }  // namespace
 
@@ -87,6 +98,30 @@ int main(int argc, char **argv) {
                   runner.status().ToString());
     return 1;
   }
+  // SIGTERM (what Bazel sends a test that times out) is read from a
+  // descriptor, so that no work is done in a signal handler and the loop's
+  // poll ends when it comes; the report goes to standard error. A remote
+  // executor sends it at a timeout only for a test with a termination grace
+  // period (GUEST_TEST_EXEC_PROPERTIES in qemu_test.bzl); with none it
+  // SIGKILLs and nothing is reported.
+  sigset_t terminate_signals;
+  sigemptyset(&terminate_signals);
+  sigaddset(&terminate_signals, SIGTERM);
+  absl::Status blocked =
+      dcfs::syscalls::pthread_sigmask(SIG_BLOCK, terminate_signals);
+  absl::StatusOr<dcfs::FileDescriptor> terminate =
+      blocked.ok() ? dcfs::syscalls::signalfd(terminate_signals)
+                   : absl::StatusOr<dcfs::FileDescriptor>(blocked);
+  absl::StatusOr<dcfs::FileDescriptor> report =
+      dcfs::AdoptInheritedDescriptor(kReportDescriptor);
+  if (!terminate.ok() || !report.ok()) {
+    absl::FPrintF(
+        stderr, "uml_time_travel_host: %s\n",
+        (terminate.ok() ? report.status() : terminate.status()).ToString());
+    return 1;
+  }
+  options.terminate = &*terminate;
+  options.report = &*report;
   // The ready line, then the end of this side's output: the runner reads to
   // that end, and a host that died first has no line to read.
   absl::Status ended = dcfs::RunUmlTimeTravelHost(options, *runner, [&runner] {
@@ -96,6 +131,8 @@ int main(int argc, char **argv) {
     }
     return dcfs::Shutdown(*runner, kShutWrite);
   });
+  // Told to stop: the report said so on standard error already.
+  if (absl::IsCancelled(ended)) return 1;
   if (!ended.ok()) {
     absl::FPrintF(stderr, "uml_time_travel_host: %s\n", ended.ToString());
     return 1;

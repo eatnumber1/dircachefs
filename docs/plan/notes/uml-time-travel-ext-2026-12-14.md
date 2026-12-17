@@ -698,6 +698,12 @@ runner should print its tail when the run is killed. A device socket that
 drops mid-I/O should fail the controller loudly (non-zero exit), not hang.
 The no-timers rule forbids the controller deciding "stuck" by a deadline;
 the Bazel limit is the only hang guard, as it is for every guest test now.
+Done 2026-12-17: on SIGTERM, uml_time_travel_host writes its last 32
+messages and what it waits for to the test log. On a remote executor that
+SIGTERM comes only to a target with a termination grace period
+(`GUEST_TEST_EXEC_PROPERTIES` in `test/qemu/qemu_test.bzl`, 20 s); with
+none, BuildBuddy SIGKILLs the process tree at the deadline and the log is
+silent (measured: two probes of a hung guest, without and with it).
 
 A guest that busy-loops also hangs under `ext`: with no wall-clock timer,
 guest time does not pass while a CPU spins, so a thread that waits for a

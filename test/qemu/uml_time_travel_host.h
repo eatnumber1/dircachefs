@@ -43,6 +43,17 @@ struct UmlTimeTravelHostOptions {
   VhostUserBlkLatencies latencies;
   // What the guest's GET_TOD answers: nanoseconds since 1970.
   std::uint64_t epoch_ns = 0;
+  // A descriptor that polls readable when the host is to stop (the signalfd
+  // of SIGTERM, which Bazel sends a test that times out). Null: never. Then
+  // the host writes its report (below) to `report` and returns Cancelled.
+  const FileDescriptor *terminate = nullptr;
+  // Where that report goes (standard error); null: nowhere. It is one line
+  // per message of the last kTimeTravelTraceMessages, oldest first
+  // (time_travel_trace.h), each after "uml_time_travel_host: ", then one line
+  // of what the controller waits for (TimeTravelController::DescribeState)
+  // and each disk's requests in flight. A hang guard's report only: it
+  // decides no verdict.
+  const FileDescriptor *report = nullptr;
 };
 
 // Opens the images, listens on every socket, calls `ready` (from then on a
@@ -51,8 +62,9 @@ struct UmlTimeTravelHostOptions {
 // its START. OK when the guest ends with no I/O in flight. Otherwise the
 // status of what failed: no disk (InvalidArgument), an image or a socket,
 // `ready`, `abandon` readable or hung up before the guest connected
-// (FailedPrecondition), or TimeTravelController::Run() (such as DataLoss for
-// a guest that left I/O unfinished).
+// (FailedPrecondition), `options.terminate` readable (Cancelled, after the
+// report), or TimeTravelController::Run() (such as DataLoss for a guest that
+// left I/O unfinished). Both blocking polls watch `terminate`.
 absl::Status RunUmlTimeTravelHost(const UmlTimeTravelHostOptions &options,
                                   const FileDescriptor &abandon,
                                   absl::FunctionRef<absl::Status()> ready);

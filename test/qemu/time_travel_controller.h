@@ -16,35 +16,15 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <string>
 
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "test/qemu/time_travel_message.h"
+#include "test/qemu/time_travel_trace.h"
 
 namespace dcfs {
-
-// enum um_timetravel_ops, with the values of the header.
-enum class TimeTravelOp : std::uint32_t {
-  kAck = 0,
-  kStart = 1,
-  kRequest = 2,
-  kWait = 3,
-  kGet = 4,
-  kUpdate = 5,
-  kRun = 6,
-  kFreeUntil = 7,
-  kGetTod = 8,
-  kBroadcast = 9,
-};
-
-// struct um_timetravel_msg: 16 bytes on the wire (op, seq, time in ns).
-struct TimeTravelMessage {
-  TimeTravelOp op;
-  std::uint32_t seq;
-  std::uint64_t time;
-
-  bool operator==(const TimeTravelMessage &) const = default;
-};
 
 // The controller's end of the guest's socket. A real one wraps the connected
 // Unix socket; the unit test's is a script.
@@ -118,6 +98,16 @@ class TimeTravelController {
   // the socket, which is an error here (the caller decides it is expected).
   absl::Status Run();
 
+  // The last kTimeTravelTraceMessages messages in both directions, for the
+  // report of a host that is killed while the guest hangs. It decides no
+  // verdict.
+  const TimeTravelTrace &trace() const { return trace_; }
+
+  // What the controller waits for, in words: "waiting for a guest message",
+  // "waiting for the guest's ACK of RUN seq N", or "holding a WAIT (request T
+  // ns, holds=H)" while a completion's hold keeps the RUN back.
+  std::string DescribeState() const;
+
  private:
   TimeTravelController(std::unique_ptr<TimeTravelLink> link,
                        std::uint64_t time_of_day_ns);
@@ -128,8 +118,12 @@ class TimeTravelController {
   // request, while the guest waits.
   absl::Status Advance();
   absl::Status Grant(std::uint64_t time);
+  // Notes the message in the trace, then sends it: a send that blocks or
+  // fails is already in the report.
+  absl::Status Send(const TimeTravelMessage &message);
 
   std::unique_ptr<TimeTravelLink> link_;
+  TimeTravelTrace trace_;
   std::uint64_t time_of_day_ns_;
   std::uint64_t now_ = 0;
   bool started_ = false;

@@ -26,6 +26,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/time_travel_controller.h"
+#include "test/qemu/time_travel_message.h"
 
 namespace dcfs {
 namespace {
@@ -970,6 +971,56 @@ TEST_F(DeviceTest, IoIsInFlightFromTheKickUntilTheGuestsReplyToTheCall) {
   Idle();
   EXPECT_EQ(driver_.calls.size(), 1u);
   EXPECT_FALSE(device_->IoInFlight());
+}
+
+// What a killed host reports for the disk: the requests kicked and not yet
+// completed on the controller.
+TEST_F(DeviceTest, RequestsInFlightCountsAKickedRequestUntilItCompletes) {
+  Handshake();
+  Submit(kFlush, 0, {});
+  EXPECT_EQ(device_->RequestsInFlight(), 0);
+  ASSERT_THAT(Kick(), IsOk());
+  EXPECT_EQ(device_->RequestsInFlight(), 1);
+  Idle();
+  EXPECT_EQ(device_->RequestsInFlight(), 0);
+}
+
+// A count, not a flag: two kicked requests are two.
+TEST_F(DeviceTest, RequestsInFlightCountsEveryKickedRequest) {
+  constexpr int kRequests = 2;
+  Handshake();
+  Submit(kFlush, 0, {});
+  Submit(kFlush, 0, {});
+  ASSERT_THAT(Kick(), IsOk());
+  EXPECT_EQ(device_->RequestsInFlight(), kRequests);
+  Idle();
+  EXPECT_EQ(device_->RequestsInFlight(), 0);
+}
+
+// A request is done when Complete ran, not when the guest has answered the
+// call that told it so: the report of a hang must not count a finished
+// request while the controller holds the guest for that reply.
+TEST_F(DeviceTest, RequestsInFlightEndsAtTheCompletionNotTheGuestsReply) {
+  Handshake();
+  Submit(kFlush, 0, {});
+  ASSERT_THAT(Kick(), IsOk());
+  before_reply_ = [this] {
+    EXPECT_EQ(device_->RequestsInFlight(), 0);
+    ++replies_checked_;
+  };
+  Idle();
+  EXPECT_EQ(replies_checked_, 1);
+}
+
+// A malformed chain is answered like any other, so it counts until then.
+TEST_F(DeviceTest, ARequestWithAMalformedChainCountsUntilItCompletes) {
+  Handshake();
+  Submit(kFlush, 0, {});
+  SetDesc(0, kHeaders, kBlkHeaderBytes, 0);  // the header, with nothing after
+  ASSERT_THAT(Kick(), IsOk());
+  EXPECT_EQ(device_->RequestsInFlight(), 1);
+  Idle();
+  EXPECT_EQ(device_->RequestsInFlight(), 0);
 }
 
 TEST_F(DeviceTest, AReplyWithNoCallOutstandingIsAnError) {

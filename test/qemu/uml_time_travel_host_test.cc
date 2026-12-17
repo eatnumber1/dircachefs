@@ -30,7 +30,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/link_test_wire.h"
 #include "test/qemu/socket_io.h"
-#include "test/qemu/time_travel_controller.h"
+#include "test/qemu/time_travel_message.h"
 #include "test/qemu/vhost_user_blk_wire.h"
 
 namespace dcfs {

@@ -15,6 +15,7 @@
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
 #include "test/qemu/time_travel_controller.h"
 #include "test/qemu/unix_time_travel_link.h"
@@ -41,6 +42,12 @@ class CombinedLink : public TimeTravelLink {
   // message of that disk is FailedPrecondition. InvalidArgument for an index
   // with no disk.
   absl::Status SetDevice(std::size_t index, VhostUserBlk *device);
+
+  // Receive also polls `interrupt`, which outlives the link, and returns
+  // Cancelled as soon as it is readable, before it serves or reads anything
+  // else. Null (the start) polls nothing more. A host that is told to stop
+  // (SIGTERM through a signalfd) ends the blocked poll this way.
+  void SetInterrupt(const FileDescriptor *interrupt) { interrupt_ = interrupt; }
 
   // Blocks until a time-travel message arrives; handles every pending device
   // message first, disk by disk in index order (each disk's main socket,
@@ -87,6 +94,7 @@ class CombinedLink : public TimeTravelLink {
 
   std::unique_ptr<UnixTimeTravelLink> time_travel_;
   std::vector<Disk> disks_;
+  const FileDescriptor *interrupt_ = nullptr;
 };
 
 }  // namespace dcfs

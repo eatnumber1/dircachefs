@@ -19,6 +19,7 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/time_travel_message.h"
 
 namespace dcfs {
 namespace {
@@ -434,6 +435,46 @@ TEST_F(ControllerTest, GetIsNowNotTheLastRequest) {
 TEST_F(ControllerTest, AClosedSocketEndsWithAnError) {
   guest_.Send(TimeTravelOp::kGet);
   EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kUnavailable);
+}
+
+// What a killed host reports: every message in both directions with the
+// virtual time it went at, and what the controller was waiting for.
+TEST_F(ControllerTest, TheTraceHoldsEveryMessageOfARunWithTheTimeItWentAt) {
+  guest_.IdleUntil(kRequested);
+  controller_->Run().IgnoreError();
+  EXPECT_THAT(controller_->trace().Lines(),
+              ElementsAre("guest->host START time=0 seq=1 now=0",
+                          "host->guest ACK time=0 seq=1 now=0",
+                          "guest->host REQUEST time=500 seq=2 now=0",
+                          "host->guest ACK time=0 seq=2 now=0",
+                          "guest->host WAIT time=0 seq=3 now=0",
+                          "host->guest ACK time=0 seq=3 now=0",
+                          "host->guest RUN time=500 seq=1 now=500",
+                          "guest->host ACK time=0 seq=1 now=500"));
+  EXPECT_EQ(controller_->DescribeState(), "waiting for a guest message");
+}
+
+TEST_F(ControllerTest, TheStateNamesTheRunWhoseAckIsAwaited) {
+  guest_.Send(TimeTravelOp::kRequest, kRequested);
+  guest_.Send(TimeTravelOp::kWait);
+  controller_->Run().IgnoreError();
+  EXPECT_EQ(controller_->DescribeState(),
+            "waiting for the guest's ACK of RUN seq 1");
+}
+
+TEST_F(ControllerTest, TheStateNamesAWaitHeldByACompletion) {
+  ASSERT_TRUE(controller_
+                  ->Schedule(kEarly,
+                             [this] {
+                               controller_->Hold();
+                               return absl::OkStatus();
+                             })
+                  .ok());
+  guest_.Send(TimeTravelOp::kRequest, kRequested);
+  guest_.Send(TimeTravelOp::kWait);
+  controller_->Run().IgnoreError();
+  EXPECT_EQ(controller_->DescribeState(),
+            "holding a WAIT (request 500 ns, holds=1)");
 }
 
 }  // namespace

@@ -27,6 +27,7 @@
 #include "test/qemu/link_test_wire.h"
 #include "test/qemu/socket_io.h"
 #include "test/qemu/time_travel_controller.h"
+#include "test/qemu/time_travel_message.h"
 #include "test/qemu/unix_time_travel_link.h"
 #include "test/qemu/unix_vhost_user_link.h"
 #include "test/qemu/vhost_user_blk.h"

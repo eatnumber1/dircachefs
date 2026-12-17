@@ -184,6 +184,7 @@ absl::Status VhostUserBlk::Schedule(Request request) {
         break;  // unsupported: answered at once
     }
   }
+  ++requests_in_flight_;
   return controller_->Schedule(
       controller_->now() + latency,
       [this, request = std::move(request)] { return Complete(request); });
@@ -254,6 +255,7 @@ std::uint8_t VhostUserBlk::Execute(const Request &request,
 }
 
 absl::Status VhostUserBlk::Complete(const Request &request) {
+  --requests_in_flight_;
   std::uint32_t written = 0;
   std::uint8_t status = Execute(request, written);
   std::uint32_t used_len = 0;

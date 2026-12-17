@@ -129,6 +129,10 @@ class VhostUserBlk {
     return calls_in_flight_ > 0 || controller_->HasPending();
   }
 
+  // The requests the guest kicked that have not completed: for the report of
+  // a host that is killed while the guest hangs.
+  int RequestsInFlight() const { return requests_in_flight_; }
+
  private:
   struct Region {
     std::uint64_t guest_addr;
@@ -219,6 +223,8 @@ class VhostUserBlk {
   std::uint16_t used_idx_ = 0;
   // Calls sent whose reply has not come back.
   int calls_in_flight_ = 0;
+  // Requests scheduled on the controller whose completion has not run.
+  int requests_in_flight_ = 0;
 };
 
 }  // namespace dcfs

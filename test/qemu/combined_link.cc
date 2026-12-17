@@ -20,7 +20,7 @@
 #include "absl/types/optional_ref.h"
 #include "dcfs/fd.h"
 #include "dcfs/syscalls.h"
-#include "test/qemu/time_travel_controller.h"
+#include "test/qemu/time_travel_message.h"
 #include "test/qemu/unix_time_travel_link.h"
 #include "test/qemu/unix_vhost_user_link.h"
 #include "test/qemu/vhost_user_blk.h"
@@ -98,6 +98,11 @@ std::vector<syscalls::PollEntry> CombinedLink::PollEntries() const {
                                  : *disk.link->listener(),
                        .events = POLLIN});
   }
+  // Last, after the disks' entries.
+  entries.push_back({.fd = interrupt_ == nullptr
+                               ? absl::optional_ref<const FileDescriptor>()
+                               : *interrupt_,
+                     .events = POLLIN});
   return entries;
 }
 
@@ -128,6 +133,9 @@ absl::StatusOr<TimeTravelMessage> CombinedLink::Receive() {
   for (;;) {
     std::vector<syscalls::PollEntry> entries = PollEntries();
     RETURN_IF_ERROR(syscalls::poll(entries, absl::InfiniteDuration()).status());
+    // First: a guest that died with the host's stop pending must not be
+    // reported as the failure it caused.
+    if (Ready(entries.back())) return absl::CancelledError("interrupted");
     ASSIGN_OR_RETURN(bool progressed, AcceptOrServe(entries));
     if (progressed) continue;
     if (Ready(entries[0])) return ReceiveTimeTravel();

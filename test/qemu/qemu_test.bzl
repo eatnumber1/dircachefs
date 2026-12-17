@@ -44,6 +44,15 @@ load(
     "virtio_devices",
 )
 
+# Grace period between SIGTERM and SIGKILL at a remote timeout (row F1540):
+# BuildBuddy's TerminationGracePeriodPropertyName (server/util/platform/
+# platform.go), capped by the executor at one minute. At 0, the default, it
+# SIGKILLs the tree; with a period it SIGTERMs the process group first, and
+# uml_time_travel_host writes its last messages to the test log. Per target,
+# not .bazelrc, whose global default would change every remote action's cache
+# key; it merges with .bazelrc's container-image default.
+GUEST_TEST_EXEC_PROPERTIES = {"termination-grace-period": "20s"}
+
 # Guest memory (step 6.2). Every guest has an allowance, in MiB, passed to
 # run-qemu.sh as --mem; the defaults below are for a test that is no bigger
 # than the lightest. The measurements and the rule they follow (peak +
@@ -302,6 +311,7 @@ def uml_test_target(
     ] if scripts else []
     cc_test(
         name = label_name + "_uml",
+        exec_properties = GUEST_TEST_EXEC_PROPERTIES,
         size = size,
         timeout = ONE_LIMIT,
         deps = ["//test/qemu:uml_runner_lib"],
@@ -760,6 +770,7 @@ def qemu_test(
         return
     host_sh_test(
         name = name,
+        exec_properties = GUEST_TEST_EXEC_PROPERTIES,
         srcs = ["scripts/run-qemu.sh"],
         data = kernel_data + qemu_data + [
             initramfs,
