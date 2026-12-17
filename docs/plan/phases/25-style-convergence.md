@@ -1257,10 +1257,16 @@ kernel holds inode numbers that live in the database).
   database's files aside (`dcfs.db` -> `dcfs.db.poisoned`, and its
   `-wal`/`-shm` likewise; russ: "Maybe rename it to a .poisoned file for
   forensics at a later time"; an older `.poisoned` set is replaced) so the
-  next start cannot recover a gapped WAL, and the daemon ends through
-  25.9's poisoned path with a non-zero status, logging where the files
-  went. The next start creates a fresh database (the first-mount path). A
-  failed rename is logged; nothing more is tried.
+  next start cannot recover a gapped WAL, and the daemon ends with a
+  non-zero status, logging where the files went. It ends by a failed
+  Status returned all the way up to and from `main()`, not through a
+  poisoned path (25.9's backing door and its poisoned shutdown are
+  removed: a failed credential restore calls `_Exit`) and not by a crash
+  call. russ, 2026-12-17: "because the runtime state of the program isn't
+  corrupt (e.g. we're still the right user) we can do this by returning
+  all the way up to and from main(). So no _Exit or exit() call. Only a
+  chain of failed Status." The next start creates a fresh database (the
+  first-mount path). A failed rename is logged; nothing more is tried.
 - Test first: a `--wrap` fault on the WAL's fsync; the EIO, the renamed
   files, the non-zero exit, and a clean start afterwards.
 - The model: a durable point may fail only by ending the run with the
