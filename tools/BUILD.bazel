@@ -1046,6 +1046,18 @@ cc_library(
     ],
 )
 
+cc_test(
+    name = "history_gate_lib_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["history_gate_lib_test.cc"],
+    deps = [
+        ":history_gate_lib",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A program the gate runs, ended with its processes by a signal.
 cc_library(
     name = "gate_child",

@@ -1099,6 +1099,26 @@ TEST_F(HistoryGateTest, LocalRunsNoRemoteFlag) {
   }
 }
 
+// Exit 34 is any remote failure: the last line says which kind from the
+// errors Bazel printed, and names no key. Another exit, or an exit 34 with no
+// such errors, keeps the line it had.
+TEST_F(HistoryGateTest, ANoVerdictOfExit34SaysWhichKindOfFailureItWas) {
+  Result run =
+      Expect(2,
+             "(bazel exit 34: the remote service refused 1 action as "
+             "UNAUTHENTICATED, e.g. //x:every_test; nothing to rerun until it "
+             "accepts again)",
+             {base_, "HEAD"},
+             {{"TREE_STATUS", "34"},
+              {"FAKE_PARTIAL",
+               "ERROR: /w/x/BUILD:1:8: Testing //x:every_test failed: Remote "
+               "Execution Failure:\nUNAUTHENTICATED: x-buildbuddy-api-key: "
+               "SECRETKEY\n"}});
+  EXPECT_THAT(run.out, Not(HasSubstr("SECRETKEY")));
+  Expect(2, "(bazel exit 34)", {base_, "HEAD"}, {{"TREE_STATUS", "34"}});
+  Expect(2, "(bazel exit 1)", {base_, "HEAD"}, {{"TREE_STATUS", "1"}});
+}
+
 TEST_F(HistoryGateTest, AMergeAndATipThatDoesNotDescendAreRefused) {
   Branch("clean", base_);
   Change("docs", [&] { Append("README.md", "more\n"); });

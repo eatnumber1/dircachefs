@@ -192,6 +192,9 @@ constexpr int kSubjectsRefusal = 1;
 // to run (`bazel help test`, "Exit codes").
 constexpr int kBazelTestsFailed = 3;
 constexpr int kBazelNoTests = 4;
+// What Bazel exits with when a remote execution failed (`bazel help test`,
+// "Exit codes": a remote executor error).
+constexpr int kBazelRemoteFailure = 34;
 // What Bazel exits with when a build failed (`bazel help build`, "Exit
 // codes").
 constexpr int kBazelBuildFailed = 1;
@@ -1143,6 +1146,14 @@ void Gate::TakeTime(std::string_view mode, std::int64_t seconds,
   }
 }
 
+// What a no-verdict line says of Bazel's exit `code`: exit 34 is any remote
+// failure, so it also says which kind, from the errors in `output`.
+std::string ExitReason(int code, const std::string &output) {
+  std::string kinds =
+      code == kBazelRemoteFailure ? dcfs::RemoteFailureKinds(output) : "";
+  return absl::StrCat("bazel exit ", code, kinds.empty() ? "" : ": ", kinds);
+}
+
 // What a finished AFTER run's exit status says: a pass, failures the gate
 // names (true: the caller refuses them), or no verdict.
 bool Gate::TakeExit(std::string_view mode, int code, const std::string &output,
@@ -1166,7 +1177,7 @@ bool Gate::TakeExit(std::string_view mode, int code, const std::string &output,
   // part. The whole-tree roots always hold tests in the remote part.
   if (code == kBazelNoTests && mode == "local") return true;
   if (!NoKey(output)) return false;
-  return Die(absl::StrCat(no_verdict, " (bazel exit ", code, ")"));
+  return Die(absl::StrCat(no_verdict, " (", ExitReason(code, output), ")"));
 }
 
 // AFTER: at TIP, every test of the tree's test roots passes. Bazel exits 3

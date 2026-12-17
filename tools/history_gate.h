@@ -67,6 +67,16 @@ std::vector<std::string> FailedTargets(std::string_view output);
 // up to its `: (Exit N)`; each once, in order. Empty if the output has none.
 std::vector<std::string> FailedBuilds(std::string_view output);
 
+// Why a Bazel run that ended with exit 34 failed, from the error blocks of
+// its `output` (an `ERROR:` line and the lines after it that no other
+// Bazel line starts): the remote service refusing the credential
+// (UNAUTHENTICATED); a lost execution-update stream, whose action may have
+// finished and been cached; any other Remote Execution Failure or exit-34
+// action error. Each kind names its
+// count and up to three target labels; only labels and counts are returned,
+// never text of the output (headers, keys). Empty if the output has none.
+std::string RemoteFailureKinds(std::string_view output);
+
 // The BuildBuddy link of the last `INFO: Streaming build results to: URL`
 // line of `output`; empty if it has none.
 std::string InvocationLink(std::string_view output);

@@ -211,6 +211,121 @@ std::vector<std::string> FailedBuilds(std::string_view output) {
   return failed;
 }
 
+namespace {
+
+// How many target labels of a kind are named: chosen, enough to find the run.
+constexpr size_t kNamedLabels = 3;
+
+// The actions of one kind of remote failure: how many, and the first labels.
+struct Kind {
+  int count = 0;
+  std::vector<std::string> labels;
+};
+
+// The first Bazel label of `line`, cut at the first character a label has no
+// (so no header or key value that follows it is taken); empty if none.
+std::string FirstLabel(std::string_view line) {
+  for (std::string_view word : absl::StrSplit(line, ' ')) {
+    if (!absl::StartsWith(word, "//")) continue;
+    size_t end = 0;
+    while (end < word.size() &&
+           (absl::ascii_isalnum(static_cast<unsigned char>(word[end])) ||
+            absl::StrContains("/:_.+-", word[end]))) {
+      ++end;
+    }
+    return std::string(word.substr(0, end));
+  }
+  return "";
+}
+
+void Add(Kind &kind, const std::string &label) {
+  ++kind.count;
+  if (!label.empty() && kind.labels.size() < kNamedLabels) {
+    kind.labels.push_back(label);
+  }
+}
+
+// Whether `line` starts a Bazel line of its own, ending an error block (an
+// `ERROR:` line starts the next block: ErrorBlocks).
+bool EndsBlock(std::string_view line) {
+  return absl::StartsWith(line, "INFO: ") ||
+         absl::StartsWith(line, "WARNING: ") || absl::StartsWith(line, "//") ||
+         absl::StartsWith(line, "Executed ");
+}
+
+std::string Plural(int count, std::string_view one) {
+  return absl::StrCat(count, " ", one, count == 1 ? "" : "s");
+}
+
+std::string Described(const Kind &kind) {
+  return kind.labels.empty()
+             ? ""
+             : absl::StrCat(", e.g. ", absl::StrJoin(kind.labels, ", "));
+}
+
+// The error blocks of `output`: an `ERROR:` line with the lines after it up
+// to the next line of Bazel's own.
+std::vector<std::string> ErrorBlocks(std::string_view output) {
+  std::vector<std::string> blocks;
+  bool open = false;
+  for (std::string_view line : Lines(output)) {
+    bool starts = absl::StartsWith(line, "ERROR: ");
+    if (starts) blocks.emplace_back();
+    open = starts || (open && !EndsBlock(line));
+    if (open) absl::StrAppend(&blocks.back(), line, "\n");
+  }
+  return blocks;
+}
+
+// Whether `block` says a stream of execution updates was lost.
+bool LostStream(std::string_view block) {
+  constexpr auto kMarkers = std::to_array<std::string_view>(
+      {"receive execution update", "create pubsub channel"});
+  return absl::c_any_of(kMarkers, [&](std::string_view text) {
+    return absl::StrContains(block, text);
+  });
+}
+
+}  // namespace
+
+std::string RemoteFailureKinds(std::string_view output) {
+  Kind refused;
+  Kind lost;
+  Kind other;
+  for (const std::string &block : ErrorBlocks(output)) {
+    std::string label = FirstLabel(block.substr(0, block.find('\n')));
+    if (absl::StrContains(block, "UNAUTHENTICATED")) {
+      Add(refused, label);
+    } else if (LostStream(block)) {
+      Add(lost, label);
+    } else if (absl::StrContains(block, "Remote Execution Failure") ||
+               absl::StrContains(block.substr(0, block.find('\n')),
+                                 "(Exit 34)")) {
+      Add(other, label);
+    }
+  }
+  std::vector<std::string> clauses;
+  if (refused.count > 0) {
+    clauses.push_back(absl::StrCat(
+        "the remote service refused ", Plural(refused.count, "action"),
+        " as UNAUTHENTICATED", Described(refused),
+        "; nothing to rerun until it accepts again"));
+  }
+  if (lost.count > 0) {
+    clauses.push_back(absl::StrCat(
+        "lost ", Plural(lost.count, "execution-update stream"),
+        "; a rerun reads any that finished from the cache and runs the rest",
+        Described(lost).empty()
+            ? ""
+            : absl::StrCat(" (", Described(lost).substr(2), ")")));
+  }
+  if (other.count > 0) {
+    clauses.push_back(absl::StrCat(
+        Plural(other.count, "remote execution failure"), Described(other)));
+  }
+  return absl::StrJoin(clauses, "; ");
+}
+
 std::string InvocationLink(std::string_view output) {
   constexpr std::string_view kPrefix = "INFO: Streaming build results to: ";
   std::string link;

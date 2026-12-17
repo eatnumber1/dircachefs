@@ -1,0 +1,225 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Self-check of the pure part of the history gate that names why a Bazel run
+// ended with exit 34 (tools/history_gate.h, RemoteFailureKinds), from the
+// lines Bazel printed on 2026-12-16.
+#include <string>
+#include <string_view>
+
+#include "absl/strings/str_cat.h"
+#include "absl/strings/str_replace.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "tools/history_gate.h"
+
+namespace dcfs {
+namespace {
+
+using ::testing::HasSubstr;
+using ::testing::Not;
+
+constexpr std::string_view kRefused =
+    "ERROR: /w/tools/BUILD.bazel:1:8: Testing //tools:%s failed: Remote "
+    "Execution Failure:\n"
+    "rpc error: code = Unauthenticated desc = UNAUTHENTICATED: User not "
+    "found: incorrect key signing method: HS256\n";
+constexpr std::string_view kLost =
+    "ERROR: /w/tools/BUILD.bazel:1:8: Testing //tools:%s failed: Remote "
+    "Execution Failure:\n"
+    "receive execution update: rpc error: code = Unavailable desc = create "
+    "pubsub channel for execution updates: ERR max number of clients "
+    "reached\n";
+constexpr std::string_view kOther =
+    "ERROR: /w/tools/BUILD.bazel:1:8: Testing //tools:%s failed: Remote "
+    "Execution Failure:\n"
+    "the worker died\n";
+
+std::string Block(std::string_view shape, std::string_view name) {
+  return absl::StrReplaceAll(shape, {{"%s", name}});
+}
+
+TEST(RemoteFailureKinds, TheRefusedCredentialIsCountedWithItsFirstThreeLabels) {
+  std::string output = "INFO: Streaming build results to: https://bb/inv/1\n";
+  for (std::string_view name :
+       {"a_test", "b_test", "c_test", "d_test", "e_test"}) {
+    output += Block(kRefused, name);
+  }
+  std::string kinds = RemoteFailureKinds(output);
+  EXPECT_THAT(kinds, HasSubstr("refused 5 actions as UNAUTHENTICATED"));
+  EXPECT_THAT(kinds, HasSubstr("e.g. //tools:a_test, //tools:b_test, "
+                               "//tools:c_test;"));
+  EXPECT_THAT(kinds, Not(HasSubstr("d_test")));
+  EXPECT_THAT(kinds, HasSubstr("nothing to rerun until it accepts again"));
+}
+
+TEST(RemoteFailureKinds, ALostUpdateStreamSaysARerunReadsTheCache) {
+  std::string output = Block(kLost, "a_test") + Block(kLost, "b_test") +
+                       "ERROR: Build did NOT complete successfully\n";
+  EXPECT_THAT(RemoteFailureKinds(output),
+              HasSubstr("lost 2 execution-update streams; a rerun reads any "
+                        "that finished from the cache and runs the rest"));
+}
+
+// Each text a lost stream is told by, from Bazel's output of 2026-12-16.
+TEST(RemoteFailureKinds, EachFormOfALostStreamIsOne) {
+  EXPECT_THAT(
+      RemoteFailureKinds(
+          "ERROR: /x/test/qemu/BUILD.bazel:3701:11: Testing "
+          "//test/qemu:sibylfs_full_10_test failed: (Exit 34): Remote "
+          "Execution Failure:\nNot Found: receive execution update: rpc "
+          "error: code = Unavailable desc = PubSub channel "
+          "\"monitoredPubSub/taskStatusStream/{/uploads/u/blobs/b/225}\" "
+          "does not start with verification message\n"),
+      HasSubstr("lost 1 execution-update stream; a rerun reads any that "
+                "finished from the cache and runs the rest "
+                "(e.g. //test/qemu:sibylfs_full_10_test)"));
+  EXPECT_THAT(
+      RemoteFailureKinds(
+          "ERROR: /x/test/qemu/BUILD.bazel:2683:19: Testing "
+          "//test/qemu:kernel_facts_clone_test_xfs failed: (Exit 34): "
+          "UNAVAILABLE: create pubsub channel for execution updates: ERR "
+          "max number of clients reached\n"),
+      HasSubstr("(e.g. //test/qemu:kernel_facts_clone_test_xfs)"));
+  EXPECT_THAT(
+      RemoteFailureKinds(
+          "ERROR: /x/test/qemu/BUILD.bazel:9:1: Testing //test/qemu:t failed: "
+          "(Exit 34): Remote Execution Failure:\nreceive execution update: "
+          "unable to check existence of PubSub channel after 6 attempts\n"),
+      HasSubstr("lost 1 execution-update stream; a rerun reads any that "
+                "finished from the cache and runs the rest "
+                "(e.g. //test/qemu:t)"));
+}
+
+// A block with a refusal and a lost-stream text is the refusal.
+TEST(RemoteFailureKinds, ARefusalOutranksALostStreamInOneBlock) {
+  std::string kinds = RemoteFailureKinds(
+      "ERROR: /x/BUILD:1:1: Testing //x:y failed: (Exit 34): Remote "
+      "Execution Failure:\nreceive execution update: UNAUTHENTICATED: User "
+      "not found\n");
+  EXPECT_THAT(kinds, HasSubstr("refused 1 action as UNAUTHENTICATED"));
+  EXPECT_THAT(kinds, Not(HasSubstr("lost")));
+}
+
+// A failed action whose text names none of the kinds is still a remote
+// failure, when it is an exit 34.
+TEST(RemoteFailureKinds, AnExit34WithAnyTextIsAnotherRemoteFailure) {
+  EXPECT_THAT(RemoteFailureKinds(
+                  "ERROR: /x/BUILD:1:1: Testing //x:y failed: (Exit 34): "
+                  "io.grpc.StatusRuntimeException: UNAVAILABLE: io "
+                  "exception\n"),
+              HasSubstr("1 remote execution failure, e.g. //x:y"));
+  EXPECT_EQ(RemoteFailureKinds("ERROR: /x/BUILD:1:1: Compiling x.cc failed: "
+                               "(Exit 1): UNAVAILABLE\n"),
+            "");
+}
+
+// A label ends at the first character a label has no; one holds . + _ - and :.
+TEST(RemoteFailureKinds, ALabelEndsAtTheFirstCharacterItCannotHave) {
+  EXPECT_THAT(RemoteFailureKinds("ERROR: /x/BUILD:1:1: Testing //x:a.b+c_d-e, "
+                                 "failed: UNAUTHENTICATED\n"),
+              HasSubstr("e.g. //x:a.b+c_d-e;"));
+  EXPECT_THAT(RemoteFailureKinds("ERROR: /x/BUILD:1:1: Action failed (from "
+                                 "cc_library rule target //x:y) UNAUTHENTICATED"
+                                 "\n"),
+              HasSubstr("e.g. //x:y;"));
+}
+
+// A block with no label counts, and names none; only the first three labels
+// of a kind are named.
+TEST(RemoteFailureKinds, ABlockWithNoLabelCountsAndNamesNone) {
+  std::string output = "ERROR: /x/BUILD:1:1: Action failed: UNAUTHENTICATED\n";
+  for (std::string_view name : {"a", "b", "c", "d"}) {
+    output += Block(kRefused, name);
+  }
+  std::string kinds = RemoteFailureKinds(output);
+  EXPECT_THAT(kinds, HasSubstr("refused 5 actions as UNAUTHENTICATED, e.g. "
+                               "//tools:a, //tools:b, //tools:c;"));
+  EXPECT_THAT(kinds, Not(HasSubstr("//tools:d")));
+}
+
+// A kind whose blocks have no label is described by its count alone.
+TEST(RemoteFailureKinds, AKindWithNoLabelsIsDescribedByItsCountAlone) {
+  EXPECT_EQ(RemoteFailureKinds("ERROR: /x/BUILD:1:1: Action failed: "
+                               "UNAUTHENTICATED\n"
+                               "ERROR: /x/BUILD:2:1: Action failed: (Exit 34)\n"
+                               "ERROR: /x/BUILD:3:1: Action failed: receive "
+                               "execution update\n"),
+            "the remote service refused 1 action as UNAUTHENTICATED; nothing "
+            "to rerun until it accepts again; lost 1 execution-update "
+            "stream; a rerun reads any that finished from the cache and runs "
+            "the rest; 1 remote execution failure");
+}
+
+// Each line of Bazel's own ends the block: a refusal printed after it is not
+// the action's.
+TEST(RemoteFailureKinds, EachFormOfALineOfBazelsOwnEndsTheBlock) {
+  for (std::string_view closing :
+       {"INFO: 3 processes: 1 remote.", "WARNING: a warning",
+        "//x:y   FAILED in 1.0s", "Executed 1 out of 1 test: 1 fails."}) {
+    std::string output =
+        absl::StrCat("ERROR: /x/BUILD:1:1: Testing //x:y failed: (Exit 34)\n",
+                     closing, "\nUNAUTHENTICATED: User not found\n");
+    EXPECT_THAT(RemoteFailureKinds(output),
+                HasSubstr("1 remote execution failure, e.g. //x:y"))
+        << closing;
+    EXPECT_THAT(RemoteFailureKinds(output), Not(HasSubstr("refused")))
+        << closing;
+  }
+}
+
+// A line of Bazel's own ends the block: the text after the summary is not the
+// failed action's.
+TEST(RemoteFailureKinds, ALineOfBazelsOwnEndsTheBlock) {
+  std::string kinds = RemoteFailureKinds(
+      "ERROR: /x/tools/BUILD.bazel:257:8: Testing //tools:format_test failed: "
+      "(Exit 34): io.grpc.StatusRuntimeException: UNAUTHENTICATED: User not "
+      "found: incorrect key signing method: HS256\n"
+      "INFO: 3 processes: 8 action cache hit, 2 internal, 1 remote.\n"
+      "ERROR: Build did NOT complete successfully\n"
+      "//tools:format_test   FAILED in 1.0s\n"
+      "FAILED: \n"
+      ": UNAUTHENTICATED: User not found: incorrect key signing method: "
+      "HS256\n");
+  EXPECT_THAT(kinds, HasSubstr("refused 1 action as"));
+}
+
+TEST(RemoteFailureKinds, AnyOtherRemoteExecutionFailureIsNamed) {
+  EXPECT_THAT(RemoteFailureKinds(Block(kOther, "a_test")),
+              HasSubstr("1 remote execution failure, e.g. //tools:a_test"));
+  // The mnemonic's own words ("Remote Execution Failure") do not make a lost
+  // stream or a refusal of an action that has neither.
+  EXPECT_THAT(RemoteFailureKinds(Block(kOther, "a_test")),
+              Not(HasSubstr("lost")));
+}
+
+TEST(RemoteFailureKinds, MixedKindsAreListedTogether) {
+  std::string output = Block(kRefused, "a_test") + Block(kLost, "b_test") +
+                       Block(kOther, "c_test");
+  std::string kinds = RemoteFailureKinds(output);
+  EXPECT_THAT(kinds, HasSubstr("refused 1 action as UNAUTHENTICATED, e.g. "
+                               "//tools:a_test"));
+  EXPECT_THAT(kinds, HasSubstr("lost 1 execution-update stream"));
+  EXPECT_THAT(kinds, HasSubstr("1 remote execution failure, e.g. "
+                               "//tools:c_test"));
+}
+
+TEST(RemoteFailureKinds, OutputWithNoSuchFailureIsEmpty) {
+  EXPECT_EQ(RemoteFailureKinds(""), "");
+  EXPECT_EQ(RemoteFailureKinds("ERROR: /w/BUILD:1:1: Compiling x.cc failed: "
+                               "(Exit 1)\n//x:y FAILED in 1.0s\n"),
+            "");
+}
+
+TEST(RemoteFailureKinds, NoCredentialOrHeaderValueIsPrinted) {
+  std::string output =
+      "ERROR: /w/BUILD:1:1: Testing //x:y failed: Remote Execution Failure:\n"
+      "UNAUTHENTICATED: x-buildbuddy-api-key: SECRETKEY123 rejected\n"
+      "ERROR: /w/BUILD:2:1: Testing //x:z failed: UNAUTHENTICATED "
+      "--remote_header=x-buildbuddy-api-key=SECRETKEY456\n";
+  std::string kinds = RemoteFailureKinds(output);
+  EXPECT_THAT(kinds, HasSubstr("refused 2 actions"));
+  EXPECT_THAT(kinds, Not(HasSubstr("SECRET")));
+  EXPECT_THAT(kinds, Not(HasSubstr("buildbuddy")));
+}
+
+}  // namespace
+}  // namespace dcfs
