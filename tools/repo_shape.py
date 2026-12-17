@@ -97,7 +97,7 @@ Each function takes the root of a source tree and returns a list of problems
 - tree_wide_globs_named: a filegroup or a test whose srcs or data hold a
   recursive glob (`**`) is named like the tree-wide inputs of
   //tools:tree_check_candidates (all_*_files, all_*_sources, *cxx_sources,
-  tree_*, rule_files, docs_for_totw) or is in RECURSIVE_GLOB_EXCEPTIONS with
+  tree_*, rule_files, docs_for_totw) or is in tools/repo_shape_recursive_globs.txt, a list that only shrinks, with
   its reason, so a test that reads the tree through another name cannot
   escape //tools:tree_checks (a genquery cannot see glob patterns); a
   stale exception, and a tools/BUILD.bazel whose tree_check_candidates lacks the names, are
@@ -2151,21 +2151,40 @@ TREE_INPUT_NAME_RE = re.compile("(%s)$" % TREE_INPUT_NAMES)
 
 # A recursive glob in a filegroup or a test under another name is one unit's
 # own data, not the tree handed to a check, and so no input of
-# //tools:tree_checks. Label (the BUILD file's package, or the .bzl file's
-# path) to why. Not a shrink-only list: a stale entry is a problem, and a new
-# one is a reviewed decision.
-RECURSIVE_GLOB_EXCEPTIONS = {
-    "//formal:model_files":
-        "the TLA+ modules and configs of the formal model; their readers "
-        "(//formal:dcfs_modules_test, //formal/spec_check:spec_check_test) "
-        "are in the suite through the genqueries they read",
-    "//formal/spec_check:testdata":
-        "the fixtures of the spec checker's own tests",
-    "//tools/style_matchers:fixture_sources":
-        "the known-bad C++ fixtures of the style matchers' own tests",
-    "//third_party/llvm:source_overlay_test":
-        "the stub tree the overlay test patches, its own fixture",
-}
+# //tools:tree_checks. The list (a ratchet: it only shrinks) has one
+# `label | reason` row each; the label is the BUILD file's package or the
+# .bzl file's path, then the name.
+RECURSIVE_GLOBS_LIST = ("tools", "repo_shape_recursive_globs.txt")
+RECURSIVE_GLOBS_RULE = "docs/rules/process/quiet-output.md"
+
+
+def recursive_glob_list(root):
+    """({label: reason}, problems) of tools/repo_shape_recursive_globs.txt:
+    the rows `label | reason`. A row with no reason, or a label twice, is a
+    problem and excuses nothing. A tree without the file lists nothing."""
+    listed, problems = {}, []
+    path = os.path.join(root, *RECURSIVE_GLOBS_LIST)
+    if not os.path.isfile(path):
+        return listed, problems
+    for number, line in enumerate(read(root, *RECURSIVE_GLOBS_LIST)
+                                  .splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        label, _, reason = (part.strip() for part in line.partition("|"))
+        if label in listed or label in {p for p, _ in problems}:
+            problems.append((label, "lists %s twice (line %d)" %
+                             (label, number)))
+        elif not reason:
+            problems.append((label, "has a row for %s with no reason "
+                             "(line %d)" % (label, number)))
+        else:
+            listed[label] = reason
+    return listed, [
+        problem("tools/repo_shape_recursive_globs.txt", what,
+                "keep one `label | reason` row per exception",
+                RECURSIVE_GLOBS_RULE)
+        for _, what in problems]
 
 
 def glob_call_name(func):
@@ -2215,14 +2234,16 @@ def tree_wide_globs_named(root, tracked=None):
     """The filegroups and tests that hold a recursive glob (`**`) are named
     like the tree-wide inputs //tools:tree_check_candidates finds (all_*_files,
     all_*_sources, *cxx_sources, tree_*, rule_files, docs_for_totw), or are
-    in RECURSIVE_GLOB_EXCEPTIONS with a reason. Without this a test that reads
+    in tools/repo_shape_recursive_globs.txt with a reason. Without this a test that reads
     the tree through a filegroup of another name would escape
     //tools:tree_checks. Bazel stops a glob at a package boundary, so "beyond
     its own package" is only the recursion into subdirectories. A genquery
     cannot see a glob's patterns, so the text of the BUILD and .bzl files is
-    read. A listed exception whose file no longer holds the glob, and a
+    read. A listed exception that is not a current offender (no such package or
+    target, or no recursive glob), and a
     tools/BUILD.bazel whose query lacks TREE_INPUT_NAMES, are problems."""
-    problems, seen = [], set()
+    exceptions, problems = recursive_glob_list(root)
+    seen = set()
     for path in tracked_files(root, tracked):
         in_build = os.path.basename(path) in ("BUILD", "BUILD.bazel")
         if not (in_build or path.endswith(".bzl")):
@@ -2235,7 +2256,7 @@ def tree_wide_globs_named(root, tracked=None):
         for kind, name in recursive_glob_targets(tree):
             label = "%s:%s" % (owner, name)
             seen.add(label)
-            if label in RECURSIVE_GLOB_EXCEPTIONS:
+            if label in exceptions:
                 continue
             if kind == "filegroup" and TREE_INPUT_NAME_RE.match(name):
                 continue
@@ -2246,21 +2267,18 @@ def tree_wide_globs_named(root, tracked=None):
                 "that reads it escapes //tools:tree_checks" % (label, kind),
                 "name the filegroup like a tree-wide input (%s), or, if it "
                 "is one unit's own data, list it in "
-                "RECURSIVE_GLOB_EXCEPTIONS of tools/repo_shape.py with the "
-                "reason" % TREE_INPUT_NAMES,
+                "tools/repo_shape_recursive_globs.txt with the reason (a "
+                "ratchet: the commit needs a Grows: line)" %
+                TREE_INPUT_NAMES,
                 "docs/rules/process/quiet-output.md"))
-    for label in sorted(RECURSIVE_GLOB_EXCEPTIONS):
-        package, name = label[2:].rsplit(":", 1)
-        build = os.path.join(root, package, "BUILD.bazel")
-        if label not in seen and os.path.exists(build) and (
-                "name = \"%s\"" % name) in read(root, package,
-                                                 "BUILD.bazel"):
-            problems.append(problem(
-                package + "/BUILD.bazel",
-                "RECURSIVE_GLOB_EXCEPTIONS lists %s, which no longer has a "
-                "recursive glob" % label,
-                "remove the entry from tools/repo_shape.py",
-                "docs/rules/process/quiet-output.md"))
+    for label in sorted(set(exceptions) - seen):
+        problems.append(problem(
+            "tools/repo_shape_recursive_globs.txt",
+            "lists %s, which is no longer a filegroup or test with a "
+            "recursive glob (no such package, no such target, or no `**`)"
+            % label,
+            "remove the row",
+            RECURSIVE_GLOBS_RULE))
     tools_build = os.path.join(root, "tools", "BUILD.bazel")
     # The query's string literal is split over lines: join them.
     joined = re.sub(r'"\s*\+?\s*\n\s*"', "", read(

@@ -2977,19 +2977,60 @@ class TreeWideGlobsNamedTest(unittest.TestCase):
         self.assertEqual([], self.problems(
             {"tools/m.bzl": macro % "tree_cpp"}))
 
+    LIST = "tools/repo_shape_recursive_globs.txt"
+
+    def listed(self, rows):
+        write(self.root, self.LIST, "# shrink-only: bars:1\n" + rows)
+
     def test_a_listed_exception_is_clean(self):
-        label = sorted(repo_shape.RECURSIVE_GLOB_EXCEPTIONS)[0]
-        package, name = label[2:].split(":")
-        self.assertEqual([], self.problems({package + "/BUILD.bazel": (
-            'filegroup(name = "%s", srcs = glob(["**/*.cc"]))\n' % name)}))
+        self.listed("//dcfs:data | one unit's own fixtures\n")
+        self.assertEqual([], self.problems({"dcfs/BUILD.bazel": (
+            'filegroup(name = "data", srcs = glob(["**/*.cc"]))\n')}))
+
+    def test_an_offender_not_in_the_list_is_reported(self):
+        self.listed("# no rows\n")
+        problems = self.problems({"dcfs/BUILD.bazel": (
+            'filegroup(name = "data", srcs = glob(["**/*.cc"]))\n')})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("//dcfs:data", problems[0])
+        self.assertIn("repo_shape_recursive_globs.txt", problems[0])
 
     def test_a_listed_exception_without_the_glob_is_stale(self):
-        label = sorted(repo_shape.RECURSIVE_GLOB_EXCEPTIONS)[0]
-        package, name = label[2:].split(":")
-        problems = self.problems({package + "/BUILD.bazel": (
-            'filegroup(name = "%s", srcs = ["a.cc"])\n' % name)})
+        self.listed("//dcfs:data | one unit's own fixtures\n")
+        problems = self.problems({"dcfs/BUILD.bazel": (
+            'filegroup(name = "data", srcs = ["a.cc"])\n')})
         self.assertEqual(1, len(problems), problems)
-        self.assertIn(label, problems[0])
+        self.assertIn("//dcfs:data", problems[0])
+        self.assertIn("no longer", problems[0])
+
+    def test_a_row_for_a_target_that_does_not_exist_is_reported(self):
+        self.listed("//dcfs:gone | listed ahead of the target\n")
+        problems = self.problems({"dcfs/BUILD.bazel": (
+            'filegroup(name = "other", srcs = ["a.cc"])\n')})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("//dcfs:gone", problems[0])
+        self.assertIn("no longer", problems[0])
+
+    def test_a_row_for_a_package_that_does_not_exist_is_reported(self):
+        self.listed("//nowhere:data | listed ahead of the package\n")
+        problems = self.problems({"dcfs/BUILD.bazel": (
+            'filegroup(name = "other", srcs = ["a.cc"])\n')})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("//nowhere:data", problems[0])
+
+    def test_a_row_without_a_reason_excuses_nothing(self):
+        self.listed("//dcfs:data\n")
+        problems = self.problems({"dcfs/BUILD.bazel": (
+            'filegroup(name = "data", srcs = glob(["**/*.cc"]))\n')})
+        self.assertTrue(problems, problems)
+        self.assertTrue(any("no reason" in p for p in problems), problems)
+
+    def test_a_row_listed_twice_is_reported(self):
+        self.listed("//dcfs:data | a\n//dcfs:data | b\n")
+        problems = self.problems({"dcfs/BUILD.bazel": (
+            'filegroup(name = "data", srcs = glob(["**/*.cc"]))\n')})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("twice", problems[0])
 
     def test_the_query_of_tree_check_candidates_must_hold_the_names(self):
         problems = self.problems({"tools/BUILD.bazel": (
