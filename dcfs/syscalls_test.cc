@@ -1,13 +1,19 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "dcfs/syscalls.h"
 
+#include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
+#include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
+
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/fs.h>
+#include <linux/fuse.h>
 #include <linux/limits.h>
+#include <linux/loop.h>
 #include <linux/mount.h>
+#include <linux/nsfs.h>
 #include <linux/prctl.h>
 #include <linux/stat.h>
 #include <sched.h>
@@ -393,11 +399,47 @@ TEST(SyscallsTmpfsTest, IoctlOnTmpfsIsEnottyWithTheErrnoPayload) {
   ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
 
   uint32_t generation = 0;
-  auto gen = BackingIoctl(file, FS_IOC_GETVERSION, &generation);
+  auto gen = BackingIoctl<FS_IOC_GETVERSION>(file, &generation);
   ASSERT_FALSE(gen.ok());
   auto errno_val = GetErrnoFromStatus(gen.status());
   ASSERT_THAT(errno_val, IsOk());
   EXPECT_EQ(*errno_val, ENOTTY);
+}
+
+// A refused typed ioctl names its request in the status, whichever it is,
+// since the logged error is all that says which call was refused (a tmpfs
+// file implements neither FS_IOC_GETVERSION nor BLKGETSIZE64).
+TEST(SyscallsTmpfsTest, ARefusedTypedIoctlNamesItsRequest) {
+  std::string path = "/tmp/dcfs_syscalls_test_named_XXXXXX";
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file, syscalls::mkstemp(path));
+  ASSERT_THAT(BackingUnlinkat(DirFd::Cwd(), path, 0), IsOk());
+
+  uint32_t generation = 0;
+  absl::StatusOr<int> version =
+      BackingIoctl<FS_IOC_GETVERSION>(file, &generation);
+  ASSERT_FALSE(version.ok());
+  EXPECT_THAT(version,
+              absl_testing::StatusIs(
+                  ::testing::_, ::testing::HasSubstr("FS_IOC_GETVERSION")));
+
+  uint64_t bytes = 0;
+  absl::StatusOr<int> size = BackingIoctl<BLKGETSIZE64>(file, &bytes);
+  ASSERT_FALSE(size.ok());
+  EXPECT_THAT(size, absl_testing::StatusIs(
+                        ::testing::_, ::testing::HasSubstr("BLKGETSIZE64")));
+
+  // The request with a Prepare (it names a descriptor), one with no argument,
+  // and one that opens a descriptor take other paths through the template.
+  EXPECT_THAT(
+      BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(file, file),
+      absl_testing::StatusIs(
+          ::testing::_, ::testing::HasSubstr("FUSE_DEV_IOC_BACKING_OPEN")));
+  EXPECT_THAT(BackingIoctl<LOOP_CTL_GET_FREE>(file),
+              absl_testing::StatusIs(
+                  ::testing::_, ::testing::HasSubstr("LOOP_CTL_GET_FREE")));
+  EXPECT_THAT(BackingIoctl<NS_GET_PARENT>(file),
+              absl_testing::StatusIs(::testing::_,
+                                     ::testing::HasSubstr("NS_GET_PARENT")));
 }
 
 TEST_F(SyscallsTest, ErrorPathOpenatMissing) {

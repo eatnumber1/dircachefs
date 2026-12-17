@@ -39,6 +39,7 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
@@ -570,9 +571,9 @@ absl::Status SetAppendOnly(const std::string &path, bool on) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
   int flags = 0;
-  RETURN_IF_ERROR(BackingIoctl(fd, FS_IOC_GETFLAGS, &flags).status());
+  RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status());
   flags = on ? (flags | FS_APPEND_FL) : (flags & ~FS_APPEND_FL);
-  return BackingIoctl(fd, FS_IOC_SETFLAGS, &flags).status();
+  return BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status();
 }
 
 // D4: that release drops this run's writer state all the same. On an

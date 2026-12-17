@@ -29,6 +29,7 @@
 #include "dcfs/context.h"
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/metadata_cache.h"
 #include "dcfs/status.h"
 #include "dcfs/subvolume.h"
@@ -216,7 +217,7 @@ TEST_F(BoundaryTest, ADeletedSubvolumeIsStale) {
   struct btrfs_ioctl_vol_args args = {};
   std::string_view("boundary").copy(args.name, sizeof(args.name) - 1);
   ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenDirectory(source_));
-  ASSERT_THAT(BackingIoctl(source, BTRFS_IOC_SNAP_DESTROY, &args), IsOk());
+  ASSERT_THAT(BackingIoctl<BTRFS_IOC_SNAP_DESTROY>(source, &args), IsOk());
   EXPECT_EQ(FindErrno(id), ESTALE);
   EXPECT_EQ(StatusToErrno(Parent(id).status()), ESTALE);
 }

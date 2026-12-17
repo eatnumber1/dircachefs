@@ -56,6 +56,7 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -241,8 +242,8 @@ TEST_F(BtrfsDioFactsTest, ADirectWriteToANocowFileAddsADirectOrderedExtent) {
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                          BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
-    unsigned int flags = FS_NOCOW_FL;
-    ASSERT_THAT(BackingIoctl(fd, FS_IOC_SETFLAGS, &flags), IsOk());
+    int flags = FS_NOCOW_FL;
+    ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags), IsOk());
   }
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        syscalls::open(path, O_RDWR | O_DIRECT));

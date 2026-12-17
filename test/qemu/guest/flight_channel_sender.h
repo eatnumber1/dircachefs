@@ -25,6 +25,7 @@
 #include "absl/status/statusor.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "test/qemu/flight_channel_pattern.h"
 
 namespace dcfs {
@@ -36,15 +37,15 @@ inline absl::StatusOr<FileDescriptor> OpenFlightPort() {
   ASSIGN_OR_RETURN(FileDescriptor port, BackingOpenat(DirFd::Cwd(), kFlightPort,
                                                       O_WRONLY | O_NOCTTY, 0));
   struct termios tio = {};
-  RETURN_IF_ERROR(BackingIoctl(port, TCGETS, &tio).status());
+  RETURN_IF_ERROR(BackingIoctl<TCGETS>(port, &tio).status());
   cfmakeraw(&tio);
-  RETURN_IF_ERROR(BackingIoctl(port, TCSETS, &tio).status());
+  RETURN_IF_ERROR(BackingIoctl<TCSETS>(port, &tio).status());
   return port;
 }
 
 // Waits until the port's output has drained (tcdrain(3), TCSBRK with 1).
 inline absl::Status DrainFlightPort(const FileDescriptor &port) {
-  return BackingIoctl(port, TCSBRK, 1).status();
+  return BackingIoctl<TCSBRK>(port, 1).status();
 }
 
 // Sends the whole pattern through `port`, then waits for the output to drain.

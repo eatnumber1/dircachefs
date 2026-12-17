@@ -36,10 +36,12 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "dcfs/testonly/syscalls_extra.h"
 
 namespace {
@@ -190,7 +192,7 @@ absl::Status CheckLoop() {
   ASSIGN_OR_RETURN(dcfs::FileDescriptor control,
                    dcfs::syscalls::open("/dev/loop-control", O_RDWR));
   ASSIGN_OR_RETURN(int number,
-                   dcfs::syscalls::ioctl(control, LOOP_CTL_GET_FREE));
+                   dcfs::syscalls::ioctl<LOOP_CTL_GET_FREE>(control));
   RETURN_IF_ERROR(
       dcfs::WriteStringToFile("/loop.img", std::string(kImageBytes, '\0')));
   ASSIGN_OR_RETURN(dcfs::FileDescriptor image,
@@ -199,9 +201,8 @@ absl::Status CheckLoop() {
       dcfs::FileDescriptor loop,
       dcfs::syscalls::open(absl::StrCat("/dev/loop", number), O_RDWR));
   loop_config config = {};
-  RETURN_IF_ERROR(
-      dcfs::IoctlNamingDescriptor(loop, LOOP_CONFIGURE, config, image));
-  return dcfs::syscalls::ioctl(loop, LOOP_CLR_FD, 0).status();
+  RETURN_IF_ERROR(dcfs::ConfigureLoopDevice(loop, config, image));
+  return dcfs::syscalls::ioctl<LOOP_CLR_FD>(loop, 0).status();
 }
 
 // module_overlay: an overlay mounts over directories of a tmpfs.
@@ -248,7 +249,7 @@ absl::Status CheckDmTarget(std::string_view target) {
   list.header.data_size = sizeof(list);
   list.header.data_start = offsetof(DmList, targets);
   RETURN_IF_ERROR(
-      dcfs::syscalls::ioctl(control, DM_LIST_VERSIONS, &list).status());
+      dcfs::syscalls::ioctl<DM_LIST_VERSIONS>(control, &list.header).status());
   size_t offset = 0;
   while (offset + sizeof(dm_target_versions) < list.targets.size()) {
     dm_target_versions entry = {};

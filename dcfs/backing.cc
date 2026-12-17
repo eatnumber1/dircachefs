@@ -6,6 +6,8 @@
 
 #include <ctime>
 
+#include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
+#include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
 #include "dcfs/sqlite.h"
 
 // Needed only for the FUSE_SET_ATTR_* constants SetAttr() dispatches on;
@@ -15,9 +17,10 @@
 #include <fcntl.h>
 #include <linux/btrfs_tree.h>  // BTRFS_EMPTY_SUBVOL_DIR_OBJECTID
 #include <linux/capability.h>  // CAP_FSETID
-#include <linux/fs.h>          // FS_IOC_GETVERSION, FSLABEL_MAX
-#include <linux/limits.h>      // PATH_MAX, XATTR_*
-#include <linux/magic.h>       // PROC_SUPER_MAGIC, BTRFS_SUPER_MAGIC
+#include <linux/fs.h>
+#include <linux/fuse.h>    // FS_IOC_GETVERSION, FSLABEL_MAX
+#include <linux/limits.h>  // PATH_MAX, XATTR_*
+#include <linux/magic.h>   // PROC_SUPER_MAGIC, BTRFS_SUPER_MAGIC
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
@@ -147,7 +150,7 @@ absl::StatusOr<std::string> ReadLinkAt(const FileDescriptor &fd,
 // refers to.
 absl::StatusOr<uint32_t> GetInodeGeneration(const FileDescriptor &fd) {
   uint32_t generation = 0;
-  RETURN_IF_ERROR(BackingIoctl(fd, FS_IOC_GETVERSION, &generation).status());
+  RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETVERSION>(fd, &generation).status());
   return generation;
 }
 
@@ -1680,6 +1683,11 @@ absl::FixedArray<char> IoctlBuffer(std::string_view in, size_t out_size) {
 }
 
 }  // namespace
+
+absl::StatusOr<int> RegisterPassthroughBackingFile(
+    const FileDescriptor &device, const FileDescriptor &backing) {
+  return BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device, backing);
+}
 
 absl::StatusOr<std::string> IoctlFd(const FileDescriptor &fd, unsigned int cmd,
                                     std::string_view in, size_t out_size) {

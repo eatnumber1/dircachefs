@@ -308,6 +308,12 @@ absl::StatusOr<size_t> CopyFileRangeFd(const Credentials &caller,
                                        off_t off_out, size_t len,
                                        unsigned int flags);
 
+// Registers `backing` as a passthrough backing file with the kernel on
+// `device`, the FUSE device (FUSE_DEV_IOC_BACKING_OPEN): its backing id, or the
+// kernel's errno (fs/fuse/backing.c:fuse_backing_open, Linux v7.3-rc7).
+absl::StatusOr<int> RegisterPassthroughBackingFile(
+    const FileDescriptor &device, const FileDescriptor &backing);
+
 // The ioctls DirCacheFS::Ioctl forwards (step 23.4), on a real fd on the
 // object: `cmd` with `in` as its input and an output buffer of `out_size`
 // bytes (zeroed first), which it returns. Only for the allowlist in

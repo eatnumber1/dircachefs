@@ -134,6 +134,7 @@ cc_library(
     hdrs = [
         "dm_device.h",
         "files.h",
+        "ioctl_named_requests.h",
     ],
     visibility = [
         "//dcfs:cost_attribution_fd_package",

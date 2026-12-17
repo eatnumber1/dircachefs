@@ -48,6 +48,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/syscalls_extra.h"
@@ -164,8 +165,8 @@ absl::StatusOr<std::vector<std::string>> NocowDirectIo(const Where &where) {
     ASSIGN_OR_RETURN(
         FileDescriptor fd,
         BackingOpenat(DirFd::Cwd(), Path(where.real, kName), O_RDONLY));
-    unsigned int flags = FS_NOCOW_FL;
-    RETURN_IF_ERROR(BackingIoctl(fd, FS_IOC_SETFLAGS, &flags).status());
+    int flags = FS_NOCOW_FL;
+    RETURN_IF_ERROR(BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status());
   }
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    syscalls::open(Path(where.dir, kName), O_RDWR | O_DIRECT));

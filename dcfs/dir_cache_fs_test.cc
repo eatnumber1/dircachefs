@@ -131,6 +131,7 @@
 #include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_ops.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/kernel_cache.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
@@ -1388,12 +1389,12 @@ class DirCacheFSTest : public ::testing::Test {
     const FileDescriptor &raw = *raw_fd;
     int flags = 0;
     uint64_t fh = 0;
-    if (BackingIoctl(raw, FS_IOC_GETFLAGS, &flags).ok()) {
+    if (BackingIoctl<FS_IOC_GETFLAGS>(raw, &flags).ok()) {
       const int immutable = flags | FS_IMMUTABLE_FL;
-      if (BackingIoctl(raw, FS_IOC_SETFLAGS, &immutable).ok()) {
+      if (BackingIoctl<FS_IOC_SETFLAGS>(raw, &immutable).ok()) {
         OutOfBand(id);
         fh = Open(id, O_RDONLY).second;
-        if (!BackingIoctl(raw, FS_IOC_SETFLAGS, &flags).ok()) fh = 0;
+        if (!BackingIoctl<FS_IOC_SETFLAGS>(raw, &flags).ok()) fh = 0;
         OutOfBand(id);
       }
     }
@@ -3033,14 +3034,14 @@ TEST_F(DirCacheFSTest, WritableOpenOfAnImmutableFileIsRefused) {
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
                        BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_GETFLAGS, &flags), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   const int immutable = flags | FS_IMMUTABLE_FL;
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_SETFLAGS, &immutable), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &immutable), IsOk());
   OutOfBand(f);
   EXPECT_EQ(Open(f, O_WRONLY).first.error, -EPERM);
   auto [ro, ro_fh] = Open(f, O_RDONLY);
   EXPECT_EQ(ro.error, 0);
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_SETFLAGS, &flags), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
   OutOfBand(f);
   auto [rw, rw_fh] = Open(f, O_WRONLY);
   EXPECT_EQ(rw.error, 0);
@@ -3096,14 +3097,14 @@ TEST_F(DirCacheFSTest, WritableOpenOfAnAppendOnlyFileNeedsOAppend) {
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
                        BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_GETFLAGS, &flags), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   const int append_only = flags | FS_APPEND_FL;
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_SETFLAGS, &append_only), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &append_only), IsOk());
   OutOfBand(f);
   EXPECT_EQ(Open(f, O_WRONLY).first.error, -EPERM);
   auto [app, app_fh] = Open(f, O_WRONLY | O_APPEND);
   EXPECT_EQ(app.error, 0);
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_SETFLAGS, &flags), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
   OutOfBand(f);
   for (uint64_t h : {fh, app_fh}) {
     if (h != 0) {
@@ -3709,12 +3710,12 @@ TEST_F(DirCacheFSTest, CopyFileRangeCopiesOnTheBackingFiles) {
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
                        BackingOpenat(DirFd::Cwd(), Path("dst"), O_RDONLY));
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_GETFLAGS, &flags), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   const int immutable = flags | FS_IMMUTABLE_FL;
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_SETFLAGS, &immutable), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &immutable), IsOk());
   auto [ro, ro_fh] = Open(dst, O_RDONLY);
   ASSERT_EQ(ro.error, 0);
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_SETFLAGS, &flags), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
   EXPECT_EQ(CopyFileRange(src, in_fh, dst, ro_fh, 100), -EBADF);
   EXPECT_EQ(FileSize(Path("dst")).value_or(-1), 10);
   EXPECT_EQ(Release(dst, ro_fh).error, 0);
@@ -3731,7 +3732,7 @@ TEST_F(DirCacheFSTest, IoctlForwardsItsAllowlist) {
   {
     ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
                          BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
-    ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_GETFLAGS, &flags), IsOk());
+    ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   }
   auto output = [](const Reply &reply) {
     return reply.payload.substr(sizeof(struct fuse_ioctl_out));
@@ -3971,11 +3972,11 @@ TEST_F(DirCacheFSTest, TrimAndLabelIoctlsAnswerAsTheBacking) {
       BackingOpenat(DirFd::Cwd(), source_, O_RDONLY | O_DIRECTORY));
   auto native_label = [&]() -> std::string {
     std::string buf(FSLABEL_MAX, '\0');
-    CHECK_OK(BackingIoctl(native, FS_IOC_GETFSLABEL, buf.data()));
+    CHECK_OK(BackingIoctl<FS_IOC_GETFSLABEL>(native, buf.data()));
     return buf.substr(0, buf.find('\0'));
   };
   std::string set = LabelArg("native");
-  ASSERT_THAT(BackingIoctl(native, FS_IOC_SETFSLABEL, set.data()), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFSLABEL>(native, set.data()), IsOk());
 
   Reply get =
       Ioctl(kRootInode, FS_IOC_GETFSLABEL, "", FSLABEL_MAX, FUSE_IOCTL_DIR);
@@ -3989,7 +3990,7 @@ TEST_F(DirCacheFSTest, TrimAndLabelIoctlsAnswerAsTheBacking) {
   // ext4 keeps 16 bytes (EXT4_LABEL_MAX).
   std::string too_long = LabelArg(std::string(kExt4LabelTooLong, 'L'));
   absl::Status natively =
-      BackingIoctl(native, FS_IOC_SETFSLABEL, too_long.data()).status();
+      BackingIoctl<FS_IOC_SETFSLABEL>(native, too_long.data()).status();
   EXPECT_EQ(StatusToErrno(natively), EINVAL);
   EXPECT_EQ(IoctlResult(Ioctl(f, FS_IOC_SETFSLABEL, too_long, 0)), -EINVAL);
   EXPECT_EQ(IoctlResult(Ioctl(f, FS_IOC_SETFSLABEL, LabelArg("bob"), 0, 0,
@@ -4023,7 +4024,7 @@ TEST_F(DirCacheFSTest, TrimAndLabelIoctlsAnswerAsTheBacking) {
   struct fstrim_range short_range = {
       .start = 0, .len = kBelowABlock, .minlen = 0};
   struct fstrim_range native_short = short_range;
-  EXPECT_EQ(StatusToErrno(BackingIoctl(native, FITRIM, &native_short).status()),
+  EXPECT_EQ(StatusToErrno(BackingIoctl<FITRIM>(native, &native_short).status()),
             EINVAL);
   EXPECT_EQ(IoctlResult(Ioctl(f, FITRIM, ArgBytes(short_range),
                               sizeof(struct fstrim_range))),
@@ -4476,9 +4477,9 @@ TEST_F(AtimeTest, NoatimeFlagIsRespected) {
     ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                          BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
     int flags = 0;
-    ASSERT_THAT(BackingIoctl(fd, FS_IOC_GETFLAGS, &flags), IsOk());
+    ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags), IsOk());
     flags |= FS_NOATIME_FL;
-    ASSERT_THAT(BackingIoctl(fd, FS_IOC_SETFLAGS, &flags), IsOk());
+    ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags), IsOk());
   }
   Start();
   ASSERT_OK_AND_ASSIGN(InodeId f, Id("f"));
@@ -5815,12 +5816,12 @@ TEST_F(DirCacheFSTest, RefusedWritableOpenNamesTheBackingFlag) {
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
                        BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_GETFLAGS, &flags), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   ScopedVerbosity v(2);
   for (const auto &[flag, said] : {std::pair{FS_IMMUTABLE_FL, "immutable"},
                                    std::pair{FS_APPEND_FL, "append-only"}}) {
     const int changed = flags | flag;
-    ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_SETFLAGS, &changed), IsOk());
+    ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &changed), IsOk());
     OutOfBand(f);
     AllLogCapture capture;
     EXPECT_EQ(Open(f, O_WRONLY).first.error, -EPERM) << said;
@@ -5829,7 +5830,7 @@ TEST_F(DirCacheFSTest, RefusedWritableOpenNamesTheBackingFlag) {
               1)
         << said << "\n"
         << capture.Dump();
-    ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_SETFLAGS, &flags), IsOk());
+    ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
     OutOfBand(f);
   }
   EXPECT_EQ(Release(f, fh).error, 0);
@@ -6396,12 +6397,12 @@ TEST_F(ClockTest, AFailedAtimeSetKeepsTheStamp) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor fd,
                        BackingOpenat(DirFd::Cwd(), Path("d"), O_RDONLY));
   int flags = 0;
-  ASSERT_THAT(BackingIoctl(fd, FS_IOC_GETFLAGS, &flags), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags), IsOk());
   const int immutable = flags | FS_IMMUTABLE_FL;
-  ASSERT_THAT(BackingIoctl(fd, FS_IOC_SETFLAGS, &immutable), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(fd, &immutable), IsOk());
   EXPECT_EQ(SetAtime(d, absl::FromUnixSeconds(1'000'000'000)).error, -EPERM);
   EXPECT_EQ(RowAtime(d), stamp);
-  ASSERT_THAT(BackingIoctl(fd, FS_IOC_SETFLAGS, &flags), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags), IsOk());
 }
 
 // Row F1513 (review D1): an explicit access time drops the cached stamp
@@ -6515,12 +6516,12 @@ TEST_F(DirCacheFSTest, WritableOpenAfterChattrMinusIWritesThroughItsFd) {
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
                        BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_GETFLAGS, &flags), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   const int immutable = flags | FS_IMMUTABLE_FL;
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_SETFLAGS, &immutable), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &immutable), IsOk());
   auto [ro, ro_fh] = Open(f, O_RDONLY);  // Shared fd: read-only.
   ASSERT_EQ(ro.error, 0);
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_SETFLAGS, &flags), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
   OutOfBand(f);
   auto [rw, rw_fh] = Open(f, O_WRONLY);
   ASSERT_EQ(rw.error, 0);
@@ -12376,9 +12377,9 @@ TEST_F(DirCacheFSTest, FailedOpensGiveBackThePassthroughIdOnlyWhenTheyOwnIt) {
   int flags = 0;
   ASSERT_OK_AND_ASSIGN(FileDescriptor raw_fd,
                        BackingOpenat(DirFd::Cwd(), Path("f"), O_RDONLY));
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_GETFLAGS, &flags), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(raw_fd, &flags), IsOk());
   const int immutable = flags | FS_IMMUTABLE_FL;
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_SETFLAGS, &immutable), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &immutable), IsOk());
   OutOfBand(f);
 
   // Cold: the shared fd falls back to read-only, the writable check fails
@@ -12396,7 +12397,7 @@ TEST_F(DirCacheFSTest, FailedOpensGiveBackThePassthroughIdOnlyWhenTheyOwnIt) {
   EXPECT_TRUE(fs_->HasOpenFiles(f));
   EXPECT_EQ(Release(f, ro_fh).error, 0);
   EXPECT_THAT(Passthrough().closed, ElementsAre(100, 101));
-  ASSERT_THAT(BackingIoctl(raw_fd, FS_IOC_SETFLAGS, &flags), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(raw_fd, &flags), IsOk());
   OutOfBand(f);
 }
 
@@ -16246,12 +16247,12 @@ TEST_F(DirCacheFSTest, ADirectReadOrWriteWhoseReopenTheBackingRefusesFails) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor native,
                        BackingOpenat(DirFd::Cwd(), Path("f"), O_RDWR));
   int flags = 0;
-  ASSERT_THAT(BackingIoctl(native, FS_IOC_GETFLAGS, &flags), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_GETFLAGS>(native, &flags), IsOk());
   int immutable = flags | FS_IMMUTABLE_FL;
-  ASSERT_THAT(BackingIoctl(native, FS_IOC_SETFLAGS, &immutable), IsOk());
+  ASSERT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(native, &immutable), IsOk());
   OutOfBand(f);
   absl::Cleanup mutable_again = [&] {
-    EXPECT_THAT(BackingIoctl(native, FS_IOC_SETFLAGS, &flags), IsOk());
+    EXPECT_THAT(BackingIoctl<FS_IOC_SETFLAGS>(native, &flags), IsOk());
     OutOfBand(f);
   };
 

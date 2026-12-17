@@ -24,8 +24,10 @@
 #include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -104,7 +106,7 @@ TEST(ReadAllTest, ReadsEverythingUpToTheEnd) {
 absl::StatusOr<std::array<uint8_t, BTRFS_UUID_SIZE>> UuidOf(
     const FileDescriptor &fd, bool parent) {
   struct btrfs_ioctl_get_subvol_info_args info = {};
-  RETURN_IF_ERROR(BackingIoctl(fd, BTRFS_IOC_GET_SUBVOL_INFO, &info).status());
+  RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_GET_SUBVOL_INFO>(fd, &info).status());
   return std::to_array(parent ? info.parent_uuid : info.uuid);
 }
 
@@ -119,22 +121,23 @@ TEST(IoctlNamingDescriptorTest, ASnapshotIsOfTheNamedSubvolume) {
                        syscalls::open(parent, O_RDONLY | O_DIRECTORY));
   struct btrfs_ioctl_vol_args create = {};
   std::string_view("sv").copy(create.name, sizeof(create.name) - 1);
-  ASSERT_THAT(BackingIoctl(dir, BTRFS_IOC_SUBVOL_CREATE, &create), IsOk());
+  ASSERT_THAT(BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(dir, &create), IsOk());
   absl::Cleanup delete_sv = [&dir, &create] {
-    EXPECT_THAT(BackingIoctl(dir, BTRFS_IOC_SNAP_DESTROY, &create), IsOk());
+    EXPECT_THAT(BackingIoctl<BTRFS_IOC_SNAP_DESTROY>(dir, &create), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(FileDescriptor sv,
                        syscalls::open(parent + "/sv", O_RDONLY | O_DIRECTORY));
   struct btrfs_ioctl_vol_args_v2 args = {};
   std::string_view("snap").copy(args.name, sizeof(args.name) - 1);
 
-  ASSERT_THAT(IoctlNamingDescriptor(dir, BTRFS_IOC_SNAP_CREATE_V2, args, sv),
-              IsOk());
+  ASSERT_THAT(
+      BackingIoctl<BTRFS_IOC_SNAP_CREATE_V2>(dir, {.args = args, .named = sv}),
+      IsOk());
 
   absl::Cleanup delete_snap = [&dir] {
     struct btrfs_ioctl_vol_args snap = {};
     std::string_view("snap").copy(snap.name, sizeof(snap.name) - 1);
-    EXPECT_THAT(BackingIoctl(dir, BTRFS_IOC_SNAP_DESTROY, &snap), IsOk());
+    EXPECT_THAT(BackingIoctl<BTRFS_IOC_SNAP_DESTROY>(dir, &snap), IsOk());
   };
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor snap,

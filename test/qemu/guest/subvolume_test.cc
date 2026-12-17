@@ -11,6 +11,8 @@
 #include "dcfs/subvolume.h"
 
 #include <asm-generic/errno.h>
+
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 // include-cleaner attributes the CLOCK_ ids to this header, not <ctime>.
 #include <bits/time.h>
 #include <fcntl.h>
@@ -48,6 +50,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
@@ -130,7 +133,7 @@ absl::StatusOr<btrfs_ioctl_get_subvol_info_args> InfoOf(std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    BackingOpenat(DirFd::Cwd(), path, O_RDONLY));
   btrfs_ioctl_get_subvol_info_args info = {};
-  RETURN_IF_ERROR(BackingIoctl(fd, BTRFS_IOC_GET_SUBVOL_INFO, &info).status());
+  RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_GET_SUBVOL_INFO>(fd, &info).status());
   return info;
 }
 
@@ -156,7 +159,7 @@ absl::Status MakeSubvolume(std::string_view dir, std::string_view name) {
   SetName(args, name);
   ASSIGN_OR_RETURN(FileDescriptor at,
                    BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
-  return BackingIoctl(at, BTRFS_IOC_SUBVOL_CREATE, &args).status();
+  return BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(at, &args).status();
 }
 
 // Deletes the subvolume `name` in the directory `dir`
@@ -166,7 +169,7 @@ absl::Status DeleteSubvolume(std::string_view dir, std::string_view name) {
   SetName(args, name);
   ASSIGN_OR_RETURN(FileDescriptor at,
                    BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
-  return BackingIoctl(at, BTRFS_IOC_SNAP_DESTROY, &args).status();
+  return BackingIoctl<BTRFS_IOC_SNAP_DESTROY>(at, &args).status();
 }
 
 // A writable snapshot `name` in `dir` of the subvolume at `source`
@@ -179,7 +182,9 @@ absl::Status MakeSnapshot(std::string_view source, std::string_view dir,
                    BackingOpenat(DirFd::Cwd(), source, O_RDONLY | O_DIRECTORY));
   ASSIGN_OR_RETURN(FileDescriptor at,
                    BackingOpenat(DirFd::Cwd(), dir, O_RDONLY | O_DIRECTORY));
-  return IoctlNamingDescriptor(at, BTRFS_IOC_SNAP_CREATE_V2, args, from);
+  return BackingIoctl<BTRFS_IOC_SNAP_CREATE_V2>(at,
+                                                {.args = args, .named = from})
+      .status();
 }
 
 // Each name in the directory `path` with the d_ino getdents64(2) gives it.
@@ -666,7 +671,7 @@ void SubvolumeTest::ASubvolumeMadeAgainAtItsNameIsSeen() {
       BackingOpenat(DirFd::Cwd(), Src(), O_RDONLY | O_DIRECTORY));
   btrfs_ioctl_vol_args args = {};
   SetName(args, "sv");
-  ASSERT_THAT(BackingIoctl(src, BTRFS_IOC_SNAP_DESTROY, &args), IsOk());
+  ASSERT_THAT(BackingIoctl<BTRFS_IOC_SNAP_DESTROY>(src, &args), IsOk());
   ASSERT_THAT(MakeSubvolume(Src(), "sv"), IsOk());
   ASSERT_OK_AND_ASSIGN(SubvolumeIdentity want, DerivedIdentityOf(Src("sv")));
   ASSERT_NE(want.nodeid, before.nodeid);
@@ -703,7 +708,7 @@ void SubvolumeTest::ADeletedSubvolumeIsGoneAtTheNextStat() {
       BackingOpenat(DirFd::Cwd(), Src(), O_RDONLY | O_DIRECTORY));
   btrfs_ioctl_vol_args args = {};
   SetName(args, "sv");
-  ASSERT_THAT(BackingIoctl(src, BTRFS_IOC_SNAP_DESTROY, &args), IsOk());
+  ASSERT_THAT(BackingIoctl<BTRFS_IOC_SNAP_DESTROY>(src, &args), IsOk());
   ASSERT_EQ(StatErrno(Src("sv")), ENOENT);
 
   EXPECT_EQ(StatErrno(Cached("sv")), ENOENT);

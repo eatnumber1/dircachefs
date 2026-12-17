@@ -43,6 +43,7 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -227,7 +228,7 @@ std::string Flags(std::string_view path) {
   absl::StatusOr<FileDescriptor> fd = syscalls::open(path, O_RDONLY);
   if (!fd.ok()) return Outcome(fd.status());
   int flags = 0;
-  if (absl::Status got = BackingIoctl(*fd, FS_IOC_GETFLAGS, &flags).status();
+  if (absl::Status got = BackingIoctl<FS_IOC_GETFLAGS>(*fd, &flags).status();
       !got.ok()) {
     return Outcome(got);
   }
@@ -243,9 +244,9 @@ std::string Flags(std::string_view path) {
 absl::Status AddFlag(std::string_view path, int flag) {
   ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(path, O_RDONLY));
   int flags = 0;
-  RETURN_IF_ERROR(BackingIoctl(fd, FS_IOC_GETFLAGS, &flags).status());
+  RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status());
   flags |= flag;
-  return BackingIoctl(fd, FS_IOC_SETFLAGS, &flags).status();
+  return BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status();
 }
 
 // An overlayfs named `name`, laid out as `layers`, of a fresh lower directory

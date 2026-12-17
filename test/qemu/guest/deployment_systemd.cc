@@ -39,6 +39,7 @@
 #include "absl/strings/strip.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
@@ -277,7 +278,7 @@ absl::Status Build() {
   kSubvolume.copy(args.name, sizeof(args.name) - 1);
   ASSIGN_OR_RETURN(FileDescriptor top,
                    BackingOpenat(DirFd::Cwd(), kPool, O_RDONLY | O_DIRECTORY));
-  RETURN_IF_ERROR(BackingIoctl(top, BTRFS_IOC_SUBVOL_CREATE, &args).status());
+  RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(top, &args).status());
   RETURN_IF_ERROR(WriteDurably(Join(Join(kPool, kSubvolume), "inside"),
                                "inside the subvolume"));
   // The covered directory of the submount: a file only dcfs's view of the
@@ -617,7 +618,7 @@ absl::Status DrainConsole() {
       FileDescriptor console,
       BackingOpenat(DirFd::Cwd(), "/dev/console", O_WRONLY | O_NOCTTY));
   // TCSBRK with an argument other than 0 is tcdrain(3).
-  return BackingIoctl(console, TCSBRK, 1).status();
+  return BackingIoctl<TCSBRK>(console, 1).status();
 }
 
 int AsSystemctl(const std::vector<std::string> &given) {

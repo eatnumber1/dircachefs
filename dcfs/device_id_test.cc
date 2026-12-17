@@ -19,6 +19,7 @@
 #include "absl/status/statusor.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/subvolume.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -196,7 +197,7 @@ TEST(DeviceIdTest, GetSubvolumeInfoNamesTheTreeAndUuid) {
       BackingOpenat(DirFd::Cwd(), mnt, O_RDONLY | O_DIRECTORY));
   struct btrfs_ioctl_vol_args args = {};
   std::string_view("sv").copy(args.name, sizeof(args.name) - 1);
-  ASSERT_THAT(BackingIoctl(top, BTRFS_IOC_SUBVOL_CREATE, &args), IsOk());
+  ASSERT_THAT(BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(top, &args), IsOk());
 
   ASSERT_OK_AND_ASSIGN(SubvolumeInfo at_top, GetSubvolumeInfo(top));
   EXPECT_EQ(at_top.tree_id, 5u);
@@ -211,7 +212,7 @@ TEST(DeviceIdTest, GetSubvolumeInfoNamesTheTreeAndUuid) {
   EXPECT_EQ(again.uuid, info.uuid);
 
   sv = FileDescriptor();
-  EXPECT_THAT(BackingIoctl(top, BTRFS_IOC_SNAP_DESTROY, &args), IsOk());
+  EXPECT_THAT(BackingIoctl<BTRFS_IOC_SNAP_DESTROY>(top, &args), IsOk());
   top = FileDescriptor();
   EXPECT_THAT(BackingUmount2(mnt, 0), IsOk());
 }

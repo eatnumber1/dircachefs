@@ -20,13 +20,14 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 
 namespace dcfs {
 
 absl::StatusOr<struct fstrim_range> Fitrim(const FileDescriptor &fd,
                                            struct fstrim_range range) {
-  RETURN_IF_ERROR(BackingIoctl(fd, FITRIM, &range).status());
+  RETURN_IF_ERROR(BackingIoctl<FITRIM>(fd, &range).status());
   return range;
 }
 
@@ -34,7 +35,7 @@ absl::StatusOr<std::string> GetFsLabelBuffer(const FileDescriptor &fd,
                                              char fill) {
   std::array<char, FSLABEL_MAX> buf{};
   buf.fill(fill);
-  RETURN_IF_ERROR(BackingIoctl(fd, FS_IOC_GETFSLABEL, buf.data()).status());
+  RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFSLABEL>(fd, buf.data()).status());
   return std::string(buf.data(), buf.size());
 }
 
@@ -45,7 +46,7 @@ std::string LabelOf(std::string_view buffer) {
 absl::Status SetFsLabel(const FileDescriptor &fd, std::string_view label) {
   std::array<char, FSLABEL_MAX> buf = {};
   std::copy_n(label.begin(), std::min(label.size(), buf.size()), buf.begin());
-  return BackingIoctl(fd, FS_IOC_SETFSLABEL, buf.data()).status();
+  return BackingIoctl<FS_IOC_SETFSLABEL>(fd, buf.data()).status();
 }
 
 absl::Status TakeDiscardAway(std::string_view disk) {

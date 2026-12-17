@@ -18,7 +18,6 @@
 #include <signal.h>
 #include <sys/fsuid.h>
 #include <sys/inotify.h>
-#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/mount.h>
 #include <sys/poll.h>
@@ -52,6 +51,7 @@
 #include "absl/container/fixed_array.h"
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
+#include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
@@ -60,6 +60,7 @@
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
 #include "dcfs/fd_raw.h"
+#include "dcfs/ioctl_fuse_backing_open.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 
@@ -668,15 +669,6 @@ absl::StatusOr<int> call_with_fd(const FileDescriptor &fd,
   return rc;
 }
 
-absl::StatusOr<int> ioctl_fuse_backing_open(const FileDescriptor &device,
-                                            const FileDescriptor &backing) {
-  struct fuse_backing_map map = {};
-  map.fd = FdAccess::Get(backing);
-  int rc = ::ioctl(FdAccess::Get(device), FUSE_DEV_IOC_BACKING_OPEN, &map);
-  if (rc == -1) return ErrnoToStatus(errno, "FUSE_DEV_IOC_BACKING_OPEN");
-  return rc;
-}
-
 absl::StatusOr<FileDescriptor> openat(DirFd dirfd, std::string_view pathname,
                                       int flags, mode_t mode) {
   int new_fd = ::openat(FdAccess::Get(dirfd), std::string(pathname).c_str(),
@@ -1106,4 +1098,22 @@ absl::Status umount2(std::string_view target, int flags) {
   return absl::OkStatus();
 }
 
+absl::StatusOr<FileDescriptor> ioctl_new_descriptor(const FileDescriptor &fd,
+                                                    uint64_t request,
+                                                    std::string_view what) {
+  ASSIGN_OR_RETURN(int opened, ioctl_named(fd, what, request));
+  return FdAccess::Wrap(opened);
+}
+
 }  // namespace dcfs::syscalls
+
+namespace dcfs {
+
+struct fuse_backing_map IoctlRequest<FUSE_DEV_IOC_BACKING_OPEN>::Prepare(
+    const FileDescriptor &backing) {
+  struct fuse_backing_map map = {};
+  map.fd = FdAccess::Get(backing);
+  return map;
+}
+
+}  // namespace dcfs

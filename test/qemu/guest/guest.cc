@@ -51,6 +51,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/ret_check.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -481,8 +482,8 @@ absl::Status DropCachesQuiesced(std::string_view backing_dir) {
                                                      O_RDONLY | O_DIRECTORY));
   // A filesystem that cannot freeze (the shell ignores the same) has no
   // deferred work to drain; one that froze must thaw.
-  if (BackingIoctl(dir, FIFREEZE, 0).ok()) {
-    RETURN_IF_ERROR(BackingIoctl(dir, FITHAW, 0).status());
+  if (BackingIoctl<FIFREEZE>(dir, 0).ok()) {
+    RETURN_IF_ERROR(BackingIoctl<FITHAW>(dir, 0).status());
   }
   return DropCaches(backing_dir);
 }

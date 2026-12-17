@@ -24,6 +24,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include "absl/functional/function_ref.h"
@@ -34,6 +35,44 @@
 #include "dcfs/capability_set.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
+
+namespace dcfs {
+
+// What the request `kRequest` takes: `Argument`, the type of its one argument,
+// or void for a request with none; `kName`, the request's name, which a
+// refused call names in its status; `Result`, optionally, what the call
+// returns when that is not an int (FileDescriptor: the descriptor it opens);
+// and, for a request whose argument is not what the kernel reads, a static
+// `Prepare` that makes what it reads from the argument (a reference to it, or
+// a struct of its own). Specialized in ioctl_requests.h for the requests dcfs
+// makes, which a caller includes.
+template <uint64_t kRequest>
+struct IoctlRequest;
+
+// A request that takes an argument, and one that takes none.
+template <uint64_t kRequest>
+concept IoctlWithArgument = requires {
+  typename IoctlRequest<kRequest>::Argument;
+} && !std::is_void_v<typename IoctlRequest<kRequest>::Argument>;
+template <uint64_t kRequest>
+concept IoctlWithoutArgument = requires {
+  typename IoctlRequest<kRequest>::Argument;
+} && std::is_void_v<typename IoctlRequest<kRequest>::Argument>;
+
+// What a call of `kRequest` returns: its `Result`, else an int.
+template <uint64_t kRequest>
+struct IoctlResultType {
+  using Type = int;
+};
+template <uint64_t kRequest>
+  requires requires { typename IoctlRequest<kRequest>::Result; }
+struct IoctlResultType<kRequest> {
+  using Type = IoctlRequest<kRequest>::Result;
+};
+template <uint64_t kRequest>
+using IoctlResult = IoctlResultType<kRequest>::Type;
+
+}  // namespace dcfs
 
 namespace dcfs::syscalls {
 
@@ -323,21 +362,59 @@ absl::StatusOr<int> call_with_fd(const FileDescriptor &fd,
                                  absl::FunctionRef<int(int)> call,
                                  std::string_view what);
 
-absl::StatusOr<int> ioctl(const FileDescriptor &fd, unsigned long request,
-                          auto &&...args) {
+// ioctl(2) of `request`, a refusal of which says it was `what`'s: the typed
+// calls below name their request so.
+absl::StatusOr<int> ioctl_named(const FileDescriptor &fd, std::string_view what,
+                                uint64_t request, auto &&...args) {
   return call_with_fd(
       fd,
       [&](int raw) {
         return ::ioctl(raw, request, std::forward<decltype(args)>(args)...);
       },
-      "ioctl");
+      what);
 }
 
-// ioctl(2) FUSE_DEV_IOC_BACKING_OPEN on the FUSE device `device`: registers
-// `backing` as a passthrough backing file and returns its backing id, or the
-// kernel's errno (fs/fuse/backing.c:fuse_backing_open, Linux v7.3-rc7).
-absl::StatusOr<int> ioctl_fuse_backing_open(const FileDescriptor &device,
-                                            const FileDescriptor &backing);
+// ioctl(2) of a request known only when the program runs, its arguments passed
+// on as they are: the one untyped call, for what the kernel forwards (the
+// FUSE_IOCTL of dcfs/backing.cc). A request known when the program is built
+// has its typed ioctl<kRequest> in ioctl_requests.h.
+absl::StatusOr<int> ioctl(const FileDescriptor &fd, unsigned long request,
+                          auto &&...args) {
+  return ioctl_named(fd, "ioctl", request,
+                     std::forward<decltype(args)>(args)...);
+}
+
+// ioctl(2) of a request that opens a descriptor (NS_GET_PARENT): the new
+// descriptor, owned.
+absl::StatusOr<FileDescriptor> ioctl_new_descriptor(const FileDescriptor &fd,
+                                                    uint64_t request,
+                                                    std::string_view what);
+
+// ioctl(2) of `kRequest` on `fd`, with its argument, or what its `Prepare`
+// makes of it.
+template <uint64_t kRequest>
+  requires IoctlWithArgument<kRequest>
+absl::StatusOr<IoctlResult<kRequest>> ioctl(
+    const FileDescriptor &fd,
+    typename IoctlRequest<kRequest>::Argument argument) {
+  if constexpr (requires { IoctlRequest<kRequest>::Prepare(argument); }) {
+    auto &&prepared = IoctlRequest<kRequest>::Prepare(argument);
+    return ioctl_named(fd, IoctlRequest<kRequest>::kName, kRequest, &prepared);
+  } else {
+    return ioctl_named(fd, IoctlRequest<kRequest>::kName, kRequest, argument);
+  }
+}
+
+// ioctl(2) of `kRequest` on `fd`, which takes none.
+template <uint64_t kRequest>
+  requires IoctlWithoutArgument<kRequest>
+absl::StatusOr<IoctlResult<kRequest>> ioctl(const FileDescriptor &fd) {
+  if constexpr (std::is_same_v<IoctlResult<kRequest>, FileDescriptor>) {
+    return ioctl_new_descriptor(fd, kRequest, IoctlRequest<kRequest>::kName);
+  } else {
+    return ioctl_named(fd, IoctlRequest<kRequest>::kName, kRequest);
+  }
+}
 
 // The record getdents64(2) writes into the caller's buffer. The kernel
 // defines it in include/linux/dirent.h, which is not an exported header (the

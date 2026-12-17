@@ -31,6 +31,7 @@
 #include "absl/time/time.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/kernel_release.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
@@ -437,10 +438,10 @@ absl::StatusOr<Result> Measure(const SyncCase &spec) {
     // sync_point_counts.cc:CheckBtrfs.
     uint64_t transid = 0;
     RETURN_IF_ERROR(
-        BackingIoctl(work.root, BTRFS_IOC_START_SYNC, &transid).status())
+        BackingIoctl<BTRFS_IOC_START_SYNC>(work.root, &transid).status())
         << "while starting btrfs sync";
     RETURN_IF_ERROR(
-        BackingIoctl(work.root, BTRFS_IOC_WAIT_SYNC, &transid).status())
+        BackingIoctl<BTRFS_IOC_WAIT_SYNC>(work.root, &transid).status())
         << "while waiting for btrfs transid " << transid;
   } else {
     for (size_t i = 0; i < work.directories.size(); ++i) {

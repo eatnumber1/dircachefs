@@ -44,6 +44,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -83,7 +84,7 @@ absl::StatusOr<absl::Duration> MonotonicNow() {
 absl::StatusOr<btrfs_ioctl_fs_info_args> FsInfo(const FileDescriptor &fd) {
   btrfs_ioctl_fs_info_args args = {};
   args.flags = BTRFS_FS_INFO_FLAG_GENERATION;
-  RETURN_IF_ERROR(BackingIoctl(fd, BTRFS_IOC_FS_INFO, &args).status());
+  RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_FS_INFO>(fd, &args).status());
   if ((args.flags & BTRFS_FS_INFO_FLAG_GENERATION) == 0) {
     return absl::UnimplementedError("FS_INFO gave no generation");
   }
@@ -106,12 +107,12 @@ absl::StatusOr<std::string> Fsid(const FileDescriptor &fd) {
 }
 
 absl::Status WaitSync(const FileDescriptor &fd, uint64_t transid) {
-  return BackingIoctl(fd, BTRFS_IOC_WAIT_SYNC, &transid).status();
+  return BackingIoctl<BTRFS_IOC_WAIT_SYNC>(fd, &transid).status();
 }
 
 absl::StatusOr<uint64_t> StartSync(const FileDescriptor &fd) {
   uint64_t transid = 0;
-  RETURN_IF_ERROR(BackingIoctl(fd, BTRFS_IOC_START_SYNC, &transid).status());
+  RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_START_SYNC>(fd, &transid).status());
   return transid;
 }
 
@@ -193,7 +194,7 @@ class BtrfsCommitFactsTest : public ::testing::Test {
     ASSERT_THAT(BackingMount(nullptr, TestTmp(), nullptr, MS_REMOUNT,
                              absl::StrCat("commit=", seconds).c_str()),
                 IsOk());
-    ASSERT_THAT(BackingIoctl(root_, BTRFS_IOC_SYNC), IsOk());
+    ASSERT_THAT(BackingIoctl<BTRFS_IOC_SYNC>(root_), IsOk());
     ASSERT_THAT(NewInstance(kInstance), IsOk());
     ASSERT_THAT(
         Write(TracefsPath(kInstance,

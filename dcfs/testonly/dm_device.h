@@ -20,6 +20,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/files.h"
@@ -54,13 +55,13 @@ class DmDevice {
     ASSIGN_OR_RETURN(FileDescriptor control,
                      syscalls::open("/dev/mapper/control", O_RDWR));
     DmDevice dm(std::move(control), name, sectors);
-    ASSIGN_OR_RETURN(dm_ioctl created, dm.Call(DM_DEV_CREATE, 0));
+    ASSIGN_OR_RETURN(dm_ioctl created, dm.Call<DM_DEV_CREATE>(0));
     // A table the kernel refuses (the target's constructor does) leaves the
     // device made and named, and the next Create of the name fails with
     // EBUSY: remove it before the error goes.
-    absl::Status loaded = dm.Call(DM_TABLE_LOAD, 0, type, params).status();
+    absl::Status loaded = dm.Call<DM_TABLE_LOAD>(0, type, params).status();
     if (loaded.ok()) {
-      loaded = dm.Call(DM_DEV_SUSPEND, DM_SKIP_LOCKFS_FLAG).status();
+      loaded = dm.Call<DM_DEV_SUSPEND>(DM_SKIP_LOCKFS_FLAG).status();
     }
     if (!loaded.ok()) {
       dm.Remove().IgnoreError();  // the load's error is the one to report
@@ -80,14 +81,14 @@ class DmDevice {
   // a refused load, so the device is never left suspended by it.
   absl::Status Switch(std::string_view type, std::string_view params) {
     RETURN_IF_ERROR(
-        Call(DM_DEV_SUSPEND, DM_SUSPEND_FLAG | DM_SKIP_LOCKFS_FLAG).status());
-    absl::Status loaded = Call(DM_TABLE_LOAD, 0, type, params).status();
-    RETURN_IF_ERROR(Call(DM_DEV_SUSPEND, DM_SKIP_LOCKFS_FLAG).status());
+        Call<DM_DEV_SUSPEND>(DM_SUSPEND_FLAG | DM_SKIP_LOCKFS_FLAG).status());
+    absl::Status loaded = Call<DM_TABLE_LOAD>(0, type, params).status();
+    RETURN_IF_ERROR(Call<DM_DEV_SUSPEND>(DM_SKIP_LOCKFS_FLAG).status());
     return loaded;
   }
 
   // Removes the device; nothing may have it open.
-  absl::Status Remove() { return Call(DM_DEV_REMOVE, 0).status(); }
+  absl::Status Remove() { return Call<DM_DEV_REMOVE>(0).status(); }
 
   const std::string &path() const { return path_; }
 
@@ -106,10 +107,11 @@ class DmDevice {
   DmDevice(FileDescriptor control, std::string_view name, uint64_t sectors)
       : control_(std::move(control)), name_(name), sectors_(sectors) {}
 
-  // `request` on the device with `flags`; a table load has the table `type`
+  // `kRequest` on the device with `flags`; a table load has the table `type`
   // `params`. The header the kernel answers with.
-  absl::StatusOr<dm_ioctl> Call(uint64_t request, uint32_t flags,
-                                std::string_view type = "",
+  template <uint64_t kRequest>
+    requires IoctlWithArgument<kRequest>
+  absl::StatusOr<dm_ioctl> Call(uint32_t flags, std::string_view type = "",
                                 std::string_view params = "") const {
     Request io{};
     if (name_.size() >= sizeof(io.header.name) ||
@@ -129,7 +131,7 @@ class DmDevice {
       type.copy(io.target.target_type, type.size());
       params.copy(io.params, params.size());
     }
-    RETURN_IF_ERROR(BackingIoctl(control_, request, &io).status());
+    RETURN_IF_ERROR(BackingIoctl<kRequest>(control_, &io.header).status());
     return io.header;
   }
 

@@ -8,6 +8,7 @@
 // writes at 4096-aligned offsets, two overlapping, each read back and checked)
 // must make the disk read and write about the same sectors on both sides.
 #include <fcntl.h>
+#include <linux/fs.h>  // IWYU pragma: keep
 #include <linux/magic.h>
 #include <linux/stat.h>
 #include <sys/mount.h>
@@ -33,6 +34,7 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/proc_file.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -145,7 +147,7 @@ absl::StatusOr<uint32_t> LogicalBlockSize(std::string_view device) {
   if (!S_ISBLK(st.st_mode)) return absl::FailedPreconditionError(device);
   ASSIGN_OR_RETURN(FileDescriptor disk, syscalls::open(device, O_RDONLY));
   int logical = 0;
-  RETURN_IF_ERROR(BackingIoctl(disk, BLKSSZGET, &logical).status());
+  RETURN_IF_ERROR(BackingIoctl<BLKSSZGET>(disk, &logical).status());
   return static_cast<uint32_t>(logical);
 }
 

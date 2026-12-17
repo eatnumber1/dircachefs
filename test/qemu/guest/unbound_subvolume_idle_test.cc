@@ -24,8 +24,10 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "dcfs/testonly/process.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -57,7 +59,7 @@ absl::Status MakeSubvolume(std::string_view dir, std::string_view name) {
   btrfs_ioctl_vol_args args = {};
   SetName(args, name);
   ASSIGN_OR_RETURN(FileDescriptor at, OpenDirectory(dir));
-  return BackingIoctl(at, BTRFS_IOC_SUBVOL_CREATE, &args).status();
+  return BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(at, &args).status();
 }
 
 // A writable snapshot `name` in `dir` of the subvolume at `source`
@@ -68,7 +70,9 @@ absl::Status MakeSnapshot(std::string_view source, std::string_view dir,
   SetName(args, name);
   ASSIGN_OR_RETURN(FileDescriptor from, OpenDirectory(source));
   ASSIGN_OR_RETURN(FileDescriptor at, OpenDirectory(dir));
-  return IoctlNamingDescriptor(at, BTRFS_IOC_SNAP_CREATE_V2, args, from);
+  return BackingIoctl<BTRFS_IOC_SNAP_CREATE_V2>(at,
+                                                {.args = args, .named = from})
+      .status();
 }
 
 // The paths of SOURCE, relative to it, by what they are to dcfs.

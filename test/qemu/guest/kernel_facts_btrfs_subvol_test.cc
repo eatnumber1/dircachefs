@@ -50,10 +50,12 @@
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/ioctl_named_requests.h"  // IWYU pragma: keep
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/btrfs_root_item.h"
@@ -186,7 +188,7 @@ absl::StatusOr<std::vector<Place>> UpFrom(const FileDescriptor &dir,
 // (fs/btrfs/ioctl.c:btrfs_ioctl_get_subvol_info).
 absl::StatusOr<SubvolInfo> InfoOf(const FileDescriptor &fd) {
   SubvolInfo info = {};
-  RETURN_IF_ERROR(BackingIoctl(fd, BTRFS_IOC_GET_SUBVOL_INFO, &info).status());
+  RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_GET_SUBVOL_INFO>(fd, &info).status());
   return info;
 }
 
@@ -276,7 +278,7 @@ class MadeSubvolumes {
     struct btrfs_ioctl_vol_args args = {};
     SetName(args, name);
     ASSIGN_OR_RETURN(FileDescriptor at, OpenDirectory(dir));
-    RETURN_IF_ERROR(BackingIoctl(at, BTRFS_IOC_SUBVOL_CREATE, &args).status());
+    RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(at, &args).status());
     made_.emplace_back(dir, name);
     return absl::OkStatus();
   }
@@ -289,8 +291,9 @@ class MadeSubvolumes {
     SetName(args, name);
     ASSIGN_OR_RETURN(FileDescriptor from, OpenDirectory(source));
     ASSIGN_OR_RETURN(FileDescriptor at, OpenDirectory(dir));
-    RETURN_IF_ERROR(
-        IoctlNamingDescriptor(at, BTRFS_IOC_SNAP_CREATE_V2, args, from));
+    RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_SNAP_CREATE_V2>(
+                        at, {.args = args, .named = from})
+                        .status());
     made_.emplace_back(dir, name);
     return absl::OkStatus();
   }
@@ -321,7 +324,7 @@ class MadeSubvolumes {
     struct btrfs_ioctl_vol_args args = {};
     SetName(args, name);
     ASSIGN_OR_RETURN(FileDescriptor at, OpenDirectory(dir));
-    return BackingIoctl(at, BTRFS_IOC_SNAP_DESTROY, &args).status();
+    return BackingIoctl<BTRFS_IOC_SNAP_DESTROY>(at, &args).status();
   }
 
   std::vector<std::pair<std::string, std::string>> made_;
@@ -474,7 +477,7 @@ TEST_F(SubvolFactsTest, GetSubvolInfoNeedsNoPrivilege) {
             ASSIGN_OR_RETURN(SubvolInfo info, InfoOf(sv));
             struct btrfs_ioctl_search_args search = {};
             int search_errno = StatusToErrno(
-                BackingIoctl(sv, BTRFS_IOC_TREE_SEARCH, &search).status());
+                BackingIoctl<BTRFS_IOC_TREE_SEARCH>(sv, &search).status());
             return std::pair(info, search_errno);
           })
           .get();

@@ -3,6 +3,7 @@
 
 #include <fcntl.h>
 #include <linux/dm-ioctl.h>
+#include <linux/fs.h>  // IWYU pragma: keep
 #include <sys/mount.h>
 #include <sys/stat.h>
 #include <sys/sysmacros.h>
@@ -23,6 +24,7 @@
 #include "bench/process.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/testonly/files.h"
 
 namespace dcfs {
@@ -114,7 +116,7 @@ std::string CreateDelayDevice(const std::string &name,
     absl::StatusOr<FileDescriptor> dev =
         BackingOpenat(DirFd::Cwd(), device, O_RDONLY);
     if (!Check(dev, ("open " + device).c_str())) return "";
-    if (!Check(BackingIoctl(*dev, BLKGETSIZE64, &bytes),
+    if (!Check(BackingIoctl<BLKGETSIZE64>(*dev, &bytes),
                ("BLKGETSIZE64 " + device).c_str())) {
       return "";
     }
@@ -127,7 +129,7 @@ std::string CreateDelayDevice(const std::string &name,
   auto *io = reinterpret_cast<dm_ioctl *>(buf.data());
 
   Init(io, buf.size(), name);
-  if (!Check(BackingIoctl(control, DM_DEV_CREATE, io), "DM_DEV_CREATE")) {
+  if (!Check(BackingIoctl<DM_DEV_CREATE>(control, io), "DM_DEV_CREATE")) {
     return "";
   }
   const uint64_t dev = io->dev;
@@ -144,13 +146,13 @@ std::string CreateDelayDevice(const std::string &name,
   size_t used = sizeof(dm_target_spec) + static_cast<size_t>(n) + 1;
   used = (used + kDmAlign - 1) & ~(kDmAlign - 1);
   spec->next = static_cast<uint32_t>(used);
-  if (!Check(BackingIoctl(control, DM_TABLE_LOAD, io), "DM_TABLE_LOAD")) {
+  if (!Check(BackingIoctl<DM_TABLE_LOAD>(control, io), "DM_TABLE_LOAD")) {
     return "";
   }
 
   Init(io, buf.size(), name);
   // flags 0: resume
-  if (!Check(BackingIoctl(control, DM_DEV_SUSPEND, io),
+  if (!Check(BackingIoctl<DM_DEV_SUSPEND>(control, io),
              "DM_DEV_SUSPEND (resume)")) {
     return "";
   }

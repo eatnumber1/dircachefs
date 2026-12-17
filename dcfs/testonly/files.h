@@ -59,15 +59,11 @@ inline std::string FuseMountData(const FileDescriptor &fd) {
                       ",rootmode=40000,user_id=0,group_id=0");
 }
 
-// ioctl(2) `request` on `fd` whose argument `args` names the descriptor
-// `named` by number in its `fd` field, which only this file may read: btrfs's
-// BTRFS_IOC_SNAP_CREATE_V2 takes the subvolume to snapshot so
-// (fs/btrfs/ioctl.c:btrfs_ioctl_snap_create_v2, Linux v6.18).
+// Puts the number of `named` in the `fd` field of `args`, a kernel struct that
+// names a descriptor so (btrfs's vol_args_v2, the loop driver's loop_config).
 template <typename Args>
-absl::Status IoctlNamingDescriptor(const FileDescriptor &fd, uint64_t request,
-                                   Args &args, const FileDescriptor &named) {
-  args.fd = DescriptorNumber(named);
-  return BackingIoctl(fd, request, &args).status();
+void NameDescriptor(Args &args, const FileDescriptor &named) {
+  args.fd = static_cast<decltype(args.fd)>(DescriptorNumber(named));
 }
 
 // mount_setattr(2) of the detached mount `tree` that idmaps it through the

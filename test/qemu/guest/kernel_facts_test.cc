@@ -98,6 +98,7 @@
 #include "absl/types/optional_ref.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/kernel_release.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
@@ -1340,7 +1341,7 @@ std::string ResultInChildUserNamespace(absl::FunctionRef<absl::Status()> fn) {
 absl::Status NsGetParentOfMine() {
   ASSIGN_OR_RETURN(FileDescriptor user,
                    syscalls::open("/proc/self/ns/user", O_RDONLY));
-  return BackingIoctl(user, NS_GET_PARENT).status();
+  return BackingIoctl<NS_GET_PARENT>(user).status();
 }
 
 TEST(UserNamespaceFactsTest, NsGetParentFailsWithEpermInEveryUserNamespace) {
@@ -3034,7 +3035,7 @@ TEST(FuseCheckedCapabilityFactsTest,
   auto set_immutable = [&]() -> absl::Status {
     ASSIGN_OR_RETURN(FileDescriptor fd, syscalls::open(file, O_RDONLY));
     int flags = FS_IMMUTABLE_FL;
-    return BackingIoctl(fd, FS_IOC_SETFLAGS, &flags).status();
+    return BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status();
   };
   EXPECT_EQ(ResultWithout(CAP_LINUX_IMMUTABLE, set_immutable), "EPERM");
   EXPECT_THAT(server->TakeChecked("IOCTL"),

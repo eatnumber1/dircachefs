@@ -24,8 +24,10 @@
 #include "absl/strings/str_format.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/subvolume.h"
+#include "dcfs/syscalls.h"
 
 namespace dcfs {
 
@@ -122,9 +124,11 @@ absl::StatusOr<int64_t> GetFsType(const FileDescriptor &fd) {
 // for performing fd-level operations on an O_PATH descriptor. This adds an
 // extra open()+close() only on the O_PATH path; a directly-usable fd is
 // unaffected.
-absl::Status IoctlAllowingOPath(const FileDescriptor &fd, unsigned long request,
-                                void *arg) {
-  absl::StatusOr<int> rc = BackingIoctl(fd, request, arg);
+template <uint64_t kRequest>
+  requires IoctlWithArgument<kRequest>
+absl::Status IoctlAllowingOPath(const FileDescriptor &fd,
+                                typename IoctlRequest<kRequest>::Argument arg) {
+  absl::StatusOr<int> rc = BackingIoctl<kRequest>(fd, arg);
   if (rc.ok()) return absl::OkStatus();
   if (StatusToErrno(rc.status()) != EBADF) return rc.status();
 
@@ -132,7 +136,7 @@ absl::Status IoctlAllowingOPath(const FileDescriptor &fd, unsigned long request,
   ASSIGN_OR_RETURN(
       FileDescriptor reopened,
       BackingOpenat(DirFd::Cwd(), proc_path, O_RDONLY | O_NONBLOCK | O_NOCTTY));
-  return BackingIoctl(reopened, request, arg).status();
+  return BackingIoctl<kRequest>(reopened, arg).status();
 }
 
 }  // namespace
@@ -153,13 +157,13 @@ absl::StatusOr<DeviceId> GetDeviceId(const FileDescriptor &fd) {
   DeviceId id;
   if (f_type == BTRFS_SUPER_MAGIC) {
     struct btrfs_ioctl_fs_info_args fs_info{};
-    RETURN_IF_ERROR(IoctlAllowingOPath(fd, BTRFS_IOC_FS_INFO, &fs_info))
+    RETURN_IF_ERROR(IoctlAllowingOPath<BTRFS_IOC_FS_INFO>(fd, &fs_info))
         << "BTRFS_IOC_FS_INFO";
     static_assert(sizeof(fs_info.fsid) == 16);
     absl::c_copy(fs_info.fsid, id.uuid.begin());
 
     struct btrfs_ioctl_get_subvol_info_args args{};
-    RETURN_IF_ERROR(IoctlAllowingOPath(fd, BTRFS_IOC_GET_SUBVOL_INFO, &args))
+    RETURN_IF_ERROR(IoctlAllowingOPath<BTRFS_IOC_GET_SUBVOL_INFO>(fd, &args))
         << "BTRFS_IOC_GET_SUBVOL_INFO";
     id.subvol_id = args.treeid;
     return id;
@@ -167,7 +171,7 @@ absl::StatusOr<DeviceId> GetDeviceId(const FileDescriptor &fd) {
 
   struct fsuuid2 fsuuid{};
 
-  if (absl::Status status = IoctlAllowingOPath(fd, FS_IOC_GETFSUUID, &fsuuid);
+  if (absl::Status status = IoctlAllowingOPath<FS_IOC_GETFSUUID>(fd, &fsuuid);
       !status.ok()) {
     int saved_errno = StatusToErrno(status);
     if (saved_errno == ENOTTY || saved_errno == EOPNOTSUPP ||
@@ -190,7 +194,7 @@ absl::StatusOr<DeviceId> GetDeviceId(const FileDescriptor &fd) {
 
 absl::StatusOr<SubvolumeInfo> GetSubvolumeInfo(const FileDescriptor &fd) {
   struct btrfs_ioctl_get_subvol_info_args args{};
-  RETURN_IF_ERROR(IoctlAllowingOPath(fd, BTRFS_IOC_GET_SUBVOL_INFO, &args))
+  RETURN_IF_ERROR(IoctlAllowingOPath<BTRFS_IOC_GET_SUBVOL_INFO>(fd, &args))
       << "BTRFS_IOC_GET_SUBVOL_INFO";
   SubvolumeInfo info{.tree_id = args.treeid};
   static_assert(sizeof(args.uuid) == std::tuple_size_v<decltype(info.uuid)>);

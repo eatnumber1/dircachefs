@@ -4,6 +4,7 @@
 #include <fcntl.h>
 #include <linux/capability.h>
 #include <linux/fs.h>  // FS_IOC_*, RENAME_*
+#include <linux/fuse.h>
 #include <linux/magic.h>
 #include <sys/inotify.h>
 #include <sys/resource.h>
@@ -2543,7 +2544,7 @@ int DirCacheFS::RegisterBackingFile(const FileDescriptor &fd) {
   if (session_ == nullptr || passthrough_off_.load()) return 0;
   // The session owns its descriptor.
   BorrowedFd device(fuse_session_fd(session_));
-  absl::StatusOr<int> id = syscalls::ioctl_fuse_backing_open(device.get(), fd);
+  absl::StatusOr<int> id = RegisterPassthroughBackingFile(device.get(), fd);
   if (id.ok()) return *id;
   // Not libfuse's fuse_passthrough_open, which logs every refusal at ERR:
   // EPERM is the connection's (passthrough off), the rest the file's.

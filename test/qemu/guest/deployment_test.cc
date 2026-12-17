@@ -34,6 +34,7 @@
 #include "absl/strings/str_join.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -137,7 +138,7 @@ absl::StatusOr<Layout> NewSubvolumeLayout(std::string_view name) {
   kSubvolume.copy(args.name, sizeof(args.name) - 1);
   ASSIGN_OR_RETURN(FileDescriptor top,
                    BackingOpenat(DirFd::Cwd(), l.src, O_RDONLY | O_DIRECTORY));
-  RETURN_IF_ERROR(BackingIoctl(top, BTRFS_IOC_SUBVOL_CREATE, &args).status());
+  RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(top, &args).status());
   RETURN_IF_ERROR(
       WriteFile(absl::StrCat(l.Below(), "/", l.VdcFile()), "in the subvolume"));
   return l;
@@ -256,7 +257,7 @@ void ExpectCoveredServed(const Layout &l) {
     ASSERT_OK_AND_ASSIGN(FileDescriptor root,
                          BackingOpenat(DirFd::Cwd(), l.Below(), O_RDONLY));
     btrfs_ioctl_get_subvol_info_args info = {};
-    ASSERT_THAT(BackingIoctl(root, BTRFS_IOC_GET_SUBVOL_INFO, &info), IsOk());
+    ASSERT_THAT(BackingIoctl<BTRFS_IOC_GET_SUBVOL_INFO>(root, &info), IsOk());
     EXPECT_EQ(stub.st_ino, kSubvolumeNodeidBase + info.treeid);
     return;
   }

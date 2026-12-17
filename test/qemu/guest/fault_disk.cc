@@ -2,6 +2,7 @@
 #include "test/qemu/guest/fault_disk.h"
 
 #include <fcntl.h>
+#include <linux/fs.h>  // IWYU pragma: keep
 #include <sys/mount.h>
 
 #include <cstdint>
@@ -19,6 +20,7 @@
 #include "absl/strings/str_cat.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/testonly/process.h"
 
 namespace dcfs {
@@ -50,7 +52,7 @@ absl::StatusOr<uint64_t> Sectors(std::string_view device) {
   ASSIGN_OR_RETURN(FileDescriptor fd,
                    BackingOpenat(DirFd::Cwd(), device, O_RDONLY));
   uint64_t bytes = 0;
-  RETURN_IF_ERROR(BackingIoctl(fd, BLKGETSIZE64, &bytes).status());
+  RETURN_IF_ERROR(BackingIoctl<BLKGETSIZE64>(fd, &bytes).status());
   return bytes / kSectorBytes;
 }
 

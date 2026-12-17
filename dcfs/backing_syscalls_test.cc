@@ -22,6 +22,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -72,7 +73,7 @@ std::vector<std::pair<std::string, absl::Status>> CallEveryBackingWrapper() {
   auto *handle = reinterpret_cast<file_handle *>(handle_buf.data());
   handle->handle_bytes = MAX_HANDLE_SZ;
   int mount_id = 0;
-  int version = 0;
+  uint32_t version = 0;
   return {
       {"Openat", BackingOpenat(not_open, "x").status()},
       {"Read", BackingRead(not_open, buf, sizeof(buf)).status()},
@@ -83,7 +84,7 @@ std::vector<std::pair<std::string, absl::Status>> CallEveryBackingWrapper() {
       {"NameToHandleAt",
        BackingNameToHandleAt(not_open, "x", *handle, mount_id)},
       {"OpenByHandleAt", BackingOpenByHandleAt(not_open, *handle).status()},
-      {"Ioctl", BackingIoctl(not_open, FS_IOC_GETVERSION, &version).status()},
+      {"Ioctl", BackingIoctl<FS_IOC_GETVERSION>(not_open, &version).status()},
       {"Getdents64", BackingGetdents64(not_open, buf, sizeof(buf)).status()},
       {"Lseek", BackingLseek(not_open, 0, SEEK_SET).status()},
       {"Statx", BackingStatx(not_open, "x", 0, STATX_BASIC_STATS).status()},

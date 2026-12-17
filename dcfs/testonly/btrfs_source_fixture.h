@@ -18,6 +18,7 @@
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/interruption_point.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/metadata_cache.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/status.h"
@@ -80,7 +81,7 @@ class BtrfsSourceTest : public BackingTest {
                                                std::string_view name) {
     struct btrfs_ioctl_vol_args args = {};
     name.copy(args.name, sizeof(args.name) - 1);
-    RETURN_IF_ERROR(BackingIoctl(dir, BTRFS_IOC_SUBVOL_CREATE, &args).status());
+    RETURN_IF_ERROR(BackingIoctl<BTRFS_IOC_SUBVOL_CREATE>(dir, &args).status());
     ASSIGN_OR_RETURN(FileDescriptor root, BackingOpenat(dir, name, O_PATH));
     ASSIGN_OR_RETURN(SubvolumeInfo info, GetSubvolumeInfo(root));
     ASSIGN_OR_RETURN(SubvolumeIdentity identity, DeriveSubvolumeIdentity(info));

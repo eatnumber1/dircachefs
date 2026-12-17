@@ -27,6 +27,7 @@
 #include "absl/strings/str_format.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/proc_file.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
@@ -65,12 +66,12 @@ TEST(TimeTravelMountedTest, WhatMkfsDrewAtRandomIsTheSameInEveryBoot) {
       BackingOpenat(DirFd::Cwd(), kRoot, O_RDONLY | O_DIRECTORY));
   std::uint32_t generation = 0;
   absl::StatusOr<int> version =
-      BackingIoctl(root, FS_IOC_GETVERSION, &generation);
+      BackingIoctl<FS_IOC_GETVERSION>(root, &generation);
   absl::PrintF("TT-LOG root version ok=%d generation=%d\n", version.ok(),
                generation);
   struct btrfs_ioctl_get_subvol_info_args subvolume = {};
   absl::StatusOr<int> info =
-      BackingIoctl(root, BTRFS_IOC_GET_SUBVOL_INFO, &subvolume);
+      BackingIoctl<BTRFS_IOC_GET_SUBVOL_INFO>(root, &subvolume);
   absl::PrintF("TT-LOG root subvolume ok=%d uuid=%s otime=%d.%d\n", info.ok(),
                absl::BytesToHexString(std::string_view(
                    reinterpret_cast<const char *>(subvolume.uuid),

@@ -51,6 +51,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
 #include "dcfs/status.h"
@@ -344,8 +345,8 @@ absl::Status Workload() {
     RETURN_IF_ERROR(BackingFallocate(fd, 0, 0, 4096));
     RETURN_IF_ERROR(BackingFsync(fd));
     int flags = 0;
-    RETURN_IF_ERROR(BackingIoctl(fd, FS_IOC_GETFLAGS, &flags).status());
-    RETURN_IF_ERROR(BackingIoctl(fd, FS_IOC_SETFLAGS, &flags).status());
+    RETURN_IF_ERROR(BackingIoctl<FS_IOC_GETFLAGS>(fd, &flags).status());
+    RETURN_IF_ERROR(BackingIoctl<FS_IOC_SETFLAGS>(fd, &flags).status());
     ASSIGN_OR_RETURN(FileDescriptor copy,
                      Open(Mnt("new/copy"), O_RDWR | O_CREAT, 0644));
     RETURN_IF_ERROR(BackingCopyFileRange(fd, 0, copy, 0, 3, 0).status());

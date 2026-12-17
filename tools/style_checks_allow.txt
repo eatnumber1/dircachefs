@@ -111,7 +111,6 @@ dcfs/device_id.cc|DeviceId::ToString|cppcoreguidelines-avoid-magic-numbers|13
 dcfs/device_id.cc|FstypeName|cppcoreguidelines-avoid-magic-numbers|15
 dcfs/device_id.cc|GetDeviceId|cppcoreguidelines-avoid-magic-numbers|2
 dcfs/device_id.cc|GetDeviceId|modernize-use-integer-sign-comparison|1
-dcfs/device_id.cc|IoctlAllowingOPath|google-runtime-int|1
 dcfs/device_id.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/device_id_fault_test.cc|<file scope>|google-runtime-int|2
 dcfs/device_id_fault_test.cc|TEST_F|concurrency-mt-unsafe|1

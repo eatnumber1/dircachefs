@@ -391,6 +391,8 @@ cc_library(
     hdrs = [
       "syscalls.h",
       "fd.h",
+      "ioctl_fuse_backing_open.h",
+      "ioctl_requests.h",
     ],
     srcs = [
       "syscalls.cc",

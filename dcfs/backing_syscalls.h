@@ -56,10 +56,26 @@ absl::Status BackingNameToHandleAt(DirFd dirfd, std::string_view pathname,
 absl::StatusOr<FileDescriptor> BackingOpenByHandleAt(
     const FileDescriptor &mount_fd, const file_handle &handle, int flags = 0);
 
-// ioctl(2), the request and its arguments passed on as they are.
+// ioctl(2) of a request known only when the program runs, its arguments
+// passed on as they are: the one untyped call (syscalls::ioctl).
 absl::StatusOr<int> BackingIoctl(const FileDescriptor &fd, uint64_t request,
                                  auto &&...args) {
   return syscalls::ioctl(fd, request, std::forward<decltype(args)>(args)...);
+}
+
+// ioctl(2) of `kRequest` on `fd`, with the argument its IoctlRequest names, or
+// none (syscalls::ioctl<kRequest>).
+template <uint64_t kRequest>
+  requires IoctlWithArgument<kRequest>
+absl::StatusOr<IoctlResult<kRequest>> BackingIoctl(
+    const FileDescriptor &fd,
+    typename IoctlRequest<kRequest>::Argument argument) {
+  return syscalls::ioctl<kRequest>(fd, argument);
+}
+template <uint64_t kRequest>
+  requires IoctlWithoutArgument<kRequest>
+absl::StatusOr<IoctlResult<kRequest>> BackingIoctl(const FileDescriptor &fd) {
+  return syscalls::ioctl<kRequest>(fd);
 }
 
 absl::StatusOr<ssize_t> BackingGetdents64(const FileDescriptor &fd, void *dirp,
