@@ -11,9 +11,11 @@
 #include <cstddef>
 #include <memory>
 #include <span>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/syscalls.h"
 #include "test/qemu/time_travel_controller.h"
 #include "test/qemu/unix_time_travel_link.h"
 #include "test/qemu/unix_vhost_user_link.h"
@@ -26,47 +28,65 @@ namespace dcfs {
 // listening socket is polled too, and the connection accepted as it comes.
 class CombinedLink : public TimeTravelLink {
  public:
-  // The controller owns this link, and the device needs the controller, so
-  // the device is given after both exist: SetDevice. `vhost_user` outlives
-  // the link. InvalidArgument for a null argument.
+  // The controller owns this link, and the devices need the controller, so
+  // each device is given after both exist: SetDevice. Disk i is
+  // `vhost_user[i]`, which outlive the link. All disks share one controller:
+  // their completions are on its one calendar, and its holds count across
+  // them. InvalidArgument for a null link or none at all.
   static absl::StatusOr<std::unique_ptr<CombinedLink>> Create(
       std::unique_ptr<UnixTimeTravelLink> time_travel,
-      UnixVhostUserLink *vhost_user);
+      const std::vector<UnixVhostUserLink *> &vhost_user);
 
-  // `device` outlives the link. Until it is set, a device message is
-  // FailedPrecondition.
-  void SetDevice(VhostUserBlk *device) { device_ = device; }
+  // The device of disk `index`, which outlives the link. Until it is set, a
+  // message of that disk is FailedPrecondition. InvalidArgument for an index
+  // with no disk.
+  absl::Status SetDevice(std::size_t index, VhostUserBlk *device);
 
   // Blocks until a time-travel message arrives; handles every pending device
-  // message first (the main socket, then the backend channel), so a kick the
-  // guest sent before its next time-travel message is served before it.
+  // message first, disk by disk in index order (each disk's main socket,
+  // then its backend channel), so a kick sent before the next time-travel
+  // message is served before it, in an order that does not depend on timing.
   //
-  // The guest closing the vhost-user socket or the backend channel with no
-  // I/O in flight (VhostUserBlk::IoInFlight) is not an error: that socket is
-  // no longer polled, and the time-travel socket ends the run (OutOfRange).
-  // With I/O in flight, closing either device socket, or the time-travel
-  // socket, is DataLoss: the guest left I/O unfinished.
+  // A device socket closed with no I/O in flight (VhostUserBlk::IoInFlight,
+  // which counts the shared controller's work, so any disk's) is no error:
+  // it is no longer polled. With I/O in flight, closing any device socket,
+  // or the time-travel socket, is DataLoss. The time-travel socket closed
+  // with none is OutOfRange, the end of the run.
   absl::StatusOr<TimeTravelMessage> Receive() override;
   absl::Status Send(const TimeTravelMessage &message) override;
   absl::Status SendStartAck(const TimeTravelMessage &ack,
                             std::span<const std::byte> shared_page) override;
 
  private:
+  struct Disk {
+    UnixVhostUserLink *link;
+    VhostUserBlk *device = nullptr;
+    bool main_closed = false;
+    bool backend_closed = false;
+  };
+
   CombinedLink(std::unique_ptr<UnixTimeTravelLink> time_travel,
-               UnixVhostUserLink *vhost_user);
+               const std::vector<UnixVhostUserLink *> &vhost_user);
+
+  std::vector<syscalls::PollEntry> PollEntries() const;
+  // Accepts one waiting connection, or serves one pending device message;
+  // false if there is neither.
+  absl::StatusOr<bool> AcceptOrServe(
+      std::span<const syscalls::PollEntry> entries);
 
   // The next time-travel message, or the end of the guest's socket.
   absl::StatusOr<TimeTravelMessage> ReceiveTimeTravel();
 
-  // Handles one pending device message if either channel has one; false if
-  // neither does.
-  absl::StatusOr<bool> ServeDevice(bool main_ready, bool backend_ready);
+  // Handles one pending device message of `disk` if either channel has one;
+  // false if neither does.
+  static absl::StatusOr<bool> ServeDevice(Disk &disk, bool main_ready,
+                                          bool backend_ready);
+
+  // Whether any disk's device has I/O in flight.
+  bool AnyIoInFlight() const;
 
   std::unique_ptr<UnixTimeTravelLink> time_travel_;
-  UnixVhostUserLink *vhost_user_;
-  VhostUserBlk *device_ = nullptr;
-  bool main_closed_ = false;
-  bool backend_closed_ = false;
+  std::vector<Disk> disks_;
 };
 
 }  // namespace dcfs

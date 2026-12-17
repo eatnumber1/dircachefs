@@ -68,7 +68,7 @@ absl::Status RunUmlTimeTravelHost(const UmlTimeTravelHostOptions &options,
       UnixVhostUserLink::CreateListening(std::move(vhost_user_listener)));
   ASSIGN_OR_RETURN(
       std::unique_ptr<CombinedLink> link,
-      CombinedLink::Create(std::move(time_travel), vhost_user.get()));
+      CombinedLink::Create(std::move(time_travel), {vhost_user.get()}));
   CombinedLink *link_view = link.get();
   ASSIGN_OR_RETURN(
       std::unique_ptr<TimeTravelController> controller,
@@ -77,7 +77,7 @@ absl::Status RunUmlTimeTravelHost(const UmlTimeTravelHostOptions &options,
   ASSIGN_OR_RETURN(std::unique_ptr<VhostUserBlk> device,
                    VhostUserBlk::Create(vhost_user.get(), &memory, store.get(),
                                         controller.get(), options.latencies));
-  link_view->SetDevice(device.get());
+  RETURN_IF_ERROR(link_view->SetDevice(0, device.get()));
 
   // Run() never returns OK: the guest ends it by closing the socket, which
   // is the expected end only when nothing was left in flight (OutOfRange).

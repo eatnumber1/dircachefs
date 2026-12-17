@@ -81,6 +81,8 @@
 //test/qemu:daemon_costs
 # F1540: the late-accept test sizes its guest image (BackingFtruncate)
 //test/qemu:combined_link_accept_test
+# F1540: the two-disk test sizes its guest memory and images (BackingFtruncate)
+//test/qemu:combined_link_disks_test
 //test/qemu:stacked_backing_test_bin
 //test/qemu:sync_point_counts_test_bin
 //test/qemu:tracefs

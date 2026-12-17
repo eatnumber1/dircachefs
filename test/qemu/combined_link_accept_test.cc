@@ -65,7 +65,7 @@ class CombinedLinkAcceptTest : public ::testing::Test {
                                                std::move(listener)));
     ASSERT_OK_AND_ASSIGN(auto link,
                          CombinedLink::Create(std::move(time_travel_link),
-                                              vhost_user_link_.get()));
+                                              {vhost_user_link_.get()}));
     link_ = link.get();
     ASSERT_OK_AND_ASSIGN(controller_,
                          TimeTravelController::Create(std::move(link), kEpoch));
@@ -76,7 +76,7 @@ class CombinedLinkAcceptTest : public ::testing::Test {
     ASSERT_OK_AND_ASSIGN(
         device_, VhostUserBlk::Create(vhost_user_link_.get(), &memory_,
                                       store_.get(), controller_.get(), {}));
-    link_->SetDevice(device_.get());
+    ASSERT_THAT(link_->SetDevice(0, device_.get()), IsOk());
   }
 
   absl::Status SendGuest(const TimeTravelMessage &message) {

@@ -134,7 +134,7 @@ class CombinedLinkTest : public ::testing::Test {
                                                std::move(vhost_user.first)));
     ASSERT_OK_AND_ASSIGN(auto link,
                          CombinedLink::Create(std::move(time_travel_link),
-                                              vhost_user_link_.get()));
+                                              {vhost_user_link_.get()}));
     link_ = link.get();
     ASSERT_OK_AND_ASSIGN(controller_,
                          TimeTravelController::Create(std::move(link), kEpoch));
@@ -149,7 +149,7 @@ class CombinedLinkTest : public ::testing::Test {
         device_,
         VhostUserBlk::Create(vhost_user_link_.get(), &memory_, store_.get(),
                              controller_.get(), kLatencies));
-    link_->SetDevice(device_.get());
+    ASSERT_THAT(link_->SetDevice(0, device_.get()), IsOk());
   }
 
   void TearDown() override {
@@ -309,7 +309,7 @@ class CombinedLinkTest : public ::testing::Test {
 };
 
 TEST(CombinedLinkCreateTest, RefusesANullLink) {
-  EXPECT_THAT(CombinedLink::Create(nullptr, nullptr).status(),
+  EXPECT_THAT(CombinedLink::Create(nullptr, {nullptr}).status(),
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
@@ -339,7 +339,7 @@ TEST_F(CombinedLinkTest, ADeviceHandlersErrorIsReturnedFromReceive) {
 }
 
 TEST_F(CombinedLinkTest, ADeviceMessageWithNoDeviceIsAnError) {
-  link_->SetDevice(nullptr);
+  ASSERT_THAT(link_->SetDevice(0, nullptr), IsOk());
   ASSERT_THAT(SendDevice(kVhostUserGetFeatures), IsOk());
   EXPECT_THAT(link_->Receive().status(),
               StatusIs(absl::StatusCode::kFailedPrecondition));
@@ -361,7 +361,7 @@ TEST_F(CombinedLinkTest, TheGuestClosingTheDeviceSocketWhenIdleEndsNoRun) {
 
 // Before SetDevice there is no device to have I/O in flight.
 TEST_F(CombinedLinkTest, TheTimeTravelSocketClosingWithNoDeviceIsTheCleanEnd) {
-  link_->SetDevice(nullptr);
+  ASSERT_THAT(link_->SetDevice(0, nullptr), IsOk());
   time_travel_peer_ = FileDescriptor();
   EXPECT_THAT(link_->Receive().status(),
               StatusIs(absl::StatusCode::kOutOfRange));

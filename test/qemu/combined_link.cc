@@ -4,16 +4,18 @@
 #include <poll.h>
 #include <sys/poll.h>
 
-#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <span>
 #include <utility>
+#include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/str_cat.h"
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/fd.h"
@@ -26,6 +28,20 @@
 namespace dcfs {
 namespace {
 
+// The poll's entries: the time-travel socket, then each disk's main socket,
+// backend channel and listener.
+constexpr std::size_t kEntriesPerDisk = 3;
+constexpr std::size_t MainAt(std::size_t disk) {
+  return 1 + (kEntriesPerDisk * disk);
+}
+constexpr std::size_t BackendAt(std::size_t disk) { return MainAt(disk) + 1; }
+constexpr std::size_t ListenerAt(std::size_t disk) { return MainAt(disk) + 2; }
+
+bool Ready(const syscalls::PollEntry &entry) {
+  constexpr std::int16_t kReady = POLLIN | POLLHUP | POLLERR;
+  return (entry.revents & kReady) != 0;
+}
+
 absl::Status ClosedWithIoInFlight() {
   return absl::DataLossError("device socket closed with I/O in flight");
 }
@@ -34,95 +50,130 @@ absl::Status ClosedWithIoInFlight() {
 
 absl::StatusOr<std::unique_ptr<CombinedLink>> CombinedLink::Create(
     std::unique_ptr<UnixTimeTravelLink> time_travel,
-    UnixVhostUserLink *vhost_user) {
-  if (time_travel == nullptr || vhost_user == nullptr) {
-    return absl::InvalidArgumentError("null link");
+    const std::vector<UnixVhostUserLink *> &vhost_user) {
+  if (time_travel == nullptr || vhost_user.empty() ||
+      absl::c_linear_search(vhost_user, nullptr)) {
+    return absl::InvalidArgumentError("null link, or no disk");
   }
   return std::unique_ptr<CombinedLink>(
       new CombinedLink(std::move(time_travel), vhost_user));
 }
 
 CombinedLink::CombinedLink(std::unique_ptr<UnixTimeTravelLink> time_travel,
-                           UnixVhostUserLink *vhost_user)
-    : time_travel_(std::move(time_travel)), vhost_user_(vhost_user) {}
+                           const std::vector<UnixVhostUserLink *> &vhost_user)
+    : time_travel_(std::move(time_travel)) {
+  for (UnixVhostUserLink *link : vhost_user) disks_.push_back({.link = link});
+}
+
+absl::Status CombinedLink::SetDevice(std::size_t index, VhostUserBlk *device) {
+  if (index >= disks_.size()) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("disk ", index, " of ", disks_.size()));
+  }
+  disks_[index].device = device;
+  return absl::OkStatus();
+}
+
+bool CombinedLink::AnyIoInFlight() const {
+  return absl::c_any_of(disks_, [](const Disk &disk) {
+    return disk.device != nullptr && disk.device->IoInFlight();
+  });
+}
+
+std::vector<syscalls::PollEntry> CombinedLink::PollEntries() const {
+  std::vector<syscalls::PollEntry> entries;
+  entries.push_back({.fd = time_travel_->connection(), .events = POLLIN});
+  for (const Disk &disk : disks_) {
+    entries.push_back({.fd = disk.main_closed || !disk.link->connected()
+                                 ? absl::optional_ref<const FileDescriptor>()
+                                 : disk.link->connection(),
+                       .events = POLLIN});
+    entries.push_back(
+        {.fd = disk.backend_closed || disk.link->backend() == nullptr
+                   ? absl::optional_ref<const FileDescriptor>()
+                   : *disk.link->backend(),
+         .events = POLLIN});
+    entries.push_back({.fd = disk.link->listener() == nullptr
+                                 ? absl::optional_ref<const FileDescriptor>()
+                                 : *disk.link->listener(),
+                       .events = POLLIN});
+  }
+  return entries;
+}
+
+absl::StatusOr<bool> CombinedLink::AcceptOrServe(
+    std::span<const syscalls::PollEntry> entries) {
+  // The guest connects to a device late (after START), and to the devices in
+  // any order: a connection is taken as it comes, before any message of it
+  // is served.
+  for (std::size_t i = 0; i < disks_.size(); ++i) {
+    if (Ready(entries[ListenerAt(i)])) {
+      RETURN_IF_ERROR(disks_[i].link->AcceptConnection());
+      return true;
+    }
+  }
+  // A message at a time, and then the poll is made again: the handler may
+  // have changed what is open. The lowest disk goes first, so that the order
+  // is fixed.
+  for (std::size_t i = 0; i < disks_.size(); ++i) {
+    ASSIGN_OR_RETURN(bool served,
+                     ServeDevice(disks_[i], Ready(entries[MainAt(i)]),
+                                 Ready(entries[BackendAt(i)])));
+    if (served) return true;
+  }
+  return false;
+}
 
 absl::StatusOr<TimeTravelMessage> CombinedLink::Receive() {
-  constexpr std::int16_t kReady = POLLIN | POLLHUP | POLLERR;
-  constexpr std::size_t kChannels = 4;
-  constexpr std::size_t kListener = 3;
   for (;;) {
-    std::array<syscalls::PollEntry, kChannels> entries = {{
-        {.fd = time_travel_->connection(), .events = POLLIN},
-        {.fd = main_closed_ || !vhost_user_->connected()
-                   ? absl::optional_ref<const FileDescriptor>()
-                   : vhost_user_->connection(),
-         .events = POLLIN},
-        {.fd = backend_closed_ || vhost_user_->backend() == nullptr
-                   ? absl::optional_ref<const FileDescriptor>()
-                   : *vhost_user_->backend(),
-         .events = POLLIN},
-        {.fd = vhost_user_->listener() == nullptr
-                   ? absl::optional_ref<const FileDescriptor>()
-                   : *vhost_user_->listener(),
-         .events = POLLIN},
-    }};
+    std::vector<syscalls::PollEntry> entries = PollEntries();
     RETURN_IF_ERROR(syscalls::poll(entries, absl::InfiniteDuration()).status());
-    // The guest connects to the device late (after START): the connection
-    // is taken as it comes, before any message of it is served.
-    if ((entries[kListener].revents & kReady) != 0) {
-      RETURN_IF_ERROR(vhost_user_->AcceptConnection());
-      continue;
-    }
-    ASSIGN_OR_RETURN(bool served,
-                     ServeDevice((entries[1].revents & kReady) != 0,
-                                 (entries[2].revents & kReady) != 0));
-    if (served) continue;
-    if ((entries[0].revents & kReady) != 0) return ReceiveTimeTravel();
+    ASSIGN_OR_RETURN(bool progressed, AcceptOrServe(entries));
+    if (progressed) continue;
+    if (Ready(entries[0])) return ReceiveTimeTravel();
   }
 }
 
 absl::StatusOr<TimeTravelMessage> CombinedLink::ReceiveTimeTravel() {
   absl::StatusOr<TimeTravelMessage> message = time_travel_->Receive();
   // The guest closing the socket is the clean end of a run only when it has
-  // nothing in the device: otherwise it left I/O unfinished.
-  if (absl::IsOutOfRange(message.status()) && device_ != nullptr &&
-      device_->IoInFlight()) {
+  // nothing in the devices: otherwise it left I/O unfinished.
+  if (absl::IsOutOfRange(message.status()) && AnyIoInFlight()) {
     return absl::DataLossError("time-travel socket closed with I/O in flight");
   }
   return message;
 }
 
-absl::StatusOr<bool> CombinedLink::ServeDevice(bool main_ready,
+absl::StatusOr<bool> CombinedLink::ServeDevice(Disk &disk, bool main_ready,
                                                bool backend_ready) {
   if (!main_ready && !backend_ready) return false;
-  if (device_ == nullptr) {
+  if (disk.device == nullptr) {
     return absl::FailedPreconditionError("a device message with no device");
   }
-  // A message at a time, and then the poll is made again: the handler may
-  // have changed what is open. The main socket goes first so that the order
-  // is fixed; the guest has no backend reply and a main message pending at
-  // once (it replies, then asks).
+  // The main socket goes first so that the order is fixed; the guest has no
+  // backend reply and a main message pending at once (it replies, then
+  // asks).
   if (main_ready) {
-    absl::StatusOr<VhostUserMessage> message = vhost_user_->ReceiveMessage();
+    absl::StatusOr<VhostUserMessage> message = disk.link->ReceiveMessage();
     if (absl::IsOutOfRange(message.status())) {
       // The guest closes the device's sockets when it is done with them, with
       // nothing in the device; with I/O in flight it has left some behind.
-      if (device_->IoInFlight()) return ClosedWithIoInFlight();
-      main_closed_ = true;
+      if (disk.device->IoInFlight()) return ClosedWithIoInFlight();
+      disk.main_closed = true;
       return true;
     }
     RETURN_IF_ERROR(message.status());
-    RETURN_IF_ERROR(device_->HandleMessage(*message));
+    RETURN_IF_ERROR(disk.device->HandleMessage(*message));
     return true;
   }
-  absl::StatusOr<VhostUserMessage> reply = vhost_user_->ReceiveBackendMessage();
+  absl::StatusOr<VhostUserMessage> reply = disk.link->ReceiveBackendMessage();
   if (absl::IsOutOfRange(reply.status())) {
-    if (device_->IoInFlight()) return ClosedWithIoInFlight();
-    backend_closed_ = true;
+    if (disk.device->IoInFlight()) return ClosedWithIoInFlight();
+    disk.backend_closed = true;
     return true;
   }
   RETURN_IF_ERROR(reply.status());
-  RETURN_IF_ERROR(device_->HandleBackendReply(*reply));
+  RETURN_IF_ERROR(disk.device->HandleBackendReply(*reply));
   return true;
 }
 
