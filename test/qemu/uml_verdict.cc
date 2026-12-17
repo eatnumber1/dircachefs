@@ -294,27 +294,48 @@ std::vector<std::string> UmlKernelWords(bool time_travel, bool noisy) {
   return words;
 }
 
-std::vector<std::string> UmlExtKernelWords(std::string_view time_travel_socket,
-                                           std::string_view vhost_user_socket) {
+std::vector<std::string> UmlExtKernelWords(
+    std::string_view time_travel_socket,
+    const std::vector<std::string> &vhost_user_sockets) {
   // VIRTIO_ID_BLOCK (include/uapi/linux/virtio_ids.h).
   constexpr int kVirtioBlock = 2;
-  return {
-      absl::StrCat("time-travel=ext:", time_travel_socket),
-      absl::StrCat("virtio_uml.device=", vhost_user_socket, ":", kVirtioBlock),
-      absl::StrCat("dcfs_disk_read_ns=", kUmlExtDiskLatencies.read_ns),
-      absl::StrCat("dcfs_disk_write_ns=", kUmlExtDiskLatencies.write_ns),
-      absl::StrCat("dcfs_disk_flush_ns=", kUmlExtDiskLatencies.flush_ns)};
+  std::vector<std::string> words = {
+      absl::StrCat("time-travel=ext:", time_travel_socket)};
+  for (const std::string &socket : vhost_user_sockets) {
+    words.push_back(
+        absl::StrCat("virtio_uml.device=", socket, ":", kVirtioBlock));
+  }
+  words.push_back(
+      absl::StrCat("dcfs_disk_read_ns=", kUmlExtDiskLatencies.read_ns));
+  words.push_back(
+      absl::StrCat("dcfs_disk_write_ns=", kUmlExtDiskLatencies.write_ns));
+  words.push_back(
+      absl::StrCat("dcfs_disk_flush_ns=", kUmlExtDiskLatencies.flush_ns));
+  return words;
 }
 
 std::string UmlExtDiskRefusal(const std::vector<UmlDisk> &disks,
                               bool has_rootfs) {
-  if (disks.size() > 1) {
-    return "time-travel=ext serves at most one disk (the one virtio device)";
+  if (disks.size() > kUmlExtMaxDisks) {
+    return absl::StrCat("time-travel=ext serves at most ", kUmlExtMaxDisks,
+                        " disks");
   }
-  if (!disks.empty() && disks[0].letter != 'a') {
-    return "time-travel=ext's disk is /dev/vda: name it vda";
+  std::vector<char> letters;
+  letters.reserve(disks.size());
+  for (const UmlDisk &disk : disks) letters.push_back(disk.letter);
+  std::ranges::sort(letters);
+  for (std::size_t index = 0; index < letters.size(); ++index) {
+    char expected = static_cast<char>('a' + index);
+    if (letters[index] == expected) continue;
+    if (index > 0 && letters[index] == letters[index - 1]) {
+      return absl::StrCat("time-travel=ext: vd", std::string(1, letters[index]),
+                          " is named twice");
+    }
+    return absl::StrCat(
+        "time-travel=ext's disks are /dev/vda, vdb, ... with no gap: vd",
+        std::string(1, expected), " is missing");
   }
-  if (has_rootfs) return "time-travel=ext has no rootfs image (one disk only)";
+  if (has_rootfs) return "time-travel=ext has no rootfs image";
   return "";
 }
 

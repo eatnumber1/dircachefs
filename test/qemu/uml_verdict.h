@@ -6,6 +6,7 @@
 #ifndef TEST_QEMU_UML_VERDICT_H_
 #define TEST_QEMU_UML_VERDICT_H_
 
+#include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <string>
@@ -104,17 +105,27 @@ inline constexpr UmlDiskLatencies kUmlExtDiskLatencies = {
 // disk of its own.
 inline constexpr std::uint64_t kUmlExtRawDiskBytes = std::uint64_t{16} << 20;
 
-// The words of a `time-travel=ext` guest instead of plain `time-travel`:
-// `time-travel=ext:<time-travel socket>`, the disk at the vhost-user socket
-// as the one virtio device (`virtio_uml.device=<socket>:2`, id 2 a block
-// device), and the disk's latencies for the guest's tests.
-std::vector<std::string> UmlExtKernelWords(std::string_view time_travel_socket,
-                                           std::string_view vhost_user_socket);
+// The most disks of a `time-travel=ext` test: the test's, a scratch one and a
+// spare (xfstests has a test and a scratch device). Each is a vhost-user
+// device the host program serves; the kernel and the controller have no
+// limit of their own.
+inline constexpr std::size_t kUmlExtMaxDisks = 3;
 
-// "" when the disks of a `time-travel=ext` test can be served: the one virtio
-// device is /dev/vda, so at most one disk, named vda, and no rootfs image. A
-// test with no disk gets an unformatted vda (kUmlExtRawDiskBytes), which no
-// guest init mounts: its requests are the test's own.
+// The words of a `time-travel=ext` guest instead of plain `time-travel`:
+// `time-travel=ext:<time-travel socket>`, each disk at its vhost-user socket
+// as a virtio device (`virtio_uml.device=<socket>:2`, id 2 a block device),
+// in order, and the disks' latencies for the guest's tests. The kernel
+// registers the devices in the order of the words, so the first socket is
+// /dev/vda, the second /dev/vdb.
+std::vector<std::string> UmlExtKernelWords(
+    std::string_view time_travel_socket,
+    const std::vector<std::string> &vhost_user_sockets);
+
+// "" when the disks of a `time-travel=ext` test can be served: at most
+// kUmlExtMaxDisks, named vda, vdb, ... with no gap (in any order in
+// `disks`), and no rootfs image. A test with no disk gets an unformatted vda
+// (kUmlExtRawDiskBytes), which no guest init mounts: its requests are the
+// test's own.
 std::string UmlExtDiskRefusal(const std::vector<UmlDisk> &disks,
                               bool has_rootfs);
 

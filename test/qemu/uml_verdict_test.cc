@@ -647,11 +647,23 @@ TEST(UmlDiskTest, SizesAreNumbersWithAnOptionalUnit) {
 // guest's disk is the one virtio device (id 2, a block device) at the
 // vhost-user socket, and the guest tests read the latencies from the line.
 TEST(UmlExtTest, TheKernelWordsNameBothSocketsAndTheDiskLatencies) {
-  EXPECT_THAT(UmlExtKernelWords("tt.sock", "vu.sock"),
+  EXPECT_THAT(UmlExtKernelWords("tt.sock", {"vu0.sock"}),
               ::testing::ElementsAre(
-                  "time-travel=ext:tt.sock", "virtio_uml.device=vu.sock:2",
+                  "time-travel=ext:tt.sock", "virtio_uml.device=vu0.sock:2",
                   "dcfs_disk_read_ns=1048576", "dcfs_disk_write_ns=2097152",
                   "dcfs_disk_flush_ns=4194304"));
+}
+
+// Each disk is a word of its own, in the order of the disks: the kernel
+// registers the devices in the order of the words (vu_cmdline_set,
+// arch/um/drivers/virtio_uml.c, Linux v6.18.0) and virtio_blk names them vda,
+// vdb, ... in the order they are probed.
+TEST(UmlExtTest, EachDiskIsAVirtioUmlDeviceWordInOrder) {
+  EXPECT_THAT(UmlExtKernelWords("tt.sock", {"vu0.sock", "vu1.sock"}),
+              ::testing::ElementsAre(
+                  "time-travel=ext:tt.sock", "virtio_uml.device=vu0.sock:2",
+                  "virtio_uml.device=vu1.sock:2", "dcfs_disk_read_ns=1048576",
+                  "dcfs_disk_write_ns=2097152", "dcfs_disk_flush_ns=4194304"));
 }
 
 // The guest's clock counts in steps of 256 ns (TIMER_MULTIPLIER,
@@ -681,17 +693,25 @@ TEST(UmlExtTest, ABootFailsWhenTheHostDoesNotExitCleanly) {
             "kernel failure");
 }
 
-// The one virtio device is /dev/vda: a test that names another disk, two
-// disks, or a rootfs image cannot have it.
-TEST(UmlExtTest, OnlyOneDiskNamedVdaIsServed) {
+// The virtio devices are /dev/vda, vdb, ...: a test's disks must be the first
+// ones in order with no gap, at most kUmlExtMaxDisks of them, and no rootfs
+// image.
+TEST(UmlExtTest, TheDisksAreTheFirstFewVirtioDevices) {
   constexpr std::uint64_t kBytes = std::uint64_t{1} << 20;
   UmlDisk first = {.letter = 'a', .fstype = "ext4", .bytes = kBytes};
   UmlDisk second = {.letter = 'b', .fstype = "ext4", .bytes = kBytes};
+  UmlDisk third = {.letter = 'c', .fstype = "ext4", .bytes = kBytes};
+  UmlDisk fourth = {.letter = 'd', .fstype = "ext4", .bytes = kBytes};
   EXPECT_THAT(UmlExtDiskRefusal({first}, false), IsEmpty());
   EXPECT_THAT(UmlExtDiskRefusal({}, false), IsEmpty());
-  EXPECT_THAT(UmlExtDiskRefusal({first, second}, false),
-              HasSubstr("at most one disk"));
+  EXPECT_THAT(UmlExtDiskRefusal({first, second}, false), IsEmpty());
+  EXPECT_THAT(UmlExtDiskRefusal({second, first}, false), IsEmpty());
+  EXPECT_THAT(UmlExtDiskRefusal({first, second, third}, false), IsEmpty());
+  EXPECT_THAT(UmlExtDiskRefusal({first, second, third, fourth}, false),
+              HasSubstr("at most 3 disks"));
   EXPECT_THAT(UmlExtDiskRefusal({second}, false), HasSubstr("vda"));
+  EXPECT_THAT(UmlExtDiskRefusal({first, third}, false), HasSubstr("vdb"));
+  EXPECT_THAT(UmlExtDiskRefusal({first, first}, false), HasSubstr("twice"));
   EXPECT_THAT(UmlExtDiskRefusal({first}, true), HasSubstr("rootfs"));
 }
 

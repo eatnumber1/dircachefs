@@ -267,7 +267,7 @@ def uml_test_target(
         target_compatible_with: more constraints of the target.
         time_travel: run the guest with the UML kernel's `time-travel`
             (uml_runner --time-travel), or with "ext" its `time-travel=ext:`
-            and its one disk served by uml_time_travel_host over vhost-user
+            and its disks served by uml_time_travel_host over vhost-user
             (refusals.bzl, uml_time_travel_args).
         boots: how many times the runner boots the guest; the TT-LOG lines of
             the boots must be the same bytes (more than one needs "ext").

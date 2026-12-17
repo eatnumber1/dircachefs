@@ -25,7 +25,9 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <cerrno>
+#include <cstddef>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -46,6 +48,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
+#include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/fd.h"
@@ -148,9 +151,28 @@ struct Options {
 // the kernel both run in it, so the names are relative: a Unix socket's path
 // holds under 108 bytes, and the test's directory can be longer).
 constexpr char kTimeTravelSocket[] = "tt.sock";
-constexpr char kVhostUserSocket[] = "vu.sock";
 static_assert(sizeof kTimeTravelSocket < sizeof(sockaddr_un::sun_path));
-static_assert(sizeof kVhostUserSocket < sizeof(sockaddr_un::sun_path));
+
+// The socket of the `index`th disk of a time-travel=ext guest (0 is vda).
+std::string VhostUserSocket(std::size_t index) {
+  return absl::StrCat("vu", index, ".sock");
+}
+
+// How many disks the time-travel=ext guest of `options` has: its disks, or
+// the one raw vda that a test with none gets (CheckExtDisks).
+std::size_t ExtDiskCount(const Options &options) {
+  return std::max<std::size_t>(options.disk_specs.size(), 1);
+}
+
+// The sockets of those disks, in the order of vda, vdb, ...
+std::vector<std::string> VhostUserSockets(const Options &options) {
+  std::vector<std::string> sockets;
+  sockets.reserve(ExtDiskCount(options));
+  for (std::size_t index = 0; index < ExtDiskCount(options); ++index) {
+    sockets.push_back(VhostUserSocket(index));
+  }
+  return sockets;
+}
 // What the guest's GET_TOD answers: 2023-11-14, a date no run depends on.
 constexpr std::uint64_t kEpochNs = 1'700'000'000'000'000'000;
 
@@ -412,13 +434,20 @@ struct TimeTravelHost {
   dcfs::FileDescriptor channel;
 };
 
-// Starts the time-travel host for `image` in `directory` and waits for its
-// line "READY": both sockets listen from then on, so the guest, started next,
-// is never refused. Nullopt, having said why, when it ended first.
+// Starts the time-travel host for the disks of `options` in `directory`,
+// whose images are vda.img, vdb.img, ..., and waits for its line "READY": the
+// sockets listen from then on, so the guest, started next, is never refused.
+// Nullopt, having said why, when it ended first.
 std::optional<TimeTravelHost> StartHost(const Options &options,
                                         const Environment &environment,
-                                        const std::string &directory,
-                                        const std::string &image) {
+                                        const std::string &directory) {
+  std::vector<std::string> images;
+  images.reserve(ExtDiskCount(options));
+  for (std::size_t index = 0; index < ExtDiskCount(options); ++index) {
+    images.push_back(
+        absl::StrCat(directory, "/vd",
+                     std::string(1, static_cast<char>('a' + index)), ".img"));
+  }
   // The host starts in `directory`, so its path is made absolute here.
   std::string program = options.time_travel_host;
   if (!program.starts_with('/')) {
@@ -431,7 +460,8 @@ std::optional<TimeTravelHost> StartHost(const Options &options,
   }
   std::vector<std::string> argv = {
       program, absl::StrCat("--tt=", kTimeTravelSocket),
-      absl::StrCat("--vu=", kVhostUserSocket), absl::StrCat("--image=", image),
+      absl::StrCat("--vu=", absl::StrJoin(VhostUserSockets(options), ",")),
+      absl::StrCat("--image=", absl::StrJoin(images, ",")),
       // absl flags are named with underscores.
       absl::StrCat("--latency_read_ns=", dcfs::kUmlExtDiskLatencies.read_ns),
       absl::StrCat("--latency_write_ns=", dcfs::kUmlExtDiskLatencies.write_ns),
@@ -532,7 +562,7 @@ std::optional<char> MakeDisks(const Options &options,
     std::string image =
         absl::StrCat(work, "/vd", std::string(1, disk.letter), ".img");
     if (!MakeImage(options, environment, disk, image)) return std::nullopt;
-    // A time-travel=ext guest has no ubd: its one disk is the host program's
+    // A time-travel=ext guest has no ubd: each disk is the host program's
     // image, served over vhost-user.
     if (!options.time_travel_ext) {
       ubds->push_back(absl::StrCat("ubd", disk.letter - 'a', "=", image));
@@ -581,7 +611,7 @@ std::vector<std::string> KernelCommand(const Options &options,
       options.time_travel && !options.time_travel_ext, noisy);
   if (options.time_travel_ext) {
     std::vector<std::string> ext =
-        dcfs::UmlExtKernelWords(kTimeTravelSocket, kVhostUserSocket);
+        dcfs::UmlExtKernelWords(kTimeTravelSocket, VhostUserSockets(options));
     kernel_words.insert(kernel_words.end(), ext.begin(), ext.end());
   }
   std::vector<std::string> guest_words =
@@ -673,8 +703,7 @@ std::optional<std::string> RunBoot(const Options &options,
 
   std::optional<TimeTravelHost> host;
   if (options.time_travel_ext) {
-    host = StartHost(options, environment, directory,
-                     absl::StrCat(directory, "/vda.img"));
+    host = StartHost(options, environment, directory);
     if (!host.has_value()) return std::nullopt;
   }
   absl::StatusOr<timespec> start =

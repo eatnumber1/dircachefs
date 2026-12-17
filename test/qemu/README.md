@@ -3161,14 +3161,22 @@ is). What is lost is that kernel's idle behaviour with virtio disks over ten
 minutes (`idle_short_test` keeps it for 60 s).
 
 `time_travel = "ext"` (row F1540) boots the guest with `time-travel=ext:` and
-its one disk, `/dev/vda`, served over vhost-user by `uml_time_travel_host`,
-which `uml_runner` starts before the kernel and which holds the guest's clock
+its disks, up to three (`kUmlExtMaxDisks`: a test, a scratch and a spare),
+served over vhost-user by `uml_time_travel_host`, one socket and one image
+each. The kernel registers a `virtio_uml.device=` word's device when it reads
+the word and virtio_blk names them in the order it probes them, so the disks
+are `vda`, `vdb` and `vdc` in the order of the words, which `uml_runner` writes
+in the order of the disk names (`time_travel_disks_test` tells them apart by
+size). All of them are on the host program's one calendar, so requests on two
+disks overlap and each completes at its own time. `uml_runner` starts the host
+before the kernel, and it holds the guest's clock
 while a request is in flight: a request takes the latency of its kind
 (`kUmlExtDiskLatencies` in `uml_verdict.h`, on the command line as
 `dcfs_disk_read_ns=` and its kin) of guest time, and a timer pending meanwhile
 fires at its own time (`time_travel_disk_clock_test`). A test with no `disks`
 gets an unformatted 16 MiB `vda`, which no init mounts; one `vda` disk is
-formatted and mounted as under QEMU. `uml_boots = 2` boots the guest twice and
+formatted and mounted as under QEMU, and with several guest/init mounts the
+first only. `uml_boots = 2` boots the guest twice and
 fails unless the `TT-LOG` lines of the boots are the same bytes
 (`time_travel_determinism_test`: 20 of 20 boots equal). The guest's clock
 counts in steps of 256 ns and a read in task context adds one, or two when an

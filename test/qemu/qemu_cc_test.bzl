@@ -219,8 +219,10 @@ def qemu_cc_test(
             row). The test binary gets the argument `--time-travel` so that
             it fails, and does not skip, when the guest lacks the word.
             Needs `uml = True` (time_travel_refusal). "ext" instead of True
-            runs the guest with `time-travel=ext:` and its one disk (vda)
-            served in virtual time by uml_time_travel_host.
+            runs the guest with `time-travel=ext:` and its disks (up to
+            three, named vda, vdb, vdc in order; one unformatted vda when
+            there are none) served in virtual time by
+            uml_time_travel_host.
         uml_boots: how many times the UML guest is booted (more than one
             needs time_travel = "ext"): the `TT-LOG` lines it prints must be
             the same bytes in every boot (uml_boots_refusal).
