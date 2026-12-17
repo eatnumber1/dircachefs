@@ -106,6 +106,16 @@ TEST(ScriptsFor, AddsWhatInitAddsForRamDisksAndASystemdImage) {
       ElementsAre("idle.sh", "lib.sh", "systemd_install.sh", "systemd_run.sh"));
 }
 
+// A systemd test whose program is a binary in the image has no script: the
+// archive holds what guest/init adds for the image, and what that needs.
+TEST(ScriptsFor, ATestWithNoScriptHoldsWhatTheSystemdImageNeeds) {
+  absl::StatusOr<Scripts> systemd =
+      ScriptsFor(Guest(), "", false, true, kImage);
+  ASSERT_THAT(systemd, IsOk());
+  EXPECT_THAT(systemd->list,
+              ElementsAre("lib.sh", "systemd_install.sh", "systemd_run.sh"));
+}
+
 // Bazel keys a test on the digest of the archive: a change to a script the
 // test does not need must not change the archive or the list.
 TEST(ScriptsFor, DoesNotChangeWhenAScriptItDoesNotNeedDoes) {

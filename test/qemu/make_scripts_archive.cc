@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// make_scripts_archive --script=NAME --list=FILE [--image=NAME]...
+// make_scripts_archive [--script=NAME] --list=FILE [--image=NAME]...
 // [--ram-disks] [--systemd] FILE...: the guest scripts a test needs, from all
 // of them (FILE..., guest/init among them). Writes the archive of what the
 // guest gets after the image to standard output, for qemu_test.bzl's genrule
@@ -81,8 +81,8 @@ absl::StatusOr<dcfs::guest_closure::Texts> ReadTexts(
 int main(int argc, char **argv) {
   Options options =
       ParseArguments(std::vector<std::string>(argv + 1, argv + argc));
-  if (options.script.empty() || options.list.empty()) {
-    return Fail("want --script and --list");
+  if (options.list.empty()) {
+    return Fail("want --list");
   }
   absl::StatusOr<dcfs::guest_closure::Texts> texts = ReadTexts(options.paths);
   if (!texts.ok()) return Fail(texts.status().ToString());

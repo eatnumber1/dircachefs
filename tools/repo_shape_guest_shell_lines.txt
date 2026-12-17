@@ -28,7 +28,6 @@ test/qemu/guest/copy.sh 178
 test/qemu/guest/cost_lib.sh 44
 test/qemu/guest/crash.sh 207
 test/qemu/guest/create.sh 255
-test/qemu/guest/deployment_systemd.sh 1
 test/qemu/guest/credentials.sh 230
 test/qemu/guest/destroy.sh 119
 test/qemu/guest/enospc_backing.sh 199
@@ -91,7 +90,7 @@ test/qemu/guest/stress_random.sh 2
 test/qemu/guest/stress_short.sh 2
 test/qemu/guest/syscall_traces.sh 287
 test/qemu/guest/systemd_install.sh 48
-test/qemu/guest/systemd_run.sh 31
+test/qemu/guest/systemd_run.sh 30
 test/qemu/guest/write.sh 525
 test/qemu/guest/xfstests.sh 338
 test/qemu/guest/xfstests_lib.sh 100

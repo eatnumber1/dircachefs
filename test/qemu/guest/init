@@ -377,7 +377,8 @@ if [ -z "$TEST" ]; then
 fi
 
 SCRIPT="/tests/$TEST"
-if [ ! -f "$SCRIPT" ]; then
+# An absolute TEST is a binary of the systemd image (guest_binary): not here.
+if [ ! -f "$SCRIPT" ] && [ "${TEST#/}" = "$TEST" ]; then
   echo "init: $SCRIPT not found"
   echo "TEST-FAILED"
   finish

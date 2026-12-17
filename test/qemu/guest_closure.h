@@ -42,7 +42,8 @@ struct Scripts {
 // (ramdisk_lib.sh) and a systemd image (systemd_install.sh), less `image`,
 // the scripts the image holds. An error if guest/init names a script other
 // than those of `image` and the two, if an image script needs another, or if
-// `script` is not one of `texts`.
+// `script` is not one of `texts`. An empty `script` is a test that runs a
+// binary of its systemd image: the archive holds what the image needs alone.
 absl::StatusOr<Scripts> ScriptsFor(const Texts &texts, std::string_view script,
                                    bool ram_disks, bool systemd,
                                    const std::vector<std::string> &image);

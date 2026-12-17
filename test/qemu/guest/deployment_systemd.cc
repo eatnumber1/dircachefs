@@ -6,8 +6,8 @@
 // /etc/fstab, and an NFS export of /mnt/btrfs.cached with crossmnt that a
 // loopback client reads and writes. Boot 1 builds it and reboots cleanly;
 // boot 2 finds it as systemd brought it up and ends with a power cut; boot 3
-// finds it after the cut. Run by guest/deployment_systemd.sh as the oneshot
-// unit of guest/systemd_run.sh, once per boot: every boot prints one
+// finds it after the cut. Run by guest/systemd_run.sh (the oneshot unit; the
+// test's guest_binary names it) once per boot: every boot prints one
 // "TEST ... PASS/FAIL" line per check.
 #include <asm-generic/ioctls.h>
 #include <fcntl.h>

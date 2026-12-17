@@ -23,7 +23,6 @@ test/qemu/guest/copy.sh
 test/qemu/guest/cost_lib.sh
 test/qemu/guest/crash.sh
 test/qemu/guest/create.sh
-test/qemu/guest/deployment_systemd.sh
 test/qemu/guest/credentials.sh
 test/qemu/guest/destroy.sh
 test/qemu/guest/enospc_backing.sh

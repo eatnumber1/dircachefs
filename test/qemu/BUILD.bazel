@@ -3196,7 +3196,7 @@ qemu_test(
         ("sda", "btrfs", "320M"),
         ("sdb", "ext4", "128M"),
     ],
-    guest_script = "guest/deployment_systemd.sh",
+    guest_binary = "/usr/local/bin/deployment_systemd",
     # peak_used 54-60 MiB of the 491 MiB total at 512 (2026-12-16).
     mem = 384,
     modules = [

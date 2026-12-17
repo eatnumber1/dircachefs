@@ -6,6 +6,9 @@
 #
 #   systemd_run.sh TEST
 #
+# TEST is a guest script's name, or the absolute path of a binary the image
+# holds (qemu_test's guest_binary), which runs in its place.
+#
 # Run as PID 1's child inside the Debian image, after multi-user.target. The
 # reboot ends QEMU (the microvm has no ACPI and run-qemu.sh passes -no-reboot:
 # guest/init's `reboot -f` note), and takes the dcfs instances down the way a
@@ -13,8 +16,6 @@
 # shutdown. guest/init's memory sampler cannot go on across the switch of root
 # (it lives in the old one): this starts the same program again, which
 # guest/init installed, and counts reclaim from where guest/init began.
-TEST=$1
-
 RECLAIM_BASE=$(cat /dev/dcfs-reclaim-base 2>/dev/null)
 export RECLAIM_BASE
 rm -f /dev/memstat
@@ -27,7 +28,7 @@ exec 3<>/dev/memsampler.first
 /usr/local/bin/mem_sampler --announce /dev/memstat 0 >&3 &
 sampler=$!
 
-sh "/tests/$TEST"
+case $1 in /*) "$1" ;; *) sh "/tests/$1" ;; esac
 rc=$?
 
 # guest/init's mem_report: the sampler's last line with the reclaim counters,

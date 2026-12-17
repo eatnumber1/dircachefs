@@ -138,7 +138,9 @@ def scripts_cpio(script, ram_disks, systemd):
     the file names the closure comprises.
 
     Args:
-        script: the guest script's file name, e.g. "cancel.sh".
+        script: the guest script's file name, e.g. "cancel.sh"; "" for a
+            test whose program is a binary in its systemd image (the
+            archive then holds the systemd image's scripts alone).
         ram_disks: whether the test's disks are the guest's RAM.
         systemd: whether the test boots a systemd image.
 
@@ -148,9 +150,11 @@ def scripts_cpio(script, ram_disks, systemd):
     name = scripts_cpio_name(script, ram_disks, systemd)
     cmd = " ".join([
         "$(location //test/qemu:make_scripts_archive)",
-        "--script=" + script,
         "--list=$(location :" + name + ".list)",
-    ] + ["--image=" + f for f in IMAGE_SCRIPTS] + (
+    ] + (["--script=" + script] if script else []) + [
+        "--image=" + f
+        for f in IMAGE_SCRIPTS
+    ] + (
         ["--ram-disks"] if ram_disks else []
     ) + (["--systemd"] if systemd else []) + [
         "$(SRCS) | gzip -n -1 >$(location :" + name + ".cpio.gz)",
@@ -346,7 +350,8 @@ def uml_test_target(
 
 def qemu_test(
         name,
-        guest_script,
+        guest_script = None,
+        guest_binary = None,
         size = None,
         timeout = None,
         disks = [],
@@ -383,6 +388,13 @@ def qemu_test(
         guest_script: label of the guest/*.sh script to run inside the
             guest. The guest gets it, and the scripts it needs, as an archive
             appended to the image (scripts_cpio).
+        guest_binary: instead of guest_script (exactly one is given), the
+            absolute path of a program that the systemd_image holds
+            (e.g. "/usr/local/bin/deployment_systemd", laid in by a derived
+            image). The path is the dcfs_test= word: guest/init does not look
+            for it in /tests, and guest/systemd_run.sh runs it, not a script.
+            The test has no guest script, so no script closure; its archive
+            holds the scripts of the systemd image alone.
         read_attribution: report per-file ext4 reads without changing budgets.
             Always boots the checked daemon, overriding tier, plain_dcfs and
             checked_dcfs selection with :initramfs_read_attribution.
@@ -527,7 +539,21 @@ def qemu_test(
         size != "enormous"
     ):
         fail("qemu_test(%s): sanitized needs enormous :initramfs" % name)
-    refusal = qemu_test_refusal(name, size, timeout, kernel_failure, systemd_image, rootfs, boots, power_cut, ram_disks, mem, disks)
+    refusal = qemu_test_refusal(
+        name,
+        size,
+        timeout,
+        kernel_failure,
+        systemd_image,
+        rootfs,
+        boots,
+        power_cut,
+        ram_disks,
+        mem,
+        disks,
+        guest_script,
+        guest_binary,
+    )
     if refusal:
         fail(refusal)
     refusal = block_size_refusal("qemu_test", name, block_size, disks, uml, ram_disks)
@@ -572,12 +598,16 @@ def qemu_test(
             fail(refusal)
     # A disk-spec with mke2fs options has spaces: Bazel shell-tokenizes `args`.
     disk_args = ["'" + ":".join(d) + "'" if len(d) > 3 else ":".join(d) for d in disks]
-    guest_script_basename = guest_script.split("/")[-1]
+    guest_script_basename = guest_script.split("/")[-1] if guest_script else ""
+
+    # What run-qemu.sh passes as dcfs_test=: the script's name, or the path
+    # of the image's binary.
+    test_word = guest_binary or guest_script_basename
     refusal = expected_skips_refusal("qemu_test", name, expected_skips, expected_skips_asan)
     if refusal:
         fail(refusal)
 
-    kernel_failure_args = ["--expect-kernel-failure", guest_script.split("/")[-1]] if kernel_failure else []
+    kernel_failure_args = ["--expect-kernel-failure", test_word] if kernel_failure else []
     power_cut_args = ["--power-cut", ",".join(power_cut)] if power_cut else []
     if read_attribution:
         cmdline += " dcfs_read_attribution=1"
@@ -717,11 +747,10 @@ def qemu_test(
         srcs = ["scripts/run-qemu.sh"],
         data = kernel_data + qemu_data + [
             initramfs,
-            guest_script,
-        ] + rootfs_data + systemd_data + ram_disks_data + coverage_data(cov_objects),
+        ] + ([guest_script] if guest_script else []) + rootfs_data + systemd_data + ram_disks_data + coverage_data(cov_objects),
         args = qemu_args + ["--cpus", str(cpus)] + coverage_args(cov_objects) + kernel_failure_args + power_cut_args + expected_skips_select(expected_skips, expected_skips_asan) + boots_args + rootfs_args + systemd_args + ram_disks_args + mem_args + sanitizer_cmdline + kernel_args + [
             "$(location " + initramfs + ")",
-            guest_script_basename,
+            test_word,
         ] + disk_args,
         tags = [
             "e2e",

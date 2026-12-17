@@ -36,6 +36,8 @@ load(
 
 _OK = {
     "boots": 1,
+    "guest_binary": None,
+    "guest_script": "t.sh",
     "disks": [],
     "kernel_failure": None,
     "mem": None,
@@ -110,6 +112,41 @@ def _boots_impl(ctx):
     expected = "qemu_test(t): boots is 1 or more, and excludes power_cut"
     asserts.equals(env, expected, _qemu_test(boots = 0))
     asserts.equals(env, expected, _qemu_test(boots = 2, power_cut = ["x"]))
+    return unittest.end(env)
+
+_ONE_PROGRAM = "qemu_test(t): exactly one of guest_script and guest_binary"
+_BINARY = (
+    "qemu_test(t): guest_binary is a program in the systemd image: it " +
+    "needs systemd_image and an absolute path"
+)
+
+def _guest_program_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, _ONE_PROGRAM, _qemu_test(guest_script = None))
+    asserts.equals(
+        env,
+        _ONE_PROGRAM,
+        _qemu_test(guest_binary = "/usr/local/bin/t", systemd_image = ":s"),
+    )
+    asserts.equals(
+        env,
+        None,
+        _qemu_test(
+            guest_script = None,
+            guest_binary = "/usr/local/bin/t",
+            systemd_image = ":s",
+        ),
+    )
+    asserts.equals(
+        env,
+        _BINARY,
+        _qemu_test(guest_script = None, guest_binary = "/usr/local/bin/t"),
+    )
+    asserts.equals(
+        env,
+        _BINARY,
+        _qemu_test(guest_script = None, guest_binary = "t", systemd_image = ":s"),
+    )
     return unittest.end(env)
 
 def _ram_disks_exclusions_impl(ctx):
@@ -626,6 +663,7 @@ def _block_size_impl(ctx):
 def _scripts_cpio_names_impl(ctx):
     env = unittest.begin(ctx)
     asserts.equals(env, "scripts_cancel", scripts_cpio_name("cancel.sh", False, False))
+    asserts.equals(env, "scripts__none__systemd", scripts_cpio_name("", False, True))
     asserts.equals(env, "scripts_idle__ram", scripts_cpio_name("idle.sh", True, False))
     systemd_of_mount = scripts_cpio_name("mount_dcfs.sh", False, True)
     plain_of_systemd_mount = scripts_cpio_name("mount_dcfs_systemd.sh", False, False)
@@ -660,6 +698,7 @@ _timeout_refused_test = unittest.make(_timeout_refused_impl)
 _kernel_failure_test = unittest.make(_kernel_failure_impl)
 _systemd_and_rootfs_test = unittest.make(_systemd_and_rootfs_impl)
 _boots_test = unittest.make(_boots_impl)
+_guest_program_test = unittest.make(_guest_program_impl)
 _ram_disks_exclusions_test = unittest.make(_ram_disks_exclusions_impl)
 _ram_disks_mkfs_options_test = unittest.make(_ram_disks_mkfs_options_impl)
 _ram_disks_needs_mem_test = unittest.make(_ram_disks_needs_mem_impl)
@@ -697,6 +736,7 @@ _TESTS = {
     "kernel_failure": _kernel_failure_test,
     "systemd_and_rootfs": _systemd_and_rootfs_test,
     "boots": _boots_test,
+    "guest_program": _guest_program_test,
     "ram_disks_exclusions": _ram_disks_exclusions_test,
     "ram_disks_mkfs_options": _ram_disks_mkfs_options_test,
     "ram_disks_needs_mem": _ram_disks_needs_mem_test,

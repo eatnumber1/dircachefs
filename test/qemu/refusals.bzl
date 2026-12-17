@@ -42,9 +42,20 @@ def qemu_test_refusal(
         power_cut,
         ram_disks,
         mem,
-        disks):
+        disks,
+        guest_script,
+        guest_binary):
     """Why qemu_test(name, ...) refuses this call, or None."""
     prefix = "qemu_test(%s): " % name
+    if (guest_script == None) == (guest_binary == None):
+        return prefix + "exactly one of guest_script and guest_binary"
+    if guest_binary != None and not (
+        systemd_image and guest_binary.startswith("/")
+    ):
+        return prefix + (
+            "guest_binary is a program in the systemd image: it needs " +
+            "systemd_image and an absolute path"
+        )
     if size == None:
         return prefix + _TIER
     if timeout != None:
@@ -475,14 +486,15 @@ def scripts_cpio_name(script, ram_disks, systemd):
     mount_dcfs_systemd.sh).
 
     Args:
-        script: the guest script's file name, e.g. "cancel.sh".
+        script: the guest script's file name, e.g. "cancel.sh"; "" for a
+            test whose program is a binary in its systemd image.
         ram_disks: whether the test's disks are the guest's RAM.
         systemd: whether the test boots a systemd image.
 
     Returns:
         The rule's name, without the `_cpio`.
     """
-    return "scripts_" + script[:-len(".sh")] + (
+    return "scripts_" + (script[:-len(".sh")] if script else "_none") + (
         "__ram" if ram_disks else ""
     ) + ("__systemd" if systemd else "")
 
@@ -498,7 +510,7 @@ def scripts_cpio_refusal(script, existing_cmd, cmd):
     Returns:
         The message for fail(), or None.
     """
-    if not script.endswith(".sh") or "__" in script:
+    if script and (not script.endswith(".sh") or "__" in script):
         return ("guest_script %s: a guest script's name ends .sh and " +
                 "holds no __") % script
     if existing_cmd != None and existing_cmd != cmd:

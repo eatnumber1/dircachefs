@@ -155,6 +155,23 @@ TEST_F(ScriptTest, WithNoProblemsListASourcedFileThatIsMissingIsDropped) {
                                    "//test/qemu:guest/lib.sh"));
 }
 
+// A systemd test's program may be a binary of the image (qemu_test's
+// guest_binary): no guest script is in its args or its data, so it has no
+// script closure, and no script's sourced files to follow.
+TEST_F(ScriptTest, ATestWithABinaryOfTheImageOwnsNoScript) {
+  std::map<std::string, GuestRule> rules = ReadGuestGraph(RuleXml(
+      "_host_sh_test", "//t:binary_test",
+      absl::StrCat(
+          ListXml("data", "label", {"//t:image", "//t:scripts__none.cpio.gz"}),
+          ListXml("args", "string",
+                  {"--systemd-image", "$(location //t:image)",
+                   "/usr/local/bin/prog"}))));
+  std::vector<std::string> problems;
+  EXPECT_THAT(GuestOwnFiles("//t:binary_test", rules, root_, &problems),
+              IsEmpty());
+  EXPECT_THAT(problems, IsEmpty());
+}
+
 TEST(CpusTest, TheCountOfTheCpuTagOrOne) {
   GuestRule rule;
   EXPECT_EQ(dcfs::GuestCpus(rule), 1);

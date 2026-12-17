@@ -118,12 +118,23 @@ absl::Status CheckImageNamesNothing(
 
 }  // namespace
 
+namespace {
+
+// Whether `script` is a guest script that a test can run, or empty (a test
+// that runs a binary of its image).
+bool IsScript(const Texts &texts, std::string_view script) {
+  return script.empty() ||
+         (script != "init" && texts.contains(std::string(script)));
+}
+
+}  // namespace
+
 absl::StatusOr<Scripts> ScriptsFor(const Texts &texts, std::string_view script,
                                    bool ram_disks, bool systemd,
                                    const std::vector<std::string> &image) {
   auto init = texts.find("init");
   if (init == texts.end()) return absl::NotFoundError("no guest/init");
-  if (script == "init" || !texts.contains(std::string(script))) {
+  if (!IsScript(texts, script)) {
     return absl::NotFoundError(absl::StrCat(script, " is not a guest script"));
   }
   absl::Status roles = CheckRoles(texts, init->second, image);
