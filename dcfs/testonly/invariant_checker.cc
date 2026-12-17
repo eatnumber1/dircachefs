@@ -1046,7 +1046,9 @@ absl::Status InvariantChecker::CheckBookkeeping(
         // DirCacheFS::Destroy empties written_ and ends the writes of the
         // files still open for writing, but one whose phase 1 there failed
         // stays open for writing.
-        if (destroyed || fs.IsRemoved(id) || fs.IsWritten(id)) {
+        // An adopted open has no written_ entry (DirCacheFS::Adopt).
+        if (destroyed || fs.IsRemoved(id) || fs.IsWritten(id) ||
+            fs.IsAdopted(id)) {
           return absl::OkStatus();
         }
         return Violation(kWritableOpen, "inode ", id,

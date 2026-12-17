@@ -268,6 +268,9 @@ absl::Status mincore(void *addr, size_t length, unsigned char *vec);
 absl::StatusOr<FileDescriptor> inotify_init1(int flags);
 absl::StatusOr<int> inotify_add_watch(const FileDescriptor &fd,
                                       std::string_view path, uint32_t mask);
+// inotify_rm_watch(2): watch descriptor `wd` of `fd` goes (an IN_IGNORED
+// event is queued for it).
+absl::Status inotify_rm_watch(const FileDescriptor &fd, int wd);
 
 // --- The thin layer of the backing-reaching calls ---------------------------
 //

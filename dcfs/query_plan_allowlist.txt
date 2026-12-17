@@ -79,3 +79,6 @@ SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE
 
 SELECT inode, inode NOT IN (SELECT id FROM inodes) FROM dirty ORDER BY inode
 | Fsck inspects all rows in table dirty to verify referential integrity.
+
+SELECT mount_id, connection FROM held_mounts ORDER BY mount_id
+| Startup lists held mounts: runs that left writable opens (F1555), a few.

@@ -375,15 +375,22 @@ on the detail:
   release's read-back of it (a fill, as `fgetcap`'s).
 - F1555: the stop may come with F open for writing (`BeginShutdown`'s
   `DestroyWriting`: the writes end, and the capability is forgotten
-  unless held absent), and the kernel may then write F through the dead
-  mount until the next start (`DeadWrite`, which removes the capability
-  on the backing; off unless a configuration puts it in,
-  `DeadWrites <- DeadWrite`: `MC_cap_dead.cfg`, no power loss). Its known
-  bug is the stop keeping a present record
-  (`known_bugs/destroy_writing_keeps_cap`), and a power loss after a dead
-  write is a limitation (`limitations/dead_write_power_loss`, `CrashSafe`:
-  the stop cleared F's row, so the dirty set does not cover the dead
-  write).
+  unless held absent), and so may a daemon crash; the dead mount keeps
+  those opens (`fm.dead`), and the kernel writes F through them at any
+  moment, removing the capability on the backing (`DeadWrite`). The next
+  start adopts them before it serves (`Adopt`: `FOpenW`'s phase 1, counted
+  in `writers`), their close is a release (`FReleaseFrom`), and while they
+  last no capability is recorded (`CapFillable`). Until the start adopts
+  them, `DirtyBeforeChange`, `ClearOnlyAfterSync` and
+  `ClearedMeansSynced` leave F's clauses out, and `DeadRowUnknown` says
+  why that is safe: F's row then holds nothing such a write could make
+  wrong. `MC_cap_dead.cfg` checks every invariant with them, a crash
+  included, and `MC_dead_write_power_loss.cfg` a power loss after a dead
+  write the next run read. Known bugs: the stop keeping a present record
+  (`known_bugs/destroy_writing_keeps_cap`) and a capability recorded while
+  an adopted open lasts (`known_bugs/adopted_cap_recorded`). No adoption,
+  F1555's first version and the start without fusectl (row F1561), is a
+  limitation (`limitations/dead_writers_no_fusectl`, `CacheNeverWrong`).
 - R13 across directories is not modelled: E's listing is never complete or
   populated (`formal/dcfs_base.tla:ENames`), so E staying complete after a
   rename across D and E, and a negative answer that comes from E being

@@ -352,6 +352,10 @@ class Bookkeeping {
   virtual size_t OpenForWriteEntries() const = 0;
   virtual void ForEachOpenForWrite(absl::FunctionRef<void(Ino)> each) const = 0;
   virtual const void *OpenForWriteSet() const = 0;
+  // The inodes whose writable open a dead mount holds, adopted by this run
+  // (adopted_; DirCacheFS::Adopt, F1555): open for writing with no
+  // written_ entry, since the kernel holds no nodeid of this run for them.
+  virtual bool IsAdopted(Ino id) const = 0;
 
   // The objects removed while the kernel holds their nodeid (removed_).
   virtual bool IsRemoved(Ino id) const = 0;

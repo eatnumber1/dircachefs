@@ -2,6 +2,7 @@
 #include <fcntl.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
+#include <sys/statfs.h>
 
 #include <algorithm>
 #include <cerrno>
@@ -41,6 +42,7 @@
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_replace.h"
+#include "absl/strings/str_split.h"
 #include "absl/strings/string_view.h"
 #include "absl/time/time.h"
 #include "dcfs/absolute_paths.h"
@@ -49,6 +51,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
+#include "dcfs/dead_holders.h"
 #include "dcfs/device_id.h"
 #include "dcfs/dir_cache_fs.h"
 #include "dcfs/fd.h"
@@ -504,6 +507,89 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
                         .sqlite_files = std::move(sqlite_files)};
 }
 
+// F1555: this run's mount, which may hold writable opens after it stops or
+// crashes, recorded durably for the next start to look for
+// (DirCacheFS::Adopt): its mount id, the first field of its line in
+// `mountinfo` (TopmostMountEntry at `canonical`, the mount point as
+// mountinfo names it), as fdinfo's mnt_id gives it, and its FUSE
+// connection's number, the minor of its device ("0:N").
+absl::Status RecordHeldMount(sqlite3::Connection &db,
+                             std::string_view mountinfo,
+                             std::string_view canonical) {
+  std::optional<MountEntry> entry = TopmostMountEntry(mountinfo, canonical);
+  uint64_t mount_id = 0;
+  uint32_t connection = 0;
+  std::pair<std::string_view, std::string_view> device =
+      entry.has_value() ? absl::StrSplit(entry->device, ':')
+                        : std::pair<std::string_view, std::string_view>();
+  if (!entry.has_value() || entry->fstype != "fuse.dcfs" ||
+      !absl::SimpleAtoi(entry->mount_id, &mount_id) ||
+      !absl::SimpleAtoi(device.second, &connection)) {
+    return FailedPreconditionErrorBuilder()
+           << "no fuse.dcfs mount at " << canonical << " in mountinfo";
+  }
+  return db.Transaction(
+      [&] {
+        return AddHeldMount(
+            db, HeldMount{.mount_id = mount_id, .connection = connection});
+      },
+      sqlite3::Durability::kSync);
+}
+
+// fusectl's f_type: fs/fuse/control.c:FUSE_CTL_SUPER_MAGIC (Linux v6.18),
+// which no uapi header carries.
+constexpr int64_t kFusectlSuperMagic = 0x65735543;
+constexpr std::string_view kFuseConnections = "/sys/fs/fuse/connections";
+
+// fusectl at /sys/fs/fuse/connections, where a start tells whether a dead
+// mount of an earlier run still has open files (LiveHeldMounts), or nullopt
+// when fusectl is not mounted there: then the start does not look for them
+// (russ, 2026-12-16, row F1561: "If fusectl is not mounted, skip the scan
+// and document the risk", "And log"). By path: at startup, before the
+// mount.
+std::optional<FileDescriptor> OpenFuseConnections() {
+  absl::StatusOr<FileDescriptor> connections =
+      BackingOpenat(DirFd::Cwd(), kFuseConnections, O_PATH | O_DIRECTORY);
+  absl::StatusOr<struct statfs> fs =
+      connections.ok() ? BackingFstatfs(*connections)
+                       : absl::StatusOr<struct statfs>(connections.status());
+  if (!fs.ok() || fs->f_type != kFusectlSuperMagic) return std::nullopt;
+  return *std::move(connections);
+}
+
+// F1555: the held mounts whose FUSE connection still exists: its directory
+// under `connections` (fusectl) lives as long as its superblock, which an
+// open file pins (fuse_ctl_add_conn, fuse_conn_destroy, Linux v6.18;
+// kernel_facts_dead_mount_test). One whose directory is gone holds nothing
+// and goes without a scan; a reused number costs one scan, which the row's
+// generation keeps from adopting (dcfs/dead_holders.h). Without fusectl
+// none is looked for, with a WARNING (README, "Limitations").
+absl::StatusOr<std::vector<HeldMount>> LiveHeldMounts(
+    sqlite3::Connection &db, const std::optional<FileDescriptor> &connections) {
+  if (!connections.has_value()) {
+    LOG(WARNING) << "fusectl is not mounted at " << kFuseConnections
+                 << ": the look for writers left open on a dead dcfs mount "
+                    "of an earlier run is skipped, so such a writer's later "
+                    "writes can leave the cache stale; mount fusectl (mount "
+                    "-t fusectl fusectl "
+                 << kFuseConnections << ") to close this";
+    RETURN_IF_ERROR(ClearHeldMounts(db));
+    return std::vector<HeldMount>();
+  }
+  ASSIGN_OR_RETURN(std::vector<HeldMount> held, ListHeldMounts(db));
+  std::vector<HeldMount> live;
+  for (const HeldMount &mount : held) {
+    absl::StatusOr<struct stat> dir =
+        BackingFstatat(*connections, absl::StrCat(mount.connection));
+    if (dir.ok() || StatusToErrno(dir.status()) != ENOENT) {
+      live.push_back(mount);
+      continue;
+    }
+    RETURN_IF_ERROR(RemoveHeldMount(db, mount));
+  }
+  return live;
+}
+
 // The daemon: everything after the wrapper has parsed and forked. Returns
 // the exit status of a clean run, or why dcfs did not start or failed.
 absl::StatusOr<int> RunDaemon(const MountRequest &request) {
@@ -544,6 +630,7 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
             << " sync_interval_sec=" << absl::GetFlag(FLAGS_sync_interval_sec)
             << " foreground=" << options.foreground;
 
+  std::optional<FileDescriptor> fuse_connections = OpenFuseConnections();
   ASSIGN_OR_RETURN(PreparedDaemon prepared, PrepareDaemon(args, cache_db));
   // Held while the daemon runs: an umount of SOURCE's own mount then fails
   // with EBUSY, which the clone alone would not make it
@@ -614,6 +701,11 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   };
 
   DirCacheFS fs(ctx, opts);
+  // F1555: the writable opens dead mounts of earlier runs still hold
+  // become this run's, before it serves (DirCacheFS::Adopt).
+  ASSIGN_OR_RETURN(std::vector<HeldMount> held_mounts,
+                   LiveHeldMounts(db, fuse_connections));
+  RETURN_IF_ERROR(fs.Adopt(std::move(held_mounts), request.dirs.proc));
   // What the kernel shows for the mount (mountinfo, df, findmnt): the spec
   // as written, with the type fuse.dcfs. libfuse's own escape for a comma.
   std::string fsname = absl::StrCat(
@@ -700,16 +792,25 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
   // a procfs read or a rename that runs out of memory, a signal while it
   // waits for an earlier daemon of the device number. `pending` removes its
   // file on any failure; the device's name is another daemon's.
-  absl::StatusOr<DaemonLock> daemon_lock = [&]() -> absl::StatusOr<DaemonLock> {
-    ASSIGN_OR_RETURN(std::string mountinfo,
-                     ReadMountinfoAt(request.dirs.proc.fd()));
-    return PublishDaemonFiles(*std::move(pending), mountinfo, *canonical);
-  }();
+  absl::StatusOr<std::string> mountinfo =
+      ReadMountinfoAt(request.dirs.proc.fd());
+  absl::StatusOr<DaemonLock> daemon_lock =
+      mountinfo.ok()
+          ? PublishDaemonFiles(*std::move(pending), *mountinfo, *canonical)
+          : absl::StatusOr<DaemonLock>(mountinfo.status());
   if (!daemon_lock.ok()) {
     end_session();
     LOG(ERROR) << "the mount at " << *canonical
                << " is left, dead, for umount: dcfs could not start serving it";
     return daemon_lock.status();
+  }
+
+  absl::Status held = RecordHeldMount(db, *mountinfo, *canonical);
+  if (!held.ok()) {
+    end_session();
+    LOG(ERROR) << "the mount at " << *canonical
+               << " is left, dead, for umount: dcfs could not record it";
+    return held;
   }
 
   // libfuse's loop, plus draining /dev/fuse at an interruption point so that a
@@ -721,6 +822,12 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
     last_error.reset();
     request.reporter.Ready();
   });
+  // The start's last writes (the adoption, this run's held mount) come
+  // after Startup's full check: the check again, on the state the
+  // first request sees (the checking build's observers; the cost counter
+  // publishes there, so no op's window counts them).
+  ctx.events->CheckRunStarted(ctx);
+  loop.SetOnReadable(fs.AdoptedCloses(), [&fs] { fs.OnAdoptedCloses(); });
   ctx.interrupts = &loop;
   ctx.kernel_cache = &loop;
   absl::Status served = loop.Run();
@@ -745,6 +852,17 @@ absl::StatusOr<int> RunDaemon(const MountRequest &request) {
     LOG(WARNING) << "clean shutdown incomplete, the next start will recover "
                     "the dirty set: "
                  << finish_status;
+  }
+  // F1555: a clean stop with no writable open left leaves no dead mount
+  // anyone writes through, so the next start looks for none.
+  if (finish_status.ok() && !fs.WritersLeft()) {
+    if (absl::Status cleared = db.Transaction(
+            [&] { return ClearHeldMounts(db); }, sqlite3::Durability::kSync);
+        !cleared.ok()) {
+      LOG(WARNING) << "could not forget the held mounts (the next start "
+                      "looks for their writable opens again): "
+                   << cleared;
+    }
   }
   absl::Status close_status = db.Close();
   if (!close_status.ok()) {

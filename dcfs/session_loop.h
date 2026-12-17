@@ -32,6 +32,7 @@
 #include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "dcfs/fd.h"
 #include "dcfs/interrupts.h"
 #include "dcfs/kernel_cache.h"
 #include "fuse_lowlevel.h"
@@ -66,6 +67,16 @@ class SessionLoop final : public Interrupts, public KernelCache {
     on_init_ = std::move(on_init);
   }
 
+  // A descriptor to poll beside /dev/fuse while the loop waits for the next
+  // request, and what to do when it is readable, between two requests
+  // (DirCacheFS::AdoptedCloses and OnAdoptedCloses, F1555). `fd` must
+  // outlive the loop; an invalid one is not polled.
+  void SetOnReadable(const FileDescriptor &fd,
+                     absl::AnyInvocable<void()> on_readable) {
+    extra_fd_ = &fd;
+    on_readable_ = std::move(on_readable);
+  }
+
   void Begin(fuse_req *req) override;
   void End() override;
   // Drains /dev/fuse (see the top of this file), then asks libfuse whether
@@ -91,6 +102,11 @@ class SessionLoop final : public Interrupts, public KernelCache {
   struct fuse_session *se_;
   uint64_t &unique_out_;
   absl::AnyInvocable<void()> on_init_;
+  const FileDescriptor *extra_fd_ = nullptr;
+  absl::AnyInvocable<void()> on_readable_;
+  // Waits until /dev/fuse or extra_fd_ is readable, and serves extra_fd_
+  // if it is (on_readable_): whether /dev/fuse is readable now.
+  absl::StatusOr<bool> WaitForRequest();
   // The requests being served, innermost last (one at a time in the
   // blocking loop; Begin and End pair like a stack).
   std::vector<fuse_req *> serving_;

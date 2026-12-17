@@ -79,6 +79,9 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_borndirty_trusts_any_row_test": "small",  # 338
     "known_bug_borndirty_two_commits_test": "small",  # 171
     "known_bug_cap_kept_present_over_truncate_test": "small",  # not yet measured
+    "known_bug_adopted_cap_recorded_test": "small",  # not yet measured
+    "known_bug_adopted_phase3_cap_recorded_test": "small",  # not yet measured
+    "known_bug_adopted_populate_cap_recorded_test": "small",  # not yet measured
     "known_bug_destroy_writing_keeps_cap_test": "small",  # not yet measured
     "known_bug_crash_f1_phase1_not_durable_test": "small",  # 31,957
     "known_bug_crash_f3_create_keeps_parent_attrs_test": "small",  # 1,388

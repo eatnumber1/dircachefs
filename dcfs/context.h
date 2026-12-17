@@ -134,6 +134,14 @@ struct Context {
   // attributes marks its row dirty, atime only (MarkAtimeDirty), and
   // a sync point keeps its dirty row (SyncBacking).
   const absl::flat_hash_set<int64_t> *open_files = nullptr;
+  // The inode ids with a writable open that a dead dcfs mount of an earlier
+  // run holds, which this run adopted (DirCacheFS::Adopt; F1555), owned by
+  // DirCacheFS likewise; null means none. Such an open's write removes
+  // security.capability on the backing filesystem alone (the kernel's
+  // file_remove_privs of the FUSE file gets ENOTCONN from the dead mount),
+  // so no xattr of such an inode is recorded (cache::FillXattr,
+  // FillXattrs) until the open ends.
+  const absl::flat_hash_set<int64_t> *adopted = nullptr;
   // Owned here (unlike the members above): per-connection state that must
   // stay in step with ctx.db's dirty table.
   DirtyState dirty;

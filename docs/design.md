@@ -2868,16 +2868,52 @@ file", `formal/dcfs.tla`):
   `DeadMountFactsTest`). So a read the kernel still makes after that is
   not seen, as a write through a mapping after the unmount is not: after
   the restart dcfs may serve that file's access time from before it, until
-  its next open and close, and a write after the restart's first read of
-  the file's attributes or capability is not seen either (README
-  "Limitations"). The dead mount's writes are out of band to the dirty
-  set: the stop cleared the row, so a power loss before the backing
-  filesystem writes one back may lose it while the next run has recorded
-  what it read (`formal/limitations/dead_write_limits.tla`; before F1555
-  the row stayed dirty into the next run until its first sync point).
-  `dcfs.tla` models the stop with a writable open and the dead mount's
-  writes until the next start (`DeadWrite`, `MC_cap_dead.cfg`); its
-  `BeginShutdown` still waits for the release of a read-only open.
+  its next open and close.
+- Writes go on too, and the next start takes them in (F1555;
+  `dcfs/dead_holders.h`; `dcfs_steps.tla`'s `Adopt` and `DeadWrite`,
+  `MC_cap_dead.cfg`). A run records its mount (its mount id, from
+  mountinfo, in `held_mounts`) before it serves; a clean stop with no
+  writable open left empties the table, so the next start looks for
+  nothing. Otherwise (a writable open left, or a crash) the next start
+  first drops each held mount whose FUSE connection's directory under
+  `/sys/fs/fuse/connections` is gone (the directory lives exactly as long
+  as the
+  superblock, which an open file pins: `fuse_ctl_add_conn`,
+  `fuse_conn_destroy`; `FindTheWriterTest`), and only if one is left,
+  before it serves, scans `/proc` for descriptors whose fdinfo names a
+  held mount and allows writing, and decodes the nodeid and generation
+  from the handle of `/proc/PID/fd/N` (`name_to_handle_at`: no FUSE
+  request; `fuse_encode_fh`). A later mount may have the id again once
+  the held one is gone; the row's generation tells its opens apart (one
+  chance in 2^32 for another dcfs's FUSE handle, and adopting one only
+  keeps a row unknown for a while). Each
+  such inode with its row (and its generation) becomes a writable open of
+  this run (`DirCacheFS::Adopt`): `BeginWriting`'s phase 1, in
+  `open_for_write_`, so its attributes stay unknown and sync points keep
+  its row, and no xattr of it is recorded while it lasts
+  (`Context::adopted`: its writes remove `security.capability` on the
+  backing alone). An inotify watch for `IN_CLOSE_WRITE` on its backing
+  object then sees the open's last close (the close of its passthrough
+  backing file, in the close: `kernel_facts_dead_mount_test`,
+  `FindTheWriterTest`); the scan comes again once the watches are there,
+  so a close between the scan and its watch is not lost, and again at
+  each close event, since the event says that an open ended, not which.
+  An inode no scan finds any more ends as a last writable release does
+  (`EndWriting`, its attributes recorded afresh). `SessionLoop` polls the
+  watches' descriptor beside `/dev/fuse`, between requests: no timer. A
+  scan costs one procfs open per descriptor on the machine (the fdinfo
+  read, which touches no other filesystem; a walk through
+  `/proc/PID/fd/N` could block on a 9p or NFS server, so only a
+  descriptor on a held mount gets one), and runs only while a dead
+  connection still has open files. Without fusectl there (russ,
+  2026-12-16, row F1561) the start skips the look, clears the held mounts
+  and logs a WARNING: a writer left open on a dead mount is then not
+  adopted, and its writes after the restart can leave the cache stale, as
+  before F1555 (`formal/limitations/dead_writers_no_fusectl`). What
+  this does not reach (README "Limitations"): a holder `/proc` does not
+  show (a process of an ancestor pid namespace), and a writable shared
+  mapping whose descriptor is closed (its file is the backing file, which
+  no fdinfo of the dead mount names), as after an unmount.
 
 **Directories and symlinks: stamped in the cache only.** A listing and a
 symlink's target are served from the cache, so the backing filesystem's

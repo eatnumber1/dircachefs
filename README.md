@@ -739,11 +739,20 @@ dcfs ends its FUSE connection before its last work, so requests to the
 dead mount fail at once instead of waiting. A file still open for
 writing, or for reading, does not keep the shutdown from being clean: dcfs
 records the access time of a file open for reading, and leaves the
-attributes of a file open for writing unknown, so that the next start
-reads them from the backing filesystem when they are first asked for. On
-a system where `/etc/mtab` is a regular file rather
-than a link to `/proc/self/mounts`, the line libfuse added there when
-dcfs mounted stays after dcfs exits.
+attributes of a file open for writing unknown. A program can go on writing
+through such an open on the dead mount (the writes need no daemon); the
+next start finds those opens in `/proc` and treats them as its own until
+their last close, so what it serves of those files is what the backing
+filesystem holds. That look costs one read of a `/proc` file per open
+descriptor on the machine, and is made only when the dead mount still has
+open files (its FUSE connection is still under `/sys/fs/fuse/connections`).
+Without fusectl mounted there the look is skipped, with a warning (see
+"Limitations"). If that look fails (`/proc` cannot be listed), dcfs
+refuses to start rather than serve files a dead mount may be writing; with
+`nofail` in fstab that takes this one mount down, not the boot. On a system
+where `/etc/mtab` is a regular file rather than a link to
+`/proc/self/mounts`, the line libfuse added there when dcfs mounted stays
+after dcfs exits.
 
 If dcfs stops without a clean shutdown (a crash, `SIGKILL`, a kernel crash
 or a power loss), the next start notices, logs a warning with the number
@@ -888,6 +897,7 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | WARNING `inode N: out-of-band change on the backing filesystem (unsupported): ...; adopting the new attributes` | Something changed the backing tree behind dcfs and dcfs read the new state. Find the writer and stop it; to resynchronise everything, see "After an out-of-band change". |
 | WARNING `... its handle now reaches a different object ...; forgetting it (ESTALE)` | The object a cached row names was replaced behind dcfs (an inode number reused). Clients holding it get `ESTALE`. Same cause and remedy as above. |
 | ERROR `refusing OP on or inside the boundary stub ...` | A process used a stub (listing or creating inside it). Same remedy. |
+| WARNING `fusectl is not mounted at ... skipped ...` | See "Limitations". |
 | WARNING `the last run did not shut down cleanly (... a crash or power loss / the daemon died; same boot); recovered N dirty cache entries` | At start: the previous run ended without its clean-shutdown record. dcfs forgot what it had cached about the entries changed since the last sync point; they are re-read as needed. Nothing to do unless it recurs; then find out why the daemon dies (the kernel log, the syslog before the line). |
 | ERROR `could not probe recovered inode N ...` | During that recovery the backing filesystem could not be read for an entry (printed for the first ten). The entry stays dirty and is re-checked on access. Check the backing filesystem's health. |
 | WARNING `forgot N rows of objects removed by mutations the last run's end cut short` | Recovery housekeeping after a crash; informational. |
@@ -1691,14 +1701,24 @@ recovery protocol, concurrency, and the test strategy.
   the next access and reads the disk). Until then the file's cached mtime and ctime stay
   as they were at `close()`, and NFS clients, which detect changes through
   ctime, may serve stale data. A mapping that is still writing when dcfs
-  is unmounted, or a file still open on the dead mount a signal left
-  (passthrough writes and reads go on without the daemon), keeps changing
-  the backing file afterwards, and the next run does not know once it has
-  read the file's attributes (or its `security.capability`) again; a power
-  loss before the backing filesystem writes such a change back can lose it
-  while dcfs keeps what it read. While the file is still open for
-  writing, attributes are current. Fixing this fully needs a kernel
+  is unmounted keeps writing to the backing file afterwards, and the next
+  run does not know. A file still open for writing on a dead mount is
+  found by the next start and served as open (above), but not when the
+  process holding it is outside the `/proc` dcfs reads (an ancestor pid
+  namespace), nor when it is only a writable shared mapping whose
+  descriptor was closed. While the file is still open for writing,
+  attributes are current. Fixing this fully needs a kernel
   change (docs/design.md, "mmap after close").
+- **Without fusectl, a writer left on a dead mount is not taken in.** dcfs
+  looks for files still open for writing on the dead mount of an earlier
+  run only where fusectl is mounted at `/sys/fs/fuse/connections`
+  (systemd's `sys-fs-fuse-connections.mount` mounts it whenever the fuse
+  module loads). Without it the start skips that look and says so in a
+  warning; such a writer's writes after the restart can then leave the
+  cache stale (its size, times, `security.capability`), and a power loss
+  can lose them while dcfs keeps what it read, as before F1555. Mount
+  fusectl (`mount -t fusectl fusectl /sys/fs/fuse/connections`) to close
+  it.
 - **NFS handles do not survive deleting the cache database.** They fail
   with `ESTALE`, never by resolving to a different file. Handles do survive
   restarts of dcfs, and crashes, but a power loss can lose those of rows

@@ -23,6 +23,7 @@
 #include "absl/types/optional_ref.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
+#include "dcfs/dead_holders.h"
 #include "dcfs/device_id.h"
 #include "dcfs/fd.h"
 #include "dcfs/file_handle.h"
@@ -979,6 +980,13 @@ bool SetsNothing(int to_set);
 // the group, or the chown(path, -1, -1) of one that sets nothing.
 bool RunsAChown(int to_set);
 
+// The events queued on inotify descriptor `fd` (non-blocking), read into
+// `buf`: the bytes read, EAGAIN when there are none (inotify(7)). For the
+// watches of adopted opens' backing files (DirCacheFS::OnAdoptedCloses,
+// F1555), read through the backing door as the rest of backing.cc's reads.
+absl::StatusOr<size_t> ReadInotifyEvents(const FileDescriptor &fd, void *buf,
+                                         size_t size);
+
 // The daemon's procfs, opened once at startup (Open): what it reads of a
 // caller's /proc/<tid> for as long as it runs, through this descriptor and
 // never by a "/proc/..." path, which after startup may lead elsewhere (a
@@ -987,7 +995,7 @@ bool RunsAChown(int to_set);
 // backing door like the rest of backing.cc's, procfs being no backing
 // filesystem: once the door is poisoned SessionLoop serves no request that
 // could ask. Copies share the one descriptor.
-class ProcDir {
+class ProcDir final : public ProcReader {
  public:
   // None opened: every read fails with EBADF, as an unreadable /proc does,
   // which leaves a caller no supplementary groups and no capabilities. What
@@ -1027,6 +1035,17 @@ class ProcDir {
   // v7.3-rc7). Reads <tid>/task/<tid>/uid_map and gid_map, which any
   // reader may open.
   absl::StatusOr<bool> MapsUidAndGid(pid_t tid, uid_t uid, gid_t gid) const;
+
+  // What FindDeadHolders reads (dcfs/dead_holders.h), beneath the
+  // descriptor: the numeric entries of /proc and of <pid>/fd, the fdinfo
+  // file, and through the <pid>/fd/<fd> link the file handle
+  // (name_to_handle_at, AT_SYMLINK_FOLLOW: no FUSE request,
+  // fs/fuse/inode.c:fuse_encode_fh) of what it reaches.
+  absl::StatusOr<std::vector<pid_t>> Pids() const override;
+  absl::StatusOr<std::vector<int>> Fds(pid_t pid) const override;
+  absl::StatusOr<std::string> FdInfoText(pid_t pid, int fd) const override;
+  absl::StatusOr<std::pair<int, std::string>> Handle(pid_t pid,
+                                                     int fd) const override;
 
   // The descriptor itself, /proc's root (O_PATH), for what the daemon reads
   // of its own process beneath it: its mount table and its start time

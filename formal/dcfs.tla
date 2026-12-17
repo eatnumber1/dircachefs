@@ -186,6 +186,21 @@ FNamePartF(b) == b.fn
 
 CrashStep == crashes' # crashes
 
+\* F1555: writable opens of F a dead mount holds that this run has not
+\* adopted: their writes reach the backing filesystem with no mark
+\* (DeadWrite), so the conditions below leave F's clauses out while there
+\* are any, and DeadRowUnknown says why that is safe: F's row then holds
+\* nothing such a write could make wrong.
+DeadUnadopted == fm.dead > 0 /\ ~fm.adopted
+\* (Down, or before the start's recovery, the row is judged as the start
+\* will make it: RecoverDirty, which forgets a mutation's row's
+\* capability, a daemon crash's case.)
+DeadRowUnknown ==
+    DeadUnadopted =>
+        LET d == IF mode \in {"down", "recover"} THEN RecoverDirty(dbCur)
+                 ELSE dbCur
+        IN ~d.fRow \/ (~d.fValid /\ d.fCap # "present")
+
 \* (i) Every change of the backing filesystem a mark covers comes when every
 \* database state a crash may leave has that inode dirty for a mutation
 \* (F: or no row of F); an access time when F's mark is at least committed.
@@ -194,9 +209,9 @@ DirtyBeforeChange ==
          /\ CoverPartD(bCur') # CoverPartD(bCur) => \A s \in dbOpts : s.dirty
          /\ CoverPartE(bCur') # CoverPartE(bCur) =>
               \A s \in dbOpts : s.edirty
-         /\ CoverPartF(bCur') # CoverPartF(bCur) =>
+         /\ CoverPartF(bCur') # CoverPartF(bCur) /\ ~DeadUnadopted =>
               \A s \in dbOpts : ~s.fRow \/ s.fDirty = "mut"
-         /\ AtimePartF(bCur') # AtimePartF(bCur) =>
+         /\ AtimePartF(bCur') # AtimePartF(bCur) /\ ~DeadUnadopted =>
               ~dbCur.fRow \/ dbCur.fDirty # "no"
       ]_vars
 
@@ -214,10 +229,12 @@ ClearOnlyAfterSync ==
          /\ dbCur.edirty /\ ~dbCur'.edirty =>
               ~UnsyncedPart(CoverPartE) /\ ge.inflight = 0
          /\ dbCur.fRow /\ dbCur.fDirty = "mut" /\ dbCur'.fDirty # "mut" =>
-              /\ ~UnsyncedPart(CoverPartF) /\ ~UnsyncedPart(FNamePartF)
+              /\ ~UnsyncedPart(CoverPartF) \/ DeadUnadopted
+              /\ ~UnsyncedPart(FNamePartF)
               /\ fm.inflight = 0
          /\ dbCur.fRow /\ dbCur.fDirty # "no" /\ dbCur'.fDirty = "no" =>
-              /\ ~UnsyncedPart(CoverPartF) /\ ~UnsyncedPart(AtimePartF)
+              /\ (~UnsyncedPart(CoverPartF) /\ ~UnsyncedPart(AtimePartF))
+                 \/ DeadUnadopted
               /\ fm.inflight = 0 /\ fm.held = 0
       ]_vars
 
@@ -316,11 +333,11 @@ EffectAtSyscall ==
 \* ... and the backing filesystem changes only there (while serving; a
 \* crash may undo unsynced changes, which is no request's effect).
 \* (F's backing attributes change at its setattr's syscall and at the
-\* kernel's reads and passthrough writes, FRead and FPWrite: the effect
-\* points of those.)
+\* kernel's reads and passthrough writes, FRead and FPWrite, and a dead
+\* mount's, DeadWrite (F1555): the effect points of those.)
 BackingAtSyscall ==
     [][(Serving /\ bCur' # bCur)
-         => SyscallStep \/ FRead \/ FPWrite
+         => SyscallStep \/ FRead \/ FPWrite \/ DeadWrite
             \/ \E p \in Procs : FileSetSyscall(p)]_vars
 
 \* The cache learns (a name it did not know, or D's attributes) only at a
@@ -539,7 +556,8 @@ ClearedMeansSynced ==
         /\ ~s.dirty => ~UnsyncedPart(CoverPartD)
         /\ ~s.edirty => ~UnsyncedPart(CoverPartE)
         /\ s.fRow /\ s.fDirty = "no" =>
-             ~UnsyncedPart(CoverPartF) /\ ~UnsyncedPart(FNamePartF)
+             /\ ~UnsyncedPart(CoverPartF) \/ DeadUnadopted
+             /\ ~UnsyncedPart(FNamePartF)
 
 \* Step 25.28f: F's row's written bit is a mutation row's, in every state
 \* a crash may leave, and the cache's row has it whenever a write of F is

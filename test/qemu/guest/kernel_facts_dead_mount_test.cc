@@ -12,6 +12,8 @@
 #include <linux/stat.h>
 #include <sys/inotify.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
+#include <sys/statfs.h>
+#include <sys/sysmacros.h>
 
 #include <array>
 #include <cerrno>
@@ -59,6 +61,8 @@ using ::testing::Not;
 
 // The handle's size is at most MAX_HANDLE_SZ (name_to_handle_at(2)).
 constexpr size_t kMaxHandleBytes = 128;
+// Where fusectl is mounted (Documentation/filesystems/fuse.rst).
+constexpr std::string_view kFusectl = "/sys/fs/fuse/connections";
 // The permission bits of a mode, setuid, setgid and sticky included.
 constexpr mode_t kModeBits = 07777;
 // fdinfo prints a file's flags in octal (fs/proc/fd.c:seq_show).
@@ -75,6 +79,19 @@ std::string Path(std::string_view dir, std::string_view name) {
   return absl::StrCat(dir, "/", name);
 }
 
+// fusectl at kFusectl, unless it is there already.
+absl::Status MountFusectl() {
+  absl::StatusOr<FileDescriptor> dir =
+      BackingOpenat(DirFd::Cwd(), kFusectl, O_PATH | O_DIRECTORY);
+  absl::StatusOr<struct statfs> fs =
+      dir.ok() ? BackingFstatfs(*dir)
+               : absl::StatusOr<struct statfs>(dir.status());
+  // fusectl's f_type: fs/fuse/control.c:FUSE_CTL_SUPER_MAGIC (Linux v6.18).
+  constexpr int64_t kFusectlSuperMagic = 0x65735543;
+  if (fs.ok() && fs->f_type == kFusectlSuperMagic) return absl::OkStatus();
+  return BackingMount("fusectl", kFusectl, "fusectl", 0, nullptr);
+}
+
 // A version 2 file capability granting CAP_NET_RAW (struct vfs_cap_data,
 // include/uapi/linux/capability.h).
 vfs_cap_data FileCapability() {
@@ -86,7 +103,7 @@ vfs_cap_data FileCapability() {
 
 absl::Status SetFileCapability(std::string_view path) {
   vfs_cap_data capability = FileCapability();
-  return Setxattr(
+  return BackingSetxattr(
       path, "security.capability",
       std::span<const uint8_t>(reinterpret_cast<const uint8_t *>(&capability),
                                sizeof(capability)),
@@ -97,14 +114,14 @@ absl::Status SetFileCapability(std::string_view path) {
 std::string Capability(std::string_view path) {
   vfs_cap_data got{};
   absl::StatusOr<size_t> n =
-      Getxattr(path, "security.capability", &got, sizeof(got));
+      BackingGetxattr(path, "security.capability", &got, sizeof(got));
   if (!n.ok()) return Result(n.status());
   return "cap";
 }
 
 // `path`'s mode in octal, setuid and setgid included ("4755").
 std::string Mode(std::string_view path) {
-  absl::StatusOr<struct stat> st = Fstatat(DirFd::Cwd(), path);
+  absl::StatusOr<struct stat> st = BackingFstatat(DirFd::Cwd(), path);
   if (!st.ok()) return Result(st.status());
   return absl::StrFormat("%o", st->st_mode & kModeBits);
 }
@@ -157,8 +174,8 @@ absl::StatusOr<std::string> HandleOf(std::string_view path) {
   auto *handle = reinterpret_cast<file_handle *>(buffer.data());
   handle->handle_bytes = kMaxHandleBytes;
   int mount_id = 0;
-  RETURN_IF_ERROR(NameToHandleAt(DirFd::Cwd(), path, *handle, mount_id,
-                                          AT_SYMLINK_FOLLOW));
+  RETURN_IF_ERROR(BackingNameToHandleAt(DirFd::Cwd(), path, *handle, mount_id,
+                                        AT_SYMLINK_FOLLOW));
   return absl::StrCat(
       handle->handle_type, ":",
       std::string_view(reinterpret_cast<char *>(handle->f_handle),
@@ -178,14 +195,14 @@ absl::StatusOr<MountIds> MountIdsOf(std::string_view path) {
   MountIds ids;
   ASSIGN_OR_RETURN(
       struct statx old,
-      Statx(DirFd::Cwd(), path, AT_STATX_DONT_SYNC, STATX_MNT_ID));
+      BackingStatx(DirFd::Cwd(), path, AT_STATX_DONT_SYNC, STATX_MNT_ID));
   if ((old.stx_mask & STATX_MNT_ID) == 0) {
     return absl::InternalError("no STATX_MNT_ID");
   }
   ids.old_id = old.stx_mnt_id;
   ASSIGN_OR_RETURN(struct statx unique,
-                   Statx(DirFd::Cwd(), path, AT_STATX_DONT_SYNC,
-                                  STATX_MNT_ID_UNIQUE));
+                   BackingStatx(DirFd::Cwd(), path, AT_STATX_DONT_SYNC,
+                                STATX_MNT_ID_UNIQUE));
   if ((unique.stx_mask & STATX_MNT_ID_UNIQUE) == 0) {
     return absl::InternalError("no STATX_MNT_ID_UNIQUE");
   }
@@ -211,7 +228,7 @@ absl::StatusOr<std::vector<std::string>> Drain(
   std::vector<std::string> events;
   alignas(inotify_event) char buf[kEventBuffer];
   for (;;) {
-    absl::StatusOr<size_t> n = Read(notify, buf, sizeof(buf));
+    absl::StatusOr<size_t> n = BackingRead(notify, buf, sizeof(buf));
     if (!n.ok() && StatusToErrno(n.status()) == EAGAIN) return events;
     if (!n.ok()) return n.status();
     for (size_t at = 0; at < *n;) {
@@ -251,10 +268,10 @@ TEST(DeadMountFactsTest, PassthroughWritesGoOnWithoutTheDaemon) {
   ASSERT_THAT(daemon->Kill(), IsOk());
   EXPECT_THAT(daemon->Reap(), IsOk());
 
-  EXPECT_EQ(Result(Pwrite(plain, "x\n", 2, 0).status()), "ok");
+  EXPECT_EQ(Result(BackingPwrite(plain, "x\n", 2, 0).status()), "ok");
   EXPECT_THAT(ReadFileToString(Path(src, "plain")),
               IsOkAndHolds("x\nst-data\n"));
-  EXPECT_EQ(Result(Pwrite(cap, "x\n", 2, 0).status()), "ok");
+  EXPECT_EQ(Result(BackingPwrite(cap, "x\n", 2, 0).status()), "ok");
   EXPECT_EQ(Capability(Path(src, "cap")), "ENODATA");
   absl::StatusOr<std::string> without = InChild(
       [&]() -> absl::StatusOr<std::string> {
@@ -262,7 +279,7 @@ TEST(DeadMountFactsTest, PassthroughWritesGoOnWithoutTheDaemon) {
         sets.effective = Without(sets.effective, CAP_FSETID);
         sets.permitted = Without(sets.permitted, CAP_FSETID);
         RETURN_IF_ERROR(syscalls::capset(sets));
-        return Result(Pwrite(setuid, "x\n", 2, 0).status());
+        return Result(BackingPwrite(setuid, "x\n", 2, 0).status());
       },
       std::nullopt);
   EXPECT_THAT(without, IsOkAndHolds("ENOTCONN"));
@@ -272,7 +289,7 @@ TEST(DeadMountFactsTest, PassthroughWritesGoOnWithoutTheDaemon) {
   for (FileDescriptor *fd : {&plain, &cap, &setuid}) {
     EXPECT_EQ(Result(fd->Close()), "ENOTCONN");
   }
-  EXPECT_THAT(Umount2(mnt, 0), IsOk());
+  EXPECT_THAT(BackingUmount2(mnt, 0), IsOk());
 }
 
 // How the daemon of the dead mount left it: killed (the connection aborted,
@@ -302,11 +319,19 @@ void ExpectTheWriterFoundAndItsCloseSeen(Stop stop) {
                         .mountpoint = mnt,
                         .cache_db = absl::StrCat("/cache/find_", tag, ".db")}));
   ASSERT_OK_AND_ASSIGN(MountIds dcfs_ids, MountIdsOf(mnt));
+  // The FUSE connection's directory in fusectl: named by the minor of the
+  // mount's device (fs/fuse/control.c:fuse_ctl_add_conn names it by
+  // fc->dev, the superblock's s_dev, Linux v6.18).
+  ASSERT_THAT(MountFusectl(), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat mount_root,
+                       BackingFstatat(DirFd::Cwd(), mnt));
+  std::string connection =
+      Path(kFusectl, absl::StrCat(minor(mount_root.st_dev)));
   ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
                        syscalls::open(Path(mnt, "w"), O_WRONLY));
   ASSERT_OK_AND_ASSIGN(FileDescriptor reader,
                        syscalls::open(Path(mnt, "r"), O_RDONLY));
-  ASSERT_OK_AND_ASSIGN(struct stat served, Fstat(writer));
+  ASSERT_OK_AND_ASSIGN(struct stat served, BackingFstat(writer));
   ASSERT_OK_AND_ASSIGN(std::string handle, HandleOf(Path(mnt, "w")));
   if (stop == Stop::kKill) {
     ASSERT_THAT(daemon->Kill(), IsOk());
@@ -331,17 +356,28 @@ void ExpectTheWriterFoundAndItsCloseSeen(Stop stop) {
     EXPECT_EQ(ids.unique, dcfs_ids.unique);
   };
   expect_found("dead mount");
-  ASSERT_THAT(Umount2(mnt, MNT_DETACH), IsOk());
+  // The open files pin the superblock, and its connection's directory with
+  // it (removed only by fuse_conn_destroy, when the superblock is killed).
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), connection), IsOk());
+  ASSERT_THAT(BackingUmount2(mnt, MNT_DETACH), IsOk());
   expect_found("after umount -l");
+  EXPECT_THAT(BackingFstatat(DirFd::Cwd(), connection), IsOk());
 
+  // Another cache, so that this dcfs has no held mount to look for: the
+  // facts below are the kernel's, with no daemon adopting the writer
+  // (DirCacheFS::Adopt), which would open the files itself.
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<DcfsMount> again,
-      DcfsMount::Start({.source = src,
-                        .mountpoint = mnt,
-                        .cache_db = absl::StrCat("/cache/find_", tag, ".db")}));
+      DcfsMount::Start(
+          {.source = src,
+           .mountpoint = mnt,
+           .cache_db = absl::StrCat("/cache/find_", tag, "_again.db")}));
   ASSERT_OK_AND_ASSIGN(MountIds new_ids, MountIdsOf(mnt));
   EXPECT_NE(new_ids.old_id, dcfs_ids.old_id);
   EXPECT_NE(new_ids.unique, dcfs_ids.unique);
+  // While the old superblock lives, its number is not handed out again.
+  ASSERT_OK_AND_ASSIGN(struct stat new_root, BackingFstatat(DirFd::Cwd(), mnt));
+  EXPECT_NE(minor(new_root.st_dev), minor(mount_root.st_dev));
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor notify,
                        syscalls::inotify_init1(IN_NONBLOCK));
@@ -366,6 +402,11 @@ void ExpectTheWriterFoundAndItsCloseSeen(Stop stop) {
   ASSERT_THAT(at_reader, Not(IsEmpty()));
   EXPECT_EQ(at_reader.front(), "close_nowrite r")
       << absl::StrJoin(at_reader, ", ");
+  // That last reference gone, the superblock is killed in the close itself
+  // (the detached mount's last mntput runs cleanup_mnt as task work before
+  // the close returns), and the connection's directory with it.
+  EXPECT_EQ(Result(BackingFstatat(DirFd::Cwd(), connection).status()),
+            "ENOENT");
   for (size_t i = 1; i < at_reader.size(); ++i) {
     EXPECT_THAT(at_reader[i], AnyOf("close_write r", "close_write w"))
         << absl::StrJoin(at_reader, ", ");

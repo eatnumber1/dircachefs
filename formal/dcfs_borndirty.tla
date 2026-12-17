@@ -156,6 +156,7 @@ FLookupFrom(p, r) ==
                                            !.fsnap = fm.seq,
                                            !.rdLink = bCur.fn,
                                            !.rdVer = bCur.f,
+                                           !.rdCap = bCur.fc,
                                            !.rdBad = bad]]
     /\ UNCHANGED running
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
@@ -166,6 +167,19 @@ FLookupFrom(p, r) ==
 \* FillMarks says so (else, if F is held, atime-only and its guard touched,
 \* UpsertInode's MarkAtimeDirty), and the dentry if D's guard
 \* allows.
+\* (F1555: RecordChild's RecordXattrs records F's security.capability as
+\* the probe read it wherever F's fill guard allows (`childOk`: CanFill,
+\* child_ok in dcfs/backing.cc), whatever D's guard, a writable open of
+\* F or the probe's times, unless a dead mount's writable open of F is
+\* adopted (CapFillable): then MarkXattrsUnknown. Without CapModelled the
+\* record stays as it is. known_bugs/adopted_populate_cap_recorded
+\* overrides it.)
+ChildCapCode(r, childOk) ==
+    IF ~CapModelled THEN dbCur.fCap
+    ELSE IF ~CapFillable THEN "unknown"
+    ELSE IF ~childOk THEN dbCur.fCap
+    ELSE IF r.rdCap THEN "present" ELSE "absent"
+ChildCap(r, childOk) == ChildCapCode(r, childOk)
 FLCommit(p) ==
     /\ At(p, "FL_commit")
     /\ LET r == ps[p]
@@ -184,7 +198,10 @@ FLCommit(p) ==
                                  EXCEPT !.fRow = TRUE,
                                         !.fDirty = mark,
                                         !.fDent = IF dirOk THEN "present"
-                                                  ELSE @], FALSE)
+                                                  ELSE @,
+                                        !.fCap = ChildCap(r,
+                                                     CanFillF(r.fsnap))],
+                                    FALSE)
                   /\ fm' = [fm EXCEPT !.seq = IF held THEN @ + 1 ELSE @,
                                       !.lost = IF filled THEN FALSE ELSE @]
           /\ FReply(p, r)

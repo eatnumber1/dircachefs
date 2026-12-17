@@ -148,12 +148,17 @@ FStat(p, label, next) ==
 \* its writes; the last such is EndWriting, EndWrites's guard event,
 \* before the held fill, so that a fill that read while F was written
 \* cannot record after it.)
+\* (F1555: a writable open the start adopted from a dead mount ends the
+\* same way, at the close a watch of its backing file sees: `dead` counts
+\* at most the writers left.)
 FReleaseFrom(p, r) ==
     /\ \E w \in BOOLEAN :
          /\ IF w THEN fm.writers > 0 ELSE fm.opens > fm.writers
          /\ fm' = [fm EXCEPT !.opens = @ - 1,
                              !.writers = IF w THEN @ - 1 ELSE @,
-                             !.seq = IF w /\ fm.writers = 1 THEN @ + 1 ELSE @]
+                             !.seq = IF w /\ fm.writers = 1 THEN @ + 1 ELSE @,
+                             !.dead = IF w /\ fm.adopted /\ @ = fm.writers
+                                      THEN @ - 1 ELSE @]
     /\ Syscall(p, [r EXCEPT !.pc = "FR_stat", !.frel = 1])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedD
     /\ UNCHANGED <<servedWrong, stamp>>
@@ -228,13 +233,29 @@ FSetFrom(p, r) ==
                                     !.capf = ~CapModelled
                                              \/ cap = "unknown"])
     /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
+\* F1555: "fsetcap", a SETXATTR of F's security.capability through dcfs
+\* (DirCacheFS::Setxattr): phase 1 forgets the name (BeginXattrChange) and
+\* marks F's attributes unknown, the syscall gives F the capability, and
+\* phase 3 reads it back (RecordPhase3Xattr, Phase3Cap): FSetFrom's steps
+\* from FS_sys on, the slot's `sc` set.
+FSetCapFrom(p, r) ==
+    /\ LET sync == FSetSync IN
+       /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
+                               !.fDirty = "mut", !.fCap = "unknown"],
+                 sync)
+       /\ fm' = [fm EXCEPT !.durable = @ \/ sync, !.seq = @ + 1,
+                           !.inflight = @ + 1, !.lost = FALSE]
+       /\ Syscall(p, [r EXCEPT !.pc = "FS_sys", !.wr = FALSE, !.sc = TRUE,
+                               !.fsnap = fm.seq + 1, !.capf = TRUE])
+    /\ UnchangedBacking /\ UnchangedD /\ UNCHANGED <<servedWrong, stamp>>
 FSSys(p) ==
     /\ At(p, "FS_sys")
     /\ BWrite([bCur EXCEPT !.f = stamp, !.fs = stamp,
                            !.fw = IF ps[p].wr THEN stamp ELSE @,
-                           !.fc = FALSE])
+                           !.fc = ps[p].sc])
     /\ stamp' = stamp + 1
-    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "FS_pstat", !.wr = FALSE])
+    /\ AfterSyscall(p, [ps[p] EXCEPT !.pc = "FS_pstat", !.wr = FALSE,
+                                     !.sc = FALSE])
     /\ fm' = Written(fm)
     /\ UnchangedDB /\ UnchangedD /\ UNCHANGED servedWrong
 \* F's statx in phase 3: its stamp, keeping the slot's
@@ -261,7 +282,23 @@ FAttrsOwned(r) == fm.inflight = 1 /\ fm.seq = r.fsnap
 \* skips more leaves records unknown, which is always safe; the unsafe
 \* decision is phase 1 keeping a present record,
 \* known_bugs/cap_kept_present_over_truncate.
+\* F1555: whether F's security.capability may be recorded: not while a
+\* dead mount's writable open of F is adopted, whose writes remove it on
+\* the backing alone (Context::adopted). The getxattr's fill (FXFill), the
+\* populate's record (ChildCap) and phase 3's (Phase3Cap) all ask.
+\* known_bugs/adopted_cap_recorded overrides it for all three.
+CapFillableCode == ~(fm.adopted /\ fm.dead > 0)
+CapFillable == CapFillableCode
 FSetRecordsNothing(r) == fm.writers > 0 /\ ~r.capf
+\* The capability phase 3 records, if phase 1 forgot it: what it read
+\* back, but not while a dead mount's writable open of F is adopted
+\* (CapFillable, F1555; RecordPhase3Xattr). known_bugs/
+\* adopted_phase3_cap_recorded overrides it.
+Phase3CapCode(r) ==
+    IF ~r.capf \/ ~CapModelled THEN dbCur.fCap
+    ELSE IF ~CapFillable THEN "unknown"
+    ELSE IF r.rdCap THEN "present" ELSE "absent"
+Phase3Cap(r) == Phase3CapCode(r)
 \* The attributes phase 3 records (FAttrs: kept unknown while F is open
 \* for writing). known_bugs/fset_while_writing_records_current overrides
 \* it with one that records them current.
@@ -274,10 +311,7 @@ FSEnd(p) ==
                               EXCEPT !.fDirty = IF fm.held > 0
                                                 THEN AtimeDirty(dbCur)
                                                 ELSE dbCur.fDirty,
-                                     !.fCap = IF ~r.capf \/ ~CapModelled
-                                              THEN @
-                                              ELSE IF r.rdCap THEN "present"
-                                              ELSE "absent"],
+                                     !.fCap = Phase3Cap(r)],
                           FALSE)
                /\ fm' = [fm EXCEPT !.seq = @ + 1, !.inflight = @ - 1,
                                    !.lost = FALSE]
@@ -378,10 +412,12 @@ FXStat(p) ==
                                      !.fsnap = fm.seq])
     /\ UnchangedBacking /\ UnchangedDB /\ UnchangedGuards
     /\ UNCHANGED <<servedWrong, stamp>>
+\* (F1555: not while a dead mount's writable open is adopted: CapFillable,
+\* above.)
 FXFill(p) ==
     /\ At(p, "FX_fill")
     /\ LET r == ps[p] IN
-       /\ IF CanFillF(r.fsnap)
+       /\ IF CanFillF(r.fsnap) /\ CapFillable
           THEN Commit([dbCur EXCEPT !.fCap = IF r.rdCap THEN "present"
                                              ELSE "absent"], FALSE)
           ELSE UnchangedDB

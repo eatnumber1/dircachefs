@@ -2,6 +2,7 @@
 #ifndef DCFS_DIR_CACHE_FS_H_
 #define DCFS_DIR_CACHE_FS_H_
 
+#include <sys/inotify.h>
 #include <sys/resource.h>
 #include <sys/types.h>
 
@@ -131,6 +132,33 @@ class DirCacheFS : private Bookkeeping {
 
   absl::Status Init(struct fuse_conn_info &conn);
   absl::Status Destroy();
+
+  // F1555 (docs/design.md, "Access times"; formal/dcfs_steps.tla, Adopt):
+  // the writable opens dead dcfs mounts of earlier runs (`mounts`) still
+  // hold, found in /proc (FindDeadHolders), become this run's: each inode
+  // gets BeginWriting's phase 1, stays in open_for_write_, and gets an
+  // IN_CLOSE_WRITE watch on its backing object; then the scan comes again,
+  // so that an open closed before its watch is ended (EndUnheld). `proc`
+  // is the /proc this and every later scan reads (main.cc: the daemon's
+  // own, Options::proc_dir's); it must outlive this DirCacheFS. Called
+  // once, before dcfs serves; an error is the start's failure.
+  absl::Status Adopt(std::vector<HeldMount> mounts, const ProcReader &proc);
+  // The inotify descriptor of the adopted opens' watches, readable when one
+  // of their backing files was closed: SessionLoop polls it beside
+  // /dev/fuse and calls OnAdoptedCloses. Invalid when Adopt adopted none.
+  const FileDescriptor &AdoptedCloses() const { return adopted_closes_; }
+  // Reads the queued events, and ends each adopted open no dead mount holds
+  // any more (EndUnheld): its writes end (EndWriting, unless this run has a
+  // writable open of its own), and its attributes are recorded afresh.
+  void OnAdoptedCloses();
+  // Whether a writable open may be left on this run's mount, this run's or
+  // an adopted one: what Destroy found, or, without a DESTROY (a signal
+  // before the INIT was answered), what is open now. main.cc then keeps
+  // the held mounts for the next start.
+  bool WritersLeft() const {
+    // (An adopted inode is in open_for_write_ until its end.)
+    return writers_left_ || !open_for_write_.empty();
+  }
 
   absl::Status Getattr(FuseRequest &req, fuse_ino_t ino, fuse_file_info *fi);
   absl::Status Setattr(FuseRequest &req, fuse_ino_t ino, struct stat *attr,
@@ -309,6 +337,7 @@ class DirCacheFS : private Bookkeeping {
   bool IsOpenForWrite(Ino id) const override {
     return open_for_write_.contains(id);
   }
+  bool IsAdopted(Ino id) const override { return adopted_.contains(id); }
   size_t OpenForWriteEntries() const override { return open_for_write_.size(); }
   void ForEachOpenForWrite(absl::FunctionRef<void(Ino)> each) const override;
   const void *OpenForWriteSet() const override { return &open_for_write_; }
@@ -620,6 +649,23 @@ class DirCacheFS : private Bookkeeping {
   // attributes unknown (they are already). The mutation ends at once.
   absl::Status DestroyPhase1(InodeId id);
 
+  // F1555: ends the adopted opens of the inodes in `ids` (all of them if
+  // null) that a scan of /proc no longer finds on a held mount: their
+  // watch goes, and EndAdopted. A failed scan ends none (it is logged).
+  void EndUnheld(const absl::flat_hash_set<InodeId> *ids);
+  // Reads the events queued for the adopted opens' watches into `closed`
+  // (the inodes whose backing file was closed): whether every adopted
+  // inode needs a look (an overflow, a failed read).
+  bool TakeAdoptedCloses(absl::flat_hash_set<InodeId> &closed);
+  // One such event: its inode goes into `closed`, and a watch that went
+  // (IN_IGNORED) out of the maps.
+  void NoteAdoptedClose(const struct inotify_event &event,
+                        absl::flat_hash_set<InodeId> &closed);
+  // The end of `id`'s adopted opens: EndWriting and a refresh of its
+  // attributes, unless this run has a writable open of its own (whose last
+  // release then does both).
+  void EndAdopted(InodeId id);
+
   // The cache's durable point (step 25.28b): if anything committed since the
   // last one, fsyncs the cache database's WAL (sqlite3::Connection::
   // MakeDurable), after which a power cut loses no commit made so far. The
@@ -857,6 +903,12 @@ class DirCacheFS : private Bookkeeping {
       capability_removed = false;
     }
   };
+  // The undo of a failing writable open (OPEN's or CREATE's) whose
+  // BackingFile `file` has no writable ref of this run left: no Release
+  // will come for it, so its writes end as a last release's would, but for
+  // an adopted open of a dead mount (Adopt), which keeps them going
+  // (EndAdopted ends them); this run's writer state goes either way.
+  void EndFailedWriter(InodeId id, BackingFile &file);
 
   // One fi.fh handle: which inode's BackingFile it uses, and whether this
   // particular open asked for write access (Open() computes it from the
@@ -930,6 +982,19 @@ class DirCacheFS : private Bookkeeping {
   // (step 23.8); ctx_.open_files points here (see
   // Context::open_files).
   absl::flat_hash_set<int64_t> open_files_held_;
+  // F1555: the inodes with adopted writable opens of a dead mount (Adopt),
+  // which ctx_.adopted points to, each with its inotify watch (-1 for none:
+  // its watch could not be added, or went with its inode); the watches'
+  // inotify descriptor; the held mounts Adopt was given, which every later
+  // scan looks for, and the /proc it reads; and whether Destroy found a
+  // writable open left.
+  absl::flat_hash_set<int64_t> adopted_;
+  absl::flat_hash_map<InodeId, int> adopted_watch_;
+  absl::flat_hash_map<int, InodeId> watched_;
+  FileDescriptor adopted_closes_;
+  std::vector<HeldMount> held_mounts_;
+  const ProcReader *held_proc_ = nullptr;
+  bool writers_left_ = false;
   // When the last sync point ran (or was attempted); see MaybeSyncNow.
   // Set only by MaybeSyncNow, which leaves a durable point due: a reset
   // without one would let commits older than one interval wait

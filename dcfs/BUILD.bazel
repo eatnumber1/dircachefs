@@ -23,6 +23,7 @@ tree_files()
 MAIN_DEPS = [
     ":version",
     ":backing",
+    ":dead_holders",
     ":clone_source",
     ":protocol_events",
     ":interrupts",
@@ -786,6 +787,38 @@ cc_library(
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
       "@absl//absl/strings",
+    ],
+)
+
+# The writable opens a dead dcfs mount of an earlier run still holds, found
+# in /proc (F1555; dead_holders.h).
+cc_library(
+    name = "dead_holders",
+    visibility = ["//dcfs/testonly:__pkg__"],
+    hdrs = ["dead_holders.h"],
+    srcs = ["dead_holders.cc"],
+    deps = [
+      ":status",
+      "@absl//absl/algorithm:container",
+      "@absl//absl/log",
+      "@absl//absl/status",
+      "@absl//absl/status:status_macros",
+      "@absl//absl/status:statusor",
+      "@absl//absl/strings",
+    ],
+)
+
+qemu_cc_test(
+    name = "dead_holders_test",
+    size = "small",
+    srcs = ["dead_holders_test.cc"],
+    deps = [
+      ":dead_holders",
+      "//dcfs/testonly:fake_proc",
+      "@absl//absl/status",
+      "@absl//absl/status:status_matchers",
+      "@absl//absl/status:statusor",
+      "@googletest//:gtest_main",
     ],
 )
 
@@ -1591,6 +1624,7 @@ cc_library(
       ":protocol_events",
       ":escape",
       ":backing",
+      ":dead_holders",
       ":context",
       ":credentials",
       ":mounts_below",
@@ -1635,6 +1669,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":clone_source",
     ":backing_door",
     ":context",
+    ":dead_holders",
     ":dir_cache_fs",
     ":fuse_ops",
     ":interrupts",
@@ -1655,6 +1690,7 @@ DIR_CACHE_FS_TEST_DEPS = [
     "//dcfs/testonly:assert_ok_and_assign",
     "//dcfs/testonly:capabilities",
     "//dcfs/testonly:fake_bookkeeping",
+    "//dcfs/testonly:fake_proc",
     "//dcfs/testonly:files",
     "//dcfs/testonly:cost_counter",
     "//dcfs/testonly:invariant_checker",
@@ -2368,6 +2404,7 @@ cc_library(
     srcs = ["migrate.cc"],
     hdrs = ["migrate.h"],
     deps = [
+      ":dead_holders",
       ":device_id",
       ":ret_check",
       ":schema",
@@ -2434,6 +2471,7 @@ cc_library(
       "@absl//absl/status",
       "@absl//absl/status:status_macros",
       "@absl//absl/status:statusor",
+      "@absl//absl/time",
       "@libfuse//:libfuse",
     ],
 )
@@ -2587,6 +2625,7 @@ cc_library(
       ":file_handle",
       ":metadata_cache",
       ":migrate",
+      ":dead_holders",
       ":proc_status",
       ":ret_check",
       ":status",

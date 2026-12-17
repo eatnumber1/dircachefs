@@ -49,6 +49,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 #include "absl/strings/str_join.h"
@@ -535,6 +536,12 @@ absl::Status ForgetStale(Context &ctx, InodeId id) {
   return status;
 }
 
+// Whether a dead mount's writable open of `id` is adopted (see
+// Context::adopted).
+bool Adopted(const Context &ctx, InodeId id) {
+  return ctx.adopted != nullptr && ctx.adopted->contains(id);
+}
+
 // Whether `id` has a writable dcfs open outstanding (see
 // Context::open_for_write).
 bool OpenForWrite(const Context &ctx, InodeId id) {
@@ -682,6 +689,10 @@ struct ChildRecord {
 // Records the xattrs a probe read, or forgets what `id` has where it could
 // not read them whole, so that no stale set stays complete.
 absl::Status RecordXattrs(Context &ctx, InodeId id, const ChildRecord &record) {
+  // A dead mount's writable open of `id` that this run adopted removes
+  // security.capability on the backing filesystem alone (Context::adopted;
+  // formal/dcfs_borndirty.tla, ChildCap): nothing read now stays true.
+  if (Adopted(ctx, id)) return MarkXattrsUnknown(ctx, id);
   if (record.xattrs.has_value()) {
     return ReplaceXattrs(ctx, id, *record.xattrs);
   }
@@ -1801,6 +1812,10 @@ absl::Status RecordPhase3Xattr(Context &ctx, const Mutation &mutation,
     }
     return absl::OkStatus();
   }
+  // A dead mount's adopted writable open may remove it again on the
+  // backing alone (Context::adopted; formal/dcfs_atime.tla, Phase3Cap):
+  // phase 1 forgot the name, and it stays forgotten.
+  if (Adopted(ctx, id)) return absl::OkStatus();
   if (value.has_value()) return CachedSetXattr(ctx, id, name, *value);
   return CachedRemoveXattr(ctx, id, name);
 }
@@ -3154,8 +3169,81 @@ absl::StatusOr<ProcDir> ProcDir::Open() {
                  mine->st_dev, mine->st_ino);
 }
 
+absl::StatusOr<size_t> ReadInotifyEvents(const FileDescriptor &fd, void *buf,
+                                         size_t size) {
+  return BackingRead(fd, buf, size);
+}
+
 absl::StatusOr<std::string> ProcDir::ReadFile(std::string_view name) const {
   return ReadFileBeneath(*fd_, name);
+}
+
+namespace {
+
+// The entries of directory `name` beneath `dir` that are decimal numbers:
+// /proc's processes, a process's descriptors.
+absl::StatusOr<std::vector<int64_t>> NumericEntries(const FileDescriptor &dir,
+                                                    std::string_view name) {
+  ASSIGN_OR_RETURN(FileDescriptor listed,
+                   BackingOpenat(dir, name, O_RDONLY | O_DIRECTORY));
+  // uint64_t elements keep the buffer 8-byte aligned, which the kernel's
+  // linux_dirent64 records rely on.
+  absl::FixedArray<uint64_t> buf(kDirentBufferBytes / sizeof(uint64_t));
+  std::vector<int64_t> numbers;
+  while (true) {
+    ASSIGN_OR_RETURN(
+        ssize_t nbytes,
+        BackingGetdents64(listed, buf.data(), buf.size() * sizeof(uint64_t)));
+    if (nbytes == 0) return numbers;
+    const auto *base = reinterpret_cast<const std::byte *>(buf.data());
+    for (ssize_t offset = 0; offset < nbytes;) {
+      const auto *entry =
+          reinterpret_cast<const syscalls::linux_dirent64 *>(base + offset);
+      std::string_view name(entry->d_name);
+      int64_t number = 0;
+      if (absl::SimpleAtoi(name, &number)) numbers.push_back(number);
+      offset += entry->d_reclen;
+    }
+  }
+}
+
+std::string FdEntry(pid_t pid, std::string_view dir, int fd) {
+  return absl::StrCat(pid, "/", dir, "/", fd);
+}
+
+}  // namespace
+
+absl::StatusOr<std::vector<pid_t>> ProcDir::Pids() const {
+  ASSIGN_OR_RETURN(std::vector<int64_t> numbers, NumericEntries(*fd_, "."));
+  return std::vector<pid_t>(numbers.begin(), numbers.end());
+}
+
+absl::StatusOr<std::vector<int>> ProcDir::Fds(pid_t pid) const {
+  ASSIGN_OR_RETURN(std::vector<int64_t> numbers,
+                   NumericEntries(*fd_, absl::StrCat(pid, "/fd")));
+  return std::vector<int>(numbers.begin(), numbers.end());
+}
+
+absl::StatusOr<std::string> ProcDir::FdInfoText(pid_t pid, int fd) const {
+  return ReadFile(FdEntry(pid, "fdinfo", fd));
+}
+
+absl::StatusOr<std::pair<int, std::string>> ProcDir::Handle(pid_t pid,
+                                                            int fd) const {
+  // The handle's size is at most MAX_HANDLE_SZ (name_to_handle_at(2)).
+  constexpr size_t kMaxHandleBytes = 128;
+  absl::FixedArray<uint64_t> buffer(
+      (sizeof(file_handle) + kMaxHandleBytes + sizeof(uint64_t) - 1) /
+      sizeof(uint64_t));
+  auto *handle = reinterpret_cast<file_handle *>(buffer.data());
+  handle->handle_bytes = kMaxHandleBytes;
+  int mount_id = 0;
+  RETURN_IF_ERROR(BackingNameToHandleAt(*fd_, FdEntry(pid, "fd", fd), *handle,
+                                        mount_id, AT_SYMLINK_FOLLOW));
+  return std::pair<int, std::string>(
+      handle->handle_type,
+      std::string(reinterpret_cast<const char *>(handle->f_handle),
+                  handle->handle_bytes));
 }
 
 absl::StatusOr<ProcCredentials> ProcDir::ReadCredentials(pid_t tid) const {

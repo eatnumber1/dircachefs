@@ -30,6 +30,8 @@ InitPresent == SUBSET Names
 
 Arrive(p) ==
     /\ ps[p].pc = "idle" /\ mode = "up" /\ running = None
+    \* (F1555: the start's scan comes before the first request: Adopt.)
+    /\ fm.dead = 0 \/ fm.scanned
     /\ \/ /\ "lookup" \in Requests /\ LockFree(KernelDirLock)
           /\ \E n \in Names :
                /\ ArriveAllowed("lookup", n, None)
@@ -156,6 +158,10 @@ Arrive(p) ==
        \/ /\ "fset" \in Requests /\ dbCur.fRow /\ bCur.fn
           /\ muts < MaxMutations /\ muts' = muts + 1
           /\ FSetFrom(p, NewReq("fset", None, None, None, None, None, FALSE))
+       \/ /\ "fsetcap" \in Requests /\ dbCur.fRow /\ bCur.fn
+          /\ muts < MaxMutations /\ muts' = muts + 1
+          /\ FSetCapFrom(p, NewReq("fsetcap", None, None, None, None, None,
+                                   FALSE))
        \/ /\ "fgetcap" \in Requests /\ dbCur.fRow /\ bCur.fn
           /\ FCapFrom(p, NewReq("fgetcap", None, None, None, None, None,
                                 FALSE))
@@ -283,14 +289,19 @@ ResetMemory ==
 \* loss leaves nothing of it unsynced, and a new run does not know its
 \* age ("aged" then fsyncs F at its first point).
 FBehind(d, b) == d.fDirty = "no" /\ d.fValid /\ d.fAttr # b.f
+\* F1555: this run's writable opens of F that are not a dead mount's it
+\* adopted (those are in `dead` already).
+OwnWriters == IF fm.adopted THEN fm.writers - fm.dead ELSE fm.writers
 PowerLoss ==
     /\ \E s \in dbOpts, t \in BCrash :
          /\ dbCur' = s /\ dbOpts' = {s}
          /\ bCur' = t /\ bSeq' = <<t>>
          /\ fm' = [NoF EXCEPT !.lost = fm.lost \/ FBehind(s, t)]
+\* (F1555: the dead mount keeps its writable opens, the daemon's own and
+\* those it adopted, OwnWriters: the kernel's files outlive the daemon.)
 DaemonCrash ==
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts>>
-    /\ fm' = [NoF EXCEPT !.lost = fm.lost]
+    /\ fm' = [NoF EXCEPT !.lost = fm.lost, !.dead = fm.dead + OwnWriters]
 \* This crash drops every lock the daemon held in one step; the kernel lets
 \* go of them one at a time, in an order nothing promises. instance.tla
 \* (step 12.30) has those steps, and shows that the start after the umount
@@ -307,10 +318,8 @@ Crash ==
 \* succeeds once the umount helper has returned).
 Restart ==
     /\ mode = "down" /\ mode' = "recover"
-    \* (The dead mount's writes end here: DeadWrite.)
-    /\ fm' = [fm EXCEPT !.dead = FALSE]
     /\ UNCHANGED <<bCur, bSeq, dbCur, dbOpts, seq, inflight, eseq, durableD, ge,
-                   running, ps, servedWrong, stamp, muts, crashes>>
+                   fm, running, ps, servedWrong, stamp, muts, crashes>>
 
 \* RecoverDirty, one transaction at normal durability: for a dirty
 \* D, forget every dentry of it and mark its listing incomplete (epoch
@@ -466,7 +475,9 @@ ProbesDoneClearing ==
 \* during the open may have recorded it, and the kernel may still write F
 \* through the dead mount, which removes it on the backing alone
 \* (DeadWrite). F's attributes are unknown already (WritableOpenUnknown).
-\* The row stays dirty for StopClear to clear after StopSync's syncfs.
+\* The row stays dirty for StopClear to clear after StopSync's syncfs, and
+\* every writable open is the dead mount's from then on (`dead`), for the
+\* next start to adopt.
 DestroyCapCode(c) == CapPhase1Code(c)
 DestroyCap(c) == DestroyCapCode(c)
 DestroyWriting ==
@@ -474,9 +485,10 @@ DestroyWriting ==
               FSetSync)
     /\ fm' = [fm EXCEPT !.opens = 0, !.held = 0, !.writers = 0,
                         !.seq = @ + 1, !.durable = @ \/ FSetSync,
-                        !.dead = TRUE]
+                        !.dead = fm.dead + OwnWriters, !.adopted = FALSE]
 BeginShutdown ==
     /\ mode = "up" /\ \A p \in Procs : ps[p].pc = "idle"
+    /\ fm.dead = 0 \/ fm.scanned
     /\ fm.held = fm.writers
     /\ IF fm.writers > 0
        THEN DestroyWriting
@@ -485,26 +497,52 @@ BeginShutdown ==
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, stamp, muts, crashes>>
 
-\* F1555: a write through a writable open of F that the stop left on its
-\* dead mount, between the stop and the next start: passthrough writes
-\* need no daemon (fs/fuse/passthrough.c:fuse_passthrough_write_iter
-\* checks no connection), and the kernel's file_remove_privs of the FUSE
-\* file gets ENOTCONN, so the backing filesystem removes F's
-\* security.capability itself (fs/backing-file.c:backing_file_write_iter;
+\* F1555: a write through a writable open of F that a dead mount holds
+\* (`dead`), at any moment: passthrough writes need no daemon
+\* (fs/fuse/passthrough.c:fuse_passthrough_write_iter checks no
+\* connection), and the kernel's file_remove_privs of the FUSE file gets
+\* ENOTCONN, so the backing filesystem removes F's security.capability
+\* itself (fs/backing-file.c:backing_file_write_iter;
 \* kernel_facts_dead_mount_test, DeadMountFactsTest). dcfs sees nothing of
-\* it.
-\* Out of band to the dirty set: the stop cleared F's row, so a power loss
-\* before the backing writes it back may lose it while a fill of the next
-\* run has recorded it (limitations/dead_write_power_loss). Off unless a
-\* configuration puts it in (DeadWrites <- DeadWrite: MC_cap_dead.cfg).
-DeadWrites == FALSE
+\* it; until the start adopts the open (Adopt), F's row holds nothing such
+\* a write could make wrong (DeadRowUnknown), and once it has, the write is
+\* one of a writable open's, as FPWrite's, but for the capability.
 DeadWrite ==
-    /\ mode = "down" /\ fm.dead /\ muts < MaxMutations
+    /\ fm.dead > 0 /\ running = None /\ muts < MaxMutations
     /\ BWrite([bCur EXCEPT !.f = stamp, !.fs = stamp, !.fw = stamp,
                            !.fc = FALSE])
     /\ stamp' = stamp + 1 /\ muts' = muts + 1
-    /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge, fm,
+    /\ fm' = Written(fm)
+    /\ UNCHANGED <<dbCur, dbOpts, mode, seq, inflight, eseq, durableD, ge,
                    running, ps, servedWrong, crashes>>
+
+\* F1555: the start's scan for the writable opens a dead mount of an
+\* earlier run holds (ProcDir::FindDeadHolders, before dcfs
+\* serves), and their adoption (DirCacheFS::Adopt): each is a writable
+\* open of F from then on, with FOpenW's phase 1 (F's attributes and its
+\* capability unknown, its row a mutation's), counted in `writers`; its
+\* last close, which a watch of the backing file sees, is its release
+\* (FReleaseFrom). AdoptCode is the code; AdoptNothing is F1555's first
+\* version, and a start without fusectl, which skips the scan
+\* (limitations/dead_writers_no_fusectl, AdoptStep <- AdoptNothing).
+AdoptCode ==
+    LET sync == FSetSync IN
+    /\ Commit([dbCur EXCEPT !.fValid = FALSE, !.fAttr = 0,
+                            !.fDirty = "mut", !.fWritten = TRUE,
+                            !.fCap = "unknown"],
+              sync)
+    /\ fm' = [fm EXCEPT !.opens = @ + fm.dead, !.held = @ + fm.dead,
+                        !.writers = @ + fm.dead, !.durable = @ \/ sync,
+                        !.seq = @ + 1, !.lost = FALSE, !.scanned = TRUE,
+                        !.adopted = TRUE]
+AdoptNothing ==
+    UnchangedDB /\ fm' = [fm EXCEPT !.scanned = TRUE]
+AdoptStep == AdoptCode
+Adopt ==
+    /\ mode = "up" /\ running = None /\ fm.dead > 0 /\ ~fm.scanned
+    /\ AdoptStep
+    /\ UNCHANGED <<bCur, bSeq, mode, seq, inflight, eseq, durableD, ge,
+                   running, ps, servedWrong, stamp, muts, crashes>>
 
 \* FinishRun: a sync point (syncfs, then ClearDirty) ...
 StopSync ==
@@ -628,7 +666,7 @@ Next ==
     \/ CrashServing \/ CrashRecovering \/ CrashStopping
     \/ Restart \/ Recover \/ StartRun \/ ProbesDone
     \/ BeginShutdown \/ StopSync \/ StopClear \/ StopCkpt \/ StopFlag
-    \/ DeadWrites
+    \/ DeadWrite \/ Adopt
 
 \* Startup and shutdown steps are never postponed forever.
 Fairness ==

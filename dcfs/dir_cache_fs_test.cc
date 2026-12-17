@@ -125,6 +125,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
+#include "dcfs/dead_holders.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_ops.h"
 #include "dcfs/kernel_cache.h"
@@ -144,6 +145,7 @@
 #include "dcfs/testonly/capabilities.h"
 #include "dcfs/testonly/cost_counter.h"
 #include "dcfs/testonly/fake_bookkeeping.h"
+#include "dcfs/testonly/fake_proc.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/invariant_checker.h"
 #include "dcfs/testonly/observers.h"
@@ -1974,6 +1976,8 @@ class DirCacheFSTest : public ::testing::Test {
       .max_held_fds = 64,
       .mount_options = BuildMountOptions({}).value().options,
       .proc_dir = ProcDir::Open().value()};
+  // The /proc a test's DirCacheFS::Adopt scans: it outlives fs_.
+  FakeProc dead_proc_;
   std::unique_ptr<DirCacheFS> fs_;
   // The bookkeeping the checker checks (null before Start).
   const Bookkeeping *Book() const {
@@ -10318,6 +10322,86 @@ TEST_F(DirCacheFSTest, DestroyWithAFileStillOpenForWriting) {
   fuse_session_destroy(se_);  // Would abort on a violation.
   se_ = nullptr;
   EXPECT_EQ(fs_->bookkeeping().WrittenEntries(), 0u);
+}
+
+// F1555 review D2: with no DESTROY (a signal before the INIT was answered),
+// a writable open still outstanding is a writer left: main.cc keeps the
+// held mounts for the next start.
+TEST_F(DirCacheFSTest, AWritableOpenWithoutADestroyIsAWriterLeft) {
+  WriteFile(Path("f"));
+  Start();
+  EXPECT_FALSE(fs_->WritersLeft());
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  ASSERT_EQ(Open(static_cast<InodeId>(entry.nodeid), O_WRONLY).first.error, 0);
+  EXPECT_TRUE(fs_->WritersLeft());
+}
+
+// A writable open of an adopted file whose phase 1 the cache database
+// refuses: undoing it leaves the dead mount's writes going (DirCacheFS::Open
+// as Release does), so a writer is left and the attributes stay unknown.
+TEST_F(DirCacheFSTest, AFailedWritableOpenKeepsTheAdoptedWritesGoing) {
+  // chosen: a dead mount, and a process of it holding descriptor 3.
+  constexpr uint64_t kDeadMount = 30;
+  constexpr pid_t kHolder = 10;
+  constexpr int kFd = 3;
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
+  dead_proc_.procs[kHolder][kFd] =
+      FakeOpen(O_WRONLY, kDeadMount, static_cast<uint64_t>(f), row.fuse_gen);
+  ASSERT_THAT(fs_->Adopt({HeldMount{.mount_id = kDeadMount}}, dead_proc_),
+              IsOk());
+  ASSERT_TRUE(fs_->bookkeeping().IsAdopted(f));
+  // BeginWriting is the only writer of an unknown xattr row here.
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_unknown BEFORE INSERT ON "
+                       "xattrs WHEN NEW.state = 'unknown' "
+                       "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
+              IsOk());
+  EXPECT_NE(Open(f, O_WRONLY).first.error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER no_unknown"), IsOk());
+  EXPECT_TRUE(fs_->WritersLeft());
+  EXPECT_EQ(Getattr(f).first.error, 0);
+  ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, f));
+  EXPECT_FALSE(after.valid);
+}
+
+// A writable CREATE of an adopted file's existing name (CreateAt does not
+// force O_EXCL) whose phase 1 the cache database refuses: its undo, as a
+// failed OPEN's, leaves the dead mount's writes going. The kernel sends
+// CREATE only for a name it found absent under the parent's lock, so this
+// needs a link made on the backing filesystem behind dcfs; the handler is
+// called directly here.
+TEST_F(DirCacheFSTest, AFailedWritableCreateKeepsTheAdoptedWritesGoing) {
+  // chosen: a dead mount, and a process of it holding descriptor 3.
+  constexpr uint64_t kDeadMount = 30;
+  constexpr pid_t kHolder = 10;
+  constexpr int kFd = 3;
+  WriteFile(Path("f"));
+  Start();
+  auto [lookup, entry] = Lookup(kRootInode, "f");
+  ASSERT_EQ(lookup.error, 0);
+  InodeId f = static_cast<InodeId>(entry.nodeid);
+  ASSERT_OK_AND_ASSIGN(CachedAttr row, GetAttr(ctx_, f));
+  dead_proc_.procs[kHolder][kFd] =
+      FakeOpen(O_WRONLY, kDeadMount, static_cast<uint64_t>(f), row.fuse_gen);
+  ASSERT_THAT(fs_->Adopt({HeldMount{.mount_id = kDeadMount}}, dead_proc_),
+              IsOk());
+  ASSERT_TRUE(fs_->bookkeeping().IsAdopted(f));
+  // BeginWriting is the only writer of an unknown xattr row here.
+  ASSERT_THAT(db_.Exec("CREATE TEMP TRIGGER no_unknown BEFORE INSERT ON "
+                       "xattrs WHEN NEW.state = 'unknown' "
+                       "BEGIN SELECT RAISE(ABORT, 'cache full'); END"),
+              IsOk());
+  EXPECT_NE(Create(kRootInode, "f", O_WRONLY).reply.error, 0);
+  ASSERT_THAT(db_.Exec("DROP TRIGGER no_unknown"), IsOk());
+  EXPECT_TRUE(fs_->WritersLeft());
+  EXPECT_EQ(Getattr(f).first.error, 0);
+  ASSERT_OK_AND_ASSIGN(CachedAttr after, GetAttr(ctx_, f));
+  EXPECT_FALSE(after.valid);
 }
 
 // DESTROY with a file open for writing whose phase 1 there cannot be

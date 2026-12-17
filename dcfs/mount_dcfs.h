@@ -77,8 +77,9 @@ absl::StatusOr<UmountArgs> ParseUmountArgs(std::span<const std::string> args);
 
 // What mountinfo says of the topmost mount at a path.
 struct MountEntry {
-  std::string device;  // "major:minor", the third field
-  std::string fstype;  // the type after the "-": fuse.dcfs, ext4, ...
+  std::string mount_id;  // the first field
+  std::string device;    // "major:minor", the third field
+  std::string fstype;    // the type after the "-": fuse.dcfs, ext4, ...
 };
 
 // The topmost mount at `mountpoint` in the text of /proc/self/mountinfo

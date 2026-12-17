@@ -482,6 +482,18 @@ inline constexpr std::string_view kSqlGetSyncOwed =
 inline constexpr std::string_view kSqlSetSyncOwed =
     "UPDATE cache_state SET sync_owed = ? WHERE id = 1";
 
+inline constexpr std::string_view kSqlListHeldMounts =
+    "SELECT mount_id, connection FROM held_mounts ORDER BY mount_id";
+
+inline constexpr std::string_view kSqlAddHeldMount =
+    "INSERT OR IGNORE INTO held_mounts (mount_id, connection) VALUES (?, ?)";
+
+inline constexpr std::string_view kSqlRemoveHeldMount =
+    "DELETE FROM held_mounts WHERE mount_id = ?";
+
+inline constexpr std::string_view kSqlClearHeldMounts =
+    "DELETE FROM held_mounts";
+
 // Whether a cache of v2 or later holds a dirty row (migrate.cc's fresh
 // start); the table is there from v2.
 inline constexpr std::string_view kSqlMigrateAnyDirty =
@@ -595,6 +607,10 @@ inline constexpr std::array kAllSqlStatements = {
     kSqlSetLastPlaceholderId,
     kSqlGetSyncOwed,
     kSqlSetSyncOwed,
+    kSqlListHeldMounts,
+    kSqlAddHeldMount,
+    kSqlRemoveHeldMount,
+    kSqlClearHeldMounts,
     kSqlMigrateAnyDirty,
     kSqlFsckInspectDirty,
 };

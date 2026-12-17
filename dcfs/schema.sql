@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
--- dcfs schema v8 (see kSchemaVersion in dcfs/migrate.h for the history;
+-- dcfs schema v10 (see kSchemaVersion in dcfs/migrate.h for the history;
 -- Migrate() starts a cache of an older version fresh).
 --
 -- Executed as a script against a fresh database by Migrate() (see
@@ -306,4 +306,23 @@ CREATE TABLE xattrs (
 CREATE TABLE dirty (
   inode INTEGER PRIMARY KEY,
   atime_only INTEGER NOT NULL DEFAULT 0 CHECK (atime_only IN (0, 1))
+) STRICT;
+
+-- The dcfs mounts of this cache's runs that may still hold writable opens
+-- (F1555; dcfs/dead_holders.h): a passthrough write needs no daemon, so a
+-- process that held a file open for writing when a run stopped or crashed
+-- goes on writing it through that run's dead mount. A run adds its own
+-- mount once mounted (its mount id, mountinfo's first field, which fdinfo
+-- prints as mnt_id), and its clean stop with no writable open left empties
+-- the table; the next start looks in /proc for the writable opens of the
+-- mounts listed, and adopts them (DirCacheFS::Adopt), only if there are any.
+-- connection is the FUSE connection's number (the minor of the mount's
+-- device, the name of its directory under /sys/fs/fuse/connections), which
+-- exists exactly as long as the connection's superblock
+-- (fs/fuse/inode.c:fuse_ctl_add_conn at setup, fuse_conn_destroy's
+-- fuse_ctl_remove_conn at its kill): an open file on the dead mount pins it,
+-- so the start drops a held mount whose directory is gone without a scan.
+CREATE TABLE held_mounts (
+  mount_id INTEGER PRIMARY KEY,
+  connection INTEGER NOT NULL
 ) STRICT;

@@ -635,6 +635,13 @@ absl::StatusOr<int> inotify_add_watch(const FileDescriptor &fd,
   return wd;
 }
 
+absl::Status inotify_rm_watch(const FileDescriptor &fd, int wd) {
+  if (::inotify_rm_watch(FdAccess::Get(fd), wd) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("inotify_rm_watch(", wd, ")"));
+  }
+  return absl::OkStatus();
+}
+
 absl::StatusOr<int> call_with_fd(const FileDescriptor &fd,
                                  absl::FunctionRef<int(int)> call,
                                  std::string_view what) {

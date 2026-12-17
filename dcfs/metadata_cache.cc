@@ -1654,12 +1654,23 @@ absl::StatusOr<bool> FillAttr(Context &ctx, FillSnapshot snapshot, InodeId id,
   return filled;
 }
 
+namespace {
+
+// CanFill, and `id` has no adopted writable open of a dead mount
+// (Context::adopted; formal/dcfs_atime.tla, CapFillable).
+bool CanFillXattrs(const Context &ctx, FillSnapshot snapshot, InodeId id) {
+  if (ctx.adopted != nullptr && ctx.adopted->contains(id)) return false;
+  return CanFill(ctx, snapshot, id);
+}
+
+}  // namespace
+
 absl::StatusOr<bool> FillXattrs(
     Context &ctx, FillSnapshot snapshot, InodeId id,
     std::span<const std::pair<std::string, std::string>> xattrs) {
   bool filled = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    if (!CanFill(ctx, snapshot, id)) return absl::OkStatus();
+    if (!CanFillXattrs(ctx, snapshot, id)) return absl::OkStatus();
     RETURN_IF_ERROR(ReplaceXattrs(ctx, id, xattrs));
     filled = true;
     return absl::OkStatus();
@@ -1672,7 +1683,7 @@ absl::StatusOr<bool> FillXattr(Context &ctx, FillSnapshot snapshot, InodeId id,
                                std::optional<std::string_view> value) {
   bool filled = false;
   RETURN_IF_ERROR(ctx.db.Transaction([&]() -> absl::Status {
-    if (!CanFill(ctx, snapshot, id)) return absl::OkStatus();
+    if (!CanFillXattrs(ctx, snapshot, id)) return absl::OkStatus();
     if (value.has_value()) {
       RETURN_IF_ERROR(CachedSetXattr(ctx, id, name, *value));
     } else {

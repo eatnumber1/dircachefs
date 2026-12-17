@@ -875,6 +875,13 @@ KNOWN_BUGS = {
     # security.capability record, which a write through the dead mount
     # then leaves stale (MC_cap.cfg; dcfs_steps.tla, DeadWrite).
     "destroy_writing_keeps_cap": "Invariant CacheNeverWrong is violated",
+    # A getxattr recording F's capability while a dead mount's writable
+    # open is adopted (dcfs_steps.tla, Adopt; MC_cap_dead.cfg).
+    "adopted_cap_recorded": "Invariant CacheNeverWrong is violated",
+    # Review D1 of F1555: the populate's record of F's capability and a
+    # setxattr's phase 3, while a dead mount's open is adopted.
+    "adopted_populate_cap_recorded": "Invariant CacheNeverWrong is violated",
+    "adopted_phase3_cap_recorded": "Invariant CacheNeverWrong is violated",
     # Step 12.8, not historical: a sync point after FSYNC with the file's
     # fsync as its only barrier, under the ext4 regime.
     "sync_by_file_fsync": "Invariant CrashSafe is violated",
@@ -1221,16 +1228,30 @@ ATIME_LIMITATIONS = {
     for limitation, violation in ATIME_LIMITATIONS.items()
 ]
 
-# What F1555's clean stop with a file open for writing does not deliver
-# (limitations/dead_write_limits.tla).
+# F1555: a power loss after a write through a dead mount, which the next
+# run reads after adopting the dead mount's writable open: recovery forgets
+# what it recorded (formerly a limitation).
 tlc_test(
-    name = "limitation_dead_write_power_loss_test",
+    name = "dead_write_power_loss_test",
     resources = "small",
     size = "small",
     timeout = "short",
-    config = "limitations/dead_write_power_loss.cfg",
-    expect_violation = "Invariant CrashSafe is violated",
-    spec = "limitations/dead_write_limits.tla",
+    config = "MC_dead_write_power_loss.cfg",
+    spec = "MC.tla",
+    srcs = DCFS_MODULES,
+)
+
+# What F1555's adoption does not deliver (limitations/dead_writer_limits.tla):
+# without fusectl the start adopts no dead mount's writer (row F1561), as
+# F1555's first version adopted none.
+tlc_test(
+    name = "limitation_dead_writers_no_fusectl_test",
+    resources = "small",
+    size = "small",
+    timeout = "short",
+    config = "limitations/dead_writers_no_fusectl.cfg",
+    expect_violation = "Invariant CacheNeverWrong is violated",
+    spec = "limitations/dead_writer_limits.tla",
     srcs = MODEL,
 )
 

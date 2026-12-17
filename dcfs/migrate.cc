@@ -16,6 +16,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_replace.h"
+#include "dcfs/dead_holders.h"
 #include "dcfs/device_id.h"
 #include "dcfs/ret_check.h"
 #include "dcfs/schema.h"
@@ -266,6 +267,36 @@ absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed) {
   RETURN_IF_ERROR(stmt->ExecuteOnce());
   RET_CHECK_EQ(db.Changes(), 1) << "the cache_state row is missing";
   return absl::OkStatus();
+}
+
+absl::StatusOr<std::vector<HeldMount>> ListHeldMounts(sqlite3::Connection &db) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlListHeldMounts));
+  std::vector<HeldMount> mounts;
+  RETURN_IF_ERROR(stmt->ForEachRow([&](sqlite3::Statement &row) {
+    mounts.push_back(
+        HeldMount{.mount_id = static_cast<uint64_t>(row.Column<int64_t>(0)),
+                  .connection = static_cast<uint32_t>(row.Column<int64_t>(1))});
+    return absl::OkStatus();
+  }));
+  return mounts;
+}
+
+absl::Status AddHeldMount(sqlite3::Connection &db, const HeldMount &mount) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlAddHeldMount));
+  RETURN_IF_ERROR(stmt->Bind(1, static_cast<int64_t>(mount.mount_id)));
+  RETURN_IF_ERROR(stmt->Bind(2, static_cast<int64_t>(mount.connection)));
+  return stmt->ExecuteOnce();
+}
+
+absl::Status RemoveHeldMount(sqlite3::Connection &db, const HeldMount &mount) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlRemoveHeldMount));
+  RETURN_IF_ERROR(stmt->Bind(1, static_cast<int64_t>(mount.mount_id)));
+  return stmt->ExecuteOnce();
+}
+
+absl::Status ClearHeldMounts(sqlite3::Connection &db) {
+  ASSIGN_OR_RETURN(sqlite3::Statement * stmt, db.Prepared(kSqlClearHeldMounts));
+  return stmt->ExecuteOnce();
 }
 
 }  // namespace dcfs

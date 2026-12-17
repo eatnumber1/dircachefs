@@ -16,6 +16,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/time/time.h"
 #include "dcfs/backing_door.h"
 #include "dcfs/fd.h"
 #include "dcfs/interrupts.h"
@@ -64,6 +65,10 @@ absl::Status SessionLoop::Run() {
     // other is served, even if the session has exited meanwhile.
     RETURN_IF_ERROR(BackingDoor());
     if (fuse_session_exited(se_) != 0) return absl::OkStatus();
+    if (queued_.empty()) {
+      ASSIGN_OR_RETURN(bool request_ready, WaitForRequest());
+      if (!request_ready) continue;
+    }
     ASSIGN_OR_RETURN(bool device_open, ServeNext(fbuf));
     if (!device_open) return absl::OkStatus();
   }
@@ -92,6 +97,20 @@ absl::StatusOr<bool> SessionLoop::ServeNext(struct fuse_buf &fbuf) {
   }
   if (on_init_) std::exchange(on_init_, nullptr)();
   return true;
+}
+
+absl::StatusOr<bool> SessionLoop::WaitForRequest() {
+  if (extra_fd_ == nullptr || !extra_fd_->valid()) return true;
+  // The session owns its descriptor.
+  BorrowedFd session_fd(fuse_session_fd(se_));
+  syscalls::PollEntry fds[] = {{.fd = session_fd.get(), .events = POLLIN},
+                               {.fd = *extra_fd_, .events = POLLIN}};
+  absl::StatusOr<int> ready = syscalls::poll(fds, absl::InfiniteDuration());
+  // A signal (SIGTERM: the session has exited): Run looks again.
+  if (!ready.ok() && StatusToErrno(ready.status()) == EINTR) return false;
+  RETURN_IF_ERROR(ready.status()) << "polling /dev/fuse";
+  if (fds[1].revents != 0) on_readable_();
+  return fds[0].revents != 0;
 }
 
 void SessionLoop::Begin(fuse_req *req) { serving_.push_back(req); }

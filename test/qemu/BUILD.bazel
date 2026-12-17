@@ -6846,7 +6846,10 @@ qemu_cc_test(
     srcs = ["guest/destroy_open_file_test.cc"],
     dcfs = True,
     disks = [("vdb", "ext4", "64M")],
+    # testutil: waitcount waits on the daemon's counters file.
+    data = ["//tools:testutil"],
     deps = [
+        ":daemon_costs",
         ":guest",
         "//dcfs:backing_syscalls",
         "//dcfs:status",
@@ -6855,7 +6858,9 @@ qemu_cc_test(
         "//dcfs/testonly:assert_ok_and_assign",
         "//dcfs/testonly:files",
         "//dcfs/testonly:process",
+        "@absl//absl/cleanup",
         "@absl//absl/status",
+        "@absl//absl/status:status_macros",
         "@absl//absl/status:status_matchers",
         "@absl//absl/status:statusor",
         "@absl//absl/strings",

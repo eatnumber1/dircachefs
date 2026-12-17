@@ -7,10 +7,12 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/time/time.h"
+#include "dcfs/dead_holders.h"
 #include "dcfs/device_id.h"
 #include "dcfs/sqlite.h"
 
@@ -24,8 +26,9 @@ namespace dcfs {
 // stubs; v5 their nodeids' high-water mark; v6 dirty.atime_only; v7 an
 // unknown birth time stored NULL; v8 `subvolumes` (nodeids derived, but a
 // placeholder's: cache_state.last_placeholder_id) in place of `stubs`, and
-// cache_state.sync_owed; v9 cache_state.subvolume_rows_dropped.
-inline constexpr int kSchemaVersion = 9;
+// cache_state.sync_owed; v9 cache_state.subvolume_rows_dropped; v10
+// `held_mounts`.
+inline constexpr int kSchemaVersion = 10;
 
 // Identifies the root of the cache: the backing filesystem being cached,
 // and the backing (ino, generation) of its root directory. Only consulted
@@ -95,6 +98,14 @@ absl::Status SetBootId(sqlite3::Connection &db, std::string_view boot_id);
 // end cleanly; Startup clears it).
 absl::StatusOr<bool> GetSyncOwed(sqlite3::Connection &db);
 absl::Status SetSyncOwed(sqlite3::Connection &db, bool owed);
+
+// The held_mounts table (schema.sql; F1555): the dcfs mounts of earlier
+// runs that may still hold writable opens; one more, this run's; one fewer
+// (its connection is gone); none left (a clean stop with no writable open).
+absl::StatusOr<std::vector<HeldMount>> ListHeldMounts(sqlite3::Connection &db);
+absl::Status AddHeldMount(sqlite3::Connection &db, const HeldMount &mount);
+absl::Status RemoveHeldMount(sqlite3::Connection &db, const HeldMount &mount);
+absl::Status ClearHeldMounts(sqlite3::Connection &db);
 
 }  // namespace dcfs
 

@@ -486,7 +486,8 @@ std::optional<MountEntry> TopmostMountEntry(std::string_view mountinfo,
                                             std::string_view mountpoint) {
   std::optional<MountinfoLine> line = TopmostMountAt(mountinfo, mountpoint);
   if (!line.has_value()) return std::nullopt;
-  return MountEntry{.device = std::string(line->fields[2]),
+  return MountEntry{.mount_id = std::string(line->fields[0]),
+                    .device = std::string(line->fields[2]),
                     .fstype = std::string(line->fields[line->dash + 1])};
 }
 

@@ -5,6 +5,7 @@
 #include <linux/capability.h>
 #include <linux/fs.h>  // FS_IOC_*, RENAME_*
 #include <linux/magic.h>
+#include <sys/inotify.h>
 #include <sys/resource.h>
 #include <sys/stat.h>
 #include <sys/statvfs.h>
@@ -26,6 +27,7 @@
 #include "absl/base/log_severity.h"
 #include "absl/cleanup/cleanup.h"
 #include "absl/container/flat_hash_map.h"
+#include "absl/container/flat_hash_set.h"
 #include "absl/functional/function_ref.h"
 #include "absl/log/check.h"
 #include "absl/log/log.h"
@@ -42,6 +44,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/context.h"
 #include "dcfs/credentials.h"
+#include "dcfs/dead_holders.h"
 #include "dcfs/escape.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_request.h"
@@ -204,6 +207,7 @@ DirCacheFS::DirCacheFS(Context &ctx, const Options &opts)
       written_(MaxHeldFds(opts).first) {
   ctx_.open_for_write = &open_for_write_;
   ctx_.open_files = &open_files_held_;
+  ctx_.adopted = &adopted_;
   size_t max_held_fds = written_.max_held();
   std::string source = MaxHeldFds(opts).second;
   if (max_held_fds == 0) {
@@ -225,6 +229,7 @@ DirCacheFS::DirCacheFS(Context &ctx, const Options &opts)
 DirCacheFS::~DirCacheFS() {
   if (ctx_.open_for_write == &open_for_write_) ctx_.open_for_write = nullptr;
   if (ctx_.open_files == &open_files_held_) ctx_.open_files = nullptr;
+  if (ctx_.adopted == &adopted_) ctx_.adopted = nullptr;
 }
 
 absl::Status DirCacheFS::Init(struct fuse_conn_info &conn) {
@@ -368,8 +373,10 @@ absl::Status DirCacheFS::Destroy() {
   // sync point after this clear their rows, so that the shutdown is clean.
   // A read the kernel still makes afterwards is not seen, as a write
   // through a mapping after unmount is not (README "Limitations").
+  writers_left_ = !adopted_.empty();
   for (const auto &[id, backing_file] : backing_files_) {
     if (backing_file.writable_refs > 0) {
+      writers_left_ = true;
       // Still open for writing, through the dead mount too: a phase 1 makes
       // its capability unknown again, then its writes end, so the sync
       // point clears its row (design.md, "Access times";
@@ -400,6 +407,24 @@ absl::Status DirCacheFS::Destroy() {
     ReconcileWritten(std::span<const InodeId>(written).subspan(
         i, std::min(kBatch, written.size() - i)));
   }
+  // F1555: adopted opens are a dead mount's, still: as this run's own
+  // writers above, and they keep the held mounts for the next start. After
+  // the reconciliation, which then keeps an adopted file's attributes
+  // unknown (it is still in open_for_write_: WriteAttrs).
+  for (int64_t id : adopted_) {
+    auto own = backing_files_.find(id);
+    if (own != backing_files_.end() && own->second.writable_refs > 0) continue;
+    if (absl::Status begun = DestroyPhase1(id); !begun.ok()) {
+      LOG(ERROR) << "Destroy: could not forget the security.capability "
+                 << "of inode " << id << ", whose writable open a dead "
+                 << "mount holds, so the shutdown will not be clean: " << begun;
+      continue;
+    }
+    EndWriting(id);
+  }
+  adopted_.clear();
+  adopted_watch_.clear();
+  watched_.clear();
   removed_.clear();
   lookups_.clear();
   pins_.clear();
@@ -418,6 +443,182 @@ absl::Status DirCacheFS::DestroyPhase1(InodeId id) {
   // nothing to forget.
   if (!begun.ok() && absl::IsNotFound(begun.status())) return absl::OkStatus();
   return begun.status();
+}
+
+absl::Status DirCacheFS::Adopt(std::vector<HeldMount> mounts,
+                               const ProcReader &proc) {
+  held_mounts_ = std::move(mounts);
+  held_proc_ = &proc;
+  if (held_mounts_.empty()) return absl::OkStatus();
+  LOG(INFO) << "looking for the writable opens of " << held_mounts_.size()
+            << " dead dcfs mount(s) of earlier runs";
+  ASSIGN_OR_RETURN(std::vector<DeadHolder> holders,
+                   FindDeadHolders(proc, held_mounts_));
+  absl::flat_hash_set<InodeId> found;
+  for (const DeadHolder &holder : holders) {
+    InodeId id = static_cast<InodeId>(holder.node.nodeid);
+    if (found.contains(id)) continue;
+    // A row of another object under the same nodeid (a cache rebuilt
+    // since) is not the one the open is on: its generation says.
+    absl::StatusOr<CachedAttr> row = GetAttr(ctx_, id);
+    if (!row.ok() || row->fuse_gen != holder.node.generation) {
+      LOG(INFO) << "a dead dcfs mount's writable open of nodeid " << id
+                << " (process " << holder.pid << ", descriptor " << holder.fd
+                << ") has no row here; nothing cached to keep unknown";
+      continue;
+    }
+    found.insert(id);
+  }
+  if (found.empty()) {
+    LOG(INFO) << "no writable open of a dead dcfs mount of an earlier run "
+                 "is left";
+    return absl::OkStatus();
+  }
+  ASSIGN_OR_RETURN(adopted_closes_, syscalls::inotify_init1(IN_NONBLOCK));
+  for (InodeId id : found) {
+    // BeginWriting's phase 1, but no written_ entry: the kernel holds no
+    // nodeid of this run for it, so no FORGET will come.
+    open_for_write_.insert(id);
+    adopted_.insert(id);
+    RETURN_IF_ERROR(
+        BeginAttrChange(ctx_, id,
+                        SideEffectXattrs{.changed = kXattrsRemovedByWrite})
+            .status())
+        << "adopting the writable open of inode " << id
+        << " that a dead dcfs mount holds";
+    int wd = -1;
+    absl::StatusOr<FileDescriptor> node =
+        OpenNode(ctx_, id, O_PATH | O_NOFOLLOW);
+    absl::StatusOr<int> watch =
+        node.ok() ? syscalls::inotify_add_watch(
+                        adopted_closes_, ProcFdPath(*node), IN_CLOSE_WRITE)
+                  : absl::StatusOr<int>(node.status());
+    if (watch.ok()) {
+      wd = *watch;
+      watched_[wd] = id;
+    } else {
+      LOG(WARNING) << "cannot watch for the end of inode " << id
+                   << "'s writable open on a dead dcfs mount (its "
+                      "attributes stay unknown until this run stops): "
+                   << watch.status();
+    }
+    adopted_watch_[id] = wd;
+  }
+  LOG(INFO) << "adopted the writable opens of " << found.size()
+            << " inode(s) that a dead dcfs mount of an earlier run holds";
+  // An open closed between the scan and its watch queued no event.
+  EndUnheld(nullptr);
+  return absl::OkStatus();
+}
+
+namespace {
+
+// The inotify events of `bytes` (inotify(7)'s records, one after another).
+std::vector<const inotify_event *> InotifyEvents(std::span<const char> bytes) {
+  std::vector<const inotify_event *> events;
+  for (size_t at = 0; at < bytes.size();) {
+    const auto *event = reinterpret_cast<const inotify_event *>(&bytes[at]);
+    events.push_back(event);
+    at += sizeof(inotify_event) + event->len;
+  }
+  return events;
+}
+
+}  // namespace
+
+bool DirCacheFS::TakeAdoptedCloses(absl::flat_hash_set<InodeId> &closed) {
+  bool all = false;
+  // inotify(7) needs room for one event only; a page holds many.
+  constexpr size_t kEventBytes = 4096;
+  alignas(inotify_event) char buf[kEventBytes];
+  while (true) {
+    absl::StatusOr<size_t> n =
+        ReadInotifyEvents(adopted_closes_, buf, sizeof(buf));
+    if (!n.ok()) {
+      if (StatusToErrno(n.status()) == EAGAIN) return all;
+      LOG(WARNING) << "reading the closes of adopted opens: " << n.status();
+      return true;
+    }
+    for (const inotify_event *event :
+         InotifyEvents(std::span<const char>(buf, *n))) {
+      // An overflow lost some: look at every one.
+      if ((event->mask & IN_Q_OVERFLOW) != 0) all = true;
+      NoteAdoptedClose(*event, closed);
+    }
+  }
+}
+
+void DirCacheFS::NoteAdoptedClose(const inotify_event &event,
+                                  absl::flat_hash_set<InodeId> &closed) {
+  auto it = watched_.find(event.wd);
+  if (it == watched_.end()) return;
+  closed.insert(it->second);
+  // The watch went with its inode (deleted, or its filesystem gone).
+  if ((event.mask & IN_IGNORED) != 0) {
+    adopted_watch_[it->second] = -1;
+    watched_.erase(it);
+  }
+}
+
+void DirCacheFS::OnAdoptedCloses() {
+  absl::flat_hash_set<InodeId> closed;
+  if (TakeAdoptedCloses(closed)) {
+    EndUnheld(nullptr);
+  } else if (!closed.empty()) {
+    EndUnheld(&closed);
+  }
+}
+
+void DirCacheFS::EndUnheld(const absl::flat_hash_set<InodeId> *ids) {
+  absl::StatusOr<std::vector<DeadHolder>> holders =
+      FindDeadHolders(*held_proc_, held_mounts_);
+  if (!holders.ok()) {
+    LOG(WARNING) << "looking for the writable opens dead dcfs mounts still "
+                    "hold (the adopted ones stay as they are): "
+                 << holders.status();
+    return;
+  }
+  absl::flat_hash_set<InodeId> held;
+  for (const DeadHolder &holder : *holders) {
+    held.insert(static_cast<InodeId>(holder.node.nodeid));
+  }
+  std::vector<InodeId> ended;
+  for (int64_t id : adopted_) {
+    if (held.contains(id) || (ids != nullptr && !ids->contains(id))) continue;
+    ended.push_back(id);
+  }
+  for (InodeId id : ended) EndAdopted(id);
+}
+
+void DirCacheFS::EndAdopted(InodeId id) {
+  if (auto it = adopted_watch_.find(id); it != adopted_watch_.end()) {
+    if (it->second >= 0) {
+      watched_.erase(it->second);
+      if (absl::Status removed =
+              syscalls::inotify_rm_watch(adopted_closes_, it->second);
+          !removed.ok()) {
+        LOG(WARNING) << "removing the watch of inode " << id << ": " << removed;
+      }
+    }
+    adopted_watch_.erase(it);
+  }
+  adopted_.erase(id);
+  LOG(INFO) << "the last writable open of inode " << id
+            << " that a dead dcfs mount held is closed";
+  // This run's own writable open keeps the writes going: its last release
+  // ends them.
+  auto own = backing_files_.find(id);
+  if (own != backing_files_.end() && own->second.writable_refs > 0) return;
+  EndWriting(id);
+  // As a last writable release records them (from its descriptor here,
+  // by handle): current now that nothing writes.
+  if (absl::Status refreshed = RefreshAttrs(ctx_, id);
+      !refreshed.ok() && !absl::IsNotFound(refreshed)) {
+    LOG(WARNING) << "could not record the attributes of inode " << id
+                 << " after its adopted writable open ended, leaving them "
+                    "unknown: "
+                 << refreshed;
+  }
 }
 
 absl::StatusOr<CachedAttr> DirCacheFS::RequireAttr(InodeId id) {
@@ -1019,6 +1220,11 @@ absl::Status DirCacheFS::BeginWriting(InodeId id) {
 void DirCacheFS::EndWriting(InodeId id) {
   EndWrites(ctx_, id);
   open_for_write_.erase(id);
+}
+
+void DirCacheFS::EndFailedWriter(InodeId id, BackingFile &file) {
+  if (!adopted_.contains(id)) EndWriting(id);
+  file.DropWriterState();
 }
 
 void DirCacheFS::NoteXattrRemoved(InodeId id, std::string_view name) {
@@ -2508,8 +2714,7 @@ absl::Status DirCacheFS::OpenInode(FuseRequest &req, InodeId id,
       // Undo the registration above (the open is failing, so no Release
       // will ever come for it).
       if (--backing_it->second.writable_refs == 0) {
-        EndWriting(id);
-        backing_it->second.DropWriterState();
+        EndFailedWriter(id, backing_it->second);
       }
       if (--backing_it->second.refs == 0) {
         if (backing_id > 0) req.PassthroughClose(backing_id).IgnoreError();
@@ -2760,6 +2965,13 @@ absl::Status DirCacheFS::Release(FuseRequest &req, fuse_ino_t ino,
       << "Release: writable_refs underflow for inode " << id;
   --backing_file.refs;
   if (writable && --backing_file.writable_refs == 0) {
+    // No writer of this run is left to write through it (review L-a); a
+    // readers' shared fd stays.
+    backing_file.DropWriterState();
+  }
+  // An adopted open of a dead mount (Adopt) keeps the writes going: its end
+  // (EndAdopted) ends them.
+  if (writable && backing_file.writable_refs == 0 && !adopted_.contains(id)) {
     // Phase 3 of the passthrough writes (see BeginWriting): the last
     // writable open of this inode is gone, so the kernel can no longer
     // write to it behind our back and the attributes can be recorded as
@@ -2782,9 +2994,6 @@ absl::Status DirCacheFS::Release(FuseRequest &req, fuse_ino_t ino,
       ResolveSideEffectXattrs(id, kXattrsRemovedByWrite, backing_file.fd,
                               "Release");
     }
-    // No writer is left to write through it (review L-a); a readers'
-    // shared fd stays.
-    backing_file.DropWriterState();
   }
   // Step 23.8: a read-only open's reads went through passthrough; read back
   // the access time they gave (a held fill), whether other opens remain or
@@ -3659,12 +3868,18 @@ absl::Status DirCacheFS::Create(FuseRequest &req, fuse_ino_t parent_ino,
   backing_file.refs = 1;
   if (writable) backing_file.writable_refs = 1;
   int backing_id = backing_file.backing_id;
-  backing_files_.emplace(child.id, std::move(backing_file));
+  auto registered =
+      backing_files_.emplace(child.id, std::move(backing_file)).first;
   open_files_held_.insert(child.id);
   // The create is failing after this point, so no Release will ever come
-  // for this open.
+  // for this open. The name may be an adopted file's (CreateAt does not
+  // force O_EXCL), though the kernel sends CREATE only for a name it found
+  // absent with the parent's i_rwsem held from the LOOKUP on
+  // (fs/namei.c:open_last_lookups and lookup_open, fs/fuse/dir.c:
+  // fuse_atomic_open; Linux v6.18): a link made on the backing filesystem
+  // behind dcfs meanwhile.
   auto undo = [&] {
-    if (writable) EndWriting(child.id);
+    if (writable) EndFailedWriter(child.id, registered->second);
     if (backing_id > 0) req.PassthroughClose(backing_id).IgnoreError();
     backing_files_.erase(child.id);
     open_files_held_.erase(child.id);
