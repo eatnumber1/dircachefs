@@ -238,6 +238,7 @@ def uml_test_target(
         cmdline = "",
         target_compatible_with = [],
         time_travel = False,
+        boots = 1,
         sanitizers = False):
     """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
 
@@ -265,7 +266,11 @@ def uml_test_target(
         cmdline: extra kernel command-line words, a shell-driven test's.
         target_compatible_with: more constraints of the target.
         time_travel: run the guest with the UML kernel's `time-travel`
-            (uml_runner --time-travel).
+            (uml_runner --time-travel), or with "ext" its `time-travel=ext:`
+            and its one disk served by uml_time_travel_host over vhost-user
+            (refusals.bzl, uml_time_travel_args).
+        boots: how many times the runner boots the guest; the TT-LOG lines of
+            the boots must be the same bytes (more than one needs "ext").
         sanitizers: the target also runs in the ASan and UBSan builds: the
             guest's kernel command line says which sanitizer its daemon has.
     """
@@ -303,7 +308,9 @@ def uml_test_target(
             "//test/qemu:uml_guest",
             "//test/qemu:test_needs.txt",
             "//test/qemu:uml_provides.txt",
-        ] + ([rootfs] if rootfs else []) + ([scripts] if scripts else []),
+        ] + ([rootfs] if rootfs else []) + ([scripts] if scripts else []) + (
+            ["//test/qemu:uml_time_travel_host"] if time_travel == "ext" else []
+        ),
         args = [
             "--mke2fs",
             "$(rootpath //test/env:mke2fs)",
@@ -325,7 +332,11 @@ def uml_test_target(
             "$(rootpath //test/qemu:test_needs.txt)",
             "--provides",
             "$(rootpath //test/qemu:uml_provides.txt)",
-        ] + uml_time_travel_args(time_travel) + e2e_args + rootfs_args +
+        ] + uml_time_travel_args(
+            time_travel,
+            boots,
+            "$(rootpath //test/qemu:uml_time_travel_host)",
+        ) + e2e_args + rootfs_args +
         append_args + scripts_args +
         mem_args_for(
             mem,

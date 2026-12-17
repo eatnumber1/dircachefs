@@ -27,6 +27,7 @@ load(
     "scripts_cpio_refusal",
     "shard_refusal",
     "time_travel_refusal",
+    "uml_boots_refusal",
     "uml_sanitizers_refusal",
     "uml_qemu_test_refusal",
     "uml_refusal",
@@ -542,6 +543,49 @@ def _qemu_test_targets_impl(ctx):
     )
     asserts.equals(env, ["--time-travel"], uml_time_travel_args(True))
     asserts.equals(env, [], uml_time_travel_args(False))
+
+    # time_travel = "ext": the runner gets the host program, and --boots only
+    # for more than one.
+    asserts.equals(
+        env,
+        ["--time-travel=ext", "--time-travel-host", "$(rootpath //h)"],
+        uml_time_travel_args("ext", 1, "$(rootpath //h)"),
+    )
+    asserts.equals(
+        env,
+        ["--time-travel=ext", "--time-travel-host", "H", "--boots", "2"],
+        uml_time_travel_args("ext", 2, "H"),
+    )
+    return unittest.end(env)
+
+def _time_travel_ext_impl(ctx):
+    env = unittest.begin(ctx)
+    asserts.equals(env, None, time_travel_refusal("c", True, "ext"))
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): time_travel = \"ext\" needs uml = True (the QEMU " +
+        "guest has no time travel)",
+        time_travel_refusal("c", False, "ext"),
+    )
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): time_travel = \"inf\" is not False, True or " +
+        "\"ext\"",
+        time_travel_refusal("c", True, "inf"),
+    )
+    asserts.equals(env, None, uml_boots_refusal("c", "ext", 2))
+    asserts.equals(env, None, uml_boots_refusal("c", True, 1))
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): uml_boots = 2 needs time_travel = \"ext\" (only " +
+        "its boots can be compared)",
+        uml_boots_refusal("c", True, 2),
+    )
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): uml_boots = 0 is not a count",
+        uml_boots_refusal("c", "ext", 0),
+    )
     return unittest.end(env)
 
 def _uml_sanitizers_impl(ctx):
@@ -716,6 +760,7 @@ _cpus_test = unittest.make(_cpus_impl)
 _needs_test = unittest.make(_needs_impl)
 _uml_test = unittest.make(_uml_impl)
 _time_travel_test = unittest.make(_time_travel_impl)
+_time_travel_ext_test = unittest.make(_time_travel_ext_impl)
 _shard_test = unittest.make(_shard_impl)
 _host_sh_env_test = unittest.make(_host_sh_env_impl)
 _kernel_test = unittest.make(_kernel_impl)
@@ -757,6 +802,7 @@ _TESTS = {
     "host_sh_env": _host_sh_env_test,
     "kernel": _kernel_test,
     "time_travel": _time_travel_test,
+    "time_travel_ext": _time_travel_ext_test,
     "qemu_test_targets": _qemu_test_targets_test,
     "uml_sanitizers": _uml_sanitizers_test,
     "uml_qemu_test": _uml_qemu_test_test,

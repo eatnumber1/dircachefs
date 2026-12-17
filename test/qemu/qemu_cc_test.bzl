@@ -54,6 +54,7 @@ load(
     "qemu_cc_test_refusal",
     "shard_refusal",
     "time_travel_refusal",
+    "uml_boots_refusal",
     "uml_refusal",
     "virtio_devices",
 )
@@ -114,6 +115,7 @@ def qemu_cc_test(
         rootfs = None,
         uml = False,
         time_travel = False,
+        uml_boots = 1,
         expected_skips = {},
         expected_skips_asan = {},
         shard_count = None,
@@ -216,7 +218,12 @@ def qemu_cc_test(
             (uml_runner --time-travel, which refuses a test with a real_time
             row). The test binary gets the argument `--time-travel` so that
             it fails, and does not skip, when the guest lacks the word.
-            Needs `uml = True` (time_travel_refusal).
+            Needs `uml = True` (time_travel_refusal). "ext" instead of True
+            runs the guest with `time-travel=ext:` and its one disk (vda)
+            served in virtual time by uml_time_travel_host.
+        uml_boots: how many times the UML guest is booted (more than one
+            needs time_travel = "ext"): the `TT-LOG` lines it prints must be
+            the same bytes in every boot (uml_boots_refusal).
         expected_skips: the checks that may skip, each with its reason (a
             string that must not be empty): a guest check's name, or a gtest
             test's `Suite.Test` as gtest prints it. run-qemu.sh
@@ -252,6 +259,9 @@ def qemu_cc_test(
     if refusal:
         fail(refusal)
     refusal = time_travel_refusal(name, uml, time_travel)
+    if refusal:
+        fail(refusal)
+    refusal = uml_boots_refusal(name, time_travel, uml_boots)
     if refusal:
         fail(refusal)
     if time_travel:
@@ -508,4 +518,5 @@ def qemu_cc_test(
             disks,
             tags,
             time_travel = time_travel,
+            boots = uml_boots,
         )

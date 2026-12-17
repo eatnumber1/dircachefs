@@ -5,9 +5,10 @@
 // DISK-SPEC and --mke2fs, --mke2fs-conf, --mkfs-xfs, --mkfs-btrfs, --mem are
 // run-qemu.sh's (vdb is made as ubdb). --guest-init is guest/init (run as
 // /init.qemu), --guest-wrapper uml_guest (/init and /bin/reboot); --label,
-// --needs, --provides refuse a test with a row in test_needs.txt for a need
-// that uml_provides.txt lacks. --time-travel adds the kernel's `time-travel`.
-// No time limit: the guest powers itself off; Bazel's timeout guards a hang.
+// --needs, --provides refuse a test whose needs uml_provides.txt lacks.
+// --time-travel adds `time-travel`; --time-travel=ext with --time-travel-host
+// runs the disk on the host program (uml_time_travel_host.h), --boots N boots
+// N times and compares the TT-LOG lines. No time limit: Bazel's guards a hang.
 #include <fcntl.h>
 #include <linux/prctl.h>
 // include-cleaner attributes CLOCK_MONOTONIC to this header,
@@ -18,11 +19,14 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <signal.h>
 #include <sys/prctl.h>
+#include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/un.h>
 #include <sys/wait.h>
 #include <unistd.h>
 
 #include <cerrno>
+#include <cstdint>
 #include <cstdio>
 #include <cstring>
 #include <ctime>
@@ -31,17 +35,24 @@
 #include <ios>
 #include <iterator>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
 #include <utility>
 #include <vector>
 
+#include "absl/status/status.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/syscalls_process.h"
+#include "dcfs/testonly/syscalls_extra.h"
 #include "test/qemu/cpio_newc.h"
 #include "test/qemu/uml_verdict.h"
 
@@ -122,8 +133,26 @@ struct Options {
   std::string kernel, initramfs, e2e_script, rootfs, append;
   std::string scripts;
   bool time_travel = false;
+  // --time-travel=ext: the kernel's `time-travel=ext:` with the disk behind
+  // a vhost-user device served by `time_travel_host` (uml_time_travel_host).
+  bool time_travel_ext = false;
+  std::string time_travel_host;
+  // How many times the guest is booted (--boots): the TT-LOG lines of every
+  // boot must be the same bytes.
+  std::string boots = "1";
+  int boot_count = 1;
   std::vector<std::string> disk_specs;
 };
+
+// The sockets of the time-travel host, in each boot's directory (the host and
+// the kernel both run in it, so the names are relative: a Unix socket's path
+// holds under 108 bytes, and the test's directory can be longer).
+constexpr char kTimeTravelSocket[] = "tt.sock";
+constexpr char kVhostUserSocket[] = "vu.sock";
+static_assert(sizeof kTimeTravelSocket < sizeof(sockaddr_un::sun_path));
+static_assert(sizeof kVhostUserSocket < sizeof(sockaddr_un::sun_path));
+// What the guest's GET_TOD answers: 2023-11-14, a date no run depends on.
+constexpr std::uint64_t kEpochNs = 1'700'000'000'000'000'000;
 
 bool Fail(const std::string &message) {
   static_cast<void>(std::fprintf(stderr, "uml_runner: %s\n", message.c_str()));
@@ -154,6 +183,8 @@ std::string *OptionValue(Options *options, const std::string &argument) {
       {"--e2e", &options->e2e_script},
       {"--rootfs", &options->rootfs},
       {"--append", &options->append},
+      {"--time-travel-host", &options->time_travel_host},
+      {"--boots", &options->boots},
       {"--scripts", &options->scripts},
       {"--needs", &options->needs_file},
       {"--provides", &options->provides_file}};
@@ -163,6 +194,18 @@ std::string *OptionValue(Options *options, const std::string &argument) {
   return nullptr;
 }
 
+// Reads --boots into `boot_count`; refuses time-travel=ext with no host.
+bool CheckTimeTravelOptions(Options *options) {
+  if (!absl::SimpleAtoi(options->boots, &options->boot_count) ||
+      options->boot_count < 1) {
+    return Fail(absl::StrCat("--boots '", options->boots, "' is not a count"));
+  }
+  if (options->time_travel_ext && options->time_travel_host.empty()) {
+    return Fail("--time-travel=ext needs --time-travel-host");
+  }
+  return true;
+}
+
 bool ParseArguments(const std::vector<std::string> &arguments,
                     Options *options) {
   std::vector<std::string> positional;
@@ -170,6 +213,11 @@ bool ParseArguments(const std::vector<std::string> &arguments,
     const std::string &argument = arguments[index];
     if (argument == "--time-travel") {
       options->time_travel = true;
+      continue;
+    }
+    if (argument == "--time-travel=ext") {
+      options->time_travel = true;
+      options->time_travel_ext = true;
       continue;
     }
     std::string *value = OptionValue(options, argument);
@@ -202,7 +250,7 @@ bool ParseArguments(const std::vector<std::string> &arguments,
                                                   !options->rootfs.empty(),
                                                   !options->append.empty());
   if (!refusal.empty()) return Fail(refusal);
-  return true;
+  return CheckTimeTravelOptions(options);
 }
 
 // Refuses a test with a need that UML does not provide (test_needs.txt says
@@ -283,16 +331,19 @@ bool MakeImage(const Options &options, const Environment &environment,
 }
 
 // What the UML child does, in the child: standard input is /dev/null, and
-// standard output and error are the console pipe's write end. Returns only when
-// it could not exec, with the status to exit with.
+// standard output and error are the console pipe's write end; the working
+// directory is `directory` when it is not empty (the relative names of the
+// time-travel sockets are in it). Returns only when it could not exec, with
+// the status to exit with.
 int ExecUml(const std::vector<std::string> &args,
             const std::vector<std::string> &env, const int pipe_fds[2],
-            pid_t parent) {
+            pid_t parent, const std::string &directory) {
   prctl(PR_SET_PDEATHSIG, SIGKILL);
   if (getppid() != parent) return 1;
   int null = open("/dev/null", O_RDONLY);
   if (null < 0 || dup2(null, 0) < 0 || dup2(pipe_fds[1], 1) < 0 ||
-      dup2(pipe_fds[1], 2) < 0) {
+      dup2(pipe_fds[1], 2) < 0 ||
+      (!directory.empty() && !dcfs::syscalls::chdir(directory).ok())) {
     return kStreamSetupFailed;
   }
   close(pipe_fds[0]);
@@ -332,16 +383,18 @@ void StreamConsole(int console, pid_t pid, UmlVerdict *verdict) {
 
 // Runs UML in `environment` with the console on a pipe, copies it to standard
 // output as it comes and feeds it to `verdict`. A guest that restarts itself
-// (its /init ran twice) is killed. Returns UML's wait status, or -1.
+// (its /init ran twice) is killed. Returns UML's wait status, or -1. UML runs
+// in `directory` (ExecUml).
 int BootAndStream(const std::vector<std::string> &argv,
-                  const Environment &environment, UmlVerdict *verdict) {
+                  const Environment &environment, UmlVerdict *verdict,
+                  const std::string &directory) {
   int pipe_fds[2];
   if (pipe(pipe_fds) != 0) return -1;
   // UML calls setsid(), so a child outliving a killed runner would run on:
   // it asks for SIGKILL when the runner dies (as uml_smoke_test.cc does).
   pid_t parent = getpid();
   pid_t pid = fork();
-  if (pid == 0) _exit(ExecUml(argv, environment, pipe_fds, parent));
+  if (pid == 0) _exit(ExecUml(argv, environment, pipe_fds, parent, directory));
   close(pipe_fds[1]);
   if (pid < 0) return -1;
   StreamConsole(pipe_fds[0], pid, verdict);
@@ -350,11 +403,114 @@ int BootAndStream(const std::vector<std::string> &argv,
   return waitpid(pid, &status, 0) == pid ? status : -1;
 }
 
+// The time-travel host of one boot (uml_time_travel_host): its process, and
+// the runner's end of the socket that is its standard input and output. The
+// runner closes it when it is done with the guest, which the host sees as the
+// end of its input.
+struct TimeTravelHost {
+  pid_t pid = -1;
+  dcfs::FileDescriptor channel;
+};
+
+// Starts the time-travel host for `image` in `directory` and waits for its
+// line "READY": both sockets listen from then on, so the guest, started next,
+// is never refused. Nullopt, having said why, when it ended first.
+std::optional<TimeTravelHost> StartHost(const Options &options,
+                                        const Environment &environment,
+                                        const std::string &directory,
+                                        const std::string &image) {
+  // The host starts in `directory`, so its path is made absolute here.
+  std::string program = options.time_travel_host;
+  if (!program.starts_with('/')) {
+    absl::StatusOr<std::string> here = dcfs::syscalls::getcwd();
+    if (!here.ok()) {
+      Fail(absl::StrCat("getcwd: ", here.status().ToString()));
+      return std::nullopt;
+    }
+    program = absl::StrCat(*here, "/", program);
+  }
+  std::vector<std::string> argv = {
+      program, absl::StrCat("--tt=", kTimeTravelSocket),
+      absl::StrCat("--vu=", kVhostUserSocket), absl::StrCat("--image=", image),
+      // absl flags are named with underscores.
+      absl::StrCat("--latency_read_ns=", dcfs::kUmlExtDiskLatencies.read_ns),
+      absl::StrCat("--latency_write_ns=", dcfs::kUmlExtDiskLatencies.write_ns),
+      absl::StrCat("--latency_flush_ns=", dcfs::kUmlExtDiskLatencies.flush_ns),
+      absl::StrCat("--epoch=", kEpochNs)};
+  // One socket is the host's standard input and output. Both ends are
+  // close-on-exec, so that the kernel started later holds neither: the host
+  // sees the end of its input when this runner closes its end.
+  absl::StatusOr<std::pair<dcfs::FileDescriptor, dcfs::FileDescriptor>> ends =
+      dcfs::syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0);
+  if (!ends.ok()) {
+    Fail(absl::StrCat("socketpair: ", ends.status().ToString()));
+    return std::nullopt;
+  }
+  absl::StatusOr<pid_t> spawned = [&] {
+    // The host's end of the socket, closed in this process once it is spawned
+    // (the runner's end then sees the end of the host's output when it exits).
+    dcfs::FileDescriptor host_end = std::move(ends->second);
+    int number = dcfs::DescriptorNumbers(std::span(&host_end, 1)).front();
+    std::vector<dcfs::syscalls::SpawnAction> actions = {
+        dcfs::syscalls::SpawnAction::Chdir(directory),
+        dcfs::syscalls::SpawnAction::Dup2(number, 0),
+        dcfs::syscalls::SpawnAction::Dup2(number, 1)};
+    return dcfs::syscalls::posix_spawn(program, actions, argv, environment);
+  }();
+  if (!spawned.ok()) {
+    Fail(absl::StrCat("cannot start the time-travel host: ",
+                      spawned.status().ToString()));
+    return std::nullopt;
+  }
+  // The host writes READY and shuts down its writing side, so that the end of
+  // its output is the signal, and an end with no READY means it died.
+  absl::StatusOr<std::string> said = dcfs::ReadAll(ends->first);
+  if (said.ok() && *said == "READY\n") {
+    return TimeTravelHost{.pid = *spawned, .channel = std::move(ends->first)};
+  }
+  ends->first = dcfs::FileDescriptor();
+  int status = 0;
+  if (!dcfs::syscalls::waitpid(*spawned, &status, 0).ok()) status = -1;
+  Fail(absl::StrCat("the time-travel host did not become ready (wait status ",
+                    status, ")"));
+  return std::nullopt;
+}
+
+// Closes the runner's end, so that the host stops waiting for a guest that has
+// gone, and returns its wait status (-1 if it cannot be had).
+int FinishHost(TimeTravelHost *host) {
+  host->channel = dcfs::FileDescriptor();
+  int status = 0;
+  absl::StatusOr<pid_t> reaped = dcfs::syscalls::waitpid(host->pid, &status, 0);
+  return reaped.ok() && *reaped == host->pid ? status : -1;
+}
+
 // Pads `archive` with zeros to the alignment of the next archive.
 void PadToAlignment(std::string *archive) {
   archive->append(
       (kCpioAlignment - (archive->size() % kCpioAlignment)) % kCpioAlignment,
       '\0');
+}
+
+// For time-travel=ext: whether the host program can serve the test's `disks`
+// (UmlExtDiskRefusal). With none it gets an unformatted /dev/vda in `work`,
+// which no init mounts. Says why when it cannot.
+bool CheckExtDisks(const Options &options, const std::vector<UmlDisk> &disks,
+                   const std::string &work) {
+  std::string refusal = dcfs::UmlExtDiskRefusal(disks, !options.rootfs.empty());
+  if (!refusal.empty()) return Fail(refusal);
+  if (!disks.empty()) return true;
+  std::string image = absl::StrCat(work, "/vda.img");
+  absl::StatusOr<dcfs::FileDescriptor> file =
+      dcfs::syscalls::open(image, O_WRONLY | O_CREAT | O_TRUNC, kImageMode);
+  absl::Status sized =
+      file.ok() ? dcfs::BackingFtruncate(
+                      *file, static_cast<off_t>(dcfs::kUmlExtRawDiskBytes))
+                : file.status();
+  if (!sized.ok()) {
+    return Fail(absl::StrCat("cannot make ", image, ": ", sized.ToString()));
+  }
+  return true;
 }
 
 // Makes the image of each disk of the test, then the rootfs one if asked, in
@@ -376,7 +532,14 @@ std::optional<char> MakeDisks(const Options &options,
     std::string image =
         absl::StrCat(work, "/vd", std::string(1, disk.letter), ".img");
     if (!MakeImage(options, environment, disk, image)) return std::nullopt;
-    ubds->push_back(absl::StrCat("ubd", disk.letter - 'a', "=", image));
+    // A time-travel=ext guest has no ubd: its one disk is the host program's
+    // image, served over vhost-user.
+    if (!options.time_travel_ext) {
+      ubds->push_back(absl::StrCat("ubd", disk.letter - 'a', "=", image));
+    }
+  }
+  if (options.time_travel_ext && !CheckExtDisks(options, disks, work)) {
+    return std::nullopt;
   }
   // run-qemu.sh --rootfs: the image is the next disk after the test's, and
   // dcfs_rootfs= names it for guest/init. A copy: UML writes its disks.
@@ -414,8 +577,13 @@ std::vector<std::string> KernelCommand(const Options &options,
       "rdinit=/init", "con0=fd:0,fd:1",
       "con=null",     "loglevel=3",
       "panic=-1",     "dcfs_accel=uml"};
-  std::vector<std::string> kernel_words =
-      dcfs::UmlKernelWords(options.time_travel, noisy);
+  std::vector<std::string> kernel_words = dcfs::UmlKernelWords(
+      options.time_travel && !options.time_travel_ext, noisy);
+  if (options.time_travel_ext) {
+    std::vector<std::string> ext =
+        dcfs::UmlExtKernelWords(kTimeTravelSocket, kVhostUserSocket);
+    kernel_words.insert(kernel_words.end(), ext.begin(), ext.end());
+  }
   std::vector<std::string> guest_words =
       dcfs::UmlGuestWords(options.e2e_script, rootfs_letter, options.append);
   command.insert(command.end(), kernel_words.begin(), kernel_words.end());
@@ -472,6 +640,90 @@ void PrintGuestWall(const absl::StatusOr<timespec> &start,
               status);
 }
 
+// One boot of the guest in `directory` (made here): its disks and initramfs,
+// then, for time-travel=ext, the host, then the kernel. Nullopt, having said
+// why, when it could not be set up; otherwise the failure reason of the
+// boot, "" for a pass, and the guest's TT-LOG lines in `time_log`.
+std::optional<std::string> RunBoot(const Options &options,
+                                   const Environment &environment, bool noisy,
+                                   const std::string &directory,
+                                   std::vector<std::string> *time_log) {
+  absl::Status made = dcfs::syscalls::mkdir(directory, kOwnerRwxOthersRxMode);
+  if (!made.ok() && !absl::IsAlreadyExists(made)) {
+    Fail(absl::StrCat("cannot make ", directory, ": ", made.ToString()));
+    return std::nullopt;
+  }
+  std::vector<std::string> ubds;
+  std::optional<char> rootfs_letter =
+      MakeDisks(options, environment, directory, &ubds);
+  if (!rootfs_letter.has_value()) return std::nullopt;
+  std::string initrd = absl::StrCat(directory, "/initrd.cpio.gz");
+  if (!WriteInitrd(options, initrd)) return std::nullopt;
+
+  std::vector<std::string> command =
+      KernelCommand(options, initrd, noisy, *rootfs_letter, ubds);
+  std::error_code error;
+  std::filesystem::path absolute =
+      std::filesystem::canonical(command[0], error);
+  if (error) {
+    Fail("cannot find the kernel");
+    return std::nullopt;
+  }
+  command[0] = absolute.string();
+
+  std::optional<TimeTravelHost> host;
+  if (options.time_travel_ext) {
+    host = StartHost(options, environment, directory,
+                     absl::StrCat(directory, "/vda.img"));
+    if (!host.has_value()) return std::nullopt;
+  }
+  absl::StatusOr<timespec> start =
+      dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC);
+  UmlVerdict verdict(options.e2e_script.empty() ? dcfs::UmlMode::kUnit
+                                                : dcfs::UmlMode::kShell);
+  int status = BootAndStream(command, environment, &verdict,
+                             options.time_travel_ext ? directory : "");
+  PrintGuestWall(start, dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC), status);
+  *time_log = verdict.TimeLog();
+  std::optional<int> host_status;
+  if (host.has_value()) {
+    host_status = FinishHost(&*host);
+    std::printf("uml_runner: time-travel host wait status %d\n", *host_status);
+  }
+  return dcfs::UmlRunFailureReason(verdict.FailureReason(status), host_status);
+}
+
+// Boots the guest `options.boot_count` times and prints the verdict; the
+// process's exit status. One boot runs in `work`; several each in a directory
+// of their own under it, so that no boot sees another's disk or sockets. The
+// boots must agree on the guest's TT-LOG lines.
+int RunBoots(const Options &options, const Environment &environment, bool noisy,
+             const std::string &work) {
+  std::vector<std::vector<std::string>> time_logs;
+  for (int boot = 1; boot <= options.boot_count; ++boot) {
+    std::string directory =
+        options.boot_count == 1 ? work : absl::StrCat(work, "/boot", boot);
+    time_logs.emplace_back();
+    std::optional<std::string> reason =
+        RunBoot(options, environment, noisy, directory, &time_logs.back());
+    if (!reason.has_value()) return 2;
+    if (!reason->empty()) {
+      std::printf("== RESULT: FAIL (%s) ==\n", reason->c_str());
+      return 1;
+    }
+  }
+  if (options.boot_count > 1) {
+    std::string difference = dcfs::UmlBootLogsDifference(time_logs);
+    if (!difference.empty()) {
+      std::printf("== RESULT: FAIL (the boots differ: %s) ==\n",
+                  difference.c_str());
+      return 1;
+    }
+  }
+  std::printf("== RESULT: PASS ==\n");
+  return 0;
+}
+
 }  // namespace
 
 int main(int argc, char **argv, char **envp) {
@@ -506,33 +758,6 @@ int main(int argc, char **argv, char **envp) {
     return Fail(absl::StrCat("cannot make ", work, ": ", ErrnoText(errno))), 2;
   }
 
-  std::vector<std::string> ubds;
-  std::optional<char> rootfs_letter =
-      MakeDisks(options, environment, work, &ubds);
-  if (!rootfs_letter.has_value()) return 2;
-  std::string initrd = absl::StrCat(work, "/initrd.cpio.gz");
-  if (!WriteInitrd(options, initrd)) return 2;
-
   Set(&environment, "TMPDIR", work);
-  std::vector<std::string> command = KernelCommand(
-      options, initrd, dcfs::UmlNoisyRequested(get), *rootfs_letter, ubds);
-  std::error_code error;
-  std::filesystem::path absolute =
-      std::filesystem::canonical(command[0], error);
-  if (error) return Fail("cannot find the kernel"), 2;
-  command[0] = absolute.string();
-
-  absl::StatusOr<timespec> start =
-      dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC);
-  UmlVerdict verdict(options.e2e_script.empty() ? dcfs::UmlMode::kUnit
-                                                : dcfs::UmlMode::kShell);
-  int status = BootAndStream(command, environment, &verdict);
-  PrintGuestWall(start, dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC), status);
-  std::string reason = verdict.FailureReason(status);
-  if (reason.empty()) {
-    std::printf("== RESULT: PASS ==\n");
-    return 0;
-  }
-  std::printf("== RESULT: FAIL (%s) ==\n", reason.c_str());
-  return 1;
+  return RunBoots(options, environment, dcfs::UmlNoisyRequested(get), work);
 }

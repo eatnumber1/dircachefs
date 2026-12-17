@@ -775,8 +775,7 @@ qemu_cc_test(
     name = "time_travel_disk_clock_test",
     size = "small",
     srcs = ["guest/time_travel_disk_clock_test.cc"],
-    disks = [("vda", "ext4", "16M")],
-    time_travel = True,
+    time_travel = "ext",
     uml = True,
     deps = [
         ":time_travel_disk",
@@ -795,9 +794,9 @@ qemu_cc_test(
     name = "time_travel_determinism_test",
     size = "small",
     srcs = ["guest/time_travel_determinism_test.cc"],
-    disks = [("vda", "ext4", "16M")],
-    time_travel = True,
+    time_travel = "ext",
     uml = True,
+    uml_boots = 2,
     deps = [
         ":time_travel_disk",
         "//dcfs/testonly:assert_ok_and_assign",
@@ -7493,15 +7492,18 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":cpio_newc",
+        "//dcfs:backing_syscalls",
+        "//dcfs:subprocess",
         "//dcfs:syscalls",
         "//dcfs:syscalls_process",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status",
         "@absl//absl/status:statusor",
         ":uml_verdict_lib",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
 )
-
 # What the runner decides without UML: the verdict of a console, the needs
 # check, the knobs and the disk-spec (uml_verdict_test).
 cc_library(

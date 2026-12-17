@@ -9,6 +9,7 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
 #include <signal.h>
 
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <ios>
@@ -640,6 +641,83 @@ TEST(UmlDiskTest, SizesAreNumbersWithAnOptionalUnit) {
   EXPECT_EQ(ParseUmlSize(""), std::nullopt);
   EXPECT_EQ(ParseUmlSize("M"), std::nullopt);
   EXPECT_EQ(ParseUmlSize("1.5G"), std::nullopt);
+}
+
+// time-travel=ext: the words of the kernel's command line (row F1540). The
+// guest's disk is the one virtio device (id 2, a block device) at the
+// vhost-user socket, and the guest tests read the latencies from the line.
+TEST(UmlExtTest, TheKernelWordsNameBothSocketsAndTheDiskLatencies) {
+  EXPECT_THAT(UmlExtKernelWords("tt.sock", "vu.sock"),
+              ::testing::ElementsAre(
+                  "time-travel=ext:tt.sock", "virtio_uml.device=vu.sock:2",
+                  "dcfs_disk_read_ns=1048576", "dcfs_disk_write_ns=2097152",
+                  "dcfs_disk_flush_ns=4194304"));
+}
+
+// The guest's clock counts in steps of 256 ns (TIMER_MULTIPLIER,
+// arch/um/include/linux/time-internal.h), so a request's latency is a whole
+// number of steps: then the same request takes the same time every time.
+TEST(UmlExtTest, TheLatenciesAreWholeStepsOfTheGuestsClock) {
+  constexpr std::uint64_t kClockStepNs = 256;
+  EXPECT_EQ(kUmlExtDiskLatencies.read_ns % kClockStepNs, 0u);
+  EXPECT_EQ(kUmlExtDiskLatencies.write_ns % kClockStepNs, 0u);
+  EXPECT_EQ(kUmlExtDiskLatencies.flush_ns % kClockStepNs, 0u);
+}
+
+// What fails a boot: the guest's own reason first, else a time-travel host
+// that did not exit 0 (wait statuses as waitpid(2) gives them).
+TEST(UmlExtTest, ABootFailsWhenTheHostDoesNotExitCleanly) {
+  constexpr int kExitedOk = 0;
+  constexpr int kExitedOne = 1 << 8;
+  constexpr int kKilledBySigkill = 9;
+  EXPECT_THAT(UmlRunFailureReason("", std::nullopt), IsEmpty());
+  EXPECT_THAT(UmlRunFailureReason("", kExitedOk), IsEmpty());
+  EXPECT_THAT(UmlRunFailureReason("", kExitedOne),
+              HasSubstr("time-travel host failed (wait status 256)"));
+  EXPECT_THAT(UmlRunFailureReason("", kKilledBySigkill),
+              HasSubstr("time-travel host failed"));
+  EXPECT_THAT(UmlRunFailureReason("", -1), HasSubstr("time-travel host"));
+  EXPECT_EQ(UmlRunFailureReason("kernel failure", kExitedOne),
+            "kernel failure");
+}
+
+// The one virtio device is /dev/vda: a test that names another disk, two
+// disks, or a rootfs image cannot have it.
+TEST(UmlExtTest, OnlyOneDiskNamedVdaIsServed) {
+  constexpr std::uint64_t kBytes = std::uint64_t{1} << 20;
+  UmlDisk first = {.letter = 'a', .fstype = "ext4", .bytes = kBytes};
+  UmlDisk second = {.letter = 'b', .fstype = "ext4", .bytes = kBytes};
+  EXPECT_THAT(UmlExtDiskRefusal({first}, false), IsEmpty());
+  EXPECT_THAT(UmlExtDiskRefusal({}, false), IsEmpty());
+  EXPECT_THAT(UmlExtDiskRefusal({first, second}, false),
+              HasSubstr("at most one disk"));
+  EXPECT_THAT(UmlExtDiskRefusal({second}, false), HasSubstr("vda"));
+  EXPECT_THAT(UmlExtDiskRefusal({first}, true), HasSubstr("rootfs"));
+}
+
+TEST(UmlExtTest, TheVerdictKeepsTheTimeLogLinesInOrder) {
+  UmlVerdict verdict;
+  verdict.Feed("boot: kernel");
+  verdict.Feed("TT-LOG write offset=0 done_ns=5");
+  verdict.Feed("TT-LOG read offset=0 done_ns=9\r");
+  verdict.Feed("not TT-LOG");
+  EXPECT_THAT(verdict.TimeLog(),
+              ::testing::ElementsAre("TT-LOG write offset=0 done_ns=5",
+                                     "TT-LOG read offset=0 done_ns=9"));
+}
+
+// Boots are deterministic when their logs are byte for byte the same, and a
+// log that is empty proves nothing.
+TEST(UmlExtTest, BootsAgreeOnlyWhenTheirNonEmptyLogsAreIdentical) {
+  std::vector<std::string> log = {"TT-LOG a", "TT-LOG b"};
+  EXPECT_THAT(UmlBootLogsDifference({log, log, log}), IsEmpty());
+  EXPECT_THAT(UmlBootLogsDifference({log}), IsEmpty());
+  EXPECT_THAT(UmlBootLogsDifference({log, {"TT-LOG a", "TT-LOG c"}}),
+              HasSubstr("boot 2 line 2"));
+  EXPECT_THAT(UmlBootLogsDifference({log, {"TT-LOG a"}}),
+              HasSubstr("boot 2 has 1 lines"));
+  EXPECT_THAT(UmlBootLogsDifference({{}, {}}), HasSubstr("no TT-LOG"));
+  EXPECT_THAT(UmlBootLogsDifference({}), HasSubstr("no boots"));
 }
 
 }  // namespace

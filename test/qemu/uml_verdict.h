@@ -88,6 +88,48 @@ std::string TimeTravelRefusal(std::string_view label,
 // `noisy` is.
 std::vector<std::string> UmlKernelWords(bool time_travel, bool noisy);
 
+// The latency of each kind of request of a `time-travel=ext` guest's disk, in
+// guest nanoseconds: the host program's flags and the guest's command line
+// (dcfs_disk_read_ns= and its kin) say the same numbers. Different for each
+// kind, so that a test of one cannot pass on another's.
+struct UmlDiskLatencies {
+  std::uint64_t read_ns;
+  std::uint64_t write_ns;
+  std::uint64_t flush_ns;
+};
+inline constexpr UmlDiskLatencies kUmlExtDiskLatencies = {
+    .read_ns = 1'048'576, .write_ns = 2'097'152, .flush_ns = 4'194'304};
+
+// The size of the unformatted /dev/vda of a `time-travel=ext` test with no
+// disk of its own.
+inline constexpr std::uint64_t kUmlExtRawDiskBytes = std::uint64_t{16} << 20;
+
+// The words of a `time-travel=ext` guest instead of plain `time-travel`:
+// `time-travel=ext:<time-travel socket>`, the disk at the vhost-user socket
+// as the one virtio device (`virtio_uml.device=<socket>:2`, id 2 a block
+// device), and the disk's latencies for the guest's tests.
+std::vector<std::string> UmlExtKernelWords(std::string_view time_travel_socket,
+                                           std::string_view vhost_user_socket);
+
+// "" when the disks of a `time-travel=ext` test can be served: the one virtio
+// device is /dev/vda, so at most one disk, named vda, and no rootfs image. A
+// test with no disk gets an unformatted vda (kUmlExtRawDiskBytes), which no
+// guest init mounts: its requests are the test's own.
+std::string UmlExtDiskRefusal(const std::vector<UmlDisk> &disks,
+                              bool has_rootfs);
+
+// Why a boot failed: `guest_reason` (UmlVerdict::FailureReason) when it is not
+// empty, else the time-travel host's wait status when there was a host and it
+// did not exit 0, else "".
+std::string UmlRunFailureReason(std::string_view guest_reason,
+                                std::optional<int> host_wait_status);
+
+// "" when every boot's TT-LOG lines (UmlVerdict::TimeLog) are the same bytes
+// and there is something to compare, else the first difference: two boots of
+// a deterministic guest log the same clock readings.
+std::string UmlBootLogsDifference(
+    const std::vector<std::vector<std::string>> &logs);
+
 // Whether DCFS_NOISY=1 is set (`get` is getenv): the weekly noisy run. UML
 // honours the sysctl half of it; its one CPU stays one (run-qemu.sh gives a
 // noisy guest two).
@@ -116,6 +158,10 @@ class UmlVerdict {
   // Whether /init ran a second time: the guest restarted itself.
   bool Rebooted() const { return boots_ > 1; }
 
+  // The lines that began with "TT-LOG ", in order: what a guest logs of its
+  // own clock (UmlBootLogsDifference compares them across boots).
+  const std::vector<std::string> &TimeLog() const { return time_log_; }
+
   // "" for a pass, else why not. The checks and their order are run-qemu.sh's
   // after the guest ends (lines 1272-1404): out of memory, the MEM line (or a
   // failed unpack), a kernel failure, a violated invariant, then the last
@@ -126,6 +172,7 @@ class UmlVerdict {
  private:
   UmlMode mode_;
   std::string last_exit_, first_failure_, oom_, invariant_;
+  std::vector<std::string> time_log_;
   bool saw_passed_ = false;
   bool saw_failed_ = false;
   int boots_ = 0;

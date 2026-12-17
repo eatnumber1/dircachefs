@@ -294,6 +294,59 @@ std::vector<std::string> UmlKernelWords(bool time_travel, bool noisy) {
   return words;
 }
 
+std::vector<std::string> UmlExtKernelWords(std::string_view time_travel_socket,
+                                           std::string_view vhost_user_socket) {
+  // VIRTIO_ID_BLOCK (include/uapi/linux/virtio_ids.h).
+  constexpr int kVirtioBlock = 2;
+  return {
+      absl::StrCat("time-travel=ext:", time_travel_socket),
+      absl::StrCat("virtio_uml.device=", vhost_user_socket, ":", kVirtioBlock),
+      absl::StrCat("dcfs_disk_read_ns=", kUmlExtDiskLatencies.read_ns),
+      absl::StrCat("dcfs_disk_write_ns=", kUmlExtDiskLatencies.write_ns),
+      absl::StrCat("dcfs_disk_flush_ns=", kUmlExtDiskLatencies.flush_ns)};
+}
+
+std::string UmlExtDiskRefusal(const std::vector<UmlDisk> &disks,
+                              bool has_rootfs) {
+  if (disks.size() > 1) {
+    return "time-travel=ext serves at most one disk (the one virtio device)";
+  }
+  if (!disks.empty() && disks[0].letter != 'a') {
+    return "time-travel=ext's disk is /dev/vda: name it vda";
+  }
+  if (has_rootfs) return "time-travel=ext has no rootfs image (one disk only)";
+  return "";
+}
+
+std::string UmlRunFailureReason(std::string_view guest_reason,
+                                std::optional<int> host_wait_status) {
+  if (!guest_reason.empty()) return std::string(guest_reason);
+  if (!host_wait_status.has_value()) return "";
+  if (WIFEXITED(*host_wait_status) && WEXITSTATUS(*host_wait_status) == 0) {
+    return "";
+  }
+  return absl::StrCat("the time-travel host failed (wait status ",
+                      *host_wait_status, ")");
+}
+
+std::string UmlBootLogsDifference(
+    const std::vector<std::vector<std::string>> &logs) {
+  if (logs.empty()) return "no boots to compare";
+  if (logs[0].empty()) return "boot 1 printed no TT-LOG lines";
+  for (std::size_t boot = 1; boot < logs.size(); ++boot) {
+    if (logs[boot].size() != logs[0].size()) {
+      return absl::StrCat("boot ", boot + 1, " has ", logs[boot].size(),
+                          " lines, boot 1 has ", logs[0].size());
+    }
+    for (std::size_t line = 0; line < logs[0].size(); ++line) {
+      if (logs[boot][line] == logs[0][line]) continue;
+      return absl::StrCat("boot ", boot + 1, " line ", line + 1, " differs: '",
+                          logs[boot][line], "' against '", logs[0][line], "'");
+    }
+  }
+  return "";
+}
+
 bool UmlNoisyRequested(
     absl::FunctionRef<std::optional<std::string>(std::string_view)> get) {
   return get("DCFS_NOISY") == "1";
@@ -322,6 +375,7 @@ void UmlVerdict::Feed(std::string_view line) {
   if (absl::StartsWith(line, "DCFS-TEST-EXIT=")) last_exit_ = std::string(line);
   if (absl::StartsWith(line, "ALL-TESTS-PASSED")) saw_passed_ = true;
   if (absl::StartsWith(line, "TEST-FAILED")) saw_failed_ = true;
+  if (absl::StartsWith(line, "TT-LOG ")) time_log_.emplace_back(line);
   if (absl::StartsWith(line, "MEM total=")) saw_mem_ = true;
   if (absl::StrContains(line, "Initramfs unpacking failed")) {
     initramfs_failed_ = true;

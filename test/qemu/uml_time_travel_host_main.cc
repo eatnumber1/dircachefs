@@ -36,7 +36,7 @@ namespace {
 
 constexpr char kUsage[] =
     "usage: uml_time_travel_host --tt=SOCKET --vu=SOCKET --image=FILE "
-    "--latency-read-ns=N --latency-write-ns=N --latency-flush-ns=N "
+    "--latency_read_ns=N --latency_write_ns=N --latency_flush_ns=N "
     "--epoch=N\n";
 constexpr int kBadCommandLine = 2;
 // shutdown(2)'s `how` for SHUT_WR (bits/socket.h: SHUT_RD, SHUT_WR, SHUT_RDWR

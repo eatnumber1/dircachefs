@@ -317,12 +317,18 @@ def time_travel_refusal(name, uml, time_travel, macro = "qemu_cc_test"):
 
     Time travel is the UML kernel's (`time-travel` on its command line); the
     QEMU guest has none, so a time-travel test has no QEMU target.
+    `time_travel` is False, True (plain `time-travel`) or "ext"
+    (`time-travel=ext:`, the disk served by uml_time_travel_host).
     """
+    if time_travel not in (False, True, "ext"):
+        return (
+            "%s(%s): time_travel = %r is not False, True or \"ext\""
+        ) % (macro, name, time_travel)
     if time_travel and not uml:
         return (
-            "%s(%s): time_travel = True needs uml = True (the QEMU " +
+            "%s(%s): time_travel = %r needs uml = True (the QEMU " +
             "guest has no time travel)"
-        ) % (macro, name)
+        ) % (macro, name, time_travel)
     return None
 
 def qemu_test_targets(uml, time_travel):
@@ -333,8 +339,34 @@ def qemu_test_targets(uml, time_travel):
     """
     return {"qemu": not time_travel, "uml": uml}
 
-def uml_time_travel_args(time_travel):
-    """The uml_runner arguments a time-travel guest gets."""
+def uml_boots_refusal(name, time_travel, boots, macro = "qemu_cc_test"):
+    """Why macro(name, uml_boots = boots) refuses this call, or None.
+
+    A guest boots once, or `boots` times to have the logs of its boots
+    compared, which only a time-travel=ext guest's are (its clock is a
+    function of its inputs).
+    """
+    if type(boots) != "int" or boots < 1:
+        return "%s(%s): uml_boots = %r is not a count" % (macro, name, boots)
+    if boots > 1 and time_travel != "ext":
+        return (
+            "%s(%s): uml_boots = %d needs time_travel = \"ext\" (only its " +
+            "boots can be compared)"
+        ) % (macro, name, boots)
+    return None
+
+def uml_time_travel_args(time_travel, boots = 1, host = None):
+    """The uml_runner arguments a time-travel guest gets.
+
+    Args:
+        time_travel: False, True or "ext".
+        boots: how many times the guest boots (uml_boots_refusal).
+        host: the label expression of uml_time_travel_host, for "ext".
+    """
+    if time_travel == "ext":
+        return ["--time-travel=ext", "--time-travel-host", host] + (
+            ["--boots", str(boots)] if boots > 1 else []
+        )
     return ["--time-travel"] if time_travel else []
 
 def uml_sanitizers_refusal(name, uml, uml_sanitizers):
