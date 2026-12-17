@@ -657,16 +657,29 @@ covering the code not yet converted.
    false without the overload and true with it.)
 2. **The overloads** (about 800). Every `Backing*` function gets its
    `dcfs::syscalls` overload on the new types (the old ones forward to
-   nothing new; both exist), plus section 3.3's and the fcntl, ioctl and
-   passthrough forms. `function_names.query`'s file pattern gains
+   nothing new; both exist), plus the fcntl and ioctl forms; the
+   overloads call the thin functions, and a hook wraps the overload's own
+   symbol (`--wrap` cannot see a call inside the same object).
+   `function_names.query`'s file pattern gains
    `dcfs/backing_syscalls.{h,cc}`; `thin_syscall_twin.query` exempts
    `dcfs/backing_syscalls.{h,cc}` whatever the namespace (today it exempts
    only functions of a named namespace other than `dcfs::syscalls`, so the
    overloads' own thin calls would be findings). The rule text of section
    3.2. Tests: `dcfs/backing_syscalls_test.cc` gains the positive concept
-   (each overload is viable for a `BackingFd`) and one call of each new
-   overload on a guest filesystem, error paths included, so coverage does
-   not drop.
+   (each overload is viable for a `BackingFd`), one call of each overload
+   on a real object whose result is checked (so a wrong callee or swapped
+   arguments fail), the success path of the descriptor-making overloads
+   with `FD_CLOEXEC` (4.3), and a hooks test that wraps an overload's own
+   symbol from another object.
+   **Slice 2b, the new backing calls** (about 500; moved out of slice 2 on
+   2026-12-17, which was full). Section 3.3's overloads that have no
+   `Backing*` twin today (`open_tree` of a backing descriptor,
+   `inotify_add_watch` on a `BackingFd`, the by-link xattr, `truncate` and
+   `open` forms, `fchmodat` and `utimensat` on a `BackingFd`, `readlink`)
+   and the passthrough registration, `FUSE_DEV_IOC_BACKING_OPEN` of a
+   `BackingFd`. Each is a new hook, so each gets a test that calls
+   it on a real object and one whose wrap is hit. Slices 3 and 5 need it
+   first.
 3. **The root and the handle layer** (about 800). `FileHandle`,
    `MountFds`, `GetDeviceId`, `GetSubvolumeInfo`, `HeldSourceMount`,
    `CloneSource` and the SOURCE open in `PrepareDaemon` take and make
