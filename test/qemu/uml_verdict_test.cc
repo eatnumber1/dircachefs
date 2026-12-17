@@ -24,7 +24,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::uml {
+namespace dcfs {
 namespace {
 
 using ::testing::HasSubstr;
@@ -42,8 +42,8 @@ constexpr std::string_view kMem =
 // The reason a console of `text` (lines, with the console's carriage returns
 // where `crlf`) fails, "" when it passes, UML having ended with `status`.
 std::string Reason(std::string_view text, int status = kExitedZero,
-                   bool crlf = true, Mode mode = Mode::kUnit) {
-  Verdict verdict(mode);
+                   bool crlf = true, UmlMode mode = UmlMode::kUnit) {
+  UmlVerdict verdict(mode);
   for (std::string_view line : absl::StrSplit(text, '\n', absl::SkipEmpty())) {
     verdict.Feed(crlf ? absl::StrCat(line, "\r") : std::string(line));
   }
@@ -174,7 +174,7 @@ TEST(UmlVerdictTest, TheExitLineIsMatchedAsRunQemuMatchesIt) {
 // A log with a NUL byte in it is read line by line, as run-qemu.sh's greps
 // read it (-a).
 TEST(UmlVerdictTest, ANulByteInTheConsoleIsNotBinary) {
-  Verdict verdict;
+  UmlVerdict verdict;
   verdict.Feed("UML-GUEST-INIT");
   verdict.Feed(std::string("a line before the exit line, NUL\0 in it"sv));
   verdict.Feed(kMem);
@@ -186,7 +186,7 @@ TEST(UmlVerdictTest, ANulByteInTheConsoleIsNotBinary) {
 // UML restarts itself in the same process, console and disks on a reboot or a
 // panic (panic=-1); QEMU's -no-reboot ends the run with no exit line.
 TEST(UmlVerdictTest, ASecondBootFailsEvenWhenItPasses) {
-  Verdict verdict;
+  UmlVerdict verdict;
   verdict.Feed("UML-GUEST-INIT\r");
   EXPECT_FALSE(verdict.Rebooted());
   verdict.Feed("[    1.0] Kernel panic - not syncing: x");
@@ -263,7 +263,7 @@ TEST(UmlVerdictOrderTest, AnInvariantViolationComesBeforeUmlsEnd) {
 // ALL-TESTS-PASSED or TEST-FAILED, and run-qemu.sh passes a log with the
 // first and without the second, after every check of the unit-test verdict.
 std::string ShellReason(std::string_view text, int status = kExitedZero) {
-  return Reason(text, status, /*crlf=*/true, Mode::kShell);
+  return Reason(text, status, /*crlf=*/true, UmlMode::kShell);
 }
 
 std::string ShellPassed(std::string_view extra = "") {
@@ -380,10 +380,10 @@ TEST(UmlVerdictTest, AMemLineAfterANulIsNotAMemLine) {
               ::testing::Not(IsEmpty()));
 }
 
-std::vector<Disk> Letters(std::string_view letters) {
-  std::vector<Disk> disks;
+std::vector<UmlDisk> Letters(std::string_view letters) {
+  std::vector<UmlDisk> disks;
   for (char letter : letters) {
-    disks.push_back(Disk{
+    disks.push_back(UmlDisk{
         .letter = letter, .fstype = "ext4", .bytes = 1, .mkfs_options = {}});
   }
   return disks;
@@ -391,20 +391,20 @@ std::vector<Disk> Letters(std::string_view letters) {
 
 TEST(UmlRootfsTest, NoDisksMakeTheRootfsVda) {
   std::string error;
-  EXPECT_EQ(RootfsLetter({}, &error), std::optional<char>('a'));
+  EXPECT_EQ(UmlRootfsLetter({}, &error), std::optional<char>('a'));
 }
 
 TEST(UmlRootfsTest, TheRootfsIsAfterTheHighestDisk) {
   std::string error;
-  EXPECT_EQ(RootfsLetter(Letters("ac"), &error), std::optional<char>('d'));
-  EXPECT_EQ(RootfsLetter(Letters("cb"), &error), std::optional<char>('d'));
-  EXPECT_EQ(RootfsLetter(Letters("ab"), &error), std::optional<char>('c'));
+  EXPECT_EQ(UmlRootfsLetter(Letters("ac"), &error), std::optional<char>('d'));
+  EXPECT_EQ(UmlRootfsLetter(Letters("cb"), &error), std::optional<char>('d'));
+  EXPECT_EQ(UmlRootfsLetter(Letters("ab"), &error), std::optional<char>('c'));
 }
 
 TEST(UmlRootfsTest, NoLetterPastZ) {
   std::string error;
-  EXPECT_EQ(RootfsLetter(Letters("y"), &error), std::optional<char>('z'));
-  EXPECT_EQ(RootfsLetter(Letters("z"), &error), std::nullopt);
+  EXPECT_EQ(UmlRootfsLetter(Letters("y"), &error), std::optional<char>('z'));
+  EXPECT_EQ(UmlRootfsLetter(Letters("z"), &error), std::nullopt);
   EXPECT_THAT(error, HasSubstr("no disk letter"));
 }
 
@@ -418,20 +418,22 @@ TEST(UmlShellOptionsTest, RootfsAndAppendNeedAScript) {
 // An xfs disk made without the options would be a plain xfs, which fails
 // nothing; only an xfs disk needs them.
 TEST(UmlXfsOptionsTest, AnXfsDiskNeedsTheOptions) {
-  Disk xfs = {.letter = 'b', .fstype = "xfs", .bytes = 1, .mkfs_options = {}};
-  Disk ext4 = {.letter = 'b', .fstype = "ext4", .bytes = 1, .mkfs_options = {}};
+  UmlDisk xfs = {
+      .letter = 'b', .fstype = "xfs", .bytes = 1, .mkfs_options = {}};
+  UmlDisk ext4 = {
+      .letter = 'b', .fstype = "ext4", .bytes = 1, .mkfs_options = {}};
   EXPECT_THAT(XfsOptionsRefusal(xfs, ""), HasSubstr("--mkfs-xfs-options"));
   EXPECT_THAT(XfsOptionsRefusal(xfs, "-i,exchange=1"), IsEmpty());
   EXPECT_THAT(XfsOptionsRefusal(ext4, ""), IsEmpty());
 }
 
 TEST(UmlGuestWordsTest, TheWordsAreRunQemusInOrder) {
-  EXPECT_THAT(GuestWords("x.sh", 'c', "a=1  b=2 "),
+  EXPECT_THAT(UmlGuestWords("x.sh", 'c', "a=1  b=2 "),
               ::testing::ElementsAre("dcfs_test=x.sh", "dcfs_rootfs=/dev/vdc",
                                      "a=1", "b=2"));
-  EXPECT_THAT(GuestWords("x.sh", '\0', ""),
+  EXPECT_THAT(UmlGuestWords("x.sh", '\0', ""),
               ::testing::ElementsAre("dcfs_test=x.sh"));
-  EXPECT_THAT(GuestWords("", '\0', "   "), IsEmpty());
+  EXPECT_THAT(UmlGuestWords("", '\0', "   "), IsEmpty());
 }
 
 TEST(UmlCopyTest, ACopyIsWritableAndEqual) {
@@ -443,7 +445,7 @@ TEST(UmlCopyTest, ACopyIsWritableAndEqual) {
   }
   std::filesystem::permissions(from, std::filesystem::perms::owner_read);
   std::string error;
-  ASSERT_TRUE(CopyDiskImage(from, to, &error)) << error;
+  ASSERT_TRUE(UmlCopyDiskImage(from, to, &error)) << error;
   std::ifstream in(to, std::ios::binary);
   std::string text((std::istreambuf_iterator<char>(in)), {});
   EXPECT_EQ(text, "disk");
@@ -454,8 +456,8 @@ TEST(UmlCopyTest, ACopyIsWritableAndEqual) {
 
 TEST(UmlCopyTest, AMissingSourceFailsAndSays) {
   std::string error;
-  EXPECT_FALSE(CopyDiskImage(::testing::TempDir() + "/no_such.img",
-                             ::testing::TempDir() + "/out.img", &error));
+  EXPECT_FALSE(UmlCopyDiskImage(::testing::TempDir() + "/no_such.img",
+                                ::testing::TempDir() + "/out.img", &error));
   EXPECT_THAT(error, HasSubstr("cannot copy the rootfs"));
 }
 
@@ -466,7 +468,7 @@ TEST(UmlCopyTest, AMissingDestinationDirectoryFailsAndSays) {
   }
   std::string error;
   EXPECT_FALSE(
-      CopyDiskImage(from, ::testing::TempDir() + "/no/dir/out", &error));
+      UmlCopyDiskImage(from, ::testing::TempDir() + "/no/dir/out", &error));
   EXPECT_THAT(error, HasSubstr("cannot copy the rootfs"));
 }
 
@@ -476,22 +478,22 @@ TEST(UmlCopyTest, AFailedWriteIsReportedWithItsCause) {
     std::ofstream(from, std::ios::binary) << "disk";
   }
   std::string error;
-  EXPECT_FALSE(CopyDiskImage(from, "/dev/full", &error));
+  EXPECT_FALSE(UmlCopyDiskImage(from, "/dev/full", &error));
   EXPECT_THAT(error, HasSubstr("cannot copy the rootfs"));
   EXPECT_THAT(error, HasSubstr("No space left"));
 }
 
 TEST(UmlCopyTest, ASourceThatCannotBeReadFails) {
   std::string error;
-  EXPECT_FALSE(CopyDiskImage(::testing::TempDir(),
-                             ::testing::TempDir() + "/dir_copy.img", &error));
+  EXPECT_FALSE(UmlCopyDiskImage(
+      ::testing::TempDir(), ::testing::TempDir() + "/dir_copy.img", &error));
   EXPECT_THAT(error, HasSubstr("cannot copy the rootfs"));
 }
 
 TEST(UmlOptionsTest, AMissingRequiredOptionIsNamed) {
-  EXPECT_THAT(MissingOption({{"--label", "x"}, {"--provides", "f"}}),
+  EXPECT_THAT(UmlMissingOption({{"--label", "x"}, {"--provides", "f"}}),
               IsEmpty());
-  EXPECT_THAT(MissingOption({{"--label", "x"}, {"--provides", ""}}),
+  EXPECT_THAT(UmlMissingOption({{"--label", "x"}, {"--provides", ""}}),
               HasSubstr("--provides"));
 }
 
@@ -539,8 +541,9 @@ TEST(UmlTimeTravelTest, AnotherTestsRealTimeRowIsNotThisTests) {
 TEST(UmlTimeTravelTest, TheKernelGetsPlainTimeTravelOnlyWhenAsked) {
   // Plain `time-travel`, not `=inf-cpu` or `=ext:`: the guest's CPU time is
   // real, and nothing outside the guest schedules it.
-  EXPECT_THAT(KernelWords(true, false), ::testing::ElementsAre("time-travel"));
-  EXPECT_THAT(KernelWords(false, false), IsEmpty());
+  EXPECT_THAT(UmlKernelWords(true, false),
+              ::testing::ElementsAre("time-travel"));
+  EXPECT_THAT(UmlKernelWords(false, false), IsEmpty());
 }
 
 // DCFS_NOISY=1 (the weekly noisy job) is honoured as far as UML can: the
@@ -548,8 +551,9 @@ TEST(UmlTimeTravelTest, TheKernelGetsPlainTimeTravelOnlyWhenAsked) {
 // reads, as run-qemu.sh passes it. UML 6.18 has one CPU, so the second vCPU
 // the QEMU run adds is not there.
 TEST(UmlNoisyTest, TheNoisyKnobPutsTheWordOnTheKernelCommandLine) {
-  EXPECT_THAT(KernelWords(false, true), ::testing::ElementsAre("dcfs_noisy=1"));
-  EXPECT_THAT(KernelWords(true, true),
+  EXPECT_THAT(UmlKernelWords(false, true),
+              ::testing::ElementsAre("dcfs_noisy=1"));
+  EXPECT_THAT(UmlKernelWords(true, true),
               ::testing::ElementsAre("time-travel", "dcfs_noisy=1"));
   auto get = [](std::string_view value) {
     return [value](std::string_view name) -> std::optional<std::string> {
@@ -557,10 +561,11 @@ TEST(UmlNoisyTest, TheNoisyKnobPutsTheWordOnTheKernelCommandLine) {
       return std::nullopt;
     };
   };
-  EXPECT_TRUE(NoisyRequested(get("1")));
-  EXPECT_FALSE(NoisyRequested(get("0")));
-  EXPECT_FALSE(NoisyRequested(get("")));
-  EXPECT_FALSE(NoisyRequested([](std::string_view) { return std::nullopt; }));
+  EXPECT_TRUE(UmlNoisyRequested(get("1")));
+  EXPECT_FALSE(UmlNoisyRequested(get("0")));
+  EXPECT_FALSE(UmlNoisyRequested(get("")));
+  EXPECT_FALSE(
+      UmlNoisyRequested([](std::string_view) { return std::nullopt; }));
   EXPECT_THAT(UnsupportedKnob(get("1")), IsEmpty());
 }
 
@@ -596,46 +601,46 @@ TEST(UmlKnobTest, UnsetOrOffKnobsPass) {
 }
 
 TEST(UmlDiskTest, ASpecIsParsedAsRunQemuReadsIt) {
-  Disk disk;
+  UmlDisk disk;
   std::string error;
-  ASSERT_TRUE(ParseDisk("vdb:ext4:320M", &disk, &error)) << error;
+  ASSERT_TRUE(ParseUmlDisk("vdb:ext4:320M", &disk, &error)) << error;
   EXPECT_EQ(disk.letter, 'b');
   EXPECT_EQ(disk.fstype, "ext4");
   EXPECT_EQ(disk.bytes, 320ull << 20);
   EXPECT_THAT(disk.mkfs_options, IsEmpty());
   ASSERT_TRUE(
-      ParseDisk("vdc:ext4:64M:-O casefold -E encoding=utf8", &disk, &error))
+      ParseUmlDisk("vdc:ext4:64M:-O casefold -E encoding=utf8", &disk, &error))
       << error;
   EXPECT_THAT(disk.mkfs_options,
               ::testing::ElementsAre("-O", "casefold", "-E", "encoding=utf8"));
-  ASSERT_TRUE(ParseDisk("vdd:xfs:1G", &disk, &error)) << error;
+  ASSERT_TRUE(ParseUmlDisk("vdd:xfs:1G", &disk, &error)) << error;
   EXPECT_EQ(disk.bytes, 1ull << 30);
 }
 
 TEST(UmlDiskTest, ABadSpecIsRefusedAndSaysWhy) {
-  Disk disk;
+  UmlDisk disk;
   std::string error;
-  EXPECT_FALSE(ParseDisk("sda:ext4:64M", &disk, &error));
+  EXPECT_FALSE(ParseUmlDisk("sda:ext4:64M", &disk, &error));
   EXPECT_THAT(error, HasSubstr("not a disk"));
-  EXPECT_FALSE(ParseDisk("vdb:ext4", &disk, &error));
+  EXPECT_FALSE(ParseUmlDisk("vdb:ext4", &disk, &error));
   EXPECT_THAT(error, HasSubstr("not a disk"));
-  EXPECT_FALSE(ParseDisk("vdB:ext4:64M", &disk, &error));
-  EXPECT_FALSE(ParseDisk("vdb:ext4:lots", &disk, &error));
+  EXPECT_FALSE(ParseUmlDisk("vdB:ext4:64M", &disk, &error));
+  EXPECT_FALSE(ParseUmlDisk("vdb:ext4:lots", &disk, &error));
   EXPECT_THAT(error, HasSubstr("not a size"));
-  EXPECT_FALSE(ParseDisk("vdb:ext4:0", &disk, &error));
-  EXPECT_FALSE(ParseDisk("vdb:xfs:64M:-m crc=0", &disk, &error));
+  EXPECT_FALSE(ParseUmlDisk("vdb:ext4:0", &disk, &error));
+  EXPECT_FALSE(ParseUmlDisk("vdb:xfs:64M:-m crc=0", &disk, &error));
   EXPECT_THAT(error, HasSubstr("ext4 only"));
 }
 
 TEST(UmlDiskTest, SizesAreNumbersWithAnOptionalUnit) {
-  EXPECT_EQ(ParseSize("512"), 512u);
-  EXPECT_EQ(ParseSize("4K"), 4096u);
-  EXPECT_EQ(ParseSize("2M"), 2u << 20);
-  EXPECT_EQ(ParseSize("1G"), 1u << 30);
-  EXPECT_EQ(ParseSize(""), std::nullopt);
-  EXPECT_EQ(ParseSize("M"), std::nullopt);
-  EXPECT_EQ(ParseSize("1.5G"), std::nullopt);
+  EXPECT_EQ(ParseUmlSize("512"), 512u);
+  EXPECT_EQ(ParseUmlSize("4K"), 4096u);
+  EXPECT_EQ(ParseUmlSize("2M"), 2u << 20);
+  EXPECT_EQ(ParseUmlSize("1G"), 1u << 30);
+  EXPECT_EQ(ParseUmlSize(""), std::nullopt);
+  EXPECT_EQ(ParseUmlSize("M"), std::nullopt);
+  EXPECT_EQ(ParseUmlSize("1.5G"), std::nullopt);
 }
 
 }  // namespace
-}  // namespace dcfs::uml
+}  // namespace dcfs

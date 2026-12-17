@@ -25,7 +25,7 @@
 #include "gtest/gtest.h"
 #include "tools/environment.h"
 
-namespace dcfs::need_fragment {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::StatusIs;
@@ -36,8 +36,12 @@ using ::testing::IsEmpty;
 using ::testing::Pair;
 using ::testing::UnorderedElementsAre;
 
-Setting Y(std::string name) { return {.name = std::move(name), .value = 'y'}; }
-Setting M(std::string name) { return {.name = std::move(name), .value = 'm'}; }
+NeedFragmentSetting Y(std::string name) {
+  return {.name = std::move(name), .value = 'y'};
+}
+NeedFragmentSetting M(std::string name) {
+  return {.name = std::move(name), .value = 'm'};
+}
 
 constexpr std::string_view kTable = R"(# A comment, then an empty line.
 
@@ -64,16 +68,16 @@ std::string SmallTableWithXfsOptions(std::string_view options) {
       options, " | s\n");
 }
 
-Table ParseOrDie(std::string_view text) {
-  absl::StatusOr<Table> table = ParseTable(text);
+NeedFragmentTable ParseOrDie(std::string_view text) {
+  absl::StatusOr<NeedFragmentTable> table = ParseNeedFragmentTable(text);
   EXPECT_THAT(table, ::absl_testing::IsOk());
-  return table.ok() ? *table : Table();
+  return table.ok() ? *table : NeedFragmentTable();
 }
 
 // ---- parsing ---------------------------------------------------------------
 
 TEST(ParseTableTest, SkipsCommentsAndEmptyLinesAndSplitsTheFields) {
-  Table table = ParseOrDie(kTable);
+  NeedFragmentTable table = ParseOrDie(kTable);
   EXPECT_THAT(
       table, UnorderedElementsAre(
                  Pair("baseline", ElementsAre(Y("CONFIG_A"), Y("CONFIG_B"))),
@@ -84,26 +88,27 @@ TEST(ParseTableTest, SkipsCommentsAndEmptyLinesAndSplitsTheFields) {
 }
 
 TEST(ParseTableTest, ReadsAModuleOption) {
-  Table table = ParseOrDie("baseline | CONFIG_B=y | b\nn | CONFIG_A=m | why\n");
+  NeedFragmentTable table =
+      ParseOrDie("baseline | CONFIG_B=y | b\nn | CONFIG_A=m | why\n");
   EXPECT_THAT(table, Contains(Pair("n", ElementsAre(M("CONFIG_A")))));
 }
 
 TEST(ParseTableTest, ACompleteTableParses) {
-  EXPECT_THAT(ParseTable(kSmallTable), ::absl_testing::IsOk());
+  EXPECT_THAT(ParseNeedFragmentTable(kSmallTable), ::absl_testing::IsOk());
 }
 
 TEST(ParseTableTest, ARowWithoutThreeFieldsIsAnError) {
   EXPECT_THAT(
-      ParseTable("n | CONFIG_A=y\n"),
+      ParseNeedFragmentTable("n | CONFIG_A=y\n"),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("three fields")));
   EXPECT_THAT(
-      ParseTable("n | CONFIG_A=y | a | b\n"),
+      ParseNeedFragmentTable("n | CONFIG_A=y | a | b\n"),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("three fields")));
   EXPECT_THAT(
-      ParseTable(absl::StrCat(kSmallTable, "x | CONFIG_A=y\n")),
+      ParseNeedFragmentTable(absl::StrCat(kSmallTable, "x | CONFIG_A=y\n")),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("three fields")));
   EXPECT_THAT(
-      ParseTable("baseline | CONFIG_A=y | s | extra\n"),
+      ParseNeedFragmentTable("baseline | CONFIG_A=y | s | extra\n"),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("three fields")));
 }
 
@@ -112,7 +117,7 @@ TEST(ParseTableTest, ATokenThatIsNoOptionNamesItsNeed) {
        {"CONFIG_A", "CONFIG_A=n", "CONFIG_A=yes", "CONFIG_a=y", "A=y",
         "CONFIG_=y", "CONFIG_X=y,CONFIG_Y=y"}) {
     EXPECT_THAT(
-        ParseTable(absl::StrCat("needy | ", token, " | why\n")),
+        ParseNeedFragmentTable(absl::StrCat("needy | ", token, " | why\n")),
         StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("need needy")))
         << token;
   }
@@ -120,19 +125,20 @@ TEST(ParseTableTest, ATokenThatIsNoOptionNamesItsNeed) {
 
 TEST(ParseTableTest, OptionsAreSeparatedBySingleSpaces) {
   EXPECT_THAT(
-      ParseTable(SmallTableWithXfsOptions("CONFIG_X=y  CONFIG_Y=y")),
+      ParseNeedFragmentTable(
+          SmallTableWithXfsOptions("CONFIG_X=y  CONFIG_Y=y")),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("module_xfs")));
 }
 
 TEST(ParseTableTest, ARowWithNoOptionsOrNoNeedOrNoSourceIsAnError) {
   EXPECT_THAT(
-      ParseTable(SmallTableWithXfsOptions("")),
+      ParseNeedFragmentTable(SmallTableWithXfsOptions("")),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("module_xfs")));
   EXPECT_THAT(
-      ParseTable(absl::StrCat(kSmallTable, " | CONFIG_Z=y | s\n")),
+      ParseNeedFragmentTable(absl::StrCat(kSmallTable, " | CONFIG_Z=y | s\n")),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("no need")));
   EXPECT_THAT(
-      ParseTable("baseline | CONFIG_A=y | \n"),
+      ParseNeedFragmentTable("baseline | CONFIG_A=y | \n"),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("baseline")));
 }
 
@@ -140,7 +146,7 @@ TEST(ParseTableTest, ANotAKernelOptionRowNeedsAReason) {
   for (std::string_view options :
        {"not a kernel option",
         "not a kernel option:", "not a kernel option: "}) {
-    EXPECT_THAT(ParseTable(absl::StrCat(
+    EXPECT_THAT(ParseNeedFragmentTable(absl::StrCat(
                     "baseline | CONFIG_EXT4_FS=y | s\nkvm | ", options,
                     " | h\nmodule_xfs | CONFIG_XFS_FS=y | s\n")),
                 StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("kvm")))
@@ -149,19 +155,20 @@ TEST(ParseTableTest, ANotAKernelOptionRowNeedsAReason) {
 }
 
 TEST(ParseTableTest, ANeedWithTwoRowsIsAnError) {
-  EXPECT_THAT(ParseTable("n | CONFIG_A=y | a\nn | CONFIG_B=y | b\n"),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       HasSubstr("need n has two rows")));
-  EXPECT_THAT(ParseTable(absl::StrCat(kSmallTable,
-                                      "module_xfs | CONFIG_XFS_FS=y | t\n")),
+  EXPECT_THAT(
+      ParseNeedFragmentTable("n | CONFIG_A=y | a\nn | CONFIG_B=y | b\n"),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               HasSubstr("need n has two rows")));
+  EXPECT_THAT(ParseNeedFragmentTable(absl::StrCat(
+                  kSmallTable, "module_xfs | CONFIG_XFS_FS=y | t\n")),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("module_xfs has two rows")));
 }
 
 TEST(ParseTableTest, RowsOutOfOrderAreAnError) {
-  EXPECT_THAT(ParseTable("baseline | CONFIG_EXT4_FS=y | s\n"
-                         "module_xfs | CONFIG_XFS_FS=y | s\n"
-                         "kvm | not a kernel option: host | h\n"),
+  EXPECT_THAT(ParseNeedFragmentTable("baseline | CONFIG_EXT4_FS=y | s\n"
+                                     "module_xfs | CONFIG_XFS_FS=y | s\n"
+                                     "kvm | not a kernel option: host | h\n"),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("kvm is out of order")));
 }
@@ -171,7 +178,7 @@ TEST(ParseTableTest, OptionsOutOfOrderOrRepeatedAreAnError) {
        {"CONFIG_XFS_FS=y CONFIG_BLOCK=y", "CONFIG_BLOCK=y CONFIG_BLOCK=y",
         "CONFIG_BLOCK=m CONFIG_BLOCK=y"}) {
     EXPECT_THAT(
-        ParseTable(SmallTableWithXfsOptions(options)),
+        ParseNeedFragmentTable(SmallTableWithXfsOptions(options)),
         StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("module_xfs")))
         << options;
   }
@@ -179,24 +186,27 @@ TEST(ParseTableTest, OptionsOutOfOrderOrRepeatedAreAnError) {
 
 TEST(ParseTableTest, ATableWithoutABaselineRowIsAnError) {
   EXPECT_THAT(
-      ParseTable("kvm | not a kernel option: host | h\n"
-                 "module_xfs | CONFIG_XFS_FS=y | s\n"),
+      ParseNeedFragmentTable("kvm | not a kernel option: host | h\n"
+                             "module_xfs | CONFIG_XFS_FS=y | s\n"),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("baseline")));
-  EXPECT_THAT(ParseTable(""), StatusIs(absl::StatusCode::kInvalidArgument,
-                                       HasSubstr("baseline")));
+  EXPECT_THAT(
+      ParseNeedFragmentTable(""),
+      StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("baseline")));
 }
 
 TEST(ParseTableTest, ARowRepeatingABaselineOptionIsAnError) {
   EXPECT_THAT(
-      ParseTable("baseline | CONFIG_BLOCK=y CONFIG_EXT4_FS=y | s\n"
-                 "kvm | not a kernel option: host | h\n"
-                 "module_xfs | CONFIG_BLOCK=y CONFIG_XFS_FS=y | s\n"),
+      ParseNeedFragmentTable(
+          "baseline | CONFIG_BLOCK=y CONFIG_EXT4_FS=y | s\n"
+          "kvm | not a kernel option: host | h\n"
+          "module_xfs | CONFIG_BLOCK=y CONFIG_XFS_FS=y | s\n"),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("CONFIG_BLOCK")));
   // =m of an option the baseline has as =y is the same option.
   EXPECT_THAT(
-      ParseTable("baseline | CONFIG_BLOCK=y | s\n"
-                 "kvm | not a kernel option: host | h\n"
-                 "module_xfs | CONFIG_BLOCK=m CONFIG_XFS_FS=y | s\n"),
+      ParseNeedFragmentTable(
+          "baseline | CONFIG_BLOCK=y | s\n"
+          "kvm | not a kernel option: host | h\n"
+          "module_xfs | CONFIG_BLOCK=m CONFIG_XFS_FS=y | s\n"),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("CONFIG_BLOCK")));
 }
 
@@ -207,76 +217,81 @@ TEST(ParseNeedListTest, TakesTheFirstFieldOfEachRow) {
 
 TEST(ParseRunnerTest, ReadsOneOptionPerLine) {
   EXPECT_THAT(
-      ParseRunner("# why\nCONFIG_A=y\n\n  CONFIG_B=y  \n"),
+      ParseNeedRunner("# why\nCONFIG_A=y\n\n  CONFIG_B=y  \n"),
       ::absl_testing::IsOkAndHolds(ElementsAre(Y("CONFIG_A"), Y("CONFIG_B"))));
-  EXPECT_THAT(ParseRunner("CONFIG_A=y CONFIG_B=y\n"),
+  EXPECT_THAT(ParseNeedRunner("CONFIG_A=y CONFIG_B=y\n"),
               StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
-// ---- Expected --------------------------------------------------------------
+// ---- NeedFragmentExpected
+// ----------------------------------------------------
 
 TEST(ExpectedTest, IsTheBaselineTheNeedsAndTheRunnerSortedOnceEach) {
-  Table table = ParseOrDie(kTable);
+  NeedFragmentTable table = ParseOrDie(kTable);
   ASSERT_OK_AND_ASSIGN(
-      std::vector<Setting> settings,
-      Expected(table, {"module_y", "module_x", "free"}, {Y("CONFIG_RUN")}));
+      std::vector<NeedFragmentSetting> settings,
+      NeedFragmentExpected(table, {"module_y", "module_x", "free"},
+                           {Y("CONFIG_RUN")}));
   EXPECT_THAT(settings,
               ElementsAre(Y("CONFIG_A"), Y("CONFIG_B"), Y("CONFIG_C"),
                           Y("CONFIG_D"), Y("CONFIG_INET"), Y("CONFIG_RUN")));
 }
 
 TEST(ExpectedTest, AnOptionTheKernelNoLongerHasIsLeftOut) {
-  Table table = ParseOrDie(kTable);
+  NeedFragmentTable table = ParseOrDie(kTable);
   ASSERT_OK_AND_ASSIGN(
-      std::vector<Setting> settings,
-      Expected(table, {"module_y", "module_x"}, {}, {"CONFIG_C"}));
+      std::vector<NeedFragmentSetting> settings,
+      NeedFragmentExpected(table, {"module_y", "module_x"}, {}, {"CONFIG_C"}));
   EXPECT_THAT(settings, ElementsAre(Y("CONFIG_A"), Y("CONFIG_B"), Y("CONFIG_D"),
                                     Y("CONFIG_INET")));
 }
 
 TEST(ExpectedTest, AnOptionNoSourceListsCannotBeLeftOut) {
-  Table table = ParseOrDie(kTable);
+  NeedFragmentTable table = ParseOrDie(kTable);
   EXPECT_THAT(
-      Expected(table, {"module_y"}, {}, {"CONFIG_NOPE"}),
+      NeedFragmentExpected(table, {"module_y"}, {}, {"CONFIG_NOPE"}),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("CONFIG_NOPE")));
 }
 
 TEST(ExpectedTest, ANeedNotProvidedContributesNothing) {
-  Table table = ParseOrDie(kTable);
-  ASSERT_OK_AND_ASSIGN(std::vector<Setting> settings, Expected(table, {}, {}));
+  NeedFragmentTable table = ParseOrDie(kTable);
+  ASSERT_OK_AND_ASSIGN(std::vector<NeedFragmentSetting> settings,
+                       NeedFragmentExpected(table, {}, {}));
   EXPECT_THAT(settings, ElementsAre(Y("CONFIG_A"), Y("CONFIG_B")));
 }
 
 TEST(ExpectedTest, AnUnknownNeedIsAnErrorNamingIt) {
-  Table table = ParseOrDie(kTable);
-  EXPECT_THAT(Expected(table, {"module_y", "module_nope"}, {}),
+  NeedFragmentTable table = ParseOrDie(kTable);
+  EXPECT_THAT(NeedFragmentExpected(table, {"module_y", "module_nope"}, {}),
               StatusIs(absl::StatusCode::kNotFound, HasSubstr("module_nope")));
 }
 
 TEST(ExpectedTest, BaselineIsNotANeedToProvide) {
-  Table table = ParseOrDie(kTable);
+  NeedFragmentTable table = ParseOrDie(kTable);
   EXPECT_THAT(
-      Expected(table, {"baseline"}, {}),
+      NeedFragmentExpected(table, {"baseline"}, {}),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("baseline")));
 }
 
 TEST(ExpectedTest, ATableWithoutABaselineIsAnError) {
-  Table table = {{"n", {Y("CONFIG_A")}}};
-  EXPECT_THAT(Expected(table, {"n"}, {}),
+  NeedFragmentTable table = {{"n", {Y("CONFIG_A")}}};
+  EXPECT_THAT(NeedFragmentExpected(table, {"n"}, {}),
               StatusIs(absl::StatusCode::kNotFound, HasSubstr("baseline")));
 }
 
 TEST(ExpectedTest, TwoValuesForOneOptionAreAnError) {
-  Table table = {{"baseline", {Y("CONFIG_A")}}, {"n", {M("CONFIG_A")}}};
+  NeedFragmentTable table = {{"baseline", {Y("CONFIG_A")}},
+                             {"n", {M("CONFIG_A")}}};
   EXPECT_THAT(
-      Expected(table, {"n"}, {}),
+      NeedFragmentExpected(table, {"n"}, {}),
       StatusIs(absl::StatusCode::kInvalidArgument, HasSubstr("CONFIG_A")));
 }
 
-// ---- Fragment and Check ----------------------------------------------------
+// ---- NeedFragment and CheckNeedFragment
+// ---------------------------------------
 
 TEST(FragmentTest, IsOneLinePerOptionUnderAComment) {
-  std::string text = Fragment({Y("CONFIG_A"), M("CONFIG_B")});
+  std::string text = NeedFragment({Y("CONFIG_A"), M("CONFIG_B")});
   std::vector<std::string> lines = absl::StrSplit(text, '\n');
   ASSERT_EQ(lines.size(), 5u);  // two comment lines, two options, the end
   EXPECT_EQ(lines[0].front(), '#');
@@ -287,40 +302,43 @@ TEST(FragmentTest, IsOneLinePerOptionUnderAComment) {
 }
 
 TEST(CheckTest, AnOptionSetAsItsRowSaysIsNoFinding) {
-  EXPECT_THAT(Check({Y("CONFIG_A"), M("CONFIG_B"), M("CONFIG_C")},
-                    "CONFIG_A=y\nCONFIG_B=y\nCONFIG_C=m\n"),
+  EXPECT_THAT(CheckNeedFragment({Y("CONFIG_A"), M("CONFIG_B"), M("CONFIG_C")},
+                                "CONFIG_A=y\nCONFIG_B=y\nCONFIG_C=m\n"),
               IsEmpty());
 }
 
 TEST(CheckTest, AModuleDoesNotSatisfyABuiltInOption) {
-  EXPECT_THAT(Check({Y("CONFIG_A")}, "CONFIG_A=m\n"),
+  EXPECT_THAT(CheckNeedFragment({Y("CONFIG_A")}, "CONFIG_A=m\n"),
               ElementsAre(HasSubstr("CONFIG_A: wanted =y")));
 }
 
 TEST(CheckTest, MissingAndNotSetOptionsAreFindings) {
-  EXPECT_THAT(
-      Check({Y("CONFIG_A"), Y("CONFIG_B"), M("CONFIG_C"), Y("CONFIG_D")},
-            "# CONFIG_A is not set\nCONFIG_C=n\nCONFIG_D=\"y\"\n"),
-      ElementsAre(HasSubstr("CONFIG_A"), HasSubstr("CONFIG_B"),
-                  HasSubstr("CONFIG_C"), HasSubstr("CONFIG_D")));
+  EXPECT_THAT(CheckNeedFragment(
+                  {Y("CONFIG_A"), Y("CONFIG_B"), M("CONFIG_C"), Y("CONFIG_D")},
+                  "# CONFIG_A is not set\nCONFIG_C=n\nCONFIG_D=\"y\"\n"),
+              ElementsAre(HasSubstr("CONFIG_A"), HasSubstr("CONFIG_B"),
+                          HasSubstr("CONFIG_C"), HasSubstr("CONFIG_D")));
 }
 
 TEST(CheckTest, ACommentedOutOptionIsNotSet) {
-  EXPECT_THAT(Check({Y("CONFIG_A")}, "# CONFIG_A=y\n"),
+  EXPECT_THAT(CheckNeedFragment({Y("CONFIG_A")}, "# CONFIG_A=y\n"),
               ElementsAre(HasSubstr("CONFIG_A")));
 }
 
 TEST(CheckTest, YesThenIsNotSetIsAFinding) {
   // Merged fragments: the later line wins, as merge_config.sh has it.
-  EXPECT_THAT(Check({Y("CONFIG_A")}, "CONFIG_A=y\n# CONFIG_A is not set\n"),
-              ElementsAre(HasSubstr("CONFIG_A")));
-  EXPECT_THAT(Check({Y("CONFIG_A")}, "# CONFIG_A is not set\nCONFIG_A=y\n"),
-              IsEmpty());
+  EXPECT_THAT(
+      CheckNeedFragment({Y("CONFIG_A")}, "CONFIG_A=y\n# CONFIG_A is not set\n"),
+      ElementsAre(HasSubstr("CONFIG_A")));
+  EXPECT_THAT(
+      CheckNeedFragment({Y("CONFIG_A")}, "# CONFIG_A is not set\nCONFIG_A=y\n"),
+      IsEmpty());
 }
 
 TEST(CheckTest, AnOptionOfAnotherNameIsNotMistakenForThisOne) {
-  EXPECT_THAT(Check({Y("CONFIG_NFS")}, "CONFIG_NFS_FS=y\nCONFIG_NFSD=y\n"),
-              ElementsAre(HasSubstr("CONFIG_NFS:")));
+  EXPECT_THAT(
+      CheckNeedFragment({Y("CONFIG_NFS")}, "CONFIG_NFS_FS=y\nCONFIG_NFSD=y\n"),
+      ElementsAre(HasSubstr("CONFIG_NFS:")));
 }
 
 // ---- The real files --------------------------------------------------------
@@ -337,7 +355,7 @@ std::string ReadPath(std::string_view path) {
 // The environment variable `variable` that the BUILD rule sets.
 std::string Variable(const std::string &variable) {
   absl::StatusOr<absl::flat_hash_map<std::string, std::string>> environment =
-      tools::ReadEnvironment();
+      ReadEnvironment();
   EXPECT_THAT(environment, ::absl_testing::IsOk());
   if (!environment.ok() || !environment->contains(variable)) {
     ADD_FAILURE() << variable << " is not set";
@@ -352,11 +370,11 @@ std::string ReadEnvFile(const std::string &variable) {
 }
 
 TEST(RealTableTest, EveryNeedUmlProvidesHasARow) {
-  Table table = ParseOrDie(ReadEnvFile("NEED_TABLE"));
+  NeedFragmentTable table = ParseOrDie(ReadEnvFile("NEED_TABLE"));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> needs,
                        ParseNeedList(ReadEnvFile("UML_PROVIDES")));
   EXPECT_GT(needs.size(), 10u);
-  EXPECT_THAT(Expected(table, needs, {}), ::absl_testing::IsOk());
+  EXPECT_THAT(NeedFragmentExpected(table, needs, {}), ::absl_testing::IsOk());
 }
 
 // The options of the UML fragment that the fragments uml_6_18 is built from
@@ -364,7 +382,8 @@ TEST(RealTableTest, EveryNeedUmlProvidesHasARow) {
 // when this test was written is in the commit that adds it.
 TEST(UmlFragmentTest, EveryGeneratedOptionIsInUmlsOwnFragments) {
   std::string generated = ReadEnvFile("UML_FRAGMENT");
-  ASSERT_OK_AND_ASSIGN(std::vector<Setting> settings, ParseRunner(generated));
+  ASSERT_OK_AND_ASSIGN(std::vector<NeedFragmentSetting> settings,
+                       ParseNeedRunner(generated));
   EXPECT_GT(settings.size(), 40u);
   std::string merged;
   std::string configs = Variable("UML_CONFIGS");
@@ -372,32 +391,32 @@ TEST(UmlFragmentTest, EveryGeneratedOptionIsInUmlsOwnFragments) {
        absl::StrSplit(configs, ' ', absl::SkipEmpty())) {
     absl::StrAppend(&merged, ReadPath(path), "\n");
   }
-  EXPECT_THAT(Check(settings, merged), IsEmpty())
+  EXPECT_THAT(CheckNeedFragment(settings, merged), IsEmpty())
       << "options the generated fragment lists and UML's own do not set";
 }
 
 TEST(UmlFragmentTest, MatchesWhatExpectedComputes) {
-  Table table = ParseOrDie(ReadEnvFile("NEED_TABLE"));
+  NeedFragmentTable table = ParseOrDie(ReadEnvFile("NEED_TABLE"));
   ASSERT_OK_AND_ASSIGN(std::vector<std::string> needs,
                        ParseNeedList(ReadEnvFile("UML_PROVIDES")));
-  ASSERT_OK_AND_ASSIGN(std::vector<Setting> settings,
-                       Expected(table, needs, {}));
-  EXPECT_EQ(ReadEnvFile("UML_FRAGMENT"), Fragment(settings));
+  ASSERT_OK_AND_ASSIGN(std::vector<NeedFragmentSetting> settings,
+                       NeedFragmentExpected(table, needs, {}));
+  EXPECT_EQ(ReadEnvFile("UML_FRAGMENT"), NeedFragment(settings));
 }
 
 TEST(QemuSampleTest, HasTheRunnersOptionsTheBaselineAndTheNeeds) {
-  ASSERT_OK_AND_ASSIGN(std::vector<Setting> runner,
-                       ParseRunner(ReadEnvFile("RUNNER_CONFIG")));
+  ASSERT_OK_AND_ASSIGN(std::vector<NeedFragmentSetting> runner,
+                       ParseNeedRunner(ReadEnvFile("RUNNER_CONFIG")));
   EXPECT_GT(runner.size(), 15u);
   std::string sample = ReadEnvFile("QEMU_SAMPLE");
-  EXPECT_THAT(Check(runner, sample), IsEmpty());
-  EXPECT_THAT(
-      Check({Y("CONFIG_EXT4_FS"), Y("CONFIG_BLK_DEV_LOOP"), Y("CONFIG_XFS_FS")},
-            sample),
-      IsEmpty());
-  EXPECT_THAT(Check({Y("CONFIG_BTRFS_FS")}, sample),
+  EXPECT_THAT(CheckNeedFragment(runner, sample), IsEmpty());
+  EXPECT_THAT(CheckNeedFragment({Y("CONFIG_EXT4_FS"), Y("CONFIG_BLK_DEV_LOOP"),
+                                 Y("CONFIG_XFS_FS")},
+                                sample),
+              IsEmpty());
+  EXPECT_THAT(CheckNeedFragment({Y("CONFIG_BTRFS_FS")}, sample),
               ElementsAre(HasSubstr("CONFIG_BTRFS_FS")));
 }
 
 }  // namespace
-}  // namespace dcfs::need_fragment
+}  // namespace dcfs

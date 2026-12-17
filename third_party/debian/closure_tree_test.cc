@@ -22,14 +22,14 @@ namespace dcfs {
 namespace {
 
 std::vector<std::string> Words(const std::string &name) {
-  return absl::StrSplit(script_test::Env(name), ' ', absl::SkipEmpty());
+  return absl::StrSplit(ScriptEnv(name), ' ', absl::SkipEmpty());
 }
 
 TEST(ClosureTreeTest, NoProgramResolvesOutsideTheTree) {
-  std::string tree = script_test::PathFromEnv("TREE");
+  std::string tree = ScriptPathFromEnv("TREE");
   ASSERT_FALSE(tree.empty());
   std::vector<std::string> programs = Words("PROGRAMS");
-  if (script_test::Env("ALL_ELF") == "1") {
+  if (ScriptEnv("ALL_ELF") == "1") {
     ASSERT_OK_AND_ASSIGN(programs, ElfPrograms(tree));
   }
   ASSERT_FALSE(programs.empty());

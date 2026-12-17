@@ -331,7 +331,7 @@ absl::Status Start(std::string_view devices, std::string_view cgroup,
   // ext4_io_end is in vmlinux's BTF: no module has a split BTF to read
   // (Documentation/bpf/btf.rst, "kernel module BTF").
   ASSIGN_OR_RETURN(auto btf, dcfs::ReadFileToString("/sys/kernel/btf/vmlinux"));
-  ASSIGN_OR_RETURN(auto layout, dcfs::cost::ReadLayout(btf));
+  ASSIGN_OR_RETURN(auto layout, dcfs::ReadLayout(btf));
   CostConfig config = {};
   if (!absl::SimpleAtoi(cgroup, &config.cgroup)) {
     return dcfs::InvalidArgumentErrorBuilder() << "invalid cgroup id";
@@ -476,21 +476,21 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
     attr.info.info = reinterpret_cast<uintptr_t>(&info);
     ASSIGN_OR_RETURN(auto queried, Bpf(BPF_OBJ_GET_INFO_BY_FD, attr));
     (void)queried;
-    RETURN_IF_ERROR(dcfs::cost::CheckAggregationErrors(info.recursion_misses));
+    RETURN_IF_ERROR(dcfs::CheckAggregationErrors(info.recursion_misses));
   }
   uint32_t zero = 0;
   uint64_t lost = 0;
   RETURN_IF_ERROR(Lookup(maps[4], &zero, &lost));
-  RETURN_IF_ERROR(dcfs::cost::CheckAggregationErrors(lost));
+  RETURN_IF_ERROR(dcfs::CheckAggregationErrors(lost));
   ASSIGN_OR_RETURN(auto profile, dcfs::ReadFileToString(absl::StrCat(
                                      kTracing, "/kprobe_profile")));
-  RETURN_IF_ERROR(dcfs::cost::CheckProbeProfile(profile));
-  dcfs::cost::Attribution result;
+  RETURN_IF_ERROR(dcfs::CheckProbeProfile(profile));
+  dcfs::Attribution result;
   CostSum raw_reads = {};
   CostSum file_reads = {};
   std::string writes;
   std::string vfs_rows;
-  dcfs::cost::VfsCounts vfs;
+  dcfs::VfsCounts vfs;
   // The bio rows and the VFS meter's rows live in separate maps (maps[3] and
   // maps[6]); each is the same GET_NEXT_KEY scan.
   auto walk = [&](const dcfs::FileDescriptor &map,
@@ -532,7 +532,7 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
             // Inode identity survives rename and disconnected handle opens. The
             // basename is diagnostic only, never a path used to reopen the
             // file.
-            dcfs::cost::AddReadBio(result, named.label, bytes, sum.count);
+            dcfs::AddReadBio(result, named.label, bytes, sum.count);
             file_reads.bytes += bytes;
             file_reads.count += sum.count;
           } else {
@@ -568,8 +568,8 @@ absl::Status Finish(Maps &maps, std::vector<dcfs::FileDescriptor> &events,
         }
         return absl::OkStatus();
       }));
-  dcfs::cost::AddReadBio(result, "", raw_reads.bytes - file_reads.bytes,
-                         raw_reads.count - file_reads.count);
+  dcfs::AddReadBio(result, "", raw_reads.bytes - file_reads.bytes,
+                   raw_reads.count - file_reads.count);
   std::string reads = absl::StrCat("raw_read_bytes=", raw_reads.bytes,
                                    " raw_reads=", raw_reads.count, "\n");
   for (const auto &[file, sum] : result.reads) {

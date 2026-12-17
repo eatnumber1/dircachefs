@@ -17,7 +17,7 @@
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
 
-namespace dcfs::script_test {
+namespace dcfs {
 namespace {
 
 namespace fs = std::filesystem;
@@ -26,7 +26,9 @@ using ::absl_testing::IsOk;
 
 class CollectLogsTest : public ::testing::Test {
  protected:
-  void SetUp() override { ASSERT_OK_AND_ASSIGN(work_, NewDirectory("work")); }
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(work_, ScriptNewDirectory("work"));
+  }
 
   // Bazel's read-only outputs cannot be removed as they are.
   void TearDown() override {
@@ -45,16 +47,19 @@ TEST_F(CollectLogsTest, EveryFileOfAReadOnlyTreeIsCopied) {
   std::string logs = absl::StrCat(work_, "/real-testlogs");
   std::string test = absl::StrCat(logs, "/dcfs/a_test");
   std::string outputs = absl::StrCat(test, "/test.outputs");
-  ASSERT_THAT(WriteFile(absl::StrCat(test, "/test.log"), "log\n"), IsOk());
-  ASSERT_THAT(WriteFile(absl::StrCat(test, "/test.xml"), "xml\n"), IsOk());
-  ASSERT_THAT(WriteFile(absl::StrCat(outputs, "/serial.log"), "serial\n"),
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(test, "/test.log"), "log\n"),
+              IsOk());
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(test, "/test.xml"), "xml\n"),
+              IsOk());
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(outputs, "/serial.log"), "serial\n"),
+              IsOk());
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(outputs, "/qemu-__dcfs_a_test.dat"),
+                              "coverage\n"),
               IsOk());
   ASSERT_THAT(
-      WriteFile(absl::StrCat(outputs, "/qemu-__dcfs_a_test.dat"), "coverage\n"),
+      ScriptWriteFile(absl::StrCat(outputs, "/qemu-__dcfs_a_test-boot2.dat"),
+                      "other\n"),
       IsOk());
-  ASSERT_THAT(WriteFile(absl::StrCat(outputs, "/qemu-__dcfs_a_test-boot2.dat"),
-                        "other\n"),
-              IsOk());
   for (const fs::directory_entry &entry : fs::directory_iterator(outputs)) {
     fs::permissions(entry.path(), fs::perms::owner_read |
                                       fs::perms::group_read |
@@ -72,9 +77,9 @@ TEST_F(CollectLogsTest, EveryFileOfAReadOnlyTreeIsCopied) {
   fs::create_directories(checkout);
   fs::create_symlink(logs, absl::StrCat(checkout, "/bazel-testlogs"));
 
-  ASSERT_OK_AND_ASSIGN(Outcome run,
-                       RunScript(PathFromEnv("COLLECT_LOGS_SH"), {"label"},
-                                 {.directory = checkout}));
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
+                       RunScript(ScriptPathFromEnv("COLLECT_LOGS_SH"),
+                                 {"label"}, {.directory = checkout}));
   EXPECT_EQ(run.exit_code, 0) << run.output;
   for (std::string_view file :
        {"test.log", "test.xml", "test.outputs/serial.log",
@@ -87,4 +92,4 @@ TEST_F(CollectLogsTest, EveryFileOfAReadOnlyTreeIsCopied) {
 }
 
 }  // namespace
-}  // namespace dcfs::script_test
+}  // namespace dcfs

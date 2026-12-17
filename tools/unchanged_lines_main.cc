@@ -125,7 +125,7 @@ absl::Status Run(const std::vector<std::string> &arguments) {
   if (base.empty() || head.empty() || base[0] == '-' || head[0] == '-') {
     return absl::InvalidArgumentError(kUsage);
   }
-  ASSIGN_OR_RETURN(auto environment, dcfs::tools::ReadEnvironment());
+  ASSIGN_OR_RETURN(auto environment, dcfs::ReadEnvironment());
   if (!workspace.empty()) RETURN_IF_ERROR(dcfs::syscalls::chdir(workspace));
   ASSIGN_OR_RETURN(std::string rows, Rows(environment["PATH"], base, head));
   absl::FPrintF(stdout, "%s", rows);

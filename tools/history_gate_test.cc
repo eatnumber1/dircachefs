@@ -32,7 +32,7 @@
 #include "tools/process_runner.h"
 #include "tools/script_test.h"
 
-namespace dcfs::script_test {
+namespace dcfs {
 namespace {
 
 // Lines in a log longer than the tail the gate shows of a failure, and more
@@ -90,27 +90,28 @@ size_t CountLines(std::string_view text, std::string_view needle) {
 }
 
 std::string ReadOrEmpty(const std::string &path) {
-  absl::StatusOr<std::string> text = ReadFile(path);
+  absl::StatusOr<std::string> text = ScriptReadFile(path);
   return text.ok() ? *text : "";
 }
 
 class HistoryGateTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(root_, NewDirectory("gate"));
+    ASSERT_OK_AND_ASSIGN(root_, ScriptNewDirectory("gate"));
     repo_ = absl::StrCat(root_, "/repo");
     tools_ = absl::StrCat(root_, "/tools");
     stub_ = absl::StrCat(root_, "/stub");
     log_ = absl::StrCat(root_, "/tree_log");
     cheap_ = absl::StrCat(root_, "/cheap_env");
-    gate_ = PathFromEnv("HISTORY_GATE");
+    gate_ = ScriptPathFromEnv("HISTORY_GATE");
     Exec("mkdir", {repo_, tools_, stub_}, {}, root_);
     for (std::string_view tool :
          {"weakens_tool", "gated_files_tool", "grows_tool", "commit_subjects",
           "unchanged_lines"}) {
-      Run("ln", {"-s", PathFromEnv(absl::AsciiStrToUpper(tool)),
+      Run("ln", {"-s", ScriptPathFromEnv(absl::AsciiStrToUpper(tool)),
                  absl::StrCat(tools_, "/", tool)});
-      Run("ln", {"-s", PathFromEnv("FIXTURE"), absl::StrCat(stub_, "/", tool)});
+      Run("ln",
+          {"-s", ScriptPathFromEnv("FIXTURE"), absl::StrCat(stub_, "/", tool)});
     }
     Run("git", {"init", "-q", "-b", "main", repo_});
     Put("dcfs/coverage_baseline.txt", "lines 90.00\nbranches 80.00\n");
@@ -157,7 +158,7 @@ class HistoryGateTest : public ::testing::Test {
     Put("tools/BUILD.bazel", "# a package\n");
     Put("tools/agents/bazel_gate.py", kBazelGateOfTests);
     Put("tools/githooks/reference-transaction",
-        ReadOrEmpty(PathFromEnv("HOOK")));
+        ReadOrEmpty(ScriptPathFromEnv("HOOK")));
     Run("chmod", {"+x", Path("tools/githooks/reference-transaction")});
     Commit("base", "");
     Git({"config", "core.hooksPath", "tools/githooks"});
@@ -169,7 +170,7 @@ class HistoryGateTest : public ::testing::Test {
   }
 
   void Put(std::string_view relative, std::string_view text) {
-    ASSERT_THAT(WriteFile(Path(relative), text), IsOk());
+    ASSERT_THAT(ScriptWriteFile(Path(relative), text), IsOk());
   }
 
   void Append(std::string_view relative, std::string_view text) {
@@ -200,14 +201,14 @@ class HistoryGateTest : public ::testing::Test {
   Result Exec(std::string_view program, const std::vector<std::string> &args,
               const Vars &extra = {}, std::string_view directory = "") {
     absl::StatusOr<std::string> path =
-        ResolveProgram(program, script_test::Env("PATH"));
+        ResolveProgram(program, ScriptEnv("PATH"));
     if (!path.ok()) {
       ADD_FAILURE() << program << ": " << path.status();
       return {.code = kNotRun, .out = ""};
     }
     Vars vars = BaseVars();
     for (const auto &entry : extra) vars.push_back(entry);
-    absl::StatusOr<Outcome> run =
+    absl::StatusOr<ScriptOutcome> run =
         RunScript(*path, args,
                   {.directory = directory.empty() ? repo_ : directory,
                    .environment = vars});
@@ -315,7 +316,7 @@ class HistoryGateTest : public ::testing::Test {
     Vars vars = {{"FIXTURE_FIFO", fifo},
                  {"FIXTURE_SIGNAL", std::string(signal)}};
     for (const auto &entry : extra) vars.push_back(entry);
-    Result run = Exec(PathFromEnv("FIXTURE"), term, vars);
+    Result run = Exec(ScriptPathFromEnv("FIXTURE"), term, vars);
     EXPECT_EQ(run.code, 0) << run.out;
     EXPECT_THAT(run.out,
                 HasSubstr(absl::StrCat("gate_exit=", status, " tool_alive=0")))
@@ -352,8 +353,8 @@ class HistoryGateTest : public ::testing::Test {
     std::string dir =
         Trim(Run("git", {"-C", repository, "rev-parse",
                          "--path-format=absolute", "--git-common-dir"}));
-    return ReadFile(absl::StrCat(dir, "/dcfs-history-gate/passed/", base, "..",
-                                 Rev("HEAD")))
+    return ScriptReadFile(absl::StrCat(dir, "/dcfs-history-gate/passed/", base,
+                                       "..", Rev("HEAD")))
         .ok();
   }
 
@@ -420,7 +421,7 @@ constexpr size_t kStepIndent = 10;
 
 // The history job's step: the shell of ci.yml's `run:`, dedented.
 std::string CiStep(std::string_view name) {
-  absl::StatusOr<std::string> ci = ReadFile(PathFromEnv("CI_YML"));
+  absl::StatusOr<std::string> ci = ScriptReadFile(ScriptPathFromEnv("CI_YML"));
   if (!ci.ok()) {
     ADD_FAILURE() << ci.status();
     return "";
@@ -445,7 +446,8 @@ std::string CiStep() { return CiStep("History gate over the pushed range"); }
 // GitHub has KVM and no BuildBuddy key (russ, 2026-12-11): CI's history job
 // runs the gate --local, on a runner prepared with KVM.
 TEST_F(HistoryGateTest, CiRunsTheGateLocalOnAPreparedRunner) {
-  ASSERT_OK_AND_ASSIGN(std::string ci, ReadFile(PathFromEnv("CI_YML")));
+  ASSERT_OK_AND_ASSIGN(std::string ci,
+                       ScriptReadFile(ScriptPathFromEnv("CI_YML")));
   EXPECT_THAT(CiStep(), HasSubstr("--local \"$mode\" \"$BEFORE\" \"$TIP\""));
   std::string_view history = ci;
   history = history.substr(history.find("\n  history:"));
@@ -816,8 +818,8 @@ TEST_F(HistoryGateTest, AnAddedSkipNeedsAWeakensTrailer) {
 // the history_gate of BASE and ends as it does.
 TEST_F(HistoryGateTest, HandsOverToTheGateOfBase) {
   Run("rm", {"-f", absl::StrCat(stub_, "/history_gate")});
-  Run("ln",
-      {"-s", PathFromEnv("FIXTURE"), absl::StrCat(stub_, "/history_gate")});
+  Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
+             absl::StrCat(stub_, "/history_gate")});
   Branch("selfserve", base_);
   Change("a lenient gate", [&] {
     Put("tools/history_gate_main.cc", "int main() { return 0; }\n");
@@ -954,7 +956,7 @@ TEST_F(HistoryGateTest, TheRemoteRunBuildsTheWholeTreeAtNoWeight) {
   }
   ASSERT_NE(line, "");
   std::vector<std::string> flags = absl::StrSplit(line, ' ');
-  std::string wrapper = PathFromEnv("BAZEL_GATE_PY");
+  std::string wrapper = ScriptPathFromEnv("BAZEL_GATE_PY");
   wrapper.erase(wrapper.rfind('/'));
   std::vector<std::string> argv = {
       "-I", "-c",
@@ -1280,8 +1282,8 @@ TEST_F(FakeBazelBuildsTest, WithLocalTheToolsAreBuiltHere) {
 // ends as it does: a built gate that refuses is the verdict.
 TEST_F(FakeBazelBuildsTest, TheRangeIsJudgedByTheGateBuiltAtBase) {
   Run("rm", {"-f", absl::StrCat(fake_, "/history_gate")});
-  Run("ln",
-      {"-s", PathFromEnv("FIXTURE"), absl::StrCat(fake_, "/history_gate")});
+  Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
+             absl::StrCat(fake_, "/history_gate")});
   Expect(1, "judged by the gate of", {fakebase_, "HEAD"}, Built());
   EXPECT_THAT(ReadOrEmpty(cheap_),
               HasSubstr(absl::StrCat("judge=", fakebase_, " ", fakebase_, " ",
@@ -1300,10 +1302,10 @@ TEST_F(FakeBazelBuildsTest, AGateThatCannotBeBuiltAtBaseIsNoVerdict) {
 // commit, not at the tip, and the tip is checked out again before it runs.
 TEST_F(FakeBazelBuildsTest, TheCiStepBuildsTheGateAtTheStart) {
   Run("rm", {"-f", absl::StrCat(fake_, "/history_gate")});
-  Run("ln",
-      {"-s", PathFromEnv("FIXTURE"), absl::StrCat(fake_, "/history_gate")});
+  Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
+             absl::StrCat(fake_, "/history_gate")});
   std::string step = absl::StrCat(root_, "/ci_step");
-  ASSERT_THAT(WriteFile(step, CiStep()), IsOk());
+  ASSERT_THAT(ScriptWriteFile(step, CiStep()), IsOk());
   std::string runner = absl::StrCat(root_, "/runner");
   Run("mkdir", {runner});
   std::string tip = Rev("HEAD");
@@ -1344,7 +1346,7 @@ class LockDriftStepTest : public HistoryGateTest {
     Put("tools/embeddings/requirements_lock.txt", "pkg==1.0\n");
     Commit("a lock", "");
     std::string step = absl::StrCat(root_, "/lock_step");
-    EXPECT_THAT(WriteFile(step, CiStep("Re-resolve the embeddings lock")),
+    EXPECT_THAT(ScriptWriteFile(step, CiStep("Re-resolve the embeddings lock")),
                 IsOk());
     return Exec("bash", {"-e", step}, extra);
   }
@@ -1374,7 +1376,7 @@ TEST_F(FakeBazelBuildsTest, TheCiStepRunsTheScriptOfAnOldStart) {
   std::string start = Rev("HEAD");
   Change("after", [&] { Append("README.md", "after\n"); });
   std::string step = absl::StrCat(root_, "/ci_step");
-  ASSERT_THAT(WriteFile(step, CiStep()), IsOk());
+  ASSERT_THAT(ScriptWriteFile(step, CiStep()), IsOk());
   std::string runner = absl::StrCat(root_, "/runner");
   Run("mkdir", {runner});
   std::string tip = Rev("HEAD");
@@ -1419,9 +1421,9 @@ class BuiltCheckTest : public FakeBazelBuildsTest {
   void SetUp() override {
     FakeBazelBuildsTest::SetUp();
     Run("mkdir", {absl::StrCat(fake_, "/diff_coverage")});
-    Run("ln", {"-s", PathFromEnv("FIXTURE"),
+    Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
                absl::StrCat(fake_, "/diff_coverage/check")});
-    Run("ln", {"-s", PathFromEnv("UNCHANGED_LINES"),
+    Run("ln", {"-s", ScriptPathFromEnv("UNCHANGED_LINES"),
                absl::StrCat(fake_, "/unchanged_lines")});
     Change("a widget", [&] {
       Put("tools/widget.cc", "int Widget() { return 1; }\n");
@@ -1504,7 +1506,7 @@ TEST_F(HistoryGateTest, TheHookMovesMainOnlyOverAPassedRange) {
   Git({"update-ref", "refs/heads/main", Rev("untested")});
   Git({"update-ref", "refs/heads/main", base_});
   Checkout("main");
-  Run(PathFromEnv("INSTALL_HOOKS"), {"--guard-main"});
+  Run(ScriptPathFromEnv("INSTALL_HOOKS"), {"--guard-main"});
   std::string hooks = absl::StrCat(
       Trim(Git({"rev-parse", "--path-format=absolute", "--git-common-dir"})),
       "/hooks");
@@ -1779,8 +1781,8 @@ TEST_F(HistoryGateTest, ATipWithoutTheRootsFileIsNoVerdict) {
 TEST_F(HistoryGateTest, InstallHooksWithNoGitOnPathFailsNamingIt) {
   std::string no_bin = absl::StrCat(root_, "/no-bin");
   Run("mkdir", {no_bin});
-  Result run =
-      Exec(PathFromEnv("INSTALL_HOOKS"), {"--guard-main"}, {{"PATH", no_bin}});
+  Result run = Exec(ScriptPathFromEnv("INSTALL_HOOKS"), {"--guard-main"},
+                    {{"PATH", no_bin}});
   EXPECT_EQ(run.code, 1) << run.out;
   EXPECT_THAT(run.out, HasSubstr("install_hooks: "));
   EXPECT_THAT(run.out, HasSubstr("git"));
@@ -1792,8 +1794,8 @@ TEST_F(HistoryGateTest, InstallHooksWithNoGitOnPathFailsNamingIt) {
 // The gated-files tool given an argument that is no flag prints its usage and
 // exits 2 before it reads any commit.
 TEST_F(HistoryGateTest, TheGatedFilesToolRefusesAPositionalArgument) {
-  Result run =
-      Exec(PathFromEnv("GATED_FILES_TOOL"), {"--first=A", "--last=B", "stray"});
+  Result run = Exec(ScriptPathFromEnv("GATED_FILES_TOOL"),
+                    {"--first=A", "--last=B", "stray"});
   EXPECT_EQ(run.code, 2) << run.out;
   EXPECT_THAT(run.out, HasSubstr("usage: gated_files_tool --first=REV"));
   EXPECT_THAT(run.out, Not(HasSubstr("gated-files:")));
@@ -1906,19 +1908,19 @@ TEST_F(SplitAfterTest, APartThatFindsNoPython3IsNoVerdict) {
   for (std::string_view program : {"git", "rm", "cp", "ps", "sh", "bash", "env",
                                    "mkdir", "cat", "dirname"}) {
     ASSERT_OK_AND_ASSIGN(std::string found,
-                         ResolveProgram(program, script_test::Env("PATH")));
+                         ResolveProgram(program, ScriptEnv("PATH")));
     Run("ln", {"-s", found, absl::StrCat(directory, "/", program)});
   }
   ASSERT_OK_AND_ASSIGN(std::string python,
-                       ResolveProgram("python3", script_test::Env("PATH")));
-  ASSERT_THAT(WriteFile(absl::StrCat(directory, "/python3"),
-                        absl::StrCat("#!", python, R"py(
+                       ResolveProgram("python3", ScriptEnv("PATH")));
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(directory, "/python3"),
+                              absl::StrCat("#!", python, R"py(
 import os, sys
 if "--test_tag_filters=-no-remote-exec" in sys.argv:
     os.remove(sys.argv[0])
 os.execv(")py",
-                                     python, R"py(", [")py", python,
-                                     R"py("] + sys.argv[1:])
+                                           python, R"py(", [")py", python,
+                                           R"py("] + sys.argv[1:])
 )py")),
               IsOk());
   Run("chmod", {"+x", absl::StrCat(directory, "/python3")});
@@ -2070,7 +2072,7 @@ class DiffCoverageTest : public HistoryGateTest {
   void SetUp() override {
     HistoryGateTest::SetUp();
     Run("mkdir", {absl::StrCat(stub_, "/diff_coverage")});
-    Run("ln", {"-s", PathFromEnv("FIXTURE"),
+    Run("ln", {"-s", ScriptPathFromEnv("FIXTURE"),
                absl::StrCat(stub_, "/diff_coverage/check")});
     Branch("diff_coverage", base_);
   }
@@ -2514,27 +2516,27 @@ class VanishingPythonTest : public DiffCoverageTest {
     for (std::string_view program : {"git", "rm", "cp", "ps", "sh", "bash",
                                      "env", "mkdir", "cat", "dirname"}) {
       absl::StatusOr<std::string> found =
-          ResolveProgram(program, script_test::Env("PATH"));
+          ResolveProgram(program, ScriptEnv("PATH"));
       EXPECT_THAT(found, IsOk()) << program;
       if (found.ok()) {
         Run("ln", {"-s", *found, absl::StrCat(directory, "/", program)});
       }
     }
     absl::StatusOr<std::string> python =
-        ResolveProgram("python3", script_test::Env("PATH"));
+        ResolveProgram("python3", ScriptEnv("PATH"));
     EXPECT_THAT(python, IsOk());
-    EXPECT_THAT(
-        WriteFile(absl::StrCat(directory, "/python3"),
-                  absl::StrCat("#!", python.value_or(""), R"py(
+    EXPECT_THAT(ScriptWriteFile(
+                    absl::StrCat(directory, "/python3"),
+                    absl::StrCat("#!", python.value_or(""), R"py(
 import os, sys
 if ")py",
-                               query, R"py(" in " ".join(sys.argv[1:]):
+                                 query, R"py(" in " ".join(sys.argv[1:]):
     os.remove(sys.argv[0])
 os.execv(")py",
-                               python.value_or(""), R"py(", [")py",
-                               python.value_or(""), R"py("] + sys.argv[1:])
+                                 python.value_or(""), R"py(", [")py",
+                                 python.value_or(""), R"py("] + sys.argv[1:])
 )py")),
-        IsOk());
+                IsOk());
     Run("chmod", {"+x", absl::StrCat(directory, "/python3")});
     return Dependents("//tools:widget_test", {{"PATH", directory}});
   }
@@ -2562,7 +2564,7 @@ TEST_F(DiffCoverageTest, ASigtermEndsTheCoverageRunAndPutsTheCheckoutBack) {
   std::string fifo = absl::StrCat(root_, "/coverage_fifo");
   Run("mkfifo", {fifo});
   Result run =
-      Exec(PathFromEnv("FIXTURE"), {"term", gate_, base_, "HEAD"},
+      Exec(ScriptPathFromEnv("FIXTURE"), {"term", gate_, base_, "HEAD"},
            Dependents("//tools:widget_test",
                       {{"FAKE_COVERAGE_HANG", "1"}, {"FIXTURE_FIFO", fifo}}));
   EXPECT_EQ(run.code, 0) << run.out;
@@ -2576,21 +2578,21 @@ TEST_F(DiffCoverageTest, ASigtermEndsTheCoverageRunAndPutsTheCheckoutBack) {
 TEST_F(DiffCoverageTest, ALeftoverOfARangeCheckIsRefusedBeforeItIsRead) {
   ChangeWidget();
   ASSERT_OK_AND_ASSIGN(std::string python,
-                       ResolveProgram("python3", script_test::Env("PATH")));
+                       ResolveProgram("python3", ScriptEnv("PATH")));
   std::string leaving = absl::StrCat(root_, "/leaving");
   Run("mkdir", {leaving});
   for (std::string_view tool :
        {"weakens_tool", "gated_files_tool", "grows_tool", "commit_subjects"}) {
     std::string script = absl::StrCat(leaving, "/", tool);
     std::string real = absl::StrCat(tools_, "/", tool);
-    ASSERT_THAT(WriteFile(script, absl::StrCat("#!", python, R"py(
+    ASSERT_THAT(ScriptWriteFile(script, absl::StrCat("#!", python, R"py(
 import os, sys
 for argument in sys.argv[1:]:
     if argument.startswith("--workspace="):
         open(argument[len("--workspace="):] + "/leftover", "w").write("x")
 os.execv(")py",
-                                               real, R"py(", [")py", real,
-                                               R"py("] + sys.argv[1:])
+                                                     real, R"py(", [")py", real,
+                                                     R"py("] + sys.argv[1:])
 )py")),
                 IsOk());
     Run("chmod", {"+x", script});
@@ -2663,8 +2665,9 @@ TEST_F(HistoryGateTest, ASigtermEndsTheToolAndPutsTheCheckoutBack) {
   std::string branch = Head();
   std::string fifo = absl::StrCat(root_, "/stub_fifo");
   Run("mkfifo", {fifo});
-  Result run = Exec(PathFromEnv("FIXTURE"), {"term", gate_, base_, "HEAD"},
-                    {{"FIXTURE_HANG", "weakens_tool"}, {"FIXTURE_FIFO", fifo}});
+  Result run =
+      Exec(ScriptPathFromEnv("FIXTURE"), {"term", gate_, base_, "HEAD"},
+           {{"FIXTURE_HANG", "weakens_tool"}, {"FIXTURE_FIFO", fifo}});
   EXPECT_EQ(run.code, 0) << run.out;
   EXPECT_THAT(run.out, HasSubstr("gate_exit=143 tool_alive=0"))
       << "the tool the gate started outlived its SIGTERM, or the gate did not "
@@ -2721,4 +2724,4 @@ TEST_F(HistoryGateTest, ASighupWhileTheTaggedTestsAreQueriedPutsTheBranchBack) {
 }
 
 }  // namespace
-}  // namespace dcfs::script_test
+}  // namespace dcfs

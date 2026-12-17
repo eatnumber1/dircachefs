@@ -14,7 +14,7 @@
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
 
-namespace dcfs::cost {
+namespace dcfs {
 namespace {
 
 // Sets `*out` to the number in `line` if it starts with `key`; an error where
@@ -58,4 +58,4 @@ std::string CostCpuLine(const CpuStat &stat) {
                          *stat.system_usec);
 }
 
-}  // namespace dcfs::cost
+}  // namespace dcfs

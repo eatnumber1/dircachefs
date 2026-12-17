@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-// Host test of gzip_unpacked_size.h (Gunzip) over members made here.
+// Host test of gzip_unpacked_size.h (MarginGunzip) over members made here.
 #include "test/qemu/gzip_unpacked_size.h"
 
 #include <zconf.h>
@@ -15,7 +15,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::guest_margin {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOkAndHolds;
@@ -40,7 +40,7 @@ constexpr char kFlipOne = 0x01;
 
 // The size of what `archive` unpacks to, or the error.
 absl::StatusOr<size_t> Size(std::string_view archive) {
-  absl::StatusOr<std::string> unpacked = Gunzip(archive);
+  absl::StatusOr<std::string> unpacked = MarginGunzip(archive);
   if (!unpacked.ok()) return unpacked.status();
   return unpacked->size();
 }
@@ -127,4 +127,4 @@ TEST(GzipUnpackedSize, AWrongLengthInTheTrailerIsAnError) {
 }
 
 }  // namespace
-}  // namespace dcfs::guest_margin
+}  // namespace dcfs

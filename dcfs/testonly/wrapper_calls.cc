@@ -84,7 +84,7 @@ std::string ReadSelf(std::string_view name) {
 // from the environment (run-qemu.sh passes it into the guest).
 int TotalShards() {
   absl::StatusOr<absl::flat_hash_map<std::string, std::string>> environment =
-      tools::ReadEnvironment();
+      ReadEnvironment();
   CHECK_OK(environment);
   int shards = 1;
   if (auto total = environment->find("GTEST_TOTAL_SHARDS");

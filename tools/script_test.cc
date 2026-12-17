@@ -30,11 +30,11 @@
 #include "absl/strings/string_view.h"
 #include "test/qemu/spawn.h"
 
-namespace dcfs::script_test {
+namespace dcfs {
 
-absl::StatusOr<Outcome> RunScript(std::string_view path,
-                                  const std::vector<std::string> &args,
-                                  const Options &options) {
+absl::StatusOr<ScriptOutcome> RunScript(std::string_view path,
+                                        const std::vector<std::string> &args,
+                                        const ScriptOptions &options) {
   std::vector<std::string> argv = {std::string(path)};
   argv.insert(argv.end(), args.begin(), args.end());
   ASSIGN_OR_RETURN(SpawnResult run,
@@ -47,27 +47,27 @@ absl::StatusOr<Outcome> RunScript(std::string_view path,
   // As a shell reports it: 128 plus the signal for a death by signal (bash(1),
   // "Exit Status": 128+N for a fatal signal N).
   constexpr int kSignalStatusBase = 128;
-  return Outcome{
+  return ScriptOutcome{
       .exit_code = WIFSIGNALED(run.wait_status)
                        ? kSignalStatusBase + WTERMSIG(run.wait_status)
                        : WEXITSTATUS(run.wait_status),
       .output = std::move(run.output)};
 }
 
-std::string Env(std::string_view name) {
+std::string ScriptEnv(std::string_view name) {
   std::string key(name);
   // NOLINTNEXTLINE(concurrency-mt-unsafe): the tests have one thread.
   return std::string(absl::NullSafeStringView(std::getenv(key.c_str())));
 }
 
-std::string PathFromEnv(std::string_view name) {
-  std::string value = Env(name);
+std::string ScriptPathFromEnv(std::string_view name) {
+  std::string value = ScriptEnv(name);
   if (value.empty()) return "";
   return std::filesystem::absolute(value).lexically_normal().string();
 }
 
-absl::StatusOr<std::string> NewDirectory(std::string_view name) {
-  std::string base = Env("TEST_TMPDIR");
+absl::StatusOr<std::string> ScriptNewDirectory(std::string_view name) {
+  std::string base = ScriptEnv("TEST_TMPDIR");
   if (base.empty()) return absl::FailedPreconditionError("no TEST_TMPDIR");
   std::filesystem::path path = std::filesystem::path(base) / name;
   std::error_code error;
@@ -79,7 +79,7 @@ absl::StatusOr<std::string> NewDirectory(std::string_view name) {
   return path.string();
 }
 
-absl::Status WriteFile(std::string_view path, std::string_view contents) {
+absl::Status ScriptWriteFile(std::string_view path, std::string_view contents) {
   std::filesystem::path file{std::string(path)};
   std::error_code error;
   std::filesystem::create_directories(file.parent_path(), error);
@@ -90,8 +90,8 @@ absl::Status WriteFile(std::string_view path, std::string_view contents) {
   return absl::OkStatus();
 }
 
-absl::Status SetModificationTime(std::string_view path, int64_t seconds,
-                                 int64_t nanoseconds) {
+absl::Status ScriptSetModificationTime(std::string_view path, int64_t seconds,
+                                       int64_t nanoseconds) {
   struct timespec times[2] = {{.tv_sec = 0, .tv_nsec = UTIME_OMIT},
                               {.tv_sec = seconds, .tv_nsec = nanoseconds}};
   if (seconds < 0) times[1] = {.tv_sec = 0, .tv_nsec = UTIME_NOW};
@@ -104,14 +104,14 @@ absl::Status SetModificationTime(std::string_view path, int64_t seconds,
   return absl::OkStatus();
 }
 
-absl::StatusOr<std::string> ReadFile(std::string_view path) {
+absl::StatusOr<std::string> ScriptReadFile(std::string_view path) {
   std::ifstream in{std::string(path), std::ios::binary};
   if (!in) return absl::NotFoundError(absl::StrCat("cannot read ", path));
   return std::string{std::istreambuf_iterator<char>(in),
                      std::istreambuf_iterator<char>()};
 }
 
-absl::StatusOr<int64_t> DiskBytes(std::string_view path) {
+absl::StatusOr<int64_t> ScriptDiskBytes(std::string_view path) {
   // st_blocks counts 512-byte units whatever the file system's block size
   // (stat(2)).
   constexpr int64_t kBlockBytes = 512;
@@ -125,4 +125,4 @@ absl::StatusOr<int64_t> DiskBytes(std::string_view path) {
   return int64_t{st.st_blocks} * kBlockBytes;
 }
 
-}  // namespace dcfs::script_test
+}  // namespace dcfs

@@ -9,7 +9,7 @@
 
 #include "absl/status/statusor.h"
 
-namespace dcfs::guest_margin {
+namespace dcfs {
 
 // The bytes of `archive`, a concatenation of gzip members (the kernel unpacks
 // an image and the archives appended to it one after the other), unpacked
@@ -17,8 +17,8 @@ namespace dcfs::guest_margin {
 // runner pads an archive to four bytes). An error for no member, for bytes
 // that are neither a member nor zeros, for a member that ends early and for
 // one whose deflate data or CRC is wrong.
-absl::StatusOr<std::string> Gunzip(std::string_view archive);
+absl::StatusOr<std::string> MarginGunzip(std::string_view archive);
 
-}  // namespace dcfs::guest_margin
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GZIP_UNPACKED_SIZE_H_

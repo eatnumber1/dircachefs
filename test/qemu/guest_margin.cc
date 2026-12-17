@@ -19,7 +19,7 @@
 #include "absl/types/span.h"
 #include "test/qemu/tmpfs_pages.h"
 
-namespace dcfs::guest_margin {
+namespace dcfs {
 namespace {
 
 constexpr double kBytesPerMb = 1e6;
@@ -38,13 +38,13 @@ constexpr size_t kFilePagesField = 3;
 
 // `bytes` in megabytes.
 double Mb(uint64_t bytes) { return static_cast<double>(bytes) / kBytesPerMb; }
-double PagesMb(uint64_t pages) { return Mb(pages * kPageBytes); }
+double PagesMb(uint64_t pages) { return Mb(pages * kMarginPageBytes); }
 
 // The kernel overhead measured for this guest's memory and CPUs, or null.
-const Overhead *FindOverhead(absl::Span<const Overhead> overheads,
-                             const Guest &guest) {
-  const Overhead *found = nullptr;
-  for (const Overhead &measured : overheads) {
+const MarginOverhead *FindOverhead(absl::Span<const MarginOverhead> overheads,
+                                   const MarginGuest &guest) {
+  const MarginOverhead *found = nullptr;
+  for (const MarginOverhead &measured : overheads) {
     if (measured.mem_mib == guest.mem_mib && measured.cpus == guest.cpus) {
       found = &measured;
     }
@@ -61,8 +61,8 @@ std::string Archive(std::string_view field) {
 // not have, of no size.
 bool SizeOf(const std::string &target, std::string_view what,
             const std::string &archive,
-            const std::map<std::string, ArchiveSize> &sizes, ArchiveSize *size,
-            std::vector<std::string> *failures) {
+            const std::map<std::string, MarginArchiveSize> &sizes,
+            MarginArchiveSize *size, std::vector<std::string> *failures) {
   if (archive.empty()) return true;
   auto found = sizes.find(archive);
   if (found == sizes.end()) {
@@ -77,8 +77,9 @@ bool SizeOf(const std::string &target, std::string_view what,
 
 }  // namespace
 
-absl::StatusOr<std::vector<Guest>> ParseGuests(std::string_view table) {
-  std::vector<Guest> guests;
+absl::StatusOr<std::vector<MarginGuest>> ParseMarginGuests(
+    std::string_view table) {
+  std::vector<MarginGuest> guests;
   for (std::string_view line : absl::StrSplit(table, '\n')) {
     if (line.empty()) continue;
     std::vector<std::string_view> fields = absl::StrSplit(line, '\t');
@@ -87,7 +88,7 @@ absl::StatusOr<std::vector<Guest>> ParseGuests(std::string_view table) {
           absl::StrCat("a guest line has ", fields.size(), " fields, not ",
                        kGuestFields, ": ", line));
     }
-    Guest guest;
+    MarginGuest guest;
     guest.target = std::string(fields[0]);
     if (!absl::SimpleAtoi(fields[1], &guest.mem_mib) || guest.mem_mib <= 0) {
       return absl::InvalidArgumentError(
@@ -110,13 +111,13 @@ absl::StatusOr<std::vector<Guest>> ParseGuests(std::string_view table) {
   return guests;
 }
 
-absl::StatusOr<std::map<std::string, ArchiveSize>> ParseSizes(
+absl::StatusOr<std::map<std::string, MarginArchiveSize>> ParseMarginSizes(
     std::string_view lines) {
-  std::map<std::string, ArchiveSize> sizes;
+  std::map<std::string, MarginArchiveSize> sizes;
   for (std::string_view line : absl::StrSplit(lines, '\n')) {
     if (line.empty()) continue;
     std::vector<std::string_view> fields = absl::StrSplit(line, '\t');
-    ArchiveSize size;
+    MarginArchiveSize size;
     if (fields.size() != kSizeFields ||
         !absl::SimpleAtoi(fields[1], &size.unpacked_bytes) ||
         !absl::SimpleAtoi(fields[kPackedField], &size.packed_bytes) ||
@@ -129,19 +130,20 @@ absl::StatusOr<std::map<std::string, ArchiveSize>> ParseSizes(
   return sizes;
 }
 
-Report CheckMargins(const std::vector<Guest> &guests,
-                    const std::map<std::string, ArchiveSize> &sizes,
-                    absl::Span<const Overhead> overheads, double floor_mb) {
-  Report report;
-  for (const Guest &guest : guests) {
-    Row row;
+MarginReport CheckMargins(const std::vector<MarginGuest> &guests,
+                          const std::map<std::string, MarginArchiveSize> &sizes,
+                          absl::Span<const MarginOverhead> overheads,
+                          double floor_mb) {
+  MarginReport report;
+  for (const MarginGuest &guest : guests) {
+    MarginRow row;
     row.target = guest.target;
     row.mem_mib = guest.mem_mib;
     row.cpus = guest.cpus;
-    ArchiveSize image;
-    ArchiveSize modules;
-    ArchiveSize scripts;
-    ArchiveSize ram_disks;
+    MarginArchiveSize image;
+    MarginArchiveSize modules;
+    MarginArchiveSize scripts;
+    MarginArchiveSize ram_disks;
     bool known = SizeOf(guest.target, "image", guest.image, sizes, &image,
                         &report.failures);
     known &= SizeOf(guest.target, "modules", guest.modules, sizes, &modules,
@@ -160,8 +162,9 @@ Report CheckMargins(const std::vector<Guest> &guests,
     row.file_pages = image.file_pages + modules.file_pages +
                      scripts.file_pages + ram_disks.file_pages;
     uint64_t mem_pages = guest.mem_mib * kPagesPerMib;
-    uint64_t packed_pages = (row.packed_bytes + kPageBytes - 1) / kPageBytes;
-    const Overhead *overhead = FindOverhead(overheads, guest);
+    uint64_t packed_pages =
+        (row.packed_bytes + kMarginPageBytes - 1) / kMarginPageBytes;
+    const MarginOverhead *overhead = FindOverhead(overheads, guest);
     if (overhead == nullptr) {
       report.failures.push_back(absl::StrCat(
           guest.target, ": no kernel overhead was measured for mem ",
@@ -176,13 +179,14 @@ Report CheckMargins(const std::vector<Guest> &guests,
     row.limit_pages = totalram_pages / 2;
     row.margin_mb = (static_cast<double>(row.limit_pages) -
                      static_cast<double>(row.file_pages)) *
-                    kPageBytes / kBytesPerMb;
+                    kMarginPageBytes / kBytesPerMb;
     report.rows.push_back(row);
   }
-  std::ranges::stable_sort(report.rows, [](const Row &a, const Row &b) {
-    return a.margin_mb < b.margin_mb;
-  });
-  for (const Row &row : report.rows) {
+  std::ranges::stable_sort(report.rows,
+                           [](const MarginRow &a, const MarginRow &b) {
+                             return a.margin_mb < b.margin_mb;
+                           });
+  for (const MarginRow &row : report.rows) {
     if (row.margin_mb >= floor_mb) continue;
     report.failures.push_back(absl::StrFormat(
         "%s: its margin is %.1f MB, below the floor of %.1f MB: at mem %d "
@@ -201,7 +205,7 @@ Report CheckMargins(const std::vector<Guest> &guests,
   return report;
 }
 
-std::string FormatRow(const Row &row) {
+std::string FormatMarginRow(const MarginRow &row) {
   return absl::StrFormat(
       "%7.1f MB margin  mem %4d  files %6.1f of %6.1f  packed %5.1f  "
       "image %6.1f  modules %5.1f  scripts %5.2f  ram-disks %5.1f  %s",
@@ -211,4 +215,4 @@ std::string FormatRow(const Row &row) {
       row.target);
 }
 
-}  // namespace dcfs::guest_margin
+}  // namespace dcfs

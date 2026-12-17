@@ -21,13 +21,13 @@
 
 namespace {
 
-using ::dcfs::script_test::Env;
-using ::dcfs::script_test::PathFromEnv;
+using ::dcfs::ScriptEnv;
+using ::dcfs::ScriptPathFromEnv;
 using ::testing::IsEmpty;
 
 // The text of the file at `path`.
 std::string ReadOrFail(const std::string &path) {
-  absl::StatusOr<std::string> text = dcfs::script_test::ReadFile(path);
+  absl::StatusOr<std::string> text = dcfs::ScriptReadFile(path);
   EXPECT_THAT(text, ::absl_testing::IsOk()) << path;
   return text.ok() ? *text : std::string();
 }
@@ -63,7 +63,7 @@ struct Exceptions {
 Exceptions ReadExceptions() {
   Exceptions exceptions;
   for (std::string_view file :
-       absl::StrSplit(Env("EXCEPTIONS"), ' ', absl::SkipEmpty())) {
+       absl::StrSplit(ScriptEnv("EXCEPTIONS"), ' ', absl::SkipEmpty())) {
     std::string text = ReadOrFail(std::string(file));
     for (std::string_view row : Rows(text)) {
       std::vector<std::string_view> fields = absl::StrSplit(row, '|');
@@ -79,15 +79,15 @@ Exceptions ReadExceptions() {
 
 TEST(QemuKernelConfigTest, TheBuiltConfigHasEveryProvidedOption) {
   std::vector<std::string> args = {
-      absl::StrCat("--table=", PathFromEnv("NEED_TABLE")),
-      absl::StrCat("--runner=", PathFromEnv("RUNNER_CONFIG")),
-      absl::StrCat("--provides_file=", PathFromEnv("PROVIDES_FILE")),
-      absl::StrCat("--check=", PathFromEnv("KERNEL_CONFIG"))};
-  if (!Env("GONE").empty()) {
-    args.push_back(absl::StrCat("--gone=", PathFromEnv("GONE")));
+      absl::StrCat("--table=", ScriptPathFromEnv("NEED_TABLE")),
+      absl::StrCat("--runner=", ScriptPathFromEnv("RUNNER_CONFIG")),
+      absl::StrCat("--provides_file=", ScriptPathFromEnv("PROVIDES_FILE")),
+      absl::StrCat("--check=", ScriptPathFromEnv("KERNEL_CONFIG"))};
+  if (!ScriptEnv("GONE").empty()) {
+    args.push_back(absl::StrCat("--gone=", ScriptPathFromEnv("GONE")));
   }
-  absl::StatusOr<dcfs::script_test::Outcome> outcome =
-      dcfs::script_test::RunScript(PathFromEnv("NEED_FRAGMENT"), args);
+  absl::StatusOr<dcfs::ScriptOutcome> outcome =
+      dcfs::RunScript(ScriptPathFromEnv("NEED_FRAGMENT"), args);
   ASSERT_THAT(outcome, ::absl_testing::IsOk());
   // The output is one line for each option the config lacks.
   EXPECT_EQ(outcome->output, "");
@@ -98,10 +98,10 @@ TEST(QemuKernelConfigTest, TheBuiltConfigHasEveryProvidedOption) {
 // longer has: the built .config names none of them, so the list cannot go
 // stale when a release brings one back.
 TEST(QemuKernelConfigTest, NoGoneOptionIsInTheBuiltConfig) {
-  if (Env("GONE").empty()) GTEST_SKIP() << "the kernel has no gone file";
-  std::string config = ReadOrFail(PathFromEnv("KERNEL_CONFIG"));
+  if (ScriptEnv("GONE").empty()) GTEST_SKIP() << "the kernel has no gone file";
+  std::string config = ReadOrFail(ScriptPathFromEnv("KERNEL_CONFIG"));
   std::vector<std::string> present;
-  for (std::string_view row : Rows(ReadOrFail(PathFromEnv("GONE")))) {
+  for (std::string_view row : Rows(ReadOrFail(ScriptPathFromEnv("GONE")))) {
     std::string name(absl::StripAsciiWhitespace(row.substr(0, row.find('|'))));
     if (absl::StrContains(config, absl::StrCat(name, "=")) ||
         absl::StrContains(config, absl::StrCat("# ", name, " is not set"))) {
@@ -118,10 +118,10 @@ TEST(QemuKernelConfigTest, EveryExceptionHasAReason) {
 
 TEST(QemuKernelConfigTest, TheBuiltConfigHasEveryRequiredOptionButTheExcepted) {
   absl::flat_hash_set<std::string> built =
-      BuiltIn(ReadOrFail(PathFromEnv("KERNEL_CONFIG")));
+      BuiltIn(ReadOrFail(ScriptPathFromEnv("KERNEL_CONFIG")));
   Exceptions exceptions = ReadExceptions();
   std::vector<std::string> missing;
-  std::string required_text = ReadOrFail(PathFromEnv("REQUIRED_OPTIONS"));
+  std::string required_text = ReadOrFail(ScriptPathFromEnv("REQUIRED_OPTIONS"));
   for (std::string_view row : Rows(required_text)) {
     std::string name(row.substr(0, row.find('=')));
     if (!built.contains(name) && !exceptions.names.contains(name)) {
@@ -136,7 +136,7 @@ TEST(QemuKernelConfigTest, TheBuiltConfigHasEveryRequiredOptionButTheExcepted) {
 
 TEST(QemuKernelConfigTest, NoExceptionIsAnOptionTheKernelHas) {
   absl::flat_hash_set<std::string> built =
-      BuiltIn(ReadOrFail(PathFromEnv("KERNEL_CONFIG")));
+      BuiltIn(ReadOrFail(ScriptPathFromEnv("KERNEL_CONFIG")));
   std::vector<std::string> stale;
   for (const std::string &name : ReadExceptions().names) {
     if (built.contains(name)) stale.push_back(name);

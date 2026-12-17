@@ -55,14 +55,14 @@ absl::StatusOr<Listing> List(std::string_view tree, std::string_view program,
     directories.push_back((root / directory).string());
   }
   const std::pair<std::string, std::string> environment[] = {{"LC_ALL", "C"}};
-  script_test::Options options;
+  ScriptOptions options;
   options.environment = environment;
   options.replace_environment = true;
-  absl::StatusOr<script_test::Outcome> run =
-      script_test::RunScript((root / kLoader).string(),
-                             {"--library-path", absl::StrJoin(directories, ":"),
-                              "--list", (root / program).string()},
-                             options);
+  absl::StatusOr<ScriptOutcome> run =
+      RunScript((root / kLoader).string(),
+                {"--library-path", absl::StrJoin(directories, ":"), "--list",
+                 (root / program).string()},
+                options);
   if (!run.ok()) return run.status();
   return Listing{.exit_code = run->exit_code,
                  .lines = absl::StrSplit(run->output, '\n', absl::SkipEmpty())};

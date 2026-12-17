@@ -29,13 +29,13 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
-using ::dcfs::script_test::Env;
-using ::dcfs::script_test::NewDirectory;
-using ::dcfs::script_test::Outcome;
-using ::dcfs::script_test::PathFromEnv;
-using ::dcfs::script_test::ReadFile;
-using ::dcfs::script_test::RunScript;
-using ::dcfs::script_test::WriteFile;
+using ::dcfs::RunScript;
+using ::dcfs::ScriptEnv;
+using ::dcfs::ScriptNewDirectory;
+using ::dcfs::ScriptOutcome;
+using ::dcfs::ScriptPathFromEnv;
+using ::dcfs::ScriptReadFile;
+using ::dcfs::ScriptWriteFile;
 using ::testing::HasSubstr;
 
 // The tools mkinitramfs.sh runs, found on the host: it gets a PATH of these
@@ -48,7 +48,7 @@ constexpr std::string_view kLibraries[] = {"libc.so.6", "libm.so.6",
 constexpr std::string_view kTreeLibraries = "/usr/lib/x86_64-linux-gnu/";
 
 std::string HostTool(std::string_view name) {
-  std::string path = Env("PATH");
+  std::string path = ScriptEnv("PATH");
   size_t begin = 0;
   while (begin <= path.size()) {
     size_t end = path.find(':', begin);
@@ -64,7 +64,7 @@ std::string HostTool(std::string_view name) {
 class MkinitramfsTreeTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(work_, NewDirectory("mkinitramfs"));
+    ASSERT_OK_AND_ASSIGN(work_, ScriptNewDirectory("mkinitramfs"));
     ASSERT_THAT(MakeDirectory(work_ + "/tools"), IsOk());
     for (std::string_view tool : kTools) {
       std::string path = HostTool(tool);
@@ -73,9 +73,10 @@ class MkinitramfsTreeTest : public testing::Test {
                                      absl::StrCat(work_, "/tools/", tool)),
                   IsOk());
     }
-    ASSERT_THAT(WriteFile(work_ + "/init", ""), IsOk());
-    ASSERT_THAT(WriteFile(work_ + "/cost_lib.sh", ""), IsOk());
-    ASSERT_THAT(WriteFile(work_ + "/testbin", "not an ELF file\n"), IsOk());
+    ASSERT_THAT(ScriptWriteFile(work_ + "/init", ""), IsOk());
+    ASSERT_THAT(ScriptWriteFile(work_ + "/cost_lib.sh", ""), IsOk());
+    ASSERT_THAT(ScriptWriteFile(work_ + "/testbin", "not an ELF file\n"),
+                IsOk());
   }
 
   // A Debian tree of `program` (usr/bin/prog), with the glibc libraries of
@@ -83,19 +84,21 @@ class MkinitramfsTreeTest : public testing::Test {
   // archive can be told from the sysroot's) unless `libraries` is false.
   static std::string MakeTree(const std::string &program_contents,
                               bool libraries, std::string_view marker) {
-    absl::StatusOr<std::string> made = NewDirectory("mkinitramfs_tree");
+    absl::StatusOr<std::string> made = ScriptNewDirectory("mkinitramfs_tree");
     EXPECT_THAT(made, IsOk());
     if (!made.ok()) return "";
     std::string tree = *made;
-    EXPECT_THAT(WriteFile(tree + "/usr/bin/prog", program_contents), IsOk());
+    EXPECT_THAT(ScriptWriteFile(tree + "/usr/bin/prog", program_contents),
+                IsOk());
     if (!libraries) return tree;
     for (std::string_view library : kLibraries) {
-      absl::StatusOr<std::string> bytes = ReadFile(absl::StrCat(
-          PathFromEnv("DCFS_SYSROOT"), "/lib/x86_64-linux-gnu/", library));
+      absl::StatusOr<std::string> bytes =
+          ScriptReadFile(absl::StrCat(ScriptPathFromEnv("DCFS_SYSROOT"),
+                                      "/lib/x86_64-linux-gnu/", library));
       EXPECT_THAT(bytes, IsOk());
       if (!bytes.ok()) continue;
-      EXPECT_THAT(WriteFile(absl::StrCat(tree, kTreeLibraries, library),
-                            absl::StrCat(*bytes, marker)),
+      EXPECT_THAT(ScriptWriteFile(absl::StrCat(tree, kTreeLibraries, library),
+                                  absl::StrCat(*bytes, marker)),
                   IsOk());
     }
     return tree;
@@ -103,15 +106,15 @@ class MkinitramfsTreeTest : public testing::Test {
 
   // Runs the unit mode with the pair `tree`:debian-tool:usr/bin/prog and the
   // archive in `out.cpio.gz` under the work directory.
-  absl::StatusOr<Outcome> Run(const std::string &tree) {
+  absl::StatusOr<ScriptOutcome> Run(const std::string &tree) {
     std::vector<std::pair<std::string, std::string>> environment = {
         {"PATH", work_ + "/tools"},
-        {"DCFS_READELF", PathFromEnv("DCFS_READELF")},
-        {"DCFS_SYSROOT", PathFromEnv("DCFS_SYSROOT")}};
+        {"DCFS_READELF", ScriptPathFromEnv("DCFS_READELF")},
+        {"DCFS_SYSROOT", ScriptPathFromEnv("DCFS_SYSROOT")}};
     RemoveAll(work_ + "/out.cpio.gz");
     return RunScript(work_ + "/tools/sh",
-                     {PathFromEnv("MKINITRAMFS"), "--unit", "out.cpio.gz",
-                      PathFromEnv("BUSYBOX"), work_ + "/init",
+                     {ScriptPathFromEnv("MKINITRAMFS"), "--unit", "out.cpio.gz",
+                      ScriptPathFromEnv("BUSYBOX"), work_ + "/init",
                       work_ + "/cost_lib.sh", work_ + "/testbin", "-", "",
                       absl::StrCat(tree, ":debian-tool:usr/bin/prog")},
                      {.directory = work_,
@@ -121,12 +124,12 @@ class MkinitramfsTreeTest : public testing::Test {
 
   // The archive unpacked under work/root; its path.
   std::string Unpack() {
-    absl::StatusOr<std::string> root = NewDirectory("mkinitramfs_root");
+    absl::StatusOr<std::string> root = ScriptNewDirectory("mkinitramfs_root");
     EXPECT_THAT(root, IsOk());
     if (!root.ok()) return "";
     std::vector<std::pair<std::string, std::string>> environment = {
-        {"PATH", work_ + "/tools"}, {"BUSYBOX", PathFromEnv("BUSYBOX")}};
-    absl::StatusOr<Outcome> unpacked =
+        {"PATH", work_ + "/tools"}, {"BUSYBOX", ScriptPathFromEnv("BUSYBOX")}};
+    absl::StatusOr<ScriptOutcome> unpacked =
         RunScript(work_ + "/tools/sh",
                   {"-c", absl::StrCat("gzip -dc ", work_,
                                       "/out.cpio.gz | \"$BUSYBOX\" cpio -id")},
@@ -145,37 +148,40 @@ class MkinitramfsTreeTest : public testing::Test {
 // the tree (install -D makes its directories).
 TEST_F(MkinitramfsTreeTest, TheProgramIsInstalledAtItsDebianPath) {
   std::string tree = MakeTree("a program that is not an ELF file\n", false, "");
-  ASSERT_OK_AND_ASSIGN(Outcome outcome, Run(tree));
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome outcome, Run(tree));
   ASSERT_EQ(outcome.exit_code, 0) << outcome.output;
   std::string root = Unpack();
-  ASSERT_OK_AND_ASSIGN(std::string installed, ReadFile(root + "/usr/bin/prog"));
+  ASSERT_OK_AND_ASSIGN(std::string installed,
+                       ScriptReadFile(root + "/usr/bin/prog"));
   EXPECT_EQ(installed, "a program that is not an ELF file\n");
 }
 
 // The libraries of a tree's program come from that tree: the archive's libc
 // is the tree's (marked), not the sysroot's.
 TEST_F(MkinitramfsTreeTest, TheLibrariesComeFromTheTree) {
-  ASSERT_OK_AND_ASSIGN(std::string program, ReadFile(PathFromEnv("DYNAMIC")));
+  ASSERT_OK_AND_ASSIGN(std::string program,
+                       ScriptReadFile(ScriptPathFromEnv("DYNAMIC")));
   std::string tree = MakeTree(program, true, "tree");
-  ASSERT_OK_AND_ASSIGN(Outcome outcome, Run(tree));
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome outcome, Run(tree));
   ASSERT_EQ(outcome.exit_code, 0) << outcome.output;
   std::string root = Unpack();
   ASSERT_OK_AND_ASSIGN(
       std::string libc,
-      ReadFile(absl::StrCat(root, kTreeLibraries, "libc.so.6")));
+      ScriptReadFile(absl::StrCat(root, kTreeLibraries, "libc.so.6")));
   ASSERT_OK_AND_ASSIGN(
       std::string sysroot_libc,
-      ReadFile(absl::StrCat(PathFromEnv("DCFS_SYSROOT"),
-                            "/lib/x86_64-linux-gnu/libc.so.6")));
+      ScriptReadFile(absl::StrCat(ScriptPathFromEnv("DCFS_SYSROOT"),
+                                  "/lib/x86_64-linux-gnu/libc.so.6")));
   EXPECT_EQ(libc, absl::StrCat(sysroot_libc, "tree"));
 }
 
 // A library the tree lacks is an error that names the library and the tree,
 // not a silent gap and not a library of the sysroot.
 TEST_F(MkinitramfsTreeTest, ALibraryTheTreeLacksIsAnErrorNamingTheTree) {
-  ASSERT_OK_AND_ASSIGN(std::string program, ReadFile(PathFromEnv("DYNAMIC")));
+  ASSERT_OK_AND_ASSIGN(std::string program,
+                       ScriptReadFile(ScriptPathFromEnv("DYNAMIC")));
   std::string tree = MakeTree(program, false, "");
-  ASSERT_OK_AND_ASSIGN(Outcome outcome, Run(tree));
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome outcome, Run(tree));
   EXPECT_NE(outcome.exit_code, 0);
   EXPECT_THAT(outcome.output, HasSubstr("needs lib"));
   EXPECT_THAT(outcome.output, HasSubstr(absl::StrCat("not in ", tree)));

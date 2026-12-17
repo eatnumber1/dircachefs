@@ -33,7 +33,7 @@ constexpr std::string_view kGuestDirectory = "test/qemu/guest/";
 constexpr std::string_view kMatcherDirectory = "tools/style_matchers/";
 constexpr std::string_view kFormatIgnore = ".clang-format-ignore";
 
-std::string Env(std::string_view name) { return tools::RequiredVariable(name); }
+std::string Env(std::string_view name) { return RequiredVariable(name); }
 
 // The paths in the environment variable `name`, without a leading `./`.
 std::set<std::string> Declared(std::string_view name) {

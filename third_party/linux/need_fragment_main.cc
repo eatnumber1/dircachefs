@@ -54,37 +54,38 @@ absl::StatusOr<std::string> ReadFlagFile(std::string_view path) {
 constexpr int kNoVerdict = 2;
 
 absl::StatusOr<int> Run() {
-  namespace nf = dcfs::need_fragment;
   if (absl::GetFlag(FLAGS_table).empty()) {
     return absl::InvalidArgumentError("--table is required");
   }
   ASSIGN_OR_RETURN(std::string table_text,
                    ReadFlagFile(absl::GetFlag(FLAGS_table)));
-  ASSIGN_OR_RETURN(nf::Table table, nf::ParseTable(table_text));
+  ASSIGN_OR_RETURN(dcfs::NeedFragmentTable table,
+                   dcfs::ParseNeedFragmentTable(table_text));
   ASSIGN_OR_RETURN(std::string runner_text,
                    ReadFlagFile(absl::GetFlag(FLAGS_runner)));
-  ASSIGN_OR_RETURN(std::vector<nf::Setting> runner,
-                   nf::ParseRunner(runner_text));
+  ASSIGN_OR_RETURN(std::vector<dcfs::NeedFragmentSetting> runner,
+                   dcfs::ParseNeedRunner(runner_text));
   ASSIGN_OR_RETURN(std::string list_text,
                    ReadFlagFile(absl::GetFlag(FLAGS_provides_file)));
   ASSIGN_OR_RETURN(std::vector<std::string> provides,
-                   nf::ParseNeedList(list_text));
+                   dcfs::ParseNeedList(list_text));
   for (std::string_view need :
        absl::StrSplit(absl::GetFlag(FLAGS_provides), ',', absl::SkipEmpty())) {
     provides.emplace_back(need);
   }
   ASSIGN_OR_RETURN(std::string gone_text,
                    ReadFlagFile(absl::GetFlag(FLAGS_gone)));
-  ASSIGN_OR_RETURN(std::vector<std::string> gone, nf::ParseNeedList(gone_text));
-  ASSIGN_OR_RETURN(std::vector<nf::Setting> settings,
-                   nf::Expected(table, provides, runner, gone));
+  ASSIGN_OR_RETURN(std::vector<std::string> gone,
+                   dcfs::ParseNeedList(gone_text));
+  ASSIGN_OR_RETURN(std::vector<dcfs::NeedFragmentSetting> settings,
+                   dcfs::NeedFragmentExpected(table, provides, runner, gone));
   if (absl::GetFlag(FLAGS_check).empty()) {
-    absl::FPrintF(stdout, "%s", nf::Fragment(settings));
+    absl::FPrintF(stdout, "%s", dcfs::NeedFragment(settings));
     return 0;
   }
   ASSIGN_OR_RETURN(std::string config,
                    ReadFlagFile(absl::GetFlag(FLAGS_check)));
-  std::vector<std::string> findings = nf::Check(settings, config);
+  std::vector<std::string> findings = dcfs::CheckNeedFragment(settings, config);
   for (const std::string &finding : findings) {
     absl::FPrintF(stderr, "%s\n", finding);
   }

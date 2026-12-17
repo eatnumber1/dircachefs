@@ -57,8 +57,9 @@ void Mount(std::string_view type, std::string_view target) {
 int Init(std::vector<std::string> args,
          const std::vector<std::string> &environment) {
   // The runner fails a guest whose /init runs twice (the kernel restarted
-  // itself: uml_verdict.h, kBootMarker). A line of its own, before any other.
-  std::string_view marker = dcfs::uml::kBootMarker;
+  // itself: uml_verdict.h, kUmlBootMarker). A line of its own, before any
+  // other.
+  std::string_view marker = dcfs::kUmlBootMarker;
   std::string line = std::string(marker) + "\n";
   if (write(1, line.data(), line.size()) < 0) {
     std::perror("uml_guest: marker");

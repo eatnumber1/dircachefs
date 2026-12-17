@@ -22,7 +22,7 @@
 #include "dcfs/testonly/process.h"
 #include "test/qemu/guest/guest.h"
 
-namespace pynfs_probes {
+namespace dcfs {
 
 // The 4.1 client's rpc/rpc.py (the package the nfs4.1 tests import as rpc).
 // What the selected tests reach is probed:
@@ -93,14 +93,13 @@ if waited != [None]:
 )py";
 
 // Where the Debian image is mounted, and the files of the patched tree in it.
-inline constexpr char kDebian[] = "/debian";
+inline constexpr char kPynfsDebian[] = "/debian";
 inline constexpr char kRpc40[] = "/opt/pynfs/nfs4.0/lib/rpc/rpc.py";
 inline constexpr char kRpc41[] = "/opt/pynfs/rpc/rpc.py";
 inline constexpr char kClient41[] = "/opt/pynfs/nfs4.1/nfs4client.py";
 
-inline absl::Status MountDebian() {
-  ASSIGN_OR_RETURN(std::string cmdline,
-                   dcfs::ReadFileToString("/proc/cmdline"));
+inline absl::Status MountPynfsDebian() {
+  ASSIGN_OR_RETURN(std::string cmdline, ReadFileToString("/proc/cmdline"));
   constexpr std::string_view kWord = "dcfs_rootfs=";
   std::optional<std::string> device;
   for (std::string_view word :
@@ -115,26 +114,27 @@ inline absl::Status MountDebian() {
         "rootfs");
   }
   // The 4.0 probe connects to a socket of its own on the loopback.
-  RETURN_IF_ERROR(dcfs::RunCommand({"/bin/ip", "link", "set", "lo", "up"}));
-  RETURN_IF_ERROR(dcfs::Mkdir(kDebian));
-  return dcfs::backing::Mount(device->c_str(), kDebian, "ext4", MS_RDONLY,
-                              nullptr);
+  RETURN_IF_ERROR(RunCommand({"/bin/ip", "link", "set", "lo", "up"}));
+  RETURN_IF_ERROR(Mkdir(kPynfsDebian));
+  return backing::Mount(device->c_str(), kPynfsDebian, "ext4", MS_RDONLY,
+                        nullptr);
 }
 
 // Mounts the image once for the test binary.
-inline absl::Status PrepareDebian() {
-  static const absl::Status kMounted = MountDebian();
+inline absl::Status PreparePynfsDebian() {
+  static const absl::Status kMounted = MountPynfsDebian();
   return kMounted;
 }
 
 // Runs `script` with python3 -I chrooted in the image, with `file` (a path
 // in the image) as its argument.
-inline absl::Status RunPython(std::string_view script, std::string_view file) {
-  RETURN_IF_ERROR(PrepareDebian());
-  return dcfs::RunCommand({"/bin/chroot", kDebian, "/usr/bin/python3", "-I",
-                           "-c", std::string(script), std::string(file)});
+inline absl::Status PynfsRunPython(std::string_view script,
+                                   std::string_view file) {
+  RETURN_IF_ERROR(PreparePynfsDebian());
+  return RunCommand({"/bin/chroot", kPynfsDebian, "/usr/bin/python3", "-I",
+                     "-c", std::string(script), std::string(file)});
 }
 
-}  // namespace pynfs_probes
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_PYNFS_RPC_TIMEOUT_PROBES_H_

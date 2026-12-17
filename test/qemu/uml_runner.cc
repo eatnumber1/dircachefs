@@ -50,8 +50,8 @@ namespace {
 // Nanoseconds in a second, for timespec arithmetic (time(7)).
 constexpr double kNanosPerSecond = 1e9;
 
-using dcfs::uml::Disk;
-using dcfs::uml::Verdict;
+using dcfs::UmlDisk;
+using dcfs::UmlVerdict;
 
 // The exit status of a child that could not exec the program (POSIX sh,
 // "Exit Status for Commands": 127 is "command not found", and 126 "found but
@@ -188,19 +188,19 @@ bool ParseArguments(const std::vector<std::string> &arguments,
   options->initramfs = positional[1];
   options->disk_specs.assign(positional.begin() + 2, positional.end());
   std::string missing =
-      dcfs::uml::MissingOption({{"--mke2fs", options->mke2fs},
-                                {"--mke2fs-conf", options->mke2fs_conf},
-                                {"--mkfs-xfs", options->mkfs_xfs},
-                                {"--mkfs-btrfs", options->mkfs_btrfs},
-                                {"--guest-init", options->guest_init},
-                                {"--guest-wrapper", options->guest_wrapper},
-                                {"--label", options->label},
-                                {"--needs", options->needs_file},
-                                {"--provides", options->provides_file}});
+      dcfs::UmlMissingOption({{"--mke2fs", options->mke2fs},
+                              {"--mke2fs-conf", options->mke2fs_conf},
+                              {"--mkfs-xfs", options->mkfs_xfs},
+                              {"--mkfs-btrfs", options->mkfs_btrfs},
+                              {"--guest-init", options->guest_init},
+                              {"--guest-wrapper", options->guest_wrapper},
+                              {"--label", options->label},
+                              {"--needs", options->needs_file},
+                              {"--provides", options->provides_file}});
   if (!missing.empty()) return Fail(missing);
-  std::string refusal = dcfs::uml::ShellOptionsRefusal(
-      !options->e2e_script.empty(), !options->rootfs.empty(),
-      !options->append.empty());
+  std::string refusal = dcfs::ShellOptionsRefusal(!options->e2e_script.empty(),
+                                                  !options->rootfs.empty(),
+                                                  !options->append.empty());
   if (!refusal.empty()) return Fail(refusal);
   return true;
 }
@@ -214,9 +214,9 @@ bool CheckNeeds(const Options &options) {
       !ReadFile(options.provides_file, &provides)) {
     return false;
   }
-  std::string refusal = dcfs::uml::NeedsRefusal(options.label, needs, provides);
+  std::string refusal = dcfs::NeedsRefusal(options.label, needs, provides);
   if (refusal.empty() && options.time_travel) {
-    refusal = dcfs::uml::TimeTravelRefusal(options.label, needs);
+    refusal = dcfs::TimeTravelRefusal(options.label, needs);
   }
   return refusal.empty() || Fail(refusal);
 }
@@ -247,7 +247,7 @@ bool Run(const std::vector<std::string> &argv, const Environment &environment,
 // The disk as run-qemu.sh's make_image makes it: a sparse file of the size,
 // formatted by the pinned mkfs tool.
 bool MakeImage(const Options &options, const Environment &environment,
-               const Disk &disk, const std::string &path) {
+               const UmlDisk &disk, const std::string &path) {
   int fd = open(path.c_str(), O_WRONLY | O_CREAT | O_TRUNC, kImageMode);
   if (fd < 0 || ftruncate(fd, static_cast<off_t>(disk.bytes)) != 0) {
     return Fail(absl::StrCat("cannot make ", path, ": ", ErrnoText(errno)));
@@ -263,7 +263,7 @@ bool MakeImage(const Options &options, const Environment &environment,
     return Run({options.mkfs_btrfs, "-q", "-f", path}, environment, {});
   }
   if (std::string refusal =
-          dcfs::uml::XfsOptionsRefusal(disk, options.mkfs_xfs_options);
+          dcfs::XfsOptionsRefusal(disk, options.mkfs_xfs_options);
       !refusal.empty()) {
     return Fail(refusal);
   }
@@ -305,7 +305,7 @@ int ExecUml(const std::vector<std::string> &args,
 // its lines to `verdict`, until the console ends or the guest restarts
 // itself; the latter kills UML (`pid`): it re-executes itself in the same
 // process, with the same pipe and disks, and would go on to a second run.
-void StreamConsole(int console, pid_t pid, Verdict *verdict) {
+void StreamConsole(int console, pid_t pid, UmlVerdict *verdict) {
   std::string pending;
   char buffer[kConsoleReadBytes];
   ssize_t count = 0;
@@ -334,7 +334,7 @@ void StreamConsole(int console, pid_t pid, Verdict *verdict) {
 // output as it comes and feeds it to `verdict`. A guest that restarts itself
 // (its /init ran twice) is killed. Returns UML's wait status, or -1.
 int BootAndStream(const std::vector<std::string> &argv,
-                  const Environment &environment, Verdict *verdict) {
+                  const Environment &environment, UmlVerdict *verdict) {
   int pipe_fds[2];
   if (pipe(pipe_fds) != 0) return -1;
   // UML calls setsid(), so a child outliving a killed runner would run on:
@@ -364,11 +364,11 @@ std::optional<char> MakeDisks(const Options &options,
                               const Environment &environment,
                               const std::string &work,
                               std::vector<std::string> *ubds) {
-  std::vector<Disk> disks;
+  std::vector<UmlDisk> disks;
   for (const std::string &spec : options.disk_specs) {
-    Disk disk;
+    UmlDisk disk;
     std::string error;
-    if (!dcfs::uml::ParseDisk(spec, &disk, &error)) {
+    if (!dcfs::ParseUmlDisk(spec, &disk, &error)) {
       Fail(error);
       return std::nullopt;
     }
@@ -383,14 +383,14 @@ std::optional<char> MakeDisks(const Options &options,
   char rootfs_letter = '\0';
   if (!options.rootfs.empty()) {
     std::string error;
-    std::optional<char> letter = dcfs::uml::RootfsLetter(disks, &error);
+    std::optional<char> letter = dcfs::UmlRootfsLetter(disks, &error);
     if (!letter.has_value()) {
       Fail(error);
       return std::nullopt;
     }
     rootfs_letter = *letter;
     std::string image = absl::StrCat(work, "/rootfs.img");
-    if (!dcfs::uml::CopyDiskImage(options.rootfs, image, &error)) {
+    if (!dcfs::UmlCopyDiskImage(options.rootfs, image, &error)) {
       Fail(error);
       return std::nullopt;
     }
@@ -415,9 +415,9 @@ std::vector<std::string> KernelCommand(const Options &options,
       "con=null",     "loglevel=3",
       "panic=-1",     "dcfs_accel=uml"};
   std::vector<std::string> kernel_words =
-      dcfs::uml::KernelWords(options.time_travel, noisy);
+      dcfs::UmlKernelWords(options.time_travel, noisy);
   std::vector<std::string> guest_words =
-      dcfs::uml::GuestWords(options.e2e_script, rootfs_letter, options.append);
+      dcfs::UmlGuestWords(options.e2e_script, rootfs_letter, options.append);
   command.insert(command.end(), kernel_words.begin(), kernel_words.end());
   command.insert(command.end(), guest_words.begin(), guest_words.end());
   if (!options.mkfs_xfs_options.empty()) {
@@ -445,10 +445,10 @@ bool WriteInitrd(const Options &options, const std::string &initrd) {
     return false;
   }
   constexpr mode_t kExecutableFile = S_IFREG | kOwnerRwxOthersRxMode;
-  dcfs::cpio::AddEntry(&overlay, "init", kExecutableFile, wrapper);
-  dcfs::cpio::AddEntry(&overlay, "init.qemu", kExecutableFile, guest_init);
-  dcfs::cpio::AddEntry(&overlay, "bin/reboot", kExecutableFile, wrapper);
-  dcfs::cpio::AddTrailer(&overlay);
+  dcfs::CpioAddEntry(&overlay, "init", kExecutableFile, wrapper);
+  dcfs::CpioAddEntry(&overlay, "init.qemu", kExecutableFile, guest_init);
+  dcfs::CpioAddEntry(&overlay, "bin/reboot", kExecutableFile, wrapper);
+  dcfs::CpioAddTrailer(&overlay);
   std::ofstream out(initrd, std::ios::binary);
   PadToAlignment(&initramfs);
   PadToAlignment(&scripts);
@@ -492,7 +492,7 @@ int main(int argc, char **argv, char **envp) {
   Options options;
   if (!ParseArguments(arguments, &options)) return 2;
   if (!CheckNeeds(options)) return 2;
-  std::string knob = dcfs::uml::UnsupportedKnob(get);
+  std::string knob = dcfs::UnsupportedKnob(get);
   if (!knob.empty()) return Fail(knob), 2;
 
   // A test's own directory (Bazel sets it): UML maps its memory file from
@@ -515,7 +515,7 @@ int main(int argc, char **argv, char **envp) {
 
   Set(&environment, "TMPDIR", work);
   std::vector<std::string> command = KernelCommand(
-      options, initrd, dcfs::uml::NoisyRequested(get), *rootfs_letter, ubds);
+      options, initrd, dcfs::UmlNoisyRequested(get), *rootfs_letter, ubds);
   std::error_code error;
   std::filesystem::path absolute =
       std::filesystem::canonical(command[0], error);
@@ -524,8 +524,8 @@ int main(int argc, char **argv, char **envp) {
 
   absl::StatusOr<timespec> start =
       dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC);
-  Verdict verdict(options.e2e_script.empty() ? dcfs::uml::Mode::kUnit
-                                             : dcfs::uml::Mode::kShell);
+  UmlVerdict verdict(options.e2e_script.empty() ? dcfs::UmlMode::kUnit
+                                                : dcfs::UmlMode::kShell);
   int status = BootAndStream(command, environment, &verdict);
   PrintGuestWall(start, dcfs::syscalls::clock_gettime(CLOCK_MONOTONIC), status);
   std::string reason = verdict.FailureReason(status);

@@ -2,7 +2,7 @@
 // The margin of every end-to-end guest test between what its initramfs
 // unpacks to and what its memory holds of that (guest_margin.h), before any
 // guest boots. The log has the table, the nearest guest first. Environment,
-// from BUILD.bazel: GUEST_MARGIN_TABLE (a file: ParseGuests' lines),
+// from BUILD.bazel: GUEST_MARGIN_TABLE (a file: ParseMarginGuests' lines),
 // GUEST_MARGIN_SIZES (the files of the sizes, each named <archive>.unpacked,
 // holding the unpacked bytes, the packed bytes and the file pages),
 // GUEST_MARGIN_FLOOR_MB, GUEST_MARGIN_PINS (lines the table must have, one to
@@ -30,7 +30,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/test_environment_value.h"
 
-namespace dcfs::guest_margin {
+namespace dcfs {
 namespace {
 
 std::string ReadFile(const std::string &path) {
@@ -57,22 +57,24 @@ TEST(GuestMarginTest, EveryGuestHasRoomForWhatItUnpacks) {
     ASSERT_EQ(fields.size(), 3) << path << " holds no size: " << text;
     absl::StrAppend(&sizes_text, name, "\t", absl::StrJoin(fields, "\t"), "\n");
   }
-  absl::StatusOr<std::map<std::string, ArchiveSize>> sizes =
-      ParseSizes(sizes_text);
+  absl::StatusOr<std::map<std::string, MarginArchiveSize>> sizes =
+      ParseMarginSizes(sizes_text);
   ASSERT_TRUE(sizes.ok()) << sizes.status();
-  absl::StatusOr<std::vector<Guest>> guests =
-      ParseGuests(ReadFile(TestEnvironmentValue("GUEST_MARGIN_TABLE")));
+  absl::StatusOr<std::vector<MarginGuest>> guests =
+      ParseMarginGuests(ReadFile(TestEnvironmentValue("GUEST_MARGIN_TABLE")));
   ASSERT_TRUE(guests.ok()) << guests.status();
   ASSERT_FALSE(guests->empty()) << "no guest in the table";
   double floor_mb = 0;
   ASSERT_TRUE(absl::SimpleAtod(TestEnvironmentValue("GUEST_MARGIN_FLOOR_MB"),
                                &floor_mb));
 
-  Report report = CheckMargins(*guests, *sizes, kOverheads, floor_mb);
+  MarginReport report = CheckMargins(*guests, *sizes, kOverheads, floor_mb);
   std::cout << report.rows.size() << " guests, the nearest first (floor "
             << floor_mb << " MB; files = pages the root tmpfs takes, of what "
             << "it may hold; sizes in 1e6 bytes):\n";
-  for (const Row &row : report.rows) std::cout << FormatRow(row) << "\n";
+  for (const MarginRow &row : report.rows) {
+    std::cout << FormatMarginRow(row) << "\n";
+  }
   for (const std::string &failure : report.failures) {
     ADD_FAILURE() << failure;
   }
@@ -117,4 +119,4 @@ TEST(GuestMarginTest, TheTableHasTheRowsOfPinnedGuests) {
 }
 
 }  // namespace
-}  // namespace dcfs::guest_margin
+}  // namespace dcfs

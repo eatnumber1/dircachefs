@@ -17,34 +17,35 @@ namespace {
 
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
-using dcfs::tools::OrFail;
-using dcfs::tools::RequiredVariable;
-using dcfs::tools::TestVariable;
-using dcfs::tools::VariableOf;
+using dcfs::EnvironmentVariableOf;
+using dcfs::RequiredVariable;
+using dcfs::TestVariable;
+using dcfs::VariableOrFail;
 using Environment = absl::flat_hash_map<std::string, std::string>;
 
 TEST(TestEnvironmentTest, AVariableThatIsSetHasItsValue) {
   absl::StatusOr<Environment> environment = Environment{{"A", "1"}};
-  EXPECT_THAT(VariableOf(environment, "A"),
+  EXPECT_THAT(EnvironmentVariableOf(environment, "A"),
               IsOkAndHolds(std::optional<std::string>("1")));
 }
 
 TEST(TestEnvironmentTest, AVariableThatIsNotSetHasNoValue) {
   absl::StatusOr<Environment> environment = Environment{{"A", "1"}};
-  EXPECT_THAT(VariableOf(environment, "B"),
+  EXPECT_THAT(EnvironmentVariableOf(environment, "B"),
               IsOkAndHolds(std::optional<std::string>()));
 }
 
 TEST(TestEnvironmentTest, AnEnvironmentThatCannotBeReadIsAnError) {
   absl::StatusOr<Environment> environment = absl::InternalError("unreadable");
-  EXPECT_THAT(VariableOf(environment, "A"),
+  EXPECT_THAT(EnvironmentVariableOf(environment, "A"),
               StatusIs(absl::StatusCode::kInternal));
 }
 
 TEST(TestEnvironmentTest, AnErrorIsATestFailureNotAnUnsetVariable) {
   std::optional<std::string> value;
-  EXPECT_NONFATAL_FAILURE(value = OrFail(absl::InternalError("unreadable")),
-                          "cannot read the environment");
+  EXPECT_NONFATAL_FAILURE(
+      value = VariableOrFail(absl::InternalError("unreadable")),
+      "cannot read the environment");
   EXPECT_EQ(value, std::nullopt);
 }
 

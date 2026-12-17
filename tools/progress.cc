@@ -12,7 +12,7 @@
 #include "absl/base/nullability.h"
 #include "absl/strings/str_format.h"
 
-namespace dcfs_tools {
+namespace dcfs {
 
 std::string ProgressLine(std::string_view tag, std::string_view step,
                          const std::timespec &now) {
@@ -21,7 +21,7 @@ std::string ProgressLine(std::string_view tag, std::string_view step,
                          static_cast<int64_t>(now.tv_nsec));
 }
 
-}  // namespace dcfs_tools
+}  // namespace dcfs
 
 extern "C" int TestutilProgress(const void *absl_nonnull tag, size_t tag_size,
                                 const void *absl_nonnull step,
@@ -29,7 +29,7 @@ extern "C" int TestutilProgress(const void *absl_nonnull tag, size_t tag_size,
   std::timespec now{};
   // TIME_UTC is always supported; the call cannot fail.
   static_cast<void>(std::timespec_get(&now, TIME_UTC));
-  std::cout << dcfs_tools::ProgressLine(
+  std::cout << dcfs::ProgressLine(
                    std::string_view(static_cast<const char *>(tag), tag_size),
                    std::string_view(static_cast<const char *>(step), step_size),
                    now)

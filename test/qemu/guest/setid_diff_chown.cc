@@ -3,7 +3,7 @@
 
 #include "test/qemu/guest/setid_diff.h"
 
-namespace dcfs::setid_diff {
+namespace dcfs {
 namespace {
 
 // The chown family's divergences, a longer pattern before the shorter one it
@@ -13,7 +13,7 @@ namespace {
 // well as a vanished one. docs/design.md, "Caller credentials", "Setuid and
 // setgid on writes" describes them; none is an approval of a price: each is
 // a finding under its row id (F1045 and F1046, docs/plan/followups/).
-constexpr Divergence kChownDivergences[] = {
+constexpr SetidDivergence kChownDivergences[] = {
     {.pattern = "4666-root-chown-cap-heldwrite-chmodheld*",
      .native = "ok 0:2000 666 -",
      .dcfs = "ok 0:2000 4666 -",
@@ -288,8 +288,10 @@ constexpr Divergence kChownDivergences[] = {
 
 }  // namespace
 
-OpKind SelectedOperation() { return OpKind::kChown; }
+SetidOpKind SetidSelectedOperation() { return SetidOpKind::kChown; }
 
-std::span<const Divergence> OperationDivergences() { return kChownDivergences; }
+std::span<const SetidDivergence> SetidOperationDivergences() {
+  return kChownDivergences;
+}
 
-}  // namespace dcfs::setid_diff
+}  // namespace dcfs

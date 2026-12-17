@@ -41,7 +41,7 @@ absl::StatusOr<uint64_t> Number(std::string_view text) {
   return value;
 }
 
-using dcfs::cost::DiskCounts;
+using dcfs::DiskCounts;
 
 // The DiskCounts slots, as Documentation/admin-guide/iostats.rst sums them
 // (dcfs/cost_attribution.h): completed plus merged requests, sectors and
@@ -79,7 +79,7 @@ constexpr size_t kReportArgs = kBaselineArg + 1;
 struct DiskSet {
   std::vector<std::string> disks;
   std::vector<std::string> names;
-  dcfs::cost::ScsiLuns scsi_luns;
+  dcfs::ScsiLuns scsi_luns;
   std::string devices;
 };
 
@@ -139,11 +139,11 @@ absl::StatusOr<absl::flat_hash_map<std::string, uint64_t>> Counters(
 constexpr char kCountersDirectory[] = "/tmp/cost-counters";
 
 absl::Status PrintDaemonCounts() {
-  auto files = dcfs::cost::ReadDaemonCountersFiles(kCountersDirectory);
+  auto files = dcfs::ReadDaemonCountersFiles(kCountersDirectory);
   if (!files.ok() && absl::IsNotFound(files.status())) return absl::OkStatus();
   if (!files.ok()) return files.status();
-  std::string report = dcfs::cost::DaemonCountsReport(
-      *files, dcfs::cost::CostShardWordFromEnvironment());
+  std::string report =
+      dcfs::DaemonCountsReport(*files, dcfs::CostShardWordFromEnvironment());
   if (!report.empty()) absl::PrintF("%s\n", report);
   return absl::OkStatus();
 }
@@ -158,7 +158,7 @@ absl::StatusOr<DiskSet> FindTestDisks(std::span<const std::string_view> args) {
   ASSIGN_OR_RETURN(auto names, dcfs::ListDirectory("/sys/block"));
   DiskSet found;
   for (const auto &name : names) {
-    if (!dcfs::cost::IsTestDisk(name) ||
+    if (!dcfs::IsTestDisk(name) ||
         absl::StrCat("/dev/", name) == args[kFirstExcludedArg] ||
         absl::StrCat("/dev/", name) == args[kSecondExcludedArg]) {
       continue;
@@ -170,7 +170,7 @@ absl::StatusOr<DiskSet> FindTestDisks(std::span<const std::string_view> args) {
     if (name.starts_with("sd")) {
       auto link = dcfs::syscalls::readlink(disk + "/device");
       if (link.ok()) {
-        if (auto lun = dcfs::cost::ScsiLunOf(*link)) {
+        if (auto lun = dcfs::ScsiLunOf(*link)) {
           found.scsi_luns[name] = *lun;
         }
       }
@@ -189,8 +189,8 @@ absl::StatusOr<bool> DisksKnown(const DiskSet &disks) {
   if (!named_disk.ok() && !absl::IsNotFound(named_disk.status())) {
     return named_disk.status();
   }
-  return dcfs::cost::DiskCountersKnown(named_disk.ok() ? *named_disk : "",
-                                       disks.names, disks.scsi_luns);
+  return dcfs::DiskCountersKnown(named_disk.ok() ? *named_disk : "",
+                                 disks.names, disks.scsi_luns);
 }
 
 // Whether the attribution program is installed and there is a disk to meter.
@@ -220,7 +220,7 @@ absl::Status RunCounts(std::span<const std::string_view> args,
 // What the attribution meter counted over the window.
 struct Attribution {
   uint64_t excluded = 0;
-  std::optional<dcfs::cost::VfsCounts> vfs;
+  std::optional<dcfs::VfsCounts> vfs;
 };
 
 // Ends the meter and prints what it counted. Its keys print ? when it is not
@@ -231,8 +231,8 @@ absl::StatusOr<Attribution> ReportAttribution(
   RETURN_IF_ERROR(dcfs::RunCommand({kHelper, "finish"}));
   ASSIGN_OR_RETURN(auto ledger,
                    dcfs::ReadFileToString("/tmp/cost-file-writes"));
-  ASSIGN_OR_RETURN(auto result, dcfs::cost::ReadCostLedger(ledger));
-  RETURN_IF_ERROR(dcfs::cost::ReconcileWrites(result, io["wbytes"]));
+  ASSIGN_OR_RETURN(auto result, dcfs::ReadCostLedger(ledger));
+  RETURN_IF_ERROR(dcfs::ReconcileWrites(result, io["wbytes"]));
   if (!reads_only) {
     attribution.excluded = result.excluded_bytes;
   }
@@ -245,11 +245,11 @@ absl::StatusOr<Attribution> ReportAttribution(
                    dcfs::ReadFileToString("/tmp/cost-file-details"));
   absl::FPrintF(stderr, "%s", writes);
   ASSIGN_OR_RETURN(auto vfs_file, dcfs::ReadFileToString("/tmp/cost-file-vfs"));
-  ASSIGN_OR_RETURN(attribution.vfs, dcfs::cost::ReadVfsCounts(vfs_file));
+  ASSIGN_OR_RETURN(attribution.vfs, dcfs::ReadVfsCounts(vfs_file));
   absl::FPrintF(stderr, "%s", vfs_file);
-  if (auto vfs_files = dcfs::cost::SumVfsFiles(vfs_file); vfs_files.ok()) {
-    absl::PrintF("%s%s\n", dcfs::cost::FormatDaemonCounts(*vfs_files),
-                 dcfs::cost::CostShardWordFromEnvironment());
+  if (auto vfs_files = dcfs::SumVfsFiles(vfs_file); vfs_files.ok()) {
+    absl::PrintF("%s%s\n", dcfs::FormatDaemonCounts(*vfs_files),
+                 dcfs::CostShardWordFromEnvironment());
   } else {
     absl::PrintF("COST-DAEMON-UNREADABLE file=/tmp/cost-file-vfs\n");
   }
@@ -282,17 +282,16 @@ absl::Status RunReport(std::span<const std::string_view> args,
   if (disks_known) disk_counts = counts;
   ASSIGN_OR_RETURN(auto cpu,
                    dcfs::ReadFileToString(absl::StrCat(args[2], "/cpu.stat")));
-  ASSIGN_OR_RETURN(auto cpu_stat, dcfs::cost::ParseCpuStat(cpu));
+  ASSIGN_OR_RETURN(auto cpu_stat, dcfs::ParseCpuStat(cpu));
   uint64_t usage = cpu_stat.usage_usec;
-  std::string split = dcfs::cost::CostCpuLine(cpu_stat);
+  std::string split = dcfs::CostCpuLine(cpu_stat);
   if (!split.empty()) absl::FPrintF(stderr, "%s\n", split);
-  absl::PrintF(
-      "%s%s\n",
-      dcfs::cost::FormatCostLine(
-          usage, absl::optional_ref<const DiskCounts>(disk_counts), io,
-          attribution.excluded,
-          absl::optional_ref<const dcfs::cost::VfsCounts>(attribution.vfs)),
-      dcfs::cost::CostShardWordFromEnvironment());
+  absl::PrintF("%s%s\n",
+               dcfs::FormatCostLine(
+                   usage, absl::optional_ref<const DiskCounts>(disk_counts), io,
+                   attribution.excluded,
+                   absl::optional_ref<const dcfs::VfsCounts>(attribution.vfs)),
+               dcfs::CostShardWordFromEnvironment());
   return absl::OkStatus();
 }
 

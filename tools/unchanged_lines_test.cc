@@ -189,7 +189,7 @@ TEST(RowsTest, FilesWithTheirUnchangedLinesAndBack) {
 class CommandTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(repo_, script_test::NewDirectory("repo"));
+    ASSERT_OK_AND_ASSIGN(repo_, ScriptNewDirectory("repo"));
     Git({"init", "-q", "-b", "main"});
     Put("tools/names.h",
         "namespace dcfs::testonly {\nint One();\n}  // namespace "
@@ -197,13 +197,11 @@ class CommandTest : public ::testing::Test {
   }
 
   void Put(std::string_view name, std::string_view text) {
-    ASSERT_THAT(script_test::WriteFile(absl::StrCat(repo_, "/", name), text),
-                IsOk());
+    ASSERT_THAT(ScriptWriteFile(absl::StrCat(repo_, "/", name), text), IsOk());
   }
 
   std::string Git(const std::vector<std::string> &args) {
-    absl::StatusOr<std::string> git =
-        ResolveProgram("git", script_test::Env("PATH"));
+    absl::StatusOr<std::string> git = ResolveProgram("git", ScriptEnv("PATH"));
     EXPECT_THAT(git, IsOk());
     std::vector<std::pair<std::string, std::string>> environment = {
         {"GIT_CONFIG_NOSYSTEM", "1"},
@@ -212,9 +210,9 @@ class CommandTest : public ::testing::Test {
         {"GIT_AUTHOR_EMAIL", "t@example.com"},
         {"GIT_COMMITTER_NAME", "Test"},
         {"GIT_COMMITTER_EMAIL", "t@example.com"}};
-    absl::StatusOr<script_test::Outcome> run = script_test::RunScript(
-        git.ok() ? *git : "", args,
-        {.directory = repo_, .environment = environment});
+    absl::StatusOr<ScriptOutcome> run =
+        RunScript(git.ok() ? *git : "", args,
+                  {.directory = repo_, .environment = environment});
     EXPECT_THAT(run, IsOk());
     return run.ok() ? run->output : "";
   }
@@ -227,27 +225,26 @@ class CommandTest : public ::testing::Test {
   }
 
   // The command in the directory of the repository, with `environment`.
-  script_test::Outcome Command(
+  ScriptOutcome Command(
       const std::vector<std::string> &args,
       std::span<const std::pair<std::string, std::string>> environment = {}) {
-    absl::StatusOr<script_test::Outcome> run = script_test::RunScript(
-        script_test::PathFromEnv("UNCHANGED_LINES"), args,
-        {.capture = script_test::Capture::kStdout,
-         .directory = repo_,
-         .environment = environment});
+    absl::StatusOr<ScriptOutcome> run =
+        RunScript(ScriptPathFromEnv("UNCHANGED_LINES"), args,
+                  {.capture = ScriptCapture::kStdout,
+                   .directory = repo_,
+                   .environment = environment});
     EXPECT_THAT(run, IsOk());
-    return run.ok() ? *run : script_test::Outcome{.exit_code = -1};
+    return run.ok() ? *run : ScriptOutcome{.exit_code = -1};
   }
 
-  script_test::Outcome Rows(std::vector<std::string> args) {
+  ScriptOutcome Rows(std::vector<std::string> args) {
     args.insert(args.begin(), absl::StrCat("--workspace=", repo_));
     return Command(args);
   }
 
   // The rows of the range `base`..HEAD.
   std::string Range(const std::string &base) {
-    script_test::Outcome run =
-        Rows({absl::StrCat("--base=", base), "--head=HEAD"});
+    ScriptOutcome run = Rows({absl::StrCat("--base=", base), "--head=HEAD"});
     EXPECT_EQ(run.exit_code, 0);
     return run.output;
   }
@@ -315,8 +312,7 @@ TEST_F(CommandTest, TheWorkspaceIsTheCurrentDirectoryUnlessGiven) {
   std::string base = Commit();
   Put("tools/w.cc", "int W();\n");
   Commit();
-  script_test::Outcome here =
-      Command({absl::StrCat("--base=", base), "--head=HEAD"});
+  ScriptOutcome here = Command({absl::StrCat("--base=", base), "--head=HEAD"});
   EXPECT_EQ(here.exit_code, 0);
   EXPECT_EQ(here.output, Range(base));
   EXPECT_THAT(here.output, HasSubstr("file 1 tools/w.cc\n"));

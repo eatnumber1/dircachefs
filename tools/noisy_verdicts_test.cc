@@ -20,12 +20,12 @@ namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
-using ::dcfs::script_test::NewDirectory;
-using ::dcfs::script_test::Outcome;
-using ::dcfs::script_test::PathFromEnv;
-using ::dcfs::script_test::ReadFile;
-using ::dcfs::script_test::RunScript;
-using ::dcfs::script_test::WriteFile;
+using ::dcfs::RunScript;
+using ::dcfs::ScriptNewDirectory;
+using ::dcfs::ScriptOutcome;
+using ::dcfs::ScriptPathFromEnv;
+using ::dcfs::ScriptReadFile;
+using ::dcfs::ScriptWriteFile;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -37,13 +37,15 @@ constexpr int kThird = kRuns;
 
 class NoisyVerdictsTest : public ::testing::Test {
  protected:
-  void SetUp() override { ASSERT_OK_AND_ASSIGN(logs_, NewDirectory("logs")); }
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(logs_, ScriptNewDirectory("logs"));
+  }
 
   // The log of run `run` of 3 of `target` (`pkg/name`).
   void Run(std::string_view target, int run, std::string_view text) {
-    ASSERT_THAT(WriteFile(absl::StrCat(logs_, "/", target, "/run_", run,
-                                       "_of_3/test.log"),
-                          text),
+    ASSERT_THAT(ScriptWriteFile(absl::StrCat(logs_, "/", target, "/run_", run,
+                                             "_of_3/test.log"),
+                                text),
                 IsOk());
   }
 
@@ -152,20 +154,22 @@ TEST_F(NoisyVerdictsTest, EachShardIsComparedWithTheSameShardOfTheOtherRuns) {
   // with itself, until shard 2 of the third run differs. Bazel names the
   // directory of a sharded run `shard_K_of_S_run_N_of_M`.
   for (int run = 1; run <= kRuns; ++run) {
-    ASSERT_THAT(WriteFile(absl::StrCat(logs_, "/tools/s_test/shard_1_of_2_run_",
-                                       run, "_of_3/test.log"),
-                          "TEST one PASS\n"),
-                IsOk());
-    ASSERT_THAT(WriteFile(absl::StrCat(logs_, "/tools/s_test/shard_2_of_2_run_",
-                                       run, "_of_3/test.log"),
-                          "TEST two PASS\n"),
-                IsOk());
+    ASSERT_THAT(
+        ScriptWriteFile(absl::StrCat(logs_, "/tools/s_test/shard_1_of_2_run_",
+                                     run, "_of_3/test.log"),
+                        "TEST one PASS\n"),
+        IsOk());
+    ASSERT_THAT(
+        ScriptWriteFile(absl::StrCat(logs_, "/tools/s_test/shard_2_of_2_run_",
+                                     run, "_of_3/test.log"),
+                        "TEST two PASS\n"),
+        IsOk());
   }
   EXPECT_THAT(Problems(), IsEmpty());
-  ASSERT_THAT(WriteFile(absl::StrCat(logs_,
-                                     "/tools/s_test/"
-                                     "shard_2_of_2_run_3_of_3/test.log"),
-                        "TEST two FAIL\n"),
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(logs_,
+                                           "/tools/s_test/"
+                                           "shard_2_of_2_run_3_of_3/test.log"),
+                              "TEST two FAIL\n"),
               IsOk());
   std::vector<std::string> problems = Problems();
   ASSERT_EQ(problems.size(), 1);
@@ -178,13 +182,14 @@ TEST_F(NoisyVerdictsTest, ADifferenceInShardOneNamesShardOneOnly) {
   for (int run = 1; run <= kRuns; ++run) {
     std::string base = absl::StrCat(logs_, "/tools/s_test/shard_", 1);
     ASSERT_THAT(
-        WriteFile(absl::StrCat(base, "_of_2_run_", run, "_of_3/test.log"),
-                  run == 2 ? "TEST one FAIL\n" : "TEST one PASS\n"),
+        ScriptWriteFile(absl::StrCat(base, "_of_2_run_", run, "_of_3/test.log"),
+                        run == 2 ? "TEST one FAIL\n" : "TEST one PASS\n"),
         IsOk());
-    ASSERT_THAT(WriteFile(absl::StrCat(logs_, "/tools/s_test/shard_2_of_2_run_",
-                                       run, "_of_3/test.log"),
-                          "TEST two PASS\n"),
-                IsOk());
+    ASSERT_THAT(
+        ScriptWriteFile(absl::StrCat(logs_, "/tools/s_test/shard_2_of_2_run_",
+                                     run, "_of_3/test.log"),
+                        "TEST two PASS\n"),
+        IsOk());
   }
   std::vector<std::string> problems = Problems();
   ASSERT_EQ(problems.size(), 1);
@@ -193,12 +198,12 @@ TEST_F(NoisyVerdictsTest, ADifferenceInShardOneNamesShardOneOnly) {
 }
 
 TEST_F(NoisyVerdictsTest, ATargetWithOneRunIsSkipped) {
+  ASSERT_THAT(ScriptWriteFile(absl::StrCat(logs_, "/tools/a_test/test.log"),
+                              "TEST a FAIL\n"),
+              IsOk());
   ASSERT_THAT(
-      WriteFile(absl::StrCat(logs_, "/tools/a_test/test.log"), "TEST a FAIL\n"),
-      IsOk());
-  ASSERT_THAT(
-      WriteFile(absl::StrCat(logs_, "/tools/b_test/run_1_of_1/test.log"),
-                "TEST a FAIL\n"),
+      ScriptWriteFile(absl::StrCat(logs_, "/tools/b_test/run_1_of_1/test.log"),
+                      "TEST a FAIL\n"),
       IsOk());
   EXPECT_THAT(Problems(), IsEmpty());
 }
@@ -206,9 +211,9 @@ TEST_F(NoisyVerdictsTest, ATargetWithOneRunIsSkipped) {
 TEST_F(NoisyVerdictsTest, ALogThatCannotBeReadIsAnError) {
   Run("tools/a_test", 1, kPass);
   Run("tools/a_test", 2, kPass);
-  ASSERT_THAT(
-      WriteFile(absl::StrCat(logs_, "/tools/a_test/run_3_of_3/other"), "x"),
-      IsOk());
+  ASSERT_THAT(ScriptWriteFile(
+                  absl::StrCat(logs_, "/tools/a_test/run_3_of_3/other"), "x"),
+              IsOk());
   EXPECT_THAT(CompareNoisyVerdicts(logs_), Not(IsOk()));
 }
 
@@ -227,12 +232,12 @@ TEST(NoisyVerdictsLines, TheVerdictLinesAreSortedAndTheRestIsDropped) {
 
 class NoisyVerdictsCommandTest : public NoisyVerdictsTest {
  protected:
-  static Outcome Command(const std::string &directory) {
-    absl::StatusOr<Outcome> run =
-        RunScript(PathFromEnv("NOISY_VERDICTS"),
+  static ScriptOutcome Command(const std::string &directory) {
+    absl::StatusOr<ScriptOutcome> run =
+        RunScript(ScriptPathFromEnv("NOISY_VERDICTS"),
                   {absl::StrCat("--testlogs=", directory)});
     EXPECT_THAT(run, IsOk());
-    return run.ok() ? *run : Outcome{.exit_code = -1};
+    return run.ok() ? *run : ScriptOutcome{.exit_code = -1};
   }
 };
 
@@ -244,7 +249,7 @@ TEST_F(NoisyVerdictsCommandTest, ItExitsZeroWhenTheRunsAgree) {
 TEST_F(NoisyVerdictsCommandTest, ItExitsOneAndPrintsTheDifference) {
   Run("tools/a_test", 1, "TEST a PASS\n");
   Run("tools/a_test", 2, "TEST a FAIL\n");
-  Outcome outcome = Command(logs_);
+  ScriptOutcome outcome = Command(logs_);
   EXPECT_EQ(outcome.exit_code, 1);
   EXPECT_THAT(outcome.output, HasSubstr("//tools:a_test"));
   EXPECT_THAT(outcome.output, HasSubstr("TEST a FAIL"));
@@ -257,12 +262,14 @@ TEST_F(NoisyVerdictsCommandTest, ItExitsTwoOnAMissingDirectory) {
 // The job runs the check after the report and fails on a difference, though
 // it still exits 0 when tests merely failed.
 TEST(NoisyJob, NoisyShRunsTheCheckAndFailsTheJobOnADifference) {
-  ASSERT_OK_AND_ASSIGN(std::string script, ReadFile(PathFromEnv("NOISY_SH")));
+  ASSERT_OK_AND_ASSIGN(std::string script,
+                       ScriptReadFile(ScriptPathFromEnv("NOISY_SH")));
   EXPECT_THAT(script, HasSubstr("//tools:noisy_verdicts"));
   EXPECT_THAT(script, HasSubstr("--testlogs=\"$testlogs\""));
   EXPECT_THAT(script, HasSubstr("differ=1"));
   EXPECT_THAT(script, HasSubstr("exit \"$differ\""));
-  ASSERT_OK_AND_ASSIGN(std::string ci, ReadFile(PathFromEnv("CI_YML")));
+  ASSERT_OK_AND_ASSIGN(std::string ci,
+                       ScriptReadFile(ScriptPathFromEnv("CI_YML")));
   EXPECT_THAT(ci, HasSubstr("tools/noisy_verdicts.h"));
 }
 

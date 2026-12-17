@@ -21,8 +21,6 @@
 namespace dcfs {
 namespace {
 
-using script_test::Outcome;
-
 constexpr int kRefused = 2;
 constexpr int kNotFound = 127;
 constexpr size_t kShebangLimit = 255;  // BINPRM_BUF_SIZE less one.
@@ -31,17 +29,18 @@ constexpr size_t kShebangMargin = 32;
 // Runs the launcher on a script of `body`, with `args`, and DCFS_HOST_TOOLS as
 // `tools` (not set when empty). The environment holds nothing else but a
 // PATH that no script may see.
-Outcome RunLauncher(const std::string &body,
-                    const std::vector<std::string> &args,
-                    std::optional<std::string> tools, bool with_script = true) {
-  absl::StatusOr<std::string> directory = script_test::NewDirectory("launch");
+ScriptOutcome RunLauncher(const std::string &body,
+                          const std::vector<std::string> &args,
+                          std::optional<std::string> tools,
+                          bool with_script = true) {
+  absl::StatusOr<std::string> directory = ScriptNewDirectory("launch");
   EXPECT_TRUE(directory.ok()) << directory.status();
   std::string script = *directory + "/script.sh";
-  EXPECT_TRUE(script_test::WriteFile(script, body).ok());
+  EXPECT_TRUE(ScriptWriteFile(script, body).ok());
   // What the user's login gives programs that run a command by $SHELL: a
   // shell that puts the machine's PATH back (BASH_ENV is bash's zshenv).
   std::string restore = *directory + "/restore-path";
-  EXPECT_TRUE(script_test::WriteFile(restore, "PATH=/usr/bin:/bin\n").ok());
+  EXPECT_TRUE(ScriptWriteFile(restore, "PATH=/usr/bin:/bin\n").ok());
   std::vector<std::pair<std::string, std::string>> environment = {
       {"PATH", "/nonexistent-machine-path"},
       {"SHELL", "/bin/bash"},
@@ -50,53 +49,54 @@ Outcome RunLauncher(const std::string &body,
   std::vector<std::string> argv;
   if (with_script) argv.push_back(script);
   argv.insert(argv.end(), args.begin(), args.end());
-  script_test::Options options;
+  ScriptOptions options;
   options.environment = environment;
   options.replace_environment = true;
-  absl::StatusOr<Outcome> outcome = script_test::RunScript(
-      script_test::PathFromEnv("LAUNCHER"), argv, options);
+  absl::StatusOr<ScriptOutcome> outcome =
+      RunScript(ScriptPathFromEnv("LAUNCHER"), argv, options);
   EXPECT_TRUE(outcome.ok()) << outcome.status();
-  return outcome.ok() ? *outcome : Outcome{.exit_code = -1};
+  return outcome.ok() ? *outcome : ScriptOutcome{.exit_code = -1};
 }
 
 // DCFS_HOST_TOOLS as a test of host_sh_test has it: relative to the working
 // directory, which the launcher makes absolute.
-std::string RelativeTools() { return script_test::Env("DCFS_HOST_TOOLS"); }
+std::string RelativeTools() { return ScriptEnv("DCFS_HOST_TOOLS"); }
 
 std::string ToolsDirectory() {
-  std::string tools = script_test::PathFromEnv("DCFS_HOST_TOOLS");
+  std::string tools = ScriptPathFromEnv("DCFS_HOST_TOOLS");
   return tools.substr(0, tools.rfind('/'));
 }
 
 TEST(HostShLauncher, RefusesWithoutHostTools) {
-  Outcome outcome = RunLauncher("echo ran\n", {}, std::nullopt);
+  ScriptOutcome outcome = RunLauncher("echo ran\n", {}, std::nullopt);
   EXPECT_EQ(outcome.exit_code, kRefused);
   EXPECT_THAT(outcome.output, testing::HasSubstr("DCFS_HOST_TOOLS"));
   EXPECT_THAT(outcome.output, testing::Not(testing::HasSubstr("ran")));
 }
 
 TEST(HostShLauncher, RefusesAnEmptyHostTools) {
-  Outcome outcome = RunLauncher("echo ran\n", {}, "");
+  ScriptOutcome outcome = RunLauncher("echo ran\n", {}, "");
   EXPECT_EQ(outcome.exit_code, kRefused);
   EXPECT_THAT(outcome.output, testing::HasSubstr("DCFS_HOST_TOOLS"));
 }
 
 TEST(HostShLauncher, RefusesWithoutAScript) {
-  Outcome outcome = RunLauncher("", {}, RelativeTools(), /*with_script=*/false);
+  ScriptOutcome outcome =
+      RunLauncher("", {}, RelativeTools(), /*with_script=*/false);
   EXPECT_EQ(outcome.exit_code, kRefused);
   EXPECT_THAT(outcome.output, testing::HasSubstr("usage"));
 }
 
 TEST(HostShLauncher, ExitsNotFoundWhenTheToolsHaveNoShell) {
-  Outcome outcome = RunLauncher("echo ran\n", {}, "/nonexistent/APPLETS");
+  ScriptOutcome outcome = RunLauncher("echo ran\n", {}, "/nonexistent/APPLETS");
   EXPECT_EQ(outcome.exit_code, kNotFound);
   EXPECT_THAT(outcome.output, testing::Not(testing::HasSubstr("ran")));
 }
 
 TEST(HostShLauncher, PathIsTheToolsDirectoryAlone) {
   for (const std::string &tools :
-       {script_test::PathFromEnv("DCFS_HOST_TOOLS"), RelativeTools()}) {
-    Outcome outcome = RunLauncher("echo \"$PATH\"\n", {}, tools);
+       {ScriptPathFromEnv("DCFS_HOST_TOOLS"), RelativeTools()}) {
+    ScriptOutcome outcome = RunLauncher("echo \"$PATH\"\n", {}, tools);
     EXPECT_EQ(outcome.exit_code, 0) << tools;
     EXPECT_EQ(outcome.output, ToolsDirectory() + "\n") << tools;
   }
@@ -107,7 +107,7 @@ TEST(HostShLauncher, PathIsTheToolsDirectoryAlone) {
 // make every fake fail to run, and this test's own path leaves room.
 TEST(HostShLauncher, TheShebangLineFitsTheKernelsLimit) {
   std::string too_long = "/" + std::string(kShebangLimit, 'a') + "/APPLETS";
-  Outcome outcome = RunLauncher("echo ran\n", {}, too_long);
+  ScriptOutcome outcome = RunLauncher("echo ran\n", {}, too_long);
   EXPECT_EQ(outcome.exit_code, kRefused);
   EXPECT_THAT(outcome.output, testing::HasSubstr("#!"));
   size_t line = std::string("#!").size() + ToolsDirectory().size() +
@@ -117,7 +117,7 @@ TEST(HostShLauncher, TheShebangLineFitsTheKernelsLimit) {
 }
 
 TEST(HostShLauncher, ArgumentsReachTheScript) {
-  Outcome outcome =
+  ScriptOutcome outcome =
       RunLauncher("echo \"$#:$1:$2\"\n", {"a b", "c"}, RelativeTools());
   EXPECT_EQ(outcome.output, "2:a b:c\n");
 }
@@ -163,10 +163,10 @@ TEST(HostShLauncher, AnUndeclaredAppletIsNotFound) {
                                        "env sh -c 'cpio -h'",
                                        "env -u X FOO=1 sh -c 'od -h'"};
   for (const std::string &command : commands) {
-    Outcome outcome = RunLauncher(command + "\n", {}, RelativeTools());
+    ScriptOutcome outcome = RunLauncher(command + "\n", {}, RelativeTools());
     EXPECT_EQ(outcome.exit_code, kNotFound) << command;
   }
-  Outcome declared =
+  ScriptOutcome declared =
       RunLauncher("cat /dev/null && echo ok\n", {}, RelativeTools());
   EXPECT_EQ(declared.output, "ok\n");
 }
@@ -222,7 +222,7 @@ const std::set<std::string> &RunsNoCommand() {
 // added to HOST_TOOL_APPLETS has to be classified, by someone who looked.
 TEST(HostShLauncher, EveryDeclaredNameIsClassifiedOnce) {
   absl::StatusOr<std::string> names =
-      script_test::ReadFile(script_test::PathFromEnv("DCFS_HOST_TOOLS"));
+      ScriptReadFile(ScriptPathFromEnv("DCFS_HOST_TOOLS"));
   ASSERT_TRUE(names.ok()) << names.status();
   int tried = 0;
   for (const std::string &name : std::vector<std::string>(
@@ -231,7 +231,7 @@ TEST(HostShLauncher, EveryDeclaredNameIsClassifiedOnce) {
                   static_cast<int>(RunsNoCommand().contains(name));
     EXPECT_EQ(classes, 1) << name << " is in " << classes << " of the lists";
     if (!ExecCapable().contains(name)) continue;
-    Outcome outcome =
+    ScriptOutcome outcome =
         RunLauncher(ExecCapable().at(name) + "\n", {}, RelativeTools());
     EXPECT_EQ(outcome.exit_code, kNotFound) << name;
     ++tried;

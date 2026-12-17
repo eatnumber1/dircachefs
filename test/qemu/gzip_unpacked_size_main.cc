@@ -43,9 +43,9 @@ int main(int argc, char **argv) {
     absl::FPrintF(stderr, "gzip_unpacked_size: cannot read %s\n", argv[1]);
     return 1;
   }
-  absl::StatusOr<std::string> unpacked = dcfs::guest_margin::Gunzip(archive);
+  absl::StatusOr<std::string> unpacked = dcfs::MarginGunzip(archive);
   if (!unpacked.ok()) return Fail(argv[1], unpacked.status());
-  absl::StatusOr<uint64_t> pages = dcfs::guest_margin::TmpfsPages(*unpacked);
+  absl::StatusOr<uint64_t> pages = dcfs::TmpfsPages(*unpacked);
   if (!pages.ok()) return Fail(argv[1], pages.status());
   std::ofstream out(argv[2]);
   out << unpacked->size() << " " << archive.size() << " " << *pages << "\n";

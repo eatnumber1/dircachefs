@@ -19,7 +19,7 @@
 #include "absl/status/statusor.h"
 #include "absl/types/span.h"
 
-namespace dcfs::guest_margin {
+namespace dcfs {
 
 // overhead(mem, cpus), the kernel's own reservations: the pages of the memory
 // that are neither the root's nor the initrd's, measured for a guest that only
@@ -30,7 +30,7 @@ namespace dcfs::guest_margin {
 // memory passes a multiple of 128 MiB; hash tables are sized from it; each
 // CPU takes pages.
 // A guest with a memory or CPU count not here fails the test: measure it.
-struct Overhead {
+struct MarginOverhead {
   int mem_mib;
   int cpus;
   uint64_t pages;
@@ -50,7 +50,7 @@ inline constexpr std::string_view kMeasuredSeries = "6.18";
 // is short of the memory (the same at every size). 1 and 2 CPUs differ by 47
 // pages at 256, 320 and 1024 MiB, and 3 CPUs at 384 read the same as 2 at
 // 320; a section of memmap steps at 288, 448, 576 and 704 MiB.
-inline constexpr Overhead kOverheads[] = {
+inline constexpr MarginOverhead kOverheads[] = {
     {256, 1, 7829},   {256, 2, 7876},   {288, 1, 8341},  {320, 1, 8437},
     {320, 2, 8484},   {384, 1, 8437},   {384, 3, 8484},  {448, 1, 8949},
     {512, 1, 8949},   {576, 1, 9653},   {704, 1, 10165}, {896, 2, 10724},
@@ -58,7 +58,7 @@ inline constexpr Overhead kOverheads[] = {
 };
 
 // What one archive weighs, from gzip_unpacked_size.
-struct ArchiveSize {
+struct MarginArchiveSize {
   uint64_t unpacked_bytes = 0;
   // The bytes the kernel is handed.
   uint64_t packed_bytes = 0;
@@ -68,7 +68,7 @@ struct ArchiveSize {
 
 // One guest test: its memory and the archives its initramfs is made of, by
 // the name a size is known by (BUILD.bazel).
-struct Guest {
+struct MarginGuest {
   std::string target;
   // run-qemu.sh --mem of the default configuration.
   int mem_mib = 0;
@@ -81,7 +81,7 @@ struct Guest {
   std::string ram_disks;
 };
 
-struct Row {
+struct MarginRow {
   std::string target;
   int mem_mib = 0;
   int cpus = 0;
@@ -97,9 +97,9 @@ struct Row {
   double margin_mb = 0;
 };
 
-struct Report {
+struct MarginReport {
   // Every guest whose sizes are all known, the nearest first.
-  std::vector<Row> rows;
+  std::vector<MarginRow> rows;
   // One message for each guest below the floor, and for each archive of a
   // guest that has no size: that guest is neither passed nor in `rows`.
   std::vector<std::string> failures;
@@ -108,20 +108,22 @@ struct Report {
 // Reads a table: one guest to a line, tab separated, as target, mem and cpus
 // (numbers), image, modules, scripts ("-" for none) and ram_disks ("-" for
 // none). An error for a line of another shape, or with no image or modules.
-absl::StatusOr<std::vector<Guest>> ParseGuests(std::string_view table);
+absl::StatusOr<std::vector<MarginGuest>> ParseMarginGuests(
+    std::string_view table);
 
 // Reads the size of each archive, given as lines of its name, its unpacked
 // bytes, its packed bytes and its file pages, separated by tabs.
-absl::StatusOr<std::map<std::string, ArchiveSize>> ParseSizes(
+absl::StatusOr<std::map<std::string, MarginArchiveSize>> ParseMarginSizes(
     std::string_view lines);
 
-Report CheckMargins(const std::vector<Guest> &guests,
-                    const std::map<std::string, ArchiveSize> &sizes,
-                    absl::Span<const Overhead> overheads, double floor_mb);
+MarginReport CheckMargins(const std::vector<MarginGuest> &guests,
+                          const std::map<std::string, MarginArchiveSize> &sizes,
+                          absl::Span<const MarginOverhead> overheads,
+                          double floor_mb);
 
 // The row as a line of the table in the log.
-std::string FormatRow(const Row &row);
+std::string FormatMarginRow(const MarginRow &row);
 
-}  // namespace dcfs::guest_margin
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_MARGIN_H_

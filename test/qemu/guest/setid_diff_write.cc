@@ -3,10 +3,10 @@
 
 #include "test/qemu/guest/setid_diff.h"
 
-namespace dcfs::setid_diff {
+namespace dcfs {
 
-OpKind SelectedOperation() { return OpKind::kWrite; }
+SetidOpKind SetidSelectedOperation() { return SetidOpKind::kWrite; }
 
-std::span<const Divergence> OperationDivergences() { return {}; }
+std::span<const SetidDivergence> SetidOperationDivergences() { return {}; }
 
-}  // namespace dcfs::setid_diff
+}  // namespace dcfs

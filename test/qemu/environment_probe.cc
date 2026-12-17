@@ -28,7 +28,7 @@ int Entries() {
 }
 
 int ShardWord() {
-  absl::PrintF("[%s]\n", dcfs::cost::CostShardWordFromEnvironment());
+  absl::PrintF("[%s]\n", dcfs::CostShardWordFromEnvironment());
   return 0;
 }
 

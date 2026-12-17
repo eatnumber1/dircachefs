@@ -11,7 +11,7 @@
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 
-namespace dcfs::guest_margin {
+namespace dcfs {
 namespace {
 
 constexpr size_t kHeaderBytes = 110;
@@ -60,7 +60,7 @@ bool ParseHeader(std::string_view header, Entry *entry) {
 // The pages an entry of `mode` with data `body` takes of the tmpfs.
 uint64_t PagesOf(uint64_t mode, std::string_view body) {
   if ((mode & kFileTypeMask) == kRegularFile) {
-    return (body.size() + kPageBytes - 1) / kPageBytes;
+    return (body.size() + kMarginPageBytes - 1) / kMarginPageBytes;
   }
   if ((mode & kFileTypeMask) == kSymlink) {
     // do_symlink hands the kernel the body up to its first NUL, and
@@ -100,4 +100,4 @@ absl::StatusOr<uint64_t> TmpfsPages(std::string_view cpio) {
   return pages;
 }
 
-}  // namespace dcfs::guest_margin
+}  // namespace dcfs

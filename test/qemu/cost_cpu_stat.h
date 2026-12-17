@@ -9,7 +9,7 @@
 
 #include "absl/status/statusor.h"
 
-namespace dcfs::cost {
+namespace dcfs {
 
 // The CPU time of a cgroup in microseconds, from its cpu.stat.
 struct CpuStat {
@@ -29,6 +29,6 @@ absl::StatusOr<CpuStat> ParseCpuStat(std::string_view text);
 // report; the COST line carries the usage and nothing reads this one.
 std::string CostCpuLine(const CpuStat &stat);
 
-}  // namespace dcfs::cost
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_COST_CPU_STAT_H_

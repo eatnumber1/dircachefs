@@ -114,7 +114,7 @@ class ScriptTest : public ::testing::Test {
 
   void SetUp() override {
     absl::StatusOr<std::string> root = dcfs::MakeTempDirectory(
-        dcfs::tools::RequiredVariable("TEST_TMPDIR"), "guest_graph_");
+        dcfs::RequiredVariable("TEST_TMPDIR"), "guest_graph_");
     ASSERT_THAT(root, absl_testing::IsOk());
     root_ = *root;
     guest_ = absl::StrCat(root_, "/test/qemu/guest");

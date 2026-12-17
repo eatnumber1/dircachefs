@@ -32,8 +32,8 @@ constexpr char kProgram[] = "usr/sbin/mke2fs";
 class ClosureCheckTest : public testing::Test {
  protected:
   void SetUp() override {
-    std::string real = script_test::PathFromEnv("TREE");
-    ASSERT_OK_AND_ASSIGN(std::string dir, script_test::NewDirectory("cut"));
+    std::string real = ScriptPathFromEnv("TREE");
+    ASSERT_OK_AND_ASSIGN(std::string dir, ScriptNewDirectory("cut"));
     tree_ = dir;
     ASSERT_OK_AND_ASSIGN(needed_, Libraries(real, kProgram));
     ASSERT_THAT(needed_, Not(IsEmpty()));

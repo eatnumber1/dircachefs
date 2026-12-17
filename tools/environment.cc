@@ -15,7 +15,7 @@
 #include "dcfs/subprocess.h"
 #include "dcfs/syscalls.h"
 
-namespace dcfs::tools {
+namespace dcfs {
 
 absl::StatusOr<absl::flat_hash_map<std::string, std::string>>
 ReadEnvironment() {
@@ -31,4 +31,4 @@ ReadEnvironment() {
   return environment;
 }
 
-}  // namespace dcfs::tools
+}  // namespace dcfs

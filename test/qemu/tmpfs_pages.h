@@ -9,9 +9,9 @@
 
 #include "absl/status/statusor.h"
 
-namespace dcfs::guest_margin {
+namespace dcfs {
 
-inline constexpr uint64_t kPageBytes = 4096;
+inline constexpr uint64_t kMarginPageBytes = 4096;
 
 // The blocks of the root tmpfs that unpacking `cpio` (newc archives one after
 // the other, as init/initramfs.c reads them) takes: a page for each page of a
@@ -23,6 +23,6 @@ inline constexpr uint64_t kPageBytes = 4096;
 // where one must be.
 absl::StatusOr<uint64_t> TmpfsPages(std::string_view cpio);
 
-}  // namespace dcfs::guest_margin
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_TMPFS_PAGES_H_

@@ -8,7 +8,7 @@
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::cost {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOkAndHolds;
@@ -74,4 +74,4 @@ TEST(CostCpuStatTest, NoLineWhereTheSplitIsUnknown) {
 }
 
 }  // namespace
-}  // namespace dcfs::cost
+}  // namespace dcfs

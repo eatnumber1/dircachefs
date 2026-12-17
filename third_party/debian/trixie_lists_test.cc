@@ -132,12 +132,9 @@ std::map<std::string, std::set<std::string>> Dependencies(
 class TrixieListsTest : public testing::Test {
  protected:
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(
-        module_, script_test::ReadFile(script_test::PathFromEnv("MODULE")));
-    ASSERT_OK_AND_ASSIGN(
-        lock_, script_test::ReadFile(script_test::PathFromEnv("LOCK")));
-    ASSERT_OK_AND_ASSIGN(
-        bzl_, script_test::ReadFile(script_test::PathFromEnv("PACKAGES")));
+    ASSERT_OK_AND_ASSIGN(module_, ScriptReadFile(ScriptPathFromEnv("MODULE")));
+    ASSERT_OK_AND_ASSIGN(lock_, ScriptReadFile(ScriptPathFromEnv("LOCK")));
+    ASSERT_OK_AND_ASSIGN(bzl_, ScriptReadFile(ScriptPathFromEnv("PACKAGES")));
   }
 
   std::string module_;
@@ -203,14 +200,13 @@ TEST_F(TrixieListsTest, EveryDependencyIsListedOrNotNeeded) {
 // qemu_kernel.bzl declares (dd, diff, install, pahole, python3) are all
 // wrappers of the trixie host tree, now that `kbuild` is //third_party/debian.
 TEST_F(TrixieListsTest, EveryToolOfTheKernelBuildHasAWrapper) {
-  ASSERT_OK_AND_ASSIGN(
-      std::string linux_bzl,
-      script_test::ReadFile(script_test::PathFromEnv("LINUX_BZL")));
+  ASSERT_OK_AND_ASSIGN(std::string linux_bzl,
+                       ScriptReadFile(ScriptPathFromEnv("LINUX_BZL")));
   size_t used = linux_bzl.find("\n_USED = [");
   ASSERT_NE(used, std::string::npos);
   std::set<std::string> wrappers;
   for (std::string_view name :
-       absl::StrSplit(script_test::Env("WRAPPERS"), ' ', absl::SkipEmpty())) {
+       absl::StrSplit(ScriptEnv("WRAPPERS"), ' ', absl::SkipEmpty())) {
     wrappers.emplace(name);
   }
   std::set<std::string> needed = {"awk",     "bc", "bison",  "dd",     "diff",

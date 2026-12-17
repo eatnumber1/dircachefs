@@ -14,7 +14,7 @@
 #include "absl/status/statusor.h"
 #include "absl/strings/str_cat.h"
 
-namespace dcfs::guest_margin {
+namespace dcfs {
 namespace {
 
 constexpr size_t kSinkBytes = 65536;
@@ -27,7 +27,7 @@ size_t SkipZeros(std::string_view bytes, size_t from) {
 
 }  // namespace
 
-absl::StatusOr<std::string> Gunzip(std::string_view archive) {
+absl::StatusOr<std::string> MarginGunzip(std::string_view archive) {
   z_stream stream = {};
   // 16 + the largest window: a gzip header, which ends the member at its
   // trailer.
@@ -68,4 +68,4 @@ absl::StatusOr<std::string> Gunzip(std::string_view archive) {
   return unpacked;
 }
 
-}  // namespace dcfs::guest_margin
+}  // namespace dcfs

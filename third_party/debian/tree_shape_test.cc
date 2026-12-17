@@ -19,7 +19,7 @@ namespace fs = std::filesystem;
 
 TEST(TreeShapeTest, TheTreesAreShapedForTheirUsers) {
   std::vector<std::string> trees =
-      absl::StrSplit(script_test::Env("TREES"), ' ', absl::SkipEmpty());
+      absl::StrSplit(ScriptEnv("TREES"), ' ', absl::SkipEmpty());
   ASSERT_FALSE(trees.empty());
   for (const std::string &name : trees) {
     fs::path tree = fs::absolute(name);

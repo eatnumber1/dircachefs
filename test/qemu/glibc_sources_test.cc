@@ -15,8 +15,8 @@
 namespace dcfs {
 namespace {
 
-using ::dcfs::script_test::PathFromEnv;
-using ::dcfs::script_test::ReadFile;
+using ::dcfs::ScriptPathFromEnv;
+using ::dcfs::ScriptReadFile;
 
 // The glibc files every dynamic guest program gets: the C library, the math
 // library and the loader.
@@ -27,17 +27,17 @@ constexpr std::string_view kGlibcFiles[] = {
 };
 
 void ExpectTheSysrootsGlibc(std::string_view tree_variable) {
-  std::string sysroot = PathFromEnv("DCFS_SYSROOT");
-  std::string tree = PathFromEnv(tree_variable);
+  std::string sysroot = ScriptPathFromEnv("DCFS_SYSROOT");
+  std::string tree = ScriptPathFromEnv(tree_variable);
   ASSERT_FALSE(sysroot.empty());
   ASSERT_FALSE(tree.empty()) << tree_variable;
   for (std::string_view file : kGlibcFiles) {
     ASSERT_OK_AND_ASSIGN(
         std::string from_sysroot,
-        ReadFile(absl::StrCat(sysroot, "/lib/x86_64-linux-gnu/", file)));
+        ScriptReadFile(absl::StrCat(sysroot, "/lib/x86_64-linux-gnu/", file)));
     ASSERT_OK_AND_ASSIGN(
         std::string from_tree,
-        ReadFile(absl::StrCat(tree, "/usr/lib/x86_64-linux-gnu/", file)));
+        ScriptReadFile(absl::StrCat(tree, "/usr/lib/x86_64-linux-gnu/", file)));
     EXPECT_TRUE(from_sysroot == from_tree)
         << file << " of the sysroot and of " << tree_variable
         << " are not the same libc6";

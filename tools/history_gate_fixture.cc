@@ -162,7 +162,7 @@ absl::Status Term(const Environment &environment,
 
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
-  absl::StatusOr<Environment> environment = dcfs::tools::ReadEnvironment();
+  absl::StatusOr<Environment> environment = dcfs::ReadEnvironment();
   if (!environment.ok()) {
     absl::FPrintF(stderr, "%s\n", environment.status().ToString());
     return kNoVerdict;

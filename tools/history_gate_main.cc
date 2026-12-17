@@ -1777,7 +1777,7 @@ int Gate::Run(const std::vector<std::string> &args) {
 // NOLINTNEXTLINE(bugprone-exception-escape): only std::bad_alloc can escape.
 int main(int argc, char **argv) {
   absl::StatusOr<absl::flat_hash_map<std::string, std::string>> environment =
-      dcfs::tools::ReadEnvironment();
+      dcfs::ReadEnvironment();
   if (!environment.ok()) {
     absl::FPrintF(stderr, "history_gate: %s\n",
                   environment.status().ToString());

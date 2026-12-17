@@ -616,20 +616,11 @@ dcfs/umount_helper_test.cc|ForkHolder|cppcoreguidelines-avoid-magic-numbers|1
 dcfs/umount_helper_test.cc|ForkHolder|status_dropped|1
 dcfs/umount_helper_test.cc|LockDir|concurrency-mt-unsafe|1
 dcfs/umount_helper_test.cc|TEST|cppcoreguidelines-avoid-magic-numbers|4
-test/qemu/cost_attribution.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/cost_attribution.cc|CostShardWordFromEnvironment|status_dropped|1
 test/qemu/cost_attribution.cc|DaemonCountsReport|status_dropped|1
-test/qemu/cost_attribution.h|<file scope>|nested_dcfs_namespace|1
 test/qemu/cost_attribution.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
-test/qemu/cost_attribution_test.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/cost_bpf.h|<file scope>|cppcoreguidelines-avoid-magic-numbers|1
 test/qemu/cost_bpf.h|<file scope>|google-runtime-int|14
-test/qemu/cost_cpu_stat.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/cost_cpu_stat.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/cost_cpu_stat_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/cpio_newc.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/cpio_newc.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/cpio_newc_test.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/environment_probe_test.cc|Probe|status_dropped|1
 test/qemu/fake_clock.cc|main|status_dropped|1
 test/qemu/fake_qemu.cc|main|status_dropped|1
@@ -643,17 +634,6 @@ test/qemu/guest/mem_sampler.cc|RamdisksKib|status_dropped|2
 test/qemu/guest/mem_sampler.cc|ReadFile|status_dropped|1
 test/qemu/guest/rename_diff_test.cc|BindReadOnly|status_dropped|1
 test/qemu/guest/rename_observer_test.cc|RunScenario|status_uninitialized|3
-test/qemu/guest/setid_diff.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/setid_diff.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/setid_diff_chown.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/setid_diff_copy_file_range.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/setid_diff_fallocate.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/setid_diff_otrunc.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/setid_diff_punch.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/setid_diff_setacl.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/setid_diff_truncate.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/setid_diff_write.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/setid_diff_zero.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/guest/sibylfs_report.cc|SibylfsExitStatus|status_dropped|1
 test/qemu/guest/stacked_backing_test.cc|Differential|const_local_value|1
 test/qemu/guest/stacked_backing_test.cc|Stack|const_local_value|1
@@ -662,18 +642,7 @@ test/qemu/guest/sync_point_counts.cc|BdiName|status_dropped|1
 test/qemu/guest/sync_point_counts_test.cc|TEST|status_dropped|5
 test/qemu/guest/time_travel_iowait_test.cc|ReadOnce|status_dropped|1
 test/qemu/guest/xattr_limits_test.cc|TEST_F|status_dropped|3
-test/qemu/guest_closure.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest_closure.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest_closure_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest_margin.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest_margin.h|<file scope>|nested_dcfs_namespace|1
 test/qemu/guest_margin.h|<file scope>|modernize-use-designated-initializers|14
-test/qemu/guest_margin_boots_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest_margin_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest_margin_unit_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/gzip_unpacked_size.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/gzip_unpacked_size.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/gzip_unpacked_size_test.cc|<file scope>|nested_dcfs_namespace|1
 test/qemu/harness_waits_test.cc|Spawn|status_dropped|1
 test/qemu/missing_source_test.cc|RunScript|status_dropped|1
 test/qemu/mkinitramfs_tree_test.cc|MakeTree|status_dropped|2
@@ -682,14 +651,7 @@ test/qemu/pressure_probe_test.cc|Probe|status_dropped|1
 test/qemu/run_qemu_verdict_cc_test.cc|RunQemu|status_dropped|1
 test/qemu/sqlite_durability_lib_test.cc|EpochStates|status_dropped|1
 test/qemu/strace_budget_test.cc|Compare|status_dropped|1
-test/qemu/tmpfs_pages.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/tmpfs_pages.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/tmpfs_pages_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/uml_boot_marker.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/uml_verdict.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/uml_verdict.h|<file scope>|nested_dcfs_namespace|1
-test/qemu/uml_verdict.h|struct Disk {|cppcoreguidelines-pro-type-member-init|1
-test/qemu/uml_verdict_test.cc|<file scope>|nested_dcfs_namespace|1
+test/qemu/uml_verdict.h|struct UmlDisk {|cppcoreguidelines-pro-type-member-init|1
 third_party/debian/closure_check.cc|ElfPrograms|char_pointer_string|1
 third_party/debian/closure_check.cc|ElfPrograms|iterator_pair_algorithm|1
 third_party/debian/closure_check.cc|List|const_local_value|1
@@ -705,9 +667,6 @@ third_party/debian/tree_links.cc|FormatReport|iterator_pair_algorithm|2
 third_party/debian/tree_links.cc|Links|iterator_pair_algorithm|1
 third_party/debian/tree_links.cc|ReversedParts|iterator_pair_algorithm|1
 third_party/debian/tree_shape_test.cc|TEST|char_pointer_string|1
-third_party/linux/need_fragment.cc|<file scope>|nested_dcfs_namespace|1
-third_party/linux/need_fragment.h|<file scope>|nested_dcfs_namespace|1
-third_party/linux/need_fragment_test.cc|<file scope>|nested_dcfs_namespace|1
 third_party/linux/need_fragment_test.cc|ReadPath|status_dropped|1
 third_party/linux/qemu_boot_init.cc|main|status_dropped|1
 tools/banned_symbols_fixture.cc|main|concurrency-mt-unsafe|1
@@ -716,10 +675,6 @@ tools/banned_symbols_fixture.cc|main|misc-include-cleaner|1
 tools/banned_symbols_fixture.cc|main|readability-implicit-bool-conversion|1
 # the fixture defines the banned libc symbol by its name on purpose.
 tools/banned_symbols_fixture.cc|nftw64|function_names|1
-tools/collect_logs_test.cc|<file scope>|nested_dcfs_namespace|1
-tools/commit_subjects_test.cc|<file scope>|nested_dcfs_namespace|1
-tools/environment.cc|<file scope>|nested_dcfs_namespace|1
-tools/environment.h|<file scope>|nested_dcfs_namespace|1
 tools/gated_files.cc|CheckGatedFilesRange|const_local_value|1
 tools/gated_files_main.cc|main|const_local_value|2
 tools/gated_files_test.cc|HistoryRunner|const_local_value|2
@@ -727,8 +682,6 @@ tools/gated_files_test.cc|ParseFixture|const_local_value|1
 tools/gated_files_test.cc|ReadRange|const_local_value|1
 tools/gated_files_test.cc|Run|const_local_value|2
 tools/gated_files_test.cc|TEST|const_local_value|5
-tools/history_gate_test.cc|<file scope>|nested_dcfs_namespace|1
-tools/host_sh_structure_test.cc|<file scope>|nested_dcfs_namespace|1
 tools/process_runner_test.cc|RunSh|const_local_value|1
 tools/process_runner_test.cc|TEST|const_local_value|4
 bench/dcfs_bench.cc|ParseBenchFlags|char_pointer_string|1
@@ -827,13 +780,4 @@ test/qemu/guest/kernel_facts_test.cc|Describe|char_pointer_string|1
 tools/banned_symbols_fixture.cc|main|char_pointer_string|1
 tools/gated_files_main.cc|Env|char_pointer_string|1
 tools/gated_files_main.cc|main|char_pointer_string|1
-tools/script_test.cc|<file scope>|nested_dcfs_namespace|1
-tools/script_test.h|<file scope>|nested_dcfs_namespace|1
-tools/shard_test.cc|<file scope>|nested_dcfs_namespace|1
-tools/test_environment.cc|<file scope>|nested_dcfs_namespace|1
-tools/test_environment.h|<file scope>|nested_dcfs_namespace|1
 tools/testutil.h|<file scope>|char_pointer_string|2
-tools/trim_disk_cache_test.cc|<file scope>|nested_dcfs_namespace|1
-test/qemu/guest/pynfs_rpc_timeout_probes.h|<file scope>|top_level_namespace|1
-tools/progress.cc|<file scope>|top_level_namespace|1
-tools/progress.h|<file scope>|top_level_namespace|1

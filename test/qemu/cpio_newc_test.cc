@@ -16,7 +16,7 @@
 #include "absl/strings/str_cat.h"
 #include "gtest/gtest.h"
 
-namespace dcfs::cpio {
+namespace dcfs {
 namespace {
 
 constexpr std::string_view kMagic = "070701";
@@ -104,4 +104,4 @@ TEST(ScriptsArchive, GivesEveryEntryAnInodeOfItsOwn) {
 }
 
 }  // namespace
-}  // namespace dcfs::cpio
+}  // namespace dcfs

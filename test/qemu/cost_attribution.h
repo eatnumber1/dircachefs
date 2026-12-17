@@ -17,13 +17,13 @@
 #include "absl/types/optional_ref.h"
 #include "test/qemu/environment.h"
 
-namespace dcfs::cost {
+namespace dcfs {
 
-using Layout = absl::flat_hash_map<std::string, uint32_t>;
+using CostLayout = absl::flat_hash_map<std::string, uint32_t>;
 
 // Member byte offsets and enum values from the running kernel's BTF v1
 // (vmlinux's: the guest kernels have every driver built in).
-absl::StatusOr<Layout> ReadLayout(std::string_view btf);
+absl::StatusOr<CostLayout> ReadLayout(std::string_view btf);
 
 struct Attribution {
   uint64_t raw_bytes = 0;
@@ -158,5 +158,5 @@ absl::StatusOr<Attribution> ReadCostLedger(std::string_view ledger);
 absl::StatusOr<VfsCounts> ReadVfsCounts(std::string_view vfs);
 absl::Status CheckAggregationErrors(uint64_t errors);
 
-}  // namespace dcfs::cost
+}  // namespace dcfs
 #endif  // TEST_QEMU_COST_ATTRIBUTION_H_

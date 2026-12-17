@@ -24,13 +24,12 @@ class TreeLinksTest : public testing::Test {
  protected:
   void SetUp() override {
     const auto *info = testing::UnitTest::GetInstance()->current_test_info();
-    ASSERT_OK_AND_ASSIGN(std::string dir,
-                         script_test::NewDirectory(info->name()));
+    ASSERT_OK_AND_ASSIGN(std::string dir, ScriptNewDirectory(info->name()));
     root_ = dir;
   }
 
   void File(const std::string &path) {
-    ASSERT_THAT(script_test::WriteFile((root_ / path).string(), "x"),
+    ASSERT_THAT(ScriptWriteFile((root_ / path).string(), "x"),
                 absl_testing::IsOk());
   }
   void Link(const std::string &path, const std::string &target) {

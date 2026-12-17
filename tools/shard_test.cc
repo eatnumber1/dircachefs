@@ -20,7 +20,7 @@
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
 
-namespace dcfs::script_test {
+namespace dcfs {
 namespace {
 
 using ::testing::ElementsAre;
@@ -43,25 +43,27 @@ std::vector<std::string> Input() {
 class ShardTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    script_ = PathFromEnv("SHARD");
-    ASSERT_OK_AND_ASSIGN(dir_, NewDirectory("shard"));
+    script_ = ScriptPathFromEnv("SHARD");
+    ASSERT_OK_AND_ASSIGN(dir_, ScriptNewDirectory("shard"));
   }
 
   // The script over `lines` with `args`.
-  absl::StatusOr<Outcome> Run(const std::vector<std::string> &lines,
-                              const std::vector<std::string> &args,
-                              Capture capture = Capture::kOutput) {
+  absl::StatusOr<ScriptOutcome> Run(
+      const std::vector<std::string> &lines,
+      const std::vector<std::string> &args,
+      ScriptCapture capture = ScriptCapture::kOutput) {
     std::string input = absl::StrCat(absl::StrJoin(lines, "\n"), "\n");
     std::string path = absl::StrCat(dir_, "/input");
-    RETURN_IF_ERROR(WriteFile(path, input));
+    RETURN_IF_ERROR(ScriptWriteFile(path, input));
     return RunScript(script_, args, {.capture = capture, .stdin_file = path});
   }
 
   // The lines of shard `i` of `n` over `lines`; the script must succeed.
   absl::StatusOr<std::vector<std::string>> Shard(
       const std::vector<std::string> &lines, size_t i, size_t n) {
-    ASSIGN_OR_RETURN(Outcome run, Run(lines, {absl::StrCat(i), absl::StrCat(n)},
-                                      Capture::kStdout));
+    ASSIGN_OR_RETURN(
+        ScriptOutcome run,
+        Run(lines, {absl::StrCat(i), absl::StrCat(n)}, ScriptCapture::kStdout));
     if (run.exit_code != 0) {
       return absl::InternalError(
           absl::StrCat("exit ", run.exit_code, ": ", run.output));
@@ -158,7 +160,7 @@ TEST_F(ShardTest, MisuseIsRefusedWithStatus2AndTheUsage) {
                                              {"0", "03"},
                                              {"00", "1"},
                                              {"", "1"}}) {
-    ASSERT_OK_AND_ASSIGN(Outcome run, Run(Input(), args));
+    ASSERT_OK_AND_ASSIGN(ScriptOutcome run, Run(Input(), args));
     EXPECT_EQ(run.exit_code, 2) << "args: " << absl::StrJoin(args, " ");
     EXPECT_THAT(run.output, HasSubstr("I N   (0 <= I < N, N >= 1)"));
     EXPECT_THAT(run.output, HasSubstr("usage: "));
@@ -169,14 +171,15 @@ TEST_F(ShardTest, MisuseIsRefusedWithStatus2AndTheUsage) {
 // and the other lines are still dealt out.
 TEST_F(ShardTest, AnUnknownSizeIsNamedAndTheOthersAreStillDealt) {
   std::vector<std::string> input = {"small //a:1", "huge //x:y", "large //b:2"};
-  ASSERT_OK_AND_ASSIGN(Outcome both, Run(input, {"0", "1"}));
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome both, Run(input, {"0", "1"}));
   EXPECT_EQ(both.exit_code, 1);
   EXPECT_THAT(both.output,
               HasSubstr("shard: unknown size \"huge\" for //x:y\n"));
-  ASSERT_OK_AND_ASSIGN(Outcome out, Run(input, {"0", "1"}, Capture::kStdout));
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome out,
+                       Run(input, {"0", "1"}, ScriptCapture::kStdout));
   EXPECT_EQ(out.exit_code, 1);
   EXPECT_EQ(out.output, "//a:1\n//b:2\n");
 }
 
 }  // namespace
-}  // namespace dcfs::script_test
+}  // namespace dcfs

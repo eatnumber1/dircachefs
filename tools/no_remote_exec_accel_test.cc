@@ -129,7 +129,7 @@ std::string CcCase(const std::vector<std::string> &deps = {}) {
 class FixtureTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    root_ = fs::path(dcfs::tools::RequiredVariable("TEST_TMPDIR")) /
+    root_ = fs::path(dcfs::RequiredVariable("TEST_TMPDIR")) /
             ::testing::UnitTest::GetInstance()->current_test_info()->name();
     fs::create_directories(root_ / "t");
   }
@@ -391,7 +391,7 @@ TEST_F(FixtureTest, EachSwitchIsFound) {
 }
 
 std::string Slurp(std::string_view variable) {
-  std::optional<std::string> path = dcfs::tools::TestVariable(variable);
+  std::optional<std::string> path = dcfs::TestVariable(variable);
   EXPECT_TRUE(path.has_value()) << variable;
   std::ifstream in(path.value_or(""));
   EXPECT_TRUE(in.is_open()) << variable;
@@ -405,8 +405,7 @@ class RealTreeTest : public ::testing::Test {
   void SetUp() override {
     // The root of the runfiles, where Bazel declared the tree's files; not
     // canonical, which would leave them for the real checkout.
-    std::optional<std::string> anchor =
-        dcfs::tools::TestVariable("TREE_ANCHOR");
+    std::optional<std::string> anchor = dcfs::TestVariable("TREE_ANCHOR");
     if (!anchor.has_value()) FAIL() << "TREE_ANCHOR is not set";
     root_ = fs::absolute(*anchor).parent_path();
     for (std::string_view line : absl::StrSplit(Slurp("TAGGED_TESTS"), '\n')) {

@@ -16,10 +16,10 @@
 #include "absl/functional/function_ref.h"
 #include "test/qemu/uml_boot_marker.h"
 
-namespace dcfs::uml {
+namespace dcfs {
 
 // run-qemu.sh's disk-spec: <device>:<fstype>:<size>[:<mkfs options>].
-struct Disk {
+struct UmlDisk {
   char letter;
   std::string fstype;
   std::uint64_t bytes;
@@ -27,20 +27,20 @@ struct Disk {
 };
 
 // "320M" as bytes: a number with an optional K, M or G of 1024 (truncate's).
-std::optional<std::uint64_t> ParseSize(std::string_view text);
+std::optional<std::uint64_t> ParseUmlSize(std::string_view text);
 
 // Fills `disk`; on a bad spec returns false and says why in `error`.
-bool ParseDisk(std::string_view spec, Disk *disk, std::string *error);
+bool ParseUmlDisk(std::string_view spec, UmlDisk *disk, std::string *error);
 
 // run-qemu.sh's rootfs disk: the letter after the highest of `disks` (a, with
 // none). nullopt, and why in `error`, when the letters run out.
-std::optional<char> RootfsLetter(const std::vector<Disk> &disks,
-                                 std::string *error);
+std::optional<char> UmlRootfsLetter(const std::vector<UmlDisk> &disks,
+                                    std::string *error);
 
 // "" when `disk` can be made with the --mkfs-xfs-options the runner was given
 // (xfs_mkfs_options.bzl, a comma list): an xfs disk without them would be a
 // plain xfs, which lacks the features dcfs's tests need and fails nothing.
-std::string XfsOptionsRefusal(const Disk &disk,
+std::string XfsOptionsRefusal(const UmlDisk &disk,
                               std::string_view mkfs_xfs_options);
 
 // "" when the options of a shell test are consistent: --rootfs and --append
@@ -52,19 +52,20 @@ std::string ShellOptionsRefusal(bool has_script, bool has_rootfs,
 // run-qemu.sh's order: dcfs_test=<script> (when there is a script),
 // dcfs_rootfs=/dev/vd<letter> (when `rootfs_letter` is not '\0'), then the
 // words of `append` (split at spaces; empty words dropped).
-std::vector<std::string> GuestWords(std::string_view script, char rootfs_letter,
-                                    std::string_view append);
+std::vector<std::string> UmlGuestWords(std::string_view script,
+                                       char rootfs_letter,
+                                       std::string_view append);
 
 // Copies the file `from` to `to` (replacing it) as a file the owner may write,
 // whatever the mode of `from`: UML writes its disks, and Bazel's outputs are
 // read-only. False, and why (with the errno text) in `error`, when opening,
 // reading, writing or closing fails.
-bool CopyDiskImage(const std::string &from, const std::string &to,
-                   std::string *error);
+bool UmlCopyDiskImage(const std::string &from, const std::string &to,
+                      std::string *error);
 
 // "" when no value of `options` ({name, value}) is empty, else the first one's
 // name: a runner started without an option must not mean "none".
-std::string MissingOption(
+std::string UmlMissingOption(
     const std::vector<std::pair<std::string, std::string>> &options);
 
 // "" when the rows of test_needs.txt for `label` name only needs that
@@ -85,30 +86,30 @@ std::string TimeTravelRefusal(std::string_view label,
 // `time_travel` is set, and `dcfs_noisy=1` (guest/init then leaves the quiet
 // kernel's sysctls at the kernel's defaults, as run-qemu.sh's word does) when
 // `noisy` is.
-std::vector<std::string> KernelWords(bool time_travel, bool noisy);
+std::vector<std::string> UmlKernelWords(bool time_travel, bool noisy);
 
 // Whether DCFS_NOISY=1 is set (`get` is getenv): the weekly noisy run. UML
 // honours the sysctl half of it; its one CPU stays one (run-qemu.sh gives a
 // noisy guest two).
-bool NoisyRequested(
+bool UmlNoisyRequested(
     absl::FunctionRef<std::optional<std::string>(std::string_view)> get);
 
 // "" when none of the environment knobs that run-qemu.sh turns into guest
 // behaviour (DCFS_SEED, DCFS_FORCE_CPUS, DCFS_MEM, DCFS_WALFRAMES) is set,
 // else the one that is: this runner does not honour them. DCFS_NOISY is
-// honoured (NoisyRequested). `get` is getenv.
+// honoured (UmlNoisyRequested). `get` is getenv.
 std::string UnsupportedKnob(
     absl::FunctionRef<std::optional<std::string>(std::string_view)> get);
 
 // How a guest test ends: a unit test (run-qemu.sh --unit) with a
 // DCFS-TEST-EXIT= line, a shell-driven test with ALL-TESTS-PASSED or
 // TEST-FAILED.
-enum class Mode { kUnit, kShell };
+enum class UmlMode { kUnit, kShell };
 
 // What the guest's console showed, as run-qemu.sh reads the serial log.
-class Verdict {
+class UmlVerdict {
  public:
-  explicit Verdict(Mode mode = Mode::kUnit) : mode_(mode) {}
+  explicit UmlVerdict(UmlMode mode = UmlMode::kUnit) : mode_(mode) {}
 
   void Feed(std::string_view line);
 
@@ -123,7 +124,7 @@ class Verdict {
   std::string FailureReason(int wait_status) const;
 
  private:
-  Mode mode_;
+  UmlMode mode_;
   std::string last_exit_, first_failure_, oom_, invariant_;
   bool saw_passed_ = false;
   bool saw_failed_ = false;
@@ -132,6 +133,6 @@ class Verdict {
   bool initramfs_failed_ = false;
 };
 
-}  // namespace dcfs::uml
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_UML_VERDICT_H_

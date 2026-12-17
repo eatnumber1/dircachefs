@@ -13,7 +13,7 @@
 // both are handled in CheckCase and judged against the table in the last
 // test. The tables are data: an operation family has its cells in kPorted
 // and kAliased and one source of its own (setid_diff_<op>.cc) that selects
-// it; a row in Divergences() records an approved price.
+// it; a row in SetidDivergences() records an approved price.
 
 #include "test/qemu/guest/setid_diff.h"
 
@@ -62,93 +62,93 @@
 #include "gtest/gtest.h"
 #include "test/qemu/guest/guest.h"
 
-namespace dcfs::setid_diff {
+namespace dcfs {
 
 using ::absl_testing::IsOk;
 
-std::string_view CallerName(CallerKind kind) {
+std::string_view SetidCallerName(SetidCallerKind kind) {
   switch (kind) {
-    case CallerKind::kOwner:
+    case SetidCallerKind::kOwner:
       return "owner";
-    case CallerKind::kOther:
+    case SetidCallerKind::kOther:
       return "other";
-    case CallerKind::kMember:
+    case SetidCallerKind::kMember:
       return "member";
-    case CallerKind::kRoot:
+    case SetidCallerKind::kRoot:
       return "root";
-    case CallerKind::kNoFsetid:
+    case SetidCallerKind::kNoFsetid:
       return "nofsetid";
-    case CallerKind::kUserNs:
+    case SetidCallerKind::kUserNs:
       return "userns";
-    case CallerKind::kUserNsMapped:
+    case SetidCallerKind::kUserNsMapped:
       return "usernsmapped";
-    case CallerKind::kFsetid:
+    case SetidCallerKind::kFsetid:
       return "fsetid";
-    case CallerKind::kCapChown:
+    case SetidCallerKind::kCapChown:
       return "capchown";
   }
   return "unknown";
 }
 
-std::optional<Identity> CallerIdentity(CallerKind kind) {
+std::optional<Identity> SetidCallerIdentity(SetidCallerKind kind) {
   switch (kind) {
-    case CallerKind::kOwner:
-    case CallerKind::kOther:
+    case SetidCallerKind::kOwner:
+    case SetidCallerKind::kOther:
       return Identity{.uid = kBobUid, .gid = kBobGid, .groups = {kBobGid}};
-    case CallerKind::kMember:
+    case SetidCallerKind::kMember:
       return Identity{.uid = kAliceUid,
                       .gid = kAliceGid,
                       .groups = {kAliceGid, kSharedGroup}};
-    case CallerKind::kRoot:
-    case CallerKind::kNoFsetid:
-    case CallerKind::kUserNs:
-    case CallerKind::kUserNsMapped:
-    case CallerKind::kFsetid:
-    case CallerKind::kCapChown:
+    case SetidCallerKind::kRoot:
+    case SetidCallerKind::kNoFsetid:
+    case SetidCallerKind::kUserNs:
+    case SetidCallerKind::kUserNsMapped:
+    case SetidCallerKind::kFsetid:
+    case SetidCallerKind::kCapChown:
       return std::nullopt;
   }
   return std::nullopt;
 }
 
-uid_t CallerFileUid(CallerKind kind) {
-  return kind == CallerKind::kOwner ? kBobUid : 0;
+uid_t SetidCallerFileUid(SetidCallerKind kind) {
+  return kind == SetidCallerKind::kOwner ? kBobUid : 0;
 }
 
-std::string_view OpName(OpKind op) {
+std::string_view SetidOpName(SetidOpKind op) {
   switch (op) {
-    case OpKind::kWrite:
+    case SetidOpKind::kWrite:
       return "write";
-    case OpKind::kFallocate:
+    case SetidOpKind::kFallocate:
       return "fallocate";
-    case OpKind::kPunchHole:
+    case SetidOpKind::kPunchHole:
       return "punch";
-    case OpKind::kZeroRange:
+    case SetidOpKind::kZeroRange:
       return "zero";
-    case OpKind::kCopyFileRange:
+    case SetidOpKind::kCopyFileRange:
       return "copy_file_range";
-    case OpKind::kTruncate:
+    case SetidOpKind::kTruncate:
       return "truncate";
-    case OpKind::kOTrunc:
+    case SetidOpKind::kOTrunc:
       return "otrunc";
-    case OpKind::kChown:
+    case SetidOpKind::kChown:
       return "chown";
-    case OpKind::kSetAcl:
+    case SetidOpKind::kSetAcl:
       return "setacl";
   }
   return "unknown";
 }
 
 // The uid of a case's file: its file_uid, or its caller's default.
-uid_t CaseFileUid(const CaseSpec &spec) {
-  return spec.file_uid.value_or(CallerFileUid(spec.caller));
+uid_t SetidCaseFileUid(const SetidCaseSpec &spec) {
+  return spec.file_uid.value_or(SetidCallerFileUid(spec.caller));
 }
 
-absl::StatusOr<FileState> ReadState(std::string_view path) {
+absl::StatusOr<SetidFileState> SetidReadState(std::string_view path) {
   ASSIGN_OR_RETURN(struct stat st, syscalls::stat(path));
-  FileState state{.uid = st.st_uid,
-                  .gid = st.st_gid,
-                  .mode = static_cast<mode_t>(st.st_mode & kModeBits),
-                  .xattrs = {}};
+  SetidFileState state{.uid = st.st_uid,
+                       .gid = st.st_gid,
+                       .mode = static_cast<mode_t>(st.st_mode & kModeBits),
+                       .xattrs = {}};
   // chosen: 4 KiB, one page. The name list of a file whose only xattr is
   // the 20-byte file capability is 20 bytes ("security.capability" and its
   // NUL); a buffer too short fails with ERANGE rather than truncating
@@ -171,14 +171,14 @@ absl::StatusOr<FileState> ReadState(std::string_view path) {
   return state;
 }
 
-std::string StateText(const FileState &state) {
+std::string SetidStateText(const SetidFileState &state) {
   return absl::StrFormat("%u:%u %o %s", state.uid, state.gid, state.mode,
                          state.xattrs.empty()
                              ? std::string_view("-")
                              : absl::StrJoin(state.xattrs, ","));
 }
 
-bool NameMatches(std::string_view pattern, std::string_view name) {
+bool SetidNameMatches(std::string_view pattern, std::string_view name) {
   // A glob with * and ?, matched iteratively (misc-no-recursion): a literal
   // or ? consumes one character, a * is remembered with where its match
   // started, and on a mismatch the match of the last * is backed up by one
@@ -346,28 +346,28 @@ absl::StatusOr<std::string> InUserNamespace(
 // credential switch away, otherwise with the child making itself the
 // caller first.
 absl::StatusOr<std::string> RunAsCaller(
-    CallerKind kind, absl::FunctionRef<absl::StatusOr<std::string>()> op) {
-  std::optional<Identity> identity = CallerIdentity(kind);
+    SetidCallerKind kind, absl::FunctionRef<absl::StatusOr<std::string>()> op) {
+  std::optional<Identity> identity = SetidCallerIdentity(kind);
   switch (kind) {
-    case CallerKind::kOwner:
-    case CallerKind::kOther:
-    case CallerKind::kMember:
-      // These callers always name an identity (CallerIdentity).
+    case SetidCallerKind::kOwner:
+    case SetidCallerKind::kOther:
+    case SetidCallerKind::kMember:
+      // These callers always name an identity (SetidCallerIdentity).
       return InChild(op, identity);
-    case CallerKind::kRoot:
+    case SetidCallerKind::kRoot:
       return InChild(op);
-    case CallerKind::kNoFsetid:
+    case SetidCallerKind::kNoFsetid:
       return InChild([op]() -> absl::StatusOr<std::string> {
         RETURN_IF_ERROR(BecomeNoFsetid());
         return op();
       });
-    case CallerKind::kFsetid:
+    case SetidCallerKind::kFsetid:
       return RunAsBobHolding(CAP_FSETID, op);
-    case CallerKind::kCapChown:
+    case SetidCallerKind::kCapChown:
       return RunAsBobHolding(CAP_CHOWN, op);
-    case CallerKind::kUserNs:
+    case SetidCallerKind::kUserNs:
       return InUserNamespace("0 0 1", op);
-    case CallerKind::kUserNsMapped:
+    case SetidCallerKind::kUserNsMapped:
       return InUserNamespace("0 0 1\n2000 2000 1\n", op);
   }
   return InternalErrorBuilder() << "no such caller";
@@ -494,9 +494,10 @@ absl::Status SetFileCapability(std::string_view path) {
 // chown changes the owner. The table holds every operation the registry runs.
 struct PortedCase {
   // A constructor, so the table below reads as one row per line of axes.
-  constexpr PortedCase(CallerKind caller_in, OpKind op_in, mode_t mode_in,
-                       HeldKind held_in, bool file_capability_in,
-                       SetupKind setup_in, std::optional<uid_t> file_uid_in,
+  constexpr PortedCase(SetidCallerKind caller_in, SetidOpKind op_in,
+                       mode_t mode_in, SetidHeldKind held_in,
+                       bool file_capability_in, SetidSetupKind setup_in,
+                       std::optional<uid_t> file_uid_in,
                        std::string_view name_in,
                        std::optional<uid_t> chown_uid_in = std::nullopt)
       : caller(caller_in),
@@ -509,149 +510,184 @@ struct PortedCase {
         name(name_in),
         chown_uid(chown_uid_in) {}
 
-  CallerKind caller;
-  OpKind op;
+  SetidCallerKind caller;
+  SetidOpKind op;
   mode_t mode;
-  HeldKind held;
+  SetidHeldKind held;
   bool file_capability;
-  SetupKind setup;
+  SetidSetupKind setup;
   std::optional<uid_t> file_uid;
   std::string_view name;
   std::optional<uid_t> chown_uid;
 };
 
 constexpr PortedCase kPorted[] = {
-    {CallerKind::kOther, OpKind::kFallocate, 06666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-other-fallocate"},
-    {CallerKind::kOther, OpKind::kCopyFileRange, 06666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-other-copy"},
-    {CallerKind::kOther, OpKind::kFallocate, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-fallocate"},
-    {CallerKind::kOther, OpKind::kCopyFileRange, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-copy"},
-    {CallerKind::kOther, OpKind::kFallocate, 04666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-fallocate"},
-    {CallerKind::kOther, OpKind::kCopyFileRange, 04666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-copy"},
-    {CallerKind::kMember, OpKind::kFallocate, 06776, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-gx-member-fallocate"},
-    {CallerKind::kNoFsetid, OpKind::kFallocate, 04666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-nofsetid-fallocate"},
-    {CallerKind::kNoFsetid, OpKind::kCopyFileRange, 04666, HeldKind::kNone,
-     false, SetupKind::kPlain, std::nullopt, "sgid2b-setuid-nofsetid-copy"},
-    {CallerKind::kFsetid, OpKind::kFallocate, 06666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-fsetid-fallocate"},
-    {CallerKind::kFsetid, OpKind::kCopyFileRange, 06666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-fsetid-copy"},
-    {CallerKind::kFsetid, OpKind::kFallocate, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-fsetid-fallocate"},
-    {CallerKind::kFsetid, OpKind::kCopyFileRange, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-fsetid-copy"},
-    {CallerKind::kOther, OpKind::kTruncate, 06666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-other-truncate"},
-    {CallerKind::kOther, OpKind::kTruncate, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-truncate"},
-    {CallerKind::kOther, OpKind::kTruncate, 04666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-truncate"},
-    {CallerKind::kOther, OpKind::kOTrunc, 04666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-otrunc"},
-    {CallerKind::kRoot, OpKind::kOTrunc, 04666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-otrunc"},
-    {CallerKind::kOther, OpKind::kOTrunc, 06666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-other-otrunc"},
-    {CallerKind::kMember, OpKind::kOTrunc, 02776, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-member-otrunc"},
-    {CallerKind::kNoFsetid, OpKind::kTruncate, 04666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-nofsetid-truncate"},
-    {CallerKind::kNoFsetid, OpKind::kOTrunc, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-nofsetid-otrunc"},
-    {CallerKind::kFsetid, OpKind::kTruncate, 06666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-fsetid-truncate"},
-    {CallerKind::kFsetid, OpKind::kOTrunc, 06666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-fsetid-otrunc"},
-    {CallerKind::kFsetid, OpKind::kTruncate, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-fsetid-truncate"},
-    {CallerKind::kOther, OpKind::kChown, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-chown"},
-    {CallerKind::kRoot, OpKind::kChown, 04666, HeldKind::kWrite, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-chownheld"},
-    {CallerKind::kRoot, OpKind::kChown, 02776, HeldKind::kWrite, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-root-chownheld"},
-    {CallerKind::kRoot, OpKind::kChown, 02666, HeldKind::kWrite, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-root-chownheld"},
-    {CallerKind::kOther, OpKind::kChown, 02666, HeldKind::kWrite, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-chownheld"},
-    {CallerKind::kRoot, OpKind::kChown, 04666, HeldKind::kWrite, true,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-capchownheld"},
-    {CallerKind::kFsetid, OpKind::kChown, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-fsetid-chown"},
-    {CallerKind::kNoFsetid, OpKind::kChown, 04666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-nofsetid-chown"},
-    {CallerKind::kRoot, OpKind::kChown, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-root-chown"},
-    {CallerKind::kNoFsetid, OpKind::kChown, 02776, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-nofsetid-chown"},
-    {CallerKind::kNoFsetid, OpKind::kChown, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-nofsetid-chown"},
+    {SetidCallerKind::kOther, SetidOpKind::kFallocate, 06666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-suid-other-fallocate"},
+    {SetidCallerKind::kOther, SetidOpKind::kCopyFileRange, 06666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-suid-other-copy"},
+    {SetidCallerKind::kOther, SetidOpKind::kFallocate, 02666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-sgid-other-fallocate"},
+    {SetidCallerKind::kOther, SetidOpKind::kCopyFileRange, 02666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-sgid-other-copy"},
+    {SetidCallerKind::kOther, SetidOpKind::kFallocate, 04666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-setuid-other-fallocate"},
+    {SetidCallerKind::kOther, SetidOpKind::kCopyFileRange, 04666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-setuid-other-copy"},
+    {SetidCallerKind::kMember, SetidOpKind::kFallocate, 06776,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-suid-gx-member-fallocate"},
+    {SetidCallerKind::kNoFsetid, SetidOpKind::kFallocate, 04666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-setuid-nofsetid-fallocate"},
+    {SetidCallerKind::kNoFsetid, SetidOpKind::kCopyFileRange, 04666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-setuid-nofsetid-copy"},
+    {SetidCallerKind::kFsetid, SetidOpKind::kFallocate, 06666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-suid-fsetid-fallocate"},
+    {SetidCallerKind::kFsetid, SetidOpKind::kCopyFileRange, 06666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-suid-fsetid-copy"},
+    {SetidCallerKind::kFsetid, SetidOpKind::kFallocate, 02666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-sgid-fsetid-fallocate"},
+    {SetidCallerKind::kFsetid, SetidOpKind::kCopyFileRange, 02666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-sgid-fsetid-copy"},
+    {SetidCallerKind::kOther, SetidOpKind::kTruncate, 06666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-suid-other-truncate"},
+    {SetidCallerKind::kOther, SetidOpKind::kTruncate, 02666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-sgid-other-truncate"},
+    {SetidCallerKind::kOther, SetidOpKind::kTruncate, 04666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-setuid-other-truncate"},
+    {SetidCallerKind::kOther, SetidOpKind::kOTrunc, 04666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-otrunc"},
+    {SetidCallerKind::kRoot, SetidOpKind::kOTrunc, 04666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-otrunc"},
+    {SetidCallerKind::kOther, SetidOpKind::kOTrunc, 06666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-suid-other-otrunc"},
+    {SetidCallerKind::kMember, SetidOpKind::kOTrunc, 02776,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-sgid-gx-member-otrunc"},
+    {SetidCallerKind::kNoFsetid, SetidOpKind::kTruncate, 04666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-setuid-nofsetid-truncate"},
+    {SetidCallerKind::kNoFsetid, SetidOpKind::kOTrunc, 02666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-sgid-nofsetid-otrunc"},
+    {SetidCallerKind::kFsetid, SetidOpKind::kTruncate, 06666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-suid-fsetid-truncate"},
+    {SetidCallerKind::kFsetid, SetidOpKind::kOTrunc, 06666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-suid-fsetid-otrunc"},
+    {SetidCallerKind::kFsetid, SetidOpKind::kTruncate, 02666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-sgid-fsetid-truncate"},
+    {SetidCallerKind::kOther, SetidOpKind::kChown, 02666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-chown"},
+    {SetidCallerKind::kRoot, SetidOpKind::kChown, 04666, SetidHeldKind::kWrite,
+     false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-setuid-root-chownheld"},
+    {SetidCallerKind::kRoot, SetidOpKind::kChown, 02776, SetidHeldKind::kWrite,
+     false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-sgid-gx-root-chownheld"},
+    {SetidCallerKind::kRoot, SetidOpKind::kChown, 02666, SetidHeldKind::kWrite,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-sgid-root-chownheld"},
+    {SetidCallerKind::kOther, SetidOpKind::kChown, 02666, SetidHeldKind::kWrite,
+     false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-sgid-other-chownheld"},
+    {SetidCallerKind::kRoot, SetidOpKind::kChown, 04666, SetidHeldKind::kWrite,
+     true, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-setuid-root-capchownheld"},
+    {SetidCallerKind::kFsetid, SetidOpKind::kChown, 02666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-sgid-fsetid-chown"},
+    {SetidCallerKind::kNoFsetid, SetidOpKind::kChown, 04666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-setuid-nofsetid-chown"},
+    {SetidCallerKind::kRoot, SetidOpKind::kChown, 02666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-sgid-root-chown"},
+    {SetidCallerKind::kNoFsetid, SetidOpKind::kChown, 02776,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-sgid-gx-nofsetid-chown"},
+    {SetidCallerKind::kNoFsetid, SetidOpKind::kChown, 02666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-sgid-nofsetid-chown"},
     // A non-root CAP_CHOWN holder gives root's file away; the native
     // backing's answer is the oracle here too.
-    {CallerKind::kCapChown, OpKind::kChown, kNoSetidMode, HeldKind::kNone,
-     false, SetupKind::kPlain, std::nullopt, "cap-chown-nonroot-chown",
-     kNobody},
-    {CallerKind::kOwner, OpKind::kWrite, 06666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-owner-write"},
-    {CallerKind::kOther, OpKind::kWrite, 06666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-other-write"},
-    {CallerKind::kMember, OpKind::kWrite, 06666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-member-write"},
-    {CallerKind::kRoot, OpKind::kWrite, 06666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-root-write"},
-    {CallerKind::kOther, OpKind::kWrite, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-write"},
-    {CallerKind::kMember, OpKind::kWrite, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-member-write"},
-    {CallerKind::kRoot, OpKind::kWrite, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-root-write"},
-    {CallerKind::kOther, OpKind::kWrite, 04666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-write"},
-    {CallerKind::kOwner, OpKind::kWrite, 04666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-owner-write"},
-    {CallerKind::kRoot, OpKind::kWrite, 04666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-write"},
-    {CallerKind::kOther, OpKind::kWrite, 02776, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-other-write"},
-    {CallerKind::kMember, OpKind::kWrite, 02776, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-member-write"},
-    {CallerKind::kRoot, OpKind::kWrite, 02776, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-root-write"},
-    {CallerKind::kMember, OpKind::kWrite, 06776, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-gx-member-write"},
-    {CallerKind::kNoFsetid, OpKind::kWrite, 04666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-nofsetid-write"},
-    {CallerKind::kNoFsetid, OpKind::kWrite, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-nofsetid-write"},
-    {CallerKind::kUserNs, OpKind::kWrite, 04666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-userns-write"},
-    {CallerKind::kUserNs, OpKind::kWrite, 06666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-userns-write"},
-    {CallerKind::kFsetid, OpKind::kWrite, 06666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-fsetid-write"},
-    {CallerKind::kOther, OpKind::kWrite, 06666, HeldKind::kRead, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-suid-other-held"},
-    {CallerKind::kOther, OpKind::kWrite, 02666, HeldKind::kRead, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-held"},
-    {CallerKind::kMember, OpKind::kWrite, 02776, HeldKind::kRead, false,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-member-held"},
+    {SetidCallerKind::kCapChown, SetidOpKind::kChown, kNoSetidMode,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "cap-chown-nonroot-chown", kNobody},
+    {SetidCallerKind::kOwner, SetidOpKind::kWrite, 06666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-suid-owner-write"},
+    {SetidCallerKind::kOther, SetidOpKind::kWrite, 06666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-suid-other-write"},
+    {SetidCallerKind::kMember, SetidOpKind::kWrite, 06666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-suid-member-write"},
+    {SetidCallerKind::kRoot, SetidOpKind::kWrite, 06666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-suid-root-write"},
+    {SetidCallerKind::kOther, SetidOpKind::kWrite, 02666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-write"},
+    {SetidCallerKind::kMember, SetidOpKind::kWrite, 02666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-sgid-member-write"},
+    {SetidCallerKind::kRoot, SetidOpKind::kWrite, 02666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-sgid-root-write"},
+    {SetidCallerKind::kOther, SetidOpKind::kWrite, 04666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-write"},
+    {SetidCallerKind::kOwner, SetidOpKind::kWrite, 04666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-setuid-owner-write"},
+    {SetidCallerKind::kRoot, SetidOpKind::kWrite, 04666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-write"},
+    {SetidCallerKind::kOther, SetidOpKind::kWrite, 02776, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-other-write"},
+    {SetidCallerKind::kMember, SetidOpKind::kWrite, 02776, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-sgid-gx-member-write"},
+    {SetidCallerKind::kRoot, SetidOpKind::kWrite, 02776, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-root-write"},
+    {SetidCallerKind::kMember, SetidOpKind::kWrite, 06776, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-suid-gx-member-write"},
+    {SetidCallerKind::kNoFsetid, SetidOpKind::kWrite, 04666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-setuid-nofsetid-write"},
+    {SetidCallerKind::kNoFsetid, SetidOpKind::kWrite, 02666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-sgid-nofsetid-write"},
+    {SetidCallerKind::kUserNs, SetidOpKind::kWrite, 04666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-setuid-userns-write"},
+    {SetidCallerKind::kUserNs, SetidOpKind::kWrite, 06666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-suid-userns-write"},
+    {SetidCallerKind::kFsetid, SetidOpKind::kWrite, 06666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-suid-fsetid-write"},
+    {SetidCallerKind::kOther, SetidOpKind::kWrite, 06666, SetidHeldKind::kRead,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-suid-other-held"},
+    {SetidCallerKind::kOther, SetidOpKind::kWrite, 02666, SetidHeldKind::kRead,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-sgid-other-held"},
+    {SetidCallerKind::kMember, SetidOpKind::kWrite, 02776, SetidHeldKind::kRead,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-member-held"},
     // credentials.sh's 17.2 control: alice, in the file's group, writes
     // bob's own 02666 file, where the product's member cell writes root's.
-    {CallerKind::kMember, OpKind::kWrite, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, kBobUid, "sgid-group-member-write"},
-    {CallerKind::kRoot, OpKind::kWrite, 02755, HeldKind::kNone, true,
-     SetupKind::kPlain, std::nullopt, "sgid2b-sgid-gx-root-capwrite"},
-    {CallerKind::kRoot, OpKind::kWrite, 04666, HeldKind::kNone, true,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-capwrite"},
-    {CallerKind::kOther, OpKind::kWrite, 04666, HeldKind::kNone, true,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-other-capwrite"},
+    {SetidCallerKind::kMember, SetidOpKind::kWrite, 02666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, kBobUid, "sgid-group-member-write"},
+    {SetidCallerKind::kRoot, SetidOpKind::kWrite, 02755, SetidHeldKind::kNone,
+     true, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-sgid-gx-root-capwrite"},
+    {SetidCallerKind::kRoot, SetidOpKind::kWrite, 04666, SetidHeldKind::kNone,
+     true, SetidSetupKind::kPlain, std::nullopt, "sgid2b-setuid-root-capwrite"},
+    {SetidCallerKind::kOther, SetidOpKind::kWrite, 04666, SetidHeldKind::kNone,
+     true, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-setuid-other-capwrite"},
     // The capability block: a write removes security.capability from
     // anyone's file; a non-owner's write of a plain 0666 one, root's of the
     // same and root's of a 04666 one. Each file is written once more after
@@ -659,22 +695,29 @@ constexpr PortedCase kPorted[] = {
     // (kWriteBeforeCapability). For the first two that write leaves
     // S_NOSEC on the inode, which setting the capability must clear; the
     // 04666 file is never marked (the inode_has_no_xattr citation in
-    // setid_diff.h, SetupKind::kWriteBeforeCapability) and takes the write
+    // setid_diff.h, SetidSetupKind::kWriteBeforeCapability) and takes the write
     // all the same.
-    {CallerKind::kOther, OpKind::kWrite, kNoSetidMode, HeldKind::kNone, true,
-     SetupKind::kWriteBeforeCapability, std::nullopt, "cap-other-write"},
-    {CallerKind::kRoot, OpKind::kWrite, kNoSetidMode, HeldKind::kNone, true,
-     SetupKind::kWriteBeforeCapability, std::nullopt, "cap-root-write"},
-    {CallerKind::kRoot, OpKind::kWrite, 04666, HeldKind::kNone, true,
-     SetupKind::kWriteBeforeCapability, std::nullopt, "cap-root-setuid-write"},
-    {CallerKind::kNoFsetid, OpKind::kWrite, 04666, HeldKind::kNone, true,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-nofsetid-capwrite"},
-    {CallerKind::kUserNs, OpKind::kWrite, 04666, HeldKind::kNone, true,
-     SetupKind::kPlain, std::nullopt, "sgid2b-setuid-userns-capwrite"},
-    {CallerKind::kOther, OpKind::kWrite, 06666, HeldKind::kWrite, false,
-     SetupKind::kChmodWhileHeld, std::nullopt, "sgid2b-suid-other-chmodheld"},
-    {CallerKind::kMember, OpKind::kWrite, 06666, HeldKind::kWrite, false,
-     SetupKind::kChmodWhileHeld, std::nullopt, "sgid2b-suid-member-chmodheld"},
+    {SetidCallerKind::kOther, SetidOpKind::kWrite, kNoSetidMode,
+     SetidHeldKind::kNone, true, SetidSetupKind::kWriteBeforeCapability,
+     std::nullopt, "cap-other-write"},
+    {SetidCallerKind::kRoot, SetidOpKind::kWrite, kNoSetidMode,
+     SetidHeldKind::kNone, true, SetidSetupKind::kWriteBeforeCapability,
+     std::nullopt, "cap-root-write"},
+    {SetidCallerKind::kRoot, SetidOpKind::kWrite, 04666, SetidHeldKind::kNone,
+     true, SetidSetupKind::kWriteBeforeCapability, std::nullopt,
+     "cap-root-setuid-write"},
+    {SetidCallerKind::kNoFsetid, SetidOpKind::kWrite, 04666,
+     SetidHeldKind::kNone, true, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-setuid-nofsetid-capwrite"},
+    {SetidCallerKind::kUserNs, SetidOpKind::kWrite, 04666, SetidHeldKind::kNone,
+     true, SetidSetupKind::kPlain, std::nullopt,
+     "sgid2b-setuid-userns-capwrite"},
+    {SetidCallerKind::kOther, SetidOpKind::kWrite, 06666, SetidHeldKind::kWrite,
+     false, SetidSetupKind::kChmodWhileHeld, std::nullopt,
+     "sgid2b-suid-other-chmodheld"},
+    {SetidCallerKind::kMember, SetidOpKind::kWrite, 06666,
+     SetidHeldKind::kWrite, false, SetidSetupKind::kChmodWhileHeld,
+     std::nullopt, "sgid2b-suid-member-chmodheld"},
 };
 
 // The checks of credentials.sh's setgid block that a product cell subsumes,
@@ -682,9 +725,10 @@ constexpr PortedCase kPorted[] = {
 // punch, zero, copy_file_range or truncate) of his own 02666 file, and
 // alice's, whose results the same cell's comparison answers.
 struct AliasedCase {
-  constexpr AliasedCase(CallerKind caller_in, OpKind op_in, mode_t mode_in,
-                        HeldKind held_in, bool file_capability_in,
-                        SetupKind setup_in, std::optional<uid_t> file_uid_in,
+  constexpr AliasedCase(SetidCallerKind caller_in, SetidOpKind op_in,
+                        mode_t mode_in, SetidHeldKind held_in,
+                        bool file_capability_in, SetidSetupKind setup_in,
+                        std::optional<uid_t> file_uid_in,
                         std::string_view warm_first_in,
                         std::string_view warm_second_in,
                         std::string_view cold_in)
@@ -699,12 +743,12 @@ struct AliasedCase {
         warm_second(warm_second_in),
         cold(cold_in) {}
 
-  CallerKind caller;
-  OpKind op;
+  SetidCallerKind caller;
+  SetidOpKind op;
   mode_t mode;
-  HeldKind held;
+  SetidHeldKind held;
   bool file_capability;
-  SetupKind setup;
+  SetidSetupKind setup;
   std::optional<uid_t> file_uid;
   std::string_view warm_first;
   std::string_view warm_second;
@@ -718,54 +762,58 @@ struct AliasedCase {
 // everything, a stronger check than the old re-read; the old names keep their
 // place.
 constexpr AliasedCase kAliased[] = {
-    {CallerKind::kOwner, OpKind::kFallocate, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid-op-fallocate",
-     "sgid-fallocate-matches-native", "sgid-fallocate-cold-cache"},
-    {CallerKind::kOwner, OpKind::kPunchHole, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid-op-punch",
-     "sgid-punch-matches-native", "sgid-punch-cold-cache"},
-    {CallerKind::kOwner, OpKind::kZeroRange, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid-op-zero",
-     "sgid-zero-matches-native", "sgid-zero-cold-cache"},
-    {CallerKind::kOwner, OpKind::kCopyFileRange, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid-op-copy",
-     "sgid-copy_file_range-matches-native", "sgid-copy_file_range-cold-cache"},
-    {CallerKind::kOwner, OpKind::kTruncate, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid-op-truncate",
-     "sgid-truncate-matches-native", "sgid-truncate-cold-cache"},
-    {CallerKind::kOwner, OpKind::kWrite, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, std::nullopt, "sgid-op-write",
+    {SetidCallerKind::kOwner, SetidOpKind::kFallocate, 02666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid-op-fallocate", "sgid-fallocate-matches-native",
+     "sgid-fallocate-cold-cache"},
+    {SetidCallerKind::kOwner, SetidOpKind::kPunchHole, 02666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid-op-punch", "sgid-punch-matches-native", "sgid-punch-cold-cache"},
+    {SetidCallerKind::kOwner, SetidOpKind::kZeroRange, 02666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid-op-zero", "sgid-zero-matches-native", "sgid-zero-cold-cache"},
+    {SetidCallerKind::kOwner, SetidOpKind::kCopyFileRange, 02666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid-op-copy", "sgid-copy_file_range-matches-native",
+     "sgid-copy_file_range-cold-cache"},
+    {SetidCallerKind::kOwner, SetidOpKind::kTruncate, 02666,
+     SetidHeldKind::kNone, false, SetidSetupKind::kPlain, std::nullopt,
+     "sgid-op-truncate", "sgid-truncate-matches-native",
+     "sgid-truncate-cold-cache"},
+    {SetidCallerKind::kOwner, SetidOpKind::kWrite, 02666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, std::nullopt, "sgid-op-write",
      "sgid-write-matches-native", "sgid-write-cold-cache"},
     // The control's mode check: alice's write leaves bob's 02666 file as the
     // native one is left, setgid kept.
-    {CallerKind::kMember, OpKind::kWrite, 02666, HeldKind::kNone, false,
-     SetupKind::kPlain, kBobUid, "sgid-group-member-keeps", "", ""},
+    {SetidCallerKind::kMember, SetidOpKind::kWrite, 02666, SetidHeldKind::kNone,
+     false, SetidSetupKind::kPlain, kBobUid, "sgid-group-member-keeps", "", ""},
 };
 
 // The check name of a case the registry derives: the mode, the caller, the
 // operation, then each axis beyond them that is not its default, in a fixed
 // order. A case a kPorted row pins carries that row's name instead.
-std::string DerivedBase(CallerKind caller, OpKind op, mode_t mode,
-                        HeldKind held, bool file_capability, SetupKind setup) {
+std::string DerivedBase(SetidCallerKind caller, SetidOpKind op, mode_t mode,
+                        SetidHeldKind held, bool file_capability,
+                        SetidSetupKind setup) {
   std::string name = absl::StrFormat("%04o-%s-%s", static_cast<unsigned>(mode),
-                                     CallerName(caller), OpName(op));
+                                     SetidCallerName(caller), SetidOpName(op));
   if (file_capability) {
     absl::StrAppend(&name, "-cap");
   }
   switch (held) {
-    case HeldKind::kNone:
+    case SetidHeldKind::kNone:
       break;
-    case HeldKind::kRead:
+    case SetidHeldKind::kRead:
       absl::StrAppend(&name, "-held");
       break;
-    case HeldKind::kWrite:
+    case SetidHeldKind::kWrite:
       absl::StrAppend(&name, "-heldwrite");
       break;
   }
-  if (setup == SetupKind::kChmodWhileHeld) {
+  if (setup == SetidSetupKind::kChmodWhileHeld) {
     absl::StrAppend(&name, "-chmodheld");
   }
-  if (setup == SetupKind::kWriteBeforeCapability) {
+  if (setup == SetidSetupKind::kWriteBeforeCapability) {
     absl::StrAppend(&name, "-writecap");
   }
   return name;
@@ -774,7 +822,7 @@ std::string DerivedBase(CallerKind caller, OpKind op, mode_t mode,
 // Whether a table row is about the same cell of the axes as `c` (the cache
 // apart: a row names both its instances).
 template <typename Row>
-bool SameCell(const Row &row, const CaseSpec &c) {
+bool SameCell(const Row &row, const SetidCaseSpec &c) {
   return row.caller == c.caller && row.op == c.op && row.mode == c.mode &&
          row.held == c.held && row.file_capability == c.file_capability &&
          row.setup == c.setup && row.file_uid == c.file_uid &&
@@ -782,8 +830,8 @@ bool SameCell(const Row &row, const CaseSpec &c) {
 }
 
 // The extra check names the instance `c` of an aliased cell answers.
-void AddAliases(const AliasedCase &a, CaseSpec &c) {
-  if (c.cache == CacheKind::kCold) {
+void AddAliases(const AliasedCase &a, SetidCaseSpec &c) {
+  if (c.cache == SetidCacheKind::kCold) {
     if (!a.cold.empty()) c.aliases.emplace_back(a.cold);
     return;
   }
@@ -791,11 +839,12 @@ void AddAliases(const AliasedCase &a, CaseSpec &c) {
   if (!a.warm_second.empty()) c.aliases.emplace_back(a.warm_second);
 }
 
-CaseSpec MakeCase(CallerKind caller, OpKind op, mode_t mode, HeldKind held,
-                  bool file_capability, SetupKind setup, CacheKind cache,
-                  std::optional<uid_t> file_uid,
-                  std::optional<uid_t> chown_uid = std::nullopt) {
-  CaseSpec c{
+SetidCaseSpec MakeCase(SetidCallerKind caller, SetidOpKind op, mode_t mode,
+                       SetidHeldKind held, bool file_capability,
+                       SetidSetupKind setup, SetidCacheKind cache,
+                       std::optional<uid_t> file_uid,
+                       std::optional<uid_t> chown_uid = std::nullopt) {
+  SetidCaseSpec c{
       .base = DerivedBase(caller, op, mode, held, file_capability, setup),
       .caller = caller,
       .op = op,
@@ -820,22 +869,24 @@ CaseSpec MakeCase(CallerKind caller, OpKind op, mode_t mode, HeldKind held,
 constexpr mode_t kProductModes[] = {06666, 04666, 02666,
                                     02776, 06776, kNoSetidMode};
 
-constexpr CallerKind kProductCallers[] = {
-    CallerKind::kOwner,        CallerKind::kOther,    CallerKind::kMember,
-    CallerKind::kRoot,         CallerKind::kNoFsetid, CallerKind::kUserNs,
-    CallerKind::kUserNsMapped, CallerKind::kFsetid,
+constexpr SetidCallerKind kProductCallers[] = {
+    SetidCallerKind::kOwner,        SetidCallerKind::kOther,
+    SetidCallerKind::kMember,       SetidCallerKind::kRoot,
+    SetidCallerKind::kNoFsetid,     SetidCallerKind::kUserNs,
+    SetidCallerKind::kUserNsMapped, SetidCallerKind::kFsetid,
 };
 
 // Why a combination of the axes is not a case, or nullopt where it is one.
 // The product is every combination of the axes minus these; the reasons are
 // logged by the last test.
-std::optional<std::string_view> ExclusionReason(mode_t mode, HeldKind held,
-                                                SetupKind setup) {
-  if (setup == SetupKind::kChmodWhileHeld && held != HeldKind::kWrite) {
+std::optional<std::string_view> ExclusionReason(mode_t mode, SetidHeldKind held,
+                                                SetidSetupKind setup) {
+  if (setup == SetidSetupKind::kChmodWhileHeld &&
+      held != SetidHeldKind::kWrite) {
     return "a chmod while held needs root's writable hold, which is the "
            "case's hold, so its held is always for writing";
   }
-  if (setup == SetupKind::kChmodWhileHeld && mode == kNoSetidMode) {
+  if (setup == SetidSetupKind::kChmodWhileHeld && mode == kNoSetidMode) {
     return "the chmod to 0666 changes nothing, so the case would be the "
            "plain one";
   }
@@ -846,8 +897,10 @@ std::optional<std::string_view> ExclusionReason(mode_t mode, HeldKind held,
 std::vector<std::string_view> ExclusionReasons() {
   std::vector<std::string_view> reasons;
   for (mode_t mode : kProductModes) {
-    for (HeldKind held : {HeldKind::kNone, HeldKind::kRead, HeldKind::kWrite}) {
-      for (SetupKind setup : {SetupKind::kPlain, SetupKind::kChmodWhileHeld}) {
+    for (SetidHeldKind held :
+         {SetidHeldKind::kNone, SetidHeldKind::kRead, SetidHeldKind::kWrite}) {
+      for (SetidSetupKind setup :
+           {SetidSetupKind::kPlain, SetidSetupKind::kChmodWhileHeld}) {
         std::optional<std::string_view> why =
             ExclusionReason(mode, held, setup);
         if (why.has_value() && absl::c_find(reasons, *why) == reasons.end()) {
@@ -861,13 +914,16 @@ std::vector<std::string_view> ExclusionReasons() {
 
 // Every combination of the remaining axes for one operation, caller and file
 // state, minus the exclusions, as `add` takes them.
-void AddAxesOf(OpKind op, CallerKind caller, mode_t mode,
-               absl::FunctionRef<void(const CaseSpec &)> add) {
-  for (HeldKind held : {HeldKind::kNone, HeldKind::kRead, HeldKind::kWrite}) {
+void AddAxesOf(SetidOpKind op, SetidCallerKind caller, mode_t mode,
+               absl::FunctionRef<void(const SetidCaseSpec &)> add) {
+  for (SetidHeldKind held :
+       {SetidHeldKind::kNone, SetidHeldKind::kRead, SetidHeldKind::kWrite}) {
     for (bool file_capability : {false, true}) {
-      for (SetupKind setup : {SetupKind::kPlain, SetupKind::kChmodWhileHeld}) {
+      for (SetidSetupKind setup :
+           {SetidSetupKind::kPlain, SetidSetupKind::kChmodWhileHeld}) {
         if (ExclusionReason(mode, held, setup).has_value()) continue;
-        for (CacheKind cache : {CacheKind::kWarm, CacheKind::kCold}) {
+        for (SetidCacheKind cache :
+             {SetidCacheKind::kWarm, SetidCacheKind::kCold}) {
           add(MakeCase(caller, op, mode, held, file_capability, setup, cache,
                        std::nullopt));
         }
@@ -877,25 +933,25 @@ void AddAxesOf(OpKind op, CallerKind caller, mode_t mode,
 }
 
 void AddPortedAxesOf(const PortedCase &p,
-                     absl::FunctionRef<void(const CaseSpec &)> add) {
-  if (p.op != SelectedOperation()) return;
-  for (CacheKind cache : {CacheKind::kWarm, CacheKind::kCold}) {
+                     absl::FunctionRef<void(const SetidCaseSpec &)> add) {
+  if (p.op != SetidSelectedOperation()) return;
+  for (SetidCacheKind cache : {SetidCacheKind::kWarm, SetidCacheKind::kCold}) {
     add(MakeCase(p.caller, p.op, p.mode, p.held, p.file_capability, p.setup,
                  cache, p.file_uid, p.chown_uid));
   }
 }
 
-std::vector<CaseSpec> BuildCases() {
-  std::vector<CaseSpec> cases;
-  auto add = [&](const CaseSpec &c) {
-    for (const CaseSpec &have : cases) {
+std::vector<SetidCaseSpec> BuildCases() {
+  std::vector<SetidCaseSpec> cases;
+  auto add = [&](const SetidCaseSpec &c) {
+    for (const SetidCaseSpec &have : cases) {
       if (have.base == c.base && have.cache == c.cache) return;
     }
     cases.push_back(c);
   };
-  for (CallerKind caller : kProductCallers) {
+  for (SetidCallerKind caller : kProductCallers) {
     for (mode_t mode : kProductModes) {
-      AddAxesOf(SelectedOperation(), caller, mode, add);
+      AddAxesOf(SetidSelectedOperation(), caller, mode, add);
     }
   }
   // The cells a credentials.sh row pins that the product does not hold: a
@@ -908,14 +964,15 @@ std::vector<CaseSpec> BuildCases() {
 
 }  // namespace
 
-const std::vector<CaseSpec> &AllCases() {
-  static const absl::NoDestructor<std::vector<CaseSpec>> kCases(BuildCases());
+const std::vector<SetidCaseSpec> &AllSetidCases() {
+  static const absl::NoDestructor<std::vector<SetidCaseSpec>> kCases(
+      BuildCases());
   return *kCases;
 }
 
-const std::vector<Divergence> &Divergences() {
-  std::span<const Divergence> rows = OperationDivergences();
-  static const absl::NoDestructor<std::vector<Divergence>> kDivergences(
+const std::vector<SetidDivergence> &SetidDivergences() {
+  std::span<const SetidDivergence> rows = SetidOperationDivergences();
+  static const absl::NoDestructor<std::vector<SetidDivergence>> kDivergences(
       rows.begin(), rows.end());
   return *kDivergences;
 }
@@ -924,15 +981,15 @@ namespace {
 
 // The file of the case's instance in its tree: the warm one's, or the cold
 // one's own, made beside the warm one before the caches dropped.
-std::string FileName(const CaseSpec &c) {
-  return c.cache == CacheKind::kCold ? c.base + ".cold" : c.base;
+std::string FileName(const SetidCaseSpec &c) {
+  return c.cache == SetidCacheKind::kCold ? c.base + ".cold" : c.base;
 }
 
 // The check names the instance logs: its own, with the cold instance's
 // "-cold-cache", and the aliases of the checks it answers.
-std::vector<std::string> InstanceNames(const CaseSpec &c) {
+std::vector<std::string> InstanceNames(const SetidCaseSpec &c) {
   std::vector<std::string> names = {
-      c.cache == CacheKind::kCold ? c.base + "-cold-cache" : c.base};
+      c.cache == SetidCacheKind::kCold ? c.base + "-cold-cache" : c.base};
   names.insert(names.end(), c.aliases.begin(), c.aliases.end());
   return names;
 }
@@ -945,13 +1002,13 @@ struct Sides {
   std::string backing_path;
 };
 
-Sides NativeSides(const CaseSpec &c) {
+Sides NativeSides(const SetidCaseSpec &c) {
   std::string file = FileName(c);
   return {.op_path = Path(Native(), file),
           .backing_path = Path(Native(), file)};
 }
 
-Sides MountSides(const CaseSpec &c) {
+Sides MountSides(const SetidCaseSpec &c) {
   std::string file = FileName(c);
   return {.op_path = Path(kMnt, absl::StrCat(kMountSubdir, "/", file)),
           .backing_path = Path(MountDir(), file)};
@@ -961,9 +1018,9 @@ Sides MountSides(const CaseSpec &c) {
 // mode. A kChmodWhileHeld case's file starts at 0666: its chmod to the
 // case's mode happens inside the case, with the hold open, so that the
 // backing file and the passthrough were set up while it was 0666.
-absl::Status MakeCaseFile(const CaseSpec &c, std::string_view path,
+absl::Status MakeCaseFile(const SetidCaseSpec &c, std::string_view path,
                           uid_t owner) {
-  if (c.op == OpKind::kCopyFileRange) {
+  if (c.op == SetidOpKind::kCopyFileRange) {
     // The source is not under test: root owns it and every caller can read it.
     std::string source = absl::StrCat(path, ".source");
     RETURN_IF_ERROR(WriteFile(source, kCopySourceData));
@@ -974,7 +1031,7 @@ absl::Status MakeCaseFile(const CaseSpec &c, std::string_view path,
   RETURN_IF_ERROR(
       backing::Fchownat(DirFd::Cwd(), path, owner, kSharedGroup, 0));
   return syscalls::chmod(
-      path, c.setup == SetupKind::kChmodWhileHeld ? kNoSetidMode : c.mode);
+      path, c.setup == SetidSetupKind::kChmodWhileHeld ? kNoSetidMode : c.mode);
 }
 
 // The reason a divergence row carries while it is a finding on this branch;
@@ -1023,15 +1080,15 @@ WarmOutcomes() {
 // the row it was judged by, if any: the sides agree (and the backing file
 // with the mount), the difference is a row's, or the row's answers moved, or
 // no row covers it.
-Verdict Judge(std::span<const Divergence> table, std::string_view name,
-              const Answers &answers, const Divergence **row) {
+Verdict Judge(std::span<const SetidDivergence> table, std::string_view name,
+              const Answers &answers, const SetidDivergence **row) {
   *row = nullptr;
   if (answers.native == answers.dcfs &&
       answers.mount_state == answers.backing) {
     return Verdict::kSame;
   }
-  for (const Divergence &d : table) {
-    if (NameMatches(d.pattern, name)) {
+  for (const SetidDivergence &d : table) {
+    if (SetidNameMatches(d.pattern, name)) {
       *row = &d;
       break;
     }
@@ -1056,8 +1113,8 @@ void Log(std::string_view verdict, const std::vector<std::string> &names) {
 // (after it is known), fails the test on a finding or a changed row, and
 // records it for the table's test.
 void Report(const std::vector<std::string> &names, const Answers &answers) {
-  const Divergence *row = nullptr;
-  Verdict verdict = Judge(Divergences(), names.front(), answers, &row);
+  const SetidDivergence *row = nullptr;
+  Verdict verdict = Judge(SetidDivergences(), names.front(), answers, &row);
   switch (verdict) {
     case Verdict::kSame:
       Log("PASS", names);
@@ -1098,15 +1155,16 @@ void Report(const std::vector<std::string> &names, const Answers &answers) {
 // writable hold, then the chmod), the kWriteBeforeCapability write, the
 // capability, then the hold the operation runs beside. The steps are the
 // parent's (root's), the caller's operation the child's.
-absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
+absl::StatusOr<std::string> RunOpOnSide(const SetidCaseSpec &c,
+                                        const Sides &sides) {
   std::optional<FileDescriptor> hold;
-  if (c.setup == SetupKind::kChmodWhileHeld) {
+  if (c.setup == SetidSetupKind::kChmodWhileHeld) {
     ASSIGN_OR_RETURN(FileDescriptor fd,
                      syscalls::open(sides.op_path, O_WRONLY | O_APPEND));
     hold = std::move(fd);
     RETURN_IF_ERROR(syscalls::chmod(sides.op_path, c.mode));
   }
-  if (c.setup == SetupKind::kWriteBeforeCapability) {
+  if (c.setup == SetidSetupKind::kWriteBeforeCapability) {
     ASSIGN_OR_RETURN(FileDescriptor fd,
                      syscalls::open(sides.op_path, O_WRONLY | O_APPEND));
     RETURN_IF_ERROR(backing::Write(fd, "x\n", 2).status());
@@ -1114,50 +1172,52 @@ absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
   if (c.file_capability) {
     RETURN_IF_ERROR(SetFileCapability(sides.op_path));
   }
-  if (c.held == HeldKind::kRead ||
-      (c.held == HeldKind::kWrite && c.setup != SetupKind::kChmodWhileHeld)) {
-    ASSIGN_OR_RETURN(FileDescriptor fd,
-                     syscalls::open(sides.op_path, c.held == HeldKind::kRead
-                                                       ? O_RDONLY
-                                                       : O_WRONLY | O_APPEND));
+  if (c.held == SetidHeldKind::kRead ||
+      (c.held == SetidHeldKind::kWrite &&
+       c.setup != SetidSetupKind::kChmodWhileHeld)) {
+    ASSIGN_OR_RETURN(
+        FileDescriptor fd,
+        syscalls::open(sides.op_path, c.held == SetidHeldKind::kRead
+                                          ? O_RDONLY
+                                          : O_WRONLY | O_APPEND));
     hold = std::move(fd);
   }
   switch (c.op) {
-    case OpKind::kWrite:
+    case SetidOpKind::kWrite:
       return RunAsCaller(c.caller, [&] { return WriteOutcome(sides.op_path); });
     // fallocate(2), "Allocating disk space", "Deallocating file space" and
     // "Zeroing file space": mode 0 allocates; punching and zeroing keep the
     // size, as credentials.sh's testutil fallocate cases did (FALLOC_FL_
     // ZERO_RANGE | FALLOC_FL_KEEP_SIZE, tools/testutil.c).
     // https://man7.org/linux/man-pages/man2/fallocate.2.html
-    case OpKind::kFallocate:
+    case SetidOpKind::kFallocate:
       return RunAsCaller(c.caller,
                          [&] { return FallocateOutcome(sides.op_path, 0); });
-    case OpKind::kPunchHole:
+    case SetidOpKind::kPunchHole:
       return RunAsCaller(c.caller, [&] {
         return FallocateOutcome(sides.op_path,
                                 FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE);
       });
-    case OpKind::kZeroRange:
+    case SetidOpKind::kZeroRange:
       return RunAsCaller(c.caller, [&] {
         return FallocateOutcome(sides.op_path,
                                 FALLOC_FL_ZERO_RANGE | FALLOC_FL_KEEP_SIZE);
       });
-    case OpKind::kCopyFileRange:
+    case SetidOpKind::kCopyFileRange:
       return RunAsCaller(c.caller,
                          [&] { return CopyFileRangeOutcome(sides.op_path); });
-    case OpKind::kTruncate:
+    case SetidOpKind::kTruncate:
       return RunAsCaller(c.caller,
                          [&] { return TruncateOutcome(sides.op_path); });
-    case OpKind::kOTrunc:
+    case SetidOpKind::kOTrunc:
       return RunAsCaller(c.caller,
                          [&] { return OTruncOutcome(sides.op_path); });
-    case OpKind::kChown:
+    case SetidOpKind::kChown:
       return RunAsCaller(c.caller, [&] {
         return ChownOutcome(sides.op_path,
                             c.chown_uid.value_or(static_cast<uid_t>(-1)));
       });
-    case OpKind::kSetAcl:
+    case SetidOpKind::kSetAcl:
       return RunAsCaller(c.caller,
                          [&] { return SetAclOutcome(sides.op_path); });
   }
@@ -1168,7 +1228,7 @@ absl::StatusOr<std::string> RunOpOnSide(const CaseSpec &c, const Sides &sides) {
 // three states, the verdict, the log line and the gtest failures. The
 // native result is the oracle: nothing else decides what the answers must
 // be, but a table row may pin an approved difference.
-void CheckCase(const CaseSpec &c) {
+void CheckCase(const SetidCaseSpec &c) {
   std::vector<std::string> names = InstanceNames(c);
   Sides native_sides = NativeSides(c);
   Sides mount_sides = MountSides(c);
@@ -1176,18 +1236,19 @@ void CheckCase(const CaseSpec &c) {
   ASSERT_OK_AND_ASSIGN(std::string native_outcome,
                        RunOpOnSide(c, native_sides));
   ASSERT_OK_AND_ASSIGN(std::string mount_outcome, RunOpOnSide(c, mount_sides));
-  ASSERT_OK_AND_ASSIGN(FileState native_state,
-                       ReadState(native_sides.backing_path));
-  ASSERT_OK_AND_ASSIGN(FileState mount_state, ReadState(mount_sides.op_path));
-  ASSERT_OK_AND_ASSIGN(FileState backing_state,
-                       ReadState(mount_sides.backing_path));
+  ASSERT_OK_AND_ASSIGN(SetidFileState native_state,
+                       SetidReadState(native_sides.backing_path));
+  ASSERT_OK_AND_ASSIGN(SetidFileState mount_state,
+                       SetidReadState(mount_sides.op_path));
+  ASSERT_OK_AND_ASSIGN(SetidFileState backing_state,
+                       SetidReadState(mount_sides.backing_path));
 
   Answers answers = {
-      .native = absl::StrCat(native_outcome, " ", StateText(native_state)),
-      .dcfs = absl::StrCat(mount_outcome, " ", StateText(mount_state)),
-      .mount_state = StateText(mount_state),
-      .backing = StateText(backing_state)};
-  if (c.cache == CacheKind::kWarm) {
+      .native = absl::StrCat(native_outcome, " ", SetidStateText(native_state)),
+      .dcfs = absl::StrCat(mount_outcome, " ", SetidStateText(mount_state)),
+      .mount_state = SetidStateText(mount_state),
+      .backing = SetidStateText(backing_state)};
+  if (c.cache == SetidCacheKind::kWarm) {
     // What the restat of this warm file answers for the operation, which
     // does not run again.
     WarmOutcomes()[c.base] = {native_outcome, mount_outcome};
@@ -1198,57 +1259,60 @@ void CheckCase(const CaseSpec &c) {
 // The warm file of a case, re-read after the caches dropped, judged as the
 // case itself was: the operation's outcome is the warm run's, the states are
 // read again, and the same table row (or none) must still describe them.
-void RestatWarm(const CaseSpec &c) {
+void RestatWarm(const SetidCaseSpec &c) {
   auto warm = WarmOutcomes().find(c.base);
   ASSERT_TRUE(warm != WarmOutcomes().end())
       << c.base << " has no warm run: run the whole suite, not a filter";
   Sides native_sides = NativeSides(c);
   Sides mount_sides = MountSides(c);
-  ASSERT_OK_AND_ASSIGN(FileState native_state,
-                       ReadState(native_sides.backing_path));
-  ASSERT_OK_AND_ASSIGN(FileState mount_state, ReadState(mount_sides.op_path));
-  ASSERT_OK_AND_ASSIGN(FileState backing_state,
-                       ReadState(mount_sides.backing_path));
-  Answers answers = {
-      .native = absl::StrCat(warm->second.first, " ", StateText(native_state)),
-      .dcfs = absl::StrCat(warm->second.second, " ", StateText(mount_state)),
-      .mount_state = StateText(mount_state),
-      .backing = StateText(backing_state)};
+  ASSERT_OK_AND_ASSIGN(SetidFileState native_state,
+                       SetidReadState(native_sides.backing_path));
+  ASSERT_OK_AND_ASSIGN(SetidFileState mount_state,
+                       SetidReadState(mount_sides.op_path));
+  ASSERT_OK_AND_ASSIGN(SetidFileState backing_state,
+                       SetidReadState(mount_sides.backing_path));
+  Answers answers = {.native = absl::StrCat(warm->second.first, " ",
+                                            SetidStateText(native_state)),
+                     .dcfs = absl::StrCat(warm->second.second, " ",
+                                          SetidStateText(mount_state)),
+                     .mount_state = SetidStateText(mount_state),
+                     .backing = SetidStateText(backing_state)};
   Report({c.base + "-restat"}, answers);
 }
 
 // Whether some case this run diverged, and its name is one the row covers.
-bool RowExercised(const Divergence &d) {
+bool RowExercised(const SetidDivergence &d) {
   return absl::c_any_of(Records(), [&](const CaseRecord &r) {
-    return r.diverged && NameMatches(d.pattern, r.name);
+    return r.diverged && SetidNameMatches(d.pattern, r.name);
   });
 }
 
 // Whether some row of the table covers the case named `name`.
 bool HasRow(std::string_view name) {
-  return absl::c_any_of(Divergences(), [&](const Divergence &d) {
-    return NameMatches(d.pattern, name);
+  return absl::c_any_of(SetidDivergences(), [&](const SetidDivergence &d) {
+    return SetidNameMatches(d.pattern, name);
   });
 }
 
 TEST(SetidDiffTest, EveryOperationMatchesTheBackingNativelyAndThroughTheMount) {
-  for (const CaseSpec &c : AllCases()) {
+  for (const SetidCaseSpec &c : AllSetidCases()) {
     SCOPED_TRACE(c.base);
     // The files of both cache kinds are made now, so the cache holds the
     // cold ones when the caches drop: name.cold beside name, before any
     // check.
-    ASSERT_THAT(MakeCaseFile(c, NativeSides(c).op_path, CaseFileUid(c)),
+    ASSERT_THAT(MakeCaseFile(c, NativeSides(c).op_path, SetidCaseFileUid(c)),
                 IsOk());
-    ASSERT_THAT(MakeCaseFile(c, MountSides(c).op_path, CaseFileUid(c)), IsOk());
-    if (c.cache == CacheKind::kWarm) {
+    ASSERT_THAT(MakeCaseFile(c, MountSides(c).op_path, SetidCaseFileUid(c)),
+                IsOk());
+    if (c.cache == SetidCacheKind::kWarm) {
       ASSERT_NO_FATAL_FAILURE(CheckCase(c));
     }
   }
 }
 
 size_t WarmCaseCount() {
-  return absl::c_count_if(AllCases(), [](const CaseSpec &c) {
-    return c.cache == CacheKind::kWarm;
+  return absl::c_count_if(AllSetidCases(), [](const SetidCaseSpec &c) {
+    return c.cache == SetidCacheKind::kWarm;
   });
 }
 
@@ -1259,9 +1323,9 @@ TEST(SetidDiffTest, TheAnswersSurviveAColdCache) {
       << "the warm cases did not run first: run the whole suite in order, "
          "do not filter or shuffle it";
   ASSERT_THAT(DropCachesQuiesced(Src()), IsOk());
-  for (const CaseSpec &c : AllCases()) {
+  for (const SetidCaseSpec &c : AllSetidCases()) {
     SCOPED_TRACE(c.base);
-    if (c.cache == CacheKind::kCold) {
+    if (c.cache == SetidCacheKind::kCold) {
       ASSERT_NO_FATAL_FAILURE(CheckCase(c));
     } else {
       ASSERT_NO_FATAL_FAILURE(RestatWarm(c));
@@ -1269,7 +1333,7 @@ TEST(SetidDiffTest, TheAnswersSurviveAColdCache) {
   }
   // The files of an approved divergence differ between the trees by design:
   // each was judged against its row above, so they leave the comparison.
-  for (const CaseSpec &c : AllCases()) {
+  for (const SetidCaseSpec &c : AllSetidCases()) {
     if (!HasRow(InstanceNames(c).front())) continue;
     ASSERT_THAT(syscalls::unlink(NativeSides(c).op_path), IsOk());
     ASSERT_THAT(syscalls::unlink(MountSides(c).op_path), IsOk());
@@ -1280,14 +1344,14 @@ TEST(SetidDiffTest, TheAnswersSurviveAColdCache) {
 
 TEST(SetidDiffTest, EveryDivergenceHasARowAndEveryRowDiverges) {
   // Every case answered once, and every warm one a second time (its restat).
-  ASSERT_EQ(Records().size(), AllCases().size() + WarmCaseCount())
+  ASSERT_EQ(Records().size(), AllSetidCases().size() + WarmCaseCount())
       << "the earlier tests did not run: run the whole suite in order, do "
          "not filter or shuffle it";
-  absl::PrintF("SETID-DIFF CASES %d\n", AllCases().size());
+  absl::PrintF("SETID-DIFF CASES %d\n", AllSetidCases().size());
   for (std::string_view reason : ExclusionReasons()) {
     absl::PrintF("SETID-DIFF EXCLUDED %s\n", reason);
   }
-  for (const Divergence &d : Divergences()) {
+  for (const SetidDivergence &d : SetidDivergences()) {
     EXPECT_TRUE(RowExercised(d))
         << "the divergence row " << d.pattern
         << " is vanished: no case this run diverged the way it pins";
@@ -1303,22 +1367,22 @@ TEST(SetidDiffTest, EveryDivergenceHasARowAndEveryRowDiverges) {
 // The matcher and the verdicts, over a table of their own: they do not need
 // the mount, and the real table's rows may all be exercised or all gone.
 TEST(SetidDiffJudgeTest, NameMatchesGlobs) {
-  EXPECT_TRUE(NameMatches("a*", "abc"));
-  EXPECT_TRUE(NameMatches("a?c", "abc"));
-  EXPECT_TRUE(NameMatches("*-cap*", "2666-root-write-cap-held"));
-  EXPECT_TRUE(NameMatches("abc", "abc"));
-  EXPECT_FALSE(NameMatches("a?c", "ac"));
-  EXPECT_FALSE(NameMatches("abc", "abcd"));
-  EXPECT_FALSE(NameMatches("*-cap", "x-cap-held"));
+  EXPECT_TRUE(SetidNameMatches("a*", "abc"));
+  EXPECT_TRUE(SetidNameMatches("a?c", "abc"));
+  EXPECT_TRUE(SetidNameMatches("*-cap*", "2666-root-write-cap-held"));
+  EXPECT_TRUE(SetidNameMatches("abc", "abc"));
+  EXPECT_FALSE(SetidNameMatches("a?c", "ac"));
+  EXPECT_FALSE(SetidNameMatches("abc", "abcd"));
+  EXPECT_FALSE(SetidNameMatches("*-cap", "x-cap-held"));
 }
 
 TEST(SetidDiffJudgeTest, VerdictsOfAFakeTable) {
-  std::vector<Divergence> table = {{.pattern = "6*-x-write",
-                                    .native = "ok 0:0 2666 -",
-                                    .dcfs = "ok 0:0 666 -",
-                                    .reason = "reason",
-                                    .approval = "approval"}};
-  const Divergence *row = nullptr;
+  std::vector<SetidDivergence> table = {{.pattern = "6*-x-write",
+                                         .native = "ok 0:0 2666 -",
+                                         .dcfs = "ok 0:0 666 -",
+                                         .reason = "reason",
+                                         .approval = "approval"}};
+  const SetidDivergence *row = nullptr;
   Answers same = {.native = "ok 0:0 666 -",
                   .dcfs = "ok 0:0 666 -",
                   .mount_state = "0:0 666 -",
@@ -1384,4 +1448,4 @@ class SetidDiffEnvironment : public ::testing::Environment {
 
 }  // namespace
 
-}  // namespace dcfs::setid_diff
+}  // namespace dcfs

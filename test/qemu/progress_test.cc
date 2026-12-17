@@ -27,13 +27,13 @@ constexpr std::time_t kFewSeconds = 5;
 
 TEST(ProgressLineTest, TagStepAndEpochWithNineDigitNanoseconds) {
   std::timespec now = {.tv_sec = kEpochSeconds, .tv_nsec = kSmallNanoseconds};
-  EXPECT_EQ(dcfs_tools::ProgressLine("boot1", "begin", now),
+  EXPECT_EQ(dcfs::ProgressLine("boot1", "begin", now),
             "PROGRESS boot1 begin 1761800000.000000042");
 }
 
 TEST(ProgressLineTest, StepWithASpace) {
   std::timespec now = {.tv_sec = kFewSeconds, .tv_nsec = kLargestNanoseconds};
-  EXPECT_EQ(dcfs_tools::ProgressLine("boot1", "fd_setup done", now),
+  EXPECT_EQ(dcfs::ProgressLine("boot1", "fd_setup done", now),
             "PROGRESS boot1 fd_setup done 5.999999999");
 }
 

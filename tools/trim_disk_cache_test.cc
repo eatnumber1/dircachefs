@@ -21,7 +21,7 @@
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
 
-namespace dcfs::script_test {
+namespace dcfs {
 namespace {
 
 namespace fs = std::filesystem;
@@ -52,10 +52,10 @@ class TrimDiskCacheTest : public ::testing::Test {
   // more); the sizes and limits below count units, so that they mean the same
   // on any file system.
   void SetUp() override {
-    ASSERT_OK_AND_ASSIGN(work_, NewDirectory("work"));
+    ASSERT_OK_AND_ASSIGN(work_, ScriptNewDirectory("work"));
     std::string probe = absl::StrCat(work_, "/probe");
-    ASSERT_THAT(WriteFile(probe, "x"), IsOk());
-    ASSERT_OK_AND_ASSIGN(unit_, DiskBytes(probe));
+    ASSERT_THAT(ScriptWriteFile(probe, "x"), IsOk());
+    ASSERT_OK_AND_ASSIGN(unit_, ScriptDiskBytes(probe));
     ASSERT_GE(unit_, kBlockBytes)
         << "a 1-byte file occupies " << unit_ << " bytes";
     fs::remove(probe);
@@ -65,8 +65,8 @@ class TrimDiskCacheTest : public ::testing::Test {
   // epoch), so that it occupies exactly units * unit_ bytes.
   void MakeEntry(std::string_view name, int64_t units, int64_t mtime) {
     std::string path = absl::StrCat(cache_, "/", name);
-    ASSERT_THAT(WriteFile(path, std::string(units * unit_, 'x')), IsOk());
-    ASSERT_THAT(SetModificationTime(path, mtime), IsOk());
+    ASSERT_THAT(ScriptWriteFile(path, std::string(units * unit_, 'x')), IsOk());
+    ASSERT_THAT(ScriptSetModificationTime(path, mtime), IsOk());
   }
 
   void UseCache(std::string_view name) {
@@ -75,9 +75,10 @@ class TrimDiskCacheTest : public ::testing::Test {
   }
 
   // Runs the script over the cache with the limit in units.
-  Outcome Trim(int64_t limit_units) {
-    absl::StatusOr<Outcome> run = RunScript(
-        PathFromEnv("TRIM_SH"), {cache_, absl::StrCat(limit_units * unit_)});
+  ScriptOutcome Trim(int64_t limit_units) {
+    absl::StatusOr<ScriptOutcome> run =
+        RunScript(ScriptPathFromEnv("TRIM_SH"),
+                  {cache_, absl::StrCat(limit_units * unit_)});
     EXPECT_THAT(run, ::absl_testing::IsOk());
     EXPECT_EQ(run->exit_code, 0) << run->output;
     return *run;
@@ -128,8 +129,9 @@ TEST_F(TrimDiskCacheTest, AHitRefreshesTheMtimeSoTheFileSurvives) {
   UseCache("refreshed");
   MakeEntry("cas/aa/hit", kEntry, kJan1);
   MakeEntry("cas/bb/miss", kEntry, kJan1 + kDay);
-  ASSERT_THAT(SetModificationTime(absl::StrCat(cache_, "/cas/aa/hit"), -1),
-              IsOk());
+  ASSERT_THAT(
+      ScriptSetModificationTime(absl::StrCat(cache_, "/cas/aa/hit"), -1),
+      IsOk());
   Trim(kEntry);
   ExpectPresent("cas/aa/hit");
   ExpectAbsent("cas/bb/miss");
@@ -153,9 +155,9 @@ TEST_F(TrimDiskCacheTest, TheBoundIsTheBlocksTheFilesOccupy) {
   UseCache("small");
   for (int n = 1; n <= kSmallFiles; ++n) {
     std::string name = absl::StrCat("cas/aa/small-", n);
-    ASSERT_THAT(WriteFile(absl::StrCat(cache_, "/", name), "x"), IsOk());
-    ASSERT_THAT(SetModificationTime(absl::StrCat(cache_, "/", name),
-                                    kJan1 + (n * kDay) + kNoon),
+    ASSERT_THAT(ScriptWriteFile(absl::StrCat(cache_, "/", name), "x"), IsOk());
+    ASSERT_THAT(ScriptSetModificationTime(absl::StrCat(cache_, "/", name),
+                                          kJan1 + (n * kDay) + kNoon),
                 IsOk());
   }
   Trim(2);
@@ -176,14 +178,14 @@ TEST_F(TrimDiskCacheTest, AFailingSortFailsTheTrimAndDeletesNothing) {
   MakeEntry("cas/bb/new", kEntry, kJan1 + kDay);
   std::string fake_bin = absl::StrCat(work_, "/fake-bin");
   fs::create_directories(fake_bin);
-  fs::copy_file(PathFromEnv("FAILING_PROGRAM"),
+  fs::copy_file(ScriptPathFromEnv("FAILING_PROGRAM"),
                 absl::StrCat(fake_bin, "/sort"));
   std::vector<std::pair<std::string, std::string>> environment = {
-      {"PATH", absl::StrCat(fake_bin, ":", Env("PATH"))}};
-  ASSERT_OK_AND_ASSIGN(
-      Outcome run,
-      RunScript(PathFromEnv("TRIM_SH"), {cache_, absl::StrCat(kEntry * unit_)},
-                {.environment = environment}));
+      {"PATH", absl::StrCat(fake_bin, ":", ScriptEnv("PATH"))}};
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome run,
+                       RunScript(ScriptPathFromEnv("TRIM_SH"),
+                                 {cache_, absl::StrCat(kEntry * unit_)},
+                                 {.environment = environment}));
   EXPECT_NE(run.exit_code, 0) << "a failed sort left the trim a success";
   ExpectPresent("cas/aa/old");
   ExpectPresent("cas/bb/new");
@@ -195,11 +197,11 @@ TEST_F(TrimDiskCacheTest, TheNanosecondsOrderEntriesOfOneSecond) {
   UseCache("nanoseconds");
   MakeEntry("cas/aa/newer", kEntry, kJan1);
   MakeEntry("cas/bb/older", kEntry, kJan1);
-  ASSERT_THAT(SetModificationTime(absl::StrCat(cache_, "/cas/aa/newer"), kJan1,
-                                  kLaterNs),
+  ASSERT_THAT(ScriptSetModificationTime(absl::StrCat(cache_, "/cas/aa/newer"),
+                                        kJan1, kLaterNs),
               IsOk());
-  ASSERT_THAT(SetModificationTime(absl::StrCat(cache_, "/cas/bb/older"), kJan1,
-                                  kEarlierNs),
+  ASSERT_THAT(ScriptSetModificationTime(absl::StrCat(cache_, "/cas/bb/older"),
+                                        kJan1, kEarlierNs),
               IsOk());
   Trim(kEntry);
   ExpectAbsent("cas/bb/older");
@@ -218,15 +220,15 @@ TEST_F(TrimDiskCacheTest, AnEmptyCacheAndAMissingOneAreFine) {
 // error (exit 2), not "no cache here": it would otherwise look under /ac and
 // /cas.
 TEST_F(TrimDiskCacheTest, MisuseIsRefused) {
-  std::string script = PathFromEnv("TRIM_SH");
+  std::string script = ScriptPathFromEnv("TRIM_SH");
   UseCache("empty");
-  ASSERT_OK_AND_ASSIGN(Outcome none, RunScript(script, {}));
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome none, RunScript(script, {}));
   EXPECT_NE(none.exit_code, 0) << "no arguments passed";
-  ASSERT_OK_AND_ASSIGN(Outcome lots, RunScript(script, {cache_, "lots"}));
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome lots, RunScript(script, {cache_, "lots"}));
   EXPECT_NE(lots.exit_code, 0) << "a non-numeric limit passed";
-  ASSERT_OK_AND_ASSIGN(Outcome blank, RunScript(script, {"", "10"}));
+  ASSERT_OK_AND_ASSIGN(ScriptOutcome blank, RunScript(script, {"", "10"}));
   EXPECT_EQ(blank.exit_code, 2) << "an empty DIR exited " << blank.exit_code;
 }
 
 }  // namespace
-}  // namespace dcfs::script_test
+}  // namespace dcfs

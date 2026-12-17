@@ -19,7 +19,7 @@
 #include "absl/strings/str_split.h"
 #include "test/qemu/cpio_newc.h"
 
-namespace dcfs::guest_closure {
+namespace dcfs {
 namespace {
 
 // What guest/init adds for the guests that need more than the image has.
@@ -47,7 +47,8 @@ bool NamesHere(std::string_view line, std::string_view name) {
 
 }  // namespace
 
-std::vector<std::string> Names(std::string_view text, const Texts &texts) {
+std::vector<std::string> GuestClosureNames(std::string_view text,
+                                           const GuestClosureTexts &texts) {
   std::set<std::string> names;
   for (std::string_view line : absl::StrSplit(text, '\n')) {
     line = absl::StripLeadingAsciiWhitespace(line);
@@ -61,10 +62,11 @@ std::vector<std::string> Names(std::string_view text, const Texts &texts) {
   return {names.begin(), names.end()};
 }
 
-std::map<std::string, std::vector<std::string>> Closures(const Texts &texts) {
+std::map<std::string, std::vector<std::string>> GuestClosures(
+    const GuestClosureTexts &texts) {
   std::map<std::string, std::vector<std::string>> direct;
   for (const auto &[name, text] : texts) {
-    if (name != "init") direct[name] = Names(text, texts);
+    if (name != "init") direct[name] = GuestClosureNames(text, texts);
   }
   std::map<std::string, std::vector<std::string>> closures;
   for (const auto &[name, ignored] : direct) {
@@ -87,12 +89,13 @@ namespace {
 // An error unless the names in guest/init are the image's scripts and the
 // ones for the guests it prepares further: a new name needs a decision here,
 // not a silent miss.
-absl::Status CheckRoles(const Texts &texts, const std::string &init_text,
+absl::Status CheckRoles(const GuestClosureTexts &texts,
+                        const std::string &init_text,
                         const std::vector<std::string> &image) {
   std::set<std::string> roles(image.begin(), image.end());
   roles.insert(std::string(kRamDisks));
   roles.insert(std::string(kSystemd));
-  std::vector<std::string> named = Names(init_text, texts);
+  std::vector<std::string> named = GuestClosureNames(init_text, texts);
   if (std::set<std::string>(named.begin(), named.end()) != roles) {
     return absl::FailedPreconditionError(absl::StrCat(
         "guest/init names {", absl::StrJoin(named, " "),
@@ -122,16 +125,16 @@ namespace {
 
 // Whether `script` is a guest script that a test can run, or empty (a test
 // that runs a binary of its image).
-bool IsScript(const Texts &texts, std::string_view script) {
+bool IsScript(const GuestClosureTexts &texts, std::string_view script) {
   return script.empty() ||
          (script != "init" && texts.contains(std::string(script)));
 }
 
 }  // namespace
 
-absl::StatusOr<Scripts> ScriptsFor(const Texts &texts, std::string_view script,
-                                   bool ram_disks, bool systemd,
-                                   const std::vector<std::string> &image) {
+absl::StatusOr<GuestClosureScripts> GuestClosureScriptsFor(
+    const GuestClosureTexts &texts, std::string_view script, bool ram_disks,
+    bool systemd, const std::vector<std::string> &image) {
   auto init = texts.find("init");
   if (init == texts.end()) return absl::NotFoundError("no guest/init");
   if (!IsScript(texts, script)) {
@@ -139,7 +142,7 @@ absl::StatusOr<Scripts> ScriptsFor(const Texts &texts, std::string_view script,
   }
   absl::Status roles = CheckRoles(texts, init->second, image);
   if (!roles.ok()) return roles;
-  auto closures = Closures(texts);
+  auto closures = GuestClosures(texts);
   absl::Status held = CheckImageNamesNothing(closures, image);
   if (!held.ok()) return held;
   std::set<std::string> files;
@@ -150,14 +153,14 @@ absl::StatusOr<Scripts> ScriptsFor(const Texts &texts, std::string_view script,
     files.insert(wanted);
     files.insert(closures.at(wanted).begin(), closures.at(wanted).end());
   }
-  Scripts scripts;
+  GuestClosureScripts scripts;
   scripts.list.assign(files.begin(), files.end());
   std::map<std::string, std::string> archived;
   for (const std::string &file : files) {
     if (!absl::c_linear_search(image, file)) archived[file] = texts.at(file);
   }
-  scripts.archive = cpio::ScriptsArchive(archived);
+  scripts.archive = ScriptsArchive(archived);
   return scripts;
 }
 
-}  // namespace dcfs::guest_closure
+}  // namespace dcfs

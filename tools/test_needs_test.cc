@@ -787,7 +787,7 @@ std::string Xml(const Guest &guest) {
 class FixtureTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    root_ = fs::path(dcfs::tools::RequiredVariable("TEST_TMPDIR")) /
+    root_ = fs::path(dcfs::RequiredVariable("TEST_TMPDIR")) /
             ::testing::UnitTest::GetInstance()->current_test_info()->name();
     fs::create_directories(root_ / "t");
     // An xfstests tree with no tests: a tree that can't be read is a problem.
@@ -1509,11 +1509,12 @@ TEST(ParseRowsTest, ARowOfThreeFieldsStillNeedsALabelANeedAndEvidence) {
 
 // One line for each way the table of kernel options (need_kernel_config.txt)
 // disagrees with the needs: `needs` is the vocabulary, and `baseline` has a
-// row too. The rules that are the file's alone are those of ParseTable.
+// row too. The rules that are the file's alone are those of
+// ParseNeedFragmentTable.
 std::vector<std::string> KernelConfigProblems(
     const std::string &table, const std::set<std::string> &needs) {
-  absl::StatusOr<dcfs::need_fragment::Table> parsed =
-      dcfs::need_fragment::ParseTable(table);
+  absl::StatusOr<dcfs::NeedFragmentTable> parsed =
+      dcfs::ParseNeedFragmentTable(table);
   if (!parsed.ok()) return {absl::StrCat(parsed.status())};
   std::set<std::string> known = needs;
   known.insert("baseline");
@@ -1804,15 +1805,12 @@ TEST(FitTest, ATestThatNeedsASecondCpuDoesNotFit) {
 // The hash the derivation uses is the guest's: the awk that shards the lists
 // puts each of these names in the shard the C++ says.
 TEST(ShardTest, TheShardOfAnIdIsTheGuestsAwk) {
-  std::optional<std::string> awk =
-      dcfs::tools::TestVariable("XFSTESTS_SHARD_AWK");
+  std::optional<std::string> awk = dcfs::TestVariable("XFSTESTS_SHARD_AWK");
   // The guest's awk is busybox's applet (guest/lib.sh GUEST_COMMANDS).
-  std::optional<std::string> busybox =
-      dcfs::tools::TestVariable("XFSTESTS_BUSYBOX");
+  std::optional<std::string> busybox = dcfs::TestVariable("XFSTESTS_BUSYBOX");
   if (!awk.has_value()) FAIL() << "XFSTESTS_SHARD_AWK is not set";
   if (!busybox.has_value()) FAIL() << "XFSTESTS_BUSYBOX is not set";
-  fs::path dir =
-      fs::path(dcfs::tools::RequiredVariable("TEST_TMPDIR")) / "shard";
+  fs::path dir = fs::path(dcfs::RequiredVariable("TEST_TMPDIR")) / "shard";
   fs::create_directories(dir);
   for (std::string_view id :
        {"generic/650", "generic/001", "generic/476", "generic/999", "xfs/123",
@@ -1845,7 +1843,7 @@ TEST(ShardTest, TheShardOfAnIdIsTheGuestsAwk) {
 class ManualSuiteTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    root_ = fs::path(dcfs::tools::RequiredVariable("TEST_TMPDIR")) /
+    root_ = fs::path(dcfs::RequiredVariable("TEST_TMPDIR")) /
             ::testing::UnitTest::GetInstance()->current_test_info()->name();
     fs::create_directories(root_ / "p");
   }
@@ -1927,7 +1925,7 @@ TEST_F(ManualSuiteTest, AMissingBuildFileIsAProblem) {
 }
 
 std::string Slurp(std::string_view variable) {
-  std::optional<std::string> path = dcfs::tools::TestVariable(variable);
+  std::optional<std::string> path = dcfs::TestVariable(variable);
   EXPECT_TRUE(path.has_value()) << variable;
   std::ifstream in(path.value_or(""));
   EXPECT_TRUE(in.is_open()) << variable;
@@ -1939,8 +1937,7 @@ std::string Slurp(std::string_view variable) {
 // The suite's tests directory of the real tree: the one that holds
 // generic/650, among the scripts the target gives the test.
 fs::path XfstestsTests() {
-  std::optional<std::string> scripts =
-      dcfs::tools::TestVariable("XFSTESTS_SCRIPTS");
+  std::optional<std::string> scripts = dcfs::TestVariable("XFSTESTS_SCRIPTS");
   if (!scripts.has_value()) return {};
   for (std::string_view path : absl::StrSplit(*scripts, ' ')) {
     if (absl::EndsWith(path, "/tests/generic/650")) {
@@ -1955,8 +1952,7 @@ class RealTreeTest : public ::testing::Test {
   void SetUp() override {
     // The root of the runfiles, where Bazel declared the tree's files; not
     // canonical, which would leave them for the real checkout.
-    std::optional<std::string> anchor =
-        dcfs::tools::TestVariable("TREE_ANCHOR");
+    std::optional<std::string> anchor = dcfs::TestVariable("TREE_ANCHOR");
     if (!anchor.has_value()) FAIL() << "TREE_ANCHOR is not set";
     root_ = fs::absolute(*anchor).parent_path();
     rules_ = dcfs::ReadGuestGraph(
@@ -1993,7 +1989,7 @@ std::set<std::string> ProvidedBy(std::string_view file) {
 // kernel is paired with its file of needs by the one list.
 std::vector<dcfs::NeedKernel> RealKernels() {
   std::vector<dcfs::NeedKernel> kernels;
-  std::optional<std::string> list = dcfs::tools::TestVariable("KERNELS");
+  std::optional<std::string> list = dcfs::TestVariable("KERNELS");
   EXPECT_TRUE(list.has_value());
   for (std::string_view word : absl::StrSplit(list.value_or(""), ' ')) {
     std::pair<std::string, std::string> pair =
@@ -2195,10 +2191,9 @@ TEST_F(RealTreeTest, TheGeneratedFitFileHoldsTheGuestTestsWithNoNeeds) {
 // The tool that writes the file refuses an input that is missing or empty,
 // instead of writing an empty list that looks like a result.
 TEST_F(RealTreeTest, TheFitToolRefusesAMissingOrEmptyInput) {
-  std::optional<std::string> tool = dcfs::tools::TestVariable("TEST_NEEDS_FIT");
+  std::optional<std::string> tool = dcfs::TestVariable("TEST_NEEDS_FIT");
   if (!tool.has_value()) FAIL() << "TEST_NEEDS_FIT is not set";
-  fs::path dir =
-      fs::path(dcfs::tools::RequiredVariable("TEST_TMPDIR")) / "fit_tool";
+  fs::path dir = fs::path(dcfs::RequiredVariable("TEST_TMPDIR")) / "fit_tool";
   fs::create_directories(dir);
   // Small inputs: the tool reads and parses each one on every run.
   std::vector<std::string> inputs = {Guests({Guest{.name = "a"}}),
@@ -2243,15 +2238,15 @@ TEST_F(RealTreeTest, TheFitToolRefusesAMissingOrEmptyInput) {
 std::map<std::string, std::set<std::string>> OptionsOf(
     const std::string &table) {
   std::map<std::string, std::set<std::string>> options;
-  absl::StatusOr<dcfs::need_fragment::Table> parsed =
-      dcfs::need_fragment::ParseTable(table);
+  absl::StatusOr<dcfs::NeedFragmentTable> parsed =
+      dcfs::ParseNeedFragmentTable(table);
   if (!parsed.ok()) {
     ADD_FAILURE() << parsed.status();
     return options;
   }
   for (const auto &[need, settings] : *parsed) {
     options[need];
-    for (const dcfs::need_fragment::Setting &setting : settings) {
+    for (const dcfs::NeedFragmentSetting &setting : settings) {
       options[need].insert(
           absl::StrCat(setting.name, "=", std::string(1, setting.value)));
     }

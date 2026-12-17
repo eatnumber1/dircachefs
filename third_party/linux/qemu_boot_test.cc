@@ -25,7 +25,7 @@
 
 namespace {
 
-using ::dcfs::script_test::PathFromEnv;
+using ::dcfs::ScriptPathFromEnv;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 
@@ -77,17 +77,16 @@ constexpr std::array<Exemption, 14> kExemptions = {{
 }};
 
 TEST(QemuBootTest, TheKernelBootsToUserspaceWithTheReleaseOfItsPin) {
-  absl::StatusOr<std::string> directory =
-      dcfs::script_test::NewDirectory("boot");
+  absl::StatusOr<std::string> directory = dcfs::ScriptNewDirectory("boot");
   ASSERT_THAT(directory, ::absl_testing::IsOk());
   absl::StatusOr<std::string> init =
-      dcfs::script_test::ReadFile(PathFromEnv("QEMU_BOOT_INIT"));
+      dcfs::ScriptReadFile(ScriptPathFromEnv("QEMU_BOOT_INIT"));
   ASSERT_THAT(init, ::absl_testing::IsOk());
   std::string archive;
-  dcfs::cpio::AddEntry(&archive, "init", kExecutableFile, *init);
-  dcfs::cpio::AddTrailer(&archive);
+  dcfs::CpioAddEntry(&archive, "init", kExecutableFile, *init);
+  dcfs::CpioAddTrailer(&archive);
   std::string initramfs = absl::StrCat(*directory, "/initramfs.cpio");
-  ASSERT_THAT(dcfs::script_test::WriteFile(initramfs, archive),
+  ASSERT_THAT(dcfs::ScriptWriteFile(initramfs, archive),
               ::absl_testing::IsOk());
 
   // run-qemu.sh's machine under TCG (the executors have no KVM): the legacy
@@ -96,7 +95,7 @@ TEST(QemuBootTest, TheKernelBootsToUserspaceWithTheReleaseOfItsPin) {
       "-M",
       "microvm,x-option-roms=off,pit=on,pic=on,rtc=on,isa-serial=on,acpi=off",
       "-bios",
-      PathFromEnv("QEMU_BOOT_QBOOT"),
+      ScriptPathFromEnv("QEMU_BOOT_QBOOT"),
       "-nodefaults",
       "-no-user-config",
       "-nographic",
@@ -112,29 +111,28 @@ TEST(QemuBootTest, TheKernelBootsToUserspaceWithTheReleaseOfItsPin) {
       "-smp",
       "1",
       "-kernel",
-      PathFromEnv("QEMU_BOOT_KERNEL"),
+      ScriptPathFromEnv("QEMU_BOOT_KERNEL"),
       "-initrd",
       initramfs,
       "-append",
       "console=ttyS0 reboot=t panic=-1 loglevel=3 rdinit=/init"};
   absl::Time start = absl::Now();
-  absl::StatusOr<dcfs::script_test::Outcome> outcome =
-      dcfs::script_test::RunScript(PathFromEnv("QEMU_BOOT_QEMU"), args);
+  absl::StatusOr<dcfs::ScriptOutcome> outcome =
+      dcfs::RunScript(ScriptPathFromEnv("QEMU_BOOT_QEMU"), args);
   absl::Duration boot = absl::Now() - start;
   ASSERT_THAT(outcome, ::absl_testing::IsOk());
   absl::StatusOr<std::string> kernel =
-      dcfs::script_test::ReadFile(PathFromEnv("QEMU_BOOT_KERNEL"));
+      dcfs::ScriptReadFile(ScriptPathFromEnv("QEMU_BOOT_KERNEL"));
   ASSERT_THAT(kernel, ::absl_testing::IsOk());
   absl::PrintF(
       "QEMU-BOOT-REPORT release %s: boot %s under TCG, bzImage %d "
       "bytes\n",
-      dcfs::script_test::Env("QEMU_BOOT_RELEASE"), absl::FormatDuration(boot),
+      dcfs::ScriptEnv("QEMU_BOOT_RELEASE"), absl::FormatDuration(boot),
       kernel->size());
 
-  EXPECT_THAT(
-      outcome->output,
-      HasSubstr(absl::StrCat("QEMU-BOOT-RELEASE [",
-                             dcfs::script_test::Env("QEMU_BOOT_RELEASE"), "]")))
+  EXPECT_THAT(outcome->output, HasSubstr(absl::StrCat(
+                                   "QEMU-BOOT-RELEASE [",
+                                   dcfs::ScriptEnv("QEMU_BOOT_RELEASE"), "]")))
       << outcome->output;
   EXPECT_THAT(outcome->output, HasSubstr("QEMU-BOOT-BTF [present]"))
       << outcome->output;
@@ -142,7 +140,7 @@ TEST(QemuBootTest, TheKernelBootsToUserspaceWithTheReleaseOfItsPin) {
   // (qemu_boot_init.cc, kNeedChecks), and none is left unchecked and not
   // exempt.
   absl::StatusOr<std::string> provides =
-      dcfs::script_test::ReadFile(PathFromEnv("QEMU_BOOT_PROVIDES"));
+      dcfs::ScriptReadFile(ScriptPathFromEnv("QEMU_BOOT_PROVIDES"));
   ASSERT_THAT(provides, ::absl_testing::IsOk());
   std::vector<std::string_view> exempt;
   exempt.reserve(kExemptions.size());

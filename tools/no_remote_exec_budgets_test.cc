@@ -18,7 +18,7 @@
 namespace {
 
 std::vector<std::string> ReadLines(std::string_view variable) {
-  std::optional<std::string> path = dcfs::tools::TestVariable(variable);
+  std::optional<std::string> path = dcfs::TestVariable(variable);
   EXPECT_TRUE(path.has_value()) << variable;
   std::ifstream in(path.value_or(""));
   EXPECT_TRUE(in.is_open()) << variable << " " << path.value_or("");

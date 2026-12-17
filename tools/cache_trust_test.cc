@@ -263,7 +263,7 @@ TEST(CacheTrustTest, AGuestLineOnAnotherTagIsStale) {
 // The tree itself.
 
 std::string ReadFile(std::string_view variable) {
-  std::optional<std::string> path = dcfs::tools::TestVariable(variable);
+  std::optional<std::string> path = dcfs::TestVariable(variable);
   EXPECT_TRUE(path.has_value()) << variable;
   std::ifstream in(path.value_or(""));
   EXPECT_TRUE(in.is_open()) << variable;
@@ -271,8 +271,7 @@ std::string ReadFile(std::string_view variable) {
 }
 
 TEST(CacheTrustTest, EveryTestOfTheTreeIsTrusted) {
-  std::optional<std::string> followups =
-      dcfs::tools::TestVariable("ROW_EXAMPLE");
+  std::optional<std::string> followups = dcfs::TestVariable("ROW_EXAMPLE");
   if (!followups.has_value()) FAIL() << "ROW_EXAMPLE is not set";
   std::string directory = followups->substr(0, followups->rfind('/') + 1);
   auto rules = dcfs::ReadGuestGraph(ReadFile("TEST_GRAPH"));

@@ -14,21 +14,23 @@
 
 #include "absl/status/statusor.h"
 
-namespace dcfs::guest_closure {
+namespace dcfs {
 
 // The text of each guest script, by file name ("lib.sh", "init").
-using Texts = std::map<std::string, std::string>;
+using GuestClosureTexts = std::map<std::string, std::string>;
 
 // The files of `texts` that `text` names in a line that is not a comment: a
 // word that is a file name, whether the script sources it, runs it or passes
 // it on. This is what the archive holds. Sorted.
-std::vector<std::string> Names(std::string_view text, const Texts &texts);
+std::vector<std::string> GuestClosureNames(std::string_view text,
+                                           const GuestClosureTexts &texts);
 
 // The files each of `texts` but "init" needs, every one it names and every
 // one those name, itself left out; by file name, sorted.
-std::map<std::string, std::vector<std::string>> Closures(const Texts &texts);
+std::map<std::string, std::vector<std::string>> GuestClosures(
+    const GuestClosureTexts &texts);
 
-struct Scripts {
+struct GuestClosureScripts {
   // The uncompressed cpio archive of the scripts the guest gets after the
   // image: /tests/<name> for each of `list` that the image does not hold.
   std::string archive;
@@ -44,10 +46,10 @@ struct Scripts {
 // than those of `image` and the two, if an image script needs another, or if
 // `script` is not one of `texts`. An empty `script` is a test that runs a
 // binary of its systemd image: the archive holds what the image needs alone.
-absl::StatusOr<Scripts> ScriptsFor(const Texts &texts, std::string_view script,
-                                   bool ram_disks, bool systemd,
-                                   const std::vector<std::string> &image);
+absl::StatusOr<GuestClosureScripts> GuestClosureScriptsFor(
+    const GuestClosureTexts &texts, std::string_view script, bool ram_disks,
+    bool systemd, const std::vector<std::string> &image);
 
-}  // namespace dcfs::guest_closure
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_CLOSURE_H_

@@ -10,7 +10,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_format.h"
 
-namespace dcfs::cpio {
+namespace dcfs {
 namespace {
 
 constexpr unsigned kDirectory = 040755;
@@ -27,8 +27,8 @@ void Pad(std::string *archive) {
 
 }  // namespace
 
-void AddEntry(std::string *archive, std::string_view name, unsigned mode,
-              std::string_view data) {
+void CpioAddEntry(std::string *archive, std::string_view name, unsigned mode,
+                  std::string_view data) {
   std::uint32_t inode = kFirstInode + (archive->size() / kAlignment) + 1;
   absl::StrAppendFormat(archive,
                         "070701%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x%08x"
@@ -41,18 +41,18 @@ void AddEntry(std::string *archive, std::string_view name, unsigned mode,
   Pad(archive);
 }
 
-void AddTrailer(std::string *archive) {
-  AddEntry(archive, "TRAILER!!!", 0, "");
+void CpioAddTrailer(std::string *archive) {
+  CpioAddEntry(archive, "TRAILER!!!", 0, "");
 }
 
 std::string ScriptsArchive(const std::map<std::string, std::string> &scripts) {
   std::string archive;
-  AddEntry(&archive, "tests", kDirectory, "");
+  CpioAddEntry(&archive, "tests", kDirectory, "");
   for (const auto &[name, text] : scripts) {
-    AddEntry(&archive, absl::StrCat("tests/", name), kExecutable, text);
+    CpioAddEntry(&archive, absl::StrCat("tests/", name), kExecutable, text);
   }
-  AddTrailer(&archive);
+  CpioAddTrailer(&archive);
   return archive;
 }
 
-}  // namespace dcfs::cpio
+}  // namespace dcfs

@@ -22,11 +22,11 @@
 namespace {
 
 using ::absl_testing::IsOk;
-using ::pynfs_probes::kClient41;
-using ::pynfs_probes::kProbe41Preamble;
-using ::pynfs_probes::kRpc40;
-using ::pynfs_probes::kRpc41;
-using ::pynfs_probes::RunPython;
+using ::dcfs::kClient41;
+using ::dcfs::kProbe41Preamble;
+using ::dcfs::kRpc40;
+using ::dcfs::kRpc41;
+using ::dcfs::PynfsRunPython;
 
 // Run by the image's python3, chrooted in it: argv[1] is the shipped rpc.py.
 // The XDR modules xdrgen writes in the guest (rpc_const, rpc_type, rpc_pack)
@@ -211,16 +211,17 @@ if waited != [None, None]:
 )py";
 
 TEST(PynfsRpcTimeout, The41ClientWaitsAndIsToldWhenTheConnectionCloses) {
-  EXPECT_THAT(RunPython(std::string(kProbe41Preamble) + kProbe41Close, kRpc41),
-              IsOk());
+  EXPECT_THAT(
+      PynfsRunPython(std::string(kProbe41Preamble) + kProbe41Close, kRpc41),
+      IsOk());
 }
 
 TEST(PynfsRpcTimeout, EveryCompoundOfThe41ClientWaitsWithoutATimeout) {
-  EXPECT_THAT(RunPython(kProbeClient, kClient41), IsOk());
+  EXPECT_THAT(PynfsRunPython(kProbeClient, kClient41), IsOk());
 }
 
 TEST(PynfsRpcTimeout, TheSocketsAClientWaitsOnHaveNoTimeout) {
-  EXPECT_THAT(RunPython(kProbe, kRpc40), IsOk());
+  EXPECT_THAT(PynfsRunPython(kProbe, kRpc40), IsOk());
 }
 
 }  // namespace

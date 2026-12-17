@@ -11,7 +11,7 @@
 
 #include "absl/base/nullability.h"
 
-namespace dcfs_tools {
+namespace dcfs {
 
 // The line a guest script prints to mark a step of a boot: "PROGRESS <tag>
 // <step> <seconds>.<nanoseconds>", the nanoseconds as nine digits, the
@@ -19,7 +19,7 @@ namespace dcfs_tools {
 std::string ProgressLine(std::string_view tag, std::string_view step,
                          const std::timespec &now);
 
-}  // namespace dcfs_tools
+}  // namespace dcfs
 
 extern "C" {
 // testutil progress <tag> <step>...: prints the ProgressLine of one step to

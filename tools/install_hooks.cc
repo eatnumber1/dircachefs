@@ -113,7 +113,7 @@ int main(int argc, char **argv) {
     absl::FPrintF(stderr, "%s", kUsage);
     return 2;
   }
-  auto environment = dcfs::tools::ReadEnvironment();
+  auto environment = dcfs::ReadEnvironment();
   if (!environment.ok()) {
     absl::FPrintF(stderr, "install_hooks: %s\n",
                   environment.status().ToString());

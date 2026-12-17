@@ -25,7 +25,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/environment.h"
 
-namespace dcfs::cost {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOk;
@@ -626,4 +626,4 @@ TEST(DaemonCountsTest, FormatsTheCountsInKeyOrderOnOneLine) {
 }
 
 }  // namespace
-}  // namespace dcfs::cost
+}  // namespace dcfs

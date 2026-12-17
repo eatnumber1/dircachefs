@@ -26,7 +26,7 @@
 #include "gtest/gtest.h"
 #include "tools/test_environment.h"
 
-namespace dcfs::tools {
+namespace dcfs {
 namespace {
 
 using Prefixes = std::map<std::string_view, std::string_view>;
@@ -217,4 +217,4 @@ TEST(HostShStructure, ReadsLabelsAndShBinaryCalls) {
 }
 
 }  // namespace
-}  // namespace dcfs::tools
+}  // namespace dcfs

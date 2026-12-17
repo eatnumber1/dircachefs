@@ -11,7 +11,7 @@
 #include "gtest/gtest.h"
 #include "test/qemu/cpio_newc.h"
 
-namespace dcfs::guest_margin {
+namespace dcfs {
 namespace {
 
 using ::absl_testing::IsOkAndHolds;
@@ -33,19 +33,19 @@ constexpr size_t kCutBytes = 50;
 
 TEST(TmpfsPages, AFileTakesItsDataRoundedUpToPages) {
   std::string cpio;
-  cpio::AddEntry(&cpio, "empty", kFile, "");
-  cpio::AddEntry(&cpio, "one", kFile, "x");
-  cpio::AddEntry(&cpio, "page", kFile, std::string(kPage, 'x'));
-  cpio::AddEntry(&cpio, "more", kFile, std::string(kPage + 1, 'x'));
-  cpio::AddTrailer(&cpio);
+  CpioAddEntry(&cpio, "empty", kFile, "");
+  CpioAddEntry(&cpio, "one", kFile, "x");
+  CpioAddEntry(&cpio, "page", kFile, std::string(kPage, 'x'));
+  CpioAddEntry(&cpio, "more", kFile, std::string(kPage + 1, 'x'));
+  CpioAddTrailer(&cpio);
   EXPECT_THAT(TmpfsPages(cpio), IsOkAndHolds(1 + 1 + 2));
 }
 
 TEST(TmpfsPages, DirectoriesAndShortSymlinksTakeNone) {
   std::string cpio;
-  cpio::AddEntry(&cpio, "dir", kDirectory, "");
-  cpio::AddEntry(&cpio, "short", kSymlink, std::string(kInlineTarget - 1, 't'));
-  cpio::AddTrailer(&cpio);
+  CpioAddEntry(&cpio, "dir", kDirectory, "");
+  CpioAddEntry(&cpio, "short", kSymlink, std::string(kInlineTarget - 1, 't'));
+  CpioAddTrailer(&cpio);
   EXPECT_THAT(TmpfsPages(cpio), IsOkAndHolds(0));
 }
 
@@ -53,27 +53,27 @@ TEST(TmpfsPages, ATargetAndItsNulThatDoNotFitIn128BytesTakeAPage) {
   std::string at_limit;
   std::string over;
   std::string with_nul;
-  cpio::AddEntry(&at_limit, "l", kSymlink, std::string(kInlineTarget, 't'));
-  cpio::AddTrailer(&at_limit);
+  CpioAddEntry(&at_limit, "l", kSymlink, std::string(kInlineTarget, 't'));
+  CpioAddTrailer(&at_limit);
   EXPECT_THAT(TmpfsPages(at_limit), IsOkAndHolds(1));
-  cpio::AddEntry(&over, "l", kSymlink, std::string(kInlineTarget + 1, 't'));
-  cpio::AddTrailer(&over);
+  CpioAddEntry(&over, "l", kSymlink, std::string(kInlineTarget + 1, 't'));
+  CpioAddTrailer(&over);
   EXPECT_THAT(TmpfsPages(over), IsOkAndHolds(1));
   // The body ends at its first NUL: 127 bytes then a NUL and a tail.
-  cpio::AddEntry(
+  CpioAddEntry(
       &with_nul, "l", kSymlink,
       std::string(kInlineTarget - 1, 't') + std::string(1, '\0') + "tail");
-  cpio::AddTrailer(&with_nul);
+  CpioAddTrailer(&with_nul);
   EXPECT_THAT(TmpfsPages(with_nul), IsOkAndHolds(0));
 }
 
 TEST(TmpfsPages, ArchivesOneAfterTheOtherAndZerosBetweenAreAdded) {
   std::string first;
   std::string second;
-  cpio::AddEntry(&first, "a", kFile, std::string(kTwoPageFile, 'a'));
-  cpio::AddTrailer(&first);
-  cpio::AddEntry(&second, "b", kFile, std::string(kSmallFile, 'b'));
-  cpio::AddTrailer(&second);
+  CpioAddEntry(&first, "a", kFile, std::string(kTwoPageFile, 'a'));
+  CpioAddTrailer(&first);
+  CpioAddEntry(&second, "b", kFile, std::string(kSmallFile, 'b'));
+  CpioAddTrailer(&second);
   EXPECT_THAT(TmpfsPages(first + std::string(512, '\0') + second +
                          std::string(3, '\0')),
               IsOkAndHolds(2 + 1));
@@ -81,7 +81,7 @@ TEST(TmpfsPages, ArchivesOneAfterTheOtherAndZerosBetweenAreAdded) {
 
 TEST(TmpfsPages, BytesThatAreNoHeaderAreAnError) {
   std::string cpio;
-  cpio::AddEntry(&cpio, "a", kFile, "data");
+  CpioAddEntry(&cpio, "a", kFile, "data");
   EXPECT_THAT(TmpfsPages(cpio + "not a header"),
               StatusIs(absl::StatusCode::kInvalidArgument,
                        HasSubstr("no cpio header")));
@@ -89,11 +89,11 @@ TEST(TmpfsPages, BytesThatAreNoHeaderAreAnError) {
 
 TEST(TmpfsPages, AnEntryCutShortIsAnError) {
   std::string cpio;
-  cpio::AddEntry(&cpio, "a", kFile, std::string(kSmallFile, 'a'));
+  CpioAddEntry(&cpio, "a", kFile, std::string(kSmallFile, 'a'));
   cpio.resize(cpio.size() - kCutBytes);
   EXPECT_THAT(TmpfsPages(cpio), StatusIs(absl::StatusCode::kInvalidArgument,
                                          HasSubstr("ends early")));
 }
 
 }  // namespace
-}  // namespace dcfs::guest_margin
+}  // namespace dcfs

@@ -23,7 +23,7 @@
 #include "test/qemu/guest_margin.h"
 #include "test/qemu/test_environment_value.h"
 
-namespace dcfs::guest_margin {
+namespace dcfs {
 namespace {
 
 // The header line that says what the kernel frees of the initramfs in every
@@ -111,11 +111,11 @@ TEST(GuestMarginBootsTest, TheTableIsWhatTheMeasuredBootsGive) {
         (reserved - freed_initrd_kib + short_kib) / kKibPerPage);
   }
   std::map<std::pair<int, int>, uint64_t> table;
-  for (const Overhead &overhead : kOverheads) {
+  for (const MarginOverhead &overhead : kOverheads) {
     table[{overhead.mem_mib, overhead.cpus}] = overhead.pages;
   }
   EXPECT_THAT(table, testing::ContainerEq(derived));
 }
 
 }  // namespace
-}  // namespace dcfs::guest_margin
+}  // namespace dcfs

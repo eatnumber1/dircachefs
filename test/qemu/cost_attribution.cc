@@ -31,7 +31,7 @@
 #include "test/qemu/environment.h"
 #include "test/qemu/environment_of_this_process.h"
 
-namespace dcfs::cost {
+namespace dcfs {
 namespace {
 
 // BTF v1 magic and version as the first u32 of the header (btf.rst 2.1).
@@ -194,7 +194,7 @@ absl::Status ReadMembers(const BtfSections &sections, size_t pos, uint32_t info,
 
 // Records the values of the enum record `info` at `pos` that we read.
 absl::Status ReadEnumValues(const BtfSections &sections, size_t pos,
-                            uint32_t info, Layout &result) {
+                            uint32_t info, CostLayout &result) {
   absl::flat_hash_set<std::string_view> enums = {
       "BIO_CGROUP_ACCT", "REQ_OP_DISCARD", "__REQ_META"};
   std::string_view btf = sections.types;
@@ -219,7 +219,7 @@ absl::Status ReadEnumValues(const BtfSections &sections, size_t pos,
 // step deeper than its parent, so a chain longer than the number of
 // aggregates is a cycle.
 absl::Status Flatten(const Aggregates &aggregates, uint32_t root,
-                     const std::string &prefix, Layout &result) {
+                     const std::string &prefix, CostLayout &result) {
   struct Step {
     uint32_t current;
     uint32_t base;
@@ -249,7 +249,7 @@ absl::Status Flatten(const Aggregates &aggregates, uint32_t root,
 }
 
 // The layout of the types of one BTF section (no base section).
-absl::StatusOr<Layout> ReadTypes(const BtfSections &sections) {
+absl::StatusOr<CostLayout> ReadTypes(const BtfSections &sections) {
   std::string_view btf = sections.types;
   size_t type_end = btf.size();
   absl::flat_hash_set<std::string_view> structures = {
@@ -259,7 +259,7 @@ absl::StatusOr<Layout> ReadTypes(const BtfSections &sections) {
       "cgroup",   "kernfs_node", "path",
       "dentry",   "qstr",        "ext4_io_end",
       "bio_vec",  "page",        "address_space"};
-  Layout result;
+  CostLayout result;
   Aggregates aggregates;
   absl::flat_hash_map<std::string, uint32_t> roots;
   uint32_t id = 0;
@@ -295,7 +295,7 @@ absl::StatusOr<Layout> ReadTypes(const BtfSections &sections) {
 
 }  // namespace
 
-absl::StatusOr<Layout> ReadLayout(std::string_view btf) {
+absl::StatusOr<CostLayout> ReadLayout(std::string_view btf) {
   ASSIGN_OR_RETURN(auto sections, Sections(btf));
   return ReadTypes(sections);
 }
@@ -621,4 +621,4 @@ std::string FormatCostLine(uint64_t usage,
                       " dcfs_vfs_write_bytes=", vfs->write_bytes);
 }
 
-}  // namespace dcfs::cost
+}  // namespace dcfs

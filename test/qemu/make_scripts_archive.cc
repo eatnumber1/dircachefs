@@ -58,9 +58,9 @@ Options ParseArguments(const std::vector<std::string> &args) {
 
 // The texts of the files at `paths`, by file name; an error names what could
 // not be read.
-absl::StatusOr<dcfs::guest_closure::Texts> ReadTexts(
+absl::StatusOr<dcfs::GuestClosureTexts> ReadTexts(
     const std::vector<std::string> &paths) {
-  dcfs::guest_closure::Texts texts;
+  dcfs::GuestClosureTexts texts;
   for (const std::string &path : paths) {
     size_t slash = path.rfind('/');
     std::string name =
@@ -84,11 +84,11 @@ int main(int argc, char **argv) {
   if (options.list.empty()) {
     return Fail("want --list");
   }
-  absl::StatusOr<dcfs::guest_closure::Texts> texts = ReadTexts(options.paths);
+  absl::StatusOr<dcfs::GuestClosureTexts> texts = ReadTexts(options.paths);
   if (!texts.ok()) return Fail(texts.status().ToString());
-  absl::StatusOr<dcfs::guest_closure::Scripts> scripts =
-      dcfs::guest_closure::ScriptsFor(*texts, options.script, options.ram_disks,
-                                      options.systemd, options.image);
+  absl::StatusOr<dcfs::GuestClosureScripts> scripts =
+      dcfs::GuestClosureScriptsFor(*texts, options.script, options.ram_disks,
+                                   options.systemd, options.image);
   if (!scripts.ok()) return Fail(scripts.status().ToString());
   std::ofstream out_list(options.list);
   out_list << absl::StrJoin(scripts->list, "\n") << "\n";

@@ -46,7 +46,6 @@
 namespace {
 
 namespace fs = std::filesystem;
-namespace script_test = ::dcfs::script_test;
 
 using ::testing::Contains;
 using ::testing::HasSubstr;
@@ -192,16 +191,16 @@ std::set<std::string> WordsOf(const std::string &output,
 }
 
 TEST(UmlSmoke, BootsTheKernelAndItsGuestSeesFuse) {
-  fs::path kernel = fs::absolute(script_test::Env("UML_KERNEL"));
-  fs::path init = fs::absolute(script_test::Env("UML_INIT"));
-  std::string release = script_test::Env("UML_RELEASE");
-  std::string compiler = script_test::Env("UML_COMPILER");
+  fs::path kernel = fs::absolute(dcfs::ScriptEnv("UML_KERNEL"));
+  fs::path init = fs::absolute(dcfs::ScriptEnv("UML_INIT"));
+  std::string release = dcfs::ScriptEnv("UML_RELEASE");
+  std::string compiler = dcfs::ScriptEnv("UML_COMPILER");
 
   // A kernel that asks for a dynamic loader runs only where the builder's
   // glibc is (this test runs where it was built, so it could not notice).
   EXPECT_EQ(NotStaticBecause(kernel), "") << kernel;
 
-  fs::path scratch = fs::path(script_test::Env("TEST_TMPDIR"));
+  fs::path scratch = fs::path(dcfs::ScriptEnv("TEST_TMPDIR"));
   fs::path root = scratch / "root";
   fs::create_directories(root / "proc");
   fs::create_directories(root / "dev");

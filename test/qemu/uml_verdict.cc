@@ -33,7 +33,7 @@
 #include "absl/strings/strip.h"
 #include "test/qemu/uml_boot_marker.h"
 
-namespace dcfs::uml {
+namespace dcfs {
 namespace {
 
 // The shifts of the suffixes of a size: K, M and G are 1024, 1024^2 and 1024^3
@@ -138,7 +138,7 @@ std::string WaitStatusFailure(int wait_status) {
 
 }  // namespace
 
-std::optional<std::uint64_t> ParseSize(std::string_view text) {
+std::optional<std::uint64_t> ParseUmlSize(std::string_view text) {
   std::uint64_t unit = 1;
   if (!text.empty() && absl::StrContains("KMG", text.back())) {
     switch (text.back()) {
@@ -159,7 +159,7 @@ std::optional<std::uint64_t> ParseSize(std::string_view text) {
   return count * unit;
 }
 
-bool ParseDisk(std::string_view spec, Disk *disk, std::string *error) {
+bool ParseUmlDisk(std::string_view spec, UmlDisk *disk, std::string *error) {
   std::vector<std::string> fields =
       absl::StrSplit(spec, absl::MaxSplits(':', kDiskSpecFields - 1));
   if (fields.size() < kDiskSpecRequiredFields ||
@@ -171,7 +171,7 @@ bool ParseDisk(std::string_view spec, Disk *disk, std::string *error) {
   }
   disk->letter = fields[0][2];
   disk->fstype = fields[1];
-  std::optional<std::uint64_t> bytes = ParseSize(fields[2]);
+  std::optional<std::uint64_t> bytes = ParseUmlSize(fields[2]);
   if (!bytes.has_value()) {
     *error = absl::StrCat("'", fields[2], "' is not a size");
     return false;
@@ -188,10 +188,10 @@ bool ParseDisk(std::string_view spec, Disk *disk, std::string *error) {
   return true;
 }
 
-std::optional<char> RootfsLetter(const std::vector<Disk> &disks,
-                                 std::string *error) {
+std::optional<char> UmlRootfsLetter(const std::vector<UmlDisk> &disks,
+                                    std::string *error) {
   char highest = static_cast<char>('a' - 1);
-  for (const Disk &disk : disks) highest = std::max(highest, disk.letter);
+  for (const UmlDisk &disk : disks) highest = std::max(highest, disk.letter);
   if (highest >= 'z') {
     *error = "no disk letter is left for the rootfs (the disks reach vdz)";
     return std::nullopt;
@@ -199,7 +199,7 @@ std::optional<char> RootfsLetter(const std::vector<Disk> &disks,
   return static_cast<char>(highest + 1);
 }
 
-std::string XfsOptionsRefusal(const Disk &disk,
+std::string XfsOptionsRefusal(const UmlDisk &disk,
                               std::string_view mkfs_xfs_options) {
   if (disk.fstype == "xfs" && mkfs_xfs_options.empty()) {
     return "an xfs disk needs --mkfs-xfs-options (xfs_mkfs_options.bzl)";
@@ -215,8 +215,9 @@ std::string ShellOptionsRefusal(bool has_script, bool has_rootfs,
   return "";
 }
 
-std::vector<std::string> GuestWords(std::string_view script, char rootfs_letter,
-                                    std::string_view append) {
+std::vector<std::string> UmlGuestWords(std::string_view script,
+                                       char rootfs_letter,
+                                       std::string_view append) {
   std::vector<std::string> words;
   if (!script.empty()) words.push_back(absl::StrCat("dcfs_test=", script));
   if (rootfs_letter != '\0') {
@@ -229,8 +230,8 @@ std::vector<std::string> GuestWords(std::string_view script, char rootfs_letter,
   return words;
 }
 
-bool CopyDiskImage(const std::string &from, const std::string &to,
-                   std::string *error) {
+bool UmlCopyDiskImage(const std::string &from, const std::string &to,
+                      std::string *error) {
   auto fail = [&](std::string_view what, int code) {
     *error = absl::StrCat(
         "cannot copy the rootfs ", from, " to ", to, ": ", what, ": ",
@@ -251,7 +252,7 @@ bool CopyDiskImage(const std::string &from, const std::string &to,
   return code == 0 || fail("copy the bytes", code);
 }
 
-std::string MissingOption(
+std::string UmlMissingOption(
     const std::vector<std::pair<std::string, std::string>> &options) {
   for (const auto &[name, value] : options) {
     if (value.empty()) return absl::StrCat(name, " is missing");
@@ -286,14 +287,14 @@ std::string TimeTravelRefusal(std::string_view label,
   return "";
 }
 
-std::vector<std::string> KernelWords(bool time_travel, bool noisy) {
+std::vector<std::string> UmlKernelWords(bool time_travel, bool noisy) {
   std::vector<std::string> words;
   if (time_travel) words.emplace_back("time-travel");
   if (noisy) words.emplace_back("dcfs_noisy=1");
   return words;
 }
 
-bool NoisyRequested(
+bool UmlNoisyRequested(
     absl::FunctionRef<std::optional<std::string>(std::string_view)> get) {
   return get("DCFS_NOISY") == "1";
 }
@@ -315,9 +316,9 @@ std::string UnsupportedKnob(
   return "";
 }
 
-void Verdict::Feed(std::string_view line) {
+void UmlVerdict::Feed(std::string_view line) {
   line = absl::StripSuffix(line, "\r");
-  if (line == kBootMarker) ++boots_;
+  if (line == kUmlBootMarker) ++boots_;
   if (absl::StartsWith(line, "DCFS-TEST-EXIT=")) last_exit_ = std::string(line);
   if (absl::StartsWith(line, "ALL-TESTS-PASSED")) saw_passed_ = true;
   if (absl::StartsWith(line, "TEST-FAILED")) saw_failed_ = true;
@@ -335,7 +336,7 @@ void Verdict::Feed(std::string_view line) {
   }
 }
 
-std::string Verdict::FailureReason(int wait_status) const {
+std::string UmlVerdict::FailureReason(int wait_status) const {
   if (Rebooted()) return "the guest rebooted (its /init ran twice)";
   if (!oom_.empty()) return absl::StrCat("guest out of memory: ", oom_);
   if (initramfs_failed_ || !saw_mem_) {
@@ -351,7 +352,7 @@ std::string Verdict::FailureReason(int wait_status) const {
   if (!ended.empty()) return ended;
   // run-qemu.sh without --unit: `grep -q ^ALL-TESTS-PASSED && ! grep -q
   // ^TEST-FAILED`.
-  if (mode_ == Mode::kShell) {
+  if (mode_ == UmlMode::kShell) {
     if (saw_failed_) return "the guest printed TEST-FAILED";
     if (!saw_passed_) return "no ALL-TESTS-PASSED line";
     return "";
@@ -364,4 +365,4 @@ std::string Verdict::FailureReason(int wait_status) const {
   return "";
 }
 
-}  // namespace dcfs::uml
+}  // namespace dcfs

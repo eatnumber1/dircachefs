@@ -36,10 +36,10 @@ std::string ReadFile(const std::string &path) {
 
 TEST(WrapBinds, TheListIsTheTreesWrapTargets) {
   std::vector<std::string> problems;
-  std::vector<WrapTarget> targets = ParseWrapManifest(
-      ReadFile(tools::RequiredVariable("MANIFEST")), problems);
+  std::vector<WrapTarget> targets =
+      ParseWrapManifest(ReadFile(RequiredVariable("MANIFEST")), problems);
   std::vector<std::string> queried = absl::StrSplit(
-      ReadFile(tools::RequiredVariable("QUERIED")), '\n', absl::SkipEmpty());
+      ReadFile(RequiredVariable("QUERIED")), '\n', absl::SkipEmpty());
   for (const std::string &problem : CheckWrapList(targets, queried)) {
     problems.push_back(problem);
   }
@@ -49,10 +49,10 @@ TEST(WrapBinds, TheListIsTheTreesWrapTargets) {
 
 TEST(WrapBinds, EveryWrapBindsInItsLinkedBinary) {
   std::vector<std::string> problems;
-  std::vector<WrapTarget> targets = ParseWrapManifest(
-      ReadFile(tools::RequiredVariable("MANIFEST")), problems);
+  std::vector<WrapTarget> targets =
+      ParseWrapManifest(ReadFile(RequiredVariable("MANIFEST")), problems);
   ProcessRunner runner("");
-  std::string nm = tools::RequiredVariable("NM");
+  std::string nm = RequiredVariable("NM");
   for (const WrapTarget &target : targets) {
     absl::StatusOr<CommandResult> result =
         runner.Run(std::vector<std::string>{nm, "-P", target.path});

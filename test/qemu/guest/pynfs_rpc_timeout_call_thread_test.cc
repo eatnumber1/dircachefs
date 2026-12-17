@@ -14,9 +14,9 @@
 namespace {
 
 using ::absl_testing::IsOk;
-using ::pynfs_probes::kProbe41Preamble;
-using ::pynfs_probes::kRpc41;
-using ::pynfs_probes::RunPython;
+using ::dcfs::kProbe41Preamble;
+using ::dcfs::kRpc41;
+using ::dcfs::PynfsRunPython;
 
 // A CALL record (a backchannel call) is handled on a thread that may wait,
 // with no timeout, for the reply to a call of its own on the same pipe, and
@@ -63,9 +63,9 @@ sys.exit(1 if failures else 0)
 )py";
 
 TEST(PynfsRpcTimeout, The41CloseIsNotHeldUpByTheThreadOfACall) {
-  EXPECT_THAT(
-      RunPython(std::string(kProbe41Preamble) + kProbe41CallThread, kRpc41),
-      IsOk());
+  EXPECT_THAT(PynfsRunPython(std::string(kProbe41Preamble) + kProbe41CallThread,
+                             kRpc41),
+              IsOk());
 }
 
 }  // namespace

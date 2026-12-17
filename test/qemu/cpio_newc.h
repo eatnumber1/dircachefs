@@ -9,15 +9,15 @@
 #include <string>
 #include <string_view>
 
-namespace dcfs::cpio {
+namespace dcfs {
 
 // Appends one entry. Its inode is a function of where it starts, so the same
 // entries make the same bytes.
-void AddEntry(std::string *archive, std::string_view name, unsigned mode,
-              std::string_view data);
+void CpioAddEntry(std::string *archive, std::string_view name, unsigned mode,
+                  std::string_view data);
 
 // Appends the entry that ends an archive.
-void AddTrailer(std::string *archive);
+void CpioAddTrailer(std::string *archive);
 
 // The archive of a test's guest scripts, uncompressed: the directory /tests
 // and each script, by file name, as /tests/<name> with mode 0755. Archives
@@ -25,6 +25,6 @@ void AddTrailer(std::string *archive);
 // holds.
 std::string ScriptsArchive(const std::map<std::string, std::string> &scripts);
 
-}  // namespace dcfs::cpio
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_CPIO_NEWC_H_

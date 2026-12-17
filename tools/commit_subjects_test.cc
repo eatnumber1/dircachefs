@@ -17,7 +17,7 @@
 #include "gtest/gtest.h"
 #include "tools/script_test.h"
 
-namespace dcfs::script_test {
+namespace dcfs {
 namespace {
 
 namespace fs = std::filesystem;
@@ -50,30 +50,31 @@ constexpr std::string_view kSession =
 class CommitSubjectsTest : public ::testing::Test {
  protected:
   void SetUp() override {
-    script_ = PathFromEnv("COMMIT_SUBJECTS");
-    ASSERT_OK_AND_ASSIGN(work_, NewDirectory("work"));
+    script_ = ScriptPathFromEnv("COMMIT_SUBJECTS");
+    ASSERT_OK_AND_ASSIGN(work_, ScriptNewDirectory("work"));
   }
 
   // The script with `mode` over `input`, its output and errors together.
-  Outcome RunOver(std::string_view mode, std::string_view input,
-                  std::vector<std::pair<std::string, std::string>> env = {}) {
+  ScriptOutcome RunOver(
+      std::string_view mode, std::string_view input,
+      std::vector<std::pair<std::string, std::string>> env = {}) {
     std::string path = absl::StrCat(work_, "/input");
-    EXPECT_THAT(WriteFile(path, input), IsOk());
-    absl::StatusOr<Outcome> run = RunScript(
+    EXPECT_THAT(ScriptWriteFile(path, input), IsOk());
+    absl::StatusOr<ScriptOutcome> run = RunScript(
         script_, {std::string(mode)}, {.stdin_file = path, .environment = env});
     EXPECT_THAT(run, IsOk());
     return *run;
   }
 
   void Accepts(std::string_view subject) {
-    Outcome run = RunOver("--stdin", absl::StrCat(subject, "\n"));
+    ScriptOutcome run = RunOver("--stdin", absl::StrCat(subject, "\n"));
     EXPECT_EQ(run.exit_code, 0)
         << "rejected a good subject: " << subject << "\n"
         << run.output;
   }
 
   void Rejects(std::string_view subject) {
-    Outcome run = RunOver("--stdin", absl::StrCat(subject, "\n"));
+    ScriptOutcome run = RunOver("--stdin", absl::StrCat(subject, "\n"));
     EXPECT_NE(run.exit_code, 0) << "accepted a bad subject: " << subject;
     EXPECT_THAT(run.output, HasSubstr(subject))
         << "the failure does not name the subject";
@@ -89,7 +90,7 @@ class CommitSubjectsTest : public ::testing::Test {
   void AcceptsMessage(
       std::string_view subject, std::string_view body,
       std::vector<std::pair<std::string, std::string>> env = {}) {
-    Outcome run =
+    ScriptOutcome run =
         RunOver("--stdin-messages", Message(subject, body), std::move(env));
     EXPECT_EQ(run.exit_code, 0)
         << "rejected a good message: " << subject << "\n"
@@ -99,7 +100,7 @@ class CommitSubjectsTest : public ::testing::Test {
   void RejectsMessage(
       std::string_view subject, std::string_view body, std::string_view reason,
       std::vector<std::pair<std::string, std::string>> env = {}) {
-    Outcome run =
+    ScriptOutcome run =
         RunOver("--stdin-messages", Message(subject, body), std::move(env));
     EXPECT_NE(run.exit_code, 0) << "accepted a bad message: " << subject;
     EXPECT_THAT(run.output, HasSubstr(reason))
@@ -123,7 +124,7 @@ TEST_F(CommitSubjectsTest, NoSubjectsPass) {
 
 // A list with one bad subject among good ones fails and names only it.
 TEST_F(CommitSubjectsTest, AMixedListNamesOnlyTheBadSubject) {
-  Outcome run = RunOver(
+  ScriptOutcome run = RunOver(
       "--stdin",
       absl::StrCat("26.8: fine\n", Filler(kMaxColumns + 1), "\nplan: fine\n"));
   EXPECT_NE(run.exit_code, 0) << "a mixed list passed";
@@ -135,7 +136,7 @@ TEST_F(CommitSubjectsTest, AMixedListNamesOnlyTheBadSubject) {
 // --stdin-log carries a hash per subject, and the failure names the hash of
 // the offending commit and only that one.
 TEST_F(CommitSubjectsTest, ALogNamesTheHashOfTheBadCommitOnly) {
-  Outcome run =
+  ScriptOutcome run =
       RunOver("--stdin-log",
               absl::StrCat("abc1234\t26.8: fine\ndef5678\t",
                            Filler(kMaxColumns + 1), "\n0a1b2c3\tplan: fine\n"));
@@ -384,11 +385,11 @@ TEST_F(CommitSubjectsTest, AFailingGitIsReportedAsSuch) {
 TEST_F(CommitSubjectsTest, ARangeWithNoGitOnPathIsNoVerdict) {
   std::string no_bin = absl::StrCat(work_, "/no-bin");
   fs::create_directories(no_bin);
-  Outcome run = RunOver("HEAD~1..HEAD", "", {{"PATH", no_bin}});
+  ScriptOutcome run = RunOver("HEAD~1..HEAD", "", {{"PATH", no_bin}});
   EXPECT_EQ(run.exit_code, 2) << run.output;
   EXPECT_THAT(run.output, HasSubstr("commit_subjects: "));
   EXPECT_THAT(run.output, HasSubstr("git"));
 }
 
 }  // namespace
-}  // namespace dcfs::script_test
+}  // namespace dcfs

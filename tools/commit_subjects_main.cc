@@ -131,7 +131,7 @@ int main(int argc, char **argv) {
     absl::FPrintF(stderr, "%s", kUsage);
     return kNoVerdict;
   }
-  auto environment = dcfs::tools::ReadEnvironment();
+  auto environment = dcfs::ReadEnvironment();
   if (!environment.ok()) {
     absl::FPrintF(stderr, "commit_subjects: %s\n",
                   environment.status().ToString());

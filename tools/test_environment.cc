@@ -10,9 +10,9 @@
 #include "gtest/gtest.h"
 #include "tools/environment.h"
 
-namespace dcfs::tools {
+namespace dcfs {
 
-absl::StatusOr<std::optional<std::string>> VariableOf(
+absl::StatusOr<std::optional<std::string>> EnvironmentVariableOf(
     const absl::StatusOr<absl::flat_hash_map<std::string, std::string>>
         &environment,
     std::string_view name) {
@@ -22,7 +22,7 @@ absl::StatusOr<std::optional<std::string>> VariableOf(
   return found->second;
 }
 
-std::optional<std::string> OrFail(
+std::optional<std::string> VariableOrFail(
     const absl::StatusOr<std::optional<std::string>> &variable) {
   if (!variable.ok()) {
     ADD_FAILURE() << "cannot read the environment: " << variable.status();
@@ -32,7 +32,7 @@ std::optional<std::string> OrFail(
 }
 
 std::optional<std::string> TestVariable(std::string_view name) {
-  return OrFail(VariableOf(ReadEnvironment(), name));
+  return VariableOrFail(EnvironmentVariableOf(ReadEnvironment(), name));
 }
 
 std::string RequiredVariable(std::string_view name) {
@@ -44,4 +44,4 @@ std::string RequiredVariable(std::string_view name) {
   return *value;
 }
 
-}  // namespace dcfs::tools
+}  // namespace dcfs

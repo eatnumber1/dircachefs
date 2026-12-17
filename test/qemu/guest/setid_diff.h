@@ -34,13 +34,13 @@
 #include "absl/status/statusor.h"
 #include "test/qemu/guest/guest.h"
 
-namespace dcfs::setid_diff {
+namespace dcfs {
 
 // Who performs the operation, and on a file owned by whom. The users are
 // guest.h's: bob (1001) is outside group 2000, alice (1000) is in it. The
 // callers are the ones testutil's runas, dropcap, userns and runascap make,
 // plus kUserNsMapped.
-enum class CallerKind {
+enum class SetidCallerKind {
   kOwner,     // bob, the file's owner (uid 1001), outside its group
   kOther,     // bob, not the owner, outside its group
   kMember,    // alice, not the owner, in its group
@@ -56,26 +56,27 @@ enum class CallerKind {
 };
 
 // The name a case logs for its caller.
-std::string_view CallerName(CallerKind kind);
+std::string_view SetidCallerName(SetidCallerKind kind);
 
 // What InChild takes as `as` for the callers that are one credential switch
 // away. The others arrange themselves inside the child (kNoFsetid with
 // prctl and a capset, kFsetid with a setresuid that keeps the saved id at 0
 // and a capset, kUserNs and kUserNsMapped by unshare), so nullopt.
-std::optional<Identity> CallerIdentity(CallerKind kind);
+std::optional<Identity> SetidCallerIdentity(SetidCallerKind kind);
 
 // The uid of the files this caller's cases act on by default: bob's own for
 // kOwner, root's for every other caller. Their group is kSharedGroup. A
 // case's file_uid overrides it.
-uid_t CallerFileUid(CallerKind kind);
+uid_t SetidCallerFileUid(SetidCallerKind kind);
 
 // One operation of the cross product; a new one is added here, to the
 // registry in setid_diff.cc, as a selector source, to _SETID_DIFF_OPS in
 // test/qemu/BUILD.bazel and to the new library's line in
 // dcfs/backing_syscalls_users.txt: the rest of a case (the caller, the file
 // state, the hold, the file capability, the chmod-while-held setup and the
-// cache) is the rest of CaseSpec, and a new operation reuses their product.
-enum class OpKind {
+// cache) is the rest of SetidCaseSpec, and a new operation reuses their
+// product.
+enum class SetidOpKind {
   kWrite,          // open(O_WRONLY | O_APPEND) and write "x\n"
   kFallocate,      // fallocate(2) mode 0 on the first 4096 bytes
   kPunchHole,      // FALLOC_FL_PUNCH_HOLE | FALLOC_FL_KEEP_SIZE
@@ -90,20 +91,20 @@ enum class OpKind {
 };
 
 // Each operation target links exactly one selector implementation.
-OpKind SelectedOperation();
+SetidOpKind SetidSelectedOperation();
 
 // The name a case logs for its operation.
-std::string_view OpName(OpKind op);
+std::string_view SetidOpName(SetidOpKind op);
 
 // What root holds open in the guest while the caller's operation runs.
-enum class HeldKind {
+enum class SetidHeldKind {
   kNone,   // nothing
   kRead,   // the file, open read-only
   kWrite,  // the file, open for writing
 };
 
 // What root does to the file before the caller's operation.
-enum class SetupKind {
+enum class SetidSetupKind {
   kPlain,  // nothing: the file is made in its mode
   // The file is made 0666; root opens it for writing and chmods it to the
   // case's mode, so the backing file and the passthrough were set up while
@@ -124,7 +125,7 @@ enum class SetupKind {
 // Whether the case runs on a file the cache holds as the setup left it
 // (kWarm), or on a file of its own, made beside the warm one before
 // DropCachesQuiesced, whose operation runs after the drop (kCold).
-enum class CacheKind { kWarm, kCold };
+enum class SetidCacheKind { kWarm, kCold };
 
 // One case of the cross product: the axes are orthogonal, so a later slice
 // adds an operation (or a caller, or a file state) without touching the
@@ -133,53 +134,53 @@ enum class CacheKind { kWarm, kCold };
 // cold instance of the same cell logs base with "-cold-cache" appended, the
 // way credentials.sh names its cold checks. `aliases` are further check
 // names the instance answers (the checks of credentials.sh's setgid block a
-// cell subsumes). `file_uid` overrides CallerFileUid(caller) for a case
+// cell subsumes). `file_uid` overrides SetidCallerFileUid(caller) for a case
 // whose file belongs to someone else.
-struct CaseSpec {
+struct SetidCaseSpec {
   std::string base;
   std::vector<std::string> aliases;
-  CallerKind caller;
-  OpKind op;
+  SetidCallerKind caller;
+  SetidOpKind op;
   mode_t mode;  // the file's mode; for kChmodWhileHeld the chmod's target
-  HeldKind held;
+  SetidHeldKind held;
   // Root sets security.capability on the file first. This is a property of
   // the file, not of the caller: whether the caller holds CAP_FSETID is the
   // caller's kind alone (kRoot, kNoFsetid, kFsetid), never a second axis.
   bool file_capability;
-  SetupKind setup;
-  CacheKind cache;
-  std::optional<uid_t> file_uid;  // nullopt: CallerFileUid(caller)
+  SetidSetupKind setup;
+  SetidCacheKind cache;
+  std::optional<uid_t> file_uid;  // nullopt: SetidCallerFileUid(caller)
   // The uid a kChown changes to; nullopt passes (uid_t)-1, leaving it alone.
   std::optional<uid_t> chown_uid;
 };
 
-// The uid of the case's file: its file_uid, or CallerFileUid(caller) where
+// The uid of the case's file: its file_uid, or SetidCallerFileUid(caller) where
 // the case does not name one.
-uid_t CaseFileUid(const CaseSpec &spec);
+uid_t SetidCaseFileUid(const SetidCaseSpec &spec);
 
 // The cases this build runs: the product of the axes, minus the
 // combinations that make no sense (each exclusion is listed in the
 // registry with its reason), plus the cells individual credentials.sh rows
 // pin beyond it.
-const std::vector<CaseSpec> &AllCases();
+const std::vector<SetidCaseSpec> &AllSetidCases();
 
 // The state of one file: the owner, the group, the mode bits, and every
 // xattr as "name=value" with the value in hex, sorted.
-struct FileState {
+struct SetidFileState {
   uid_t uid;
   gid_t gid;
   mode_t mode;
   std::vector<std::string> xattrs;
 };
 
-absl::StatusOr<FileState> ReadState(std::string_view path);
+absl::StatusOr<SetidFileState> SetidReadState(std::string_view path);
 
 // "0:2000 4666 -", or with xattrs "0:2000 4666 security.capability=0002...".
-std::string StateText(const FileState &state);
+std::string SetidStateText(const SetidFileState &state);
 
 // A known difference: every case whose name matches `pattern` ends exactly
 // this way, natively and through dcfs, and only so.
-struct Divergence {
+struct SetidDivergence {
   std::string_view pattern;  // a glob over the case name, * and ?
   std::string_view native;   // the exact native result
   std::string_view dcfs;     // the exact dcfs result, mount and backing file
@@ -193,14 +194,14 @@ struct Divergence {
 // The selector source's rows, which carry the rows of its own operation
 // alone: its cases are the only names those patterns can match, so a build
 // that runs another operation would hold rows no case of its can exercise.
-std::span<const Divergence> OperationDivergences();
+std::span<const SetidDivergence> SetidOperationDivergences();
 
 // The table's rows for the operations this build runs.
-const std::vector<Divergence> &Divergences();
+const std::vector<SetidDivergence> &SetidDivergences();
 
 // Whether `name` matches `pattern` (a glob with * and ?).
-bool NameMatches(std::string_view pattern, std::string_view name);
+bool SetidNameMatches(std::string_view pattern, std::string_view name);
 
-}  // namespace dcfs::setid_diff
+}  // namespace dcfs
 
 #endif  // TEST_QEMU_GUEST_SETID_DIFF_H_

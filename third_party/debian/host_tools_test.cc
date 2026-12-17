@@ -36,7 +36,6 @@ namespace {
 namespace fs = std::filesystem;
 
 using ::absl_testing::IsOk;
-using script_test::Outcome;
 using ::testing::ContainsRegex;
 using ::testing::HasSubstr;
 using ::testing::Not;
@@ -56,7 +55,7 @@ constexpr int kNotFound = 127;
 class HostToolsTest : public testing::Test {
  protected:
   void SetUp() override {
-    std::string tools = script_test::Env("HOST_TOOLS");
+    std::string tools = ScriptEnv("HOST_TOOLS");
     for (std::string_view entry :
          absl::StrSplit(tools, ' ', absl::SkipEmpty())) {
       std::pair<std::string, std::string> pair =
@@ -64,13 +63,14 @@ class HostToolsTest : public testing::Test {
       tools_[pair.first] = fs::absolute(pair.second).string();
     }
     const auto *info = testing::UnitTest::GetInstance()->current_test_info();
-    ASSERT_OK_AND_ASSIGN(tmp_, script_test::NewDirectory(info->name()));
+    ASSERT_OK_AND_ASSIGN(tmp_, ScriptNewDirectory(info->name()));
   }
 
   // Runs the wrapper `name` with an environment of its own (and `extra`), the
   // test's directory as the working directory and `input` on standard input.
-  Outcome Try(const std::string &name, const Args &args,
-              const std::string &input = "", const Environment &extra = {}) {
+  ScriptOutcome Try(const std::string &name, const Args &args,
+                    const std::string &input = "",
+                    const Environment &extra = {}) {
     auto tool = tools_.find(name);
     EXPECT_NE(tool, tools_.end()) << "no wrapper " << name;
     if (tool == tools_.end()) {
@@ -79,7 +79,7 @@ class HostToolsTest : public testing::Test {
     std::string input_file;
     if (!input.empty()) {
       input_file = Path("stdin");
-      EXPECT_THAT(script_test::WriteFile(input_file, input), IsOk());
+      EXPECT_THAT(ScriptWriteFile(input_file, input), IsOk());
     }
     std::map<std::string, std::string> merged = {
         {"PATH", "/nonexistent"}, {"HOME", tmp_}, {"TMPDIR", tmp_}};
@@ -87,21 +87,21 @@ class HostToolsTest : public testing::Test {
       merged[name] = value;
     }
     Environment environment(merged.begin(), merged.end());
-    script_test::Options options;
+    ScriptOptions options;
     options.stdin_file = input_file;
     options.directory = tmp_;
     options.environment = environment;
     options.replace_environment = true;
-    absl::StatusOr<Outcome> outcome =
-        script_test::RunScript(tool->second, args, options);
+    absl::StatusOr<ScriptOutcome> outcome =
+        RunScript(tool->second, args, options);
     EXPECT_THAT(outcome, IsOk());
-    return outcome.ok() ? *outcome : Outcome{};
+    return outcome.ok() ? *outcome : ScriptOutcome{};
   }
 
   // Runs it and expects exit status 0; the output.
   std::string Ok(const std::string &name, const Args &args,
                  const std::string &input = "") {
-    Outcome outcome = Try(name, args, input);
+    ScriptOutcome outcome = Try(name, args, input);
     EXPECT_EQ(outcome.exit_code, 0)
         << name << " " << absl::StrJoin(args, " ") << "\n"
         << outcome.output;
@@ -114,7 +114,7 @@ class HostToolsTest : public testing::Test {
 
   std::string Sparse(const std::string &name, off_t bytes) {
     std::string path = Path(name);
-    EXPECT_THAT(script_test::WriteFile(path, ""), IsOk());
+    EXPECT_THAT(ScriptWriteFile(path, ""), IsOk());
     fs::resize_file(path, static_cast<std::uintmax_t>(bytes));
     return path;
   }
@@ -126,7 +126,7 @@ class HostToolsTest : public testing::Test {
   // tree's glibc loader), because the trixie host tree has none.
   std::vector<std::string> ModulePaths(const Args &args,
                                        const std::string &input = "") {
-    std::string root = fs::absolute(script_test::Env("STRACE_TREE")).string();
+    std::string root = fs::absolute(ScriptEnv("STRACE_TREE")).string();
     std::string libraries = absl::StrCat(root, "/usr/lib/x86_64-linux-gnu");
     std::string trace = Path("modules.strace");
     Args command = {"--library-path",
@@ -141,20 +141,20 @@ class HostToolsTest : public testing::Test {
                     tools_.at("qemu-system-x86_64")};
     command.insert(command.end(), args.begin(), args.end());
     std::string input_file = Path("stdin");
-    EXPECT_THAT(script_test::WriteFile(input_file, input), IsOk());
+    EXPECT_THAT(ScriptWriteFile(input_file, input), IsOk());
     Environment environment = {
         {"PATH", "/nonexistent"}, {"HOME", tmp_}, {"TMPDIR", tmp_}};
-    script_test::Options options;
+    ScriptOptions options;
     options.stdin_file = input_file;
     options.directory = tmp_;
     options.environment = environment;
     options.replace_environment = true;
-    absl::StatusOr<Outcome> outcome = script_test::RunScript(
+    absl::StatusOr<ScriptOutcome> outcome = RunScript(
         absl::StrCat(libraries, "/ld-linux-x86-64.so.2"), command, options);
     EXPECT_THAT(outcome, IsOk());
     EXPECT_EQ(outcome.ok() ? outcome->exit_code : -1, 0)
         << (outcome.ok() ? outcome->output : "");
-    absl::StatusOr<std::string> text = script_test::ReadFile(trace);
+    absl::StatusOr<std::string> text = ScriptReadFile(trace);
     EXPECT_THAT(text, IsOk());
     std::vector<std::string> paths;
     for (std::string_view line :
@@ -190,7 +190,7 @@ TEST_F(HostToolsTest, QemuLoadsItsFirmwareFromTheTree) {
                             "stdio", "-m", "16"}) {
       args.emplace_back(arg);
     }
-    Outcome outcome = Try("qemu-system-x86_64", args, "quit\n");
+    ScriptOutcome outcome = Try("qemu-system-x86_64", args, "quit\n");
     EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
     EXPECT_THAT(outcome.output, Not(HasSubstr("could not load")));
   }
@@ -265,7 +265,7 @@ TEST_F(HostToolsTest, TheGuestsQemuOpensNoModule) {
 // The check above can fail: a device that is a module (the virtio GPU) makes
 // QEMU open it from the tree, and that path is reported.
 TEST_F(HostToolsTest, ModuleOpensAreSeen) {
-  std::string tree = fs::canonical(script_test::Env("TREE")).string();
+  std::string tree = fs::canonical(ScriptEnv("TREE")).string();
   std::vector<std::string> paths = ModulePaths(
       {"-nodefaults", "-no-user-config", "-display", "none", "-S", "-M",
        "microvm", "-device", "virtio-gpu-device", "-monitor", "stdio"},
@@ -291,7 +291,7 @@ TEST_F(HostToolsTest, QemuImgMakesAnOverlay) {
 
 TEST_F(HostToolsTest, Ext4IsMadeAndChecked) {
   std::string image = Sparse("e.img", kExt4Image);
-  ASSERT_THAT(script_test::WriteFile(Path("files/hello"), "hi\n"), IsOk());
+  ASSERT_THAT(ScriptWriteFile(Path("files/hello"), "hi\n"), IsOk());
   Ok("mke2fs", {"-q", "-F", "-t", "ext4", "-d", Path("files"), image});
   Ok("e2fsck", {"-fn", image});
   EXPECT_THAT(Ok("dumpe2fs", {"-h", image}),
@@ -329,7 +329,7 @@ TEST_F(HostToolsTest, BtrfsIsMadeAndChecked) {
 // pahole -C exits 1 on an object without BTF (it reads BTF first), so only
 // what it prints is checked; encoding BTF is what the kernel build does.
 TEST_F(HostToolsTest, PaholeReadsDwarfAndEncodesBtf) {
-  std::string object = fs::absolute(script_test::Env("PROBE_OBJECT")).string();
+  std::string object = fs::absolute(ScriptEnv("PROBE_OBJECT")).string();
   EXPECT_THAT(Ok("pahole", {"--version"}), ContainsRegex("^v1\\.[0-9]+\n$"));
   EXPECT_THAT(Try("pahole", {"-C", "ProbeStruct", object}).output,
               HasSubstr("struct ProbeStruct {"));
@@ -354,7 +354,7 @@ TEST_F(HostToolsTest, BusyboxHasTheAppletsTheGuestUses) {
 TEST_F(HostToolsTest, BusyboxHasTheAppletsTheHostScriptsRun) {
   std::vector<std::string> have =
       absl::StrSplit(Ok("busybox", {"--list"}), '\n', absl::SkipEmpty());
-  std::ifstream list(script_test::Env("DCFS_HOST_TOOLS"));
+  std::ifstream list(ScriptEnv("DCFS_HOST_TOOLS"));
   ASSERT_TRUE(list.is_open());
   std::vector<std::string> missing;
   for (std::string applet; std::getline(list, applet);) {
@@ -368,7 +368,7 @@ TEST_F(HostToolsTest, BusyboxHasTheAppletsTheHostScriptsRun) {
 TEST_F(HostToolsTest, GawkAndPatchelfRun) {
   EXPECT_EQ(Ok("gawk", {"BEGIN { print 1 + 2 }"}), "3\n");
   // gawk's search paths default to the host's directories.
-  std::string tree = fs::canonical(script_test::Env("TREE")).string();
+  std::string tree = fs::canonical(ScriptEnv("TREE")).string();
   EXPECT_THAT(Ok("gawk", {R"(BEGIN { print ENVIRON["AWKPATH"];
                               print ENVIRON["AWKLIBPATH"] })"}),
               ContainsRegex("^" + tree + "/[^\n]*\n" + tree + "/[^\n]*\n$"));
@@ -382,10 +382,10 @@ BEGIN { a[1] = "x"; a[2] = "y"; print join(a, 1, 2, "-") })"}),
 
 TEST_F(HostToolsTest, MakeRunsAMakefile) {
   ASSERT_THAT(
-      script_test::WriteFile(Path("Makefile"), "out.txt:\n\techo built > $@\n"),
+      ScriptWriteFile(Path("Makefile"), "out.txt:\n\techo built > $@\n"),
       IsOk());
   Ok("make", {"-C", tmp_});
-  absl::StatusOr<std::string> built = script_test::ReadFile(Path("out.txt"));
+  absl::StatusOr<std::string> built = ScriptReadFile(Path("out.txt"));
   ASSERT_THAT(built, IsOk());
   EXPECT_EQ(*built, "built\n");
 }
@@ -394,7 +394,7 @@ TEST_F(HostToolsTest, MakeRunsAMakefile) {
 // would read from the host (its XS modules are another version's), and $^X is
 // /proc/self/exe: the loader.
 TEST_F(HostToolsTest, PerlSeesOnlyTheTreeAndRunsItselfAsTheWrapper) {
-  std::string tree = fs::canonical(script_test::Env("TREE")).string();
+  std::string tree = fs::canonical(ScriptEnv("TREE")).string();
   std::string inc = Ok("perl", {"-e", R"(print join("\n", @INC), "\n")"});
   for (std::string_view entry : absl::StrSplit(inc, '\n', absl::SkipEmpty())) {
     EXPECT_THAT(std::string(entry), testing::StartsWith(tree + "/"));
@@ -419,7 +419,7 @@ TEST_F(HostToolsTest, PerlFindsItsOwnModules) {
 // sys.executable is the wrapper, so a script that runs sys.executable runs
 // python3 again.
 TEST_F(HostToolsTest, Python3SeesOnlyItsTreeAndRunsItselfAsTheWrapper) {
-  std::string tree = fs::canonical(script_test::Env("PYTHON_TREE")).string();
+  std::string tree = fs::canonical(ScriptEnv("PYTHON_TREE")).string();
   std::string path =
       Ok("python3", {"-c", "import sys; print(*sys.path, sep='\\n')"});
   int entries = 0;
@@ -443,10 +443,9 @@ TEST_F(HostToolsTest, Python3SeesOnlyItsTreeAndRunsItselfAsTheWrapper) {
 // either (PYTHONSAFEPATH): the kernel's scripts import only the stdlib, and a
 // planted module must not be found.
 TEST_F(HostToolsTest, Python3DoesNotImportFromTheScriptOrTheWorkingDirectory) {
-  ASSERT_THAT(script_test::WriteFile(Path("planted.py"), "print('planted')\n"),
+  ASSERT_THAT(ScriptWriteFile(Path("planted.py"), "print('planted')\n"),
               IsOk());
-  ASSERT_THAT(script_test::WriteFile(Path("run.py"), "import planted\n"),
-              IsOk());
+  ASSERT_THAT(ScriptWriteFile(Path("run.py"), "import planted\n"), IsOk());
   EXPECT_NE(Try("python3", {Path("run.py")}).exit_code, 0);
   EXPECT_NE(Try("python3", {"-c", "import planted"}).exit_code, 0);
 }
@@ -454,7 +453,7 @@ TEST_F(HostToolsTest, Python3DoesNotImportFromTheScriptOrTheWorkingDirectory) {
 // What scripts/bpf_doc.py of the kernel needs, as a script of the same shape:
 // argparse, re, sys, os and subprocess, a class hierarchy and a printer.
 TEST_F(HostToolsTest, Python3RunsAKernelDocScript) {
-  ASSERT_THAT(script_test::WriteFile(Path("doc.py"), R"(#!/usr/bin/env python3
+  ASSERT_THAT(ScriptWriteFile(Path("doc.py"), R"(#!/usr/bin/env python3
 import argparse, os, re, subprocess, sys
 class Printer:
     def __init__(self, parser):
@@ -485,13 +484,13 @@ TEST_F(HostToolsTest, Python3LoadsItsExtensionModules) {
 }
 
 TEST_F(HostToolsTest, BisonAndFlexFindTheirM4) {
-  ASSERT_THAT(script_test::WriteFile(Path("g.y"), "%%\ns: ;\n"), IsOk());
+  ASSERT_THAT(ScriptWriteFile(Path("g.y"), "%%\ns: ;\n"), IsOk());
   Ok("bison", {"-o", Path("g.c"), Path("g.y")});
-  EXPECT_THAT(script_test::ReadFile(Path("g.c")),
+  EXPECT_THAT(ScriptReadFile(Path("g.c")),
               absl_testing::IsOkAndHolds(HasSubstr("yyparse")));
-  ASSERT_THAT(script_test::WriteFile(Path("l.l"), "%%\n.  ;\n"), IsOk());
+  ASSERT_THAT(ScriptWriteFile(Path("l.l"), "%%\n.  ;\n"), IsOk());
   Ok("flex", {"-o", Path("l.c"), Path("l.l")});
-  EXPECT_THAT(script_test::ReadFile(Path("l.c")),
+  EXPECT_THAT(ScriptReadFile(Path("l.c")),
               absl_testing::IsOkAndHolds(HasSubstr("yylex")));
 }
 
@@ -505,7 +504,7 @@ TEST_F(HostToolsTest, TextAndLinkTools) {
 }
 
 TEST_F(HostToolsTest, ArchiveTools) {
-  ASSERT_THAT(script_test::WriteFile(Path("d"), "payload\n"), IsOk());
+  ASSERT_THAT(ScriptWriteFile(Path("d"), "payload\n"), IsOk());
   Ok("gzip", {"-k", Path("d")});
   Ok("xz", {"-k", Path("d")});
   Ok("tar", {"-cf", Path("d.tar"), "-C", tmp_, "d"});
@@ -519,14 +518,14 @@ TEST_F(HostToolsTest, ArchiveTools) {
 // no directory.
 TEST_F(HostToolsTest, AWrapperRunByBareNameFindsItsFilesOnThePath) {
   std::string bin = fs::path(tools_["busybox"]).parent_path().string();
-  Outcome outcome = Try("busybox", {"sh", "-c", "gawk 'BEGIN { print 7 }'"}, "",
-                        {{"PATH", bin}});
+  ScriptOutcome outcome = Try(
+      "busybox", {"sh", "-c", "gawk 'BEGIN { print 7 }'"}, "", {{"PATH", bin}});
   EXPECT_EQ(outcome.exit_code, 0) << outcome.output;
   EXPECT_EQ(outcome.output, "7\n");
 }
 
 TEST_F(HostToolsTest, TheCallersLoaderEnvironmentDoesNotReachTheTool) {
-  Outcome outcome =
+  ScriptOutcome outcome =
       Try("busybox",
           {"sh", "-c",
            "echo [$LD_PRELOAD][$LD_LIBRARY_PATH][$LD_AUDIT][$GCONV_PATH]"
@@ -552,7 +551,7 @@ TEST_F(HostToolsTest, AWrapperWithoutItsTreeRunsNothing) {
   std::string lonely = Path("lonely");
   fs::copy_file(tools_["busybox"], lonely);
   fs::copy_file(tools_["busybox"] + ".cfg", lonely + ".cfg");
-  absl::StatusOr<Outcome> outcome = script_test::RunScript(lonely, {"--list"});
+  absl::StatusOr<ScriptOutcome> outcome = RunScript(lonely, {"--list"});
   ASSERT_THAT(outcome, IsOk());
   EXPECT_EQ(outcome->exit_code, kNotFound);
   EXPECT_THAT(outcome->output, HasSubstr("cannot find the tree"));

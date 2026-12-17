@@ -18,7 +18,7 @@
 #include "absl/strings/strip.h"
 #include "dcfs/status.h"
 
-namespace dcfs::need_fragment {
+namespace dcfs {
 namespace {
 
 constexpr std::string_view kPrefix = "CONFIG_";
@@ -37,8 +37,8 @@ bool IsOptionName(std::string_view name) {
 }
 
 // `CONFIG_X=y` or `CONFIG_X=m`; `where` names the row or file in an error.
-absl::StatusOr<Setting> ParseSetting(std::string_view token,
-                                     std::string_view where) {
+absl::StatusOr<NeedFragmentSetting> ParseSetting(std::string_view token,
+                                                 std::string_view where) {
   size_t equals = token.find('=');
   if (equals == std::string_view::npos || equals + 2 != token.size() ||
       (token.back() != 'y' && token.back() != 'm') ||
@@ -46,8 +46,8 @@ absl::StatusOr<Setting> ParseSetting(std::string_view token,
     return InvalidArgumentErrorBuilder()
            << where << ": \"" << token << "\" is not CONFIG_[A-Z0-9_]+=y or =m";
   }
-  return Setting{.name = std::string(token.substr(0, equals)),
-                 .value = token.back()};
+  return NeedFragmentSetting{.name = std::string(token.substr(0, equals)),
+                             .value = token.back()};
 }
 
 // The lines of `text` that are neither empty nor comments, stripped.
@@ -84,11 +84,11 @@ absl::btree_map<std::string, std::string> ConfigValues(
 
 // The sources' options sorted by name, each once; an option two sources give
 // different values is an error.
-absl::StatusOr<std::vector<Setting>> Merge(
-    const std::vector<const std::vector<Setting> *> &sources) {
+absl::StatusOr<std::vector<NeedFragmentSetting>> Merge(
+    const std::vector<const std::vector<NeedFragmentSetting> *> &sources) {
   absl::btree_map<std::string, char> merged;
-  for (const std::vector<Setting> *settings : sources) {
-    for (const Setting &setting : *settings) {
+  for (const std::vector<NeedFragmentSetting> *settings : sources) {
+    for (const NeedFragmentSetting &setting : *settings) {
       auto [at, added] = merged.emplace(setting.name, setting.value);
       if (added || at->second == setting.value) continue;
       return InvalidArgumentErrorBuilder()
@@ -96,7 +96,7 @@ absl::StatusOr<std::vector<Setting>> Merge(
              << " and =" << setting.value << " in another";
     }
   }
-  std::vector<Setting> out;
+  std::vector<NeedFragmentSetting> out;
   for (const auto &[name, value] : merged) {
     out.push_back({.name = name, .value = value});
   }
@@ -106,9 +106,9 @@ absl::StatusOr<std::vector<Setting>> Merge(
 // The settings of the options field of `need`'s row: either `not a kernel
 // option: <reason>`, which has none, or single-space separated tokens, sorted
 // and each option once.
-absl::StatusOr<std::vector<Setting>> ParseOptions(const std::string &need,
-                                                  std::string_view options) {
-  std::vector<Setting> settings;
+absl::StatusOr<std::vector<NeedFragmentSetting>> ParseOptions(
+    const std::string &need, std::string_view options) {
+  std::vector<NeedFragmentSetting> settings;
   if (options.starts_with(kNotAnOption)) {
     options.remove_prefix(kNotAnOption.size());
     if (!absl::ConsumePrefix(&options, ":") ||
@@ -122,7 +122,7 @@ absl::StatusOr<std::vector<Setting>> ParseOptions(const std::string &need,
   }
   std::string_view last;
   for (std::string_view token : absl::StrSplit(options, ' ')) {
-    ASSIGN_OR_RETURN(Setting setting,
+    ASSIGN_OR_RETURN(NeedFragmentSetting setting,
                      ParseSetting(token, absl::StrCat("need ", need)));
     if (token < last) {
       return InvalidArgumentErrorBuilder()
@@ -130,7 +130,7 @@ absl::StatusOr<std::vector<Setting>> ParseOptions(const std::string &need,
              << " is out of order: sort the options";
     }
     last = token;
-    if (std::ranges::any_of(settings, [&](const Setting &have) {
+    if (std::ranges::any_of(settings, [&](const NeedFragmentSetting &have) {
           return have.name == setting.name;
         })) {
       return InvalidArgumentErrorBuilder()
@@ -143,17 +143,18 @@ absl::StatusOr<std::vector<Setting>> ParseOptions(const std::string &need,
 
 // An error unless the table has a baseline row and no other row lists an
 // option the baseline has.
-absl::Status CheckAgainstBaseline(const Table &table) {
+absl::Status CheckAgainstBaseline(const NeedFragmentTable &table) {
   auto baseline = table.find(kBaseline);
   if (baseline == table.end()) {
     return InvalidArgumentErrorBuilder() << "the table has no baseline row";
   }
   for (const auto &[need, settings] : table) {
     if (need == kBaseline) continue;
-    for (const Setting &setting : settings) {
-      if (std::ranges::any_of(baseline->second, [&](const Setting &base) {
-            return base.name == setting.name;
-          })) {
+    for (const NeedFragmentSetting &setting : settings) {
+      if (std::ranges::any_of(baseline->second,
+                              [&](const NeedFragmentSetting &base) {
+                                return base.name == setting.name;
+                              })) {
         return InvalidArgumentErrorBuilder()
                << "need " << need << " lists " << setting.name
                << ", which baseline has";
@@ -165,8 +166,9 @@ absl::Status CheckAgainstBaseline(const Table &table) {
 
 }  // namespace
 
-absl::StatusOr<Table> ParseTable(std::string_view text) {
-  Table table;
+absl::StatusOr<NeedFragmentTable> ParseNeedFragmentTable(
+    std::string_view text) {
+  NeedFragmentTable table;
   std::string_view previous;
   for (std::string_view line : DataLines(text)) {
     std::vector<std::string_view> fields = absl::StrSplit(line, '|');
@@ -189,7 +191,7 @@ absl::StatusOr<Table> ParseTable(std::string_view text) {
              << "need " << need << " is out of order: sort the rows";
     }
     previous = line;
-    ASSIGN_OR_RETURN(std::vector<Setting> settings,
+    ASSIGN_OR_RETURN(std::vector<NeedFragmentSetting> settings,
                      ParseOptions(need, options));
     if (!table.emplace(need, std::move(settings)).second) {
       return InvalidArgumentErrorBuilder()
@@ -209,24 +211,26 @@ absl::StatusOr<std::vector<std::string>> ParseNeedList(std::string_view text) {
   return needs;
 }
 
-absl::StatusOr<std::vector<Setting>> ParseRunner(std::string_view text) {
-  std::vector<Setting> settings;
+absl::StatusOr<std::vector<NeedFragmentSetting>> ParseNeedRunner(
+    std::string_view text) {
+  std::vector<NeedFragmentSetting> settings;
   for (std::string_view line : DataLines(text)) {
-    ASSIGN_OR_RETURN(Setting setting, ParseSetting(line, "runner"));
+    ASSIGN_OR_RETURN(NeedFragmentSetting setting, ParseSetting(line, "runner"));
     settings.push_back(std::move(setting));
   }
   return settings;
 }
 
-absl::StatusOr<std::vector<Setting>> Expected(
-    const Table &table, const std::vector<std::string> &provides,
-    const std::vector<Setting> &runner, const std::vector<std::string> &gone) {
+absl::StatusOr<std::vector<NeedFragmentSetting>> NeedFragmentExpected(
+    const NeedFragmentTable &table, const std::vector<std::string> &provides,
+    const std::vector<NeedFragmentSetting> &runner,
+    const std::vector<std::string> &gone) {
   auto baseline = table.find(kBaseline);
   if (baseline == table.end()) {
     return NotFoundErrorBuilder() << "the table has no baseline row";
   }
-  std::vector<const std::vector<Setting> *> sources = {&baseline->second,
-                                                       &runner};
+  std::vector<const std::vector<NeedFragmentSetting> *> sources = {
+      &baseline->second, &runner};
   for (const std::string &need : provides) {
     if (need == kBaseline) {
       return InvalidArgumentErrorBuilder()
@@ -239,11 +243,12 @@ absl::StatusOr<std::vector<Setting>> Expected(
     }
     sources.push_back(&row->second);
   }
-  ASSIGN_OR_RETURN(std::vector<Setting> merged, Merge(sources));
+  ASSIGN_OR_RETURN(std::vector<NeedFragmentSetting> merged, Merge(sources));
   for (const std::string &name : gone) {
     size_t before = merged.size();
-    std::erase_if(merged,
-                  [&](const Setting &setting) { return setting.name == name; });
+    std::erase_if(merged, [&](const NeedFragmentSetting &setting) {
+      return setting.name == name;
+    });
     if (merged.size() == before) {
       return InvalidArgumentErrorBuilder()
              << name << " is listed as gone, and no source lists it";
@@ -252,22 +257,22 @@ absl::StatusOr<std::vector<Setting>> Expected(
   return merged;
 }
 
-std::string Fragment(const std::vector<Setting> &settings) {
+std::string NeedFragment(const std::vector<NeedFragmentSetting> &settings) {
   std::string out =
       "# Generated by third_party/linux:need_fragment from the baseline and "
       "the\n# needs of test/qemu/need_kernel_config.txt, and the runner.\n";
-  for (const Setting &setting : settings) {
+  for (const NeedFragmentSetting &setting : settings) {
     absl::StrAppend(&out, setting.name, "=", std::string(1, setting.value),
                     "\n");
   }
   return out;
 }
 
-std::vector<std::string> Check(const std::vector<Setting> &settings,
-                               std::string_view config) {
+std::vector<std::string> CheckNeedFragment(
+    const std::vector<NeedFragmentSetting> &settings, std::string_view config) {
   absl::btree_map<std::string, std::string> have = ConfigValues(config);
   std::vector<std::string> findings;
-  for (const Setting &setting : settings) {
+  for (const NeedFragmentSetting &setting : settings) {
     auto found = have.find(setting.name);
     std::string value = found == have.end() ? "" : found->second;
     bool good = value == "y" || (setting.value == 'm' && value == "m");
@@ -280,4 +285,4 @@ std::vector<std::string> Check(const std::vector<Setting> &settings,
   return findings;
 }
 
-}  // namespace dcfs::need_fragment
+}  // namespace dcfs

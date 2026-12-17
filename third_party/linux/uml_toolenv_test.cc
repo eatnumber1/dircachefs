@@ -26,14 +26,14 @@
 
 namespace {
 
-using ::dcfs::script_test::Env;
+using ::dcfs::ScriptEnv;
 using ::testing::IsEmpty;
 
 // Whether the build puts the executor's /bin/sh on the PATH as `sh` (a link in
 // a directory of its own: qemu_kernel.bzl, for the vdso Makefile of 6.12), the
 // one tool and directory of the PATH that are not declared inputs. The UML
 // build does not.
-bool HostShell() { return Env("TOOLENV_HOST_SH") == "1"; }
+bool HostShell() { return ScriptEnv("TOOLENV_HOST_SH") == "1"; }
 
 // Whether a tool or PATH directory is a declared input: the pinned LLVM's, or
 // a wrapper of the Debian trixie tools (third_party/debian), which are built
@@ -45,7 +45,7 @@ bool IsToolDeclared(const std::string &line) {
 }
 
 std::vector<std::string> Lines() {
-  std::string path = Env("TOOLENV");
+  std::string path = ScriptEnv("TOOLENV");
   if (path.empty()) {
     ADD_FAILURE() << "TOOLENV is not set";
     return {};
