@@ -204,6 +204,7 @@ TEST(UmlSmoke, BootsTheKernelAndItsGuestSeesFuse) {
   fs::path root = scratch / "root";
   fs::create_directories(root / "proc");
   fs::create_directories(root / "dev");
+  fs::create_directories(root / "sys");
   fs::copy_file(init, root / "init", fs::copy_options::overwrite_existing);
 
   // UML backs the guest's memory with a file of $TMPDIR that it maps
@@ -258,6 +259,20 @@ TEST(UmlSmoke, BootsTheKernelAndItsGuestSeesFuse) {
   // loop and device-mapper register a misc device each.
   EXPECT_THAT(WordsOf(run.output, "/proc/misc"),
               IsSupersetOf({"loop-control", "device-mapper"}));
+  // The disk of a time-travel guest is a virtio-blk device behind vhost-user
+  // (uml/base.config, uml/baseline.config): virtio_uml is the platform driver
+  // that takes `virtio_uml.device=`, virtio_blk the driver that serves it and
+  // registers the "virtblk" block major.
+  // The init opens each driver's `uevent` file in sysfs, which only root may
+  // read: a driver that is there is refused ("Permission denied"), one that
+  // is not is "No such file or directory".
+  for (std::string_view driver :
+       {"/sys/bus/platform/drivers/virtio-uml/uevent",
+        "/sys/bus/virtio/drivers/virtio_blk/uevent"}) {
+    EXPECT_THAT(LinesOf(run.output, std::string(driver)),
+                Contains(absl::StrCat(driver, ": Permission denied")));
+  }
+  EXPECT_THAT(WordsOf(run.output, "/proc/devices"), Contains("virtblk"));
 }
 
 }  // namespace

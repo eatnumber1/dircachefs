@@ -66,15 +66,27 @@ void ProbeNamespaces() {
   std::printf("UML-SMOKE-END unshare\n");
 }
 
+// Mounts the pseudo file system `type` on `target`, saying why on standard
+// error when it cannot.
+void MountFileSystem(const std::string &type, const std::string &target) {
+  if (mount(type.c_str(), target.c_str(), type.c_str(), 0, nullptr) != 0) {
+    std::perror(target.c_str());
+  }
+}
+
 }  // namespace
 
 int main() {
-  if (mount("proc", "/proc", "proc", 0, nullptr) != 0) {
-    std::perror("mount /proc");
-  }
+  MountFileSystem("proc", "/proc");
+  MountFileSystem("sysfs", "/sys");
   Dump("/proc/version");
   Dump("/proc/filesystems");
   Dump("/proc/misc");
+  Dump("/proc/devices");
+  // A driver's directory in sysfs, by its `uevent` file: opening it is the
+  // check (the file is write-only, so the guest's user is refused).
+  Dump("/sys/bus/platform/drivers/virtio-uml/uevent");
+  Dump("/sys/bus/virtio/drivers/virtio_blk/uevent");
   ProbeNamespaces();
   (void)std::fflush(stdout);
   sync();
