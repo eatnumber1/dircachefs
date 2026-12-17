@@ -249,6 +249,7 @@ qemu_cc_test(
         "//dcfs:backing_syscalls",
         "//dcfs:status",
         "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
         "@absl//absl/status:status_matchers",
         "@absl//absl/strings",
         "@googletest//:gtest_main",

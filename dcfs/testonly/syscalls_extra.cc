@@ -2,6 +2,7 @@
 #include "dcfs/testonly/syscalls_extra.h"
 
 #include <asm-generic/socket.h>
+#include <fcntl.h>
 #include <linux/mman.h>
 #include <sys/mman.h>
 #include <sys/reboot.h>
@@ -228,6 +229,13 @@ absl::StatusOr<FileDescriptor> ConnectUnix(std::string_view path) {
                          absl::StrCat("connect(", EscapeBytes(path), ")"));
   }
   return socket;
+}
+
+absl::StatusOr<FileDescriptor> AdoptInheritedDescriptor(int fd) {
+  if (::fcntl(fd, F_GETFD) == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("fcntl(", fd, ", F_GETFD)"));
+  }
+  return FdAccess::Wrap(fd);
 }
 
 std::vector<int> DescriptorNumbers(std::span<const FileDescriptor> fds) {

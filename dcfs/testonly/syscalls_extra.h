@@ -112,6 +112,11 @@ absl::StatusOr<FileDescriptor> ListenUnix(std::string_view path, int backlog);
 // for a `path` that does not fit, else connect(2)'s errno.
 absl::StatusOr<FileDescriptor> ConnectUnix(std::string_view path);
 
+// Takes ownership of descriptor number `fd`, which this process inherited
+// from its parent (a socket the parent made and left on standard input):
+// EBADF when it is not open. The caller must not own it already.
+absl::StatusOr<FileDescriptor> AdoptInheritedDescriptor(int fd);
+
 // The numbers of `fds`, which keep their owners: for an interface that
 // passes descriptors as ints (the vhost-user device's messages). Valid while
 // the descriptors are open.

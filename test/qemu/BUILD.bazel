@@ -7641,6 +7641,74 @@ cc_test(
     ],
 )
 
+# The host side of one time-travel=ext UML guest with a vhost-user-blk disk
+# (row F1540, step 7c): the controller and the device behind two listening
+# sockets. uml_time_travel_host is its program, which uml_runner starts.
+cc_library(
+    name = "uml_time_travel_host_lib",
+    testonly = 1,
+    srcs = ["uml_time_travel_host.cc"],
+    hdrs = ["uml_time_travel_host.h"],
+    deps = [
+        ":combined_link",
+        ":time_travel_controller",
+        ":unix_time_travel_link",
+        ":unix_vhost_user_link",
+        ":vhost_user_blk",
+        ":vhost_user_blk_io",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/functional:function_ref",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/time",
+    ],
+)
+
+cc_binary(
+    name = "uml_time_travel_host",
+    testonly = 1,
+    srcs = ["uml_time_travel_host_main.cc"],
+    visibility = ["//visibility:public"],
+    deps = [
+        ":uml_time_travel_host_lib",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/flags:flag",
+        "@absl//absl/flags:parse",
+        "@absl//absl/flags:usage",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings:str_format",
+    ],
+)
+
+cc_test(
+    name = "uml_time_travel_host_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["uml_time_travel_host_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":link_test_wire",
+        ":socket_io",
+        ":time_travel_controller",
+        ":uml_time_travel_host_lib",
+        ":vhost_user_blk",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The combined link when the guest connects to the device late (row F1540).
 cc_test(
     name = "combined_link_accept_test",

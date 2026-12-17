@@ -21,6 +21,7 @@
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "gmock/gmock.h"
@@ -185,6 +186,26 @@ TEST(SyscallsExtraTest, ListenUnixTakesAConnectionBeforeItIsAccepted) {
   ASSERT_OK_AND_ASSIGN(ReceivedMessage message, Recvmsg(accepted, received, 0));
   EXPECT_EQ(message.size, 1u);
   EXPECT_EQ(received, sent);
+}
+
+// A descriptor left at a number by dup2(2), as a parent leaves one for its
+// child, is adopted and works; a number that is not open is EBADF.
+TEST(SyscallsExtraTest, AdoptInheritedDescriptorTakesAnOpenNumber) {
+  constexpr int kInheritedNumber = 900;
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  ASSERT_THAT(syscalls::dup2(pair.first, kInheritedNumber), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor adopted,
+                       AdoptInheritedDescriptor(kInheritedNumber));
+  std::array<std::byte, 1> sent = {std::byte{'y'}};
+  ASSERT_THAT(Sendmsg(adopted, sent, {}), IsOk());
+  std::array<std::byte, 1> received = {};
+  ASSERT_OK_AND_ASSIGN(ReceivedMessage message,
+                       Recvmsg(pair.second, received, 0));
+  EXPECT_EQ(message.size, 1u);
+  EXPECT_EQ(
+      StatusToErrno(AdoptInheritedDescriptor(kInheritedNumber + 1).status()),
+      EBADF);
 }
 
 // A path that does not fit sockaddr_un's sun_path (108 bytes with the
