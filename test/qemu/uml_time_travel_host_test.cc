@@ -14,6 +14,7 @@
 #include <future>
 #include <string>
 #include <utility>
+#include <vector>
 
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
@@ -49,15 +50,21 @@ class UmlTimeTravelHostTest : public ::testing::Test {
   void SetUp() override {
     ASSERT_OK_AND_ASSIGN(directory_, MakeTempDirectory("/tmp", "host"));
     options_ = {.time_travel_socket = absl::StrCat(directory_, "/tt.sock"),
-                .vhost_user_socket = absl::StrCat(directory_, "/vu.sock"),
-                .image = absl::StrCat(directory_, "/disk.img"),
+                .disks = {MakeDisk(0)},
                 .epoch_ns = kEpoch};
-    ASSERT_THAT(WriteStringToFile(options_.image, std::string(kImageBytes, 0)),
-                IsOk());
+    ASSERT_THAT(
+        WriteStringToFile(options_.disks[0].image, std::string(kImageBytes, 0)),
+        IsOk());
     ASSERT_OK_AND_ASSIGN(auto channel,
                          syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
     abandon_ = std::move(channel.first);
     runner_end_ = std::move(channel.second);
+  }
+
+  UmlTimeTravelHostDisk MakeDisk(int index) const {
+    return {
+        .vhost_user_socket = absl::StrCat(directory_, "/vu", index, ".sock"),
+        .image = absl::StrCat(directory_, "/disk", index, ".img")};
   }
 
   // Runs the host on its own thread; its end is the future's value.
@@ -102,7 +109,7 @@ TEST_F(UmlTimeTravelHostTest, ServesTheGuestsConnectionsInItsOrderAndEndsOk) {
   EXPECT_EQ(ack.size, kMessageBytes);
 
   ASSERT_OK_AND_ASSIGN(FileDescriptor device,
-                       ConnectUnix(options_.vhost_user_socket));
+                       ConnectUnix(options_.disks[0].vhost_user_socket));
   ASSERT_THAT(WriteAll(device, VhostMessage(kVhostUserGetFeatures,
                                             kVhostUserVersion, {})),
               IsOk());
@@ -137,7 +144,7 @@ TEST_F(UmlTimeTravelHostTest,
 // An image that cannot be opened is reported before any socket exists, and
 // the ready signal is not given.
 TEST_F(UmlTimeTravelHostTest, AnImageThatIsNotThereIsReportedBeforeReady) {
-  options_.image = absl::StrCat(directory_, "/missing.img");
+  options_.disks[0].image = absl::StrCat(directory_, "/missing.img");
   // Were ready called, its error would be the status.
   EXPECT_THAT(RunUmlTimeTravelHost(
                   options_, abandon_,
@@ -145,6 +152,100 @@ TEST_F(UmlTimeTravelHostTest, AnImageThatIsNotThereIsReportedBeforeReady) {
               StatusIs(absl::StatusCode::kNotFound));
   EXPECT_THAT(ConnectUnix(options_.time_travel_socket).status(),
               StatusIs(absl::StatusCode::kNotFound));
+}
+
+// The command line's two lists are one disk each, by position.
+TEST(PairUmlTimeTravelHostDisksTest, PairsTheSocketsWithTheImagesByPosition) {
+  ASSERT_OK_AND_ASSIGN(
+      std::vector<UmlTimeTravelHostDisk> disks,
+      PairUmlTimeTravelHostDisks({"a.sock", "b.sock"}, {"a.img", "b.img"}));
+  ASSERT_EQ(disks.size(), 2);
+  EXPECT_EQ(disks[0].vhost_user_socket, "a.sock");
+  EXPECT_EQ(disks[0].image, "a.img");
+  EXPECT_EQ(disks[1].vhost_user_socket, "b.sock");
+  EXPECT_EQ(disks[1].image, "b.img");
+}
+
+TEST(PairUmlTimeTravelHostDisksTest, RefusesListsOfUnequalLength) {
+  EXPECT_THAT(PairUmlTimeTravelHostDisks({"a.sock", "b.sock"}, {"a.img"})
+                  .status(),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(PairUmlTimeTravelHostDisksTest, RefusesNoDisks) {
+  EXPECT_THAT(PairUmlTimeTravelHostDisks({}, {}).status(),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+// `--vu=a,,b` is an empty path, which would be listened on as "".
+TEST(PairUmlTimeTravelHostDisksTest, RefusesAnEmptyElement) {
+  EXPECT_THAT(PairUmlTimeTravelHostDisks({"a.sock", ""}, {"a.img", "b.img"})
+                  .status(),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(PairUmlTimeTravelHostDisks({"a.sock", "b.sock"}, {"a.img", ""})
+                  .status(),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+TEST(PairUmlTimeTravelHostDisksTest, RefusesARepeatedSocket) {
+  EXPECT_THAT(PairUmlTimeTravelHostDisks({"a.sock", "a.sock"},
+                                         {"a.img", "b.img"})
+                  .status(),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       testing::HasSubstr("a.sock")));
+}
+
+// Two writable stores on one file would be two disks that alias.
+TEST(PairUmlTimeTravelHostDisksTest, RefusesARepeatedImage) {
+  EXPECT_THAT(PairUmlTimeTravelHostDisks({"a.sock", "b.sock"},
+                                         {"a.img", "a.img"})
+                  .status(),
+              StatusIs(absl::StatusCode::kInvalidArgument,
+                       testing::HasSubstr("a.img")));
+}
+
+TEST_F(UmlTimeTravelHostTest, AHostWithNoDiskIsRefused) {
+  options_.disks.clear();
+  EXPECT_THAT(RunUmlTimeTravelHost(
+                  options_, abandon_,
+                  [] { return absl::InternalError("ready was called"); }),
+              StatusIs(absl::StatusCode::kInvalidArgument));
+}
+
+// The second disk's image is as much a reason to refuse as the first's.
+TEST_F(UmlTimeTravelHostTest, ASecondImageThatIsNotThereIsReportedBeforeReady) {
+  options_.disks.push_back(MakeDisk(1));
+  EXPECT_THAT(RunUmlTimeTravelHost(
+                  options_, abandon_,
+                  [] { return absl::InternalError("ready was called"); }),
+              StatusIs(absl::StatusCode::kNotFound));
+}
+
+// Each disk is its own socket, served by its own device on its own image,
+// and the guest may connect to them in any order.
+TEST_F(UmlTimeTravelHostTest, TwoDisksAreEachServedOnTheirOwnSocket) {
+  options_.disks.push_back(MakeDisk(1));
+  ASSERT_THAT(
+      WriteStringToFile(options_.disks[1].image, std::string(kImageBytes, 0)),
+      IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor time_travel,
+                       ConnectUnix(options_.time_travel_socket));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor second,
+                       ConnectUnix(options_.disks[1].vhost_user_socket));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor first,
+                       ConnectUnix(options_.disks[0].vhost_user_socket));
+  for (const FileDescriptor *device : {&first, &second}) {
+    ASSERT_THAT(WriteAll(*device, VhostMessage(kVhostUserGetFeatures,
+                                               kVhostUserVersion, {})),
+                IsOk());
+    Bytes reply(kHeaderBytes + kIntegerPayloadBytes);
+    ASSERT_THAT(ReadMessage(*device, reply), IsOk());
+  }
+  first = FileDescriptor();
+  second = FileDescriptor();
+  time_travel = FileDescriptor();
+  EXPECT_THAT(done_.get(), IsOk());
 }
 
 TEST_F(UmlTimeTravelHostTest, AFailedReadySignalEndsTheHost) {
@@ -267,7 +368,7 @@ TEST_F(UmlTimeTravelHostTest, ARingOutsideTheGuestsMemoryFailsTheRun) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor time_travel,
                        ConnectUnix(options_.time_travel_socket));
   DeviceGuest guest;
-  ASSERT_THAT(guest.Connect(options_.vhost_user_socket), IsOk());
+  ASSERT_THAT(guest.Connect(options_.disks[0].vhost_user_socket), IsOk());
   ASSERT_THAT(guest.SetUpRing(kNowhere), IsOk());
   EXPECT_THAT(done_.get(), StatusIs(absl::StatusCode::kInvalidArgument));
 }
@@ -279,7 +380,28 @@ TEST_F(UmlTimeTravelHostTest, TheGuestEndingWithIoInFlightIsDataLoss) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor time_travel,
                        ConnectUnix(options_.time_travel_socket));
   DeviceGuest guest;
-  ASSERT_THAT(guest.Connect(options_.vhost_user_socket), IsOk());
+  ASSERT_THAT(guest.Connect(options_.disks[0].vhost_user_socket), IsOk());
+  ASSERT_THAT(guest.SetUpRing(kGuest + kUsedAt), IsOk());
+  ASSERT_THAT(guest.Enable(), IsOk());
+  ASSERT_THAT(guest.Kick(), IsOk());
+  time_travel = FileDescriptor();
+  EXPECT_THAT(done_.get(), StatusIs(absl::StatusCode::kDataLoss));
+}
+
+// The same on the second disk, while the first is idle.
+TEST_F(UmlTimeTravelHostTest,
+       TheGuestEndingWithIoInFlightOnASecondDiskIsDataLoss) {
+  options_.disks.push_back(MakeDisk(1));
+  ASSERT_THAT(
+      WriteStringToFile(options_.disks[1].image, std::string(kImageBytes, 0)),
+      IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(FileDescriptor time_travel,
+                       ConnectUnix(options_.time_travel_socket));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor idle,
+                       ConnectUnix(options_.disks[0].vhost_user_socket));
+  DeviceGuest guest;
+  ASSERT_THAT(guest.Connect(options_.disks[1].vhost_user_socket), IsOk());
   ASSERT_THAT(guest.SetUpRing(kGuest + kUsedAt), IsOk());
   ASSERT_THAT(guest.Enable(), IsOk());
   ASSERT_THAT(guest.Kick(), IsOk());

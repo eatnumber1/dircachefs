@@ -7753,10 +7753,12 @@ cc_library(
         ":vhost_user_blk_io",
         "//dcfs:syscalls",
         "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/container:flat_hash_set",
         "@absl//absl/functional:function_ref",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
+        "@absl//absl/strings",
         "@absl//absl/time",
     ],
 )

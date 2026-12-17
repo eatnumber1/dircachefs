@@ -8,33 +8,51 @@
 
 #include <cstdint>
 #include <string>
+#include <vector>
 
 #include "absl/functional/function_ref.h"
 #include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "dcfs/fd.h"
 #include "test/qemu/vhost_user_blk.h"
 
 namespace dcfs {
 
-struct UmlTimeTravelHostOptions {
-  // The sockets the guest connects to (`time-travel=ext:SOCKET` and
-  // `virtio_uml.device=SOCKET:ID`). Each path is under 108 bytes.
-  std::string time_travel_socket;
+// One vhost-user-blk disk: the socket the guest connects to
+// (`virtio_uml.device=SOCKET:ID`), under 108 bytes, and its image, opened for
+// reading and writing.
+struct UmlTimeTravelHostDisk {
   std::string vhost_user_socket;
-  // The disk's image, opened for reading and writing.
   std::string image;
+};
+
+// The disks of the command line's `--vu` and `--image` lists: the socket and
+// the image at the same place make a disk. InvalidArgument for lists of
+// different lengths, none at all, an empty path, or a socket or an image
+// named twice (two writable stores on one file would be disks that alias).
+absl::StatusOr<std::vector<UmlTimeTravelHostDisk>> PairUmlTimeTravelHostDisks(
+    const std::vector<std::string> &sockets,
+    const std::vector<std::string> &images);
+
+struct UmlTimeTravelHostOptions {
+  // The socket the guest starts on (`time-travel=ext:SOCKET`), under 108
+  // bytes.
+  std::string time_travel_socket;
+  // At least one. The disks share the controller and the latencies.
+  std::vector<UmlTimeTravelHostDisk> disks;
   VhostUserBlkLatencies latencies;
   // What the guest's GET_TOD answers: nanoseconds since 1970.
   std::uint64_t epoch_ns = 0;
 };
 
-// Opens the image, listens on both sockets, calls `ready` (from then on a
+// Opens the images, listens on every socket, calls `ready` (from then on a
 // connection is queued, never refused) and serves the guest, which connects
-// to the time-travel socket first and to the device after its START. OK when
-// the guest ends with no I/O in flight. Otherwise the status of what failed:
-// the image or a socket, `ready`, `abandon` readable or hung up before the
-// guest connected (FailedPrecondition), or TimeTravelController::Run() (such
-// as DataLoss for a guest that left I/O unfinished).
+// to the time-travel socket first and to the devices, in any order, after
+// its START. OK when the guest ends with no I/O in flight. Otherwise the
+// status of what failed: no disk (InvalidArgument), an image or a socket,
+// `ready`, `abandon` readable or hung up before the guest connected
+// (FailedPrecondition), or TimeTravelController::Run() (such as DataLoss for
+// a guest that left I/O unfinished).
 absl::Status RunUmlTimeTravelHost(const UmlTimeTravelHostOptions &options,
                                   const FileDescriptor &abandon,
                                   absl::FunctionRef<absl::Status()> ready);
