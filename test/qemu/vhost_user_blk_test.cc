@@ -671,8 +671,10 @@ TEST_F(DeviceTest, VringStateOfAnotherQueueOrANonPowerOfTwoSizeIsRefused) {
 
 TEST_F(DeviceTest, ARingOutsideTheGuestsMemoryIsRefused) {
   Handshake();
+  // InvalidArgument, a guest's protocol error: OutOfRange is the end of the
+  // guest's time-travel socket, which the host program takes as a clean run.
   EXPECT_THAT(SetVringAddress(kNowhere),
-              StatusIs(absl::StatusCode::kOutOfRange));
+              StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 TEST_F(DeviceTest, AKickBeforeTheRingIsSetUpIsRefused) {
@@ -1383,9 +1385,9 @@ TEST_F(DeviceTest, ARegionsMmapOffsetIsWhereItsBytesStartInTheFile) {
 TEST_F(DeviceTest, ARingWithAvailOrUsedOutsideTheGuestsMemoryIsRefused) {
   Handshake();
   EXPECT_THAT(SetVringAddress(kDesc, kNowhere),
-              StatusIs(absl::StatusCode::kOutOfRange));
+              StatusIs(absl::StatusCode::kInvalidArgument));
   EXPECT_THAT(SetVringAddress(kDesc, kAvail, kNowhere),
-              StatusIs(absl::StatusCode::kOutOfRange));
+              StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 struct Refusal {

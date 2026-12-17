@@ -140,7 +140,9 @@ absl::StatusOr<std::span<std::byte>> VhostUserBlk::Translate(std::uint64_t addr,
                                                              bool user) const {
   std::optional<std::span<std::byte>> bytes = Lookup(addr, len, user);
   if (bytes.has_value()) return *bytes;
-  return absl::OutOfRangeError(
+  // A protocol error of the guest, not OutOfRange: that is the end of its
+  // time-travel socket, which the host program takes as a clean run.
+  return absl::InvalidArgumentError(
       absl::StrCat(len, " bytes at ", addr, " are not in the guest's memory"));
 }
 
