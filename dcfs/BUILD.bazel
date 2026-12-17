@@ -1786,8 +1786,6 @@ DIR_CACHE_FS_TEST_WRAPS = [
         "fallocate64",
         "fchmodat",
         "fchownat",
-        "fgetxattr",
-        "flistxattr",
         "fremovexattr",
         "fsetxattr",
         "fstatat64",
@@ -1840,13 +1838,15 @@ wrapped_qemu_cc_test(
 
 # A credential switch that cannot be undone ends the process (FailedRestoreTest
 # in dir_cache_fs_test.cc). The tests run the daemon in a forked child; the
-# target is separate so that the wrappers of setfsuid and setfsgid, which fire
-# only in that child's tests, are declared for it alone.
+# target is separate, built with DCFS_FAILED_RESTORE, so that the wrappers of
+# setfsuid and setfsgid, which fire only in that child's tests, are scenario
+# counters of it alone (optional in the targets that leave the test out).
 wrapped_qemu_cc_test(
     name = "dir_cache_fs_failed_restore_test",
     wrappers = "scenario",
     size = "small",
     srcs = ["dir_cache_fs_test.cc"],
+    local_defines = ["DCFS_FAILED_RESTORE"],
     args = ["--gtest_filter=FailedRestoreTest.*"],
     disks = [("vdb", "ext4", "32M")],
     linkopts = DIR_CACHE_FS_TEST_WRAPS,

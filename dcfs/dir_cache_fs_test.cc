@@ -737,14 +737,6 @@ ssize_t __wrap_pread64(int fd, void *buf, size_t count, off_t offset) {
   return __real_pread64(fd, buf, count, offset);
 }
 
-// Why a backstop wrapper need not fire.
-constexpr std::string_view kNoDcfsCaller =
-    "nothing but backing_syscalls_test calls BackingFgetxattr or "
-    "BackingFlistxattr";
-constexpr std::string_view kNoOPathTest =
-    "RemoveXattr reaches it only for an object opened O_PATH, which "
-    "no test does";
-
 // The rest of the backstop's wraps (see dcfs::NoTransactionAt): each checks,
 // then makes the real call; one beneath a procfs descriptor goes straight
 // through (dcfs::BeneathProcfs).
@@ -786,10 +778,9 @@ DCFS_BACKSTOP(kSuite, "", int, futimens, (int d, const struct timespec t[2]),
               (d, t))
 DCFS_BACKSTOP(kSuite, "", ssize_t, readlinkat,
               (int d, const char *p, char *b, size_t n), (d, p, b, n))
-DCFS_BACKSTOP(kOptional, kNoDcfsCaller, ssize_t, fgetxattr,
-              (int d, const char *n, void *v, size_t s), (d, n, v, s))
-DCFS_BACKSTOP(kOptional, kNoDcfsCaller, ssize_t, flistxattr,
-              (int d, char *l, size_t s), (d, l, s))
+// No wrapper of fgetxattr or flistxattr: dcfs makes neither call (it reads
+// xattrs by path, through /proc/self/fd for an O_PATH descriptor), and a
+// wrapper nothing reaches fails the build (F1546).
 DCFS_BACKSTOP(kSuite, "", int, fsetxattr,
               (int d, const char *n, const void *v, size_t s, int f),
               (d, n, v, s, f))
@@ -837,8 +828,8 @@ ssize_t __wrap_listxattr(const char *p, char *l, size_t s) {
 DCFS_BACKSTOP(kSuite, "", int, setxattr,
               (const char *p, const char *n, const void *v, size_t s, int f),
               (p, n, v, s, f))
-DCFS_BACKSTOP(kOptional, kNoOPathTest, int, removexattr,
-              (const char *p, const char *n), (p, n))
+DCFS_BACKSTOP(kSuite, "", int, removexattr, (const char *p, const char *n),
+              (p, n))
 int __wrap_fstatfs64(int d, struct statfs64 *b) {
   if (dcfs::BeneathProcfs(d, b)) return __real_fstatfs64(d, b);
   [[gnu::section("dcfs_wrappers"),
@@ -964,6 +955,20 @@ absl::Status WrapSetgroups(std::span<const gid_t> groups) {
   return ErrnoToStatus(fault.err, "setgroups");
 }
 
+// Only FailedRestoreTest makes the setfsuid and setfsgid wrappers inject.
+// //dcfs:dir_cache_fs_failed_restore_test, built with DCFS_FAILED_RESTORE,
+// runs it and requires them (the daemon is a forked child there, which
+// ends with _Exit: its firings reach the parent in the counters' shared
+// page); the targets whose filter leaves it out cannot.
+#ifdef DCFS_FAILED_RESTORE
+constexpr WrapperScope kRestoreWrapperScope = WrapperScope::kScenario;
+constexpr std::string_view kRestoreWrapperReason = "";
+#else
+constexpr WrapperScope kRestoreWrapperScope = WrapperScope::kOptional;
+constexpr std::string_view kRestoreWrapperReason =
+    "fires only in FailedRestoreTest, which another target runs";
+#endif
+
 // dcfs::syscalls::setfsuid(uid_t) and setfsgid(gid_t), mangled (as
 // BUILD.bazel's SETFSUID and SETFSGID).
 absl::Status RealSetfsuid(uid_t uid) asm("__real__ZN4dcfs8syscalls8setfsuidEj");
@@ -973,15 +978,11 @@ absl::Status WrapSetfsuid(uid_t uid) asm("__wrap__ZN4dcfs8syscalls8setfsuidEj");
 absl::Status WrapSetfsuid(uid_t uid) {
   CredentialFault &fault = Setfsuid();
   if (++fault.calls != fault.fail_at) return RealSetfsuid(uid);
-  // Only FailedRestoreTest injects it, which this binary's filter leaves to
-  // //dcfs:dir_cache_fs_failed_restore_test.
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls8setfsuidEj"){
-          WrapperScope::kOptional,
-          "fires only in FailedRestoreTest, which another "
-          "target runs"};
+          "_ZN4dcfs8syscalls8setfsuidEj"){kRestoreWrapperScope,
+                                          kRestoreWrapperReason};
   calls.Fired();
   return ProducedErrnoToStatus(
       fault.err, absl::StrCat("setfsuid(", uid, ") did not take"));
@@ -997,10 +998,8 @@ absl::Status WrapSetfsgid(gid_t gid) {
   [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
       calls asm(
           "__dcfs_wrapper_calls_"
-          "_ZN4dcfs8syscalls8setfsgidEj"){
-          WrapperScope::kOptional,
-          "fires only in FailedRestoreTest, which another "
-          "target runs"};
+          "_ZN4dcfs8syscalls8setfsgidEj"){kRestoreWrapperScope,
+                                          kRestoreWrapperReason};
   calls.Fired();
   return ProducedErrnoToStatus(
       fault.err, absl::StrCat("setfsgid(", gid, ") did not take"));
@@ -6979,6 +6978,35 @@ TEST_F(DirCacheFSTest, DestroyReconcilesWrittenFiles) {
   EXPECT_TRUE(after.valid);
   EXPECT_EQ(after.st.st_size, 6);
   EXPECT_THAT(Dirty(), Contains(f));
+}
+
+// A removexattr of a fifo: the kernel keeps user.* xattrs to regular files
+// and directories (fs/xattr.c:xattr_permission, Linux v7.3-rc7), so the
+// test uses trusted.*, which the daemon (root, CAP_SYS_ADMIN) may change on
+// any object. A fifo cannot be reopened as a file, so the backing call goes
+// through its O_PATH descriptor (RemoveXattrOPath, by /proc/self/fd).
+TEST_F(DirCacheFSTest, RemovexattrOfAFifoReachesTheBackingThroughItsOPathFd) {
+  ASSERT_THAT(BackingMknodat(DirFd::Cwd(), Path("p"), S_IFIFO | 0644, 0),
+              IsOk());
+  uint8_t v[] = {'v'};
+  ASSERT_THAT(BackingSetxattr(Path("p"), "trusted.k", v, 0), IsOk());
+  Start();
+  ASSERT_OK_AND_ASSIGN(InodeId p, Id("p"));
+  char buf[sizeof(v)];
+  ASSERT_THAT(BackingGetxattr(Path("p"), "trusted.k", buf, sizeof(buf)),
+              IsOkAndHolds(sizeof(v)));
+  ASSERT_EQ(Getxattr(p, "trusted.k", uint32_t{sizeof(buf)}).error, 0);
+
+  EXPECT_EQ(Removexattr(p, "trusted.k").error, 0);
+
+  // The backing lost it, and the cache agrees.
+  EXPECT_EQ(
+      ErrnoOf(
+          BackingGetxattr(Path("p"), "trusted.k", buf, sizeof(buf)).status()),
+      ENODATA);
+  EXPECT_EQ(Getxattr(p, "trusted.k", uint32_t{sizeof(buf)}).error, -ENODATA);
+  EXPECT_THAT(ListXattrs(ctx_, p),
+              IsOkAndHolds(::testing::Optional(IsEmpty())));
 }
 
 // --- Changing removed objects (step 23.2) ---------------------------------
