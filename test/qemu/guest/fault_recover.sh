@@ -309,8 +309,8 @@ prep_tree() {
 	dd if=/dev/zero of="$SRC/$R/wd/data$S" bs=1k count=4 2>/dev/null
 	# The link's target comes last, 33 inodes after the last file made before
 	# it, so its inode is alone in its inode-table block (ext4: 16 to a block)
-	# and cluster (xfs: 32): no other file the run holds keeps it cached, and
-	# a failed link's refresh must read it where reads fail (getattr-fails).
+	# and cluster (xfs: 32): no other file the run holds keeps it cached, so
+	# getattr-fails usually meets the device (either answer passes there).
 	(cd "$SRC/$R/ln" && seq 33 | sed 's/^/fill/' | xargs touch)
 	echo target >"$SRC/$R/ln/target$S"
 }
@@ -397,7 +397,7 @@ run_mode() {
 	M=$MNT/$R
 	FSTYPE=$(backing_fstype "$SRC")
 	WRITE_BYTES=4096
-	FILL_ERRORS=0 NR=fail
+	FILL_ERRORS=0
 	DATA_FSYNC_FAILED=0
 	# testutil readdir-ino, not ls or find: busybox ls ends a listing at a
 	# readdir error without saying so, and busybox find ignores ESTALE.
@@ -473,10 +473,9 @@ b$S"
 	# The failed link left the target's attributes unknown (phase 1) unless
 	# its refresh could read them. With a process in `ln` (its dentry stays,
 	# so the stat sends only the target's LOOKUP) and the caches dropped, a
-	# stat of the target must reach the device and get EIO, never ENOENT or
-	# ESTALE, when the row says unknown (attrs_valid 0); with the row valid
-	# the cell meets nothing and fails. Where reads work (error-writes) or
-	# the inode is pinned (btrfs: a failed inode read warns) it answers: a pass.
+	# stat of the target answers as the backing would: its size if the
+	# backing still caches the inode (no drop guarantees eviction), else EIO;
+	# never ENOENT or ESTALE (russ, 2026-12-17, F1570: "Like the backing").
 	# The holder's cd may itself get EIO (btrfs's inode cache decides): that
 	# read reached the device, so its error (/tmp/lh$S, no READY) is the
 	# verdict and ln is not held: the daemon settles at three, not four.
@@ -486,9 +485,8 @@ b$S"
 	"$TESTUTIL" waitline /tmp/lh$S READY $! && quiet 4 || quiet 3
 	ga_valid=$(sql "SELECT attrs_valid FROM inodes WHERE backing_ino = $ino_ta")
 	echo "fault_recover: $MODE: getattr-fails: attrs_valid=$ga_valid"
-	case $MODE$FSTYPE$PIN in error-writes* | *btrfs1) NR=pass ;; esac
 	GA="grep -q READY /tmp/lh$S||! cat /tmp/lh$S&&stat -c %s $M/ln/target$S"
-	fill_fails "$MODE-getattr-fails" "$GA" 7 $NR "Input/output error"
+	fill_fails "$MODE-getattr-fails" "$GA" 7 pass "Input/output error"
 	fails "$MODE-symlink-fails" "ln -s target$S $M/sy/sym$S"
 	# Write-through data: the writer's page is dirty. fsync of the file through
 	# dcfs must say so where writes fail; where only reads fail it may still
