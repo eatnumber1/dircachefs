@@ -716,3 +716,261 @@ function of its key is not one.
   against "firing 2 after firing 1" is what shows it.
 - The run-to-run spread of the recordings (section 0: two recordings that
   differ on ext4 and btrfs).
+
+## 11. Measured (slice 0)
+
+Measured 2026-12-16 on UML `time-travel=ext` guests at main 7cdea8679
+(seeded by default, `vda` the ext4 backing disk, `vdb` the cache disk of the
+filesystem under test, both served by `uml_time_travel_host`). The probe is
+a scratch copy of the recording half of `sqlite_durability.sh` (the same
+warm-up and 22 operations, the cache on `dm-log-writes`, no strace, no
+judging) with firings added; it and the scratch targets were not committed
+(they stay in the session scratchpad under `slice0/`: `sd_probe.sh`,
+`BUILD.scratch`, `uml_runner.pin.diff`, the analysis scripts and 414 logs of
+the main batch).
+A boundary k is "after k operations" (k = 0 is after the warm-up, 22 is
+after `cache-flush`), 23 in all. A firing is read from the log between marks;
+"shape" is the sorted list of write lengths in sectors with the number of
+FLUSH entries and the FUA lengths, adjacent ordinary writes merged ("coalesced",
+see 11.1 for why). Every probe ran on all three filesystems; the final
+batches were 534 targets, all green, each about 15 s remotely.
+
+### 11.0 What this changes in sections 0 to 10
+
+1. **The script has no natural timer firing, on any filesystem.** Under time
+   travel the script takes 0.41 s (ext4), 0.33 s (xfs) and 0.24 s (btrfs) of
+   guest clock from the end of the warm-up to the end of `cache-flush`, not
+   the estimated 2 s: user space runs in zero virtual time, so only disk
+   requests move the clock. The jbd2 commit timer (5 s), the xfs log worker
+   and the btrfs transaction kthread (30 s) are all later than the script's
+   end. The "timer-made epochs" of section 0 were slowness of TCG; there is
+   none to enumerate. Timers matter only as firings we make.
+2. **There is no writeback timer in any guest.** `guest/init` runs
+   `dirty_writeback_centisecs` set to 0 and `dirty_expire_centisecs` set to
+   8640000 (the probe printed them), under QEMU too. R5 and component (e)
+   of section 5.1 are
+   absent from today's test as well. "Writeback" below is a firing we make
+   (11.3), not a timer.
+3. **The class key must coalesce adjacent writes** (11.1). The key of section
+   5.2 method 2, "the sorted list of (sectors, flags)", is not stable.
+
+### 11.1 Determinism: same seed, run twice
+
+Method: the same target repeated under different names (the name is part
+of the key, so each is a real run), stop at op 22, firing `w`, six runs per
+filesystem; the recording is the log's entry list. The seeded lines agree in
+every run (boot_id, UUIDs, `date`, which reads 1700000000 at start, and the
+op table: 145 commits, the same commit count after every operation).
+
+| images | ext4 | xfs | btrfs |
+|---|---|---|---|
+| host mkfs as today (random UUID and time) | 2 distinct recordings in 6 (4+2) | 3 in 6 (1+1+4) | 2 in 6 (3+3) |
+| UUID pinned (ext4 also hash seed and fake time) | 1 in 6 | 2 in 6 (5+1) | 1 in 6 |
+
+What differs, ext4 example: the same 7536 contiguous sectors of dirty WAL
+pages written as bios of 2424+1160+2448+1504 in one run and 2128+1456+2128+1824
+in another; the virtual clock also differs by 0.01 s in places, and the
+`Dirty` counter by two pages at one op. The totals, the FLUSH and FUA
+structure and every metadata write agree. On xfs the odd run also differs
+in the log record lengths (FUA 5, 6, 2, 4 sectors against others) and in the
+first write's sector (104 against 192).
+
+No seeded line differs. The input that does is the host-made image
+(`test/qemu/uml_runner.cc:MakeImage`, T8 of section 1.2): the images'
+md5 differ in every run on every filesystem (probe: whole-disk md5 of `vdb`
+before mount), and pinning the UUID alone gave 6 of 6 identical on btrfs.
+Which image byte matters, and why it moves the bio boundaries, is not
+established (candidates: the UUID through checksum seeds and hash seeds; the
+guest's page layout is not it: the "exec-shield gap" line varies from run to
+run with no correlation to the recording). xfs keeps one odd run in six
+with the UUID pinned; its mkfs has no fake-time knob here and the cause is
+not known.
+
+Consequence for the design: T8 is not harmless. A key that is a function of
+the guest history needs pinned images (a UUID, and for ext4 the hash seed
+and `E2FSPROGS_FAKE_TIME`, passed by `MakeImage`; xfs unresolved), and the
+class key must coalesce adjacent ordinary writes, which survives the
+different bio boundaries (the totals did) where the raw sorted list does
+not. A unit test of the generator should feed the two splittings above and
+require one class.
+
+### 11.2 Timers: when each fires, from the end of a boundary
+
+Method: 70 virtual seconds of `sleep 1` after boundary k, a mark each second
+(mode `idle`); no sysctl is touched. The second is the mark after which
+the entries appear. `-` is no write at all.
+
+| timer | what fires | seconds after the boundary | what it writes |
+|---|---|---|---|
+| ext4 jbd2 commit | `kjournald2` at `commit_timeout` | 5 (4 or 5 when an operation held the transaction) | 1 FLUSH, 8-sector FUA, 16 sectors of journal blocks (24 at k=10); nothing when no transaction is running: k = 8, 9, 11, 18, 22 (5 of 23, the fsync and freeze operations) |
+| xfs log worker | `xfs_log_worker` | 29 or 30 (30 s after mount), at 59 or 60 where the log was quiet at 30 (k = 8, 22); in a 100 s pilot also 90 | 1 FLUSH and a FUA log record of 2 to 8 sectors; at 60 and 90 the dummy covering records and AG headers (`M@0+1`, `M@1+1`, `M@2+1`) and AIL writes; k = 9, 18: nothing in 70 s |
+| btrfs transaction kthread | `transaction_kthread` | 29 or 30 | 1 FLUSH, 8-sector FUA superblock, 320 sectors of tree blocks (64, 64, 96, 96) |
+| writeback expiry | none: the guest turns it off | never | - |
+
+No sysctl or sync knob fires exactly one of these timers.
+`fs.xfs.xfssyncd_centisecs` and btrfs's `commit=` change an interval;
+neither was tried (the sleep fires
+the real timer at the real age, which is what the target should do). Only
+`vm.dirty_expire_centisecs=1` followed by `vm.dirty_writeback_centisecs=1`
+makes the flusher write at once (it wrote the dirty pages at every
+boundary that had any); that pair is
+the forced writeback of 11.3.
+
+Guest clock per operation (end of one to end of the next, ext4; xfs and btrfs
+within 0.01 to 0.02 s): 0 to 0.02 s for the creates, unlinks, rename, chmod,
+setxattr; 0.02 s for `wal-writeback`; 0.04 s for `fsync-d3-g1`; 0.03 s for
+`sync-point`; 0.08 and 0.06 s for the two `fsfreeze` cycles (0.06, 0.05 on
+xfs; 0.02 and 0.01 on btrfs). The resolution is 0.01 s (`/proc/uptime`).
+`sync-point` raised the WAL's commit count by one (80 to 81), as a sync point
+does; that `date -s` itself moved the daemon's clock was not read directly.
+
+### 11.3 Forced firings, per boundary
+
+Method: at each boundary k the cache was fired in four orders, and the writes
+between the firing's mark and a trailing FLUSH read off the log. `c`: the
+sleep above (the commit timer, at its natural age). `w`: forced writeback
+(the two sysctls), then a FLUSH. `c then w`, `w then c`. The trailing FLUSH
+is an fsync of a file that is clean (`clean`, written before the run): one
+FLUSH and no write on ext4 and xfs; btrfs issues no FLUSH for a clean file,
+so there `fsync` of the block device is used, which adds a constant
+8-sector superblock write to every btrfs `w` row. That the ordinary writes of
+a forced writeback are in the log only at the next FLUSH is `dm-log-writes`'s
+`unflushed_blocks`; the probe therefore always ends a firing with one.
+
+Distinct shapes over the 23 boundaries (estimate in section 7: at most 21
+distinct `(d, e)` at op boundaries, at most 42 with the two firing kinds):
+
+| firing | ext4 | xfs | btrfs |
+|---|---|---|---|
+| `c` (commit-only, natural age) | 3 | 8 | 4 |
+| `w` (forced writeback) | 21 | 20 | 20 |
+| `c` then `w` | 22 | 23 | 20 |
+| `w` then `c` | 19 | 22 | 20 |
+| `w` and `c then w` pooled | 38 | 41 | 38 |
+| all four, distinct (sequence, shape) pairs, of 92 | 65 | 73 | 64 |
+
+The commit-only classes (ext4):
+`[0-7, 12-17, 19-21]` one shape (1 FLUSH, FUA 8, ordinary 16);
+`[8, 9, 11, 18, 22]` nothing; `[10]` (1, 8, 8+16). xfs and btrfs in the
+table above are in the same form in the logs: xfs has the 2-sector and
+8-sector records and the one-off covering shapes at k = 8, 10, 11, 19, 22;
+btrfs has 19 boundaries in one shape, k = 4 split by the 29/30 boundary
+(FLUSH at 29, FUA at 30), k = 10 a smaller commit, and 9 and 18 nothing.
+
+Against the estimate:
+
+- **The writeback firing matches the count of the WAL dirty run for ext4
+  exactly**: 21 distinct shapes, the sector totals 120, 480, 232, 392, 192,
+  720, 832, 936, 112, 0, 360, 40, 200, 32, 160, 160, 56, 96, 0, 104, 984,
+  1096, 1144 for k = 0 to 22: the 21 distinct `(d, e)`, with k = 9 and 18
+  (both 0) and k = 14 and 15 (both 160) the pairs. xfs gives 20 and btrfs 20
+  (each loses the same coincidences).
+- **A commit-only firing is not classed by the WAL**: 3 (ext4), 4 (btrfs)
+  classes at 23 boundaries, because no commit writes an overwritten WAL page
+  (ext4: ordinary writes only the 16 sectors of journal blocks; none of the
+  1144 dirty sectors). That is the section 6 argument, measured. xfs has 8
+  classes, but they are the log record's size (2 to 8 sectors), not the
+  WAL (11.4).
+- **Not independent, so the two-firing count is not "classes of one firing
+  plus a product of few metadata classes".** The second firing's shape
+  depends on whether the first happened, and by more than a few classes:
+  ext4: `w` after `c` is `w` alone plus 8 sectors at every boundary where
+  the commit fired (0 at k = 8, 9, 11, 18, 22, and 24 at k = 15): the
+  checkpoint buffers a commit presumably leaves dirty in the bdev's page
+  cache are what writeback then writes (component (c) of 5.1, here as written by
+  writeback and not by a commit). xfs: `w` after `c` is 106 to 120 sectors
+  larger at k = 0 to 7, 64 to 72 larger at k = 12 to 17, 20 and 21, and 0 to
+  32 larger elsewhere; the log worker's covering and AIL writes presumably
+  dirty buffers that writeback then writes. btrfs: `w` alone writes the
+  delayed tree blocks (four 64-sector writes) that the commit would have
+  written; after `c` it writes 120 sectors fewer, and `w` then `c` writes
+  them first. So on btrfs a writeback
+  is not a data-only event, and the model's `Writeback` step ("in btrfs only
+  at a transaction or log-tree commit") has to say that dirty tree blocks
+  and data are written without the superblock commit, with no effect on the
+  recovered file until the commit.
+- All four sequences together are 64 to 73 distinct shapes per filesystem at
+  op boundaries: under 100, but not the 21 or 42 of the estimate, and the
+  distinct sequences multiply with a third firing.
+
+### 11.4 Inside a commit (reachable with no code change)
+
+A firing between two syscalls of one operation needs the daemon held there.
+That is strace attached to the daemon after the warm-up, with `-f -p`,
+`-e trace=pwrite64` and `-e inject=pwrite64:delay_enter=N:when=M`: it holds
+the dcfs thread at its M-th
+`pwrite64` for N microseconds (virtual under time travel), the shell's
+operation blocks on it, and a background loop marks the log each second and
+prints the WAL's `frames`, `commits` and `beyond` (`crash_states wal-info`,
+frames past the recovered ones) from the page cache. M = 1 to 40 at the
+fifth operation (`create-d3-f1-f4`, 28 commits) gave 26 distinct WAL
+positions (103 to 122 frames, commits 27 to 32, 0 to 9 frames beyond the last
+commit; M and the position advance about two to one: apparently two `pwrite64`
+calls per frame). Per filesystem, 40 runs each:
+
+| firing at those 40 positions | ext4 | xfs | btrfs |
+|---|---|---|---|
+| commit-only (a hold past the timer): distinct first-firing shapes | 1 (1 FLUSH, FUA 8, 16) | 2 (FUA 8 in 11 runs, FUA 2 in 29) | 1 |
+| forced writeback, then the timer's commit: distinct shapes | 22 | 30 | 22 |
+
+So inside a commit: on ext4 and btrfs the commit-only firing is one class
+whatever the position, which is the claim of section 7 (the dirty run's
+length does not change what a commit emits), measured over 26 positions and
+three commits. The forced-writeback firing changes with the dirty run, by 8
+sectors about every second `pwrite64` (a frame is 4120 bytes, so some
+frames add a page and some do not): 22 shapes for 19 frames, about one per
+frame, That is consistent with the estimate of about 140 distinct lengths over
+the script's 331 positions, which is over 100; it was not measured over
+the whole script. xfs has 30 shapes in the
+same 40 positions: 2 or 8 sectors of log record in the commit-only firing
+without a monotone relation to the position (8 at M = 1, 15, 18, 19, 20, 23,
+24, 26, 37, 39, 40 and 2 elsewhere), i.e. a component of the dirty state
+that is not the WAL (the CIL's inode timestamp and size items, component (b)
+of 5.1) and that the `(d, e)` key does not see.It is a second axis of
+classes on xfs that the generator finds only by firing.
+
+Not measured: inside a commit at the other operations, and `fsync`-held
+positions (an fsync is one `fdatasync`, a different syscall to hold); both
+are the same probe with another `inject=` and another operation.
+
+### 11.5 What breaks the equivalence argument, and what holds
+
+Holds, measured: a commit emits no overwritten WAL page on ext4 and btrfs
+(one class over 23 boundaries and over 26 positions inside a commit; ext4
+writes 16 sectors of journal blocks at a boundary with 1144 dirty WAL
+sectors); a forced writeback is classed by the dirty run (21 classes on
+ext4, as predicted); under time travel nothing fires by itself in the
+script.
+
+Breaks, or needs a change to the plan:
+
+1. **The key.** The raw sorted `(sectors, flags)` list is not a function of
+   the guest's history across runs (11.1): coalesce adjacent writes in the
+   key, and pin the host images or the class table will differ per run.
+2. **Independence of two firings (section 7) does not hold.** The metadata
+   part of the second firing depends on the first: +8 sectors on ext4 where
+   the commit fired, +64 to +120 on xfs, -120 on btrfs. That is not a
+   product of the WAL classes with a few metadata classes but a coupling
+   through (c): the pairs `(c, w)`, `(w, c)` are their own classes, which
+   the measurement shows are still under 100 per filesystem at op boundaries
+   (64 to 73 of 92 sequence-shape pairs) and which grow with each firing.
+   The model-side answer (writeback is a nondeterministic step, so no
+   enumeration) is unaffected, but the guest check "firing 2 alone against
+   firing 2 after firing 1" will find a difference on every filesystem, so
+   the kernel-facts test must compare the WAL part only, not the whole shape.
+3. **xfs's class has a second axis** (log record size, 11.4) that does
+   not follow the WAL position; the generator must key on it.
+4. **btrfs's writeback is not "nothing until a commit"** (11.3): it writes
+   tree blocks and data, unreferenced until the commit.
+5. **Five boundaries on ext4 fire nothing** (the estimate was two): after an
+   fsync or freeze there is no running transaction, so the commit timer is
+   unarmed, and the class "no firing" has 5 members on ext4 and 2 (k = 9,
+   18) on xfs and btrfs.
+
+Unverified after this slice: which byte of the image moves the bio
+boundaries; the remaining xfs nondeterminism with a pinned UUID; that
+`date -s` in the guest moves the daemon's sync point clock directly;
+a firing inside a commit at operations other than the fifth, and inside an
+fsync; the forced-writeback firing's effect with a transaction already
+running at the moment of the sysctl (all were measured at quiescent
+boundaries plus the held-operation runs above).
