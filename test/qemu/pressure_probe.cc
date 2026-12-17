@@ -40,6 +40,7 @@
 #include "absl/strings/strip.h"
 #include "dcfs/syscalls.h"
 #include "test/qemu/environment.h"
+#include "test/qemu/gtest_filter_word.h"
 
 namespace {
 
@@ -79,7 +80,8 @@ constexpr size_t kVerdictArgc = 4;
 constexpr size_t kVerdictTextIndex = 3;
 constexpr size_t kTasksetArgc = 4;
 constexpr size_t kTasksetLogIndex = 3;
-constexpr size_t kShardArgc = 2;
+constexpr size_t kShardArgc = 3;
+constexpr size_t kBootLineArgc = 3;
 constexpr size_t kSkipsMinArgc = 3;
 constexpr size_t kSkipsFirstLogIndex = 3;
 constexpr size_t kBootCheckArgc = 4;
@@ -250,12 +252,12 @@ std::optional<Shard> ShardOfEnv(const Environment &env) {
   return shard;
 }
 
-// --shard: for a sharded run (the file Bazel names in TEST_SHARD_STATUS_FILE
-// is touched first, which says the runner supports sharding), the kernel
-// command-line words that give the guest's gtest its shard; for any other,
-// nothing. Bazel's own values that are not a shard (an index out of the
-// count) fail with status 1 and the reason on standard error.
-int ShardWords(const Environment &env) {
+// For a sharded run (the file Bazel names in TEST_SHARD_STATUS_FILE is touched
+// first, which says the runner supports sharding), the kernel command-line
+// words that give the guest's gtest its shard; for any other, nothing.
+// Bazel's own values that are not a shard (an index out of the count) fail
+// with status 1 and the reason on standard error.
+int ShardWordsOfRun(const Environment &env) {
   if (TotalShards(env) == 0) return 0;
   // Touched before the refusal, so that Bazel reports it and not that the
   // runner does not support sharding.
@@ -272,6 +274,47 @@ int ShardWords(const Environment &env) {
   }
   absl::PrintF(" GTEST_TOTAL_SHARDS=%d GTEST_SHARD_INDEX=%d", shard->total,
                shard->index);
+  return 0;
+}
+
+// --shard unit=0|unit=1: the words Bazel's sharding and `bazel test
+// --test_filter` (TESTBRIDGE_TEST_ONLY, F1560) add to the guest's kernel
+// command line, a leading space on each; the operand is run-qemu.sh's UNIT,
+// and unit=0 is a script guest (a filter then has nothing to filter). Status 1
+// and the reason on standard error when the run cannot be given them.
+int ShardWords(const Environment &env, std::string_view guest) {
+  int status = ShardWordsOfRun(env);
+  if (status != 0) return status;
+  absl::StatusOr<std::string> filter =
+      dcfs::GuestFilterWord(env.Get("TESTBRIDGE_TEST_ONLY"), guest == "unit=0");
+  if (!filter.ok()) {
+    absl::FPrintF(stderr, "run-qemu.sh: %s\n", filter.status().ToString());
+    return 1;
+  }
+  if (!filter->empty()) absl::PrintF(" %s", *filter);
+  return 0;
+}
+
+// --boot-line LINE: LINE, the guest's whole kernel command line, as it is, or
+// status 1 and why. x86's COMMAND_LINE_SIZE is 2048, with the NUL (Linux v6.18
+// arch/x86/include/asm/setup.h), and the kernel copies that many bytes of the
+// line QEMU hands it and no more (arch/x86/kernel/head64.c copies
+// COMMAND_LINE_SIZE; setup.c's strscpy cuts the rest), so a longer line loses
+// its last words without a word: a run of the wrong cases, or of none.
+constexpr size_t kCommandLineSize = 2048;
+
+int BootLine(std::string_view line) {
+  if (line.size() >= kCommandLineSize) {
+    absl::FPrintF(stderr,
+                  "run-qemu.sh: the guest's kernel command line is %d bytes; "
+                  "the kernel keeps %d of them (x86 COMMAND_LINE_SIZE = 2048 "
+                  "with the NUL, Linux arch/x86/include/asm/setup.h) and cuts "
+                  "the rest without a word: shorten --test_filter or the "
+                  "target's words\n",
+                  line.size(), kCommandLineSize - 1);
+    return 1;
+  }
+  absl::PrintF("%s", line);
   return 0;
 }
 
@@ -781,7 +824,10 @@ std::optional<int> RunFileModes(const Environment &env, std::string_view mode,
                    std::string(args[kTasksetLogIndex]));
   }
   if (mode == "--shard" && args.size() == kShardArgc) {
-    return ShardWords(env);
+    return ShardWords(env, args[2]);
+  }
+  if (mode == "--boot-line" && args.size() == kBootLineArgc) {
+    return BootLine(args[2]);
   }
   if (mode == "--skips" && args.size() >= kSkipsMinArgc) {
     std::vector<std::string> logs;
@@ -829,6 +875,7 @@ int main(int argc, char **argv, char **envp) {
   return NoAnswer(
       std::string(mode),
       "usage: --begin STATE | --end STATE START END LOG | --verdict "
-      "STATE TEXT | --taskset SYSFS LOG | --shard | "
+      "STATE TEXT | --taskset SYSFS LOG | --shard unit=0|1 | --boot-line LINE "
+      "| "
       "--skips ARGS LOG... | --boot-check MEM LOG | --now | --epoch");
 }

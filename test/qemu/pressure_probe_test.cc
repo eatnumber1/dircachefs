@@ -306,6 +306,27 @@ TEST_F(PressureRunTest, AHostWithoutPressureFilesSaysNotAvailable) {
                          work_.string(), "/none)'\nLOAD_TAG=''\n"));
 }
 
+// --boot-line LINE: the kernel keeps x86's COMMAND_LINE_SIZE (2048, with the
+// NUL) bytes of the line (Linux v6.18 arch/x86/include/asm/setup.h) and cuts
+// the rest without a word, so a line of 2048 bytes or more is refused.
+constexpr size_t kCommandLineSize = 2048;
+
+TEST_F(PressureProbeTest, ABootLineThatFitsIsPrintedAsItIs) {
+  std::string line = "console=ttyS0 a=b ";
+  line.resize(kCommandLineSize - 1, 'x');
+  Outcome outcome = Probe({"--boot-line", line});
+  EXPECT_EQ(outcome.exit_code, 0) << outcome.err;
+  EXPECT_EQ(outcome.out, line);
+}
+
+TEST_F(PressureProbeTest, ABootLineOfTheWholeSizeIsRefusedAndNamesTheSource) {
+  Outcome outcome = Probe({"--boot-line", std::string(kCommandLineSize, 'x')});
+  EXPECT_EQ(outcome.exit_code, 1);
+  EXPECT_EQ(outcome.out, "");
+  EXPECT_THAT(outcome.err, testing::HasSubstr("COMMAND_LINE_SIZE"));
+  EXPECT_THAT(outcome.err, testing::HasSubstr("arch/x86/include/asm/setup.h"));
+}
+
 // --taskset SYSFS LOG is what run-qemu.sh asks for the CPU pinning of QEMU
 // (it used to be shell). It prints the `taskset -c LIST` prefix, or nothing,
 // and appends the affinity line of the serial log to LOG. Pinning is off

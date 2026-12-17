@@ -26,7 +26,7 @@ load(":manual_tests.bzl", "daily_manual_tests_suite", "manual_guest_tests_suite"
 load(":memory_test.bzl", "memory_test")
 load(":modules.bzl", "modules_cpio", "test_modules")
 load(":qemu_cc_test.bzl", "qemu_cc_test")
-load(":qemu_test.bzl", "IMAGE_SCRIPTS", "qemu_test", "qemu_test_matrix")
+load(":qemu_test.bzl", "IMAGE_SCRIPTS", "qemu_test", "qemu_test_matrix", "uml_test_target")
 load(":refusals_test.bzl", "refusals_test_suite")
 load(":sanitized.bzl", "sanitized")
 load(":xfstests.bzl", "xfstests_shard_of", "xfstests_test")
@@ -7643,6 +7643,34 @@ cc_library(
     ],
 )
 
+# The kernel command-line word of `bazel test --test_filter` (F1560), for
+# run-qemu.sh's pressure_probe and for uml_runner.
+cc_library(
+    name = "gtest_filter_word",
+    srcs = ["gtest_filter_word.cc"],
+    hdrs = ["gtest_filter_word.h"],
+    visibility = ["//visibility:public"],
+    deps = [
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "gtest_filter_word_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["gtest_filter_word_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":gtest_filter_word",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@googletest//:gtest_main",
+    ],
+)
+
 qemu_cc_test(
     name = "environment_test",
     size = "small",
@@ -7698,6 +7726,7 @@ cc_binary(
     srcs = ["pressure_probe.cc"],
     deps = [
         ":environment",
+        ":gtest_filter_word",
         "//dcfs:syscalls",
         "@absl//absl/status:statusor",
         "@absl//absl/algorithm:container",
@@ -7724,6 +7753,7 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":cpio_newc",
+        ":gtest_filter_word",
         "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
@@ -7735,6 +7765,70 @@ cc_library(
         ":uml_verdict_lib",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
+    ],
+)
+
+# The kernel facts of `bazel test --test_filter` (F1560), on QEMU and on UML:
+# the target sets TESTBRIDGE_TEST_ONLY as --test_filter does. qemu_cc_test
+# refuses `env` with uml = True (the runner honours none of the DCFS_* knobs),
+# so the UML target is made from the same initramfs here, with the one
+# variable it reads.
+FILTER_ENV = {"TESTBRIDGE_TEST_ONLY": "FilterTest.Kept:Other.*-Other.Dropped"}
+
+qemu_cc_test(
+    name = "test_filter_test",
+    size = "small",
+    srcs = ["guest/test_filter_test.cc"],
+    env = FILTER_ENV,
+    deps = [
+        "//dcfs:proc_file",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
+uml_test_target(
+    "test_filter_test",
+    ":test_filter_test.cpio.gz",
+    "small",
+    192,
+    640,
+    [],
+    [],
+    env = FILTER_ENV,
+)
+
+# The runner as a program, for uml_runner_filter_test (F1560).
+cc_binary(
+    name = "uml_runner_main",
+    testonly = 1,
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [":uml_runner_lib"],
+)
+
+cc_test(
+    name = "uml_runner_filter_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["uml_runner_filter_test.cc"],
+    data = [
+        ":fake_qemu",
+        ":uml_runner_main",
+    ],
+    env = {
+        "FAKE_QEMU": "$(rootpath :fake_qemu)",
+        "UML_RUNNER": "$(rootpath :uml_runner_main)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":spawn",
+        ":test_environment_value",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
     ],
 )
 

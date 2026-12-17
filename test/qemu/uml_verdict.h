@@ -59,10 +59,12 @@ std::string ShellOptionsRefusal(bool has_script, bool has_rootfs,
 // The words a shell test adds to the guest's kernel command line, in
 // run-qemu.sh's order: dcfs_test=<script> (when there is a script),
 // dcfs_rootfs=/dev/vd<letter> (when `rootfs_letter` is not '\0'), then the
-// words of `append` (split at spaces; empty words dropped).
+// words of `append` (split at spaces; empty words dropped), then
+// `filter_word` (GuestFilterWord's; "" for none), where run-qemu.sh puts it.
 std::vector<std::string> UmlGuestWords(std::string_view script,
                                        char rootfs_letter,
-                                       std::string_view append);
+                                       std::string_view append,
+                                       std::string_view filter_word);
 
 // Copies the file `from` to `to` (replacing it) as a file the owner may write,
 // whatever the mode of `from`: UML writes its disks, and Bazel's outputs are

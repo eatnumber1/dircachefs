@@ -56,6 +56,7 @@
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/syscalls_extra.h"
 #include "test/qemu/cpio_newc.h"
+#include "test/qemu/gtest_filter_word.h"
 #include "test/qemu/uml_images.h"
 #include "test/qemu/uml_verdict.h"
 
@@ -120,6 +121,8 @@ struct Options {
   std::string guest_init, guest_wrapper;
   std::string label, needs_file, provides_file;
   std::string kernel, initramfs, e2e_script, rootfs, append;
+  // GuestFilterWord of TESTBRIDGE_TEST_ONLY (`bazel test --test_filter`).
+  std::string filter_word;
   std::string scripts;
   bool time_travel = false;
   // --time-travel=ext: the kernel's `time-travel=ext:` with the disk behind
@@ -617,8 +620,8 @@ std::vector<std::string> KernelCommand(const Options &options,
         kTimeTravelSocket, VhostUserSockets(options), options.seed);
     kernel_words.insert(kernel_words.end(), ext.begin(), ext.end());
   }
-  std::vector<std::string> guest_words =
-      dcfs::UmlGuestWords(options.e2e_script, rootfs_letter, options.append);
+  std::vector<std::string> guest_words = dcfs::UmlGuestWords(
+      options.e2e_script, rootfs_letter, options.append, options.filter_word);
   command.insert(command.end(), kernel_words.begin(), kernel_words.end());
   command.insert(command.end(), guest_words.begin(), guest_words.end());
   if (!options.mkfs_xfs_options.empty()) {
@@ -788,6 +791,12 @@ int main(int argc, char **argv, char **envp) {
   if (!CheckNeeds(options)) return 2;
   std::string knob = dcfs::UnsupportedKnob(get);
   if (!knob.empty()) return Fail(knob), 2;
+  absl::StatusOr<std::string> filter_word = dcfs::GuestFilterWord(
+      get("TESTBRIDGE_TEST_ONLY"), !options.e2e_script.empty());
+  if (!filter_word.ok()) {
+    return Fail(filter_word.status().ToString()), 2;
+  }
+  options.filter_word = *filter_word;
 
   // A test's own directory (Bazel sets it): UML maps its memory file from
   // here, so it must not be mounted noexec.

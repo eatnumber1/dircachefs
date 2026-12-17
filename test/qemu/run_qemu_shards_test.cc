@@ -29,6 +29,10 @@ constexpr std::string_view kMismatch =
 constexpr int kThreeShards = 3;
 constexpr int kFiveShards = 5;
 constexpr int kLastOfFive = 4;
+// A filter that makes the kernel line longer than x86's 2048 bytes, and one
+// that leaves it shorter.
+constexpr int kPastTheCommandLine = 2100;
+constexpr int kWithinTheCommandLine = 1900;
 
 class RunQemuShardsTest : public RunQemuFake {
  protected:
@@ -221,6 +225,66 @@ TEST_F(RunQemuShardsTest, AShardIndexOutsideTheCountIsRefused) {
       out, "TEST_SHARD_INDEX is not a shard of TEST_TOTAL_SHARDS=3"))
       << out;
   EXPECT_TRUE(std::filesystem::exists(status_file_)) << out;
+}
+
+// `bazel test --test_filter` (F1560): Bazel's TESTBRIDGE_TEST_ONLY.
+TEST_F(RunQemuShardsTest, ATestFilterIsGivenToTheGuestAsGtestsVariable) {
+  env_ = absl::StrCat("TESTBRIDGE_TEST_ONLY='A.B:C.*-C.D' FAKE_QEMU_ARGS=",
+                      work_.string(), "/qemu_args ");
+  int status = -1;
+  std::string out = Run("--unit", kUnitPassed, &status);
+  EXPECT_EQ(status, 0) << out;
+  EXPECT_TRUE(absl::StrContains(QemuArguments(), " GTEST_FILTER=A.B:C.*-C.D"))
+      << QemuArguments();
+}
+
+TEST_F(RunQemuShardsTest, NoTestFilterGivesTheGuestNoFilter) {
+  env_ = absl::StrCat("FAKE_QEMU_ARGS=", work_.string(), "/qemu_args ");
+  int status = -1;
+  std::string out = Run("--unit", kUnitPassed, &status);
+  EXPECT_EQ(status, 0) << out;
+  EXPECT_FALSE(absl::StrContains(QemuArguments(), "GTEST_FILTER"));
+}
+
+TEST_F(RunQemuShardsTest, ATestFilterTheKernelLineCannotCarryIsRefused) {
+  env_ = "TESTBRIDGE_TEST_ONLY='A.B C.D' ";
+  int status = -1;
+  std::string out = Run("--unit", kUnitPassed, &status);
+  EXPECT_NE(status, 0) << out;
+  EXPECT_TRUE(absl::StrContains(out, "--test_filter")) << out;
+}
+
+// x86's COMMAND_LINE_SIZE is 2048 with the NUL (Linux v6.18
+// arch/x86/include/asm/setup.h): QEMU's -append takes a longer line and the
+// kernel cuts it without a word, so a long filter would be run cut short.
+TEST_F(RunQemuShardsTest, ABootLineTheKernelWouldCutIsRefused) {
+  env_ = absl::StrCat("TESTBRIDGE_TEST_ONLY=A.",
+                      std::string(kPastTheCommandLine, 'B'),
+                      " FAKE_QEMU_ARGS=", work_.string(), "/qemu_args ");
+  int status = -1;
+  std::string out = Run("--unit", kUnitPassed, &status);
+  EXPECT_NE(status, 0) << out;
+  EXPECT_TRUE(absl::StrContains(out, "COMMAND_LINE_SIZE")) << out;
+  EXPECT_EQ(QemuArguments(), "") << "QEMU was started";
+}
+
+// The boundary itself is pressure_probe_test's.
+TEST_F(RunQemuShardsTest, ALongBootLineThatFitsIsKept) {
+  env_ = absl::StrCat("TESTBRIDGE_TEST_ONLY=A.",
+                      std::string(kWithinTheCommandLine, 'B'),
+                      " FAKE_QEMU_ARGS=", work_.string(), "/qemu_args ");
+  int status = -1;
+  std::string out = Run("--unit", kUnitPassed, &status);
+  EXPECT_EQ(status, 0) << out;
+}
+
+TEST_F(RunQemuShardsTest, ATestFilterOnAScriptGuestIsRefused) {
+  env_ = "TESTBRIDGE_TEST_ONLY=A.B ";
+  int status = -1;
+  std::string out = Run("boot.sh", "ALL-TESTS-PASSED\n", &status);
+  EXPECT_NE(status, 0) << out;
+  EXPECT_TRUE(absl::StrContains(out, "--test_filter")) << out;
+  EXPECT_TRUE(absl::StrContains(out, "script")) << out;
 }
 
 TEST_F(RunQemuShardsTest, AMissingProbeIsNamedBeforeTheShardIsAsked) {

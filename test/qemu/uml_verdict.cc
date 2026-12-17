@@ -223,7 +223,8 @@ std::string ShellOptionsRefusal(bool has_script, bool has_rootfs,
 
 std::vector<std::string> UmlGuestWords(std::string_view script,
                                        char rootfs_letter,
-                                       std::string_view append) {
+                                       std::string_view append,
+                                       std::string_view filter_word) {
   std::vector<std::string> words;
   if (!script.empty()) words.push_back(absl::StrCat("dcfs_test=", script));
   if (rootfs_letter != '\0') {
@@ -233,6 +234,7 @@ std::vector<std::string> UmlGuestWords(std::string_view script,
   for (std::string_view word : absl::StrSplit(append, ' ', absl::SkipEmpty())) {
     words.emplace_back(word);
   }
+  if (!filter_word.empty()) words.emplace_back(filter_word);
   return words;
 }
 

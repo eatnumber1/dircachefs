@@ -769,6 +769,40 @@ cc_library(
     ],
 )
 
+# F1560: linked into every qemu_cc_test binary (qemu_cc_test.bzl): a
+# `bazel test --test_filter` that the target's own --gtest_filter would
+# override fails the run instead of running other cases.
+cc_library(
+    name = "own_filter",
+    testonly = 1,
+    srcs = ["own_filter.cc"],
+    hdrs = ["own_filter.h"],
+    alwayslink = True,
+    visibility = ["//visibility:public"],
+    deps = [
+        "//dcfs:subprocess",
+        "//dcfs:syscalls",
+        "//tools:environment",
+        "@absl//absl/container:flat_hash_map",
+        "@absl//absl/log:check",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+    ],
+)
+
+qemu_cc_test(
+    name = "own_filter_test",
+    size = "small",
+    srcs = ["own_filter_test.cc"],
+    # qemu_cc_test links :own_filter into every binary.
+    deps = [
+        "//dcfs:subprocess",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # --wrap=getpid is this test's own: its wrapper is the counter that
 # LinkedWrapperCalls finds.
 wrapped_qemu_cc_test(

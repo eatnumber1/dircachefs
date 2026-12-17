@@ -252,8 +252,13 @@ def uml_test_target(
         boots = 1,
         seed = UML_DEFAULT_SEED,
         schedule = "",
-        sanitizers = False):
+        sanitizers = False,
+        env = {}):
     """`<label_name>_uml`: the guest of `label_name` on the UML kernel.
+
+    `env` is the environment of the runner on the host: uml_runner reads
+    TESTBRIDGE_TEST_ONLY from it (F1560), and refuses the DCFS_* knobs it does
+    not honour.
 
     The same initramfs and guest/init run as under QEMU; uml_runner.cc puts
     uml_guest over /init and /bin/reboot and makes the disks as ubd files.
@@ -318,6 +323,7 @@ def uml_test_target(
         exec_properties = GUEST_TEST_EXEC_PROPERTIES,
         size = size,
         timeout = ONE_LIMIT,
+        env = env,
         deps = ["//test/qemu:uml_runner_lib"],
         data = _UML_MKFS_DATA + [
             "//third_party/linux:uml_6_18",

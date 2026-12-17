@@ -313,7 +313,11 @@ def qemu_cc_test(
         name = bin_name,
         testonly = 1,
         srcs = srcs,
-        deps = deps,
+        deps = deps + [
+            label
+            for label in ["//dcfs/testonly:own_filter"]
+            if label not in deps
+        ],
         linkstatic = True,
         features = select({
             "//test/qemu:asan_build": [],

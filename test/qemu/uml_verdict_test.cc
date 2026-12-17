@@ -429,12 +429,21 @@ TEST(UmlXfsOptionsTest, AnXfsDiskNeedsTheOptions) {
 }
 
 TEST(UmlGuestWordsTest, TheWordsAreRunQemusInOrder) {
-  EXPECT_THAT(UmlGuestWords("x.sh", 'c', "a=1  b=2 "),
+  EXPECT_THAT(UmlGuestWords("x.sh", 'c', "a=1  b=2 ", ""),
               ::testing::ElementsAre("dcfs_test=x.sh", "dcfs_rootfs=/dev/vdc",
                                      "a=1", "b=2"));
-  EXPECT_THAT(UmlGuestWords("x.sh", '\0', ""),
+  EXPECT_THAT(UmlGuestWords("x.sh", '\0', "", ""),
               ::testing::ElementsAre("dcfs_test=x.sh"));
-  EXPECT_THAT(UmlGuestWords("", '\0', "   "), IsEmpty());
+  EXPECT_THAT(UmlGuestWords("", '\0', "   ", ""), IsEmpty());
+}
+
+// F1560: the filter of `bazel test --test_filter` comes last, as it does in
+// run-qemu.sh's line.
+TEST(UmlGuestWordsTest, ATestFilterWordIsTheLast) {
+  EXPECT_THAT(UmlGuestWords("", '\0', "a=1", "GTEST_FILTER=A.B"),
+              ::testing::ElementsAre("a=1", "GTEST_FILTER=A.B"));
+  EXPECT_THAT(UmlGuestWords("", '\0', "", "GTEST_FILTER=A.B"),
+              ::testing::ElementsAre("GTEST_FILTER=A.B"));
 }
 
 // A time-travel=ext guest's disks, its rootfs among them, are virtio devices:

@@ -931,9 +931,9 @@ SMP="${DCFS_FORCE_CPUS:-${CPUS_OVERRIDE:-$SMP}}"
 # mode is never served for the other. Unset or 0: the quiet default.
 
 # NOISY_APPEND starts with the words of a Bazel test shard (qemu_cc_test
-# shard_count): the probe touches TEST_SHARD_STATUS_FILE and prints GTEST_*
-# variables, which the kernel hands to init and so to the guest's gtest.
-NOISY_APPEND=$("$PRESSURE_PROBE" --shard)
+# shard_count) and --test_filter (refused for a script guest): the probe prints
+# GTEST_* variables, which the kernel hands to init and so to the guest's gtest.
+NOISY_APPEND=$("$PRESSURE_PROBE" --shard "unit=$UNIT")
 # DCFS_SEED=<n> (bazel test --test_env=DCFS_SEED=n): the seed of a seeded guest
 # test (guest/fault_ace.sh's mixed sample), as dcfs_seed=<n> on the kernel
 # command line; unset, the test uses the seed its target names. The scheduled
@@ -975,11 +975,10 @@ append="console=ttyS0 reboot=t panic=-1 loglevel=3 rdinit=/init dcfs_accel=$ACCE
 if [ "$UNIT" -eq 0 ]; then
 	append="$append dcfs_test=$DCFS_TEST"
 fi
-append="$append$rootfs_append$sysd_append$RAMDISKS_APPEND${EXTRA_APPEND:+ $EXTRA_APPEND}$NOISY_APPEND"
+append=$("$PRESSURE_PROBE" --boot-line "$append$rootfs_append$sysd_append$RAMDISKS_APPEND${EXTRA_APPEND:+ $EXTRA_APPEND}$NOISY_APPEND$cov_append")
 COVERAGE=0
 if [ -n "$COVDISK_IMG" ]; then
 	COVERAGE=1
-	append="$append$cov_append"
 fi
 
 # Record exactly which binaries this run used, for anyone auditing a
