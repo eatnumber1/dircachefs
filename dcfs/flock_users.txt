@@ -2,6 +2,7 @@
 # A new line is a deliberate, reviewed edit: a cache database is locked only
 # through //dcfs:instance_lock (dcfs/instance_lock.h, step 26.46), and the
 # umount helper waits only for the daemon's lock file in /run/dcfs.
+# shrink-only: lines
 
 # the instance lock of a cache database, the one definition (the daemon and fsck.dcfs go through it)
 //dcfs:instance_lock

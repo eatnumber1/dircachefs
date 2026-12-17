@@ -28,6 +28,8 @@
 # anything of dcfs. It is lost coverage, not equal behaviour; the runner
 # counts it apart ("ran on nothing"), not as expected, and the line goes when
 # the follow-up row's patch to pynfs lets the code run.
+# Guarded by the weakens check (tools/weakens_lists.cc), not this one.
+# shrink-only: no
 LOCK18 40 FAILURE FAILURE can only concatenate str (not "bytes") to str | UNCOVERED F1316: pynfs str+bytes TypeError, tests nothing
 LOCK19 40 FAILURE FAILURE can only concatenate str (not "bytes") to str | UNCOVERED F1316: pynfs str+bytes TypeError, tests nothing
 LOCK21 40 FAILURE FAILURE can only concatenate str (not "bytes") to str | UNCOVERED F1316: pynfs str+bytes TypeError, tests nothing

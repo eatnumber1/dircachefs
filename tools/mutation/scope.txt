@@ -8,6 +8,8 @@
 #   calls REGEX     every function whose body calls a function whose name
 #                   matches REGEX (the three-phase functions and fills)
 # The operators (mutate.py) apply inside those functions only.
+# The scope of the mutation tester: configuration, not findings.
+# shrink-only: no
 
 file dcfs/metadata_cache.cc //dcfs:metadata_cache
   all

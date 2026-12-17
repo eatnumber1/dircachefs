@@ -10,6 +10,8 @@
 # (a mount option) or `arg PROGRAM -X` (a helper's command-line argument).
 # "unreviewed, seeded 2026-12-10" marks a row that was on main when the check
 # landed and that russ has not yet ruled on.
+# Each row is russ's approval; growth cites the row with his words.
+# shrink-only: bars:1 approval=russ
 
 # dcfs's own flags, each also a mount option (below).
 flag attr_timeout_sec | unreviewed, seeded 2026-12-10 | dcfs/main.cc: how long the kernel caches attributes

@@ -15,6 +15,8 @@
 #
 # Left out on purpose: CONFIG_DM_DUST (Phase 11 injects errors with dm-error
 # and dm-flakey, which our kernel has).
+# The options the tests need: a requirement list, not findings.
+# shrink-only: no
 
 # --- foundational symbols tinyconfig's allnoconfig-style baseline turns off
 # that a normal defconfig gets "for free" (every one of these is a

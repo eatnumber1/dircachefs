@@ -12,6 +12,8 @@
 # builds in under that need's name; the guest has no modules.
 # (killable_machine: the UML process can be killed at a marker, but
 # uml_runner has no --kill-on yet, so it is not listed.)
+# Guarded by the weakens check (tools/weakens_lists.cc), not this one.
+# shrink-only: no
 kernel_min_6_18 | the kernel is 6.18
 drop_caches_evicts_btrfs_metadata | the kernel is 6.18, which has btrfs 3649833a58b6 (Linux 6.16)
 aio | CONFIG_AIO=y (third_party/linux/uml/baseline.config)

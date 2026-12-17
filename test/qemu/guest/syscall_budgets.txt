@@ -6,6 +6,8 @@
 # A count above its budget fails the test. Raising one is a deliberate edit
 # of this file whose commit says why; lowering one after an improvement is
 # welcome. Format: OP KIND MAX. See test/qemu/README.md, "Syscall traces".
+# Budgets guarded by the weakens check (tools/weakens_lists.cc).
+# shrink-only: no
 
 cold-lookup backing 11
 cold-lookup procfd 2

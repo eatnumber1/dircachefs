@@ -5,6 +5,8 @@
 # one is a deliberate edit of this file whose commit says why; lowering one
 # after an improvement is welcome. Format: OP OPCODE MAX. The budgets started
 # at the observed counts (stable over three runs).
+# Budgets guarded by the weakens check (tools/weakens_lists.cc).
+# shrink-only: no
 
 # ls -l of a directory of 100 files: the directory's lookup and open, and
 # six READDIRPLUS replies (the entries come with their attributes: no

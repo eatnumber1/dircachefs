@@ -2,6 +2,8 @@
 # harness modules and the known_bugs/limitations variants are not listed: a
 # mutant there changes a test, not the model. `mutate.py generate --lang tla
 # --module PATH` takes one.
+# The modules the mutation tester mutates: configuration.
+# shrink-only: no
 
 module formal/dcfs_base.tla
 module formal/dcfs_ns_reads.tla

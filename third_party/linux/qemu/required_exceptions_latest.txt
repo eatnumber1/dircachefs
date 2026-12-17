@@ -1,4 +1,6 @@
 # The options of ../required_options.txt that only a QEMU guest kernel before
 # 7.0 has, with the reasons, in the form of required_exceptions.txt: the
 # latest kernel's exceptions besides that file's.
+# Kernel options a version lacks, with reasons: not tolerated findings.
+# shrink-only: no
 CONFIG_CRYPTO_CRC32C | Linux 7.0 and later: fe11ac191ce0 "btrfs: switch to library APIs for checksums" (v7.0-rc1) took `select CRYPTO_CRC32C` out of fs/btrfs/Kconfig:BTRFS_FS, which checksums through lib/crc (CRC32), so nothing selects it; the btrfs kernel facts pass on 7.3.9 without it (2026-12-16)

@@ -8,6 +8,8 @@
 # there's a ratchet that prevents more transactions being added").
 # Lowering a count, or adding a case, needs none.
 # FORMAT: case transactions commits
+# Guarded by the weakens check (tools/weakens_lists.cc), not this one.
+# shrink-only: no
 init 0 0
 destroy 0 0
 destroy-reconciles-written 2 2

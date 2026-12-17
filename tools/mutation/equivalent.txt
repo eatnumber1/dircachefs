@@ -9,6 +9,8 @@
 # one function (counted in source order; omitted: all of them). Every entry needs a `reason` (mutate_test.py
 # rejects one without). An entry that no longer matches any mutant is
 # harmless; delete it when its code goes.
+# Each row admits a mutant no test kills; growth needs a Grows: reason.
+# shrink-only: lines
 {"file": "dcfs/dir_cache_fs.cc", "function": "CreateChild", "op": "delete-call End", "before": "mutation.End()", "after": "(void)0", "nth": 1, "reason": "The interrupted path returns at once after a refused Checkpoint, before the backing syscall: the Mutation's destructor ends the mutation at the return and nothing runs between the two. (An End() before phase-3 refreshes is not equivalent: see the ...EndsItsMutationBeforeItsRefreshes tests.)"}
 {"file": "dcfs/dir_cache_fs.cc", "function": "Setattr", "op": "delete-call End", "before": "mutation.End()", "after": "(void)0", "nth": 1, "reason": "The interrupted path returns at once after a refused Checkpoint, before the backing syscall: the Mutation's destructor ends the mutation at the return and nothing runs between the two. (An End() before phase-3 refreshes is not equivalent: see the ...EndsItsMutationBeforeItsRefreshes tests.)"}
 {"file": "dcfs/dir_cache_fs.cc", "function": "RemoveChild", "op": "delete-call End", "before": "mutation.End()", "after": "(void)0", "nth": 1, "reason": "The interrupted path returns at once after a refused Checkpoint, before the backing syscall: the Mutation's destructor ends the mutation at the return and nothing runs between the two. (An End() before phase-3 refreshes is not equivalent: see the ...EndsItsMutationBeforeItsRefreshes tests.)"}

@@ -1,4 +1,6 @@
 # The options of ../required_options.txt that only a QEMU guest kernel of 6.18
 # or later has, with the reasons, in the form of required_exceptions.txt: the
 # 6.12 kernel's exceptions besides that file's.
+# Kernel options a version lacks, with reasons: not tolerated findings.
+# shrink-only: no
 CONFIG_FUSE_IO_URING | Linux 6.14 or later (the need fuse_io_uring is in provides_6_18.txt)

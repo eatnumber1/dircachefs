@@ -148,6 +148,8 @@
 # detail), the filesystem modules of the baseline, and sleeps that wait for
 # time to pass (tools/repo_shape_sleeps.txt: a verdict that holds however
 # long the wait takes is not real_time).
+# Guarded by the weakens check (tools/weakens_lists.cc), not this one.
+# shrink-only: no
 //dcfs/testonly:files_test | module_btrfs | the modules bundle has btrfs
 //dcfs/testonly:syscalls_extra_test | aio | calls io_setup(2) and io_destroy(2): dcfs/testonly/syscalls_extra_test.cc IoSetupAndDestroy
 //dcfs/testonly:syscalls_extra_test | kprobes | calls bpf(2): dcfs/testonly/syscalls_extra_test.cc reads a BPF_SYSCALL answer

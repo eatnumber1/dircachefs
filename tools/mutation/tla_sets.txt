@@ -2,6 +2,8 @@
 # README.md, "TLA+ mode"): the `constant` operator replaces a member by its
 # neighbours in its line. One set per line: `name: member member ...`; a
 # member is one token of the source (a string with its quotes, a name).
+# Sets of constants for the mutation tester: configuration.
+# shrink-only: no
 
 regime: "seq" "metaprefix" "ext4"
 dentry-row: Unknown Absent NoRow

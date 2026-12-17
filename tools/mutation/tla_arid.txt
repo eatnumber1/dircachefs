@@ -4,5 +4,7 @@
 # a definition a cfg next to the module names in a `VIEW` line; source
 # between `\* mutation: arid begin REASON` and `\* mutation: arid end`, or a
 # line ending in `\* mutation: arid REASON`.
+# Each rule exempts a definition from mutation; growth needs a Grows: reason.
+# shrink-only: bars:1
 
 def-regex ^(View|CrashImage|CrashImageD|FSnapView|IdleView|View[A-Z]\w*)$ | A mutated VIEW hides or splits states in TLC's state space; that is a different question from an under-specified property (formal/view_bisect/ compares views).

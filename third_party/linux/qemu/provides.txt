@@ -10,6 +10,8 @@
 #     virtio_devices, virtio_disk_names): the machine QEMU runs, not the
 #     kernel, provides each; the kernel only has to be built for it
 #     (runner.config).
+# The needs a kernel provides, checked against its config.
+# shrink-only: no
 aio | CONFIG_AIO=y
 cachestat | CONFIG_CACHESTAT_SYSCALL=y
 compaction | CONFIG_COMPACTION=y

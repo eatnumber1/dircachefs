@@ -2,6 +2,8 @@
 # of provides.txt. Every QEMU guest kernel but the one of the tests that need a
 # guest with no NFS client (//test/env:kernel_no_nfs) provides them besides
 # provides.txt.
+# The needs a kernel provides, checked against its config.
+# shrink-only: no
 module_lockd | CONFIG_LOCKD=y
 module_nfsd | CONFIG_NFSD=y
 module_nfsv3 | CONFIG_NFS_V3=y

@@ -15,6 +15,8 @@
 #   third_party/, is listed here, so that a copy cannot hide among the
 #   unlisted files. A `.cc` or `.h` file under tools/ or test/qemu/ needs no
 #   row: unlisted, it is ours and gets every check.
+# An inventory of carried code, checked against hashes.
+# shrink-only: no
 tools/fhtest.c | unmodified | guest/fhtest.c of fuse-generation-qemu (russ's repository, not published) | commit 3cea1b1041b5184ab6288f08019512c9c98d045a | 368e56676933e3b6deb585eddddd20b43ec670781704948e91d548f11ffe4825
 third_party/e2fsprogs/mke2fs.conf | modified | misc/mke2fs.conf.in of https://github.com/tytso/e2fsprogs | tag v1.47.4 (ece89fac4603e400155b7bbf6326284f8511bca9) | c998d64f9b58c2235186f8ee75ba602d1fdb2991d94695fd687ab0e8096b6727
 third_party/tlaplus/overrides/tlc2/overrides/TLCOverrides.java | modified | modules/tlc2/overrides/TLCOverrides.java of https://github.com/tlaplus/CommunityModules | tag 202610040242 (78b98ae9939d2fe7a6615e9a4b21dd6c23ef8ff3) | ad99573c77b60084da24066006fe35c7c8ed670604987d02695326dec7505bee

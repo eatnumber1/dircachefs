@@ -29,6 +29,8 @@
 # in 128 MiB sections (three sections cover 288 to 384 MiB, four 385 to 512).
 # The 3-CPU boot at 384 MiB reads the same as the 2-CPU one at 320: the guest
 # of that boot sees `nproc` 2.
+# Measurements of boots, not a list of tolerated findings.
+# shrink-only: no
 256 1 Memory: 200856K/261752K available (11817K kernel code, 2287K rwdata, 7344K rodata, 1320K init, 348K bss, 58408K reserved, 0K cma-reserved)
 256 2 Memory: 200432K/261752K available (11817K kernel code, 2287K rwdata, 7344K rodata, 1320K init, 348K bss, 58596K reserved, 0K cma-reserved)
 288 1 Memory: 231576K/294520K available (11817K kernel code, 2287K rwdata, 7344K rodata, 1320K init, 348K bss, 60456K reserved, 0K cma-reserved)

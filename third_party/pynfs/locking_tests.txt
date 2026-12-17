@@ -6,6 +6,8 @@
 # README.md names the suite per row. LOCK*, LKT*, LKU*, RLOWN* and OPEN16
 # are nfs4.0/servertests; RECC* are nfs4.1/server41tests; REBT1 is both and
 # REBT3, REBT10 and REBT11 are nfs4.0.
+# The tests the differential runs: a selection, not findings.
+# shrink-only: no
 LOCK1
 # testFile: a lock on an open file is taken and LOCKT sees it denied.
 LOCKHELD

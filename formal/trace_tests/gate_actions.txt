@@ -3,6 +3,8 @@
 # action has no event of its own. tools/gate_trace_validate.cc checks that
 # every action of gate.tla and every T_ action of GateTrace.tla is here and
 # that some test's trace takes every T_ action named.
+# A map checked in both directions against the model's actions.
+# shrink-only: no
 Refuse         T_Refused  (a gate started under a held claim refuses before it installs handlers or begins)
 Install        T_Install
 Begin          T_Begin

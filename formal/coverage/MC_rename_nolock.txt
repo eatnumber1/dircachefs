@@ -40,6 +40,8 @@
 #  - RenameWait, UnlinkWait: a phase 1 is refused only without the
 #    kernel's lock, and then only against an overlapping change of D's
 #    entries (MC_nolock*, MC_rename2_twice_nolock take them).
+# A coverage record compared by a test; not a list of findings.
+# shrink-only: no
 Arrive 151506
 AtimeExpiry 0
 AttrChangeDirStat 0

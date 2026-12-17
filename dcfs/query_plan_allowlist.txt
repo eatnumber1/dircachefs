@@ -7,6 +7,8 @@
 #
 # Comments start with #. Blank lines are ignored.
 # Lines must not exceed 80 columns.
+# Each row admits a full-table scan; growth needs a Grows: reason.
+# shrink-only: lines
 
 SELECT parent, name FROM dentries WHERE state = 'unknown' LIMIT ?
 | Scans partial index dentries_unknown, which is typically empty.

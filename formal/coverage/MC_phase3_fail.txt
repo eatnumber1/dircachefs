@@ -17,6 +17,8 @@
 #  - KernelWriteback, Prune: no written data of F; "prune" is not in the
 #    requests.
 #  - Interrupt, InterruptArrives: Interrupts = FALSE.
+# A coverage record compared by a test; not a list of findings.
+# shrink-only: no
 Arrive 59216
 AtimeExpiry 0
 AttrChangeDirStat 11516

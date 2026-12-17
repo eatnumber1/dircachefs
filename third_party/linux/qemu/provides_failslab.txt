@@ -4,4 +4,6 @@
 # fault-injection options (and the debugfs they need) change no other guest's
 # kernel, and with it the memory the guests are measured against
 # (test/qemu/guest_margin_boots.txt).
+# The needs a kernel provides, checked against its config.
+# shrink-only: no
 fail_alloc | CONFIG_DEBUG_FS=y, CONFIG_DEBUG_KERNEL=y, CONFIG_FAILSLAB=y, CONFIG_FAULT_INJECTION=y, CONFIG_FAULT_INJECTION_DEBUG_FS=y (failslab's controls in debugfs)

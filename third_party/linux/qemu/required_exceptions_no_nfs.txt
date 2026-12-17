@@ -3,6 +3,8 @@
 # reasons, in the form of required_exceptions.txt: the exceptions of the other
 # 6.18 kernel besides that file's. The kernel provides none of the needs of
 # provides_nfs.txt.
+# Kernel options a version lacks, with reasons: not tolerated findings.
+# shrink-only: no
 CONFIG_LOCKD | selected by NFS_FS and NFSD, which this kernel has not (fs/Kconfig:LOCKD)
 CONFIG_NFSD | the NFS server is not built (the need nfs_server)
 CONFIG_NFSD_LEGACY_CLIENT_TRACKING | depends on NFSD_V4 (fs/nfsd/Kconfig:NFSD_LEGACY_CLIENT_TRACKING)

@@ -7,6 +7,8 @@
 # clock_gettime/gettimeofday/time and absl::Now (matched by the scanner)
 # are flagged everywhere; tests call syscalls::clock_gettime.
 # Add a name here when a new wrapper is added to dcfs/syscalls.h.
+# The names the scan looks for: a vocabulary, not tolerated findings.
+# shrink-only: no
 mkdir
 mkdirat
 open
