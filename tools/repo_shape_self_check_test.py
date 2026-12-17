@@ -2921,6 +2921,89 @@ class RealModelRegistryTest(unittest.TestCase):
         self.assertNotIn("lane_rootfs", text)
 
 
+class TreeWideGlobsNamedTest(unittest.TestCase):
+    """tree_wide_globs_named: a recursive glob in a filegroup or a test is
+    named like a tree-wide input of //tools:tree_checks, or is listed."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory()
+        self.root = self.dir.name
+
+    def tearDown(self):
+        self.dir.cleanup()
+
+    def problems(self, files):
+        for path, text in files.items():
+            write(self.root, path, text)
+        return repo_shape.tree_wide_globs_named(self.root,
+                                                tracked=sorted(files))
+
+    def test_a_recursive_glob_in_a_filegroup_with_another_name_is_reported(
+            self):
+        problems = self.problems({"dcfs/BUILD.bazel": (
+            'filegroup(name = "sources", srcs = glob(["**/*.cc"]))\n')})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("//dcfs:sources", problems[0])
+        self.assertIn("dcfs/BUILD.bazel", problems[0])
+
+    def test_the_names_of_the_criterion_are_clean(self):
+        for name in ("all_cxx_sources", "cxx_sources", "all_build_files",
+                     "tree_guest", "rule_files", "docs_for_totw"):
+            with self.subTest(name=name):
+                self.assertEqual([], self.problems({"dcfs/BUILD.bazel": (
+                    'filegroup(name = "%s", srcs = glob(["**/*.cc"]))\n' %
+                    name)}))
+
+    def test_a_glob_without_recursion_is_clean(self):
+        self.assertEqual([], self.problems({"dcfs/BUILD.bazel": (
+            'filegroup(name = "sources", srcs = glob(["*.cc", "d/*.h"]))\n'
+        )}))
+
+    def test_a_test_with_a_recursive_glob_in_its_data_is_reported(self):
+        problems = self.problems({"dcfs/BUILD.bazel": (
+            'py_test(name = "t", data = glob(["x/**"]))\n')})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("//dcfs:t", problems[0])
+
+    def test_a_library_with_a_recursive_glob_is_one_units_code(self):
+        self.assertEqual([], self.problems({"dcfs/BUILD.bazel": (
+            'cc_library(name = "l", srcs = glob(["**/*.cc"]))\n')}))
+
+    def test_a_glob_in_a_bzl_filegroup_is_read(self):
+        macro = ("def f():\n    native.filegroup(name = \"%s\", "
+                 "srcs = native.glob([\"**/*.cc\"]))\n")
+        self.assertEqual(1, len(self.problems(
+            {"tools/m.bzl": macro % "sources"})))
+        self.assertEqual([], self.problems(
+            {"tools/m.bzl": macro % "tree_cpp"}))
+
+    def test_a_listed_exception_is_clean(self):
+        label = sorted(repo_shape.RECURSIVE_GLOB_EXCEPTIONS)[0]
+        package, name = label[2:].split(":")
+        self.assertEqual([], self.problems({package + "/BUILD.bazel": (
+            'filegroup(name = "%s", srcs = glob(["**/*.cc"]))\n' % name)}))
+
+    def test_a_listed_exception_without_the_glob_is_stale(self):
+        label = sorted(repo_shape.RECURSIVE_GLOB_EXCEPTIONS)[0]
+        package, name = label[2:].split(":")
+        problems = self.problems({package + "/BUILD.bazel": (
+            'filegroup(name = "%s", srcs = ["a.cc"])\n' % name)})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn(label, problems[0])
+
+    def test_the_query_of_tree_check_candidates_must_hold_the_names(self):
+        problems = self.problems({"tools/BUILD.bazel": (
+            'genquery(name = "tree_check_candidates")\n')})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("tree_check_candidates", problems[0])
+
+    def test_the_query_holding_the_names_is_clean(self):
+        self.assertEqual([], self.problems({"tools/BUILD.bazel": (
+            'genquery(name = "tree_check_candidates", expression = "'
+            + repo_shape.TREE_INPUT_NAMES + '")\n')}))
+
+
+
 class TestTierTest(unittest.TestCase):
     """explicit_test_tier: every test target declares a size and a timeout
     (docs/rules/style/test-tiers.md)."""
@@ -4948,6 +5031,9 @@ MUTATIONS = {
     "scan_covers_cxx": lambda root: (
         write(root, "dcfs/BUILD.bazel", "cc_library(name = 'x')\n"),
         write(root, "dcfs/q.cc")),
+    "tree_wide_globs_named": lambda root: write(
+        root, "dcfs/BUILD.bazel",
+        'filegroup(name = "sources", srcs = glob(["**/*.cc"]))\n'),
 }
 
 HASH = hashlib.sha256(b"int main(void) { return 0; }\n").hexdigest()

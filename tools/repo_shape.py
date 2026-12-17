@@ -94,6 +94,14 @@ Each function takes the root of a source tree and returns a list of problems
   tools/repo_shape_test_tiers.txt, a list that only shrinks. A BUILD call
   of a macro that takes no size is not read (the test inside the macro
   is). Whether the tier fits the measured duration is not checked;
+- tree_wide_globs_named: a filegroup or a test whose srcs or data hold a
+  recursive glob (`**`) is named like the tree-wide inputs of
+  //tools:tree_check_candidates (all_*_files, all_*_sources, *cxx_sources,
+  tree_*, rule_files, docs_for_totw) or is in RECURSIVE_GLOB_EXCEPTIONS with
+  its reason, so a test that reads the tree through another name cannot
+  escape //tools:tree_checks (a genquery cannot see glob patterns); a
+  stale exception, and a tools/BUILD.bazel whose tree_check_candidates lacks the names, are
+  problems;
 - style_findings_last: a BUILD file that declares a cc_library, cc_binary or
   cc_test, or a macro of a .bzl file that calls one (directly or through other
   macros, a load() alias or native.cc_test included), ends with
@@ -2132,6 +2140,139 @@ def explicit_test_tier(root, tracked=None):
         "set size and timeout on the test, the tier picked from its "
         "measured duration",
         lambda path: "docs/rules/style/test-tiers.md", root)
+
+
+# The names //tools:tree_check_candidates finds a tree-wide filegroup by
+# (tools/BUILD.bazel, "tree_checks"): the text of its regular expression.
+TREE_INPUT_NAMES = (
+    "all_[a-z_]*_(files|sources)|[a-z_]*cxx_sources|tree_[a-z]+|"
+    "rule_files|docs_for_totw")
+TREE_INPUT_NAME_RE = re.compile("(%s)$" % TREE_INPUT_NAMES)
+
+# A recursive glob in a filegroup or a test under another name is one unit's
+# own data, not the tree handed to a check, and so no input of
+# //tools:tree_checks. Label (the BUILD file's package, or the .bzl file's
+# path) to why. Not a shrink-only list: a stale entry is a problem, and a new
+# one is a reviewed decision.
+RECURSIVE_GLOB_EXCEPTIONS = {
+    "//formal:model_files":
+        "the TLA+ modules and configs of the formal model; their readers "
+        "(//formal:dcfs_modules_test, //formal/spec_check:spec_check_test) "
+        "are in the suite through the genqueries they read",
+    "//formal/spec_check:testdata":
+        "the fixtures of the spec checker's own tests",
+    "//tools/style_matchers:fixture_sources":
+        "the known-bad C++ fixtures of the style matchers' own tests",
+    "//third_party/llvm:source_overlay_test":
+        "the stub tree the overlay test patches, its own fixture",
+}
+
+
+def glob_call_name(func):
+    """`glob` for `glob(...)` and `native.glob(...)`, else None."""
+    if isinstance(func, ast.Name) and func.id == "glob":
+        return "glob"
+    if isinstance(func, ast.Attribute) and func.attr == "glob":
+        return "glob"
+    return None
+
+
+def recursive_glob_targets(tree):
+    """The (kind, name) of each call of a filegroup or a `*_test` rule or
+    macro, with a constant `name`, whose `srcs` or `data` hold a glob with a
+    pattern that has `**`. A library's or a binary's own glob is its own
+    code and not read."""
+    found = []
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        func = node.func
+        kind = (func.id if isinstance(func, ast.Name) else
+                func.attr if isinstance(func, ast.Attribute) else "")
+        if kind != "filegroup" and not kind.endswith("_test"):
+            continue
+        keywords = {keyword.arg: keyword.value for keyword in node.keywords}
+        name = keywords.get("name")
+        if not (isinstance(name, ast.Constant) and
+                isinstance(name.value, str)):
+            continue
+        for attribute in ("srcs", "data"):
+            value = keywords.get(attribute)
+            if value is None:
+                continue
+            for call in ast.walk(value):
+                if isinstance(call, ast.Call) and glob_call_name(call.func):
+                    patterns = [
+                        arg.value for arg in ast.walk(call)
+                        if isinstance(arg, ast.Constant) and
+                        isinstance(arg.value, str)]
+                    if any("**" in pattern for pattern in patterns):
+                        found.append((kind, name.value))
+    return sorted(set(found))
+
+
+def tree_wide_globs_named(root, tracked=None):
+    """The filegroups and tests that hold a recursive glob (`**`) are named
+    like the tree-wide inputs //tools:tree_check_candidates finds (all_*_files,
+    all_*_sources, *cxx_sources, tree_*, rule_files, docs_for_totw), or are
+    in RECURSIVE_GLOB_EXCEPTIONS with a reason. Without this a test that reads
+    the tree through a filegroup of another name would escape
+    //tools:tree_checks. Bazel stops a glob at a package boundary, so "beyond
+    its own package" is only the recursion into subdirectories. A genquery
+    cannot see a glob's patterns, so the text of the BUILD and .bzl files is
+    read. A listed exception whose file no longer holds the glob, and a
+    tools/BUILD.bazel whose query lacks TREE_INPUT_NAMES, are problems."""
+    problems, seen = [], set()
+    for path in tracked_files(root, tracked):
+        in_build = os.path.basename(path) in ("BUILD", "BUILD.bazel")
+        if not (in_build or path.endswith(".bzl")):
+            continue
+        try:
+            tree = ast.parse(read_bytes_text(root, path))
+        except (SyntaxError, ValueError, OSError):
+            continue  # explicit_test_tier reports a file that does not parse
+        owner = "//%s" % os.path.dirname(path) if in_build else path
+        for kind, name in recursive_glob_targets(tree):
+            label = "%s:%s" % (owner, name)
+            seen.add(label)
+            if label in RECURSIVE_GLOB_EXCEPTIONS:
+                continue
+            if kind == "filegroup" and TREE_INPUT_NAME_RE.match(name):
+                continue
+            problems.append(problem(
+                path,
+                "%s (%s) has a recursive glob and a name that "
+                "//tools:tree_check_candidates does not find, so a test "
+                "that reads it escapes //tools:tree_checks" % (label, kind),
+                "name the filegroup like a tree-wide input (%s), or, if it "
+                "is one unit's own data, list it in "
+                "RECURSIVE_GLOB_EXCEPTIONS of tools/repo_shape.py with the "
+                "reason" % TREE_INPUT_NAMES,
+                "docs/rules/process/quiet-output.md"))
+    for label in sorted(RECURSIVE_GLOB_EXCEPTIONS):
+        package, name = label[2:].rsplit(":", 1)
+        build = os.path.join(root, package, "BUILD.bazel")
+        if label not in seen and os.path.exists(build) and (
+                "name = \"%s\"" % name) in read(root, package,
+                                                 "BUILD.bazel"):
+            problems.append(problem(
+                package + "/BUILD.bazel",
+                "RECURSIVE_GLOB_EXCEPTIONS lists %s, which no longer has a "
+                "recursive glob" % label,
+                "remove the entry from tools/repo_shape.py",
+                "docs/rules/process/quiet-output.md"))
+    tools_build = os.path.join(root, "tools", "BUILD.bazel")
+    # The query's string literal is split over lines: join them.
+    joined = re.sub(r'"\s*\+?\s*\n\s*"', "", read(
+        root, "tools", "BUILD.bazel")) if os.path.exists(tools_build) else ""
+    if "tree_check_candidates" in joined and TREE_INPUT_NAMES not in joined:
+        problems.append(problem(
+            "tools/BUILD.bazel",
+            "the query of tree_check_candidates does not hold the names "
+            "this check enforces (TREE_INPUT_NAMES of tools/repo_shape.py)",
+            "make the two the same text",
+            "docs/rules/process/quiet-output.md"))
+    return sorted(problems)
 
 
 STYLE_UNCOVERED_LIST = ("tools", "repo_shape_style_uncovered.txt")
@@ -5567,7 +5708,7 @@ CHECKS = (
     markdown_form, scan_covers_cxx, approved_binaries, carried_copies,
     step_numbers_in_comments, long_comment_blocks, first_person_in_docs,
     ascii_only, kernel_citation_form, explicit_test_tier, style_findings_last,
-    repo_line_citations,
+    tree_wide_globs_named, repo_line_citations,
     xfstests_slow_shards, gate_trace_timeout, ltp_overlay,
     formal_model_registry, bazel_through_the_gate, one_copy_of_each_library,
     python_frozen, agents_md_links, no_alpine_labels, waiting_loops,
