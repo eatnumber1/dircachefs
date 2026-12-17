@@ -40,6 +40,11 @@ shared on 2026-10-18.
   `//tools:style_checks_test`). The repo-wide style test runs once before
   reporting, not after each edit: uncached it cost 8 to 10 minutes, and the
   17.2e final round ran it about 12 times in its edit loop.
+- Before the gate, run `bazel test //tools:tree_checks`: it runs every test
+  that judges the whole tree (style, format, repo shape, raw syscalls, the
+  users lists, the test graph), including those a brief does not name, and a
+  test of that kind that is missing from it fails
+  `//tools:tree_checks_tree_test`.
 - Read a test log by capturing it to `.review/NAME.log` and using `grep` or
   `tail` on that copy, or search it under `bazel-testlogs` with the Grep
   tool; read a CI log with `grep` or `tail` on the failing target. Never

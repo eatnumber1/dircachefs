@@ -3556,6 +3556,127 @@ py_test(
     deps = [":totw_citations_lib"],
 )
 
+# `bazel test //tools:tree_checks` runs every check that judges the whole tree.
+# Criterion (:tree_check_candidates): a test in the closure of TEST_ROOTS that
+# depends on a genquery, a linked_objects target (every object of a binary),
+# or a tree-wide filegroup, named all_*_files, all_*_sources, *cxx_sources,
+# tree_*, rule_files or docs_for_totw. Data assembled any other way is not
+# found: give it one of those names. `manual` tests are in no TEST_ROOTS.
+
+# TREE_CHECKS is that set, kept complete by :tree_checks_tree_test: a test
+# that meets the criterion and is not listed fails it, as does an entry that
+# does not meet it or is gone (tools/tree_checks.h).
+TREE_CHECKS = [
+    "//formal:dcfs_modules_test",
+    "//formal/spec_check:spec_check_test",
+    "//tools/agents:bash_guard_test",
+    "//tools/agents:premerge_set_test",
+    "//tools:approved_macros_test",
+    "//tools:backing_syscalls_users_test",
+    "//tools:banned_symbols_self_check_test",
+    "//tools:banned_symbols_test",
+    "//tools:cache_trust_test",
+    "//tools:fd_raw_users_test",
+    "//tools:flock_users_test",
+    "//tools:format_test",
+    "//tools:google_stubs_current_test",
+    "//tools:gpl_link_test",
+    "//tools:guest_script_closure_test",
+    "//tools:host_sh_structure_test",
+    "//tools:no_remote_exec_accel_test",
+    "//tools:no_remote_exec_budgets_test",
+    "//tools:raw_syscalls_test",
+    "//tools:repo_shape_self_check_test",
+    "//tools:repo_shape_test",
+    "//tools/sbom:sbom_test",
+    "//tools:shipped_deps_self_check_test",
+    "//tools:shipped_deps_test",
+    "//tools:style_checks_test",
+    "//tools:test_needs_test",
+    "//tools:test_scope_test",
+    "//tools:toolchain_libs_declared_test",
+    "//tools:totw_citations_test",
+    "//tools:tree_checks_tree_test",
+    "//tools:tree_files_test",
+    "//tools:wrap_binds_tree_test",
+]
+
+test_suite(
+    name = "tree_checks",
+    tests = TREE_CHECKS,
+)
+
+genquery(
+    name = "tree_check_candidates",
+    expression = (
+        "let all = deps(set(%s)) in " +
+        "let inputs = kind('genquery rule', $all) + " +
+        "kind('linked_objects rule', $all) + " +
+        "kind('filegroup rule', filter(" +
+        "':(all_[a-z_]*_(files|sources)|[a-z_]*cxx_sources|tree_[a-z]+|" +
+        "rule_files|docs_for_totw)$', $all)) in " +
+        "kind('.*_test rule', rdeps($all, $inputs))"
+    ) % " ".join(TEST_ROOTS),
+    opts = [
+        "--noimplicit_deps",
+        "--output=label",
+    ],
+    scope = TEST_ROOTS,
+)
+
+# The labels of TREE_CHECKS, one per line, for :tree_checks_tree_test.
+genrule(
+    name = "tree_checks_list",
+    testonly = True,
+    outs = ["tree_checks_list.txt"],
+    cmd = "printf '%s\\n' " + " ".join(TREE_CHECKS) + " > $@",
+)
+
+cc_library(
+    name = "tree_checks_lib",
+    srcs = ["tree_checks.cc"],
+    hdrs = ["tree_checks.h"],
+    deps = [
+        "@absl//absl/container:flat_hash_set",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "tree_checks_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tree_checks_test.cc"],
+    deps = [
+        ":tree_checks_lib",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "tree_checks_tree_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["tree_checks_tree_test.cc"],
+    data = [
+        ":tree_check_candidates",
+        ":tree_checks_list",
+    ],
+    env = {
+        "MATCHING": "$(rootpath :tree_check_candidates)",
+        "SUITE": "$(rootpath :tree_checks_list)",
+    },
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":test_environment",
+        ":tree_checks_lib",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # Every test of the package: a root of //tools:test_graph (tools/test_roots.bzl).
 test_suite(name = "every_test")
 
