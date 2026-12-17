@@ -330,7 +330,7 @@ large `dir_cache_fs_test.cc` split by `--gtest_filter` into the trace, fault
 sweep, interrupt sweep and slope targets (`dcfs/BUILD.bazel:1498-1597`). They
 run in guests as `qemu_cc_test` (44 call sites in `dcfs/BUILD.bazel`, one a
 loop over eight fault builds: 51 targets). The same filters also split off
-`PoisonedBackingTest`.
+`FailedRestoreTest`.
 
 **Fakes, not mocks.** `AGENTS.md` bans mocks. Dependencies are injected and
 replaced by small fakes in `*_test.cc` or in `testonly/` directories whose

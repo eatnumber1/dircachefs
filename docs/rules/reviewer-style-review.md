@@ -398,8 +398,6 @@ the guide. A rule a check enforces is in
 
 - [Tests may crash on what is not under
   test](/docs/rules/style/tests-may-crash.md)
-- [Poisoned state refuses at its
-  door](/docs/rules/style/poisoned-state-refuses-at-door.md)
 
 ## 1.6a Shape of a function that does several things
 

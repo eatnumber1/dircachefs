@@ -694,10 +694,10 @@ TEST(FdsNeverPathsTest, TheDaemonStoppedBySignalLeavesADeadMount) {
 // strace makes every setgroups(2) fail with ENOMEM, and a request from a
 // caller other than root switches to that caller's groups and back.
 TEST(FdsNeverPathsTest, AFailedCredentialRestoreEndsTheDaemonAndSaysSo) {
-  std::string log = absl::StrCat(TestTmp(), "/strace_poisoned.log");
+  std::string log = absl::StrCat(TestTmp(), "/strace_failed_restore.log");
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<DcfsMount> mount,
-      StartTraced("poisoned", log,
+      StartTraced("failed_restore", log,
                   {.trace = {"-e", "trace=setgroups", "-e",
                              "inject=setgroups:error=ENOMEM"}}));
   // Root's requests make no switch.

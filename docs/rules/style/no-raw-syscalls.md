@@ -14,7 +14,7 @@ index_text: No raw syscalls anywhere (russ, 2026-10-07: a firm rule); one thin w
 ---
 
 **No raw syscalls anywhere** (russ, 2026-10-07: a firm rule). Syscalls go
-through `dcfs/syscalls.h` (and, for the backing filesystem, its door-guarded
+through `dcfs/syscalls.h` (and, for the backing filesystem, its `Backing*`
 twins in `dcfs/backing_syscalls.h`), where the failure is handled and
 converted into a `Status`: no call of a libc syscall wrapper
 outside `dcfs/syscalls.cc`, `dcfs/syscalls_process.cc` and

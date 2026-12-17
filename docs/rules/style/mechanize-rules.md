@@ -15,7 +15,7 @@ index_text: Mechanize every rule you can, and move logic to compile time (russ, 
 
 **Mechanize every rule you can** (russ, 2026-10-09, asked whether the three
 syscall-wrapper libraries `syscalls.h`, `syscalls_backing.h` (with a golden
-dependents test; since step 25.57 the door-guarded `backing_syscalls.h`)
+dependents test; since step 25.57 `backing_syscalls.h`)
 and `syscalls_process.h` were worth the extra headers
 (a fourth, `syscalls_flock.h`, since step 26.46):
 "Keep it. Mechanical invariant enforcement is more valuable."; russ,

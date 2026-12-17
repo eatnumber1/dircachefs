@@ -508,7 +508,7 @@ Rules that keep the layering honest:
   syscalls (resource limits, credentials, `/proc` reads, the cache
   database file, mount tables) may call the `syscalls::` wrappers from any
   file. The point is that the io_uring rewrite replaces one module.
-  Two checks enforce the split: the door-guarded backing functions are
+  Two checks enforce the split: the backing functions are
   `//dcfs:backing_syscalls` (`Backing*`, CamelCase), and the targets that
   depend on it are a golden (`dcfs/backing_syscalls_users.txt`, checked by
   `//tools:backing_syscalls_users_test`); the thin layer `//dcfs:syscalls`
@@ -2544,10 +2544,7 @@ the daemon exits non-zero instead of reporting a clean unmount. dcfs's own
 refusal of an `INIT` (`DirCacheFS::Init` failing, e.g. without
 `default_permissions`) is a wanted capability bit libfuse did not offer,
 which libfuse refuses that way; one always exists, since libfuse 3.18.2
-offers only the `FUSE_CAP_*` bits it defines, all below bit 32. The loop
-also checks the backing door before each message: once a request has
-poisoned it ([Caller credentials](#caller-credentials)), the loop serves
-nothing more and returns the door's refusal, and the daemon exits non-zero.
+offers only the `FUSE_CAP_*` bits it defines, all below bit 32.
 
 **The tri-state rule holds through it** (`formal/dcfs.tla`'s `Interrupt`,
 with `GuardsBalanced`; `formal/README.md`): an interrupted fill commits
@@ -3318,20 +3315,21 @@ and nfsd take:
   `setfsgid` report no errors, and a switch that did not take fails with
   `EPERM`;
 - afterwards, back to root, each of the three even if another failed. A
-  restore that fails (`setgroups` can fail with `ENOMEM`) poisons the
-  backing filesystem's door (`dcfs/backing_door.h`, style 1.6b): every
-  function of `backing_syscalls.h` passes it before its syscall and refuses
-  with `EIO` from then on, so nothing reaches the backing filesystem as the
-  wrong user whatever a caller does with a `Status`; `SessionLoop` serves no
-  further request and returns the refusal, and the daemon shuts down in
-  order (a final sync that fails at the door, so the dirty set is kept
-  for the next start's recovery) and exits non-zero. Its mount stays, dead,
-  until the administrator unmounts it, as after any shutdown: dcfs never
-  unmounts itself (russ, 2026-12-11: "Yes, on a signal just leave a dead
-  mount."), and says so at WARNING (`dcfs/umount_helper.h`,
-  `SayMountLeft`). What the
+  restore that fails (`setgroups` can fail with `ENOMEM`) leaves the thread
+  running as the wrong user, so the process ends at once:
+  `ExitAfterFailedCredentialRestore` (`dcfs/backing.cc`, style 1.6b) logs
+  why, flushes the log sinks and `_Exit`s with `kMountExitFailure`, running
+  no destructor and no shutdown code, which could touch the backing as the
+  wrong user (russ, 2026-12-17: "Running as the wrong user is a huge risk
+  in that case since we won't remember."). Nothing is synced or closed in
+  order: the next start finds the cache as a crash leaves it and recovers
+  it (`FailedRestoreTest`), and the dirty set is kept for that recovery.
+  Its mount stays, dead, until the administrator unmounts it, as after any
+  shutdown: dcfs never unmounts itself (russ, 2026-12-11: "Yes, on a signal
+  just leave a dead mount."), and says so at WARNING
+  (`dcfs/umount_helper.h`, `SayMountLeft`). What the
   request had made unknown stays unknown and dirty: the tri-state rule
-  holds. The flag is the process's one global (russ, 2026-10-11).
+  holds.
 
 Caller identity comes from the FUSE request (`fuse_req_ctx`), and the
 supplementary groups from `<pid>/task/<pid>/status` for the
@@ -3463,8 +3461,8 @@ request for that xattr is checked with its own capabilities on the FUSE
 side. The switch back to fsuid 0 raises `CAP_FS_SET` alone
 (cap_task_fix_setuid), so a call that took a capability out puts the sets
 read before back with a `capset`, before that switch (which needs
-`CAP_SETUID` and `CAP_SETGID`), on every path; one that fails poisons the
-door, as a failed switch back does. Unknown means absent: a caller `/proc`
+`CAP_SETUID` and `CAP_SETGID`), on every path; one that fails ends the
+process, as a failed switch back does. Unknown means absent: a caller `/proc`
 cannot vouch for gets none of them. Root's calls keep every capability
 of the daemon's, except at the sites listed under rule 2 below (FITRIM,
 the label set, the journal-data flag). A root caller that dropped
@@ -3473,7 +3471,7 @@ the label set, the journal-data flag). A root caller that dropped
 `caller_capabilities_test`'s `CallsAsTheCallerUseRootsReserveAsNatively`
 checks a fallocate and a mkdir at the reserve, natively and through dcfs,
 for a caller with and without `CAP_SYS_RESOURCE`; `backing_fault_test`
-checks the sets and the poisoned door.
+checks the sets.
 
 **Which capabilities a uid-0 request carries** (F1471; russ, 2026-12-11
 and 2026-12-12). FUSE sends a request's uid, gid and pid, not its
@@ -4216,7 +4214,8 @@ another daemon's, and the mount is left dead with an ERROR, as when the
 kernel's FUSE_INIT is refused (dcfs never unmounts itself). As it shuts down,
 once its mount is gone, it removes its lock file's name, then closes its
 database and lets go of the instance lock. A daemon whose mount is left dead
-(a signal, a refused FUSE_INIT, a poisoned backing door), or that cannot tell,
+(a signal, a refused FUSE_INIT), that exited at once after a failed
+credential restore, or that cannot tell,
 leaves the file, as a killed daemon does: removed first, an unmount of the
 dead mount while the daemon still ran would find no lock file and return at
 once (`formal/instance.tla`, the known bug `instance_dead_mount_removes_files`).

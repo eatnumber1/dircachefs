@@ -29,13 +29,34 @@ until 2026-10-10; this section is it.)
   returns `kInternal`. Fallible construction is a static `Create`
   returning `StatusOr` (TotW #42, and the Google style guide's "Doing Work
   in Constructors").
-- **Every remaining crash site is one russ approved**, listed in the
-  allowlist of the check that finds it with his approval date and the
-  reason; nothing else. No crash site of ours remains (25.9, 25.9b):
-  `fuse_ops.cc`'s null checks were deleted (1.10a), `RestoreRoot` poisons
-  the backing door (below), `FuseRequest::ReplyNone` refuses and logs a
-  second reply, and `ForkSplit`'s parent returns the exit status that
-  `ForkSplit` `_exit`s with. The third-party `abort` and `exit` paths in
+- **There is one crash site, and russ approved it**
+  (2026-12-17, row F1568). A restore of root's filesystem credentials that
+  fails (`setfsuid`, `setgroups` or `setfsgid` after a backing call)
+  leaves the calling thread running as the wrong user. russ: "Maybe we
+  should just _Exit in case the call to change
+  user fails?", then "I agree, and I permit this to be the only place in
+  dcfs with an intentional crash. Keep in mind too that future dcfs changes
+  may add other code during shutdown. Running as the wrong user is a huge
+  risk in that case since we won't remember."; and on why: "It's that the
+  calling thread itself is now poison because it's running as the wrong
+  user, and must not touch the backing again." So the process ends at once
+  and runs no destructor, `atexit` function or shutdown code, present or
+  added later. The site is `ExitAfterFailedCredentialRestore` in
+  `dcfs/backing.cc` (`[[noreturn, gnu::noinline]]`: it logs, calls
+  `absl::FlushLogSinks` and `syscalls::_Exit(kMountExitFailure)`). The
+  mechanism is `tools/banned_symbols.txt`: `_Exit` and the `syscalls::_Exit`
+  wrapper are banned, with an `allow` for the wrapper's own object and one
+  for that function in `backing`'s objects, so no other function of dcfs
+  can call it. Every other site is banned: `fuse_ops.cc`'s null checks were
+  deleted (1.10a), `FuseRequest::ReplyNone` refuses and logs a second
+  reply, and `ForkSplit`'s parent returns the exit status that `ForkSplit`
+  `_exit`s with. Any other fatal end of the daemon is a chain of failed
+  `Status` returned up to and from `main()`, with no `exit` call (design
+  intent for plan step 25.28d, not built yet; russ, 2026-12-17: "because
+  the runtime state of the program isn't corrupt (e.g. we're still the
+  right user) we can do this by returning all the way up to and from
+  main(). So no _Exit or exit() call. Only a chain of failed Status.").
+- The third-party `abort` and `exit` paths in
   the shipped binary (Abseil's raw logging, symbolizer, fatal log message
   and flag parsing; libfuse's high-level API, signal, io_uring and mount
   helpers; libnuma) are `allow` lines in `tools/banned_symbols.txt`, each

@@ -31,7 +31,7 @@ calls twin_list_problems reads, not faults.
 
 The matcher `thin_syscall_twin` (25.57) has an allowlist of its own,
 tools/thin_syscall_twin_sites.txt, in the same format: its sites are the calls
-of a thin `syscalls::` function that has a door-guarded `Backing*` twin, made
+of a thin `syscalls::` function that has a `Backing*` twin, made
 on dcfs's own descriptors. It only shrinks, and the style allowlist cannot
 hold its keys.
 
@@ -376,8 +376,9 @@ def fixture_problems(findings, sources):
 # seconds (an `ours` of `anything()`). So the filter stays in the queries and
 # is checked here.
 OURS_FILTER = "(^|/)" + OURS.pattern[1:]
-# The matcher of the door layer, which reads dcfs/backing_syscalls.{h,cc}
-# only: a path filter of its own is its scope, not a tree of OURS skipped.
+# The matcher of the Backing* layer ("door" in its name), which reads
+# dcfs/backing_syscalls.{h,cc} only: a path filter of its own is its scope,
+# not a tree of OURS skipped.
 DOOR_LAYER_MATCHERS = frozenset({"door_twin_call"})
 # A matcher with a location condition on the declaration its match refers to
 # (the befriended class), not on the match itself: it still says `ours` for
@@ -500,7 +501,7 @@ def path_filter_problems(query_texts):
     `ours`. (2) No command of a matcher file narrows the files it reports in
     (a location matcher, or a `let` that holds one, outside an even number of
     `unless(`) except through `ours`, and each says `ours`. Exemptions
-    (`unless(isExpansionInFileMatching(...))`) are fine. The door-layer
+    (`unless(isExpansionInFileMatching(...))`) are fine. The Backing*-layer
     matchers have a scope of their own, named in DOOR_LAYER_MATCHERS."""
     problems = []
     lets = {}
@@ -564,10 +565,10 @@ THIN_CALL_RE = re.compile(r"\bsyscalls::(\w+)")
 
 
 def door_called_names(findings):
-    """The thin `dcfs::syscalls` names the door functions call: those of the
+    """The thin `dcfs::syscalls` names the Backing* functions call: those of the
     door_twin_call matcher's reports (the calls made inside a function of a
     named namespace other than dcfs::syscalls defined in
-    backing_syscalls.{h,cc}, a door function), read from the call's source
+    backing_syscalls.{h,cc}, a Backing* function), read from the call's source
     line."""
     names = set()
     for f in findings:
@@ -580,16 +581,16 @@ def door_called_names(findings):
 
 def twin_list_problems(query_text, called):
     """Problems with the names thin_syscall_twin.query lists against the thin
-    functions the door functions call (25.57): each is listed, and the list
+    functions the Backing* functions call (25.57): each is listed, and the list
     names no other. `called` is door_called_names of the compiler's findings,
-    so a door function is found whatever its declaration looks like."""
+    so a Backing* function is found whatever its declaration looks like."""
     listed = set(re.findall(r'"::dcfs::syscalls::(\w+)"', query_text))
     if not listed or not called:
         return ["thin_syscall_twin.query lists no thin function, or "
                 "door_twin_call reports no call in backing_syscalls.{h,cc}"]
     return (["thin_syscall_twin.query does not list syscalls::%s, which a "
-             "door function calls" % n for n in sorted(called - listed)] +
-            ["thin_syscall_twin.query lists syscalls::%s, which no door "
+             "Backing* function calls" % n for n in sorted(called - listed)] +
+            ["thin_syscall_twin.query lists syscalls::%s, which no Backing* "
              "function calls" % n for n in sorted(listed - called)])
 
 
@@ -859,7 +860,8 @@ def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text,
     `macros_text` is tools/approved_macros.txt (25.64);
     `thin_allowlist_text` is tools/thin_syscall_twin_sites.txt (25.57);
     `twin_query_text`, if given, is thin_syscall_twin.query, whose list of
-    names is checked against the door functions' calls; `expected_text` lists
+    names is checked against the Backing* functions' calls;
+    `expected_text` lists
     the files every C++ target needs analysed (unanalysed_problems)."""
     reported = set()
     for path in output_paths:

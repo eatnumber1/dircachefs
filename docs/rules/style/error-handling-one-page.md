@@ -18,9 +18,10 @@ index_text: Errors are `absl::Status`/`StatusOr` only, built with `StatusBuilder
 each line points at the rule that carries it):
 1. A `Status` is a message to the caller, who may inspect it and decide; that
    is its purpose. So anything the caller must not be able to override is
-   not conveyed as a `Status`: the subsystem whose state is poisoned records
-   it, begins the orderly shutdown and refuses at its own door (1.6b). Status
-   for the recoverable, state for the irrecoverable; never a crash.
+   not conveyed as a `Status`: a thread that now runs as the wrong user
+   exits at once, the one crash dcfs has (1.6b); every other fatal end is a
+   chain of failed `Status` returned up to `main()`. Status for the
+   recoverable; never another crash.
 2. A failure is handled where it is found, and its message is written
    there; the next thing starts after a blank line (1.6a). Undo is an
    `absl::Cleanup` beside the thing it undoes, cancelled at the commit point.

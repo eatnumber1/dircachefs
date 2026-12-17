@@ -1,4 +1,4 @@
-// Known-good input of thin_syscall_twin.query: calls of the door-guarded
+// Known-good input of thin_syscall_twin.query: calls of the
 // Backing* functions of flat dcfs, of a thin dcfs::syscalls function that has
 // no backing twin, and of a function of another namespace with a twin's name.
 #include <cstddef>

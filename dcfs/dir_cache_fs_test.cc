@@ -11830,7 +11830,7 @@ std::string MkdirBody(std::string_view name) {
 // Step 25.9b: the credential switch's setgroups fails (EPERM, as in a user
 // namespace whose setgroups is denied). The request fails with it before any
 // syscall as the caller, the thread is root again (fsgid, set before the
-// groups, too), and the backing door stays open: the next switch works.
+// groups, too), and the process goes on: the next switch works.
 TEST_F(DirCacheFSTest, SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("pub"), 0777), IsOk());
   ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("pub"), 0777, 0), IsOk());

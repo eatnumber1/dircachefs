@@ -1,13 +1,11 @@
 // Known-bad input of thin_syscall_twin.query, in a file the matcher reads as
-// a door-layer file (backing_syscalls.{h,cc}): there only a door function, one
-// of a named namespace (flat dcfs or a nested one: backing_door_guard.query
-// holds each to the door), may call a thin function that has a twin. A member
-// function or a function of internal linkage of the same file is no door.
+// a Backing*-layer file (backing_syscalls.{h,cc}): there only a Backing*
+// function, one of a named namespace (flat dcfs or a nested one), may call a
+// thin function that has a twin. A member function or a function of internal
+// linkage of the same file is none.
 #include "absl/status/status.h"
 
 namespace dcfs {
-
-absl::Status BackingDoor();
 
 namespace syscalls {
 
@@ -16,15 +14,13 @@ absl::Status fsync(int fd);
 }  // namespace syscalls
 
 absl::Status FsyncFlat(int fd) {
-  if (absl::Status door = BackingDoor(); !door.ok()) return door;
   return syscalls::fsync(fd);
 }
 
-// A door of a named namespace nested in dcfs: its thin call is exempt.
+// A function of a named namespace nested in dcfs: its thin call is exempt.
 namespace other_layer {
 
 absl::Status FsyncNested(int fd) {
-  if (absl::Status door = BackingDoor(); !door.ok()) return door;
   return syscalls::fsync(fd);
 }
 

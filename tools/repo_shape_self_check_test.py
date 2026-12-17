@@ -6235,7 +6235,6 @@ absl::Status BackingTruncate(std::string_view path, off_t length);
 absl::Status BackingFsync(const FileDescriptor &fd);
 absl::StatusOr<int> BackingIoctl(const FileDescriptor &fd, uint64_t request,
                           auto &&...args) {
-  RETURN_IF_ERROR(BackingDoor());
   return syscalls::ioctl(fd, request, args...);
 }
 }  // namespace dcfs

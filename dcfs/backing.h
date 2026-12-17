@@ -983,7 +983,7 @@ bool RunsAChown(int to_set);
 // The events queued on inotify descriptor `fd` (non-blocking), read into
 // `buf`: the bytes read, EAGAIN when there are none (inotify(7)). For the
 // watches of adopted opens' backing files (DirCacheFS::OnAdoptedCloses,
-// F1555), read through the backing door as the rest of backing.cc's reads.
+// F1555), read as the rest of backing.cc's reads.
 absl::StatusOr<size_t> ReadInotifyEvents(const FileDescriptor &fd, void *buf,
                                          size_t size);
 

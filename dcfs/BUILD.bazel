@@ -3030,7 +3030,7 @@ qemu_cc_test(
 # //tools:backing_syscalls_users_test (step 26.7): which targets may reach the
 # backing filesystem through syscalls is a golden list
 # (backing_syscalls_users.txt). The thin layer, :syscalls, holds the same calls
-# without a door and is open to every target, so the thin_syscall_twin check
+# with nothing added and is open to every target, so the thin_syscall_twin check
 # (docs/style.md 1.6b) enforces the layering of docs/style.md 1.8 with this
 # golden. A genquery's scope takes labels only, so the
 # universe is suites and targets (USERS_UNIVERSE).

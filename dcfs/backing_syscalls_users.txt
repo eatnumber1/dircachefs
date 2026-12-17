@@ -17,13 +17,13 @@
 //dcfs:main_static_traced
 //dcfs:mounts_below
 
-# the mount.dcfs wrapper (step 15.2): remount mounts, the startup channel reads the daemon's report, fsck (step 15.5) opens the cache database to lock and delete it (the umount helper's fusectl directory uses syscalls.h's by-path calls, which no backing door guards: 25.9b)
+# the mount.dcfs wrapper (step 15.2): remount mounts, the startup channel reads the daemon's report, fsck (step 15.5) opens the cache database to lock and delete it (the umount helper's fusectl directory uses syscalls.h's by-path calls, which have no Backing* twin: 25.9b)
 //dcfs:remount
 //dcfs:startup_channel
 //dcfs:fsck
-# the daemon's lock directory /run/dcfs and procfs's root, held from startup: after its mount the daemon reaches its lock file and its own /proc files with *at calls on them, never by path (docs/rules/design/fds-never-paths.md; russ, 2026-12-11: "FDs only."); a poisoned door refuses them and leaves the files, as a killed daemon does
+# the daemon's lock directory /run/dcfs and procfs's root, held from startup: after its mount the daemon reaches its lock file and its own /proc files with *at calls on them, never by path (docs/rules/design/fds-never-paths.md; russ, 2026-12-11: "FDs only."); a failed credential restore's exit leaves the files, as a killed daemon does
 //dcfs:umount_helper
-# SQLite's unix VFS's open, stat, access, unlink and directory open of the cache database's files, made with *at calls on its directory held from startup (docs/rules/design/fds-never-paths.md); a poisoned door refuses them, and SQLite keeps the -wal for the next start
+# SQLite's unix VFS's open, stat, access, unlink and directory open of the cache database's files, made with *at calls on its directory held from startup (docs/rules/design/fds-never-paths.md); a failed credential restore's exit leaves them, and SQLite keeps the -wal for the next start
 //dcfs:sqlite_files_at
 
 # testonly code and benchmark driver (trace file, invariant-violation console line, fault wraps, test fixtures)

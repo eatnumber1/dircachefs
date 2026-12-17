@@ -1,7 +1,7 @@
-# The calls of a thin dcfs::syscalls function that has a door-guarded
+# The calls of a thin dcfs::syscalls function that has a
 # Backing* twin (dcfs/backing_syscalls.h), made on dcfs's own descriptors,
 # which are not the backing filesystem's: a pipe, a socket, a procfs file.
-# Everything else goes through the twin, which passes the backing door
+# Everything else goes through the twin
 # (docs/style.md 1.6b, the thin_syscall_twin check). Same format as
 # tools/style_checks_allow.txt:
 #

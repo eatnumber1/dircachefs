@@ -1,7 +1,8 @@
 // Known-bad input of door_twin_call.query: the calls of a thin dcfs::syscalls
-// function made inside a function of a named namespace of a door-layer file
-// (flat dcfs or a nested one: the file, not the namespace's name, makes it
-// a door), however the function is declared: inline, another return type, a
+// function made inside a function of a named namespace of a file of the
+// Backing* layer ("door" in this matcher's name; flat dcfs or a nested
+// namespace: the file, not the namespace's name, makes it one),
+// however the function is declared: inline, another return type, a
 // wrapped return line. Each is the twin whose thin name
 // thin_syscall_twin.query must list.
 #include <cstddef>
@@ -19,7 +20,7 @@ absl::StatusOr<size_t> pread(int fd, void *buf, size_t count, long offset);
 
 }  // namespace syscalls
 
-absl::Status BackingFsyncThroughDoor(int fd) {
+absl::Status BackingFsyncOnce(int fd) {
   return syscalls::fsync(fd);  // HIT
 }
 
@@ -37,7 +38,7 @@ absl::Status Fsync(int fd) {
   return syscalls::fsync(fd);  // HIT
 }
 
-// A function of a named namespace nested in dcfs is a door function too.
+// A function of a named namespace nested in dcfs is a Backing* function too.
 namespace other_layer {
 
 absl::Status Fdatasync(int fd) {

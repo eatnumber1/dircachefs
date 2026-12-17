@@ -123,13 +123,11 @@ indexes to read for which task.
   model cannot answer, with the reason beside it (russ, 2026-10-19: "If you want
   to come up with fewer rules that are more broad, that's ok too").
   [style 1.1](/docs/rules/style/authoritative-model.md)
-- Syscall wrappers, the backing door, crashes, branches and retries, split out
-  of larger rules: [Helpers do not live in
+- Syscall wrappers, crashes, branches and retries, split out of larger rules:
+  [Helpers do not live in
   syscalls](/docs/rules/style/syscall-helpers-not-in-syscalls.md) (orchestrator
   ruling, 2026-10-18), [No Backing class](/docs/rules/style/no-backing-class.md)
-  (orchestrator ruling, 2026-10-11), [Poisoned state refuses at its
-  door](/docs/rules/style/poisoned-state-refuses-at-door.md) (russ, 2026-10-11),
-  [Contention is a mutex or an unbounded
+  (orchestrator ruling, 2026-10-11), [Contention is a mutex or an unbounded
   retry](/docs/rules/style/bounded-retry-contention.md) (russ, 2026-10-10), [A
   FUSE operation keeps the backing
   contract](/docs/rules/style/fuse-keeps-backing-contract.md) (russ, 2026-10-10

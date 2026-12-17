@@ -40,7 +40,7 @@ class StyleMatchersTest(unittest.TestCase):
             self.fail("\n" + "\n".join(problems))
 
     def test_the_door_matchers_read_the_door_layer_files(self):
-        """The file regex of door_twin_call.query must match the real door
+        """The file regex of door_twin_call.query must match the real Backing*
         files, whatever directory prefix the compiler shows, and not a
         look-alike."""
         for name in ("door_twin_call",):
@@ -48,7 +48,8 @@ class StyleMatchersTest(unittest.TestCase):
                               if path.endswith(name + ".query")))
             regex = re.search(r'isExpansionInFileMatching\("([^"]*backing_syscalls'
                               r'[^"]*)"\)', query)
-            self.assertTrue(regex, name + ".query has no door-layer file regex")
+            self.assertTrue(
+                regex, name + ".query has no Backing*-layer file regex")
             for path in ("dcfs/backing_syscalls.cc", "dcfs/backing_syscalls.h",
                          "./dcfs/backing_syscalls.cc",
                          "/x/execroot/_main/dcfs/backing_syscalls.cc"):

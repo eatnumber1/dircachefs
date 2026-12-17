@@ -631,8 +631,6 @@ text on one page is [docs/style.md](/docs/style.md).
 - [No intentional crashes](/docs/rules/style/no-intentional-crashes.md)
 - [Tests may crash on what is not under
   test](/docs/rules/style/tests-may-crash.md)
-- [Poisoned state refuses at its
-  door](/docs/rules/style/poisoned-state-refuses-at-door.md)
 - [No intentional crashes, the
   checks](/docs/rules/style/no-crashes-mechanized.md)
 

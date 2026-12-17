@@ -23,7 +23,7 @@ libc and manpage name in lower case: `read`, `write`, `openat`,
 `fstatat`, `setxattr`, ... The thin layer over libc is those members.
 Each `RealSyscalls` member makes one libc call (`RealSyscalls::read`
 calls `::read`), with a typed signature, and nothing else. The
-door-guarded `BackingRead`, `BackingOpenat` and the
+`BackingRead`, `BackingOpenat` and the
 rest (step 25.57) sit above the seam, are not thin, and so are ordinary
 CamelCase functions (`Backing*`). The lower-case names again mark
 exactly the thin kernel boundary.
@@ -71,7 +71,7 @@ exactly the thin kernel boundary.
   templates."). Whether the front ends sit on `Syscalls` or are free
   templates taking a `Syscalls &` is settled by step 25.41.
 - The layering is `ReadFile(ctx, ...)`, then
-  `BackingRead(ctx, ...)` (the door check), then
+  `BackingRead(ctx, ...)` (the backing filesystem's name for the call), then
   `ctx.syscalls().read(...)` (the seam), then `RealSyscalls::read`, then
   `::read`. The `Syscalls` interface is the only seam. `Context` carries
   it; daemon and backing code reach the kernel only through
@@ -95,7 +95,7 @@ exactly the thin kernel boundary.
   down; there are no globals and no default instance.
 - Not yet true of the code: until step 25.41 lands, the code still has the
   old shape (lowercase `syscalls::` free functions, `-Wl,--wrap` fakes)
-  under the door functions (25.57), and that step moves it.
+  under the `Backing*` functions (25.57), and that step moves it.
 - History: russ, 2026-10-19: "The root of the problem is that we've added
   too many features to what are supposed to be \"thin\" syscall
   wrappers."; on the layering, "I like your recommendation. Make it so",

@@ -553,8 +553,8 @@ TEST_F(BackingFaultTest, TheCapFsetidCheckFailsWhereCapgetFails) {
 // A chown by a caller other than root that lacks CAP_FSETID
 // (Credentials::cap_fsetid_wrt_inode false) still reads the thread's
 // capabilities, to take out of the effective set those the caller lacks:
-// where capget(2) fails, the chown fails with its errno and leaves the door
-// open (fail closed: the call is not made with a capability the caller may
+// where capget(2) fails, the chown fails with its errno and the process
+// goes on (fail closed: the call is not made with a capability the caller may
 // lack).
 TEST_F(BackingFaultTest, ANonRootChownWithoutCapFsetidFailsWhereCapgetFails) {
   // chosen: any id but 0.
@@ -603,7 +603,7 @@ absl::Status MakeSetgidOutsideRootsGroups(const FileDescriptor &fd) {
 
 // Root without CAP_FSETID chowns with the capability out of the effective
 // set, which it reads first: where capget(2) fails, the chown fails with its
-// errno, makes no backing syscall, and leaves the door open.
+// errno, makes no backing syscall, and the process goes on.
 TEST_F(BackingFaultTest, ARootChownWithoutCapFsetidFailsWhereCapgetFails) {
   ASSERT_THAT(MakeSetgidOutsideRootsGroups(file_fd_), IsOk());
   GetFaultState().capget_errno = EACCES;

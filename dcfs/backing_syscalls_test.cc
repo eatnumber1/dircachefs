@@ -56,11 +56,11 @@ TEST(BackingSyscallsTest, FailedSyscallsCarryTheErrno) {
             EBADF);
 }
 
-// Every door-guarded function of backing_syscalls.h, by name, called with
+// Every function of backing_syscalls.h, by name, called with
 // arguments it cannot act on (descriptor -1, a path that does not exist): what
 // it returned. A function added to backing_syscalls.h belongs here.
 std::vector<std::pair<std::string, absl::Status>> CallEveryBackingWrapper() {
-  constexpr std::string_view kNoPath = "/nonexistent/dcfs-poison";
+  constexpr std::string_view kNoPath = "/nonexistent/dcfs-no-such-file";
   FileDescriptor not_open;
   char buf[16] = {};
   uint8_t value[] = {1};

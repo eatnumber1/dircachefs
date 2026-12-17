@@ -69,11 +69,6 @@ the guide. A rule a check enforces is in
 
 - [Design from the intent](/docs/rules/process/design-from-intent.md)
 
-## 1.6b No intentional crashes
-
-- [Poisoned state refuses at its
-  door](/docs/rules/style/poisoned-state-refuses-at-door.md)
-
 ## 1.8 The dcfs invariants as code rules
 
 - [Backing syscalls are made only in

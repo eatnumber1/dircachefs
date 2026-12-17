@@ -71,10 +71,7 @@ the daemon exits non-zero instead of reporting a clean unmount. dcfs's own
 refusal of an `INIT` (`DirCacheFS::Init` failing, e.g. without
 `default_permissions`) is a wanted capability bit libfuse did not offer,
 which libfuse refuses that way; one always exists, since libfuse 3.18.2
-offers only the `FUSE_CAP_*` bits it defines, all below bit 32. The loop
-also checks the backing door before each message: once a request has
-poisoned it ([Caller credentials](#caller-credentials)), the loop serves
-nothing more and returns the door's refusal, and the daemon exits non-zero.
+offers only the `FUSE_CAP_*` bits it defines, all below bit 32.
 
 **The tri-state rule holds through it** (`formal/dcfs.tla`'s `Interrupt`,
 with `GuardsBalanced`; `formal/README.md`): an interrupted fill commits

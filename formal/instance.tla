@@ -354,7 +354,7 @@ Crash(i) ==
     /\ UNCHANGED helperVars
 
 \* The session ends with the mount still mounted: a refused FUSE_INIT, a
-\* signal, a poisoned backing door. dcfs never unmounts itself: the mount
+\* signal. dcfs never unmounts itself: the mount
 \* stays, dead, until the administrator's umount.
 SessionEnds(i) ==
     /\ i # "R"

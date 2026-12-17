@@ -2457,7 +2457,7 @@ readdir's population, at its `populate_read` line.
 
 **A mechanical check, proposed.** Tie every backing call reachable from a
 FUSE handler to an interruption point or to the named runs above, in the
-style of 25.9's backing-door matcher. A static matcher (`clang-query`) can
+style of the matchers under `tools/style_matchers/`. A static matcher (`clang-query`) can
 say that a function calling a mutation's backing wrapper
 (`MkdirAt`, `UnlinkAt`, `RenameAt`, `SetAttr`, ...) also calls
 `CheckInterrupted`, which catches the code's form of
@@ -4402,7 +4402,7 @@ nothing reads it.
 | `LockOld(i)`, `CheckOld(i)`, `RenameOver(i)` | one there: takes its flock (waiting while a process holds it: an earlier daemon of the device number still shutting down, or another start replacing it), checks it is still the file at the name (else lets go and opens again), renames its own over it, lets go of it, and serves | |
 | `PublishFails(i)`, `FailedExits(i)` | what can fail after the mount, before its lock file is at the name (ENOMEM, a signal ending its wait): removes its pending file and leaves the device's name; the mount stays, dead; its code then closes its database and lets go of the instance lock | |
 | `Crash(i)` | under `Kills`, a kill or a crash (not `R`), at any step: from here the kernel lets go of what is left, the instance lock included; its files stay | SIGKILL, or any fatal signal |
-| `SessionEnds(i)` | the session of a serving daemon ends with its mount mounted (a refused FUSE_INIT, a signal, a poisoned door): dcfs never unmounts itself | `SessionLoop::Run` returning |
+| `SessionEnds(i)` | the session of a serving daemon ends with its mount mounted (a refused FUSE_INIT, a signal): dcfs never unmounts itself | `SessionLoop::Run` returning |
 | `StopUnlink(i)`, `StopRelease(i)` | once its session has ended and its mount is gone: the lock file's unlink by name (its descriptor stays open), then the database's close and the instance lock's release in its own code, and the exit. The connection's end closed `/dev/fuse` before them, folded into the first step | `RemoveDaemonFiles`, `db.Close` and `InstanceLock::Release` |
 | `StopLeaveFiles(i)` | its session ended with its mount still there (a dead mount): it leaves its lock file, as a killed daemon's, and goes to the instance lock's release, so that a helper that unmounts the dead mount meanwhile finds it and waits (`BugDeadMountRemovesFiles`: it removes it) | `RunDaemon`, by `SayHowTheMountIsLeft` |
 | `Release(i, r)` | the exiting process's kernel lets go of one resource, in any order | the task work of its `fput` |

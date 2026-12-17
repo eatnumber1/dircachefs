@@ -13,7 +13,7 @@ Arguments: allowlist=PATH thin_allowlist=PATH (the sites of
 thin_syscall_twin, 25.57) tidy_config=PATH macros=PATH (the approved
 macros: an allowance macro-usage no longer reports fails, 25.64), the matcher
 files (*.query; thin_syscall_twin.query's list of names is checked against the
-door functions), then the output files and each package's `*.expected.txt`,
+Backing* functions), then the output files and each package's `*.expected.txt`,
 the files every C++ target needs analysed: a target with none (a
 constrained one the aspect never saw) fails by name.
 """

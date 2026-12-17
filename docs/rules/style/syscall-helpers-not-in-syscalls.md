@@ -10,7 +10,7 @@ layout: block
 title: Helpers do not live in syscalls
 index: code
 index_order: 370
-index_text: Syscall wrappers, the backing door, crashes, branches and retries, split out of larger rules:
+index_text: Syscall wrappers, crashes, branches and retries, split out of larger rules:
 index_note: (orchestrator ruling, 2026-10-18)
 ---
 

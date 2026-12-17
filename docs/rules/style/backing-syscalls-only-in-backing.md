@@ -25,7 +25,7 @@ directly from any file; `syscalls.h`'s by-path `open`, `mkdir`, `unlink`,
 `stat`, `symlink` and `readlink` are for dcfs's own files off the backing
 filesystem (the daemon's lock file in `/run/dcfs`, the fusectl
 directory) and never take a backing name. The split is enforced by the
-golden and a check: the door-guarded backing functions are
+golden and a check: the backing functions are
 `//dcfs:backing_syscalls`
 (`backing_syscalls.h`, `Backing*` in flat `dcfs`), the thin layer is
 `//dcfs:syscalls` (`syscalls.h`, open to every target), and
@@ -35,9 +35,9 @@ reviewed edit; `dir_cache_fs` and `metadata_cache` are not on the list).
 The thin functions that have a `Backing*` twin are called by nothing but
 their twins, which the `thin_syscall_twin` check enforces (1.6b), so the
 list stays the set of targets that reach the backing filesystem. That is
-why the door functions are a library of their own (section 1.5): the split
-makes the invariant a property of the build graph, which keeps the fault
-sweep and the trace recorder, both hooked at `backing.cc`, complete.
+why the `Backing*` functions are a library of their own (section 1.5):
+the split makes the invariant a property of the build graph, which keeps
+the fault sweep and the trace recorder, both hooked at `backing.cc`, complete.
 `mounts_below` is on it for its `BackingStatx` of the source (it
 reads `/proc/self/mountinfo` through the thin `ReadProcFile`, a listed
 site). The mount.dcfs wrapper's modules `remount` (a mount),

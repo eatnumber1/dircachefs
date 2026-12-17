@@ -97,8 +97,8 @@ ban __sprintf_chk | Abseil only
 ban __snprintf_chk | Abseil only
 
 # "No intentional crashes" (docs/style.md 1.6b; russ, 2026-10-09): a failure
-# is a Status, an invariant a RET_CHECK, a poisoned subsystem refuses at its
-# door. CHECK*, QCHECK*, DCHECK* (a CHECK in this fastbuild) and LOG(FATAL)
+# is a Status, an invariant a RET_CHECK, a failed credential restore is the
+# one exit, allowed below. CHECK*, QCHECK*, DCHECK* (a CHECK in this fastbuild) and LOG(FATAL)
 # reach Abseil's fatal log messages; assert reaches __assert_fail.
 ban abort | no intentional crashes
 ban exit | no intentional crashes (an exit standing in for an error return)

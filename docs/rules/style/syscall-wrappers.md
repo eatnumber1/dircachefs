@@ -15,7 +15,7 @@ index_with: no-raw-syscalls
 
 One thin wrapper per documented Linux syscall or libc call, named for its
 manpage in lower case (`man 2 openat`, `man 3 ...`; `syscalls::setxattr`; the
-door-guarded twin of a wrapper that reaches the backing filesystem is the
+`Backing*` twin of a wrapper that reaches the backing filesystem is the
 CamelCase `BackingSetxattr` of `backing_syscalls.h`, 1.6b),
 returning `absl::Status` or `StatusOr` through `dcfs::ErrnoToStatus`. One
 call, no composition (no retry loops, no decoding into containers, no
@@ -30,8 +30,8 @@ silent refusal that only a read-back with the -1 sentinel detects, which
 the wrapper does and returns as a `Status`, 25.15) are decoded by the
 wrapper into a `Status`/`StatusOr` or documented at the wrapper. Callers never need to know which
 is which: `Status` is `[[nodiscard]]`, so a call that can fail cannot be
-dropped, and a bare call compiles only for one that cannot (1.6a). Anything else is a helper in `backing.cc` built on the door-guarded
-functions: the `/proc/self/fd/N` trick is a backing helper calling
+dropped, and a bare call compiles only for one that cannot (1.6a). Anything else is a helper in `backing.cc` built on the
+`Backing*` functions: the `/proc/self/fd/N` trick is a backing helper calling
 `BackingGetxattr(path, ...)`. A wrapper that is thin but has a
 non-manpage name is renamed to its manpage name, with a comment on any
 per-thread raw-syscall detail (`setgroups_thread` becomes `setgroups`).
@@ -47,7 +47,7 @@ layout is from `man 2 getdents`), not a wrapper. The process-control wrappers
 `mount.dcfs` wrapper's daemon fork, the umount helper and fsck.dcfs,
 the only one `tools/banned_symbols.txt` lets reference `execv`. `flock` is
 alone in `dcfs/syscalls_flock.h` (step 26.46). Why four libraries (25.57):
-`backing_syscalls.h` is its own target, the door-guarded `Backing*`
+`backing_syscalls.h` is its own target, the `Backing*`
 functions, so that `//tools:backing_syscalls_users_test`'s golden list
 enforces, in the build graph, that every backing-reaching syscall is made in
 `backing.cc` and its lower layers, which keeps the fault sweep and the trace

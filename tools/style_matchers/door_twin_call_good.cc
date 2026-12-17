@@ -1,7 +1,8 @@
 // Known-good input of door_twin_call.query: calls of a dcfs::syscalls
-// function outside a door function (in a member function and in a function of
-// internal linkage, which thin_syscall_twin reports), a call of a non-syscalls
-// function inside a door function, and a call of a door function by another.
+// function outside a Backing* function (in a member function and in a function
+// of internal linkage, which thin_syscall_twin reports), a call of a
+// non-syscalls function inside a Backing* function, and a call of a Backing*
+// function by another.
 #include "absl/status/status.h"
 
 namespace dcfs {
@@ -26,7 +27,7 @@ absl::Status Both(int fd) {
   return status;
 }
 
-struct NotADoor {
+struct NotAWrapper {
   static absl::Status Sync(int fd) { return syscalls::fsync(fd); }
 };
 

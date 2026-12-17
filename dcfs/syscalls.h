@@ -280,9 +280,9 @@ absl::Status inotify_rm_watch(const FileDescriptor &fd, int wd);
 
 // --- The thin layer of the backing-reaching calls ---------------------------
 //
-// One libc call each, typed arguments and a Status, and no door: these make
+// One libc call each, typed arguments and a Status: these make
 // the syscalls that take a descriptor, file handle or name of the backing
-// filesystem, so they are called only by backing_syscalls.h's door-guarded
+// filesystem, so they are called only by backing_syscalls.h's
 // twins (the same names in CamelCase after a Backing prefix:
 // BackingFsync). Calling
 // one of them anywhere else is refused by the thin_syscall_twin check

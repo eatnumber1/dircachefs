@@ -313,10 +313,10 @@ Match #2:
 
 
 class TwinListTest(unittest.TestCase):
-    """thin_syscall_twin.query names the thin twin of every door-guarded
-    function and nothing else (25.57). The door functions are found by the
-    door_twin_call matcher, which reports each syscalls:: call made inside a
-    door function of dcfs/backing_syscalls.{h,cc}, so a function declared
+    """thin_syscall_twin.query names the thin twin of every
+    Backing* function and nothing else (25.57). The Backing* functions are
+    found by the door_twin_call matcher, which reports each syscalls:: call
+    made inside a Backing* function of dcfs/backing_syscalls.{h,cc}, so a function declared
     with `inline`, with another return type or over several lines is found
     too."""
 
@@ -547,7 +547,7 @@ class FixtureTest(unittest.TestCase):
         self.assertEqual(1, len(problems(a=let + "match y, ours\n")))
         self.assertEqual(1, len(problems(
             a=" l ours anything()\nmatch y, ours\n")))
-        # The door layer's scope is its own.
+        # The Backing* layer's scope is its own.
         self.assertEqual([], problems(
             door_twin_call='match y, isExpansionInFileMatching("x")\n'))
 

@@ -1727,7 +1727,7 @@ and are not counted. A short read is its actual bytes; a call that
 reaches `vfs_read`, `vfs_write`, `vfs_readv` or `vfs_writev` and fails is
 a counted call of 0 bytes, because the return probe reads the return
 value, not the argument; a call refused before it reaches one of the four
-(by seccomp, or by dcfs's door) never reaches the return probe and is not
+(by seccomp, or by dcfs itself) never reaches the return probe and is not
 counted. The per-file rows of `/tmp/cost-file-vfs` carry the same
 (device, inode, generation) identity as the bio attribution's. The meter
 does not count the paths that move bytes without one of the four calls:

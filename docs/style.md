@@ -233,7 +233,7 @@ use it as design guidance rather than firm rules."
   real cause.
 - **Mechanize every rule you can** (russ, 2026-10-09, asked whether the three
   syscall-wrapper libraries `syscalls.h`, `syscalls_backing.h` (with a golden
-  dependents test; since step 25.57 the door-guarded `backing_syscalls.h`)
+  dependents test; since step 25.57 `backing_syscalls.h`)
   and `syscalls_process.h` were worth the extra headers
   (a fourth, `syscalls_flock.h`, since step 26.46):
   "Keep it. Mechanical invariant enforcement is more valuable."; russ,
@@ -259,7 +259,7 @@ use it as design guidance rather than firm rules."
   `fstatat`, `setxattr`, ... The thin layer over libc is those members.
   Each `RealSyscalls` member makes one libc call (`RealSyscalls::read`
   calls `::read`), with a typed signature, and nothing else. The
-  door-guarded `BackingRead`, `BackingOpenat` and the
+  `BackingRead`, `BackingOpenat` and the
   rest (step 25.57) sit above the seam, are not thin, and so are ordinary
   CamelCase functions (`Backing*`). The lower-case names again mark
   exactly the thin kernel boundary.
@@ -307,7 +307,7 @@ use it as design guidance rather than firm rules."
     templates."). Whether the front ends sit on `Syscalls` or are free
     templates taking a `Syscalls &` is settled by step 25.41.
   - The layering is `ReadFile(ctx, ...)`, then
-    `BackingRead(ctx, ...)` (the door check), then
+    `BackingRead(ctx, ...)` (the backing filesystem's name for the call), then
     `ctx.syscalls().read(...)` (the seam), then `RealSyscalls::read`, then
     `::read`. The `Syscalls` interface is the only seam. `Context` carries
     it; daemon and backing code reach the kernel only through
@@ -331,7 +331,7 @@ use it as design guidance rather than firm rules."
     down; there are no globals and no default instance.
   - Not yet true of the code: until step 25.41 lands, the code still has the
     old shape (lowercase `syscalls::` free functions, `-Wl,--wrap` fakes)
-    under the door functions (25.57), and that step moves it.
+    under the `Backing*` functions (25.57), and that step moves it.
   - History: russ, 2026-10-19: "The root of the problem is that we've added
     too many features to what are supposed to be \"thin\" syscall
     wrappers."; on the layering, "I like your recommendation. Make it so",
@@ -714,15 +714,15 @@ the qualifier) and `dcfs::sqlite3` (the SQLite wrapper layer). Call them as
 N2, N3, N5, N6). `backing` folded into `dcfs` as free functions (russ,
 2026-10-07: no exception) and is gone: `nested_dcfs_namespace` (below)
 refuses it back, and `tools/style_checks_allow.txt` holds no line of it.
-The syscall-shaped door wrappers of
+The syscall-shaped backing wrappers of
 `dcfs/backing_syscalls.h` all take a `Backing` prefix, uniformly
 (`BackingRead`, `BackingOpenat`, `BackingFsync`): every call site changes
-anyway, and once the qualifier goes a generic door name would bind silently
+anyway, and once the qualifier goes a generic wrapper name would bind silently
 to a same-named member or test helper (`Write`, `Mount`), now and for every
-future helper; the prefix keeps a door call recognisable. The specific names
+future helper; the prefix keeps a backing call recognisable. The specific names
 of `dcfs/backing.h` (`ResolveName`, `LookupOrPopulate`) stay, and only a
 real clash there is renamed. No wrapper class (russ, 2026-12-16, asked "If
-we rename the door side, why won't all calls become BackingFoo?", answered
+we rename the backing side, why won't all calls become BackingFoo?", answered
 "Ok" to: the syscall-shaped wrappers of `backing_syscalls.h` take the
 `Backing` prefix uniformly, `backing.h`'s specific names stay, only real
 clashes are renamed, no wrapper class).
@@ -829,7 +829,7 @@ that one in too."
 
 One thin wrapper per documented Linux syscall or libc call, named for its
 manpage in lower case (`man 2 openat`, `man 3 ...`; `syscalls::setxattr`; the
-door-guarded twin of a wrapper that reaches the backing filesystem is the
+`Backing*` twin of a wrapper that reaches the backing filesystem is the
 CamelCase `BackingSetxattr` of `backing_syscalls.h`, 1.6b),
 returning `absl::Status` or `StatusOr` through `dcfs::ErrnoToStatus`. One
 call, no composition (no retry loops, no decoding into containers, no
@@ -844,8 +844,8 @@ silent refusal that only a read-back with the -1 sentinel detects, which
 the wrapper does and returns as a `Status`, 25.15) are decoded by the
 wrapper into a `Status`/`StatusOr` or documented at the wrapper. Callers never need to know which
 is which: `Status` is `[[nodiscard]]`, so a call that can fail cannot be
-dropped, and a bare call compiles only for one that cannot (1.6a). Anything else is a helper in `backing.cc` built on the door-guarded
-functions: the `/proc/self/fd/N` trick is a backing helper calling
+dropped, and a bare call compiles only for one that cannot (1.6a). Anything else is a helper in `backing.cc` built on the
+`Backing*` functions: the `/proc/self/fd/N` trick is a backing helper calling
 `BackingGetxattr(path, ...)`. A wrapper that is thin but has a
 non-manpage name is renamed to its manpage name, with a comment on any
 per-thread raw-syscall detail (`setgroups_thread` becomes `setgroups`).
@@ -861,7 +861,7 @@ layout is from `man 2 getdents`), not a wrapper. The process-control wrappers
 `mount.dcfs` wrapper's daemon fork, the umount helper and fsck.dcfs,
 the only one `tools/banned_symbols.txt` lets reference `execv`. `flock` is
 alone in `dcfs/syscalls_flock.h` (step 26.46). Why four libraries (25.57):
-`backing_syscalls.h` is its own target, the door-guarded `Backing*`
+`backing_syscalls.h` is its own target, the `Backing*`
 functions, so that `//tools:backing_syscalls_users_test`'s golden list
 enforces, in the build graph, that every backing-reaching syscall is made in
 `backing.cc` and its lower layers, which keeps the fault sweep and the trace
@@ -896,7 +896,7 @@ none reports ready at once (`include/linux/poll.h:80`). So a `/proc/<pid>`
 fd is for signalling only: wait on a `clone3` or `pidfd_open` fd.
 
 **No raw syscalls anywhere** (russ, 2026-10-07: a firm rule). Syscalls go
-through `dcfs/syscalls.h` (and, for the backing filesystem, its door-guarded
+through `dcfs/syscalls.h` (and, for the backing filesystem, its `Backing*`
 twins in `dcfs/backing_syscalls.h`), where the failure is handled and
 converted into a `Status`: no call of a libc syscall wrapper
 outside `dcfs/syscalls.cc`, `dcfs/syscalls_process.cc` and
@@ -940,9 +940,10 @@ and lives in `dcfs/testonly/` when only tests use it, never in `dcfs::syscalls`
 each line points at the rule that carries it):
 1. A `Status` is a message to the caller, who may inspect it and decide; that
    is its purpose. So anything the caller must not be able to override is
-   not conveyed as a `Status`: the subsystem whose state is poisoned records
-   it, begins the orderly shutdown and refuses at its own door (1.6b). Status
-   for the recoverable, state for the irrecoverable; never a crash.
+   not conveyed as a `Status`: a thread that now runs as the wrong user
+   exits at once, the one crash dcfs has (1.6b); every other fatal end is a
+   chain of failed `Status` returned up to `main()`. Status for the
+   recoverable; never another crash.
 2. A failure is handled where it is found, and its message is written
    there; the next thing starts after a blank line (1.6a). Undo is an
    `absl::Cleanup` beside the thing it undoes, cancelled at the commit point.
@@ -971,9 +972,9 @@ each line points at the rule that carries it):
 **Decision, no `Backing` class (the orchestrator, 2026-10-11, at russ's
 request).** The backing layer stays free functions over `Context &` (the
 2026-10-07 ruling that `backing` folds into `dcfs`). Reasons: the
-poisoning needs one flag at the one door that already exists
-(`backing_syscalls`, enforced by the build graph), not an object to carry
-it; the testing seams exist (the `-Wl,--wrap` fault fakes and the
+backing calls are already made in one place
+(`backing_syscalls`, enforced by the build graph), which needs no object
+to carry it; the testing seams exist (the `-Wl,--wrap` fault fakes and the
 `ProtocolEvents` observer), and a virtual `Backing` would be a second
 mechanism for the same thing; and the hot path gains nothing from
 dispatch through an instance. Revisit when coroutines put per-request
@@ -1204,13 +1205,34 @@ until 2026-10-10; this section is it.)
   returns `kInternal`. Fallible construction is a static `Create`
   returning `StatusOr` (TotW #42, and the Google style guide's "Doing Work
   in Constructors").
-- **Every remaining crash site is one russ approved**, listed in the
-  allowlist of the check that finds it with his approval date and the
-  reason; nothing else. No crash site of ours remains (25.9, 25.9b):
-  `fuse_ops.cc`'s null checks were deleted (1.10a), `RestoreRoot` poisons
-  the backing door (below), `FuseRequest::ReplyNone` refuses and logs a
-  second reply, and `ForkSplit`'s parent returns the exit status that
-  `ForkSplit` `_exit`s with. The third-party `abort` and `exit` paths in
+- **There is one crash site, and russ approved it**
+  (2026-12-17, row F1568). A restore of root's filesystem credentials that
+  fails (`setfsuid`, `setgroups` or `setfsgid` after a backing call)
+  leaves the calling thread running as the wrong user. russ: "Maybe we
+  should just _Exit in case the call to change
+  user fails?", then "I agree, and I permit this to be the only place in
+  dcfs with an intentional crash. Keep in mind too that future dcfs changes
+  may add other code during shutdown. Running as the wrong user is a huge
+  risk in that case since we won't remember."; and on why: "It's that the
+  calling thread itself is now poison because it's running as the wrong
+  user, and must not touch the backing again." So the process ends at once
+  and runs no destructor, `atexit` function or shutdown code, present or
+  added later. The site is `ExitAfterFailedCredentialRestore` in
+  `dcfs/backing.cc` (`[[noreturn, gnu::noinline]]`: it logs, calls
+  `absl::FlushLogSinks` and `syscalls::_Exit(kMountExitFailure)`). The
+  mechanism is `tools/banned_symbols.txt`: `_Exit` and the `syscalls::_Exit`
+  wrapper are banned, with an `allow` for the wrapper's own object and one
+  for that function in `backing`'s objects, so no other function of dcfs
+  can call it. Every other site is banned: `fuse_ops.cc`'s null checks were
+  deleted (1.10a), `FuseRequest::ReplyNone` refuses and logs a second
+  reply, and `ForkSplit`'s parent returns the exit status that `ForkSplit`
+  `_exit`s with. Any other fatal end of the daemon is a chain of failed
+  `Status` returned up to and from `main()`, with no `exit` call (design
+  intent for plan step 25.28d, not built yet; russ, 2026-12-17: "because
+  the runtime state of the program isn't corrupt (e.g. we're still the
+  right user) we can do this by returning all the way up to and from
+  main(). So no _Exit or exit() call. Only a chain of failed Status.").
+- The third-party `abort` and `exit` paths in
   the shipped binary (Abseil's raw logging, symbolizer, fatal log message
   and flag parsing; libfuse's high-level API, signal, io_uring and mount
   helpers; libnuma) are `allow` lines in `tools/banned_symbols.txt`, each
@@ -1230,50 +1252,6 @@ until 2026-10-10; this section is it.)
   rule of thumb (section 1.6, item 6): `ASSERT_THAT(..., IsOk())` on a setup
   line is also fine. `ASSERT_*`/`EXPECT_*` are for the property the test is
   about.
-- **Poisoned global state is a subsystem that refuses at its door, not a
-  crash** (russ, 2026-10-11, on RestoreRoot: a `Status` "means we maybe need
-  a style guide exception for the times when global state is poisoned and
-  it's now a disaster to proceed ... That's an option! Make all filesystem
-  interaction go through a wrapper that can poison itself. Then we don't
-  have to crash outright and can just make the 'fs interaction' subsystem
-  be broken."). A failure a caller must not be able to ignore is not
-  conveyed in a `Status` the caller inspects; the subsystem whose state is
-  poisoned records that itself, every entry point of that subsystem refuses
-  from then on, and whatever runs the subsystem asks it at its own door
-  and begins the orderly shutdown. For the backing filesystem
-  (`dcfs/backing_door.h`): every backing syscall is made by a door-guarded
-  function of `backing_syscalls.h` (in flat `dcfs`, CamelCase after a
-  `Backing` prefix: `BackingRead`, `BackingOpenat`;
-  25.57), whose dependents the build graph limits to `backing.cc` and its
-  lower layers, startup, the mount.dcfs wrapper's modules and tests
-  (`dcfs/backing_syscalls_users.txt`, 1.8), and each function's first line
-  is the one guard, `RETURN_IF_ERROR(BackingDoor())`, followed by the thin
-  `syscalls::` call of the name less the prefix (the layering is
-  `ReadFile`, `BackingRead`, `syscalls::read`, `::read`).
-  The thin `syscalls::` functions pass no door, so one that has a
-  `Backing*` twin is called by nothing but its twin; dcfs's
-  own descriptors (a pipe, a socket, a procfs file, the unit tests of the thin
-  `read` itself and a test's read of a guest pipe) are the listed exceptions.
-  dcfs's own files off the backing filesystem (the daemon's lock
-  file in `/run/dcfs`) use `syscalls.h`'s by-path calls, which have no twin,
-  so a poisoned daemon still releases its lock. A credential switch that
-  cannot be undone calls `PoisonBacking()` (`RestoreRoot`), every door
-  function then refuses with `EIO`, and `SessionLoop::Run` checks the door
-  before each
-  message, serves nothing more and returns the refusal, so the daemon
-  unmounts, keeps its dirty set and exits non-zero. No global session
-  pointer: the loop that owns the session ends it. The poisoned flag is
-  the one global of the daemon (1.8). The door stays free functions, not
-  an injected `Backing` object (1.6, "Decision, no `Backing` class").
-  `tools/style_matchers/thin_syscall_twin.query` reports a call of a thin
-  `syscalls::` function that has a `Backing*` twin (its names are checked
-  against `backing_syscalls.h`) anywhere but in the two layers themselves,
-  and the sites on dcfs's own descriptors are
-  `tools/thin_syscall_twin_sites.txt`, a list that only shrinks (a new site
-  calls the twin); and
-  `BackingSyscallsTest.EveryWrapperRefusesOnceTheDoorIsPoisoned` walks
-  every door function (a new function joins its list) to show each
-  refuses before its syscall.
 - **Mechanically** (25.9b): `tools/banned_symbols.txt` bans `abort`,
   `exit`, `__assert_fail`, `std::terminate` and Abseil's fatal and
   debug-fatal log messages (`CHECK*`, `LOG(FATAL)`, `DLOG(FATAL)`) in the
@@ -1605,8 +1583,9 @@ each.
   to only read, `BeginFill`). Backing helpers that touch only a
   descriptor take none (`ReadFile(int fd, ...)`). Exception: the
   protocol-event scopes take the recorder first (`protocol_events.h:381`).
-- **No globals, singletons or `thread_local`** (0 of each, but the backing
-  door's poisoned flag, `backing_door.cc`: russ, 2026-10-11, 1.6b). Shared
+- **No globals, singletons or `thread_local`** (0 of each; the one global
+  the daemon had, the backing door's poisoned flag, went with the door: russ,
+  2026-12-17). Shared
   state lives in `Context` (`context.h:84`) or in an object the caller
   owns.
 - **No paths after startup.** Objects are reached by descriptor or file
@@ -1624,7 +1603,7 @@ each.
   `stat`, `symlink` and `readlink` are for dcfs's own files off the backing
   filesystem (the daemon's lock file in `/run/dcfs`, the fusectl
   directory) and never take a backing name. The split is enforced by the
-  golden and a check: the door-guarded backing functions are
+  golden and a check: the backing functions are
   `//dcfs:backing_syscalls`
   (`backing_syscalls.h`, `Backing*` in flat `dcfs`), the thin layer is
   `//dcfs:syscalls` (`syscalls.h`, open to every target), and
@@ -1634,9 +1613,9 @@ each.
   The thin functions that have a `Backing*` twin are called by nothing but
   their twins, which the `thin_syscall_twin` check enforces (1.6b), so the
   list stays the set of targets that reach the backing filesystem. That is
-  why the door functions are a library of their own (section 1.5): the split
-  makes the invariant a property of the build graph, which keeps the fault
-  sweep and the trace recorder, both hooked at `backing.cc`, complete.
+  why the `Backing*` functions are a library of their own (section 1.5):
+  the split makes the invariant a property of the build graph, which keeps
+  the fault sweep and the trace recorder, both hooked at `backing.cc`, complete.
   `mounts_below` is on it for its `BackingStatx` of the source (it
   reads `/proc/self/mountinfo` through the thin `ReadProcFile`, a listed
   site). The mount.dcfs wrapper's modules `remount` (a mount),
@@ -2989,7 +2968,7 @@ quoting) were not surveyed.
 | P1 | Google Python: 80 columns (5) | 47 lines over 80: `sbom.py` 24, `sbom_test.py` 23 | `grep -nE '^.{81,}$' $(git ls-files '*.py')` |
 | P2 | Google Python 3.4: 4-space indent (`rule-google-is-law`) | about 21 Python files have lines indented 2 spaces, among them the agent tools `review_findings.py`, `foreman.py`, `gemini_watchdog.py` and their tests in `tools/agents/`; `model_chain.py` and its test (step 25.85) use 4. The grep locates files, it does not count exactly: it also matches a 2-space continuation line in a 4-space file | `git ls-files '*.py' \| xargs grep -lP '^  \S'` |
 | N1 | Flat `dcfs`: remove `dcfs::cache` (1.3) (new) | 3 declarations (`metadata_cache.h/.cc/_test.cc`); 673 `cache::` uses (407 production) in 20 files. Clash if flattened: `ParentOf` (same parameters as `ParentOf`, differing only in return type), `SetXattr`, `RemoveXattr` all also exist in `backing` (3 names: rename one side first) | `grep -rn 'namespace cache\|cache::' dcfs bench \| wc -l` |
-| N2 | Remove `dcfs::backing`: it folds into `dcfs` as free functions; the syscall-shaped doors of `backing_syscalls.h` all take a `Backing` prefix (`BackingRead`), `backing.h`'s names stay and only real clashes are renamed; no wrapper class (russ, 2026-12-16) | 3 declarations; 147 uses (138 production) in 15 files; clashes: `ParentOf`, `SetXattr`, `RemoveXattr` (same 3 names as N1) | `grep -rn 'namespace backing\|backing::' dcfs bench \| wc -l` |
+| N2 | Remove `dcfs::backing`: it folds into `dcfs` as free functions; the syscall-shaped wrappers of `backing_syscalls.h` all take a `Backing` prefix (`BackingRead`), `backing.h`'s names stay and only real clashes are renamed; no wrapper class (russ, 2026-12-16) | 3 declarations; 147 uses (138 production) in 15 files; clashes: `ParentOf`, `SetXattr`, `RemoveXattr` (same 3 names as N1) | `grep -rn 'namespace backing\|backing::' dcfs bench \| wc -l` |
 | N3 | Remove `dcfs::testonly` | 8 declarations (all in `dcfs/testonly/`); 4 uses | `grep -rn 'namespace testonly\|testonly::' dcfs bench` |
 | N4 | `sqlite3::` never `dcfs::sqlite3::` or `using` (1.3) | `dcfs::sqlite3` stays (exception): 3 declarations (`sqlite.h/.cc`, `sqlite_test.cc`), 104 `sqlite3::` uses (62 production) in 13 files are fine; 1 `using sqlite3::Statement;` to drop (`metadata_cache.cc:37`) | `grep -rn 'dcfs::sqlite3::\|using .*sqlite3' dcfs bench` |
 | N5 | Remove `dcfs::events` | 2 declarations (`protocol_events.h`); 182 uses (164 production) in 7 files; generic names (`Request`, `Op`, `Ino`) become dcfs-wide; no clash found | `grep -rn 'namespace events\|events::' dcfs bench \| wc -l` |

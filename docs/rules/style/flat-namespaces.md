@@ -23,15 +23,15 @@ the qualifier) and `dcfs::sqlite3` (the SQLite wrapper layer). Call them as
 N2, N3, N5, N6). `backing` folded into `dcfs` as free functions (russ,
 2026-10-07: no exception) and is gone: `nested_dcfs_namespace` (below)
 refuses it back, and `tools/style_checks_allow.txt` holds no line of it.
-The syscall-shaped door wrappers of
+The syscall-shaped backing wrappers of
 `dcfs/backing_syscalls.h` all take a `Backing` prefix, uniformly
 (`BackingRead`, `BackingOpenat`, `BackingFsync`): every call site changes
-anyway, and once the qualifier goes a generic door name would bind silently
+anyway, and once the qualifier goes a generic wrapper name would bind silently
 to a same-named member or test helper (`Write`, `Mount`), now and for every
-future helper; the prefix keeps a door call recognisable. The specific names
+future helper; the prefix keeps a backing call recognisable. The specific names
 of `dcfs/backing.h` (`ResolveName`, `LookupOrPopulate`) stay, and only a
 real clash there is renamed. No wrapper class (russ, 2026-12-16, asked "If
-we rename the door side, why won't all calls become BackingFoo?", answered
+we rename the backing side, why won't all calls become BackingFoo?", answered
 "Ok" to: the syscall-shaped wrappers of `backing_syscalls.h` take the
 `Backing` prefix uniformly, `backing.h`'s specific names stay, only real
 clashes are renamed, no wrapper class).
