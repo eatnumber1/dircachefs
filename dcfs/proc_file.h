@@ -9,8 +9,9 @@
 
 namespace dcfs {
 
-// The whole text of the procfs file at `path` (/proc/self/mountinfo,
-// /proc/<pid>/task/<tid>/status), read to its end. procfs makes each one
+// The whole text of the procfs or sysfs file at `path`
+// (/proc/self/mountinfo, /proc/<pid>/task/<tid>/status,
+// /sys/dev/block/M:N/uevent), read to its end. procfs makes each one
 // as it is read; nothing on the backing filesystem is touched, and a
 // poisoned backing door (dcfs/backing_door.h) does not stop it.
 absl::StatusOr<std::string> ReadProcFile(std::string_view path);

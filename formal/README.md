@@ -1174,7 +1174,8 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_litmus_*.cfg` | `litmus_*_test` (small) | step 12.8: the litmus tests that must hold (`MClitmus.tla`; [the table](#the-backing-filesystems-crash-consistency)); 1 slot, 1-2 names, a fixed program of 2-3 mutations and an fsync or FSYNCDIR, 1 crash; every invariant and property besides | 761-1,874 each | seconds |
 | `no_stronger/*.cfg` | `no_stronger_than_*_test` (small) | step 25.28b: what those fsyncs do not guarantee, pinned ([Changing the model](#changing-the-model)); the same bounds, `LitmusOK` alone, the counterexample expected | 761-1,037 each | seconds |
 | `MC_durability.cfg` | `durability_test` (small) | step 25.28b: [The durability model](#the-durability-model) | 764 (440 before the sticky `failed` and `fsynced`, 2026-10-18) | seconds |
-| `MC_cachefs_wal_ext4.cfg`, `MC_cachefs_wal_xfs.cfg`, `MC_cachefs_wal_btrfs.cfg` | `cachefs_wal_ext4_test` and the others by name (small) | [The cache filesystem's WAL](#the-cache-filesystems-wal): 2 database pages, 3 frame slots, 3 commits, 2 power losses, repeated commits with `FreshAfterCrash` | 44,844, 44,844, 29,253 | 3-4 s (remote, 2026-12-17) |
+| `MC_cachefs_wal_ext4.cfg`, `MC_cachefs_wal_xfs.cfg`, `MC_cachefs_wal_btrfs.cfg`, `MC_cachefs_wal_btrfs_nocow.cfg` | `cachefs_wal_ext4_test` and the others by name (small) | [The cache filesystem's WAL](#the-cache-filesystems-wal): 2 database pages, 3 frame slots, 3 commits, 2 power losses, repeated commits with `FreshAfterCrash` | 44,844, 44,844, 29,253 | 3-4 s (remote, 2026-12-17) |
+| `limitations/cachefs_wal_ext4_writeback.cfg`, `limitations/cachefs_wal_ext4_nojournal.cfg` | `limitation_cachefs_wal_ext4_writeback_test`, `limitation_cachefs_wal_ext4_nojournal_test` (small) | [The cache filesystem's WAL](#the-cache-filesystems-wal), regimes the contract does not name: 1 database page, 2 frame slots, 3 commits, 1 power loss; `CrashSound` expected violated | see the tests | seconds |
 | `MC_cachefs_wal_ext4_larger.cfg` | `cachefs_wal_ext4_larger_test` (medium) | the same on ext4 with 4 slots and 4 commits | 952,871 | 40 s (remote, 2026-12-17) |
 | `MC_instance*.cfg` | `instance_test`, `instance_kill_test`, `instance_hand_test`, `instance_start_test` (small) | step 12.30: [The instance model](#the-instance-model) | see there | see there |
 
@@ -4264,17 +4265,44 @@ losses `cachefs_wal_no_chain` needs, finds nothing the three slots miss.
   (`SQLITE_POWERSAFE_OVERWRITE`, 1 by default in `sqliteInt.h`), and it is
   why a kSync commit pads nothing (`sqlite3WalOpen`'s
   `padToSectorBoundary`). No filesystem or kernel source states it.
-- On btrfs the cache files are copy on write: not `NOCOW` (`chattr +C`)
-  and not on a `nodatacow` mount, either of which writes data in place,
-  so a page could be cut as on ext4. A btrfs data page then is never seen
-  half written after a crash; that is argued from the design, not pinned
-  by a kernel-facts test.
-- ext4 is mounted `data=ordered` (its default), not `data=writeback`,
-  under which a size or an extent may reach the disk before the data and
-  expose stale blocks where the model reads zeros.
+- On btrfs a copy-on-write data page is never seen half written after a
+  crash; that is argued from the design, not pinned by a kernel-facts test.
+  NOCOW files and `nodatacow` mounts are the `btrfs_nocow` regime below.
+- ext4 has a journal that orders data (`data=ordered`, the default, or
+  `data=journal`); the `ext4_writeback` and `ext4_nojournal` regimes below
+  show what it does not hold without.
 - `FreshAfterCrash`, which dcfs does not keep today (above).
 
-dcfs checks none of the filesystem assumptions at start.
+dcfs checks the ext4 assumption and the filesystem's type at start and
+warns (`dcfs/cache_fs_regime.h`).
+
+**Regimes the contract does not name.** `Regime` also takes
+`"btrfs_nocow"`, `"ext4_writeback"` and `"ext4_nojournal"`:
+
+- `btrfs_nocow` (a file with `chattr +C`, or made on a `nodatacow` mount,
+  or in a NOCOW directory): the data is written in place and a page may be
+  cut, as on xfs (`Tears`), and the size follows the data: an ordered
+  extent of a NOCOW range completes after its data is written, and
+  `btrfs_finish_one_ordered` then advances `disk_i_size`
+  (`btrfs_inode_safe_disk_i_size_write`) in its NOCOW branch; an fsync
+  starts and waits for the ordered extents (`btrfs_sync_file`, Linux
+  v6.18). Its images are xfs's: `MC_cachefs_wal_btrfs_nocow.cfg` holds
+  `CrashSound` with the same 44,844 states, so dcfs does not warn for it.
+- `ext4_writeback` and `ext4_nojournal` (`StaleBlocks`): a size, or an
+  extent, can become durable before the data under it
+  (`Documentation/admin-guide/ext4.rst`, `data=writeback`; without a
+  journal the inode is written back on its own,
+  `fs/ext4/fsync.c:ext4_fsync_nojournal`), so a page the file grew onto and
+  never synced can read as the old content of its blocks instead of zeros.
+  The model lets such a piece hold any piece the run wrote. A frame a
+  crash lost, written to a block beyond the recovered size, then shows
+  through a later commit's unwritten piece of the same slot, chains from
+  the same predecessor and is kept: recovery returns a commit the crash had
+  lost, which the axiom does not allow. `CrashSound` is violated
+  (`limitations/cachefs_wal_ext4_writeback.cfg` and
+  `cachefs_wal_ext4_nojournal.cfg`: two commits, a crash, a third commit),
+  so dcfs warns for both. Content of another file or generation has other
+  salts and fails like zeros, which the model's piece set covers.
 
 Known bugs, each an assumption the property rests on put back (`Bug*`
 constants; small tests that expect `CrashSound` violated):

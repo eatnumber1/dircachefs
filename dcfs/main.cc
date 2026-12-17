@@ -49,6 +49,7 @@
 #include "dcfs/backing.h"
 #include "dcfs/backing_door.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/cache_fs_regime.h"
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/dead_holders.h"
@@ -466,6 +467,12 @@ absl::StatusOr<PreparedDaemon> PrepareDaemon(const HelperArgs &args,
            << " is in use by another dcfs process; two daemons cannot "
               "share one cache database";
   }
+
+  // F1564: the database file is made and locked, and SQLite has not made
+  // its -wal: a cache filesystem outside the crash contract is warned
+  // about, and the start goes on (a check that cannot run says so). Read
+  // from the locked descriptor itself.
+  WarnIfOutsideCrashContract(instance_lock->file(), cache_db);
 
   // SQLite gives a -wal/-shm file it creates itself the main database
   // file's mode, but only when it creates them: one left over from a cache

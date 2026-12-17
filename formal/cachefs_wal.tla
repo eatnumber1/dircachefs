@@ -16,7 +16,9 @@
 EXTENDS Integers, Sequences, FiniteSets
 
 CONSTANTS
-    Regime,      \* the cache filesystem: "ext4", "xfs" or "btrfs"
+    Regime,      \* the cache filesystem: "ext4", "xfs", "btrfs", or one
+                 \* outside the README's requirements: "btrfs_nocow" (NOCOW
+                 \* files), "ext4_writeback" (data=writeback), "ext4_nojournal"
     DbPages,     \* the database's pages (positive integers)
     Slots,       \* the WAL's frame slots
     MaxCommits,  \* commits in a behavior
@@ -39,7 +41,8 @@ CONSTANTS
     BugCkptNoDbSync,     \* a checkpoint completes with the database unsynced
     BugRestartKeepsSalt  \* a restart rewrites slot 1 on under the same header
 
-ASSUME /\ Regime \in {"ext4", "xfs", "btrfs"}
+ASSUME /\ Regime \in {"ext4", "xfs", "btrfs", "btrfs_nocow",
+                       "ext4_writeback", "ext4_nojournal"}
        /\ DbPages \subseteq Nat \ {0} /\ DbPages # {}
        /\ Slots \in Nat \ {0}
        /\ MaxCommits \in Nat /\ MaxCrashes \in Nat
@@ -255,9 +258,31 @@ CkptSyncWal ==
     /\ UNCHANGED <<wmem, dmem, dopts, info, gen, nckpt, rgens, mx, ckptDone,
                    next, nextGen, cur, opts, crashes, crashed>>
 
-\* A database page written over in place may be cut by a crash on ext4 and
-\* xfs; btrfs writes it elsewhere and switches to it whole (copy on write).
-TearsDb == IF Regime = "btrfs" THEN {} ELSE {Torn}
+\* A page written over in place may be cut by a crash: on ext4 and xfs, and
+\* on btrfs for a NOCOW file (written in place, with no data checksum);
+\* btrfs writes a copy-on-write page elsewhere and switches to it whole.
+Tears == Regime # "btrfs"
+TearsDb == IF Tears THEN {Torn} ELSE {}
+
+\* The regimes whose size can be made durable before the data under it
+\* (ext4 data=writeback: no ordering of data before metadata; ext4 without
+\* a journal: the inode's size is written back on its own): a page of the
+\* WAL never synced, read as zeros under data=ordered, can then hold the
+\* old content of its blocks. The model lets a piece whose synced content is
+\* Zero, with a write pending, hold any piece the run ever wrote: content of
+\* another file or generation has another salt and fails as zeros do, and the
+\* pieces of this run are all the model has. After a crash a page keeps the
+\* value the crash chose, so a page the file grows over again after a crash
+\* is not given stale content: the model is no superset of every stale
+\* outcome across crashes. That does not matter here, since these regimes
+\* violate CrashSound within one crash (limitations/cachefs_wal_ext4_*.cfg),
+\* and no configuration with StaleBlocks is claimed to hold.
+StaleBlocks == Regime \in {"ext4_writeback", "ext4_nojournal"}
+StaleValues == DOMAIN info \cup {Hdr(g) : g \in 1..nextGen - 1}
+Piece(j, h) ==
+    LET base == {x[h] : x \in wopts[j]}
+    IN IF StaleBlocks /\ Zero \in base /\ Cardinality(wopts[j]) > 1
+       THEN base \cup StaleValues ELSE base
 
 CkptBackfill ==
     /\ ckpt = "walsynced" /\ ckpt' = "backfilled"
@@ -290,9 +315,8 @@ CkptSyncDb ==
 (* differ is cut, so its checksum fails.                                   *)
 (***************************************************************************)
 PageChoices(j) ==
-    IF Regime = "btrfs" THEN wopts[j]
-    ELSE {<<a, b>> : a \in {x[1] : x \in wopts[j]},
-                     b \in {x[2] : x \in wopts[j]}}
+    IF ~Tears THEN wopts[j]
+    ELSE {<<a, b>> : a \in Piece(j, 1), b \in Piece(j, 2)}
 
 \* w[j + 1] is page j.
 RECURSIVE WalImagesFrom(_)

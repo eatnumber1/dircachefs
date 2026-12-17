@@ -38,6 +38,10 @@ class InstanceLock {
   InstanceLock &operator=(const InstanceLock &) = delete;
   ~InstanceLock() = default;
 
+  // The cache database's descriptor the lock is on, for a read of its
+  // filesystem's facts (cache_fs_regime.h): the very file that is locked.
+  const FileDescriptor &file() const { return fd_; }
+
   // Lets go of the lock now, at the end of a clean shutdown. Destroyed, it
   // lets go too, in the code that destroys it (a failed start's return).
   absl::Status Release() &&;

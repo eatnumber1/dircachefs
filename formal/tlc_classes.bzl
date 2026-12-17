@@ -22,6 +22,7 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "borndirty_recovery_test": "small",  # 3,288
     "borndirty_seq_test": "default",  # 326,482
     "cachefs_wal_btrfs_test": "small",  # 29,253
+    "cachefs_wal_btrfs_nocow_test": "small",  # 44,844
     "cachefs_wal_ext4_test": "small",  # 44,844
     "cachefs_wal_xfs_test": "small",  # 44,844
     "crash_ext4_test": "default",  # 402,796

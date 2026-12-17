@@ -4,6 +4,7 @@
 
 # backing and its lower layers (file_handle: name_to_handle_at/statx/openat/open_by_handle_at; device_id: fstatfs/ioctl/openat)
 //dcfs:backing
+//dcfs:cache_fs_regime
 //dcfs:clone_source
 //dcfs:clone_source_test_bin
 //dcfs:device_id
@@ -57,6 +58,7 @@
 //test/qemu:backing_probes
 //test/qemu:btrfs_root_item
 //test/qemu:guest
+//test/qemu:cache_fs_regime_test_bin
 //test/qemu:chrooted_daemon_test_bin
 //test/qemu:guest_test_bin
 //test/qemu:host_mounts_kept_test_bin

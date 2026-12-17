@@ -7178,6 +7178,34 @@ qemu_cc_test(
     ],
 )
 
+# A start whose cache database is on a filesystem outside the cache's crash
+# contract (ext4 data=writeback, or one the model does not cover: another
+# dcfs's mount) warns and serves; one inside it (ext4 data=ordered, btrfs)
+# logs no warning (F1564, formal/cachefs_wal.tla).
+qemu_cc_test(
+    name = "cache_fs_regime_test",
+    size = "small",
+    srcs = ["guest/cache_fs_regime_test.cc"],
+    dcfs = True,
+    # vdb, a btrfs, is the test's directory; vdc is mounted by the tests.
+    disks = [
+        ("vdb", "btrfs", "320M"),
+        ("vdc", "ext4", "64M"),
+    ],
+    deps = [
+        ":guest",
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A name the host mounts on after dcfs started is neither removed nor moved by
 # a request through dcfs (formal/ident.tla, HostMountsKept): its requests run
 # in the host's mount namespace, not the clone's.

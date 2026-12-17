@@ -1634,7 +1634,12 @@ tlc_test(
         config = "MC_cachefs_wal_%s.cfg" % regime,
         spec = "cachefs_wal.tla",
     )
-    for regime in ["ext4", "xfs", "btrfs"]
+    for regime in [
+        "ext4",
+        "xfs",
+        "btrfs",
+        "btrfs_nocow",
+    ]
 ]
 
 # A slot and a commit more, with the two power losses no_chain needs: no
@@ -1684,6 +1689,25 @@ tlc_test(
     expect_violation = "Invariant CrashSound is violated",
     spec = "cachefs_wal.tla",
 )
+
+# The ext4 regimes outside the cache filesystem's requirements, where the
+# property does not hold: a lost commit's frame persisted beyond the recovered
+# size shows again through a later commit's unwritten piece (StaleBlocks).
+[
+    tlc_test(
+        name = "limitation_cachefs_wal_%s_test" % regime,
+        resources = "small",
+        size = "small",
+        timeout = "short",
+        config = "limitations/cachefs_wal_%s.cfg" % regime,
+        expect_violation = "Invariant CrashSound is violated",
+        spec = "cachefs_wal.tla",
+    )
+    for regime in [
+        "ext4_writeback",
+        "ext4_nojournal",
+    ]
+]
 
 # The instance model (instance.tla; README.md, "The instance model"): a
 # killed daemon's locks released one at a time, the lock files in /run/dcfs,

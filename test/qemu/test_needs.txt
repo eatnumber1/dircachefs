@@ -185,6 +185,7 @@
 //test/qemu:boot_test | module_sd_mod | the modules bundle has sd_mod
 //test/qemu:boot_test | module_virtio_scsi | the modules bundle has virtio_scsi
 //test/qemu:boot_test | scsi | the modules bundle has virtio_scsi
+//test/qemu:cache_fs_regime_test | module_btrfs | the modules bundle has btrfs
 //test/qemu:caller_capabilities_test | ext4_acl | guest/caller_capabilities_test.cc:1999 sets system.posix_acl_access on an ext4 file
 //test/qemu:caller_capabilities_test | ext4_security | guest/caller_capabilities_test.cc:117 sets security.capability on an ext4 file
 //test/qemu:caller_capabilities_test | fuse_passthrough | guest/caller_capabilities_test.cc:1385 expects the passthrough write to succeed with root's reserve, which only a passthrough write runs as root

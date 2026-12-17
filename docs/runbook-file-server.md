@@ -38,6 +38,19 @@ All commands run as root (`sudo -i`).
 3. You are root. dcfs refuses to run as anyone else (README "Usage").
 4. The pool and every submount are mounted before dcfs starts: the fstab
    lines in step 3 order that.
+5. The filesystem under `/var/lib/dcfs` (russ's OS disk) keeps the cache
+   database's crash contract: xfs, btrfs (NOCOW is fine) or ext4 with a
+   journal mounted `data=ordered` (README "Requirements"). dcfs checks at
+   each start and logs a WARNING naming the violation, then starts; the
+   line is in the journal (README "What the log messages mean"):
+
+   ```bash
+   findmnt -no FSTYPE,OPTIONS -T /var/lib/dcfs
+   ```
+
+   Expect no `data=writeback` on ext4 (`dumpe2fs -h` shows `has_journal`).
+   A power loss on a cache outside the contract can leave a torn or stale
+   cache database that dcfs serves wrongly; wipe it then.
 
 ## 2. Install dcfs
 

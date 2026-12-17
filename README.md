@@ -105,6 +105,31 @@ The repository carries forward the history of a 2023 experiment called
   `btrfs filesystem show`/`blkid` report, reached through a btrfs-specific
   ioctl rather than the generic one. ZFS is not supported until OpenZFS
   implements `FS_IOC_GETFSUUID`; dcfs refuses to start on it.
+- **A cache filesystem that keeps the cache database's crash contract**
+  (the filesystem that holds `dcfs.cache_db`, not the backing pool). The
+  cache's recovery after a power loss rests on what its filesystem does
+  with the WAL SQLite keeps (`formal/cachefs_wal.tla`, `CrashSound`; "The
+  cache filesystem's WAL" in `formal/README.md`). The model holds on
+  **xfs**, on **btrfs** (copy-on-write, and NOCOW or `nodatacow` too: such
+  a file is written in place, as on xfs, and its size becomes durable only
+  after its data, `btrfs_finish_one_ordered`) and on **ext4 with a journal
+  that orders data before metadata** (`data=ordered`, the default, or
+  `data=journal`). It does not hold on **ext4 mounted `data=writeback`** or
+  **without a journal**: a size can become durable before its data, a block
+  shows what it held before, and a commit a crash had lost can come back
+  (`formal/limitations/cachefs_wal_ext4_writeback.cfg` and
+  `cachefs_wal_ext4_nojournal.cfg`). Nothing else is modelled. A **tmpfs**
+  cache cannot outlive a crash, so dcfs starts cold and says nothing. At
+  every start dcfs reads the filesystem type of the cache database
+  (`fstatfs`) and, on ext4, its data mode (the `options` file of its device
+  under `/proc/fs/ext4`, which lists the defaults too; the device's name
+  comes from `/sys/dev/block`), from the cache disk's metadata alone, never
+  the backing pool. It does not refuse to start outside the contract: it
+  logs one WARNING (see "What the log messages mean") and serves, and a
+  power loss can then leave a torn or stale cache database that dcfs
+  serves wrongly (`cache_fs_regime_test`; russ, 2026-12-16, row F1564: "Warn
+  and start", and 2026-12-17: "Warn, except tmpfs"). A cache on another
+  dcfs mount, which is FUSE, warns and runs (`ACacheOnAnotherDcfsWarnsAndRuns`).
 - **To build:** Bazel through
   [bazelisk](https://github.com/bazelbuild/bazelisk) (the repository pins
   Bazel 9.2.0 in `.bazelversion`). Every library dependency (Abseil,
@@ -898,6 +923,10 @@ dcfs itself failed at; warnings are what it noticed or survived.
 | WARNING `... its handle now reaches a different object ...; forgetting it (ESTALE)` | The object a cached row names was replaced behind dcfs (an inode number reused). Clients holding it get `ESTALE`. Same cause and remedy as above. |
 | ERROR `refusing OP on or inside the boundary stub ...` | A process used a stub (listing or creating inside it). Same remedy. |
 | WARNING `fusectl is not mounted at ... skipped ...` | See "Limitations". |
+| WARNING `the cache database X is on an ext4 mounted data=writeback, outside the cache's crash contract ...` | ext4 may show stale blocks of a file after a crash, and recovery can keep a commit the crash had lost. Mount it `data=ordered`, or move `dcfs.cache_db`. |
+| WARNING `the cache database X is on an ext4 with no journal, outside the cache's crash contract ...` | Same risk. `tune2fs -O has_journal` on the unmounted filesystem, or move `dcfs.cache_db`. |
+| WARNING `the cache database X is on a filesystem of type T, which the cache's crash contract does not cover ...` | T is the filesystem's name where dcfs knows it (`fuse`, `nfs`, `overlayfs`, `f2fs`, `ecryptfs`), else its `f_type` in hex. Only ext4 with a journal that orders data, xfs and btrfs are modelled (tmpfs warns not at all). Move `dcfs.cache_db` to one of them. |
+| WARNING `could not tell whether the filesystem of the cache database X keeps the cache's crash contract: ...` | The check could not read the filesystem's facts (a call failed, or procfs or sysfs is missing); dcfs started unchecked. Check the requirement in "Requirements" by hand. |
 | WARNING `the last run did not shut down cleanly (... a crash or power loss / the daemon died; same boot); recovered N dirty cache entries` | At start: the previous run ended without its clean-shutdown record. dcfs forgot what it had cached about the entries changed since the last sync point; they are re-read as needed. Nothing to do unless it recurs; then find out why the daemon dies (the kernel log, the syslog before the line). |
 | ERROR `could not probe recovered inode N ...` | During that recovery the backing filesystem could not be read for an entry (printed for the first ten). The entry stays dirty and is re-checked on access. Check the backing filesystem's health. |
 | WARNING `forgot N rows of objects removed by mutations the last run's end cut short` | Recovery housekeeping after a crash; informational. |
