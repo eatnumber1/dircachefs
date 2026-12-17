@@ -423,7 +423,7 @@ run_mode() {
 	if start_writer "$M/wd/data$S"; then
 		pass "$MODE-writer-open"
 	else
-		fail "$MODE-writer-open" "testutil writehold did not report READY: $(cat /tmp/writer.out)"
+		fail "$MODE-writer-open" "testutil writehold did not report READY: $(cat /tmp/writer.out)"; exit "$FAILED"
 	fi
 	# The writer's page stays dirty: the failure must meet it.
 	[ "$FSTYPE" = btrfs ] && [ "$PIN" = 1 ] && pin_inodes
