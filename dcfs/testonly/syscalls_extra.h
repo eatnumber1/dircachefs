@@ -87,6 +87,11 @@ absl::StatusOr<size_t> Sendmsg(const FileDescriptor &socket,
                                std::span<const std::byte> data,
                                std::span<const FileDescriptor *const> fds);
 
+// shutdown(2) of `how` (SHUT_RD, SHUT_WR or SHUT_RDWR) on a connected
+// socket: every descriptor of the connection, the peer's included, sees the
+// end of the stream, whoever else still holds it open.
+absl::Status Shutdown(const FileDescriptor &socket, int how);
+
 // The numbers of `fds`, which keep their owners: for an interface that
 // passes descriptors as ints (the vhost-user device's messages). Valid while
 // the descriptors are open.

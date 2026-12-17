@@ -123,6 +123,12 @@ class VhostUserBlk {
   // guest again (TimeTravelController::Release).
   absl::Status HandleBackendReply(const VhostUserMessage &message);
 
+  // Whether a request the guest kicked has not completed, or a call of the
+  // device has no reply yet: the guest closing its sockets now loses I/O.
+  bool IoInFlight() const {
+    return calls_in_flight_ > 0 || controller_->HasPending();
+  }
+
  private:
   struct Region {
     std::uint64_t guest_addr;

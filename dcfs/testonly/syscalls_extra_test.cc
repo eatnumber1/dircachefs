@@ -118,6 +118,22 @@ TEST(SyscallsExtraTest, SendmsgPassesAMemfdToRecvmsg) {
   EXPECT_THAT(DescriptorNumbers(received.fds), ::testing::SizeIs(1));
 }
 
+// shutdown(2) ends the stream for the peer even while a duplicate of the
+// shut-down descriptor is open, which closing the original would not.
+TEST(SyscallsExtraTest, ShutdownEndsThePeersStreamThoughADuplicateIsOpen) {
+  ASSERT_OK_AND_ASSIGN(auto pair,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor duplicate, syscalls::dup(pair.first));
+  ASSERT_THAT(Shutdown(pair.first, SHUT_RDWR), IsOk());
+  std::array<std::byte, 1> buffer = {};
+  ASSERT_OK_AND_ASSIGN(ReceivedMessage received,
+                       Recvmsg(pair.second, buffer, 0));
+  EXPECT_EQ(received.size, 0u);  // the end of the stream
+  // A descriptor that is not a connected socket is refused.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor memfd, MemfdCreate("m", 0));
+  EXPECT_EQ(StatusToErrno(Shutdown(memfd, SHUT_RDWR)), ENOTSOCK);
+}
+
 // Descriptors beyond max_fds are DataLoss: the kernel closes the surplus.
 TEST(SyscallsExtraTest, RecvmsgRefusesMoreDescriptorsThanItWasGiven) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor first, MemfdCreate("a", 0));
@@ -135,8 +151,7 @@ TEST(SyscallsExtraTest, RecvmsgRefusesMoreDescriptorsThanItWasGiven) {
 // Three descriptors sent to a buffer that holds two: the kernel installs two,
 // drops the third and sets MSG_CTRUNC (man 7 unix). The two it installed are
 // closed again, so the refusal leaks nothing.
-TEST(SyscallsExtraTest,
-     RecvmsgRefusesATruncatedControlMessage) {
+TEST(SyscallsExtraTest, RecvmsgRefusesATruncatedControlMessage) {
   ASSERT_OK_AND_ASSIGN(FileDescriptor first, MemfdCreate("a", 0));
   ASSERT_OK_AND_ASSIGN(FileDescriptor second, MemfdCreate("b", 0));
   ASSERT_OK_AND_ASSIGN(FileDescriptor third, MemfdCreate("c", 0));

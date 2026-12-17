@@ -355,6 +355,20 @@ TEST_F(ControllerTest, ACompletionDueWhileHeldWaitsForTheRelease) {
   EXPECT_EQ(wire_.to_guest.back(), Msg(TimeTravelOp::kRun, 1, kEarly));
 }
 
+TEST_F(ControllerTest, PendingWorkIsAQueuedCompletionOrAHold) {
+  EXPECT_FALSE(controller_->HasPending());
+  ASSERT_TRUE(controller_->Schedule(kEarly, Record('a')).ok());
+  EXPECT_TRUE(controller_->HasPending());
+  guest_.IdleUntil(kRequested);
+  controller_->Run().IgnoreError();
+  // The completion has run, so nothing is queued.
+  EXPECT_FALSE(controller_->HasPending());
+  controller_->Hold();
+  EXPECT_TRUE(controller_->HasPending());
+  ASSERT_TRUE(controller_->Release().ok());
+  EXPECT_FALSE(controller_->HasPending());
+}
+
 TEST_F(ControllerTest, ReleaseWithoutHoldIsAnError) {
   EXPECT_EQ(controller_->Release().code(),
             absl::StatusCode::kFailedPrecondition);

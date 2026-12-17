@@ -958,6 +958,18 @@ TEST_F(DeviceTest, ACallHoldsTheRunUntilTheGuestsReplyAndCarriesQueue0) {
   EXPECT_EQ(wire_.to_guest.back().op, TimeTravelOp::kRun);
 }
 
+TEST_F(DeviceTest, IoIsInFlightFromTheKickUntilTheGuestsReplyToTheCall) {
+  Handshake();
+  Submit(kFlush, 0, {});
+  EXPECT_FALSE(device_->IoInFlight());
+  ASSERT_THAT(Kick(), IsOk());
+  // Queued on the controller, not yet completed.
+  EXPECT_TRUE(device_->IoInFlight());
+  Idle();
+  EXPECT_EQ(driver_.calls.size(), 1u);
+  EXPECT_FALSE(device_->IoInFlight());
+}
+
 TEST_F(DeviceTest, AReplyWithNoCallOutstandingIsAnError) {
   EXPECT_THAT(ReplyToCall(), StatusIs(absl::StatusCode::kFailedPrecondition));
 }

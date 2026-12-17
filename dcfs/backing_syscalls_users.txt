@@ -184,6 +184,7 @@
 
 # the host-side test links of the UML time-travel controller and the vhost-user-blk device (row F1540): they read and write sockets, memfds and the image file with BackingRead, BackingPread, BackingPwrite and BackingFtruncate, because the thin_syscall_twin check refuses the thin calls of those names and tools/thin_syscall_twin_sites.txt only shrinks; the test of the testonly wrappers that pass descriptors does the same
 //dcfs/testonly:syscalls_extra_test_bin
+//test/qemu:combined_link_test
 //test/qemu:link_test_wire
 //test/qemu:socket_io
 //test/qemu:unix_links_test

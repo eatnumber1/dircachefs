@@ -91,6 +91,11 @@ class TimeTravelController {
   // time never goes backwards.
   absl::Status Schedule(std::uint64_t time, Completion completion);
 
+  // Whether a completion is queued or the guest is held: I/O the guest
+  // started that has not finished, so that the guest closing its sockets now
+  // is a loss of it, not an exit.
+  bool HasPending() const { return holds_ > 0 || !calendar_.empty(); }
+
   // A completion that wakes the guest (a VRING_CALL) calls Hold(). The guest
   // then answers with GET and a new REQUEST (time_travel_add_irq_event in
   // arch/um/kernel/time.c), which Run() serves while held: no RUN is sent

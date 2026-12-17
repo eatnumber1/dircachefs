@@ -161,6 +161,13 @@ absl::StatusOr<size_t> Sendmsg(const FileDescriptor &socket,
   return static_cast<size_t>(count);
 }
 
+absl::Status Shutdown(const FileDescriptor &socket, int how) {
+  if (::shutdown(FdAccess::Get(socket), how) == -1) {
+    return ErrnoToStatus(errno, "shutdown");
+  }
+  return absl::OkStatus();
+}
+
 std::vector<int> DescriptorNumbers(std::span<const FileDescriptor> fds) {
   std::vector<int> numbers;
   numbers.reserve(fds.size());
