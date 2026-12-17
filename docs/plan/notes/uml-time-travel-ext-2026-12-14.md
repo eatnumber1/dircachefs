@@ -442,6 +442,20 @@ without a deadline). Targets: `time_travel_schedule_write_first_test_uml`
 and `time_travel_schedule_read_first_test_uml`, each a write and a read
 whose natural order is the opposite of its rule.
 
+**Selectors (2026-12-17, for the sqlite_durability slices).** A rule side
+is `N` or `disk D read|write|flush K`, K counted per disk and kind in the
+guest's submission order (test/qemu/request_selector.h; the later
+`cut at` reuses it). There is no `fua` kind: v6.18 virtio_blk.c sends
+only `VIRTIO_BLK_T_FLUSH` and never sets `BLK_FEAT_FUA`, so
+block/blk-flush.c sends a FUA write as a write and then a flush. GET_ID
+and malformed requests count only in `N`. A request that waits for itself
+through its two names fails the kick at once with the path. A write
+racing its own flush on one disk is not visible to the guest (the held
+write completes at the flush's instant and both interrupts are handled
+before any task runs), so that class is tested at the device; the
+cross-disk class runs end to end in
+`time_travel_cross_disk_{unruled,ruled}_test_uml`.
+
 **Count first, and over 100 go to russ.** russ, 2026-12-14: "If a tests's
 nondeterminism has more than say 100 possible interleaving states, come to
 me to discuss". So before any schedule is enumerated, the interleavings of
