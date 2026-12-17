@@ -13,7 +13,6 @@ bench/dcfs_bench.cc 1
 dcfs/BUILD.bazel 2
 dcfs/backing.cc 9
 dcfs/backing.h 11
-dcfs/backing_door.h 1
 dcfs/device_id_test.cc 1
 dcfs/dir_cache_fs.cc 7
 dcfs/dir_cache_fs.h 7

@@ -46,6 +46,9 @@
 #include <linux/limits.h>
 #include <linux/magic.h>
 #include <linux/posix_acl.h>
+// include-cleaner looks for WIFEXITED in <stdlib.h>, not <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macro's header
+#include <stdlib.h>
 #include <sys/ioctl.h>  // IWYU pragma: keep (FS_IOC_* macros)
 #include <sys/mount.h>  // IWYU pragma: keep (MS_* macros)
 #include <sys/resource.h>
@@ -125,12 +128,12 @@
 #include "dcfs/clone_source.h"
 #include "dcfs/context.h"
 #include "dcfs/dead_holders.h"
+#include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
 #include "dcfs/fuse_ops.h"
 #include "dcfs/kernel_cache.h"
 #include "dcfs/metadata_cache.h"
 #include "dcfs/migrate.h"
-#include "dcfs/mount_dcfs.h"
 #include "dcfs/mount_fds.h"
 #include "dcfs/mount_options.h"
 #include "dcfs/protocol_events.h"
@@ -907,7 +910,7 @@ int __wrap_openat64(int dirfd, const char *path, int flags, ...) {
 
 // The credential switch's setgroups, dcfs::syscalls::setgroups wrapped at
 // link time (DIR_CACHE_FS_TEST_WRAPS; the mangled name is libc++'s
-// std::span).
+// std::span), and its setfsuid and setfsgid.
 namespace dcfs {
 namespace {
 
@@ -923,6 +926,16 @@ struct CredentialFault {
 };
 
 CredentialFault &Setgroups() {
+  static absl::NoDestructor<CredentialFault> fault;
+  return *fault;
+}
+
+CredentialFault &Setfsuid() {
+  static absl::NoDestructor<CredentialFault> fault;
+  return *fault;
+}
+
+CredentialFault &Setfsgid() {
   static absl::NoDestructor<CredentialFault> fault;
   return *fault;
 }
@@ -949,6 +962,48 @@ absl::Status WrapSetgroups(std::span<const gid_t> groups) {
           "14spanIKjLm18446744073709551615EEE"){WrapperScope::kSuite, ""};
   calls.Fired();
   return ErrnoToStatus(fault.err, "setgroups");
+}
+
+// dcfs::syscalls::setfsuid(uid_t) and setfsgid(gid_t), mangled (as
+// BUILD.bazel's SETFSUID and SETFSGID).
+absl::Status RealSetfsuid(uid_t uid) asm("__real__ZN4dcfs8syscalls8setfsuidEj");
+// External linkage is the point, as WrapSetgroups's.
+// NOLINTNEXTLINE(misc-use-internal-linkage)
+absl::Status WrapSetfsuid(uid_t uid) asm("__wrap__ZN4dcfs8syscalls8setfsuidEj");
+absl::Status WrapSetfsuid(uid_t uid) {
+  CredentialFault &fault = Setfsuid();
+  if (++fault.calls != fault.fail_at) return RealSetfsuid(uid);
+  // Only FailedRestoreTest injects it, which this binary's filter leaves to
+  // //dcfs:dir_cache_fs_failed_restore_test.
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs8syscalls8setfsuidEj"){
+          WrapperScope::kOptional,
+          "fires only in FailedRestoreTest, which another "
+          "target runs"};
+  calls.Fired();
+  return ProducedErrnoToStatus(
+      fault.err, absl::StrCat("setfsuid(", uid, ") did not take"));
+}
+
+absl::Status RealSetfsgid(gid_t gid) asm("__real__ZN4dcfs8syscalls8setfsgidEj");
+// External linkage is the point, as WrapSetgroups's.
+// NOLINTNEXTLINE(misc-use-internal-linkage)
+absl::Status WrapSetfsgid(gid_t gid) asm("__wrap__ZN4dcfs8syscalls8setfsgidEj");
+absl::Status WrapSetfsgid(gid_t gid) {
+  CredentialFault &fault = Setfsgid();
+  if (++fault.calls != fault.fail_at) return RealSetfsgid(gid);
+  [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "_ZN4dcfs8syscalls8setfsgidEj"){
+          WrapperScope::kOptional,
+          "fires only in FailedRestoreTest, which another "
+          "target runs"};
+  calls.Fired();
+  return ProducedErrnoToStatus(
+      fault.err, absl::StrCat("setfsgid(", gid, ") did not take"));
 }
 
 }  // namespace dcfs
@@ -11797,6 +11852,122 @@ TEST_F(DirCacheFSTest, SwitchWhoseSetgroupsFailsFailsTheRequestAsRoot) {
   ASSERT_OK_AND_ASSIGN(struct stat st,
                        BackingFstatat(DirFd::Cwd(), Path("pub/d")));
   EXPECT_EQ(st.st_uid, 1000u);
+}
+
+// A switch's restore that cannot put root's credentials back ends the
+// process at once ("the calling thread itself is now poison because it's
+// running as the wrong user, and must not touch the backing again": russ,
+// 2026-12-17), which backing_fault_test checks for its exit status, its log
+// line and its static destructors. Here the daemon, serving a MKDIR of a
+// caller other than root in a forked child, loses its restore: the child
+// exits with kMountExitFailure at once, serving nothing more, and the next
+// start, in the test's process, finds the cache as a crash leaves it: the
+// clean-shutdown flag unset and the MKDIR's parent dirty, which it recovers.
+// Its own target (dir_cache_fs_failed_restore_test).
+class FailedRestoreTest : public DirCacheFSTest {
+ protected:
+  // The caller of the request whose restore fails: not root.
+  static constexpr uid_t kCallerUid = 1000;
+  static constexpr gid_t kCallerGid = 1000;
+
+  // Runs the daemon in a forked child, which serves a MKDIR by kCallerUid and
+  // kCallerGid whose restore `fail_restore` arms to fail, and must exit with
+  // kMountExitFailure inside it. Then this process plays the next start over
+  // the same cache.
+  void RunUntilItExitsThenRestart(absl::FunctionRef<void()> fail_restore) {
+    ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("pub"), 0777), IsOk());
+    ASSERT_THAT(BackingFchmodat(DirFd::Cwd(), Path("pub"), 0777, 0), IsOk());
+    ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
+    if (child == 0) {
+      Serve(fail_restore);
+      // Not reached: the restore's failure ended the process.
+      syscalls::_exit(kServedOn);
+    }
+    int wait_status = -1;
+    ASSERT_THAT(syscalls::waitpid(child, &wait_status, 0), IsOkAndHolds(child));
+    ASSERT_TRUE(WIFEXITED(wait_status)) << wait_status;
+    EXPECT_EQ(WEXITSTATUS(wait_status), kMountExitFailure);
+    RestartOverTheDeadCache();
+  }
+
+ private:
+  // The exit status of a child that went on serving.
+  static constexpr int kServedOn = 42;
+
+  // The exit status of a child whose restore failed but whose flush found no
+  // log line saying so: not kMountExitFailure, so the parent can tell the
+  // exit it expects from any other (an ASan report exits 1).
+  static constexpr int kNoRestoreLogLine = 44;
+
+  // Sees the log line that says why the process ends, and ends the process
+  // with kNoRestoreLogLine at the flush that follows if it never came.
+  class RestoreLogSeen final : public absl::LogSink {
+   public:
+    RestoreLogSeen() { absl::AddLogSink(this); }
+    RestoreLogSeen(const RestoreLogSeen &) = delete;
+    RestoreLogSeen &operator=(const RestoreLogSeen &) = delete;
+    RestoreLogSeen(RestoreLogSeen &&) = delete;
+    RestoreLogSeen &operator=(RestoreLogSeen &&) = delete;
+    ~RestoreLogSeen() override { absl::RemoveLogSink(this); }
+    void Send(const absl::LogEntry &entry) override {
+      if (absl::StrContains(entry.text_message(),
+                            "cannot restore root's filesystem credentials")) {
+        seen_ = true;
+      }
+    }
+    void Flush() override {
+      if (!seen_) syscalls::_exit(kNoRestoreLogLine);
+    }
+
+   private:
+    bool seen_ = false;
+  };
+
+  void Serve(absl::FunctionRef<void()> fail_restore) {
+    RestoreLogSeen log_seen;
+    Start();
+    ASSERT_OK_AND_ASSIGN(InodeId pub, Id("pub"));
+    ASSERT_THAT(List(pub, false), IsOk());
+    ASSERT_THAT(SetCleanShutdown(db_, false), IsOk());  // A running daemon.
+    QueueRequest(FUSE_MKDIR, pub, MkdirBody("d"), kCallerUid, kCallerGid);
+    SessionLoop loop(se_, ctx_.request_unique);
+    fail_restore();
+    loop.Run().IgnoreError();
+  }
+
+  // This process as the next start over the cache the child left.
+  void RestartOverTheDeadCache() {
+    ASSERT_NO_FATAL_FAILURE(OpenCache());
+    ASSERT_OK_AND_ASSIGN(LookupResult pub,
+                         CachedLookup(ctx_, kRootInode, "pub"));
+    ASSERT_EQ(pub.kind, LookupResult::Kind::kFound);
+    EXPECT_THAT(GetCleanShutdown(db_), IsOkAndHolds(false));
+    EXPECT_THAT(Dirty(), Contains(pub.id));
+    EXPECT_THAT(ChildrenComplete(ctx_, pub.id), IsOkAndHolds(true));
+
+    // The next start recovers it: pub's listing is to be read again.
+    ASSERT_THAT(Restart("boot"), IsOk());
+    EXPECT_THAT(ChildrenComplete(ctx_, pub.id), IsOkAndHolds(false));
+  }
+};
+
+// setgroups ENOMEM: the kernel could not allocate the list. The mkdirat's
+// switch is the first setgroups, its restore the second.
+TEST_F(FailedRestoreTest, AFailedSetgroupsRestoreEndsTheProcess) {
+  RunUntilItExitsThenRestart(
+      [] { Setgroups() = {.fail_at = 2, .err = ENOMEM}; });
+}
+
+// setfsuid(0) does not take; the thread stays at the caller's fsuid. The
+// mkdirat's switch is the first setfsuid, its restore the second.
+TEST_F(FailedRestoreTest, AFailedSetfsuidRestoreEndsTheProcess) {
+  RunUntilItExitsThenRestart([] { Setfsuid() = {.fail_at = 2, .err = EPERM}; });
+}
+
+// setfsgid(0) does not take; the thread stays at the caller's fsgid. The
+// mkdirat's switch is the first setfsgid, its restore the second.
+TEST_F(FailedRestoreTest, AFailedSetfsgidRestoreEndsTheProcess) {
+  RunUntilItExitsThenRestart([] { Setfsgid() = {.fail_at = 2, .err = EPERM}; });
 }
 
 // A RELEASE says whether the open it ends could write (the lifetime model's

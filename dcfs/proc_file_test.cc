@@ -2,7 +2,6 @@
 #include "dcfs/proc_file.h"
 
 #include <fcntl.h>
-#include <sys/types.h>
 
 #include <cerrno>
 #include <cstddef>
@@ -15,7 +14,6 @@
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
-#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
@@ -23,7 +21,6 @@
 namespace dcfs {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 
 TEST(ProcFileTest, AFileThatCannotBeOpenedIsItsOpensError) {

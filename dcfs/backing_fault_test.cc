@@ -85,7 +85,6 @@ using ::testing::AllOf;
 using ::testing::Contains;
 using ::testing::Field;
 using ::testing::HasSubstr;
-using ::testing::Not;
 using ::testing::Optional;
 
 // The dummy a poisoned birth time holds (btime design note, section 0):
@@ -651,6 +650,11 @@ class WritesAtStaticDestruction {
  public:
   explicit WritesAtStaticDestruction(FileDescriptor file)
       : file_(std::move(file)) {}
+  WritesAtStaticDestruction(const WritesAtStaticDestruction &) = delete;
+  WritesAtStaticDestruction &operator=(const WritesAtStaticDestruction &) =
+      delete;
+  WritesAtStaticDestruction(WritesAtStaticDestruction &&) = delete;
+  WritesAtStaticDestruction &operator=(WritesAtStaticDestruction &&) = delete;
   ~WritesAtStaticDestruction() {
     constexpr std::string_view kText = "static destructors ran\n";
     BackingWrite(file_, kText.data(), kText.size()).status().IgnoreError();
@@ -660,19 +664,22 @@ class WritesAtStaticDestruction {
   FileDescriptor file_;
 };
 
-// The exit status of the child `ExpectsAnExitAtOnce` runs when its body
-// returns: the failed restore must never let it.
+// The exit statuses of the child `ExpectsAnExitAtOnce` runs when its body
+// returns (the failed restore must never let it), and when its two files
+// cannot be made.
 constexpr int kBodyReturned = 42;
+constexpr int kNoFiles = 43;
 
-// The whole of `name` in `dir`, which exists.
-std::string ContentsOf(const FileDescriptor &dir, std::string_view name) {
-  absl::StatusOr<FileDescriptor> file = BackingOpenat(dir, name, O_RDONLY);
-  EXPECT_THAT(file, IsOk());
-  if (!file.ok()) return "";
-  std::string text(4096, '\0');
-  absl::StatusOr<size_t> got = BackingRead(*file, text.data(), text.size());
-  EXPECT_THAT(got, IsOk());
-  return got.ok() ? text.substr(0, *got) : "";
+// The most `ContentsOf` reads: more than the log line and marker hold.
+constexpr size_t kMostRead = 4096;
+
+// Sets `text` to the whole of `name` in `dir`, which exists.
+void ContentsOf(const FileDescriptor &dir, std::string_view name,
+                std::string &text) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file, BackingOpenat(dir, name, O_RDONLY));
+  text.assign(kMostRead, '\0');
+  ASSERT_OK_AND_ASSIGN(size_t got, BackingRead(file, text.data(), text.size()));
+  text.resize(got);
 }
 
 // A restore of root's filesystem credentials that fails ends the process at
@@ -685,13 +692,15 @@ void ExpectsAnExitAtOnce(const FileDescriptor &dir,
                          absl::FunctionRef<void()> body) {
   constexpr std::string_view kLog = "exit_log";
   constexpr std::string_view kMarker = "exit_marker";
+  // chosen: an ordinary private file's mode.
+  constexpr mode_t kFileMode = 0600;
   ASSERT_OK_AND_ASSIGN(pid_t child, syscalls::fork());
   if (child == 0) {
     absl::StatusOr<FileDescriptor> log_file =
-        BackingOpenat(dir, kLog, O_CREAT | O_WRONLY | O_TRUNC, 0600);
+        BackingOpenat(dir, kLog, O_CREAT | O_WRONLY | O_TRUNC, kFileMode);
     absl::StatusOr<FileDescriptor> marker_file =
-        BackingOpenat(dir, kMarker, O_CREAT | O_WRONLY | O_TRUNC, 0600);
-    if (!log_file.ok() || !marker_file.ok()) syscalls::_exit(kBodyReturned + 1);
+        BackingOpenat(dir, kMarker, O_CREAT | O_WRONLY | O_TRUNC, kFileMode);
+    if (!log_file.ok() || !marker_file.ok()) syscalls::_exit(kNoFiles);
     WritesAtFlush log(*std::move(log_file));
     static WritesAtStaticDestruction marker(*std::move(marker_file));
     body();
@@ -705,7 +714,9 @@ void ExpectsAnExitAtOnce(const FileDescriptor &dir,
   ContentsOf(dir, kLog, logged);
   EXPECT_THAT(logged,
               HasSubstr("cannot restore root's filesystem credentials"));
-  EXPECT_EQ(ContentsOf(dir, kMarker), "") << "static destructors ran";
+  std::string marked;
+  ContentsOf(dir, kMarker, marked);
+  EXPECT_EQ(marked, "") << "static destructors ran";
   BackingUnlinkat(dir, kLog, 0).IgnoreError();
   BackingUnlinkat(dir, kMarker, 0).IgnoreError();
 }
@@ -915,10 +926,9 @@ TEST_F(BackingFaultTest, CapabilitiesThatCannotBePutBackExit) {
     st.capset_errno = EPERM;
     // The lowering.
     st.capset_calls_before_errno = 1;
-    SetAttrFd(Credentials{.uid = kNonRootCaller,
-                          .gid = kNonRootCaller,
-                          .groups = {}},
-              file_fd_, /*attr=*/{}, /*to_set=*/0)
+    SetAttrFd(
+        Credentials{.uid = kNonRootCaller, .gid = kNonRootCaller, .groups = {}},
+        file_fd_, /*attr=*/{}, /*to_set=*/0)
         .IgnoreError();
   });
 }

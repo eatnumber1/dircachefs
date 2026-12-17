@@ -1701,7 +1701,6 @@ DIR_CACHE_FS_TEST_DEPS = [
     ":session_loop",
     ":metadata_cache",
     ":migrate",
-    ":mount_dcfs",
     ":mount_fds",
     ":mount_options",
     ":protocol_events",
@@ -1754,6 +1753,9 @@ DIR_CACHE_FS_TEST_DEPS = [
 ]
 
 # dcfs::syscalls::setgroups(std::span<const gid_t>), mangled with libc++.
+# dcfs::syscalls::setfsuid(uid_t) and setfsgid(gid_t), mangled.
+SETFSUID = "_ZN4dcfs8syscalls8setfsuidEj"
+SETFSGID = "_ZN4dcfs8syscalls8setfsgidEj"
 SETGROUPS = "_ZN4dcfs8syscalls9setgroupsENSt3__14spanIKjLm18446744073709551615EEE"
 
 DIR_CACHE_FS_TEST_WRAPS = [
@@ -1770,8 +1772,11 @@ DIR_CACHE_FS_TEST_WRAPS = [
     # FUSE_DEV_IOC_BACKING_OPEN reaches it.
     "-Wl,--wrap=ioctl",
     "-Wl,--wrap=fuse_passthrough_close",
-    # The credential switch's setgroups (CredentialFault).
+    # The credential switch's setgroups, setfsuid and setfsgid
+    # (CredentialFault).
     "-Wl,--wrap=" + SETGROUPS,
+    "-Wl,--wrap=" + SETFSUID,
+    "-Wl,--wrap=" + SETFSGID,
 ] + [
     # Step 26.2: the backstop under the invariant checks' hooks (see
     # NoTransactionAt in dir_cache_fs_test.cc).
@@ -1819,15 +1824,31 @@ wrapped_qemu_cc_test(
     asan_mem = 1088,
     srcs = ["dir_cache_fs_test.cc"],
     # The fault sweep, the interrupt sweep, the slope and transaction-count
-    # tests have targets of their own.
+    # tests and the failed restore have targets of their own.
     args = ["--gtest_filter=-" + ":".join([
         "FaultSitesTest.*",
         "InterruptSweepTest.*",
         "SlopeTest.*",
         "Classes/SlopeClassTest.*",
         "TransactionCountTest.*",
+        "FailedRestoreTest.*",
     ])],
     disks = [("vdb", "ext4", "32M")],  # InitRoot needs FS_IOC_GETFSUUID
+    linkopts = DIR_CACHE_FS_TEST_WRAPS,
+    deps = DIR_CACHE_FS_TEST_DEPS,
+)
+
+# A credential switch that cannot be undone ends the process (FailedRestoreTest
+# in dir_cache_fs_test.cc). The tests run the daemon in a forked child; the
+# target is separate so that the wrappers of setfsuid and setfsgid, which fire
+# only in that child's tests, are declared for it alone.
+wrapped_qemu_cc_test(
+    name = "dir_cache_fs_failed_restore_test",
+    wrappers = "scenario",
+    size = "small",
+    srcs = ["dir_cache_fs_test.cc"],
+    args = ["--gtest_filter=FailedRestoreTest.*"],
+    disks = [("vdb", "ext4", "32M")],
     linkopts = DIR_CACHE_FS_TEST_WRAPS,
     deps = DIR_CACHE_FS_TEST_DEPS,
 )
@@ -1942,7 +1963,7 @@ TRACE_GROUP_FILTERS = {
     "a": ":".join(TRACE_GROUP_A),
     "b": ":".join(TRACE_GROUP_B),
     # Not the fault sweep, the interrupt sweep, the slope and
-    # transaction-count tests either: they record
+    # transaction-count tests and the failed restore either: they record
     # no trace and have targets of their own (as in dir_cache_fs_test's
     # filter).
     "c": "*-" + ":".join(TRACE_GROUP_A + TRACE_GROUP_B + [
@@ -1951,6 +1972,7 @@ TRACE_GROUP_FILTERS = {
         "SlopeTest.*",
         "Classes/SlopeClassTest.*",
         "TransactionCountTest.*",
+        "FailedRestoreTest.*",
     ]),
 }
 

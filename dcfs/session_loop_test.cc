@@ -30,8 +30,6 @@
 #include "dcfs/fd.h"
 #include "dcfs/session_loop.h"
 #include "dcfs/status.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "fuse_kernel.h"
 #include "fuse_lowlevel.h"

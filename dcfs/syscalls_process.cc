@@ -5,6 +5,9 @@
 #include <sched.h>
 #include <signal.h>
 #include <spawn.h>
+// include-cleaner looks for _Exit in <stdlib.h>, not <cstdlib>.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the function's header
+#include <stdlib.h>
 #include <sys/socket.h>
 #include <sys/syscall.h>
 #include <sys/types.h>

@@ -19,20 +19,16 @@
 #include <vector>
 
 #include "absl/container/fixed_array.h"
-#include "absl/log/log.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "dcfs/fd.h"
 #include "dcfs/status.h"
-#include "dcfs/syscalls_process.h"
-#include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
 namespace dcfs {
 namespace {
 
-using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 
 // The backing wrappers answer a failed syscall with its errno: a descriptor

@@ -541,9 +541,8 @@ TEST_F(SyscallsTest, MkdtempAndMkstempMakeFreshNames) {
 
 // Whether syscalls::fcntl takes `kCommand` with one integer argument.
 template <int kCommand>
-concept FcntlTakesAnIntegerArgument = requires(const FileDescriptor &fd) {
-  syscalls::fcntl<kCommand>(fd, 0);
-};
+concept FcntlTakesAnIntegerArgument =
+    requires(const FileDescriptor &fd) { syscalls::fcntl<kCommand>(fd, 0); };
 
 // Whether syscalls::fcntl takes `kCommand` and no argument.
 template <int kCommand>

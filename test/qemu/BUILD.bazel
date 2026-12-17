@@ -6584,6 +6584,7 @@ qemu_cc_test(
         ":guest",
         ":path_syscalls",
         "//dcfs:backing_syscalls",
+        "//dcfs:exit_status",
         "//dcfs:mount_dcfs",
         "//dcfs:proc_file",
         "//dcfs:status",

@@ -26,7 +26,6 @@
 
 #include "absl/base/log_severity.h"
 #include "absl/base/nullability.h"
-#include "absl/log/log.h"
 #include "absl/log/log_entry.h"
 #include "absl/log/log_sink.h"
 #include "absl/log/log_sink_registry.h"

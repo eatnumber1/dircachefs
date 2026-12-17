@@ -337,11 +337,11 @@ TEST(DaemonOutcomeTest, AnEndedSessionExitsZero) {
   EXPECT_THAT(DaemonOutcome(absl::OkStatus(), ""), IsOkAndHolds(0));
 }
 
-TEST(DaemonOutcomeTest, APoisonedDoorIsAFailure) {
-  absl::Status poisoned =
-      ProducedErrnoToStatus(EIO, "The backing filesystem is poisoned");
-  absl::StatusOr<int> outcome = DaemonOutcome(poisoned, "");
-  EXPECT_THAT(outcome, StatusIs(poisoned.code(), HasSubstr("is poisoned")));
+TEST(DaemonOutcomeTest, AFailedDeviceReadIsAFailure) {
+  absl::Status failed =
+      ProducedErrnoToStatus(EIO, "fuse_session_receive_buf failed");
+  absl::StatusOr<int> outcome = DaemonOutcome(failed, "");
+  EXPECT_THAT(outcome, StatusIs(failed.code(), HasSubstr("failed")));
   EXPECT_EQ(ExitStatusFor(outcome.status()), 32);
 }
 

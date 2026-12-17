@@ -49,6 +49,7 @@
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/backing_syscalls.h"
+#include "dcfs/exit_status.h"
 #include "dcfs/fd.h"
 #include "dcfs/mount_dcfs.h"
 #include "dcfs/proc_file.h"
@@ -685,15 +686,14 @@ TEST(FdsNeverPathsTest, TheDaemonStoppedBySignalLeavesADeadMount) {
   EXPECT_THAT(again->Unmount(), IsOk());
 }
 
-// A backing door poisoned while the daemon runs ends it, and it leaves its
+// A restore of root's credentials that fails while the daemon runs ends it at
+// once (backing.cc, ExitAfterFailedCredentialRestore), and it leaves its
 // mount for umount (russ, 2026-12-11: "On a backing failure do not unmount.
-// We can be a dead mount until the administrator intervenes.") and says why,
-// at WARNING, without reading the mount table through the poisoned door. The
-// door is poisoned as in a real failure: the restore of root's credentials
-// after a request fails (backing.cc, RestoreRoot), because strace makes every
-// setgroups(2) fail with ENOMEM, and a request from a caller other than root
-// switches to that caller's groups and back.
-TEST(FdsNeverPathsTest, APoisonedBackingDoorLeavesTheMountAndSaysSo) {
+// We can be a dead mount until the administrator intervenes.") and says why
+// first, in its flushed log. The restore fails as in a real failure, because
+// strace makes every setgroups(2) fail with ENOMEM, and a request from a
+// caller other than root switches to that caller's groups and back.
+TEST(FdsNeverPathsTest, AFailedCredentialRestoreEndsTheDaemonAndSaysSo) {
   std::string log = absl::StrCat(TestTmp(), "/strace_poisoned.log");
   ASSERT_OK_AND_ASSIGN(
       std::unique_ptr<DcfsMount> mount,
@@ -713,12 +713,11 @@ TEST(FdsNeverPathsTest, APoisonedBackingDoorLeavesTheMountAndSaysSo) {
                   Identity{.uid = kNobody, .gid = kNobody, .groups = {}}),
               testing::Not(IsOk()));
   ASSERT_OK_AND_ASSIGN(int wait_status, mount->Reap());
-  EXPECT_NE(wait_status, 0);
+  ASSERT_TRUE(WIFEXITED(wait_status)) << wait_status;
+  EXPECT_EQ(WEXITSTATUS(wait_status), kMountExitFailure);
   ASSERT_OK_AND_ASSIGN(std::string said, mount->Log());
-  EXPECT_THAT(said, HasSubstr("poisoning the backing filesystem"));
-  EXPECT_THAT(said, HasSubstr(absl::StrCat(
-                        "the mount at ", kMnt,
-                        " is left for umount: the backing door is poisoned")));
+  EXPECT_THAT(said, HasSubstr("cannot restore root's filesystem credentials "
+                              "after a request, exiting at once"));
   EXPECT_THAT(TopmostType(kMnt), IsOkAndHolds("fuse.dcfs"));
   ASSERT_THAT(BackingUmount2(kMnt, 0), IsOk());
 }
