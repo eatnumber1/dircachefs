@@ -3176,7 +3176,10 @@ while a request is in flight: a request takes the latency of its kind
 fires at its own time (`time_travel_disk_clock_test`). A test with no `disks`
 gets an unformatted 16 MiB `vda`, which no init mounts; one `vda` disk is
 formatted and mounted as under QEMU, and with several guest/init mounts the
-first only. `uml_boots = 2` boots the guest twice and
+first only. A disk of fstype `raw` is an unformatted sparse file that nothing
+mounts: the disk tests use it, because a mounted ext4 starts ext4lazyinit at a
+random guest time, which would shift their `TT-LOG` lines (the host seeds the
+guest's randomness). `uml_boots = 2` boots the guest twice and
 fails unless the `TT-LOG` lines of the boots are the same bytes
 (`time_travel_determinism_test`: 20 of 20 boots equal). The guest's clock
 counts in steps of 256 ns and a read in task context adds one, or two when an

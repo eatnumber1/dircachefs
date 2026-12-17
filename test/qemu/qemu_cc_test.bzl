@@ -132,7 +132,9 @@ def qemu_cc_test(
             only).
         args: command-line arguments for the test binary, written to
             /test/args (space-joined) and word-split by guest/init.
-        disks: optional list of (device, fstype, size) tuples, e.g.
+        disks: optional list of (device, fstype, size) tuples (fstype "raw":
+            an unformatted disk that nothing mounts, for a UML guest; its
+            image is a sparse file of the size), e.g.
             [("vdb", "ext4", "64M")]; the first one is mounted at
             /tmp/test_tmpdir (so TEST_TMPDIR is a real disk instead of
             tmpfs) by guest/init. See run-qemu.sh for the device-letter
@@ -299,8 +301,10 @@ def qemu_cc_test(
         **kwargs
     )
 
-    # "<device>:<fstype>": guest/init mounts the first disk as that type.
-    disk0 = disks[0][0] + ":" + disks[0][1] if disks else "-"
+    # "<device>:<fstype>": guest/init mounts the first disk as that type; "-"
+    # (no disk, or a raw one) mounts nothing.
+    mounted = disks and disks[0][1] != "raw"
+    disk0 = disks[0][0] + ":" + disks[0][1] if mounted else "-"
     data_pairs = ["%s:$(location %s)" % (_relpath(d), d) for d in data]
     # Data paths are relative to /test/data; these programs belong in /bin.
     data_pairs.append("../../bin/cost_report:$(location //test/qemu:cost_report)")

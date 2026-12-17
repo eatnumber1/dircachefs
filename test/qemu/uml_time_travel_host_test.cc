@@ -167,9 +167,9 @@ TEST(PairUmlTimeTravelHostDisksTest, PairsTheSocketsWithTheImagesByPosition) {
 }
 
 TEST(PairUmlTimeTravelHostDisksTest, RefusesListsOfUnequalLength) {
-  EXPECT_THAT(PairUmlTimeTravelHostDisks({"a.sock", "b.sock"}, {"a.img"})
-                  .status(),
-              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      PairUmlTimeTravelHostDisks({"a.sock", "b.sock"}, {"a.img"}).status(),
+      StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 TEST(PairUmlTimeTravelHostDisksTest, RefusesNoDisks) {
@@ -179,29 +179,29 @@ TEST(PairUmlTimeTravelHostDisksTest, RefusesNoDisks) {
 
 // `--vu=a,,b` is an empty path, which would be listened on as "".
 TEST(PairUmlTimeTravelHostDisksTest, RefusesAnEmptyElement) {
-  EXPECT_THAT(PairUmlTimeTravelHostDisks({"a.sock", ""}, {"a.img", "b.img"})
-                  .status(),
-              StatusIs(absl::StatusCode::kInvalidArgument));
-  EXPECT_THAT(PairUmlTimeTravelHostDisks({"a.sock", "b.sock"}, {"a.img", ""})
-                  .status(),
-              StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      PairUmlTimeTravelHostDisks({"a.sock", ""}, {"a.img", "b.img"}).status(),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(
+      PairUmlTimeTravelHostDisks({"a.sock", "b.sock"}, {"a.img", ""}).status(),
+      StatusIs(absl::StatusCode::kInvalidArgument));
 }
 
 TEST(PairUmlTimeTravelHostDisksTest, RefusesARepeatedSocket) {
-  EXPECT_THAT(PairUmlTimeTravelHostDisks({"a.sock", "a.sock"},
-                                         {"a.img", "b.img"})
-                  .status(),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       testing::HasSubstr("a.sock")));
+  EXPECT_THAT(
+      PairUmlTimeTravelHostDisks({"a.sock", "a.sock"}, {"a.img", "b.img"})
+          .status(),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               testing::HasSubstr("a.sock")));
 }
 
 // Two writable stores on one file would be two disks that alias.
 TEST(PairUmlTimeTravelHostDisksTest, RefusesARepeatedImage) {
-  EXPECT_THAT(PairUmlTimeTravelHostDisks({"a.sock", "b.sock"},
-                                         {"a.img", "a.img"})
-                  .status(),
-              StatusIs(absl::StatusCode::kInvalidArgument,
-                       testing::HasSubstr("a.img")));
+  EXPECT_THAT(
+      PairUmlTimeTravelHostDisks({"a.sock", "b.sock"}, {"a.img", "a.img"})
+          .status(),
+      StatusIs(absl::StatusCode::kInvalidArgument,
+               testing::HasSubstr("a.img")));
 }
 
 TEST_F(UmlTimeTravelHostTest, AHostWithNoDiskIsRefused) {

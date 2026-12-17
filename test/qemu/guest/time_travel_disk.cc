@@ -17,6 +17,7 @@
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
+#include "absl/strings/ascii.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
@@ -31,7 +32,6 @@ namespace {
 
 constexpr std::int64_t kNsPerSecond = 1'000'000'000;
 constexpr std::size_t kAlignment = 4096;
-constexpr char kDisk[] = "/dev/vda";
 
 // The number of `name=N` on the kernel command line.
 absl::StatusOr<std::uint64_t> CmdlineNumber(std::string_view cmdline,
@@ -102,9 +102,23 @@ DirectDisk::DirectDisk(FileDescriptor file,
                        std::unique_ptr<std::byte, Free> buffer)
     : file_(std::move(file)), buffer_(std::move(buffer)) {}
 
-absl::StatusOr<std::unique_ptr<DirectDisk>> DirectDisk::Open() {
+absl::StatusOr<std::uint64_t> DiskBytes(std::string_view name) {
+  // /sys/block/<disk>/size counts 512-byte sectors, whatever the disk's own.
+  constexpr std::uint64_t kSectorBytes = 512;
+  ASSIGN_OR_RETURN(std::string text,
+                   ReadProcFile(absl::StrCat("/sys/block/", name, "/size")));
+  std::uint64_t sectors = 0;
+  if (!absl::SimpleAtoi(absl::StripAsciiWhitespace(text), &sectors)) {
+    return absl::InvalidArgumentError(
+        absl::StrCat("the size of ", name, " is not a number: ", text));
+  }
+  return sectors * kSectorBytes;
+}
+
+absl::StatusOr<std::unique_ptr<DirectDisk>> DirectDisk::Open(
+    std::string_view path) {
   ASSIGN_OR_RETURN(FileDescriptor file,
-                   syscalls::open(kDisk, O_RDWR | O_DIRECT));
+                   syscalls::open(path, O_RDWR | O_DIRECT));
   std::unique_ptr<std::byte, Free> buffer(
       static_cast<std::byte *>(std::aligned_alloc(kAlignment, kRequestBytes)));
   if (buffer == nullptr) return absl::ResourceExhaustedError("no buffer");

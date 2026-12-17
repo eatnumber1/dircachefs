@@ -787,13 +787,47 @@ qemu_cc_test(
     ],
 )
 
+# Several disks under time-travel=ext (guest/time_travel_disks_test.cc): vda,
+# vdb and vdc, three vhost-user devices on the one controller, told apart by
+# size. vda is raw, so that guest/init mounts nothing on it (see
+# time_travel_determinism_test).
+qemu_cc_test(
+    name = "time_travel_disks_test",
+    size = "small",
+    srcs = ["guest/time_travel_disks_test.cc"],
+    disks = [
+        ("vda", "raw", "16M"),
+        ("vdb", "raw", "8M"),
+        ("vdc", "raw", "4M"),
+    ],
+    time_travel = "ext",
+    uml = True,
+    deps = [
+        ":time_travel_disk",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest",
+    ],
+)
+
 # The workload of the determinism check (guest/time_travel_determinism_test.cc):
 # disk requests of each kind with a timer pending, each logged with the guest's
-# clock. Two boots must log the same bytes.
+# clock. Two boots must log the same bytes. vda is raw, so that guest/init
+# mounts nothing: a mounted ext4 starts ext4lazyinit at a random guest time
+# (fs/ext4/super.c, ext4_li_request_new), and the host's randomness seeds the
+# guest's, so the requests it makes would shift a TT-LOG line from boot to
+# boot.
 qemu_cc_test(
     name = "time_travel_determinism_test",
     size = "small",
     srcs = ["guest/time_travel_determinism_test.cc"],
+    disks = [
+        ("vda", "raw", "16M"),
+        ("vdb", "raw", "8M"),
+        ("vdc", "raw", "4M"),
+    ],
     time_travel = "ext",
     uml = True,
     uml_boots = 2,

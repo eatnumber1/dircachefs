@@ -323,6 +323,8 @@ bool MakeImage(const Options &options, const Environment &environment,
     return Fail(absl::StrCat("cannot make ", path, ": ", ErrnoText(errno)));
   }
   close(fd);
+  // "raw": the sparse file as it is, which no init mounts.
+  if (disk.fstype == "raw") return true;
   if (disk.fstype == "ext4") {
     std::vector<std::string> argv = {options.mke2fs, "-q", "-F", "-t", "ext4"};
     argv.insert(argv.end(), disk.mkfs_options.begin(), disk.mkfs_options.end());

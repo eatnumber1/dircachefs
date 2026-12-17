@@ -9,6 +9,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <string_view>
 
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
@@ -37,11 +38,18 @@ absl::Status SleepNanoseconds(std::int64_t nanoseconds);
 // The bytes of one request, and the same size of buffer, aligned for O_DIRECT.
 inline constexpr std::size_t kRequestBytes = 4096;
 
-// /dev/vda opened for direct reads and writes. Every call returns the guest
+// The disk a test with one disk uses.
+inline constexpr char kFirstDisk[] = "/dev/vda";
+
+// The size of the disk /dev/`name` (such as "vdb") in bytes, from sysfs.
+absl::StatusOr<std::uint64_t> DiskBytes(std::string_view name);
+
+// A disk opened for direct reads and writes. Every call returns the guest
 // nanoseconds the request took, the clock read before and after it.
 class DirectDisk {
  public:
-  static absl::StatusOr<std::unique_ptr<DirectDisk>> Open();
+  static absl::StatusOr<std::unique_ptr<DirectDisk>> Open(
+      std::string_view path = kFirstDisk);
 
   absl::StatusOr<std::int64_t> Write(std::uint64_t offset);
   absl::StatusOr<std::int64_t> Read(std::uint64_t offset);

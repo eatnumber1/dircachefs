@@ -37,7 +37,9 @@ def test_modules(disks, extra = [], rootfs = False):
     # for it to drive.
     modules["virtio_blk"] = True
     for disk in disks:
-        modules[_FS_MODULES[disk[1]]] = True
+        # A raw disk (fstype "raw") has no file system to need a module for.
+        if disk[1] != "raw":
+            modules[_FS_MODULES[disk[1]]] = True
         if disk[0].startswith("sd"):
             modules["virtio_scsi"] = True
             modules["sd_mod"] = True
