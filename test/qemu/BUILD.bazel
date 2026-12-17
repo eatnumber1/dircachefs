@@ -7448,6 +7448,45 @@ cc_test(
     ],
 )
 
+# The device side of vhost-user for one virtio-blk queue, in virtual time (row
+# F1540, step 5), behind links so that vhost_user_blk_test needs no UML.
+cc_library(
+    name = "vhost_user_blk",
+    testonly = 1,
+    srcs = [
+        "vhost_user_blk.cc",
+        "vhost_user_blk_requests.cc",
+    ],
+    hdrs = [
+        "vhost_user_blk.h",
+        "vhost_user_blk_wire.h",
+    ],
+    deps = [
+        ":time_travel_controller",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "vhost_user_blk_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["vhost_user_blk_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":time_travel_controller",
+        ":vhost_user_blk",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The line the guest's /init prints, which the guest and the runner share.
 cc_library(
     name = "uml_boot_marker",
