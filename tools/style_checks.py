@@ -80,6 +80,7 @@ MATCHER_RULES = (
     "check_in_production",
     "const_local_value",
     "dcfs_qualified_inside_dcfs",
+    "door_defined_in_tu",
     "door_twin_call",
     "friend_of_testonly",
     "function_names",
@@ -308,7 +309,7 @@ def split_report_only(counts):
 HIT_RE = re.compile(r"//\s*HIT(?:\s+([a-z][a-z0-9_-]*))?\s*$")
 FIXTURE_RE = re.compile(
     r"^(?:.*/)?(?P<rule>[a-z_]+?)(?:_layer)?"
-    r"(?P<kind>_bad|_good|_exempt_test|_exempt)?\.cc$")
+    r"(?P<kind>_bad|_good|_exempt_test|_exempt)?\.(?:cc|h)$")
 # A fixture that must sit at a real file's path, for a matcher that exempts
 # by file name: <rule>_paths/dcfs/<name>.cc (the BUILD glob names only dcfs/).
 # It is checked as a _bad file, so its HIT lines are the whole report and a
@@ -377,9 +378,10 @@ def fixture_problems(findings, sources):
 # seconds (an `ours` of `anything()`). So the filter stays in the queries and
 # is checked here.
 OURS_FILTER = "(^|/)" + OURS.pattern[1:]
-# The two matchers of the door layer, which read dcfs/backing_syscalls.{h,cc}
+# The matchers of the door layer, which read dcfs/backing_syscalls.{h,cc}
 # only: a path filter of their own is their scope, not a tree of OURS skipped.
-DOOR_LAYER_MATCHERS = frozenset({"backing_door_guard", "door_twin_call"})
+DOOR_LAYER_MATCHERS = frozenset({"backing_door_guard", "door_defined_in_tu",
+                                 "door_twin_call"})
 # A matcher with a location condition on the declaration its match refers to
 # (the befriended class), not on the match itself: it still says `ours` for
 # the match, and the condition is not a filter that skips trees.

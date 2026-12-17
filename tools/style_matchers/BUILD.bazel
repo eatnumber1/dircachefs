@@ -12,11 +12,16 @@ filegroup(
     visibility = ["//visibility:public"],
 )
 
-# The fixtures' sources, for //tools:style_matchers_test.
+# The fixtures' sources, for //tools:style_matchers_test: the .cc files, and
+# the headers of a matcher that reports in a header (door_defined_in_tu).
 filegroup(
     name = "fixture_sources",
     srcs = glob(
-        ["**/*.cc"],
+        [
+            "**/*.cc",
+            "*_bad.h",
+            "*_good.h",
+        ],
     ),
     visibility = ["//tools:__pkg__"],
 )
@@ -30,7 +35,9 @@ cc_library(
     srcs = glob(
         [
             "*_bad.cc",
+            "*_bad.h",
             "*_good.cc",
+            "*_good.h",
             "*_test.cc",
             "*_paths/dcfs/*.cc",
             "testonly/*.cc",

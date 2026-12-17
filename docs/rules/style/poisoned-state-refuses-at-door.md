@@ -56,6 +56,10 @@ the file makes a function a door, not the namespace's name. Linkage does
 not matter: a `static` function of a named namespace there is a door
 too, so a helper goes in an anonymous namespace, whose functions (like
 member functions and lambdas) are no door;
+`tools/style_matchers/door_defined_in_tu.query` reports a door
+`backing_syscalls.h` declares that the translation unit of
+`backing_syscalls.cc` does not define (a door defined in another file
+would pass the guard check unread);
 `tools/style_matchers/thin_syscall_twin.query` reports a call of a thin
 `syscalls::` function that has a `backing::` twin (its names are checked
 against `backing_syscalls.h`) anywhere but in the two layers themselves,

@@ -413,7 +413,8 @@ def main():
             ARGS["outputs"].append(arg)
         elif arg.endswith((".flags.txt", ".macros.txt", ".expected.txt")):
             continue
-        elif arg.endswith(".cc"):
+        elif arg.endswith((".cc", ".h")):
+            # A fixture header: door_defined_in_tu reports in one.
             ARGS["sources"].append(arg)
         else:
             rest.append(arg)

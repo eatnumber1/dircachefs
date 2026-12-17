@@ -59,6 +59,33 @@ class StyleMatchersTest(unittest.TestCase):
                 self.assertFalse(re.search(regex.group(1), path),
                                  "%s matches %s" % (name, path))
 
+    def test_the_definition_matcher_reads_the_header_in_the_source_tu(self):
+        """door_defined_in_tu.query reports declarations of the real door
+        header, wants their bodies in the door header or source, and runs
+        only in the translation unit of the real door source: its three file
+        regexes must match those files and not a look-alike."""
+        query = read(next(path for path in ARGS["queries"]
+                          if path.endswith("door_defined_in_tu.query")))
+        regexes = re.findall(r'isExpansionInFileMatching\("([^"]*)"\)', query)
+        self.assertEqual(3, len(regexes), regexes)
+        header, body, source = regexes
+        for prefix in ("", "./", "/x/execroot/_main/"):
+            for name in ("dcfs/backing_syscalls.h", "dcfs/backing_syscalls.cc"):
+                self.assertTrue(re.search(body, prefix + name), "body: " + name)
+        for path in ("dcfs/backing.h", "dcfs/backing.cc",
+                     "dcfs/backing_syscalls.inc", "dcfs/syscalls.cc",
+                     "dcfs/backing_syscalls_test.cc"):
+            self.assertFalse(re.search(body, path), "body regex: " + path)
+        for prefix in ("", "./", "/x/execroot/_main/"):
+            self.assertTrue(re.search(header, prefix + "dcfs/backing_syscalls.h"))
+            self.assertTrue(re.search(source, prefix + "dcfs/backing_syscalls.cc"))
+        for path in ("dcfs/backing_syscalls.cc", "dcfs/backing.h",
+                     "dcfs/syscalls.h", "dcfs/backing_syscalls_test.h"):
+            self.assertFalse(re.search(header, path), "header regex: " + path)
+        for path in ("dcfs/backing_syscalls.h", "dcfs/backing.cc",
+                     "dcfs/backing_syscalls_test.cc", "dcfs/syscalls.cc"):
+            self.assertFalse(re.search(source, path), "source regex: " + path)
+
     def test_the_char_pointer_matcher_reads_the_exit_files(self):
         """The exit-file regex of char_pointer_string.query must match the
         real exits and not a look-alike: backing_syscalls.{h,cc}, the
@@ -152,7 +179,8 @@ def main():
             continue
         elif arg.endswith(".query"):
             ARGS["queries"].append(arg)
-        elif arg.endswith(".cc"):
+        elif arg.endswith((".cc", ".h")):
+            # A fixture header: door_defined_in_tu reports in one.
             ARGS["sources"].append(arg)
         else:
             rest.append(arg)

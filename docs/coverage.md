@@ -164,6 +164,12 @@ add its row here.
 | `tools/style_matchers/door_twin_call_bad.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/door_twin_call_good.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 | `tools/style_matchers/thin_syscall_twin_layer_bad.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/door_defined_in_tu_bad.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/door_defined_in_tu_bad.h` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/door_defined_in_tu_good.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/door_defined_in_tu_good.h` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/door_defined_in_tu_exempt_test.cc` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
+| `tools/style_matchers/testonly/door_defined_in_tu_elsewhere.h` | `(no coverage record)` | the fixture is input of clang-query in style_matchers_test (as every matcher fixture): compiled for the matcher and never linked or run, so no instrumented binary contains it |
 
 ## Known coverage artifacts
 
