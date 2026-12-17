@@ -2069,56 +2069,6 @@ absl::Status MountFusectl() {
   return BackingMount("fusectl", kFusectl, "fusectl", 0, nullptr);
 }
 
-// What DirCacheFS::Destroy relies on (F1555; docs/design.md "Access times",
-// which cites the kernel functions): with the daemon gone, a passthrough write
-// still reaches the backing file; on a file with a capability the dead mount's
-// ENOTCONN counts as no capability, so the backing filesystem removes it alone;
-// a setuid bit a caller without CAP_FSETID must clear is a SETATTR the dead
-// mount refuses, so that write fails with ENOTCONN and changes nothing.
-TEST(DeadMountFactsTest, PassthroughWritesGoOnWithoutTheDaemon) {
-  std::string src = Path(TestTmp(), "dead_src");
-  std::string mnt = Path(TestTmp(), "dead_mnt");
-  ASSERT_THAT(Mkdir(src), IsOk());
-  ASSERT_THAT(Mkdir(mnt), IsOk());
-  for (std::string_view name : {"plain", "cap", "setuid"}) {
-    ASSERT_THAT(
-        MakeFile(Path(src, name), 0, 0, name == "setuid" ? 04755 : 0644),
-        IsOk());
-  }
-  ASSERT_THAT(SetFileCapability(Path(src, "cap")), IsOk());
-  ASSERT_OK_AND_ASSIGN(
-      std::unique_ptr<DcfsMount> daemon,
-      DcfsMount::Start(
-          {.source = src, .mountpoint = mnt, .cache_db = "/cache/dead.db"}));
-  ASSERT_OK_AND_ASSIGN(pid_t pid, daemon->Running());
-  ASSERT_OK_AND_ASSIGN(FileDescriptor plain,
-                       syscalls::open(Path(mnt, "plain"), O_WRONLY));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor cap,
-                       syscalls::open(Path(mnt, "cap"), O_WRONLY));
-  ASSERT_OK_AND_ASSIGN(FileDescriptor setuid,
-                       syscalls::open(Path(mnt, "setuid"), O_WRONLY));
-  ASSERT_THAT(syscalls::kill(pid, SIGKILL), IsOk());
-  EXPECT_THAT(daemon->Reap(), IsOk());
-
-  EXPECT_EQ(Result(Pwrite(plain, "x\n", 2, 0).status()), "ok");
-  EXPECT_THAT(ReadFileToString(Path(src, "plain")),
-              IsOkAndHolds("x\nst-data\n"));
-  EXPECT_EQ(Result(Pwrite(cap, "x\n", 2, 0).status()), "ok");
-  EXPECT_EQ(Capability(Path(src, "cap")), "ENODATA");
-  EXPECT_EQ(ResultWithout(
-                CAP_FSETID,
-                [&] { return Pwrite(setuid, "x\n", 2, 0).status(); }),
-            "ENOTCONN");
-  EXPECT_EQ(Mode(Path(src, "setuid")), "4755");
-  EXPECT_THAT(ReadFileToString(Path(src, "setuid")),
-              IsOkAndHolds("test-data\n"));
-  // The dead mount's own answer to the closes.
-  for (FileDescriptor *fd : {&plain, &cap, &setuid}) {
-    EXPECT_EQ(Result(fd->Close()), "ENOTCONN");
-  }
-  EXPECT_THAT(Umount2(mnt, 0), IsOk());
-}
-
 // What the umount helper reads to learn that an unmount ended the superblock:
 // the connection directory's name in fusectl leads nowhere once the last mount
 // is gone. Removing a connection d_invalidate()s its dentry, so the name no

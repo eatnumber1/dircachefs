@@ -72,7 +72,7 @@ TEST(DestroyWithOpenFileTest, TheShutdownIsCleanAndRecordedClean) {
   EXPECT_TRUE(WIFEXITED(wait_status) && WEXITSTATUS(wait_status) == 0)
       << "wait status " << wait_status;
   // A passthrough write needs no daemon: it reaches the backing file through
-  // the dead mount (kernel_facts_test, DeadMountFactsTest).
+  // the dead mount (kernel_facts_dead_mount_test, DeadMountFactsTest).
   ASSERT_THAT(Write(writer, "+more", 5), IsOkAndHolds(5));
   // The dead mount answers the close with ENOTCONN, which is its own answer.
   EXPECT_THAT(reader.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
@@ -118,8 +118,8 @@ std::string Capability(std::string_view path) {
 // getxattr through dcfs recorded during the open: a write through the dead
 // mount removes it on the backing alone (the kernel's file_remove_privs of
 // the FUSE file gets ENOTCONN, so the backing's own removes it:
-// kernel_facts_test, DeadMountFactsTest), and the clean start that follows
-// serves it as gone, not from the record.
+// kernel_facts_dead_mount_test, DeadMountFactsTest), and the clean start that
+// follows serves it as gone, not from the record.
 TEST(DestroyWithOpenFileTest, ACapabilityAWriteAfterItRemovedIsNotServed) {
   std::string src = absl::StrCat(TestTmp(), "/destroy_cap_src");
   std::string mnt = "/mnt";

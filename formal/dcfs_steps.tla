@@ -491,7 +491,8 @@ BeginShutdown ==
 \* checks no connection), and the kernel's file_remove_privs of the FUSE
 \* file gets ENOTCONN, so the backing filesystem removes F's
 \* security.capability itself (fs/backing-file.c:backing_file_write_iter;
-\* kernel_facts_test, DeadMountFactsTest). dcfs sees nothing of it.
+\* kernel_facts_dead_mount_test, DeadMountFactsTest). dcfs sees nothing of
+\* it.
 \* Out of band to the dirty set: the stop cleared F's row, so a power loss
 \* before the backing writes it back may lose it while a fill of the next
 \* run has recorded it (limitations/dead_write_power_loss). Off unless a

@@ -1506,7 +1506,7 @@ file", `formal/dcfs.tla`):
   (`security/commoncap.c:cap_inode_need_killpriv`), and lets the backing
   filesystem remove it alone; a setuid bit a caller without
   `CAP_FSETID` must clear is a `SETATTR` the dead mount refuses, so that
-  write fails with `ENOTCONN` (`kernel_facts_test`,
+  write fails with `ENOTCONN` (`kernel_facts_dead_mount_test`,
   `DeadMountFactsTest`). So a read the kernel still makes after that is
   not seen, as a write through a mapping after the unmount is not: after
   the restart dcfs may serve that file's access time from before it, until
