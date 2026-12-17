@@ -381,15 +381,22 @@ RecoverForgetting(d, forget) ==
 \* own, not an argument of Recover, so that TLC's coverage still names the
 \* action Recover.
 RecoverMore(d) == d
+\* First the start's TRUNCATE checkpoint (Migrate, before anything
+\* commits), a durable point: every frame the start then commits is of a
+\* new WAL generation, so none can repeat the bytes of a commit a power
+\* loss dropped (cachefs_wal.tla's OpenRestart and Started;
+\* known_bugs/cachefs_wal_no_ckpt_at_open). A crash before it is a crash
+\* in mode "recover" before this step, with dbOpts as it was.
 Recover ==
     /\ mode = "recover"
     /\ \E forget \in SUBSET PresentNames(RecoverDirty(dbCur)) :
-         Commit(RecoverMore([RecoverForgetting(dbCur, forget)
-                                EXCEPT !.dirty = dbCur.dirty,
-                                       !.fDirty = dbCur.fDirty,
-                                       !.fWritten = dbCur.fWritten,
-                                       !.edirty = dbCur.edirty]),
-                FALSE)
+         CommitAfter({dbCur},
+                     RecoverMore([RecoverForgetting(dbCur, forget)
+                                    EXCEPT !.dirty = dbCur.dirty,
+                                           !.fDirty = dbCur.fDirty,
+                                           !.fWritten = dbCur.fWritten,
+                                           !.edirty = dbCur.edirty]),
+                     FALSE)
     /\ mode' = "start"
     /\ UNCHANGED <<bCur, bSeq, seq, inflight, eseq, durableD, ge, fm, running,
                    ps, servedWrong, stamp, muts, crashes>>

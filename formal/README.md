@@ -1174,9 +1174,9 @@ populated. Every configuration but `MC_long_names.cfg` sets it to `{}`.
 | `MC_litmus_*.cfg` | `litmus_*_test` (small) | step 12.8: the litmus tests that must hold (`MClitmus.tla`; [the table](#the-backing-filesystems-crash-consistency)); 1 slot, 1-2 names, a fixed program of 2-3 mutations and an fsync or FSYNCDIR, 1 crash; every invariant and property besides | 761-1,874 each | seconds |
 | `no_stronger/*.cfg` | `no_stronger_than_*_test` (small) | step 25.28b: what those fsyncs do not guarantee, pinned ([Changing the model](#changing-the-model)); the same bounds, `LitmusOK` alone, the counterexample expected | 761-1,037 each | seconds |
 | `MC_durability.cfg` | `durability_test` (small) | step 25.28b: [The durability model](#the-durability-model) | 764 (440 before the sticky `failed` and `fsynced`, 2026-10-18) | seconds |
-| `MC_cachefs_wal_ext4.cfg`, `MC_cachefs_wal_xfs.cfg`, `MC_cachefs_wal_btrfs.cfg`, `MC_cachefs_wal_btrfs_nocow.cfg` | `cachefs_wal_ext4_test` and the others by name (small) | [The cache filesystem's WAL](#the-cache-filesystems-wal): 2 database pages, 3 frame slots, 3 commits, 2 power losses, repeated commits with `FreshAfterCrash` | 44,844, 44,844, 29,253 | 3-4 s (remote, 2026-12-17) |
+| `MC_cachefs_wal_ext4.cfg`, `MC_cachefs_wal_xfs.cfg`, `MC_cachefs_wal_btrfs.cfg`, `MC_cachefs_wal_btrfs_nocow.cfg` | `cachefs_wal_ext4_test` and the others by name (small) | [The cache filesystem's WAL](#the-cache-filesystems-wal): 2 database pages, 3 frame slots, 3 commits, 2 power losses, repeated commits, the start's checkpoint | 58,103, 58,103, 38,398, 58,103 | 4-5 s (remote, 2026-12-17) |
 | `limitations/cachefs_wal_ext4_writeback.cfg`, `limitations/cachefs_wal_ext4_nojournal.cfg` | `limitation_cachefs_wal_ext4_writeback_test`, `limitation_cachefs_wal_ext4_nojournal_test` (small) | [The cache filesystem's WAL](#the-cache-filesystems-wal), regimes the contract does not name: 1 database page, 2 frame slots, 3 commits, 1 power loss; `CrashSound` expected violated | see the tests | seconds |
-| `MC_cachefs_wal_ext4_larger.cfg` | `cachefs_wal_ext4_larger_test` (medium) | the same on ext4 with 4 slots and 4 commits | 952,871 | 40 s (remote, 2026-12-17) |
+| `MC_cachefs_wal_ext4_larger.cfg` | `cachefs_wal_ext4_larger_test` (medium) | the same on ext4 with 4 slots and 4 commits | 1,142,506 | 58 s (remote, 2026-12-17) |
 | `MC_instance*.cfg` | `instance_test`, `instance_kill_test`, `instance_hand_test`, `instance_start_test` (small) | step 12.30: [The instance model](#the-instance-model) | see there | see there |
 
 `small_coverage_test` and `nolock_small_coverage_test` (large, step
@@ -4085,9 +4085,10 @@ is the default 4096 (`SQLITE_DEFAULT_PAGE_SIZE`).
 | Step | What it does | SQLite |
 |---|---|---|
 | `CommitStep(W, sync)` | Writes one frame per page in `W`, the last with the commit mark. After a complete checkpoint it first restarts the WAL (salt-1 plus one: a new generation; frames from slot 1 again). The first frame of a WAL writes the file header and fsyncs it, also at `synchronous=NORMAL`, with new random salts when nCkpt is 0 and the old ones otherwise. A kSync commit fsyncs the WAL after its frames | `walFrames`, `walRestartLog`, `walRestartHdr`, `walWriteOneFrame`; `wal.h`: `WAL_SYNC_FLAGS`, `CKPT_SYNC_FLAGS`; `pager.c`: `sqlite3PagerSetFlags` |
-| `RepeatStep(c1, sync)` | With `Repeats`: a commit that writes, at the same slots, the bytes of commit `c1`, which a crash lost (below); with `FreshAfterCrash` never the first commit after a crash | `walFrames` after `walIndexRecover` |
+| `RepeatStep(c1, sync)` | With `Repeats`: a commit that writes, at the same slots, the bytes of commit `c1`, which a crash lost (below); like `CommitStep`, never between a crash and the start's checkpoint | `walFrames` after `walIndexRecover` |
 | `DurablePoint` | An fsync of the WAL | `Connection::MakeDurable` (`xSync`) |
 | `CkptSyncWal`, `CkptBackfill`, `CkptSyncDb` | A checkpoint: fsync the WAL, copy each page's last frame into the database file, fsync it and mark the WAL copied (nBackfill = mxFrame) | `walCheckpoint` |
+| `OpenRestart` | The start's TRUNCATE checkpoint over a WAL recovery left no frame in: the header restarted in memory, so the next commit restarts the WAL (with frames to copy the start's checkpoint is the three steps above) | `walCheckpoint`, `walRestartHdr`; `Migrate` |
 | `Crash` | A power loss, then the next process's recovery | `walIndexRecover`, `walDecodeFrame` |
 
 **The file layout.** A frame is a 24-byte header and a page, after a
@@ -4134,25 +4135,31 @@ commit whose bytes equal those of a commit the crash lost, at the same
 slots, therefore chains exactly as it did, and the lost commit's later
 frames, still on the disk, chain from it again: a second crash can
 recover them, a database dcfs's axiom does not allow.
-`limitations/cachefs_wal_repeated_lost_commit.cfg` shows it (3,483
-states): commits 1, 2 and 3 of page 1 in slots 1 to 3; a crash keeps
-slots 1 and 3 and loses slot 2, and recovery keeps commit 1; a commit
-writes commit 2's bytes again into slot 2, and a crash may now recover
-commit 3, which this run never made. What rules it out is
-`FreshAfterCrash`: the first commit after a crash writes bytes no
-earlier run wrote. Every later commit then chains from those bytes, which
-no lost frame does. The regime configurations run with `Repeats` and
-`FreshAfterCrash` and hold.
+`known_bugs/cachefs_wal_no_ckpt_at_open` shows it (3,918 states):
+commits 1, 2 and 3 of page 1 in slots 1 to 3; a crash keeps slots 1 and
+3 and loses slot 2, and recovery keeps commit 1; a commit writes commit
+2's bytes again into slot 2, and a crash may now recover commit 3, which
+this run never made. dcfs's starts could do that before `Migrate` began
+with a checkpoint: `Migrate`, `RecoverDirty` and `ForgetUnnamedRows` each
+committed a function of the recovered database before anything new.
 
-dcfs does not keep `FreshAfterCrash` today. Its fresh content is
-`StartRun`'s kSync transaction, which writes the new boot id
-(`SetCleanShutdown`, `SetBootId`; `dcfs/backing.cc`), but three
-transactions can commit before it, each a function of the recovered
-database and so able to repeat a lost commit's bytes: `Migrate` (from
-`main.cc`, before `Startup`), `RecoverDirty` and `ForgetUnnamedRows`
-(`dcfs/metadata_cache.cc`, called by `StartRun` before the boot id). The
-rule needs those to follow the boot id's commit, or the boot id to join
-the first of them; until then `CrashSound` rests on the limitation above.
+What rules it out is the start's checkpoint (`OpenRestart`, `Started`):
+`Migrate` begins with a TRUNCATE checkpoint (`Connection::Checkpoint`),
+before anything commits. It copies what recovery kept into the database
+file and restarts the WAL header (`walRestartHdr`: salt-1 plus one, a
+random salt-2), also when recovery kept no frame, and the next commit
+writes that header. Every frame the run commits then carries the new
+salts, so no frame a crash lost chains from any of them, whatever bytes
+the run writes. A new boot id in the first commit would not do: SQLite
+writes a commit's pages in page order, so its frames before the boot id's
+page may repeat a lost commit's and, if a crash keeps those and not the
+boot id's, chain the lost commit's later frames again; and a fresh or
+older cache has no boot id to write before `Migrate` commits. The regime
+configurations run with `Repeats` and the checkpoint, and hold;
+`dcfs/migrate_test.cc`'s `TheFirstCommitOfAStartWritesANewWalHeader`
+checks that the code writes a new header before `Migrate`'s own commit.
+`dcfs.tla` has the checkpoint as a durable point at the start of
+`Recover` (`dcfs_steps.tla`; `CommitAfter`, `dcfs_base.tla`).
 
 **Spilled transactions.** A transaction larger than the page cache
 (`cache_size`, -2000 by default) spills frames before its commit
@@ -4233,11 +4240,10 @@ argument that the bound covers them:
   at most two neighbouring slots, the header and a restart. Three slots
   hold a restart over a two-slot old WAL, a commit of two frames, a stale
   frame after a recovered one, and a repeated commit with the frame after
-  it: every configuration the known bugs and the limitation need. A
-  longer run repeats them.
+  it: every configuration the known bugs need. A longer run repeats them.
 
-The larger configuration, a slot more, a commit more and the two power
-losses `cachefs_wal_no_chain` needs, finds nothing the three slots miss.
+The larger configuration, a slot more, a commit more and two power
+losses, finds nothing the three slots miss.
 
 **Left out**, each argued in the module's comments or here:
 
@@ -4271,7 +4277,6 @@ losses `cachefs_wal_no_chain` needs, finds nothing the three slots miss.
 - ext4 has a journal that orders data (`data=ordered`, the default, or
   `data=journal`); the `ext4_writeback` and `ext4_nojournal` regimes below
   show what it does not hold without.
-- `FreshAfterCrash`, which dcfs does not keep today (above).
 
 dcfs checks the ext4 assumption and the filesystem's type at start and
 warns (`dcfs/cache_fs_regime.h`).
@@ -4287,21 +4292,23 @@ warns (`dcfs/cache_fs_regime.h`).
   (`btrfs_inode_safe_disk_i_size_write`) in its NOCOW branch; an fsync
   starts and waits for the ordered extents (`btrfs_sync_file`, Linux
   v6.18). Its images are xfs's: `MC_cachefs_wal_btrfs_nocow.cfg` holds
-  `CrashSound` with the same 44,844 states, so dcfs does not warn for it.
+  `CrashSound` with the same 58,103 states, so dcfs does not warn for it.
 - `ext4_writeback` and `ext4_nojournal` (`StaleBlocks`): a size, or an
   extent, can become durable before the data under it
   (`Documentation/admin-guide/ext4.rst`, `data=writeback`; without a
   journal the inode is written back on its own,
   `fs/ext4/fsync.c:ext4_fsync_nojournal`), so a page the file grew onto and
   never synced can read as the old content of its blocks instead of zeros
-  (below, "Stale blocks"). A frame a crash lost, written to a block
-  beyond the recovered size, then shows through a later commit's unwritten
-  piece of the same slot, chains from
-  the same predecessor and is kept: recovery returns a commit the crash had
-  lost, which the axiom does not allow. `CrashSound` is violated
+  (below, "Stale blocks"). `CrashSound` is violated on both
   (`limitations/cachefs_wal_ext4_writeback.cfg` and
-  `cachefs_wal_ext4_nojournal.cfg`: two commits, a crash, a third commit),
-  so dcfs warns for both.
+  `cachefs_wal_ext4_nojournal.cfg`), so dcfs warns for both: commits 1 and
+  2 of one page in slots 1 and 2; a checkpoint copies commit 2 into the
+  database file, fsyncs it and truncates the WAL; a crash before the
+  truncation is durable keeps the old WAL, but a block it freed, under
+  slot 2, holds another file's data, so recovery keeps commit 1 over the
+  database file's commit 2. Without the start's checkpoint a lost frame
+  also comes back through a later commit's unwritten piece
+  (`known_bugs/cachefs_wal_no_ckpt_at_open`'s scenario, with stale blocks).
 
 <a id="stale-blocks"></a>**Stale blocks.** What a crash may show of the WAL
 on those two regimes, in Linux v6.18:
@@ -4389,10 +4396,11 @@ constants; small tests that expect `CrashSound` violated):
 | Variant | Assumption | The counterexample |
 |---|---|---|
 | `cachefs_wal_no_wal_sync` | a kSync commit fsyncs the WAL before it returns (`walFrames`, at `WAL_SYNC_FLAGS`) | a kSync commit whose frame a crash loses; the axiom has only that commit left |
-| `cachefs_wal_no_chain` | recovery checks the checksum chain, not each frame alone | commit 1 (slot 1); commit 2 (slots 2 and 3); a crash keeps slots 1 and 3; recovery keeps commit 1; commit 3 writes slot 2; a crash may keep commit 2's stale slot 3, valid by itself and of the same salt, read as committed |
+| `cachefs_wal_no_chain` | recovery checks the checksum chain, not each frame alone; only without the start's checkpoint too, which by itself makes every stale frame of an older salt (`BugNoCkptAtOpen` as well: with the checkpoint the variant holds) | commit 1 (slot 1); commit 2 (slots 2 and 3); a crash keeps slots 1 and 3; recovery keeps commit 1; commit 3 writes slot 2; a crash may keep commit 2's stale slot 3, valid by itself and of the same salt, read as committed |
 | `cachefs_wal_header_not_synced` | a restart's header is fsynced before the frames that overwrite the old WAL (`walFrames`' `syncHeader`; SQLite's ticket ff5be73dee, an overwritten WAL page persisted out of order); on btrfs | two commits of page 1, a checkpoint, a restart's commit of both pages: its frames reach the disk, its header does not, and recovery replays the old commit 1 over a database that holds commit 2 |
 | `cachefs_wal_ckpt_no_wal_sync` | a checkpoint fsyncs the WAL before it copies (`walCheckpoint`) | a commit; the checkpoint's copy of its page is torn by a crash that also loses the frame, so nothing covers the torn page |
 | `cachefs_wal_ckpt_no_db_sync` | a complete checkpoint fsyncs the database file (`walCheckpoint`) | a commit, a checkpoint, the restart's commit; a crash keeps the new header and loses the copied page |
+| `cachefs_wal_no_ckpt_at_open` | the start checkpoints before its first commit (`Migrate`) | commits 1, 2 and 3 in slots 1 to 3; a crash loses slot 2; a commit repeats commit 2's bytes; a crash recovers commit 3 (above) |
 | `cachefs_wal_restart_keeps_salt` | a restart writes a new header, salt-1 plus one (`walRestartHdr`), so its frames never chain from the old one | two commits of page 1, a checkpoint, a restart's commit of both pages under the same header; a crash keeps the old frame in slot 1, which still chains from the header, and loses the new frame in slot 2: recovery replays commit 1 over a database that holds commit 2 |
 
 ```sh
@@ -4405,7 +4413,7 @@ bazel test //formal:cachefs_wal_ext4_test //formal:cachefs_wal_xfs_test \
            //formal:known_bug_cachefs_wal_ckpt_no_wal_sync_test \
            //formal:known_bug_cachefs_wal_ckpt_no_db_sync_test \
            //formal:known_bug_cachefs_wal_restart_keeps_salt_test \
-           //formal:limitation_cachefs_wal_repeated_lost_commit_test
+           //formal:known_bug_cachefs_wal_no_ckpt_at_open_test
 ```
 
 ## The instance model

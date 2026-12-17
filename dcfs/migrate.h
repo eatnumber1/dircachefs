@@ -45,6 +45,12 @@ struct RootIdentity {
 
 // Creates or validates the dcfs schema in `db`.
 //
+// First, before it or anything else commits, a TRUNCATE checkpoint
+// (Connection::Checkpoint), after which the next commit starts the WAL
+// again under new salts: the cache's crash safety needs that of every
+// start (migrate.cc says why), so Migrate is the first thing a start does
+// with the database it opened.
+//
 // If `db` is a fresh database (neither a `cache_state` nor a v1 `meta`
 // table), this runs schema.sql and seeds it, all inside a single
 // transaction:

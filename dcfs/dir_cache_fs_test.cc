@@ -191,8 +191,9 @@ absl::AnyInvocable<void()> &SyncfsHook() {
 }
 
 // The inode whose every fsync fails with EIO (0: none): the cache
-// database's WAL (WalInode), for a durable point that fails (SQLite's unix
-// VFS syncs with fsync).
+// database's WAL (WalInode), for a durable point that fails, or its main
+// file (DbInode), for a checkpoint that fails (SQLite's unix VFS syncs with
+// fsync).
 ino_t &FsyncFailsFor() {
   static ino_t ino = 0;
   return ino;
@@ -8022,6 +8023,27 @@ TEST_F(DirCacheFSTest, AnOwedSyncThatFailsFailsTheStartAndStaysOwed) {
   EXPECT_EQ(paid.count, 1);
   EXPECT_THAT(GetSyncOwed(db_), IsOkAndHolds(false));
   ctx_.events = &NoProtocolEvents();
+}
+
+// The start's checkpoint (Migrate's first step), failed: the cache
+// filesystem refuses the fsync of the database file that ends the copy of
+// the WAL's frames. The start fails with the cache disk's EIO, a Status
+// main.cc returns before it serves, and a start after the fault clears
+// succeeds over the same database.
+TEST_F(DirCacheFSTest, AFailedCheckpointAtStartFailsTheStart) {
+  Start();
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0) << "a commit, in the WAL";
+  ASSERT_OK_AND_ASSIGN(FileDescriptor source, OpenSource());
+  ASSERT_OK_AND_ASSIGN(RootIdentity root, ProbeRoot(ctx_, source));
+
+  FsyncFailsFor() = DbInode();
+  absl::Status started = Migrate(db_, root);
+  FsyncFailsFor() = 0;
+  EXPECT_EQ(ErrnoOf(started), EIO) << started;
+  EXPECT_THAT(started,
+              StatusIs(::testing::_, HasSubstr("the start's checkpoint")));
+
+  EXPECT_THAT(Migrate(db_, root), IsOk());
 }
 
 // Every refused operation on a stub, with its errno (review L2): removing

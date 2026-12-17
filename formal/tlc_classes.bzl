@@ -21,10 +21,10 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "borndirty_nolock_test": "default",  # 116,224
     "borndirty_recovery_test": "small",  # 3,288
     "borndirty_seq_test": "default",  # 326,482
-    "cachefs_wal_btrfs_test": "small",  # 29,253
-    "cachefs_wal_btrfs_nocow_test": "small",  # 44,844
-    "cachefs_wal_ext4_test": "small",  # 44,844
-    "cachefs_wal_xfs_test": "small",  # 44,844
+    "cachefs_wal_btrfs_test": "small",  # 38,398
+    "cachefs_wal_btrfs_nocow_test": "small",  # 58,103
+    "cachefs_wal_ext4_test": "small",  # 58,103
+    "cachefs_wal_xfs_test": "small",  # 58,103
     "crash_ext4_test": "default",  # 402,796
     "crash_metaprefix_test": "default",  # 335,050
     "ident_btime_drop_test": "default",  # 183,493
@@ -82,12 +82,13 @@ TLC_CLASS_OF_LOOP_TARGET = {
     "known_bug_borndirty_sync_keeps_durable_test": "small",  # 507
     "known_bug_borndirty_trusts_any_row_test": "small",  # 338
     "known_bug_borndirty_two_commits_test": "small",  # 171
-    "known_bug_cachefs_wal_ckpt_no_db_sync_test": "small",  # 5,347
-    "known_bug_cachefs_wal_ckpt_no_wal_sync_test": "small",  # 184
-    "known_bug_cachefs_wal_header_not_synced_test": "small",  # 13,759
-    "known_bug_cachefs_wal_no_chain_test": "small",  # 1,272
+    "known_bug_cachefs_wal_ckpt_no_db_sync_test": "small",  # 2,825
+    "known_bug_cachefs_wal_ckpt_no_wal_sync_test": "small",  # 179
+    "known_bug_cachefs_wal_header_not_synced_test": "small",  # 5,243
+    "known_bug_cachefs_wal_no_chain_test": "small",  # 1,352
+    "known_bug_cachefs_wal_no_ckpt_at_open_test": "small",  # 3,918
     "known_bug_cachefs_wal_no_wal_sync_test": "small",  # 5
-    "known_bug_cachefs_wal_restart_keeps_salt_test": "small",  # 13,478
+    "known_bug_cachefs_wal_restart_keeps_salt_test": "small",  # 498
     "known_bug_cap_kept_present_over_truncate_test": "small",  # not yet measured
     "known_bug_adopted_cap_recorded_test": "small",  # not yet measured
     "known_bug_adopted_phase3_cap_recorded_test": "small",  # not yet measured

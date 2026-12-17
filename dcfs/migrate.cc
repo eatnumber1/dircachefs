@@ -199,6 +199,17 @@ absl::Status ValidateExistingSchema(sqlite3::Connection &db,
 }  // namespace
 
 absl::Status Migrate(sqlite3::Connection &db, const RootIdentity &root) {
+  // First a TRUNCATE checkpoint, before anything commits (these
+  // transactions, then StartRun's): it restarts the WAL header with new
+  // salts even with no frame to copy (sqlite3.c walRestartHdr), and the
+  // next commit writes that header. A transaction recomputed from the
+  // recovered database may write the very bytes a commit lost to a power
+  // loss wrote; under new salts no frame that loss left can chain from it
+  // (formal/cachefs_wal.tla, OpenRestart and CrashSound; formal/README.md,
+  // "The cache filesystem's WAL"). One daemon owns the database (main.cc's
+  // instance lock), so no reader holds the checkpoint back.
+  RETURN_IF_ERROR(db.Checkpoint())
+      << "the start's checkpoint of the cache database";
   ASSIGN_OR_RETURN(bool has_state, TableExists(db, "cache_state"));
   ASSIGN_OR_RETURN(bool has_v1_meta, TableExists(db, "meta"));
   if (!has_state && !has_v1_meta) {

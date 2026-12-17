@@ -19,6 +19,7 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "sqlite3.h"
 
 namespace dcfs {
 namespace {
@@ -27,6 +28,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::HasSubstr;
+using ::testing::Ne;
 
 // Views the bytes of `s` as a blob for Statement::Bind() -- see the
 // AsBlob() comment in migrate.cc. Several schema columns exercised directly
@@ -96,6 +98,68 @@ TEST_F(MigrateTest, FreshDatabaseMigratesAndSeedsRoot) {
   EXPECT_THAT(CountRows(db_, "directories WHERE inode = 1"), IsOkAndHolds(1));
   EXPECT_THAT(CountRows(db_, "filesystems WHERE parent_inode IS NULL"),
               IsOkAndHolds(1));
+}
+
+// The salts of the WAL header in `db`'s WAL file as it is now: bytes 16 to
+// 23, which every frame must repeat to be valid
+// (https://sqlite.org/fileformat2.html#walformat). Read through SQLite's own
+// handle of the file (SQLITE_FCNTL_JOURNAL_POINTER, as
+// Connection::MakeDurable reaches it); a WAL shorter than its header is an
+// error (xRead's SQLITE_IOERR_SHORT_READ).
+absl::StatusOr<std::string> WalSalts(sqlite3::Connection &db) {
+  constexpr int kSaltsOffset = 16;
+  constexpr int kSaltsSize = 8;
+  sqlite3_file *wal = nullptr;
+  RET_CHECK_EQ(
+      sqlite3_file_control(db.Get(), "main", SQLITE_FCNTL_JOURNAL_POINTER,
+                           static_cast<void *>(&wal)),
+      SQLITE_OK);
+  RET_CHECK(wal != nullptr && wal->pMethods != nullptr) << "no WAL is open";
+  std::string salts(kSaltsSize, '\0');
+  RET_CHECK_EQ(
+      wal->pMethods->xRead(wal, salts.data(), kSaltsSize, kSaltsOffset),
+      SQLITE_OK)
+      << "the WAL holds no header";
+  return salts;
+}
+
+// The first commit of a start that finds frames in the WAL, as any start
+// after an unclean stop does, writes them under a new WAL header: Migrate
+// begins with a TRUNCATE checkpoint, so that commit (here Migrate's own, an
+// older cache started fresh) restarts the WAL with new salts. A crash's lost
+// frames, of the old salts, can then never chain from what this run writes,
+// even if it writes the very bytes a lost commit did
+// (formal/cachefs_wal.tla, OpenRestart;
+// known_bugs/cachefs_wal_no_ckpt_at_open).
+TEST(MigrateWalTest, TheFirstCommitOfAStartWritesANewWalHeader) {
+  // gtest's TempDir is TEST_TMPDIR, with a slash.
+  std::string path =
+      absl::StrCat(::testing::TempDir(), "first_commit_new_header.sqlite");
+  std::string last_run_salts;
+  {
+    ASSERT_OK_AND_ASSIGN(sqlite3::Connection last_run,
+                         sqlite3::ConnectionFactory{.path = path}.Open());
+    ASSERT_THAT(Migrate(last_run, TestRoot()), IsOk());
+    ASSERT_THAT(
+        last_run.Exec(absl::StrCat("UPDATE cache_state SET schema_version = ",
+                                   kSchemaVersion - 1)),
+        IsOk());
+    ASSERT_OK_AND_ASSIGN(last_run_salts, WalSalts(last_run));
+    // A stop with no checkpoint: closing the last connection otherwise
+    // checkpoints and deletes the WAL (SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+    // sqlite3.h).
+    ASSERT_EQ(sqlite3_db_config(last_run.Get(),
+                                SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, 1, nullptr),
+              SQLITE_OK);
+  }
+
+  ASSERT_OK_AND_ASSIGN(sqlite3::Connection db,
+                       sqlite3::ConnectionFactory{.path = path}.Open());
+  ASSERT_THAT(Migrate(db, TestRoot()), IsOk());
+
+  EXPECT_THAT(GetSchemaVersion(db), IsOkAndHolds(kSchemaVersion))
+      << "Migrate committed the fresh start";
+  EXPECT_THAT(WalSalts(db), IsOkAndHolds(Ne(last_run_salts)));
 }
 
 TEST_F(MigrateTest, MigratingAgainIsANoOp) {

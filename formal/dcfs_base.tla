@@ -479,9 +479,12 @@ BAns(r, b) ==
 (* covers it (a failed durable point ends the run, the cache discarded).    *)
 (* cachefs_wal.tla checks this rule, with PowerLoss's, against SQLite's    *)
 (* WAL on the cache filesystem (README.md, "The cache filesystem's WAL").  *)
-Commit(new, sync) ==
+\* A commit after the durable states `durable` (dbOpts, unless a durable
+\* point comes first in the same step).
+CommitAfter(durable, new, sync) ==
     /\ dbCur' = new
-    /\ dbOpts' = IF sync THEN {new} ELSE dbOpts \cup {new}
+    /\ dbOpts' = IF sync THEN {new} ELSE durable \cup {new}
+Commit(new, sync) == CommitAfter(dbOpts, new, sync)
 
 (***************************************************************************)
 (* The backing filesystem's crash consistency (step 12.8; Ferrite:         *)

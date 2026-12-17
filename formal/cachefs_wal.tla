@@ -25,15 +25,13 @@ CONSTANTS
     MaxCrashes,  \* power losses in a behavior
     \* A commit may write the very bytes a crash left behind past the
     \* recovered end, at the same slots: a transaction recomputed from the
-    \* same recovered database (RecoverDirty, ForgetUnnamedRows and Migrate
-    \* run before StartRun's boot id).
+    \* same recovered database (Migrate's, RecoverDirty's,
+    \* ForgetUnnamedRows').
     Repeats,
-    \* The rule that makes Repeats harmless: the first commit after a crash
-    \* writes content no earlier run wrote (a new boot id).
-    FreshAfterCrash,
     \* The assumptions the property rests on, each put back by one constant
     \* (known_bugs/cachefs_wal_*.tla); every real configuration sets them
     \* FALSE.
+    BugNoCkptAtOpen,     \* the start commits before its checkpoint ends
     BugNoWalSync,        \* a kSync commit returns without an fsync of the WAL
     BugNoChain,          \* recovery checks each frame alone, not the chain
     BugHeaderNotSynced,  \* a restart's header not fsynced before its frames
@@ -46,7 +44,7 @@ ASSUME /\ Regime \in {"ext4", "xfs", "btrfs", "btrfs_nocow",
        /\ DbPages \subseteq Nat \ {0} /\ DbPages # {}
        /\ Slots \in Nat \ {0}
        /\ MaxCommits \in Nat /\ MaxCrashes \in Nat
-       /\ \A b \in {Repeats, FreshAfterCrash, BugNoWalSync, BugNoChain,
+       /\ \A b \in {Repeats, BugNoCkptAtOpen, BugNoWalSync, BugNoChain,
                     BugHeaderNotSynced, BugCkptNoWalSync, BugCkptNoDbSync,
                     BugRestartKeepsSalt} : b \in BOOLEAN
 
@@ -93,14 +91,14 @@ VARIABLES
     cur,       \* the database as SQLite reads it now (dcfs's dbCur)
     opts,      \* the databases dcfs's axiom lets a crash leave (dbOpts)
     crashes,   \* power losses so far
-    crashed,   \* a power loss and no commit since
+    opening,   \* a power loss, and the next start's checkpoint not done
     \* StaleBlocks only (both {} in every other regime):
     unalloc,   \* the WAL pages with no durably allocated block
     pend,      \* the WAL pages written since the WAL's last fsync
     trunc      \* a truncation of the WAL not yet made durable
 
 vars == <<wmem, wopts, dmem, dopts, info, gen, nckpt, rgens, mx, ckptDone,
-          ckpt, next, nextGen, cur, opts, crashes, crashed, unalloc, pend,
+          ckpt, next, nextGen, cur, opts, crashes, opening, unalloc, pend,
           trunc>>
 
 Max(S) == CHOOSE x \in S : \A y \in S : y <= x
@@ -111,7 +109,7 @@ TypeOK ==
     /\ \A p \in DbPages : dopts[p] \subseteq Versions
     /\ cur \in [DbPages -> Versions] /\ cur \in opts
     /\ mx \in 0..Slots /\ ckpt \in {"idle", "walsynced", "backfilled"}
-    /\ ckptDone \in BOOLEAN /\ nckpt \in BOOLEAN /\ crashed \in BOOLEAN
+    /\ ckptDone \in BOOLEAN /\ nckpt \in BOOLEAN /\ opening \in BOOLEAN
     /\ next \in 1..MaxCommits + 1 /\ crashes \in 0..MaxCrashes
     /\ unalloc \subseteq Pages /\ pend \subseteq Pages /\ trunc \in BOOLEAN
 
@@ -158,6 +156,11 @@ AsSeq(S) == IF S = {} THEN <<>>
             ELSE LET x == CHOOSE x \in S : \A y \in S : x <= y
                  IN <<x>> \o AsSeq(S \ {x})
 
+\* Whether a commit may run: no power loss since the start's checkpoint
+\* (OpenRestart, below), or, in known_bugs/cachefs_wal_no_ckpt_at_open,
+\* not waited for.
+Started == ~opening \/ BugNoCkptAtOpen
+
 (***************************************************************************)
 (* A commit (sqlite3WalFrames -> walFrames, SQLite 3.53.4), writing the    *)
 (* pages W in page order (one frame each, the last with the commit mark).  *)
@@ -198,7 +201,7 @@ CommitStep(W, sync) ==
         f2 == IF sync /\ ~BugNoWalSync THEN Sy(f) ELSE f
         new == [p \in DbPages |-> IF p \in W THEN c ELSE cur[p]]
         ids == {id(i) : i \in 1..n}
-    IN /\ ckpt = "idle" /\ c <= MaxCommits /\ mx1 + n <= Slots
+    IN /\ ckpt = "idle" /\ Started /\ c <= MaxCommits /\ mx1 + n <= Slots
        /\ wmem' = f2.m /\ wopts' = f2.o /\ pend' = f2.p /\ unalloc' = f2.u
        /\ trunc' = f2.t
        /\ info' = [x \in DOMAIN info \cup ids |->
@@ -213,8 +216,7 @@ CommitStep(W, sync) ==
        /\ mx' = mx1 + n /\ ckptDone' = FALSE /\ next' = c + 1
        \* dcfs_base.tla's Commit(new, sync).
        /\ cur' = new /\ opts' = IF sync THEN {new} ELSE opts \cup {new}
-       /\ crashed' = FALSE
-       /\ UNCHANGED <<dmem, dopts, ckpt, crashes>>
+       /\ UNCHANGED <<dmem, dopts, ckpt, crashes, opening>>
 
 (***************************************************************************)
 (* A commit that writes, at the same slots, the same bytes as commit c1, a *)
@@ -240,7 +242,7 @@ RepeatStep(c1, sync) ==
         f2 == IF sync /\ ~BugNoWalSync THEN Sy(f) ELSE f
         pgs == {info[id(i)].pg : i \in 1..n}
         new == [p \in DbPages |-> IF p \in pgs THEN c1 ELSE cur[p]]
-    IN /\ Repeats /\ ~(FreshAfterCrash /\ crashed)
+    IN /\ Repeats /\ Started
        /\ ckpt = "idle" /\ ~ckptDone
        /\ gen # 0 /\ (mx > 0 \/ nckpt)
        /\ <<c1, 1>> \in DOMAIN info
@@ -250,9 +252,8 @@ RepeatStep(c1, sync) ==
        /\ trunc' = f2.t
        /\ mx' = mx + n
        /\ cur' = new /\ opts' = IF sync THEN {new} ELSE opts \cup {new}
-       /\ crashed' = FALSE
        /\ UNCHANGED <<dmem, dopts, info, gen, nckpt, rgens, ckptDone, ckpt,
-                      next, nextGen, crashes>>
+                      next, nextGen, crashes, opening>>
 
 \* The cache's durable point (Connection::MakeDurable: an fsync of the WAL;
 \* dcfs.tla's CacheDurable and FsyncDurable).
@@ -261,14 +262,15 @@ DurablePoint ==
     /\ wopts' = Synced(wmem) /\ opts' = {cur}
     /\ pend' = {} /\ unalloc' = unalloc \ pend /\ trunc' = FALSE
     /\ UNCHANGED <<wmem, dmem, dopts, info, gen, nckpt, rgens, mx, ckptDone,
-                   ckpt, next, nextGen, cur, crashes, crashed>>
+                   ckpt, next, nextGen, cur, crashes, opening>>
 
 (***************************************************************************)
 (* A checkpoint (walCheckpoint): an fsync of the WAL, the copy of each     *)
 (* page's last frame into the database file, and, the whole WAL copied,    *)
 (* an fsync of the database file, after which the next commit restarts the *)
 (* WAL. dcfs runs SQLite's autocheckpoint (every 1000 pages: sqliteLimit.h *)
-(* SQLITE_DEFAULT_WAL_AUTOCHECKPOINT) and a TRUNCATE one at shutdown       *)
+(* SQLITE_DEFAULT_WAL_AUTOCHECKPOINT) and a TRUNCATE one at each start,    *)
+(* before its first commit (Migrate), and at shutdown                      *)
 (* (Connection::Checkpoint). Here one may start whenever the WAL has       *)
 (* frames to copy: when it runs decides nothing a crash leaves. Its end is *)
 (* a durable point, as dcfs.tla's StopCkpt (dcfs.tla takes none at the     *)
@@ -280,7 +282,7 @@ CkptSyncWal ==
        ELSE /\ wopts' = Synced(wmem) /\ trunc' = FALSE
             /\ pend' = {} /\ unalloc' = unalloc \ pend
     /\ UNCHANGED <<wmem, dmem, dopts, info, gen, nckpt, rgens, mx, ckptDone,
-                   next, nextGen, cur, opts, crashes, crashed>>
+                   next, nextGen, cur, opts, crashes, opening>>
 
 \* A page written over in place may be cut by a crash: on ext4 and xfs, and
 \* on btrfs for a NOCOW file (written in place, with no data checksum);
@@ -313,21 +315,44 @@ CkptBackfill ==
                          IF v(p) = dmem[p] THEN dopts[p]
                          ELSE dopts[p] \cup {v(p)} \cup TearsDb]
     /\ UNCHANGED <<wmem, wopts, info, gen, nckpt, rgens, mx, ckptDone,
-                   next, nextGen, cur, opts, crashes, crashed, unalloc, pend,
+                   next, nextGen, cur, opts, crashes, opening, unalloc, pend,
                    trunc>>
 
 CkptSyncDb ==
     /\ ckpt = "backfilled" /\ ckpt' = "idle" /\ ckptDone' = TRUE
     /\ dopts' = IF BugCkptNoDbSync THEN dopts
                 ELSE [p \in DbPages |-> {dmem[p]}]
-    /\ opts' = {cur}
-    \* The TRUNCATE checkpoint (the shutdown's) frees every block of the WAL
-    \* (walCheckpoint: sqlite3OsTruncate to 0 bytes); the autocheckpoint
-    \* (PASSIVE) frees none. Every one is taken to, which only adds
-    \* outcomes (StaleBlocks).
+    /\ opts' = {cur} /\ opening' = FALSE
+    \* The TRUNCATE checkpoint (the start's and the shutdown's) frees every
+    \* block of the WAL (walCheckpoint: sqlite3OsTruncate to 0 bytes); the
+    \* autocheckpoint (PASSIVE) frees none. Every one is taken to, which
+    \* only adds outcomes (StaleBlocks).
     /\ unalloc' = Track(Pages) /\ trunc' = StaleBlocks
     /\ UNCHANGED <<wmem, wopts, dmem, info, gen, nckpt, rgens, mx, next,
-                   nextGen, cur, crashes, crashed, pend>>
+                   nextGen, cur, crashes, pend>>
+
+(***************************************************************************)
+(* The start's checkpoint (Migrate): a TRUNCATE one, before the first      *)
+(* commit after a power loss. With frames to copy it is the steps          *)
+(* above. With none (recovery kept no frame) walCheckpoint still restarts  *)
+(* the header in memory (walRestartHdr: salt-1 plus one, a random salt-2)  *)
+(* and truncates the file, and the next commit writes that header: this    *)
+(* step, after which CommitStep restarts. Either way every frame the first *)
+(* commit writes is of a new generation, so no frame a crash lost chains   *)
+(* from it, and no commit can repeat a lost one's bytes: RepeatStep needs  *)
+(* the lost commit's generation. The truncation is not synced; it frees    *)
+(* the WAL's blocks (StaleBlocks: `unalloc`, `trunc`), and is otherwise    *)
+(* not modelled: a WAL that keeps its old frames holds only frames of an   *)
+(* older generation, which recovery rejects past the new header, and       *)
+(* before that header is written the old frames hold what the database     *)
+(* file already does.                                                      *)
+(***************************************************************************)
+OpenRestart ==
+    /\ opening /\ ckpt = "idle" /\ mx = 0
+    /\ ckptDone' = TRUE /\ opening' = FALSE
+    /\ unalloc' = Track(Pages) /\ trunc' = StaleBlocks
+    /\ UNCHANGED <<wmem, wopts, dmem, dopts, info, gen, nckpt, rgens, mx,
+                   ckpt, next, nextGen, cur, opts, crashes, pend>>
 
 (***************************************************************************)
 (* A crash, and SQLite's recovery (walIndexRecover). A crash leaves each   *)
@@ -405,7 +430,7 @@ Crash ==
             /\ ckptDone' = FALSE /\ ckpt' = "idle"
             \* dcfs_steps.tla's PowerLoss.
             /\ cur' = r.img /\ opts' = {r.img}
-            /\ crashes' = crashes + 1 /\ crashed' = TRUE
+            /\ crashes' = crashes + 1 /\ opening' = TRUE
             \* What the next start reads is on disk; a page read as zeros
             \* may have no block.
             /\ pend' = {} /\ trunc' = FALSE
@@ -423,14 +448,14 @@ Init ==
     /\ ckptDone = FALSE /\ ckpt = "idle"
     /\ next = 1 /\ nextGen = 1
     /\ cur = [p \in DbPages |-> 0] /\ opts = {[p \in DbPages |-> 0]}
-    /\ crashes = 0 /\ crashed = FALSE
+    /\ crashes = 0 /\ opening = FALSE
     /\ unalloc = Track(Pages) /\ pend = {} /\ trunc = FALSE
 
 Next ==
     \/ \E W \in SUBSET DbPages \ {{}}, sync \in BOOLEAN : CommitStep(W, sync)
     \/ \E c1 \in 1..MaxCommits, sync \in BOOLEAN : RepeatStep(c1, sync)
     \/ DurablePoint
-    \/ CkptSyncWal \/ CkptBackfill \/ CkptSyncDb
+    \/ CkptSyncWal \/ CkptBackfill \/ CkptSyncDb \/ OpenRestart
     \/ Crash
 
 Spec == Init /\ [][Next]_vars

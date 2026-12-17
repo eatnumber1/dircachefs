@@ -1642,9 +1642,9 @@ tlc_test(
     ]
 ]
 
-# A slot and a commit more, with the two power losses no_chain needs: no
-# outcome the three slots miss (README.md, "The cache filesystem's WAL",
-# on the bound). About 950,000 states.
+# A slot and a commit more, with two power losses: no outcome the three
+# slots miss (README.md, "The cache filesystem's WAL", on the bound). About
+# 1,140,000 states.
 tlc_test(
     name = "cachefs_wal_ext4_larger_test",
     resources = "default",
@@ -1673,26 +1673,14 @@ tlc_test(
         "ckpt_no_wal_sync",
         "ckpt_no_db_sync",
         "restart_keeps_salt",
+        "no_ckpt_at_open",
     ]
 ]
 
-# What the property does not hold without: a commit that repeats a lost
-# commit's bytes before the first commit after a crash writes new content
-# (dcfs today: RecoverDirty, ForgetUnnamedRows and Migrate commit before
-# StartRun's boot id).
-tlc_test(
-    name = "limitation_cachefs_wal_repeated_lost_commit_test",
-    resources = "small",
-    size = "small",
-    timeout = "short",
-    config = "limitations/cachefs_wal_repeated_lost_commit.cfg",
-    expect_violation = "Invariant CrashSound is violated",
-    spec = "cachefs_wal.tla",
-)
-
 # The ext4 regimes outside the cache filesystem's requirements, where the
-# property does not hold: a lost commit's frame persisted beyond the recovered
-# size shows again through a later commit's unwritten piece (StaleBlocks).
+# property does not hold: a crash before a checkpoint's truncation of the WAL
+# is durable keeps the old WAL with a freed block another file has written,
+# and recovery keeps frames older than the database file (StaleBlocks).
 [
     tlc_test(
         name = "limitation_cachefs_wal_%s_test" % regime,

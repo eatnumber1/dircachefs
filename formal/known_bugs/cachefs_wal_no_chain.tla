@@ -8,7 +8,11 @@
 (* keeps the first commit and the second frame of the second; recovery     *)
 (* keeps the first; a one-frame commit over the lost frame, and a second   *)
 (* crash: the stale frame after it, of the same salt and valid by itself,  *)
-(* is read as if committed.                                                *)
+(* is read as if committed. The start's checkpoint (Migrate) closes that   *)
+(* window by itself: the commit after a crash restarts the WAL, so the     *)
+(* stale frame is of an older generation and its salt fails. The variant   *)
+(* therefore also drops the checkpoint (BugNoCkptAtOpen): the chain is the *)
+(* second guard, and this is the case it guards alone.                     *)
 (***************************************************************************)
 EXTENDS cachefs_wal
 =============================================================================
