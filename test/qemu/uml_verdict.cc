@@ -31,6 +31,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_split.h"
 #include "absl/strings/strip.h"
+#include "test/qemu/cut_boot.h"
 #include "test/qemu/uml_boot_marker.h"
 
 namespace dcfs {
@@ -304,7 +305,8 @@ std::vector<std::string> UmlKernelWords(bool time_travel, bool noisy) {
 
 std::vector<std::string> UmlExtKernelWords(
     std::string_view time_travel_socket,
-    const std::vector<std::string> &vhost_user_sockets, std::string_view seed) {
+    const std::vector<std::string> &vhost_user_sockets, std::string_view seed,
+    bool cut_boot) {
   // VIRTIO_ID_BLOCK (include/uapi/linux/virtio_ids.h).
   constexpr int kVirtioBlock = 2;
   std::vector<std::string> words = {
@@ -320,6 +322,10 @@ std::vector<std::string> UmlExtKernelWords(
   words.push_back(
       absl::StrCat("dcfs_disk_flush_ns=", kUmlExtDiskLatencies.flush_ns));
   if (!seed.empty()) words.push_back(absl::StrCat("dcfs_seed=", seed));
+  // Linux v6.18 kernel/panic.c: core_param(panic_on_warn, ...), read by
+  // check_panic_on_warn: a WARNING panics ("panic_on_warn=1 panic() instead
+  // of WARN()", Documentation/admin-guide/kernel-parameters.txt).
+  if (cut_boot) words.emplace_back("panic_on_warn=1");
   return words;
 }
 
@@ -356,6 +362,57 @@ std::string UmlRunFailureReason(std::string_view guest_reason,
   }
   return absl::StrCat("the time-travel host failed (wait status ",
                       *host_wait_status, ")");
+}
+
+bool UmlHostCut(std::optional<int> host_wait_status) {
+  return host_wait_status.has_value() && WIFEXITED(*host_wait_status) &&
+         WEXITSTATUS(*host_wait_status) == kUmlHostCutExitStatus;
+}
+
+std::string UmlBootFailureReason(const UmlVerdict &verdict, int wait_status,
+                                 std::optional<int> host_wait_status) {
+  if (UmlHostCut(host_wait_status)) return verdict.CutFailureReason();
+  return UmlRunFailureReason(verdict.FailureReason(wait_status),
+                             host_wait_status);
+}
+
+std::string UmlCutBootsProblem(const std::vector<bool> &cuts) {
+  if (cuts.empty() || !cuts.back()) return "";
+  return absl::StrCat("boot ", cuts.size(),
+                      " was cut, and no boot after it checked its images");
+}
+
+std::string UmlVerdict::StartFailureReason() const {
+  if (Rebooted()) return "the guest rebooted (its /init ran twice)";
+  if (!oom_.empty()) return absl::StrCat("guest out of memory: ", oom_);
+  return "";
+}
+
+std::string UmlVerdict::CutFailureReason() const {
+  std::string start = StartFailureReason();
+  if (!start.empty()) return start;
+  // A kernel failure first: one ArmCut found is printed before the marker.
+  if (!first_failure_.empty() &&
+      !absl::StrContains(first_failure_, kUmlDeadLinkPanic)) {
+    return absl::StrCat("kernel failure in the guest: ", first_failure_);
+  }
+  if (!armed_) {
+    return absl::StrCat("the cut fired before the test armed it (no ",
+                        kUmlCutArmedMarker, " line before the panic)");
+  }
+  if (first_failure_.empty()) {
+    return "the guest did not panic on the dead time-travel link";
+  }
+  if (!invariant_.empty()) {
+    return absl::StrCat("dcfs invariant violated: ", invariant_);
+  }
+  if (!first_gtest_failure_.empty()) return first_gtest_failure_;
+  if (saw_failed_) return "the guest printed TEST-FAILED";
+  // The test's end is after the cut's request, which never completes.
+  if (!last_exit_.empty()) {
+    return absl::StrCat("the guest's test ended before the cut: ", last_exit_);
+  }
+  return "";
 }
 
 std::string UmlBootLogsDifference(
@@ -431,12 +488,26 @@ std::string UnsupportedKnob(
   return "";
 }
 
+void UmlVerdict::FeedCutLine(std::string_view line) {
+  // gtest's lines for a failed test, the one that names an assertion first
+  // (a cut boot never prints its summary): "[  FAILED  ] Suite.Test" and
+  // "file:line: Failure".
+  if (first_gtest_failure_.empty() && (absl::StartsWith(line, "[  FAILED  ]") ||
+                                       absl::EndsWith(line, ": Failure"))) {
+    first_gtest_failure_ = std::string(line);
+  }
+  // Armed only before the kernel's first failure: a marker after the
+  // panic is no proof that the test reached the cut's request.
+  if (line == kUmlCutArmedMarker && first_failure_.empty()) armed_ = true;
+}
+
 void UmlVerdict::Feed(std::string_view line) {
   line = absl::StripSuffix(line, "\r");
   if (line == kUmlBootMarker) ++boots_;
   if (absl::StartsWith(line, "DCFS-TEST-EXIT=")) last_exit_ = std::string(line);
   if (absl::StartsWith(line, "ALL-TESTS-PASSED")) saw_passed_ = true;
   if (absl::StartsWith(line, "TEST-FAILED")) saw_failed_ = true;
+  FeedCutLine(line);
   if (absl::StartsWith(line, "TT-LOG ")) time_log_.emplace_back(line);
   if (absl::StartsWith(line, "MEM total=")) saw_mem_ = true;
   if (absl::StrContains(line, "Initramfs unpacking failed")) {
@@ -453,8 +524,8 @@ void UmlVerdict::Feed(std::string_view line) {
 }
 
 std::string UmlVerdict::FailureReason(int wait_status) const {
-  if (Rebooted()) return "the guest rebooted (its /init ran twice)";
-  if (!oom_.empty()) return absl::StrCat("guest out of memory: ", oom_);
+  std::string start = StartFailureReason();
+  if (!start.empty()) return start;
   if (initramfs_failed_ || !saw_mem_) {
     return "no MEM line in the console (guest/init's memory sampler)";
   }

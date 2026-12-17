@@ -209,7 +209,9 @@ absl::Status VhostUserBlk::HandleMessage(const VhostUserMessage &message) {
       RETURN_IF_ERROR(VringStateNum(message).status());
       RETURN_IF_ERROR(Kick());
       // The guest is blocked on this reply (REPLY_ACK): it goes only once
-      // every request is on the controller's calendar.
+      // every request is on the controller's calendar. After a cut it is
+      // answered too, so that the guest goes on to its time-travel link,
+      // which is closed, and panics there (SetPowerCut).
       return Ack(message, 0);
     }
     default:

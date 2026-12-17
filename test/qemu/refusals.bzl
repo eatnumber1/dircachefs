@@ -394,12 +394,20 @@ def uml_seed_refusal(name, time_travel, seed, boots, macro = "qemu_cc_test"):
         ) % (macro, name)
     return None
 
-def time_travel_schedule_refusal(name, time_travel, schedule, macro = "qemu_cc_test"):
+def time_travel_schedule_refusal(
+        name,
+        time_travel,
+        schedule,
+        macro = "qemu_cc_test",
+        boots = 1,
+        seed = UML_DEFAULT_SEED):
     """Why macro(name, time_travel_schedule = schedule) refuses this call, or None.
 
     The schedule is the completion order of a time-travel=ext guest's disk
     requests (uml_time_travel_host, `order N before M` rules): only that
-    guest has a controller to decide it. "" is no schedule.
+    guest has a controller to decide it. "" is no schedule. A `cut` rule
+    ends the first boot as a power loss, and the second (`boots` = 2) starts
+    from the images it left, with no schedule (uml_runner, row F1540 b2).
     """
     if type(schedule) != "string":
         return "%s(%s): time_travel_schedule = %r is not a string" % (
@@ -418,14 +426,21 @@ def time_travel_schedule_refusal(name, time_travel, schedule, macro = "qemu_cc_t
             "argument is quoted with"
         ) % (macro, name)
 
-    # A cut ends the boot as cut, which the runner passes; only a boot from
-    # the images it leaves can check them (request_schedule.h, PowerCut).
+    # Only the boot after the cut checks what it left; a cut boot's logs are
+    # not compared, so there is nothing for uml_seed = None to show.
     for rule in schedule.replace("\n", ";").split(";"):
-        if rule.split("#")[0].strip().split(" ")[0] == "cut":
+        if rule.split("#")[0].strip().split(" ")[0] != "cut":
+            continue
+        if boots != 2:
             return (
                 "%s(%s): time_travel_schedule has a `cut` rule, which needs " +
-                "the guest booted again from the images it leaves (row " +
-                "F1540 b2, not built): a target cannot check a cut yet"
+                "uml_boots = 2: the second boot starts from the images it " +
+                "leaves and checks them"
+            ) % (macro, name)
+        if seed == None:
+            return (
+                "%s(%s): time_travel_schedule has a `cut` rule, whose boots " +
+                "are not compared, so uml_seed = None shows nothing"
             ) % (macro, name)
     return None
 

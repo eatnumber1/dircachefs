@@ -49,6 +49,17 @@ class CombinedLink : public TimeTravelLink {
   // (SIGTERM through a signalfd) ends the blocked poll this way.
   void SetInterrupt(const FileDescriptor *interrupt) { interrupt_ = interrupt; }
 
+  // A power cut: shuts the time-travel socket down both ways, so that the
+  // guest's next read of it is end of file (kUmlDeadLinkPanic); the device
+  // sockets stay open and served, so it dies on that link alone. Bytes of
+  // the guest's may be unread here (a RUN's ACK, when its kick was served
+  // first), which a close would turn into ECONNRESET on the guest's read;
+  // the socket is closed only after the guest has exited, so it never is.
+  // Receive then reads only the device sockets, takes one closed with I/O
+  // in flight as the guest's exit, and returns Aborted once the guest has
+  // closed every channel it opened.
+  absl::Status PowerOff();
+
   // Blocks until a time-travel message arrives; handles every pending device
   // message first, disk by disk in index order (each disk's main socket,
   // then its backend channel), so a kick sent before the next time-travel
@@ -86,8 +97,12 @@ class CombinedLink : public TimeTravelLink {
 
   // Handles one pending device message of `disk` if either channel has one;
   // false if neither does.
-  static absl::StatusOr<bool> ServeDevice(Disk &disk, bool main_ready,
-                                          bool backend_ready);
+  absl::StatusOr<bool> ServeDevice(Disk &disk, bool main_ready,
+                                   bool backend_ready) const;
+  // Whether every disk the guest connected to has closed both its channels.
+  bool GuestGone() const;
+  // Whether a channel's read `status` is the guest's end of it.
+  bool Closed(const absl::Status &status) const;
 
   // Whether any disk's device has I/O in flight.
   bool AnyIoInFlight() const;
@@ -95,6 +110,7 @@ class CombinedLink : public TimeTravelLink {
   std::unique_ptr<UnixTimeTravelLink> time_travel_;
   std::vector<Disk> disks_;
   const FileDescriptor *interrupt_ = nullptr;
+  bool powered_off_ = false;
 };
 
 }  // namespace dcfs

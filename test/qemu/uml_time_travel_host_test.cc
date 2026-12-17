@@ -5,6 +5,8 @@
 // AF_UNIX sockets; every wait is on a socket or a promise the test controls.
 #include "test/qemu/uml_time_travel_host.h"
 
+#include <poll.h>
+#include <sys/poll.h>
 #include <sys/socket.h>
 
 #include <array>
@@ -369,10 +371,27 @@ class DeviceGuest {
     return BackingPwrite(memory_, ring.data(), ring.size(), kAvailAt).status();
   }
 
+  // The guest exits: its device sockets close.
+  void Close() {
+    device_ = FileDescriptor();
+    backend_ = FileDescriptor();
+  }
+
+  // The poll events of the device socket now: POLLHUP once the host closed.
+  absl::StatusOr<std::int16_t> DeviceEvents() const {
+    return syscalls::poll(device_, POLLIN, 0);
+  }
+
   // Reads the device's call and answers it, as vhost_user_reply does.
   absl::Status AnswerCall() {
+    RETURN_IF_ERROR(ReadCall());
+    return ReplyToCall();
+  }
+  absl::Status ReadCall() {
     Bytes call(kHeaderBytes + kVringStateBytes);
-    RETURN_IF_ERROR(ReadMessage(backend_, call));
+    return ReadMessage(backend_, call);
+  }
+  absl::Status ReplyToCall() {
     return WriteAll(backend_,
                     VhostMessage(kVhostUserSlaveVringCall,
                                  kVhostUserVersion | kVhostUserFlagReply,
@@ -415,12 +434,19 @@ class DeviceGuest {
 
   // The kick, asking for the reply that says the host has queued the request.
   absl::Status KickAndAwaitReply() {
-    RETURN_IF_ERROR(WriteAll(
-        device_, VhostMessage(kVhostUserVringKick,
-                              kVhostUserVersion | kVhostUserFlagNeedReply,
-                              State(0, 0))));
+    RETURN_IF_ERROR(KickAskingForReply());
     Bytes reply(kHeaderBytes + kIntegerPayloadBytes);
     return ReadMessage(device_, reply);
+  }
+  absl::Status KickAskingForReply() {
+    return WriteAll(
+        device_,
+        VhostMessage(kVhostUserVringKick,
+                     kVhostUserVersion | kVhostUserFlagNeedReply, State(0, 0)));
+  }
+  // Waits until the host's reply is there, and leaves it unread.
+  absl::Status AwaitReplyUnread() {
+    return syscalls::poll(device_, POLLIN, -1).status();
   }
 
  private:
@@ -546,7 +572,18 @@ class UmlTimeTravelHostCutTest : public UmlTimeTravelHostTest {
   // A guest whose write (request 0, `disk 0 write 0`) completes, and which
   // then submits a flush (request 1): the time-travel steps of
   // CombinedLinkDisksTest's KickBothAndSleep, with one disk.
-  void WriteThenSubmitAFlush() {
+  // With `await_reply` the flush's kick asks for the host's reply and waits
+  // for it, as virtio_uml's does (REPLY_ACK).
+  void WriteThenSubmitAFlush(bool await_reply = false) {
+    ASSERT_NO_FATAL_FAILURE(CompleteAWrite(/*answer_call=*/true));
+    ASSERT_THAT(guest_.Publish({kWriteHead, 0}), IsOk());
+    ASSERT_THAT(await_reply ? guest_.KickAndAwaitReply() : guest_.Kick(),
+                IsOk());
+  }
+
+  // The guest's write (request 0) completes, and the device calls it; with
+  // `answer_call` the guest answers the call and is run again.
+  void CompleteAWrite(bool answer_call) {
     constexpr std::uint64_t kSleepUntil = 1000;
     ASSERT_OK_AND_ASSIGN(time_travel_,
                          ConnectUnix(options_.time_travel_socket));
@@ -566,11 +603,20 @@ class UmlTimeTravelHostCutTest : public UmlTimeTravelHostTest {
     // The write completes at once (no latency): the call, then the RUN.
     ASSERT_NO_FATAL_FAILURE(Say(TimeTravelOp::kGet, 4, 0));
     ASSERT_THAT(ReadHost(), IsOk());
+    if (!answer_call) {
+      ASSERT_THAT(guest_.ReadCall(), IsOk());
+      return;
+    }
     ASSERT_THAT(guest_.AnswerCall(), IsOk());
     ASSERT_OK_AND_ASSIGN(TimeTravelMessage run, ReadHost());
     ASSERT_EQ(run.op, TimeTravelOp::kRun);
-    ASSERT_THAT(guest_.Publish({kWriteHead, 0}), IsOk());
-    ASSERT_THAT(guest_.Kick(), IsOk());
+  }
+
+  // The guest exits, as a UML guest does after the cut's panic: a host
+  // that cut the power waits for that before it writes the images.
+  void ExitGuest() {
+    guest_.Close();
+    time_travel_ = FileDescriptor();
   }
 
   // Sector `sector` of disk `disk`'s image on disk.
@@ -607,6 +653,7 @@ TEST_F(UmlTimeTravelHostCutTest, ACutKeepsTheKeptWriteAndEndsAsCut) {
   options_.report = &report.second;
   Start();
   ASSERT_NO_FATAL_FAILURE(WriteThenSubmitAFlush());
+  ExitGuest();
   EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
   EXPECT_EQ(ImageSector(0, kWriteSector), Bytes(kSectorBytes, kWritten));
   report.second = FileDescriptor();
@@ -620,8 +667,125 @@ TEST_F(UmlTimeTravelHostCutTest, ACutWithNothingKeptLosesTheWrite) {
   options_.schedule = "cut at 1 keep {}";
   Start();
   ASSERT_NO_FATAL_FAILURE(WriteThenSubmitAFlush());
+  ExitGuest();
   EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
   EXPECT_EQ(ImageSector(0, kWriteSector), Bytes(kSectorBytes));
+}
+
+// C1, S2: at the cut the guest's kick is answered, so that it is not left
+// waiting on the device, and the time-travel link reads end of file (not
+// ECONNRESET), while the device socket stays open: the guest dies on the
+// time-travel link, with kUmlDeadLinkPanic, whatever it does next. The
+// host waits for the guest to exit before it writes the images.
+TEST_F(UmlTimeTravelHostCutTest, AtTheCutOnlyTheTimeTravelLinkCloses) {
+  options_.schedule = "cut at 1 keep {}";
+  Start();
+  ASSERT_NO_FATAL_FAILURE(WriteThenSubmitAFlush(/*await_reply=*/true));
+  Bytes message(kMessageBytes);
+  EXPECT_THAT(ReadMessage(time_travel_, message),
+              StatusIs(absl::StatusCode::kOutOfRange));
+  EXPECT_THAT(guest_.DeviceEvents(), IsOkAndHolds(0));
+  ExitGuest();
+  EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
+}
+
+// A guest that exits with the device's reply unread makes the device's read
+// ECONNRESET, not end of file: after the cut that is the guest's exit too.
+TEST_F(UmlTimeTravelHostCutTest, AGuestThatExitsWithAReplyUnreadEndsAsCut) {
+  options_.schedule = "cut at 1 keep {}";
+  Start();
+  ASSERT_NO_FATAL_FAILURE(CompleteAWrite(/*answer_call=*/true));
+  ASSERT_THAT(guest_.Publish({kWriteHead, 0}), IsOk());
+  ASSERT_THAT(guest_.KickAskingForReply(), IsOk());
+  ASSERT_THAT(guest_.AwaitReplyUnread(), IsOk());
+  ExitGuest();
+  EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
+}
+
+// A call the guest answers after the cut releases nothing: the controller
+// runs the guest no more (its link is shut).
+TEST_F(UmlTimeTravelHostCutTest, AReplyToACallAfterTheCutIsTaken) {
+  options_.schedule = "cut at 1 keep {}";
+  Start();
+  ASSERT_NO_FATAL_FAILURE(CompleteAWrite(/*answer_call=*/false));
+  ASSERT_THAT(guest_.Publish({kWriteHead, 0}), IsOk());
+  ASSERT_THAT(guest_.KickAndAwaitReply(), IsOk());
+  ASSERT_THAT(guest_.ReplyToCall(), IsOk());
+  ExitGuest();
+  EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
+}
+
+// A request after the cut's own, in the same kick, never reaches a disk:
+// the keep-set cannot name it.
+TEST_F(UmlTimeTravelHostCutTest, ARequestAfterTheCutInItsKickIsNotSubmitted) {
+  options_.schedule = "cut at 1 keep {disk 0 write 1}";
+  Start();
+  ASSERT_NO_FATAL_FAILURE(CompleteAWrite(/*answer_call=*/true));
+  ASSERT_THAT(guest_.Publish({kWriteHead, 0, kWriteHead}), IsOk());
+  ASSERT_THAT(guest_.KickAndAwaitReply(), IsOk());
+  ExitGuest();
+  EXPECT_THAT(done_.get(),
+              StatusIs(absl::StatusCode::kFailedPrecondition,
+                       testing::HasSubstr("disk 0 write 1 was never submitted "
+                                          "before the cut")));
+}
+
+// With no cut, a reply the guest leaves unread as it exits makes the
+// device's read ECONNRESET, which is the failure it always was: only a cut
+// makes it the guest's exit.
+TEST_F(UmlTimeTravelHostCutTest, WithNoCutAReplyLeftUnreadFailsTheRun) {
+  Start();
+  ASSERT_OK_AND_ASSIGN(time_travel_, ConnectUnix(options_.time_travel_socket));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor device,
+                       ConnectUnix(options_.disks[0].vhost_user_socket));
+  ASSERT_THAT(WriteAll(device, VhostMessage(kVhostUserGetFeatures,
+                                            kVhostUserVersion, {})),
+              IsOk());
+  ASSERT_THAT(syscalls::poll(device, POLLIN, -1).status(), IsOk());
+  device = FileDescriptor();
+  time_travel_ = FileDescriptor();
+  EXPECT_THAT(done_.get(), StatusIs(absl::StatusCode::kUnavailable,
+                                    testing::HasSubstr("reset by peer")));
+}
+
+// A disk the guest connected to but never gave a backend channel (its probe
+// cut short) has one channel to close: the run still ends as cut.
+TEST_F(UmlTimeTravelHostCutTest, ADiskWithNoBackendChannelEndsAsCut) {
+  options_.disks.push_back(MakeDisk(1));
+  ASSERT_THAT(
+      WriteStringToFile(options_.disks[1].image, std::string(kImageBytes, 0)),
+      IsOk());
+  options_.schedule = "cut at 1 keep {}";
+  Start();
+  ASSERT_NO_FATAL_FAILURE(CompleteAWrite(/*answer_call=*/true));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor second,
+                       ConnectUnix(options_.disks[1].vhost_user_socket));
+  ASSERT_THAT(guest_.Publish({kWriteHead, 0}), IsOk());
+  ASSERT_THAT(guest_.KickAndAwaitReply(), IsOk());
+  second = FileDescriptor();
+  ExitGuest();
+  EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
+}
+
+// A host told to stop after the cut, before the guest exits, fails with
+// that, and its report names the cut.
+TEST_F(UmlTimeTravelHostCutTest, AStopAfterTheCutIsTheRunsFailure) {
+  options_.schedule = "cut at 1 keep {}";
+  ASSERT_OK_AND_ASSIGN(auto stop,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  ASSERT_OK_AND_ASSIGN(auto report,
+                       syscalls::socketpair(AF_UNIX, SOCK_STREAM, 0));
+  options_.terminate = &stop.second;
+  options_.report = &report.second;
+  Start();
+  ASSERT_NO_FATAL_FAILURE(WriteThenSubmitAFlush(/*await_reply=*/true));
+  ASSERT_THAT(WriteAll(stop.first, Bytes(1)), IsOk());
+  EXPECT_THAT(done_.get(), StatusIs(absl::StatusCode::kCancelled));
+  report.second = FileDescriptor();
+  ASSERT_OK_AND_ASSIGN(std::string text, ReadAllFromBacking(report.first));
+  EXPECT_THAT(text, testing::HasSubstr("power cut as scheduled: cut at 1 "
+                                       "keep {}; then the run failed: "
+                                       "CANCELLED"));
 }
 
 // A write still in flight at the cut may have reached the media, torn: the
@@ -636,6 +800,7 @@ TEST_F(UmlTimeTravelHostCutTest, AWriteInFlightAtTheCutIsKeptTorn) {
   ASSERT_NO_FATAL_FAILURE(SubmitAWrite(guest_, 0));
   ASSERT_THAT(guest_.Publish({kWriteHead, 0}), IsOk());
   ASSERT_THAT(guest_.Kick(), IsOk());
+  ExitGuest();
   EXPECT_THAT(done_.get(), IsOkAndHolds(UmlTimeTravelHostEnd::kCut));
   EXPECT_EQ(ImageSector(0, kWriteSector), Bytes(kSectorBytes));
   EXPECT_EQ(ImageSector(0, kWriteSector + 1), Bytes(kSectorBytes, kWritten));
@@ -658,6 +823,8 @@ TEST_F(UmlTimeTravelHostCutTest, ARefusedKeepSetLeavesEveryImageUntouched) {
   ASSERT_NO_FATAL_FAILURE(SubmitAWrite(second, 1));
   ASSERT_THAT(guest_.Publish({kWriteHead, 0}), IsOk());
   ASSERT_THAT(guest_.Kick(), IsOk());
+  second.Close();
+  ExitGuest();
   EXPECT_THAT(done_.get(), StatusIs(absl::StatusCode::kInvalidArgument,
                                     testing::HasSubstr("disk 1 write 0")));
   EXPECT_EQ(ImageSector(0, kWriteSector), Bytes(kSectorBytes));
@@ -681,6 +848,7 @@ TEST_F(UmlTimeTravelHostCutTest, AKeptWriteThatNeverCompletedFailsTheRun) {
   options_.schedule = "cut at 1 keep {disk 0 write 1}";
   Start();
   ASSERT_NO_FATAL_FAILURE(WriteThenSubmitAFlush());
+  ExitGuest();
   EXPECT_THAT(done_.get(), StatusIs(absl::StatusCode::kFailedPrecondition,
                                     testing::HasSubstr("disk 0 write 1")));
 }

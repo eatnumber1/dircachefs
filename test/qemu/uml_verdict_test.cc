@@ -24,6 +24,7 @@
 #include "absl/strings/str_split.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
+#include "test/qemu/cut_boot.h"
 
 namespace dcfs {
 namespace {
@@ -694,6 +695,16 @@ TEST(UmlExtTest, ASeedIsTheLastKernelWord) {
             UmlExtKernelWords("tt.sock", {"vu0.sock"}).size() + 1);
 }
 
+// A boot whose power is cut panics on a WARNING (panic_on_warn), which its
+// console would hide; other boots do not.
+TEST(UmlExtTest, ACutBootPanicsOnAWarning) {
+  EXPECT_THAT(UmlExtKernelWords("tt.sock", {"vu0.sock"}, "dcf5",
+                                /*cut_boot=*/true),
+              ::testing::Contains("panic_on_warn=1"));
+  EXPECT_THAT(UmlExtKernelWords("tt.sock", {"vu0.sock"}, "dcf5"),
+              ::testing::Not(::testing::Contains("panic_on_warn=1")));
+}
+
 // Without a seed the guest takes the host's randomness, so its boots must
 // differ; a log that is empty and boots that agree are each a problem. A
 // different count of lines is a difference (the guest's I/O can split
@@ -759,6 +770,96 @@ TEST(UmlExtTest, ABootFailsWhenTheHostDoesNotExitCleanly) {
   EXPECT_THAT(UmlRunFailureReason("", -1), HasSubstr("time-travel host"));
   EXPECT_EQ(UmlRunFailureReason("kernel failure", kExitedOne),
             "kernel failure");
+}
+
+// --- A boot the host cut as scheduled (row F1540 b2) ---------------------
+
+constexpr int kExitedCut = kUmlHostCutExitStatus << 8;
+// UML's end after a panic (panic=-1): any status; this one is SIGABRT's.
+constexpr int kKilledByAbort = 6;
+
+// The console of a cut boot: `lines`, then the dead-link panic and its
+// trace. No MEM line: init prints it at the end, which a cut boot never
+// reaches.
+UmlVerdict CutConsole(const std::vector<std::string> &lines,
+                      UmlMode mode = UmlMode::kUnit) {
+  UmlVerdict verdict(mode);
+  for (const std::string &line : lines) verdict.Feed(line);
+  verdict.Feed(absl::StrCat("Kernel panic - not syncing: ", kUmlDeadLinkPanic));
+  verdict.Feed("Call Trace:");
+  return verdict;
+}
+
+std::string CutReason(const UmlVerdict &verdict) {
+  return UmlBootFailureReason(verdict, kKilledByAbort, kExitedCut);
+}
+
+TEST(UmlCutBootTest, AnArmedTestCutOnTheDeadLinkPasses) {
+  EXPECT_THAT(CutReason(CutConsole({std::string(kUmlCutArmedMarker)})),
+              IsEmpty());
+  // A shell-mode guest that never printed ALL-TESTS-PASSED: it was cut.
+  EXPECT_THAT(
+      CutReason(CutConsole({std::string(kUmlCutArmedMarker)}, UmlMode::kShell)),
+      IsEmpty());
+}
+
+// S1: a cut before the test reached the request it names is too early.
+TEST(UmlCutBootTest, ACutBeforeTheTestArmedItFails) {
+  EXPECT_THAT(CutReason(CutConsole({})),
+              HasSubstr("the cut fired before the test armed it"));
+  // The marker after the panic is no arming.
+  UmlVerdict late = CutConsole({});
+  late.Feed(std::string(kUmlCutArmedMarker));
+  EXPECT_THAT(CutReason(late),
+              HasSubstr("the cut fired before the test armed it"));
+}
+
+TEST(UmlCutBootTest, AFailureBeforeTheCutFailsTheCutBoot) {
+  std::string armed(kUmlCutArmedMarker);
+  // C2: gtest's lines, the first of two FAILED lines named.
+  EXPECT_EQ(CutReason(CutConsole({armed, "[  FAILED  ] Durability.First",
+                                  "[  FAILED  ] Durability.Second"})),
+            "[  FAILED  ] Durability.First");
+  EXPECT_EQ(CutReason(CutConsole({armed, "guest/cut_test.cc:42: Failure"})),
+            "guest/cut_test.cc:42: Failure");
+  // C3: the test ended before the cut, whatever its status.
+  EXPECT_THAT(CutReason(CutConsole({armed, "DCFS-TEST-EXIT=0"})),
+              HasSubstr("ended before the cut: DCFS-TEST-EXIT=0"));
+  EXPECT_THAT(CutReason(CutConsole({armed, "TEST-FAILED"}, UmlMode::kShell)),
+              HasSubstr("TEST-FAILED"));
+  EXPECT_THAT(
+      CutReason(CutConsole({armed, "DCFS-INVARIANT-VIOLATION dirty set"})),
+      HasSubstr("dcfs invariant violated"));
+}
+
+// Only the dead-link panic is the cut's: another kernel failure first, or
+// none at all, fails.
+TEST(UmlCutBootTest, OnlyTheDeadLinkPanicIsForgiven) {
+  std::string armed(kUmlCutArmedMarker);
+  EXPECT_THAT(CutReason(CutConsole({armed, "BUG: kernel NULL pointer"})),
+              HasSubstr("kernel failure in the guest: BUG: kernel NULL"));
+  UmlVerdict no_panic;
+  no_panic.Feed(armed);
+  EXPECT_THAT(CutReason(no_panic),
+              HasSubstr("did not panic on the dead time-travel link"));
+}
+
+// A boot whose host did not cut is judged as any other.
+TEST(UmlCutBootTest, ABootNotCutIsJudgedAsBefore) {
+  UmlVerdict verdict = CutConsole({std::string(kUmlCutArmedMarker)});
+  EXPECT_THAT(UmlBootFailureReason(verdict, kKilledByAbort, 0),
+              HasSubstr("no MEM line"));
+  EXPECT_TRUE(UmlHostCut(kExitedCut));
+  EXPECT_FALSE(UmlHostCut(0));
+  EXPECT_FALSE(UmlHostCut(std::nullopt));
+  EXPECT_FALSE(UmlHostCut(kUmlHostCutExitStatus));  // killed by signal 3
+}
+
+TEST(UmlCutBootTest, ACutBootMustBeFollowedByABoot) {
+  EXPECT_THAT(UmlCutBootsProblem({}), IsEmpty());
+  EXPECT_THAT(UmlCutBootsProblem({true, false}), IsEmpty());
+  EXPECT_THAT(UmlCutBootsProblem({false, true}),
+              HasSubstr("boot 2 was cut, and no boot after it"));
 }
 
 // The virtio devices are /dev/vda, vdb, ...: a test's disks must be the first

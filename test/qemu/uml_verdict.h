@@ -125,13 +125,14 @@ inline constexpr std::size_t kUmlExtMaxDisks = 3;
 // as a virtio device (`virtio_uml.device=<socket>:2`, id 2 a block device),
 // in order, and the disks' latencies for the guest's tests. The kernel
 // registers the devices in the order of the words, so the first socket is
-// /dev/vda, the second /dev/vdb. A non-empty `seed` (hexadecimal) adds
-// `dcfs_seed=<seed>`, which makes the guest's randomness a function of it
-// (third_party/linux/0002-um-seeded-random.patch).
+// /dev/vda, the second /dev/vdb. A non-empty `seed` adds `dcfs_seed=<seed>`
+// (third_party/linux/0002-um-seeded-random.patch). A `cut_boot` adds
+// `panic_on_warn=1`: a WARNING after ArmCut, which loglevel=3 hides, panics
+// and fails it (other boots report one through guest/init's scan).
 std::vector<std::string> UmlExtKernelWords(
     std::string_view time_travel_socket,
     const std::vector<std::string> &vhost_user_sockets,
-    std::string_view seed = "");
+    std::string_view seed = "", bool cut_boot = false);
 
 // "" when the disks of a `time-travel=ext` test can be served: at most
 // kUmlExtMaxDisks counting the rootfs image (the device after the disks, as
@@ -144,16 +145,30 @@ std::string UmlExtDiskRefusal(const std::vector<UmlDisk> &disks,
 
 // uml_time_travel_host's exit status when the schedule's power cut ended the
 // run as planned (UmlTimeTravelHostEnd::kCut). 1 and 2 are its failures.
-// Until a boot from the cut's images can be judged (row F1540 b2) it fails
-// a boot like any other non-zero status, and the macros refuse a schedule
-// with a cut (time_travel_schedule_refusal).
 inline constexpr int kUmlHostCutExitStatus = 3;
+
+// Whether the host of a boot (its wait status, if there was one) exited
+// kUmlHostCutExitStatus: the boot was cut, and the next starts from its
+// images.
+bool UmlHostCut(std::optional<int> host_wait_status);
 
 // Why a boot failed: `guest_reason` (UmlVerdict::FailureReason) when it is not
 // empty, else the time-travel host's wait status when there was a host and it
 // did not exit 0, else "".
 std::string UmlRunFailureReason(std::string_view guest_reason,
                                 std::optional<int> host_wait_status);
+
+class UmlVerdict;
+
+// Why a boot failed: UmlVerdict::CutFailureReason for one the host cut
+// (UmlHostCut), else UmlRunFailureReason of UmlVerdict::FailureReason
+// (`wait_status` is UML's).
+std::string UmlBootFailureReason(const UmlVerdict &verdict, int wait_status,
+                                 std::optional<int> host_wait_status);
+
+// "" unless the last boot was cut (`cuts`, one per boot in order): then no
+// boot checked the images it left.
+std::string UmlCutBootsProblem(const std::vector<bool> &cuts);
 
 // "" when every boot's TT-LOG lines (UmlVerdict::TimeLog) are the same bytes
 // and there is something to compare, else the first difference: two boots of
@@ -218,9 +233,27 @@ class UmlVerdict {
   // (`wait_status`, from waitpid) before the exit line.
   std::string FailureReason(int wait_status) const;
 
+  // The same for a boot the host cut as scheduled, which never reaches its
+  // end and whose kernel panics when the time-travel link closes
+  // (kUmlDeadLinkPanic). "" when it did not restart or run out of memory
+  // (no MEM line is due: init prints it at the end), the guest printed
+  // kUmlCutArmedMarker before its first
+  // kernel failure, that failure is the dead-link panic, and it printed no
+  // invariant violation, gtest failure ("[  FAILED  ]" or "file:line:
+  // Failure"), TEST-FAILED or exit line.
+  std::string CutFailureReason() const;
+
  private:
+  // FailureReason's first checks, which a cut boot shares: a restart, out
+  // of memory.
+  std::string StartFailureReason() const;
+  // The part of Feed that only CutFailureReason reads.
+  void FeedCutLine(std::string_view line);
+
   UmlMode mode_;
   std::string last_exit_, first_failure_, oom_, invariant_;
+  std::string first_gtest_failure_;
+  bool armed_ = false;
   std::vector<std::string> time_log_;
   bool saw_passed_ = false;
   bool saw_failed_ = false;

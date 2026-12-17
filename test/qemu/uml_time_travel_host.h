@@ -65,9 +65,10 @@ struct UmlTimeTravelHostOptions {
 enum class UmlTimeTravelHostEnd {
   // The guest closed its sockets with no I/O in flight.
   kGuestEnded,
-  // The schedule's `cut` rule was reached (PowerCut): the guest's sockets
-  // are closed, as a power loss leaves it a dead link, and each image holds
-  // what the cut kept. The report gets one line naming the rule.
+  // The schedule's `cut` rule was reached (PowerCut): the guest's
+  // time-travel link was shut there (CombinedLink::PowerOff), the guest has
+  // exited, and each image holds what the cut kept. The report gets one
+  // line naming the rule.
   kCut,
 };
 

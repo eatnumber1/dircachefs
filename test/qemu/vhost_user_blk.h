@@ -17,8 +17,10 @@
 #include <memory>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
+#include "absl/functional/any_invocable.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "test/qemu/request_schedule.h"
@@ -133,10 +135,9 @@ class VhostUserBlk {
 
   // One message of the guest on the main socket. An error status is a
   // protocol violation (or a failed send); the link then drops the
-  // connection, and the guest reports it. Aborted: the kick submitted the
-  // request of the schedule's power cut (RequestSchedule::CutsAt). A request
-  // that fails on the device (an address outside the guest's memory, a failed
-  // read) is not an error here: it completes with VIRTIO_BLK_S_IOERR.
+  // connection, and the guest reports it. A request that fails on the
+  // device (an address outside the guest's memory, a failed read) is not an
+  // error here: it completes with VIRTIO_BLK_S_IOERR.
   absl::Status HandleMessage(const VhostUserMessage &message);
 
   // The guest's reply to a SLAVE_VRING_CALL, read from the backend-request
@@ -163,6 +164,17 @@ class VhostUserBlk {
   // mm/page-writeback.c:folio_wait_stable does not wait (Linux v7.3-rc7).
   // A write the device cannot read is left out: it would write nothing.
   absl::Status TakeWritesInFlight();
+
+  // What the schedule's power cut does (RequestSchedule::CutsAt), run when
+  // a kick submits the request it names, before the kick's reply: the host
+  // takes every device's writes in flight and shuts the time-travel link
+  // (CombinedLink::PowerOff). From then on, as for every device of the
+  // run, no request is submitted, and a kick is still answered, so that the
+  // guest goes on to that link and dies there. Unset: the cut stops the
+  // requests alone.
+  void SetPowerCut(absl::AnyInvocable<absl::Status()> power_cut) {
+    power_cut_ = std::move(power_cut);
+  }
 
  private:
   struct Region {
@@ -253,6 +265,11 @@ class VhostUserBlk {
   TimeTravelController *controller_;
   VhostUserBlkLatencies latencies_;
   RequestSchedule *schedule_;
+  absl::AnyInvocable<absl::Status()> power_cut_;
+  // Whether the run's power was cut (by any device's kick).
+  bool PoweredOff() const {
+    return schedule_ != nullptr && schedule_->cut_reached();
+  }
   std::size_t disk_;
 
   bool backend_request_channel_ = false;

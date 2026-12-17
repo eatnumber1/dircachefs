@@ -255,24 +255,36 @@ absl::StatusOr<UmlTimeTravelHostEnd> RunUmlTimeTravelHost(
     RETURN_IF_ERROR(link_view->SetDevice(i, device.get()));
     devices.push_back(std::move(device));
   }
+  // At the cut the writes in flight join the caches, which a cut may keep,
+  // and the guest's time-travel link goes dead, so that it panics there.
+  for (const std::unique_ptr<VhostUserBlk> &device : devices) {
+    device->SetPowerCut([&devices, link_view]() -> absl::Status {
+      for (const std::unique_ptr<VhostUserBlk> &each : devices) {
+        RETURN_IF_ERROR(each->TakeWritesInFlight());
+      }
+      return link_view->PowerOff();
+    });
+  }
 
   // Run() never returns OK: the guest ends it by closing the socket, which
-  // is the expected end only when nothing was left in flight (OutOfRange).
+  // is the expected end only when nothing was left in flight (OutOfRange),
+  // or after a cut by closing its device sockets as it exits (Aborted).
   absl::Status ended = controller->Run();
   if (absl::IsCancelled(ended)) {
     ReportTerminated(*controller, devices, schedule, options.report);
   }
   const std::optional<PowerCut> &cut = schedule.cut();
   if (cut.has_value() && schedule.cut_reached()) {
-    // The power is gone: the writes in flight join the cache, which a cut
-    // may keep; the guest's sockets close, so that it sees a dead link (and
-    // panics); then each image gets what the cut kept.
-    for (const std::unique_ptr<VhostUserBlk> &device : devices) {
-      RETURN_IF_ERROR(device->TakeWritesInFlight());
+    // Only the guest's exit after the cut (Aborted: CombinedLink::Receive)
+    // is the cut's end; anything else, SIGTERM included, is the run's
+    // failure, and the report says it came after the cut.
+    if (!absl::IsAborted(ended)) {
+      WriteReport(options.report,
+                  {absl::StrCat("power cut as scheduled: ", cut->text,
+                                "; then the run failed: ", ended)});
+      return ended;
     }
-    devices.clear();
-    controller.reset();
-    for (HostDisk &disk : disks) disk.link.reset();
+    // Each image gets what the cut kept.
     RETURN_IF_ERROR(ApplyCut(*cut, schedule, disks));
     WriteReport(options.report,
                 {absl::StrCat("power cut as scheduled: ", cut->text)});

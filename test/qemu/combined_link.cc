@@ -4,6 +4,7 @@
 #include <poll.h>
 #include <sys/poll.h>
 
+#include <cerrno>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -19,7 +20,9 @@
 #include "absl/time/time.h"
 #include "absl/types/optional_ref.h"
 #include "dcfs/fd.h"
+#include "dcfs/status.h"
 #include "dcfs/syscalls.h"
+#include "dcfs/testonly/syscalls_extra.h"
 #include "test/qemu/time_travel_message.h"
 #include "test/qemu/unix_time_travel_link.h"
 #include "test/qemu/unix_vhost_user_link.h"
@@ -36,6 +39,11 @@ constexpr std::size_t MainAt(std::size_t disk) {
 }
 constexpr std::size_t BackendAt(std::size_t disk) { return MainAt(disk) + 1; }
 constexpr std::size_t ListenerAt(std::size_t disk) { return MainAt(disk) + 2; }
+
+// shutdown(2)'s `how` for SHUT_RDWR (bits/socket.h: SHUT_RD, SHUT_WR,
+// SHUT_RDWR are 0, 1, 2), spelled as uml_time_travel_host_main.cc spells
+// SHUT_WR, so that the file needs no socket header for it.
+constexpr int kShutReadWrite = 2;
 
 bool Ready(const syscalls::PollEntry &entry) {
   constexpr std::int16_t kReady = POLLIN | POLLHUP | POLLERR;
@@ -80,9 +88,41 @@ bool CombinedLink::AnyIoInFlight() const {
   });
 }
 
+absl::Status CombinedLink::PowerOff() {
+  powered_off_ = true;
+  return Shutdown(time_travel_->connection(), kShutReadWrite);
+}
+
+// Both channels: a guest's exit closes both, and each is read to its end
+// whatever order the poll reports them in, so that an end with I/O in
+// flight is judged (ServeDevice) on every path, not on the race.
+bool CombinedLink::GuestGone() const {
+  return absl::c_all_of(disks_, [](const Disk &disk) {
+    return !disk.link->connected() ||
+           (disk.main_closed &&
+            (disk.backend_closed || disk.link->backend() == nullptr));
+  });
+}
+
+// A device channel's end. After the cut a guest that exits may leave
+// replies of the device unread (a kick's, a call), and then the device's
+// read is ECONNRESET, not end of file (Linux v6.18 net/unix/af_unix.c:
+// unix_release_sock sets it on the peer when the closing socket's queue is
+// not empty, and unix_stream_read_generic returns it): that too is the
+// guest's exit, so the end does not depend on whether the guest read the
+// reply before it exited.
+bool CombinedLink::Closed(const absl::Status &status) const {
+  if (absl::IsOutOfRange(status)) return true;
+  absl::StatusOr<int> error = GetErrnoFromStatus(status);
+  return powered_off_ && error.ok() && *error == ECONNRESET;
+}
+
 std::vector<syscalls::PollEntry> CombinedLink::PollEntries() const {
   std::vector<syscalls::PollEntry> entries;
-  entries.push_back({.fd = time_travel_->connection(), .events = POLLIN});
+  entries.push_back({.fd = powered_off_
+                               ? absl::optional_ref<const FileDescriptor>()
+                               : time_travel_->connection(),
+                     .events = POLLIN});
   for (const Disk &disk : disks_) {
     entries.push_back({.fd = disk.main_closed || !disk.link->connected()
                                  ? absl::optional_ref<const FileDescriptor>()
@@ -131,6 +171,9 @@ absl::StatusOr<bool> CombinedLink::AcceptOrServe(
 
 absl::StatusOr<TimeTravelMessage> CombinedLink::Receive() {
   for (;;) {
+    if (powered_off_ && GuestGone()) {
+      return absl::AbortedError("the power was cut, and the guest has exited");
+    }
     std::vector<syscalls::PollEntry> entries = PollEntries();
     RETURN_IF_ERROR(syscalls::poll(entries, absl::InfiniteDuration()).status());
     // First: a guest that died with the host's stop pending must not be
@@ -153,7 +196,7 @@ absl::StatusOr<TimeTravelMessage> CombinedLink::ReceiveTimeTravel() {
 }
 
 absl::StatusOr<bool> CombinedLink::ServeDevice(Disk &disk, bool main_ready,
-                                               bool backend_ready) {
+                                               bool backend_ready) const {
   if (!main_ready && !backend_ready) return false;
   if (disk.device == nullptr) {
     return absl::FailedPreconditionError("a device message with no device");
@@ -163,10 +206,13 @@ absl::StatusOr<bool> CombinedLink::ServeDevice(Disk &disk, bool main_ready,
   // asks).
   if (main_ready) {
     absl::StatusOr<VhostUserMessage> message = disk.link->ReceiveMessage();
-    if (absl::IsOutOfRange(message.status())) {
+    if (Closed(message.status())) {
       // The guest closes the device's sockets when it is done with them, with
-      // nothing in the device; with I/O in flight it has left some behind.
-      if (disk.device->IoInFlight()) return ClosedWithIoInFlight();
+      // nothing in the device; with I/O in flight it has left some behind,
+      // unless the power was cut under it.
+      if (!powered_off_ && disk.device->IoInFlight()) {
+        return ClosedWithIoInFlight();
+      }
       disk.main_closed = true;
       return true;
     }
@@ -175,8 +221,10 @@ absl::StatusOr<bool> CombinedLink::ServeDevice(Disk &disk, bool main_ready,
     return true;
   }
   absl::StatusOr<VhostUserMessage> reply = disk.link->ReceiveBackendMessage();
-  if (absl::IsOutOfRange(reply.status())) {
-    if (disk.device->IoInFlight()) return ClosedWithIoInFlight();
+  if (Closed(reply.status())) {
+    if (!powered_off_ && disk.device->IoInFlight()) {
+      return ClosedWithIoInFlight();
+    }
     disk.backend_closed = true;
     return true;
   }

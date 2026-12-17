@@ -856,6 +856,37 @@ qemu_cc_test(
     )
 ]
 
+# A power cut and the boot after it (guest/time_travel_cut_test.cc, row
+# F1540 b2): two O_DIRECT writes and an fsync, cut at its flush with the
+# second write kept; the second boot starts from the images the cut left and
+# finds the second write's data alone. vda is raw, so that the requests
+# counted are the test's.
+qemu_cc_test(
+    name = "time_travel_cut_test",
+    size = "small",
+    srcs = ["guest/time_travel_cut_test.cc"],
+    disks = [("vda", "raw", "16M")],
+    time_travel = "ext",
+    time_travel_schedule = "cut at disk 0 flush 0 keep {disk 0 write 1}",
+    uml = True,
+    uml_boots = 2,
+    deps = [
+        ":cut_arm",
+        ":cut_boot",
+        ":time_travel_disk",
+        "//dcfs:backing_syscalls",
+        "//dcfs:proc_file",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/algorithm:container",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # A write of vda and one of vdb in flight together: with no rule vda's
 # completes first; with a rule that names them by disk, kind and ordinal vdb's
 # does (guest/time_travel_cross_disk_test.cc, row F1540).
@@ -1474,6 +1505,45 @@ cc_library(
     ],
 )
 
+# What a guest test prints when it arms its target's power cut
+# (guest/cut_arm.h, row F1540 b2): the kernel log's out-of-memory and oops
+# lines, as guest/init's mem_report prints them, then the marker.
+cc_library(
+    name = "cut_arm",
+    testonly = 1,
+    srcs = ["guest/cut_arm.cc"],
+    hdrs = ["guest/cut_arm.h"],
+    deps = [
+        ":cut_boot",
+        ":kernel_log",
+        ":kernel_oops_report",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "cut_arm_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["guest/cut_arm_test.cc"],
+    data = ["guest/init"],
+    env = {"GUEST_INIT": "$(rootpath guest/init)"},
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":cut_arm",
+        ":cut_boot",
+        ":test_environment_value",
+        ":uml_verdict_lib",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest_main",
+    ],
+)
+
 cc_test(
     name = "kernel_oops_test",
     size = "small",
@@ -1687,7 +1757,10 @@ cc_binary(
     }),
     linkopts = ["-Wl,--strip-all"],
     deps = [
+        ":kernel_log",
         ":kernel_oops_report",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
         "@absl//absl/strings:str_format",
     ],
 )
@@ -1733,9 +1806,28 @@ qemu_cc_test(
     size = "small",
     srcs = ["guest/kernel_oops_guest_test.cc"],
     deps = [
+        ":kernel_log",
         "//dcfs:subprocess",
         "//dcfs/testonly:assert_ok_and_assign",
+        "//dcfs/testonly:files",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
         "@googletest//:gtest_main",
+    ],
+)
+
+# The guest kernel's ring buffer as dmesg prints it (guest/kernel_log.h), for
+# kernel_oops and ArmCut.
+cc_library(
+    name = "kernel_log",
+    testonly = 1,
+    srcs = ["guest/kernel_log.cc"],
+    hdrs = ["guest/kernel_log.h"],
+    deps = [
+        ":kernel_oops_report",
+        "//dcfs/testonly:syscalls_extra",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
     ],
 )
 
@@ -7829,7 +7921,9 @@ cc_library(
     visibility = ["//visibility:public"],
     deps = [
         ":cpio_newc",
+        ":cut_boot",
         ":gtest_filter_word",
+        ":request_schedule",
         "//dcfs:backing_syscalls",
         "//dcfs:subprocess",
         "//dcfs:syscalls",
@@ -7839,6 +7933,7 @@ cc_library(
         "@absl//absl/status:statusor",
         ":uml_images_lib",
         ":uml_verdict_lib",
+        "@absl//absl/algorithm:container",
         "@absl//absl/strings",
         "@absl//absl/strings:str_format",
     ],
@@ -7968,10 +8063,19 @@ cc_library(
     srcs = ["uml_verdict.cc"],
     hdrs = ["uml_verdict.h"],
     deps = [
+        ":cut_boot",
         ":uml_boot_marker",
         "@absl//absl/functional:function_ref",
         "@absl//absl/strings",
     ],
+)
+
+# The marker and kernel word of a target with a power cut (row F1540 b2),
+# shared by uml_runner, its verdict and the guest tests.
+cc_library(
+    name = "cut_boot",
+    testonly = 1,
+    hdrs = ["cut_boot.h"],
 )
 
 # The messages of UML's time-travel=ext protocol (row F1540).
@@ -8114,6 +8218,7 @@ cc_library(
         ":request_schedule",
         ":request_selector",
         ":time_travel_controller",
+        "@absl//absl/functional:any_invocable",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
         "@absl//absl/status:statusor",
@@ -8223,7 +8328,9 @@ cc_library(
         ":unix_time_travel_link",
         ":unix_vhost_user_link",
         ":vhost_user_blk",
+        "//dcfs:status",
         "//dcfs:syscalls",
+        "//dcfs/testonly:syscalls_extra",
         "@absl//absl/algorithm:container",
         "@absl//absl/status",
         "@absl//absl/status:status_macros",
@@ -8480,6 +8587,7 @@ cc_test(
     srcs = ["uml_verdict_test.cc"],
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [
+        ":cut_boot",
         ":uml_verdict_lib",
         "@absl//absl/strings",
         "@googletest//:gtest_main",

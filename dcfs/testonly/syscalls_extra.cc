@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <linux/aio_abi.h>
 #include <linux/mman.h>
+#include <sys/klog.h>
 #include <sys/mman.h>
 #include <sys/reboot.h>
 #include <sys/socket.h>
@@ -136,6 +137,14 @@ absl::StatusOr<int> Bpf(int command, void *attr, unsigned size) {
 absl::Status Reboot(int command) {
   if (::reboot(command) == -1) return ErrnoToStatus(errno, "reboot");
   return absl::OkStatus();
+}
+
+absl::StatusOr<int> Klogctl(int type, std::span<char> buffer) {
+  int result = ::klogctl(type, buffer.data(), static_cast<int>(buffer.size()));
+  if (result == -1) {
+    return ErrnoToStatus(errno, absl::StrCat("klogctl(", type, ")"));
+  }
+  return result;
 }
 
 absl::StatusOr<FileDescriptor> MemfdCreate(std::string_view name,

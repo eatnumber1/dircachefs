@@ -3,39 +3,21 @@
 // for guest/init's mem_report and the guests that are cut early. Exit
 // status 0 whether or not the log has a failure (the host's verdict reads
 // the KERNEL-OOPS: lines); 1 when the ring buffer cannot be read.
-#include <sys/klog.h>
-
-#include <cerrno>
-#include <cstddef>
-#include <cstdio>
 #include <string>
-#include <string_view>
-#include <system_error>
 
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
 #include "absl/strings/str_format.h"
+#include "test/qemu/guest/kernel_log.h"
 #include "test/qemu/guest/kernel_oops.h"
 
-namespace {
-// <linux/syslog.h>'s SYSLOG_ACTION_READ_ALL and SYSLOG_ACTION_SIZE_BUFFER.
-constexpr int kReadAll = 3;
-constexpr int kSizeBuffer = 10;
-
-int Fail(std::string_view call) {
-  absl::FPrintF(stderr, "kernel_oops: %s: %s\n", call,
-                std::generic_category().message(errno));
-  return 1;
-}
-}  // namespace
-
 int main() {
-  int size = klogctl(kSizeBuffer, nullptr, 0);
-  if (size < 0) return Fail("klogctl(SIZE_BUFFER)");
-  std::string log(static_cast<std::size_t>(size), '\0');
-  int read = klogctl(kReadAll, log.data(), size);
-  if (read < 0) return Fail("klogctl(READ_ALL)");
-  log.resize(static_cast<std::size_t>(read));
-  for (const std::string &line :
-       dcfs::KernelOopsReport(dcfs::StripLogLevels(log))) {
+  absl::StatusOr<std::string> log = dcfs::KernelLog();
+  if (!log.ok()) {
+    absl::FPrintF(stderr, "kernel_oops: %s\n", log.status().ToString());
+    return 1;
+  }
+  for (const std::string &line : dcfs::KernelOopsReport(*log)) {
     absl::FPrintF(stdout, "%s\n", line);
   }
   return 0;

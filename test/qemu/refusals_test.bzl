@@ -676,13 +676,40 @@ def _qemu_test_targets_impl(ctx):
         "order 1 before 0; cut at 2 keep {disk 0 write 0}",
         "order 1 before 0\n  cut at 2 keep {} # a comment",
     ]:
+        # The second boot checks what the cut left.
         asserts.equals(
             env,
-            "qemu_cc_test(c): time_travel_schedule has a `cut` rule, which " +
-            "needs the guest booted again from the images it leaves (row " +
-            "F1540 b2, not built): a target cannot check a cut yet",
-            time_travel_schedule_refusal("c", "ext", schedule),
+            None,
+            time_travel_schedule_refusal("c", "ext", schedule, boots = 2),
         )
+        for boots in [1, 3]:
+            asserts.equals(
+                env,
+                "qemu_cc_test(c): time_travel_schedule has a `cut` rule, " +
+                "which needs uml_boots = 2: the second boot starts from the " +
+                "images it leaves and checks them",
+                time_travel_schedule_refusal("c", "ext", schedule, boots = boots),
+            )
+        asserts.equals(
+            env,
+            "qemu_cc_test(c): time_travel_schedule has a `cut` rule, whose " +
+            "boots are not compared, so uml_seed = None shows nothing",
+            time_travel_schedule_refusal(
+                "c",
+                "ext",
+                schedule,
+                boots = 2,
+                seed = None,
+            ),
+        )
+
+    # A cut on a guest that is not time-travel=ext has no host to cut.
+    asserts.equals(
+        env,
+        "qemu_cc_test(c): time_travel_schedule needs time_travel = \"ext\" " +
+        "(only its guest's disk completions are scheduled)",
+        time_travel_schedule_refusal("c", True, "cut at 1 keep {}", boots = 2),
+    )
     asserts.equals(
         env,
         None,

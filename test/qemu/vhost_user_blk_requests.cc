@@ -151,7 +151,8 @@ absl::Status VhostUserBlk::Kick() {
     return absl::InvalidArgumentError(absl::StrCat(
         "avail idx ", idx, " is more than a queue ahead of ", last_avail_));
   }
-  while (last_avail_ != idx) {
+  // After the cut no request reaches a disk.
+  while (last_avail_ != idx && !PoweredOff()) {
     std::uint64_t slot = last_avail_ % queue_size_;
     std::uint16_t head = LoadLe<std::uint16_t>(
         avail, kRingHeaderBytes + (kAvailEntryBytes * slot));
@@ -197,12 +198,10 @@ absl::Status VhostUserBlk::Schedule(Request request) {
   if (schedule_ == nullptr) return ScheduleCompletion(std::move(request), due);
   request.index = schedule_->Submit(disk_, kind);
   // The power fails as the request is submitted, so it never reaches the
-  // disk: the error ends the controller's Run, and the host applies the cut
-  // (RunUmlTimeTravelHost). In cachefs_wal.tla's terms the crash is a step
+  // disk (SetPowerCut). In cachefs_wal.tla's terms the crash is a step
   // between two others; nothing of this request has happened.
   if (schedule_->CutsAt(request.index)) {
-    return absl::AbortedError(absl::StrCat("the power is cut as request ",
-                                           request.index, " is submitted"));
+    return power_cut_ == nullptr ? absl::OkStatus() : power_cut_();
   }
   if (kind == RequestKind::kWrite) {
     writes_in_flight_.emplace(request.index, request);
@@ -370,6 +369,8 @@ absl::Status VhostUserBlk::HandleBackendReply(const VhostUserMessage &message) {
     return absl::FailedPreconditionError("a reply with no call outstanding");
   }
   --calls_in_flight_;
+  // After the cut the controller runs the guest no more.
+  if (PoweredOff()) return absl::OkStatus();
   // Released even when the guest refused the call: it is not left stopped.
   RETURN_IF_ERROR(controller_->Release());
   if (LoadLe<std::uint64_t>(message.payload, 0) != 0) {

@@ -44,6 +44,7 @@
 #include <utility>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/status.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/numbers.h"
@@ -56,7 +57,9 @@
 #include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/syscalls_extra.h"
 #include "test/qemu/cpio_newc.h"
+#include "test/qemu/cut_boot.h"
 #include "test/qemu/gtest_filter_word.h"
+#include "test/qemu/request_schedule.h"
 #include "test/qemu/uml_images.h"
 #include "test/qemu/uml_verdict.h"
 
@@ -387,10 +390,12 @@ struct TimeTravelHost {
 // Starts the time-travel host for the disks of `options` in `directory`,
 // whose images are vda.img, vdb.img, ..., and waits for its line "READY": the
 // sockets listen from then on, so the guest, started next, is never refused.
-// Nullopt, having said why, when it ended first.
+// Nullopt, having said why, when it ended first. `schedule` is the boot's
+// (--schedule, or none for the boot after a cut).
 std::optional<TimeTravelHost> StartHost(const Options &options,
                                         const Environment &environment,
-                                        const std::string &directory) {
+                                        const std::string &directory,
+                                        const std::string &schedule) {
   std::vector<std::string> images;
   images.reserve(ExtDiskCount(options));
   for (std::size_t index = 0; index < ExtDiskCount(options); ++index) {
@@ -417,9 +422,7 @@ std::optional<TimeTravelHost> StartHost(const Options &options,
       absl::StrCat("--latency_write_ns=", dcfs::kUmlExtDiskLatencies.write_ns),
       absl::StrCat("--latency_flush_ns=", dcfs::kUmlExtDiskLatencies.flush_ns),
       absl::StrCat("--epoch=", kEpochNs)};
-  if (!options.schedule.empty()) {
-    argv.push_back(absl::StrCat("--schedule=", options.schedule));
-  }
+  if (!schedule.empty()) argv.push_back(absl::StrCat("--schedule=", schedule));
   // One socket is the host's standard input and output. Both ends are
   // close-on-exec, so that the kernel started later holds neither: the host
   // sees the end of its input when this runner closes its end.
@@ -477,14 +480,19 @@ void PadToAlignment(std::string *archive) {
 
 // For time-travel=ext: whether the host program can serve the test's `disks`
 // (UmlExtDiskRefusal). With no disk it gets an unformatted /dev/vda in
-// `work`, which no init mounts (a rootfs, copied after it, replaces it). Says
-// why when it cannot.
+// `work`, which no init mounts (a rootfs, copied after it, replaces it), or
+// after a cut the one the cut left in `cut_images`. Says why when it cannot.
 bool CheckExtDisks(const Options &options, const std::vector<UmlDisk> &disks,
-                   const std::string &work) {
+                   const std::string &work, const std::string *cut_images) {
   std::string refusal = dcfs::UmlExtDiskRefusal(disks, !options.rootfs.empty());
   if (!refusal.empty()) return Fail(refusal);
   if (!disks.empty()) return true;
   std::string image = absl::StrCat(work, "/vda.img");
+  if (cut_images != nullptr) {
+    std::string error =
+        dcfs::UmlCopySparseImage(absl::StrCat(*cut_images, "/vda.img"), image);
+    return error.empty() || Fail(error);
+  }
   absl::StatusOr<dcfs::FileDescriptor> file =
       dcfs::syscalls::open(image, O_WRONLY | O_CREAT | O_TRUNC, kImageMode);
   absl::Status sized =
@@ -534,10 +542,12 @@ bool FormatDisks(const Options &options, const Environment &environment,
 // run-qemu.sh --rootfs: the image is the next disk after the test's `disks`,
 // and dcfs_rootfs= names it for guest/init. A copy, in `directory`: UML writes
 // its disks. Adds its ubd word to `ubds` and returns its letter ('\0' for no
-// rootfs), or nullopt, having said why.
+// rootfs), or nullopt, having said why. After a cut (`cut_images`, the cut
+// boot's directory) the copy is of the image the cut left.
 std::optional<char> MakeRootfs(const Options &options,
                                const std::vector<UmlDisk> &disks,
                                const std::string &directory,
+                               const std::string *cut_images,
                                std::vector<std::string> *ubds) {
   if (options.rootfs.empty()) return '\0';
   std::string error;
@@ -551,7 +561,13 @@ std::optional<char> MakeRootfs(const Options &options,
   std::string image = options.time_travel_ext
                           ? ImagePath(directory, *letter)
                           : absl::StrCat(directory, "/rootfs.img");
-  if (!dcfs::UmlCopyDiskImage(options.rootfs, image, &error)) {
+  // UmlCopyDiskImage says why in `error` whenever it fails.
+  if (cut_images != nullptr) {
+    error = dcfs::UmlCopySparseImage(ImagePath(*cut_images, *letter), image);
+  } else {
+    dcfs::UmlCopyDiskImage(options.rootfs, image, &error);
+  }
+  if (!error.empty()) {
     Fail(error);
     return std::nullopt;
   }
@@ -563,12 +579,15 @@ std::optional<char> MakeRootfs(const Options &options,
 
 // Gives the boot its disk images in `directory`: a copy of each image
 // FormatDisks made in `work` (the images themselves when the boot runs in
-// `work`; UML writes its disks), then the rootfs one if asked; adds the
+// `work`; UML writes its disks), or, for the boot after a cut, of each image
+// the cut left in `cut_images`; then the rootfs one if asked. Adds the
 // kernel's ubd words for them to `ubds` and returns the rootfs disk's letter
 // ('\0' for none), or nullopt, having said why.
 std::optional<char> MakeDisks(const Options &options, const std::string &work,
                               const std::string &directory,
+                              const std::string *cut_images,
                               std::vector<std::string> *ubds) {
+  const std::string &source = cut_images != nullptr ? *cut_images : work;
   std::vector<UmlDisk> disks;
   for (const std::string &spec : options.disk_specs) {
     UmlDisk disk;
@@ -579,8 +598,8 @@ std::optional<char> MakeDisks(const Options &options, const std::string &work,
     }
     disks.push_back(disk);
     std::string image = ImagePath(directory, disk);
-    if (directory != work) {
-      error = dcfs::UmlCopySparseImage(ImagePath(work, disk), image);
+    if (directory != source) {
+      error = dcfs::UmlCopySparseImage(ImagePath(source, disk), image);
       if (!error.empty()) {
         Fail(error);
         return std::nullopt;
@@ -592,20 +611,22 @@ std::optional<char> MakeDisks(const Options &options, const std::string &work,
         dcfs::UmlUbdWord(options.time_travel_ext, disk.letter, image);
     if (ubd.has_value()) ubds->push_back(*ubd);
   }
-  if (options.time_travel_ext && !CheckExtDisks(options, disks, directory)) {
+  if (options.time_travel_ext &&
+      !CheckExtDisks(options, disks, directory, cut_images)) {
     return std::nullopt;
   }
-  return MakeRootfs(options, disks, directory, ubds);
+  return MakeRootfs(options, disks, directory, cut_images, ubds);
 }
 
 // The kernel's command line: its memory and console words (seccomp=on is a
 // fatal error where the host cannot do it, where "auto" would fall back to
 // ptrace; con0 is the console of the guest's init; con=null silences the
 // others; rdinit runs the wrapper in the initramfs), then the words of the
-// test and its disks. `noisy` is DCFS_NOISY.
+// test and its disks. `noisy` is DCFS_NOISY. The boot after a cut also gets
+// kUmlAfterCutWord, so that its guest test knows it.
 std::vector<std::string> KernelCommand(const Options &options,
                                        const std::string &initrd, bool noisy,
-                                       char rootfs_letter,
+                                       char rootfs_letter, bool after_cut,
                                        const std::vector<std::string> &ubds) {
   std::vector<std::string> command = {
       options.kernel, absl::StrCat("mem=", options.mem, "M"),
@@ -616,8 +637,13 @@ std::vector<std::string> KernelCommand(const Options &options,
   std::vector<std::string> kernel_words = dcfs::UmlKernelWords(
       options.time_travel && !options.time_travel_ext, noisy);
   if (options.time_travel_ext) {
+    // A schedule the host refuses fails the boot there, before the guest
+    // runs; one with a cut makes this boot a cut boot.
+    absl::StatusOr<dcfs::RequestSchedule> schedule =
+        dcfs::RequestSchedule::Parse(options.schedule);
+    bool cut_boot = !after_cut && schedule.ok() && schedule->cut().has_value();
     std::vector<std::string> ext = dcfs::UmlExtKernelWords(
-        kTimeTravelSocket, VhostUserSockets(options), options.seed);
+        kTimeTravelSocket, VhostUserSockets(options), options.seed, cut_boot);
     kernel_words.insert(kernel_words.end(), ext.begin(), ext.end());
   }
   std::vector<std::string> guest_words = dcfs::UmlGuestWords(
@@ -628,6 +654,7 @@ std::vector<std::string> KernelCommand(const Options &options,
     command.push_back(absl::StrCat("dcfs_xfs_mkfs=", options.mkfs_xfs_options));
   }
   command.insert(command.end(), ubds.begin(), ubds.end());
+  if (after_cut) command.emplace_back(dcfs::kUmlAfterCutWord);
   return command;
 }
 
@@ -680,12 +707,17 @@ void PrintGuestWall(const absl::StatusOr<timespec> &start,
 // images): its disks and initramfs,
 // then, for time-travel=ext, the host, then the kernel. Nullopt, having said
 // why, when it could not be set up; otherwise the failure reason of the
-// boot, "" for a pass, and the guest's TT-LOG lines in `time_log`.
+// boot, "" for a pass, the guest's TT-LOG lines in `time_log`, and in `cut`
+// whether the host cut the power as scheduled. `cut_images`: the directory
+// of the cut boot this one follows, whose images it starts from with no
+// schedule; null for a boot from the formatted images in `work`.
 std::optional<std::string> RunBoot(const Options &options,
                                    const Environment &environment, bool noisy,
                                    const std::string &work,
                                    const std::string &directory,
-                                   std::vector<std::string> *time_log) {
+                                   const std::string *cut_images,
+                                   std::vector<std::string> *time_log,
+                                   bool *cut) {
   absl::Status made = dcfs::syscalls::mkdir(directory, kOwnerRwxOthersRxMode);
   if (!made.ok() && !absl::IsAlreadyExists(made)) {
     Fail(absl::StrCat("cannot make ", directory, ": ", made.ToString()));
@@ -693,13 +725,13 @@ std::optional<std::string> RunBoot(const Options &options,
   }
   std::vector<std::string> ubds;
   std::optional<char> rootfs_letter =
-      MakeDisks(options, work, directory, &ubds);
+      MakeDisks(options, work, directory, cut_images, &ubds);
   if (!rootfs_letter.has_value()) return std::nullopt;
   std::string initrd = absl::StrCat(directory, "/initrd.cpio.gz");
   if (!WriteInitrd(options, initrd)) return std::nullopt;
 
-  std::vector<std::string> command =
-      KernelCommand(options, initrd, noisy, *rootfs_letter, ubds);
+  std::vector<std::string> command = KernelCommand(
+      options, initrd, noisy, *rootfs_letter, cut_images != nullptr, ubds);
   std::error_code error;
   std::filesystem::path absolute =
       std::filesystem::canonical(command[0], error);
@@ -711,7 +743,8 @@ std::optional<std::string> RunBoot(const Options &options,
 
   std::optional<TimeTravelHost> host;
   if (options.time_travel_ext) {
-    host = StartHost(options, environment, directory);
+    host = StartHost(options, environment, directory,
+                     cut_images != nullptr ? "" : options.schedule);
     if (!host.has_value()) return std::nullopt;
   }
   absl::StatusOr<timespec> start =
@@ -727,47 +760,64 @@ std::optional<std::string> RunBoot(const Options &options,
     host_status = FinishHost(&*host);
     std::printf("uml_runner: time-travel host wait status %d\n", *host_status);
   }
-  // A host that cut the power as scheduled (kUmlHostCutExitStatus) left the
-  // images of `directory` as the cut kept them. Booting again from them, and
-  // the verdict of a cut boot, are the next piece of row F1540 (b2); until
-  // then that exit fails the boot.
-  return dcfs::UmlRunFailureReason(verdict.FailureReason(status), host_status);
+  // A host that cut the power as scheduled left the images of `directory` as
+  // the cut kept them, for the next boot.
+  *cut = dcfs::UmlHostCut(host_status);
+  return dcfs::UmlBootFailureReason(verdict, status, host_status);
+}
+
+// What fails a run of boots that each passed (`cuts` and `time_logs` per
+// boot), or "": a cut no boot checked, and the TT-LOG comparison, which a
+// run with a cut skips (a cut boot logs less than the boot after it).
+std::string BootsProblem(const Options &options, const std::vector<bool> &cuts,
+                         const std::vector<std::vector<std::string>> &logs) {
+  std::string unchecked = dcfs::UmlCutBootsProblem(cuts);
+  if (!unchecked.empty() || absl::c_linear_search(cuts, true)) {
+    return unchecked;
+  }
+  if (options.unseeded) {
+    std::string problem = dcfs::UmlUnseededBootsProblem(logs);
+    return problem.empty() ? "" : absl::StrCat("unseeded boots: ", problem);
+  }
+  if (options.boot_count == 1) return "";
+  std::string difference = dcfs::UmlBootLogsDifference(logs);
+  return difference.empty() ? ""
+                            : absl::StrCat("the boots differ: ", difference);
 }
 
 // Boots the guest `options.boot_count` times and prints the verdict; the
 // process's exit status. One boot runs in `work`; several each in a directory
 // of their own under it, so that no boot sees another's disk or sockets. The
 // boots must agree on the guest's TT-LOG lines. The disks are formatted once,
-// and each boot starts from a copy.
+// and each boot starts from a copy; a boot after one the host cut starts from
+// the cut's images instead, and the boots are not compared (row F1540 b2).
 int RunBoots(const Options &options, const Environment &environment, bool noisy,
              const std::string &work) {
   if (!FormatDisks(options, environment, work)) return 2;
   std::vector<std::vector<std::string>> time_logs;
+  std::vector<bool> cuts;
+  std::string cut_directory;
   for (int boot = 1; boot <= options.boot_count; ++boot) {
     std::string directory =
         options.boot_count == 1 ? work : absl::StrCat(work, "/boot", boot);
     time_logs.emplace_back();
-    std::optional<std::string> reason = RunBoot(
-        options, environment, noisy, work, directory, &time_logs.back());
+    bool cut = false;
+    std::optional<std::string> reason =
+        RunBoot(options, environment, noisy, work, directory,
+                cuts.empty() || !cuts.back() ? nullptr : &cut_directory,
+                &time_logs.back(), &cut);
     if (!reason.has_value()) return 2;
     if (!reason->empty()) {
       std::printf("== RESULT: FAIL (%s) ==\n", reason->c_str());
       return 1;
     }
+    cuts.push_back(cut);
+    cut_directory = directory;
   }
-  if (options.unseeded) {
-    std::string problem = dcfs::UmlUnseededBootsProblem(time_logs);
-    if (!problem.empty()) {
-      std::printf("== RESULT: FAIL (unseeded boots: %s) ==\n", problem.c_str());
-      return 1;
-    }
-  } else if (options.boot_count > 1) {
-    std::string difference = dcfs::UmlBootLogsDifference(time_logs);
-    if (!difference.empty()) {
-      std::printf("== RESULT: FAIL (the boots differ: %s) ==\n",
-                  difference.c_str());
-      return 1;
-    }
+  std::string problem = BootsProblem(options, cuts, time_logs);
+  if (!problem.empty()) {
+    std::printf("== RESULT: FAIL (%s) ==\n", problem.c_str());
+    return 1;
   }
   std::printf("== RESULT: PASS ==\n");
   return 0;

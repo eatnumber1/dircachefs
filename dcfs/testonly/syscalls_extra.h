@@ -89,6 +89,11 @@ absl::StatusOr<int> Bpf(int command, void *attr, unsigned size);
 // says. It returns only for a command it refuses: the error is why.
 absl::Status Reboot(int command);
 
+// klogctl(3) (syslog(2)) of `type` (SYSLOG_ACTION_*, <linux/syslog.h>) into
+// `buffer`: the bytes read, or for a type that reads nothing its answer
+// (SYSLOG_ACTION_SIZE_BUFFER: the ring buffer's size).
+absl::StatusOr<int> Klogctl(int type, std::span<char> buffer);
+
 // memfd_create(2): an anonymous file named `name` (only a label) with
 // MFD_CLOEXEC added to `flags`.
 absl::StatusOr<FileDescriptor> MemfdCreate(std::string_view name,
