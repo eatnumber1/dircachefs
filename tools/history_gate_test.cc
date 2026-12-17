@@ -2067,18 +2067,23 @@ TEST_F(SplitAfterTest, StagesAreTimedAndTheSlowTestsListedSlowestFirst) {
   }
   std::string slow;
   for (std::string_view line : absl::StrSplit(run.out, '\n')) {
-    if (absl::StartsWith(line, "history gate: slow: ")) {
+    if (absl::StartsWith(line, "history gate: slow in this run: ") ||
+        absl::StartsWith(line, "history gate: slow note: ")) {
       absl::StrAppend(&slow, line, "\n");
     }
   }
   EXPECT_EQ(slow,
-            "history gate: slow: //x:slow_b 900.5 s\n"
-            "history gate: slow: //x:slow_a 412.3 s\n")
-      << "the slow tests were not listed slowest first, executed only";
+            "history gate: slow in this run: //x:slow_b 900.5 s\n"
+            "history gate: slow in this run: //x:slow_a 412.3 s\n"
+            "history gate: slow note: wall seconds of one run on one "
+            "executor; the same test on another executor takes 0.5 to 6 "
+            "times as long, so this is no finding about the test\n")
+      << "the slow tests were not listed slowest first, executed only, "
+         "named as one run's figure";
   // The report is no verdict: a range with no slow test prints no such line.
   run = Gate({base_, "HEAD"});
   EXPECT_EQ(run.code, 0) << run.out;
-  EXPECT_THAT(run.out, Not(HasSubstr("history gate: slow:")))
+  EXPECT_THAT(run.out, Not(HasSubstr("history gate: slow")))
       << "a slow line with no slow test";
 }
 

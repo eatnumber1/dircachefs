@@ -990,10 +990,20 @@ void Gate::ReportTimes() {
     StageTime("AFTER local part", secs_local_);
     counts_line("AFTER local part", outs_local_);
   }
+  // The wall time of one run on whichever executor took the test: the same
+  // test took 0.5 to 6 times as long on another (F1567), and the gate sees no
+  // calibration of a passing test's guest, so the lines say what they are.
+  bool any_slow = false;
   for (const std::string &slow : dcfs::SlowTests(Outputs())) {
     size_t space = slow.find(' ');
-    Say(absl::StrCat("history gate: slow: ", slow.substr(0, space), " ",
-                     slow.substr(space + 1), " s"));
+    Say(absl::StrCat("history gate: slow in this run: ", slow.substr(0, space),
+                     " ", slow.substr(space + 1), " s"));
+    any_slow = true;
+  }
+  if (any_slow) {
+    Say("history gate: slow note: wall seconds of one run on one executor; "
+        "the same test on another executor takes 0.5 to 6 times as long, so "
+        "this is no finding about the test");
   }
 }
 

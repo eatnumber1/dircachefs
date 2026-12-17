@@ -181,6 +181,13 @@ tools), 7 warning-flag compile and link tests, 25 Starlark analysis tests
 and run only when named (below; the query of 2026-12-01 finds 340). The
 `e2e` tag marks the 243 targets that boot a guest.
 
+The history gate prints `history gate: slow in this run:` lines for tests that
+ran over 300 s. Each is the wall time of one run on whichever remote executor
+took the test, which varied 0.45 to 6.1 times between two gates of
+2026-12-17 (F1567), so it is advice about that run and says nothing about the
+test. The gate cannot normalize it: a guest's `CALIBRATION` line is in the
+test log, which `--test_output=errors` does not print for a passing test.
+
 | Where | What runs | Source |
 |---|---|---|
 | Developer loop | `bazel test --config=fast //...` (about a minute once built, with KVM); `--config=presubmit` before review | `AGENTS.md`; `docs/plan/process.md`, "Running tests" |
