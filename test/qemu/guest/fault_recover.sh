@@ -158,8 +158,7 @@ data_write() {
 # check_not NAME OUT PATTERN...: passes unless OUT matches one of the case patterns
 # (one per argument): the records that would say an operation succeeded.
 check_not() {
-	cn_name=$1
-	cn_out=$2
+	cn_name=$1 cn_out=$2
 	shift 2
 	for cn_bad in "$@"; do
 		# shellcheck disable=SC2254 # a case pattern
@@ -234,8 +233,7 @@ may_succeed() {
 # `some-fill-fails` reads for the natural fills; TEXT is what an error must
 # hold. Sets FILL_OK to 1 if it answered.
 fill_fails() {
-	ff_name=$1
-	FILL_OK=0
+	ff_name=$1 FILL_OK=0
 	ff_before=$(sectors_read "$(fault_dev "$FD_BACK")")
 	cell "$ff_name" "$2" || return 1
 	ff_after=$(sectors_read "$(fault_dev "$FD_BACK")")
@@ -479,13 +477,18 @@ b$S"
 	# ESTALE, when the row says unknown (attrs_valid 0); with the row valid
 	# the cell meets nothing and fails. Where reads work (error-writes) or
 	# the inode is pinned (btrfs: a failed inode read warns) it answers: a pass.
-	sh -c 'cd "$1" && exec tail -f /dev/null' h "$M/ln" & PIN_PIDS="$PIN_PIDS $!"
+	# The holder's cd may itself get EIO (btrfs's inode cache decides): that
+	# read reached the device, so its error (/tmp/lh$S, no READY) is the
+	# verdict and ln is not held: the daemon settles at three, not four.
+	sh -c 'cd "$1"&&echo READY&&exec tail -f /dev/null' h "$M/ln" >/tmp/lh$S 2>&1 &
+	PIN_PIDS="$PIN_PIDS $!"
 	# Held: the three of the writer, and ln, the working directory of tail.
-	quiet 4
+	"$TESTUTIL" waitline /tmp/lh$S READY $! && quiet 4 || quiet 3
 	ga_valid=$(sql "SELECT attrs_valid FROM inodes WHERE backing_ino = $ino_ta")
 	echo "fault_recover: $MODE: getattr-fails: attrs_valid=$ga_valid"
 	case $MODE$FSTYPE$PIN in error-writes* | *btrfs1) NR=pass ;; esac
-	fill_fails "$MODE-getattr-fails" "stat -c %s $M/ln/target$S" 7 $NR "Input/output error"
+	GA="grep -q READY /tmp/lh$S||! cat /tmp/lh$S&&stat -c %s $M/ln/target$S"
+	fill_fails "$MODE-getattr-fails" "$GA" 7 $NR "Input/output error"
 	fails "$MODE-symlink-fails" "ln -s target$S $M/sy/sym$S"
 	# Write-through data: the writer's page is dirty. fsync of the file through
 	# dcfs must say so where writes fail; where only reads fail it may still
