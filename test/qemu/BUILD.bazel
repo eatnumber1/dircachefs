@@ -733,6 +733,12 @@ qemu_cc_test(
     size = "small",
     srcs = ["guest/time_travel_iowait_test.cc"],
     disks = [("vdb", "ext4", "2G")],
+    # Stays on basic `time-travel`: TicksPerSecond() busy-loops a thread
+    # while the main one sleeps, and the test measures host time with rdtsc.
+    # The kernel's help text (v6.18 arch/um/kernel/time.c, setup_time_travel)
+    # says inf-cpu and ext have "no wall clock timers" and "can easily lead
+    # to getting stuck (e.g. if anything in the system busy loops)": under
+    # "ext" this test hung for 58 minutes.
     time_travel = True,
     uml = True,
     deps = [
@@ -4342,14 +4348,17 @@ qemu_test_matrix(
 # with virtio disks for 60 s.
 qemu_test(
     name = "idle_long_test",
-    disks = [("vdb", "ext4", "320M")],
+    disks = [
+        ("vda", "raw", "16M"),
+        ("vdb", "ext4", "320M"),
+    ],
     guest_script = "guest/idle_long.sh",
     # Under ASan the daemon peaks at 442 MiB of the guest's 681 (measured
     # 2026-12-13 on UML with a sample a second; the QEMU run's was 833 of
     # 1024): at the default 704 the guest ran out of memory.
     asan_mem = ASAN_STRESS_LONG_MEM,
     size = "large",
-    time_travel = True,
+    time_travel = "ext",
     uml = True,
     uml_sanitizers = True,
 )

@@ -699,11 +699,21 @@ drops mid-I/O should fail the controller loudly (non-zero exit), not hang.
 The no-timers rule forbids the controller deciding "stuck" by a deadline;
 the Bazel limit is the only hang guard, as it is for every guest test now.
 
+A guest that busy-loops also hangs under `ext`: with no wall-clock timer,
+guest time does not pass while a CPU spins, so a thread that waits for a
+spinning one never wakes (the `setup_time_travel` help in v6.18
+`arch/um/kernel/time.c`: inf-cpu "can easily lead to getting stuck (e.g. if
+anything in the system busy loops)"). `time_travel_iowait_test_uml`, whose
+calibration spins a thread under a 300 ms sleep, hung for 58 minutes under
+`ext` (2026-12-17) and stays on basic `time-travel`. A guest test for `ext`
+waits only in syscalls that block.
+
 **Performance.** Under `ext` the guest asks the controller on each timer
 re-arm and each `GET`: socket round trips of a few microseconds each, many
 per virtual millisecond when `FREE_UNTIL` is not sent. The README says
 `idle_long_test_uml` uses 600 s of guest clock in 46 to 62 s wall today;
-expect it to be slower, not yet measured. Step 8 (`FREE_UNTIL`) and the
+measured 2026-12-17 on one executor, it took 21.0 s of guest wall under
+`ext` against 18.5 s under basic `time-travel`. Step 8 (`FREE_UNTIL`) and the
 shared memory are the known levers. I/O is synchronous inside the
 controller, so a disk-heavy guest (xfstests) runs at host disk speed plus
 two socket round trips per request; the vhost-user path copies nothing (the
