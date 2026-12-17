@@ -1,0 +1,426 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// Host test of the time-travel controller (row F1540) against a scripted
+// guest: no UML, no socket. The link is closed when the script runs out,
+// which ends Run() with an error.
+#include "test/qemu/time_travel_controller.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <deque>
+#include <memory>
+#include <span>
+#include <utility>
+#include <vector>
+
+#include "absl/functional/any_invocable.h"
+#include "absl/status/status.h"
+#include "absl/status/statusor.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+
+namespace dcfs {
+namespace {
+
+using ::testing::ElementsAre;
+using ::testing::IsEmpty;
+using ::testing::Pair;
+
+constexpr TimeTravelOp kAck = TimeTravelOp::kAck;
+constexpr std::uint64_t kEpoch = 1'700'000'000'000'000'000;
+// UM_TIMETRAVEL_SCHEDSHM_VERSION and the header's hdr[4096].
+constexpr std::uint32_t kSchedshmVersion = 2;
+constexpr std::size_t kSchedshmHeaderBytes = 4096;
+// Virtual times, in ns.
+constexpr std::uint64_t kEarly = 200;
+constexpr std::uint64_t kMiddle = 300;
+constexpr std::uint64_t kRequested = 500;
+constexpr std::uint64_t kLate = 900;
+constexpr std::uint64_t kBefore = 39;
+constexpr std::uint64_t kAfter = 40;
+// A seq no message of the script has.
+constexpr std::uint32_t kWrongSeq = 99;
+
+// What the controller sent and the guest has yet to send.
+struct Wire {
+  std::deque<TimeTravelMessage> from_guest;
+  std::vector<TimeTravelMessage> to_guest;
+  std::vector<std::byte> shared_page;
+  // Runs once, when the guest has nothing more to send: the device has its
+  // reply from the guest, or whatever else the test wants to happen next.
+  absl::AnyInvocable<void()> when_idle;
+};
+
+class ScriptedLink : public TimeTravelLink {
+ public:
+  explicit ScriptedLink(Wire *wire) : wire_(wire) {}
+
+  absl::StatusOr<TimeTravelMessage> Receive() override {
+    if (wire_->from_guest.empty() && wire_->when_idle) {
+      absl::AnyInvocable<void()> action = std::move(wire_->when_idle);
+      wire_->when_idle = nullptr;
+      action();
+    }
+    if (wire_->from_guest.empty()) return absl::UnavailableError("closed");
+    TimeTravelMessage message = wire_->from_guest.front();
+    wire_->from_guest.pop_front();
+    return message;
+  }
+  absl::Status Send(const TimeTravelMessage &message) override {
+    wire_->to_guest.push_back(message);
+    return absl::OkStatus();
+  }
+  absl::Status SendStartAck(const TimeTravelMessage &ack,
+                            std::span<const std::byte> page) override {
+    wire_->to_guest.push_back(ack);
+    wire_->shared_page.assign(page.begin(), page.end());
+    return absl::OkStatus();
+  }
+
+ private:
+  Wire *wire_;
+};
+
+TimeTravelMessage Msg(TimeTravelOp op, std::uint32_t seq,
+                      std::uint64_t time = 0) {
+  return {.op = op, .seq = seq, .time = time};
+}
+
+// The guest's end: each message it sends takes the next seq, from 1.
+class Guest {
+ public:
+  explicit Guest(Wire *wire) : wire_(wire) { Send(TimeTravelOp::kStart); }
+
+  // The seq the next message will carry.
+  std::uint32_t next_seq() const { return seq_; }
+
+  void Send(TimeTravelOp op, std::uint64_t time = 0) {
+    wire_->from_guest.push_back(Msg(op, seq_++, time));
+  }
+  void SendAckOfRun(std::uint32_t run_seq) {
+    wire_->from_guest.push_back(Msg(kAck, run_seq));
+  }
+  // REQUEST and WAIT, and the ACK of the first RUN: the guest idles until
+  // `time`.
+  void IdleUntil(std::uint64_t time) {
+    Send(TimeTravelOp::kRequest, time);
+    Send(TimeTravelOp::kWait);
+    SendAckOfRun(1);
+  }
+
+ private:
+  Wire *wire_;
+  std::uint32_t seq_ = 1;
+};
+
+class ControllerTest : public ::testing::Test {
+ protected:
+  ControllerTest() : guest_(&wire_) {}
+
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(controller_,
+                         TimeTravelController::Create(
+                             std::make_unique<ScriptedLink>(&wire_), kEpoch));
+  }
+
+  // A completion that records its name and the time it ran at.
+  TimeTravelController::Completion Record(char name) {
+    return [this, name] {
+      fired_.emplace_back(name, controller_->now());
+      return absl::OkStatus();
+    };
+  }
+
+  Wire wire_;
+  Guest guest_;
+  std::unique_ptr<TimeTravelController> controller_;
+  std::vector<std::pair<char, std::uint64_t>> fired_;
+  std::vector<absl::Status> release_results_;
+};
+
+TEST(Create, RefusesNoLink) {
+  EXPECT_EQ(TimeTravelController::Create(nullptr, 0).status().code(),
+            absl::StatusCode::kInvalidArgument);
+}
+
+TEST_F(ControllerTest, StartAcksWithAMessageModePageAndTheClientId) {
+  EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kUnavailable);
+  EXPECT_THAT(wire_.to_guest, ElementsAre(Msg(kAck, 1, 0)));
+  ASSERT_EQ(wire_.shared_page.size(), kSchedshmHeaderBytes);
+  std::uint32_t version = 0;
+  std::memcpy(&version, wire_.shared_page.data(), sizeof(version));
+  EXPECT_NE(version, kSchedshmVersion);
+}
+
+TEST_F(ControllerTest, RequestThenWaitGetsRunAtTheRequestedTime) {
+  guest_.IdleUntil(kRequested);
+  EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kUnavailable);
+  EXPECT_THAT(wire_.to_guest,
+              ElementsAre(Msg(kAck, 1), Msg(kAck, 2), Msg(kAck, 3),
+                          Msg(TimeTravelOp::kRun, 1, kRequested)));
+  EXPECT_EQ(controller_->now(), kRequested);
+}
+
+TEST_F(ControllerTest, ACompletionBeforeTheRequestRunsFirst) {
+  ASSERT_TRUE(controller_->Schedule(kEarly, Record('a')).ok());
+  guest_.IdleUntil(kRequested);
+  controller_->Run().IgnoreError();
+  EXPECT_THAT(fired_, ElementsAre(Pair('a', kEarly)));
+  EXPECT_EQ(wire_.to_guest.back(), Msg(TimeTravelOp::kRun, 1, kRequested));
+}
+
+TEST_F(ControllerTest, ACompletionMayScheduleAnotherBeforeTheRequest) {
+  ASSERT_TRUE(controller_
+                  ->Schedule(kEarly,
+                             [this] {
+                               fired_.emplace_back('a', controller_->now());
+                               return controller_->Schedule(kMiddle,
+                                                            Record('b'));
+                             })
+                  .ok());
+  guest_.IdleUntil(kRequested);
+  controller_->Run().IgnoreError();
+  EXPECT_THAT(fired_, ElementsAre(Pair('a', kEarly), Pair('b', kMiddle)));
+  EXPECT_EQ(wire_.to_guest.back(), Msg(TimeTravelOp::kRun, 1, kRequested));
+}
+
+TEST_F(ControllerTest, ACompletionAfterTheRequestWaits) {
+  ASSERT_TRUE(controller_->Schedule(kLate, Record('a')).ok());
+  guest_.IdleUntil(kRequested);
+  controller_->Run().IgnoreError();
+  EXPECT_THAT(fired_, IsEmpty());
+  EXPECT_EQ(wire_.to_guest.back(), Msg(TimeTravelOp::kRun, 1, kRequested));
+}
+
+TEST_F(ControllerTest, CompletionsAtTheSameTimeRunInInsertionOrder) {
+  ASSERT_TRUE(controller_->Schedule(kEarly, Record('a')).ok());
+  ASSERT_TRUE(controller_->Schedule(kEarly, Record('b')).ok());
+  ASSERT_TRUE(controller_->Schedule(kEarly, Record('c')).ok());
+  guest_.IdleUntil(kEarly);
+  controller_->Run().IgnoreError();
+  EXPECT_THAT(fired_, ElementsAre(Pair('a', kEarly), Pair('b', kEarly),
+                                  Pair('c', kEarly)));
+}
+
+TEST_F(ControllerTest, AFailingCompletionEndsRunWithItsStatus) {
+  ASSERT_TRUE(
+      controller_->Schedule(kEarly, [] { return absl::DataLossError("disk"); })
+          .ok());
+  guest_.IdleUntil(kRequested);
+  EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kDataLoss);
+}
+
+TEST_F(ControllerTest, GetAnswersWithTheControllersTime) {
+  guest_.IdleUntil(kRequested);
+  std::uint32_t get_seq = guest_.next_seq();
+  guest_.Send(TimeTravelOp::kGet);
+  controller_->Run().IgnoreError();
+  EXPECT_EQ(wire_.to_guest.back(), Msg(kAck, get_seq, kRequested));
+}
+
+TEST_F(ControllerTest, UpdateMovesTimeForwardAndGetTodIsTheEpoch) {
+  guest_.Send(TimeTravelOp::kUpdate, kAfter);
+  guest_.Send(TimeTravelOp::kGet);
+  guest_.Send(TimeTravelOp::kGetTod);
+  controller_->Run().IgnoreError();
+  EXPECT_THAT(wire_.to_guest,
+              ElementsAre(Msg(kAck, 1), Msg(kAck, 2), Msg(kAck, 3, kAfter),
+                          Msg(kAck, 4, kEpoch)));
+}
+
+TEST_F(ControllerTest, UpdateBeforeNowIsAnError) {
+  guest_.Send(TimeTravelOp::kUpdate, kAfter);
+  guest_.Send(TimeTravelOp::kUpdate, kBefore);
+  EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kInvalidArgument);
+  EXPECT_EQ(controller_->now(), kAfter);
+}
+
+TEST_F(ControllerTest, ARequestBeforeNowIsAnError) {
+  guest_.Send(TimeTravelOp::kUpdate, kAfter);
+  guest_.Send(TimeTravelOp::kRequest, kBefore);
+  EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kInvalidArgument);
+}
+
+TEST_F(ControllerTest, ScheduleBeforeNowIsAnError) {
+  guest_.Send(TimeTravelOp::kUpdate, kAfter);
+  controller_->Run().IgnoreError();
+  EXPECT_EQ(controller_->Schedule(kBefore, Record('a')).code(),
+            absl::StatusCode::kInvalidArgument);
+}
+
+TEST_F(ControllerTest, AWrongAckSeqForRunIsAnError) {
+  guest_.Send(TimeTravelOp::kRequest, kRequested);
+  guest_.Send(TimeTravelOp::kWait);
+  guest_.SendAckOfRun(kWrongSeq);
+  EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kInvalidArgument);
+}
+
+TEST_F(ControllerTest, NothingButTheAckMayFollowARun) {
+  guest_.Send(TimeTravelOp::kRequest, kRequested);
+  guest_.Send(TimeTravelOp::kWait);
+  guest_.Send(TimeTravelOp::kGet);
+  EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kInvalidArgument);
+}
+
+TEST_F(ControllerTest, AMessageBeforeStartIsAnError) {
+  wire_.from_guest.clear();
+  guest_.Send(TimeTravelOp::kGet);
+  EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kInvalidArgument);
+}
+
+TEST_F(ControllerTest, AControllerOnlyOpFromTheGuestIsAnError) {
+  guest_.Send(TimeTravelOp::kRun, kEarly);
+  EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kInvalidArgument);
+}
+
+// What the guest does when a completion kicks it (virtio_uml.c, via
+// time_travel_add_irq_event in arch/um/kernel/time.c): GET, then REQUEST at
+// the time it got, before the controller may send RUN.
+TEST_F(ControllerTest, AWakingCompletionHoldsTheRunUntilReleased) {
+  ASSERT_TRUE(controller_
+                  ->Schedule(kEarly,
+                             [this] {
+                               fired_.emplace_back('a', controller_->now());
+                               controller_->Hold();
+                               return absl::OkStatus();
+                             })
+                  .ok());
+  guest_.Send(TimeTravelOp::kRequest, kRequested);
+  guest_.Send(TimeTravelOp::kWait);
+  std::uint32_t get_seq = guest_.next_seq();
+  guest_.Send(TimeTravelOp::kGet);
+  guest_.Send(TimeTravelOp::kRequest, kEarly);
+  wire_.when_idle = [&] {
+    release_results_.push_back(controller_->Release());
+    guest_.SendAckOfRun(1);
+  };
+  EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kUnavailable);
+  EXPECT_THAT(release_results_, ElementsAre(absl::OkStatus()));
+  EXPECT_THAT(fired_, ElementsAre(Pair('a', kEarly)));
+  EXPECT_THAT(wire_.to_guest,
+              ElementsAre(Msg(kAck, 1), Msg(kAck, 2), Msg(kAck, 3),
+                          Msg(kAck, get_seq, kEarly), Msg(kAck, get_seq + 1),
+                          Msg(TimeTravelOp::kRun, 1, kEarly)));
+}
+
+TEST_F(ControllerTest, HoldsCountAndEachNeedsItsRelease) {
+  ASSERT_TRUE(controller_
+                  ->Schedule(kEarly,
+                             [this] {
+                               controller_->Hold();
+                               controller_->Hold();
+                               return absl::OkStatus();
+                             })
+                  .ok());
+  guest_.Send(TimeTravelOp::kRequest, kRequested);
+  guest_.Send(TimeTravelOp::kWait);
+  guest_.Send(TimeTravelOp::kRequest, kEarly);
+  std::vector<std::size_t> sent_after_release;
+  wire_.when_idle = [&] {
+    release_results_.push_back(controller_->Release());
+    sent_after_release.push_back(wire_.to_guest.size());
+    release_results_.push_back(controller_->Release());
+    sent_after_release.push_back(wire_.to_guest.size());
+  };
+  controller_->Run().IgnoreError();
+  EXPECT_THAT(release_results_,
+              ElementsAre(absl::OkStatus(), absl::OkStatus()));
+  // ACKs of START, REQUEST, WAIT and the second REQUEST, then the RUN.
+  EXPECT_THAT(sent_after_release, ElementsAre(4u, 5u));
+  EXPECT_EQ(wire_.to_guest.back(), Msg(TimeTravelOp::kRun, 1, kEarly));
+}
+
+TEST_F(ControllerTest, ACompletionDueWhileHeldWaitsForTheRelease) {
+  ASSERT_TRUE(controller_
+                  ->Schedule(kEarly,
+                             [this] {
+                               fired_.emplace_back('a', controller_->now());
+                               controller_->Hold();
+                               return absl::OkStatus();
+                             })
+                  .ok());
+  ASSERT_TRUE(controller_->Schedule(kEarly, Record('b')).ok());
+  guest_.Send(TimeTravelOp::kRequest, kRequested);
+  guest_.Send(TimeTravelOp::kWait);
+  guest_.Send(TimeTravelOp::kRequest, kEarly);
+  std::vector<std::size_t> fired_before_release;
+  wire_.when_idle = [&] {
+    fired_before_release.push_back(fired_.size());
+    release_results_.push_back(controller_->Release());
+  };
+  controller_->Run().IgnoreError();
+  EXPECT_THAT(fired_before_release, ElementsAre(1u));
+  EXPECT_THAT(fired_, ElementsAre(Pair('a', kEarly), Pair('b', kEarly)));
+  EXPECT_EQ(wire_.to_guest.back(), Msg(TimeTravelOp::kRun, 1, kEarly));
+}
+
+TEST_F(ControllerTest, ReleaseWithoutHoldIsAnError) {
+  EXPECT_EQ(controller_->Release().code(),
+            absl::StatusCode::kFailedPrecondition);
+}
+
+TEST_F(ControllerTest, BroadcastIsAckedWithItsSeq) {
+  std::uint32_t seq = guest_.next_seq();
+  guest_.Send(TimeTravelOp::kBroadcast, kLate);
+  controller_->Run().IgnoreError();
+  EXPECT_EQ(wire_.to_guest.back(), Msg(kAck, seq));
+}
+
+TEST_F(ControllerTest, WaitWithoutARequestIsAnError) {
+  guest_.Send(TimeTravelOp::kWait);
+  EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kFailedPrecondition);
+}
+
+TEST_F(ControllerTest, TheLatestRequestWins) {
+  guest_.Send(TimeTravelOp::kRequest, kRequested);
+  guest_.Send(TimeTravelOp::kRequest, kLate);
+  guest_.Send(TimeTravelOp::kWait);
+  guest_.SendAckOfRun(1);
+  controller_->Run().IgnoreError();
+  EXPECT_EQ(wire_.to_guest.back(), Msg(TimeTravelOp::kRun, 1, kLate));
+}
+
+TEST_F(ControllerTest, ASecondWaitGetsTheNextRunSeqAndFiresLateCompletions) {
+  ASSERT_TRUE(controller_->Schedule(kLate, Record('a')).ok());
+  guest_.IdleUntil(kRequested);
+  guest_.Send(TimeTravelOp::kRequest, kLate + kRequested);
+  guest_.Send(TimeTravelOp::kWait);
+  guest_.SendAckOfRun(2);
+  controller_->Run().IgnoreError();
+  EXPECT_THAT(fired_, ElementsAre(Pair('a', kLate)));
+  EXPECT_EQ(wire_.to_guest.back(),
+            Msg(TimeTravelOp::kRun, 2, kLate + kRequested));
+}
+
+TEST_F(ControllerTest, ACompletionRunsBeforeTheRunIsSent) {
+  std::vector<std::size_t> sent_when_fired;
+  ASSERT_TRUE(controller_
+                  ->Schedule(kEarly,
+                             [&] {
+                               sent_when_fired.push_back(wire_.to_guest.size());
+                               return absl::OkStatus();
+                             })
+                  .ok());
+  guest_.IdleUntil(kRequested);
+  controller_->Run().IgnoreError();
+  // The ACKs of START, REQUEST and WAIT, and no RUN yet.
+  EXPECT_THAT(sent_when_fired, ElementsAre(3u));
+}
+
+TEST_F(ControllerTest, GetIsNowNotTheLastRequest) {
+  guest_.Send(TimeTravelOp::kRequest, kRequested);
+  guest_.Send(TimeTravelOp::kUpdate, kAfter);
+  std::uint32_t get_seq = guest_.next_seq();
+  guest_.Send(TimeTravelOp::kGet);
+  controller_->Run().IgnoreError();
+  EXPECT_EQ(wire_.to_guest.back(), Msg(kAck, get_seq, kAfter));
+}
+
+TEST_F(ControllerTest, AClosedSocketEndsWithAnError) {
+  guest_.Send(TimeTravelOp::kGet);
+  EXPECT_EQ(controller_->Run().code(), absl::StatusCode::kUnavailable);
+}
+
+}  // namespace
+}  // namespace dcfs

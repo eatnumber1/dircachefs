@@ -7414,6 +7414,40 @@ cc_library(
     ],
 )
 
+# The controller side of UML's time-travel=ext protocol for one guest (row
+# F1540), driven through a link so that time_travel_controller_test needs no
+# UML.
+cc_library(
+    name = "time_travel_controller",
+    testonly = 1,
+    srcs = ["time_travel_controller.cc"],
+    hdrs = ["time_travel_controller.h"],
+    deps = [
+        "//dcfs:status",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/status",
+        "@absl//absl/status:status_macros",
+        "@absl//absl/status:statusor",
+        "@absl//absl/strings",
+    ],
+)
+
+cc_test(
+    name = "time_travel_controller_test",
+    size = "small",
+    timeout = "short",
+    srcs = ["time_travel_controller_test.cc"],
+    target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
+    deps = [
+        ":time_travel_controller",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/functional:any_invocable",
+        "@absl//absl/status",
+        "@absl//absl/status:statusor",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # The line the guest's /init prints, which the guest and the runner share.
 cc_library(
     name = "uml_boot_marker",
