@@ -2891,7 +2891,8 @@ in it, what was left out and which tests that turns into "not run".
   larger.
 - For working on the suite, the guest reads words from the kernel command line
   (`cmdline = "..."` of `qemu_test`): `xfstests_run=generic/001,generic/002` runs
-  just those tests (no gate), `xfstests_native=1` runs them on the backing file
+  just those tests (no gate; with `xfstests_gate=1` each must pass, or have
+  its listed outcome), `xfstests_native=1` runs them on the backing file
   system without dcfs (what the backing answers: the `xfstests_<n>_native_test_<fstype>`
   and `xfstests_dev_test_<fstype>` targets, `manual`), `xfstests_batch=` is
   the tests per `check` (10).

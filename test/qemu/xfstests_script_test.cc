@@ -367,6 +367,50 @@ TEST_F(XfstestsShardTest, TheScriptFailsTheRunWhenTheAwkRefuses) {
   EXPECT_NE(status, 0);
 }
 
+// Whether the gate is on, as the script decides it from the command line: the
+// block of the script that reads the words, run by the guest's sh. A list
+// named by xfstests_run= has no gate unless xfstests_gate=1 asks for it (what
+// makes the verdict of xfstests_ext_generic_192_test_* xfstests' own), a full
+// shard always has it, and xfstests_native=1 takes it away.
+TEST_F(XfstestsShardTest, TheGateIsOnForAShardAndForAListThatAsksForIt) {
+  fs::create_symlink(fs::absolute(TestEnvironmentValue("XFSTESTS_BUSYBOX")),
+                     work_ / "tr");
+  std::string script = ReadFile(TestEnvironmentValue("XFSTESTS_SCRIPT"));
+  size_t words_begin = script.find("\nRUN_ONLY=");
+  size_t words_end = script.find("\nBATCH=", words_begin);
+  size_t block_begin = script.find("\nif [ -n \"$RUN_ONLY\" ]; then");
+  size_t block_end = script.find("\nTOTAL=", block_begin);
+  ASSERT_NE(words_begin, std::string::npos);
+  ASSERT_NE(words_end, std::string::npos);
+  ASSERT_NE(block_begin, std::string::npos);
+  ASSERT_NE(block_end, std::string::npos);
+  std::string block = absl::StrReplaceAll(
+      script.substr(block_begin, block_end - block_begin),
+      {{kSelectedPlaceholder, (work_ / "selected.txt").string()}});
+  auto gate = [&](const std::string &cmdline) {
+    return Run(absl::StrCat(
+        "fail() { echo \"FAIL $1\"; FAILED=1; }\nFAILED=0\nSET=\n",
+        "printf 'generic/001\\ngeneric/002\\n' >",
+        (work_ / "selected.txt").string(), "\n",
+        "SHARD_LIST=", (work_ / "shard.txt").string(), "\nNOTRUN=\nLISTS=",
+        fs::absolute(TestEnvironmentValue("XFSTESTS_SHARD_AWK"))
+            .parent_path()
+            .string(),
+        "\ncmdline_word() { for w in ", cmdline,
+        "; do case $w in $1=*) echo ${w#*=};; esac; done; }\n",
+        script.substr(words_begin, words_end - words_begin), "\n", block,
+        "\n[ \"$GATE\" = 1 ] && echo gate-on || echo gate-off\n"));
+  };
+  std::string shard = "xfstests_shard=1 xfstests_shards=2";
+  EXPECT_EQ(gate("xfstests_run=generic/192 xfstests_gate=1"), "gate-on\n");
+  EXPECT_EQ(gate("xfstests_run=generic/192"), "gate-off\n");
+  EXPECT_EQ(gate("xfstests_run=generic/192 xfstests_gate=0"), "gate-off\n");
+  EXPECT_EQ(gate("xfstests_run=generic/192 xfstests_native=1 xfstests_gate=1"),
+            "gate-off\n");
+  EXPECT_EQ(gate(shard), "gate-on\n");
+  EXPECT_EQ(gate(absl::StrCat(shard, " xfstests_native=1")), "gate-off\n");
+}
+
 // A listed "not run" test with a good reason is left out of a shard, and
 // with only=1 it is the only kind kept; a test moves between no two shards.
 TEST_F(XfstestsShardTest, AGoodNotRunTestIsSkippedOrIsTheOnlyKindKept) {

@@ -6107,6 +6107,21 @@ xfstests_test(
     uml = True,
 )
 
+# generic/192 under time-travel=ext (row F1540). Its verdict is a wall-clock gap
+# (sleep 5, then an atime 5 to 7 s later), which fails on QEMU and under basic
+# time travel, so xfstests.excluded keeps it out of the shards; under ext the
+# disk waits are fixed in virtual time. xfstests_run= runs an excluded test, and
+# xfstests_gate=1 makes its outcome the verdict: it must pass, and a "not run"
+# or a missing result fails.
+[xfstests_test(
+    name = "xfstests_ext_generic_192_test_" + fstype,
+    cmdline = "xfstests_run=generic/192 xfstests_gate=1",
+    fstype = fstype,
+    guest_script = "guest/xfstests.sh",
+    time_travel = "ext",
+    uml = True,
+) for fstype in ["ext4", "xfs", "btrfs"]]
+
 [xfstests_test(
     name = "xfstests_dev_native_test_" + fstype,
     cmdline = "xfstests_run=generic/001,generic/002 xfstests_native=1",

@@ -39,6 +39,10 @@
 #
 # Kernel command line, for working on the suite (run-qemu.sh --cmdline):
 #   xfstests_run=generic/001,generic/002   run just these tests, no gate
+#                                          (excluded ones too), unless
+#                                          xfstests_gate=1: then each must
+#                                          have the listed outcome, a pass
+#                                          when it is on no list
 #   xfstests_native=1                      run them on the native file system
 #                                          (no dcfs), to see what the backing
 #                                          answers; no gate
@@ -261,7 +265,7 @@ if ! xfstests_lists_valid "$EXPECTED" "$EXCLUDED_ALL" "$GROUP_LIST" "$NOTRUN" /t
 fi
 if [ -n "$RUN_ONLY" ]; then
 	echo $RUN_ONLY | tr ' ' '\n' >$SHARD_LIST
-	GATE=0
+	GATE=$(cmdline_word xfstests_gate)
 else
 	awk -v n="$(cmdline_word xfstests_shard)" -v k="$(cmdline_word xfstests_shards)" -v by="$SET" -v notrun="$NOTRUN" -v good="$LISTS/xfstests.skipped_reasons" -v only="$(cmdline_word xfstests_notrun)" -v heavy="$(cmdline_word xfstests_heavy)" -v one="$(cmdline_word xfstests_one)" -f "$LISTS/xfstests.shard.awk" </tmp/selected.txt >$SHARD_LIST || { fail xfstests-shard "the shard awk refused an id"; exit "$FAILED"; }
 	GATE=1
