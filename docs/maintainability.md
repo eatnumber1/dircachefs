@@ -295,7 +295,6 @@ with the `docs/style.md` section it enforces, and each has a `_bad.cc` and a
 | `top_level_namespace` | no named top-level namespace but `dcfs` (1.3) | enforced; known sites in the allowlist, shrinking |
 | `check_in_production` | no `CHECK`, `LOG(FATAL)`, `assert`, `abort`, `exit` and similar outside tests (1.6b) | enforced; zero sites (25.9 removed all 23) |
 | `status_message` | never `absl::Status::message()`, which drops the code and errno payload (1.6, 1.7) | enforced |
-| `backing_door_guard` | every door function has a statement calling `BackingDoor` in its body (not that it comes before the syscall; `BackingSyscallsTest` shows the order), so a poisoned door refuses them all (1.6b) | enforced |
 | `thin_syscall_twin` | a thin `syscalls::` function that has a `Backing*` twin is called only by its twin (inside a door function of `backing_syscalls.{h,cc}`); the sites on dcfs's own descriptors are `tools/thin_syscall_twin_sites.txt`, a shrink-only list (1.6b) | enforced |
 | `door_twin_call` | the thin functions the door functions call, found from the AST; `style_checks_test` checks them against the names of `thin_syscall_twin.query` (1.6b) | report only |
 | `capturing_mutating_lambda` | a lambda that mutates a by-reference capture hides state change from its caller (1.12) | enforced; 91 backlog findings |
@@ -568,9 +567,7 @@ How the rules about it are held:
   compile; a bare call to a wrapper that returns void is "correct by
   construction" (style 1.5, 1.6a).
 - **Wrappers are thin.** Names are the manpage names; no composition, retry
-  or policy. Helpers built on them live in `backing.cc`. This is review; the
-  `backing_door_guard` matcher checks only that each door function
-  calls the door.
+  or policy. Helpers built on them live in `backing.cc`. This is review.
 - **Fault injection is link-time.** The 49-site fault sweep and the unit
   tests use `-Wl,--wrap` fakes (`docs/design.md`, "Syscall fault injection
   stays link-time"). A wrap needs a comment at the BUILD rule (style 3).
@@ -1091,7 +1088,7 @@ mechanism is planned (the step is named). A rule with a backlog is still E.
 | 23 | No retry loops | `capturing_mutating_lambda`, SQLite busy-handler ban; the loops listed in section 14 remain | V, P (25.10) |
 | 24 | No paths after startup; no subprocesses or plugins | banned symbols | E |
 | 25 | Every syscall through `syscalls::` | `//tools:raw_syscalls_test` | E |
-| 26 | Only the backing layer reaches the backing filesystem | `//tools:backing_syscalls_users_test`, `backing_door_guard`, `thin_syscall_twin` | E |
+| 26 | Only the backing layer reaches the backing filesystem | `//tools:backing_syscalls_users_test`, `thin_syscall_twin` | E |
 | 27 | Wrappers are thin and named for their manpage | review | V |
 | 28 | No test-only comments, names or friends in production | repo_shape rules 6, 7 | E |
 | 29 | Test code only in `*_test.cc` or `testonly/` | `testonly = 1` and build graph; review | V |

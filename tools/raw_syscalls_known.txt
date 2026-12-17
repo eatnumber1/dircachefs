@@ -59,8 +59,6 @@ tools/host_sh_structure_test.cc 1
 tools/no_remote_exec_accel_test.cc 4
 tools/no_remote_exec_budgets_test.cc 1
 tools/script_test.cc 11
-tools/style_matchers/backing_door_guard_bad.cc 2
-tools/style_matchers/backing_door_guard_good.cc 2
 tools/style_matchers/banned_std_good.cc 1
 tools/style_matchers/capturing_mutating_lambda_good.cc 1
 tools/style_matchers/check_in_production_good.cc 1

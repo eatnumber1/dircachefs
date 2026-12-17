@@ -549,7 +549,7 @@ class FixtureTest(unittest.TestCase):
             a=" l ours anything()\nmatch y, ours\n")))
         # The door layer's scope is its own.
         self.assertEqual([], problems(
-            backing_door_guard='match y, isExpansionInFileMatching("x")\n'))
+            door_twin_call='match y, isExpansionInFileMatching("x")\n'))
 
     def test_header_filter_of_clang_tidy_is_ours(self):
         expected = "^(\\./)?" + style_checks.OURS.pattern[1:]
