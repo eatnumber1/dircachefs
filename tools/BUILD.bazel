@@ -2555,14 +2555,6 @@ UNCOUNTED_WRAP_BINARIES = {
         "and startup_window_test wait for the event its hold hooks send, and " +
         "hang when a hook never fires"
     ),
-    "//test/qemu:cthon04_failure_test_bin": (
-        "under test/qemu, frozen for another team: it would need " +
-        "DCFS_WRAPPER_FIRED in its four wrappers"
-    ),
-    "//test/qemu:waitexit_test_bin": (
-        "under test/qemu, frozen for another team: it would need " +
-        "DCFS_WRAPPER_FIRED in its two wrappers"
-    ),
 }
 
 wrap_manifest(

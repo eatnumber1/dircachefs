@@ -29,6 +29,7 @@
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
+#include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/cthon04_test.h"
@@ -54,7 +55,13 @@ Faults faults;
 extern "C" {
 pid_t __real_fork();
 pid_t __wrap_fork() {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "fork"){dcfs::WrapperScope::kSuite, ""};
   if (++faults.fork_calls == faults.fail_fork) {
+    calls.Fired();
     errno = EAGAIN;
     return -1;
   }
@@ -63,25 +70,41 @@ pid_t __wrap_fork() {
 
 ssize_t __real_write(int fd, const void *absl_nonnull data, size_t size);
 ssize_t __wrap_write(int fd, const void *absl_nonnull data, size_t size) {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "write"){dcfs::WrapperScope::kSuite, ""};
   if (std::string_view(static_cast<const char *>(data), size)
           .starts_with("_rpc:")) {
     if (faults.fail_passwd_write) {
+      calls.Fired();
       errno = EIO;
       return -1;
     }
-    if (faults.short_passwd_write) return static_cast<ssize_t>(size - 1);
+    if (faults.short_passwd_write) {
+      calls.Fired();
+      return static_cast<ssize_t>(size - 1);
+    }
   }
   return __real_write(fd, data, size);
 }
 
 int __real_poll(pollfd *absl_nonnull fds, nfds_t size, int timeout);
 int __wrap_poll(pollfd *absl_nonnull fds, nfds_t size, int timeout) {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "poll"){dcfs::WrapperScope::kSuite, ""};
   if (faults.invalid_notification_event) {
+    calls.Fired();
     faults.invalid_notification_event = false;
     fds[0].revents = POLLERR;
     return 1;
   }
   if (faults.fail_poll) {
+    calls.Fired();
     faults.fail_poll = false;
     errno = EIO;
     return -1;
@@ -91,7 +114,13 @@ int __wrap_poll(pollfd *absl_nonnull fds, nfds_t size, int timeout) {
 
 ssize_t __real_read(int fd, void *absl_nonnull data, size_t size);
 ssize_t __wrap_read(int fd, void *absl_nonnull data, size_t size) {
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "read"){dcfs::WrapperScope::kSuite, ""};
   if (faults.fail_read) {
+    calls.Fired();
     faults.fail_read = false;
     errno = EIO;
     return -1;

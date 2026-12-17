@@ -754,6 +754,7 @@ cc_library(
     hdrs = ["wrapper_calls.h"],
     visibility = [
         "//dcfs:__pkg__",
+        "//test/qemu:__pkg__",
         "//third_party/pynfs:__pkg__",
         "//tools:__pkg__",
     ],

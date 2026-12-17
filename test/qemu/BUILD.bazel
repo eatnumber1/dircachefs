@@ -17,6 +17,7 @@ load(
     "guest_daemon_untransitioned_test",
     "guest_image_daemon_test",
 )
+load("//dcfs/testonly:wrapper_calls.bzl", "wrapped_qemu_cc_test")
 load("//test/env:kernel.bzl", "KERNEL_RELEASE")
 load(":guest_libs.bzl", "GUEST_LIBS_ENV", "GUEST_LIBS_TOOLS")
 load(":guest_margin.bzl", "guest_margin_test")
@@ -1841,8 +1842,9 @@ qemu_cc_test(
 )
 
 # Step 25.33b: waitexit tested exactly with pidfd_open and poll fakes.
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "waitexit_test",
+    wrappers = "suite",  # the one unfiltered target runs every fake's tests
     size = "small",
     srcs = ["waitexit_test.cc"],
     linkopts = [
@@ -1850,6 +1852,7 @@ qemu_cc_test(
         "-Wl,--wrap=poll",
     ],
     deps = [
+        "//dcfs/testonly:wrapper_calls",
         "//tools:waitexit",
         "@googletest//:gtest_main",
     ],
@@ -3938,8 +3941,9 @@ CTHON04_TEST_DEPS = [
 
 # A separate binary keeps link-time faults out of the lock cells. It uses
 # the same setup and serving helpers and checks resources before teardown.
-qemu_cc_test(
+wrapped_qemu_cc_test(
     name = "cthon04_failure_test",
+    wrappers = "suite",  # the one unfiltered target runs every scenario
     size = "small",
     srcs = [
         "guest/cthon04_failure_test.cc",
@@ -3955,7 +3959,7 @@ qemu_cc_test(
         "poll",
         "read",
     ]],
-    deps = CTHON04_TEST_DEPS,
+    deps = CTHON04_TEST_DEPS + ["//dcfs/testonly:wrapper_calls"],
 )
 
 # tlock1 (the F_TEST on an unlocked file, including the (maxeof, maxeof)

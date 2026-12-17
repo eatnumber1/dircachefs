@@ -24,6 +24,7 @@
 #include <string_view>
 #include <vector>
 
+#include "dcfs/testonly/wrapper_calls.h"
 #include "gtest/gtest.h"
 #include "tools/testutil.h"
 
@@ -75,6 +76,12 @@ extern "C" int __wrap_pidfd_open(pid_t pid, unsigned int flags) {
   if (!g_fake_pidfd_open) {
     return __real_pidfd_open(pid, flags);
   }
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "pidfd_open"){dcfs::WrapperScope::kSuite, ""};
+  calls.Fired();
   g_pidfd_open_calls++;
   g_last_pid = pid;
   g_last_flags = flags;
@@ -92,6 +99,12 @@ extern "C" int __wrap_poll(struct pollfd *fds, nfds_t nfds, int timeout) {
   if (!g_fake_poll) {
     return __real_poll(fds, nfds, timeout);
   }
+  [[gnu::section("dcfs_wrappers"),
+    gnu::used]] static constinit dcfs::WrapperCalls
+      calls asm(
+          "__dcfs_wrapper_calls_"
+          "poll"){dcfs::WrapperScope::kSuite, ""};
+  calls.Fired();
   g_poll_calls++;
   if (g_poll_steps.empty()) {
     for (nfds_t i = 0; i < nfds; ++i) {
