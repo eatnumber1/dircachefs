@@ -44,6 +44,13 @@ std::optional<char> UmlRootfsLetter(const std::vector<UmlDisk> &disks,
 std::string XfsOptionsRefusal(const UmlDisk &disk,
                               std::string_view mkfs_xfs_options);
 
+// The kernel word that gives UML the disk vd<letter> from `image` as a ubd
+// device ("ubd1=image" for 'b'), or nothing under time-travel=ext, whose disks
+// are virtio devices served by the host program from the same images: a ubd
+// word as well would be a second device on one image.
+std::optional<std::string> UmlUbdWord(bool time_travel_ext, char letter,
+                                      std::string_view image);
+
 // "" when the options of a shell test are consistent: --rootfs and --append
 // are for a test with a script (--e2e), else why not.
 std::string ShellOptionsRefusal(bool has_script, bool has_rootfs,
@@ -125,8 +132,9 @@ std::vector<std::string> UmlExtKernelWords(
     std::string_view seed = "");
 
 // "" when the disks of a `time-travel=ext` test can be served: at most
-// kUmlExtMaxDisks, named vda, vdb, ... with no gap (in any order in
-// `disks`), and no rootfs image. A test with no disk gets an unformatted vda
+// kUmlExtMaxDisks counting the rootfs image (the device after the disks, as
+// UmlRootfsLetter says), named vda, vdb, ... with no gap (in any order in
+// `disks`). A test with no disk and no rootfs gets an unformatted vda
 // (kUmlExtRawDiskBytes), which no guest init mounts: its requests are the
 // test's own.
 std::string UmlExtDiskRefusal(const std::vector<UmlDisk> &disks,

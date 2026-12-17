@@ -149,10 +149,12 @@ std::string VhostUserSocket(std::size_t index) {
   return absl::StrCat("vu", index, ".sock");
 }
 
-// How many disks the time-travel=ext guest of `options` has: its disks, or
-// the one raw vda that a test with none gets (CheckExtDisks).
+// How many disks the time-travel=ext guest of `options` has: its disks and
+// the rootfs image after them, or the one raw vda that a test with neither
+// gets (CheckExtDisks).
 std::size_t ExtDiskCount(const Options &options) {
-  return std::max<std::size_t>(options.disk_specs.size(), 1);
+  return std::max<std::size_t>(
+      options.disk_specs.size() + (options.rootfs.empty() ? 0 : 1), 1);
 }
 
 // The sockets of those disks, in the order of vda, vdb, ...
@@ -462,8 +464,9 @@ void PadToAlignment(std::string *archive) {
 }
 
 // For time-travel=ext: whether the host program can serve the test's `disks`
-// (UmlExtDiskRefusal). With none it gets an unformatted /dev/vda in `work`,
-// which no init mounts. Says why when it cannot.
+// (UmlExtDiskRefusal). With no disk it gets an unformatted /dev/vda in
+// `work`, which no init mounts (a rootfs, copied after it, replaces it). Says
+// why when it cannot.
 bool CheckExtDisks(const Options &options, const std::vector<UmlDisk> &disks,
                    const std::string &work) {
   std::string refusal = dcfs::UmlExtDiskRefusal(disks, !options.rootfs.empty());
@@ -482,9 +485,13 @@ bool CheckExtDisks(const Options &options, const std::vector<UmlDisk> &disks,
   return true;
 }
 
-// The path of the image of `disk` in `directory`.
+// The path of the image of the disk `letter` in `directory`.
+std::string ImagePath(const std::string &directory, char letter) {
+  return absl::StrCat(directory, "/vd", std::string(1, letter), ".img");
+}
+
 std::string ImagePath(const std::string &directory, const UmlDisk &disk) {
-  return absl::StrCat(directory, "/vd", std::string(1, disk.letter), ".img");
+  return ImagePath(directory, disk.letter);
 }
 
 // Formats each disk of the test once, in `work`: the images every boot starts
@@ -527,12 +534,18 @@ std::optional<char> MakeRootfs(const Options &options,
     Fail(error);
     return std::nullopt;
   }
-  std::string image = absl::StrCat(directory, "/rootfs.img");
+  // A time-travel=ext guest's rootfs is the host program's image of its
+  // letter, as the other disks are; otherwise a ubd file.
+  std::string image = options.time_travel_ext
+                          ? ImagePath(directory, *letter)
+                          : absl::StrCat(directory, "/rootfs.img");
   if (!dcfs::UmlCopyDiskImage(options.rootfs, image, &error)) {
     Fail(error);
     return std::nullopt;
   }
-  ubds->push_back(absl::StrCat("ubd", *letter - 'a', "=", image));
+  std::optional<std::string> ubd =
+      dcfs::UmlUbdWord(options.time_travel_ext, *letter, image);
+  if (ubd.has_value()) ubds->push_back(*ubd);
   return letter;
 }
 
@@ -562,10 +575,10 @@ std::optional<char> MakeDisks(const Options &options, const std::string &work,
       }
     }
     // A time-travel=ext guest has no ubd: each disk is the host program's
-    // image, served over vhost-user.
-    if (!options.time_travel_ext) {
-      ubds->push_back(absl::StrCat("ubd", disk.letter - 'a', "=", image));
-    }
+    // image, served over vhost-user (UmlUbdWord).
+    std::optional<std::string> ubd =
+        dcfs::UmlUbdWord(options.time_travel_ext, disk.letter, image);
+    if (ubd.has_value()) ubds->push_back(*ubd);
   }
   if (options.time_travel_ext && !CheckExtDisks(options, disks, directory)) {
     return std::nullopt;

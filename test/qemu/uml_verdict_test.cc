@@ -437,6 +437,16 @@ TEST(UmlGuestWordsTest, TheWordsAreRunQemusInOrder) {
   EXPECT_THAT(UmlGuestWords("", '\0', "   "), IsEmpty());
 }
 
+// A time-travel=ext guest's disks, its rootfs among them, are virtio devices:
+// a ubd word as well would put a second device on the same image.
+TEST(UmlUbdWordTest, OnlyAGuestWithoutTimeTravelExtGetsOne) {
+  EXPECT_THAT(UmlUbdWord(false, 'a', "/x/vda.img"),
+              ::testing::Optional(std::string("ubd0=/x/vda.img")));
+  EXPECT_THAT(UmlUbdWord(false, 'c', "/x/vdc.img"),
+              ::testing::Optional(std::string("ubd2=/x/vdc.img")));
+  EXPECT_EQ(UmlUbdWord(true, 'c', "/x/vdc.img"), std::nullopt);
+}
+
 TEST(UmlCopyTest, ACopyIsWritableAndEqual) {
   std::string dir = ::testing::TempDir();
   std::string from = dir + "/copy_from.img";
@@ -734,8 +744,8 @@ TEST(UmlExtTest, ABootFailsWhenTheHostDoesNotExitCleanly) {
 }
 
 // The virtio devices are /dev/vda, vdb, ...: a test's disks must be the first
-// ones in order with no gap, at most kUmlExtMaxDisks of them, and no rootfs
-// image.
+// ones in order with no gap, at most kUmlExtMaxDisks of them with the rootfs
+// image, which is the next device after them.
 TEST(UmlExtTest, TheDisksAreTheFirstFewVirtioDevices) {
   constexpr std::uint64_t kBytes = std::uint64_t{1} << 20;
   UmlDisk first = {.letter = 'a', .fstype = "ext4", .bytes = kBytes};
@@ -752,7 +762,17 @@ TEST(UmlExtTest, TheDisksAreTheFirstFewVirtioDevices) {
   EXPECT_THAT(UmlExtDiskRefusal({second}, false), HasSubstr("vda"));
   EXPECT_THAT(UmlExtDiskRefusal({first, third}, false), HasSubstr("vdb"));
   EXPECT_THAT(UmlExtDiskRefusal({first, first}, false), HasSubstr("twice"));
-  EXPECT_THAT(UmlExtDiskRefusal({first}, true), HasSubstr("rootfs"));
+  // The rootfs image is the next device after the test's disks, and counts
+  // against the cap.
+  EXPECT_THAT(UmlExtDiskRefusal({}, true), IsEmpty());
+  EXPECT_THAT(UmlExtDiskRefusal({first}, true), IsEmpty());
+  EXPECT_THAT(UmlExtDiskRefusal({first, second}, true), IsEmpty());
+  EXPECT_THAT(UmlExtDiskRefusal({second, first}, true), IsEmpty());
+  EXPECT_THAT(UmlExtDiskRefusal({first, second, third}, true),
+              HasSubstr("at most 3 disks"));
+  EXPECT_THAT(UmlExtDiskRefusal({first, second, third}, true),
+              HasSubstr("rootfs"));
+  EXPECT_THAT(UmlExtDiskRefusal({second}, true), HasSubstr("vda"));
 }
 
 TEST(UmlExtTest, TheVerdictKeepsTheTimeLogLinesInOrder) {

@@ -207,6 +207,12 @@ std::string XfsOptionsRefusal(const UmlDisk &disk,
   return "";
 }
 
+std::optional<std::string> UmlUbdWord(bool time_travel_ext, char letter,
+                                      std::string_view image) {
+  if (time_travel_ext) return std::nullopt;
+  return absl::StrCat("ubd", letter - 'a', "=", image);
+}
+
 std::string ShellOptionsRefusal(bool has_script, bool has_rootfs,
                                 bool has_append) {
   if (!has_script && (has_rootfs || has_append)) {
@@ -317,9 +323,9 @@ std::vector<std::string> UmlExtKernelWords(
 
 std::string UmlExtDiskRefusal(const std::vector<UmlDisk> &disks,
                               bool has_rootfs) {
-  if (disks.size() > kUmlExtMaxDisks) {
+  if (disks.size() + (has_rootfs ? 1 : 0) > kUmlExtMaxDisks) {
     return absl::StrCat("time-travel=ext serves at most ", kUmlExtMaxDisks,
-                        " disks");
+                        " disks", has_rootfs ? " with the rootfs image" : "");
   }
   std::vector<char> letters;
   letters.reserve(disks.size());
@@ -336,7 +342,6 @@ std::string UmlExtDiskRefusal(const std::vector<UmlDisk> &disks,
         "time-travel=ext's disks are /dev/vda, vdb, ... with no gap: vd",
         std::string(1, expected), " is missing");
   }
-  if (has_rootfs) return "time-travel=ext has no rootfs image";
   return "";
 }
 

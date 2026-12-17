@@ -6094,6 +6094,19 @@ xfstests_test(
     tags = ["manual"],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
+# A guest under time-travel=ext with a rootfs (row F1540): the xfstests image
+# is its third virtio disk (vdc, after the test and scratch disks), served over
+# vhost-user like them. generic/001 runs from the image, so a pass means the
+# guest booted from it and read its tests through the device.
+xfstests_test(
+    name = "xfstests_ext_rootfs_test_ext4",
+    cmdline = "xfstests_run=generic/001",
+    fstype = "ext4",
+    guest_script = "guest/xfstests.sh",
+    time_travel = "ext",
+    uml = True,
+)
+
 [xfstests_test(
     name = "xfstests_dev_native_test_" + fstype,
     cmdline = "xfstests_run=generic/001,generic/002 xfstests_native=1",

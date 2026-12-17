@@ -746,9 +746,10 @@ def qemu_test(
         # An xfstests shard is run by the CI job of its file system
         # (ci_test_driver --tag=xfstests-<fstype>) as the QEMU target: its UML
         # target is `manual`, run by name, not a second way of the same
-        # behaviour.
+        # behaviour. A time_travel test has no QEMU target, so its UML one is
+        # the only way.
         uml_tags = list(tags)
-        if [t for t in tags if t.startswith("xfstests")]:
+        if not time_travel and [t for t in tags if t.startswith("xfstests")]:
             uml_tags.append("manual")
         uml_test_target(
             name,
