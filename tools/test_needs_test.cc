@@ -104,6 +104,14 @@ std::vector<std::string> ListIds(const fs::path &path, const fs::path &root,
 }
 
 // The test whose shard hot-plugs CPU 1 and is notrun on one vCPU.
+// The fix clause of a needs row that a test lacks: the check's message and
+// its tests share it.
+std::string AddRowFix(const std::string &label, const std::string &need) {
+  return absl::StrCat("; fix: add the row `", label, " | ", need,
+                      " | evidence` to test/qemu/test_needs.txt; see "
+                      "docs/rules/style/test-says-what-it-needs.md");
+}
+
 constexpr std::string_view kHotPlug = "generic/650";
 
 // The groups of a test in the suite's own script: its _begin_fstest line, as
@@ -551,11 +559,8 @@ void DerivedProblems(const std::string &label,
                      std::vector<std::string> *problems) {
   for (const auto &[need, evidence] : derived) {
     if (!mine.contains(need)) {
-      problems->push_back(
-          absl::StrCat(label, " lacks need ", need, ": ", evidence,
-                       "; fix: add the row `", label, " | ", need,
-                       " | evidence` to test/qemu/test_needs.txt; see "
-                       "docs/rules/style/test-says-what-it-needs.md"));
+      problems->push_back(absl::StrCat(label, " lacks need ", need, ": ",
+                                       evidence, AddRowFix(label, need)));
     }
   }
   for (const auto &[need, row] : mine) {
@@ -853,15 +858,17 @@ TEST_F(FixtureTest, ACleanTreePasses) {
 TEST_F(FixtureTest, AStaleRowFails) {
   EXPECT_THAT(
       Check({Guest{}}, kQuiet, "//t:gone_test | kvm | read /dev/kvm\n"),
-      ElementsAre(::testing::HasSubstr(
-          "line 1: //t:gone_test is not a guest test (stale row); fix: ")));
+      ElementsAre(
+          "line 1: //t:gone_test is not a guest test (stale row); fix: "
+          "delete the line from test/qemu/test_needs.txt, or correct its "
+          "label to the guest test's, as //tools:test_graph spells it"));
 }
 
 TEST_F(FixtureTest, AnAcceleratorReaderWithNoRowFails) {
-  EXPECT_THAT(
-      Check({Guest{}}, {{"a.sh", "[ -w /dev/kvm ] || exit 1\n"}}, ""),
-      ElementsAre(::testing::HasSubstr(
-          "//t:a_test lacks need kvm: t/a.sh:1 reads /dev/kvm; fix: ")));
+  EXPECT_THAT(Check({Guest{}}, {{"a.sh", "[ -w /dev/kvm ] || exit 1\n"}}, ""),
+              ElementsAre(absl::StrCat(
+                  "//t:a_test lacks need kvm: t/a.sh:1 reads /dev/kvm",
+                  AddRowFix("//t:a_test", "kvm"))));
 }
 
 TEST_F(FixtureTest, AnAcceleratorReaderWithItsRowPasses) {
@@ -897,15 +904,16 @@ TEST_F(FixtureTest, ASourcedFileThatDoesNotExistIsAProblem) {
 TEST_F(FixtureTest, ARowForNeedsNothingShowsFails) {
   EXPECT_THAT(
       Check({Guest{}}, kQuiet, "//t:a_test | kprobes | x\n"),
-      ElementsAre(::testing::HasSubstr("line 1: //t:a_test declares kprobes "
-                                       "that nothing in it shows; fix: ")));
+      ElementsAre(
+          "line 1: //t:a_test declares kprobes that nothing in it shows; "
+          "fix: delete the line from test/qemu/test_needs.txt"));
 }
 
 TEST_F(FixtureTest, KprobesInOwnSourcesNeedARow) {
-  EXPECT_THAT(
-      Check({Guest{}}, {{"a.sh", "echo p > $T/kprobe_events\n"}}, ""),
-      ElementsAre(::testing::HasSubstr(
-          "//t:a_test lacks need kprobes: t/a.sh:1 reads a kprobe; fix: ")));
+  EXPECT_THAT(Check({Guest{}}, {{"a.sh", "echo p > $T/kprobe_events\n"}}, ""),
+              ElementsAre(absl::StrCat(
+                  "//t:a_test lacks need kprobes: t/a.sh:1 reads a kprobe",
+                  AddRowFix("//t:a_test", "kprobes"))));
   EXPECT_THAT(Check({Guest{}}, {{"a.sh", "# a kprobe in a comment\n"}}, ""),
               IsEmpty());
 }
@@ -945,20 +953,20 @@ TEST_F(FixtureTest, ABpfCallInOwnSourcesNeedsKprobes) {
 TEST_F(FixtureTest, TheCostAttributionBinaryNeedsKprobes) {
   Guest guest;
   guest.data = {"//test/qemu:cost_attribution"};
-  EXPECT_THAT(
-      Check({guest}, kQuiet, ""),
-      ElementsAre(::testing::HasSubstr("//t:a_test lacks need kprobes: input "
-                                       "//test/qemu:cost_attribution; fix: ")));
+  EXPECT_THAT(Check({guest}, kQuiet, ""),
+              ElementsAre(absl::StrCat("//t:a_test lacks need kprobes: input "
+                                       "//test/qemu:cost_attribution",
+                                       AddRowFix("//t:a_test", "kprobes"))));
 }
 
 TEST_F(FixtureTest, TheCostAttributionBinaryInTheInitramfsNeedsKprobes) {
   std::string initramfs =
       "<rule class=\"genrule\" location=\"t:1:1\" name=\"//t:a_test_initramfs"
       "\">\n<rule-input name=\"//test/qemu:cost_attribution\"/>\n</rule>\n";
-  EXPECT_THAT(
-      Check({Guest{}}, kQuiet, "", initramfs),
-      ElementsAre(::testing::HasSubstr("//t:a_test lacks need kprobes: input "
-                                       "//test/qemu:cost_attribution; fix: ")));
+  EXPECT_THAT(Check({Guest{}}, kQuiet, "", initramfs),
+              ElementsAre(absl::StrCat("//t:a_test lacks need kprobes: input "
+                                       "//test/qemu:cost_attribution",
+                                       AddRowFix("//t:a_test", "kprobes"))));
 }
 
 // A test that names a disk by the kernel's name in sysfs, or takes the name
@@ -1063,25 +1071,29 @@ TEST_F(FixtureTest, EachModuleBeyondTheBaselineNeedsItsOwnRow) {
   EXPECT_THAT(
       Check({guest}, kQuiet, ""),
       ElementsAre(
-          ::testing::HasSubstr("//t:a_test lacks need module_dm_flakey: the "
-                               "modules bundle has dm_flakey; fix: "),
-          ::testing::HasSubstr("//t:a_test lacks need module_loop: the modules "
-                               "bundle has loop; fix: "),
-          ::testing::HasSubstr("//t:a_test lacks need module_xfs: the modules "
-                               "bundle has xfs; fix: ")));
+          absl::StrCat(
+              "//t:a_test lacks need module_dm_flakey: the modules bundle has "
+              "dm_flakey",
+              AddRowFix("//t:a_test", "module_dm_flakey")),
+          absl::StrCat(
+              "//t:a_test lacks need module_loop: the modules bundle has loop",
+              AddRowFix("//t:a_test", "module_loop")),
+          absl::StrCat(
+              "//t:a_test lacks need module_xfs: the modules bundle has xfs",
+              AddRowFix("//t:a_test", "module_xfs"))));
   EXPECT_THAT(Check({guest}, kQuiet,
                     "//t:a_test | module_dm_flakey | x\n"
                     "//t:a_test | module_loop | x\n"
                     "//t:a_test | module_xfs | x\n"),
               IsEmpty());
-  EXPECT_THAT(Check({guest}, kQuiet,
-                    "//t:a_test | module_btrfs | x\n"
-                    "//t:a_test | module_dm_flakey | x\n"
-                    "//t:a_test | module_loop | x\n"
-                    "//t:a_test | module_xfs | x\n"),
-              ElementsAre(::testing::HasSubstr(
-                  "line 1: //t:a_test declares module_btrfs that nothing in it "
-                  "shows; fix: ")));
+  EXPECT_THAT(
+      Check({guest}, kQuiet,
+            "//t:a_test | module_btrfs | x\n"
+            "//t:a_test | module_dm_flakey | x\n"
+            "//t:a_test | module_loop | x\n"
+            "//t:a_test | module_xfs | x\n"),
+      ElementsAre("line 1: //t:a_test declares module_btrfs that nothing in it "
+                  "shows; fix: delete the line from test/qemu/test_needs.txt"));
 }
 
 TEST_F(FixtureTest, TheBaselineModulesNeedNoRow) {
@@ -1091,10 +1103,12 @@ TEST_F(FixtureTest, TheBaselineModulesNeedNoRow) {
 TEST_F(FixtureTest, AModuleTheCheckDoesNotKnowIsAProblem) {
   Guest guest;
   guest.bundle = "ext4_fuse_tcp_virtio_blk";
-  EXPECT_THAT(Check({guest}, kQuiet, ""),
-              ElementsAre(::testing::HasSubstr(
-                  "//t:a_test: the modules bundle ext4_fuse_tcp_virtio_blk "
-                  "names a module this check does not know; fix: ")));
+  EXPECT_THAT(
+      Check({guest}, kQuiet, ""),
+      ElementsAre(
+          "//t:a_test: the modules bundle ext4_fuse_tcp_virtio_blk names a "
+          "module this check does not know; fix: name a known module, or "
+          "add it to NeedKnownModules in tools/test_needs_vocabulary.cc"));
 }
 
 TEST_F(FixtureTest, ScsiAndNfsServerComeFromTheBundle) {
@@ -1108,10 +1122,10 @@ TEST_F(FixtureTest, ScsiAndNfsServerComeFromTheBundle) {
               IsEmpty());
   EXPECT_THAT(
       Check({guest}, kQuiet, modules),
-      ElementsAre(
-          ::testing::HasSubstr("//t:a_test lacks need nfs_server: nfsd; fix: "),
-          ::testing::HasSubstr(
-              "//t:a_test lacks need scsi: virtio_scsi; fix: ")));
+      ElementsAre(absl::StrCat("//t:a_test lacks need nfs_server: nfsd",
+                               AddRowFix("//t:a_test", "nfs_server")),
+                  absl::StrCat("//t:a_test lacks need scsi: virtio_scsi",
+                               AddRowFix("//t:a_test", "scsi"))));
 }
 
 TEST_F(FixtureTest, RunnerFlagsGiveTheirNeeds) {
@@ -1120,12 +1134,12 @@ TEST_F(FixtureTest, RunnerFlagsGiveTheirNeeds) {
   EXPECT_THAT(
       Check({guest}, kQuiet, ""),
       ElementsAre(
-          ::testing::HasSubstr(
-              "//t:a_test lacks need killable_machine: --power-cut; fix: "),
-          ::testing::HasSubstr(
-              "//t:a_test lacks need systemd_image: --systemd-image; fix: "),
-          ::testing::HasSubstr(
-              "//t:a_test lacks need virtio_devices: --flight-check; fix: ")));
+          absl::StrCat("//t:a_test lacks need killable_machine: --power-cut",
+                       AddRowFix("//t:a_test", "killable_machine")),
+          absl::StrCat("//t:a_test lacks need systemd_image: --systemd-image",
+                       AddRowFix("//t:a_test", "systemd_image")),
+          absl::StrCat("//t:a_test lacks need virtio_devices: --flight-check",
+                       AddRowFix("//t:a_test", "virtio_devices"))));
 }
 
 // The binary beside a rule, as qemu_cc_test makes it.
@@ -1144,8 +1158,9 @@ TEST_F(FixtureTest, ATlaTraceTestIsAGuestTestWithItsModulesAttribute) {
   guest.bundle = "ext4_fuse_virtio_blk_xfs";
   EXPECT_THAT(
       Check({guest}, kQuiet, ""),
-      ElementsAre(::testing::HasSubstr("//t:a_test lacks need module_xfs: the "
-                                       "modules bundle has xfs; fix: ")));
+      ElementsAre(absl::StrCat(
+          "//t:a_test lacks need module_xfs: the modules bundle has xfs",
+          AddRowFix("//t:a_test", "module_xfs"))));
   EXPECT_THAT(Check({guest}, kQuiet, "//t:a_test | module_xfs | x\n"),
               IsEmpty());
 }
@@ -1158,33 +1173,43 @@ TEST_F(FixtureTest, ATlaTraceTestReadsTheAcceleratorThroughItsInitramfs) {
   guest.trace_source = "a.cc";
   EXPECT_THAT(
       Check({guest}, {{"a.cc", "bool k = access(\"/dev/kvm\", 0);\n"}}, ""),
-      ElementsAre(::testing::HasSubstr(
-          "//t:a_test lacks need kvm: t/a.cc:1 reads /dev/kvm; fix: ")));
+      ElementsAre(
+          absl::StrCat("//t:a_test lacks need kvm: t/a.cc:1 reads /dev/kvm",
+                       AddRowFix("//t:a_test", "kvm"))));
 }
 
 TEST_F(FixtureTest, ATlaTraceTestReadsTheAcceleratorThroughItsGuestScript) {
   Guest guest;
   guest.trace = true;
   guest.trace_script = "a.sh";
-  EXPECT_THAT(Check({guest},
-                    {{"test/qemu/guest/a.sh", "[ -w /dev/kvm ]\n"},
-                     {"shared.cc", "bool k = access(\"/dev/kvm\", 0);\n"}},
-                    ""),
-              ElementsAre(::testing::HasSubstr(
-                  "//t:a_test lacks need kvm: test/qemu/guest/a.sh:1 reads "
-                  "/dev/kvm; fix: ")));
+  EXPECT_THAT(
+      Check({guest},
+            {{"test/qemu/guest/a.sh", "[ -w /dev/kvm ]\n"},
+             {"shared.cc", "bool k = access(\"/dev/kvm\", 0);\n"}},
+            ""),
+      ElementsAre(absl::StrCat(
+          "//t:a_test lacks need kvm: test/qemu/guest/a.sh:1 reads /dev/kvm",
+          AddRowFix("//t:a_test", "kvm"))));
 }
 
 TEST_F(FixtureTest, AGuestTestWithoutAModulesBundleIsAProblem) {
   Guest guest;
   guest.no_bundle = true;
-  EXPECT_THAT(Check({guest}, kQuiet, ""),
-              ElementsAre(::testing::HasSubstr(
-                  "//t:a_test has no modules bundle; fix: ")));
+  EXPECT_THAT(
+      Check({guest}, kQuiet, ""),
+      ElementsAre(
+          "//t:a_test has no modules bundle; fix: give it one: a --modules "
+          "argument naming modules_<bundle>.cpio.gz in its run-qemu.sh "
+          "call, or a modules attribute on a _tla_trace_test (the header "
+          "of test/qemu/test_needs.txt)"));
   guest.trace = true;
-  EXPECT_THAT(Check({guest}, kQuiet, ""),
-              ElementsAre(::testing::HasSubstr(
-                  "//t:a_test has no modules bundle; fix: ")));
+  EXPECT_THAT(
+      Check({guest}, kQuiet, ""),
+      ElementsAre(
+          "//t:a_test has no modules bundle; fix: give it one: a --modules "
+          "argument naming modules_<bundle>.cpio.gz in its run-qemu.sh "
+          "call, or a modules attribute on a _tla_trace_test (the header "
+          "of test/qemu/test_needs.txt)"));
 }
 
 // Removing a need from IsDerivedBothWays must fail one of these.
@@ -1198,9 +1223,10 @@ TEST_F(FixtureTest, ADerivedNeedWithNothingBehindItFails) {
     if (need == "second_cpu") guest.cpus = 2;  // or the CPUs are the problem
     EXPECT_THAT(
         Check({guest}, kQuiet, absl::StrCat("//t:a_test | ", need, " | x\n")),
-        ElementsAre(::testing::HasSubstr(
+        ElementsAre(
             absl::StrCat("line 1: //t:a_test declares ", need,
-                         " that nothing in it shows; fix: "))));
+                         " that nothing in it shows; fix: delete the line from "
+                         "test/qemu/test_needs.txt")));
   }
 }
 
@@ -1213,21 +1239,23 @@ TEST_F(FixtureTest, ABinaryNamedForTheTestIsItsOwnWhateverItsGenerator) {
       "<string name=\"generator_name\" value=\"a_test_bin\"/>\n"
       "<string name=\"generator_location\" value=\"t:1:1\"/>\n"
       "<list name=\"srcs\">\n<label value=\"//t:a.cc\"/>\n</list>\n</rule>\n";
-  EXPECT_THAT(
-      Check({Guest{}},
-            {{"a.sh", "echo hi\n"},
-             {"a.cc", "bool k = access(\"/dev/kvm\", 0);\n"}},
-            "", binary),
-      ElementsAre(::testing::HasSubstr(
-          "//t:a_test lacks need kvm: t/a.cc:1 reads /dev/kvm; fix: ")));
+  EXPECT_THAT(Check({Guest{}},
+                    {{"a.sh", "echo hi\n"},
+                     {"a.cc", "bool k = access(\"/dev/kvm\", 0);\n"}},
+                    "", binary),
+              ElementsAre(absl::StrCat(
+                  "//t:a_test lacks need kvm: t/a.cc:1 reads /dev/kvm",
+                  AddRowFix("//t:a_test", "kvm"))));
 }
 
 TEST_F(FixtureTest, ARowForARuleThatIsNotAGuestTestIsStale) {
   EXPECT_THAT(
       Check({Guest{}}, {{"a.sh", "echo hi\n"}, {"a.cc", "int x;\n"}},
             "//t:a_test_bin | kvm | x\n", BinaryXml("a_test", "a.cc")),
-      ElementsAre(::testing::HasSubstr(
-          "line 1: //t:a_test_bin is not a guest test (stale row); fix: ")));
+      ElementsAre(
+          "line 1: //t:a_test_bin is not a guest test (stale row); fix: "
+          "delete the line from test/qemu/test_needs.txt, or correct its "
+          "label to the guest test's, as //tools:test_graph spells it"));
 }
 
 TEST_F(FixtureTest, ATestWithTwoCpusIsAccountedFor) {
@@ -1514,16 +1542,20 @@ TEST_F(FixtureTest, WritingACpusOnlineFileNeedsASecondCpu) {
 }
 
 TEST_F(FixtureTest, ATestWithOneCpuDoesNotDeclareSmp) {
-  EXPECT_THAT(Check({Guest{}}, kQuiet, "//t:a_test | smp | x\n"),
-              ElementsAre(::testing::HasSubstr(
-                  "//t:a_test has fewer than 2 CPUs: no smp, "
-                  "cpus_faster or second_cpu row; fix: ")));
+  EXPECT_THAT(
+      Check({Guest{}}, kQuiet, "//t:a_test | smp | x\n"),
+      ElementsAre(
+          "//t:a_test has fewer than 2 CPUs: no smp, cpus_faster or "
+          "second_cpu row; fix: delete that row from "
+          "test/qemu/test_needs.txt, or give the test cpus of 2 or more"));
 }
 
 TEST_F(FixtureTest, AnUnknownNeedFails) {
-  EXPECT_THAT(Check({Guest{}}, kQuiet, "//t:a_test | fast | x\n"),
-              ElementsAre(::testing::HasSubstr(
-                  "line 1: //t:a_test: unknown need fast; fix: ")));
+  EXPECT_THAT(
+      Check({Guest{}}, kQuiet, "//t:a_test | fast | x\n"),
+      ElementsAre("line 1: //t:a_test: unknown need fast; fix: use a need of "
+                  "NeedVocabulary in tools/test_needs_vocabulary.cc, or add it "
+                  "there and a row in test/qemu/need_kernel_config.txt"));
 }
 
 TEST_F(FixtureTest, RowsOutOfOrderFail) {
@@ -1535,11 +1567,14 @@ TEST_F(FixtureTest, RowsOutOfOrderFail) {
 }
 
 TEST_F(FixtureTest, ADuplicateFails) {
-  EXPECT_THAT(Check({Guest{}}, kQuiet,
-                    "//t:a_test | real_time | a\n"
-                    "//t:a_test | real_time | b\n"),
-              ElementsAre(::testing::HasSubstr(
-                  "line 2: //t:a_test declares real_time twice; fix: ")));
+  EXPECT_THAT(
+      Check({Guest{}}, kQuiet,
+            "//t:a_test | real_time | a\n"
+            "//t:a_test | real_time | b\n"),
+      ElementsAre(
+          "line 2: //t:a_test declares real_time twice; fix: delete the "
+          "repeated row from test/qemu/test_needs.txt: each label and need "
+          "has one"));
 }
 
 TEST_F(FixtureTest, AMalformedRowFails) {
@@ -1668,19 +1703,24 @@ TEST(KernelTest, ANeedTheKernelDoesNotProvideIsAProblem) {
       KernelProblemsOf(
           {Guest{.name = "no_nfs", .data = {"//test/env:kernel_no_nfs"}}},
           "//t:no_nfs | no_nfs_client | e\n//t:no_nfs | module_nfsv4 | e\n"),
-      ElementsAre(::testing::HasSubstr(
+      ElementsAre(
           "//t:no_nfs | module_nfsv4: //test/env:kernel_no_nfs does not "
-          "provide it; fix: ")));
+          "provide it; fix: drop the row if the test does not need "
+          "module_nfsv4, or name in its inputs a kernel that provides it; "
+          "see docs/rules/style/test-says-what-it-needs.md"));
 }
 
 // The default kernel has the NFS client: a test that needs it absent is not
 // on it.
 TEST(KernelTest, ATestOnTheDefaultKernelCannotNeedWhatOnlyAnotherProvides) {
-  EXPECT_THAT(KernelProblemsOf({Guest{.name = "plain"}},
-                               "//t:plain | no_nfs_client | e\n"),
-              ElementsAre(::testing::HasSubstr(
-                  "//t:plain | no_nfs_client: //test/env:kernel does not "
-                  "provide it; fix: ")));
+  EXPECT_THAT(
+      KernelProblemsOf({Guest{.name = "plain"}},
+                       "//t:plain | no_nfs_client | e\n"),
+      ElementsAre(
+          "//t:plain | no_nfs_client: //test/env:kernel does not provide "
+          "it; fix: drop the row if the test does not need no_nfs_client, "
+          "or name in its inputs a kernel that provides it; see "
+          "docs/rules/style/test-says-what-it-needs.md"));
 }
 
 // A test on that kernel with no row for what the kernel is for would be listed
@@ -1742,9 +1782,13 @@ TEST(VariantTest, NoKernelIsAProblem) {
 TEST(VariantTest, ATestWhoseNeedsAnOlderKernelProvidesHasAVariantOnIt) {
   EXPECT_THAT(
       VariantProblemsOf({Guest{.name = "facts_a"}}, "//t:facts_a | aio | e\n"),
-      ElementsAre(::testing::HasSubstr(
+      ElementsAre(
           "//t:facts_a has no variant //t:facts_a_older on "
-          "//test/env:kernel_older, which provides its needs; fix: ")));
+          "//test/env:kernel_older, which provides its needs; fix: add the "
+          "target //t:facts_a_older: the test itself, with "
+          "//test/env:kernel_older among its inputs (the suffix is what "
+          "follows //test/env:kernel in the kernel's label); see "
+          "docs/rules/style/test-says-what-it-needs.md"));
 }
 
 TEST(VariantTest, ATestIsFineWithItsVariant) {
@@ -1761,9 +1805,13 @@ TEST(VariantTest, ATestIsFineWithItsVariant) {
 TEST(VariantTest, ANeedNoKernelProvidesDoesNotKeepTheTestOffAKernel) {
   EXPECT_THAT(
       VariantProblemsOf({Guest{.name = "facts_a"}}, "//t:facts_a | kvm | e\n"),
-      ElementsAre(::testing::HasSubstr(
+      ElementsAre(
           "//t:facts_a has no variant //t:facts_a_older on "
-          "//test/env:kernel_older, which provides its needs; fix: ")));
+          "//test/env:kernel_older, which provides its needs; fix: add the "
+          "target //t:facts_a_older: the test itself, with "
+          "//test/env:kernel_older among its inputs (the suffix is what "
+          "follows //test/env:kernel in the kernel's label); see "
+          "docs/rules/style/test-says-what-it-needs.md"));
   EXPECT_THAT(
       VariantProblemsOf({Guest{.name = "facts_a"},
                          Guest{.name = "facts_a_older", .data = {kOlder}}},
@@ -1778,9 +1826,10 @@ TEST(VariantTest, AVariantOnTheDefaultKernelIsNotOne) {
       VariantProblemsOf(
           {Guest{.name = "facts_a"}, Guest{.name = "facts_a_older"}},
           "//t:facts_a | aio | e\n//t:facts_a_older | aio | e\n"),
-      Contains(::testing::HasSubstr(
-          "//t:facts_a_older is the variant of //t:facts_a on "
-          "//test/env:kernel_older but runs on another kernel; fix: ")));
+      Contains("//t:facts_a_older is the variant of //t:facts_a on "
+               "//test/env:kernel_older but runs on another kernel; fix: make "
+               "it name //test/env:kernel_older among its inputs and no other "
+               "kernel; see docs/rules/style/test-says-what-it-needs.md"));
 }
 
 // A variant is the same test: its rows are the test's.
@@ -1789,17 +1838,21 @@ TEST(VariantTest, AVariantWithOtherRowsIsNotTheSameTest) {
       VariantProblemsOf({Guest{.name = "facts_a"},
                          Guest{.name = "facts_a_older", .data = {kOlder}}},
                         "//t:facts_a | aio | e\n"),
-      ElementsAre(::testing::HasSubstr(
-          "//t:facts_a_older has other rows than //t:facts_a: the variant is "
-          "the same test; fix: ")));
+      ElementsAre(
+          "//t:facts_a_older has other rows than //t:facts_a: the variant "
+          "is the same test; fix: give it the rows of //t:facts_a in "
+          "test/qemu/test_needs.txt; see "
+          "docs/rules/style/test-says-what-it-needs.md"));
   EXPECT_THAT(
       VariantProblemsOf({Guest{.name = "facts_a"},
                          Guest{.name = "facts_a_older", .data = {kOlder}}},
                         "//t:facts_a | aio | e\n//t:facts_a_older | aio | e\n"
                         "//t:facts_a_older | kvm | e\n"),
-      ElementsAre(::testing::HasSubstr(
-          "//t:facts_a_older has other rows than //t:facts_a: the variant is "
-          "the same test; fix: ")));
+      ElementsAre(
+          "//t:facts_a_older has other rows than //t:facts_a: the variant "
+          "is the same test; fix: give it the rows of //t:facts_a in "
+          "test/qemu/test_needs.txt; see "
+          "docs/rules/style/test-says-what-it-needs.md"));
 }
 
 TEST(VariantTest, ATestThatNeedsWhatTheOlderKernelLacksHasNoVariant) {
@@ -1950,10 +2003,12 @@ TEST_F(ManualSuiteTest, TheStyleCallMayFollowTheSuite) {
 }
 
 TEST_F(ManualSuiteTest, ATargetAfterTheCallFails) {
-  EXPECT_THAT(Check(absl::StrCat(kCall, "\nqemu_cc_test(name = \"late\")\n")),
-              ElementsAre(::testing::HasSubstr(
-                  "p/BUILD.bazel: a target is declared after "
-                  "manual_guest_tests_suite, which would miss it; fix: ")));
+  EXPECT_THAT(
+      Check(absl::StrCat(kCall, "\nqemu_cc_test(name = \"late\")\n")),
+      ElementsAre(
+          "p/BUILD.bazel: a target is declared after "
+          "manual_guest_tests_suite, which would miss it; fix: move the "
+          "call below every target of the file"));
   EXPECT_THAT(Check(absl::StrCat(kCall,
                                  "\n[\n    qemu_test(name = x)\n"
                                  "    for x in []\n]\n")),
@@ -1961,11 +2016,13 @@ TEST_F(ManualSuiteTest, ATargetAfterTheCallFails) {
 }
 
 TEST_F(ManualSuiteTest, ACallEndsWhereItsParenthesesCloseNotAtALineOfItsOwn) {
-  EXPECT_THAT(Check("manual_guest_tests_suite(name = \"every_manual_test\")\n"
-                    "qemu_test(name = \"late\")\n"),
-              ElementsAre(::testing::HasSubstr(
-                  "p/BUILD.bazel: a target is declared after "
-                  "manual_guest_tests_suite, which would miss it; fix: ")));
+  EXPECT_THAT(
+      Check("manual_guest_tests_suite(name = \"every_manual_test\")\n"
+            "qemu_test(name = \"late\")\n"),
+      ElementsAre(
+          "p/BUILD.bazel: a target is declared after "
+          "manual_guest_tests_suite, which would miss it; fix: move the "
+          "call below every target of the file"));
   EXPECT_THAT(Check("manual_guest_tests_suite(\n    name = \"x\",\n)  # note\n"
                     "\n# done\n"),
               IsEmpty());
@@ -1986,16 +2043,19 @@ TEST_F(ManualSuiteTest, ParenthesesInStringsAndCommentsDoNotCount) {
 TEST_F(ManualSuiteTest, APackageWithoutTheCallFails) {
   EXPECT_THAT(
       Check("qemu_test(name = \"a\")\n"),
-      ElementsAre(::testing::HasSubstr(
-          "p/BUILD.bazel does not call manual_guest_tests_suite; fix: ")));
+      ElementsAre(
+          "p/BUILD.bazel does not call manual_guest_tests_suite; fix: add "
+          "a call with name and visibility as the last statement of the "
+          "BUILD file (see test/qemu/manual_tests.bzl)"));
 }
 
 TEST_F(ManualSuiteTest, ATwoCallsFail) {
   EXPECT_THAT(
       Check(absl::StrCat(kCall, kCall)),
-      ElementsAre(::testing::HasSubstr(
+      ElementsAre(
           "p/BUILD.bazel calls manual_guest_tests_suite more than once; "
-          "fix: ")));
+          "fix: keep one call, as the last statement of the BUILD file "
+          "(see test/qemu/manual_tests.bzl)"));
 }
 
 TEST_F(ManualSuiteTest, AMissingBuildFileIsAProblem) {

@@ -38,6 +38,13 @@ using ::dcfs::kGuestRunner;
 using ::dcfs::ReadGuestGraph;
 
 constexpr std::string_view kTag = "no-remote-exec";
+// The fix clause of an untagged reader; the check and its tests share it.
+constexpr std::string_view kUntaggedFix =
+    "; fix: stop the test reading the accelerator, so that it runs on the "
+    "remote executors. If it has to read it, add the tag to its BUILD target "
+    "with a comment naming why, and its line to tools/cache_trust_allow.txt, "
+    "a list that only shrinks: the commit then needs a `Grows:` line "
+    "(test/qemu/README.md, \"Under --config=remote\")";
 
 // One line for each guest test without the tag whose own files read the
 // accelerator, naming the file and line.
@@ -55,14 +62,8 @@ std::vector<std::string> UntaggedReaders(
     }
     for (const std::string &read :
          dcfs::AcceleratorReads(label, rules, root, &problems)) {
-      problems.push_back(absl::StrCat(
-          label, " lacks the tag ", kTag, ": ", read,
-          "; fix: stop the test reading the accelerator, so that it runs on "
-          "the remote executors. If it has to read it, add the tag to its "
-          "BUILD target with a comment naming why, and its line to "
-          "tools/cache_trust_allow.txt, a list that only shrinks: the "
-          "commit then needs a `Grows:` line (test/qemu/README.md, \"Under "
-          "--config=remote\")"));
+      problems.push_back(absl::StrCat(label, " lacks the tag ", kTag, ": ",
+                                      read, kUntaggedFix));
     }
   }
   return problems;
@@ -164,9 +165,10 @@ TEST_F(FixtureTest, UntaggedScriptReadingForceTcgFails) {
   EXPECT_THAT(
       Check({{"a.sh", "set -e\nif [ -n \"$DCFS_FORCE_TCG\" ]; then x; fi\n"}},
             ShCase()),
-      ElementsAre(
-          ::testing::HasSubstr("//t:a_test lacks the tag no-remote-exec: "
-                               "t/a.sh:2 reads DCFS_FORCE_TCG; fix: ")));
+      ElementsAre(absl::StrCat(
+          "//t:a_test lacks the tag no-remote-exec: t/a.sh:2 reads "
+          "DCFS_FORCE_TCG",
+          kUntaggedFix)));
 }
 
 TEST_F(FixtureTest, TaggedScriptReadingForceTcgPasses) {
@@ -187,27 +189,31 @@ TEST_F(FixtureTest, ATestSpecificFileNamedLikeADefiningOneIsRead) {
   EXPECT_THAT(Check({{"a.sh", ". \"$(dirname \"$0\")/strace_lib.sh\"\n"},
                      {"strace_lib.sh", "echo \"$DCFS_ACCEL\"\n"}},
                     ShCase()),
-              ElementsAre(::testing::HasSubstr(
+              ElementsAre(absl::StrCat(
                   "//t:a_test lacks the tag no-remote-exec: t/strace_lib.sh:1 "
-                  "reads DCFS_ACCEL; fix: ")));
+                  "reads DCFS_ACCEL",
+                  kUntaggedFix)));
 }
 
 TEST_F(FixtureTest, ScriptSourcingAGuestHelperTheInitramfsInstallsReadsIt) {
-  EXPECT_THAT(Check({{"a.sh", ". \"$(dirname \"$0\")/helper.sh\"\n"},
-                     {"test/qemu/guest/helper.sh", "echo \"$DCFS_ACCEL\"\n"}},
-                    ShCase()),
-              ElementsAre(::testing::HasSubstr(
-                  "//t:a_test lacks the tag no-remote-exec: "
-                  "test/qemu/guest/helper.sh:1 reads DCFS_ACCEL; fix: ")));
+  EXPECT_THAT(
+      Check({{"a.sh", ". \"$(dirname \"$0\")/helper.sh\"\n"},
+             {"test/qemu/guest/helper.sh", "echo \"$DCFS_ACCEL\"\n"}},
+            ShCase()),
+      ElementsAre(absl::StrCat("//t:a_test lacks the tag no-remote-exec: "
+                               "test/qemu/guest/helper.sh:1 reads DCFS_ACCEL",
+                               kUntaggedFix)));
 }
 
 TEST_F(FixtureTest, ScriptSourcingATestSpecificHelperReadsThroughIt) {
-  EXPECT_THAT(Check({{"a.sh", ". \"$(dirname \"$0\")/helper.sh\"\n"},
-                     {"helper.sh", "echo \"$DCFS_ACCEL\"\n"}},
-                    ShCase()),
-              ElementsAre(::testing::HasSubstr(
-                  "//t:a_test lacks the tag no-remote-exec: t/helper.sh:1 "
-                  "reads DCFS_ACCEL; fix: ")));
+  EXPECT_THAT(
+      Check({{"a.sh", ". \"$(dirname \"$0\")/helper.sh\"\n"},
+             {"helper.sh", "echo \"$DCFS_ACCEL\"\n"}},
+            ShCase()),
+      ElementsAre(absl::StrCat(
+          "//t:a_test lacks the tag no-remote-exec: t/helper.sh:1 reads "
+          "DCFS_ACCEL",
+          kUntaggedFix)));
 }
 
 TEST_F(FixtureTest, CcTestReadsThroughItsBinarySources) {
@@ -216,9 +222,10 @@ TEST_F(FixtureTest, CcTestReadsThroughItsBinarySources) {
              {"b.cc", "#include \"x\"\n"}},
             absl::StrCat(CcCase(), ShTest("b_test", {}, ""),
                          Binary("b_test", "b.cc"))),
-      ElementsAre(::testing::HasSubstr(
-          "//t:a_test lacks the tag no-remote-exec: t/a.cc:1 reads the CPUID "
-          "hypervisor signature; fix: ")));
+      ElementsAre(absl::StrCat(
+          "//t:a_test lacks the tag no-remote-exec: t/a.cc:1 reads the "
+          "CPUID hypervisor signature",
+          kUntaggedFix)));
 }
 
 TEST_F(FixtureTest, CcTestReadsThroughATestSpecificLibrary) {
@@ -228,9 +235,10 @@ TEST_F(FixtureTest, CcTestReadsThroughATestSpecificLibrary) {
            {"lib.cc", "bool f() { return access(\"/dev/kvm\", W_OK); }\n"},
            {"lib.h", "int f();\n"}},
           absl::StrCat(CcCase({"lib"}), Library("lib", {"lib.cc"}, {"lib.h"}))),
-      ElementsAre(
-          ::testing::HasSubstr("//t:a_test lacks the tag no-remote-exec: "
-                               "t/lib.cc:1 reads /dev/kvm; fix: ")));
+      ElementsAre(absl::StrCat(
+          "//t:a_test lacks the tag no-remote-exec: t/lib.cc:1 reads "
+          "/dev/kvm",
+          kUntaggedFix)));
 }
 
 TEST_F(FixtureTest, CommentsDoNotRead) {
@@ -294,9 +302,10 @@ TEST_F(FixtureTest, ATlaTraceTestReadsThroughItsInitramfsBinary) {
       Binary("other", "a.cc"));
   EXPECT_THAT(
       Check({{"a.cc", "int f() { return HypervisorSignature(); }\n"}}, xml),
-      ElementsAre(::testing::HasSubstr(
-          "//t:a_test lacks the tag no-remote-exec: t/a.cc:1 reads the CPUID "
-          "hypervisor signature; fix: ")));
+      ElementsAre(absl::StrCat(
+          "//t:a_test lacks the tag no-remote-exec: t/a.cc:1 reads the "
+          "CPUID hypervisor signature",
+          kUntaggedFix)));
   EXPECT_THAT(Check({{"a.cc", "int f() { return HypervisorSignature(); }\n"}},
                     xml, {"//t:a_test"}),
               IsEmpty());
@@ -329,9 +338,10 @@ TEST_F(FixtureTest, ATlaTraceTestDoesNotReadTheBinariesEveryTracedGuestHas) {
   EXPECT_THAT(Check({{"a.cc", "int f() { return HypervisorSignature(); }\n"},
                      {"b.cc", "int g() { return HypervisorSignature(); }\n"}},
                     xml),
-              ElementsAre(::testing::HasSubstr(
+              ElementsAre(absl::StrCat(
                   "//t:a_test lacks the tag no-remote-exec: t/a.cc:1 reads the "
-                  "CPUID hypervisor signature; fix: ")));
+                  "CPUID hypervisor signature",
+                  kUntaggedFix)));
 }
 
 TEST_F(FixtureTest, ATlaTraceTestReadsItsGuestScriptNotTheSharedInitramfs) {
@@ -339,12 +349,14 @@ TEST_F(FixtureTest, ATlaTraceTestReadsItsGuestScriptNotTheSharedInitramfs) {
       TraceRule("<label name=\"initramfs\" value=\"//t:initramfs_traced\"/>\n"
                 "<string name=\"guest_script\" value=\"a.sh\"/>\n"),
       Genrule("initramfs_traced", "other_bin", ""), Binary("other", "a.cc"));
-  EXPECT_THAT(Check({{"a.cc", "int f() { return HypervisorSignature(); }\n"},
-                     {"test/qemu/guest/a.sh", "echo \"$DCFS_ACCEL\"\n"}},
-                    xml),
-              ElementsAre(::testing::HasSubstr(
-                  "//t:a_test lacks the tag no-remote-exec: "
-                  "test/qemu/guest/a.sh:1 reads DCFS_ACCEL; fix: ")));
+  EXPECT_THAT(
+      Check({{"a.cc", "int f() { return HypervisorSignature(); }\n"},
+             {"test/qemu/guest/a.sh", "echo \"$DCFS_ACCEL\"\n"}},
+            xml),
+      ElementsAre(absl::StrCat(
+          "//t:a_test lacks the tag no-remote-exec: test/qemu/guest/a.sh:1 "
+          "reads DCFS_ACCEL",
+          kUntaggedFix)));
 }
 
 TEST_F(FixtureTest, AnOwnFileThatDoesNotExistIsAProblem) {
@@ -376,9 +388,10 @@ TEST_F(FixtureTest, ASymlinkedFileIsNamedByItsPathUnderTheRoot) {
   fs::remove(root_ / "t" / "a.sh");
   fs::create_symlink(checkout / "a.sh", root_ / "t" / "a.sh");
   EXPECT_THAT(UntaggedReaders(ReadGuestGraph(ShCase()), {}, root_),
-              ElementsAre(::testing::HasSubstr(
+              ElementsAre(absl::StrCat(
                   "//t:a_test lacks the tag no-remote-exec: t/a.sh:1 reads "
-                  "DCFS_FORCE_TCG; fix: ")));
+                  "DCFS_FORCE_TCG",
+                  kUntaggedFix)));
 }
 
 // One line for each switch of the table, so that removing one fails.

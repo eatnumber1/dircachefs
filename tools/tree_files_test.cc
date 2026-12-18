@@ -136,13 +136,17 @@ TEST(DifferencesTest, EqualListsReportNothing) {
 TEST(DifferencesTest, ATrackedFileThatIsNotDeclaredIsReported) {
   EXPECT_THAT(
       Differences({"a"}, {"a", "b"}),
-      ElementsAre(::testing::HasSubstr("b: tracked and not declared; fix: ")));
+      ElementsAre("b: tracked and not declared; fix: add its package to "
+                  "TREE_PACKAGES and call tree_files() in its BUILD file "
+                  "(tools/tree_files.bzl)"));
 }
 
 TEST(DifferencesTest, ADeclaredFileThatIsNotTrackedIsReported) {
   EXPECT_THAT(
       Differences({"a", "b"}, {"a"}),
-      ElementsAre(::testing::HasSubstr("b: declared and not tracked; fix: ")));
+      ElementsAre(
+          "b: declared and not tracked; fix: git add the file, or delete "
+          "it (tools/tree_files.bzl)"));
 }
 
 TEST(DifferencesTest, BothKindsAreReportedAndOrderAndRepeatsDoNotMatter) {
@@ -151,8 +155,12 @@ TEST(DifferencesTest, BothKindsAreReportedAndOrderAndRepeatsDoNotMatter) {
   EXPECT_THAT(
       Differences({declared_in_order.begin(), declared_in_order.end()},
                   {tracked_in_order.begin(), tracked_in_order.end()}),
-      ElementsAre(::testing::HasSubstr("y: tracked and not declared; fix: "),
-                  ::testing::HasSubstr("x: declared and not tracked; fix: ")));
+      ElementsAre(
+          "y: tracked and not declared; fix: add its package to "
+          "TREE_PACKAGES and call tree_files() in its BUILD file "
+          "(tools/tree_files.bzl)",
+          "x: declared and not tracked; fix: git add the file, or delete "
+          "it (tools/tree_files.bzl)"));
 }
 
 TEST_F(TreeFilesTest, EveryBuildFileIsDeclared) {
