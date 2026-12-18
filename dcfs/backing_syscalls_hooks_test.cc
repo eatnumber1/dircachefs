@@ -5,11 +5,16 @@
 // injection.md) fails the twin and the overload alike. One call of each shape
 // of overload: a descriptor, a directory and a path that open a descriptor,
 // two directories, and two descriptors.
-#include <sys/types.h>
+#include <fcntl.h>
+#include <linux/fuse.h>
 
 #include <atomic>
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
+#include <ctime>
+#include <span>
+#include <string>
 #include <string_view>
 
 #include "absl/status/status.h"
@@ -19,6 +24,7 @@
 #include "dcfs/backing_syscalls.h"
 #include "dcfs/backing_syscalls_hooks_test_fakes.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/testonly/wrapper_calls.h"
 #include "gmock/gmock.h"
@@ -32,6 +38,9 @@ std::atomic<bool> g_armed = false;
 
 // Whether the wrapped overload of read fails, with a code of its own.
 std::atomic<bool> g_overload_armed = false;
+
+// Whether the wrapped overloads that have no Backing* twin fail.
+std::atomic<bool> g_new_armed = false;
 
 // Which of the three syncs the wrapped thin functions fail: they take the
 // same arguments, so only the wrap of each tells an overload that called the
@@ -180,6 +189,209 @@ absl::Status WrapSyncfs(const FileDescriptor &fd) {
   return RealSyncfs(fd);
 }
 
+absl::StatusOr<BackingFd>
+RealOpenTree(const BackingFd &dirfd, std::string_view path, unsigned int flags) asm(
+    "__real__ZN4dcfs8syscalls9open_treeERKNS_9BackingFdENSt3__117basic_string_"
+    "viewIcNS4_11char_traitsIcEEEEj");
+absl::StatusOr<BackingFd> WrapOpenTree(const BackingFd &dirfd,
+                                       std::string_view path,
+                                       unsigned int flags) {
+  if (g_new_armed) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls__ZN4dcfs8syscalls9open_treeERKNS_9BackingFdE"
+            "NSt3__117basic_string_viewIcNS4_11char_traitsIcEEEEj"){
+            WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected();
+  }
+  return RealOpenTree(dirfd, path, flags);
+}
+
+absl::StatusOr<int>
+RealInotifyAddWatch(const FileDescriptor &inotify, const BackingFd &target, uint32_t mask) asm(
+    "__real__ZN4dcfs8syscalls17inotify_add_watchERKNS_14FileDescriptorERKNS_9B"
+    "ackingFdEj");
+absl::StatusOr<int> WrapInotifyAddWatch(const FileDescriptor &inotify,
+                                        const BackingFd &target,
+                                        uint32_t mask) {
+  if (g_new_armed) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls__ZN4dcfs8syscalls17inotify_add_watchERKNS_14"
+            "FileDescriptorERKNS_9BackingFdEj"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected();
+  }
+  return RealInotifyAddWatch(inotify, target, mask);
+}
+
+absl::StatusOr<size_t>
+RealGetxattr(const BackingFd &fd, std::string_view name, void *value, size_t size) asm(
+    "__real__ZN4dcfs8syscalls8getxattrERKNS_9BackingFdENSt3__117basic_string_v"
+    "iewIcNS4_11char_traitsIcEEEEPvm");
+absl::StatusOr<size_t> WrapGetxattr(const BackingFd &fd, std::string_view name,
+                                    void *value, size_t size) {
+  if (g_new_armed) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls__ZN4dcfs8syscalls8getxattrERKNS_9BackingFdEN"
+            "St3__117basic_string_viewIcNS4_11char_traitsIcEEEEPvm"){
+            WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected();
+  }
+  return RealGetxattr(fd, name, value, size);
+}
+
+absl::StatusOr<size_t> RealListxattr(
+    const BackingFd &fd, void *list,
+    size_t size) asm("__real__ZN4dcfs8syscalls9listxattrERKNS_9BackingFdEPvm");
+absl::StatusOr<size_t> WrapListxattr(const BackingFd &fd, void *list,
+                                     size_t size) {
+  if (g_new_armed) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls__ZN4dcfs8syscalls9listxattrERKNS_9BackingFdE"
+            "Pvm"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected();
+  }
+  return RealListxattr(fd, list, size);
+}
+
+absl::Status
+RealSetxattr(const BackingFd &fd, std::string_view name, std::span<const uint8_t> value, int flags) asm(
+    "__real__ZN4dcfs8syscalls8setxattrERKNS_9BackingFdENSt3__117basic_string_v"
+    "iewIcNS4_11char_traitsIcEEEENS4_4spanIKhLm18446744073709551615EEEi");
+absl::Status WrapSetxattr(const BackingFd &fd, std::string_view name,
+                          std::span<const uint8_t> value, int flags) {
+  if (g_new_armed) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls__ZN4dcfs8syscalls8setxattrERKNS_9BackingFdEN"
+            "St3__117basic_string_viewIcNS4_11char_traitsIcEEEENS4_4spanIKhLm1"
+            "8446744073709551615EEEi"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected();
+  }
+  return RealSetxattr(fd, name, value, flags);
+}
+
+absl::Status RealRemovexattr(const BackingFd &fd, std::string_view name) asm(
+    "__real__ZN4dcfs8syscalls11removexattrERKNS_9BackingFdENSt3__117basic_stri"
+    "ng_viewIcNS4_11char_traitsIcEEEE");
+absl::Status WrapRemovexattr(const BackingFd &fd, std::string_view name) {
+  if (g_new_armed) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls__ZN4dcfs8syscalls11removexattrERKNS_9Backing"
+            "FdENSt3__117basic_string_viewIcNS4_11char_traitsIcEEEE"){
+            WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected();
+  }
+  return RealRemovexattr(fd, name);
+}
+
+absl::Status RealTruncate(const BackingFd &fd, off_t length) asm(
+    "__real__ZN4dcfs8syscalls8truncateERKNS_9BackingFdEl");
+absl::Status WrapTruncate(const BackingFd &fd, off_t length) {
+  if (g_new_armed) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls__ZN4dcfs8syscalls8truncateERKNS_"
+            "9BackingFdEl"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected();
+  }
+  return RealTruncate(fd, length);
+}
+
+absl::StatusOr<BackingFd> RealOpen(
+    const BackingFd &fd, int flags,
+    mode_t mode) asm("__real__ZN4dcfs8syscalls4openERKNS_9BackingFdEij");
+absl::StatusOr<BackingFd> WrapOpen(const BackingFd &fd, int flags,
+                                   mode_t mode) {
+  if (g_new_armed) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls__ZN4dcfs8syscalls4openERKNS_9BackingFdEij"){
+            WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected();
+  }
+  return RealOpen(fd, flags, mode);
+}
+
+absl::Status RealFchmodat(const BackingFd &fd, mode_t mode) asm(
+    "__real__ZN4dcfs8syscalls8fchmodatERKNS_9BackingFdEj");
+absl::Status WrapFchmodat(const BackingFd &fd, mode_t mode) {
+  if (g_new_armed) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls__ZN4dcfs8syscalls8fchmodatERKNS_"
+            "9BackingFdEj"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected();
+  }
+  return RealFchmodat(fd, mode);
+}
+
+absl::Status
+RealUtimensat(const BackingFd &fd, const struct timespec times[2]) asm(
+    "__real__ZN4dcfs8syscalls9utimensatERKNS_9BackingFdEPK8timespec");
+absl::Status WrapUtimensat(const BackingFd &fd,
+                           const struct timespec times[2]) {
+  if (g_new_armed) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls__ZN4dcfs8syscalls9utimensatERKNS_9BackingFdE"
+            "PK8timespec"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected();
+  }
+  return RealUtimensat(fd, times);
+}
+
+absl::StatusOr<std::string>
+RealReadlink(const FileDescriptor &fd_dir, const BackingFd &fd) asm(
+    "__real__ZN4dcfs8syscalls8readlinkERKNS_14FileDescriptorERKNS_9BackingFdE");
+absl::StatusOr<std::string> WrapReadlink(const FileDescriptor &fd_dir,
+                                         const BackingFd &fd) {
+  if (g_new_armed) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls__ZN4dcfs8syscalls8readlinkERKNS_"
+            "14FileDescriptorERKNS_9BackingFdE"){WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected();
+  }
+  return RealReadlink(fd_dir, fd);
+}
+
+absl::StatusOr<int>
+RealFuseBackingOpen(const FileDescriptor &device, const BackingFd &backing) asm(
+    "__real__ZN4dcfs8syscalls5ioctlILm1074849025EQaa17IoctlWithArgumentIXT_EEs"
+    "r3stdE9is_same_vINS_12IoctlRequestIXT_EE8ArgumentERKNS_14FileDescriptorEE"
+    "EEN4absl12lts_202608178StatusOrINS_15IoctlResultTypeIXT_EE4TypeEEES7_RKNS"
+    "_9BackingFdE");
+absl::StatusOr<int> WrapFuseBackingOpen(const FileDescriptor &device,
+                                        const BackingFd &backing) {
+  if (g_new_armed) {
+    [[gnu::section("dcfs_wrappers"), gnu::used]] static constinit WrapperCalls
+        calls asm(
+            "__dcfs_wrapper_calls__ZN4dcfs8syscalls5ioctlILm1074849025EQaa17Io"
+            "ctlWithArgumentIXT_EEsr3stdE9is_same_vINS_12IoctlRequestIXT_EE8Ar"
+            "gumentERKNS_14FileDescriptorEEEEN4absl12lts_202608178StatusOrINS_"
+            "15IoctlResultTypeIXT_EE4TypeEEES7_RKNS_9BackingFdE"){
+            WrapperScope::kScenario, ""};
+    calls.Fired();
+    return Injected();
+  }
+  return RealFuseBackingOpen(device, backing);
+}
+
 namespace {
 
 using ::absl_testing::StatusIs;
@@ -277,6 +489,98 @@ TEST(HooksUnarmedTest, TheKernelAnswersBoth) {
   char buf[1];
   EXPECT_EQ(StatusToErrno(BackingRead(thin, buf, 1).status()), EBADF);
   EXPECT_EQ(StatusToErrno(syscalls::read(backing, buf, 1).status()), EBADF);
+}
+
+// A wrap of the overload's own symbol intercepts a caller in this object file,
+// as for read above: each overload that has no Backing* twin has a symbol of
+// its own, and the call below it (which would fail with the kernel's errno on
+// these descriptors that are not open) is not reached.
+class HooksNewCallsTest : public ::testing::Test {
+ protected:
+  void SetUp() override { g_new_armed = true; }
+  void TearDown() override { g_new_armed = false; }
+
+  static constexpr uint8_t kByte = 1;
+  BackingFd backing_;
+  FileDescriptor thin_;
+};
+
+TEST_F(HooksNewCallsTest, OpenTreeIsHooked) {
+  EXPECT_THAT(syscalls::open_tree(backing_, "x", 0).status(),
+              StatusIs(absl::StatusCode::kAborted));
+}
+
+TEST_F(HooksNewCallsTest, InotifyAddWatchIsHooked) {
+  EXPECT_THAT(syscalls::inotify_add_watch(thin_, backing_, 0).status(),
+              StatusIs(absl::StatusCode::kAborted));
+}
+
+TEST_F(HooksNewCallsTest, GetxattrIsHooked) {
+  EXPECT_THAT(syscalls::getxattr(backing_, "user.x", nullptr, 0).status(),
+              StatusIs(absl::StatusCode::kAborted));
+}
+
+TEST_F(HooksNewCallsTest, ListxattrIsHooked) {
+  EXPECT_THAT(syscalls::listxattr(backing_, nullptr, 0).status(),
+              StatusIs(absl::StatusCode::kAborted));
+}
+
+TEST_F(HooksNewCallsTest, SetxattrIsHooked) {
+  EXPECT_THAT(syscalls::setxattr(backing_, "user.x", {&kByte, 1}, 0),
+              StatusIs(absl::StatusCode::kAborted));
+}
+
+TEST_F(HooksNewCallsTest, RemovexattrIsHooked) {
+  EXPECT_THAT(syscalls::removexattr(backing_, "user.x"),
+              StatusIs(absl::StatusCode::kAborted));
+}
+
+TEST_F(HooksNewCallsTest, TruncateIsHooked) {
+  EXPECT_THAT(syscalls::truncate(backing_, 0),
+              StatusIs(absl::StatusCode::kAborted));
+}
+
+TEST_F(HooksNewCallsTest, OpenIsHooked) {
+  EXPECT_THAT(syscalls::open(backing_, O_RDONLY).status(),
+              StatusIs(absl::StatusCode::kAborted));
+}
+
+TEST_F(HooksNewCallsTest, FchmodatIsHooked) {
+  EXPECT_THAT(syscalls::fchmodat(backing_, 0600),
+              StatusIs(absl::StatusCode::kAborted));
+}
+
+TEST_F(HooksNewCallsTest, UtimensatIsHooked) {
+  struct timespec times[2] = {};
+  EXPECT_THAT(syscalls::utimensat(backing_, times),
+              StatusIs(absl::StatusCode::kAborted));
+}
+
+TEST_F(HooksNewCallsTest, ReadlinkIsHooked) {
+  EXPECT_THAT(syscalls::readlink(thin_, backing_).status(),
+              StatusIs(absl::StatusCode::kAborted));
+}
+
+TEST_F(HooksNewCallsTest, FuseBackingOpenIsHooked) {
+  EXPECT_THAT(
+      syscalls::ioctl<FUSE_DEV_IOC_BACKING_OPEN>(thin_, backing_).status(),
+      StatusIs(absl::StatusCode::kAborted));
+}
+
+// Not armed, the overloads reach the kernel, which refuses the descriptor that
+// is not open: the by-link ones through "/proc/self/fd/-1", which names none,
+// and readlink through the directory that is not open.
+TEST(HooksNewCallsUnarmedTest, TheKernelAnswers) {
+  BackingFd backing;
+  FileDescriptor thin;
+  EXPECT_EQ(StatusToErrno(syscalls::open_tree(backing, "x", 0).status()),
+            EBADF);
+  EXPECT_EQ(StatusToErrno(syscalls::truncate(backing, 0)), ENOENT);
+  EXPECT_EQ(StatusToErrno(syscalls::readlink(thin, backing).status()), EBADF);
+  EXPECT_EQ(
+      StatusToErrno(
+          syscalls::ioctl<FUSE_DEV_IOC_BACKING_OPEN>(thin, backing).status()),
+      EBADF);
 }
 
 }  // namespace

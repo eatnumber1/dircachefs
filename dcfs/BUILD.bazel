@@ -668,6 +668,7 @@ qemu_cc_test(
       ":syscalls_process",
       "//dcfs/testonly:assert_ok_and_assign",
       "//dcfs/testonly:files",
+      "@absl//absl/cleanup",
       "@absl//absl/container:fixed_array",
       "@absl//absl/log",
       "@absl//absl/status",
@@ -698,6 +699,27 @@ wrapped_qemu_cc_test(
       "_ZN4dcfs8syscalls5fsyncERKNS_14FileDescriptorE",
       "_ZN4dcfs8syscalls9fdatasyncERKNS_14FileDescriptorE",
       "_ZN4dcfs8syscalls6syncfsERKNS_14FileDescriptorE",
+      "_ZN4dcfs8syscalls9open_treeERKNS_9BackingFdENSt3__117basic_strin" +
+      "g_viewIcNS4_11char_traitsIcEEEEj",
+      "_ZN4dcfs8syscalls17inotify_add_watchERKNS_14FileDescriptorERKNS_" +
+      "9BackingFdEj",
+      "_ZN4dcfs8syscalls8getxattrERKNS_9BackingFdENSt3__117basic_string" +
+      "_viewIcNS4_11char_traitsIcEEEEPvm",
+      "_ZN4dcfs8syscalls9listxattrERKNS_9BackingFdEPvm",
+      "_ZN4dcfs8syscalls8setxattrERKNS_9BackingFdENSt3__117basic_string" +
+      "_viewIcNS4_11char_traitsIcEEEENS4_4spanIKhLm18446744073709551615" +
+      "EEEi",
+      "_ZN4dcfs8syscalls11removexattrERKNS_9BackingFdENSt3__117basic_st" +
+      "ring_viewIcNS4_11char_traitsIcEEEE",
+      "_ZN4dcfs8syscalls8truncateERKNS_9BackingFdEl",
+      "_ZN4dcfs8syscalls4openERKNS_9BackingFdEij",
+      "_ZN4dcfs8syscalls8fchmodatERKNS_9BackingFdEj",
+      "_ZN4dcfs8syscalls9utimensatERKNS_9BackingFdEPK8timespec",
+      "_ZN4dcfs8syscalls8readlinkERKNS_14FileDescriptorERKNS_9BackingFdE",
+      "_ZN4dcfs8syscalls5ioctlILm1074849025EQaa17IoctlWithArgumentIXT_E" +
+      "Esr3stdE9is_same_vINS_12IoctlRequestIXT_EE8ArgumentERKNS_14FileD" +
+      "escriptorEEEEN4absl12lts_202608178StatusOrINS_15IoctlResultTypeI" +
+      "XT_EE4TypeEEES7_RKNS_9BackingFdE",
     ]],
     deps = [
       ":backing_fd",

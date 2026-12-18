@@ -1,0 +1,365 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// The kernel facts that the overloads of backing_syscalls.h with no Backing*
+// twin (dcfs/backing_syscalls_test.cc, backing_fd.h) and their tests rest on,
+// pinned: each test fails when its fact stops being true, so that a kernel
+// update which changes one is noticed here. Kernel citations are path:symbol
+// in Linux v7.3-rc7. Run in the guest as a qemu_cc_test on ext4; no dcfs is
+// mounted.
+#include <fcntl.h>
+#include <linux/fuse.h>
+#include <linux/limits.h>
+#include <linux/mount.h>
+#include <linux/stat.h>
+#include <sys/inotify.h>
+#include <sys/stat.h>
+
+#include <array>
+#include <cerrno>
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+#include <ctime>
+#include <string>
+#include <utility>
+#include <vector>
+
+#include "absl/cleanup/cleanup.h"
+#include "absl/status/status_matchers.h"
+#include "absl/status/statusor.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
+#include "dcfs/status.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/files.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::IsOkAndHolds;
+
+constexpr mode_t kFileMode = 0600;
+constexpr mode_t kChangedMode = 0640;
+constexpr mode_t kDirMode = 0700;
+constexpr time_t kAccessTime = 100;
+constexpr time_t kModifyTime = 200;
+// A name of this many bytes (NAME_MAX is 255).
+constexpr size_t kLongNameLength = 200;
+constexpr size_t kXattrListBuffer = 256;
+// FUSE_INIT's flags2 are the upper 32 bits of the capability flags
+// (include/uapi/linux/fuse.h: FUSE_INIT_EXT).
+constexpr int kFlags2Shift = 32;
+// At least FUSE_MIN_READ_BUFFER (fs/fuse/dev.c:fuse_dev_do_read).
+constexpr size_t kFuseRequestBuffer = 1 << 17;
+
+// A new directory of the test's disk, with a regular file "f" in it.
+class BackingCallsFactsTest : public ::testing::Test {
+ protected:
+  void SetUp() override {
+    ASSERT_OK_AND_ASSIGN(path_, MakeTempDirectory(TestTmp(), "facts"));
+    ASSERT_OK_AND_ASSIGN(
+        dir_, BackingOpenat(DirFd::Cwd(), path_, O_RDONLY | O_DIRECTORY));
+    ASSERT_OK_AND_ASSIGN(file_,
+                         BackingOpenat(dir_, "f", O_CREAT | O_RDWR, kFileMode));
+  }
+
+  std::string path_;
+  FileDescriptor dir_;
+  FileDescriptor file_;
+};
+
+// The calls that take a descriptor refuse an O_PATH one with EBADF:
+// fs/xattr.c, fs/open.c and fs/utimes.c take it with fdget, which refuses a
+// file with FMODE_PATH (fs/file.c:fdget passes FMODE_PATH to __fget_light);
+// fchmodat and truncate by "/proc/self/fd/<n>" follow the magic link to the
+// object (fs/proc/base.c:proc_pid_get_link), so they work. This is why
+// backing_syscalls.h has the by-link forms.
+TEST_F(BackingCallsFactsTest, TheFCallsRefuseAnOPathDescriptorAndTheLinkWorks) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor opath, BackingOpenat(dir_, "f", O_PATH));
+  std::string link = ProcFdPath(opath);
+  char buf[1];
+  struct timespec times[2] = {};
+  EXPECT_EQ(StatusToErrno(BackingFgetxattr(opath, "user.x", buf, 1).status()),
+            EBADF);
+  EXPECT_EQ(StatusToErrno(BackingFlistxattr(opath, buf, 1).status()), EBADF);
+  EXPECT_EQ(StatusToErrno(BackingFchmod(opath, kChangedMode)), EBADF);
+  EXPECT_EQ(StatusToErrno(BackingFutimens(opath, times)), EBADF);
+  EXPECT_EQ(StatusToErrno(BackingFtruncate(opath, 0)), EBADF);
+
+  EXPECT_THAT(BackingFchmodat(DirFd::Cwd(), link, kChangedMode, 0), IsOk());
+  EXPECT_THAT(BackingTruncate(link, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file_));
+  EXPECT_EQ(st.st_mode & 07777, kChangedMode);
+}
+
+// inotify_add_watch(2) with IN_ONLYDIR fails with ENOTDIR for a path that is
+// not a directory: fs/notify/inotify/inotify_user.c:inotify_add_watch adds
+// LOOKUP_DIRECTORY, which the path walk (fs/namei.c) refuses a file with. The
+// path of an O_PATH directory's magic link is a directory.
+TEST_F(BackingCallsFactsTest, InotifyOnlyDirRefusesAFileAndTakesADirectory) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor inotify, syscalls::inotify_init1(0));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor file, BackingOpenat(dir_, "f", O_PATH));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
+                       BackingOpenat(dir_, ".", O_PATH | O_DIRECTORY));
+  EXPECT_EQ(StatusToErrno(syscalls::inotify_add_watch(inotify, ProcFdPath(file),
+                                                      IN_CREATE | IN_ONLYDIR)
+                              .status()),
+            ENOTDIR);
+  EXPECT_THAT(syscalls::inotify_add_watch(inotify, ProcFdPath(dir),
+                                          IN_CREATE | IN_ONLYDIR),
+              IsOk());
+}
+
+// open_tree(2) with OPEN_TREE_CLONE opens a detached copy of the mount, a
+// mount of its own with a mount id of its own (fs/namespace.c:vfs_open_tree
+// calls open_detached_copy, whose copy is allocated by alloc_vfsmnt, which
+// takes a new mnt_id from mnt_id_xa); without it the descriptor is on the
+// mount it was made from (vfs_open_tree ends in dentry_open of the path).
+// STATX_MNT_ID reports it (fs/stat.c:vfs_getattr_nosec).
+TEST_F(BackingCallsFactsTest, OpenTreeCloneMakesAMountOfItsOwn) {
+  auto mount_id = [](const FileDescriptor &fd) -> uint64_t {
+    absl::StatusOr<struct statx> stx =
+        BackingStatx(fd, "", AT_EMPTY_PATH, STATX_MNT_ID);
+    EXPECT_THAT(stx, IsOk());
+    return stx.ok() ? stx->stx_mnt_id : 0;
+  };
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor copy,
+      syscalls::open_tree(dir_, "", OPEN_TREE_CLONE | AT_EMPTY_PATH));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor same,
+                       syscalls::open_tree(dir_, "", AT_EMPTY_PATH));
+  EXPECT_NE(mount_id(copy), mount_id(dir_));
+  EXPECT_EQ(mount_id(same), mount_id(dir_));
+}
+
+// IN_DONT_FOLLOW on the path of a /proc/self/fd link watches the link's own
+// inode, not the object (fs/notify/inotify/inotify_user.c:inotify_add_watch
+// adds LOOKUP_FOLLOW only without it): the watch descriptor is another than
+// the object's, which a second watch with no flag gets again (a watch
+// descriptor is per inode, inotify_update_watch), and IN_ONLYDIR refuses the
+// link, which is not a directory. So backing_syscalls.h refuses the flag.
+TEST_F(BackingCallsFactsTest, InotifyDontFollowWatchesTheLinkNotTheObject) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor inotify, syscalls::inotify_init1(0));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
+                       BackingOpenat(dir_, ".", O_PATH | O_DIRECTORY));
+  std::string link = ProcFdPath(dir);
+  ASSERT_OK_AND_ASSIGN(int object,
+                       syscalls::inotify_add_watch(inotify, link, IN_CREATE));
+  EXPECT_THAT(syscalls::inotify_add_watch(inotify, link, IN_DELETE),
+              IsOkAndHolds(object));
+  ASSERT_OK_AND_ASSIGN(
+      int on_link,
+      syscalls::inotify_add_watch(inotify, link, IN_CREATE | IN_DONT_FOLLOW));
+  EXPECT_NE(on_link, object);
+  EXPECT_EQ(
+      StatusToErrno(syscalls::inotify_add_watch(
+                        inotify, link, IN_CREATE | IN_DONT_FOLLOW | IN_ONLYDIR)
+                        .status()),
+      ENOTDIR);
+}
+
+// The xattr calls and utimensat succeed through an O_PATH descriptor's magic
+// link (fs/xattr.c:path_setxattrat and the others, fs/utimes.c:do_utimes_path
+// look the path up with LOOKUP_FOLLOW), as chmod and truncate do above.
+TEST_F(BackingCallsFactsTest, TheXattrAndTimeCallsSucceedThroughTheLink) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor opath, BackingOpenat(dir_, "f", O_PATH));
+  std::string link = ProcFdPath(opath);
+  std::vector<uint8_t> value = {1, 2};
+  ASSERT_THAT(BackingSetxattr(link, "user.facts", value, 0), IsOk());
+  EXPECT_THAT(BackingGetxattr(link, "user.facts", nullptr, 0),
+              IsOkAndHolds(value.size()));
+  std::string list(kXattrListBuffer, '\0');
+  ASSERT_OK_AND_ASSIGN(size_t listed,
+                       BackingListxattr(link, list.data(), list.size()));
+  EXPECT_NE(list.substr(0, listed).find("user.facts"), std::string::npos);
+  ASSERT_THAT(BackingRemovexattr(link, "user.facts"), IsOk());
+  EXPECT_EQ(
+      StatusToErrno(BackingGetxattr(link, "user.facts", nullptr, 0).status()),
+      ENODATA);
+  struct timespec times[2] = {{.tv_sec = kAccessTime, .tv_nsec = 0},
+                              {.tv_sec = kModifyTime, .tv_nsec = 0}};
+  ASSERT_THAT(BackingUtimensat(DirFd::Cwd(), link, times, 0), IsOk());
+  ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstat(file_));
+  EXPECT_EQ(st.st_atim.tv_sec, kAccessTime);
+  EXPECT_EQ(st.st_mtim.tv_sec, kModifyTime);
+}
+
+// Opening the magic link of an O_PATH descriptor makes a descriptor with the
+// access mode asked for, not the O_PATH one's (fs/proc/base.c:
+// proc_pid_get_link returns the object's path, which the open goes on to open
+// with the new flags, fs/open.c:do_dentry_open).
+TEST_F(BackingCallsFactsTest, OpeningTheLinkGivesTheNewAccessMode) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor opath, BackingOpenat(dir_, "f", O_PATH));
+  std::string link = ProcFdPath(opath);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor read_write,
+                       BackingOpenat(DirFd::Cwd(), link, O_RDWR));
+  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl<F_GETFL>(read_write));
+  EXPECT_EQ(flags & O_ACCMODE, O_RDWR);
+  EXPECT_THAT(BackingWrite(read_write, "x", 1), IsOkAndHolds(1u));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor read_only,
+                       BackingOpenat(DirFd::Cwd(), link, O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(flags, syscalls::fcntl<F_GETFL>(read_only));
+  EXPECT_EQ(flags & O_ACCMODE, O_RDONLY);
+  EXPECT_EQ(StatusToErrno(BackingWrite(read_only, "x", 1).status()), EBADF);
+  ASSERT_OK_AND_ASSIGN(flags, syscalls::fcntl<F_GETFL>(opath));
+  EXPECT_EQ(flags & O_PATH, O_PATH);
+}
+
+// readlink(2) of a /proc/self/fd link is d_path of the object (fs/proc/base.c:
+// do_proc_readlink: d_path into a PATH_MAX buffer, then up to PATH_MAX - 1
+// bytes copied), so a path of PATH_MAX bytes or more is ENAMETOOLONG
+// (fs/d_path.c:d_path), and the link of an O_PATH | O_NOFOLLOW symbolic link
+// is the symbolic link's own path, not its target's.
+TEST_F(BackingCallsFactsTest, ReadlinkOfTheLinkIsDPathAtMostPathMaxMinusOne) {
+  std::string link = ProcFdPath(dir_);
+  std::array<char, PATH_MAX> buffer = {};
+  ASSERT_OK_AND_ASSIGN(
+      size_t length,
+      BackingReadlinkat(DirFd::Cwd(), link, buffer.data(), buffer.size()));
+  std::string dir_path(buffer.data(), length);
+  EXPECT_LT(dir_path.size(), static_cast<size_t>(PATH_MAX));
+
+  ASSERT_THAT(BackingSymlinkat("f", dir_, "ln"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor symlink,
+                       BackingOpenat(dir_, "ln", O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(length,
+                       BackingReadlinkat(DirFd::Cwd(), ProcFdPath(symlink),
+                                         buffer.data(), buffer.size()));
+  EXPECT_EQ(std::string(buffer.data(), length), dir_path + "/ln");
+
+  // Directories under the test's, deep enough that the path of the last is
+  // more than PATH_MAX bytes: each is reached by a relative open.
+  std::string name(kLongNameLength, 'd');
+  FileDescriptor deepest;
+  size_t depth_bytes = dir_path.size();
+  FileDescriptor parent;
+  ASSERT_OK_AND_ASSIGN(parent, BackingOpenat(dir_, ".", O_PATH | O_DIRECTORY));
+  while (depth_bytes < static_cast<size_t>(PATH_MAX)) {
+    ASSERT_THAT(BackingMkdirat(parent, name, kDirMode), IsOk());
+    ASSERT_OK_AND_ASSIGN(deepest,
+                         BackingOpenat(parent, name, O_PATH | O_DIRECTORY));
+    parent = std::move(deepest);
+    depth_bytes += 1 + name.size();
+  }
+  EXPECT_EQ(StatusToErrno(BackingReadlinkat(DirFd::Cwd(), ProcFdPath(parent),
+                                            buffer.data(), buffer.size())
+                              .status()),
+            ENAMETOOLONG);
+}
+
+// The two premises of backing_syscalls.h's refusal of O_NOFOLLOW and of
+// O_CREAT with O_EXCL on a backing descriptor (fs/open.c:build_open_flags,
+// which adds O_NOFOLLOW to O_CREAT | O_EXCL): an O_PATH | O_NOFOLLOW open of a
+// /proc/self/fd link is of the link itself, a symbolic link of procfs with an
+// inode and device of its own, and O_CREAT | O_EXCL on it is EEXIST.
+TEST_F(BackingCallsFactsTest, NoFollowOpensTheLinkItself) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor opath, BackingOpenat(dir_, "f", O_PATH));
+  std::string link = ProcFdPath(opath);
+  ASSERT_OK_AND_ASSIGN(FileDescriptor of_link,
+                       BackingOpenat(DirFd::Cwd(), link, O_PATH | O_NOFOLLOW));
+  ASSERT_OK_AND_ASSIGN(struct stat link_stat, BackingFstat(of_link));
+  ASSERT_OK_AND_ASSIGN(struct stat object_stat, BackingFstat(file_));
+  EXPECT_TRUE(S_ISLNK(link_stat.st_mode));
+  EXPECT_NE(link_stat.st_ino, object_stat.st_ino);
+  EXPECT_NE(link_stat.st_dev, object_stat.st_dev);
+  EXPECT_EQ(StatusToErrno(BackingOpenat(DirFd::Cwd(), link,
+                                        O_RDWR | O_CREAT | O_EXCL, kFileMode)
+                              .status()),
+            EEXIST);
+}
+
+// What backing_syscalls.h's open accepts, on a /proc/self/fd link:
+// O_CREAT without O_EXCL follows the link and opens the file that is there
+// (fs/open.c:build_open_flags adds O_NOFOLLOW only for O_CREAT | O_EXCL, and
+// fs/namei.c:do_open answers EEXIST only to an O_EXCL open of an existing
+// entry), and O_TMPFILE on a directory's link makes an unnamed file on that
+// directory's filesystem (fs/namei.c:do_tmpfile): no name, so no link.
+TEST_F(BackingCallsFactsTest, CreateAloneAndTmpfileFollowTheLink) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor opath, BackingOpenat(dir_, "f", O_PATH));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor created,
+                       BackingOpenat(DirFd::Cwd(), ProcFdPath(opath),
+                                     O_RDONLY | O_CREAT, kFileMode));
+  ASSERT_OK_AND_ASSIGN(struct stat created_stat, BackingFstat(created));
+  ASSERT_OK_AND_ASSIGN(struct stat object_stat, BackingFstat(file_));
+  EXPECT_EQ(created_stat.st_ino, object_stat.st_ino);
+  EXPECT_EQ(created_stat.st_dev, object_stat.st_dev);
+
+  ASSERT_OK_AND_ASSIGN(FileDescriptor dir,
+                       BackingOpenat(dir_, ".", O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor unnamed,
+                       BackingOpenat(DirFd::Cwd(), ProcFdPath(dir),
+                                     O_TMPFILE | O_RDWR, kFileMode));
+  ASSERT_OK_AND_ASSIGN(struct stat unnamed_stat, BackingFstat(unnamed));
+  EXPECT_EQ(unnamed_stat.st_nlink, 0u);
+  EXPECT_EQ(unnamed_stat.st_dev, object_stat.st_dev);
+}
+
+// FUSE passthrough registration, on a connection the test serves: the kernel
+// offers FUSE_PASSTHROUGH in INIT's flags2 (fs/fuse/inode.c:fuse_send_init),
+// and accepts it with max_stack_depth 1 (process_init_reply sets
+// fc->passthrough when the flag is set and the depth is 1 up to
+// FILESYSTEM_MAX_STACK_DEPTH, with no FUSE_WRITEBACK_CACHE). Then
+// FUSE_DEV_IOC_BACKING_OPEN (fs/fuse/dev.c:fuse_dev_ioctl_backing_open) of a
+// regular file on ext4 (stack depth 0, below 1) returns a backing id
+// (fs/fuse/backing.c:fuse_backing_open: fuse_backing_id_alloc), of a
+// directory EISDIR (d_is_dir, before the stack depth check), and of a
+// descriptor that is not open EBADF (fget_raw).
+TEST_F(BackingCallsFactsTest, FusePassthroughRegistersRegularFilesOnly) {
+  ASSERT_OK_AND_ASSIGN(std::string mountpoint,
+                       MakeTempDirectory(TestTmp(), "fuse"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor device,
+                       BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+  std::string data = FuseMountData(device);
+  ASSERT_THAT(BackingMount("facts-fuse", mountpoint, "fuse", 0, data.c_str()),
+              IsOk());
+  absl::Cleanup unmount = [&] {
+    EXPECT_THAT(BackingUmount2(mountpoint, 0), IsOk());
+  };
+
+  std::vector<char> request(kFuseRequestBuffer);
+  ASSERT_OK_AND_ASSIGN(size_t read_size,
+                       BackingRead(device, request.data(), request.size()));
+  ASSERT_GE(read_size, sizeof(fuse_in_header) + sizeof(fuse_init_in));
+  fuse_in_header header = {};
+  fuse_init_in in = {};
+  std::memcpy(&header, request.data(), sizeof header);
+  std::memcpy(&in, request.data() + sizeof header, sizeof in);
+  ASSERT_EQ(header.opcode, static_cast<uint32_t>(FUSE_INIT));
+  ASSERT_NE(in.flags & FUSE_INIT_EXT, 0u);
+  ASSERT_NE(
+      (static_cast<uint64_t>(in.flags2) << kFlags2Shift) & FUSE_PASSTHROUGH,
+      0u);
+  struct {
+    fuse_out_header header;
+    fuse_init_out body;
+  } reply = {};
+  reply.header.len = sizeof reply;
+  reply.header.unique = header.unique;
+  reply.body.major = FUSE_KERNEL_VERSION;
+  reply.body.minor = in.minor;
+  reply.body.flags = FUSE_INIT_EXT;
+  reply.body.flags2 = static_cast<uint32_t>(FUSE_PASSTHROUGH >> kFlags2Shift);
+  reply.body.max_stack_depth = 1;
+  ASSERT_THAT(BackingWrite(device, &reply, sizeof reply),
+              IsOkAndHolds(sizeof reply));
+
+  ASSERT_OK_AND_ASSIGN(int id,
+                       BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device, file_));
+  EXPECT_GT(id, 0);
+  EXPECT_EQ(StatusToErrno(
+                BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device, dir_).status()),
+            EISDIR);
+  FileDescriptor not_open;
+  EXPECT_EQ(
+      StatusToErrno(
+          BackingIoctl<FUSE_DEV_IOC_BACKING_OPEN>(device, not_open).status()),
+      EBADF);
+}
+
+}  // namespace
+}  // namespace dcfs

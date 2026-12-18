@@ -4,17 +4,23 @@
 // include-cleaner attributes struct iovec to this header, not <sys/uio.h>.
 #include <bits/types/struct_iovec.h>
 #include <fcntl.h>
+#include <linux/fuse.h>
+#include <linux/limits.h>
 #include <linux/stat.h>
+#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
 #include <sys/types.h>
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <ctime>
 #include <span>
+#include <string>
 #include <string_view>
+#include <type_traits>
 #include <utility>
 
 #include "absl/status/status.h"
@@ -22,6 +28,7 @@
 #include "absl/status/statusor.h"
 #include "dcfs/backing_fd.h"
 #include "dcfs/fd.h"
+#include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
 #include "dcfs/syscalls.h"
 
 namespace dcfs {
@@ -500,5 +507,98 @@ absl::StatusOr<size_t> syscalls::writev(const BackingFd &fd,
                                         const struct iovec *iov, int iovcnt) {
   return syscalls::writev(BackingAccess::Get(fd), iov, iovcnt);
 }
+
+absl::StatusOr<BackingFd> syscalls::open_tree(const BackingFd &dirfd,
+                                              std::string_view path,
+                                              unsigned int flags) {
+  return Wrapped(
+      syscalls::open_tree(DirFd(BackingAccess::Get(dirfd)), path, flags));
+}
+
+absl::StatusOr<int> syscalls::inotify_add_watch(const FileDescriptor &inotify,
+                                                const BackingFd &target,
+                                                uint32_t mask) {
+  if ((mask & IN_DONT_FOLLOW) != 0) {
+    return absl::InvalidArgumentError(
+        "inotify_add_watch of a backing descriptor with IN_DONT_FOLLOW would "
+        "watch its /proc link, not the object");
+  }
+  return syscalls::inotify_add_watch(
+      inotify, ProcFdPath(BackingAccess::Get(target)), mask);
+}
+
+absl::StatusOr<size_t> syscalls::getxattr(const BackingFd &fd,
+                                          std::string_view name, void *value,
+                                          size_t size) {
+  return syscalls::getxattr(ProcFdPath(BackingAccess::Get(fd)), name, value,
+                            size);
+}
+
+absl::StatusOr<size_t> syscalls::listxattr(const BackingFd &fd, void *list,
+                                           size_t size) {
+  return syscalls::listxattr(ProcFdPath(BackingAccess::Get(fd)),
+                             static_cast<char *>(list), size);
+}
+
+absl::Status syscalls::setxattr(const BackingFd &fd, std::string_view name,
+                                std::span<const uint8_t> value, int flags) {
+  return syscalls::setxattr(ProcFdPath(BackingAccess::Get(fd)), name, value,
+                            flags);
+}
+
+absl::Status syscalls::removexattr(const BackingFd &fd, std::string_view name) {
+  return syscalls::removexattr(ProcFdPath(BackingAccess::Get(fd)), name);
+}
+
+absl::Status syscalls::truncate(const BackingFd &fd, off_t length) {
+  return syscalls::truncate(ProcFdPath(BackingAccess::Get(fd)), length);
+}
+
+absl::StatusOr<BackingFd> syscalls::open(const BackingFd &fd, int flags,
+                                         mode_t mode) {
+  if ((flags & O_NOFOLLOW) != 0 ||
+      (flags & (O_CREAT | O_EXCL)) == (O_CREAT | O_EXCL)) {
+    return absl::InvalidArgumentError(
+        "open of a backing descriptor with O_NOFOLLOW, or O_CREAT with "
+        "O_EXCL, would stop at its /proc link, not the object");
+  }
+  return Wrapped(
+      syscalls::open(ProcFdPath(BackingAccess::Get(fd)), flags, mode));
+}
+
+absl::Status syscalls::fchmodat(const BackingFd &fd, mode_t mode) {
+  return syscalls::fchmodat(DirFd::Cwd(), ProcFdPath(BackingAccess::Get(fd)),
+                            mode, 0);
+}
+
+absl::Status syscalls::utimensat(const BackingFd &fd,
+                                 const struct timespec times[2]) {
+  return syscalls::utimensat(DirFd::Cwd(), ProcFdPath(BackingAccess::Get(fd)),
+                             times, 0);
+}
+
+absl::StatusOr<std::string> syscalls::readlink(const FileDescriptor &fd_dir,
+                                               const BackingFd &fd) {
+  // The descriptor's number, the last name of its /proc/self/fd path.
+  std::string link = ProcFdPath(BackingAccess::Get(fd));
+  std::array<char, PATH_MAX> target = {};
+  ASSIGN_OR_RETURN(
+      size_t length,
+      syscalls::readlinkat(DirFd(fd_dir),
+                           std::string_view(link).substr(link.rfind('/') + 1),
+                           target.data(), target.size()));
+  return std::string(target.data(), length);
+}
+
+template <uint64_t kRequest>
+  requires(IoctlWithArgument<kRequest> &&
+           std::is_same_v<typename IoctlRequest<kRequest>::Argument,
+                          const FileDescriptor &>)
+absl::StatusOr<IoctlResult<kRequest>> syscalls::ioctl(
+    const FileDescriptor &device, const BackingFd &backing) {
+  return syscalls::ioctl<kRequest>(device, BackingAccess::Get(backing));
+}
+template absl::StatusOr<int> syscalls::ioctl<FUSE_DEV_IOC_BACKING_OPEN>(
+    const FileDescriptor &device, const BackingFd &backing);
 
 }  // namespace dcfs

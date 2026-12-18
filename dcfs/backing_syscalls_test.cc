@@ -7,9 +7,12 @@
 #include <linux/btrfs.h>
 #include <linux/falloc.h>
 #include <linux/fs.h>
+#include <linux/fuse.h>
+#include <linux/mount.h>
 #include <linux/nsfs.h>
 #include <linux/stat.h>
 #include <linux/xattr.h>
+#include <sys/inotify.h>
 #include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/statvfs.h>
@@ -20,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <cstring>
 #include <ctime>
 #include <span>
 #include <string>
@@ -27,12 +31,14 @@
 #include <utility>
 #include <vector>
 
+#include "absl/cleanup/cleanup.h"
 #include "absl/container/fixed_array.h"
 #include "absl/status/status.h"
 #include "absl/status/status_matchers.h"
 #include "dcfs/backing_fd.h"
 #include "dcfs/fd.h"
-#include "dcfs/ioctl_requests.h"  // IWYU pragma: keep
+#include "dcfs/ioctl_fuse_backing_open.h"  // IWYU pragma: keep
+#include "dcfs/ioctl_requests.h"           // IWYU pragma: keep
 #include "dcfs/status.h"
 #include "dcfs/syscalls.h"
 #include "dcfs/testonly/assert_ok_and_assign.h"
@@ -45,6 +51,7 @@ namespace {
 
 using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
+using ::absl_testing::StatusIs;
 
 // The backing wrappers answer a failed syscall with its errno: a descriptor
 // that is not open, a path that does not exist.
@@ -168,6 +175,10 @@ constexpr time_t kModifyTime = 200;
 constexpr time_t kOtherAccessTime = 300;
 constexpr time_t kOtherModifyTime = 400;
 constexpr std::string_view kAttrName = "user.dcfs_overload";
+// The size of a FUSE request buffer: at least FUSE_MIN_READ_BUFFER.
+constexpr size_t kFuseRequestBuffer = 1 << 17;
+// FUSE_INIT's flags2 are the upper 32 bits of the capability flags.
+constexpr int kFlags2Shift = 32;
 
 class BackingOverloadsTest : public ::testing::Test {
  protected:
@@ -442,6 +453,288 @@ TEST_F(BackingOverloadsTest, TheXattrCallsSetListGetAndRemove) {
   EXPECT_EQ(
       StatusToErrno(syscalls::fgetxattr(file_, name, nullptr, 0).status()),
       ENODATA);
+}
+
+// The calls with no Backing* twin, on an O_PATH descriptor where they act
+// through its magic link: the f* calls refuse such a descriptor, so a wrong
+// callee fails, and each result is read back by another call.
+class BackingNewCallsTest : public BackingOverloadsTest {
+ protected:
+  void SetUp() override {
+    BackingOverloadsTest::SetUp();
+    ASSERT_OK_AND_ASSIGN(opath_,
+                         syscalls::openat(BackingDirFd(dir_), "f", O_PATH));
+  }
+
+  BackingFd opath_;
+};
+
+TEST_F(BackingNewCallsTest, TheXattrCallsActOnTheObjectOfAnOPathDescriptor) {
+  std::vector<uint8_t> value = {1, 2};
+  std::string name(kAttrName);
+  ASSERT_THAT(syscalls::setxattr(opath_, name, value, 0), IsOk());
+  // XATTR_CREATE refuses to replace the attribute that is there.
+  EXPECT_EQ(
+      StatusToErrno(syscalls::setxattr(opath_, name, value, XATTR_CREATE)),
+      EEXIST);
+  // The attribute is the file's: its own descriptor reads it.
+  std::vector<uint8_t> by_file(value.size());
+  ASSERT_THAT(syscalls::fgetxattr(file_, name, by_file.data(), by_file.size()),
+              IsOkAndHolds(value.size()));
+  EXPECT_EQ(by_file, value);
+  ASSERT_OK_AND_ASSIGN(size_t size,
+                       syscalls::getxattr(opath_, name, nullptr, 0));
+  EXPECT_EQ(size, value.size());
+  std::vector<uint8_t> fetched(size);
+  ASSERT_THAT(syscalls::getxattr(opath_, name, fetched.data(), fetched.size()),
+              IsOkAndHolds(value.size()));
+  EXPECT_EQ(fetched, value);
+  ASSERT_OK_AND_ASSIGN(size_t list_size,
+                       syscalls::listxattr(opath_, nullptr, 0));
+  std::string list(list_size, '\0');
+  ASSERT_THAT(syscalls::listxattr(opath_, list.data(), list.size()),
+              IsOkAndHolds(list_size));
+  EXPECT_THAT(list, ::testing::HasSubstr(name));
+  ASSERT_THAT(syscalls::removexattr(opath_, name), IsOk());
+  EXPECT_EQ(
+      StatusToErrno(syscalls::fgetxattr(file_, name, nullptr, 0).status()),
+      ENODATA);
+}
+
+TEST_F(BackingNewCallsTest, TruncateSetsTheSizeOfTheObject) {
+  ASSERT_THAT(syscalls::write(file_, kText.data(), kText.size()), IsOk());
+  ASSERT_THAT(syscalls::truncate(opath_, kShortLength), IsOk());
+  EXPECT_EQ(FileStat().st_size, kShortLength);
+  ASSERT_THAT(syscalls::truncate(opath_, kAllocatedLength), IsOk());
+  EXPECT_EQ(FileStat().st_size, kAllocatedLength);
+}
+
+TEST_F(BackingNewCallsTest, OpenMakesACloseOnExecDescriptorWithTheFlagsGiven) {
+  ASSERT_THAT(syscalls::write(file_, kText.data(), kText.size()), IsOk());
+  ASSERT_OK_AND_ASSIGN(BackingFd append,
+                       syscalls::open(opath_, O_WRONLY | O_APPEND));
+  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl<F_GETFL>(append));
+  EXPECT_EQ(flags & O_ACCMODE, O_WRONLY);
+  EXPECT_NE(flags & O_APPEND, 0);
+  ASSERT_OK_AND_ASSIGN(int descriptor_flags, syscalls::fcntl<F_GETFD>(append));
+  EXPECT_NE(descriptor_flags & FD_CLOEXEC, 0);
+  // The write lands after the text, as O_APPEND says, and the descriptor is
+  // of the file: another descriptor of it reads the bytes.
+  ASSERT_THAT(syscalls::write(append, "!", 1), IsOk());
+  EXPECT_EQ(ReadAt(0, kText.size() + 1), std::string(kText) + "!");
+  // Read-only, it refuses a write.
+  ASSERT_OK_AND_ASSIGN(BackingFd read_only, syscalls::open(opath_, O_RDONLY));
+  EXPECT_EQ(StatusToErrno(syscalls::write(read_only, "?", 1).status()), EBADF);
+}
+
+TEST_F(BackingNewCallsTest, FchmodatAndUtimensatChangeTheObject) {
+  ASSERT_THAT(syscalls::fchmodat(opath_, kChangedMode), IsOk());
+  EXPECT_EQ(FileStat().st_mode & kPermissionBits, kChangedMode);
+  struct timespec times[2] = {{.tv_sec = kAccessTime, .tv_nsec = 0},
+                              {.tv_sec = kModifyTime, .tv_nsec = 0}};
+  ASSERT_THAT(syscalls::utimensat(opath_, times), IsOk());
+  EXPECT_EQ(FileStat().st_atim.tv_sec, kAccessTime);
+  EXPECT_EQ(FileStat().st_mtim.tv_sec, kModifyTime);
+}
+
+// The descriptor directory, opened as CloneSource opens it:
+// /proc/thread-self/fd as a descriptor, through which the link of a descriptor
+// is read from the root the directory was opened under.
+TEST_F(BackingNewCallsTest, ReadlinkIsThePathOfTheObject) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor fds,
+                       BackingOpenat(DirFd::Cwd(), "/proc/thread-self/fd",
+                                     O_PATH | O_DIRECTORY));
+  ASSERT_OK_AND_ASSIGN(std::string dir_path, syscalls::readlink(fds, dir_));
+  ASSERT_OK_AND_ASSIGN(std::string file_path, syscalls::readlink(fds, opath_));
+  EXPECT_EQ(file_path, dir_path + "/f");
+  // Of a symbolic link opened as itself, the link's own path, not its target.
+  ASSERT_THAT(syscalls::symlinkat("f", BackingDirFd(dir_), "ln"), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      BackingFd link,
+      syscalls::openat(BackingDirFd(dir_), "ln", O_PATH | O_NOFOLLOW));
+  EXPECT_THAT(syscalls::readlink(fds, link), IsOkAndHolds(dir_path + "/ln"));
+  // The same file as the descriptor's: the path names it.
+  ASSERT_OK_AND_ASSIGN(struct stat by_path, syscalls::stat(file_path));
+  EXPECT_EQ(by_path.st_ino, FileStat().st_ino);
+  // The name is the descriptor's: another descriptor of the same directory has
+  // a link of its own to the same path, and a link that is not there fails.
+  ASSERT_OK_AND_ASSIGN(
+      BackingFd again,
+      syscalls::openat(BackingDirFd(dir_), ".", O_PATH | O_DIRECTORY));
+  EXPECT_THAT(syscalls::readlink(fds, again), IsOkAndHolds(dir_path));
+  BackingFd not_open;
+  EXPECT_EQ(StatusToErrno(syscalls::readlink(fds, not_open).status()), ENOENT);
+  // An object that was unlinked: d_path adds " (deleted)".
+  ASSERT_THAT(syscalls::unlinkat(BackingDirFd(dir_), "f", 0), IsOk());
+  EXPECT_THAT(syscalls::readlink(fds, opath_),
+              IsOkAndHolds(file_path + " (deleted)"));
+}
+
+// IN_DONT_FOLLOW would watch the magic link's own inode and never report the
+// object's events: refused, whatever else the mask holds.
+TEST_F(BackingNewCallsTest, InotifyAddWatchRefusesInDontFollow) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor inotify, syscalls::inotify_init1(0));
+  EXPECT_THAT(
+      syscalls::inotify_add_watch(inotify, dir_, IN_CREATE | IN_DONT_FOLLOW),
+      StatusIs(absl::StatusCode::kInvalidArgument));
+  EXPECT_THAT(syscalls::inotify_add_watch(inotify, dir_, IN_CREATE), IsOk());
+}
+
+// O_NOFOLLOW (fs/open.c:build_open_flags leaves out LOOKUP_FOLLOW, so the open
+// is of the magic link's own inode: with O_PATH a descriptor that is not of the
+// backing object) and O_CREAT with O_EXCL (build_open_flags adds O_NOFOLLOW,
+// and the link exists) are refused. O_CREAT alone and O_TMPFILE follow the
+// link (fs/namei.c:do_tmpfile makes an unnamed file in the directory it
+// reaches), so they open the object.
+TEST_F(BackingNewCallsTest, OpenRefusesWhatStopsAtTheLinkAndAcceptsTheRest) {
+  for (int flags : {O_PATH | O_NOFOLLOW, O_RDONLY | O_NOFOLLOW,
+                    O_RDWR | O_CREAT | O_EXCL}) {
+    EXPECT_THAT(syscalls::open(opath_, flags),
+                StatusIs(absl::StatusCode::kInvalidArgument))
+        << flags;
+  }
+  EXPECT_THAT(syscalls::open(opath_, O_PATH), IsOk());
+  EXPECT_THAT(syscalls::open(dir_, O_RDONLY | O_DIRECTORY), IsOk());
+
+  // O_CREAT alone, and O_EXCL alone, open the file that is there, and read
+  // what it holds.
+  ASSERT_THAT(syscalls::write(file_, kText.data(), kText.size()), IsOk());
+  for (int flags : {O_RDONLY | O_CREAT, O_RDONLY | O_EXCL}) {
+    ASSERT_OK_AND_ASSIGN(BackingFd existing, syscalls::open(opath_, flags));
+    std::string buf(kText.size(), '\0');
+    ASSERT_THAT(syscalls::read(existing, buf.data(), buf.size()),
+                IsOkAndHolds(kText.size()))
+        << flags;
+    EXPECT_EQ(buf, kText) << flags;
+  }
+
+  // O_TMPFILE makes an unnamed file in the directory the descriptor is of.
+  ASSERT_OK_AND_ASSIGN(BackingFd unnamed,
+                       syscalls::open(dir_, O_TMPFILE | O_RDWR, kFileMode));
+  ASSERT_OK_AND_ASSIGN(struct stat st, syscalls::fstat(unnamed));
+  EXPECT_TRUE(S_ISREG(st.st_mode));
+  EXPECT_EQ(st.st_nlink, 0u);
+  EXPECT_EQ(st.st_mode & kPermissionBits, kFileMode);
+}
+
+TEST_F(BackingNewCallsTest, OpenTreeOpensTheMountAtThePath) {
+  ASSERT_THAT(syscalls::mkdirat(BackingDirFd(dir_), "sub", kDirMode), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      BackingFd sub,
+      syscalls::openat(BackingDirFd(dir_), "sub", O_RDONLY | O_DIRECTORY));
+  ASSERT_THAT(
+      syscalls::openat(BackingDirFd(sub), "inner", O_CREAT | O_RDWR, kFileMode),
+      IsOk());
+  // A clone of "sub" relative to the directory: the path, not the descriptor,
+  // is what it copies, and it holds the file made inside.
+  ASSERT_OK_AND_ASSIGN(BackingFd clone,
+                       syscalls::open_tree(dir_, "sub", OPEN_TREE_CLONE));
+  EXPECT_THAT(syscalls::fstatat(BackingDirFd(clone), "inner"), IsOk());
+  EXPECT_EQ(StatusToErrno(syscalls::fstatat(BackingDirFd(clone), "f").status()),
+            ENOENT);
+  ASSERT_OK_AND_ASSIGN(int flags, syscalls::fcntl<F_GETFD>(clone));
+  EXPECT_NE(flags & FD_CLOEXEC, 0);
+
+  // With AT_EMPTY_PATH and no path, the descriptor's own: a clone is a mount
+  // of its own, and without OPEN_TREE_CLONE it is the descriptor's mount.
+  auto mount_id = [](const BackingFd &fd) -> uint64_t {
+    absl::StatusOr<struct statx> stx =
+        syscalls::statx(BackingDirFd(fd), "", AT_EMPTY_PATH, STATX_MNT_ID);
+    EXPECT_THAT(stx, IsOk());
+    return stx.ok() ? stx->stx_mnt_id : 0;
+  };
+  ASSERT_OK_AND_ASSIGN(
+      BackingFd copy,
+      syscalls::open_tree(dir_, "", OPEN_TREE_CLONE | AT_EMPTY_PATH));
+  ASSERT_OK_AND_ASSIGN(BackingFd same,
+                       syscalls::open_tree(dir_, "", AT_EMPTY_PATH));
+  EXPECT_NE(mount_id(copy), mount_id(dir_));
+  EXPECT_EQ(mount_id(same), mount_id(dir_));
+  EXPECT_THAT(syscalls::fstatat(BackingDirFd(copy), "f"), IsOk());
+}
+
+TEST_F(BackingNewCallsTest, InotifyAddWatchWatchesTheObjectOfTheDescriptor) {
+  ASSERT_OK_AND_ASSIGN(FileDescriptor inotify, syscalls::inotify_init1(0));
+  // IN_ONLYDIR refuses a watch of the file.
+  EXPECT_EQ(StatusToErrno(syscalls::inotify_add_watch(inotify, opath_,
+                                                      IN_CREATE | IN_ONLYDIR)
+                              .status()),
+            ENOTDIR);
+  ASSERT_OK_AND_ASSIGN(int watch, syscalls::inotify_add_watch(
+                                      inotify, dir_, IN_CREATE | IN_ONLYDIR));
+  // A creation is reported, and a deletion, which the mask leaves out, is not:
+  // one event is all the instance holds.
+  ASSERT_THAT(
+      syscalls::openat(BackingDirFd(dir_), "made", O_CREAT | O_RDWR, kFileMode),
+      IsOk());
+  ASSERT_THAT(syscalls::unlinkat(BackingDirFd(dir_), "f", 0), IsOk());
+  alignas(struct inotify_event) char buf[kDirentBufferSize];
+  ASSERT_OK_AND_ASSIGN(size_t got, BackingRead(inotify, buf, sizeof buf));
+  struct inotify_event event = {};
+  ASSERT_GE(got, sizeof event);
+  std::memcpy(&event, buf, sizeof event);
+  EXPECT_EQ(event.wd, watch);
+  EXPECT_EQ(event.mask, static_cast<uint32_t>(IN_CREATE));
+  EXPECT_EQ(got, sizeof event + event.len);
+  EXPECT_STREQ(buf + sizeof event, "made");
+}
+
+// The kernel's FUSE passthrough registration (fs/fuse/backing.c:
+// fuse_backing_open, Linux v7.3-rc7) on a connection of the test's own: the
+// INIT reply grants FUSE_PASSTHROUGH, so that the registration of a regular
+// file succeeds with a backing id, and of the directory, which has the
+// descriptor's number, fails with EISDIR (a wrong descriptor would not).
+TEST_F(BackingOverloadsTest, FuseBackingOpenRegistersTheDescriptorGiven) {
+  ASSERT_OK_AND_ASSIGN(std::string mountpoint,
+                       MakeTempDirectory(::testing::TempDir(), "fuse"));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor device,
+                       BackingOpenat(DirFd::Cwd(), "/dev/fuse", O_RDWR));
+  std::string data = FuseMountData(device);
+  ASSERT_THAT(
+      BackingMount("overloads-fuse", mountpoint, "fuse", 0, data.c_str()),
+      IsOk());
+  absl::Cleanup unmount = [&] {
+    EXPECT_THAT(BackingUmount2(mountpoint, 0), IsOk());
+  };
+
+  // The INIT request, at least the size of the largest request header.
+  std::vector<char> request(kFuseRequestBuffer);
+  ASSERT_OK_AND_ASSIGN(size_t read_size,
+                       BackingRead(device, request.data(), request.size()));
+  ASSERT_GE(read_size, sizeof(fuse_in_header) + sizeof(fuse_init_in));
+  fuse_in_header header = {};
+  fuse_init_in in = {};
+  std::memcpy(&header, request.data(), sizeof header);
+  std::memcpy(&in, request.data() + sizeof header, sizeof in);
+  ASSERT_EQ(header.opcode, static_cast<uint32_t>(FUSE_INIT));
+  ASSERT_NE(in.flags & FUSE_INIT_EXT, 0u);
+  ASSERT_NE(
+      (static_cast<uint64_t>(in.flags2) << kFlags2Shift) & FUSE_PASSTHROUGH,
+      0u);
+  struct {
+    fuse_out_header header;
+    fuse_init_out body;
+  } reply = {};
+  reply.header.len = sizeof reply;
+  reply.header.unique = header.unique;
+  reply.body.major = FUSE_KERNEL_VERSION;
+  reply.body.minor = in.minor;
+  reply.body.flags = FUSE_INIT_EXT;
+  reply.body.flags2 = static_cast<uint32_t>(FUSE_PASSTHROUGH >> kFlags2Shift);
+  reply.body.max_stack_depth = 1;
+  ASSERT_THAT(BackingWrite(device, &reply, sizeof reply),
+              IsOkAndHolds(sizeof reply));
+
+  ASSERT_OK_AND_ASSIGN(
+      int first, syscalls::ioctl<FUSE_DEV_IOC_BACKING_OPEN>(device, file_));
+  ASSERT_OK_AND_ASSIGN(
+      int second, syscalls::ioctl<FUSE_DEV_IOC_BACKING_OPEN>(device, file_));
+  EXPECT_GT(first, 0);
+  EXPECT_NE(first, second);
+  EXPECT_EQ(
+      StatusToErrno(
+          syscalls::ioctl<FUSE_DEV_IOC_BACKING_OPEN>(device, dir_).status()),
+      EISDIR);
 }
 
 // The two calls that make a descriptor return a backing one: valid, closed on

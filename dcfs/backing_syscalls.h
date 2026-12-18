@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
@@ -270,6 +271,67 @@ absl::StatusOr<size_t> write(const BackingFd &fd, const void *buf,
                              size_t count);
 absl::StatusOr<size_t> writev(const BackingFd &fd, const struct iovec *iov,
                               int iovcnt);
+
+// The calls that have no Backing* twin: each acts on the object a backing
+// descriptor refers to. The by-link ones (getxattr, listxattr, setxattr,
+// removexattr, truncate, open, fchmodat, utimensat, readlink) act through the
+// descriptor's magic link, /proc/self/fd/<n>, which the overload builds, so
+// that they work on an O_PATH descriptor, which the f* calls refuse, and the
+// path never leaves this layer. Each overload's name is the path call's.
+
+// open_tree(2) of the mount at `path` relative to `dirfd` (AT_EMPTY_PATH with
+// an empty `path`: `dirfd`'s own), or with OPEN_TREE_CLONE a detached copy of
+// it. OPEN_TREE_CLOEXEC is unconditionally added.
+absl::StatusOr<BackingFd> open_tree(const BackingFd &dirfd,
+                                    std::string_view path, unsigned int flags);
+// inotify_add_watch(2) of `mask` on the object `target` refers to, on the
+// inotify instance `inotify`: the watch descriptor. The magic link must be
+// followed to reach the object (fs/notify/inotify/inotify_user.c:
+// inotify_add_watch follows it only without IN_DONT_FOLLOW, and a watch
+// with it is on the link's own inode, which reports nothing of the object), so
+// a mask with IN_DONT_FOLLOW is InvalidArgument.
+absl::StatusOr<int> inotify_add_watch(const FileDescriptor &inotify,
+                                      const BackingFd &target, uint32_t mask);
+absl::StatusOr<size_t> getxattr(const BackingFd &fd, std::string_view name,
+                                void *value, size_t size);
+absl::StatusOr<size_t> listxattr(const BackingFd &fd, void *list, size_t size);
+absl::Status setxattr(const BackingFd &fd, std::string_view name,
+                      std::span<const uint8_t> value, int flags);
+absl::Status removexattr(const BackingFd &fd, std::string_view name);
+absl::Status truncate(const BackingFd &fd, off_t length);
+// open(2) of the object `fd` refers to, with `flags` and `mode` (O_CLOEXEC is
+// unconditionally added): a new descriptor, which may be a read-write one of
+// an O_PATH `fd`, or with O_TMPFILE an unnamed file in the directory `fd`
+// refers to. InvalidArgument for what stops at the magic link and so would
+// not open the object: O_NOFOLLOW (fs/open.c:build_open_flags leaves out
+// LOOKUP_FOLLOW; with O_PATH it would be a descriptor of the procfs link's
+// own inode, which no backing descriptor may be), and O_CREAT with O_EXCL
+// together (build_open_flags adds O_NOFOLLOW to them, and the open of the link
+// that exists is EEXIST).
+absl::StatusOr<BackingFd> open(const BackingFd &fd, int flags, mode_t mode = 0);
+absl::Status fchmodat(const BackingFd &fd, mode_t mode);
+absl::Status utimensat(const BackingFd &fd, const struct timespec times[2]);
+// readlinkat(2) of the magic link of `fd` in `fd_dir`, a descriptor of the
+// calling thread's /proc/thread-self/fd (opened before a change of root, as
+// CloneSource does: "/proc/self/fd/<n>" is resolved from the root at the call,
+// which may have no /proc): the path d_path makes of the object, as seen from
+// the reader's root (fs/d_path.c). An object that was unlinked has " (deleted)"
+// appended; on a detached open_tree clone the path is from the clone's root.
+// At most PATH_MAX - 1 bytes: a longer path is ENAMETOOLONG
+// (fs/proc/base.c:do_proc_readlink).
+absl::StatusOr<std::string> readlink(const FileDescriptor &fd_dir,
+                                     const BackingFd &fd);
+
+// ioctl(2) of the request that registers `backing` on `device`, the FUSE
+// device (FUSE_DEV_IOC_BACKING_OPEN, dcfs/ioctl_fuse_backing_open.h): its
+// backing id. The one request whose argument is a descriptor. Defined in
+// backing_syscalls.cc for that request alone, so that it has a symbol to hook.
+template <uint64_t kRequest>
+  requires(IoctlWithArgument<kRequest> &&
+           std::is_same_v<typename IoctlRequest<kRequest>::Argument,
+                          const FileDescriptor &>)
+absl::StatusOr<IoctlResult<kRequest>> ioctl(const FileDescriptor &device,
+                                            const BackingFd &backing);
 
 // ioctl(2) of a request known only when the program runs, its arguments
 // passed on as they are (syscalls::ioctl).
