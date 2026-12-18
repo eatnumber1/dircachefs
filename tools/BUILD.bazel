@@ -3548,6 +3548,16 @@ py_test(
 # or a tree-wide filegroup, named all_*_files, all_*_sources, *cxx_sources,
 # tree_*, rule_files or docs_for_totw. Data assembled any other way is not
 # found: give it one of those names. `manual` tests are in no TEST_ROOTS.
+# The second criterion reads the graph, where a name cannot hide a test: a test
+# whose srcs and data reach the source files of three or more packages, through
+# filegroups only (:tree_test_inputs, tools/tree_checks.h), is in TREE_CHECKS or
+# has a row and a reason in tools/tree_wide_tests.txt. What it protects: such a
+# test's result is changed by files all over the tree and its cache key by most
+# commits, so the suite collects them to run together before a gate; the line
+# sits where the distribution breaks (788 of 2059 tests at two packages, 7 at
+# three, 2026-12-17). Put a test in the suite when its result depends on files
+# across the tree (it walks, globs or collects them); list it when it reads
+# only the files it names.
 
 # TREE_CHECKS is that set, kept complete by :tree_checks_tree_test: a test
 # that meets the criterion and is not listed fails it, as does an entry that
@@ -3609,6 +3619,27 @@ genquery(
     scope = TEST_ROOTS,
 )
 
+# The inputs of the tests of the closure of TEST_ROOTS, for
+# :tree_checks_tree_test: every test and filegroup (the one rule that
+# test follows) with its labels, and the source files, which are the labels
+# that count. The other rules would add 5 MB and nothing it reads: 9.6 MB
+# against :test_graph's 15 MB. --noxml:line_numbers keeps the line of each rule
+# out, which every edit above it would change. `manual` tests are in no
+# TEST_ROOTS, as in :tree_check_candidates.
+genquery(
+    name = "tree_test_inputs",
+    expression = (
+        "filter('^//', kind('.*_test rule|filegroup rule|source file', " +
+        "deps(set(%s))))"
+    ) % " ".join(TEST_ROOTS),
+    opts = [
+        "--noimplicit_deps",
+        "--noxml:line_numbers",
+        "--output=xml",
+    ],
+    scope = TEST_ROOTS,
+)
+
 # The labels of TREE_CHECKS, one per line, for :tree_checks_tree_test.
 genrule(
     name = "tree_checks_list",
@@ -3634,6 +3665,7 @@ cc_test(
     srcs = ["tree_checks_test.cc"],
     deps = [
         ":tree_checks_lib",
+        "@absl//absl/strings",
         "@googletest//:gtest_main",
     ],
 )
@@ -3646,10 +3678,14 @@ cc_test(
     data = [
         ":tree_check_candidates",
         ":tree_checks_list",
+        ":tree_test_inputs",
+        "tree_wide_tests.txt",
     ],
     env = {
         "MATCHING": "$(rootpath :tree_check_candidates)",
         "SUITE": "$(rootpath :tree_checks_list)",
+        "TREE_TEST_INPUTS": "$(rootpath :tree_test_inputs)",
+        "WIDE_LIST": "$(rootpath tree_wide_tests.txt)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
     deps = [

@@ -2,9 +2,11 @@
 // The completeness check of tools/tree_checks.h over fixture lists.
 #include "tools/tree_checks.h"
 
+#include <map>
 #include <string>
 #include <vector>
 
+#include "absl/strings/str_cat.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 
@@ -14,6 +16,8 @@ namespace {
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
+using ::testing::Pair;
+using ::testing::UnorderedElementsAre;
 
 TEST(CheckTreeChecksList, ACompleteSuiteIsClean) {
   EXPECT_THAT(CheckTreeChecksList({"//tools:a_test", "//tools:b_test"},
@@ -45,6 +49,207 @@ TEST(CheckTreeChecksList, AnEntryNamedTwiceIsNamed) {
 
 TEST(CheckTreeChecksList, AnEmptyTreeAndSuiteAreClean) {
   EXPECT_THAT(CheckTreeChecksList({}, {}), IsEmpty());
+}
+
+// The XML of a rule of //tools:tree_test_inputs: `lists` is attribute name to
+// the labels it holds.
+std::string RuleXml(
+    const std::string &kind, const std::string &name,
+    const std::map<std::string, std::vector<std::string>> &lists) {
+  std::string xml = absl::StrCat(R"(<rule class=")", kind,
+                                 R"(" location="/x/BUILD" name=")", name, R"(">
+<string name="name" value="x"/>
+)");
+  for (const auto &[attribute, labels] : lists) {
+    absl::StrAppend(&xml, R"(<list name=")", attribute, "\">\n");
+    for (const std::string &label : labels) {
+      absl::StrAppend(&xml, R"(<label value=")", label, "\"/>\n");
+    }
+    absl::StrAppend(&xml, "</list>\n");
+  }
+  return absl::StrCat(xml, "</rule>\n");
+}
+
+std::string SourceXml(const std::string &name) {
+  return absl::StrCat(R"(<source-file location="/x/f" name=")", name,
+                      R"(">
+<visibility-label name="//visibility:public"/>
+</source-file>
+)");
+}
+
+// Four packages of files, two filegroups that chain them, and a test of
+// `kind` that holds `data`.
+std::string Tree(const std::string &test, const std::string &kind,
+                 const std::vector<std::string> &data,
+                 const std::string &extra = "") {
+  return absl::StrCat(
+      SourceXml("//a:f"), SourceXml("//b:f"), SourceXml("//c:f"),
+      SourceXml("//d:f"), SourceXml("//:root_file"),
+      RuleXml("filegroup", "//a:inner", {{"srcs", {"//a:f", "//b:f"}}}),
+      RuleXml("filegroup", "//a:outer",
+              {{"srcs", {"//a:inner"}}, {"data", {"//c:f"}}}),
+      extra, RuleXml(kind, test, {{"data", data}}));
+}
+
+TEST(ReachedPackages, AFilegroupChainCountsEveryFileItReaches) {
+  TreeInputs tree =
+      ReadTreeInputs(Tree("//t:chain_test", "py_test", {"//a:outer"}));
+  EXPECT_THAT(ReachedPackages(tree, "//t:chain_test"),
+              UnorderedElementsAre("//a", "//b", "//c"));
+}
+
+TEST(ReachedPackages, ASourceFileOfTheRootPackageIsPackageRoot) {
+  TreeInputs tree = ReadTreeInputs(
+      Tree("//t:root_test", "py_test", {"//:root_file", "//a:f"}));
+  EXPECT_THAT(ReachedPackages(tree, "//t:root_test"),
+              UnorderedElementsAre("//", "//a"));
+}
+
+TEST(ReachedPackages, AFileOfAnotherRepositoryIsNotCounted) {
+  TreeInputs tree =
+      ReadTreeInputs(Tree("//t:ext_test", "py_test", {"@other//x:f", "//a:f"}));
+  EXPECT_THAT(ReachedPackages(tree, "//t:ext_test"),
+              UnorderedElementsAre("//a"));
+}
+
+TEST(ReachedPackages, ADepsEntryIsCodeAndDoesNotCount) {
+  std::string library =
+      RuleXml("cc_library", "//d:lib", {{"srcs", {"//d:f", "//c:f"}}});
+  TreeInputs tree = ReadTreeInputs(absl::StrCat(
+      Tree("//t:code_test", "cc_test", {"//a:f"}, library),
+      // The test links the library and (artificially) lists a file in deps.
+      RuleXml("cc_test", "//t:linking_test",
+              {{"deps", {"//d:lib", "//b:f"}}, {"srcs", {"//a:f"}}})));
+  EXPECT_THAT(ReachedPackages(tree, "//t:linking_test"),
+              UnorderedElementsAre("//a"));
+}
+
+TEST(ReachedPackages, AChainThroughAGenruleDoesNotCount) {
+  std::string genrule = RuleXml("genrule", "//t:collected",
+                                {{"srcs", {"//a:f", "//b:f", "//c:f"}}});
+  TreeInputs tree = ReadTreeInputs(
+      Tree("//t:gen_test", "py_test", {"//t:collected", "//d:f"}, genrule));
+  EXPECT_THAT(ReachedPackages(tree, "//t:gen_test"),
+              UnorderedElementsAre("//d"));
+}
+
+TEST(ReachedPackages, ACycleOfFilegroupsEnds) {
+  TreeInputs tree = ReadTreeInputs(absl::StrCat(
+      SourceXml("//a:f"), SourceXml("//b:f"),
+      RuleXml("filegroup", "//a:one", {{"srcs", {"//a:f", "//a:two"}}}),
+      RuleXml("filegroup", "//a:two", {{"srcs", {"//b:f", "//a:one"}}}),
+      RuleXml("py_test", "//t:loop_test", {{"data", {"//a:one"}}})));
+  EXPECT_THAT(ReachedPackages(tree, "//t:loop_test"),
+              UnorderedElementsAre("//a", "//b"));
+}
+
+TEST(ReachedPackages, ASingleLabelAttributeCounts) {
+  TreeInputs tree = ReadTreeInputs(absl::StrCat(
+      SourceXml("//a:spec.tla"), SourceXml("//b:spec.cfg"),
+      "<rule class=\"_tlc_test\" name=\"//t:model_test\">\n"
+      "<label name=\"spec\" value=\"//a:spec.tla\"/>\n"
+      "<label name=\"config\" value=\"//b:spec.cfg\"/>\n</rule>\n"));
+  EXPECT_THAT(ReachedPackages(tree, "//t:model_test"),
+              UnorderedElementsAre("//a", "//b"));
+}
+
+TEST(ReadTreeInputs, ARuleLineWithNoNameIsAnUnnamedRule) {
+  TreeInputs tree = ReadTreeInputs("<rule class=\"py_test\">\n</rule>\n");
+  EXPECT_THAT(tree.rules, UnorderedElementsAre(Pair("", testing::_)));
+}
+
+TEST(ReachedPackages, ALabelThatIsNoRuleReachesNothing) {
+  EXPECT_THAT(ReachedPackages(ReadTreeInputs(""), "//t:none_test"), IsEmpty());
+}
+
+TEST(TreeWideTests, ThreePackagesAreWideTwoAreNot) {
+  TreeInputs tree = ReadTreeInputs(absl::StrCat(
+      Tree("//t:three_test", "py_test", {"//a:outer"}),
+      RuleXml("py_test", "//t:two_test", {{"data", {"//a:inner"}}}),
+      RuleXml("py_library", "//t:lib", {{"data", {"//a:outer", "//d:f"}}})));
+  EXPECT_THAT(TreeWideTests(tree), UnorderedElementsAre("//t:three_test"));
+}
+
+TEST(CheckTreeWideTests, AWideTestInNeitherPlaceIsNamed) {
+  TreeInputs tree =
+      ReadTreeInputs(Tree("//t:chain_test", "py_test", {"//a:outer"}));
+  std::vector<std::string> problems = CheckTreeWideTests(tree, {}, {});
+  ASSERT_THAT(problems, testing::SizeIs(1));
+  EXPECT_THAT(problems[0], HasSubstr("//t:chain_test"));
+  EXPECT_THAT(problems[0], HasSubstr("3 packages (//a, //b, //c)"));
+  EXPECT_THAT(problems[0], HasSubstr("not in TREE_CHECKS"));
+}
+
+TEST(CheckTreeWideTests, AWideTestInTheSuiteIsClean) {
+  TreeInputs tree =
+      ReadTreeInputs(Tree("//t:chain_test", "py_test", {"//a:outer"}));
+  EXPECT_THAT(CheckTreeWideTests(tree, {"//t:chain_test"}, {}), IsEmpty());
+}
+
+TEST(CheckTreeWideTests, AWideTestOnTheListIsClean) {
+  TreeInputs tree =
+      ReadTreeInputs(Tree("//t:chain_test", "py_test", {"//a:outer"}));
+  EXPECT_THAT(CheckTreeWideTests(tree, {}, {{"//t:chain_test", "named files"}}),
+              IsEmpty());
+}
+
+TEST(CheckTreeWideTests, ATestAtTwoPackagesNeedsNoPlace) {
+  TreeInputs tree =
+      ReadTreeInputs(Tree("//t:two_test", "py_test", {"//a:inner"}));
+  EXPECT_THAT(CheckTreeWideTests(tree, {}, {}), IsEmpty());
+}
+
+TEST(CheckTreeWideTests, ARowForATestBelowTheLineIsStale) {
+  TreeInputs tree =
+      ReadTreeInputs(Tree("//t:two_test", "py_test", {"//a:inner"}));
+  EXPECT_THAT(
+      CheckTreeWideTests(tree, {}, {{"//t:two_test", "why"}}),
+      ElementsAre(HasSubstr("//t:two_test, which reaches 2 package(s)")));
+}
+
+TEST(CheckTreeWideTests, ARowForNoTestIsStale) {
+  TreeInputs tree =
+      ReadTreeInputs(Tree("//t:chain_test", "py_test", {"//a:outer"}));
+  EXPECT_THAT(
+      CheckTreeWideTests(tree, {"//t:chain_test"}, {{"//t:gone_test", "why"}}),
+      ElementsAre(HasSubstr("//t:gone_test, which is no test")));
+}
+
+TEST(CheckTreeWideTests, ARowForATestInTheSuiteIsStale) {
+  TreeInputs tree =
+      ReadTreeInputs(Tree("//t:chain_test", "py_test", {"//a:outer"}));
+  EXPECT_THAT(
+      CheckTreeWideTests(tree, {"//t:chain_test"}, {{"//t:chain_test", "why"}}),
+      ElementsAre(HasSubstr("which is in TREE_CHECKS")));
+}
+
+TEST(CheckTreeWideTests, AFilegroupIsNotATestWhateverItReaches) {
+  TreeInputs tree =
+      ReadTreeInputs(Tree("//t:two_test", "py_test", {"//a:inner"}));
+  EXPECT_THAT(CheckTreeWideTests(tree, {}, {{"//a:outer", "why"}}),
+              ElementsAre(HasSubstr("//a:outer, which is no test")));
+}
+
+TEST(ReadTreeWideList, RowsAreLabelsWithReasonsAndCommentsAreSkipped) {
+  std::vector<std::string> problems;
+  std::map<std::string, std::string> rows = ReadTreeWideList(
+      "# header\n# shrink-only: bars:1\n   \n//a:x_test | reads two files\n"
+      "//b:y_test|no space | and a bar\n",
+      &problems);
+  EXPECT_THAT(problems, IsEmpty());
+  EXPECT_THAT(rows,
+              UnorderedElementsAre(Pair("//a:x_test", "reads two files"),
+                                   Pair("//b:y_test", "no space | and a bar")));
+}
+
+TEST(ReadTreeWideList, ARowWithoutAReasonAndARowTwiceAreProblems) {
+  std::vector<std::string> problems;
+  std::map<std::string, std::string> rows = ReadTreeWideList(
+      "//a:x_test\n//b:y_test | why\n//b:y_test | again\n", &problems);
+  EXPECT_THAT(problems, ElementsAre(HasSubstr("//a:x_test has no reason"),
+                                    HasSubstr("//b:y_test twice")));
+  EXPECT_THAT(rows, UnorderedElementsAre(Pair("//b:y_test", "why")));
 }
 
 }  // namespace

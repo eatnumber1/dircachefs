@@ -1422,7 +1422,15 @@ puts the rule's one sentence (`RULE_SUMMARY`) in every worker prompt.
     that judges the whole tree (style, format, repo shape, raw syscalls, the
     users lists, the test graph), including those a brief does not name, and a
     test of that kind that is missing from it fails
-    `//tools:tree_checks_tree_test`.
+    `//tools:tree_checks_tree_test`. The test finds them in the build graph, not
+    by name: a test whose `srcs` and `data` reach the source files of three or
+    more packages (filegroups expanded, nothing else) is in the suite or has a
+    row and a reason in `tools/tree_wide_tests.txt`, a list that only shrinks,
+    for a test that reads the files it names and not the tree. Such a test's
+    result is changed by files all over the tree and its cache key by most
+    commits, which is why the suite runs them together; the line is three
+    because the tests break there (788 span two packages, 7 span three,
+    2026-12-17).
   - Read a test log by capturing it to `.review/NAME.log` and using `grep` or
     `tail` on that copy, or search it under `bazel-testlogs` with the Grep
     tool; read a CI log with `grep` or `tail` on the failing target. Never

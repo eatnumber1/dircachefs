@@ -3,9 +3,20 @@
 // is the genquery :tree_check_candidates (the criterion beside TREE_CHECKS in
 // tools/BUILD.bazel), SUITE the labels of TREE_CHECKS, which the suite is made
 // from. A new test of that kind fails here until it is listed.
+//
+// The second criterion reads the build graph, where no name can hide:
+// TREE_TEST_INPUTS is the genquery :tree_test_inputs, and a test whose srcs and
+// data reach the source files of three or more packages (tools/tree_checks.h)
+// is in the suite or has a row, with a reason, in WIDE_LIST
+// (tools/tree_wide_tests.txt).
+#include <cstddef>
+#include <iterator>
+#include <map>
+#include <set>
 #include <string>
 #include <vector>
 
+#include "absl/algorithm/container.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
@@ -28,12 +39,43 @@ std::vector<std::string> Lines(const std::string &variable) {
   return absl::StrSplit(contents.value_or(""), '\n', absl::SkipEmpty());
 }
 
+std::string Contents(const std::string &variable) {
+  std::string path = RequiredVariable(variable);
+  absl::StatusOr<std::string> contents = ReadFileToString(path);
+  EXPECT_TRUE(contents.ok())
+      << "cannot read " << path << ": " << contents.status();
+  return contents.value_or("");
+}
+
 TEST(TreeChecks, TheSuiteIsEveryWholeTreeTest) {
   std::vector<std::string> matching = Lines("MATCHING");
-  std::vector<std::string> problems =
-      CheckTreeChecksList(matching, Lines("SUITE"));
+  std::vector<std::string> suite = Lines("SUITE");
+  // A test of the suite that reaches the line's packages is a whole-tree test
+  // whatever its inputs are named.
+  std::set<std::string> wide =
+      TreeWideTests(ReadTreeInputs(Contents("TREE_TEST_INPUTS")));
+  size_t named = matching.size();
+  for (const std::string &label : suite) {
+    if (wide.contains(label) && !absl::c_linear_search(matching, label)) {
+      matching.push_back(label);
+    }
+  }
+  std::vector<std::string> problems = CheckTreeChecksList(matching, suite);
   EXPECT_THAT(problems, IsEmpty()) << absl::StrJoin(problems, "\n");
-  EXPECT_GT(matching.size(), 10u);
+  EXPECT_GT(named, 10u);
+}
+
+TEST(TreeChecks, ATestOfThreePackagesIsInTheSuiteOrListedWithAReason) {
+  TreeInputs tree = ReadTreeInputs(Contents("TREE_TEST_INPUTS"));
+  std::vector<std::string> problems;
+  std::map<std::string, std::string> listed =
+      ReadTreeWideList(Contents("WIDE_LIST"), &problems);
+  absl::c_copy(CheckTreeWideTests(tree, Lines("SUITE"), listed),
+               std::back_inserter(problems));
+  EXPECT_THAT(problems, IsEmpty()) << absl::StrJoin(problems, "\n");
+  // The tree is read: its tests are in the graph, and so are the wide ones.
+  EXPECT_GT(TestsReaching(tree).size(), 1000u);
+  EXPECT_GT(TreeWideTests(tree).size(), 10u);
 }
 
 }  // namespace
