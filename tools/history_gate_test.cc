@@ -512,7 +512,7 @@ TEST_F(HistoryGateTest, ACleanRangeIsJudgedOnceAtTipThroughBasesBazelGate) {
   for (std::string_view target :
        {"format_test", "style_checks_test", "repo_shape_self_check_test",
         "gpl_link_test", "google_stubs_current_test", "test_scope_test",
-        "totw_citations_test", "raw_syscalls_test"}) {
+        "totw_citations_test"}) {
     absl::StrAppend(&want, " //tools:", target);
   }
   // The flags of the two parts sit between the common ones and the targets.

@@ -1575,9 +1575,9 @@ qemu_cc_test(
 
 # The check of docs/rules/style/no-raw-syscalls.md is the raw_syscall matcher
 # inside //tools:style_checks_test. This name stays, as a suite of that one
-# test, because the gate (tools/history_gate_main.cc kAfterExtra) names it and
-# a gate built at an older BASE fails on a target that does not exist; delete
-# it with that name.
+# test, for one landing more: the gate is built at BASE, and until the gate
+# on main no longer names it (tools/history_gate_main.cc kAfterExtra did), a
+# range that deleted it would be refused for a target that does not exist.
 test_suite(
     name = "raw_syscalls_test",
     tests = [":style_checks_test"],

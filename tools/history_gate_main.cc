@@ -170,8 +170,7 @@ constexpr auto kAfterExtra = std::to_array<std::string_view>(
     {"//tools:repo_shape_test", "//tools:format_test",
      "//tools:style_checks_test", "//tools:repo_shape_self_check_test",
      "//tools:gpl_link_test", "//tools:google_stubs_current_test",
-     "//tools:test_scope_test", "//tools:totw_citations_test",
-     "//tools:raw_syscalls_test"});
+     "//tools:test_scope_test", "//tools:totw_citations_test"});
 // The tools the gate builds at BASE, and the tool of the range checks that
 // refuses with exit 3 (the others refuse with 1).
 constexpr auto kBuiltTools = std::to_array<std::string_view>(
