@@ -107,7 +107,7 @@ BG_PID=""
 OPS="create mkdir unlink rename replace link xrename chmod append"
 KINDS="one pair persist split direct dsplit fixtures"
 # The mixed kinds are not in the default list: they are targets of their own.
-cmdline() { sed -n "s/.*\\b$1=\\([^ ]*\\).*/\\1/p" /proc/cmdline | tr , ' '; }
+cmdline() { tr ' ,' '\n ' </proc/cmdline | sed -n "s/^$1=//p" | tail -n 1; }
 [ -z "$(cmdline dcfs_ace_ops)" ] || OPS=$(cmdline dcfs_ace_ops)
 [ -z "$(cmdline dcfs_ace_kinds)" ] || KINDS=$(cmdline dcfs_ace_kinds)
 
@@ -725,8 +725,8 @@ kind_mixedfixtures() {
 }
 
 for kind in $KINDS; do
-	ACE_N=0
-	ACE_BAD=0
+	ACE_N=0 ACE_BAD=0
+	command -v "kind_$kind" || { fail "ace-$kind" no-such; continue; }
 	"kind_$kind"
 	if [ "$ACE_BAD" -eq 0 ]; then
 		pass "ace-$kind"

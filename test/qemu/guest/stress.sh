@@ -70,7 +70,7 @@ trap cleanup EXIT
 echo "stress.sh: kernel $(uname -r)"
 
 # cmdline NAME: the value of NAME=VALUE on the kernel command line.
-cmdline() { sed -n "s/.*\b$1=\([^ ]*\).*/\1/p" /proc/cmdline; }
+cmdline() { tr ' ' '\n' </proc/cmdline | sed -n "s/^$1=//p" | tail -n 1; }
 
 case "${STRESS_MODE:-}" in
 short | long | random) ;;
