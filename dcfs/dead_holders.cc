@@ -21,6 +21,7 @@
 #include "absl/status/status_macros.h"
 #include "absl/status/statusor.h"
 #include "absl/strings/ascii.h"
+#include "absl/strings/match.h"
 #include "absl/strings/numbers.h"
 #include "absl/strings/str_split.h"
 #include "dcfs/status.h"
@@ -115,6 +116,16 @@ namespace {
 std::optional<DeadHolder> HolderAt(const ProcReader &proc,
                                    std::span<const HeldMount> mounts, pid_t pid,
                                    int fd) {
+  // Only a file reached by a path can be on a FUSE mount, and only its
+  // fdinfo is read (dead_holders.h, F1584). ENAMETOOLONG is d_path's answer
+  // for a path of PATH_MAX bytes or more (fs/d_path.c:extract_string,
+  // Linux v7.3; an anonymous file's name is short), so that is a path too.
+  absl::StatusOr<std::string> link = proc.FdLink(pid, fd);
+  if (!link.ok() && StatusToErrno(link.status()) != ENAMETOOLONG) {
+    SkipEntry(pid, fd, "link", link.status());
+    return std::nullopt;
+  }
+  if (link.ok() && !absl::StartsWith(*link, "/")) return std::nullopt;
   absl::StatusOr<std::string> text = proc.FdInfoText(pid, fd);
   if (!text.ok()) {
     SkipEntry(pid, fd, "fdinfo", text.status());

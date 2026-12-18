@@ -5,6 +5,7 @@
 #include <fcntl.h>
 #include <linux/aio_abi.h>
 #include <linux/mman.h>
+#include <sys/epoll.h>
 #include <sys/klog.h>
 #include <sys/mman.h>
 #include <sys/reboot.h>
@@ -145,6 +146,22 @@ absl::StatusOr<int> Klogctl(int type, std::span<char> buffer) {
     return ErrnoToStatus(errno, absl::StrCat("klogctl(", type, ")"));
   }
   return result;
+}
+
+absl::StatusOr<FileDescriptor> EpollCreate1() {
+  int fd = ::epoll_create1(EPOLL_CLOEXEC);
+  if (fd == -1) return ErrnoToStatus(errno, "epoll_create1");
+  return FdAccess::Wrap(fd);
+}
+
+absl::Status EpollCtlAddForInput(const FileDescriptor &epoll,
+                                 const FileDescriptor &fd) {
+  epoll_event event = {.events = EPOLLIN, .data = {.u64 = 0}};
+  if (::epoll_ctl(FdAccess::Get(epoll), EPOLL_CTL_ADD, FdAccess::Get(fd),
+                  &event) == -1) {
+    return ErrnoToStatus(errno, "epoll_ctl(EPOLL_CTL_ADD)");
+  }
+  return absl::OkStatus();
 }
 
 absl::StatusOr<FileDescriptor> MemfdCreate(std::string_view name,

@@ -82,6 +82,10 @@ class ProcReader {
   virtual absl::StatusOr<std::vector<pid_t>> Pids() const = 0;
   // The descriptor numbers of process `pid` (/proc/PID/fd).
   virtual absl::StatusOr<std::vector<int>> Fds(pid_t pid) const = 0;
+  // The text of the link /proc/PID/fd/FD (readlinkat(2), which reads the
+  // link without following it): d_path of the open file, at most PATH_MAX - 1
+  // bytes, ENAMETOOLONG for a longer path (fs/proc/base.c:do_proc_readlink).
+  virtual absl::StatusOr<std::string> FdLink(pid_t pid, int fd) const = 0;
   // /proc/PID/fdinfo/FD's contents.
   virtual absl::StatusOr<std::string> FdInfoText(pid_t pid, int fd) const = 0;
   // The file handle of that file (name_to_handle_at with
@@ -90,17 +94,54 @@ class ProcReader {
                                                              int fd) const = 0;
 };
 
-// The scan reads each descriptor's fdinfo first, which touches no
-// filesystem but procfs (fs/proc/fd.c:seq_show reads the struct file under
-// the files lock; only anon-inode files have a show_fdinfo, Linux v6.18),
-// and goes through the /proc/PID/fd/N link only for a descriptor on a held
-// mount. A walk through that link of another filesystem's file may do I/O
-// and block: the jump makes complete_walk call d_weak_revalidate
-// (fs/namei.c:complete_walk), which 9p answers from the server when its
-// attributes are invalid (fs/9p/vfs_dentry.c:__v9fs_lookup_revalidate), and
-// NFS with ESTALE for an unlinked file, which vfs_statx retries with
-// LOOKUP_REVAL, a server round trip (fs/nfs/dir.c:nfs_lookup_verify_inode,
-// fs/stat.c:vfs_statx). A hung server would hang the start.
+// The scan reads each descriptor's link text first, then its fdinfo, and
+// goes through the /proc/PID/fd/N link only for a descriptor on a held
+// mount.
+//
+// The link text (FdLink) costs no lock of the file's: the readlink of the
+// magic link does not follow it, and d_path builds the text under the
+// rename and mount seqlocks (fs/proc/base.c:proc_pid_readlink,
+// fs/proc/fd.c:proc_fd_link, fs/d_path.c:d_path). Since Linux v7.2-rc1
+// (6255da28d4bb) it also takes the process's exec_update_lock for reading
+// (call_proc_get_link), and before v7.3-rc3 (e780259b54e6, marked for
+// stable, so a later v7.2.y may have it) fs/exec.c:begin_new_exec ran
+// do_close_on_exec while holding that lock for writing: a close-on-exec
+// dcfs file's FUSE_FLUSH then waits for this daemon. So on v7.2.0 a scan
+// that reads the link of a process in that window waits for the exec, and
+// the exec for the scan, forever (F1596 tracks it; the Handle read of a
+// held mount's descriptor had the same window). From v7.3 exec closes
+// those files before exec_mmap takes the lock. A file on a FUSE mount has
+// no d_dname, so its text is a path, starting with '/'
+// (fs/d_path.c:prepend_path), on a detached mount as on an attached one;
+// an anonymous inode's is "anon_inode:..." (fs/anon_inodes.c:
+// anon_inodefs_dname, fs/pidfs.c:pidfs_dname), a socket's "socket:[...]"
+// (net/socket.c), a pipe's "pipe:[...]" (fs/pipe.c).
+//
+// Only a descriptor whose text is a path has its fdinfo read (F1584). The
+// fdinfo of a file with a show_fdinfo may take a lock its users hold across
+// a FUSE request: an epoll's takes ep->mtx (fs/eventpoll.c:ep_show_fdinfo),
+// which epoll_ctl(EPOLL_CTL_ADD) holds while it polls the new file
+// (do_epoll_ctl, ep_insert), and the poll of a file on this daemon's mount
+// is a FUSE_POLL to this daemon (fuse_file_poll, in fs/fuse/file.c to Linux
+// v6.18 and fs/fuse/poll.c in v7.3: sent until the ENOSYS that sets
+// no_poll, so on a connection's first poll), which, single-threaded and
+// blocked in the read, would never answer it. The anonymous inodes with a
+// show_fdinfo (eventpoll, signalfd, eventfd, timerfd, inotify, fanotify,
+// userfaultfd, pidfd among them) and sockets are skipped with it. Files
+// reached by a path that still have one are device files among others:
+// their fdinfo is still read, so a holder of a lock their show_fdinfo
+// takes that waits for this daemon (tun_chr_show_fdinfo takes rtnl_lock,
+// drivers/net/tun.c; Linux v7.3) would still stop the scan (F1596).
+//
+// The fdinfo (fs/proc/fd.c:seq_show) reads the struct file under the files
+// lock and touches no filesystem but procfs. A walk through the link to
+// another filesystem's file may do I/O and block: the jump makes
+// complete_walk call d_weak_revalidate (fs/namei.c:complete_walk), which 9p
+// answers from the server when its attributes are invalid
+// (fs/9p/vfs_dentry.c:__v9fs_lookup_revalidate), and NFS with ESTALE for an
+// unlinked file, which vfs_statx retries with LOOKUP_REVAL, a server round
+// trip (fs/nfs/dir.c:nfs_lookup_verify_inode, fs/stat.c:vfs_statx). A hung
+// server would hang the start.
 
 // One writable open a dead mount holds: the process and descriptor that
 // hold it, and the node it is open on.

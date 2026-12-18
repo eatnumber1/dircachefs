@@ -95,6 +95,15 @@ absl::Status Reboot(int command);
 // (SYSLOG_ACTION_SIZE_BUFFER: the ring buffer's size).
 absl::StatusOr<int> Klogctl(int type, std::span<char> buffer);
 
+// epoll_create1(2) with EPOLL_CLOEXEC: a new epoll instance.
+absl::StatusOr<FileDescriptor> EpollCreate1();
+
+// epoll_ctl(2) of EPOLL_CTL_ADD: `epoll` watches `fd` for input (EPOLLIN).
+// The add polls `fd` once, holding the instance's mutex while it does
+// (fs/eventpoll.c:do_epoll_ctl, ep_insert; Linux v7.3).
+absl::Status EpollCtlAddForInput(const FileDescriptor &epoll,
+                                 const FileDescriptor &fd);
+
 // memfd_create(2): an anonymous file named `name` (only a label) with
 // MFD_CLOEXEC added to `flags`.
 absl::StatusOr<FileDescriptor> MemfdCreate(std::string_view name,

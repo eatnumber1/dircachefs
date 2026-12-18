@@ -13,6 +13,7 @@
 #include <linux/capability.h>
 #include <linux/fs.h>
 #include <sys/mount.h>  // IWYU pragma: keep (MNT_DETACH)
+#include <sys/stat.h>
 #include <sys/statfs.h>
 #include <sys/wait.h>
 
@@ -20,8 +21,11 @@
 #include <csignal>
 #include <cstddef>
 #include <cstdint>
+#include <cstring>
 #include <ctime>
+#include <future>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
@@ -29,6 +33,7 @@
 #include <vector>
 
 #include "absl/cleanup/cleanup.h"
+#include "absl/container/fixed_array.h"
 #include "absl/status/status.h"
 #include "absl/status/status_macros.h"
 #include "absl/status/status_matchers.h"
@@ -46,6 +51,8 @@
 #include "dcfs/testonly/assert_ok_and_assign.h"
 #include "dcfs/testonly/files.h"
 #include "dcfs/testonly/process.h"
+#include "dcfs/testonly/syscalls_extra.h"
+#include "fuse_kernel.h"
 #include "gmock/gmock.h"
 #include "gtest/gtest.h"
 #include "test/qemu/guest/daemon_costs.h"
@@ -692,6 +699,109 @@ TEST(DeadWriterTest, TwoCrashesLeaveTwoHeldMountsBothLookedAt) {
   EXPECT_THAT(first.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
   EXPECT_THAT(second.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
   EXPECT_THAT(third->Unmount(), IsOk());
+}
+
+// The daemon `pid`'s descriptor of /dev/fuse, as a descriptor of this
+// process (pidfd_getfd): the one whose link reaches the device /dev/fuse is
+// (stat follows the link; the daemon's other files are local).
+absl::StatusOr<FileDescriptor> DaemonDevice(pid_t pid) {
+  ASSIGN_OR_RETURN(struct stat device,
+                   BackingFstatat(DirFd::Cwd(), "/dev/fuse"));
+  ASSIGN_OR_RETURN(FileDescriptor pidfd, syscalls::pidfd_open(pid));
+  std::string fd_dir = absl::StrCat("/proc/", pid, "/fd");
+  ASSIGN_OR_RETURN(std::vector<std::string> fds, ListDirectory(fd_dir));
+  for (const std::string &name : fds) {
+    absl::StatusOr<struct stat> st =
+        BackingFstatat(DirFd::Cwd(), absl::StrCat(fd_dir, "/", name));
+    // Closed since the listing (the rescans' and the counters' descriptors
+    // come and go): not the device, which the daemon holds throughout.
+    if (absl::IsNotFound(st.status())) continue;
+    RETURN_IF_ERROR(st.status());
+    int fd = 0;
+    if (!S_ISCHR(st->st_mode) || st->st_rdev != device.st_rdev ||
+        !absl::SimpleAtoi(name, &fd)) {
+      continue;
+    }
+    return syscalls::pidfd_getfd(pidfd, fd);
+  }
+  return absl::NotFoundError(
+      absl::StrCat("daemon ", pid, " has no descriptor of /dev/fuse"));
+}
+
+// A read of a request from dcfs's connection needs room for a WRITE's
+// headers and max_write (fs/fuse/dev.c:fuse_dev_do_read); dcfs keeps
+// libfuse's max_write, FUSE_DEFAULT_MAX_PAGES_LIMIT (256) pages
+// (libfuse 3.18.2 lib/fuse_i.h, lib/fuse_lowlevel.c:fuse_session_new_versioned)
+// of 4096 bytes (the guest is x86_64).
+constexpr size_t kDcfsMaxWrite = size_t{256} * 4096;
+
+// F1584: the rescan (DirCacheFS::EndUnheld) must not read the fdinfo of an
+// epoll whose EPOLL_CTL_ADD of a dcfs file holds its mutex while the
+// FUSE_POLL waits for the daemon (fs/eventpoll.c:ep_show_fdinfo, ep_insert;
+// fuse_file_poll; dead_holders.h). With the daemon stopped, the test takes
+// the FUSE_POLL off the connection itself, so the add waits until the test
+// answers, and queues the adopted writer's close; the resumed daemon serves
+// the close first (SessionLoop::WaitForRequest), so the rescan runs while
+// the add waits, and the lookup after it is answered only once it is over.
+TEST(DeadWriterTest, TheRescanSkipsAnEpollWhoseAddWaitsForTheDaemon) {
+  ASSERT_THAT(MountFusectl(), IsOk());
+  MountSpec spec = AdoptSpec("epoll");
+  ASSERT_THAT(Mkdir(spec.source), IsOk());
+  ASSERT_THAT(WriteStringToFile(absl::StrCat(spec.source, "/w"), "ab"), IsOk());
+  ASSERT_THAT(WriteStringToFile(absl::StrCat(spec.source, "/p"), "p"), IsOk());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor writer,
+                       LeaveAWriter(spec, "w", O_WRONLY, Stop::kDestroy));
+  ASSERT_OK_AND_ASSIGN(std::unique_ptr<DcfsMount> again,
+                       DcfsMount::Start(spec));
+  ASSERT_OK_AND_ASSIGN(pid_t pid, again->Running());
+  ASSERT_OK_AND_ASSIGN(
+      FileDescriptor polled,
+      syscalls::open(absl::StrCat(spec.mountpoint, "/p"), O_RDONLY));
+  ASSERT_OK_AND_ASSIGN(FileDescriptor epoll, EpollCreate1());
+  ASSERT_OK_AND_ASSIGN(FileDescriptor device, DaemonDevice(pid));
+
+  ASSERT_THAT(again->Stop(), IsOk());
+  std::future<absl::Status> added = std::async(
+      std::launch::async,
+      [&epoll, &polled] { return EpollCtlAddForInput(epoll, polled); });
+  // The FUSE_POLL answered, or (on an early failure) the daemon going on to
+  // answer it: either way the add returns.
+  std::optional<fuse_in_header> taken;
+  absl::Cleanup release = [&] {
+    if (taken.has_value()) {
+      fuse_out_header reply = {.len = sizeof(fuse_out_header),
+                               .error = -ENOSYS,
+                               .unique = taken->unique};
+      EXPECT_THAT(BackingWrite(device, &reply, sizeof(reply)),
+                  IsOkAndHolds(sizeof(reply)));
+    }
+    EXPECT_THAT(again->Continue(), IsOk());
+    added.wait();
+  };
+  absl::FixedArray<char> request(sizeof(fuse_in_header) +
+                                 sizeof(fuse_write_in) + kDcfsMaxWrite);
+  ASSERT_OK_AND_ASSIGN(size_t n,
+                       BackingRead(device, request.data(), request.size()));
+  ASSERT_GE(n, sizeof(fuse_in_header));
+  taken.emplace();
+  std::memcpy(&*taken, request.data(), sizeof(fuse_in_header));
+  ASSERT_EQ(taken->opcode, FUSE_POLL);
+
+  // The adopted open's last close, queued while the daemon is stopped.
+  EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
+  ASSERT_THAT(again->Continue(), IsOk());
+  EXPECT_THAT(
+      BackingFstatat(DirFd::Cwd(), absl::StrCat(spec.mountpoint, "/absent")),
+      StatusIs(absl::StatusCode::kNotFound));
+  ASSERT_OK_AND_ASSIGN(std::string log, again->Log());
+  EXPECT_TRUE(absl::StrContains(log, "that a dead dcfs mount held is closed"))
+      << log;
+  std::move(release).Invoke();
+  EXPECT_THAT(added.get(), IsOk());
+  ASSERT_THAT(device.Close(), IsOk());
+  ASSERT_THAT(epoll.Close(), IsOk());
+  ASSERT_THAT(polled.Close(), IsOk());
+  EXPECT_THAT(again->Unmount(), IsOk());
 }
 
 }  // namespace

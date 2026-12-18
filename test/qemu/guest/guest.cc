@@ -342,6 +342,17 @@ absl::Status DcfsMount::Kill() const {
   return syscalls::kill(pid, SIGKILL);
 }
 
+absl::Status DcfsMount::Stop() const {
+  ASSIGN_OR_RETURN(pid_t pid, Running());
+  RETURN_IF_ERROR(syscalls::kill(pid, SIGSTOP));
+  return syscalls::waitid(pid, WSTOPPED).status();
+}
+
+absl::Status DcfsMount::Continue() const {
+  ASSIGN_OR_RETURN(pid_t pid, Running());
+  return syscalls::kill(pid, SIGCONT);
+}
+
 absl::StatusOr<int> DcfsMount::Reap() {
   ASSIGN_OR_RETURN(pid_t pid, Running());
   ASSIGN_OR_RETURN(int wait_status, Wait(pid));

@@ -40,13 +40,15 @@ inline std::string FuseHandleBytes(uint64_t nodeid, uint32_t generation) {
 inline constexpr int kFuseHandleType = 0x81;
 
 // One descriptor as the fake /proc shows it, or the errno each read of it
-// fails with.
+// fails with. Its link names a path unless the test says otherwise.
 struct FakeFd {
   std::string fdinfo;
   int fdinfo_errno = 0;
   int handle_type = kFuseHandleType;
   std::string handle;
   int handle_errno = 0;
+  std::string link = "/f";
+  int link_errno = 0;
 };
 
 // The fdinfo text of a descriptor opened with `flags` on mount `mnt_id`.
@@ -80,7 +82,13 @@ class FakeProc : public ProcReader {
     for (const auto &[fd, entry] : it->second) fds.push_back(fd);
     return fds;
   }
+  absl::StatusOr<std::string> FdLink(pid_t pid, int fd) const override {
+    const FakeFd &e = procs.at(pid).at(fd);
+    if (e.link_errno != 0) return ErrnoToStatus(e.link_errno, "link");
+    return e.link;
+  }
   absl::StatusOr<std::string> FdInfoText(pid_t pid, int fd) const override {
+    fdinfo_reads.emplace_back(pid, fd);
     const FakeFd &e = procs.at(pid).at(fd);
     if (e.fdinfo_errno != 0) return ErrnoToStatus(e.fdinfo_errno, "fdinfo");
     return e.fdinfo;
@@ -96,6 +104,8 @@ class FakeProc : public ProcReader {
   // Listed in /proc, but exited before their descriptors are read.
   std::vector<pid_t> gone;
   int pids_errno = 0;
+  // Each FdInfoText call's process and descriptor, in order.
+  mutable std::vector<std::pair<pid_t, int>> fdinfo_reads;
 };
 
 }  // namespace dcfs

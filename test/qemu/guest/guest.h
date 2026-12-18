@@ -118,6 +118,12 @@ class DcfsMount {
   // job.
   absl::Status Kill() const;
 
+  // SIGSTOPs the daemon and returns once it has stopped (waitid(2) with
+  // WSTOPPED): it serves nothing until Continue().
+  absl::Status Stop() const;
+  // SIGCONTs a daemon Stop() stopped.
+  absl::Status Continue() const;
+
   // Waits for the daemon to exit (after Kill()) and reaps it, leaving the mount
   // as it is: for a test that unmounts the dead mount itself. Its wait status.
   absl::StatusOr<int> Reap();

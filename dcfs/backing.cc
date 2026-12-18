@@ -3254,6 +3254,15 @@ absl::StatusOr<std::vector<int>> ProcDir::Fds(pid_t pid) const {
   return std::vector<int>(numbers.begin(), numbers.end());
 }
 
+absl::StatusOr<std::string> ProcDir::FdLink(pid_t pid, int fd) const {
+  // Procfs returns at most PATH_MAX - 1 bytes (fs/proc/base.c:
+  // do_proc_readlink, Linux v7.3), so the buffer never fills.
+  absl::FixedArray<char> buf(PATH_MAX);
+  ASSIGN_OR_RETURN(
+      size_t length,
+      BackingReadlinkat(*fd_, FdEntry(pid, "fd", fd), buf.data(), buf.size()));
+  return std::string(buf.data(), length);
+}
 absl::StatusOr<std::string> ProcDir::FdInfoText(pid_t pid, int fd) const {
   return ReadFile(FdEntry(pid, "fdinfo", fd));
 }

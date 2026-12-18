@@ -122,10 +122,37 @@ TEST(FindDeadHoldersTest, SkipsWhatVanishedOrCannotBeRead) {
   FakeFd not_fuse = Open(O_WRONLY, kDeadMountId, kNode);
   not_fuse.handle_type = 1;
   fds[fd++] = not_fuse;
+  FakeFd link_gone = Open(O_WRONLY, kDeadMountId, kNode);
+  link_gone.link_errno = ENOENT;
+  fds[fd++] = link_gone;
+  FakeFd link_refused = Open(O_WRONLY, kDeadMountId, kNode);
+  link_refused.link_errno = EIO;
+  fds[fd++] = link_refused;
   proc.procs[kLaterHolder][kFd] = Open(O_WRONLY, kDeadMountId, kOtherNode);
   HeldMount mounts[] = {kDead};
   EXPECT_THAT(FindDeadHolders(proc, mounts),
               IsOkAndHolds(ElementsAre(Field(&DeadHolder::pid, kLaterHolder))));
+}
+
+// F1584: the fdinfo of a file that no path reaches (an epoll's, whose
+// read takes the mutex an EPOLL_CTL_ADD holds while it waits for the
+// daemon's FUSE_POLL; a socket's) is never read; a path too long for its
+// link text (ENAMETOOLONG) is still a path.
+TEST(FindDeadHoldersTest, ReadsTheFdinfoOfFilesReachedByAPathOnly) {
+  FakeProc proc;
+  FakeFd epoll = Open(O_RDWR, kDeadMountId, kNode);
+  epoll.link = "anon_inode:[eventpoll]";
+  proc.procs[kOther][kFd] = epoll;
+  FakeFd socket = Open(O_RDWR, kDeadMountId, kNode);
+  socket.link = "socket:[7]";
+  proc.procs[kOther][kFd + 1] = socket;
+  FakeFd long_path = Open(O_WRONLY, kDeadMountId, kOtherNode);
+  long_path.link_errno = ENAMETOOLONG;
+  proc.procs[kHolder][kFd] = long_path;
+  HeldMount mounts[] = {kDead};
+  EXPECT_THAT(FindDeadHolders(proc, mounts),
+              IsOkAndHolds(ElementsAre(Field(&DeadHolder::pid, kHolder))));
+  EXPECT_THAT(proc.fdinfo_reads, ElementsAre(::testing::Pair(kHolder, kFd)));
 }
 
 TEST(FindDeadHoldersTest, NoMountsMeansNoScan) {

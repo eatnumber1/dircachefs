@@ -1042,12 +1042,14 @@ class ProcDir final : public ProcReader {
   absl::StatusOr<bool> MapsUidAndGid(pid_t tid, uid_t uid, gid_t gid) const;
 
   // What FindDeadHolders reads (dcfs/dead_holders.h), beneath the
-  // descriptor: the numeric entries of /proc and of <pid>/fd, the fdinfo
-  // file, and through the <pid>/fd/<fd> link the file handle
+  // descriptor: the numeric entries of /proc and of <pid>/fd, the text of
+  // the <pid>/fd/<fd> link, the fdinfo file, and through that link the
+  // file handle
   // (name_to_handle_at, AT_SYMLINK_FOLLOW: no FUSE request,
   // fs/fuse/inode.c:fuse_encode_fh) of what it reaches.
   absl::StatusOr<std::vector<pid_t>> Pids() const override;
   absl::StatusOr<std::vector<int>> Fds(pid_t pid) const override;
+  absl::StatusOr<std::string> FdLink(pid_t pid, int fd) const override;
   absl::StatusOr<std::string> FdInfoText(pid_t pid, int fd) const override;
   absl::StatusOr<std::pair<int, std::string>> Handle(pid_t pid,
                                                      int fd) const override;
