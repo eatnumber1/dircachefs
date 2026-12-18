@@ -130,11 +130,16 @@ class SpaceRefusalTest(unittest.TestCase):
         self.assertEqual(self.gate.MIN_FREE_BYTES, 14 * 2**30)
         self.assertIsNone(self.refusal(14, 30))
         self.assertIn("free space", self.refusal(13, 30))
+        # The refusal says what to do and names its rule.
+        self.assertTrue(self.refusal(13, 30).endswith(self.gate.SPACE_FIX))
+        self.assertIn("docs/rules/process/bazel-output-bases.md",
+                      self.gate.SPACE_FIX)
 
     def test_short_inodes_are_refused_and_named(self):
         message = self.refusal(40, 4)
         self.assertIn("inodes", message)
         self.assertNotIn("free space", message)
+        self.assertTrue(message.endswith(self.gate.SPACE_FIX))
         self.assertIsNone(self.refusal(40, 5))
 
     def test_backing_file_is_read_from_the_loop_device_of_the_path(self):

@@ -113,10 +113,18 @@ def _short(path, what):
     return None
 
 
+# What a refused run is told to do: the room is not its to make.
+SPACE_FIX = ("; fix: delete nothing yourself: stop, and tell Main, who may "
+             "clean the output base of a checkout that will never be used "
+             "again (a live lane's goes to russ); see "
+             "docs/rules/process/bazel-output-bases.md")
+
+
 def space_refusal(path):
-    """Why a heavy command must not start now, or None: the filesystem
-    holding `path`, or the one holding the loop image behind it (a sparse
-    file: its room is that filesystem's), is short of space or inodes."""
+    """Why a heavy command must not start now, with what to do about it, or
+    None: the filesystem holding `path`, or the one holding the loop image
+    behind it (a sparse file: its room is that filesystem's), is short of
+    space or inodes."""
     try:
         refusal = _short(path, "")
         image = backing_file(path)
@@ -125,7 +133,7 @@ def space_refusal(path):
                              " (backing the loop image %s)" % image)
     except OSError:
         return None  # no output root yet: a first run creates it
-    return refusal
+    return refusal + SPACE_FIX if refusal else None
 
 
 # formal/README.md, "Trace validation of the gate": when this names a file,
