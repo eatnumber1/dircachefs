@@ -25,16 +25,23 @@ All commands run as root (`sudo -i`).
    Expect `CONFIG_FUSE_PASSTHROUGH=y`. README "Requirements" says dcfs
    needs Linux 6.9 or later for it and for `FS_IOC_GETFSUUID`. Not tested
    on Ubuntu's 7.0 kernel; the QEMU tests run dcfs's own guest kernels.
-2. The pool is mounted `noatime` (step 3 has the fstab line):
+2. The pool is mounted `relatime` (step 3 has the fstab line): russ
+   uses access times to decide what moves to colder storage (2026-12-18).
 
    ```bash
    findmnt -no OPTIONS /mnt/btrfs
    ```
 
-   Why: a read stamps its access time, and the kernel writes the stamp
-   back later and wakes a sleeping disk (README Limitations, "Under atime
-   or relatime, a read can spin the backing disk up later"). `TEST`
-   mounts the pool with `defaults`, so `noatime` itself is not tested.
+   `TEST` mounts the pool with `defaults`, which is `relatime`. The
+   cost: a reread served from the page cache still stamps the file's
+   access time, and btrfs's next commit writes it and wakes a sleeping
+   disk, at most once per file per day (README Limitations, "Under atime
+   or relatime, a read can spin the backing disk up later"). A file's
+   access time is btrfs's own; a directory's is kept in dcfs's database
+   (README Limitations, "Access times of directories and symlinks are
+   dcfs's own"), so read directories' times through `/mnt/btrfs.cached`,
+   and expect them to fall back to btrfs's older ones if the cache is
+   wiped or poisoned.
 3. You are root. dcfs refuses to run as anyone else (README "Usage").
 4. The pool and every submount are mounted before dcfs starts: the fstab
    lines in step 3 order that.
@@ -91,7 +98,7 @@ text on `nofail`. Replace the two UUIDs with `blkid` output; the media
 line is the submount (here an ext4 filesystem at `/mnt/btrfs/media`).
 
 ```text
-UUID=<pool>   /mnt/btrfs        btrfs  noatime  0 0
+UUID=<pool>   /mnt/btrfs        btrfs  relatime 0 0
 UUID=<media> /mnt/btrfs/media  ext4   defaults 0 0
 /mnt/btrfs    /mnt/btrfs.cached dcfs   x-systemd.requires-mounts-for=/mnt/btrfs,x-systemd.requires-mounts-for=/var/lib/dcfs,dcfs.cache_db=/var/lib/dcfs/btrfs.db,dcfs.stderrthreshold=0,nofail 0 0
 /mnt/btrfs/subvol  /mnt/btrfs.cached/subvol  none  bind,x-systemd.requires-mounts-for=/mnt/btrfs,nofail 0 0
@@ -99,7 +106,7 @@ UUID=<media> /mnt/btrfs/media  ext4   defaults 0 0
 ```
 
 (Write the dcfs line and each bind line as one line each; they are long.
-The pool line says `noatime` where `TEST` says `defaults`.)
+The pool line's `relatime` is what `TEST`'s `defaults` gives.)
 
 - One `bind` line per subvolume or submount you want uncached, bound over
   its name inside dcfs's view. Snapshots (snapper, btrbk) get no line:
@@ -400,9 +407,13 @@ and submounts as used there. Record the result in `docs/plan/log.md`.
 
 1. Mount as in steps 3 and 4, cache on the OS disk. Warm the cache:
    `find /mnt/btrfs.cached -xdev > /dev/null`.
-2. Spin the pool's disks down and confirm standby:
+2. Write back the access times the warm-up stamped (under `relatime` the
+   first listing of each directory stamps it, and btrfs's next commit
+   would wake the disks), then spin the pool's disks down and confirm
+   standby:
 
    ```bash
+   sync
    hdparm -y /dev/sdX
    hdparm -C /dev/sdX      # standby
    ```
@@ -415,7 +426,9 @@ and submounts as used there. Record the result in `docs/plan/log.md`.
    is a bug: send the journal (step 7) and reproduce it in QEMU as a
    failing test before it is fixed.
 4. Read a file: the disk spins up (expected). Let it spin down again and
-   repeat step 3 briefly.
+   repeat step 3 briefly. Reading that file again from memory may wake
+   the disk once more: `relatime` stamps it at most once a day, and
+   btrfs's commit writes the stamp (expected, README Limitations).
 5. Unmount and mount again (the sequence of step 8); repeat step 3 briefly
    (a warm restart).
 6. The unclean shutdown: with the disks idle and in standby, power the
