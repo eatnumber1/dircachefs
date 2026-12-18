@@ -1,0 +1,71 @@
+// SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+// WaitForReleases (daemon_costs.h) ends with an error, with no timer, when
+// the daemon ends before it has the release of every handle: here a daemon
+// killed while a file it opened stays open, so its RELEASE never comes.
+#include "test/qemu/guest/daemon_costs.h"
+
+#include <fcntl.h>
+#include <sys/types.h>
+
+#include <memory>
+#include <string>
+#include <string_view>
+
+#include "absl/status/status.h"
+#include "absl/status/status_matchers.h"
+#include "absl/strings/str_cat.h"
+#include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/testonly/assert_ok_and_assign.h"
+#include "dcfs/testonly/process.h"
+#include "gmock/gmock.h"
+#include "gtest/gtest.h"
+#include "test/qemu/guest/guest.h"
+
+namespace dcfs {
+namespace {
+
+using ::absl_testing::IsOk;
+using ::absl_testing::StatusIs;
+using ::testing::AllOf;
+using ::testing::HasSubstr;
+
+constexpr std::string_view kTestutil = "/test/data/testutil";
+
+TEST(DaemonCostsTest, WaitForReleasesFailsWhenTheDaemonEnds) {
+  std::string src = absl::StrCat(TestTmp(), "/src");
+  std::string cached = "/mnt/cached";
+  std::string cache_dir = "/tmp/costs-cache";
+  std::string counters = "/tmp/costs-counters";
+  ASSERT_THAT(Mkdir(src), IsOk());
+  ASSERT_THAT(Mkdir(cached), IsOk());
+  ASSERT_THAT(Mkdir(cache_dir), IsOk());
+  ASSERT_THAT(WriteFile(absl::StrCat(src, "/f"), "data"), IsOk());
+  ASSERT_THAT(CountInto(counters), IsOk());
+  ASSERT_OK_AND_ASSIGN(
+      std::unique_ptr<DcfsMount> mount,
+      DcfsMount::Start({.source = src,
+                        .mountpoint = cached,
+                        .cache_db = absl::StrCat(cache_dir, "/db")}));
+  ASSERT_OK_AND_ASSIGN(pid_t pid, mount->Running());
+  // An OPEN whose RELEASE has not come: the file stays open.
+  ASSERT_OK_AND_ASSIGN(FileDescriptor held,
+                       syscalls::open(absl::StrCat(cached, "/f"), O_RDONLY));
+  // The daemon counts the OPEN after it replies: kill it only once it has.
+  ASSERT_THAT(RunCommand({std::string(kTestutil), "waitcount", counters,
+                          "ok.OPEN>=1", "--", absl::StrCat(pid)}),
+              IsOk());
+  ASSERT_THAT(mount->Kill(), IsOk());
+
+  // The daemon may still be exiting, or a zombie not yet reaped: it has
+  // ended all the same.
+  EXPECT_THAT(
+      WaitForReleases({.counters = counters, .mount = cached, .pid = pid}),
+      StatusIs(absl::StatusCode::kInternal,
+               AllOf(HasSubstr(absl::StrCat("-- ", pid)),
+                     HasSubstr("exited with status 1"))));
+  EXPECT_THAT(mount->Crash(), IsOk());
+}
+
+}  // namespace
+}  // namespace dcfs

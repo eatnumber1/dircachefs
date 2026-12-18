@@ -355,8 +355,10 @@ class SubvolumeTest : public ::testing::Test {
   }
 
   // The running daemon's counters (test/qemu/guest/daemon_costs.h).
-  DaemonCounters counters() const {
-    return {.counters = counters_file_, .mount = cached_};
+  absl::StatusOr<DaemonCounters> counters() const {
+    ASSIGN_OR_RETURN(pid_t pid, mount_->Running());
+    return DaemonCounters{
+        .counters = counters_file_, .mount = cached_, .pid = pid};
   }
 
   std::string base_;
@@ -702,7 +704,8 @@ absl::StatusOr<size_t> DaemonFds(const DcfsMount &mount,
 // whatever the start, and the release is the drop from it.
 void SubvolumeTest::ADeletedSubvolumeIsGoneAtTheNextStat() {
   ASSERT_THAT(StatOf(Cached("sv")), IsOk());
-  ASSERT_OK_AND_ASSIGN(size_t pinned, DaemonFds(*mount_, counters()));
+  ASSERT_OK_AND_ASSIGN(DaemonCounters before, counters());
+  ASSERT_OK_AND_ASSIGN(size_t pinned, DaemonFds(*mount_, before));
   ASSERT_OK_AND_ASSIGN(
       FileDescriptor src,
       BackingOpenat(DirFd::Cwd(), Src(), O_RDONLY | O_DIRECTORY));
@@ -712,7 +715,8 @@ void SubvolumeTest::ADeletedSubvolumeIsGoneAtTheNextStat() {
   ASSERT_EQ(StatErrno(Src("sv")), ENOENT);
 
   EXPECT_EQ(StatErrno(Cached("sv")), ENOENT);
-  EXPECT_THAT(DaemonFds(*mount_, counters()), IsOkAndHolds(pinned - 1))
+  ASSERT_OK_AND_ASSIGN(DaemonCounters after, counters());
+  EXPECT_THAT(DaemonFds(*mount_, after), IsOkAndHolds(pinned - 1))
       << "the pin stays";
 }
 
@@ -797,7 +801,8 @@ void SubvolumeTest::APlaceholderIsMadeAsTheBackingMakesIt() {
   ASSERT_OK_AND_ASSIGN(struct stat native, StatOf(Src("s1/n")));
   ASSERT_EQ(native.st_uid, kNobody) << "the backing kept its old placeholder";
 
-  ASSERT_OK_AND_ASSIGN(Costs costs, CostsOf(counters(), [&] {
+  ASSERT_OK_AND_ASSIGN(DaemonCounters daemon, counters());
+  ASSERT_OK_AND_ASSIGN(Costs costs, CostsOf(daemon, [&] {
                          return StatOf(Cached("s1/n")).status();
                        }));
   EXPECT_THAT(costs, Not(Contains(Key(kBackingCalls)))) << "a disk read";

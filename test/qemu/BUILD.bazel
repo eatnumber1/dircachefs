@@ -3215,6 +3215,30 @@ cc_library(
     ],
 )
 
+# WaitForReleases ends with an error when the daemon ends first
+# (guest/daemon_costs_test.cc; F1576).
+qemu_cc_test(
+    name = "daemon_costs_test",
+    size = "small",
+    srcs = ["guest/daemon_costs_test.cc"],
+    # testutil: waithandles waits on the daemon's counters file.
+    data = ["//tools:testutil"],
+    dcfs = True,
+    disks = [("vdb", "ext4", "64M")],
+    deps = [
+        ":daemon_costs",
+        ":guest",
+        "//dcfs:syscalls",
+        "//dcfs/testonly:process",
+        "//dcfs/testonly:assert_ok_and_assign",
+        "@absl//absl/status",
+        "@absl//absl/status:status_matchers",
+        "@absl//absl/strings",
+        "@googletest//:gtest",
+        "@googletest//:gtest_main",
+    ],
+)
+
 # russ's layouts under the clone of SOURCE (guest/deployment_test.cc; the
 # plan's layouts (a) and (b)): (b) dcfs over a directory of vdb, vdc mounted
 # below it, and vdc's mount bound over the same name in the dcfs mount; (a), on

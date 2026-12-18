@@ -90,6 +90,7 @@ struct Layout {
   std::string name;
   std::string sub;  // the name below SOURCE the bind is made at
   std::string counters;
+  pid_t pid = 0;       // the daemon running now
   int generation = 0;  // daemons started so far
 
   std::string Below() const { return absl::StrCat(src, "/", sub); }
@@ -159,16 +160,21 @@ absl::StatusOr<std::unique_ptr<DcfsMount>> StartDaemon(Layout &l) {
   RETURN_IF_ERROR(CountInto(l.counters));
   // stderrthreshold=0: recovery's INFO line, which the checks of a clean
   // shutdown read, reaches the log.
-  return DcfsMount::Start({.source = l.src,
-                           .mountpoint = l.cached,
-                           .cache_db = l.db,
-                           .flags = {"stderrthreshold=0"}});
+  ASSIGN_OR_RETURN(std::unique_ptr<DcfsMount> mount,
+                   DcfsMount::Start({.source = l.src,
+                                     .mountpoint = l.cached,
+                                     .cache_db = l.db,
+                                     .flags = {"stderrthreshold=0"}}));
+  ASSIGN_OR_RETURN(l.pid, mount->Running());
+  return mount;
 }
 
 // The costs of `fn` (CostsOf) to the daemon running now.
 absl::StatusOr<Costs> CostsOf(const Layout &l,
                               absl::FunctionRef<absl::Status()> fn) {
-  return CostsOf(DaemonCounters{.counters = l.counters, .mount = l.cached}, fn);
+  return CostsOf(
+      DaemonCounters{.counters = l.counters, .mount = l.cached, .pid = l.pid},
+      fn);
 }
 
 absl::Status ExpectContents(std::string_view path, std::string_view want) {

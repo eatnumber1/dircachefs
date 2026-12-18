@@ -5,6 +5,8 @@
 #ifndef TEST_QEMU_GUEST_DAEMON_COSTS_H_
 #define TEST_QEMU_GUEST_DAEMON_COSTS_H_
 
+#include <sys/types.h>
+
 #include <cstdint>
 #include <functional>
 #include <map>
@@ -21,10 +23,14 @@ namespace dcfs {
 // environment the daemon inherits (DCFS_COUNTERS_FILE).
 absl::Status CountInto(const std::string &counters);
 
-// A running daemon's counters file and its dcfs mount.
+// A running daemon's counters file, its dcfs mount and its pid: a wait on
+// the counters ends with an error when the daemon ends first (testutil
+// waitcount FILE PRED -- PID), instead of waiting for counts it will never
+// write.
 struct DaemonCounters {
   std::string counters;
   std::string mount;
+  pid_t pid = 0;
 };
 
 // Waits until the daemon has ended a RELEASE for every OPEN and CREATE and
@@ -34,7 +40,7 @@ struct DaemonCounters {
 // background request may wait in the kernel's background queue while a
 // later synchronous one overtakes it (fs/fuse/dev.c: flush_bg_queue), so
 // only the daemon's own count says it is done. The caller holds nothing
-// open on the mount.
+// open on the mount. An error, at once, if the daemon ends before then.
 absl::Status WaitForReleases(const DaemonCounters &daemon);
 
 // What the daemon did, by counter: "request.<OP>" (but the barrier's

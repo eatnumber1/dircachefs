@@ -57,7 +57,8 @@ absl::Status Barrier(const DaemonCounters &daemon) {
       BackingOpenat(DirFd::Cwd(), daemon.mount, O_PATH | O_DIRECTORY));
   RETURN_IF_ERROR(BackingFstatfs(root).status());
   return RunCommand({std::string(kTestutil), "waitcount", daemon.counters,
-                     absl::StrCat("ended.STATFS>=", done + 1)});
+                     absl::StrCat("ended.STATFS>=", done + 1), "--",
+                     absl::StrCat(daemon.pid)});
 }
 
 // The daemon's costs so far, after a barrier.
@@ -96,8 +97,8 @@ absl::Status WaitForReleases(const DaemonCounters &daemon) {
   // An empty "before": every handle since the daemon started.
   std::string none = absl::StrCat(daemon.counters, ".none");
   RETURN_IF_ERROR(WriteStringToFile(none, ""));
-  return RunCommand(
-      {std::string(kTestutil), "waithandles", daemon.counters, none});
+  return RunCommand({std::string(kTestutil), "waithandles", daemon.counters,
+                     none, "--", absl::StrCat(daemon.pid)});
 }
 
 absl::Status CountInto(const std::string &counters) {

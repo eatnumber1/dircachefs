@@ -215,15 +215,17 @@ class UnboundSubvolumeIdleTest : public ::testing::Test {
         return absl::OkStatus();
       }) const {
     RETURN_IF_ERROR(DropCachesQuiesced(Src()));
-    RETURN_IF_ERROR(
-        RunCommand({std::string(kTestutil), "waitcount", counters_file_,
-                    "lookup_nodes-0==root_lookups-0"}));
+    ASSIGN_OR_RETURN(pid_t pid, mount_->Running());
+    RETURN_IF_ERROR(RunCommand(
+        {std::string(kTestutil), "waitcount", counters_file_,
+         "lookup_nodes-0==root_lookups-0", "--", absl::StrCat(pid)}));
     RETURN_IF_ERROR(warmup());
     Measured measured;
     ASSIGN_OR_RETURN(uint64_t before, CostCgroupReadRequests("vdb"));
     ASSIGN_OR_RETURN(
         measured.daemon,
-        CostsOf({.counters = counters_file_, .mount = cached_}, fn));
+        CostsOf({.counters = counters_file_, .mount = cached_, .pid = pid},
+                fn));
     ASSIGN_OR_RETURN(uint64_t after, CostCgroupReadRequests("vdb"));
     measured.reads = after - before;
     return measured;

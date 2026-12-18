@@ -93,10 +93,13 @@ absl::StatusOr<Scenario> NewScenario(std::string_view name) {
   return s;
 }
 
-// Waits, with no timer, until the daemon's counters file says `predicate`.
-absl::Status WaitForCounters(const Scenario &s, std::string_view predicate) {
+// Waits, with no timer, until the daemon's counters file says `predicate`; an
+// error at once if `daemon` ends first.
+absl::Status WaitForCounters(const Scenario &s, const DcfsMount &daemon,
+                             std::string_view predicate) {
+  ASSIGN_OR_RETURN(pid_t pid, daemon.Running());
   return RunCommand({std::string(kTestutil), "waitcount", s.counters,
-                     std::string(predicate)});
+                     std::string(predicate), "--", absl::StrCat(pid)});
 }
 
 // A mount of `s`, d's handle taken, the daemon killed and a new one started
@@ -160,7 +163,8 @@ TEST(KernelFactsFuseRootTest,
     // which the file has every LOOKUP the open made, and no wait depends on
     // how many that was.
     ASSERT_THAT(BackingFstatfs(by_handle), IsOk());
-    ASSERT_THAT(WaitForCounters(s, "ended.STATFS>=1"), IsOk());
+    ASSERT_THAT(WaitForCounters(s, *restarted->mount, "ended.STATFS>=1"),
+                IsOk());
     ASSERT_OK_AND_ASSIGN(lookups_after_open, CounterOf(s, "request.LOOKUP"));
     ASSERT_OK_AND_ASSIGN(nodes_with_fd_open, CounterOf(s, "lookup_nodes"));
     ASSERT_OK_AND_ASSIGN(root_with_fd_open, CounterOf(s, "root_lookups"));
@@ -181,7 +185,9 @@ TEST(KernelFactsFuseRootTest,
   // the FORGETs one by one, d's first: forgets are not read in order with
   // requests (fs/fuse/dev.c, fuse_dev_do_read), so a root FORGET after d's
   // can arrive after this read.
-  ASSERT_THAT(WaitForCounters(s, "lookup_nodes-0==root_lookups-0"), IsOk());
+  ASSERT_THAT(
+      WaitForCounters(s, *restarted->mount, "lookup_nodes-0==root_lookups-0"),
+      IsOk());
   // Fact 2: every descriptor is closed and the caches are dropped, and the
   // daemon still holds the root's lookup (root_lookups, its nodeid 1's count
   // in the daemon): a FORGET of nodeid 1 never came.
@@ -214,13 +220,15 @@ TEST(KernelFactsFuseRootTest, WithNoHandleTheSameDropLeavesNoLookup) {
         BackingOpenat(DirFd::Cwd(), s.spec.mountpoint, O_RDONLY | O_DIRECTORY));
     ASSERT_THAT(BackingFstatfs(root_fd), IsOk());
   }
-  ASSERT_THAT(WaitForCounters(s, "ended.STATFS>=1"), IsOk());
+  ASSERT_THAT(WaitForCounters(s, *restarted->mount, "ended.STATFS>=1"), IsOk());
   ASSERT_OK_AND_ASSIGN(uint64_t lookups, CounterOf(s, "request.LOOKUP"));
   EXPECT_EQ(lookups, 1u);
   ASSERT_OK_AND_ASSIGN(uint64_t nodes, CounterOf(s, "lookup_nodes"));
   EXPECT_EQ(nodes, 1u);
   ASSERT_THAT(WriteStringToFile(kDropCaches, kDropDentriesAndInodes), IsOk());
-  ASSERT_THAT(WaitForCounters(s, "lookup_nodes-0==root_lookups-0"), IsOk());
+  ASSERT_THAT(
+      WaitForCounters(s, *restarted->mount, "lookup_nodes-0==root_lookups-0"),
+      IsOk());
   ASSERT_OK_AND_ASSIGN(uint64_t root, CounterOf(s, "root_lookups"));
   EXPECT_EQ(root, 0u);
   ASSERT_THAT(restarted->mount->Unmount(), IsOk());
@@ -230,13 +238,13 @@ TEST(KernelFactsFuseRootTest, WithNoHandleTheSameDropLeavesNoLookup) {
 // the kernel never caches, queued after the RELEASEs of the closes) is waited
 // for: the counters file then has every RELEASE and RELEASEDIR of them, while
 // fewer than max_background (12, dcfs sets none) RELEASEs are in flight.
-absl::Status WaitForTheReleases(const Scenario &s) {
+absl::Status WaitForTheReleases(const Scenario &s, const DcfsMount &daemon) {
   // O_PATH: no OPENDIR, whose RELEASEDIR would come after the barrier.
   ASSIGN_OR_RETURN(
       FileDescriptor root,
       BackingOpenat(DirFd::Cwd(), s.spec.mountpoint, O_PATH | O_DIRECTORY));
   RETURN_IF_ERROR(BackingFstatfs(root).status());
-  return WaitForCounters(s, "ended.STATFS>=1");
+  return WaitForCounters(s, daemon, "ended.STATFS>=1");
 }
 
 absl::Status Open(std::string_view path, int flags) {
@@ -276,7 +284,7 @@ TEST(KernelFactsFuseReleaseTest, OneReleaseForEachOkOpenAndNoneForARefusedOne) {
               IsOk());
   ASSERT_THAT(Open(absl::StrCat(mnt, "/d"), O_RDONLY | O_DIRECTORY), IsOk());
   EXPECT_THAT(Open(absl::StrCat(mnt, "/gone"), O_RDONLY), Not(IsOk()));
-  ASSERT_THAT(WaitForTheReleases(s), IsOk());
+  ASSERT_THAT(WaitForTheReleases(s, *mount), IsOk());
   auto counter = [&s](std::string_view key) {
     absl::StatusOr<uint64_t> value = CounterOf(s, key);
     EXPECT_THAT(value, IsOk()) << key;

@@ -458,11 +458,14 @@ absl::StatusOr<uint64_t> ReleasesEnded(const std::string &counters) {
 // background (fs/fuse/file.c:fuse_file_put, sync false; Linux v6.18): a
 // later synchronous request could overtake it.
 absl::Status CloseAndWaitForRelease(FileDescriptor &fd,
-                                    const std::string &counters) {
+                                    const std::string &counters,
+                                    const DcfsMount &daemon) {
+  ASSIGN_OR_RETURN(pid_t pid, daemon.Running());
   ASSIGN_OR_RETURN(uint64_t before, ReleasesEnded(counters));
   RETURN_IF_ERROR(fd.Close());
   return RunCommand({std::string(kTestutil), "waitcount", counters,
-                     absl::StrCat("ended.RELEASE>=", before + 1)});
+                     absl::StrCat("ended.RELEASE>=", before + 1), "--",
+                     absl::StrCat(pid)});
 }
 
 // The descriptors the daemon `mount` has open on the backing file `path`:
@@ -558,7 +561,7 @@ TEST(DeadWriterTest, AnOwnReleaseKeepsTheAdoptedWritesGoing) {
                        DcfsMount::Start(spec));
   std::string served = absl::StrCat(spec.mountpoint, "/w");
   ASSERT_OK_AND_ASSIGN(FileDescriptor own, syscalls::open(served, O_WRONLY));
-  ASSERT_THAT(CloseAndWaitForRelease(own, counters), IsOk());
+  ASSERT_THAT(CloseAndWaitForRelease(own, counters, *again), IsOk());
   ASSERT_THAT(BackingPwrite(writer, "cdef", 4, 2), IsOkAndHolds(4));
   ASSERT_OK_AND_ASSIGN(struct stat st, BackingFstatat(DirFd::Cwd(), served));
   EXPECT_EQ(st.st_size, 6);
@@ -605,9 +608,9 @@ TEST(DeadWriterTest, AnOwnReleaseClosesItsWriteDescriptor) {
                        syscalls::open(served, O_WRONLY | O_APPEND));
   // The shared descriptor (read-only) and this run's write descriptor.
   ASSERT_THAT(DaemonFdsOn(*again, w), IsOkAndHolds(2));
-  ASSERT_THAT(CloseAndWaitForRelease(own, counters), IsOk());
+  ASSERT_THAT(CloseAndWaitForRelease(own, counters, *again), IsOk());
   EXPECT_THAT(DaemonFdsOn(*again, w), IsOkAndHolds(1));
-  ASSERT_THAT(CloseAndWaitForRelease(reader, counters), IsOk());
+  ASSERT_THAT(CloseAndWaitForRelease(reader, counters, *again), IsOk());
   EXPECT_THAT(writer.Close(), StatusIs(absl::StatusCode::kFailedPrecondition));
   EXPECT_THAT(again->Unmount(), IsOk());
 }
@@ -635,7 +638,7 @@ TEST(DeadWriterTest, TheStopKeepsAnAdoptedFilesAttributesUnknown) {
     ASSERT_THAT(BackingPwrite(own, "c", 1, 2), IsOkAndHolds(1));
     // Its RELEASE ended before the unmount: without a DESTROY (a fuse, not
     // fuseblk, mount) a background one may never be sent.
-    ASSERT_THAT(CloseAndWaitForRelease(own, counters), IsOk());
+    ASSERT_THAT(CloseAndWaitForRelease(own, counters, *again), IsOk());
     ASSERT_THAT(again->Unmount(), IsOk());
   }
   ASSERT_THAT(BackingPwrite(writer, "def", 3, 3), IsOkAndHolds(3));
