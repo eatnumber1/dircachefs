@@ -504,6 +504,18 @@ TEST(JudgeCommit, AGrowsLineOutsideTheLastParagraphIsNamedAsNotRead) {
   EXPECT_THAT(mixed.waived, ElementsAre("a.txt: a new site"));
   ASSERT_THAT(mixed.findings, SizeIs(1));
   EXPECT_TRUE(mixed.misplaced_waiver);
+  // A commit with nothing refused gets no note: its growth is waived and the
+  // stray line above cost it nothing.
+  lists.erase("b.txt");
+  GrowsCommit clean = JudgeCommit(
+      "c1", lists, "subject\n\nGrows: a.txt early\n\nGrows: a.txt a new site");
+  EXPECT_THAT(clean.findings, IsEmpty());
+  EXPECT_TRUE(clean.misplaced_waiver);
+  GrowsReport accepted;
+  accepted.first = "c0";
+  accepted.last = "c1";
+  accepted.commits.push_back(clean);
+  EXPECT_THAT(FormatGrowsReport(accepted), Not(HasSubstr("not read")));
 }
 
 TEST(JudgeCommit, ATrailerNamesEachGrownList) {
