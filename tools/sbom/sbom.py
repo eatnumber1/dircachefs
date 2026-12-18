@@ -136,7 +136,7 @@ def parse_debs(debs_lock, sources_tsv):
             raise SbomError(
                 f"{filename}: no row in debian_sources.tsv (binary package,"
                 " source package, versions); fix: add a row for it to "
-                " tools/sbom/debian_sources.tsv; see tools/sbom/README.md")
+                "tools/sbom/debian_sources.tsv; see tools/sbom/README.md")
         source, full, source_version, distro = table[(binary, version)]
         out.append((binary, source, full, source_version, distro))
     return out

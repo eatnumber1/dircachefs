@@ -178,6 +178,15 @@ def uncovered(objdump, allows, origin, path, symbol, used):
     return left
 
 
+# The fix clause of a banned symbol's refusal: what a third-party use takes,
+# and which crash symbols russ must approve (the header of banned_symbols.txt).
+FIX = ("fix: remove the use from our code; a third-party use takes an "
+       "allow line in tools/banned_symbols.txt saying why it does not break "
+       "the rule, with a `Grows:` trailer on the commit "
+       "(docs/rules/process/test-weakening.md); a crash symbol (abort, exit, "
+       "__assert_fail, a fatal log) needs russ's approval")
+
+
 def check(nm, objdump, objects, binary, deny_text, used=None):
     """Returns a list of violation messages (empty: the binary is clean).
 
@@ -197,11 +206,8 @@ def check(nm, objdump, objects, binary, deny_text, used=None):
             for where in uncovered(objdump, allows, origin, path, symbol,
                                    used):
                 problems.append(
-                    "banned symbol %s referenced by %s%s: %s; fix: remove "
-                    "the use of %s from that code; an allow line in "
-                    "tools/banned_symbols.txt needs russ's approval, so it "
-                    "is not the way out unless he approves"
-                    % (symbol, origin, where, rule, symbol))
+                    "banned symbol %s referenced by %s%s: %s; %s"
+                    % (symbol, origin, where, rule, FIX))
     for symbol in sorted(nm_symbols(nm, binary, "--defined-only")):
         rule = rule_of(bans, symbol)
         if rule is None or symbol in referenced:
@@ -215,10 +221,7 @@ def check(nm, objdump, objects, binary, deny_text, used=None):
             problems.append(
                 "banned symbol %s is in the linked binary but no "
                 "scanned object references it (pulled in by the "
-                "C or C++ runtime): %s; fix: remove our use of the library "
-                "feature that pulls it in; an allow line for <runtime> needs "
-                "russ's approval, so it is not the way out unless he "
-                "approves" % (symbol, rule))
+                "C or C++ runtime): %s; %s" % (symbol, rule, FIX))
     return problems
 
 

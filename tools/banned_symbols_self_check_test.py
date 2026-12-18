@@ -40,6 +40,11 @@ class BannedSymbolsSelfCheckTest(unittest.TestCase):
             any("realpath" in p and "no paths after startup" in p
                 for p in problems), problems)
 
+    def test_a_banned_symbol_refusal_says_the_whole_fix(self):
+        problems = run_check(deny_text())
+        self.assertTrue(
+            any(banned_symbols.FIX in p for p in problems), problems)
+
     def test_program_that_sleeps_fails_naming_the_no_timers_rule(self):
         problems = run_check(deny_text())
         self.assertTrue(

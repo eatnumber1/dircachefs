@@ -63,27 +63,34 @@ class SelfCheck(unittest.TestCase):
     def test_flag_missing_from_readme_is_rejected(self):
         result = run_gate(['source', 'cache_db'], ['source'])
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("'cache_db' : in main.cc, not in README",
+        self.assertIn("'cache_db' : in main.cc, not in README; fix: add a "
+                      "`dcfs.NAME` row to the Flags table in README.md",
                       result.stderr)
 
     def test_flag_missing_from_main_cc_is_rejected(self):
         result = run_gate(['source'], ['source', 'stale'])
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("'stale' : in README, not in main.cc",
+        self.assertIn("'stale' : in README, not in main.cc; fix: delete its "
+                      "row from the Flags table in README.md, or define the "
+                      "flag in dcfs/main.cc",
                       result.stderr)
 
     def test_flag_the_wrapper_cannot_set_is_rejected(self):
         result = run_gate(['source', 'extra'], ['source', 'extra'],
                           settable=('source',))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("'extra' : ABSL_FLAG in main.cc, not settable",
+        self.assertIn("'extra' : ABSL_FLAG in main.cc, not settable in "
+                      "mount_dcfs.cc; fix: add the name to kSettableFlags[] "
+                      "in dcfs/mount_dcfs.cc",
                       result.stderr)
 
     def test_wrapper_option_missing_from_readme_is_rejected(self):
         result = run_gate(['source'], ['source'],
                           wrapper_options=('fstype', 'newopt'))
         self.assertNotEqual(result.returncode, 0)
-        self.assertIn("'newopt' : in mount_dcfs.cc, not in README",
+        self.assertIn("'newopt' : in mount_dcfs.cc, not in README; fix: add a "
+                      "`dcfs.NAME` row to the Options or Flags table in "
+                      "README.md",
                       result.stderr)
 
 

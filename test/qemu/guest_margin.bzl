@@ -115,7 +115,8 @@ def guest_margin_test(name, floor_mb, pins):
                 rule["kind"],
             ) + "does not know how to read the archives and memory of; " +
                 "fix: give it a kind it reads (_host_sh_test or " +
-                "_tla_trace_test)")
+                "_tla_trace_test), or teach guest_margin_test to read the " +
+                "new kind")
         rows.append(row)
         for field in row.split("\t")[3:]:
             if field != "-":

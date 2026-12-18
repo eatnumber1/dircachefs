@@ -381,8 +381,7 @@ TEST(HostShStructure, EveryShTestIsAHostShTestOrKnownUnconverted) {
       Lines(ReadFile(RequiredVariable("UNTAGGED_SH_TESTS")));
   EXPECT_THAT(Converted(untagged, KnownUnconverted()), IsEmpty())
       << "an sh_test that is not a host_sh_test (test/qemu/host_sh.bzl); "
-         "fix: convert it to host_sh_test, or add its prefix to "
-         "KnownUnconverted() in tools/host_sh_structure_test.cc";
+         "fix: make it a host_sh_test (test/qemu/host_sh.bzl)";
   EXPECT_THAT(StalePrefixes(untagged, KnownUnconverted()), IsEmpty())
       << "no sh_test is left of it: remove it from KnownUnconverted()";
 }
