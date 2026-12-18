@@ -335,7 +335,8 @@ def parse_ledger(text):
         elif fields[3] == "outside" and fields[1] not in OUTSIDE_LIBRARIES:
             problems.append(
                 "%s: %r is outside the label walk and no check keeps it "
-                "current (only %s)"
+                "current (only %s); fix: set its walk to label; see "
+                "docs/rules/licenses/gpl-no-linking.md"
                 % (where, fields[1], ", ".join(sorted(OUTSIDE_LIBRARIES))))
         elif fields[3] == "label" and fields[1] in OUTSIDE_LIBRARIES:
             problems.append(
@@ -343,7 +344,9 @@ def parse_ledger(text):
                 "outside, not label" % (where, fields[1]))
         elif _ledger_key(fields) in seen:
             problems.append(
-                "%s: (binary, library, licence) %s is listed twice"
+                "%s: (binary, library, licence) %s is listed twice; fix: "
+                "delete "
+                "one of the two rows in tools/licenses_violations.txt"
                 % (where, " | ".join(fields[:3])))
         else:
             seen.add(_ledger_key(fields))

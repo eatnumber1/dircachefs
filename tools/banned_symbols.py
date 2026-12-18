@@ -196,8 +196,12 @@ def check(nm, objdump, objects, binary, deny_text, used=None):
             referenced.add(symbol)
             for where in uncovered(objdump, allows, origin, path, symbol,
                                    used):
-                problems.append("banned symbol %s referenced by %s%s: %s"
-                                % (symbol, origin, where, rule))
+                problems.append(
+                    "banned symbol %s referenced by %s%s: %s; fix: remove "
+                    "the use of %s from that code; an allow line in "
+                    "tools/banned_symbols.txt needs russ's approval, so it "
+                    "is not the way out unless he approves"
+                    % (symbol, origin, where, rule, symbol))
     for symbol in sorted(nm_symbols(nm, binary, "--defined-only")):
         rule = rule_of(bans, symbol)
         if rule is None or symbol in referenced:
@@ -208,9 +212,13 @@ def check(nm, objdump, objects, binary, deny_text, used=None):
                  if entry[2] is None]
         record(used, whole)
         if not whole:
-            problems.append("banned symbol %s is in the linked binary but no "
-                            "scanned object references it (pulled in by the "
-                            "C or C++ runtime): %s" % (symbol, rule))
+            problems.append(
+                "banned symbol %s is in the linked binary but no "
+                "scanned object references it (pulled in by the "
+                "C or C++ runtime): %s; fix: remove our use of the library "
+                "feature that pulls it in; an allow line for <runtime> needs "
+                "russ's approval, so it is not the way out unless he "
+                "approves" % (symbol, rule))
     return problems
 
 

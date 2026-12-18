@@ -21,7 +21,9 @@ class StubsCurrentTest(unittest.TestCase):
         pinned = os.path.dirname(os.path.abspath(PATHS["pinned"]))
         problems = google_stubs.generate(PATHS["root"], pinned)[1]
         self.assertEqual([], problems)
-        self.assertEqual([], google_stubs.stale(PATHS["root"], pinned))
+        self.assertEqual(
+            [], google_stubs.stale(PATHS["root"], pinned),
+            "a stub is stale; fix: bazel run //tools:google_stubs -- --write")
 
 
 def main():

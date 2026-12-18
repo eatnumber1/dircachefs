@@ -135,7 +135,8 @@ def parse_debs(debs_lock, sources_tsv):
         if (binary, version) not in table:
             raise SbomError(
                 f"{filename}: no row in debian_sources.tsv (binary package,"
-                " source package, versions); see tools/sbom/README.md")
+                " source package, versions); fix: add a row for it to "
+                " tools/sbom/debian_sources.tsv; see tools/sbom/README.md")
         source, full, source_version, distro = table[(binary, version)]
         out.append((binary, source, full, source_version, distro))
     return out
@@ -188,12 +189,15 @@ def check_graph(graph_text, pins):
         if r not in shipped and r not in build_only:
             raise SbomError(
                 f"{r} is linked into the dcfs binaries but has no entry under"
-                " 'shipped' (or 'build_only') in tools/sbom/pins.json")
+                " 'shipped' (or 'build_only') in tools/sbom/pins.json; "
+                "fix: add it under 'shipped' or 'build_only' there; see "
+                "tools/sbom/README.md")
     for r in sorted(set(shipped) | build_only):
         if r not in repos:
             raise SbomError(
                 f"{r.rstrip('+')} is listed in tools/sbom/pins.json but"
-                " //dcfs:linked_deps does not link it: remove the entry")
+                " //dcfs:linked_deps does not link it; fix: remove its entry "
+                "from tools/sbom/pins.json; see tools/sbom/README.md")
     return sorted(shipped[r] for r in repos if r in shipped)
 
 
@@ -324,7 +328,9 @@ def build(module_text, lock_text, graph_text, debs_lock, sources_tsv,
     for module in linked:
         if module in pins["bazel_dep"]:
             raise SbomError(
-                f"{module} is shipped: remove it from 'bazel_dep' in tools/sbom/pins.json")
+                f"{module} is shipped: remove it from 'bazel_dep' in "
+                "tools/sbom/pins.json; fix: delete that bazel_dep entry; "
+                "see tools/sbom/README.md")
         if module not in versions:
             raise SbomError(f"{module}: not selected in MODULE.bazel.lock")
         shipped.append(shipped_component(module, pins["shipped"][module],
@@ -359,19 +365,28 @@ def build(module_text, lock_text, graph_text, debs_lock, sources_tsv,
             continue
         pin = pins["bazel_dep"].get(name)
         if pin is None:
-            raise SbomError(f"bazel_dep {name}: no entry in tools/sbom/pins.json")
+            raise SbomError(
+                f"bazel_dep {name}: no entry in tools/sbom/pins.json; fix: add "
+                "one under \"bazel_dep\" (purl, kind); see "
+                "tools/sbom/README.md")
         add(name, version, pin["purl"], f"bazel_dep:{name}", pin["kind"], False)
 
     for name, kwargs in sorted(repos.items()):
         pin = pins["repository"].get(name)
         if pin is None:
-            raise SbomError(f"repository {name}: no entry in tools/sbom/pins.json")
+            raise SbomError(
+                f"repository {name}: no entry in tools/sbom/pins.json; "
+                "fix: add "
+                "one under \"repository\" (purl, kind, version); see "
+                "tools/sbom/README.md")
         version = repo_version(name, kwargs, pin["version"])
         add(pin["purl"].split("/")[-1], version, pin["purl"], f"repository:{name}",
             pin["kind"], False)
 
     if "bazelisk" not in pins["script"]:
-        raise SbomError("bazelisk: no entry in tools/sbom/pins.json")
+        raise SbomError(
+            "bazelisk: no entry in tools/sbom/pins.json; fix: add one under "
+            "\"script\" (purl); see tools/sbom/README.md")
     add("bazelisk", parse_bazelisk(prepare_sh), pins["script"]["bazelisk"]["purl"],
         "script:bazelisk", "tool", False)
 
@@ -384,7 +399,10 @@ def build(module_text, lock_text, graph_text, debs_lock, sources_tsv,
         if not any(d[0] == binary for d in toolchain_debs):
             raise SbomError(
                 f"pins.json lists {binary} as a shipped Debian package but"
-                " the llvm_distribution call in MODULE.bazel has none")
+                " the llvm_distribution call in MODULE.bazel has none; "
+                "fix: delete "
+                "it from shipped_debs in tools/sbom/pins.json; see "
+                "tools/sbom/README.md")
     shipped_list = [d for d in toolchain_debs if d[0] in shipped_debs]
     for deb in shipped_list:
         shipped.append(deb_component(*deb, scope="shipped"))

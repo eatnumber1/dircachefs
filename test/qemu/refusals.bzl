@@ -646,8 +646,10 @@ def device_refusal(label, devices, known):
     if count > allowed:
         return (
             "%s needs %d virtio-mmio devices, more than the %d the known " +
-            "list (test/qemu/device_limit.bzl) allows it: the list only shrinks"
-        ) % (label, count, allowed)
+            "list (test/qemu/device_limit.bzl) allows it: the list only " +
+            "shrinks; fix: move disks behind the virtio-scsi controller " +
+            "until it needs %d or fewer"
+        ) % (label, count, allowed, allowed)
     return None
 
 def scripts_cpio_name(script, ram_disks, systemd):
@@ -688,7 +690,9 @@ def scripts_cpio_refusal(script, existing_cmd, cmd):
                 "holds no __") % script
     if existing_cmd != None and existing_cmd != cmd:
         return ("the archive of %s is declared with another command: " +
-                "%s != %s") % (
+                "%s != %s; fix: give this test the declared command: its " +
+                "archive name is set by script, ram_disks and systemd " +
+                "(scripts_cpio_name)") % (
             script,
             existing_cmd,
             cmd,

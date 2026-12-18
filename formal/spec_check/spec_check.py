@@ -437,7 +437,10 @@ def _constants(model, pair, config, findings):
             file, line = model.place(element)
             findings.append(Finding(
                 "constants", file, line, name,
-                "constant %s is assigned by neither `=` nor `<-` in %s" %
+                "constant %s is assigned by neither `=` nor `<-` in %s; "
+                "fix: assign it a value in that configuration, or remove "
+                "the constant from the spec; see "
+                "docs/rules/style/tla-conventions.md" %
                 (name, pair.config)))
 
 
@@ -447,7 +450,10 @@ def _names(model, pair, config, findings):
     def missing(name, what):
         findings.append(Finding(
             "properties", pair.config, _line_of(config, name), name,
-            "%s names %s, which %s" % (pair.config, name, what)))
+            "%s names %s, which %s; fix: declare or define it in the spec's "
+                "modules, or remove the name from the configuration; see "
+                "docs/rules/style/tla-conventions.md"
+                % (pair.config, name, what)))
 
     constants = {name for name, _ in model.declarations(_CONSTANT_KIND)}
     for tag, name, value in _config_names(config):
@@ -467,7 +473,9 @@ def _names(model, pair, config, findings):
         elif tag != "constant":
             findings.append(Finding(
                 "read", pair.config, _line_of(config, name), name,
-                "%s uses %s (%s), which the checks do not read" %
+                "%s uses %s (%s), which the checks do not read; fix: remove "
+                "that entry from the configuration; see "
+                "docs/rules/style/tla-conventions.md" %
                 (pair.config, name, tag)))
 
 
@@ -514,7 +522,9 @@ def _frame(model, replaced, pair, config, findings):
                 file, line = lacking.get(uid) or place
                 findings.append(Finding(
                     "frame", file, line, name,
-                    "action %s does not prime %s or list it in UNCHANGED%s" %
+                    "action %s does not prime %s or list it in UNCHANGED%s; "
+                    "fix: prime it in that action, or list it in its "
+                    "UNCHANGED" %
                     (action, name, " on this branch" if uid in lacking
                      else "")))
     except Unreadable as e:
@@ -662,5 +672,7 @@ def check(pairs, sany_dump, jobs=None):
                 "properties", file, line, name,
                 "%s is an invariant or temporal property no configuration "
                 "checks and no definition a configuration "
-                "reaches uses" % name))
+                "reaches uses; fix: name it on an INVARIANT or PROPERTY "
+                "line of a configuration, or delete the definition; see "
+                "docs/rules/style/tla-conventions.md" % name))
     return list(found.values())

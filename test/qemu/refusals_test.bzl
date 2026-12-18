@@ -431,7 +431,9 @@ def _device_limit_impl(ctx):
     asserts.equals(
         env,
         "//t:x needs 6 virtio-mmio devices, more than the 5 the known list " +
-        "(test/qemu/device_limit.bzl) allows it: the list only shrinks",
+        "(test/qemu/device_limit.bzl) allows it: the list only shrinks; " +
+        "fix: move disks behind the virtio-scsi controller until it needs " +
+        "5 or fewer",
         device_refusal("//t:x", five + ["more"], {"//t:x": 5}),
     )
     asserts.equals(
@@ -929,7 +931,9 @@ def _scripts_cpio_refusals_impl(ctx):
     asserts.equals(env, None, scripts_cpio_refusal("cancel.sh", "a", "a"))
     asserts.equals(
         env,
-        "the archive of cancel.sh is declared with another command: a != b",
+        "the archive of cancel.sh is declared with another command: a != b; " +
+        "fix: give this test the declared command: its archive name is set " +
+        "by script, ram_disks and systemd (scripts_cpio_name)",
         scripts_cpio_refusal("cancel.sh", "a", "b"),
     )
     asserts.equals(

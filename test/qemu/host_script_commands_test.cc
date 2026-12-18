@@ -729,7 +729,11 @@ TEST(HostScriptCommands, EveryCommandOfEveryScriptIsAnApplet) {
     // run-qemu.sh makes its own PATH, from the file the launcher's PATH is
     // made from; no other script assigns it.
     if (BaseName(path) == "run-qemu.sh") std::erase(unknown, "PATH=");
-    EXPECT_THAT(unknown, IsEmpty()) << path;
+    EXPECT_THAT(unknown, IsEmpty())
+        << path
+        << ": runs a command that is not a busybox applet; fix: use "
+           "an applet, or add the name to HOST_TOOL_APPLETS in "
+           "test/qemu/host_tools.bzl if the declared busybox has it";
   }
 }
 
@@ -744,14 +748,20 @@ TEST(HostScriptCommands, NoHostShellTestSetsItsOwnPath) {
   // decoys) does not reach the tools it starts.
   for (const std::string &path : PathsOf("HOST_SCRIPTS")) {
     if (BaseName(path) != "run-qemu.sh") {
-      EXPECT_FALSE(SetsPath(ReadFile(path))) << path;
+      EXPECT_FALSE(SetsPath(ReadFile(path)))
+          << path
+          << ": sets PATH; fix: remove the PATH assignment, since "
+             "host_sh_launcher sets it (test/qemu/host_sh.bzl)";
     }
   }
 }
 
 TEST(HostScriptCommands, NoHostScriptWritesAMachineShebang) {
   for (const std::string &path : PathsOf("HOST_SCRIPTS")) {
-    EXPECT_FALSE(WritesMachineShebang(ReadFile(path))) << path;
+    EXPECT_FALSE(WritesMachineShebang(ReadFile(path)))
+        << path
+        << ": writes a machine shebang; fix: write no #! line that "
+           "names /bin, /sbin or /usr, so the file runs under the declared sh";
   }
 }
 

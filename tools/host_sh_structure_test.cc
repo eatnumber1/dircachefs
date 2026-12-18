@@ -380,7 +380,9 @@ TEST(HostShStructure, EveryShTestIsAHostShTestOrKnownUnconverted) {
   std::vector<std::string> untagged =
       Lines(ReadFile(RequiredVariable("UNTAGGED_SH_TESTS")));
   EXPECT_THAT(Converted(untagged, KnownUnconverted()), IsEmpty())
-      << "an sh_test that is not a host_sh_test (test/qemu/host_sh.bzl)";
+      << "an sh_test that is not a host_sh_test (test/qemu/host_sh.bzl); "
+         "fix: convert it to host_sh_test, or add its prefix to "
+         "KnownUnconverted() in tools/host_sh_structure_test.cc";
   EXPECT_THAT(StalePrefixes(untagged, KnownUnconverted()), IsEmpty())
       << "no sh_test is left of it: remove it from KnownUnconverted()";
 }
@@ -389,7 +391,9 @@ TEST(HostShStructure, EveryHostShTestScriptIsReadAsOne) {
   std::vector<std::string> scripts =
       PathsOfLabels(Lines(ReadFile(RequiredVariable("HOST_SH_SCRIPTS"))));
   EXPECT_THAT(scripts, UnorderedElementsAreArray(Words("HOST_SH_ENTRIES")))
-      << "//test/qemu:host_entry_scripts is not the host_sh_test scripts";
+      << "//test/qemu:host_entry_scripts is not the host_sh_test scripts; "
+         "fix: make its srcs exactly the scripts of the host_sh_test rules "
+         "(test/qemu/BUILD.bazel)";
 }
 
 // run-qemu.sh's tests are host_sh_tests (the sh_test check above); what else
@@ -402,17 +406,27 @@ TEST(HostShStructure, RunQemuIsStartedByTheLauncherAlone) {
   for (const std::string &path : drivers) {
     if (absl::EndsWith(path, ".bzl")) continue;  // the rule: checked below
     std::string text = ReadFile(path);
-    EXPECT_TRUE(absl::StrContains(text, "HOST_SH_LAUNCHER")) << path;
-    EXPECT_FALSE(absl::StrContains(text, "/bin/sh")) << path;
+    EXPECT_TRUE(absl::StrContains(text, "HOST_SH_LAUNCHER"))
+        << path
+        << ": does not name HOST_SH_LAUNCHER; fix: run run-qemu.sh "
+           "through the host_sh_launcher (test/qemu/host_sh.bzl)";
+    EXPECT_FALSE(absl::StrContains(text, "/bin/sh"))
+        << path
+        << ": names /bin/sh; fix: remove it, since the launcher runs "
+           "the script with its own sh (test/qemu/host_sh.bzl)";
   }
   std::string trace = ReadFile(RequiredVariable("TRACE_BZL"));
   // The trace tests pass the launcher and run-qemu.sh to the validator, and
   // //tools:trace_validate_test (GuestArgv) pins that it runs the launcher
   // with run-qemu.sh as its first argument.
-  EXPECT_TRUE(absl::StrContains(
-      trace, R"("launcher=" + sp(ctx.executable._launcher))"));
   EXPECT_TRUE(
-      absl::StrContains(trace, R"("run_qemu=" + sp(ctx.file._run_qemu))"));
+      absl::StrContains(trace, R"("launcher=" + sp(ctx.executable._launcher))"))
+      << "formal/trace.bzl does not pass the launcher; fix: pass "
+         "\"launcher=\" + sp(ctx.executable._launcher) to the validator";
+  EXPECT_TRUE(
+      absl::StrContains(trace, R"("run_qemu=" + sp(ctx.file._run_qemu))"))
+      << "formal/trace.bzl does not pass run-qemu.sh; fix: pass "
+         "\"run_qemu=\" + sp(ctx.file._run_qemu) to the validator";
 }
 
 // A guest test's coverage reaches `bazel coverage`'s combined report only if
@@ -428,7 +442,10 @@ TEST(HostShStructure, TheRuleKeepsTheCoverageAttributes) {
   for (std::string_view attribute :
        {"\"_lcov_merger\"", "\"_collect_cc_coverage\"",
         "name = \"output_generator\"", "tools/test:collect_cc_coverage"}) {
-    EXPECT_TRUE(absl::StrContains(rule, attribute)) << attribute;
+    EXPECT_TRUE(absl::StrContains(rule, attribute))
+        << attribute
+        << " is not on the rule in test/qemu/host_sh.bzl; "
+           "fix: put it back on the rule, as sh_test has it";
   }
 }
 
@@ -458,7 +475,9 @@ TEST(HostShStructure, EveryShippedShellFileIsHostListedOrGuestOnly) {
       << "a shell file a host_sh_test ships, on no list: add it to "
          "//test/qemu:host_library_scripts (or host_entry_scripts)";
   EXPECT_THAT(StaleLibraries(closure, libraries), IsEmpty())
-      << "in //test/qemu:host_library_scripts, in no host_sh_test's closure";
+      << "in //test/qemu:host_library_scripts, in no host_sh_test's "
+         "closure; fix: remove it from host_library_scripts in "
+         "test/qemu/BUILD.bazel";
 }
 
 // A guest script that a host script names on a code line (any command; a
@@ -489,7 +508,8 @@ TEST(HostShStructure, NoGuestScriptAHostScriptNamesIsOffTheHostLists) {
          "name is only text or an argument of a guest)";
   EXPECT_THAT(StaleNotRead(texts, KnownNotRead()), IsEmpty())
       << "in KnownNotRead(): the host script names the guest script on the "
-         "lines printed, not on the entry's";
+         "lines printed, not on the entry's; fix: set the entry's lines to "
+         "the lines printed (KnownNotRead() in this file)";
 }
 
 // The guest scripts that the host tests which do not run a guest ship (as

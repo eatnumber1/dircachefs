@@ -52,7 +52,9 @@ def _wrap_manifest_impl(ctx):
     ]
     for label, reason in ctx.attr.uncounted.items():
         if label not in labels:
-            fail("uncounted lists %s, which is not one of the binaries" % label)
+            fail(("uncounted lists %s, which is not one of the binaries; " +
+                  "fix: remove it from UNCOUNTED_WRAP_BINARIES, or add the " +
+                  "label to WRAP_BINARIES (tools/BUILD.bazel)") % label)
         lines.append("uncounted\t%s\t%s\n" % (label, reason))
     manifest = ctx.actions.declare_file(ctx.label.name + ".txt")
     ctx.actions.write(manifest, "".join(lines))

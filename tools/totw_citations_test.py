@@ -35,7 +35,10 @@ class CitationsTest(unittest.TestCase):
     def test_a_cited_tip_that_does_not_exist_is_a_finding(self):
         root = self.make_tree({"docs/style.md": "See TotW #9999 for why.\n"})
         self.assertEqual(
-            ["docs/style.md:1: TotW 9999 is not a published tip"],
+            ["docs/style.md:1: TotW 9999 is not a published tip; "
+                "fix: cite a tip the index lists "
+                "(//third_party/abseil_tips:index.tsv); see "
+                "docs/rules/style/precedence-abseil-tips.md"],
             totw_citations.findings(root, PUBLISHED))
 
     def test_published_tips_pass_in_every_form(self):
@@ -51,7 +54,10 @@ class CitationsTest(unittest.TestCase):
     def test_cpp_comments_are_checked_and_the_line_is_reported(self):
         root = self.make_tree({"dcfs/a.cc": "int x;\n// per TotW #7 do this\n"})
         self.assertEqual(
-            ["dcfs/a.cc:2: TotW 7 is not a published tip"],
+            ["dcfs/a.cc:2: TotW 7 is not a published tip; "
+                "fix: cite a tip the index lists "
+                "(//third_party/abseil_tips:index.tsv); see "
+                "docs/rules/style/precedence-abseil-tips.md"],
             totw_citations.findings(root, PUBLISHED))
 
     def test_other_files_and_the_plan_are_not_checked(self):
@@ -71,7 +77,10 @@ class CitationsTest(unittest.TestCase):
     def test_a_citation_wrapped_across_a_line_break_is_checked(self):
         root = self.make_tree({"docs/style.md": "See TotW\n#9999 for why.\n"})
         self.assertEqual(
-            ["docs/style.md:1: TotW 9999 is not a published tip"],
+            ["docs/style.md:1: TotW 9999 is not a published tip; "
+                "fix: cite a tip the index lists "
+                "(//third_party/abseil_tips:index.tsv); see "
+                "docs/rules/style/precedence-abseil-tips.md"],
             totw_citations.findings(root, PUBLISHED))
 
     def test_version_or_plan_step_number_is_not_a_citation(self):
@@ -86,8 +95,14 @@ class CitationsTest(unittest.TestCase):
             "docs/design.md": "TotW #42 and TotW #103\n",
         })
         self.assertEqual(
-            ["docs/style.md:1: TotW 9998 is not a published tip",
-             "docs/style.md:1: TotW 9999 is not a published tip"],
+            ["docs/style.md:1: TotW 9998 is not a published tip; "
+                "fix: cite a tip the index lists "
+                "(//third_party/abseil_tips:index.tsv); see "
+                "docs/rules/style/precedence-abseil-tips.md",
+             "docs/style.md:1: TotW 9999 is not a published tip; "
+                "fix: cite a tip the index lists "
+                "(//third_party/abseil_tips:index.tsv); see "
+                "docs/rules/style/precedence-abseil-tips.md"],
             totw_citations.findings(root, PUBLISHED))
 
     def test_published_numbers_come_from_the_index(self):

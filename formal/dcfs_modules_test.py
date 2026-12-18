@@ -179,7 +179,8 @@ def check_build_ast(build_text):
             if node.value in chain_set and id(node) not in allowed_ids:
                 problems.append(
                     f"formal/BUILD.bazel:{node.lineno}: bare {node.value!r} "
-                    "outside DCFS_MODULES"
+                    "outside DCFS_MODULES; fix: use its DCFS_MODULES entry, "
+                    "not the literal; see docs/rules/style/tla-conventions.md"
                 )
     return problems
 
@@ -227,7 +228,10 @@ def check_mutation_build_ast(mutation_build_text):
                             problems.append(
                                 "tools/mutation/BUILD.bazel: "
                                 f"tla_operators_test.{attr_name} does not "
-                                "reference DCFS_MODULES"
+                                "reference DCFS_MODULES; fix: list "
+                                "DCFS_MODULES in that attribute "
+                                "(tools/mutation/BUILD.bazel); see "
+                                "docs/rules/style/tla-conventions.md"
                             )
     if dcfs_modules_node is None:
         problems.append("tools/mutation/BUILD.bazel: missing DCFS_MODULES list")
@@ -247,7 +251,9 @@ def check_mutation_build_ast(mutation_build_text):
             if node.value in chain_set and id(node) not in allowed_ids:
                 problems.append(
                     f"tools/mutation/BUILD.bazel:{node.lineno}: bare "
-                    f"{node.value!r} outside DCFS_MODULES"
+                    f"{node.value!r} outside DCFS_MODULES; fix: use its "
+                    "DCFS_MODULES entry, not the literal; see "
+                    "docs/rules/style/tla-conventions.md"
                 )
     return problems
 

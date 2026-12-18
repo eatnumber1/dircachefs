@@ -49,6 +49,9 @@ def findings(root, numbers):
         for match in CITATION_RE.finditer(text):
             if int(match.group(1)) not in numbers:
                 line_number = text.count("\n", 0, match.start()) + 1
-                found.append("%s:%d: TotW %s is not a published tip"
+                found.append("%s:%d: TotW %s is not a published tip; "
+                             "fix: cite a tip the index lists "
+                             "(//third_party/abseil_tips:index.tsv); see "
+                             "docs/rules/style/precedence-abseil-tips.md"
                              % (path, line_number, match.group(1)))
     return found

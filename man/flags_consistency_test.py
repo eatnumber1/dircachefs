@@ -15,8 +15,14 @@ class FlagsTest(unittest.TestCase):
         self.assertTrue(m, "README has no Flags section")
         table = set(re.findall(r"^\| `dcfs\.(\w+)`", m.group(1), re.M))
         self.assertTrue(code, "no ABSL_FLAG found")
-        self.assertEqual(code - table, set(), "in main.cc, not in README")
-        self.assertEqual(table - code, set(), "in README, not in main.cc")
+        self.assertEqual(
+            code - table, set(),
+            "in main.cc, not in README; fix: add a `dcfs.NAME` row to the "
+            "Flags table in README.md")
+        self.assertEqual(
+            table - code, set(),
+            "in README, not in main.cc; fix: delete its row from the Flags "
+            "table in README.md, or define the flag in dcfs/main.cc")
         # Every option of the wrapper (dcfs/mount_dcfs.cc: the names it
         # compares and its table of settable flags) is in the README's
         # Options or Flags tables.
@@ -32,7 +38,9 @@ class FlagsTest(unittest.TestCase):
         options.discard("allow_other")
         # An ABSL_FLAG the wrapper cannot set as dcfs.<flag> is unreachable.
         self.assertEqual(code - settable, set(),
-                         "ABSL_FLAG in main.cc, not settable in mount_dcfs.cc")
+                         "ABSL_FLAG in main.cc, not settable in mount_dcfs.cc; "
+                         "fix: add the name to kSettableFlags[] in "
+                         "dcfs/mount_dcfs.cc")
         o = re.search(r"^### Options\n(.*?)^#{1,3} ", readme, re.S | re.M)
         self.assertTrue(o, "README has no Options section")
         documented = table | set(
@@ -40,7 +48,9 @@ class FlagsTest(unittest.TestCase):
         documented |= set(re.findall(r"^- `dcfs\.(\w+)`", m.group(1), re.M))
         self.assertTrue(options, "no wrapper options found")
         self.assertEqual(options - documented, set(),
-                         "in mount_dcfs.cc, not in README")
+                         "in mount_dcfs.cc, not in README; fix: add a "
+                         "`dcfs.NAME` row to the Options or Flags table in "
+                         "README.md")
 
 
 if __name__ == "__main__":

@@ -68,7 +68,8 @@ def daily_manual_tests_suite(name, not_daily):
         tests.append(":" + rule["name"])
     if left:
         fail("%s: not_daily names %s, not manual tests of this package " %
-             (name, sorted(left.keys())) + "without `postsubmit`")
+             (name, sorted(left.keys())) + "without `postsubmit`; " +
+             "fix: remove those names from not_daily")
     native.test_suite(
         name = name,
         tags = ["manual"],

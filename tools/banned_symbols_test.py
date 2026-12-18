@@ -32,7 +32,10 @@ class BannedSymbolsTest(unittest.TestCase):
             deny_text, used)
         _, allows = banned_symbols.parse_deny_list(deny_text)
         unused = [a for a in allows if a not in used]
-        self.assertEqual([], unused, "allow lines that match nothing")
+        self.assertEqual(
+            [], unused,
+            "allow lines that match nothing; fix: delete them from "
+            "tools/banned_symbols.txt")
 
 
 def main():

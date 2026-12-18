@@ -113,7 +113,9 @@ def guest_margin_test(name, floor_mb, pins):
             fail("%s: an e2e guest of kind %s, which guest_margin_test " % (
                 rule_name,
                 rule["kind"],
-            ) + "does not know how to read the archives and memory of")
+            ) + "does not know how to read the archives and memory of; " +
+                "fix: give it a kind it reads (_host_sh_test or " +
+                "_tla_trace_test)")
         rows.append(row)
         for field in row.split("\t")[3:]:
             if field != "-":

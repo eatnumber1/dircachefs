@@ -30,7 +30,9 @@ def _flags_test_impl(ctx):
             asserts.true(
                 env,
                 flag in action.argv,
-                "%s is missing from the %s command line of %s" % (
+                ("%s is missing from the %s command line of %s; " +
+                 "fix: set it in the .bazelrc flags this compile gets; " +
+                 "see docs/rules/style/warnings-are-errors.md") % (
                     flag,
                     ctx.attr.mnemonic,
                     _outputs(action),
@@ -40,7 +42,9 @@ def _flags_test_impl(ctx):
             asserts.false(
                 env,
                 flag in action.argv,
-                "%s must not be on the %s command line of %s" % (
+                ("%s must not be on the %s command line of %s; " +
+                 "fix: take it out of the .bazelrc flags this compile gets; " +
+                 "see docs/rules/style/warnings-are-errors.md") % (
                     flag,
                     ctx.attr.mnemonic,
                     _outputs(action),

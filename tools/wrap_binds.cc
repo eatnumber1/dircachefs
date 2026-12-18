@@ -62,7 +62,11 @@ std::vector<std::string> CountingProblems(
           target.label, ": --wrap=", name, " has no ", kCounterPrefix, name,
           ": its wrapper does not say when it fired (a WrapperCalls, "
           "dcfs/testonly/wrapper_calls.h), so a test that never reaches it "
-          "passes"));
+          "passes; fix: add a WrapperCalls named ",
+          kCounterPrefix, name,
+          " in the wrapper's source and call Fired() where it does its "
+          "work (dcfs/testonly/wrapper_calls.h); see "
+          "docs/rules/design/link-time-fault-injection.md"));
     }
   }
   if (!names.empty() &&
@@ -73,14 +77,18 @@ std::vector<std::string> CountingProblems(
         target.label, ": has wraps and no ", kDeclaredPrefix,
         "<mode>: its target does not say what its wrappers' check covers "
         "(wrapped_qemu_cc_test, dcfs/testonly/wrapper_calls.bzl), so the "
-        "check may be off for it"));
+        "check may be off for it; fix: make the target with "
+        "wrapped_qemu_cc_test and wrappers = \"suite\", \"scenario\" or "
+        "\"off\"; see docs/rules/design/link-time-fault-injection.md"));
   }
   if (!names.empty() && target.generator != kDeclaringMacro) {
-    problems.push_back(
-        absl::StrCat(target.label, ": was made by \"", target.generator,
-                     "\", not ", kDeclaringMacro,
-                     ": its guest gets no --dcfs_wrappers, so nothing is "
-                     "checked whatever symbols the binary has"));
+    problems.push_back(absl::StrCat(
+        target.label, ": was made by \"", target.generator, "\", not ",
+        kDeclaringMacro,
+        ": its guest gets no --dcfs_wrappers, so nothing is "
+        "checked whatever symbols the binary has; fix: make it "
+        "with ",
+        kDeclaringMacro, " (dcfs/testonly/wrapper_calls.bzl) instead"));
   }
   return problems;
 }
@@ -144,7 +152,8 @@ std::vector<std::string> WrappedNames(const WrapTarget &target,
       problems.push_back(absl::StrCat(
           target.label, ": linkopt ", opt,
           " mentions wrap but is not -Wl,--wrap=NAME, a form this check "
-          "cannot see"));
+          "cannot see; fix: write it as -Wl,--wrap=NAME, one name per "
+          "linkopt"));
     }
   }
   return names;
@@ -175,13 +184,20 @@ std::vector<std::string> CheckWrapBinary(const WrapTarget &target,
     if (!symbols.defined.contains(absl::StrCat(kWrapPrefix, name))) {
       problems.push_back(absl::StrCat(
           target.label, ": --wrap=", name, " has no defined ", kWrapPrefix,
-          name, " in the binary: the wrapper is missing or named otherwise"));
+          name,
+          " in the binary: the wrapper is missing or named otherwise; "
+          "fix: define __wrap_",
+          name,
+          " in a source the binary links, or "
+          "correct the name in its --wrap linkopt"));
     }
     if (!symbols.defined.contains(name) && !symbols.undefined.contains(name)) {
-      problems.push_back(
-          absl::StrCat(target.label, ": --wrap=", name,
-                       " names a symbol that is not in the binary: the name is "
-                       "misspelt or stale, and nothing is wrapped"));
+      problems.push_back(absl::StrCat(
+          target.label, ": --wrap=", name,
+          " names a symbol that is not in the binary: the name is "
+          "misspelt or stale, and nothing is wrapped; fix: name the function "
+          "the code calls in its --wrap linkopt, or drop the "
+          "linkopt"));
     }
   }
   for (const std::string &problem : CountingProblems(target, symbols, names)) {
@@ -198,8 +214,11 @@ std::vector<std::string> CheckWrapBinary(const WrapTarget &target,
   absl::c_sort(unasked);
   for (const std::string &symbol : unasked) {
     problems.push_back(absl::StrCat(
-        target.label, ": defines ", symbol, " but has no -Wl,--wrap=",
-        symbol.substr(kWrapPrefix.size()), ": that function runs unwrapped"));
+        target.label, ": defines ", symbol,
+        " but has no -Wl,--wrap=", symbol.substr(kWrapPrefix.size()),
+        ": that function runs unwrapped; fix: add -Wl,--wrap=",
+        symbol.substr(kWrapPrefix.size()),
+        " to the binary's linkopts, or delete the function"));
   }
   return problems;
 }
@@ -213,10 +232,12 @@ std::vector<std::string> CheckWrapList(
   absl::flat_hash_set<std::string> found(queried.begin(), queried.end());
   for (const std::string &label : queried) {
     if (!listed.contains(label)) {
-      problems.push_back(
-          absl::StrCat(label,
-                       " has --wrap linkopts and is not in WRAP_BINARIES "
-                       "(tools/BUILD.bazel), so its wraps are unchecked"));
+      problems.push_back(absl::StrCat(
+          label,
+          " has --wrap linkopts and is not in WRAP_BINARIES "
+          "(tools/BUILD.bazel), so its wraps are unchecked; fix: add the label "
+          "to WRAP_BINARIES in tools/BUILD.bazel; see "
+          "docs/rules/design/link-time-fault-injection.md"));
     }
   }
   for (const WrapTarget &target : targets) {
@@ -224,7 +245,8 @@ std::vector<std::string> CheckWrapList(
       problems.push_back(absl::StrCat(
           "WRAP_BINARIES lists ", target.label,
           ", which has no --wrap linkopts or is no cc rule of a test's "
-          "closure: remove it"));
+          "closure: remove it; fix: delete it from WRAP_BINARIES in "
+          "tools/BUILD.bazel"));
     }
   }
   return problems;
