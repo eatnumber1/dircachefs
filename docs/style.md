@@ -932,14 +932,16 @@ makes banned calls on purpose.
 The check is the clang-query matcher `tools/style_matchers/raw_syscall.query`
 (F1572), run by `//tools:style_checks_test` over every C++ file a build
 compiles. It judges by the callee, not by text: any mention of a function
-declared outside the repository (in a system header, in the global
-namespace) whose name is in `tools/raw_syscalls_names.txt` is a raw syscall:
-a call, `::name(`, an unqualified call, one in a lambda, an initializer or a
-template, and a function's address taken or passed. An overload of a thin
-name that `dcfs/backing_syscalls.h` declares in `dcfs::syscalls` on
-`BackingFd` or `BackingDirFd`, a function defined in the repository that
-shares a libc name and a member function are not libc, so the header needs
-no exemption and is judged like any
+in the global namespace with C linkage whose name is in
+`tools/raw_syscalls_names.txt` is a raw syscall, wherever it is declared (a
+system header, or a file of the repository: glibc declares `capget` in no
+header, so `dcfs/syscalls.cc` declares it itself): a call, `::name(`, an
+unqualified call, one in a lambda, an initializer or a template, and a
+function's address taken or passed. So is a declaration of such a function
+outside the wrapper files: it is the first step of a bypass. An overload of a
+thin name that `dcfs/backing_syscalls.h` declares in `dcfs::syscalls` on
+`BackingFd` or `BackingDirFd`, and a function of C++ linkage that shares a
+libc name, are not libc, so the header needs no exemption and is judged like any
 other file. The matcher also reports `std::filesystem`, the file streams and
 `absl::Now`. The names in the matcher and in the file are one list kept in
 two places; `//tools:style_checks_test` fails when they differ. Its findings

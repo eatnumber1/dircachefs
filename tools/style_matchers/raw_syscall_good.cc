@@ -48,6 +48,11 @@ int pivot_root(const char *, const char *) { return 0; }
 
 int Own() { return pivot_root("a", "b"); }
 
+// C++ linkage in the global namespace is a symbol of its own, not libc's.
+int rseq(int x) { return x; }
+
+int OwnRseq() { return rseq(1); }
+
 int Wrapper(int fd, const BackingFd &backing) {
   File f;
   File *p = &f;

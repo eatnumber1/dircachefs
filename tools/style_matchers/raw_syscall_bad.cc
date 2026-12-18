@@ -5,6 +5,7 @@
 #include <unistd.h>
 
 #include <cstddef>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 
@@ -89,3 +90,32 @@ std::ofstream out;  // HIT
 absl::Time Clock() {
   return absl::Now();  // HIT
 }
+
+// A libc function our own file declares: glibc declares capget in no header,
+// so dcfs/syscalls.cc declares it itself. The declaration is the first step of
+// a bypass, and a call of it is a raw syscall whoever declared it.
+extern "C" int capget(void *header, void *data);  // HIT
+
+int SelfDeclared(void *header, void *data) {
+  return capget(header, data);  // HIT
+}
+
+// A redeclaration of a name <unistd.h> declares.
+int fsync(int fd);  // HIT
+
+int Redeclared() {
+  return fsync(1);  // HIT
+}
+
+int StdQualified() {
+  return std::rename("a", "b");  // HIT
+}
+
+int Parenthesized(int fd) {
+  return (close)(fd);  // HIT
+}
+
+std::fstream both_ways;  // HIT
+
+namespace fs = std::filesystem;
+fs::path through_an_alias;  // HIT
