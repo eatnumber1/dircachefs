@@ -107,6 +107,8 @@ Match #2:
         problems = self.verdict({"dcfs/a.cc"}, query=query)
         self.assertEqual(1, len(problems), problems)
         self.assertIn("new: dcfs/a.cc|Backing::Open|banned_std|1", problems[0])
+        self.assertIn("; fix: change the code so the rule does not report it; "
+                      "see tools/style_matchers/banned_std.query", problems[0])
 
     THIN_QUERY = QUERY_A + """
 Match #2:

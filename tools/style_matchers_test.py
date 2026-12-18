@@ -49,16 +49,22 @@ class StyleMatchersTest(unittest.TestCase):
             regex = re.search(r'isExpansionInFileMatching\("([^"]*backing_syscalls'
                               r'[^"]*)"\)', query)
             self.assertTrue(
-                regex, name + ".query has no Backing*-layer file regex")
+                regex, name + ".query has no Backing*-layer file regex; "
+                "fix: give it an isExpansionInFileMatching(...) filter "
+                "naming the backing_syscalls files")
             for path in ("dcfs/backing_syscalls.cc", "dcfs/backing_syscalls.h",
                          "./dcfs/backing_syscalls.cc",
                          "/x/execroot/_main/dcfs/backing_syscalls.cc"):
                 self.assertTrue(re.search(regex.group(1), path),
-                                "%s misses %s" % (name, path))
+                                "%s misses %s; fix: widen its file regex in "
+                                "tools/style_matchers/%s.query"
+                                % (name, path, name))
             for path in ("dcfs/backing.cc", "dcfs/backing_syscalls_test.cc",
                          "dcfs/syscalls.cc"):
                 self.assertFalse(re.search(regex.group(1), path),
-                                 "%s matches %s" % (name, path))
+                                 "%s matches %s; fix: narrow its file regex in "
+                                "tools/style_matchers/%s.query"
+                                % (name, path, name))
 
     def test_the_char_pointer_matcher_reads_the_exit_files(self):
         """The exit-file regex of char_pointer_string.query must match the
@@ -68,14 +74,18 @@ class StyleMatchersTest(unittest.TestCase):
                           if path.endswith("char_pointer_string.query")))
         regex = re.search(r'isExpansionInFileMatching\("([^"]*dcfs/\(syscalls'
                           r'[^"]*)"\)', query)
-        self.assertTrue(regex, "char_pointer_string.query has no exit regex")
+        self.assertTrue(regex, "char_pointer_string.query has no exit regex; "
+                        "fix: give it an isExpansionInFileMatching(...) "
+                        "regex naming the exit files")
         for path in ("dcfs/syscalls.cc", "dcfs/syscalls_flock.cc",
                      "dcfs/syscalls_process.cc", "dcfs/sqlite.cc",
                      "dcfs/sqlite_files_at.cc",
                      "dcfs/fuse_request.cc", "./dcfs/syscalls.cc",
                      "/x/execroot/_main/dcfs/sqlite.cc"):
             self.assertTrue(re.search(regex.group(1), path),
-                            "the exit regex misses " + path)
+                            "the exit regex misses " + path +
+                            "; fix: widen the exit regex in "
+                            "tools/style_matchers/char_pointer_string.query")
         for path in ("dcfs/syscalls.h", "dcfs/syscalls_flock.h",
                      "dcfs/syscalls_process.h", "dcfs/sqlite.h",
                      "dcfs/fuse_request.h", "dcfs/backing_syscalls.cc",
@@ -85,32 +95,47 @@ class StyleMatchersTest(unittest.TestCase):
                      "dcfs/sqlite_files_at.h", "dcfs/sqlite_files_at_test.cc",
                      "dcfs/main.cc", "bench/syscalls.cc"):
             self.assertFalse(re.search(regex.group(1), path),
-                             "the exit regex matches " + path)
+                             "the exit regex matches " + path +
+                           "; fix: narrow the exit regex in "
+                           "tools/style_matchers/char_pointer_string.query")
         caller = re.search(r'isExpansionInFileMatching\("([^"]*waitexit_test'
                            r'[^"]*)"\)', query)
         self.assertTrue(caller, "char_pointer_string.query has no testutil"
-                                " caller regex")
+                                " caller regex; fix: give it an "
+                                "isExpansionInFileMatching(...) regex "
+                                "naming test/qemu/waitexit_test.cc")
         for path in ("test/qemu/waitexit_test.cc",
                      "./test/qemu/waitexit_test.cc",
                      "/x/execroot/_main/test/qemu/waitexit_test.cc"):
             self.assertTrue(re.search(caller.group(1), path),
-                            "the testutil caller regex misses " + path)
+                            "the testutil caller regex misses " + path +
+                            "; fix: widen the caller regex in "
+                            "tools/style_matchers/char_pointer_string.query")
         for path in ("test/qemu/waitexit_test.h", "test/qemu/waitexit.cc",
                      "test/qemu/uml_runner.cc", "dcfs/waitexit_test.cc",
                      "test/qemu/guest/waitexit_test.cc"):
             self.assertFalse(re.search(caller.group(1), path),
-                             "the testutil caller regex matches " + path)
+                             "the testutil caller regex matches " + path +
+                            "; fix: narrow the caller regex in "
+                            "tools/style_matchers/char_pointer_string.query")
         fuse = re.search(r'isExpansionInFileMatching\("([^"]*dcfs/fuse_ops'
                          r'[^"]*)"\)', query)
-        self.assertTrue(fuse, "char_pointer_string.query has no fuse_ops regex")
+        self.assertTrue(fuse, "char_pointer_string.query has no fuse_ops "
+                        "regex; fix: give it an "
+                        "isExpansionInFileMatching(...) regex naming "
+                        "dcfs/fuse_ops")
         for path in ("dcfs/fuse_ops.cc", "./dcfs/fuse_ops.cc",
                      "/x/execroot/_main/dcfs/fuse_ops.cc"):
             self.assertTrue(re.search(fuse.group(1), path),
-                            "the fuse_ops regex misses " + path)
+                            "the fuse_ops regex misses " + path +
+                            "; fix: widen the fuse_ops regex in "
+                            "tools/style_matchers/char_pointer_string.query")
         for path in ("dcfs/fuse_ops.h", "dcfs/fuse_ops_test.cc",
                      "dcfs/fuse_request.cc", "dcfs/main.cc"):
             self.assertFalse(re.search(fuse.group(1), path),
-                             "the fuse_ops regex matches " + path)
+                             "the fuse_ops regex matches " + path +
+                           "; fix: narrow the fuse_ops regex in "
+                           "tools/style_matchers/char_pointer_string.query")
 
     def test_the_raw_syscall_matcher_exempts_the_wrapper_files(self):
         """The file regex of raw_syscall.query must match the files of the
@@ -120,7 +145,9 @@ class StyleMatchersTest(unittest.TestCase):
                           if path.endswith("raw_syscall.query")))
         regex = re.search(r'let rawWrapperFile unless\(isExpansionInFileMatching'
                           r'\("([^"]*)"\)\)', query)
-        self.assertTrue(regex, "raw_syscall.query has no wrapper-file regex")
+        self.assertTrue(regex, "raw_syscall.query has no wrapper-file regex; "
+                        "fix: give it a let rawWrapperFile "
+                        "unless(isExpansionInFileMatching(...)) regex")
         for path in ("dcfs/syscalls.cc", "dcfs/syscalls.h",
                      "dcfs/syscalls_process.cc", "dcfs/syscalls_process.h",
                      "dcfs/syscalls_flock.cc", "dcfs/syscalls_flock.h",
@@ -131,7 +158,9 @@ class StyleMatchersTest(unittest.TestCase):
                      "/buildbuddy-execroot/dcfs/syscalls.cc",
                      "/x/execroot/_main/dcfs/syscalls_flock.h"):
             self.assertTrue(re.search(regex.group(1), path),
-                            "the wrapper regex misses " + path)
+                            "the wrapper regex misses " + path +
+                            "; fix: widen the rawWrapperFile regex in "
+                            "tools/style_matchers/raw_syscall.query")
         for path in ("dcfs/backing_syscalls.h", "dcfs/backing_syscalls.cc",
                      "dcfs/syscalls_test.cc", "dcfs/syscalls_extra.cc",
                      "dcfs/testonly/syscalls_extra_test.cc",
@@ -142,7 +171,9 @@ class StyleMatchersTest(unittest.TestCase):
                      "dcfs/fake_syscalls.cc", "tools/banned_symbols_fixture.h",
                      "tools/banned_symbols.cc"):
             self.assertFalse(re.search(regex.group(1), path),
-                             "the wrapper regex matches " + path)
+                             "the wrapper regex matches " + path +
+                           "; fix: narrow the rawWrapperFile regex in "
+                           "tools/style_matchers/raw_syscall.query")
 
     def test_every_matcher_has_a_file_naming_its_style_section(self):
         texts = {

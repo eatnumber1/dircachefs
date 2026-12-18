@@ -256,7 +256,11 @@ def _build_of(name, compatible):
             Label("//conditions:default"): (...)})."""
     text = str(compatible)
     if not text.startswith("select("):
-        fail("%s: target_compatible_with %s holds in no build" % (name, text))
+        fail(("%s: target_compatible_with %s holds in no build; " +
+             "fix: write it " +
+              "as a select() over //conditions:default, " +
+              "//test/qemu:asan_build or //test/qemu:ubsan_build; see " +
+              "style_findings_here") % (name, text))
     arms = text.removeprefix("select({").removesuffix("})").split("): ")
     holds = [
         arm.split('"')[-2]
@@ -272,7 +276,8 @@ def _build_of(name, compatible):
         if key in holds:
             return build
     fail("%s: target_compatible_with %s holds in no build style_findings " %
-         (name, text) + "knows (plain, asan, ubsan)")
+         (name, text) + "knows (plain, asan, ubsan); fix: make an arm of " +
+         "the select one of those builds")
 
 # What --config=asan and --config=ubsan (.bazelrc) pass the compiler: the
 # `build:asan --copt` and `build:ubsan --copt` lines, in order.

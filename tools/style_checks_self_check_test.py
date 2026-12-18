@@ -402,18 +402,21 @@ class RawNamesTest(unittest.TestCase):
             self.QUERY, self.NAMES + "fsync\n")
         self.assertEqual(1, len(problems), problems)
         self.assertIn("does not list fsync", problems[0])
+        self.assertIn("; fix: make the `let rawLibc` list", problems[0])
 
     def test_a_name_missing_from_the_file_is_a_problem(self):
         problems = style_checks.raw_names_problems(
             self.QUERY, "open\nclose\n")
         self.assertEqual(1, len(problems), problems)
         self.assertIn("lists time, which raw_syscalls_names.txt", problems[0])
+        self.assertIn("; fix: make the `let rawLibc` list", problems[0])
 
     def test_a_name_twice_in_the_file_is_a_problem(self):
         problems = style_checks.raw_names_problems(
             self.QUERY, self.NAMES + "open\n")
         self.assertEqual(1, len(problems), problems)
         self.assertIn("names open twice", problems[0])
+        self.assertIn("; fix: make the `let rawLibc` list", problems[0])
 
     def test_no_list_or_no_names_is_a_problem(self):
         self.assertEqual(

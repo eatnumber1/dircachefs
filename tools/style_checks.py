@@ -271,20 +271,42 @@ def format_line(key, count):
     return "%s|%s|%s|%d" % (key[0], key[1], key[2], count)
 
 
+def new_way_out(rule):
+    """The clause that ends the refusal of a new finding of `rule`: what to
+    change, and where the rule is written. A matcher's rule is read in its
+    query file, whose header says what it reports; any other rule is a
+    clang-tidy check, which .clang-tidy enables or denies."""
+    if rule in MATCHER_RULES:
+        return ("; fix: change the code so the rule does not report it; see "
+                "tools/style_matchers/%s.query" % rule)
+    if rule == "cppcoreguidelines-macro-usage":
+        return ("; fix: use no new macro: one needs russ's approval, "
+                "and is reported instead of added to "
+                "tools/approved_macros.txt; see docs/style.md, "
+                "macros are discouraged")
+    return ("; fix: change the code, or NOLINT(%s) with a reason at the "
+            "site; see .clang-tidy and "
+            "docs/rules/style/warnings-are-errors.md" % rule)
+
+
 def compare(counts, allowed, listname=STYLE_ALLOWLIST,
-            fix="fix it; do not add it to", stale_suffixes=("",)):
+            fix="fix it; do not add it to", stale_suffixes=("",),
+            way_out=None):
     """Problems: a key with more findings than allowed, and a stale line.
 
     `listname` is the allowlist in the messages and `fix` what the writer of a
-    new finding does instead of adding a line to it. Only a line of a file
+    new finding does instead of adding a line to it; `way_out(rule)`, if
+    given, is the clause that ends that message. Only a line of a file
     that ends with one of `stale_suffixes` can be stale; the empty suffix is
     every file."""
     problems = []
     for key, count in sorted(counts.items()):
         known = allowed.get(key, 0)
         if count > known:
-            problems.append("new: %s (%d known) -- %s %s" %
-                            (format_line(key, count), known, fix, listname))
+            tail = way_out(key[2]) if way_out else ""
+            problems.append("new: %s (%d known) -- %s %s%s" %
+                            (format_line(key, count), known, fix, listname,
+                             tail))
     for key, known in sorted(allowed.items()):
         if counts.get(key, 0) < known and key[0].endswith(stale_suffixes):
             problems.append(
@@ -348,25 +370,40 @@ def fixture_problems(findings, sources):
         actual = found[path]
         if rule == "tidy":
             if kind == "_good":
-                problems += ["%s:%d: %s: tidy_good.cc must have no finding"
-                             % (path, n, r) for (n, r) in sorted(actual)]
+                problems += ["%s:%d: %s: tidy_good.cc must have no finding; "
+                             "fix: change the code so clang-tidy reports "
+                             "nothing there" % (path, n, r)
+                             for (n, r) in sorted(actual)]
             else:
                 problems += ["%s:%d: the fixture marks %s and the tool does "
-                             "not report it" % (path, n, r)
+                             "not report it; fix: make clang-tidy report the "
+                             "line (see .clang-tidy), or drop its // HIT mark"
+                             % (path, n, r)
                              for (n, r) in sorted(marked - actual)]
             continue
         if rule not in MATCHER_RULES:
-            problems.append("%s: no matcher named %s" % (path, rule))
+            problems.append("%s: no matcher named %s; fix: name the fixture "
+                            "after a rule in MATCHER_RULES (tools/style_"
+                            "checks.py), or add the rule there with its query"
+                            % (path, rule))
             continue
         reports = {(n, r) for (n, r) in actual if r == rule}
         if kind == "_bad":
-            problems += ["%s:%d: %s does not report the marked line"
-                         % (path, n, r) for (n, r) in sorted(marked - reports)]
-            problems += ["%s:%d: %s reports a line that is not marked"
-                         % (path, n, r) for (n, r) in sorted(reports - marked)]
+            problems += ["%s:%d: %s does not report the marked line; fix: make "
+                         "tools/style_matchers/%s.query report it, or drop its "
+                         "// HIT mark" % (path, n, r, r)
+                         for (n, r) in sorted(marked - reports)]
+            problems += ["%s:%d: %s reports a line that is not marked; fix: "
+                         "mark the line // HIT if the report is right, or "
+                         "narrow tools/style_matchers/%s.query"
+                         % (path, n, r, r)
+                         for (n, r) in sorted(reports - marked)]
         else:
-            problems += ["%s:%d: %s reports in a file it must not"
-                         % (path, n, r) for (n, r) in sorted(reports)]
+            problems += ["%s:%d: %s reports in a file it must not; fix: change "
+                         "the code so the rule does not report it, or narrow "
+                         "tools/style_matchers/%s.query"
+                         % (path, n, r, r)
+                         for (n, r) in sorted(reports)]
     return problems
 
 
@@ -533,7 +570,9 @@ def path_filter_problems(query_texts):
         if (name not in DOOR_LAYER_MATCHERS and name != "00_functions"
                 and not uses_ours):
             problems.append("%s: says no `ours`, so it reports in every "
-                            "header of the toolchain" % where)
+                            "header of the toolchain; fix: give its match "
+                            "`ours`, as the other queries do; see "
+                            "tools/style_matchers/00_functions.query" % where)
     want = 'isExpansionInFileMatching("%s")' % OURS_FILTER
     if defined != [("00_functions", want)]:
         problems.append(
@@ -553,13 +592,17 @@ def matcher_file_problems(query_texts):
             continue
         if name not in MATCHER_RULES:
             problems.append("tools/style_matchers/%s.query is not in "
-                            "MATCHER_RULES" % name)
+                            "MATCHER_RULES; fix: add %s to MATCHER_RULES in "
+                            "tools/style_checks.py, or delete the file"
+                            % (name, name))
         header = text.split("\nmatch ", 1)[0].split("\nlet ", 1)[0]
         if "docs/style.md" not in header:
             problems.append("tools/style_matchers/%s.query: the leading "
                             "comment must name the docs/style.md section it "
                             "enforces" % name)
-    problems += ["tools/style_matchers/%s.query is missing" % rule
+    problems += ["tools/style_matchers/%s.query is missing; fix: write the "
+                 "query file, or remove %s from MATCHER_RULES in "
+                 "tools/style_checks.py" % (rule, rule)
                  for rule in MATCHER_RULES if rule not in query_texts]
     return problems
 
@@ -588,13 +631,19 @@ def twin_list_problems(query_text, called):
     names no other. `called` is door_called_names of the compiler's findings,
     so a Backing* function is found whatever its declaration looks like."""
     listed = set(re.findall(r'"::dcfs::syscalls::(\w+)"', query_text))
+    fix = ("; fix: make the list of \"::dcfs::syscalls::\" names in "
+           "tools/style_matchers/thin_syscall_twin.query name exactly the thin "
+           "functions the Backing* functions call; see "
+           "docs/rules/style/backing-syscalls-only-in-backing.md")
     if not listed or not called:
         return ["thin_syscall_twin.query lists no thin function, or "
-                "door_twin_call reports no call in backing_syscalls.{h,cc}"]
+                "door_twin_call reports no call in backing_syscalls.{h,cc}"
+                + fix]
     return (["thin_syscall_twin.query does not list syscalls::%s, which a "
-             "Backing* function calls" % n for n in sorted(called - listed)] +
+             "Backing* function calls%s" % (n, fix)
+             for n in sorted(called - listed)] +
             ["thin_syscall_twin.query lists syscalls::%s, which no Backing* "
-             "function calls" % n for n in sorted(listed - called)])
+             "function calls%s" % (n, fix) for n in sorted(listed - called)])
 
 
 RAW_NAMES_LINE_RE = re.compile(r"^let rawLibc .*$", re.MULTILINE)
@@ -610,16 +659,21 @@ def raw_names_problems(query_text, names_text):
     listed = set(re.findall(r'"(\w+)"', line.group(0))) if line else set()
     names = [l.strip() for l in names_text.splitlines()
              if l.strip() and not l.startswith("#")]
+    fix = ("; fix: make the `let rawLibc` list of "
+           "tools/style_matchers/raw_syscall.query and "
+           "tools/raw_syscalls_names.txt name the same functions, each once; "
+           "see docs/rules/style/no-raw-syscalls.md")
     if not listed or not names:
         return ["raw_syscall.query has no `let rawLibc` list, or "
-                "raw_syscalls_names.txt names nothing"]
-    return (["raw_syscalls_names.txt names %s twice" % n
+                "raw_syscalls_names.txt names nothing" + fix]
+    return (["raw_syscalls_names.txt names %s twice%s" % (n, fix)
              for n in sorted({n for n in names if names.count(n) > 1})] +
             ["raw_syscall.query does not list %s, which "
-             "raw_syscalls_names.txt names" % n
+             "raw_syscalls_names.txt names%s" % (n, fix)
              for n in sorted(set(names) - listed)] +
             ["raw_syscall.query lists %s, which raw_syscalls_names.txt "
-             "does not name" % n for n in sorted(listed - set(names))])
+             "does not name%s" % (n, fix)
+             for n in sorted(listed - set(names))])
 
 
 SUPPRESSION_RE = re.compile(r"\bNOLINT(?:NEXTLINE|BEGIN)?\b(?P<rest>[^\n]*)")
@@ -758,7 +812,8 @@ def run_scoped(output_paths, scope, allowlist_text, tidy_config_text, sources,
     return (failures + tidy_denials(tidy_config_text) +
             suppression_problems({path: text for path, text in sources.items()
                                   if path in scope}) +
-            compare(enforced, allowed, stale_suffixes=(".cc",)) +
+            compare(enforced, allowed, stale_suffixes=(".cc",),
+                    way_out=new_way_out) +
             compare(thin, thin_allowed, THIN_TWIN_ALLOWLIST, THIN_TWIN_FIX,
                     stale_suffixes=(".cc",)))
 
@@ -829,14 +884,16 @@ def sanitized_transition_problems(bzl_text, bazelrc_text):
     for name, option in (("SANITIZER_COPTS", "copt"),
                          ("SANITIZER_LINKOPTS", "linkopt")):
         if name not in tables:
-            problems.append("sanitized.bzl has no %s" % name)
+            problems.append("sanitized.bzl has no %s; fix: define %s in "
+                            "test/qemu/sanitized.bzl" % (name, name))
             continue
         for config in ("asan", "ubsan"):
             want = bazelrc_copts(bazelrc_text, config, option)
             if tables[name].get(config) != want:
                 problems.append(
                     "sanitized.bzl's %s[%r] is %s, but .bazelrc's "
-                    "build:%s --%s lines are %s" %
+                    "build:%s --%s lines are %s; fix: make that list in "
+                    "test/qemu/sanitized.bzl equal those lines, in order" %
                     (name, config, tables[name].get(config), config, option,
                      want))
     return problems
@@ -878,7 +935,10 @@ def unanalysed_problems(expected_text, output_paths):
         if path not in have:
             missing.setdefault(label, []).append(path)
     return ["%s is not analysed by the style checks "
-            "(no clang-query output for %s)" % (label, ", ".join(sorted(paths)))
+            "(no clang-query output for %s); fix: end the BUILD file of its "
+            "package with style_findings_here(); see "
+            "docs/rules/style/structural-style-checks.md"
+            % (label, ", ".join(sorted(paths)))
             for label, paths in sorted(missing.items())]
 
 
@@ -907,7 +967,8 @@ def run(output_paths, allowlist_text, tidy_config_text, sources, macros_text,
     enforced, thin = split_thin_twin(enforced)
     problems = (failures + tidy_denials(tidy_config_text) +
                 suppression_problems(sources) +
-                compare(enforced, parse_allowlist(allowlist_text)) +
+                compare(enforced, parse_allowlist(allowlist_text),
+                        way_out=new_way_out) +
                 compare(thin, parse_allowlist(thin_allowlist_text),
                         THIN_TWIN_ALLOWLIST, THIN_TWIN_FIX))
     problems += unanalysed_problems(expected_text, output_paths)
