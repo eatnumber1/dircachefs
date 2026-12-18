@@ -160,7 +160,7 @@ echo 2 >/proc/sys/vm/drop_caches
 # publishes the counters file (at its start).
 # F1536: the production daemon writes no counters
 if [ -e "$DCFS_COUNTERS_FILE" ]; then
-	"$TESTUTIL" waitcount "$DCFS_COUNTERS_FILE" lookup_nodes==0
+	wait_ok waitcount "$DCFS_COUNTERS_FILE" lookup_nodes==0 -- "$DAEMON_PID"
 else quiesce_daemon "$DAEMON_PID"; fi
 fds_forgotten=$(daemon_fd_count)
 if [ "$fds_forgotten" -eq $((fds_held - 1)) ]; then

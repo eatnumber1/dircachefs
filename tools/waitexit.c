@@ -198,18 +198,24 @@ int cmd_count(char *const args[], int count) {
  * ended. It counts the replies without an error (ok.*): a failed open is in
  * request.* but has no RELEASE. A key of a predicate may be a sum "A+B".
  * With NODES, lookup_nodes==NODES must hold too: the FORGETs after a
- * drop_caches or an unlink. */
+ * drop_caches or an unlink. The processes after "--" are waitcount's: the
+ * wait ends with a failure if one ends first. */
 int cmd_waithandles(char *const args[], int count) {
   static char before[1 << 20];
   char file_pred[2][128];
-  char *wait_args[4];
+  char **wait_args;
   char nodes_pred[64];
+  int head = 0, rc;
 
-  if (count != 2 && count != 3) {
+  while (head < count && strcmp(args[head], "--") != 0) head++;
+  if (head != 2 && head != 3) {
     fprintf(stderr,
-            "testutil waithandles: usage: waithandles FILE BEFORE [NODES]\n");
+            "testutil waithandles: usage: waithandles FILE BEFORE [NODES] "
+            "[-- PID...]\n");
     return 2;
   }
+  wait_args = calloc((size_t)count + 2, sizeof(*wait_args));
+  if (wait_args == NULL) return 2;
   read_counters(args[1], before, sizeof(before));
   snprintf(file_pred[0], sizeof(file_pred[0]),
            "ended.RELEASE-%lld==ok.OPEN+ok.CREATE-%lld",
@@ -222,34 +228,89 @@ int cmd_waithandles(char *const args[], int count) {
   wait_args[0] = args[0];
   wait_args[1] = file_pred[0];
   wait_args[2] = file_pred[1];
-  if (count == 3) {
+  if (head == 3) {
     snprintf(nodes_pred, sizeof(nodes_pred), "lookup_nodes==%s", args[2]);
     wait_args[3] = nodes_pred;
   }
-  return cmd_waitcount(wait_args, count + 1);
+  /* The predicates are head + 1 words with the file; "--" and the pids
+   * follow as they came. */
+  memcpy(wait_args + head + 1, args + head,
+         (size_t)(count - head) * sizeof(*wait_args));
+  rc = cmd_waitcount(wait_args, count + 1);
+  free(wait_args);
+  return rc;
 }
 
+/* The failure line of a wait that a watched process ended: the pid and each
+ * predicate that did not hold, with the value it had. */
+static void say_pid_ended(const char *pid, const char *text,
+                          const struct count_pred *preds, int first, int end) {
+  const char *sep = " before ";
+  int k;
+
+  fprintf(stderr, "testutil waitcount: pid %s ended", pid);
+  for (k = first; k < end; k++) {
+    if (pred_holds(text, &preds[k])) continue;
+    fprintf(stderr, "%s%s (now %lld", sep, preds[k].text,
+            counter_sum(text, preds[k].left) - preds[k].left_base);
+    if (preds[k].diff)
+      fprintf(stderr, " against %lld",
+              counter_sum(text, preds[k].right) - preds[k].right_base);
+    fprintf(stderr, ")");
+    sep = ", ";
+  }
+  fprintf(stderr, "\n");
+}
+
+/* waitcount FILE PRED... [-- PID...]: the "--" ends the predicates (none has
+ * one: each holds ">=" or "==") and starts the processes the count depends
+ * on. If one ends while a predicate does not hold, the wait ends with 1. */
 int cmd_waitcount(char *const args[], int count) {
   static char contents[1 << 20];
   struct count_pred *preds;
+  struct pollfd *fds;
   char *dir_copy;
-  int k, ifd, said = 0;
+  int k, ifd, end = 1, npids, ended, status = 0, said = 0;
 
-  if (count < 2) {
-    fprintf(stderr, "testutil waitcount: usage: waitcount FILE PRED...\n");
+  while (end < count && strcmp(args[end], "--") != 0) end++;
+  npids = end < count ? count - end - 1 : 0;
+  if (end < 2) {
+    fprintf(stderr,
+            "testutil waitcount: usage: waitcount FILE PRED... [-- PID...]\n");
     return 2;
   }
-  preds = calloc((size_t)count, sizeof(*preds));
-  if (preds == NULL) return 2;
-  for (k = 1; k < count; k++) {
+  preds = calloc((size_t)end, sizeof(*preds));
+  fds = calloc((size_t)npids + 1, sizeof(*fds));
+  if (preds == NULL || fds == NULL) {
+    free(preds);
+    free(fds);
+    return 2;
+  }
+  for (k = 1; k < end; k++) {
     if (!parse_pred(args[k], &preds[k])) {
       fprintf(stderr, "testutil waitcount: malformed predicate: %s\n", args[k]);
       free(preds);
+      free(fds);
       return 2;
     }
   }
+  /* fds[1+p] is the pidfd of args[end+1+p], or -1 if it was gone already
+   * (watch_pid has no fd for one); a pidfd is readable once it has exited. */
+  for (k = 0; k < npids; k++) {
+    int gone, pfd = watch_pid(args[end + 1 + k], &gone);
+
+    if (pfd == -1 && !gone) {
+      fprintf(stderr, "testutil waitcount: not a pid: %s\n", args[end + 1 + k]);
+      free(preds);
+      free(fds);
+      return 2;
+    }
+    fds[1 + k] = (struct pollfd){.fd = pfd, .events = POLLIN};
+  }
+  fds[0] = (struct pollfd){.events = POLLIN};
   dir_copy = strdup(args[0]);
   ifd = inotify_init1(IN_CLOEXEC);
+  fds[0].fd = ifd;
   /* The watch is in place before the first read, so a change after this
    * read wakes the read of the events below. */
   if (dir_copy == NULL || ifd == -1 ||
@@ -259,8 +320,12 @@ int cmd_waitcount(char *const args[], int count) {
     fprintf(stderr, "testutil waitcount: %s: %s\n", args[0], strerror(errno));
     free(dir_copy);
     free(preds);
+    free(fds);
     return 2;
   }
+  for (k = 0; k < npids && fds[1 + k].fd != -1; k++) {
+  }
+  ended = k < npids ? k : -1;
   for (;;) {
     char ev[4096];
     int fd = open(args[0], O_RDONLY | O_CLOEXEC);
@@ -277,25 +342,40 @@ int cmd_waitcount(char *const args[], int count) {
       contents[used] = '\0';
       close(fd);
     }
-    for (k = 1; k < count && holds; k++)
-      holds = pred_holds(contents, &preds[k]);
+    for (k = 1; k < end && holds; k++) holds = pred_holds(contents, &preds[k]);
     if (holds) break;
+    if (ended != -1) {
+      say_pid_ended(args[end + 1 + ended], contents, preds, 1, end);
+      status = 1;
+      break;
+    }
     if (!said) {
       fprintf(stderr, "testutil waitcount: waiting for %s:", args[0]);
-      for (k = 1; k < count; k++) fprintf(stderr, " %s", args[k]);
+      for (k = 1; k < end; k++) fprintf(stderr, " %s", args[k]);
       fprintf(stderr, "\n");
       said = 1;
     }
-    if (read(ifd, ev, sizeof(ev)) < 0 && errno != EINTR) {
+    for (k = 0; k <= npids; k++) fds[k].revents = 0;
+    if (poll(fds, (nfds_t)npids + 1, -1) == -1 && errno != EINTR) {
       print_err(errno);
-      close(ifd);
-      free(dir_copy);
-      free(preds);
-      return 2;
+      status = 2;
+      break;
     }
+    /* The events of the directory are drained, the file read again above. */
+    if ((fds[0].revents & POLLIN) && read(ifd, ev, sizeof(ev)) < 0 &&
+        errno != EINTR) {
+      print_err(errno);
+      status = 2;
+      break;
+    }
+    for (k = 0; k < npids && ended == -1; k++)
+      if (fds[1 + k].revents != 0) ended = k;
   }
   close(ifd);
+  for (k = 0; k < npids; k++)
+    if (fds[1 + k].fd != -1) close(fds[1 + k].fd);
   free(dir_copy);
   free(preds);
-  return 0;
+  free(fds);
+  return status;
 }

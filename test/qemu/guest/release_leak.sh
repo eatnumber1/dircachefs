@@ -169,7 +169,7 @@ echo 2 >/proc/sys/vm/drop_caches
 # The O_PATH descriptor goes with the FORGET. The script holds no dcfs inode
 # now (the writer is dead, no working directory on $MNT), so every node the
 # daemon had is forgotten, the root's too.
-"$TESTUTIL" waitcount "$DCFS_COUNTERS_FILE" lookup_nodes==0
+wait_ok waitcount "$DCFS_COUNTERS_FILE" lookup_nodes==0 -- "$DAEMON_PID"
 after_release=$(daemon_fd_count)
 if [ "$after_release" -eq "$before_open" ]; then
 	pass no-fd-leak

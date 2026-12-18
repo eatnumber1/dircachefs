@@ -3,8 +3,6 @@
 // pidfd_open and poll, and of testutil waitcount, which waits on inotify
 // events that the test makes by writing the counters file step by step.
 
-#include <bits/types/idtype_t.h>
-#include <bits/types/siginfo_t.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <sys/poll.h>
@@ -16,14 +14,24 @@
 // NOLINTNEXTLINE(modernize-deprecated-headers): the function is declared here.
 #include <stdlib.h>
 
+// SIGSTOP and SIGCONT: misc-include-cleaner attributes them to this C header.
+// NOLINTNEXTLINE(modernize-deprecated-headers): the macros are defined here.
+#include <signal.h>
+
 #include <cerrno>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
 
+#include "absl/status/statusor.h"
+#include "dcfs/backing_syscalls.h"
+#include "dcfs/fd.h"
+#include "dcfs/syscalls.h"
+#include "dcfs/syscalls_process.h"
 #include "dcfs/testonly/wrapper_calls.h"
 #include "gtest/gtest.h"
 #include "tools/testutil.h"
@@ -251,11 +259,20 @@ class Waiter {
     while (read(err_, &c, 1) == 1 && c != '\n') line += c;
     EXPECT_NE(line.find("waiting"), std::string::npos) << line;
   }
+  std::string Pid() const { return std::to_string(pid_); }
   // True while the child has not exited, without waiting for it.
-  bool Running() const {
-    siginfo_t info = {};
-    EXPECT_EQ(waitid(P_PID, pid_, &info, WEXITED | WNOHANG | WNOWAIT), 0);
-    return info.si_pid == 0;
+  bool Running() const { return Await(WEXITED | WNOHANG) == 0; }
+  // Blocks until the child has exited, leaving it to be waited for (a
+  // zombie, whose pidfd is readable).
+  void AwaitEnded() const { EXPECT_EQ(Await(WEXITED), pid_); }
+  // Stops the child and blocks until it is stopped: it runs no code, and
+  // so reads nothing, until Continue().
+  void Stop() const {
+    EXPECT_TRUE(dcfs::syscalls::kill(pid_, SIGSTOP).ok());
+    EXPECT_EQ(Await(WSTOPPED), pid_);
+  }
+  void Continue() const {
+    EXPECT_TRUE(dcfs::syscalls::kill(pid_, SIGCONT).ok());
   }
   // The exit status; blocks until the child exits.
   int Exit() const {
@@ -272,6 +289,13 @@ class Waiter {
   }
 
  private:
+  // waitid(2) of the child without reaping it: its pid if it changed, else 0.
+  pid_t Await(int options) const {
+    absl::StatusOr<dcfs::syscalls::WaitIdResult> changed =
+        dcfs::syscalls::waitid(pid_, options | WNOWAIT);
+    EXPECT_TRUE(changed.ok()) << changed.status();
+    return changed.ok() ? changed->pid : 0;
+  }
   pid_t pid_ = -1;
   int err_ = -1;
 };
@@ -285,19 +309,30 @@ class WaitcountTest : public testing::Test {
     file_ = dir_ + "/counters";
   }
   void TearDown() override {
-    for (std::string_view name : {"/counters", "/before"}) {
+    for (std::string_view name : {"/counters", "/before", "/holder"}) {
       unlink((dir_ + std::string(name)).c_str());
     }
     rmdir(dir_.c_str());
   }
   // Rewrites the counters file in place, as the counter does.
-  void Write(const std::string &text) {
-    int fd = open(file_.c_str(), O_WRONLY | O_CREAT | O_TRUNC, kCountersMode);
-    ASSERT_GE(fd, 0);
-    ASSERT_EQ(write(fd, text.data(), text.size()),
-              static_cast<ssize_t>(text.size()));
-    close(fd);
+  void Write(const std::string &text) { WriteTo(file_, text); }
+  static void WriteTo(const std::string &path, const std::string &text) {
+    absl::StatusOr<dcfs::FileDescriptor> fd =
+        dcfs::syscalls::open(path, O_WRONLY | O_CREAT | O_TRUNC, kCountersMode);
+    ASSERT_TRUE(fd.ok()) << fd.status();
+    absl::StatusOr<size_t> wrote =
+        dcfs::BackingWrite(*fd, text.data(), text.size());
+    ASSERT_TRUE(wrote.ok()) << wrote.status();
+    ASSERT_EQ(*wrote, text.size());
   }
+  // A process that lives until EndHolder(): a waitcount for a counter that
+  // EndHolder() sets. Ended and not yet reaped (holder.Exit()) it is a
+  // zombie, whose pidfd is readable.
+  std::unique_ptr<Waiter> StartHolder() {
+    return std::make_unique<Waiter>(
+        std::vector<std::string>{dir_ + "/holder", "ended==1"});
+  }
+  void EndHolder() { WriteTo(dir_ + "/holder", "ended 1\n"); }
   std::string dir_, file_;
 };
 
@@ -390,6 +425,78 @@ TEST_F(WaitcountTest, NoPredicateExitsTwo) {
   EXPECT_EQ(w.Exit(), 2);
 }
 
+// waitcount FILE PRED... -- PID...: a watched process that ends before
+// every predicate holds ends the wait with a failure naming it.
+TEST_F(WaitcountTest, WatchedPidEndingBeforeThePredicateFails) {
+  Write("lookup_nodes 00000000000000000003\n");
+  auto holder = StartHolder();
+  Waiter w({file_, "lookup_nodes==4", "--", holder->Pid()});
+  w.AwaitWaitingLine();
+  EXPECT_TRUE(w.Running());
+  EndHolder();
+  EXPECT_EQ(w.Exit(), 1);
+  std::string err = w.Stderr();
+  EXPECT_NE(err.find("pid " + holder->Pid() + " ended before lookup_nodes==4"),
+            std::string::npos)
+      << err;
+  EXPECT_NE(err.find("(now 3)"), std::string::npos) << err;
+  EXPECT_EQ(holder->Exit(), 0);
+}
+
+TEST_F(WaitcountTest, WatchedPidAlreadyGoneFails) {
+  Write("lookup_nodes 00000000000000000003\n");
+  auto gone = StartHolder();
+  std::string pid = gone->Pid();
+  EndHolder();
+  EXPECT_EQ(gone->Exit(), 0);
+  Waiter w({file_, "lookup_nodes==4", "--", pid});
+  EXPECT_EQ(w.Exit(), 1);
+  EXPECT_NE(w.Stderr().find("pid " + pid + " ended before lookup_nodes==4"),
+            std::string::npos);
+}
+
+TEST_F(WaitcountTest, PredicateHoldingBeforeAPidEndsReturnsZero) {
+  Write("lookup_nodes 00000000000000000003\n");
+  auto holder = StartHolder();
+  Waiter w({file_, "lookup_nodes==4", "--", holder->Pid()});
+  w.AwaitWaitingLine();
+  Write("lookup_nodes 00000000000000000004\n");
+  EXPECT_EQ(w.Exit(), 0);
+  EndHolder();
+  EXPECT_EQ(holder->Exit(), 0);
+}
+
+TEST_F(WaitcountTest, PredicateAlreadyHoldingIgnoresAGonePid) {
+  Write("lookup_nodes 00000000000000000004\n");
+  auto gone = StartHolder();
+  std::string pid = gone->Pid();
+  EndHolder();
+  EXPECT_EQ(gone->Exit(), 0);
+  Waiter w({file_, "lookup_nodes==4", "--", pid});
+  EXPECT_EQ(w.Exit(), 0);
+}
+
+// The pid is seen ended and the file satisfied at once: the file is read
+// again after the wake, so the count that holds is the verdict.
+TEST_F(WaitcountTest, PredicateHoldingWhenThePidEndsIsReadAfterTheWake) {
+  Write("lookup_nodes 00000000000000000003\n");
+  auto holder = StartHolder();
+  Waiter w({file_, "lookup_nodes==4", "--", holder->Pid()});
+  w.AwaitWaitingLine();
+  w.Stop();
+  Write("lookup_nodes 00000000000000000004\n");
+  EndHolder();
+  holder->AwaitEnded();
+  w.Continue();
+  EXPECT_EQ(w.Exit(), 0);
+  EXPECT_EQ(holder->Exit(), 0);
+}
+
+TEST_F(WaitcountTest, NotAPidAfterTheSeparatorExitsTwo) {
+  Waiter w({file_, "lookup_nodes==4", "--", "x"});
+  EXPECT_EQ(w.Exit(), 2);
+}
+
 // testutil count: the value of one counter, 0 for a key or a file not there.
 TEST_F(WaitcountTest, CountPrintsTheCounterOrZero) {
   Write("request.READ 9\nrequest.WRITE 2\n");
@@ -453,6 +560,32 @@ TEST_F(WaithandlesTest, EndsOnlyWhenBothPairsAreSettled) {
       "ok.OPEN 3\nended.RELEASE 2\nok.OPENDIR 1\n"
       "ended.RELEASEDIR 1\n");
   EXPECT_EQ(w.Exit(), 0);
+}
+
+TEST_F(WaithandlesTest, WatchedPidEndingBeforeTheHandlesSettleFails) {
+  WriteBefore("ok.OPEN 1\n");
+  Write("ok.OPEN 3\nended.RELEASE 0\n");
+  auto daemon = StartHolder();
+  Waiter w({file_, before_, "--", daemon->Pid()}, cmd_waithandles);
+  w.AwaitWaitingLine();
+  EXPECT_TRUE(w.Running());
+  EndHolder();
+  EXPECT_EQ(w.Exit(), 1);
+  EXPECT_NE(w.Stderr().find("pid " + daemon->Pid() + " ended before "),
+            std::string::npos);
+  EXPECT_EQ(daemon->Exit(), 0);
+}
+
+TEST_F(WaithandlesTest, WatchedPidAndNodesSettleBeforeThePidEnds) {
+  WriteBefore("ok.OPEN 1\n");
+  Write("ok.OPEN 3\nended.RELEASE 0\nlookup_nodes 5\n");
+  auto daemon = StartHolder();
+  Waiter w({file_, before_, "2", "--", daemon->Pid()}, cmd_waithandles);
+  w.AwaitWaitingLine();
+  Write("ok.OPEN 3\nended.RELEASE 2\nlookup_nodes 2\n");
+  EXPECT_EQ(w.Exit(), 0);
+  EndHolder();
+  EXPECT_EQ(daemon->Exit(), 0);
 }
 
 TEST_F(WaithandlesTest, ACreateGetsARelease) {

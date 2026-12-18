@@ -19,6 +19,15 @@
 pass() { echo "TEST $1 PASS"; }
 fail() { echo "TEST $1 FAIL ($2)"; FAILED=1; }
 skip() { echo "TEST $1 SKIP ($2)"; }
+# wait_ok SUBCOMMAND ARGUMENT...: `testutil SUBCOMMAND ARGUMENT...`, a wait
+# on the daemon (waitcount, waithandles). If it fails, which it does as soon
+# as a process it watches ends, the check wait-SUBCOMMAND FAILs with the last
+# line it said (the pid and the count that can no longer be reached) and the
+# run ends: no later cell would give a cause. (A script does not stop on an
+# error, so a failed wait would otherwise go on, a cp of the counters skipped
+# and a wait on stale ones passing.)
+wait_ok() { wo_out=$(testutil "$@" 2>&1) ||
+	{ fail "wait-$1" "$(echo "$wo_out" | tail -n 1)"; exit "$FAILED"; }; }
 # require_commands NAME...: FAILs the run (check guest-commands) naming
 # every NAME that is not a command here. A script whose command is missing
 # would otherwise only print "<name>: not found" and carry on: the guests'
@@ -141,10 +150,8 @@ is_mounted() { grep -q " $1 " /proc/mounts; }
 # not ls or find: busybox ls ends a listing at a readdir error without saying
 # so, rc 0 and nothing printed.
 list_names() {
-	ln_out=$("${TESTUTIL:-/bin/testutil}" readdir-ino "$1") || {
-		echo "$ln_out"
-		return 1
-	}
+	ln_out=$("${TESTUTIL:-/bin/testutil}" readdir-ino "$1") ||
+		{ echo "$ln_out"; return 1; }
 	echo "$ln_out" | awk '$1 != "." && $1 != ".." {print $1}' | sort
 }
 
@@ -308,7 +315,7 @@ drop_caches_quiesced() {
 	drop_caches
 	kill -0 "${DAEMON_PID:-}" 2>/dev/null || return 0
 	[ -e "$DCFS_COUNTERS_FILE" ] || { quiesce_daemon "$DAEMON_PID"; return; }
-	testutil waitcount "$DCFS_COUNTERS_FILE" "lookup_nodes==$1"
+	wait_ok waitcount $DCFS_COUNTERS_FILE lookup_nodes==$1 -- $DAEMON_PID
 }
 
 # --- daemon activity probes (write.sh, passthrough.sh) -------------------

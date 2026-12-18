@@ -185,6 +185,8 @@
 //test/qemu:time_travel_mounted_btrfs_test_bin
 //test/qemu:time_travel_image_test_bin
 //test/qemu:uml_time_travel_host_test
+# The waitcount tests write the counters file a waitcount reads (BackingWrite)
+//test/qemu:waitexit_test_bin
 //dcfs:fd_test_bin
 //dcfs:file_handle_test_bin
 //dcfs:fuse_request_channel_test_bin

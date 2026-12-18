@@ -122,11 +122,13 @@ sleep_until() {
 # fail with, the failed disk) and the daemon past the FORGETs that sent, so
 # that the next request for a name reaches the daemon. Its argument is the
 # number of dcfs inodes this script holds then, which the kernel does not
-# forget: the daemon's lookup_nodes settles at it. The pins of
+# forget: the daemon's lookup_nodes settles at it. The wait ends with a
+# failure if the daemon, or a process of its optional second argument (the
+# pids of the holders the number counts), ends first. The pins of
 # pin_inodes are on the backing filesystem, not on dcfs.
 quiet() {
 	echo 3 >/proc/sys/vm/drop_caches
-	"$TESTUTIL" waitcount "$DCFS_COUNTERS_FILE" "lookup_nodes==$1"
+	wait_ok waitcount $DCFS_COUNTERS_FILE lookup_nodes==$1 -- $DAEMON_PID $2
 }
 
 # stop_writer: ends the process holding a file open for writing.
@@ -428,7 +430,7 @@ run_mode() {
 	# The writer's page stays dirty: the failure must meet it.
 	[ "$FSTYPE" = btrfs ] && [ "$PIN" = 1 ] && pin_inodes
 	# Held: the writer's file, its directory wd and the mode's tree $R.
-	quiet 3 && cp "$DCFS_COUNTERS_FILE" /tmp/counters.before
+	quiet 3 "$WRITER_PID" && cp "$DCFS_COUNTERS_FILE" /tmp/counters.before
 	# 2. inject. A mode that fails writes needs the filesystem's journal to
 	# meet the errors: a change and a sync (as guest/fault_backing.sh).
 	if inject; then
@@ -480,9 +482,9 @@ b$S"
 	# read reached the device, so its error (/tmp/lh$S, no READY) is the
 	# verdict and ln is not held: the daemon settles at three, not four.
 	sh -c 'cd "$1"&&echo READY&&exec tail -f /dev/null' h "$M/ln" >/tmp/lh$S 2>&1 &
-	PIN_PIDS="$PIN_PIDS $!"
+	PIN_PIDS="$PIN_PIDS $!" HELD="$WRITER_PID $!"
 	# Held: the three of the writer, and ln, the working directory of tail.
-	"$TESTUTIL" waitline /tmp/lh$S READY $! && quiet 4 || quiet 3
+	$TESTUTIL waitline /tmp/lh$S READY $! && quiet 4 "$HELD" || quiet 3 $WRITER_PID
 	ga_valid=$(sql "SELECT attrs_valid FROM inodes WHERE backing_ino = $ino_ta")
 	echo "fault_recover: $MODE: getattr-fails: attrs_valid=$ga_valid"
 	GA="grep -q READY /tmp/lh$S||! cat /tmp/lh$S&&stat -c %s $M/ln/target$S"
@@ -527,7 +529,7 @@ b$S"
 	fi
 	# 4. what the database says, while the daemon is idle.
 	# The RELEASEs of the handles the operations opened since the snapshot.
-	"$TESTUTIL" waithandles "$DCFS_COUNTERS_FILE" /tmp/counters.before
+	wait_ok waithandles $DCFS_COUNTERS_FILE /tmp/counters.before -- $DAEMON_PID
 	daemon_ok "$MODE-daemon-alive-after-errors"
 	# Every name the failed operations touched exists on the backing
 	# filesystem, so none may be recorded absent (an unknown one is right).

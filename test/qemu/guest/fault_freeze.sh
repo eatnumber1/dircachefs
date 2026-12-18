@@ -90,7 +90,7 @@ quiet() {
 	echo 3 >/proc/sys/vm/drop_caches
 	# Nothing of dcfs is held here (no open descriptor, no working directory
 	# on $MNT): every inode the kernel cached is forgotten, the root's too.
-	"$TESTUTIL" waitcount "$DCFS_COUNTERS_FILE" lookup_nodes==0
+	wait_ok waitcount "$DCFS_COUNTERS_FILE" lookup_nodes==0 -- "$DAEMON_PID"
 }
 
 # probe NAME CMD...: CMD in the background; sets PROBE to answered (it ended

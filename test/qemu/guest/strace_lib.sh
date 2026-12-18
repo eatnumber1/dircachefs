@@ -226,7 +226,7 @@ strace_op() {
   rm -f "$STRACE_DIR/$so_name.raw"
   # Every handle opened before is released: an earlier command's RELEASE
   # must not land in this op's window.
-  testutil waithandles "$STRACE_COUNTERS" /dev/null
+  wait_ok waithandles "$STRACE_COUNTERS" /dev/null -- "$DAEMON_PID"
   cp "$STRACE_COUNTERS" "$STRACE_DIR/$so_name.before"
   so_stmts=$(counter_value steps)
   so_txns=$(counter_value transactions)
@@ -248,8 +248,8 @@ strace_op() {
   # The RELEASEs of the handles COMMAND opened come after its closes, and
   # the FORGETs of a drop_caches or an unlink after them: STRACE_NODES, when
   # set, is the dcfs inodes the daemon holds a lookup for once they land.
-  testutil waithandles "$STRACE_COUNTERS" "$STRACE_DIR/$so_name.before" \
-    ${STRACE_NODES:+"$STRACE_NODES"}
+  wait_ok waithandles "$STRACE_COUNTERS" "$STRACE_DIR/$so_name.before" \
+    ${STRACE_NODES:+"$STRACE_NODES"} -- "$DAEMON_PID"
   kill -TERM "$so_pid" 2>/dev/null || true
   wait "$so_pid" 2>/dev/null || true
   strace_reduce "$SRC" "$(dirname "$DB")" <"$STRACE_DIR/$so_name.raw" >"$STRACE_DIR/$so_name.all"

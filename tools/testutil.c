@@ -245,7 +245,7 @@
  *       the log entries from <entries> (crash_states log-list's output)
  *       <from> to <to>, or the totals and the shell variables they set
  *       (test/qemu/judge_summary.h).
- *   testutil waitcount <file> <predicate>...
+ *   testutil waitcount <file> <predicate>... [-- <pid>...]
  *       Waits, with no timeout and no polling interval, until every
  *       predicate holds over <file>, a counters file of lines "<key>
  *       <decimal>" (a key not in it counts as 0), then exits 0. A predicate
@@ -253,13 +253,18 @@
  *       inotify watch on the file's directory wakes it at each change, also
  *       the file's creation or replacement by rename; it says what it waits
  *       for on stderr before its first wait. Exits 2 on a malformed
- *       predicate or an unwatchable directory.
+ *       predicate, a pid that is not one or an unwatchable directory.
+ *       The pids after "--" (no predicate holds one: each has ">=" or
+ *       "==") are the processes the count depends on: if one ends (or was
+ *       gone at the start) before every predicate holds, the count can no
+ *       longer be reached, and the wait ends with a line naming the pid
+ *       and the predicates still false, and exit 1.
  *   testutil count <file> <key>
  *       Prints the value of the counter <key> of the counters file <file>
  *       (0 for a key or a file that is not there): a delta of it over the
  *       test's own syscalls needs no wait, their replies being counted when
  *       they return (guest/passthrough.sh, guest/write.sh).
- *   testutil waithandles <file> <before> [<nodes>]
+ *   testutil waithandles <file> <before> [<nodes>] [-- <pid>...]
  *       Waits, as waitcount does, until the daemon has ended a RELEASE for
  *       every OPEN and CREATE and a RELEASEDIR for every OPENDIR it
  *       replied since <before>, an earlier copy of the counters file (the
@@ -268,7 +273,8 @@
  *       theirs there, and the same for the directory pair. A failed OPEN
  *       or CREATE has no RELEASE and is not in ok.*. With
  *       <nodes>, lookup_nodes must also equal it (the FORGETs after a
- *       drop_caches or an unlink). Used by
+ *       drop_caches or an unlink). The pids after "--" are waitcount's:
+ *       the wait ends with a failure if one ends first. Used by
  *       guest/request_counts.sh and guest/strace_lib.sh.
  *   testutil opath-hold <path>
  *       open(2)s <path> O_PATH, prints "READY", and sleeps forever with it
@@ -3069,9 +3075,9 @@ int main(int argc, char *argv[]) {
       "       testutil waitexit <pid>...\n"
       "       testutil judge-summary <failures-with-entries|totals> "
       "<argument>...\n"
-      "       testutil waitcount <file> <predicate>...\n"
+      "       testutil waitcount <file> <predicate>... [-- <pid>...]\n"
       "       testutil count <file> <key>\n"
-      "       testutil waithandles <file> <before> [nodes]\n"
+      "       testutil waithandles <file> <before> [nodes] [-- <pid>...]\n"
       "       testutil fsync <path>\n"
       "       testutil nfs-trace <arm|freeze|dump|verify|disarm>\n"
       "       testutil syncfs <path>\n"

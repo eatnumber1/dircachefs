@@ -652,7 +652,7 @@ echo 2 >/proc/sys/vm/drop_caches
 # The script holds no dcfs inode now (the mapping's process is dead, the
 # descriptors are closed, no working directory on $MNT), so every node the
 # daemon had is forgotten, the root's too.
-"$TESTUTIL" waitcount "$DCFS_COUNTERS_FILE" lookup_nodes==0
+wait_ok waitcount "$DCFS_COUNTERS_FILE" lookup_nodes==0 -- "$DAEMON_PID"
 mm_src=$(stat -c %Y "$SRC/mm2")
 mm_mnt=$(stat -c %Y "$MNT/mm2")
 if [ "$mm_src" != 1000000000 ] && [ "$mm_mnt" = "$mm_src" ]; then

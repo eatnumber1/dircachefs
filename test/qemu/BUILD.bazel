@@ -1944,8 +1944,12 @@ wrapped_qemu_cc_test(
         "-Wl,--wrap=poll",
     ],
     deps = [
+        "//dcfs:backing_syscalls",
+        "//dcfs:syscalls",
+        "//dcfs:syscalls_process",
         "//dcfs/testonly:wrapper_calls",
         "//tools:waitexit",
+        "@absl//absl/status:statusor",
         "@googletest//:gtest_main",
     ],
 )
