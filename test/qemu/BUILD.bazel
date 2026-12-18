@@ -4965,6 +4965,23 @@ filegroup(
     visibility = ["//tools:__pkg__"],  # host_sh_structure_test: it is complete
 )
 
+# The guest scripts a host script sources or reads (their functions are the
+# ones host_script_commands_test knows; their own commands run in guests): a
+# shell file a host script names is a host library whatever directory it is in
+# (host_sh_structure_test). Each is also in guest_scripts.
+filegroup(
+    name = "host_sourced_guest_scripts",
+    testonly = True,
+    srcs = [
+        "guest/cost_lib.sh",
+        "guest/fault_lib.sh",
+        "guest/kernel_mode_lib.sh",
+        "guest/ram_disks_lib.sh",
+        "guest/strace_lib.sh",
+    ],
+    visibility = ["//tools:__pkg__"],  # host_sh_structure_test
+)
+
 # Every command of every host script is an applet host_tools links
 # (host_script_commands_test.cc).
 cc_test(

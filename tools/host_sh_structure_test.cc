@@ -2,12 +2,9 @@
 // Every sh_test is a host_sh_test (test/qemu/host_sh.bzl, row F1523) or a
 // known-unconverted one (a list that only shrinks), run-qemu.sh's too (row
 // F1544); each sh_binary is an excluded one, with its reason.
-// Inputs: UNTAGGED_SH_TESTS (//tools:untagged_sh_tests); HOST_SH_SCRIPTS
-// (//tools:host_sh_scripts); HOST_SH_ENTRIES and HOST_SH_LIBRARIES, what
-// host_script_commands_test reads; HOST_SH_CLOSURE, every .sh in a
-// host_sh_test's srcs or data closure (//tools:host_sh_closure); GUEST_SCRIPTS
-// (//test/qemu:guest_scripts); BUILD_FILES, for the sh_binary rules.
+// Inputs are the environment variables of this test's BUILD rule.
 #include <algorithm>
+#include <cstddef>
 #include <fstream>
 #include <iterator>
 #include <map>
@@ -148,6 +145,81 @@ std::vector<std::string> UnlistedScripts(
   return unlisted;
 }
 
+// Whether `c` is a letter, a digit or one of `more`.
+bool ContinuesAName(char c, std::string_view more) {
+  if (absl::ascii_isalnum(c)) return true;
+  return absl::StrContains(more, c);
+}
+
+// Whether `text` names `name` as a whole file name: not as the end of a longer
+// one (cost_lib.sh is not lib.sh).
+bool NamesFile(std::string_view text, std::string_view name) {
+  for (size_t at = text.find(name); at != std::string_view::npos;
+       at = text.find(name, at + 1)) {
+    if (at > 0 && ContinuesAName(text[at - 1], "_-.")) continue;
+    size_t end = at + name.size();
+    if (end < text.size() && ContinuesAName(text[end], "_")) continue;
+    return true;
+  }
+  return false;
+}
+
+// Whether a line of `text` that is code, not a comment, and sources or runs a
+// file (starts with `.`, `source`, `sh` or `exec`) names `name`.
+bool SourcesOrRuns(std::string_view text, std::string_view name) {
+  for (std::string_view line : absl::StrSplit(text, '\n')) {
+    line = absl::StripLeadingAsciiWhitespace(line);
+    if (size_t hash = line.find(" #"); hash != std::string_view::npos) {
+      line = line.substr(0, hash);
+    }
+    bool runs =
+        absl::StartsWith(line, ". ") || absl::StartsWith(line, "source ") ||
+        absl::StartsWith(line, "sh ") || absl::StartsWith(line, "exec ");
+    if (runs && NamesFile(line, name)) return true;
+  }
+  return false;
+}
+
+// The guest scripts of the closure that a host script sources or runs, by path
+// or by file name, and that no host list holds: a guest script a host script
+// reads or runs is read by host_script_commands_test as a host library (row
+// F1569).
+std::vector<std::string> NamedGuestScriptsNotListed(
+    const std::vector<std::string> &closure,
+    const std::vector<std::string> &guest, const std::vector<std::string> &host,
+    const std::vector<std::string> &host_texts) {
+  std::vector<std::string> named;
+  for (const std::string &path : closure) {
+    if (!absl::c_linear_search(guest, path) ||
+        absl::c_linear_search(host, path)) {
+      continue;
+    }
+    std::string_view name = std::string_view(path).substr(path.rfind('/') + 1);
+    if (absl::c_any_of(host_texts, [&](const std::string &text) {
+          return SourcesOrRuns(text, name);
+        })) {
+      named.push_back(path);
+    }
+  }
+  return named;
+}
+
+// The guest scripts among `closure` (what host tests that do not run a guest
+// ship) that no host list holds.
+std::vector<std::string> GuestScriptsOfHostTests(
+    const std::vector<std::string> &closure,
+    const std::vector<std::string> &guest,
+    const std::vector<std::string> &host) {
+  std::vector<std::string> listed_not;
+  for (const std::string &path : closure) {
+    if (absl::c_linear_search(guest, path) &&
+        !absl::c_linear_search(host, path)) {
+      listed_not.push_back(path);
+    }
+  }
+  return listed_not;
+}
+
 // The library entries that no host_sh_test's closure holds.
 std::vector<std::string> StaleLibraries(
     const std::vector<std::string> &closure,
@@ -234,12 +306,59 @@ TEST(HostShStructure, EveryShippedShellFileIsHostListedOrGuestOnly) {
       PathsOfLabels(Lines(ReadFile(RequiredVariable("HOST_SH_CLOSURE"))));
   std::vector<std::string> host = Words("HOST_SH_ENTRIES");
   std::vector<std::string> libraries = Words("HOST_SH_LIBRARIES");
+  std::vector<std::string> sourced = Words("HOST_SH_SOURCED_GUEST");
+  libraries.insert(libraries.end(), sourced.begin(), sourced.end());
   host.insert(host.end(), libraries.begin(), libraries.end());
   EXPECT_THAT(UnlistedScripts(closure, host, Words("GUEST_SCRIPTS")), IsEmpty())
       << "a shell file a host_sh_test ships, on no list: add it to "
          "//test/qemu:host_library_scripts (or host_entry_scripts)";
   EXPECT_THAT(StaleLibraries(closure, libraries), IsEmpty())
       << "in //test/qemu:host_library_scripts, in no host_sh_test's closure";
+}
+
+// A guest script that a host script sources or runs by name is a host library
+// wherever it lives: it is on a host list, read by host_script_commands_test.
+// Not seen: a name built at run time, and a path a script gets only from the
+// BUILD file (the test below covers the tests that run no guest).
+TEST(HostShStructure, NoGuestScriptAHostScriptNamesIsOffTheHostLists) {
+  std::vector<std::string> closure =
+      PathsOfLabels(Lines(ReadFile(RequiredVariable("HOST_SH_CLOSURE"))));
+  std::vector<std::string> host = Words("HOST_SH_ENTRIES");
+  for (std::string_view variable :
+       {"HOST_SH_LIBRARIES", "HOST_SH_SOURCED_GUEST"}) {
+    std::vector<std::string> more = Words(variable);
+    host.insert(host.end(), more.begin(), more.end());
+  }
+  std::vector<std::string> texts;
+  texts.reserve(host.size());
+  for (const std::string &path : host) texts.push_back(ReadFile(path));
+  EXPECT_THAT(
+      NamedGuestScriptsNotListed(closure, Words("GUEST_SCRIPTS"), host, texts),
+      IsEmpty())
+      << "a guest script a host script names, on no host list: add it to "
+         "//test/qemu:host_sourced_guest_scripts";
+}
+
+// The guest scripts that the host tests which do not run a guest ship (as
+// data or in args or env: the path a script is given is not in its text) are
+// read on the host. //tools:host_only_closure leaves out guest_syntax_test.sh,
+// which holds every guest script only to check its syntax.
+TEST(HostShStructure, NoGuestScriptAHostOnlyTestShipsIsOffTheHostLists) {
+  std::vector<std::string> closure = PathsOfLabels(
+      Lines(ReadFile(RequiredVariable("HOST_SH_HOST_ONLY_CLOSURE"))));
+  std::vector<std::string> host = Words("HOST_SH_ENTRIES");
+  for (std::string_view variable :
+       {"HOST_SH_LIBRARIES", "HOST_SH_SOURCED_GUEST"}) {
+    std::vector<std::string> more = Words(variable);
+    host.insert(host.end(), more.begin(), more.end());
+  }
+  // Read as data, not run or sourced: run_qemu_verdict_test.sh seds the OOM
+  // pattern out of guest/lib.sh and compares it with guest/init's.
+  host.emplace_back("test/qemu/guest/lib.sh");
+  EXPECT_THAT(GuestScriptsOfHostTests(closure, Words("GUEST_SCRIPTS"), host),
+              IsEmpty())
+      << "a guest script a host test ships, on no host list: add it to "
+         "//test/qemu:host_sourced_guest_scripts";
 }
 
 // The checks find what they are for.
@@ -257,6 +376,46 @@ TEST(HostShStructure, FindsAnUnlistedScriptAndAStaleLibrary) {
   EXPECT_THAT(StaleLibraries(closure, {"a/lib.sh"}), IsEmpty());
   EXPECT_THAT(StaleLibraries(closure, {"a/lib.sh", "a/gone.sh"}),
               ElementsAre("a/gone.sh"));
+}
+
+TEST(HostShStructure, FindsAGuestScriptAHostTestShipsAndNoListHolds) {
+  std::vector<std::string> guest = {"t/guest/a_lib.sh", "t/guest/b.sh"};
+  EXPECT_THAT(GuestScriptsOfHostTests({"t/guest/a_lib.sh", "t/x.sh"}, guest,
+                                      {"t/x.sh"}),
+              ElementsAre("t/guest/a_lib.sh"));
+  EXPECT_THAT(GuestScriptsOfHostTests({"t/guest/a_lib.sh"}, guest,
+                                      {"t/guest/a_lib.sh"}),
+              IsEmpty());
+}
+
+TEST(HostShStructure, FindsAGuestScriptAHostScriptNamesAndNoListHolds) {
+  std::vector<std::string> closure = {"t/guest/foo_lib.sh", "t/guest/g.sh",
+                                      "t/guest/lib.sh"};
+  const std::vector<std::string> &guest = closure;
+  std::vector<std::string> texts = {". \"$DIR/guest/foo_lib.sh\"\n",
+                                    "source cost_lib.sh # not lib.sh\n",
+                                    "# . g.sh\necho g.sh lib.sh\n"};
+  // Named by path, not listed.
+  EXPECT_THAT(NamedGuestScriptsNotListed(closure, guest, {"a/e.sh"}, texts),
+              ElementsAre("t/guest/foo_lib.sh"));
+  // Named and listed.
+  EXPECT_THAT(NamedGuestScriptsNotListed(
+                  closure, guest, {"a/e.sh", "t/guest/foo_lib.sh"}, texts),
+              IsEmpty());
+  // Named by file name alone, in a text of its own, as a command.
+  EXPECT_THAT(
+      NamedGuestScriptsNotListed(closure, guest, {}, {"  sh \"$d/g.sh\"\n"}),
+      ElementsAre("t/guest/g.sh"));
+  // Not named by any host script (lib.sh is the end of another name).
+  EXPECT_THAT(
+      NamedGuestScriptsNotListed(closure, guest, {"t/guest/foo_lib.sh"}, texts),
+      IsEmpty());
+  // Named in a comment or as an argument is not read.
+  EXPECT_THAT(NamedGuestScriptsNotListed(closure, guest, {"t/guest/foo_lib.sh"},
+                                         {texts[2]}),
+              IsEmpty());
+  // Not a guest script: another list's business.
+  EXPECT_THAT(NamedGuestScriptsNotListed(closure, {}, {}, texts), IsEmpty());
 }
 
 // The checks find what they are for.

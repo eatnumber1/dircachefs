@@ -2520,6 +2520,27 @@ genquery(
     scope = TEST_ROOTS,
 )
 
+# The same for the host_sh_tests that run no guest (not those whose script is
+# run-qemu.sh) and not guest_syntax_test.sh, which holds every guest script
+# only to check its syntax: a guest script in it is read on the host. Not seen:
+# a test that ships a guest script it does not read (a known exclusion is
+# only guest_syntax_test.sh).
+genquery(
+    name = "host_only_closure",
+    expression = ("filter('^//', filter('\\.sh$', kind('source file', " +
+                  "deps((attr(tags, 'dcfs-host-sh', tests(set(%s))) except " +
+                  "attr(srcs, 'run-qemu\\.sh|guest_syntax_test\\.sh', " +
+                  "attr(tags, 'dcfs-host-sh', tests(set(%s))))))))) ") % (
+        " ".join(TEST_ROOTS),
+        " ".join(TEST_ROOTS),
+    ),
+    opts = [
+        "--noimplicit_deps",
+        "--output=label",
+    ],
+    scope = TEST_ROOTS,
+)
+
 # Every sh_test is a host_sh_test or a known-unconverted one, every sh_binary
 # an excluded one, each with its reason (host_sh_structure_test.cc). Not in
 # test/qemu: its closure reaches the whole tree through the genqueries'
@@ -2531,6 +2552,7 @@ cc_test(
     srcs = ["host_sh_structure_test.cc"],
     data = [
         ":all_build_files",
+        ":host_only_closure",
         ":host_sh_closure",
         ":host_sh_scripts",
         ":untagged_sh_tests",
@@ -2538,6 +2560,7 @@ cc_test(
         "//test/qemu:guest_scripts",
         "//test/qemu:host_entry_scripts",
         "//test/qemu:host_library_scripts",
+        "//test/qemu:host_sourced_guest_scripts",
         "//test/qemu:run_qemu_drivers",
     ],
     env = {
@@ -2546,9 +2569,11 @@ cc_test(
         "TRACE_BZL": "$(rootpath //formal:trace.bzl)",
         "GUEST_SCRIPTS": "$(rootpaths //test/qemu:guest_scripts)",
         "HOST_SH_CLOSURE": "$(rootpath :host_sh_closure)",
+        "HOST_SH_HOST_ONLY_CLOSURE": "$(rootpath :host_only_closure)",
         "HOST_SH_ENTRIES": "$(rootpaths //test/qemu:host_entry_scripts)",
         "HOST_SH_LIBRARIES": "$(rootpaths //test/qemu:host_library_scripts)",
         "HOST_SH_SCRIPTS": "$(rootpath :host_sh_scripts)",
+        "HOST_SH_SOURCED_GUEST": "$(rootpaths //test/qemu:host_sourced_guest_scripts)",
         "UNTAGGED_SH_TESTS": "$(rootpath :untagged_sh_tests)",
     },
     target_compatible_with = HOST_ONLY_CC_COMPATIBLE,
