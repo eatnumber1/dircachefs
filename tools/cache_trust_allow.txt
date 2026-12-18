@@ -14,9 +14,9 @@
 # The list only shrinks: a line whose test no longer carries the tag, or no
 # longer exists, fails the test; a tag with no line fails it too. Do not add a
 # line for a new test; give the test what it needs declared instead, and take
-# the tag off. The exception is a test that must read the accelerator: no
-# declared need keeps it off the remote executors, so only the tag does, and it
-# takes a no-remote-exec line, by a `Grows:` trailer that Main judges.
+# the tag off. The exception is a test that must run off the remote executors
+# (it reads the accelerator, or declares needs = ["smp"]): it takes a
+# no-remote-exec line, by a `Grows:` trailer that Main judges.
 # What the check cannot catch: a test that takes the real path of some other
 # source file, or BUILD_WORKSPACE_DIRECTORY, and so reaches the tree without
 # being handed //:MODULE.bazel.

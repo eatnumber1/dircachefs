@@ -87,39 +87,49 @@ constexpr Fix kPackageFix = {
         "add its package to TREE_PACKAGES and call tree_files() in its "
         "BUILD file (tools/tree_files.bzl)",
     .removed = "git add the file, or delete it (tools/tree_files.bzl)"};
-// PROTO_FILES: the env of //tools:tree_files_test in tools/BUILD.bazel.
+// PROTO_FILES: the env of //tools:tree_files_test in tools/BUILD.bazel, which
+// names the one .proto, and its data.
 constexpr Fix kProtoFix = {
     .added =
         "add the .proto to the data of //tools:tree_files_test and to "
         "PROTO_FILES in tools/BUILD.bazel (rootpaths for a list)",
     .removed =
-        "git add the file, or delete it and its label in PROTO_FILES "
-        "(tools/BUILD.bazel)"};
-// DOC_FILES: docs_for_totw in BUILD.bazel, and .claude/settings.json.
+        "git add the file, or delete it and its label in the data and "
+        "PROTO_FILES of //tools:tree_files_test (tools/BUILD.bazel)"};
+// DOC_FILES: docs_for_totw in BUILD.bazel, and .claude/settings.json. The
+// wanted list is Tracked(documents), a subset of the declared list, so no
+// tracked file is missing from it and `added` never prints.
 constexpr Fix kDocFix = {
-    .added = "add it to docs_for_totw in BUILD.bazel",
+    .added = "",
     .removed =
         "git add the file, or remove its label from docs_for_totw in "
         "BUILD.bazel or from DOC_FILES in tools/BUILD.bazel"};
-// GUEST_FILES: tree_guest in test/qemu/BUILD.bazel globs guest/**.
+// GUEST_FILES: tree_guest in test/qemu/BUILD.bazel globs guest/**. A tracked
+// file it misses is in the index but not in the tree, or below a BUILD file
+// that ends the glob's package.
 constexpr Fix kGuestFix = {
     .added =
-        "put it under test/qemu/guest/, which tree_guest in "
-        "test/qemu/BUILD.bazel globs",
+        "tree_guest's glob in test/qemu/BUILD.bazel missed it: restore "
+        "the file or git rm it, or remove the BUILD file below "
+        "test/qemu/guest/ that stops the glob",
     .removed =
         "git add the file, or delete it (tree_guest in "
         "test/qemu/BUILD.bazel globs guest/**)"};
-// RULE_FILES: rule_files in BUILD.bazel globs docs/rules/**.
+// RULE_FILES: rule_files in BUILD.bazel globs docs/rules/**, as GUEST does.
 constexpr Fix kRuleFix = {
-    .added = "put it under docs/rules/, which rule_files in BUILD.bazel globs",
+    .added =
+        "rule_files' glob in BUILD.bazel missed it: restore the file or "
+        "git rm it, or remove the BUILD file below docs/rules/ that stops "
+        "the glob",
     .removed =
         "git add the file, or delete it (rule_files in BUILD.bazel "
         "globs docs/rules/**)"};
-// QUERY_FILES: matchers in tools/style_matchers/BUILD.bazel globs *.query.
+// QUERY_FILES: matchers in tools/style_matchers/BUILD.bazel globs *.query,
+// which does not recurse.
 constexpr Fix kQueryFix = {
     .added =
-        "put it directly in tools/style_matchers/, where the matchers "
-        "filegroup globs *.query",
+        "matchers' glob in tools/style_matchers/BUILD.bazel missed it: "
+        "restore the file or git rm it",
     .removed =
         "git add the file, or delete it (matchers in "
         "tools/style_matchers/BUILD.bazel globs *.query)"};
@@ -145,8 +155,8 @@ std::vector<std::string> Differences(const std::set<std::string> &declared,
   return found;
 }
 
-// Each list kind's two fix clauses, spelled out: a rewording of one of
-// the constants fails here.
+// Each list kind's fix clauses, spelled out: a rewording of one of the
+// constants fails here.
 
 TEST(DifferencesFixTest, PackageFixIsSpelledOut) {
   EXPECT_THAT(
@@ -167,28 +177,21 @@ TEST(DifferencesFixTest, ProtoFixIsSpelledOut) {
           "b: tracked and not declared; fix: "
           "add the .proto to the data of //tools:tree_files_test and to "
           "PROTO_FILES in tools/BUILD.bazel (rootpaths for a list)"));
-  EXPECT_THAT(Differences({"a", "b"}, {"a"}, kProtoFix),
-              ElementsAre("b: declared and not tracked; fix: "
-                          "git add the file, or delete it and its label in "
-                          "PROTO_FILES (tools/BUILD.bazel)"));
-}
-
-TEST(DifferencesFixTest, DocFixIsSpelledOut) {
-  EXPECT_THAT(Differences({"a"}, {"a", "b"}, kDocFix),
-              ElementsAre("b: tracked and not declared; fix: "
-                          "add it to docs_for_totw in BUILD.bazel"));
   EXPECT_THAT(
-      Differences({"a", "b"}, {"a"}, kDocFix),
-      ElementsAre("b: declared and not tracked; fix: "
-                  "git add the file, or remove its label from docs_for_totw in "
-                  "BUILD.bazel or from DOC_FILES in tools/BUILD.bazel"));
+      Differences({"a", "b"}, {"a"}, kProtoFix),
+      ElementsAre(
+          "b: declared and not tracked; fix: "
+          "git add the file, or delete it and its label in the data and "
+          "PROTO_FILES of //tools:tree_files_test (tools/BUILD.bazel)"));
 }
 
 TEST(DifferencesFixTest, GuestFixIsSpelledOut) {
-  EXPECT_THAT(Differences({"a"}, {"a", "b"}, kGuestFix),
-              ElementsAre("b: tracked and not declared; fix: "
-                          "put it under test/qemu/guest/, which tree_guest in "
-                          "test/qemu/BUILD.bazel globs"));
+  EXPECT_THAT(
+      Differences({"a"}, {"a", "b"}, kGuestFix),
+      ElementsAre("b: tracked and not declared; fix: "
+                  "tree_guest's glob in test/qemu/BUILD.bazel missed it: "
+                  "restore the file or git rm it, or remove the BUILD file "
+                  "below test/qemu/guest/ that stops the glob"));
   EXPECT_THAT(Differences({"a", "b"}, {"a"}, kGuestFix),
               ElementsAre("b: declared and not tracked; fix: "
                           "git add the file, or delete it (tree_guest in "
@@ -196,11 +199,11 @@ TEST(DifferencesFixTest, GuestFixIsSpelledOut) {
 }
 
 TEST(DifferencesFixTest, RuleFixIsSpelledOut) {
-  EXPECT_THAT(
-      Differences({"a"}, {"a", "b"}, kRuleFix),
-      ElementsAre(
-          "b: tracked and not declared; fix: "
-          "put it under docs/rules/, which rule_files in BUILD.bazel globs"));
+  EXPECT_THAT(Differences({"a"}, {"a", "b"}, kRuleFix),
+              ElementsAre("b: tracked and not declared; fix: "
+                          "rule_files' glob in BUILD.bazel missed it: restore "
+                          "the file or git rm it, or remove the BUILD file "
+                          "below docs/rules/ that stops the glob"));
   EXPECT_THAT(Differences({"a", "b"}, {"a"}, kRuleFix),
               ElementsAre("b: declared and not tracked; fix: "
                           "git add the file, or delete it (rule_files in "
@@ -210,12 +213,20 @@ TEST(DifferencesFixTest, RuleFixIsSpelledOut) {
 TEST(DifferencesFixTest, QueryFixIsSpelledOut) {
   EXPECT_THAT(Differences({"a"}, {"a", "b"}, kQueryFix),
               ElementsAre("b: tracked and not declared; fix: "
-                          "put it directly in tools/style_matchers/, where the "
-                          "matchers filegroup globs *.query"));
+                          "matchers' glob in tools/style_matchers/BUILD.bazel "
+                          "missed it: restore the file or git rm it"));
   EXPECT_THAT(Differences({"a", "b"}, {"a"}, kQueryFix),
               ElementsAre("b: declared and not tracked; fix: "
                           "git add the file, or delete it (matchers in "
                           "tools/style_matchers/BUILD.bazel globs *.query)"));
+}
+
+TEST(DifferencesFixTest, DocFixIsSpelledOut) {
+  EXPECT_THAT(Differences({"a", "b"}, {"a"}, kDocFix),
+              ElementsAre("b: declared and not tracked; fix: "
+                          "git add the file, or remove its label from "
+                          "docs_for_totw in BUILD.bazel or from DOC_FILES in "
+                          "tools/BUILD.bazel"));
 }
 
 class TreeFilesTest : public ::testing::Test {
