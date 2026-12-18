@@ -3244,9 +3244,10 @@ flags_test(
     size = "small",
     timeout = "short",
     mnemonic = "CppCompile",
-    # -fcxx-exceptions (also as -Xclang's argument, an entry of its own)
-    # brings throw and try back under -fno-exceptions.
+    # -fcxx-exceptions brings throw and try back under -fno-exceptions,
+    # also as -Xclang's argument: an entry of its own, or joined to it.
     absent = [
+        "-Xclang=-fcxx-exceptions",
         "-fcxx-exceptions",
         "-fexceptions",
     ],
