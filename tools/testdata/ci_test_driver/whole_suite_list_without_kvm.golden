@@ -5,10 +5,6 @@ exit status: 0
 profile directory made: none
 == standard output ==
 //...
--//test/qemu:pjdfstest_test_xfs
--//test/qemu:pjdfstest_test_btrfs
--//test/qemu:pjdfstest_chown_test_xfs
--//test/qemu:pjdfstest_chown_test_btrfs
 -//test/qemu:pjdfstest_rename_test_xfs
 -//test/qemu:pjdfstest_rename_test_btrfs
 -//test/qemu:pjdfstest_rename2_test_xfs
@@ -17,9 +13,9 @@ profile directory made: none
 -//test/qemu:pjdfstest_rest_test_btrfs
 -//test/qemu:idle_long_test_uml
 -//test/qemu:bench_full_test
--//test/qemu:pjdfstest_chown_test_ext4
--//test/qemu:pjdfstest_chown_test_xfs
--//test/qemu:pjdfstest_chown_test_btrfs
+-//test/qemu:pjdfstest_chown_test_ext4_uml
+-//test/qemu:pjdfstest_chown_test_xfs_uml
+-//test/qemu:pjdfstest_chown_test_btrfs_uml
 -//test/qemu:pjdfstest_rename_test_ext4
 -//test/qemu:pjdfstest_rename_test_xfs
 -//test/qemu:pjdfstest_rename_test_btrfs
@@ -31,10 +27,6 @@ profile directory made: none
 -//test/qemu:pjdfstest_rest_test_btrfs
 == standard output and error, in the order written ==
 //...
--//test/qemu:pjdfstest_test_xfs
--//test/qemu:pjdfstest_test_btrfs
--//test/qemu:pjdfstest_chown_test_xfs
--//test/qemu:pjdfstest_chown_test_btrfs
 -//test/qemu:pjdfstest_rename_test_xfs
 -//test/qemu:pjdfstest_rename_test_btrfs
 -//test/qemu:pjdfstest_rename2_test_xfs
@@ -43,9 +35,9 @@ profile directory made: none
 -//test/qemu:pjdfstest_rest_test_btrfs
 -//test/qemu:idle_long_test_uml
 -//test/qemu:bench_full_test
--//test/qemu:pjdfstest_chown_test_ext4
--//test/qemu:pjdfstest_chown_test_xfs
--//test/qemu:pjdfstest_chown_test_btrfs
+-//test/qemu:pjdfstest_chown_test_ext4_uml
+-//test/qemu:pjdfstest_chown_test_xfs_uml
+-//test/qemu:pjdfstest_chown_test_btrfs_uml
 -//test/qemu:pjdfstest_rename_test_ext4
 -//test/qemu:pjdfstest_rename_test_xfs
 -//test/qemu:pjdfstest_rename_test_btrfs

@@ -48,9 +48,9 @@ constexpr std::string_view kCollectLogs = "./.github/ci/collect-logs.sh";
 constexpr std::string_view kSanitizerWeeklyTests[] = {
     "//test/qemu:idle_long_test_uml",
     "//test/qemu:bench_full_test",
-    "//test/qemu:pjdfstest_chown_test_ext4",
-    "//test/qemu:pjdfstest_chown_test_xfs",
-    "//test/qemu:pjdfstest_chown_test_btrfs",
+    "//test/qemu:pjdfstest_chown_test_ext4_uml",
+    "//test/qemu:pjdfstest_chown_test_xfs_uml",
+    "//test/qemu:pjdfstest_chown_test_btrfs_uml",
     "//test/qemu:pjdfstest_rename_test_ext4",
     "//test/qemu:pjdfstest_rename_test_xfs",
     "//test/qemu:pjdfstest_rename_test_btrfs",
@@ -62,13 +62,11 @@ constexpr std::string_view kSanitizerWeeklyTests[] = {
     "//test/qemu:pjdfstest_rest_test_btrfs",
 };
 
-// Without KVM pjdfstest runs on ext4 only: under TCG it takes about 3500 s per
-// file system (Phase 5.1), so all three would not fit a job.
+// Without KVM the QEMU pjdfstest shards run on ext4 only: under TCG it takes
+// about 3500 s per file system (Phase 5.1), so all three would not fit a job.
+// The chown shards run on UML and are not listed; nor are the suites
+// pjdfstest_test_<fstype>, whose negative pattern would drop them with it.
 constexpr std::string_view kWithoutKvmExcluded[] = {
-    "//test/qemu:pjdfstest_test_xfs",
-    "//test/qemu:pjdfstest_test_btrfs",
-    "//test/qemu:pjdfstest_chown_test_xfs",
-    "//test/qemu:pjdfstest_chown_test_btrfs",
     "//test/qemu:pjdfstest_rename_test_xfs",
     "//test/qemu:pjdfstest_rename_test_btrfs",
     "//test/qemu:pjdfstest_rename2_test_xfs",

@@ -519,10 +519,6 @@
 //test/qemu:per_open_flags_test_xfs | fuse_passthrough | guest/per_open_flags_test.cc:407 expects the passthrough path to be taken (no "passthrough off" line), as its Passthrough cases at :493-536 do
 //test/qemu:per_open_flags_test_xfs | module_overlay | the modules bundle has overlay
 //test/qemu:per_open_flags_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:pjdfstest_chown_native_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:pjdfstest_chown_native_test_xfs | module_xfs | the modules bundle has xfs
-//test/qemu:pjdfstest_chown_test_btrfs | module_btrfs | the modules bundle has btrfs
-//test/qemu:pjdfstest_chown_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rename2_native_test_btrfs | module_btrfs | the modules bundle has btrfs
 //test/qemu:pjdfstest_rename2_native_test_xfs | module_xfs | the modules bundle has xfs
 //test/qemu:pjdfstest_rename2_test_btrfs | module_btrfs | the modules bundle has btrfs

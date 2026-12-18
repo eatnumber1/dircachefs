@@ -37,7 +37,8 @@ two directories on the *same* backing ext4 filesystem (`/dev/vdb` in the
 test VM), each in guests of its own since 2026-12-12:
 
 - `/mnt/dcfs-work`, through the dcfs mount -- the thing under test
-  (`pjdfstest_<shard>_test_<fstype>`).
+  (`pjdfstest_<shard>_test_<fstype>`; the `chown` shard's targets end in
+  `_uml`: it runs on UML with `time_travel = "ext"`, see test/qemu/README.md).
 - `/src/ext4-work`, directly on the backing ext4 filesystem, bypassing
   dcfs entirely (`pjdfstest_<shard>_native_test_<fstype>`, whose image
   holds no dcfs); its failures are the checked-in list the first run

@@ -29,9 +29,9 @@ CiCanned Suite() {
       {"medium", {"//m:medium_1"}},
       {"large",
        {"//t:large_c", "//t:large_a", "//t:large_b",
-        "//test/qemu:pjdfstest_test_xfs", "//test/qemu:pjdfstest_test_ext4",
-        "//test/qemu:idle_long_test_uml",
-        "//test/qemu:pjdfstest_chown_test_ext4"}},
+        "//test/qemu:pjdfstest_rename_test_xfs",
+        "//test/qemu:pjdfstest_test_ext4", "//test/qemu:idle_long_test_uml",
+        "//test/qemu:pjdfstest_chown_test_ext4_uml"}},
       {"enormous",
        {"//e:enormous_a", "//test/qemu:pjdfstest_rest_test_btrfs",
         "//test/qemu:bench_full_test"}},
@@ -148,7 +148,7 @@ std::vector<CiCase> CiCases() {
   cases.push_back(Make("listing_empty_by_exclusion",
                        {"--shard=0/1", "--sizes=large", "--tag=nfs"}));
   cases.back().canned.labels_of_size["large"] = {
-      "//test/qemu:pjdfstest_test_xfs"};
+      "//test/qemu:pjdfstest_rename_test_xfs"};
   cases.push_back(Make("size_with_blank_listing_is_skipped",
                        {"--shard=0/1", "--sizes=medium,small"}, true));
   cases.back().canned.labels_of_size["medium"] = {};

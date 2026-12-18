@@ -4158,6 +4158,31 @@ wrapped_qemu_cc_test(
 # shards, so the old names still run everything.
 PJDFSTEST_SHARDS = ["rename", "rename2", "chown", "rest"]
 
+# The chown shards run on UML under time-travel=ext (row F1540): their time
+# is mostly the suite's own one-second sleeps between timestamps, which the
+# virtual clock skips (about 100-126 s of wall time on QEMU, 27-32 s on UML).
+# The rest shards' gain was within the noise, so they stay on QEMU. The chown
+# shards have no QEMU target and run in the sanitizer builds as their UML
+# targets (uml_sanitizers). vda is raw, as time-travel=ext's disks have no
+# gap; the suite mounts vdb.
+PJDFSTEST_UML_SHARDS = ["chown"]
+
+[qemu_test(
+    name = "pjdfstest_%s_test_%s" % (shard, fstype),
+    mem = MEM_BIG_MODULES,
+    cmdline = "pjd_shard=" + shard,
+    disks = [
+        ("vda", "raw", "16M"),
+        ("vdb", fstype, "512M"),
+    ],
+    guest_script = "guest/pjdfstest.sh",
+    asan_mem = ASAN_BIG_DCFS_MEM,
+    size = "medium",
+    time_travel = "ext",
+    uml = True,
+    uml_sanitizers = True,
+) for shard in PJDFSTEST_UML_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
+
 [qemu_test_matrix(
     name = "pjdfstest_%s_test" % shard,
     mem = MEM_BIG_MODULES,
@@ -4167,7 +4192,7 @@ PJDFSTEST_SHARDS = ["rename", "rename2", "chown", "rest"]
     asan_mem = ASAN_BIG_DCFS_MEM,
     size = "medium",
     other_size = "medium",
-) for shard in PJDFSTEST_SHARDS]
+) for shard in ["rename", "rename2", "rest"]]
 
 # What the backing answers with no dcfs (guest/pjdfstest.sh, pjd_native=1):
 # the listed failures and check counts are what the kernel gives. The image
@@ -4180,11 +4205,35 @@ PJDFSTEST_SHARDS = ["rename", "rename2", "chown", "rest"]
     guest_script = "guest/pjdfstest.sh",
     no_dcfs = True,
     size = "medium",
-) for shard in PJDFSTEST_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
+) for shard in PJDFSTEST_SHARDS if shard not in PJDFSTEST_UML_SHARDS
+  for fstype in ["ext4", "xfs", "btrfs"]]
+
+# The chown shards' dcfs runs are UML's, so the backing they are listed
+# against is that kernel's too.
+[qemu_test(
+    name = "pjdfstest_%s_native_test_%s" % (shard, fstype),
+    cmdline = "pjd_native=1 pjd_shard=" + shard,
+    disks = [
+        ("vda", "raw", "16M"),
+        ("vdb", fstype, "512M"),
+    ],
+    guest_script = "guest/pjdfstest.sh",
+    no_dcfs = True,
+    size = "medium",
+    time_travel = "ext",
+    uml = True,
+) for shard in PJDFSTEST_UML_SHARDS for fstype in ["ext4", "xfs", "btrfs"]]
 
 [test_suite(
     name = "pjdfstest_test_%s" % fstype,
-    tests = [":pjdfstest_%s_test_%s" % (shard, fstype) for shard in PJDFSTEST_SHARDS],
+    tests = [
+        ":pjdfstest_%s_test_%s%s" % (
+            shard,
+            fstype,
+            "_uml" if shard in PJDFSTEST_UML_SHARDS else "",
+        )
+        for shard in PJDFSTEST_SHARDS
+    ],
 ) for fstype in ["ext4", "xfs", "btrfs"]]
 
 test_suite(

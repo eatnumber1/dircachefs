@@ -7,7 +7,7 @@ profile directory made: none
 //t:large_a
 //t:large_b
 //test/qemu:idle_long_test_uml
-//test/qemu:pjdfstest_chown_test_ext4
+//test/qemu:pjdfstest_chown_test_ext4_uml
 //test/qemu:pjdfstest_test_ext4
 == standard output and error, in the order written ==
 test.sh: shard 0/1 of sizes large: 5 test targets
@@ -15,11 +15,11 @@ test.sh: listed large //t:large_a
 test.sh: listed large //t:large_b
 test.sh: listed large //test/qemu:pjdfstest_test_ext4
 test.sh: listed large //test/qemu:idle_long_test_uml
-test.sh: listed large //test/qemu:pjdfstest_chown_test_ext4
+test.sh: listed large //test/qemu:pjdfstest_chown_test_ext4_uml
 //t:large_a
 //t:large_b
 //test/qemu:idle_long_test_uml
-//test/qemu:pjdfstest_chown_test_ext4
+//test/qemu:pjdfstest_chown_test_ext4_uml
 //test/qemu:pjdfstest_test_ext4
 == calls ==
 call:
@@ -39,4 +39,4 @@ call:
   [--query_file=QUERY_FILE]
   [--output=starlark]
   [--starlark:expr=\'\' if \'IncompatiblePlatformProvider\' in str(providers(target)) else str(target.label)]
-  query file: set(//t:large_c\n//t:large_a\n//t:large_b\n//test/qemu:pjdfstest_test_xfs\n//test/qemu:pjdfstest_test_ext4\n//test/qemu:idle_long_test_uml\n//test/qemu:pjdfstest_chown_test_ext4)\n
+  query file: set(//t:large_c\n//t:large_a\n//t:large_b\n//test/qemu:pjdfstest_rename_test_xfs\n//test/qemu:pjdfstest_test_ext4\n//test/qemu:idle_long_test_uml\n//test/qemu:pjdfstest_chown_test_ext4_uml)\n

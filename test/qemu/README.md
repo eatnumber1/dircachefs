@@ -3178,6 +3178,23 @@ under UML). The weekly ASan and UBSan runs are of its UML target
 is). What is lost is that kernel's idle behaviour with virtio disks over ten
 minutes (`idle_short_test` keeps it for 60 s).
 
+The pjdfstest `chown` shards (`pjdfstest_chown_test_<fstype>_uml`, three file
+systems) run on UML with `time_travel = "ext"` and have no QEMU target (russ,
+2026-12-18). Their time was the suite's own one-second sleeps between
+timestamps, which the virtual clock skips: measured 2026-12-18, one QEMU run
+took 99 to 126 s and five UML runs averaged 27 to 32 s, with the same totals
+line (ext4: 1497 checks, 27 failed, all 27 listed, none dcfs's own) in both.
+The disks are a raw `vda` (the ext disks have no gap) and the `vdb` the suite
+mounts, and the targets run in the ASan and UBSan builds as their UML targets
+(`uml_sanitizers = True`). The `rest`, `rename` and `rename2` shards stay on
+QEMU: `rest` gained nothing beyond the noise (UML 65 to 82 s on average against
+88 to 103 s, its worst runs slower than QEMU's).
+The chown shards' `pjdfstest_chown_native_test_<fstype>_uml` targets run on
+UML too, so the backing failures listed for chown in the `backing_failures`
+files and guest/pjdfstest.checks are those of the one kernel the dcfs runs use.
+The other shards' lists are checked on QEMU's kernel. Without KVM the chown
+targets run on all three file systems: UML has no emulation cost.
+
 `time_travel = "ext"` (row F1540) boots the guest with `time-travel=ext:` and
 its disks, up to three (`kUmlExtMaxDisks`: a test, a scratch and a spare),
 served over vhost-user by `uml_time_travel_host`, one socket and one image

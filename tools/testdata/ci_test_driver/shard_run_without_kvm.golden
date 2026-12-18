@@ -31,7 +31,7 @@ call:
   [--query_file=QUERY_FILE]
   [--output=starlark]
   [--starlark:expr=\'\' if \'IncompatiblePlatformProvider\' in str(providers(target)) else str(target.label)]
-  query file: set(//t:large_c\n//t:large_a\n//t:large_b\n//test/qemu:pjdfstest_test_xfs\n//test/qemu:pjdfstest_test_ext4\n//test/qemu:idle_long_test_uml\n//test/qemu:pjdfstest_chown_test_ext4)\n
+  query file: set(//t:large_c\n//t:large_a\n//t:large_b\n//test/qemu:pjdfstest_rename_test_xfs\n//test/qemu:pjdfstest_test_ext4\n//test/qemu:idle_long_test_uml\n//test/qemu:pjdfstest_chown_test_ext4_uml)\n
 call:
   [python3]
   [-I]

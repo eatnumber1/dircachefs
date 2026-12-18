@@ -24,4 +24,4 @@ call:
   [--query_file=QUERY_FILE]
   [--output=starlark]
   [--starlark:expr=\'\' if \'IncompatiblePlatformProvider\' in str(providers(target)) else str(target.label)]
-  query file: set(//test/qemu:pjdfstest_test_xfs)\n
+  query file: set(//test/qemu:pjdfstest_rename_test_xfs)\n

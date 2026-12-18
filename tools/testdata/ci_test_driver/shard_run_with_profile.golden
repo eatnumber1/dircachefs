@@ -8,7 +8,7 @@ bazel test ran
 == standard output and error, in the order written ==
 test.sh: shard 2/3 of sizes small,medium,large,enormous: 4 test targets
 test.sh: listed medium //m:medium_1
-test.sh: listed large //test/qemu:pjdfstest_test_xfs
+test.sh: listed large //test/qemu:pjdfstest_test_ext4
 test.sh: listed large //test/qemu:idle_long_test_uml
 test.sh: listed enormous //test/qemu:pjdfstest_rest_test_btrfs
 bazel test ran
@@ -67,7 +67,7 @@ call:
   [--query_file=QUERY_FILE]
   [--output=starlark]
   [--starlark:expr=\'\' if \'IncompatiblePlatformProvider\' in str(providers(target)) else str(target.label)]
-  query file: set(//t:large_c\n//t:large_a\n//t:large_b\n//test/qemu:pjdfstest_test_xfs\n//test/qemu:pjdfstest_test_ext4\n//test/qemu:idle_long_test_uml\n//test/qemu:pjdfstest_chown_test_ext4)\n
+  query file: set(//t:large_c\n//t:large_a\n//t:large_b\n//test/qemu:pjdfstest_rename_test_xfs\n//test/qemu:pjdfstest_test_ext4\n//test/qemu:idle_long_test_uml\n//test/qemu:pjdfstest_chown_test_ext4_uml)\n
 call:
   [python3]
   [-I]
@@ -101,5 +101,5 @@ call:
   [--]
   [//m:medium_1]
   [//test/qemu:idle_long_test_uml]
-  [//test/qemu:pjdfstest_test_xfs]
+  [//test/qemu:pjdfstest_test_ext4]
   [//test/qemu:pjdfstest_rest_test_btrfs]
