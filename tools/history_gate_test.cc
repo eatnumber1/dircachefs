@@ -1128,6 +1128,7 @@ TEST_F(HistoryGateTest, AMergeAndATipThatDoesNotDescendAreRefused) {
   Git({"merge", "-q", "--no-ff", "-m", "merge", "side"});
   Refuses("has a merge commit");
   Expect(1, "does not descend", {Rev("side"), "clean"});
+  Expect(1, "fix: rebase the lane on main", {Rev("side"), "clean"});
 }
 
 TEST_F(HistoryGateTest, EveryCommitNamesItsCoAuthorBySubjectsOfTheTool) {
@@ -1161,9 +1162,12 @@ TEST_F(HistoryGateTest, CiModesJudgeWhatThePushOrThePullRequestAdds) {
   Change("docs after it", [&] { Append("README.md", "again\n"); });
   Expect(1, "created main",
          {"--pushed", "0000000000000000000000000000000000000000", "HEAD"});
+  Expect(1, "fix: none to make here",
+         {"--pushed", "0000000000000000000000000000000000000000", "HEAD"});
   Expect(1, "is gone",
          {"--pushed", "1111111111111111111111111111111111111111", "HEAD"});
   Expect(1, "no ancestor", {"--pushed", Rev("clean"), "HEAD"});
+  Expect(1, "fix: main only fast-forwards", {"--pushed", Rev("clean"), "HEAD"});
   Expect(1, "weakens_tool refused", {"--pushed", base_, "HEAD"});
   Expect(1, "weakens_tool refused", {"--pull-request", Rev("clean"), "HEAD"});
 }
@@ -1702,6 +1706,7 @@ TEST_F(HistoryGateTest, ADeferredCommitMeetsItsConditions) {
   DeferredCommit("an unrelated change", "smp: one cpu",
                  {"tools/other_tool.py"});
   Expect(1, "needs a change under test/qemu", {deferred_base_, "HEAD"});
+  Expect(1, "fix: drop the trailer, or add", {deferred_base_, "HEAD"});
   DeferredCommit("an own kernel", "real_time: an own kernel",
                  {"third_party/linux/config"});
   Expect(0, "PASSED", {deferred_base_, "HEAD"});
@@ -1768,6 +1773,7 @@ TEST_F(HistoryGateTest, ADocsCommitWithoutTheTrailerRidesNoDeferredRange) {
   Git({"commit", "-q", "--amend", "-m", "docs", "-m",
        "Local-tests-deferred: it is faster\nCo-Authored-By: N/A"});
   Expect(1, "must name no-remote-exec or a need", {deferred_base_, "HEAD"});
+  Expect(1, "fix: reword the reason", {deferred_base_, "HEAD"});
 }
 
 // A deferred commit that changes only a row (evidence, no test) needs no
@@ -2624,6 +2630,8 @@ os.execv(")py",
   }
   Expect(2, "is not clean at", {base_, "HEAD"},
          Dependents("//tools:widget_test", {{"FIXTURE_DIR", leaving}}));
+  Expect(2, "fix: commit or stash", {base_, "HEAD"},
+         Dependents("//tools:widget_test", {{"FIXTURE_DIR", leaving}}));
 }
 
 TEST_F(HistoryGateTest, EveryRefusalThatNeedsNoTestRunIsPrintedTogether) {
@@ -2664,6 +2672,7 @@ TEST_F(HistoryGateTest, TheRefusalsOfDeferredCommitsAreListedTogether) {
         "changes dcfs/x.cc"}) {
     EXPECT_THAT(run.out, HasSubstr(want)) << "in the refusals";
   }
+  EXPECT_THAT(run.out, HasSubstr("fix: the report above from weakens_tool"));
   EXPECT_EQ(Log(), "");
   EXPECT_EQ(Log(".tagged"), "") << "a stage ran after the cheap checks refused";
 }
@@ -2679,6 +2688,7 @@ TEST_F(HistoryGateTest, ANoVerdictKeepsTheRefusalsFoundBeforeIt) {
   EXPECT_THAT(run.out, HasSubstr("also refused: "));
   EXPECT_THAT(run.out, HasSubstr("has a commit that fails"))
       << "a no verdict lost the refusals found before it";
+  EXPECT_THAT(run.out, HasSubstr("fix: fix the subject, body or trailers"));
 }
 
 // A SIGTERM ends the tool the gate started, by its pid, before the checkout is

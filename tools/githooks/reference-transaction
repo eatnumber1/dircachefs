@@ -65,14 +65,15 @@ record_dir="${common}/dcfs-history-gate/passed"
 while read -r old new ref; do
   [[ ${ref} == refs/heads/main ]] || continue
   if [[ ${new} =~ ^0+$ ]]; then
-    refuse "main is never deleted"
+    refuse "main is never deleted; fix: do not delete main"
   fi
   if [[ ${old} =~ ^0+$ ]]; then
     old=$(git rev-parse --verify --quiet refs/heads/main) || continue  # created
   fi
   [[ ${old} == "${new}" ]] && continue
   git merge-base --is-ancestor "${old}" "${new}" \
-    || refuse "${new} does not descend from ${old} (main only fast-forwards)"
+    || refuse "${new} does not descend from ${old} (main only" \
+      "fast-forwards); fix: rebase the lane on main, then gate again"
   [[ -e ${record_dir}/${old}..${new} ]] \
     || refuse "the history gate has not passed ${old}..${new};" \
       "in a lane at ${new}, run ${common}/hooks/history_gate" \

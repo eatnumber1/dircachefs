@@ -251,6 +251,8 @@ TEST_F(CommitSubjectsTest, AMissingCoAuthorTrailerFailsOnAnAgentCommit) {
   RejectsMessage("26.13: short", absl::StrCat("Did the work.\n\n", kSession),
                  "missing Co-Authored-By trailer in the final trailer block: "
                  "abc1234 26.13: short");
+  RejectsMessage("26.13: short", absl::StrCat("Did the work.\n\n", kSession),
+                 "fix: add `Co-Authored-By: Name <address>`");
   AcceptsMessage("26.13: short",
                  absl::StrCat("Did the work.\n\n", kClaude, "\n", kSession));
 }

@@ -186,6 +186,7 @@ TEST(BaselineTest, ALoweredValueIsRefusedEvenWhenARunIsCited) {
   EXPECT_THAT(report.reasons[0], HasSubstr(kBaseline));
   EXPECT_THAT(report.reasons[0], HasSubstr("lines 97.27 -> 97.20"));
   EXPECT_THAT(report.reasons[0], HasSubstr("lowers the baseline"));
+  EXPECT_THAT(report.reasons[0], HasSubstr("fix: put the old number back"));
 }
 
 TEST(BaselineTest, OneValueLoweredWhileTheOtherRisesIsRefused) {

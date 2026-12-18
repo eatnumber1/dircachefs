@@ -185,7 +185,9 @@ absl::Status CheckBaseline(CommandRunner &runner, const Collected &collected,
                                           FormatHundredths(was), " -> ",
                                           FormatHundredths(now),
                                           " lowers the baseline; it only ever "
-                                          "rises (rule-never-lower-coverage)"));
+                                          "rises (rule-never-lower-coverage); "
+                                          "fix: put the old number back, and "
+                                          "cover the change with tests"));
     return true;
   };
   bool lines_lowered = lowered("lines", before.lines, after->lines);

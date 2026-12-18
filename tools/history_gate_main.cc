@@ -600,15 +600,21 @@ bool Gate::Resolve() {
     // A push to main: BEFORE is main's old tip. Main is never created again,
     // and a BEFORE that is gone or no ancestor means the push rewrote it.
     if (base_arg_.find_first_not_of('0') == std::string::npos) {
-      return Refuse("the push created main (BEFORE is all zeros)");
+      return Refuse(
+          "the push created main (BEFORE is all zeros); fix: none to make "
+          "here: main is never created again");
     }
     if (!RevParse(base_arg_ + "^{commit}")) {
       return Refuse(
-          absl::StrCat("the push rewrote main (", base_arg_, " is gone)"));
+          absl::StrCat("the push rewrote main (", base_arg_,
+                       " is gone); fix: main only fast-forwards: "
+                       "rebase the commits on it, then fast-forward"));
     }
     if (Git({"merge-base", "--is-ancestor", base_arg_, tip_}).code != 0) {
       return Refuse(absl::StrCat("the push rewrote main (", base_arg_,
-                                 " is no ancestor of ", tip_arg_, ")"));
+                                 " is no ancestor of ", tip_arg_,
+                                 "); fix: main only fast-forwards: rebase "
+                                 "the commits on it, then fast-forward"));
     }
   } else if (mode_ == "--pull-request") {
     // What the branch adds to main, wherever main is now.
@@ -660,7 +666,10 @@ bool Gate::Prepare() {
     return Die(absl::StrCat("cannot enter ", wt_));
   }
   if (!Git({"status", "--porcelain"}).out.empty()) {
-    return Die(absl::StrCat("the checkout ", wt_, " is not clean"));
+    return Die(absl::StrCat("the checkout ", wt_,
+                            " is not clean; fix: commit "
+                            "or stash what it holds (untracked files count), "
+                            "then gate again"));
   }
   head_ = Env(kHeadVariable);
   if (head_.empty()) {
@@ -871,7 +880,9 @@ bool Gate::DeferRange(std::string_view reasons) {
         absl::StrCat(dcfs::kLocalTestsDeferred,
                      ": the tests tagged no-remote-exec cannot be read at the "
                      "commit, so none is left out (",
-                     found.status().ToString(), ")"));
+                     found.status().ToString(),
+                     "); fix: gate again, or drop the trailer so its tests "
+                     "run here"));
     return true;
   }
   filter_flags_ = {"--test_tag_filters=-no-remote-exec"};
@@ -901,7 +912,10 @@ bool Gate::RunRangeTools() {
   }
   if (refused) {
     refusals_.push_back(absl::StrCat(
-        base_, "..", tip_, " has a commit that fails commit_subjects"));
+        base_, "..", tip_,
+        " has a commit that fails commit_subjects; fix: "
+        "fix the subject, body or trailers that commit_subjects names above "
+        "(docs/rules/style/commit-subject.md, commit-body.md)"));
   }
   if (commits_.empty()) return true;
   std::vector<std::string> range = {absl::StrCat("--first=", commits_.front()),
@@ -911,7 +925,9 @@ bool Gate::RunRangeTools() {
     refused = false;
     if (!RunBuiltTool(name, range, kToolRefusal, &refused)) return false;
     if (refused) {
-      refusals_.push_back(absl::StrCat(name, " refused ", base_, "..", tip_));
+      refusals_.push_back(absl::StrCat(name, " refused ", base_, "..", tip_,
+                                       "; fix: the report above from ", name,
+                                       " says what to change"));
     }
   }
   return true;
@@ -1227,8 +1243,10 @@ bool Gate::AtTip() {
   if (!Checkout(tip_)) return false;
   // A judged run's leftovers would be read in place of TIP's tree.
   if (!Git({"status", "--porcelain"}).out.empty()) {
-    return Die(
-        absl::StrCat("the checkout ", wt_, " is not clean at ", Short(tip_)));
+    return Die(absl::StrCat("the checkout ", wt_, " is not clean at ",
+                            Short(tip_),
+                            "; fix: commit or stash what it holds "
+                            "(untracked files count), then gate again"));
   }
   return ReadRoots();
 }
@@ -1262,12 +1280,16 @@ bool Gate::Record() {
 // commit between. Reads the commits of the range.
 bool Gate::CheckRange() {
   if (Git({"merge-base", "--is-ancestor", base_, tip_}).code != 0) {
-    return Refuse(absl::StrCat(tip_arg_, " does not descend from ", base_arg_));
+    return Refuse(absl::StrCat(tip_arg_, " does not descend from ", base_arg_,
+                               "; fix: rebase the lane on main, then gate "
+                               "again"));
   }
   std::string range = absl::StrCat(base_, "..", tip_);
   if (!Git({"rev-list", "--min-parents=2", range}).out.empty()) {
-    return Refuse(absl::StrCat(range, " has a merge commit; rebase on main ",
-                               "(AGENTS.md)"));
+    return Refuse(
+        absl::StrCat(range,
+                     " has a merge commit; fix: rebase the "
+                     "lane on main, which keeps no merge (AGENTS.md)"));
   }
   commits_ = SplitLines(Git({"rev-list", "--reverse", range}).out);
   common_ = Trimmed(
@@ -1554,7 +1576,9 @@ bool Gate::CheckDiffCoverage(const std::vector<std::string> &judged,
   }
   if (refused) {
     refusals_.push_back(
-        absl::StrCat(kDiffCoverageTool, " refused ", base_, "..", tip_));
+        absl::StrCat(kDiffCoverageTool, " refused ", base_, "..", tip_,
+                     "; fix: the report above from ", kDiffCoverageTool,
+                     " says what to change"));
   }
   return true;
 }

@@ -232,6 +232,26 @@ constexpr std::array<std::string_view, 8> kFindingLabels = {
     "Grows: trailer for a list that did not grow",
     "list's marker changed"};
 
+// The fix a finding of each kind is told, after the list's entry. A list
+// that grew has none here: kGrowsFix says what to do with it.
+constexpr std::array<std::string_view, 8> kFindingFixes = {
+    "",
+    "put the list back with its `# shrink-only:` line, or add a `Grows:` "
+    "line for it as for growth; see docs/rules/process/test-weakening.md",
+    "write the marker as one line, `# shrink-only: FORMAT [approval=russ] "
+    "[prefix=P]`, FORMAT one of lines, word, count, bar-count or bars:N",
+    "make the row of the list's FORMAT, the word on its marker line, or take "
+    "the row out",
+    "add the marker line for the list's FORMAT, or take out of its header "
+    "the words that say it only shrinks",
+    "name the list's PATH and a reason, `Grows: PATH REASON`, on one line the "
+    "gate reads whole (`is over N columns` gives its limit); a russ list cites "
+    "`russ YYYY-MM-DD Fnnnn`",
+    "take the `Grows:` line out of the message: the list did not grow",
+    "write the marker back as it was, or waive the change with a `Grows:` "
+    "line as for growth",
+};
+
 // The report's lines of a finding.
 std::string FormatFinding(const GrowsFinding &finding) {
   std::string text = absl::StrCat(
@@ -241,6 +261,8 @@ std::string FormatFinding(const GrowsFinding &finding) {
     absl::StrAppend(&text, " (before ", finding.before, ", after ",
                     finding.after, ")");
   }
+  std::string_view fix = kFindingFixes[static_cast<std::size_t>(finding.kind)];
+  if (!fix.empty()) absl::StrAppend(&text, "; fix: ", fix);
   text.push_back('\n');
   for (std::string_view line :
        absl::StrSplit(finding.old_text, '\n', absl::SkipEmpty())) {

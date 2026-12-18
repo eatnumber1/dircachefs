@@ -166,7 +166,10 @@ std::vector<std::string> CheckCoAuthors(std::string_view trailers,
     problems.push_back(
         absl::StrCat("missing Co-Authored-By trailer in the final trailer "
                      "block: ",
-                     subject_line));
+                     subject_line,
+                     "; fix: add `Co-Authored-By: Name <address>` or "
+                     "`Co-Authored-By: N/A` to the final trailer block; see "
+                     "docs/rules/process/coauthor-trailer.md"));
   }
   return problems;
 }

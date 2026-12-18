@@ -48,6 +48,7 @@ fi
 # One metric up by 0.2 and the other down: a drop fails, and the note is
 # still printed for the rise.
 expect fail above_both_low_one.lcov "fell below the baseline"
+expect fail above_both_low_one.lcov "fix: cover the change with tests"
 expect fail above_both_low_one.lcov "raise dcfs/coverage_baseline.txt to 80.20 / 50.00"
 # The note also goes to the CI job summary.
 summary=$(mktemp)

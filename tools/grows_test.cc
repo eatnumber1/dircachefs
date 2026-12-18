@@ -585,6 +585,10 @@ TEST(JudgeCommit, AListThatAsksForRussIsWaivedByACitedRowWithHisQuote) {
   ASSERT_THAT(refused.findings, SizeIs(kTwoFindings));
   EXPECT_EQ(refused.findings[0].kind, GrowsFindingKind::kBadWaiver);
   EXPECT_THAT(refused.findings[0].entry, HasSubstr("russ YYYY-MM-DD Fnnnn"));
+  GrowsReport report;
+  report.commits.push_back(refused);
+  EXPECT_THAT(FormatGrowsReport(report),
+              HasSubstr("; fix: name the list's PATH and a reason"));
   EXPECT_EQ(refused.findings[1].kind, GrowsFindingKind::kGrew);
   // The real long path, with the citation, fits in a trailer line.
   std::string cited =
@@ -917,7 +921,7 @@ TEST(FormatGrowsReport, SaysWhatEachKindOfFindingIs) {
        {"list no longer shrink-only: l.txt: why", "unreadable marker: l.txt",
         "row not of the list's format: l.txt",
         "Grows: trailer cannot waive: l.txt", "did not grow: l.txt: why",
-        "no # shrink-only: line: u.txt\n",
+        "no # shrink-only: line: u.txt; fix: add the marker line",
         "list grew: g.txt: a.md (before 1, after 2)\n", "    - a.md 1\n",
         "    + a.md 2\n"}) {
     EXPECT_THAT(text, HasSubstr(want));
@@ -946,8 +950,9 @@ TEST(CheckGrows, AListWhoseHeaderSaysItOnlyShrinksNeedsItsMarker) {
   ASSERT_THAT(report.commits, SizeIs(1));
   EXPECT_EQ(report.commits[0].findings.back().kind,
             GrowsFindingKind::kUnmarked);
-  EXPECT_THAT(FormatGrowsReport(report),
-              HasSubstr("no # shrink-only: line: tools/new_list.txt\n"));
+  EXPECT_THAT(
+      FormatGrowsReport(report),
+      HasSubstr("no # shrink-only: line: tools/new_list.txt; fix: add"));
 }
 
 TEST(CheckGrows, ARenameWithoutItsNewPathIsIgnored) {

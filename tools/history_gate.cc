@@ -98,13 +98,16 @@ std::vector<std::string> DeferredRefusals(
       return {absl::StrCat(shortened, ": ", kLocalTestsDeferred,
                            ": covers only work that moves tests off this "
                            "machine, and this commit changes ",
-                           path)};
+                           path,
+                           "; fix: drop the trailer, or move the change to a "
+                           "commit without it")};
     }
   }
   if (!NamesANeed(reason)) {
     return {absl::StrCat(shortened, ": the reason of ", kLocalTestsDeferred,
                          ": must name no-remote-exec or a need (",
-                         absl::StrJoin(kNeeds, ", "), "): '", reason, "'")};
+                         absl::StrJoin(kNeeds, ", "), "): '", reason,
+                         "'; fix: reword the reason to name one of them")};
   }
   bool code = absl::c_any_of(
       changed, [](const std::string &path) { return !IsNoCode(path); });
@@ -115,7 +118,8 @@ std::vector<std::string> DeferredRefusals(
   if (code && !qemu) {
     return {absl::StrCat(shortened, ": ", kLocalTestsDeferred,
                          ": needs a change under test/qemu or "
-                         "third_party/linux")};
+                         "third_party/linux; fix: drop the trailer, or add "
+                         "such a change to this commit")};
   }
   return {};
 }

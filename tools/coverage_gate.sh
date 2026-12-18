@@ -92,7 +92,11 @@ raised() { # raised A B: 1 when A is at least 0.1 above B
 }
 
 if [ "$(cmp "$lines" "$base_lines")" -lt 0 ] || [ "$(cmp "$branches" "$base_branches")" -lt 0 ]; then
-	echo "coverage_gate.sh: FAIL: dcfs/*.cc coverage fell below the baseline: lines $lines (baseline $base_lines), branches $branches (baseline $base_branches)" >&2
+	echo "coverage_gate.sh: FAIL: dcfs/*.cc coverage fell below the baseline: "\
+"lines $lines (baseline $base_lines), branches $branches "\
+"(baseline $base_branches)"\
+"; fix: cover the change with tests; the baseline is never lowered, "\
+"see docs/rules/style/never-lower-coverage.md" >&2
 	fail=1
 fi
 if [ "$(raised "$lines" "$base_lines")" -eq 1 ] || [ "$(raised "$branches" "$base_branches")" -eq 1 ]; then
