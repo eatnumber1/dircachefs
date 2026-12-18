@@ -5,6 +5,7 @@
 #include <string>
 
 #include "absl/log/log.h"
+#include "absl/log/log_sink.h"
 #include "absl/status/status.h"
 
 namespace absl {
@@ -88,6 +89,30 @@ std::ostream &operator<<(std::ostream &out, const Printable &printable);
 [[noreturn, gnu::noinline]] void ExitAfterFailedCredentialRestore(
     const absl::Status &restored, short) {
   [[maybe_unused]] auto log = [] {};  // HIT
+  absl::FlushLogSinks();
+  syscalls::_Exit(kMountExitFailure);
+}
+
+// A chained member of the log message that is not what LOG(severity) << ...
+// expands to: ToSinkAlso and ToSinkOnly run a LogSink of ours, WithPerror
+// formats errno (library code, but not what the plain statement does).
+[[noreturn, gnu::noinline]] void ExitAfterFailedCredentialRestore(
+    const absl::Status &restored, absl::LogSink *sink) {
+  LOG(ERROR).ToSinkAlso(sink) << "x";  // HIT
+  absl::FlushLogSinks();
+  syscalls::_Exit(kMountExitFailure);
+}
+
+[[noreturn, gnu::noinline]] void ExitAfterFailedCredentialRestore(
+    const absl::Status &restored, absl::LogSink *sink, int) {
+  LOG(ERROR).ToSinkOnly(sink) << "x";  // HIT
+  absl::FlushLogSinks();
+  syscalls::_Exit(kMountExitFailure);
+}
+
+[[noreturn, gnu::noinline]] void ExitAfterFailedCredentialRestore(
+    const absl::Status &restored, double) {
+  LOG(ERROR).WithPerror() << "x";  // HIT
   absl::FlushLogSinks();
   syscalls::_Exit(kMountExitFailure);
 }

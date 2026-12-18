@@ -5,8 +5,13 @@
 # Everything in the body of a function of that name is refused unless it is
 # allowed: a call (also a member call, an operator and a call through a
 # pointer: all are callExpr) of anything but absl::FlushLogSinks,
-# syscalls::_Exit and a member of absl::log_internal::LogMessage or
-# absl::log_internal::Voidify, which is what the LOG macro expands to (found by
+# syscalls::_Exit and the three members the plain LOG(severity) << ...
+# expansion calls: absl::log_internal::LogMessage::InternalStream and
+# ::operator<<, and absl::log_internal::Voidify::operator&& (any other member,
+# as a caller can chain it, is refused: ToSinkAlso and ToSinkOnly run a
+# LogSink of ours, WithPerror formats errno, WithTimestamp, WithThreadID,
+# AtLocation, NoPrefix, WithVerbosity and WithMetadataFrom change what is
+# logged), which is what the LOG macro expands to (found by
 # the declaration the expansion calls, not by the macro, and by qualified
 # name, so a dcfs function named alike is not it); a construction of anything
 # but those two classes; a temporary with a destructor that is not the log
@@ -16,12 +21,16 @@
 # absl::Status variable (its AbslStringify is Abseil's); and a definition
 # of that name without [[noreturn]] or noinline (the attribute keeps the exit
 # a function of its own, which tools/banned_symbols.txt names). What this does
-# not see: the code inside Abseil that formats the Status, and any code
+# not see: the code inside Abseil that formats the Status; the log
+# statement itself, which hands the line to the process's registered log sinks
+# (absl::AddLogSink: SyslogSink and LastErrorSink in dcfs/main.cc, and the
+# sinks of the tests), dcfs code that runs under the wrong filesystem
+# credentials by the design of logging here; and any code
 # run by a function that is not in the body (a signal handler, an atexit
 # function: _Exit runs none). A second function that calls syscalls::_Exit is
 # refused by tools/banned_symbols.txt, so it is not judged here.
 let inExitAfterRestore hasAncestor(functionDecl(hasName("ExitAfterFailedCredentialRestore"), isDefinition()))
-let logMessageMember cxxMethodDecl(ofClass(hasAnyName("::absl::log_internal::LogMessage", "::absl::log_internal::Voidify")))
+let logMessageMember cxxMethodDecl(anyOf(allOf(ofClass(hasName("::absl::log_internal::LogMessage")), hasAnyName("InternalStream", "operator<<")), allOf(ofClass(hasName("::absl::log_internal::Voidify")), hasName("operator&&"))))
 match callExpr(inExitAfterRestore, unless(callee(functionDecl(hasAnyName("::absl::FlushLogSinks", "::dcfs::syscalls::_Exit")))), unless(callee(logMessageMember)), ours).bind("exit_after_failed_restore")
 match cxxConstructExpr(inExitAfterRestore, unless(hasDeclaration(cxxConstructorDecl(ofClass(hasAnyName("::absl::log_internal::LogMessage", "::absl::log_internal::Voidify"))))), ours).bind("exit_after_failed_restore")
 match cxxBindTemporaryExpr(inExitAfterRestore, unless(hasType(cxxRecordDecl(hasName("::absl::log_internal::LogMessage")))), ours).bind("exit_after_failed_restore")
