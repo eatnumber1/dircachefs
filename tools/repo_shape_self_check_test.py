@@ -3207,6 +3207,14 @@ class TreeWideGlobsNamedTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("cannot be read", problems[0])
 
+    def test_the_names_must_be_in_the_expression_and_not_elsewhere(self):
+        problems = self.problems({"tools/BUILD.bazel": (
+            'X = "%s"\n'
+            'genquery(name = "tree_check_candidates", '
+            'expression = "deps(//x)")\n' % repo_shape.TREE_INPUT_NAMES)})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("does not hold the names", problems[0])
+
     def test_the_query_holding_the_names_is_clean(self):
         self.assertEqual([], self.problems({"tools/BUILD.bazel": (
             'genquery(name = "tree_check_candidates", expression = "'
