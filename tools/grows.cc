@@ -555,11 +555,13 @@ GrowsCommit JudgeCommit(std::string_view id,
                         std::string_view message, const CitedRows &rows) {
   GrowsCommit commit = {.id = std::string(id)};
   std::vector<GrowsWaiver> waivers = GrowsWaivers(message);
+  // Every `Grows:` line of the last paragraph is a waiver, so one more in
+  // the message is above it.
   commit.misplaced_waiver =
-      waivers.empty() &&
-      absl::c_any_of(absl::StrSplit(message, '\n'), [](std::string_view line) {
-        return absl::StartsWith(line, "Grows:");
-      });
+      absl::c_count_if(absl::StrSplit(message, '\n'),
+                       [](std::string_view line) {
+                         return absl::StartsWith(line, "Grows:");
+                       }) > static_cast<std::ptrdiff_t>(waivers.size());
   for (const auto &[path, verdict] : lists) {
     for (const GrowsFinding &finding : verdict.refused) {
       commit.findings.push_back(finding);
@@ -751,7 +753,8 @@ constexpr std::string_view kGrowsFix =
     "takes only `Grows: PATH russ YYYY-MM-DD Fnnnn`, the day he "
     "approved and the followups row that "
     "records it, so ask him first. A marker is not edited to make room, and "
-    "a `Grows:` line for a list that did not grow is taken out.\n";
+    "a `Grows:` line for a list that did not grow is taken out. See "
+    "docs/rules/process/test-weakening.md, \"Lists that only shrink\".\n";
 
 }  // namespace
 

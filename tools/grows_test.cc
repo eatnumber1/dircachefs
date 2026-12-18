@@ -497,6 +497,13 @@ TEST(JudgeCommit, AGrowsLineOutsideTheLastParagraphIsNamedAsNotRead) {
   std::string text = FormatGrowsReport(report);
   EXPECT_THAT(text, HasSubstr("has a `Grows:` line that is not read"));
   EXPECT_THAT(text, HasSubstr("send it to Main to judge"));
+  // Also beside a trailer that is read: the other list's line is above it.
+  lists.emplace("b.txt", Grown("y"));
+  GrowsCommit mixed = JudgeCommit(
+      "c1", lists, "subject\n\nGrows: b.txt why\n\nGrows: a.txt a new site");
+  EXPECT_THAT(mixed.waived, ElementsAre("a.txt: a new site"));
+  ASSERT_THAT(mixed.findings, SizeIs(1));
+  EXPECT_TRUE(mixed.misplaced_waiver);
 }
 
 TEST(JudgeCommit, ATrailerNamesEachGrownList) {
@@ -695,6 +702,7 @@ TEST(CheckGrows, JudgesEachCommitOfTheRangeWithItsOwnTrailers) {
   EXPECT_THAT(text, HasSubstr("fix: "));
   EXPECT_THAT(text, HasSubstr("`Grows: PATH REASON`"));
   EXPECT_THAT(text, HasSubstr("`Grows: PATH russ YYYY-MM-DD Fnnnn`"));
+  EXPECT_THAT(text, HasSubstr("docs/rules/process/test-weakening.md"));
   EXPECT_THAT(text, HasSubstr("list grew: tools/list.txt: b.cc check"));
   EXPECT_THAT(text, HasSubstr("+ b.cc|G|check|1"));
 }
