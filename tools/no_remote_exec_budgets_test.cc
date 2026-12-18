@@ -46,8 +46,11 @@ TEST(NoRemoteExecBudgetsTest, EverySmpTestIsTagged) {
   }
   EXPECT_THAT(untagged, ::testing::IsEmpty())
       << "tests that declare needs = [\"smp\"] but lack no-remote-exec; fix: "
-         "add the tag to the test with a comment naming why, or take smp out "
-         "of its needs (test/qemu/README.md, \"Under --config=remote\")";
+         "take smp out of the test's needs if it can do without; if not, add "
+         "the tag with a comment naming why, and its line to "
+         "tools/cache_trust_allow.txt, a list that only shrinks: the commit "
+         "then needs a `Grows:` line (test/qemu/README.md, \"Under "
+         "--config=remote\")";
 }
 
 }  // namespace

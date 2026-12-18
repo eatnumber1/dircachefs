@@ -57,9 +57,11 @@ std::vector<std::string> UntaggedReaders(
          dcfs::AcceleratorReads(label, rules, root, &problems)) {
       problems.push_back(absl::StrCat(
           label, " lacks the tag ", kTag, ": ", read,
-          "; fix: add the tag to the test's BUILD target with a comment "
-          "naming why, and a no-remote-exec line for it in "
-          "tools/cache_trust_allow.txt (test/qemu/README.md, \"Under "
+          "; fix: stop the test reading the accelerator, so that it runs on "
+          "the remote executors. If it has to read it, add the tag to its "
+          "BUILD target with a comment naming why, and its line to "
+          "tools/cache_trust_allow.txt, a list that only shrinks: the "
+          "commit then needs a `Grows:` line (test/qemu/README.md, \"Under "
           "--config=remote\")"));
     }
   }
