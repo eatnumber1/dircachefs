@@ -119,8 +119,9 @@ TEST_F(GuestScriptClosure, EveryGuestTestsListHoldsItsOwnScripts) {
       wrong.push_back(absl::StrCat(
           label, ": its list lacks ", absl::StrJoin(missing, " "),
           "; fix: the list is the closure of the script the test runs "
-          "(test/qemu/guest_closure.h): make that script name the file, or "
-          "pass the right script to its qemu_test"));
+          "(test/qemu/guest_closure.h): make that script name the file, or, "
+          "if it does, the scanner (test/qemu/guest_closure.h) missed the "
+          "spelling; or pass the right script to its qemu_test"));
     }
   }
   if (wrong.size() > kListedFailures) wrong.resize(kListedFailures);

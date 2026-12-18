@@ -60,7 +60,6 @@ using ::dcfs::NeedVocabulary;
 using ::dcfs::ParseNeedRows;
 using ::testing::Contains;
 using ::testing::ElementsAre;
-using ::testing::HasSubstr;
 using ::testing::IsEmpty;
 using ::testing::Not;
 using ::testing::SizeIs;
@@ -692,21 +691,23 @@ std::vector<std::string> ManualSuiteProblems(
       problems.push_back(
           absl::StrCat(build,
                        " does not call manual_guest_tests_suite; fix: "
-                       "add a call with name and visibility as the "
-                       "last statement of the BUILD file (see "
-                       "test/qemu/manual_tests.bzl)"));
+                       "add a call with name and visibility after every "
+                       "target of the BUILD file; only style_findings_here() "
+                       "may follow it (see test/qemu/manual_tests.bzl)"));
     } else if (found.calls > 1) {
       problems.push_back(absl::StrCat(
           build,
           " calls manual_guest_tests_suite more than once; fix: keep "
-          "one call, as the last statement of the BUILD file (see "
+          "one call, after every target of the BUILD file; only "
+          "style_findings_here() may follow it (see "
           "test/qemu/manual_tests.bzl)"));
     } else if (found.after) {
       problems.push_back(
           absl::StrCat(build,
                        ": a target is declared after "
                        "manual_guest_tests_suite, which would miss it; fix: "
-                       "move the call below every target of the file"));
+                       "move the call after every target of the BUILD file; "
+                       "only style_findings_here() may follow it"));
     }
   }
   return problems;
@@ -865,10 +866,12 @@ TEST_F(FixtureTest, AStaleRowFails) {
 }
 
 TEST_F(FixtureTest, AnAcceleratorReaderWithNoRowFails) {
-  EXPECT_THAT(Check({Guest{}}, {{"a.sh", "[ -w /dev/kvm ] || exit 1\n"}}, ""),
-              ElementsAre(absl::StrCat(
-                  "//t:a_test lacks need kvm: t/a.sh:1 reads /dev/kvm",
-                  AddRowFix("//t:a_test", "kvm"))));
+  EXPECT_THAT(
+      Check({Guest{}}, {{"a.sh", "[ -w /dev/kvm ] || exit 1\n"}}, ""),
+      ElementsAre("//t:a_test lacks need kvm: t/a.sh:1 reads /dev/kvm; fix: "
+                  "add the row `//t:a_test | kvm | evidence` to "
+                  "test/qemu/test_needs.txt; see "
+                  "docs/rules/style/test-says-what-it-needs.md"));
 }
 
 TEST_F(FixtureTest, AnAcceleratorReaderWithItsRowPasses) {
@@ -1740,7 +1743,10 @@ TEST(KernelTest, ATestThatNamesTwoKernelsIsAProblem) {
           {Guest{.name = "both",
                  .data = {"//test/env:kernel", "//test/env:kernel_no_nfs"}}},
           "//t:both | no_nfs_client | e\n"),
-      Contains(HasSubstr("names two kernels")));
+      Contains("//t:both names two kernels: //test/env:kernel and "
+               "//test/env:kernel_no_nfs; fix: name one kernel in the test's "
+               "inputs, the one it runs on; see "
+               "docs/rules/style/test-says-what-it-needs.md"));
 }
 
 // With no kernel, nothing is checked: that is a problem, not a pass.
@@ -1895,14 +1901,18 @@ TEST(KernelConfigTest, ACompleteTablePasses) {
 
 TEST(KernelConfigTest, ANeedWithNoRowFails) {
   EXPECT_THAT(KernelConfigProblems(kSmallTable, {"kvm", "module_xfs", "smp"}),
-              ElementsAre(::testing::HasSubstr("smp has no row")));
+              ElementsAre("smp has no row; fix: add `smp | options | source` "
+                          "to test/qemu/need_kernel_config.txt (its header "
+                          "gives the form)"));
 }
 
 TEST(KernelConfigTest, ARowForAnUnknownNeedFails) {
   EXPECT_THAT(
       KernelConfigProblems(absl::StrCat(kSmallTable, "zzz | CONFIG_A=y | s\n"),
                            kSmallNeeds),
-      ElementsAre(::testing::HasSubstr("zzz is not a need")));
+      ElementsAre("zzz is not a need; fix: delete its row from "
+                  "test/qemu/need_kernel_config.txt, or add it to "
+                  "NeedVocabulary in tools/test_needs_vocabulary.cc"));
 }
 
 // A table the parser rejects is a problem here, whatever the vocabulary.
@@ -2008,7 +2018,8 @@ TEST_F(ManualSuiteTest, ATargetAfterTheCallFails) {
       ElementsAre(
           "p/BUILD.bazel: a target is declared after "
           "manual_guest_tests_suite, which would miss it; fix: move the "
-          "call below every target of the file"));
+          "call after every target of the BUILD file; only "
+          "style_findings_here() may follow it"));
   EXPECT_THAT(Check(absl::StrCat(kCall,
                                  "\n[\n    qemu_test(name = x)\n"
                                  "    for x in []\n]\n")),
@@ -2022,7 +2033,8 @@ TEST_F(ManualSuiteTest, ACallEndsWhereItsParenthesesCloseNotAtALineOfItsOwn) {
       ElementsAre(
           "p/BUILD.bazel: a target is declared after "
           "manual_guest_tests_suite, which would miss it; fix: move the "
-          "call below every target of the file"));
+          "call after every target of the BUILD file; only "
+          "style_findings_here() may follow it"));
   EXPECT_THAT(Check("manual_guest_tests_suite(\n    name = \"x\",\n)  # note\n"
                     "\n# done\n"),
               IsEmpty());
@@ -2045,8 +2057,9 @@ TEST_F(ManualSuiteTest, APackageWithoutTheCallFails) {
       Check("qemu_test(name = \"a\")\n"),
       ElementsAre(
           "p/BUILD.bazel does not call manual_guest_tests_suite; fix: add "
-          "a call with name and visibility as the last statement of the "
-          "BUILD file (see test/qemu/manual_tests.bzl)"));
+          "a call with name and visibility after every target of the BUILD "
+          "file; only style_findings_here() may follow it (see "
+          "test/qemu/manual_tests.bzl)"));
 }
 
 TEST_F(ManualSuiteTest, ATwoCallsFail) {
@@ -2054,8 +2067,9 @@ TEST_F(ManualSuiteTest, ATwoCallsFail) {
       Check(absl::StrCat(kCall, kCall)),
       ElementsAre(
           "p/BUILD.bazel calls manual_guest_tests_suite more than once; "
-          "fix: keep one call, as the last statement of the BUILD file "
-          "(see test/qemu/manual_tests.bzl)"));
+          "fix: keep one call, after every target of the BUILD file; only "
+          "style_findings_here() may follow it (see "
+          "test/qemu/manual_tests.bzl)"));
 }
 
 TEST_F(ManualSuiteTest, AMissingBuildFileIsAProblem) {

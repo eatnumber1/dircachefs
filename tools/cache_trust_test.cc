@@ -144,9 +144,14 @@ TEST(CacheTrustTest, ALineForATestThatIsGoneIsStale) {
 }
 
 TEST(CacheTrustTest, ARowWithoutAFileFails) {
-  EXPECT_THAT(Check({{.name = "a", .tags = {"external"}}},
-                    "external | //t:a | reads it | F2\n"),
-              ElementsAre(AllOf(HasSubstr("F2"), HasSubstr("followups"))));
+  EXPECT_THAT(
+      Check({{.name = "a", .tags = {"external"}}},
+            "external | //t:a | reads it | F2\n"),
+      ElementsAre("tools/cache_trust_allow.txt line `external | //t:a` "
+                  "names the row F2, which has no file "
+                  "docs/plan/followups/F2.tsv; fix: name a row that has "
+                  "its file (ls docs/plan/followups/); a new row comes "
+                  "from f-number allocate"));
 }
 
 TEST(CacheTrustTest, AnEmptyReasonFails) {
@@ -163,7 +168,10 @@ TEST(CacheTrustTest, AMalformedLineFails) {
 TEST(CacheTrustTest, AnUnknownTagFails) {
   EXPECT_THAT(Check({{.name = "a", .tags = {"slow"}}},
                     "slow | //t:a | reads it | F1\n"),
-              ElementsAre(HasSubstr("not one the list covers")));
+              ElementsAre("tools/cache_trust_allow.txt line `slow | //t:a` "
+                          "names the tag slow, which is not one the list "
+                          "covers; fix: use a tag the header of "
+                          "tools/cache_trust_allow.txt lists"));
 }
 
 TEST(CacheTrustTest, CommentsAndBlankLinesAreSkipped) {

@@ -41,10 +41,10 @@ constexpr std::string_view kTag = "no-remote-exec";
 // The fix clause of an untagged reader; the check and its tests share it.
 constexpr std::string_view kUntaggedFix =
     "; fix: stop the test reading the accelerator, so that it runs on the "
-    "remote executors. If it has to read it, add the tag to its BUILD target "
+    "remote executors. If it must read it, add the tag to its BUILD target "
     "with a comment naming why, and its line to tools/cache_trust_allow.txt, "
-    "a list that only shrinks: the commit then needs a `Grows:` line "
-    "(test/qemu/README.md, \"Under --config=remote\")";
+    "by a `Grows:` trailer that Main judges (test/qemu/README.md, \"Under "
+    "--config=remote\")";
 
 // One line for each guest test without the tag whose own files read the
 // accelerator, naming the file and line.
@@ -167,8 +167,11 @@ TEST_F(FixtureTest, UntaggedScriptReadingForceTcgFails) {
             ShCase()),
       ElementsAre(absl::StrCat(
           "//t:a_test lacks the tag no-remote-exec: t/a.sh:2 reads "
-          "DCFS_FORCE_TCG",
-          kUntaggedFix)));
+          "DCFS_FORCE_TCG; fix: stop the test reading the accelerator, so that "
+          "it runs on the remote executors. If it must read it, add the tag to "
+          "its BUILD target with a comment naming why, and its line to "
+          "tools/cache_trust_allow.txt, by a `Grows:` trailer that Main judges "
+          "(test/qemu/README.md, \"Under --config=remote\")")));
 }
 
 TEST_F(FixtureTest, TaggedScriptReadingForceTcgPasses) {
