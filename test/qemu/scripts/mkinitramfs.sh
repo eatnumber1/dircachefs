@@ -330,7 +330,7 @@ else
       cp "$f" "$ROOT/pjdfstest/$(basename "$f")"
       ;;
     */sibylfs.*_divergences)
-      # step 12.18b: guest/sibylfs.sh's baselines, one per file system.
+      # step 12.18b: the baselines of guest/sibylfs.sh, one per file system.
       mkdir -p "$ROOT/sibylfs"
       cp "$f" "$ROOT/sibylfs/$(basename "$f")"
       ;;

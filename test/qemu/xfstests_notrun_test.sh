@@ -1,9 +1,9 @@
 #!/bin/sh
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Self-check of scripts/xfstests-notrun.sh (step 26.17 changed the line it
-# reads): a serial log in the form guest/xfstests.sh prints now gives the "not
-# run" tests with their reasons, digits as N, and nothing else; a line in any
-# other form gives nothing, so a list written from a log of another form is
+# reads): a serial log in the form guest/xfstests.sh prints now gives the
+# "not run" tests with their reasons, digits as N, and nothing else; a line in
+# any other form gives nothing, so a list written from a log of another form is
 # empty, and the shell test below says so instead of passing.
 #
 # Usage: xfstests_notrun_test.sh <xfstests-notrun.sh>

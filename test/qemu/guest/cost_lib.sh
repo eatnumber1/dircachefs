@@ -15,7 +15,8 @@
 # /proc/<pid>/stat could not say so (it is gone with the process, and ticks are
 # 10 ms). Exact to the microsecond. The I/O of the test's disks is read from
 # /sys/block/<disk>/stat, and what the same processes caused from the cgroup's
-# io.stat. guest/lib.sh's start_daemon starts the daemon with $COST_EXEC. A guest
+# io.stat. The start_daemon of guest/lib.sh starts the daemon with the
+# variable COST_EXEC set. A guest
 # that systemd starts (guest/systemd_run.sh) has neither the variable nor the
 # line: its tests have no budgets.
 

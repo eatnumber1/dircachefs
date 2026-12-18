@@ -3,7 +3,7 @@
 # Writes the notrun list of a file system (test/qemu/guest/xfstests.<fstype>.notrun)
 # from the serial logs of its xfstests shards (step 17.1): one
 # "generic/NNN <reason>" per test the run did not run, with the reason in the
-# form guest/xfstests_lib.sh's xfstests_reason gives it (digits as N, one
+# form xfstests_reason of guest/xfstests_lib.sh gives it (digits as N, one
 # space between words, 100 characters), sorted.
 #
 #   test/qemu/scripts/xfstests-notrun.sh bazel-testlogs/test/qemu/xfstests_*_test_ext4/test.outputs/serial.log

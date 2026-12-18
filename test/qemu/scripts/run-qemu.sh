@@ -935,7 +935,7 @@ SMP="${DCFS_FORCE_CPUS:-${CPUS_OVERRIDE:-$SMP}}"
 # GTEST_* variables, which the kernel hands to init and so to the guest's gtest.
 NOISY_APPEND=$("$PRESSURE_PROBE" --shard "unit=$UNIT")
 # DCFS_SEED=<n> (bazel test --test_env=DCFS_SEED=n): the seed of a seeded guest
-# test (guest/fault_ace.sh's mixed sample), as dcfs_seed=<n> on the kernel
+# test (the mixed sample of guest/fault_ace.sh), as dcfs_seed=<n> on the kernel
 # command line; unset, the test uses the seed its target names. The scheduled
 # noisy job passes the run number, so each week draws a new sample.
 case "${DCFS_SEED:-}" in
@@ -952,8 +952,9 @@ if [ "${DCFS_NOISY:-0}" = 1 ]; then
 	fi
 fi
 # DCFS_WALFRAMES=1 (bazel test --test_env=DCFS_WALFRAMES=1): the kernel
-# command-line word dcfs_walframes=1, which guest/fault_dcfs_lib.sh's
-# fd_start reads to print the WAL's frame count and size. Off by default;
+# command-line word dcfs_walframes=1, which fd_start of
+# guest/fault_dcfs_lib.sh reads
+# to print the WAL's frame count and size. Off by default;
 # why the gate is there, in that fd_start comment
 # (test/qemu/guest/fault_dcfs_lib.sh:fd_start).
 [ "${DCFS_WALFRAMES:-0}" = 1 ] && NOISY_APPEND="$NOISY_APPEND dcfs_walframes=1"
@@ -1009,8 +1010,8 @@ result() {
 	echo "== RESULT: $("$PRESSURE_PROBE" --verdict "$WORKDIR/pressure" "$1") =="
 }
 # failed: the verdict of a run that did not pass, and the exit. A guest its
-# time limit killed before it printed a test's failure (a check's line of
-# guest/lib.sh, gtest's, or the exit line) is HANG-SUSPECTED and not FAIL:
+# time limit killed before it printed a test's failure (a line of a check of
+# guest/lib.sh or of gtest, or the exit line) is HANG-SUSPECTED and not FAIL:
 # the limit guards against a hang and tests no correctness. The driver of
 # several boots reads the file in the kept disks' directory.
 # gtest's line begins with a colour sequence (ESC [ ... m) on a console.

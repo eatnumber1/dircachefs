@@ -66,7 +66,7 @@ run() {
 # //test/qemu:kernel_oops_test.
 INIT=$2
 
-# guest/lib.sh's dmesg_oom_lines (what the first boot of a power cut prints
+# dmesg_oom_lines of guest/lib.sh (what the first boot of a power cut prints
 # before its marker, since it never reaches guest/init's scan) uses guest/init's
 # pattern, word for word.
 LIB=$3
