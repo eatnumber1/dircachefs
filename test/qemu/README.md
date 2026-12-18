@@ -3245,14 +3245,22 @@ patch: MemTotal 177312 against 179508 kB, spanned 105215 against 268211
 pages; after, 158616 kB and 312320 pages in every boot; the oracle passes 50
 of 50 there, uncached). The memory map of the reserve costs the guest 16 MiB
 of its memory (64 bytes for each 4 KiB page of the 1 GiB). At
-`stress_ops=250 stress_fsx_ops=2500` the boots still differ, first at request
-4794 of 7887 (one write batch merged in one boot and split in the other): a
-second cause. The guest's
+`stress_ops=250 stress_fsx_ops=2500` the boots still differed (one write
+batch merged in one boot and split in the other), and so did
+`cancel_inventory_test` and `cancel_test` booted twice: a second cause, the
+ARCH=um defconfig's `UML_RANDOM`, whose kernel thread `hwrng` reads 64 bytes
+of the host's `/dev/random` about a second after boot into the entropy pool,
+so the CRNG's next reseed and everything randomized after it differ.
+`third_party/linux/uml/base.config` turns it off (and `HW_RANDOM`); the oracle
+now runs at
+250/2500 (it failed 5 of 5 before, and passes, as 500/5000 and the two
+cancel workloads do, 5 of 5 after). The guest's
 randomness is a function of the test, not the host: uml_runner puts
 `dcfs_seed=<hex>` (`uml_seed`, default `dcf5`) on the command line, and
 `third_party/linux/0002-um-seeded-random.patch` makes the two places where
-a UML kernel takes host entropy (`setup_arch`'s seed and
-`arch_get_random_longs`, which the CRNG calls at each reseed) draw from a
+a UML kernel calls for host entropy (`setup_arch`'s seed and
+`arch_get_random_longs`, which the CRNG calls at each reseed; the third,
+the `UML_RANDOM` hardware generator, is off) draw from a
 SplitMix64 stream of the seed instead (`time_travel_random_test`). With
 `uml_seed = None` the host's randomness stays in and the boots must
 differ (`time_travel_unseeded_random_test`). The boots of one run start from

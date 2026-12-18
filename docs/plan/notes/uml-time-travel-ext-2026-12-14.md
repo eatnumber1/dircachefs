@@ -741,7 +741,9 @@ rest is a function of guest history under `time-travel=ext`: UML has no
 `ktime_get_mono_fast_ns`, the time-travel clock; interrupt and timer
 randomness use that, `jiffies` and the instruction pointer;
 `try_to_generate_entropy` the same. `CONFIG_UML_RANDOM` (the host
-`/dev/random` driver) needs `HW_RANDOM`, which no fragment sets. The patch
+`/dev/random` driver) selects `HW_RANDOM` and the ARCH=um defconfig sets it
+(corrected 2026-12-18: this said no fragment sets it; it fed the host's
+randomness to every boot until uml/base.config turned it off). The patch
 is `third_party/linux/0002-um-seeded-random.patch`: `um_getrandom()`
 replaces `os_getrandom` at both sites and, when the command line has
 `dcfs_seed=<hex>` (a `__uml_setup` word), returns a SplitMix64 stream of

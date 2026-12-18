@@ -1102,7 +1102,8 @@ qemu_cc_test(
 )
 
 # A seeded guest under a dcfs workload is the same guest on every boot (row
-# F1600): guest/stress.sh with fixed seeds (fsstress -p 8 -n 60, fsx -N 600),
+# F1600): guest/stress.sh with fixed seeds (fsstress -p 8 -n 250,
+# fsx -N 2500),
 # booted twice, and the host's TT-REQ lines of the boots, less their boot
 # numbers, must be the same bytes: every request, its sector, its size and its
 # virtual times. A guest request is split by the block layer where the pages
@@ -1118,8 +1119,11 @@ qemu_test(
         ("vda", "raw", "16M"),
         ("vdb", "ext4", "512M"),
     ],
-    cmdline = ("stress_seed=1 stress_fsx_seed=1 stress_ops=60 " +
-               "stress_fsx_ops=600"),
+    # At 250/2500 the boots differed while UML_RANDOM fed the host's
+    # /dev/random to the guest (third_party/linux/uml/base.config); at 60/600
+    # they did not show it.
+    cmdline = ("stress_seed=1 stress_fsx_seed=1 stress_ops=250 " +
+               "stress_fsx_ops=2500"),
     guest_script = "guest/stress_random.sh",
     mem = 320,
     size = "medium",
