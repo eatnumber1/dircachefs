@@ -21,6 +21,7 @@
 #include "absl/strings/str_cat.h"
 #include "absl/strings/str_join.h"
 #include "absl/strings/str_split.h"
+#include "dcfs/syscalls.h"
 #include "tools/script_test.h"
 
 namespace dcfs {
@@ -152,6 +153,22 @@ absl::StatusOr<std::vector<std::string>> Problems(
   return problems;
 }
 
+namespace {
+
+// Whether the link at `relative` in `tree` is how a sandbox stages the tree:
+// an absolute link to the same relative path in the real tree. A link the
+// tree itself holds (an alias of a program or a library) is not, where the
+// tree's files are real; a sandbox may stage such an alias the same way, and
+// then the file it names is checked twice, which passes nothing it fails.
+bool IsStagingLink(std::string_view tree, std::string_view relative) {
+  absl::StatusOr<std::string> target =
+      syscalls::readlink(absl::StrCat(tree, "/", relative));
+  return target.ok() && target->starts_with('/') &&
+         absl::EndsWith(*target, absl::StrCat("/", relative));
+}
+
+}  // namespace
+
 absl::StatusOr<std::vector<std::string>> ElfPrograms(std::string_view tree) {
   std::vector<std::string> programs;
   for (const char *directory : {"usr/bin", "usr/sbin"}) {
@@ -159,13 +176,18 @@ absl::StatusOr<std::vector<std::string>> ElfPrograms(std::string_view tree) {
     std::error_code error;
     if (!fs::is_directory(full, error)) continue;
     for (const fs::directory_entry &entry : fs::directory_iterator(full)) {
-      if (entry.is_symlink() || !entry.is_regular_file()) continue;
+      // A link of the tree's own (an alias) is not a program of its own; a
+      // sandbox's staging link (absolute, to the same path in the real tree)
+      // is the program itself.
+      std::string relative =
+          absl::StrCat(directory, "/", entry.path().filename().string());
+      if (entry.is_symlink() && !IsStagingLink(tree, relative)) continue;
+      if (!entry.is_regular_file()) continue;
       std::ifstream in(entry.path(), std::ios::binary);
       char magic[kElfMagic.size()] = {};
       in.read(magic, sizeof(magic));
       if (std::string_view(magic, sizeof(magic)) == kElfMagic) {
-        programs.push_back(
-            absl::StrCat(directory, "/", entry.path().filename().string()));
+        programs.push_back(relative);
       }
     }
   }
@@ -195,11 +217,13 @@ absl::StatusOr<std::vector<std::string>> SharedObjects(std::string_view tree,
   }
   auto consider = [&](const fs::directory_entry &entry) {
     std::string name = entry.path().filename().string();
-    if (entry.is_symlink() || !entry.is_regular_file() ||
-        !absl::StrContains(name, ".so") || !absl::StartsWith(name, prefix)) {
+    std::string relative = entry.path().lexically_relative(tree).string();
+    if ((entry.is_symlink() && !IsStagingLink(tree, relative)) ||
+        !entry.is_regular_file() || !absl::StrContains(name, ".so") ||
+        !absl::StartsWith(name, prefix)) {
       return;
     }
-    found.push_back(entry.path().lexically_relative(tree).string());
+    found.push_back(relative);
   };
   if (recursive) {
     for (const fs::directory_entry &entry :

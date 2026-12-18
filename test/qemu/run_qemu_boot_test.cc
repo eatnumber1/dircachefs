@@ -87,8 +87,11 @@ TEST_F(RunQemuBootTest, RunsOnTheDeclaredShellAndTools) {
   std::string out =
       Run("boot.sh", absl::StrCat(kMemLine, "ALL-TESTS-PASSED\n"), &status);
   EXPECT_EQ(status, 0) << out;
-  std::string tools = Real(Absolute(Variable("DCFS_HOST_TOOLS")));
-  tools = tools.substr(0, tools.rfind('/'));
+  // DCFS_HOST_TOOLS names the declared tools' APPLETS file, which no other
+  // directory holds. A sandbox stages each runfile as a link, so the
+  // directories differ by staging; the files they hold are compared.
+  std::string applets = Absolute(Variable("DCFS_HOST_TOOLS"));
+  std::string tools = applets.substr(0, applets.rfind('/'));
   absl::StatusOr<std::string> reported = ReadFileToString(report);
   ASSERT_TRUE(reported.ok()) << reported.status();
   int seen = 0;
@@ -96,7 +99,7 @@ TEST_F(RunQemuBootTest, RunsOnTheDeclaredShellAndTools) {
        absl::StrSplit(*reported, '\n', absl::SkipEmpty())) {
     ++seen;
     if (absl::ConsumePrefix(&line, "PATH=")) {
-      EXPECT_EQ(Real(std::string(line)), tools);
+      EXPECT_EQ(Real(absl::StrCat(line, "/APPLETS")), Real(applets));
     } else if (absl::ConsumePrefix(&line, "SHELL=")) {
       EXPECT_EQ(Real(std::string(line)), Real(absl::StrCat(tools, "/sh")));
     }
