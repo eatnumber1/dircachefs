@@ -2484,7 +2484,15 @@ def tree_wide_globs_named(root, tracked=None):
     # The query's string literal is split over lines: join them.
     joined = re.sub(r'"\s*\+?\s*\n\s*"', "", read(
         root, "tools", "BUILD.bazel")) if os.path.exists(tools_build) else ""
-    if "tree_check_candidates" in joined and TREE_INPUT_NAMES not in joined:
+    if joined and not re.search(
+            r'name\s*=\s*"tree_check_candidates"', joined):
+        problems.append(problem(
+            "tools/BUILD.bazel",
+            "has no genquery named tree_check_candidates, the query that "
+            "TREE_INPUT_NAMES of tools/repo_shape.py must equal",
+            "restore the genquery by that name",
+            "docs/rules/process/quiet-output.md"))
+    elif joined and TREE_INPUT_NAMES not in joined:
         problems.append(problem(
             "tools/BUILD.bazel",
             "the query of tree_check_candidates does not hold the names "

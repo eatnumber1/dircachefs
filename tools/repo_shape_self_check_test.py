@@ -166,6 +166,8 @@ def good_tree(root):
           'XFSTESTS_SLOW_SHARDS = {"ext4": 1, "xfs": 1, "btrfs": 1}\n'
           'style_findings_here()\n')
     write(root, "tools/BUILD.bazel",
+          'genquery(name = "tree_check_candidates",\n'
+          '         expression = "%s")\n' % repo_shape.TREE_INPUT_NAMES +
           'py_test(\n    name = "style_checks_test",\n'
           '    size = "small",\n    timeout = "short",\n'
           '    args = ["$(rootpaths //test/qemu:style_findings)"],\n'
@@ -3167,6 +3169,17 @@ class TreeWideGlobsNamedTest(unittest.TestCase):
         self.assertEqual(1, len(problems), problems)
         self.assertIn("tree_check_candidates", problems[0])
 
+    def test_a_tools_build_without_the_genquery_by_name_is_reported(self):
+        # Renamed away, or gone: the names are no longer tied to a query.
+        for text in ('genquery(name = "renamed", expression = "%s")\n' %
+                     repo_shape.TREE_INPUT_NAMES,
+                     'filegroup(name = "x")\n'):
+            with self.subTest(text=text):
+                problems = self.problems({"tools/BUILD.bazel": text})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("no genquery named tree_check_candidates",
+                              problems[0])
+
     def test_the_query_holding_the_names_is_clean(self):
         self.assertEqual([], self.problems({"tools/BUILD.bazel": (
             'genquery(name = "tree_check_candidates", expression = "'
@@ -4376,6 +4389,8 @@ class RepoShapeCliTest(CliFixture, unittest.TestCase):
     def test_a_new_test_without_a_timeout_fails(self):
         write(self.root, "tools/BUILD.bazel",
               "# " + SPDX + "\n"
+              'genquery(name = "tree_check_candidates",\n'
+              '         expression = "%s")\n' % repo_shape.TREE_INPUT_NAMES +
               'sh_test(name = "a", size = "small")\n'
               'py_test(name = "style_checks_test", size = "small",\n'
               '        timeout = "short",\n'
