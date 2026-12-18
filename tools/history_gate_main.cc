@@ -1243,12 +1243,13 @@ bool Gate::AfterRun(std::string_view mode, bool filtered,
 bool Gate::AtTip() {
   if (!Checkout(tip_)) return false;
   // A judged run's leftovers would be read in place of TIP's tree.
-  if (!Git({"status", "--porcelain"}).out.empty()) {
-    return Die(absl::StrCat("the checkout ", wt_, " is not clean at ",
-                            Short(tip_),
-                            "; fix: a tool of the gate wrote this file into "
-                            "the checkout; delete it, and fix the tool on main "
-                            "that writes there"));
+  std::string leftovers = Git({"status", "--porcelain"}).out;
+  if (!leftovers.empty()) {
+    return Die(absl::StrCat(
+        "the checkout ", wt_, " is not clean at ", Short(tip_), " (",
+        absl::StrJoin(absl::StrSplit(leftovers, '\n', absl::SkipEmpty()), ", "),
+        "); fix: a tool of the gate wrote that into the checkout; delete it, "
+        "and fix the tool on main that writes there"));
   }
   return ReadRoots();
 }

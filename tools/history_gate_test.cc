@@ -2673,11 +2673,14 @@ os.execv(")py",
                 IsOk());
     Run("chmod", {"+x", script});
   }
-  Expect(2,
-         "; fix: a tool of the gate wrote this file into the checkout; delete "
-         "it, and fix the tool on main that writes there",
-         {base_, "HEAD"},
-         Dependents("//tools:widget_test", {{"FIXTURE_DIR", leaving}}));
+  // The refusal names what was left and says whose it is.
+  Result refused = Expect(
+      2,
+      " (?? leftover); fix: a tool of the gate wrote that into the checkout; "
+      "delete it, and fix the tool on main that writes there",
+      {base_, "HEAD"},
+      Dependents("//tools:widget_test", {{"FIXTURE_DIR", leaving}}));
+  EXPECT_THAT(refused.out, HasSubstr(" is not clean at "));
 }
 
 TEST_F(HistoryGateTest, EveryRefusalThatNeedsNoTestRunIsPrintedTogether) {
