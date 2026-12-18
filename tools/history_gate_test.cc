@@ -1142,6 +1142,15 @@ TEST_F(HistoryGateTest, AMergeAndATipThatDoesNotDescendAreRefused) {
   Branch("merged", "clean");
   Git({"merge", "-q", "--no-ff", "-m", "merge", "side"});
   Refuses("has a merge commit");
+  Expect(1,
+         " has a merge commit; fix: rebase the lane on main, which keeps no "
+         "merge (AGENTS.md)",
+         {base_, "HEAD"});
+  // CI's --pushed judges a range that is on the remote main already.
+  Expect(1,
+         " has a merge commit; fix: tell russ; only he pushes, and main on "
+         "the remote must be put back (docs/rules/process/never-push.md)",
+         {"--pushed", base_, "HEAD"});
   Expect(1, "does not descend", {Rev("side"), "clean"});
   Expect(1, "; fix: rebase the lane on main, then gate again",
          {Rev("side"), "clean"});
