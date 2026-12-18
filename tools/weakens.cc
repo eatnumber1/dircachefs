@@ -1168,6 +1168,17 @@ std::string NormalizeAssertion(std::string_view text) {
   return std::string(absl::StripAsciiWhitespace(out));
 }
 
+namespace {
+
+bool HasLineStarting(std::string_view message, std::string_view prefix) {
+  return absl::c_any_of(absl::StrSplit(message, '\n'),
+                        [prefix](std::string_view line) {
+                          return absl::StartsWith(line, prefix);
+                        });
+}
+
+}  // namespace
+
 std::optional<std::string> WeakensWaiver(std::string_view message) {
   message = absl::StripTrailingAsciiWhitespace(message);
   std::vector<std::string_view> lines;
@@ -1271,6 +1282,8 @@ absl::StatusOr<WeakensReport> CheckWeakens(CommandRunner &runner,
     commit.id = id;
     commit.findings = std::move(findings);
     commit.waiver = WeakensWaiver(message);
+    commit.misplaced_waiver =
+        !commit.waiver.has_value() && HasLineStarting(message, "Weakens:");
     report.commits.push_back(std::move(commit));
   }
   // The gate judges the range as one (russ, 2026-12-12: "A full stack should
@@ -1355,11 +1368,13 @@ namespace {
 // What a refused range is told: the refusal is the one place its author is
 // sure to read (russ, 2026-12-17).
 constexpr std::string_view kWeakensFix =
-    "fix: if the test is weakened by mistake, restore the case or the value; "
-    "if it is meant, add one line `Weakens: REASON` (the true reason) to the "
-    "last paragraph of the message of the commit that does "
-    "it, beside its other trailers, and send the reason to its judge: Main, "
-    "or russ for a dcfs test; see docs/rules/process/test-weakening.md\n";
+    "fix: if the test is weakened by mistake, restore the case or the value. "
+    "If it is meant, add one line `Weakens: REASON` (the true reason) to the "
+    "last paragraph of the message of the commit that does it, beside its "
+    "other trailers. If nothing is weakened (the test got stricter, or the "
+    "line is no expected value), the line is `Weakens: none: WHY`. Either "
+    "way send the line to its judge: Main, or russ for a test under dcfs/. "
+    "See docs/rules/process/test-weakening.md\n";
 
 }  // namespace
 
@@ -1377,6 +1392,12 @@ std::string FormatWeakensReport(const WeakensReport &report) {
     std::optional<std::string> waiver = commit.waiver;
     if (waiver.has_value()) {
       absl::StrAppend(&text, "  Weakens: ", *waiver, "\n");
+    }
+    if (commit.misplaced_waiver) {
+      absl::StrAppend(&text,
+                      "  its message has a `Weakens:` line that is not read: "
+                      "only the last paragraph is, and the line needs a "
+                      "reason; move it beside the other trailers\n");
     }
   }
   for (const auto &[id, reason] : report.range_waivers) {

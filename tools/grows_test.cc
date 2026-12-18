@@ -479,6 +479,24 @@ TEST(JudgeCommit, AGrowthWithATrailerIsWaivedAndWithoutOneIsAFinding) {
       "c1", lists, "subject\n\nGrows: a.txt a new site\nCo-Authored-By: N/A");
   EXPECT_THAT(waived.findings, IsEmpty());
   EXPECT_THAT(waived.waived, ElementsAre("a.txt: a new site"));
+  EXPECT_FALSE(waived.misplaced_waiver);
+}
+
+// A `Grows:` line above the last paragraph is not a trailer: the growth is
+// refused, and the report says the line was seen and why it was not read.
+TEST(JudgeCommit, AGrowsLineOutsideTheLastParagraphIsNamedAsNotRead) {
+  std::map<std::string, ListVerdict> lists = {{"a.txt", Grown("x")}};
+  GrowsCommit refused = JudgeCommit(
+      "c1", lists, "subject\n\nGrows: a.txt a new site\n\nCo-Authored-By: N/A");
+  ASSERT_THAT(refused.findings, SizeIs(1));
+  EXPECT_TRUE(refused.misplaced_waiver);
+  GrowsReport report;
+  report.first = "c0";
+  report.last = "c1";
+  report.commits.push_back(refused);
+  std::string text = FormatGrowsReport(report);
+  EXPECT_THAT(text, HasSubstr("has a `Grows:` line that is not read"));
+  EXPECT_THAT(text, HasSubstr("send it to Main to judge"));
 }
 
 TEST(JudgeCommit, ATrailerNamesEachGrownList) {

@@ -137,6 +137,9 @@ struct GrowsCommit {
   std::string id;
   std::vector<GrowsFinding> findings;
   std::vector<std::string> waived;
+  // The message has a `Grows:` line that is not read: it is outside the last
+  // paragraph.
+  bool misplaced_waiver = false;
 };
 
 // The commit's verdicts on the lists it changes, judged with its message's

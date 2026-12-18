@@ -611,6 +611,31 @@ TEST(Weakens, AWeakensTrailerWithAReasonAccepts) {
   EXPECT_TRUE(report.Accepted());
   ASSERT_EQ(report.commits.size(), 1);
   EXPECT_EQ(report.commits[0].waiver, "the syscall it exercised is gone");
+  EXPECT_FALSE(report.commits[0].misplaced_waiver);
+  EXPECT_THAT(FormatWeakensReport(report), Not(HasSubstr("not read")));
+}
+
+// A `Weakens:` line above the last paragraph is not a trailer: the range is
+// refused, and the report says the line was seen and why it was not read.
+TEST(Weakens, AWeakensLineOutsideTheLastParagraphIsNamedAsNotRead) {
+  std::string message =
+      "1.1: delete the test\n"
+      "\n"
+      "Weakens: the syscall it exercised is gone\n"
+      "\n"
+      "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\n";
+  ScriptedRunner runner = TwoCommits(kDeletedFileDiff, message);
+
+  ASSERT_OK_AND_ASSIGN(WeakensReport report,
+                       CheckWeakens(runner, MakeOptions()));
+
+  EXPECT_FALSE(report.Accepted());
+  ASSERT_EQ(report.commits.size(), 1);
+  EXPECT_TRUE(report.commits[0].misplaced_waiver);
+  std::string text = FormatWeakensReport(report);
+  EXPECT_THAT(text, HasSubstr("has a `Weakens:` line that is not read"));
+  EXPECT_THAT(text, HasSubstr("`Weakens: none: WHY`"));
+  EXPECT_THAT(text, HasSubstr("russ for a test under dcfs/"));
 }
 
 // The gate judges a range as one (russ, 2026-12-12: "A full stack should be

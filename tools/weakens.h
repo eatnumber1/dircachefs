@@ -114,6 +114,9 @@ struct WeakensCommit {
   std::string id;
   std::vector<WeakensFinding> findings;
   std::optional<std::string> waiver;  // the Weakens: reason, when it waives
+  // The message has a `Weakens:` line that is not read: it is outside the
+  // last paragraph.
+  bool misplaced_waiver = false;
 
   bool Accepted() const { return findings.empty() || waiver.has_value(); }
 };

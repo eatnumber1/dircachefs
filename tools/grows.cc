@@ -555,6 +555,11 @@ GrowsCommit JudgeCommit(std::string_view id,
                         std::string_view message, const CitedRows &rows) {
   GrowsCommit commit = {.id = std::string(id)};
   std::vector<GrowsWaiver> waivers = GrowsWaivers(message);
+  commit.misplaced_waiver =
+      waivers.empty() &&
+      absl::c_any_of(absl::StrSplit(message, '\n'), [](std::string_view line) {
+        return absl::StartsWith(line, "Grows:");
+      });
   for (const auto &[path, verdict] : lists) {
     for (const GrowsFinding &finding : verdict.refused) {
       commit.findings.push_back(finding);
@@ -742,8 +747,9 @@ constexpr std::string_view kGrowsFix =
     "what the new entry admits and take it out. If the entry has to stay, "
     "add a line `Grows: PATH REASON` (the list's path, then why) to the last "
     "paragraph of the message of the commit that adds it, beside its other "
-    "trailers; a list marked `approval=russ` takes only `Grows: PATH russ "
-    "YYYY-MM-DD Fnnnn`, the day he approved and the followups row that "
+    "trailers, and send it to Main to judge; a list marked `approval=russ` "
+    "takes only `Grows: PATH russ YYYY-MM-DD Fnnnn`, the day he "
+    "approved and the followups row that "
     "records it, so ask him first. A marker is not edited to make room, and "
     "a `Grows:` line for a list that did not grow is taken out.\n";
 
@@ -767,6 +773,12 @@ std::string FormatGrowsReport(const GrowsReport &report) {
     }
     for (const std::string &waived : commit.waived) {
       absl::StrAppend(&text, "  waived by Grows: ", waived, "\n");
+    }
+    if (commit.misplaced_waiver && !commit.findings.empty()) {
+      absl::StrAppend(&text,
+                      "  its message has a `Grows:` line that is not read: "
+                      "only the last paragraph is; move it beside the other "
+                      "trailers\n");
     }
   }
   if (!report.Accepted()) absl::StrAppend(&text, kGrowsFix);
