@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 #include "tools/weakens_build.h"
 
+#include <algorithm>
 #include <cstddef>
 #include <iterator>
 #include <optional>
@@ -113,9 +114,19 @@ std::vector<std::string> OpenBrackets(
   return openers;
 }
 
+// The call `text` opens (`name(`), read after any `[` of a comprehension
+// that opens on the same line (`[cc_test(`), or none.
+std::optional<std::string> CalledMacroInComprehension(std::string_view text) {
+  text.remove_prefix(std::min(text.find_first_not_of(" \t["), text.size()));
+  return CalledMacro(text);
+}
+
 // The place of line `number` (1-based) of `contents`: its own `attribute =`,
-// else the one whose brackets hold it (the call's child), and the call that
-// is the outermost open bracket.
+// else the one whose brackets hold it (the call's child), and the target's
+// call: the outermost open `(`, which a comprehension's `[` does not hide
+// (`[cc_test(`, or `[` alone then `host_sh_test(`), and a `glob(` or
+// `select(` in an attribute is inside, not it. With no `(` open, the call
+// is the line's own.
 Place PlaceOf(std::string_view contents, int number) {
   std::vector<std::string_view> lines = absl::StrSplit(contents, '\n');
   Place place;
@@ -123,37 +134,24 @@ Place PlaceOf(std::string_view contents, int number) {
   Code own = Strip(lines[number - 1]);
   std::optional<std::string> attribute = AssignedName(own.text);
   std::vector<std::string> openers = OpenBrackets(lines, number);
-  std::optional<std::string> macro =
-      CalledMacro(openers.empty() ? own.text : openers.back());
-  if (!attribute && !openers.empty()) {
-    attribute = AssignedName(openers.size() >= 2 ? openers[openers.size() - 2]
-                                                 : openers.front());
+  // The openers up to the outermost `(`: those inside the target's call.
+  size_t inside = openers.size();
+  std::string_view call = own.text;
+  for (size_t i = openers.size(); i-- > 0;) {
+    if (openers[i].ends_with("(")) {
+      inside = i + 1;
+      call = openers[i];
+      break;
+    }
+  }
+  std::optional<std::string> macro = CalledMacroInComprehension(call);
+  if (!attribute && inside > 0) {
+    attribute =
+        AssignedName(inside >= 2 ? openers[inside - 2] : openers.front());
   }
   place.attribute = attribute.value_or("");
   place.macro = macro.value_or("");
   return place;
-}
-
-// The 0-based index of the line that opens the call holding line `number`
-// (1-based) of `lines`: the outermost bracket open at its start, else the
-// line itself.
-size_t CallStart(const std::vector<std::string_view> &lines, int number) {
-  size_t start = static_cast<size_t>(number - 1);
-  int balance = 0;
-  for (int at = number - 2; at >= 0; --at) {
-    Code code = Strip(lines[at]);
-    for (size_t i = code.text.size(); i-- > 0;) {
-      char c = code.text[i];
-      if (c == ')' || c == ']' || c == '}') {
-        ++balance;
-      } else if ((c == '(' || c == '[' || c == '{') && balance > 0) {
-        --balance;
-      } else if (c == '(' || c == '[' || c == '{') {
-        start = static_cast<size_t>(at);
-      }
-    }
-  }
-  return start;
 }
 
 // The brackets `code` opens less those it closes.
@@ -166,39 +164,112 @@ int BracketBalance(std::string_view code) {
   return balance;
 }
 
-// The `name = "..."` of the call that holds line `number` (1-based) of
-// `contents`: the first such line from the call's start to the line that
-// closes its bracket, or empty (a call with no name of its own).
+// Where the call that holds line `number` (1-based) of `lines` opens: the
+// line (0-based) and column of the outermost `(` open at the start of the
+// line, else the first `(` of the line itself (the end of the line when it
+// has none, so that the call reads as empty). That is the target's call,
+// also inside a comprehension (`[` alone on a line, or `[cc_test(`); a
+// `glob(` or `select(` inside it is deeper. Brackets of other kinds
+// (`[`, `{`) only count toward the balance.
+std::pair<size_t, size_t> CallOpen(const std::vector<std::string_view> &lines,
+                                   int number) {
+  std::optional<std::pair<size_t, size_t>> open;
+  int balance = 0;
+  for (int at = number - 2; at >= 0; --at) {
+    Code code = Strip(lines[at]);
+    for (size_t i = code.text.size(); i-- > 0;) {
+      char c = code.text[i];
+      if (c == ')' || c == ']' || c == '}') {
+        ++balance;
+      } else if (balance > 0 && (c == '(' || c == '[' || c == '{')) {
+        --balance;
+      } else if (c == '(') {
+        open = std::make_pair(static_cast<size_t>(at), i);
+      }
+    }
+  }
+  if (open) return *open;
+  std::string own = Strip(lines[number - 1]).text;
+  return std::make_pair(static_cast<size_t>(number - 1),
+                        std::min(own.find('('), own.size()));
+}
+
+// The code of line `at`, from the call's `(` on the line the call opens.
+std::string_view CallText(const Code &code, size_t at,
+                          std::pair<size_t, size_t> open) {
+  std::string_view text = code.text;
+  if (at == open.first) text.remove_prefix(open.second);
+  return text;
+}
+
+// The expression of the `name = ...` line `code`: what follows the `=`,
+// up to the first comma outside brackets (`name = "a", size = "s",` is
+// `"a"`), whitespace outside literals dropped, literals in double quotes
+// (`"x_"+fstype`, `"v_%s"%name`).
+std::string NameExpression(const Code &code) {
+  std::string_view text = code.text;
+  text.remove_prefix(text.find('=') + 1);
+  std::string expression;
+  size_t next = 0;
+  int depth = 0;
+  for (size_t i = 0; i < text.size(); ++i) {
+    depth += BracketBalance(text.substr(i, 1));
+    if (text[i] == ',' && depth <= 0) break;
+    if (text.substr(i).starts_with("\"\"")) {
+      absl::StrAppend(&expression, "\"", code.strings[next++], "\"");
+      ++i;
+    } else if (!absl::ascii_isspace(text[i])) {
+      expression += text[i];
+    }
+  }
+  return expression;
+}
+
+// The first literal of a name `expression` (the target's name, or its
+// pattern): what makes a target the same one when its name is respelled.
+std::string FirstLiteral(const std::string &expression) {
+  size_t begin = expression.find('"') + 1;
+  return expression.substr(begin, expression.find('"', begin) - begin);
+}
+
+// The expression of the `name = ...` of the call that holds line `number`
+// (1-based) of `contents`: the first such line from the call's opening to
+// the line that closes its bracket, or empty (a call with no name of its own,
+// or a name with no literal). The whole expression is the name, so two
+// comprehensions' `"x_" + f` and `"x_" + g` are two targets.
 std::string CallName(std::string_view contents, int number) {
   std::vector<std::string_view> lines = absl::StrSplit(contents, '\n');
   if (static_cast<size_t>(number - 1) >= lines.size()) return "";
+  std::pair<size_t, size_t> open = CallOpen(lines, number);
   int depth = 0;
-  for (size_t at = CallStart(lines, number); at < lines.size(); ++at) {
+  for (size_t at = open.first; at < lines.size(); ++at) {
     Code code = Strip(lines[at]);
-    if (depth == 1 && AssignedName(code.text) == "name" &&
-        !code.strings.empty()) {
-      return code.strings.front();
+    std::string_view text = CallText(code, at, open);
+    if (depth == 1 && AssignedName(text) == "name" && !code.strings.empty()) {
+      return NameExpression(code);
     }
-    depth += BracketBalance(code.text);
+    depth += BracketBalance(text);
     if (depth <= 0) break;
   }
   return "";
 }
 
 // Whether the added line `number` of `file` is in a call whose name no call
-// of the old file has: a new target, which weakens no test. Known limit: a
-// renamed target is new too.
+// of the old file has: a new target, which weakens no test. Names are
+// compared by their first literal, so a name respelled
+// (`"a_%s_test" % f` for `% fs`) is the same target. Known limit: a renamed
+// target is new too.
 bool IsInNewTarget(const FileDiff &file, int number) {
   std::string name = CallName(file.new_contents, number);
   if (name.empty()) return false;
+  absl::flat_hash_set<std::string> before;
   for (std::string_view line : absl::StrSplit(file.old_contents, '\n')) {
     Code code = Strip(line);
-    if (AssignedName(code.text) == "name" && !code.strings.empty() &&
-        code.strings.front() == name) {
-      return false;
+    if (AssignedName(code.text) == "name" && !code.strings.empty()) {
+      before.insert(FirstLiteral(NameExpression(code)));
     }
   }
-  return true;
+  return !before.contains(FirstLiteral(name));
 }
 
 // Whether the macro of `place` is a test rule: named `_test`, or one of the
@@ -225,9 +296,8 @@ bool Contains(const std::vector<std::string> &strings, std::string_view s) {
 }
 
 // What a removed literal and an added one must share to cancel: the name of
-// the target (its `name` literal), the attribute and the literal. A call in
-// a comprehension is not judged at all today (its macro is not read through
-// the `[`), so it never reaches here. A call with no name literal has no key:
+// the target (its `name` expression), the attribute and the literal. A call
+// with no name literal has no key:
 // it pairs with nothing, so its change is a finding ("when in doubt a
 // finding").
 std::optional<std::string> PairKey(std::string_view contents, int number,
@@ -802,14 +872,16 @@ std::vector<std::string> CallSources(std::string_view contents, int number) {
   std::vector<std::string> sources;
   int depth = 0;
   bool in_srcs = false;
-  for (size_t at = CallStart(lines, number); at < lines.size(); ++at) {
+  std::pair<size_t, size_t> open = CallOpen(lines, number);
+  for (size_t at = open.first; at < lines.size(); ++at) {
     Code code = Strip(lines[at]);
-    bool in_list = in_srcs || (depth == 1 && AssignedName(code.text) == "srcs");
+    std::string_view text = CallText(code, at, open);
+    bool in_list = in_srcs || (depth == 1 && AssignedName(text) == "srcs");
     if (in_list && !IsPlainList(code, "srcs")) return {};
     if (in_list) {
       for (std::string &s : code.strings) sources.push_back(std::move(s));
     }
-    depth += BracketBalance(code.text);
+    depth += BracketBalance(text);
     in_srcs = in_list && depth > 1;
     if (depth <= 0) break;
   }

@@ -3310,7 +3310,7 @@ TEST(WeakensBuild, ATagAddedAloneOrADataFileRemovedAloneIsAFinding) {
 
 // The same two cases for a target made by a comprehension, in the two shapes
 // of the tree: the `[` alone on a line, and `[cc_test(`. Such a call is not
-// judged today, so a reorder in it is no finding.
+// judged like any target: a reorder in it is no finding.
 std::string Alone(std::string_view data) {
   return absl::StrCat("[\n    cc_test(\n        name = 'a_' + f,\n", data,
                       "    )\n    for f in ['x']\n]\n");
@@ -3338,6 +3338,178 @@ TEST(WeakensBuild, AReorderInAComprehensionTargetIsNoFinding) {
                           "@@ -4,2 +4,2 @@\n-        'f.txt',\n"
                           "-        'g.txt',\n+        'g.txt',\n"
                           "+        'f.txt',\n"),
+              IsEmpty());
+}
+
+constexpr char kAloneG[] =
+    "        data = [\n            'g.txt',\n        ],\n";
+constexpr char kOtherB[] =
+    "cc_test(\n    name = 'b',\n    data = [\n        'h.txt',\n    ],\n)\n";
+constexpr char kOtherBWithF[] =
+    "cc_test(\n    name = 'b',\n    data = [\n        'h.txt',\n"
+    "        'f.txt',\n    ],\n)\n";
+
+TEST(WeakensBuild, ATagAddedToAComprehensionTargetIsAFinding) {
+  std::vector<WeakensFinding> alone =
+      SuiteChange(Alone("        tags = ['x'],\n"),
+                  Alone("        tags = ['x', 'manual'],\n"),
+                  "@@ -4 +4 @@\n-        tags = ['x'],\n+        tags = ['x', "
+                  "'manual'],\n");
+  ASSERT_EQ(alone.size(), 1);
+  EXPECT_EQ(alone[0].kind, WeakensFindingKind::kChangedValue);
+  EXPECT_EQ(alone[0].file, "t/BUILD.bazel");
+  EXPECT_EQ(alone[0].line, 4);
+  EXPECT_EQ(alone[0].old_text, "");
+  EXPECT_EQ(alone[0].new_text, "        tags = ['x', 'manual'],");
+  std::vector<WeakensFinding> joined = SuiteChange(
+      Joined("    tags = ['x'],\n"), Joined("    tags = ['x', 'manual'],\n"),
+      "@@ -3 +3 @@\n-    tags = ['x'],\n+    tags = ['x', 'manual'],\n");
+  ASSERT_EQ(joined.size(), 1);
+  EXPECT_EQ(joined[0].line, 3);
+  EXPECT_EQ(joined[0].old_text, "");
+  EXPECT_EQ(joined[0].new_text, "    tags = ['x', 'manual'],");
+}
+
+// What is judged of a tag built in the call, as test/qemu/BUILD.bazel's
+// stress_random_test does: every literal on the `tags` line is a tag (the
+// one of the condition too), and one that is not paired is a finding.
+TEST(WeakensBuild, ATagBuiltInAConditionalOfAComprehensionIsJudged) {
+  std::vector<WeakensFinding> findings = SuiteChange(
+      Joined("    tags = ['manual'],\n"),
+      Joined("    tags = ['manual'] + (['no-remote-exec'] if f == 'e' else "
+             "[]),\n"),
+      "@@ -3 +3 @@\n-    tags = ['manual'],\n"
+      "+    tags = ['manual'] + (['no-remote-exec'] if f == 'e' else []),\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].line, 3);
+  EXPECT_EQ(
+      findings[0].new_text,
+      "    tags = ['manual'] + (['no-remote-exec'] if f == 'e' else []),");
+}
+
+TEST(WeakensBuild, ADataFileRemovedFromAComprehensionTargetIsAFinding) {
+  std::vector<WeakensFinding> alone =
+      SuiteChange(Alone(kAloneFG), Alone(kAloneG),
+                  "@@ -5 +4,0 @@\n-            'f.txt',\n");
+  ASSERT_EQ(alone.size(), 1);
+  EXPECT_EQ(alone[0].line, 5);
+  EXPECT_EQ(alone[0].old_text, "            'f.txt',");
+  EXPECT_EQ(alone[0].new_text, "");
+  std::vector<WeakensFinding> joined = SuiteChange(
+      Joined(kDataFG), Joined(kDataG), "@@ -4 +3,0 @@\n-        'f.txt',\n");
+  ASSERT_EQ(joined.size(), 1);
+  EXPECT_EQ(joined[0].line, 4);
+  EXPECT_EQ(joined[0].old_text, "        'f.txt',");
+}
+
+TEST(WeakensBuild, ADataFileMovedOutOfAComprehensionTargetIsAFinding) {
+  std::vector<WeakensFinding> alone =
+      SuiteChange(Alone(kAloneFG) + kOtherB, Alone(kAloneG) + kOtherBWithF,
+                  "@@ -5 +4,0 @@\n-            'f.txt',\n@@ -14,0 +14 @@\n+    "
+                  "    'f.txt',\n");
+  ASSERT_EQ(alone.size(), 1);
+  EXPECT_EQ(alone[0].line, 5);
+  EXPECT_EQ(alone[0].old_text, "            'f.txt',");
+  std::vector<WeakensFinding> joined = SuiteChange(
+      Joined(kDataFG) + kOtherB, Joined(kDataG) + kOtherBWithF,
+      "@@ -4 +3,0 @@\n-        'f.txt',\n@@ -11,0 +11 @@\n+        'f.txt',\n");
+  ASSERT_EQ(joined.size(), 1);
+  EXPECT_EQ(joined[0].line, 4);
+  EXPECT_EQ(joined[0].old_text, "        'f.txt',");
+}
+
+// A comprehension with the name expression `name`, and `data` lines.
+std::string Comp(std::string_view name, std::string_view data) {
+  return absl::StrCat("[cc_test(\n    name = ", name, ",\n", data,
+                      ") for f in ['x']]\n");
+}
+
+// Two comprehensions whose names differ only in the variable are two targets:
+// a data file moved from one to the other is a finding.
+TEST(WeakensBuild, ADataFileMovedBetweenComprehensionsIsAFinding) {
+  std::vector<WeakensFinding> findings = SuiteChange(
+      Comp("'a_' + f", kDataFG) + Comp("'a_' + g", kDataG),
+      Comp("'a_' + f", kDataG) + Comp("'a_' + g", kDataGF),
+      "@@ -4 +3,0 @@\n-        'f.txt',\n@@ -11,0 +11 @@\n+        'f.txt',\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].line, 4);
+  EXPECT_EQ(findings[0].old_text, "        'f.txt',");
+  EXPECT_EQ(findings[0].new_text, "");
+}
+
+// A reorder stays free, and so does a name respaced or re-quoted.
+TEST(WeakensBuild, AReorderInAComprehensionWithARespacedNameIsNoFinding) {
+  EXPECT_THAT(
+      SuiteChange(Comp("'a_' + f", kDataFG), Comp("\"a_\"+f", kDataGFSwapped),
+                  "@@ -2 +2 @@\n-    name = 'a_' + f,\n"
+                  "+    name = \"a_\"+f,\n"
+                  "@@ -4,2 +4,2 @@\n-        'f.txt',\n"
+                  "-        'g.txt',\n+        'g.txt',\n"
+                  "+        'f.txt',\n"),
+      IsEmpty());
+}
+
+// A comma inside the brackets of the name expression does not end it: two
+// comprehensions that differ only after it are two targets.
+TEST(WeakensBuild, ACommaInBracketsOfTheNameDoesNotCutTheKey) {
+  std::vector<WeakensFinding> findings = SuiteChange(
+      Comp("'a_%s_%s' % (f, g)", kDataFG) + Comp("'a_%s_%s' % (f, h)", kDataG),
+      Comp("'a_%s_%s' % (f, g)", kDataG) + Comp("'a_%s_%s' % (f, h)", kDataGF),
+      "@@ -4 +3,0 @@\n-        'f.txt',\n@@ -11,0 +11 @@\n+        'f.txt',\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].line, 4);
+  EXPECT_EQ(findings[0].old_text, "        'f.txt',");
+  EXPECT_EQ(findings[0].new_text, "");
+}
+
+// A name that is the last thing of its line, with no comma, is a key too: a
+// reorder in its target is free.
+TEST(WeakensBuild, ANameWithNoTrailingCommaStillKeysItsTarget) {
+  EXPECT_THAT(
+      SuiteChange("cc_test(\n    data = [\n        'f.txt',\n        'g.txt',\n"
+                  "    ],\n    name = 'a'\n)\n",
+                  "cc_test(\n    data = [\n        'g.txt',\n        'f.txt',\n"
+                  "    ],\n    name = 'a'\n)\n",
+                  "@@ -3,2 +3,2 @@\n-        'f.txt',\n-        'g.txt',\n"
+                  "+        'g.txt',\n+        'f.txt',\n"),
+      IsEmpty());
+}
+
+// A name respelled is the same target: a tag added in the same change is
+// still a finding.
+TEST(WeakensBuild, ATagAddedWhileTheNameExpressionIsRespelledIsAFinding) {
+  std::vector<WeakensFinding> findings = SuiteChange(
+      "[cc_test(\n    name = 'a_%s_test' % f,\n    tags = ['x'],\n"
+      ") for f in ['x']]\n",
+      "[cc_test(\n    name = 'a_%s_test' % fs,\n    tags = ['x', 'manual'],\n"
+      ") for fs in ['x']]\n",
+      "@@ -2,3 +2,3 @@\n-    name = 'a_%s_test' % f,\n-    tags = ['x'],\n"
+      "-) for f in ['x']]\n+    name = 'a_%s_test' % fs,\n"
+      "+    tags = ['x', 'manual'],\n+) for fs in ['x']]\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].line, 3);
+  EXPECT_EQ(findings[0].old_text, "");
+  EXPECT_EQ(findings[0].new_text, "    tags = ['x', 'manual'],");
+}
+
+// Another attribute on the name's line is not part of the name.
+TEST(WeakensBuild, ATagAddedWhileTheNameLineIsSplitIsAFinding) {
+  std::vector<WeakensFinding> findings = SuiteChange(
+      "cc_test(\n    name = 'a', size = 'small',\n    tags = ['x'],\n)\n",
+      "cc_test(\n    name = 'a',\n    size = 'small',\n"
+      "    tags = ['x', 'manual'],\n)\n",
+      "@@ -2 +2,2 @@\n-    name = 'a', size = 'small',\n+    name = 'a',\n"
+      "+    size = 'small',\n@@ -3 +4 @@\n-    tags = ['x'],\n"
+      "+    tags = ['x', 'manual'],\n");
+  ASSERT_EQ(findings.size(), 1);
+  EXPECT_EQ(findings[0].line, 4);
+  EXPECT_EQ(findings[0].new_text, "    tags = ['x', 'manual'],");
+}
+
+// A changed line in no call has no target: it is judged by nothing.
+TEST(WeakensBuild, AChangedLineInNoCallIsNoFinding) {
+  EXPECT_THAT(SuiteChange("X = ['a']\n", "X = ['a', 'b']\n",
+                          "@@ -1 +1 @@\n-X = ['a']\n+X = ['a', 'b']\n"),
               IsEmpty());
 }
 
@@ -3691,6 +3863,30 @@ TEST(WeakensSameTarget, AnEnvKeyRenamedWithItsSourceIsNoFinding) {
                   kEnvOld, EnvNow("KEY", "$(rootpath :d)"),
                   EnvHunk("KEY", "$(rootpath :d)"),
                   {{"t/t.cc", "x = Env(\"KEY\");  // KEY_HOST is more\n"}}),
+              IsEmpty());
+}
+
+// The same rename in a target a comprehension makes, in both shapes: the
+// sources of the call are read through the `[`.
+TEST(WeakensSameTarget, AnEnvKeyRenamedInAComprehensionTargetIsNoFinding) {
+  std::string alone =
+      "[\n    cc_test(\n        name = 't_' + f,\n        srcs = ['t.cc'],\n"
+      "        env = {'OLD_KEY': '$(rootpath :d)'},\n    )\n"
+      "    for f in ['x']\n]\n";
+  std::string joined =
+      "[cc_test(\n    name = 't_' + f,\n    srcs = ['t.cc'],\n"
+      "    env = {'OLD_KEY': '$(rootpath :d)'},\n) for f in ['x']]\n";
+  EXPECT_THAT(SameTargetChange(
+                  alone, absl::StrReplaceAll(alone, {{"OLD_KEY", "KEY"}}),
+                  "@@ -5 +5 @@\n-        env = {'OLD_KEY': '$(rootpath :d)'},\n"
+                  "+        env = {'KEY': '$(rootpath :d)'},\n",
+                  {{"t/t.cc", "x = Env(\"KEY\");\n"}}),
+              IsEmpty());
+  EXPECT_THAT(SameTargetChange(
+                  joined, absl::StrReplaceAll(joined, {{"OLD_KEY", "KEY"}}),
+                  "@@ -4 +4 @@\n-    env = {'OLD_KEY': '$(rootpath :d)'},\n"
+                  "+    env = {'KEY': '$(rootpath :d)'},\n",
+                  {{"t/t.cc", "x = Env(\"KEY\");\n"}}),
               IsEmpty());
 }
 
