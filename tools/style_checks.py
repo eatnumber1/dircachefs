@@ -284,9 +284,10 @@ def new_way_out(rule):
                 "and is reported instead of added to "
                 "tools/approved_macros.txt; see docs/style.md, "
                 "macros are discouraged")
-    return ("; fix: change the code, or NOLINT(%s) with a reason at the "
-            "site; see .clang-tidy and "
-            "docs/rules/style/warnings-are-errors.md" % rule)
+    return ("; fix: change the code so the check is satisfied; only where "
+            "it cannot, NOLINT(%s) with the reason beside it; see "
+            ".clang-tidy and docs/rules/style/structural-style-checks.md"
+            % rule)
 
 
 def compare(counts, allowed, listname=STYLE_ALLOWLIST,
@@ -935,9 +936,11 @@ def unanalysed_problems(expected_text, output_paths):
         if path not in have:
             missing.setdefault(label, []).append(path)
     return ["%s is not analysed by the style checks "
-            "(no clang-query output for %s); fix: end the BUILD file of its "
-            "package with style_findings_here(); see "
-            "docs/rules/style/structural-style-checks.md"
+            "(no clang-query output for %s): the aspect made no output for "
+            "the target; look at style_findings_here() in its package's "
+            "BUILD file and at _shadow in tools/style_checks.bzl (a target "
+            "that holds only in a sanitizer build is analysed through it); "
+            "see docs/rules/style/structural-style-checks.md"
             % (label, ", ".join(sorted(paths)))
             for label, paths in sorted(missing.items())]
 

@@ -69,9 +69,28 @@ class ScopedVerdictTest(unittest.TestCase):
 
     def test_a_finding_the_allowlist_does_not_list_is_refused(self):
         problems = self.verdict({"dcfs/a.cc"}, allowlist="")
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("new: dcfs/a.cc|Backing::Open|"
-                      "readability-else-after-return|1", problems[0])
+        self.assertEqual(
+            ["new: dcfs/a.cc|Backing::Open|readability-else-after-return|1 "
+             "(0 known) -- fix it; do not add it to "
+             "tools/style_checks_allow.txt; fix: change the code so the check "
+             "is satisfied; only where it cannot, NOLINT("
+             "readability-else-after-return) with the reason beside it; see "
+             ".clang-tidy and docs/rules/style/structural-style-checks.md"],
+            problems)
+
+    def test_a_macro_finding_refuses_a_new_macro_with_russs_approval(self):
+        tidy = ("dcfs/a.cc:12:3: warning: macro 'kLimit' used to declare a "
+                "constant "
+                "[cppcoreguidelines-macro-usage,-warnings-as-errors]\n")
+        problems = self.verdict({"dcfs/a.cc"}, tidy=tidy, allowlist="")
+        self.assertEqual(
+            ["new: dcfs/a.cc|Backing::Open|cppcoreguidelines-macro-usage|1 "
+             "(0 known) -- fix it; do not add it to "
+             "tools/style_checks_allow.txt; fix: use no new macro: one needs "
+             "russ's approval, and is reported instead of added to "
+             "tools/approved_macros.txt; see docs/style.md, macros are "
+             "discouraged"],
+            problems)
 
     def test_a_listed_finding_passes(self):
         self.assertEqual([], self.verdict({"dcfs/a.cc"}))
@@ -106,9 +125,12 @@ Match #2:
 """
         problems = self.verdict({"dcfs/a.cc"}, query=query)
         self.assertEqual(1, len(problems), problems)
-        self.assertIn("new: dcfs/a.cc|Backing::Open|banned_std|1", problems[0])
-        self.assertIn("; fix: change the code so the rule does not report it; "
-                      "see tools/style_matchers/banned_std.query", problems[0])
+        self.assertEqual(
+            ["new: dcfs/a.cc|Backing::Open|banned_std|1 (0 known) -- fix it; "
+             "do not add it to tools/style_checks_allow.txt; fix: change the "
+             "code so the rule does not report it; see "
+             "tools/style_matchers/banned_std.query"],
+            problems)
 
     THIN_QUERY = QUERY_A + """
 Match #2:

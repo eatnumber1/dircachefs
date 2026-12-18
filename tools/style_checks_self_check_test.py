@@ -384,6 +384,12 @@ Match #3:
             self.assertEqual(2, len(problems), problems)
 
 
+RAW_FIX = ("; fix: make the `let rawLibc` list of "
+           "tools/style_matchers/raw_syscall.query and "
+           "tools/raw_syscalls_names.txt name the same functions, each once; "
+           "see docs/rules/style/no-raw-syscalls.md")
+
+
 class RawNamesTest(unittest.TestCase):
     """raw_syscall.query's list of libc names is raw_syscalls_names.txt, kept
     in two files because a clang-query script cannot read one."""
@@ -401,22 +407,24 @@ class RawNamesTest(unittest.TestCase):
         problems = style_checks.raw_names_problems(
             self.QUERY, self.NAMES + "fsync\n")
         self.assertEqual(1, len(problems), problems)
-        self.assertIn("does not list fsync", problems[0])
-        self.assertIn("; fix: make the `let rawLibc` list", problems[0])
+        self.assertEqual(
+            ["raw_syscall.query does not list fsync, which "
+             "raw_syscalls_names.txt names" + RAW_FIX], problems)
 
     def test_a_name_missing_from_the_file_is_a_problem(self):
         problems = style_checks.raw_names_problems(
             self.QUERY, "open\nclose\n")
         self.assertEqual(1, len(problems), problems)
-        self.assertIn("lists time, which raw_syscalls_names.txt", problems[0])
-        self.assertIn("; fix: make the `let rawLibc` list", problems[0])
+        self.assertEqual(
+            ["raw_syscall.query lists time, which raw_syscalls_names.txt "
+             "does not name" + RAW_FIX], problems)
 
     def test_a_name_twice_in_the_file_is_a_problem(self):
         problems = style_checks.raw_names_problems(
             self.QUERY, self.NAMES + "open\n")
         self.assertEqual(1, len(problems), problems)
-        self.assertIn("names open twice", problems[0])
-        self.assertIn("; fix: make the `let rawLibc` list", problems[0])
+        self.assertEqual(
+            ["raw_syscalls_names.txt names open twice" + RAW_FIX], problems)
 
     def test_no_list_or_no_names_is_a_problem(self):
         self.assertEqual(
@@ -702,9 +710,13 @@ class UnanalysedTargetTest(unittest.TestCase):
     def test_a_target_with_no_output_is_named(self):
         problems = style_checks.unanalysed_problems(
             self.EXPECTED, ["dcfs/_style/a/dcfs/a.cc.query.txt"])
-        self.assertEqual(1, len(problems), problems)
-        self.assertIn("//dcfs:ubsan_test", problems[0])
-        self.assertIn("dcfs/ubsan_test.cc", problems[0])
+        self.assertEqual(
+            ["//dcfs:ubsan_test is not analysed by the style checks (no "
+             "clang-query output for dcfs/ubsan_test.cc): the aspect made no "
+             "output for the target; look at style_findings_here() in its "
+             "package's BUILD file and at _shadow in tools/style_checks.bzl (a "
+             "target that holds only in a sanitizer build is analysed through "
+             "it); see docs/rules/style/structural-style-checks.md"], problems)
 
     def test_a_target_with_the_sources_of_an_analysed_one_is_covered(self):
         problems = style_checks.unanalysed_problems(

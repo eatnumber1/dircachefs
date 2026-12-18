@@ -257,10 +257,10 @@ def _build_of(name, compatible):
     text = str(compatible)
     if not text.startswith("select("):
         fail(("%s: target_compatible_with %s holds in no build; " +
-             "fix: write it " +
-              "as a select() over //conditions:default, " +
+              "fix: write it as a select() over //conditions:default, " +
               "//test/qemu:asan_build or //test/qemu:ubsan_build; see " +
-              "style_findings_here") % (name, text))
+              "style_findings_here in tools/style_checks.bzl")
+             % (name, text))
     arms = text.removeprefix("select({").removesuffix("})").split("): ")
     holds = [
         arm.split('"')[-2]
