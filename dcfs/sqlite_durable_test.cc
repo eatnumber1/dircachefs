@@ -11,6 +11,7 @@
 
 #include <cerrno>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "absl/status/status.h"
@@ -73,6 +74,7 @@ using ::absl_testing::IsOk;
 using ::absl_testing::IsOkAndHolds;
 using ::absl_testing::StatusIs;
 using ::testing::_;
+using ::testing::Each;
 using ::testing::ElementsAre;
 using ::testing::HasSubstr;
 using ::testing::IsEmpty;
@@ -130,10 +132,11 @@ TEST_F(MakeDurableTest, NormalCommitDoesNotFsync) {
   EXPECT_THAT(Fsyncs(), IsEmpty());
 }
 
-// A failed fsync is reported, and CommittedSinceDurable() stays true, so the
-// next durable point fsyncs again (which does not repair the loss: see
-// MakeDurable).
-TEST_F(MakeDurableTest, FailedFsyncLeavesTheCommitsOwed) {
+// A failed fsync is reported, and every later durable point fails with it,
+// though its own fsync would return 0: Linux reports a writeback error once
+// (see MakeDurable). No durable point is recorded: CommittedSinceDurable()
+// stays true.
+TEST_F(MakeDurableTest, FailedFsyncFailsEveryLaterDurablePoint) {
   FsyncFailure() = EIO;
 
   absl::Status status = conn_->MakeDurable();
@@ -144,7 +147,86 @@ TEST_F(MakeDurableTest, FailedFsyncLeavesTheCommitsOwed) {
   EXPECT_THAT(status, StatusIs(_, HasSubstr("WAL")));
   EXPECT_THAT(conn_->CommittedSinceDurable(), IsOkAndHolds(true));
   FsyncFailure() = 0;
-  ASSERT_THAT(conn_->MakeDurable(), IsOk());
+  absl::Status later = conn_->MakeDurable();
+  EXPECT_THAT(GetSqliteCodeFromStatus(later), IsOkAndHolds(SQLITE_IOERR_FSYNC));
+  EXPECT_EQ(StatusToErrno(later), EIO);
+  EXPECT_THAT(conn_->CommittedSinceDurable(), IsOkAndHolds(true));
+}
+
+// A kSync transaction whose COMMIT's fsync of the WAL fails (walFrames in
+// wal.c, SQLite 3.53.4) after a NORMAL commit: SQLite rolls it back and it
+// reports the failure, and every later durable point fails with it, though
+// its own fsync would return 0 (Linux reported the error to the commit's:
+// see MakeDurable). No durable point is recorded.
+TEST_F(MakeDurableTest, FailedSyncCommitFailsEveryLaterDurablePoint) {
+  FsyncFailure() = EIO;
+
+  absl::Status commit = conn_->Transaction(
+      [&] { return conn_->Exec("INSERT INTO t VALUES (1)"); },
+      Durability::kSync);
+
+  EXPECT_THAT(GetSqliteCodeFromStatus(commit),
+              IsOkAndHolds(SQLITE_IOERR_FSYNC));
+  EXPECT_THAT(FsyncedInodes(), Each(WalInode()));
+  FsyncFailure() = 0;
+  for (int i = 0; i < 2; ++i) {
+    absl::Status status = conn_->MakeDurable();
+    EXPECT_THAT(GetSqliteCodeFromStatus(status),
+                IsOkAndHolds(SQLITE_IOERR_FSYNC))
+        << i;
+    EXPECT_EQ(StatusToErrno(status), EIO) << i;
+    EXPECT_THAT(conn_->CommittedSinceDurable(), IsOkAndHolds(true)) << i;
+  }
+}
+
+// A commit that leaves the WAL at 1000 frames or more is followed by
+// SQLite's checkpoint (the autocheckpoint: SQLITE_DEFAULT_WAL_AUTOCHECKPOINT
+// in sqliteLimit.h, SQLite 3.53.4), which fsyncs the WAL before it copies a
+// frame (walCheckpoint in wal.c). 5 MiB in one blob is 1280 overflow pages
+// of 4096 bytes (the default page size), each a frame.
+constexpr std::string_view kCheckpointingInsert =
+    "INSERT INTO b VALUES (zeroblob(5242880))";
+
+// Row F1581: the autocheckpoint's fsync of the WAL fails. The commit stands
+// (the checkpoint follows it), and the failure is the next durable point's
+// and every later one's, though their own fsync would return 0 (Linux
+// reported the error to the checkpoint's: see MakeDurable). No durable
+// point is recorded.
+TEST_F(MakeDurableTest, FailedAutocheckpointFailsEveryLaterDurablePoint) {
+  ASSERT_THAT(conn_->Exec("CREATE TABLE b (x BLOB)"), IsOk());
+  FsyncFailure() = EIO;
+
+  ASSERT_THAT(conn_->Exec(kCheckpointingInsert), IsOk());
+
+  // The checkpoint's fsync of the WAL, the one fsync the commit made: it
+  // stops at the failure.
+  EXPECT_THAT(FsyncedInodes(), ElementsAre(WalInode()));
+  FsyncFailure() = 0;
+  for (int i = 0; i < 2; ++i) {
+    absl::Status status = conn_->MakeDurable();
+    EXPECT_THAT(GetSqliteCodeFromStatus(status),
+                IsOkAndHolds(SQLITE_IOERR_FSYNC))
+        << i;
+    EXPECT_EQ(StatusToErrno(status), EIO) << i;
+    EXPECT_THAT(conn_->CommittedSinceDurable(), IsOkAndHolds(true)) << i;
+  }
+}
+
+// An autocheckpoint that fails for a cause other than the cache's storage
+// is no failure of a durable point: here SQLITE_LOCKED, which the
+// checkpoint returns while a statement of the same connection still reads
+// (sqlite3BtreeCheckpoint in btree.c, SQLite 3.53.4). It fsynced nothing.
+TEST_F(MakeDurableTest, LockedAutocheckpointIsNoFailure) {
+  ASSERT_THAT(conn_->Exec("CREATE TABLE b (x BLOB)"), IsOk());
+  ASSERT_THAT(conn_->Exec("INSERT INTO t VALUES (1)"), IsOk());
+  ASSERT_OK_AND_ASSIGN(Statement * reader, conn_->Prepared("SELECT id FROM t"));
+  ASSERT_THAT(reader->Step(), IsOkAndHolds(true));
+
+  ASSERT_THAT(conn_->Exec(kCheckpointingInsert), IsOk());
+
+  EXPECT_THAT(Fsyncs(), IsEmpty());
+  ASSERT_THAT(reader->Reset(), IsOk());
+  EXPECT_THAT(conn_->MakeDurable(), IsOk());
   EXPECT_THAT(conn_->CommittedSinceDurable(), IsOkAndHolds(false));
 }
 

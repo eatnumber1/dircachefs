@@ -4995,9 +4995,10 @@ TEST_F(ClockTest, FsyncWithNothingCommittedLeavesTheCacheAlone) {
 
 // An FSYNC or FSYNCDIR whose durable point fails (the WAL's fsync: an I/O
 // error of the cache disk) replies EIO: what dcfs cached about the file may
-// not survive a power loss. Nothing marked the commits durable: the next
-// durable point fsyncs the WAL again (which does not repair the loss:
-// DirCacheFS::FinishSyncPoint says why).
+// not survive a power loss. Nothing marked the commits durable, and no
+// later durable point can (DirCacheFS::FinishSyncPoint says why; row
+// F1581): every later FSYNC and FSYNCDIR replies EIO too, though the WAL's
+// fsync would return 0.
 TEST_F(ClockTest, FailedDurablePointFailsTheFsync) {
   ASSERT_THAT(BackingMkdirat(DirFd::Cwd(), Path("gone"), 0755), IsOk());
   WriteFile(Path("f"));
@@ -5024,17 +5025,16 @@ TEST_F(ClockTest, FailedDurablePointFailsTheFsync) {
       {.what = "FSYNCDIR of a removed directory",
        .send = [&] { return Fsyncdir(gone); }},
   };
+  ASSERT_EQ(Mkdir(kRootInode, "d").first.error, 0) << "a commit";
+  counter_.Reset();
+  FsyncFailsFor() = WalInode();
+  EXPECT_EQ(cases[0].send().error, -EIO) << cases[0].what;
+  FsyncFailsFor() = 0;
   for (Case &c : cases) {
     ASSERT_EQ(Mkdir(kRootInode, c.what).first.error, 0) << "a commit";
-    counter_.Reset();
-    FsyncFailsFor() = WalInode();
-    EXPECT_EQ(c.send().error, -EIO) << c.what;
-    FsyncFailsFor() = 0;
-    EXPECT_EQ(counter_.counts().cache_durable_points, 0) << c.what;
-    ASSERT_EQ(c.send().error, 0) << c.what;
-    EXPECT_EQ(counter_.counts().cache_durable_points, 1)
-        << c.what << ": again, for the commits it left";
+    EXPECT_EQ(c.send().error, -EIO) << c.what << ", after the failure";
   }
+  EXPECT_EQ(counter_.counts().cache_durable_points, 0);
   ASSERT_EQ(Release(f, fh).error, 0);
 }
 
@@ -5757,9 +5757,10 @@ TEST_F(DirCacheFSTest, ARowWithANotATimeAnswersEio) {
 
 // A periodic durable point that fails (the WAL's fsync: an I/O error of the
 // cache disk) is logged, and the sync point's backing half has still
-// cleared the dirty set; the next durable point fsyncs the WAL again (which
-// does not repair the loss: DirCacheFS::FinishSyncPoint says why).
-TEST_F(ClockTest, FailedPeriodicDurablePointIsLoggedAndLeftToTheNext) {
+// cleared the dirty set. Every later durable point fails too, though its
+// fsync would return 0, and is logged again; none is recorded
+// (DirCacheFS::FinishSyncPoint says why; row F1581).
+TEST_F(ClockTest, FailedPeriodicDurablePointFailsEveryLaterOne) {
   Start();
   auto [mkdir, d] = Mkdir(kRootInode, "d");
   ASSERT_EQ(mkdir.error, 0);
@@ -5778,10 +5779,15 @@ TEST_F(ClockTest, FailedPeriodicDurablePointIsLoggedAndLeftToTheNext) {
   EXPECT_THAT(Dirty(), ::testing::IsEmpty());
   EXPECT_EQ(counter_.counts().cache_durable_points, 0);
 
+  AllLogCapture capture;
   clock_.AdvanceTime(absl::Seconds(5));
   Tick();
-  EXPECT_EQ(counter_.counts().cache_durable_points, 1)
-      << "the next sync point's durable point, for what the failed one left";
+  EXPECT_EQ(capture.Count(absl::LogSeverity::kWarning,
+                          "fsync of the cache's WAL failed"),
+            1)
+      << capture.Dump();
+  EXPECT_EQ(counter_.counts().cache_durable_points, 0)
+      << "the next sync point's durable point returns the failure";
 }
 
 // A FORGET or BATCH_FORGET that starts the periodic sync point (they have no
