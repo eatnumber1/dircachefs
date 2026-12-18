@@ -29,3 +29,6 @@ sh_binary(
     ],
     deps = ["@bazel_tools//tools/bash/runfiles"],
 )
+
+# The pinned image, read by //tools:repo_shape_self_check_test.
+exports_files(["runner_image.txt"])

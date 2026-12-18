@@ -3252,6 +3252,14 @@ class ShrinkOnlyMarkersTest(unittest.TestCase):
                 self.assertEqual(1, len(self.problems(
                     {"tools/new.txt": text})))
 
+    def test_every_named_headerless_list_is_a_file_of_the_tree(self):
+        # A name whose file is gone excludes nothing and hides a list that
+        # reappears under it.
+        for path in repo_shape.HEADERLESS_LISTS:
+            with self.subTest(path=path):
+                self.assertTrue(os.path.isfile(
+                    os.path.join(REAL["root"], path)))
+
     def test_the_named_lists_without_a_comment_are_not_read(self):
         for path in repo_shape.HEADERLESS_LISTS:
             with self.subTest(path=path):

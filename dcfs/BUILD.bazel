@@ -3153,6 +3153,7 @@ genquery(
 exports_files([
     "backing_syscalls.h",
     "backing_syscalls_users.txt",
+    "coverage_baseline.txt",
 ])
 
 # The direct dependents of //dcfs:syscalls_flock, for //tools:flock_users_test
