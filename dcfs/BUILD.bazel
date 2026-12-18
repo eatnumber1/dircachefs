@@ -3236,6 +3236,19 @@ flags_test(
     target_under_test = ":status",
 )
 
+# throw and try never reach exit_after_failed_restore.query (a function that
+# the style matchers judge) only because the compiler refuses them: nothing
+# in //dcfs:backing may turn exceptions back on (.bazelrc's -fno-exceptions).
+flags_test(
+    name = "backing_no_exceptions_test",
+    size = "small",
+    timeout = "short",
+    mnemonic = "CppCompile",
+    absent = ["-fexceptions"],
+    present = ["-fno-exceptions"],
+    target_under_test = ":backing",
+)
+
 flags_test(
     name = "warning_flags_link_test",
     size = "small",
