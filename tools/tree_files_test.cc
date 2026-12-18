@@ -26,6 +26,7 @@
 namespace dcfs {
 namespace {
 
+using ::testing::ElementsAre;
 using ::testing::IsEmpty;
 
 constexpr std::string_view kRulesDirectory = "docs/rules/";
@@ -144,6 +145,79 @@ std::vector<std::string> Differences(const std::set<std::string> &declared,
   return found;
 }
 
+// Each list kind's two fix clauses, spelled out: a rewording of one of
+// the constants fails here.
+
+TEST(DifferencesFixTest, PackageFixIsSpelledOut) {
+  EXPECT_THAT(
+      Differences({"a"}, {"a", "b"}, kPackageFix),
+      ElementsAre("b: tracked and not declared; fix: "
+                  "add its package to TREE_PACKAGES and call tree_files() in "
+                  "its BUILD file (tools/tree_files.bzl)"));
+  EXPECT_THAT(
+      Differences({"a", "b"}, {"a"}, kPackageFix),
+      ElementsAre("b: declared and not tracked; fix: "
+                  "git add the file, or delete it (tools/tree_files.bzl)"));
+}
+
+TEST(DifferencesFixTest, ProtoFixIsSpelledOut) {
+  EXPECT_THAT(
+      Differences({"a"}, {"a", "b"}, kProtoFix),
+      ElementsAre(
+          "b: tracked and not declared; fix: "
+          "add the .proto to the data of //tools:tree_files_test and to "
+          "PROTO_FILES in tools/BUILD.bazel (rootpaths for a list)"));
+  EXPECT_THAT(Differences({"a", "b"}, {"a"}, kProtoFix),
+              ElementsAre("b: declared and not tracked; fix: "
+                          "git add the file, or delete it and its label in "
+                          "PROTO_FILES (tools/BUILD.bazel)"));
+}
+
+TEST(DifferencesFixTest, DocFixIsSpelledOut) {
+  EXPECT_THAT(Differences({"a"}, {"a", "b"}, kDocFix),
+              ElementsAre("b: tracked and not declared; fix: "
+                          "add it to docs_for_totw in BUILD.bazel"));
+  EXPECT_THAT(
+      Differences({"a", "b"}, {"a"}, kDocFix),
+      ElementsAre("b: declared and not tracked; fix: "
+                  "git add the file, or remove its label from docs_for_totw in "
+                  "BUILD.bazel or from DOC_FILES in tools/BUILD.bazel"));
+}
+
+TEST(DifferencesFixTest, GuestFixIsSpelledOut) {
+  EXPECT_THAT(Differences({"a"}, {"a", "b"}, kGuestFix),
+              ElementsAre("b: tracked and not declared; fix: "
+                          "put it under test/qemu/guest/, which tree_guest in "
+                          "test/qemu/BUILD.bazel globs"));
+  EXPECT_THAT(Differences({"a", "b"}, {"a"}, kGuestFix),
+              ElementsAre("b: declared and not tracked; fix: "
+                          "git add the file, or delete it (tree_guest in "
+                          "test/qemu/BUILD.bazel globs guest/**)"));
+}
+
+TEST(DifferencesFixTest, RuleFixIsSpelledOut) {
+  EXPECT_THAT(
+      Differences({"a"}, {"a", "b"}, kRuleFix),
+      ElementsAre(
+          "b: tracked and not declared; fix: "
+          "put it under docs/rules/, which rule_files in BUILD.bazel globs"));
+  EXPECT_THAT(Differences({"a", "b"}, {"a"}, kRuleFix),
+              ElementsAre("b: declared and not tracked; fix: "
+                          "git add the file, or delete it (rule_files in "
+                          "BUILD.bazel globs docs/rules/**)"));
+}
+
+TEST(DifferencesFixTest, QueryFixIsSpelledOut) {
+  EXPECT_THAT(Differences({"a"}, {"a", "b"}, kQueryFix),
+              ElementsAre("b: tracked and not declared; fix: "
+                          "put it directly in tools/style_matchers/, where the "
+                          "matchers filegroup globs *.query"));
+  EXPECT_THAT(Differences({"a", "b"}, {"a"}, kQueryFix),
+              ElementsAre("b: declared and not tracked; fix: "
+                          "git add the file, or delete it (matchers in "
+                          "tools/style_matchers/BUILD.bazel globs *.query)"));
+}
+
 class TreeFilesTest : public ::testing::Test {
  protected:
   void SetUp() override {
@@ -173,8 +247,6 @@ class TreeFilesTest : public ::testing::Test {
 
   std::set<std::string> tracked_;
 };
-
-using ::testing::ElementsAre;
 
 TEST(DifferencesTest, EqualListsReportNothing) {
   EXPECT_THAT(Differences({"a", "b"}, {"b", "a"}, kPackageFix), IsEmpty());
