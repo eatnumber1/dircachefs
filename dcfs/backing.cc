@@ -469,16 +469,6 @@ std::invoke_result_t<Op> AsCaller(const Credentials &caller, Op &&op) {
                          std::forward<Op>(op));
 }
 
-// Puts CAP_FSETID back into the calling thread's effective set, from its
-// permitted set, after LowerCapFsetid at fsuid 0 took it away: from fsuid 0
-// to 0 the switch back raises nothing (security/commoncap.c:
-// cap_task_fix_setuid (Linux v7.3-rc7)). EPERM if the daemon lacks it.
-absl::Status RaiseCapFsetid() {
-  ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
-  sets.effective.Add(CAP_FSETID);
-  return syscalls::capset(sets);
-}
-
 // AsCaller, keeping CAP_FSETID, for a write, fallocate, copy_file_range or
 // truncate: their own removal of setuid and setgid would decide by the
 // fsuid's capabilities, where the kernel has decided by the caller's on the
@@ -496,14 +486,23 @@ std::invoke_result_t<Op> AsCallerKeepingCapFsetid(const Credentials &caller,
                          std::forward<Op>(op));
 }
 
-// Takes CAP_FSETID out of the calling thread's effective set; it stays in
-// the permitted set, for RaiseCapFsetid. A thread at fsuid 0 keeps it there
-// otherwise (security/commoncap.c:cap_task_fix_setuid (Linux v7.3-rc7)
-// lowers it only for a nonzero fsuid).
-absl::Status LowerCapFsetid() {
-  ASSIGN_OR_RETURN(syscalls::CapabilitySets sets, syscalls::capget());
-  sets.effective.Remove(CAP_FSETID);
-  return syscalls::capset(sets);
+// Takes CAP_FSETID out of the calling thread's effective set and returns the
+// sets that put it back: those read before, with CAP_FSETID in the effective
+// set. A thread at fsuid 0 keeps it otherwise, and from fsuid 0 to 0 the
+// switch back raises nothing (security/commoncap.c:cap_task_fix_setuid (Linux
+// v7.3-rc7)). A failed capget or capset changes nothing and is returned.
+absl::StatusOr<syscalls::CapabilitySets> LowerCapFsetid() {
+  ASSIGN_OR_RETURN(syscalls::CapabilitySets raised, syscalls::capget());
+  syscalls::CapabilitySets lowered = raised;
+  lowered.effective.Remove(CAP_FSETID);
+  // What a capget after the call would read, with CAP_FSETID: the lowering
+  // changes the effective set alone, and the call, a chown or an access ACL's
+  // setxattr (SetAttrFd, SetXattrAsCaller), changes no credentials (they
+  // change only through kernel/cred.c:commit_creds (Linux v7.3-rc7), which
+  // neither calls).
+  raised.effective.Add(CAP_FSETID);
+  RETURN_IF_ERROR(syscalls::capset(lowered));
+  return raised;
 }
 
 // AsCaller, with CAP_FSETID in the effective set exactly when the caller
@@ -524,8 +523,12 @@ std::invoke_result_t<Op> AsCallerWithCapFsetidOf(const Credentials &caller,
   }
   if (caller.uid != 0) return AsCaller(caller, std::forward<Op>(op));
   return AsCaller(caller, [&]() -> std::invoke_result_t<Op> {
-    RETURN_IF_ERROR(LowerCapFsetid());
-    absl::Cleanup raise = [] { ExitIfNotRestored(RaiseCapFsetid()); };
+    ASSIGN_OR_RETURN(syscalls::CapabilitySets raised, LowerCapFsetid());
+    // The raise is the one capset(2) of sets computed before `op`: no code
+    // of dcfs's runs between a failed capset and the exit.
+    absl::Cleanup raise = [raised] {
+      ExitIfNotRestored(syscalls::capset(raised));
+    };
     return std::forward<Op>(op)();
   });
 }

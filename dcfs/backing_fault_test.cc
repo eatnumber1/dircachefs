@@ -616,6 +616,34 @@ TEST_F(BackingFaultTest, ARootChownWithoutCapFsetidFailsWhereCapgetFails) {
   EXPECT_EQ(st.st_mode & ALLPERMS, S_ISGID | kReadWriteForAll);
 }
 
+// Root without CAP_FSETID chowns with the capability out of the effective
+// set and puts it back afterwards from the sets it read before the chown:
+// one capget(2), one capset that lowers it, one that raises it, and nothing
+// else between the chown and that raise (a failure after the chown runs as
+// the wrong credentials until the process exits). The thread holds it again.
+TEST_F(BackingFaultTest, ARootChownRaisesCapFsetidFromTheSetsReadBefore) {
+  ASSERT_OK_AND_ASSIGN(syscalls::CapabilitySets before, syscalls::capget());
+  ASSERT_TRUE(before.effective.Has(CAP_FSETID));
+  ASSERT_THAT(MakeSetgidOutsideRootsGroups(file_fd_), IsOk());
+  FaultState &st = GetFaultState();
+  st.capget_calls = 0;
+  EXPECT_THAT(SetAttrFd(Credentials{.uid = 0, .gid = 0, .groups = {}}, file_fd_,
+                        /*attr=*/{}, /*to_set=*/0),
+              IsOk());
+  EXPECT_EQ(st.capget_calls, 1);
+  ASSERT_EQ(st.capset_effective.size(), 2u);
+  EXPECT_EQ(st.capset_effective[0].ToKernel(),
+            Without(before.effective, CAP_FSETID).ToKernel());
+  EXPECT_EQ(st.capset_effective[1].ToKernel(), before.effective.ToKernel());
+  ASSERT_OK_AND_ASSIGN(syscalls::CapabilitySets after, syscalls::capget());
+  EXPECT_EQ(after.effective.ToKernel(), before.effective.ToKernel());
+  EXPECT_EQ(after.permitted.ToKernel(), before.permitted.ToKernel());
+  EXPECT_EQ(after.inheritable.ToKernel(), before.inheritable.ToKernel());
+  // The chown ran without CAP_FSETID: setgid is gone.
+  ASSERT_OK_AND_ASSIGN(struct stat chowned, BackingFstat(file_fd_));
+  EXPECT_EQ(chowned.st_mode & ALLPERMS, kReadWriteForAll);
+}
+
 // What a child that must exit at once leaves behind, in two files of the
 // test's directory, both created before the body runs (the body may lose the
 // capabilities that creating them needs). The log sink holds its lines in
@@ -722,14 +750,14 @@ void ExpectsAnExitAtOnce(const FileDescriptor &dir,
 }
 
 // After that chown, CAP_FSETID goes back into the effective set; where it
-// cannot (capget(2) fails for the raise, after the lowering read), the
+// cannot (the raise's capset(2) fails, after the lowering's succeeded), the
 // thread would go on as root without it: the process exits at once.
 TEST_F(BackingFaultTest, ARootChownThatCannotRaiseCapFsetidAgainExits) {
   ASSERT_THAT(MakeSetgidOutsideRootsGroups(file_fd_), IsOk());
   ExpectsAnExitAtOnce(tmpdir_fd_, [&] {
-    GetFaultState().capget_errno = EACCES;
-    // The lowering's read.
-    GetFaultState().capget_calls_before_errno = 1;
+    GetFaultState().capset_errno = EPERM;
+    // The lowering's capset.
+    GetFaultState().capset_calls_before_errno = 1;
     SetAttrFd(Credentials{.uid = 0, .gid = 0, .groups = {}}, file_fd_,
               /*attr=*/{}, /*to_set=*/0)
         .IgnoreError();
