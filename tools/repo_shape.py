@@ -2378,6 +2378,59 @@ def load_macros(tree, path):
     return found
 
 
+def folded_string(node):
+    """The text of a string expression made of constants, `+` and `%`
+    formatting (the left of `%` only), else None."""
+    if isinstance(node, ast.Constant) and isinstance(node.value, str):
+        return node.value
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Add):
+        left, right = folded_string(node.left), folded_string(node.right)
+        return None if left is None or right is None else left + right
+    if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mod):
+        return folded_string(node.left)
+    return None
+
+
+def tree_check_query_problems(root):
+    """The problems of tools/BUILD.bazel's genquery tree_check_candidates:
+    it must be there by that name, and its expression must hold
+    TREE_INPUT_NAMES. A tools/BUILD.bazel that does not parse is for
+    explicit_test_tier to report."""
+    path = os.path.join(root, "tools", "BUILD.bazel")
+    if not os.path.exists(path):
+        return []
+    try:
+        tree = ast.parse(read_bytes_text(root, "tools/BUILD.bazel"))
+    except (SyntaxError, ValueError, OSError):
+        return []
+    rule = "docs/rules/process/quiet-output.md"
+    for call in ast.walk(tree):
+        if (isinstance(call, ast.Call) and call_kind(call) == "genquery" and
+                constant_name(call) == "tree_check_candidates"):
+            break
+    else:
+        return [problem(
+            "tools/BUILD.bazel",
+            "has no genquery named tree_check_candidates, the query that "
+            "TREE_INPUT_NAMES of tools/repo_shape.py must equal",
+            "restore the genquery by that name", rule)]
+    text = next((folded_string(keyword.value) for keyword in call.keywords
+                 if keyword.arg == "expression"), None)
+    if text is None:
+        return [problem(
+            "tools/BUILD.bazel",
+            "the expression of tree_check_candidates cannot be read (only "
+            "constants, `+` and `%` formatting)",
+            "write the expression as one string of constants", rule)]
+    if TREE_INPUT_NAMES not in text:
+        return [problem(
+            "tools/BUILD.bazel",
+            "the query of tree_check_candidates does not hold the names "
+            "this check enforces (TREE_INPUT_NAMES of tools/repo_shape.py)",
+            "make the two the same text", rule)]
+    return []
+
+
 def tree_wide_globs_named(root, tracked=None):
     """The filegroups and tests that hold a recursive glob (`**`) are named
     like the tree-wide inputs //tools:tree_check_candidates finds (all_*_files,
@@ -2479,25 +2532,7 @@ def tree_wide_globs_named(root, tracked=None):
             % label,
             "remove the row",
             RECURSIVE_GLOBS_RULE))
-    tools_build = os.path.join(root, "tools", "BUILD.bazel")
-    # The query's string literal is split over lines: join them.
-    joined = re.sub(r'"\s*\+?\s*\n\s*"', "", read(
-        root, "tools", "BUILD.bazel")) if os.path.exists(tools_build) else ""
-    if joined and not re.search(
-            r'name\s*=\s*"tree_check_candidates"', joined):
-        problems.append(problem(
-            "tools/BUILD.bazel",
-            "has no genquery named tree_check_candidates, the query that "
-            "TREE_INPUT_NAMES of tools/repo_shape.py must equal",
-            "restore the genquery by that name",
-            "docs/rules/process/quiet-output.md"))
-    elif joined and TREE_INPUT_NAMES not in joined:
-        problems.append(problem(
-            "tools/BUILD.bazel",
-            "the query of tree_check_candidates does not hold the names "
-            "this check enforces (TREE_INPUT_NAMES of tools/repo_shape.py)",
-            "make the two the same text",
-            "docs/rules/process/quiet-output.md"))
+    problems.extend(tree_check_query_problems(root))
     return sorted(problems)
 
 

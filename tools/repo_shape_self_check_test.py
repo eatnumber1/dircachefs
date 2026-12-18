@@ -3180,6 +3180,33 @@ class TreeWideGlobsNamedTest(unittest.TestCase):
                 self.assertIn("no genquery named tree_check_candidates",
                               problems[0])
 
+    def test_text_that_only_looks_like_the_genquery_is_reported(self):
+        names = repo_shape.TREE_INPUT_NAMES
+        for text in (
+                '# genquery(name = "tree_check_candidates", '
+                'expression = "%s")\n' % names,
+                'filegroup(name = "tree_check_candidates", '
+                'tags = ["%s"])\n' % names,
+                '# name = "tree_check_candidates"\n'
+                'genquery(name = "renamed", expression = "%s")\n' % names,
+                '',
+                '\n'):
+            with self.subTest(text=text):
+                problems = self.problems({"tools/BUILD.bazel": text})
+                self.assertEqual(1, len(problems), problems)
+                self.assertIn("no genquery named tree_check_candidates",
+                              problems[0])
+
+    def test_the_expression_is_read_as_it_is_built(self):
+        names = repo_shape.TREE_INPUT_NAMES
+        self.assertEqual([], self.problems({"tools/BUILD.bazel": (
+            'genquery(name = "tree_check_candidates", expression = (\n'
+            '    "let a = " +\n    "%s in %%s"\n) %% ROOTS)\n' % names)}))
+        problems = self.problems({"tools/BUILD.bazel": (
+            'genquery(name = "tree_check_candidates", expression = q())\n')})
+        self.assertEqual(1, len(problems), problems)
+        self.assertIn("cannot be read", problems[0])
+
     def test_the_query_holding_the_names_is_clean(self):
         self.assertEqual([], self.problems({"tools/BUILD.bazel": (
             'genquery(name = "tree_check_candidates", expression = "'
